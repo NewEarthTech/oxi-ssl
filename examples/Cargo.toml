@@ -1,0 +1,12 @@
+[package]
+name = "oxi-ssl-examples"
+description = "Runnable examples for oxi-ssl"
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+oxi-ssl = { path = "../crates/oxi-ssl" }

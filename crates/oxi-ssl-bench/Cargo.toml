@@ -1,0 +1,19 @@
+[package]
+name = "oxi-ssl-bench"
+description = "Criterion benchmarks for oxi-ssl (vs. system OpenSSL where present)"
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+oxi-ssl = { path = "../oxi-ssl" }
+
+[dev-dependencies]
+criterion = "0.7"
+
+[[bench]]
+name = "placeholder"
+harness = false

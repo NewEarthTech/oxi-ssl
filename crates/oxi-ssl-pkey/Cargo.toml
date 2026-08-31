@@ -1,0 +1,12 @@
+[package]
+name = "oxi-ssl-pkey"
+description = "Public-key algorithms (RSA, EC, Ed25519/448, DH)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[features]
+default = ["std"]
+std = []

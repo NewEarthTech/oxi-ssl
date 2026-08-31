@@ -1,0 +1,12 @@
+[package]
+name = "oxi-ssl-pkcs"
+description = "PKCS#1/#5/#7/#8/#12 containers"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[features]
+default = ["std"]
+std = []

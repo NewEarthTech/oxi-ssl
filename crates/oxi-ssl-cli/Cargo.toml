@@ -1,0 +1,15 @@
+[package]
+name = "oxi-ssl-cli"
+description = "openssl-compatible command-line tool"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "oxi-ssl"
+path = "src/main.rs"
+
+[dependencies]
+oxi-ssl = { path = "../oxi-ssl" }

@@ -1,0 +1,12 @@
+[package]
+name = "oxi-ssl-conformance"
+description = "Conformance suite: known-answer vectors and differential tests against openssl(1)"
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+oxi-ssl = { path = "../oxi-ssl" }

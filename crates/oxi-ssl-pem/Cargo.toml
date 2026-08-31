@@ -1,0 +1,12 @@
+[package]
+name = "oxi-ssl-pem"
+description = "PEM encoding and decoding"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[features]
+default = ["std"]
+std = []

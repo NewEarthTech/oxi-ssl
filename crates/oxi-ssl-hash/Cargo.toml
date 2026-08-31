@@ -1,0 +1,12 @@
+[package]
+name = "oxi-ssl-hash"
+description = "Message digests (SHA-2, SHA-3, legacy digests)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[features]
+default = ["std"]
+std = []

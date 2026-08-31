@@ -1,0 +1,35 @@
+[package]
+name = "oxi-ssl"
+description = "From-spec safe-Rust rewrite of OpenSSL: facade crate re-exporting the oxi-ssl-* workspace"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[features]
+default = ["std"]
+std = [
+  "oxi-ssl-bignum/std",
+  "oxi-ssl-asn1/std",
+  "oxi-ssl-pem/std",
+  "oxi-ssl-hash/std",
+  "oxi-ssl-symm/std",
+  "oxi-ssl-pkey/std",
+  "oxi-ssl-x509/std",
+  "oxi-ssl-pkcs/std",
+  "dep:oxi-ssl-rand",
+  "dep:oxi-ssl-tls",
+]
+
+[dependencies]
+oxi-ssl-bignum = { path = "../oxi-ssl-bignum", default-features = false }
+oxi-ssl-asn1 = { path = "../oxi-ssl-asn1", default-features = false }
+oxi-ssl-pem = { path = "../oxi-ssl-pem", default-features = false }
+oxi-ssl-hash = { path = "../oxi-ssl-hash", default-features = false }
+oxi-ssl-symm = { path = "../oxi-ssl-symm", default-features = false }
+oxi-ssl-pkey = { path = "../oxi-ssl-pkey", default-features = false }
+oxi-ssl-x509 = { path = "../oxi-ssl-x509", default-features = false }
+oxi-ssl-pkcs = { path = "../oxi-ssl-pkcs", default-features = false }
+oxi-ssl-rand = { path = "../oxi-ssl-rand", optional = true }
+oxi-ssl-tls = { path = "../oxi-ssl-tls", optional = true }

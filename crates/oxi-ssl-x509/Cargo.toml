@@ -1,0 +1,12 @@
+[package]
+name = "oxi-ssl-x509"
+description = "X.509 certificates, CRLs, and verification"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[features]
+default = ["std"]
+std = []

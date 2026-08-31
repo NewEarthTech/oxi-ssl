@@ -1,0 +1,8 @@
+[package]
+name = "oxi-ssl-rand"
+description = "DRBG and OS entropy seam (OpenSSL RAND parity)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
