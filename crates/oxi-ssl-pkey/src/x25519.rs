@@ -29,6 +29,10 @@ const BASE_POINT: [u8; 32] = {
 /// The top bit of `u` is ignored and u-coordinates at or above 2^255 - 19 are
 /// reduced, as RFC 7748 requires. The result is all zeros when `u` is a point
 /// of small order; [`PrivateKey::diffie_hellman`] refuses that result.
+///
+/// The result is a plain array, and wiping it and its copies is the
+/// caller's job. [`PrivateKey`] and [`SharedSecret`] keep theirs in a heap
+/// allocation that zeroizes on drop.
 pub fn x25519(scalar: &[u8; 32], u: &[u8; 32]) -> [u8; 32] {
     let mut out = [0u8; 32];
     crate::curve25519::montgomery::x25519(scalar, u, &mut out);

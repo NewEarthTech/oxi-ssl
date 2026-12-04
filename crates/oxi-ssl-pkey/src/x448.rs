@@ -29,6 +29,10 @@ const BASE_POINT: [u8; 56] = {
 /// U-coordinates at or above 2^448 - 2^224 - 1 are reduced, as RFC 7748
 /// requires. The result is all zeros when `u` is a point
 /// of small order; [`PrivateKey::diffie_hellman`] refuses that result.
+///
+/// The result is a plain array, and wiping it and its copies is the
+/// caller's job. [`PrivateKey`] and [`SharedSecret`] keep theirs in a heap
+/// allocation that zeroizes on drop.
 pub fn x448(scalar: &[u8; 56], u: &[u8; 56]) -> [u8; 56] {
     let mut out = [0u8; 56];
     crate::curve448::montgomery::x448(scalar, u, &mut out);
