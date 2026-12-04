@@ -10,6 +10,13 @@
 
 extern crate alloc;
 
+mod curve25519;
+mod curve448;
+pub mod ec;
+pub mod ed25519;
+pub mod ed448;
 pub mod ml_dsa;
 pub mod ml_kem;
 pub mod slh_dsa;
+pub mod x25519;
+pub mod x448;
