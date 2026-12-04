@@ -1,0 +1,6 @@
+bin.name = "openssl"
+args = ["dgst", "-sha1", "-r", "-binary", "abc.txt"]
+status.code = 0
+fs.sandbox = true
+fs.base = "dgst-format-r-binary.in"
+binary = true

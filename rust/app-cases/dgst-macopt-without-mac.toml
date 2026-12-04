@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["dgst", "-sha256", "-macopt", "key:k", "abc.txt"]
+status.code = 0
+fs.sandbox = true
+fs.base = "dgst-macopt-without-mac.in"

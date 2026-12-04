@@ -1,0 +1,6 @@
+bin.name = "openssl"
+args = ["dgst", "-sha256", "-binary", "empty.bin", "abc.txt", "msg.txt"]
+status.code = 0
+fs.sandbox = true
+fs.base = "dgst-sha256-three-files-binary.in"
+binary = true

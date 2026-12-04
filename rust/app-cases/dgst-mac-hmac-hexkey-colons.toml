@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["dgst", "-sha256", "-mac", "HMAC", "-macopt", "hexkey:6B:65:79", "abc.txt"]
+status.code = 0
+fs.sandbox = true
+fs.base = "dgst-mac-hmac-hexkey-colons.in"

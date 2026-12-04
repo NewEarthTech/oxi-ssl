@@ -1,0 +1,299 @@
+{"name": "dgst-sha1", "args": ["dgst", "-sha1"], "stdin": "abc"}
+{"name": "dgst-sha1-as-sha1", "args": ["dgst", "-SHA1"], "stdin": "abc"}
+{"name": "dgst-sha1-as-sha-1", "args": ["dgst", "-sha-1"], "stdin": "abc"}
+{"name": "dgst-sha1-as-ssl3-sha1", "args": ["dgst", "-ssl3-sha1"], "stdin": "abc"}
+{"name": "dgst-sha1-as-1-3-14-3-2-26", "args": ["dgst", "-1.3.14.3.2.26"], "stdin": "abc"}
+{"name": "dgst-sha224", "args": ["dgst", "-sha224"], "stdin": "abc"}
+{"name": "dgst-sha224-as-sha2-224", "args": ["dgst", "-sha2-224"], "stdin": "abc"}
+{"name": "dgst-sha224-as-sha-224", "args": ["dgst", "-SHA-224"], "stdin": "abc"}
+{"name": "dgst-sha224-as-2-16-840-1-101-3-4-2-4", "args": ["dgst", "-2.16.840.1.101.3.4.2.4"], "stdin": "abc"}
+{"name": "dgst-sha256", "args": ["dgst", "-sha256"], "stdin": "abc"}
+{"name": "dgst-sha256-as-sha256", "args": ["dgst", "-SHA256"], "stdin": "abc"}
+{"name": "dgst-sha256-as-sha2-256", "args": ["dgst", "-sha2-256"], "stdin": "abc"}
+{"name": "dgst-sha256-as-sha-256", "args": ["dgst", "-sha-256"], "stdin": "abc"}
+{"name": "dgst-sha256-as-2-16-840-1-101-3-4-2-1", "args": ["dgst", "-2.16.840.1.101.3.4.2.1"], "stdin": "abc"}
+{"name": "dgst-sha384", "args": ["dgst", "-sha384"], "stdin": "abc"}
+{"name": "dgst-sha384-as-sha2-384", "args": ["dgst", "-sha2-384"], "stdin": "abc"}
+{"name": "dgst-sha384-as-sha-384", "args": ["dgst", "-sha-384"], "stdin": "abc"}
+{"name": "dgst-sha384-as-2-16-840-1-101-3-4-2-2", "args": ["dgst", "-2.16.840.1.101.3.4.2.2"], "stdin": "abc"}
+{"name": "dgst-sha512", "args": ["dgst", "-sha512"], "stdin": "abc"}
+{"name": "dgst-sha512-as-sha2-512", "args": ["dgst", "-sha2-512"], "stdin": "abc"}
+{"name": "dgst-sha512-as-sha-512", "args": ["dgst", "-SHA-512"], "stdin": "abc"}
+{"name": "dgst-sha512-as-2-16-840-1-101-3-4-2-3", "args": ["dgst", "-2.16.840.1.101.3.4.2.3"], "stdin": "abc"}
+{"name": "dgst-sha512-224", "args": ["dgst", "-sha512-224"], "stdin": "abc"}
+{"name": "dgst-sha512-224-as-sha2-512-224", "args": ["dgst", "-sha2-512/224"], "stdin": "abc"}
+{"name": "dgst-sha512-224-as-sha-512-224", "args": ["dgst", "-sha-512/224"], "stdin": "abc"}
+{"name": "dgst-sha512-224-as-2-16-840-1-101-3-4-2-5", "args": ["dgst", "-2.16.840.1.101.3.4.2.5"], "stdin": "abc"}
+{"name": "dgst-sha512-256", "args": ["dgst", "-sha512-256"], "stdin": "abc"}
+{"name": "dgst-sha512-256-as-sha2-512-256", "args": ["dgst", "-SHA2-512/256"], "stdin": "abc"}
+{"name": "dgst-sha512-256-as-sha-512-256", "args": ["dgst", "-sha-512/256"], "stdin": "abc"}
+{"name": "dgst-sha512-256-as-2-16-840-1-101-3-4-2-6", "args": ["dgst", "-2.16.840.1.101.3.4.2.6"], "stdin": "abc"}
+{"name": "dgst-sha3-224", "args": ["dgst", "-sha3-224"], "stdin": "abc"}
+{"name": "dgst-sha3-224-as-sha3-224", "args": ["dgst", "-SHA3-224"], "stdin": "abc"}
+{"name": "dgst-sha3-224-as-2-16-840-1-101-3-4-2-7", "args": ["dgst", "-2.16.840.1.101.3.4.2.7"], "stdin": "abc"}
+{"name": "dgst-sha3-256", "args": ["dgst", "-sha3-256"], "stdin": "abc"}
+{"name": "dgst-sha3-256-as-sha3-256", "args": ["dgst", "-Sha3-256"], "stdin": "abc"}
+{"name": "dgst-sha3-256-as-2-16-840-1-101-3-4-2-8", "args": ["dgst", "-2.16.840.1.101.3.4.2.8"], "stdin": "abc"}
+{"name": "dgst-sha3-384", "args": ["dgst", "-sha3-384"], "stdin": "abc"}
+{"name": "dgst-sha3-384-as-2-16-840-1-101-3-4-2-9", "args": ["dgst", "-2.16.840.1.101.3.4.2.9"], "stdin": "abc"}
+{"name": "dgst-sha3-512", "args": ["dgst", "-sha3-512"], "stdin": "abc"}
+{"name": "dgst-sha3-512-as-2-16-840-1-101-3-4-2-10", "args": ["dgst", "-2.16.840.1.101.3.4.2.10"], "stdin": "abc"}
+{"name": "dgst-shake128", "args": ["dgst", "-shake128", "-xoflen", "32"], "stdin": "abc"}
+{"name": "dgst-shake128-as-shake-128", "args": ["dgst", "-SHAKE-128", "-xoflen", "32"], "stdin": "abc"}
+{"name": "dgst-shake128-as-2-16-840-1-101-3-4-2-11", "args": ["dgst", "-2.16.840.1.101.3.4.2.11", "-xoflen", "32"], "stdin": "abc"}
+{"name": "dgst-shake256", "args": ["dgst", "-shake256", "-xoflen", "32"], "stdin": "abc"}
+{"name": "dgst-shake256-as-shake-256", "args": ["dgst", "-shake-256", "-xoflen", "32"], "stdin": "abc"}
+{"name": "dgst-shake256-as-2-16-840-1-101-3-4-2-12", "args": ["dgst", "-2.16.840.1.101.3.4.2.12", "-xoflen", "32"], "stdin": "abc"}
+{"name": "dgst-rejects-rsa-sha256", "args": ["dgst", "-RSA-SHA256"], "stdin": "abc"}
+{"name": "dgst-rejects-sha256withrsaencryption", "args": ["dgst", "-sha256WithRSAEncryption"], "stdin": "abc"}
+{"name": "dgst-rejects-sha512-224", "args": ["dgst", "-SHA512/224"], "stdin": "abc"}
+{"name": "dgst-rejects-sha2-256", "args": ["dgst", "-sha2_256"], "stdin": "abc"}
+{"name": "dgst-rejects-digest-option", "args": ["dgst", "-digest", "sha256"], "stdin": "abc"}
+{"name": "dgst-rejects-digest-option-before-file", "args": ["dgst", "-digest", "sha256", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "dgst-default-stdin", "args": ["dgst"], "stdin": "abc"}
+{"name": "dgst-default-file", "args": ["dgst", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "dgst-default-r", "args": ["dgst", "-r", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "dgst-default-empty-stdin", "args": ["dgst"], "stdin": ""}
+{"name": "dgst-sha256-three-files", "args": ["dgst", "-sha256", "empty.bin", "abc.txt", "msg.txt"], "files": {"empty.bin": "", "abc.txt": "abc", "msg.txt": "The quick brown fox jumps over the lazy dog"}}
+{"name": "dgst-sha256-three-files-r", "args": ["dgst", "-sha256", "-r", "empty.bin", "abc.txt", "msg.txt"], "files": {"empty.bin": "", "abc.txt": "abc", "msg.txt": "The quick brown fox jumps over the lazy dog"}}
+{"name": "dgst-sha256-three-files-binary", "args": ["dgst", "-sha256", "-binary", "empty.bin", "abc.txt", "msg.txt"], "files": {"empty.bin": "", "abc.txt": "abc", "msg.txt": "The quick brown fox jumps over the lazy dog"}}
+{"name": "dgst-sha256-same-file-twice", "args": ["dgst", "-sha256", "abc.txt", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "dgst-sha256-space-in-name", "args": ["dgst", "-sha256", "two lines.txt"], "files": {"two lines.txt": "line one\nline two\n"}}
+{"name": "dgst-sha256-subdir", "args": ["dgst", "-sha256", "sub/abc.txt"], "files": {"sub/abc.txt": "abc"}}
+{"name": "dgst-sha256-missing-file", "args": ["dgst", "-sha256", "missing.txt"]}
+{"name": "dgst-sha256-one-file-missing", "args": ["dgst", "-sha256", "abc.txt", "missing.txt", "msg.txt"], "files": {"abc.txt": "abc", "msg.txt": "The quick brown fox jumps over the lazy dog"}}
+{"name": "dgst-sha256-directory", "args": ["dgst", "-sha256", "sub"], "files": {"sub/abc.txt": "abc"}}
+{"name": "dgst-options-stop-at-first-file", "args": ["dgst", "-sha256", "abc.txt", "-out", "o.txt"], "files": {"abc.txt": "abc"}}
+{"name": "dgst-double-dash-ends-options", "args": ["dgst", "-sha1", "--", "-r"], "stdin": "abc"}
+{"name": "dgst-double-dash-prefix", "args": ["dgst", "--sha1", "--r", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "dgst-sha1-stdin-r", "args": ["dgst", "-sha1", "-r"], "stdin": "abc"}
+{"name": "dgst-sha1-stdin-c", "args": ["dgst", "-sha1", "-c"], "stdin": "abc"}
+{"name": "dgst-sha1-stdin-binary", "args": ["dgst", "-sha1", "-binary"], "stdin": "abc"}
+{"name": "dgst-sha1-msg", "args": ["dgst", "-sha1", "msg.txt"], "files": {"msg.txt": "The quick brown fox jumps over the lazy dog"}}
+{"name": "dgst-sha512-long-input", "args": ["dgst", "-sha512"], "stdin": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}
+{"name": "dgst-sha3-256-long-input", "args": ["dgst", "-sha3-256", "-r"], "stdin": "The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox The quick brown fox "}
+{"name": "dgst-format-hex", "args": ["dgst", "-sha1", "-hex", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "dgst-format-c", "args": ["dgst", "-sha1", "-c", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "dgst-format-r", "args": ["dgst", "-sha1", "-r", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "dgst-format-binary", "args": ["dgst", "-sha1", "-binary", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "dgst-format-c-hex", "args": ["dgst", "-sha1", "-c", "-hex", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "dgst-format-hex-c", "args": ["dgst", "-sha1", "-hex", "-c", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "dgst-format-r-hex", "args": ["dgst", "-sha1", "-r", "-hex", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "dgst-format-hex-r", "args": ["dgst", "-sha1", "-hex", "-r", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "dgst-format-c-binary", "args": ["dgst", "-sha1", "-c", "-binary", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "dgst-format-r-binary", "args": ["dgst", "-sha1", "-r", "-binary", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "dgst-format-binary-c", "args": ["dgst", "-sha1", "-binary", "-c", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "dgst-format-binary-r", "args": ["dgst", "-sha1", "-binary", "-r", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "dgst-format-binary-hex", "args": ["dgst", "-sha1", "-binary", "-hex", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "dgst-format-hex-binary", "args": ["dgst", "-sha1", "-hex", "-binary", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "dgst-format-c-r", "args": ["dgst", "-sha1", "-c", "-r", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "dgst-format-r-c", "args": ["dgst", "-sha1", "-r", "-c", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "dgst-format-r-c-r", "args": ["dgst", "-sha1", "-r", "-c", "-r", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "dgst-format-c-r-c", "args": ["dgst", "-sha1", "-c", "-r", "-c", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "dgst-format-r-hex-c", "args": ["dgst", "-sha1", "-r", "-hex", "-c", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "dgst-format-c-hex-r", "args": ["dgst", "-sha1", "-c", "-hex", "-r", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "dgst-format-binary-hex-c", "args": ["dgst", "-sha1", "-binary", "-hex", "-c", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "dgst-out-file", "args": ["dgst", "-sha256", "-out", "o.txt", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "dgst-out-binary", "args": ["dgst", "-sha256", "-binary", "-out", "o.bin", "abc.txt", "msg.txt"], "files": {"abc.txt": "abc", "msg.txt": "The quick brown fox jumps over the lazy dog"}}
+{"name": "dgst-out-equals", "args": ["dgst", "-sha256", "-out=o.txt"], "stdin": "abc"}
+{"name": "dgst-out-missing-dir", "args": ["dgst", "-sha256", "-out", "nodir/o.txt", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "dgst-out-needs-value", "args": ["dgst", "-sha256", "-out"], "stdin": "abc"}
+{"name": "dgst-out-overwrites", "args": ["dgst", "-sha1", "-out", "o.txt"], "stdin": "abc", "files": {"o.txt": "old contents that are longer than the digest line\nold contents that are longer than the digest line\nold contents that are longer than the digest line\n"}}
+{"name": "dgst-shake128-xoflen-1", "args": ["dgst", "-shake128", "-xoflen", "1"], "stdin": "abc"}
+{"name": "dgst-shake128-xoflen-files", "args": ["dgst", "-shake128", "-xoflen", "32", "empty.bin", "abc.txt", "msg.txt"], "files": {"empty.bin": "", "abc.txt": "abc", "msg.txt": "The quick brown fox jumps over the lazy dog"}}
+{"name": "dgst-shake256-xoflen-64", "args": ["dgst", "-shake256", "-xoflen", "64"], "stdin": "abc"}
+{"name": "dgst-shake256-xoflen-200", "args": ["dgst", "-shake256", "-xoflen", "200", "msg.txt"], "files": {"msg.txt": "The quick brown fox jumps over the lazy dog"}}
+{"name": "dgst-shake256-xoflen-r", "args": ["dgst", "-shake256", "-xoflen", "20", "-r"], "stdin": "abc"}
+{"name": "dgst-shake128-xoflen-c", "args": ["dgst", "-shake128", "-xoflen", "3", "-c"], "stdin": "abc"}
+{"name": "dgst-shake128-xoflen-binary", "args": ["dgst", "-shake128", "-xoflen", "16", "-binary"], "stdin": "abc"}
+{"name": "dgst-xoflen-before-digest", "args": ["dgst", "-xoflen", "8", "-shake128"], "stdin": "abc"}
+{"name": "dgst-xoflen-last-wins", "args": ["dgst", "-shake128", "-xoflen", "8", "-xoflen", "4"], "stdin": "abc"}
+{"name": "dgst-xoflen-zero", "args": ["dgst", "-shake128", "-xoflen", "0"], "stdin": "abc"}
+{"name": "dgst-xoflen-negative", "args": ["dgst", "-shake128", "-xoflen", "-1"], "stdin": "abc"}
+{"name": "dgst-xoflen-not-a-number", "args": ["dgst", "-shake128", "-xoflen", "abc"], "stdin": "abc"}
+{"name": "dgst-xoflen-trailing-junk", "args": ["dgst", "-shake128", "-xoflen", "4x"], "stdin": "abc"}
+{"name": "dgst-xoflen-needs-value", "args": ["dgst", "-shake128", "-xoflen"], "stdin": "abc"}
+{"name": "dgst-xoflen-on-sha256", "args": ["dgst", "-sha256", "-xoflen", "4"], "stdin": "abc"}
+{"name": "dgst-xoflen-on-default", "args": ["dgst", "-xoflen", "4"], "stdin": "abc"}
+{"name": "dgst-shake128-without-xoflen", "args": ["dgst", "-shake128"], "stdin": "abc"}
+{"name": "dgst-shake256-without-xoflen-file", "args": ["dgst", "-shake256", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "dgst-hmac-default-stdin", "args": ["dgst", "-hmac", "key"], "stdin": "abc"}
+{"name": "dgst-hmac-default-file", "args": ["dgst", "-hmac", "key", "abc.txt", "empty.bin"], "files": {"abc.txt": "abc", "empty.bin": ""}}
+{"name": "dgst-hmac-sha1", "args": ["dgst", "-sha1", "-hmac", "key", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "dgst-hmac-sha224", "args": ["dgst", "-sha224", "-hmac", "key", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "dgst-hmac-sha256", "args": ["dgst", "-sha256", "-hmac", "key", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "dgst-hmac-sha384", "args": ["dgst", "-sha384", "-hmac", "key", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "dgst-hmac-sha512", "args": ["dgst", "-sha512", "-hmac", "key", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "dgst-hmac-sha512-224", "args": ["dgst", "-sha512-224", "-hmac", "key", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "dgst-hmac-sha512-256", "args": ["dgst", "-sha512-256", "-hmac", "key", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "dgst-hmac-sha3-224", "args": ["dgst", "-sha3-224", "-hmac", "key", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "dgst-hmac-sha3-256", "args": ["dgst", "-sha3-256", "-hmac", "key", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "dgst-hmac-sha3-384", "args": ["dgst", "-sha3-384", "-hmac", "key", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "dgst-hmac-sha3-512", "args": ["dgst", "-sha3-512", "-hmac", "key", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "dgst-hmac-sha256-stdin", "args": ["dgst", "-sha256", "-hmac", "key"], "stdin": "abc"}
+{"name": "dgst-hmac-empty-key", "args": ["dgst", "-sha256", "-hmac", "", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "dgst-hmac-long-key-sha256", "args": ["dgst", "-sha256", "-hmac", "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "dgst-hmac-long-key-sha3-512", "args": ["dgst", "-sha3-512", "-hmac", "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "dgst-hmac-block-key-sha384", "args": ["dgst", "-sha384", "-hmac", "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "dgst-hmac-r", "args": ["dgst", "-sha256", "-hmac", "key", "-r", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "dgst-hmac-c", "args": ["dgst", "-sha1", "-hmac", "key", "-c", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "dgst-hmac-binary", "args": ["dgst", "-sha3-256", "-hmac", "key", "-binary"], "stdin": "abc"}
+{"name": "dgst-hmac-last-key-wins", "args": ["dgst", "-sha256", "-hmac", "a", "-hmac", "key", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "dgst-hmac-shake128", "args": ["dgst", "-shake128", "-hmac", "key"], "stdin": "abc"}
+{"name": "dgst-hmac-shake256-xoflen", "args": ["dgst", "-shake256", "-xoflen", "8", "-hmac", "key"], "stdin": "abc"}
+{"name": "dgst-hmac-xoflen-on-sha256", "args": ["dgst", "-sha256", "-hmac", "key", "-xoflen", "4"], "stdin": "abc"}
+{"name": "dgst-hmac-needs-value", "args": ["dgst", "-sha256", "-hmac"], "stdin": "abc"}
+{"name": "dgst-hmac-missing-file", "args": ["dgst", "-sha256", "-hmac", "key", "missing.txt"]}
+{"name": "dgst-fips-fingerprint-stdin", "args": ["dgst", "-fips-fingerprint"], "stdin": "abc"}
+{"name": "dgst-fips-fingerprint-file", "args": ["dgst", "-fips-fingerprint", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "dgst-fips-fingerprint-sha1", "args": ["dgst", "-sha1", "-fips-fingerprint", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "dgst-hmac-env", "args": ["dgst", "-sha256", "-hmac-env", "HK", "abc.txt"], "files": {"abc.txt": "abc"}, "env": {"HK": "key"}}
+{"name": "dgst-hmac-env-stdin", "args": ["dgst", "-sha256", "-hmac-env", "HK"], "stdin": "abc", "env": {"HK": "key"}}
+{"name": "dgst-hmac-env-empty", "args": ["dgst", "-sha256", "-hmac-env", "HK", "abc.txt"], "files": {"abc.txt": "abc"}, "env": {"HK": ""}}
+{"name": "dgst-hmac-env-unset", "args": ["dgst", "-sha256", "-hmac-env", "OXI_SSL_CASE_UNSET", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "dgst-hmac-env-needs-value", "args": ["dgst", "-sha256", "-hmac-env"], "stdin": "abc"}
+{"name": "dgst-hmac-stdin-file", "args": ["dgst", "-sha256", "-hmac-stdin", "abc.txt"], "stdin": "key\n", "files": {"abc.txt": "abc"}}
+{"name": "dgst-hmac-stdin-no-newline", "args": ["dgst", "-sha256", "-hmac-stdin", "abc.txt"], "stdin": "key", "files": {"abc.txt": "abc"}}
+{"name": "dgst-hmac-stdin-crlf", "args": ["dgst", "-sha256", "-hmac-stdin", "abc.txt"], "stdin": "key\r\n", "files": {"abc.txt": "abc"}}
+{"name": "dgst-hmac-stdin-rest-is-data", "args": ["dgst", "-sha256", "-hmac-stdin"], "stdin": "key\nabc"}
+{"name": "dgst-hmac-stdin-empty", "args": ["dgst", "-sha256", "-hmac-stdin", "abc.txt"], "stdin": "", "files": {"abc.txt": "abc"}}
+{"name": "dgst-hmac-stdin-blank-line", "args": ["dgst", "-sha256", "-hmac-stdin", "abc.txt"], "stdin": "\n", "files": {"abc.txt": "abc"}}
+{"name": "dgst-hmac-stdin-long-line", "args": ["dgst", "-sha256", "-hmac-stdin", "abc.txt"], "stdin": "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\n", "files": {"abc.txt": "abc"}}
+{"name": "dgst-hmac-stdin-long-line-rest", "args": ["dgst", "-sha256", "-hmac-stdin"], "stdin": "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\nabc"}
+{"name": "dgst-mac-hmac-key", "args": ["dgst", "-sha256", "-mac", "HMAC", "-macopt", "key:key", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "dgst-mac-hmac-key-stdin", "args": ["dgst", "-sha256", "-mac", "HMAC", "-macopt", "key:key"], "stdin": "abc"}
+{"name": "dgst-mac-hmac-lowercase", "args": ["dgst", "-sha1", "-mac", "hmac", "-macopt", "key:key", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "dgst-mac-hmac-hexkey", "args": ["dgst", "-sha256", "-mac", "HMAC", "-macopt", "hexkey:6b6579", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "dgst-mac-hmac-hexkey-colons", "args": ["dgst", "-sha256", "-mac", "HMAC", "-macopt", "hexkey:6B:65:79", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "dgst-mac-hmac-key-with-colon", "args": ["dgst", "-sha256", "-mac", "HMAC", "-macopt", "key:a:b", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "dgst-mac-hmac-sha3-512", "args": ["dgst", "-sha3-512", "-mac", "HMAC", "-macopt", "key:key", "-r", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "dgst-mac-hmac-last-key-wins", "args": ["dgst", "-sha256", "-mac", "HMAC", "-macopt", "key:a", "-macopt", "key:b", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "dgst-mac-hmac-keyfile", "args": ["dgst", "-sha256", "-mac", "HMAC", "-macopt", "keyfile:key.bin", "abc.txt"], "files": {"abc.txt": "abc", "key.bin": "file key\n"}}
+{"name": "dgst-mac-hmac-keyfile-missing", "args": ["dgst", "-sha256", "-mac", "HMAC", "-macopt", "keyfile:missing.bin", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "dgst-mac-hmac-keyenv", "args": ["dgst", "-sha256", "-mac", "HMAC", "-macopt", "keyenv:HK", "abc.txt"], "files": {"abc.txt": "abc"}, "env": {"HK": "key"}}
+{"name": "dgst-mac-hmac-keyenv-unset", "args": ["dgst", "-sha256", "-mac", "HMAC", "-macopt", "keyenv:OXI_SSL_CASE_UNSET", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "dgst-mac-hmac-keyenvhex", "args": ["dgst", "-sha256", "-mac", "HMAC", "-macopt", "keyenvhex:HX", "abc.txt"], "files": {"abc.txt": "abc"}, "env": {"HX": "6b6579"}}
+{"name": "dgst-mac-hmac-keyenvhex-bad", "args": ["dgst", "-sha256", "-mac", "HMAC", "-macopt", "keyenvhex:HX", "abc.txt"], "files": {"abc.txt": "abc"}, "env": {"HX": "zz"}}
+{"name": "dgst-mac-hmac-keystdin-file", "args": ["dgst", "-sha256", "-mac", "HMAC", "-macopt", "keystdin", "abc.txt"], "stdin": "key\n", "files": {"abc.txt": "abc"}}
+{"name": "dgst-mac-hmac-keystdin-rest-is-data", "args": ["dgst", "-sha256", "-mac", "HMAC", "-macopt", "keystdin"], "stdin": "key\nabc"}
+{"name": "dgst-mac-hmac-empty-key", "args": ["dgst", "-sha256", "-mac", "HMAC", "-macopt", "key:", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "dgst-mac-hmac-empty-hexkey", "args": ["dgst", "-sha256", "-mac", "HMAC", "-macopt", "hexkey:", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "dgst-mac-hmac-odd-hexkey", "args": ["dgst", "-sha256", "-mac", "HMAC", "-macopt", "hexkey:6b657", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "dgst-mac-hmac-bad-hexkey", "args": ["dgst", "-sha256", "-mac", "HMAC", "-macopt", "hexkey:zz", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "dgst-mac-hmac-macopt-no-colon", "args": ["dgst", "-sha256", "-mac", "HMAC", "-macopt", "key", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "dgst-mac-hmac-macopt-unknown", "args": ["dgst", "-sha256", "-mac", "HMAC", "-macopt", "bogus:1", "-macopt", "key:k", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "dgst-mac-hmac-macopt-digest", "args": ["dgst", "-sha256", "-mac", "HMAC", "-macopt", "digest:SHA3-256", "-macopt", "key:key", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "dgst-mac-hmac-no-digest", "args": ["dgst", "-mac", "HMAC", "-macopt", "key:key", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "dgst-mac-hmac-no-key", "args": ["dgst", "-sha256", "-mac", "HMAC", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "dgst-mac-hmac-shake128", "args": ["dgst", "-shake128", "-xoflen", "8", "-mac", "HMAC", "-macopt", "key:k"], "stdin": "abc"}
+{"name": "dgst-mac-unknown", "args": ["dgst", "-sha256", "-mac", "FOO", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "dgst-mac-and-hmac", "args": ["dgst", "-sha256", "-hmac", "k", "-mac", "HMAC", "-macopt", "key:o", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "dgst-macopt-without-mac", "args": ["dgst", "-sha256", "-macopt", "key:k", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "dgst-mac-needs-value", "args": ["dgst", "-sha256", "-mac"], "stdin": "abc"}
+{"name": "dgst-macopt-needs-value", "args": ["dgst", "-sha256", "-macopt"], "stdin": "abc"}
+{"name": "dgst-unknown-option", "args": ["dgst", "-bogus"], "stdin": "abc"}
+{"name": "dgst-unknown-after-digest", "args": ["dgst", "-sha256", "-bogus"], "stdin": "abc"}
+{"name": "dgst-unknown-before-digest", "args": ["dgst", "-bogus", "-sha256"], "stdin": "abc"}
+{"name": "dgst-two-digests", "args": ["dgst", "-sha1", "-sha256"], "stdin": "abc"}
+{"name": "dgst-two-digests-case", "args": ["dgst", "-SHA256", "-sha1"], "stdin": "abc"}
+{"name": "dgst-same-digest-twice", "args": ["dgst", "-sha512-224", "-sha512-224"], "stdin": "abc"}
+{"name": "dgst-unknown-with-missing-file", "args": ["dgst", "-bogus", "missing.txt"]}
+{"name": "dgst-flag-with-value", "args": ["dgst", "-sha1", "-hex=1", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "dgst-lone-dash", "args": ["dgst", "-"], "stdin": "abc"}
+{"name": "dgst-digest-with-value", "args": ["dgst", "-sha256=1"], "stdin": "abc"}
+{"name": "dgst-rand-file", "args": ["dgst", "-sha1", "-rand", "seed.bin", "abc.txt"], "files": {"abc.txt": "abc", "seed.bin": "seed"}}
+{"name": "dgst-rand-missing", "args": ["dgst", "-sha1", "-rand", "missing.bin", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "dgst-writerand-missing-dir", "args": ["dgst", "-sha1", "-writerand", "nodir/w.bin", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "cmd-sha1", "args": ["sha1", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "cmd-sha224", "args": ["sha224", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "cmd-sha256", "args": ["sha256", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "cmd-sha384", "args": ["sha384", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "cmd-sha512", "args": ["sha512", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "cmd-sha512-224", "args": ["sha512-224", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "cmd-sha512-256", "args": ["sha512-256", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "cmd-sha3-224", "args": ["sha3-224", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "cmd-sha3-256", "args": ["sha3-256", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "cmd-sha3-384", "args": ["sha3-384", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "cmd-sha3-512", "args": ["sha3-512", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "cmd-shake128", "args": ["shake128", "-xoflen", "16"], "stdin": "abc"}
+{"name": "cmd-shake256", "args": ["shake256", "-xoflen", "32"], "stdin": "abc"}
+{"name": "cmd-shake128-without-xoflen", "args": ["shake128"], "stdin": "abc"}
+{"name": "cmd-sha256-stdin-r", "args": ["sha256", "-r"], "stdin": "abc"}
+{"name": "cmd-sha256-uppercase", "args": ["SHA256"], "stdin": "abc"}
+{"name": "cmd-alias-sha-256", "args": ["SHA-256", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "cmd-alias-oid", "args": ["2.16.840.1.101.3.4.2.1"], "stdin": "abc"}
+{"name": "cmd-alias-shake-128", "args": ["shake-128", "-xoflen", "4"], "stdin": "abc"}
+{"name": "cmd-sha256-overridden", "args": ["sha256", "-sha1", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "cmd-sha256-two-overrides", "args": ["sha256", "-sha1", "-sha512"], "stdin": "abc"}
+{"name": "cmd-sha256-unknown-option", "args": ["sha256", "-bogus"], "stdin": "abc"}
+{"name": "cmd-alias-unknown-option", "args": ["SHA-256", "-bogus"], "stdin": "abc"}
+{"name": "cmd-sha256-hmac", "args": ["sha256", "-hmac", "key"], "stdin": "abc"}
+{"name": "cmd-sha256-hmac-file", "args": ["sha256", "-hmac", "key", "abc.txt"], "files": {"abc.txt": "abc"}}
+{"name": "cmd-sha256-xoflen", "args": ["sha256", "-xoflen", "4"], "stdin": "abc"}
+{"name": "rand-hex-1", "args": ["rand", "-hex", "1"]}
+{"name": "rand-hex-16", "args": ["rand", "-hex", "16"]}
+{"name": "rand-hex-33", "args": ["rand", "-hex", "33"]}
+{"name": "rand-hex-1K", "args": ["rand", "-hex", "1K"]}
+{"name": "rand-hex-leading-zero", "args": ["rand", "-hex", "01"]}
+{"name": "rand-hex-n", "args": ["rand", "-n", "-hex", "4"]}
+{"name": "rand-n-after-hex", "args": ["rand", "-hex", "-n", "4"]}
+{"name": "rand-hex-double-dash", "args": ["rand", "--hex", "4"]}
+{"name": "rand-base64-1", "args": ["rand", "-base64", "1"]}
+{"name": "rand-base64-2", "args": ["rand", "-base64", "2"]}
+{"name": "rand-base64-48", "args": ["rand", "-base64", "48"]}
+{"name": "rand-base64-64", "args": ["rand", "-base64", "64"]}
+{"name": "rand-base64-100", "args": ["rand", "-base64", "100"]}
+{"name": "rand-base64-n", "args": ["rand", "-n", "-base64", "2"]}
+{"name": "rand-hex-then-base64", "args": ["rand", "-hex", "-base64", "2"]}
+{"name": "rand-base64-then-hex", "args": ["rand", "-base64", "-hex", "4"]}
+{"name": "rand-hex-out", "args": ["rand", "-hex", "-out", "r.txt", "4"]}
+{"name": "rand-rand-file", "args": ["rand", "-rand", "seed.bin", "-hex", "4"], "files": {"seed.bin": "seed"}}
+{"name": "rand-rand-two-files", "args": ["rand", "-rand", "a.bin:b.bin", "-hex", "4"], "files": {"a.bin": "a", "b.bin": "b"}}
+{"name": "rand-rand-missing", "args": ["rand", "-rand", "missing.bin", "-hex", "4"]}
+{"name": "rand-writerand-missing-dir", "args": ["rand", "-writerand", "nodir/w.bin", "-hex", "4"]}
+{"name": "rand-out-missing-dir", "args": ["rand", "-out", "nodir/r.bin", "4"]}
+{"name": "rand-no-count", "args": ["rand"]}
+{"name": "rand-no-count-hex", "args": ["rand", "-hex"]}
+{"name": "rand-no-count-base64", "args": ["rand", "-base64"]}
+{"name": "rand-no-count-out", "args": ["rand", "-out", "r.bin"]}
+{"name": "rand-count-zero", "args": ["rand", "-hex", "0"]}
+{"name": "rand-count-zero-k", "args": ["rand", "-hex", "0K"]}
+{"name": "rand-count-double-zero", "args": ["rand", "-hex", "00"]}
+{"name": "rand-count-lower-k", "args": ["rand", "-hex", "4k"]}
+{"name": "rand-count-bad-suffix", "args": ["rand", "-hex", "1X"]}
+{"name": "rand-count-word", "args": ["rand", "-hex", "abc"]}
+{"name": "rand-count-space", "args": ["rand", "-hex", " 4"]}
+{"name": "rand-count-plus", "args": ["rand", "-hex", "+4"]}
+{"name": "rand-count-hex-prefix", "args": ["rand", "-hex", "0x10"]}
+{"name": "rand-count-double-suffix", "args": ["rand", "-hex", "1KK"]}
+{"name": "rand-count-suffix-only", "args": ["rand", "-hex", "K"]}
+{"name": "rand-count-empty", "args": ["rand", "-hex", ""]}
+{"name": "rand-count-too-big", "args": ["rand", "-hex", "9223372036854775808"]}
+{"name": "rand-count-too-big-with-suffix", "args": ["rand", "-hex", "99999999999999999999K"]}
+{"name": "rand-count-suffix-overflows", "args": ["rand", "-hex", "9223372036854775807K"]}
+{"name": "rand-count-tera-overflows", "args": ["rand", "-hex", "16777216T"]}
+{"name": "rand-count-tera-exceeds-max", "args": ["rand", "-hex", "16777215T"]}
+{"name": "rand-count-max-in-tera", "args": ["rand", "-hex", "2097152T"]}
+{"name": "rand-count-max-in-kilo", "args": ["rand", "-hex", "2251799813685248K"]}
+{"name": "rand-count-max-with-suffix", "args": ["rand", "-hex", "maxK"]}
+{"name": "rand-count-number-then-max", "args": ["rand", "-hex", "1max"]}
+{"name": "rand-negative", "args": ["rand", "-hex", "-1"]}
+{"name": "rand-extra-parameter", "args": ["rand", "-hex", "4", "extra"]}
+{"name": "rand-option-after-count", "args": ["rand", "-hex", "4", "-out", "r.bin"]}
+{"name": "rand-two-counts", "args": ["rand", "1", "2"]}
+{"name": "rand-unknown-option", "args": ["rand", "-bogus"]}
+{"name": "rand-out-needs-value", "args": ["rand", "-out"]}
+{"name": "rand-flag-with-value", "args": ["rand", "-hex=1", "4"]}
+{"name": "rand-help-after-count", "args": ["rand", "-hex", "4", "-help"]}
+{"name": "list-no-option", "args": ["list"]}
+{"name": "list-unknown-option", "args": ["list", "-bogus"]}
+{"name": "list-extra-parameter", "args": ["list", "extra"]}
+{"name": "list-one-column-alone", "args": ["list", "-1"]}
+{"name": "list-select-needs-value", "args": ["list", "-select"]}
+{"name": "help-unknown-command", "args": ["help", "bogus"]}
+{"name": "help-two-commands", "args": ["help", "dgst", "rand"]}
+{"name": "help-unknown-option", "args": ["help", "-bogus"]}
+{"name": "help-help", "args": ["help", "-help"]}
+{"name": "help-of-help", "args": ["help", "help"]}
+{"name": "unknown-command", "args": ["bogus"]}
+{"name": "command-names-are-case-sensitive", "args": ["DGST", "-sha256"], "stdin": "abc"}
