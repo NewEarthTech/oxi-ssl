@@ -1,17 +1,22 @@
 #!/usr/bin/env python3
 """Convert one NIST ACVP-Server vector set to the .kat format.
 
-Usage: python3 -I scripts/acvp2kat.py FOLDER OUTPUT [--limit N] [--group KEY=VALUE]...
+Usage: python3 -I scripts/acvp2kat.py FOLDER OUTPUT [--limit N [--per FIELD]]
+       [--group KEY=VALUE]... [--file NAME] [--cache DIR]
 
 FOLDER is a folder under gen-val/json-files in usnistgov/ACVP-Server, such as
 ML-KEM-keyGen-FIPS203. The script reads its internalProjection.json, which
-holds each test's inputs and expected results, at the pinned COMMIT.
+holds each test's inputs and expected results, at the pinned COMMIT. --file
+names that file when a folder spells it differently.
 
 Each record holds the group's fields, then the test's fields. Nested objects
 flatten to dotted keys (largeMsg.content) and lists to indexed keys
 (resultsArray.0.md). --limit keeps the first N tests of each group.
+--per FIELD applies --limit to each distinct value of the test field FIELD
+within a group instead (each sigVer `reason`, say).
 --group keeps only groups whose field KEY equals VALUE; repeat it to require
-several fields.
+several fields. --cache DIR keeps the download under DIR and reads it from
+there on the next run.
 """
 
 import argparse
@@ -21,6 +26,22 @@ import urllib.request
 
 COMMIT = "c719d09ba78c58c8a2083f0967c23fafb2e088bc"
 BASE = "https://raw.githubusercontent.com/usnistgov/ACVP-Server"
+
+
+def fetch(path, cache):
+    url = f"{BASE}/{COMMIT}/{path}"
+    if cache is None:
+        with urllib.request.urlopen(url) as response:
+            return json.load(response)
+    local = pathlib.Path(cache) / COMMIT / path
+    if not local.exists():
+        local.parent.mkdir(parents=True, exist_ok=True)
+        with urllib.request.urlopen(url) as response:
+            body = response.read()
+        partial = local.with_name(local.name + ".partial")
+        partial.write_bytes(body)
+        partial.replace(local)
+    return json.loads(local.read_bytes())
 
 
 def flatten(prefix, value, out):
@@ -46,20 +67,25 @@ def main():
     parser.add_argument("folder")
     parser.add_argument("output")
     parser.add_argument("--limit", type=int)
+    parser.add_argument("--per")
     parser.add_argument("--group", action="append", default=[])
+    parser.add_argument("--file", default="internalProjection.json")
+    parser.add_argument("--cache")
     args = parser.parse_args()
+    if args.per is not None and args.limit is None:
+        raise SystemExit("--per needs --limit")
 
-    path = f"gen-val/json-files/{args.folder}/internalProjection.json"
-    url = f"{BASE}/{COMMIT}/{path}"
-    with urllib.request.urlopen(url) as response:
-        data = json.load(response)
+    path = f"gen-val/json-files/{args.folder}/{args.file}"
+    data = fetch(path, args.cache)
 
     wanted = [item.split("=", 1) for item in args.group]
     lines = [
         f"# source: https://github.com/usnistgov/ACVP-Server/blob/{COMMIT}/{path}",
         "# algorithm: " + " ".join(str(data[k]) for k in ("algorithm", "mode", "revision") if data.get(k)),
     ]
-    if args.limit is not None:
+    if args.per is not None:
+        lines.append(f"# trimmed: first {args.limit} tests of each group for each {args.per}")
+    elif args.limit is not None:
         lines.append(f"# trimmed: first {args.limit} tests of each group")
     for key, value in wanted:
         lines.append(f"# groups: {key} = {value}")
@@ -72,7 +98,18 @@ def main():
         values = dict(group_fields)
         if any(values.get(key) != value for key, value in wanted):
             continue
-        tests = group["tests"] if args.limit is None else group["tests"][: args.limit]
+        if args.per is not None:
+            seen = {}
+            tests = []
+            for test in group["tests"]:
+                value = test.get(args.per)
+                seen[value] = seen.get(value, 0) + 1
+                if seen[value] <= args.limit:
+                    tests.append(test)
+        elif args.limit is not None:
+            tests = group["tests"][: args.limit]
+        else:
+            tests = group["tests"]
         for test in tests:
             test_fields = []
             flatten("", test, test_fields)
