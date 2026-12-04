@@ -110,8 +110,8 @@ pub enum Error {
     /// A public key of the wrong length for its parameter set.
     InvalidPublicKey,
     /// An expanded private key of the wrong length, with an s1 or s2
-    /// coefficient outside [−η, η], or whose tr or t0 is not what its ρ,
-    /// s1, and s2 give.
+    /// coefficient outside [−η, η] (even where tr and t0 match it), or
+    /// whose tr or t0 is not what its ρ, s1, and s2 give.
     InvalidPrivateKey,
     /// A signature that does not verify, including one of the wrong length
     /// or with a malformed hint.
@@ -282,8 +282,10 @@ impl SigningKey {
     ///
     /// [`Error::InvalidPrivateKey`] when `bytes` has the wrong length, an s1
     /// or s2 coefficient lies outside [−η, η], or tr or t0 differs from what
-    /// ρ, s1, and s2 give. The `openssl` 3.5 and 4.1 oracles refuse the same
-    /// keys.
+    /// ρ, s1, and s2 give. A key whose tr and t0 match an out-of-range s is
+    /// refused too: signing's rejection bounds hold only while every
+    /// coefficient of s is within η. The `openssl` 3.5 and 4.1 oracles
+    /// refuse the same keys, that one included.
     pub fn from_expanded(set: ParameterSet, bytes: &[u8]) -> Result<Self, Error> {
         let key = per_set!(set, PrivateKey, Private::from_expanded(bytes), ?);
         key.map(Self).ok_or(Error::InvalidPrivateKey)

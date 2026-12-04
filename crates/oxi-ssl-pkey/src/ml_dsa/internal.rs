@@ -340,6 +340,10 @@ impl<const K: usize, const L: usize> Private<K, L> {
     /// from what ρ, s1, and s2 give. Section 7.2 runs skDecode only on
     /// trusted input; checking makes any input safe, and `openssl` 3.5 and
     /// 4.1 reject the same keys.
+    ///
+    /// The range check stands even when tr and t0 match an out-of-range s:
+    /// line 23 of Algorithm 7 bounds ‖cs1‖∞ and ‖cs2‖∞ by β = τη, which
+    /// holds only while every coefficient of s1 and s2 is within η.
     pub(super) fn from_expanded(sk: &[u8]) -> Option<Box<Self>> {
         let spec = Shape::<K, L>::SPEC;
         if sk.len() != spec.private_key_len() {
