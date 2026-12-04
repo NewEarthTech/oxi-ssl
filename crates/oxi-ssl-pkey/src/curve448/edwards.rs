@@ -7,6 +7,7 @@
 //! special case for the identity or for doubling.
 
 use subtle::{Choice, ConditionallySelectable, ConstantTimeEq};
+use zeroize::{Zeroize, Zeroizing};
 
 use super::field::Fe;
 use super::scalar::Scalar;
@@ -31,11 +32,19 @@ pub(crate) const BASE: Point = Point {
     z: Fe::ONE,
 };
 
-#[derive(Clone, Copy, Debug)]
+/// A point in projective coordinates. It is not `Copy`: the points of a
+/// secret scalar multiplication live in [`Windows`], which zeroizes on drop.
+#[derive(Clone)]
 pub(crate) struct Point {
     x: Fe,
     y: Fe,
     z: Fe,
+}
+
+/// The affine coordinates of a point, the values its encoding holds.
+pub(crate) struct Affine {
+    x: Fe,
+    y: Fe,
 }
 
 impl Point {
@@ -79,9 +88,16 @@ impl Point {
     pub(crate) fn neg(&self) -> Self {
         Self {
             x: self.x.neg(),
-            y: self.y,
-            z: self.z,
+            y: self.y.clone(),
+            z: self.z.clone(),
         }
+    }
+
+    /// Sets self to `other` when `choice` is set, in constant time.
+    fn conditional_assign(&mut self, other: &Self, choice: Choice) {
+        self.x.conditional_assign(&other.x, choice);
+        self.y.conditional_assign(&other.y, choice);
+        self.z.conditional_assign(&other.z, choice);
     }
 
     /// [4] self.
@@ -89,14 +105,13 @@ impl Point {
         self.double().double()
     }
 
-    /// The 57-byte encoding of RFC 8032, section 5.2.2.
-    pub(crate) fn encode(&self) -> [u8; 57] {
-        let z_inv = self.z.invert();
-        let x = self.x.mul(&z_inv);
-        let mut out = [0u8; 57];
-        out[..56].copy_from_slice(&self.y.mul(&z_inv).to_bytes());
-        out[56] = x.is_negative().unwrap_u8() << 7;
-        out
+    /// x = X/Z and y = Y/Z. The inverse of Z is zeroized on drop.
+    fn to_affine(&self) -> Affine {
+        let z_inv = Zeroizing::new(self.z.invert());
+        Affine {
+            x: self.x.mul(&z_inv),
+            y: self.y.mul(&z_inv),
+        }
     }
 
     /// Decodes a point the way OpenSSL decodes an Ed448 public key or R: as
@@ -126,45 +141,62 @@ impl Point {
         if bool::from(x.is_zero()) {
             return None;
         }
-        x = Fe::conditional_select(&x, &x.neg(), x.is_negative() ^ sign);
+        let minus_x = x.neg();
+        x.conditional_assign(&minus_x, x.is_negative() ^ sign);
         Some(Self { x, y, z: Fe::ONE })
     }
 
-    /// [1]self to [8]self.
-    fn multiples(&self) -> [Self; 8] {
-        let mut table = [*self; 8];
+    /// Writes [1]self to [8]self to `table`.
+    fn write_multiples(&self, table: &mut [Self; 8]) {
+        table[0] = self.clone();
         for i in 1..8 {
             table[i] = table[i - 1].add(self);
         }
-        table
     }
 
     /// [s] self in constant time: fixed 4-bit signed windows, each looked up
-    /// by reading every table entry.
-    pub(crate) fn mul(&self, s: &Scalar) -> Self {
-        let table = self.multiples();
-        let mut acc = Self::IDENTITY;
-        for &digit in s.to_radix16().iter().rev() {
-            acc = acc.double().double().double().double();
-            acc = acc.add(&select(&table, digit));
+    /// by reading every table entry. Every working value lives in a
+    /// [`Windows`], zeroized when this returns; only the affine result
+    /// leaves.
+    pub(crate) fn mul(&self, s: &Scalar) -> Affine {
+        let mut w = Windows {
+            digits: [0; 112],
+            table: core::array::from_fn(|_| Self::IDENTITY),
+            entry: Self::IDENTITY,
+            acc: Self::IDENTITY,
+        };
+        s.write_radix16(&mut w.digits);
+        self.write_multiples(&mut w.table);
+        for &digit in w.digits.iter().rev() {
+            w.acc = w.acc.double().double().double().double();
+            select(&mut w.entry, &w.table, digit);
+            w.acc = w.acc.add(&w.entry);
         }
-        acc
+        w.acc.to_affine()
     }
 
     /// [k] a + [s] B in variable time, for verification, where every input
     /// is public.
     pub(crate) fn vartime_double_mul_base(k: &Scalar, a: &Self, s: &Scalar) -> Self {
-        let a_table = a.multiples();
-        let b_table = BASE.multiples();
-        let k_digits = k.to_radix16();
-        let s_digits = s.to_radix16();
+        let mut a_table = core::array::from_fn(|_| Self::IDENTITY);
+        a.write_multiples(&mut a_table);
+        let mut b_table = core::array::from_fn(|_| Self::IDENTITY);
+        BASE.write_multiples(&mut b_table);
+        let mut k_digits = [0i8; 112];
+        k.write_radix16(&mut k_digits);
+        let mut s_digits = [0i8; 112];
+        s.write_radix16(&mut s_digits);
         let mut acc = Self::IDENTITY;
         for (&kd, &sd) in k_digits.iter().zip(&s_digits).rev() {
             acc = acc.double().double().double().double();
             for (table, digit) in [(&a_table, kd), (&b_table, sd)] {
                 if digit != 0 {
-                    let addend = table[usize::from(digit.unsigned_abs()) - 1];
-                    acc = acc.add(&if digit < 0 { addend.neg() } else { addend });
+                    let addend = &table[usize::from(digit.unsigned_abs()) - 1];
+                    acc = if digit < 0 {
+                        acc.add(&addend.neg())
+                    } else {
+                        acc.add(addend)
+                    };
                 }
             }
         }
@@ -172,13 +204,11 @@ impl Point {
     }
 }
 
-impl ConditionallySelectable for Point {
-    fn conditional_select(a: &Self, b: &Self, choice: Choice) -> Self {
-        Self {
-            x: Fe::conditional_select(&a.x, &b.x, choice),
-            y: Fe::conditional_select(&a.y, &b.y, choice),
-            z: Fe::conditional_select(&a.z, &b.z, choice),
-        }
+impl Zeroize for Point {
+    fn zeroize(&mut self) {
+        self.x.zeroize();
+        self.y.zeroize();
+        self.z.zeroize();
     }
 }
 
@@ -190,17 +220,59 @@ impl ConstantTimeEq for Point {
     }
 }
 
-/// [digit] P from the table of [1]P to [8]P, reading every entry.
-fn select(table: &[Point; 8], digit: i8) -> Point {
-    let mask = digit >> 7;
-    let magnitude = ((digit ^ mask) - mask) as u8;
-    let mut out = Point::IDENTITY;
+impl Affine {
+    /// The 57-byte encoding of RFC 8032, section 5.2.2: y, then the sign of
+    /// x in the top bit of the last byte.
+    pub(crate) fn encode(&self) -> [u8; 57] {
+        let mut out = [0u8; 57];
+        out[..56].copy_from_slice(&self.y.to_bytes());
+        out[56] = self.x.is_negative().unwrap_u8() << 7;
+        out
+    }
+
+    /// The point in projective coordinates, with Z = 1.
+    pub(crate) fn to_point(&self) -> Point {
+        Point {
+            x: self.x.clone(),
+            y: self.y.clone(),
+            z: Fe::ONE,
+        }
+    }
+}
+
+/// The secret working values of [`Point::mul`]: the signed digits of the
+/// scalar, the multiples of the point, the entry selected for the current
+/// window, and the accumulator. Zeroized on drop.
+struct Windows {
+    digits: [i8; 112],
+    table: [Point; 8],
+    entry: Point,
+    acc: Point,
+}
+
+impl Drop for Windows {
+    fn drop(&mut self) {
+        self.digits.zeroize();
+        for entry in &mut self.table {
+            entry.zeroize();
+        }
+        self.entry.zeroize();
+        self.acc.zeroize();
+    }
+}
+
+/// Sets `out` to [digit] P from the table of [1]P to [8]P, reading every
+/// entry. The sign and magnitude of the digit are taken with `subtle`.
+fn select(out: &mut Point, table: &[Point; 8], digit: i8) {
+    let bits = digit.cast_unsigned();
+    let negative = Choice::from(bits >> 7);
+    let magnitude = u8::conditional_select(&bits, &bits.wrapping_neg(), negative);
+    *out = Point::IDENTITY;
     for (entry, index) in table.iter().zip(1u8..) {
         out.conditional_assign(entry, magnitude.ct_eq(&index));
     }
-    let negative = Choice::from((mask & 1) as u8);
-    out.x = Fe::conditional_select(&out.x, &out.x.neg(), negative);
-    out
+    let minus_x = out.x.neg();
+    out.x.conditional_assign(&minus_x, negative);
 }
 
 #[cfg(test)]
@@ -209,10 +281,16 @@ mod tests {
 
     use super::{BASE, Fe, Point, Scalar};
 
+    fn reduced(bytes: &[u8; 56]) -> Scalar {
+        let mut s = Scalar::ZERO;
+        s.assign_bytes_mod_order(bytes);
+        s
+    }
+
     fn scalar(value: u64) -> Scalar {
         let mut bytes = [0u8; 56];
         bytes[..8].copy_from_slice(&value.to_le_bytes());
-        Scalar::from_bytes_mod_order(&bytes)
+        reduced(&bytes)
     }
 
     /// L - value: L = 2^446 - c, so L - v has the same top bytes as L.
@@ -226,7 +304,7 @@ mod tests {
         bytes[28..55].fill(0xff);
         bytes[55] = 0x3f;
         bytes[0] -= value;
-        Scalar::from_bytes_mod_order(&bytes)
+        reduced(&bytes)
     }
 
     #[test]
@@ -240,19 +318,21 @@ mod tests {
 
     #[test]
     fn base_point_decodes_to_itself() {
-        let decoded = Point::decode(&BASE.encode()).map(|p| p.ct_eq(&BASE).unwrap_u8());
+        let decoded = Point::decode(&BASE.to_affine().encode()).map(|p| p.ct_eq(&BASE).unwrap_u8());
         assert_eq!(decoded, Some(1));
     }
 
     #[test]
     fn order_times_base_is_identity() {
-        let p = BASE.mul(&l_minus(1)).add(&BASE);
+        let p = BASE.mul(&l_minus(1)).to_point().add(&BASE);
         assert!(bool::from(p.ct_eq(&Point::IDENTITY)));
     }
 
     #[test]
     fn l_minus_one_times_base_is_minus_base() {
-        assert!(bool::from(BASE.mul(&l_minus(1)).ct_eq(&BASE.neg())));
+        assert!(bool::from(
+            BASE.mul(&l_minus(1)).to_point().ct_eq(&BASE.neg())
+        ));
     }
 
     #[test]
@@ -261,21 +341,21 @@ mod tests {
         for _ in 0..37 {
             sum = sum.add(&BASE);
         }
-        assert!(bool::from(BASE.mul(&scalar(37)).ct_eq(&sum)));
+        assert!(bool::from(BASE.mul(&scalar(37)).to_point().ct_eq(&sum)));
     }
 
     #[test]
     fn double_matches_add() {
-        let p = BASE.mul(&scalar(1234));
+        let p = BASE.mul(&scalar(1234)).to_point();
         assert!(bool::from(p.double().ct_eq(&p.add(&p))));
     }
 
     #[test]
     fn vartime_double_mul_matches_constant_time_mul() {
-        let a = BASE.mul(&scalar(0x1234_5678_9abc_def0));
+        let a = BASE.mul(&scalar(0x1234_5678_9abc_def0)).to_point();
         let k = l_minus(77);
         let s = scalar(0xfedc_ba98_7654_3210);
-        let expected = a.mul(&k).add(&BASE.mul(&s));
+        let expected = a.mul(&k).to_point().add(&BASE.mul(&s).to_point());
         let got = Point::vartime_double_mul_base(&k, &a, &s);
         assert!(bool::from(got.ct_eq(&expected)));
     }
@@ -290,14 +370,14 @@ mod tests {
 
     #[test]
     fn decode_rejects_bits_above_y() {
-        let mut bytes = BASE.encode();
+        let mut bytes = BASE.to_affine().encode();
         bytes[56] |= 1;
         assert!(Point::decode(&bytes).is_none());
     }
 
     #[test]
     fn decode_rejects_identity() {
-        assert!(Point::decode(&Point::IDENTITY.encode()).is_none());
+        assert!(Point::decode(&Point::IDENTITY.to_affine().encode()).is_none());
     }
 
     #[test]
@@ -307,7 +387,7 @@ mod tests {
             y: Fe::ONE.neg(),
             z: Fe::ONE,
         };
-        assert!(Point::decode(&order_two.encode()).is_none());
+        assert!(Point::decode(&order_two.to_affine().encode()).is_none());
     }
 
     #[test]
@@ -317,7 +397,8 @@ mod tests {
             y: Fe::ZERO,
             z: Fe::ONE,
         };
-        let decoded = Point::decode(&order_four.encode()).map(|p| p.ct_eq(&order_four).unwrap_u8());
+        let decoded = Point::decode(&order_four.to_affine().encode())
+            .map(|p| p.ct_eq(&order_four).unwrap_u8());
         assert_eq!(decoded, Some(1));
     }
 
@@ -325,7 +406,7 @@ mod tests {
     fn identity_encodes_as_y_one() {
         let mut expected = [0u8; 57];
         expected[0] = 1;
-        assert_eq!(Point::IDENTITY.encode(), expected);
+        assert_eq!(Point::IDENTITY.to_affine().encode(), expected);
     }
 
     /// The 4-isogeny u = y^2 / x^2 of RFC 7748, section 4.2, takes B to the
@@ -339,10 +420,12 @@ mod tests {
         }
         k[0] &= 252;
         k[55] |= 128;
-        let p = BASE.mul(&Scalar::from_bytes_mod_order(&k));
+        let p = BASE.mul(&reduced(&k));
         let u = p.y.square().mul(&p.x.square().invert());
         let mut five = [0u8; 56];
         five[0] = 5;
-        assert_eq!(u.to_bytes(), crate::curve448::montgomery::x448(&k, &five));
+        let mut ladder = [0u8; 56];
+        crate::curve448::montgomery::x448(&k, &five, &mut ladder);
+        assert_eq!(u.to_bytes(), ladder);
     }
 }
