@@ -20,6 +20,7 @@ use oxi_ssl::pkcs::{
     DecodeOptions, EncodeOptions, Error, KeyAlgorithm, MlKeyFormat, PrivateKey, PublicKey,
 };
 use oxi_ssl::pkey::{ml_dsa, ml_kem, slh_dsa};
+use oxi_ssl::rand::SystemRng;
 use oxi_ssl_conformance::hex;
 use oxi_ssl_conformance::kat::vectors_dir;
 
@@ -239,8 +240,12 @@ fn format_options_match_the_oracle() {
 
         let mut prefer_expanded = DecodeOptions::default();
         prefer_expanded.prefer_seed = false;
-        let key = PrivateKey::from_pem_with(&read(&dsa_dir.join("priv.pem")), &prefer_expanded)
-            .expect("prefer_seed=no");
+        let key = PrivateKey::from_pem_with(
+            &read(&dsa_dir.join("priv.pem")),
+            &prefer_expanded,
+            &mut SystemRng,
+        )
+        .expect("prefer_seed=no");
         assert_eq!(*key.to_der(), fixture("ml-dsa-44-prefer-seed-no.der"));
         files += 1;
 
@@ -324,7 +329,7 @@ fn format_options_match_the_oracle() {
             options.input_formats = MlKeyFormat::parse_list(enabled);
             let pem = read(&key_dir(version, algorithm).join(input));
             assert!(matches!(
-                PrivateKey::from_pem_with(&pem, &options),
+                PrivateKey::from_pem_with(&pem, &options, &mut SystemRng),
                 Err(Error::FormatDisabled)
             ));
             assert!(PrivateKey::from_pem(&pem).is_ok());
@@ -351,7 +356,7 @@ fn bad_key_files_are_refused() {
         let mut prefer_expanded = DecodeOptions::default();
         prefer_expanded.prefer_seed = false;
         // With prefer_seed=no the oracle loads the expanded key instead.
-        assert!(PrivateKey::from_der_with(&mismatch, &prefer_expanded).is_ok());
+        assert!(PrivateKey::from_der_with(&mismatch, &prefer_expanded, &mut SystemRng).is_ok());
         assert!(matches!(
             PrivateKey::from_der(&read(&errors.join("input-truncated.der"))),
             Err(Error::Der(_))
@@ -413,7 +418,7 @@ fn inconsistent_keys_are_refused() {
         Err(Error::KeyMismatch)
     ));
     assert!(matches!(
-        PrivateKey::from_der_with(&bad_z, &prefer_expanded),
+        PrivateKey::from_der_with(&bad_z, &prefer_expanded, &mut SystemRng),
         Err(Error::KeyMismatch)
     ));
 
@@ -425,7 +430,8 @@ fn inconsistent_keys_are_refused() {
         PrivateKey::from_der(&bad_d),
         Err(Error::KeyMismatch)
     ));
-    let key = PrivateKey::from_der_with(&bad_d, &prefer_expanded).expect("expanded key loads");
+    let key = PrivateKey::from_der_with(&bad_d, &prefer_expanded, &mut SystemRng)
+        .expect("expanded key loads");
     assert_eq!(
         *key.to_der(),
         read(&key_dir(version, kem).join("priv-priv-only.der"))

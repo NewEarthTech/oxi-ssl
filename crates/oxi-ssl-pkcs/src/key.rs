@@ -7,6 +7,9 @@ use alloc::vec::Vec;
 use oxi_ssl_asn1::{BitString, OctetString, Reader, Tag, Writer};
 use oxi_ssl_pkey::ec::{self, Curve};
 use oxi_ssl_pkey::{ed448, ed25519, ml_dsa, ml_kem, slh_dsa, x448, x25519};
+use oxi_ssl_rand::Rng;
+#[cfg(feature = "std")]
+use oxi_ssl_rand::SystemRng;
 use zeroize::Zeroizing;
 
 use crate::ec_der::{self, PointFormat};
@@ -100,13 +103,15 @@ impl PrivateKey {
     }
 
     /// The key in a PrivateKeyInfo, read with the default
-    /// [`DecodeOptions`].
+    /// [`DecodeOptions`] and the operating system's generator for the
+    /// ML-KEM pairwise test.
     ///
     /// # Errors
     ///
     /// The errors of [`PrivateKey::from_pkcs8_with`].
+    #[cfg(feature = "std")]
     pub fn from_pkcs8(info: &PrivateKeyInfo<'_>) -> Result<Self, Error> {
-        Self::from_pkcs8_with(info, &DecodeOptions::default())
+        Self::from_pkcs8_with(info, &DecodeOptions::default(), &mut SystemRng)
     }
 
     /// The key in a PrivateKeyInfo.
@@ -118,6 +123,11 @@ impl PrivateKey {
     /// bytes for SLH-DSA. A v2 public key and attributes are read past, as
     /// OpenSSL reads past them.
     ///
+    /// An ML-KEM key loaded from its expanded form, without its seed, must
+    /// pass a pairwise test, as OpenSSL's import does by default: it
+    /// decapsulates an encapsulation of a fresh 32-byte message drawn from
+    /// `rng`. No other key draws from `rng`.
+    ///
     /// # Errors
     ///
     /// [`Error::UnknownAlgorithm`] for an algorithm oxi-ssl does not
@@ -127,11 +137,13 @@ impl PrivateKey {
     /// length, or out of range, [`Error::FormatDisabled`] for an ML-KEM or
     /// ML-DSA form `options` leaves out, and [`Error::KeyMismatch`] for an
     /// EC key whose public key is not its own, an ML-KEM or ML-DSA key whose
-    /// seed and expanded key disagree, or an SLH-DSA key whose PK.root does
-    /// not match its seeds.
+    /// seed and expanded key disagree, an ML-KEM key that fails its pairwise
+    /// test, or an SLH-DSA key whose PK.root does not match its seeds, and
+    /// [`Error::Rng`] when `rng` fails.
     pub fn from_pkcs8_with(
         info: &PrivateKeyInfo<'_>,
         options: &DecodeOptions,
+        rng: &mut impl Rng,
     ) -> Result<Self, Error> {
         let algorithm =
             KeyAlgorithm::from_oid(info.algorithm.oid()).ok_or(Error::UnknownAlgorithm)?;
@@ -161,8 +173,8 @@ impl PrivateKey {
                     public_key_included: decoded.public_key_included,
                 }
             }
-            KeyAlgorithm::MlKem(set) => Self::MlKem(ml::decode(set, private_key, options)?),
-            KeyAlgorithm::MlDsa(set) => Self::MlDsa(ml::decode(set, private_key, options)?),
+            KeyAlgorithm::MlKem(set) => Self::MlKem(ml::decode(set, private_key, options, rng)?),
+            KeyAlgorithm::MlDsa(set) => Self::MlDsa(ml::decode(set, private_key, options, rng)?),
             KeyAlgorithm::SlhDsa(set) => Self::SlhDsa(
                 slh_dsa::SigningKey::from_bytes(set, private_key).map_err(|error| {
                     if matches!(error, slh_dsa::Error::RootMismatch) {
@@ -176,45 +188,58 @@ impl PrivateKey {
         Ok(key)
     }
 
-    /// Reads PKCS#8 DER with the default [`DecodeOptions`].
+    /// Reads PKCS#8 DER with the default [`DecodeOptions`] and the
+    /// operating system's generator for the ML-KEM pairwise test.
     ///
     /// # Errors
     ///
     /// The errors of [`PrivateKeyInfo::from_der`] and
     /// [`PrivateKey::from_pkcs8_with`].
+    #[cfg(feature = "std")]
     pub fn from_der(der: &[u8]) -> Result<Self, Error> {
-        Self::from_der_with(der, &DecodeOptions::default())
+        Self::from_der_with(der, &DecodeOptions::default(), &mut SystemRng)
     }
 
-    /// Reads PKCS#8 DER.
+    /// Reads PKCS#8 DER, drawing from `rng` for the ML-KEM pairwise test.
     ///
     /// # Errors
     ///
     /// The errors of [`PrivateKeyInfo::from_der`] and
     /// [`PrivateKey::from_pkcs8_with`].
-    pub fn from_der_with(der: &[u8], options: &DecodeOptions) -> Result<Self, Error> {
-        Self::from_pkcs8_with(&PrivateKeyInfo::from_der(der)?, options)
+    pub fn from_der_with(
+        der: &[u8],
+        options: &DecodeOptions,
+        rng: &mut impl Rng,
+    ) -> Result<Self, Error> {
+        Self::from_pkcs8_with(&PrivateKeyInfo::from_der(der)?, options, rng)
     }
 
     /// Reads the first `PRIVATE KEY` block of PEM text with the default
-    /// [`DecodeOptions`].
+    /// [`DecodeOptions`] and the operating system's generator for the
+    /// ML-KEM pairwise test.
     ///
     /// # Errors
     ///
     /// The errors of [`PrivateKey::from_pem_with`].
+    #[cfg(feature = "std")]
     pub fn from_pem(text: &[u8]) -> Result<Self, Error> {
-        Self::from_pem_with(text, &DecodeOptions::default())
+        Self::from_pem_with(text, &DecodeOptions::default(), &mut SystemRng)
     }
 
-    /// Reads the first `PRIVATE KEY` block of PEM text.
+    /// Reads the first `PRIVATE KEY` block of PEM text, drawing from `rng`
+    /// for the ML-KEM pairwise test.
     ///
     /// # Errors
     ///
     /// [`Error::Pem`] when the text does not decode,
     /// [`Error::MissingPemBlock`] when it has no `PRIVATE KEY` block, and
     /// the errors of [`PrivateKey::from_der_with`].
-    pub fn from_pem_with(text: &[u8], options: &DecodeOptions) -> Result<Self, Error> {
-        Self::from_der_with(&pem_block(text, PRIVATE_KEY_LABEL)?.contents, options)
+    pub fn from_pem_with(
+        text: &[u8],
+        options: &DecodeOptions,
+        rng: &mut impl Rng,
+    ) -> Result<Self, Error> {
+        Self::from_der_with(&pem_block(text, PRIVATE_KEY_LABEL)?.contents, options, rng)
     }
 
     /// Writes the key as a PrivateKeyInfo, v1 with no attributes, as

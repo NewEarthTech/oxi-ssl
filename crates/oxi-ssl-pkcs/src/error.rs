@@ -38,6 +38,9 @@ pub enum Error {
     FormatDisabled,
     /// None of the requested output forms can be written for this key.
     NoOutputFormat,
+    /// The random generator failed while drawing the message of an ML-KEM
+    /// key's pairwise test.
+    Rng(oxi_ssl_rand::Error),
 }
 
 impl fmt::Display for Error {
@@ -56,6 +59,7 @@ impl fmt::Display for Error {
             Self::KeyMismatch => f.write_str("the parts of the private key do not match"),
             Self::FormatDisabled => f.write_str("private key form is not enabled for input"),
             Self::NoOutputFormat => f.write_str("no enabled private key output form fits the key"),
+            Self::Rng(err) => write!(f, "random generator failed: {err}"),
         }
     }
 }
@@ -65,6 +69,7 @@ impl core::error::Error for Error {
         match self {
             Self::Der(err) => Some(err),
             Self::Pem(err) => Some(err),
+            Self::Rng(err) => Some(err),
             _ => None,
         }
     }
