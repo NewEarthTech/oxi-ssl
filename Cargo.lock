@@ -304,6 +304,11 @@ dependencies = [
 [[package]]
 name = "oxi-ssl-bignum"
 version = "0.1.0"
+dependencies = [
+ "oxi-ssl-rand",
+ "subtle",
+ "zeroize",
+]
 
 [[package]]
 name = "oxi-ssl-cli"
@@ -350,6 +355,7 @@ version = "0.1.0"
 name = "oxi-ssl-pkey"
 version = "0.1.0"
 dependencies = [
+ "oxi-ssl-bignum",
  "oxi-ssl-hash",
  "oxi-ssl-rand",
  "subtle",
