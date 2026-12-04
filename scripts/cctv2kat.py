@@ -29,6 +29,10 @@ BASE = "https://raw.githubusercontent.com/C2SP/CCTV"
 MLKEM = ("ML-KEM-512", "ML-KEM-768", "ML-KEM-1024")
 MLDSA = ("ML-DSA-44", "ML-DSA-65", "ML-DSA-87")
 Q = 3329
+IPD_NOTE = (
+    "# kpkeKeyGen = G(d): these values come from the FIPS 203 initial public draft key generation,"
+    " (rho, sigma) = G(d), not G(d || k) as in FIPS 203 Algorithm 13; the matrix index order is FIPS 203's"
+)
 
 
 def fetch(path, cache):
@@ -64,7 +68,7 @@ def key_value_file(text):
 def mlkem_accumulated(cache):
     path = "ML-KEM/README.md"
     text = fetch(path, cache).decode()
-    header = [source(path), "# FIPS 203 ipd key generation: (rho, sigma) = G(d), without the k byte that FIPS 203 adds"]
+    header = [source(path), IPD_NOTE]
     records = []
     for count, label in ((10000, "10 000"), (1000000, "1 000 000")):
         block = text.split(f"The resulting hashes for {label} consecutive tests are:", 1)[1]
@@ -73,7 +77,7 @@ def mlkem_accumulated(cache):
             match = re.search(rf"\* {name}: `([0-9a-f]{{64}})`", block)
             if match is None:
                 raise SystemExit(f"{path}: no {count}-test hash for {name}")
-            records.append([("parameterSet", name), ("fips203", "ipd"), ("iterations", str(count)), ("hash", match.group(1))])
+            records.append([("parameterSet", name), ("kpkeKeyGen", "G(d)"), ("iterations", str(count)), ("hash", match.group(1))])
     return header, records
 
 
@@ -144,7 +148,7 @@ def mlkem_modulus(cache):
 
 def mlkem_files(folder, extra):
     def convert(cache):
-        header = []
+        header = [IPD_NOTE] if extra else []
         records = []
         for name in MLKEM:
             path = f"ML-KEM/{folder}/{name}.txt"
@@ -159,7 +163,7 @@ KINDS = {
     "mlkem-accumulated": mlkem_accumulated,
     "mlkem-modulus": mlkem_modulus,
     "mlkem-strcmp": mlkem_files("strcmp", []),
-    "mlkem-unluckysample": mlkem_files("unluckysample", [("fips203", "ipd")]),
+    "mlkem-unluckysample": mlkem_files("unluckysample", [("kpkeKeyGen", "G(d)")]),
     "mldsa-accumulated": mldsa_accumulated,
     "mldsa-field": mldsa_field,
 }

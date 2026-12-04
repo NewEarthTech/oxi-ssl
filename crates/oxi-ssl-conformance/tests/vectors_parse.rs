@@ -31,7 +31,7 @@ const VOCABULARY: &[(&str, &[&str])] = &[
     ("signatureInterface", &["internal", "external"]),
     ("preHash", &["none", "pure", "preHash"]),
     ("result", &["valid", "invalid", "acceptable"]),
-    ("fips203", &["ipd"]),
+    ("kpkeKeyGen", &["G(d)"]),
 ];
 
 fn check(expect: &Expect) {
@@ -134,13 +134,13 @@ vector_file!(acvp_slh_dsa_sigver_tr1_shake_128_24, "acvp/SLH-DSA-sigVer-FIPS205-
 
 // C2SP CCTV.
 vector_file!(cctv_ml_kem_accumulated, "cctv/ML-KEM-accumulated.kat", 6,
-    hex: ["hash"], optional: [], text: ["parameterSet", "fips203", "iterations"]);
+    hex: ["hash"], optional: [], text: ["parameterSet", "kpkeKeyGen", "iterations"]);
 vector_file!(cctv_ml_kem_modulus, "cctv/ML-KEM-modulus.kat", 58,
     hex: ["ek"], optional: [], text: ["parameterSet", "position", "value", "result"]);
 vector_file!(cctv_ml_kem_strcmp, "cctv/ML-KEM-strcmp.kat", 3,
     hex: ["dk", "c", "K"], optional: [], text: ["parameterSet"]);
 vector_file!(cctv_ml_kem_unluckysample, "cctv/ML-KEM-unluckysample.kat", 3,
-    hex: ["d", "z", "ek", "dk", "m", "K", "c"], optional: [], text: ["parameterSet", "fips203"]);
+    hex: ["d", "z", "ek", "dk", "m", "K", "c"], optional: [], text: ["parameterSet", "kpkeKeyGen"]);
 vector_file!(cctv_ml_dsa_accumulated, "cctv/ML-DSA-accumulated.kat", 9,
     hex: ["hash"], optional: [], text: ["parameterSet", "iterations"]);
 vector_file!(cctv_ml_dsa_field_accumulated, "cctv/ML-DSA-field-accumulated.kat", 1,
