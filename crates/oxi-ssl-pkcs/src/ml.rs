@@ -12,6 +12,7 @@ use alloc::vec::Vec;
 
 use oxi_ssl_asn1::{OctetString, Reader, Tag, Writer};
 use oxi_ssl_pkey::{ml_dsa, ml_kem};
+use oxi_ssl_rand::Rng;
 use subtle::{Choice, ConstantTimeEq};
 use zeroize::Zeroizing;
 
@@ -177,8 +178,13 @@ pub(crate) trait SeededKey: Sized {
     fn public_len(set: Self::Set) -> usize;
     /// The key a seed of [`Self::SEED_LEN`] bytes gives.
     fn from_seed_bytes(set: Self::Set, seed: &[u8]) -> Result<Self, Error>;
-    /// The key with this expanded encoding, which has no seed.
-    fn from_expanded_bytes(set: Self::Set, expanded: &[u8]) -> Result<Self, Error>;
+    /// The key with this expanded encoding, which has no seed. A check
+    /// that needs randomness draws it from `rng`.
+    fn from_expanded_bytes(
+        set: Self::Set,
+        expanded: &[u8],
+        rng: &mut impl Rng,
+    ) -> Result<Self, Error>;
     /// The seed, when the key knows it.
     fn seed_bytes(&self) -> Option<&[u8]>;
     /// The expanded encoding.
@@ -209,14 +215,23 @@ impl SeededKey for ml_kem::DecapsulationKey {
     /// Loads dk with the checks of FIPS 203 section 7.3, then runs the
     /// pairwise test OpenSSL runs when it imports an expanded key: dk must
     /// decapsulate what its own ek encapsulates. The test catches a changed
-    /// ŝ, which the hash check cannot see. Its message is fixed, as with
-    /// OpenSSL's `import_pct_type=fixed`, since the secret is thrown away.
-    fn from_expanded_bytes(set: Self::Set, expanded: &[u8]) -> Result<Self, Error> {
-        const PAIRWISE_MESSAGE: [u8; 32] = [0x5a; 32];
+    /// ŝ, which the hash check cannot see. Its message comes from `rng`
+    /// each time, as with OpenSSL's default `import_pct_type=random`: a
+    /// fixed message gives a fixed ciphertext, and ŝ can be changed so that
+    /// this one ciphertext still decrypts while every other one fails.
+    fn from_expanded_bytes(
+        set: Self::Set,
+        expanded: &[u8],
+        rng: &mut impl Rng,
+    ) -> Result<Self, Error> {
         let key = Self::from_expanded(set, expanded).map_err(|_| Error::InvalidPrivateKey)?;
-        let (ciphertext, sent) = key
-            .encapsulation_key()
-            .encapsulate_internal(&PAIRWISE_MESSAGE);
+        let (ciphertext, sent) =
+            key.encapsulation_key()
+                .encapsulate(rng)
+                .map_err(|err| match err {
+                    ml_kem::Error::Rng(err) => Error::Rng(err),
+                    _ => Error::InvalidPrivateKey,
+                })?;
         let received = key
             .decapsulate(&ciphertext)
             .map_err(|_| Error::InvalidPrivateKey)?;
@@ -265,7 +280,11 @@ impl SeededKey for ml_dsa::SigningKey {
         Ok(Self::from_seed(set, seed))
     }
 
-    fn from_expanded_bytes(set: Self::Set, expanded: &[u8]) -> Result<Self, Error> {
+    fn from_expanded_bytes(
+        set: Self::Set,
+        expanded: &[u8],
+        _rng: &mut impl Rng,
+    ) -> Result<Self, Error> {
         Self::from_expanded(set, expanded).map_err(|_| Error::InvalidPrivateKey)
     }
 
@@ -339,7 +358,8 @@ fn octet_string(bytes: &[u8]) -> Option<&[u8]> {
     Some(contents)
 }
 
-/// Reads the privateKey contents of an ML-KEM or ML-DSA PrivateKeyInfo.
+/// Reads the privateKey contents of an ML-KEM or ML-DSA PrivateKeyInfo,
+/// drawing from `rng` for the ML-KEM pairwise test of an expanded key.
 ///
 /// The public half of an `oqskeypair` key is not checked, as OpenSSL does
 /// not check it.
@@ -347,6 +367,7 @@ pub(crate) fn decode<K: SeededKey>(
     set: K::Set,
     private_key: &[u8],
     options: &DecodeOptions,
+    rng: &mut impl Rng,
 ) -> Result<K, Error> {
     let (format, material) = MlKeyFormat::ALL
         .into_iter()
@@ -357,7 +378,7 @@ pub(crate) fn decode<K: SeededKey>(
     }
     match material {
         Material::Seed(seed) => K::from_seed_bytes(set, seed),
-        Material::Expanded(expanded) => K::from_expanded_bytes(set, expanded),
+        Material::Expanded(expanded) => K::from_expanded_bytes(set, expanded, rng),
         Material::Both { seed, expanded } if options.prefer_seed => {
             let key = K::from_seed_bytes(set, seed)?;
             if bool::from(key.expanded().as_slice().ct_eq(expanded)) {
@@ -370,7 +391,7 @@ pub(crate) fn decode<K: SeededKey>(
             if !bool::from(K::seed_agrees(seed, expanded)) {
                 return Err(Error::KeyMismatch);
             }
-            K::from_expanded_bytes(set, expanded)
+            K::from_expanded_bytes(set, expanded, rng)
         }
     }
 }
