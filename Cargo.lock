@@ -337,6 +337,10 @@ dependencies = [
 [[package]]
 name = "oxi-ssl-pem"
 version = "0.1.0"
+dependencies = [
+ "subtle",
+ "zeroize",
+]
 
 [[package]]
 name = "oxi-ssl-pkcs"
