@@ -182,22 +182,22 @@ static ROWS: [Row; 38] = {
         ecdsa_row("ecdsa-with-SHA384", "1.2.840.10045.4.3.3", Digest::Sha384),
         ecdsa_row("ecdsa-with-SHA512", "1.2.840.10045.4.3.4", Digest::Sha512),
         ecdsa_row(
-            "id-ecdsa-with-sha3-224",
+            "ecdsa_with_SHA3-224",
             "2.16.840.1.101.3.4.3.9",
             Digest::Sha3_224,
         ),
         ecdsa_row(
-            "id-ecdsa-with-sha3-256",
+            "ecdsa_with_SHA3-256",
             "2.16.840.1.101.3.4.3.10",
             Digest::Sha3_256,
         ),
         ecdsa_row(
-            "id-ecdsa-with-sha3-384",
+            "ecdsa_with_SHA3-384",
             "2.16.840.1.101.3.4.3.11",
             Digest::Sha3_384,
         ),
         ecdsa_row(
-            "id-ecdsa-with-sha3-512",
+            "ecdsa_with_SHA3-512",
             "2.16.840.1.101.3.4.3.12",
             Digest::Sha3_512,
         ),
@@ -241,7 +241,7 @@ static ROWS: [Row; 38] = {
         rsa_row("RSA-SHA3-384", "2.16.840.1.101.3.4.3.15", Digest::Sha3_384),
         rsa_row("RSA-SHA3-512", "2.16.840.1.101.3.4.3.16", Digest::Sha3_512),
         row(
-            "RSASSA-PSS",
+            "rsassaPss",
             "1.2.840.113549.1.1.10",
             ParametersRule::RsaPss,
             None,

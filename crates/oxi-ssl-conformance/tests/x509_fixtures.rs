@@ -62,17 +62,17 @@ fn self_signed() -> Vec<(String, &'static str)> {
             ("SHA256", "ecdsa-with-SHA256"),
             ("SHA384", "ecdsa-with-SHA384"),
             ("SHA512", "ecdsa-with-SHA512"),
-            ("SHA3-224", "id-ecdsa-with-sha3-224"),
-            ("SHA3-256", "id-ecdsa-with-sha3-256"),
-            ("SHA3-384", "id-ecdsa-with-sha3-384"),
-            ("SHA3-512", "id-ecdsa-with-sha3-512"),
+            ("SHA3-224", "ecdsa_with_SHA3-224"),
+            ("SHA3-256", "ecdsa_with_SHA3-256"),
+            ("SHA3-384", "ecdsa_with_SHA3-384"),
+            ("SHA3-512", "ecdsa_with_SHA3-512"),
         ] {
             names.push((format!("{curve}-{digest}"), name));
         }
     }
     names.push(("RSA-SHA256".into(), "sha256WithRSAEncryption"));
-    names.push(("RSA-PSS-SHA256".into(), "RSASSA-PSS"));
-    names.push(("RSA-PSS-KEY".into(), "RSASSA-PSS"));
+    names.push(("RSA-PSS-SHA256".into(), "rsassaPss"));
+    names.push(("RSA-PSS-KEY".into(), "rsassaPss"));
     names
 }
 
