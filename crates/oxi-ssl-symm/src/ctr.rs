@@ -1,0 +1,130 @@
+//! CTR mode (NIST SP 800-38A §6.5) with the full 128-bit counter.
+
+use zeroize::Zeroize;
+
+use crate::{BLOCK_SIZE, BlockCipher};
+
+/// Counter blocks encrypted per call to the block cipher.
+const BATCH: usize = 16;
+
+/// CTR mode as `openssl enc -aes-128-ctr` runs it: the IV is the first
+/// counter block, and each next block adds one to it as a 128-bit big-endian
+/// integer, wrapping from 2^128 − 1 to 0.
+///
+/// Encryption and decryption both XOR the keystream into the data. Calls may
+/// split the data anywhere. Unused keystream is zeroized on drop.
+///
+/// ```
+/// use oxi_ssl_symm::{Aes, Ctr};
+///
+/// let mut data = *b"attack at dawn";
+/// Ctr::new(Aes::new(&[1; 24])?, &[0; 16]).apply_keystream(&mut data);
+/// Ctr::new(Aes::new(&[1; 24])?, &[0; 16]).apply_keystream(&mut data);
+/// assert_eq!(&data, b"attack at dawn");
+/// # Ok::<(), oxi_ssl_symm::Error>(())
+/// ```
+pub struct Ctr<C> {
+    cipher: C,
+    /// The next counter block, as an integer.
+    counter: u128,
+    /// Keystream already generated; its last `available` bytes are unused.
+    keystream: [[u8; BLOCK_SIZE]; BATCH],
+    available: usize,
+}
+
+impl<C: BlockCipher> Ctr<C> {
+    /// Start the keystream at the counter block `iv`.
+    pub fn new(cipher: C, iv: &[u8; BLOCK_SIZE]) -> Self {
+        Self {
+            cipher,
+            counter: u128::from_be_bytes(*iv),
+            keystream: [[0; BLOCK_SIZE]; BATCH],
+            available: 0,
+        }
+    }
+
+    /// XOR the next `data.len()` bytes of keystream into `data`.
+    pub fn apply_keystream(&mut self, mut data: &mut [u8]) {
+        loop {
+            let used = self.available.min(data.len());
+            let start = BATCH * BLOCK_SIZE - self.available;
+            let keystream = &self.keystream.as_flattened()[start..start + used];
+            for (byte, key) in data[..used].iter_mut().zip(keystream) {
+                *byte ^= key;
+            }
+            self.available -= used;
+            data = &mut data[used..];
+            if data.is_empty() {
+                return;
+            }
+            // Generate only the blocks this call needs, at the end of the
+            // buffer, so `available` counts back from the end.
+            let count = data.len().div_ceil(BLOCK_SIZE).min(BATCH);
+            let blocks = &mut self.keystream[BATCH - count..];
+            for block in blocks.iter_mut() {
+                *block = self.counter.to_be_bytes();
+                self.counter = self.counter.wrapping_add(1);
+            }
+            self.cipher.encrypt_blocks(blocks);
+            self.available = count * BLOCK_SIZE;
+        }
+    }
+}
+
+impl<C> Drop for Ctr<C> {
+    fn drop(&mut self) {
+        self.keystream.zeroize();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Ctr;
+    use crate::testing::TestRng;
+    use crate::{Aes128, BLOCK_SIZE};
+
+    #[test]
+    fn keystream_is_the_encrypted_counter_sequence() {
+        let cipher = Aes128::new(&[3; 16]);
+        let iv = [0x77; 16];
+        let mut data = [0u8; 5 * BLOCK_SIZE];
+        Ctr::new(&cipher, &iv).apply_keystream(&mut data);
+        let start = u128::from_be_bytes(iv);
+        for (i, chunk) in data.chunks(BLOCK_SIZE).enumerate() {
+            let mut block = (start + i as u128).to_be_bytes();
+            cipher.encrypt_block(&mut block);
+            assert_eq!(chunk, block, "block {i}");
+        }
+    }
+
+    #[test]
+    fn counter_wraps_from_all_ones_to_zero() {
+        let cipher = Aes128::new(&[3; 16]);
+        let mut data = [0u8; 2 * BLOCK_SIZE];
+        Ctr::new(&cipher, &[0xff; 16]).apply_keystream(&mut data);
+        let mut zero = [0u8; 16];
+        cipher.encrypt_block(&mut zero);
+        assert_eq!(data[BLOCK_SIZE..], zero);
+    }
+
+    #[test]
+    fn keystream_does_not_depend_on_how_calls_split_the_data() {
+        let mut rng = TestRng(12);
+        let cipher = Aes128::new(&[8; 16]);
+        let data = rng.bytes(600);
+        let mut whole = data.clone();
+        Ctr::new(&cipher, &[1; 16]).apply_keystream(&mut whole);
+        for first in [0, 1, 15, 16, 17, 255, 256, 257] {
+            for second in [0, 1, 16, 100, 256, 300] {
+                let mut split = data.clone();
+                let mut ctr = Ctr::new(&cipher, &[1; 16]);
+                let (a, rest) = split.split_at_mut(first);
+                let (b, c) = rest.split_at_mut(second);
+                ctr.apply_keystream(a);
+                ctr.apply_keystream(b);
+                ctr.apply_keystream(c);
+                assert_eq!(split, whole, "split at {first} and {}", first + second);
+            }
+        }
+    }
+}

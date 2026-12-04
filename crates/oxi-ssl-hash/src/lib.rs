@@ -34,8 +34,10 @@ extern crate alloc;
 
 mod algorithm;
 mod block;
+pub mod hkdf;
 mod hmac;
 mod keccak;
+pub mod pbkdf2;
 mod sha1;
 mod sha2;
 mod sha3;

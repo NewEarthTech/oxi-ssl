@@ -15,12 +15,27 @@ use crate::{
 pub enum Error {
     /// An extendable output was asked of a fixed-length hash function.
     NotXof,
+    /// HMAC, and so HKDF and PBKDF2, was asked to run over an
+    /// extendable-output function.
+    NotFixedLength,
+    /// A key derivation was asked for more output than it can give: over
+    /// 255 hash lengths for HKDF, or over 2^32 − 1 for PBKDF2.
+    OutputTooLong,
+    /// PBKDF2 was asked for zero iterations.
+    ZeroIterations,
 }
 
 impl core::fmt::Display for Error {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             Self::NotXof => f.write_str("the algorithm is not an extendable-output function"),
+            Self::NotFixedLength => {
+                f.write_str("HMAC needs a fixed-length hash function, not an extendable-output one")
+            }
+            Self::OutputTooLong => {
+                f.write_str("the requested output is longer than the key derivation allows")
+            }
+            Self::ZeroIterations => f.write_str("PBKDF2 needs at least one iteration"),
         }
     }
 }
