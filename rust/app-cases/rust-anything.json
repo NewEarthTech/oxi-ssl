@@ -209,13 +209,70 @@
     "dgst-writerand-missing-dir": [
       "stderr"
     ],
+    "dgst-xoflen-bad-hex": [
+      "stderr"
+    ],
+    "dgst-xoflen-bad-octal": [
+      "stderr"
+    ],
+    "dgst-xoflen-bare-hex-prefix": [
+      "stderr"
+    ],
+    "dgst-xoflen-below-i32": [
+      "stderr"
+    ],
+    "dgst-xoflen-below-i64": [
+      "stderr"
+    ],
+    "dgst-xoflen-double-zero": [
+      "stderr"
+    ],
+    "dgst-xoflen-empty": [
+      "stderr"
+    ],
+    "dgst-xoflen-exponent": [
+      "stderr"
+    ],
+    "dgst-xoflen-hex-i64-max": [
+      "stderr"
+    ],
+    "dgst-xoflen-hex-past-i32": [
+      "stderr"
+    ],
+    "dgst-xoflen-hex-past-i64": [
+      "stderr"
+    ],
+    "dgst-xoflen-hex-zero": [
+      "stderr"
+    ],
+    "dgst-xoflen-i64-max": [
+      "stderr"
+    ],
+    "dgst-xoflen-i64-min": [
+      "stderr"
+    ],
+    "dgst-xoflen-minus-bad-hex": [
+      "stderr"
+    ],
+    "dgst-xoflen-minus-hex": [
+      "stderr"
+    ],
+    "dgst-xoflen-minus-zero": [
+      "stderr"
+    ],
     "dgst-xoflen-needs-value": [
       "stderr"
     ],
     "dgst-xoflen-negative": [
       "stderr"
     ],
+    "dgst-xoflen-non-ascii-digit": [
+      "stderr"
+    ],
     "dgst-xoflen-not-a-number": [
+      "stderr"
+    ],
+    "dgst-xoflen-octal-past-i64": [
       "stderr"
     ],
     "dgst-xoflen-on-default": [
@@ -224,7 +281,34 @@
     "dgst-xoflen-on-sha256": [
       "stderr"
     ],
+    "dgst-xoflen-past-i32": [
+      "stderr"
+    ],
+    "dgst-xoflen-past-i64": [
+      "stderr"
+    ],
+    "dgst-xoflen-plus-bad-octal": [
+      "stderr"
+    ],
+    "dgst-xoflen-plus-only": [
+      "stderr"
+    ],
+    "dgst-xoflen-sign-only": [
+      "stderr"
+    ],
+    "dgst-xoflen-space-bad-hex": [
+      "stderr"
+    ],
+    "dgst-xoflen-space-only": [
+      "stderr"
+    ],
     "dgst-xoflen-trailing-junk": [
+      "stderr"
+    ],
+    "dgst-xoflen-trailing-newline": [
+      "stderr"
+    ],
+    "dgst-xoflen-trailing-space": [
       "stderr"
     ],
     "dgst-xoflen-zero": [
@@ -630,6 +714,47 @@
     "dgst-xoflen-not-a-number",
     "dgst-xoflen-trailing-junk",
     "dgst-xoflen-needs-value",
+    "dgst-xoflen-leading-space",
+    "dgst-xoflen-leading-tab",
+    "dgst-xoflen-leading-newline",
+    "dgst-xoflen-plus",
+    "dgst-xoflen-space-then-plus",
+    "dgst-xoflen-leading-zero",
+    "dgst-xoflen-octal",
+    "dgst-xoflen-hex",
+    "dgst-xoflen-hex-upper",
+    "dgst-xoflen-plus-hex",
+    "dgst-xoflen-space-hex",
+    "dgst-xoflen-hex-zero-padded",
+    "dgst-xoflen-octal-zero-padded",
+    "dgst-xoflen-minus-hex",
+    "dgst-xoflen-minus-zero",
+    "dgst-xoflen-double-zero",
+    "dgst-xoflen-hex-zero",
+    "dgst-xoflen-bad-octal",
+    "dgst-xoflen-plus-bad-octal",
+    "dgst-xoflen-bare-hex-prefix",
+    "dgst-xoflen-bad-hex",
+    "dgst-xoflen-space-bad-hex",
+    "dgst-xoflen-minus-bad-hex",
+    "dgst-xoflen-trailing-space",
+    "dgst-xoflen-trailing-newline",
+    "dgst-xoflen-sign-only",
+    "dgst-xoflen-plus-only",
+    "dgst-xoflen-space-only",
+    "dgst-xoflen-empty",
+    "dgst-xoflen-past-i32",
+    "dgst-xoflen-hex-past-i32",
+    "dgst-xoflen-below-i32",
+    "dgst-xoflen-i64-max",
+    "dgst-xoflen-hex-i64-max",
+    "dgst-xoflen-i64-min",
+    "dgst-xoflen-past-i64",
+    "dgst-xoflen-hex-past-i64",
+    "dgst-xoflen-octal-past-i64",
+    "dgst-xoflen-below-i64",
+    "dgst-xoflen-exponent",
+    "dgst-xoflen-non-ascii-digit",
     "dgst-xoflen-on-sha256",
     "dgst-xoflen-on-default",
     "dgst-shake128-without-xoflen",

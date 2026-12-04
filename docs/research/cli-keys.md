@@ -4,7 +4,7 @@ Black-box behavior of `openssl` 4.1.1 for the key commands, found by running the
 
 ## Differences between 3.5.10 and 4.1.1
 
-Replaying the corpus with the 3.5.10 binary passes 678 of 824 cases (`rust-anything app replay . --build /home/linuxbrew/.linuxbrew/Cellar/openssl@3/3.5.10/bin/openssl`). Of the 525 key cases, 120 fail, in eight groups.
+Replaying the corpus with the 3.5.10 binary passes 712 of 865 cases (`rust-anything app replay . --build /home/linuxbrew/.linuxbrew/Cellar/openssl@3/3.5.10/bin/openssl`). Of the 525 key cases, 120 fail, in eight groups.
 
 | 4.1.1 | 3.5.10 | Cases | Command |
 |---|---|---|---|
@@ -55,6 +55,12 @@ The PEM and DER encodings of every key, ciphertext, and deterministic signature 
 
 - Checked in order: `-verify` without `-signature` (`No signature to verify: use the -signature option`), the `-out` file, a MAC too (`MAC and signing key cannot both be specified`), the key, a digest named or a key that cannot sign (`Error setting context`), each `-sigopt` (`Signature parameter error "OPT"`), `-xoflen`, the signature file (`Error opening signature file F`; empty: `Error reading signature file F`), and the input, which must be stdin or a regular file. More than one file gives `dgst: Can only sign or verify one file.` before anything else.
 - ML-DSA, SLH-DSA, and EdDSA keys sign the message itself, so naming a digest fails. A signature prints raw, or with `-hex` as `ML-DSA-44(keys/msg.txt)= hex`, `(stdin)= hex` for stdin; `-c` and `-r` as for digests. `-verify` prints `Verified OK`, or `Verification failure` with exit 1. `-signature` without `-verify` gives `Error verifying data`.
+
+## Integer options
+
+- `dgst -xoflen`, the only integer option in these commands, reads its value as C's `strtol` does in base 0 on a 64-bit `long`: leading white space (space, tab, newline, vertical tab, form feed, carriage return), an optional `+` or `-`, then `0x` or `0X` and hex digits, a `0` and octal digits, or decimal digits, which must run to the end of the value. So ` 5`, `+5`, and `  +7` are 5 and 7, `010` is 8, `0x10` and ` 0x10` are 16, and `0x00000000000000000010` is 16. `5 `, `5` followed by a newline, `-`, `+`, an empty value, `1e3`, and a non-ASCII digit do not parse.
+- A value that does not parse, or does not fit in 64 bits, gives `Can't parse "V" as a hexadecimal number` when the value itself starts with `0x` or `0X`, `as an octal number` when it starts with `0`, and `as a number` otherwise, so ` 0x1g`, `-0x1g`, and `+08` say `as a number`. A value that fits in 64 bits but not in 32 gives `Value "V" outside integer range` (`2147483648`, `0x80000000`, `9223372036854775807`, `-9223372036854775808`); `9223372036854775808` and `0x8000000000000000` do not parse. A value of zero or less, `-0`, `00`, `0x0`, and `-0x10` included, gives `Non-positive number "V" for option -xoflen`.
+- 3.5.10 reads `010` and `000000000000000000000000010` as 10, and exits 1 with no message on `0x10`, `0X0F`, `+0x0a`, ` 0x10`, and `0x00000000000000000010`; its refusals match 4.1.1's. Seven `dgst-xoflen-*` cases fail against it for this.
 
 ## list
 

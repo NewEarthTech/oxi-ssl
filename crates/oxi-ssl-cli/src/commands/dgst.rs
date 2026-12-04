@@ -25,7 +25,7 @@ mod sign;
 use super::random::{self, RandomState};
 use super::{create, hex_pair, strerror, usage_error};
 use crate::Io;
-use crate::opts::{Entry, FileFormat, ParseError, Spec, Token, Value};
+use crate::opts::{self, Entry, FileFormat, ParseError, Spec, Token, Value};
 
 const SPEC: Spec = Spec {
     command: "dgst",
@@ -284,7 +284,11 @@ fn parse<'a>(
             ("hex", _) => options.format.binary = Some(false),
             ("binary", _) => options.format.binary = Some(true),
             ("out", value) => options.out = value,
-            ("xoflen", Some(value)) => options.xoflen = value.parse().ok(),
+            ("xoflen", Some(value)) => {
+                options.xoflen = opts::integer(value)
+                    .ok()
+                    .and_then(|n| usize::try_from(n).ok());
+            }
             ("hmac", Some(key)) => options.hmac = Some(Zeroizing::new(key.as_bytes().to_vec())),
             ("hmac-env", Some(var)) => {
                 options.hmac = Some(env(var).map_err(|line| fail(io, &line))?);

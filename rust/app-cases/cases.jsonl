@@ -113,6 +113,47 @@
 {"name": "dgst-xoflen-not-a-number", "args": ["dgst", "-shake128", "-xoflen", "abc"], "stdin": "abc"}
 {"name": "dgst-xoflen-trailing-junk", "args": ["dgst", "-shake128", "-xoflen", "4x"], "stdin": "abc"}
 {"name": "dgst-xoflen-needs-value", "args": ["dgst", "-shake128", "-xoflen"], "stdin": "abc"}
+{"name": "dgst-xoflen-leading-space", "args": ["dgst", "-shake128", "-xoflen", " 5"], "stdin": "abc"}
+{"name": "dgst-xoflen-leading-tab", "args": ["dgst", "-shake128", "-xoflen", "\t3"], "stdin": "abc"}
+{"name": "dgst-xoflen-leading-newline", "args": ["dgst", "-shake128", "-xoflen", "\n2"], "stdin": "abc"}
+{"name": "dgst-xoflen-plus", "args": ["dgst", "-shake128", "-xoflen", "+5"], "stdin": "abc"}
+{"name": "dgst-xoflen-space-then-plus", "args": ["dgst", "-shake128", "-xoflen", "  +7"], "stdin": "abc"}
+{"name": "dgst-xoflen-leading-zero", "args": ["dgst", "-shake128", "-xoflen", "05"], "stdin": "abc"}
+{"name": "dgst-xoflen-octal", "args": ["dgst", "-shake128", "-xoflen", "010"], "stdin": "abc"}
+{"name": "dgst-xoflen-hex", "args": ["dgst", "-shake128", "-xoflen", "0x10"], "stdin": "abc"}
+{"name": "dgst-xoflen-hex-upper", "args": ["dgst", "-shake128", "-xoflen", "0X0F"], "stdin": "abc"}
+{"name": "dgst-xoflen-plus-hex", "args": ["dgst", "-shake128", "-xoflen", "+0x0a"], "stdin": "abc"}
+{"name": "dgst-xoflen-space-hex", "args": ["dgst", "-shake128", "-xoflen", " 0x10"], "stdin": "abc"}
+{"name": "dgst-xoflen-hex-zero-padded", "args": ["dgst", "-shake128", "-xoflen", "0x00000000000000000010"], "stdin": "abc"}
+{"name": "dgst-xoflen-octal-zero-padded", "args": ["dgst", "-shake128", "-xoflen", "000000000000000000000000010"], "stdin": "abc"}
+{"name": "dgst-xoflen-minus-hex", "args": ["dgst", "-shake128", "-xoflen", "-0x10"], "stdin": "abc"}
+{"name": "dgst-xoflen-minus-zero", "args": ["dgst", "-shake128", "-xoflen", "-0"], "stdin": "abc"}
+{"name": "dgst-xoflen-double-zero", "args": ["dgst", "-shake128", "-xoflen", "00"], "stdin": "abc"}
+{"name": "dgst-xoflen-hex-zero", "args": ["dgst", "-shake128", "-xoflen", "0x0"], "stdin": "abc"}
+{"name": "dgst-xoflen-bad-octal", "args": ["dgst", "-sha256", "-xoflen", "08"], "stdin": "abc"}
+{"name": "dgst-xoflen-plus-bad-octal", "args": ["dgst", "-sha256", "-xoflen", "+08"], "stdin": "abc"}
+{"name": "dgst-xoflen-bare-hex-prefix", "args": ["dgst", "-sha256", "-xoflen", "0x"], "stdin": "abc"}
+{"name": "dgst-xoflen-bad-hex", "args": ["dgst", "-sha256", "-xoflen", "0x1g"], "stdin": "abc"}
+{"name": "dgst-xoflen-space-bad-hex", "args": ["dgst", "-sha256", "-xoflen", " 0x1g"], "stdin": "abc"}
+{"name": "dgst-xoflen-minus-bad-hex", "args": ["dgst", "-sha256", "-xoflen", "-0x1g"], "stdin": "abc"}
+{"name": "dgst-xoflen-trailing-space", "args": ["dgst", "-sha256", "-xoflen", "5 "], "stdin": "abc"}
+{"name": "dgst-xoflen-trailing-newline", "args": ["dgst", "-sha256", "-xoflen", "5\n"], "stdin": "abc"}
+{"name": "dgst-xoflen-sign-only", "args": ["dgst", "-sha256", "-xoflen", "-"], "stdin": "abc"}
+{"name": "dgst-xoflen-plus-only", "args": ["dgst", "-sha256", "-xoflen", "+"], "stdin": "abc"}
+{"name": "dgst-xoflen-space-only", "args": ["dgst", "-sha256", "-xoflen", " "], "stdin": "abc"}
+{"name": "dgst-xoflen-empty", "args": ["dgst", "-sha256", "-xoflen", ""], "stdin": "abc"}
+{"name": "dgst-xoflen-past-i32", "args": ["dgst", "-sha256", "-xoflen", "2147483648"], "stdin": "abc"}
+{"name": "dgst-xoflen-hex-past-i32", "args": ["dgst", "-sha256", "-xoflen", "0x80000000"], "stdin": "abc"}
+{"name": "dgst-xoflen-below-i32", "args": ["dgst", "-sha256", "-xoflen", "-2147483649"], "stdin": "abc"}
+{"name": "dgst-xoflen-i64-max", "args": ["dgst", "-sha256", "-xoflen", "9223372036854775807"], "stdin": "abc"}
+{"name": "dgst-xoflen-hex-i64-max", "args": ["dgst", "-sha256", "-xoflen", "0x7fffffffffffffff"], "stdin": "abc"}
+{"name": "dgst-xoflen-i64-min", "args": ["dgst", "-sha256", "-xoflen", "-9223372036854775808"], "stdin": "abc"}
+{"name": "dgst-xoflen-past-i64", "args": ["dgst", "-sha256", "-xoflen", "9223372036854775808"], "stdin": "abc"}
+{"name": "dgst-xoflen-hex-past-i64", "args": ["dgst", "-sha256", "-xoflen", "0x8000000000000000"], "stdin": "abc"}
+{"name": "dgst-xoflen-octal-past-i64", "args": ["dgst", "-sha256", "-xoflen", "01000000000000000000000"], "stdin": "abc"}
+{"name": "dgst-xoflen-below-i64", "args": ["dgst", "-sha256", "-xoflen", "-9223372036854775809"], "stdin": "abc"}
+{"name": "dgst-xoflen-exponent", "args": ["dgst", "-sha256", "-xoflen", "1e3"], "stdin": "abc"}
+{"name": "dgst-xoflen-non-ascii-digit", "args": ["dgst", "-sha256", "-xoflen", "٣"], "stdin": "abc"}
 {"name": "dgst-xoflen-on-sha256", "args": ["dgst", "-sha256", "-xoflen", "4"], "stdin": "abc"}
 {"name": "dgst-xoflen-on-default", "args": ["dgst", "-xoflen", "4"], "stdin": "abc"}
 {"name": "dgst-shake128-without-xoflen", "args": ["dgst", "-shake128"], "stdin": "abc"}

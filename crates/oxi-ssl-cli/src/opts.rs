@@ -200,8 +200,9 @@ pub enum ParseError {
         /// it allows.
         known: bool,
     },
-    /// An integer option got something that does not parse as an integer.
-    BadNumber(String),
+    /// An integer option got something that does not parse as an integer,
+    /// in the base the value's start names.
+    BadNumber(String, Radix),
     /// An integer option got a number outside 32 bits.
     OutOfRange(String),
     /// A `Positive` option got zero or a negative number.
@@ -244,7 +245,14 @@ impl ParseError {
                 },
                 format!("Invalid format \"{value}\" for option -{opt}"),
             ],
-            Self::BadNumber(value) => vec![format!("Can't parse \"{value}\" as a number")],
+            Self::BadNumber(value, radix) => {
+                let kind = match radix {
+                    Radix::Decimal => "a number",
+                    Radix::Octal => "an octal number",
+                    Radix::Hex => "a hexadecimal number",
+                };
+                vec![format!("Can't parse \"{value}\" as {kind}")]
+            }
             Self::OutOfRange(value) => vec![format!("Value \"{value}\" outside integer range")],
             Self::NonPositive { opt, value } => {
                 vec![format!("Non-positive number \"{value}\" for option -{opt}")]
@@ -423,6 +431,58 @@ impl<'a> Iterator for Parser<'a> {
     }
 }
 
+/// The base a number is read in, which the oracle names when it does not
+/// parse.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Radix {
+    /// Base 10, for a value that starts with neither `0` nor `0x`.
+    Decimal,
+    /// Base 8, for a value that starts with `0`.
+    Octal,
+    /// Base 16, for a value that starts with `0x` or `0X`.
+    Hex,
+}
+
+/// An integer option's value read as the oracle reads it, as C's `strtol`
+/// does in base 0: white space, an optional sign, then `0x` or `0X` and hex
+/// digits, `0` and octal digits, or decimal digits, up to the end of the
+/// value, within 64 bits. The error names the base the value itself starts
+/// with, before any white space or sign is skipped, as the oracle does.
+///
+/// # Errors
+///
+/// [`ParseError::BadNumber`] for anything else.
+pub fn integer(value: &str) -> Result<i64, ParseError> {
+    let named = if value.starts_with("0x") || value.starts_with("0X") {
+        Radix::Hex
+    } else if value.starts_with('0') {
+        Radix::Octal
+    } else {
+        Radix::Decimal
+    };
+    let bad = || ParseError::BadNumber(value.to_string(), named);
+    let rest = value.trim_start_matches([' ', '\t', '\n', '\x0b', '\x0c', '\r']);
+    let (negative, rest) = match rest.strip_prefix('-') {
+        Some(rest) => (true, rest),
+        None => (false, rest.strip_prefix('+').unwrap_or(rest)),
+    };
+    let (radix, digits) = match rest.strip_prefix("0x").or_else(|| rest.strip_prefix("0X")) {
+        Some(digits) => (16, digits),
+        None if rest.starts_with('0') => (8, rest),
+        None => (10, rest),
+    };
+    if digits.is_empty() || !digits.chars().all(|c| c.is_digit(radix)) {
+        return Err(bad());
+    }
+    let magnitude = u64::from_str_radix(digits, radix).map_err(|_| bad())?;
+    let signed = if negative {
+        -i128::from(magnitude)
+    } else {
+        i128::from(magnitude)
+    };
+    i64::try_from(signed).map_err(|_| bad())
+}
+
 fn check(opt: &Opt, value: &str) -> Result<(), ParseError> {
     match opt.value {
         Value::Format if FileFormat::parse(value).is_none() => Err(ParseError::BadFormat {
@@ -438,8 +498,8 @@ fn check(opt: &Opt, value: &str) -> Result<(), ParseError> {
                 known: known.is_some(),
             }),
         },
-        Value::Int | Value::Positive => match value.parse::<i64>() {
-            Err(_) => Err(ParseError::BadNumber(value.to_string())),
+        Value::Int | Value::Positive => match integer(value) {
+            Err(error) => Err(error),
             Ok(n) if i32::try_from(n).is_err() => Err(ParseError::OutOfRange(value.to_string())),
             Ok(n) if opt.value == Value::Positive && n <= 0 => Err(ParseError::NonPositive {
                 opt: opt.name,
@@ -635,6 +695,37 @@ mod tests {
                 Some(&Ok(Token::Unlisted("sha256".to_string()))),
                 vec!["f".to_string(), "-out".to_string()]
             )
+        );
+    }
+
+    #[test]
+    fn integers_read_as_strtol_in_base_zero() {
+        let read: Vec<Result<i64, ParseError>> = [
+            " 5", "\t+5", "010", "0x10", "-0X1f", "08", "0x", " 0x1g", "5 ", "",
+        ]
+        .into_iter()
+        .map(super::integer)
+        .collect();
+        let bad = |value: &str, radix| Err(ParseError::BadNumber(value.to_string(), radix));
+        assert_eq!(
+            read,
+            [
+                Ok(5),
+                Ok(5),
+                Ok(8),
+                Ok(16),
+                Ok(-31),
+                bad("08", super::Radix::Octal),
+                bad("0x", super::Radix::Hex),
+                bad(" 0x1g", super::Radix::Decimal),
+                bad("5 ", super::Radix::Decimal),
+                bad("", super::Radix::Decimal),
+            ]
+        );
+        assert_eq!(super::integer("-9223372036854775808"), Ok(i64::MIN));
+        assert_eq!(
+            super::integer("0x8000000000000000"),
+            bad("0x8000000000000000", super::Radix::Hex)
         );
     }
 
