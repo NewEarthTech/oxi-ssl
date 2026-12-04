@@ -220,7 +220,9 @@ fn key_hash(spki: &[u8]) -> Vec<u8> {
     let key: BitString = fields.read().expect("subjectPublicKey");
     let mut hasher = Hasher::new(Digest::Sha1);
     hasher.update(key.as_bytes());
-    hasher.finalize()
+    let mut out = vec![0; Digest::Sha1.output_len()];
+    hasher.finalize_into(&mut out).expect("SHA-1 output length");
+    out
 }
 
 /// Checks `cert` against `issuer`: the key identifiers, the signature, and

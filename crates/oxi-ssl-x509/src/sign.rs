@@ -74,12 +74,16 @@ fn key_fits(algorithm: Algorithm, key: KeyAlgorithm) -> Result<(), Error> {
     }
 }
 
-fn digest(algorithm: Digest, message: &[u8]) -> Vec<u8> {
+/// The digest of `message`; a registry row never names an extendable-output
+/// function, which `finalize_into` refuses.
+fn digest(algorithm: Digest, message: &[u8]) -> Result<Vec<u8>, Error> {
     let mut hasher = Hasher::new(algorithm);
     hasher.update(message);
     let mut out = alloc::vec![0; algorithm.output_len()];
-    let _ = hasher.finalize_into(&mut out);
-    out
+    hasher
+        .finalize_into(&mut out)
+        .map_err(|_| Error::UnsupportedAlgorithm)?;
+    Ok(out)
 }
 
 fn verify(
@@ -104,8 +108,9 @@ fn verify(
             .is_ok_and(|signature| key.verify(message, signature).is_ok()),
         (SignatureLayout::EcdsaDer, PublicKey::Ec { key, .. }) => {
             let hash = algorithm.digest().ok_or(Error::UnsupportedAlgorithm)?;
+            let digest = digest(hash, message)?;
             ec::Signature::from_der(key.curve(), signature)
-                .and_then(|signature| key.verify_digest(&digest(hash, message), &signature))
+                .and_then(|signature| key.verify_digest(&digest, &signature))
                 .is_ok()
         }
         _ => return Err(Error::KeyMismatch),
@@ -147,7 +152,7 @@ fn sign(
         (SignatureLayout::Raw, PrivateKey::Ed448(key), _) => Some(key.sign(message).to_vec()),
         (SignatureLayout::EcdsaDer, PrivateKey::Ec { key, .. }, randomness) => {
             let hash = algorithm.digest().ok_or(Error::UnsupportedAlgorithm)?;
-            let digest = digest(hash, message);
+            let digest = digest(hash, message)?;
             match randomness {
                 Randomness::Drawn(mut rng) => key.sign_digest(&digest, &mut rng),
                 Randomness::Deterministic => key.sign_digest_deterministic(&digest, hash),
