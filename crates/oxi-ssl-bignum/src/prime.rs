@@ -160,7 +160,7 @@ impl Test {
     /// One round, steps 4.3 to 4.6: whether `z = base^m` is 1, or one of
     /// `z, z^2, ..., z^(2^(a-1))` is `-1`.
     ///
-    /// The round also compares `z^(2^i)` for `a <= i < tail + 4` with `-1`,
+    /// The round also compares `z^(2^i)` for `a <= i <= tail + 2` with `-1`,
     /// which the standard leaves out, because none of them can be `-1`.
     /// `z^(2^a) = base^(w-1)`. If `base^(2^i m)` were `-1` modulo `w` for
     /// some `i >= a`, the order of `base` modulo every prime `p` dividing `w`
@@ -180,9 +180,10 @@ impl Test {
             pass |= in_sequence & limb::eq(acc, minus_one);
             pass |= t.ct_eq(&tail) & limb::eq(acc, one);
         });
-        // Indices tail + 1 to tail + 3, which cover the c of a = tail + c.
+        // Indices tail + 1 and tail + 2, which reach a - 1 = tail + c - 1
+        // for every c up to 3.
         let mut z = z;
-        for _ in 1..=3 {
+        for _ in 1..=2 {
             z = self.modulus.square(&z);
             pass |= limb::eq(z.as_montgomery().as_limbs(), minus_one);
         }
