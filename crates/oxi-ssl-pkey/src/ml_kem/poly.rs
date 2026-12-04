@@ -15,6 +15,7 @@ use alloc::boxed::Box;
 use core::ops::{AddAssign, SubAssign};
 
 use oxi_ssl_hash::{Shake128, Xof, XofReader};
+use subtle::{Choice, ConditionallySelectable};
 use zeroize::Zeroizing;
 
 /// The number of coefficients, n.
@@ -123,23 +124,70 @@ fn compress(x: u16, d: usize) -> u16 {
 }
 
 /// Decompress_d (equation 4.8): round(q y / 2^d), for y < 2^d.
+///
+/// For d = 1, y is a bit of the message, and the compiler turns arithmetic
+/// on a known single bit into a select, so the bit picks 0 or (q + 1) / 2
+/// through `subtle`.
 fn decompress(y: u16, d: usize) -> u16 {
+    if d == 1 {
+        return u16::conditional_select(&0, &Q.div_ceil(2), Choice::from(y as u8));
+    }
     ((u32::from(y) * Q32 + (1 << (d - 1))) >> d) as u16
 }
 
-/// The bit packing of ByteEncode_d (Algorithm 5) of `map` applied to each
-/// value: each result's d low bits, least significant first, so eight
-/// values fill d bytes. The bytes go straight to `out`, with no buffer.
-fn pack(values: &[u16; N], d: usize, out: &mut [u8], map: impl Fn(u16) -> u16) {
+/// A width ML-KEM compresses coefficients to: d_u and d_v of FIPS 203
+/// Table 2, and 1 for the message.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Width {
+    One = 1,
+    Four = 4,
+    Five = 5,
+    Ten = 10,
+    Eleven = 11,
+}
+
+/// Runs `$body` with the const `$d` set to the bits of `$width`, so packing
+/// compiles to constant shifts for each width.
+macro_rules! with_width {
+    ($width:expr, $d:ident => $body:expr) => {
+        match $width {
+            Width::One => {
+                const $d: usize = 1;
+                $body
+            }
+            Width::Four => {
+                const $d: usize = 4;
+                $body
+            }
+            Width::Five => {
+                const $d: usize = 5;
+                $body
+            }
+            Width::Ten => {
+                const $d: usize = 10;
+                $body
+            }
+            Width::Eleven => {
+                const $d: usize = 11;
+                $body
+            }
+        }
+    };
+}
+
+/// The bit packing of ByteEncode_D (Algorithm 5) of `map` applied to each
+/// value: each result's D low bits, least significant first, so eight
+/// values fill D bytes. The bytes go straight to `out`, with no buffer.
+fn pack<const D: usize>(values: &[u16; N], out: &mut [u8], map: impl Fn(u16) -> u16) {
     for (group, bytes) in values
         .as_chunks::<8>()
         .0
         .iter()
-        .zip(out.chunks_exact_mut(d))
+        .zip(out.as_chunks_mut::<D>().0)
     {
         let mut bits = 0u128;
         for (k, &value) in group.iter().enumerate() {
-            bits |= u128::from(map(value)) << (d * k);
+            bits |= u128::from(map(value)) << (D * k);
         }
         for (k, byte) in bytes.iter_mut().enumerate() {
             *byte = (bits >> (8 * k)) as u8;
@@ -147,22 +195,22 @@ fn pack(values: &[u16; N], d: usize, out: &mut [u8], map: impl Fn(u16) -> u16) {
     }
 }
 
-/// The bit unpacking of ByteDecode_d (Algorithm 6), with `map` applied to
-/// each d-bit value as it is written to `values`.
-fn unpack(bytes: &[u8], d: usize, values: &mut [u16; N], map: impl Fn(u16) -> u16) {
-    let mask = (1u128 << d) - 1;
+/// The bit unpacking of ByteDecode_D (Algorithm 6), with `map` applied to
+/// each D-bit value as it is written to `values`.
+fn unpack<const D: usize>(bytes: &[u8], values: &mut [u16; N], map: impl Fn(u16) -> u16) {
+    let mask = (1u128 << D) - 1;
     for (group, bytes) in values
         .as_chunks_mut::<8>()
         .0
         .iter_mut()
-        .zip(bytes.chunks_exact(d))
+        .zip(bytes.as_chunks::<D>().0)
     {
         let mut bits = 0u128;
         for (k, &byte) in bytes.iter().enumerate() {
             bits |= u128::from(byte) << (8 * k);
         }
         for (k, value) in group.iter_mut().enumerate() {
-            *value = map(((bits >> (d * k)) & mask) as u16);
+            *value = map(((bits >> (D * k)) & mask) as u16);
         }
     }
 }
@@ -202,24 +250,24 @@ impl Poly {
 
     /// ByteEncode12 (Algorithm 5).
     pub(super) fn encode12(&self, out: &mut [u8; ENCODED12_LEN]) {
-        pack(&self.0, 12, out, |x| x);
+        pack::<12>(&self.0, out, |x| x);
     }
 
     /// ByteDecode12 (Algorithm 6) into this polynomial, which reduces each
     /// 12-bit value modulo q.
     pub(super) fn decode12(&mut self, bytes: &[u8; ENCODED12_LEN]) {
-        unpack(bytes, 12, &mut self.0, |x| reduce(u32::from(x)));
+        unpack::<12>(bytes, &mut self.0, |x| reduce(u32::from(x)));
     }
 
-    /// ByteEncode_d(Compress_d(self)) into 32d bytes, for 1 <= d < 12.
-    pub(super) fn compress_encode(&self, d: usize, out: &mut [u8]) {
-        pack(&self.0, d, out, |x| compress(x, d));
+    /// ByteEncode_d(Compress_d(self)) into 32d bytes, d the bits of `width`.
+    pub(super) fn compress_encode(&self, width: Width, out: &mut [u8]) {
+        with_width!(width, D => pack::<D>(&self.0, out, |x| compress(x, D)));
     }
 
-    /// Decompress_d(ByteDecode_d(bytes)) of 32d bytes into this polynomial,
-    /// for 1 <= d < 12.
-    pub(super) fn decode_decompress(&mut self, bytes: &[u8], d: usize) {
-        unpack(bytes, d, &mut self.0, |y| decompress(y, d));
+    /// Decompress_d(ByteDecode_d(bytes)) of 32d bytes into this polynomial, d
+    /// the bits of `width`.
+    pub(super) fn decode_decompress(&mut self, bytes: &[u8], width: Width) {
+        with_width!(width, D => unpack::<D>(bytes, &mut self.0, |y| decompress(y, D)));
     }
 
     /// SampleNTT (Algorithm 7) of ρ ‖ j ‖ i into this polynomial, which is
@@ -364,7 +412,8 @@ mod tests {
     use oxi_ssl_hash::{Shake128, Xof, XofReader};
 
     use super::{
-        Accumulator, GAMMAS, N, Poly, Q, Q32, REDUCE_MAX, ZETAS, compress, decompress, reduce,
+        Accumulator, GAMMAS, N, Poly, Q, Q32, REDUCE_MAX, Width, ZETAS, compress, decompress,
+        reduce,
     };
 
     /// Deterministic test bytes: SHAKE128 of `label`.
@@ -541,15 +590,21 @@ mod tests {
 
     #[test]
     fn compressed_encodings_round_trip_through_decompression() {
-        for d in [1, 4, 5, 10, 11] {
+        for width in [
+            Width::One,
+            Width::Four,
+            Width::Five,
+            Width::Ten,
+            Width::Eleven,
+        ] {
             let original = poly(b"compress");
-            let mut encoded = vec![0u8; 32 * d];
-            original.compress_encode(d, &mut encoded);
-            let mut again = vec![0u8; 32 * d];
+            let mut encoded = vec![0u8; 32 * width as usize];
+            original.compress_encode(width, &mut encoded);
+            let mut again = vec![0u8; 32 * width as usize];
             let mut decoded = Poly::zero();
-            decoded.decode_decompress(&encoded, d);
-            decoded.compress_encode(d, &mut again);
-            assert_eq!(again, encoded, "d = {d}");
+            decoded.decode_decompress(&encoded, width);
+            decoded.compress_encode(width, &mut again);
+            assert_eq!(again, encoded, "{width:?}");
         }
     }
 }

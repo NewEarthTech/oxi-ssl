@@ -12,7 +12,7 @@ use alloc::vec::Vec;
 use oxi_ssl_hash::{Digest, Sha3_256, Sha3_512, Shake256, Xof, XofReader};
 use zeroize::{Zeroize, Zeroizing};
 
-use super::poly::{Accumulator, ENCODED12_LEN, Poly};
+use super::poly::{Accumulator, ENCODED12_LEN, Poly, Width};
 
 /// The FIPS 203 Table 2 parameters of the set with module rank K.
 /// ML-KEM-512, ML-KEM-768 and ML-KEM-1024 have k = 2, 3 and 4, and k fixes
@@ -22,12 +22,12 @@ pub(super) struct Rank<const K: usize>;
 impl<const K: usize> Rank<K> {
     const ETA1: usize = if K == 2 { 3 } else { 2 };
     const ETA2: usize = 2;
-    const DU: usize = if K == 4 { 11 } else { 10 };
-    const DV: usize = if K == 4 { 5 } else { 4 };
+    const DU: Width = if K == 4 { Width::Eleven } else { Width::Ten };
+    const DV: Width = if K == 4 { Width::Five } else { Width::Four };
     /// The lengths of FIPS 203 Table 3.
     pub(super) const ENCAPSULATION_KEY_LEN: usize = 384 * K + 32;
     pub(super) const DECAPSULATION_KEY_LEN: usize = 768 * K + 96;
-    pub(super) const CIPHERTEXT_LEN: usize = 32 * (Self::DU * K + Self::DV);
+    pub(super) const CIPHERTEXT_LEN: usize = 32 * (Self::DU as usize * K + Self::DV as usize);
 }
 
 /// H (equation 4.4): SHA3-256.
@@ -194,8 +194,8 @@ pub(super) fn encrypt<const K: usize>(
         sample_noise(prf, y, eta1, r, i);
         y.ntt();
     }
-    let (c1, c2) = c.split_at_mut(32 * du * K);
-    for (i, c1) in c1.chunks_exact_mut(32 * du).enumerate() {
+    let (c1, c2) = c.split_at_mut(32 * du as usize * K);
+    for (i, c1) in c1.chunks_exact_mut(32 * du as usize).enumerate() {
         matrix_row::<K>(sum, a_hat, i, &y_hat, true, u);
         u.inverse_ntt();
         sample_noise(prf, noise, eta2, r, K + i);
@@ -210,7 +210,7 @@ pub(super) fn encrypt<const K: usize>(
     v.inverse_ntt();
     sample_noise(prf, noise, eta2, r, 2 * K);
     *v += noise;
-    noise.decode_decompress(m, 1);
+    noise.decode_decompress(m, Width::One);
     *v += noise;
     v.compress_encode(dv, c2);
 }
@@ -220,12 +220,12 @@ pub(super) fn encrypt<const K: usize>(
 /// bytes.
 pub(super) fn decrypt<const K: usize>(s_hat: &[Poly], c: &[u8], m: &mut [u8; 32]) {
     let (du, dv) = (Rank::<K>::DU, Rank::<K>::DV);
-    let (c1, c2) = c.split_at(32 * du * K);
+    let (c1, c2) = c.split_at(32 * du as usize * K);
     let mut scratch = Scratch::new();
     let Scratch {
         sum, polys: [u, w], ..
     } = &mut *scratch;
-    for (s, c1) in s_hat.iter().zip(c1.chunks_exact(32 * du)) {
+    for (s, c1) in s_hat.iter().zip(c1.chunks_exact(32 * du as usize)) {
         u.decode_decompress(c1, du);
         u.ntt();
         sum.add_product(s, u);
@@ -234,7 +234,7 @@ pub(super) fn decrypt<const K: usize>(s_hat: &[Poly], c: &[u8], m: &mut [u8; 32]
     u.inverse_ntt();
     w.decode_decompress(c2, dv);
     *w -= u;
-    w.compress_encode(1, m);
+    w.compress_encode(Width::One, m);
 }
 
 /// ByteEncode12 of each polynomial, appended to `out`.
