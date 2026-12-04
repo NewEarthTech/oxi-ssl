@@ -66,6 +66,13 @@ jobs:
       - run: ./scripts/policy-gates.sh
       - uses: EmbarkStudios/cargo-deny-action@v2
 
+  constant-time:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup target add riscv64gc-unknown-linux-gnu
+      - run: ./scripts/ct-check.sh
+
   docs:
     runs-on: ubuntu-latest
     steps:
