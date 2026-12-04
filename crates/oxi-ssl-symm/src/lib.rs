@@ -25,6 +25,30 @@
 //! assert_eq!(block[0], 0x00);
 //! # Ok::<(), oxi_ssl_symm::Error>(())
 //! ```
+//!
+//! # AEADs
+//!
+//! [`ChaCha20Poly1305`] (RFC 8439) implements the [`Aead`] trait, which has
+//! the shape of the RFC 5116 interface.
+//!
+//! ```
+//! use oxi_ssl_symm::{Aead, ChaCha20Poly1305};
+//!
+//! let aead = ChaCha20Poly1305::new(&[7; 32]);
+//! let nonce = [1; 12];
+//! let sealed = aead.seal(&nonce, b"header", b"attack at dawn")?;
+//! assert_eq!(sealed.len(), 14 + ChaCha20Poly1305::TAG_LEN);
+//! assert_eq!(aead.open(&nonce, b"header", &sealed)?, b"attack at dawn");
+//! assert!(aead.open(&nonce, b"footer", &sealed).is_err());
+//! # Ok::<(), oxi_ssl_symm::Error>(())
+//! ```
+//!
+//! # Constant time
+//!
+//! Every cipher and MAC here runs in constant time: no branch, loop bound, or
+//! memory index depends on a key, a keystream, a MAC key, or plaintext. Tags
+//! are compared with `subtle`. Keys, keystream blocks, and MAC keys are
+//! zeroized when dropped.
 
 #![cfg_attr(not(feature = "std"), no_std)]
 #![forbid(unsafe_code)]
@@ -32,9 +56,17 @@
 
 extern crate alloc;
 
+mod aead;
 mod aes;
+mod chacha20;
+mod chacha20poly1305;
+mod poly1305;
 
+pub use aead::{Aead, TAG_SIZE, Tag};
 pub use aes::{Aes, Aes128, Aes192, Aes256, BLOCK_SIZE};
+pub use chacha20::{ChaCha20, chacha20_block};
+pub use chacha20poly1305::ChaCha20Poly1305;
+pub use poly1305::Poly1305;
 
 /// An error from a symmetric cipher.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -45,6 +77,22 @@ pub enum Error {
         /// The length of the key that was given, in bytes.
         len: usize,
     },
+    /// The nonce or IV is not a length the cipher accepts.
+    InvalidNonceLength {
+        /// The length of the nonce that was given, in bytes.
+        len: usize,
+    },
+    /// The authentication tag is not a length the cipher accepts.
+    InvalidTagLength {
+        /// The length of the tag that was given, in bytes.
+        len: usize,
+    },
+    /// The message or the associated data is longer than one key and nonce
+    /// may protect: the block counter would wrap.
+    MessageTooLong,
+    /// The tag does not match the key, nonce, associated data, and
+    /// ciphertext. The buffer that held the ciphertext has been zeroed.
+    AuthenticationFailed,
 }
 
 impl core::fmt::Display for Error {
@@ -56,8 +104,43 @@ impl core::fmt::Display for Error {
                     "invalid AES key length {len}; expected 16, 24, or 32 bytes"
                 )
             }
+            Self::InvalidNonceLength { len } => write!(f, "invalid nonce length {len}"),
+            Self::InvalidTagLength { len } => write!(f, "invalid tag length {len}"),
+            Self::MessageTooLong => f.write_str("message too long for one key and nonce"),
+            Self::AuthenticationFailed => f.write_str("authentication failed"),
         }
     }
 }
 
 impl core::error::Error for Error {}
+
+#[cfg(test)]
+pub(crate) mod testing {
+    use alloc::vec::Vec;
+
+    /// splitmix64: a small deterministic generator for test inputs.
+    pub(crate) struct TestRng(pub(crate) u64);
+
+    impl TestRng {
+        pub(crate) fn next_u64(&mut self) -> u64 {
+            self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+            let mut z = self.0;
+            z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+            z ^ (z >> 31)
+        }
+
+        pub(crate) fn fill(&mut self, bytes: &mut [u8]) {
+            for chunk in bytes.chunks_mut(8) {
+                let word = self.next_u64().to_le_bytes();
+                chunk.copy_from_slice(&word[..chunk.len()]);
+            }
+        }
+
+        pub(crate) fn bytes(&mut self, len: usize) -> Vec<u8> {
+            let mut out = alloc::vec![0u8; len];
+            self.fill(&mut out);
+            out
+        }
+    }
+}
