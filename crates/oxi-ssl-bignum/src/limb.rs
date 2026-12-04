@@ -2,9 +2,31 @@
 //!
 //! Every function here runs in time that depends only on slice lengths.
 //! Carries and borrows come out of 128-bit arithmetic, never out of a
-//! comparison, and every decision is a [`Choice`] that selects with masks.
+//! comparison, and every decision is a [`Choice`] that selects through
+//! `subtle`: no mask is made from a secret bit by arithmetic.
+
+use alloc::vec;
+use alloc::vec::Vec;
 
 use subtle::{Choice, ConditionallySelectable, ConstantTimeEq};
+use zeroize::Zeroizing;
+
+/// `len` zero words in a buffer that is wiped when it drops. Every scratch
+/// buffer in this crate is one: it is allocated once at its final size and
+/// never cloned, grown, or shrunk, so no copy of what it held is freed
+/// unwiped.
+pub(crate) fn scratch(len: usize) -> Zeroizing<Vec<u64>> {
+    Zeroizing::new(vec![0; len])
+}
+
+/// `words` zero-extended to `len` words in a [`scratch`] buffer.
+pub(crate) fn widened(words: &[u64], len: usize) -> Zeroizing<Vec<u64>> {
+    let mut out = scratch(len);
+    for (o, &w) in out.iter_mut().zip(words) {
+        *o = w;
+    }
+    out
+}
 
 /// `a + b + carry`, as (low word, carry out).
 pub(crate) const fn adc(a: u64, b: u64, carry: u64) -> (u64, u64) {
@@ -24,40 +46,51 @@ pub(crate) const fn mac(acc: u64, a: u64, b: u64, carry: u64) -> (u64, u64) {
     (t as u64, (t >> 64) as u64)
 }
 
-/// All ones when `bit` is 1, zero when it is 0.
-pub(crate) const fn mask(bit: u64) -> u64 {
-    0u64.wrapping_sub(bit)
-}
-
-/// 1 when `x` is nonzero, else 0.
-pub(crate) const fn nonzero(x: u64) -> u64 {
-    (x | x.wrapping_neg()) >> 63
-}
-
-/// A [`Choice`] from a 0 or 1 word.
+/// A [`Choice`] from the low bit of a word, such as a carry or a borrow.
 pub(crate) fn choice(bit: u64) -> Choice {
     Choice::from((bit & 1) as u8)
 }
 
-/// The number of significant bits in `x`, 0 for 0, without branching.
-pub(crate) const fn word_bits(x: u64) -> u64 {
+/// The number of significant bits in `x`, 0 for 0.
+pub(crate) fn word_bits(x: u64) -> u64 {
     let mut x = x;
     let mut bits = 0;
-    let mut step = 32;
-    while step > 0 {
-        let high = nonzero(x >> step);
-        bits += high * step;
-        x >>= high * step;
-        step /= 2;
+    for step in [32, 16, 8, 4, 2, 1] {
+        let high = !(x >> step).ct_eq(&0);
+        bits += u64::conditional_select(&0, &step, high);
+        x = u64::conditional_select(&x, &(x >> step), high);
     }
-    bits + nonzero(x)
+    // x is now 0 or 1.
+    bits + x
 }
 
-/// The number of trailing zero bits in `x`, 64 for 0, without branching.
-pub(crate) const fn word_trailing_zeros(x: u64) -> u64 {
-    let lowest = x.isolate_lowest_one();
-    let zero = 1 - nonzero(x);
-    word_bits(lowest).wrapping_sub(1).wrapping_add(zero * 65)
+/// The number of significant bits in the little-endian words, 0 for 0.
+pub(crate) fn bits(words: impl IntoIterator<Item = u64>) -> u64 {
+    let (mut top, mut index) = (0u64, 0u64);
+    for (i, word) in (0u64..).zip(words) {
+        let nonzero = !word.ct_eq(&0);
+        top.conditional_assign(&word, nonzero);
+        index.conditional_assign(&i, nonzero);
+    }
+    64 * index + word_bits(top)
+}
+
+/// The number of trailing zero bits in `x`, 64 for 0.
+pub(crate) fn word_trailing_zeros(x: u64) -> u64 {
+    let below = word_bits(x.isolate_lowest_one()).wrapping_sub(1);
+    u64::conditional_select(&below, &64, x.ct_eq(&0))
+}
+
+/// The number of trailing zero bits in the little-endian `words`, `64 *
+/// words.len()` for zero.
+pub(crate) fn trailing_zeros(words: &[u64]) -> u64 {
+    let mut count = 0u64;
+    let mut found = Choice::from(0);
+    for &word in words {
+        count += u64::conditional_select(&word_trailing_zeros(word), &0, found);
+        found |= !word.ct_eq(&0);
+    }
+    count
 }
 
 /// `a += b` over equal lengths; returns the carry out.
@@ -78,6 +111,13 @@ pub(crate) fn sub_assign(a: &mut [u64], b: &[u64]) -> u64 {
     borrow
 }
 
+/// The borrow out of `a - b` over equal lengths, leaving `a` unchanged.
+pub(crate) fn borrow(a: &[u64], b: &[u64]) -> u64 {
+    a.iter()
+        .zip(b)
+        .fold(0, |borrow, (&x, &y)| sbb(x, y, borrow).1)
+}
+
 /// `a += b` when `choice` is set, over equal lengths; returns the carry out.
 pub(crate) fn cond_add_assign(a: &mut [u64], b: &[u64], choice: Choice) -> u64 {
     let m = u64::conditional_select(&0, &u64::MAX, choice);
@@ -86,6 +126,15 @@ pub(crate) fn cond_add_assign(a: &mut [u64], b: &[u64], choice: Choice) -> u64 {
         (*x, carry) = adc(*x, y & m, carry);
     }
     carry
+}
+
+/// `a -= b` when `choice` is set, over equal lengths.
+pub(crate) fn cond_sub_assign(a: &mut [u64], b: &[u64], choice: Choice) {
+    let m = u64::conditional_select(&0, &u64::MAX, choice);
+    let mut borrow = 0;
+    for (x, &y) in a.iter_mut().zip(b) {
+        (*x, borrow) = sbb(*x, y & m, borrow);
+    }
 }
 
 /// `a = b` when `choice` is set, over equal lengths.
@@ -111,9 +160,9 @@ pub(crate) fn cond_negate(a: &mut [u64], choice: Choice) {
     }
 }
 
-/// 1 when every word of `a` is zero.
-pub(crate) fn is_zero(a: &[u64]) -> u64 {
-    1 ^ nonzero(a.iter().fold(0, |acc, &x| acc | x))
+/// Whether every word of `a` is zero.
+pub(crate) fn is_zero(a: &[u64]) -> Choice {
+    a.iter().fold(0, |acc, &x| acc | x).ct_eq(&0)
 }
 
 /// Whether `a == b` over equal lengths.
@@ -133,31 +182,29 @@ pub(crate) fn shl1(a: &mut [u64]) -> u64 {
 }
 
 /// Shifts `a` right by a secret number of bits below 64 * `a.len()`, in
-/// time that depends only on `a.len()`.
+/// time that depends only on `a.len()`: one public shift per bit of
+/// `shift`, each kept or not by a select.
 pub(crate) fn shr_secret(a: &mut [u64], shift: u64) {
-    let len = a.len();
-    let mut step = 1u64;
-    let mut scratch = alloc::vec![0u64; len];
-    while (step as usize) < 64 * len {
-        let apply = choice((shift / step) & 1);
-        shr_public(&mut scratch, a, step as usize);
-        cond_assign(a, &scratch, apply);
-        step *= 2;
+    let mut shifted = scratch(a.len());
+    for bit in 0..shift_bits(a.len()) {
+        shr_public(&mut shifted, a, 1 << bit);
+        cond_assign(a, &shifted, choice(shift >> bit));
     }
 }
 
 /// Shifts `a` left by a secret number of bits below 64 * `a.len()`,
 /// discarding bits shifted out, in time that depends only on `a.len()`.
 pub(crate) fn shl_secret(a: &mut [u64], shift: u64) {
-    let len = a.len();
-    let mut step = 1u64;
-    let mut scratch = alloc::vec![0u64; len];
-    while (step as usize) < 64 * len {
-        let apply = choice((shift / step) & 1);
-        shl_public(&mut scratch, a, step as usize);
-        cond_assign(a, &scratch, apply);
-        step *= 2;
+    let mut shifted = scratch(a.len());
+    for bit in 0..shift_bits(a.len()) {
+        shl_public(&mut shifted, a, 1 << bit);
+        cond_assign(a, &shifted, choice(shift >> bit));
     }
+}
+
+/// The number of bits in a shift below `64 * len`.
+fn shift_bits(len: usize) -> u32 {
+    (64 * len).next_power_of_two().trailing_zeros()
 }
 
 /// `out = a >> shift` for a public shift; `out` and `a` have equal lengths.

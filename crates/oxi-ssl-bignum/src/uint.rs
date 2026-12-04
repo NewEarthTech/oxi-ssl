@@ -111,10 +111,11 @@ impl Uint {
         {
             head.fill(0);
         }
-        if limb::nonzero(overflow) == 1 {
-            return Err(Error::TooLarge);
+        if bool::from(overflow.ct_eq(&0)) {
+            Ok(())
+        } else {
+            Err(Error::TooLarge)
         }
-        Ok(())
     }
 
     /// The number of limbs.
@@ -140,10 +141,17 @@ impl Uint {
             .unwrap_or_default()
             .iter()
             .fold(0, |acc, &x| acc | x);
-        if limb::nonzero(dropped) == 1 {
-            return Err(Error::TooLarge);
+        if bool::from(dropped.ct_eq(&0)) {
+            Ok(out)
+        } else {
+            Err(Error::TooLarge)
         }
-        Ok(out)
+    }
+
+    /// The number of significant bits, in time that depends on the width
+    /// only.
+    pub fn bits(&self) -> usize {
+        limb::bits(self.limbs.iter().copied()) as usize
     }
 
     /// The number of significant bits, for a public value.
@@ -163,7 +171,7 @@ impl Uint {
 
     /// Whether the value is zero.
     pub fn is_zero(&self) -> Choice {
-        limb::choice(limb::is_zero(&self.limbs))
+        limb::is_zero(&self.limbs)
     }
 
     /// Whether the value is odd.
@@ -179,7 +187,7 @@ impl Uint {
         for x in self.limbs.iter_mut().skip(n) {
             (*x, carry) = limb::adc(*x, 0, carry);
         }
-        limb::choice(carry | limb::nonzero(rhs.high_or(n)))
+        limb::choice(carry) | !rhs.high_or(n).ct_eq(&0)
     }
 
     /// `self -= rhs` modulo 2^(64 · `self.nlimbs()`). Returns whether
@@ -190,7 +198,7 @@ impl Uint {
         for x in self.limbs.iter_mut().skip(n) {
             (*x, borrow) = limb::sbb(*x, 0, borrow);
         }
-        limb::choice(borrow | limb::nonzero(rhs.high_or(n)))
+        limb::choice(borrow) | !rhs.high_or(n).ct_eq(&0)
     }
 
     /// The full product, in `self.nlimbs() + rhs.nlimbs()` limbs.
@@ -205,25 +213,22 @@ impl Uint {
     /// `m` only, so `m` may be even and secret (`p - 1`). For `m = 0` the
     /// result is the low limbs of `self`.
     pub fn rem(&self, m: &Uint) -> Uint {
-        let width = m.limbs.len() + 1;
-        let mut modulus = vec![0u64; width];
-        if let Some(low) = modulus.get_mut(..m.limbs.len()) {
-            low.copy_from_slice(&m.limbs);
-        }
-        let mut r = vec![0u64; width];
-        let mut reduced = vec![0u64; width];
+        // r < 2m after each shift, so it fits one word above m's width.
+        let len = m.limbs.len();
+        let mut r = limb::scratch(len + 1);
+        let mut reduced = limb::scratch(len + 1);
         for index in (0..64 * self.limbs.len()).rev() {
             limb::shl1(&mut r);
             if let Some(low) = r.first_mut() {
                 *low |= u64::from(self.bit(index).unwrap_u8());
             }
             reduced.copy_from_slice(&r);
-            let borrow = limb::sub_assign(&mut reduced, &modulus);
-            limb::cond_assign(&mut r, &reduced, limb::choice(1 ^ borrow));
+            let borrow = limb::sub_assign(&mut reduced[..len], &m.limbs);
+            let (top, borrow) = limb::sbb(reduced[len], 0, borrow);
+            reduced[len] = top;
+            limb::cond_assign(&mut r, &reduced, !limb::choice(borrow));
         }
-        reduced.zeroize();
-        r.truncate(m.limbs.len());
-        Self::from_limbs(r)
+        Self::from_limbs(&r[..len])
     }
 
     /// `self` when `choice` is false, `other` when it is true; the result
@@ -253,14 +258,11 @@ impl Uint {
         &mut self.limbs
     }
 
-    pub(crate) fn from_limbs(limbs: Vec<u64>) -> Self {
-        let mut limbs = limbs;
-        if limbs.is_empty() {
-            limbs.push(0);
-        }
-        Self {
-            limbs: limbs.into_boxed_slice(),
-        }
+    /// A copy of `limbs` (at least one) in a new value.
+    pub(crate) fn from_limbs(limbs: &[u64]) -> Self {
+        let mut out = Self::zero(limbs.len());
+        out.limbs[..limbs.len()].copy_from_slice(limbs);
+        out
     }
 
     /// OR of the limbs at index `from` and above.
@@ -307,7 +309,7 @@ impl ConstantTimeEq for Uint {
     fn ct_eq(&self, other: &Self) -> Choice {
         let n = self.limbs.len().max(other.limbs.len());
         let diff = (0..n).fold(0, |acc, i| acc | (self.limb(i) ^ other.limb(i)));
-        limb::choice(1 ^ limb::nonzero(diff))
+        diff.ct_eq(&0)
     }
 }
 
@@ -375,7 +377,7 @@ mod tests {
 
     #[test]
     fn add_assign_carries_across_129_all_ones_limbs() {
-        let mut value = Uint::from_limbs(alloc::vec![u64::MAX; 129]);
+        let mut value = Uint::from_limbs(&[u64::MAX; 129]);
         let overflow = value.add_assign(&Uint::one(1));
         assert_eq!(
             (bool::from(value.is_zero()), bool::from(overflow)),
@@ -386,7 +388,7 @@ mod tests {
     #[test]
     fn sub_assign_reports_a_wider_larger_operand() {
         let mut value = Uint::from_u64(5, 1);
-        let borrow = value.sub_assign(&Uint::from_limbs(alloc::vec![0, 1]));
+        let borrow = value.sub_assign(&Uint::from_limbs(&[0, 1]));
         assert!(bool::from(borrow));
     }
 
@@ -399,7 +401,7 @@ mod tests {
     #[test]
     fn ct_gt_compares_values_of_different_widths() {
         let small = Uint::from_u64(7, 3);
-        let large = Uint::from_limbs(alloc::vec![0, 1]);
+        let large = Uint::from_limbs(&[0, 1]);
         assert!(bool::from(large.ct_gt(&small)));
     }
 
@@ -410,28 +412,28 @@ mod tests {
 
     #[test]
     fn bits_vartime_counts_the_top_limb() {
-        let value = Uint::from_limbs(alloc::vec![0, 0x10]);
+        let value = Uint::from_limbs(&[0, 0x10]);
         assert_eq!(value.bits_vartime(), 69);
     }
 
     #[test]
     fn rem_reduces_by_an_even_modulus_of_another_width() {
         // 2^128 - 1 = (2^64 - 2)(2^64 + 2) + 3.
-        let x = Uint::from_limbs(alloc::vec![u64::MAX, u64::MAX]);
-        let m = Uint::from_limbs(alloc::vec![2, 1]);
+        let x = Uint::from_limbs(&[u64::MAX, u64::MAX]);
+        let m = Uint::from_limbs(&[2, 1]);
         assert_eq!(x.rem(&m).as_limbs(), &[3, 0]);
     }
 
     #[test]
     fn rem_of_a_narrower_value_is_the_value() {
         let x = Uint::from_u64(41, 1);
-        let m = Uint::from_limbs(alloc::vec![0, 1, 1]);
+        let m = Uint::from_limbs(&[0, 1, 1]);
         assert_eq!(x.rem(&m).as_limbs(), &[41, 0, 0]);
     }
 
     #[test]
     fn rem_by_one_limb_of_an_all_ones_value() {
-        let x = Uint::from_limbs(alloc::vec![u64::MAX; 3]);
+        let x = Uint::from_limbs(&[u64::MAX; 3]);
         assert_eq!(x.rem(&Uint::from_u64(10, 1)).as_limbs(), &[5]);
     }
 }
