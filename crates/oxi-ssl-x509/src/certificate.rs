@@ -531,3 +531,61 @@ fn pem_label(block: &oxi_ssl_pem::Pem) -> &str {
 fn pem_contents(block: &oxi_ssl_pem::Pem) -> &[u8] {
     &block.contents
 }
+
+#[cfg(test)]
+mod tests {
+    use alloc::vec::Vec;
+
+    use oxi_ssl_rand::{Error as RandError, Rng};
+
+    use super::SerialNumber;
+    use crate::Error;
+
+    /// Gives `draws` in turn, one per call, and fails after them.
+    struct Draws(Vec<[u8; 20]>);
+
+    impl Rng for Draws {
+        fn fill_bytes(&mut self, dest: &mut [u8]) -> Result<(), RandError> {
+            if self.0.is_empty() {
+                return Err(RandError::EntropyUnavailable);
+            }
+            dest.copy_from_slice(&self.0.remove(0));
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn serial_numbers_are_positive_and_at_most_20_octets() {
+        assert_eq!(
+            SerialNumber::from_unsigned(&[]),
+            Err(Error::InvalidSerialNumber)
+        );
+        assert_eq!(
+            SerialNumber::from_unsigned(&[0, 0]),
+            Err(Error::InvalidSerialNumber)
+        );
+        let padded = SerialNumber::from_unsigned(&[0x80]).expect("positive");
+        assert_eq!(padded.as_bytes(), [0x00, 0x80]);
+        assert_eq!(
+            SerialNumber::from_unsigned(&[0x7f; 20]).map(|serial| serial.as_bytes().len()),
+            Ok(20)
+        );
+        assert_eq!(
+            SerialNumber::from_unsigned(&[0x80; 20]),
+            Err(Error::InvalidSerialNumber),
+            "21 content octets"
+        );
+        assert!(!SerialNumber::from(0).is_positive());
+        assert_eq!(SerialNumber::from(4096).as_bytes(), [0x10, 0x00]);
+    }
+
+    #[test]
+    fn generate_clears_the_top_bit_and_draws_zero_again() {
+        let mut rng = Draws(alloc::vec![[0; 20], [0xff; 20]]);
+        let serial = SerialNumber::generate(&mut rng).expect("second draw");
+        let mut expected = [0xff; 20];
+        expected[0] = 0x7f;
+        assert_eq!(serial.as_bytes(), expected);
+        assert_eq!(SerialNumber::generate(&mut rng), Err(Error::Signing));
+    }
+}

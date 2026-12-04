@@ -126,15 +126,16 @@ impl ExtensionValue for KeyUsage {
         Self::new(value)
     }
 
+    /// Writes the bits up to the last one set, so the encoding is DER. A
+    /// `KeyUsage` always has a bit set: [`KeyUsage::new`] and the reader
+    /// refuse zero.
     fn encode(&self, writer: &mut Writer) {
+        let [low, high] = self.0.to_le_bytes();
+        let bytes = [low.reverse_bits(), high.reverse_bits()];
         let used = u16::BITS - self.0.leading_zeros();
-        let bytes = [
-            (self.0 as u8).reverse_bits(),
-            ((self.0 >> 8) as u8).reverse_bits(),
-        ];
-        let length = used.div_ceil(8) as usize;
-        let unused = (length as u32 * 8 - used) as u8;
-        if let Ok(bits) = BitString::new(unused, bytes.get(..length).unwrap_or_default()) {
+        let (octets, width) = if used > 8 { (2, 16) } else { (1, 8) };
+        let unused = u8::try_from(width - used).unwrap_or_default();
+        if let Ok(bits) = BitString::new(unused, bytes.get(..octets).unwrap_or_default()) {
             writer.write(&bits);
         }
     }
@@ -565,5 +566,131 @@ fn non_empty<T>(list: Vec<T>) -> Result<Vec<T>, Error> {
         Err(Error::InvalidValue)
     } else {
         Ok(list)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use alloc::vec::Vec;
+
+    use oxi_ssl_asn1::{Reader, Writer};
+
+    use super::{
+        AuthorityKeyIdentifier, BasicConstraints, ExtendedKeyUsage, KeyUsage, NameConstraints,
+        SubjectAltName, SubjectKeyIdentifier,
+    };
+    use crate::tests::hex;
+    use crate::{Error, ExtensionValue};
+
+    fn decode<T: ExtensionValue>(der: &str) -> Result<T, Error> {
+        let bytes = hex(der);
+        let mut reader = Reader::new(&bytes);
+        let value = T::decode(&mut reader)?;
+        reader.finish()?;
+        Ok(value)
+    }
+
+    fn encode<T: ExtensionValue>(value: &T) -> Vec<u8> {
+        let mut writer = Writer::new();
+        value.encode(&mut writer);
+        writer.into_vec()
+    }
+
+    #[test]
+    fn key_usage_writes_the_bits_up_to_the_last_set() {
+        for (bits, der) in [
+            (
+                KeyUsage::DIGITAL_SIGNATURE | KeyUsage::KEY_CERT_SIGN | KeyUsage::CRL_SIGN,
+                "03020186",
+            ),
+            (KeyUsage::DIGITAL_SIGNATURE, "03020780"),
+            (KeyUsage::ENCIPHER_ONLY, "03020001"),
+            (KeyUsage::DECIPHER_ONLY, "0303070080"),
+            (
+                KeyUsage::KEY_AGREEMENT | KeyUsage::DECIPHER_ONLY,
+                "0303070880",
+            ),
+        ] {
+            let usage = KeyUsage::new(bits).expect("a bit is set");
+            assert_eq!(encode(&usage), hex(der), "{bits:#x}");
+            assert_eq!(decode::<KeyUsage>(der), Ok(usage), "{der}");
+        }
+    }
+
+    #[test]
+    fn key_usage_refuses_what_der_or_rfc_5280_forbids() {
+        assert_eq!(KeyUsage::new(0), Err(Error::InvalidValue));
+        let trailing_zero = Err(Error::Der(oxi_ssl_asn1::Error::InvalidBitString));
+        assert_eq!(decode::<KeyUsage>("03020080"), trailing_zero);
+        assert_eq!(decode::<KeyUsage>("0303000100"), trailing_zero);
+        assert_eq!(decode::<KeyUsage>("030100"), Err(Error::InvalidValue));
+        assert_eq!(decode::<KeyUsage>("030400010101"), Err(Error::InvalidValue));
+    }
+
+    #[test]
+    fn basic_constraints_leave_out_their_defaults() {
+        let leaf = BasicConstraints {
+            ca: false,
+            path_len_constraint: None,
+        };
+        assert_eq!(encode(&leaf), hex("3000"));
+        assert_eq!(decode::<BasicConstraints>("3000"), Ok(leaf));
+        assert_eq!(
+            decode::<BasicConstraints>("30030101ff").map(|bc| bc.ca),
+            Ok(true)
+        );
+        assert_eq!(
+            decode::<BasicConstraints>("3003010100"),
+            Err(Error::ExplicitDefault)
+        );
+        assert_eq!(
+            decode::<BasicConstraints>("30060101ff020100").map(|bc| bc.path_len_constraint),
+            Ok(Some(0))
+        );
+    }
+
+    #[test]
+    fn lists_of_one_or_more_refuse_an_empty_list() {
+        assert_eq!(decode::<ExtendedKeyUsage>("3000"), Err(Error::InvalidValue));
+        assert_eq!(decode::<SubjectAltName>("3000"), Err(Error::InvalidValue));
+        assert_eq!(decode::<NameConstraints>("3000"), Err(Error::InvalidValue));
+    }
+
+    #[test]
+    fn authority_key_identifier_needs_issuer_and_serial_together() {
+        let key_only = decode::<AuthorityKeyIdentifier>("30048002abcd").expect("key only");
+        assert_eq!(key_only.key_identifier, Some(hex("abcd")));
+        assert_eq!(encode(&key_only), hex("30048002abcd"));
+        assert_eq!(
+            decode::<AuthorityKeyIdentifier>("30038201 01"),
+            Err(Error::InvalidValue)
+        );
+    }
+
+    #[test]
+    fn name_constraints_refuse_a_minimum_written_out() {
+        // permittedSubtrees { { dNSName "a", minimum 0 } }
+        assert_eq!(
+            decode::<NameConstraints>("300aa0083006820161800100"),
+            Err(Error::ExplicitDefault)
+        );
+        let permitted = decode::<NameConstraints>("3007a0053003820161").expect("one subtree");
+        assert_eq!(permitted.permitted.len(), 1);
+        assert_eq!(encode(&permitted), hex("3007a0053003820161"));
+    }
+
+    #[test]
+    fn subject_key_identifier_is_sha1_of_the_key_bits() {
+        // An Ed25519 SubjectPublicKeyInfo of 32 zero octets.
+        let spki = hex(
+            "302a300506032b6570032100 0000000000000000000000000000000000000000000000000000000000000000",
+        );
+        let skid = SubjectKeyIdentifier::from_spki(&spki).expect("SPKI");
+        // SHA-1 of 32 zero octets.
+        assert_eq!(skid.0, hex("de8a847bff8c343d69b853a215e6ee775ef2ef96"));
+        assert_eq!(
+            SubjectKeyIdentifier::from_spki(&hex("3000")).map(|skid| skid.0),
+            Err(Error::Der(oxi_ssl_asn1::Error::Truncated))
+        );
     }
 }

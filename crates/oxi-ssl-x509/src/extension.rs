@@ -226,3 +226,49 @@ impl<'a> IntoIterator for &'a Extensions {
         self.iter()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use alloc::vec;
+
+    use super::{Extension, Extensions};
+    use crate::tests::hex;
+    use crate::{BasicConstraints, Error, ExtensionValue, KeyUsage};
+
+    #[test]
+    fn an_extension_value_is_one_element() {
+        assert!(Extension::new(KeyUsage::OID, true, hex("03020186")).is_ok());
+        assert!(Extension::new(KeyUsage::OID, true, hex("0302018605")).is_err());
+        assert!(Extension::new(KeyUsage::OID, true, hex("030201860500")).is_err());
+        assert!(Extension::new(KeyUsage::OID, true, vec![]).is_err());
+    }
+
+    #[test]
+    fn extensions_refuse_a_second_instance() {
+        let usage = Extension::new(KeyUsage::OID, true, hex("03020186")).expect("one element");
+        let leaf = Extension::from_value(
+            false,
+            &BasicConstraints {
+                ca: false,
+                path_len_constraint: None,
+            },
+        );
+        let list = Extensions::new(vec![usage.clone(), leaf.clone()]).expect("distinct");
+        assert_eq!(list.len(), 2);
+        assert_eq!(list.get(&KeyUsage::OID), Some(&usage));
+        assert_eq!(
+            Extensions::new(vec![usage.clone(), leaf, usage]),
+            Err(Error::DuplicateExtension)
+        );
+    }
+
+    #[test]
+    fn a_view_reads_only_its_own_identifier() {
+        let usage = Extension::new(KeyUsage::OID, true, hex("03020186")).expect("one element");
+        assert!(usage.decode_value::<KeyUsage>().is_ok());
+        assert_eq!(
+            usage.decode_value::<BasicConstraints>(),
+            Err(Error::InvalidValue)
+        );
+    }
+}
