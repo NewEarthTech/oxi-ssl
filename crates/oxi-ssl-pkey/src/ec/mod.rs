@@ -16,6 +16,23 @@
 //! assert_eq!(ours.as_bytes(), theirs.as_bytes());
 //! # Ok::<(), oxi_ssl_pkey::ec::Error>(())
 //! ```
+//!
+//! ECDSA signs a digest the caller computes. Deterministic signing (RFC 6979)
+//! also takes the hash that made it:
+//!
+//! ```
+//! use oxi_ssl_hash::{Algorithm, Hasher};
+//! use oxi_ssl_pkey::ec::{Curve, PrivateKey, Signature};
+//!
+//! let key = PrivateKey::from_bytes(Curve::P384, &[0x11; 48])?;
+//! let mut hasher = Hasher::new(Algorithm::Sha384);
+//! hasher.update(b"message");
+//! let digest = hasher.finalize();
+//! let signature = key.sign_digest_deterministic(&digest, Algorithm::Sha384)?;
+//! let der = signature.to_der();
+//! key.public_key().verify_digest(&digest, &Signature::from_der(Curve::P384, &der)?)?;
+//! # Ok::<(), oxi_ssl_pkey::ec::Error>(())
+//! ```
 
 mod curves;
 mod der;

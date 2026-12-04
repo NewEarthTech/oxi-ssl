@@ -1,9 +1,14 @@
 //! ECDSA signing and verification over a message digest (FIPS 186-5,
-//! section 6.4).
+//! section 6.4), with random nonces (appendix A.3.2) or deterministic ones
+//! (RFC 6979, in `rfc6979`).
 //!
-//! Signing is constant time in the private key and the nonce. Verification
-//! handles only public data and runs the same constant-time arithmetic; its
-//! accept-or-reject branches depend on public values only.
+//! Signing is constant time in the private key and the nonce; only the count
+//! of rejected nonce candidates, which is independent of the nonce used, can
+//! show in its timing. Verification handles only public data. It runs the
+//! same constant-time arithmetic (Fermat inversion, a Straus double
+//! multiplication with full-table lookups); the variable-time parts are the
+//! branches on public values: parsing the signature and its range checks,
+//! and the final accept or reject.
 
 use alloc::vec::Vec;
 use core::fmt;
