@@ -16,14 +16,14 @@ The project is finished when every check below passes on `main`.
 
 ## Scope
 
-The scope is proposed and waits on a decision. OpenSSL 4.1 has about 60 CLI subcommands, more than 100 algorithms, and seven protocol families, so the work is split into tiers.
+OpenSSL 4.1 has about 60 CLI subcommands, more than 100 algorithms, and seven protocol families, so the work is split into tiers. Release 1.0 covers tiers 1 to 3 (ADR 0008).
 
-| Tier | Contents | Status |
+| Tier | Contents | Scope |
 |---|---|---|
-| 1 | Digests, HMAC, ML-KEM, ML-DSA, SLH-DSA, DER, PEM, PKCS#8, SPKI, the DRBG, and the CLI commands that use them | In progress |
-| 2 | Post-quantum TLS 1.3: X25519, X448, the NIST P-curves, Ed25519, Ed448, RSA, AES-GCM, ChaCha20-Poly1305, HKDF, X.509, TLS 1.3, `s_client`, `s_server`, `req`, `x509`, `verify` | Proposed for 1.0 |
-| 3 | Mainstream parity: TLS 1.2, PKCS#12, CMS, PKCS#7, OCSP, the remaining default-provider ciphers, modes, MACs, and KDFs, and their CLI commands | Proposed for 1.0 |
-| 4 | DTLS 1.2 and 1.3, QUIC, ECH, HPKE, CMP, RFC 3161 timestamps, Certificate Transparency, SM2, SM3, SM4, LMS, and the legacy provider | Not proposed |
+| 1 | Digests, HMAC, ML-KEM, ML-DSA, SLH-DSA, DER, PEM, PKCS#8, SPKI, the DRBG, and the CLI commands that use them | 1.0, in progress |
+| 2 | Post-quantum TLS 1.3: X25519, X448, the NIST P-curves, Ed25519, Ed448, RSA, AES-GCM, ChaCha20-Poly1305, HKDF, X.509, TLS 1.3, `s_client`, `s_server`, `req`, `x509`, `verify` | 1.0, in progress |
+| 3 | Mainstream parity: TLS 1.2, PKCS#12, CMS, PKCS#7, OCSP, the remaining default-provider ciphers, modes, MACs, and KDFs, and their CLI commands | 1.0 |
+| 4 | DTLS 1.2 and 1.3, QUIC, ECH, HPKE, CMP, RFC 3161 timestamps, Certificate Transparency, SM2, SM3, SM4, LMS, and the legacy provider | After 1.0 |
 
 ## Milestones
 
@@ -33,7 +33,7 @@ The scope is proposed and waits on a decision. OpenSSL 4.1 has about 60 CLI subc
 | M1 | Digests: SHA-1, SHA-2, SHA-3, SHAKE, and HMAC | M0 | open |
 | M2 | ML-KEM, ML-DSA, and SLH-DSA | M1 | open |
 | M3 | DER and PEM, then PKCS#8 and SPKI for the post-quantum keys | M0, then M2 | open |
-| M4 | AES, CTR-DRBG, and OS entropy | M0 | open |
+| M4 | AES, CTR-DRBG, and OS entropy | M0 | done |
 | M5 | CLI: `dgst`, `genpkey`, `pkey`, `pkeyutl`, `list`, `rand`, and `version` for the tier 1 algorithms | M1 to M4 | open |
 | M6 | Classical algorithms for TLS 1.3 | M1, M4 | open |
 | M7 | X.509 parsing, building, and path validation, with ML-DSA certificates | M3, M6 | open |
@@ -89,10 +89,11 @@ A session claims a unit here before it starts and marks the unit done with its v
 | M3 DER and PEM | `pqc-slice-der-pem` | merged: 17 of 17 oracle fixtures byte-equal on both oracles, 56 PEM leniency cases; independent review pending |
 | M4 AES and CTR-DRBG | `pqc-slice-aes-drbg`, `pqc-slice-aes-fix` | done: FIPS 197, ACVP AES-ECB and CTR-DRBG, NIST CAVP CTR_DRBG (480 records through `CtrDrbg::new`), 592 blocks per oracle; reviewed on two models, all 10 findings fixed with a test that kills each mutation |
 | M5 option parser, `help`, `version` | `pqc-slice` | done |
-| M6 X25519, X448, Ed25519, Ed448 | `pqc-slice-curves` | in progress |
-| M6 ECDH and ECDSA over P-256, P-384, P-521 | `pqc-slice-nist-ec` | merged: ACVP, CAVP, RFC 6979, and Wycheproof vectors; ECDH, ECDSA, and RFC 6979 agree with both oracles; independent review pending |
+| M6 X25519, X448, Ed25519, Ed448 | `pqc-slice-curves` | merged: RFC 7748 and 8032, Wycheproof, ACVP XECDH and EDDSA, ed25519-speccheck, and crafted edge cases; every acceptance rule and every deterministic signature agrees with both oracles; independent review pending |
+| M6 ECDH and ECDSA over P-256, P-384, P-521 | `pqc-slice-nist-ec` | merged: ACVP, CAVP, RFC 6979, and Wycheproof vectors; ECDH, ECDSA, and RFC 6979 agree with both oracles; reviewed on two models, fix round in progress (`pqc-slice-ec-fix`) |
 | M6 big integers and RSA signatures | `pqc-slice-rsa` | in progress |
-| M6 AES-GCM, ChaCha20-Poly1305, CBC, CTR, HKDF, PBKDF2 | `pqc-slice-aead` | in progress |
+| M6 AES-GCM, ChaCha20-Poly1305, CBC, CTR, HKDF, PBKDF2 | `pqc-slice-aead` | merged: RFC 8439, ACVP AES-GCM, CBC, and CTR, Wycheproof AES-GCM, ChaCha20-Poly1305, and HKDF, RFC 5869, 6070, and 7914; CBC, CTR, HKDF, and PBKDF2 byte-equal to `openssl enc` and `openssl kdf` on both oracles, failures included; independent review pending |
+| M3 PKCS#8 and SPKI, part 1 | `pqc-slice-pkcs8` | in progress |
 | M2 ML-KEM | `pqc-slice-ml-kem` | in progress |
 | M2 ML-DSA | `pqc-slice-ml-dsa` | in progress |
 | M2 SLH-DSA | `pqc-slice-slh-dsa` | in progress |

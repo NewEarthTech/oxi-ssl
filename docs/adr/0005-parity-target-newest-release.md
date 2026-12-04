@@ -1,6 +1,6 @@
 # 0005: Parity target is the newest OpenSSL release line
 
-Status: proposed (2026-12-04)
+Status: accepted (2026-12-04)
 
 ## Context
 
@@ -15,10 +15,11 @@ The 4.x line differs from 3.5 in ways a port can observe.
 
 ## Decision
 
-Proposed: the parity target is the newest OpenSSL release line, which is 4.1 today. The differential suite runs against every oracle in `OXI_SSL_ORACLES`, so the 3.5 LTS oracle keeps running beside the target and shows where the lines differ. When OpenSSL ships a new release line, a new ADR moves the target and records what changed.
+The parity target is the newest OpenSSL release line, which is 4.1 today. The differential suite runs against every oracle in `OXI_SSL_ORACLES`, so the 3.5 LTS oracle keeps running beside the target and shows where the lines differ. When OpenSSL ships a new release line, a new ADR moves the target and records what changed.
 
 ## Consequences
 
 - CLI text output follows 4.x. Where 3.5 prints differently, the difference is recorded, not copied.
 - Wire formats and file formats are shared between the lines for everything in tiers 1 and 2, so files and handshakes interoperate with 3.5 peers too.
 - Keeping up becomes a recurring task: a new OpenSSL release line means rerunning the recorded CLI cases and the differential suite against it.
+- 3.5 LTS behavior is not a goal for now. If users need it later, a conformance layer for the LTS line can reproduce 3.5's output where it differs, and the recorded differences are its starting list.

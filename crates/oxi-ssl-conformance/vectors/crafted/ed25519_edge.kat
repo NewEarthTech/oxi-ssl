@@ -1,0 +1,183 @@
+# source: scripts/vectors/curves-edge2kat.py
+
+case = valid
+note = an ordinary signature
+public = 73c160d4dd84a327c1ecb4b83187b64e79eb1bb42a187571acad5fb46bfa8c1b
+msg = 656467652063617365
+context = 
+sig = 2e08292c043e36caf54aa4f7b0326c379c0c0a77a4b243ae75d9baeb845aac079ed8a82a74d64a93a252761618ecc14316ce70b1f1a53417f8e6709b3ec5ea09
+
+case = s_plus_order
+note = S + L in place of S
+public = 73c160d4dd84a327c1ecb4b83187b64e79eb1bb42a187571acad5fb46bfa8c1b
+msg = 656467652063617365
+context = 
+sig = 2e08292c043e36caf54aa4f7b0326c379c0c0a77a4b243ae75d9baeb845aac078bac9e878e395deb78ef6db9f6e5a05816ce70b1f1a53417f8e6709b3ec5ea19
+
+case = s_top_bit
+note = S with the top bit of its last byte set
+public = 73c160d4dd84a327c1ecb4b83187b64e79eb1bb42a187571acad5fb46bfa8c1b
+msg = 656467652063617365
+context = 
+sig = 2e08292c043e36caf54aa4f7b0326c379c0c0a77a4b243ae75d9baeb845aac079ed8a82a74d64a93a252761618ecc14316ce70b1f1a53417f8e6709b3ec5ea89
+
+case = a_order1_kills
+note = A of order 1; [k]A is the identity
+public = 0100000000000000000000000000000000000000000000000000000000000000
+msg = 736d616c6c206f72646572206b65792030
+context = 
+sig = 2e08292c043e36caf54aa4f7b0326c379c0c0a77a4b243ae75d9baeb845aac07f0f0a5a5a5a5303030306969696996969696c3c3c3c30f0f0f0f5a5a5a5a0000
+
+case = r_order1
+note = R of order 1, A of full order
+public = 73c160d4dd84a327c1ecb4b83187b64e79eb1bb42a187571acad5fb46bfa8c1b
+msg = 656467652063617365
+context = 
+sig = 0100000000000000000000000000000000000000000000000000000000000000f266d82dbc06f41360577a60e72bcd64f66b90aef2d7031ba44e7d0ec496e400
+
+case = a_order1_sign_bit_kills
+note = A of order 1, x = 0 with the sign bit set; [k]A is the identity
+public = 0100000000000000000000000000000000000000000000000000000000000080
+msg = 736d616c6c206f72646572206b65792030
+context = 
+sig = 2e08292c043e36caf54aa4f7b0326c379c0c0a77a4b243ae75d9baeb845aac07f0f0a5a5a5a5303030306969696996969696c3c3c3c30f0f0f0f5a5a5a5a0000
+
+case = r_order1_sign_bit
+note = R of order 1, x = 0 with the sign bit set, A of full order
+public = 73c160d4dd84a327c1ecb4b83187b64e79eb1bb42a187571acad5fb46bfa8c1b
+msg = 656467652063617365
+context = 
+sig = 01000000000000000000000000000000000000000000000000000000000000806b267868eb0e6c1c6888837f9d7b1c1a3cf43768066ec47837f5229d29fa8a05
+
+case = a_order1_y_plus_p_kills
+note = A of order 1, y + p in place of y; [k]A is the identity
+public = eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f
+msg = 736d616c6c206f72646572206b65792030
+context = 
+sig = 2e08292c043e36caf54aa4f7b0326c379c0c0a77a4b243ae75d9baeb845aac07f0f0a5a5a5a5303030306969696996969696c3c3c3c30f0f0f0f5a5a5a5a0000
+
+case = r_order1_y_plus_p
+note = R of order 1, y + p in place of y, A of full order
+public = 73c160d4dd84a327c1ecb4b83187b64e79eb1bb42a187571acad5fb46bfa8c1b
+msg = 656467652063617365
+context = 
+sig = eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7fee180e00cb6ad06cbf87cfb2d93f61d1da6469e1dff655c09d326d346d386d00
+
+case = a_order2_kills
+note = A of order 2; [k]A is the identity
+public = ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f
+msg = 736d616c6c206f72646572206b65792030
+context = 
+sig = 2e08292c043e36caf54aa4f7b0326c379c0c0a77a4b243ae75d9baeb845aac07f0f0a5a5a5a5303030306969696996969696c3c3c3c30f0f0f0f5a5a5a5a0000
+
+case = a_order2_survives
+note = A of order 2; [k]A is not the identity
+public = ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f
+msg = 736d616c6c206f72646572206b65792031
+context = 
+sig = 2e08292c043e36caf54aa4f7b0326c379c0c0a77a4b243ae75d9baeb845aac07f0f0a5a5a5a5303030306969696996969696c3c3c3c30f0f0f0f5a5a5a5a0000
+
+case = r_order2
+note = R of order 2, A of full order
+public = 73c160d4dd84a327c1ecb4b83187b64e79eb1bb42a187571acad5fb46bfa8c1b
+msg = 656467652063617365
+context = 
+sig = ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f561ecf984dadb23506a596eb33be74049c2911dddd4a21ea668b76e575f3200c
+
+case = a_order2_sign_bit_kills
+note = A of order 2, x = 0 with the sign bit set; [k]A is the identity
+public = ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
+msg = 736d616c6c206f72646572206b65792031
+context = 
+sig = 2e08292c043e36caf54aa4f7b0326c379c0c0a77a4b243ae75d9baeb845aac07f0f0a5a5a5a5303030306969696996969696c3c3c3c30f0f0f0f5a5a5a5a0000
+
+case = a_order2_sign_bit_survives
+note = A of order 2, x = 0 with the sign bit set; [k]A is not the identity
+public = ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
+msg = 736d616c6c206f72646572206b65792030
+context = 
+sig = 2e08292c043e36caf54aa4f7b0326c379c0c0a77a4b243ae75d9baeb845aac07f0f0a5a5a5a5303030306969696996969696c3c3c3c30f0f0f0f5a5a5a5a0000
+
+case = r_order2_sign_bit
+note = R of order 2, x = 0 with the sign bit set, A of full order
+public = 73c160d4dd84a327c1ecb4b83187b64e79eb1bb42a187571acad5fb46bfa8c1b
+msg = 656467652063617365
+context = 
+sig = ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff097d1049c8c5041ca5a7baf5d397c4c25fa61a6b1711a004a1684a3e1819930c
+
+case = a_order4_kills
+note = A of order 4; [k]A is the identity
+public = 0000000000000000000000000000000000000000000000000000000000000080
+msg = 736d616c6c206f72646572206b65792039
+context = 
+sig = 2e08292c043e36caf54aa4f7b0326c379c0c0a77a4b243ae75d9baeb845aac07f0f0a5a5a5a5303030306969696996969696c3c3c3c30f0f0f0f5a5a5a5a0000
+
+case = a_order4_survives
+note = A of order 4; [k]A is not the identity
+public = 0000000000000000000000000000000000000000000000000000000000000080
+msg = 736d616c6c206f72646572206b65792030
+context = 
+sig = 2e08292c043e36caf54aa4f7b0326c379c0c0a77a4b243ae75d9baeb845aac07f0f0a5a5a5a5303030306969696996969696c3c3c3c30f0f0f0f5a5a5a5a0000
+
+case = r_order4
+note = R of order 4, A of full order
+public = 73c160d4dd84a327c1ecb4b83187b64e79eb1bb42a187571acad5fb46bfa8c1b
+msg = 656467652063617365
+context = 
+sig = 0000000000000000000000000000000000000000000000000000000000000080d036db3358861b971ea2a1f42b62e7e18a4ef9801e0ca6db48e557d275cd0107
+
+case = a_order4_y_plus_p_kills
+note = A of order 4, y + p in place of y; [k]A is the identity
+public = edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
+msg = 736d616c6c206f72646572206b65792030
+context = 
+sig = 2e08292c043e36caf54aa4f7b0326c379c0c0a77a4b243ae75d9baeb845aac07f0f0a5a5a5a5303030306969696996969696c3c3c3c30f0f0f0f5a5a5a5a0000
+
+case = a_order4_y_plus_p_survives
+note = A of order 4, y + p in place of y; [k]A is not the identity
+public = edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
+msg = 736d616c6c206f72646572206b65792031
+context = 
+sig = 2e08292c043e36caf54aa4f7b0326c379c0c0a77a4b243ae75d9baeb845aac07f0f0a5a5a5a5303030306969696996969696c3c3c3c30f0f0f0f5a5a5a5a0000
+
+case = r_order4_y_plus_p
+note = R of order 4, y + p in place of y, A of full order
+public = 73c160d4dd84a327c1ecb4b83187b64e79eb1bb42a187571acad5fb46bfa8c1b
+msg = 656467652063617365
+context = 
+sig = edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffc7f04baeda48f47b96a54e0bd188b326823502a5f9599813d9385d0fabe37f0a
+
+case = a_order8_kills
+note = A of order 8; [k]A is the identity
+public = c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a
+msg = 736d616c6c206f72646572206b65792031
+context = 
+sig = 2e08292c043e36caf54aa4f7b0326c379c0c0a77a4b243ae75d9baeb845aac07f0f0a5a5a5a5303030306969696996969696c3c3c3c30f0f0f0f5a5a5a5a0000
+
+case = a_order8_survives
+note = A of order 8; [k]A is not the identity
+public = c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a
+msg = 736d616c6c206f72646572206b65792030
+context = 
+sig = 2e08292c043e36caf54aa4f7b0326c379c0c0a77a4b243ae75d9baeb845aac07f0f0a5a5a5a5303030306969696996969696c3c3c3c30f0f0f0f5a5a5a5a0000
+
+case = r_order8
+note = R of order 8, A of full order
+public = 73c160d4dd84a327c1ecb4b83187b64e79eb1bb42a187571acad5fb46bfa8c1b
+msg = 656467652063617365
+context = 
+sig = c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037acb26b0fb446e3e56e9bbb656ae29e89248e83e45a87d3c0fe8b6b80977b07805
+
+case = a_mixed_order
+note = A plus a point of order h; only the cofactored equation holds
+public = 238fd57390fbfeaedf379ee2b2e47a6263135a7358948aafb453ccf23a4a2ead
+msg = 6d69786564206f72646572206b65792030
+context = 
+sig = 2e08292c043e36caf54aa4f7b0326c379c0c0a77a4b243ae75d9baeb845aac07b471aec6e82d6d2cf7d68ce9d58a09802ae5a256ba47a4c158c9a5faf0955708
+
+case = r_mixed_order
+note = R plus a point of order h; only the cofactored equation holds
+public = 73c160d4dd84a327c1ecb4b83187b64e79eb1bb42a187571acad5fb46bfa8c1b
+msg = 656467652063617365
+context = 
+sig = ae67f2a9051961b2d9e7e9e84e7d0efe3b7858af213cba5a0dbb7a7cdd05526b499eaf003d242993a48cf7e3ec309a098d3bb32e3b68e60217714032a42bda02

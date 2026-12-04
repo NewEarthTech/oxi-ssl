@@ -12,6 +12,7 @@ default = ["std"]
 std = []
 
 [dependencies]
+subtle.workspace = true
 zeroize.workspace = true
 
 [lints]

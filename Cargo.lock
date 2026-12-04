@@ -375,6 +375,7 @@ dependencies = [
 name = "oxi-ssl-symm"
 version = "0.1.0"
 dependencies = [
+ "subtle",
  "zeroize",
 ]
 

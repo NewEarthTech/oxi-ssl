@@ -10,12 +10,12 @@ So: same behavior, same formats, same wire protocol, same CLI flags. None of the
 
 1. **No unsafe code in this tree.** `#![forbid(unsafe_code)]` in every crate. CI checks. Not a vibe — a compiler error.
 2. **No build scripts.** Zero `build.rs`. What you read is what compiles.
-3. **Dependencies you can count on one hand.** Currently: none. The approved ceiling is `getrandom`, `subtle`, `zeroize` — the three places where "write it yourself" is *less* safe than a small audited crate. Every addition needs an ADR (see `docs/adr/0003`). Everything else — bignum, ASN.1, ciphers, TLS — gets written here.
+3. **Dependencies you can count on one hand.** Exactly three: `getrandom`, `subtle`, `zeroize` — the three places where "write it yourself" is *less* safe than a small audited crate. Every addition needs an ADR (see `docs/adr/0003`). Everything else — bignum, ASN.1, ciphers, TLS — gets written here.
 4. **Clean room.** Built from RFCs, NIST pubs, and observed behavior. Nobody here reads OpenSSL's source. Provenance stays boring.
 
 ## Parity
 
-Target: **OpenSSL 3.5 LTS.** Parity means behavior — interoperates on the wire, reads and writes the same files, `oxi-ssl` takes the same flags as `openssl(1)`. It does NOT mean a mirrored C API. You will not find `EVP_PKEY_CTX_new_from_pkey` here and you should thank us for that.
+Target: **OpenSSL 4.1**, the newest release line. Parity means behavior — interoperates on the wire, reads and writes the same files, `oxi-ssl` takes the same flags as `openssl(1)`. It does NOT mean a mirrored C API. You will not find `EVP_PKEY_CTX_new_from_pkey` here and you should thank us for that.
 
 Crate versions are our own semver (starting 0.x); the OpenSSL line each release replaces is declared in [docs/PARITY.md](docs/PARITY.md). Measured two ways: known-answer vectors (CAVP, Wycheproof, RFCs) and differential tests against a real `openssl` binary.
 

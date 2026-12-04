@@ -1,0 +1,167 @@
+//! PBKDF2, the password-based key derivation function of RFC 8018 §5.2,
+//! with HMAC as its pseudorandom function.
+//!
+//! [`derive()`] is generic over the hash; [`derive_dyn`] takes an
+//! [`Algorithm`] chosen at run time, as `openssl kdf PBKDF2` does.
+//!
+//! # Examples
+//!
+//! ```
+//! use oxi_ssl_hash::{Sha256, pbkdf2};
+//!
+//! // RFC 7914 §11, the first PBKDF2-HMAC-SHA256 vector.
+//! let mut key = [0u8; 64];
+//! pbkdf2::derive::<Sha256>(b"passwd", b"salt", 1, &mut key)?;
+//! assert_eq!(key[..4], [0x55, 0xac, 0x04, 0x6e]);
+//! # Ok::<(), oxi_ssl_hash::Error>(())
+//! ```
+
+use zeroize::Zeroize;
+
+use crate::hkdf::with_digest;
+use crate::{Algorithm, Digest, Error, Hmac};
+
+/// The most blocks PBKDF2 gives: block indices are 32-bit and start at 1.
+const MAX_BLOCKS: u64 = (1 << 32) - 1;
+
+/// Fill `key` from `password` and `salt` with `iterations` rounds of
+/// HMAC-`D` per block (RFC 8018 §5.2).
+///
+/// Each block is `T_i = U_1 ^ U_2 ^ ... ^ U_c`, where `U_1 = HMAC(password,
+/// salt || INT(i))` and `U_j = HMAC(password, U_{j-1})`.
+///
+/// # Errors
+///
+/// [`Error::ZeroIterations`] if `iterations` is zero, and
+/// [`Error::OutputTooLong`] if `key` is longer than 2^32 − 1 hash lengths.
+/// `key` is then unchanged.
+pub fn derive<D: Digest>(
+    password: &[u8],
+    salt: &[u8],
+    iterations: u32,
+    key: &mut [u8],
+) -> Result<(), Error> {
+    check(key.len() as u64, D::OUTPUT_LEN, iterations)?;
+    let keyed = Hmac::<D>::new(password);
+    for (index, block) in (1..=u32::MAX).zip(key.chunks_mut(D::OUTPUT_LEN)) {
+        let mut mac = keyed.clone();
+        mac.update(salt);
+        mac.update(&index.to_be_bytes());
+        let mut u = mac.finalize();
+        let mut t = u;
+        for _ in 1..iterations {
+            let mut mac = keyed.clone();
+            mac.update(u.as_ref());
+            u = mac.finalize();
+            for (t_byte, u_byte) in t.as_mut().iter_mut().zip(u.as_ref()) {
+                *t_byte ^= u_byte;
+            }
+        }
+        block.copy_from_slice(&t.as_ref()[..block.len()]);
+        u.as_mut().zeroize();
+        t.as_mut().zeroize();
+    }
+    Ok(())
+}
+
+/// [`derive()`] with the hash chosen at run time.
+///
+/// # Errors
+///
+/// [`Error::NotFixedLength`] for SHAKE128 and SHAKE256, and the errors of
+/// [`derive()`].
+pub fn derive_dyn(
+    algorithm: Algorithm,
+    password: &[u8],
+    salt: &[u8],
+    iterations: u32,
+    key: &mut [u8],
+) -> Result<(), Error> {
+    with_digest!(algorithm, D => derive::<D>(password, salt, iterations, key))
+}
+
+/// The parameter checks of [`derive()`], on a key length in bytes.
+fn check(key_len: u64, output_len: usize, iterations: u32) -> Result<(), Error> {
+    if iterations == 0 {
+        return Err(Error::ZeroIterations);
+    }
+    if key_len.div_ceil(output_len as u64) > MAX_BLOCKS {
+        return Err(Error::OutputTooLong);
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use alloc::vec::Vec;
+
+    use super::{MAX_BLOCKS, check, derive, derive_dyn};
+    use crate::{Algorithm, Digest, Error, Hmac, Sha1, Sha256};
+
+    /// RFC 8018 §5.2 written out with a fresh HMAC per call.
+    fn spec<D: Digest>(password: &[u8], salt: &[u8], iterations: u32, len: usize) -> Vec<u8> {
+        let prf = |data: &[&[u8]]| {
+            let mut mac = Hmac::<D>::new(password);
+            for part in data {
+                mac.update(part);
+            }
+            mac.finalize().as_ref().to_vec()
+        };
+        let mut key = Vec::new();
+        let mut index = 1u32;
+        while key.len() < len {
+            let mut u = prf(&[salt, &index.to_be_bytes()]);
+            let mut t = u.clone();
+            for _ in 1..iterations {
+                u = prf(&[&u]);
+                t = t.iter().zip(&u).map(|(a, b)| a ^ b).collect();
+            }
+            key.extend_from_slice(&t);
+            index += 1;
+        }
+        key.truncate(len);
+        key
+    }
+
+    #[test]
+    fn matches_the_rfc_8018_definition() {
+        let password = [0x61; 100];
+        for iterations in [1, 2, 3, 17] {
+            for len in [0, 1, 19, 20, 21, 40, 41, 65] {
+                let mut key = alloc::vec![0u8; len];
+                derive::<Sha1>(&password, b"NaCl", iterations, &mut key).expect("valid");
+                assert_eq!(key, spec::<Sha1>(&password, b"NaCl", iterations, len));
+            }
+        }
+    }
+
+    #[test]
+    fn zero_iterations_are_refused() {
+        let mut key = [5u8; 16];
+        assert_eq!(
+            derive::<Sha256>(b"p", b"s", 0, &mut key),
+            Err(Error::ZeroIterations)
+        );
+        assert_eq!(key, [5; 16]);
+    }
+
+    #[test]
+    fn the_longest_key_is_2_pow_32_minus_1_blocks() {
+        let max = MAX_BLOCKS * 32;
+        assert_eq!(check(max, 32, 1), Ok(()));
+        assert_eq!(check(max + 1, 32, 1), Err(Error::OutputTooLong));
+    }
+
+    #[test]
+    fn the_runtime_function_matches_the_generic_one() {
+        let mut generic = [0u8; 45];
+        let mut runtime = [0u8; 45];
+        derive::<Sha256>(b"p", b"s", 3, &mut generic).expect("valid");
+        derive_dyn(Algorithm::Sha256, b"p", b"s", 3, &mut runtime).expect("valid");
+        assert_eq!(generic, runtime);
+        assert_eq!(
+            derive_dyn(Algorithm::Shake256, b"p", b"s", 3, &mut runtime),
+            Err(Error::NotFixedLength)
+        );
+    }
+}

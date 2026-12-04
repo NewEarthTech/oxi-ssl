@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::process::Command;
 
 /// The OpenSSL release line conformance is measured against.
-pub const PARITY_TARGET: &str = "3.5";
+pub const PARITY_TARGET: &str = "4.1";
 
 /// A resolved `openssl` binary to test against.
 #[derive(Debug, Clone)]
