@@ -105,7 +105,7 @@ fn owned(hashes: &[(usize, &str)]) -> Hashes {
 
 fn squeeze(accumulator: &Shake128) -> String {
     let mut hash = [0u8; 32];
-    accumulator.clone().finalize_xof().read(&mut hash);
+    accumulator.clone().reader().read(&mut hash);
     to_hex(&hash)
 }
 
@@ -116,7 +116,8 @@ fn squeeze(accumulator: &Shake128) -> String {
 /// ek, c, K and the implicit-rejection key. Returns both accumulators'
 /// hashes after `checkpoints` iterations.
 fn accumulate(set: ParameterSet, checkpoints: &[usize]) -> (Hashes, Hashes) {
-    let mut source = Shake128::default().finalize_xof();
+    let mut stream = Shake128::default();
+    let mut source = stream.reader();
     let mut cctv = Shake128::default();
     let mut go = Shake128::default();
     let (mut cctv_hashes, mut go_hashes) = (Vec::new(), Vec::new());
