@@ -95,13 +95,13 @@ vector_file!(acvp_ml_kem_encapdecap_tr1, "acvp/ML-KEM-encapDecap-FIPS203-tr1.kat
 // NIST ACVP: ML-DSA.
 vector_file!(acvp_ml_dsa_keygen, "acvp/ML-DSA-keyGen-FIPS204.kat", 75,
     hex: ["seed", "pk", "sk"], optional: [], text: ["parameterSet", "tcId"]);
-vector_file!(acvp_ml_dsa_siggen, "acvp/ML-DSA-sigGen-FIPS204.kat", 48,
+vector_file!(acvp_ml_dsa_siggen, "acvp/ML-DSA-sigGen-FIPS204.kat", 51,
     hex: ["pk", "sk", "signature"], optional: ["message", "context", "mu", "rnd"],
     text: ["parameterSet", "deterministic", "signatureInterface", "preHash", "externalMu", "hashAlg", "tcId"]);
-vector_file!(acvp_ml_dsa_siggen_tr1_seed, "acvp/ML-DSA-sigGen-FIPS204-tr1.seed.kat", 48,
+vector_file!(acvp_ml_dsa_siggen_tr1_seed, "acvp/ML-DSA-sigGen-FIPS204-tr1.seed.kat", 51,
     hex: ["seed", "pk", "sk", "signature"], optional: ["message", "context", "mu", "rnd"],
     text: ["parameterSet", "keyFormat", "deterministic", "signatureInterface", "preHash", "externalMu", "hashAlg", "tcId"]);
-vector_file!(acvp_ml_dsa_sigver, "acvp/ML-DSA-sigVer-FIPS204.kat", 60,
+vector_file!(acvp_ml_dsa_sigver, "acvp/ML-DSA-sigVer-FIPS204.kat", 63,
     hex: ["pk", "signature"], optional: ["message", "context", "mu", "sk"],
     text: ["parameterSet", "signatureInterface", "preHash", "externalMu", "hashAlg", "testPassed", "reason", "tcId"]);
 
@@ -110,19 +110,19 @@ vector_file!(acvp_slh_dsa_keygen, "acvp/SLH-DSA-keyGen-FIPS205.kat", 120,
     hex: ["skSeed", "skPrf", "pkSeed", "sk", "pk"], optional: [], text: ["parameterSet", "tcId"]);
 vector_file!(acvp_slh_dsa_keygen_tr1, "acvp/SLH-DSA-keyGen-FIPS205-tr1.kat", 150,
     hex: ["skSeed", "skPrf", "pkSeed", "sk", "pk"], optional: [], text: ["parameterSet", "tcId"]);
-vector_file!(acvp_slh_dsa_siggen_sha2_128s, "acvp/SLH-DSA-sigGen-FIPS205.SHA2-128s.kat", 12,
+vector_file!(acvp_slh_dsa_siggen_sha2_128s, "acvp/SLH-DSA-sigGen-FIPS205.SHA2-128s.kat", 21,
     hex: ["sk", "pk", "message", "signature"], optional: ["context", "additionalRandomness"],
     text: ["parameterSet", "deterministic", "signatureInterface", "preHash", "hashAlg", "tcId"]);
-vector_file!(acvp_slh_dsa_siggen_shake_128s, "acvp/SLH-DSA-sigGen-FIPS205.SHAKE-128s.kat", 12,
+vector_file!(acvp_slh_dsa_siggen_shake_128s, "acvp/SLH-DSA-sigGen-FIPS205.SHAKE-128s.kat", 20,
     hex: ["sk", "pk", "message", "signature"], optional: ["context", "additionalRandomness"],
     text: ["parameterSet", "deterministic", "signatureInterface", "preHash", "hashAlg", "tcId"]);
 vector_file!(acvp_slh_dsa_siggen_tr1_internal, "acvp/SLH-DSA-sigGen-FIPS205-tr1.internal.kat", 18,
     hex: ["sk", "pk", "message", "signature"], optional: ["context", "additionalRandomness"],
     text: ["parameterSet", "deterministic", "signatureInterface", "preHash", "hashAlg", "tcId"]);
-vector_file!(acvp_slh_dsa_sigver_sha2_128s, "acvp/SLH-DSA-sigVer-FIPS205.SHA2-128s.kat", 21,
+vector_file!(acvp_slh_dsa_sigver_sha2_128s, "acvp/SLH-DSA-sigVer-FIPS205.SHA2-128s.kat", 22,
     hex: ["pk", "message", "signature"], optional: ["context", "sk", "additionalRandomness"],
     text: ["parameterSet", "signatureInterface", "preHash", "hashAlg", "testPassed", "reason", "tcId"]);
-vector_file!(acvp_slh_dsa_sigver_shake_128s, "acvp/SLH-DSA-sigVer-FIPS205.SHAKE-128s.kat", 21,
+vector_file!(acvp_slh_dsa_sigver_shake_128s, "acvp/SLH-DSA-sigVer-FIPS205.SHAKE-128s.kat", 22,
     hex: ["pk", "message", "signature"], optional: ["context", "sk", "additionalRandomness"],
     text: ["parameterSet", "signatureInterface", "preHash", "hashAlg", "testPassed", "reason", "tcId"]);
 vector_file!(acvp_slh_dsa_sigver_tr1_sha2_128_24, "acvp/SLH-DSA-sigVer-FIPS205-tr1.SHA2-128-24.kat", 21,
