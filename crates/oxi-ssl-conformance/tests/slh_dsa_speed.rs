@@ -64,11 +64,17 @@ fn slh_dsa_speed_next_to_openssl_speed() {
         let seeds: Vec<u8> = (0u8..).take(3 * n).collect();
         let (sk_seed, rest) = seeds.split_at(n);
         let (sk_prf, pk_seed) = rest.split_at(n);
-        let keygen = || SigningKey::from_seeds(set, sk_seed, sk_prf, pk_seed).unwrap_or_else(|err| panic!("{err}"));
+        let keygen = || {
+            SigningKey::from_seeds(set, sk_seed, sk_prf, pk_seed)
+                .unwrap_or_else(|err| panic!("{err}"))
+        };
         report(set, "keygen", time(|| drop(keygen())));
         let key = keygen();
         let message = b"The quick brown fox jumps over the lazy dog";
-        let sign = || key.sign(message, b"", &mut SystemRng).unwrap_or_else(|err| panic!("{err}"));
+        let sign = || {
+            key.sign(message, b"", &mut SystemRng)
+                .unwrap_or_else(|err| panic!("{err}"))
+        };
         report(set, "sign", time(|| drop(sign())));
         let signature = sign();
         let verifying_key = key.verifying_key();
@@ -96,7 +102,10 @@ fn slh_dsa_speed_next_to_openssl_speed() {
             .lines()
             .find(|line| line.trim_start().starts_with(set.name()))
             .unwrap_or_default();
-        println!("openssl  {}  keygen signs verify keygens/s sign/s verify/s", oracle.version);
+        println!(
+            "openssl  {}  keygen signs verify keygens/s sign/s verify/s",
+            oracle.version
+        );
         println!("openssl {line}");
     }
 }
