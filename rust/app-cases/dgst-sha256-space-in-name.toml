@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["dgst", "-sha256", "two lines.txt"]
+status.code = 0
+fs.sandbox = true
+fs.base = "dgst-sha256-space-in-name.in"

@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["dgst", "-sha3-512", "-hmac", "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk", "abc.txt"]
+status.code = 0
+fs.sandbox = true
+fs.base = "dgst-hmac-long-key-sha3-512.in"

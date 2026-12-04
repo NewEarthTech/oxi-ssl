@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["dgst", "-sha256", "-hmac-env", "OXI_SSL_CASE_UNSET", "abc.txt"]
+status.code = 1
+fs.sandbox = true
+fs.base = "dgst-hmac-env-unset.in"

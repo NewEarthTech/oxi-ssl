@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["sha224", "abc.txt"]
+status.code = 0
+fs.sandbox = true
+fs.base = "cmd-sha224.in"

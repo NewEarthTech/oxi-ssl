@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["dgst", "-sha1", "msg.txt"]
+status.code = 0
+fs.sandbox = true
+fs.base = "dgst-sha1-msg.in"

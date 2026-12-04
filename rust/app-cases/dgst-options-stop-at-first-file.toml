@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["dgst", "-sha256", "abc.txt", "-out", "o.txt"]
+status.code = 1
+fs.sandbox = true
+fs.base = "dgst-options-stop-at-first-file.in"

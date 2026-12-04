@@ -1,0 +1,817 @@
+//! `dgst`: the digest or HMAC of each file, or of stdin (openssl-dgst(1)).
+//!
+//! The digest is an option the table does not list, such as `-sha256` or
+//! `-2.16.840.1.101.3.4.2.1`: any name [`Algorithm::from_name`] accepts.
+//! The oracle takes one such option and resolves it once the whole command
+//! line is read, so `-digest sha256`, which it does not accept, fails the
+//! same way.
+//!
+//! Not here yet: signing (`-sign`, `-verify`, `-prverify`, `-signature`,
+//! `-sigopt`, `-keyform`, `-passin`), `-d` and `-debug`, and the provider
+//! options. Each is refused as an unknown digest.
+
+use std::io::{BufWriter, Read, Write};
+
+use oxi_ssl::hash::{
+    Algorithm, Digest, Hasher, Hmac, Sha1, Sha3_224, Sha3_256, Sha3_384, Sha3_512, Sha224, Sha256,
+    Sha384, Sha512, Sha512_224, Sha512_256, Shake128, Shake256, Xof, XofReader,
+};
+use zeroize::{Zeroize, Zeroizing};
+
+use super::random::{self, RandomState};
+use super::{create, hex_pair, strerror, usage_error};
+use crate::Io;
+use crate::opts::{Entry, ParseError, Spec, Token, Value};
+
+const SPEC: Spec = Spec {
+    command: "dgst",
+    usage: "[options] [file...]",
+    entries: &[
+        Entry::Section("General options"),
+        Entry::flag("help", "Display this summary"),
+        Entry::flag("list", "List digests"),
+        Entry::Section("Output options"),
+        Entry::flag("c", "Print the digest with separating colons"),
+        Entry::flag("r", "Print the digest in coreutils format"),
+        Entry::opt(
+            "out",
+            Value::OutFile,
+            "Output to filename rather than stdout",
+        ),
+        Entry::flag("hex", "Print as hex dump"),
+        Entry::flag("binary", "Print in binary form"),
+        Entry::opt(
+            "xoflen",
+            Value::Positive,
+            "Output length for XOF algorithms. To obtain the maximum security strength set this to 32 (or greater) for SHAKE128, and 64 (or greater) for SHAKE256",
+        ),
+        Entry::Section("Signing options"),
+        Entry::opt("hmac", Value::Str, "Create hashed MAC with key"),
+        Entry::opt(
+            "hmac-env",
+            Value::Str,
+            "Create hashed MAC with key from environment variable",
+        ),
+        Entry::flag("hmac-stdin", "Create hashed MAC with key from stdin"),
+        Entry::opt("mac", Value::Str, "Create MAC (not necessarily HMAC)"),
+        Entry::opt(
+            "macopt",
+            Value::Str,
+            "MAC algorithm parameters in n:v form or key",
+        ),
+        Entry::flag("", "Any supported digest"),
+        Entry::flag(
+            "fips-fingerprint",
+            "Compute HMAC with the key used in OpenSSL-FIPS fingerprint",
+        ),
+        Entry::Section("Random state options"),
+        random::RAND,
+        random::WRITERAND,
+        Entry::Param("file", "Files to digest (optional; default is stdin)"),
+    ],
+};
+
+/// The names `dgst -list` prints: the oracle's names for the digests
+/// oxi-ssl implements.
+const LIST: &[&str] = &[
+    "sha1",
+    "sha224",
+    "sha256",
+    "sha3-224",
+    "sha3-256",
+    "sha3-384",
+    "sha3-512",
+    "sha384",
+    "sha512",
+    "sha512-224",
+    "sha512-256",
+    "shake128",
+    "shake256",
+    "ssl3-sha1",
+];
+
+/// The HMAC key of `-fips-fingerprint`, which openssl-dgst(1) gives.
+const FIPS_FINGERPRINT_KEY: &[u8] = b"etaonrishdlcupfm";
+
+/// The most bytes `-hmac-stdin` and `-macopt keystdin` read for the key,
+/// its newline included.
+const KEY_LINE_MAX: usize = 2046;
+
+/// How many bytes of input are read, and of XOF output squeezed, at a time.
+const CHUNK: usize = 64 * 1024;
+
+/// How each digest prints: `-binary` or `-hex`, whichever came last, and
+/// `-c` or `-r`, whichever came last.
+#[derive(Clone, Copy, Debug, Default)]
+struct Format {
+    binary: bool,
+    style: Style,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Style {
+    /// `LABEL(name)= 0a1b`.
+    #[default]
+    Plain,
+    /// `LABEL(name)= 0a:1b`, from `-c`.
+    Colons,
+    /// `0a1b *name`, from `-r`.
+    Coreutils,
+}
+
+/// The command line, once read.
+#[derive(Default)]
+struct Options {
+    /// The one option the table does not list, which must name a digest.
+    digest: Option<String>,
+    format: Format,
+    out: Option<String>,
+    xoflen: Option<usize>,
+    /// The key of `-hmac`, `-hmac-env`, `-hmac-stdin` or `-fips-fingerprint`.
+    hmac: Option<Zeroizing<Vec<u8>>>,
+    mac: Option<String>,
+    macopts: Vec<String>,
+    files: Vec<String>,
+}
+
+/// Runs `dgst`.
+pub fn run(args: &[String], io: &mut Io<'_>) -> u8 {
+    run_as("dgst", None, args, io)
+}
+
+/// Runs `dgst` under the name `command`, which prefixes its usage errors,
+/// with the digest `preset` until an option names another, as `sha256`
+/// runs it.
+pub fn run_as(command: &str, preset: Option<Algorithm>, args: &[String], io: &mut Io<'_>) -> u8 {
+    let mut random = RandomState::default();
+    let code = match digest(command, preset, args, &mut random, io) {
+        Ok(code) | Err(code) => code,
+    };
+    random.finish(code, io)
+}
+
+/// Everything but `-writerand`. `Err` carries the exit code of a command
+/// that stopped early, after saying why.
+fn digest(
+    command: &str,
+    preset: Option<Algorithm>,
+    args: &[String],
+    random: &mut RandomState,
+    io: &mut Io<'_>,
+) -> Result<u8, u8> {
+    let options = parse(command, args, random, io)?;
+    random.load(io)?;
+    let algorithm = match &options.digest {
+        Some(name) => match Algorithm::from_name(name) {
+            Some(algorithm) => Some(algorithm),
+            None => {
+                let error = ParseError::UnknownDigest(name.clone());
+                return Err(usage_error(command, &SPEC, &error, io));
+            }
+        },
+        None => preset,
+    };
+    let file = match &options.out {
+        Some(path) => Some(create(path, io).ok_or(1u8)?),
+        None => None,
+    };
+    let key = mac_key(
+        command,
+        options.hmac,
+        options.mac,
+        &options.macopts,
+        algorithm,
+        io,
+    )?;
+    let label = algorithm.map_or("SHA256", Algorithm::name);
+    let algorithm = algorithm.unwrap_or(Algorithm::Sha256);
+    let function = match &key {
+        Some(key) => match hmac(algorithm) {
+            Some(new) => Function::Hmac(new, key.as_slice()),
+            None => return Err(fail(io, "Error setting context")),
+        },
+        None => Function::Digest(algorithm),
+    };
+    if options.xoflen.is_some() && !algorithm.is_xof() {
+        return Err(fail(io, "Length can only be specified for XOF"));
+    }
+    let job = Job {
+        function,
+        label,
+        format: options.format,
+        xoflen: options.xoflen,
+    };
+    let Io {
+        stdin,
+        stdout,
+        stderr,
+    } = io;
+    Ok(match file {
+        Some(file) => {
+            let mut out = BufWriter::new(file);
+            let code = job.run(&options.files, &mut **stdin, &mut out, &mut **stderr);
+            if out.flush().is_ok() { code } else { 1 }
+        }
+        None => job.run(&options.files, &mut **stdin, &mut **stdout, &mut **stderr),
+    })
+}
+
+/// Reads the command line, acting on the options the oracle acts on as it
+/// reads them: `-list`, `-help`, `-hmac-env` and `-hmac-stdin`.
+fn parse(
+    command: &str,
+    args: &[String],
+    random: &mut RandomState,
+    io: &mut Io<'_>,
+) -> Result<Options, u8> {
+    let mut options = Options::default();
+    let mut parser = SPEC.parser(args);
+    for token in parser.by_ref() {
+        let (name, value) = match token {
+            Ok(Token::Opt(opt, value)) => (opt.name, value),
+            Ok(Token::Unlisted(name)) => {
+                if let Some(first) = options.digest.take() {
+                    let error = ParseError::MultipleDigests(first, name);
+                    return Err(usage_error(command, &SPEC, &error, io));
+                }
+                options.digest = Some(name);
+                continue;
+            }
+            Err(error) => return Err(usage_error(command, &SPEC, &error, io)),
+        };
+        if random.take(name, value.as_deref()) {
+            continue;
+        }
+        match (name, value) {
+            ("list", _) => return Err(list(io)),
+            ("c", _) => options.format.style = Style::Colons,
+            ("r", _) => options.format.style = Style::Coreutils,
+            ("hex", _) => options.format.binary = false,
+            ("binary", _) => options.format.binary = true,
+            ("out", value) => options.out = value,
+            ("xoflen", Some(value)) => options.xoflen = value.parse().ok(),
+            ("hmac", Some(key)) => options.hmac = Some(Zeroizing::new(key.into_bytes())),
+            ("hmac-env", Some(var)) => {
+                options.hmac = Some(env(&var).map_err(|line| fail(io, &line))?);
+            }
+            ("hmac-stdin", _) => {
+                options.hmac = Some(read_key_line(io.stdin).map_err(|line| fail(io, line))?);
+            }
+            ("mac", value) => options.mac = value,
+            ("macopt", Some(value)) => options.macopts.push(value),
+            ("fips-fingerprint", _) => {
+                options.hmac = Some(Zeroizing::new(FIPS_FINGERPRINT_KEY.to_vec()));
+            }
+            _ => {}
+        }
+    }
+    options.files = parser.params();
+    Ok(options)
+}
+
+/// Prints `line` on stderr and returns the exit code 1.
+fn fail(io: &mut Io<'_>, line: &str) -> u8 {
+    let _ = writeln!(io.stderr, "{line}");
+    1
+}
+
+/// `-list`: the digest options, three to a row.
+fn list(io: &mut Io<'_>) -> u8 {
+    let mut out = String::from("Supported digests:\n");
+    for (i, name) in LIST.iter().enumerate() {
+        out.push_str(&format!("-{name:<25}"));
+        out.push(if i % 3 == 2 { '\n' } else { ' ' });
+    }
+    if !LIST.len().is_multiple_of(3) {
+        out.push('\n');
+    }
+    match io.stdout.write_all(out.as_bytes()) {
+        Ok(()) => 0,
+        Err(_) => 1,
+    }
+}
+
+/// The HMAC key: the one `-hmac` and its kin gave, or the one the
+/// `-macopt`s of `-mac HMAC` give, checked in the oracle's order.
+fn mac_key(
+    command: &str,
+    hmac: Option<Zeroizing<Vec<u8>>>,
+    mac: Option<String>,
+    macopts: &[String],
+    algorithm: Option<Algorithm>,
+    io: &mut Io<'_>,
+) -> Result<Option<Zeroizing<Vec<u8>>>, u8> {
+    let Some(mac) = mac else {
+        return Ok(hmac);
+    };
+    if hmac.is_some() {
+        return Err(fail(io, "MAC and signing key cannot both be specified"));
+    }
+    if !mac.eq_ignore_ascii_case("HMAC") {
+        return Err(fail(io, &format!("Error initializing {mac} context")));
+    }
+    let mut key = None;
+    for opt in macopts {
+        key = Some(macopt(opt, io).map_err(|line| fail(io, &line))?);
+    }
+    let Some(key) = key else {
+        return Err(fail(io, &format!("{command}: Error generating HMAC key")));
+    };
+    if algorithm.is_none() {
+        return Err(fail(io, "Error setting context"));
+    }
+    Ok(Some(key))
+}
+
+/// The key one `-macopt` gives, or the line that says why not.
+///
+/// `keystdin`, `keyfile:`, `keyenv:` and `keyenvhex:` are spelled exactly;
+/// the last two pass the variable on as `key:` and `hexkey:`, whose names
+/// ignore case.
+fn macopt(opt: &str, io: &mut Io<'_>) -> Result<Zeroizing<Vec<u8>>, String> {
+    if opt == "keystdin" {
+        return read_key_line(io.stdin).map_err(str::to_string);
+    }
+    if let Some(path) = opt.strip_prefix("keyfile:") {
+        return key_file(path);
+    }
+    if let Some(name) = opt.strip_prefix("keyenv:") {
+        return mac_param(b"key", &env(name)?);
+    }
+    if let Some(name) = opt.strip_prefix("keyenvhex:") {
+        return mac_param(b"hexkey", &env(name)?);
+    }
+    match opt.split_once(':') {
+        Some((name, value)) => mac_param(name.as_bytes(), value.as_bytes()),
+        None => Err(format!("MAC parameter error \"{opt}\"")),
+    }
+}
+
+/// The key the HMAC parameter `name:value` sets: `key:` takes the bytes,
+/// `hexkey:` takes hex digits in pairs, either all run together or all
+/// separated by colons.
+fn mac_param(name: &[u8], value: &[u8]) -> Result<Zeroizing<Vec<u8>>, String> {
+    let key = if name.eq_ignore_ascii_case(b"key") {
+        Some(Zeroizing::new(value.to_vec()))
+    } else if name.eq_ignore_ascii_case(b"hexkey") {
+        decode_hex(value)
+    } else {
+        None
+    };
+    match key {
+        Some(key) if !key.is_empty() => Ok(key),
+        _ => Err(format!(
+            "MAC parameter error \"{}:{}\"",
+            String::from_utf8_lossy(name),
+            String::from_utf8_lossy(value)
+        )),
+    }
+}
+
+fn decode_hex(text: &[u8]) -> Option<Zeroizing<Vec<u8>>> {
+    let pairs: Vec<&[u8]> = if text.contains(&b':') {
+        text.split(|&b| b == b':').collect()
+    } else {
+        text.chunks(2).collect()
+    };
+    let mut key = Zeroizing::new(Vec::with_capacity(pairs.len()));
+    for pair in pairs {
+        let [high, low] = pair else {
+            return None;
+        };
+        key.push(hex_digit(*high)? << 4 | hex_digit(*low)?);
+    }
+    Some(key)
+}
+
+fn hex_digit(symbol: u8) -> Option<u8> {
+    char::from(symbol)
+        .to_digit(16)
+        .and_then(|digit| u8::try_from(digit).ok())
+}
+
+/// The value of the environment variable `name`.
+fn env(name: &str) -> Result<Zeroizing<Vec<u8>>, String> {
+    match std::env::var_os(name) {
+        Some(value) => Ok(Zeroizing::new(value.into_encoded_bytes())),
+        None => Err(format!("No environment variable {name}")),
+    }
+}
+
+/// `-macopt keyfile:path`: the whole file is the key.
+fn key_file(path: &str) -> Result<Zeroizing<Vec<u8>>, String> {
+    let mut file = std::fs::File::open(path).map_err(|_| format!("Can't open file {path}"))?;
+    // Sized up front, so growing the buffer leaves no copy of the key behind.
+    let len = file.metadata().map_or(0, |meta| meta.len());
+    let mut key = Zeroizing::new(Vec::with_capacity(
+        usize::try_from(len).unwrap_or(0).saturating_add(1),
+    ));
+    file.read_to_end(&mut key)
+        .map_err(|_| format!("Can't read file {path}"))?;
+    if key.is_empty() {
+        return Err(format!("File {path} is empty"));
+    }
+    Ok(key)
+}
+
+/// `-hmac-stdin` and `-macopt keystdin`: one line of stdin is the key. The
+/// line ends after a newline or [`KEY_LINE_MAX`] bytes, a NUL ends the key,
+/// and the newline is dropped. The rest of stdin stays for the data.
+fn read_key_line(stdin: &mut dyn Read) -> Result<Zeroizing<Vec<u8>>, &'static str> {
+    let mut line = Zeroizing::new(Vec::with_capacity(KEY_LINE_MAX));
+    let mut byte = [0u8; 1];
+    while line.len() < KEY_LINE_MAX {
+        match stdin.read(&mut byte) {
+            Ok(0) | Err(_) => break,
+            Ok(_) => {
+                line.push(byte[0]);
+                if byte[0] == b'\n' {
+                    break;
+                }
+            }
+        }
+    }
+    byte.zeroize();
+    if let Some(nul) = line.iter().position(|&b| b == 0) {
+        line.truncate(nul);
+    }
+    if line.is_empty() {
+        return Err("Error reading from (null)");
+    }
+    if line.last() == Some(&b'\n') {
+        line.pop();
+    }
+    if line.is_empty() {
+        return Err("Empty key");
+    }
+    Ok(line)
+}
+
+/// Starts an HMAC with a key.
+type NewHmac = fn(&[u8]) -> Box<dyn State>;
+
+/// How to start an HMAC over `algorithm`; `None` for an XOF, which HMAC
+/// cannot use.
+fn hmac(algorithm: Algorithm) -> Option<NewHmac> {
+    fn new<D: Digest + 'static>(key: &[u8]) -> Box<dyn State> {
+        Box::new(Hmac::<D>::new(key))
+    }
+    Some(match algorithm {
+        Algorithm::Sha1 => new::<Sha1>,
+        Algorithm::Sha224 => new::<Sha224>,
+        Algorithm::Sha256 => new::<Sha256>,
+        Algorithm::Sha384 => new::<Sha384>,
+        Algorithm::Sha512 => new::<Sha512>,
+        Algorithm::Sha512_224 => new::<Sha512_224>,
+        Algorithm::Sha512_256 => new::<Sha512_256>,
+        Algorithm::Sha3_224 => new::<Sha3_224>,
+        Algorithm::Sha3_256 => new::<Sha3_256>,
+        Algorithm::Sha3_384 => new::<Sha3_384>,
+        Algorithm::Sha3_512 => new::<Sha3_512>,
+        _ => return None,
+    })
+}
+
+/// What `dgst` computes over each input.
+#[derive(Clone, Copy)]
+enum Function<'k> {
+    Digest(Algorithm),
+    Hmac(NewHmac, &'k [u8]),
+}
+
+impl Function<'_> {
+    fn start(self) -> Box<dyn State> {
+        match self {
+            Self::Digest(Algorithm::Shake128) => Box::new(Shake(Shake128::default())),
+            Self::Digest(Algorithm::Shake256) => Box::new(Shake(Shake256::default())),
+            Self::Digest(algorithm) => Box::new(Hasher::new(algorithm)),
+            Self::Hmac(new, key) => new(key),
+        }
+    }
+}
+
+/// A digest or HMAC under way.
+trait State {
+    fn update(&mut self, data: &[u8]);
+
+    /// The output; `None` for an XOF given no length.
+    fn finish(self: Box<Self>, xoflen: Option<usize>) -> Option<Output>;
+}
+
+impl State for Hasher {
+    fn update(&mut self, data: &[u8]) {
+        Hasher::update(self, data);
+    }
+
+    fn finish(self: Box<Self>, _: Option<usize>) -> Option<Output> {
+        Some(Output::Fixed(self.finalize()))
+    }
+}
+
+impl<D: Digest> State for Hmac<D> {
+    fn update(&mut self, data: &[u8]) {
+        Hmac::update(self, data);
+    }
+
+    fn finish(self: Box<Self>, _: Option<usize>) -> Option<Output> {
+        Some(Output::Fixed(self.finalize().as_ref().to_vec()))
+    }
+}
+
+/// SHAKE128 or SHAKE256, whose output streams out however long it is.
+struct Shake<X>(X);
+
+impl<X: Xof<Reader: 'static>> State for Shake<X> {
+    fn update(&mut self, data: &[u8]) {
+        self.0.update(data);
+    }
+
+    fn finish(self: Box<Self>, xoflen: Option<usize>) -> Option<Output> {
+        xoflen.map(|len| Output::Xof(Box::new(self.0.finalize_xof()), len))
+    }
+}
+
+/// A digest or HMAC, finished.
+enum Output {
+    Fixed(Vec<u8>),
+    /// A reader and how many bytes to squeeze from it.
+    Xof(Box<dyn XofReader>, usize),
+}
+
+impl Output {
+    /// Hands the output to `f` a piece at a time.
+    fn each(self, mut f: impl FnMut(&[u8]) -> std::io::Result<()>) -> std::io::Result<()> {
+        match self {
+            Self::Fixed(bytes) => f(&bytes),
+            Self::Xof(mut reader, len) => {
+                let mut buf = vec![0u8; CHUNK.min(len)];
+                let mut left = len;
+                while left > 0 {
+                    let piece = buf.get_mut(..left.min(CHUNK)).unwrap_or_default();
+                    reader.read(piece);
+                    f(piece)?;
+                    left -= piece.len();
+                }
+                Ok(())
+            }
+        }
+    }
+}
+
+/// One run of `dgst` over its inputs.
+struct Job<'k> {
+    function: Function<'k>,
+    /// The digest's name in output lines.
+    label: &'static str,
+    format: Format,
+    xoflen: Option<usize>,
+}
+
+impl Job<'_> {
+    /// Digests each file in turn, or stdin when there are none, and returns
+    /// the exit code: 1 when any input failed.
+    fn run(
+        &self,
+        files: &[String],
+        stdin: &mut dyn Read,
+        out: &mut dyn Write,
+        err: &mut dyn Write,
+    ) -> u8 {
+        if files.is_empty() {
+            return self.one(stdin, "stdin", false, out, err);
+        }
+        let mut code = 0;
+        for name in files {
+            let result = match std::fs::File::open(name) {
+                Ok(mut file) => self.one(&mut file, name, true, out, err),
+                Err(error) => {
+                    let _ = writeln!(err, "{name}: {}", strerror(&error));
+                    1
+                }
+            };
+            code = code.max(result);
+        }
+        code
+    }
+
+    fn one(
+        &self,
+        input: &mut dyn Read,
+        name: &str,
+        is_file: bool,
+        out: &mut dyn Write,
+        err: &mut dyn Write,
+    ) -> u8 {
+        let mut state = self.function.start();
+        let mut buf = vec![0u8; CHUNK];
+        loop {
+            match input.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => state.update(buf.get(..n).unwrap_or_default()),
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(_) => {
+                    let _ = writeln!(err, "Read error in {name}");
+                    return 1;
+                }
+            }
+        }
+        // The oracle fails an XOF with no length without a word.
+        let Some(output) = state.finish(self.xoflen) else {
+            return 1;
+        };
+        let hmac_file = is_file && matches!(self.function, Function::Hmac(..));
+        match self.print(output, hmac_file, name, out) {
+            Ok(()) => 0,
+            Err(_) => 1,
+        }
+    }
+
+    /// Prints one output line, or the raw bytes for `-binary`. An HMAC of
+    /// a file is labelled `HMAC-` and the digest; of stdin, the digest alone.
+    fn print(
+        &self,
+        output: Output,
+        hmac_file: bool,
+        name: &str,
+        out: &mut dyn Write,
+    ) -> std::io::Result<()> {
+        if self.format.binary {
+            return output.each(|piece| out.write_all(piece));
+        }
+        let style = self.format.style;
+        if style != Style::Coreutils {
+            let prefix = if hmac_file { "HMAC-" } else { "" };
+            write!(out, "{prefix}{}({name})= ", self.label)?;
+        }
+        let mut first = true;
+        output.each(|piece| {
+            let mut text = Vec::with_capacity(piece.len() * 3);
+            for &byte in piece {
+                if style == Style::Colons && !first {
+                    text.push(b':');
+                }
+                first = false;
+                text.extend_from_slice(&hex_pair(byte));
+            }
+            out.write_all(&text)
+        })?;
+        if style == Style::Coreutils {
+            writeln!(out, " *{name}")
+        } else {
+            writeln!(out)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use oxi_ssl::hash::{Algorithm, Hasher};
+
+    use super::{LIST, decode_hex, read_key_line};
+    use crate::commands::testing::{run, run_bytes};
+
+    #[test]
+    fn key_line_ends_after_its_newline_and_leaves_the_rest() {
+        let mut stdin: &[u8] = b"key\r\nabc";
+        let key = read_key_line(&mut stdin).map(|key| key.to_vec());
+        assert_eq!((key, stdin), (Ok(b"key\r".to_vec()), &b"abc"[..]));
+    }
+
+    #[test]
+    fn key_line_is_at_most_2046_bytes() {
+        let long = [b'k'; 3000];
+        let mut stdin = &long[..];
+        let key = read_key_line(&mut stdin).map(|key| key.len());
+        assert_eq!((key, stdin.len()), (Ok(2046), 954));
+    }
+
+    #[test]
+    fn key_line_stops_at_a_nul() {
+        let mut stdin: &[u8] = b"k\0ey\n";
+        assert_eq!(
+            read_key_line(&mut stdin).map(|key| key.to_vec()),
+            Ok(b"k".to_vec())
+        );
+    }
+
+    #[test]
+    fn key_line_errors_follow_the_oracle() {
+        let empty = read_key_line(&mut &b""[..]).err();
+        let nul_first = read_key_line(&mut &b"\0key\n"[..]).err();
+        let blank = read_key_line(&mut &b"\n"[..]).err();
+        assert_eq!(
+            [empty, nul_first, blank],
+            [
+                Some("Error reading from (null)"),
+                Some("Error reading from (null)"),
+                Some("Empty key")
+            ]
+        );
+    }
+
+    #[test]
+    fn hex_keys_are_pairs_run_together_or_all_split_by_colons() {
+        let decoded: Vec<Option<Vec<u8>>> = [
+            "6b6579", "6B:65:79", "6b:6579", "6b65:79", ":6b", "6b:", "6b6", "",
+        ]
+        .iter()
+        .map(|text| decode_hex(text.as_bytes()).map(|key| key.to_vec()))
+        .collect();
+        let key = Some(b"key".to_vec());
+        assert_eq!(
+            decoded,
+            [
+                key.clone(),
+                key,
+                None,
+                None,
+                None,
+                None,
+                None,
+                Some(Vec::new())
+            ]
+        );
+    }
+
+    #[test]
+    fn list_prints_three_to_a_row_and_ends_a_short_row() {
+        let (code, out, _) = run(&["dgst", "-list"], b"");
+        let lines: Vec<&str> = out.lines().collect();
+        assert_eq!(
+            (
+                code,
+                lines.len(),
+                lines.get(1).copied(),
+                lines.last().copied()
+            ),
+            (
+                0,
+                1 + LIST.len().div_ceil(3),
+                Some(format!("{:<26} {:<26} {:<26}", "-sha1", "-sha224", "-sha256").as_str()),
+                Some(format!("{:<26} {:<26} ", "-shake256", "-ssl3-sha1").as_str())
+            )
+        );
+    }
+
+    #[test]
+    fn every_listed_name_is_a_digest() {
+        let unknown: Vec<&&str> = LIST
+            .iter()
+            .filter(|name| Algorithm::from_name(name).is_none())
+            .collect();
+        assert!(unknown.is_empty(), "{unknown:?}");
+    }
+
+    #[test]
+    fn long_xof_output_streams_across_chunks() {
+        let len = 200_000;
+        let (code, out, _) = run_bytes(
+            &["dgst", "-shake256", "-xoflen", "200000", "-binary"],
+            b"abc",
+        );
+        let mut hasher = Hasher::new(Algorithm::Shake256);
+        hasher.update(b"abc");
+        assert_eq!((code, Some(out)), (0, hasher.finalize_xof(len).ok()));
+    }
+
+    #[test]
+    fn hmac_is_labelled_on_files_only() {
+        let dir = std::env::temp_dir().join(format!("oxi-ssl-cli-dgst-{}", std::process::id()));
+        let file = dir.join("abc.txt");
+        let written = std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(&file, b"abc"));
+        let path = file.to_string_lossy().into_owned();
+        let (_, from_file, _) = run(&["dgst", "-sha1", "-hmac", "key", &path], b"");
+        let (_, from_stdin, _) = run(&["dgst", "-sha1", "-hmac", "key"], b"abc");
+        let _ = std::fs::remove_dir_all(&dir);
+        let tag = "4fd0b215276ef12f2b3e4c8ecac2811498b656fc";
+        assert_eq!(
+            (written.is_ok(), from_file, from_stdin),
+            (
+                true,
+                format!("HMAC-SHA1({path})= {tag}\n"),
+                format!("SHA1(stdin)= {tag}\n")
+            )
+        );
+    }
+
+    #[test]
+    fn writerand_runs_after_a_failure() {
+        let dir =
+            std::env::temp_dir().join(format!("oxi-ssl-cli-writerand-{}", std::process::id()));
+        let seed = dir.join("seed.bin");
+        let made = std::fs::create_dir_all(&dir);
+        let path = seed.to_string_lossy().into_owned();
+        let (code, _, err) = run(&["dgst", "-writerand", &path, "-bogus"], b"");
+        let len = std::fs::metadata(&seed).map(|meta| meta.len()).ok();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(
+            (made.is_ok(), code, err.lines().next(), len),
+            (
+                true,
+                1,
+                Some("dgst: Unknown option or message digest: bogus"),
+                Some(1024)
+            )
+        );
+    }
+}

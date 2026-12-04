@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["dgst", "-sha1", "-writerand", "nodir/w.bin", "abc.txt"]
+status.code = 1
+fs.sandbox = true
+fs.base = "dgst-writerand-missing-dir.in"

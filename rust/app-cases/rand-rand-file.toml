@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["rand", "-rand", "seed.bin", "-hex", "4"]
+status.code = 0
+fs.sandbox = true
+fs.base = "rand-rand-file.in"
