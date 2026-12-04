@@ -1,0 +1,6 @@
+$ openssl pkey -provparam ml-dsa.input_formats=seed-only -in keys/ML-DSA-44/priv-priv-only.pem -noout
+exit: 1
+--- stdout
+--- stderr
+Could not find private key of key from keys/ML-DSA-44/priv-priv-only.pem
+<thread>:error:1608010C:STORE routines:ossl_store_handle_load_result:unsupported:crypto/store/store_result.c:160:provider=default

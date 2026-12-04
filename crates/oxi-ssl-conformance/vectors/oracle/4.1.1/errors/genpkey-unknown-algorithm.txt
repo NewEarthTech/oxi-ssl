@@ -1,0 +1,6 @@
+$ openssl genpkey -algorithm FOO
+exit: 1
+--- stdout
+--- stderr
+Error initializing FOO context
+<thread>:error:0308010C:digital envelope routines:inner_evp_generic_fetch:unsupported:crypto/evp/evp_fetch.c:476:Global default library context, Algorithm (FOO : 0), Properties (<null>)

@@ -1,0 +1,5 @@
+$ openssl pkey -in keys/ML-DSA-44/priv.pem -aes-256-cbc -passout pass:oxi-ssl -outform DER -out .tmp/penc.der
+exit: 1
+--- stdout
+--- stderr
+Error: Cipher options are supported only for PEM output

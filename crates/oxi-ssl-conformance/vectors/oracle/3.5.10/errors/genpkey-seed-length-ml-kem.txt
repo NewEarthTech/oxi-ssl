@@ -1,0 +1,6 @@
+$ openssl genpkey -algorithm ML-KEM-512 -pkeyopt hexseed:00
+exit: 1
+--- stdout
+--- stderr
+genpkey: Error setting hexseed:00 parameter:
+<thread>:error:1C80009A:Provider routines:ml_kem_gen_set_params:invalid seed length:providers/implementations/keymgmt/ml_kem_kmgmt.c:716:

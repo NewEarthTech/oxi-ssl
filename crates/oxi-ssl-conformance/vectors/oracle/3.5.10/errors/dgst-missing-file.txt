@@ -1,0 +1,7 @@
+$ openssl dgst -sha256 missing.txt
+exit: 1
+--- stdout
+--- stderr
+missing.txt: No such file or directory
+<thread>:error:80000002:system library:file_ctrl:No such file or directory:crypto/bio/bss_file.c:299:calling fopen(missing.txt, r)
+<thread>:error:10080002:BIO routines:file_ctrl:system lib:crypto/bio/bss_file.c:302:

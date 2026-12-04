@@ -1,0 +1,6 @@
+$ openssl genpkey -algorithm ML-DSA-44 -pkeyopt bogus:1
+exit: 1
+--- stdout
+--- stderr
+genpkey: Error setting bogus:1 parameter:
+<thread>:error:03000093:digital envelope routines:default_fixup_args:command not supported:crypto/evp/ctrl_params_translate.c:585:[action:2, state:4] name=bogus, value=1

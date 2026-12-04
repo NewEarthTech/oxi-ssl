@@ -1,0 +1,5 @@
+    0:d=0  hl=4 l=2622 cons: SEQUENCE          
+    4:d=1  hl=2 l=   1 prim:  INTEGER           :00
+    7:d=1  hl=2 l=  11 cons:  SEQUENCE          
+    9:d=2  hl=2 l=   9 prim:   OBJECT            :ML-DSA-44
+   20:d=1  hl=4 l=2602 prim:  OCTET STRING      [HEX DUMP]:<masked>

@@ -1,0 +1,3 @@
+SHA2-224(inputs/empty.bin)= d14a028c2a3a2bc9476102bb288234c415a2b01f828ea62ac5b3e42f
+SHA2-224(inputs/abc.txt)= 23097d223405d8228642a477bda255b32aadbce4bda0b3f7e36c9da7
+SHA2-224(inputs/msg.txt)= 730e109bd7a8a32b1cb9d9a09aa2325d2430587ddbc0c38bad911525

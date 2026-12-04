@@ -1,0 +1,5 @@
+$ openssl dgst -shake256 inputs/abc.txt
+exit: 1
+--- stdout
+--- stderr
+<thread>:error:0308010C:digital envelope routines:inner_evp_generic_fetch:unsupported:crypto/evp/evp_fetch.c:476:Global default library context, Algorithm (dgst : 0), Properties (<null>)

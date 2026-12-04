@@ -1,0 +1,7 @@
+$ openssl pkey -in .tmp/enc.pem -passin pass:wrong -noout
+exit: 1
+--- stdout
+--- stderr
+Could not find private key of key from .tmp/enc.pem
+<thread>:error:1C800064:Provider routines:ossl_cipher_unpadblock:bad decrypt:providers/implementations/ciphers/ciphercommon_block.c:107:
+<thread>:error:11800074:PKCS12 routines:PKCS12_pbe_crypt_ex:pkcs12 cipherfinal error:crypto/pkcs12/p12_decr.c:95:maybe wrong password

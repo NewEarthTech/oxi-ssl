@@ -1,0 +1,6 @@
+$ openssl pkeyutl -sign -inkey keys/ML-DSA-44/priv.pem -in inputs/msg.txt -pkeyopt hextest-entropy:0011 -out .tmp/s
+exit: 1
+--- stdout
+--- stderr
+pkeyutl: Can't set parameter "hextest-entropy:0011":
+<thread>:error:1C80009A:Provider routines:ml_dsa_set_ctx_params:invalid seed length:providers/implementations/signature/ml_dsa_sig.c:269:

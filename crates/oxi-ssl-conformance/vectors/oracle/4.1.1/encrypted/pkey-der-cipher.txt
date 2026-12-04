@@ -1,0 +1,4 @@
+$ openssl pkey -in keys/ML-DSA-44/priv.pem -aes-256-cbc -passout pass:oxi-ssl -outform DER -out .tmp/penc.der
+exit: 0
+--- stdout
+--- stderr

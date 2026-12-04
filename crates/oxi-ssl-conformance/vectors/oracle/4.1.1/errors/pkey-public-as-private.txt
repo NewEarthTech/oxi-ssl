@@ -1,0 +1,6 @@
+$ openssl pkey -in keys/ML-DSA-44/pub.pem -noout
+exit: 1
+--- stdout
+--- stderr
+Could not find or decode private key of key from keys/ML-DSA-44/pub.pem
+<thread>:error:1E08010C:DECODER routines:OSSL_DECODER_from_bio:unsupported:crypto/encode_decode/decoder_lib.c:104:No supported data to decode. Input structure: EncryptedPrivateKeyInfo

@@ -1,0 +1,9 @@
+OpenSSL 4.1.1 1 Dec 2026 (Library: OpenSSL 4.1.1 1 Dec 2026)
+built on: Tue Dec  1 14:08:34 2026 UTC
+platform: linux-x86_64
+options:  bn(64,64)
+compiler: gcc -fPIC -pthread -m64 -Wa,--noexecstack -Wall -O3 -DL_ENDIAN -DOPENSSL_PIC -DNDEBUG
+OPENSSLDIR: "/home/linuxbrew/.linuxbrew/etc/openssl@4"
+MODULESDIR: "/home/linuxbrew/.linuxbrew/Cellar/openssl@4/4.1.1/lib/ossl-modules"
+Seeding source: os-specific
+CPUINFO: <cpuinfo>

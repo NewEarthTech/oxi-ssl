@@ -1,0 +1,6 @@
+$ openssl list -bogus
+exit: 1
+--- stdout
+--- stderr
+list: Unknown option: -bogus
+list: Use -help for summary.
