@@ -75,8 +75,10 @@ fn challenge(dom: Option<Dom<'_>>, r: &[u8], a: &[u8; 32], msg: &[u8]) -> Scalar
     hash.update(r);
     hash.update(a);
     hash.update(msg);
+    let mut digest = [0u8; 64];
+    hash.finalize_into(&mut digest);
     let mut k = Scalar::ZERO;
-    k.assign_bytes_mod_order_wide(&hash.finalize());
+    k.assign_bytes_mod_order_wide(&digest);
     k
 }
 
@@ -143,7 +145,10 @@ impl SigningKey {
     /// stack the derivation used is zeroed.
     fn expand(mut secret: Box<Secret>) -> Self {
         crate::curve25519::wiping_stack(move || {
-            let mut h = Sha512::digest(&secret.seed);
+            let mut hash = Sha512::default();
+            hash.update(&secret.seed);
+            let mut h = [0u8; 64];
+            hash.finalize_into(&mut h);
             let mut clamped = [0u8; 32];
             clamped.copy_from_slice(&h[..32]);
             secret.prefix.copy_from_slice(&h[32..]);
@@ -210,7 +215,8 @@ impl SigningKey {
             let mut hash = hasher(dom);
             hash.update(&self.secret.prefix);
             hash.update(msg);
-            let mut digest = hash.finalize();
+            let mut digest = [0u8; 64];
+            hash.finalize_into(&mut digest);
             let mut r = Scalar::ZERO;
             r.assign_bytes_mod_order_wide(&digest);
             digest.zeroize();
