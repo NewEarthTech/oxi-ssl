@@ -205,6 +205,10 @@ impl Certificate {
     /// [`Error::InvalidAlgorithmParameters`], and [`Error::InvalidValue`]
     /// for the RFC 5280 rules they name.
     pub fn from_der(der: &[u8]) -> Result<Self, Error> {
+        // A truncated or overlong input is refused before it is copied.
+        let mut whole = Reader::new(der);
+        whole.read_element()?;
+        whole.finish()?;
         Self::parse(der.to_vec())
     }
 
