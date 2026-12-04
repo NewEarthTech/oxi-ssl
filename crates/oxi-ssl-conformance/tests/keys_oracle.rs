@@ -547,7 +547,7 @@ fn edge_cases_read_as_recorded() {
         let oxi = if case.public {
             PublicKey::from_der(&case.der).is_ok()
         } else {
-            PrivateKey::from_der_with(&case.der, &options).is_ok()
+            PrivateKey::from_der_with(&case.der, &options, &mut SystemRng).is_ok()
         };
         assert_eq!(oxi, case.oxi_accepts, "oxi-ssl: {}", case.name);
     }

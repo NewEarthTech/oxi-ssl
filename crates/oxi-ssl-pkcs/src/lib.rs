@@ -16,6 +16,12 @@
 //! `retain_seed` parameters do. By default a key that knows its seed is
 //! written as `seed-priv` and any other as `priv-only`.
 //!
+//! An ML-KEM key read from its expanded form, without its seed, must pass a
+//! pairwise test whose message is drawn fresh from an
+//! [`oxi_ssl_rand::Rng`], as OpenSSL's import does by default. The `_with`
+//! readers take the generator; with `std`, `from_der`, `from_pem`, and
+//! `from_pkcs8` use [`oxi_ssl_rand::SystemRng`].
+//!
 //! Part of the oxi-ssl workspace. Core crates are `no_std` + `alloc`;
 //! the default `std` feature enables std-only conveniences.
 
