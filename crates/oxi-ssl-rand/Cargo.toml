@@ -9,9 +9,10 @@ repository.workspace = true
 
 [features]
 default = ["std"]
-std = ["oxi-ssl-symm/std"]
+std = ["dep:getrandom", "oxi-ssl-symm/std"]
 
 [dependencies]
+getrandom = { workspace = true, optional = true }
 oxi-ssl-symm = { path = "../oxi-ssl-symm", default-features = false }
 zeroize.workspace = true
 

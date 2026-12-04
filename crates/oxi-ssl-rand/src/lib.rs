@@ -5,7 +5,9 @@
 //! no_std users supply their own [`EntropySource`].
 //!
 //! The DRBG is [`CtrDrbg`]: CTR_DRBG from NIST SP 800-90A Rev. 1 with AES-256
-//! and the derivation function, OpenSSL's default.
+//! and the derivation function, OpenSSL's default. With the `std` feature,
+//! [`OsEntropy`] reads the operating system's generator through `getrandom`,
+//! and [`SystemRng`] is a [`CtrDrbg`] it seeds.
 
 #![cfg_attr(not(feature = "std"), no_std)]
 #![forbid(unsafe_code)]
@@ -14,8 +16,12 @@
 extern crate alloc;
 
 mod ctr_drbg;
+#[cfg(feature = "std")]
+mod os;
 
 pub use ctr_drbg::CtrDrbg;
+#[cfg(feature = "std")]
+pub use os::{OsEntropy, SystemRng};
 
 /// An error from an entropy source or a random generator.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
