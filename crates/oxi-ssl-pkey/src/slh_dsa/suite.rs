@@ -5,7 +5,7 @@
 //! back, so that the external functions can sign `0 ‖ len(ctx) ‖ ctx ‖ M`
 //! without copying M.
 
-use oxi_ssl_hash::{Digest, Hmac, Sha256, Shake256, Xof, XofReader};
+use oxi_ssl_hash::{Digest, Hmac, Sha256, Shake256, Xof, XofReader, keccak_f1600};
 use zeroize::Zeroize;
 
 use super::address::Address;
@@ -149,7 +149,7 @@ pub(super) struct Shake<const N: usize> {
 
 impl<const N: usize> Shake<N> {
     /// SHAKE256(PK.seed ‖ ADRS ‖ pieces, 8n).
-    fn tweak(&self, adrs: Address, pieces: &[&[u8]]) -> [u8; N] {
+    fn sponge(&self, adrs: Address, pieces: &[&[u8]]) -> [u8; N] {
         let mut state = Shake256::default();
         state.update(&self.pk_seed);
         state.update(&adrs.to_bytes());
@@ -157,6 +157,49 @@ impl<const N: usize> Shake<N> {
             state.update(piece);
         }
         squeeze(state)
+    }
+
+    /// SHAKE256(PK.seed ‖ ADRS ‖ nodes, 8n) for an input that fits in one
+    /// block of the 136-byte rate, as the inputs of F, H and PRF do (at most
+    /// 3n + 32 = 128 bytes). The input, a whole number of 8-byte lanes since
+    /// n is, goes straight into the state, followed by the SHAKE suffix and
+    /// pad10*1 (FIPS 202 sections 5.1 and 6.2), and one permutation gives
+    /// the output. This skips the general sponge, which absorbs and squeezes
+    /// a partial block a byte at a time and made F take about 1.4 times as
+    /// long as the permutation alone.
+    fn one_block<const PARTS: usize>(&self, adrs: Address, nodes: [&[u8; N]; PARTS]) -> [u8; N] {
+        const RATE: usize = 136;
+        let used = const {
+            let used = N * (1 + PARTS) + 32;
+            assert!(
+                N.is_multiple_of(8) && used < RATE,
+                "the input must be whole lanes and leave room for the padding"
+            );
+            used / 8
+        };
+        let adrs = adrs.to_bytes();
+        let input = self
+            .pk_seed
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .chain(adrs.as_chunks::<8>().0)
+            .chain(nodes.iter().flat_map(|node| node.as_chunks::<8>().0));
+        let mut state = [0u64; 25];
+        for (lane, word) in state.iter_mut().zip(input) {
+            *lane = u64::from_le_bytes(*word);
+        }
+        state[used] ^= 0x1f;
+        state[RATE / 8 - 1] ^= 0x80 << 56;
+        keccak_f1600(&mut state);
+        let mut out = [0u8; N];
+        for (chunk, lane) in out.chunks_mut(8).zip(&state) {
+            for (byte, value) in chunk.iter_mut().zip(lane.to_le_bytes()) {
+                *byte = value;
+            }
+        }
+        state.zeroize();
+        out
     }
 }
 
@@ -166,19 +209,19 @@ impl<const N: usize> Suite<N> for Shake<N> {
     }
 
     fn prf(&self, adrs: Address, sk_seed: &[u8; N]) -> [u8; N] {
-        self.tweak(adrs, &[sk_seed])
+        self.one_block(adrs, [sk_seed])
     }
 
     fn f(&self, adrs: Address, m: &[u8; N]) -> [u8; N] {
-        self.tweak(adrs, &[m])
+        self.one_block(adrs, [m])
     }
 
     fn h(&self, adrs: Address, left: &[u8; N], right: &[u8; N]) -> [u8; N] {
-        self.tweak(adrs, &[left, right])
+        self.one_block(adrs, [left, right])
     }
 
     fn t(&self, adrs: Address, nodes: &[[u8; N]]) -> [u8; N] {
-        self.tweak(adrs, &[nodes.as_flattened()])
+        self.sponge(adrs, &[nodes.as_flattened()])
     }
 
     fn prf_msg(sk_prf: &[u8; N], opt_rand: &[u8; N], message: &[&[u8]]) -> [u8; N] {
@@ -207,4 +250,36 @@ fn squeeze<const N: usize>(state: Shake256) -> [u8; N] {
     let mut out = [0u8; N];
     state.finalize_xof().read(&mut out);
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Shake, Suite};
+    use crate::slh_dsa::address::{Address, Kind};
+
+    fn agree<const N: usize>() {
+        let pk_seed: [u8; N] = core::array::from_fn(|i| i as u8);
+        let left: [u8; N] = core::array::from_fn(|i| 0x80 | i as u8);
+        let right: [u8; N] = core::array::from_fn(|i| 0x40 ^ i as u8);
+        let shake = <Shake<N> as Suite<N>>::new(&pk_seed);
+        let mut adrs = Address::new(3, 0x0102_0304_0506_0708).with_kind(Kind::Tree);
+        adrs.set_tree_index(77);
+        assert_eq!(
+            shake.one_block(adrs, [&left]),
+            shake.sponge(adrs, &[&left]),
+            "F, n = {N}"
+        );
+        assert_eq!(
+            shake.one_block(adrs, [&left, &right]),
+            shake.sponge(adrs, &[&left, &right]),
+            "H, n = {N}"
+        );
+    }
+
+    #[test]
+    fn one_block_shake_matches_the_sponge_for_every_n() {
+        agree::<16>();
+        agree::<24>();
+        agree::<32>();
+    }
 }
