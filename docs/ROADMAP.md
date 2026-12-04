@@ -85,7 +85,7 @@ A session claims a unit here before it starts and marks the unit done with its v
 | M0 | `pqc-slice` | done |
 | M1 digests and HMAC | `pqc-slice-hash` | in progress |
 | M2 test vectors | `pqc-slice-pqc-vectors` | in progress |
-| M2 and M5 oracle survey and fixtures | `pqc-slice-oracle` | in progress |
+| M2 and M5 oracle survey and fixtures | `pqc-slice-oracle` | done: fixtures regenerate byte for byte from 4.1.1 |
 | M3 DER and PEM | `pqc-slice-der-pem` | in progress |
 | M4 AES and CTR-DRBG | `pqc-slice-aes-drbg` | in progress |
 | M5 option parser, `help`, `version` | `pqc-slice` | done |

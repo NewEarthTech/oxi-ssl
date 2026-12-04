@@ -1,6 +1,6 @@
 # Test vectors
 
-Each folder holds vectors from one source, converted to the `.kat` text format that `oxi_ssl_conformance::kat` reads. A script in `scripts/` regenerates every file from its upstream source. Do not edit a vector file by hand.
+Each folder holds vectors from one source. Vectors from upstream test suites are converted to the `.kat` text format that `oxi_ssl_conformance::kat` reads. The `oracle/` folders hold the oracle's own output files (keys, signatures, ciphertexts, and CLI output) as it wrote them, with a `MANIFEST.tsv` naming the command behind each file. A script in `scripts/` regenerates every file. Do not edit a vector file by hand.
 
 | Folder | Source | Version | License | Script |
 |---|---|---|---|---|
