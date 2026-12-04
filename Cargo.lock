@@ -350,6 +350,7 @@ version = "0.1.0"
 name = "oxi-ssl-pkey"
 version = "0.1.0"
 dependencies = [
+ "oxi-ssl-hash",
  "oxi-ssl-rand",
  "subtle",
  "zeroize",

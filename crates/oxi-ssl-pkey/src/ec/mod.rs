@@ -23,6 +23,7 @@ mod ecdsa;
 mod keys;
 mod point;
 mod residue;
+mod rfc6979;
 
 pub use ecdsa::Signature;
 pub use keys::{PrivateKey, PublicKey, SecretBytes, SharedSecret};
@@ -114,6 +115,10 @@ pub enum Error {
     /// A caller-supplied ECDSA nonce has the wrong length, is outside
     /// `[1, n - 1]`, or gives `r = 0` or `s = 0`.
     InvalidNonce,
+    /// Deterministic signing was asked for with an extendable-output
+    /// function (SHAKE), which RFC 6979's HMAC cannot use, or with a digest
+    /// whose length is not the hash's output length.
+    InvalidDigest,
     /// The random generator failed.
     Rng(oxi_ssl_rand::Error),
     /// The random generator gave no value in range after many tries, which a
@@ -129,6 +134,9 @@ impl core::fmt::Display for Error {
             Self::CurveMismatch => f.write_str("elliptic-curve inputs are on different curves"),
             Self::InvalidSignature => f.write_str("invalid ECDSA signature"),
             Self::InvalidNonce => f.write_str("invalid ECDSA nonce"),
+            Self::InvalidDigest => {
+                f.write_str("digest unsupported for deterministic ECDSA or of the wrong length")
+            }
             Self::Rng(err) => write!(f, "random generator failed: {err}"),
             Self::RandomnessRejected => {
                 f.write_str("random generator gave no value in range after many tries")

@@ -8,6 +8,7 @@
 use alloc::vec::Vec;
 use core::fmt;
 
+use oxi_ssl_hash::Algorithm;
 use oxi_ssl_rand::Rng;
 use subtle::ConstantTimeEq;
 use zeroize::Zeroize;
@@ -17,7 +18,7 @@ use super::der::{decode_signature, encode_signature};
 use super::keys::{ATTEMPTS, MAX_LEN, Point, PrivateKey, PublicKey, Secret, random_scalar};
 use super::point::{Affine, Projective};
 use super::residue::Modulus;
-use super::{Curve, Error};
+use super::{Curve, Error, rfc6979};
 
 /// An ECDSA signature `(r, s)` with both values in `[1, n - 1]`, held
 /// big-endian at the curve's order length.
@@ -161,6 +162,27 @@ impl PrivateKey {
             Secret::P521(d) => sign_with_nonce::<P521, 9>(d, digest, k),
         }
     }
+
+    /// Signs `digest` with the deterministic nonce of RFC 6979 (FIPS 186-5,
+    /// section 6.3.2), derived by HMAC with `hash` from the private key and
+    /// the digest. `hash` must be the function that made `digest`: the
+    /// signature is then the one every RFC 6979 implementation gives.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::InvalidDigest`] when `hash` is SHAKE128 or SHAKE256, or when
+    /// `digest` is not `hash`'s output length.
+    pub fn sign_digest_deterministic(
+        &self,
+        digest: &[u8],
+        hash: Algorithm,
+    ) -> Result<Signature, Error> {
+        match &self.secret {
+            Secret::P256(d) => rfc6979::sign::<P256, 4>(d, digest, hash),
+            Secret::P384(d) => rfc6979::sign::<P384, 6>(d, digest, hash),
+            Secret::P521(d) => rfc6979::sign::<P521, 9>(d, digest, hash),
+        }
+    }
 }
 
 impl PublicKey {
@@ -288,6 +310,7 @@ fn verify<C: Params<N>, const N: usize>(
 mod tests {
     use alloc::vec::Vec;
 
+    use oxi_ssl_hash::Algorithm;
     use oxi_ssl_rand::Rng;
 
     use super::super::curves::{P256, P521};
@@ -315,6 +338,7 @@ mod tests {
 
     struct Rfc6979 {
         curve: Curve,
+        hash: Algorithm,
         x: &'static str,
         ux: &'static str,
         uy: &'static str,
@@ -327,6 +351,7 @@ mod tests {
     /// RFC 6979, appendix A.2.5, message "sample" with SHA-256.
     const P256_SAMPLE: Rfc6979 = Rfc6979 {
         curve: Curve::P256,
+        hash: Algorithm::Sha256,
         x: "C9AFA9D845BA75166B5C215767B1D6934E50C3DB36E89B127B8A622B120F6721",
         ux: "60FED4BA255A9D31C961EB74C6356D68C049B8923B61FA6CE669622E60F29FB6",
         uy: "7903FE1008B8BC99A41AE9E95628BC64F2F1B20C2D7E9F5177A3C294D4462299",
@@ -339,6 +364,7 @@ mod tests {
     /// RFC 6979, appendix A.2.7, message "test" with SHA-512.
     const P521_TEST: Rfc6979 = Rfc6979 {
         curve: Curve::P521,
+        hash: Algorithm::Sha512,
         x: "00FAD06DAA62BA3B25D2FB40133DA757205DE67F5BB0018FEE8C86E1B68C7E75CAA896EB32F1F47C70855836A6D16FCC1466F6D8FBEC67DB89EC0C08B0E996B83538",
         ux: "01894550D0785932E00EAA23B694F213F8C3121F86DC97A04E5A7167DB4E5BCD371123D46E45DB6B5D5370A7F20FB633155D38FFA16D2BD761DCAC474B9A2F5023A4",
         uy: "00493101C962CD4D2FDDF782285E64584139C2F91B47F87FF82354D6630F746A28A0DB25741B5B34A828008B22ACC23F924FAAFBD4D33F81EA66956DFEAA2BFDFCF5",
@@ -360,6 +386,10 @@ mod tests {
         assert_eq!(signature.r(), hex(vector.r));
         assert_eq!(signature.s(), hex(vector.s));
         assert_eq!(key.public_key().verify_digest(&digest, &signature), Ok(()));
+        assert_eq!(
+            key.sign_digest_deterministic(&digest, vector.hash),
+            Ok(signature)
+        );
 
         let mut wrong = digest.clone();
         wrong[0] ^= 1;
@@ -452,6 +482,31 @@ mod tests {
         assert_eq!(
             key.sign_digest_with_nonce(&digest, &k[1..]),
             Err(Error::InvalidNonce)
+        );
+    }
+
+    #[test]
+    fn deterministic_signing_needs_a_fixed_length_hash_and_its_digest() {
+        let key = PrivateKey::from_bytes(Curve::P256, &hex(P256_SAMPLE.x)).unwrap();
+        let digest = hex(P256_SAMPLE.digest);
+        for hash in [Algorithm::Shake128, Algorithm::Shake256, Algorithm::Sha384] {
+            assert_eq!(
+                key.sign_digest_deterministic(&digest, hash),
+                Err(Error::InvalidDigest)
+            );
+        }
+        let first = key.sign_digest_deterministic(&digest, Algorithm::Sha3_256);
+        assert_eq!(
+            first,
+            key.sign_digest_deterministic(&digest, Algorithm::Sha3_256)
+        );
+        assert_ne!(
+            first,
+            key.sign_digest_deterministic(&digest, Algorithm::Sha256)
+        );
+        assert_eq!(
+            key.public_key().verify_digest(&digest, &first.unwrap()),
+            Ok(())
         );
     }
 
