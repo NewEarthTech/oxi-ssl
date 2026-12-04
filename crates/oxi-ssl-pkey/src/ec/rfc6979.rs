@@ -20,7 +20,7 @@ pub(super) fn sign<C: Params<N>, const N: usize>(
     digest: &[u8],
     hash: Algorithm,
 ) -> Result<Signature, Error> {
-    if hash.is_xof() || digest.len() != hash.output_len() {
+    if digest.len() != hash.output_len() {
         return Err(Error::InvalidDigest);
     }
     match hash {
@@ -35,6 +35,10 @@ pub(super) fn sign<C: Params<N>, const N: usize>(
         Algorithm::Sha3_256 => Ok(sign_with_hash::<C, N, Sha3_256>(d, digest)),
         Algorithm::Sha3_384 => Ok(sign_with_hash::<C, N, Sha3_384>(d, digest)),
         Algorithm::Sha3_512 => Ok(sign_with_hash::<C, N, Sha3_512>(d, digest)),
+        Algorithm::Shake128 | Algorithm::Shake256 => Err(Error::InvalidDigest),
+        // `Algorithm` is non-exhaustive, so the compiler cannot flag a hash
+        // added to it later; the test that signs with every fixed-length
+        // hash in `Algorithm::ALL` does.
         _ => Err(Error::InvalidDigest),
     }
 }

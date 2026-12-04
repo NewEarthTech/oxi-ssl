@@ -178,7 +178,7 @@ impl PrivateKey {
     /// # Errors
     ///
     /// [`Error::InvalidDigest`] when `hash` is SHAKE128 or SHAKE256, or when
-    /// `digest` is not `hash`'s output length.
+    /// `digest` is not `hash`'s output length. Every other hash is supported.
     pub fn sign_digest_deterministic(
         &self,
         digest: &[u8],
@@ -309,7 +309,7 @@ fn verify<C: Params<N>, const N: usize>(
 mod tests {
     use alloc::vec::Vec;
 
-    use oxi_ssl_hash::Algorithm;
+    use oxi_ssl_hash::{Algorithm, Hasher};
     use oxi_ssl_rand::Rng;
 
     use super::super::curves::{P256, P521};
@@ -482,6 +482,25 @@ mod tests {
             key.sign_digest_with_nonce(&digest, &k[1..]),
             Err(Error::InvalidNonce)
         );
+    }
+
+    #[test]
+    fn deterministic_signing_takes_every_fixed_length_hash() {
+        let key = PrivateKey::from_bytes(Curve::P256, &hex(P256_SAMPLE.x)).unwrap();
+        for &hash in Algorithm::ALL {
+            let digest = Hasher::new(hash).finalize();
+            let signed = key.sign_digest_deterministic(&digest, hash);
+            if hash.is_xof() {
+                assert_eq!(signed, Err(Error::InvalidDigest), "{hash:?}");
+            } else {
+                let signature = signed.unwrap_or_else(|err| panic!("{hash:?}: {err}"));
+                assert_eq!(
+                    key.public_key().verify_digest(&digest, &signature),
+                    Ok(()),
+                    "{hash:?}"
+                );
+            }
+        }
     }
 
     #[test]
