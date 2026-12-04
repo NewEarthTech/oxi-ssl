@@ -1,0 +1,190 @@
+//! Pseudorandom sampling (FIPS 204 section 7.3, Algorithms 29 to 34).
+//!
+//! RejNTTPoly and SampleInBall branch on their XOF output. ExpandA's output
+//! is public. The challenge c of an accepted signature is public, and that
+//! of a rejected one reveals nothing about the key (CRYSTALS-Dilithium
+//! specification 3.1, section 5.5, quoted in the module docs of `ml_dsa`).
+//!
+//! RejBoundedPoly, which ExpandS calls, branches on whether each half-byte
+//! of secret XOF output is accepted. The accepted half-bytes become s1 and
+//! s2. Which positions were rejected is independent of the accepted values,
+//! so the timing reveals nothing about the key, by the same reasoning
+//! section 5.5 applies to the rejection conditions of signing. The value of
+//! an accepted half-byte is computed without a branch or a division.
+
+use oxi_ssl_hash::{Shake128, Shake256, Xof, XofReader};
+use zeroize::Zeroize;
+
+use super::encoding::unpack;
+use super::poly::{N, Poly, Q};
+
+/// SHAKE128's rate: the bytes one squeeze block yields.
+const SHAKE128_RATE: usize = 168;
+/// SHAKE256's rate.
+const SHAKE256_RATE: usize = 136;
+
+/// Writes accepted coefficients into `poly` in order and ignores any after
+/// the 256th, so a sampler can consume whole XOF blocks without indexing
+/// out of bounds.
+struct Filler<'a> {
+    poly: &'a mut Poly,
+    filled: usize,
+}
+
+impl Filler<'_> {
+    fn push(&mut self, value: i32) {
+        if let Some(slot) = self.poly.0.get_mut(self.filled) {
+            *slot = value;
+            self.filled += 1;
+        }
+    }
+
+    fn is_full(&self) -> bool {
+        self.filled >= N
+    }
+}
+
+/// RejNTTPoly (Algorithm 30) of ρ ‖ s ‖ r: a uniform element of T_q, with
+/// coefficients in [0, q).
+fn rej_ntt_poly(rho: &[u8; 32], s: u8, r: u8, a_hat: &mut Poly) {
+    let mut xof = Shake128::default();
+    xof.update(rho);
+    xof.update(&[s, r]);
+    let mut reader = xof.finalize_xof();
+    let mut block = [0u8; SHAKE128_RATE];
+    let mut filler = Filler {
+        poly: a_hat,
+        filled: 0,
+    };
+    while !filler.is_full() {
+        reader.read(&mut block);
+        for &[b0, b1, b2] in block.as_chunks::<3>().0 {
+            // CoeffFromThreeBytes (Algorithm 14).
+            let z = i32::from(b0) | i32::from(b1) << 8 | i32::from(b2 & 0x7f) << 16;
+            if z < Q {
+                filler.push(z);
+            }
+        }
+    }
+}
+
+/// ExpandA (Algorithm 32): Â[r][s] = RejNTTPoly(ρ ‖ s ‖ r).
+pub(super) fn expand_a<const K: usize, const L: usize>(rho: &[u8; 32], a_hat: &mut [[Poly; L]; K]) {
+    for (r, row) in (0u8..).zip(a_hat.iter_mut()) {
+        for (s, entry) in (0u8..).zip(row.iter_mut()) {
+            rej_ntt_poly(rho, s, r, entry);
+        }
+    }
+}
+
+/// b mod 5 for b in [0, 16), without a division: ⌊b·205 / 1024⌋ = ⌊b / 5⌋
+/// on that range.
+fn mod5(b: i32) -> i32 {
+    b - 5 * ((b * 205) >> 10)
+}
+
+/// RejBoundedPoly (Algorithm 31) of ρ′ ‖ IntegerToBytes(index, 2): a
+/// polynomial with coefficients in [−η, η].
+fn rej_bounded_poly(rho_prime: &[u8; 64], index: u16, eta: i32, a: &mut Poly) {
+    let mut xof = Shake256::default();
+    xof.update(rho_prime);
+    xof.update(&index.to_le_bytes());
+    let mut reader = xof.finalize_xof();
+    let mut block = [0u8; SHAKE256_RATE];
+    let mut filler = Filler { poly: a, filled: 0 };
+    while !filler.is_full() {
+        reader.read(&mut block);
+        for &byte in &block {
+            for half in [i32::from(byte & 0x0f), i32::from(byte >> 4)] {
+                // CoeffFromHalfByte (Algorithm 15).
+                if eta == 2 && half < 15 {
+                    filler.push(2 - mod5(half));
+                } else if eta == 4 && half < 9 {
+                    filler.push(4 - half);
+                }
+            }
+        }
+    }
+    block.zeroize();
+}
+
+/// ExpandS (Algorithm 33): s1 and s2 with coefficients in [−η, η].
+pub(super) fn expand_s<const K: usize, const L: usize>(
+    rho_prime: &[u8; 64],
+    eta: i32,
+    s1: &mut [Poly; L],
+    s2: &mut [Poly; K],
+) {
+    for (index, poly) in (0u16..).zip(s1.iter_mut().chain(s2.iter_mut())) {
+        rej_bounded_poly(rho_prime, index, eta, poly);
+    }
+}
+
+/// ExpandMask (Algorithm 34): y[r] = BitUnpack(H(ρ″ ‖ IntegerToBytes(κ + r,
+/// 2), 32c), γ1 − 1, γ1), with c = `z_bits`.
+///
+/// IntegerToBytes(x, 2) keeps x mod 2^16, so κ + r wraps like a `u16`.
+pub(super) fn expand_mask<const L: usize>(
+    rho_double_prime: &[u8; 64],
+    kappa: u16,
+    gamma1: i32,
+    z_bits: u32,
+    y: &mut [Poly; L],
+) {
+    let mut buffer = [0u8; 32 * 20];
+    let v = &mut buffer[..32 * z_bits as usize];
+    for (r, poly) in (0u16..).zip(y.iter_mut()) {
+        let mut xof = Shake256::default();
+        xof.update(rho_double_prime);
+        xof.update(&kappa.wrapping_add(r).to_le_bytes());
+        xof.finalize_xof().read(v);
+        unpack(v, Some(gamma1), z_bits, poly);
+    }
+    buffer.zeroize();
+}
+
+/// SampleInBall (Algorithm 29): the challenge c, with τ coefficients ±1 and
+/// the rest 0, from the commitment hash c̃.
+pub(super) fn sample_in_ball(ctilde: &[u8], tau: usize, c: &mut Poly) {
+    let mut xof = Shake256::default();
+    xof.update(ctilde);
+    let mut reader = xof.finalize_xof();
+    let mut sign_bytes = [0u8; 8];
+    reader.read(&mut sign_bytes);
+    let mut signs = u64::from_le_bytes(sign_bytes);
+    c.0 = [0; N];
+    for i in N - tau..N {
+        let j = loop {
+            let mut byte = [0u8; 1];
+            reader.read(&mut byte);
+            let j = usize::from(byte[0]);
+            if j <= i {
+                break j;
+            }
+        };
+        c.0[i] = c.0[j];
+        c.0[j] = 1 - 2 * (signs & 1) as i32;
+        signs >>= 1;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{mod5, sample_in_ball};
+    use crate::ml_dsa::poly::Poly;
+
+    #[test]
+    fn mod5_matches_the_remainder_on_every_half_byte() {
+        let first_mismatch = (0..16).find(|&b| mod5(b) != b % 5);
+        assert_eq!(first_mismatch, None);
+    }
+
+    #[test]
+    fn sample_in_ball_sets_exactly_tau_coefficients_to_plus_or_minus_one() {
+        let mut c = Poly::ZERO;
+        sample_in_ball(&[7u8; 48], 49, &mut c);
+        let ones = c.0.iter().filter(|&&x| x == 1 || x == -1).count();
+        let zeros = c.0.iter().filter(|&&x| x == 0).count();
+        assert_eq!((ones, zeros), (49, 256 - 49));
+    }
+}
