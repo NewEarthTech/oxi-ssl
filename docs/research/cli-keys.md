@@ -1,0 +1,89 @@
+# `genpkey`, `pkey`, `pkeyutl`, and `dgst -sign` as the oracles run them
+
+Black-box behavior of `openssl` 4.1.1 for the key commands, found by running the binary, and where 3.5.10 differs. `oxi-ssl` follows 4.1.1 (ADR 0005). `docs/research/key-formats.md` covers the key files themselves and `docs/research/cli-dgst-rand.md` the rest of `dgst`; this file adds what the key commands needed. Commands ran with `OPENSSL_CONF=/dev/null` in a copy of the corpus fixtures (`rust/app-cases/files/keys/`, made by `key_fixtures` in `scripts/cli-cases.sh`), so `keys/ML-DSA-44.pem` and the like below are those files. Every 4.1.1 behavior below has a case in `rust/app-cases/` unless it says otherwise, and every refusal of oxi-ssl's that differs from the oracle has a line in `rust/app-cases/pending.jsonl` with its reason.
+
+## Differences between 3.5.10 and 4.1.1
+
+Replaying the corpus with the 3.5.10 binary passes 678 of 824 cases (`rust-anything app replay . --build /home/linuxbrew/.linuxbrew/Cellar/openssl@3/3.5.10/bin/openssl`). Of the 525 key cases, 120 fail, in eight groups.
+
+| 4.1.1 | 3.5.10 | Cases | Command |
+|---|---|---|---|
+| A `-text` dump prints 16 bytes a line | 15 bytes a line | 95 | `openssl pkey -in keys/ED25519.pem -text_pub -noout` |
+| An EC dump starts `Public-Key: (256 bit field, 128 bit security level)` | `Public-Key: (256 bit)` | 9 of those 95 | `openssl pkey -in keys/P-256.pem -text_pub -noout` |
+| `Could not find or decode private key of key from F` | `Could not find private key of key from F` | 10 | `openssl pkey -in keys/garbage.pem` |
+| `-encopt` sets encoder parameters | Unknown: `genpkey: Extra (unknown) options: "encopt" "output_formats:seed-only"` | 8 | `openssl genpkey -algorithm ML-DSA-44 -encopt output_formats:seed-only` |
+| `pkey -outform DER` writes an EC key as PKCS #8 | As a SEC 1 ECPrivateKey | 3 | `openssl pkey -in keys/P-256.pem -outform DER -out key.der` |
+| `genpkey -verbose` prints `Generating ML-KEM-512 key` | Prints nothing | 1 | `openssl genpkey -algorithm ML-KEM-512 -verbose -out key.pem` |
+| `pkey -traditional` with no private key output warns `Warning: -traditional is ignored with no private key output` | Silent | 1 | `openssl pkey -in keys/ED25519.pem -traditional -pubout` |
+| A one-shot signature over stdin: `Error: unable to determine size of file '(null)' for oneshot operation` | `Error: unable to determine file size for oneshot operation` | 1 | `openssl pkeyutl -sign -inkey keys/ML-DSA-44.pem < keys/msg.txt` |
+| `-provparam ml-dsa.retain_seed=no` drops the seed from the key file but `-text` still dumps it | The dump leaves it out too | 1 | `openssl genpkey -algorithm ML-DSA-44 -pkeyopt hexseed:00...1f -provparam ml-dsa.retain_seed=no -text` |
+
+The PEM and DER encodings of every key, ciphertext, and deterministic signature are the same in both. `crates/oxi-ssl-conformance/tests/cli_keys.rs` passes against both; it skips one step for 3.5.10, reading back the SEC 1 DER it writes for EC keys, which oxi-ssl does not read.
+
+## genpkey
+
+- `-algorithm` takes a name, an alias, or an OID from `openssl list -public-key-algorithms`, in any case: `ML-DSA-65`, `ml-dsa-65`, `MLDSA65`, `id-ml-dsa-65`, `2.16.840.1.101.3.4.3.18`. An unknown one gives `Error initializing ML-KEM-999 context`, exit 1, with no command prefix. No `-algorithm` prints only `genpkey: Use -help for summary.`.
+- The command line is read whole first. The one option the table does not list is held as a cipher name; a second gives `genpkey: Multiple cipher or unknown options: -bogus and -other`, a parameter gives `genpkey: Extra option: "extra"`, or `genpkey: Extra (unknown) options: "bogus" "extra"` when an unlisted option came too. A held name that is not a cipher fails after the `-pkeyopt`s: `genpkey: Unknown option or cipher: bogus`. A malformed `-provparam` fails as it is read: `genpkey: malformed '-provparam' option value: 'x'`.
+- Each `-pkeyopt NAME:VALUE` is set in order, and the first the key type refuses gives `genpkey: Error setting OPT parameter:` quoting the whole option, exit 1. A value with no colon is refused.
+- Seeds, `hexseed:` or `seed:` (the text's bytes): ML-KEM takes exactly 64 bytes when it is set. ML-DSA takes at most 32 and SLH-DSA at most 96 when set, and fail at generation unless the length is the set's (32; 3n): `genpkey: Error generating ML-DSA-44 key`. An empty ML-DSA or SLH-DSA seed makes a random key; an empty ML-KEM seed is refused. Bad hex (`zz`, an odd digit) is refused when set. Classical keys take no seed.
+- EC: `group:` or `ec_paramgen_curve:` names the curve, `prime256v1`, `secp384r1`, or `secp521r1` in any case, or `P-256`, `P-384`, `P-521` as written (`p-256` is unknown). An unknown name is taken and fails at generation with `genpkey: Error generating EC key`, as does no curve; the last one wins. `ec_param_enc:` and `encoding:` take `named_curve`; `explicit` writes explicit parameters (pending: not implemented); anything else fails at generation. `point-format:` takes `uncompressed`, `compressed`, or `hybrid` and changes nothing for a new key, which is written uncompressed; anything else fails at generation. `ec_point_format:` is refused when set.
+- Then, in order: `-verbose` prints `Generating NAME key` with the name as typed; a key that cannot be made gives `genpkey: Error generating NAME key`; an encoder parameter with no value gives `Missing encoder option value: output_formats` and `Error writing key(s)`, exit 1.
+- `-outpubkey` is written in the `-outform` format, mode 0600 like `-out`. A file that cannot be opened gives `genpkey: Can't open "missing/pub.pem" for writing, No such file or directory` and `Error writing to outpubkey: 'missing/pub.pem'. Error: No such file or directory`, and the exit code stays 0; `-out` behaves the same, the key going nowhere.
+- `-text` appends the dump to the key, in the file with `-out`, after the DER with `-outform DER`.
+
+## pkey
+
+- Read first, as in `genpkey`: an unlisted option, a parameter, `-text` with `-text_pub` (`Warning: The -text option is ignored with -text_pub`), and `-traditional` with no private key written (`Warning: -traditional is ignored with no private key output`). `-pubin` implies `-pubout`.
+- Then the key is read. A missing file gives `Could not open file or uri for loading private key of key from F: No such file or directory`; a file holding no private key, `Could not find or decode private key of key from F`; with `-pubin`, `... of Public Key from F`. From stdin with `-pubin`, only public keys are read. A private key file read with `-pubin` gives its public key.
+- Then `-out` is opened, mode 0600 when a private key or its private text is written. `-check` and `-pubcheck` print `Key is valid`; oxi-ssl refuses an inconsistent key when it reads it, so every key it reads is valid (pending: the oracle reads an SLH-DSA key whose root does not match its seeds and says `Key is invalid` only under `-check`).
+- `-text` or `-text_pub` with `-outform DER` and no `-noout` gives `Error: Text output cannot be combined with DER output`, exit 1.
+- `-traditional` with a private key written fails with exit 1 and no message for the post-quantum keys; for EC it writes SEC 1 (pending).
+- Dumps: a `NAME Private-Key:` or `NAME Public-Key:` header, then each component as a label line and four-space-indented lines of 16 colon-separated hex bytes, the last line without its colon. ML-KEM: `seed`, `dk`, `ek`. ML-DSA: `seed`, `priv`, `pub`. SLH-DSA: `priv`, `pub`. X25519, X448, ED25519, ED448: `priv`, `pub`. EC: `Private-Key: (256 bit field, 128 bit security level)` (384/192, 521/256), `priv` at the order's length, `pub` as the key's point in the form it was read in, then `ASN1 OID: prime256v1` and `NIST CURVE: P-256`.
+
+## pkeyutl
+
+- Usage, in order: no `-inkey` (`pkeyutl: no private key given (-inkey parameter).`), `-peerkey` without `-derive`, `-derive` without `-peerkey` (`pkeyutl: missing -peerkey option for -derive operation.`), `-rawin` or `-digest` outside `-sign` and `-verify`, each with the usage hint. `-verify` without `-sigfile` gives `pkeyutl: No signature file specified for verify`. The last operation named wins; `-sign` is the default.
+- `-sign` or `-derive` with `-pubin` gives `A private key is needed for this operation` before the key is read. A key that does not load ends with `pkeyutl: Error loading key`, after the error stack. A key type that cannot do the operation, or `-decap` with a public key, gives `pkeyutl: Error initializing context`. `-digest` with a key that signs the message itself gives `pkeyutl: -digest (prehash) is not supported with ED25519`.
+- Each `-pkeyopt` the operation refuses gives `pkeyutl: Can't set parameter "OPT":`. Integers are decimal or `0x` hex with an optional `-`, and anything after the digits is ignored (`1x` is 1, `010` is 10). ML-DSA and SLH-DSA take `context-string`/`hexcontext-string` (at most 255 bytes), `message-encoding` (0 signs M′ as given), `deterministic`, and `test-entropy`/`hextest-entropy` (exactly 32 bytes for ML-DSA, n for SLH-DSA; it wins over `deterministic`); ML-DSA also takes `mu` (the input is a 64-byte μ; another length fails at the operation with `Public Key operation error`). ML-DSA signs deterministically only for `deterministic:1`; the other switches are on for every value but 0 and -1. `-verify` takes the same parameters, the entropy length check included.
+- EdDSA takes `instance` and the context string. The instance names `Ed25519`, `Ed25519ctx`, `Ed25519ph`, `Ed448`, and `Ed448ph`, in any case, are all accepted for both curves; the other curve's names sign as the pure variant. Ed25519 with a context string, and Ed25519ctx without one, fail at the operation with `Public Key operation error`; a signature verified that way gives `Signature Verification Failure`. Ed448 takes a context in the pure variant. Every other parameter is refused.
+- Signing and verifying read the input in one shot: stdin gives `Error: unable to determine size of file '(null)' for oneshot operation`, and anything but a regular file (`/dev/null`, a folder) `Error: failed to use memory-mapped file`. An empty file signs. `-verify` prints `Signature Verified Successfully`, or `Signature Verification Failure` with exit 1.
+- KEM: `-encap` writes the ciphertext to `-out` and needs `-secret` (`KEM-based shared-secret derivation requires the '-secret <file>' option`, after `-out` is created). `-decap` writes the secret to `-secret`, or to `-out` alone; both give `pkeyutl: Decapsulation produces only a shared secret and no output. The '-out' option is not applicable.`. The secret file is mode 0600, and so is `-out` for `-decap`. `hexikme` must be 32 bytes for `-encap`; `-decap` takes any length. A ciphertext of the wrong length gives `Public Key operation error`.
+- `-derive`: the peer key is read before any `-pkeyopt`, and `-in` is not opened. A peer of another type gives `Type of peer public key: X448 does not match type of private key: X25519` and `pkeyutl: Error setting up peer key`; an EC peer on another curve gives only the second line; a missing peer file gives `Error reading peer key F` before it.
+- `-hexdump` prints `%04x - `, sixteen bytes with a `-` after the eighth whenever the eighth is printed, three spaces for each missing byte, two spaces, and the printable ASCII.
+
+## dgst -sign, -verify, -prverify
+
+- Checked in order: `-verify` without `-signature` (`No signature to verify: use the -signature option`), the `-out` file, a MAC too (`MAC and signing key cannot both be specified`), the key, a digest named or a key that cannot sign (`Error setting context`), each `-sigopt` (`Signature parameter error "OPT"`), `-xoflen`, the signature file (`Error opening signature file F`; empty: `Error reading signature file F`), and the input, which must be stdin or a regular file. More than one file gives `dgst: Can only sign or verify one file.` before anything else.
+- ML-DSA, SLH-DSA, and EdDSA keys sign the message itself, so naming a digest fails. A signature prints raw, or with `-hex` as `ML-DSA-44(keys/msg.txt)= hex`, `(stdin)= hex` for stdin; `-c` and `-r` as for digests. `-verify` prints `Verified OK`, or `Verification failure` with exit 1. `-signature` without `-verify` gives `Error verifying data`.
+
+## list
+
+- `-public-key-algorithms`, `-signature-algorithms`, and `-kem-algorithms` with `-select` name one algorithm by any of its names. A selection that matches nothing prints ` -`. Several sections are separated by a blank line, and so are `-commands` and `-digest-commands`. `-signature-algorithms` lists EdDSA first, then `ECDSA @ default`, then the rest. The full tables, and `-kem-algorithms` for X25519, X448, and EC (DHKEM), list algorithms oxi-ssl does not implement and stay pending.
+
+## Where oxi-ssl differs on purpose or for now
+
+Each has a line in `rust/app-cases/pending.jsonl`.
+
+- Encrypted keys and ciphers (`-aes256`, `-pass`, `-passin`, `-passout`) and RSA wait for M3b part 2. So do `-encrypt` and `-decrypt`.
+- ECDSA over raw input (`pkeyutl -sign -rawin`, `dgst -sign` with an EC key) hashes the input first; the key-command code does not call oxi-ssl-hash in this round, so oxi-ssl refuses it (`Public Key operation error`; `Error setting context`).
+- DHKEM (`-encap` with X25519, X448, or EC; `-kemop`), `-kdf`, `-rev`, `-asn1parse`, `-certin`, parameter generation, explicit EC parameters, `-ec_conv_form`, `-ec_param_enc`, `-traditional` for EC, property queries, and the provider options are not implemented.
+- SEC 1 EC private keys (`-----BEGIN EC PRIVATE KEY-----`, and the DER 3.5.10 writes) are not read: oxi-ssl-pkcs has no public decoder for them.
+- The oracle reads `0x-1`, `--1`, and `-0x-1` as integers; oxi-ssl refuses them.
+
+## Speed
+
+Wall time of one command, the median of 21 runs pinned to one core (`taskset -c 5`), load average 7.4 of 16 threads, with oxi-ssl's release build and the 4.1.1 binary over the corpus fixtures. Starting the process alone (`version`) takes 3.6 ms for oxi-ssl and 5.2 ms for openssl.
+
+| Set | Command | oxi-ssl ms | openssl ms |
+|---|---|---|---|
+| ML-KEM-768 | genpkey | 2.89 | 8.12 |
+| ML-KEM-768 | pkeyutl -encap | 3.35 | 7.82 |
+| ML-KEM-768 | pkeyutl -decap | 3.10 | 6.92 |
+| ML-DSA-65 | genpkey | 2.80 | 5.42 |
+| ML-DSA-65 | pkeyutl -sign | 3.00 | 7.64 |
+| ML-DSA-65 | pkeyutl -verify | 3.45 | 5.56 |
+| SLH-DSA-SHA2-128f | genpkey | 3.50 | 5.45 |
+| SLH-DSA-SHA2-128f | pkeyutl -sign | 31.41 | 12.51 |
+| SLH-DSA-SHA2-128f | pkeyutl -verify | 4.67 | 6.46 |
+
+`openssl speed -seconds 2` on the same core gives the operations alone: ML-KEM-768 keygen 0.038 ms, encaps 0.031 ms, decaps 0.045 ms; ML-DSA-65 keygen 0.098 ms, sign 0.238 ms, verify 0.071 ms; SLH-DSA-SHA2-128f keygen 0.254 ms, sign 5.75 ms, verify 0.356 ms. oxi-ssl's library signs SLH-DSA-SHA2-128f in 27.3 ms on one core (`crates/oxi-ssl-conformance/tests/slh_dsa_speed.rs`, run next to `openssl speed` at 5.9 ms), so the slow SLH-DSA signature is the algorithm crate's, not the command's.
