@@ -16,11 +16,13 @@ pub(super) trait Suite<const N: usize> {
     /// The functions for the key whose public seed is `pk_seed`.
     fn new(pk_seed: &[u8; N]) -> Self;
 
-    /// PRF(PK.seed, SK.seed, ADRS). The output is secret.
-    fn prf(&self, adrs: Address, sk_seed: &[u8; N]) -> [u8; N];
+    /// PRF(PK.seed, SK.seed, ADRS), written into `out`. The output is
+    /// secret, so it goes straight to where the caller keeps it.
+    fn prf(&self, adrs: Address, sk_seed: &[u8; N], out: &mut [u8; N]);
 
-    /// F(PK.seed, ADRS, M1).
-    fn f(&self, adrs: Address, m: &[u8; N]) -> [u8; N];
+    /// F(PK.seed, ADRS, x), written over `x`. WOTS+ chains run in place,
+    /// so a secret chain value is never copied out of its slot.
+    fn f(&self, adrs: Address, x: &mut [u8; N]);
 
     /// H(PK.seed, ADRS, left ‖ right).
     fn h(&self, adrs: Address, left: &[u8; N], right: &[u8; N]) -> [u8; N];
@@ -47,6 +49,17 @@ pub(super) struct Sha2<L> {
     large: L,
 }
 
+impl<L> Sha2<L> {
+    /// SHA-256(PK.seed ‖ toByte(0, 64 − n) ‖ ADRSc ‖ `input`) into
+    /// `digest`, which PRF and F truncate to n bytes.
+    fn sha256(&self, adrs: Address, input: &[u8], digest: &mut [u8; 32]) {
+        let mut state = self.sha256.clone();
+        state.update(&adrs.to_compressed());
+        state.update(input);
+        state.finalize_into(digest);
+    }
+}
+
 impl<L: Digest, const N: usize> Suite<N> for Sha2<L> {
     fn new(pk_seed: &[u8; N]) -> Self {
         Self {
@@ -55,22 +68,16 @@ impl<L: Digest, const N: usize> Suite<N> for Sha2<L> {
         }
     }
 
-    fn prf(&self, adrs: Address, sk_seed: &[u8; N]) -> [u8; N] {
-        let mut state = self.sha256.clone();
-        state.update(&adrs.to_compressed());
-        state.update(sk_seed);
+    fn prf(&self, adrs: Address, sk_seed: &[u8; N], out: &mut [u8; N]) {
         let mut digest = Zeroizing::new([0u8; 32]);
-        state.finalize_into(&mut digest);
-        truncate(&*digest)
+        self.sha256(adrs, sk_seed, &mut digest);
+        truncate_into(&*digest, out);
     }
 
-    fn f(&self, adrs: Address, m: &[u8; N]) -> [u8; N] {
-        let mut state = self.sha256.clone();
-        state.update(&adrs.to_compressed());
-        state.update(m);
-        let mut digest = [0u8; 32];
-        state.finalize_into(&mut digest);
-        truncate(&digest)
+    fn f(&self, adrs: Address, x: &mut [u8; N]) {
+        let mut digest = Zeroizing::new([0u8; 32]);
+        self.sha256(adrs, x, &mut digest);
+        truncate_into(&*digest, x);
     }
 
     fn h(&self, adrs: Address, left: &[u8; N], right: &[u8; N]) -> [u8; N] {
@@ -80,7 +87,9 @@ impl<L: Digest, const N: usize> Suite<N> for Sha2<L> {
         state.update(right);
         let mut digest = L::ZEROED_OUTPUT;
         state.finalize_into(&mut digest);
-        truncate(digest.as_ref())
+        let mut out = [0u8; N];
+        truncate_into(digest.as_ref(), &mut out);
+        out
     }
 
     fn t(&self, adrs: Address, nodes: &[[u8; N]]) -> [u8; N] {
@@ -89,7 +98,9 @@ impl<L: Digest, const N: usize> Suite<N> for Sha2<L> {
         state.update(nodes.as_flattened());
         let mut digest = L::ZEROED_OUTPUT;
         state.finalize_into(&mut digest);
-        truncate(digest.as_ref())
+        let mut out = [0u8; N];
+        truncate_into(digest.as_ref(), &mut out);
+        out
     }
 
     fn prf_msg(sk_prf: &[u8; N], opt_rand: &[u8; N], message: &[&[u8]]) -> [u8; N] {
@@ -101,7 +112,9 @@ impl<L: Digest, const N: usize> Suite<N> for Sha2<L> {
         }
         let mut tag = Zeroizing::new(L::ZEROED_OUTPUT);
         mac.finalize_into(&mut tag);
-        truncate((*tag).as_ref())
+        let mut r = [0u8; N];
+        truncate_into((*tag).as_ref(), &mut r);
+        r
     }
 
     fn h_msg(r: &[u8; N], pk_seed: &[u8; N], pk_root: &[u8; N], message: &[&[u8]], out: &mut [u8]) {
@@ -139,13 +152,11 @@ fn seeded<D: Digest, const N: usize>(pk_seed: &[u8; N]) -> D {
     state
 }
 
-/// The first `N` bytes of `digest`, Trunc_n.
-fn truncate<const N: usize>(digest: &[u8]) -> [u8; N] {
-    let mut out = [0u8; N];
+/// Trunc_n: the first `N` bytes of `digest`, into `out`.
+fn truncate_into<const N: usize>(digest: &[u8], out: &mut [u8; N]) {
     for (byte, value) in out.iter_mut().zip(digest) {
         *byte = *value;
     }
-    out
 }
 
 /// The SHAKE256 instantiation (section 11.1).
@@ -165,15 +176,22 @@ impl<const N: usize> Shake<N> {
         squeeze(&mut state)
     }
 
-    /// SHAKE256(PK.seed ‖ ADRS ‖ nodes, 8n) for an input that fits in one
+    /// SHAKE256(PK.seed ‖ ADRS ‖ nodes) for an input that fits in one
     /// block of the 136-byte rate, as the inputs of F, H and PRF do (at most
-    /// 3n + 32 = 128 bytes). The input, a whole number of 8-byte lanes since
-    /// n is, goes straight into the state, followed by the SHAKE suffix and
-    /// pad10*1 (FIPS 202 sections 5.1 and 6.2), and one permutation gives
-    /// the output. This skips the general sponge's bookkeeping of a partial
-    /// block; the byte-at-a-time sponge it was written against made F take
-    /// about 1.4 times as long as the permutation alone.
-    fn one_block<const PARTS: usize>(&self, adrs: Address, nodes: [&[u8; N]; PARTS]) -> [u8; N] {
+    /// 3n + 32 = 128 bytes), permuted in `state`, whose first n bytes are
+    /// then the output ([`squeeze_lanes`]). The input, a whole number of
+    /// 8-byte lanes since n is, goes straight into the zeroed state,
+    /// followed by the SHAKE suffix and pad10*1 (FIPS 202 sections 5.1 and
+    /// 6.2), and one permutation gives the output. This skips the general
+    /// sponge's bookkeeping of a partial block; the byte-at-a-time sponge it
+    /// was written against made F take about 1.4 times as long as the
+    /// permutation alone.
+    fn one_block<const PARTS: usize>(
+        &self,
+        adrs: Address,
+        nodes: [&[u8; N]; PARTS],
+        state: &mut [u64; 25],
+    ) {
         const RATE: usize = 136;
         let used = const {
             let used = N * (1 + PARTS) + 32;
@@ -191,20 +209,22 @@ impl<const N: usize> Shake<N> {
             .iter()
             .chain(adrs.as_chunks::<8>().0)
             .chain(nodes.iter().flat_map(|node| node.as_chunks::<8>().0));
-        let mut state = Zeroizing::new([0u64; 25]);
         for (lane, word) in state.iter_mut().zip(input) {
             *lane = u64::from_le_bytes(*word);
         }
         state[used] ^= 0x1f;
         state[RATE / 8 - 1] ^= 0x80 << 56;
-        keccak_f1600(&mut state);
-        let mut out = [0u8; N];
-        for (chunk, lane) in out.chunks_mut(8).zip(state.iter()) {
-            for (byte, value) in chunk.iter_mut().zip(lane.to_le_bytes()) {
-                *byte = value;
-            }
+        keccak_f1600(state);
+    }
+}
+
+/// The first `N` bytes of a Keccak state, the output of one squeeze, into
+/// `out`.
+fn squeeze_lanes<const N: usize>(state: &[u64; 25], out: &mut [u8; N]) {
+    for (chunk, lane) in out.chunks_mut(8).zip(state) {
+        for (byte, value) in chunk.iter_mut().zip(lane.to_le_bytes()) {
+            *byte = value;
         }
-        out
     }
 }
 
@@ -213,16 +233,24 @@ impl<const N: usize> Suite<N> for Shake<N> {
         Self { pk_seed: *pk_seed }
     }
 
-    fn prf(&self, adrs: Address, sk_seed: &[u8; N]) -> [u8; N] {
-        self.one_block(adrs, [sk_seed])
+    fn prf(&self, adrs: Address, sk_seed: &[u8; N], out: &mut [u8; N]) {
+        let mut state = Zeroizing::new([0u64; 25]);
+        self.one_block(adrs, [sk_seed], &mut state);
+        squeeze_lanes(&state, out);
     }
 
-    fn f(&self, adrs: Address, m: &[u8; N]) -> [u8; N] {
-        self.one_block(adrs, [m])
+    fn f(&self, adrs: Address, x: &mut [u8; N]) {
+        let mut state = Zeroizing::new([0u64; 25]);
+        self.one_block(adrs, [&*x], &mut state);
+        squeeze_lanes(&state, x);
     }
 
     fn h(&self, adrs: Address, left: &[u8; N], right: &[u8; N]) -> [u8; N] {
-        self.one_block(adrs, [left, right])
+        let mut state = Zeroizing::new([0u64; 25]);
+        self.one_block(adrs, [left, right], &mut state);
+        let mut out = [0u8; N];
+        squeeze_lanes(&state, &mut out);
+        out
     }
 
     fn t(&self, adrs: Address, nodes: &[[u8; N]]) -> [u8; N] {
@@ -270,13 +298,14 @@ mod tests {
         let shake = <Shake<N> as Suite<N>>::new(&pk_seed);
         let mut adrs = Address::new(3, 0x0102_0304_0506_0708).with_kind(Kind::Tree);
         adrs.set_tree_index(77);
+        let mut x = left;
+        shake.f(adrs, &mut x);
+        assert_eq!(x, shake.sponge(adrs, &[&left]), "F, n = {N}");
+        let mut x = left;
+        shake.prf(adrs, &right, &mut x);
+        assert_eq!(x, shake.sponge(adrs, &[&right]), "PRF, n = {N}");
         assert_eq!(
-            shake.one_block(adrs, [&left]),
-            shake.sponge(adrs, &[&left]),
-            "F, n = {N}"
-        );
-        assert_eq!(
-            shake.one_block(adrs, [&left, &right]),
+            shake.h(adrs, &left, &right),
             shake.sponge(adrs, &[&left, &right]),
             "H, n = {N}"
         );
