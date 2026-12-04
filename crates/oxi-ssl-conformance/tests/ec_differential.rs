@@ -1,6 +1,7 @@
 //! Differential tests for P-256, P-384, and P-521 against the `openssl`
-//! oracles: curve names and OIDs, key import, and ECDH in both directions.
-//! Every test skips, saying so on stderr, when no oracle is installed.
+//! oracles: curve names and OIDs, key import, ECDH in both directions, ECDSA
+//! signatures verified both ways, and RFC 6979 signatures compared byte for
+//! byte. Every test skips, saying so on stderr, when no oracle is installed.
 
 #![forbid(unsafe_code)]
 
@@ -8,13 +9,28 @@ use std::path::PathBuf;
 use std::process::Stdio;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use oxi_ssl::pkey::ec::{Curve, PrivateKey, PublicKey};
+use oxi_ssl::hash::{Algorithm, Hasher};
+use oxi_ssl::pkey::ec::{Curve, PrivateKey, PublicKey, Signature};
 use oxi_ssl::rand::{self, Rng};
 use oxi_ssl_conformance::{Oracle, oracles};
 
 const CURVES: [Curve; 3] = [Curve::P256, Curve::P384, Curve::P521];
 const ROUNDS: u64 = 3;
 const ID_EC_PUBLIC_KEY: [u8; 7] = [0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01];
+/// Every fixed-length hash RFC 6979 can use.
+const HASHES: [Algorithm; 11] = [
+    Algorithm::Sha1,
+    Algorithm::Sha224,
+    Algorithm::Sha256,
+    Algorithm::Sha384,
+    Algorithm::Sha512,
+    Algorithm::Sha512_224,
+    Algorithm::Sha512_256,
+    Algorithm::Sha3_224,
+    Algorithm::Sha3_256,
+    Algorithm::Sha3_384,
+    Algorithm::Sha3_512,
+];
 
 fn oracles_or_skip(test: &str) -> Vec<Oracle> {
     let found = oracles();
@@ -225,6 +241,83 @@ fn oracle_derive(oracle: &Oracle, private_pkcs8: &[u8], peer_spki: &[u8]) -> Vec
     shared
 }
 
+fn digest(algorithm: Algorithm, message: &[u8]) -> Vec<u8> {
+    let mut hasher = Hasher::new(algorithm);
+    hasher.update(message);
+    hasher.finalize()
+}
+
+/// The oracle's DER ECDSA signature over `digest`, made with the private key
+/// `key_der`. With `deterministic`, the oracle uses its RFC 6979 nonce
+/// (`nonce-type:1`).
+fn oracle_sign(
+    oracle: &Oracle,
+    key_der: &[u8],
+    digest: &[u8],
+    hash: Algorithm,
+    deterministic: bool,
+) -> Vec<u8> {
+    let key = scratch("sign-key.der", key_der);
+    let input = scratch("digest.bin", digest);
+    let option = format!("digest:{}", hash.name());
+    let mut args = vec![
+        "pkeyutl",
+        "-sign",
+        "-inkey",
+        path_str(&key),
+        "-keyform",
+        "DER",
+        "-in",
+        path_str(&input),
+        "-pkeyopt",
+        &option,
+    ];
+    if deterministic {
+        args.extend(["-pkeyopt", "nonce-type:1"]);
+    }
+    let signature = run(oracle, &args);
+    let _ = std::fs::remove_file(key);
+    let _ = std::fs::remove_file(input);
+    signature
+}
+
+/// Whether the oracle accepts the DER `signature` over `digest` under the
+/// public key `spki_der`.
+fn oracle_verifies(
+    oracle: &Oracle,
+    spki_der: &[u8],
+    digest: &[u8],
+    hash: Algorithm,
+    signature: &[u8],
+) -> bool {
+    let key = scratch("verify-key.der", spki_der);
+    let input = scratch("digest.bin", digest);
+    let sig = scratch("sig.der", signature);
+    let option = format!("digest:{}", hash.name());
+    let verified = succeeds(
+        oracle,
+        &[
+            "pkeyutl",
+            "-verify",
+            "-pubin",
+            "-inkey",
+            path_str(&key),
+            "-keyform",
+            "DER",
+            "-in",
+            path_str(&input),
+            "-sigfile",
+            path_str(&sig),
+            "-pkeyopt",
+            &option,
+        ],
+    );
+    for path in [key, input, sig] {
+        let _ = std::fs::remove_file(path);
+    }
+    verified
+}
+
 #[test]
 fn oracle_accepts_exactly_the_curve_names_from_name_accepts() {
     let accepted = [
@@ -363,5 +456,80 @@ fn oracle_reads_our_compressed_public_keys() {
                 .expect("shared");
             assert_eq!(shared, expected.as_bytes(), "{}: {curve:?}", oracle.version);
         }
+    }
+}
+
+#[test]
+fn ecdsa_signatures_verify_in_both_directions() {
+    for oracle in oracles_or_skip("ECDSA") {
+        for curve in CURVES {
+            for round in 0..ROUNDS {
+                let hash = HASHES[(round as usize * 4 + curve.field_len()) % HASHES.len()];
+                let context = format!(
+                    "{}: {curve:?} {} round {round}",
+                    oracle.version,
+                    hash.name()
+                );
+                let message = format!("{context} message");
+                let digest = digest(hash, message.as_bytes());
+                let mut wrong = digest.clone();
+                wrong[0] ^= 1;
+
+                let (theirs, their_der) = oracle_key(&oracle, curve);
+                let der = oracle_sign(&oracle, &their_der, &digest, hash, false);
+                let signature = Signature::from_der(curve, &der).expect(&context);
+                assert_eq!(signature.to_der(), der, "{context}: DER round trip");
+                assert_eq!(
+                    theirs.public_key().verify_digest(&digest, &signature),
+                    Ok(()),
+                    "{context}: we verify the oracle's signature"
+                );
+                assert!(
+                    theirs
+                        .public_key()
+                        .verify_digest(&wrong, &signature)
+                        .is_err(),
+                    "{context}: we reject it over another digest"
+                );
+
+                let mut rng = TestRng(round + 0x51e * curve.field_len() as u64);
+                let ours = PrivateKey::generate(curve, &mut rng).expect("our key");
+                let signature = ours.sign_digest(&digest, &mut rng).expect(&context);
+                let spki = spki(ours.public_key());
+                assert!(
+                    oracle_verifies(&oracle, &spki, &digest, hash, &signature.to_der()),
+                    "{context}: the oracle verifies our signature"
+                );
+                assert!(
+                    !oracle_verifies(&oracle, &spki, &wrong, hash, &signature.to_der()),
+                    "{context}: the oracle rejects it over another digest"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn deterministic_ecdsa_matches_the_oracle_byte_for_byte() {
+    for oracle in oracles_or_skip("deterministic ECDSA") {
+        let mut compared = 0;
+        for curve in CURVES {
+            let ours = PrivateKey::generate(curve, &mut TestRng(curve.field_len() as u64))
+                .expect("our key");
+            let (theirs, their_der) = oracle_key(&oracle, curve);
+            for hash in HASHES {
+                let context = format!("{}: {curve:?} {}", oracle.version, hash.name());
+                let digest = digest(hash, context.as_bytes());
+                for (key, der) in [(&ours, pkcs8(&ours)), (&theirs, their_der.clone())] {
+                    let expected = oracle_sign(&oracle, &der, &digest, hash, true);
+                    let signature = key
+                        .sign_digest_deterministic(&digest, hash)
+                        .expect(&context);
+                    assert_eq!(signature.to_der(), expected, "{context}");
+                    compared += 1;
+                }
+            }
+        }
+        assert_eq!(compared, 66, "two keys, 11 hashes, 3 curves");
     }
 }
