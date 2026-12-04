@@ -4,6 +4,10 @@
 
 Never read OpenSSL's source code to write oxi-ssl code, and that includes its headers (ADR 0001). Work from specifications (RFCs, FIPS publications, the NIST SP 800 series, ITU-T X.680 and X.690), from OpenSSL's man pages and release notes, and from the behavior of the `openssl` binary. When you find a behavior that no document describes, write it down in `docs/research/` with the command that shows it.
 
+## No unsafe code
+
+`unsafe` appears nowhere in this tree: not in library crates, tests, benches, examples, scripts, or tools. There is no exception for speed or for verification. CPU instructions such as SHA-NI and AES-NI need an `unsafe` call, so oxi-ssl goes without them. A test that scans freed memory for leftover secrets needs `unsafe` too, so wiping is made structural by rule 2 instead. Every crate root has `#![forbid(unsafe_code)]`, every crate inherits the workspace lint that forbids it, and `scripts/policy-gates.sh` refuses the keyword in any Rust file.
+
 ## Rules for cryptographic code
 
 1. Secret data never decides a branch, a loop bound, a memory index, or a division. Use `subtle` to compare and select. Use Barrett or Montgomery reduction instead of `/` and `%` on secret values. An arithmetic mask made from a secret bit or sign (such as `0u32.wrapping_sub(bit)` or `x >> 31`) is a select too: the compiler can turn it back into a branch, as Clang did to ML-KEM's message decoding in 2024. Make such masks through `subtle` (`Choice`, `ConditionallySelectable`), which puts an optimization barrier on the bit, or keep values in a range that needs no select at all.

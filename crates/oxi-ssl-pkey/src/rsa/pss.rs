@@ -1,0 +1,285 @@
+//! RSASSA-PSS over a digest, with MGF1 (RFC 8017 §8.1, §9.1, and B.2.1).
+
+use alloc::vec;
+use alloc::vec::Vec;
+
+use oxi_ssl_hash::{Algorithm, Hasher};
+use oxi_ssl_rand::Rng;
+use subtle::ConstantTimeEq;
+
+use super::{Error, RsaPrivateKey, RsaPublicKey};
+
+/// How long the PSS salt is, in OpenSSL's terms (its `rsa_pss_saltlen`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SaltLength {
+    /// Exactly this many bytes, signing and verifying.
+    Exact(usize),
+    /// The digest's length, signing and verifying.
+    Digest,
+    /// The most the key allows, `emLen - hLen - 2`, signing and verifying.
+    Max,
+    /// The most the key allows when signing; any length when verifying.
+    Auto,
+    /// The digest's length, or less when the key is too short for it, when
+    /// signing; any length when verifying. OpenSSL's default.
+    AutoDigestMax,
+}
+
+impl SaltLength {
+    /// The setting OpenSSL's `rsa_pss_saltlen` option names: `digest`,
+    /// `max`, `auto`, `auto-digestmax`, a byte count, or the codes -1, -3,
+    /// -2, and -4 for the four named settings in that order.
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "digest" | "-1" => Some(Self::Digest),
+            "auto" | "-2" => Some(Self::Auto),
+            "max" | "-3" => Some(Self::Max),
+            "auto-digestmax" | "-4" => Some(Self::AutoDigestMax),
+            _ => name.parse().ok().map(Self::Exact),
+        }
+    }
+}
+
+/// The parameters of a PSS signature.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PssParams {
+    /// The hash that made the digest, which also hashes the salted message.
+    pub digest: Algorithm,
+    /// The hash inside MGF1.
+    pub mgf1_digest: Algorithm,
+    /// The salt length.
+    pub salt_length: SaltLength,
+}
+
+impl PssParams {
+    /// `digest` for the message and for MGF1, with
+    /// [`SaltLength::AutoDigestMax`], OpenSSL's defaults.
+    pub const fn new(digest: Algorithm) -> Self {
+        Self {
+            digest,
+            mgf1_digest: digest,
+            salt_length: SaltLength::AutoDigestMax,
+        }
+    }
+
+    /// The same parameters with another MGF1 hash.
+    #[must_use]
+    pub const fn with_mgf1_digest(self, mgf1_digest: Algorithm) -> Self {
+        Self {
+            mgf1_digest,
+            ..self
+        }
+    }
+
+    /// The same parameters with another salt length.
+    #[must_use]
+    pub const fn with_salt_length(self, salt_length: SaltLength) -> Self {
+        Self {
+            salt_length,
+            ..self
+        }
+    }
+
+    /// Refuses SHAKE, which OpenSSL allows neither as the hash nor in MGF1,
+    /// and a digest of the wrong length.
+    fn check(&self, digest: &[u8]) -> Result<(), Error> {
+        for algorithm in [self.digest, self.mgf1_digest] {
+            if algorithm.is_xof() {
+                return Err(Error::UnsupportedDigest(algorithm));
+            }
+        }
+        if digest.len() != self.digest.output_len() {
+            return Err(Error::InvalidDigestLength);
+        }
+        Ok(())
+    }
+}
+
+impl RsaPrivateKey {
+    /// RSASSA-PSS-SIGN over `digest` with a fresh random salt whose length
+    /// `params` sets.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`RsaPrivateKey::sign_pss_with_salt`], and
+    /// [`Error::DigestTooBigForKey`] when the salt length setting asks for
+    /// more than the key holds.
+    pub fn sign_pss(
+        &self,
+        params: &PssParams,
+        digest: &[u8],
+        rng: &mut impl Rng,
+    ) -> Result<Vec<u8>, Error> {
+        params.check(digest)?;
+        let em_len = (self.public_key().bits() - 1).div_ceil(8);
+        let h_len = params.digest.output_len();
+        let max = em_len
+            .checked_sub(h_len + 2)
+            .ok_or(Error::DigestTooBigForKey)?;
+        let salt_len = match params.salt_length {
+            SaltLength::Exact(len) => len,
+            SaltLength::Digest => h_len,
+            SaltLength::Max | SaltLength::Auto => max,
+            SaltLength::AutoDigestMax => h_len.min(max),
+        };
+        if salt_len > max {
+            return Err(Error::DigestTooBigForKey);
+        }
+        let mut salt = vec![0u8; salt_len];
+        rng.fill_bytes(&mut salt)?;
+        self.sign_pss_with_salt(params, digest, &salt, rng)
+    }
+
+    /// RSASSA-PSS-SIGN with a given salt, whatever `params.salt_length`
+    /// says: the deterministic signature that known-answer tests check.
+    /// `rng` supplies the blinding value only.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::UnsupportedDigest`] for SHAKE, [`Error::InvalidDigestLength`]
+    /// when `digest` is not the hash's length, [`Error::DigestTooBigForKey`]
+    /// when the key is shorter than the hash plus the salt plus 2 bytes, and
+    /// the errors of [`RsaPrivateKey::sign_raw`].
+    pub fn sign_pss_with_salt(
+        &self,
+        params: &PssParams,
+        digest: &[u8],
+        salt: &[u8],
+        rng: &mut impl Rng,
+    ) -> Result<Vec<u8>, Error> {
+        params.check(digest)?;
+        let em = encode(params, digest, salt, self.public_key().bits() - 1)?;
+        self.sign_raw(&em, rng)
+    }
+}
+
+impl RsaPublicKey {
+    /// RSASSA-PSS-VERIFY over `digest`. [`SaltLength::Auto`] and
+    /// [`SaltLength::AutoDigestMax`] accept any salt length; the others
+    /// require theirs.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::InvalidSignature`] when it does not verify,
+    /// [`Error::UnsupportedDigest`] for SHAKE, [`Error::InvalidDigestLength`]
+    /// when `digest` is not the hash's length, and the errors of
+    /// [`RsaPublicKey::verify_raw`].
+    pub fn verify_pss(
+        &self,
+        params: &PssParams,
+        digest: &[u8],
+        signature: &[u8],
+    ) -> Result<(), Error> {
+        params.check(digest)?;
+        let em_bits = self.bits() - 1;
+        let em_len = em_bits.div_ceil(8);
+        let em = self.verify_raw(signature)?;
+        // The signature is one byte longer than EM when the modulus has
+        // 8k + 1 bits; that byte must be zero.
+        let (head, em) = em.split_at(em.len() - em_len);
+        if head.iter().any(|&byte| byte != 0) {
+            return Err(Error::InvalidSignature);
+        }
+        let salt_len =
+            verify_encoding(params, digest, em, em_bits).ok_or(Error::InvalidSignature)?;
+        let h_len = params.digest.output_len();
+        let wanted = match params.salt_length {
+            SaltLength::Exact(len) => Some(len),
+            SaltLength::Digest => Some(h_len),
+            SaltLength::Max => Some(em_len.saturating_sub(h_len + 2)),
+            SaltLength::Auto | SaltLength::AutoDigestMax => None,
+        };
+        match wanted {
+            Some(len) if len != salt_len => Err(Error::InvalidSignature),
+            _ => Ok(()),
+        }
+    }
+}
+
+/// EMSA-PSS-ENCODE (RFC 8017 §9.1.1) into `ceil(em_bits / 8)` bytes.
+fn encode(
+    params: &PssParams,
+    digest: &[u8],
+    salt: &[u8],
+    em_bits: usize,
+) -> Result<Vec<u8>, Error> {
+    let em_len = em_bits.div_ceil(8);
+    let h_len = params.digest.output_len();
+    let db_len = em_len
+        .checked_sub(h_len + 1)
+        .filter(|&db_len| db_len > salt.len())
+        .ok_or(Error::DigestTooBigForKey)?;
+    let h = salted_hash(params.digest, digest, salt);
+    let mut em = mgf1(params.mgf1_digest, &h, db_len);
+    let one = db_len - salt.len() - 1;
+    for (byte, value) in em
+        .iter_mut()
+        .skip(one)
+        .zip(core::iter::once(&1).chain(salt))
+    {
+        *byte ^= value;
+    }
+    if let Some(first) = em.first_mut() {
+        *first &= top_mask(em_len, em_bits);
+    }
+    em.extend_from_slice(&h);
+    em.push(0xbc);
+    Ok(em)
+}
+
+/// EMSA-PSS-VERIFY (RFC 8017 §9.1.2) without the salt-length check: the
+/// salt length when `em` is consistent, `None` when it is not.
+fn verify_encoding(params: &PssParams, digest: &[u8], em: &[u8], em_bits: usize) -> Option<usize> {
+    let h_len = params.digest.output_len();
+    let db_len = em.len().checked_sub(h_len + 1)?;
+    let (masked_db, rest) = em.split_at(db_len);
+    let (h, trailer) = rest.split_at(h_len);
+    let mask = top_mask(em.len(), em_bits);
+    if trailer != [0xbc] || masked_db.first().is_some_and(|&byte| byte & !mask != 0) {
+        return None;
+    }
+    let mut db = mgf1(params.mgf1_digest, h, db_len);
+    for (byte, masked) in db.iter_mut().zip(masked_db) {
+        *byte ^= masked;
+    }
+    if let Some(first) = db.first_mut() {
+        *first &= mask;
+    }
+    let one = db.iter().position(|&byte| byte != 0)?;
+    if db.get(one) != Some(&1) {
+        return None;
+    }
+    let salt = db.get(one + 1..)?;
+    let expected = salted_hash(params.digest, digest, salt);
+    bool::from(expected.ct_eq(h)).then_some(salt.len())
+}
+
+/// `Hash(00 00 00 00 00 00 00 00 || mHash || salt)`.
+fn salted_hash(algorithm: Algorithm, digest: &[u8], salt: &[u8]) -> Vec<u8> {
+    let mut hasher = Hasher::new(algorithm);
+    hasher.update(&[0u8; 8]);
+    hasher.update(digest);
+    hasher.update(salt);
+    hasher.finalize()
+}
+
+/// MGF1 (RFC 8017 B.2.1): `len` bytes from `seed`.
+fn mgf1(algorithm: Algorithm, seed: &[u8], len: usize) -> Vec<u8> {
+    let mut out = Vec::with_capacity(len + algorithm.output_len());
+    let mut counter = 0u32;
+    while out.len() < len {
+        let mut hasher = Hasher::new(algorithm);
+        hasher.update(seed);
+        hasher.update(&counter.to_be_bytes());
+        out.extend_from_slice(&hasher.finalize());
+        counter = counter.wrapping_add(1);
+    }
+    out.truncate(len);
+    out
+}
+
+/// The mask that clears the `8 em_len - em_bits` top bits of EM's first
+/// byte.
+fn top_mask(em_len: usize, em_bits: usize) -> u8 {
+    0xff >> (8 * em_len - em_bits)
+}

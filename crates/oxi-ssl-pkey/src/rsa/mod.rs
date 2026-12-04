@@ -1,0 +1,232 @@
+//! RSA key generation and signatures (RFC 8017, FIPS 186-5), with two-prime
+//! keys only.
+//!
+//! [`RsaPrivateKey::generate`] makes primes by FIPS 186-5 Appendix A.1.3 and
+//! sizes the key and derives `d` the way OpenSSL does: when the key has at
+//! least 2048 bits and `e >= 65537`, OpenSSL takes its FIPS 186-5 path,
+//! which rounds an odd size down and reduces `d` modulo
+//! `lcm(p - 1, q - 1)`; otherwise `d` is reduced modulo `(p - 1)(q - 1)`.
+//! OpenSSL's FIPS path makes its primes by Appendix A.1.6 instead, so the
+//! keys match its in shape but not in how their primes were found.
+//!
+//! The private operation runs in time that depends on the key's size only:
+//! it blinds its input with a fresh random `r^e`, exponentiates modulo `p`
+//! and `q` with a fixed window and constant-time table lookups, recombines
+//! by Garner's formula, and checks `s^e = m` before it releases `s`, so a
+//! fault in the CRT half cannot leak a factor (Boneh, DeMillo, and Lipton
+//! 1997).
+//!
+//! Signatures are over a digest the caller computes: PKCS#1 v1.5
+//! ([`RsaPrivateKey::sign_pkcs1v15`]) and PSS ([`RsaPrivateKey::sign_pss`])
+//! with MGF1 and every salt-length setting OpenSSL accepts.
+//!
+//! ```
+//! use oxi_ssl_hash::{Algorithm, Hasher};
+//! use oxi_ssl_pkey::rsa::{F4, PssParams, RsaPrivateKey};
+//! # use oxi_ssl_rand::{Error, Rng};
+//! # struct TestRng(u64);
+//! # impl Rng for TestRng {
+//! #     fn fill_bytes(&mut self, dest: &mut [u8]) -> Result<(), Error> {
+//! #         for byte in dest {
+//! #             self.0 ^= self.0 << 13;
+//! #             self.0 ^= self.0 >> 7;
+//! #             self.0 ^= self.0 << 17;
+//! #             *byte = (self.0 >> 32) as u8;
+//! #         }
+//! #         Ok(())
+//! #     }
+//! # }
+//!
+//! // Real callers pass `oxi_ssl_rand::SystemRng` or a seeded `CtrDrbg`.
+//! # let mut rng = TestRng(0x0123_4567_89ab_cdef);
+//! let key = RsaPrivateKey::generate(1024, &F4, &mut rng)?;
+//! let mut hasher = Hasher::new(Algorithm::Sha256);
+//! hasher.update(b"message");
+//! let digest = hasher.finalize();
+//!
+//! let signature = key.sign_pkcs1v15(Algorithm::Sha256, &digest, &mut rng)?;
+//! key.public_key().verify_pkcs1v15(Algorithm::Sha256, &digest, &signature)?;
+//!
+//! let params = PssParams::new(Algorithm::Sha256);
+//! let signature = key.sign_pss(&params, &digest, &mut rng)?;
+//! key.public_key().verify_pss(&params, &digest, &signature)?;
+//! # Ok::<(), oxi_ssl_pkey::rsa::Error>(())
+//! ```
+
+mod key;
+mod pkcs1v15;
+mod primitive;
+mod pss;
+
+pub use key::{RsaPrivateKey, RsaPublicKey};
+pub use pkcs1v15::digest_info_prefix;
+pub use pss::{PssParams, SaltLength};
+
+use oxi_ssl_hash::Algorithm;
+
+/// The largest modulus, in bits, that keys may have (OpenSSL's limit).
+pub const MAX_MODULUS_BITS: usize = 16384;
+
+/// The smallest modulus, in bits, that [`RsaPrivateKey::generate`] makes
+/// (OpenSSL's limit).
+pub const MIN_GENERATE_BITS: usize = 512;
+
+/// Above this many modulus bits, a public operation refuses an `e` longer
+/// than [`MAX_LARGE_KEY_EXPONENT_BITS`] (OpenSSL's limit).
+pub const SMALL_MODULUS_BITS: usize = 3072;
+
+/// The longest `e`, in bits, that a public operation accepts for a modulus
+/// over [`SMALL_MODULUS_BITS`].
+pub const MAX_LARGE_KEY_EXPONENT_BITS: usize = 64;
+
+/// `e = 65537`, big-endian.
+pub const F4: [u8; 3] = [0x01, 0x00, 0x01];
+
+/// A private key whose parts do not fit together. The messages are those of
+/// `openssl rsa -check`, except for [`KeyProblem::DNotBelowN`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum KeyProblem {
+    /// `e` is even or 1.
+    BadE,
+    /// `n` is not `p q`.
+    NNotPq,
+    /// `p` is not prime.
+    PNotPrime,
+    /// `q` is not prime.
+    QNotPrime,
+    /// `d e` is not 1 modulo `lcm(p - 1, q - 1)`.
+    DeNotOne,
+    /// `d` is not below `n`. OpenSSL accepts such a `d`; this module does
+    /// not, so that [`RsaPrivateKey::d`] has the modulus length.
+    DNotBelowN,
+    /// `dP` is not `d mod (p - 1)`.
+    DpNotD,
+    /// `dQ` is not `d mod (q - 1)`.
+    DqNotD,
+    /// `qInv q` is not 1 modulo `p`.
+    QinvNotInverse,
+}
+
+impl core::fmt::Display for KeyProblem {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(match self {
+            Self::BadE => "bad e value",
+            Self::NNotPq => "n does not equal p q",
+            Self::PNotPrime => "p not prime",
+            Self::QNotPrime => "q not prime",
+            Self::DeNotOne => "d e not congruent to 1",
+            Self::DNotBelowN => "d not below n",
+            Self::DpNotD => "dmp1 not congruent to d",
+            Self::DqNotD => "dmq1 not congruent to d",
+            Self::QinvNotInverse => "iqmp not inverse of q",
+        })
+    }
+}
+
+/// An error from an RSA operation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Error {
+    /// The modulus is even or less than 3.
+    InvalidModulus,
+    /// The modulus has more than [`MAX_MODULUS_BITS`] bits.
+    ModulusTooLarge,
+    /// Key generation was asked for fewer than [`MIN_GENERATE_BITS`] bits.
+    KeySizeTooSmall,
+    /// Key generation was asked for an even `e` or one below 3.
+    ExponentOutOfRange,
+    /// A public operation's `e` is at least `n`, or is longer than
+    /// [`MAX_LARGE_KEY_EXPONENT_BITS`] with a modulus over
+    /// [`SMALL_MODULUS_BITS`]; or a key's `e` is longer than
+    /// [`MAX_MODULUS_BITS`].
+    BadExponent,
+    /// The parts of a private key do not fit together.
+    InvalidPrivateKey(KeyProblem),
+    /// A private key came without its two primes.
+    MissingPrimes,
+    /// A private key has more than two primes, which this module does not
+    /// support. The value is the number of primes.
+    MultiPrime(usize),
+    /// `e` has no inverse modulo `lcm(p - 1, q - 1)` (or `(p - 1)(q - 1)`).
+    ExponentNotInvertible,
+    /// The hash cannot be used with RSA signatures: OpenSSL allows neither
+    /// SHAKE128 nor SHAKE256, for the signature or for MGF1.
+    UnsupportedDigest(Algorithm),
+    /// The digest's length is not the hash's output length.
+    InvalidDigestLength,
+    /// The encoded message does not fit the key: for PKCS#1 v1.5 the
+    /// DigestInfo needs 11 more bytes than it has, and for PSS the hash and
+    /// salt need 2 more bytes than it has.
+    DigestTooBigForKey,
+    /// A raw private operation's input is not below the modulus.
+    MessageOutOfRange,
+    /// A signature's length is not the modulus length.
+    SignatureLength,
+    /// A signature, read as an integer, is not below the modulus.
+    SignatureOutOfRange,
+    /// The signature does not verify.
+    InvalidSignature,
+    /// The private operation's result failed its check against the public
+    /// key, so it was withheld.
+    FaultDetected,
+    /// The random generator gave no usable blinding value after several
+    /// tries, which a working generator does with negligible probability.
+    RandomnessRejected,
+    /// Key generation found no primes within FIPS 186-5's iteration limits,
+    /// which a working generator does with negligible probability.
+    KeyGenerationFailed,
+    /// The random generator failed.
+    Rng(oxi_ssl_rand::Error),
+}
+
+impl core::fmt::Display for Error {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::InvalidModulus => f.write_str("RSA modulus is even or less than 3"),
+            Self::ModulusTooLarge => write!(f, "RSA modulus over {MAX_MODULUS_BITS} bits"),
+            Self::KeySizeTooSmall => write!(f, "RSA key size below {MIN_GENERATE_BITS} bits"),
+            Self::ExponentOutOfRange => f.write_str("RSA public exponent is even or below 3"),
+            Self::BadExponent => f.write_str("bad RSA public exponent for this modulus"),
+            Self::InvalidPrivateKey(problem) => write!(f, "invalid RSA private key: {problem}"),
+            Self::MissingPrimes => f.write_str("RSA private key without its two primes"),
+            Self::MultiPrime(count) => write!(
+                f,
+                "RSA keys with {count} primes are not supported, only two-prime keys"
+            ),
+            Self::ExponentNotInvertible => {
+                f.write_str("RSA public exponent has no inverse modulo the key's totient")
+            }
+            Self::UnsupportedDigest(algorithm) => {
+                write!(f, "{} is not allowed with RSA signatures", algorithm.name())
+            }
+            Self::InvalidDigestLength => f.write_str("digest length does not match its hash"),
+            Self::DigestTooBigForKey => f.write_str("digest too big for RSA key"),
+            Self::MessageOutOfRange => f.write_str("RSA input is not below the modulus"),
+            Self::SignatureLength => f.write_str("wrong RSA signature length"),
+            Self::SignatureOutOfRange => f.write_str("RSA signature is not below the modulus"),
+            Self::InvalidSignature => f.write_str("invalid RSA signature"),
+            Self::FaultDetected => f.write_str("RSA private operation failed its check"),
+            Self::RandomnessRejected => {
+                f.write_str("random generator gave no usable RSA blinding value")
+            }
+            Self::KeyGenerationFailed => f.write_str("RSA key generation found no primes"),
+            Self::Rng(err) => write!(f, "random generator failed: {err}"),
+        }
+    }
+}
+
+impl core::error::Error for Error {
+    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
+        match self {
+            Self::Rng(err) => Some(err),
+            _ => None,
+        }
+    }
+}
+
+impl From<oxi_ssl_rand::Error> for Error {
+    fn from(err: oxi_ssl_rand::Error) -> Self {
+        Self::Rng(err)
+    }
+}

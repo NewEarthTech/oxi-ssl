@@ -553,3 +553,37 @@ errors/list-unknown-option.txt	openssl list -bogus (exit status, stdout, stderr;
 errors/unknown-command.txt	openssl bogus (exit status, stdout, stderr; thread numbers masked)
 errors/rand-zero.txt	openssl rand -hex 0 (exit status, stdout, stderr; thread numbers masked)
 errors/rand-bad-suffix.txt	openssl rand -hex 4k (exit status, stdout, stderr; thread numbers masked)
+keys/X25519/priv.pem	openssl genpkey -algorithm X25519 -out keys/X25519/priv.pem (a new key each run)
+keys/X25519/priv.der	openssl genpkey -algorithm X25519 -outform DER -out keys/X25519/priv.der (a new key each run)
+keys/X25519/pub.pem	openssl pkey -in keys/X25519/priv.pem -pubout -out keys/X25519/pub.pem
+keys/X25519/pub.der	openssl pkey -inform DER -in keys/X25519/priv.der -pubout -outform DER -out keys/X25519/pub.der
+keys/X448/priv.pem	openssl genpkey -algorithm X448 -out keys/X448/priv.pem (a new key each run)
+keys/X448/priv.der	openssl genpkey -algorithm X448 -outform DER -out keys/X448/priv.der (a new key each run)
+keys/X448/pub.pem	openssl pkey -in keys/X448/priv.pem -pubout -out keys/X448/pub.pem
+keys/X448/pub.der	openssl pkey -inform DER -in keys/X448/priv.der -pubout -outform DER -out keys/X448/pub.der
+keys/ED25519/priv.pem	openssl genpkey -algorithm ED25519 -out keys/ED25519/priv.pem (a new key each run)
+keys/ED25519/priv.der	openssl genpkey -algorithm ED25519 -outform DER -out keys/ED25519/priv.der (a new key each run)
+keys/ED25519/pub.pem	openssl pkey -in keys/ED25519/priv.pem -pubout -out keys/ED25519/pub.pem
+keys/ED25519/pub.der	openssl pkey -inform DER -in keys/ED25519/priv.der -pubout -outform DER -out keys/ED25519/pub.der
+keys/ED448/priv.pem	openssl genpkey -algorithm ED448 -out keys/ED448/priv.pem (a new key each run)
+keys/ED448/priv.der	openssl genpkey -algorithm ED448 -outform DER -out keys/ED448/priv.der (a new key each run)
+keys/ED448/pub.pem	openssl pkey -in keys/ED448/priv.pem -pubout -out keys/ED448/pub.pem
+keys/ED448/pub.der	openssl pkey -inform DER -in keys/ED448/priv.der -pubout -outform DER -out keys/ED448/pub.der
+keys/P-256/priv.pem	openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out keys/P-256/priv.pem (a new key each run)
+keys/P-256/priv.der	openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -outform DER -out keys/P-256/priv.der (a new key each run)
+keys/P-256/pub.pem	openssl pkey -in keys/P-256/priv.pem -pubout -out keys/P-256/pub.pem
+keys/P-256/pub.der	openssl pkey -inform DER -in keys/P-256/priv.der -pubout -outform DER -out keys/P-256/pub.der
+keys/P-384/priv.pem	openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-384 -out keys/P-384/priv.pem (a new key each run)
+keys/P-384/priv.der	openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-384 -outform DER -out keys/P-384/priv.der (a new key each run)
+keys/P-384/pub.pem	openssl pkey -in keys/P-384/priv.pem -pubout -out keys/P-384/pub.pem
+keys/P-384/pub.der	openssl pkey -inform DER -in keys/P-384/priv.der -pubout -outform DER -out keys/P-384/pub.der
+keys/P-521/priv.pem	openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-521 -out keys/P-521/priv.pem (a new key each run)
+keys/P-521/priv.der	openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-521 -outform DER -out keys/P-521/priv.der (a new key each run)
+keys/P-521/pub.pem	openssl pkey -in keys/P-521/priv.pem -pubout -out keys/P-521/pub.pem
+keys/P-521/pub.der	openssl pkey -inform DER -in keys/P-521/priv.der -pubout -outform DER -out keys/P-521/pub.der
+keys/P-256/priv-compressed.pem	openssl pkey -in keys/P-256/priv.pem -ec_conv_form compressed -out keys/P-256/priv-compressed.pem
+keys/P-256/pub-compressed.pem	openssl pkey -in keys/P-256/priv.pem -ec_conv_form compressed -pubout -out keys/P-256/pub-compressed.pem
+keys/P-256/priv-hybrid.pem	openssl pkey -in keys/P-256/priv.pem -ec_conv_form hybrid -out keys/P-256/priv-hybrid.pem
+keys/P-256/pub-hybrid.pem	openssl pkey -in keys/P-256/priv.pem -ec_conv_form hybrid -pubout -out keys/P-256/pub-hybrid.pem
+keys/P-256/priv-explicit.der	openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -pkeyopt ec_param_enc:explicit -outform DER -out keys/P-256/priv-explicit.der (a new key each run)
+keys/P-256/pub-explicit.der	openssl pkey -inform DER -in keys/P-256/priv-explicit.der -pubout -outform DER -out keys/P-256/pub-explicit.der

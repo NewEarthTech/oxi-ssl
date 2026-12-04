@@ -11,6 +11,30 @@ for f in crates/*/src/lib.rs crates/*/src/main.rs examples/src/lib.rs; do
   grep -q '#!\[forbid(unsafe_code)\]' "$f" || { echo "MISSING #![forbid(unsafe_code)]: $f"; fail=1; }
 done
 
+# 1b. Every crate inherits the workspace lints, which forbid unsafe code in
+#     every target: libraries, binaries, tests, benches, and examples.
+grep -qE '^unsafe_code *= *"forbid"' Cargo.toml \
+  || { echo "the workspace lints must forbid unsafe_code: Cargo.toml"; fail=1; }
+for f in crates/*/Cargo.toml examples/Cargo.toml; do
+  [ -e "$f" ] || continue
+  awk '/^\[lints\]/{l=1;next} /^\[/{l=0} l&&/^workspace *= *true/{ok=1} END{exit !ok}' "$f" \
+    || { echo "MISSING [lints] workspace = true: $f"; fail=1; }
+done
+
+# 1c. No Rust file anywhere in the tree uses unsafe: no unsafe block, fn,
+#     impl, trait, extern block, or attribute.
+found=$(git ls-files -co --exclude-standard -- '*.rs' | python3 -c '
+import os, re, sys
+pattern = re.compile(r"\bunsafe\s*(\{|\(|fn\b|impl\b|trait\b|extern\b)")
+for path in sys.stdin.read().splitlines():
+    if not os.path.exists(path):
+        continue
+    with open(path, encoding="utf-8", errors="replace") as f:
+        for number, line in enumerate(f, 1):
+            if pattern.search(line):
+                print(f"{path}:{number}: {line.strip()}")')
+[ -z "$found" ] || { echo "unsafe is banned in every file:"; echo "$found"; fail=1; }
+
 # 2. No build scripts anywhere.
 found=$(find crates examples -name build.rs) || true
 [ -z "$found" ] || { echo "build.rs is banned:"; echo "$found"; fail=1; }

@@ -9,6 +9,7 @@ use zeroize::Zeroize;
 
 use super::curves::{Fe, Params, Scalar, field_constant};
 use super::residue::{Modulus, sqrt_exponent};
+use super::secret::SecretScalar;
 
 /// A point `(X : Y : Z)` standing for the affine point `(X/Z, Y/Z)`, or the
 /// identity when `Z = 0`.
@@ -45,26 +46,27 @@ impl<C: Params<N>, const N: usize> Projective<C, N> {
         self.z.is_zero()
     }
 
-    /// Algorithm 4: complete addition.
+    /// Algorithm 4: complete addition. Wipes its temporaries, which hold
+    /// secrets when a point does.
     pub(crate) fn add(&self, rhs: &Self) -> Self {
         let b = Self::B;
-        let (x1, y1, z1) = (self.x, self.y, self.z);
-        let (x2, y2, z2) = (rhs.x, rhs.y, rhs.z);
-        let mut t0 = x1.mul(&x2);
-        let mut t1 = y1.mul(&y2);
-        let mut t2 = z1.mul(&z2);
-        let mut t3 = x1.add(&y1);
-        let mut t4 = x2.add(&y2);
+        let (x1, y1, z1) = (&self.x, &self.y, &self.z);
+        let (x2, y2, z2) = (&rhs.x, &rhs.y, &rhs.z);
+        let mut t0 = x1.mul(x2);
+        let mut t1 = y1.mul(y2);
+        let mut t2 = z1.mul(z2);
+        let mut t3 = x1.add(y1);
+        let mut t4 = x2.add(y2);
         t3 = t3.mul(&t4);
         t4 = t0.add(&t1);
         t3 = t3.sub(&t4);
-        t4 = y1.add(&z1);
-        let mut x3 = y2.add(&z2);
+        t4 = y1.add(z1);
+        let mut x3 = y2.add(z2);
         t4 = t4.mul(&x3);
         x3 = t1.add(&t2);
         t4 = t4.sub(&x3);
-        x3 = x1.add(&z1);
-        let mut y3 = x2.add(&z2);
+        x3 = x1.add(z1);
+        let mut y3 = x2.add(z2);
         x3 = x3.mul(&y3);
         y3 = t0.add(&t2);
         y3 = x3.sub(&y3);
@@ -93,23 +95,30 @@ impl<C: Params<N>, const N: usize> Projective<C, N> {
         z3 = t4.mul(&z3);
         t1 = t3.mul(&t0);
         z3 = z3.add(&t1);
-        Self {
+        let sum = Self {
             x: x3,
             y: y3,
             z: z3,
+        };
+        for t in [
+            &mut t0, &mut t1, &mut t2, &mut t3, &mut t4, &mut x3, &mut y3, &mut z3,
+        ] {
+            t.zeroize();
         }
+        sum
     }
 
     /// Algorithm 6: doubling, valid for every point including the identity.
+    /// Wipes its temporaries like [`Self::add`].
     pub(crate) fn double(&self) -> Self {
         let b = Self::B;
-        let (x, y, z) = (self.x, self.y, self.z);
+        let (x, y, z) = (&self.x, &self.y, &self.z);
         let mut t0 = x.square();
-        let t1 = y.square();
+        let mut t1 = y.square();
         let mut t2 = z.square();
-        let mut t3 = x.mul(&y);
+        let mut t3 = x.mul(y);
         t3 = t3.double();
-        let mut z3 = x.mul(&z);
+        let mut z3 = x.mul(z);
         z3 = z3.double();
         let mut y3 = b.mul(&t2);
         y3 = y3.sub(&z3);
@@ -131,37 +140,52 @@ impl<C: Params<N>, const N: usize> Projective<C, N> {
         t0 = t0.sub(&t2);
         t0 = t0.mul(&z3);
         y3 = y3.add(&t0);
-        t0 = y.mul(&z);
+        t0 = y.mul(z);
         t0 = t0.double();
         z3 = t0.mul(&z3);
         x3 = x3.sub(&z3);
         z3 = t0.mul(&t1);
         z3 = z3.double();
         z3 = z3.double();
-        Self {
+        let doubled = Self {
             x: x3,
             y: y3,
             z: z3,
+        };
+        for t in [
+            &mut t0, &mut t1, &mut t2, &mut t3, &mut x3, &mut y3, &mut z3,
+        ] {
+            t.zeroize();
         }
+        doubled
     }
 
-    /// `scalar * self` with a fixed 4-bit window: four doublings and one
-    /// addition per nibble, from the most significant end, whatever the
-    /// nibble's value. Each table lookup reads all 16 entries.
-    pub(crate) fn mul(&self, scalar: &Scalar<C, N>) -> Self {
+    /// `k * self` with a fixed 4-bit window: four doublings and one addition
+    /// per nibble, from the most significant end, whatever the nibble's
+    /// value. Each table lookup reads all 16 entries. The digits, the
+    /// accumulator, and the selected entries are wiped before it returns;
+    /// the caller wipes the product.
+    pub(crate) fn mul(&self, k: &SecretScalar<C, N>) -> Self {
         let table = self.window_table();
-        let mut bytes = [0u8; 72];
-        let digits = &mut bytes[..C::CURVE.order_len()];
-        scalar.write_be_bytes(digits);
+        let len = C::CURVE.order_len();
+        let mut digits = [0u8; 72];
+        k.write_be_bytes(&mut digits[..len]);
         let mut acc = Self::IDENTITY;
-        for byte in digits.iter() {
-            for nibble in [byte >> 4, byte & 0x0f] {
-                acc = acc.double().double().double().double();
-                acc = acc.add(&Self::lookup(&table, nibble));
+        let mut entry = Self::IDENTITY;
+        for byte in &digits[..len] {
+            for shift in [4, 0] {
+                for _ in 0..4 {
+                    acc = acc.double();
+                }
+                Self::select(&table, (byte >> shift) & 0x0f, &mut entry);
+                acc = acc.add(&entry);
             }
         }
-        bytes.zeroize();
-        acc
+        let product = acc;
+        digits.zeroize();
+        acc.zeroize();
+        entry.zeroize();
+        product
     }
 
     /// `a * self + b * other`, sharing one chain of doublings between the two
@@ -174,16 +198,17 @@ impl<C: Params<N>, const N: usize> Projective<C, N> {
         a.write_be_bytes(&mut bytes_a[..len]);
         b.write_be_bytes(&mut bytes_b[..len]);
         let mut acc = Self::IDENTITY;
+        let (mut entry_a, mut entry_b) = (Self::IDENTITY, Self::IDENTITY);
         for (byte_a, byte_b) in bytes_a[..len].iter().zip(&bytes_b[..len]) {
-            for (nibble_a, nibble_b) in [(byte_a >> 4, byte_b >> 4), (byte_a & 0x0f, byte_b & 0x0f)]
-            {
-                acc = acc.double().double().double().double();
-                acc = acc.add(&Self::lookup(&table_a, nibble_a));
-                acc = acc.add(&Self::lookup(&table_b, nibble_b));
+            for shift in [4, 0] {
+                for _ in 0..4 {
+                    acc = acc.double();
+                }
+                Self::select(&table_a, (byte_a >> shift) & 0x0f, &mut entry_a);
+                Self::select(&table_b, (byte_b >> shift) & 0x0f, &mut entry_b);
+                acc = acc.add(&entry_a).add(&entry_b);
             }
         }
-        bytes_a.zeroize();
-        bytes_b.zeroize();
         acc
     }
 
@@ -198,22 +223,31 @@ impl<C: Params<N>, const N: usize> Projective<C, N> {
         table
     }
 
-    fn lookup(table: &[Self; 16], index: u8) -> Self {
-        let mut out = Self::IDENTITY;
+    /// Sets `out` to `table[index]`, reading every entry.
+    fn select(table: &[Self; 16], index: u8, out: &mut Self) {
+        *out = Self::IDENTITY;
         for (entry, position) in table.iter().zip(0u8..) {
             out.conditional_assign(entry, position.ct_eq(&index));
         }
-        out
     }
 
-    /// The affine form, or None for the identity.
-    pub(crate) fn to_affine(self) -> Option<Affine<C, N>> {
-        let z_inverse = self.z.invert();
+    /// The affine form, or None for the identity. Wipes `1 / Z`.
+    pub(crate) fn affine(&self) -> Option<Affine<C, N>> {
+        let mut z_inverse = self.z.invert();
         let affine = Affine {
             x: self.x.mul(&z_inverse),
             y: self.y.mul(&z_inverse),
         };
+        z_inverse.zeroize();
         (!bool::from(self.is_identity())).then_some(affine)
+    }
+}
+
+impl<C: Params<N>, const N: usize> Zeroize for Projective<C, N> {
+    fn zeroize(&mut self) {
+        self.x.zeroize();
+        self.y.zeroize();
+        self.z.zeroize();
     }
 }
 
@@ -309,6 +343,7 @@ impl<C: Params<N>, const N: usize> Zeroize for Affine<C, N> {
 #[cfg(test)]
 mod tests {
     use super::super::curves::{P256, P384, P521, Params, Scalar};
+    use super::super::secret::SecretScalar;
     use super::{Affine, Projective};
 
     fn negate<C: Params<N>, const N: usize>(p: &Projective<C, N>) -> Projective<C, N> {
@@ -323,7 +358,7 @@ mod tests {
         a: &Projective<C, N>,
         b: &Projective<C, N>,
     ) -> bool {
-        match (a.to_affine(), b.to_affine()) {
+        match (a.affine(), b.affine()) {
             (Some(a), Some(b)) => bool::from(a.ct_eq(&b)),
             (None, None) => true,
             _ => false,
@@ -340,9 +375,16 @@ mod tests {
         scalar::<C, N>(small).neg()
     }
 
+    fn secret<C: Params<N>, const N: usize>(value: &Scalar<C, N>) -> SecretScalar<C, N> {
+        let mut bytes = [0u8; 66];
+        let len = C::CURVE.order_len();
+        value.write_be_bytes(&mut bytes[..len]);
+        SecretScalar::from_be_bytes(&bytes[..len]).unwrap()
+    }
+
     fn generator_is_on_curve<C: Params<N>, const N: usize>() -> bool {
         let mut encoded = alloc::vec::Vec::new();
-        let g = Projective::<C, N>::GENERATOR.to_affine().unwrap();
+        let g = Projective::<C, N>::GENERATOR.affine().unwrap();
         g.write_sec1(false, &mut encoded);
         Affine::<C, N>::from_sec1(&encoded).is_some()
     }
@@ -356,7 +398,7 @@ mod tests {
 
     fn order_times_generator_is_identity<C: Params<N>, const N: usize>() -> bool {
         let g = Projective::<C, N>::GENERATOR;
-        let almost = g.mul(&order_minus::<C, N>(1));
+        let almost = g.mul(&secret(&order_minus::<C, N>(1)));
         bool::from(almost.add(&g).is_identity())
     }
 
@@ -370,12 +412,15 @@ mod tests {
     #[test]
     fn order_minus_one_times_generator_is_its_negation() {
         let g = Projective::<P256, 4>::GENERATOR;
-        assert!(same_point(&g.mul(&order_minus::<P256, 4>(1)), &negate(&g)));
+        assert!(same_point(
+            &g.mul(&secret(&order_minus::<P256, 4>(1))),
+            &negate(&g)
+        ));
     }
 
     #[test]
     fn doubling_through_addition_matches_doubling() {
-        let p = Projective::<P384, 6>::GENERATOR.mul(&scalar::<P384, 6>(0x1234_5678));
+        let p = Projective::<P384, 6>::GENERATOR.mul(&secret(&scalar::<P384, 6>(0x1234_5678)));
         assert!(same_point(&p.add(&p), &p.double()));
     }
 
@@ -400,13 +445,13 @@ mod tests {
 
     #[test]
     fn point_plus_its_negation_is_identity() {
-        let p = Projective::<P256, 4>::GENERATOR.mul(&scalar::<P256, 4>(7));
+        let p = Projective::<P256, 4>::GENERATOR.mul(&secret(&scalar::<P256, 4>(7)));
         assert!(bool::from(p.add(&negate(&p)).is_identity()));
     }
 
     #[test]
     fn zero_times_point_is_identity() {
-        let zero = Scalar::<P256, 4>::ZERO;
+        let zero = secret(&Scalar::<P256, 4>::ONE).mul(&Scalar::<P256, 4>::ZERO);
         assert!(bool::from(
             Projective::<P256, 4>::GENERATOR.mul(&zero).is_identity()
         ));
@@ -419,31 +464,31 @@ mod tests {
         for _ in 0..37 {
             sum = sum.add(&g);
         }
-        assert!(same_point(&g.mul(&scalar::<P256, 4>(37)), &sum));
+        assert!(same_point(&g.mul(&secret(&scalar::<P256, 4>(37))), &sum));
     }
 
     #[test]
     fn mul_add_matches_two_multiplications() {
         let g = Projective::<P521, 9>::GENERATOR;
-        let q = g.mul(&scalar::<P521, 9>(0xdead_beef));
+        let q = g.mul(&secret(&scalar::<P521, 9>(0xdead_beef)));
         let (a, b) = (
             order_minus::<P521, 9>(3),
             scalar::<P521, 9>(0x0102_0304_0506),
         );
-        let expected = g.mul(&a).add(&q.mul(&b));
+        let expected = g.mul(&secret(&a)).add(&q.mul(&secret(&b)));
         assert!(same_point(&g.mul_add(&a, &q, &b), &expected));
     }
 
     #[test]
     fn identity_has_no_affine_form() {
-        assert!(Projective::<P384, 6>::IDENTITY.to_affine().is_none());
+        assert!(Projective::<P384, 6>::IDENTITY.affine().is_none());
     }
 
     #[test]
     fn compressed_encoding_round_trips() {
         let p = Projective::<P521, 9>::GENERATOR
-            .mul(&scalar::<P521, 9>(5))
-            .to_affine()
+            .mul(&secret(&scalar::<P521, 9>(5)))
+            .affine()
             .unwrap();
         let mut encoded = alloc::vec::Vec::new();
         p.write_sec1(true, &mut encoded);
@@ -453,7 +498,7 @@ mod tests {
 
     #[test]
     fn off_curve_point_is_rejected() {
-        let g = Projective::<P256, 4>::GENERATOR.to_affine().unwrap();
+        let g = Projective::<P256, 4>::GENERATOR.affine().unwrap();
         let mut encoded = alloc::vec::Vec::new();
         g.write_sec1(false, &mut encoded);
         if let Some(last) = encoded.last_mut() {
