@@ -200,6 +200,32 @@ impl Uint {
         out
     }
 
+    /// `self mod m` at `m`'s width, for any `m > 0`, by shift-and-subtract
+    /// over every bit of `self`. The time depends on the widths of `self` and
+    /// `m` only, so `m` may be even and secret (`p - 1`). For `m = 0` the
+    /// result is the low limbs of `self`.
+    pub fn rem(&self, m: &Uint) -> Uint {
+        let width = m.limbs.len() + 1;
+        let mut modulus = vec![0u64; width];
+        if let Some(low) = modulus.get_mut(..m.limbs.len()) {
+            low.copy_from_slice(&m.limbs);
+        }
+        let mut r = vec![0u64; width];
+        let mut reduced = vec![0u64; width];
+        for index in (0..64 * self.limbs.len()).rev() {
+            limb::shl1(&mut r);
+            if let Some(low) = r.first_mut() {
+                *low |= u64::from(self.bit(index).unwrap_u8());
+            }
+            reduced.copy_from_slice(&r);
+            let borrow = limb::sub_assign(&mut reduced, &modulus);
+            limb::cond_assign(&mut r, &reduced, limb::choice(1 ^ borrow));
+        }
+        reduced.zeroize();
+        r.truncate(m.limbs.len());
+        Self::from_limbs(r)
+    }
+
     /// `self` when `choice` is false, `other` when it is true; the result
     /// has `self`'s width and `other` must have the same width.
     pub fn select(&self, other: &Uint, choice: Choice) -> Uint {
@@ -386,5 +412,26 @@ mod tests {
     fn bits_vartime_counts_the_top_limb() {
         let value = Uint::from_limbs(alloc::vec![0, 0x10]);
         assert_eq!(value.bits_vartime(), 69);
+    }
+
+    #[test]
+    fn rem_reduces_by_an_even_modulus_of_another_width() {
+        // 2^128 - 1 = (2^64 - 2)(2^64 + 2) + 3.
+        let x = Uint::from_limbs(alloc::vec![u64::MAX, u64::MAX]);
+        let m = Uint::from_limbs(alloc::vec![2, 1]);
+        assert_eq!(x.rem(&m).as_limbs(), &[3, 0]);
+    }
+
+    #[test]
+    fn rem_of_a_narrower_value_is_the_value() {
+        let x = Uint::from_u64(41, 1);
+        let m = Uint::from_limbs(alloc::vec![0, 1, 1]);
+        assert_eq!(x.rem(&m).as_limbs(), &[41, 0, 0]);
+    }
+
+    #[test]
+    fn rem_by_one_limb_of_an_all_ones_value() {
+        let x = Uint::from_limbs(alloc::vec![u64::MAX; 3]);
+        assert_eq!(x.rem(&Uint::from_u64(10, 1)).as_limbs(), &[5]);
     }
 }

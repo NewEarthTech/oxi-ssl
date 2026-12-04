@@ -93,7 +93,7 @@ pub fn miller_rabin(w: &Uint, rounds: usize, rng: &mut impl Rng) -> Result<Choic
     let mut random = vec![0u8; 8 * w.nlimbs() + 8];
     for _ in 0..rounds {
         rng.fill_bytes(&mut random)?;
-        let mut base = rem(&Uint::from_be_bytes(&random), &w_minus_3);
+        let mut base = Uint::from_be_bytes(&random).rem(&w_minus_3);
         base.add_assign(&Uint::from_u64(2, 1));
         all_pass &= test.round(&test.modulus.to_residue(&base));
     }
@@ -266,33 +266,13 @@ fn set_top_bits(x: &mut Uint, bits: usize) {
     }
 }
 
-/// `|x - y|` at `x`'s width.
+/// `|x - y|` at the wider of the two widths.
 fn distance(x: &Uint, y: &Uint) -> Uint {
-    let mut diff = x.clone();
+    let width = x.nlimbs().max(y.nlimbs());
+    let mut diff = x.resize(width).unwrap_or_else(|_| x.clone());
     let negative = diff.sub_assign(y);
     limb::cond_negate(diff.as_limbs_mut(), negative);
     diff
-}
-
-/// `x mod m` for any `m > 0`, by shift-and-subtract over every bit of `x`.
-fn rem(x: &Uint, m: &Uint) -> Uint {
-    let width = m.nlimbs() + 1;
-    let modulus = m.resize(width).unwrap_or_else(|_| m.clone());
-    let mut r = vec![0u64; width];
-    let mut reduced = vec![0u64; width];
-    for index in (0..64 * x.nlimbs()).rev() {
-        limb::shl1(&mut r);
-        if let Some(low) = r.first_mut() {
-            *low |= u64::from(x.bit(index).unwrap_u8());
-        }
-        reduced.copy_from_slice(&r);
-        let borrow = limb::sub_assign(&mut reduced, modulus.as_limbs());
-        limb::cond_assign(&mut r, &reduced, limb::choice(1 ^ borrow));
-    }
-    reduced.zeroize();
-    Uint::from_limbs(r)
-        .resize(m.nlimbs())
-        .unwrap_or_else(|_| Uint::zero(m.nlimbs()))
 }
 
 /// Trailing zero bits of `words`.
