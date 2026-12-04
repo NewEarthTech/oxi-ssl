@@ -69,7 +69,8 @@ fn compare(oracle: &Oracle, algorithm: Algorithm, rng: &mut TestRng) -> usize {
     let (ikm, salt, info) = (rng.bytes(ikm_len), rng.bytes(salt_len), rng.bytes(info_len));
     let mut runs = 0;
 
-    let prk = hkdf::extract_dyn(algorithm, &salt, &ikm).expect("fixed-length hash");
+    let mut prk = vec![0u8; hash_len];
+    hkdf::extract_dyn(algorithm, &salt, &ikm, &mut prk).expect("fixed-length hash");
     let expected = oracle_hkdf(
         oracle,
         algorithm,

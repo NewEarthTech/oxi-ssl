@@ -16,7 +16,7 @@
 //! # Ok::<(), oxi_ssl_hash::Error>(())
 //! ```
 
-use zeroize::Zeroize;
+use zeroize::Zeroizing;
 
 use crate::hkdf::with_digest;
 use crate::{Algorithm, Digest, Error, Hmac};
@@ -42,24 +42,23 @@ pub fn derive<D: Digest>(
     key: &mut [u8],
 ) -> Result<(), Error> {
     check(key.len() as u64, D::OUTPUT_LEN, iterations)?;
-    let keyed = Hmac::<D>::new(password);
+    let mut mac = Hmac::<D>::default();
+    mac.set_key(password);
+    let mut u = Zeroizing::new(D::ZEROED_OUTPUT);
+    let mut t = Zeroizing::new(D::ZEROED_OUTPUT);
     for (index, block) in (1..=u32::MAX).zip(key.chunks_mut(D::OUTPUT_LEN)) {
-        let mut mac = keyed.clone();
         mac.update(salt);
         mac.update(&index.to_be_bytes());
-        let mut u = mac.finalize();
-        let mut t = u;
+        mac.finalize_into(&mut u);
+        (*t).as_mut().copy_from_slice((*u).as_ref());
         for _ in 1..iterations {
-            let mut mac = keyed.clone();
-            mac.update(u.as_ref());
-            u = mac.finalize();
-            for (t_byte, u_byte) in t.as_mut().iter_mut().zip(u.as_ref()) {
+            mac.update((*u).as_ref());
+            mac.finalize_into(&mut u);
+            for (t_byte, u_byte) in (*t).as_mut().iter_mut().zip((*u).as_ref()) {
                 *t_byte ^= u_byte;
             }
         }
-        block.copy_from_slice(&t.as_ref()[..block.len()]);
-        u.as_mut().zeroize();
-        t.as_mut().zeroize();
+        block.copy_from_slice(&(*t).as_ref()[..block.len()]);
     }
     Ok(())
 }
@@ -101,11 +100,14 @@ mod tests {
     /// RFC 8018 §5.2 written out with a fresh HMAC per call.
     fn spec<D: Digest>(password: &[u8], salt: &[u8], iterations: u32, len: usize) -> Vec<u8> {
         let prf = |data: &[&[u8]]| {
-            let mut mac = Hmac::<D>::new(password);
+            let mut mac = Hmac::<D>::default();
+            mac.set_key(password);
             for part in data {
                 mac.update(part);
             }
-            mac.finalize().as_ref().to_vec()
+            let mut out = D::ZEROED_OUTPUT;
+            mac.finalize_into(&mut out);
+            out.as_ref().to_vec()
         };
         let mut key = Vec::new();
         let mut index = 1u32;

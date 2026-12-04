@@ -63,7 +63,11 @@ fn digest(algorithm: Algorithm, message: &[u8]) -> Vec<u8> {
     }
     let mut hasher = Hasher::new(algorithm);
     hasher.update(message);
-    hasher.finalize()
+    let mut out = vec![0u8; algorithm.output_len()];
+    hasher
+        .finalize_into(&mut out)
+        .unwrap_or_else(|err| panic!("{}: {err}", algorithm.name()));
+    out
 }
 
 /// The value without leading zero bytes, for comparing integers.

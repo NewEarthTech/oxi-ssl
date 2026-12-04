@@ -21,10 +21,9 @@
 //! # Ok::<(), oxi_ssl_hash::Error>(())
 //! ```
 
-use alloc::vec::Vec;
+use zeroize::Zeroizing;
 
-use zeroize::Zeroize;
-
+use crate::algorithm::output_mut;
 use crate::{Algorithm, Digest, Error, Hmac};
 
 /// Run `$body` with `$d` bound to the [`Digest`] type of `$algorithm`, or
@@ -59,14 +58,16 @@ pub const fn max_output_len<D: Digest>() -> usize {
     255 * D::OUTPUT_LEN
 }
 
-/// HKDF-Extract (RFC 5869 §2.2): the pseudorandom key `HMAC(salt, ikm)`.
+/// HKDF-Extract (RFC 5869 §2.2): writes the pseudorandom key
+/// `HMAC(salt, ikm)` into `prk`.
 ///
 /// An empty salt is the RFC's "not provided": HMAC pads a short key with
 /// zeros, so it equals a salt of `D::OUTPUT_LEN` zero bytes.
-pub fn extract<D: Digest>(salt: &[u8], ikm: &[u8]) -> D::Output {
-    let mut mac = Hmac::<D>::new(salt);
+pub fn extract<D: Digest>(salt: &[u8], ikm: &[u8], prk: &mut D::Output) {
+    let mut mac = Hmac::<D>::default();
+    mac.set_key(salt);
     mac.update(ikm);
-    mac.finalize()
+    mac.finalize_into(prk);
 }
 
 /// HKDF-Expand (RFC 5869 §2.3): fill `okm` from the pseudorandom key `prk`
@@ -80,25 +81,19 @@ pub fn expand<D: Digest>(prk: &[u8], info: &[u8], okm: &mut [u8]) -> Result<(), 
     if okm.len() > max_output_len::<D>() {
         return Err(Error::OutputTooLong);
     }
-    let keyed = Hmac::<D>::new(prk);
-    let mut previous: Option<D::Output> = None;
+    let mut mac = Hmac::<D>::default();
+    mac.set_key(prk);
+    let mut t = Zeroizing::new(D::ZEROED_OUTPUT);
     // T(i) = HMAC(PRK, T(i - 1) | info | i), with T(0) empty. The length
     // check above keeps the block count within the 255 counters.
     for (counter, block) in (1..=u8::MAX).zip(okm.chunks_mut(D::OUTPUT_LEN)) {
-        let mut mac = keyed.clone();
-        if let Some(t) = &previous {
-            mac.update(t.as_ref());
+        if counter > 1 {
+            mac.update((*t).as_ref());
         }
         mac.update(info);
         mac.update(&[counter]);
-        let t = mac.finalize();
-        block.copy_from_slice(&t.as_ref()[..block.len()]);
-        if let Some(mut old) = previous.replace(t) {
-            old.as_mut().zeroize();
-        }
-    }
-    if let Some(mut last) = previous {
-        last.as_mut().zeroize();
+        mac.finalize_into(&mut t);
+        block.copy_from_slice(&(*t).as_ref()[..block.len()]);
     }
     Ok(())
 }
@@ -117,27 +112,29 @@ pub fn derive<D: Digest>(
     if okm.len() > max_output_len::<D>() {
         return Err(Error::OutputTooLong);
     }
-    let mut prk = extract::<D>(salt, ikm);
-    let expanded = expand::<D>(prk.as_ref(), info, okm);
-    prk.as_mut().zeroize();
-    expanded
+    let mut prk = Zeroizing::new(D::ZEROED_OUTPUT);
+    extract::<D>(salt, ikm, &mut prk);
+    expand::<D>((*prk).as_ref(), info, okm)
 }
 
-/// [`extract`] with the hash chosen at run time. The caller should zeroize
-/// the returned key when done with it.
+/// [`extract`] with the hash chosen at run time, into `prk`, which must be
+/// [`Algorithm::output_len`] bytes long.
 ///
 /// # Errors
 ///
-/// [`Error::NotFixedLength`] for SHAKE128 and SHAKE256.
-pub fn extract_dyn(algorithm: Algorithm, salt: &[u8], ikm: &[u8]) -> Result<Vec<u8>, Error> {
-    with_digest!(algorithm, D => Ok(extract_to_vec::<D>(salt, ikm)))
-}
-
-fn extract_to_vec<D: Digest>(salt: &[u8], ikm: &[u8]) -> Vec<u8> {
-    let mut prk = extract::<D>(salt, ikm);
-    let copy = prk.as_ref().to_vec();
-    prk.as_mut().zeroize();
-    copy
+/// [`Error::NotFixedLength`] for SHAKE128 and SHAKE256, and
+/// [`Error::WrongOutputLength`] if `prk` is not the hash's length; `prk` is
+/// then unchanged.
+pub fn extract_dyn(
+    algorithm: Algorithm,
+    salt: &[u8],
+    ikm: &[u8],
+    prk: &mut [u8],
+) -> Result<(), Error> {
+    with_digest!(algorithm, D => {
+        extract::<D>(salt, ikm, output_mut::<D>(prk)?);
+        Ok(())
+    })
 }
 
 /// [`expand`] with the hash chosen at run time.
@@ -174,9 +171,16 @@ pub fn derive_dyn(
 #[cfg(test)]
 mod tests {
     use alloc::vec;
+    use alloc::vec::Vec;
 
     use super::{derive, derive_dyn, expand, extract, extract_dyn, max_output_len};
     use crate::{Algorithm, Digest, Error, Sha1, Sha256, Sha512};
+
+    fn prk<D: Digest>(salt: &[u8], ikm: &[u8]) -> Vec<u8> {
+        let mut prk = D::ZEROED_OUTPUT;
+        extract::<D>(salt, ikm, &mut prk);
+        prk.as_ref().to_vec()
+    }
 
     #[test]
     fn the_longest_output_is_255_hash_lengths() {
@@ -200,8 +204,8 @@ mod tests {
     #[test]
     fn an_empty_salt_is_a_salt_of_zeros() {
         assert_eq!(
-            extract::<Sha256>(&[], b"input key material"),
-            extract::<Sha256>(&[0; 32], b"input key material")
+            prk::<Sha256>(&[], b"input key material"),
+            prk::<Sha256>(&[0; 32], b"input key material")
         );
     }
 
@@ -223,10 +227,42 @@ mod tests {
         derive::<Sha512>(b"s", b"k", b"i", &mut generic).expect("allowed");
         derive_dyn(Algorithm::Sha512, b"s", b"k", b"i", &mut runtime).expect("allowed");
         assert_eq!(generic, runtime);
-        assert_eq!(
-            extract_dyn(Algorithm::Sha1, b"s", b"k").expect("SHA-1 is fixed length"),
-            extract::<Sha1>(b"s", b"k")
-        );
+        let mut runtime_prk = [0u8; 20];
+        extract_dyn(Algorithm::Sha1, b"s", b"k", &mut runtime_prk).expect("SHA-1 is fixed length");
+        assert_eq!(runtime_prk.as_slice(), prk::<Sha1>(b"s", b"k"));
+    }
+
+    #[test]
+    fn extract_dyn_refuses_a_key_buffer_of_the_wrong_length() {
+        for len in [0, 19, 21, 64] {
+            let mut prk = vec![7u8; len];
+            assert_eq!(
+                extract_dyn(Algorithm::Sha1, b"s", b"k", &mut prk),
+                Err(Error::WrongOutputLength),
+                "{len} bytes"
+            );
+            assert!(prk.iter().all(|&b| b == 7), "written on error");
+        }
+    }
+
+    /// RFC 5869 Appendix A.2: 80 bytes of input, salt, and info, and 82
+    /// bytes of output, three blocks chained through T(1) and T(2).
+    #[test]
+    fn three_chained_blocks_match_rfc_5869_test_case_2() {
+        let ikm: Vec<u8> = (0x00..=0x4f).collect();
+        let salt: Vec<u8> = (0x60..=0xaf).collect();
+        let info: Vec<u8> = (0xb0..=0xff).collect();
+        let mut okm = [0u8; 82];
+        derive::<Sha256>(&salt, &ikm, &info, &mut okm).expect("82 bytes is allowed");
+        let expected = [
+            0xb1, 0x1e, 0x39, 0x8d, 0xc8, 0x03, 0x27, 0xa1, 0xc8, 0xe7, 0xf7, 0x8c, 0x59, 0x6a,
+            0x49, 0x34, 0x4f, 0x01, 0x2e, 0xda, 0x2d, 0x4e, 0xfa, 0xd8, 0xa0, 0x50, 0xcc, 0x4c,
+            0x19, 0xaf, 0xa9, 0x7c, 0x59, 0x04, 0x5a, 0x99, 0xca, 0xc7, 0x82, 0x72, 0x71, 0xcb,
+            0x41, 0xc6, 0x5e, 0x59, 0x0e, 0x09, 0xda, 0x32, 0x75, 0x60, 0x0c, 0x2f, 0x09, 0xb8,
+            0x36, 0x77, 0x93, 0xa9, 0xac, 0xa3, 0xdb, 0x71, 0xcc, 0x30, 0xc5, 0x81, 0x79, 0xec,
+            0x3e, 0x87, 0xc1, 0x4c, 0x01, 0xd5, 0xc1, 0xf3, 0x43, 0x4f, 0x1d, 0x87,
+        ];
+        assert_eq!(okm, expected);
     }
 
     #[test]
@@ -238,7 +274,7 @@ mod tests {
                 Err(Error::NotFixedLength)
             );
             assert_eq!(
-                extract_dyn(algorithm, b"s", b"k"),
+                extract_dyn(algorithm, b"s", b"k", &mut okm),
                 Err(Error::NotFixedLength)
             );
         }

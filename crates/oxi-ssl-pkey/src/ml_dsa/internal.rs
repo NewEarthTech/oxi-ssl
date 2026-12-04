@@ -28,7 +28,7 @@ fn shake256(pieces: &[&[u8]], out: &mut [u8]) {
     for piece in pieces {
         xof.update(piece);
     }
-    xof.finalize_xof().read(out);
+    xof.reader().read(out);
 }
 
 /// out = NTT^−1(â ∘ b̂), for â and b̂ that are NTT outputs (|·| < 9q).
@@ -147,7 +147,7 @@ impl<const K: usize, const L: usize> Public<K, L> {
         for piece in pieces {
             xof.update(piece);
         }
-        xof.finalize_xof().read(&mut mu);
+        xof.reader().read(&mut mu);
         mu
     }
 
@@ -210,7 +210,7 @@ impl<const K: usize, const L: usize> Public<K, L> {
         }
         let mut buffer = [0u8; 64];
         let computed = &mut buffer[..spec.ctilde_len];
-        hasher.finalize_xof().read(computed);
+        hasher.reader().read(computed);
         // Line 13, second condition: c̃ = c̃′.
         computed == ctilde
     }
@@ -298,7 +298,7 @@ impl<const K: usize, const L: usize> Private<K, L> {
         let mut xof = Shake256::default();
         xof.update(xi);
         xof.update(&[K as u8, L as u8]);
-        let mut reader = xof.finalize_xof();
+        let mut reader = xof.reader();
         let mut rho = [0u8; 32];
         let mut rho_prime = Zeroizing::new([0u8; 64]);
         let mut key = Zeroizing::new([0u8; 32]);
@@ -482,7 +482,7 @@ impl<const K: usize, const L: usize> Private<K, L> {
             absorb_w1(&mut hasher, scratch, gamma2.w1_bits());
         }
         let ctilde = &mut ctilde[..spec.ctilde_len];
-        hasher.finalize_xof().read(ctilde);
+        hasher.reader().read(ctilde);
         // Lines 16 and 17: c ← SampleInBall(c̃), then NTT(c).
         sample_in_ball(ctilde, spec.tau, c_hat);
         ntt(c_hat);

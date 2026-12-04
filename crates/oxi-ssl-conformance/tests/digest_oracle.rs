@@ -199,23 +199,32 @@ fn for_each_listed(
 fn digest(algorithm: Algorithm, message: &[u8]) -> Vec<u8> {
     let mut hasher = Hasher::new(algorithm);
     hasher.update(message);
-    hasher.finalize()
+    let mut out = vec![0u8; algorithm.output_len()];
+    hasher
+        .finalize_into(&mut out)
+        .unwrap_or_else(|err| panic!("{}: {err}", algorithm.name()));
+    out
 }
 
 fn xof(algorithm: Algorithm, message: &[u8], len: usize) -> Vec<u8> {
     let mut hasher = Hasher::new(algorithm);
     hasher.update(message);
+    let mut out = vec![0u8; len];
     hasher
-        .finalize_xof(len)
-        .unwrap_or_else(|err| panic!("{}: {err}", algorithm.name()))
+        .finalize_xof_into(&mut out)
+        .unwrap_or_else(|err| panic!("{}: {err}", algorithm.name()));
+    out
 }
 
 /// The full HMAC tag over the digest `algorithm` names.
 fn hmac(algorithm: Algorithm, key: &[u8], message: &[u8]) -> Vec<u8> {
     fn tag<D: Digest>(key: &[u8], message: &[u8]) -> Vec<u8> {
-        let mut mac = Hmac::<D>::new(key);
+        let mut mac = Hmac::<D>::default();
+        mac.set_key(key);
         mac.update(message);
-        mac.finalize().as_ref().to_vec()
+        let mut tag = D::ZEROED_OUTPUT;
+        mac.finalize_into(&mut tag);
+        tag.as_ref().to_vec()
     }
     match algorithm {
         Algorithm::Sha1 => tag::<Sha1>(key, message),
