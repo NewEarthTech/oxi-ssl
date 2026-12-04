@@ -87,7 +87,7 @@ A session claims a unit here before it starts and marks the unit done with its v
 | M2 test vectors | `pqc-slice-pqc-vectors` | in progress |
 | M2 and M5 oracle survey and fixtures | `pqc-slice-oracle` | done: fixtures regenerate byte for byte from 4.1.1 |
 | M3 DER and PEM | `pqc-slice-der-pem` | in progress |
-| M4 AES and CTR-DRBG | `pqc-slice-aes-drbg` | in progress |
+| M4 AES and CTR-DRBG | `pqc-slice-aes-drbg` | merged: FIPS 197, ACVP AES-ECB and CTR-DRBG, 592 blocks per oracle; independent review pending |
 | M5 option parser, `help`, `version` | `pqc-slice` | done |
 | M6 X25519, X448, Ed25519, Ed448 | `pqc-slice-curves` | in progress |
 | M6 ECDH and ECDSA over P-256, P-384, P-521 | `pqc-slice-nist-ec` | in progress |
