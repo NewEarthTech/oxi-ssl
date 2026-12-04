@@ -139,26 +139,29 @@ impl SigningKey {
 
     /// Derives the scalar and the prefix from the seed in `secret`, in
     /// place (RFC 8032, section 5.1.5), and the public key from the scalar.
-    /// The hash of the seed and its clamped low half are zeroized.
+    /// The hash of the seed and its clamped low half are zeroized, and the
+    /// stack the derivation used is zeroed.
     fn expand(mut secret: Box<Secret>) -> Self {
-        let mut h = Sha512::digest(&secret.seed);
-        let mut clamped = [0u8; 32];
-        clamped.copy_from_slice(&h[..32]);
-        secret.prefix.copy_from_slice(&h[32..]);
-        h.zeroize();
-        clamped[0] &= 248;
-        clamped[31] &= 127;
-        clamped[31] |= 64;
-        secret.scalar.assign_bytes_mod_order(&clamped);
-        clamped.zeroize();
-        let public = BASE.mul(&secret.scalar);
-        Self {
-            secret,
-            verifying_key: VerifyingKey {
-                bytes: public.encode(),
-                point: public.to_point(),
-            },
-        }
+        crate::curve25519::wiping_stack(move || {
+            let mut h = Sha512::digest(&secret.seed);
+            let mut clamped = [0u8; 32];
+            clamped.copy_from_slice(&h[..32]);
+            secret.prefix.copy_from_slice(&h[32..]);
+            h.zeroize();
+            clamped[0] &= 248;
+            clamped[31] &= 127;
+            clamped[31] |= 64;
+            secret.scalar.assign_bytes_mod_order(&clamped);
+            clamped.zeroize();
+            let public = BASE.mul(&secret.scalar);
+            Self {
+                secret,
+                verifying_key: VerifyingKey {
+                    bytes: public.encode(),
+                    point: public.to_point(),
+                },
+            }
+        })
     }
 
     /// The 32-byte seed.
@@ -200,22 +203,25 @@ impl SigningKey {
     }
 
     /// RFC 8032, section 5.1.6. The nonce r lives in a [`Scalar`], which
-    /// zeroizes on drop, and the hash it comes from is zeroized.
+    /// zeroizes on drop, the hash it comes from is zeroized, and the stack
+    /// signing used is zeroed.
     fn sign_with(&self, dom: Option<Dom<'_>>, msg: &[u8]) -> [u8; 64] {
-        let mut hash = hasher(dom);
-        hash.update(&self.secret.prefix);
-        hash.update(msg);
-        let mut digest = hash.finalize();
-        let mut r = Scalar::ZERO;
-        r.assign_bytes_mod_order_wide(&digest);
-        digest.zeroize();
-        let r_bytes = BASE.mul(&r).encode();
-        let k = challenge(dom, &r_bytes, &self.verifying_key.bytes, msg);
-        let s = k.mul_add(&self.secret.scalar, &r);
-        let mut signature = [0u8; 64];
-        signature[..32].copy_from_slice(&r_bytes);
-        signature[32..].copy_from_slice(&s.to_bytes());
-        signature
+        crate::curve25519::wiping_stack(|| {
+            let mut hash = hasher(dom);
+            hash.update(&self.secret.prefix);
+            hash.update(msg);
+            let mut digest = hash.finalize();
+            let mut r = Scalar::ZERO;
+            r.assign_bytes_mod_order_wide(&digest);
+            digest.zeroize();
+            let r_bytes = BASE.mul(&r).encode();
+            let k = challenge(dom, &r_bytes, &self.verifying_key.bytes, msg);
+            let s = k.mul_add(&self.secret.scalar, &r);
+            let mut signature = [0u8; 64];
+            signature[..32].copy_from_slice(&r_bytes);
+            signature[32..].copy_from_slice(&s.to_bytes());
+            signature
+        })
     }
 }
 

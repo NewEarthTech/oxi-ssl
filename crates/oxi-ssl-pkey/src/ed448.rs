@@ -142,31 +142,34 @@ impl SigningKey {
 
     /// Derives the scalar and the prefix from the seed in `secret`, in
     /// place (RFC 8032, section 5.2.5), and the public key from the scalar.
-    /// SHAKE256 writes the prefix straight into `secret`, and the clamped
-    /// low half of its output is zeroized.
+    /// SHAKE256 writes the prefix straight into `secret`, the clamped low
+    /// half of its output is zeroized, and the stack the derivation used is
+    /// zeroed.
     fn expand(mut secret: Box<Secret>) -> Self {
-        let mut hash = Shake256::default();
-        hash.update(&secret.seed);
-        let mut reader = hash.finalize_xof();
-        // Clamping clears the low two bits, sets bit 447, and clears the
-        // 57th byte, which leaves a 56-byte integer: the 57th byte is read
-        // past and dropped.
-        let mut clamped = [0u8; 56];
-        reader.read(&mut clamped);
-        reader.read(&mut [0u8; 1]);
-        reader.read(&mut secret.prefix);
-        clamped[0] &= 252;
-        clamped[55] |= 128;
-        secret.scalar.assign_bytes_mod_order(&clamped);
-        clamped.zeroize();
-        let public = BASE.mul(&secret.scalar);
-        Self {
-            secret,
-            verifying_key: VerifyingKey {
-                bytes: public.encode(),
-                point: public.to_point(),
-            },
-        }
+        crate::curve448::wiping_stack(move || {
+            let mut hash = Shake256::default();
+            hash.update(&secret.seed);
+            let mut reader = hash.finalize_xof();
+            // Clamping clears the low two bits, sets bit 447, and clears the
+            // 57th byte, which leaves a 56-byte integer: the 57th byte is read
+            // past and dropped.
+            let mut clamped = [0u8; 56];
+            reader.read(&mut clamped);
+            reader.read(&mut [0u8; 1]);
+            reader.read(&mut secret.prefix);
+            clamped[0] &= 252;
+            clamped[55] |= 128;
+            secret.scalar.assign_bytes_mod_order(&clamped);
+            clamped.zeroize();
+            let public = BASE.mul(&secret.scalar);
+            Self {
+                secret,
+                verifying_key: VerifyingKey {
+                    bytes: public.encode(),
+                    point: public.to_point(),
+                },
+            }
+        })
     }
 
     /// The 57-byte seed.
@@ -214,23 +217,26 @@ impl SigningKey {
     }
 
     /// RFC 8032, section 5.2.6. The nonce r lives in a [`Scalar`], which
-    /// zeroizes on drop, and the hash it comes from is zeroized.
+    /// zeroizes on drop, the hash it comes from is zeroized, and the stack
+    /// signing used is zeroed.
     fn sign_with(&self, dom: Dom<'_>, msg: &[u8]) -> [u8; 114] {
-        let mut hash = hasher(dom);
-        hash.update(&self.secret.prefix);
-        hash.update(msg);
-        let mut digest = [0u8; 114];
-        hash.finalize_xof().read(&mut digest);
-        let mut r = Scalar::ZERO;
-        r.assign_bytes_mod_order_wide(&digest);
-        digest.zeroize();
-        let r_bytes = BASE.mul(&r).encode();
-        let k = challenge(dom, &r_bytes, &self.verifying_key.bytes, msg);
-        let s = k.mul_add(&self.secret.scalar, &r);
-        let mut signature = [0u8; 114];
-        signature[..57].copy_from_slice(&r_bytes);
-        signature[57..113].copy_from_slice(&s.to_bytes());
-        signature
+        crate::curve448::wiping_stack(|| {
+            let mut hash = hasher(dom);
+            hash.update(&self.secret.prefix);
+            hash.update(msg);
+            let mut digest = [0u8; 114];
+            hash.finalize_xof().read(&mut digest);
+            let mut r = Scalar::ZERO;
+            r.assign_bytes_mod_order_wide(&digest);
+            digest.zeroize();
+            let r_bytes = BASE.mul(&r).encode();
+            let k = challenge(dom, &r_bytes, &self.verifying_key.bytes, msg);
+            let s = k.mul_add(&self.secret.scalar, &r);
+            let mut signature = [0u8; 114];
+            signature[..57].copy_from_slice(&r_bytes);
+            signature[57..113].copy_from_slice(&s.to_bytes());
+            signature
+        })
     }
 }
 

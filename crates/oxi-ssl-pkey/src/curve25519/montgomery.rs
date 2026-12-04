@@ -12,8 +12,13 @@ const A24: u32 = 121_665;
 /// Multiplies the point with u-coordinate `u` by the clamped `scalar` with
 /// the Montgomery ladder, and writes the u-coordinate of the result to
 /// `out`. Every working value lives in one [`Ladder`], zeroized when the
-/// ladder ends, and the result goes straight to `out`.
+/// ladder ends, the result goes straight to `out`, and the stack the ladder
+/// used is zeroed.
 pub(crate) fn x25519(scalar: &[u8; 32], u: &[u8; 32], out: &mut [u8; 32]) {
+    super::wiping_stack(|| ladder(scalar, u, out));
+}
+
+fn ladder(scalar: &[u8; 32], u: &[u8; 32], out: &mut [u8; 32]) {
     let mut s = Ladder {
         k: *scalar,
         x1: Fe::from_bytes(u),
