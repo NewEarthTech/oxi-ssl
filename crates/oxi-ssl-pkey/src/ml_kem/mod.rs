@@ -234,7 +234,9 @@ pub struct EncapsulationKey {
     bytes: Box<[u8]>,
     /// The k polynomials of t̂, in NTT form.
     t_hat: Box<[Poly]>,
-    rho: [u8; 32],
+    /// The k × k matrix Â from ρ, in NTT form, which FIPS 203 section 3.3
+    /// lets the key keep.
+    a_hat: Box<[Poly]>,
     /// H(ek).
     h: [u8; 32],
 }
@@ -272,16 +274,17 @@ impl EncapsulationKey {
         if reencoded != t_bytes {
             return Err(Error::KeyModulus);
         }
-        Ok(Self::new(set, bytes.into(), t_hat, *rho))
+        let a_hat = with_rank!(set, K => kpke::sample_matrix::<K>(rho));
+        Ok(Self::new(set, bytes.into(), t_hat, a_hat))
     }
 
-    fn new(set: ParameterSet, bytes: Box<[u8]>, t_hat: Box<[Poly]>, rho: [u8; 32]) -> Self {
+    fn new(set: ParameterSet, bytes: Box<[u8]>, t_hat: Box<[Poly]>, a_hat: Box<[Poly]>) -> Self {
         let h = kpke::h(&bytes);
         Self {
             set,
             bytes,
             t_hat,
-            rho,
+            a_hat,
             h,
         }
     }
@@ -321,7 +324,7 @@ impl EncapsulationKey {
 
     /// K-PKE.Encrypt (Algorithm 14) under this key.
     fn encrypt(&self, m: &[u8; 32], r: &[u8; 32], c: &mut [u8]) {
-        with_rank!(self.set, K => kpke::encrypt::<K>(&self.t_hat, &self.rho, m, r, c));
+        with_rank!(self.set, K => kpke::encrypt::<K>(&self.t_hat, &self.a_hat, m, r, c));
     }
 }
 
@@ -370,7 +373,7 @@ impl DecapsulationKey {
         kpke::encode12_into(&keys.t_hat, &mut ek);
         ek.extend_from_slice(&keys.rho);
         Self {
-            ek: EncapsulationKey::new(set, ek.into(), keys.t_hat, keys.rho),
+            ek: EncapsulationKey::new(set, ek.into(), keys.t_hat, keys.a_hat),
             s_hat: keys.s_hat,
             z,
             seed: Some(Zeroizing::new(*seed)),

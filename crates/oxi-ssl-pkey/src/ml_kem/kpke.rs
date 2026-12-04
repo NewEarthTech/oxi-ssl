@@ -66,23 +66,32 @@ fn sample_noise(eta: usize, seed: &[u8; 32], nonce: usize) -> Poly {
     Poly::sample_cbd(eta, prf)
 }
 
-/// Σ_j Â[i, j] ∘ v[j], row i of Â ∘ v, with Â[i, j] = SampleNTT(ρ ‖ j ‖ i)
-/// drawn as it is used. With `transpose` it is row i of Âᵀ ∘ v, whose entries
-/// are Â[j, i].
-fn matrix_row<const K: usize>(rho: &[u8; 32], i: usize, v: &[Poly; K], transpose: bool) -> Poly {
+/// The k × k matrix Â, Â[i, j] = SampleNTT(ρ ‖ j ‖ i) at index ik + j.
+/// Section 3.3 lets a key keep Â, which is public, rather than sample it
+/// again for each Encrypt.
+pub(super) fn sample_matrix<const K: usize>(rho: &[u8; 32]) -> Box<[Poly]> {
+    (0..K * K)
+        .map(|n| Poly::sample_ntt(rho, (n % K) as u8, (n / K) as u8))
+        .collect()
+}
+
+/// Σ_j Â[i, j] ∘ v[j], row i of Â ∘ v, for Â from [`sample_matrix`]. With
+/// `transpose` it is row i of Âᵀ ∘ v, whose entries are Â[j, i].
+fn matrix_row<const K: usize>(a_hat: &[Poly], i: usize, v: &[Poly; K], transpose: bool) -> Poly {
     let mut sum = Accumulator::new();
     for (j, vj) in v.iter().enumerate() {
         let (row, column) = if transpose { (j, i) } else { (i, j) };
-        sum.add_product(&Poly::sample_ntt(rho, column as u8, row as u8), vj);
+        sum.add_product(&a_hat[row * K + column], vj);
     }
     sum.reduce()
 }
 
-/// t̂ and ρ, the encryption key, and ŝ, the decryption key, from
+/// t̂ and ρ, the encryption key, Â from ρ, and ŝ, the decryption key, from
 /// K-PKE.KeyGen (Algorithm 13) before ByteEncode12.
 pub(super) struct KeyGenOutput {
     pub(super) t_hat: Box<[Poly]>,
     pub(super) rho: [u8; 32],
+    pub(super) a_hat: Box<[Poly]>,
     pub(super) s_hat: Box<[Poly]>,
 }
 
@@ -90,28 +99,30 @@ pub(super) struct KeyGenOutput {
 pub(super) fn key_gen<const K: usize>(d: &[u8; 32]) -> KeyGenOutput {
     let (rho, sigma) = g(&[d, &[K as u8]]);
     let eta1 = Rank::<K>::ETA1;
+    let a_hat = sample_matrix::<K>(&rho);
     let mut s_hat: [Poly; K] = core::array::from_fn(|i| sample_noise(eta1, &sigma, i));
     let mut e_hat: [Poly; K] = core::array::from_fn(|i| sample_noise(eta1, &sigma, K + i));
     for p in s_hat.iter_mut().chain(&mut e_hat) {
         p.ntt();
     }
-    let mut t_hat: [Poly; K] = core::array::from_fn(|i| matrix_row(&rho, i, &s_hat, false));
+    let mut t_hat: [Poly; K] = core::array::from_fn(|i| matrix_row(&a_hat, i, &s_hat, false));
     for (t, e) in t_hat.iter_mut().zip(&e_hat) {
         *t += e;
     }
     KeyGenOutput {
         t_hat: Box::new(t_hat),
         rho: *rho,
+        a_hat,
         s_hat: Box::new(s_hat),
     }
 }
 
 /// K-PKE.Encrypt (Algorithm 14), with the encryption key already decoded
-/// into the k polynomials of t̂ and ρ. Writes the ciphertext into `c`, which
-/// is `Rank::<K>::CIPHERTEXT_LEN` bytes.
+/// into the k polynomials of t̂ and expanded into Â. Writes the ciphertext
+/// into `c`, which is `Rank::<K>::CIPHERTEXT_LEN` bytes.
 pub(super) fn encrypt<const K: usize>(
     t_hat: &[Poly],
-    rho: &[u8; 32],
+    a_hat: &[Poly],
     m: &[u8; 32],
     r: &[u8; 32],
     c: &mut [u8],
@@ -130,7 +141,7 @@ pub(super) fn encrypt<const K: usize>(
     }
     let (c1, c2) = c.split_at_mut(32 * du * K);
     for (i, (e1, c1)) in e1.iter().zip(c1.chunks_exact_mut(32 * du)).enumerate() {
-        let mut u = matrix_row(rho, i, &y_hat, true);
+        let mut u = matrix_row(a_hat, i, &y_hat, true);
         u.inverse_ntt();
         u += e1;
         u.compress_encode(du, c1);
