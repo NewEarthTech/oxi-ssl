@@ -83,13 +83,13 @@ fn parse_release(version: &str) -> Option<(u32, u32, u32)> {
 
 /// Decode a hex string. Returns `None` on an odd length or a non-hex digit.
 pub fn hex(text: &str) -> Option<Vec<u8>> {
-    let digits = text.as_bytes();
-    if digits.len() % 2 != 0 {
+    let (pairs, odd) = text.as_bytes().as_chunks::<2>();
+    if !odd.is_empty() {
         return None;
     }
-    digits
-        .chunks_exact(2)
-        .map(|pair| Some(nibble(pair[0])? << 4 | nibble(pair[1])?))
+    pairs
+        .iter()
+        .map(|&[high, low]| Some(nibble(high)? << 4 | nibble(low)?))
         .collect()
 }
 
