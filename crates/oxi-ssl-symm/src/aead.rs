@@ -176,7 +176,7 @@ mod tests {
 
     use super::{Aead, TAG_SIZE, Tag};
     use crate::testing::TestRng;
-    use crate::{ChaCha20Poly1305, Error};
+    use crate::{Aes128Gcm, Aes192Gcm, Aes256Gcm, ChaCha20Poly1305, Error};
 
     fn open_inverts_seal<A: Aead>(aead: &A, rng: &mut TestRng) {
         for len in 0..=100 {
@@ -272,6 +272,42 @@ mod tests {
     fn chacha20_poly1305_rejects_nonces_of_the_wrong_length() {
         nonce_of_the_wrong_length_is_rejected(&chacha20_poly1305());
     }
+
+    macro_rules! gcm_tests {
+        ($module:ident, $gcm:ty, $key_len:literal) => {
+            mod $module {
+                use super::*;
+
+                fn gcm() -> $gcm {
+                    <$gcm>::new(&[0x24; $key_len])
+                }
+
+                #[test]
+                fn open_inverts_seal() {
+                    super::open_inverts_seal(&gcm(), &mut TestRng($key_len));
+                }
+
+                #[test]
+                fn fails_on_every_one_bit_change() {
+                    every_one_bit_change_fails(&gcm(), &mut TestRng($key_len + 1));
+                }
+
+                #[test]
+                fn open_rejects_input_shorter_than_a_tag() {
+                    super::open_rejects_input_shorter_than_a_tag(&gcm());
+                }
+
+                #[test]
+                fn rejects_nonces_of_the_wrong_length() {
+                    nonce_of_the_wrong_length_is_rejected(&gcm());
+                }
+            }
+        };
+    }
+
+    gcm_tests!(aes128_gcm, Aes128Gcm, 16);
+    gcm_tests!(aes192_gcm, Aes192Gcm, 24);
+    gcm_tests!(aes256_gcm, Aes256Gcm, 32);
 
     #[test]
     fn tags_compare_by_value() {

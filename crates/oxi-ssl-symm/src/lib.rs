@@ -28,8 +28,11 @@
 //!
 //! # AEADs
 //!
-//! [`ChaCha20Poly1305`] (RFC 8439) implements the [`Aead`] trait, which has
-//! the shape of the RFC 5116 interface.
+//! [`Aes128Gcm`], [`Aes192Gcm`], [`Aes256Gcm`] (NIST SP 800-38D), and
+//! [`ChaCha20Poly1305`] (RFC 8439) implement the [`Aead`] trait, which has
+//! the shape of the RFC 5116 interface. They are the record ciphers of the
+//! TLS 1.3 suites `TLS_AES_128_GCM_SHA256`, `TLS_AES_256_GCM_SHA384`, and
+//! `TLS_CHACHA20_POLY1305_SHA256`.
 //!
 //! ```
 //! use oxi_ssl_symm::{Aead, ChaCha20Poly1305};
@@ -46,8 +49,10 @@
 //! # Constant time
 //!
 //! Every cipher and MAC here runs in constant time: no branch, loop bound, or
-//! memory index depends on a key, a keystream, a MAC key, or plaintext. Tags
-//! are compared with `subtle`. Keys, keystream blocks, and MAC keys are
+//! memory index depends on a key, a keystream, a MAC key, or plaintext.
+//! GHASH builds its multiplication from integer multiplications on
+//! spaced-out bits instead of tables indexed by the hash key (see [`Ghash`]).
+//! Tags are compared with `subtle`. Keys, keystream blocks, and MAC keys are
 //! zeroized when dropped.
 
 #![cfg_attr(not(feature = "std"), no_std)]
@@ -58,14 +63,20 @@ extern crate alloc;
 
 mod aead;
 mod aes;
+mod block_cipher;
 mod chacha20;
 mod chacha20poly1305;
+mod gcm;
+mod ghash;
 mod poly1305;
 
 pub use aead::{Aead, TAG_SIZE, Tag};
 pub use aes::{Aes, Aes128, Aes192, Aes256, BLOCK_SIZE};
+pub use block_cipher::BlockCipher;
 pub use chacha20::{ChaCha20, chacha20_block};
 pub use chacha20poly1305::ChaCha20Poly1305;
+pub use gcm::{Aes128Gcm, Aes192Gcm, Aes256Gcm, AesGcm};
+pub use ghash::Ghash;
 pub use poly1305::Poly1305;
 
 /// An error from a symmetric cipher.
