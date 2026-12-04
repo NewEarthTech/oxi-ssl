@@ -199,6 +199,28 @@ for row in "${algs[@]}"; do
   esac
 done
 
+# --- HashSLH-DSA ---------------------------------------------------------
+# The command line has no HashSLH-DSA, so M' = 1 || len(ctx) || ctx ||
+# DER(OID) || PH(M) of FIPS 205 Algorithm 23 is built here, with the digest
+# `openssl dgst` computes, and signed as is with message-encoding:0: every
+# pre-hash function, on one fast set, with the context "oxi-ssl".
+d=keys/SLH-DSA-SHAKE-128f
+ctx=$(printf 'oxi-ssl' | od -An -tx1 | tr -d ' \n')
+# dgst name, last arc of the OID under 2.16.840.1.101.3.4.2, XOF length
+prehash=(
+  "sha256 01" "sha384 02" "sha512 03" "sha224 04" "sha512-224 05" "sha512-256 06"
+  "sha3-224 07" "sha3-256 08" "sha3-384 09" "sha3-512 0a" "shake128 0b 32" "shake256 0c 64"
+)
+for row in "${prehash[@]}"; do
+  read -r g arc xoflen <<< "$row"
+  dgst=(dgst "-$g" -binary)
+  if [ -n "$xoflen" ]; then dgst=(dgst "-$g" -xoflen "$xoflen" -binary); fi
+  ph=$(o "${dgst[@]}" inputs/msg.txt | od -An -tx1 | tr -d ' \n')
+  binfile "$d/prehash-$g.bin" "0107${ctx}06096086480165030402${arc}${ph}"
+  log "$d/prehash-$g.bin" "01 07 'oxi-ssl' 06 09 60 86 48 01 65 03 04 02 $arc, then the output of: openssl ${dgst[*]} inputs/msg.txt"
+  made "$d/sig-prehash-$g.bin" pkeyutl -sign -inkey "$d/priv.pem" -in "$d/prehash-$g.bin" -pkeyopt deterministic:1 -pkeyopt message-encoding:0 -out "$d/sig-prehash-$g.bin"
+done
+
 # --- Private key format controls ----------------------------------------
 mkdir -p formats
 s32=$(hexseq 0 32)
