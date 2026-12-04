@@ -218,10 +218,11 @@ impl RsaPrivateKey {
     /// as [`F4`](super::F4)).
     ///
     /// Each prime is FIPS 186-5 Appendix A.1.3's, with its top two bits set
-    /// and `gcd(p - 1, e) = 1`, and `|p - q| > 2^(nlen / 2 - 100)`. Like
-    /// OpenSSL, the key follows Appendix A.1.6 when `bits >= 2048` and `e >=
-    /// 65537`: an odd `bits` is rounded down, both primes have `nlen / 2`
-    /// bits, and `d` is reduced modulo `lcm(p - 1, q - 1)`. Otherwise the
+    /// and `gcd(p - 1, e) = 1`, and `|p - q| > 2^(nlen / 2 - 100)`. The
+    /// size and `d` follow OpenSSL, which takes its FIPS 186-5 path when
+    /// `bits >= 2048` and `e >= 65537`: an odd `bits` is rounded down, both
+    /// primes have `nlen / 2` bits, and `d` is reduced modulo
+    /// `lcm(p - 1, q - 1)`. Otherwise the
     /// key has exactly `bits` bits, with `p` one bit longer than `q` when
     /// `bits` is odd, and `d` is reduced modulo `(p - 1)(q - 1)`. Either way
     /// `p > q` and `d > 2^(nlen / 2)`.

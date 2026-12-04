@@ -2,10 +2,12 @@
 //! keys only.
 //!
 //! [`RsaPrivateKey::generate`] makes primes by FIPS 186-5 Appendix A.1.3 and
-//! derives `d` the way OpenSSL does: modulo `lcm(p - 1, q - 1)` when the key
-//! has at least 2048 bits and `e >= 65537` (FIPS 186-5 Appendix A.1.6,
-//! which then also rounds an odd size down), and modulo
-//! `(p - 1)(q - 1)` otherwise.
+//! sizes the key and derives `d` the way OpenSSL does: when the key has at
+//! least 2048 bits and `e >= 65537`, OpenSSL takes its FIPS 186-5 path,
+//! which rounds an odd size down and reduces `d` modulo
+//! `lcm(p - 1, q - 1)`; otherwise `d` is reduced modulo `(p - 1)(q - 1)`.
+//! OpenSSL's FIPS path makes its primes by Appendix A.1.6 instead, so the
+//! keys match its in shape but not in how their primes were found.
 //!
 //! The private operation runs in time that depends on the key's size only:
 //! it blinds its input with a fresh random `r^e`, exponentiates modulo `p`
