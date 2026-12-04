@@ -12,7 +12,8 @@ const OPAD: u8 = 0x5c;
 ///
 /// `new` absorbs the key into an inner state, `H(K0 ^ ipad)`, and an outer
 /// state, `H(K0 ^ opad)`, so the key itself is not kept. Both states zeroize
-/// on drop.
+/// on drop. A clone starts another message under the same key without
+/// absorbing the key again, as HKDF and PBKDF2 do for every block.
 ///
 /// # Examples
 ///
@@ -24,6 +25,7 @@ const OPAD: u8 = 0x5c;
 /// let tag = mac.finalize();
 /// assert_eq!(tag[..4], [0xf7, 0xbc, 0x83, 0xf4]);
 /// ```
+#[derive(Clone)]
 pub struct Hmac<D: Digest> {
     inner: D,
     outer: D,
