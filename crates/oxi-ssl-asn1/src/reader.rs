@@ -1,10 +1,24 @@
+use core::fmt;
+
+use crate::primitive::Redacted;
 use crate::{Class, Error, Primitive, Tag};
 
 /// One element read without interpreting its contents.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+///
+/// The contents may be a private key, so `Debug` prints only their length.
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Element<'a> {
     tag: Tag,
     contents: &'a [u8],
+}
+
+impl fmt::Debug for Element<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Element")
+            .field("tag", &self.tag)
+            .field("contents", &Redacted(self.contents))
+            .finish()
+    }
 }
 
 impl<'a> Element<'a> {
@@ -42,10 +56,22 @@ impl<'a> Element<'a> {
 /// assert_eq!(oid, ObjectIdentifier::from_dotted("2.16.840.1.101.3.4.4.2"));
 /// # Ok::<(), oxi_ssl_asn1::Error>(())
 /// ```
-#[derive(Clone, Debug)]
+///
+/// The input may hold a private key, so `Debug` prints only how much of it
+/// is left.
+#[derive(Clone)]
 pub struct Reader<'a> {
     input: &'a [u8],
     depth: usize,
+}
+
+impl fmt::Debug for Reader<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Reader")
+            .field("input", &Redacted(self.input))
+            .field("depth", &self.depth)
+            .finish()
+    }
 }
 
 impl<'a> Reader<'a> {
@@ -256,7 +282,7 @@ pub(crate) fn split_element(input: &[u8]) -> Result<(Tag, &[u8], &[u8]), Error> 
     Ok((tag, contents, rest))
 }
 
-fn parse_tag(input: &[u8]) -> Result<(Tag, &[u8]), Error> {
+pub(crate) fn parse_tag(input: &[u8]) -> Result<(Tag, &[u8]), Error> {
     let (&first, mut rest) = input.split_first().ok_or(Error::Truncated)?;
     let class = match first >> 6 {
         0 => Class::Universal,
@@ -316,15 +342,18 @@ fn parse_length(input: &[u8]) -> Result<(usize, &[u8]), Error> {
     Ok((len, rest))
 }
 
-/// Rejects the reserved UNIVERSAL 0 and a universal tag whose form DER fixes
-/// the other way (X.690 8.2 to 8.23 and 10.2).
-fn check_form(tag: Tag) -> Result<(), Error> {
+/// Rejects the reserved UNIVERSAL 0 and 15 (X.680 Table 1) and a universal
+/// tag whose form DER fixes the other way (X.690 8.2 to 8.26 and 10.2): the
+/// string types, ObjectDescriptor (7) among them, are primitive in DER, and
+/// the time types (14, 31 to 34) and the internationalized identifiers (35,
+/// 36) are primitive in every encoding.
+pub(crate) fn check_form(tag: Tag) -> Result<(), Error> {
     if tag.class() != Class::Universal {
         return Ok(());
     }
     let constructed = match tag.number() {
-        0 => return Err(Error::InvalidTag),
-        1..=6 | 9 | 10 | 12 | 13 | 18..=28 | 30 => false,
+        0 | 15 => return Err(Error::InvalidTag),
+        1..=7 | 9 | 10 | 12..=14 | 18..=28 | 30..=36 => false,
         8 | 11 | 16 | 17 | 29 => true,
         _ => return Ok(()),
     };
