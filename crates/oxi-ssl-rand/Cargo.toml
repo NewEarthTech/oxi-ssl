@@ -9,7 +9,11 @@ repository.workspace = true
 
 [features]
 default = ["std"]
-std = []
+std = ["oxi-ssl-symm/std"]
+
+[dependencies]
+oxi-ssl-symm = { path = "../oxi-ssl-symm", default-features = false }
+zeroize.workspace = true
 
 [lints]
 workspace = true
