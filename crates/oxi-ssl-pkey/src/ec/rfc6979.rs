@@ -8,7 +8,7 @@ use oxi_ssl_hash::{
 use zeroize::{Zeroize, Zeroizing};
 
 use super::Error;
-use super::curves::Params;
+use super::curves::{Params, Scalar};
 use super::ecdsa::{Signature, bits2int, digest_scalar, sign_with};
 use super::keys::MAX_LEN;
 use super::secret::SecretScalar;
@@ -87,8 +87,20 @@ impl<D: Digest> Generator<D> {
         mac.update(self.v.as_ref());
         self.v = mac.finalize();
     }
+}
 
-    /// Step h.2: fills `t` with successive values of V.
+/// Where step h draws its nonce candidates: the generator, or a script in a
+/// test that reaches the rejections no published vector does.
+trait Candidates {
+    /// Step h.2: fills `t` with the next candidate's bytes.
+    fn fill(&mut self, t: &mut [u8]);
+
+    /// Step h.3, after a rejected candidate.
+    fn reseed(&mut self);
+}
+
+impl<D: Digest> Candidates for Generator<D> {
+    /// Fills `t` with successive values of V.
     fn fill(&mut self, t: &mut [u8]) {
         for chunk in t.chunks_mut(D::OUTPUT_LEN) {
             self.update_v();
@@ -96,8 +108,7 @@ impl<D: Digest> Generator<D> {
         }
     }
 
-    /// Step h.3 after a rejected candidate: `K = HMAC_K(V || 0x00)` and
-    /// `V = HMAC_K(V)`.
+    /// `K = HMAC_K(V || 0x00)` and `V = HMAC_K(V)`.
     fn reseed(&mut self) {
         self.update_k(&[&[0x00]]);
         self.update_v();
@@ -125,29 +136,43 @@ fn sign_with_hash<C: Params<N>, const N: usize, D: Digest>(
     let mut generator = Generator::<D>::new(&x[..len], &h1[..len]);
     x.zeroize();
     h1.zeroize();
+    sign_with_candidates::<C, N>(d, &e, &mut generator)
+}
+
+/// Step h: signs `e` with the first candidate from `source` that is in
+/// `[1, n - 1]` and gives nonzero `r` and `s`, reseeding after each other one.
+fn sign_with_candidates<C: Params<N>, const N: usize>(
+    d: &SecretScalar<C, N>,
+    e: &Scalar<C, N>,
+    source: &mut impl Candidates,
+) -> Signature {
+    let len = C::CURVE.order_len();
     let mut t = Zeroizing::new([0u8; MAX_LEN]);
     let mut candidate = Zeroizing::new([0u8; MAX_LEN]);
     loop {
         // T needs qlen bits; bits2int reads only the leftmost qlen, so the
         // first order-length bytes of the RFC's whole-block T suffice.
-        generator.fill(&mut t[..len]);
+        source.fill(&mut t[..len]);
         bits2int::<C, N>(&t[..len], &mut candidate[..len]);
         let signature = SecretScalar::<C, N>::from_be_bytes(&candidate[..len])
-            .and_then(|k| sign_with::<C, N>(d, &e, &k));
+            .and_then(|k| sign_with::<C, N>(d, e, &k));
         if let Some(signature) = signature {
             return signature;
         }
-        generator.reseed();
+        source.reseed();
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use alloc::vec;
     use alloc::vec::Vec;
 
     use oxi_ssl_hash::Sha256;
 
-    use super::Generator;
+    use super::super::curves::P256;
+    use super::super::secret::SecretScalar;
+    use super::{Candidates, Generator, digest_scalar, sign_with_candidates};
 
     fn hex(text: &str) -> Vec<u8> {
         let digits: Vec<u8> = text.bytes().filter(|b| *b != b' ').collect();
@@ -193,5 +218,57 @@ mod tests {
         let mut short = [0u8; 21];
         generator.fill(&mut short);
         assert_eq!(short[..], hex("475E80E992140567FCC3A50DAB90FE84BCD7BB0363"));
+    }
+
+    /// Candidates in the order the script lists them, with every call
+    /// recorded.
+    struct Script {
+        candidates: Vec<Vec<u8>>,
+        calls: Vec<&'static str>,
+    }
+
+    impl Candidates for Script {
+        fn fill(&mut self, t: &mut [u8]) {
+            t.copy_from_slice(&self.candidates.remove(0));
+            self.calls.push("fill");
+        }
+
+        fn reseed(&mut self) {
+            self.calls.push("reseed");
+        }
+    }
+
+    /// Step h's rejections on P-256, which no published vector reaches:
+    /// k = n and k = 0 are out of range, and k = 0x22..22 gives s = 0 for
+    /// d = 0x11..11 and a digest of -r d mod n. A reseed follows each, and
+    /// k = 0x33..33 signs.
+    #[test]
+    fn rejected_candidates_are_reseeded_until_one_signs() {
+        let d = SecretScalar::<P256, 4>::from_be_bytes(&[0x11; 32]).unwrap();
+        let e = digest_scalar::<P256, 4>(&hex(
+            "f5abebdd21a45dac0ff130feca3ce0bfcc389bbc8ad123e7df25ca7851b12d48",
+        ));
+        let mut script = Script {
+            candidates: vec![
+                hex("ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551"),
+                vec![0x00; 32],
+                vec![0x22; 32],
+                vec![0x33; 32],
+            ],
+            calls: Vec::new(),
+        };
+        let signature = sign_with_candidates::<P256, 4>(&d, &e, &mut script);
+        assert_eq!(
+            signature.r(),
+            hex("51a7580833898ea1b183cbd7350a4099078c6ef1c1e18e970cd7683035f25e7d")
+        );
+        assert_eq!(
+            signature.s(),
+            hex("d3c44179e79fc5d88dce7d9d49cb8b709fb8ff8bc1613a690654f914f641107f")
+        );
+        assert_eq!(
+            script.calls,
+            ["fill", "reseed", "fill", "reseed", "fill", "reseed", "fill"]
+        );
     }
 }
