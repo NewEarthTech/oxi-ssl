@@ -7,6 +7,7 @@
 use std::io::{ErrorKind, Read};
 
 use oxi_ssl::pkcs::{KeyAlgorithm, PrivateKey, PrivateKeyInfo, PublicKey};
+use oxi_ssl::rand::SystemRng;
 use zeroize::Zeroizing;
 
 use super::codec::KeyCodecs;
@@ -39,7 +40,9 @@ impl KeySource<'_> {
     ///
     /// # Errors
     ///
-    /// When the file does not open or holds no private key it can read.
+    /// When the file does not open or holds no private key it can read. A
+    /// generator that fails while an ML-KEM key is checked counts as a key
+    /// it cannot read, as the oracle reports it.
     pub fn private_key(&self, codecs: &KeyCodecs, io: &mut Io<'_>) -> Result<PrivateKey, Reported> {
         let bytes = self.read(io)?;
         let key = match self.format {
@@ -150,7 +153,7 @@ pub fn read_secret(reader: &mut dyn Read, hint: usize) -> std::io::Result<Zeroiz
 fn private_from_der(der: &[u8], codecs: &KeyCodecs) -> Option<PrivateKey> {
     let info = PrivateKeyInfo::from_der(der).ok()?;
     let algorithm = KeyAlgorithm::from_oid(info.algorithm.oid())?;
-    PrivateKey::from_pkcs8_with(&info, &codecs.decode_options(algorithm)).ok()
+    PrivateKey::from_pkcs8_with(&info, &codecs.decode_options(algorithm), &mut SystemRng).ok()
 }
 
 fn private_from_pem(text: &[u8], codecs: &KeyCodecs) -> Option<PrivateKey> {
