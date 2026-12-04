@@ -7,11 +7,15 @@
 //! every reduction is the exact multiply and shift of [`reduce`], which needs
 //! no correction step, and Compress multiplies and shifts. SampleNTT alone
 //! branches, on SHAKE128 output that comes from the public seed ρ.
+//!
+//! A polynomial wipes its coefficients when it drops, and every operation
+//! works in place, so a secret polynomial is never copied or moved.
 
+use alloc::boxed::Box;
 use core::ops::{AddAssign, SubAssign};
 
 use oxi_ssl_hash::{Shake128, Xof, XofReader};
-use zeroize::Zeroize;
+use zeroize::Zeroizing;
 
 /// The number of coefficients, n.
 pub(super) const N: usize = 256;
@@ -123,9 +127,10 @@ fn decompress(y: u16, d: usize) -> u16 {
     ((u32::from(y) * Q32 + (1 << (d - 1))) >> d) as u16
 }
 
-/// The bit packing of ByteEncode_d (Algorithm 5): each value's d low bits,
-/// least significant first, so eight values fill d bytes.
-fn pack(values: &[u16; N], d: usize, out: &mut [u8]) {
+/// The bit packing of ByteEncode_d (Algorithm 5) of `map` applied to each
+/// value: each result's d low bits, least significant first, so eight
+/// values fill d bytes. The bytes go straight to `out`, with no buffer.
+fn pack(values: &[u16; N], d: usize, out: &mut [u8], map: impl Fn(u16) -> u16) {
     for (group, bytes) in values
         .as_chunks::<8>()
         .0
@@ -134,15 +139,17 @@ fn pack(values: &[u16; N], d: usize, out: &mut [u8]) {
     {
         let mut bits = 0u128;
         for (k, &value) in group.iter().enumerate() {
-            bits |= u128::from(value) << (d * k);
+            bits |= u128::from(map(value)) << (d * k);
         }
-        bytes.copy_from_slice(&bits.to_le_bytes()[..d]);
+        for (k, byte) in bytes.iter_mut().enumerate() {
+            *byte = (bits >> (8 * k)) as u8;
+        }
     }
 }
 
-/// The bit unpacking of ByteDecode_d (Algorithm 6), before its reduction
-/// modulo m.
-fn unpack(bytes: &[u8], d: usize, values: &mut [u16; N]) {
+/// The bit unpacking of ByteDecode_d (Algorithm 6), with `map` applied to
+/// each d-bit value as it is written to `values`.
+fn unpack(bytes: &[u8], d: usize, values: &mut [u16; N], map: impl Fn(u16) -> u16) {
     let mask = (1u128 << d) - 1;
     for (group, bytes) in values
         .as_chunks_mut::<8>()
@@ -150,30 +157,25 @@ fn unpack(bytes: &[u8], d: usize, values: &mut [u16; N]) {
         .iter_mut()
         .zip(bytes.chunks_exact(d))
     {
-        let mut buffer = [0u8; 16];
-        buffer[..d].copy_from_slice(bytes);
-        let bits = u128::from_le_bytes(buffer);
+        let mut bits = 0u128;
+        for (k, &byte) in bytes.iter().enumerate() {
+            bits |= u128::from(byte) << (8 * k);
+        }
         for (k, value) in group.iter_mut().enumerate() {
-            *value = ((bits >> (d * k)) & mask) as u16;
+            *value = map(((bits >> (d * k)) & mask) as u16);
         }
     }
 }
 
 /// An element of R_q, or the NTT representation of one in T_q: 256
-/// coefficients, each in [0, q). It zeroizes on drop, since most polynomials
-/// in ML-KEM are secret.
+/// coefficients, each in [0, q). The coefficients wipe themselves when the
+/// polynomial drops, since most polynomials in ML-KEM are secret.
 #[derive(Clone)]
-pub(super) struct Poly([u16; N]);
-
-impl Drop for Poly {
-    fn drop(&mut self) {
-        self.0.zeroize();
-    }
-}
+pub(super) struct Poly(Zeroizing<[u16; N]>);
 
 impl AddAssign<&Poly> for Poly {
     fn add_assign(&mut self, other: &Poly) {
-        for (a, &b) in self.0.iter_mut().zip(&other.0) {
+        for (a, &b) in self.0.iter_mut().zip(other.0.iter()) {
             *a = add(*a, b);
         }
     }
@@ -181,62 +183,55 @@ impl AddAssign<&Poly> for Poly {
 
 impl SubAssign<&Poly> for Poly {
     fn sub_assign(&mut self, other: &Poly) {
-        for (a, &b) in self.0.iter_mut().zip(&other.0) {
+        for (a, &b) in self.0.iter_mut().zip(other.0.iter()) {
             *a = sub(*a, b);
         }
     }
 }
 
 impl Poly {
-    const fn zero() -> Self {
-        Self([0; N])
+    pub(super) fn zero() -> Self {
+        Self(Zeroizing::new([0; N]))
+    }
+
+    /// `count` zero polynomials in one heap allocation, the home a secret
+    /// vector is built in.
+    pub(super) fn zeros(count: usize) -> Box<[Self]> {
+        (0..count).map(|_| Self::zero()).collect()
     }
 
     /// ByteEncode12 (Algorithm 5).
     pub(super) fn encode12(&self, out: &mut [u8; ENCODED12_LEN]) {
-        pack(&self.0, 12, out);
+        pack(&self.0, 12, out, |x| x);
     }
 
-    /// ByteDecode12 (Algorithm 6), which reduces each 12-bit value modulo q.
-    pub(super) fn decode12(bytes: &[u8; ENCODED12_LEN]) -> Self {
-        let mut poly = Self::zero();
-        unpack(bytes, 12, &mut poly.0);
-        for c in &mut poly.0 {
-            *c = reduce(u32::from(*c));
-        }
-        poly
+    /// ByteDecode12 (Algorithm 6) into this polynomial, which reduces each
+    /// 12-bit value modulo q.
+    pub(super) fn decode12(&mut self, bytes: &[u8; ENCODED12_LEN]) {
+        unpack(bytes, 12, &mut self.0, |x| reduce(u32::from(x)));
     }
 
     /// ByteEncode_d(Compress_d(self)) into 32d bytes, for 1 <= d < 12.
     pub(super) fn compress_encode(&self, d: usize, out: &mut [u8]) {
-        let mut compressed = Self::zero();
-        for (c, &x) in compressed.0.iter_mut().zip(&self.0) {
-            *c = compress(x, d);
-        }
-        pack(&compressed.0, d, out);
+        pack(&self.0, d, out, |x| compress(x, d));
     }
 
-    /// Decompress_d(ByteDecode_d(bytes)) of 32d bytes, for 1 <= d < 12.
-    pub(super) fn decode_decompress(bytes: &[u8], d: usize) -> Self {
-        let mut poly = Self::zero();
-        unpack(bytes, d, &mut poly.0);
-        for c in &mut poly.0 {
-            *c = decompress(*c, d);
-        }
-        poly
+    /// Decompress_d(ByteDecode_d(bytes)) of 32d bytes into this polynomial,
+    /// for 1 <= d < 12.
+    pub(super) fn decode_decompress(&mut self, bytes: &[u8], d: usize) {
+        unpack(bytes, d, &mut self.0, |y| decompress(y, d));
     }
 
-    /// SampleNTT (Algorithm 7) of ρ ‖ j ‖ i, which is entry Â[i, j] of the
-    /// K-PKE matrix (Algorithm 13, line 5).
+    /// SampleNTT (Algorithm 7) of ρ ‖ j ‖ i into this polynomial, which is
+    /// entry Â[i, j] of the K-PKE matrix (Algorithm 13, line 5).
     ///
     /// The loop runs until 256 coefficients are accepted, with no bound, as
     /// Appendix B recommends.
-    pub(super) fn sample_ntt(rho: &[u8; 32], j: u8, i: u8) -> Self {
+    pub(super) fn sample_ntt(&mut self, rho: &[u8; 32], j: u8, i: u8) {
         let mut xof = Shake128::default();
         xof.update(rho);
         xof.update(&[j, i]);
         let mut reader = xof.finalize_xof();
-        let mut poly = Self::zero();
         let mut count = 0;
         // One SHAKE128 block, a whole number of the 3-byte reads of line 5.
         let mut block = [0u8; 168];
@@ -247,27 +242,26 @@ impl Poly {
                 let d2 = u16::from(c1 >> 4) | (u16::from(c2) << 4);
                 for d in [d1, d2] {
                     if d < Q && count < N {
-                        poly.0[count] = d;
+                        self.0[count] = d;
                         count += 1;
                     }
                 }
             }
         }
-        poly
     }
 
-    /// SamplePolyCBD_η (Algorithm 8) of 64η bytes, for η = 2 or 3.
+    /// SamplePolyCBD_η (Algorithm 8) of 64η bytes into this polynomial, for
+    /// η = 2 or 3.
     ///
     /// Coefficient i is x − y, where x is the sum of input bits 2iη to
     /// 2iη + η − 1 and y the sum of the next η bits. A mask and shift adds
     /// the bits of every η-bit field of a word at once, so the work does not
     /// depend on the secret bits.
-    pub(super) fn sample_cbd(eta: usize, bytes: &[u8]) -> Self {
-        let mut poly = Self::zero();
+    pub(super) fn sample_cbd(&mut self, eta: usize, bytes: &[u8]) {
         if eta == 3 {
             // Three bytes hold four coefficients of 3 + 3 bits.
             let words = bytes.as_chunks::<3>().0;
-            for (&[b0, b1, b2], coefficients) in words.iter().zip(poly.0.as_chunks_mut::<4>().0) {
+            for (&[b0, b1, b2], coefficients) in words.iter().zip(self.0.as_chunks_mut::<4>().0) {
                 let bits = u32::from_le_bytes([b0, b1, b2, 0]);
                 let ones = 0x0024_9249;
                 let sums = (bits & ones) + ((bits >> 1) & ones) + ((bits >> 2) & ones);
@@ -280,7 +274,7 @@ impl Poly {
         } else {
             // Four bytes hold eight coefficients of 2 + 2 bits.
             let words = bytes.as_chunks::<4>().0;
-            for (&word, coefficients) in words.iter().zip(poly.0.as_chunks_mut::<8>().0) {
+            for (&word, coefficients) in words.iter().zip(self.0.as_chunks_mut::<8>().0) {
                 let bits = u32::from_le_bytes(word);
                 let sums = (bits & 0x5555_5555) + ((bits >> 1) & 0x5555_5555);
                 for (k, c) in coefficients.iter_mut().enumerate() {
@@ -290,7 +284,6 @@ impl Poly {
                 }
             }
         }
-        poly
     }
 
     /// NTT (Algorithm 9), in place.
@@ -321,7 +314,7 @@ impl Poly {
                 }
             }
         }
-        for c in &mut self.0 {
+        for c in self.0.iter_mut() {
             *c = mul(*c, N_INVERSE);
         }
     }
@@ -329,17 +322,12 @@ impl Poly {
 
 /// A sum of products in T_q, each coefficient left unreduced so that a dot
 /// product of vectors reduces once per coefficient instead of once per term.
-pub(super) struct Accumulator([u32; N]);
-
-impl Drop for Accumulator {
-    fn drop(&mut self) {
-        self.0.zeroize();
-    }
-}
+/// The sums wipe themselves when the accumulator drops.
+pub(super) struct Accumulator(Zeroizing<[u32; N]>);
 
 impl Accumulator {
-    pub(super) const fn new() -> Self {
-        Self([0; N])
+    pub(super) fn new() -> Self {
+        Self(Zeroizing::new([0; N]))
     }
 
     /// Adds a ×_Tq b: MultiplyNTTs (Algorithm 11), with BaseCaseMultiply
@@ -359,13 +347,12 @@ impl Accumulator {
         }
     }
 
-    /// The sum, reduced.
-    pub(super) fn reduce(&self) -> Poly {
-        let mut poly = Poly::zero();
-        for (c, &sum) in poly.0.iter_mut().zip(&self.0) {
-            *c = reduce(sum);
+    /// Writes the sum, reduced, to `out` and starts the next sum from zero.
+    pub(super) fn drain_into(&mut self, out: &mut Poly) {
+        for (c, sum) in out.0.iter_mut().zip(self.0.iter_mut()) {
+            *c = reduce(*sum);
+            *sum = 0;
         }
-        poly
     }
 }
 
@@ -480,7 +467,7 @@ mod tests {
         let mut p = original.clone();
         p.ntt();
         p.inverse_ntt();
-        assert_eq!(p.0, original.0);
+        assert_eq!(*p.0, *original.0);
     }
 
     #[test]
@@ -506,9 +493,10 @@ mod tests {
         b_hat.ntt();
         let mut sum = Accumulator::new();
         sum.add_product(&a_hat, &b_hat);
-        let mut product = sum.reduce();
+        let mut product = Poly::zero();
+        sum.drain_into(&mut product);
         product.inverse_ntt();
-        assert_eq!(product.0, expected);
+        assert_eq!(*product.0, expected);
     }
 
     /// Algorithm 8 as written: bits, then sums of η bits.
@@ -525,11 +513,9 @@ mod tests {
     fn sample_cbd_matches_algorithm_8_bit_by_bit() {
         for eta in [2, 3] {
             let input = bytes(b"cbd", 64 * eta);
-            assert_eq!(
-                Poly::sample_cbd(eta, &input).0,
-                cbd_from_bits(eta, &input),
-                "eta = {eta}"
-            );
+            let mut p = Poly::zero();
+            p.sample_cbd(eta, &input);
+            assert_eq!(*p.0, cbd_from_bits(eta, &input), "eta = {eta}");
         }
     }
 
@@ -538,7 +524,8 @@ mod tests {
         let mut encoded = [0u8; 384];
         // The first two values are 4095 and 3329.
         encoded[..3].copy_from_slice(&[0xff, 0x1f, 0xd0]);
-        let p = Poly::decode12(&encoded);
+        let mut p = Poly::zero();
+        p.decode12(&encoded);
         assert_eq!(p.0[..2], [4095 - Q, 0]);
     }
 
@@ -547,7 +534,9 @@ mod tests {
         let original = poly(b"encode 12");
         let mut encoded = [0u8; 384];
         original.encode12(&mut encoded);
-        assert_eq!(Poly::decode12(&encoded).0, original.0);
+        let mut decoded = Poly::zero();
+        decoded.decode12(&encoded);
+        assert_eq!(*decoded.0, *original.0);
     }
 
     #[test]
@@ -557,7 +546,9 @@ mod tests {
             let mut encoded = vec![0u8; 32 * d];
             original.compress_encode(d, &mut encoded);
             let mut again = vec![0u8; 32 * d];
-            Poly::decode_decompress(&encoded, d).compress_encode(d, &mut again);
+            let mut decoded = Poly::zero();
+            decoded.decode_decompress(&encoded, d);
+            decoded.compress_encode(d, &mut again);
             assert_eq!(again, encoded, "d = {d}");
         }
     }
