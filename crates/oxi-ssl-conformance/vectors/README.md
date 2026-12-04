@@ -4,3 +4,7 @@ Each folder holds vectors from one source, converted to the `.kat` text format t
 
 | Folder | Source | Version | License | Script |
 |---|---|---|---|---|
+| `rfc7748/` | RFC 7748 sections 5.2, 6.1, and 6.2: X25519 and X448 function, iteration, and Diffie-Hellman vectors (https://www.rfc-editor.org/rfc/rfc7748.txt) | RFC 7748 (January 2016) | IETF Trust Legal Provisions (BCP 78) | `scripts/vectors/curves.sh` (`curves-rfc2kat.py`) |
+| `rfc8032/` | RFC 8032 sections 7.1 to 7.5: Ed25519, Ed25519ctx, Ed25519ph, Ed448, and Ed448ph vectors (https://www.rfc-editor.org/rfc/rfc8032.txt) | RFC 8032 (January 2017) | IETF Trust Legal Provisions (BCP 78) | `scripts/vectors/curves.sh` (`curves-rfc2kat.py`) |
+| `wycheproof/` (`x25519_test`, `x448_test`, `ed25519_test`, `ed448_test`) | C2SP/wycheproof `testvectors_v1` | commit c0cfeee0654850a5f407628a00381e6e685227cd | Apache-2.0 | `scripts/vectors/curves.sh` (`curves-wycheproof2kat.py`) |
+| `acvp/` (`XECDH-*`, `EDDSA-*`) | usnistgov/ACVP-Server `gen-val/json-files`, `internalProjection.json` of each set | commit c719d09ba78c58c8a2083f0967c23fafb2e088bc | NIST software notice (public domain in the US) | `scripts/vectors/curves.sh` (`scripts/acvp2kat.py`) |
