@@ -8,7 +8,7 @@ The project is finished when every check below passes on `main`.
 
 | Requirement | Check |
 |---|---|
-| Memory-safe | `scripts/policy-gates.sh` passes. Every crate root has `#![forbid(unsafe_code)]`, no crate has a `build.rs`, and the runtime dependencies are `getrandom`, `subtle`, and `zeroize` only. `cargo deny check` passes. |
+| Memory-safe | `scripts/policy-gates.sh` passes. No Rust file in the tree uses `unsafe`, every crate root has `#![forbid(unsafe_code)]`, every crate inherits the workspace lint that forbids it, no crate has a `build.rs`, and the runtime dependencies are `getrandom`, `subtle`, and `zeroize` only. `cargo deny check` passes. |
 | Stable | CI passes on Linux, macOS, and Windows, on stable Rust and on the MSRV, with zero warnings. Every parser has a fuzz target that runs for one CPU hour with no panic, hang, or out-of-memory. |
 | Up-to-date | The parity target is the newest OpenSSL release line (ADR 0005). The differential suite passes against the newest patch release of that line. |
 | Port of OpenSSL | Every surface in the agreed scope passes conformance. Each algorithm passes its known-answer tests. Each file format round-trips with the oracle. Each TLS version and group completes a handshake with the oracle. Each in-scope CLI subcommand passes its recorded cases. |
