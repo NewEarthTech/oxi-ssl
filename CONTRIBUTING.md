@@ -6,8 +6,8 @@ Never read OpenSSL's source code to write oxi-ssl code, and that includes its he
 
 ## Rules for cryptographic code
 
-1. Secret data never decides a branch, a loop bound, a memory index, or a division. Use `subtle` to compare and select. Use Barrett or Montgomery reduction instead of `/` and `%` on secret values.
-2. Secret keys, seeds, and intermediate secrets live in types that zeroize on drop.
+1. Secret data never decides a branch, a loop bound, a memory index, or a division. Use `subtle` to compare and select. Use Barrett or Montgomery reduction instead of `/` and `%` on secret values. An arithmetic mask made from a secret bit or sign (such as `0u32.wrapping_sub(bit)` or `x >> 31`) is a select too: the compiler can turn it back into a branch, as Clang did to ML-KEM's message decoding in 2024. Make such masks through `subtle` (`Choice`, `ConditionallySelectable`), which puts an optimization barrier on the bit, or keep values in a range that needs no select at all.
+2. Secret keys, seeds, and intermediate secrets live in types that zeroize on drop. A type that holds a secret is not `Copy`, functions take secrets by reference, and secret values are built in place in their zeroizing home, so no move, by-value call, or returned array leaves an unwiped copy behind (the AES round keys, built in one zeroed heap allocation, are the pattern).
 3. Library code never panics on input. Parse input at the boundary into typed values and return `Err` for bad input. An `unwrap`, `expect`, `panic!`, or slice index that input can make fail is a bug.
 4. Each algorithm exposes its specification's deterministic internal functions, such as `ML-KEM.KeyGen_internal(d, z)`, and a wrapper that draws randomness from `oxi_ssl_rand::Rng`. Known-answer tests drive the deterministic functions.
 5. Each crate defines its own error enum that implements `core::fmt::Display` and `core::error::Error`. Do not add `thiserror` or any other runtime dependency without an ADR (ADR 0003).

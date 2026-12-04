@@ -378,6 +378,8 @@ Could not find or decode private key of key from keys/ML-DSA-44/priv-priv-only.p
 
 `ml-kem.import_pct_type` (`random`, `fixed`, anything else skips the test) controls the pairwise test on loading an ML-KEM expanded key, per EVP_PKEY-ML-KEM(7). Not exercised here.
 
+Inconsistent private keys `[both]`, probed live by `ml_dsa_oracle.rs` and `slh_dsa_oracle.rs`. An expanded ML-DSA key fails to load when its tr or t0 does not match its ρ, s1 and s2, or when its s1 is corrupted; it loads when only K changed. An SLH-DSA private key whose PK.root does not match its seeds loads and signs, and its signatures fail under the true public key; only `pkey -check` reports it (`Key is invalid`, exit 1). oxi-ssl refuses that SLH-DSA key when it loads (`Error::RootMismatch`).
+
 ### Encrypted PKCS#8
 
 `genpkey -aes-256-cbc -pass pass:X` (any cipher option) writes an EncryptedPrivateKeyInfo under PEM label `-----BEGIN ENCRYPTED PRIVATE KEY-----` with PBES2, PBKDF2 with HMAC-SHA256, 2048 iterations (`INTEGER :0800`), a 16-byte salt, AES-256-CBC with a 16-byte IV `[both]`. Salt and IV are random, so the fixture keeps only the structure with hex dumps masked.

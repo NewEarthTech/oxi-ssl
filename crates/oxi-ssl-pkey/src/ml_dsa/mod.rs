@@ -1,0 +1,517 @@
+//! ML-DSA, the module-lattice-based digital signature algorithm (FIPS 204).
+//!
+//! Three parameter sets, ML-DSA-44, ML-DSA-65, and ML-DSA-87, chosen at run
+//! time through [`ParameterSet`]. A [`SigningKey`] comes from a 32-byte seed
+//! ξ, from a random generator, or from the expanded private key of FIPS 204
+//! section 7.2. It signs in every mode FIPS 204 defines:
+//!
+//! - pure ML-DSA with a context string (Algorithm 2), hedged or
+//!   deterministic;
+//! - HashML-DSA, which signs a digest of the message (Algorithm 4);
+//! - Sign_internal over a message string the caller formatted (Algorithm 7);
+//! - external μ, where the caller computed μ = H(tr ‖ M′) itself
+//!   (Algorithm 7, line 6).
+//!
+//! A [`VerifyingKey`] checks each of them.
+//!
+//! # Examples
+//!
+//! ```
+//! use oxi_ssl_pkey::ml_dsa::{ParameterSet, SigningKey};
+//!
+//! let key = SigningKey::from_seed(ParameterSet::MlDsa65, &[7; 32]);
+//! let signature = key.sign_deterministic(b"message", b"context")?;
+//! assert_eq!(signature.len(), ParameterSet::MlDsa65.signature_len());
+//! key.verifying_key().verify(b"message", b"context", &signature)?;
+//! # Ok::<(), oxi_ssl_pkey::ml_dsa::Error>(())
+//! ```
+//!
+//! # Side channels
+//!
+//! Key generation and signing run in time independent of the private key
+//! and of each candidate signature, with the exceptions that section 5.5 of
+//! the CRYSTALS-Dilithium specification (version 3.1, the round-3
+//! submission FIPS 204 standardizes) shows to be safe:
+//!
+//! > When performing rejection sampling, our code reveals which of the
+//! > conditions was the reason for the rejection, and in case of the norm
+//! > checks, which coefficient violated the bound. This is safe since the
+//! > rejection probabilities for each coefficient are independent of secret
+//! > data. The challenges reveal information about H(µ ‖ w1) also in the
+//! > case of rejected y, but this does not reveal any information about the
+//! > secret key when H is modelled as a random oracle and w1 has high
+//! > min-entropy.
+//!
+//! So the number of attempts a signature takes shows, and so does
+//! SampleInBall's branching on the challenge c̃. Each norm check of
+//! Algorithm 7 (line 23, then line 28) scans its whole vector and branches
+//! once on the result, so it reveals less than section 5.5 allows: not
+//! which coefficient failed, only which line rejected. Computing the
+//! challenge of a rejected candidate leaks nothing more than section 5.5
+//! says.
+//!
+//! ExpandS (Algorithm 33) samples s1 and s2 by rejection from SHAKE256
+//! output and branches on whether each half-byte is accepted. Which
+//! half-bytes are rejected is independent of the values accepted, so the
+//! branch reveals nothing about s1 or s2, by the reasoning section 5.5
+//! applies to the rejection conditions.
+//!
+//! Everything else that touches a secret takes no branch and no division
+//! on it: reductions are Montgomery (Algorithm 49) or a shift-based
+//! Barrett-like reduction, Decompose divides by 2γ2 through a fixed-point
+//! reciprocal, and each comparison is the sign mask of an arithmetic shift.
+//! Those masks stand in for `subtle`'s choice type, whose optimization
+//! barrier on every coefficient would cost thousands of barriers per
+//! attempt. Rejected candidates are wiped before the next attempt and the
+//! working memory when signing returns. Verification handles public data
+//! only and branches freely.
+
+mod encoding;
+mod internal;
+mod params;
+mod poly;
+mod rounding;
+mod sampling;
+
+use alloc::boxed::Box;
+use alloc::vec::Vec;
+
+use oxi_ssl_hash::{Algorithm, Hasher};
+use oxi_ssl_rand::Rng;
+use zeroize::Zeroizing;
+
+use internal::{Private, Public};
+pub use params::ParameterSet;
+
+/// The longest context string FIPS 204 allows (Algorithm 2, line 1).
+const MAX_CONTEXT_LEN: usize = 255;
+
+/// An error from ML-DSA.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Error {
+    /// A context string longer than 255 bytes (FIPS 204 Algorithm 2,
+    /// line 1).
+    ContextTooLong,
+    /// A public key of the wrong length for its parameter set.
+    InvalidPublicKey,
+    /// An expanded private key of the wrong length, with an s1 or s2
+    /// coefficient outside [−η, η], or whose tr or t0 is not what its ρ,
+    /// s1, and s2 give.
+    InvalidPrivateKey,
+    /// A signature that does not verify, including one of the wrong length
+    /// or with a malformed hint.
+    InvalidSignature,
+    /// A pre-hash function HashML-DSA does not allow, such as SHA-1.
+    UnsupportedHash,
+    /// The random generator failed.
+    Random(oxi_ssl_rand::Error),
+}
+
+impl core::fmt::Display for Error {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::ContextTooLong => f.write_str("ML-DSA context string longer than 255 bytes"),
+            Self::InvalidPublicKey => f.write_str("invalid ML-DSA public key"),
+            Self::InvalidPrivateKey => f.write_str("invalid ML-DSA private key"),
+            Self::InvalidSignature => f.write_str("invalid ML-DSA signature"),
+            Self::UnsupportedHash => f.write_str("hash function not allowed for HashML-DSA"),
+            Self::Random(_) => f.write_str("random generator failed"),
+        }
+    }
+}
+
+impl core::error::Error for Error {
+    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
+        match self {
+            Self::Random(error) => Some(error),
+            _ => None,
+        }
+    }
+}
+
+/// The first two bytes of M′: the domain separator (0 for pure ML-DSA, 1
+/// for HashML-DSA) and the context length (Algorithm 2 line 10, Algorithm 4
+/// line 23).
+fn domain_prefix(domain: u8, context: &[u8]) -> Result<[u8; 2], Error> {
+    if context.len() > MAX_CONTEXT_LEN {
+        return Err(Error::ContextTooLong);
+    }
+    Ok([domain, context.len() as u8])
+}
+
+/// The DER encoding of the object identifier 2.16.840.1.101.3.4.2.`arc`,
+/// NIST's arc for hash algorithms.
+const fn hash_oid(arc: u8) -> [u8; 11] {
+    [
+        0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, arc,
+    ]
+}
+
+/// HashML-DSA's OID and PH(M) for `hash` (Algorithm 4, lines 10 to 22).
+/// FIPS 204 section 5.4 allows any approved hash function or XOF whose
+/// strength matches the parameter set's; Algorithm 4 spells out SHA-256,
+/// SHA-512, and SHAKE128 with a 256-bit output. SHAKE256 gives 512 bits.
+/// SHA-1 is not approved for signatures, so it is refused.
+fn prehash(hash: Algorithm, message: &[u8]) -> Result<([u8; 11], Vec<u8>), Error> {
+    let arc = match hash {
+        Algorithm::Sha256 => 1,
+        Algorithm::Sha384 => 2,
+        Algorithm::Sha512 => 3,
+        Algorithm::Sha224 => 4,
+        Algorithm::Sha512_224 => 5,
+        Algorithm::Sha512_256 => 6,
+        Algorithm::Sha3_224 => 7,
+        Algorithm::Sha3_256 => 8,
+        Algorithm::Sha3_384 => 9,
+        Algorithm::Sha3_512 => 10,
+        Algorithm::Shake128 => 11,
+        Algorithm::Shake256 => 12,
+        _ => return Err(Error::UnsupportedHash),
+    };
+    let mut hasher = Hasher::new(hash);
+    hasher.update(message);
+    Ok((hash_oid(arc), hasher.finalize()))
+}
+
+/// 32 random bytes for ξ or rnd.
+fn random(rng: &mut impl Rng) -> Result<Zeroizing<[u8; 32]>, Error> {
+    let mut bytes = Zeroizing::new([0u8; 32]);
+    rng.fill_bytes(&mut *bytes).map_err(Error::Random)?;
+    Ok(bytes)
+}
+
+/// The deterministic variant's rnd (Algorithm 2, line 5).
+const ZERO_RND: [u8; 32] = [0; 32];
+
+/// The private key of each parameter set, boxed because each is several
+/// kilobytes.
+enum PrivateKey {
+    MlDsa44(Box<Private<4, 4>>),
+    MlDsa65(Box<Private<6, 5>>),
+    MlDsa87(Box<Private<8, 7>>),
+}
+
+/// The public key of each parameter set.
+enum PublicKey {
+    MlDsa44(Box<Public<4, 4>>),
+    MlDsa65(Box<Public<6, 5>>),
+    MlDsa87(Box<Public<8, 7>>),
+}
+
+/// Wraps `$make` in the variant of `$key` for the parameter set `$set`, or
+/// with `?` the value inside the `Option` that `$make` returns. The variant
+/// fixes the matrix shape that `$make` is generic over.
+macro_rules! per_set {
+    ($set:expr, $key:ident, $make:expr) => {
+        match $set {
+            ParameterSet::MlDsa44 => $key::MlDsa44($make),
+            ParameterSet::MlDsa65 => $key::MlDsa65($make),
+            ParameterSet::MlDsa87 => $key::MlDsa87($make),
+        }
+    };
+    ($set:expr, $key:ident, $make:expr, ?) => {
+        match $set {
+            ParameterSet::MlDsa44 => $make.map($key::MlDsa44),
+            ParameterSet::MlDsa65 => $make.map($key::MlDsa65),
+            ParameterSet::MlDsa87 => $make.map($key::MlDsa87),
+        }
+    };
+}
+
+/// Evaluates `$body` with `$inner` bound to the key inside whichever
+/// variant of `$key` `$value` holds.
+macro_rules! with_key {
+    ($value:expr, $key:ident, $inner:ident => $body:expr) => {
+        match $value {
+            $key::MlDsa44($inner) => $body,
+            $key::MlDsa65($inner) => $body,
+            $key::MlDsa87($inner) => $body,
+        }
+    };
+}
+
+/// An ML-DSA private key. Its secrets are wiped when it is dropped.
+pub struct SigningKey(PrivateKey);
+
+impl SigningKey {
+    /// The key pair ML-DSA.KeyGen_internal (FIPS 204 Algorithm 6) derives
+    /// from the seed ξ.
+    pub fn from_seed(set: ParameterSet, seed: &[u8; 32]) -> Self {
+        Self(per_set!(set, PrivateKey, Private::from_seed(seed)))
+    }
+
+    /// A new key pair from a seed drawn from `rng` (FIPS 204 Algorithm 1).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Random`] when `rng` fails.
+    pub fn generate(set: ParameterSet, rng: &mut impl Rng) -> Result<Self, Error> {
+        Ok(Self::from_seed(set, &*random(rng)?))
+    }
+
+    /// The key whose expanded encoding (skEncode, FIPS 204 Algorithm 24) is
+    /// `bytes`. Such a key has no seed.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::InvalidPrivateKey`] when `bytes` has the wrong length, an s1
+    /// or s2 coefficient lies outside [−η, η], or tr or t0 differs from what
+    /// ρ, s1, and s2 give. The `openssl` 3.5 and 4.1 oracles refuse the same
+    /// keys.
+    pub fn from_expanded(set: ParameterSet, bytes: &[u8]) -> Result<Self, Error> {
+        let key = per_set!(set, PrivateKey, Private::from_expanded(bytes), ?);
+        key.map(Self).ok_or(Error::InvalidPrivateKey)
+    }
+
+    /// The parameter set.
+    pub fn parameter_set(&self) -> ParameterSet {
+        match self.0 {
+            PrivateKey::MlDsa44(_) => ParameterSet::MlDsa44,
+            PrivateKey::MlDsa65(_) => ParameterSet::MlDsa65,
+            PrivateKey::MlDsa87(_) => ParameterSet::MlDsa87,
+        }
+    }
+
+    /// The seed ξ the key was generated from, or `None` for a key read
+    /// from its expanded encoding.
+    pub fn seed(&self) -> Option<&[u8; 32]> {
+        with_key!(&self.0, PrivateKey, key => key.seed())
+    }
+
+    /// The expanded encoding (skEncode, FIPS 204 Algorithm 24), wiped when
+    /// dropped.
+    pub fn to_expanded(&self) -> Zeroizing<Vec<u8>> {
+        Zeroizing::new(with_key!(&self.0, PrivateKey, key => key.encoded().to_vec()))
+    }
+
+    /// The matching public key.
+    pub fn verifying_key(&self) -> VerifyingKey {
+        VerifyingKey(match &self.0 {
+            PrivateKey::MlDsa44(key) => PublicKey::MlDsa44(key.public.boxed_clone()),
+            PrivateKey::MlDsa65(key) => PublicKey::MlDsa65(key.public.boxed_clone()),
+            PrivateKey::MlDsa87(key) => PublicKey::MlDsa87(key.public.boxed_clone()),
+        })
+    }
+
+    /// ML-DSA.Sign_internal (FIPS 204 Algorithm 7) of a message string M′
+    /// the caller formatted, with the randomness `rnd` (all zero for the
+    /// deterministic variant).
+    pub fn sign_internal(&self, message: &[u8], rnd: &[u8; 32]) -> Vec<u8> {
+        self.sign_pieces(&[message], rnd)
+    }
+
+    /// ML-DSA.Sign (FIPS 204 Algorithm 2): the hedged signature of
+    /// `message` under the context string `context`.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::ContextTooLong`] for a context over 255 bytes, and
+    /// [`Error::Random`] when `rng` fails.
+    pub fn sign(
+        &self,
+        message: &[u8],
+        context: &[u8],
+        rng: &mut impl Rng,
+    ) -> Result<Vec<u8>, Error> {
+        let prefix = domain_prefix(0, context)?;
+        let rnd = random(rng)?;
+        Ok(self.sign_pieces(&[&prefix, context, message], &rnd))
+    }
+
+    /// The deterministic variant of [`sign`](Self::sign): rnd is all zero,
+    /// so the same key, message, and context always give the same
+    /// signature.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::ContextTooLong`] for a context over 255 bytes.
+    pub fn sign_deterministic(&self, message: &[u8], context: &[u8]) -> Result<Vec<u8>, Error> {
+        let prefix = domain_prefix(0, context)?;
+        Ok(self.sign_pieces(&[&prefix, context, message], &ZERO_RND))
+    }
+
+    /// HashML-DSA.Sign (FIPS 204 Algorithm 4): the hedged signature of the
+    /// digest of `message` under `hash`.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::ContextTooLong`] for a context over 255 bytes,
+    /// [`Error::UnsupportedHash`] for SHA-1, and [`Error::Random`] when
+    /// `rng` fails.
+    pub fn sign_prehash(
+        &self,
+        message: &[u8],
+        context: &[u8],
+        hash: Algorithm,
+        rng: &mut impl Rng,
+    ) -> Result<Vec<u8>, Error> {
+        let prefix = domain_prefix(1, context)?;
+        let (oid, digest) = prehash(hash, message)?;
+        let rnd = random(rng)?;
+        Ok(self.sign_pieces(&[&prefix, context, &oid, &digest], &rnd))
+    }
+
+    /// The deterministic variant of [`sign_prehash`](Self::sign_prehash).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::ContextTooLong`] for a context over 255 bytes and
+    /// [`Error::UnsupportedHash`] for SHA-1.
+    pub fn sign_prehash_deterministic(
+        &self,
+        message: &[u8],
+        context: &[u8],
+        hash: Algorithm,
+    ) -> Result<Vec<u8>, Error> {
+        let prefix = domain_prefix(1, context)?;
+        let (oid, digest) = prehash(hash, message)?;
+        Ok(self.sign_pieces(&[&prefix, context, &oid, &digest], &ZERO_RND))
+    }
+
+    /// Sign_internal (FIPS 204 Algorithm 7) given μ, which the caller
+    /// computed as H(tr ‖ M′, 64), for example with
+    /// [`VerifyingKey::compute_mu`].
+    pub fn sign_mu(&self, mu: &[u8; 64], rnd: &[u8; 32]) -> Vec<u8> {
+        with_key!(&self.0, PrivateKey, key => key.sign_mu(mu, rnd))
+    }
+
+    /// Sign_internal of the message string M′ given as consecutive pieces.
+    fn sign_pieces(&self, message: &[&[u8]], rnd: &[u8; 32]) -> Vec<u8> {
+        with_key!(&self.0, PrivateKey, key => key.sign_mu(&key.public.mu(message), rnd))
+    }
+}
+
+impl core::fmt::Debug for SigningKey {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("SigningKey")
+            .field("parameter_set", &self.parameter_set())
+            .finish_non_exhaustive()
+    }
+}
+
+/// An ML-DSA public key.
+pub struct VerifyingKey(PublicKey);
+
+impl VerifyingKey {
+    /// The key whose encoding (pkEncode, FIPS 204 Algorithm 22) is `bytes`.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::InvalidPublicKey`] when `bytes` has the wrong length. Every
+    /// string of the right length encodes a key.
+    pub fn from_bytes(set: ParameterSet, bytes: &[u8]) -> Result<Self, Error> {
+        let key = per_set!(set, PublicKey, Public::decode(bytes), ?);
+        key.map(Self).ok_or(Error::InvalidPublicKey)
+    }
+
+    /// The parameter set.
+    pub fn parameter_set(&self) -> ParameterSet {
+        match self.0 {
+            PublicKey::MlDsa44(_) => ParameterSet::MlDsa44,
+            PublicKey::MlDsa65(_) => ParameterSet::MlDsa65,
+            PublicKey::MlDsa87(_) => ParameterSet::MlDsa87,
+        }
+    }
+
+    /// The encoding (pkEncode, FIPS 204 Algorithm 22).
+    pub fn as_bytes(&self) -> &[u8] {
+        with_key!(&self.0, PublicKey, key => key.encoded())
+    }
+
+    /// μ = H(tr ‖ M′, 64) for pure ML-DSA, with M′ = 0 ‖ len(ctx) ‖ ctx ‖ M
+    /// and tr = H(pk, 64) (FIPS 204 Algorithm 2 line 10, Algorithm 7 line
+    /// 6): what [`SigningKey::sign_mu`] and [`verify_mu`](Self::verify_mu)
+    /// take to sign and verify `message` under `context`.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::ContextTooLong`] for a context over 255 bytes.
+    pub fn compute_mu(&self, message: &[u8], context: &[u8]) -> Result<[u8; 64], Error> {
+        let prefix = domain_prefix(0, context)?;
+        Ok(self.mu(&[&prefix, context, message]))
+    }
+
+    /// ML-DSA.Verify_internal (FIPS 204 Algorithm 8) of a message string M′
+    /// the caller formatted.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::InvalidSignature`] when the signature does not verify.
+    pub fn verify_internal(&self, message: &[u8], signature: &[u8]) -> Result<(), Error> {
+        self.verify_mu(&self.mu(&[message]), signature)
+    }
+
+    /// ML-DSA.Verify (FIPS 204 Algorithm 3) of a signature of `message`
+    /// under `context`.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::ContextTooLong`] for a context over 255 bytes and
+    /// [`Error::InvalidSignature`] when the signature does not verify.
+    pub fn verify(&self, message: &[u8], context: &[u8], signature: &[u8]) -> Result<(), Error> {
+        let mu = self.compute_mu(message, context)?;
+        self.verify_mu(&mu, signature)
+    }
+
+    /// HashML-DSA.Verify (FIPS 204 Algorithm 5) of a signature of the
+    /// digest of `message` under `hash`.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::ContextTooLong`] for a context over 255 bytes,
+    /// [`Error::UnsupportedHash`] for SHA-1, and [`Error::InvalidSignature`]
+    /// when the signature does not verify.
+    pub fn verify_prehash(
+        &self,
+        message: &[u8],
+        context: &[u8],
+        hash: Algorithm,
+        signature: &[u8],
+    ) -> Result<(), Error> {
+        let prefix = domain_prefix(1, context)?;
+        let (oid, digest) = prehash(hash, message)?;
+        self.verify_mu(&self.mu(&[&prefix, context, &oid, &digest]), signature)
+    }
+
+    /// Verify_internal (FIPS 204 Algorithm 8) given μ, from line 8 on.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::InvalidSignature`] when the signature does not verify.
+    pub fn verify_mu(&self, mu: &[u8; 64], signature: &[u8]) -> Result<(), Error> {
+        let valid = with_key!(&self.0, PublicKey, key => key.verify_mu(mu, signature));
+        valid.then_some(()).ok_or(Error::InvalidSignature)
+    }
+
+    /// μ of the message string M′ given as consecutive pieces.
+    fn mu(&self, message: &[&[u8]]) -> [u8; 64] {
+        with_key!(&self.0, PublicKey, key => key.mu(message))
+    }
+}
+
+impl Clone for VerifyingKey {
+    fn clone(&self) -> Self {
+        Self(match &self.0 {
+            PublicKey::MlDsa44(key) => PublicKey::MlDsa44(key.boxed_clone()),
+            PublicKey::MlDsa65(key) => PublicKey::MlDsa65(key.boxed_clone()),
+            PublicKey::MlDsa87(key) => PublicKey::MlDsa87(key.boxed_clone()),
+        })
+    }
+}
+
+impl PartialEq for VerifyingKey {
+    fn eq(&self, other: &Self) -> bool {
+        self.parameter_set() == other.parameter_set() && self.as_bytes() == other.as_bytes()
+    }
+}
+
+impl Eq for VerifyingKey {}
+
+impl core::fmt::Debug for VerifyingKey {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("VerifyingKey")
+            .field("parameter_set", &self.parameter_set())
+            .finish_non_exhaustive()
+    }
+}
