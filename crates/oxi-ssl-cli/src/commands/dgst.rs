@@ -119,18 +119,18 @@ enum Style {
     Coreutils,
 }
 
-/// The command line, once read.
+/// The command line, once read. Values borrow the arguments.
 #[derive(Default)]
-struct Options {
+struct Options<'a> {
     /// The one option the table does not list, which must name a digest.
     digest: Option<String>,
     format: Format,
-    out: Option<String>,
+    out: Option<&'a str>,
     xoflen: Option<usize>,
     /// The key of `-hmac`, `-hmac-env`, `-hmac-stdin` or `-fips-fingerprint`.
     hmac: Option<Zeroizing<Vec<u8>>>,
-    mac: Option<String>,
-    macopts: Vec<String>,
+    mac: Option<&'a str>,
+    macopts: Vec<&'a str>,
     files: Vec<String>,
 }
 
@@ -171,7 +171,7 @@ fn digest(
         },
         None => preset,
     };
-    let file = match &options.out {
+    let file = match options.out {
         Some(path) => Some(create(path, io).ok_or(1u8)?),
         None => None,
     };
@@ -218,12 +218,12 @@ fn digest(
 
 /// Reads the command line, acting on the options the oracle acts on as it
 /// reads them: `-list`, `-help`, `-hmac-env` and `-hmac-stdin`.
-fn parse(
+fn parse<'a>(
     command: &str,
-    args: &[String],
+    args: &'a [String],
     random: &mut RandomState,
     io: &mut Io<'_>,
-) -> Result<Options, u8> {
+) -> Result<Options<'a>, u8> {
     let mut options = Options::default();
     let mut parser = SPEC.parser(args);
     for token in parser.by_ref() {
@@ -239,7 +239,7 @@ fn parse(
             }
             Err(error) => return Err(usage_error(command, &SPEC, &error, io)),
         };
-        if random.take(name, value.as_deref()) {
+        if random.take(name, value) {
             continue;
         }
         match (name, value) {
@@ -250,9 +250,9 @@ fn parse(
             ("binary", _) => options.format.binary = true,
             ("out", value) => options.out = value,
             ("xoflen", Some(value)) => options.xoflen = value.parse().ok(),
-            ("hmac", Some(key)) => options.hmac = Some(Zeroizing::new(key.into_bytes())),
+            ("hmac", Some(key)) => options.hmac = Some(Zeroizing::new(key.as_bytes().to_vec())),
             ("hmac-env", Some(var)) => {
-                options.hmac = Some(env(&var).map_err(|line| fail(io, &line))?);
+                options.hmac = Some(env(var).map_err(|line| fail(io, &line))?);
             }
             ("hmac-stdin", _) => {
                 options.hmac = Some(read_key_line(io.stdin).map_err(|line| fail(io, line))?);
@@ -296,8 +296,8 @@ fn list(io: &mut Io<'_>) -> u8 {
 fn mac_key(
     command: &str,
     hmac: Option<Zeroizing<Vec<u8>>>,
-    mac: Option<String>,
-    macopts: &[String],
+    mac: Option<&str>,
+    macopts: &[&str],
     algorithm: Option<Algorithm>,
     io: &mut Io<'_>,
 ) -> Result<Option<Zeroizing<Vec<u8>>>, u8> {

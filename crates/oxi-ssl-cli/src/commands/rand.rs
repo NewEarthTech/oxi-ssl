@@ -86,7 +86,7 @@ fn generate(args: &[String], random: &mut RandomState, io: &mut Io<'_>) -> Resul
             Ok(Token::Unlisted(name)) => return Err(error(&ParseError::Unknown(name), io)),
             Err(parse_error) => return Err(error(&parse_error, io)),
         };
-        if random.take(name, value.as_deref()) {
+        if random.take(name, value) {
             continue;
         }
         match name {
