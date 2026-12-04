@@ -13,6 +13,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use oxi_ssl::pkcs::{DecodeOptions, PrivateKey, PublicKey};
+use oxi_ssl::rand::SystemRng;
 use oxi_ssl_conformance::kat::vectors_dir;
 
 const VERSIONS: [&str; 2] = ["4.1.1", "3.5.10"];
@@ -58,9 +59,9 @@ fn read_every_way(bytes: &[u8], pem: bool) {
     prefer_expanded.prefer_seed = false;
     for options in [DecodeOptions::default(), prefer_expanded] {
         let private = if pem {
-            PrivateKey::from_pem_with(bytes, &options)
+            PrivateKey::from_pem_with(bytes, &options, &mut SystemRng)
         } else {
-            PrivateKey::from_der_with(bytes, &options)
+            PrivateKey::from_der_with(bytes, &options, &mut SystemRng)
         };
         if let Ok(key) = private {
             let _ = key.to_der();

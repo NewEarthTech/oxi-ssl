@@ -9,12 +9,13 @@ repository.workspace = true
 
 [features]
 default = ["std"]
-std = []
+std = ["oxi-ssl-rand/std"]
 
 [dependencies]
 oxi-ssl-asn1 = { path = "../oxi-ssl-asn1", default-features = false }
 oxi-ssl-pem = { path = "../oxi-ssl-pem", default-features = false }
 oxi-ssl-pkey = { path = "../oxi-ssl-pkey", default-features = false }
+oxi-ssl-rand = { path = "../oxi-ssl-rand", default-features = false }
 subtle.workspace = true
 zeroize = { workspace = true, features = ["alloc"] }
 
