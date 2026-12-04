@@ -5,3 +5,6 @@ Each folder holds vectors from one source. Vectors from upstream test suites are
 | Folder | Source | Version | License | Script |
 |---|---|---|---|---|
 | `oracle/4.1.1/`, `oracle/3.5.10/` | Output of the `openssl` binary on fixed seeds and messages (see `docs/research/pqc-oracle.md`) | OpenSSL 4.1.1 and 3.5.10, both of 1 Dec 2026 | Generated here; no upstream data | `scripts/oracle-fixtures.sh` |
+| `acvp/aes-ecb.kat` | NIST ACVP-Server, `gen-val/json-files/ACVP-AES-ECB-1.0` (all groups) | commit `c719d09ba78c58c8a2083f0967c23fafb2e088bc` | NIST software notice (public domain in the US) | `scripts/vectors/aes-drbg.sh` |
+| `acvp/ctr-drbg-1.0-aes256-df.kat` | NIST ACVP-Server, `gen-val/json-files/ctrDRBG-1.0`, groups `mode = AES-256` and `derFunc = true` | commit `c719d09ba78c58c8a2083f0967c23fafb2e088bc` | NIST software notice (public domain in the US) | `scripts/vectors/aes-drbg.sh` |
+| `acvp/ctr-drbg-sp800-90ar1-aes256-df.kat` | NIST ACVP-Server, `gen-val/json-files/ctrDRBG-SP800-90Ar1`, groups `mode = AES-256` and `derFunc = true` | commit `c719d09ba78c58c8a2083f0967c23fafb2e088bc` | NIST software notice (public domain in the US) | `scripts/vectors/aes-drbg.sh` |
