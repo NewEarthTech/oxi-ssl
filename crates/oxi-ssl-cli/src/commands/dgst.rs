@@ -454,7 +454,9 @@ type NewHmac = fn(&[u8]) -> Box<dyn State>;
 /// cannot use.
 fn hmac(algorithm: Algorithm) -> Option<NewHmac> {
     fn new<D: Digest + 'static>(key: &[u8]) -> Box<dyn State> {
-        Box::new(Hmac::<D>::new(key))
+        let mut mac = Box::new(Hmac::<D>::default());
+        mac.set_key(key);
+        mac
     }
     Some(match algorithm {
         Algorithm::Sha1 => new::<Sha1>,
@@ -494,17 +496,21 @@ impl Function<'_> {
 trait State {
     fn update(&mut self, data: &[u8]);
 
-    /// The output; `None` for an XOF given no length.
-    fn finish(self: Box<Self>, xoflen: Option<usize>) -> Option<Output>;
+    /// Finishes in place and returns the output; `None` for an XOF given no
+    /// length.
+    fn finish(&mut self, xoflen: Option<usize>) -> Option<Output<'_>>;
 }
 
+/// A fixed-length digest; SHAKE is a [`Shake`].
 impl State for Hasher {
     fn update(&mut self, data: &[u8]) {
         Hasher::update(self, data);
     }
 
-    fn finish(self: Box<Self>, _: Option<usize>) -> Option<Output> {
-        Some(Output::Fixed(self.finalize()))
+    fn finish(&mut self, _: Option<usize>) -> Option<Output<'_>> {
+        let mut digest = vec![0; self.algorithm().output_len()];
+        self.finalize_into(&mut digest).ok()?;
+        Some(Output::Fixed(digest))
     }
 }
 
@@ -513,32 +519,34 @@ impl<D: Digest> State for Hmac<D> {
         Hmac::update(self, data);
     }
 
-    fn finish(self: Box<Self>, _: Option<usize>) -> Option<Output> {
-        Some(Output::Fixed(self.finalize().as_ref().to_vec()))
+    fn finish(&mut self, _: Option<usize>) -> Option<Output<'_>> {
+        let mut tag = D::ZEROED_OUTPUT;
+        self.finalize_into(&mut tag);
+        Some(Output::Fixed(tag.as_ref().to_vec()))
     }
 }
 
 /// SHAKE128 or SHAKE256, whose output streams out however long it is.
 struct Shake<X>(X);
 
-impl<X: Xof<Reader: 'static>> State for Shake<X> {
+impl<X: Xof> State for Shake<X> {
     fn update(&mut self, data: &[u8]) {
         self.0.update(data);
     }
 
-    fn finish(self: Box<Self>, xoflen: Option<usize>) -> Option<Output> {
-        xoflen.map(|len| Output::Xof(Box::new(self.0.finalize_xof()), len))
+    fn finish(&mut self, xoflen: Option<usize>) -> Option<Output<'_>> {
+        xoflen.map(|len| Output::Xof(Box::new(self.0.reader()), len))
     }
 }
 
 /// A digest or HMAC, finished.
-enum Output {
+enum Output<'s> {
     Fixed(Vec<u8>),
-    /// A reader and how many bytes to squeeze from it.
-    Xof(Box<dyn XofReader>, usize),
+    /// A reader over the state it squeezes, and how many bytes to squeeze.
+    Xof(Box<dyn XofReader + 's>, usize),
 }
 
-impl Output {
+impl Output<'_> {
     /// Hands the output to `f` a piece at a time.
     fn each(self, mut f: impl FnMut(&[u8]) -> std::io::Result<()>) -> std::io::Result<()> {
         match self {
@@ -630,7 +638,7 @@ impl Job<'_> {
     /// a file is labelled `HMAC-` and the digest; of stdin, the digest alone.
     fn print(
         &self,
-        output: Output,
+        output: Output<'_>,
         hmac_file: bool,
         name: &str,
         out: &mut dyn Write,
@@ -771,7 +779,9 @@ mod tests {
         );
         let mut hasher = Hasher::new(Algorithm::Shake256);
         hasher.update(b"abc");
-        assert_eq!((code, Some(out)), (0, hasher.finalize_xof(len).ok()));
+        let mut expected = vec![0u8; len];
+        let read = hasher.finalize_xof_into(&mut expected);
+        assert_eq!((code, out, read), (0, expected, Ok(())));
     }
 
     #[test]
