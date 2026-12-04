@@ -412,15 +412,20 @@ mod tests {
     use super::{CtrDrbg, ENTROPY_LEN, MAX_REQUEST, NONCE_LEN, RESEED_INTERVAL};
     use crate::{EntropySource, Error, Rng};
 
-    /// A source that counts its calls and returns a counter pattern.
+    /// A source that counts its calls and returns a counter pattern, or fails
+    /// while `failing` is set.
     #[derive(Default)]
     struct CountingSource {
         calls: usize,
+        failing: bool,
     }
 
     impl EntropySource for CountingSource {
         fn fill_entropy(&mut self, dest: &mut [u8]) -> Result<(), Error> {
             self.calls += 1;
+            if self.failing {
+                return Err(Error::EntropyUnavailable);
+            }
             let tag = u8::try_from(self.calls % 256).unwrap_or(0);
             dest.fill(tag);
             Ok(())
@@ -517,6 +522,38 @@ mod tests {
             .unwrap();
         reference.generate(&mut expected, &[]).unwrap();
         assert_eq!(out, expected);
+    }
+
+    #[test]
+    fn prediction_resistance_fails_the_request_when_the_source_fails() {
+        let mut drbg = CtrDrbg::new(CountingSource::default(), &[]).unwrap();
+        drbg.set_prediction_resistance(true);
+        drbg.source.failing = true;
+        let mut out = [0u8; 16];
+        assert_eq!(drbg.generate(&mut out, &[]), Err(Error::EntropyUnavailable));
+        assert_eq!(out, [0; 16], "returned output without fresh entropy");
+    }
+
+    #[test]
+    fn a_due_reseed_that_fails_fails_the_request_and_is_retried() {
+        let mut drbg = CtrDrbg::new(CountingSource::default(), &[]).unwrap();
+        let mut byte = [0u8; 1];
+        for _ in 0..65_536 {
+            drbg.generate(&mut byte, &[]).unwrap();
+        }
+        drbg.source.failing = true;
+        assert_eq!(
+            drbg.generate(&mut byte, &[]),
+            Err(Error::EntropyUnavailable)
+        );
+        assert_eq!(
+            drbg.generate(&mut byte, &[]),
+            Err(Error::EntropyUnavailable)
+        );
+        assert_eq!(drbg.source.calls, 3, "the second request did not retry");
+        drbg.source.failing = false;
+        drbg.generate(&mut byte, &[]).unwrap();
+        assert_eq!(drbg.source.calls, 4, "the reseed was not retried");
     }
 
     #[test]
