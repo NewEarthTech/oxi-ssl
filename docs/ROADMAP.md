@@ -92,7 +92,8 @@ A session claims a unit here before it starts and marks the unit done with its v
 | M6 X25519, X448, Ed25519, Ed448 | `pqc-slice-curves` | merged: RFC 7748 and 8032, Wycheproof, ACVP XECDH and EDDSA, ed25519-speccheck, and crafted edge cases; every acceptance rule and every deterministic signature agrees with both oracles; independent review pending |
 | M6 ECDH and ECDSA over P-256, P-384, P-521 | `pqc-slice-nist-ec` | merged: ACVP, CAVP, RFC 6979, and Wycheproof vectors; ECDH, ECDSA, and RFC 6979 agree with both oracles; reviewed on two models, fix round in progress (`pqc-slice-ec-fix`) |
 | M6 big integers and RSA signatures | `pqc-slice-rsa` | in progress |
-| M6 AES-GCM, ChaCha20-Poly1305, CBC, CTR, HKDF, PBKDF2 | `pqc-slice-aead` | in progress |
+| M6 AES-GCM, ChaCha20-Poly1305, CBC, CTR, HKDF, PBKDF2 | `pqc-slice-aead` | merged: RFC 8439, ACVP AES-GCM, CBC, and CTR, Wycheproof AES-GCM, ChaCha20-Poly1305, and HKDF, RFC 5869, 6070, and 7914; CBC, CTR, HKDF, and PBKDF2 byte-equal to `openssl enc` and `openssl kdf` on both oracles, failures included; independent review pending |
+| M3 PKCS#8 and SPKI, part 1 | `pqc-slice-pkcs8` | in progress |
 | M2 ML-KEM | `pqc-slice-ml-kem` | in progress |
 | M2 ML-DSA | `pqc-slice-ml-dsa` | in progress |
 | M2 SLH-DSA | `pqc-slice-slh-dsa` | in progress |
