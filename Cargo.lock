@@ -293,6 +293,9 @@ dependencies = [
 [[package]]
 name = "oxi-ssl-asn1"
 version = "0.1.0"
+dependencies = [
+ "zeroize",
+]
 
 [[package]]
 name = "oxi-ssl-bench"
