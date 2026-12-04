@@ -41,6 +41,7 @@ mod keys;
 mod point;
 mod residue;
 mod rfc6979;
+mod secret;
 
 pub use ecdsa::Signature;
 pub use keys::{PrivateKey, PublicKey, SecretBytes, SharedSecret};
@@ -132,9 +133,10 @@ pub enum Error {
     /// A caller-supplied ECDSA nonce has the wrong length, is outside
     /// `[1, n - 1]`, or gives `r = 0` or `s = 0`.
     InvalidNonce,
-    /// Deterministic signing was asked for with an extendable-output
-    /// function (SHAKE), which RFC 6979's HMAC cannot use, or with a digest
-    /// whose length is not the hash's output length.
+    /// Deterministic signing was asked for with SHAKE128 or SHAKE256, which
+    /// are extendable-output functions and so cannot key RFC 6979's HMAC, or
+    /// with a digest whose length is not the hash's output length. Every
+    /// other hash in `oxi_ssl_hash::Algorithm::ALL` is supported.
     InvalidDigest,
     /// The random generator failed.
     Rng(oxi_ssl_rand::Error),

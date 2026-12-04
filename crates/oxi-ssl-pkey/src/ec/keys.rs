@@ -1,14 +1,17 @@
 //! Public and private keys, key generation, and Diffie-Hellman.
 
+use alloc::boxed::Box;
+use alloc::vec;
 use alloc::vec::Vec;
 use core::fmt;
 
 use oxi_ssl_rand::Rng;
-use zeroize::Zeroize;
+use zeroize::{Zeroize, Zeroizing};
 
-use super::curves::{P256, P384, P521, Params, Scalar};
+use super::curves::{P256, P384, P521, Params};
 use super::point::{Affine, Projective};
 use super::residue::Modulus;
+use super::secret::{SecretScalar, wiping_stack};
 use super::{Curve, Error};
 
 /// The longest field element or scalar, P-521's 66 bytes.
@@ -25,10 +28,12 @@ pub(super) enum Point {
     P521(Affine<P521, 9>),
 }
 
+/// A private scalar, alone in its own allocation: it is parsed or drawn in
+/// place there, so it is never copied, and the allocation is zeroized on drop.
 pub(super) enum Secret {
-    P256(Scalar<P256, 4>),
-    P384(Scalar<P384, 6>),
-    P521(Scalar<P521, 9>),
+    P256(Box<SecretScalar<P256, 4>>),
+    P384(Box<SecretScalar<P384, 6>>),
+    P521(Box<SecretScalar<P521, 9>>),
 }
 
 /// An elliptic-curve public key: a point on its curve other than the point
@@ -105,7 +110,9 @@ impl fmt::Debug for PublicKey {
 }
 
 /// An elliptic-curve private key `d` in `[1, n - 1]`, with its public key
-/// `d G`. The scalar is zeroized on drop.
+/// `d G`. The scalar is zeroized on drop. It is kept on the heap, so moving
+/// the key copies only a pointer, and every operation with it wipes the stack
+/// it used.
 pub struct PrivateKey {
     pub(super) secret: Secret,
     public: PublicKey,
@@ -120,12 +127,11 @@ impl PrivateKey {
     /// [`Error::InvalidPrivateKey`] when the length is wrong or the value is
     /// zero or at least the group order.
     pub fn from_bytes(curve: Curve, bytes: &[u8]) -> Result<Self, Error> {
-        let secret = match curve {
-            Curve::P256 => Secret::P256(parse_scalar::<P256, 4>(bytes)?),
-            Curve::P384 => Secret::P384(parse_scalar::<P384, 6>(bytes)?),
-            Curve::P521 => Secret::P521(parse_scalar::<P521, 9>(bytes)?),
-        };
-        Self::from_secret(secret)
+        match curve {
+            Curve::P256 => Self::new(Secret::P256, Point::P256, |d| parse(d, bytes)),
+            Curve::P384 => Self::new(Secret::P384, Point::P384, |d| parse(d, bytes)),
+            Curve::P521 => Self::new(Secret::P521, Point::P521, |d| parse(d, bytes)),
+        }
     }
 
     /// Generates a key by rejection sampling (FIPS 186-5, appendix A.2.2):
@@ -137,24 +143,35 @@ impl PrivateKey {
     /// [`Error::Rng`] when the generator fails, and
     /// [`Error::RandomnessRejected`] when it gives no value in range.
     pub fn generate(curve: Curve, rng: &mut impl Rng) -> Result<Self, Error> {
-        let secret = match curve {
-            Curve::P256 => Secret::P256(random_scalar::<P256, 4>(rng)?),
-            Curve::P384 => Secret::P384(random_scalar::<P384, 6>(rng)?),
-            Curve::P521 => Secret::P521(random_scalar::<P521, 9>(rng)?),
-        };
-        Self::from_secret(secret)
+        match curve {
+            Curve::P256 => Self::new(Secret::P256, Point::P256, |d| random_scalar(rng, d)),
+            Curve::P384 => Self::new(Secret::P384, Point::P384, |d| random_scalar(rng, d)),
+            Curve::P521 => Self::new(Secret::P521, Point::P521, |d| random_scalar(rng, d)),
+        }
     }
 
-    fn from_secret(secret: Secret) -> Result<Self, Error> {
-        let point = match &secret {
-            Secret::P256(d) => public_point(d).map(Point::P256),
-            Secret::P384(d) => public_point(d).map(Point::P384),
-            Secret::P521(d) => public_point(d).map(Point::P521),
-        };
-        let public = PublicKey {
-            point: point.ok_or(Error::InvalidPrivateKey)?,
-        };
-        Ok(Self { secret, public })
+    /// Makes `d` with `make`, in place in its allocation, then `d G`, each
+    /// step in [`wiping_stack`].
+    ///
+    /// The steps return a unit and a point, and the `Secret` and `Point`
+    /// enums are built here, above the wiped region. An enum built inside it
+    /// and copied out would carry that region's stale bytes, secrets among
+    /// them, in the room its larger variants use: a P-256 point fills less
+    /// of a `Point` than a P-521 one.
+    fn new<C: Params<N>, const N: usize>(
+        secret: fn(Box<SecretScalar<C, N>>) -> Secret,
+        point: fn(Affine<C, N>) -> Point,
+        make: impl FnOnce(&mut SecretScalar<C, N>) -> Result<(), Error>,
+    ) -> Result<Self, Error> {
+        let mut d = Box::new(SecretScalar::<C, N>::ZERO);
+        wiping_stack(C::CURVE, || make(&mut d))?;
+        let public = wiping_stack(C::CURVE, || public_point(&d)).ok_or(Error::InvalidPrivateKey)?;
+        Ok(Self {
+            secret: secret(d),
+            public: PublicKey {
+                point: point(public),
+            },
+        })
     }
 
     /// The curve the key is on.
@@ -169,13 +186,15 @@ impl PrivateKey {
 
     /// The scalar `d`, big-endian at the curve's order length.
     pub fn to_bytes(&self) -> SecretBytes {
-        let mut out = SecretBuf::zeroed(self.curve().order_len());
-        match &self.secret {
-            Secret::P256(d) => d.write_be_bytes(out.as_mut()),
-            Secret::P384(d) => d.write_be_bytes(out.as_mut()),
-            Secret::P521(d) => d.write_be_bytes(out.as_mut()),
-        }
-        SecretBytes(out)
+        wiping_stack(self.curve(), || {
+            let mut out = SecretBuf::zeroed(self.curve().order_len());
+            match &self.secret {
+                Secret::P256(d) => d.write_be_bytes(out.as_mut()),
+                Secret::P384(d) => d.write_be_bytes(out.as_mut()),
+                Secret::P521(d) => d.write_be_bytes(out.as_mut()),
+            }
+            SecretBytes(out)
+        })
     }
 
     /// The elliptic-curve cofactor Diffie-Hellman primitive (SP 800-56A Rev. 3,
@@ -188,23 +207,15 @@ impl PrivateKey {
     /// [`Error::InvalidPublicKey`] if the product is the point at infinity,
     /// which a valid key pair cannot produce.
     pub fn diffie_hellman(&self, peer: &PublicKey) -> Result<SharedSecret, Error> {
-        let buf = match (&self.secret, &peer.point) {
-            (Secret::P256(d), Point::P256(q)) => shared_x(d, q),
-            (Secret::P384(d), Point::P384(q)) => shared_x(d, q),
-            (Secret::P521(d), Point::P521(q)) => shared_x(d, q),
-            _ => Err(Error::CurveMismatch),
-        }?;
-        Ok(SharedSecret(buf))
-    }
-}
-
-impl Drop for PrivateKey {
-    fn drop(&mut self) {
-        match &mut self.secret {
-            Secret::P256(d) => d.zeroize(),
-            Secret::P384(d) => d.zeroize(),
-            Secret::P521(d) => d.zeroize(),
-        }
+        wiping_stack(self.curve(), || {
+            let buf = match (&self.secret, &peer.point) {
+                (Secret::P256(d), Point::P256(q)) => shared_x(d, q),
+                (Secret::P384(d), Point::P384(q)) => shared_x(d, q),
+                (Secret::P521(d), Point::P521(q)) => shared_x(d, q),
+                _ => Err(Error::CurveMismatch),
+            }?;
+            Ok(SharedSecret(buf))
+        })
     }
 }
 
@@ -248,96 +259,80 @@ impl fmt::Debug for SecretBytes {
     }
 }
 
-struct SecretBuf {
-    bytes: [u8; MAX_LEN],
-    len: usize,
-}
+/// Secret bytes on the heap, so that moving them copies only a pointer.
+struct SecretBuf(Box<[u8]>);
 
 impl SecretBuf {
     fn zeroed(len: usize) -> Self {
-        Self {
-            bytes: [0; MAX_LEN],
-            len: len.min(MAX_LEN),
-        }
+        Self(vec![0; len].into_boxed_slice())
     }
 }
 
 impl AsRef<[u8]> for SecretBuf {
     fn as_ref(&self) -> &[u8] {
-        &self.bytes[..self.len]
+        &self.0
     }
 }
 
 impl AsMut<[u8]> for SecretBuf {
     fn as_mut(&mut self) -> &mut [u8] {
-        &mut self.bytes[..self.len]
+        &mut self.0
     }
 }
 
 impl Drop for SecretBuf {
     fn drop(&mut self) {
-        self.bytes.zeroize();
+        self.0.zeroize();
     }
 }
 
-fn parse_scalar<C: Params<N>, const N: usize>(bytes: &[u8]) -> Result<Scalar<C, N>, Error> {
-    if bytes.len() != C::CURVE.order_len() {
-        return Err(Error::InvalidPrivateKey);
-    }
-    let parsed = Scalar::<C, N>::from_be_bytes(bytes);
-    let d = parsed.unwrap_or(Scalar::<C, N>::ZERO);
-    if bool::from(parsed.is_some() & !d.is_zero()) {
-        Ok(d)
-    } else {
-        Err(Error::InvalidPrivateKey)
-    }
-}
-
-/// A uniform scalar in `[1, n - 1]` by rejection sampling (FIPS 186-5,
-/// appendices A.2.2 and A.3.2). Whether a discarded candidate was out of
-/// range is the only thing the loop's timing shows.
+/// Sets `k` to a uniform scalar in `[1, n - 1]` by rejection sampling
+/// (FIPS 186-5, appendices A.2.2 and A.3.2). Whether a discarded candidate
+/// was out of range is the only thing the loop's timing shows.
 pub(super) fn random_scalar<C: Params<N>, const N: usize>(
     rng: &mut impl Rng,
-) -> Result<Scalar<C, N>, Error> {
+    k: &mut SecretScalar<C, N>,
+) -> Result<(), Error> {
     let len = C::CURVE.order_len();
     let excess_bits = 8 * len - <C::Order as Modulus<N>>::BITS;
-    let mut buf = [0u8; MAX_LEN];
+    let mut buf = Zeroizing::new([0u8; MAX_LEN]);
     let candidate = &mut buf[..len];
-    let mut outcome = Err(Error::RandomnessRejected);
     for _ in 0..ATTEMPTS {
-        if let Err(err) = rng.fill_bytes(candidate) {
-            outcome = Err(Error::Rng(err));
-            break;
-        }
+        rng.fill_bytes(candidate).map_err(Error::Rng)?;
         if let Some(top) = candidate.first_mut() {
             *top &= 0xff >> excess_bits;
         }
-        let c = Scalar::<C, N>::from_be_bytes(candidate);
-        let k = c.unwrap_or(Scalar::<C, N>::ZERO).add(&Scalar::<C, N>::ONE);
-        if bool::from(c.is_some() & !k.is_zero()) {
-            outcome = Ok(k);
-            break;
+        if k.assign_candidate(candidate) {
+            return Ok(());
         }
     }
-    buf.zeroize();
-    outcome
+    Err(Error::RandomnessRejected)
 }
 
-fn public_point<C: Params<N>, const N: usize>(d: &Scalar<C, N>) -> Option<Affine<C, N>> {
-    Projective::<C, N>::GENERATOR.mul(d).to_affine()
+/// `d` from its big-endian bytes.
+fn parse<C: Params<N>, const N: usize>(
+    d: &mut SecretScalar<C, N>,
+    bytes: &[u8],
+) -> Result<(), Error> {
+    d.assign_be_bytes(bytes)
+        .then_some(())
+        .ok_or(Error::InvalidPrivateKey)
+}
+
+/// `k G` in affine form, wiping the projective product.
+pub(super) fn public_point<C: Params<N>, const N: usize>(
+    k: &SecretScalar<C, N>,
+) -> Option<Affine<C, N>> {
+    Zeroizing::new(Projective::<C, N>::GENERATOR.mul(k)).affine()
 }
 
 fn shared_x<C: Params<N>, const N: usize>(
-    d: &Scalar<C, N>,
+    d: &SecretScalar<C, N>,
     q: &Affine<C, N>,
 ) -> Result<SecretBuf, Error> {
-    let mut shared = q
-        .to_projective()
-        .mul(d)
-        .to_affine()
-        .ok_or(Error::InvalidPublicKey)?;
+    let product = Zeroizing::new(q.to_projective().mul(d));
+    let shared = Zeroizing::new(product.affine().ok_or(Error::InvalidPublicKey)?);
     let mut out = SecretBuf::zeroed(C::CURVE.field_len());
     shared.x().write_be_bytes(out.as_mut());
-    shared.zeroize();
     Ok(out)
 }

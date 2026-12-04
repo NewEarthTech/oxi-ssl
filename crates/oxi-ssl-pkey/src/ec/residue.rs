@@ -61,29 +61,39 @@ impl<M: Modulus<N>, const N: usize> Residue<M, N> {
     }
 
     /// The canonical value in `[0, M)`, least significant limb first.
-    pub(crate) fn to_canonical(self) -> [u64; N] {
+    pub(crate) fn canonical(&self) -> [u64; N] {
         mont_mul(&self.limbs, &one(), &M::M, M::INV)
     }
 
     /// Parses a big-endian integer of `bytes.len() <= 8 N` bytes. None when
     /// the value is `M` or more. The value itself does not affect timing.
     pub(crate) fn from_be_bytes(bytes: &[u8]) -> CtOption<Self> {
-        let x = limbs_from_be_bytes::<N>(bytes);
-        let (_, borrow) = sub_limbs(&x, &M::M);
-        let below = Choice::from(u8::from(borrow == 1));
-        CtOption::new(Self::from_canonical(&x), below)
+        let mut x = Self::ZERO;
+        let below = x.assign_be_bytes(bytes);
+        CtOption::new(x, below)
+    }
+
+    /// Overwrites `self` with the big-endian integer of `bytes.len() <= 8 N`
+    /// bytes and returns whether it is below `M`. The value goes straight
+    /// into `self`, which suits a secret: no other copy of it is kept.
+    pub(crate) fn assign_be_bytes(&mut self, bytes: &[u8]) -> Choice {
+        read_be_bytes(bytes, &mut self.limbs);
+        let below = is_below(&self.limbs, &M::M);
+        self.limbs = mont_mul(&self.limbs, &M::R2, &M::M, M::INV);
+        below
     }
 
     /// Parses a big-endian integer below `2 M` and reduces it modulo `M`.
     pub(crate) fn from_be_bytes_reduced(bytes: &[u8]) -> Self {
-        let x = limbs_from_be_bytes::<N>(bytes);
+        let mut x = [0; N];
+        read_be_bytes(bytes, &mut x);
         Self::from_canonical(&sub_if_at_least(&x, 0, &M::M))
     }
 
     /// Writes the canonical value big-endian into `out`, which must hold the
     /// value; leading bytes beyond `8 N` are zero.
-    pub(crate) fn write_be_bytes(self, out: &mut [u8]) {
-        let mut x = self.to_canonical();
+    pub(crate) fn write_be_bytes(&self, out: &mut [u8]) {
+        let mut x = self.canonical();
         limbs_to_be_bytes(&x, out);
         x.zeroize();
     }
@@ -94,7 +104,7 @@ impl<M: Modulus<N>, const N: usize> Residue<M, N> {
 
     /// Whether the canonical value is odd.
     pub(crate) fn is_odd(&self) -> Choice {
-        let low = self.to_canonical()[0] & 1;
+        let low = self.canonical()[0] & 1;
         Choice::from(u8::from(low == 1))
     }
 
@@ -252,14 +262,22 @@ fn mont_mul<const N: usize>(a: &[u64; N], b: &[u64; N], m: &[u64; N], inv: u64) 
 }
 
 /// Reads up to `8 N` big-endian bytes into little-endian limbs.
-fn limbs_from_be_bytes<const N: usize>(bytes: &[u8]) -> [u64; N] {
-    let mut limbs = [0; N];
+fn read_be_bytes<const N: usize>(bytes: &[u8], limbs: &mut [u64; N]) {
+    limbs.fill(0);
     for (limb, chunk) in limbs.iter_mut().zip(bytes.rchunks(8)) {
         *limb = chunk
             .iter()
             .fold(0, |acc, &byte| (acc << 8) | u64::from(byte));
     }
-    limbs
+}
+
+/// Whether `x < m`, from the borrow of `x - m` alone.
+fn is_below<const N: usize>(x: &[u64; N], m: &[u64; N]) -> Choice {
+    let mut borrow = 0;
+    for (&x, &m) in x.iter().zip(m) {
+        (_, borrow) = sbb(x, m, borrow);
+    }
+    Choice::from(u8::from(borrow == 1))
 }
 
 /// Writes little-endian limbs as big-endian bytes, filling all of `out`.
@@ -413,7 +431,7 @@ mod tests {
     }
 
     fn canonical(x: Fe) -> [u64; 4] {
-        x.to_canonical()
+        x.canonical()
     }
 
     #[test]
@@ -485,7 +503,7 @@ mod tests {
         ));
         let mut one = [0u64; 9];
         one[0] = 1;
-        assert_eq!(a.mul(&a.invert()).to_canonical(), one);
+        assert_eq!(a.mul(&a.invert()).canonical(), one);
     }
 
     #[test]

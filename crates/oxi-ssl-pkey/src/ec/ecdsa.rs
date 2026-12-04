@@ -16,13 +16,15 @@ use core::fmt;
 use oxi_ssl_hash::Algorithm;
 use oxi_ssl_rand::Rng;
 use subtle::ConstantTimeEq;
-use zeroize::Zeroize;
 
 use super::curves::{P256, P384, P521, Params, Scalar};
 use super::der::{decode_signature, encode_signature};
-use super::keys::{ATTEMPTS, MAX_LEN, Point, PrivateKey, PublicKey, Secret, random_scalar};
+use super::keys::{
+    ATTEMPTS, MAX_LEN, Point, PrivateKey, PublicKey, Secret, public_point, random_scalar,
+};
 use super::point::{Affine, Projective};
 use super::residue::Modulus;
+use super::secret::{SecretScalar, wiping_stack};
 use super::{Curve, Error, rfc6979};
 
 /// An ECDSA signature `(r, s)` with both values in `[1, n - 1]`, held
@@ -143,11 +145,11 @@ impl PrivateKey {
     /// [`Error::Rng`] when the generator fails, and
     /// [`Error::RandomnessRejected`] when it gives no usable nonce.
     pub fn sign_digest(&self, digest: &[u8], rng: &mut impl Rng) -> Result<Signature, Error> {
-        match &self.secret {
+        wiping_stack(self.curve(), || match &self.secret {
             Secret::P256(d) => sign_random::<P256, 4>(d, digest, rng),
             Secret::P384(d) => sign_random::<P384, 6>(d, digest, rng),
             Secret::P521(d) => sign_random::<P521, 9>(d, digest, rng),
-        }
+        })
     }
 
     /// Signs `digest` with the caller's nonce `k`, big-endian at the order's
@@ -161,11 +163,11 @@ impl PrivateKey {
     /// [`Error::InvalidNonce`] when `k` has the wrong length, is outside
     /// `[1, n - 1]`, or gives `r = 0` or `s = 0`.
     pub fn sign_digest_with_nonce(&self, digest: &[u8], k: &[u8]) -> Result<Signature, Error> {
-        match &self.secret {
+        wiping_stack(self.curve(), || match &self.secret {
             Secret::P256(d) => sign_with_nonce::<P256, 4>(d, digest, k),
             Secret::P384(d) => sign_with_nonce::<P384, 6>(d, digest, k),
             Secret::P521(d) => sign_with_nonce::<P521, 9>(d, digest, k),
-        }
+        })
     }
 
     /// Signs `digest` with the deterministic nonce of RFC 6979 (FIPS 186-5,
@@ -176,17 +178,17 @@ impl PrivateKey {
     /// # Errors
     ///
     /// [`Error::InvalidDigest`] when `hash` is SHAKE128 or SHAKE256, or when
-    /// `digest` is not `hash`'s output length.
+    /// `digest` is not `hash`'s output length. Every other hash is supported.
     pub fn sign_digest_deterministic(
         &self,
         digest: &[u8],
         hash: Algorithm,
     ) -> Result<Signature, Error> {
-        match &self.secret {
+        wiping_stack(self.curve(), || match &self.secret {
             Secret::P256(d) => rfc6979::sign::<P256, 4>(d, digest, hash),
             Secret::P384(d) => rfc6979::sign::<P384, 6>(d, digest, hash),
             Secret::P521(d) => rfc6979::sign::<P521, 9>(d, digest, hash),
-        }
+        })
     }
 }
 
@@ -239,17 +241,20 @@ pub(super) fn digest_scalar<C: Params<N>, const N: usize>(digest: &[u8]) -> Scal
 }
 
 /// `r = x(k G) mod n` and `s = k^-1 (e + r d) mod n`, or None when either is
-/// zero.
+/// zero. The secret intermediates `k^-1`, `r d`, and `e + r d` wipe
+/// themselves.
 pub(super) fn sign_with<C: Params<N>, const N: usize>(
-    d: &Scalar<C, N>,
+    d: &SecretScalar<C, N>,
     e: &Scalar<C, N>,
-    k: &Scalar<C, N>,
+    k: &SecretScalar<C, N>,
 ) -> Option<Signature> {
-    let point = Projective::<C, N>::GENERATOR.mul(k).to_affine()?;
-    let r = x_mod_n(&point);
-    let s = k.invert().mul(&e.add(&r.mul(d)));
-    let degenerate = r.is_zero() | s.is_zero();
-    (!bool::from(degenerate)).then(|| Signature::from_parts::<C, N>(&r, &s))
+    let r = x_mod_n(&public_point(k)?);
+    let k_inverse = k.invert();
+    let r_d = d.mul(&r);
+    let e_plus_r_d = r_d.add(e);
+    let s = k_inverse.mul(e_plus_r_d.expose());
+    let degenerate = r.is_zero() | s.expose().is_zero();
+    (!bool::from(degenerate)).then(|| Signature::from_parts::<C, N>(&r, s.expose()))
 }
 
 fn x_mod_n<C: Params<N>, const N: usize>(point: &Affine<C, N>) -> Scalar<C, N> {
@@ -260,16 +265,15 @@ fn x_mod_n<C: Params<N>, const N: usize>(point: &Affine<C, N>) -> Scalar<C, N> {
 }
 
 fn sign_random<C: Params<N>, const N: usize>(
-    d: &Scalar<C, N>,
+    d: &SecretScalar<C, N>,
     digest: &[u8],
     rng: &mut impl Rng,
 ) -> Result<Signature, Error> {
     let e = digest_scalar::<C, N>(digest);
     for _ in 0..ATTEMPTS {
-        let mut k = random_scalar::<C, N>(rng)?;
-        let signature = sign_with::<C, N>(d, &e, &k);
-        k.zeroize();
-        if let Some(signature) = signature {
+        let mut k = SecretScalar::<C, N>::ZERO;
+        random_scalar(rng, &mut k)?;
+        if let Some(signature) = sign_with::<C, N>(d, &e, &k) {
             return Ok(signature);
         }
     }
@@ -277,22 +281,12 @@ fn sign_random<C: Params<N>, const N: usize>(
 }
 
 fn sign_with_nonce<C: Params<N>, const N: usize>(
-    d: &Scalar<C, N>,
+    d: &SecretScalar<C, N>,
     digest: &[u8],
     k: &[u8],
 ) -> Result<Signature, Error> {
-    if k.len() != C::CURVE.order_len() {
-        return Err(Error::InvalidNonce);
-    }
-    let parsed = Scalar::<C, N>::from_be_bytes(k);
-    let mut k = parsed.unwrap_or(Scalar::<C, N>::ZERO);
-    let signature = if bool::from(parsed.is_some() & !k.is_zero()) {
-        sign_with::<C, N>(d, &digest_scalar::<C, N>(digest), &k)
-    } else {
-        None
-    };
-    k.zeroize();
-    signature.ok_or(Error::InvalidNonce)
+    let k = SecretScalar::<C, N>::from_be_bytes(k).ok_or(Error::InvalidNonce)?;
+    sign_with::<C, N>(d, &digest_scalar::<C, N>(digest), &k).ok_or(Error::InvalidNonce)
 }
 
 fn verify<C: Params<N>, const N: usize>(
@@ -307,7 +301,7 @@ fn verify<C: Params<N>, const N: usize>(
     let u1 = digest_scalar::<C, N>(digest).mul(&w);
     let u2 = r.mul(&w);
     let sum = Projective::<C, N>::GENERATOR.mul_add(&u1, &q.to_projective(), &u2);
-    sum.to_affine()
+    sum.affine()
         .is_some_and(|point| bool::from(x_mod_n(&point).ct_eq(&r)))
 }
 
@@ -315,7 +309,7 @@ fn verify<C: Params<N>, const N: usize>(
 mod tests {
     use alloc::vec::Vec;
 
-    use oxi_ssl_hash::Algorithm;
+    use oxi_ssl_hash::{Algorithm, Hasher};
     use oxi_ssl_rand::Rng;
 
     use super::super::curves::{P256, P521};
@@ -488,6 +482,25 @@ mod tests {
             key.sign_digest_with_nonce(&digest, &k[1..]),
             Err(Error::InvalidNonce)
         );
+    }
+
+    #[test]
+    fn deterministic_signing_takes_every_fixed_length_hash() {
+        let key = PrivateKey::from_bytes(Curve::P256, &hex(P256_SAMPLE.x)).unwrap();
+        for &hash in Algorithm::ALL {
+            let digest = Hasher::new(hash).finalize();
+            let signed = key.sign_digest_deterministic(&digest, hash);
+            if hash.is_xof() {
+                assert_eq!(signed, Err(Error::InvalidDigest), "{hash:?}");
+            } else {
+                let signature = signed.unwrap_or_else(|err| panic!("{hash:?}: {err}"));
+                assert_eq!(
+                    key.public_key().verify_digest(&digest, &signature),
+                    Ok(()),
+                    "{hash:?}"
+                );
+            }
+        }
     }
 
     #[test]

@@ -1,7 +1,8 @@
 //! Differential tests for P-256, P-384, and P-521 against the `openssl`
-//! oracles: curve names and OIDs, key import, ECDH in both directions, ECDSA
-//! signatures verified both ways, and RFC 6979 signatures compared byte for
-//! byte. Every test skips, saying so on stderr, when no oracle is installed.
+//! oracles: curve names and OIDs, key import, compressed points, ECDH in
+//! both directions, ECDSA signatures verified both ways, and RFC 6979
+//! signatures compared byte for byte. Every test skips, saying so on stderr,
+//! when no oracle is installed.
 
 #![forbid(unsafe_code)]
 
@@ -456,6 +457,83 @@ fn oracle_reads_our_compressed_public_keys() {
                 .expect("shared");
             assert_eq!(shared, expected.as_bytes(), "{}: {curve:?}", oracle.version);
         }
+    }
+}
+
+/// The SEC 1 point of the oracle's compressed SubjectPublicKeyInfo for the
+/// private key `key_der` (`pkey -pubout -ec_conv_form compressed`).
+fn oracle_compressed_point(oracle: &Oracle, key_der: &[u8]) -> Vec<u8> {
+    let key = scratch("compress-key.der", key_der);
+    let spki = run(
+        oracle,
+        &[
+            "pkey",
+            "-inform",
+            "DER",
+            "-in",
+            path_str(&key),
+            "-pubout",
+            "-outform",
+            "DER",
+            "-ec_conv_form",
+            "compressed",
+        ],
+    );
+    let _ = std::fs::remove_file(key);
+    let (_, body, _) = read_tlv(&spki);
+    let (_, _algorithm, rest) = read_tlv(body);
+    let (_, bits, _) = read_tlv(rest);
+    bits[1..].to_vec()
+}
+
+#[test]
+fn compressed_public_keys_match_the_oracle_byte_for_byte() {
+    for oracle in oracles_or_skip("compressed encoding") {
+        let mut compared = 0;
+        for curve in CURVES {
+            for round in 0..ROUNDS {
+                let context = format!("{}: {curve:?} round {round}", oracle.version);
+                let (key, der) = oracle_key(&oracle, curve);
+                let (_, uncompressed) = parse_private_der(&der);
+                let compressed = oracle_compressed_point(&oracle, &der);
+                assert_eq!(key.public_key().to_sec1(true), compressed, "{context}");
+                let decoded = PublicKey::from_sec1(curve, &compressed).expect(&context);
+                assert_eq!(decoded.to_sec1(false), uncompressed, "{context}");
+                compared += 1;
+            }
+        }
+        assert_eq!(compared, 9, "three keys on each of three curves");
+    }
+}
+
+/// RFC 6979 nonces for an all-ones digest at the hash's length. On P-256
+/// and P-384 that digest is above the group order n, so `bits2octets(h1)`
+/// must reduce it (RFC 6979, section 2.3.4). P-521 cannot reach the case:
+/// no hash is longer than 512 bits, and the oracle refuses longer digests.
+#[test]
+fn deterministic_ecdsa_of_a_digest_above_the_order_matches_the_oracle() {
+    let cases = [
+        (Curve::P256, Algorithm::Sha256),
+        (Curve::P384, Algorithm::Sha384),
+    ];
+    for oracle in oracles_or_skip("deterministic ECDSA above n") {
+        let mut compared = 0;
+        for (curve, hash) in cases {
+            let digest = vec![0xff; hash.output_len()];
+            let ours = PrivateKey::generate(curve, &mut TestRng(0xff + curve.field_len() as u64))
+                .expect("our key");
+            let (theirs, their_der) = oracle_key(&oracle, curve);
+            for (key, der) in [(&ours, pkcs8(&ours)), (&theirs, their_der)] {
+                let context = format!("{}: {curve:?} {}", oracle.version, hash.name());
+                let expected = oracle_sign(&oracle, &der, &digest, hash, true);
+                let signature = key
+                    .sign_digest_deterministic(&digest, hash)
+                    .expect(&context);
+                assert_eq!(signature.to_der(), expected, "{context}");
+                compared += 1;
+            }
+        }
+        assert_eq!(compared, 4, "two keys on each of two curves");
     }
 }
 
