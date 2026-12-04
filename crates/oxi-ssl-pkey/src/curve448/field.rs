@@ -86,6 +86,10 @@ impl Fe {
         })))
     }
 
+    pub(crate) fn neg(&self) -> Self {
+        Self::ZERO.sub(self)
+    }
+
     pub(crate) fn mul(&self, rhs: &Self) -> Self {
         let a = self.0.map(u128::from);
         let b = rhs.0.map(u128::from);
@@ -156,6 +160,15 @@ impl Fe {
     pub(crate) fn invert(&self) -> Self {
         // p - 2 = 4 (p - 3) / 4 + 1.
         self.pow_p34().pow2k(2).mul(self)
+    }
+
+    /// Whether the canonical value is odd, the sign RFC 8032 encodes.
+    pub(crate) fn is_negative(&self) -> Choice {
+        Choice::from(self.to_bytes()[0] & 1)
+    }
+
+    pub(crate) fn is_zero(&self) -> Choice {
+        self.ct_eq(&Self::ZERO)
     }
 }
 
@@ -297,5 +310,11 @@ mod tests {
         assert!(bool::from(
             x.mul_small(39_081).ct_eq(&x.mul(&Fe::from_bytes(&k)))
         ));
+    }
+
+    #[test]
+    fn neg_adds_to_zero() {
+        let x = Fe::from_bytes(&[0x5a; 56]);
+        assert!(bool::from(x.add(&x.neg()).is_zero()));
     }
 }

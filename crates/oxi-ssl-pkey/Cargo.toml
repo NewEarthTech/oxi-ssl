@@ -12,6 +12,7 @@ default = ["std"]
 std = []
 
 [dependencies]
+oxi-ssl-hash = { path = "../oxi-ssl-hash", default-features = false }
 oxi-ssl-rand = { path = "../oxi-ssl-rand", default-features = false }
 subtle.workspace = true
 zeroize.workspace = true
