@@ -50,7 +50,7 @@ fn rej_ntt_poly(rho: &[u8; 32], s: u8, r: u8, a_hat: &mut Poly) {
     let mut xof = Shake128::default();
     xof.update(rho);
     xof.update(&[s, r]);
-    let mut reader = xof.finalize_xof();
+    let mut reader = xof.reader();
     let mut block = [0u8; SHAKE128_RATE];
     let mut filler = Filler {
         poly: a_hat,
@@ -89,7 +89,7 @@ fn rej_bounded_poly(rho_prime: &[u8; 64], index: u16, eta: i32, a: &mut Poly) {
     let mut xof = Shake256::default();
     xof.update(rho_prime);
     xof.update(&index.to_le_bytes());
-    let mut reader = xof.finalize_xof();
+    let mut reader = xof.reader();
     let mut block = [0u8; SHAKE256_RATE];
     let mut filler = Filler { poly: a, filled: 0 };
     while !filler.is_full() {
@@ -137,7 +137,7 @@ pub(super) fn expand_mask<const L: usize>(
         let mut xof = Shake256::default();
         xof.update(rho_double_prime);
         xof.update(&kappa.wrapping_add(r).to_le_bytes());
-        xof.finalize_xof().read(v);
+        xof.reader().read(v);
         unpack(v, Some(gamma1), z_bits, poly);
     }
     buffer.zeroize();
@@ -148,7 +148,7 @@ pub(super) fn expand_mask<const L: usize>(
 pub(super) fn sample_in_ball(ctilde: &[u8], tau: usize, c: &mut Poly) {
     let mut xof = Shake256::default();
     xof.update(ctilde);
-    let mut reader = xof.finalize_xof();
+    let mut reader = xof.reader();
     let mut sign_bytes = [0u8; 8];
     reader.read(&mut sign_bytes);
     let mut signs = u64::from_le_bytes(sign_bytes);

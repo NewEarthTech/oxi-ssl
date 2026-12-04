@@ -245,7 +245,14 @@ fn oracle_derive(oracle: &Oracle, private_pkcs8: &[u8], peer_spki: &[u8]) -> Vec
 fn digest(algorithm: Algorithm, message: &[u8]) -> Vec<u8> {
     let mut hasher = Hasher::new(algorithm);
     hasher.update(message);
-    hasher.finalize()
+    let mut out = vec![0u8; algorithm.output_len()];
+    let finished = if algorithm.is_xof() {
+        hasher.finalize_xof_into(&mut out)
+    } else {
+        hasher.finalize_into(&mut out)
+    };
+    finished.unwrap_or_else(|err| panic!("{}: {err}", algorithm.name()));
+    out
 }
 
 /// The oracle's DER ECDSA signature over `digest`, made with the private key

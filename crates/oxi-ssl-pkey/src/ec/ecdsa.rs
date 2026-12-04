@@ -307,6 +307,7 @@ fn verify<C: Params<N>, const N: usize>(
 
 #[cfg(test)]
 mod tests {
+    use alloc::vec;
     use alloc::vec::Vec;
 
     use oxi_ssl_hash::{Algorithm, Hasher};
@@ -488,7 +489,14 @@ mod tests {
     fn deterministic_signing_takes_every_fixed_length_hash() {
         let key = PrivateKey::from_bytes(Curve::P256, &hex(P256_SAMPLE.x)).unwrap();
         for &hash in Algorithm::ALL {
-            let digest = Hasher::new(hash).finalize();
+            let mut digest = vec![0u8; hash.output_len()];
+            let mut hasher = Hasher::new(hash);
+            let finished = if hash.is_xof() {
+                hasher.finalize_xof_into(&mut digest)
+            } else {
+                hasher.finalize_into(&mut digest)
+            };
+            assert_eq!(finished, Ok(()), "{hash:?}");
             let signed = key.sign_digest_deterministic(&digest, hash);
             if hash.is_xof() {
                 assert_eq!(signed, Err(Error::InvalidDigest), "{hash:?}");

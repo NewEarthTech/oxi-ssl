@@ -157,7 +157,9 @@ fn large_message_digest<D: Digest>(file: &str, record: &Record) -> Vec<u8> {
         state.update(&chunk[..take]);
         remaining -= take;
     }
-    state.finalize().as_ref().to_vec()
+    let mut out = D::ZEROED_OUTPUT;
+    state.finalize_into(&mut out);
+    out.as_ref().to_vec()
 }
 
 fn check_digest_file<D: Digest>(file: &str, family: Family) -> Checked {
@@ -187,7 +189,7 @@ fn shake<X: Xof>(msg: &[u8], out_len: usize) -> Vec<u8> {
     let mut xof = X::default();
     xof.update(msg);
     let mut out = vec![0u8; out_len];
-    xof.finalize_xof().read(&mut out);
+    xof.reader().read(&mut out);
     out
 }
 
@@ -293,12 +295,14 @@ fn check_hmac_file<D: Digest>(file: &str) -> Checked {
         let key = bytes_of_length(file, &record, "key", number(file, &record, "keyLen"));
         let msg = bytes_of_length(file, &record, "msg", number(file, &record, "msgLen"));
         let mac = bytes_of_length(file, &record, "mac", number(file, &record, "macLen"));
-        let mut hmac = Hmac::<D>::new(&key);
+        let mut hmac = Hmac::<D>::default();
+        hmac.set_key(&key);
         hmac.update(&msg);
-        let tag = hmac.finalize();
+        let mut tag = D::ZEROED_OUTPUT;
+        hmac.finalize_into(&mut tag);
         check_md(file, &record, &tag.as_ref()[..mac.len()], &mac);
         if mac.len() == D::OUTPUT_LEN {
-            let mut hmac = Hmac::<D>::new(&key);
+            // finalize_into restarted the message under the same key.
             hmac.update(&msg);
             assert!(hmac.verify(&mac), "{file}:{}: verify", record.line);
         }
