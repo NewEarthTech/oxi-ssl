@@ -105,8 +105,12 @@ impl Gamma2 {
 
 #[cfg(test)]
 mod tests {
+    use alloc::vec::Vec;
+
+    use oxi_ssl_hash::{Shake128, Xof, XofReader};
+
     use super::{Gamma2, power2round};
-    use crate::ml_dsa::poly::Q;
+    use crate::ml_dsa::poly::{Q, abs, center};
 
     const GAMMA2_44: i32 = (Q - 1) / 88;
     const GAMMA2_65: i32 = (Q - 1) / 32;
@@ -181,5 +185,73 @@ mod tests {
             ],
             [0, 1]
         );
+    }
+
+    /// C2SP CCTV's ML-DSA field-accumulated vector, which the conformance
+    /// crate keeps with its source and pinned commit.
+    const FIELD_ACCUMULATED: &str =
+        include_str!("../../../oxi-ssl-conformance/vectors/cctv/ML-DSA-field-accumulated.kat");
+
+    /// Appends `value` in ASCII decimal and a newline.
+    fn push_decimal(out: &mut Vec<u8>, value: i32) {
+        if value < 0 {
+            out.push(b'-');
+        }
+        let mut digits = [0u8; 10];
+        let mut rest = value.unsigned_abs();
+        let mut start = digits.len();
+        loop {
+            start -= 1;
+            digits[start] = b'0' + (rest % 10) as u8;
+            rest /= 10;
+            if rest == 0 {
+                break;
+            }
+        }
+        out.extend_from_slice(&digits[start..]);
+        out.push(b'\n');
+    }
+
+    /// For every r in [0, q), twelve values written as decimal lines into one
+    /// SHAKE128: r mod± q and its magnitude, Power2Round's r1 and r0 mod q,
+    /// then HighBits, UseHint(1, ·), LowBits, and |LowBits| for each γ2. The
+    /// first 32 bytes of output are the recorded hash.
+    #[test]
+    fn cctv_field_accumulated_hash_matches() {
+        let line = FIELD_ACCUMULATED
+            .lines()
+            .find_map(|line| line.strip_prefix("hash = "))
+            .expect("the vector records a hash");
+        let gammas = [Gamma2::new(GAMMA2_44), Gamma2::new(GAMMA2_65)];
+        let mut shake = Shake128::default();
+        let mut buffer = Vec::with_capacity(1 << 16);
+        for r in 0..Q {
+            let centered = center(r);
+            push_decimal(&mut buffer, centered);
+            push_decimal(&mut buffer, abs(centered));
+            let (r1, r0) = power2round(r);
+            push_decimal(&mut buffer, r1);
+            push_decimal(&mut buffer, r0.rem_euclid(Q));
+            for gamma2 in gammas {
+                let low = gamma2.low_bits(r);
+                push_decimal(&mut buffer, gamma2.high_bits(r));
+                push_decimal(&mut buffer, gamma2.use_hint(true, r));
+                push_decimal(&mut buffer, low);
+                push_decimal(&mut buffer, abs(low));
+            }
+            if buffer.len() > (1 << 16) - 256 {
+                shake.update(&buffer);
+                buffer.clear();
+            }
+        }
+        shake.update(&buffer);
+        let mut hash = [0u8; 32];
+        shake.finalize_xof().read(&mut hash);
+        let hex: Vec<u8> = hash
+            .iter()
+            .flat_map(|byte| [byte >> 4, byte & 15])
+            .map(|nibble| b"0123456789abcdef"[usize::from(nibble)])
+            .collect();
+        assert_eq!(hex, line.as_bytes());
     }
 }
