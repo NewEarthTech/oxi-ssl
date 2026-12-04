@@ -358,6 +358,7 @@ dependencies = [
  "oxi-ssl-asn1",
  "oxi-ssl-pem",
  "oxi-ssl-pkey",
+ "oxi-ssl-rand",
  "subtle",
  "zeroize",
 ]

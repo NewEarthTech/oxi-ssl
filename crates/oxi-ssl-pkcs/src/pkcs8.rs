@@ -3,7 +3,7 @@
 use alloc::vec::Vec;
 use core::fmt;
 
-use oxi_ssl_asn1::{BitString, OctetString, Reader, Tag, Writer};
+use oxi_ssl_asn1::{BitString, ObjectIdentifier, OctetString, Reader, Tag, Writer};
 use zeroize::Zeroizing;
 
 use crate::{AlgorithmIdentifier, Error};
@@ -34,8 +34,9 @@ pub struct PrivateKeyInfo<'a> {
     /// The contents of the privateKey OCTET STRING, whose format the
     /// algorithm defines.
     pub private_key: &'a [u8],
-    /// The contents of the `[0]` attributes, a DER SET OF Attribute, kept as
-    /// read.
+    /// The contents of the `[0]` attributes, a SET OF Attribute, kept as
+    /// read. Decoding checks that each is `SEQUENCE { type OBJECT
+    /// IDENTIFIER, values SET }`.
     pub attributes: Option<&'a [u8]>,
     /// The `[1]` public key of a v2 structure.
     pub public_key: Option<BitString<'a>>,
@@ -48,9 +49,9 @@ impl<'a> PrivateKeyInfo<'a> {
     ///
     /// # Errors
     ///
-    /// [`Error::Der`] when `der` is not that structure, and
-    /// [`Error::UnsupportedVersion`] for a version other than v1 and v2 or a
-    /// v1 structure with a public key.
+    /// [`Error::Der`] when `der` is not that structure, attributes included,
+    /// and [`Error::UnsupportedVersion`] for a version other than v1 and v2
+    /// or a v1 structure with a public key.
     pub fn from_der(der: &'a [u8]) -> Result<Self, Error> {
         let mut reader = Reader::new(der);
         let info = Self::decode(&mut reader)?;
@@ -70,7 +71,9 @@ impl<'a> PrivateKeyInfo<'a> {
         let algorithm = AlgorithmIdentifier::decode(&mut fields)?;
         let private_key = fields.read::<OctetString>()?.as_bytes();
         let attributes = if fields.peek_tag()? == Some(ATTRIBUTES) {
-            Some(fields.read_element()?.contents())
+            let attributes = fields.read_element()?.contents();
+            check_attributes(attributes)?;
+            Some(attributes)
         } else {
             None
         };
@@ -108,6 +111,33 @@ impl<'a> PrivateKeyInfo<'a> {
         self.encode(&mut writer);
         Zeroizing::new(writer.into_vec())
     }
+}
+
+/// Checks that `contents` is a SET OF Attribute (RFC 5958, section 2, with
+/// `Attribute` from RFC 5912):
+///
+/// ```text
+/// Attribute ::= SEQUENCE {
+///   type    OBJECT IDENTIFIER,
+///   values  SET OF AttributeValue
+/// }
+/// ```
+///
+/// Each value must be one whole element; what it holds is the attribute's
+/// business. An empty set of values and attributes out of DER order are
+/// read, as OpenSSL reads them.
+fn check_attributes(contents: &[u8]) -> Result<(), Error> {
+    let mut attributes = Reader::new(contents);
+    while !attributes.is_empty() {
+        let mut attribute = attributes.read_sequence()?;
+        attribute.read::<ObjectIdentifier>()?;
+        let mut values = attribute.read_set()?;
+        attribute.finish()?;
+        while !values.is_empty() {
+            values.read_element()?;
+        }
+    }
+    Ok(())
 }
 
 impl fmt::Debug for PrivateKeyInfo<'_> {
