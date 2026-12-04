@@ -53,13 +53,16 @@ impl KeySource<'_> {
     }
 
     /// The public key, from a public key file or the public half of a
-    /// private key file, or `Err` after the oracle's message.
+    /// private key file, or `Err` after the oracle's message. From stdin
+    /// the oracle reads public keys only, so a private key there is
+    /// refused.
     ///
     /// # Errors
     ///
     /// When the file does not open or holds no key it can read.
     pub fn public_key(&self, codecs: &KeyCodecs, io: &mut Io<'_>) -> Result<PublicKey, Reported> {
         let bytes = self.read(io)?;
+        let codecs = self.path.is_some().then_some(codecs);
         let key = match self.format {
             Some(FileFormat::Der) => public_from_der(&bytes, codecs),
             Some(FileFormat::Pem) => public_from_pem(&bytes, codecs),
@@ -158,21 +161,25 @@ fn private_from_pem(text: &[u8], codecs: &KeyCodecs) -> Option<PrivateKey> {
         .find_map(|block| private_from_der(&block.contents, codecs))
 }
 
-fn public_from_der(der: &[u8], codecs: &KeyCodecs) -> Option<PublicKey> {
-    PublicKey::from_der(der)
-        .ok()
-        .or_else(|| private_from_der(der, codecs).map(|key| key.public_key()))
+/// A public key, or the public half of a private key when `private`
+/// gives the settings to read one with.
+fn public_from_der(der: &[u8], private: Option<&KeyCodecs>) -> Option<PublicKey> {
+    PublicKey::from_der(der).ok().or_else(|| {
+        private
+            .and_then(|codecs| private_from_der(der, codecs))
+            .map(|key| key.public_key())
+    })
 }
 
-fn public_from_pem(text: &[u8], codecs: &KeyCodecs) -> Option<PublicKey> {
+fn public_from_pem(text: &[u8], private: Option<&KeyCodecs>) -> Option<PublicKey> {
     oxi_ssl::pem::decode_all(text)
         .ok()?
         .iter()
         .find_map(|block| match block.label.as_str() {
             PUBLIC_KEY_LABEL => PublicKey::from_der(&block.contents).ok(),
-            PRIVATE_KEY_LABEL => {
-                private_from_der(&block.contents, codecs).map(|key| key.public_key())
-            }
+            PRIVATE_KEY_LABEL => private
+                .and_then(|codecs| private_from_der(&block.contents, codecs))
+                .map(|key| key.public_key()),
             _ => None,
         })
 }

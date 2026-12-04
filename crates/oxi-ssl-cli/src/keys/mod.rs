@@ -4,6 +4,7 @@
 
 pub mod codec;
 pub mod file;
+pub mod signature;
 pub mod table;
 pub mod text;
 

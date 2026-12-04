@@ -19,15 +19,16 @@
 use std::io::{Read, Write};
 
 use oxi_ssl::pkcs::{KeyAlgorithm, PrivateKey, PublicKey};
-use oxi_ssl::rand::{Rng, SystemRng};
+use oxi_ssl::rand::SystemRng;
 use zeroize::Zeroizing;
 
 use super::usage_error;
 use crate::Io;
 use crate::keys::codec::KeyCodecs;
 use crate::keys::file::{Access, KeySource, create_output, open_input, read_secret};
+use crate::keys::signature::{self, SignatureParams};
 use crate::keys::table::{KeyType, Operation};
-use crate::keys::{int_value, split_pkeyopt, switch, text_or_hex};
+use crate::keys::{split_pkeyopt, text_or_hex};
 use crate::opts::{Entry, FileFormat, ParseError, Spec, Token, Value};
 
 const SPEC: Spec = Spec {
@@ -150,21 +151,6 @@ impl Key {
             Self::Public(key) => key.clone(),
         }
     }
-}
-
-/// What the `-pkeyopt` values set for a signature.
-#[derive(Debug, Default)]
-struct SignatureParams {
-    /// The FIPS 204 or FIPS 205 context string, at most 255 bytes.
-    context: Vec<u8>,
-    deterministic: bool,
-    /// The randomness to sign with, for tests: 32 bytes for ML-DSA, n for
-    /// SLH-DSA. It wins over `deterministic`.
-    entropy: Option<Zeroizing<Vec<u8>>>,
-    /// `message-encoding` switched off: the input is M′ itself.
-    raw: bool,
-    /// ML-DSA only: the input is the 64-byte μ.
-    mu: bool,
 }
 
 /// What the `-pkeyopt` values set, by the kind of operation.
@@ -381,12 +367,7 @@ fn pkeyopt_params<'a>(
         let (name, value) = split_pkeyopt(opt);
         let value = value.ok_or(opt)?;
         let set = match (&mut params, algorithm) {
-            (Params::Signature(params), KeyAlgorithm::MlDsa(_)) => {
-                set_signature(params, name, value, 32, true)
-            }
-            (Params::Signature(params), KeyAlgorithm::SlhDsa(set)) => {
-                set_signature(params, name, value, set.n(), false)
-            }
+            (Params::Signature(params), algorithm) => params.set(algorithm, name, value),
             (Params::Kem(ikme), KeyAlgorithm::MlKem(_)) => match name {
                 "hexikme" | "ikme" => text_or_hex(name == "hexikme", value)
                     .and_then(|bytes| <[u8; 32]>::try_from(&bytes[..]).ok())
@@ -403,43 +384,6 @@ fn pkeyopt_params<'a>(
         set.ok_or(opt)?;
     }
     Ok(params)
-}
-
-/// Sets one signature parameter of ML-DSA (`ml_dsa` true, whose entropy is
-/// 32 bytes) or SLH-DSA (n bytes of entropy). `None` for a name or value
-/// the algorithm does not take.
-fn set_signature(
-    params: &mut SignatureParams,
-    name: &str,
-    value: &str,
-    entropy_len: usize,
-    ml_dsa: bool,
-) -> Option<()> {
-    match name {
-        "deterministic" => {
-            let value = int_value(value)?;
-            // ML-DSA turns deterministic signing on for 1 alone.
-            params.deterministic = if ml_dsa { value == 1 } else { switch(value) };
-        }
-        "test-entropy" | "hextest-entropy" => {
-            let entropy = text_or_hex(name == "hextest-entropy", value)?;
-            if entropy.len() != entropy_len {
-                return None;
-            }
-            params.entropy = Some(entropy);
-        }
-        "context-string" | "hexcontext-string" => {
-            let context = text_or_hex(name == "hexcontext-string", value)?;
-            if context.len() > 255 {
-                return None;
-            }
-            params.context = context.to_vec();
-        }
-        "message-encoding" => params.raw = !switch(int_value(value)?),
-        "mu" if ml_dsa => params.mu = switch(int_value(value)?),
-        _ => return None,
-    }
-    Some(())
 }
 
 /// Opens `-out`, or stdout without it. `command` prefixes the message when
@@ -494,7 +438,7 @@ fn sign(
         })
         .ok()
         .and_then(|message| match key {
-            Key::Private(key) => sign_with(key, params, &message),
+            Key::Private(key) => signature::sign(key, params, &message),
             Key::Public(_) => None,
         });
     let Some(signature) = signature else {
@@ -509,59 +453,6 @@ fn sign(
     Ok(if sink.write(&bytes, io) { 0 } else { 1 })
 }
 
-/// The signature of `message`, or `None` when the parameters do not fit
-/// it (an μ that is not 64 bytes) or the system's generator fails.
-fn sign_with(key: &PrivateKey, params: &SignatureParams, message: &[u8]) -> Option<Vec<u8>> {
-    match key {
-        PrivateKey::MlDsa(key) => {
-            let rnd = match &params.entropy {
-                Some(entropy) => Zeroizing::new(<[u8; 32]>::try_from(&entropy[..]).ok()?),
-                None if params.deterministic => Zeroizing::new([0; 32]),
-                None => {
-                    let mut rnd = Zeroizing::new([0; 32]);
-                    SystemRng.fill_bytes(&mut rnd[..]).ok()?;
-                    rnd
-                }
-            };
-            if params.mu {
-                return Some(key.sign_mu(message.try_into().ok()?, &rnd));
-            }
-            Some(key.sign_internal(&encode_message(params, message), &rnd))
-        }
-        PrivateKey::SlhDsa(key) => {
-            let random;
-            let addrnd = match &params.entropy {
-                Some(entropy) => Some(&entropy[..]),
-                None if params.deterministic => None,
-                None => {
-                    let mut bytes = Zeroizing::new(vec![0; key.parameter_set().n()]);
-                    SystemRng.fill_bytes(&mut bytes).ok()?;
-                    random = bytes;
-                    Some(&random[..])
-                }
-            };
-            key.sign_internal(&encode_message(params, message), addrnd)
-                .ok()
-        }
-        _ => None,
-    }
-}
-
-/// M′, the string ML-DSA and SLH-DSA sign: `0 ‖ len(ctx) ‖ ctx ‖ M`, or
-/// M itself with message encoding off.
-fn encode_message(params: &SignatureParams, message: &[u8]) -> Vec<u8> {
-    if params.raw {
-        return message.to_vec();
-    }
-    let mut encoded = Vec::with_capacity(2 + params.context.len() + message.len());
-    encoded.push(0);
-    // The context is at most 255 bytes, checked when it was set.
-    encoded.push(u8::try_from(params.context.len()).unwrap_or(u8::MAX));
-    encoded.extend_from_slice(&params.context);
-    encoded.extend_from_slice(message);
-    encoded
-}
-
 fn verify(
     key: &Key,
     params: &SignatureParams,
@@ -571,7 +462,7 @@ fn verify(
     io: &mut Io<'_>,
 ) -> u8 {
     let verified = match message {
-        Ok(message) => verify_with(&key.public(), params, &message, signature),
+        Ok(message) => signature::verify(&key.public(), params, &message, signature),
         Err(line) => {
             let _ = writeln!(io.stderr, "{line}");
             false
@@ -586,28 +477,6 @@ fn verify(
         code
     } else {
         1
-    }
-}
-
-fn verify_with(
-    key: &PublicKey,
-    params: &SignatureParams,
-    message: &[u8],
-    signature: &[u8],
-) -> bool {
-    match key {
-        PublicKey::MlDsa(key) => {
-            if params.mu {
-                return <&[u8; 64]>::try_from(message)
-                    .is_ok_and(|mu| key.verify_mu(mu, signature).is_ok());
-            }
-            key.verify_internal(&encode_message(params, message), signature)
-                .is_ok()
-        }
-        PublicKey::SlhDsa(key) => key
-            .verify_internal(&encode_message(params, message), signature)
-            .is_ok(),
-        _ => false,
     }
 }
 

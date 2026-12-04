@@ -6,9 +6,11 @@
 //! line is read, so `-digest sha256`, which it does not accept, fails the
 //! same way.
 //!
-//! Not here yet: signing (`-sign`, `-verify`, `-prverify`, `-signature`,
-//! `-sigopt`, `-keyform`, `-passin`), `-d` and `-debug`, and the provider
-//! options. Each is refused as an unknown digest.
+//! `-sign`, `-verify`, and `-prverify` sign or verify one input with an
+//! ML-DSA or SLH-DSA key instead; see [`sign`].
+//!
+//! Not here yet: `-passin`, `-d` and `-debug`, and the provider options.
+//! Each is refused as an unknown digest.
 
 use std::io::{BufWriter, Read, Write};
 
@@ -18,10 +20,12 @@ use oxi_ssl::hash::{
 };
 use zeroize::{Zeroize, Zeroizing};
 
+mod sign;
+
 use super::random::{self, RandomState};
 use super::{create, hex_pair, strerror, usage_error};
 use crate::Io;
-use crate::opts::{Entry, ParseError, Spec, Token, Value};
+use crate::opts::{Entry, FileFormat, ParseError, Spec, Token, Value};
 
 const SPEC: Spec = Spec {
     command: "dgst",
@@ -38,6 +42,7 @@ const SPEC: Spec = Spec {
             Value::OutFile,
             "Output to filename rather than stdout",
         ),
+        Entry::opt("keyform", Value::Format, "Key file format (DER/PEM)"),
         Entry::flag("hex", "Print as hex dump"),
         Entry::flag("binary", "Print in binary form"),
         Entry::opt(
@@ -46,6 +51,15 @@ const SPEC: Spec = Spec {
             "Output length for XOF algorithms. To obtain the maximum security strength set this to 32 (or greater) for SHAKE128, and 64 (or greater) for SHAKE256",
         ),
         Entry::Section("Signing options"),
+        Entry::opt("sign", Value::Str, "Sign digest using private key"),
+        Entry::opt("verify", Value::Str, "Verify a signature using public key"),
+        Entry::opt(
+            "prverify",
+            Value::Str,
+            "Verify a signature using private key",
+        ),
+        Entry::opt("sigopt", Value::Str, "Signature parameter in n:v form"),
+        Entry::opt("signature", Value::InFile, "File with signature to verify"),
         Entry::opt("hmac", Value::Str, "Create hashed MAC with key"),
         Entry::opt(
             "hmac-env",
@@ -104,7 +118,9 @@ const CHUNK: usize = 64 * 1024;
 /// `-c` or `-r`, whichever came last.
 #[derive(Clone, Copy, Debug, Default)]
 struct Format {
-    binary: bool,
+    /// `Some(true)` for `-binary`, `Some(false)` for `-hex`, `None` for
+    /// neither: a digest prints as hex, a signature as raw bytes.
+    binary: Option<bool>,
     style: Style,
 }
 
@@ -131,6 +147,15 @@ struct Options<'a> {
     hmac: Option<Zeroizing<Vec<u8>>>,
     mac: Option<&'a str>,
     macopts: Vec<&'a str>,
+    /// The key file of the last `-sign`, `-verify`, or `-prverify`.
+    key: Option<&'a str>,
+    /// Whether any `-verify` came, which reads the key as a public key.
+    public_key: bool,
+    /// Whether any `-verify` or `-prverify` came.
+    verify: bool,
+    keyform: Option<FileFormat>,
+    signature: Option<&'a str>,
+    sigopts: Vec<&'a str>,
     files: Vec<String>,
 }
 
@@ -160,6 +185,10 @@ fn digest(
     io: &mut Io<'_>,
 ) -> Result<u8, u8> {
     let options = parse(command, args, random, io)?;
+    if options.key.is_some() && options.files.len() > 1 {
+        let _ = writeln!(io.stderr, "{command}: Can only sign or verify one file.");
+        return Err(1);
+    }
     random.load(io)?;
     let algorithm = match &options.digest {
         Some(name) => match Algorithm::from_name(name) {
@@ -171,6 +200,12 @@ fn digest(
         },
         None => preset,
     };
+    if let Some(key) = options.key {
+        return sign::run(
+            &sign::SignRequest::new(&options, key, algorithm.is_some()),
+            io,
+        );
+    }
     let file = match options.out {
         Some(path) => Some(create(path, io).ok_or(1u8)?),
         None => None,
@@ -246,8 +281,8 @@ fn parse<'a>(
             ("list", _) => return Err(list(io)),
             ("c", _) => options.format.style = Style::Colons,
             ("r", _) => options.format.style = Style::Coreutils,
-            ("hex", _) => options.format.binary = false,
-            ("binary", _) => options.format.binary = true,
+            ("hex", _) => options.format.binary = Some(false),
+            ("binary", _) => options.format.binary = Some(true),
             ("out", value) => options.out = value,
             ("xoflen", Some(value)) => options.xoflen = value.parse().ok(),
             ("hmac", Some(key)) => options.hmac = Some(Zeroizing::new(key.as_bytes().to_vec())),
@@ -262,6 +297,19 @@ fn parse<'a>(
             ("fips-fingerprint", _) => {
                 options.hmac = Some(Zeroizing::new(FIPS_FINGERPRINT_KEY.to_vec()));
             }
+            ("sign", key) => options.key = key,
+            ("verify", key) => {
+                options.key = key;
+                options.public_key = true;
+                options.verify = true;
+            }
+            ("prverify", key) => {
+                options.key = key;
+                options.verify = true;
+            }
+            ("keyform", Some(value)) => options.keyform = FileFormat::parse(value),
+            ("signature", value) => options.signature = value,
+            ("sigopt", Some(value)) => options.sigopts.push(value),
             _ => {}
         }
     }
@@ -635,7 +683,7 @@ impl Job<'_> {
         name: &str,
         out: &mut dyn Write,
     ) -> std::io::Result<()> {
-        if self.format.binary {
+        if self.format.binary == Some(true) {
             return output.each(|piece| out.write_all(piece));
         }
         let style = self.format.style;
