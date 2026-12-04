@@ -558,3 +558,86 @@ impl core::fmt::Debug for VerifyingKey {
             .finish_non_exhaustive()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use oxi_ssl_hash::Algorithm;
+    use oxi_ssl_rand::Rng;
+
+    use super::{Error, ParameterSet, SigningKey};
+
+    /// Hands out one fixed value: the seed or the rnd a call draws.
+    struct Fixed([u8; 32]);
+
+    impl Rng for Fixed {
+        fn fill_bytes(&mut self, dest: &mut [u8]) -> Result<(), oxi_ssl_rand::Error> {
+            dest.copy_from_slice(&self.0);
+            Ok(())
+        }
+    }
+
+    /// The hash functions and XOFs HashML-DSA takes (FIPS 204 section 5.4),
+    /// one for each OID arc 1 to 12.
+    const ALLOWED: [Algorithm; 12] = [
+        Algorithm::Sha256,
+        Algorithm::Sha384,
+        Algorithm::Sha512,
+        Algorithm::Sha224,
+        Algorithm::Sha512_224,
+        Algorithm::Sha512_256,
+        Algorithm::Sha3_224,
+        Algorithm::Sha3_256,
+        Algorithm::Sha3_384,
+        Algorithm::Sha3_512,
+        Algorithm::Shake128,
+        Algorithm::Shake256,
+    ];
+
+    #[test]
+    fn hash_ml_dsa_refuses_sha1_and_every_other_hash_it_does_not_take() {
+        let key = SigningKey::from_seed(ParameterSet::MlDsa44, &[1; 32]);
+        let public = key.verifying_key();
+        let message = b"message";
+        let signature = key.sign_deterministic(message, b"").expect("signs");
+        let mut refused = 0;
+        for &hash in Algorithm::ALL {
+            if ALLOWED.contains(&hash) {
+                let signature = key.sign_prehash_deterministic(message, b"", hash);
+                let signature = signature.unwrap_or_else(|err| panic!("{hash:?}: {err}"));
+                assert_eq!(
+                    public.verify_prehash(message, b"", hash, &signature),
+                    Ok(())
+                );
+                continue;
+            }
+            assert_eq!(
+                [
+                    key.sign_prehash(message, b"", hash, &mut Fixed([2; 32])),
+                    key.sign_prehash_deterministic(message, b"", hash),
+                ],
+                [Err(Error::UnsupportedHash), Err(Error::UnsupportedHash)],
+                "{hash:?}"
+            );
+            assert_eq!(
+                public.verify_prehash(message, b"", hash, &signature),
+                Err(Error::UnsupportedHash),
+                "{hash:?}"
+            );
+            refused += 1;
+        }
+        assert!(!ALLOWED.contains(&Algorithm::Sha1));
+        assert!(refused > 0);
+    }
+
+    #[test]
+    fn seed_returns_the_seed_a_key_came_from() {
+        for &set in ParameterSet::ALL {
+            let from_seed = SigningKey::from_seed(set, &[3; 32]);
+            assert_eq!(from_seed.seed(), Some(&[3; 32]), "{set:?}");
+            let generated = SigningKey::generate(set, &mut Fixed([4; 32])).expect("generates");
+            assert_eq!(generated.seed(), Some(&[4; 32]), "{set:?}");
+            let expanded = SigningKey::from_expanded(set, &generated.to_expanded()).expect("loads");
+            assert_eq!(expanded.seed(), None, "{set:?}");
+        }
+    }
+}
