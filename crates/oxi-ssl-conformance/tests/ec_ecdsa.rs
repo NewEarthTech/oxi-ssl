@@ -12,6 +12,7 @@ use std::collections::BTreeSet;
 
 use oxi_ssl::hash::{Algorithm, Hasher};
 use oxi_ssl::pkey::ec::{Curve, Error, PrivateKey, PublicKey, Signature};
+use oxi_ssl_conformance::hex;
 use oxi_ssl_conformance::kat::{self, Record};
 
 fn load(file: &str) -> Vec<Record> {
@@ -194,6 +195,27 @@ fn rfc6979_examples_match_with_the_derived_and_the_printed_nonce() {
     }
     assert_eq!(records.len(), 30, "2 messages, 5 hashes, 3 curves");
     assert_eq!(groups.len(), 15);
+}
+
+/// FIPS 186-5, section 6.4.1, step 13: a nonce that gives `s = 0` must be
+/// refused, since `s = 0` gives away `d = -e / r`. The digest is `-r d mod n`
+/// for d = 0x11..11 and k = 0x22..22 on P-256; another nonce signs it.
+#[test]
+fn nonce_giving_s_zero_is_refused() {
+    let key = PrivateKey::from_bytes(Curve::P256, &[0x11; 32]).expect("key");
+    let digest = hex("f5abebdd21a45dac0ff130feca3ce0bfcc389bbc8ad123e7df25ca7851b12d48")
+        .expect("digest hex");
+    assert_eq!(
+        key.sign_digest_with_nonce(&digest, &[0x22; 32]),
+        Err(Error::InvalidNonce)
+    );
+    let signature = key
+        .sign_digest_with_nonce(&digest, &[0x33; 32])
+        .expect("another nonce signs");
+    let r = hex("51a7580833898ea1b183cbd7350a4099078c6ef1c1e18e970cd7683035f25e7d");
+    let s = hex("d3c44179e79fc5d88dce7d9d49cb8b709fb8ff8bc1613a690654f914f641107f");
+    assert_eq!(signature.r(), r.expect("r hex"));
+    assert_eq!(signature.s(), s.expect("s hex"));
 }
 
 /// Checks one Wycheproof verification file: valid signatures verify and

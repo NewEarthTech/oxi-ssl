@@ -44,6 +44,22 @@ fn order(curve: Curve) -> Vec<u8> {
     hex(text).expect("order hex")
 }
 
+/// The field prime `p` of each curve (SP 800-186, section 3.2.1), at the
+/// field length.
+fn prime(curve: Curve) -> Vec<u8> {
+    let text = match curve {
+        Curve::P256 => "ffffffff00000001000000000000000000000000ffffffffffffffffffffffff",
+        Curve::P384 => {
+            "fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffeffffffff0000000000000000ffffffff"
+        }
+        Curve::P521 => {
+            "01ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+        }
+        _ => unreachable!("only the three NIST curves exist"),
+    };
+    hex(text).expect("prime hex")
+}
+
 /// `value - small` for a big-endian `value >= small`.
 fn minus(value: &[u8], small: u8) -> Vec<u8> {
     let mut out = value.to_vec();
@@ -166,6 +182,39 @@ fn compressed_public_key_round_trips() {
         let decoded = PublicKey::from_sec1(curve, &compressed).expect("decodes");
         assert_eq!(&decoded, key.public_key(), "{curve:?}");
     }
+}
+
+/// x = 0 is on all three curves (`b` is a square modulo each prime), so a
+/// decoder that reduced x modulo p would accept `02 || p` as that point.
+#[test]
+fn compressed_x_at_the_prime_is_rejected_and_x_zero_is_accepted() {
+    for curve in CURVES {
+        for tag in [0x02, 0x03] {
+            let at_prime = [vec![tag], prime(curve)].concat();
+            assert_eq!(
+                PublicKey::from_sec1(curve, &at_prime).unwrap_err(),
+                Error::InvalidPublicKey,
+                "{curve:?} tag {tag:02x}: x = p"
+            );
+            let zero = [vec![tag], vec![0; curve.field_len()]].concat();
+            let key = PublicKey::from_sec1(curve, &zero).expect("x = 0 is on the curve");
+            assert_eq!(key.to_sec1(true), zero, "{curve:?} tag {tag:02x}: x = 0");
+        }
+    }
+}
+
+/// The compressed tag carries the parity of y: G's y is odd on P-256 and
+/// P-384 and even on P-521 (SP 800-186, section 3.2.1).
+#[test]
+fn compressed_generators_carry_the_parity_of_y() {
+    let mut tags = Vec::new();
+    for curve in CURVES {
+        let mut one = vec![0; curve.order_len()];
+        one[curve.order_len() - 1] = 1;
+        let generator = PrivateKey::from_bytes(curve, &one).expect("d = 1");
+        tags.push(generator.public_key().to_sec1(true)[0]);
+    }
+    assert_eq!(tags, [0x03, 0x03, 0x02]);
 }
 
 #[test]
