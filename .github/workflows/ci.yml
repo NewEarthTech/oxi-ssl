@@ -41,7 +41,7 @@ jobs:
       - run: rustup target add thumbv7em-none-eabi
       - name: check core crates without std
         run: |
-          for c in oxi-ssl-bignum oxi-ssl-asn1 oxi-ssl-pem oxi-ssl-hash oxi-ssl-symm oxi-ssl-pkey oxi-ssl-x509 oxi-ssl-pkcs; do
+          for c in oxi-ssl-bignum oxi-ssl-asn1 oxi-ssl-pem oxi-ssl-hash oxi-ssl-symm oxi-ssl-rand oxi-ssl-pkey oxi-ssl-x509 oxi-ssl-pkcs; do
             cargo check -p "$c" --no-default-features
             cargo check -p "$c" --no-default-features --target thumbv7em-none-eabi
           done

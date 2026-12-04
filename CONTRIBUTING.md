@@ -1,0 +1,23 @@
+# Contributing
+
+## Clean room
+
+Never read OpenSSL's source code to write oxi-ssl code, and that includes its headers (ADR 0001). Work from specifications (RFCs, FIPS publications, the NIST SP 800 series, ITU-T X.680 and X.690), from OpenSSL's man pages and release notes, and from the behavior of the `openssl` binary. When you find a behavior that no document describes, write it down in `docs/research/` with the command that shows it.
+
+## Rules for cryptographic code
+
+1. Secret data never decides a branch, a loop bound, a memory index, or a division. Use `subtle` to compare and select. Use Barrett or Montgomery reduction instead of `/` and `%` on secret values.
+2. Secret keys, seeds, and intermediate secrets live in types that zeroize on drop.
+3. Library code never panics on input. Parse input at the boundary into typed values and return `Err` for bad input. An `unwrap`, `expect`, `panic!`, or slice index that input can make fail is a bug.
+4. Each algorithm exposes its specification's deterministic internal functions, such as `ML-KEM.KeyGen_internal(d, z)`, and a wrapper that draws randomness from `oxi_ssl_rand::Rng`. Known-answer tests drive the deterministic functions.
+5. Each crate defines its own error enum that implements `core::fmt::Display` and `core::error::Error`. Do not add `thiserror` or any other runtime dependency without an ADR (ADR 0003).
+6. Core crates build with `no_std` and `alloc`. Only `oxi-ssl-tls`, `oxi-ssl-cli`, and the `std` features use `std`.
+7. Fix every compiler warning and lint finding in the code. Do not add `allow` or `expect` attributes, and do not lower a lint in configuration.
+8. Code must build on the MSRV in `Cargo.toml` (`cargo +1.98 test --workspace`).
+
+## Tests
+
+- Put known-answer tests and differential tests in `crates/oxi-ssl-conformance/tests/<topic>.rs`. Shared helpers are in `crates/oxi-ssl-conformance/tests/common/mod.rs`.
+- Put test vectors in `crates/oxi-ssl-conformance/vectors/<source>/`. Name the source URL, the commit or date, and the license in `crates/oxi-ssl-conformance/vectors/README.md`. A script in `scripts/` must regenerate each vector file.
+- Put unit tests for internal helpers next to the code they test.
+- Differential tests call `oxi_ssl_conformance::oracles()`. They skip, and say so on stderr, when no oracle is installed.

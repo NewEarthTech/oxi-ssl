@@ -1,7 +1,62 @@
-//! DRBG and OS entropy seam (OpenSSL RAND parity).
+//! Random number generation: the entropy seam and the DRBG (OpenSSL RAND parity).
 //!
-//! The DRBG is implemented in-tree; raw entropy will come from `getrandom`
-//! behind a trait seam (see ADR 0004). No entropy source is wired yet.
+//! [`EntropySource`] supplies raw entropy. A DRBG seeded from it implements
+//! [`Rng`], which key generation and randomized signing take (ADR 0004, ADR 0006).
+//! no_std users supply their own [`EntropySource`].
 
+#![cfg_attr(not(feature = "std"), no_std)]
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
+
+extern crate alloc;
+
+/// An error from an entropy source or a random generator.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Error {
+    /// The entropy source could not supply bytes.
+    EntropyUnavailable,
+}
+
+impl core::fmt::Display for Error {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::EntropyUnavailable => f.write_str("entropy source unavailable"),
+        }
+    }
+}
+
+impl core::error::Error for Error {}
+
+/// A cryptographically secure random generator.
+pub trait Rng {
+    /// Fill `dest` with random bytes.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the generator cannot produce output, for example
+    /// when a reseed needs entropy the source cannot supply.
+    fn fill_bytes(&mut self, dest: &mut [u8]) -> Result<(), Error>;
+}
+
+impl<R: Rng + ?Sized> Rng for &mut R {
+    fn fill_bytes(&mut self, dest: &mut [u8]) -> Result<(), Error> {
+        (**self).fill_bytes(dest)
+    }
+}
+
+/// A source of raw entropy that seeds and reseeds a DRBG.
+pub trait EntropySource {
+    /// Fill `dest` with entropy.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::EntropyUnavailable`] when the source cannot supply bytes.
+    fn fill_entropy(&mut self, dest: &mut [u8]) -> Result<(), Error>;
+}
+
+impl<E: EntropySource + ?Sized> EntropySource for &mut E {
+    fn fill_entropy(&mut self, dest: &mut [u8]) -> Result<(), Error> {
+        (**self).fill_entropy(dest)
+    }
+}

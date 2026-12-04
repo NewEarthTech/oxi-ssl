@@ -1,0 +1,85 @@
+# Roadmap
+
+oxi-ssl is finished when it is a stable, up-to-date, memory-safe port of OpenSSL that handles post-quantum cryptography. This file turns each part of that sentence into a check, splits the work into milestones, and says which milestone is in progress. Decisions live in `docs/adr/`. The decision log for each working session lives in `docs/audit/decisions.tsv`.
+
+## Definition of done
+
+The project is finished when every check below passes on `main`.
+
+| Requirement | Check |
+|---|---|
+| Memory-safe | `scripts/policy-gates.sh` passes. Every crate root has `#![forbid(unsafe_code)]`, no crate has a `build.rs`, and the runtime dependencies are `getrandom`, `subtle`, and `zeroize` only. `cargo deny check` passes. |
+| Stable | CI passes on Linux, macOS, and Windows, on stable Rust and on the MSRV, with zero warnings. Every parser has a fuzz target that runs for one CPU hour with no panic, hang, or out-of-memory. |
+| Up-to-date | The parity target is the newest OpenSSL release line (ADR 0005). The differential suite passes against the newest patch release of that line. |
+| Port of OpenSSL | Every surface in the agreed scope passes conformance. Each algorithm passes its known-answer tests. Each file format round-trips with the oracle. Each TLS version and group completes a handshake with the oracle. Each in-scope CLI subcommand passes its recorded cases. |
+| Post-quantum | ML-KEM-512, ML-KEM-768, ML-KEM-1024, ML-DSA-44, ML-DSA-65, ML-DSA-87, and the 12 SLH-DSA parameter sets pass the NIST ACVP vectors. Their keys, ciphertexts, and signatures round-trip with the oracle in both directions. A TLS 1.3 handshake with the oracle negotiates `X25519MLKEM768`, `SecP256r1MLKEM768`, `SecP384r1MLKEM1024`, and the pure ML-KEM groups. |
+
+## Scope
+
+The scope is proposed and waits on a decision. OpenSSL 4.1 has about 60 CLI subcommands, more than 100 algorithms, and seven protocol families, so the work is split into tiers.
+
+| Tier | Contents | Status |
+|---|---|---|
+| 1 | Digests, HMAC, ML-KEM, ML-DSA, SLH-DSA, DER, PEM, PKCS#8, SPKI, the DRBG, and the CLI commands that use them | In progress |
+| 2 | Post-quantum TLS 1.3: X25519, X448, the NIST P-curves, Ed25519, Ed448, RSA, AES-GCM, ChaCha20-Poly1305, HKDF, X.509, TLS 1.3, `s_client`, `s_server`, `req`, `x509`, `verify` | Proposed for 1.0 |
+| 3 | Mainstream parity: TLS 1.2, PKCS#12, CMS, PKCS#7, OCSP, the remaining default-provider ciphers, modes, MACs, and KDFs, and their CLI commands | Proposed for 1.0 |
+| 4 | DTLS 1.2 and 1.3, QUIC, ECH, HPKE, CMP, RFC 3161 timestamps, Certificate Transparency, SM2, SM3, SM4, LMS, and the legacy provider | Not proposed |
+
+## Milestones
+
+| Id | Milestone | Depends on | State |
+|---|---|---|---|
+| M0 | This plan, the contributor rules, the shared test helpers, and oracle selection | none | done |
+| M1 | Digests: SHA-1, SHA-2, SHA-3, SHAKE, and HMAC | M0 | open |
+| M2 | ML-KEM, ML-DSA, and SLH-DSA | M1 | open |
+| M3 | DER and PEM, then PKCS#8 and SPKI for the post-quantum keys | M0, then M2 | open |
+| M4 | AES, CTR-DRBG, and OS entropy | M0 | open |
+| M5 | CLI: `dgst`, `genpkey`, `pkey`, `pkeyutl`, `list`, `rand`, and `version` for the tier 1 algorithms | M1 to M4 | open |
+| M6 | Classical algorithms for TLS 1.3 | M1, M4 | open |
+| M7 | X.509 parsing, building, and path validation, with ML-DSA certificates | M3, M6 | open |
+| M8 | TLS 1.3 client and server with the hybrid ML-KEM groups | M6, M7 | open |
+| M9 | CLI parity for `req`, `x509`, `verify`, `s_client`, `s_server`, and `enc` | M7, M8 | open |
+| M10 | Tier 3 | M9 | open |
+
+### M1 digests
+
+- `oxi-ssl-hash` implements SHA-1, SHA-224, SHA-256, SHA-384, SHA-512, SHA-512/224, SHA-512/256, SHA3-224, SHA3-256, SHA3-384, SHA3-512, SHAKE128, SHAKE256, and HMAC over each fixed-length digest.
+- Verified by the NIST ACVP and CAVP vectors and by `openssl dgst` on random inputs of every length from 0 to 1,000 bytes.
+
+### M2 post-quantum algorithms
+
+- `oxi-ssl-pkey` gets one module per standard: `ml_kem` (FIPS 203), `ml_dsa` (FIPS 204), and `slh_dsa` (FIPS 205).
+- Each module exposes the standard's deterministic internal functions and a wrapper that draws randomness from `oxi_ssl_rand::Rng`.
+- Verified by the NIST ACVP vectors for key generation, encapsulation, decapsulation, signing, and verification, and by the Wycheproof and C2SP vectors where they exist.
+
+### M3 encodings
+
+- `oxi-ssl-asn1` implements a DER reader and writer. `oxi-ssl-pem` implements RFC 7468 PEM.
+- The post-quantum keys encode as PKCS#8 and SPKI in the formats the oracle reads and writes, byte for byte for keys made from the same seed.
+- Verified by round-trips with the oracle and by the fixtures in `crates/oxi-ssl-conformance/vectors/oracle/`.
+
+### M4 randomness
+
+- `oxi-ssl-symm` implements constant-time AES-128, AES-192, and AES-256.
+- `oxi-ssl-rand` implements the entropy seam and CTR-DRBG with AES-256 and the derivation function (SP 800-90A), with OS entropy from `getrandom` behind the `std` feature.
+- Verified by the FIPS 197 and ACVP AES vectors and the ACVP DRBG vectors.
+
+### M5 command line
+
+- `oxi-ssl` accepts the subcommands and flags `openssl(1)` accepts for the tier 1 algorithms and writes the same output.
+- Verified by replaying CLI cases recorded from the oracle (`rust/app-cases/`, replayed with `rust-anything app replay`) and by round-trips: oxi-ssl writes, the oracle reads, and the reverse.
+
+## How a unit is verified
+
+1. Known-answer tests run the NIST, Wycheproof, C2SP, and RFC vectors in `crates/oxi-ssl-conformance/vectors/`. The README in that folder names each source, commit, and license.
+2. Differential tests run the same input through oxi-ssl and through every oracle in `OXI_SSL_ORACLES`, a colon-separated list of `openssl` binaries that defaults to `openssl` on `PATH`. They compare deterministic output byte for byte and round-trip everything else.
+3. The gates are `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` on stable and on Rust 1.98, the no_std check, and `scripts/policy-gates.sh`.
+4. A second reviewer reads each algorithm against its specification and against the rules in `CONTRIBUTING.md` before it merges.
+
+## Claims
+
+A session claims a unit here before it starts and marks the unit done with its verification result.
+
+| Unit | Branch | State |
+|---|---|---|
+| M0 | `pqc-slice` | done |

@@ -8,12 +8,12 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 
-[dependencies]
-oxi-ssl = { path = "../oxi-ssl" }
-
 [dev-dependencies]
 criterion = "0.7"
 
 [[bench]]
 name = "placeholder"
 harness = false
+
+[lints]
+workspace = true

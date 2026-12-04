@@ -8,5 +8,8 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 
-[dependencies]
+[dev-dependencies]
 oxi-ssl = { path = "../oxi-ssl" }
+
+[lints]
+workspace = true

@@ -13,3 +13,6 @@ path = "src/main.rs"
 
 [dependencies]
 oxi-ssl = { path = "../oxi-ssl" }
+
+[lints]
+workspace = true

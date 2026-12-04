@@ -282,7 +282,6 @@ name = "oxi-ssl-bench"
 version = "0.1.0"
 dependencies = [
  "criterion",
- "oxi-ssl",
 ]
 
 [[package]]

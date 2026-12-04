@@ -1,14 +1,17 @@
-//! Differential tests against the `openssl` oracle.
+//! Differential tests against the `openssl` oracles.
 //!
-//! Every test starts with the skip-if-absent guard so the suite is runnable
-//! on machines without OpenSSL installed.
+//! Every test starts by listing the oracles and skips, saying so on stderr,
+//! when there are none, so the suite runs on machines without OpenSSL.
 
 #![forbid(unsafe_code)]
 
 #[test]
 fn oracle_detection() {
-    match oxi_ssl_conformance::oracle() {
-        Some(oracle) => println!("oracle found: {}", oracle.version),
-        None => eprintln!("SKIP: no `openssl` binary on PATH; differential tests are vacuous"),
+    let oracles = oxi_ssl_conformance::oracles();
+    if oracles.is_empty() {
+        eprintln!("SKIP: no `openssl` oracle; set OXI_SSL_ORACLES or put openssl on PATH");
+    }
+    for oracle in oracles {
+        println!("oracle {}: {}", oracle.path.display(), oracle.version);
     }
 }

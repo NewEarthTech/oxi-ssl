@@ -12,3 +12,7 @@ repository = "https://github.com/NewEarthTech/oxi-ssl"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
+
+# Known-answer tests over ML-DSA and SLH-DSA take minutes unoptimized.
+[profile.test]
+opt-level = 3
