@@ -20,6 +20,9 @@ pub const BLOCK_SIZE: usize = 16;
 /// Round constants `Rcon[i] = x^(i-1)` in GF(2^8), FIPS 197 §5.2.
 const RCON: [u8; 10] = [0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80, 0x1b, 0x36];
 
+/// Words in the longest key schedule, AES-256's: 4 (Nr + 1) = 60.
+const MAX_WORDS: usize = 60;
+
 /// The round keys of one AES key, bitsliced and replicated into every lane.
 /// `N` is the number of round keys, Nr + 1. Zeroized on drop.
 struct KeySchedule<const N: usize> {
@@ -27,11 +30,25 @@ struct KeySchedule<const N: usize> {
 }
 
 impl<const N: usize> KeySchedule<N> {
+    /// Expand `key` and pack each round key straight into its slot. Every
+    /// temporary that holds key material is zeroized before this returns.
     fn new(key: &[u8]) -> Self {
-        let mut bytes = expand_key::<N>(key);
-        let round_keys = bytes.map(|round_key| bitslice::pack(&[round_key; LANES]));
-        bytes.zeroize();
-        Self { round_keys }
+        let mut schedule = Self {
+            round_keys: [[0; 8]; N],
+        };
+        let mut words = [[0u8; 4]; MAX_WORDS];
+        expand_key(key, &mut words[..4 * N]);
+        let mut lanes = [[0u8; BLOCK_SIZE]; LANES];
+        for (round_key, four_words) in schedule.round_keys.iter_mut().zip(words.as_chunks::<4>().0)
+        {
+            for lane in &mut lanes {
+                lane.copy_from_slice(four_words.as_flattened());
+            }
+            bitslice::pack(&lanes, round_key);
+        }
+        lanes.zeroize();
+        words.zeroize();
+        schedule
     }
 
     fn encrypt_blocks(&self, blocks: &mut [[u8; BLOCK_SIZE]]) {
@@ -56,7 +73,7 @@ fn for_each_batch(blocks: &mut [[u8; BLOCK_SIZE]], cipher: impl Fn(&mut State)) 
     let mut q = [0u64; 8];
     for chunk in blocks.chunks_mut(LANES) {
         batch[..chunk.len()].copy_from_slice(chunk);
-        q = bitslice::pack(&batch);
+        bitslice::pack(&batch, &mut q);
         cipher(&mut q);
         bitslice::unpack(&mut q, &mut batch);
         chunk.copy_from_slice(&batch[..chunk.len()]);
@@ -65,38 +82,35 @@ fn for_each_batch(blocks: &mut [[u8; BLOCK_SIZE]], cipher: impl Fn(&mut State)) 
     batch.zeroize();
 }
 
-/// KeyExpansion (FIPS 197 §5.2): the `N` round keys of `key` as bytes.
-/// `key` is 16, 24, or 32 bytes long, which the public constructors ensure.
-fn expand_key<const N: usize>(key: &[u8]) -> [[u8; BLOCK_SIZE]; N] {
+/// KeyExpansion (FIPS 197 §5.2): fill `words` with the first `words.len()`
+/// words of the key schedule of `key`, computing each word in place. `key`
+/// is 16, 24, or 32 bytes long, which the public constructors ensure.
+fn expand_key(key: &[u8], words: &mut [[u8; 4]]) {
     let nk = key.len() / 4;
-    let mut words = [[0u8; 4]; 60];
     for (word, chunk) in words.iter_mut().zip(key.as_chunks::<4>().0) {
         *word = *chunk;
     }
-    for i in nk..4 * N {
-        let mut temp = words[i - 1];
+    for i in nk..words.len() {
+        let (earlier, rest) = words.split_at_mut(i);
+        let word = &mut rest[0];
+        *word = earlier[i - 1];
         if i % nk == 0 {
-            temp.rotate_left(1);
-            temp = sub_word(temp);
-            temp[0] ^= RCON[i / nk - 1];
+            word.rotate_left(1);
+            sub_word(word);
+            word[0] ^= RCON[i / nk - 1];
         } else if nk > 6 && i % nk == 4 {
-            temp = sub_word(temp);
+            sub_word(word);
         }
-        words[i] = core::array::from_fn(|byte| words[i - nk][byte] ^ temp[byte]);
-        temp.zeroize();
+        for (byte, before) in word.iter_mut().zip(&earlier[i - nk]) {
+            *byte ^= before;
+        }
     }
-    let mut round_keys = [[0u8; BLOCK_SIZE]; N];
-    for (round_key, four_words) in round_keys.iter_mut().zip(words.as_chunks::<4>().0) {
-        round_key.copy_from_slice(four_words.as_flattened());
-    }
-    words.zeroize();
-    round_keys
 }
 
-/// SubWord (FIPS 197 §5.2): the S-box on each byte of a key word, through
-/// the same bitsliced circuit as the cipher, so key expansion is constant time
-/// too. The word's bytes ride in lanes 0 to 3 of row 0.
-fn sub_word(word: [u8; 4]) -> [u8; 4] {
+/// SubWord (FIPS 197 §5.2) in place: the S-box on each byte of a key word,
+/// through the same bitsliced circuit as the cipher, so key expansion is
+/// constant time too. The word's bytes ride in lanes 0 to 3 of row 0.
+fn sub_word(word: &mut [u8; 4]) {
     let mut q: State = [0; 8];
     for (bit, plane) in q.iter_mut().enumerate() {
         for (lane, byte) in word.iter().enumerate() {
@@ -104,14 +118,13 @@ fn sub_word(word: [u8; 4]) -> [u8; 4] {
         }
     }
     bitslice::sub_bytes(&mut q);
-    let mut out = [0u8; 4];
-    for (lane, byte) in out.iter_mut().enumerate() {
+    for (lane, byte) in word.iter_mut().enumerate() {
+        *byte = 0;
         for (bit, plane) in q.iter().enumerate() {
             *byte |= (((plane >> lane) & 1) as u8) << bit;
         }
     }
     q.zeroize();
-    out
 }
 
 macro_rules! aes_cipher {
@@ -228,7 +241,7 @@ impl Aes {
 mod tests {
     use alloc::vec;
 
-    use super::{Aes, Aes128, Aes192, Aes256, BLOCK_SIZE, expand_key};
+    use super::{Aes, Aes128, Aes192, Aes256, BLOCK_SIZE, MAX_WORDS, expand_key};
     use crate::Error;
 
     /// splitmix64: a small deterministic generator for test inputs.
@@ -261,7 +274,9 @@ mod tests {
     }
 
     fn last_round_key<const N: usize>(key: &[u8]) -> [u8; BLOCK_SIZE] {
-        expand_key::<N>(key)[N - 1]
+        let mut words = [[0u8; 4]; MAX_WORDS];
+        expand_key(key, &mut words[..4 * N]);
+        words[4 * N - 4..4 * N].as_flattened().try_into().unwrap()
     }
 
     #[test]

@@ -47,9 +47,8 @@ pub(super) type State = [u64; 8];
 /// Number of blocks a [`State`] holds.
 pub(super) const LANES: usize = 4;
 
-/// Pack four blocks into a [`State`].
-pub(super) fn pack(blocks: &[[u8; 16]; LANES]) -> State {
-    let mut q = [0u64; 8];
+/// Pack four blocks into `q`, overwriting it in place.
+pub(super) fn pack(blocks: &[[u8; 16]; LANES], q: &mut State) {
     for (j, word) in q.iter_mut().enumerate() {
         let block = &blocks[j % LANES];
         let mut bytes = [0u8; 8];
@@ -59,8 +58,7 @@ pub(super) fn pack(blocks: &[[u8; 16]; LANES]) -> State {
         *word = u64::from_le_bytes(bytes);
         bytes.zeroize();
     }
-    transpose(&mut q);
-    q
+    transpose(q);
 }
 
 /// Unpack a [`State`] into four blocks. Leaves `q` transposed back to bytes.
@@ -514,7 +512,8 @@ mod tests {
             for (index, byte) in blocks.as_flattened_mut().iter_mut().enumerate() {
                 *byte = byte_value(chunk_index * 64 + index);
             }
-            let mut q = pack(&blocks);
+            let mut q = [0; 8];
+            pack(&blocks, &mut q);
             circuit(&mut q);
             unpack(&mut q, &mut blocks);
             chunk.copy_from_slice(blocks.as_flattened());
@@ -553,7 +552,8 @@ mod tests {
         for (index, byte) in blocks.as_flattened_mut().iter_mut().enumerate() {
             *byte = byte_value((index * 7 + 3) % 256);
         }
-        let mut q = pack(&blocks);
+        let mut q = [0; 8];
+        pack(&blocks, &mut q);
         let mut out = [[0u8; 16]; LANES];
         unpack(&mut q, &mut out);
         assert_eq!(out, blocks);
