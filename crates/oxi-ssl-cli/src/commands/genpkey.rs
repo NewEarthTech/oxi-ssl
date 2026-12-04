@@ -83,8 +83,15 @@ struct KeygenParams {
     /// The FIPS keygen seed of an ML-KEM, ML-DSA, or SLH-DSA key, wiped on
     /// drop. Empty asks for a random key, except for ML-KEM.
     seed: Option<Zeroizing<Vec<u8>>>,
-    /// The curve of an EC key.
+    /// The curve of an EC key. A name the oracle does not know is taken
+    /// when set and fails when the key is made, like no curve at all.
     curve: Option<ec::Curve>,
+    /// The last `ec_param_enc` or `encoding` asked for anything but a
+    /// named curve, which oxi-ssl does not write, or named no encoding.
+    unnamed_encoding: bool,
+    /// The last `point-format` named no format. A known one changes
+    /// nothing: the oracle writes a new key's point uncompressed anyway.
+    unknown_point_format: bool,
 }
 
 /// Runs `genpkey`.
@@ -265,7 +272,14 @@ fn keygen_params<'a>(
                 params.seed = Some(seed);
             }
             "ec_paramgen_curve" | "group" if algorithm == KeyAlgorithm::Ec => {
-                params.curve = Some(ec::Curve::from_name(value).ok_or(opt)?);
+                params.curve = ec::Curve::from_name(value);
+            }
+            "ec_param_enc" | "encoding" if algorithm == KeyAlgorithm::Ec => {
+                params.unnamed_encoding = value != "named_curve";
+            }
+            "point-format" if algorithm == KeyAlgorithm::Ec => {
+                params.unknown_point_format =
+                    !matches!(value, "uncompressed" | "compressed" | "hybrid");
             }
             _ => return Err(opt),
         }
@@ -274,8 +288,9 @@ fn keygen_params<'a>(
 }
 
 /// A new key of `algorithm`, from the seed when one was given. `None`
-/// when the seed has the wrong length, an EC key has no curve, or the
-/// system's generator fails.
+/// when the seed has the wrong length, an EC key has no known curve or an
+/// encoding or point format oxi-ssl does not make, or the system's
+/// generator fails.
 fn new_key(algorithm: KeyAlgorithm, params: &KeygenParams) -> Option<PrivateKey> {
     let seed = params
         .seed
@@ -311,6 +326,7 @@ fn new_key(algorithm: KeyAlgorithm, params: &KeygenParams) -> Option<PrivateKey>
         KeyAlgorithm::X448 => x448::PrivateKey::generate(&mut rng).ok()?.into(),
         KeyAlgorithm::Ed25519 => ed25519::SigningKey::generate(&mut rng).ok()?.into(),
         KeyAlgorithm::Ed448 => ed448::SigningKey::generate(&mut rng).ok()?.into(),
+        KeyAlgorithm::Ec if params.unnamed_encoding || params.unknown_point_format => return None,
         KeyAlgorithm::Ec => ec::PrivateKey::generate(params.curve?, &mut rng)
             .ok()?
             .into(),

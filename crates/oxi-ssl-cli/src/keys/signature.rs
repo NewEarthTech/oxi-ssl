@@ -1,11 +1,16 @@
-//! Signing and verifying a whole message with ML-DSA or SLH-DSA, under the
+//! Signing and verifying with the keys the commands take, under the
 //! parameters `pkeyutl -pkeyopt` and `dgst -sigopt` set
 //! (EVP_SIGNATURE-ML-DSA(7), EVP_SIGNATURE-SLH-DSA(7)).
 //!
-//! Both sign M′ = `0 ‖ len(ctx) ‖ ctx ‖ M` by default, or M itself with
-//! `message-encoding` off; ML-DSA can also sign a μ the caller computed.
+//! ML-DSA and SLH-DSA sign M′ = `0 ‖ len(ctx) ‖ ctx ‖ M` by default, or M
+//! itself with `message-encoding` off; ML-DSA can also sign a μ the caller
+//! computed. Ed25519 and Ed448 sign the message as pure EdDSA, or as the
+//! `instance` the caller names, with a context string where the instance
+//! takes one (RFC 8032). ECDSA signs its input as a digest the caller
+//! computed, and the signature is DER.
 
 use oxi_ssl::pkcs::{KeyAlgorithm, PrivateKey, PublicKey};
+use oxi_ssl::pkey::ec;
 use oxi_ssl::rand::{Rng, SystemRng};
 use zeroize::Zeroizing;
 
@@ -30,6 +35,20 @@ pub struct SignatureParams {
     raw: bool,
     /// ML-DSA only: the input is the 64-byte μ.
     mu: bool,
+    /// Ed25519 and Ed448 only: the RFC 8032 variant to sign with.
+    instance: EdInstance,
+}
+
+/// The EdDSA variants of RFC 8032, which `instance` picks.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum EdInstance {
+    /// Ed25519 or Ed448. Ed25519 then takes no context; Ed448 does.
+    #[default]
+    Pure,
+    /// Ed25519ctx, whose context must not be empty.
+    Context,
+    /// Ed25519ph or Ed448ph: the signature of the message's hash.
+    Prehash,
 }
 
 impl SignatureParams {
@@ -40,6 +59,9 @@ impl SignatureParams {
         let (entropy_len, ml_dsa) = match algorithm {
             KeyAlgorithm::MlDsa(_) => (ML_DSA_RND_LEN, true),
             KeyAlgorithm::SlhDsa(set) => (set.n(), false),
+            KeyAlgorithm::Ed25519 | KeyAlgorithm::Ed448 => {
+                return self.set_eddsa(algorithm == KeyAlgorithm::Ed448, name, value);
+            }
             _ => return None,
         };
         match name {
@@ -55,17 +77,44 @@ impl SignatureParams {
                 }
                 self.entropy = Some(entropy);
             }
-            "context-string" | "hexcontext-string" => {
-                let context = text_or_hex(name == "hexcontext-string", value)?;
-                if context.len() > MAX_CONTEXT {
-                    return None;
-                }
-                self.context = context.to_vec();
-            }
+            "context-string" | "hexcontext-string" => self.set_context(name, value)?,
             "message-encoding" => self.raw = !switch(int_value(value)?),
             "mu" if ml_dsa => self.mu = switch(int_value(value)?),
             _ => return None,
         }
+        Some(())
+    }
+
+    /// The parameters an Ed25519 or Ed448 key takes: `instance`, any of the
+    /// five variant names in any case, where the other curve's names mean
+    /// the pure variant, and the context string.
+    fn set_eddsa(&mut self, ed448: bool, name: &str, value: &str) -> Option<()> {
+        match name {
+            "instance" => {
+                let variant = value.to_ascii_lowercase();
+                self.instance = match (variant.as_str(), ed448) {
+                    ("ed25519ctx", false) => EdInstance::Context,
+                    ("ed25519ph", false) | ("ed448ph", true) => EdInstance::Prehash,
+                    ("ed25519" | "ed25519ctx" | "ed25519ph" | "ed448" | "ed448ph", _) => {
+                        EdInstance::Pure
+                    }
+                    _ => return None,
+                };
+            }
+            "context-string" | "hexcontext-string" => self.set_context(name, value)?,
+            _ => return None,
+        }
+        Some(())
+    }
+
+    /// Sets the context from `context-string` or `hexcontext-string`; it
+    /// may be at most 255 bytes.
+    fn set_context(&mut self, name: &str, value: &str) -> Option<()> {
+        let context = text_or_hex(name == "hexcontext-string", value)?;
+        if context.len() > MAX_CONTEXT {
+            return None;
+        }
+        self.context = context.to_vec();
         Some(())
     }
 
@@ -121,6 +170,23 @@ pub fn sign(key: &PrivateKey, params: &SignatureParams, message: &[u8]) -> Optio
             };
             key.sign_internal(&params.encode(message), addrnd).ok()
         }
+        PrivateKey::Ed25519(key) => match params.instance {
+            EdInstance::Pure if params.context.is_empty() => Some(key.sign(message)),
+            EdInstance::Pure => None,
+            EdInstance::Context => key.sign_ctx(message, &params.context).ok(),
+            EdInstance::Prehash => key.sign_prehash(message, &params.context).ok(),
+        }
+        .map(Vec::from),
+        PrivateKey::Ed448(key) => match params.instance {
+            EdInstance::Prehash => key.sign_prehash(message, &params.context),
+            _ => key.sign_ctx(message, &params.context),
+        }
+        .ok()
+        .map(Vec::from),
+        PrivateKey::Ec { key, .. } => key
+            .sign_digest(message, &mut SystemRng)
+            .ok()
+            .map(|signature| signature.to_der()),
         _ => None,
     }
 }
@@ -139,6 +205,23 @@ pub fn verify(key: &PublicKey, params: &SignatureParams, message: &[u8], signatu
         PublicKey::SlhDsa(key) => key
             .verify_internal(&params.encode(message), signature)
             .is_ok(),
+        PublicKey::Ed25519(key) => <&[u8; 64]>::try_from(signature).is_ok_and(|signature| {
+            let context = &params.context;
+            match params.instance {
+                EdInstance::Pure => context.is_empty() && key.verify(message, signature).is_ok(),
+                EdInstance::Context => key.verify_ctx(message, context, signature).is_ok(),
+                EdInstance::Prehash => key.verify_prehash(message, context, signature).is_ok(),
+            }
+        }),
+        PublicKey::Ed448(key) => <&[u8; 114]>::try_from(signature).is_ok_and(|signature| {
+            match params.instance {
+                EdInstance::Prehash => key.verify_prehash(message, &params.context, signature),
+                _ => key.verify_ctx(message, &params.context, signature),
+            }
+            .is_ok()
+        }),
+        PublicKey::Ec { key, .. } => ec::Signature::from_der(key.curve(), signature)
+            .is_ok_and(|signature| key.verify_digest(message, &signature).is_ok()),
         _ => false,
     }
 }

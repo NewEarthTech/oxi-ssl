@@ -238,6 +238,8 @@ fn parse<'a>(args: &'a [String], io: &mut Io<'_>) -> Result<PkeyutlRequest<'a>, 
         Some("no private key given (-inkey parameter).")
     } else if request.peerkey.is_some() && request.op != Op::Derive {
         Some("-peerkey option not allowed without -derive.")
+    } else if request.peerkey.is_none() && request.op == Op::Derive {
+        Some("missing -peerkey option for -derive operation.")
     } else if (request.rawin || request.digest.is_some())
         && !matches!(request.op, Op::Sign | Op::Verify)
     {
@@ -259,7 +261,7 @@ fn operate(request: &PkeyutlRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
         let _ = writeln!(io.stderr, "pkeyutl: Error initializing context");
         return Err(1);
     }
-    if request.digest.is_some() && is_post_quantum(algorithm) {
+    if request.digest.is_some() && signs_message(algorithm) {
         let _ = writeln!(
             io.stderr,
             "pkeyutl: -digest (prehash) is not supported with {}",
@@ -267,6 +269,10 @@ fn operate(request: &PkeyutlRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
         );
         return Err(1);
     }
+    let peer = match request.peerkey {
+        Some(path) if request.op == Op::Derive => Some(load_peer(request, path, &key, io)?),
+        _ => None,
+    };
     let params = pkeyopt_params(request.op, algorithm, &request.pkeyopts).map_err(|opt| {
         let _ = writeln!(io.stderr, "pkeyutl: Can't set parameter \"{opt}\":");
         1u8
@@ -286,7 +292,7 @@ fn operate(request: &PkeyutlRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
         }
     }
     let input = match (request.op, request.input) {
-        (Op::Encap, _) | (_, None) => None,
+        (Op::Encap | Op::Derive, _) | (_, None) => None,
         (_, Some(path)) => Some(open_input(path, io).ok_or(1u8)?),
     };
     match request.op {
@@ -301,6 +307,13 @@ fn operate(request: &PkeyutlRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
             let Params::Signature(params) = params else {
                 return Err(1);
             };
+            if request.rawin && algorithm == KeyAlgorithm::Ec {
+                // The oracle hashes raw input for ECDSA with SHA-256, which
+                // this command does not do yet; signing the input as the
+                // digest would give a different signature.
+                let _ = writeln!(io.stderr, "{OPERATION_ERROR}");
+                return Err(1);
+            }
             let message = read_oneshot(input, request.input.is_some());
             match signature {
                 Some(signature) => Ok(verify(&key, &params, message, &signature, &mut sink, io)),
@@ -308,17 +321,92 @@ fn operate(request: &PkeyutlRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
             }
         }
         Op::Derive => {
-            let _ = writeln!(io.stderr, "pkeyutl: Error initializing context");
-            Err(1)
+            let mut sink = open_sink(request.out, Access::Public, None, io)?;
+            let shared = match (&key, &peer) {
+                (Key::Private(key), Some(peer)) => derive(key, peer),
+                _ => None,
+            };
+            let Some(shared) = shared else {
+                let _ = writeln!(io.stderr, "{OPERATION_ERROR}");
+                return Err(1);
+            };
+            let bytes = if request.hexdump {
+                Zeroizing::new(hexdump(&shared).into_bytes())
+            } else {
+                shared
+            };
+            Ok(if sink.write(&bytes, io) { 0 } else { 1 })
         }
     }
 }
 
-fn is_post_quantum(algorithm: KeyAlgorithm) -> bool {
+/// Whether keys of `algorithm` sign the message itself, so `-digest` has
+/// nothing to do.
+fn signs_message(algorithm: KeyAlgorithm) -> bool {
     matches!(
         algorithm,
-        KeyAlgorithm::MlKem(_) | KeyAlgorithm::MlDsa(_) | KeyAlgorithm::SlhDsa(_)
+        KeyAlgorithm::MlKem(_)
+            | KeyAlgorithm::MlDsa(_)
+            | KeyAlgorithm::SlhDsa(_)
+            | KeyAlgorithm::Ed25519
+            | KeyAlgorithm::Ed448
     )
+}
+
+/// The `-peerkey` key of `-derive`, which must be of the private key's
+/// type and, for EC, on its curve.
+fn load_peer(
+    request: &PkeyutlRequest<'_>,
+    path: &str,
+    key: &Key,
+    io: &mut Io<'_>,
+) -> Result<PublicKey, u8> {
+    let source = KeySource {
+        path: Some(path),
+        format: request.peerform,
+        description: Some("peer key"),
+    };
+    let setup_failed = |io: &mut Io<'_>| {
+        let _ = writeln!(io.stderr, "pkeyutl: Error setting up peer key");
+        1u8
+    };
+    let Ok(peer) = source.public_key(&request.codecs, io) else {
+        let _ = writeln!(io.stderr, "Error reading peer key {path}");
+        return Err(setup_failed(io));
+    };
+    let own = key.public();
+    if peer.algorithm() != own.algorithm() {
+        let _ = writeln!(
+            io.stderr,
+            "Type of peer public key: {} does not match type of private key: {}",
+            peer.algorithm().name(),
+            own.algorithm().name()
+        );
+        return Err(setup_failed(io));
+    }
+    if let (PublicKey::Ec { key: peer, .. }, PublicKey::Ec { key: own, .. }) = (&peer, &own)
+        && peer.curve() != own.curve()
+    {
+        return Err(setup_failed(io));
+    }
+    Ok(peer)
+}
+
+/// The shared secret of `key` and `peer`, in a buffer wiped on drop.
+fn derive(key: &PrivateKey, peer: &PublicKey) -> Option<Zeroizing<Vec<u8>>> {
+    let secret = match (key, peer) {
+        (PrivateKey::X25519(key), PublicKey::X25519(peer)) => {
+            Zeroizing::new(key.diffie_hellman(peer).ok()?.as_bytes().to_vec())
+        }
+        (PrivateKey::X448(key), PublicKey::X448(peer)) => {
+            Zeroizing::new(key.diffie_hellman(peer).ok()?.as_bytes().to_vec())
+        }
+        (PrivateKey::Ec { key, .. }, PublicKey::Ec { key: peer, .. }) => {
+            Zeroizing::new(key.diffie_hellman(peer).ok()?.as_bytes().to_vec())
+        }
+        _ => return None,
+    };
+    Some(secret)
 }
 
 /// The `-inkey` key: private unless `-pubin` or `-encap` asks for the
@@ -568,11 +656,7 @@ fn hexdump(bytes: &[u8]) -> String {
         for column in 0..16 {
             match line.get(column) {
                 Some(byte) => {
-                    let sep = if column == 7 && line.len() > 8 {
-                        '-'
-                    } else {
-                        ' '
-                    };
+                    let sep = if column == 7 { '-' } else { ' ' };
                     out.push_str(&format!("{byte:02x}{sep}"));
                 }
                 None => out.push_str("   "),
@@ -607,6 +691,7 @@ mod tests {
             "0010 - 11 1b 39 4b                                       ..9K"
         );
         assert!(dump.starts_with("0000 - 00 00 00 00 00 00 00 00-00 00"));
+        assert!(hexdump(&[0x41; 8]).starts_with("0000 - 41 41 41 41 41 41 41 41-   "));
     }
 
     #[test]

@@ -5,7 +5,8 @@
 //! `:`, sixteen to a line indented four spaces, every line but the last of
 //! a component ending in `:` (docs/research/pqc-oracle.md, "Text output").
 
-use oxi_ssl::pkcs::{PrivateKey, PublicKey};
+use oxi_ssl::pkcs::{PointFormat, PrivateKey, PublicKey};
+use oxi_ssl::pkey::ec;
 use zeroize::Zeroizing;
 
 use crate::commands::hex_pair;
@@ -13,10 +14,11 @@ use crate::commands::hex_pair;
 /// Bytes per line of a component's hex dump.
 const PER_LINE: usize = 16;
 
-/// The components a dump prints, in order.
+/// The components a dump prints, in order, and the lines after them.
 struct Components<'a> {
     header: String,
     parts: Vec<(&'static str, &'a [u8])>,
+    trailer: String,
 }
 
 impl Components<'_> {
@@ -25,6 +27,7 @@ impl Components<'_> {
     fn render(&self) -> Zeroizing<String> {
         let size = self.header.len()
             + 1
+            + self.trailer.len()
             + self
                 .parts
                 .iter()
@@ -55,7 +58,43 @@ impl Components<'_> {
                 out.push('\n');
             }
         }
+        out.push_str(&self.trailer);
         out
+    }
+}
+
+/// An EC key's header and trailer: `Private-Key: (256 bit field, 128 bit
+/// security level)` and the curve's names.
+fn ec_lines(kind: &str, curve: ec::Curve) -> (String, String) {
+    let (bits, security) = match curve {
+        ec::Curve::P256 => (256, 128),
+        ec::Curve::P384 => (384, 192),
+        _ => (521, 256),
+    };
+    (
+        format!("{kind}: ({bits} bit field, {security} bit security level)"),
+        format!(
+            "ASN1 OID: {}\nNIST CURVE: {}\n",
+            curve.name(),
+            curve.nist_name()
+        ),
+    )
+}
+
+/// The public point in the form the key is written in.
+fn ec_point(key: &ec::PublicKey, format: PointFormat) -> Vec<u8> {
+    match format {
+        PointFormat::Compressed => key.to_sec1(true),
+        PointFormat::Hybrid => {
+            let mut point = key.to_sec1(false);
+            if let Some(odd) = point.last().map(|last| last & 1)
+                && let Some(prefix) = point.first_mut()
+            {
+                *prefix = 6 | odd;
+            }
+            point
+        }
+        _ => key.to_sec1(false),
     }
 }
 
@@ -73,7 +112,12 @@ pub fn private_text(key: &PrivateKey) -> Option<Zeroizing<String>> {
             }
             parts.push(("dk", &dk[..]));
             parts.push(("ek", key.encapsulation_key().as_bytes()));
-            Components { header, parts }.render()
+            Components {
+                header,
+                parts,
+                trailer: String::new(),
+            }
+            .render()
         }
         PrivateKey::MlDsa(key) => {
             let expanded = key.to_expanded();
@@ -84,7 +128,12 @@ pub fn private_text(key: &PrivateKey) -> Option<Zeroizing<String>> {
             }
             parts.push(("priv", &expanded[..]));
             parts.push(("pub", public.as_bytes()));
-            Components { header, parts }.render()
+            Components {
+                header,
+                parts,
+                trailer: String::new(),
+            }
+            .render()
         }
         PrivateKey::SlhDsa(key) => {
             let bytes = key.to_bytes();
@@ -92,6 +141,24 @@ pub fn private_text(key: &PrivateKey) -> Option<Zeroizing<String>> {
             Components {
                 header,
                 parts: vec![("priv", &bytes[..]), ("pub", public.as_bytes())],
+                trailer: String::new(),
+            }
+            .render()
+        }
+        PrivateKey::X25519(key) => pair(header, key.as_bytes(), key.public_key().as_bytes()),
+        PrivateKey::X448(key) => pair(header, key.as_bytes(), key.public_key().as_bytes()),
+        PrivateKey::Ed25519(key) => pair(header, key.seed(), key.verifying_key().as_bytes()),
+        PrivateKey::Ed448(key) => pair(header, key.seed(), key.verifying_key().as_bytes()),
+        PrivateKey::Ec {
+            key, point_format, ..
+        } => {
+            let (header, trailer) = ec_lines("Private-Key", key.curve());
+            let scalar = key.to_bytes();
+            let point = ec_point(key.public_key(), *point_format);
+            Components {
+                header,
+                parts: vec![("priv", scalar.as_bytes()), ("pub", &point)],
+                trailer,
             }
             .render()
         }
@@ -100,20 +167,41 @@ pub fn private_text(key: &PrivateKey) -> Option<Zeroizing<String>> {
     Some(rendered)
 }
 
+/// The dump of a key whose components are its private and public bytes.
+fn pair(header: String, private: &[u8], public: &[u8]) -> Zeroizing<String> {
+    Components {
+        header,
+        parts: vec![("priv", private), ("pub", public)],
+        trailer: String::new(),
+    }
+    .render()
+}
+
 /// The dump of a public key.
 ///
 /// Returns `None` for a key oxi-ssl cannot print yet.
 pub fn public_text(key: &PublicKey) -> Option<String> {
     let header = format!("{} Public-Key:", key.algorithm().name());
-    let (label, bytes) = match key {
-        PublicKey::MlKem(key) => ("ek", key.as_bytes()),
-        PublicKey::MlDsa(key) => ("pub", key.as_bytes()),
-        PublicKey::SlhDsa(key) => ("pub", key.as_bytes()),
+    let point;
+    let (label, bytes, header, trailer) = match key {
+        PublicKey::MlKem(key) => ("ek", key.as_bytes(), header, String::new()),
+        PublicKey::MlDsa(key) => ("pub", key.as_bytes(), header, String::new()),
+        PublicKey::SlhDsa(key) => ("pub", key.as_bytes(), header, String::new()),
+        PublicKey::X25519(key) => ("pub", &key.as_bytes()[..], header, String::new()),
+        PublicKey::X448(key) => ("pub", &key.as_bytes()[..], header, String::new()),
+        PublicKey::Ed25519(key) => ("pub", &key.as_bytes()[..], header, String::new()),
+        PublicKey::Ed448(key) => ("pub", &key.as_bytes()[..], header, String::new()),
+        PublicKey::Ec { key, point_format } => {
+            let (header, trailer) = ec_lines("Public-Key", key.curve());
+            point = ec_point(key, *point_format);
+            ("pub", &point[..], header, trailer)
+        }
         _ => return None,
     };
     let text = Components {
         header,
         parts: vec![(label, bytes)],
+        trailer,
     }
     .render();
     Some(text.as_str().to_string())

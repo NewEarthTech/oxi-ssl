@@ -2,7 +2,9 @@
 //! signature, with an ML-DSA or SLH-DSA key (openssl-dgst(1)).
 //!
 //! These keys sign the message itself, so no digest may be named; the
-//! oracle then refuses the key with `Error setting context`. The checks
+//! oracle then refuses the key with `Error setting context`. So do
+//! Ed25519 and Ed448. ECDSA signs a digest, which oxi-ssl does not compute
+//! here yet, so an EC key is refused the same way. The checks
 //! run in the oracle's order: the missing `-signature`, the `-out` file, a
 //! MAC given too, the key, the digest, each `-sigopt`, `-xoflen`, the
 //! signature file, and the input, which must be stdin or a regular file.
@@ -10,7 +12,7 @@
 
 use std::io::{Read, Write};
 
-use oxi_ssl::pkcs::{PrivateKey, PublicKey};
+use oxi_ssl::pkcs::{KeyAlgorithm, PrivateKey, PublicKey};
 
 use super::{Format, Options, Style, create, hex_pair, strerror};
 use crate::Io;
@@ -90,7 +92,9 @@ pub(super) fn run(request: &SignRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> 
         Key::Private(key) => key.algorithm(),
         Key::Public(key) => key.algorithm(),
     };
-    let signs = KeyType::of(algorithm).is_some_and(|row| row.can(Operation::Sign));
+    // ECDSA signs a digest, which this command does not compute yet.
+    let signs = KeyType::of(algorithm).is_some_and(|row| row.can(Operation::Sign))
+        && algorithm != KeyAlgorithm::Ec;
     if request.digest || !signs {
         return Err(fail(io, "Error setting context"));
     }
