@@ -20,7 +20,7 @@ const BLINDING_ATTEMPTS: usize = 8;
 const BLINDING_EXTRA_BYTES: usize = 8;
 
 impl RsaPublicKey {
-    /// RSAVP1: `s^e mod n` for a signature `s` of exactly [`size`]
+    /// RSAVP1: `s^e mod n` for a signature `s` of exactly [`Self::size`]
     /// (Self::size) bytes, big-endian at that length.
     ///
     /// # Errors

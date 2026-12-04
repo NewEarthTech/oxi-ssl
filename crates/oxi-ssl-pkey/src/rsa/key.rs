@@ -279,7 +279,7 @@ impl RsaPrivateKey {
     }
 
     /// Tests `p` and `q` for primality with 64 rounds of Miller-Rabin each,
-    /// the half of `openssl rsa -check` that [`from_components`]
+    /// the half of `openssl rsa -check` that [`Self::from_components`]
     /// (Self::from_components) leaves out.
     ///
     /// # Errors

@@ -215,7 +215,7 @@ impl Modulus {
     /// `base^exp mod n` in constant time.
     ///
     /// The exponent is read over all of its limbs, a fixed window of
-    /// [`WINDOW`] bits at a time, and every table lookup reads every entry
+    /// four bits at a time, and every table lookup reads every entry
     /// and keeps one with a mask. The time depends on the widths of `n` and
     /// `exp` only, so a secret exponent's bit length does not show.
     pub fn pow(&self, base: &Residue, exp: &Uint) -> Residue {
