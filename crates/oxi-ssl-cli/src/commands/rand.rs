@@ -34,11 +34,12 @@ const SPEC: Spec = Spec {
 /// The most bytes one `rand` writes: 2^61, which `max` asks for.
 const MAX: u64 = 1 << 61;
 
-/// Bytes drawn at a time: 64 base64 lines of 48 bytes each.
-const CHUNK: usize = 64 * 48;
+/// Bytes drawn at a time: 1,024 base64 lines of 48 bytes each, so only
+/// the last chunk can end in a short, padded line.
+const CHUNK: usize = 1024 * 48;
 
-/// Bytes per base64 line, which then holds 64 symbols.
-const BASE64_LINE: usize = 48;
+/// Symbols per base64 line.
+const BASE64_LINE: usize = 64;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Encoding {
@@ -199,9 +200,13 @@ fn write(
                 out.write_all(&text)?;
             }
             Encoding::Base64 => {
-                for line in bytes.chunks(BASE64_LINE) {
-                    writeln!(out, "{}", base64::encode(line))?;
+                let symbols = base64::encode(bytes);
+                let mut text = Vec::with_capacity(symbols.len() + symbols.len() / BASE64_LINE + 1);
+                for line in symbols.as_bytes().chunks(BASE64_LINE) {
+                    text.extend_from_slice(line);
+                    text.push(b'\n');
                 }
+                out.write_all(&text)?;
             }
         }
         left -= len as u64;
