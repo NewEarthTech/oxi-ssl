@@ -84,7 +84,7 @@ A session claims a unit here before it starts and marks the unit done with its v
 | Unit | Branch | State |
 |---|---|---|
 | M0 | `pqc-slice` | done |
-| M1 digests and HMAC | `pqc-slice-hash` | merged: 2,282 ACVP records, 139,196 oracle comparisons per oracle; independent review pending |
+| M1 digests and HMAC | `pqc-slice-hash`, `pqc-slice-hash-fix` | merged: 2,282 ACVP records, 139,196 oracle comparisons per oracle; reviewed on two models; the fix round's first wave finishes every hash, XOF, and HMAC in place, wipes the message schedule and block buffer after each compression, keeps no padded HMAC key, and absorbs and squeezes SHAKE a lane at a time, so residue probes find no copy of an input, key, padded key, or midstate; its second wave moves the last callers and deletes the by-value forms |
 | M2 test vectors | `pqc-slice-pqc-vectors` | done: 43 files from ACVP, CCTV, and Wycheproof, checked against models written from the FIPS text |
 | M2 and M5 oracle survey and fixtures | `pqc-slice-oracle` | done: fixtures regenerate byte for byte from 4.1.1 |
 | M3 DER and PEM | `pqc-slice-der-pem` | merged: 17 of 17 oracle fixtures byte-equal on both oracles, 56 PEM leniency cases; independent review pending |
