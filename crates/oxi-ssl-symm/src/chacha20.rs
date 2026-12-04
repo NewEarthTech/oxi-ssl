@@ -18,19 +18,6 @@ const LANES: usize = 4;
 /// "expand 32-byte k", RFC 8439 §2.3.
 const CONSTANTS: [u32; 4] = [0x6170_7865, 0x3320_646e, 0x7962_2d32, 0x6b20_6574];
 
-/// The quarter rounds of one double round (RFC 8439 §2.3): four on the
-/// columns, then four on the diagonals.
-const DOUBLE_ROUND: [[usize; 4]; 8] = [
-    [0, 4, 8, 12],
-    [1, 5, 9, 13],
-    [2, 6, 10, 14],
-    [3, 7, 11, 15],
-    [0, 5, 10, 15],
-    [1, 6, 11, 12],
-    [2, 7, 8, 13],
-    [3, 4, 9, 14],
-];
-
 /// The key and nonce as little-endian words. Zeroized on drop.
 #[derive(Clone)]
 struct KeyNonce {
@@ -71,6 +58,34 @@ fn xor_rotate<const L: usize>(a: Row<L>, b: Row<L>, bits: u32) -> Row<L> {
     core::array::from_fn(|l| (a[l] ^ b[l]).rotate_left(bits))
 }
 
+/// The quarter round of RFC 8439 §2.1 on rows `a`, `b`, `c`, and `d`.
+#[inline(always)]
+fn quarter_round<const L: usize>(x: &mut [Row<L>; 16], [a, b, c, d]: [usize; 4]) {
+    x[a] = add(x[a], x[b]);
+    x[d] = xor_rotate(x[d], x[a], 16);
+    x[c] = add(x[c], x[d]);
+    x[b] = xor_rotate(x[b], x[c], 12);
+    x[a] = add(x[a], x[b]);
+    x[d] = xor_rotate(x[d], x[a], 8);
+    x[c] = add(x[c], x[d]);
+    x[b] = xor_rotate(x[b], x[c], 7);
+}
+
+/// One double round (RFC 8439 §2.3): four quarter rounds on the columns,
+/// then four on the diagonals. Written out rather than looped over a table,
+/// so every row index is a constant and the state can stay in registers.
+#[inline(always)]
+fn double_round<const L: usize>(x: &mut [Row<L>; 16]) {
+    quarter_round(x, [0, 4, 8, 12]);
+    quarter_round(x, [1, 5, 9, 13]);
+    quarter_round(x, [2, 6, 10, 14]);
+    quarter_round(x, [3, 7, 11, 15]);
+    quarter_round(x, [0, 5, 10, 15]);
+    quarter_round(x, [1, 6, 11, 12]);
+    quarter_round(x, [2, 7, 8, 13]);
+    quarter_round(x, [3, 4, 9, 14]);
+}
+
 /// The ChaCha20 block function for blocks `counter`, `counter + 1`, ...,
 /// `counter + L - 1` (each counter mod 2^32), written to `out`.
 fn blocks<const L: usize>(input: &KeyNonce, counter: u32, out: &mut [[u8; BLOCK_LEN]; L]) {
@@ -88,16 +103,7 @@ fn blocks<const L: usize>(input: &KeyNonce, counter: u32, out: &mut [[u8; BLOCK_
 
     let mut x = initial;
     for _ in 0..10 {
-        for [a, b, c, d] in DOUBLE_ROUND {
-            x[a] = add(x[a], x[b]);
-            x[d] = xor_rotate(x[d], x[a], 16);
-            x[c] = add(x[c], x[d]);
-            x[b] = xor_rotate(x[b], x[c], 12);
-            x[a] = add(x[a], x[b]);
-            x[d] = xor_rotate(x[d], x[a], 8);
-            x[c] = add(x[c], x[d]);
-            x[b] = xor_rotate(x[b], x[c], 7);
-        }
+        double_round(&mut x);
     }
 
     for (i, (row, start)) in x.iter().zip(&initial).enumerate() {
