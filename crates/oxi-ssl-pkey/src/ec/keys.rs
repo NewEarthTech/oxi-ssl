@@ -12,11 +12,11 @@ use super::residue::Modulus;
 use super::{Curve, Error};
 
 /// The longest field element or scalar, P-521's 66 bytes.
-const MAX_LEN: usize = 66;
+pub(super) const MAX_LEN: usize = 66;
 
 /// Draws before [`Error::RandomnessRejected`]. A uniform candidate is out of
 /// range with probability below 2^-32 on every curve here.
-const ATTEMPTS: usize = 64;
+pub(super) const ATTEMPTS: usize = 64;
 
 #[derive(Clone, Copy)]
 pub(super) enum Point {
@@ -25,7 +25,7 @@ pub(super) enum Point {
     P521(Affine<P521, 9>),
 }
 
-enum Secret {
+pub(super) enum Secret {
     P256(Scalar<P256, 4>),
     P384(Scalar<P384, 6>),
     P521(Scalar<P521, 9>),
@@ -107,7 +107,7 @@ impl fmt::Debug for PublicKey {
 /// An elliptic-curve private key `d` in `[1, n - 1]`, with its public key
 /// `d G`. The scalar is zeroized on drop.
 pub struct PrivateKey {
-    secret: Secret,
+    pub(super) secret: Secret,
     public: PublicKey,
 }
 

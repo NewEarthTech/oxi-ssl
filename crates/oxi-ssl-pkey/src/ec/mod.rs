@@ -18,10 +18,13 @@
 //! ```
 
 mod curves;
+mod der;
+mod ecdsa;
 mod keys;
 mod point;
 mod residue;
 
+pub use ecdsa::Signature;
 pub use keys::{PrivateKey, PublicKey, SecretBytes, SharedSecret};
 
 /// A NIST prime curve.
@@ -105,6 +108,12 @@ pub enum Error {
     InvalidPrivateKey,
     /// Two keys, or a key and a signature, belong to different curves.
     CurveMismatch,
+    /// A signature is not strict DER, has `r` or `s` outside `[1, n - 1]`,
+    /// or does not verify.
+    InvalidSignature,
+    /// A caller-supplied ECDSA nonce has the wrong length, is outside
+    /// `[1, n - 1]`, or gives `r = 0` or `s = 0`.
+    InvalidNonce,
     /// The random generator failed.
     Rng(oxi_ssl_rand::Error),
     /// The random generator gave no value in range after many tries, which a
@@ -118,6 +127,8 @@ impl core::fmt::Display for Error {
             Self::InvalidPublicKey => f.write_str("invalid elliptic-curve public key"),
             Self::InvalidPrivateKey => f.write_str("invalid elliptic-curve private key"),
             Self::CurveMismatch => f.write_str("elliptic-curve inputs are on different curves"),
+            Self::InvalidSignature => f.write_str("invalid ECDSA signature"),
+            Self::InvalidNonce => f.write_str("invalid ECDSA nonce"),
             Self::Rng(err) => write!(f, "random generator failed: {err}"),
             Self::RandomnessRejected => {
                 f.write_str("random generator gave no value in range after many tries")

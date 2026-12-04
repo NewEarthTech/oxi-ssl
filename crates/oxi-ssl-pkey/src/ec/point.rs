@@ -149,13 +149,7 @@ impl<C: Params<N>, const N: usize> Projective<C, N> {
     /// addition per nibble, from the most significant end, whatever the
     /// nibble's value. Each table lookup reads all 16 entries.
     pub(crate) fn mul(&self, scalar: &Scalar<C, N>) -> Self {
-        let mut table = [Self::IDENTITY; 16];
-        let mut multiple = Self::IDENTITY;
-        for entry in table.iter_mut().skip(1) {
-            multiple = multiple.add(self);
-            *entry = multiple;
-        }
-
+        let table = self.window_table();
         let mut bytes = [0u8; 72];
         let digits = &mut bytes[..C::CURVE.order_len()];
         scalar.write_be_bytes(digits);
@@ -168,6 +162,40 @@ impl<C: Params<N>, const N: usize> Projective<C, N> {
         }
         bytes.zeroize();
         acc
+    }
+
+    /// `a * self + b * other`, sharing one chain of doublings between the two
+    /// fixed-window multiplications (Straus). Same constant-time steps as
+    /// [`Self::mul`].
+    pub(crate) fn mul_add(&self, a: &Scalar<C, N>, other: &Self, b: &Scalar<C, N>) -> Self {
+        let (table_a, table_b) = (self.window_table(), other.window_table());
+        let len = C::CURVE.order_len();
+        let (mut bytes_a, mut bytes_b) = ([0u8; 72], [0u8; 72]);
+        a.write_be_bytes(&mut bytes_a[..len]);
+        b.write_be_bytes(&mut bytes_b[..len]);
+        let mut acc = Self::IDENTITY;
+        for (byte_a, byte_b) in bytes_a[..len].iter().zip(&bytes_b[..len]) {
+            for (nibble_a, nibble_b) in [(byte_a >> 4, byte_b >> 4), (byte_a & 0x0f, byte_b & 0x0f)]
+            {
+                acc = acc.double().double().double().double();
+                acc = acc.add(&Self::lookup(&table_a, nibble_a));
+                acc = acc.add(&Self::lookup(&table_b, nibble_b));
+            }
+        }
+        bytes_a.zeroize();
+        bytes_b.zeroize();
+        acc
+    }
+
+    /// `[0, 1, ..., 15] * self`.
+    fn window_table(&self) -> [Self; 16] {
+        let mut table = [Self::IDENTITY; 16];
+        let mut multiple = Self::IDENTITY;
+        for entry in table.iter_mut().skip(1) {
+            multiple = multiple.add(self);
+            *entry = multiple;
+        }
+        table
     }
 
     fn lookup(table: &[Self; 16], index: u8) -> Self {
@@ -392,6 +420,18 @@ mod tests {
             sum = sum.add(&g);
         }
         assert!(same_point(&g.mul(&scalar::<P256, 4>(37)), &sum));
+    }
+
+    #[test]
+    fn mul_add_matches_two_multiplications() {
+        let g = Projective::<P521, 9>::GENERATOR;
+        let q = g.mul(&scalar::<P521, 9>(0xdead_beef));
+        let (a, b) = (
+            order_minus::<P521, 9>(3),
+            scalar::<P521, 9>(0x0102_0304_0506),
+        );
+        let expected = g.mul(&a).add(&q.mul(&b));
+        assert!(same_point(&g.mul_add(&a, &q, &b), &expected));
     }
 
     #[test]

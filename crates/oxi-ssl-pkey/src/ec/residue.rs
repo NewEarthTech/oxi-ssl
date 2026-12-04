@@ -74,6 +74,12 @@ impl<M: Modulus<N>, const N: usize> Residue<M, N> {
         CtOption::new(Self::from_canonical(&x), below)
     }
 
+    /// Parses a big-endian integer below `2 M` and reduces it modulo `M`.
+    pub(crate) fn from_be_bytes_reduced(bytes: &[u8]) -> Self {
+        let x = limbs_from_be_bytes::<N>(bytes);
+        Self::from_canonical(&sub_if_at_least(&x, 0, &M::M))
+    }
+
     /// Writes the canonical value big-endian into `out`, which must hold the
     /// value; leading bytes beyond `8 N` are zero.
     pub(crate) fn write_be_bytes(self, out: &mut [u8]) {
