@@ -1,0 +1,119 @@
+//! Domain parameters of P-256, P-384, and P-521 (NIST SP 800-186, section
+//! 3.2.1). Each curve is `y^2 = x^3 - 3x + b` over the prime field `p`, with
+//! a generator `G` of prime order `n` and cofactor 1.
+
+use super::Curve;
+use super::residue::{Modulus, Residue, limbs_from_hex, shl_mod};
+
+/// A curve's parameters, with `N` limbs per field element and per scalar.
+pub(crate) trait Params<const N: usize>: Copy + 'static {
+    /// The prime field, modulo `p`.
+    type Field: Modulus<N>;
+    /// The scalars, modulo the group order `n`.
+    type Order: Modulus<N>;
+    const CURVE: Curve;
+    /// `b`, the curve's constant term, in canonical form.
+    const B: [u64; N];
+    const GX: [u64; N];
+    const GY: [u64; N];
+}
+
+pub(crate) type Fe<C, const N: usize> = Residue<<C as Params<N>>::Field, N>;
+pub(crate) type Scalar<C, const N: usize> = Residue<<C as Params<N>>::Order, N>;
+
+/// `x` in Montgomery form modulo `p`, computed at compile time.
+pub(crate) const fn field_constant<C: Params<N>, const N: usize>(x: [u64; N]) -> Fe<C, N> {
+    Residue::from_montgomery(shl_mod(x, &<C::Field as Modulus<N>>::M, 64 * N))
+}
+
+macro_rules! modulus {
+    ($name:ident, $limbs:literal, $hex:literal) => {
+        #[derive(Clone, Copy)]
+        pub(crate) struct $name;
+        impl Modulus<$limbs> for $name {
+            const M: [u64; $limbs] = limbs_from_hex($hex);
+        }
+    };
+}
+
+modulus!(
+    P256Field,
+    4,
+    "ffffffff00000001000000000000000000000000ffffffffffffffffffffffff"
+);
+modulus!(
+    P256Order,
+    4,
+    "ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551"
+);
+modulus!(
+    P384Field,
+    6,
+    "fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffeffffffff0000000000000000ffffffff"
+);
+modulus!(
+    P384Order,
+    6,
+    "ffffffffffffffffffffffffffffffffffffffffffffffffc7634d81f4372ddf581a0db248b0a77aecec196accc52973"
+);
+modulus!(
+    P521Field,
+    9,
+    "01ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+);
+modulus!(
+    P521Order,
+    9,
+    "01fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffa51868783bf2f966b7fcc0148f709a5d03bb5c9b8899c47aebb6fb71e91386409"
+);
+
+#[derive(Clone, Copy)]
+pub(crate) struct P256;
+
+impl Params<4> for P256 {
+    type Field = P256Field;
+    type Order = P256Order;
+    const CURVE: Curve = Curve::P256;
+    const B: [u64; 4] =
+        limbs_from_hex("5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b");
+    const GX: [u64; 4] =
+        limbs_from_hex("6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296");
+    const GY: [u64; 4] =
+        limbs_from_hex("4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5");
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct P384;
+
+impl Params<6> for P384 {
+    type Field = P384Field;
+    type Order = P384Order;
+    const CURVE: Curve = Curve::P384;
+    const B: [u64; 6] = limbs_from_hex(
+        "b3312fa7e23ee7e4988e056be3f82d19181d9c6efe8141120314088f5013875ac656398d8a2ed19d2a85c8edd3ec2aef",
+    );
+    const GX: [u64; 6] = limbs_from_hex(
+        "aa87ca22be8b05378eb1c71ef320ad746e1d3b628ba79b9859f741e082542a385502f25dbf55296c3a545e3872760ab7",
+    );
+    const GY: [u64; 6] = limbs_from_hex(
+        "3617de4a96262c6f5d9e98bf9292dc29f8f41dbd289a147ce9da3113b5f0b8c00a60b1ce1d7e819d7a431d7c90ea0e5f",
+    );
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct P521;
+
+impl Params<9> for P521 {
+    type Field = P521Field;
+    type Order = P521Order;
+    const CURVE: Curve = Curve::P521;
+    const B: [u64; 9] = limbs_from_hex(
+        "0051953eb9618e1c9a1f929a21a0b68540eea2da725b99b315f3b8b489918ef109e156193951ec7e937b1652c0bd3bb1bf073573df883d2c34f1ef451fd46b503f00",
+    );
+    const GX: [u64; 9] = limbs_from_hex(
+        "00c6858e06b70404e9cd9e3ecb662395b4429c648139053fb521f828af606b4d3dbaa14b5e77efe75928fe1dc127a2ffa8de3348b3c1856a429bf97e7e31c2e5bd66",
+    );
+    const GY: [u64; 9] = limbs_from_hex(
+        "011839296a789a3bc0045c8a5fb42c7d1bd998f54449579b446817afbd17273e662c97ee72995ef42640c550b9013fad0761353c7086a272c24088be94769fd16650",
+    );
+}
