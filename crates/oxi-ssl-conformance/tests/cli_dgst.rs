@@ -30,6 +30,9 @@ const LONGEST: usize = 1000;
 /// SHAKE output lengths: shorter than a lane, the two security strengths
 /// doubled, one past each rate, and several squeezes long.
 const XOF_LENGTHS: [usize; 6] = [1, 32, 64, 137, 169, 500];
+/// `-xoflen` values both oracles refuse: zero, written two ways, a negative
+/// number, a word, and one past the largest `int`.
+const REFUSED_XOF_LENGTHS: [&str; 5] = ["0", "00", "-1", "abc", "2147483648"];
 /// Seeds keys apart from file bodies of the same length.
 const KEY_SEED: u64 = 1 << 32;
 
@@ -268,6 +271,43 @@ fn shake_matches_at_several_output_lengths() {
             })
             .sum()
     });
+}
+
+/// Each refused `-xoflen` fails the same way in both: the exit code, no
+/// output, and the first two lines of stderr, the reason and the pointer to
+/// `-help`. OpenSSL 4.1 adds a third line, its failed fetch of the digest.
+#[test]
+fn refused_shake_lengths_fail_alike() {
+    fn failure(output: &Output) -> (Option<i32>, &[u8], Vec<String>) {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let reason = stderr.lines().take(2).map(str::to_string).collect();
+        (output.status.code(), &output.stdout, reason)
+    }
+    for_each_listed(
+        "dgst refused xoflen",
+        Algorithm::is_xof,
+        |oracle, algorithm| {
+            for len in REFUSED_XOF_LENGTHS {
+                let args = args(&["dgst", &option(algorithm), "-xoflen", len]);
+                // No input: each exits before reading any, so a write could
+                // find the pipe closed.
+                let theirs = run(&oracle.path, &args, b"");
+                let ours = run(oxi_ssl(), &args, b"");
+                assert!(
+                    !theirs.status.success(),
+                    "{}: {args:?}: the oracle took it",
+                    oracle.version
+                );
+                assert_eq!(
+                    failure(&ours),
+                    failure(&theirs),
+                    "{}: {args:?}",
+                    oracle.version
+                );
+            }
+            REFUSED_XOF_LENGTHS.len()
+        },
+    );
 }
 
 /// Keys shorter than, as long as, and longer than the block, through
