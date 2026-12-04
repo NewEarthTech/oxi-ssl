@@ -42,37 +42,36 @@ const ROUND_CONSTANTS: [u64; ROUNDS] = {
     constants
 };
 
-/// The rotation rho applies to each lane (FIPS 202 Algorithm 2), by lane index.
-const RHO_OFFSETS: [u32; 25] = {
-    let mut offsets = [0u32; 25];
+/// The 24 lanes other than (0, 0), in the order FIPS 202 Algorithm 2 visits
+/// them: from (1, 0), each step goes from (x, y) to (y, (2x + 3y) mod 5).
+///
+/// Pi (Algorithm 3) sets `A'[x, y] = A[(x + 3y) mod 5, x]`, which moves the
+/// lane at (x, y) to (y, (2x + 3y) mod 5): the next lane of this walk. So rho
+/// and pi together rotate each lane and pass it one step along the walk.
+const RHO_PI_WALK: [usize; 24] = {
+    let mut walk = [0usize; 24];
     let (mut x, mut y) = (1, 0);
     let mut t = 0;
     while t < 24 {
-        offsets[x + 5 * y] = (((t + 1) * (t + 2) / 2) % 64) as u32;
+        walk[t] = x + 5 * y;
         let next_y = (2 * x + 3 * y) % 5;
         x = y;
         y = next_y;
         t += 1;
     }
-    offsets
+    walk
 };
 
-/// Where pi moves each lane, by source lane index (FIPS 202 Algorithm 3).
-///
-/// Pi sets `A'[x, y] = A[(x + 3y) mod 5, x]`, so the lane at `(x, y)` lands
-/// at `(y, (2x + 3y) mod 5)`.
-const PI_DESTINATIONS: [usize; 25] = {
-    let mut destinations = [0usize; 25];
-    let mut x = 0;
-    while x < 5 {
-        let mut y = 0;
-        while y < 5 {
-            destinations[x + 5 * y] = y + 5 * ((2 * x + 3 * y) % 5);
-            y += 1;
-        }
-        x += 1;
+/// The rotation rho applies to step `t` of [`RHO_PI_WALK`]: (t + 1)(t + 2) / 2
+/// mod 64 (FIPS 202 Algorithm 2).
+const RHO_OFFSETS: [u32; 24] = {
+    let mut offsets = [0u32; 24];
+    let mut t = 0;
+    while t < 24 {
+        offsets[t] = (((t + 1) * (t + 2) / 2) % 64) as u32;
+        t += 1;
     }
-    destinations
+    offsets
 };
 
 /// Keccak-f\[1600\], the permutation under SHA-3 and SHAKE: the 24 rounds of
@@ -102,31 +101,44 @@ const PI_DESTINATIONS: [usize; 25] = {
 pub fn keccak_f1600(state: &mut [u64; 25]) {
     for round_constant in ROUND_CONSTANTS {
         theta(state);
-        rho_pi_chi(state);
+        rho_pi(state);
+        chi(state);
         state[0] ^= round_constant;
     }
 }
 
+/// Theta (FIPS 202 Algorithm 1): XORs each lane with the parities of the two
+/// neighbouring columns.
 fn theta(state: &mut [u64; 25]) {
-    let mut columns = [0u64; 5];
-    for (index, lane) in state.iter().enumerate() {
-        columns[index % 5] ^= lane;
-    }
-    for (index, lane) in state.iter_mut().enumerate() {
-        let x = index % 5;
-        *lane ^= columns[(x + 4) % 5] ^ columns[(x + 1) % 5].rotate_left(1);
+    let parity: [u64; 5] = core::array::from_fn(|x| {
+        state[x] ^ state[x + 5] ^ state[x + 10] ^ state[x + 15] ^ state[x + 20]
+    });
+    for x in 0..5 {
+        let d = parity[(x + 4) % 5] ^ parity[(x + 1) % 5].rotate_left(1);
+        for y in 0..5 {
+            state[x + 5 * y] ^= d;
+        }
     }
 }
 
-fn rho_pi_chi(state: &mut [u64; 25]) {
-    let mut moved = [0u64; 25];
-    for (index, lane) in state.iter().enumerate() {
-        moved[PI_DESTINATIONS[index]] = lane.rotate_left(RHO_OFFSETS[index]);
+/// Rho and pi (FIPS 202 Algorithms 2 and 3) in one pass along [`RHO_PI_WALK`].
+fn rho_pi(state: &mut [u64; 25]) {
+    let mut carried = state[RHO_PI_WALK[0]];
+    for (t, offset) in RHO_OFFSETS.into_iter().enumerate() {
+        let next = RHO_PI_WALK[(t + 1) % 24];
+        let displaced = state[next];
+        state[next] = carried.rotate_left(offset);
+        carried = displaced;
     }
-    for (index, lane) in state.iter_mut().enumerate() {
-        let row = index - index % 5;
-        let x = index % 5;
-        *lane = moved[index] ^ (!moved[row + (x + 1) % 5] & moved[row + (x + 2) % 5]);
+}
+
+/// Chi (FIPS 202 Algorithm 4), row by row.
+fn chi(state: &mut [u64; 25]) {
+    for y in 0..5 {
+        let row: [u64; 5] = core::array::from_fn(|x| state[x + 5 * y]);
+        for x in 0..5 {
+            state[x + 5 * y] = row[x] ^ (!row[(x + 1) % 5] & row[(x + 2) % 5]);
+        }
     }
 }
 
