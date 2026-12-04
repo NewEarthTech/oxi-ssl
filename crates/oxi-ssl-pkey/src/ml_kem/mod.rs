@@ -166,8 +166,9 @@ pub enum Error {
     /// A ciphertext is not the length its parameter set requires (the
     /// ciphertext type check of section 7.3).
     CiphertextLength,
-    /// An encapsulation key encodes a coefficient of t̂ at or above q (the
-    /// modulus check of section 7.2).
+    /// A key encodes a coefficient at or above q: one of t̂ in an
+    /// encapsulation key (the modulus check of section 7.2), or one of ŝ in
+    /// an expanded decapsulation key, which OpenSSL refuses too.
     KeyModulus,
     /// A decapsulation key holds a hash that does not match its encapsulation
     /// key (the hash check of section 7.3).
@@ -181,7 +182,7 @@ impl core::fmt::Display for Error {
         match self {
             Self::KeyLength => f.write_str("ML-KEM key has the wrong length"),
             Self::CiphertextLength => f.write_str("ML-KEM ciphertext has the wrong length"),
-            Self::KeyModulus => f.write_str("ML-KEM encapsulation key is not reduced modulo q"),
+            Self::KeyModulus => f.write_str("ML-KEM key is not reduced modulo q"),
             Self::KeyHash => f.write_str("ML-KEM decapsulation key fails its hash check"),
             Self::Rng(err) => write!(f, "random generator failed: {err}"),
         }
@@ -400,13 +401,14 @@ impl DecapsulationKey {
     /// Reads an expanded decapsulation key, dk = ByteEncode12(ŝ) ‖ ek ‖
     /// H(ek) ‖ z, running the checks of FIPS 203 section 7.3 (the length and
     /// the hash check of equation 7.2) and the section 7.2 check of the ek it
-    /// holds.
+    /// holds. Like OpenSSL, it also refuses a coefficient of ŝ at or above
+    /// q, comparing the re-encoded ŝ with its bytes in constant time.
     ///
     /// # Errors
     ///
     /// [`Error::KeyLength`] for the wrong length, [`Error::KeyModulus`] when
-    /// the embedded ek fails its modulus check, and [`Error::KeyHash`] when
-    /// the stored H(ek) is wrong.
+    /// the embedded ek fails its modulus check or ŝ is not reduced, and
+    /// [`Error::KeyHash`] when the stored H(ek) is wrong.
     pub fn from_expanded(set: ParameterSet, dk: &[u8]) -> Result<Self, Error> {
         if dk.len() != set.decapsulation_key_len() {
             return Err(Error::KeyLength);
@@ -423,6 +425,11 @@ impl DecapsulationKey {
         let mut s_hat = Poly::zeros(set.rank());
         for (s, bytes) in s_hat.iter_mut().zip(s_bytes.as_chunks::<ENCODED12_LEN>().0) {
             s.decode12(bytes);
+        }
+        let mut reencoded = Zeroizing::new(Vec::with_capacity(s_bytes.len()));
+        kpke::encode12_into(&s_hat, &mut reencoded);
+        if !bool::from(reencoded.ct_eq(s_bytes)) {
+            return Err(Error::KeyModulus);
         }
         Ok(Self {
             ek,
