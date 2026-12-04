@@ -1,0 +1,329 @@
+//! The field of integers modulo p = 2^255 - 19.
+//!
+//! An element is five 51-bit limbs, least significant first. Every operation
+//! returns limbs below 2^52, which keeps every product in `mul` below 2^128.
+//! The value an element holds may be at or above p until `to_bytes` reduces it.
+
+use subtle::{Choice, ConditionallySelectable, ConstantTimeEq};
+use zeroize::Zeroize;
+
+const MASK: u64 = (1 << 51) - 1;
+
+/// 4p, limb by limb. Adding it before a subtraction keeps every limb positive
+/// for a subtrahend whose limbs are below 2^52.
+const FOUR_P: [u64; 5] = [4 * (MASK - 18), 4 * MASK, 4 * MASK, 4 * MASK, 4 * MASK];
+
+const P: [u64; 5] = [MASK - 18, MASK, MASK, MASK, MASK];
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Fe([u64; 5]);
+
+impl Fe {
+    pub(crate) const ZERO: Self = Self([0; 5]);
+    pub(crate) const ONE: Self = Self([1, 0, 0, 0, 0]);
+
+    /// Reads 255 bits, little-endian, ignoring the top bit of the last byte.
+    /// Values from p to 2^255 - 1 are kept and reduce as arithmetic proceeds.
+    pub(crate) const fn from_bytes(bytes: &[u8; 32]) -> Self {
+        Self([
+            load8(bytes, 0) & MASK,
+            (load8(bytes, 6) >> 3) & MASK,
+            (load8(bytes, 12) >> 6) & MASK,
+            (load8(bytes, 19) >> 1) & MASK,
+            (load8(bytes, 24) >> 12) & MASK,
+        ])
+    }
+
+    /// The canonical 32-byte encoding of the value modulo p.
+    pub(crate) fn to_bytes(self) -> [u8; 32] {
+        let [l0, l1, l2, l3, l4] = self.reduce().0;
+        let words = [
+            l0 | (l1 << 51),
+            (l1 >> 13) | (l2 << 38),
+            (l2 >> 26) | (l3 << 25),
+            (l3 >> 39) | (l4 << 12),
+        ];
+        let mut out = [0u8; 32];
+        for (chunk, word) in out.as_chunks_mut::<8>().0.iter_mut().zip(words) {
+            *chunk = word.to_le_bytes();
+        }
+        out
+    }
+
+    /// The value fully reduced into [0, p), with every limb below 2^51.
+    fn reduce(self) -> Self {
+        let h = carry(self.0);
+        // h < 2p, so h - p is in [-p, p). Subtract p, then add it back when
+        // the result went negative.
+        let mut s = [0u64; 5];
+        let mut borrow = 0i64;
+        for i in 0..5 {
+            let v = h[i] as i64 - P[i] as i64 + borrow;
+            s[i] = (v as u64) & MASK;
+            borrow = v >> 51;
+        }
+        let negative = borrow as u64;
+        let mut c = 0u64;
+        for i in 0..5 {
+            let v = s[i] + (P[i] & negative) + c;
+            s[i] = v & MASK;
+            c = v >> 51;
+        }
+        Self(s)
+    }
+
+    pub(crate) fn add(&self, rhs: &Self) -> Self {
+        let a = self.0;
+        let b = rhs.0;
+        Self(carry([
+            a[0] + b[0],
+            a[1] + b[1],
+            a[2] + b[2],
+            a[3] + b[3],
+            a[4] + b[4],
+        ]))
+    }
+
+    pub(crate) fn sub(&self, rhs: &Self) -> Self {
+        let a = self.0;
+        let b = rhs.0;
+        Self(carry([
+            a[0] + FOUR_P[0] - b[0],
+            a[1] + FOUR_P[1] - b[1],
+            a[2] + FOUR_P[2] - b[2],
+            a[3] + FOUR_P[3] - b[3],
+            a[4] + FOUR_P[4] - b[4],
+        ]))
+    }
+
+    pub(crate) fn neg(&self) -> Self {
+        Self::ZERO.sub(self)
+    }
+
+    pub(crate) fn mul(&self, rhs: &Self) -> Self {
+        let a = self.0.map(u128::from);
+        let b = rhs.0.map(u128::from);
+        // 2^255 = 19 mod p, so a limb product that lands at 2^(51k) for k >= 5
+        // folds back to 2^(51(k-5)) times 19.
+        let b19 = b.map(|limb| limb * 19);
+        let c = [
+            a[0] * b[0] + a[1] * b19[4] + a[2] * b19[3] + a[3] * b19[2] + a[4] * b19[1],
+            a[0] * b[1] + a[1] * b[0] + a[2] * b19[4] + a[3] * b19[3] + a[4] * b19[2],
+            a[0] * b[2] + a[1] * b[1] + a[2] * b[0] + a[3] * b19[4] + a[4] * b19[3],
+            a[0] * b[3] + a[1] * b[2] + a[2] * b[1] + a[3] * b[0] + a[4] * b19[4],
+            a[0] * b[4] + a[1] * b[3] + a[2] * b[2] + a[3] * b[1] + a[4] * b[0],
+        ];
+        Self(carry_wide(c))
+    }
+
+    pub(crate) fn square(&self) -> Self {
+        let a = self.0.map(u128::from);
+        let a2 = a.map(|limb| limb * 2);
+        let a19 = a.map(|limb| limb * 19);
+        let c = [
+            a[0] * a[0] + a2[1] * a19[4] + a2[2] * a19[3],
+            a2[0] * a[1] + a2[2] * a19[4] + a[3] * a19[3],
+            a2[0] * a[2] + a[1] * a[1] + a2[3] * a19[4],
+            a2[0] * a[3] + a2[1] * a[2] + a[4] * a19[4],
+            a2[0] * a[4] + a2[1] * a[3] + a[2] * a[2],
+        ];
+        Self(carry_wide(c))
+    }
+
+    /// Squares `k` times.
+    pub(crate) fn pow2k(&self, k: u32) -> Self {
+        let mut x = *self;
+        for _ in 0..k {
+            x = x.square();
+        }
+        x
+    }
+
+    pub(crate) fn mul_small(&self, k: u32) -> Self {
+        let k = u128::from(k);
+        Self(carry_wide(self.0.map(|limb| u128::from(limb) * k)))
+    }
+
+    /// self^(2^250 - 1).
+    fn pow_2_250_minus_1(&self) -> Self {
+        let x1 = *self;
+        let x2 = x1.square().mul(&x1);
+        let x4 = x2.pow2k(2).mul(&x2);
+        let x5 = x4.square().mul(&x1);
+        let x10 = x5.pow2k(5).mul(&x5);
+        let x20 = x10.pow2k(10).mul(&x10);
+        let x40 = x20.pow2k(20).mul(&x20);
+        let x50 = x40.pow2k(10).mul(&x10);
+        let x100 = x50.pow2k(50).mul(&x50);
+        let x200 = x100.pow2k(100).mul(&x100);
+        x200.pow2k(50).mul(&x50)
+    }
+
+    /// self^((p - 5) / 8) = self^(2^252 - 3).
+    pub(crate) fn pow_p58(&self) -> Self {
+        self.pow_2_250_minus_1().pow2k(2).mul(self)
+    }
+
+    /// The multiplicative inverse, self^(p - 2); zero maps to zero.
+    pub(crate) fn invert(&self) -> Self {
+        // p - 2 = 8 (p - 5) / 8 + 3.
+        let cube = self.square().mul(self);
+        self.pow_p58().pow2k(3).mul(&cube)
+    }
+
+    /// Whether the canonical value is odd, the sign RFC 8032 encodes.
+    pub(crate) fn is_negative(&self) -> Choice {
+        Choice::from(self.to_bytes()[0] & 1)
+    }
+}
+
+impl ConditionallySelectable for Fe {
+    fn conditional_select(a: &Self, b: &Self, choice: Choice) -> Self {
+        Self(core::array::from_fn(|i| {
+            u64::conditional_select(&a.0[i], &b.0[i], choice)
+        }))
+    }
+}
+
+impl Zeroize for Fe {
+    fn zeroize(&mut self) {
+        self.0.zeroize();
+    }
+}
+
+impl ConstantTimeEq for Fe {
+    fn ct_eq(&self, other: &Self) -> Choice {
+        self.to_bytes().ct_eq(&other.to_bytes())
+    }
+}
+
+const fn load8(bytes: &[u8; 32], offset: usize) -> u64 {
+    let mut word = 0u64;
+    let mut i = 0;
+    while i < 8 {
+        word |= (bytes[offset + i] as u64) << (8 * i);
+        i += 1;
+    }
+    word
+}
+
+/// Brings limbs below 2^54 down to limbs 1..4 below 2^51 and limb 0 below
+/// 2^51 + 2^8, without changing the value modulo p.
+fn carry(mut l: [u64; 5]) -> [u64; 5] {
+    for i in 0..4 {
+        l[i + 1] += l[i] >> 51;
+        l[i] &= MASK;
+    }
+    let top = l[4] >> 51;
+    l[4] &= MASK;
+    l[0] += top * 19;
+    l
+}
+
+/// Carries 128-bit limb sums below 2^116 into limbs below 2^52.
+fn carry_wide(mut c: [u128; 5]) -> [u64; 5] {
+    for i in 0..4 {
+        c[i + 1] += c[i] >> 51;
+        c[i] &= u128::from(MASK);
+    }
+    let top = c[4] >> 51;
+    c[4] &= u128::from(MASK);
+    c[0] += top * 19;
+    c[1] += c[0] >> 51;
+    c[0] &= u128::from(MASK);
+    c.map(|limb| limb as u64)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Fe;
+    use subtle::ConstantTimeEq;
+
+    fn p_bytes() -> [u8; 32] {
+        let mut bytes = [0xff; 32];
+        bytes[0] = 0xed;
+        bytes[31] = 0x7f;
+        bytes
+    }
+
+    #[test]
+    fn p_encodes_as_zero() {
+        assert_eq!(Fe::from_bytes(&p_bytes()).to_bytes(), [0u8; 32]);
+    }
+
+    #[test]
+    fn p_plus_one_encodes_as_one() {
+        let mut bytes = p_bytes();
+        bytes[0] += 1;
+        assert_eq!(Fe::from_bytes(&bytes).to_bytes(), Fe::ONE.to_bytes());
+    }
+
+    #[test]
+    fn two_to_255_minus_one_encodes_as_eighteen() {
+        let bytes = [0xff; 32];
+        let mut expected = [0u8; 32];
+        expected[0] = 18;
+        assert_eq!(Fe::from_bytes(&bytes).to_bytes(), expected);
+    }
+
+    #[test]
+    fn top_bit_is_ignored() {
+        let mut bytes = [0u8; 32];
+        bytes[31] = 0x80;
+        assert_eq!(Fe::from_bytes(&bytes).to_bytes(), [0u8; 32]);
+    }
+
+    #[test]
+    fn minus_one_squared_is_one() {
+        let minus_one = Fe::ZERO.sub(&Fe::ONE);
+        assert_eq!(minus_one.square().to_bytes(), Fe::ONE.to_bytes());
+    }
+
+    #[test]
+    fn minus_one_encodes_as_p_minus_one() {
+        let mut expected = p_bytes();
+        expected[0] -= 1;
+        assert_eq!(Fe::ZERO.sub(&Fe::ONE).to_bytes(), expected);
+    }
+
+    #[test]
+    fn invert_of_large_value_multiplies_to_one() {
+        let x = Fe::from_bytes(&[0xfe; 32]);
+        assert_eq!(x.mul(&x.invert()).to_bytes(), Fe::ONE.to_bytes());
+    }
+
+    #[test]
+    fn invert_of_zero_is_zero() {
+        assert_eq!(Fe::ZERO.invert().to_bytes(), [0u8; 32]);
+    }
+
+    #[test]
+    fn square_matches_mul_on_maximal_limbs() {
+        let x = Fe::from_bytes(&[0xff; 32]).add(&Fe::from_bytes(&[0xff; 32]));
+        assert_eq!(x.square().to_bytes(), x.mul(&x).to_bytes());
+    }
+
+    #[test]
+    fn product_of_unreduced_inputs_matches_reference() {
+        // (2^255 - 1)^2 mod p = 18^2 = 324.
+        let x = Fe::from_bytes(&[0xff; 32]);
+        let mut expected = [0u8; 32];
+        expected[..2].copy_from_slice(&324u16.to_le_bytes());
+        assert_eq!(x.mul(&x).to_bytes(), expected);
+    }
+
+    #[test]
+    fn mul_small_matches_mul() {
+        let x = Fe::from_bytes(&[0xa7; 32]);
+        let mut k = [0u8; 32];
+        k[..4].copy_from_slice(&121_665u32.to_le_bytes());
+        let k = Fe::from_bytes(&k);
+        assert!(bool::from(x.mul_small(121_665).ct_eq(&x.mul(&k))));
+    }
+
+    #[test]
+    fn neg_adds_to_zero() {
+        let x = Fe::from_bytes(&[0x5a; 32]);
+        assert!(bool::from(x.add(&x.neg()).ct_eq(&Fe::ZERO)));
+    }
+}
