@@ -68,6 +68,7 @@ OpenSSL 4.1 has about 60 CLI subcommands, more than 100 algorithms, and seven pr
 
 - `oxi-ssl` accepts the subcommands and flags `openssl(1)` accepts for the tier 1 algorithms and writes the same output.
 - Verified by replaying CLI cases recorded from the oracle (`rust/app-cases/`, replayed with `rust-anything app replay`) and by round-trips: oxi-ssl writes, the oracle reads, and the reverse.
+- `scripts/cli-cases.sh` records the cases from 4.1.1, one per command line in `rust/app-cases/cases.jsonl`. Replay them from the repository root with `cargo build --release -p oxi-ssl-cli`, then `rust-anything app replay . --build "$PWD/target/release/oxi-ssl"`; every case must pass. `rust/app-cases/README.md` says what the corpus leaves out and why.
 
 ## How a unit is verified
 
