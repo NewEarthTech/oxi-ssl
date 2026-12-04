@@ -16,6 +16,8 @@
 //! cofactor, so a small-order part in R or in the public key does not change
 //! the verdict.
 
+use alloc::boxed::Box;
+
 use oxi_ssl_hash::{Shake256, Xof, XofReader};
 use oxi_ssl_rand::Rng;
 use subtle::ConstantTimeEq;
@@ -67,7 +69,9 @@ fn challenge(dom: Dom<'_>, r: &[u8], a: &[u8; 57], msg: &[u8]) -> Scalar {
     hash.update(r);
     hash.update(a);
     hash.update(msg);
-    Scalar::from_bytes_mod_order_wide(&finalize_114(hash))
+    let mut k = Scalar::ZERO;
+    k.assign_bytes_mod_order_wide(&finalize_114(hash));
+    k
 }
 
 /// PH(M) of Ed448ph: SHAKE256(M, 64).
@@ -79,43 +83,50 @@ fn prehash(msg: &[u8]) -> [u8; 64] {
     out
 }
 
-/// An Ed448 signing key: the 57-byte seed of RFC 8032, with the secret
-/// scalar, the nonce prefix, and the public key derived from it once.
-pub struct SigningKey {
+/// The secret half of a signing key: the seed, the secret scalar s, and the
+/// nonce prefix. It lives in one heap allocation, so moving a key copies a
+/// pointer, and it is zeroized on drop.
+struct Secret {
     seed: [u8; 57],
     scalar: Scalar,
     prefix: [u8; 57],
+}
+
+impl Secret {
+    /// An allocation for a key, zeroed, to derive the key into.
+    fn boxed() -> Box<Self> {
+        Box::new(Self {
+            seed: [0; 57],
+            scalar: Scalar::ZERO,
+            prefix: [0; 57],
+        })
+    }
+}
+
+impl Drop for Secret {
+    fn drop(&mut self) {
+        self.seed.zeroize();
+        self.prefix.zeroize();
+    }
+}
+
+/// An Ed448 signing key: the 57-byte seed of RFC 8032, with the secret
+/// scalar, the nonce prefix, and the public key derived from it once.
+///
+/// The seed, the scalar, and the prefix live in one heap allocation, which
+/// is zeroized when the key drops; moving the key copies a pointer, not the
+/// secrets.
+pub struct SigningKey {
+    secret: Box<Secret>,
     verifying_key: VerifyingKey,
 }
 
 impl SigningKey {
     /// The signing key with the 57-byte `seed`.
     pub fn from_seed(seed: &[u8; 57]) -> Self {
-        let mut hash = Shake256::default();
-        hash.update(seed);
-        let mut h = finalize_114(hash);
-        let (low, high) = h.split_at_mut(57);
-        // Clamping clears the low two bits, sets bit 447, and clears the
-        // 57th byte, which leaves a 56-byte integer.
-        low[0] &= 252;
-        low[55] |= 128;
-        let mut clamped = [0u8; 56];
-        clamped.copy_from_slice(&low[..56]);
-        let mut prefix = [0u8; 57];
-        prefix.copy_from_slice(high);
-        h.zeroize();
-        let scalar = Scalar::from_bytes_mod_order(&clamped);
-        clamped.zeroize();
-        let point = BASE.mul(&scalar);
-        Self {
-            seed: *seed,
-            scalar,
-            prefix,
-            verifying_key: VerifyingKey {
-                bytes: point.encode(),
-                point,
-            },
-        }
+        let mut secret = Secret::boxed();
+        secret.seed = *seed;
+        Self::expand(secret)
     }
 
     /// A signing key with a 57-byte seed drawn from `rng`.
@@ -124,21 +135,51 @@ impl SigningKey {
     ///
     /// Returns [`Error::Random`] when `rng` fails.
     pub fn generate(rng: &mut impl Rng) -> Result<Self, Error> {
-        let mut seed = [0u8; 57];
-        let filled = rng.fill_bytes(&mut seed).map_err(Error::Random);
-        let key = filled.map(|()| Self::from_seed(&seed));
-        seed.zeroize();
-        key
+        let mut secret = Secret::boxed();
+        rng.fill_bytes(&mut secret.seed).map_err(Error::Random)?;
+        Ok(Self::expand(secret))
+    }
+
+    /// Derives the scalar and the prefix from the seed in `secret`, in
+    /// place (RFC 8032, section 5.2.5), and the public key from the scalar.
+    /// SHAKE256 writes the prefix straight into `secret`, the clamped low
+    /// half of its output is zeroized, and the stack the derivation used is
+    /// zeroed.
+    fn expand(mut secret: Box<Secret>) -> Self {
+        crate::curve448::wiping_stack(move || {
+            let mut hash = Shake256::default();
+            hash.update(&secret.seed);
+            let mut reader = hash.finalize_xof();
+            // Clamping clears the low two bits, sets bit 447, and clears the
+            // 57th byte, which leaves a 56-byte integer: the 57th byte is read
+            // past and dropped.
+            let mut clamped = [0u8; 56];
+            reader.read(&mut clamped);
+            reader.read(&mut [0u8; 1]);
+            reader.read(&mut secret.prefix);
+            clamped[0] &= 252;
+            clamped[55] |= 128;
+            secret.scalar.assign_bytes_mod_order(&clamped);
+            clamped.zeroize();
+            let public = BASE.mul(&secret.scalar);
+            Self {
+                secret,
+                verifying_key: VerifyingKey {
+                    bytes: public.encode(),
+                    point: public.to_point(),
+                },
+            }
+        })
     }
 
     /// The 57-byte seed.
     pub fn seed(&self) -> &[u8; 57] {
-        &self.seed
+        &self.secret.seed
     }
 
     /// The public key.
     pub fn verifying_key(&self) -> VerifyingKey {
-        self.verifying_key
+        self.verifying_key.clone()
     }
 
     /// The Ed448 signature of `msg` with the empty context.
@@ -175,30 +216,27 @@ impl SigningKey {
         Ok(self.sign_with(dom, &prehash(msg)))
     }
 
-    /// RFC 8032, section 5.2.6.
+    /// RFC 8032, section 5.2.6. The nonce r lives in a [`Scalar`], which
+    /// zeroizes on drop, the hash it comes from is zeroized, and the stack
+    /// signing used is zeroed.
     fn sign_with(&self, dom: Dom<'_>, msg: &[u8]) -> [u8; 114] {
-        let mut hash = hasher(dom);
-        hash.update(&self.prefix);
-        hash.update(msg);
-        let mut digest = finalize_114(hash);
-        let mut r = Scalar::from_bytes_mod_order_wide(&digest);
-        digest.zeroize();
-        let r_bytes = BASE.mul(&r).encode();
-        let k = challenge(dom, &r_bytes, &self.verifying_key.bytes, msg);
-        let s = k.mul_add(&self.scalar, &r);
-        r.zeroize();
-        let mut signature = [0u8; 114];
-        signature[..57].copy_from_slice(&r_bytes);
-        signature[57..113].copy_from_slice(&s.to_bytes());
-        signature
-    }
-}
-
-impl Drop for SigningKey {
-    fn drop(&mut self) {
-        self.seed.zeroize();
-        self.scalar.zeroize();
-        self.prefix.zeroize();
+        crate::curve448::wiping_stack(|| {
+            let mut hash = hasher(dom);
+            hash.update(&self.secret.prefix);
+            hash.update(msg);
+            let mut digest = [0u8; 114];
+            hash.finalize_xof().read(&mut digest);
+            let mut r = Scalar::ZERO;
+            r.assign_bytes_mod_order_wide(&digest);
+            digest.zeroize();
+            let r_bytes = BASE.mul(&r).encode();
+            let k = challenge(dom, &r_bytes, &self.verifying_key.bytes, msg);
+            let s = k.mul_add(&self.secret.scalar, &r);
+            let mut signature = [0u8; 114];
+            signature[..57].copy_from_slice(&r_bytes);
+            signature[57..113].copy_from_slice(&s.to_bytes());
+            signature
+        })
     }
 }
 
@@ -213,7 +251,7 @@ impl core::fmt::Debug for SigningKey {
 }
 
 /// An Ed448 public key: its 57-byte encoding and the point it decodes to.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub struct VerifyingKey {
     bytes: [u8; 57],
     point: Point,
@@ -363,5 +401,20 @@ impl core::error::Error for Error {
             Self::Random(err) => Some(err),
             Self::InvalidPublicKey | Self::InvalidSignature | Self::InvalidContext => None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{SigningKey, VerifyingKey};
+
+    /// The secrets stay behind one pointer, so moving a key copies none of
+    /// them.
+    #[test]
+    fn moving_a_key_copies_a_pointer_to_the_secrets() {
+        assert_eq!(
+            size_of::<SigningKey>(),
+            size_of::<usize>() + size_of::<VerifyingKey>()
+        );
     }
 }

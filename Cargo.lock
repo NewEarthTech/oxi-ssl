@@ -318,6 +318,7 @@ name = "oxi-ssl-cli"
 version = "0.1.0"
 dependencies = [
  "oxi-ssl",
+ "zeroize",
 ]
 
 [[package]]

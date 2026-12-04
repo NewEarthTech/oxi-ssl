@@ -1,0 +1,352 @@
+//! Differential tests of the `oxi-ssl dgst` command against the `openssl`
+//! oracles.
+//!
+//! Both binaries digest the same 1,001 pseudo-random files, one of each
+//! length from 0 to 1,000 bytes, in one run per digest and option set, and
+//! their stdout and exit codes must match byte for byte. The runs cover every
+//! digest each oracle lists, SHAKE at several output lengths, HMAC through
+//! `-hmac` and `-mac HMAC`, the output formats, the default digest, and the
+//! digest commands such as `oxi-ssl sha2-256`.
+//!
+//! `CARGO_BIN_EXE_oxi-ssl` exists only for tests of the package that owns
+//! the binary, so this test builds `oxi-ssl` with the cargo that built the
+//! test, in the profile the test runs in, and runs it from the same target
+//! folder.
+
+#![forbid(unsafe_code)]
+
+use std::ffi::OsStr;
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+use std::sync::OnceLock;
+
+use oxi_ssl::hash::Algorithm;
+use oxi_ssl_conformance::{Oracle, to_hex};
+
+/// Every file length from 0 to this one is digested.
+const LONGEST: usize = 1000;
+/// SHAKE output lengths: shorter than a lane, the two security strengths
+/// doubled, one past each rate, and several squeezes long.
+const XOF_LENGTHS: [usize; 6] = [1, 32, 64, 137, 169, 500];
+/// Seeds keys apart from file bodies of the same length.
+const KEY_SEED: u64 = 1 << 32;
+
+/// Deterministic bytes from SplitMix64 seeded with `seed`.
+fn pseudo_random_bytes(seed: u64, len: usize) -> Vec<u8> {
+    let mut state = seed;
+    let mut bytes = Vec::with_capacity(len + 8);
+    while bytes.len() < len {
+        state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut z = state;
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        bytes.extend((z ^ (z >> 31)).to_le_bytes());
+    }
+    bytes.truncate(len);
+    bytes
+}
+
+/// The `oxi-ssl` binary, built on first use.
+fn oxi_ssl() -> &'static Path {
+    static BINARY: OnceLock<PathBuf> = OnceLock::new();
+    BINARY.get_or_init(|| {
+        let target = Path::new(env!("CARGO_TARGET_TMPDIR"))
+            .parent()
+            .unwrap_or_else(|| panic!("{}: no target folder", env!("CARGO_TARGET_TMPDIR")));
+        // The test runs from somewhere under the folder of its profile, as
+        // <target>/debug/deps/ or <target>/debug/build/, by cargo version.
+        let exe = std::env::current_exe().unwrap_or_else(|err| panic!("current_exe: {err}"));
+        let dir = exe
+            .ancestors()
+            .find(|dir| dir.parent() == Some(target))
+            .unwrap_or_else(|| panic!("{} is not under {}", exe.display(), target.display()));
+        // `cargo test` builds with the test profile into `debug`.
+        let profile = match dir.file_name().and_then(OsStr::to_str) {
+            Some("debug") | None => "test",
+            Some(other) => other,
+        };
+        let status = Command::new(env!("CARGO"))
+            .args(["build", "--quiet", "--profile", profile])
+            .args(["-p", "oxi-ssl-cli", "--bin", "oxi-ssl"])
+            .status()
+            .unwrap_or_else(|err| panic!("cargo build: {err}"));
+        assert!(status.success(), "cargo build -p oxi-ssl-cli failed");
+        let binary = dir.join(format!("oxi-ssl{}", std::env::consts::EXE_SUFFIX));
+        assert!(binary.is_file(), "{} was not built", binary.display());
+        binary
+    })
+}
+
+/// The test files, in a folder of their own, named by their length.
+struct Files {
+    dir: PathBuf,
+    names: Vec<String>,
+    longest: Vec<u8>,
+}
+
+fn files() -> &'static Files {
+    static FILES: OnceLock<Files> = OnceLock::new();
+    FILES.get_or_init(|| {
+        let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("cli_dgst");
+        fs::create_dir_all(&dir).unwrap_or_else(|err| panic!("{}: {err}", dir.display()));
+        let mut names = Vec::new();
+        let mut longest = Vec::new();
+        for len in 0..=LONGEST {
+            let name = len.to_string();
+            let body = pseudo_random_bytes(len as u64, len);
+            let path = dir.join(&name);
+            fs::write(&path, &body).unwrap_or_else(|err| panic!("{}: {err}", path.display()));
+            names.push(name);
+            longest = body;
+        }
+        Files {
+            dir,
+            names,
+            longest,
+        }
+    })
+}
+
+/// Runs `binary` in the files folder with `args`, then `stdin` on its
+/// standard input.
+fn run(binary: &Path, args: &[String], stdin: &[u8]) -> Output {
+    let mut child = Command::new(binary)
+        .current_dir(&files().dir)
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap_or_else(|err| panic!("{}: {err}", binary.display()));
+    if let Some(mut input) = child.stdin.take() {
+        input
+            .write_all(stdin)
+            .unwrap_or_else(|err| panic!("{}: stdin: {err}", binary.display()));
+    }
+    child
+        .wait_with_output()
+        .unwrap_or_else(|err| panic!("{}: {err}", binary.display()))
+}
+
+/// Runs `args` through the oracle and through oxi-ssl, over every file, or
+/// over stdin with `stdin`, and asserts that the exit codes and stdout
+/// match. Returns how many inputs it compared.
+fn compare(oracle: &Oracle, args: &[String], stdin: Option<&[u8]>) -> usize {
+    let mut full = args.to_vec();
+    if stdin.is_none() {
+        full.extend(files().names.iter().cloned());
+    }
+    let input = stdin.unwrap_or_default();
+    let theirs = run(&oracle.path, &full, input);
+    let ours = run(oxi_ssl(), &full, input);
+    assert_eq!(
+        (ours.status.code(), theirs.status.success()),
+        (theirs.status.code(), true),
+        "{}: {args:?}: exit codes; oracle stderr: {}",
+        oracle.version,
+        String::from_utf8_lossy(&theirs.stderr)
+    );
+    if ours.stdout != theirs.stdout {
+        let line = ours
+            .stdout
+            .split(|&b| b == b'\n')
+            .zip(theirs.stdout.split(|&b| b == b'\n'))
+            .position(|(a, b)| a != b);
+        panic!(
+            "{}: {args:?}: stdout differs at line {line:?}: ours {} bytes, theirs {} bytes\nours:   {}\ntheirs: {}",
+            oracle.version,
+            ours.stdout.len(),
+            theirs.stdout.len(),
+            to_hex(ours.stdout.get(..64).unwrap_or(&ours.stdout)),
+            to_hex(theirs.stdout.get(..64).unwrap_or(&theirs.stdout)),
+        );
+    }
+    if stdin.is_some() {
+        1
+    } else {
+        files().names.len()
+    }
+}
+
+/// The algorithms `openssl list -digest-algorithms` names in its
+/// `Provided:` section.
+fn listed(oracle: &Oracle) -> Vec<Algorithm> {
+    let output = oracle
+        .command()
+        .args(["list", "-digest-algorithms"])
+        .output()
+        .unwrap_or_else(|err| panic!("{}: {err}", oracle.path.display()));
+    let text = String::from_utf8_lossy(&output.stdout);
+    let provided = text.find("Provided:").map_or(&*text, |at| &text[at..]);
+    let mut algorithms = Vec::new();
+    for token in provided.split(|c: char| c.is_whitespace() || matches!(c, '{' | '}' | ',')) {
+        if let Some(algorithm) = Algorithm::from_name(token)
+            && !algorithms.contains(&algorithm)
+        {
+            algorithms.push(algorithm);
+        }
+    }
+    algorithms
+}
+
+/// Runs `check` against every oracle for each algorithm `wanted` picks that
+/// the oracle lists, skipping the others on stderr. Each oracle must make
+/// at least one comparison.
+fn for_each_listed(
+    test: &str,
+    wanted: impl Fn(Algorithm) -> bool,
+    check: impl Fn(&Oracle, Algorithm) -> usize,
+) {
+    let oracles = oxi_ssl_conformance::oracles();
+    if oracles.is_empty() {
+        eprintln!("SKIP: {test}: no `openssl` oracle; set OXI_SSL_ORACLES or put openssl on PATH");
+        return;
+    }
+    for oracle in &oracles {
+        let listed = listed(oracle);
+        let mut compared = 0;
+        for &algorithm in Algorithm::ALL.iter().filter(|&&a| wanted(a)) {
+            if listed.contains(&algorithm) {
+                compared += check(oracle, algorithm);
+            } else {
+                eprintln!(
+                    "SKIP: {test}: {} does not list {}",
+                    oracle.version,
+                    algorithm.name()
+                );
+            }
+        }
+        println!("{test}: {}: {compared} comparisons", oracle.version);
+        assert!(compared > 0, "{test}: {} compared nothing", oracle.version);
+    }
+}
+
+fn args(list: &[&str]) -> Vec<String> {
+    list.iter().map(|arg| (*arg).to_string()).collect()
+}
+
+/// The option that names `algorithm`, such as `-sha2-256`.
+fn option(algorithm: Algorithm) -> String {
+    format!("-{}", algorithm.name().to_ascii_lowercase())
+}
+
+/// A key of printable ASCII, which fits on a command line.
+fn printable_key(len: usize) -> String {
+    pseudo_random_bytes(KEY_SEED + len as u64, len)
+        .into_iter()
+        .map(|byte| char::from(b'!' + byte % 94))
+        .collect()
+}
+
+#[test]
+fn every_digest_matches_on_files_and_stdin() {
+    for_each_listed(
+        "dgst",
+        |algorithm| !algorithm.is_xof(),
+        |oracle, algorithm| {
+            let digest = ["dgst".to_string(), option(algorithm)];
+            compare(oracle, &digest, None) + compare(oracle, &digest, Some(&files().longest))
+        },
+    );
+}
+
+#[test]
+fn shake_matches_at_several_output_lengths() {
+    for_each_listed("dgst shake", Algorithm::is_xof, |oracle, algorithm| {
+        XOF_LENGTHS
+            .into_iter()
+            .map(|len| {
+                let shake = [
+                    "dgst".to_string(),
+                    option(algorithm),
+                    "-xoflen".to_string(),
+                    len.to_string(),
+                ];
+                compare(oracle, &shake, None)
+            })
+            .sum()
+    });
+}
+
+/// Keys shorter than, as long as, and longer than the block, through
+/// `-hmac` and through `-mac HMAC -macopt hexkey:`.
+#[test]
+fn hmac_matches_for_keys_around_the_block() {
+    for_each_listed(
+        "dgst hmac",
+        |algorithm| !algorithm.is_xof(),
+        |oracle, algorithm| {
+            let block = algorithm.block_len();
+            [1, block - 1, block, block + 1, 2 * block + 5]
+                .into_iter()
+                .map(|key_len| {
+                    let key = printable_key(key_len);
+                    let hmac = [
+                        "dgst".to_string(),
+                        option(algorithm),
+                        "-hmac".to_string(),
+                        key,
+                    ];
+                    let hexkey = format!(
+                        "hexkey:{}",
+                        to_hex(&pseudo_random_bytes(KEY_SEED + key_len as u64, key_len))
+                    );
+                    let mac = [
+                        "dgst".to_string(),
+                        option(algorithm),
+                        "-mac".to_string(),
+                        "HMAC".to_string(),
+                        "-macopt".to_string(),
+                        hexkey,
+                    ];
+                    compare(oracle, &hmac, None) + compare(oracle, &mac, None)
+                })
+                .sum()
+        },
+    );
+}
+
+#[test]
+fn output_formats_match() {
+    for_each_listed(
+        "dgst formats",
+        |algorithm| matches!(algorithm, Algorithm::Sha256 | Algorithm::Shake128),
+        |oracle, algorithm| {
+            let mut base = vec!["dgst".to_string(), option(algorithm)];
+            if algorithm.is_xof() {
+                base.extend(args(&["-xoflen", "20"]));
+            } else {
+                base.extend(args(&["-hmac", "key"]));
+            }
+            [&["-c"][..], &["-r"], &["-binary"], &["-c", "-r", "-hex"]]
+                .into_iter()
+                .map(|format| {
+                    let mut run = base.clone();
+                    run.extend(args(format));
+                    compare(oracle, &run, None) + compare(oracle, &run, Some(b"abc"))
+                })
+                .sum()
+        },
+    );
+}
+
+#[test]
+fn default_digest_and_digest_commands_match() {
+    for_each_listed(
+        "digest commands",
+        |algorithm| !algorithm.is_xof(),
+        |oracle, algorithm| {
+            let command = [algorithm.name().to_ascii_lowercase()];
+            let default = args(&["dgst"]);
+            let fingerprint = args(&["dgst", "-fips-fingerprint"]);
+            let defaults = if algorithm == Algorithm::Sha256 {
+                compare(oracle, &default, None) + compare(oracle, &fingerprint, None)
+            } else {
+                0
+            };
+            compare(oracle, &command, None) + defaults
+        },
+    );
+}

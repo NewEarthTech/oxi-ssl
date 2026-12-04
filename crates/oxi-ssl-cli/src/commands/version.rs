@@ -4,25 +4,21 @@
 //! the OpenSSL line it targets instead of claiming to be OpenSSL.
 
 use crate::Io;
-use crate::opts::{Entry, Opt, Spec, Value};
+use crate::opts::{Entry, Spec};
 
 const SPEC: Spec = Spec {
     command: "version",
     usage: "[options]",
     entries: &[
         Entry::Section("General options"),
-        Entry::Opt(Opt {
-            name: "help",
-            value: Value::None,
-            help: "Display this summary",
-        }),
+        Entry::flag("help", "Display this summary"),
     ],
 };
 
 /// Runs the command.
 pub fn run(args: &[String], io: &mut Io<'_>) -> u8 {
     if let Err(error) = SPEC.parse(args) {
-        return super::usage_error(&SPEC, &error, io);
+        return super::usage_error(SPEC.command, &SPEC, &error, io);
     }
     match writeln!(io.stdout, "oxi-ssl {}", oxi_ssl::VERSION) {
         Ok(()) => 0,

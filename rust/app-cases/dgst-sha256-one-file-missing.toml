@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["dgst", "-sha256", "abc.txt", "missing.txt", "msg.txt"]
+status.code = 1
+fs.sandbox = true
+fs.base = "dgst-sha256-one-file-missing.in"

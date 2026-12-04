@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["dgst", "-sha512-224", "-sha512-224"]
+status.code = 1
+fs.sandbox = true

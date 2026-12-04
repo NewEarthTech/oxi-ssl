@@ -2,11 +2,11 @@
 //!
 //! An element is eight 56-bit limbs, least significant first. Every operation
 //! returns limbs below 2^56 + 8, which keeps every sum of products in `mul`
-//! below 2^128. The value an element holds may be at or above p until `to_bytes`
-//! reduces it.
+//! below 2^128. The value an element holds may be at or above p until
+//! `write_bytes` reduces it.
 
 use subtle::{Choice, ConditionallySelectable, ConstantTimeEq};
-use zeroize::Zeroize;
+use zeroize::{Zeroize, Zeroizing};
 
 const MASK: u64 = (1 << 56) - 1;
 
@@ -25,7 +25,9 @@ const TWO_P: [u64; 8] = [
     2 * MASK,
 ];
 
-#[derive(Clone, Copy, Debug)]
+/// A field element. It is not `Copy`: on secret paths the elements live in
+/// state that zeroizes on drop, and a copy is spelled `clone`.
+#[derive(Clone)]
 pub(crate) struct Fe([u64; 8]);
 
 impl Fe {
@@ -44,46 +46,55 @@ impl Fe {
         Self(limbs)
     }
 
-    /// The canonical 56-byte encoding of the value modulo p.
-    pub(crate) fn to_bytes(self) -> [u8; 56] {
-        let limbs = self.reduce().0;
-        let mut out = [0u8; 56];
-        for (chunk, limb) in out.as_chunks_mut::<7>().0.iter_mut().zip(limbs) {
+    /// Writes the canonical 56-byte encoding of the value modulo p to `out`.
+    /// The reduced copy it works on is zeroized before it returns, so no
+    /// copy of a secret is left behind.
+    pub(crate) fn write_bytes(&self, out: &mut [u8; 56]) {
+        let mut reduced = self.clone();
+        reduced.reduce();
+        for (chunk, limb) in out.as_chunks_mut::<7>().0.iter_mut().zip(&reduced.0) {
             chunk.copy_from_slice(&limb.to_le_bytes()[..7]);
         }
+        reduced.zeroize();
+    }
+
+    /// The canonical 56-byte encoding of a public value.
+    pub(crate) fn to_bytes(&self) -> [u8; 56] {
+        let mut out = [0u8; 56];
+        self.write_bytes(&mut out);
         out
     }
 
-    /// The value fully reduced into [0, p), with every limb below 2^56.
-    fn reduce(self) -> Self {
-        let h = carry(self.0);
-        // h < 2p, so h - p is in [-p, p). Subtract p, then add it back when
-        // the result went negative.
-        let mut s = [0u64; 8];
+    /// Reduces the value fully into [0, p), with every limb below 2^56.
+    fn reduce(&mut self) {
+        carry(&mut self.0);
+        // The value is below 2p now, so subtracting p leaves it in [-p, p).
+        // Subtract p, then add it back when the result went negative.
         let mut borrow = 0i64;
-        for (out, (limb, p)) in s.iter_mut().zip(h.iter().zip(P)) {
+        for (limb, p) in self.0.iter_mut().zip(P) {
             let v = *limb as i64 - p as i64 + borrow;
-            *out = (v as u64) & MASK;
+            *limb = (v as u64) & MASK;
             borrow = v >> 56;
         }
-        let negative = borrow as u64;
+        let negative = Choice::from((borrow & 1) as u8);
         let mut c = 0u64;
-        for (out, p) in s.iter_mut().zip(P) {
-            let v = *out + (p & negative) + c;
-            *out = v & MASK;
+        for (limb, p) in self.0.iter_mut().zip(P) {
+            let v = *limb + u64::conditional_select(&0, &p, negative) + c;
+            *limb = v & MASK;
             c = v >> 56;
         }
-        Self(s)
     }
 
     pub(crate) fn add(&self, rhs: &Self) -> Self {
-        Self(carry(core::array::from_fn(|i| self.0[i] + rhs.0[i])))
+        let mut sum = Self(core::array::from_fn(|i| self.0[i] + rhs.0[i]));
+        carry(&mut sum.0);
+        sum
     }
 
     pub(crate) fn sub(&self, rhs: &Self) -> Self {
-        Self(carry(core::array::from_fn(|i| {
-            self.0[i] + TWO_P[i] - rhs.0[i]
-        })))
+        let mut difference = Self(core::array::from_fn(|i| self.0[i] + TWO_P[i] - rhs.0[i]));
+        carry(&mut difference.0);
+        difference
     }
 
     pub(crate) fn neg(&self) -> Self {
@@ -117,7 +128,7 @@ impl Fe {
 
     /// Squares `k` times.
     pub(crate) fn pow2k(&self, k: u32) -> Self {
-        let mut x = *self;
+        let mut x = self.clone();
         for _ in 0..k {
             x = x.square();
         }
@@ -133,33 +144,34 @@ impl Fe {
         Self(fold_and_carry(c))
     }
 
-    /// self^(2^222 - 1).
+    /// self^(2^222 - 1). xn is self^(2^n - 1); each is zeroized on drop,
+    /// since a power of a secret is as secret as it is.
     fn pow_2_222_minus_1(&self) -> Self {
-        let x1 = *self;
-        let x2 = x1.square().mul(&x1);
-        let x3 = x2.square().mul(&x1);
-        let x6 = x3.pow2k(3).mul(&x3);
-        let x12 = x6.pow2k(6).mul(&x6);
-        let x24 = x12.pow2k(12).mul(&x12);
-        let x30 = x24.pow2k(6).mul(&x6);
-        let x48 = x24.pow2k(24).mul(&x24);
-        let x96 = x48.pow2k(48).mul(&x48);
-        let x192 = x96.pow2k(96).mul(&x96);
+        let x2 = Zeroizing::new(self.square().mul(self));
+        let x3 = Zeroizing::new(x2.square().mul(self));
+        let x6 = Zeroizing::new(x3.pow2k(3).mul(&x3));
+        let x12 = Zeroizing::new(x6.pow2k(6).mul(&x6));
+        let x24 = Zeroizing::new(x12.pow2k(12).mul(&x12));
+        let x30 = Zeroizing::new(x24.pow2k(6).mul(&x6));
+        let x48 = Zeroizing::new(x24.pow2k(24).mul(&x24));
+        let x96 = Zeroizing::new(x48.pow2k(48).mul(&x48));
+        let x192 = Zeroizing::new(x96.pow2k(96).mul(&x96));
         x192.pow2k(30).mul(&x30)
     }
 
     /// self^((p - 3) / 4) = self^(2^446 - 2^222 - 1).
     pub(crate) fn pow_p34(&self) -> Self {
         // 2^446 - 2^222 - 1 = (2^223 - 1) 2^223 + (2^222 - 1).
-        let x222 = self.pow_2_222_minus_1();
-        let x223 = x222.square().mul(self);
+        let x222 = Zeroizing::new(self.pow_2_222_minus_1());
+        let x223 = Zeroizing::new(x222.square().mul(self));
         x223.pow2k(223).mul(&x222)
     }
 
     /// The multiplicative inverse, self^(p - 2); zero maps to zero.
     pub(crate) fn invert(&self) -> Self {
         // p - 2 = 4 (p - 3) / 4 + 1.
-        self.pow_p34().pow2k(2).mul(self)
+        let x = Zeroizing::new(self.pow_p34());
+        x.pow2k(2).mul(self)
     }
 
     /// Whether the canonical value is odd, the sign RFC 8032 encodes.
@@ -172,11 +184,19 @@ impl Fe {
     }
 }
 
-impl ConditionallySelectable for Fe {
-    fn conditional_select(a: &Self, b: &Self, choice: Choice) -> Self {
-        Self(core::array::from_fn(|i| {
-            u64::conditional_select(&a.0[i], &b.0[i], choice)
-        }))
+impl Fe {
+    /// Sets self to `other` when `choice` is set, in constant time.
+    pub(crate) fn conditional_assign(&mut self, other: &Self, choice: Choice) {
+        for (a, b) in self.0.iter_mut().zip(&other.0) {
+            a.conditional_assign(b, choice);
+        }
+    }
+
+    /// Swaps `a` and `b` when `choice` is set, in constant time.
+    pub(crate) fn conditional_swap(a: &mut Self, b: &mut Self, choice: Choice) {
+        for (x, y) in a.0.iter_mut().zip(&mut b.0) {
+            u64::conditional_swap(x, y, choice);
+        }
     }
 }
 
@@ -193,8 +213,8 @@ impl ConstantTimeEq for Fe {
 }
 
 /// Brings limbs below 2^58 down to limbs below 2^56, except limbs 0 and 4,
-/// which stay below 2^56 + 8, without changing the value modulo p.
-fn carry(mut l: [u64; 8]) -> [u64; 8] {
+/// which stay below 2^56 + 8, in place, without changing the value modulo p.
+fn carry(l: &mut [u64; 8]) {
     for i in 0..7 {
         l[i + 1] += l[i] >> 56;
         l[i] &= MASK;
@@ -204,7 +224,6 @@ fn carry(mut l: [u64; 8]) -> [u64; 8] {
     l[7] &= MASK;
     l[0] += top;
     l[4] += top;
-    l
 }
 
 /// Reduces a 15-limb product, each limb below 2^118, to limbs of at most 2^56.

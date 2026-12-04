@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["rand", "-out", "r.bin"]
+status.code = 0
+fs.sandbox = true
