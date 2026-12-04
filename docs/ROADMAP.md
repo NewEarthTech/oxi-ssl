@@ -94,6 +94,6 @@ A session claims a unit here before it starts and marks the unit done with its v
 | M6 big integers and RSA signatures | `pqc-slice-rsa` | in progress |
 | M6 AES-GCM, ChaCha20-Poly1305, CBC, CTR, HKDF, PBKDF2 | `pqc-slice-aead` | merged: RFC 8439, ACVP AES-GCM, CBC, and CTR, Wycheproof AES-GCM, ChaCha20-Poly1305, and HKDF, RFC 5869, 6070, and 7914; CBC, CTR, HKDF, and PBKDF2 byte-equal to `openssl enc` and `openssl kdf` on both oracles, failures included; independent review pending |
 | M3 PKCS#8 and SPKI, part 1 | `pqc-slice-pkcs8` | in progress |
-| M2 ML-KEM | `pqc-slice-ml-kem` | in progress |
-| M2 ML-DSA | `pqc-slice-ml-dsa` | in progress |
-| M2 SLH-DSA | `pqc-slice-slh-dsa` | in progress |
+| M2 ML-KEM | `pqc-slice-ml-kem` | merged: ACVP (201 records), Wycheproof (171), and C2SP CCTV; keys, ciphertexts, and shared secrets agree with both oracles in both directions, implicit rejection included; independent review pending |
+| M2 ML-DSA | `pqc-slice-ml-dsa` | merged: ACVP (231 records), Wycheproof (557), and C2SP CCTV; keys and deterministic, context, raw-message, and external-mu signatures byte-equal to both oracles, and each side verifies the other's hedged signatures; independent review pending, and its secret-derived masks move to `subtle` in the fix round |
+| M2 SLH-DSA | `pqc-slice-slh-dsa` | merged: all 12 parameter sets; ACVP key generation, signing, and verification; keys and deterministic, hedged, raw-message, and pre-hash signatures byte-equal to both oracles; independent review pending |
