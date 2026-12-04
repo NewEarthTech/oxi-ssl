@@ -68,6 +68,7 @@ OpenSSL 4.1 has about 60 CLI subcommands, more than 100 algorithms, and seven pr
 
 - `oxi-ssl` accepts the subcommands and flags `openssl(1)` accepts for the tier 1 algorithms and writes the same output.
 - Verified by replaying CLI cases recorded from the oracle (`rust/app-cases/`, replayed with `rust-anything app replay`) and by round-trips: oxi-ssl writes, the oracle reads, and the reverse.
+- `scripts/cli-cases.sh` records the cases from 4.1.1, one per command line in `rust/app-cases/cases.jsonl`. Replay them from the repository root with `cargo build --release -p oxi-ssl-cli`, then `rust-anything app replay . --build "$PWD/target/release/oxi-ssl"`; every case must pass. `rust/app-cases/README.md` says what the corpus leaves out and why.
 
 ## How a unit is verified
 
@@ -89,6 +90,7 @@ A session claims a unit here before it starts and marks the unit done with its v
 | M3 DER and PEM | `pqc-slice-der-pem` | merged: 17 of 17 oracle fixtures byte-equal on both oracles, 56 PEM leniency cases; independent review pending |
 | M4 AES and CTR-DRBG | `pqc-slice-aes-drbg`, `pqc-slice-aes-fix` | done: FIPS 197, ACVP AES-ECB and CTR-DRBG, NIST CAVP CTR_DRBG (480 records through `CtrDrbg::new`), 592 blocks per oracle; reviewed on two models, all 10 findings fixed with a test that kills each mutation |
 | M5 option parser, `help`, `version` | `pqc-slice` | done |
+| M5 `dgst`, `rand`, `list`, and the CLI corpus | `pqc-slice-cli` | merged: all 299 recorded OpenSSL 4.1.1 command lines replay (`rust/app-cases/`); `dgst` output byte-equal to both oracles over 154,173 comparisons each, HMAC included; independent review pending |
 | M6 X25519, X448, Ed25519, Ed448 | `pqc-slice-curves` | merged: RFC 7748 and 8032, Wycheproof, ACVP XECDH and EDDSA, ed25519-speccheck, and crafted edge cases; every acceptance rule and every deterministic signature agrees with both oracles; independent review pending |
 | M6 ECDH and ECDSA over P-256, P-384, P-521 | `pqc-slice-nist-ec` | merged: ACVP, CAVP, RFC 6979, and Wycheproof vectors; ECDH, ECDSA, and RFC 6979 agree with both oracles; reviewed on two models; the fix round (`pqc-slice-ec-fix`) closed all 7 findings, each with a test shown to catch its mutation, and a P-256 stack probe finds no copy of d, k, k⁻¹, or the shared secret after signing or key agreement |
 | M6 big integers and RSA signatures | `pqc-slice-rsa` | merged: constant-time Montgomery arithmetic and FIPS 186-5 key generation; ACVP keyGen, sigGen, sigVer, and signature primitive, and 12 Wycheproof files; PKCS#1 v1.5 signatures byte-equal to both oracles, PSS verified both ways under every salt setting, generated keys pass `openssl rsa -check`; independent review pending |

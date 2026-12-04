@@ -1,0 +1,24 @@
+{"name": "help", "args": ["help"], "why": "lists algorithms or commands oxi-ssl does not implement"}
+{"name": "help-dgst", "args": ["help", "dgst"], "why": "the option table lists options oxi-ssl does not implement yet"}
+{"name": "help-rand", "args": ["help", "rand"], "why": "the option table lists options oxi-ssl does not implement yet"}
+{"name": "help-list", "args": ["help", "list"], "why": "the option table lists options oxi-ssl does not implement yet"}
+{"name": "help-sha256", "args": ["help", "sha256"], "why": "the option table lists options oxi-ssl does not implement yet"}
+{"name": "no-command", "args": [], "why": "lists algorithms or commands oxi-ssl does not implement"}
+{"name": "dgst-help", "args": ["dgst", "-help"], "why": "the option table lists options oxi-ssl does not implement yet"}
+{"name": "rand-help", "args": ["rand", "-help"], "why": "the option table lists options oxi-ssl does not implement yet"}
+{"name": "list-help", "args": ["list", "-help"], "why": "the option table lists options oxi-ssl does not implement yet"}
+{"name": "dgst-list", "args": ["dgst", "-list"], "why": "lists algorithms or commands oxi-ssl does not implement"}
+{"name": "list-digest-algorithms", "args": ["list", "-digest-algorithms"], "why": "lists algorithms or commands oxi-ssl does not implement"}
+{"name": "list-digest-algorithms-select", "args": ["list", "-digest-algorithms", "-select", "SHA256"], "why": "lists algorithms or commands oxi-ssl does not implement (the Legacy section)"}
+{"name": "list-digest-commands", "args": ["list", "-digest-commands"], "why": "lists algorithms or commands oxi-ssl does not implement"}
+{"name": "list-digest-commands-one-column", "args": ["list", "-1", "-digest-commands"], "why": "lists algorithms or commands oxi-ssl does not implement"}
+{"name": "list-commands", "args": ["list", "-commands"], "why": "lists algorithms or commands oxi-ssl does not implement"}
+{"name": "list-standard-commands", "args": ["list", "-standard-commands"], "why": "lists algorithms or commands oxi-ssl does not implement"}
+{"name": "list-commands-one-column", "args": ["list", "-1", "-commands"], "why": "lists algorithms or commands oxi-ssl does not implement"}
+{"name": "list-options-dgst", "args": ["list", "-options", "dgst"], "why": "the option table lists options oxi-ssl does not implement yet"}
+{"name": "list-options-rand", "args": ["list", "-options", "rand"], "why": "the option table lists options oxi-ssl does not implement yet"}
+{"name": "dgst-md5", "args": ["dgst", "-md5"], "why": "MD5 is not implemented"}
+{"name": "dgst-mac-cmac", "args": ["dgst", "-mac", "CMAC", "-macopt", "cipher:AES-128-CBC", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f"], "why": "CMAC is not implemented"}
+{"name": "dgst-provider-default", "args": ["dgst", "-provider", "default", "-sha256"], "why": "provider options are not implemented"}
+{"name": "rand-provider-default", "args": ["rand", "-provider", "default", "-hex", "4"], "why": "provider options are not implemented"}
+{"name": "dgst-sign", "args": ["dgst", "-sha256", "-sign", "key.pem"], "why": "signing waits for the key work"}

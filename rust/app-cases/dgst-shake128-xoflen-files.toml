@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["dgst", "-shake128", "-xoflen", "32", "empty.bin", "abc.txt", "msg.txt"]
+status.code = 0
+fs.sandbox = true
+fs.base = "dgst-shake128-xoflen-files.in"

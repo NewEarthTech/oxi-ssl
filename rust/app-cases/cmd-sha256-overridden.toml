@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["sha256", "-sha1", "abc.txt"]
+status.code = 0
+fs.sandbox = true
+fs.base = "cmd-sha256-overridden.in"

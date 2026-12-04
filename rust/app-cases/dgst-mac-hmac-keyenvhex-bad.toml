@@ -1,0 +1,6 @@
+bin.name = "openssl"
+args = ["dgst", "-sha256", "-mac", "HMAC", "-macopt", "keyenvhex:HX", "abc.txt"]
+env.add.HX = "zz"
+status.code = 1
+fs.sandbox = true
+fs.base = "dgst-mac-hmac-keyenvhex-bad.in"

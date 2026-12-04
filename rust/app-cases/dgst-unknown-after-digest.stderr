@@ -1,0 +1,3 @@
+dgst: Multiple digest or unknown options: -sha256 and -bogus
+dgst: Use -help for summary.
+[..]

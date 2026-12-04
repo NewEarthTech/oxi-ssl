@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["dgst", "-shake256", "-xoflen", "200", "msg.txt"]
+status.code = 0
+fs.sandbox = true
+fs.base = "dgst-shake256-xoflen-200.in"

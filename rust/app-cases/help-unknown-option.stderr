@@ -1,0 +1,3 @@
+help: Unknown option: -bogus
+help: Use -help for summary.
+[..]

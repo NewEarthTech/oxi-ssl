@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["rand", "-writerand", "nodir/w.bin", "-hex", "4"]
+status.code = 1
+fs.sandbox = true
