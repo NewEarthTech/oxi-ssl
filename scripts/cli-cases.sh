@@ -19,9 +19,11 @@
 #   on both sides, so the line before still compares exactly and oxi-ssl must
 #   print the closing line too. A replay compares the normalized text
 #   exactly; a placeholder is not a wildcard.
-# - rand: a line that is entirely hex or base64 of a length the rand cases ask
-#   for becomes a placeholder. A rand case must ask for a length listed here;
-#   a body of any other length stays literal and fails the replay.
+# - rand: a stream made only of lines that are hex or base64 of a length the
+#   rand cases ask for becomes one placeholder. A rand case must ask for a
+#   length listed here; a body of any other length stays literal and fails
+#   the replay. A PEM block stays literal, since its BEGIN line is no such
+#   line.
 #
 # The key cases read keys/, a folder of keys, ciphertexts, and signatures the
 # oracle makes here from fixed seeds (key_fixtures below), so every recording
@@ -43,7 +45,11 @@ base64_lines=('[A-Za-z0-9+/]{64}' '[A-Za-z0-9+/]{22}==' '[A-Za-z0-9+/]{6}==' '[A
 bodies=()
 for n in "${hex_lengths[@]}"; do bodies+=("[0-9a-f]{$n}"); done
 bodies+=("${base64_lines[@]}")
-rand_regex="(?m)^(?:$(IFS='|'; echo "${bodies[*]}"))\$"
+# A whole stream of such lines, so that the 64-symbol lines of a PEM block,
+# which come after its BEGIN line, stay literal. The stack placeholder may
+# already end it.
+line="(?:$(IFS='|'; echo "${bodies[*]}"))"
+rand_regex="\\A(?:$line\\n)*$line\\n?(?:\\[\\.\\.\\])?\\z"
 stack_regex='(?m)(?:^[0-9A-F]+:error:[^\n]*\n)*(?:\[\.\.\])?\z'
 stack_inner_regex='\n(?:[0-9A-F]+:error:[^\n]*\n)*[a-z]+: Error loading key'
 

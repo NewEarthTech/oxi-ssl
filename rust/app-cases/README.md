@@ -37,7 +37,7 @@ Three normalizers in `rust-anything.json` turn text into `[..]` on both sides, a
 
 - `stack` removes OpenSSL's error-stack lines (`<thread id>:error:<code>:...`), which carry thread ids and OpenSSL's source paths, and ends every stream with `[..]`. oxi-ssl prints no such lines; parity is the exit code, stdout, and the readable stderr lines.
 - `stack-inner` covers the one place the oracle prints its error stack in the middle of a stream: `pkeyutl` prints it between the line that says why a key did not load and its own `pkeyutl: Error loading key`. The stack and that closing line become `[..]` at the end of the line before, on both sides, so oxi-ssl must still print both lines.
-- `rand` replaces each line of `rand` output: lowercase hex of 2, 8, 32, 66, or 2048 digits, and base64 lines of 64 symbols or a padded short line of 4, 8, or 24 symbols. A line of another length does not match and fails the case, but within that set the corpus does not check which length belongs to which count. `crates/oxi-ssl-conformance/tests/cli_rand.rs` checks the exact shape of every count against the oracle.
+- `rand` replaces a stream made only of `rand` output lines with one `[..]`: lowercase hex of 2, 8, 32, 66, or 2048 digits, and base64 lines of 64 symbols or a padded short line of 4, 8, or 24 symbols. A line of another length does not match and fails the case, but the corpus checks neither which length belongs to which count nor how many lines there are. It matches whole streams so that the base64 lines of a PEM block, which follow its `-----BEGIN` line, stay literal. `crates/oxi-ssl-conformance/tests/cli_rand.rs` checks the exact shape of every count against the oracle.
 
 ## Left out
 
