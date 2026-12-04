@@ -6,7 +6,7 @@ Glossary for the oxi-ssl project. Terms only — implementation decisions live i
 
 - **oxi-ssl** — the project and its facade crate: a from-spec, safe-Rust rewrite of OpenSSL.
 - **Parity** — behavioral equivalence with the parity target: same wire behavior, same file formats read and written, same CLI flags and outputs. Explicitly *not* a mirror of OpenSSL's C API; the Rust API is idiomatic.
-- **Parity target** — the exact OpenSSL release line a given oxi-ssl release claims to drop-in replace. Currently OpenSSL 3.5 LTS. Declared per release, decoupled from our own semver (ADR 0002).
+- **Parity target** — the exact OpenSSL release line a given oxi-ssl release claims to drop-in replace. Currently OpenSSL 4.1, the newest release line (ADR 0005). Declared per release, decoupled from our own semver (ADR 0002).
 - **Oracle** — a real `openssl` binary used as the reference implementation in differential tests. `OXI_SSL_ORACLES` lists several (for example the 3.5 LTS and the newest release); the default is `openssl` on PATH. Absent oracle ⇒ differential tests skip, loudly.
 - **Conformance suite** — the `oxi-ssl-conformance` crate: known-answer tests (NIST ACVP and CAVP, Wycheproof, C2SP, RFC vectors, stored as `.kat` text under `vectors/`) plus differential tests against the oracle.
 - **Core crate** — a `no_std + alloc` workspace crate (bignum, asn1, pem, hash, symm, rand, pkey, x509, pkcs) with a default-on `std` feature. Contrast with the std crates (tls, cli).

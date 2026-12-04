@@ -16,14 +16,14 @@ The project is finished when every check below passes on `main`.
 
 ## Scope
 
-The scope is proposed and waits on a decision. OpenSSL 4.1 has about 60 CLI subcommands, more than 100 algorithms, and seven protocol families, so the work is split into tiers.
+OpenSSL 4.1 has about 60 CLI subcommands, more than 100 algorithms, and seven protocol families, so the work is split into tiers. Release 1.0 covers tiers 1 to 3 (ADR 0008).
 
-| Tier | Contents | Status |
+| Tier | Contents | Scope |
 |---|---|---|
-| 1 | Digests, HMAC, ML-KEM, ML-DSA, SLH-DSA, DER, PEM, PKCS#8, SPKI, the DRBG, and the CLI commands that use them | In progress |
-| 2 | Post-quantum TLS 1.3: X25519, X448, the NIST P-curves, Ed25519, Ed448, RSA, AES-GCM, ChaCha20-Poly1305, HKDF, X.509, TLS 1.3, `s_client`, `s_server`, `req`, `x509`, `verify` | Proposed for 1.0 |
-| 3 | Mainstream parity: TLS 1.2, PKCS#12, CMS, PKCS#7, OCSP, the remaining default-provider ciphers, modes, MACs, and KDFs, and their CLI commands | Proposed for 1.0 |
-| 4 | DTLS 1.2 and 1.3, QUIC, ECH, HPKE, CMP, RFC 3161 timestamps, Certificate Transparency, SM2, SM3, SM4, LMS, and the legacy provider | Not proposed |
+| 1 | Digests, HMAC, ML-KEM, ML-DSA, SLH-DSA, DER, PEM, PKCS#8, SPKI, the DRBG, and the CLI commands that use them | 1.0, in progress |
+| 2 | Post-quantum TLS 1.3: X25519, X448, the NIST P-curves, Ed25519, Ed448, RSA, AES-GCM, ChaCha20-Poly1305, HKDF, X.509, TLS 1.3, `s_client`, `s_server`, `req`, `x509`, `verify` | 1.0, in progress |
+| 3 | Mainstream parity: TLS 1.2, PKCS#12, CMS, PKCS#7, OCSP, the remaining default-provider ciphers, modes, MACs, and KDFs, and their CLI commands | 1.0 |
+| 4 | DTLS 1.2 and 1.3, QUIC, ECH, HPKE, CMP, RFC 3161 timestamps, Certificate Transparency, SM2, SM3, SM4, LMS, and the legacy provider | After 1.0 |
 
 ## Milestones
 
