@@ -7,35 +7,16 @@ use zeroize::Zeroize;
 use super::Curve;
 use super::curves::{Params, Scalar};
 
-/// Runs `f`, which computes with secrets, in a stack frame below the
-/// caller's, then overwrites the stack below the caller with zeros.
-///
-/// Wiping named values cannot reach the copies the compiler makes of them:
-/// register spills, moved-from slots, and the temporaries of the field
-/// arithmetic. They all sit in the frames `f` used, which are dead when it
-/// returns, so one wipe of that region clears them. Each curve's wipe is
-/// about one and a half times the deepest stack its operations use in a
-/// release build on x86-64 (6.5, 7, and 12.5 KiB). A debug build uses more
-/// stack, so there the wipe is partial.
+/// Runs `f`, which computes with secrets, then zeroes the stack it used
+/// (`crate::stack::wiping_stack`). Each curve's wipe is about one and a half
+/// times the deepest stack its operations use in a release build on x86-64
+/// (6.5, 7, and 12.5 KiB).
 pub(crate) fn wiping_stack<T>(curve: Curve, f: impl FnOnce() -> T) -> T {
-    let out = run_below(f);
     match curve {
-        Curve::P256 => wipe_stack::<1024>(),
-        Curve::P384 => wipe_stack::<1536>(),
-        Curve::P521 => wipe_stack::<2304>(),
+        Curve::P256 => crate::stack::wiping_stack::<1024, T>(f),
+        Curve::P384 => crate::stack::wiping_stack::<1536, T>(f),
+        Curve::P521 => crate::stack::wiping_stack::<2304, T>(f),
     }
-    out
-}
-
-#[inline(never)]
-fn run_below<T>(f: impl FnOnce() -> T) -> T {
-    f()
-}
-
-#[inline(never)]
-fn wipe_stack<const WORDS: usize>() {
-    let mut stack = [0u64; WORDS];
-    stack.zeroize();
 }
 
 /// A scalar that must stay secret. It is neither `Copy` nor `Clone`, its

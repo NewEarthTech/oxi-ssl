@@ -2,10 +2,11 @@
 //!
 //! An element is five 51-bit limbs, least significant first. Every operation
 //! returns limbs below 2^52, which keeps every product in `mul` below 2^128.
-//! The value an element holds may be at or above p until `to_bytes` reduces it.
+//! The value an element holds may be at or above p until `write_bytes`
+//! reduces it.
 
 use subtle::{Choice, ConditionallySelectable, ConstantTimeEq};
-use zeroize::Zeroize;
+use zeroize::{Zeroize, Zeroizing};
 
 const MASK: u64 = (1 << 51) - 1;
 
@@ -15,7 +16,9 @@ const FOUR_P: [u64; 5] = [4 * (MASK - 18), 4 * MASK, 4 * MASK, 4 * MASK, 4 * MAS
 
 const P: [u64; 5] = [MASK - 18, MASK, MASK, MASK, MASK];
 
-#[derive(Clone, Copy, Debug)]
+/// A field element. It is not `Copy`: on secret paths the elements live in
+/// state that zeroizes on drop, and a copy is spelled `clone`.
+#[derive(Clone)]
 pub(crate) struct Fe([u64; 5]);
 
 impl Fe {
@@ -34,66 +37,58 @@ impl Fe {
         ])
     }
 
-    /// The canonical 32-byte encoding of the value modulo p.
-    pub(crate) fn to_bytes(self) -> [u8; 32] {
-        let [l0, l1, l2, l3, l4] = self.reduce().0;
-        let words = [
-            l0 | (l1 << 51),
-            (l1 >> 13) | (l2 << 38),
-            (l2 >> 26) | (l3 << 25),
-            (l3 >> 39) | (l4 << 12),
-        ];
-        let mut out = [0u8; 32];
-        for (chunk, word) in out.as_chunks_mut::<8>().0.iter_mut().zip(words) {
-            *chunk = word.to_le_bytes();
+    /// Writes the canonical 32-byte encoding of the value modulo p to `out`.
+    /// The reduced copy it works on is zeroized before it returns, so no
+    /// copy of a secret is left behind.
+    pub(crate) fn write_bytes(&self, out: &mut [u8; 32]) {
+        let mut reduced = self.clone();
+        reduced.reduce();
+        let l = &reduced.0;
+        for (i, chunk) in out.as_chunks_mut::<8>().0.iter_mut().enumerate() {
+            // Word i holds bits 64i to 64i + 63: the top of limb i and the
+            // bottom of limb i + 1.
+            *chunk = ((l[i] >> (13 * i)) | (l[i + 1] << (51 - 13 * i))).to_le_bytes();
         }
+        reduced.zeroize();
+    }
+
+    /// The canonical 32-byte encoding of a public value.
+    pub(crate) fn to_bytes(&self) -> [u8; 32] {
+        let mut out = [0u8; 32];
+        self.write_bytes(&mut out);
         out
     }
 
-    /// The value fully reduced into [0, p), with every limb below 2^51.
-    fn reduce(self) -> Self {
-        let h = carry(self.0);
-        // h < 2p, so h - p is in [-p, p). Subtract p, then add it back when
-        // the result went negative.
-        let mut s = [0u64; 5];
+    /// Reduces the value fully into [0, p), with every limb below 2^51.
+    fn reduce(&mut self) {
+        carry(&mut self.0);
+        // The value is below 2p now, so subtracting p leaves it in [-p, p).
+        // Subtract p, then add it back when the result went negative.
         let mut borrow = 0i64;
-        for i in 0..5 {
-            let v = h[i] as i64 - P[i] as i64 + borrow;
-            s[i] = (v as u64) & MASK;
+        for (limb, p) in self.0.iter_mut().zip(P) {
+            let v = *limb as i64 - p as i64 + borrow;
+            *limb = (v as u64) & MASK;
             borrow = v >> 51;
         }
-        let negative = borrow as u64;
+        let negative = Choice::from((borrow & 1) as u8);
         let mut c = 0u64;
-        for i in 0..5 {
-            let v = s[i] + (P[i] & negative) + c;
-            s[i] = v & MASK;
+        for (limb, p) in self.0.iter_mut().zip(P) {
+            let v = *limb + u64::conditional_select(&0, &p, negative) + c;
+            *limb = v & MASK;
             c = v >> 51;
         }
-        Self(s)
     }
 
     pub(crate) fn add(&self, rhs: &Self) -> Self {
-        let a = self.0;
-        let b = rhs.0;
-        Self(carry([
-            a[0] + b[0],
-            a[1] + b[1],
-            a[2] + b[2],
-            a[3] + b[3],
-            a[4] + b[4],
-        ]))
+        let mut sum = Self(core::array::from_fn(|i| self.0[i] + rhs.0[i]));
+        carry(&mut sum.0);
+        sum
     }
 
     pub(crate) fn sub(&self, rhs: &Self) -> Self {
-        let a = self.0;
-        let b = rhs.0;
-        Self(carry([
-            a[0] + FOUR_P[0] - b[0],
-            a[1] + FOUR_P[1] - b[1],
-            a[2] + FOUR_P[2] - b[2],
-            a[3] + FOUR_P[3] - b[3],
-            a[4] + FOUR_P[4] - b[4],
-        ]))
+        let mut difference = Self(core::array::from_fn(|i| self.0[i] + FOUR_P[i] - rhs.0[i]));
+        carry(&mut difference.0);
+        difference
     }
 
     pub(crate) fn neg(&self) -> Self {
@@ -132,7 +127,7 @@ impl Fe {
 
     /// Squares `k` times.
     pub(crate) fn pow2k(&self, k: u32) -> Self {
-        let mut x = *self;
+        let mut x = self.clone();
         for _ in 0..k {
             x = x.square();
         }
@@ -144,31 +139,33 @@ impl Fe {
         Self(carry_wide(self.0.map(|limb| u128::from(limb) * k)))
     }
 
-    /// self^(2^250 - 1).
+    /// self^(2^250 - 1). xn is self^(2^n - 1); each is zeroized on drop,
+    /// since a power of a secret is as secret as it is.
     fn pow_2_250_minus_1(&self) -> Self {
-        let x1 = *self;
-        let x2 = x1.square().mul(&x1);
-        let x4 = x2.pow2k(2).mul(&x2);
-        let x5 = x4.square().mul(&x1);
-        let x10 = x5.pow2k(5).mul(&x5);
-        let x20 = x10.pow2k(10).mul(&x10);
-        let x40 = x20.pow2k(20).mul(&x20);
-        let x50 = x40.pow2k(10).mul(&x10);
-        let x100 = x50.pow2k(50).mul(&x50);
-        let x200 = x100.pow2k(100).mul(&x100);
+        let x2 = Zeroizing::new(self.square().mul(self));
+        let x4 = Zeroizing::new(x2.pow2k(2).mul(&x2));
+        let x5 = Zeroizing::new(x4.square().mul(self));
+        let x10 = Zeroizing::new(x5.pow2k(5).mul(&x5));
+        let x20 = Zeroizing::new(x10.pow2k(10).mul(&x10));
+        let x40 = Zeroizing::new(x20.pow2k(20).mul(&x20));
+        let x50 = Zeroizing::new(x40.pow2k(10).mul(&x10));
+        let x100 = Zeroizing::new(x50.pow2k(50).mul(&x50));
+        let x200 = Zeroizing::new(x100.pow2k(100).mul(&x100));
         x200.pow2k(50).mul(&x50)
     }
 
     /// self^((p - 5) / 8) = self^(2^252 - 3).
     pub(crate) fn pow_p58(&self) -> Self {
-        self.pow_2_250_minus_1().pow2k(2).mul(self)
+        let x250 = Zeroizing::new(self.pow_2_250_minus_1());
+        x250.pow2k(2).mul(self)
     }
 
     /// The multiplicative inverse, self^(p - 2); zero maps to zero.
     pub(crate) fn invert(&self) -> Self {
         // p - 2 = 8 (p - 5) / 8 + 3.
-        let cube = self.square().mul(self);
-        self.pow_p58().pow2k(3).mul(&cube)
+        let cube = Zeroizing::new(self.square().mul(self));
+        let x252 = Zeroizing::new(self.pow_p58());
+        x252.pow2k(3).mul(&cube)
     }
 
     /// Whether the canonical value is odd, the sign RFC 8032 encodes.
@@ -177,11 +174,19 @@ impl Fe {
     }
 }
 
-impl ConditionallySelectable for Fe {
-    fn conditional_select(a: &Self, b: &Self, choice: Choice) -> Self {
-        Self(core::array::from_fn(|i| {
-            u64::conditional_select(&a.0[i], &b.0[i], choice)
-        }))
+impl Fe {
+    /// Sets self to `other` when `choice` is set, in constant time.
+    pub(crate) fn conditional_assign(&mut self, other: &Self, choice: Choice) {
+        for (a, b) in self.0.iter_mut().zip(&other.0) {
+            a.conditional_assign(b, choice);
+        }
+    }
+
+    /// Swaps `a` and `b` when `choice` is set, in constant time.
+    pub(crate) fn conditional_swap(a: &mut Self, b: &mut Self, choice: Choice) {
+        for (x, y) in a.0.iter_mut().zip(&mut b.0) {
+            u64::conditional_swap(x, y, choice);
+        }
     }
 }
 
@@ -208,8 +213,8 @@ const fn load8(bytes: &[u8; 32], offset: usize) -> u64 {
 }
 
 /// Brings limbs below 2^54 down to limbs 1..4 below 2^51 and limb 0 below
-/// 2^51 + 2^8, without changing the value modulo p.
-fn carry(mut l: [u64; 5]) -> [u64; 5] {
+/// 2^51 + 2^8, in place, without changing the value modulo p.
+fn carry(l: &mut [u64; 5]) {
     for i in 0..4 {
         l[i + 1] += l[i] >> 51;
         l[i] &= MASK;
@@ -217,7 +222,6 @@ fn carry(mut l: [u64; 5]) -> [u64; 5] {
     let top = l[4] >> 51;
     l[4] &= MASK;
     l[0] += top * 19;
-    l
 }
 
 /// Carries 128-bit limb sums below 2^116 into limbs below 2^52.

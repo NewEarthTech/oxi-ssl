@@ -7,7 +7,8 @@
 //! Curves Revisited" (2008). They are complete on this curve, so they need no
 //! special case for the identity or for doubling.
 
-use subtle::{Choice, ConditionallyNegatable, ConditionallySelectable, ConstantTimeEq};
+use subtle::{Choice, ConditionallySelectable, ConstantTimeEq};
+use zeroize::{Zeroize, Zeroizing};
 
 use super::field::Fe;
 use super::scalar::Scalar;
@@ -48,7 +49,9 @@ pub(crate) const BASE: Point = Point {
     ]),
 };
 
-#[derive(Clone, Copy, Debug)]
+/// A point in extended coordinates. It is not `Copy`: the points of a secret
+/// scalar multiplication live in [`Windows`], which zeroizes on drop.
+#[derive(Clone)]
 pub(crate) struct Point {
     x: Fe,
     y: Fe,
@@ -56,8 +59,14 @@ pub(crate) struct Point {
     t: Fe,
 }
 
+/// The affine coordinates of a point, the values its encoding holds.
+pub(crate) struct Affine {
+    x: Fe,
+    y: Fe,
+}
+
 /// A point prepared as an addend: (Y + X, Y - X, Z, 2 d T).
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone)]
 struct Cached {
     y_plus_x: Fe,
     y_minus_x: Fe,
@@ -72,24 +81,30 @@ impl Cached {
         z: Fe::ONE,
         t2d: Fe::ZERO,
     };
-}
 
-impl ConditionallySelectable for Cached {
-    fn conditional_select(a: &Self, b: &Self, choice: Choice) -> Self {
-        Self {
-            y_plus_x: Fe::conditional_select(&a.y_plus_x, &b.y_plus_x, choice),
-            y_minus_x: Fe::conditional_select(&a.y_minus_x, &b.y_minus_x, choice),
-            z: Fe::conditional_select(&a.z, &b.z, choice),
-            t2d: Fe::conditional_select(&a.t2d, &b.t2d, choice),
-        }
+    /// Sets self to `other` when `choice` is set, in constant time.
+    fn conditional_assign(&mut self, other: &Self, choice: Choice) {
+        self.y_plus_x.conditional_assign(&other.y_plus_x, choice);
+        self.y_minus_x.conditional_assign(&other.y_minus_x, choice);
+        self.z.conditional_assign(&other.z, choice);
+        self.t2d.conditional_assign(&other.t2d, choice);
     }
-}
 
-impl ConditionallyNegatable for Cached {
+    /// Negates self when `choice` is set, in constant time.
     fn conditional_negate(&mut self, choice: Choice) {
         // -(x, y) = (-x, y): swaps Y + X with Y - X and negates T.
         Fe::conditional_swap(&mut self.y_plus_x, &mut self.y_minus_x, choice);
-        self.t2d = Fe::conditional_select(&self.t2d, &self.t2d.neg(), choice);
+        let minus_t2d = self.t2d.neg();
+        self.t2d.conditional_assign(&minus_t2d, choice);
+    }
+}
+
+impl Zeroize for Cached {
+    fn zeroize(&mut self) {
+        self.y_plus_x.zeroize();
+        self.y_minus_x.zeroize();
+        self.z.zeroize();
+        self.t2d.zeroize();
     }
 }
 
@@ -101,11 +116,11 @@ impl Point {
         t: Fe::ZERO,
     };
 
-    fn to_cached(self) -> Cached {
+    fn to_cached(&self) -> Cached {
         Cached {
             y_plus_x: self.y.add(&self.x),
             y_minus_x: self.y.sub(&self.x),
-            z: self.z,
+            z: self.z.clone(),
             t2d: self.t.mul(&D2),
         }
     }
@@ -148,19 +163,24 @@ impl Point {
     pub(crate) fn neg(&self) -> Self {
         Self {
             x: self.x.neg(),
-            y: self.y,
-            z: self.z,
+            y: self.y.clone(),
+            z: self.z.clone(),
             t: self.t.neg(),
+        }
+    }
+
+    /// x = X/Z and y = Y/Z. The inverse of Z is zeroized on drop.
+    fn to_affine(&self) -> Affine {
+        let z_inv = Zeroizing::new(self.z.invert());
+        Affine {
+            x: self.x.mul(&z_inv),
+            y: self.y.mul(&z_inv),
         }
     }
 
     /// The 32-byte encoding of RFC 8032, section 5.1.2.
     pub(crate) fn encode(&self) -> [u8; 32] {
-        let z_inv = self.z.invert();
-        let x = self.x.mul(&z_inv);
-        let mut out = self.y.mul(&z_inv).to_bytes();
-        out[31] |= x.is_negative().unwrap_u8() << 7;
-        out
+        self.to_affine().encode()
     }
 
     /// Decodes a point the way OpenSSL decodes an Ed25519 public key: as
@@ -183,52 +203,60 @@ impl Point {
         } else if !bool::from(vxx.ct_eq(&u)) {
             return None;
         }
-        x = Fe::conditional_select(&x, &x.neg(), x.is_negative() ^ sign);
-        Some(Self {
-            x,
-            y,
-            z: Fe::ONE,
-            t: x.mul(&y),
-        })
+        let minus_x = x.neg();
+        x.conditional_assign(&minus_x, x.is_negative() ^ sign);
+        Some(Affine { x, y }.to_point())
     }
 
-    /// [1]self to [8]self, as addends.
-    fn multiples(&self) -> [Cached; 8] {
-        let cached = self.to_cached();
-        let mut table = [cached; 8];
-        let mut acc = *self;
-        for entry in table.iter_mut().skip(1) {
-            acc = acc.add_cached(&cached);
+    /// Writes [1]self to [8]self, as addends, to `table`.
+    fn write_multiples(&self, table: &mut [Cached; 8]) {
+        let (first, rest) = table.split_at_mut(1);
+        first[0] = self.to_cached();
+        let mut acc = self.clone();
+        for entry in rest {
+            acc = acc.add_cached(&first[0]);
             *entry = acc.to_cached();
         }
-        table
     }
 
     /// [s] self in constant time: fixed 4-bit signed windows, each looked up
-    /// by reading every table entry.
-    pub(crate) fn mul(&self, s: &Scalar) -> Self {
-        let table = self.multiples();
-        let mut acc = Self::IDENTITY;
-        for &digit in s.to_radix16().iter().rev() {
-            acc = acc.double().double().double().double();
-            acc = acc.add_cached(&select(&table, digit));
+    /// by reading every table entry. Every working value lives in a
+    /// [`Windows`], zeroized when this returns; only the affine result
+    /// leaves.
+    pub(crate) fn mul(&self, s: &Scalar) -> Affine {
+        let mut w = Windows {
+            digits: [0; 64],
+            table: core::array::from_fn(|_| Cached::IDENTITY),
+            entry: Cached::IDENTITY,
+            acc: Self::IDENTITY,
+        };
+        s.write_radix16(&mut w.digits);
+        self.write_multiples(&mut w.table);
+        for &digit in w.digits.iter().rev() {
+            w.acc = w.acc.double().double().double().double();
+            select(&mut w.entry, &w.table, digit);
+            w.acc = w.acc.add_cached(&w.entry);
         }
-        acc
+        w.acc.to_affine()
     }
 
     /// [k] a + [s] B in variable time, for verification, where every input
     /// is public.
     pub(crate) fn vartime_double_mul_base(k: &Scalar, a: &Self, s: &Scalar) -> Self {
-        let a_table = a.multiples();
-        let b_table = BASE.multiples();
-        let k_digits = k.to_radix16();
-        let s_digits = s.to_radix16();
+        let mut a_table = core::array::from_fn(|_| Cached::IDENTITY);
+        a.write_multiples(&mut a_table);
+        let mut b_table = core::array::from_fn(|_| Cached::IDENTITY);
+        BASE.write_multiples(&mut b_table);
+        let mut k_digits = [0i8; 64];
+        k.write_radix16(&mut k_digits);
+        let mut s_digits = [0i8; 64];
+        s.write_radix16(&mut s_digits);
         let mut acc = Self::IDENTITY;
         for (&kd, &sd) in k_digits.iter().zip(&s_digits).rev() {
             acc = acc.double().double().double().double();
             for (table, digit) in [(&a_table, kd), (&b_table, sd)] {
                 if digit != 0 {
-                    let mut addend = table[usize::from(digit.unsigned_abs()) - 1];
+                    let mut addend = table[usize::from(digit.unsigned_abs()) - 1].clone();
                     addend.conditional_negate(Choice::from(u8::from(digit < 0)));
                     acc = acc.add_cached(&addend);
                 }
@@ -238,14 +266,12 @@ impl Point {
     }
 }
 
-impl ConditionallySelectable for Point {
-    fn conditional_select(a: &Self, b: &Self, choice: Choice) -> Self {
-        Self {
-            x: Fe::conditional_select(&a.x, &b.x, choice),
-            y: Fe::conditional_select(&a.y, &b.y, choice),
-            z: Fe::conditional_select(&a.z, &b.z, choice),
-            t: Fe::conditional_select(&a.t, &b.t, choice),
-        }
+impl Zeroize for Point {
+    fn zeroize(&mut self) {
+        self.x.zeroize();
+        self.y.zeroize();
+        self.z.zeroize();
+        self.t.zeroize();
     }
 }
 
@@ -257,16 +283,58 @@ impl ConstantTimeEq for Point {
     }
 }
 
-/// [digit] P from the table of [1]P to [8]P, reading every entry.
-fn select(table: &[Cached; 8], digit: i8) -> Cached {
-    let mask = digit >> 7;
-    let magnitude = ((digit ^ mask) - mask) as u8;
-    let mut out = Cached::IDENTITY;
+impl Affine {
+    /// The 32-byte encoding of RFC 8032, section 5.1.2: y with the sign of
+    /// x in the top bit.
+    pub(crate) fn encode(&self) -> [u8; 32] {
+        let mut out = self.y.to_bytes();
+        out[31] |= self.x.is_negative().unwrap_u8() << 7;
+        out
+    }
+
+    /// The point in extended coordinates, with Z = 1.
+    pub(crate) fn to_point(&self) -> Point {
+        Point {
+            x: self.x.clone(),
+            y: self.y.clone(),
+            z: Fe::ONE,
+            t: self.x.mul(&self.y),
+        }
+    }
+}
+
+/// The secret working values of [`Point::mul`]: the signed digits of the
+/// scalar, the multiples of the point, the entry selected for the current
+/// window, and the accumulator. Zeroized on drop.
+struct Windows {
+    digits: [i8; 64],
+    table: [Cached; 8],
+    entry: Cached,
+    acc: Point,
+}
+
+impl Drop for Windows {
+    fn drop(&mut self) {
+        self.digits.zeroize();
+        for entry in &mut self.table {
+            entry.zeroize();
+        }
+        self.entry.zeroize();
+        self.acc.zeroize();
+    }
+}
+
+/// Sets `out` to [digit] P from the table of [1]P to [8]P, reading every
+/// entry. The sign and magnitude of the digit are taken with `subtle`.
+fn select(out: &mut Cached, table: &[Cached; 8], digit: i8) {
+    let bits = digit.cast_unsigned();
+    let negative = Choice::from(bits >> 7);
+    let magnitude = u8::conditional_select(&bits, &bits.wrapping_neg(), negative);
+    *out = Cached::IDENTITY;
     for (entry, index) in table.iter().zip(1u8..) {
         out.conditional_assign(entry, magnitude.ct_eq(&index));
     }
-    out.conditional_negate(Choice::from((mask & 1) as u8));
-    out
+    out.conditional_negate(negative);
 }
 
 #[cfg(test)]
@@ -279,10 +347,16 @@ mod tests {
         p.add_cached(&q.to_cached())
     }
 
+    fn reduced(bytes: &[u8; 32]) -> Scalar {
+        let mut s = Scalar::ZERO;
+        s.assign_bytes_mod_order(bytes);
+        s
+    }
+
     fn scalar(value: u64) -> Scalar {
         let mut bytes = [0u8; 32];
         bytes[..8].copy_from_slice(&value.to_le_bytes());
-        Scalar::from_bytes_mod_order(&bytes)
+        reduced(&bytes)
     }
 
     fn l_minus(value: u8) -> Scalar {
@@ -290,7 +364,7 @@ mod tests {
         bytes[..16].copy_from_slice(&0x14de_f9de_a2f7_9cd6_5812_631a_5cf5_d3edu128.to_le_bytes());
         bytes[31] = 0x10;
         bytes[0] -= value;
-        Scalar::from_bytes_mod_order(&bytes)
+        reduced(&bytes)
     }
 
     #[test]
@@ -330,13 +404,15 @@ mod tests {
     #[test]
     fn order_times_base_is_identity() {
         // [L - 1] B + B = [L] B.
-        let p = add(&BASE.mul(&l_minus(1)), &BASE);
+        let p = add(&BASE.mul(&l_minus(1)).to_point(), &BASE);
         assert!(bool::from(p.ct_eq(&Point::IDENTITY)));
     }
 
     #[test]
     fn l_minus_one_times_base_is_minus_base() {
-        assert!(bool::from(BASE.mul(&l_minus(1)).ct_eq(&BASE.neg())));
+        assert!(bool::from(
+            BASE.mul(&l_minus(1)).to_point().ct_eq(&BASE.neg())
+        ));
     }
 
     #[test]
@@ -345,15 +421,15 @@ mod tests {
         for _ in 0..37 {
             sum = add(&sum, &BASE);
         }
-        assert!(bool::from(BASE.mul(&scalar(37)).ct_eq(&sum)));
+        assert!(bool::from(BASE.mul(&scalar(37)).to_point().ct_eq(&sum)));
     }
 
     #[test]
     fn vartime_double_mul_matches_constant_time_mul() {
-        let a = BASE.mul(&scalar(0x1234_5678_9abc_def0));
+        let a = BASE.mul(&scalar(0x1234_5678_9abc_def0)).to_point();
         let k = l_minus(77);
         let s = scalar(0xfedc_ba98_7654_3210);
-        let expected = add(&a.mul(&k), &BASE.mul(&s));
+        let expected = add(&a.mul(&k).to_point(), &BASE.mul(&s).to_point());
         let got = Point::vartime_double_mul_base(&k, &a, &s);
         assert!(bool::from(got.ct_eq(&expected)));
     }
@@ -403,15 +479,12 @@ mod tests {
         k[0] &= 248;
         k[31] &= 127;
         k[31] |= 64;
-        let p = BASE.mul(&Scalar::from_bytes_mod_order(&k));
-        let z_inv = p.z.invert();
-        let y = p.y.mul(&z_inv);
-        let u = Fe::ONE.add(&y).mul(&Fe::ONE.sub(&y).invert());
+        let p = BASE.mul(&reduced(&k));
+        let u = Fe::ONE.add(&p.y).mul(&Fe::ONE.sub(&p.y).invert());
         let mut nine = [0u8; 32];
         nine[0] = 9;
-        assert_eq!(
-            u.to_bytes(),
-            crate::curve25519::montgomery::x25519(&k, &nine)
-        );
+        let mut ladder = [0u8; 32];
+        crate::curve25519::montgomery::x25519(&k, &nine, &mut ladder);
+        assert_eq!(u.to_bytes(), ladder);
     }
 }

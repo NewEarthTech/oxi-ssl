@@ -19,5 +19,6 @@ pub mod ml_dsa;
 pub mod ml_kem;
 pub mod rsa;
 pub mod slh_dsa;
+mod stack;
 pub mod x25519;
 pub mod x448;
