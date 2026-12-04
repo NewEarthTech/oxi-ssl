@@ -3,10 +3,10 @@
 //!
 //! Every coefficient is reduced, in [0, q). The coefficients of s, e, y, e1,
 //! e2, the message, and the values derived from them are secret, so no
-//! operation on a coefficient branches, indexes memory, or divides: reduction
-//! is Barrett reduction, a conditional subtraction is a mask, and Compress
-//! multiplies and shifts. SampleNTT alone branches, on SHAKE128 output that
-//! comes from the public seed ρ.
+//! operation on a coefficient branches, selects, indexes memory, or divides:
+//! every reduction is the exact multiply and shift of [`reduce`], which needs
+//! no correction step, and Compress multiplies and shifts. SampleNTT alone
+//! branches, on SHAKE128 output that comes from the public seed ρ.
 
 use core::ops::{AddAssign, SubAssign};
 
@@ -21,31 +21,36 @@ const Q32: u32 = Q as u32;
 /// The length of ByteEncode12 of one polynomial.
 pub(super) const ENCODED12_LEN: usize = 384;
 
-/// floor(2^32 / q). It falls short of 2^32 / q by less than one, so for any
-/// x < 2^32 the estimate floor(x * BARRETT / 2^32) is floor(x / q) or one
-/// less.
-const BARRETT: u64 = (1 << 32) / Q as u64;
+/// The largest value [`reduce`] is given: a coefficient of
+/// [`Accumulator`], a sum of four products each below 2(q − 1)². Every
+/// other caller passes less: a sum or difference below 2q, a product below
+/// q², a 12-bit value, or a CBD coefficient below q + 3.
+const REDUCE_MAX: u32 = 8 * (Q32 - 1) * (Q32 - 1);
 
-/// x mod q, by Barrett reduction.
+/// ceil(2^39 / q) = (2^39 + 3253) / q.
+const REDUCE_MUL: u64 = (1u64 << 39).div_ceil(Q as u64);
+
+const _: () = assert!(REDUCE_MAX as u64 * (Q as u64 * REDUCE_MUL - (1 << 39)) < 1 << 39);
+
+/// x mod q for x <= [`REDUCE_MAX`], exactly, with no branch or select.
+///
+/// The quotient (x · REDUCE_MUL) >> 39 is floor(x / q): x · REDUCE_MUL / 2^39
+/// exceeds x / q by 3253 x / (q · 2^39), and while x < 2^39 / 3253, about
+/// 1.69 · 10^8, that excess is below 1/q, the least distance from x / q up
+/// to the next integer. REDUCE_MAX is about 8.86 · 10^7, the constant
+/// assertion above checks it against that bound, and the product stays
+/// below 2^54.
 fn reduce(x: u32) -> u16 {
-    let quotient = ((u64::from(x) * BARRETT) >> 32) as u32;
-    reduce_once(x - quotient * Q32)
-}
-
-/// a mod q for a < 2q. Subtracts q, then adds it back when that borrowed,
-/// through a mask rather than a branch.
-fn reduce_once(a: u32) -> u16 {
-    let t = a.wrapping_sub(Q32);
-    let borrowed = (t >> 31).wrapping_neg();
-    t.wrapping_add(Q32 & borrowed) as u16
+    let quotient = ((u64::from(x) * REDUCE_MUL) >> 39) as u32;
+    (x - quotient * Q32) as u16
 }
 
 fn add(a: u16, b: u16) -> u16 {
-    reduce_once(u32::from(a) + u32::from(b))
+    reduce(u32::from(a) + u32::from(b))
 }
 
 fn sub(a: u16, b: u16) -> u16 {
-    reduce_once(u32::from(a) + Q32 - u32::from(b))
+    reduce(u32::from(a) + Q32 - u32::from(b))
 }
 
 fn mul(a: u16, b: u16) -> u16 {
@@ -98,7 +103,8 @@ const N_INVERSE: u16 = 3303;
 /// Compress_d divides by q through a multiplication by COMPRESS_MUL =
 /// ceil(2^35 / q) and a shift by 35. That equals floor(n / q) for every
 /// n < 2^23: the error is below n / 2^35 < 2^-12, less than the 1/q gap
-/// between n / q and the next integer.
+/// between n / q and the next integer. The bound is sufficient, not tight:
+/// a shift of 34 also gives floor(n / q) on every input Compress makes.
 const COMPRESS_SHIFT: u32 = 35;
 const COMPRESS_MUL: u64 = (1u64 << COMPRESS_SHIFT).div_ceil(Q as u64);
 
@@ -196,7 +202,7 @@ impl Poly {
         let mut poly = Self::zero();
         unpack(bytes, 12, &mut poly.0);
         for c in &mut poly.0 {
-            *c = reduce_once(u32::from(*c));
+            *c = reduce(u32::from(*c));
         }
         poly
     }
@@ -268,7 +274,7 @@ impl Poly {
                 for (k, c) in coefficients.iter_mut().enumerate() {
                     let x = (sums >> (6 * k)) & 0x7;
                     let y = (sums >> (6 * k + 3)) & 0x7;
-                    *c = reduce_once(x + Q32 - y);
+                    *c = reduce(x + Q32 - y);
                 }
             }
         } else {
@@ -280,7 +286,7 @@ impl Poly {
                 for (k, c) in coefficients.iter_mut().enumerate() {
                     let x = (sums >> (4 * k)) & 0x3;
                     let y = (sums >> (4 * k + 2)) & 0x3;
-                    *c = reduce_once(x + Q32 - y);
+                    *c = reduce(x + Q32 - y);
                 }
             }
         }
@@ -340,7 +346,7 @@ impl Accumulator {
     /// (Algorithm 12) on each pair of coefficients.
     ///
     /// Each call adds less than 2q² to a coefficient, so the sum of up to
-    /// four products that K-PKE forms stays below 2^27.
+    /// four products that K-PKE forms stays within [`REDUCE_MAX`].
     pub(super) fn add_product(&mut self, a: &Poly, b: &Poly) {
         let sums = self.0.as_chunks_mut::<2>().0.iter_mut();
         let a_pairs = a.0.as_chunks::<2>().0;
@@ -371,7 +377,7 @@ mod tests {
     use oxi_ssl_hash::{Shake128, Xof, XofReader};
 
     use super::{
-        Accumulator, GAMMAS, N, Poly, Q, Q32, ZETAS, compress, decompress, reduce, reduce_once,
+        Accumulator, GAMMAS, N, Poly, Q, Q32, REDUCE_MAX, ZETAS, compress, decompress, reduce,
     };
 
     /// Deterministic test bytes: SHAKE128 of `label`.
@@ -393,26 +399,9 @@ mod tests {
     }
 
     #[test]
-    fn reduce_matches_remainder_for_every_sum_an_accumulator_reaches() {
-        let largest = 8 * (Q32 - 1) * (Q32 - 1);
-        let wrong = (0..=largest)
+    fn reduce_matches_remainder_for_every_value_it_is_given() {
+        let wrong = (0..=REDUCE_MAX)
             .filter(|&x| u32::from(reduce(x)) != x % Q32)
-            .count();
-        assert_eq!(wrong, 0);
-    }
-
-    #[test]
-    fn reduce_matches_remainder_at_the_top_of_the_u32_range() {
-        let wrong = (u32::MAX - 100_000..=u32::MAX)
-            .filter(|&x| u32::from(reduce(x)) != x % Q32)
-            .count();
-        assert_eq!(wrong, 0);
-    }
-
-    #[test]
-    fn reduce_once_matches_remainder_below_twice_q() {
-        let wrong = (0..2 * Q32)
-            .filter(|&x| u32::from(reduce_once(x)) != x % Q32)
             .count();
         assert_eq!(wrong, 0);
     }
