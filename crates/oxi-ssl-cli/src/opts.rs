@@ -7,6 +7,9 @@
 //! stop at `--` or at the first argument that does not start with `-`. When an
 //! option repeats, each occurrence is kept in order, so the last one wins for
 //! a command that reads it as a setting.
+//!
+//! [`Spec::parser`] hands out the options one at a time, so a command can act
+//! on each where the oracle does, before it has read the rest of the line.
 
 /// The kind of value an option takes. It also decides the hint `-help` prints.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -21,9 +24,9 @@ pub enum Value {
     OutFile,
     /// A file format name such as `PEM` or `DER`, shown as `format`.
     Format,
-    /// A positive integer, shown as `+int`.
+    /// A positive integer that fits in 32 bits, shown as `+int`.
     Positive,
-    /// An integer, shown as `int`.
+    /// An integer that fits in 32 bits, shown as `int`.
     Int,
 }
 
@@ -42,9 +45,10 @@ impl Value {
 }
 
 /// One option of a command.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Opt {
-    /// The name without the leading dash.
+    /// The name without the leading dash. The empty name is a lone `-`,
+    /// which `dgst` lists as `-*`, "Any supported digest".
     pub name: &'static str,
     /// The value it takes.
     pub value: Value,
@@ -61,6 +65,18 @@ pub enum Entry {
     Opt(Opt),
     /// A positional parameter, printed under "Parameters".
     Param(&'static str, &'static str),
+}
+
+impl Entry {
+    /// An option that takes no value.
+    pub const fn flag(name: &'static str, help: &'static str) -> Self {
+        Self::opt(name, Value::None, help)
+    }
+
+    /// An option that takes `value`.
+    pub const fn opt(name: &'static str, value: Value, help: &'static str) -> Self {
+        Self::Opt(Opt { name, value, help })
+    }
 }
 
 /// A command's option table.
@@ -82,9 +98,6 @@ pub const FORMATS: &[&str] = &["PEM", "DER"];
 pub struct Parsed {
     /// Each option given, with its value, in command-line order.
     pub opts: Vec<(&'static str, Option<String>)>,
-    /// Options the table does not list but the command's fallback accepted,
-    /// such as a digest name given to `dgst` as `-sha256`.
-    pub extra: Vec<String>,
     /// The positional parameters.
     pub params: Vec<String>,
 }
@@ -118,8 +131,19 @@ impl Parsed {
 pub enum ParseError {
     /// `-help` was given.
     Help,
-    /// An option the table does not list and the fallback refused.
+    /// An option the table does not list.
     Unknown(String),
+    /// `dgst` read an option it does not list as a digest name, and the name
+    /// is not one.
+    UnknownDigest(String),
+    /// `dgst` met a second option it does not list. The first may name a
+    /// digest; two cannot.
+    MultipleDigests(String, String),
+    /// A parameter the command does not take.
+    Extra(String),
+    /// The command line asks for nothing the command can do. Only the usage
+    /// hint prints.
+    Incomplete,
     /// An option that takes a value came last.
     NeedsValue(&'static str),
     /// A flag was given a value with `-flag=value`.
@@ -133,6 +157,8 @@ pub enum ParseError {
     },
     /// An integer option got something that does not parse as an integer.
     BadNumber(String),
+    /// An integer option got a number outside 32 bits.
+    OutOfRange(String),
     /// A `Positive` option got zero or a negative number.
     NonPositive {
         /// The option name.
@@ -146,8 +172,15 @@ impl ParseError {
     /// The lines the oracle prints for this error before its usage hint.
     pub fn lines(&self) -> Vec<String> {
         match self {
-            Self::Help => Vec::new(),
+            Self::Help | Self::Incomplete => Vec::new(),
             Self::Unknown(name) => vec![format!("Unknown option: -{name}")],
+            Self::UnknownDigest(name) => {
+                vec![format!("Unknown option or message digest: {name}")]
+            }
+            Self::MultipleDigests(first, second) => vec![format!(
+                "Multiple digest or unknown options: -{first} and -{second}"
+            )],
+            Self::Extra(param) => vec![format!("Extra option: \"{param}\"")],
             Self::NeedsValue(name) => vec![format!("Option -{name} needs a value")],
             Self::UnexpectedValue(name) => vec![format!("Option -{name} does not take a value")],
             Self::BadFormat { opt, value } => vec![
@@ -155,6 +188,7 @@ impl ParseError {
                 format!("Invalid format \"{value}\" for option -{opt}"),
             ],
             Self::BadNumber(value) => vec![format!("Can't parse \"{value}\" as a number")],
+            Self::OutOfRange(value) => vec![format!("Value \"{value}\" outside integer range")],
             Self::NonPositive { opt, value } => {
                 vec![format!("Non-positive number \"{value}\" for option -{opt}")]
             }
@@ -170,70 +204,52 @@ impl Spec {
         })
     }
 
-    /// Parse `args`, the arguments after the command name.
+    /// Parse `args`, the arguments after the command name, refusing every
+    /// option the table does not list.
     ///
     /// # Errors
     ///
     /// Returns [`ParseError`] for `-help` and for every malformed command line.
     pub fn parse(&self, args: &[String]) -> Result<Parsed, ParseError> {
-        self.parse_with(args, |_| false)
+        let mut parser = self.parser(args);
+        let mut opts = Vec::new();
+        for token in parser.by_ref() {
+            match token? {
+                Token::Opt(opt, value) => opts.push((opt.name, value)),
+                Token::Unlisted(name) => return Err(ParseError::Unknown(name)),
+            }
+        }
+        Ok(Parsed {
+            opts,
+            params: parser.params(),
+        })
     }
 
-    /// Parse `args`, offering each unlisted option to `fallback`. An option
-    /// the fallback accepts lands in [`Parsed::extra`].
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ParseError`] for `-help` and for every malformed command line.
-    pub fn parse_with(
-        &self,
-        args: &[String],
-        mut fallback: impl FnMut(&str) -> bool,
-    ) -> Result<Parsed, ParseError> {
-        let mut parsed = Parsed::default();
-        let mut rest = args.iter();
-        while let Some(arg) = rest.next() {
-            if arg == "--" {
-                break;
-            }
-            let Some(body) = arg.strip_prefix("--").or_else(|| arg.strip_prefix('-')) else {
-                parsed.params.push(arg.clone());
-                break;
-            };
-            let (name, inline) = match body.split_once('=') {
-                Some((name, value)) => (name, Some(value.to_string())),
-                None => (body, None),
-            };
-            if name == "help" {
-                return Err(ParseError::Help);
-            }
-            let Some(opt) = self.find(name) else {
-                if inline.is_none() && fallback(name) {
-                    parsed.extra.push(name.to_string());
-                    continue;
-                }
-                return Err(ParseError::Unknown(name.to_string()));
-            };
-            let value = match (opt.value, inline) {
-                (Value::None, None) => None,
-                (Value::None, Some(_)) => return Err(ParseError::UnexpectedValue(opt.name)),
-                (_, Some(value)) => Some(value),
-                (_, None) => Some(rest.next().ok_or(ParseError::NeedsValue(opt.name))?.clone()),
-            };
-            if let Some(value) = &value {
-                check(opt, value)?;
-            }
-            parsed.opts.push((opt.name, value));
+    /// Read `args`, the arguments after the command name, one option at a
+    /// time. The parameters follow from [`Parser::params`] once the options
+    /// run out.
+    pub fn parser<'a>(&'a self, args: &'a [String]) -> Parser<'a> {
+        Parser {
+            spec: self,
+            args: args.iter(),
+            first_param: None,
+            done: false,
         }
-        parsed.params.extend(rest.cloned());
-        Ok(parsed)
     }
 
     /// The `-help` summary, which the oracle writes to stderr.
     pub fn help(&self) -> String {
+        self.help_as(self.command)
+    }
+
+    /// The `-help` summary for the table run under another name, as `sha256`
+    /// runs `dgst`'s table.
+    pub fn help_as(&self, command: &str) -> String {
         let label = |opt: &Opt| {
             let hint = opt.value.hint();
-            if hint.is_empty() {
+            if opt.name.is_empty() {
+                " -*".to_string()
+            } else if hint.is_empty() {
                 format!(" -{}", opt.name)
             } else {
                 format!(" -{} {hint}", opt.name)
@@ -244,13 +260,15 @@ impl Spec {
             .iter()
             .map(|entry| match entry {
                 Entry::Opt(opt) => label(opt).len(),
-                Entry::Param(name, _) => name.len() + 1,
+                // The oracle sizes a parameter as if it were an option with
+                // a one-letter hint: `errstr` aligns at 11 for `errnum`.
+                Entry::Param(name, _) => name.len() + 3,
                 Entry::Section(_) => 0,
             })
             .max()
             .unwrap_or(0)
             + 2;
-        let mut out = format!("Usage: {} {}\n", self.command, self.usage);
+        let mut out = format!("Usage: {command} {}\n", self.usage);
         let mut params_started = false;
         for entry in self.entries {
             match entry {
@@ -271,6 +289,81 @@ impl Spec {
     }
 }
 
+/// One option [`Parser`] read.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Token {
+    /// An option the table lists, with its value when it takes one.
+    Opt(&'static Opt, Option<String>),
+    /// An option the table does not list, as typed after its dash. A
+    /// `=value` after it is dropped, as the oracle drops it for a digest name.
+    Unlisted(String),
+}
+
+/// Reads a command line one option at a time. See [`Spec::parser`].
+#[derive(Debug)]
+pub struct Parser<'a> {
+    spec: &'a Spec,
+    args: core::slice::Iter<'a, String>,
+    first_param: Option<String>,
+    done: bool,
+}
+
+impl Parser<'_> {
+    /// The parameters: every argument after the options.
+    pub fn params(self) -> Vec<String> {
+        self.first_param
+            .into_iter()
+            .chain(self.args.cloned())
+            .collect()
+    }
+}
+
+impl Iterator for Parser<'_> {
+    type Item = Result<Token, ParseError>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.done {
+            return None;
+        }
+        let arg = self.args.next()?;
+        if arg == "--" {
+            self.done = true;
+            return None;
+        }
+        let Some(body) = arg.strip_prefix("--").or_else(|| arg.strip_prefix('-')) else {
+            self.first_param = Some(arg.clone());
+            self.done = true;
+            return None;
+        };
+        let (name, inline) = match body.split_once('=') {
+            Some((name, value)) => (name, Some(value.to_string())),
+            None => (body, None),
+        };
+        if name == "help" {
+            self.done = true;
+            return Some(Err(ParseError::Help));
+        }
+        let Some(opt) = self.spec.find(name) else {
+            return Some(Ok(Token::Unlisted(name.to_string())));
+        };
+        let value = match (opt.value, inline) {
+            (Value::None, None) => None,
+            (Value::None, Some(_)) => return Some(Err(ParseError::UnexpectedValue(opt.name))),
+            (_, Some(value)) => Some(value),
+            (_, None) => match self.args.next() {
+                Some(value) => Some(value.clone()),
+                None => return Some(Err(ParseError::NeedsValue(opt.name))),
+            },
+        };
+        if let Some(value) = &value
+            && let Err(error) = check(opt, value)
+        {
+            return Some(Err(error));
+        }
+        Some(Ok(Token::Opt(opt, value)))
+    }
+}
+
 fn check(opt: &Opt, value: &str) -> Result<(), ParseError> {
     match opt.value {
         Value::Format if !FORMATS.iter().any(|f| f.eq_ignore_ascii_case(value)) => {
@@ -281,6 +374,7 @@ fn check(opt: &Opt, value: &str) -> Result<(), ParseError> {
         }
         Value::Int | Value::Positive => match value.parse::<i64>() {
             Err(_) => Err(ParseError::BadNumber(value.to_string())),
+            Ok(n) if i32::try_from(n).is_err() => Err(ParseError::OutOfRange(value.to_string())),
             Ok(n) if opt.value == Value::Positive && n <= 0 => Err(ParseError::NonPositive {
                 opt: opt.name,
                 value: value.to_string(),
@@ -293,7 +387,7 @@ fn check(opt: &Opt, value: &str) -> Result<(), ParseError> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Entry, Opt, ParseError, Spec, Value};
+    use super::{Entry, Opt, ParseError, Spec, Token, Value};
 
     const SPEC: Spec = Spec {
         command: "demo",
@@ -320,6 +414,11 @@ mod tests {
                 name: "outform",
                 value: Value::Format,
                 help: "Output format",
+            }),
+            Entry::Opt(Opt {
+                name: "count",
+                value: Value::Positive,
+                help: "How many",
             }),
             Entry::Param("num", "Number of bytes"),
         ],
@@ -417,9 +516,40 @@ mod tests {
     }
 
     #[test]
-    fn fallback_accepts_unlisted_option() {
-        let parsed = SPEC.parse_with(&args(&["-sha256", "f"]), |name| name == "sha256");
-        assert_eq!(parsed.map(|p| p.extra), Ok(args(&["sha256"])));
+    fn parser_hands_out_unlisted_options_without_their_value() {
+        let args = args(&["-sha256=1", "-hex", "f", "-out"]);
+        let mut parser = SPEC.parser(&args);
+        let tokens: Vec<_> = parser.by_ref().collect();
+        assert_eq!(
+            (tokens.len(), tokens.first(), parser.params()),
+            (
+                2,
+                Some(&Ok(Token::Unlisted("sha256".to_string()))),
+                vec!["f".to_string(), "-out".to_string()]
+            )
+        );
+    }
+
+    #[test]
+    fn integers_must_fit_in_32_bits() {
+        assert_eq!(
+            SPEC.parse(&args(&["-count", "2147483648"])),
+            Err(ParseError::OutOfRange("2147483648".to_string()))
+        );
+    }
+
+    #[test]
+    fn lone_dash_option_prints_as_star() {
+        const DIGESTS: Spec = Spec {
+            command: "d",
+            usage: "",
+            entries: &[Entry::Opt(Opt {
+                name: "",
+                value: Value::None,
+                help: "Any supported digest",
+            })],
+        };
+        assert_eq!(DIGESTS.help(), "Usage: d \n -*  Any supported digest\n");
     }
 
     #[test]
@@ -441,7 +571,8 @@ mod tests {
             Output options:\n \
             -out outfile     Output file\n \
             -hex             Hex encode output\n \
-            -outform format  Output format\n\
+            -outform format  Output format\n \
+            -count +int      How many\n\
             \n\
             Parameters:\n \
             num              Number of bytes\n";
