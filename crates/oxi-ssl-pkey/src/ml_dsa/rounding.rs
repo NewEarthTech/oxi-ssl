@@ -98,6 +98,7 @@ impl Gamma2 {
     }
 
     /// UseHint (Algorithm 40) of r in [0, q) and a hint bit.
+    #[inline]
     pub(super) fn use_hint(self, hint: bool, r: i32) -> i32 {
         let (r1, r0) = self.decompose(r);
         match (hint, r0 > 0) {
