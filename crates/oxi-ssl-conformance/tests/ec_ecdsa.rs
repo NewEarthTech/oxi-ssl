@@ -59,7 +59,14 @@ fn fixed(record: &Record, key: &str, len: usize) -> Vec<u8> {
 fn digest(algorithm: Algorithm, message: &[u8]) -> Vec<u8> {
     let mut hasher = Hasher::new(algorithm);
     hasher.update(message);
-    hasher.finalize()
+    let mut out = vec![0u8; algorithm.output_len()];
+    let finished = if algorithm.is_xof() {
+        hasher.finalize_xof_into(&mut out)
+    } else {
+        hasher.finalize_into(&mut out)
+    };
+    finished.unwrap_or_else(|err| panic!("{}: {err}", algorithm.name()));
+    out
 }
 
 fn public_key(record: &Record, curve: Curve, x: &str, y: &str) -> Result<PublicKey, Error> {

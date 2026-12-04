@@ -18,6 +18,10 @@
 //! the ciphertext was valid. A wrong ciphertext of the right length gives the
 //! implicit-rejection secret, not an error.
 //!
+//! Every secret, the seed, z, ŝ and the shared secret included, lives in a
+//! heap allocation it is built in and that wipes it on drop, so moving a key
+//! or a secret copies pointers, never secret bytes.
+//!
 //! # Examples
 //!
 //! ```
@@ -162,8 +166,9 @@ pub enum Error {
     /// A ciphertext is not the length its parameter set requires (the
     /// ciphertext type check of section 7.3).
     CiphertextLength,
-    /// An encapsulation key encodes a coefficient of t̂ at or above q (the
-    /// modulus check of section 7.2).
+    /// A key encodes a coefficient at or above q: one of t̂ in an
+    /// encapsulation key (the modulus check of section 7.2), or one of ŝ in
+    /// an expanded decapsulation key, which OpenSSL refuses too.
     KeyModulus,
     /// A decapsulation key holds a hash that does not match its encapsulation
     /// key (the hash check of section 7.3).
@@ -177,7 +182,7 @@ impl core::fmt::Display for Error {
         match self {
             Self::KeyLength => f.write_str("ML-KEM key has the wrong length"),
             Self::CiphertextLength => f.write_str("ML-KEM ciphertext has the wrong length"),
-            Self::KeyModulus => f.write_str("ML-KEM encapsulation key is not reduced modulo q"),
+            Self::KeyModulus => f.write_str("ML-KEM key is not reduced modulo q"),
             Self::KeyHash => f.write_str("ML-KEM decapsulation key fails its hash check"),
             Self::Rng(err) => write!(f, "random generator failed: {err}"),
         }
@@ -193,15 +198,20 @@ impl core::error::Error for Error {
     }
 }
 
-/// A 32-byte shared secret, zeroized on drop. `==` compares in constant
-/// time.
+/// A 32-byte shared secret, kept on the heap and zeroized on drop. `==`
+/// compares in constant time.
 #[derive(Clone)]
-pub struct SharedSecret(Zeroizing<[u8; SHARED_SECRET_LEN]>);
+pub struct SharedSecret(Box<Zeroizing<[u8; SHARED_SECRET_LEN]>>);
 
 impl SharedSecret {
     /// The secret's bytes.
     pub fn as_bytes(&self) -> &[u8; SHARED_SECRET_LEN] {
         &self.0
+    }
+
+    /// A zero secret in its heap home, for the secret to be written into.
+    fn zero() -> Self {
+        Self(Box::new(Zeroizing::new([0; SHARED_SECRET_LEN])))
     }
 }
 
@@ -263,12 +273,10 @@ impl EncapsulationKey {
             return Err(Error::KeyLength);
         }
         let (t_bytes, rho) = bytes.split_last_chunk::<32>().ok_or(Error::KeyLength)?;
-        let t_hat: Box<[Poly]> = t_bytes
-            .as_chunks::<ENCODED12_LEN>()
-            .0
-            .iter()
-            .map(Poly::decode12)
-            .collect();
+        let mut t_hat = Poly::zeros(set.rank());
+        for (t, bytes) in t_hat.iter_mut().zip(t_bytes.as_chunks::<ENCODED12_LEN>().0) {
+            t.decode12(bytes);
+        }
         let mut reencoded = Vec::with_capacity(t_bytes.len());
         kpke::encode12_into(&t_hat, &mut reencoded);
         if reencoded != t_bytes {
@@ -306,8 +314,8 @@ impl EncapsulationKey {
     ///
     /// [`Error::Rng`] when the generator fails.
     pub fn encapsulate(&self, rng: &mut impl Rng) -> Result<(Vec<u8>, SharedSecret), Error> {
-        let mut m = Zeroizing::new([0u8; 32]);
-        rng.fill_bytes(&mut *m).map_err(Error::Rng)?;
+        let mut m = Box::new(Zeroizing::new([0u8; 32]));
+        rng.fill_bytes(&mut **m).map_err(Error::Rng)?;
         Ok(self.encapsulate_internal(&m))
     }
 
@@ -316,10 +324,14 @@ impl EncapsulationKey {
     /// output, so `m` must be secret and fresh; use [`Self::encapsulate`]
     /// outside known-answer tests.
     pub fn encapsulate_internal(&self, m: &[u8; 32]) -> (Vec<u8>, SharedSecret) {
-        let (k, r) = kpke::g(&[m, &self.h]);
+        let mut k_r = Box::new(Zeroizing::new([[0u8; 32]; 2]));
+        kpke::g(&[m, &self.h], &mut k_r);
+        let [k, r] = &**k_r;
         let mut c = vec![0; self.set.ciphertext_len()];
-        self.encrypt(m, &r, &mut c);
-        (c, SharedSecret(k))
+        self.encrypt(m, r, &mut c);
+        let mut secret = SharedSecret::zero();
+        secret.0.copy_from_slice(k);
+        (c, secret)
     }
 
     /// K-PKE.Encrypt (Algorithm 14) under this key.
@@ -329,16 +341,16 @@ impl EncapsulationKey {
 }
 
 /// An ML-KEM decapsulation key, the private key. Its secret parts and seed
-/// are zeroized on drop.
+/// live on the heap and are zeroized on drop.
 #[derive(Clone)]
 pub struct DecapsulationKey {
     ek: EncapsulationKey,
     /// The k polynomials of ŝ, in NTT form.
     s_hat: Box<[Poly]>,
     /// The implicit-rejection value z.
-    z: Zeroizing<[u8; 32]>,
+    z: Box<Zeroizing<[u8; 32]>>,
     /// d ‖ z, when the key was made from it.
-    seed: Option<Zeroizing<[u8; SEED_LEN]>>,
+    seed: Option<Box<Zeroizing<[u8; SEED_LEN]>>>,
 }
 
 impl core::fmt::Debug for DecapsulationKey {
@@ -357,39 +369,46 @@ impl DecapsulationKey {
     ///
     /// [`Error::Rng`] when the generator fails.
     pub fn generate(set: ParameterSet, rng: &mut impl Rng) -> Result<Self, Error> {
-        let mut seed = Zeroizing::new([0u8; SEED_LEN]);
-        rng.fill_bytes(&mut *seed).map_err(Error::Rng)?;
-        Ok(Self::from_seed(set, &seed))
+        let mut seed = Box::new(Zeroizing::new([0u8; SEED_LEN]));
+        rng.fill_bytes(&mut **seed).map_err(Error::Rng)?;
+        Ok(Self::from_heap_seed(set, seed))
     }
 
     /// ML-KEM.KeyGen_internal (FIPS 203 Algorithm 16) on the seed d ‖ z, the
     /// form OpenSSL's `hexseed` option and RFC 9935's seed take.
     pub fn from_seed(set: ParameterSet, seed: &[u8; SEED_LEN]) -> Self {
-        let (mut d, mut z) = (Zeroizing::new([0u8; 32]), Zeroizing::new([0u8; 32]));
-        d.copy_from_slice(&seed[..32]);
-        z.copy_from_slice(&seed[32..]);
-        let keys = with_rank!(set, K => kpke::key_gen::<K>(&d));
+        let mut owned = Box::new(Zeroizing::new([0u8; SEED_LEN]));
+        owned.copy_from_slice(seed);
+        Self::from_heap_seed(set, owned)
+    }
+
+    /// KeyGen_internal on a seed already in its heap home, which the key
+    /// keeps.
+    fn from_heap_seed(set: ParameterSet, seed: Box<Zeroizing<[u8; SEED_LEN]>>) -> Self {
+        let (d, z) = seed.split_at(32);
+        let keys = with_rank!(set, K => kpke::key_gen::<K>(d));
         let mut ek = Vec::with_capacity(set.encapsulation_key_len());
         kpke::encode12_into(&keys.t_hat, &mut ek);
         ek.extend_from_slice(&keys.rho);
         Self {
             ek: EncapsulationKey::new(set, ek.into(), keys.t_hat, keys.a_hat),
             s_hat: keys.s_hat,
-            z,
-            seed: Some(Zeroizing::new(*seed)),
+            z: heap_copy(z),
+            seed: Some(seed),
         }
     }
 
     /// Reads an expanded decapsulation key, dk = ByteEncode12(ŝ) ‖ ek ‖
     /// H(ek) ‖ z, running the checks of FIPS 203 section 7.3 (the length and
     /// the hash check of equation 7.2) and the section 7.2 check of the ek it
-    /// holds.
+    /// holds. Like OpenSSL, it also refuses a coefficient of ŝ at or above
+    /// q, comparing the re-encoded ŝ with its bytes in constant time.
     ///
     /// # Errors
     ///
     /// [`Error::KeyLength`] for the wrong length, [`Error::KeyModulus`] when
-    /// the embedded ek fails its modulus check, and [`Error::KeyHash`] when
-    /// the stored H(ek) is wrong.
+    /// the embedded ek fails its modulus check or ŝ is not reduced, and
+    /// [`Error::KeyHash`] when the stored H(ek) is wrong.
     pub fn from_expanded(set: ParameterSet, dk: &[u8]) -> Result<Self, Error> {
         if dk.len() != set.decapsulation_key_len() {
             return Err(Error::KeyLength);
@@ -403,15 +422,19 @@ impl DecapsulationKey {
         if ek.h != *h {
             return Err(Error::KeyHash);
         }
+        let mut s_hat = Poly::zeros(set.rank());
+        for (s, bytes) in s_hat.iter_mut().zip(s_bytes.as_chunks::<ENCODED12_LEN>().0) {
+            s.decode12(bytes);
+        }
+        let mut reencoded = Zeroizing::new(Vec::with_capacity(s_bytes.len()));
+        kpke::encode12_into(&s_hat, &mut reencoded);
+        if !bool::from(reencoded.ct_eq(s_bytes)) {
+            return Err(Error::KeyModulus);
+        }
         Ok(Self {
             ek,
-            s_hat: s_bytes
-                .as_chunks::<ENCODED12_LEN>()
-                .0
-                .iter()
-                .map(Poly::decode12)
-                .collect(),
-            z: Zeroizing::new(*z),
+            s_hat,
+            z: heap_copy(z),
             seed: None,
         })
     }
@@ -423,13 +446,13 @@ impl DecapsulationKey {
         kpke::encode12_into(&self.s_hat, &mut dk);
         dk.extend_from_slice(&self.ek.bytes);
         dk.extend_from_slice(&self.ek.h);
-        dk.extend_from_slice(&*self.z);
+        dk.extend_from_slice(&**self.z);
         dk
     }
 
     /// The seed d ‖ z, or `None` for a key read from its expanded form.
     pub fn seed(&self) -> Option<&[u8; SEED_LEN]> {
-        self.seed.as_deref()
+        self.seed.as_deref().map(|seed| &**seed)
     }
 
     /// The matching encapsulation key.
@@ -458,24 +481,79 @@ impl DecapsulationKey {
             return Err(Error::CiphertextLength);
         }
         // ML-KEM.Decaps_internal (Algorithm 18).
-        let m = with_rank!(self.ek.set, K => kpke::decrypt::<K>(&self.s_hat, ciphertext));
-        let (k, r) = kpke::g(&[&*m, &self.ek.h]);
-        let mut secret = kpke::j(&self.z, ciphertext);
+        let mut m = Box::new(Zeroizing::new([0u8; 32]));
+        with_rank!(self.ek.set, K => kpke::decrypt::<K>(&self.s_hat, ciphertext, &mut m));
+        let mut k_r = Box::new(Zeroizing::new([[0u8; 32]; 2]));
+        kpke::g(&[&**m, &self.ek.h], &mut k_r);
+        let [k, r] = &**k_r;
+        let mut secret = SharedSecret::zero();
+        kpke::j(&self.z, ciphertext, &mut secret.0);
         let mut reencrypted = Zeroizing::new(vec![0; ciphertext.len()]);
-        self.ek.encrypt(&m, &r, &mut reencrypted);
+        self.ek.encrypt(&m, r, &mut reencrypted);
         let matches = ciphertext.ct_eq(&reencrypted);
-        for (out, k) in secret.iter_mut().zip(k.iter()) {
+        for (out, k) in secret.0.iter_mut().zip(k) {
             out.conditional_assign(k, matches);
         }
-        Ok(SharedSecret(secret))
+        Ok(secret)
     }
+}
+
+/// A copy of 32 secret bytes in a zeroed heap allocation of its own.
+fn heap_copy(bytes: &[u8]) -> Box<Zeroizing<[u8; 32]>> {
+    let mut copy = Box::new(Zeroizing::new([0; 32]));
+    copy.copy_from_slice(bytes);
+    copy
 }
 
 #[cfg(test)]
 mod tests {
     use alloc::vec::Vec;
 
-    use super::{ParameterSet, SHARED_SECRET_LEN};
+    use super::{
+        DecapsulationKey, EncapsulationKey, ParameterSet, SEED_LEN, SHARED_SECRET_LEN, SharedSecret,
+    };
+
+    /// The secrets stay behind pointers, so a move copies no secret byte: a
+    /// shared secret is one pointer, and a decapsulation key is its public
+    /// key and the pointers to ŝ, z and the seed.
+    #[test]
+    fn moving_a_key_or_a_secret_copies_pointers_not_secrets() {
+        let pointer = size_of::<usize>();
+        assert_eq!(size_of::<SharedSecret>(), pointer);
+        assert_eq!(
+            size_of::<DecapsulationKey>(),
+            size_of::<EncapsulationKey>() + 4 * pointer
+        );
+    }
+
+    #[test]
+    fn shared_secrets_that_differ_in_any_one_byte_are_not_equal() {
+        let secret = |position: usize, value: u8| {
+            let mut secret = SharedSecret::zero();
+            secret.0[position] = value;
+            secret
+        };
+        for position in 0..SHARED_SECRET_LEN {
+            assert_eq!(secret(position, 7), secret(position, 7), "{position}");
+            assert_ne!(secret(position, 7), secret(position, 8), "{position}");
+        }
+    }
+
+    #[test]
+    fn seed_is_the_seed_of_the_key_and_none_for_an_expanded_key() {
+        let seed: [u8; SEED_LEN] = core::array::from_fn(|i| i as u8);
+        for &set in ParameterSet::ALL {
+            let dk = DecapsulationKey::from_seed(set, &seed);
+            assert_eq!(dk.seed(), Some(&seed), "{}", set.name());
+            let expanded = DecapsulationKey::from_expanded(set, &dk.to_expanded());
+            assert_eq!(
+                expanded.map(|dk| dk.seed().copied()),
+                Ok(None),
+                "{}",
+                set.name()
+            );
+        }
+    }
 
     #[test]
     fn lengths_match_fips_203_table_3() {

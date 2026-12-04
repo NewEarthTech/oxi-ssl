@@ -21,7 +21,7 @@
 //! with MGF1 and every salt-length setting OpenSSL accepts.
 //!
 //! ```
-//! use oxi_ssl_hash::{Algorithm, Hasher};
+//! use oxi_ssl_hash::{Algorithm, Digest, Sha256};
 //! use oxi_ssl_pkey::rsa::{F4, PssParams, RsaPrivateKey};
 //! # use oxi_ssl_rand::{Error, Rng};
 //! # struct TestRng(u64);
@@ -40,9 +40,7 @@
 //! // Real callers pass `oxi_ssl_rand::SystemRng` or a seeded `CtrDrbg`.
 //! # let mut rng = TestRng(0x0123_4567_89ab_cdef);
 //! let key = RsaPrivateKey::generate(1024, &F4, &mut rng)?;
-//! let mut hasher = Hasher::new(Algorithm::Sha256);
-//! hasher.update(b"message");
-//! let digest = hasher.finalize();
+//! let digest = Sha256::digest(b"message");
 //!
 //! let signature = key.sign_pkcs1v15(Algorithm::Sha256, &digest, &mut rng)?;
 //! key.public_key().verify_pkcs1v15(Algorithm::Sha256, &digest, &signature)?;

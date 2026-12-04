@@ -246,7 +246,7 @@ mod tests {
         }
         shake.update(&buffer);
         let mut hash = [0u8; 32];
-        shake.finalize_xof().read(&mut hash);
+        shake.reader().read(&mut hash);
         let hex: Vec<u8> = hash
             .iter()
             .flat_map(|byte| [byte >> 4, byte & 15])

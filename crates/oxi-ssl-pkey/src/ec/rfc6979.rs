@@ -44,48 +44,52 @@ pub(super) fn sign<C: Params<N>, const N: usize>(
 }
 
 /// The HMAC_DRBG state of RFC 6979, section 3.2, steps b to g, and the
-/// candidate loop of step h. K and V are updated in place, so no stale copy
-/// of either is left behind.
+/// candidate loop of step h. K, V, and the HMAC keyed with K are updated in
+/// place and wipe themselves, so no stale copy of any is left behind.
 struct Generator<D: Digest> {
-    k: D::Output,
-    v: D::Output,
+    k: Zeroizing<D::Output>,
+    v: Zeroizing<D::Output>,
+    /// HMAC keyed with `k`.
+    mac: Hmac<D>,
 }
 
 impl<D: Digest> Generator<D> {
-    /// Steps b to g: seeds K and V from `int2octets(x)` and
+    /// Steps b and c: V = 0x01 0x01 ... and K = 0x00 0x00 ..., which holds
+    /// nothing secret yet.
+    fn new() -> Self {
+        let mut generator = Self {
+            k: Zeroizing::new(D::ZEROED_OUTPUT),
+            v: Zeroizing::new(D::ZEROED_OUTPUT),
+            mac: Hmac::default(),
+        };
+        (*generator.v).as_mut().fill(0x01);
+        generator.mac.set_key((*generator.k).as_ref());
+        generator
+    }
+
+    /// Steps d to g: seeds K and V from `int2octets(x)` and
     /// `bits2octets(h1)`.
-    fn new(x: &[u8], h1: &[u8]) -> Self {
-        let filled = |byte| {
-            let mut out = D::digest(&[]);
-            out.as_mut().fill(byte);
-            out
-        };
-        let mut state = Self {
-            k: filled(0x00),
-            v: filled(0x01),
-        };
+    fn seed(&mut self, x: &[u8], h1: &[u8]) {
         for tag in [0x00u8, 0x01] {
-            state.update_k(&[&[tag], x, h1]);
-            state.update_v();
+            self.update_k(&[&[tag], x, h1]);
+            self.update_v();
         }
-        state
     }
 
     /// `K = HMAC_K(V || suffix[0] || suffix[1] || ...)`.
     fn update_k(&mut self, suffix: &[&[u8]]) {
-        let mut mac = Hmac::<D>::new(self.k.as_ref());
-        mac.update(self.v.as_ref());
+        self.mac.update((*self.v).as_ref());
         for part in suffix {
-            mac.update(part);
+            self.mac.update(part);
         }
-        self.k = mac.finalize();
+        self.mac.finalize_into(&mut self.k);
+        self.mac.set_key((*self.k).as_ref());
     }
 
     /// `V = HMAC_K(V)`.
     fn update_v(&mut self) {
-        let mut mac = Hmac::<D>::new(self.k.as_ref());
-        mac.update(self.v.as_ref());
-        self.v = mac.finalize();
+        self.mac.update((*self.v).as_ref());
+        self.mac.finalize_into(&mut self.v);
     }
 }
 
@@ -104,7 +108,7 @@ impl<D: Digest> Candidates for Generator<D> {
     fn fill(&mut self, t: &mut [u8]) {
         for chunk in t.chunks_mut(D::OUTPUT_LEN) {
             self.update_v();
-            chunk.copy_from_slice(&self.v.as_ref()[..chunk.len()]);
+            chunk.copy_from_slice(&(*self.v).as_ref()[..chunk.len()]);
         }
     }
 
@@ -112,13 +116,6 @@ impl<D: Digest> Candidates for Generator<D> {
     fn reseed(&mut self) {
         self.update_k(&[&[0x00]]);
         self.update_v();
-    }
-}
-
-impl<D: Digest> Drop for Generator<D> {
-    fn drop(&mut self) {
-        self.k.as_mut().zeroize();
-        self.v.as_mut().zeroize();
     }
 }
 
@@ -133,7 +130,8 @@ fn sign_with_hash<C: Params<N>, const N: usize, D: Digest>(
     let mut h1 = [0u8; MAX_LEN];
     d.write_be_bytes(&mut x[..len]);
     e.write_be_bytes(&mut h1[..len]);
-    let mut generator = Generator::<D>::new(&x[..len], &h1[..len]);
+    let mut generator = Generator::<D>::new();
+    generator.seed(&x[..len], &h1[..len]);
     x.zeroize();
     h1.zeroize();
     sign_with_candidates::<C, N>(d, &e, &mut generator)
@@ -188,7 +186,8 @@ mod tests {
     fn generator_matches_the_rfc_6979_a_1_2_walkthrough() {
         let x = hex("00 9A 4D 67 92 29 5A 7F 73 0F C3 F2 B4 9C BC 0F 62 E8 62 27 2F");
         let h1 = hex("01 79 5E DF 0D 54 DB 76 0F 15 6D 0D AC 04 C0 32 2B 3A 20 42 24");
-        let mut generator = Generator::<Sha256>::new(&x, &h1);
+        let mut generator = Generator::<Sha256>::new();
+        generator.seed(&x, &h1);
         assert_eq!(
             generator.k[..],
             hex("0CF2FE96D5619C9EF53CB7417D49D37EA68A4FFED0D7E623E38689289911BD57")
