@@ -58,9 +58,7 @@ pub use hmac::Hmac;
 pub use keccak::keccak_f1600;
 pub use sha1::Sha1;
 pub use sha2::{Sha224, Sha256, Sha384, Sha512, Sha512_224, Sha512_256};
-pub use sha3::{
-    Sha3_224, Sha3_256, Sha3_384, Sha3_512, Shake128, Shake128Reader, Shake256, Shake256Reader,
-};
+pub use sha3::{Sha3_224, Sha3_256, Sha3_384, Sha3_512, Shake128, Shake256};
 
 /// A fixed-output hash function.
 ///
@@ -73,7 +71,7 @@ pub trait Digest: Clone + Default {
     /// Input block length in bytes (HMAC uses it).
     const BLOCK_LEN: usize;
     /// The digest, a `[u8; OUTPUT_LEN]`.
-    type Output: AsRef<[u8]> + AsMut<[u8]> + Copy + Eq + core::fmt::Debug + Zeroize;
+    type Output: AsRef<[u8]> + AsMut<[u8]> + Eq + core::fmt::Debug + Zeroize;
     /// An output of zero bytes, `[0; OUTPUT_LEN]`, to write a digest into.
     const ZEROED_OUTPUT: Self::Output;
 
@@ -88,18 +86,6 @@ pub trait Digest: Clone + Default {
     /// Pads the message, writes the digest into `out`, and resets this
     /// state to [`Default`], wiping everything it absorbed.
     fn finalize_into(&mut self, out: &mut Self::Output);
-
-    /// Pads the message and returns the digest.
-    ///
-    /// This moves the state into the call, which leaves a copy of it, and of
-    /// any input it buffered, on the caller's stack. It is kept only for the
-    /// callers not yet moved to [`finalize_into`](Digest::finalize_into).
-    fn finalize(self) -> Self::Output {
-        let mut state = self;
-        let mut out = Self::ZEROED_OUTPUT;
-        state.finalize_into(&mut out);
-        out
-    }
 
     /// The digest of `data` in one call.
     ///
@@ -120,10 +106,6 @@ pub trait Digest: Clone + Default {
 /// [`Default`] gives a fresh state. Feed it with [`update`](Xof::update),
 /// then read the output through [`reader`](Xof::reader).
 pub trait Xof: Clone + Default {
-    /// The output stream [`finalize_xof`](Xof::finalize_xof) returns, which
-    /// owns the state.
-    type Reader: XofReader;
-
     /// Feeds message bytes.
     fn update(&mut self, data: &[u8]);
 
@@ -132,13 +114,6 @@ pub trait Xof: Clone + Default {
     /// the reader wipes the state and resets it to [`Default`], ready for a
     /// new message.
     fn reader(&mut self) -> impl XofReader;
-
-    /// Pads the message and returns a reader that owns the state.
-    ///
-    /// This moves the state into the call, which leaves a copy of it, and so
-    /// of the input it absorbed, on the caller's stack. It is kept only for
-    /// the callers not yet moved to [`reader`](Xof::reader).
-    fn finalize_xof(self) -> Self::Reader;
 }
 
 /// Squeezes XOF output. Successive reads continue one output stream, so

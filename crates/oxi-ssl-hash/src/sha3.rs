@@ -77,10 +77,9 @@ sha3!(
     72
 );
 
-/// Defines a public SHAKE function over a sponge of rate `$rate`, and the
-/// reader its by-value `finalize_xof` returns.
+/// Defines a public SHAKE function over a sponge of rate `$rate`.
 macro_rules! shake {
-    ($(#[$doc:meta])* $name:ident, $reader:ident, $rate:literal) => {
+    ($(#[$doc:meta])* $name:ident, $rate:literal) => {
         $(#[$doc])*
         pub struct $name(Sponge<$rate>);
 
@@ -101,28 +100,12 @@ macro_rules! shake {
         }
 
         impl Xof for $name {
-            type Reader = $reader;
-
             fn update(&mut self, data: &[u8]) {
                 self.0.absorb(data);
             }
 
             fn reader(&mut self) -> impl XofReader {
                 self.0.reader(SHAKE_SUFFIX)
-            }
-
-            fn finalize_xof(mut self) -> $reader {
-                self.0.pad(SHAKE_SUFFIX);
-                $reader(self.0)
-            }
-        }
-
-        #[doc = concat!("The output stream [`Xof::finalize_xof`] returns for [`", stringify!($name), "`], which owns the state.")]
-        pub struct $reader(Sponge<$rate>);
-
-        impl XofReader for $reader {
-            fn read(&mut self, out: &mut [u8]) {
-                self.0.squeeze(out);
             }
         }
     };
@@ -131,13 +114,11 @@ macro_rules! shake {
 shake!(
     /// SHAKE128, with a rate of 168 bytes.
     Shake128,
-    Shake128Reader,
     168
 );
 shake!(
     /// SHAKE256, with a rate of 136 bytes.
     Shake256,
-    Shake256Reader,
     136
 );
 
@@ -299,14 +280,5 @@ mod tests {
         let mut second = vec![0u8; 300];
         xof.reader().read(&mut second);
         assert_eq!(second, stream::<Shake256>(300));
-    }
-
-    #[test]
-    fn the_owning_reader_gives_the_same_stream() {
-        let mut xof = Shake128::default();
-        xof.update(b"split reads");
-        let mut out = vec![0u8; 400];
-        xof.finalize_xof().read(&mut out);
-        assert_eq!(out, stream::<Shake128>(400));
     }
 }
