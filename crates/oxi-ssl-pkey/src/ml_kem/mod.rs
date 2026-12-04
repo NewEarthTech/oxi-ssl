@@ -252,7 +252,7 @@ impl core::fmt::Debug for EncapsulationKey {
 impl EncapsulationKey {
     /// Reads an encapsulation key, running the input check of FIPS 203
     /// section 7.2: the length, then the modulus check of equation 7.1,
-    /// ByteEncode12(ByteDecode12(ek[0:384k])) = ek[0:384k].
+    /// `ByteEncode12(ByteDecode12(ek[0:384k])) = ek[0:384k]`.
     ///
     /// # Errors
     ///
