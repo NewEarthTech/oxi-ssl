@@ -46,6 +46,23 @@
 //! # Ok::<(), oxi_ssl_symm::Error>(())
 //! ```
 //!
+//! # Block cipher modes
+//!
+//! [`CbcEncryptor`] and [`CbcDecryptor`] implement CBC (NIST SP 800-38A) with
+//! PKCS#7 padding or none, and [`Ctr`] implements CTR with the full 128-bit
+//! big-endian counter, over any [`BlockCipher`]. Both match `openssl enc`
+//! byte for byte, and both stream.
+//!
+//! ```
+//! use oxi_ssl_symm::{Aes, Padding, cbc_decrypt, cbc_encrypt};
+//!
+//! let aes = Aes::new(&[9; 32])?;
+//! let ciphertext = cbc_encrypt(&aes, &[0; 16], b"attack at dawn", Padding::Pkcs7)?;
+//! assert_eq!(ciphertext.len(), 16);
+//! assert_eq!(cbc_decrypt(&aes, &[0; 16], &ciphertext, Padding::Pkcs7)?, b"attack at dawn");
+//! # Ok::<(), oxi_ssl_symm::Error>(())
+//! ```
+//!
 //! # Constant time
 //!
 //! Every cipher and MAC here runs in constant time: no branch, loop bound, or
@@ -64,8 +81,10 @@ extern crate alloc;
 mod aead;
 mod aes;
 mod block_cipher;
+mod cbc;
 mod chacha20;
 mod chacha20poly1305;
+mod ctr;
 mod gcm;
 mod ghash;
 mod poly1305;
@@ -73,8 +92,10 @@ mod poly1305;
 pub use aead::{Aead, TAG_SIZE, Tag};
 pub use aes::{Aes, Aes128, Aes192, Aes256, BLOCK_SIZE};
 pub use block_cipher::BlockCipher;
+pub use cbc::{CbcDecryptor, CbcEncryptor, Padding, cbc_decrypt, cbc_encrypt};
 pub use chacha20::{ChaCha20, chacha20_block};
 pub use chacha20poly1305::ChaCha20Poly1305;
+pub use ctr::Ctr;
 pub use gcm::{Aes128Gcm, Aes192Gcm, Aes256Gcm, AesGcm};
 pub use ghash::Ghash;
 pub use poly1305::Poly1305;
@@ -104,6 +125,14 @@ pub enum Error {
     /// The tag does not match the key, nonce, associated data, and
     /// ciphertext. The buffer that held the ciphertext has been zeroed.
     AuthenticationFailed,
+    /// Without padding, the input must be a whole number of blocks; with
+    /// padding, a ciphertext must be.
+    PartialBlock {
+        /// The length of the input, in bytes.
+        len: usize,
+    },
+    /// The decrypted data does not end in valid PKCS#7 padding.
+    InvalidPadding,
 }
 
 impl core::fmt::Display for Error {
@@ -119,6 +148,10 @@ impl core::fmt::Display for Error {
             Self::InvalidTagLength { len } => write!(f, "invalid tag length {len}"),
             Self::MessageTooLong => f.write_str("message too long for one key and nonce"),
             Self::AuthenticationFailed => f.write_str("authentication failed"),
+            Self::PartialBlock { len } => {
+                write!(f, "input length {len} is not a whole number of blocks")
+            }
+            Self::InvalidPadding => f.write_str("bad decrypt: invalid padding"),
         }
     }
 }
