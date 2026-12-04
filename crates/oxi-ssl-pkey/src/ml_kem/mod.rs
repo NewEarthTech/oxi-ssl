@@ -510,7 +510,7 @@ mod tests {
     use alloc::vec::Vec;
 
     use super::{
-        DecapsulationKey, EncapsulationKey, ParameterSet, SHARED_SECRET_LEN, SharedSecret,
+        DecapsulationKey, EncapsulationKey, ParameterSet, SEED_LEN, SHARED_SECRET_LEN, SharedSecret,
     };
 
     /// The secrets stay behind pointers, so a move copies no secret byte: a
@@ -524,6 +524,35 @@ mod tests {
             size_of::<DecapsulationKey>(),
             size_of::<EncapsulationKey>() + 4 * pointer
         );
+    }
+
+    #[test]
+    fn shared_secrets_that_differ_in_any_one_byte_are_not_equal() {
+        let secret = |position: usize, value: u8| {
+            let mut secret = SharedSecret::zero();
+            secret.0[position] = value;
+            secret
+        };
+        for position in 0..SHARED_SECRET_LEN {
+            assert_eq!(secret(position, 7), secret(position, 7), "{position}");
+            assert_ne!(secret(position, 7), secret(position, 8), "{position}");
+        }
+    }
+
+    #[test]
+    fn seed_is_the_seed_of_the_key_and_none_for_an_expanded_key() {
+        let seed: [u8; SEED_LEN] = core::array::from_fn(|i| i as u8);
+        for &set in ParameterSet::ALL {
+            let dk = DecapsulationKey::from_seed(set, &seed);
+            assert_eq!(dk.seed(), Some(&seed), "{}", set.name());
+            let expanded = DecapsulationKey::from_expanded(set, &dk.to_expanded());
+            assert_eq!(
+                expanded.map(|dk| dk.seed().copied()),
+                Ok(None),
+                "{}",
+                set.name()
+            );
+        }
     }
 
     #[test]
