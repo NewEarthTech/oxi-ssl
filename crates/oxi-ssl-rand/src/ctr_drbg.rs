@@ -409,7 +409,7 @@ mod tests {
     use alloc::vec;
     use alloc::vec::Vec;
 
-    use super::{CtrDrbg, ENTROPY_LEN, MAX_REQUEST, NONCE_LEN, RESEED_INTERVAL};
+    use super::{CtrDrbg, ENTROPY_LEN, MAX_REQUEST, NONCE_LEN};
     use crate::{EntropySource, Error, Rng};
 
     /// A source that counts its calls and returns a counter pattern, or fails
@@ -468,16 +468,35 @@ mod tests {
         );
     }
 
+    /// Make `count` one-byte generate requests; return the source's calls.
+    fn requests(drbg: &mut CtrDrbg<CountingSource>, count: usize) -> usize {
+        let mut byte = [0u8; 1];
+        for _ in 0..count {
+            drbg.generate(&mut byte, &[]).unwrap();
+        }
+        drbg.source.calls
+    }
+
     #[test]
     fn reseed_counter_forces_a_reseed_after_the_interval() {
         let mut drbg = CtrDrbg::new(CountingSource::default(), &[]).unwrap();
-        let mut byte = [0u8; 1];
-        for _ in 0..RESEED_INTERVAL {
-            drbg.generate(&mut byte, &[]).unwrap();
-        }
-        assert_eq!(drbg.source.calls, 1, "reseeded before the interval ran out");
-        drbg.generate(&mut byte, &[]).unwrap();
-        assert_eq!(drbg.source.calls, 2, "no reseed once the interval ran out");
+        assert_eq!(requests(&mut drbg, 65_536), 1, "reseeded too early");
+        assert_eq!(requests(&mut drbg, 1), 2, "no reseed after the interval");
+        assert_eq!(
+            requests(&mut drbg, 65_535),
+            2,
+            "the forced reseed did not restart the interval"
+        );
+        assert_eq!(requests(&mut drbg, 1), 3, "no second forced reseed");
+
+        drbg.reseed(&[]).unwrap();
+        assert_eq!(drbg.source.calls, 4);
+        assert_eq!(
+            requests(&mut drbg, 65_536),
+            4,
+            "an explicit reseed did not restart the interval"
+        );
+        assert_eq!(requests(&mut drbg, 1), 5, "no reseed after the interval");
     }
 
     #[test]
@@ -537,11 +556,9 @@ mod tests {
     #[test]
     fn a_due_reseed_that_fails_fails_the_request_and_is_retried() {
         let mut drbg = CtrDrbg::new(CountingSource::default(), &[]).unwrap();
-        let mut byte = [0u8; 1];
-        for _ in 0..65_536 {
-            drbg.generate(&mut byte, &[]).unwrap();
-        }
+        assert_eq!(requests(&mut drbg, 65_536), 1);
         drbg.source.failing = true;
+        let mut byte = [0u8; 1];
         assert_eq!(
             drbg.generate(&mut byte, &[]),
             Err(Error::EntropyUnavailable)
@@ -552,8 +569,7 @@ mod tests {
         );
         assert_eq!(drbg.source.calls, 3, "the second request did not retry");
         drbg.source.failing = false;
-        drbg.generate(&mut byte, &[]).unwrap();
-        assert_eq!(drbg.source.calls, 4, "the reseed was not retried");
+        assert_eq!(requests(&mut drbg, 1), 4, "the reseed was not retried");
     }
 
     #[test]
