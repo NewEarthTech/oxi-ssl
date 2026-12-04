@@ -206,8 +206,25 @@ impl SeededKey for ml_kem::DecapsulationKey {
         Ok(Self::from_seed(set, seed))
     }
 
+    /// Loads dk with the checks of FIPS 203 section 7.3, then runs the
+    /// pairwise test OpenSSL runs when it imports an expanded key: dk must
+    /// decapsulate what its own ek encapsulates. The test catches a changed
+    /// ŝ, which the hash check cannot see. Its message is fixed, as with
+    /// OpenSSL's `import_pct_type=fixed`, since the secret is thrown away.
     fn from_expanded_bytes(set: Self::Set, expanded: &[u8]) -> Result<Self, Error> {
-        Self::from_expanded(set, expanded).map_err(|_| Error::InvalidPrivateKey)
+        const PAIRWISE_MESSAGE: [u8; 32] = [0x5a; 32];
+        let key = Self::from_expanded(set, expanded).map_err(|_| Error::InvalidPrivateKey)?;
+        let (ciphertext, sent) = key
+            .encapsulation_key()
+            .encapsulate_internal(&PAIRWISE_MESSAGE);
+        let received = key
+            .decapsulate(&ciphertext)
+            .map_err(|_| Error::InvalidPrivateKey)?;
+        if bool::from(sent.ct_eq(&received)) {
+            Ok(key)
+        } else {
+            Err(Error::KeyMismatch)
+        }
     }
 
     fn seed_bytes(&self) -> Option<&[u8]> {
