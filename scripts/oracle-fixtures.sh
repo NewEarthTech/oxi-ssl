@@ -205,6 +205,8 @@ s32=$(hexseq 0 32)
 s64=$(hexseq 0 64)
 made formats/ml-dsa-44-retain-seed-no.der genpkey -provparam ml-dsa.retain_seed=no -algorithm ML-DSA-44 -pkeyopt "hexseed:$s32" -outform DER -out formats/ml-dsa-44-retain-seed-no.der
 made formats/ml-kem-512-retain-seed-no.der genpkey -provparam ml-kem.retain_seed=no -algorithm ML-KEM-512 -pkeyopt "hexseed:$s64" -outform DER -out formats/ml-kem-512-retain-seed-no.der
+cap formats/ml-dsa-44-retain-seed-no-text.txt pkey -provparam ml-dsa.retain_seed=no -in keys/ML-DSA-44/priv.pem -text -noout
+made formats/ml-dsa-44-retain-seed-no-list.der pkey -provparam ml-dsa.retain_seed=no -provparam "ml-dsa.output_formats=seed-only,priv-only" -in keys/ML-DSA-44/priv.pem -outform DER -out formats/ml-dsa-44-retain-seed-no-list.der
 made formats/ml-dsa-44-prefer-seed-no.der pkey -provparam ml-dsa.prefer_seed=no -in keys/ML-DSA-44/priv.pem -outform DER -out formats/ml-dsa-44-prefer-seed-no.der
 made formats/ml-dsa-44-seed-only-then-priv-only.der pkey -provparam "ml-dsa.output_formats=seed-only,priv-only" -in keys/ML-DSA-44/priv-priv-only.pem -outform DER -out formats/ml-dsa-44-seed-only-then-priv-only.der
 outcome formats/ml-dsa-44-seed-only-without-seed.txt -- pkey -provparam ml-dsa.output_formats=seed-only -in keys/ML-DSA-44/priv-priv-only.pem -outform DER -out "$tmp/x.der"
