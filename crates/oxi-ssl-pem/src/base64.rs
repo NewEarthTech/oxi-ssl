@@ -12,7 +12,7 @@ use alloc::vec::Vec;
 use subtle::{
     Choice, ConditionallySelectable, ConstantTimeEq, ConstantTimeGreater, ConstantTimeLess,
 };
-use zeroize::{Zeroize, Zeroizing};
+use zeroize::Zeroizing;
 
 use crate::Error;
 
@@ -32,20 +32,23 @@ pub fn encode(data: &[u8]) -> String {
 /// # Errors
 ///
 /// [`Error::InvalidBase64`] for a character outside the alphabet and that
-/// whitespace, a symbol after `=`, or padding that does not complete the last
-/// group of four symbols. Bits that padding discards may be set, as OpenSSL
-/// allows.
+/// whitespace, a symbol after `=`, a third `=`, or padding that does not
+/// complete the last group of four symbols. Bits that padding discards may
+/// be set, as OpenSSL allows.
 pub fn decode(text: &[u8]) -> Result<Vec<u8>, Error> {
     let mut out = Zeroizing::new(Vec::with_capacity(text.len() / 4 * 3 + 3));
-    let mut group: u32 = 0;
+    let mut group = Zeroizing::new(0u32);
     let mut symbols = 0;
-    let mut padding = 0;
+    let mut padding: u8 = 0;
     let mut valid = Choice::from(1);
     for &symbol in text {
         if bool::from(is_whitespace(symbol)) {
             continue;
         }
         if bool::from(symbol.ct_eq(&b'=')) {
+            if padding == 2 {
+                return Err(Error::InvalidBase64);
+            }
             padding += 1;
             continue;
         }
@@ -54,30 +57,24 @@ pub fn decode(text: &[u8]) -> Result<Vec<u8>, Error> {
         }
         let (value, in_alphabet) = sextet(symbol);
         valid &= in_alphabet;
-        group = group << 6 | u32::from(value);
+        *group = *group << 6 | u32::from(value);
         symbols += 1;
         if symbols == 4 {
             let [_, first, second, third] = group.to_be_bytes();
             out.extend_from_slice(&[first, second, third]);
-            group = 0;
+            *group = 0;
             symbols = 0;
         }
     }
-    let result = match (symbols, padding) {
-        (0, 0) => Ok(()),
-        (2, 2) => {
-            out.push((group >> 4) as u8);
-            Ok(())
-        }
+    match (symbols, padding) {
+        (0, 0) => {}
+        (2, 2) => out.push((*group >> 4) as u8),
         (3, 1) => {
-            let [_, _, first, second] = (group >> 2).to_be_bytes();
+            let [_, _, first, second] = (*group >> 2).to_be_bytes();
             out.extend_from_slice(&[first, second]);
-            Ok(())
         }
-        _ => Err(Error::InvalidBase64),
-    };
-    group.zeroize();
-    result?;
+        _ => return Err(Error::InvalidBase64),
+    }
     if bool::from(valid) {
         Ok(core::mem::take(&mut *out))
     } else {

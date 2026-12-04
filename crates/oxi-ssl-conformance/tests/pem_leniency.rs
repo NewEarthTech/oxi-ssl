@@ -22,6 +22,8 @@ enum Der {
     Key,
     /// `ec-p256.spki.der`: 91 bytes, so its base64 ends in `==`.
     Public,
+    /// `ed25519.spki.der`: 44 bytes, so its base64 ends in one `=`.
+    OnePad,
     Empty,
 }
 
@@ -52,6 +54,7 @@ struct Case {
 struct Fixture {
     key: Vec<u8>,
     public: Vec<u8>,
+    one_pad: Vec<u8>,
 }
 
 impl Fixture {
@@ -63,6 +66,7 @@ impl Fixture {
         Self {
             key: read("ec-p256.pkcs8.der"),
             public: read("ec-p256.spki.der"),
+            one_pad: read("ed25519.spki.der"),
         }
     }
 
@@ -70,6 +74,7 @@ impl Fixture {
         match which {
             Der::Key => &self.key,
             Der::Public => &self.public,
+            Der::OnePad => &self.one_pad,
             Der::Empty => &[],
         }
     }
@@ -100,7 +105,7 @@ const END: &str = "-----END PRIVATE KEY-----";
 
 fn cases(fixture: &Fixture) -> Vec<Case> {
     use Asn1parse::{Fails as ParseFails, Reads as Parses, ReadsOtherBytes};
-    use Der::{Empty, Key, Public};
+    use Der::{Empty, Key, OnePad, Public};
     use Pkey::{Fails as PkeyFails, Reads as PkeyReads};
 
     let key = &fixture.key;
@@ -109,6 +114,7 @@ fn cases(fixture: &Fixture) -> Vec<Case> {
     let canonical = armor(BEGIN, &lines, END);
     let public = pem::encode("PUBLIC KEY", &fixture.public);
     let public_symbols = pem::base64::encode(&fixture.public);
+    let one_pad = pem::encode("PUBLIC KEY", &fixture.one_pad);
     let with_lines = |body: Vec<String>| armor(BEGIN, &body, END);
     let edited = |at: usize, insert: &str| {
         let mut body = symbols.clone();
@@ -117,6 +123,11 @@ fn cases(fixture: &Fixture) -> Vec<Case> {
     };
     let mut first_line_prefixed = lines.clone();
     first_line_prefixed.insert(0, String::new());
+    let after_blank_line = |body: &[String]| {
+        let mut body = body.to_vec();
+        body.insert(0, String::new());
+        with_lines(body)
+    };
 
     let private = |name, text: String, asn1parse, pkey, decode| Case {
         name,
@@ -129,6 +140,14 @@ fn cases(fixture: &Fixture) -> Vec<Case> {
     let public_case = |name, text: String, asn1parse, pkey, decode| Case {
         name,
         input: Public,
+        text: text.into_bytes(),
+        asn1parse,
+        pkey,
+        decode,
+    };
+    let one_pad_case = |name, text: String, asn1parse, pkey, decode| Case {
+        name,
+        input: OnePad,
         text: text.into_bytes(),
         asn1parse,
         pkey,
@@ -266,7 +285,7 @@ fn cases(fixture: &Fixture) -> Vec<Case> {
         ),
         private(
             "blank line after BEGIN",
-            with_lines(first_line_prefixed),
+            with_lines(first_line_prefixed.clone()),
             Parses(Key),
             PkeyReads,
             key_ok,
@@ -286,6 +305,104 @@ fn cases(fixture: &Fixture) -> Vec<Case> {
             Err(Error::InvalidBase64),
         ),
         private(
+            "blank line after BEGIN, base64 on one line",
+            after_blank_line(std::slice::from_ref(&symbols)),
+            ParseFails,
+            PkeyFails,
+            Err(Error::InvalidBase64),
+        ),
+        private(
+            "blank line after BEGIN, lines of 76",
+            after_blank_line(&base64_lines(key, 76)),
+            ParseFails,
+            PkeyFails,
+            Err(Error::InvalidBase64),
+        ),
+        private(
+            "blank line after BEGIN, lines of 16",
+            after_blank_line(&base64_lines(key, 16)),
+            ParseFails,
+            PkeyFails,
+            Err(Error::InvalidBase64),
+        ),
+        private(
+            "blank line after BEGIN, a short line then a full one",
+            after_blank_line(&[lines[2].clone(), lines[0].clone(), lines[1].clone()]),
+            ParseFails,
+            PkeyFails,
+            Err(Error::InvalidBase64),
+        ),
+        private(
+            "blank line after BEGIN, space inside a full line",
+            after_blank_line(&[
+                format!("{} {}", &lines[0][..10], &lines[0][10..]),
+                lines[1].clone(),
+                lines[2].clone(),
+            ]),
+            ParseFails,
+            PkeyFails,
+            Err(Error::InvalidBase64),
+        ),
+        private(
+            "blank line after BEGIN, spaces before the last line",
+            after_blank_line(&[
+                lines[0].clone(),
+                lines[1].clone(),
+                format!("        {}", lines[2]),
+            ]),
+            Parses(Key),
+            PkeyReads,
+            key_ok,
+        ),
+        private(
+            "blank line after BEGIN, last line past 64 with spaces",
+            after_blank_line(&[
+                lines[0].clone(),
+                lines[1].clone(),
+                format!("         {}", lines[2]),
+            ]),
+            ParseFails,
+            PkeyFails,
+            Err(Error::InvalidBase64),
+        ),
+        private(
+            "blank line after BEGIN, spaces after each line",
+            after_blank_line(
+                &lines
+                    .iter()
+                    .map(|line| format!("{line} \t"))
+                    .collect::<Vec<_>>(),
+            ),
+            Parses(Key),
+            PkeyReads,
+            key_ok,
+        ),
+        private(
+            "blank line after BEGIN, vertical tab after a full line",
+            after_blank_line(&[
+                format!("{}\u{b}", lines[0]),
+                lines[1].clone(),
+                lines[2].clone(),
+            ]),
+            Parses(Key),
+            PkeyReads,
+            Err(Error::InvalidBase64),
+        ),
+        private(
+            "blank line after BEGIN, CRLF line endings",
+            with_lines(first_line_prefixed.clone()).replace('\n', "\r\n"),
+            Parses(Key),
+            PkeyReads,
+            key_ok,
+        ),
+        private(
+            "blank line after BEGIN, then END",
+            format!("{BEGIN}\n\n{END}\n"),
+            ParseFails,
+            PkeyFails,
+            Err(Error::InvalidBase64),
+        ),
+        private(
             "blank line inside the base64",
             insert_lines(1, &[""]),
             ReadsOtherBytes,
@@ -295,6 +412,13 @@ fn cases(fixture: &Fixture) -> Vec<Case> {
         private(
             "whitespace-only line inside the base64",
             insert_lines(1, &["   "]),
+            ReadsOtherBytes,
+            PkeyFails,
+            Err(Error::InvalidBase64),
+        ),
+        private(
+            "CRLF blank line inside the base64",
+            insert_lines(1, &[""]).replace('\n', "\r\n"),
             ReadsOtherBytes,
             PkeyFails,
             Err(Error::InvalidBase64),
@@ -408,6 +532,20 @@ fn cases(fixture: &Fixture) -> Vec<Case> {
         private(
             "END label differs",
             armor(BEGIN, &lines, "-----END RSA PRIVATE KEY-----"),
+            ParseFails,
+            PkeyFails,
+            Err(Error::LabelMismatch),
+        ),
+        private(
+            "END label longer than BEGIN",
+            armor(BEGIN, &lines, "-----END PRIVATE KEYS-----"),
+            ParseFails,
+            PkeyFails,
+            Err(Error::LabelMismatch),
+        ),
+        private(
+            "END label shorter than BEGIN",
+            armor(BEGIN, &lines, "-----END PRIVATE-----"),
             ParseFails,
             PkeyFails,
             Err(Error::LabelMismatch),
@@ -554,6 +692,27 @@ fn cases(fixture: &Fixture) -> Vec<Case> {
             PkeyFails,
             Err(Error::InvalidBase64),
         ),
+        one_pad_case(
+            "one padding symbol as written",
+            one_pad.clone(),
+            Parses(OnePad),
+            PkeyReads,
+            Ok(("PUBLIC KEY", OnePad)),
+        ),
+        one_pad_case(
+            "one padding symbol missing",
+            one_pad.replace("=\n", "\n"),
+            ParseFails,
+            PkeyFails,
+            Err(Error::InvalidBase64),
+        ),
+        one_pad_case(
+            "two padding symbols after three",
+            one_pad.replace("=\n", "==\n"),
+            ParseFails,
+            PkeyFails,
+            Err(Error::InvalidBase64),
+        ),
         public_case(
             "space before the padding",
             public.replace("==\n", " ==\n"),
@@ -600,10 +759,10 @@ fn set_padding_bits(public: &str, symbols: &str) -> String {
 
 fn observed_decode(fixture: &Fixture, text: &[u8]) -> Result<(String, Option<Der>), Error> {
     pem::decode(text).map(|block| {
-        let der = [Der::Key, Der::Public, Der::Empty]
+        let der = [Der::Key, Der::Public, Der::OnePad, Der::Empty]
             .into_iter()
-            .find(|&which| fixture.der(which) == block.contents.as_slice());
-        (block.label.clone(), der)
+            .find(|&which| fixture.der(which) == block.contents());
+        (block.label().to_owned(), der)
     })
 }
 
@@ -631,7 +790,7 @@ fn run_asn1parse(oracle: &Oracle, fixture: &Fixture, input: &Path, out: &Path) -
         return Asn1parse::Fails;
     }
     let der = std::fs::read(out).unwrap_or_default();
-    [Der::Key, Der::Public]
+    [Der::Key, Der::Public, Der::OnePad]
         .into_iter()
         .find(|&which| fixture.der(which) == der.as_slice())
         .map_or(Asn1parse::ReadsOtherBytes, Asn1parse::Reads)
@@ -705,7 +864,7 @@ fn oracles_follow_the_leniency_table() {
             std::fs::write(&input, &case.text)
                 .unwrap_or_else(|err| panic!("{}: {err}", input.display()));
             let asn1parse = run_asn1parse(oracle, &fixture, &input, &out);
-            let pkey = run_pkey(oracle, &input, case.input == Der::Public);
+            let pkey = run_pkey(oracle, &input, case.input != Der::Key);
             if (asn1parse, pkey) != (case.asn1parse, case.pkey) {
                 mismatches.push(format!(
                     "{release} {}: asn1parse {asn1parse:?}, pkey {pkey:?}",
