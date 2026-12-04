@@ -103,9 +103,10 @@ impl<E: EntropySource> CtrDrbg<E> {
     /// 2^31 - 1 bytes.
     pub fn new(mut source: E, personalization: &[u8]) -> Result<Self, Error> {
         let mut seed = [0u8; ENTROPY_LEN + NONCE_LEN];
-        source.fill_entropy(&mut seed)?;
-        let (entropy_input, nonce) = seed.split_at(ENTROPY_LEN);
-        let drbg = Self::instantiate(source, entropy_input, nonce, personalization);
+        let drbg = source.fill_entropy(&mut seed).and_then(|()| {
+            let (entropy_input, nonce) = seed.split_at(ENTROPY_LEN);
+            Self::instantiate(source, entropy_input, nonce, personalization)
+        });
         seed.zeroize();
         drbg
     }
@@ -117,8 +118,9 @@ impl<E: EntropySource> CtrDrbg<E> {
     /// # Errors
     ///
     /// Returns [`Error::InvalidInputLength`] when `entropy_input` is shorter
-    /// than 32 bytes, `nonce` is shorter than 16 bytes, or any input is
-    /// longer than 2^31 - 1 bytes.
+    /// than 32 bytes, `nonce` is shorter than 16 bytes, any input is longer
+    /// than 2^31 - 1 bytes, or the three inputs together are longer than
+    /// 2^32 - 1 bytes, the most Block_Cipher_df's 32-bit length field holds.
     pub fn instantiate(
         source: E,
         entropy_input: &[u8],
@@ -409,7 +411,7 @@ mod tests {
     use alloc::vec;
     use alloc::vec::Vec;
 
-    use super::{CtrDrbg, ENTROPY_LEN, MAX_REQUEST, NONCE_LEN};
+    use super::{CtrDrbg, ENTROPY_LEN, NONCE_LEN};
     use crate::{EntropySource, Error, Rng};
 
     /// A source that counts its calls and returns a counter pattern, or fails
@@ -450,7 +452,7 @@ mod tests {
 
     #[test]
     fn generate_splits_a_long_request_into_max_request_sized_requests() {
-        let lengths = [MAX_REQUEST, MAX_REQUEST, 100];
+        let lengths = [65_536, 65_536, 100];
         let mut expected = Vec::new();
         let mut reference = seeded();
         for length in lengths {
