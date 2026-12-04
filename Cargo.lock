@@ -397,6 +397,14 @@ version = "0.1.0"
 [[package]]
 name = "oxi-ssl-x509"
 version = "0.1.0"
+dependencies = [
+ "oxi-ssl-asn1",
+ "oxi-ssl-hash",
+ "oxi-ssl-pem",
+ "oxi-ssl-pkcs",
+ "oxi-ssl-pkey",
+ "oxi-ssl-rand",
+]
 
 [[package]]
 name = "pin-project-lite"

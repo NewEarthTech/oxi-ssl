@@ -1,0 +1,291 @@
+//! Checking a certificate's signature, and building and signing new
+//! certificates. The registry row says which key and digest an algorithm
+//! needs and how its signature bytes are laid out; the two functions here
+//! are the only places that turn a row into calls on oxi-ssl-pkey.
+
+use alloc::vec::Vec;
+
+use oxi_ssl_asn1::{BitString, Reader, Writer};
+use oxi_ssl_hash::{Algorithm as Digest, Hasher};
+use oxi_ssl_pkcs::{KeyAlgorithm, PrivateKey, PublicKey};
+use oxi_ssl_pkey::ec;
+use oxi_ssl_rand::Rng;
+
+use crate::{
+    Algorithm, Certificate, Error, Extension, Extensions, Name, SerialNumber, SignatureAlgorithm,
+    SignatureLayout, Validity,
+};
+
+impl Certificate {
+    /// Checks the signature with the issuer's public key, over the
+    /// TBSCertificate as read.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::SignatureAlgorithmMismatch`] when the signatureAlgorithm
+    /// field differs from the TBSCertificate's signature field (RFC 5280
+    /// section 4.1.1.2), [`Error::UnsupportedAlgorithm`] for an algorithm
+    /// outside the registry, [`Error::UnsupportedKey`] for RSA until
+    /// oxi-ssl reads RSA keys, [`Error::KeyMismatch`] for a key of another
+    /// algorithm or parameter set, and [`Error::InvalidSignature`].
+    pub fn verify_signature(&self, issuer_key: &PublicKey) -> Result<(), Error> {
+        if self.signature_algorithm_der() != self.tbs_signature_der() {
+            return Err(Error::SignatureAlgorithmMismatch);
+        }
+        let algorithm = self
+            .signature_algorithm()
+            .algorithm()
+            .ok_or(Error::UnsupportedAlgorithm)?;
+        if self.signature_has_unused_bits() {
+            return Err(Error::InvalidSignature);
+        }
+        verify(
+            algorithm,
+            issuer_key,
+            self.tbs_der(),
+            self.signature_value(),
+        )
+    }
+
+    /// Checks the signature with the public key of `issuer`, which may be
+    /// this certificate when it is self-signed.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`Certificate::verify_signature`], and
+    /// [`Error::PublicKey`] when the issuer's key does not decode.
+    pub fn verify_issued_by(&self, issuer: &Self) -> Result<(), Error> {
+        if let Some(algorithm) = self.signature_algorithm().algorithm()
+            && algorithm.key().is_none()
+        {
+            return Err(Error::UnsupportedKey);
+        }
+        self.verify_signature(&issuer.public_key()?)
+    }
+}
+
+/// Whether `key` is a key `algorithm` verifies or signs with. An ECDSA row
+/// takes a key on any curve.
+fn key_fits(algorithm: Algorithm, key: KeyAlgorithm) -> Result<(), Error> {
+    match algorithm.key() {
+        None => Err(Error::UnsupportedKey),
+        Some(needed) if needed == key => Ok(()),
+        Some(_) => Err(Error::KeyMismatch),
+    }
+}
+
+fn digest(algorithm: Digest, message: &[u8]) -> Vec<u8> {
+    let mut hasher = Hasher::new(algorithm);
+    hasher.update(message);
+    let mut out = alloc::vec![0; algorithm.output_len()];
+    let _ = hasher.finalize_into(&mut out);
+    out
+}
+
+fn verify(
+    algorithm: Algorithm,
+    key: &PublicKey,
+    message: &[u8],
+    signature: &[u8],
+) -> Result<(), Error> {
+    key_fits(algorithm, key.algorithm())?;
+    let valid = match (algorithm.layout(), key) {
+        (SignatureLayout::Raw, PublicKey::MlDsa(key)) => {
+            key.verify(message, &[], signature).is_ok()
+        }
+        (SignatureLayout::Raw, PublicKey::SlhDsa(key)) => {
+            key.verify(message, &[], signature).is_ok()
+        }
+        (SignatureLayout::Raw, PublicKey::Ed25519(key)) => signature
+            .try_into()
+            .is_ok_and(|signature| key.verify(message, signature).is_ok()),
+        (SignatureLayout::Raw, PublicKey::Ed448(key)) => signature
+            .try_into()
+            .is_ok_and(|signature| key.verify(message, signature).is_ok()),
+        (SignatureLayout::EcdsaDer, PublicKey::Ec { key, .. }) => {
+            let hash = algorithm.digest().ok_or(Error::UnsupportedAlgorithm)?;
+            ec::Signature::from_der(key.curve(), signature)
+                .and_then(|signature| key.verify_digest(&digest(hash, message), &signature))
+                .is_ok()
+        }
+        _ => return Err(Error::KeyMismatch),
+    };
+    valid.then_some(()).ok_or(Error::InvalidSignature)
+}
+
+/// How a signature's randomness is chosen.
+enum Randomness<'r> {
+    /// Hedged ML-DSA and SLH-DSA, and an ECDSA nonce drawn at random.
+    Drawn(&'r mut dyn Rng),
+    /// ML-DSA's deterministic variant, SLH-DSA's (PK.seed as opt_rand), and
+    /// the RFC 6979 ECDSA nonce, as OpenSSL's `-sigopt deterministic:1` and
+    /// `-sigopt nonce-type:1` choose.
+    Deterministic,
+}
+
+fn sign(
+    algorithm: Algorithm,
+    key: &PrivateKey,
+    message: &[u8],
+    randomness: Randomness<'_>,
+) -> Result<Vec<u8>, Error> {
+    key_fits(algorithm, key.algorithm())?;
+    let signed = match (algorithm.layout(), key, randomness) {
+        (SignatureLayout::Raw, PrivateKey::MlDsa(key), Randomness::Drawn(mut rng)) => {
+            key.sign(message, &[], &mut rng).ok()
+        }
+        (SignatureLayout::Raw, PrivateKey::MlDsa(key), Randomness::Deterministic) => {
+            key.sign_deterministic(message, &[]).ok()
+        }
+        (SignatureLayout::Raw, PrivateKey::SlhDsa(key), Randomness::Drawn(mut rng)) => {
+            key.sign(message, &[], &mut rng).ok()
+        }
+        (SignatureLayout::Raw, PrivateKey::SlhDsa(key), Randomness::Deterministic) => {
+            key.sign_deterministic(message, &[]).ok()
+        }
+        (SignatureLayout::Raw, PrivateKey::Ed25519(key), _) => Some(key.sign(message).to_vec()),
+        (SignatureLayout::Raw, PrivateKey::Ed448(key), _) => Some(key.sign(message).to_vec()),
+        (SignatureLayout::EcdsaDer, PrivateKey::Ec { key, .. }, randomness) => {
+            let hash = algorithm.digest().ok_or(Error::UnsupportedAlgorithm)?;
+            let digest = digest(hash, message);
+            match randomness {
+                Randomness::Drawn(mut rng) => key.sign_digest(&digest, &mut rng),
+                Randomness::Deterministic => key.sign_digest_deterministic(&digest, hash),
+            }
+            .ok()
+            .map(|signature| signature.to_der())
+        }
+        _ => return Err(Error::KeyMismatch),
+    };
+    signed.ok_or(Error::Signing)
+}
+
+/// Builds the TBSCertificate of a version 3 certificate and signs it with
+/// the issuer's private key through oxi-ssl-pkey.
+///
+/// The builder holds no secret: the key is lent to [`sign`] or
+/// [`sign_deterministic`] for the one call, and only its own signing
+/// functions read it.
+///
+/// [`sign`]: CertificateBuilder::sign
+/// [`sign_deterministic`]: CertificateBuilder::sign_deterministic
+#[derive(Clone, Debug)]
+pub struct CertificateBuilder {
+    serial_number: SerialNumber,
+    issuer: Name,
+    validity: Validity,
+    subject: Name,
+    subject_public_key_info: Vec<u8>,
+    extensions: Vec<Extension>,
+}
+
+impl CertificateBuilder {
+    /// A certificate for `subject_public_key` with no extensions. Pass the
+    /// subject's name as `issuer` for a self-signed certificate.
+    pub fn new(
+        serial_number: SerialNumber,
+        issuer: Name,
+        validity: Validity,
+        subject: Name,
+        subject_public_key: &PublicKey,
+    ) -> Self {
+        Self {
+            serial_number,
+            issuer,
+            validity,
+            subject,
+            subject_public_key_info: subject_public_key.to_der(),
+            extensions: Vec::new(),
+        }
+    }
+
+    /// Adds an extension after the ones added before.
+    pub fn extension(mut self, extension: Extension) -> Self {
+        self.extensions.push(extension);
+        self
+    }
+
+    /// The TBSCertificate DER that would be signed under `algorithm`.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::InvalidSerialNumber`] for a serial number that is not
+    /// positive or is over 20 octets, and [`Error::DuplicateExtension`] when
+    /// two extensions share an identifier.
+    pub fn tbs_der(&self, algorithm: &SignatureAlgorithm) -> Result<Vec<u8>, Error> {
+        let extensions = Extensions::new(self.extensions.clone())?;
+        let mut writer = Writer::new();
+        writer.sequence(|w| {
+            w.explicit(0, |w| w.write(&2u64));
+            self.serial_number.encode(w)?;
+            algorithm.encode(w);
+            self.issuer.encode(w);
+            self.validity.encode(w);
+            self.subject.encode(w);
+            let mut spki = Reader::new(&self.subject_public_key_info);
+            let element = spki.read_element()?;
+            w.element(element.tag(), element.contents());
+            if !extensions.is_empty() {
+                w.explicit(3, |w| extensions.encode(w));
+            }
+            Ok::<(), Error>(())
+        })?;
+        Ok(writer.into_vec())
+    }
+
+    /// Signs with fresh randomness from `rng`: hedged ML-DSA and SLH-DSA, and
+    /// an ECDSA nonce drawn at random. Ed25519 and Ed448 are deterministic.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`CertificateBuilder::tbs_der`],
+    /// [`Error::UnsupportedKey`] for an algorithm oxi-ssl has no key for,
+    /// [`Error::KeyMismatch`] when `issuer_key` is not a key of `algorithm`,
+    /// and [`Error::Signing`] when `rng` fails.
+    pub fn sign(
+        &self,
+        issuer_key: &PrivateKey,
+        algorithm: Algorithm,
+        rng: &mut dyn Rng,
+    ) -> Result<Certificate, Error> {
+        self.sign_with(issuer_key, algorithm, Randomness::Drawn(rng))
+    }
+
+    /// Signs deterministically: ML-DSA's and SLH-DSA's deterministic
+    /// variants and RFC 6979 ECDSA, the signatures `openssl req` makes with
+    /// `-sigopt deterministic:1` and `-sigopt nonce-type:1`.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`CertificateBuilder::sign`] other than the generator's.
+    pub fn sign_deterministic(
+        &self,
+        issuer_key: &PrivateKey,
+        algorithm: Algorithm,
+    ) -> Result<Certificate, Error> {
+        self.sign_with(issuer_key, algorithm, Randomness::Deterministic)
+    }
+
+    fn sign_with(
+        &self,
+        issuer_key: &PrivateKey,
+        algorithm: Algorithm,
+        randomness: Randomness<'_>,
+    ) -> Result<Certificate, Error> {
+        key_fits(algorithm, issuer_key.algorithm())?;
+        let signature_algorithm = SignatureAlgorithm::Known(algorithm);
+        let tbs = self.tbs_der(&signature_algorithm)?;
+        let signature = sign(algorithm, issuer_key, &tbs, randomness)?;
+        let bits = BitString::new(0, &signature)?;
+        let mut writer = Writer::new();
+        writer.sequence(|w| {
+            let mut reader = Reader::new(&tbs);
+            let element = reader.read_element()?;
+            w.element(element.tag(), element.contents());
+            signature_algorithm.encode(w);
+            w.write(&bits);
+            Ok::<(), Error>(())
+        })?;
+        Certificate::parse(writer.into_vec())
+    }
+}

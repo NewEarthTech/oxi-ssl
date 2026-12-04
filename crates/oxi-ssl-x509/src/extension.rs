@@ -1,0 +1,228 @@
+//! Extensions (RFC 5280 section 4.2): each one's identifier, criticality,
+//! and value octets, in order, with typed views through [`ExtensionValue`].
+
+use alloc::vec::Vec;
+
+use oxi_ssl_asn1::{ObjectIdentifier, OctetString, Reader, Writer};
+
+use crate::Error;
+
+/// The value of one kind of extension, read from and written to the DER
+/// inside extnValue.
+///
+/// ```
+/// use oxi_ssl_x509::{BasicConstraints, Extension};
+///
+/// let ca = BasicConstraints { ca: true, path_len_constraint: Some(0) };
+/// let extension = Extension::from_value(true, &ca);
+/// assert_eq!(extension.value(), [0x30, 0x06, 0x01, 0x01, 0xff, 0x02, 0x01, 0x00]);
+/// assert_eq!(extension.decode_value::<BasicConstraints>(), Ok(ca));
+/// ```
+pub trait ExtensionValue: Sized {
+    /// The extension's identifier.
+    const OID: ObjectIdentifier;
+
+    /// Reads the value from the reader over extnValue's contents.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Der`] or [`Error::InvalidValue`] when the DER is not the
+    /// extension's value.
+    fn decode(reader: &mut Reader<'_>) -> Result<Self, Error>;
+
+    /// Writes the value.
+    fn encode(&self, writer: &mut Writer);
+}
+
+/// `Extension ::= SEQUENCE { extnID OBJECT IDENTIFIER, critical BOOLEAN
+/// DEFAULT FALSE, extnValue OCTET STRING }`, with the value kept as the DER
+/// it holds.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Extension {
+    oid: ObjectIdentifier,
+    critical: bool,
+    value: Vec<u8>,
+}
+
+impl Extension {
+    /// An extension whose extnValue holds `value`.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Der`] when `value` is not exactly one DER element.
+    pub fn new(oid: ObjectIdentifier, critical: bool, value: Vec<u8>) -> Result<Self, Error> {
+        let mut reader = Reader::new(&value);
+        reader.read_element()?;
+        reader.finish()?;
+        Ok(Self {
+            oid,
+            critical,
+            value,
+        })
+    }
+
+    /// The extension that holds a typed value.
+    pub fn from_value<T: ExtensionValue>(critical: bool, value: &T) -> Self {
+        let mut writer = Writer::new();
+        value.encode(&mut writer);
+        Self {
+            oid: T::OID,
+            critical,
+            value: writer.into_vec(),
+        }
+    }
+
+    /// The extension's identifier.
+    pub fn oid(&self) -> &ObjectIdentifier {
+        &self.oid
+    }
+
+    /// Whether the extension is critical.
+    pub fn critical(&self) -> bool {
+        self.critical
+    }
+
+    /// The DER the extnValue OCTET STRING holds.
+    pub fn value(&self) -> &[u8] {
+        &self.value
+    }
+
+    /// The typed value.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::InvalidValue`] when the extension is another kind, and the
+    /// errors of the kind's [`ExtensionValue::decode`], including
+    /// [`Error::Der`] when DER follows the value.
+    pub fn decode_value<T: ExtensionValue>(&self) -> Result<T, Error> {
+        if self.oid != T::OID {
+            return Err(Error::InvalidValue);
+        }
+        let mut reader = Reader::new(&self.value);
+        let value = T::decode(&mut reader)?;
+        reader.finish()?;
+        Ok(value)
+    }
+
+    /// Reads one Extension. A critical flag written out as FALSE is refused,
+    /// as DER leaves a DEFAULT value out (X.690 11.5), and the value is read
+    /// one level deeper as the element it holds.
+    fn decode(reader: &mut Reader<'_>) -> Result<Self, Error> {
+        let mut fields = reader.read_sequence()?;
+        let oid = fields.read()?;
+        let critical = match fields.read_optional::<bool>()? {
+            Some(true) => true,
+            Some(false) => return Err(Error::ExplicitDefault),
+            None => false,
+        };
+        let value: OctetString = fields.read()?;
+        let mut inner = fields.encapsulated(value.as_bytes())?;
+        inner.read_element()?;
+        inner.finish()?;
+        fields.finish()?;
+        Ok(Self {
+            oid,
+            critical,
+            value: value.as_bytes().to_vec(),
+        })
+    }
+
+    fn encode(&self, writer: &mut Writer) {
+        writer.sequence(|w| {
+            w.write(&self.oid);
+            if self.critical {
+                w.write(&true);
+            }
+            w.write(&OctetString::new(&self.value));
+        });
+    }
+}
+
+/// A certificate's extensions, in order, at most one of each identifier.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Extensions {
+    list: Vec<Extension>,
+}
+
+impl Extensions {
+    /// The extensions in the order given.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::DuplicateExtension`] when two share an identifier (RFC 5280
+    /// section 4.2).
+    pub fn new(list: Vec<Extension>) -> Result<Self, Error> {
+        for (index, extension) in list.iter().enumerate() {
+            if list
+                .get(..index)
+                .unwrap_or_default()
+                .iter()
+                .any(|earlier| earlier.oid == extension.oid)
+            {
+                return Err(Error::DuplicateExtension);
+            }
+        }
+        Ok(Self { list })
+    }
+
+    /// The extensions, in order.
+    pub fn iter(&self) -> core::slice::Iter<'_, Extension> {
+        self.list.iter()
+    }
+
+    /// How many extensions there are.
+    pub fn len(&self) -> usize {
+        self.list.len()
+    }
+
+    /// Whether there are none.
+    pub fn is_empty(&self) -> bool {
+        self.list.is_empty()
+    }
+
+    /// The extension with identifier `oid`.
+    pub fn get(&self, oid: &ObjectIdentifier) -> Option<&Extension> {
+        self.list.iter().find(|extension| extension.oid == *oid)
+    }
+
+    /// The typed value of the extension of kind `T`, or `None` when the
+    /// certificate has none.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`Extension::decode_value`].
+    pub fn find<T: ExtensionValue>(&self) -> Result<Option<T>, Error> {
+        self.get(&T::OID).map(Extension::decode_value).transpose()
+    }
+
+    /// Reads `[3] EXPLICIT Extensions`, where `Extensions ::= SEQUENCE SIZE
+    /// (1..MAX) OF Extension`.
+    pub(crate) fn decode(reader: &mut Reader<'_>) -> Result<Self, Error> {
+        let mut sequence = reader.read_sequence()?;
+        let mut list = Vec::new();
+        while !sequence.is_empty() {
+            list.push(Extension::decode(&mut sequence)?);
+        }
+        if list.is_empty() {
+            return Err(Error::InvalidValue);
+        }
+        Self::new(list)
+    }
+
+    pub(crate) fn encode(&self, writer: &mut Writer) {
+        writer.sequence(|w| {
+            for extension in &self.list {
+                extension.encode(w);
+            }
+        });
+    }
+}
+
+impl<'a> IntoIterator for &'a Extensions {
+    type Item = &'a Extension;
+    type IntoIter = core::slice::Iter<'a, Extension>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter()
+    }
+}
