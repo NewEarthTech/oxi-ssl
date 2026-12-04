@@ -83,17 +83,6 @@ impl<D: Digest> Default for Hmac<D> {
 }
 
 impl<D: Digest> Hmac<D> {
-    /// An HMAC under `key`.
-    ///
-    /// This returns the keyed states by value, which leaves copies of them
-    /// on the stack. It is kept only for the callers not yet moved to
-    /// [`set_key`](Hmac::set_key) on a MAC they already hold.
-    pub fn new(key: &[u8]) -> Self {
-        let mut mac = Self::default();
-        mac.set_key(key);
-        mac
-    }
-
     /// Replaces the key and starts a new message under it. A key longer than
     /// `D::BLOCK_LEN` bytes is hashed first and a shorter one is padded with
     /// zeros (FIPS 198-1 section 4, steps 1 to 3).
@@ -144,18 +133,6 @@ impl<D: Digest> Hmac<D> {
         let mut computed = Zeroizing::new(D::ZEROED_OUTPUT);
         self.finalize_into(&mut computed);
         (*computed).as_ref().ct_eq(tag).into()
-    }
-
-    /// The full-length tag.
-    ///
-    /// This moves the MAC into the call, which leaves a copy of its keyed
-    /// states on the caller's stack. It is kept only for the callers not yet
-    /// moved to [`finalize_into`](Hmac::finalize_into).
-    pub fn finalize(self) -> D::Output {
-        let mut mac = self;
-        let mut tag = D::ZEROED_OUTPUT;
-        mac.finalize_into(&mut tag);
-        tag
     }
 }
 
@@ -303,13 +280,6 @@ mod tests {
         assert_eq!(out.as_slice(), fips_198_1::<Sha256>(&[], b""));
         let mut copy = Hmac::<Sha256>::default().clone();
         assert!(copy.verify(&fips_198_1::<Sha256>(&[], b"")));
-    }
-
-    #[test]
-    fn the_by_value_forms_give_the_same_tag() {
-        let mut mac = Hmac::<Sha1>::new(b"key");
-        mac.update(b"message");
-        assert_eq!(mac.finalize().as_slice(), tag::<Sha1>(b"key", b"message"));
     }
 
     #[test]

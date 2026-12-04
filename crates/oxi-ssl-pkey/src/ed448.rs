@@ -56,21 +56,16 @@ fn hasher(dom: Dom<'_>) -> Shake256 {
     hash
 }
 
-/// The first 114 bytes of `hash`'s output.
-fn finalize_114(hash: Shake256) -> [u8; 114] {
-    let mut out = [0u8; 114];
-    hash.finalize_xof().read(&mut out);
-    out
-}
-
 /// k = SHAKE256(dom4 || R || A || M, 114) mod L.
 fn challenge(dom: Dom<'_>, r: &[u8], a: &[u8; 57], msg: &[u8]) -> Scalar {
     let mut hash = hasher(dom);
     hash.update(r);
     hash.update(a);
     hash.update(msg);
+    let mut digest = [0u8; 114];
+    hash.reader().read(&mut digest);
     let mut k = Scalar::ZERO;
-    k.assign_bytes_mod_order_wide(&finalize_114(hash));
+    k.assign_bytes_mod_order_wide(&digest);
     k
 }
 
@@ -79,7 +74,7 @@ fn prehash(msg: &[u8]) -> [u8; 64] {
     let mut hash = Shake256::default();
     hash.update(msg);
     let mut out = [0u8; 64];
-    hash.finalize_xof().read(&mut out);
+    hash.reader().read(&mut out);
     out
 }
 
@@ -149,7 +144,7 @@ impl SigningKey {
         crate::curve448::wiping_stack(move || {
             let mut hash = Shake256::default();
             hash.update(&secret.seed);
-            let mut reader = hash.finalize_xof();
+            let mut reader = hash.reader();
             // Clamping clears the low two bits, sets bit 447, and clears the
             // 57th byte, which leaves a 56-byte integer: the 57th byte is read
             // past and dropped.
@@ -225,7 +220,7 @@ impl SigningKey {
             hash.update(&self.secret.prefix);
             hash.update(msg);
             let mut digest = [0u8; 114];
-            hash.finalize_xof().read(&mut digest);
+            hash.reader().read(&mut digest);
             let mut r = Scalar::ZERO;
             r.assign_bytes_mod_order_wide(&digest);
             digest.zeroize();

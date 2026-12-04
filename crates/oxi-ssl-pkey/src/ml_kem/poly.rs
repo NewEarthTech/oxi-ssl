@@ -279,7 +279,7 @@ impl Poly {
         let mut xof = Shake128::default();
         xof.update(rho);
         xof.update(&[j, i]);
-        let mut reader = xof.finalize_xof();
+        let mut reader = xof.reader();
         let mut count = 0;
         // One SHAKE128 block, a whole number of the 3-byte reads of line 5.
         let mut block = [0u8; 168];
@@ -421,7 +421,7 @@ mod tests {
         let mut xof = Shake128::default();
         xof.update(label);
         let mut out = vec![0u8; len];
-        xof.finalize_xof().read(&mut out);
+        xof.reader().read(&mut out);
         out
     }
 

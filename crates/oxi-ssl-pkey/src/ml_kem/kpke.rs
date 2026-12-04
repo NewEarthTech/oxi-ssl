@@ -10,7 +10,7 @@ use alloc::boxed::Box;
 use alloc::vec::Vec;
 
 use oxi_ssl_hash::{Digest, Sha3_256, Sha3_512, Shake256, Xof, XofReader};
-use zeroize::{Zeroize, Zeroizing};
+use zeroize::Zeroizing;
 
 use super::poly::{Accumulator, ENCODED12_LEN, Poly, Width};
 
@@ -40,22 +40,21 @@ pub(super) fn j(z: &[u8; 32], c: &[u8], out: &mut [u8; 32]) {
     let mut xof = Shake256::default();
     xof.update(z);
     xof.update(c);
-    xof.finalize_xof().read(out);
+    xof.reader().read(out);
 }
 
 /// G (equation 4.5) of the concatenated `parts` into `out`: SHA3-512, as
 /// its two 32-byte halves.
-///
-/// SHA-3 returns its digest by value, so the copy it returns is wiped here
-/// once it is in `out`.
 pub(super) fn g(parts: &[&[u8]], out: &mut [[u8; 32]; 2]) {
     let mut sha = Sha3_512::default();
     for part in parts {
         sha.update(part);
     }
-    let mut digest = sha.finalize();
-    out.as_flattened_mut().copy_from_slice(&digest);
-    digest.zeroize();
+    let digest = out
+        .as_flattened_mut()
+        .first_chunk_mut()
+        .expect("two 32-byte halves are the 64 bytes of SHA3-512");
+    sha.finalize_into(digest);
 }
 
 /// The working memory of one K-PKE operation, in one heap allocation that
@@ -90,7 +89,7 @@ fn sample_noise(
     xof.update(seed);
     xof.update(&[nonce as u8]);
     let output = &mut prf[..64 * eta];
-    xof.finalize_xof().read(output);
+    xof.reader().read(output);
     poly.sample_cbd(eta, output);
 }
 
