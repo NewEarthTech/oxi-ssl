@@ -83,7 +83,9 @@ const DF_KEY: [u8; KEY_LEN] = {
 /// reseeds first. Either way the reseed takes the request's additional input
 /// and the request then generates without it (SP 800-90A §9.3.1 step 7).
 ///
-/// The working state (the expanded key and V) is zeroized on drop.
+/// The working state (the expanded key and V) is zeroized on drop. The
+/// expanded key lives on the heap, so moving a `CtrDrbg` copies a pointer to
+/// it, not the key.
 pub struct CtrDrbg<E> {
     source: E,
     key: Aes256,

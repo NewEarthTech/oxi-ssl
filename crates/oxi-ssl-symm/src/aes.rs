@@ -7,6 +7,7 @@
 
 mod bitslice;
 
+use alloc::boxed::Box;
 use core::fmt;
 
 use zeroize::Zeroize;
@@ -24,17 +25,20 @@ const RCON: [u8; 10] = [0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80, 0x1b, 0x
 const MAX_WORDS: usize = 60;
 
 /// The round keys of one AES key, bitsliced and replicated into every lane.
-/// `N` is the number of round keys, Nr + 1. Zeroized on drop.
+/// `N` is the number of round keys, Nr + 1. They live in one heap
+/// allocation, so moving a cipher copies a pointer, not the round keys, and
+/// they are zeroized on drop.
 struct KeySchedule<const N: usize> {
-    round_keys: [State; N],
+    round_keys: Box<[State; N]>,
 }
 
 impl<const N: usize> KeySchedule<N> {
-    /// Expand `key` and pack each round key straight into its slot. Every
-    /// temporary that holds key material is zeroized before this returns.
+    /// Expand `key` and pack each round key straight into its slot in a
+    /// zeroed allocation. Every temporary that holds key material is
+    /// zeroized before this returns.
     fn new(key: &[u8]) -> Self {
         let mut schedule = Self {
-            round_keys: [[0; 8]; N],
+            round_keys: Box::new([[0; 8]; N]),
         };
         let mut words = [[0u8; 4]; MAX_WORDS];
         expand_key(key, &mut words[..4 * N]);
@@ -131,8 +135,10 @@ macro_rules! aes_cipher {
     ($name:ident, $bits:literal, $key_len:literal, $round_keys:literal) => {
         #[doc = concat!("AES-", $bits, ": a ", $key_len, "-byte key, expanded once into its round keys.")]
         ///
-        /// The expanded key is zeroized when the value drops. Encryption and
-        /// decryption run in constant time; see the crate docs.
+        /// The expanded key lives in one heap allocation, which is zeroized
+        /// when the value drops; moving the value copies a pointer, not the
+        /// key. Encryption and decryption run in constant time; see the crate
+        /// docs.
         pub struct $name {
             schedule: KeySchedule<$round_keys>,
         }
@@ -401,5 +407,15 @@ mod tests {
         Aes256::new(&[3; 32]).encrypt_block(&mut block);
         Aes::new(&[3; 32]).unwrap().encrypt_block(&mut expected);
         assert_eq!(block, expected);
+    }
+
+    /// The round keys stay behind one pointer, so a move copies no key.
+    #[test]
+    fn moving_a_cipher_copies_a_pointer_not_the_round_keys() {
+        let pointer = size_of::<usize>();
+        assert_eq!(size_of::<Aes128>(), pointer);
+        assert_eq!(size_of::<Aes192>(), pointer);
+        assert_eq!(size_of::<Aes256>(), pointer);
+        assert!(size_of::<Aes>() <= 2 * pointer);
     }
 }
