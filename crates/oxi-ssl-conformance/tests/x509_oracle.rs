@@ -298,6 +298,18 @@ fn changed(
     files
 }
 
+/// The oracles that sign with ML-DSA and SLH-DSA, 3.5 and later; each
+/// older one is named on stderr as skipped.
+fn post_quantum(all: &[Oracle]) -> impl Iterator<Item = &Oracle> {
+    all.iter().filter(|oracle| {
+        let usable = oracle.at_least(3, 5);
+        if !usable {
+            eprintln!("SKIP {}: no ML-DSA or SLH-DSA before 3.5", oracle.version);
+        }
+        usable
+    })
+}
+
 /// The name `openssl x509 -text` prints after "Signature Algorithm:".
 fn printed_algorithm(text: &str) -> Option<&str> {
     text.lines()
@@ -311,7 +323,7 @@ fn self_signed_match_the_oracle() {
         eprintln!("SKIP self_signed_match_the_oracle: no openssl oracle");
         return;
     }
-    for oracle in &all {
+    for oracle in post_quantum(&all) {
         let mut equal = 0;
         for (index, signer) in signers().into_iter().enumerate() {
             let label = signer.label();
@@ -538,7 +550,7 @@ fn chains_match_the_oracle() {
     }
     let cnf = vectors_dir().join("oracle/4.1.1/x509/inputs/chain.cnf");
     let cnf = cnf.to_str().expect("UTF-8 path");
-    for oracle in &all {
+    for oracle in post_quantum(&all) {
         for chain in chains() {
             let dir = scratch(oracle, "chain", chain.name);
             let ca_key = chain.ca.key();
@@ -697,7 +709,7 @@ fn hedged_signatures_verify_in_the_oracle() {
         return;
     }
     let mut rng = SystemRng;
-    for oracle in &all {
+    for oracle in post_quantum(&all) {
         for signer in [
             Signer::new("ML-DSA-65"),
             Signer::new("SLH-DSA-SHA2-128f"),
