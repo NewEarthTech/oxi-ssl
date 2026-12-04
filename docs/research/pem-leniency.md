@@ -13,7 +13,7 @@ RFC 7468 leaves a PEM parser room to be lenient, and OpenSSL uses it. This note 
 
 ## What the oracles do
 
-The two releases agree on all 73 leniency cases and all 37 label-first cases. The one difference this work found between them is outside the PEM reader: `openssl pkey -outform DER` on an EC PKCS#8 key writes PKCS#8 in 4.1.1 and a SEC1 `ECPrivateKey` in 3.5.10. Their PEM output is byte-identical for all 17 fixtures in `vectors/oracle-der/`.
+The two releases agree on all 75 leniency cases and all 37 label-first cases. The one difference this work found between them is outside the PEM reader: `openssl pkey -outform DER` on an EC PKCS#8 key writes PKCS#8 in 4.1.1 and a SEC1 `ECPrivateKey` in 3.5.10. Their PEM output is byte-identical for all 17 fixtures in `vectors/oracle-der/`.
 
 Both releases accept, and so does `decode`:
 
@@ -42,6 +42,7 @@ Both releases refuse, and so does `decode`:
 - **A vertical tab after a blank line.** In the layout after a blank line, OpenSSL also drops a vertical tab at the end of a line. `decode` refuses a vertical tab anywhere, since OpenSSL refuses one in the base64 everywhere else.
 - **An empty body.** Both oracles fail, but a CLI cannot show whether PEM or the zero bytes of DER failed. RFC 7468's lax grammar allows an empty body, so `decode` returns the label with no contents and leaves the refusal to the DER reader, which rejects empty input. After a blank line, an empty body is refused, as the layout rule above says.
 - **Labels pkey does not know.** asn1parse reads a lowercase label, an empty label, or a label with two spaces in it. pkey fails on all three, because it only loads key labels. `decode` returns the label as written, as asn1parse does, and the caller compares it with the label it expects, so an odd label cannot pass for a known one. The empty label fits RFC 7468's label grammar; the double space does not.
+- **A label with a tab or a byte outside printable ASCII.** OpenSSL starts a block at such a BEGIN line: asn1parse reads the block, and fails with "bad end line" when the next line that starts with five hyphens is another BEGIN line. RFC 7468 section 3 allows only printable ASCII in a label, so `decode` takes the line as text before a block: it returns `NoBlock` for a lone block with such a label, and reads the next block when one follows, where both oracles fail.
 - **The first block has another label.** asn1parse decodes the first block; pkey skips a `PUBLIC KEY` block to find the `PRIVATE KEY` one. `decode` returns the first block whatever its label, as asn1parse does. A caller that wants a given label uses `decode_labeled`, below.
 
 ## The leniency cases
@@ -102,6 +103,8 @@ Both releases refuse, and so does `decode`:
 | both labels in lowercase | PKCS#8 key | fails | PKCS#8 key | fails | `private key`, PKCS#8 key |
 | empty label | PKCS#8 key | fails | PKCS#8 key | fails | empty label, PKCS#8 key |
 | two spaces inside the label | PKCS#8 key | fails | PKCS#8 key | fails | `PRIVATE  KEY`, PKCS#8 key |
+| tab inside the label | PKCS#8 key | fails | PKCS#8 key | fails | `Error::NoBlock` |
+| BEGIN line with a tab in the label, then the block | fails | fails | fails | fails | `PRIVATE KEY`, PKCS#8 key |
 | Proc-Type and DEK-Info headers | PKCS#8 key | fails | PKCS#8 key | fails | `Error::Headers` |
 | Comment header | PKCS#8 key | fails | PKCS#8 key | fails | `Error::Headers` |
 | header with a continuation line | PKCS#8 key | fails | PKCS#8 key | fails | `Error::Headers` |

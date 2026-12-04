@@ -587,6 +587,24 @@ fn cases(fixture: &Fixture) -> Vec<Case> {
             Ok(("PRIVATE  KEY", Key)),
         ),
         private(
+            "tab inside the label",
+            armor(
+                "-----BEGIN PRIVATE\tKEY-----",
+                &lines,
+                "-----END PRIVATE\tKEY-----",
+            ),
+            Parses(Key),
+            PkeyFails,
+            Err(Error::NoBlock),
+        ),
+        private(
+            "BEGIN line with a tab in the label, then the block",
+            format!("-----BEGIN PRIVATE\tKEY-----\n{canonical}"),
+            ParseFails,
+            PkeyFails,
+            key_ok,
+        ),
+        private(
             "Proc-Type and DEK-Info headers",
             insert_lines(
                 0,
