@@ -115,11 +115,9 @@ fn sign(key: &SigningKey, record: &Record) -> Vec<u8> {
             &mut FixedRng(Some(rnd)),
         ),
         (Interface::Internal, rnd) => {
-            Ok(key.sign_internal(&bytes(record, "message"), &rnd.unwrap_or_default()))
+            key.sign_internal(&bytes(record, "message"), &rnd.unwrap_or_default())
         }
-        (Interface::ExternalMu, rnd) => {
-            Ok(key.sign_mu(&array(record, "mu"), &rnd.unwrap_or_default()))
-        }
+        (Interface::ExternalMu, rnd) => key.sign_mu(&array(record, "mu"), &rnd.unwrap_or_default()),
     };
     signed.unwrap_or_else(|err| panic!("line {}: {err}", record.line))
 }

@@ -104,8 +104,8 @@ fn check_fixtures(set: ParameterSet, version: &str) -> usize {
         ("sig-det.bin", key.sign_deterministic(&message, b"")),
         ("sig-det-ctx.bin", key.sign_deterministic(&message, context)),
         ("sig-entropy.bin", key.sign(&message, b"", entropy)),
-        ("sig-msgenc0.bin", Ok(key.sign_internal(&message, &[0; 32]))),
-        ("sig-mu.bin", Ok(key.sign_mu(&mu, &[0; 32]))),
+        ("sig-msgenc0.bin", key.sign_internal(&message, &[0; 32])),
+        ("sig-mu.bin", key.sign_mu(&mu, &[0; 32])),
     ];
     for (name, signature) in &signatures {
         let signature = signature
@@ -275,12 +275,12 @@ fn check_oracle(oracle: &Oracle, set: ParameterSet) -> usize {
         (
             "msg.bin",
             vec!["deterministic:1", "message-encoding:0"],
-            Ok(key.sign_internal(&message, &[0; 32])),
+            key.sign_internal(&message, &[0; 32]),
         ),
         (
             "mu.bin",
             vec![entropy.as_str(), "mu:1"],
-            Ok(key.sign_mu(&mu, &LIVE_ENTROPY)),
+            key.sign_mu(&mu, &LIVE_ENTROPY),
         ),
     ];
     for (input, opts, ours) in cases {
@@ -302,7 +302,7 @@ fn check_oracle(oracle: &Oracle, set: ParameterSet) -> usize {
     let with_context = key.sign(&message, &context, rng).expect("signs");
     let mut rnd = [0u8; 32];
     rng.fill_bytes(&mut rnd).expect("random rnd");
-    let over_mu = key.sign_mu(&mu, &rnd);
+    let over_mu = key.sign_mu(&mu, &rnd).expect("signs");
     let mut changed = plain.clone();
     changed[set.signature_len() / 2] ^= 1;
     let verdicts = [

@@ -56,15 +56,28 @@
 //! branch reveals nothing about s1 or s2, by the reasoning section 5.5
 //! applies to the rejection conditions.
 //!
-//! Everything else that touches a secret takes no branch and no division
-//! on it: reductions are Montgomery (Algorithm 49) or a shift-based
-//! Barrett-like reduction, Decompose divides by 2γ2 through a fixed-point
-//! reciprocal, and each comparison is the sign mask of an arithmetic shift.
-//! Those masks stand in for `subtle`'s choice type, whose optimization
-//! barrier on every coefficient would cost thousands of barriers per
-//! attempt. Rejected candidates are wiped before the next attempt and the
-//! working memory when signing returns. Verification handles public data
-//! only and branches freely.
+//! Everything else that touches a secret takes no branch, select, or
+//! division on it, and no secret bit or sign becomes a mask. Every
+//! reduction takes a quotient by multiplication and shift and multiplies it
+//! back, exactly over its input range, so none needs a correction step:
+//! Montgomery reduction (Algorithm 49), x − q·⌊x/q⌋ for mod q and mod± q,
+//! and Decompose's quotient by 2γ2 and its wrap at q − 1. MakeHint compares
+//! two high parts through `subtle`. A norm check ORs bound − 1 − x and
+//! bound − 1 + x over the whole vector, so no coefficient's sign is taken,
+//! only the answer's. `scripts/ct-check.sh` scans the optimized code of key
+//! generation, key loading, and signing for any branch, select, memory
+//! index, or division on a secret outside the exceptions above. Rejected
+//! candidates are wiped before the next attempt and the working memory
+//! when signing returns. Verification handles public data only and
+//! branches freely.
+//!
+//! # Attempt limit
+//!
+//! Signing gives up with [`Error::AttemptLimit`] after 814 rejected
+//! candidates in a row, the least bound FIPS 204 Appendix C allows. A
+//! correct implementation reaches it with probability at most 2^−256, so
+//! the error means a fault, not bad luck; without the bound a fault would
+//! loop forever.
 
 mod encoding;
 mod internal;
@@ -105,6 +118,9 @@ pub enum Error {
     InvalidSignature,
     /// A pre-hash function HashML-DSA does not allow, such as SHA-1.
     UnsupportedHash,
+    /// Signing rejected 814 candidates in a row, the bound FIPS 204
+    /// Appendix C allows; see [the module documentation](self#attempt-limit).
+    AttemptLimit,
     /// The random generator failed.
     Random(oxi_ssl_rand::Error),
 }
@@ -117,6 +133,7 @@ impl core::fmt::Display for Error {
             Self::InvalidPrivateKey => f.write_str("invalid ML-DSA private key"),
             Self::InvalidSignature => f.write_str("invalid ML-DSA signature"),
             Self::UnsupportedHash => f.write_str("hash function not allowed for HashML-DSA"),
+            Self::AttemptLimit => f.write_str("ML-DSA signing rejected 814 candidates in a row"),
             Self::Random(_) => f.write_str("random generator failed"),
         }
     }
@@ -305,7 +322,11 @@ impl SigningKey {
     /// ML-DSA.Sign_internal (FIPS 204 Algorithm 7) of a message string M′
     /// the caller formatted, with the randomness `rnd` (all zero for the
     /// deterministic variant).
-    pub fn sign_internal(&self, message: &[u8], rnd: &[u8; 32]) -> Vec<u8> {
+    ///
+    /// # Errors
+    ///
+    /// [`Error::AttemptLimit`] when 814 candidates in a row are rejected.
+    pub fn sign_internal(&self, message: &[u8], rnd: &[u8; 32]) -> Result<Vec<u8>, Error> {
         self.sign_pieces(&[message], rnd)
     }
 
@@ -314,8 +335,9 @@ impl SigningKey {
     ///
     /// # Errors
     ///
-    /// [`Error::ContextTooLong`] for a context over 255 bytes, and
-    /// [`Error::Random`] when `rng` fails.
+    /// [`Error::ContextTooLong`] for a context over 255 bytes,
+    /// [`Error::Random`] when `rng` fails, and [`Error::AttemptLimit`] when
+    /// 814 candidates in a row are rejected.
     pub fn sign(
         &self,
         message: &[u8],
@@ -324,7 +346,7 @@ impl SigningKey {
     ) -> Result<Vec<u8>, Error> {
         let prefix = domain_prefix(0, context)?;
         let rnd = random(rng)?;
-        Ok(self.sign_pieces(&[&prefix, context, message], &rnd))
+        self.sign_pieces(&[&prefix, context, message], &rnd)
     }
 
     /// The deterministic variant of [`sign`](Self::sign): rnd is all zero,
@@ -333,10 +355,11 @@ impl SigningKey {
     ///
     /// # Errors
     ///
-    /// [`Error::ContextTooLong`] for a context over 255 bytes.
+    /// [`Error::ContextTooLong`] for a context over 255 bytes and
+    /// [`Error::AttemptLimit`] when 814 candidates in a row are rejected.
     pub fn sign_deterministic(&self, message: &[u8], context: &[u8]) -> Result<Vec<u8>, Error> {
         let prefix = domain_prefix(0, context)?;
-        Ok(self.sign_pieces(&[&prefix, context, message], &ZERO_RND))
+        self.sign_pieces(&[&prefix, context, message], &ZERO_RND)
     }
 
     /// HashML-DSA.Sign (FIPS 204 Algorithm 4): the hedged signature of the
@@ -345,8 +368,9 @@ impl SigningKey {
     /// # Errors
     ///
     /// [`Error::ContextTooLong`] for a context over 255 bytes,
-    /// [`Error::UnsupportedHash`] for SHA-1, and [`Error::Random`] when
-    /// `rng` fails.
+    /// [`Error::UnsupportedHash`] for SHA-1 or any other hash HashML-DSA
+    /// does not allow, [`Error::Random`] when `rng` fails, and
+    /// [`Error::AttemptLimit`] when 814 candidates in a row are rejected.
     pub fn sign_prehash(
         &self,
         message: &[u8],
@@ -357,15 +381,17 @@ impl SigningKey {
         let prefix = domain_prefix(1, context)?;
         let (oid, digest) = prehash(hash, message)?;
         let rnd = random(rng)?;
-        Ok(self.sign_pieces(&[&prefix, context, &oid, &digest], &rnd))
+        self.sign_pieces(&[&prefix, context, &oid, &digest], &rnd)
     }
 
     /// The deterministic variant of [`sign_prehash`](Self::sign_prehash).
     ///
     /// # Errors
     ///
-    /// [`Error::ContextTooLong`] for a context over 255 bytes and
-    /// [`Error::UnsupportedHash`] for SHA-1.
+    /// [`Error::ContextTooLong`] for a context over 255 bytes,
+    /// [`Error::UnsupportedHash`] for SHA-1 or any other hash HashML-DSA
+    /// does not allow, and [`Error::AttemptLimit`] when 814 candidates in a
+    /// row are rejected.
     pub fn sign_prehash_deterministic(
         &self,
         message: &[u8],
@@ -374,19 +400,26 @@ impl SigningKey {
     ) -> Result<Vec<u8>, Error> {
         let prefix = domain_prefix(1, context)?;
         let (oid, digest) = prehash(hash, message)?;
-        Ok(self.sign_pieces(&[&prefix, context, &oid, &digest], &ZERO_RND))
+        self.sign_pieces(&[&prefix, context, &oid, &digest], &ZERO_RND)
     }
 
     /// Sign_internal (FIPS 204 Algorithm 7) given μ, which the caller
     /// computed as H(tr ‖ M′, 64), for example with
     /// [`VerifyingKey::compute_mu`].
-    pub fn sign_mu(&self, mu: &[u8; 64], rnd: &[u8; 32]) -> Vec<u8> {
-        with_key!(&self.0, PrivateKey, key => key.sign_mu(mu, rnd))
+    ///
+    /// # Errors
+    ///
+    /// [`Error::AttemptLimit`] when 814 candidates in a row are rejected.
+    pub fn sign_mu(&self, mu: &[u8; 64], rnd: &[u8; 32]) -> Result<Vec<u8>, Error> {
+        let signature = with_key!(&self.0, PrivateKey, key => key.sign_mu(mu, rnd));
+        signature.ok_or(Error::AttemptLimit)
     }
 
     /// Sign_internal of the message string M′ given as consecutive pieces.
-    fn sign_pieces(&self, message: &[&[u8]], rnd: &[u8; 32]) -> Vec<u8> {
-        with_key!(&self.0, PrivateKey, key => key.sign_mu(&key.public.mu(message), rnd))
+    fn sign_pieces(&self, message: &[&[u8]], rnd: &[u8; 32]) -> Result<Vec<u8>, Error> {
+        let signature =
+            with_key!(&self.0, PrivateKey, key => key.sign_mu(&key.public.mu(message), rnd));
+        signature.ok_or(Error::AttemptLimit)
     }
 }
 

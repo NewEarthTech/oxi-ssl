@@ -15,11 +15,14 @@ use zeroize::{Zeroize, Zeroizing};
 
 use super::encoding::{hint_bit_pack, hint_bit_unpack, pack, unpack};
 use super::params::{D, Shape, T1_BITS};
-use super::poly::{
-    N, Poly, abs, center, freeze, inverse_ntt, matrix_vector, multiply_accumulate, ntt,
-};
+use super::poly::{N, Poly, inverse_ntt, matrix_vector, mod_pm_q, mod_q, multiply_accumulate, ntt};
 use super::rounding::power2round;
 use super::sampling::{expand_a, expand_mask, expand_s, sample_in_ball};
+
+/// The most candidates Sign_internal tries before it fails: the least
+/// bound FIPS 204 Appendix C (Table 3) allows, which a correct
+/// implementation reaches with probability at most 2^−256.
+const MAX_ATTEMPTS: usize = 814;
 
 /// H (section 3.7): SHAKE256 of the concatenated `pieces`, `out.len()`
 /// bytes long.
@@ -47,16 +50,29 @@ fn absorb_w1(hasher: &mut Shake256, w1: &Poly, bits: u32) {
     buffer.zeroize();
 }
 
-/// Whether some |x| of `values` is at least `bound`. It scans every value
-/// and ORs the signs of bound − 1 − |x|, so only the answer, not which value
-/// decided it, can show in the timing.
+/// Whether some |x| of `values` is at least `bound`, for values and bound
+/// within ±2^29.
+///
+/// bound − 1 − x and bound − 1 + x are both non-negative exactly when
+/// |x| < bound, so their OR over every value is negative exactly when some
+/// |x| reaches the bound. Every value is scanned and none becomes a mask or
+/// a select: only the sign of the OR, the answer, decides anything.
 fn any_at_least(values: impl Iterator<Item = i32>, bound: i32) -> bool {
-    values.fold(0, |acc, x| acc | (bound - 1 - abs(x))) < 0
+    values.fold(0, |acc, x| acc | (bound - 1 - x) | (bound - 1 + x)) < 0
 }
 
 /// Every coefficient of `polys`, in order.
 fn coefficients(polys: &[Poly]) -> impl Iterator<Item = i32> {
     polys.iter().flat_map(|p| p.0.iter().copied())
+}
+
+/// Puts `bytes` in `slot`, the empty encoding of a key built from `EMPTY`.
+///
+/// Dropping the old value tests its capacity, which is public. The
+/// constant-time scan (`scripts/ct-check.sh`) counts every load from the
+/// heap as secret, so it names this function as public.
+fn store_encoding(slot: &mut Vec<u8>, bytes: Vec<u8>) {
+    *slot = bytes;
 }
 
 /// A public key: pkEncode's bytes and what verification derives from them.
@@ -118,7 +134,7 @@ impl<const K: usize, const L: usize> Public<K, L> {
             hat.0 = t1.0.map(|c| c << D);
             ntt(hat);
         }
-        self.encoded = pk;
+        store_encoding(&mut self.encoded, pk);
     }
 
     /// A copy on the heap, built in place so that no copy of the matrix
@@ -201,9 +217,10 @@ impl<const K: usize, const L: usize> Public<K, L> {
                 *a -= b;
             }
             inverse_ntt(w);
-            // Line 10: w′1 ← UseHint(h, w′approx).
+            // Line 10: w′1 ← UseHint(h, w′approx), with w′approx in (−q, q)
+            // from the inverse NTT.
             for (a, &hint) in w.0.iter_mut().zip(&h.0) {
-                *a = gamma2.use_hint(hint != 0, freeze(*a));
+                *a = gamma2.use_hint(hint != 0, mod_q(*a));
             }
             // Line 12: c̃′ ← H(μ ‖ w1Encode(w′1), λ/4).
             absorb_w1(&mut hasher, w, gamma2.w1_bits());
@@ -378,8 +395,9 @@ impl<const K: usize, const L: usize> Private<K, L> {
         for ((t, s2), t1) in t.iter_mut().zip(&short.s2).zip(t1.iter_mut()) {
             inverse_ntt(t);
             for ((c, &s), high) in t.0.iter_mut().zip(&s2.0).zip(t1.0.iter_mut()) {
-                // Line 6: (t1, t0) ← Power2Round(t).
-                (*high, *c) = power2round(freeze(*c + s));
+                // Line 6: (t1, t0) ← Power2Round(t). The inverse NTT left
+                // *c in (−q, q) and |s| ≤ η, so the sum is within 2q.
+                (*high, *c) = power2round(mod_q(*c + s));
             }
         }
         // Lines 8 and 9.
@@ -410,7 +428,7 @@ impl<const K: usize, const L: usize> Private<K, L> {
         {
             pack(poly, Some(1 << (D - 1)), D, out);
         }
-        private.encoded = sk;
+        store_encoding(&mut private.encoded, sk);
         for t0 in &mut private.t0_hat {
             ntt(t0);
         }
@@ -425,24 +443,35 @@ impl<const K: usize, const L: usize> Private<K, L> {
         &self.encoded
     }
 
-    /// Sign_internal (Algorithm 7) given μ, from line 7 on.
-    pub(super) fn sign_mu(&self, mu: &[u8; 64], rnd: &[u8; 32]) -> Vec<u8> {
+    /// Sign_internal (Algorithm 7) given μ, from line 7 on, or `None` when
+    /// [`MAX_ATTEMPTS`] candidates in a row are rejected.
+    ///
+    /// The loop branches on whether each candidate passes line 23 and then
+    /// line 28. Those are the only branches on a candidate, and section 5.5
+    /// of the Dilithium specification shows the number of attempts and the
+    /// line that rejected to be safe to reveal.
+    pub(super) fn sign_mu(&self, mu: &[u8; 64], rnd: &[u8; 32]) -> Option<Vec<u8>> {
         // Line 7: ρ″ ← H(K ‖ rnd ‖ μ, 64).
         let mut rho_double_prime = Zeroizing::new([0u8; 64]);
         shake256(&[&self.key, rnd, mu], &mut *rho_double_prime);
         let mut attempt = Box::new(Attempt::<K, L>::EMPTY);
         // Lines 8 to 32. κ wraps like IntegerToBytes(κ + r, 2) reads it.
         let mut kappa: u16 = 0;
-        while !self.attempt(&mut attempt, mu, &rho_double_prime, kappa) {
+        for _ in 0..MAX_ATTEMPTS {
+            if self.respond(&mut attempt, mu, &rho_double_prime, kappa)
+                && self.add_hint(&mut attempt)
+            {
+                return Some(attempt.encode());
+            }
             attempt.zeroize();
             kappa = kappa.wrapping_add(L as u16);
         }
-        attempt.encode()
+        None
     }
 
-    /// One pass of the rejection loop (Algorithm 7, lines 11 to 30): whether
-    /// the candidate in `attempt` is a valid signature.
-    fn attempt(
+    /// Lines 11 to 23 of Algorithm 7: the commitment, the challenge, and the
+    /// response z into `attempt`, and whether z and r0 pass line 23.
+    fn respond(
         &self,
         attempt: &mut Attempt<K, L>,
         mu: &[u8; 64],
@@ -456,15 +485,15 @@ impl<const K: usize, const L: usize> Private<K, L> {
             y_hat,
             w,
             r,
-            ct0,
-            h,
             c_hat,
             scratch,
             ctilde,
+            ..
         } = attempt;
         // Line 11: y ← ExpandMask(ρ″, κ), held in z until line 20.
         expand_mask(rho_double_prime, kappa, spec.gamma1, spec.z_bits, z);
-        // Line 12: w ← NTT^−1(Â ∘ NTT(y)), reduced to [0, q).
+        // Line 12: w ← NTT^−1(Â ∘ NTT(y)), reduced to [0, q) from the
+        // inverse NTT's (−q, q).
         for (hat, y) in y_hat.iter_mut().zip(z.iter()) {
             hat.0 = y.0;
             ntt(hat);
@@ -476,7 +505,7 @@ impl<const K: usize, const L: usize> Private<K, L> {
         for w in w.iter_mut() {
             inverse_ntt(w);
             for (c, high) in w.0.iter_mut().zip(scratch.0.iter_mut()) {
-                *c = freeze(*c);
+                *c = mod_q(*c);
                 *high = gamma2.high_bits(*c);
             }
             absorb_w1(&mut hasher, scratch, gamma2.w1_bits());
@@ -486,41 +515,52 @@ impl<const K: usize, const L: usize> Private<K, L> {
         // Lines 16 and 17: c ← SampleInBall(c̃), then NTT(c).
         sample_in_ball(ctilde, spec.tau, c_hat);
         ntt(c_hat);
-        // Lines 18 and 20: z ← y + ⟨⟨cs1⟩⟩. |cs1| ≤ β, so the centered
-        // representative is the integer itself.
+        // Lines 18 and 20: z ← y + ⟨⟨cs1⟩⟩. The inverse NTT leaves cs1 in
+        // (−q, q), and its true value is within β, so mod± q gives it.
         for (z, s1_hat) in z.iter_mut().zip(&self.s1_hat) {
             product(scratch, c_hat, s1_hat);
             for (z, &cs1) in z.0.iter_mut().zip(&scratch.0) {
-                *z += center(freeze(cs1));
+                *z += mod_pm_q(cs1);
             }
         }
-        // Lines 19 and 21: r ← w − ⟨⟨cs2⟩⟩ mod q, whose low bits are r0.
+        // Lines 19 and 21: r ← w − ⟨⟨cs2⟩⟩ mod q, whose low bits are r0;
+        // w is in [0, q) and cs2 in (−q, q).
         for ((r, w), s2_hat) in r.iter_mut().zip(w.iter()).zip(&self.s2_hat) {
             product(scratch, c_hat, s2_hat);
             for ((r, &w), &cs2) in r.0.iter_mut().zip(&w.0).zip(&scratch.0) {
-                *r = freeze(w - cs2);
+                *r = mod_q(w - cs2);
             }
         }
         // Line 23: reject if ‖z‖∞ ≥ γ1 − β or ‖r0‖∞ ≥ γ2 − β.
         let z_too_long = any_at_least(coefficients(z), spec.gamma1 - spec.beta);
         let r0 = coefficients(r).map(|c| gamma2.low_bits(c));
         let r0_too_long = any_at_least(r0, gamma2.value() - spec.beta);
-        if z_too_long | r0_too_long {
-            return false;
-        }
-        // Line 25: ⟨⟨ct0⟩⟩, centered. |ct0| ≤ τ·2^12 < q/2.
+        !(z_too_long | r0_too_long)
+    }
+
+    /// Lines 25 to 28 of Algorithm 7, for a candidate that passed line 23:
+    /// ct0 and the hint h into `attempt`, and whether they pass line 28.
+    fn add_hint(&self, attempt: &mut Attempt<K, L>) -> bool {
+        let spec = Shape::<K, L>::SPEC;
+        let gamma2 = spec.gamma2;
+        let Attempt {
+            r, ct0, h, c_hat, ..
+        } = attempt;
+        // Line 25: ⟨⟨ct0⟩⟩, centered from the inverse NTT's (−q, q). Its
+        // true value is within τ·2^12 < q/2, so mod± q gives it.
         for (ct0, t0_hat) in ct0.iter_mut().zip(&self.t0_hat) {
             product(ct0, c_hat, t0_hat);
             for c in &mut ct0.0 {
-                *c = center(freeze(*c));
+                *c = mod_pm_q(*c);
             }
         }
         // Line 26: h ← MakeHint(−⟨⟨ct0⟩⟩, w − ⟨⟨cs2⟩⟩ + ⟨⟨ct0⟩⟩): whether
-        // the high bits of r + ct0 and of r differ.
+        // the high bits of r + ct0 and of r differ. r is in [0, q) and ct0
+        // within (q − 1)/2, so r + ct0 is within 2q.
         let mut ones = 0;
         for ((h, r), ct0) in h.iter_mut().zip(r.iter()).zip(ct0.iter()) {
             for ((h, &r), &ct0) in h.0.iter_mut().zip(&r.0).zip(&ct0.0) {
-                *h = gamma2.make_hint(freeze(r + ct0), r);
+                *h = gamma2.make_hint(mod_q(r + ct0), r);
                 ones += *h;
             }
         }

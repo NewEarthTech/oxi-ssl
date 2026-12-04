@@ -1,11 +1,14 @@
 //! Power2Round, Decompose, and the hint functions (FIPS 204 section 7.4,
 //! Algorithms 35 to 40).
 //!
-//! Signing applies Power2Round, Decompose, and MakeHint to secret values,
-//! so they take no branch and divide nothing: a quotient by 2γ2 is a
-//! multiplication by a fixed-point reciprocal, and each comparison becomes
-//! the sign mask of an arithmetic shift. UseHint runs only in
-//! verification, on public values, and branches.
+//! Signing applies Power2Round, Decompose, and MakeHint to secret values.
+//! Power2Round and Decompose take each quotient by a shift or by a
+//! multiplication with a fixed-point reciprocal and multiply it back, so they
+//! divide nothing and no value becomes a mask or a select. MakeHint compares
+//! two high parts through `subtle`. UseHint runs only in verification, on
+//! public values, and branches.
+
+use subtle::ConstantTimeEq;
 
 use super::params::D;
 use super::poly::Q;
@@ -17,18 +20,13 @@ pub(super) fn power2round(r: i32) -> (i32, i32) {
     (r1, r - (r1 << D))
 }
 
-/// −1 if `a` and `b` differ, else 0.
-fn differ_mask(a: i32, b: i32) -> i32 {
-    let x = a ^ b;
-    (x | x.wrapping_neg()) >> 31
-}
-
 /// γ2, the low-order rounding range of a parameter set, with the constants
 /// Decompose derives from it.
 #[derive(Clone, Copy)]
 pub(super) struct Gamma2 {
     gamma2: i32,
-    /// (q − 1)/(2γ2): the high part that Decompose wraps to zero.
+    /// (q − 1)/(2γ2): the number of high parts, and the one Decompose wraps
+    /// to zero.
     wrap: i32,
     /// ⌈2^48 / (2γ2)⌉.
     reciprocal: u64,
@@ -36,6 +34,9 @@ pub(super) struct Gamma2 {
 
 /// The fixed-point position of [`Gamma2::reciprocal`].
 const RECIPROCAL_SHIFT: u32 = 48;
+
+// Decompose finds the wrap at r − r0 = q − 1 by this identity.
+const _: () = assert!(Q - 1 == (1 << 23) - (1 << 13));
 
 impl Gamma2 {
     pub(super) const fn new(gamma2: i32) -> Self {
@@ -68,12 +69,15 @@ impl Gamma2 {
     /// 1 − 1/(2γ2).
     pub(super) fn decompose(self, r: i32) -> (i32, i32) {
         let numerator = (r + self.gamma2 - 1) as u64;
-        let r1 = ((numerator * self.reciprocal) >> RECIPROCAL_SHIFT) as i32;
-        let r0 = r - r1 * 2 * self.gamma2;
-        // Algorithm 36 lines 3 to 5: if r − r0 = q − 1, that is r1 equals
-        // (q − 1)/(2γ2), then r1 is 0 and r0 drops by one.
-        let wraps = !differ_mask(r1, self.wrap);
-        (r1 & !wraps, r0 + wraps)
+        let quotient = ((numerator * self.reciprocal) >> RECIPROCAL_SHIFT) as i32;
+        let high = quotient * 2 * self.gamma2;
+        // Algorithm 36 lines 3 to 5: if r − r0 = q − 1, then r1 is 0 and
+        // r0 drops by one. high is a multiple of 2γ2 in [0, q − 1], and
+        // q − 1 = 2^23 − 2^13 while the next multiple down is below
+        // 2^23 − 2^13 − 2^17, so ⌊(high + 2^13) / 2^23⌋ is 1 in that case
+        // and 0 otherwise.
+        let wraps = (high + (1 << 13)) >> 23;
+        (quotient - wraps * self.wrap, r - high - wraps)
     }
 
     /// HighBits (Algorithm 37) of r in [0, q).
@@ -89,7 +93,8 @@ impl Gamma2 {
     /// MakeHint (Algorithm 39) as 1 or 0: whether HighBits(r) and
     /// HighBits(r + z) differ, given both r and r + z reduced to [0, q).
     pub(super) fn make_hint(self, r: i32, r_plus_z: i32) -> i32 {
-        differ_mask(self.high_bits(r), self.high_bits(r_plus_z)) & 1
+        let differ = self.high_bits(r).ct_ne(&self.high_bits(r_plus_z));
+        i32::from(differ.unwrap_u8())
     }
 
     /// UseHint (Algorithm 40) of r in [0, q) and a hint bit.
@@ -110,7 +115,7 @@ mod tests {
     use oxi_ssl_hash::{Shake128, Xof, XofReader};
 
     use super::{Gamma2, power2round};
-    use crate::ml_dsa::poly::{Q, abs, center};
+    use crate::ml_dsa::poly::{Q, mod_pm_q};
 
     const GAMMA2_44: i32 = (Q - 1) / 88;
     const GAMMA2_65: i32 = (Q - 1) / 32;
@@ -175,16 +180,22 @@ mod tests {
 
     #[test]
     fn make_hint_is_one_exactly_when_the_high_parts_differ() {
-        let gamma2 = Gamma2::new(GAMMA2_65);
-        // γ2 is the largest r whose high part is 0; γ2 + 1 has high part 1.
-        let edge = GAMMA2_65;
-        assert_eq!(
-            [
-                gamma2.make_hint(edge, edge),
-                gamma2.make_hint(edge, edge + 1)
-            ],
-            [0, 1]
-        );
+        for gamma2 in [GAMMA2_44, GAMMA2_65] {
+            let fast = Gamma2::new(gamma2);
+            let shifts = [0, 1, -1, gamma2, -gamma2, 2 * gamma2 + 1, -2 * gamma2 - 1];
+            // Every 997th r, and the edges of the wrap: q − γ2 − 1 has the
+            // last high part, q − γ2 and q − 1 wrap to high part 0.
+            let edges = [0, gamma2, gamma2 + 1, Q - gamma2 - 1, Q - gamma2, Q - 1];
+            let rs = (0..Q).step_by(997).chain(edges);
+            let first_mismatch = rs
+                .flat_map(|r| shifts.map(|shift| (r, (r + shift).rem_euclid(Q))))
+                .find(|&(r, moved)| {
+                    let differ = decompose_by_definition(r, gamma2).0
+                        != decompose_by_definition(moved, gamma2).0;
+                    fast.make_hint(r, moved) != i32::from(differ)
+                });
+            assert_eq!(first_mismatch, None, "gamma2 = {gamma2}");
+        }
     }
 
     /// C2SP CCTV's ML-DSA field-accumulated vector, which the conformance
@@ -226,9 +237,9 @@ mod tests {
         let mut shake = Shake128::default();
         let mut buffer = Vec::with_capacity(1 << 16);
         for r in 0..Q {
-            let centered = center(r);
+            let centered = mod_pm_q(r);
             push_decimal(&mut buffer, centered);
-            push_decimal(&mut buffer, abs(centered));
+            push_decimal(&mut buffer, centered.abs());
             let (r1, r0) = power2round(r);
             push_decimal(&mut buffer, r1);
             push_decimal(&mut buffer, r0.rem_euclid(Q));
@@ -237,7 +248,7 @@ mod tests {
                 push_decimal(&mut buffer, gamma2.high_bits(r));
                 push_decimal(&mut buffer, gamma2.use_hint(true, r));
                 push_decimal(&mut buffer, low);
-                push_decimal(&mut buffer, abs(low));
+                push_decimal(&mut buffer, low.abs());
             }
             if buffer.len() > (1 << 16) - 256 {
                 shake.update(&buffer);
