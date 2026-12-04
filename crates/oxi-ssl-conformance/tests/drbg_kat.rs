@@ -16,6 +16,12 @@
 //! the lengths the DRBG asks for them (32 bytes of entropy input and a 16-byte
 //! nonce in one request, then 32 bytes per reseed). Half the records have an
 //! empty personalization string and empty additional inputs.
+//!
+//! Every NIST record asks for a whole number of AES blocks. The records in
+//! `reference/` ask for other lengths too. An independent CTR_DRBG in Python
+//! wrote them, after reproducing the CAVP records; each lists what the source
+//! hands out and the steps to run, and every generate step's output is
+//! checked.
 
 #![forbid(unsafe_code)]
 
@@ -248,4 +254,60 @@ fn cavp_ctr_drbg_prediction_resistance_aes256_df() {
 #[test]
 fn cavp_ctr_drbg_reseed_aes256_df() {
     check_cavp_file("cavp/ctr-drbg-pr-false-aes256-df.kat", 240);
+}
+
+/// Run one reference record through `CtrDrbg::new` and its steps, checking
+/// the output of every generate step. Returns the number of generate steps.
+fn run_reference(record: &Record) -> usize {
+    let line = record.line;
+    let mut inputs = Vec::new();
+    while record.get(&format!("source.{}", inputs.len())).is_some() {
+        inputs.push(field(record, &format!("source.{}", inputs.len())));
+    }
+    let mut source = ScriptedSource::new(line, inputs);
+    let mut drbg = CtrDrbg::new(&mut source, &field(record, "persoString"))
+        .unwrap_or_else(|err| panic!("line {line}: new: {err}"));
+    drbg.set_prediction_resistance(flag(record, "predResistance"));
+
+    let mut generates = 0;
+    for step in 0.. {
+        let Some(op) = record.get(&format!("step.{step}.op")) else {
+            break;
+        };
+        let additional = field(record, &format!("step.{step}.additionalInput"));
+        let result = match op {
+            "generate" => {
+                let expected = field(record, &format!("step.{step}.returnedBits"));
+                let mut out = vec![0u8; expected.len()];
+                drbg.generate(&mut out, &additional)
+                    .unwrap_or_else(|err| panic!("line {line}: step {step}: {err}"));
+                assert_eq!(out, expected, "line {line}: step {step}");
+                generates += 1;
+                Ok(())
+            }
+            "reseed" => drbg.reseed(&additional),
+            "reseedWithEntropy" => {
+                let entropy = field(record, &format!("step.{step}.entropyInput"));
+                drbg.reseed_with_entropy(&entropy, &additional)
+            }
+            other => panic!("line {line}: step {step}: op {other}"),
+        };
+        result.unwrap_or_else(|err| panic!("line {line}: step {step}: {err}"));
+    }
+    drop(drbg);
+    source.assert_drawn();
+    generates
+}
+
+/// The independent reference's records (scripts/vectors/ctr-drbg-reference.py):
+/// 3 records and 15 generate steps, 13 of which ask for a length that is not
+/// a whole number of blocks, on paths from `new` without personalization,
+/// `reseed` without additional input, 39- and 40-byte entropy inputs, and
+/// prediction resistance from the source.
+#[test]
+fn reference_ctr_drbg_odd_lengths_aes256_df() {
+    let file = "reference/ctr-drbg-aes256-df.kat";
+    let records = kat::load(file).unwrap_or_else(|err| panic!("{err}"));
+    let generates: usize = records.iter().map(run_reference).sum();
+    assert_eq!((records.len(), generates), (3, 15), "{file}");
 }

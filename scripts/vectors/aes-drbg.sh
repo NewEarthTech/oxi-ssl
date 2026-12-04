@@ -24,3 +24,10 @@ python3 -I scripts/cavp2kat.py \
   'AES-256 use df' \
   --member drbgvectors_pr_true.zip/CTR_DRBG.rsp "$cavp/ctr-drbg-pr-true-aes256-df.kat" \
   --member drbgvectors_pr_false.zip/CTR_DRBG.rsp "$cavp/ctr-drbg-pr-false-aes256-df.kat"
+
+# Odd output lengths, which no NIST record has, from an independent CTR_DRBG
+# in Python that takes AES from the oracle. It must reproduce the CAVP sets
+# above before it writes anything.
+python3 -I scripts/vectors/ctr-drbg-reference.py "${OPENSSL:-openssl}" \
+  crates/oxi-ssl-conformance/vectors/reference/ctr-drbg-aes256-df.kat \
+  "$cavp/ctr-drbg-pr-true-aes256-df.kat" "$cavp/ctr-drbg-pr-false-aes256-df.kat"
