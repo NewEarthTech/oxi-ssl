@@ -94,26 +94,28 @@ pub fn run(args: &[String], io: &mut Io<'_>) -> u8 {
         return usage_error(SPEC.command, &SPEC, &ParseError::Incomplete, io);
     }
     let one_column = parsed.flag("1");
-    let mut out = String::new();
+    let mut sections = Vec::new();
     if parsed.flag("commands") || parsed.flag("standard-commands") {
-        out.push_str(&columns(STANDARD.iter().map(|c| c.name), one_column));
+        sections.push(columns(STANDARD.iter().map(|c| c.name), one_column));
     }
     if parsed.flag("digest-commands") {
-        out.push_str(&columns(DIGEST_COMMANDS.iter().copied(), one_column));
+        sections.push(columns(DIGEST_COMMANDS.iter().copied(), one_column));
     }
     let select = parsed.value("select");
     if parsed.flag("digest-algorithms") {
-        out.push_str(&digest_algorithms(select));
+        sections.push(digest_algorithms(select));
     }
     if parsed.flag("signature-algorithms") {
-        out.push_str(&or_none(signature_algorithms(select)));
+        sections.push(or_none(signature_algorithms(select)));
     }
     if parsed.flag("kem-algorithms") {
-        out.push_str(&or_none(key_lines(Operation::Kem, select)));
+        sections.push(or_none(key_lines(Operation::Kem, select)));
     }
     if parsed.flag("public-key-algorithms") {
-        out.push_str(&key_managers(select));
+        sections.push(key_managers(select));
     }
+    // The oracle puts a blank line between sections.
+    let out = sections.join("\n");
     match io.stdout.write_all(out.as_bytes()) {
         Ok(()) => 0,
         Err(_) => 1,
@@ -251,7 +253,7 @@ mod tests {
     fn commands_come_before_digest_commands_whatever_the_order() {
         let (_, out, _) = run(&["list", "-1", "-digest-commands", "-commands"], b"");
         assert!(
-            out.starts_with("dgst\ngenpkey\nhelp\nlist\npkey\npkeyutl\nrand\nversion\nsha1\n"),
+            out.starts_with("dgst\ngenpkey\nhelp\nlist\npkey\npkeyutl\nrand\nversion\n\nsha1\n"),
             "{out}"
         );
     }
@@ -288,6 +290,24 @@ mod tests {
     fn a_selection_that_matches_nothing_prints_a_dash() {
         let (_, out, _) = run(&["list", "-kem-algorithms", "-select", "ML-DSA-44"], b"");
         assert_eq!(out, " -\n");
+    }
+
+    #[test]
+    fn a_blank_line_separates_sections() {
+        let (_, out, _) = run(
+            &[
+                "list",
+                "-kem-algorithms",
+                "-signature-algorithms",
+                "-select",
+                "ML-KEM-512",
+            ],
+            b"",
+        );
+        assert_eq!(
+            out,
+            " -\n\n  { 2.16.840.1.101.3.4.4.1, id-alg-ml-kem-512, ML-KEM-512, MLKEM512 } @ default\n"
+        );
     }
 
     #[test]

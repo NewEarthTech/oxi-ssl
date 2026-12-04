@@ -179,6 +179,9 @@ pub enum ParseError {
     Usage(String),
     /// A parameter the command does not take.
     Extra(String),
+    /// `genpkey` or `pkey` met a parameter after an option it does not
+    /// list: the option, then the parameter.
+    ExtraUnknown(String, String),
     /// The command line asks for nothing the command can do. Only the usage
     /// hint prints.
     Incomplete,
@@ -228,6 +231,9 @@ impl ParseError {
             )],
             Self::Usage(line) => vec![line.clone()],
             Self::Extra(param) => vec![format!("Extra option: \"{param}\"")],
+            Self::ExtraUnknown(opt, param) => {
+                vec![format!("Extra (unknown) options: \"{opt}\" \"{param}\"")]
+            }
             Self::NeedsValue(name) => vec![format!("Option -{name} needs a value")],
             Self::UnexpectedValue(name) => vec![format!("Option -{name} does not take a value")],
             Self::BadFormat { opt, value, known } => vec![

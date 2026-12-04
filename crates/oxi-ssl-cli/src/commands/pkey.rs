@@ -165,7 +165,11 @@ fn parse<'a>(args: &'a [String], io: &mut Io<'_>) -> Result<PkeyRequest<'a>, u8>
         }
     }
     if let Some(param) = parser.params().into_iter().next() {
-        return Err(fail(&ParseError::Extra(param), io));
+        let error = match request.cipher.take() {
+            Some(cipher) => ParseError::ExtraUnknown(cipher, param),
+            None => ParseError::Extra(param),
+        };
+        return Err(fail(&error, io));
     }
     request.pubout |= request.pubin;
     if request.text && request.text_pub {

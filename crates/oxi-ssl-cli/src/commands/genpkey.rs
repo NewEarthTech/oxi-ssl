@@ -77,6 +77,10 @@ struct GenpkeyRequest<'a> {
     cipher: Option<String>,
 }
 
+/// The longest SLH-DSA seed the oracle takes when it is set: the three
+/// 32-byte seeds of the largest sets.
+const SLH_DSA_SEED_ROOM: usize = 96;
+
 /// What the `-pkeyopt` values ask of key generation.
 #[derive(Debug, Default)]
 struct KeygenParams {
@@ -103,7 +107,8 @@ pub fn run(args: &[String], io: &mut Io<'_>) -> u8 {
 
 fn parse<'a>(args: &'a [String], io: &mut Io<'_>) -> Result<GenpkeyRequest<'a>, u8> {
     let mut request = GenpkeyRequest::default();
-    for token in SPEC.parser(args) {
+    let mut parser = SPEC.parser(args);
+    for token in parser.by_ref() {
         let (opt, value) = match token {
             Ok(Token::Opt(opt, value)) => (opt.name, value),
             Ok(Token::Unlisted(name)) => match request.cipher.take() {
@@ -136,6 +141,13 @@ fn parse<'a>(args: &'a [String], io: &mut Io<'_>) -> Result<GenpkeyRequest<'a>, 
             }
             _ => {}
         }
+    }
+    if let Some(param) = parser.params().into_iter().next() {
+        let error = match request.cipher.take() {
+            Some(cipher) => ParseError::ExtraUnknown(cipher, param),
+            None => ParseError::Extra(param),
+        };
+        return Err(fail(&error, io));
     }
     Ok(request)
 }
@@ -264,9 +276,16 @@ fn keygen_params<'a>(
         match name {
             "hexseed" | "seed" if seeded => {
                 let seed = text_or_hex(name == "hexseed", value).ok_or(opt)?;
-                // ML-KEM checks the length when the seed is set; the others
-                // when the key is made.
-                if matches!(algorithm, KeyAlgorithm::MlKem(_)) && seed.len() != ml_kem::SEED_LEN {
+                // The oracle checks a seed against the buffer that holds it
+                // when the seed is set: exactly 64 bytes for ML-KEM, at most
+                // 32 for ML-DSA and 96 for SLH-DSA. ML-DSA and SLH-DSA check
+                // the exact length when the key is made.
+                let fits = match algorithm {
+                    KeyAlgorithm::MlKem(_) => seed.len() == ml_kem::SEED_LEN,
+                    KeyAlgorithm::MlDsa(_) => seed.len() <= ml_dsa::ParameterSet::SEED_LEN,
+                    _ => seed.len() <= SLH_DSA_SEED_ROOM,
+                };
+                if !fits {
                     return Err(opt);
                 }
                 params.seed = Some(seed);
