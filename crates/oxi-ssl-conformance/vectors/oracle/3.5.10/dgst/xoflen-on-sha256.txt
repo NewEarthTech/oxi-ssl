@@ -1,0 +1,5 @@
+$ openssl dgst -sha256 -xoflen 8 inputs/abc.txt
+exit: 1
+--- stdout
+--- stderr
+Length can only be specified for XOF

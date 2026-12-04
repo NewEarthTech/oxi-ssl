@@ -1,0 +1,10 @@
+-----BEGIN PUBLIC KEY-----
+MEAwCwYJYIZIAWUDBAMWAzEAMDEyMzQ1Njc4OTo7PD0+P0BBQkNERUZHtvKCzhFv
+9ZvOLZ/EpnxgMdq9zjJsNPVB
+-----END PUBLIC KEY-----
+SLH-DSA-SHA2-192s Public-Key:
+pub:
+    30:31:32:33:34:35:36:37:38:39:3a:3b:3c:3d:3e:
+    3f:40:41:42:43:44:45:46:47:b6:f2:82:ce:11:6f:
+    f5:9b:ce:2d:9f:c4:a6:7c:60:31:da:bd:ce:32:6c:
+    34:f5:41

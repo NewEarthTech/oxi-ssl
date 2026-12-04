@@ -1,0 +1,6 @@
+$ openssl pkeyutl -sign -inkey keys/ML-DSA-44/priv.pem -in inputs/msg.txt -pkeyopt mu:1 -out .tmp/s
+exit: 1
+--- stdout
+--- stderr
+Public Key operation error
+<thread>:error:1C80008E:Provider routines:ml_dsa_sign_internal:bad length:crypto/ml_dsa/ml_dsa_sign.c:190:

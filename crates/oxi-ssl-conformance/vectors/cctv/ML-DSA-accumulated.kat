@@ -1,0 +1,37 @@
+# source: https://github.com/C2SP/CCTV/blob/b88c4b206254ac543df240097e0f1fcc6a664821/ML-DSA/accumulated/README.md
+
+parameterSet = ML-DSA-44
+iterations = 100
+hash = d51148e1f9f4fa1a723a6cf42e25f2a99eb5c1b378b3d2dbbd561b1203beeae4
+
+parameterSet = ML-DSA-44
+iterations = 10000
+hash = e7fd21f6a59bcba60d65adc44404bb29a7c00e5d8d3ec06a732c00a306a7d143
+
+parameterSet = ML-DSA-44
+iterations = 60000000
+hash = 080b48049257f5cd30dee17d6aa393d6c42fe52a29099df84a460ebaf4b02330
+
+parameterSet = ML-DSA-65
+iterations = 100
+hash = 8358a1843220194417cadbc2651295cd8fc65125b5a5c1a239a16dc8b57ca199
+
+parameterSet = ML-DSA-65
+iterations = 10000
+hash = 5ff5e196f0b830c3b10a9eb5358e7c98a3a20136cb677f3ae3b90175c3ace329
+
+parameterSet = ML-DSA-65
+iterations = 60000000
+hash = 0af0165db2b180f7a83dbecad1ccb758b9c2d834b7f801fc49dd572a9d4b1e83
+
+parameterSet = ML-DSA-87
+iterations = 100
+hash = 8c3ad714777622b8f21ce31bb35f71394f23bc0fcf3c78ace5d608990f3b061b
+
+parameterSet = ML-DSA-87
+iterations = 10000
+hash = 80a8cf39317f7d0be0e24972c51ac152bd2a3e09bc0c32ce29dd82c4e7385e60
+
+parameterSet = ML-DSA-87
+iterations = 60000000
+hash = 011166e9d5032c9bdc5c9bbb5dbb6c86df1c3d9bf3570b65ebae942dd9830057

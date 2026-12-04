@@ -1,0 +1,6 @@
+$ openssl pkeyutl -bogus
+exit: 1
+--- stdout
+--- stderr
+pkeyutl: Unknown option: -bogus
+pkeyutl: Use -help for summary.

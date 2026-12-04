@@ -1,0 +1,5 @@
+$ openssl pkey -inform DER -in errors/input-truncated.der -noout
+exit: 1
+--- stdout
+--- stderr
+Could not find private key of key from errors/input-truncated.der

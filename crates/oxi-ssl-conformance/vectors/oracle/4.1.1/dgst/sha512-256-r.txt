@@ -1,0 +1,3 @@
+c672b8d1ef56ed28ab87c3622c5114069bdd3ad7b8f9737498d0c01ecef0967a *inputs/empty.bin
+53048e2681941ef99b2e29b76b4c7dabe4c2d0c634fc6d46e0e2f13107e7af23 *inputs/abc.txt
+dd9d67b371519c339ed8dbd25af90e976a1eeefd4ad3d889005e532fc5bef04d *inputs/msg.txt

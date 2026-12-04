@@ -1,0 +1,6 @@
+$ openssl pkeyutl -verify -inkey keys/SLH-DSA-SHA2-128s/priv.pem -in inputs/msg.txt -sigfile keys/ML-DSA-44/sig-det.bin
+exit: 1
+--- stdout
+Signature Verification Failure
+--- stderr
+<thread>:error:030000EA:digital envelope routines:EVP_DigestVerify:provider signature failure:crypto/evp/m_sigver.c:781:SLH-DSA-SHA2-128s digest_verify:OpenSSL SLH-DSA-SHA2-128s implementation

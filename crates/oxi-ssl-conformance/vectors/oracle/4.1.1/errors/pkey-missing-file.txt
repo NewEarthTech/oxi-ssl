@@ -1,0 +1,5 @@
+$ openssl pkey -in missing.pem -noout
+exit: 1
+--- stdout
+--- stderr
+Could not open file or uri for loading private key of key from missing.pem: No such file or directory

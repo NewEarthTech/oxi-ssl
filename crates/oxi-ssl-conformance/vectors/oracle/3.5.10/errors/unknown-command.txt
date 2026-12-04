@@ -1,0 +1,5 @@
+$ openssl bogus
+exit: 1
+--- stdout
+--- stderr
+Invalid command 'bogus'; type "help" for a list.

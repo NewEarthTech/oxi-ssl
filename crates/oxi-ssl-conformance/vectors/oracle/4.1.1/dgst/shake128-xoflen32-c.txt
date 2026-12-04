@@ -1,0 +1,1 @@
+SHAKE-128(inputs/abc.txt)= 58:81:09:2d:d8:18:bf:5c:f8:a3:dd:b7:93:fb:cb:a7:40:97:d5:c5:26:a6:d3:5f:97:b8:33:51:94:0f:2c:c8

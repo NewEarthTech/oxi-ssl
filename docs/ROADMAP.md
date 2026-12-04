@@ -83,12 +83,16 @@ A session claims a unit here before it starts and marks the unit done with its v
 | Unit | Branch | State |
 |---|---|---|
 | M0 | `pqc-slice` | done |
-| M1 digests and HMAC | `pqc-slice-hash` | in progress |
-| M2 test vectors | `pqc-slice-pqc-vectors` | in progress |
-| M2 and M5 oracle survey and fixtures | `pqc-slice-oracle` | in progress |
-| M3 DER and PEM | `pqc-slice-der-pem` | in progress |
-| M4 AES and CTR-DRBG | `pqc-slice-aes-drbg` | in progress |
+| M1 digests and HMAC | `pqc-slice-hash` | merged: 2,282 ACVP records, 139,196 oracle comparisons per oracle; independent review pending |
+| M2 test vectors | `pqc-slice-pqc-vectors` | done: 43 files from ACVP, CCTV, and Wycheproof, checked against models written from the FIPS text |
+| M2 and M5 oracle survey and fixtures | `pqc-slice-oracle` | done: fixtures regenerate byte for byte from 4.1.1 |
+| M3 DER and PEM | `pqc-slice-der-pem` | merged: 17 of 17 oracle fixtures byte-equal on both oracles, 56 PEM leniency cases; independent review pending |
+| M4 AES and CTR-DRBG | `pqc-slice-aes-drbg` | merged: FIPS 197, ACVP AES-ECB and CTR-DRBG, 592 blocks per oracle; independent review pending |
 | M5 option parser, `help`, `version` | `pqc-slice` | done |
 | M6 X25519, X448, Ed25519, Ed448 | `pqc-slice-curves` | in progress |
 | M6 ECDH and ECDSA over P-256, P-384, P-521 | `pqc-slice-nist-ec` | in progress |
 | M6 big integers and RSA signatures | `pqc-slice-rsa` | in progress |
+| M6 AES-GCM, ChaCha20-Poly1305, CBC, CTR, HKDF, PBKDF2 | `pqc-slice-aead` | in progress |
+| M2 ML-KEM | `pqc-slice-ml-kem` | in progress |
+| M2 ML-DSA | `pqc-slice-ml-dsa` | in progress |
+| M2 SLH-DSA | `pqc-slice-slh-dsa` | in progress |
