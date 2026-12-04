@@ -1,0 +1,6 @@
+$ openssl pkey -provparam ml-dsa.output_formats=bogus -in keys/ML-DSA-44/priv.pem -outform DER -out .tmp/x.der
+exit: 1
+--- stdout
+--- stderr
+<thread>:error:1C8000F5:Provider routines:ossl_ml_common_pkcs8_fmt_order:ml dsa no format:providers/implementations/encode_decode/ml_common_codecs.c:83:no ML-DSA-44 private key output formats are enabled
+<thread>:error:1C88000D:Provider routines:key_to_p8info:ASN1 lib:providers/implementations/encode_decode/encode_key2any.c:109:

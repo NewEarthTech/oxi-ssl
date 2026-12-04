@@ -1,0 +1,7 @@
+$ openssl pkeyutl -sign -inkey keys/ML-DSA-44/priv.pem -in missing.txt
+exit: 1
+--- stdout
+--- stderr
+Can't open "missing.txt" for reading, No such file or directory
+<thread>:error:80000002:system library:BIO_new_file:No such file or directory:crypto/bio/bss_file.c:67:calling fopen(missing.txt, rb)
+<thread>:error:10000080:BIO routines:BIO_new_file:no such file:crypto/bio/bss_file.c:75:

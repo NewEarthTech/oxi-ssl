@@ -1,0 +1,5 @@
+$ openssl pkeyutl -verify -pubin -inkey keys/ML-DSA-87/pub.pem -in inputs/msg.txt -sigfile keys/ML-DSA-87/sig-det.bin
+exit: 0
+--- stdout
+Signature Verified Successfully
+--- stderr

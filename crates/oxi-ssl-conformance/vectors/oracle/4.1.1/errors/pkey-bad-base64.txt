@@ -1,0 +1,16 @@
+$ openssl pkey -in errors/input-bad-base64.pem -noout
+exit: 1
+--- stdout
+--- stderr
+Could not find or decode private key of key from errors/input-bad-base64.pem
+<thread>:error:1E08010C:DECODER routines:OSSL_DECODER_from_bio:unsupported:crypto/encode_decode/decoder_lib.c:104:No supported data to decode. Input structure: EncryptedPrivateKeyInfo
+<thread>:error:1E08010C:DECODER routines:OSSL_DECODER_from_bio:unsupported:crypto/encode_decode/decoder_lib.c:104:No supported data to decode. Input structure: EncryptedPrivateKeyInfo
+<thread>:error:1E08010C:DECODER routines:OSSL_DECODER_from_bio:unsupported:crypto/encode_decode/decoder_lib.c:104:No supported data to decode. Input structure: EncryptedPrivateKeyInfo
+<thread>:error:1E08010C:DECODER routines:OSSL_DECODER_from_bio:unsupported:crypto/encode_decode/decoder_lib.c:104:No supported data to decode. Input structure: EncryptedPrivateKeyInfo
+<thread>:error:1E08010C:DECODER routines:OSSL_DECODER_from_bio:unsupported:crypto/encode_decode/decoder_lib.c:104:No supported data to decode. Input structure: EncryptedPrivateKeyInfo
+<thread>:error:1E08010C:DECODER routines:OSSL_DECODER_from_bio:unsupported:crypto/encode_decode/decoder_lib.c:104:No supported data to decode. Input structure: EncryptedPrivateKeyInfo
+<thread>:error:1E08010C:DECODER routines:OSSL_DECODER_from_bio:unsupported:crypto/encode_decode/decoder_lib.c:104:No supported data to decode. Input structure: EncryptedPrivateKeyInfo
+<thread>:error:1E08010C:DECODER routines:OSSL_DECODER_from_bio:unsupported:crypto/encode_decode/decoder_lib.c:104:No supported data to decode. Input structure: EncryptedPrivateKeyInfo
+<thread>:error:1E08010C:DECODER routines:OSSL_DECODER_from_bio:unsupported:crypto/encode_decode/decoder_lib.c:104:No supported data to decode. Input structure: EncryptedPrivateKeyInfo
+<thread>:error:1E08010C:DECODER routines:OSSL_DECODER_from_bio:unsupported:crypto/encode_decode/decoder_lib.c:104:No supported data to decode. Input structure: EncryptedPrivateKeyInfo
+<thread>:error:1E08010C:DECODER routines:OSSL_DECODER_from_bio:unsupported:crypto/encode_decode/decoder_lib.c:104:No supported data to decode. Input structure: EncryptedPrivateKeyInfo

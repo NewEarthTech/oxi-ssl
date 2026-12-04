@@ -1,0 +1,8 @@
+$ openssl pkeyutl -encap -inkey keys/ML-DSA-44/priv.pem -secret .tmp/ss -out .tmp/ct
+exit: 1
+--- stdout
+--- stderr
+pkeyutl: Error initializing context
+<thread>:error:0308010C:digital envelope routines:inner_evp_generic_fetch:unsupported:crypto/evp/evp_fetch.c:476:Global default library context, Algorithm (ML-DSA-44 : 135), Properties (<null>)
+<thread>:error:0308010C:digital envelope routines:inner_evp_generic_fetch:unsupported:crypto/evp/evp_fetch.c:476:Global default library context, Algorithm (ML-DSA-44 : 135), Properties (<null>)
+<thread>:error:03000096:digital envelope routines:evp_kem_init:operation not supported for this keytype:crypto/evp/kem.c:131:

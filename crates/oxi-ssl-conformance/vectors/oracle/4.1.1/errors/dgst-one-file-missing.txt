@@ -1,0 +1,9 @@
+$ openssl dgst -sha256 inputs/abc.txt missing.txt
+exit: 1
+--- stdout
+SHA2-256(inputs/abc.txt)= ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
+--- stderr
+missing.txt: No such file or directory
+<thread>:error:0308010C:digital envelope routines:inner_evp_generic_fetch:unsupported:crypto/evp/evp_fetch.c:476:Global default library context, Algorithm (dgst : 0), Properties (<null>)
+<thread>:error:80000002:system library:file_ctrl:No such file or directory:crypto/bio/bss_file.c:328:calling fopen(missing.txt, r)
+<thread>:error:10080002:BIO routines:file_ctrl:system lib:crypto/bio/bss_file.c:331:

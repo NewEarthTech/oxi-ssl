@@ -1,0 +1,1 @@
+SHA2-224(inputs/abc.txt)= 23:09:7d:22:34:05:d8:22:86:42:a4:77:bd:a2:55:b3:2a:ad:bc:e4:bd:a0:b3:f7:e3:6c:9d:a7

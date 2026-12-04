@@ -1,0 +1,5 @@
+$ openssl rand -hex 0
+exit: 1
+--- stdout
+--- stderr
+rand: Use -help for summary.

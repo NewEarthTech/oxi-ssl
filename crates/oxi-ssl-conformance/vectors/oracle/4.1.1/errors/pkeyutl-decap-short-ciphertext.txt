@@ -1,0 +1,5 @@
+$ openssl pkeyutl -decap -inkey keys/ML-KEM-768/priv.pem -in inputs/msg.txt -secret .tmp/ss
+exit: 1
+--- stdout
+--- stderr
+Public Key operation error

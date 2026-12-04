@@ -1,0 +1,1 @@
+OPENSSLDIR: "/home/linuxbrew/.linuxbrew/etc/openssl@4"

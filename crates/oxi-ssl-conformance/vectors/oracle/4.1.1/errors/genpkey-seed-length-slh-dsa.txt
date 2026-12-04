@@ -1,0 +1,6 @@
+$ openssl genpkey -algorithm SLH-DSA-SHAKE-128f -pkeyopt hexseed:00
+exit: 1
+--- stdout
+--- stderr
+genpkey: Error generating SLH-DSA-SHAKE-128f key
+<thread>:error:030000E9:digital envelope routines:evp_keymgmt_gen:provider keymgmt failure:crypto/evp/keymgmt_meth.c:486:SLH-DSA-SHAKE-128f key generation:OpenSSL SLH-DSA-SHAKE-128f implementation

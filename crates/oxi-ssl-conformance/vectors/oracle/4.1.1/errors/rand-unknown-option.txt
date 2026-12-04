@@ -1,0 +1,6 @@
+$ openssl rand -bogus 4
+exit: 1
+--- stdout
+--- stderr
+rand: Unknown option: -bogus
+rand: Use -help for summary.

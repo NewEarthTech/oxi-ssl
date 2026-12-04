@@ -1,0 +1,6 @@
+$ openssl rand -hex 4k
+exit: 1
+--- stdout
+--- stderr
+Invalid size suffix k
+rand: Use -help for summary.

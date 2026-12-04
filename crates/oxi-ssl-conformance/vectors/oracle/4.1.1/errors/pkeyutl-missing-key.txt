@@ -1,0 +1,6 @@
+$ openssl pkeyutl -sign -inkey missing.pem -in inputs/msg.txt
+exit: 1
+--- stdout
+--- stderr
+Could not open file or uri for loading private key from missing.pem: No such file or directory
+pkeyutl: Error loading key

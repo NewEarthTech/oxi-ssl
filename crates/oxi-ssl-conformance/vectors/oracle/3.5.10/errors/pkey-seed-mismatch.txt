@@ -1,0 +1,6 @@
+$ openssl pkey -inform DER -in errors/input-seed-mismatch.der -noout
+exit: 1
+--- stdout
+--- stderr
+Could not find private key of key from errors/input-seed-mismatch.der
+<thread>:error:1C80009E:Provider routines:ossl_ml_dsa_generate_key:invalid key:crypto/ml_dsa/ml_dsa_key.c:494:explicit ML-DSA-44 private key does not match seed
