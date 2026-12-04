@@ -17,6 +17,8 @@
 //! small-order part, and an R of small order other than the identity never
 //! verifies.
 
+use alloc::boxed::Box;
+
 use oxi_ssl_hash::{Digest, Sha512};
 use oxi_ssl_rand::Rng;
 use zeroize::{Zeroize, ZeroizeOnDrop};
@@ -73,43 +75,55 @@ fn challenge(dom: Option<Dom<'_>>, r: &[u8], a: &[u8; 32], msg: &[u8]) -> Scalar
     hash.update(r);
     hash.update(a);
     hash.update(msg);
-    Scalar::from_bytes_mod_order_wide(&hash.finalize())
+    let mut k = Scalar::ZERO;
+    k.assign_bytes_mod_order_wide(&hash.finalize());
+    k
+}
+
+/// The secret half of a signing key: the seed, the secret scalar s, and the
+/// nonce prefix. It lives in one heap allocation, so moving a key copies a
+/// pointer, and it is zeroized on drop.
+struct Secret {
+    seed: [u8; 32],
+    scalar: Scalar,
+    prefix: [u8; 32],
+}
+
+impl Secret {
+    /// An allocation for a key, zeroed, to derive the key into.
+    fn boxed() -> Box<Self> {
+        Box::new(Self {
+            seed: [0; 32],
+            scalar: Scalar::ZERO,
+            prefix: [0; 32],
+        })
+    }
+}
+
+impl Drop for Secret {
+    fn drop(&mut self) {
+        self.seed.zeroize();
+        self.prefix.zeroize();
+    }
 }
 
 /// An Ed25519 signing key: the 32-byte seed of RFC 8032, with the secret
 /// scalar, the nonce prefix, and the public key derived from it once.
+///
+/// The seed, the scalar, and the prefix live in one heap allocation, which
+/// is zeroized when the key drops; moving the key copies a pointer, not the
+/// secrets.
 pub struct SigningKey {
-    seed: [u8; 32],
-    scalar: Scalar,
-    prefix: [u8; 32],
+    secret: Box<Secret>,
     verifying_key: VerifyingKey,
 }
 
 impl SigningKey {
     /// The signing key with the 32-byte `seed`.
     pub fn from_seed(seed: &[u8; 32]) -> Self {
-        let mut h = Sha512::digest(seed);
-        let (low, high) = h.split_at_mut(32);
-        low[0] &= 248;
-        low[31] &= 127;
-        low[31] |= 64;
-        let mut clamped = [0u8; 32];
-        clamped.copy_from_slice(low);
-        let mut prefix = [0u8; 32];
-        prefix.copy_from_slice(high);
-        h.zeroize();
-        let scalar = Scalar::from_bytes_mod_order(&clamped);
-        clamped.zeroize();
-        let point = BASE.mul(&scalar);
-        Self {
-            seed: *seed,
-            scalar,
-            prefix,
-            verifying_key: VerifyingKey {
-                bytes: point.encode(),
-                point,
-            },
-        }
+        let mut secret = Secret::boxed();
+        secret.seed = *seed;
+        Self::expand(secret)
     }
 
     /// A signing key with a 32-byte seed drawn from `rng`.
@@ -118,21 +132,43 @@ impl SigningKey {
     ///
     /// Returns [`Error::Random`] when `rng` fails.
     pub fn generate(rng: &mut impl Rng) -> Result<Self, Error> {
-        let mut seed = [0u8; 32];
-        let filled = rng.fill_bytes(&mut seed).map_err(Error::Random);
-        let key = filled.map(|()| Self::from_seed(&seed));
-        seed.zeroize();
-        key
+        let mut secret = Secret::boxed();
+        rng.fill_bytes(&mut secret.seed).map_err(Error::Random)?;
+        Ok(Self::expand(secret))
+    }
+
+    /// Derives the scalar and the prefix from the seed in `secret`, in
+    /// place (RFC 8032, section 5.1.5), and the public key from the scalar.
+    /// The hash of the seed and its clamped low half are zeroized.
+    fn expand(mut secret: Box<Secret>) -> Self {
+        let mut h = Sha512::digest(&secret.seed);
+        let mut clamped = [0u8; 32];
+        clamped.copy_from_slice(&h[..32]);
+        secret.prefix.copy_from_slice(&h[32..]);
+        h.zeroize();
+        clamped[0] &= 248;
+        clamped[31] &= 127;
+        clamped[31] |= 64;
+        secret.scalar.assign_bytes_mod_order(&clamped);
+        clamped.zeroize();
+        let public = BASE.mul(&secret.scalar);
+        Self {
+            secret,
+            verifying_key: VerifyingKey {
+                bytes: public.encode(),
+                point: public.to_point(),
+            },
+        }
     }
 
     /// The 32-byte seed.
     pub fn seed(&self) -> &[u8; 32] {
-        &self.seed
+        &self.secret.seed
     }
 
     /// The public key.
     pub fn verifying_key(&self) -> VerifyingKey {
-        self.verifying_key
+        self.verifying_key.clone()
     }
 
     /// The Ed25519 signature of `msg`.
@@ -163,30 +199,23 @@ impl SigningKey {
         Ok(self.sign_with(Some(dom), &Sha512::digest(msg)))
     }
 
-    /// RFC 8032, section 5.1.6.
+    /// RFC 8032, section 5.1.6. The nonce r lives in a [`Scalar`], which
+    /// zeroizes on drop, and the hash it comes from is zeroized.
     fn sign_with(&self, dom: Option<Dom<'_>>, msg: &[u8]) -> [u8; 64] {
         let mut hash = hasher(dom);
-        hash.update(&self.prefix);
+        hash.update(&self.secret.prefix);
         hash.update(msg);
         let mut digest = hash.finalize();
-        let mut r = Scalar::from_bytes_mod_order_wide(&digest);
+        let mut r = Scalar::ZERO;
+        r.assign_bytes_mod_order_wide(&digest);
         digest.zeroize();
         let r_bytes = BASE.mul(&r).encode();
         let k = challenge(dom, &r_bytes, &self.verifying_key.bytes, msg);
-        let s = k.mul_add(&self.scalar, &r);
-        r.zeroize();
+        let s = k.mul_add(&self.secret.scalar, &r);
         let mut signature = [0u8; 64];
         signature[..32].copy_from_slice(&r_bytes);
         signature[32..].copy_from_slice(&s.to_bytes());
         signature
-    }
-}
-
-impl Drop for SigningKey {
-    fn drop(&mut self) {
-        self.seed.zeroize();
-        self.scalar.zeroize();
-        self.prefix.zeroize();
     }
 }
 
@@ -202,7 +231,7 @@ impl core::fmt::Debug for SigningKey {
 
 /// An Ed25519 public key: its 32-byte encoding, kept as given, and the point
 /// it decodes to.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub struct VerifyingKey {
     bytes: [u8; 32],
     point: Point,
@@ -348,5 +377,20 @@ impl core::error::Error for Error {
             Self::Random(err) => Some(err),
             Self::InvalidPublicKey | Self::InvalidSignature | Self::InvalidContext => None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{SigningKey, VerifyingKey};
+
+    /// The secrets stay behind one pointer, so moving a key copies none of
+    /// them.
+    #[test]
+    fn moving_a_key_copies_a_pointer_to_the_secrets() {
+        assert_eq!(
+            size_of::<SigningKey>(),
+            size_of::<usize>() + size_of::<VerifyingKey>()
+        );
     }
 }

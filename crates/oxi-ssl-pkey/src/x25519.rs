@@ -10,6 +10,8 @@
 //! # Ok::<(), oxi_ssl_pkey::x25519::Error>(())
 //! ```
 
+use alloc::boxed::Box;
+
 use oxi_ssl_rand::Rng;
 use subtle::ConstantTimeEq;
 use zeroize::{Zeroize, ZeroizeOnDrop};
@@ -28,17 +30,24 @@ const BASE_POINT: [u8; 32] = {
 /// reduced, as RFC 7748 requires. The result is all zeros when `u` is a point
 /// of small order; [`PrivateKey::diffie_hellman`] refuses that result.
 pub fn x25519(scalar: &[u8; 32], u: &[u8; 32]) -> [u8; 32] {
-    crate::curve25519::montgomery::x25519(scalar, u)
+    let mut out = [0u8; 32];
+    crate::curve25519::montgomery::x25519(scalar, u, &mut out);
+    out
 }
 
 /// An X25519 private key: 32 bytes, kept as given. Clamping happens inside the
 /// scalar multiplication.
-pub struct PrivateKey([u8; 32]);
+///
+/// The bytes live in one heap allocation, which is zeroized when the key
+/// drops; moving the key copies a pointer, not the key.
+pub struct PrivateKey(Box<[u8; 32]>);
 
 impl PrivateKey {
     /// A private key holding `bytes`.
     pub fn from_bytes(bytes: &[u8; 32]) -> Self {
-        Self(*bytes)
+        let mut key = Self(Box::new([0; 32]));
+        *key.0 = *bytes;
+        key
     }
 
     /// A private key of 32 bytes drawn from `rng`.
@@ -47,8 +56,8 @@ impl PrivateKey {
     ///
     /// Returns [`Error::Random`] when `rng` fails.
     pub fn generate(rng: &mut impl Rng) -> Result<Self, Error> {
-        let mut key = Self([0; 32]);
-        rng.fill_bytes(&mut key.0).map_err(Error::Random)?;
+        let mut key = Self(Box::new([0; 32]));
+        rng.fill_bytes(&mut *key.0).map_err(Error::Random)?;
         Ok(key)
     }
 
@@ -59,7 +68,9 @@ impl PrivateKey {
 
     /// The public key: the u-coordinate of this key times the base point.
     pub fn public_key(&self) -> PublicKey {
-        PublicKey(x25519(&self.0, &BASE_POINT))
+        let mut key = PublicKey([0; 32]);
+        crate::curve25519::montgomery::x25519(&self.0, &BASE_POINT, &mut key.0);
+        key
     }
 
     /// The shared secret with `peer`.
@@ -70,7 +81,8 @@ impl PrivateKey {
     /// happens when `peer` is a point of small order. OpenSSL refuses that
     /// result too.
     pub fn diffie_hellman(&self, peer: &PublicKey) -> Result<SharedSecret, Error> {
-        let secret = SharedSecret(x25519(&self.0, &peer.0));
+        let mut secret = SharedSecret(Box::new([0; 32]));
+        crate::curve25519::montgomery::x25519(&self.0, &peer.0, &mut secret.0);
         if bool::from(secret.0.ct_eq(&[0; 32])) {
             return Err(Error::ZeroSharedSecret);
         }
@@ -110,7 +122,10 @@ impl PublicKey {
 }
 
 /// The 32-byte result of an X25519 key agreement.
-pub struct SharedSecret([u8; 32]);
+///
+/// The bytes live in one heap allocation, which is zeroized when the secret
+/// drops; moving it copies a pointer, not the secret.
+pub struct SharedSecret(Box<[u8; 32]>);
 
 impl SharedSecret {
     /// The shared secret bytes.
@@ -159,5 +174,18 @@ impl core::error::Error for Error {
             Self::Random(err) => Some(err),
             Self::ZeroSharedSecret => None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{PrivateKey, SharedSecret};
+
+    /// The key and the secret stay behind one pointer, so a move copies no
+    /// secret.
+    #[test]
+    fn moving_a_key_or_a_secret_copies_a_pointer() {
+        assert_eq!(size_of::<PrivateKey>(), size_of::<usize>());
+        assert_eq!(size_of::<SharedSecret>(), size_of::<usize>());
     }
 }

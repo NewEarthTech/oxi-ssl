@@ -35,24 +35,35 @@ const R2: [u64; N] = [
     0x0399_411b_7c30_9a3d,
 ];
 
-/// An integer in [0, L), as little-endian 64-bit limbs.
-#[derive(Clone, Copy, Debug)]
+/// An integer in [0, L), as little-endian 64-bit limbs. Scalars hold the
+/// signing key and the nonce, so a scalar is neither `Copy` nor `Clone`, is
+/// built in place by the `assign` methods, and zeroizes on drop.
 pub(crate) struct Scalar([u64; N]);
 
 impl Scalar {
-    /// The 256-bit little-endian integer `bytes`, reduced modulo L.
-    pub(crate) fn from_bytes_mod_order(bytes: &[u8; 32]) -> Self {
-        Self(mont_mul(&load(bytes), &R1))
+    pub(crate) const ZERO: Self = Self([0; N]);
+
+    /// Sets self to the 256-bit little-endian integer `bytes` reduced modulo
+    /// L.
+    pub(crate) fn assign_bytes_mod_order(&mut self, bytes: &[u8; 32]) {
+        let mut x = load(bytes);
+        mont_mul(&mut self.0, &x, &R1);
+        x.zeroize();
     }
 
-    /// The 512-bit little-endian integer `bytes`, reduced modulo L.
-    pub(crate) fn from_bytes_mod_order_wide(bytes: &[u8; 64]) -> Self {
+    /// Sets self to the 512-bit little-endian integer `bytes` reduced modulo
+    /// L.
+    pub(crate) fn assign_bytes_mod_order_wide(&mut self, bytes: &[u8; 64]) {
         let (low, high) = bytes.split_at(32);
         // low + high R = mont(low, R) + mont(high, R^2).
-        Self(add_mod(
-            &mont_mul(&load(low), &R1),
-            &mont_mul(&load(high), &R2),
-        ))
+        let mut x = load(high);
+        let mut high_part = [0u64; N];
+        mont_mul(&mut high_part, &x, &R2);
+        x = load(low);
+        mont_mul(&mut self.0, &x, &R1);
+        add_mod(&mut self.0, &high_part);
+        x.zeroize();
+        high_part.zeroize();
     }
 
     /// The integer `bytes` encodes when it is below L. Runs in variable time,
@@ -63,32 +74,35 @@ impl Scalar {
         (borrow == 1).then_some(Self(x))
     }
 
-    /// self * b + c mod L.
+    /// self * b + c mod L. The product self * b is zeroized before this
+    /// returns; only the sum leaves.
     pub(crate) fn mul_add(&self, b: &Self, c: &Self) -> Self {
         // mont(mont(a, b), R^2) = a b R^-1 R^2 R^-1 = a b.
-        let product = mont_mul(&mont_mul(&self.0, &b.0), &R2);
-        Self(add_mod(&product, &c.0))
+        let mut t = Self::ZERO;
+        mont_mul(&mut t.0, &self.0, &b.0);
+        let mut sum = Self::ZERO;
+        mont_mul(&mut sum.0, &t.0, &R2);
+        add_mod(&mut sum.0, &c.0);
+        sum
     }
 
-    pub(crate) fn to_bytes(self) -> [u8; 32] {
+    /// The 32-byte little-endian encoding of a public scalar.
+    pub(crate) fn to_bytes(&self) -> [u8; 32] {
         let mut out = [0u8; 32];
-        for (chunk, limb) in out.as_chunks_mut::<8>().0.iter_mut().zip(self.0) {
+        for (chunk, limb) in out.as_chunks_mut::<8>().0.iter_mut().zip(&self.0) {
             *chunk = limb.to_le_bytes();
         }
         out
     }
 
-    /// Signed radix-16 digits d_i in [-8, 8), the last in [0, 8], with
-    /// sum d_i 16^i equal to self.
-    pub(crate) fn to_radix16(self) -> [i8; 64] {
-        let mut digits = [0i8; 64];
-        for (pair, byte) in digits
-            .as_chunks_mut::<2>()
-            .0
-            .iter_mut()
-            .zip(self.to_bytes())
-        {
-            *pair = [(byte & 15) as i8, (byte >> 4) as i8];
+    /// Writes to `digits` the signed radix-16 digits d_i in [-8, 8), the last
+    /// in [0, 8], with sum d_i 16^i equal to self. The digits come straight
+    /// from the limbs, so no byte copy of the scalar is made.
+    pub(crate) fn write_radix16(&self, digits: &mut [i8; 64]) {
+        for (nibbles, limb) in digits.as_chunks_mut::<16>().0.iter_mut().zip(&self.0) {
+            for (digit, shift) in nibbles.iter_mut().zip((0..64).step_by(4)) {
+                *digit = ((limb >> shift) & 15) as i8;
+            }
         }
         let mut carry = 0i8;
         for digit in &mut digits[..63] {
@@ -97,13 +111,18 @@ impl Scalar {
             *digit -= carry << 4;
         }
         digits[63] += carry;
-        digits
     }
 }
 
 impl Zeroize for Scalar {
     fn zeroize(&mut self) {
         self.0.zeroize();
+    }
+}
+
+impl Drop for Scalar {
+    fn drop(&mut self) {
+        self.zeroize();
     }
 }
 
@@ -128,29 +147,34 @@ fn sub(a: &[u64; N], b: &[u64; N]) -> ([u64; N], u64) {
     (out, borrow)
 }
 
-/// x - L when x >= L, else x, for x < 2L.
-fn reduce_once(x: &[u64; N]) -> [u64; N] {
-    let (d, borrow) = sub(x, &L);
-    let keep = Choice::from(borrow as u8);
-    core::array::from_fn(|i| u64::conditional_select(&d[i], &x[i], keep))
+/// x - L when x >= L, else x, in place, for x < 2L. The difference it
+/// computes is zeroized.
+fn reduce_once(x: &mut [u64; N]) {
+    let (mut d, borrow) = sub(x, &L);
+    let below = Choice::from(borrow as u8);
+    for (limb, d) in x.iter_mut().zip(&d) {
+        limb.conditional_assign(d, !below);
+    }
+    d.zeroize();
 }
 
-/// a + b mod L for a, b < L. 2L < 2^256, so the sum cannot carry out.
-fn add_mod(a: &[u64; N], b: &[u64; N]) -> [u64; N] {
-    let mut sum = [0u64; N];
+/// a + b mod L in place, for a, b < L. 2L < 2^256, so the sum cannot carry
+/// out.
+fn add_mod(a: &mut [u64; N], b: &[u64; N]) {
     let mut carry = 0u64;
-    for ((s, &x), &y) in sum.iter_mut().zip(a).zip(b) {
+    for (x, &y) in a.iter_mut().zip(b) {
         let (t, c1) = x.overflowing_add(y);
         let (t, c2) = t.overflowing_add(carry);
-        *s = t;
+        *x = t;
         carry = u64::from(c1 | c2);
     }
-    reduce_once(&sum)
+    reduce_once(a);
 }
 
-/// a b R^-1 mod L for a < 2^256 and b < L, which keeps the result below 2L
-/// before the final subtraction.
-fn mont_mul(a: &[u64; N], b: &[u64; N]) -> [u64; N] {
+/// Writes a b R^-1 mod L to `out`, for a < 2^256 and b < L, which keeps the
+/// result below 2L before the final subtraction. The accumulator is zeroized
+/// before this returns.
+fn mont_mul(out: &mut [u64; N], a: &[u64; N], b: &[u64; N]) {
     let mut t = [0u64; N + 2];
     for &ai in a {
         let mut carry = 0u128;
@@ -176,7 +200,9 @@ fn mont_mul(a: &[u64; N], b: &[u64; N]) -> [u64; N] {
         t[N] = t[N + 1] + (s >> 64) as u64;
         t[N + 1] = 0;
     }
-    reduce_once(&core::array::from_fn(|i| t[i]))
+    out.copy_from_slice(&t[..N]);
+    t.zeroize();
+    reduce_once(out);
 }
 
 #[cfg(test)]
@@ -187,9 +213,21 @@ mod tests {
         Scalar(L).to_bytes()
     }
 
+    fn reduced(bytes: &[u8; 32]) -> Scalar {
+        let mut s = Scalar::ZERO;
+        s.assign_bytes_mod_order(bytes);
+        s
+    }
+
+    fn reduced_wide(bytes: &[u8; 64]) -> Scalar {
+        let mut s = Scalar::ZERO;
+        s.assign_bytes_mod_order_wide(bytes);
+        s
+    }
+
     #[test]
     fn l_reduces_to_zero() {
-        assert_eq!(Scalar::from_bytes_mod_order(&l_bytes()).to_bytes(), [0; 32]);
+        assert_eq!(reduced(&l_bytes()).to_bytes(), [0; 32]);
     }
 
     #[test]
@@ -208,23 +246,17 @@ mod tests {
     fn two_to_256_reduces_to_r_mod_l() {
         let mut wide = [0u8; 64];
         wide[32] = 1;
-        assert_eq!(
-            Scalar::from_bytes_mod_order_wide(&wide).to_bytes(),
-            Scalar(R1).to_bytes()
-        );
+        assert_eq!(reduced_wide(&wide).to_bytes(), Scalar(R1).to_bytes());
     }
 
     #[test]
     fn all_ones_wide_plus_one_is_r_squared() {
         // 2^512 - 1 + 1 = R^2.
-        let reduced = Scalar::from_bytes_mod_order_wide(&[0xff; 64]);
+        let wide = reduced_wide(&[0xff; 64]);
         let mut one = [0u8; 32];
         one[0] = 1;
-        let one = Scalar::from_bytes_mod_order(&one);
-        assert_eq!(
-            reduced.mul_add(&one, &one).to_bytes(),
-            Scalar(R2).to_bytes()
-        );
+        let one = reduced(&one);
+        assert_eq!(wide.mul_add(&one, &one).to_bytes(), Scalar(R2).to_bytes());
     }
 
     #[test]
@@ -242,7 +274,8 @@ mod tests {
     fn radix16_digits_sum_to_the_scalar() {
         let mut bytes = l_bytes();
         bytes[0] -= 1;
-        let digits = Scalar(load(&bytes)).to_radix16();
+        let mut digits = [0i8; 64];
+        Scalar(load(&bytes)).write_radix16(&mut digits);
         assert!(digits[..63].iter().all(|d| (-8..8).contains(d)));
         let mut sum = [0i64; 33];
         for (i, &d) in digits.iter().enumerate() {

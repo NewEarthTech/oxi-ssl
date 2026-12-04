@@ -1,7 +1,7 @@
 //! The X448 function on the Montgomery curve v^2 = u^3 + 156326 u^2 + u
 //! (RFC 7748, section 5).
 
-use subtle::{Choice, ConditionallySelectable};
+use subtle::Choice;
 use zeroize::Zeroize;
 
 use super::field::Fe;
@@ -9,47 +9,116 @@ use super::field::Fe;
 /// (156326 - 2) / 4.
 const A24: u32 = 39_081;
 
-/// Multiplies the point with u-coordinate `u` by the clamped `scalar` and
-/// returns the u-coordinate of the result, with the Montgomery ladder.
-pub(crate) fn x448(scalar: &[u8; 56], u: &[u8; 56]) -> [u8; 56] {
-    let mut k = *scalar;
-    k[0] &= 252;
-    k[55] |= 128;
+/// Multiplies the point with u-coordinate `u` by the clamped `scalar` with
+/// the Montgomery ladder, and writes the u-coordinate of the result to
+/// `out`. Every working value lives in one [`Ladder`], zeroized when the
+/// ladder ends, and the result goes straight to `out`.
+pub(crate) fn x448(scalar: &[u8; 56], u: &[u8; 56], out: &mut [u8; 56]) {
+    let mut s = Ladder {
+        k: *scalar,
+        x1: Fe::from_bytes(u),
+        x2: Fe::ONE,
+        z2: Fe::ZERO,
+        x3: Fe::from_bytes(u),
+        z3: Fe::ONE,
+        a: Fe::ZERO,
+        aa: Fe::ZERO,
+        b: Fe::ZERO,
+        bb: Fe::ZERO,
+        e: Fe::ZERO,
+        c: Fe::ZERO,
+        d: Fe::ZERO,
+        da: Fe::ZERO,
+        cb: Fe::ZERO,
+    };
+    s.k[0] &= 252;
+    s.k[55] |= 128;
 
-    let x1 = Fe::from_bytes(u);
-    let mut x2 = Fe::ONE;
-    let mut z2 = Fe::ZERO;
-    let mut x3 = x1;
-    let mut z3 = Fe::ONE;
     let mut swap = Choice::from(0);
     for t in (0..448).rev() {
-        let bit = Choice::from((k[t / 8] >> (t % 8)) & 1);
+        let bit = Choice::from((s.k[t / 8] >> (t % 8)) & 1);
         swap ^= bit;
-        Fe::conditional_swap(&mut x2, &mut x3, swap);
-        Fe::conditional_swap(&mut z2, &mut z3, swap);
+        Fe::conditional_swap(&mut s.x2, &mut s.x3, swap);
+        Fe::conditional_swap(&mut s.z2, &mut s.z3, swap);
         swap = bit;
-
-        let a = x2.add(&z2);
-        let aa = a.square();
-        let b = x2.sub(&z2);
-        let bb = b.square();
-        let e = aa.sub(&bb);
-        let c = x3.add(&z3);
-        let d = x3.sub(&z3);
-        let da = d.mul(&a);
-        let cb = c.mul(&b);
-        x3 = da.add(&cb).square();
-        z3 = x1.mul(&da.sub(&cb).square());
-        x2 = aa.mul(&bb);
-        z2 = e.mul(&aa.add(&e.mul_small(A24)));
+        s.step();
     }
-    Fe::conditional_swap(&mut x2, &mut x3, swap);
-    Fe::conditional_swap(&mut z2, &mut z3, swap);
+    Fe::conditional_swap(&mut s.x2, &mut s.x3, swap);
+    Fe::conditional_swap(&mut s.z2, &mut s.z3, swap);
 
-    let out = x2.mul(&z2.invert()).to_bytes();
-    k.zeroize();
-    for fe in [&mut x2, &mut z2, &mut x3, &mut z3] {
-        fe.zeroize();
+    s.z2 = s.z2.invert();
+    s.x2 = s.x2.mul(&s.z2);
+    s.x2.write_bytes(out);
+}
+
+/// The state of the ladder, all of it secret: the clamped scalar, the input
+/// u-coordinate, the two points (x2 : z2) and (x3 : z3), and the
+/// temporaries of one step, named as in RFC 7748. Zeroized on drop.
+struct Ladder {
+    k: [u8; 56],
+    x1: Fe,
+    x2: Fe,
+    z2: Fe,
+    x3: Fe,
+    z3: Fe,
+    a: Fe,
+    aa: Fe,
+    b: Fe,
+    bb: Fe,
+    e: Fe,
+    c: Fe,
+    d: Fe,
+    da: Fe,
+    cb: Fe,
+}
+
+impl Ladder {
+    /// One differential addition and doubling, writing every intermediate
+    /// value into the state.
+    fn step(&mut self) {
+        self.a = self.x2.add(&self.z2);
+        self.aa = self.a.square();
+        self.b = self.x2.sub(&self.z2);
+        self.bb = self.b.square();
+        self.e = self.aa.sub(&self.bb);
+        self.c = self.x3.add(&self.z3);
+        self.d = self.x3.sub(&self.z3);
+        self.da = self.d.mul(&self.a);
+        self.cb = self.c.mul(&self.b);
+        // x3 = (DA + CB)^2 and z3 = x1 (DA - CB)^2.
+        self.x3 = self.da.add(&self.cb);
+        self.x3 = self.x3.square();
+        self.z3 = self.da.sub(&self.cb);
+        self.z3 = self.z3.square();
+        self.z3 = self.x1.mul(&self.z3);
+        // x2 = AA BB and z2 = E (AA + a24 E).
+        self.x2 = self.aa.mul(&self.bb);
+        self.z2 = self.e.mul_small(A24);
+        self.z2 = self.z2.add(&self.aa);
+        self.z2 = self.e.mul(&self.z2);
     }
-    out
+}
+
+impl Drop for Ladder {
+    fn drop(&mut self) {
+        self.k.zeroize();
+        for fe in [
+            &mut self.x1,
+            &mut self.x2,
+            &mut self.z2,
+            &mut self.x3,
+            &mut self.z3,
+            &mut self.a,
+            &mut self.aa,
+            &mut self.b,
+            &mut self.bb,
+            &mut self.e,
+            &mut self.c,
+            &mut self.d,
+            &mut self.da,
+            &mut self.cb,
+        ] {
+            fe.zeroize();
+        }
+    }
 }
