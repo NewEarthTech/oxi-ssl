@@ -10,6 +10,12 @@
 //!   DER, and PEM. Every buffer that holds an encoded private key is
 //!   zeroized on drop.
 //!
+//! ML-KEM and ML-DSA private keys come in six forms, [`MlKeyFormat`].
+//! [`DecodeOptions`] and [`EncodeOptions`] choose among them the way
+//! OpenSSL's `input_formats`, `prefer_seed`, `output_formats`, and
+//! `retain_seed` parameters do. By default a key that knows its seed is
+//! written as `seed-priv` and any other as `priv-only`.
+//!
 //! Part of the oxi-ssl workspace. Core crates are `no_std` + `alloc`;
 //! the default `std` feature enables std-only conveniences.
 
@@ -23,6 +29,7 @@ mod algorithm;
 mod ec_der;
 mod error;
 mod key;
+mod ml;
 mod pkcs8;
 mod spki;
 
@@ -30,5 +37,6 @@ pub use algorithm::{AlgorithmIdentifier, KeyAlgorithm};
 pub use ec_der::PointFormat;
 pub use error::Error;
 pub use key::{PrivateKey, PublicKey};
+pub use ml::{DecodeOptions, EncodeOptions, MlKeyFormat};
 pub use pkcs8::PrivateKeyInfo;
 pub use spki::SubjectPublicKeyInfo;
