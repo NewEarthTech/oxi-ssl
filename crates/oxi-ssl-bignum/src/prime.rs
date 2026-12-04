@@ -87,18 +87,25 @@ pub fn miller_rabin(w: &Uint, rounds: usize, rng: &mut impl Rng) -> Result<Choic
         return Ok(Choice::from(0));
     }
     let test = Test::new(w)?;
-    let mut w_minus_3 = w.clone();
-    w_minus_3.sub_assign(&Uint::from_u64(3, 1));
     let mut all_pass = Choice::from(1);
-    let mut random = vec![0u8; 8 * w.nlimbs() + 8];
     for _ in 0..rounds {
-        rng.fill_bytes(&mut random)?;
-        let mut base = Uint::from_be_bytes(&random).rem(&w_minus_3);
-        base.add_assign(&Uint::from_u64(2, 1));
-        all_pass &= test.round(&test.modulus.to_residue(&base));
+        all_pass &= test.round(&test.random_base(rng)?);
     }
-    random.zeroize();
     Ok(all_pass)
+}
+
+/// Miller-Rabin that stops at the first round a candidate fails, for
+/// [`generate_rsa_prime`]: a candidate it rejects is discarded, and the
+/// rejection already shows in the timing, so stopping early reveals nothing
+/// more. A candidate it accepts runs every round.
+fn passes_miller_rabin(w: &Uint, rounds: usize, rng: &mut impl Rng) -> Result<bool, Error> {
+    let test = Test::new(w)?;
+    for _ in 0..rounds {
+        if !bool::from(test.round(&test.random_base(rng)?)) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 /// The per-candidate state of Miller-Rabin.
@@ -110,6 +117,7 @@ struct Test {
     c: u64,
     /// `a - c`, a multiple of 4.
     tail: u64,
+    w_minus_3: Uint,
     one: Residue,
     minus_one: Residue,
 }
@@ -117,6 +125,8 @@ struct Test {
 impl Test {
     fn new(w: &Uint) -> Result<Self, Error> {
         let modulus = Modulus::new(w)?;
+        let mut w_minus_3 = w.clone();
+        w_minus_3.sub_assign(&Uint::from_u64(3, 1));
         let mut exponent = w.as_limbs().to_vec();
         if let Some(low) = exponent.first_mut() {
             *low ^= 1;
@@ -128,10 +138,23 @@ impl Test {
             one: modulus.one(),
             minus_one: modulus.minus_one(),
             modulus,
+            w_minus_3,
             exponent,
             c,
             tail: a - c,
         })
+    }
+
+    /// A base for step 4.2, uniform in `[2, w - 2]` to within `2^-64`: `len(w)
+    /// + 64` random bits reduced modulo `w - 3`, plus 2, in Montgomery form.
+    fn random_base(&self, rng: &mut impl Rng) -> Result<Residue, Error> {
+        let mut random = vec![0u8; 8 * self.w_minus_3.nlimbs() + 8];
+        let filled = rng.fill_bytes(&mut random);
+        let mut base = Uint::from_be_bytes(&random).rem(&self.w_minus_3);
+        random.zeroize();
+        filled?;
+        base.add_assign(&Uint::from_u64(2, 1));
+        Ok(self.modulus.to_residue(&base))
     }
 
     /// One round, steps 4.3 to 4.6: whether `z = base^m` is 1, or one of
@@ -230,7 +253,7 @@ pub fn generate_rsa_prime(
         if !bool::from(accept) {
             continue;
         }
-        if bool::from(miller_rabin(&candidate, rounds, rng)?) {
+        if passes_miller_rabin(&candidate, rounds, rng)? {
             bytes.zeroize();
             return Ok(candidate);
         }
