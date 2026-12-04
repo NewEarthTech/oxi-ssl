@@ -92,3 +92,4 @@ A session claims a unit here before it starts and marks the unit done with its v
 | M6 X25519, X448, Ed25519, Ed448 | `pqc-slice-curves` | in progress |
 | M6 ECDH and ECDSA over P-256, P-384, P-521 | `pqc-slice-nist-ec` | in progress |
 | M6 big integers and RSA signatures | `pqc-slice-rsa` | in progress |
+| M6 AES-GCM, ChaCha20-Poly1305, CBC, CTR, HKDF, PBKDF2 | `pqc-slice-aead` | in progress |
