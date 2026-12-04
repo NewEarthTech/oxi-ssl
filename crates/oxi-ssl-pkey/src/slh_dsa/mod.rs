@@ -29,13 +29,14 @@ mod params;
 mod scheme;
 mod suite;
 
+use alloc::boxed::Box;
 use alloc::vec;
 use alloc::vec::Vec;
 
 use oxi_ssl_hash::{Algorithm, Hasher, Sha256, Sha512};
 use oxi_ssl_rand::Rng;
 use subtle::ConstantTimeEq;
-use zeroize::{Zeroize, Zeroizing};
+use zeroize::Zeroizing;
 
 pub use params::ParameterSet;
 
@@ -102,7 +103,8 @@ macro_rules! dispatch {
     }};
 }
 
-/// The first `N` bytes of `bytes`, whose length the caller has checked.
+/// The first `N` bytes of `bytes`, a public value whose length the caller
+/// has checked.
 fn node<const N: usize>(bytes: &[u8]) -> [u8; N] {
     let mut out = [0u8; N];
     for (byte, value) in out.iter_mut().zip(bytes) {
@@ -111,27 +113,37 @@ fn node<const N: usize>(bytes: &[u8]) -> [u8; N] {
     out
 }
 
-/// Algorithm 18 lines 1 to 3: PK.root, in the first n bytes.
+/// SK.seed, SK.prf, PK.seed and PK.root (Figure 15), the n-byte parts of
+/// the private key in `key`, borrowed where they are. `N` is the parameter
+/// set's n, as `dispatch!` passes it, so the four parts always fit.
+fn parts<const N: usize>(key: &[u8; 4 * MAX_N]) -> Result<&[[u8; N]; 4], Error> {
+    key.as_chunks::<N>()
+        .0
+        .first_chunk::<4>()
+        .ok_or(Error::InvalidLength)
+}
+
+/// Algorithm 18 lines 1 to 3: PK.root of the SK.seed and PK.seed in `key`,
+/// in the first n bytes.
 fn root_of<S: Suite<N>, const N: usize>(
     params: &Params,
-    sk_seed: &[u8],
-    pk_seed: &[u8],
-) -> [u8; MAX_N] {
-    let sk_seed = Zeroizing::new(node::<N>(sk_seed));
-    let root = Secret::<S, N>::new(params, &sk_seed, &node(pk_seed)).root();
-    node(&root)
+    key: &[u8; 4 * MAX_N],
+) -> Result<[u8; MAX_N], Error> {
+    let [sk_seed, _, pk_seed, _] = parts::<N>(key)?;
+    let root = Secret::<S, N>::new(params, sk_seed, pk_seed).root();
+    Ok(node(&root))
 }
 
 fn sign_with<S: Suite<N>, const N: usize>(
     params: &Params,
-    key: &SigningKey,
+    key: &[u8; 4 * MAX_N],
     message: &[&[u8]],
     opt_rand: &[u8],
-) -> Vec<u8> {
-    let sk_seed = Zeroizing::new(node::<N>(key.part(SK_SEED)));
-    let sk_prf = Zeroizing::new(node::<N>(key.part(SK_PRF)));
-    let secret = Secret::<S, N>::new(params, &sk_seed, &node(key.part(PK_SEED)));
-    secret.sign(&sk_prf, &node(key.part(PK_ROOT)), message, &node(opt_rand))
+) -> Result<Vec<u8>, Error> {
+    let [sk_seed, sk_prf, pk_seed, pk_root] = parts::<N>(key)?;
+    let opt_rand = opt_rand.first_chunk::<N>().ok_or(Error::InvalidLength)?;
+    let secret = Secret::<S, N>::new(params, sk_seed, pk_seed);
+    Ok(secret.sign(sk_prf, pk_root, message, opt_rand))
 }
 
 fn verify_with<S: Suite<N>, const N: usize>(
@@ -145,18 +157,20 @@ fn verify_with<S: Suite<N>, const N: usize>(
     Public::<S, N>::new(params, &node(pk_seed)).verify(&node(pk_root), message, signature)
 }
 
-/// The positions of the four n-byte parts of a private key (Figure 15).
-const SK_SEED: usize = 0;
-const SK_PRF: usize = 1;
+/// The positions of PK.seed and PK.root among the four n-byte parts of a
+/// private key, after SK.seed and SK.prf (Figure 15).
 const PK_SEED: usize = 2;
 const PK_ROOT: usize = 3;
 
 /// An SLH-DSA private key: SK.seed ‖ SK.prf ‖ PK.seed ‖ PK.root (FIPS 205
-/// Figure 15). It is wiped when dropped.
+/// Figure 15).
+///
+/// The key lives in one heap allocation, which is filled in place and wiped
+/// when the key drops; moving the key copies a pointer, not the key.
 pub struct SigningKey {
     set: ParameterSet,
     /// The key in the first 4n bytes.
-    bytes: [u8; 4 * MAX_N],
+    bytes: Box<Zeroizing<[u8; 4 * MAX_N]>>,
 }
 
 impl SigningKey {
@@ -173,14 +187,16 @@ impl SigningKey {
         pk_seed: &[u8],
     ) -> Result<Self, Error> {
         let n = set.n();
-        if [sk_seed, sk_prf, pk_seed]
-            .iter()
-            .any(|seed| seed.len() != n)
-        {
+        let seeds = [sk_seed, sk_prf, pk_seed];
+        if seeds.iter().any(|seed| seed.len() != n) {
             return Err(Error::InvalidLength);
         }
-        let root = dispatch!(set, root_of(sk_seed, pk_seed));
-        Ok(Self::assemble(set, [sk_seed, sk_prf, pk_seed, &root[..n]]))
+        let mut key = Self::empty(set);
+        for (part, seed) in key.bytes.chunks_exact_mut(n).zip(seeds) {
+            part.copy_from_slice(seed);
+        }
+        key.set_root()?;
+        Ok(key)
     }
 
     /// A fresh key from `rng`, which supplies SK.seed, SK.prf and PK.seed in
@@ -191,13 +207,12 @@ impl SigningKey {
     /// [`Error::Random`] when `rng` fails.
     pub fn generate(set: ParameterSet, rng: &mut impl Rng) -> Result<Self, Error> {
         let n = set.n();
-        let mut seeds = Zeroizing::new([0u8; 3 * MAX_N]);
-        for seed in seeds[..3 * n].chunks_exact_mut(n) {
+        let mut key = Self::empty(set);
+        for seed in key.bytes[..3 * n].chunks_exact_mut(n) {
             rng.fill_bytes(seed).map_err(Error::Random)?;
         }
-        let (sk_seed, rest) = seeds.split_at(n);
-        let (sk_prf, rest) = rest.split_at(n);
-        Self::from_seeds(set, sk_seed, sk_prf, &rest[..n])
+        key.set_root()?;
+        Ok(key)
     }
 
     /// Parses the 4n-byte private key SK.seed ‖ SK.prf ‖ PK.seed ‖ PK.root.
@@ -217,23 +232,30 @@ impl SigningKey {
         if bytes.len() != 4 * n {
             return Err(Error::InvalidLength);
         }
-        let parts: Vec<&[u8]> = bytes.chunks_exact(n).collect();
-        let [sk_seed, sk_prf, pk_seed, pk_root] = parts[..] else {
-            return Err(Error::InvalidLength);
-        };
-        let root = dispatch!(set, root_of(sk_seed, pk_seed));
-        if !bool::from(root[..n].ct_eq(pk_root)) {
+        let mut key = Self::empty(set);
+        key.bytes[..4 * n].copy_from_slice(bytes);
+        let root = dispatch!(set, root_of(&key.bytes))?;
+        if !bool::from(root[..n].ct_eq(key.part(PK_ROOT))) {
             return Err(Error::RootMismatch);
         }
-        Ok(Self::assemble(set, [sk_seed, sk_prf, pk_seed, pk_root]))
+        Ok(key)
     }
 
-    fn assemble(set: ParameterSet, parts: [&[u8]; 4]) -> Self {
-        let mut bytes = [0u8; 4 * MAX_N];
-        for (byte, value) in bytes.iter_mut().zip(parts.into_iter().flatten()) {
-            *byte = *value;
+    /// A key of `set` in a zeroed allocation, to be filled in place.
+    fn empty(set: ParameterSet) -> Self {
+        Self {
+            set,
+            bytes: Box::new(Zeroizing::new([0; 4 * MAX_N])),
         }
-        Self { set, bytes }
+    }
+
+    /// Computes PK.root from the SK.seed and PK.seed already in place and
+    /// writes it after them (Algorithm 18).
+    fn set_root(&mut self) -> Result<(), Error> {
+        let n = self.set.n();
+        let root = dispatch!(self.set, root_of(&self.bytes))?;
+        self.bytes[PK_ROOT * n..(PK_ROOT + 1) * n].copy_from_slice(&root[..n]);
+        Ok(())
     }
 
     /// Part `index` of the key, n bytes.
@@ -275,7 +297,7 @@ impl SigningKey {
             Some(addrnd) if addrnd.len() == self.set.n() => addrnd,
             Some(_) => return Err(Error::InvalidLength),
         };
-        Ok(self.sign_pieces(&[message], opt_rand))
+        self.sign_pieces(&[message], opt_rand)
     }
 
     /// slh_sign(M, ctx, SK) (FIPS 205 Algorithm 22), hedged: signs `0 ‖
@@ -292,8 +314,9 @@ impl SigningKey {
         rng: &mut impl Rng,
     ) -> Result<Vec<u8>, Error> {
         let header = header(0, context)?;
-        let addrnd = self.draw(rng)?;
-        Ok(self.sign_pieces(&[&header, context, message], &addrnd[..self.set.n()]))
+        let mut addrnd = Zeroizing::new([0u8; MAX_N]);
+        let addrnd = self.draw(rng, &mut addrnd)?;
+        self.sign_pieces(&[&header, context, message], addrnd)
     }
 
     /// slh_sign(M, ctx, SK) (FIPS 205 Algorithm 22), deterministic: the same
@@ -304,7 +327,7 @@ impl SigningKey {
     /// [`Error::ContextTooLong`] when `context` is longer than 255 bytes.
     pub fn sign_deterministic(&self, message: &[u8], context: &[u8]) -> Result<Vec<u8>, Error> {
         let header = header(0, context)?;
-        Ok(self.sign_pieces(&[&header, context, message], self.part(PK_SEED)))
+        self.sign_pieces(&[&header, context, message], self.part(PK_SEED))
     }
 
     /// hash_slh_sign(M, ctx, PH, SK) (FIPS 205 Algorithm 23), hedged: signs
@@ -325,8 +348,9 @@ impl SigningKey {
         rng: &mut impl Rng,
     ) -> Result<Vec<u8>, Error> {
         let prehashed = Prehashed::new(message, context, hash)?;
-        let addrnd = self.draw(rng)?;
-        Ok(self.sign_pieces(&prehashed.pieces(context), &addrnd[..self.set.n()]))
+        let mut addrnd = Zeroizing::new([0u8; MAX_N]);
+        let addrnd = self.draw(rng, &mut addrnd)?;
+        self.sign_pieces(&prehashed.pieces(context), addrnd)
     }
 
     /// hash_slh_sign(M, ctx, PH, SK) (FIPS 205 Algorithm 23), deterministic.
@@ -342,25 +366,18 @@ impl SigningKey {
         hash: Algorithm,
     ) -> Result<Vec<u8>, Error> {
         let prehashed = Prehashed::new(message, context, hash)?;
-        Ok(self.sign_pieces(&prehashed.pieces(context), self.part(PK_SEED)))
+        self.sign_pieces(&prehashed.pieces(context), self.part(PK_SEED))
     }
 
-    /// n bytes of addrnd, in the first n bytes.
-    fn draw(&self, rng: &mut impl Rng) -> Result<[u8; MAX_N], Error> {
-        let mut addrnd = [0u8; MAX_N];
-        rng.fill_bytes(&mut addrnd[..self.set.n()])
-            .map_err(Error::Random)?;
+    /// n bytes of addrnd from `rng`, drawn into the start of `buffer`.
+    fn draw<'b>(&self, rng: &mut impl Rng, buffer: &'b mut [u8; MAX_N]) -> Result<&'b [u8], Error> {
+        let addrnd = &mut buffer[..self.set.n()];
+        rng.fill_bytes(addrnd).map_err(Error::Random)?;
         Ok(addrnd)
     }
 
-    fn sign_pieces(&self, message: &[&[u8]], opt_rand: &[u8]) -> Vec<u8> {
-        dispatch!(self.set, sign_with(self, message, opt_rand))
-    }
-}
-
-impl Drop for SigningKey {
-    fn drop(&mut self) {
-        self.bytes.zeroize();
+    fn sign_pieces(&self, message: &[&[u8]], opt_rand: &[u8]) -> Result<Vec<u8>, Error> {
+        dispatch!(self.set, sign_with(&self.bytes, message, opt_rand))
     }
 }
 
@@ -522,13 +539,60 @@ fn prehash_spec(hash: Algorithm) -> Option<(u8, usize)> {
 
 #[cfg(test)]
 mod tests {
+    use alloc::vec::Vec;
+
     use super::{Error, ParameterSet, SigningKey, VerifyingKey};
     use oxi_ssl_hash::Algorithm;
+    use oxi_ssl_rand::Rng;
 
     fn key() -> SigningKey {
-        let set = ParameterSet::Sha2_128f;
-        SigningKey::from_seeds(set, &[1; 16], &[2; 16], &[3; 16])
+        key_of(ParameterSet::Sha2_128f)
+    }
+
+    fn key_of(set: ParameterSet) -> SigningKey {
+        let n = set.n();
+        SigningKey::from_seeds(set, &[1; 32][..n], &[2; 32][..n], &[3; 32][..n])
             .unwrap_or_else(|err| panic!("{err}"))
+    }
+
+    /// An `Rng` that counts up from its byte.
+    struct CountingRng(u8);
+
+    impl Rng for CountingRng {
+        fn fill_bytes(&mut self, dest: &mut [u8]) -> Result<(), oxi_ssl_rand::Error> {
+            for byte in dest {
+                *byte = self.0;
+                self.0 = self.0.wrapping_add(1);
+            }
+            Ok(())
+        }
+    }
+
+    /// The key stays behind one pointer, so a move copies no key.
+    #[test]
+    fn moving_a_signing_key_copies_a_pointer_not_the_key() {
+        assert!(size_of::<SigningKey>() <= 2 * size_of::<usize>());
+    }
+
+    /// Algorithm 21: `generate` draws SK.seed, SK.prf and PK.seed in that
+    /// order and computes PK.root from them.
+    #[test]
+    fn generate_draws_the_three_seeds_in_order() {
+        for set in [ParameterSet::Sha2_128f, ParameterSet::Shake128f] {
+            let n = set.n();
+            let seeds: Vec<u8> = (0u8..).take(3 * n).collect();
+            let generated = SigningKey::generate(set, &mut CountingRng(0))
+                .unwrap_or_else(|err| panic!("{err}"));
+            let expected =
+                SigningKey::from_seeds(set, &seeds[..n], &seeds[n..2 * n], &seeds[2 * n..])
+                    .unwrap_or_else(|err| panic!("{err}"));
+            assert_eq!(
+                *generated.to_bytes(),
+                *expected.to_bytes(),
+                "{}",
+                set.name()
+            );
+        }
     }
 
     #[test]
@@ -572,12 +636,48 @@ mod tests {
         );
     }
 
+    /// Every function that takes a context refuses one of 256 bytes, even
+    /// where its first 255 bytes would sign or verify.
     #[test]
-    fn sign_rejects_a_256_byte_context() {
+    fn every_entry_point_rejects_a_256_byte_context() {
+        let key = key_of(ParameterSet::Shake128f);
+        let verifying_key = key.verifying_key();
+        let long = [7u8; 256];
+        let short = &long[..255];
+        let hash = Algorithm::Sha256;
+        let pure = key.sign_deterministic(b"m", short).unwrap_or_default();
+        let prehashed = key
+            .sign_prehash_deterministic(b"m", short, hash)
+            .unwrap_or_default();
+        assert_eq!(verifying_key.verify(b"m", short, &pure), Ok(()));
         assert_eq!(
-            key().sign_deterministic(b"m", &[0; 256]),
-            Err(Error::ContextTooLong)
+            verifying_key.verify_prehash(b"m", short, hash, &prehashed),
+            Ok(())
         );
+        let results = [
+            ("sign", key.sign(b"m", &long, &mut CountingRng(0)).map(drop)),
+            (
+                "sign_deterministic",
+                key.sign_deterministic(b"m", &long).map(drop),
+            ),
+            (
+                "sign_prehash",
+                key.sign_prehash(b"m", &long, hash, &mut CountingRng(0))
+                    .map(drop),
+            ),
+            (
+                "sign_prehash_deterministic",
+                key.sign_prehash_deterministic(b"m", &long, hash).map(drop),
+            ),
+            ("verify", verifying_key.verify(b"m", &long, &pure)),
+            (
+                "verify_prehash",
+                verifying_key.verify_prehash(b"m", &long, hash, &prehashed),
+            ),
+        ];
+        for (entry_point, result) in results {
+            assert_eq!(result, Err(Error::ContextTooLong), "{entry_point}");
+        }
     }
 
     #[test]
@@ -586,23 +686,43 @@ mod tests {
         assert_eq!(result, Err(Error::UnsupportedHash));
     }
 
+    /// A valid signature with bytes added at its end or taken from it never
+    /// verifies, in a SHA2 and a SHAKE set: extra whole n-byte nodes, which
+    /// a reader of whole nodes would skip, a stray byte, or a missing node.
     #[test]
-    fn verify_rejects_a_signature_one_byte_short() {
-        let key = key();
-        let signature = key.sign_deterministic(b"m", b"").unwrap_or_default();
-        let short = &signature[..signature.len() - 1];
-        assert_eq!(
-            key.verifying_key().verify(b"m", b"", short),
-            Err(Error::InvalidSignature)
-        );
-    }
-
-    #[test]
-    fn verify_rejects_an_empty_signature() {
-        assert_eq!(
-            key().verifying_key().verify(b"m", b"", &[]),
-            Err(Error::InvalidSignature)
-        );
+    fn verify_rejects_a_signature_of_any_other_length() {
+        for set in [ParameterSet::Sha2_128f, ParameterSet::Shake128f] {
+            let key = key_of(set);
+            let verifying_key = key.verifying_key();
+            let signature = key.sign_deterministic(b"m", b"").unwrap_or_default();
+            assert_eq!(verifying_key.verify(b"m", b"", &signature), Ok(()));
+            let n = set.n();
+            let len = signature.len();
+            let longer = |extra: usize| -> Vec<u8> {
+                signature
+                    .iter()
+                    .chain(&signature[..extra])
+                    .copied()
+                    .collect()
+            };
+            let wrong = [
+                ("1 byte more", longer(1)),
+                ("n bytes more", longer(n)),
+                ("3n bytes more", longer(3 * n)),
+                ("1 byte less", signature[..len - 1].to_vec()),
+                ("n bytes less", signature[..len - n].to_vec()),
+                ("R alone", signature[..n].to_vec()),
+                ("empty", Vec::new()),
+            ];
+            for (what, signature) in wrong {
+                assert_eq!(
+                    verifying_key.verify(b"m", b"", &signature),
+                    Err(Error::InvalidSignature),
+                    "{}: {what}",
+                    set.name()
+                );
+            }
+        }
     }
 
     #[test]

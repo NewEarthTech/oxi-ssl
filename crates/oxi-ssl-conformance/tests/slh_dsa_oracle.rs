@@ -186,19 +186,63 @@ impl Rng for Fixed {
     }
 }
 
-/// The pre-hash function each set's live test uses, the `openssl dgst`
-/// arguments that compute it, and the last arc of its OID (FIPS 205 section
-/// 10.2.2). The twelve sets cover six of the functions.
-fn prehash(set: ParameterSet) -> (Algorithm, &'static [&'static str], u8) {
-    let sha2 = set.name().starts_with("SLH-DSA-SHA2-");
-    match (sha2, set.n()) {
-        (true, 16) => (Algorithm::Sha256, &["-sha256"], 0x01),
-        (true, 24) => (Algorithm::Sha384, &["-sha384"], 0x02),
-        (true, _) => (Algorithm::Sha512, &["-sha512"], 0x03),
-        (false, 16) => (Algorithm::Shake128, &["-shake128", "-xoflen", "32"], 0x0b),
-        (false, 24) => (Algorithm::Sha3_384, &["-sha3-384"], 0x09),
-        (false, _) => (Algorithm::Shake256, &["-shake256", "-xoflen", "64"], 0x0c),
+/// A HashSLH-DSA pre-hash function: its `openssl dgst` name, the last arc
+/// of its OID under 2.16.840.1.101.3.4.2 (FIPS 205 section 10.2.2), and for
+/// a XOF the output length Algorithm 23 takes, which `dgst` needs as
+/// `-xoflen`.
+struct Prehash {
+    dgst: &'static str,
+    hash: Algorithm,
+    arc: u8,
+    xoflen: Option<&'static str>,
+}
+
+const fn prehash(dgst: &'static str, hash: Algorithm, arc: u8) -> Prehash {
+    Prehash {
+        dgst,
+        hash,
+        arc,
+        xoflen: None,
     }
+}
+
+const PREHASH: [Prehash; 12] = [
+    prehash("sha256", Algorithm::Sha256, 0x01),
+    prehash("sha384", Algorithm::Sha384, 0x02),
+    prehash("sha512", Algorithm::Sha512, 0x03),
+    prehash("sha224", Algorithm::Sha224, 0x04),
+    prehash("sha512-224", Algorithm::Sha512_224, 0x05),
+    prehash("sha512-256", Algorithm::Sha512_256, 0x06),
+    prehash("sha3-224", Algorithm::Sha3_224, 0x07),
+    prehash("sha3-256", Algorithm::Sha3_256, 0x08),
+    prehash("sha3-384", Algorithm::Sha3_384, 0x09),
+    prehash("sha3-512", Algorithm::Sha3_512, 0x0a),
+    Prehash {
+        xoflen: Some("32"),
+        ..prehash("shake128", Algorithm::Shake128, 0x0b)
+    },
+    Prehash {
+        xoflen: Some("64"),
+        ..prehash("shake256", Algorithm::Shake256, 0x0c)
+    },
+];
+
+/// The pre-hash function each set's live test uses. The twelve sets cover
+/// six of the functions; `prehash_matches_every_oracle` covers all twelve.
+fn prehash_of(set: ParameterSet) -> &'static Prehash {
+    let sha2 = set.name().starts_with("SLH-DSA-SHA2-");
+    let dgst = match (sha2, set.n()) {
+        (true, 16) => "sha256",
+        (true, 24) => "sha384",
+        (true, _) => "sha512",
+        (false, 16) => "shake128",
+        (false, 24) => "sha3-384",
+        (false, _) => "shake256",
+    };
+    PREHASH
+        .iter()
+        .find(|prehash| prehash.dgst == dgst)
+        .unwrap_or_else(|| panic!("no pre-hash function {dgst}"))
 }
 
 /// One oracle's working directory for one test.
@@ -259,6 +303,23 @@ impl<'o> Work<'o> {
         output.stdout
     }
 
+    /// Writes the oracle's key from `seed` to `priv.der` and returns it.
+    fn genpkey(&self, set: ParameterSet, seed: &[u8]) -> Vec<u8> {
+        let seed_option = format!("hexseed:{}", to_hex(seed));
+        self.run(&[
+            "genpkey",
+            "-algorithm",
+            set.name(),
+            "-pkeyopt",
+            &seed_option,
+            "-outform",
+            "DER",
+            "-out",
+            "priv.der",
+        ]);
+        self.read("priv.der")
+    }
+
     /// The oracle's signature of the file `input` with `priv.der`.
     fn sign(&self, input: &str, options: &[&str]) -> Vec<u8> {
         let mut args = vec![
@@ -268,6 +329,40 @@ impl<'o> Work<'o> {
         args.extend(options);
         self.run(&args);
         self.read("sig.bin")
+    }
+
+    /// The oracle's deterministic HashSLH-DSA signature of `msg.bin` with
+    /// `priv.der`. The command line has no HashSLH-DSA, so M′ = 1 ‖ len(ctx)
+    /// ‖ ctx ‖ OID ‖ PH(M) is built here as FIPS 205 Algorithm 23 builds it,
+    /// from the digest `openssl dgst` computes, and signed as is with
+    /// `message-encoding:0`.
+    fn sign_prehash(&self, prehash: &Prehash, context: &[u8]) -> Vec<u8> {
+        let option = format!("-{}", prehash.dgst);
+        let mut dgst = vec!["dgst", option.as_str()];
+        if let Some(len) = prehash.xoflen {
+            dgst.extend(["-xoflen", len]);
+        }
+        dgst.extend(["-binary", "msg.bin"]);
+        let digest = self.run(&dgst);
+        let context_len = u8::try_from(context.len()).unwrap_or_else(|err| panic!("{err}"));
+        let encoded = [
+            &[1, context_len],
+            context,
+            &HASH_OID,
+            &[prehash.arc],
+            &digest[..],
+        ]
+        .concat();
+        self.write("prehashed.bin", &encoded);
+        self.sign(
+            "prehashed.bin",
+            &[
+                "-pkeyopt",
+                "deterministic:1",
+                "-pkeyopt",
+                "message-encoding:0",
+            ],
+        )
     }
 
     /// Whether the oracle verifies `signature` of `msg.bin` under `pub.der`.
@@ -343,7 +438,8 @@ fn live(set: ParameterSet) {
     let message: Vec<u8> = (0u8..=255).cycle().take(1000).collect();
     let context: Vec<u8> = (0u8..=254).collect();
     let addrnd: Vec<u8> = (0x80u8..).take(n).collect();
-    let (hash, dgst, arc) = prehash(set);
+    let prehash = prehash_of(set);
+    let hash = prehash.hash;
     let fail = |err: Error| -> Vec<u8> { panic!("{}: {err}", set.name()) };
     let ours = Signed {
         deterministic: key
@@ -366,7 +462,6 @@ fn live(set: ParameterSet) {
         set.name()
     );
 
-    let seed_option = format!("hexseed:{}", to_hex(&seed));
     let context_option = format!("hexcontext-string:{}", to_hex(&context));
     let entropy_option = format!("hextest-entropy:{}", to_hex(&addrnd));
     let mut checked = 0;
@@ -375,18 +470,7 @@ fn live(set: ParameterSet) {
         let tag = &work.tag;
         work.write("msg.bin", &message);
 
-        work.run(&[
-            "genpkey",
-            "-algorithm",
-            set.name(),
-            "-pkeyopt",
-            &seed_option,
-            "-outform",
-            "DER",
-            "-out",
-            "priv.der",
-        ]);
-        let private = work.read("priv.der");
+        let private = work.genpkey(set, &seed);
         assert!(
             private.ends_with(&key.to_bytes()),
             "{tag}: genpkey from the seed"
@@ -435,26 +519,7 @@ fn live(set: ParameterSet) {
             "{tag}: message-encoding:0 differs from sign_internal"
         );
 
-        let digest = work.run(&[&["dgst"], dgst, &["-binary", "msg.bin"]].concat());
-        let context_len = u8::try_from(context.len()).unwrap_or_else(|err| panic!("{err}"));
-        let encoded = [
-            &[1, context_len],
-            &context[..],
-            &HASH_OID,
-            &[arc],
-            &digest[..],
-        ]
-        .concat();
-        work.write("prehashed.bin", &encoded);
-        let prehashed = work.sign(
-            "prehashed.bin",
-            &[
-                "-pkeyopt",
-                "deterministic:1",
-                "-pkeyopt",
-                "message-encoding:0",
-            ],
-        );
+        let prehashed = work.sign_prehash(prehash, &context);
         assert!(
             prehashed == ours.prehashed,
             "{tag}: pre-hash signature differs from sign_prehash_deterministic"
@@ -525,6 +590,115 @@ per_set! {
     shake_192f_matches_the_fixtures, shake_192f_matches_every_oracle: Shake192f;
     shake_256s_matches_the_fixtures, shake_256s_matches_every_oracle: Shake256s;
     shake_256f_matches_the_fixtures, shake_256f_matches_every_oracle: Shake256f;
+}
+
+/// The context of the committed HashSLH-DSA fixtures.
+const FIXTURE_CONTEXT: &[u8] = b"oxi-ssl";
+
+/// The fixtures under `keys/SLH-DSA-SHAKE-128f/` hold, for every pre-hash
+/// function, the M′ the oracle signed (`prehash-<dgst>.bin`) and its
+/// deterministic signature (`sig-prehash-<dgst>.bin`) of `inputs/msg.txt`
+/// with the context "oxi-ssl". `sign_prehash_deterministic` must give each
+/// signature byte for byte, and `verify_prehash` accept it.
+#[test]
+fn shake_128f_prehash_matches_the_fixtures_for_every_hash_function() {
+    let set = ParameterSet::Shake128f;
+    let mut checked = 0;
+    for version in versions() {
+        let root = oracle_dir().join(&version);
+        let keys = root.join("keys").join(set.name());
+        let seed_text = fs::read_to_string(keys.join("seed.hex"))
+            .unwrap_or_else(|err| panic!("{version}: {err}"));
+        let seed = hex(seed_text.trim()).unwrap_or_else(|| panic!("{version}: seed.hex"));
+        let key = key_from(set, &seed);
+        let verifying_key = key.verifying_key();
+        let message = read(&root.join("inputs").join("msg.txt"));
+        for prehash in &PREHASH {
+            let tag = format!("{version} {}", prehash.dgst);
+            let encoded = read(&keys.join(format!("prehash-{}.bin", prehash.dgst)));
+            let expected = read(&keys.join(format!("sig-prehash-{}.bin", prehash.dgst)));
+            let header = [&[1, 7][..], FIXTURE_CONTEXT, &HASH_OID, &[prehash.arc]].concat();
+            assert!(encoded.starts_with(&header), "{tag}: M′ header");
+            let ours = key
+                .sign_prehash_deterministic(&message, FIXTURE_CONTEXT, prehash.hash)
+                .unwrap_or_else(|err| panic!("{tag}: {err}"));
+            assert!(
+                ours == expected,
+                "{tag}: sign_prehash_deterministic differs from sig-prehash-{}.bin",
+                prehash.dgst
+            );
+            verifying_key
+                .verify_internal(&encoded, &expected)
+                .unwrap_or_else(|err| panic!("{tag}: M′ is not what the oracle signed: {err}"));
+            verifying_key
+                .verify_prehash(&message, FIXTURE_CONTEXT, prehash.hash, &expected)
+                .unwrap_or_else(|err| panic!("{tag}: {err}"));
+            checked += 1;
+        }
+    }
+    assert_eq!(checked, 12 * VERSIONS.len(), "pre-hash fixtures checked");
+}
+
+/// Every pre-hash function against every live oracle, on one SHA2 and one
+/// SHAKE set, with a 1000-byte message and a 255-byte context: the oracle's
+/// signature of M′ must equal `sign_prehash_deterministic` and verify under
+/// `verify_prehash`.
+fn prehash_matches_every_oracle(set: ParameterSet) {
+    let oracles = oracles();
+    if oracles.is_empty() {
+        eprintln!(
+            "SKIP: {} pre-hash: no `openssl` oracle; set OXI_SSL_ORACLES or put openssl on PATH",
+            set.name()
+        );
+        return;
+    }
+    let seed: Vec<u8> = (0u8..=255).rev().take(3 * set.n()).collect();
+    let key = key_from(set, &seed);
+    let verifying_key = key.verifying_key();
+    let message: Vec<u8> = (0u8..=255).cycle().take(1000).collect();
+    let context: Vec<u8> = (0u8..=254).collect();
+    let mut checked = 0;
+    for oracle in &oracles {
+        let work = Work::new(oracle, &format!("{}-prehash", set.name()));
+        work.write("msg.bin", &message);
+        let private = work.genpkey(set, &seed);
+        assert!(
+            private.ends_with(&key.to_bytes()),
+            "{}: genpkey from the seed",
+            work.tag
+        );
+        for prehash in &PREHASH {
+            let tag = format!("{} {}", work.tag, prehash.dgst);
+            let theirs = work.sign_prehash(prehash, &context);
+            let ours = key
+                .sign_prehash_deterministic(&message, &context, prehash.hash)
+                .unwrap_or_else(|err| panic!("{tag}: {err}"));
+            assert!(
+                theirs == ours,
+                "{tag}: pre-hash signature differs from sign_prehash_deterministic"
+            );
+            verifying_key
+                .verify_prehash(&message, &context, prehash.hash, &theirs)
+                .unwrap_or_else(|err| panic!("{tag}: {err}"));
+            checked += 1;
+        }
+    }
+    assert_eq!(checked, 12 * oracles.len(), "{}: pre-hash", set.name());
+    println!(
+        "{}: {} oracles agree on all 12 pre-hash functions",
+        set.name(),
+        oracles.len()
+    );
+}
+
+#[test]
+fn sha2_128f_prehash_matches_every_oracle_for_every_hash_function() {
+    prehash_matches_every_oracle(ParameterSet::Sha2_128f);
+}
+
+#[test]
+fn shake_128f_prehash_matches_every_oracle_for_every_hash_function() {
+    prehash_matches_every_oracle(ParameterSet::Shake128f);
 }
 
 /// Every SLH-DSA line of every oracle's `list -signature-algorithms` names
