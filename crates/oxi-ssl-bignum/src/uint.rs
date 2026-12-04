@@ -1,0 +1,390 @@
+//! [`Uint`], an unsigned integer of a fixed number of 64-bit limbs.
+
+use alloc::boxed::Box;
+use alloc::vec;
+use alloc::vec::Vec;
+
+use subtle::{Choice, ConstantTimeEq, ConstantTimeGreater, ConstantTimeLess};
+use zeroize::Zeroize;
+
+use crate::Error;
+use crate::limb;
+
+/// An unsigned integer stored in a fixed number of 64-bit limbs.
+///
+/// The limb count is chosen at run time and is public: every operation runs
+/// in time that depends on the limb counts of its operands, never on their
+/// values. Methods whose names end in `_vartime` are the exception; they
+/// take public values only.
+///
+/// The limbs are wiped when the value is dropped. [`Debug`](core::fmt::Debug)
+/// prints the limb count only.
+#[derive(Clone)]
+pub struct Uint {
+    limbs: Box<[u64]>,
+}
+
+impl Uint {
+    /// Zero in `nlimbs` limbs (at least one).
+    pub fn zero(nlimbs: usize) -> Self {
+        Self {
+            limbs: vec![0; nlimbs.max(1)].into_boxed_slice(),
+        }
+    }
+
+    /// One in `nlimbs` limbs (at least one).
+    pub fn one(nlimbs: usize) -> Self {
+        Self::from_u64(1, nlimbs)
+    }
+
+    /// `value` in `nlimbs` limbs (at least one).
+    pub fn from_u64(value: u64, nlimbs: usize) -> Self {
+        let mut out = Self::zero(nlimbs);
+        if let Some(low) = out.limbs.first_mut() {
+            *low = value;
+        }
+        out
+    }
+
+    /// OS2IP (RFC 8017 §4.2): the integer whose big-endian bytes are
+    /// `bytes`, in as many limbs as the byte length needs (at least one).
+    pub fn from_be_bytes(bytes: &[u8]) -> Self {
+        let mut out = Self::zero(bytes.len().div_ceil(8));
+        for (limb, chunk) in out.limbs.iter_mut().zip(bytes.rchunks(8)) {
+            let mut word = [0u8; 8];
+            if let Some(tail) = word.get_mut(8 - chunk.len()..) {
+                tail.copy_from_slice(chunk);
+            }
+            *limb = u64::from_be_bytes(word);
+            word.zeroize();
+        }
+        out
+    }
+
+    /// OS2IP into exactly `nlimbs` limbs.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::TooLarge`] when the value needs more than `nlimbs` limbs.
+    /// Only that outcome depends on the value.
+    pub fn from_be_bytes_with_limbs(bytes: &[u8], nlimbs: usize) -> Result<Self, Error> {
+        Self::from_be_bytes(bytes).resize(nlimbs)
+    }
+
+    /// I2OSP (RFC 8017 §4.1): the value as exactly `len` big-endian bytes.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::TooLarge`] when the value is at least 256^`len`. Only that
+    /// outcome depends on the value.
+    pub fn to_be_bytes(&self, len: usize) -> Result<Vec<u8>, Error> {
+        let mut out = vec![0u8; len];
+        self.write_be_bytes(&mut out)?;
+        Ok(out)
+    }
+
+    /// I2OSP into `out`, which sets the output length.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::TooLarge`] when the value is at least 256^`out.len()`; `out`
+    /// then holds the low bytes. Only that outcome depends on the value.
+    pub fn write_be_bytes(&self, out: &mut [u8]) -> Result<(), Error> {
+        let mut overflow = 0u64;
+        for (i, limb) in self.limbs.iter().enumerate() {
+            for (j, byte) in limb.to_le_bytes().into_iter().enumerate() {
+                let index = 8 * i + j;
+                match out
+                    .len()
+                    .checked_sub(index + 1)
+                    .and_then(|k| out.get_mut(k))
+                {
+                    Some(slot) => *slot = byte,
+                    None => overflow |= u64::from(byte),
+                }
+            }
+        }
+        if let Some(head) = out
+            .len()
+            .checked_sub(8 * self.limbs.len())
+            .and_then(|n| out.get_mut(..n))
+        {
+            head.fill(0);
+        }
+        if limb::nonzero(overflow) == 1 {
+            return Err(Error::TooLarge);
+        }
+        Ok(())
+    }
+
+    /// The number of limbs.
+    pub fn nlimbs(&self) -> usize {
+        self.limbs.len()
+    }
+
+    /// The same value in `nlimbs` limbs (at least one).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::TooLarge`] when the value does not fit. Only that outcome
+    /// depends on the value.
+    pub fn resize(&self, nlimbs: usize) -> Result<Self, Error> {
+        let mut out = Self::zero(nlimbs);
+        let keep = out.limbs.len().min(self.limbs.len());
+        if let (Some(dst), Some(src)) = (out.limbs.get_mut(..keep), self.limbs.get(..keep)) {
+            dst.copy_from_slice(src);
+        }
+        let dropped = self
+            .limbs
+            .get(keep..)
+            .unwrap_or_default()
+            .iter()
+            .fold(0, |acc, &x| acc | x);
+        if limb::nonzero(dropped) == 1 {
+            return Err(Error::TooLarge);
+        }
+        Ok(out)
+    }
+
+    /// The number of significant bits, for a public value.
+    pub fn bits_vartime(&self) -> usize {
+        self.limbs
+            .iter()
+            .rposition(|&x| x != 0)
+            .map_or(0, |i| 64 * i + 64 - self.limbs[i].leading_zeros() as usize)
+    }
+
+    /// Bit `index` (0 is the least significant); false past the top limb.
+    /// The index is public.
+    pub fn bit(&self, index: usize) -> Choice {
+        let word = self.limbs.get(index / 64).copied().unwrap_or(0);
+        limb::choice(word >> (index % 64))
+    }
+
+    /// Whether the value is zero.
+    pub fn is_zero(&self) -> Choice {
+        limb::choice(limb::is_zero(&self.limbs))
+    }
+
+    /// Whether the value is odd.
+    pub fn is_odd(&self) -> Choice {
+        limb::choice(self.limbs.first().copied().unwrap_or(0))
+    }
+
+    /// `self += rhs` modulo 2^(64 · `self.nlimbs()`). Returns whether the
+    /// true sum did not fit.
+    pub fn add_assign(&mut self, rhs: &Uint) -> Choice {
+        let n = self.limbs.len().min(rhs.limbs.len());
+        let mut carry = limb::add_assign(&mut self.limbs[..n], &rhs.limbs[..n]);
+        for x in self.limbs.iter_mut().skip(n) {
+            (*x, carry) = limb::adc(*x, 0, carry);
+        }
+        limb::choice(carry | limb::nonzero(rhs.high_or(n)))
+    }
+
+    /// `self -= rhs` modulo 2^(64 · `self.nlimbs()`). Returns whether
+    /// `rhs > self`.
+    pub fn sub_assign(&mut self, rhs: &Uint) -> Choice {
+        let n = self.limbs.len().min(rhs.limbs.len());
+        let mut borrow = limb::sub_assign(&mut self.limbs[..n], &rhs.limbs[..n]);
+        for x in self.limbs.iter_mut().skip(n) {
+            (*x, borrow) = limb::sbb(*x, 0, borrow);
+        }
+        limb::choice(borrow | limb::nonzero(rhs.high_or(n)))
+    }
+
+    /// The full product, in `self.nlimbs() + rhs.nlimbs()` limbs.
+    pub fn mul(&self, rhs: &Uint) -> Uint {
+        let mut out = Self::zero(self.limbs.len() + rhs.limbs.len());
+        limb::mul(&mut out.limbs, &self.limbs, &rhs.limbs);
+        out
+    }
+
+    /// `self` when `choice` is false, `other` when it is true; the result
+    /// has `self`'s width and `other` must have the same width.
+    pub fn select(&self, other: &Uint, choice: Choice) -> Uint {
+        let mut out = self.clone();
+        out.conditional_assign(other, choice);
+        out
+    }
+
+    /// Sets `self = other` when `choice` is true. Both have the same width.
+    pub fn conditional_assign(&mut self, other: &Uint, choice: Choice) {
+        limb::cond_assign(&mut self.limbs, &other.limbs, choice);
+    }
+
+    /// Swaps `a` and `b` when `choice` is true. Both have the same width.
+    pub fn conditional_swap(a: &mut Uint, b: &mut Uint, choice: Choice) {
+        limb::cond_swap(&mut a.limbs, &mut b.limbs, choice);
+    }
+
+    /// The limbs, least significant first.
+    pub fn as_limbs(&self) -> &[u64] {
+        &self.limbs
+    }
+
+    pub(crate) fn as_limbs_mut(&mut self) -> &mut [u64] {
+        &mut self.limbs
+    }
+
+    pub(crate) fn from_limbs(limbs: Vec<u64>) -> Self {
+        let mut limbs = limbs;
+        if limbs.is_empty() {
+            limbs.push(0);
+        }
+        Self {
+            limbs: limbs.into_boxed_slice(),
+        }
+    }
+
+    /// OR of the limbs at index `from` and above.
+    fn high_or(&self, from: usize) -> u64 {
+        self.limbs
+            .get(from..)
+            .unwrap_or_default()
+            .iter()
+            .fold(0, |acc, &x| acc | x)
+    }
+
+    /// The limb at `index`, zero past the top.
+    fn limb(&self, index: usize) -> u64 {
+        self.limbs.get(index).copied().unwrap_or(0)
+    }
+
+    /// Borrow out of `self - rhs` over the wider of the two widths.
+    fn borrow_of_sub(&self, rhs: &Uint) -> u64 {
+        let n = self.limbs.len().max(rhs.limbs.len());
+        let mut borrow = 0;
+        for i in 0..n {
+            (_, borrow) = limb::sbb(self.limb(i), rhs.limb(i), borrow);
+        }
+        borrow
+    }
+}
+
+impl Drop for Uint {
+    fn drop(&mut self) {
+        self.limbs.as_mut().zeroize();
+    }
+}
+
+impl core::fmt::Debug for Uint {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Uint")
+            .field("nlimbs", &self.limbs.len())
+            .finish_non_exhaustive()
+    }
+}
+
+/// Equality of integer values; operands may differ in width.
+impl ConstantTimeEq for Uint {
+    fn ct_eq(&self, other: &Self) -> Choice {
+        let n = self.limbs.len().max(other.limbs.len());
+        let diff = (0..n).fold(0, |acc, i| acc | (self.limb(i) ^ other.limb(i)));
+        limb::choice(1 ^ limb::nonzero(diff))
+    }
+}
+
+/// Order of integer values; operands may differ in width.
+impl ConstantTimeGreater for Uint {
+    fn ct_gt(&self, other: &Self) -> Choice {
+        limb::choice(other.borrow_of_sub(self))
+    }
+}
+
+impl ConstantTimeLess for Uint {}
+
+/// Equality in constant time; see [`ConstantTimeEq`].
+impl PartialEq for Uint {
+    fn eq(&self, other: &Self) -> bool {
+        self.ct_eq(other).into()
+    }
+}
+
+impl Eq for Uint {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn hex(value: &Uint) -> alloc::string::String {
+        let bytes = value.to_be_bytes(8 * value.nlimbs()).unwrap_or_default();
+        bytes.iter().map(|b| alloc::format!("{b:02x}")).collect()
+    }
+
+    #[test]
+    fn from_be_bytes_reads_a_partial_top_limb() {
+        let value = Uint::from_be_bytes(&[1, 2, 3, 4, 5, 6, 7, 8, 9]);
+        assert_eq!(value.as_limbs(), &[0x0203_0405_0607_0809, 1]);
+    }
+
+    #[test]
+    fn from_be_bytes_of_empty_input_is_one_zero_limb() {
+        assert_eq!(Uint::from_be_bytes(&[]).as_limbs(), &[0]);
+    }
+
+    #[test]
+    fn to_be_bytes_pads_with_leading_zeros() {
+        let value = Uint::from_u64(0x0102, 1);
+        assert_eq!(value.to_be_bytes(4), Ok(alloc::vec![0, 0, 1, 2]));
+    }
+
+    #[test]
+    fn to_be_bytes_rejects_a_value_that_does_not_fit() {
+        let value = Uint::from_u64(0x0100, 1);
+        assert_eq!(value.to_be_bytes(1), Err(Error::TooLarge));
+    }
+
+    #[test]
+    fn to_be_bytes_accepts_leading_zero_bytes_beyond_the_length() {
+        let value = Uint::from_u64(0xff, 3);
+        assert_eq!(value.to_be_bytes(1), Ok(alloc::vec![0xff]));
+    }
+
+    #[test]
+    fn resize_rejects_a_value_that_needs_the_dropped_limbs() {
+        let value = Uint::from_be_bytes(&[1, 0, 0, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(value.resize(1).err(), Some(Error::TooLarge));
+    }
+
+    #[test]
+    fn add_assign_carries_across_129_all_ones_limbs() {
+        let mut value = Uint::from_limbs(alloc::vec![u64::MAX; 129]);
+        let overflow = value.add_assign(&Uint::one(1));
+        assert_eq!(
+            (bool::from(value.is_zero()), bool::from(overflow)),
+            (true, true)
+        );
+    }
+
+    #[test]
+    fn sub_assign_reports_a_wider_larger_operand() {
+        let mut value = Uint::from_u64(5, 1);
+        let borrow = value.sub_assign(&Uint::from_limbs(alloc::vec![0, 1]));
+        assert!(bool::from(borrow));
+    }
+
+    #[test]
+    fn mul_of_one_limb_values() {
+        let product = Uint::from_u64(u64::MAX, 1).mul(&Uint::from_u64(u64::MAX, 1));
+        assert_eq!(hex(&product), "fffffffffffffffe0000000000000001");
+    }
+
+    #[test]
+    fn ct_gt_compares_values_of_different_widths() {
+        let small = Uint::from_u64(7, 3);
+        let large = Uint::from_limbs(alloc::vec![0, 1]);
+        assert!(bool::from(large.ct_gt(&small)));
+    }
+
+    #[test]
+    fn ct_eq_ignores_leading_zero_limbs() {
+        assert_eq!(Uint::from_u64(9, 1), Uint::from_u64(9, 4));
+    }
+
+    #[test]
+    fn bits_vartime_counts_the_top_limb() {
+        let value = Uint::from_limbs(alloc::vec![0, 0x10]);
+        assert_eq!(value.bits_vartime(), 69);
+    }
+}
