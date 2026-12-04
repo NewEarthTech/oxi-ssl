@@ -406,6 +406,13 @@ mod tests {
     }
 
     #[test]
+    fn write_be_bytes_clears_the_bytes_above_the_value() {
+        let mut out = [0xff; 12];
+        assert_eq!(Uint::from_u64(0x0102, 1).write_be_bytes(&mut out), Ok(()));
+        assert_eq!(out, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2]);
+    }
+
+    #[test]
     fn ct_eq_ignores_leading_zero_limbs() {
         assert_eq!(Uint::from_u64(9, 1), Uint::from_u64(9, 4));
     }

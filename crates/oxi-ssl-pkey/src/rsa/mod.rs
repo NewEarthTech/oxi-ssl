@@ -80,6 +80,18 @@ pub const MAX_LARGE_KEY_EXPONENT_BITS: usize = 64;
 /// `e = 65537`, big-endian.
 pub const F4: [u8; 3] = [0x01, 0x00, 0x01];
 
+/// The stack an operation on a private key may use, in 64-bit words: one
+/// and a half times the deepest a release build on x86-64 reaches (2.8 KiB,
+/// for key generation, the same at 2048 and 4096 bits, since every number
+/// lives on the heap).
+const STACK_WORDS: usize = 544;
+
+/// Runs `f`, which computes with a private key, then zeroes the stack it
+/// used (`crate::stack::wiping_stack`).
+fn wiping_stack<T>(f: impl FnOnce() -> T) -> T {
+    crate::stack::wiping_stack::<STACK_WORDS, T>(f)
+}
+
 /// A private key whose parts do not fit together. The messages are those of
 /// `openssl rsa -check`, except for [`KeyProblem::DNotBelowN`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -95,8 +107,10 @@ pub enum KeyProblem {
     QNotPrime,
     /// `d e` is not 1 modulo `lcm(p - 1, q - 1)`.
     DeNotOne,
-    /// `d` is not below `n`. OpenSSL accepts such a `d`; this module does
-    /// not, so that [`RsaPrivateKey::d`] has the modulus length.
+    /// `d` is not below `n`. OpenSSL accepts such a `d` when it has no more
+    /// bits than `n` and fits the other parts, and does not load a key whose
+    /// `d` is longer; this module refuses both, so that
+    /// [`RsaPrivateKey::d`] has the modulus length.
     DNotBelowN,
     /// `dP` is not `d mod (p - 1)`.
     DpNotD,
