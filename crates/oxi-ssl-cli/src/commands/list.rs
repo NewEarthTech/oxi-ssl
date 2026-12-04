@@ -106,10 +106,10 @@ pub fn run(args: &[String], io: &mut Io<'_>) -> u8 {
         out.push_str(&digest_algorithms(select));
     }
     if parsed.flag("signature-algorithms") {
-        out.push_str(&signature_algorithms(select));
+        out.push_str(&or_none(signature_algorithms(select)));
     }
     if parsed.flag("kem-algorithms") {
-        out.push_str(&key_lines(Operation::Kem, select));
+        out.push_str(&or_none(key_lines(Operation::Kem, select)));
     }
     if parsed.flag("public-key-algorithms") {
         out.push_str(&key_managers(select));
@@ -138,6 +138,16 @@ fn selected(row: &KeyType, select: Option<&str>) -> bool {
     select.is_none_or(|name| {
         KeyType::find(name).is_some_and(|found| found.algorithm == row.algorithm)
     })
+}
+
+/// The lines of a list, or ` -` for a list with none, as the oracle
+/// prints a selection that matches nothing.
+fn or_none(lines: String) -> String {
+    if lines.is_empty() {
+        " -\n".to_string()
+    } else {
+        lines
+    }
 }
 
 /// One `  { ids } @ default` line for each key type that takes part in
@@ -272,6 +282,12 @@ mod tests {
              Type: Provider Algorithm\n    \
              IDs: { 2.16.840.1.101.3.4.4.2, id-alg-ml-kem-768, ML-KEM-768, MLKEM768 } @ default\n"
         );
+    }
+
+    #[test]
+    fn a_selection_that_matches_nothing_prints_a_dash() {
+        let (_, out, _) = run(&["list", "-kem-algorithms", "-select", "ML-DSA-44"], b"");
+        assert_eq!(out, " -\n");
     }
 
     #[test]
