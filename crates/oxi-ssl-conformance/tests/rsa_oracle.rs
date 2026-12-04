@@ -13,7 +13,9 @@ use std::process::Stdio;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use oxi_ssl::hash::{Algorithm, Hasher};
-use oxi_ssl::pkey::rsa::{Error, F4, PssParams, RsaPrivateKey, RsaPublicKey, SaltLength};
+use oxi_ssl::pkey::rsa::{
+    Error, F4, KeyProblem, PssParams, RsaPrivateKey, RsaPublicKey, SaltLength,
+};
 use oxi_ssl::rand::{self, Rng};
 use oxi_ssl_conformance::{Oracle, oracles};
 
@@ -49,6 +51,83 @@ const SALT_SETTINGS: [&str; 11] = [
     "20",
     "32",
 ];
+
+/// Two primes of a key, hex, the larger first.
+struct CommittedKey {
+    bits: usize,
+    p: &'static str,
+    q: &'static str,
+}
+
+/// Prime pairs the 4.1.1 oracle drew with `openssl prime -generate -bits`,
+/// each pair redrawn until `n` had the size named and 65537 was invertible:
+/// modulus sizes of 8k + 1 bits, where the signature has one byte more than
+/// PSS's encoded message, and the two sizes around the shortest key that
+/// holds a PKCS#1 v1.5 SHA-256 signature (61 and 62 bytes).
+const COMMITTED_KEYS: [CommittedKey; 4] = [
+    CommittedKey {
+        bits: 1025,
+        p: concat!(
+            "0190f0d20e7625544ceb1167b5e9e61066de6039e886788953bc55725e04e63f",
+            "8332d4845599642f545bd99144bdd153308bb31f1ee8966ee38249877f05cacf",
+            "91",
+        ),
+        q: concat!(
+            "ccfa6be4350e2fd36102be4b2c077bff36b993389ef1e44961885bb5a019634a",
+            "ae83611120cd72f9c349e76a8dae5602d56ab15398df123cf0dec404fcef0959",
+        ),
+    },
+    CommittedKey {
+        bits: 2049,
+        p: concat!(
+            "01dd5fa966352a0092a9137ef88d29bbf9801352f091ae476de91e69a7c46132",
+            "8aa60c45efeea35bc92ea80d99f93d67439dfda61dd806d60c6bc382396b3337",
+            "f5041f7e3d83514d1f40f9608214d1980c4937a95cbf9d21813ae8999c61c042",
+            "547c309b19cf2a8897956b24e6b9755f8003690f3d875004a4c944b7960008a7",
+            "43",
+        ),
+        q: concat!(
+            "c0f78f7e53fff4b9c429d52ac09cc82776fc95c4c24ae8e48ade166e15e62a9e",
+            "d3573a0629770fd5310d284f26fa6537dab691a99e88a32379e9dbae39b4e900",
+            "bacb980d5322ebad33e3ae38c2a2f1cf879b84901c4f985a9561ed5438ecb891",
+            "4c67db6bf45952e86ad82d479fdadd170b7f9bc8186ab49e9c5c6b3fec444a09",
+        ),
+    },
+    CommittedKey {
+        bits: 488,
+        p: "0f5e96c4d44f8ac624adc0e335e718e41dca5f35114496bb6fa8a6d36c00b7",
+        q: "0cd5f670273c14ea90169e3045b61b4a6eba194b5f6ce6c04834719e4cfb79",
+    },
+    CommittedKey {
+        bits: 496,
+        p: "d329192e336604a4f04690e3df70d51eee97e522e5457e54d0113894924f89",
+        q: "c527dcad7e0084524af9a1263d29498b810db1b80617ce9f6de9fc3d7ff8b3",
+    },
+];
+
+/// The committed key of `bits` bits, with `e = 65537`.
+fn committed_key(bits: usize) -> RsaPrivateKey {
+    let key = COMMITTED_KEYS
+        .iter()
+        .find(|key| key.bits == bits)
+        .expect("committed size");
+    let (p, q) = (unhex(key.p), unhex(key.q));
+    let key = RsaPrivateKey::from_primes(&p, &q, &F4).expect("committed primes");
+    assert_eq!(key.public_key().bits(), bits);
+    key
+}
+
+fn unhex(text: &str) -> Vec<u8> {
+    let text = if text.len() % 2 == 1 {
+        format!("0{text}")
+    } else {
+        text.to_string()
+    };
+    (0..text.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&text[i..i + 2], 16).expect("hex"))
+        .collect()
+}
 
 fn oracles_or_skip(test: &str) -> Vec<Oracle> {
     let found = oracles();
@@ -626,6 +705,199 @@ fn pss_cross_verifies_under_every_salt_setting() {
     }
 }
 
+/// PSS at 1025 and 2049 bits, where the signature is one byte longer than
+/// the encoded message: signatures cross-verify under every salt setting,
+/// and one whose extra byte is 01 is refused on both sides.
+#[test]
+fn pss_at_8k_plus_1_bits_matches_the_oracle() {
+    let mut rng = TestRng(18);
+    let hash = Algorithm::Sha256;
+    let digest = digest(hash, b"8k + 1");
+    let params = PssParams::new(hash);
+    let keys = [committed_key(1025), committed_key(2049)];
+    let forged: Vec<Vec<u8>> = keys
+        .iter()
+        .map(|key| {
+            let public = key.public_key();
+            let signature = (0..64)
+                .find_map(|_| {
+                    let signature = key.sign_pss(&params, &digest, &mut rng).expect("sign");
+                    let mut em = public.verify_raw(&signature).expect("raw");
+                    assert_eq!(em[0], 0);
+                    em[0] = 1;
+                    key.sign_raw(&em, &mut rng).ok()
+                })
+                .expect("01 || EM below n");
+            assert_eq!(
+                public.verify_pss(&params, &digest, &signature),
+                Err(Error::InvalidSignature)
+            );
+            signature
+        })
+        .collect();
+    for oracle in oracles_or_skip("pss_at_8k_plus_1_bits_matches_the_oracle") {
+        for (key, forged) in keys.iter().zip(&forged) {
+            let der = rsa_private_key(&parts_of(key));
+            pss_parity(&oracle, &der, hash, hash, &mut rng);
+            let spki = oracle_spki(key.public_key());
+            let options = sign_options(hash, Some(("auto", hash)));
+            assert!(
+                !oracle_verifies(&oracle, &spki, &digest, forged, &options),
+                "{} {}-bit: 01 || EM",
+                oracle.version,
+                key.public_key().bits()
+            );
+        }
+    }
+}
+
+/// With no salt setting, both sides sign PSS with the digest's length, or
+/// the most the key holds when that is less, and each side verifies the
+/// other's default signature.
+#[test]
+fn default_pss_salts_match_the_oracle() {
+    let mut rng = TestRng(19);
+    // At 1025 bits a SHA-512 salt can be 128 - 64 - 2 = 62 bytes at most.
+    let cases = [
+        (committed_key(2049), Algorithm::Sha256, 32),
+        (committed_key(1025), Algorithm::Sha256, 32),
+        (committed_key(1025), Algorithm::Sha512, 62),
+    ];
+    let signed: Vec<Vec<u8>> = cases
+        .iter()
+        .map(|(key, hash, salt)| {
+            let digest = digest(*hash, b"default salt");
+            let params = PssParams::new(*hash);
+            let ours = key.sign_pss(&params, &digest, &mut rng).expect("sign");
+            let exact = params.with_salt_length(SaltLength::Exact(*salt));
+            assert_eq!(key.public_key().verify_pss(&exact, &digest, &ours), Ok(()));
+            ours
+        })
+        .collect();
+    for oracle in oracles_or_skip("default_pss_salts_match_the_oracle") {
+        for ((key, hash, salt), ours) in cases.iter().zip(&signed) {
+            let label = format!(
+                "{} {}-bit {}",
+                oracle.version,
+                key.public_key().bits(),
+                hash.name()
+            );
+            let digest = digest(*hash, b"default salt");
+            let mut defaults = sign_options(*hash, None);
+            defaults.extend(["-pkeyopt".to_string(), "rsa_padding_mode:pss".to_string()]);
+            let path = scratch("default.der", &rsa_private_key(&parts_of(key)));
+            let theirs = oracle_sign(&oracle, &path, &digest, &defaults)
+                .unwrap_or_else(|err| panic!("{label}: {err}"));
+            let exact = PssParams::new(*hash).with_salt_length(SaltLength::Exact(*salt));
+            let public = key.public_key();
+            assert_eq!(
+                public.verify_pss(&exact, &digest, &theirs),
+                Ok(()),
+                "{label}"
+            );
+            assert_eq!(
+                public.verify_pss(&PssParams::new(*hash), &digest, &theirs),
+                Ok(()),
+                "{label}"
+            );
+            let spki = oracle_spki(public);
+            let setting = salt.to_string();
+            for options in [
+                defaults.clone(),
+                sign_options(*hash, Some((&setting, *hash))),
+            ] {
+                assert!(
+                    oracle_verifies(&oracle, &spki, &digest, ours, &options),
+                    "{label}: {options:?}"
+                );
+            }
+        }
+    }
+}
+
+/// A SHA-256 DigestInfo is 51 bytes, so with 3 bytes of framing and the 8
+/// bytes of padding RFC 8017 requires, a 61-byte key is refused on both
+/// sides and a 62-byte key signs the same bytes on both.
+#[test]
+fn pkcs1v15_minimum_padding_matches_the_oracle() {
+    let mut rng = TestRng(20);
+    let hash = Algorithm::Sha256;
+    let digest = digest(hash, b"minimum padding");
+    let (k61, k62) = (committed_key(488), committed_key(496));
+    assert_eq!((k61.public_key().size(), k62.public_key().size()), (61, 62));
+    assert_eq!(
+        k61.sign_pkcs1v15(hash, &digest, &mut rng),
+        Err(Error::DigestTooBigForKey)
+    );
+    let ours = k62.sign_pkcs1v15(hash, &digest, &mut rng).expect("sign");
+    let options = sign_options(hash, None);
+    for oracle in oracles_or_skip("pkcs1v15_minimum_padding_matches_the_oracle") {
+        let path = scratch("k61.der", &rsa_private_key(&parts_of(&k61)));
+        assert!(
+            oracle_sign(&oracle, &path, &digest, &options).is_err(),
+            "{}: 61 bytes",
+            oracle.version
+        );
+        let path = scratch("k62.der", &rsa_private_key(&parts_of(&k62)));
+        let theirs = oracle_sign(&oracle, &path, &digest, &options)
+            .unwrap_or_else(|err| panic!("{}: 62 bytes: {err}", oracle.version));
+        assert_eq!(hex(&ours), hex(&theirs), "{}: 62 bytes", oracle.version);
+    }
+}
+
+/// A signature whose first byte is 00 is still the modulus length: without
+/// that byte, or with a second one, both sides refuse it.
+#[test]
+fn signatures_keep_their_leading_zero_bytes() {
+    let mut rng = TestRng(21);
+    let hash = Algorithm::Sha256;
+    let options = sign_options(hash, None);
+    let cases: Vec<(RsaPrivateKey, Vec<u8>, Vec<u8>)> = [496, 2049]
+        .into_iter()
+        .map(|bits| {
+            let key = committed_key(bits);
+            let (digest, signature) = (0..4096u32)
+                .find_map(|i| {
+                    let digest = digest(hash, &i.to_be_bytes());
+                    let signature = key.sign_pkcs1v15(hash, &digest, &mut rng).expect("sign");
+                    (signature[0] == 0).then_some((digest, signature))
+                })
+                .expect("a signature with a leading zero byte");
+            (key, digest, signature)
+        })
+        .collect();
+    for (key, digest, signature) in &cases {
+        let public = key.public_key();
+        assert_eq!(public.verify_pkcs1v15(hash, digest, signature), Ok(()));
+        for wrong in [signature[1..].to_vec(), [&[0][..], signature].concat()] {
+            assert_eq!(
+                public.verify_pkcs1v15(hash, digest, &wrong),
+                Err(Error::SignatureLength)
+            );
+            assert_eq!(public.verify_raw(&wrong), Err(Error::SignatureLength));
+        }
+    }
+    for oracle in oracles_or_skip("signatures_keep_their_leading_zero_bytes") {
+        for (key, digest, signature) in &cases {
+            let spki = oracle_spki(key.public_key());
+            let label = format!("{} {}-bit", oracle.version, key.public_key().bits());
+            assert!(
+                oracle_verifies(&oracle, &spki, digest, signature, &options),
+                "{label}: as signed"
+            );
+            for (name, wrong) in [
+                ("leading zero dropped", signature[1..].to_vec()),
+                ("zero byte added", [&[0][..], signature].concat()),
+            ] {
+                assert!(
+                    !oracle_verifies(&oracle, &spki, digest, &wrong, &options),
+                    "{label}: {name}"
+                );
+            }
+        }
+    }
+}
+
 /// `00 01 FF.. 00 DigestInfo` variants, each signed with the raw private
 /// operation, and whether the oracle accepts it must match.
 #[test]
@@ -908,26 +1180,7 @@ fn private_key_checks_match_rsa_check() {
     ];
     for oracle in oracles_or_skip("private_key_checks_match_rsa_check") {
         for (name, parts) in &cases {
-            let der = scratch("check.der", &rsa_private_key(parts));
-            let report = oracle
-                .command()
-                .args([
-                    "rsa",
-                    "-check",
-                    "-noout",
-                    "-inform",
-                    "DER",
-                    "-in",
-                    path_str(&der),
-                ])
-                .stdin(Stdio::null())
-                .output()
-                .expect("oracle runs");
-            let report = format!(
-                "{}{}",
-                String::from_utf8_lossy(&report.stdout),
-                String::from_utf8_lossy(&report.stderr)
-            );
+            let report = rsa_check(&oracle, parts);
             let oracle_ok = report.contains("RSA key ok");
             let ours = from_parts(parts).and_then(|key| key.check(&mut rng));
             match ours {
@@ -948,6 +1201,99 @@ fn private_key_checks_match_rsa_check() {
             }
         }
     }
+}
+
+/// A private exponent at least `n`, every other part consistent with it.
+/// OpenSSL accepts one with no more bits than `n` and does not load one with
+/// more; this crate refuses both, so that `RsaPrivateKey::d` has the
+/// modulus length. The first is a recorded difference.
+#[test]
+fn private_exponents_at_least_n_match_the_recorded_difference() {
+    let key = committed_key(1025);
+    let parts = parts_of(&key);
+    let [n, _, d, p, q, ..] = &parts;
+    // Below 2048 bits d is reduced modulo phi, so adding phi keeps every
+    // congruence.
+    let phi = sub(&num_add(n, 1), &add(p, q));
+    let same_length = add(d, &phi);
+    let longer = add(&same_length, &phi);
+    let bits = |x: &[u8]| {
+        let x = trim(x);
+        8 * x.len() - x[0].leading_zeros() as usize
+    };
+    assert_eq!((bits(&same_length), bits(&longer)), (bits(n), bits(n) + 1));
+    // Of equal bit lengths, so the bytes compare as the values do.
+    assert!(trim(&same_length) >= trim(n), "d + phi >= n");
+    let cases = [
+        ("same length as n", same_length, true),
+        ("longer than n", longer, false),
+    ];
+    for (name, d, _) in &cases {
+        let mut changed = parts.clone();
+        changed[2].clone_from(d);
+        assert_eq!(
+            from_parts(&changed).err(),
+            Some(Error::InvalidPrivateKey(KeyProblem::DNotBelowN)),
+            "{name}"
+        );
+    }
+    for oracle in oracles_or_skip("private_exponents_at_least_n_match_the_recorded_difference") {
+        for (name, d, loads) in &cases {
+            let mut changed = parts.clone();
+            changed[2].clone_from(d);
+            let report = rsa_check(&oracle, &changed);
+            assert_eq!(
+                report.contains("RSA key ok"),
+                *loads,
+                "{} {name}: {report}",
+                oracle.version
+            );
+            assert_eq!(
+                report.contains("Could not"),
+                !loads,
+                "{} {name}: {report}",
+                oracle.version
+            );
+        }
+    }
+}
+
+/// What `openssl rsa -check` prints for the key with `parts`.
+fn rsa_check(oracle: &Oracle, parts: &Parts) -> String {
+    let der = scratch("check.der", &rsa_private_key(parts));
+    let report = oracle
+        .command()
+        .args([
+            "rsa",
+            "-check",
+            "-noout",
+            "-inform",
+            "DER",
+            "-in",
+            path_str(&der),
+        ])
+        .stdin(Stdio::null())
+        .output()
+        .expect("oracle runs");
+    format!(
+        "{}{}",
+        String::from_utf8_lossy(&report.stdout),
+        String::from_utf8_lossy(&report.stderr)
+    )
+}
+
+/// `a - b` for big-endian values with `a >= b`.
+fn sub(a: &[u8], b: &[u8]) -> Vec<u8> {
+    let pad = |x: &[u8]| [vec![0u8; a.len().max(b.len()) - x.len()], x.to_vec()].concat();
+    let (a, b) = (pad(a), pad(b));
+    let mut out = vec![0u8; a.len()];
+    let mut borrow = 0i16;
+    for i in (0..a.len()).rev() {
+        let diff = i16::from(a[i]) - i16::from(b[i]) - borrow;
+        out[i] = diff.rem_euclid(256) as u8;
+        borrow = i16::from(diff < 0);
+    }
+    trim(&out).to_vec()
 }
 
 /// `p^-1 mod q`, the qInv of the key with its primes in the other order,
