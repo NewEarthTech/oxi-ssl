@@ -1,0 +1,6 @@
+$ openssl genpkey -algorithm ML-DSA-44 -pkeyopt hexseed:zz
+exit: 1
+--- stdout
+--- stderr
+genpkey: Error setting hexseed:zz parameter:
+<thread>:error:07800066:common libcrypto routines:hexstr2buf_sep:illegal hex digit:crypto/o_str.c:232:

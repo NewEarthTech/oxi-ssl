@@ -1,0 +1,6 @@
+$ openssl pkeyutl -decap -pubin -inkey keys/ML-KEM-768/pub.pem -in keys/ML-KEM-768/ct.bin -secret .tmp/ss
+exit: 1
+--- stdout
+--- stderr
+pkeyutl: Error initializing context
+<thread>:error:1C800080:Provider routines:ml_kem_decapsulate_init:missing key:providers/implementations/kem/ml_kem_kem.c:129:

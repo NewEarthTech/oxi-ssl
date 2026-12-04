@@ -3,6 +3,11 @@
 //! [`EntropySource`] supplies raw entropy. A DRBG seeded from it implements
 //! [`Rng`], which key generation and randomized signing take (ADR 0004, ADR 0006).
 //! no_std users supply their own [`EntropySource`].
+//!
+//! The DRBG is [`CtrDrbg`]: CTR_DRBG from NIST SP 800-90A Rev. 1 with AES-256
+//! and the derivation function, OpenSSL's default. With the `std` feature,
+//! [`SystemRng`] reads the operating system's generator through `getrandom` on
+//! every request (ADR 0007); it can also seed a [`CtrDrbg`].
 
 #![cfg_attr(not(feature = "std"), no_std)]
 #![forbid(unsafe_code)]
@@ -10,18 +15,30 @@
 
 extern crate alloc;
 
+mod ctr_drbg;
+#[cfg(feature = "std")]
+mod os;
+
+pub use ctr_drbg::CtrDrbg;
+#[cfg(feature = "std")]
+pub use os::SystemRng;
+
 /// An error from an entropy source or a random generator.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Error {
     /// The entropy source could not supply bytes.
     EntropyUnavailable,
+    /// An entropy input, nonce, personalization string, or additional input
+    /// is shorter or longer than the DRBG accepts.
+    InvalidInputLength,
 }
 
 impl core::fmt::Display for Error {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             Self::EntropyUnavailable => f.write_str("entropy source unavailable"),
+            Self::InvalidInputLength => f.write_str("DRBG input length out of range"),
         }
     }
 }

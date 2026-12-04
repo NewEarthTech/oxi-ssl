@@ -1,0 +1,4 @@
+$ openssl dgst -shake256 inputs/abc.txt
+exit: 1
+--- stdout
+--- stderr

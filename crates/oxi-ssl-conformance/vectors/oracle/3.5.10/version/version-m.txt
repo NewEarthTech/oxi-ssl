@@ -1,0 +1,1 @@
+MODULESDIR: "/home/linuxbrew/.linuxbrew/Cellar/openssl@3/3.5.10/lib/ossl-modules"

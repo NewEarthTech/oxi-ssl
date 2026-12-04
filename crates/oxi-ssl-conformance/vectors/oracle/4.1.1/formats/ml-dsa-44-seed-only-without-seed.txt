@@ -1,0 +1,6 @@
+$ openssl pkey -provparam ml-dsa.output_formats=seed-only -in keys/ML-DSA-44/priv-priv-only.pem -outform DER -out .tmp/x.der
+exit: 1
+--- stdout
+--- stderr
+<thread>:error:1C8000F5:Provider routines:ossl_ml_dsa_i2d_prvkey:ml dsa no format:providers/implementations/encode_decode/ml_dsa_codecs.c:333:no matching enabled ML-DSA-44 private key output formats
+<thread>:error:1C88000D:Provider routines:key_to_p8info:ASN1 lib:providers/implementations/encode_decode/encode_key2any.c:109:

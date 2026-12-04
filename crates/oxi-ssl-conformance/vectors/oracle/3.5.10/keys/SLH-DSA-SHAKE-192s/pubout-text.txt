@@ -1,0 +1,10 @@
+-----BEGIN PUBLIC KEY-----
+MEAwCwYJYIZIAWUDBAMcAzEAMDEyMzQ1Njc4OTo7PD0+P0BBQkNERUZH6yR/lV2O
+yiSlhgU2xWssTR6NjoNesn0t
+-----END PUBLIC KEY-----
+SLH-DSA-SHAKE-192s Public-Key:
+pub:
+    30:31:32:33:34:35:36:37:38:39:3a:3b:3c:3d:3e:
+    3f:40:41:42:43:44:45:46:47:eb:24:7f:95:5d:8e:
+    ca:24:a5:86:05:36:c5:6b:2c:4d:1e:8d:8e:83:5e:
+    b2:7d:2d

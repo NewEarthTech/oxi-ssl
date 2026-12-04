@@ -34,6 +34,19 @@ jobs:
       - run: rustup toolchain install ${{ matrix.rust }} --profile minimal && rustup default ${{ matrix.rust }}
       - run: cargo test --workspace
 
+  differential:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: install OpenSSL 4 and 3 as oracles
+        run: |
+          eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+          brew install openssl@4 openssl@3
+          oracles="$(brew --prefix openssl@4)/bin/openssl:$(brew --prefix openssl@3)/bin/openssl"
+          for oracle in ${oracles//:/ }; do "$oracle" version; done
+          echo "OXI_SSL_ORACLES=$oracles" >> "$GITHUB_ENV"
+      - run: cargo test -p oxi-ssl-conformance
+
   no-std:
     runs-on: ubuntu-latest
     steps:
