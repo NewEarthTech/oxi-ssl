@@ -1,0 +1,6 @@
+Provided:
+ Key Managers:
+  Name: OpenSSL X25519 implementation
+    Type: Provider Algorithm
+    IDs: { 1.3.101.110, X25519 } @ default
+[..]

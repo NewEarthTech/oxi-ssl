@@ -11,7 +11,7 @@ cargo build --release -p oxi-ssl-cli
 rust-anything app replay . --build "$PWD/target/release/oxi-ssl"
 ```
 
-Every case must pass. The report lands in `rust/app-cases/replay-report.md`, which git ignores. A plain `cargo test` cannot replay without rust-anything installed, so there is no replay test; the differential tests in `crates/oxi-ssl-conformance/tests/cli_dgst.rs` and `cli_rand.rs` run under `cargo test`.
+Every case must pass. The report lands in `rust/app-cases/replay-report.md`, which git ignores. A plain `cargo test` cannot replay without rust-anything installed, so there is no replay test; the differential tests in `crates/oxi-ssl-conformance/tests/cli_dgst.rs`, `cli_rand.rs`, and `cli_keys.rs` run under `cargo test`.
 
 ## Record
 
@@ -19,17 +19,29 @@ Every case must pass. The report lands in `rust/app-cases/replay-report.md`, whi
 scripts/cli-cases.sh [path to openssl 4.1]
 ```
 
-The script refuses an oracle outside the 4.1 line (ADR 0005), records into an empty folder so nothing else in the repository becomes a case, and replaces every recorded file here, keeping `cases.jsonl`, `pending.jsonl`, this README, and `.gitignore`. It runs the oracle with `OPENSSL_CONF=/dev/null`. To add a case, add a line to `cases.jsonl` and run the script: `{"name": ..., "args": [...], "stdin": ..., "env": {...}, "files": {"name": "contents"}}`, every field but `name` and `args` optional.
+The script refuses an oracle outside the 4.1 line (ADR 0005), records into an empty folder so nothing else in the repository becomes a case, and replaces every recorded file here, keeping `cases.jsonl`, `pending.jsonl`, this README, and `.gitignore`. It runs the oracle with `OPENSSL_CONF=/dev/null`. To add a case, add a line to `cases.jsonl` and run the script: `{"name": ..., "args": [...], "stdin": ..., "env": {...}, "files": {"name": "contents"}}`, every field but `name` and `args` optional. `files` holds text only.
+
+## Key fixtures
+
+The `genpkey`, `pkey`, `pkeyutl`, `dgst -sign`, and `list` key cases read `keys/`, which the script makes with the oracle before it records (`key_fixtures` in `scripts/cli-cases.sh`) and which is snapshotted into `files/keys/` and copied into every case's folder before the case runs. Every file in it comes from a fixed seed or fixed bytes, so recording again makes the same files:
+
+- `<set>.pem`, `.der`, `.pub`, and `.pub.der` for every ML-KEM, ML-DSA, and SLH-DSA parameter set, generated from the seed `00 01 02 ...` of the set's length.
+- `ML-KEM-<n>.ct` and `.ss`: a ciphertext and its shared secret, encapsulated with the randomness `40 41 42 ...`.
+- `<set>.sig` and `<set>.ctx.sig` for every ML-DSA and SLH-DSA set: the deterministic signature of `msg.txt`, without and with the context string `oxi-ssl`.
+- X25519, X448, ED25519, and ED448 keys built from fixed private bytes, the X keys with a `-peer`, and fixed EC keys on P-256 (with a peer), P-384, and P-521, each in the same four files; `ED25519.sig` and `ED448.sig`, their signatures of `msg.txt`; `P-256.sig`, an ECDSA signature of `P-256.digest`.
+- `msg.txt`, `mu.bin` (a 64-byte μ), and two files that hold no key, `truncated.pem` and `garbage.pem`.
 
 ## Normalizers
 
-Two normalizers in `rust-anything.json` turn text into `[..]` on both sides, at record time and at replay:
+Three normalizers in `rust-anything.json` turn text into `[..]` on both sides, at record time and at replay. A replay then compares the normalized text exactly: `[..]` is a placeholder, not a wildcard.
 
 - `stack` removes OpenSSL's error-stack lines (`<thread id>:error:<code>:...`), which carry thread ids and OpenSSL's source paths, and ends every stream with `[..]`. oxi-ssl prints no such lines; parity is the exit code, stdout, and the readable stderr lines.
+- `stack-inner` covers the one place the oracle prints its error stack in the middle of a stream: `pkeyutl` prints it between the line that says why a key did not load and its own `pkeyutl: Error loading key`. The stack and that closing line become `[..]` at the end of the line before, on both sides, so oxi-ssl must still print both lines.
 - `rand` replaces each line of `rand` output: lowercase hex of 2, 8, 32, 66, or 2048 digits, and base64 lines of 64 symbols or a padded short line of 4, 8, or 24 symbols. A line of another length does not match and fails the case, but within that set the corpus does not check which length belongs to which count. `crates/oxi-ssl-conformance/tests/cli_rand.rs` checks the exact shape of every count against the oracle.
 
 ## Left out
 
 - `version` prints oxi-ssl's own name and version on purpose, so it has no recorded case; unit tests in `crates/oxi-ssl-cli/src/commands/version.rs` cover it.
 - Raw `rand` output and any case whose binary output changes between runs cannot be recorded; `cli_rand.rs` compares their lengths.
-- `pending.jsonl` holds 24 command lines the oracle answers with output oxi-ssl cannot give yet, each with the reason: the full `help`, `-help`, `dgst -list`, and `list` tables, which name commands, options, and algorithms oxi-ssl does not implement (its own tables list only what it has, in the oracle's layout); MD5 and CMAC; the provider options; and `dgst -sign`. Move a line into `cases.jsonl` and rerun the script when the unit that implements it lands.
+- Random keys, hedged signatures, and encapsulations with fresh randomness cannot be recorded; `crates/oxi-ssl-conformance/tests/cli_keys.rs` passes them between oxi-ssl and each oracle in both directions.
+- `pending.jsonl` holds 57 command lines the oracle answers with output oxi-ssl cannot give yet, each with the reason: the full `help`, `-help`, `dgst -list`, and `list` tables, which name commands, options, and algorithms oxi-ssl does not implement (its own tables list only what it has, in the oracle's layout); MD5 and CMAC; the provider options; encrypted keys and RSA (M3b part 2); DHKEM; ECDSA over raw input, which needs the hash crate; the EC encoding options; and the few places oxi-ssl refuses what the oracle accepts. Move a line into `cases.jsonl` and rerun the script when the unit that implements it lands.

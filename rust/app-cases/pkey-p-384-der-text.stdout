@@ -1,0 +1,22 @@
+-----BEGIN PRIVATE KEY-----
+[..]
+[..]
+[..]
+LbjOrYTG6P0MFxrgqHRKcwSW8/9qtGNXs1prm+UOxPttkpculGtldho=
+-----END PRIVATE KEY-----
+Private-Key: (384 bit field, 192 bit security level)
+priv:
+    5b:69:f3:77:ea:3a:09:5b:52:58:e3:9b:87:17:82:ea:
+    6a:08:59:05:0a:a3:49:95:8e:af:17:7f:83:d0:d4:2c:
+    c9:cb:0a:8a:8f:b0:09:ca:74:72:5c:61:b7:9f:c9:d4
+pub:
+    04:32:1d:61:1c:1a:94:c3:ec:32:c7:d3:93:61:f3:5b:
+    86:2f:68:f5:f6:a0:60:e9:bb:c1:cf:b8:64:39:cb:3a:
+    71:1c:52:b0:63:53:0d:b7:4f:8f:de:e8:87:1f:04:d2:
+    a5:aa:f9:f1:28:75:0e:4f:2d:b8:ce:ad:84:c6:e8:fd:
+    0c:17:1a:e0:a8:74:4a:73:04:96:f3:ff:6a:b4:63:57:
+    b3:5a:6b:9b:e5:0e:c4:fb:6d:92:97:2e:94:6b:65:76:
+    1a
+ASN1 OID: secp384r1
+NIST CURVE: P-384
+[..]

@@ -1,0 +1,15 @@
+Key is valid
+-----BEGIN PUBLIC KEY-----
+[..]
+ORcTf6LEas9SzXKpIPoGN+rndIvswA/vdDIZc5tU6C8nJE4TnBB8ZXlMng==
+-----END PUBLIC KEY-----
+Public-Key: (256 bit field, 128 bit security level)
+pub:
+    04:a5:27:1b:d1:f4:3e:ef:98:9b:28:e0:2c:51:0f:72:
+    59:c2:33:84:79:0f:39:17:13:7f:a2:c4:6a:cf:52:cd:
+    72:a9:20:fa:06:37:ea:e7:74:8b:ec:c0:0f:ef:74:32:
+    19:73:9b:54:e8:2f:27:24:4e:13:9c:10:7c:65:79:4c:
+    9e
+ASN1 OID: prime256v1
+NIST CURVE: P-256
+[..]

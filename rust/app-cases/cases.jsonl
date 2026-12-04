@@ -297,3 +297,528 @@
 {"name": "help-of-help", "args": ["help", "help"]}
 {"name": "unknown-command", "args": ["bogus"]}
 {"name": "command-names-are-case-sensitive", "args": ["DGST", "-sha256"], "stdin": "abc"}
+{"name": "dgst-sign", "args": ["dgst", "-sha256", "-sign", "key.pem"]}
+{"name": "genpkey-ml-kem-512-text", "args": ["genpkey", "-algorithm", "ML-KEM-512", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f", "-text"]}
+{"name": "genpkey-ml-kem-512-der", "args": ["genpkey", "-algorithm", "ML-KEM-512", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f", "-outform", "DER", "-out", "key.der", "-outpubkey", "pub.pem"]}
+{"name": "genpkey-alias-2-16-840-1-101-3-4-4-1", "args": ["genpkey", "-algorithm", "2.16.840.1.101.3.4.4.1", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f", "-outpubkey", "pub.pem", "-out", "key.pem"]}
+{"name": "genpkey-alias-id-alg-ml-kem-512", "args": ["genpkey", "-algorithm", "id-alg-ml-kem-512", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f", "-outpubkey", "pub.pem", "-out", "key.pem"]}
+{"name": "genpkey-alias-mlkem512", "args": ["genpkey", "-algorithm", "MLKEM512", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f", "-outpubkey", "pub.pem", "-out", "key.pem"]}
+{"name": "genpkey-ml-kem-768-text", "args": ["genpkey", "-algorithm", "ML-KEM-768", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f", "-text"]}
+{"name": "genpkey-ml-kem-768-der", "args": ["genpkey", "-algorithm", "ML-KEM-768", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f", "-outform", "DER", "-out", "key.der", "-outpubkey", "pub.pem"]}
+{"name": "genpkey-alias-2-16-840-1-101-3-4-4-2", "args": ["genpkey", "-algorithm", "2.16.840.1.101.3.4.4.2", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f", "-outpubkey", "pub.pem", "-out", "key.pem"]}
+{"name": "genpkey-alias-id-alg-ml-kem-768", "args": ["genpkey", "-algorithm", "id-alg-ml-kem-768", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f", "-outpubkey", "pub.pem", "-out", "key.pem"]}
+{"name": "genpkey-alias-mlkem768", "args": ["genpkey", "-algorithm", "MLKEM768", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f", "-outpubkey", "pub.pem", "-out", "key.pem"]}
+{"name": "genpkey-ml-kem-1024-text", "args": ["genpkey", "-algorithm", "ML-KEM-1024", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f", "-text"]}
+{"name": "genpkey-ml-kem-1024-der", "args": ["genpkey", "-algorithm", "ML-KEM-1024", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f", "-outform", "DER", "-out", "key.der", "-outpubkey", "pub.pem"]}
+{"name": "genpkey-alias-2-16-840-1-101-3-4-4-3", "args": ["genpkey", "-algorithm", "2.16.840.1.101.3.4.4.3", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f", "-outpubkey", "pub.pem", "-out", "key.pem"]}
+{"name": "genpkey-alias-id-alg-ml-kem-1024", "args": ["genpkey", "-algorithm", "id-alg-ml-kem-1024", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f", "-outpubkey", "pub.pem", "-out", "key.pem"]}
+{"name": "genpkey-alias-mlkem1024", "args": ["genpkey", "-algorithm", "MLKEM1024", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f", "-outpubkey", "pub.pem", "-out", "key.pem"]}
+{"name": "genpkey-ml-dsa-44-text", "args": ["genpkey", "-algorithm", "ML-DSA-44", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "-text"]}
+{"name": "genpkey-ml-dsa-44-der", "args": ["genpkey", "-algorithm", "ML-DSA-44", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "-outform", "DER", "-out", "key.der", "-outpubkey", "pub.pem"]}
+{"name": "genpkey-alias-2-16-840-1-101-3-4-3-17", "args": ["genpkey", "-algorithm", "2.16.840.1.101.3.4.3.17", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "-outpubkey", "pub.pem", "-out", "key.pem"]}
+{"name": "genpkey-alias-id-ml-dsa-44", "args": ["genpkey", "-algorithm", "id-ml-dsa-44", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "-outpubkey", "pub.pem", "-out", "key.pem"]}
+{"name": "genpkey-alias-mldsa44", "args": ["genpkey", "-algorithm", "MLDSA44", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "-outpubkey", "pub.pem", "-out", "key.pem"]}
+{"name": "genpkey-ml-dsa-65-text", "args": ["genpkey", "-algorithm", "ML-DSA-65", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "-text"]}
+{"name": "genpkey-ml-dsa-65-der", "args": ["genpkey", "-algorithm", "ML-DSA-65", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "-outform", "DER", "-out", "key.der", "-outpubkey", "pub.pem"]}
+{"name": "genpkey-alias-2-16-840-1-101-3-4-3-18", "args": ["genpkey", "-algorithm", "2.16.840.1.101.3.4.3.18", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "-outpubkey", "pub.pem", "-out", "key.pem"]}
+{"name": "genpkey-alias-id-ml-dsa-65", "args": ["genpkey", "-algorithm", "id-ml-dsa-65", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "-outpubkey", "pub.pem", "-out", "key.pem"]}
+{"name": "genpkey-alias-mldsa65", "args": ["genpkey", "-algorithm", "MLDSA65", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "-outpubkey", "pub.pem", "-out", "key.pem"]}
+{"name": "genpkey-ml-dsa-87-text", "args": ["genpkey", "-algorithm", "ML-DSA-87", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "-text"]}
+{"name": "genpkey-ml-dsa-87-der", "args": ["genpkey", "-algorithm", "ML-DSA-87", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "-outform", "DER", "-out", "key.der", "-outpubkey", "pub.pem"]}
+{"name": "genpkey-alias-2-16-840-1-101-3-4-3-19", "args": ["genpkey", "-algorithm", "2.16.840.1.101.3.4.3.19", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "-outpubkey", "pub.pem", "-out", "key.pem"]}
+{"name": "genpkey-alias-id-ml-dsa-87", "args": ["genpkey", "-algorithm", "id-ml-dsa-87", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "-outpubkey", "pub.pem", "-out", "key.pem"]}
+{"name": "genpkey-alias-mldsa87", "args": ["genpkey", "-algorithm", "MLDSA87", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "-outpubkey", "pub.pem", "-out", "key.pem"]}
+{"name": "genpkey-slh-dsa-sha2-128s-text", "args": ["genpkey", "-algorithm", "SLH-DSA-SHA2-128s", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f", "-text"]}
+{"name": "genpkey-slh-dsa-sha2-128s-der", "args": ["genpkey", "-algorithm", "SLH-DSA-SHA2-128s", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f", "-outform", "DER", "-out", "key.der", "-outpubkey", "pub.pem"]}
+{"name": "genpkey-alias-2-16-840-1-101-3-4-3-20", "args": ["genpkey", "-algorithm", "2.16.840.1.101.3.4.3.20", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f", "-outpubkey", "pub.pem", "-out", "key.pem"]}
+{"name": "genpkey-alias-id-slh-dsa-sha2-128s", "args": ["genpkey", "-algorithm", "id-slh-dsa-sha2-128s", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f", "-outpubkey", "pub.pem", "-out", "key.pem"]}
+{"name": "genpkey-slh-dsa-sha2-128f-text", "args": ["genpkey", "-algorithm", "SLH-DSA-SHA2-128f", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f", "-text"]}
+{"name": "genpkey-slh-dsa-sha2-128f-der", "args": ["genpkey", "-algorithm", "SLH-DSA-SHA2-128f", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f", "-outform", "DER", "-out", "key.der", "-outpubkey", "pub.pem"]}
+{"name": "genpkey-alias-2-16-840-1-101-3-4-3-21", "args": ["genpkey", "-algorithm", "2.16.840.1.101.3.4.3.21", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f", "-outpubkey", "pub.pem", "-out", "key.pem"]}
+{"name": "genpkey-alias-id-slh-dsa-sha2-128f", "args": ["genpkey", "-algorithm", "id-slh-dsa-sha2-128f", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f", "-outpubkey", "pub.pem", "-out", "key.pem"]}
+{"name": "genpkey-slh-dsa-sha2-192s-text", "args": ["genpkey", "-algorithm", "SLH-DSA-SHA2-192s", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f4041424344454647", "-text"]}
+{"name": "genpkey-slh-dsa-sha2-192s-der", "args": ["genpkey", "-algorithm", "SLH-DSA-SHA2-192s", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f4041424344454647", "-outform", "DER", "-out", "key.der", "-outpubkey", "pub.pem"]}
+{"name": "genpkey-alias-2-16-840-1-101-3-4-3-22", "args": ["genpkey", "-algorithm", "2.16.840.1.101.3.4.3.22", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f4041424344454647", "-outpubkey", "pub.pem", "-out", "key.pem"]}
+{"name": "genpkey-alias-id-slh-dsa-sha2-192s", "args": ["genpkey", "-algorithm", "id-slh-dsa-sha2-192s", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f4041424344454647", "-outpubkey", "pub.pem", "-out", "key.pem"]}
+{"name": "genpkey-slh-dsa-sha2-192f-text", "args": ["genpkey", "-algorithm", "SLH-DSA-SHA2-192f", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f4041424344454647", "-text"]}
+{"name": "genpkey-slh-dsa-sha2-192f-der", "args": ["genpkey", "-algorithm", "SLH-DSA-SHA2-192f", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f4041424344454647", "-outform", "DER", "-out", "key.der", "-outpubkey", "pub.pem"]}
+{"name": "genpkey-alias-2-16-840-1-101-3-4-3-23", "args": ["genpkey", "-algorithm", "2.16.840.1.101.3.4.3.23", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f4041424344454647", "-outpubkey", "pub.pem", "-out", "key.pem"]}
+{"name": "genpkey-alias-id-slh-dsa-sha2-192f", "args": ["genpkey", "-algorithm", "id-slh-dsa-sha2-192f", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f4041424344454647", "-outpubkey", "pub.pem", "-out", "key.pem"]}
+{"name": "genpkey-slh-dsa-sha2-256s-text", "args": ["genpkey", "-algorithm", "SLH-DSA-SHA2-256s", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f", "-text"]}
+{"name": "genpkey-slh-dsa-sha2-256s-der", "args": ["genpkey", "-algorithm", "SLH-DSA-SHA2-256s", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f", "-outform", "DER", "-out", "key.der", "-outpubkey", "pub.pem"]}
+{"name": "genpkey-alias-2-16-840-1-101-3-4-3-24", "args": ["genpkey", "-algorithm", "2.16.840.1.101.3.4.3.24", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f", "-outpubkey", "pub.pem", "-out", "key.pem"]}
+{"name": "genpkey-alias-id-slh-dsa-sha2-256s", "args": ["genpkey", "-algorithm", "id-slh-dsa-sha2-256s", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f", "-outpubkey", "pub.pem", "-out", "key.pem"]}
+{"name": "genpkey-slh-dsa-sha2-256f-text", "args": ["genpkey", "-algorithm", "SLH-DSA-SHA2-256f", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f", "-text"]}
+{"name": "genpkey-slh-dsa-sha2-256f-der", "args": ["genpkey", "-algorithm", "SLH-DSA-SHA2-256f", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f", "-outform", "DER", "-out", "key.der", "-outpubkey", "pub.pem"]}
+{"name": "genpkey-alias-2-16-840-1-101-3-4-3-25", "args": ["genpkey", "-algorithm", "2.16.840.1.101.3.4.3.25", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f", "-outpubkey", "pub.pem", "-out", "key.pem"]}
+{"name": "genpkey-alias-id-slh-dsa-sha2-256f", "args": ["genpkey", "-algorithm", "id-slh-dsa-sha2-256f", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f", "-outpubkey", "pub.pem", "-out", "key.pem"]}
+{"name": "genpkey-slh-dsa-shake-128s-text", "args": ["genpkey", "-algorithm", "SLH-DSA-SHAKE-128s", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f", "-text"]}
+{"name": "genpkey-slh-dsa-shake-128s-der", "args": ["genpkey", "-algorithm", "SLH-DSA-SHAKE-128s", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f", "-outform", "DER", "-out", "key.der", "-outpubkey", "pub.pem"]}
+{"name": "genpkey-alias-2-16-840-1-101-3-4-3-26", "args": ["genpkey", "-algorithm", "2.16.840.1.101.3.4.3.26", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f", "-outpubkey", "pub.pem", "-out", "key.pem"]}
+{"name": "genpkey-alias-id-slh-dsa-shake-128s", "args": ["genpkey", "-algorithm", "id-slh-dsa-shake-128s", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f", "-outpubkey", "pub.pem", "-out", "key.pem"]}
+{"name": "genpkey-slh-dsa-shake-128f-text", "args": ["genpkey", "-algorithm", "SLH-DSA-SHAKE-128f", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f", "-text"]}
+{"name": "genpkey-slh-dsa-shake-128f-der", "args": ["genpkey", "-algorithm", "SLH-DSA-SHAKE-128f", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f", "-outform", "DER", "-out", "key.der", "-outpubkey", "pub.pem"]}
+{"name": "genpkey-alias-2-16-840-1-101-3-4-3-27", "args": ["genpkey", "-algorithm", "2.16.840.1.101.3.4.3.27", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f", "-outpubkey", "pub.pem", "-out", "key.pem"]}
+{"name": "genpkey-alias-id-slh-dsa-shake-128f", "args": ["genpkey", "-algorithm", "id-slh-dsa-shake-128f", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f", "-outpubkey", "pub.pem", "-out", "key.pem"]}
+{"name": "genpkey-slh-dsa-shake-192s-text", "args": ["genpkey", "-algorithm", "SLH-DSA-SHAKE-192s", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f4041424344454647", "-text"]}
+{"name": "genpkey-slh-dsa-shake-192s-der", "args": ["genpkey", "-algorithm", "SLH-DSA-SHAKE-192s", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f4041424344454647", "-outform", "DER", "-out", "key.der", "-outpubkey", "pub.pem"]}
+{"name": "genpkey-alias-2-16-840-1-101-3-4-3-28", "args": ["genpkey", "-algorithm", "2.16.840.1.101.3.4.3.28", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f4041424344454647", "-outpubkey", "pub.pem", "-out", "key.pem"]}
+{"name": "genpkey-alias-id-slh-dsa-shake-192s", "args": ["genpkey", "-algorithm", "id-slh-dsa-shake-192s", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f4041424344454647", "-outpubkey", "pub.pem", "-out", "key.pem"]}
+{"name": "genpkey-slh-dsa-shake-192f-text", "args": ["genpkey", "-algorithm", "SLH-DSA-SHAKE-192f", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f4041424344454647", "-text"]}
+{"name": "genpkey-slh-dsa-shake-192f-der", "args": ["genpkey", "-algorithm", "SLH-DSA-SHAKE-192f", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f4041424344454647", "-outform", "DER", "-out", "key.der", "-outpubkey", "pub.pem"]}
+{"name": "genpkey-alias-2-16-840-1-101-3-4-3-29", "args": ["genpkey", "-algorithm", "2.16.840.1.101.3.4.3.29", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f4041424344454647", "-outpubkey", "pub.pem", "-out", "key.pem"]}
+{"name": "genpkey-alias-id-slh-dsa-shake-192f", "args": ["genpkey", "-algorithm", "id-slh-dsa-shake-192f", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f4041424344454647", "-outpubkey", "pub.pem", "-out", "key.pem"]}
+{"name": "genpkey-slh-dsa-shake-256s-text", "args": ["genpkey", "-algorithm", "SLH-DSA-SHAKE-256s", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f", "-text"]}
+{"name": "genpkey-slh-dsa-shake-256s-der", "args": ["genpkey", "-algorithm", "SLH-DSA-SHAKE-256s", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f", "-outform", "DER", "-out", "key.der", "-outpubkey", "pub.pem"]}
+{"name": "genpkey-alias-2-16-840-1-101-3-4-3-30", "args": ["genpkey", "-algorithm", "2.16.840.1.101.3.4.3.30", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f", "-outpubkey", "pub.pem", "-out", "key.pem"]}
+{"name": "genpkey-alias-id-slh-dsa-shake-256s", "args": ["genpkey", "-algorithm", "id-slh-dsa-shake-256s", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f", "-outpubkey", "pub.pem", "-out", "key.pem"]}
+{"name": "genpkey-slh-dsa-shake-256f-text", "args": ["genpkey", "-algorithm", "SLH-DSA-SHAKE-256f", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f", "-text"]}
+{"name": "genpkey-slh-dsa-shake-256f-der", "args": ["genpkey", "-algorithm", "SLH-DSA-SHAKE-256f", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f", "-outform", "DER", "-out", "key.der", "-outpubkey", "pub.pem"]}
+{"name": "genpkey-alias-2-16-840-1-101-3-4-3-31", "args": ["genpkey", "-algorithm", "2.16.840.1.101.3.4.3.31", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f", "-outpubkey", "pub.pem", "-out", "key.pem"]}
+{"name": "genpkey-alias-id-slh-dsa-shake-256f", "args": ["genpkey", "-algorithm", "id-slh-dsa-shake-256f", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f", "-outpubkey", "pub.pem", "-out", "key.pem"]}
+{"name": "genpkey-lowercase-name", "args": ["genpkey", "-algorithm", "ml-dsa-65", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "-out", "key.pem"]}
+{"name": "genpkey-text-seed", "args": ["genpkey", "-algorithm", "ML-DSA-44", "-pkeyopt", "seed:ssssssssssssssssssssssssssssssss"]}
+{"name": "genpkey-verbose", "args": ["genpkey", "-algorithm", "ML-KEM-512", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f", "-verbose", "-outpubkey", "pub.pem"]}
+{"name": "genpkey-quiet", "args": ["genpkey", "-algorithm", "ML-KEM-512", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f", "-quiet", "-out", "key.pem"]}
+{"name": "genpkey-outform-pem", "args": ["genpkey", "-algorithm", "SLH-DSA-SHA2-128f", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f", "-outform", "PEM"]}
+{"name": "genpkey-ml-kem-seed-only", "args": ["genpkey", "-algorithm", "ML-KEM-768", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f", "-provparam", "ml-kem.output_formats=seed-only", "-outform", "DER", "-out", "key.der"]}
+{"name": "genpkey-ml-dsa-seed-only", "args": ["genpkey", "-algorithm", "ML-DSA-44", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "-encopt", "output_formats:seed-only", "-outform", "DER", "-out", "key.der"]}
+{"name": "genpkey-ml-kem-priv-only", "args": ["genpkey", "-algorithm", "ML-KEM-768", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f", "-provparam", "ml-kem.output_formats=priv-only", "-outform", "DER", "-out", "key.der"]}
+{"name": "genpkey-ml-dsa-priv-only", "args": ["genpkey", "-algorithm", "ML-DSA-44", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "-encopt", "output_formats:priv-only", "-outform", "DER", "-out", "key.der"]}
+{"name": "genpkey-ml-kem-seed-priv", "args": ["genpkey", "-algorithm", "ML-KEM-768", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f", "-provparam", "ml-kem.output_formats=seed-priv", "-outform", "DER", "-out", "key.der"]}
+{"name": "genpkey-ml-dsa-seed-priv", "args": ["genpkey", "-algorithm", "ML-DSA-44", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "-encopt", "output_formats:seed-priv", "-outform", "DER", "-out", "key.der"]}
+{"name": "genpkey-ml-kem-bare-seed", "args": ["genpkey", "-algorithm", "ML-KEM-768", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f", "-provparam", "ml-kem.output_formats=bare-seed", "-outform", "DER", "-out", "key.der"]}
+{"name": "genpkey-ml-dsa-bare-seed", "args": ["genpkey", "-algorithm", "ML-DSA-44", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "-encopt", "output_formats:bare-seed", "-outform", "DER", "-out", "key.der"]}
+{"name": "genpkey-ml-kem-bare-priv", "args": ["genpkey", "-algorithm", "ML-KEM-768", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f", "-provparam", "ml-kem.output_formats=bare-priv", "-outform", "DER", "-out", "key.der"]}
+{"name": "genpkey-ml-dsa-bare-priv", "args": ["genpkey", "-algorithm", "ML-DSA-44", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "-encopt", "output_formats:bare-priv", "-outform", "DER", "-out", "key.der"]}
+{"name": "genpkey-ml-kem-oqskeypair", "args": ["genpkey", "-algorithm", "ML-KEM-768", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f", "-provparam", "ml-kem.output_formats=oqskeypair", "-outform", "DER", "-out", "key.der"]}
+{"name": "genpkey-ml-dsa-oqskeypair", "args": ["genpkey", "-algorithm", "ML-DSA-44", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "-encopt", "output_formats:oqskeypair", "-outform", "DER", "-out", "key.der"]}
+{"name": "genpkey-ml-dsa-no-retained-seed", "args": ["genpkey", "-algorithm", "ML-DSA-44", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "-provparam", "ml-dsa.retain_seed=no", "-text"]}
+{"name": "genpkey-provparam-bad", "args": ["genpkey", "-algorithm", "ML-DSA-44", "-provparam", "ml-dsa.retain_seed"]}
+{"name": "genpkey-encopt-without-value", "args": ["genpkey", "-algorithm", "ML-DSA-44", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "-encopt", "output_formats"]}
+{"name": "genpkey-no-algorithm", "args": ["genpkey"]}
+{"name": "genpkey-unknown-algorithm", "args": ["genpkey", "-algorithm", "ML-KEM-999"]}
+{"name": "genpkey-unknown-pkeyopt", "args": ["genpkey", "-algorithm", "ML-KEM-768", "-pkeyopt", "bogus:1"]}
+{"name": "genpkey-pkeyopt-without-value", "args": ["genpkey", "-algorithm", "ML-KEM-768", "-pkeyopt", "hexseed"]}
+{"name": "genpkey-ml-kem-short-seed", "args": ["genpkey", "-algorithm", "ML-KEM-768", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"]}
+{"name": "genpkey-ml-dsa-long-seed", "args": ["genpkey", "-algorithm", "ML-DSA-65", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20"]}
+{"name": "genpkey-slh-dsa-short-seed", "args": ["genpkey", "-algorithm", "SLH-DSA-SHAKE-128s", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e"]}
+{"name": "genpkey-bad-hex-seed", "args": ["genpkey", "-algorithm", "ML-DSA-44", "-pkeyopt", "hexseed:zz"]}
+{"name": "genpkey-odd-hex-seed", "args": ["genpkey", "-algorithm", "ML-DSA-44", "-pkeyopt", "hexseed:0"]}
+{"name": "genpkey-x25519-seed", "args": ["genpkey", "-algorithm", "X25519", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"]}
+{"name": "genpkey-ec-no-curve", "args": ["genpkey", "-algorithm", "EC"]}
+{"name": "genpkey-ec-unknown-curve", "args": ["genpkey", "-algorithm", "EC", "-pkeyopt", "group:P-255"]}
+{"name": "genpkey-ec-last-curve-wins", "args": ["genpkey", "-algorithm", "EC", "-pkeyopt", "group:P-256", "-pkeyopt", "ec_paramgen_curve:bogus"]}
+{"name": "genpkey-ec-bad-encoding", "args": ["genpkey", "-algorithm", "EC", "-pkeyopt", "group:P-256", "-pkeyopt", "ec_param_enc:bogus"]}
+{"name": "genpkey-ec-bad-point-format", "args": ["genpkey", "-algorithm", "EC", "-pkeyopt", "group:P-384", "-pkeyopt", "point-format:bogus"]}
+{"name": "genpkey-ec-unknown-pkeyopt", "args": ["genpkey", "-algorithm", "EC", "-pkeyopt", "ec_point_format:compressed"]}
+{"name": "genpkey-ed25519-pkeyopt", "args": ["genpkey", "-algorithm", "ED25519", "-pkeyopt", "group:P-256"]}
+{"name": "genpkey-unknown-option", "args": ["genpkey", "-algorithm", "ML-DSA-44", "-bogus"]}
+{"name": "genpkey-two-ciphers", "args": ["genpkey", "-algorithm", "ML-DSA-44", "-bogus", "-other"]}
+{"name": "genpkey-extra-parameter", "args": ["genpkey", "-algorithm", "ML-DSA-44", "extra"]}
+{"name": "genpkey-out-unwritable", "args": ["genpkey", "-algorithm", "ML-DSA-44", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "-out", "missing/key.pem"]}
+{"name": "genpkey-outpubkey-unwritable", "args": ["genpkey", "-algorithm", "ML-DSA-44", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "-outpubkey", "missing/pub.pem"]}
+{"name": "genpkey-unknown-option-and-parameter", "args": ["genpkey", "-algorithm", "ML-DSA-44", "-bogus", "extra"]}
+{"name": "genpkey-slh-dsa-long-seed", "args": ["genpkey", "-algorithm", "SLH-DSA-SHA2-128f", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f60"]}
+{"name": "genpkey-slh-dsa-seed-of-larger-set", "args": ["genpkey", "-algorithm", "SLH-DSA-SHA2-128f", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f"]}
+{"name": "genpkey-ml-dsa-short-seed", "args": ["genpkey", "-algorithm", "ML-DSA-44", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e"]}
+{"name": "genpkey-text-der", "args": ["genpkey", "-algorithm", "ML-DSA-44", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "-text", "-outform", "DER", "-out", "key.der"]}
+{"name": "pkey-ml-kem-512-der-text", "args": ["pkey", "-in", "keys/ML-KEM-512.der", "-inform", "DER", "-text"]}
+{"name": "pkey-ml-kem-512-to-der", "args": ["pkey", "-in", "keys/ML-KEM-512.pem", "-outform", "DER", "-out", "key.der"]}
+{"name": "pkey-ml-kem-512-pubout", "args": ["pkey", "-in", "keys/ML-KEM-512.pem", "-pubout"]}
+{"name": "pkey-ml-kem-512-text-pub", "args": ["pkey", "-in", "keys/ML-KEM-512.pem", "-text_pub", "-noout"]}
+{"name": "pkey-ml-kem-512-check", "args": ["pkey", "-in", "keys/ML-KEM-512.pem", "-check", "-noout"]}
+{"name": "pkey-ml-kem-512-pubin", "args": ["pkey", "-pubin", "-in", "keys/ML-KEM-512.pub.der", "-inform", "DER", "-pubcheck", "-text_pub"]}
+{"name": "pkey-ml-kem-768-der-text", "args": ["pkey", "-in", "keys/ML-KEM-768.der", "-inform", "DER", "-text"]}
+{"name": "pkey-ml-kem-768-to-der", "args": ["pkey", "-in", "keys/ML-KEM-768.pem", "-outform", "DER", "-out", "key.der"]}
+{"name": "pkey-ml-kem-768-pubout", "args": ["pkey", "-in", "keys/ML-KEM-768.pem", "-pubout"]}
+{"name": "pkey-ml-kem-768-text-pub", "args": ["pkey", "-in", "keys/ML-KEM-768.pem", "-text_pub", "-noout"]}
+{"name": "pkey-ml-kem-768-check", "args": ["pkey", "-in", "keys/ML-KEM-768.pem", "-check", "-noout"]}
+{"name": "pkey-ml-kem-768-pubin", "args": ["pkey", "-pubin", "-in", "keys/ML-KEM-768.pub.der", "-inform", "DER", "-pubcheck", "-text_pub"]}
+{"name": "pkey-ml-kem-1024-der-text", "args": ["pkey", "-in", "keys/ML-KEM-1024.der", "-inform", "DER", "-text"]}
+{"name": "pkey-ml-kem-1024-to-der", "args": ["pkey", "-in", "keys/ML-KEM-1024.pem", "-outform", "DER", "-out", "key.der"]}
+{"name": "pkey-ml-kem-1024-pubout", "args": ["pkey", "-in", "keys/ML-KEM-1024.pem", "-pubout"]}
+{"name": "pkey-ml-kem-1024-text-pub", "args": ["pkey", "-in", "keys/ML-KEM-1024.pem", "-text_pub", "-noout"]}
+{"name": "pkey-ml-kem-1024-check", "args": ["pkey", "-in", "keys/ML-KEM-1024.pem", "-check", "-noout"]}
+{"name": "pkey-ml-kem-1024-pubin", "args": ["pkey", "-pubin", "-in", "keys/ML-KEM-1024.pub.der", "-inform", "DER", "-pubcheck", "-text_pub"]}
+{"name": "pkey-ml-dsa-44-der-text", "args": ["pkey", "-in", "keys/ML-DSA-44.der", "-inform", "DER", "-text"]}
+{"name": "pkey-ml-dsa-44-to-der", "args": ["pkey", "-in", "keys/ML-DSA-44.pem", "-outform", "DER", "-out", "key.der"]}
+{"name": "pkey-ml-dsa-44-pubout", "args": ["pkey", "-in", "keys/ML-DSA-44.pem", "-pubout"]}
+{"name": "pkey-ml-dsa-44-text-pub", "args": ["pkey", "-in", "keys/ML-DSA-44.pem", "-text_pub", "-noout"]}
+{"name": "pkey-ml-dsa-44-check", "args": ["pkey", "-in", "keys/ML-DSA-44.pem", "-check", "-noout"]}
+{"name": "pkey-ml-dsa-44-pubin", "args": ["pkey", "-pubin", "-in", "keys/ML-DSA-44.pub.der", "-inform", "DER", "-pubcheck", "-text_pub"]}
+{"name": "pkey-ml-dsa-65-der-text", "args": ["pkey", "-in", "keys/ML-DSA-65.der", "-inform", "DER", "-text"]}
+{"name": "pkey-ml-dsa-65-to-der", "args": ["pkey", "-in", "keys/ML-DSA-65.pem", "-outform", "DER", "-out", "key.der"]}
+{"name": "pkey-ml-dsa-65-pubout", "args": ["pkey", "-in", "keys/ML-DSA-65.pem", "-pubout"]}
+{"name": "pkey-ml-dsa-65-text-pub", "args": ["pkey", "-in", "keys/ML-DSA-65.pem", "-text_pub", "-noout"]}
+{"name": "pkey-ml-dsa-65-check", "args": ["pkey", "-in", "keys/ML-DSA-65.pem", "-check", "-noout"]}
+{"name": "pkey-ml-dsa-65-pubin", "args": ["pkey", "-pubin", "-in", "keys/ML-DSA-65.pub.der", "-inform", "DER", "-pubcheck", "-text_pub"]}
+{"name": "pkey-ml-dsa-87-der-text", "args": ["pkey", "-in", "keys/ML-DSA-87.der", "-inform", "DER", "-text"]}
+{"name": "pkey-ml-dsa-87-to-der", "args": ["pkey", "-in", "keys/ML-DSA-87.pem", "-outform", "DER", "-out", "key.der"]}
+{"name": "pkey-ml-dsa-87-pubout", "args": ["pkey", "-in", "keys/ML-DSA-87.pem", "-pubout"]}
+{"name": "pkey-ml-dsa-87-text-pub", "args": ["pkey", "-in", "keys/ML-DSA-87.pem", "-text_pub", "-noout"]}
+{"name": "pkey-ml-dsa-87-check", "args": ["pkey", "-in", "keys/ML-DSA-87.pem", "-check", "-noout"]}
+{"name": "pkey-ml-dsa-87-pubin", "args": ["pkey", "-pubin", "-in", "keys/ML-DSA-87.pub.der", "-inform", "DER", "-pubcheck", "-text_pub"]}
+{"name": "pkey-slh-dsa-sha2-128s-der-text", "args": ["pkey", "-in", "keys/SLH-DSA-SHA2-128s.der", "-inform", "DER", "-text"]}
+{"name": "pkey-slh-dsa-sha2-128s-to-der", "args": ["pkey", "-in", "keys/SLH-DSA-SHA2-128s.pem", "-outform", "DER", "-out", "key.der"]}
+{"name": "pkey-slh-dsa-sha2-128s-pubout", "args": ["pkey", "-in", "keys/SLH-DSA-SHA2-128s.pem", "-pubout"]}
+{"name": "pkey-slh-dsa-sha2-128s-text-pub", "args": ["pkey", "-in", "keys/SLH-DSA-SHA2-128s.pem", "-text_pub", "-noout"]}
+{"name": "pkey-slh-dsa-sha2-128s-check", "args": ["pkey", "-in", "keys/SLH-DSA-SHA2-128s.pem", "-check", "-noout"]}
+{"name": "pkey-slh-dsa-sha2-128s-pubin", "args": ["pkey", "-pubin", "-in", "keys/SLH-DSA-SHA2-128s.pub.der", "-inform", "DER", "-pubcheck", "-text_pub"]}
+{"name": "pkey-slh-dsa-sha2-128f-der-text", "args": ["pkey", "-in", "keys/SLH-DSA-SHA2-128f.der", "-inform", "DER", "-text"]}
+{"name": "pkey-slh-dsa-sha2-128f-to-der", "args": ["pkey", "-in", "keys/SLH-DSA-SHA2-128f.pem", "-outform", "DER", "-out", "key.der"]}
+{"name": "pkey-slh-dsa-sha2-128f-pubout", "args": ["pkey", "-in", "keys/SLH-DSA-SHA2-128f.pem", "-pubout"]}
+{"name": "pkey-slh-dsa-sha2-128f-text-pub", "args": ["pkey", "-in", "keys/SLH-DSA-SHA2-128f.pem", "-text_pub", "-noout"]}
+{"name": "pkey-slh-dsa-sha2-128f-check", "args": ["pkey", "-in", "keys/SLH-DSA-SHA2-128f.pem", "-check", "-noout"]}
+{"name": "pkey-slh-dsa-sha2-128f-pubin", "args": ["pkey", "-pubin", "-in", "keys/SLH-DSA-SHA2-128f.pub.der", "-inform", "DER", "-pubcheck", "-text_pub"]}
+{"name": "pkey-slh-dsa-sha2-192s-der-text", "args": ["pkey", "-in", "keys/SLH-DSA-SHA2-192s.der", "-inform", "DER", "-text"]}
+{"name": "pkey-slh-dsa-sha2-192s-to-der", "args": ["pkey", "-in", "keys/SLH-DSA-SHA2-192s.pem", "-outform", "DER", "-out", "key.der"]}
+{"name": "pkey-slh-dsa-sha2-192s-pubout", "args": ["pkey", "-in", "keys/SLH-DSA-SHA2-192s.pem", "-pubout"]}
+{"name": "pkey-slh-dsa-sha2-192s-text-pub", "args": ["pkey", "-in", "keys/SLH-DSA-SHA2-192s.pem", "-text_pub", "-noout"]}
+{"name": "pkey-slh-dsa-sha2-192s-check", "args": ["pkey", "-in", "keys/SLH-DSA-SHA2-192s.pem", "-check", "-noout"]}
+{"name": "pkey-slh-dsa-sha2-192s-pubin", "args": ["pkey", "-pubin", "-in", "keys/SLH-DSA-SHA2-192s.pub.der", "-inform", "DER", "-pubcheck", "-text_pub"]}
+{"name": "pkey-slh-dsa-sha2-192f-der-text", "args": ["pkey", "-in", "keys/SLH-DSA-SHA2-192f.der", "-inform", "DER", "-text"]}
+{"name": "pkey-slh-dsa-sha2-192f-to-der", "args": ["pkey", "-in", "keys/SLH-DSA-SHA2-192f.pem", "-outform", "DER", "-out", "key.der"]}
+{"name": "pkey-slh-dsa-sha2-192f-pubout", "args": ["pkey", "-in", "keys/SLH-DSA-SHA2-192f.pem", "-pubout"]}
+{"name": "pkey-slh-dsa-sha2-192f-text-pub", "args": ["pkey", "-in", "keys/SLH-DSA-SHA2-192f.pem", "-text_pub", "-noout"]}
+{"name": "pkey-slh-dsa-sha2-192f-check", "args": ["pkey", "-in", "keys/SLH-DSA-SHA2-192f.pem", "-check", "-noout"]}
+{"name": "pkey-slh-dsa-sha2-192f-pubin", "args": ["pkey", "-pubin", "-in", "keys/SLH-DSA-SHA2-192f.pub.der", "-inform", "DER", "-pubcheck", "-text_pub"]}
+{"name": "pkey-slh-dsa-sha2-256s-der-text", "args": ["pkey", "-in", "keys/SLH-DSA-SHA2-256s.der", "-inform", "DER", "-text"]}
+{"name": "pkey-slh-dsa-sha2-256s-to-der", "args": ["pkey", "-in", "keys/SLH-DSA-SHA2-256s.pem", "-outform", "DER", "-out", "key.der"]}
+{"name": "pkey-slh-dsa-sha2-256s-pubout", "args": ["pkey", "-in", "keys/SLH-DSA-SHA2-256s.pem", "-pubout"]}
+{"name": "pkey-slh-dsa-sha2-256s-text-pub", "args": ["pkey", "-in", "keys/SLH-DSA-SHA2-256s.pem", "-text_pub", "-noout"]}
+{"name": "pkey-slh-dsa-sha2-256s-check", "args": ["pkey", "-in", "keys/SLH-DSA-SHA2-256s.pem", "-check", "-noout"]}
+{"name": "pkey-slh-dsa-sha2-256s-pubin", "args": ["pkey", "-pubin", "-in", "keys/SLH-DSA-SHA2-256s.pub.der", "-inform", "DER", "-pubcheck", "-text_pub"]}
+{"name": "pkey-slh-dsa-sha2-256f-der-text", "args": ["pkey", "-in", "keys/SLH-DSA-SHA2-256f.der", "-inform", "DER", "-text"]}
+{"name": "pkey-slh-dsa-sha2-256f-to-der", "args": ["pkey", "-in", "keys/SLH-DSA-SHA2-256f.pem", "-outform", "DER", "-out", "key.der"]}
+{"name": "pkey-slh-dsa-sha2-256f-pubout", "args": ["pkey", "-in", "keys/SLH-DSA-SHA2-256f.pem", "-pubout"]}
+{"name": "pkey-slh-dsa-sha2-256f-text-pub", "args": ["pkey", "-in", "keys/SLH-DSA-SHA2-256f.pem", "-text_pub", "-noout"]}
+{"name": "pkey-slh-dsa-sha2-256f-check", "args": ["pkey", "-in", "keys/SLH-DSA-SHA2-256f.pem", "-check", "-noout"]}
+{"name": "pkey-slh-dsa-sha2-256f-pubin", "args": ["pkey", "-pubin", "-in", "keys/SLH-DSA-SHA2-256f.pub.der", "-inform", "DER", "-pubcheck", "-text_pub"]}
+{"name": "pkey-slh-dsa-shake-128s-der-text", "args": ["pkey", "-in", "keys/SLH-DSA-SHAKE-128s.der", "-inform", "DER", "-text"]}
+{"name": "pkey-slh-dsa-shake-128s-to-der", "args": ["pkey", "-in", "keys/SLH-DSA-SHAKE-128s.pem", "-outform", "DER", "-out", "key.der"]}
+{"name": "pkey-slh-dsa-shake-128s-pubout", "args": ["pkey", "-in", "keys/SLH-DSA-SHAKE-128s.pem", "-pubout"]}
+{"name": "pkey-slh-dsa-shake-128s-text-pub", "args": ["pkey", "-in", "keys/SLH-DSA-SHAKE-128s.pem", "-text_pub", "-noout"]}
+{"name": "pkey-slh-dsa-shake-128s-check", "args": ["pkey", "-in", "keys/SLH-DSA-SHAKE-128s.pem", "-check", "-noout"]}
+{"name": "pkey-slh-dsa-shake-128s-pubin", "args": ["pkey", "-pubin", "-in", "keys/SLH-DSA-SHAKE-128s.pub.der", "-inform", "DER", "-pubcheck", "-text_pub"]}
+{"name": "pkey-slh-dsa-shake-128f-der-text", "args": ["pkey", "-in", "keys/SLH-DSA-SHAKE-128f.der", "-inform", "DER", "-text"]}
+{"name": "pkey-slh-dsa-shake-128f-to-der", "args": ["pkey", "-in", "keys/SLH-DSA-SHAKE-128f.pem", "-outform", "DER", "-out", "key.der"]}
+{"name": "pkey-slh-dsa-shake-128f-pubout", "args": ["pkey", "-in", "keys/SLH-DSA-SHAKE-128f.pem", "-pubout"]}
+{"name": "pkey-slh-dsa-shake-128f-text-pub", "args": ["pkey", "-in", "keys/SLH-DSA-SHAKE-128f.pem", "-text_pub", "-noout"]}
+{"name": "pkey-slh-dsa-shake-128f-check", "args": ["pkey", "-in", "keys/SLH-DSA-SHAKE-128f.pem", "-check", "-noout"]}
+{"name": "pkey-slh-dsa-shake-128f-pubin", "args": ["pkey", "-pubin", "-in", "keys/SLH-DSA-SHAKE-128f.pub.der", "-inform", "DER", "-pubcheck", "-text_pub"]}
+{"name": "pkey-slh-dsa-shake-192s-der-text", "args": ["pkey", "-in", "keys/SLH-DSA-SHAKE-192s.der", "-inform", "DER", "-text"]}
+{"name": "pkey-slh-dsa-shake-192s-to-der", "args": ["pkey", "-in", "keys/SLH-DSA-SHAKE-192s.pem", "-outform", "DER", "-out", "key.der"]}
+{"name": "pkey-slh-dsa-shake-192s-pubout", "args": ["pkey", "-in", "keys/SLH-DSA-SHAKE-192s.pem", "-pubout"]}
+{"name": "pkey-slh-dsa-shake-192s-text-pub", "args": ["pkey", "-in", "keys/SLH-DSA-SHAKE-192s.pem", "-text_pub", "-noout"]}
+{"name": "pkey-slh-dsa-shake-192s-check", "args": ["pkey", "-in", "keys/SLH-DSA-SHAKE-192s.pem", "-check", "-noout"]}
+{"name": "pkey-slh-dsa-shake-192s-pubin", "args": ["pkey", "-pubin", "-in", "keys/SLH-DSA-SHAKE-192s.pub.der", "-inform", "DER", "-pubcheck", "-text_pub"]}
+{"name": "pkey-slh-dsa-shake-192f-der-text", "args": ["pkey", "-in", "keys/SLH-DSA-SHAKE-192f.der", "-inform", "DER", "-text"]}
+{"name": "pkey-slh-dsa-shake-192f-to-der", "args": ["pkey", "-in", "keys/SLH-DSA-SHAKE-192f.pem", "-outform", "DER", "-out", "key.der"]}
+{"name": "pkey-slh-dsa-shake-192f-pubout", "args": ["pkey", "-in", "keys/SLH-DSA-SHAKE-192f.pem", "-pubout"]}
+{"name": "pkey-slh-dsa-shake-192f-text-pub", "args": ["pkey", "-in", "keys/SLH-DSA-SHAKE-192f.pem", "-text_pub", "-noout"]}
+{"name": "pkey-slh-dsa-shake-192f-check", "args": ["pkey", "-in", "keys/SLH-DSA-SHAKE-192f.pem", "-check", "-noout"]}
+{"name": "pkey-slh-dsa-shake-192f-pubin", "args": ["pkey", "-pubin", "-in", "keys/SLH-DSA-SHAKE-192f.pub.der", "-inform", "DER", "-pubcheck", "-text_pub"]}
+{"name": "pkey-slh-dsa-shake-256s-der-text", "args": ["pkey", "-in", "keys/SLH-DSA-SHAKE-256s.der", "-inform", "DER", "-text"]}
+{"name": "pkey-slh-dsa-shake-256s-to-der", "args": ["pkey", "-in", "keys/SLH-DSA-SHAKE-256s.pem", "-outform", "DER", "-out", "key.der"]}
+{"name": "pkey-slh-dsa-shake-256s-pubout", "args": ["pkey", "-in", "keys/SLH-DSA-SHAKE-256s.pem", "-pubout"]}
+{"name": "pkey-slh-dsa-shake-256s-text-pub", "args": ["pkey", "-in", "keys/SLH-DSA-SHAKE-256s.pem", "-text_pub", "-noout"]}
+{"name": "pkey-slh-dsa-shake-256s-check", "args": ["pkey", "-in", "keys/SLH-DSA-SHAKE-256s.pem", "-check", "-noout"]}
+{"name": "pkey-slh-dsa-shake-256s-pubin", "args": ["pkey", "-pubin", "-in", "keys/SLH-DSA-SHAKE-256s.pub.der", "-inform", "DER", "-pubcheck", "-text_pub"]}
+{"name": "pkey-slh-dsa-shake-256f-der-text", "args": ["pkey", "-in", "keys/SLH-DSA-SHAKE-256f.der", "-inform", "DER", "-text"]}
+{"name": "pkey-slh-dsa-shake-256f-to-der", "args": ["pkey", "-in", "keys/SLH-DSA-SHAKE-256f.pem", "-outform", "DER", "-out", "key.der"]}
+{"name": "pkey-slh-dsa-shake-256f-pubout", "args": ["pkey", "-in", "keys/SLH-DSA-SHAKE-256f.pem", "-pubout"]}
+{"name": "pkey-slh-dsa-shake-256f-text-pub", "args": ["pkey", "-in", "keys/SLH-DSA-SHAKE-256f.pem", "-text_pub", "-noout"]}
+{"name": "pkey-slh-dsa-shake-256f-check", "args": ["pkey", "-in", "keys/SLH-DSA-SHAKE-256f.pem", "-check", "-noout"]}
+{"name": "pkey-slh-dsa-shake-256f-pubin", "args": ["pkey", "-pubin", "-in", "keys/SLH-DSA-SHAKE-256f.pub.der", "-inform", "DER", "-pubcheck", "-text_pub"]}
+{"name": "pkey-x25519-der-text", "args": ["pkey", "-in", "keys/X25519.der", "-inform", "DER", "-text"]}
+{"name": "pkey-x25519-to-der", "args": ["pkey", "-in", "keys/X25519.pem", "-outform", "DER", "-out", "key.der"]}
+{"name": "pkey-x25519-pubout", "args": ["pkey", "-in", "keys/X25519.pem", "-pubout"]}
+{"name": "pkey-x25519-text-pub", "args": ["pkey", "-in", "keys/X25519.pem", "-text_pub", "-noout"]}
+{"name": "pkey-x25519-check", "args": ["pkey", "-in", "keys/X25519.pem", "-check", "-noout"]}
+{"name": "pkey-x25519-pubin", "args": ["pkey", "-pubin", "-in", "keys/X25519.pub.der", "-inform", "DER", "-pubcheck", "-text_pub"]}
+{"name": "pkey-x448-der-text", "args": ["pkey", "-in", "keys/X448.der", "-inform", "DER", "-text"]}
+{"name": "pkey-x448-to-der", "args": ["pkey", "-in", "keys/X448.pem", "-outform", "DER", "-out", "key.der"]}
+{"name": "pkey-x448-pubout", "args": ["pkey", "-in", "keys/X448.pem", "-pubout"]}
+{"name": "pkey-x448-text-pub", "args": ["pkey", "-in", "keys/X448.pem", "-text_pub", "-noout"]}
+{"name": "pkey-x448-check", "args": ["pkey", "-in", "keys/X448.pem", "-check", "-noout"]}
+{"name": "pkey-x448-pubin", "args": ["pkey", "-pubin", "-in", "keys/X448.pub.der", "-inform", "DER", "-pubcheck", "-text_pub"]}
+{"name": "pkey-ed25519-der-text", "args": ["pkey", "-in", "keys/ED25519.der", "-inform", "DER", "-text"]}
+{"name": "pkey-ed25519-to-der", "args": ["pkey", "-in", "keys/ED25519.pem", "-outform", "DER", "-out", "key.der"]}
+{"name": "pkey-ed25519-pubout", "args": ["pkey", "-in", "keys/ED25519.pem", "-pubout"]}
+{"name": "pkey-ed25519-text-pub", "args": ["pkey", "-in", "keys/ED25519.pem", "-text_pub", "-noout"]}
+{"name": "pkey-ed25519-check", "args": ["pkey", "-in", "keys/ED25519.pem", "-check", "-noout"]}
+{"name": "pkey-ed25519-pubin", "args": ["pkey", "-pubin", "-in", "keys/ED25519.pub.der", "-inform", "DER", "-pubcheck", "-text_pub"]}
+{"name": "pkey-ed448-der-text", "args": ["pkey", "-in", "keys/ED448.der", "-inform", "DER", "-text"]}
+{"name": "pkey-ed448-to-der", "args": ["pkey", "-in", "keys/ED448.pem", "-outform", "DER", "-out", "key.der"]}
+{"name": "pkey-ed448-pubout", "args": ["pkey", "-in", "keys/ED448.pem", "-pubout"]}
+{"name": "pkey-ed448-text-pub", "args": ["pkey", "-in", "keys/ED448.pem", "-text_pub", "-noout"]}
+{"name": "pkey-ed448-check", "args": ["pkey", "-in", "keys/ED448.pem", "-check", "-noout"]}
+{"name": "pkey-ed448-pubin", "args": ["pkey", "-pubin", "-in", "keys/ED448.pub.der", "-inform", "DER", "-pubcheck", "-text_pub"]}
+{"name": "pkey-p-256-der-text", "args": ["pkey", "-in", "keys/P-256.der", "-inform", "DER", "-text"]}
+{"name": "pkey-p-256-to-der", "args": ["pkey", "-in", "keys/P-256.pem", "-outform", "DER", "-out", "key.der"]}
+{"name": "pkey-p-256-pubout", "args": ["pkey", "-in", "keys/P-256.pem", "-pubout"]}
+{"name": "pkey-p-256-text-pub", "args": ["pkey", "-in", "keys/P-256.pem", "-text_pub", "-noout"]}
+{"name": "pkey-p-256-check", "args": ["pkey", "-in", "keys/P-256.pem", "-check", "-noout"]}
+{"name": "pkey-p-256-pubin", "args": ["pkey", "-pubin", "-in", "keys/P-256.pub.der", "-inform", "DER", "-pubcheck", "-text_pub"]}
+{"name": "pkey-p-384-der-text", "args": ["pkey", "-in", "keys/P-384.der", "-inform", "DER", "-text"]}
+{"name": "pkey-p-384-to-der", "args": ["pkey", "-in", "keys/P-384.pem", "-outform", "DER", "-out", "key.der"]}
+{"name": "pkey-p-384-pubout", "args": ["pkey", "-in", "keys/P-384.pem", "-pubout"]}
+{"name": "pkey-p-384-text-pub", "args": ["pkey", "-in", "keys/P-384.pem", "-text_pub", "-noout"]}
+{"name": "pkey-p-384-check", "args": ["pkey", "-in", "keys/P-384.pem", "-check", "-noout"]}
+{"name": "pkey-p-384-pubin", "args": ["pkey", "-pubin", "-in", "keys/P-384.pub.der", "-inform", "DER", "-pubcheck", "-text_pub"]}
+{"name": "pkey-p-521-der-text", "args": ["pkey", "-in", "keys/P-521.der", "-inform", "DER", "-text"]}
+{"name": "pkey-p-521-to-der", "args": ["pkey", "-in", "keys/P-521.pem", "-outform", "DER", "-out", "key.der"]}
+{"name": "pkey-p-521-pubout", "args": ["pkey", "-in", "keys/P-521.pem", "-pubout"]}
+{"name": "pkey-p-521-text-pub", "args": ["pkey", "-in", "keys/P-521.pem", "-text_pub", "-noout"]}
+{"name": "pkey-p-521-check", "args": ["pkey", "-in", "keys/P-521.pem", "-check", "-noout"]}
+{"name": "pkey-p-521-pubin", "args": ["pkey", "-pubin", "-in", "keys/P-521.pub.der", "-inform", "DER", "-pubcheck", "-text_pub"]}
+{"name": "pkey-pubin-to-der", "args": ["pkey", "-pubin", "-in", "keys/ML-KEM-768.pub", "-outform", "DER", "-out", "pub.der"]}
+{"name": "pkey-stdin", "args": ["pkey", "-text_pub", "-noout"], "stdin": ""}
+{"name": "pkey-ml-kem-seed-only", "args": ["pkey", "-in", "keys/ML-KEM-512.pem", "-provparam", "ml-kem.output_formats=seed-only"]}
+{"name": "pkey-ml-dsa-priv-only", "args": ["pkey", "-in", "keys/ML-DSA-44.der", "-encopt", "output_formats:priv-only", "-outform", "DER", "-out", "key.der"]}
+{"name": "pkey-ml-dsa-prefer-priv", "args": ["pkey", "-in", "keys/ML-DSA-44.pem", "-provparam", "ml-dsa.input_formats=priv-only", "-text", "-noout"]}
+{"name": "pkey-missing-file", "args": ["pkey", "-in", "keys/missing.pem"]}
+{"name": "pkey-truncated", "args": ["pkey", "-in", "keys/truncated.pem"]}
+{"name": "pkey-garbage", "args": ["pkey", "-in", "keys/garbage.pem"]}
+{"name": "pkey-public-key-as-private", "args": ["pkey", "-in", "keys/ML-DSA-44.pub"]}
+{"name": "pkey-pubin-garbage", "args": ["pkey", "-pubin", "-in", "keys/garbage.pem"]}
+{"name": "pkey-der-as-pem", "args": ["pkey", "-in", "keys/ML-DSA-44.der", "-inform", "PEM"]}
+{"name": "pkey-pem-as-der", "args": ["pkey", "-in", "keys/ML-DSA-44.pem", "-inform", "DER"]}
+{"name": "pkey-text-with-der", "args": ["pkey", "-in", "keys/ML-DSA-44.pem", "-text", "-outform", "DER"]}
+{"name": "pkey-text-and-text-pub", "args": ["pkey", "-in", "keys/ED25519.pem", "-text", "-text_pub"]}
+{"name": "pkey-traditional-pubout", "args": ["pkey", "-in", "keys/ED25519.pem", "-traditional", "-pubout"]}
+{"name": "pkey-traditional", "args": ["pkey", "-in", "keys/ML-DSA-44.pem", "-traditional"]}
+{"name": "pkey-unknown-option", "args": ["pkey", "-in", "keys/ML-DSA-44.pem", "-bogus"]}
+{"name": "pkey-unknown-option-and-parameter", "args": ["pkey", "-in", "keys/ML-DSA-44.pem", "-bogus", "extra"]}
+{"name": "pkey-extra-parameter", "args": ["pkey", "keys/ML-DSA-44.pem"]}
+{"name": "pkey-out-unwritable", "args": ["pkey", "-in", "keys/ML-DSA-44.pem", "-out", "missing/key.pem"]}
+{"name": "pkeyutl-ml-kem-512-decap", "args": ["pkeyutl", "-decap", "-inkey", "keys/ML-KEM-512.pem", "-in", "keys/ML-KEM-512.ct", "-secret", "ss.bin"]}
+{"name": "pkeyutl-ml-kem-512-decap-hexdump", "args": ["pkeyutl", "-decap", "-inkey", "keys/ML-KEM-512.der", "-keyform", "DER", "-in", "keys/ML-KEM-512.ct", "-hexdump"]}
+{"name": "pkeyutl-ml-kem-512-encap", "args": ["pkeyutl", "-encap", "-pubin", "-inkey", "keys/ML-KEM-512.pub", "-pkeyopt", "hexikme:404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f", "-out", "ct.bin", "-secret", "ss.bin"]}
+{"name": "pkeyutl-ml-kem-512-encap-private-key", "args": ["pkeyutl", "-encap", "-inkey", "keys/ML-KEM-512.pem", "-pkeyopt", "hexikme:404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f", "-out", "ct.bin", "-secret", "ss.bin"]}
+{"name": "pkeyutl-ml-kem-768-decap", "args": ["pkeyutl", "-decap", "-inkey", "keys/ML-KEM-768.pem", "-in", "keys/ML-KEM-768.ct", "-secret", "ss.bin"]}
+{"name": "pkeyutl-ml-kem-768-decap-hexdump", "args": ["pkeyutl", "-decap", "-inkey", "keys/ML-KEM-768.der", "-keyform", "DER", "-in", "keys/ML-KEM-768.ct", "-hexdump"]}
+{"name": "pkeyutl-ml-kem-768-encap", "args": ["pkeyutl", "-encap", "-pubin", "-inkey", "keys/ML-KEM-768.pub", "-pkeyopt", "hexikme:404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f", "-out", "ct.bin", "-secret", "ss.bin"]}
+{"name": "pkeyutl-ml-kem-768-encap-private-key", "args": ["pkeyutl", "-encap", "-inkey", "keys/ML-KEM-768.pem", "-pkeyopt", "hexikme:404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f", "-out", "ct.bin", "-secret", "ss.bin"]}
+{"name": "pkeyutl-ml-kem-1024-decap", "args": ["pkeyutl", "-decap", "-inkey", "keys/ML-KEM-1024.pem", "-in", "keys/ML-KEM-1024.ct", "-secret", "ss.bin"]}
+{"name": "pkeyutl-ml-kem-1024-decap-hexdump", "args": ["pkeyutl", "-decap", "-inkey", "keys/ML-KEM-1024.der", "-keyform", "DER", "-in", "keys/ML-KEM-1024.ct", "-hexdump"]}
+{"name": "pkeyutl-ml-kem-1024-encap", "args": ["pkeyutl", "-encap", "-pubin", "-inkey", "keys/ML-KEM-1024.pub", "-pkeyopt", "hexikme:404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f", "-out", "ct.bin", "-secret", "ss.bin"]}
+{"name": "pkeyutl-ml-kem-1024-encap-private-key", "args": ["pkeyutl", "-encap", "-inkey", "keys/ML-KEM-1024.pem", "-pkeyopt", "hexikme:404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f", "-out", "ct.bin", "-secret", "ss.bin"]}
+{"name": "pkeyutl-decap-wrong-length", "args": ["pkeyutl", "-decap", "-inkey", "keys/ML-KEM-768.pem", "-in", "keys/ML-KEM-512.ct", "-secret", "ss.bin"]}
+{"name": "pkeyutl-decap-public-key", "args": ["pkeyutl", "-decap", "-pubin", "-inkey", "keys/ML-KEM-768.pub", "-in", "keys/ML-KEM-768.ct"]}
+{"name": "pkeyutl-decap-out-and-secret", "args": ["pkeyutl", "-decap", "-inkey", "keys/ML-KEM-768.pem", "-in", "keys/ML-KEM-768.ct", "-out", "a.bin", "-secret", "b.bin"]}
+{"name": "pkeyutl-decap-missing-input", "args": ["pkeyutl", "-decap", "-inkey", "keys/ML-KEM-768.pem", "-in", "keys/missing.ct"]}
+{"name": "pkeyutl-decap-ikme", "args": ["pkeyutl", "-decap", "-inkey", "keys/ML-KEM-512.pem", "-in", "keys/ML-KEM-512.ct", "-pkeyopt", "hexikme:00", "-hexdump"]}
+{"name": "pkeyutl-encap-without-secret", "args": ["pkeyutl", "-encap", "-pubin", "-inkey", "keys/ML-KEM-768.pub", "-out", "ct.bin"]}
+{"name": "pkeyutl-encap-short-ikme", "args": ["pkeyutl", "-encap", "-pubin", "-inkey", "keys/ML-KEM-768.pub", "-pkeyopt", "hexikme:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e", "-out", "ct.bin", "-secret", "ss.bin"]}
+{"name": "pkeyutl-encap-unknown-pkeyopt", "args": ["pkeyutl", "-encap", "-pubin", "-inkey", "keys/ML-KEM-768.pub", "-pkeyopt", "bogus:1", "-secret", "ss.bin"]}
+{"name": "pkeyutl-encap-signing-key", "args": ["pkeyutl", "-encap", "-pubin", "-inkey", "keys/ML-DSA-44.pub", "-secret", "ss.bin"]}
+{"name": "pkeyutl-encap-rawin", "args": ["pkeyutl", "-encap", "-pubin", "-inkey", "keys/ML-KEM-768.pub", "-rawin"]}
+{"name": "pkeyutl-ml-dsa-44-sign", "args": ["pkeyutl", "-sign", "-inkey", "keys/ML-DSA-44.pem", "-in", "keys/msg.txt", "-pkeyopt", "deterministic:1", "-out", "sig.bin"]}
+{"name": "pkeyutl-ml-dsa-44-verify", "args": ["pkeyutl", "-verify", "-pubin", "-inkey", "keys/ML-DSA-44.pub", "-in", "keys/msg.txt", "-sigfile", "keys/ML-DSA-44.sig"]}
+{"name": "pkeyutl-ml-dsa-44-verify-context", "args": ["pkeyutl", "-verify", "-pubin", "-inkey", "keys/ML-DSA-44.pub.der", "-keyform", "DER", "-in", "keys/msg.txt", "-sigfile", "keys/ML-DSA-44.ctx.sig", "-pkeyopt", "context-string:oxi-ssl"]}
+{"name": "pkeyutl-ml-dsa-44-verify-without-context", "args": ["pkeyutl", "-verify", "-inkey", "keys/ML-DSA-44.pem", "-in", "keys/msg.txt", "-sigfile", "keys/ML-DSA-44.ctx.sig"]}
+{"name": "pkeyutl-ml-dsa-65-sign", "args": ["pkeyutl", "-sign", "-inkey", "keys/ML-DSA-65.pem", "-in", "keys/msg.txt", "-pkeyopt", "deterministic:1", "-out", "sig.bin"]}
+{"name": "pkeyutl-ml-dsa-65-verify", "args": ["pkeyutl", "-verify", "-pubin", "-inkey", "keys/ML-DSA-65.pub", "-in", "keys/msg.txt", "-sigfile", "keys/ML-DSA-65.sig"]}
+{"name": "pkeyutl-ml-dsa-65-verify-context", "args": ["pkeyutl", "-verify", "-pubin", "-inkey", "keys/ML-DSA-65.pub.der", "-keyform", "DER", "-in", "keys/msg.txt", "-sigfile", "keys/ML-DSA-65.ctx.sig", "-pkeyopt", "context-string:oxi-ssl"]}
+{"name": "pkeyutl-ml-dsa-65-verify-without-context", "args": ["pkeyutl", "-verify", "-inkey", "keys/ML-DSA-65.pem", "-in", "keys/msg.txt", "-sigfile", "keys/ML-DSA-65.ctx.sig"]}
+{"name": "pkeyutl-ml-dsa-87-sign", "args": ["pkeyutl", "-sign", "-inkey", "keys/ML-DSA-87.pem", "-in", "keys/msg.txt", "-pkeyopt", "deterministic:1", "-out", "sig.bin"]}
+{"name": "pkeyutl-ml-dsa-87-verify", "args": ["pkeyutl", "-verify", "-pubin", "-inkey", "keys/ML-DSA-87.pub", "-in", "keys/msg.txt", "-sigfile", "keys/ML-DSA-87.sig"]}
+{"name": "pkeyutl-ml-dsa-87-verify-context", "args": ["pkeyutl", "-verify", "-pubin", "-inkey", "keys/ML-DSA-87.pub.der", "-keyform", "DER", "-in", "keys/msg.txt", "-sigfile", "keys/ML-DSA-87.ctx.sig", "-pkeyopt", "context-string:oxi-ssl"]}
+{"name": "pkeyutl-ml-dsa-87-verify-without-context", "args": ["pkeyutl", "-verify", "-inkey", "keys/ML-DSA-87.pem", "-in", "keys/msg.txt", "-sigfile", "keys/ML-DSA-87.ctx.sig"]}
+{"name": "pkeyutl-slh-dsa-sha2-128s-sign", "args": ["pkeyutl", "-sign", "-inkey", "keys/SLH-DSA-SHA2-128s.pem", "-in", "keys/msg.txt", "-pkeyopt", "deterministic:1", "-out", "sig.bin"]}
+{"name": "pkeyutl-slh-dsa-sha2-128s-verify", "args": ["pkeyutl", "-verify", "-pubin", "-inkey", "keys/SLH-DSA-SHA2-128s.pub", "-in", "keys/msg.txt", "-sigfile", "keys/SLH-DSA-SHA2-128s.sig"]}
+{"name": "pkeyutl-slh-dsa-sha2-128s-verify-context", "args": ["pkeyutl", "-verify", "-pubin", "-inkey", "keys/SLH-DSA-SHA2-128s.pub.der", "-keyform", "DER", "-in", "keys/msg.txt", "-sigfile", "keys/SLH-DSA-SHA2-128s.ctx.sig", "-pkeyopt", "context-string:oxi-ssl"]}
+{"name": "pkeyutl-slh-dsa-sha2-128s-verify-without-context", "args": ["pkeyutl", "-verify", "-inkey", "keys/SLH-DSA-SHA2-128s.pem", "-in", "keys/msg.txt", "-sigfile", "keys/SLH-DSA-SHA2-128s.ctx.sig"]}
+{"name": "pkeyutl-slh-dsa-sha2-128f-sign", "args": ["pkeyutl", "-sign", "-inkey", "keys/SLH-DSA-SHA2-128f.pem", "-in", "keys/msg.txt", "-pkeyopt", "deterministic:1", "-out", "sig.bin"]}
+{"name": "pkeyutl-slh-dsa-sha2-128f-verify", "args": ["pkeyutl", "-verify", "-pubin", "-inkey", "keys/SLH-DSA-SHA2-128f.pub", "-in", "keys/msg.txt", "-sigfile", "keys/SLH-DSA-SHA2-128f.sig"]}
+{"name": "pkeyutl-slh-dsa-sha2-128f-verify-context", "args": ["pkeyutl", "-verify", "-pubin", "-inkey", "keys/SLH-DSA-SHA2-128f.pub.der", "-keyform", "DER", "-in", "keys/msg.txt", "-sigfile", "keys/SLH-DSA-SHA2-128f.ctx.sig", "-pkeyopt", "context-string:oxi-ssl"]}
+{"name": "pkeyutl-slh-dsa-sha2-128f-verify-without-context", "args": ["pkeyutl", "-verify", "-inkey", "keys/SLH-DSA-SHA2-128f.pem", "-in", "keys/msg.txt", "-sigfile", "keys/SLH-DSA-SHA2-128f.ctx.sig"]}
+{"name": "pkeyutl-slh-dsa-sha2-192s-sign", "args": ["pkeyutl", "-sign", "-inkey", "keys/SLH-DSA-SHA2-192s.pem", "-in", "keys/msg.txt", "-pkeyopt", "deterministic:1", "-out", "sig.bin"]}
+{"name": "pkeyutl-slh-dsa-sha2-192s-verify", "args": ["pkeyutl", "-verify", "-pubin", "-inkey", "keys/SLH-DSA-SHA2-192s.pub", "-in", "keys/msg.txt", "-sigfile", "keys/SLH-DSA-SHA2-192s.sig"]}
+{"name": "pkeyutl-slh-dsa-sha2-192s-verify-context", "args": ["pkeyutl", "-verify", "-pubin", "-inkey", "keys/SLH-DSA-SHA2-192s.pub.der", "-keyform", "DER", "-in", "keys/msg.txt", "-sigfile", "keys/SLH-DSA-SHA2-192s.ctx.sig", "-pkeyopt", "context-string:oxi-ssl"]}
+{"name": "pkeyutl-slh-dsa-sha2-192s-verify-without-context", "args": ["pkeyutl", "-verify", "-inkey", "keys/SLH-DSA-SHA2-192s.pem", "-in", "keys/msg.txt", "-sigfile", "keys/SLH-DSA-SHA2-192s.ctx.sig"]}
+{"name": "pkeyutl-slh-dsa-sha2-192f-sign", "args": ["pkeyutl", "-sign", "-inkey", "keys/SLH-DSA-SHA2-192f.pem", "-in", "keys/msg.txt", "-pkeyopt", "deterministic:1", "-out", "sig.bin"]}
+{"name": "pkeyutl-slh-dsa-sha2-192f-verify", "args": ["pkeyutl", "-verify", "-pubin", "-inkey", "keys/SLH-DSA-SHA2-192f.pub", "-in", "keys/msg.txt", "-sigfile", "keys/SLH-DSA-SHA2-192f.sig"]}
+{"name": "pkeyutl-slh-dsa-sha2-192f-verify-context", "args": ["pkeyutl", "-verify", "-pubin", "-inkey", "keys/SLH-DSA-SHA2-192f.pub.der", "-keyform", "DER", "-in", "keys/msg.txt", "-sigfile", "keys/SLH-DSA-SHA2-192f.ctx.sig", "-pkeyopt", "context-string:oxi-ssl"]}
+{"name": "pkeyutl-slh-dsa-sha2-192f-verify-without-context", "args": ["pkeyutl", "-verify", "-inkey", "keys/SLH-DSA-SHA2-192f.pem", "-in", "keys/msg.txt", "-sigfile", "keys/SLH-DSA-SHA2-192f.ctx.sig"]}
+{"name": "pkeyutl-slh-dsa-sha2-256s-sign", "args": ["pkeyutl", "-sign", "-inkey", "keys/SLH-DSA-SHA2-256s.pem", "-in", "keys/msg.txt", "-pkeyopt", "deterministic:1", "-out", "sig.bin"]}
+{"name": "pkeyutl-slh-dsa-sha2-256s-verify", "args": ["pkeyutl", "-verify", "-pubin", "-inkey", "keys/SLH-DSA-SHA2-256s.pub", "-in", "keys/msg.txt", "-sigfile", "keys/SLH-DSA-SHA2-256s.sig"]}
+{"name": "pkeyutl-slh-dsa-sha2-256s-verify-context", "args": ["pkeyutl", "-verify", "-pubin", "-inkey", "keys/SLH-DSA-SHA2-256s.pub.der", "-keyform", "DER", "-in", "keys/msg.txt", "-sigfile", "keys/SLH-DSA-SHA2-256s.ctx.sig", "-pkeyopt", "context-string:oxi-ssl"]}
+{"name": "pkeyutl-slh-dsa-sha2-256s-verify-without-context", "args": ["pkeyutl", "-verify", "-inkey", "keys/SLH-DSA-SHA2-256s.pem", "-in", "keys/msg.txt", "-sigfile", "keys/SLH-DSA-SHA2-256s.ctx.sig"]}
+{"name": "pkeyutl-slh-dsa-sha2-256f-sign", "args": ["pkeyutl", "-sign", "-inkey", "keys/SLH-DSA-SHA2-256f.pem", "-in", "keys/msg.txt", "-pkeyopt", "deterministic:1", "-out", "sig.bin"]}
+{"name": "pkeyutl-slh-dsa-sha2-256f-verify", "args": ["pkeyutl", "-verify", "-pubin", "-inkey", "keys/SLH-DSA-SHA2-256f.pub", "-in", "keys/msg.txt", "-sigfile", "keys/SLH-DSA-SHA2-256f.sig"]}
+{"name": "pkeyutl-slh-dsa-sha2-256f-verify-context", "args": ["pkeyutl", "-verify", "-pubin", "-inkey", "keys/SLH-DSA-SHA2-256f.pub.der", "-keyform", "DER", "-in", "keys/msg.txt", "-sigfile", "keys/SLH-DSA-SHA2-256f.ctx.sig", "-pkeyopt", "context-string:oxi-ssl"]}
+{"name": "pkeyutl-slh-dsa-sha2-256f-verify-without-context", "args": ["pkeyutl", "-verify", "-inkey", "keys/SLH-DSA-SHA2-256f.pem", "-in", "keys/msg.txt", "-sigfile", "keys/SLH-DSA-SHA2-256f.ctx.sig"]}
+{"name": "pkeyutl-slh-dsa-shake-128s-sign", "args": ["pkeyutl", "-sign", "-inkey", "keys/SLH-DSA-SHAKE-128s.pem", "-in", "keys/msg.txt", "-pkeyopt", "deterministic:1", "-out", "sig.bin"]}
+{"name": "pkeyutl-slh-dsa-shake-128s-verify", "args": ["pkeyutl", "-verify", "-pubin", "-inkey", "keys/SLH-DSA-SHAKE-128s.pub", "-in", "keys/msg.txt", "-sigfile", "keys/SLH-DSA-SHAKE-128s.sig"]}
+{"name": "pkeyutl-slh-dsa-shake-128s-verify-context", "args": ["pkeyutl", "-verify", "-pubin", "-inkey", "keys/SLH-DSA-SHAKE-128s.pub.der", "-keyform", "DER", "-in", "keys/msg.txt", "-sigfile", "keys/SLH-DSA-SHAKE-128s.ctx.sig", "-pkeyopt", "context-string:oxi-ssl"]}
+{"name": "pkeyutl-slh-dsa-shake-128s-verify-without-context", "args": ["pkeyutl", "-verify", "-inkey", "keys/SLH-DSA-SHAKE-128s.pem", "-in", "keys/msg.txt", "-sigfile", "keys/SLH-DSA-SHAKE-128s.ctx.sig"]}
+{"name": "pkeyutl-slh-dsa-shake-128f-sign", "args": ["pkeyutl", "-sign", "-inkey", "keys/SLH-DSA-SHAKE-128f.pem", "-in", "keys/msg.txt", "-pkeyopt", "deterministic:1", "-out", "sig.bin"]}
+{"name": "pkeyutl-slh-dsa-shake-128f-verify", "args": ["pkeyutl", "-verify", "-pubin", "-inkey", "keys/SLH-DSA-SHAKE-128f.pub", "-in", "keys/msg.txt", "-sigfile", "keys/SLH-DSA-SHAKE-128f.sig"]}
+{"name": "pkeyutl-slh-dsa-shake-128f-verify-context", "args": ["pkeyutl", "-verify", "-pubin", "-inkey", "keys/SLH-DSA-SHAKE-128f.pub.der", "-keyform", "DER", "-in", "keys/msg.txt", "-sigfile", "keys/SLH-DSA-SHAKE-128f.ctx.sig", "-pkeyopt", "context-string:oxi-ssl"]}
+{"name": "pkeyutl-slh-dsa-shake-128f-verify-without-context", "args": ["pkeyutl", "-verify", "-inkey", "keys/SLH-DSA-SHAKE-128f.pem", "-in", "keys/msg.txt", "-sigfile", "keys/SLH-DSA-SHAKE-128f.ctx.sig"]}
+{"name": "pkeyutl-slh-dsa-shake-192s-sign", "args": ["pkeyutl", "-sign", "-inkey", "keys/SLH-DSA-SHAKE-192s.pem", "-in", "keys/msg.txt", "-pkeyopt", "deterministic:1", "-out", "sig.bin"]}
+{"name": "pkeyutl-slh-dsa-shake-192s-verify", "args": ["pkeyutl", "-verify", "-pubin", "-inkey", "keys/SLH-DSA-SHAKE-192s.pub", "-in", "keys/msg.txt", "-sigfile", "keys/SLH-DSA-SHAKE-192s.sig"]}
+{"name": "pkeyutl-slh-dsa-shake-192s-verify-context", "args": ["pkeyutl", "-verify", "-pubin", "-inkey", "keys/SLH-DSA-SHAKE-192s.pub.der", "-keyform", "DER", "-in", "keys/msg.txt", "-sigfile", "keys/SLH-DSA-SHAKE-192s.ctx.sig", "-pkeyopt", "context-string:oxi-ssl"]}
+{"name": "pkeyutl-slh-dsa-shake-192s-verify-without-context", "args": ["pkeyutl", "-verify", "-inkey", "keys/SLH-DSA-SHAKE-192s.pem", "-in", "keys/msg.txt", "-sigfile", "keys/SLH-DSA-SHAKE-192s.ctx.sig"]}
+{"name": "pkeyutl-slh-dsa-shake-192f-sign", "args": ["pkeyutl", "-sign", "-inkey", "keys/SLH-DSA-SHAKE-192f.pem", "-in", "keys/msg.txt", "-pkeyopt", "deterministic:1", "-out", "sig.bin"]}
+{"name": "pkeyutl-slh-dsa-shake-192f-verify", "args": ["pkeyutl", "-verify", "-pubin", "-inkey", "keys/SLH-DSA-SHAKE-192f.pub", "-in", "keys/msg.txt", "-sigfile", "keys/SLH-DSA-SHAKE-192f.sig"]}
+{"name": "pkeyutl-slh-dsa-shake-192f-verify-context", "args": ["pkeyutl", "-verify", "-pubin", "-inkey", "keys/SLH-DSA-SHAKE-192f.pub.der", "-keyform", "DER", "-in", "keys/msg.txt", "-sigfile", "keys/SLH-DSA-SHAKE-192f.ctx.sig", "-pkeyopt", "context-string:oxi-ssl"]}
+{"name": "pkeyutl-slh-dsa-shake-192f-verify-without-context", "args": ["pkeyutl", "-verify", "-inkey", "keys/SLH-DSA-SHAKE-192f.pem", "-in", "keys/msg.txt", "-sigfile", "keys/SLH-DSA-SHAKE-192f.ctx.sig"]}
+{"name": "pkeyutl-slh-dsa-shake-256s-sign", "args": ["pkeyutl", "-sign", "-inkey", "keys/SLH-DSA-SHAKE-256s.pem", "-in", "keys/msg.txt", "-pkeyopt", "deterministic:1", "-out", "sig.bin"]}
+{"name": "pkeyutl-slh-dsa-shake-256s-verify", "args": ["pkeyutl", "-verify", "-pubin", "-inkey", "keys/SLH-DSA-SHAKE-256s.pub", "-in", "keys/msg.txt", "-sigfile", "keys/SLH-DSA-SHAKE-256s.sig"]}
+{"name": "pkeyutl-slh-dsa-shake-256s-verify-context", "args": ["pkeyutl", "-verify", "-pubin", "-inkey", "keys/SLH-DSA-SHAKE-256s.pub.der", "-keyform", "DER", "-in", "keys/msg.txt", "-sigfile", "keys/SLH-DSA-SHAKE-256s.ctx.sig", "-pkeyopt", "context-string:oxi-ssl"]}
+{"name": "pkeyutl-slh-dsa-shake-256s-verify-without-context", "args": ["pkeyutl", "-verify", "-inkey", "keys/SLH-DSA-SHAKE-256s.pem", "-in", "keys/msg.txt", "-sigfile", "keys/SLH-DSA-SHAKE-256s.ctx.sig"]}
+{"name": "pkeyutl-slh-dsa-shake-256f-sign", "args": ["pkeyutl", "-sign", "-inkey", "keys/SLH-DSA-SHAKE-256f.pem", "-in", "keys/msg.txt", "-pkeyopt", "deterministic:1", "-out", "sig.bin"]}
+{"name": "pkeyutl-slh-dsa-shake-256f-verify", "args": ["pkeyutl", "-verify", "-pubin", "-inkey", "keys/SLH-DSA-SHAKE-256f.pub", "-in", "keys/msg.txt", "-sigfile", "keys/SLH-DSA-SHAKE-256f.sig"]}
+{"name": "pkeyutl-slh-dsa-shake-256f-verify-context", "args": ["pkeyutl", "-verify", "-pubin", "-inkey", "keys/SLH-DSA-SHAKE-256f.pub.der", "-keyform", "DER", "-in", "keys/msg.txt", "-sigfile", "keys/SLH-DSA-SHAKE-256f.ctx.sig", "-pkeyopt", "context-string:oxi-ssl"]}
+{"name": "pkeyutl-slh-dsa-shake-256f-verify-without-context", "args": ["pkeyutl", "-verify", "-inkey", "keys/SLH-DSA-SHAKE-256f.pem", "-in", "keys/msg.txt", "-sigfile", "keys/SLH-DSA-SHAKE-256f.ctx.sig"]}
+{"name": "pkeyutl-ml-dsa-44-sign-context", "args": ["pkeyutl", "-sign", "-inkey", "keys/ML-DSA-44.der", "-keyform", "DER", "-in", "keys/msg.txt", "-pkeyopt", "deterministic:1", "-pkeyopt", "hexcontext-string:6f78692d73736c", "-out", "sig.bin"]}
+{"name": "pkeyutl-ml-dsa-65-sign-context", "args": ["pkeyutl", "-sign", "-inkey", "keys/ML-DSA-65.der", "-keyform", "DER", "-in", "keys/msg.txt", "-pkeyopt", "deterministic:1", "-pkeyopt", "hexcontext-string:6f78692d73736c", "-out", "sig.bin"]}
+{"name": "pkeyutl-ml-dsa-87-sign-context", "args": ["pkeyutl", "-sign", "-inkey", "keys/ML-DSA-87.der", "-keyform", "DER", "-in", "keys/msg.txt", "-pkeyopt", "deterministic:1", "-pkeyopt", "hexcontext-string:6f78692d73736c", "-out", "sig.bin"]}
+{"name": "pkeyutl-slh-dsa-sha2-128s-sign-context", "args": ["pkeyutl", "-sign", "-inkey", "keys/SLH-DSA-SHA2-128s.der", "-keyform", "DER", "-in", "keys/msg.txt", "-pkeyopt", "deterministic:1", "-pkeyopt", "hexcontext-string:6f78692d73736c", "-out", "sig.bin"]}
+{"name": "pkeyutl-slh-dsa-shake-192f-sign-context", "args": ["pkeyutl", "-sign", "-inkey", "keys/SLH-DSA-SHAKE-192f.der", "-keyform", "DER", "-in", "keys/msg.txt", "-pkeyopt", "deterministic:1", "-pkeyopt", "hexcontext-string:6f78692d73736c", "-out", "sig.bin"]}
+{"name": "pkeyutl-ml-dsa-test-entropy", "args": ["pkeyutl", "-sign", "-inkey", "keys/ML-DSA-44.pem", "-in", "keys/msg.txt", "-pkeyopt", "hextest-entropy:0708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20212223242526", "-hexdump"]}
+{"name": "pkeyutl-ml-dsa-mu", "args": ["pkeyutl", "-sign", "-inkey", "keys/ML-DSA-65.pem", "-in", "keys/mu.bin", "-pkeyopt", "mu:1", "-pkeyopt", "deterministic:1", "-out", "sig.bin"]}
+{"name": "pkeyutl-ml-dsa-mu-wrong-length", "args": ["pkeyutl", "-sign", "-inkey", "keys/ML-DSA-65.pem", "-in", "keys/msg.txt", "-pkeyopt", "mu:1"]}
+{"name": "pkeyutl-ml-dsa-raw-message", "args": ["pkeyutl", "-sign", "-inkey", "keys/ML-DSA-87.pem", "-in", "keys/msg.txt", "-pkeyopt", "message-encoding:0", "-pkeyopt", "deterministic:1", "-out", "sig.bin"]}
+{"name": "pkeyutl-slh-dsa-test-entropy", "args": ["pkeyutl", "-sign", "-inkey", "keys/SLH-DSA-SHA2-128f.pem", "-in", "keys/msg.txt", "-pkeyopt", "test-entropy:eeeeeeeeeeeeeeee", "-out", "sig.bin"]}
+{"name": "pkeyutl-slh-dsa-raw-message", "args": ["pkeyutl", "-sign", "-inkey", "keys/SLH-DSA-SHAKE-128f.pem", "-in", "keys/msg.txt", "-pkeyopt", "message-encoding:0", "-pkeyopt", "deterministic:1", "-out", "sig.bin"]}
+{"name": "pkeyutl-sign-rawin", "args": ["pkeyutl", "-sign", "-rawin", "-inkey", "keys/ML-DSA-44.pem", "-in", "keys/msg.txt", "-pkeyopt", "deterministic:1", "-out", "sig.bin"]}
+{"name": "pkeyutl-verify-rawin", "args": ["pkeyutl", "-verify", "-rawin", "-inkey", "keys/ML-DSA-44.pem", "-in", "keys/msg.txt", "-sigfile", "keys/ML-DSA-44.sig", "-out", "result.txt"]}
+{"name": "pkeyutl-verify-wrong-message", "args": ["pkeyutl", "-verify", "-pubin", "-inkey", "keys/ML-DSA-44.pub", "-in", "keys/mu.bin", "-sigfile", "keys/ML-DSA-44.sig"]}
+{"name": "pkeyutl-verify-wrong-key", "args": ["pkeyutl", "-verify", "-pubin", "-inkey", "keys/ML-DSA-65.pub", "-in", "keys/msg.txt", "-sigfile", "keys/ML-DSA-44.sig"]}
+{"name": "pkeyutl-verify-missing-sigfile", "args": ["pkeyutl", "-verify", "-pubin", "-inkey", "keys/ML-DSA-44.pub", "-in", "keys/msg.txt", "-sigfile", "keys/missing.sig"]}
+{"name": "pkeyutl-verify-no-sigfile", "args": ["pkeyutl", "-verify", "-pubin", "-inkey", "keys/ML-DSA-44.pub", "-in", "keys/msg.txt"]}
+{"name": "pkeyutl-context-too-long", "args": ["pkeyutl", "-sign", "-inkey", "keys/ML-DSA-44.pem", "-in", "keys/msg.txt", "-pkeyopt", "context-string:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]}
+{"name": "pkeyutl-context-255", "args": ["pkeyutl", "-sign", "-inkey", "keys/ML-DSA-44.pem", "-in", "keys/msg.txt", "-pkeyopt", "deterministic:1", "-pkeyopt", "context-string:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "-out", "sig.bin"]}
+{"name": "pkeyutl-slh-dsa-context-too-long", "args": ["pkeyutl", "-verify", "-inkey", "keys/SLH-DSA-SHA2-128f.pem", "-in", "keys/msg.txt", "-sigfile", "keys/SLH-DSA-SHA2-128f.sig", "-pkeyopt", "hexcontext-string:00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"]}
+{"name": "pkeyutl-unknown-pkeyopt", "args": ["pkeyutl", "-sign", "-inkey", "keys/ML-DSA-44.pem", "-in", "keys/msg.txt", "-pkeyopt", "bogus:1"]}
+{"name": "pkeyutl-pkeyopt-without-value", "args": ["pkeyutl", "-sign", "-inkey", "keys/ML-DSA-44.pem", "-in", "keys/msg.txt", "-pkeyopt", "deterministic"]}
+{"name": "pkeyutl-bad-test-entropy", "args": ["pkeyutl", "-sign", "-inkey", "keys/SLH-DSA-SHA2-128f.pem", "-in", "keys/msg.txt", "-pkeyopt", "hextest-entropy:00"]}
+{"name": "pkeyutl-mu-for-slh-dsa", "args": ["pkeyutl", "-sign", "-inkey", "keys/SLH-DSA-SHA2-128f.pem", "-in", "keys/msg.txt", "-pkeyopt", "mu:1"]}
+{"name": "pkeyutl-sign-public-key", "args": ["pkeyutl", "-sign", "-pubin", "-inkey", "keys/ML-DSA-44.pub", "-in", "keys/msg.txt"]}
+{"name": "pkeyutl-sign-missing-key", "args": ["pkeyutl", "-sign", "-inkey", "keys/missing.pem", "-in", "keys/msg.txt"]}
+{"name": "pkeyutl-sign-truncated-key", "args": ["pkeyutl", "-sign", "-inkey", "keys/truncated.pem", "-in", "keys/msg.txt"]}
+{"name": "pkeyutl-sign-public-key-file", "args": ["pkeyutl", "-sign", "-inkey", "keys/ML-DSA-44.pub", "-in", "keys/msg.txt"]}
+{"name": "pkeyutl-sign-kem-key", "args": ["pkeyutl", "-sign", "-inkey", "keys/ML-KEM-512.pem", "-in", "keys/msg.txt"]}
+{"name": "pkeyutl-sign-digest", "args": ["pkeyutl", "-sign", "-inkey", "keys/ML-DSA-44.pem", "-in", "keys/msg.txt", "-digest", "sha256"]}
+{"name": "pkeyutl-sign-stdin", "args": ["pkeyutl", "-sign", "-inkey", "keys/ML-DSA-44.pem"], "stdin": "abc"}
+{"name": "pkeyutl-sign-missing-input", "args": ["pkeyutl", "-sign", "-inkey", "keys/ML-DSA-44.pem", "-in", "keys/missing.txt"]}
+{"name": "pkeyutl-no-key", "args": ["pkeyutl", "-sign", "-in", "keys/msg.txt"]}
+{"name": "pkeyutl-unknown-option", "args": ["pkeyutl", "-sign", "-inkey", "keys/ML-DSA-44.pem", "-bogus"]}
+{"name": "pkeyutl-x25519-derive", "args": ["pkeyutl", "-derive", "-inkey", "keys/X25519.pem", "-peerkey", "keys/X25519-peer.pub", "-hexdump"]}
+{"name": "pkeyutl-x448-derive", "args": ["pkeyutl", "-derive", "-inkey", "keys/X448.pem", "-peerkey", "keys/X448-peer.pub", "-out", "ss.bin"]}
+{"name": "pkeyutl-p-256-derive", "args": ["pkeyutl", "-derive", "-inkey", "keys/P-256.pem", "-peerkey", "keys/P-256-peer.pub.der", "-peerform", "DER", "-hexdump"]}
+{"name": "pkeyutl-derive-other-type", "args": ["pkeyutl", "-derive", "-inkey", "keys/X25519.pem", "-peerkey", "keys/X448-peer.pub"]}
+{"name": "pkeyutl-derive-other-curve", "args": ["pkeyutl", "-derive", "-inkey", "keys/P-256.pem", "-peerkey", "keys/P-384.pub"]}
+{"name": "pkeyutl-derive-missing-peer", "args": ["pkeyutl", "-derive", "-inkey", "keys/X25519.pem", "-peerkey", "keys/missing.pub"]}
+{"name": "pkeyutl-derive-without-peer", "args": ["pkeyutl", "-derive", "-inkey", "keys/X25519.pem"]}
+{"name": "pkeyutl-peerkey-without-derive", "args": ["pkeyutl", "-sign", "-inkey", "keys/ED25519.pem", "-peerkey", "keys/X25519-peer.pub"]}
+{"name": "pkeyutl-derive-signing-key", "args": ["pkeyutl", "-derive", "-inkey", "keys/ED25519.pem", "-peerkey", "keys/ED25519.pub"]}
+{"name": "pkeyutl-ed25519-sign", "args": ["pkeyutl", "-sign", "-inkey", "keys/ED25519.pem", "-in", "keys/msg.txt", "-hexdump"]}
+{"name": "pkeyutl-ed25519-sign-rawin", "args": ["pkeyutl", "-sign", "-rawin", "-inkey", "keys/ED25519.pem", "-in", "keys/msg.txt", "-out", "sig.bin"]}
+{"name": "pkeyutl-ed25519-verify", "args": ["pkeyutl", "-verify", "-pubin", "-inkey", "keys/ED25519.pub", "-in", "keys/msg.txt", "-sigfile", "keys/ED25519.sig"]}
+{"name": "pkeyutl-ed25519-verify-wrong-message", "args": ["pkeyutl", "-verify", "-pubin", "-inkey", "keys/ED25519.pub", "-in", "keys/mu.bin", "-sigfile", "keys/ED25519.sig"]}
+{"name": "pkeyutl-ed25519-prehash", "args": ["pkeyutl", "-sign", "-inkey", "keys/ED25519.pem", "-in", "keys/msg.txt", "-pkeyopt", "instance:Ed25519ph", "-hexdump"]}
+{"name": "pkeyutl-ed25519-context", "args": ["pkeyutl", "-sign", "-inkey", "keys/ED25519.pem", "-in", "keys/msg.txt", "-pkeyopt", "instance:ed25519ctx", "-pkeyopt", "context-string:oxi-ssl", "-hexdump"]}
+{"name": "pkeyutl-ed25519-digest", "args": ["pkeyutl", "-sign", "-inkey", "keys/ED25519.pem", "-in", "keys/msg.txt", "-digest", "sha512"]}
+{"name": "pkeyutl-ed25519-bad-instance", "args": ["pkeyutl", "-sign", "-inkey", "keys/ED25519.pem", "-in", "keys/msg.txt", "-pkeyopt", "instance:Ed1"]}
+{"name": "pkeyutl-ed448-sign", "args": ["pkeyutl", "-sign", "-inkey", "keys/ED448.pem", "-in", "keys/msg.txt", "-hexdump"]}
+{"name": "pkeyutl-ed448-sign-rawin", "args": ["pkeyutl", "-sign", "-rawin", "-inkey", "keys/ED448.pem", "-in", "keys/msg.txt", "-out", "sig.bin"]}
+{"name": "pkeyutl-ed448-verify", "args": ["pkeyutl", "-verify", "-pubin", "-inkey", "keys/ED448.pub", "-in", "keys/msg.txt", "-sigfile", "keys/ED448.sig"]}
+{"name": "pkeyutl-ed448-verify-wrong-message", "args": ["pkeyutl", "-verify", "-pubin", "-inkey", "keys/ED448.pub", "-in", "keys/mu.bin", "-sigfile", "keys/ED448.sig"]}
+{"name": "pkeyutl-ed448-prehash", "args": ["pkeyutl", "-sign", "-inkey", "keys/ED448.pem", "-in", "keys/msg.txt", "-pkeyopt", "instance:Ed448ph", "-hexdump"]}
+{"name": "pkeyutl-ed448-context", "args": ["pkeyutl", "-sign", "-inkey", "keys/ED448.pem", "-in", "keys/msg.txt", "-pkeyopt", "instance:ed25519ctx", "-pkeyopt", "context-string:oxi-ssl", "-hexdump"]}
+{"name": "pkeyutl-ed448-digest", "args": ["pkeyutl", "-sign", "-inkey", "keys/ED448.pem", "-in", "keys/msg.txt", "-digest", "sha512"]}
+{"name": "pkeyutl-ed448-bad-instance", "args": ["pkeyutl", "-sign", "-inkey", "keys/ED448.pem", "-in", "keys/msg.txt", "-pkeyopt", "instance:Ed1"]}
+{"name": "pkeyutl-ed25519-context-without-instance", "args": ["pkeyutl", "-sign", "-inkey", "keys/ED25519.pem", "-in", "keys/msg.txt", "-pkeyopt", "context-string:oxi-ssl"]}
+{"name": "pkeyutl-ed25519-ctx-without-context", "args": ["pkeyutl", "-sign", "-inkey", "keys/ED25519.pem", "-in", "keys/msg.txt", "-pkeyopt", "instance:Ed25519ctx"]}
+{"name": "pkeyutl-ed25519-verify-context-without-instance", "args": ["pkeyutl", "-verify", "-pubin", "-inkey", "keys/ED25519.pub", "-in", "keys/msg.txt", "-sigfile", "keys/ED25519.sig", "-pkeyopt", "context-string:oxi-ssl"]}
+{"name": "pkeyutl-ed25519-deterministic", "args": ["pkeyutl", "-sign", "-inkey", "keys/ED25519.pem", "-in", "keys/msg.txt", "-pkeyopt", "deterministic:1"]}
+{"name": "pkeyutl-p-256-verify", "args": ["pkeyutl", "-verify", "-pubin", "-inkey", "keys/P-256.pub", "-in", "keys/P-256.digest", "-sigfile", "keys/P-256.sig"]}
+{"name": "pkeyutl-p-256-verify-private-key", "args": ["pkeyutl", "-verify", "-inkey", "keys/P-256.der", "-keyform", "DER", "-in", "keys/P-256.digest", "-sigfile", "keys/P-256.sig"]}
+{"name": "pkeyutl-p-256-verify-wrong-digest", "args": ["pkeyutl", "-verify", "-pubin", "-inkey", "keys/P-256.pub", "-in", "keys/mu.bin", "-sigfile", "keys/P-256.sig"]}
+{"name": "pkeyutl-p-384-verify-other-curve", "args": ["pkeyutl", "-verify", "-pubin", "-inkey", "keys/P-384.pub", "-in", "keys/P-256.digest", "-sigfile", "keys/P-256.sig"]}
+{"name": "pkeyutl-x25519-sign", "args": ["pkeyutl", "-sign", "-inkey", "keys/X25519.pem", "-in", "keys/msg.txt"]}
+{"name": "dgst-sign-ml-dsa-hex", "args": ["dgst", "-sign", "keys/ML-DSA-44.pem", "-sigopt", "deterministic:1", "-hex", "keys/msg.txt"]}
+{"name": "dgst-sign-ml-dsa-out", "args": ["dgst", "-sign", "keys/ML-DSA-65.der", "-keyform", "DER", "-sigopt", "deterministic:1", "-sigopt", "context-string:oxi-ssl", "-out", "sig.bin", "keys/msg.txt"]}
+{"name": "dgst-sign-slh-dsa-colons", "args": ["dgst", "-sign", "keys/SLH-DSA-SHA2-128f.pem", "-sigopt", "deterministic:1", "-hex", "-c", "keys/msg.txt"]}
+{"name": "dgst-sign-ml-dsa-coreutils", "args": ["dgst", "-sign", "keys/ML-DSA-44.pem", "-sigopt", "deterministic:1", "-hex", "-r", "keys/msg.txt"]}
+{"name": "dgst-sign-stdin", "args": ["dgst", "-sign", "keys/ED25519.pem", "-hex"], "stdin": "abc"}
+{"name": "dgst-sign-ed25519", "args": ["dgst", "-sign", "keys/ED25519.pem", "-hex", "keys/msg.txt"]}
+{"name": "dgst-sign-ed448", "args": ["dgst", "-sign", "keys/ED448.pem", "-out", "sig.bin", "keys/msg.txt"]}
+{"name": "dgst-sign-ed448-prehash", "args": ["dgst", "-sign", "keys/ED448.pem", "-sigopt", "instance:Ed448ph", "-hex", "keys/msg.txt"]}
+{"name": "dgst-verify-ml-dsa", "args": ["dgst", "-verify", "keys/ML-DSA-87.pub", "-signature", "keys/ML-DSA-87.sig", "keys/msg.txt"]}
+{"name": "dgst-verify-ml-dsa-context", "args": ["dgst", "-verify", "keys/ML-DSA-87.pub", "-sigopt", "context-string:oxi-ssl", "-signature", "keys/ML-DSA-87.ctx.sig", "keys/msg.txt"]}
+{"name": "dgst-verify-slh-dsa", "args": ["dgst", "-verify", "keys/SLH-DSA-SHAKE-128s.pub", "-signature", "keys/SLH-DSA-SHAKE-128s.sig", "keys/msg.txt"]}
+{"name": "dgst-prverify-slh-dsa", "args": ["dgst", "-prverify", "keys/SLH-DSA-SHA2-192f.pem", "-signature", "keys/SLH-DSA-SHA2-192f.sig", "keys/msg.txt"]}
+{"name": "dgst-verify-failure", "args": ["dgst", "-verify", "keys/ML-DSA-44.pub", "-signature", "keys/ML-DSA-44.ctx.sig", "keys/msg.txt"]}
+{"name": "dgst-verify-ed25519", "args": ["dgst", "-verify", "keys/ED25519.pub", "-signature", "keys/ED25519.sig", "keys/msg.txt"]}
+{"name": "dgst-verify-out", "args": ["dgst", "-verify", "keys/ED448.pub", "-signature", "keys/ED448.sig", "-out", "result.txt", "keys/msg.txt"]}
+{"name": "dgst-verify-without-signature", "args": ["dgst", "-verify", "keys/ML-DSA-44.pub", "keys/msg.txt"]}
+{"name": "dgst-verify-missing-signature", "args": ["dgst", "-verify", "keys/ML-DSA-44.pub", "-signature", "keys/missing.sig", "keys/msg.txt"]}
+{"name": "dgst-sign-with-digest", "args": ["dgst", "-sha256", "-sign", "keys/ML-DSA-44.pem", "keys/msg.txt"]}
+{"name": "dgst-sign-with-signature", "args": ["dgst", "-sign", "keys/ML-DSA-44.pem", "-signature", "keys/ML-DSA-44.sig", "keys/msg.txt"]}
+{"name": "dgst-sign-bad-sigopt", "args": ["dgst", "-sign", "keys/ML-DSA-44.pem", "-sigopt", "bogus:1", "keys/msg.txt"]}
+{"name": "dgst-sign-kem-key", "args": ["dgst", "-sign", "keys/ML-KEM-512.pem", "keys/msg.txt"]}
+{"name": "dgst-sign-x25519", "args": ["dgst", "-sign", "keys/X25519.pem", "keys/msg.txt"]}
+{"name": "dgst-sign-two-files", "args": ["dgst", "-sign", "keys/ED25519.pem", "keys/msg.txt", "keys/mu.bin"]}
+{"name": "dgst-sign-with-hmac", "args": ["dgst", "-sign", "keys/ED25519.pem", "-hmac", "key", "keys/msg.txt"]}
+{"name": "dgst-sign-missing-key", "args": ["dgst", "-sign", "keys/missing.pem", "keys/msg.txt"]}
+{"name": "dgst-sign-xoflen", "args": ["dgst", "-sign", "keys/ED25519.pem", "-xoflen", "4", "keys/msg.txt"]}
+{"name": "dgst-verify-private-key-as-public", "args": ["dgst", "-verify", "keys/ED25519.pem", "-signature", "keys/ED25519.sig", "keys/msg.txt"]}
+{"name": "list-public-key-ml-kem-512", "args": ["list", "-public-key-algorithms", "-select", "ML-KEM-512"]}
+{"name": "list-public-key-ml-kem-768", "args": ["list", "-public-key-algorithms", "-select", "ML-KEM-768"]}
+{"name": "list-public-key-ml-kem-1024", "args": ["list", "-public-key-algorithms", "-select", "ML-KEM-1024"]}
+{"name": "list-public-key-ml-dsa-44", "args": ["list", "-public-key-algorithms", "-select", "ML-DSA-44"]}
+{"name": "list-public-key-ml-dsa-65", "args": ["list", "-public-key-algorithms", "-select", "ML-DSA-65"]}
+{"name": "list-public-key-ml-dsa-87", "args": ["list", "-public-key-algorithms", "-select", "ML-DSA-87"]}
+{"name": "list-public-key-slh-dsa-sha2-128s", "args": ["list", "-public-key-algorithms", "-select", "SLH-DSA-SHA2-128s"]}
+{"name": "list-public-key-slh-dsa-sha2-128f", "args": ["list", "-public-key-algorithms", "-select", "SLH-DSA-SHA2-128f"]}
+{"name": "list-public-key-slh-dsa-sha2-192s", "args": ["list", "-public-key-algorithms", "-select", "SLH-DSA-SHA2-192s"]}
+{"name": "list-public-key-slh-dsa-sha2-192f", "args": ["list", "-public-key-algorithms", "-select", "SLH-DSA-SHA2-192f"]}
+{"name": "list-public-key-slh-dsa-sha2-256s", "args": ["list", "-public-key-algorithms", "-select", "SLH-DSA-SHA2-256s"]}
+{"name": "list-public-key-slh-dsa-sha2-256f", "args": ["list", "-public-key-algorithms", "-select", "SLH-DSA-SHA2-256f"]}
+{"name": "list-public-key-slh-dsa-shake-128s", "args": ["list", "-public-key-algorithms", "-select", "SLH-DSA-SHAKE-128s"]}
+{"name": "list-public-key-slh-dsa-shake-128f", "args": ["list", "-public-key-algorithms", "-select", "SLH-DSA-SHAKE-128f"]}
+{"name": "list-public-key-slh-dsa-shake-192s", "args": ["list", "-public-key-algorithms", "-select", "SLH-DSA-SHAKE-192s"]}
+{"name": "list-public-key-slh-dsa-shake-192f", "args": ["list", "-public-key-algorithms", "-select", "SLH-DSA-SHAKE-192f"]}
+{"name": "list-public-key-slh-dsa-shake-256s", "args": ["list", "-public-key-algorithms", "-select", "SLH-DSA-SHAKE-256s"]}
+{"name": "list-public-key-slh-dsa-shake-256f", "args": ["list", "-public-key-algorithms", "-select", "SLH-DSA-SHAKE-256f"]}
+{"name": "list-public-key-ec", "args": ["list", "-public-key-algorithms", "-select", "EC"]}
+{"name": "list-public-key-x25519", "args": ["list", "-public-key-algorithms", "-select", "X25519"]}
+{"name": "list-public-key-x448", "args": ["list", "-public-key-algorithms", "-select", "X448"]}
+{"name": "list-public-key-ed25519", "args": ["list", "-public-key-algorithms", "-select", "ED25519"]}
+{"name": "list-public-key-ed448", "args": ["list", "-public-key-algorithms", "-select", "ED448"]}
+{"name": "list-signature-ml-dsa-44", "args": ["list", "-signature-algorithms", "-select", "ML-DSA-44"]}
+{"name": "list-signature-ml-dsa-65", "args": ["list", "-signature-algorithms", "-select", "ML-DSA-65"]}
+{"name": "list-signature-ml-dsa-87", "args": ["list", "-signature-algorithms", "-select", "ML-DSA-87"]}
+{"name": "list-signature-slh-dsa-sha2-128s", "args": ["list", "-signature-algorithms", "-select", "SLH-DSA-SHA2-128s"]}
+{"name": "list-signature-slh-dsa-sha2-128f", "args": ["list", "-signature-algorithms", "-select", "SLH-DSA-SHA2-128f"]}
+{"name": "list-signature-slh-dsa-sha2-192s", "args": ["list", "-signature-algorithms", "-select", "SLH-DSA-SHA2-192s"]}
+{"name": "list-signature-slh-dsa-sha2-192f", "args": ["list", "-signature-algorithms", "-select", "SLH-DSA-SHA2-192f"]}
+{"name": "list-signature-slh-dsa-sha2-256s", "args": ["list", "-signature-algorithms", "-select", "SLH-DSA-SHA2-256s"]}
+{"name": "list-signature-slh-dsa-sha2-256f", "args": ["list", "-signature-algorithms", "-select", "SLH-DSA-SHA2-256f"]}
+{"name": "list-signature-slh-dsa-shake-128s", "args": ["list", "-signature-algorithms", "-select", "SLH-DSA-SHAKE-128s"]}
+{"name": "list-signature-slh-dsa-shake-128f", "args": ["list", "-signature-algorithms", "-select", "SLH-DSA-SHAKE-128f"]}
+{"name": "list-signature-slh-dsa-shake-192s", "args": ["list", "-signature-algorithms", "-select", "SLH-DSA-SHAKE-192s"]}
+{"name": "list-signature-slh-dsa-shake-192f", "args": ["list", "-signature-algorithms", "-select", "SLH-DSA-SHAKE-192f"]}
+{"name": "list-signature-slh-dsa-shake-256s", "args": ["list", "-signature-algorithms", "-select", "SLH-DSA-SHAKE-256s"]}
+{"name": "list-signature-slh-dsa-shake-256f", "args": ["list", "-signature-algorithms", "-select", "SLH-DSA-SHAKE-256f"]}
+{"name": "list-signature-ed25519", "args": ["list", "-signature-algorithms", "-select", "ED25519"]}
+{"name": "list-signature-ed448", "args": ["list", "-signature-algorithms", "-select", "ED448"]}
+{"name": "list-signature-ecdsa", "args": ["list", "-signature-algorithms", "-select", "ECDSA"]}
+{"name": "list-kem-ml-kem-512", "args": ["list", "-kem-algorithms", "-select", "ML-KEM-512"]}
+{"name": "list-kem-ml-kem-768", "args": ["list", "-kem-algorithms", "-select", "ML-KEM-768"]}
+{"name": "list-kem-ml-kem-1024", "args": ["list", "-kem-algorithms", "-select", "ML-KEM-1024"]}
+{"name": "list-public-key-by-oid", "args": ["list", "-public-key-algorithms", "-select", "2.16.840.1.101.3.4.3.17"]}
+{"name": "list-signature-by-alias", "args": ["list", "-signature-algorithms", "-select", "id-slh-dsa-shake-256f"]}
+{"name": "list-kem-by-alias", "args": ["list", "-kem-algorithms", "-select", "mlkem1024"]}
+{"name": "list-kem-no-match", "args": ["list", "-kem-algorithms", "-select", "ML-DSA-44"]}
+{"name": "list-signature-no-match", "args": ["list", "-signature-algorithms", "-select", "X448"]}
+{"name": "list-kem-and-signature", "args": ["list", "-kem-algorithms", "-signature-algorithms", "-select", "ML-DSA-44"]}
+{"name": "list-three-key-sections", "args": ["list", "-public-key-algorithms", "-kem-algorithms", "-signature-algorithms", "-select", "ML-KEM-512"]}
+{"name": "list-public-key-no-match", "args": ["list", "-public-key-algorithms", "-select", "RSA-PSS-9"]}

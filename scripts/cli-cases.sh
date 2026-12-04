@@ -13,9 +13,20 @@
 #   of a stream carry thread ids and OpenSSL's source paths. They are removed:
 #   the end of every stream becomes one placeholder, whether stack lines were
 #   there or not, so the readable lines before them still compare exactly.
+# - stack-inner: pkeyutl prints the stack between the line that says why a
+#   key did not load and its own `pkeyutl: Error loading key`. The stack and
+#   that closing line become one placeholder at the end of the line before,
+#   on both sides, so the line before still compares exactly and oxi-ssl must
+#   print the closing line too. A replay compares the normalized text
+#   exactly; a placeholder is not a wildcard.
 # - rand: a line that is entirely hex or base64 of a length the rand cases ask
 #   for becomes a placeholder. A rand case must ask for a length listed here;
 #   a body of any other length stays literal and fails the replay.
+#
+# The key cases read keys/, a folder of keys, ciphertexts, and signatures the
+# oracle makes here from fixed seeds (key_fixtures below), so every recording
+# makes the same files. It is snapshotted into rust/app-cases/files/keys/ and
+# copied into each case's folder before the case runs.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 oracle="${1:-openssl}"
@@ -34,14 +45,138 @@ for n in "${hex_lengths[@]}"; do bodies+=("[0-9a-f]{$n}"); done
 bodies+=("${base64_lines[@]}")
 rand_regex="(?m)^(?:$(IFS='|'; echo "${bodies[*]}"))\$"
 stack_regex='(?m)(?:^[0-9A-F]+:error:[^\n]*\n)*(?:\[\.\.\])?\z'
+stack_inner_regex='\n(?:[0-9A-F]+:error:[^\n]*\n)*[a-z]+: Error loading key'
+
+# hexseq N [FIRST]: N bytes counting up from FIRST (default 0), as hex.
+hexseq() {
+  local i out=
+  for ((i = 0; i < $1; i++)); do out+=$(printf '%02x' $(((i + ${2:-0}) & 255))); done
+  echo "$out"
+}
+
+# unhex HEX FILE: writes the bytes HEX spells to FILE.
+unhex() {
+  printf '%b' "$(sed 's/../\\x&/g' <<<"$1")" >"$2"
+}
+
+# key_fixtures DIR: the files the key cases read, made by the oracle.
+# - <set>.pem and .der: a key of every ML-KEM, ML-DSA, and SLH-DSA set, from
+#   the seed 00 01 02 ...; <set>.pub and .pub.der: its public key.
+# - ML-KEM-<n>.ct and .ss: a ciphertext and its secret, encapsulated with the
+#   randomness 40 41 42 ...
+# - <set>.sig and .ctx.sig: the deterministic signature of msg.txt, without
+#   and with the context string `oxi-ssl`.
+# - X25519, X448, ED25519, ED448: keys made from fixed private bytes, the X
+#   keys with a peer; P-256 (with a peer), P-384, P-521: fixed EC keys.
+# - ED25519.sig, ED448.sig: their signatures of msg.txt; P-256.sig: an
+#   ECDSA signature of the digest P-256.digest.
+# - mu.bin: a 64-byte mu; truncated.pem and garbage.pem: files that hold no
+#   key.
+key_fixtures() {
+  local dir=$1 set n seed
+  mkdir -p "$dir"
+  cd "$dir"
+  printf 'The quick brown fox jumps over the lazy dog' >msg.txt
+  unhex "$(hexseq 64)" mu.bin
+  for set in ML-KEM-512 ML-KEM-768 ML-KEM-1024 ML-DSA-44 ML-DSA-65 ML-DSA-87 \
+    SLH-DSA-SHA2-128s SLH-DSA-SHA2-128f SLH-DSA-SHA2-192s SLH-DSA-SHA2-192f \
+    SLH-DSA-SHA2-256s SLH-DSA-SHA2-256f SLH-DSA-SHAKE-128s SLH-DSA-SHAKE-128f \
+    SLH-DSA-SHAKE-192s SLH-DSA-SHAKE-192f SLH-DSA-SHAKE-256s SLH-DSA-SHAKE-256f; do
+    case $set in
+      ML-KEM-*) n=64 ;;
+      ML-DSA-*) n=32 ;;
+      *128?) n=48 ;;
+      *192?) n=72 ;;
+      *) n=96 ;;
+    esac
+    seed=$(hexseq "$n")
+    "$oracle" genpkey -algorithm "$set" -pkeyopt "hexseed:$seed" -out "$set.pem"
+    "$oracle" pkey -in "$set.pem" -outform DER -out "$set.der"
+    "$oracle" pkey -in "$set.pem" -pubout -out "$set.pub"
+    "$oracle" pkey -in "$set.pem" -pubout -outform DER -out "$set.pub.der"
+    case $set in
+      ML-KEM-*)
+        "$oracle" pkeyutl -encap -pubin -inkey "$set.pub" \
+          -pkeyopt "hexikme:$(hexseq 32 64)" -out "$set.ct" -secret "$set.ss"
+        ;;
+      *)
+        "$oracle" pkeyutl -sign -inkey "$set.pem" -in msg.txt \
+          -pkeyopt deterministic:1 -out "$set.sig"
+        "$oracle" pkeyutl -sign -inkey "$set.pem" -in msg.txt \
+          -pkeyopt deterministic:1 -pkeyopt context-string:oxi-ssl -out "$set.ctx.sig"
+        ;;
+    esac
+  done
+  unhex "302e020100300506032b656e04220420$(hexseq 32 96)" X25519.der
+  unhex "302e020100300506032b656e04220420$(hexseq 32 128)" X25519-peer.der
+  unhex "3046020100300506032b656f043a0438$(hexseq 56 96)" X448.der
+  unhex "3046020100300506032b656f043a0438$(hexseq 56 160)" X448-peer.der
+  unhex "302e020100300506032b657004220420$(hexseq 32 192)" ED25519.der
+  unhex "3047020100300506032b6571043b0439$(hexseq 57 192)" ED448.der
+  cat >P-256.pem <<'PEM'
+-----BEGIN PRIVATE KEY-----
+MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQggKjS9zpJ5q2GONm/
+O2OzvLYnyyLD3vmjcxXVW0I5QKOhRANCAASlJxvR9D7vmJso4CxRD3JZwjOEeQ85
+FxN/osRqz1LNcqkg+gY36ud0i+zAD+90Mhlzm1ToLyckThOcEHxleUye
+-----END PRIVATE KEY-----
+PEM
+  cat >P-256-peer.pem <<'PEM'
+-----BEGIN PRIVATE KEY-----
+MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgS1Mzjep0ydGmwESj
+fSx/jLa4jf9dRNUWlM9e0tjeI32hRANCAATseS5bQoPfyykzAFknkUb1HZmMVTuF
+rG63/CD3+vC6ClrkT9QYKYY2HEsJSkZCzA4vEC8F+drBM2V4UdoVM2YV
+-----END PRIVATE KEY-----
+PEM
+  cat >P-384.pem <<'PEM'
+-----BEGIN PRIVATE KEY-----
+MIG2AgEAMBAGByqGSM49AgEGBSuBBAAiBIGeMIGbAgEBBDBbafN36joJW1JY45uH
+F4LqaghZBQqjSZWOrxd/g9DULMnLCoqPsAnKdHJcYbefydShZANiAAQyHWEcGpTD
+7DLH05Nh81uGL2j19qBg6bvBz7hkOcs6cRxSsGNTDbdPj97ohx8E0qWq+fEodQ5P
+LbjOrYTG6P0MFxrgqHRKcwSW8/9qtGNXs1prm+UOxPttkpculGtldho=
+-----END PRIVATE KEY-----
+PEM
+  cat >P-521.pem <<'PEM'
+-----BEGIN PRIVATE KEY-----
+MIHuAgEAMBAGByqGSM49AgEGBSuBBAAjBIHWMIHTAgEBBEIBB35cTMTk0QwtHw4s
+diPSF/D8rE1EN6hztxC2OIf2pHedsY0q2PEfIx3QAbxaTOODQc340eRNrD/9cUyj
+Fv/umi6hgYkDgYYABAGEs4BoKggBdKa4P7STEXm78HA3PHT0DEnJ5S1iTlJpE4nN
+u+X5iHdlzuInDC/FNiqRbaVWJ95sabfBa/11Gq+O5AD3tmRMTTF4fLwlpc9ABbgj
+7UrS2QtVWCM3fatW6j6CF8JuTfF67MLQW+KGmPcy48HBHGZKJirxD4rt+nOqwNFL
+xg==
+-----END PRIVATE KEY-----
+PEM
+  for set in X25519 X25519-peer X448 X448-peer ED25519 ED448; do
+    "$oracle" pkey -inform DER -in "$set.der" -out "$set.pem"
+  done
+  for set in P-256 P-256-peer P-384 P-521; do
+    "$oracle" pkey -in "$set.pem" -outform DER -out "$set.der"
+  done
+  for set in X25519 X25519-peer X448 X448-peer ED25519 ED448 P-256 P-256-peer P-384 P-521; do
+    "$oracle" pkey -in "$set.pem" -pubout -out "$set.pub"
+    "$oracle" pkey -in "$set.pem" -pubout -outform DER -out "$set.pub.der"
+  done
+  for set in ED25519 ED448; do
+    "$oracle" pkeyutl -sign -inkey "$set.pem" -in msg.txt -out "$set.sig"
+  done
+  unhex "$(hexseq 32 160)" P-256.digest
+  unhex 3046022100fa235e8a5670ec410c0c6535102bce92c5d90e3cb3dc32bef5654cf93c70d239022100d8bacf9640c6948db2457124af6e4a1fe7dc3d611376579c13e469109a951b44 P-256.sig
+  head -n 3 ML-DSA-44.pem >truncated.pem
+  printf 'not a key\n' >garbage.pem
+  cd - >/dev/null
+}
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 export OPENSSL_CONF=/dev/null
+key_fixtures "$work/keys"
+"$oracle" pkeyutl -verify -inkey "$work/keys/P-256.pub" -pubin -in "$work/keys/P-256.digest" \
+  -sigfile "$work/keys/P-256.sig" >/dev/null
 rust-anything app record "$work" --no-traps \
   --inputs "$PWD/$cases/cases.jsonl" \
+  --fresh keys \
   --normalize "rand=$rand_regex" \
   --normalize "stack=$stack_regex" \
+  --normalize "stack-inner=$stack_inner_regex" \
   -- "$oracle"
 
 find "$cases" -mindepth 1 -maxdepth 1 \

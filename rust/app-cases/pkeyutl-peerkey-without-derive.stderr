@@ -1,0 +1,3 @@
+pkeyutl: -peerkey option not allowed without -derive.
+pkeyutl: Use -help for summary.
+[..]
