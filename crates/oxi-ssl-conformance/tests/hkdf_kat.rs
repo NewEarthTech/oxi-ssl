@@ -112,7 +112,8 @@ fn rfc_5869_appendix_a() {
         let at = case.section;
         let algorithm = algorithm(case.hash);
         let (ikm, salt, info) = (bytes(case.ikm), bytes(case.salt), bytes(case.info));
-        let prk = hkdf::extract_dyn(algorithm, &salt, &ikm).unwrap_or_else(|e| panic!("{at}: {e}"));
+        let mut prk = vec![0u8; algorithm.output_len()];
+        hkdf::extract_dyn(algorithm, &salt, &ikm, &mut prk).unwrap_or_else(|e| panic!("{at}: {e}"));
         assert_eq!(prk, bytes(case.prk), "{at}: PRK");
         let mut expanded = vec![0u8; case.len];
         hkdf::expand_dyn(algorithm, &prk, &info, &mut expanded)

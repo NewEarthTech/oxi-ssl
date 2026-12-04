@@ -22,7 +22,8 @@ const MAX_ITERATIONS: u64 = 10_000;
 
 /// The accumulated hash of `iterations` key pairs and signatures.
 fn accumulate(set: ParameterSet, iterations: u64) -> [u8; 32] {
-    let mut source = Shake128::default().finalize_xof();
+    let mut source_xof = Shake128::default();
+    let mut source = source_xof.reader();
     let mut accumulator = Shake128::default();
     for _ in 0..iterations {
         let mut seed = [0u8; 32];
@@ -37,7 +38,7 @@ fn accumulate(set: ParameterSet, iterations: u64) -> [u8; 32] {
         accumulator.update(&signature);
     }
     let mut hash = [0u8; 32];
-    accumulator.finalize_xof().read(&mut hash);
+    accumulator.reader().read(&mut hash);
     hash
 }
 

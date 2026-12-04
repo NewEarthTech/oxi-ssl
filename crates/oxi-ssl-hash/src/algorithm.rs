@@ -1,9 +1,6 @@
 //! Choosing a digest at run time, by name, as the CLI and the algorithm
 //! registry do.
 
-use alloc::vec;
-use alloc::vec::Vec;
-
 use crate::{
     Digest, Sha1, Sha3_224, Sha3_256, Sha3_384, Sha3_512, Sha224, Sha256, Sha384, Sha512,
     Sha512_224, Sha512_256, Shake128, Shake256, Xof, XofReader,
@@ -15,27 +12,31 @@ use crate::{
 pub enum Error {
     /// An extendable output was asked of a fixed-length hash function.
     NotXof,
-    /// HMAC, and so HKDF and PBKDF2, was asked to run over an
-    /// extendable-output function.
+    /// A fixed-length digest was asked of an extendable-output function, or
+    /// HMAC, and so HKDF and PBKDF2, was asked to run over one.
     NotFixedLength,
-    /// A key derivation was asked for more output than it can give: over
-    /// 255 hash lengths for HKDF, or over 2^32 − 1 for PBKDF2.
+    /// More output was asked for than the function gives: over 255 hash
+    /// lengths for HKDF, or over 2^32 − 1 for PBKDF2.
     OutputTooLong,
     /// PBKDF2 was asked for zero iterations.
     ZeroIterations,
+    /// A buffer for a fixed-length digest or key is not the hash's output
+    /// length.
+    WrongOutputLength,
 }
 
 impl core::fmt::Display for Error {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             Self::NotXof => f.write_str("the algorithm is not an extendable-output function"),
-            Self::NotFixedLength => {
-                f.write_str("HMAC needs a fixed-length hash function, not an extendable-output one")
-            }
-            Self::OutputTooLong => {
-                f.write_str("the requested output is longer than the key derivation allows")
-            }
+            Self::NotFixedLength => f.write_str(
+                "the algorithm is an extendable-output function, not a fixed-length hash function",
+            ),
+            Self::OutputTooLong => f.write_str("the requested output is longer than allowed"),
             Self::ZeroIterations => f.write_str("PBKDF2 needs at least one iteration"),
+            Self::WrongOutputLength => {
+                f.write_str("the output buffer is not the hash function's output length")
+            }
         }
     }
 }
@@ -179,8 +180,13 @@ impl Algorithm {
         })
     }
 
-    /// The output length in bytes. For SHAKE128 and SHAKE256, which have no
-    /// fixed length, it is 32 and 64 bytes: twice the security strength.
+    /// The output length in bytes.
+    ///
+    /// SHAKE128 and SHAKE256 have no fixed length, and
+    /// [`Hasher::finalize_into`] refuses them. For them it is 32 and 64
+    /// bytes, twice the security strength: the output RSASSA-PSS and ECDSA
+    /// take from SHAKE (RFC 8692), and HashML-DSA and HashSLH-DSA (FIPS 204
+    /// and 205).
     pub fn output_len(self) -> usize {
         self.spec().output_len
     }
@@ -196,7 +202,20 @@ impl Algorithm {
     }
 }
 
+/// `out` as `D`'s output array.
+pub(crate) fn output_mut<D: Digest>(out: &mut [u8]) -> Result<&mut D::Output, Error>
+where
+    for<'a> &'a mut D::Output: TryFrom<&'a mut [u8]>,
+{
+    out.try_into().map_err(|_| Error::WrongOutputLength)
+}
+
 /// A hash state of any [`Algorithm`], chosen at run time.
+///
+/// Like the states it wraps, it finishes in place:
+/// [`finalize_into`](Hasher::finalize_into) and
+/// [`finalize_xof_into`](Hasher::finalize_xof_into) write into the caller's
+/// buffer and leave a fresh state for a new message.
 ///
 /// # Examples
 ///
@@ -206,8 +225,10 @@ impl Algorithm {
 /// let algorithm = Algorithm::from_name("sha256").ok_or("unknown digest")?;
 /// let mut hasher = Hasher::new(algorithm);
 /// hasher.update(b"abc");
-/// assert_eq!(hasher.finalize()[..4], [0xba, 0x78, 0x16, 0xbf]);
-/// # Ok::<(), &str>(())
+/// let mut digest = vec![0u8; algorithm.output_len()];
+/// hasher.finalize_into(&mut digest)?;
+/// assert_eq!(digest[..4], [0xba, 0x78, 0x16, 0xbf]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub struct Hasher {
     state: State,
@@ -288,43 +309,53 @@ impl Hasher {
         }
     }
 
-    /// The digest, [`Algorithm::output_len`] bytes long.
-    pub fn finalize(self) -> Vec<u8> {
-        match self.state {
-            State::Sha1(state) => state.finalize().to_vec(),
-            State::Sha224(state) => state.finalize().to_vec(),
-            State::Sha256(state) => state.finalize().to_vec(),
-            State::Sha384(state) => state.finalize().to_vec(),
-            State::Sha512(state) => state.finalize().to_vec(),
-            State::Sha512_224(state) => state.finalize().to_vec(),
-            State::Sha512_256(state) => state.finalize().to_vec(),
-            State::Sha3_224(state) => state.finalize().to_vec(),
-            State::Sha3_256(state) => state.finalize().to_vec(),
-            State::Sha3_384(state) => state.finalize().to_vec(),
-            State::Sha3_512(state) => state.finalize().to_vec(),
-            State::Shake128(state) => squeeze(state, Algorithm::Shake128.output_len()),
-            State::Shake256(state) => squeeze(state, Algorithm::Shake256.output_len()),
-        }
-    }
-
-    /// `len` bytes of output from an extendable-output function.
+    /// Writes the digest into `out`, which must be [`Algorithm::output_len`]
+    /// bytes long, and resets the state for a new message.
     ///
     /// # Errors
     ///
-    /// [`Error::NotXof`] when the algorithm has a fixed output length.
-    pub fn finalize_xof(self, len: usize) -> Result<Vec<u8>, Error> {
-        match self.state {
-            State::Shake128(state) => Ok(squeeze(state, len)),
-            State::Shake256(state) => Ok(squeeze(state, len)),
-            _ => Err(Error::NotXof),
+    /// [`Error::NotFixedLength`] for SHAKE128 and SHAKE256, which have no
+    /// fixed length, and [`Error::WrongOutputLength`] if `out` is not the
+    /// digest's length. The state and `out` are then unchanged.
+    pub fn finalize_into(&mut self, out: &mut [u8]) -> Result<(), Error> {
+        fn fixed<D: Digest>(state: &mut D, out: &mut [u8]) -> Result<(), Error>
+        where
+            for<'a> &'a mut D::Output: TryFrom<&'a mut [u8]>,
+        {
+            state.finalize_into(output_mut::<D>(out)?);
+            Ok(())
+        }
+        match &mut self.state {
+            State::Sha1(state) => fixed(state, out),
+            State::Sha224(state) => fixed(state, out),
+            State::Sha256(state) => fixed(state, out),
+            State::Sha384(state) => fixed(state, out),
+            State::Sha512(state) => fixed(state, out),
+            State::Sha512_224(state) => fixed(state, out),
+            State::Sha512_256(state) => fixed(state, out),
+            State::Sha3_224(state) => fixed(state, out),
+            State::Sha3_256(state) => fixed(state, out),
+            State::Sha3_384(state) => fixed(state, out),
+            State::Sha3_512(state) => fixed(state, out),
+            State::Shake128(_) | State::Shake256(_) => Err(Error::NotFixedLength),
         }
     }
-}
 
-fn squeeze<X: Xof>(xof: X, len: usize) -> Vec<u8> {
-    let mut out = vec![0u8; len];
-    xof.finalize_xof().read(&mut out);
-    out
+    /// Fills `out` with output from an extendable-output function, and
+    /// resets the state for a new message.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::NotXof`] when the algorithm has a fixed output length. The
+    /// state and `out` are then unchanged.
+    pub fn finalize_xof_into(&mut self, out: &mut [u8]) -> Result<(), Error> {
+        match &mut self.state {
+            State::Shake128(state) => state.reader().read(out),
+            State::Shake256(state) => state.reader().read(out),
+            _ => return Err(Error::NotXof),
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -337,6 +368,20 @@ mod tests {
         for byte in bytes {
             let _ = write!(out, "{byte:02x}");
         }
+        out
+    }
+
+    /// `output_len` bytes of `hasher`'s output, read by whichever finish its
+    /// algorithm takes.
+    fn finish(hasher: &mut Hasher) -> alloc::vec::Vec<u8> {
+        let algorithm = hasher.algorithm();
+        let mut out = alloc::vec![0u8; algorithm.output_len()];
+        let finished = if algorithm.is_xof() {
+            hasher.finalize_xof_into(&mut out)
+        } else {
+            hasher.finalize_into(&mut out)
+        };
+        assert_eq!(finished, Ok(()), "{algorithm:?}");
         out
     }
 
@@ -404,7 +449,7 @@ mod tests {
         ];
         let actual: alloc::vec::Vec<_> = expected
             .iter()
-            .map(|&(algorithm, _)| (algorithm, hex(&Hasher::new(algorithm).finalize())))
+            .map(|&(algorithm, _)| (algorithm, hex(&finish(&mut Hasher::new(algorithm)))))
             .collect();
         let expected: alloc::vec::Vec<_> = expected
             .iter()
@@ -419,14 +464,14 @@ mod tests {
             let message = message(2 * algorithm.block_len() + 3);
             let mut whole = Hasher::new(algorithm);
             whole.update(&message);
-            let expected = whole.finalize();
+            let expected = finish(&mut whole);
             for split in 0..=message.len() {
                 let (head, tail) = message.split_at(split);
                 let mut hasher = Hasher::new(algorithm);
                 hasher.update(head);
                 hasher.update(tail);
                 assert_eq!(
-                    hasher.finalize(),
+                    finish(&mut hasher),
                     expected,
                     "{algorithm:?} split at {split}"
                 );
@@ -444,29 +489,101 @@ mod tests {
             for byte in &message {
                 bytewise.update(core::slice::from_ref(byte));
             }
-            assert_eq!(bytewise.finalize(), whole.finalize(), "{algorithm:?}");
+            assert_eq!(finish(&mut bytewise), finish(&mut whole), "{algorithm:?}");
         }
     }
 
     #[test]
-    fn finalize_returns_output_len_bytes() {
+    fn finalize_xof_into_refuses_a_fixed_length_hash_and_leaves_the_state() {
+        for &algorithm in Algorithm::ALL.iter().filter(|a| !a.is_xof()) {
+            let mut hasher = Hasher::new(algorithm);
+            hasher.update(b"abc");
+            let mut out = [7u8; 10];
+            assert_eq!(
+                hasher.finalize_xof_into(&mut out),
+                Err(Error::NotXof),
+                "{algorithm:?}"
+            );
+            assert_eq!(out, [7; 10]);
+            let mut expected = Hasher::new(algorithm);
+            expected.update(b"abc");
+            assert_eq!(finish(&mut hasher), finish(&mut expected), "{algorithm:?}");
+        }
+    }
+
+    #[test]
+    fn finalize_xof_into_reads_zero_bytes_and_resets_the_state() {
+        for algorithm in [Algorithm::Shake128, Algorithm::Shake256] {
+            let mut hasher = Hasher::new(algorithm);
+            hasher.update(b"an earlier message");
+            assert_eq!(hasher.finalize_xof_into(&mut []), Ok(()), "{algorithm:?}");
+            hasher.update(b"abc");
+            let mut expected = Hasher::new(algorithm);
+            expected.update(b"abc");
+            assert_eq!(finish(&mut hasher), finish(&mut expected), "{algorithm:?}");
+        }
+    }
+
+    #[test]
+    fn finalize_into_refuses_shake_and_leaves_the_state() {
+        for algorithm in [Algorithm::Shake128, Algorithm::Shake256] {
+            let mut hasher = Hasher::new(algorithm);
+            hasher.update(b"abc");
+            let mut out = alloc::vec![7u8; algorithm.output_len()];
+            assert_eq!(hasher.finalize_into(&mut out), Err(Error::NotFixedLength));
+            assert!(out.iter().all(|&b| b == 7));
+            let mut expected = Hasher::new(algorithm);
+            expected.update(b"abc");
+            assert_eq!(finish(&mut hasher), finish(&mut expected), "{algorithm:?}");
+        }
+    }
+
+    #[test]
+    fn finalize_into_refuses_a_buffer_of_the_wrong_length_and_leaves_the_state() {
+        for &algorithm in Algorithm::ALL.iter().filter(|a| !a.is_xof()) {
+            let len = algorithm.output_len();
+            let mut hasher = Hasher::new(algorithm);
+            hasher.update(b"abc");
+            for wrong in [0, len - 1, len + 1] {
+                let mut out = alloc::vec![7u8; wrong];
+                assert_eq!(
+                    hasher.finalize_into(&mut out),
+                    Err(Error::WrongOutputLength),
+                    "{algorithm:?}, {wrong} bytes"
+                );
+                assert!(out.iter().all(|&b| b == 7));
+            }
+            let mut expected = Hasher::new(algorithm);
+            expected.update(b"abc");
+            assert_eq!(finish(&mut hasher), finish(&mut expected), "{algorithm:?}");
+        }
+    }
+
+    #[test]
+    fn finishing_resets_the_state_for_a_new_message() {
         for &algorithm in Algorithm::ALL {
-            let digest = Hasher::new(algorithm).finalize();
-            assert_eq!(digest.len(), algorithm.output_len(), "{algorithm:?}");
+            let mut hasher = Hasher::new(algorithm);
+            hasher.update(b"an earlier message");
+            finish(&mut hasher);
+            hasher.update(b"abc");
+            let mut expected = Hasher::new(algorithm);
+            expected.update(b"abc");
+            assert_eq!(finish(&mut hasher), finish(&mut expected), "{algorithm:?}");
         }
     }
 
     #[test]
-    fn finalize_xof_of_a_fixed_length_hash_is_not_xof() {
-        let result = Hasher::new(Algorithm::Sha256).finalize_xof(10);
-        assert_eq!(result, Err(Error::NotXof));
-    }
-
-    #[test]
-    fn finalize_xof_extends_the_default_output() {
-        let default = Hasher::new(Algorithm::Shake256).finalize();
-        let long = Hasher::new(Algorithm::Shake256).finalize_xof(200);
-        assert_eq!(long.map(|out| out[..64].to_vec()), Ok(default));
+    fn longer_xof_output_extends_the_output_len_bytes() {
+        for algorithm in [Algorithm::Shake128, Algorithm::Shake256] {
+            let short = finish(&mut Hasher::new(algorithm));
+            let mut long = [0u8; 200];
+            let read = Hasher::new(algorithm).finalize_xof_into(&mut long);
+            assert_eq!(
+                (read, &long[..short.len()]),
+                (Ok(()), &short[..]),
+                "{algorithm:?}"
+            );
+        }
     }
 
     #[test]

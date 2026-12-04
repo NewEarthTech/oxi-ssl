@@ -74,6 +74,7 @@ mod rounding;
 mod sampling;
 
 use alloc::boxed::Box;
+use alloc::vec;
 use alloc::vec::Vec;
 
 use oxi_ssl_hash::{Algorithm, Hasher};
@@ -154,24 +155,31 @@ const fn hash_oid(arc: u8) -> [u8; 11] {
 /// SHA-512, and SHAKE128 with a 256-bit output. SHAKE256 gives 512 bits.
 /// SHA-1 is not approved for signatures, so it is refused.
 fn prehash(hash: Algorithm, message: &[u8]) -> Result<([u8; 11], Vec<u8>), Error> {
-    let arc = match hash {
-        Algorithm::Sha256 => 1,
-        Algorithm::Sha384 => 2,
-        Algorithm::Sha512 => 3,
-        Algorithm::Sha224 => 4,
-        Algorithm::Sha512_224 => 5,
-        Algorithm::Sha512_256 => 6,
-        Algorithm::Sha3_224 => 7,
-        Algorithm::Sha3_256 => 8,
-        Algorithm::Sha3_384 => 9,
-        Algorithm::Sha3_512 => 10,
-        Algorithm::Shake128 => 11,
-        Algorithm::Shake256 => 12,
+    let (arc, len) = match hash {
+        Algorithm::Sha256 => (1, 32),
+        Algorithm::Sha384 => (2, 48),
+        Algorithm::Sha512 => (3, 64),
+        Algorithm::Sha224 => (4, 28),
+        Algorithm::Sha512_224 => (5, 28),
+        Algorithm::Sha512_256 => (6, 32),
+        Algorithm::Sha3_224 => (7, 28),
+        Algorithm::Sha3_256 => (8, 32),
+        Algorithm::Sha3_384 => (9, 48),
+        Algorithm::Sha3_512 => (10, 64),
+        Algorithm::Shake128 => (11, 32),
+        Algorithm::Shake256 => (12, 64),
         _ => return Err(Error::UnsupportedHash),
     };
     let mut hasher = Hasher::new(hash);
     hasher.update(message);
-    Ok((hash_oid(arc), hasher.finalize()))
+    let mut digest = vec![0u8; len];
+    let finished = if hash.is_xof() {
+        hasher.finalize_xof_into(&mut digest)
+    } else {
+        hasher.finalize_into(&mut digest)
+    };
+    finished.map_err(|_| Error::UnsupportedHash)?;
+    Ok((hash_oid(arc), digest))
 }
 
 /// 32 random bytes for ξ or rnd.

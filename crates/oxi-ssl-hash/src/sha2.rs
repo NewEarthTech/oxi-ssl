@@ -5,10 +5,10 @@
 //! initial value and output length. SHA-384, SHA-512, SHA-512/224, and
 //! SHA-512/256 share the 64-bit one the same way.
 
-use zeroize::Zeroize;
+use zeroize::Zeroizing;
 
 use crate::Digest;
-use crate::block::{BlockBuffer, big_endian_prefix};
+use crate::block::{BlockBuffer, write_big_endian};
 
 const K256: [u32; 64] = [
     0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
@@ -158,86 +158,112 @@ const SHA512_256_IV: [u64; 8] = [
 
 /// The state SHA-224 and SHA-256 share: eight 32-bit words, 64-byte blocks,
 /// and a 64-bit message length in bits.
-#[derive(Clone)]
 struct State256 {
-    h: [u32; 8],
+    h: Zeroizing<[u32; 8]>,
     buffer: BlockBuffer<64>,
     bits: u64,
 }
 
-impl State256 {
-    const fn new(iv: [u32; 8]) -> Self {
+impl Clone for State256 {
+    fn clone(&self) -> Self {
         Self {
-            h: iv,
+            h: self.h.clone(),
+            buffer: self.buffer.clone(),
+            bits: self.bits,
+        }
+    }
+
+    /// Copies `source` into this state's own storage, with no temporary.
+    fn clone_from(&mut self, source: &Self) {
+        *self.h = *source.h;
+        self.buffer.clone_from(&source.buffer);
+        self.bits = source.bits;
+    }
+}
+
+impl State256 {
+    fn new(iv: [u32; 8]) -> Self {
+        Self {
+            h: Zeroizing::new(iv),
             buffer: BlockBuffer::new(),
             bits: 0,
         }
     }
 
     fn update(&mut self, data: &[u8]) {
-        // The standard caps messages below 2^64 bits; longer input wraps.
         self.bits = self.bits.wrapping_add((data.len() as u64).wrapping_mul(8));
         let h = &mut self.h;
         self.buffer.update(data, |block| compress256(h, block));
     }
 
-    fn finish<const N: usize>(&mut self) -> [u8; N] {
+    /// Pads the message, writes the first `out.len()` bytes of the chaining
+    /// value (at most 32), and starts over from `iv`.
+    fn finish(&mut self, out: &mut [u8], iv: [u32; 8]) {
         let h = &mut self.h;
         self.buffer
             .finish(&self.bits.to_be_bytes(), |block| compress256(h, block));
-        big_endian_prefix(&self.h, u32::to_be_bytes)
-    }
-}
-
-impl Drop for State256 {
-    fn drop(&mut self) {
-        self.h.zeroize();
-        self.bits.zeroize();
+        write_big_endian(&self.h[..], out, u32::to_be_bytes);
+        *self.h = iv;
+        self.bits = 0;
     }
 }
 
 /// The state the SHA-512 family shares: eight 64-bit words, 128-byte blocks,
 /// and a 128-bit message length in bits.
-#[derive(Clone)]
 struct State512 {
-    h: [u64; 8],
+    h: Zeroizing<[u64; 8]>,
     buffer: BlockBuffer<128>,
     bits: u128,
 }
 
-impl State512 {
-    const fn new(iv: [u64; 8]) -> Self {
+impl Clone for State512 {
+    fn clone(&self) -> Self {
         Self {
-            h: iv,
+            h: self.h.clone(),
+            buffer: self.buffer.clone(),
+            bits: self.bits,
+        }
+    }
+
+    /// Copies `source` into this state's own storage, with no temporary.
+    fn clone_from(&mut self, source: &Self) {
+        *self.h = *source.h;
+        self.buffer.clone_from(&source.buffer);
+        self.bits = source.bits;
+    }
+}
+
+impl State512 {
+    fn new(iv: [u64; 8]) -> Self {
+        Self {
+            h: Zeroizing::new(iv),
             buffer: BlockBuffer::new(),
             bits: 0,
         }
     }
 
     fn update(&mut self, data: &[u8]) {
-        // The standard caps messages below 2^128 bits; longer input wraps.
         self.bits = self.bits.wrapping_add((data.len() as u128) * 8);
         let h = &mut self.h;
         self.buffer.update(data, |block| compress512(h, block));
     }
 
-    fn finish<const N: usize>(&mut self) -> [u8; N] {
+    /// Pads the message, writes the first `out.len()` bytes of the chaining
+    /// value (at most 64), and starts over from `iv`.
+    fn finish(&mut self, out: &mut [u8], iv: [u64; 8]) {
         let h = &mut self.h;
         self.buffer
             .finish(&self.bits.to_be_bytes(), |block| compress512(h, block));
-        big_endian_prefix(&self.h, u64::to_be_bytes)
+        write_big_endian(&self.h[..], out, u64::to_be_bytes);
+        *self.h = iv;
+        self.bits = 0;
     }
 }
 
-impl Drop for State512 {
-    fn drop(&mut self) {
-        self.h.zeroize();
-        self.bits.zeroize();
-    }
-}
-
+/// One SHA-256 block. The message schedule `w` is wiped when it goes out of
+/// scope, so no word of the block stays behind on the stack.
 fn compress256(h: &mut [u32; 8], block: &[u8; 64]) {
-    let mut w = [0u32; 64];
+    let mut w = Zeroizing::new([0u32; 64]);
     for (word, bytes) in w.iter_mut().zip(block.as_chunks::<4>().0) {
         *word = u32::from_be_bytes(*bytes);
     }
@@ -250,7 +276,7 @@ fn compress256(h: &mut [u32; 8], block: &[u8; 64]) {
             .wrapping_add(w[t - 16]);
     }
     let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut hh] = *h;
-    for (&k, &word) in K256.iter().zip(&w) {
+    for (&k, &word) in K256.iter().zip(w.iter()) {
         let big_s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
         let ch = (e & f) ^ (!e & g);
         let t1 = hh
@@ -275,8 +301,9 @@ fn compress256(h: &mut [u32; 8], block: &[u8; 64]) {
     }
 }
 
+/// One SHA-512 block, with the message schedule wiped as in [`compress256`].
 fn compress512(h: &mut [u64; 8], block: &[u8; 128]) {
-    let mut w = [0u64; 80];
+    let mut w = Zeroizing::new([0u64; 80]);
     for (word, bytes) in w.iter_mut().zip(block.as_chunks::<8>().0) {
         *word = u64::from_be_bytes(*bytes);
     }
@@ -289,7 +316,7 @@ fn compress512(h: &mut [u64; 8], block: &[u8; 128]) {
             .wrapping_add(w[t - 16]);
     }
     let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut hh] = *h;
-    for (&k, &word) in K512.iter().zip(&w) {
+    for (&k, &word) in K512.iter().zip(w.iter()) {
         let big_s1 = e.rotate_right(14) ^ e.rotate_right(18) ^ e.rotate_right(41);
         let ch = (e & f) ^ (!e & g);
         let t1 = hh
@@ -314,154 +341,105 @@ fn compress512(h: &mut [u64; 8], block: &[u8; 128]) {
     }
 }
 
-/// SHA-224.
-#[derive(Clone)]
-pub struct Sha224(State256);
+/// Defines a public SHA-2 hash over a shared state, with its initial value,
+/// output length, and block length.
+macro_rules! sha2 {
+    ($(#[$doc:meta])* $name:ident, $state:ident, $iv:expr, $out:literal, $block:literal) => {
+        $(#[$doc])*
+        pub struct $name($state);
 
-impl Default for Sha224 {
-    fn default() -> Self {
-        Self(State256::new(SHA224_IV))
-    }
+        impl Clone for $name {
+            fn clone(&self) -> Self {
+                Self(self.0.clone())
+            }
+
+            fn clone_from(&mut self, source: &Self) {
+                self.0.clone_from(&source.0);
+            }
+        }
+
+        impl Default for $name {
+            fn default() -> Self {
+                Self($state::new($iv))
+            }
+        }
+
+        impl Digest for $name {
+            const OUTPUT_LEN: usize = $out;
+            const BLOCK_LEN: usize = $block;
+            type Output = [u8; $out];
+            const ZEROED_OUTPUT: [u8; $out] = [0; $out];
+
+            fn update(&mut self, data: &[u8]) {
+                self.0.update(data);
+            }
+
+            fn finalize_into(&mut self, out: &mut [u8; $out]) {
+                self.0.finish(out, $iv);
+            }
+        }
+    };
 }
 
-impl Digest for Sha224 {
-    const OUTPUT_LEN: usize = 28;
-    const BLOCK_LEN: usize = 64;
-    type Output = [u8; 28];
-
-    fn update(&mut self, data: &[u8]) {
-        self.0.update(data);
-    }
-
-    fn finalize(mut self) -> [u8; 28] {
-        self.0.finish()
-    }
-}
-
-/// SHA-256.
-#[derive(Clone)]
-pub struct Sha256(State256);
-
-impl Default for Sha256 {
-    fn default() -> Self {
-        Self(State256::new(SHA256_IV))
-    }
-}
-
-impl Digest for Sha256 {
-    const OUTPUT_LEN: usize = 32;
-    const BLOCK_LEN: usize = 64;
-    type Output = [u8; 32];
-
-    fn update(&mut self, data: &[u8]) {
-        self.0.update(data);
-    }
-
-    fn finalize(mut self) -> [u8; 32] {
-        self.0.finish()
-    }
-}
-
-/// SHA-384.
-#[derive(Clone)]
-pub struct Sha384(State512);
-
-impl Default for Sha384 {
-    fn default() -> Self {
-        Self(State512::new(SHA384_IV))
-    }
-}
-
-impl Digest for Sha384 {
-    const OUTPUT_LEN: usize = 48;
-    const BLOCK_LEN: usize = 128;
-    type Output = [u8; 48];
-
-    fn update(&mut self, data: &[u8]) {
-        self.0.update(data);
-    }
-
-    fn finalize(mut self) -> [u8; 48] {
-        self.0.finish()
-    }
-}
-
-/// SHA-512.
-#[derive(Clone)]
-pub struct Sha512(State512);
-
-impl Default for Sha512 {
-    fn default() -> Self {
-        Self(State512::new(SHA512_IV))
-    }
-}
-
-impl Digest for Sha512 {
-    const OUTPUT_LEN: usize = 64;
-    const BLOCK_LEN: usize = 128;
-    type Output = [u8; 64];
-
-    fn update(&mut self, data: &[u8]) {
-        self.0.update(data);
-    }
-
-    fn finalize(mut self) -> [u8; 64] {
-        self.0.finish()
-    }
-}
-
-/// SHA-512/224, which OpenSSL names SHA2-512/224.
-#[derive(Clone)]
-pub struct Sha512_224(State512);
-
-impl Default for Sha512_224 {
-    fn default() -> Self {
-        Self(State512::new(SHA512_224_IV))
-    }
-}
-
-impl Digest for Sha512_224 {
-    const OUTPUT_LEN: usize = 28;
-    const BLOCK_LEN: usize = 128;
-    type Output = [u8; 28];
-
-    fn update(&mut self, data: &[u8]) {
-        self.0.update(data);
-    }
-
-    fn finalize(mut self) -> [u8; 28] {
-        self.0.finish()
-    }
-}
-
-/// SHA-512/256, which OpenSSL names SHA2-512/256.
-#[derive(Clone)]
-pub struct Sha512_256(State512);
-
-impl Default for Sha512_256 {
-    fn default() -> Self {
-        Self(State512::new(SHA512_256_IV))
-    }
-}
-
-impl Digest for Sha512_256 {
-    const OUTPUT_LEN: usize = 32;
-    const BLOCK_LEN: usize = 128;
-    type Output = [u8; 32];
-
-    fn update(&mut self, data: &[u8]) {
-        self.0.update(data);
-    }
-
-    fn finalize(mut self) -> [u8; 32] {
-        self.0.finish()
-    }
-}
+sha2!(
+    /// SHA-224.
+    Sha224,
+    State256,
+    SHA224_IV,
+    28,
+    64
+);
+sha2!(
+    /// SHA-256.
+    Sha256,
+    State256,
+    SHA256_IV,
+    32,
+    64
+);
+sha2!(
+    /// SHA-384.
+    Sha384,
+    State512,
+    SHA384_IV,
+    48,
+    128
+);
+sha2!(
+    /// SHA-512.
+    Sha512,
+    State512,
+    SHA512_IV,
+    64,
+    128
+);
+sha2!(
+    /// SHA-512/224, which OpenSSL names SHA2-512/224.
+    Sha512_224,
+    State512,
+    SHA512_224_IV,
+    28,
+    128
+);
+sha2!(
+    /// SHA-512/256, which OpenSSL names SHA2-512/256.
+    Sha512_256,
+    State512,
+    SHA512_256_IV,
+    32,
+    128
+);
 
 #[cfg(test)]
 mod tests {
-    use super::{SHA512_224_IV, SHA512_256_IV, SHA512_IV, Sha256, Sha512, State256, State512};
+    use alloc::vec::Vec;
+
+    use super::{
+        SHA224_IV, SHA256_IV, SHA384_IV, SHA512_224_IV, SHA512_256_IV, SHA512_IV, Sha224, Sha256,
+        Sha384, Sha512, Sha512_224, Sha512_256, State256, State512, compress256, compress512,
+    };
     use crate::Digest;
+    use crate::block::write_big_endian;
 
     /// The SHA-512/t initial value per FIPS 180-4 section 5.3.6: SHA-512 of
     /// the name "SHA-512/t", computed from SHA-512's initial value with each
@@ -469,7 +447,8 @@ mod tests {
     fn sha512_t_iv(name: &str) -> [u64; 8] {
         let mut state = State512::new(SHA512_IV.map(|word| word ^ 0xa5a5_a5a5_a5a5_a5a5));
         state.update(name.as_bytes());
-        let digest: [u8; 64] = state.finish();
+        let mut digest = [0u8; 64];
+        state.finish(&mut digest, SHA512_IV);
         let mut iv = [0u64; 8];
         for (word, bytes) in iv.iter_mut().zip(digest.as_chunks::<8>().0) {
             *word = u64::from_be_bytes(*bytes);
@@ -487,18 +466,75 @@ mod tests {
         assert_eq!(sha512_t_iv("SHA-512/256"), SHA512_256_IV);
     }
 
-    /// The final block FIPS 180-4 section 5.1.1 prescribes for an empty
-    /// buffer after `bits` bits of input: a one bit, zeros, and the length.
-    fn padding_block_256(bits: u64) -> [u8; 64] {
-        let mut block = [0u8; 64];
-        block[0] = 0x80;
-        block[56..].copy_from_slice(&bits.to_be_bytes());
-        block
+    /// `message` padded as FIPS 180-4 section 5.1 writes it out: a one bit,
+    /// zeros, and the `length_len`-byte big-endian bit length, to a whole
+    /// number of `block`-byte blocks.
+    fn padded(message: &[u8], block: usize, length_len: usize) -> Vec<u8> {
+        let mut padded = message.to_vec();
+        padded.push(0x80);
+        while !(padded.len() + length_len).is_multiple_of(block) {
+            padded.push(0);
+        }
+        let bits = (message.len() as u128 * 8).to_be_bytes();
+        padded.extend_from_slice(&bits[16 - length_len..]);
+        padded
+    }
+
+    fn reference_256(iv: [u32; 8], message: &[u8], out_len: usize) -> Vec<u8> {
+        let mut h = iv;
+        for block in padded(message, 64, 8).as_chunks::<64>().0 {
+            compress256(&mut h, block);
+        }
+        let mut out = alloc::vec![0u8; out_len];
+        write_big_endian(&h, &mut out, u32::to_be_bytes);
+        out
+    }
+
+    fn reference_512(iv: [u64; 8], message: &[u8], out_len: usize) -> Vec<u8> {
+        let mut h = iv;
+        for block in padded(message, 128, 16).as_chunks::<128>().0 {
+            compress512(&mut h, block);
+        }
+        let mut out = alloc::vec![0u8; out_len];
+        write_big_endian(&h, &mut out, u64::to_be_bytes);
+        out
+    }
+
+    /// Hashes every message length up to three blocks, in one update and in
+    /// two split at every third byte, and compares each with `reference`.
+    fn check_padding<D: Digest>(reference: impl Fn(&[u8]) -> Vec<u8>) {
+        let message: Vec<u8> = (0..3 * D::BLOCK_LEN + 1)
+            .map(|i| (i * 89 + 7) as u8)
+            .collect();
+        let mut state = D::default();
+        let mut out = D::ZEROED_OUTPUT;
+        for len in 0..=message.len() {
+            let expected = reference(&message[..len]);
+            state.update(&message[..len]);
+            state.finalize_into(&mut out);
+            assert_eq!(out.as_ref(), expected, "{len} bytes");
+            for split in (0..=len).step_by(3) {
+                state.update(&message[..split]);
+                state.update(&message[split..len]);
+                state.finalize_into(&mut out);
+                assert_eq!(out.as_ref(), expected, "{len} bytes split at {split}");
+            }
+        }
+    }
+
+    #[test]
+    fn every_length_up_to_three_blocks_is_padded_as_fips_180_4_writes_it() {
+        check_padding::<Sha224>(|m| reference_256(SHA224_IV, m, 28));
+        check_padding::<Sha256>(|m| reference_256(SHA256_IV, m, 32));
+        check_padding::<Sha384>(|m| reference_512(SHA384_IV, m, 48));
+        check_padding::<Sha512>(|m| reference_512(SHA512_IV, m, 64));
+        check_padding::<Sha512_224>(|m| reference_512(SHA512_224_IV, m, 28));
+        check_padding::<Sha512_256>(|m| reference_512(SHA512_256_IV, m, 32));
     }
 
     #[test]
     fn sha256_length_counter_wraps_past_two_to_the_sixty_four_bits() {
-        let mut state = State256::new(super::SHA256_IV);
+        let mut state = State256::new(SHA256_IV);
         state.bits = u64::MAX - 7;
         state.update(&[0u8; 64]);
         assert_eq!(state.bits, 504);
@@ -509,10 +545,24 @@ mod tests {
         let largest = u64::MAX - 7;
         let mut sha = Sha256::default();
         sha.0.bits = largest;
-        let mut expected = super::SHA256_IV;
-        super::compress256(&mut expected, &padding_block_256(largest));
-        let expected: [u8; 32] = crate::block::big_endian_prefix(&expected, u32::to_be_bytes);
-        assert_eq!(sha.finalize(), expected);
+        let mut block = [0u8; 64];
+        block[0] = 0x80;
+        block[56..].copy_from_slice(&largest.to_be_bytes());
+        let mut h = SHA256_IV;
+        compress256(&mut h, &block);
+        let mut expected = [0u8; 32];
+        write_big_endian(&h, &mut expected, u32::to_be_bytes);
+        let mut out = [0u8; 32];
+        sha.finalize_into(&mut out);
+        assert_eq!(out, expected);
+    }
+
+    #[test]
+    fn sha512_length_counter_carries_past_two_to_the_sixty_four_bits() {
+        let mut state = State512::new(SHA512_IV);
+        state.bits = u128::from(u64::MAX) - 7;
+        state.update(&[0u8; 128]);
+        assert_eq!(state.bits, (1 << 64) + 1016);
     }
 
     #[test]
@@ -531,9 +581,12 @@ mod tests {
         let mut block = [0u8; 128];
         block[0] = 0x80;
         block[112..].copy_from_slice(&largest.to_be_bytes());
-        let mut expected = SHA512_IV;
-        super::compress512(&mut expected, &block);
-        let expected: [u8; 64] = crate::block::big_endian_prefix(&expected, u64::to_be_bytes);
-        assert_eq!(sha.finalize(), expected);
+        let mut h = SHA512_IV;
+        compress512(&mut h, &block);
+        let mut expected = [0u8; 64];
+        write_big_endian(&h, &mut expected, u64::to_be_bytes);
+        let mut out = [0u8; 64];
+        sha.finalize_into(&mut out);
+        assert_eq!(out, expected);
     }
 }

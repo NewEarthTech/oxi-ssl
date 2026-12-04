@@ -11,191 +11,220 @@ use crate::{Digest, Xof, XofReader};
 const SHA3_SUFFIX: u8 = 0x06;
 const SHAKE_SUFFIX: u8 = 0x1f;
 
-/// SHA3-224.
-#[derive(Clone)]
-pub struct Sha3_224(Sponge<144>);
+/// Defines a public SHA-3 hash function over a sponge of rate `$rate`.
+macro_rules! sha3 {
+    ($(#[$doc:meta])* $name:ident, $out:literal, $rate:literal) => {
+        $(#[$doc])*
+        pub struct $name(Sponge<$rate>);
 
-impl Default for Sha3_224 {
-    fn default() -> Self {
-        Self(Sponge::new())
-    }
+        impl Clone for $name {
+            fn clone(&self) -> Self {
+                Self(self.0.clone())
+            }
+
+            fn clone_from(&mut self, source: &Self) {
+                self.0.clone_from(&source.0);
+            }
+        }
+
+        impl Default for $name {
+            fn default() -> Self {
+                Self(Sponge::new())
+            }
+        }
+
+        impl Digest for $name {
+            const OUTPUT_LEN: usize = $out;
+            const BLOCK_LEN: usize = $rate;
+            type Output = [u8; $out];
+            const ZEROED_OUTPUT: [u8; $out] = [0; $out];
+
+            fn update(&mut self, data: &[u8]) {
+                self.0.absorb(data);
+            }
+
+            fn finalize_into(&mut self, out: &mut [u8; $out]) {
+                self.0.pad(SHA3_SUFFIX);
+                self.0.squeeze(out);
+                self.0.reset();
+            }
+        }
+    };
 }
 
-impl Digest for Sha3_224 {
-    const OUTPUT_LEN: usize = 28;
-    const BLOCK_LEN: usize = 144;
-    type Output = [u8; 28];
+sha3!(
+    /// SHA3-224.
+    Sha3_224,
+    28,
+    144
+);
+sha3!(
+    /// SHA3-256.
+    Sha3_256,
+    32,
+    136
+);
+sha3!(
+    /// SHA3-384.
+    Sha3_384,
+    48,
+    104
+);
+sha3!(
+    /// SHA3-512.
+    Sha3_512,
+    64,
+    72
+);
 
-    fn update(&mut self, data: &[u8]) {
-        self.0.absorb(data);
-    }
+/// Defines a public SHAKE function over a sponge of rate `$rate`.
+macro_rules! shake {
+    ($(#[$doc:meta])* $name:ident, $rate:literal) => {
+        $(#[$doc])*
+        pub struct $name(Sponge<$rate>);
 
-    fn finalize(mut self) -> [u8; 28] {
-        let mut out = [0u8; 28];
-        self.0.pad(SHA3_SUFFIX);
-        self.0.squeeze(&mut out);
-        out
-    }
+        impl Clone for $name {
+            fn clone(&self) -> Self {
+                Self(self.0.clone())
+            }
+
+            fn clone_from(&mut self, source: &Self) {
+                self.0.clone_from(&source.0);
+            }
+        }
+
+        impl Default for $name {
+            fn default() -> Self {
+                Self(Sponge::new())
+            }
+        }
+
+        impl Xof for $name {
+            fn update(&mut self, data: &[u8]) {
+                self.0.absorb(data);
+            }
+
+            fn reader(&mut self) -> impl XofReader {
+                self.0.reader(SHAKE_SUFFIX)
+            }
+        }
+    };
 }
 
-/// SHA3-256.
-#[derive(Clone)]
-pub struct Sha3_256(Sponge<136>);
-
-impl Default for Sha3_256 {
-    fn default() -> Self {
-        Self(Sponge::new())
-    }
-}
-
-impl Digest for Sha3_256 {
-    const OUTPUT_LEN: usize = 32;
-    const BLOCK_LEN: usize = 136;
-    type Output = [u8; 32];
-
-    fn update(&mut self, data: &[u8]) {
-        self.0.absorb(data);
-    }
-
-    fn finalize(mut self) -> [u8; 32] {
-        let mut out = [0u8; 32];
-        self.0.pad(SHA3_SUFFIX);
-        self.0.squeeze(&mut out);
-        out
-    }
-}
-
-/// SHA3-384.
-#[derive(Clone)]
-pub struct Sha3_384(Sponge<104>);
-
-impl Default for Sha3_384 {
-    fn default() -> Self {
-        Self(Sponge::new())
-    }
-}
-
-impl Digest for Sha3_384 {
-    const OUTPUT_LEN: usize = 48;
-    const BLOCK_LEN: usize = 104;
-    type Output = [u8; 48];
-
-    fn update(&mut self, data: &[u8]) {
-        self.0.absorb(data);
-    }
-
-    fn finalize(mut self) -> [u8; 48] {
-        let mut out = [0u8; 48];
-        self.0.pad(SHA3_SUFFIX);
-        self.0.squeeze(&mut out);
-        out
-    }
-}
-
-/// SHA3-512.
-#[derive(Clone)]
-pub struct Sha3_512(Sponge<72>);
-
-impl Default for Sha3_512 {
-    fn default() -> Self {
-        Self(Sponge::new())
-    }
-}
-
-impl Digest for Sha3_512 {
-    const OUTPUT_LEN: usize = 64;
-    const BLOCK_LEN: usize = 72;
-    type Output = [u8; 64];
-
-    fn update(&mut self, data: &[u8]) {
-        self.0.absorb(data);
-    }
-
-    fn finalize(mut self) -> [u8; 64] {
-        let mut out = [0u8; 64];
-        self.0.pad(SHA3_SUFFIX);
-        self.0.squeeze(&mut out);
-        out
-    }
-}
-
-/// SHAKE128, with a rate of 168 bytes.
-#[derive(Clone)]
-pub struct Shake128(Sponge<168>);
-
-impl Default for Shake128 {
-    fn default() -> Self {
-        Self(Sponge::new())
-    }
-}
-
-impl Xof for Shake128 {
-    type Reader = Shake128Reader;
-
-    fn update(&mut self, data: &[u8]) {
-        self.0.absorb(data);
-    }
-
-    fn finalize_xof(mut self) -> Shake128Reader {
-        self.0.pad(SHAKE_SUFFIX);
-        Shake128Reader(self.0)
-    }
-}
-
-/// The output stream of [`Shake128`].
-pub struct Shake128Reader(Sponge<168>);
-
-impl XofReader for Shake128Reader {
-    fn read(&mut self, out: &mut [u8]) {
-        self.0.squeeze(out);
-    }
-}
-
-/// SHAKE256, with a rate of 136 bytes.
-#[derive(Clone)]
-pub struct Shake256(Sponge<136>);
-
-impl Default for Shake256 {
-    fn default() -> Self {
-        Self(Sponge::new())
-    }
-}
-
-impl Xof for Shake256 {
-    type Reader = Shake256Reader;
-
-    fn update(&mut self, data: &[u8]) {
-        self.0.absorb(data);
-    }
-
-    fn finalize_xof(mut self) -> Shake256Reader {
-        self.0.pad(SHAKE_SUFFIX);
-        Shake256Reader(self.0)
-    }
-}
-
-/// The output stream of [`Shake256`].
-pub struct Shake256Reader(Sponge<136>);
-
-impl XofReader for Shake256Reader {
-    fn read(&mut self, out: &mut [u8]) {
-        self.0.squeeze(out);
-    }
-}
+shake!(
+    /// SHAKE128, with a rate of 168 bytes.
+    Shake128,
+    168
+);
+shake!(
+    /// SHAKE256, with a rate of 136 bytes.
+    Shake256,
+    136
+);
 
 #[cfg(test)]
 mod tests {
     use alloc::vec;
     use alloc::vec::Vec;
 
-    use super::{Shake128, Shake256};
-    use crate::{Xof, XofReader};
+    use super::{
+        SHA3_SUFFIX, SHAKE_SUFFIX, Sha3_224, Sha3_256, Sha3_384, Sha3_512, Shake128, Shake256,
+    };
+    use crate::{Digest, Xof, XofReader, keccak_f1600};
+
+    /// Keccak[c] as FIPS 202 Algorithm 8 writes it, a byte at a time over a
+    /// message padded whole: the reference the lane-wise sponge must match.
+    fn reference(rate: usize, suffix: u8, message: &[u8], out_len: usize) -> Vec<u8> {
+        let mut padded = message.to_vec();
+        padded.push(suffix);
+        while !padded.len().is_multiple_of(rate) {
+            padded.push(0);
+        }
+        *padded.last_mut().expect("at least one byte") ^= 0x80;
+        let mut state = [0u64; 25];
+        for block in padded.chunks(rate) {
+            for (i, &byte) in block.iter().enumerate() {
+                state[i / 8] ^= u64::from(byte) << (8 * (i % 8));
+            }
+            keccak_f1600(&mut state);
+        }
+        let mut out = Vec::with_capacity(out_len);
+        while out.len() < out_len {
+            for i in 0..rate.min(out_len - out.len()) {
+                out.push(state[i / 8].to_le_bytes()[i % 8]);
+            }
+            if out.len() < out_len {
+                keccak_f1600(&mut state);
+            }
+        }
+        out
+    }
+
+    fn message(len: usize) -> Vec<u8> {
+        (0..len).map(|i| (i * 167 + 13) as u8).collect()
+    }
+
+    /// Every message length up to two blocks and a byte, absorbed whole and
+    /// in two parts split at every third byte, against the reference.
+    fn check_sha3<D: Digest>() {
+        let message = message(2 * D::BLOCK_LEN + 1);
+        let mut state = D::default();
+        let mut out = D::ZEROED_OUTPUT;
+        for len in 0..=message.len() {
+            let expected = reference(D::BLOCK_LEN, SHA3_SUFFIX, &message[..len], D::OUTPUT_LEN);
+            state.update(&message[..len]);
+            state.finalize_into(&mut out);
+            assert_eq!(out.as_ref(), expected, "{len} bytes");
+            for split in (0..=len).step_by(3) {
+                state.update(&message[..split]);
+                state.update(&message[split..len]);
+                state.finalize_into(&mut out);
+                assert_eq!(out.as_ref(), expected, "{len} bytes split at {split}");
+            }
+        }
+    }
+
+    #[test]
+    fn sha3_matches_the_fips_202_sponge_at_every_length() {
+        check_sha3::<Sha3_224>();
+        check_sha3::<Sha3_256>();
+        check_sha3::<Sha3_384>();
+        check_sha3::<Sha3_512>();
+    }
+
+    /// Every message length up to two blocks and a byte, and output read in
+    /// pieces of 1, 7, 8, 9, and 13 bytes across three blocks, against the
+    /// reference.
+    fn check_shake<X: Xof>(rate: usize) {
+        let message = message(2 * rate + 1);
+        let mut xof = X::default();
+        for len in 0..=message.len() {
+            let expected = reference(rate, SHAKE_SUFFIX, &message[..len], 3 * rate + 5);
+            for piece in [1, 7, 8, 9, 13] {
+                xof.update(&message[..len / 2]);
+                xof.update(&message[len / 2..len]);
+                let mut reader = xof.reader();
+                let mut out = vec![0u8; expected.len()];
+                for chunk in out.chunks_mut(piece) {
+                    reader.read(chunk);
+                }
+                drop(reader);
+                assert_eq!(out, expected, "rate {rate}, {len} bytes, pieces of {piece}");
+            }
+        }
+    }
+
+    #[test]
+    fn shake_matches_the_fips_202_sponge_at_every_length_and_read_size() {
+        check_shake::<Shake128>(168);
+        check_shake::<Shake256>(136);
+    }
 
     fn stream<X: Xof>(len: usize) -> Vec<u8> {
         let mut xof = X::default();
         xof.update(b"split reads");
         let mut out = vec![0u8; len];
-        xof.finalize_xof().read(&mut out);
+        xof.reader().read(&mut out);
         out
     }
 
@@ -206,7 +235,7 @@ mod tests {
         for split in 0..=expected.len() {
             let mut xof = X::default();
             xof.update(b"split reads");
-            let mut reader = xof.finalize_xof();
+            let mut reader = xof.reader();
             let mut out = vec![0u8; expected.len()];
             let (head, tail) = out.split_at_mut(split);
             reader.read(head);
@@ -230,7 +259,7 @@ mod tests {
         let expected = stream::<Shake128>(400);
         let mut xof = Shake128::default();
         xof.update(b"split reads");
-        let mut reader = xof.finalize_xof();
+        let mut reader = xof.reader();
         let bytes: Vec<u8> = (0..expected.len())
             .map(|_| {
                 let mut byte = [0u8];
@@ -239,5 +268,17 @@ mod tests {
             })
             .collect();
         assert_eq!(bytes, expected);
+    }
+
+    #[test]
+    fn dropping_the_reader_resets_the_xof_for_a_new_message() {
+        let mut xof = Shake256::default();
+        xof.update(b"first message");
+        let mut first = [0u8; 300];
+        xof.reader().read(&mut first);
+        xof.update(b"split reads");
+        let mut second = vec![0u8; 300];
+        xof.reader().read(&mut second);
+        assert_eq!(second, stream::<Shake256>(300));
     }
 }

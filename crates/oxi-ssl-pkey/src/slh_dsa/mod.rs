@@ -29,6 +29,7 @@ mod params;
 mod scheme;
 mod suite;
 
+use alloc::vec;
 use alloc::vec::Vec;
 
 use oxi_ssl_hash::{Algorithm, Hasher, Sha256, Sha512};
@@ -475,13 +476,13 @@ impl Prehashed {
         let (arc, len) = prehash_spec(hash).ok_or(Error::UnsupportedHash)?;
         let mut hasher = Hasher::new(hash);
         hasher.update(message);
-        let digest = if hash.is_xof() {
-            hasher
-                .finalize_xof(len)
-                .map_err(|_| Error::UnsupportedHash)?
+        let mut digest = vec![0u8; len];
+        let finished = if hash.is_xof() {
+            hasher.finalize_xof_into(&mut digest)
         } else {
-            hasher.finalize()
+            hasher.finalize_into(&mut digest)
         };
+        finished.map_err(|_| Error::UnsupportedHash)?;
         let oid = [
             0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, arc,
         ];

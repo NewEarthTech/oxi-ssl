@@ -6,7 +6,7 @@
 //! without copying M.
 
 use oxi_ssl_hash::{Digest, Hmac, Sha256, Shake256, Xof, XofReader, keccak_f1600};
-use zeroize::Zeroize;
+use zeroize::Zeroizing;
 
 use super::address::Address;
 
@@ -59,17 +59,18 @@ impl<L: Digest, const N: usize> Suite<N> for Sha2<L> {
         let mut state = self.sha256.clone();
         state.update(&adrs.to_compressed());
         state.update(sk_seed);
-        let mut digest = state.finalize();
-        let out = truncate(&digest);
-        digest.zeroize();
-        out
+        let mut digest = Zeroizing::new([0u8; 32]);
+        state.finalize_into(&mut digest);
+        truncate(&*digest)
     }
 
     fn f(&self, adrs: Address, m: &[u8; N]) -> [u8; N] {
         let mut state = self.sha256.clone();
         state.update(&adrs.to_compressed());
         state.update(m);
-        truncate(&state.finalize())
+        let mut digest = [0u8; 32];
+        state.finalize_into(&mut digest);
+        truncate(&digest)
     }
 
     fn h(&self, adrs: Address, left: &[u8; N], right: &[u8; N]) -> [u8; N] {
@@ -77,45 +78,50 @@ impl<L: Digest, const N: usize> Suite<N> for Sha2<L> {
         state.update(&adrs.to_compressed());
         state.update(left);
         state.update(right);
-        truncate(state.finalize().as_ref())
+        let mut digest = L::ZEROED_OUTPUT;
+        state.finalize_into(&mut digest);
+        truncate(digest.as_ref())
     }
 
     fn t(&self, adrs: Address, nodes: &[[u8; N]]) -> [u8; N] {
         let mut state = self.large.clone();
         state.update(&adrs.to_compressed());
         state.update(nodes.as_flattened());
-        truncate(state.finalize().as_ref())
+        let mut digest = L::ZEROED_OUTPUT;
+        state.finalize_into(&mut digest);
+        truncate(digest.as_ref())
     }
 
     fn prf_msg(sk_prf: &[u8; N], opt_rand: &[u8; N], message: &[&[u8]]) -> [u8; N] {
-        let mut mac = Hmac::<L>::new(sk_prf);
+        let mut mac = Hmac::<L>::default();
+        mac.set_key(sk_prf);
         mac.update(opt_rand);
         for piece in message {
             mac.update(piece);
         }
-        let mut tag = mac.finalize();
-        let out = truncate(tag.as_ref());
-        tag.as_mut().zeroize();
-        out
+        let mut tag = Zeroizing::new(L::ZEROED_OUTPUT);
+        mac.finalize_into(&mut tag);
+        truncate((*tag).as_ref())
     }
 
     fn h_msg(r: &[u8; N], pk_seed: &[u8; N], pk_root: &[u8; N], message: &[&[u8]], out: &mut [u8]) {
-        let mut inner = L::default();
-        inner.update(r);
-        inner.update(pk_seed);
-        inner.update(pk_root);
+        let mut state = L::default();
+        state.update(r);
+        state.update(pk_seed);
+        state.update(pk_root);
         for piece in message {
-            inner.update(piece);
+            state.update(piece);
         }
-        let inner = inner.finalize();
+        let mut inner = L::ZEROED_OUTPUT;
+        state.finalize_into(&mut inner);
         // MGF1 (RFC 8017 appendix B.2.1) with seed R ‖ PK.seed ‖ inner.
+        let mut block = L::ZEROED_OUTPUT;
         for (counter, chunk) in (0u32..).zip(out.chunks_mut(L::OUTPUT_LEN)) {
-            let mut block = L::default();
-            block.update(r);
-            block.update(pk_seed);
-            block.update(inner.as_ref());
-            block.update(&counter.to_be_bytes());
-            let block = block.finalize();
+            state.update(r);
+            state.update(pk_seed);
+            state.update(inner.as_ref());
+            state.update(&counter.to_be_bytes());
+            state.finalize_into(&mut block);
             for (byte, value) in chunk.iter_mut().zip(block.as_ref()) {
                 *byte = *value;
             }
@@ -156,7 +162,7 @@ impl<const N: usize> Shake<N> {
         for piece in pieces {
             state.update(piece);
         }
-        squeeze(state)
+        squeeze(&mut state)
     }
 
     /// SHAKE256(PK.seed ‖ ADRS ‖ nodes, 8n) for an input that fits in one
@@ -164,9 +170,9 @@ impl<const N: usize> Shake<N> {
     /// 3n + 32 = 128 bytes). The input, a whole number of 8-byte lanes since
     /// n is, goes straight into the state, followed by the SHAKE suffix and
     /// pad10*1 (FIPS 202 sections 5.1 and 6.2), and one permutation gives
-    /// the output. This skips the general sponge, which absorbs and squeezes
-    /// a partial block a byte at a time and made F take about 1.4 times as
-    /// long as the permutation alone.
+    /// the output. This skips the general sponge's bookkeeping of a partial
+    /// block; the byte-at-a-time sponge it was written against made F take
+    /// about 1.4 times as long as the permutation alone.
     fn one_block<const PARTS: usize>(&self, adrs: Address, nodes: [&[u8; N]; PARTS]) -> [u8; N] {
         const RATE: usize = 136;
         let used = const {
@@ -185,7 +191,7 @@ impl<const N: usize> Shake<N> {
             .iter()
             .chain(adrs.as_chunks::<8>().0)
             .chain(nodes.iter().flat_map(|node| node.as_chunks::<8>().0));
-        let mut state = [0u64; 25];
+        let mut state = Zeroizing::new([0u64; 25]);
         for (lane, word) in state.iter_mut().zip(input) {
             *lane = u64::from_le_bytes(*word);
         }
@@ -193,12 +199,11 @@ impl<const N: usize> Shake<N> {
         state[RATE / 8 - 1] ^= 0x80 << 56;
         keccak_f1600(&mut state);
         let mut out = [0u8; N];
-        for (chunk, lane) in out.chunks_mut(8).zip(&state) {
+        for (chunk, lane) in out.chunks_mut(8).zip(state.iter()) {
             for (byte, value) in chunk.iter_mut().zip(lane.to_le_bytes()) {
                 *byte = value;
             }
         }
-        state.zeroize();
         out
     }
 }
@@ -231,7 +236,7 @@ impl<const N: usize> Suite<N> for Shake<N> {
         for piece in message {
             state.update(piece);
         }
-        squeeze(state)
+        squeeze(&mut state)
     }
 
     fn h_msg(r: &[u8; N], pk_seed: &[u8; N], pk_root: &[u8; N], message: &[&[u8]], out: &mut [u8]) {
@@ -242,13 +247,14 @@ impl<const N: usize> Suite<N> for Shake<N> {
         for piece in message {
             state.update(piece);
         }
-        state.finalize_xof().read(out);
+        state.reader().read(out);
     }
 }
 
-fn squeeze<const N: usize>(state: Shake256) -> [u8; N] {
+/// The first `N` bytes of output of the message `state` has absorbed.
+fn squeeze<const N: usize>(state: &mut Shake256) -> [u8; N] {
     let mut out = [0u8; N];
-    state.finalize_xof().read(&mut out);
+    state.reader().read(&mut out);
     out
 }
 

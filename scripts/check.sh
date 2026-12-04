@@ -22,5 +22,6 @@ for crate in $core; do
   cargo check -q -p "$crate" --no-default-features --target thumbv7em-none-eabi
 done
 step policy;    ./scripts/policy-gates.sh
+step ct;        ./scripts/ct-check.sh
 step docs;      RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps -q
 echo "check: OK"
