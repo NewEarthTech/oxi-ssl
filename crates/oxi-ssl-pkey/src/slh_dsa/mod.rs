@@ -522,13 +522,33 @@ fn prehash_spec(hash: Algorithm) -> Option<(u8, usize)> {
 
 #[cfg(test)]
 mod tests {
+    use alloc::vec::Vec;
+
     use super::{Error, ParameterSet, SigningKey, VerifyingKey};
     use oxi_ssl_hash::Algorithm;
+    use oxi_ssl_rand::Rng;
 
     fn key() -> SigningKey {
-        let set = ParameterSet::Sha2_128f;
-        SigningKey::from_seeds(set, &[1; 16], &[2; 16], &[3; 16])
+        key_of(ParameterSet::Sha2_128f)
+    }
+
+    fn key_of(set: ParameterSet) -> SigningKey {
+        let n = set.n();
+        SigningKey::from_seeds(set, &[1; 32][..n], &[2; 32][..n], &[3; 32][..n])
             .unwrap_or_else(|err| panic!("{err}"))
+    }
+
+    /// An `Rng` that counts up from its byte.
+    struct CountingRng(u8);
+
+    impl Rng for CountingRng {
+        fn fill_bytes(&mut self, dest: &mut [u8]) -> Result<(), oxi_ssl_rand::Error> {
+            for byte in dest {
+                *byte = self.0;
+                self.0 = self.0.wrapping_add(1);
+            }
+            Ok(())
+        }
     }
 
     #[test]
@@ -572,12 +592,48 @@ mod tests {
         );
     }
 
+    /// Every function that takes a context refuses one of 256 bytes, even
+    /// where its first 255 bytes would sign or verify.
     #[test]
-    fn sign_rejects_a_256_byte_context() {
+    fn every_entry_point_rejects_a_256_byte_context() {
+        let key = key_of(ParameterSet::Shake128f);
+        let verifying_key = key.verifying_key();
+        let long = [7u8; 256];
+        let short = &long[..255];
+        let hash = Algorithm::Sha256;
+        let pure = key.sign_deterministic(b"m", short).unwrap_or_default();
+        let prehashed = key
+            .sign_prehash_deterministic(b"m", short, hash)
+            .unwrap_or_default();
+        assert_eq!(verifying_key.verify(b"m", short, &pure), Ok(()));
         assert_eq!(
-            key().sign_deterministic(b"m", &[0; 256]),
-            Err(Error::ContextTooLong)
+            verifying_key.verify_prehash(b"m", short, hash, &prehashed),
+            Ok(())
         );
+        let results = [
+            ("sign", key.sign(b"m", &long, &mut CountingRng(0)).map(drop)),
+            (
+                "sign_deterministic",
+                key.sign_deterministic(b"m", &long).map(drop),
+            ),
+            (
+                "sign_prehash",
+                key.sign_prehash(b"m", &long, hash, &mut CountingRng(0))
+                    .map(drop),
+            ),
+            (
+                "sign_prehash_deterministic",
+                key.sign_prehash_deterministic(b"m", &long, hash).map(drop),
+            ),
+            ("verify", verifying_key.verify(b"m", &long, &pure)),
+            (
+                "verify_prehash",
+                verifying_key.verify_prehash(b"m", &long, hash, &prehashed),
+            ),
+        ];
+        for (entry_point, result) in results {
+            assert_eq!(result, Err(Error::ContextTooLong), "{entry_point}");
+        }
     }
 
     #[test]
@@ -586,23 +642,43 @@ mod tests {
         assert_eq!(result, Err(Error::UnsupportedHash));
     }
 
+    /// A valid signature with bytes added at its end or taken from it never
+    /// verifies, in a SHA2 and a SHAKE set: extra whole n-byte nodes, which
+    /// a reader of whole nodes would skip, a stray byte, or a missing node.
     #[test]
-    fn verify_rejects_a_signature_one_byte_short() {
-        let key = key();
-        let signature = key.sign_deterministic(b"m", b"").unwrap_or_default();
-        let short = &signature[..signature.len() - 1];
-        assert_eq!(
-            key.verifying_key().verify(b"m", b"", short),
-            Err(Error::InvalidSignature)
-        );
-    }
-
-    #[test]
-    fn verify_rejects_an_empty_signature() {
-        assert_eq!(
-            key().verifying_key().verify(b"m", b"", &[]),
-            Err(Error::InvalidSignature)
-        );
+    fn verify_rejects_a_signature_of_any_other_length() {
+        for set in [ParameterSet::Sha2_128f, ParameterSet::Shake128f] {
+            let key = key_of(set);
+            let verifying_key = key.verifying_key();
+            let signature = key.sign_deterministic(b"m", b"").unwrap_or_default();
+            assert_eq!(verifying_key.verify(b"m", b"", &signature), Ok(()));
+            let n = set.n();
+            let len = signature.len();
+            let longer = |extra: usize| -> Vec<u8> {
+                signature
+                    .iter()
+                    .chain(&signature[..extra])
+                    .copied()
+                    .collect()
+            };
+            let wrong = [
+                ("1 byte more", longer(1)),
+                ("n bytes more", longer(n)),
+                ("3n bytes more", longer(3 * n)),
+                ("1 byte less", signature[..len - 1].to_vec()),
+                ("n bytes less", signature[..len - n].to_vec()),
+                ("R alone", signature[..n].to_vec()),
+                ("empty", Vec::new()),
+            ];
+            for (what, signature) in wrong {
+                assert_eq!(
+                    verifying_key.verify(b"m", b"", &signature),
+                    Err(Error::InvalidSignature),
+                    "{}: {what}",
+                    set.name()
+                );
+            }
+        }
     }
 
     #[test]
