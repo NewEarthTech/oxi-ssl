@@ -1,1 +1,352 @@
 //! Ed25519, Ed25519ctx, and Ed25519ph signatures (RFC 8032).
+//!
+//! ```
+//! # use oxi_ssl_pkey::ed25519::SigningKey;
+//! let key = SigningKey::from_seed(&[0x42; 32]);
+//! let signature = key.sign(b"message");
+//! key.verifying_key().verify(b"message", &signature)?;
+//! # Ok::<(), oxi_ssl_pkey::ed25519::Error>(())
+//! ```
+//!
+//! Verification accepts and rejects what OpenSSL does. S must be below the
+//! group order L. The public key decodes leniently: a y-coordinate from p to
+//! 2^255 - 1 is taken modulo p, and the sign bit of x = 0 is ignored. R is
+//! not decoded: the signature is valid when `[S]B - [k]A` encodes to exactly
+//! the 32 bytes of R. That equation has no cofactor, so a public key of small
+//! or mixed order verifies only for messages where multiplying by k kills its
+//! small-order part, and an R of small order other than the identity never
+//! verifies.
+
+use oxi_ssl_hash::{Digest, Sha512};
+use oxi_ssl_rand::Rng;
+use zeroize::{Zeroize, ZeroizeOnDrop};
+
+use crate::curve25519::edwards::{BASE, Point};
+use crate::curve25519::scalar::Scalar;
+
+/// The prefix of dom2 (RFC 8032, section 5.1).
+const DOM2_PREFIX: &[u8; 32] = b"SigEd25519 no Ed25519 collisions";
+
+/// dom2(phflag, context), which Ed25519ctx and Ed25519ph put before every
+/// hashed input. Plain Ed25519 has none.
+#[derive(Clone, Copy)]
+struct Dom<'a> {
+    flag: u8,
+    len: u8,
+    context: &'a [u8],
+}
+
+impl<'a> Dom<'a> {
+    fn new(flag: u8, context: &'a [u8]) -> Result<Self, Error> {
+        let len = u8::try_from(context.len()).map_err(|_| Error::InvalidContext)?;
+        Ok(Self { flag, len, context })
+    }
+
+    /// Ed25519ctx, whose context must hold 1 to 255 bytes.
+    fn ctx(context: &'a [u8]) -> Result<Self, Error> {
+        if context.is_empty() {
+            return Err(Error::InvalidContext);
+        }
+        Self::new(0, context)
+    }
+
+    /// Ed25519ph, whose context may hold 0 to 255 bytes.
+    fn ph(context: &'a [u8]) -> Result<Self, Error> {
+        Self::new(1, context)
+    }
+}
+
+/// SHA-512 with dom2 already fed.
+fn hasher(dom: Option<Dom<'_>>) -> Sha512 {
+    let mut hash = Sha512::default();
+    if let Some(dom) = dom {
+        hash.update(DOM2_PREFIX);
+        hash.update(&[dom.flag, dom.len]);
+        hash.update(dom.context);
+    }
+    hash
+}
+
+/// k = SHA-512(dom2 || R || A || M) mod L, over the bytes as given.
+fn challenge(dom: Option<Dom<'_>>, r: &[u8], a: &[u8; 32], msg: &[u8]) -> Scalar {
+    let mut hash = hasher(dom);
+    hash.update(r);
+    hash.update(a);
+    hash.update(msg);
+    Scalar::from_bytes_mod_order_wide(&hash.finalize())
+}
+
+/// An Ed25519 signing key: the 32-byte seed of RFC 8032, with the secret
+/// scalar, the nonce prefix, and the public key derived from it once.
+pub struct SigningKey {
+    seed: [u8; 32],
+    scalar: Scalar,
+    prefix: [u8; 32],
+    verifying_key: VerifyingKey,
+}
+
+impl SigningKey {
+    /// The signing key with the 32-byte `seed`.
+    pub fn from_seed(seed: &[u8; 32]) -> Self {
+        let mut h = Sha512::digest(seed);
+        let (low, high) = h.split_at_mut(32);
+        low[0] &= 248;
+        low[31] &= 127;
+        low[31] |= 64;
+        let mut clamped = [0u8; 32];
+        clamped.copy_from_slice(low);
+        let mut prefix = [0u8; 32];
+        prefix.copy_from_slice(high);
+        h.zeroize();
+        let scalar = Scalar::from_bytes_mod_order(&clamped);
+        clamped.zeroize();
+        let point = BASE.mul(&scalar);
+        Self {
+            seed: *seed,
+            scalar,
+            prefix,
+            verifying_key: VerifyingKey {
+                bytes: point.encode(),
+                point,
+            },
+        }
+    }
+
+    /// A signing key with a 32-byte seed drawn from `rng`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Random`] when `rng` fails.
+    pub fn generate(rng: &mut impl Rng) -> Result<Self, Error> {
+        let mut seed = [0u8; 32];
+        let filled = rng.fill_bytes(&mut seed).map_err(Error::Random);
+        let key = filled.map(|()| Self::from_seed(&seed));
+        seed.zeroize();
+        key
+    }
+
+    /// The 32-byte seed.
+    pub fn seed(&self) -> &[u8; 32] {
+        &self.seed
+    }
+
+    /// The public key.
+    pub fn verifying_key(&self) -> VerifyingKey {
+        self.verifying_key
+    }
+
+    /// The Ed25519 signature of `msg`.
+    pub fn sign(&self, msg: &[u8]) -> [u8; 64] {
+        self.sign_with(None, msg)
+    }
+
+    /// The Ed25519ctx signature of `msg` under `context`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::InvalidContext`] when `context` is empty or longer
+    /// than 255 bytes. RFC 8032 leaves an empty context to plain Ed25519, and
+    /// OpenSSL refuses it too.
+    pub fn sign_ctx(&self, msg: &[u8], context: &[u8]) -> Result<[u8; 64], Error> {
+        Ok(self.sign_with(Some(Dom::ctx(context)?), msg))
+    }
+
+    /// The Ed25519ph signature of `msg` under `context`: the signature of
+    /// SHA-512(`msg`), as OpenSSL makes from the whole message.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::InvalidContext`] when `context` is longer than 255
+    /// bytes.
+    pub fn sign_prehash(&self, msg: &[u8], context: &[u8]) -> Result<[u8; 64], Error> {
+        let dom = Dom::ph(context)?;
+        Ok(self.sign_with(Some(dom), &Sha512::digest(msg)))
+    }
+
+    /// RFC 8032, section 5.1.6.
+    fn sign_with(&self, dom: Option<Dom<'_>>, msg: &[u8]) -> [u8; 64] {
+        let mut hash = hasher(dom);
+        hash.update(&self.prefix);
+        hash.update(msg);
+        let mut digest = hash.finalize();
+        let mut r = Scalar::from_bytes_mod_order_wide(&digest);
+        digest.zeroize();
+        let r_bytes = BASE.mul(&r).encode();
+        let k = challenge(dom, &r_bytes, &self.verifying_key.bytes, msg);
+        let s = k.mul_add(&self.scalar, &r);
+        r.zeroize();
+        let mut signature = [0u8; 64];
+        signature[..32].copy_from_slice(&r_bytes);
+        signature[32..].copy_from_slice(&s.to_bytes());
+        signature
+    }
+}
+
+impl Drop for SigningKey {
+    fn drop(&mut self) {
+        self.seed.zeroize();
+        self.scalar.zeroize();
+        self.prefix.zeroize();
+    }
+}
+
+impl ZeroizeOnDrop for SigningKey {}
+
+impl core::fmt::Debug for SigningKey {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("SigningKey")
+            .field("verifying_key", &self.verifying_key)
+            .finish_non_exhaustive()
+    }
+}
+
+/// An Ed25519 public key: its 32-byte encoding, kept as given, and the point
+/// it decodes to.
+#[derive(Clone, Copy)]
+pub struct VerifyingKey {
+    bytes: [u8; 32],
+    point: Point,
+}
+
+impl VerifyingKey {
+    /// The public key with the encoding `bytes`.
+    ///
+    /// The encoding is decoded as OpenSSL decodes it: a y-coordinate at or
+    /// above p is reduced, and the sign bit of x = 0 is ignored. The bytes
+    /// are kept as given, and verification hashes them as given.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::InvalidPublicKey`] when no point has that
+    /// y-coordinate.
+    pub fn from_bytes(bytes: &[u8; 32]) -> Result<Self, Error> {
+        let point = Point::decode(bytes).ok_or(Error::InvalidPublicKey)?;
+        Ok(Self {
+            bytes: *bytes,
+            point,
+        })
+    }
+
+    /// The 32-byte encoding.
+    pub fn as_bytes(&self) -> &[u8; 32] {
+        &self.bytes
+    }
+
+    /// Checks the Ed25519 `signature` of `msg`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::InvalidSignature`] when the signature does not verify.
+    pub fn verify(&self, msg: &[u8], signature: &[u8; 64]) -> Result<(), Error> {
+        self.verify_with(None, msg, signature)
+    }
+
+    /// Checks the Ed25519ctx `signature` of `msg` under `context`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::InvalidContext`] when `context` is empty or longer
+    /// than 255 bytes, and [`Error::InvalidSignature`] when the signature does
+    /// not verify.
+    pub fn verify_ctx(
+        &self,
+        msg: &[u8],
+        context: &[u8],
+        signature: &[u8; 64],
+    ) -> Result<(), Error> {
+        self.verify_with(Some(Dom::ctx(context)?), msg, signature)
+    }
+
+    /// Checks the Ed25519ph `signature` of `msg` under `context`, where `msg`
+    /// is the whole message, not its hash.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::InvalidContext`] when `context` is longer than 255
+    /// bytes, and [`Error::InvalidSignature`] when the signature does not
+    /// verify.
+    pub fn verify_prehash(
+        &self,
+        msg: &[u8],
+        context: &[u8],
+        signature: &[u8; 64],
+    ) -> Result<(), Error> {
+        let dom = Dom::ph(context)?;
+        self.verify_with(Some(dom), &Sha512::digest(msg), signature)
+    }
+
+    /// RFC 8032, section 5.1.7, with the checks OpenSSL makes.
+    fn verify_with(
+        &self,
+        dom: Option<Dom<'_>>,
+        msg: &[u8],
+        signature: &[u8; 64],
+    ) -> Result<(), Error> {
+        let (r_bytes, s_bytes) = signature.split_at(32);
+        let s_bytes: &[u8; 32] = s_bytes.try_into().map_err(|_| Error::InvalidSignature)?;
+        let s = Scalar::from_canonical_bytes(s_bytes).ok_or(Error::InvalidSignature)?;
+        let k = challenge(dom, r_bytes, &self.bytes, msg);
+        let check = Point::vartime_double_mul_base(&k, &self.point.neg(), &s);
+        if check.encode() == r_bytes {
+            Ok(())
+        } else {
+            Err(Error::InvalidSignature)
+        }
+    }
+}
+
+impl PartialEq for VerifyingKey {
+    fn eq(&self, other: &Self) -> bool {
+        self.bytes == other.bytes
+    }
+}
+
+impl Eq for VerifyingKey {}
+
+impl core::hash::Hash for VerifyingKey {
+    fn hash<H: core::hash::Hasher>(&self, state: &mut H) {
+        self.bytes.hash(state);
+    }
+}
+
+impl core::fmt::Debug for VerifyingKey {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_tuple("VerifyingKey").field(&self.bytes).finish()
+    }
+}
+
+/// An error from Ed25519 key generation, signing, or verification.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Error {
+    /// The random generator failed.
+    Random(oxi_ssl_rand::Error),
+    /// The public key encodes no point on the curve.
+    InvalidPublicKey,
+    /// The signature does not verify.
+    InvalidSignature,
+    /// The context is too long, or empty where Ed25519ctx needs one.
+    InvalidContext,
+}
+
+impl core::fmt::Display for Error {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Random(err) => write!(f, "random generator failed: {err}"),
+            Self::InvalidPublicKey => f.write_str("Ed25519 public key encodes no curve point"),
+            Self::InvalidSignature => f.write_str("Ed25519 signature does not verify"),
+            Self::InvalidContext => {
+                f.write_str("Ed25519 context is empty or longer than 255 bytes")
+            }
+        }
+    }
+}
+
+impl core::error::Error for Error {
+    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
+        match self {
+            Self::Random(err) => Some(err),
+            Self::InvalidPublicKey | Self::InvalidSignature | Self::InvalidContext => None,
+        }
+    }
+}
