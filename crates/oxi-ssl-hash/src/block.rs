@@ -1,22 +1,38 @@
 //! Message blocking and padding shared by SHA-1 and SHA-2 (FIPS 180-4
 //! sections 5.1 and 5.2).
 
-use zeroize::Zeroize;
+use zeroize::{Zeroize, Zeroizing};
 
 /// Collects input into `B`-byte blocks for a compression function.
 ///
 /// `filled` bytes of `block` hold input that has not been compressed yet, and
-/// `filled < B` holds between calls.
-#[derive(Clone)]
+/// `filled < B` holds between calls. Every byte from `filled` on is zero: a
+/// block is wiped as soon as it is compressed, so the buffer never keeps
+/// input it no longer needs, and the padding relies on those zeros.
 pub(crate) struct BlockBuffer<const B: usize> {
-    block: [u8; B],
+    block: Zeroizing<[u8; B]>,
     filled: usize,
 }
 
-impl<const B: usize> BlockBuffer<B> {
-    pub(crate) const fn new() -> Self {
+impl<const B: usize> Clone for BlockBuffer<B> {
+    fn clone(&self) -> Self {
         Self {
-            block: [0; B],
+            block: self.block.clone(),
+            filled: self.filled,
+        }
+    }
+
+    /// Copies `source` into this buffer's own storage, with no temporary.
+    fn clone_from(&mut self, source: &Self) {
+        *self.block = *source.block;
+        self.filled = source.filled;
+    }
+}
+
+impl<const B: usize> BlockBuffer<B> {
+    pub(crate) fn new() -> Self {
+        Self {
+            block: Zeroizing::new([0; B]),
             filled: 0,
         }
     }
@@ -31,8 +47,7 @@ impl<const B: usize> BlockBuffer<B> {
             if self.filled < B {
                 return;
             }
-            compress(&self.block);
-            self.filled = 0;
+            self.compress_and_wipe(&mut compress);
         }
         let (blocks, rest) = data.as_chunks::<B>();
         for block in blocks {
@@ -43,38 +58,90 @@ impl<const B: usize> BlockBuffer<B> {
     }
 
     /// Appends the padding: a one bit, zero bits, then `length`, the
-    /// big-endian message length in bits that ends the last block.
+    /// big-endian message length in bits that ends the last block. The
+    /// buffer is empty afterwards.
     pub(crate) fn finish(&mut self, length: &[u8], mut compress: impl FnMut(&[u8; B])) {
         self.block[self.filled] = 0x80;
-        self.block[self.filled + 1..].fill(0);
         let length_at = B - length.len();
         if self.filled >= length_at {
-            compress(&self.block);
-            self.block.fill(0);
+            self.compress_and_wipe(&mut compress);
         }
         self.block[length_at..].copy_from_slice(length);
+        self.compress_and_wipe(&mut compress);
+    }
+
+    fn compress_and_wipe(&mut self, compress: &mut impl FnMut(&[u8; B])) {
         compress(&self.block);
+        self.block.as_mut_slice().zeroize();
         self.filled = 0;
     }
 }
 
-impl<const B: usize> Drop for BlockBuffer<B> {
-    fn drop(&mut self) {
-        self.block.zeroize();
-        self.filled.zeroize();
-    }
-}
-
-/// The first `N` bytes of `words` written big-endian, the digest of SHA-1 and
-/// SHA-2 and the truncation SHA-224, SHA-384, SHA-512/224, and SHA-512/256
-/// take of it.
-pub(crate) fn big_endian_prefix<const N: usize, W: Copy, const S: usize>(
+/// Writes `words` big-endian into `out`, which is at most as long as they
+/// are: the digest of SHA-1 and SHA-2 and the truncation SHA-224, SHA-384,
+/// SHA-512/224, and SHA-512/256 take of it.
+pub(crate) fn write_big_endian<W: Copy, const S: usize>(
     words: &[W],
+    out: &mut [u8],
     to_bytes: impl Fn(W) -> [u8; S],
-) -> [u8; N] {
-    let mut out = [0u8; N];
+) {
     for (chunk, &word) in out.chunks_mut(S).zip(words) {
         chunk.copy_from_slice(&to_bytes(word)[..chunk.len()]);
     }
-    out
+}
+
+#[cfg(test)]
+mod tests {
+    use alloc::vec::Vec;
+
+    use super::BlockBuffer;
+
+    /// Feeds `parts` and returns the blocks compressed and the buffer left.
+    fn feed(buffer: &mut BlockBuffer<8>, parts: &[&[u8]]) -> Vec<[u8; 8]> {
+        let mut compressed = Vec::new();
+        for part in parts {
+            buffer.update(part, |block| compressed.push(*block));
+        }
+        compressed
+    }
+
+    #[test]
+    fn the_buffer_keeps_only_input_not_yet_compressed() {
+        let mut buffer = BlockBuffer::<8>::new();
+        let compressed = feed(&mut buffer, &[&[1, 2, 3], &[4, 5, 6, 7, 8, 9, 10]]);
+        assert_eq!(compressed, [[1, 2, 3, 4, 5, 6, 7, 8]]);
+        assert_eq!(
+            (*buffer.block, buffer.filled),
+            ([9, 10, 0, 0, 0, 0, 0, 0], 2)
+        );
+        let compressed = feed(&mut buffer, &[&[11, 12, 13, 14, 15, 16]]);
+        assert_eq!(compressed, [[9, 10, 11, 12, 13, 14, 15, 16]]);
+        assert_eq!((*buffer.block, buffer.filled), ([0; 8], 0));
+        let compressed = feed(&mut buffer, &[&[1; 16]]);
+        assert_eq!(compressed, [[1; 8], [1; 8]]);
+        assert_eq!((*buffer.block, buffer.filled), ([0; 8], 0));
+    }
+
+    #[test]
+    fn finishing_leaves_the_buffer_empty() {
+        for filled in 0..8 {
+            let mut buffer = BlockBuffer::<8>::new();
+            feed(&mut buffer, &[&[0xaa; 8][..filled]]);
+            let mut compressed = Vec::new();
+            buffer.finish(&[0xee, 0xff], |block| compressed.push(*block));
+            let mut last = [0u8; 8];
+            last[6..].copy_from_slice(&[0xee, 0xff]);
+            if filled < 6 {
+                last[..filled].fill(0xaa);
+                last[filled] = 0x80;
+                assert_eq!(compressed, [last], "{filled} bytes");
+            } else {
+                let mut first = [0u8; 8];
+                first[..filled].fill(0xaa);
+                first[filled] = 0x80;
+                assert_eq!(compressed, [first, last], "{filled} bytes");
+            }
+            assert_eq!((*buffer.block, buffer.filled), ([0; 8], 0));
+        }
+    }
 }
