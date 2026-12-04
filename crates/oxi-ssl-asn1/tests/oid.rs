@@ -199,6 +199,17 @@ mod der {
     }
 
     #[test]
+    fn max_len_is_127_octets() {
+        assert_eq!(
+            [
+                ObjectIdentifier::decode(&[0x01; 127]).map(|o| o.as_bytes().len()),
+                ObjectIdentifier::decode(&[0x01; 128]).map(|o| o.as_bytes().len()),
+            ],
+            [Ok(127), Err(Error::InvalidOid)]
+        );
+    }
+
+    #[test]
     fn contents_past_max_len_are_invalid() {
         let contents = [0x01; ObjectIdentifier::MAX_LEN + 1];
         assert_eq!(ObjectIdentifier::decode(&contents), Err(Error::InvalidOid));

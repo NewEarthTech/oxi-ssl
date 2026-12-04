@@ -23,6 +23,14 @@ mod lengths {
     }
 
     #[test]
+    fn length_wider_than_usize_is_refused() {
+        let mut input = vec![0x04, 0x89, 0x01];
+        input.extend([0x00; 7]);
+        input.extend([0x01, 0xaa]);
+        assert_eq!(der(&input), Err(Error::Truncated));
+    }
+
+    #[test]
     fn long_form_below_128_becomes_the_short_form() {
         assert_eq!(
             der(&[0x30, 0x81, 0x03, 0x02, 0x01, 0x05]),
@@ -385,6 +393,44 @@ mod limits {
                 ber_to_der(&input, &[], 5).map(|der| der.len()),
             ],
             [Ok(6), Err(Error::TooLarge)]
+        );
+    }
+
+    #[test]
+    fn the_measured_size_is_exact_for_long_tags_and_lengths() {
+        let with_contents = |header: &[u8], len: usize| {
+            let mut input = header.to_vec();
+            input.extend(core::iter::repeat_n(0x5a, len));
+            input
+        };
+        let mut segmented = vec![0x24, 0x80, 0x04, 0x81, 0x80];
+        segmented.extend([0x5a; 128]);
+        segmented.extend([0x00, 0x00]);
+        let inputs = [
+            vec![0x9f, 0x1f, 0x00],
+            vec![0xbf, 0x64, 0x80, 0x00, 0x00],
+            vec![0xbf, 0x81, 0x48, 0x80, 0x00, 0x00],
+            with_contents(&[0x04, 0x81, 0x7f], 127),
+            with_contents(&[0x04, 0x82, 0x00, 0x80], 128),
+            segmented,
+            with_contents(&[0x04, 0x84, 0x00, 0x00, 0x00, 0xff], 255),
+            with_contents(&[0x04, 0x82, 0x01, 0x00], 256),
+        ];
+        let failures: Vec<String> = inputs
+            .iter()
+            .filter_map(|input| {
+                let output = ber_to_der(input, &[], LIMIT).ok()?;
+                let len = output.len();
+                let exact = output.capacity() == len
+                    && ber_to_der(input, &[], len).is_ok()
+                    && ber_to_der(input, &[], len - 1) == Err(Error::TooLarge);
+                (!exact).then(|| format!("{:02x?}: {len} bytes", &input[..3]))
+            })
+            .collect();
+        assert_eq!(failures, Vec::<String>::new());
+        assert_eq!(
+            inputs.iter().filter(|input| der(input).is_ok()).count(),
+            inputs.len()
         );
     }
 

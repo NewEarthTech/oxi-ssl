@@ -2,8 +2,8 @@
 //! enforces, each with the input that breaks it.
 
 use oxi_ssl_asn1::{
-    BitString, DateTime, Error, GeneralizedTime, Ia5String, Integer, Null, OctetString, Primitive,
-    PrintableString, Reader, Tag, UtcTime, Utf8String, Writer,
+    BitString, Class, DateTime, Error, GeneralizedTime, Ia5String, Integer, Null, OctetString,
+    Primitive, PrintableString, Reader, Tag, UtcTime, Utf8String, Writer,
 };
 
 fn read_one<'a, T: Primitive<'a>>(der: &'a [u8]) -> Result<T, Error> {
@@ -679,6 +679,17 @@ mod structure {
                 .read_constructed(Tag::context_constructed(2))
                 .map(|r| r.is_empty()),
             Ok(false)
+        );
+    }
+
+    #[test]
+    fn constructed_read_refuses_a_form_der_forbids() {
+        let constructed_octet_string = Tag::new(Class::Universal, true, 4);
+        assert_eq!(
+            Reader::new(&[0x24, 0x00])
+                .read_constructed(constructed_octet_string)
+                .map(|r| r.is_empty()),
+            Err(Error::InvalidTag)
         );
     }
 

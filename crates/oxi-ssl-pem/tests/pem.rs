@@ -239,6 +239,12 @@ mod lines {
     }
 
     #[test]
+    fn only_five_hyphens_end_the_body() {
+        let text = "-----BEGIN X-----\n----\nAQID\n-----END X-----\n";
+        assert_eq!(contents(text), Err(Error::InvalidBase64));
+    }
+
+    #[test]
     fn crlf_blank_line_inside_the_body_is_refused() {
         let text = "-----BEGIN X-----\r\nAQID\r\n\r\nBAUG\r\n-----END X-----\r\n";
         assert_eq!(contents(text), Err(Error::InvalidBase64));
