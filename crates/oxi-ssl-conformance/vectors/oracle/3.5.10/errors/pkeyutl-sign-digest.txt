@@ -1,0 +1,5 @@
+$ openssl pkeyutl -sign -inkey keys/ML-DSA-44/priv.pem -in inputs/msg.txt -digest sha256 -out .tmp/s
+exit: 1
+--- stdout
+--- stderr
+pkeyutl: -digest (prehash) is not supported with ML-DSA-44

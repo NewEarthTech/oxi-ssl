@@ -1,0 +1,5 @@
+$ openssl pkeyutl -verify -pubin -inkey keys/SLH-DSA-SHA2-256f/pub.pem -in inputs/msg.txt -sigfile keys/SLH-DSA-SHA2-256f/sig-det.bin
+exit: 0
+--- stdout
+Signature Verified Successfully
+--- stderr

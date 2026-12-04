@@ -1,0 +1,6 @@
+$ openssl pkeyutl -sign -inkey keys/ML-KEM-768/priv.pem -in inputs/msg.txt -out .tmp/s
+exit: 1
+--- stdout
+--- stderr
+pkeyutl: Error initializing context
+<thread>:error:03000096:digital envelope routines:evp_pkey_signature_init:operation not supported for this keytype:crypto/evp/signature.c:880:

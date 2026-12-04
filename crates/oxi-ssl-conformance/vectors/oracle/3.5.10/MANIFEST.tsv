@@ -1,0 +1,553 @@
+inputs/msg.txt	printf 'The quick brown fox jumps over the lazy dog'
+inputs/abc.txt	printf 'abc'
+inputs/empty.bin	empty file
+inputs/mu.bin	64 bytes 00 01 .. 3f (an external mu value)
+version/version.txt	openssl version > version.txt
+version/version-v.txt	openssl version -v > version-v.txt
+version/version-b.txt	openssl version -b > version-b.txt
+version/version-o.txt	openssl version -o > version-o.txt
+version/version-f.txt	openssl version -f > version-f.txt
+version/version-p.txt	openssl version -p > version-p.txt
+version/version-d.txt	openssl version -d > version-d.txt
+version/version-m.txt	openssl version -m > version-m.txt
+version/version-r.txt	openssl version -r > version-r.txt
+version/version-c.txt	openssl version -c > version-c.txt (CPUINFO value masked)
+version/version-a.txt	openssl version -a > version-a.txt (CPUINFO value masked)
+list/digest-algorithms.txt	openssl list -digest-algorithms > digest-algorithms.txt
+list/kem-algorithms.txt	openssl list -kem-algorithms > kem-algorithms.txt
+list/signature-algorithms.txt	openssl list -signature-algorithms > signature-algorithms.txt
+list/key-managers.txt	openssl list -key-managers > key-managers.txt
+list/public-key-algorithms.txt	openssl list -public-key-algorithms > public-key-algorithms.txt
+list/key-exchange-algorithms.txt	openssl list -key-exchange-algorithms > key-exchange-algorithms.txt
+keys/ML-KEM-512/seed.hex	the seed: 64 bytes 00 01 .. counting up, as hex
+keys/ML-KEM-512/priv.pem	openssl genpkey -algorithm ML-KEM-512 -pkeyopt hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f -out keys/ML-KEM-512/priv.pem
+keys/ML-KEM-512/priv.der	openssl genpkey -algorithm ML-KEM-512 -pkeyopt hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f -outform DER -out keys/ML-KEM-512/priv.der
+keys/ML-KEM-512/genpkey-text.txt	openssl genpkey -algorithm ML-KEM-512 -pkeyopt hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f -text > genpkey-text.txt
+keys/ML-KEM-512/priv-seed-priv.pem	openssl pkey -provparam ml-kem.output_formats=seed-priv -in keys/ML-KEM-512/priv.pem -out keys/ML-KEM-512/priv-seed-priv.pem
+keys/ML-KEM-512/priv-seed-priv.der	openssl pkey -provparam ml-kem.output_formats=seed-priv -in keys/ML-KEM-512/priv.pem -outform DER -out keys/ML-KEM-512/priv-seed-priv.der
+keys/ML-KEM-512/priv-seed-only.pem	openssl pkey -provparam ml-kem.output_formats=seed-only -in keys/ML-KEM-512/priv.pem -out keys/ML-KEM-512/priv-seed-only.pem
+keys/ML-KEM-512/priv-seed-only.der	openssl pkey -provparam ml-kem.output_formats=seed-only -in keys/ML-KEM-512/priv.pem -outform DER -out keys/ML-KEM-512/priv-seed-only.der
+keys/ML-KEM-512/priv-priv-only.pem	openssl pkey -provparam ml-kem.output_formats=priv-only -in keys/ML-KEM-512/priv.pem -out keys/ML-KEM-512/priv-priv-only.pem
+keys/ML-KEM-512/priv-priv-only.der	openssl pkey -provparam ml-kem.output_formats=priv-only -in keys/ML-KEM-512/priv.pem -outform DER -out keys/ML-KEM-512/priv-priv-only.der
+keys/ML-KEM-512/priv-oqskeypair.pem	openssl pkey -provparam ml-kem.output_formats=oqskeypair -in keys/ML-KEM-512/priv.pem -out keys/ML-KEM-512/priv-oqskeypair.pem
+keys/ML-KEM-512/priv-oqskeypair.der	openssl pkey -provparam ml-kem.output_formats=oqskeypair -in keys/ML-KEM-512/priv.pem -outform DER -out keys/ML-KEM-512/priv-oqskeypair.der
+keys/ML-KEM-512/priv-bare-seed.pem	openssl pkey -provparam ml-kem.output_formats=bare-seed -in keys/ML-KEM-512/priv.pem -out keys/ML-KEM-512/priv-bare-seed.pem
+keys/ML-KEM-512/priv-bare-seed.der	openssl pkey -provparam ml-kem.output_formats=bare-seed -in keys/ML-KEM-512/priv.pem -outform DER -out keys/ML-KEM-512/priv-bare-seed.der
+keys/ML-KEM-512/priv-bare-priv.pem	openssl pkey -provparam ml-kem.output_formats=bare-priv -in keys/ML-KEM-512/priv.pem -out keys/ML-KEM-512/priv-bare-priv.pem
+keys/ML-KEM-512/priv-bare-priv.der	openssl pkey -provparam ml-kem.output_formats=bare-priv -in keys/ML-KEM-512/priv.pem -outform DER -out keys/ML-KEM-512/priv-bare-priv.der
+keys/ML-KEM-512/text-priv-only.txt	openssl pkey -in keys/ML-KEM-512/priv-priv-only.pem -text -noout > text-priv-only.txt
+keys/ML-KEM-512/pub.pem	openssl pkey -in keys/ML-KEM-512/priv.pem -pubout -out keys/ML-KEM-512/pub.pem
+keys/ML-KEM-512/pub.der	openssl pkey -in keys/ML-KEM-512/priv.pem -pubout -outform DER -out keys/ML-KEM-512/pub.der
+keys/ML-KEM-512/priv.asn1parse.txt	openssl asn1parse -inform DER -in keys/ML-KEM-512/priv.der -i > priv.asn1parse.txt
+keys/ML-KEM-512/pub.asn1parse.txt	openssl asn1parse -inform DER -in keys/ML-KEM-512/pub.der -i > pub.asn1parse.txt
+keys/ML-KEM-512/text.txt	openssl pkey -in keys/ML-KEM-512/priv.pem -text -noout > text.txt
+keys/ML-KEM-512/text_pub.txt	openssl pkey -in keys/ML-KEM-512/priv.pem -text_pub -noout > text_pub.txt
+keys/ML-KEM-512/pub-text.txt	openssl pkey -pubin -in keys/ML-KEM-512/pub.pem -text -noout > pub-text.txt
+keys/ML-KEM-512/pubout-text.txt	openssl pkey -in keys/ML-KEM-512/priv.pem -pubout -text > pubout-text.txt
+keys/ML-KEM-512/ct.bin	openssl pkeyutl -encap -pubin -inkey keys/ML-KEM-512/pub.pem -pkeyopt hexikme:808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f -out keys/ML-KEM-512/ct.bin -secret keys/ML-KEM-512/ss.bin
+keys/ML-KEM-512/ss.bin	written by the command for keys/ML-KEM-512/ct.bin
+keys/ML-KEM-512/encap-hexdump.txt	openssl pkeyutl -encap -pubin -inkey keys/ML-KEM-512/pub.pem -pkeyopt hexikme:808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f -secret /dev/null -hexdump > encap-hexdump.txt
+keys/ML-KEM-512/ss-decap.bin	openssl pkeyutl -decap -inkey keys/ML-KEM-512/priv.pem -in keys/ML-KEM-512/ct.bin -secret keys/ML-KEM-512/ss-decap.bin
+keys/ML-KEM-512/ct-corrupt.bin	ct.bin with the low bit of byte 0 flipped
+keys/ML-KEM-512/ss-reject.bin	openssl pkeyutl -decap -inkey keys/ML-KEM-512/priv.pem -in keys/ML-KEM-512/ct-corrupt.bin -secret keys/ML-KEM-512/ss-reject.bin
+keys/ML-KEM-768/seed.hex	the seed: 64 bytes 00 01 .. counting up, as hex
+keys/ML-KEM-768/priv.pem	openssl genpkey -algorithm ML-KEM-768 -pkeyopt hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f -out keys/ML-KEM-768/priv.pem
+keys/ML-KEM-768/priv.der	openssl genpkey -algorithm ML-KEM-768 -pkeyopt hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f -outform DER -out keys/ML-KEM-768/priv.der
+keys/ML-KEM-768/genpkey-text.txt	openssl genpkey -algorithm ML-KEM-768 -pkeyopt hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f -text > genpkey-text.txt
+keys/ML-KEM-768/priv-seed-priv.pem	openssl pkey -provparam ml-kem.output_formats=seed-priv -in keys/ML-KEM-768/priv.pem -out keys/ML-KEM-768/priv-seed-priv.pem
+keys/ML-KEM-768/priv-seed-priv.der	openssl pkey -provparam ml-kem.output_formats=seed-priv -in keys/ML-KEM-768/priv.pem -outform DER -out keys/ML-KEM-768/priv-seed-priv.der
+keys/ML-KEM-768/priv-seed-only.pem	openssl pkey -provparam ml-kem.output_formats=seed-only -in keys/ML-KEM-768/priv.pem -out keys/ML-KEM-768/priv-seed-only.pem
+keys/ML-KEM-768/priv-seed-only.der	openssl pkey -provparam ml-kem.output_formats=seed-only -in keys/ML-KEM-768/priv.pem -outform DER -out keys/ML-KEM-768/priv-seed-only.der
+keys/ML-KEM-768/priv-priv-only.pem	openssl pkey -provparam ml-kem.output_formats=priv-only -in keys/ML-KEM-768/priv.pem -out keys/ML-KEM-768/priv-priv-only.pem
+keys/ML-KEM-768/priv-priv-only.der	openssl pkey -provparam ml-kem.output_formats=priv-only -in keys/ML-KEM-768/priv.pem -outform DER -out keys/ML-KEM-768/priv-priv-only.der
+keys/ML-KEM-768/priv-oqskeypair.pem	openssl pkey -provparam ml-kem.output_formats=oqskeypair -in keys/ML-KEM-768/priv.pem -out keys/ML-KEM-768/priv-oqskeypair.pem
+keys/ML-KEM-768/priv-oqskeypair.der	openssl pkey -provparam ml-kem.output_formats=oqskeypair -in keys/ML-KEM-768/priv.pem -outform DER -out keys/ML-KEM-768/priv-oqskeypair.der
+keys/ML-KEM-768/priv-bare-seed.pem	openssl pkey -provparam ml-kem.output_formats=bare-seed -in keys/ML-KEM-768/priv.pem -out keys/ML-KEM-768/priv-bare-seed.pem
+keys/ML-KEM-768/priv-bare-seed.der	openssl pkey -provparam ml-kem.output_formats=bare-seed -in keys/ML-KEM-768/priv.pem -outform DER -out keys/ML-KEM-768/priv-bare-seed.der
+keys/ML-KEM-768/priv-bare-priv.pem	openssl pkey -provparam ml-kem.output_formats=bare-priv -in keys/ML-KEM-768/priv.pem -out keys/ML-KEM-768/priv-bare-priv.pem
+keys/ML-KEM-768/priv-bare-priv.der	openssl pkey -provparam ml-kem.output_formats=bare-priv -in keys/ML-KEM-768/priv.pem -outform DER -out keys/ML-KEM-768/priv-bare-priv.der
+keys/ML-KEM-768/text-priv-only.txt	openssl pkey -in keys/ML-KEM-768/priv-priv-only.pem -text -noout > text-priv-only.txt
+keys/ML-KEM-768/pub.pem	openssl pkey -in keys/ML-KEM-768/priv.pem -pubout -out keys/ML-KEM-768/pub.pem
+keys/ML-KEM-768/pub.der	openssl pkey -in keys/ML-KEM-768/priv.pem -pubout -outform DER -out keys/ML-KEM-768/pub.der
+keys/ML-KEM-768/priv.asn1parse.txt	openssl asn1parse -inform DER -in keys/ML-KEM-768/priv.der -i > priv.asn1parse.txt
+keys/ML-KEM-768/pub.asn1parse.txt	openssl asn1parse -inform DER -in keys/ML-KEM-768/pub.der -i > pub.asn1parse.txt
+keys/ML-KEM-768/text.txt	openssl pkey -in keys/ML-KEM-768/priv.pem -text -noout > text.txt
+keys/ML-KEM-768/text_pub.txt	openssl pkey -in keys/ML-KEM-768/priv.pem -text_pub -noout > text_pub.txt
+keys/ML-KEM-768/pub-text.txt	openssl pkey -pubin -in keys/ML-KEM-768/pub.pem -text -noout > pub-text.txt
+keys/ML-KEM-768/pubout-text.txt	openssl pkey -in keys/ML-KEM-768/priv.pem -pubout -text > pubout-text.txt
+keys/ML-KEM-768/ct.bin	openssl pkeyutl -encap -pubin -inkey keys/ML-KEM-768/pub.pem -pkeyopt hexikme:808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f -out keys/ML-KEM-768/ct.bin -secret keys/ML-KEM-768/ss.bin
+keys/ML-KEM-768/ss.bin	written by the command for keys/ML-KEM-768/ct.bin
+keys/ML-KEM-768/encap-hexdump.txt	openssl pkeyutl -encap -pubin -inkey keys/ML-KEM-768/pub.pem -pkeyopt hexikme:808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f -secret /dev/null -hexdump > encap-hexdump.txt
+keys/ML-KEM-768/ss-decap.bin	openssl pkeyutl -decap -inkey keys/ML-KEM-768/priv.pem -in keys/ML-KEM-768/ct.bin -secret keys/ML-KEM-768/ss-decap.bin
+keys/ML-KEM-768/ct-corrupt.bin	ct.bin with the low bit of byte 0 flipped
+keys/ML-KEM-768/ss-reject.bin	openssl pkeyutl -decap -inkey keys/ML-KEM-768/priv.pem -in keys/ML-KEM-768/ct-corrupt.bin -secret keys/ML-KEM-768/ss-reject.bin
+keys/ML-KEM-1024/seed.hex	the seed: 64 bytes 00 01 .. counting up, as hex
+keys/ML-KEM-1024/priv.pem	openssl genpkey -algorithm ML-KEM-1024 -pkeyopt hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f -out keys/ML-KEM-1024/priv.pem
+keys/ML-KEM-1024/priv.der	openssl genpkey -algorithm ML-KEM-1024 -pkeyopt hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f -outform DER -out keys/ML-KEM-1024/priv.der
+keys/ML-KEM-1024/genpkey-text.txt	openssl genpkey -algorithm ML-KEM-1024 -pkeyopt hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f -text > genpkey-text.txt
+keys/ML-KEM-1024/priv-seed-priv.pem	openssl pkey -provparam ml-kem.output_formats=seed-priv -in keys/ML-KEM-1024/priv.pem -out keys/ML-KEM-1024/priv-seed-priv.pem
+keys/ML-KEM-1024/priv-seed-priv.der	openssl pkey -provparam ml-kem.output_formats=seed-priv -in keys/ML-KEM-1024/priv.pem -outform DER -out keys/ML-KEM-1024/priv-seed-priv.der
+keys/ML-KEM-1024/priv-seed-only.pem	openssl pkey -provparam ml-kem.output_formats=seed-only -in keys/ML-KEM-1024/priv.pem -out keys/ML-KEM-1024/priv-seed-only.pem
+keys/ML-KEM-1024/priv-seed-only.der	openssl pkey -provparam ml-kem.output_formats=seed-only -in keys/ML-KEM-1024/priv.pem -outform DER -out keys/ML-KEM-1024/priv-seed-only.der
+keys/ML-KEM-1024/priv-priv-only.pem	openssl pkey -provparam ml-kem.output_formats=priv-only -in keys/ML-KEM-1024/priv.pem -out keys/ML-KEM-1024/priv-priv-only.pem
+keys/ML-KEM-1024/priv-priv-only.der	openssl pkey -provparam ml-kem.output_formats=priv-only -in keys/ML-KEM-1024/priv.pem -outform DER -out keys/ML-KEM-1024/priv-priv-only.der
+keys/ML-KEM-1024/priv-oqskeypair.pem	openssl pkey -provparam ml-kem.output_formats=oqskeypair -in keys/ML-KEM-1024/priv.pem -out keys/ML-KEM-1024/priv-oqskeypair.pem
+keys/ML-KEM-1024/priv-oqskeypair.der	openssl pkey -provparam ml-kem.output_formats=oqskeypair -in keys/ML-KEM-1024/priv.pem -outform DER -out keys/ML-KEM-1024/priv-oqskeypair.der
+keys/ML-KEM-1024/priv-bare-seed.pem	openssl pkey -provparam ml-kem.output_formats=bare-seed -in keys/ML-KEM-1024/priv.pem -out keys/ML-KEM-1024/priv-bare-seed.pem
+keys/ML-KEM-1024/priv-bare-seed.der	openssl pkey -provparam ml-kem.output_formats=bare-seed -in keys/ML-KEM-1024/priv.pem -outform DER -out keys/ML-KEM-1024/priv-bare-seed.der
+keys/ML-KEM-1024/priv-bare-priv.pem	openssl pkey -provparam ml-kem.output_formats=bare-priv -in keys/ML-KEM-1024/priv.pem -out keys/ML-KEM-1024/priv-bare-priv.pem
+keys/ML-KEM-1024/priv-bare-priv.der	openssl pkey -provparam ml-kem.output_formats=bare-priv -in keys/ML-KEM-1024/priv.pem -outform DER -out keys/ML-KEM-1024/priv-bare-priv.der
+keys/ML-KEM-1024/text-priv-only.txt	openssl pkey -in keys/ML-KEM-1024/priv-priv-only.pem -text -noout > text-priv-only.txt
+keys/ML-KEM-1024/pub.pem	openssl pkey -in keys/ML-KEM-1024/priv.pem -pubout -out keys/ML-KEM-1024/pub.pem
+keys/ML-KEM-1024/pub.der	openssl pkey -in keys/ML-KEM-1024/priv.pem -pubout -outform DER -out keys/ML-KEM-1024/pub.der
+keys/ML-KEM-1024/priv.asn1parse.txt	openssl asn1parse -inform DER -in keys/ML-KEM-1024/priv.der -i > priv.asn1parse.txt
+keys/ML-KEM-1024/pub.asn1parse.txt	openssl asn1parse -inform DER -in keys/ML-KEM-1024/pub.der -i > pub.asn1parse.txt
+keys/ML-KEM-1024/text.txt	openssl pkey -in keys/ML-KEM-1024/priv.pem -text -noout > text.txt
+keys/ML-KEM-1024/text_pub.txt	openssl pkey -in keys/ML-KEM-1024/priv.pem -text_pub -noout > text_pub.txt
+keys/ML-KEM-1024/pub-text.txt	openssl pkey -pubin -in keys/ML-KEM-1024/pub.pem -text -noout > pub-text.txt
+keys/ML-KEM-1024/pubout-text.txt	openssl pkey -in keys/ML-KEM-1024/priv.pem -pubout -text > pubout-text.txt
+keys/ML-KEM-1024/ct.bin	openssl pkeyutl -encap -pubin -inkey keys/ML-KEM-1024/pub.pem -pkeyopt hexikme:808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f -out keys/ML-KEM-1024/ct.bin -secret keys/ML-KEM-1024/ss.bin
+keys/ML-KEM-1024/ss.bin	written by the command for keys/ML-KEM-1024/ct.bin
+keys/ML-KEM-1024/encap-hexdump.txt	openssl pkeyutl -encap -pubin -inkey keys/ML-KEM-1024/pub.pem -pkeyopt hexikme:808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f -secret /dev/null -hexdump > encap-hexdump.txt
+keys/ML-KEM-1024/ss-decap.bin	openssl pkeyutl -decap -inkey keys/ML-KEM-1024/priv.pem -in keys/ML-KEM-1024/ct.bin -secret keys/ML-KEM-1024/ss-decap.bin
+keys/ML-KEM-1024/ct-corrupt.bin	ct.bin with the low bit of byte 0 flipped
+keys/ML-KEM-1024/ss-reject.bin	openssl pkeyutl -decap -inkey keys/ML-KEM-1024/priv.pem -in keys/ML-KEM-1024/ct-corrupt.bin -secret keys/ML-KEM-1024/ss-reject.bin
+keys/ML-DSA-44/seed.hex	the seed: 32 bytes 00 01 .. counting up, as hex
+keys/ML-DSA-44/priv.pem	openssl genpkey -algorithm ML-DSA-44 -pkeyopt hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f -out keys/ML-DSA-44/priv.pem
+keys/ML-DSA-44/priv.der	openssl genpkey -algorithm ML-DSA-44 -pkeyopt hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f -outform DER -out keys/ML-DSA-44/priv.der
+keys/ML-DSA-44/genpkey-text.txt	openssl genpkey -algorithm ML-DSA-44 -pkeyopt hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f -text > genpkey-text.txt
+keys/ML-DSA-44/priv-seed-priv.pem	openssl pkey -provparam ml-dsa.output_formats=seed-priv -in keys/ML-DSA-44/priv.pem -out keys/ML-DSA-44/priv-seed-priv.pem
+keys/ML-DSA-44/priv-seed-priv.der	openssl pkey -provparam ml-dsa.output_formats=seed-priv -in keys/ML-DSA-44/priv.pem -outform DER -out keys/ML-DSA-44/priv-seed-priv.der
+keys/ML-DSA-44/priv-seed-only.pem	openssl pkey -provparam ml-dsa.output_formats=seed-only -in keys/ML-DSA-44/priv.pem -out keys/ML-DSA-44/priv-seed-only.pem
+keys/ML-DSA-44/priv-seed-only.der	openssl pkey -provparam ml-dsa.output_formats=seed-only -in keys/ML-DSA-44/priv.pem -outform DER -out keys/ML-DSA-44/priv-seed-only.der
+keys/ML-DSA-44/priv-priv-only.pem	openssl pkey -provparam ml-dsa.output_formats=priv-only -in keys/ML-DSA-44/priv.pem -out keys/ML-DSA-44/priv-priv-only.pem
+keys/ML-DSA-44/priv-priv-only.der	openssl pkey -provparam ml-dsa.output_formats=priv-only -in keys/ML-DSA-44/priv.pem -outform DER -out keys/ML-DSA-44/priv-priv-only.der
+keys/ML-DSA-44/priv-oqskeypair.pem	openssl pkey -provparam ml-dsa.output_formats=oqskeypair -in keys/ML-DSA-44/priv.pem -out keys/ML-DSA-44/priv-oqskeypair.pem
+keys/ML-DSA-44/priv-oqskeypair.der	openssl pkey -provparam ml-dsa.output_formats=oqskeypair -in keys/ML-DSA-44/priv.pem -outform DER -out keys/ML-DSA-44/priv-oqskeypair.der
+keys/ML-DSA-44/priv-bare-seed.pem	openssl pkey -provparam ml-dsa.output_formats=bare-seed -in keys/ML-DSA-44/priv.pem -out keys/ML-DSA-44/priv-bare-seed.pem
+keys/ML-DSA-44/priv-bare-seed.der	openssl pkey -provparam ml-dsa.output_formats=bare-seed -in keys/ML-DSA-44/priv.pem -outform DER -out keys/ML-DSA-44/priv-bare-seed.der
+keys/ML-DSA-44/priv-bare-priv.pem	openssl pkey -provparam ml-dsa.output_formats=bare-priv -in keys/ML-DSA-44/priv.pem -out keys/ML-DSA-44/priv-bare-priv.pem
+keys/ML-DSA-44/priv-bare-priv.der	openssl pkey -provparam ml-dsa.output_formats=bare-priv -in keys/ML-DSA-44/priv.pem -outform DER -out keys/ML-DSA-44/priv-bare-priv.der
+keys/ML-DSA-44/text-priv-only.txt	openssl pkey -in keys/ML-DSA-44/priv-priv-only.pem -text -noout > text-priv-only.txt
+keys/ML-DSA-44/pub.pem	openssl pkey -in keys/ML-DSA-44/priv.pem -pubout -out keys/ML-DSA-44/pub.pem
+keys/ML-DSA-44/pub.der	openssl pkey -in keys/ML-DSA-44/priv.pem -pubout -outform DER -out keys/ML-DSA-44/pub.der
+keys/ML-DSA-44/priv.asn1parse.txt	openssl asn1parse -inform DER -in keys/ML-DSA-44/priv.der -i > priv.asn1parse.txt
+keys/ML-DSA-44/pub.asn1parse.txt	openssl asn1parse -inform DER -in keys/ML-DSA-44/pub.der -i > pub.asn1parse.txt
+keys/ML-DSA-44/text.txt	openssl pkey -in keys/ML-DSA-44/priv.pem -text -noout > text.txt
+keys/ML-DSA-44/text_pub.txt	openssl pkey -in keys/ML-DSA-44/priv.pem -text_pub -noout > text_pub.txt
+keys/ML-DSA-44/pub-text.txt	openssl pkey -pubin -in keys/ML-DSA-44/pub.pem -text -noout > pub-text.txt
+keys/ML-DSA-44/pubout-text.txt	openssl pkey -in keys/ML-DSA-44/priv.pem -pubout -text > pubout-text.txt
+keys/ML-DSA-44/sig-det.bin	openssl pkeyutl -sign -inkey keys/ML-DSA-44/priv.pem -in inputs/msg.txt -pkeyopt deterministic:1 -out keys/ML-DSA-44/sig-det.bin
+keys/ML-DSA-44/sig-det-ctx.bin	openssl pkeyutl -sign -inkey keys/ML-DSA-44/priv.pem -in inputs/msg.txt -pkeyopt deterministic:1 -pkeyopt context-string:oxi-ssl -out keys/ML-DSA-44/sig-det-ctx.bin
+keys/ML-DSA-44/sig-entropy.bin	openssl pkeyutl -sign -inkey keys/ML-DSA-44/priv.pem -in inputs/msg.txt -pkeyopt hextest-entropy:202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f -out keys/ML-DSA-44/sig-entropy.bin
+keys/ML-DSA-44/sig-msgenc0.bin	openssl pkeyutl -sign -inkey keys/ML-DSA-44/priv.pem -in inputs/msg.txt -pkeyopt deterministic:1 -pkeyopt message-encoding:0 -out keys/ML-DSA-44/sig-msgenc0.bin
+keys/ML-DSA-44/sig-mu.bin	openssl pkeyutl -sign -inkey keys/ML-DSA-44/priv.pem -in inputs/mu.bin -pkeyopt deterministic:1 -pkeyopt mu:1 -out keys/ML-DSA-44/sig-mu.bin
+keys/ML-DSA-44/verify-det.txt	openssl pkeyutl -verify -pubin -inkey keys/ML-DSA-44/pub.pem -in inputs/msg.txt -sigfile keys/ML-DSA-44/sig-det.bin (exit status, stdout, stderr; thread numbers masked)
+keys/ML-DSA-44/verify-det-ctx.txt	openssl pkeyutl -verify -pubin -inkey keys/ML-DSA-44/pub.pem -in inputs/msg.txt -sigfile keys/ML-DSA-44/sig-det-ctx.bin -pkeyopt context-string:oxi-ssl (exit status, stdout, stderr; thread numbers masked)
+keys/ML-DSA-44/verify-ctx-missing.txt	openssl pkeyutl -verify -pubin -inkey keys/ML-DSA-44/pub.pem -in inputs/msg.txt -sigfile keys/ML-DSA-44/sig-det-ctx.bin (exit status, stdout, stderr; thread numbers masked)
+keys/ML-DSA-44/verify-mu.txt	openssl pkeyutl -verify -pubin -inkey keys/ML-DSA-44/pub.pem -in inputs/mu.bin -sigfile keys/ML-DSA-44/sig-mu.bin -pkeyopt mu:1 (exit status, stdout, stderr; thread numbers masked)
+keys/ML-DSA-65/seed.hex	the seed: 32 bytes 00 01 .. counting up, as hex
+keys/ML-DSA-65/priv.pem	openssl genpkey -algorithm ML-DSA-65 -pkeyopt hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f -out keys/ML-DSA-65/priv.pem
+keys/ML-DSA-65/priv.der	openssl genpkey -algorithm ML-DSA-65 -pkeyopt hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f -outform DER -out keys/ML-DSA-65/priv.der
+keys/ML-DSA-65/genpkey-text.txt	openssl genpkey -algorithm ML-DSA-65 -pkeyopt hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f -text > genpkey-text.txt
+keys/ML-DSA-65/priv-seed-priv.pem	openssl pkey -provparam ml-dsa.output_formats=seed-priv -in keys/ML-DSA-65/priv.pem -out keys/ML-DSA-65/priv-seed-priv.pem
+keys/ML-DSA-65/priv-seed-priv.der	openssl pkey -provparam ml-dsa.output_formats=seed-priv -in keys/ML-DSA-65/priv.pem -outform DER -out keys/ML-DSA-65/priv-seed-priv.der
+keys/ML-DSA-65/priv-seed-only.pem	openssl pkey -provparam ml-dsa.output_formats=seed-only -in keys/ML-DSA-65/priv.pem -out keys/ML-DSA-65/priv-seed-only.pem
+keys/ML-DSA-65/priv-seed-only.der	openssl pkey -provparam ml-dsa.output_formats=seed-only -in keys/ML-DSA-65/priv.pem -outform DER -out keys/ML-DSA-65/priv-seed-only.der
+keys/ML-DSA-65/priv-priv-only.pem	openssl pkey -provparam ml-dsa.output_formats=priv-only -in keys/ML-DSA-65/priv.pem -out keys/ML-DSA-65/priv-priv-only.pem
+keys/ML-DSA-65/priv-priv-only.der	openssl pkey -provparam ml-dsa.output_formats=priv-only -in keys/ML-DSA-65/priv.pem -outform DER -out keys/ML-DSA-65/priv-priv-only.der
+keys/ML-DSA-65/priv-oqskeypair.pem	openssl pkey -provparam ml-dsa.output_formats=oqskeypair -in keys/ML-DSA-65/priv.pem -out keys/ML-DSA-65/priv-oqskeypair.pem
+keys/ML-DSA-65/priv-oqskeypair.der	openssl pkey -provparam ml-dsa.output_formats=oqskeypair -in keys/ML-DSA-65/priv.pem -outform DER -out keys/ML-DSA-65/priv-oqskeypair.der
+keys/ML-DSA-65/priv-bare-seed.pem	openssl pkey -provparam ml-dsa.output_formats=bare-seed -in keys/ML-DSA-65/priv.pem -out keys/ML-DSA-65/priv-bare-seed.pem
+keys/ML-DSA-65/priv-bare-seed.der	openssl pkey -provparam ml-dsa.output_formats=bare-seed -in keys/ML-DSA-65/priv.pem -outform DER -out keys/ML-DSA-65/priv-bare-seed.der
+keys/ML-DSA-65/priv-bare-priv.pem	openssl pkey -provparam ml-dsa.output_formats=bare-priv -in keys/ML-DSA-65/priv.pem -out keys/ML-DSA-65/priv-bare-priv.pem
+keys/ML-DSA-65/priv-bare-priv.der	openssl pkey -provparam ml-dsa.output_formats=bare-priv -in keys/ML-DSA-65/priv.pem -outform DER -out keys/ML-DSA-65/priv-bare-priv.der
+keys/ML-DSA-65/text-priv-only.txt	openssl pkey -in keys/ML-DSA-65/priv-priv-only.pem -text -noout > text-priv-only.txt
+keys/ML-DSA-65/pub.pem	openssl pkey -in keys/ML-DSA-65/priv.pem -pubout -out keys/ML-DSA-65/pub.pem
+keys/ML-DSA-65/pub.der	openssl pkey -in keys/ML-DSA-65/priv.pem -pubout -outform DER -out keys/ML-DSA-65/pub.der
+keys/ML-DSA-65/priv.asn1parse.txt	openssl asn1parse -inform DER -in keys/ML-DSA-65/priv.der -i > priv.asn1parse.txt
+keys/ML-DSA-65/pub.asn1parse.txt	openssl asn1parse -inform DER -in keys/ML-DSA-65/pub.der -i > pub.asn1parse.txt
+keys/ML-DSA-65/text.txt	openssl pkey -in keys/ML-DSA-65/priv.pem -text -noout > text.txt
+keys/ML-DSA-65/text_pub.txt	openssl pkey -in keys/ML-DSA-65/priv.pem -text_pub -noout > text_pub.txt
+keys/ML-DSA-65/pub-text.txt	openssl pkey -pubin -in keys/ML-DSA-65/pub.pem -text -noout > pub-text.txt
+keys/ML-DSA-65/pubout-text.txt	openssl pkey -in keys/ML-DSA-65/priv.pem -pubout -text > pubout-text.txt
+keys/ML-DSA-65/sig-det.bin	openssl pkeyutl -sign -inkey keys/ML-DSA-65/priv.pem -in inputs/msg.txt -pkeyopt deterministic:1 -out keys/ML-DSA-65/sig-det.bin
+keys/ML-DSA-65/sig-det-ctx.bin	openssl pkeyutl -sign -inkey keys/ML-DSA-65/priv.pem -in inputs/msg.txt -pkeyopt deterministic:1 -pkeyopt context-string:oxi-ssl -out keys/ML-DSA-65/sig-det-ctx.bin
+keys/ML-DSA-65/sig-entropy.bin	openssl pkeyutl -sign -inkey keys/ML-DSA-65/priv.pem -in inputs/msg.txt -pkeyopt hextest-entropy:202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f -out keys/ML-DSA-65/sig-entropy.bin
+keys/ML-DSA-65/sig-msgenc0.bin	openssl pkeyutl -sign -inkey keys/ML-DSA-65/priv.pem -in inputs/msg.txt -pkeyopt deterministic:1 -pkeyopt message-encoding:0 -out keys/ML-DSA-65/sig-msgenc0.bin
+keys/ML-DSA-65/sig-mu.bin	openssl pkeyutl -sign -inkey keys/ML-DSA-65/priv.pem -in inputs/mu.bin -pkeyopt deterministic:1 -pkeyopt mu:1 -out keys/ML-DSA-65/sig-mu.bin
+keys/ML-DSA-65/verify-det.txt	openssl pkeyutl -verify -pubin -inkey keys/ML-DSA-65/pub.pem -in inputs/msg.txt -sigfile keys/ML-DSA-65/sig-det.bin (exit status, stdout, stderr; thread numbers masked)
+keys/ML-DSA-65/verify-det-ctx.txt	openssl pkeyutl -verify -pubin -inkey keys/ML-DSA-65/pub.pem -in inputs/msg.txt -sigfile keys/ML-DSA-65/sig-det-ctx.bin -pkeyopt context-string:oxi-ssl (exit status, stdout, stderr; thread numbers masked)
+keys/ML-DSA-65/verify-ctx-missing.txt	openssl pkeyutl -verify -pubin -inkey keys/ML-DSA-65/pub.pem -in inputs/msg.txt -sigfile keys/ML-DSA-65/sig-det-ctx.bin (exit status, stdout, stderr; thread numbers masked)
+keys/ML-DSA-65/verify-mu.txt	openssl pkeyutl -verify -pubin -inkey keys/ML-DSA-65/pub.pem -in inputs/mu.bin -sigfile keys/ML-DSA-65/sig-mu.bin -pkeyopt mu:1 (exit status, stdout, stderr; thread numbers masked)
+keys/ML-DSA-87/seed.hex	the seed: 32 bytes 00 01 .. counting up, as hex
+keys/ML-DSA-87/priv.pem	openssl genpkey -algorithm ML-DSA-87 -pkeyopt hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f -out keys/ML-DSA-87/priv.pem
+keys/ML-DSA-87/priv.der	openssl genpkey -algorithm ML-DSA-87 -pkeyopt hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f -outform DER -out keys/ML-DSA-87/priv.der
+keys/ML-DSA-87/genpkey-text.txt	openssl genpkey -algorithm ML-DSA-87 -pkeyopt hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f -text > genpkey-text.txt
+keys/ML-DSA-87/priv-seed-priv.pem	openssl pkey -provparam ml-dsa.output_formats=seed-priv -in keys/ML-DSA-87/priv.pem -out keys/ML-DSA-87/priv-seed-priv.pem
+keys/ML-DSA-87/priv-seed-priv.der	openssl pkey -provparam ml-dsa.output_formats=seed-priv -in keys/ML-DSA-87/priv.pem -outform DER -out keys/ML-DSA-87/priv-seed-priv.der
+keys/ML-DSA-87/priv-seed-only.pem	openssl pkey -provparam ml-dsa.output_formats=seed-only -in keys/ML-DSA-87/priv.pem -out keys/ML-DSA-87/priv-seed-only.pem
+keys/ML-DSA-87/priv-seed-only.der	openssl pkey -provparam ml-dsa.output_formats=seed-only -in keys/ML-DSA-87/priv.pem -outform DER -out keys/ML-DSA-87/priv-seed-only.der
+keys/ML-DSA-87/priv-priv-only.pem	openssl pkey -provparam ml-dsa.output_formats=priv-only -in keys/ML-DSA-87/priv.pem -out keys/ML-DSA-87/priv-priv-only.pem
+keys/ML-DSA-87/priv-priv-only.der	openssl pkey -provparam ml-dsa.output_formats=priv-only -in keys/ML-DSA-87/priv.pem -outform DER -out keys/ML-DSA-87/priv-priv-only.der
+keys/ML-DSA-87/priv-oqskeypair.pem	openssl pkey -provparam ml-dsa.output_formats=oqskeypair -in keys/ML-DSA-87/priv.pem -out keys/ML-DSA-87/priv-oqskeypair.pem
+keys/ML-DSA-87/priv-oqskeypair.der	openssl pkey -provparam ml-dsa.output_formats=oqskeypair -in keys/ML-DSA-87/priv.pem -outform DER -out keys/ML-DSA-87/priv-oqskeypair.der
+keys/ML-DSA-87/priv-bare-seed.pem	openssl pkey -provparam ml-dsa.output_formats=bare-seed -in keys/ML-DSA-87/priv.pem -out keys/ML-DSA-87/priv-bare-seed.pem
+keys/ML-DSA-87/priv-bare-seed.der	openssl pkey -provparam ml-dsa.output_formats=bare-seed -in keys/ML-DSA-87/priv.pem -outform DER -out keys/ML-DSA-87/priv-bare-seed.der
+keys/ML-DSA-87/priv-bare-priv.pem	openssl pkey -provparam ml-dsa.output_formats=bare-priv -in keys/ML-DSA-87/priv.pem -out keys/ML-DSA-87/priv-bare-priv.pem
+keys/ML-DSA-87/priv-bare-priv.der	openssl pkey -provparam ml-dsa.output_formats=bare-priv -in keys/ML-DSA-87/priv.pem -outform DER -out keys/ML-DSA-87/priv-bare-priv.der
+keys/ML-DSA-87/text-priv-only.txt	openssl pkey -in keys/ML-DSA-87/priv-priv-only.pem -text -noout > text-priv-only.txt
+keys/ML-DSA-87/pub.pem	openssl pkey -in keys/ML-DSA-87/priv.pem -pubout -out keys/ML-DSA-87/pub.pem
+keys/ML-DSA-87/pub.der	openssl pkey -in keys/ML-DSA-87/priv.pem -pubout -outform DER -out keys/ML-DSA-87/pub.der
+keys/ML-DSA-87/priv.asn1parse.txt	openssl asn1parse -inform DER -in keys/ML-DSA-87/priv.der -i > priv.asn1parse.txt
+keys/ML-DSA-87/pub.asn1parse.txt	openssl asn1parse -inform DER -in keys/ML-DSA-87/pub.der -i > pub.asn1parse.txt
+keys/ML-DSA-87/text.txt	openssl pkey -in keys/ML-DSA-87/priv.pem -text -noout > text.txt
+keys/ML-DSA-87/text_pub.txt	openssl pkey -in keys/ML-DSA-87/priv.pem -text_pub -noout > text_pub.txt
+keys/ML-DSA-87/pub-text.txt	openssl pkey -pubin -in keys/ML-DSA-87/pub.pem -text -noout > pub-text.txt
+keys/ML-DSA-87/pubout-text.txt	openssl pkey -in keys/ML-DSA-87/priv.pem -pubout -text > pubout-text.txt
+keys/ML-DSA-87/sig-det.bin	openssl pkeyutl -sign -inkey keys/ML-DSA-87/priv.pem -in inputs/msg.txt -pkeyopt deterministic:1 -out keys/ML-DSA-87/sig-det.bin
+keys/ML-DSA-87/sig-det-ctx.bin	openssl pkeyutl -sign -inkey keys/ML-DSA-87/priv.pem -in inputs/msg.txt -pkeyopt deterministic:1 -pkeyopt context-string:oxi-ssl -out keys/ML-DSA-87/sig-det-ctx.bin
+keys/ML-DSA-87/sig-entropy.bin	openssl pkeyutl -sign -inkey keys/ML-DSA-87/priv.pem -in inputs/msg.txt -pkeyopt hextest-entropy:202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f -out keys/ML-DSA-87/sig-entropy.bin
+keys/ML-DSA-87/sig-msgenc0.bin	openssl pkeyutl -sign -inkey keys/ML-DSA-87/priv.pem -in inputs/msg.txt -pkeyopt deterministic:1 -pkeyopt message-encoding:0 -out keys/ML-DSA-87/sig-msgenc0.bin
+keys/ML-DSA-87/sig-mu.bin	openssl pkeyutl -sign -inkey keys/ML-DSA-87/priv.pem -in inputs/mu.bin -pkeyopt deterministic:1 -pkeyopt mu:1 -out keys/ML-DSA-87/sig-mu.bin
+keys/ML-DSA-87/verify-det.txt	openssl pkeyutl -verify -pubin -inkey keys/ML-DSA-87/pub.pem -in inputs/msg.txt -sigfile keys/ML-DSA-87/sig-det.bin (exit status, stdout, stderr; thread numbers masked)
+keys/ML-DSA-87/verify-det-ctx.txt	openssl pkeyutl -verify -pubin -inkey keys/ML-DSA-87/pub.pem -in inputs/msg.txt -sigfile keys/ML-DSA-87/sig-det-ctx.bin -pkeyopt context-string:oxi-ssl (exit status, stdout, stderr; thread numbers masked)
+keys/ML-DSA-87/verify-ctx-missing.txt	openssl pkeyutl -verify -pubin -inkey keys/ML-DSA-87/pub.pem -in inputs/msg.txt -sigfile keys/ML-DSA-87/sig-det-ctx.bin (exit status, stdout, stderr; thread numbers masked)
+keys/ML-DSA-87/verify-mu.txt	openssl pkeyutl -verify -pubin -inkey keys/ML-DSA-87/pub.pem -in inputs/mu.bin -sigfile keys/ML-DSA-87/sig-mu.bin -pkeyopt mu:1 (exit status, stdout, stderr; thread numbers masked)
+keys/SLH-DSA-SHA2-128s/seed.hex	the seed: 48 bytes 00 01 .. counting up, as hex
+keys/SLH-DSA-SHA2-128s/priv.pem	openssl genpkey -algorithm SLH-DSA-SHA2-128s -pkeyopt hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f -out keys/SLH-DSA-SHA2-128s/priv.pem
+keys/SLH-DSA-SHA2-128s/priv.der	openssl genpkey -algorithm SLH-DSA-SHA2-128s -pkeyopt hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f -outform DER -out keys/SLH-DSA-SHA2-128s/priv.der
+keys/SLH-DSA-SHA2-128s/genpkey-text.txt	openssl genpkey -algorithm SLH-DSA-SHA2-128s -pkeyopt hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f -text > genpkey-text.txt
+keys/SLH-DSA-SHA2-128s/pub.pem	openssl pkey -in keys/SLH-DSA-SHA2-128s/priv.pem -pubout -out keys/SLH-DSA-SHA2-128s/pub.pem
+keys/SLH-DSA-SHA2-128s/pub.der	openssl pkey -in keys/SLH-DSA-SHA2-128s/priv.pem -pubout -outform DER -out keys/SLH-DSA-SHA2-128s/pub.der
+keys/SLH-DSA-SHA2-128s/priv.asn1parse.txt	openssl asn1parse -inform DER -in keys/SLH-DSA-SHA2-128s/priv.der -i > priv.asn1parse.txt
+keys/SLH-DSA-SHA2-128s/pub.asn1parse.txt	openssl asn1parse -inform DER -in keys/SLH-DSA-SHA2-128s/pub.der -i > pub.asn1parse.txt
+keys/SLH-DSA-SHA2-128s/text.txt	openssl pkey -in keys/SLH-DSA-SHA2-128s/priv.pem -text -noout > text.txt
+keys/SLH-DSA-SHA2-128s/text_pub.txt	openssl pkey -in keys/SLH-DSA-SHA2-128s/priv.pem -text_pub -noout > text_pub.txt
+keys/SLH-DSA-SHA2-128s/pub-text.txt	openssl pkey -pubin -in keys/SLH-DSA-SHA2-128s/pub.pem -text -noout > pub-text.txt
+keys/SLH-DSA-SHA2-128s/pubout-text.txt	openssl pkey -in keys/SLH-DSA-SHA2-128s/priv.pem -pubout -text > pubout-text.txt
+keys/SLH-DSA-SHA2-128s/sig-det.bin	openssl pkeyutl -sign -inkey keys/SLH-DSA-SHA2-128s/priv.pem -in inputs/msg.txt -pkeyopt deterministic:1 -out keys/SLH-DSA-SHA2-128s/sig-det.bin
+keys/SLH-DSA-SHA2-128s/verify-det.txt	openssl pkeyutl -verify -pubin -inkey keys/SLH-DSA-SHA2-128s/pub.pem -in inputs/msg.txt -sigfile keys/SLH-DSA-SHA2-128s/sig-det.bin (exit status, stdout, stderr; thread numbers masked)
+keys/SLH-DSA-SHA2-128f/seed.hex	the seed: 48 bytes 00 01 .. counting up, as hex
+keys/SLH-DSA-SHA2-128f/priv.pem	openssl genpkey -algorithm SLH-DSA-SHA2-128f -pkeyopt hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f -out keys/SLH-DSA-SHA2-128f/priv.pem
+keys/SLH-DSA-SHA2-128f/priv.der	openssl genpkey -algorithm SLH-DSA-SHA2-128f -pkeyopt hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f -outform DER -out keys/SLH-DSA-SHA2-128f/priv.der
+keys/SLH-DSA-SHA2-128f/genpkey-text.txt	openssl genpkey -algorithm SLH-DSA-SHA2-128f -pkeyopt hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f -text > genpkey-text.txt
+keys/SLH-DSA-SHA2-128f/pub.pem	openssl pkey -in keys/SLH-DSA-SHA2-128f/priv.pem -pubout -out keys/SLH-DSA-SHA2-128f/pub.pem
+keys/SLH-DSA-SHA2-128f/pub.der	openssl pkey -in keys/SLH-DSA-SHA2-128f/priv.pem -pubout -outform DER -out keys/SLH-DSA-SHA2-128f/pub.der
+keys/SLH-DSA-SHA2-128f/priv.asn1parse.txt	openssl asn1parse -inform DER -in keys/SLH-DSA-SHA2-128f/priv.der -i > priv.asn1parse.txt
+keys/SLH-DSA-SHA2-128f/pub.asn1parse.txt	openssl asn1parse -inform DER -in keys/SLH-DSA-SHA2-128f/pub.der -i > pub.asn1parse.txt
+keys/SLH-DSA-SHA2-128f/text.txt	openssl pkey -in keys/SLH-DSA-SHA2-128f/priv.pem -text -noout > text.txt
+keys/SLH-DSA-SHA2-128f/text_pub.txt	openssl pkey -in keys/SLH-DSA-SHA2-128f/priv.pem -text_pub -noout > text_pub.txt
+keys/SLH-DSA-SHA2-128f/pub-text.txt	openssl pkey -pubin -in keys/SLH-DSA-SHA2-128f/pub.pem -text -noout > pub-text.txt
+keys/SLH-DSA-SHA2-128f/pubout-text.txt	openssl pkey -in keys/SLH-DSA-SHA2-128f/priv.pem -pubout -text > pubout-text.txt
+keys/SLH-DSA-SHA2-128f/sig-det.bin	openssl pkeyutl -sign -inkey keys/SLH-DSA-SHA2-128f/priv.pem -in inputs/msg.txt -pkeyopt deterministic:1 -out keys/SLH-DSA-SHA2-128f/sig-det.bin
+keys/SLH-DSA-SHA2-128f/verify-det.txt	openssl pkeyutl -verify -pubin -inkey keys/SLH-DSA-SHA2-128f/pub.pem -in inputs/msg.txt -sigfile keys/SLH-DSA-SHA2-128f/sig-det.bin (exit status, stdout, stderr; thread numbers masked)
+keys/SLH-DSA-SHA2-192s/seed.hex	the seed: 72 bytes 00 01 .. counting up, as hex
+keys/SLH-DSA-SHA2-192s/priv.pem	openssl genpkey -algorithm SLH-DSA-SHA2-192s -pkeyopt hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f4041424344454647 -out keys/SLH-DSA-SHA2-192s/priv.pem
+keys/SLH-DSA-SHA2-192s/priv.der	openssl genpkey -algorithm SLH-DSA-SHA2-192s -pkeyopt hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f4041424344454647 -outform DER -out keys/SLH-DSA-SHA2-192s/priv.der
+keys/SLH-DSA-SHA2-192s/genpkey-text.txt	openssl genpkey -algorithm SLH-DSA-SHA2-192s -pkeyopt hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f4041424344454647 -text > genpkey-text.txt
+keys/SLH-DSA-SHA2-192s/pub.pem	openssl pkey -in keys/SLH-DSA-SHA2-192s/priv.pem -pubout -out keys/SLH-DSA-SHA2-192s/pub.pem
+keys/SLH-DSA-SHA2-192s/pub.der	openssl pkey -in keys/SLH-DSA-SHA2-192s/priv.pem -pubout -outform DER -out keys/SLH-DSA-SHA2-192s/pub.der
+keys/SLH-DSA-SHA2-192s/priv.asn1parse.txt	openssl asn1parse -inform DER -in keys/SLH-DSA-SHA2-192s/priv.der -i > priv.asn1parse.txt
+keys/SLH-DSA-SHA2-192s/pub.asn1parse.txt	openssl asn1parse -inform DER -in keys/SLH-DSA-SHA2-192s/pub.der -i > pub.asn1parse.txt
+keys/SLH-DSA-SHA2-192s/text.txt	openssl pkey -in keys/SLH-DSA-SHA2-192s/priv.pem -text -noout > text.txt
+keys/SLH-DSA-SHA2-192s/text_pub.txt	openssl pkey -in keys/SLH-DSA-SHA2-192s/priv.pem -text_pub -noout > text_pub.txt
+keys/SLH-DSA-SHA2-192s/pub-text.txt	openssl pkey -pubin -in keys/SLH-DSA-SHA2-192s/pub.pem -text -noout > pub-text.txt
+keys/SLH-DSA-SHA2-192s/pubout-text.txt	openssl pkey -in keys/SLH-DSA-SHA2-192s/priv.pem -pubout -text > pubout-text.txt
+keys/SLH-DSA-SHA2-192s/sig-det.bin	openssl pkeyutl -sign -inkey keys/SLH-DSA-SHA2-192s/priv.pem -in inputs/msg.txt -pkeyopt deterministic:1 -out keys/SLH-DSA-SHA2-192s/sig-det.bin
+keys/SLH-DSA-SHA2-192s/verify-det.txt	openssl pkeyutl -verify -pubin -inkey keys/SLH-DSA-SHA2-192s/pub.pem -in inputs/msg.txt -sigfile keys/SLH-DSA-SHA2-192s/sig-det.bin (exit status, stdout, stderr; thread numbers masked)
+keys/SLH-DSA-SHA2-192f/seed.hex	the seed: 72 bytes 00 01 .. counting up, as hex
+keys/SLH-DSA-SHA2-192f/priv.pem	openssl genpkey -algorithm SLH-DSA-SHA2-192f -pkeyopt hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f4041424344454647 -out keys/SLH-DSA-SHA2-192f/priv.pem
+keys/SLH-DSA-SHA2-192f/priv.der	openssl genpkey -algorithm SLH-DSA-SHA2-192f -pkeyopt hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f4041424344454647 -outform DER -out keys/SLH-DSA-SHA2-192f/priv.der
+keys/SLH-DSA-SHA2-192f/genpkey-text.txt	openssl genpkey -algorithm SLH-DSA-SHA2-192f -pkeyopt hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f4041424344454647 -text > genpkey-text.txt
+keys/SLH-DSA-SHA2-192f/pub.pem	openssl pkey -in keys/SLH-DSA-SHA2-192f/priv.pem -pubout -out keys/SLH-DSA-SHA2-192f/pub.pem
+keys/SLH-DSA-SHA2-192f/pub.der	openssl pkey -in keys/SLH-DSA-SHA2-192f/priv.pem -pubout -outform DER -out keys/SLH-DSA-SHA2-192f/pub.der
+keys/SLH-DSA-SHA2-192f/priv.asn1parse.txt	openssl asn1parse -inform DER -in keys/SLH-DSA-SHA2-192f/priv.der -i > priv.asn1parse.txt
+keys/SLH-DSA-SHA2-192f/pub.asn1parse.txt	openssl asn1parse -inform DER -in keys/SLH-DSA-SHA2-192f/pub.der -i > pub.asn1parse.txt
+keys/SLH-DSA-SHA2-192f/text.txt	openssl pkey -in keys/SLH-DSA-SHA2-192f/priv.pem -text -noout > text.txt
+keys/SLH-DSA-SHA2-192f/text_pub.txt	openssl pkey -in keys/SLH-DSA-SHA2-192f/priv.pem -text_pub -noout > text_pub.txt
+keys/SLH-DSA-SHA2-192f/pub-text.txt	openssl pkey -pubin -in keys/SLH-DSA-SHA2-192f/pub.pem -text -noout > pub-text.txt
+keys/SLH-DSA-SHA2-192f/pubout-text.txt	openssl pkey -in keys/SLH-DSA-SHA2-192f/priv.pem -pubout -text > pubout-text.txt
+keys/SLH-DSA-SHA2-192f/sig-det.bin	openssl pkeyutl -sign -inkey keys/SLH-DSA-SHA2-192f/priv.pem -in inputs/msg.txt -pkeyopt deterministic:1 -out keys/SLH-DSA-SHA2-192f/sig-det.bin
+keys/SLH-DSA-SHA2-192f/verify-det.txt	openssl pkeyutl -verify -pubin -inkey keys/SLH-DSA-SHA2-192f/pub.pem -in inputs/msg.txt -sigfile keys/SLH-DSA-SHA2-192f/sig-det.bin (exit status, stdout, stderr; thread numbers masked)
+keys/SLH-DSA-SHA2-256s/seed.hex	the seed: 96 bytes 00 01 .. counting up, as hex
+keys/SLH-DSA-SHA2-256s/priv.pem	openssl genpkey -algorithm SLH-DSA-SHA2-256s -pkeyopt hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f -out keys/SLH-DSA-SHA2-256s/priv.pem
+keys/SLH-DSA-SHA2-256s/priv.der	openssl genpkey -algorithm SLH-DSA-SHA2-256s -pkeyopt hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f -outform DER -out keys/SLH-DSA-SHA2-256s/priv.der
+keys/SLH-DSA-SHA2-256s/genpkey-text.txt	openssl genpkey -algorithm SLH-DSA-SHA2-256s -pkeyopt hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f -text > genpkey-text.txt
+keys/SLH-DSA-SHA2-256s/pub.pem	openssl pkey -in keys/SLH-DSA-SHA2-256s/priv.pem -pubout -out keys/SLH-DSA-SHA2-256s/pub.pem
+keys/SLH-DSA-SHA2-256s/pub.der	openssl pkey -in keys/SLH-DSA-SHA2-256s/priv.pem -pubout -outform DER -out keys/SLH-DSA-SHA2-256s/pub.der
+keys/SLH-DSA-SHA2-256s/priv.asn1parse.txt	openssl asn1parse -inform DER -in keys/SLH-DSA-SHA2-256s/priv.der -i > priv.asn1parse.txt
+keys/SLH-DSA-SHA2-256s/pub.asn1parse.txt	openssl asn1parse -inform DER -in keys/SLH-DSA-SHA2-256s/pub.der -i > pub.asn1parse.txt
+keys/SLH-DSA-SHA2-256s/text.txt	openssl pkey -in keys/SLH-DSA-SHA2-256s/priv.pem -text -noout > text.txt
+keys/SLH-DSA-SHA2-256s/text_pub.txt	openssl pkey -in keys/SLH-DSA-SHA2-256s/priv.pem -text_pub -noout > text_pub.txt
+keys/SLH-DSA-SHA2-256s/pub-text.txt	openssl pkey -pubin -in keys/SLH-DSA-SHA2-256s/pub.pem -text -noout > pub-text.txt
+keys/SLH-DSA-SHA2-256s/pubout-text.txt	openssl pkey -in keys/SLH-DSA-SHA2-256s/priv.pem -pubout -text > pubout-text.txt
+keys/SLH-DSA-SHA2-256s/sig-det.bin	openssl pkeyutl -sign -inkey keys/SLH-DSA-SHA2-256s/priv.pem -in inputs/msg.txt -pkeyopt deterministic:1 -out keys/SLH-DSA-SHA2-256s/sig-det.bin
+keys/SLH-DSA-SHA2-256s/verify-det.txt	openssl pkeyutl -verify -pubin -inkey keys/SLH-DSA-SHA2-256s/pub.pem -in inputs/msg.txt -sigfile keys/SLH-DSA-SHA2-256s/sig-det.bin (exit status, stdout, stderr; thread numbers masked)
+keys/SLH-DSA-SHA2-256f/seed.hex	the seed: 96 bytes 00 01 .. counting up, as hex
+keys/SLH-DSA-SHA2-256f/priv.pem	openssl genpkey -algorithm SLH-DSA-SHA2-256f -pkeyopt hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f -out keys/SLH-DSA-SHA2-256f/priv.pem
+keys/SLH-DSA-SHA2-256f/priv.der	openssl genpkey -algorithm SLH-DSA-SHA2-256f -pkeyopt hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f -outform DER -out keys/SLH-DSA-SHA2-256f/priv.der
+keys/SLH-DSA-SHA2-256f/genpkey-text.txt	openssl genpkey -algorithm SLH-DSA-SHA2-256f -pkeyopt hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f -text > genpkey-text.txt
+keys/SLH-DSA-SHA2-256f/pub.pem	openssl pkey -in keys/SLH-DSA-SHA2-256f/priv.pem -pubout -out keys/SLH-DSA-SHA2-256f/pub.pem
+keys/SLH-DSA-SHA2-256f/pub.der	openssl pkey -in keys/SLH-DSA-SHA2-256f/priv.pem -pubout -outform DER -out keys/SLH-DSA-SHA2-256f/pub.der
+keys/SLH-DSA-SHA2-256f/priv.asn1parse.txt	openssl asn1parse -inform DER -in keys/SLH-DSA-SHA2-256f/priv.der -i > priv.asn1parse.txt
+keys/SLH-DSA-SHA2-256f/pub.asn1parse.txt	openssl asn1parse -inform DER -in keys/SLH-DSA-SHA2-256f/pub.der -i > pub.asn1parse.txt
+keys/SLH-DSA-SHA2-256f/text.txt	openssl pkey -in keys/SLH-DSA-SHA2-256f/priv.pem -text -noout > text.txt
+keys/SLH-DSA-SHA2-256f/text_pub.txt	openssl pkey -in keys/SLH-DSA-SHA2-256f/priv.pem -text_pub -noout > text_pub.txt
+keys/SLH-DSA-SHA2-256f/pub-text.txt	openssl pkey -pubin -in keys/SLH-DSA-SHA2-256f/pub.pem -text -noout > pub-text.txt
+keys/SLH-DSA-SHA2-256f/pubout-text.txt	openssl pkey -in keys/SLH-DSA-SHA2-256f/priv.pem -pubout -text > pubout-text.txt
+keys/SLH-DSA-SHA2-256f/sig-det.bin	openssl pkeyutl -sign -inkey keys/SLH-DSA-SHA2-256f/priv.pem -in inputs/msg.txt -pkeyopt deterministic:1 -out keys/SLH-DSA-SHA2-256f/sig-det.bin
+keys/SLH-DSA-SHA2-256f/verify-det.txt	openssl pkeyutl -verify -pubin -inkey keys/SLH-DSA-SHA2-256f/pub.pem -in inputs/msg.txt -sigfile keys/SLH-DSA-SHA2-256f/sig-det.bin (exit status, stdout, stderr; thread numbers masked)
+keys/SLH-DSA-SHAKE-128s/seed.hex	the seed: 48 bytes 00 01 .. counting up, as hex
+keys/SLH-DSA-SHAKE-128s/priv.pem	openssl genpkey -algorithm SLH-DSA-SHAKE-128s -pkeyopt hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f -out keys/SLH-DSA-SHAKE-128s/priv.pem
+keys/SLH-DSA-SHAKE-128s/priv.der	openssl genpkey -algorithm SLH-DSA-SHAKE-128s -pkeyopt hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f -outform DER -out keys/SLH-DSA-SHAKE-128s/priv.der
+keys/SLH-DSA-SHAKE-128s/genpkey-text.txt	openssl genpkey -algorithm SLH-DSA-SHAKE-128s -pkeyopt hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f -text > genpkey-text.txt
+keys/SLH-DSA-SHAKE-128s/pub.pem	openssl pkey -in keys/SLH-DSA-SHAKE-128s/priv.pem -pubout -out keys/SLH-DSA-SHAKE-128s/pub.pem
+keys/SLH-DSA-SHAKE-128s/pub.der	openssl pkey -in keys/SLH-DSA-SHAKE-128s/priv.pem -pubout -outform DER -out keys/SLH-DSA-SHAKE-128s/pub.der
+keys/SLH-DSA-SHAKE-128s/priv.asn1parse.txt	openssl asn1parse -inform DER -in keys/SLH-DSA-SHAKE-128s/priv.der -i > priv.asn1parse.txt
+keys/SLH-DSA-SHAKE-128s/pub.asn1parse.txt	openssl asn1parse -inform DER -in keys/SLH-DSA-SHAKE-128s/pub.der -i > pub.asn1parse.txt
+keys/SLH-DSA-SHAKE-128s/text.txt	openssl pkey -in keys/SLH-DSA-SHAKE-128s/priv.pem -text -noout > text.txt
+keys/SLH-DSA-SHAKE-128s/text_pub.txt	openssl pkey -in keys/SLH-DSA-SHAKE-128s/priv.pem -text_pub -noout > text_pub.txt
+keys/SLH-DSA-SHAKE-128s/pub-text.txt	openssl pkey -pubin -in keys/SLH-DSA-SHAKE-128s/pub.pem -text -noout > pub-text.txt
+keys/SLH-DSA-SHAKE-128s/pubout-text.txt	openssl pkey -in keys/SLH-DSA-SHAKE-128s/priv.pem -pubout -text > pubout-text.txt
+keys/SLH-DSA-SHAKE-128s/sig-det.bin	openssl pkeyutl -sign -inkey keys/SLH-DSA-SHAKE-128s/priv.pem -in inputs/msg.txt -pkeyopt deterministic:1 -out keys/SLH-DSA-SHAKE-128s/sig-det.bin
+keys/SLH-DSA-SHAKE-128s/verify-det.txt	openssl pkeyutl -verify -pubin -inkey keys/SLH-DSA-SHAKE-128s/pub.pem -in inputs/msg.txt -sigfile keys/SLH-DSA-SHAKE-128s/sig-det.bin (exit status, stdout, stderr; thread numbers masked)
+keys/SLH-DSA-SHAKE-128f/seed.hex	the seed: 48 bytes 00 01 .. counting up, as hex
+keys/SLH-DSA-SHAKE-128f/priv.pem	openssl genpkey -algorithm SLH-DSA-SHAKE-128f -pkeyopt hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f -out keys/SLH-DSA-SHAKE-128f/priv.pem
+keys/SLH-DSA-SHAKE-128f/priv.der	openssl genpkey -algorithm SLH-DSA-SHAKE-128f -pkeyopt hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f -outform DER -out keys/SLH-DSA-SHAKE-128f/priv.der
+keys/SLH-DSA-SHAKE-128f/genpkey-text.txt	openssl genpkey -algorithm SLH-DSA-SHAKE-128f -pkeyopt hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f -text > genpkey-text.txt
+keys/SLH-DSA-SHAKE-128f/pub.pem	openssl pkey -in keys/SLH-DSA-SHAKE-128f/priv.pem -pubout -out keys/SLH-DSA-SHAKE-128f/pub.pem
+keys/SLH-DSA-SHAKE-128f/pub.der	openssl pkey -in keys/SLH-DSA-SHAKE-128f/priv.pem -pubout -outform DER -out keys/SLH-DSA-SHAKE-128f/pub.der
+keys/SLH-DSA-SHAKE-128f/priv.asn1parse.txt	openssl asn1parse -inform DER -in keys/SLH-DSA-SHAKE-128f/priv.der -i > priv.asn1parse.txt
+keys/SLH-DSA-SHAKE-128f/pub.asn1parse.txt	openssl asn1parse -inform DER -in keys/SLH-DSA-SHAKE-128f/pub.der -i > pub.asn1parse.txt
+keys/SLH-DSA-SHAKE-128f/text.txt	openssl pkey -in keys/SLH-DSA-SHAKE-128f/priv.pem -text -noout > text.txt
+keys/SLH-DSA-SHAKE-128f/text_pub.txt	openssl pkey -in keys/SLH-DSA-SHAKE-128f/priv.pem -text_pub -noout > text_pub.txt
+keys/SLH-DSA-SHAKE-128f/pub-text.txt	openssl pkey -pubin -in keys/SLH-DSA-SHAKE-128f/pub.pem -text -noout > pub-text.txt
+keys/SLH-DSA-SHAKE-128f/pubout-text.txt	openssl pkey -in keys/SLH-DSA-SHAKE-128f/priv.pem -pubout -text > pubout-text.txt
+keys/SLH-DSA-SHAKE-128f/sig-det.bin	openssl pkeyutl -sign -inkey keys/SLH-DSA-SHAKE-128f/priv.pem -in inputs/msg.txt -pkeyopt deterministic:1 -out keys/SLH-DSA-SHAKE-128f/sig-det.bin
+keys/SLH-DSA-SHAKE-128f/verify-det.txt	openssl pkeyutl -verify -pubin -inkey keys/SLH-DSA-SHAKE-128f/pub.pem -in inputs/msg.txt -sigfile keys/SLH-DSA-SHAKE-128f/sig-det.bin (exit status, stdout, stderr; thread numbers masked)
+keys/SLH-DSA-SHAKE-192s/seed.hex	the seed: 72 bytes 00 01 .. counting up, as hex
+keys/SLH-DSA-SHAKE-192s/priv.pem	openssl genpkey -algorithm SLH-DSA-SHAKE-192s -pkeyopt hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f4041424344454647 -out keys/SLH-DSA-SHAKE-192s/priv.pem
+keys/SLH-DSA-SHAKE-192s/priv.der	openssl genpkey -algorithm SLH-DSA-SHAKE-192s -pkeyopt hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f4041424344454647 -outform DER -out keys/SLH-DSA-SHAKE-192s/priv.der
+keys/SLH-DSA-SHAKE-192s/genpkey-text.txt	openssl genpkey -algorithm SLH-DSA-SHAKE-192s -pkeyopt hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f4041424344454647 -text > genpkey-text.txt
+keys/SLH-DSA-SHAKE-192s/pub.pem	openssl pkey -in keys/SLH-DSA-SHAKE-192s/priv.pem -pubout -out keys/SLH-DSA-SHAKE-192s/pub.pem
+keys/SLH-DSA-SHAKE-192s/pub.der	openssl pkey -in keys/SLH-DSA-SHAKE-192s/priv.pem -pubout -outform DER -out keys/SLH-DSA-SHAKE-192s/pub.der
+keys/SLH-DSA-SHAKE-192s/priv.asn1parse.txt	openssl asn1parse -inform DER -in keys/SLH-DSA-SHAKE-192s/priv.der -i > priv.asn1parse.txt
+keys/SLH-DSA-SHAKE-192s/pub.asn1parse.txt	openssl asn1parse -inform DER -in keys/SLH-DSA-SHAKE-192s/pub.der -i > pub.asn1parse.txt
+keys/SLH-DSA-SHAKE-192s/text.txt	openssl pkey -in keys/SLH-DSA-SHAKE-192s/priv.pem -text -noout > text.txt
+keys/SLH-DSA-SHAKE-192s/text_pub.txt	openssl pkey -in keys/SLH-DSA-SHAKE-192s/priv.pem -text_pub -noout > text_pub.txt
+keys/SLH-DSA-SHAKE-192s/pub-text.txt	openssl pkey -pubin -in keys/SLH-DSA-SHAKE-192s/pub.pem -text -noout > pub-text.txt
+keys/SLH-DSA-SHAKE-192s/pubout-text.txt	openssl pkey -in keys/SLH-DSA-SHAKE-192s/priv.pem -pubout -text > pubout-text.txt
+keys/SLH-DSA-SHAKE-192s/sig-det.bin	openssl pkeyutl -sign -inkey keys/SLH-DSA-SHAKE-192s/priv.pem -in inputs/msg.txt -pkeyopt deterministic:1 -out keys/SLH-DSA-SHAKE-192s/sig-det.bin
+keys/SLH-DSA-SHAKE-192s/verify-det.txt	openssl pkeyutl -verify -pubin -inkey keys/SLH-DSA-SHAKE-192s/pub.pem -in inputs/msg.txt -sigfile keys/SLH-DSA-SHAKE-192s/sig-det.bin (exit status, stdout, stderr; thread numbers masked)
+keys/SLH-DSA-SHAKE-192f/seed.hex	the seed: 72 bytes 00 01 .. counting up, as hex
+keys/SLH-DSA-SHAKE-192f/priv.pem	openssl genpkey -algorithm SLH-DSA-SHAKE-192f -pkeyopt hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f4041424344454647 -out keys/SLH-DSA-SHAKE-192f/priv.pem
+keys/SLH-DSA-SHAKE-192f/priv.der	openssl genpkey -algorithm SLH-DSA-SHAKE-192f -pkeyopt hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f4041424344454647 -outform DER -out keys/SLH-DSA-SHAKE-192f/priv.der
+keys/SLH-DSA-SHAKE-192f/genpkey-text.txt	openssl genpkey -algorithm SLH-DSA-SHAKE-192f -pkeyopt hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f4041424344454647 -text > genpkey-text.txt
+keys/SLH-DSA-SHAKE-192f/pub.pem	openssl pkey -in keys/SLH-DSA-SHAKE-192f/priv.pem -pubout -out keys/SLH-DSA-SHAKE-192f/pub.pem
+keys/SLH-DSA-SHAKE-192f/pub.der	openssl pkey -in keys/SLH-DSA-SHAKE-192f/priv.pem -pubout -outform DER -out keys/SLH-DSA-SHAKE-192f/pub.der
+keys/SLH-DSA-SHAKE-192f/priv.asn1parse.txt	openssl asn1parse -inform DER -in keys/SLH-DSA-SHAKE-192f/priv.der -i > priv.asn1parse.txt
+keys/SLH-DSA-SHAKE-192f/pub.asn1parse.txt	openssl asn1parse -inform DER -in keys/SLH-DSA-SHAKE-192f/pub.der -i > pub.asn1parse.txt
+keys/SLH-DSA-SHAKE-192f/text.txt	openssl pkey -in keys/SLH-DSA-SHAKE-192f/priv.pem -text -noout > text.txt
+keys/SLH-DSA-SHAKE-192f/text_pub.txt	openssl pkey -in keys/SLH-DSA-SHAKE-192f/priv.pem -text_pub -noout > text_pub.txt
+keys/SLH-DSA-SHAKE-192f/pub-text.txt	openssl pkey -pubin -in keys/SLH-DSA-SHAKE-192f/pub.pem -text -noout > pub-text.txt
+keys/SLH-DSA-SHAKE-192f/pubout-text.txt	openssl pkey -in keys/SLH-DSA-SHAKE-192f/priv.pem -pubout -text > pubout-text.txt
+keys/SLH-DSA-SHAKE-192f/sig-det.bin	openssl pkeyutl -sign -inkey keys/SLH-DSA-SHAKE-192f/priv.pem -in inputs/msg.txt -pkeyopt deterministic:1 -out keys/SLH-DSA-SHAKE-192f/sig-det.bin
+keys/SLH-DSA-SHAKE-192f/verify-det.txt	openssl pkeyutl -verify -pubin -inkey keys/SLH-DSA-SHAKE-192f/pub.pem -in inputs/msg.txt -sigfile keys/SLH-DSA-SHAKE-192f/sig-det.bin (exit status, stdout, stderr; thread numbers masked)
+keys/SLH-DSA-SHAKE-256s/seed.hex	the seed: 96 bytes 00 01 .. counting up, as hex
+keys/SLH-DSA-SHAKE-256s/priv.pem	openssl genpkey -algorithm SLH-DSA-SHAKE-256s -pkeyopt hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f -out keys/SLH-DSA-SHAKE-256s/priv.pem
+keys/SLH-DSA-SHAKE-256s/priv.der	openssl genpkey -algorithm SLH-DSA-SHAKE-256s -pkeyopt hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f -outform DER -out keys/SLH-DSA-SHAKE-256s/priv.der
+keys/SLH-DSA-SHAKE-256s/genpkey-text.txt	openssl genpkey -algorithm SLH-DSA-SHAKE-256s -pkeyopt hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f -text > genpkey-text.txt
+keys/SLH-DSA-SHAKE-256s/pub.pem	openssl pkey -in keys/SLH-DSA-SHAKE-256s/priv.pem -pubout -out keys/SLH-DSA-SHAKE-256s/pub.pem
+keys/SLH-DSA-SHAKE-256s/pub.der	openssl pkey -in keys/SLH-DSA-SHAKE-256s/priv.pem -pubout -outform DER -out keys/SLH-DSA-SHAKE-256s/pub.der
+keys/SLH-DSA-SHAKE-256s/priv.asn1parse.txt	openssl asn1parse -inform DER -in keys/SLH-DSA-SHAKE-256s/priv.der -i > priv.asn1parse.txt
+keys/SLH-DSA-SHAKE-256s/pub.asn1parse.txt	openssl asn1parse -inform DER -in keys/SLH-DSA-SHAKE-256s/pub.der -i > pub.asn1parse.txt
+keys/SLH-DSA-SHAKE-256s/text.txt	openssl pkey -in keys/SLH-DSA-SHAKE-256s/priv.pem -text -noout > text.txt
+keys/SLH-DSA-SHAKE-256s/text_pub.txt	openssl pkey -in keys/SLH-DSA-SHAKE-256s/priv.pem -text_pub -noout > text_pub.txt
+keys/SLH-DSA-SHAKE-256s/pub-text.txt	openssl pkey -pubin -in keys/SLH-DSA-SHAKE-256s/pub.pem -text -noout > pub-text.txt
+keys/SLH-DSA-SHAKE-256s/pubout-text.txt	openssl pkey -in keys/SLH-DSA-SHAKE-256s/priv.pem -pubout -text > pubout-text.txt
+keys/SLH-DSA-SHAKE-256s/sig-det.bin	openssl pkeyutl -sign -inkey keys/SLH-DSA-SHAKE-256s/priv.pem -in inputs/msg.txt -pkeyopt deterministic:1 -out keys/SLH-DSA-SHAKE-256s/sig-det.bin
+keys/SLH-DSA-SHAKE-256s/verify-det.txt	openssl pkeyutl -verify -pubin -inkey keys/SLH-DSA-SHAKE-256s/pub.pem -in inputs/msg.txt -sigfile keys/SLH-DSA-SHAKE-256s/sig-det.bin (exit status, stdout, stderr; thread numbers masked)
+keys/SLH-DSA-SHAKE-256f/seed.hex	the seed: 96 bytes 00 01 .. counting up, as hex
+keys/SLH-DSA-SHAKE-256f/priv.pem	openssl genpkey -algorithm SLH-DSA-SHAKE-256f -pkeyopt hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f -out keys/SLH-DSA-SHAKE-256f/priv.pem
+keys/SLH-DSA-SHAKE-256f/priv.der	openssl genpkey -algorithm SLH-DSA-SHAKE-256f -pkeyopt hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f -outform DER -out keys/SLH-DSA-SHAKE-256f/priv.der
+keys/SLH-DSA-SHAKE-256f/genpkey-text.txt	openssl genpkey -algorithm SLH-DSA-SHAKE-256f -pkeyopt hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f -text > genpkey-text.txt
+keys/SLH-DSA-SHAKE-256f/pub.pem	openssl pkey -in keys/SLH-DSA-SHAKE-256f/priv.pem -pubout -out keys/SLH-DSA-SHAKE-256f/pub.pem
+keys/SLH-DSA-SHAKE-256f/pub.der	openssl pkey -in keys/SLH-DSA-SHAKE-256f/priv.pem -pubout -outform DER -out keys/SLH-DSA-SHAKE-256f/pub.der
+keys/SLH-DSA-SHAKE-256f/priv.asn1parse.txt	openssl asn1parse -inform DER -in keys/SLH-DSA-SHAKE-256f/priv.der -i > priv.asn1parse.txt
+keys/SLH-DSA-SHAKE-256f/pub.asn1parse.txt	openssl asn1parse -inform DER -in keys/SLH-DSA-SHAKE-256f/pub.der -i > pub.asn1parse.txt
+keys/SLH-DSA-SHAKE-256f/text.txt	openssl pkey -in keys/SLH-DSA-SHAKE-256f/priv.pem -text -noout > text.txt
+keys/SLH-DSA-SHAKE-256f/text_pub.txt	openssl pkey -in keys/SLH-DSA-SHAKE-256f/priv.pem -text_pub -noout > text_pub.txt
+keys/SLH-DSA-SHAKE-256f/pub-text.txt	openssl pkey -pubin -in keys/SLH-DSA-SHAKE-256f/pub.pem -text -noout > pub-text.txt
+keys/SLH-DSA-SHAKE-256f/pubout-text.txt	openssl pkey -in keys/SLH-DSA-SHAKE-256f/priv.pem -pubout -text > pubout-text.txt
+keys/SLH-DSA-SHAKE-256f/sig-det.bin	openssl pkeyutl -sign -inkey keys/SLH-DSA-SHAKE-256f/priv.pem -in inputs/msg.txt -pkeyopt deterministic:1 -out keys/SLH-DSA-SHAKE-256f/sig-det.bin
+keys/SLH-DSA-SHAKE-256f/verify-det.txt	openssl pkeyutl -verify -pubin -inkey keys/SLH-DSA-SHAKE-256f/pub.pem -in inputs/msg.txt -sigfile keys/SLH-DSA-SHAKE-256f/sig-det.bin (exit status, stdout, stderr; thread numbers masked)
+formats/ml-dsa-44-retain-seed-no.der	openssl genpkey -provparam ml-dsa.retain_seed=no -algorithm ML-DSA-44 -pkeyopt hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f -outform DER -out formats/ml-dsa-44-retain-seed-no.der
+formats/ml-kem-512-retain-seed-no.der	openssl genpkey -provparam ml-kem.retain_seed=no -algorithm ML-KEM-512 -pkeyopt hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f -outform DER -out formats/ml-kem-512-retain-seed-no.der
+formats/ml-dsa-44-prefer-seed-no.der	openssl pkey -provparam ml-dsa.prefer_seed=no -in keys/ML-DSA-44/priv.pem -outform DER -out formats/ml-dsa-44-prefer-seed-no.der
+formats/ml-dsa-44-seed-only-then-priv-only.der	openssl pkey -provparam ml-dsa.output_formats=seed-only,priv-only -in keys/ML-DSA-44/priv-priv-only.pem -outform DER -out formats/ml-dsa-44-seed-only-then-priv-only.der
+formats/ml-dsa-44-seed-only-without-seed.txt	openssl pkey -provparam ml-dsa.output_formats=seed-only -in keys/ML-DSA-44/priv-priv-only.pem -outform DER -out .tmp/x.der (exit status, stdout, stderr; thread numbers masked)
+formats/ml-dsa-44-unknown-output-format.txt	openssl pkey -provparam ml-dsa.output_formats=bogus -in keys/ML-DSA-44/priv.pem -outform DER -out .tmp/x.der (exit status, stdout, stderr; thread numbers masked)
+formats/ml-dsa-44-input-format-disabled.txt	openssl pkey -provparam ml-dsa.input_formats=seed-only -in keys/ML-DSA-44/priv-priv-only.pem -noout (exit status, stdout, stderr; thread numbers masked)
+formats/ml-kem-512-input-format-disabled.txt	openssl pkey -provparam ml-kem.input_formats=seed-priv -in keys/ML-KEM-512/priv-seed-only.pem -noout (exit status, stdout, stderr; thread numbers masked)
+formats/ml-dsa-44-encopt.txt	openssl genpkey -provparam ml-dsa.retain_seed=no -encopt output_formats:seed-only -algorithm ML-DSA-44 -pkeyopt hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f -outform DER -out .tmp/encopt.der (exit status, stdout, stderr; thread numbers masked)
+formats/ML-DSA-44-read-seed-priv.der	openssl pkey -in keys/ML-DSA-44/priv-seed-priv.der -inform DER -outform DER -out formats/ML-DSA-44-read-seed-priv.der
+formats/ML-DSA-44-read-seed-only.der	openssl pkey -in keys/ML-DSA-44/priv-seed-only.der -inform DER -outform DER -out formats/ML-DSA-44-read-seed-only.der
+formats/ML-DSA-44-read-priv-only.der	openssl pkey -in keys/ML-DSA-44/priv-priv-only.der -inform DER -outform DER -out formats/ML-DSA-44-read-priv-only.der
+formats/ML-DSA-44-read-oqskeypair.der	openssl pkey -in keys/ML-DSA-44/priv-oqskeypair.der -inform DER -outform DER -out formats/ML-DSA-44-read-oqskeypair.der
+formats/ML-DSA-44-read-bare-seed.der	openssl pkey -in keys/ML-DSA-44/priv-bare-seed.der -inform DER -outform DER -out formats/ML-DSA-44-read-bare-seed.der
+formats/ML-DSA-44-read-bare-priv.der	openssl pkey -in keys/ML-DSA-44/priv-bare-priv.der -inform DER -outform DER -out formats/ML-DSA-44-read-bare-priv.der
+formats/ML-KEM-512-read-seed-priv.der	openssl pkey -in keys/ML-KEM-512/priv-seed-priv.der -inform DER -outform DER -out formats/ML-KEM-512-read-seed-priv.der
+formats/ML-KEM-512-read-seed-only.der	openssl pkey -in keys/ML-KEM-512/priv-seed-only.der -inform DER -outform DER -out formats/ML-KEM-512-read-seed-only.der
+formats/ML-KEM-512-read-priv-only.der	openssl pkey -in keys/ML-KEM-512/priv-priv-only.der -inform DER -outform DER -out formats/ML-KEM-512-read-priv-only.der
+formats/ML-KEM-512-read-oqskeypair.der	openssl pkey -in keys/ML-KEM-512/priv-oqskeypair.der -inform DER -outform DER -out formats/ML-KEM-512-read-oqskeypair.der
+formats/ML-KEM-512-read-bare-seed.der	openssl pkey -in keys/ML-KEM-512/priv-bare-seed.der -inform DER -outform DER -out formats/ML-KEM-512-read-bare-seed.der
+formats/ML-KEM-512-read-bare-priv.der	openssl pkey -in keys/ML-KEM-512/priv-bare-priv.der -inform DER -outform DER -out formats/ML-KEM-512-read-bare-priv.der
+encrypted/pem-label.txt	head -1 of: openssl genpkey -algorithm ML-DSA-44 -pkeyopt hexseed:<seed> -aes-256-cbc -pass pass:oxi-ssl -out enc.pem
+encrypted/pem.asn1parse.txt	openssl asn1parse -in enc.pem -i (hex dumps masked)
+encrypted/decrypted.der	openssl pkey -in .tmp/enc.pem -passin pass:oxi-ssl -outform DER -out encrypted/decrypted.der
+encrypted/der.asn1parse.txt	openssl genpkey -algorithm ML-DSA-44 -pkeyopt hexseed:<seed> -aes-256-cbc -pass pass:oxi-ssl -outform DER, then asn1parse -inform DER -i (hex dumps masked)
+encrypted/pkey-der-cipher.txt	openssl pkey -in keys/ML-DSA-44/priv.pem -aes-256-cbc -passout pass:oxi-ssl -outform DER -out .tmp/penc.der (exit status, stdout, stderr; thread numbers masked)
+encrypted/wrong-pass.txt	openssl pkey -in .tmp/enc.pem -passin pass:wrong -noout (exit status, stdout, stderr; thread numbers masked)
+dgst/sha1.txt	openssl dgst -sha1 inputs/empty.bin inputs/abc.txt inputs/msg.txt > sha1.txt
+dgst/sha1-r.txt	openssl dgst -sha1 -r inputs/empty.bin inputs/abc.txt inputs/msg.txt > sha1-r.txt
+dgst/sha1-c.txt	openssl dgst -sha1 -c inputs/abc.txt > sha1-c.txt
+dgst/sha1-hex.txt	openssl dgst -sha1 -hex inputs/abc.txt > sha1-hex.txt
+dgst/sha1-binary.bin	openssl dgst -sha1 -binary inputs/abc.txt > sha1-binary.bin
+dgst/sha1-stdin.txt	openssl dgst -sha1 < abc.txt > sha1-stdin.txt
+dgst/sha1-stdin-r.txt	openssl dgst -sha1 -r < abc.txt > sha1-stdin-r.txt
+dgst/sha224.txt	openssl dgst -sha224 inputs/empty.bin inputs/abc.txt inputs/msg.txt > sha224.txt
+dgst/sha224-r.txt	openssl dgst -sha224 -r inputs/empty.bin inputs/abc.txt inputs/msg.txt > sha224-r.txt
+dgst/sha224-c.txt	openssl dgst -sha224 -c inputs/abc.txt > sha224-c.txt
+dgst/sha224-hex.txt	openssl dgst -sha224 -hex inputs/abc.txt > sha224-hex.txt
+dgst/sha224-binary.bin	openssl dgst -sha224 -binary inputs/abc.txt > sha224-binary.bin
+dgst/sha224-stdin.txt	openssl dgst -sha224 < abc.txt > sha224-stdin.txt
+dgst/sha224-stdin-r.txt	openssl dgst -sha224 -r < abc.txt > sha224-stdin-r.txt
+dgst/sha256.txt	openssl dgst -sha256 inputs/empty.bin inputs/abc.txt inputs/msg.txt > sha256.txt
+dgst/sha256-r.txt	openssl dgst -sha256 -r inputs/empty.bin inputs/abc.txt inputs/msg.txt > sha256-r.txt
+dgst/sha256-c.txt	openssl dgst -sha256 -c inputs/abc.txt > sha256-c.txt
+dgst/sha256-hex.txt	openssl dgst -sha256 -hex inputs/abc.txt > sha256-hex.txt
+dgst/sha256-binary.bin	openssl dgst -sha256 -binary inputs/abc.txt > sha256-binary.bin
+dgst/sha256-stdin.txt	openssl dgst -sha256 < abc.txt > sha256-stdin.txt
+dgst/sha256-stdin-r.txt	openssl dgst -sha256 -r < abc.txt > sha256-stdin-r.txt
+dgst/sha384.txt	openssl dgst -sha384 inputs/empty.bin inputs/abc.txt inputs/msg.txt > sha384.txt
+dgst/sha384-r.txt	openssl dgst -sha384 -r inputs/empty.bin inputs/abc.txt inputs/msg.txt > sha384-r.txt
+dgst/sha384-c.txt	openssl dgst -sha384 -c inputs/abc.txt > sha384-c.txt
+dgst/sha384-hex.txt	openssl dgst -sha384 -hex inputs/abc.txt > sha384-hex.txt
+dgst/sha384-binary.bin	openssl dgst -sha384 -binary inputs/abc.txt > sha384-binary.bin
+dgst/sha384-stdin.txt	openssl dgst -sha384 < abc.txt > sha384-stdin.txt
+dgst/sha384-stdin-r.txt	openssl dgst -sha384 -r < abc.txt > sha384-stdin-r.txt
+dgst/sha512.txt	openssl dgst -sha512 inputs/empty.bin inputs/abc.txt inputs/msg.txt > sha512.txt
+dgst/sha512-r.txt	openssl dgst -sha512 -r inputs/empty.bin inputs/abc.txt inputs/msg.txt > sha512-r.txt
+dgst/sha512-c.txt	openssl dgst -sha512 -c inputs/abc.txt > sha512-c.txt
+dgst/sha512-hex.txt	openssl dgst -sha512 -hex inputs/abc.txt > sha512-hex.txt
+dgst/sha512-binary.bin	openssl dgst -sha512 -binary inputs/abc.txt > sha512-binary.bin
+dgst/sha512-stdin.txt	openssl dgst -sha512 < abc.txt > sha512-stdin.txt
+dgst/sha512-stdin-r.txt	openssl dgst -sha512 -r < abc.txt > sha512-stdin-r.txt
+dgst/sha512-224.txt	openssl dgst -sha512-224 inputs/empty.bin inputs/abc.txt inputs/msg.txt > sha512-224.txt
+dgst/sha512-224-r.txt	openssl dgst -sha512-224 -r inputs/empty.bin inputs/abc.txt inputs/msg.txt > sha512-224-r.txt
+dgst/sha512-224-c.txt	openssl dgst -sha512-224 -c inputs/abc.txt > sha512-224-c.txt
+dgst/sha512-224-hex.txt	openssl dgst -sha512-224 -hex inputs/abc.txt > sha512-224-hex.txt
+dgst/sha512-224-binary.bin	openssl dgst -sha512-224 -binary inputs/abc.txt > sha512-224-binary.bin
+dgst/sha512-224-stdin.txt	openssl dgst -sha512-224 < abc.txt > sha512-224-stdin.txt
+dgst/sha512-224-stdin-r.txt	openssl dgst -sha512-224 -r < abc.txt > sha512-224-stdin-r.txt
+dgst/sha512-256.txt	openssl dgst -sha512-256 inputs/empty.bin inputs/abc.txt inputs/msg.txt > sha512-256.txt
+dgst/sha512-256-r.txt	openssl dgst -sha512-256 -r inputs/empty.bin inputs/abc.txt inputs/msg.txt > sha512-256-r.txt
+dgst/sha512-256-c.txt	openssl dgst -sha512-256 -c inputs/abc.txt > sha512-256-c.txt
+dgst/sha512-256-hex.txt	openssl dgst -sha512-256 -hex inputs/abc.txt > sha512-256-hex.txt
+dgst/sha512-256-binary.bin	openssl dgst -sha512-256 -binary inputs/abc.txt > sha512-256-binary.bin
+dgst/sha512-256-stdin.txt	openssl dgst -sha512-256 < abc.txt > sha512-256-stdin.txt
+dgst/sha512-256-stdin-r.txt	openssl dgst -sha512-256 -r < abc.txt > sha512-256-stdin-r.txt
+dgst/sha3-224.txt	openssl dgst -sha3-224 inputs/empty.bin inputs/abc.txt inputs/msg.txt > sha3-224.txt
+dgst/sha3-224-r.txt	openssl dgst -sha3-224 -r inputs/empty.bin inputs/abc.txt inputs/msg.txt > sha3-224-r.txt
+dgst/sha3-224-c.txt	openssl dgst -sha3-224 -c inputs/abc.txt > sha3-224-c.txt
+dgst/sha3-224-hex.txt	openssl dgst -sha3-224 -hex inputs/abc.txt > sha3-224-hex.txt
+dgst/sha3-224-binary.bin	openssl dgst -sha3-224 -binary inputs/abc.txt > sha3-224-binary.bin
+dgst/sha3-224-stdin.txt	openssl dgst -sha3-224 < abc.txt > sha3-224-stdin.txt
+dgst/sha3-224-stdin-r.txt	openssl dgst -sha3-224 -r < abc.txt > sha3-224-stdin-r.txt
+dgst/sha3-256.txt	openssl dgst -sha3-256 inputs/empty.bin inputs/abc.txt inputs/msg.txt > sha3-256.txt
+dgst/sha3-256-r.txt	openssl dgst -sha3-256 -r inputs/empty.bin inputs/abc.txt inputs/msg.txt > sha3-256-r.txt
+dgst/sha3-256-c.txt	openssl dgst -sha3-256 -c inputs/abc.txt > sha3-256-c.txt
+dgst/sha3-256-hex.txt	openssl dgst -sha3-256 -hex inputs/abc.txt > sha3-256-hex.txt
+dgst/sha3-256-binary.bin	openssl dgst -sha3-256 -binary inputs/abc.txt > sha3-256-binary.bin
+dgst/sha3-256-stdin.txt	openssl dgst -sha3-256 < abc.txt > sha3-256-stdin.txt
+dgst/sha3-256-stdin-r.txt	openssl dgst -sha3-256 -r < abc.txt > sha3-256-stdin-r.txt
+dgst/sha3-384.txt	openssl dgst -sha3-384 inputs/empty.bin inputs/abc.txt inputs/msg.txt > sha3-384.txt
+dgst/sha3-384-r.txt	openssl dgst -sha3-384 -r inputs/empty.bin inputs/abc.txt inputs/msg.txt > sha3-384-r.txt
+dgst/sha3-384-c.txt	openssl dgst -sha3-384 -c inputs/abc.txt > sha3-384-c.txt
+dgst/sha3-384-hex.txt	openssl dgst -sha3-384 -hex inputs/abc.txt > sha3-384-hex.txt
+dgst/sha3-384-binary.bin	openssl dgst -sha3-384 -binary inputs/abc.txt > sha3-384-binary.bin
+dgst/sha3-384-stdin.txt	openssl dgst -sha3-384 < abc.txt > sha3-384-stdin.txt
+dgst/sha3-384-stdin-r.txt	openssl dgst -sha3-384 -r < abc.txt > sha3-384-stdin-r.txt
+dgst/sha3-512.txt	openssl dgst -sha3-512 inputs/empty.bin inputs/abc.txt inputs/msg.txt > sha3-512.txt
+dgst/sha3-512-r.txt	openssl dgst -sha3-512 -r inputs/empty.bin inputs/abc.txt inputs/msg.txt > sha3-512-r.txt
+dgst/sha3-512-c.txt	openssl dgst -sha3-512 -c inputs/abc.txt > sha3-512-c.txt
+dgst/sha3-512-hex.txt	openssl dgst -sha3-512 -hex inputs/abc.txt > sha3-512-hex.txt
+dgst/sha3-512-binary.bin	openssl dgst -sha3-512 -binary inputs/abc.txt > sha3-512-binary.bin
+dgst/sha3-512-stdin.txt	openssl dgst -sha3-512 < abc.txt > sha3-512-stdin.txt
+dgst/sha3-512-stdin-r.txt	openssl dgst -sha3-512 -r < abc.txt > sha3-512-stdin-r.txt
+dgst/shake128-xoflen16.txt	openssl dgst -shake128 -xoflen 16 inputs/empty.bin inputs/abc.txt inputs/msg.txt > shake128-xoflen16.txt
+dgst/shake128-xoflen32.txt	openssl dgst -shake128 -xoflen 32 inputs/empty.bin inputs/abc.txt inputs/msg.txt > shake128-xoflen32.txt
+dgst/shake128-xoflen64.txt	openssl dgst -shake128 -xoflen 64 inputs/empty.bin inputs/abc.txt inputs/msg.txt > shake128-xoflen64.txt
+dgst/shake128-xoflen32-r.txt	openssl dgst -shake128 -xoflen 32 -r inputs/abc.txt > shake128-xoflen32-r.txt
+dgst/shake128-xoflen32-c.txt	openssl dgst -shake128 -xoflen 32 -c inputs/abc.txt > shake128-xoflen32-c.txt
+dgst/shake128-xoflen32-binary.bin	openssl dgst -shake128 -xoflen 32 -binary inputs/abc.txt > shake128-xoflen32-binary.bin
+dgst/shake128-xoflen32-stdin.txt	openssl dgst -shake128 -xoflen 32 < abc.txt > shake128-xoflen32-stdin.txt
+dgst/shake128-no-xoflen.txt	openssl dgst -shake128 inputs/abc.txt (exit status, stdout, stderr; thread numbers masked)
+dgst/shake256-xoflen16.txt	openssl dgst -shake256 -xoflen 16 inputs/empty.bin inputs/abc.txt inputs/msg.txt > shake256-xoflen16.txt
+dgst/shake256-xoflen32.txt	openssl dgst -shake256 -xoflen 32 inputs/empty.bin inputs/abc.txt inputs/msg.txt > shake256-xoflen32.txt
+dgst/shake256-xoflen64.txt	openssl dgst -shake256 -xoflen 64 inputs/empty.bin inputs/abc.txt inputs/msg.txt > shake256-xoflen64.txt
+dgst/shake256-xoflen32-r.txt	openssl dgst -shake256 -xoflen 32 -r inputs/abc.txt > shake256-xoflen32-r.txt
+dgst/shake256-xoflen32-c.txt	openssl dgst -shake256 -xoflen 32 -c inputs/abc.txt > shake256-xoflen32-c.txt
+dgst/shake256-xoflen32-binary.bin	openssl dgst -shake256 -xoflen 32 -binary inputs/abc.txt > shake256-xoflen32-binary.bin
+dgst/shake256-xoflen32-stdin.txt	openssl dgst -shake256 -xoflen 32 < abc.txt > shake256-xoflen32-stdin.txt
+dgst/shake256-no-xoflen.txt	openssl dgst -shake256 inputs/abc.txt (exit status, stdout, stderr; thread numbers masked)
+dgst/default.txt	openssl dgst inputs/abc.txt > default.txt
+dgst/c-and-r.txt	openssl dgst -sha1 -c -r inputs/abc.txt > c-and-r.txt
+dgst/xoflen-on-sha256.txt	openssl dgst -sha256 -xoflen 8 inputs/abc.txt (exit status, stdout, stderr; thread numbers masked)
+dgst/xoflen-zero.txt	openssl dgst -shake128 -xoflen 0 inputs/abc.txt (exit status, stdout, stderr; thread numbers masked)
+errors/input-truncated.pem	the first 300 bytes of keys/ML-DSA-44/priv.pem, then a newline and the END line
+errors/input-truncated.der	the first 1000 bytes of keys/ML-DSA-44/priv.der
+errors/input-seed-mismatch.der	keys/ML-DSA-44/priv.der with byte 30 (the first seed byte) set to ff, so seed and expanded key disagree
+errors/input-bad-base64.pem	keys/ML-DSA-44/priv.pem with the first character of line 3 replaced by !
+errors/pkey-missing-file.txt	openssl pkey -in missing.pem -noout (exit status, stdout, stderr; thread numbers masked)
+errors/pkeyutl-missing-key.txt	openssl pkeyutl -sign -inkey missing.pem -in inputs/msg.txt (exit status, stdout, stderr; thread numbers masked)
+errors/pkeyutl-missing-input.txt	openssl pkeyutl -sign -inkey keys/ML-DSA-44/priv.pem -in missing.txt (exit status, stdout, stderr; thread numbers masked)
+errors/dgst-missing-file.txt	openssl dgst -sha256 missing.txt (exit status, stdout, stderr; thread numbers masked)
+errors/dgst-one-file-missing.txt	openssl dgst -sha256 inputs/abc.txt missing.txt (exit status, stdout, stderr; thread numbers masked)
+errors/pkeyutl-encap-with-ml-dsa.txt	openssl pkeyutl -encap -inkey keys/ML-DSA-44/priv.pem -secret .tmp/ss -out .tmp/ct (exit status, stdout, stderr; thread numbers masked)
+errors/pkeyutl-decap-with-ml-dsa.txt	openssl pkeyutl -decap -inkey keys/ML-DSA-44/priv.pem -in keys/ML-KEM-768/ct.bin -secret .tmp/ss (exit status, stdout, stderr; thread numbers masked)
+errors/pkeyutl-sign-with-ml-kem.txt	openssl pkeyutl -sign -inkey keys/ML-KEM-768/priv.pem -in inputs/msg.txt -out .tmp/s (exit status, stdout, stderr; thread numbers masked)
+errors/pkeyutl-verify-wrong-key.txt	openssl pkeyutl -verify -inkey keys/SLH-DSA-SHA2-128s/priv.pem -in inputs/msg.txt -sigfile keys/ML-DSA-44/sig-det.bin (exit status, stdout, stderr; thread numbers masked)
+errors/pkeyutl-decap-with-public-key.txt	openssl pkeyutl -decap -pubin -inkey keys/ML-KEM-768/pub.pem -in keys/ML-KEM-768/ct.bin -secret .tmp/ss (exit status, stdout, stderr; thread numbers masked)
+errors/pkeyutl-decap-short-ciphertext.txt	openssl pkeyutl -decap -inkey keys/ML-KEM-768/priv.pem -in inputs/msg.txt -secret .tmp/ss (exit status, stdout, stderr; thread numbers masked)
+errors/pkeyutl-encap-no-secret.txt	openssl pkeyutl -encap -pubin -inkey keys/ML-KEM-768/pub.pem -pkeyopt hexikme:808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f -out .tmp/ct (exit status, stdout, stderr; thread numbers masked)
+errors/pkeyutl-encap-short-ikme.txt	openssl pkeyutl -encap -pubin -inkey keys/ML-KEM-768/pub.pem -pkeyopt hexikme:0011 -out .tmp/ct -secret .tmp/ss (exit status, stdout, stderr; thread numbers masked)
+errors/pkeyutl-sign-stdin.txt	openssl pkeyutl -sign -inkey keys/ML-DSA-44/priv.pem -pkeyopt deterministic:1 -out .tmp/s < msg.txt (exit status, stdout, stderr; thread numbers masked)
+errors/pkeyutl-sign-digest.txt	openssl pkeyutl -sign -inkey keys/ML-DSA-44/priv.pem -in inputs/msg.txt -digest sha256 -out .tmp/s (exit status, stdout, stderr; thread numbers masked)
+errors/pkeyutl-sign-mu-wrong-length.txt	openssl pkeyutl -sign -inkey keys/ML-DSA-44/priv.pem -in inputs/msg.txt -pkeyopt mu:1 -out .tmp/s (exit status, stdout, stderr; thread numbers masked)
+errors/pkeyutl-sign-context-too-long.txt	openssl pkeyutl -sign -inkey keys/ML-DSA-44/priv.pem -in inputs/msg.txt -pkeyopt hexcontext-string:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff -out .tmp/s (exit status, stdout, stderr; thread numbers masked)
+errors/pkeyutl-sign-short-entropy.txt	openssl pkeyutl -sign -inkey keys/ML-DSA-44/priv.pem -in inputs/msg.txt -pkeyopt hextest-entropy:0011 -out .tmp/s (exit status, stdout, stderr; thread numbers masked)
+errors/pkey-truncated-pem.txt	openssl pkey -in errors/input-truncated.pem -noout (exit status, stdout, stderr; thread numbers masked)
+errors/pkey-truncated-der.txt	openssl pkey -inform DER -in errors/input-truncated.der -noout (exit status, stdout, stderr; thread numbers masked)
+errors/pkey-seed-mismatch.txt	openssl pkey -inform DER -in errors/input-seed-mismatch.der -noout (exit status, stdout, stderr; thread numbers masked)
+errors/pkey-bad-base64.txt	openssl pkey -in errors/input-bad-base64.pem -noout (exit status, stdout, stderr; thread numbers masked)
+errors/pkey-public-as-private.txt	openssl pkey -in keys/ML-DSA-44/pub.pem -noout (exit status, stdout, stderr; thread numbers masked)
+errors/genpkey-seed-length-ml-dsa.txt	openssl genpkey -algorithm ML-DSA-44 -pkeyopt hexseed:00 (exit status, stdout, stderr; thread numbers masked)
+errors/genpkey-seed-length-ml-kem.txt	openssl genpkey -algorithm ML-KEM-512 -pkeyopt hexseed:00 (exit status, stdout, stderr; thread numbers masked)
+errors/genpkey-seed-length-slh-dsa.txt	openssl genpkey -algorithm SLH-DSA-SHAKE-128f -pkeyopt hexseed:00 (exit status, stdout, stderr; thread numbers masked)
+errors/genpkey-seed-not-hex.txt	openssl genpkey -algorithm ML-DSA-44 -pkeyopt hexseed:zz (exit status, stdout, stderr; thread numbers masked)
+errors/genpkey-unknown-pkeyopt.txt	openssl genpkey -algorithm ML-DSA-44 -pkeyopt bogus:1 (exit status, stdout, stderr; thread numbers masked)
+errors/genpkey-unknown-algorithm.txt	openssl genpkey -algorithm FOO (exit status, stdout, stderr; thread numbers masked)
+errors/genpkey-hybrid.txt	openssl genpkey -algorithm X25519MLKEM768 (exit status, stdout, stderr; thread numbers masked)
+errors/dgst-unknown-digest.txt	openssl dgst -foo inputs/abc.txt (exit status, stdout, stderr; thread numbers masked)
+errors/genpkey-unknown-option.txt	openssl genpkey -bogus (exit status, stdout, stderr; thread numbers masked)
+errors/genpkey-unknown-option-with-algorithm.txt	openssl genpkey -algorithm ML-DSA-44 -bogus (exit status, stdout, stderr; thread numbers masked)
+errors/pkey-unknown-option.txt	openssl pkey -bogus (exit status, stdout, stderr; thread numbers masked)
+errors/pkeyutl-unknown-option.txt	openssl pkeyutl -bogus (exit status, stdout, stderr; thread numbers masked)
+errors/dgst-unknown-option.txt	openssl dgst -bogus inputs/abc.txt (exit status, stdout, stderr; thread numbers masked)
+errors/rand-unknown-option.txt	openssl rand -bogus 4 (exit status, stdout, stderr; thread numbers masked)
+errors/list-unknown-option.txt	openssl list -bogus (exit status, stdout, stderr; thread numbers masked)
+errors/unknown-command.txt	openssl bogus (exit status, stdout, stderr; thread numbers masked)
+errors/rand-zero.txt	openssl rand -hex 0 (exit status, stdout, stderr; thread numbers masked)
+errors/rand-bad-suffix.txt	openssl rand -hex 4k (exit status, stdout, stderr; thread numbers masked)

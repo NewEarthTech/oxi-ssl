@@ -1,0 +1,6 @@
+$ openssl pkey -provparam ml-kem.input_formats=seed-priv -in keys/ML-KEM-512/priv-seed-only.pem -noout
+exit: 1
+--- stdout
+--- stderr
+Could not find private key of key from keys/ML-KEM-512/priv-seed-only.pem
+<thread>:error:1608010C:STORE routines:ossl_store_handle_load_result:unsupported:crypto/store/store_result.c:160:provider=default

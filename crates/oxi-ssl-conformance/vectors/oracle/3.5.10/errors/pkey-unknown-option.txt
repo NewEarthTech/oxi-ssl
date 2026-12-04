@@ -1,0 +1,7 @@
+$ openssl pkey -bogus
+exit: 1
+--- stdout
+--- stderr
+pkey: Unknown option or cipher: bogus
+pkey: Use -help for summary.
+<thread>:error:0308010C:digital envelope routines:inner_evp_generic_fetch:unsupported:crypto/evp/evp_fetch.c:376:Global default library context, Algorithm (bogus : 0), Properties (<null>)

@@ -1,0 +1,5 @@
+$ openssl pkeyutl -verify -pubin -inkey keys/ML-DSA-65/pub.pem -in inputs/msg.txt -sigfile keys/ML-DSA-65/sig-det-ctx.bin -pkeyopt context-string:oxi-ssl
+exit: 0
+--- stdout
+Signature Verified Successfully
+--- stderr

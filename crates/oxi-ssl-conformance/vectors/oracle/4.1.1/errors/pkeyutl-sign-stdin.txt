@@ -1,0 +1,6 @@
+$ openssl pkeyutl -sign -inkey keys/ML-DSA-44/priv.pem -pkeyopt deterministic:1 -out .tmp/s < msg.txt
+exit: 1
+--- stdout
+--- stderr
+Error: unable to determine size of file '(null)' for oneshot operation
+Public Key operation error
