@@ -293,6 +293,9 @@ dependencies = [
 [[package]]
 name = "oxi-ssl-asn1"
 version = "0.1.0"
+dependencies = [
+ "zeroize",
+]
 
 [[package]]
 name = "oxi-ssl-bench"
@@ -350,6 +353,13 @@ dependencies = [
 [[package]]
 name = "oxi-ssl-pkcs"
 version = "0.1.0"
+dependencies = [
+ "oxi-ssl-asn1",
+ "oxi-ssl-pem",
+ "oxi-ssl-pkey",
+ "subtle",
+ "zeroize",
+]
 
 [[package]]
 name = "oxi-ssl-pkey"
