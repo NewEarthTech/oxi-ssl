@@ -386,6 +386,17 @@ fn cases() -> Vec<Case> {
         false,
         false,
     );
+    let mismatch = vectors_dir().join("oracle/4.1.1/errors/input-seed-mismatch.der");
+    let mismatch =
+        fs::read(&mismatch).unwrap_or_else(|err| panic!("{}: {err}", mismatch.display()));
+    case(
+        "ML-DSA seed-priv, seed differs, prefer_seed=no",
+        mismatch,
+        false,
+        false,
+        true,
+        true,
+    );
     let mut bad_pair = fixture("ML-DSA-44/priv-oqskeypair.der");
     *bad_pair.last_mut().expect("not empty") ^= 1;
     case(
@@ -551,6 +562,7 @@ fn edge_cases_read_as_recorded() {
             }
             if !case.prefer_seed {
                 args.extend(["-provparam", "ml-kem.prefer_seed=no"]);
+                args.extend(["-provparam", "ml-dsa.prefer_seed=no"]);
             }
             let accepted = run(oracle, &dir, &args).status.success();
             assert_eq!(
