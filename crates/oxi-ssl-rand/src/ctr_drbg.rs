@@ -83,7 +83,9 @@ const DF_KEY: [u8; KEY_LEN] = {
 /// reseeds first. Either way the reseed takes the request's additional input
 /// and the request then generates without it (SP 800-90A §9.3.1 step 7).
 ///
-/// The working state (the expanded key and V) is zeroized on drop.
+/// The working state (the expanded key and V) is zeroized on drop. The
+/// expanded key lives on the heap, so moving a `CtrDrbg` copies a pointer to
+/// it, not the key.
 pub struct CtrDrbg<E> {
     source: E,
     key: Aes256,
@@ -103,9 +105,10 @@ impl<E: EntropySource> CtrDrbg<E> {
     /// 2^31 - 1 bytes.
     pub fn new(mut source: E, personalization: &[u8]) -> Result<Self, Error> {
         let mut seed = [0u8; ENTROPY_LEN + NONCE_LEN];
-        source.fill_entropy(&mut seed)?;
-        let (entropy_input, nonce) = seed.split_at(ENTROPY_LEN);
-        let drbg = Self::instantiate(source, entropy_input, nonce, personalization);
+        let drbg = source.fill_entropy(&mut seed).and_then(|()| {
+            let (entropy_input, nonce) = seed.split_at(ENTROPY_LEN);
+            Self::instantiate(source, entropy_input, nonce, personalization)
+        });
         seed.zeroize();
         drbg
     }
@@ -117,8 +120,9 @@ impl<E: EntropySource> CtrDrbg<E> {
     /// # Errors
     ///
     /// Returns [`Error::InvalidInputLength`] when `entropy_input` is shorter
-    /// than 32 bytes, `nonce` is shorter than 16 bytes, or any input is
-    /// longer than 2^31 - 1 bytes.
+    /// than 32 bytes, `nonce` is shorter than 16 bytes, any input is longer
+    /// than 2^31 - 1 bytes, or the three inputs together are longer than
+    /// 2^32 - 1 bytes, the most Block_Cipher_df's 32-bit length field holds.
     pub fn instantiate(
         source: E,
         entropy_input: &[u8],
@@ -409,18 +413,23 @@ mod tests {
     use alloc::vec;
     use alloc::vec::Vec;
 
-    use super::{CtrDrbg, ENTROPY_LEN, MAX_REQUEST, NONCE_LEN, RESEED_INTERVAL};
+    use super::{CtrDrbg, ENTROPY_LEN, NONCE_LEN};
     use crate::{EntropySource, Error, Rng};
 
-    /// A source that counts its calls and returns a counter pattern.
+    /// A source that counts its calls and returns a counter pattern, or fails
+    /// while `failing` is set.
     #[derive(Default)]
     struct CountingSource {
         calls: usize,
+        failing: bool,
     }
 
     impl EntropySource for CountingSource {
         fn fill_entropy(&mut self, dest: &mut [u8]) -> Result<(), Error> {
             self.calls += 1;
+            if self.failing {
+                return Err(Error::EntropyUnavailable);
+            }
             let tag = u8::try_from(self.calls % 256).unwrap_or(0);
             dest.fill(tag);
             Ok(())
@@ -445,7 +454,7 @@ mod tests {
 
     #[test]
     fn generate_splits_a_long_request_into_max_request_sized_requests() {
-        let lengths = [MAX_REQUEST, MAX_REQUEST, 100];
+        let lengths = [65_536, 65_536, 100];
         let mut expected = Vec::new();
         let mut reference = seeded();
         for length in lengths {
@@ -463,16 +472,35 @@ mod tests {
         );
     }
 
+    /// Make `count` one-byte generate requests; return the source's calls.
+    fn requests(drbg: &mut CtrDrbg<CountingSource>, count: usize) -> usize {
+        let mut byte = [0u8; 1];
+        for _ in 0..count {
+            drbg.generate(&mut byte, &[]).unwrap();
+        }
+        drbg.source.calls
+    }
+
     #[test]
     fn reseed_counter_forces_a_reseed_after_the_interval() {
         let mut drbg = CtrDrbg::new(CountingSource::default(), &[]).unwrap();
-        let mut byte = [0u8; 1];
-        for _ in 0..RESEED_INTERVAL {
-            drbg.generate(&mut byte, &[]).unwrap();
-        }
-        assert_eq!(drbg.source.calls, 1, "reseeded before the interval ran out");
-        drbg.generate(&mut byte, &[]).unwrap();
-        assert_eq!(drbg.source.calls, 2, "no reseed once the interval ran out");
+        assert_eq!(requests(&mut drbg, 65_536), 1, "reseeded too early");
+        assert_eq!(requests(&mut drbg, 1), 2, "no reseed after the interval");
+        assert_eq!(
+            requests(&mut drbg, 65_535),
+            2,
+            "the forced reseed did not restart the interval"
+        );
+        assert_eq!(requests(&mut drbg, 1), 3, "no second forced reseed");
+
+        drbg.reseed(&[]).unwrap();
+        assert_eq!(drbg.source.calls, 4);
+        assert_eq!(
+            requests(&mut drbg, 65_536),
+            4,
+            "an explicit reseed did not restart the interval"
+        );
+        assert_eq!(requests(&mut drbg, 1), 5, "no reseed after the interval");
     }
 
     #[test]
@@ -517,6 +545,35 @@ mod tests {
             .unwrap();
         reference.generate(&mut expected, &[]).unwrap();
         assert_eq!(out, expected);
+    }
+
+    #[test]
+    fn prediction_resistance_fails_the_request_when_the_source_fails() {
+        let mut drbg = CtrDrbg::new(CountingSource::default(), &[]).unwrap();
+        drbg.set_prediction_resistance(true);
+        drbg.source.failing = true;
+        let mut out = [0u8; 16];
+        assert_eq!(drbg.generate(&mut out, &[]), Err(Error::EntropyUnavailable));
+        assert_eq!(out, [0; 16], "returned output without fresh entropy");
+    }
+
+    #[test]
+    fn a_due_reseed_that_fails_fails_the_request_and_is_retried() {
+        let mut drbg = CtrDrbg::new(CountingSource::default(), &[]).unwrap();
+        assert_eq!(requests(&mut drbg, 65_536), 1);
+        drbg.source.failing = true;
+        let mut byte = [0u8; 1];
+        assert_eq!(
+            drbg.generate(&mut byte, &[]),
+            Err(Error::EntropyUnavailable)
+        );
+        assert_eq!(
+            drbg.generate(&mut byte, &[]),
+            Err(Error::EntropyUnavailable)
+        );
+        assert_eq!(drbg.source.calls, 3, "the second request did not retry");
+        drbg.source.failing = false;
+        assert_eq!(requests(&mut drbg, 1), 4, "the reseed was not retried");
     }
 
     #[test]
