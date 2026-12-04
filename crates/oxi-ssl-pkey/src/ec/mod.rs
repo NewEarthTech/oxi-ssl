@@ -41,6 +41,7 @@ mod keys;
 mod point;
 mod residue;
 mod rfc6979;
+mod secret;
 
 pub use ecdsa::Signature;
 pub use keys::{PrivateKey, PublicKey, SecretBytes, SharedSecret};

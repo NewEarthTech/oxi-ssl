@@ -5,17 +5,18 @@ use oxi_ssl_hash::{
     Algorithm, Digest, Hmac, Sha1, Sha3_224, Sha3_256, Sha3_384, Sha3_512, Sha224, Sha256, Sha384,
     Sha512, Sha512_224, Sha512_256,
 };
-use zeroize::Zeroize;
+use zeroize::{Zeroize, Zeroizing};
 
 use super::Error;
-use super::curves::{Params, Scalar};
+use super::curves::Params;
 use super::ecdsa::{Signature, bits2int, digest_scalar, sign_with};
 use super::keys::MAX_LEN;
+use super::secret::SecretScalar;
 
 /// Signs `digest`, made by `hash`, with the nonce RFC 6979 derives from the
 /// private key `d` and the digest.
 pub(super) fn sign<C: Params<N>, const N: usize>(
-    d: &Scalar<C, N>,
+    d: &SecretScalar<C, N>,
     digest: &[u8],
     hash: Algorithm,
 ) -> Result<Signature, Error> {
@@ -38,17 +39,9 @@ pub(super) fn sign<C: Params<N>, const N: usize>(
     }
 }
 
-/// `HMAC_K(parts[0] || parts[1] || ...)`.
-fn hmac<D: Digest>(key: &[u8], parts: &[&[u8]]) -> D::Output {
-    let mut mac = Hmac::<D>::new(key);
-    for part in parts {
-        mac.update(part);
-    }
-    mac.finalize()
-}
-
 /// The HMAC_DRBG state of RFC 6979, section 3.2, steps b to g, and the
-/// candidate loop of step h.
+/// candidate loop of step h. K and V are updated in place, so no stale copy
+/// of either is left behind.
 struct Generator<D: Digest> {
     k: D::Output,
     v: D::Output,
@@ -68,17 +61,33 @@ impl<D: Digest> Generator<D> {
             v: filled(0x01),
         };
         for tag in [0x00u8, 0x01] {
-            let k = hmac::<D>(state.k.as_ref(), &[state.v.as_ref(), &[tag], x, h1]);
-            state.k = k;
-            state.v = hmac::<D>(state.k.as_ref(), &[state.v.as_ref()]);
+            state.update_k(&[&[tag], x, h1]);
+            state.update_v();
         }
         state
+    }
+
+    /// `K = HMAC_K(V || suffix[0] || suffix[1] || ...)`.
+    fn update_k(&mut self, suffix: &[&[u8]]) {
+        let mut mac = Hmac::<D>::new(self.k.as_ref());
+        mac.update(self.v.as_ref());
+        for part in suffix {
+            mac.update(part);
+        }
+        self.k = mac.finalize();
+    }
+
+    /// `V = HMAC_K(V)`.
+    fn update_v(&mut self) {
+        let mut mac = Hmac::<D>::new(self.k.as_ref());
+        mac.update(self.v.as_ref());
+        self.v = mac.finalize();
     }
 
     /// Step h.2: fills `t` with successive values of V.
     fn fill(&mut self, t: &mut [u8]) {
         for chunk in t.chunks_mut(D::OUTPUT_LEN) {
-            self.v = hmac::<D>(self.k.as_ref(), &[self.v.as_ref()]);
+            self.update_v();
             chunk.copy_from_slice(&self.v.as_ref()[..chunk.len()]);
         }
     }
@@ -86,8 +95,8 @@ impl<D: Digest> Generator<D> {
     /// Step h.3 after a rejected candidate: `K = HMAC_K(V || 0x00)` and
     /// `V = HMAC_K(V)`.
     fn reseed(&mut self) {
-        self.k = hmac::<D>(self.k.as_ref(), &[self.v.as_ref(), &[0x00]]);
-        self.v = hmac::<D>(self.k.as_ref(), &[self.v.as_ref()]);
+        self.update_k(&[&[0x00]]);
+        self.update_v();
     }
 }
 
@@ -99,7 +108,7 @@ impl<D: Digest> Drop for Generator<D> {
 }
 
 fn sign_with_hash<C: Params<N>, const N: usize, D: Digest>(
-    d: &Scalar<C, N>,
+    d: &SecretScalar<C, N>,
     digest: &[u8],
 ) -> Signature {
     let len = C::CURVE.order_len();
@@ -112,25 +121,16 @@ fn sign_with_hash<C: Params<N>, const N: usize, D: Digest>(
     let mut generator = Generator::<D>::new(&x[..len], &h1[..len]);
     x.zeroize();
     h1.zeroize();
-    let mut t = [0u8; MAX_LEN];
-    let mut candidate = [0u8; MAX_LEN];
+    let mut t = Zeroizing::new([0u8; MAX_LEN]);
+    let mut candidate = Zeroizing::new([0u8; MAX_LEN]);
     loop {
         // T needs qlen bits; bits2int reads only the leftmost qlen, so the
         // first order-length bytes of the RFC's whole-block T suffice.
         generator.fill(&mut t[..len]);
         bits2int::<C, N>(&t[..len], &mut candidate[..len]);
-        let parsed = Scalar::<C, N>::from_be_bytes(&candidate[..len]);
-        let mut k = parsed.unwrap_or(Scalar::<C, N>::ZERO);
-        let usable = bool::from(parsed.is_some() & !k.is_zero());
-        let signature = if usable {
-            sign_with::<C, N>(d, &e, &k)
-        } else {
-            None
-        };
-        k.zeroize();
+        let signature = SecretScalar::<C, N>::from_be_bytes(&candidate[..len])
+            .and_then(|k| sign_with::<C, N>(d, &e, &k));
         if let Some(signature) = signature {
-            t.zeroize();
-            candidate.zeroize();
             return signature;
         }
         generator.reseed();
