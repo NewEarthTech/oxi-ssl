@@ -10,7 +10,7 @@ use crate::{AlgorithmIdentifier, Error};
 
 /// The parameters of an RSA-PSS key, RSASSA-PSS-params: the hash of the
 /// message, the hash inside MGF1, and the shortest salt a signature may
-/// use. The trailer field is always 1.
+/// use, at most 2^31 − 1 bytes. The trailer field is always 1.
 ///
 /// An RSA-PSS key's identifier either leaves the parameters out, so the key
 /// signs with any hash and salt, or carries them, and then they restrict
@@ -46,6 +46,12 @@ impl Default for RsaPssParameters {
 }
 
 const DEFAULT_SALT_LENGTH: u64 = 20;
+
+/// The longest saltLength read or written. OpenSSL holds the field in a
+/// 32-bit signed integer: it reads any value but writes a longer one back as
+/// another number or not at all, so a longer one has no meaning both sides
+/// share. No RSA key can use a salt longer than its modulus anyway.
+const MAX_SALT_LENGTH: u64 = (1 << 31) - 1;
 
 /// `id-mgf1` (RFC 8017, appendix B.2.1).
 const ID_MGF1: ObjectIdentifier = ObjectIdentifier::from_dotted("1.2.840.113549.1.1.8");
@@ -113,9 +119,13 @@ impl RsaPssParameters {
     /// # Errors
     ///
     /// [`Error::InvalidParameters`] when either hash has no identifier for
-    /// RSASSA-PSS: SHAKE128 and SHAKE256.
+    /// RSASSA-PSS, SHAKE128 and SHAKE256, or the salt length is above
+    /// 2^31 − 1.
     pub fn new(digest: Algorithm, mgf1_digest: Algorithm, salt_length: u64) -> Result<Self, Error> {
         if digest_oid(digest).is_none() || digest_oid(mgf1_digest).is_none() {
+            return Err(Error::InvalidParameters);
+        }
+        if salt_length > MAX_SALT_LENGTH {
             return Err(Error::InvalidParameters);
         }
         Ok(Self {
@@ -154,7 +164,8 @@ impl RsaPssParameters {
     ///
     /// A field written out with its default value is read, as BER allows,
     /// and left out when written. A hash identifier may carry NULL
-    /// parameters or none (RFC 4055, section 2.1).
+    /// parameters or none (RFC 4055, section 2.1). A saltLength above
+    /// 2^31 − 1 is refused.
     pub(crate) fn decode(der: &[u8], depth: &Reader<'_>) -> Result<Self, Error> {
         let mut outer = depth.encapsulated(der)?;
         let mut fields = outer.read_sequence()?;
@@ -190,6 +201,9 @@ impl RsaPssParameters {
             }
             None => DEFAULT_SALT_LENGTH,
         };
+        if salt_length > MAX_SALT_LENGTH {
+            return Err(Error::InvalidParameters);
+        }
         if let Some(mut field) = fields.read_optional_explicit(3)? {
             let trailer = field.read::<u64>()?;
             field.finish()?;
@@ -370,6 +384,7 @@ mod tests {
     use oxi_ssl_hash::Algorithm;
 
     use super::{DIGESTS, RsaPssParameters};
+    use crate::Error;
 
     fn round_trip(parameters: &RsaPssParameters) -> RsaPssParameters {
         let mut writer = Writer::new();
@@ -383,6 +398,17 @@ mod tests {
         let mut writer = Writer::new();
         RsaPssParameters::default().encode(&mut writer);
         assert_eq!(writer.into_vec(), [0x30, 0x00]);
+    }
+
+    #[test]
+    fn salt_lengths_stop_at_2_to_the_31_minus_1() {
+        let longest = RsaPssParameters::new(Algorithm::Sha256, Algorithm::Sha256, (1 << 31) - 1)
+            .expect("the longest salt");
+        assert_eq!(round_trip(&longest), longest);
+        assert_eq!(
+            RsaPssParameters::new(Algorithm::Sha256, Algorithm::Sha256, 1 << 31),
+            Err(Error::InvalidParameters)
+        );
     }
 
     #[test]

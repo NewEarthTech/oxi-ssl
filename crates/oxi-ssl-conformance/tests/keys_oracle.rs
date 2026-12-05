@@ -2143,6 +2143,10 @@ fn rsa() -> Vec<Case> {
     let sha256_bare = seq(&[&oid(&ObjectIdentifier::from_dotted(
         "2.16.840.1.101.3.4.2.1",
     ))]);
+    let sha256_octets = seq(&[
+        &oid(&ObjectIdentifier::from_dotted("2.16.840.1.101.3.4.2.1")),
+        &[0x04, 0x00],
+    ]);
     let sha3_256 = seq(&[
         &oid(&ObjectIdentifier::from_dotted("2.16.840.1.101.3.4.2.8")),
         &[0x05, 0x00],
@@ -2280,6 +2284,12 @@ fn rsa() -> Vec<Case> {
             ReadBefore41,
         ),
         pkcs1_public(
+            "RSAPublicKey, a negative exponent",
+            seq(&[&tlv(0x02, &parts[1]), &tlv(0x02, &[0xff])]),
+            Err(Error::InvalidPublicKey),
+            ReadBefore41,
+        ),
+        pkcs1_public(
             "BER: RSAPublicKey with an indefinite length",
             indefinite(0x30, &public[4..]),
             Ok(()),
@@ -2376,6 +2386,12 @@ fn rsa() -> Vec<Case> {
             Read,
         ),
         Case::public(
+            "RSA-PSS SPKI, SHA-256 with an OCTET STRING as parameters",
+            pss(&[&tlv(0xa0, &sha256_octets)]),
+            Err(Error::InvalidParameters),
+            Read,
+        ),
+        Case::public(
             "RSA-PSS SPKI, SHA3-256",
             pss(&[&tlv(0xa0, &sha3_256), &mgf1(&sha3_256)]),
             Ok(()),
@@ -2409,6 +2425,18 @@ fn rsa() -> Vec<Case> {
             "RSA-PSS SPKI, a salt longer than the key",
             pss(&[&tlv(0xa2, &tlv(0x02, &[0x03, 0xe8]))]),
             Ok(()),
+            Read,
+        ),
+        Case::public(
+            "RSA-PSS SPKI, saltLength 2^31 - 1",
+            pss(&[&tlv(0xa2, &uint((1 << 31) - 1))]),
+            Ok(()),
+            Read,
+        ),
+        Case::public(
+            "RSA-PSS SPKI, saltLength 2^31",
+            pss(&[&tlv(0xa2, &uint(1 << 31))]),
+            Err(Error::InvalidParameters),
             Read,
         ),
     ]
