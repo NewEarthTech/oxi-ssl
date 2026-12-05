@@ -1,11 +1,14 @@
 //! X.509 certificates from DER and PEM, every typed extension view, and
-//! the Name and AlgorithmIdentifier readers on their own.
+//! the Name and AlgorithmIdentifier readers on their own; every name is
+//! also printed the ways `-nameopt` prints it.
 
 use oxi_ssl_x509::{
     AuthorityInfoAccess, AuthorityKeyIdentifier, BasicConstraints, Certificate,
     CertificatePolicies, ExtendedKeyUsage, Extension, ExtensionValue, Extensions, IssuerAltName,
     KeyUsage, Name, NameConstraints, SignatureAlgorithm, SubjectAltName, SubjectKeyIdentifier,
 };
+
+use oxi_ssl_x509::name::{NameContext, NameFlags, object_name};
 
 use super::{Outcome, combine, round_trip};
 use crate::der_tree;
@@ -67,10 +70,27 @@ fn reread(certificate: &Certificate) -> Outcome {
     }
 }
 
-/// A Name writes back the bytes it was read from.
+/// The ways `-nameopt` prints a name that the oracle's commands use.
+const PRINTINGS: [NameFlags; 5] = [
+    NameFlags::COMPAT,
+    NameFlags::RFC2253,
+    NameFlags::ONELINE,
+    NameFlags::MULTILINE,
+    NameFlags::DEFAULT,
+];
+
+/// A Name writes back the bytes it was read from, and prints every way.
 fn name(der: &[u8]) -> Outcome {
     match Name::from_der(der) {
         Ok(name) => {
+            for flags in PRINTINGS {
+                for context in [NameContext::Field, NameContext::Indented(12)] {
+                    let _ = name.print(flags, context);
+                }
+            }
+            for attribute in name.attributes() {
+                let _ = object_name(attribute.oid());
+            }
             for attribute in name.attributes() {
                 let _ = attribute.value().as_str();
             }

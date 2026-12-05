@@ -7,6 +7,7 @@ mod handshake;
 mod keys;
 mod pem;
 mod selftest;
+mod symm;
 mod tls;
 mod x509;
 
@@ -198,6 +199,19 @@ pub const TARGETS: &[Target] = &[
         memory_mb: 512,
         timeout_ms: 10_000,
         run: handshake::client_role,
+    },
+    Target {
+        name: "key-wrap",
+        about: "AES key unwrapping, KW and KWP, at every key size, written back",
+        format: Format::Tls,
+        seeds: &["crates/oxi-ssl-fuzz/corpus/key-wrap/*"],
+        generate: symm::seeds,
+        invariant: Invariant::RoundTrip,
+        max_len: 4096,
+        files: &[],
+        memory_mb: 512,
+        timeout_ms: 2_000,
+        run: symm::key_wrap,
     },
     Target {
         name: "cli-opts",
