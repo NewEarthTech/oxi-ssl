@@ -1,0 +1,900 @@
+#!/usr/bin/env bash
+# Usage: scripts/x509-crl-fixtures.sh ORACLE OUTDIR
+#
+# Adds CRL and revocation-checking fixtures to an oracle fixture folder that
+# scripts/oracle-fixtures.sh made (crates/oxi-ssl-conformance/vectors/oracle/
+# <version>): OUTDIR/x509-crl/ and its lines in OUTDIR/MANIFEST.tsv.
+#
+#   crl/<family>/    ca.pem, a self-signed CA of one signing family, and the
+#                    CRLs `openssl ca -gencrl` writes with its key: v1.crl.pem
+#                    (no extension) and v2.crl.pem (cRLNumber, AKID and a
+#                    reasonCode on each entry), with .der copies from
+#                    `openssl crl -outform DER`
+#   crl/ext/         CRLs of one Ed25519 CA carrying each CRL extension and
+#                    each entry extension `openssl ca` writes, a delta CRL
+#                    from `openssl crl -gendelta`, and a CRL with its last
+#                    signature byte changed by `openssl crl -badsig`
+#   revocation/<group>/<case>/
+#                    the files one `openssl verify` setup reads: trusted.pem
+#                    (-CAfile) or capath/ (-CApath, made by openssl rehash),
+#                    untrusted.pem, leaf.pem and the CRLs NAME.crl.pem the
+#                    runs pass with -CRLfile
+#   verdicts.tsv     one line per verify run, tab-separated: the case folder,
+#                    the verify arguments (paths relative to the case folder,
+#                    the target last), the verdict (OK, the first "error N at
+#                    D depth lookup: TEXT" line, or FAIL and the first stderr
+#                    line), and every such error line joined by " | "
+#
+# Keys are the fixed-seed recipes of scripts/x509-path-fixtures.sh, CRL dates
+# are fixed and the index files `openssl ca` reads are written here, so every
+# file but the RSA ones regenerates byte for byte and both oracle versions
+# write the same bytes. CRLs OpenSSL cannot write (a critical unknown entry
+# extension, a version 0 field, an empty revokedCertificates list, no
+# nextUpdate, a certificateIssuer entry) are built as DER by the Python below
+# and signed with `openssl pkeyutl -sign -rawin` (Ed25519 issuers only).
+# Every run passes -attime 1780272000 (2026-06-01T00:00:00Z) unless it says
+# otherwise. Private keys stay in the temporary directory.
+#
+# A rerun removes x509-crl/ and the x509-crl/ manifest lines of the last run
+# first.
+set -euo pipefail
+
+if [ $# -ne 2 ]; then
+  echo "usage: $0 ORACLE OUTDIR" >&2
+  exit 2
+fi
+oracle=$(command -v "$1")
+out=$2
+if [ ! -f "$out/MANIFEST.tsv" ]; then
+  echo "$out has no MANIFEST.tsv; run scripts/oracle-fixtures.sh first" >&2
+  exit 2
+fi
+out=$(cd "$out" && pwd)
+
+export OPENSSL_CONF=/dev/null
+export LC_ALL=C
+
+work=$(mktemp -d "$out/.x509-crl-fixtures.XXXXXX")
+cleanup() { if [ -d "$work" ]; then rm -r -- "$work"; fi; }
+trap cleanup EXIT
+cd "$work"
+tmp=.tmp
+top=x509-crl
+mkdir -p "$tmp/keys" "$tmp/certs" "$top"
+: > manifest.tsv
+: > "$top/verdicts.tsv"
+
+log() { printf '%s\t%s\n' "$1" "$2" >> "$work/manifest.tsv"; }
+o() { "$oracle" "$@" </dev/null; }
+
+hexseq() {
+  local i s=""
+  for ((i = 0; i < $2; i++)); do s+=$(printf '%02x' $((($1 + i) & 255))); done
+  printf '%s' "$s"
+}
+
+at=1780272000
+nb=20260101000000Z
+na=20360101000000Z
+
+# --- Keys (the recipes of scripts/x509-path-fixtures.sh) ---------------------
+key() {
+  local alg=$1 start=$2 n oid curve
+  k=$tmp/keys/$alg-$start.pem
+  if [ -f "$k" ]; then return; fi
+  case $alg in
+    ML-DSA-*) n=32 ;;
+    SLH-DSA-*128*) n=48 ;;
+    SLH-DSA-*192*) n=72 ;;
+    SLH-DSA-*256*) n=96 ;;
+    ED25519) n=32; oid=ED25519 ;;
+    ED448) n=57; oid=ED448 ;;
+    P-256) n=32; curve=prime256v1 ;;
+    P-384) n=48; curve=secp384r1 ;;
+    P-521) n=66; curve=secp521r1 ;;
+    RSA | RSA+PSS)
+      o genpkey -quiet -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$k"
+      echo "genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 (a new key each run)" > "${k%.pem}.txt"
+      return ;;
+    RSA-PSS)
+      o genpkey -quiet -algorithm RSA-PSS -pkeyopt rsa_keygen_bits:2048 -pkeyopt rsa_pss_keygen_md:sha256 \
+        -pkeyopt rsa_pss_keygen_mgf1_md:sha256 -pkeyopt rsa_pss_keygen_saltlen:32 -out "$k"
+      echo "genpkey -algorithm RSA-PSS -pkeyopt rsa_keygen_bits:2048 -pkeyopt rsa_pss_keygen_md:sha256 -pkeyopt rsa_pss_keygen_mgf1_md:sha256 -pkeyopt rsa_pss_keygen_saltlen:32 (a new key each run)" > "${k%.pem}.txt"
+      return ;;
+    *) echo "no key recipe for $alg" >&2; exit 1 ;;
+  esac
+  local cnf=${k%.pem}.cnf
+  case $alg in
+    ML-* | SLH-*)
+      o genpkey -algorithm "$alg" -pkeyopt "hexseed:$(hexseq "$start" "$n")" -out "$k"
+      echo "genpkey -algorithm $alg -pkeyopt hexseed:<$n bytes counting up from $start>" > "${k%.pem}.txt"
+      return ;;
+    P-*)
+      printf 'asn1=SEQUENCE:pk\n[pk]\nv=INT:0\nalg=SEQUENCE:alg\nkey=OCTWRAP,SEQUENCE:ec\n[alg]\na=OID:id-ecPublicKey\nc=OID:%s\n[ec]\nv=INT:1\nk=FORMAT:HEX,OCT:00%s\n' \
+        "$curve" "$(hexseq "$start" $((n - 1)))" > "$cnf"
+      echo "PKCS#8 from asn1parse -genconf, $curve private key 00 then $((n - 1)) bytes counting up from $start" > "${k%.pem}.txt" ;;
+    *)
+      printf 'asn1=SEQUENCE:pk\n[pk]\nv=INT:0\nalg=SEQUENCE:alg\nkey=OCTWRAP,FORMAT:HEX,OCT:%s\n[alg]\na=OID:%s\n' \
+        "$(hexseq "$start" "$n")" "$oid" > "$cnf"
+      echo "PKCS#8 from asn1parse -genconf, private key $n bytes counting up from $start" > "${k%.pem}.txt" ;;
+  esac
+  o asn1parse -genconf "$cnf" -noout -out "${k%.pem}.der"
+  o pkey -inform DER -in "${k%.pem}.der" -out "$k"
+}
+
+keynote() { printf '; %s %s: %s' "$1" "$2" "$(cat "${2%.pem}.txt")"; }
+
+# signer ALG: the signing options for a key of ALG, in sig=().
+signer() {
+  case $1 in
+    ML-DSA-* | SLH-DSA-*) sig=(-sigopt deterministic:1) ;;
+    ED*) sig=() ;;
+    P-256) sig=(-sha256 -sigopt nonce-type:1) ;;
+    P-384) sig=(-sha384 -sigopt nonce-type:1) ;;
+    P-521) sig=(-sha512 -sigopt nonce-type:1) ;;
+    RSA | RSA-PSS) sig=(-sha256) ;;
+    RSA+PSS) sig=(-sha256 -sigopt rsa_padding_mode:pss -sigopt rsa_pss_saltlen:32 -sigopt rsa_mgf1_md:sha256) ;;
+    *) echo "no signer for $1" >&2; exit 1 ;;
+  esac
+}
+
+# --- Extension sections -------------------------------------------------------
+cnf=$tmp/ext.cnf
+cat > "$cnf" <<'EOF'
+[root]
+basicConstraints=critical,CA:TRUE
+keyUsage=critical,keyCertSign,cRLSign
+subjectKeyIdentifier=hash
+authorityKeyIdentifier=none
+[ca]
+basicConstraints=critical,CA:TRUE
+keyUsage=critical,keyCertSign,cRLSign
+subjectKeyIdentifier=hash
+authorityKeyIdentifier=keyid:always
+[ca-nocrlsign]
+basicConstraints=critical,CA:TRUE
+keyUsage=critical,keyCertSign
+subjectKeyIdentifier=hash
+authorityKeyIdentifier=keyid:always
+[ca-noku]
+basicConstraints=critical,CA:TRUE
+subjectKeyIdentifier=hash
+authorityKeyIdentifier=keyid:always
+[leaf]
+basicConstraints=CA:FALSE
+keyUsage=critical,digitalSignature
+extendedKeyUsage=serverAuth
+subjectAltName=DNS:leaf.example
+subjectKeyIdentifier=hash
+authorityKeyIdentifier=keyid:always
+[leaf-crit]
+basicConstraints=CA:FALSE
+keyUsage=critical,digitalSignature
+extendedKeyUsage=serverAuth
+subjectAltName=DNS:leaf.example
+1.2.3.4=critical,DER:0500
+authorityKeyIdentifier=keyid:always
+[leaf-dp]
+basicConstraints=CA:FALSE
+keyUsage=critical,digitalSignature
+extendedKeyUsage=serverAuth
+subjectAltName=DNS:leaf.example
+authorityKeyIdentifier=keyid:always
+crlDistributionPoints=URI:http://crl.example/a.crl
+[leaf-fresh]
+basicConstraints=CA:FALSE
+keyUsage=critical,digitalSignature
+extendedKeyUsage=serverAuth
+subjectAltName=DNS:leaf.example
+authorityKeyIdentifier=keyid:always
+freshestCRL=URI:http://crl.example/delta.crl
+[ca-nc]
+basicConstraints=critical,CA:TRUE
+keyUsage=critical,keyCertSign,cRLSign
+subjectKeyIdentifier=hash
+authorityKeyIdentifier=keyid:always
+nameConstraints=critical,permitted;DNS:other.example
+EOF
+mkdir -p "$top/inputs"
+cp "$cnf" "$top/inputs/crl.cnf"
+log "$top/inputs/crl.cnf" "extension sections for every certificate, written by the script"
+
+# cert NAME ALG:START ISSUER SECTION [subj=DN] [nb=TIME] [na=TIME] [serial=N]: a
+# certificate for the key ALG-START, signed by certificate ISSUER (- for
+# self-signed) with extensions from SECTION. Serial numbers are given.
+declare -A keyof algof
+cert() {
+  local name=$1 spec=$2 issuer=$3 section=$4; shift 4
+  local cnb=$nb cna=$na serial=1 subj=/CN=${name//+/-} kv
+  for kv; do
+    case $kv in
+      subj=*) subj=${kv#subj=} ;;
+      nb=*) cnb=${kv#nb=} ;;
+      na=*) cna=${kv#na=} ;;
+      serial=*) serial=${kv#serial=} ;;
+      *) echo "cert $name: unknown option $kv" >&2; exit 1 ;;
+    esac
+  done
+  local alg=${spec%:*}
+  key "$alg" "${spec#*:}"
+  local sk=$k f=$tmp/certs/$name.pem salg
+  if [ "$issuer" = - ]; then salg=$alg; else salg=${algof[$issuer]}; fi
+  signer "$salg"
+  local common=(-set_serial "$serial" -set_subject "$subj" -not_before "$cnb" -not_after "$cna" "${sig[@]}" -extfile "$cnf" -extensions "$section" -out "$f")
+  if [ "$issuer" = - ]; then
+    o x509 -new -key "$sk" "${common[@]}"
+  else
+    o x509 -new -force_pubkey "$sk" -CA "$tmp/certs/$issuer.pem" -CAkey "${keyof[$issuer]}" "${common[@]}"
+  fi
+  keyof[$name]=$sk
+  algof[$name]=$alg
+}
+
+# gencrl OUT ISSUER ENTRIES [LAST NEXT [EXTLINE...]]: OUT (PEM), from
+# `openssl ca -gencrl` with ISSUER's key. ENTRIES is a space-separated list
+# of SERIAL[:REASON[:TIME]] in hex, each revoked at 260301000000Z; REASON is
+# an `openssl ca -crl_reason` name, or hold:OID for certificateHold with a
+# hold instruction, and TIME a GeneralizedTime for keyCompromise or
+# CACompromise. LAST and NEXT default to $nb and $na; with EXTLINEs a v2 CRL
+# carries them as its crlExts section (an empty "-" gives an empty section),
+# except crlNumber=N, which goes in the crlnumber file `openssl ca` reads.
+declare -A crlnote
+gencrl() {
+  local outf=$1 issuer=$2 entries=$3 last=${4:-$nb} next=${5:-$na}
+  shift 3; shift $(($# < 2 ? $# : 2))
+  local db=$tmp/db e serial reason note="openssl ca -gencrl -cert <$issuer> -keyfile <$issuer's key> -crl_lastupdate $last -crl_nextupdate $next"
+  rm -rf "$db"; mkdir -p "$db"; : > "$db/index.txt"
+  for e in $entries; do
+    serial=${e%%:*}; reason=""
+    if [ $((${#serial} % 2)) -eq 1 ]; then serial=0$serial; fi
+    case $e in *:*) reason=${e#*:} ;; esac
+    case $reason in
+      hold:*) reason="holdInstruction,${reason#hold:}" ;;
+      keyCompromise:*) reason="keyTime,${reason#*:}" ;;
+      CACompromise:*) reason="CAkeyTime,${reason#*:}" ;;
+    esac
+    printf 'R\t360101000000Z\t260301000000Z%s\t%s\tunknown\t/CN=x%s\n' "${reason:+,$reason}" "$serial" "$serial" >> "$db/index.txt"
+  done
+  local l number=""
+  for l; do case $l in crlNumber=0x*) number=${l#crlNumber=0x} ;; crlNumber=*) number=$(printf '%02X' "${l#crlNumber=}") ;; esac; done
+  { printf '[ca]\ndefault_ca=d\n[d]\ndatabase=%s/index.txt\ndefault_md=default\n' "$db"
+    if [ -n "$number" ]; then printf '%s\n' "$number" > "$db/crlnumber"; printf 'crlnumber=%s/crlnumber\n' "$db"; fi
+    if [ $# -gt 0 ]; then printf '[crlext]\n'; for l; do case $l in - | crlNumber=*) ;; *) printf '%s\n' "$l" ;; esac; done; fi; } > "$db/ca.cnf"
+  local ext=()
+  if [ $# -gt 0 ]; then ext=(-crlexts crlext); note+=" -crlexts with: $*"; fi
+  signer "${algof[$issuer]}"
+  local a casig=()
+  for a in "${sig[@]}"; do case $a in -sha*) casig+=(-md "${a#-}") ;; *) casig+=("$a") ;; esac; done
+  o ca -config "$db/ca.cnf" -gencrl -cert "$tmp/certs/$issuer.pem" -keyfile "${keyof[$issuer]}" \
+    -crl_lastupdate "$last" -crl_nextupdate "$next" "${ext[@]}" "${casig[@]}" -out "$outf" 2> "$tmp/ca.err" || { cat "$tmp/ca.err" >&2; exit 1; }
+  crlnote[$outf]="$note; index entries: ${entries:-none}$(keynote "issuer key" "${keyof[$issuer]}")"
+}
+
+# craft OUT ISSUER SPEC: OUT (PEM), a CRL built as DER by craft.py from
+# SPEC and signed with ISSUER's Ed25519 key over its TBSCertList.
+craft() {
+  local outf=$1 issuer=$2 spec=$3
+  python3 -I "$tmp/craft.py" "$tmp/certs/$issuer.pem" "$tmp/craft.tbs" "$spec" > "$tmp/craft.hex"
+  xxd -r -p "$tmp/craft.hex" > "$tmp/craft.tbs.der"
+  o pkeyutl -sign -rawin -inkey "${keyof[$issuer]}" -in "$tmp/craft.tbs.der" -out "$tmp/craft.sig"
+  python3 -I "$tmp/craft.py" --assemble "$tmp/craft.tbs.der" "$tmp/craft.sig" "$spec" > "$tmp/craft.der"
+  o crl -inform DER -in "$tmp/craft.der" -out "$outf" || { echo "craft $outf: $spec" >&2; exit 1; }
+  crlnote[$outf]="DER from scripts/x509-crl-fixtures.sh's craft.py, spec $spec, signed with openssl pkeyutl -sign -rawin$(keynote "issuer key" "${keyof[$issuer]}"); PEM from openssl crl"
+}
+
+cat > "$tmp/craft.py" <<'EOF'
+"""Builds a TBSCertList, or with --assemble the CertificateList, from a spec:
+a dict with this, next (None to leave out), version (None for v1), entries
+[(serial, date, [(oid hex, critical, value hex)] or None)], empty_list, exts
+[(oid hex, critical, value hex)] or None, and badsig."""
+import ast
+import base64
+import sys
+
+
+def tlv(tag, body):
+    n = len(body)
+    if n < 128:
+        length = bytes([n])
+    else:
+        octets = n.to_bytes((n.bit_length() + 7) // 8, "big")
+        length = bytes([0x80 | len(octets)]) + octets
+    return bytes([tag]) + length + body
+
+
+def integer(value):
+    return tlv(2, value.to_bytes(max(1, (value.bit_length() + 8) // 8), "big", signed=True))
+
+
+def time(text):
+    return tlv(0x17 if len(text) == 13 else 0x18, text.encode())
+
+
+def ext(oid, critical, value):
+    return tlv(0x30, bytes.fromhex(oid) + (b"\x01\x01\xff" if critical else b"") + tlv(4, bytes.fromhex(value)))
+
+
+def elements(body):
+    i, out = 0, []
+    while i < len(body):
+        length, head = body[i + 1], 2
+        if length & 0x80:
+            count = length & 0x7F
+            length, head = int.from_bytes(body[i + 2:i + 2 + count], "big"), 2 + count
+        out.append(body[i:i + head + length])
+        i += head + length
+    return out
+
+
+def contents(element):
+    head = 2 + (element[1] & 0x7F if element[1] & 0x80 else 0)
+    return element[head:]
+
+
+ALG = bytes.fromhex("300506032b6570")
+if sys.argv[1] == "--assemble":
+    tbs = open(sys.argv[2], "rb").read()
+    sig = open(sys.argv[3], "rb").read()
+    spec = ast.literal_eval(sys.argv[4])
+    if spec.get("badsig"):
+        sig = sig[:-1] + bytes([sig[-1] ^ 1])
+    sys.stdout.buffer.write(tlv(0x30, tbs + ALG + tlv(3, b"\0" + sig)))
+    sys.exit(0)
+cert_pem, _, spec = sys.argv[1:4]
+spec = ast.literal_eval(spec)
+cert = open(cert_pem).read()
+body = base64.b64decode("".join(l for l in cert.splitlines() if not l.startswith("-----")))
+tbs = elements(contents(elements(contents(body))[0]))
+if tbs[0][0] == 0xA0:
+    tbs = tbs[1:]
+subject = tbs[4]
+out = b""
+if spec.get("version") is not None:
+    out += integer(spec["version"])
+out += ALG + subject + time(spec["this"])
+if spec.get("next"):
+    out += time(spec["next"])
+entries = spec.get("entries") or []
+if entries or spec.get("empty_list"):
+    listed = b""
+    for serial, date, extensions in entries:
+        entry = integer(serial) + time(date)
+        if extensions is not None:
+            entry += tlv(0x30, b"".join(ext(*e) for e in extensions))
+        listed += tlv(0x30, entry)
+    out += tlv(0x30, listed)
+if spec.get("exts") is not None:
+    out += tlv(0xA0, tlv(0x30, b"".join(ext(*e) for e in spec["exts"])))
+print(tlv(0x30, out).hex())
+EOF
+
+# --- Fixture CRLs for reading ---------------------------------------------------
+# keep FILE: move a CRL into x509-crl/, with a DER copy, and log both.
+keep() {
+  local src=$1 dst=$2
+  mkdir -p "$(dirname "$dst")"
+  cp "$src" "$dst"
+  log "$dst" "${crlnote[$src]}"
+  o crl -in "$dst" -outform DER -out "${dst%.pem}.der"
+  log "${dst%.pem}.der" "openssl crl -in $dst -outform DER"
+}
+
+families=(ML-DSA-44 ML-DSA-65 ML-DSA-87
+  SLH-DSA-SHA2-128s SLH-DSA-SHA2-128f SLH-DSA-SHA2-192s SLH-DSA-SHA2-192f SLH-DSA-SHA2-256s SLH-DSA-SHA2-256f
+  SLH-DSA-SHAKE-128s SLH-DSA-SHAKE-128f SLH-DSA-SHAKE-192s SLH-DSA-SHAKE-192f SLH-DSA-SHAKE-256s SLH-DSA-SHAKE-256f
+  ED25519 ED448 P-256 P-384 P-521 RSA RSA-PSS RSA+PSS)
+seed=0
+for f in "${families[@]}"; do
+  seed=$((seed + 8))
+  cert "fam-$f" "$f:$seed" - root
+  d=$top/crl/$f
+  mkdir -p "$d"
+  cp "$tmp/certs/fam-$f.pem" "$d/ca.pem"
+  log "$d/ca.pem" "openssl x509 -new -key <key> -set_subject /CN=fam-$f -set_serial 1 -not_before $nb -not_after $na -extfile <root section>$(keynote key "${keyof[fam-$f]}")"
+  gencrl "$tmp/v1.pem" "fam-$f" "10 2A"
+  keep "$tmp/v1.pem" "$d/v1.crl.pem"
+  gencrl "$tmp/v2.pem" "fam-$f" "10:keyCompromise 2A:superseded" "$nb" "$na" "crlNumber=7" "authorityKeyIdentifier=keyid:always"
+  keep "$tmp/v2.pem" "$d/v2.crl.pem"
+done
+
+# One Ed25519 CA, each extension on its own.
+cert x-ca ED25519:200 - root
+d=$top/crl/ext
+mkdir -p "$d"
+cp "$tmp/certs/x-ca.pem" "$d/ca.pem"
+log "$d/ca.pem" "openssl x509 -new -key <key> -set_subject /CN=x-ca -set_serial 1 -extfile <root section>$(keynote key "${keyof[x-ca]}")"
+n=0
+xcrl() {
+  local name=$1 entries=$2; shift 2
+  gencrl "$tmp/x.pem" x-ca "$entries" "$nb" "$na" "$@"
+  keep "$tmp/x.pem" "$d/$name.crl.pem"
+}
+xcrl v2-empty-section "" -
+xcrl crl-number "" "crlNumber=0x0102030405060708090a0b0c0d0e0f1011121314"
+xcrl akid-keyid "" "authorityKeyIdentifier=keyid:always"
+xcrl akid-issuer "" "authorityKeyIdentifier=keyid,issuer:always"
+xcrl idp-fullname "" "issuingDistributionPoint=critical,@idp" "[idp]" "fullname=URI:http://crl.example/a.crl"
+xcrl idp-relativename "" "issuingDistributionPoint=critical,@idp" "[idp]" "relativename=rdn" "[rdn]" "CN=part1"
+xcrl idp-onlyuser "" "issuingDistributionPoint=critical,@idp" "[idp]" "onlyuser=TRUE"
+xcrl idp-onlyca "" "issuingDistributionPoint=critical,@idp" "[idp]" "onlyCA=TRUE"
+xcrl idp-onlyaa "" "issuingDistributionPoint=critical,@idp" "[idp]" "onlyAA=TRUE"
+xcrl idp-reasons "" "issuingDistributionPoint=critical,@idp" "[idp]" "onlysomereasons=keyCompromise,CACompromise,AACompromise"
+xcrl idp-indirect "" "issuingDistributionPoint=critical,@idp" "[idp]" "indirectCRL=TRUE"
+xcrl freshest "" "freshestCRL=URI:http://crl.example/delta.crl"
+xcrl issuer-alt-name "" "issuerAltName=DNS:ca.example"
+xcrl reasons "1:unspecified 2:keyCompromise 3:CACompromise 4:affiliationChanged 5:superseded 6:cessationOfOperation 7:certificateHold 8:removeFromCRL" "crlNumber=1"
+xcrl hold "9:hold:holdInstructionCallIssuer" "crlNumber=2"
+xcrl compromise "A:keyCompromise:20260201000000Z B:CACompromise:20260115000000Z" "crlNumber=3"
+xcrl many "$(for i in $(seq 256 1279); do printf '%x ' "$i"; done)" "crlNumber=4"
+# `crl -gendelta` signs with an explicit digest, which EdDSA refuses, so
+# its delta comes from a P-256 CA; ECDSA here draws its nonce, so this pair
+# differs from run to run.
+cert x-ec P-256:220 - root
+g=$top/crl/gendelta
+mkdir -p "$g"
+cp "$tmp/certs/x-ec.pem" "$g/ca.pem"
+log "$g/ca.pem" "openssl x509 -new -key <key> -set_subject /CN=x-ec -set_serial 1 -extfile <root section>$(keynote key "${keyof[x-ec]}")"
+gencrl "$tmp/old.pem" x-ec "1 2" "$nb" "$na" "crlNumber=10"
+gencrl "$tmp/new.pem" x-ec "1 2 3:keyCompromise" 20260201000000Z "$na" "crlNumber=11"
+keep "$tmp/old.pem" "$g/base.crl.pem"
+o crl -gendelta "$tmp/new.pem" -in "$tmp/old.pem" -key "${keyof[x-ec]}" -sha256 -out "$g/delta.crl.pem"
+crlnote[$g/delta.crl.pem]="openssl crl -gendelta <the crlNumber 11 CRL adding entry 3> -in $g/base.crl.pem -key <x-ec's key> -sha256"
+log "$g/delta.crl.pem" "${crlnote[$g/delta.crl.pem]}"
+o crl -in "$g/delta.crl.pem" -outform DER -out "$g/delta.crl.der"
+log "$g/delta.crl.der" "openssl crl -in $g/delta.crl.pem -outform DER"
+o crl -in "$d/reasons.crl.pem" -badsig -out "$d/badsig.crl.pem"
+log "$d/badsig.crl.pem" "openssl crl -in $d/reasons.crl.pem -badsig"
+o crl -in "$d/badsig.crl.pem" -outform DER -out "$d/badsig.crl.der"
+log "$d/badsig.crl.der" "openssl crl -in $d/badsig.crl.pem -outform DER"
+for spec in \
+  "certificate-issuer|{'version':1,'this':'260101000000Z','next':'360101000000Z','entries':[(5,'260301000000Z',[('0603551d1d',True,'3011a40f300d310b300906035504030c027879')]),(6,'260301000000Z',None)],'exts':[('0603551d1c',True,'30038401ff')]}" \
+  "no-next-update|{'version':1,'this':'260101000000Z','next':None,'entries':[(5,'260301000000Z',None)],'exts':None}" \
+  "generalized-times|{'version':None,'this':'20260101000000Z','next':'20360101000000Z','entries':[(5,'20260301000000Z',None)],'exts':None}" \
+  "invalidity-date|{'version':1,'this':'260101000000Z','next':'360101000000Z','entries':[(5,'260301000000Z',[('0603551d18',False,'180f32303236303230313030303030305a')])],'exts':None}"; do
+  craft "$tmp/c.pem" x-ca "${spec#*|}"
+  keep "$tmp/c.pem" "$d/${spec%%|*}.crl.pem"
+done
+
+# --- Revocation cases ---------------------------------------------------------
+catcerts() {
+  local f=$1 n srcs=(); shift
+  for n; do srcs+=("$tmp/certs/$n.pem"); done
+  cat "${srcs[@]}" > "$f"
+  log "$f" "cat of the certificates ${*}"
+}
+
+# mkcase DIR "TRUSTED..." "UNTRUSTED..." LEAF [CRLNAME=FILE...]
+mkcase() {
+  local d=$top/revocation/$1 t=$2 u=$3 l=$4 c; shift 4
+  mkdir -p "$d"
+  # shellcheck disable=SC2086 # the lists are space-separated names
+  if [ -n "$t" ]; then catcerts "$d/trusted.pem" $t; fi
+  # shellcheck disable=SC2086
+  if [ -n "$u" ]; then catcerts "$d/untrusted.pem" $u; fi
+  catcerts "$d/leaf.pem" "$l"
+  for c; do
+    cp "${c#*=}" "$d/${c%%=*}.crl.pem"
+    log "$d/${c%%=*}.crl.pem" "${crlnote[${c#*=}]}"
+  done
+}
+
+# v DIR [ARG...]: run verify in revocation/DIR on leaf.pem, appending the
+# verdict.
+v() {
+  local dir=revocation/$1 d=$top/revocation/$1 args=() rc=0 verdict errs first; shift
+  if [ -d "$d/capath" ]; then args+=(-CApath capath -no-CAfile -no-CAstore); else args+=(-CAfile trusted.pem -no-CApath -no-CAstore); fi
+  if [ -f "$d/untrusted.pem" ]; then args+=(-untrusted untrusted.pem); fi
+  case " $* " in *" -attime "*) ;; *) args+=(-attime "$at") ;; esac
+  args+=("$@" leaf.pem)
+  (cd "$d" && "$oracle" verify "${args[@]}" </dev/null) > "$work/$tmp/out" 2> "$work/$tmp/err" || rc=$?
+  errs=$(cat "$tmp/err" "$tmp/out" | grep -E '^error [0-9]+ at [0-9]+ depth lookup: ' || true)
+  if [ "$rc" -eq 0 ] && grep -qx 'leaf.pem: OK' "$tmp/out"; then
+    verdict=OK
+  elif [ -n "$errs" ]; then
+    verdict=${errs%%$'\n'*}
+  else
+    first=$(grep -m1 . "$tmp/err" | sed -E 's/^[0-9A-F]{8,16}:/<tid>:/' | tr '\t' ' ' || true)
+    verdict="FAIL ${first:-(exit $rc, empty stderr)}"
+  fi
+  printf '%s\t%s\t%s\t%s\n' "$dir" "${args[*]}" "$verdict" "${errs//$'\n'/ | }" >> "$top/verdicts.tsv"
+}
+
+# Both modes, each CRL given with -CRLfile in order.
+both() {
+  local dir=$1; shift
+  v "$dir" -crl_check "$@"
+  v "$dir" -crl_check_all "$@"
+}
+crls() { local c; for c in "$@"; do printf -- '-CRLfile %s.crl.pem ' "$c"; done; }
+
+# The main Ed25519 chain: root, int (serial 2), leaf (serial 4).
+cert root ED25519:10 - root serial=1
+cert int ED25519:20 root ca serial=2
+cert leaf ED25519:30 int leaf serial=4
+cert leaf-exp ED25519:30 int leaf serial=4 na=20260301000000Z
+cert leaf-crit ED25519:30 int leaf-crit serial=4
+cert leaf-dp ED25519:30 int leaf-dp serial=4
+cert leaf-fresh ED25519:30 int leaf-fresh serial=4
+cert other ED25519:40 - root serial=1
+cert int-other-key ED25519:50 - ca-noku serial=9 subj=/CN=int
+cert int2 ED25519:60 root ca-nocrlsign serial=3
+cert leaf2 ED25519:30 int2 leaf serial=4
+cert int-noku ED25519:70 root ca-noku serial=3
+cert leaf3 ED25519:30 int-noku leaf serial=4
+cert int-nc ED25519:80 root ca-nc serial=5
+cert leaf-nc ED25519:30 int-nc leaf serial=4
+o x509 -in "$tmp/certs/leaf.pem" -outform DER -out "$tmp/leaf.der"
+python3 -I -c 'import sys; d=bytearray(open(sys.argv[1],"rb").read()); d[-1]^=1; open(sys.argv[2],"wb").write(d)' "$tmp/leaf.der" "$tmp/leafbad.der"
+o x509 -inform DER -in "$tmp/leafbad.der" -out "$tmp/certs/leaf-badsig.pem"
+keyof[leaf-badsig]=${keyof[leaf]}; algof[leaf-badsig]=ED25519
+
+gencrl "$tmp/int.pem" int ""
+gencrl "$tmp/int-rev.pem" int "4"
+gencrl "$tmp/int-rev-kc.pem" int "4:keyCompromise"
+gencrl "$tmp/int-hold.pem" int "4:certificateHold"
+gencrl "$tmp/int-remove.pem" int "4:removeFromCRL"
+gencrl "$tmp/int-other.pem" int "5 6"
+gencrl "$tmp/root.pem" root ""
+gencrl "$tmp/root-rev.pem" root "2"
+gencrl "$tmp/root-rev1.pem" root "1"
+gencrl "$tmp/int-exp.pem" int "" "$nb" 20260201000000Z
+gencrl "$tmp/int-exp-rev.pem" int "4" "$nb" 20260201000000Z
+gencrl "$tmp/int-nyv-rev.pem" int "4" 20270101000000Z "$na"
+gencrl "$tmp/int-nyv.pem" int "" 20270101000000Z "$na"
+gencrl "$tmp/int-at-this.pem" int "4" 20260601000000Z "$na"
+gencrl "$tmp/int-at-next.pem" int "4" "$nb" 20260601000000Z
+gencrl "$tmp/int-before-next.pem" int "4" "$nb" 20260531235959Z
+gencrl "$tmp/int-crit.pem" int "4" "$nb" "$na" "1.2.3.4=critical,DER:0500"
+gencrl "$tmp/int-crit0.pem" int "" "$nb" "$na" "1.2.3.4=critical,DER:0500"
+gencrl "$tmp/int-crit-exp.pem" int "4" "$nb" 20260201000000Z "1.2.3.4=critical,DER:0500"
+gencrl "$tmp/int-crit-nyv.pem" int "4" 20270101000000Z "$na" "1.2.3.4=critical,DER:0500"
+craft "$tmp/int-crit-number.pem" int "{'version':1,'this':'260101000000Z','next':'360101000000Z','entries':[],'exts':[('0603551d14',True,'020101')]}"
+gencrl "$tmp/int-crit-akid.pem" int "" "$nb" "$na" "authorityKeyIdentifier=critical,keyid:always"
+gencrl "$tmp/int-crit-fresh.pem" int "" "$nb" "$na" "freshestCRL=critical,URI:http://crl.example/d.crl"
+gencrl "$tmp/int-crit-idp.pem" int "4" "$nb" "$na" "issuingDistributionPoint=critical,@idp" "[idp]" "onlyuser=TRUE"
+gencrl "$tmp/int-idp-ca.pem" int "4" "$nb" "$na" "issuingDistributionPoint=critical,@idp" "[idp]" "onlyCA=TRUE"
+gencrl "$tmp/int-idp-ca-exp.pem" int "4" "$nb" 20260201000000Z "issuingDistributionPoint=critical,@idp" "[idp]" "onlyCA=TRUE"
+gencrl "$tmp/int-idp-ca-crit.pem" int "4" "$nb" "$na" "1.2.3.4=critical,DER:0500" "issuingDistributionPoint=critical,@idp" "[idp]" "onlyCA=TRUE"
+gencrl "$tmp/int-idp-aa.pem" int "" "$nb" "$na" "issuingDistributionPoint=critical,@idp" "[idp]" "onlyAA=TRUE"
+gencrl "$tmp/root-idp-user.pem" root "" "$nb" "$na" "issuingDistributionPoint=critical,@idp" "[idp]" "onlyuser=TRUE"
+gencrl "$tmp/root-idp-ca.pem" root "" "$nb" "$na" "issuingDistributionPoint=critical,@idp" "[idp]" "onlyCA=TRUE"
+gencrl "$tmp/int-idp-dp.pem" int "" "$nb" "$na" "issuingDistributionPoint=critical,@idp" "[idp]" "fullname=URI:http://crl.example/a.crl"
+gencrl "$tmp/int-idp-dp-other.pem" int "" "$nb" "$na" "issuingDistributionPoint=critical,@idp" "[idp]" "fullname=URI:http://crl.example/b.crl"
+gencrl "$tmp/int-idp-indirect.pem" int "" "$nb" "$na" "issuingDistributionPoint=critical,@idp" "[idp]" "indirectCRL=TRUE"
+gencrl "$tmp/int-some.pem" int "" "$nb" "$na" "issuingDistributionPoint=critical,@idp" "[idp]" "onlysomereasons=keyCompromise,CACompromise"
+gencrl "$tmp/int-some-rev.pem" int "4:keyCompromise" "$nb" "$na" "issuingDistributionPoint=critical,@idp" "[idp]" "onlysomereasons=keyCompromise,CACompromise"
+gencrl "$tmp/int-rest.pem" int "" "$nb" "$na" "issuingDistributionPoint=critical,@idp" "[idp]" "onlysomereasons=affiliationChanged,superseded,cessationOfOperation,certificateHold,privilegeWithdrawn,AACompromise"
+gencrl "$tmp/int-all-listed.pem" int "" "$nb" "$na" "issuingDistributionPoint=critical,@idp" "[idp]" "onlysomereasons=keyCompromise,CACompromise,affiliationChanged,superseded,cessationOfOperation,certificateHold,privilegeWithdrawn,AACompromise"
+gencrl "$tmp/int-newer-clean.pem" int "" 20260201000000Z "$na"
+gencrl "$tmp/other.pem" other "4"
+gencrl "$tmp/int-other-key.pem" int-other-key "4"
+gencrl "$tmp/int-other-key-akid.pem" int-other-key "4" "$nb" "$na" "authorityKeyIdentifier=keyid:always"
+gencrl "$tmp/int2.pem" int2 ""
+gencrl "$tmp/int2-rev.pem" int2 "4"
+gencrl "$tmp/int2-exp.pem" int2 "4" "$nb" 20260201000000Z
+gencrl "$tmp/int2-crit.pem" int2 "4" "$nb" "$na" "1.2.3.4=critical,DER:0500"
+gencrl "$tmp/int-noku.pem" int-noku "4"
+gencrl "$tmp/int-nc-rev.pem" int-nc "4"
+cp "$tmp/int-rev.pem" "$tmp/int-badsig-src.pem"
+o crl -in "$tmp/int-rev.pem" -badsig -out "$tmp/int-badsig.pem"
+crlnote[$tmp/int-badsig.pem]="openssl crl -badsig of: ${crlnote[$tmp/int-rev.pem]}"
+o crl -in "$tmp/int.pem" -badsig -out "$tmp/int-badsig0.pem"
+crlnote[$tmp/int-badsig0.pem]="openssl crl -badsig of: ${crlnote[$tmp/int.pem]}"
+o crl -in "$tmp/int-exp-rev.pem" -badsig -out "$tmp/int-exp-badsig.pem"
+crlnote[$tmp/int-exp-badsig.pem]="openssl crl -badsig of: ${crlnote[$tmp/int-exp-rev.pem]}"
+o crl -in "$tmp/int-crit.pem" -badsig -out "$tmp/int-crit-badsig.pem"
+crlnote[$tmp/int-crit-badsig.pem]="openssl crl -badsig of: ${crlnote[$tmp/int-crit.pem]}"
+o crl -in "$tmp/int-idp-ca.pem" -badsig -out "$tmp/int-idp-ca-badsig.pem"
+crlnote[$tmp/int-idp-ca-badsig.pem]="openssl crl -badsig of: ${crlnote[$tmp/int-idp-ca.pem]}"
+o crl -in "$tmp/int2-rev.pem" -badsig -out "$tmp/int2-badsig.pem"
+crlnote[$tmp/int2-badsig.pem]="openssl crl -badsig of: ${crlnote[$tmp/int2-rev.pem]}"
+craft "$tmp/int-entry-crit.pem" int "{'version':1,'this':'260101000000Z','next':'360101000000Z','entries':[(4,'260301000000Z',[('06032a0304',True,'0500')])],'exts':None}"
+craft "$tmp/int-entry-crit-other.pem" int "{'version':1,'this':'260101000000Z','next':'360101000000Z','entries':[(5,'260301000000Z',[('06032a0304',True,'0500')])],'exts':None}"
+craft "$tmp/int-entry-noncrit.pem" int "{'version':1,'this':'260101000000Z','next':'360101000000Z','entries':[(5,'260301000000Z',[('06032a0304',False,'0500')])],'exts':None}"
+craft "$tmp/int-entry-reason-crit.pem" int "{'version':1,'this':'260101000000Z','next':'360101000000Z','entries':[(5,'260301000000Z',[('0603551d15',True,'0a0101')])],'exts':None}"
+craft "$tmp/int-entry-issuer-crit.pem" int "{'version':1,'this':'260101000000Z','next':'360101000000Z','entries':[(5,'260301000000Z',[('0603551d1d',True,'3010a40e300c310a300806035504030c0178')])],'exts':[('0603551d1c',True,'30038401ff')]}"
+craft "$tmp/int-no-next.pem" int "{'version':1,'this':'260101000000Z','next':None,'entries':[(4,'260301000000Z',None)],'exts':None}"
+craft "$tmp/int-empty-list.pem" int "{'version':1,'this':'260101000000Z','next':'360101000000Z','entries':[],'empty_list':True,'exts':[('0603551d14',False,'020101')]}"
+craft "$tmp/int-reason-bad.pem" int "{'version':1,'this':'260101000000Z','next':'360101000000Z','entries':[(4,'260301000000Z',[('0603551d15',False,'0101ff')])],'exts':None}"
+craft "$tmp/int-future.pem" int "{'version':None,'this':'260101000000Z','next':'360101000000Z','entries':[(4,'270301000000Z',None)],'exts':None}"
+# Delta CRLs: N is cRLNumber, D the deltaCRLIndicator, F a freshestCRL.
+N=0603551d14; D=0603551d1b; F=0603551d2e
+FV=$(python3 -I -c '
+uri = b"http://crl.example/delta.crl"
+t = lambda tag, body: bytes([tag, len(body)]) + body
+print(t(0x30, t(0x30, t(0xA0, t(0xA0, t(0x86, uri))))).hex())')
+base() { craft "$tmp/$1.pem" int "{'version':1,'this':'$2','next':'$3','entries':[$4],'exts':[$5]}"; }
+base base1 260101000000Z 360101000000Z "" "('$N',False,'020101')"
+base base1f 260101000000Z 360101000000Z "" "('$N',False,'020101'),('$F',False,'$FV')"
+base base1f-rev 260101000000Z 360101000000Z "(4,'260301000000Z',None)" "('$N',False,'020101'),('$F',False,'$FV')"
+base base1f-exp 260101000000Z 260201000000Z "" "('$N',False,'020101'),('$F',False,'$FV')"
+base base1f-crit 260101000000Z 360101000000Z "" "('$N',False,'020101'),('$F',False,'$FV'),('06032a0304',True,'0500')"
+base base0f 260101000000Z 360101000000Z "" "('$F',False,'$FV')"
+base base3f 260101000000Z 360101000000Z "" "('$N',False,'020103'),('$F',False,'$FV')"
+base d2 260201000000Z 360101000000Z "(4,'260301000000Z',None)" "('$N',False,'020102'),('$D',True,'020101')"
+base d2-remove 260201000000Z 360101000000Z "(4,'260301000000Z',[('0603551d15',False,'0a0108')])" "('$N',False,'020102'),('$D',True,'020101')"
+base d2-base5 260201000000Z 360101000000Z "(4,'260301000000Z',None)" "('$N',False,'020106'),('$D',True,'020105')"
+base d2-exp 260201000000Z 260301000000Z "(4,'260301000000Z',None)" "('$N',False,'020102'),('$D',True,'020101')"
+base d2-exp0 260201000000Z 260301000000Z "" "('$N',False,'020102'),('$D',True,'020101')"
+base d2-nyv 270201000000Z 360101000000Z "(4,'260301000000Z',None)" "('$N',False,'020102'),('$D',True,'020101')"
+base d2-nonum 260201000000Z 360101000000Z "(4,'260301000000Z',None)" "('$D',True,'020101')"
+base d2-crit 260201000000Z 360101000000Z "(4,'260301000000Z',None)" "('$N',False,'020102'),('$D',True,'020101'),('06032a0304',True,'0500')"
+base d3 260301000000Z 360101000000Z "" "('$N',False,'020103'),('$D',True,'020101')"
+base d3-crit 260301000000Z 360101000000Z "" "('$N',False,'020103'),('$D',True,'020101'),('06032a0304',True,'0500')"
+o crl -in "$tmp/d2.pem" -badsig -out "$tmp/d2-badsig.pem"
+crlnote[$tmp/d2-badsig.pem]="openssl crl -badsig of: ${crlnote[$tmp/d2.pem]}"
+o crl -in "$tmp/base1f-rev.pem" -badsig -out "$tmp/base1f-badsig.pem"
+crlnote[$tmp/base1f-badsig.pem]="openssl crl -badsig of: ${crlnote[$tmp/base1f-rev.pem]}"
+
+# basic
+mkcase basic/good root int leaf int="$tmp/int.pem" root="$tmp/root.pem"
+both basic/good $(crls int root)
+mkcase basic/leaf-revoked root int leaf int="$tmp/int-rev.pem" root="$tmp/root.pem"
+both basic/leaf-revoked $(crls int root)
+mkcase basic/int-revoked root int leaf int="$tmp/int.pem" root="$tmp/root-rev.pem"
+both basic/int-revoked $(crls int root)
+mkcase basic/both-revoked root int leaf int="$tmp/int-rev.pem" root="$tmp/root-rev.pem"
+both basic/both-revoked $(crls int root)
+mkcase basic/no-crl root int leaf
+both basic/no-crl
+mkcase basic/no-root-crl root int leaf int="$tmp/int.pem"
+both basic/no-root-crl $(crls int)
+mkcase basic/root-revoked-itself root int leaf int="$tmp/int.pem" root="$tmp/root-rev1.pem"
+both basic/root-revoked-itself $(crls int root)
+mkcase basic/other-serials root int leaf int="$tmp/int-other.pem" root="$tmp/root.pem"
+both basic/other-serials $(crls int root)
+mkcase basic/hold root int leaf int="$tmp/int-hold.pem"
+v basic/hold -crl_check $(crls int)
+mkcase basic/remove-from-crl root int leaf int="$tmp/int-remove.pem"
+v basic/remove-from-crl -crl_check $(crls int)
+mkcase basic/key-compromise root int leaf int="$tmp/int-rev-kc.pem"
+v basic/key-compromise -crl_check $(crls int)
+mkcase basic/revoked-after-time root int leaf int="$tmp/int-future.pem"
+v basic/revoked-after-time -crl_check $(crls int)
+mkcase basic/v1-crl root int leaf int="$tmp/int-rev.pem"
+v basic/v1-crl -crl_check $(crls int)
+mkcase basic/no-next-update root int leaf int="$tmp/int-no-next.pem"
+v basic/no-next-update -crl_check $(crls int)
+mkcase basic/empty-list root int leaf int="$tmp/int-empty-list.pem"
+v basic/empty-list -crl_check $(crls int)
+mkcase basic/reason-undecodable root int leaf int="$tmp/int-reason-bad.pem"
+v basic/reason-undecodable -crl_check $(crls int)
+mkcase basic/root-target root "" root root="$tmp/root-rev1.pem"
+both basic/root-target $(crls root)
+# time
+mkcase time/expired root int leaf int="$tmp/int-exp.pem"
+v time/expired -crl_check $(crls int)
+mkcase time/expired-revoked root int leaf int="$tmp/int-exp-rev.pem"
+v time/expired-revoked -crl_check $(crls int)
+mkcase time/not-yet-valid root int leaf int="$tmp/int-nyv.pem"
+v time/not-yet-valid -crl_check $(crls int)
+mkcase time/not-yet-valid-revoked root int leaf int="$tmp/int-nyv-rev.pem"
+v time/not-yet-valid-revoked -crl_check $(crls int)
+mkcase time/expired-and-leaf-expired root int leaf-exp int="$tmp/int-exp.pem"
+v time/expired-and-leaf-expired -crl_check $(crls int)
+mkcase time/at-this-update root int leaf int="$tmp/int-at-this.pem"
+v time/at-this-update -crl_check $(crls int)
+v time/at-this-update -crl_check -attime 1780271999 $(crls int)
+mkcase time/at-next-update root int leaf int="$tmp/int-at-next.pem"
+v time/at-next-update -crl_check $(crls int)
+v time/at-next-update -crl_check -attime 1780272001 $(crls int)
+mkcase time/no-check-time root int leaf int="$tmp/int-exp-rev.pem"
+v time/no-check-time -crl_check -no_check_time $(crls int)
+mkcase time/no-check-time-leaf root int leaf-exp int="$tmp/int.pem"
+v time/no-check-time-leaf -crl_check -no_check_time $(crls int)
+# select: which of several CRLs is used
+mkcase select/expired-then-valid root int leaf a="$tmp/int-exp-rev.pem" b="$tmp/int.pem"
+v select/expired-then-valid -crl_check $(crls a b)
+v select/expired-then-valid -crl_check $(crls b a)
+mkcase select/critical-then-valid root int leaf a="$tmp/int-crit.pem" b="$tmp/int.pem"
+v select/critical-then-valid -crl_check $(crls a b)
+v select/critical-then-valid -crl_check $(crls b a)
+mkcase select/badsig-then-valid root int leaf a="$tmp/int-badsig0.pem" b="$tmp/int.pem"
+v select/badsig-then-valid -crl_check $(crls a b)
+v select/badsig-then-valid -crl_check $(crls b a)
+mkcase select/scope-then-valid root int leaf a="$tmp/int-idp-ca.pem" b="$tmp/int.pem"
+v select/scope-then-valid -crl_check $(crls a b)
+mkcase select/not-yet-valid-or-expired root int leaf a="$tmp/int-nyv-rev.pem" b="$tmp/int-exp.pem"
+v select/not-yet-valid-or-expired -crl_check $(crls a b)
+v select/not-yet-valid-or-expired -crl_check $(crls b a)
+mkcase select/critical-or-expired root int leaf a="$tmp/int-crit.pem" b="$tmp/int-exp.pem"
+v select/critical-or-expired -crl_check $(crls a b)
+mkcase select/scope-or-expired root int leaf a="$tmp/int-idp-ca.pem" b="$tmp/int-exp.pem"
+v select/scope-or-expired -crl_check $(crls a b)
+mkcase select/newer-wins root int leaf a="$tmp/int-rev.pem" b="$tmp/int-newer-clean.pem"
+v select/newer-wins -crl_check $(crls a b)
+v select/newer-wins -crl_check $(crls b a)
+mkcase select/same-time-first-wins root int leaf a="$tmp/int-rev.pem" b="$tmp/int.pem"
+v select/same-time-first-wins -crl_check $(crls a b)
+v select/same-time-first-wins -crl_check $(crls b a)
+# order: two failures in one check
+mkcase order/critical-expired root int leaf a="$tmp/int-crit-exp.pem"
+v order/critical-expired -crl_check $(crls a)
+mkcase order/scope-expired root int leaf a="$tmp/int-idp-ca-exp.pem"
+v order/scope-expired -crl_check $(crls a)
+mkcase order/critical-scope root int leaf a="$tmp/int-idp-ca-crit.pem"
+v order/critical-scope -crl_check $(crls a)
+mkcase order/critical-badsig root int leaf a="$tmp/int-crit-badsig.pem"
+v order/critical-badsig -crl_check $(crls a)
+mkcase order/scope-badsig root int leaf a="$tmp/int-idp-ca-badsig.pem"
+v order/scope-badsig -crl_check $(crls a)
+mkcase order/expired-badsig root int leaf a="$tmp/int-exp-badsig.pem"
+v order/expired-badsig -crl_check $(crls a)
+mkcase order/not-yet-valid-critical root int leaf a="$tmp/int-crit-nyv.pem"
+v order/not-yet-valid-critical -crl_check $(crls a)
+for c in exp crit badsig; do
+  mkcase "order/no-crl-sign-$c" root int2 leaf2 a="$tmp/int2-$c.pem"
+  v "order/no-crl-sign-$c" -crl_check $(crls a)
+done
+mkcase order/purpose-revoked root int leaf a="$tmp/int-rev.pem"
+v order/purpose-revoked -crl_check -purpose smimesign $(crls a)
+v order/purpose-revoked -crl_check -purpose smimesign -crl_check
+mkcase order/critical-cert-revoked root int leaf-crit a="$tmp/int-rev.pem"
+v order/critical-cert-revoked -crl_check $(crls a)
+mkcase order/hostname-revoked root int leaf a="$tmp/int-rev.pem"
+v order/hostname-revoked -crl_check -verify_hostname other.example $(crls a)
+mkcase order/expired-leaf-revoked root int leaf-exp a="$tmp/int-rev.pem"
+v order/expired-leaf-revoked -crl_check $(crls a)
+mkcase order/badsig-leaf-revoked root int leaf-badsig a="$tmp/int-rev.pem"
+v order/badsig-leaf-revoked -crl_check $(crls a)
+mkcase order/name-constraints-revoked root int-nc leaf-nc a="$tmp/int-nc-rev.pem"
+v order/name-constraints-revoked -crl_check $(crls a)
+mkcase order/expired-crl-purpose root int leaf a="$tmp/int-exp-rev.pem"
+v order/expired-crl-purpose -crl_check -purpose smimesign $(crls a)
+# issuer: whose CRL it is
+mkcase issuer/other-key-no-akid root int leaf a="$tmp/int-other-key.pem"
+v issuer/other-key-no-akid -crl_check $(crls a)
+mkcase issuer/other-key-akid root int leaf a="$tmp/int-other-key-akid.pem"
+v issuer/other-key-akid -crl_check $(crls a)
+mkcase issuer/unrelated root int leaf a="$tmp/other.pem"
+v issuer/unrelated -crl_check $(crls a)
+mkcase issuer/no-crl-sign root int2 leaf2 a="$tmp/int2.pem"
+both issuer/no-crl-sign $(crls a)
+mkcase issuer/no-key-usage root int-noku leaf3 a="$tmp/int-noku.pem"
+v issuer/no-key-usage -crl_check $(crls a)
+mkcase issuer/leaf-anchor-no-issuer leaf "" leaf a="$tmp/int-rev.pem"
+v issuer/leaf-anchor-no-issuer -crl_check -partial_chain $(crls a)
+mkcase issuer/leaf-anchor-issuer-untrusted leaf int leaf a="$tmp/int-rev.pem"
+v issuer/leaf-anchor-issuer-untrusted -crl_check -partial_chain $(crls a)
+mkcase issuer/leaf-anchor-issuer-clean leaf int leaf a="$tmp/int.pem"
+v issuer/leaf-anchor-issuer-clean -crl_check -partial_chain $(crls a)
+mkcase issuer/int-anchor int "" leaf a="$tmp/int.pem" b="$tmp/root-rev.pem"
+both issuer/int-anchor -partial_chain $(crls a b)
+# crit: critical extensions
+for c in crit0 crit-number crit-akid crit-fresh crit-idp entry-crit entry-crit-other entry-noncrit entry-reason-crit entry-issuer-crit; do
+  mkcase "crit/$c" root int leaf a="$tmp/int-$c.pem"
+  v "crit/$c" -crl_check $(crls a)
+done
+v crit/entry-issuer-crit -crl_check -extended_crl $(crls a)
+mkcase crit/ignore-critical root int leaf a="$tmp/int-crit.pem"
+v crit/ignore-critical -crl_check -ignore_critical $(crls a)
+v crit/ignore-critical -crl_check $(crls a)
+# scope: the issuing distribution point
+mkcase scope/only-ca-on-leaf root int leaf a="$tmp/int-idp-ca.pem"
+v scope/only-ca-on-leaf -crl_check $(crls a)
+mkcase scope/only-attribute root int leaf a="$tmp/int-idp-aa.pem"
+v scope/only-attribute -crl_check $(crls a)
+mkcase scope/only-user-on-ca root int leaf int="$tmp/int.pem" root="$tmp/root-idp-user.pem"
+v scope/only-user-on-ca -crl_check_all $(crls int root)
+mkcase scope/only-ca-on-ca root int leaf int="$tmp/int.pem" root="$tmp/root-idp-ca.pem"
+v scope/only-ca-on-ca -crl_check_all $(crls int root)
+mkcase scope/dp-match root int leaf-dp a="$tmp/int-idp-dp.pem"
+v scope/dp-match -crl_check $(crls a)
+mkcase scope/dp-mismatch root int leaf-dp a="$tmp/int-idp-dp-other.pem"
+v scope/dp-mismatch -crl_check $(crls a)
+mkcase scope/dp-but-certificate-has-none root int leaf a="$tmp/int-idp-dp.pem"
+v scope/dp-but-certificate-has-none -crl_check $(crls a)
+mkcase scope/indirect root int leaf a="$tmp/int-idp-indirect.pem"
+v scope/indirect -crl_check $(crls a)
+v scope/indirect -crl_check -extended_crl $(crls a)
+# reasons: onlySomeReasons
+mkcase reasons/some root int leaf a="$tmp/int-some.pem"
+v reasons/some -crl_check $(crls a)
+v reasons/some -crl_check -extended_crl $(crls a)
+mkcase reasons/some-and-rest root int leaf a="$tmp/int-some.pem" b="$tmp/int-rest.pem"
+v reasons/some-and-rest -crl_check $(crls a b)
+v reasons/some-and-rest -crl_check -extended_crl $(crls a b)
+mkcase reasons/all-listed root int leaf a="$tmp/int-all-listed.pem"
+v reasons/all-listed -crl_check $(crls a)
+v reasons/all-listed -crl_check -extended_crl $(crls a)
+mkcase reasons/some-revoked root int leaf a="$tmp/int-some-rev.pem"
+v reasons/some-revoked -crl_check -extended_crl $(crls a)
+mkcase reasons/some-and-full root int leaf a="$tmp/int-some.pem" b="$tmp/int-rev.pem"
+v reasons/some-and-full -crl_check -extended_crl $(crls a b)
+# delta: -use_deltas
+dcase() { local name=$1 leaf=$2; shift 2; mkcase "delta/$name" root int "$leaf" "$@"; }
+dcase base-and-delta leaf a="$tmp/base1f.pem" b="$tmp/d2.pem"
+v delta/base-and-delta -crl_check $(crls a b)
+v delta/base-and-delta -crl_check -use_deltas $(crls a b)
+dcase no-freshest leaf a="$tmp/base1.pem" b="$tmp/d2.pem"
+v delta/no-freshest -crl_check -use_deltas $(crls a b)
+dcase certificate-freshest leaf-fresh a="$tmp/base1.pem" b="$tmp/d2.pem"
+v delta/certificate-freshest -crl_check -use_deltas $(crls a b)
+dcase remove leaf a="$tmp/base1f-rev.pem" b="$tmp/d2-remove.pem"
+v delta/remove -crl_check -use_deltas $(crls a b)
+v delta/remove -crl_check $(crls a b)
+dcase base-too-old leaf a="$tmp/base1f.pem" b="$tmp/d2-base5.pem"
+v delta/base-too-old -crl_check -use_deltas $(crls a b)
+dcase base-too-new leaf a="$tmp/base3f.pem" b="$tmp/d2.pem"
+v delta/base-too-new -crl_check -use_deltas $(crls a b)
+dcase delta-expired leaf a="$tmp/base1f.pem" b="$tmp/d2-exp.pem"
+v delta/delta-expired -crl_check -use_deltas $(crls a b)
+dcase delta-not-yet-valid leaf a="$tmp/base1f.pem" b="$tmp/d2-nyv.pem"
+v delta/delta-not-yet-valid -crl_check -use_deltas $(crls a b)
+dcase base-expired leaf a="$tmp/base1f-exp.pem" b="$tmp/d2.pem"
+v delta/base-expired -crl_check -use_deltas $(crls a b)
+dcase both-expired leaf a="$tmp/base1f-exp.pem" b="$tmp/d2-exp.pem"
+v delta/both-expired -crl_check -use_deltas $(crls a b)
+dcase both-stale-empty leaf a="$tmp/base1f-exp.pem" b="$tmp/d2-exp0.pem"
+v delta/both-stale-empty -crl_check -use_deltas $(crls a b)
+dcase expired-and-not-yet-valid leaf a="$tmp/base1f-exp.pem" b="$tmp/d2-nyv.pem"
+v delta/expired-and-not-yet-valid -crl_check -use_deltas $(crls a b)
+dcase delta-no-number leaf a="$tmp/base1f.pem" b="$tmp/d2-nonum.pem"
+v delta/delta-no-number -crl_check -use_deltas $(crls a b)
+dcase base-no-number leaf a="$tmp/base0f.pem" b="$tmp/d2.pem"
+v delta/base-no-number -crl_check -use_deltas $(crls a b)
+dcase delta-badsig leaf a="$tmp/base1f.pem" b="$tmp/d2-badsig.pem"
+v delta/delta-badsig -crl_check -use_deltas $(crls a b)
+dcase base-badsig leaf a="$tmp/base1f-badsig.pem" b="$tmp/d2-crit.pem"
+v delta/base-badsig -crl_check -use_deltas $(crls a b)
+dcase delta-critical leaf a="$tmp/base1f.pem" b="$tmp/d2-crit.pem"
+v delta/delta-critical -crl_check -use_deltas $(crls a b)
+dcase base-critical-delta-revokes leaf a="$tmp/base1f-crit.pem" b="$tmp/d2.pem"
+v delta/base-critical-delta-revokes -crl_check -use_deltas $(crls a b)
+dcase base-critical-delta-empty leaf a="$tmp/base1f-crit.pem" b="$tmp/d3.pem"
+v delta/base-critical-delta-empty -crl_check -use_deltas $(crls a b)
+dcase base-revokes-delta-critical leaf a="$tmp/base1f-rev.pem" b="$tmp/d3-crit.pem"
+v delta/base-revokes-delta-critical -crl_check -use_deltas $(crls a b)
+dcase delta-alone leaf b="$tmp/d2.pem"
+v delta/delta-alone -crl_check -use_deltas $(crls b)
+dcase delta-alone-freshest leaf-fresh b="$tmp/d2.pem"
+v delta/delta-alone-freshest -crl_check -use_deltas $(crls b)
+dcase two-deltas leaf a="$tmp/base1f.pem" b="$tmp/d2.pem" c="$tmp/d3.pem"
+v delta/two-deltas -crl_check -use_deltas $(crls a b c)
+v delta/two-deltas -crl_check -use_deltas $(crls a c b)
+dcase base-revokes-empty-delta leaf a="$tmp/base1f-rev.pem" c="$tmp/d3.pem"
+v delta/base-revokes-empty-delta -crl_check -use_deltas $(crls a c)
+# sources: -CAfile and -CApath CRLs
+mkcase sources/cafile-crl root int leaf
+cat "$tmp/int-rev.pem" >> "$top/revocation/sources/cafile-crl/trusted.pem"
+v sources/cafile-crl -crl_check
+mkcase sources/crlfile-before-cafile root int leaf a="$tmp/int.pem"
+cat "$tmp/int-rev.pem" >> "$top/revocation/sources/crlfile-before-cafile/trusted.pem"
+v sources/crlfile-before-cafile -crl_check $(crls a)
+mkcase sources/cafile-before-crlfile root int leaf a="$tmp/int-rev.pem"
+cat "$tmp/int.pem" >> "$top/revocation/sources/cafile-before-crlfile/trusted.pem"
+v sources/cafile-before-crlfile -crl_check $(crls a)
+for c in capath capath-two; do
+  mkcase "sources/$c" "" int leaf
+  d=$top/revocation/sources/$c
+  mkdir -p "$d/capath"
+  cp "$tmp/certs/root.pem" "$d/capath/root.pem"
+  if [ "$c" = capath ]; then cp "$tmp/int-rev.pem" "$d/capath/a.crl"; else cp "$tmp/int.pem" "$d/capath/a.crl"; cp "$tmp/int-rev.pem" "$d/capath/b.crl"; fi
+  o rehash "$d/capath" 2> /dev/null
+  for f in "$d/capath"/*; do
+    if [ -L "$f" ]; then cp --remove-destination "$(readlink -f "$f")" "$f"; fi
+    log "$f" "openssl rehash of the folder (links copied as files)"
+  done
+  v "sources/$c" -crl_check
+done
+# family: a revoked leaf under every signing family's CRL
+fseed=300
+for f in ML-DSA-44 ML-DSA-65 ML-DSA-87 SLH-DSA-SHA2-128f SLH-DSA-SHAKE-128f ED25519 ED448 P-256 P-384 P-521 RSA RSA-PSS RSA+PSS; do
+  fseed=$((fseed + 4))
+  cert "f-$f-root" "$f:$fseed" - root serial=1
+  cert "f-$f-int" "$f:$((fseed + 1))" "f-$f-root" ca serial=2
+  cert "f-$f-leaf" ED25519:30 "f-$f-int" leaf serial=4
+  gencrl "$tmp/f-int.pem" "f-$f-int" "4" "$nb" "$na" "crlNumber=1" "authorityKeyIdentifier=keyid:always"
+  gencrl "$tmp/f-root.pem" "f-$f-root" "" "$nb" "$na" "crlNumber=1" "authorityKeyIdentifier=keyid:always"
+  mkcase "family/$f" "f-$f-root" "f-$f-int" "f-$f-leaf" int="$tmp/f-int.pem" root="$tmp/f-root.pem"
+  both "family/$f" $(crls int root)
+done
+
+log "$top/verdicts.tsv" "openssl verify ARGS in each revocation/ case folder, one line per run: the case folder, ARGS (the target last), the verdict (OK, the first 'error N at D depth lookup: TEXT' line, or FAIL and the first stderr line with OpenSSL's thread id replaced by <tid>), and every such error line joined by ' | '"
+
+# Swap the new files in for the last run's, then the manifest lines.
+if [ -d "$out/$top" ]; then rm -r -- "${out:?}/$top"; fi
+mv "$top" "$out/$top"
+{ grep -v "^$top/" "$out/MANIFEST.tsv" || true; grep "^$top/" manifest.tsv; } > merged.tsv
+mv merged.tsv "$out/MANIFEST.tsv"
+echo "wrote $(grep -c "^$top/" manifest.tsv) x509-crl files and $(wc -l < "$out/$top/verdicts.tsv") verdicts to $out/$top"

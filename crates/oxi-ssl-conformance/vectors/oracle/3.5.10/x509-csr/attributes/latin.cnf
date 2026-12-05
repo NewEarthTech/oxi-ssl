@@ -1,0 +1,8 @@
+[req]
+distinguished_name=dn
+attributes=attrs
+prompt=no
+[dn]
+CN=attr
+[attrs]
+challengePassword=café au lait

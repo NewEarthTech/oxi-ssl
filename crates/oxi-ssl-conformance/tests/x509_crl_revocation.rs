@@ -1,0 +1,326 @@
+//! Revocation checking (RFC 5280 section 6.3) against the verdicts both
+//! `openssl verify` oracles recorded on `scripts/x509-crl-fixtures.sh`'s
+//! cases (`oracle/<version>/x509-crl/revocation/`), and on the
+//! `-crl_check` runs of the path-validation fixtures.
+//!
+//! Each run's options are mapped onto [`VerifyOptions`], its `-CRLfile`
+//! CRLs added to the store before `-CAfile` and `-CApath` are read (the
+//! order `openssl verify` ranks them in), and [`verify_report`] under
+//! [`Continuation::Verify`] gives every error `openssl verify` prints, in
+//! order. The whole sequence of `(error, depth)` must match each oracle's,
+//! and every error text 4.1.1's, but for the runs `DIFFERENCES` lists with
+//! the rule behind oxi-ssl's answer.
+
+#![forbid(unsafe_code)]
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use oxi_ssl::x509::{
+    Certificate, Continuation, CrlCheck, Purpose, ReferenceIdentity, TrustStore, VerifyEvent,
+    VerifyOptions, date_time_from_unix, verify, verify_report,
+};
+use oxi_ssl_conformance::kat::vectors_dir;
+
+const VERSIONS: [&str; 2] = ["4.1.1", "3.5.10"];
+
+/// Runs where an oracle differs from oxi-ssl: the version (or `*`), the
+/// case, a word of the arguments, and the rule.
+const DIFFERENCES: &[(&str, &str, &str, &str)] = &[
+    (
+        "3.5.10",
+        "revocation/time/no-check-time",
+        "-no_check_time",
+        "openssl-verification-options(1): -no_check_time suppresses the validity checks of certificates and CRLs, as 4.1.1 does; 3.5.10 still reports the expired CRL (12)",
+    ),
+    (
+        "3.5.10",
+        "revocation/issuer/int-anchor",
+        "-crl_check_all",
+        "4.1.1 checks no trust anchor's revocation, as RFC 5280 section 6.1 starts below the anchor; 3.5.10 checks an anchor that is not self-signed and, with the root's CRL, fails its signature with the anchor's own key (8)",
+    ),
+    (
+        "3.5.10",
+        "revocation/issuer/leaf-anchor-no-issuer",
+        "-partial_chain",
+        "with no certificate to check the CRL's signature, the CRL cannot be used (3), as 4.1.1 says; 3.5.10 takes the target itself for the CRL's issuer and finds its keyUsage without cRLSign (35)",
+    ),
+    (
+        "3.5.10",
+        "revocation/time/at-next-update",
+        "-attime 1780272000 ",
+        "RFC 5280 section 5.1.2.5: nextUpdate is the date by which the next CRL will be issued, so a CRL is current through that second, as 4.1.1 and the certificate's notAfter rule have it; 3.5.10 calls it expired at that second",
+    ),
+    (
+        "3.5.10",
+        "revocation/time/no-check-time-leaf",
+        "-no_check_time",
+        "openssl-verification-options(1): -no_check_time suppresses the certificates' validity checks too, as 4.1.1 does; 3.5.10 reports the expired leaf (10)",
+    ),
+];
+
+/// One error line: the number, the depth and the text.
+type ErrorLine = (u32, u32, String);
+
+#[derive(Debug)]
+struct Run {
+    case: String,
+    args: Vec<String>,
+    /// Every `(error, depth, text)` line, in order; empty for OK.
+    errors: Vec<ErrorLine>,
+    ok: bool,
+}
+
+fn errors(field: &str) -> Vec<ErrorLine> {
+    field
+        .split(" | ")
+        .filter(|line| !line.is_empty())
+        .map(|line| {
+            let rest = line
+                .strip_prefix("error ")
+                .unwrap_or_else(|| panic!("{line}"));
+            let (code, rest) = rest.split_once(" at ").unwrap_or_else(|| panic!("{line}"));
+            let (depth, text) = rest
+                .split_once(" depth lookup: ")
+                .unwrap_or_else(|| panic!("{line}"));
+            (
+                code.parse().expect("code"),
+                depth.parse().expect("depth"),
+                text.trim_end().to_string(),
+            )
+        })
+        .collect()
+}
+
+fn load(path: &Path, prefix: &str, keep: impl Fn(&[String]) -> bool) -> Vec<Run> {
+    let text = fs::read_to_string(path).unwrap_or_else(|err| panic!("{}: {err}", path.display()));
+    text.lines()
+        .filter_map(|line| {
+            let fields: Vec<&str> = line.split('\t').collect();
+            assert!(fields.len() >= 3, "{line}");
+            let args: Vec<String> = fields[1].split(' ').map(str::to_string).collect();
+            keep(&args).then(|| Run {
+                case: format!("{prefix}{}", fields[0]),
+                args,
+                errors: errors(fields.get(3).copied().unwrap_or_default()),
+                ok: fields[2] == "OK",
+            })
+        })
+        .collect()
+}
+
+fn runs(version: &str) -> Vec<Run> {
+    let root = vectors_dir().join("oracle").join(version);
+    let mut runs = load(&root.join("x509-crl/verdicts.tsv"), "", |_| true);
+    runs.extend(load(
+        &root.join("x509-path/verdicts.tsv"),
+        "x509-path/",
+        |args| {
+            args.iter()
+                .any(|arg| arg == "-crl_check" || arg == "-crl_check_all")
+                && !args.iter().any(|arg| arg == "-x509_strict")
+        },
+    ));
+    runs
+}
+
+fn case_dir(version: &str, case: &str) -> PathBuf {
+    let root = vectors_dir().join("oracle").join(version);
+    match case.strip_prefix("x509-path/") {
+        Some(case) => root.join("x509-path").join(case),
+        None => root.join("x509-crl").join(case),
+    }
+}
+
+fn certificates(path: &Path) -> Vec<Certificate> {
+    let bytes = fs::read(path).unwrap_or_else(|err| panic!("{}: {err}", path.display()));
+    Certificate::from_pem_all(&bytes).unwrap_or_else(|err| panic!("{}: {err}", path.display()))
+}
+
+/// oxi-ssl's errors on one run, in the case folder `dir`, under
+/// `continuation`, and whether `verify` accepts.
+fn oxi(dir: &Path, args: &[String], continuation: Continuation) -> (Vec<ErrorLine>, bool) {
+    let mut store = TrustStore::new();
+    let mut intermediates = Vec::new();
+    let mut options = VerifyOptions::new(date_time_from_unix(0).expect("epoch"));
+    let mut target = None;
+    let mut stores = Vec::new();
+    let mut iter = args.iter();
+    while let Some(arg) = iter.next() {
+        let mut value = || iter.next().cloned().unwrap_or_default();
+        match arg.as_str() {
+            "-CAfile" | "-CApath" => stores.push((arg.clone(), value())),
+            "-CRLfile" => {
+                let path = dir.join(value());
+                let bytes = fs::read(&path).expect("CRL file");
+                store
+                    .add_crl_file_contents(&bytes)
+                    .unwrap_or_else(|err| panic!("{}: {err}", path.display()));
+            }
+            "-untrusted" => intermediates.extend(certificates(&dir.join(value()))),
+            "-attime" => {
+                options.time = date_time_from_unix(value().parse().expect("time")).expect("time");
+            }
+            "-purpose" => options.purpose = Some(Purpose::from_name(&value()).expect("purpose")),
+            "-partial_chain" => options.partial_chain = true,
+            "-verify_hostname" => options
+                .identities
+                .push(ReferenceIdentity::dns(&value()).expect("host")),
+            "-crl_check" => {
+                if options.crl_check == CrlCheck::Off {
+                    options.crl_check = CrlCheck::Target;
+                }
+            }
+            "-crl_check_all" => options.crl_check = CrlCheck::All,
+            "-use_deltas" => options.use_deltas = true,
+            "-extended_crl" => options.extended_crl = true,
+            "-no_check_time" => options.no_check_time = true,
+            "-ignore_critical" => options.ignore_critical = true,
+            "-explicit_policy" => options.explicit_policy = true,
+            "-policy_check" | "-no-CApath" | "-no-CAstore" | "-no-CAfile" => {}
+            file if !file.starts_with('-') => target = Some(dir.join(file)),
+            other => panic!("option {other} has no mapping"),
+        }
+    }
+    for (option, value) in stores {
+        if option == "-CAfile" {
+            store.add_ca_file(dir.join(&value)).expect("CA file");
+        } else {
+            store.add_ca_path(dir.join(&value)).expect("CA path");
+        }
+    }
+    let target = certificates(&target.expect("target")).remove(0);
+    let report = verify_report(&target, &intermediates, &store, &options, continuation);
+    let errors = report
+        .events()
+        .iter()
+        .filter_map(|event| match event {
+            VerifyEvent::Failed(error) => Some((
+                error.code(),
+                u32::try_from(error.depth()).expect("depth"),
+                error.text().to_string(),
+            )),
+            VerifyEvent::Passed(_) => None,
+        })
+        .collect();
+    let ok = verify(&target, &intermediates, &store, &options).is_ok();
+    (errors, ok)
+}
+
+fn show(errors: &[ErrorLine]) -> String {
+    if errors.is_empty() {
+        return "OK".into();
+    }
+    errors
+        .iter()
+        .map(|(code, depth, _)| format!("{code}@{depth}"))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+#[test]
+fn revocation_agrees_with_both_oracles() {
+    let mut by_version = BTreeMap::new();
+    for version in VERSIONS {
+        by_version.insert(version, runs(version));
+    }
+    let reference = &by_version["4.1.1"];
+    let ours: Vec<(Vec<ErrorLine>, bool)> = reference
+        .iter()
+        .map(|run| {
+            oxi(
+                &case_dir("4.1.1", &run.case),
+                &run.args,
+                Continuation::Verify,
+            )
+        })
+        .collect();
+    println!("case\targuments\t4.1.1\t3.5.10\toxi-ssl");
+    let older = &by_version["3.5.10"];
+    for ((run, old), (errors, _)) in reference.iter().zip(older).zip(&ours) {
+        println!(
+            "{}\t{}\t{}\t{}\t{}",
+            run.case,
+            run.args.join(" "),
+            show(&run.errors),
+            show(&old.errors),
+            show(errors)
+        );
+    }
+    let mut unexplained = Vec::new();
+    let mut texts = Vec::new();
+    let mut used = vec![false; DIFFERENCES.len()];
+    for version in VERSIONS {
+        let runs = &by_version[version];
+        assert_eq!(runs.len(), reference.len(), "{version}: the same runs");
+        let (mut agree, mut differ) = (0, 0);
+        for (run, (errors, ok)) in runs.iter().zip(&ours) {
+            let same = errors.len() == run.errors.len()
+                && errors
+                    .iter()
+                    .zip(&run.errors)
+                    .all(|(a, b)| a.0 == b.0 && a.1 == b.1)
+                && *ok == run.ok;
+            if same {
+                agree += 1;
+                if version == "4.1.1" {
+                    texts.extend(
+                        errors
+                            .iter()
+                            .zip(&run.errors)
+                            .filter(|(a, b)| a.2 != b.2)
+                            .map(|(a, b)| format!("{}: {} / {}", run.case, a.2, b.2)),
+                    );
+                }
+                continue;
+            }
+            differ += 1;
+            let args = run.args.join(" ");
+            match DIFFERENCES.iter().position(|(v, case, word, _)| {
+                (*v == version || *v == "*") && *case == run.case && args.contains(word)
+            }) {
+                Some(index) => used[index] = true,
+                None => unexplained.push(format!(
+                    "{version}\t{}\t{args}\toracle {}\toxi-ssl {}",
+                    run.case,
+                    show(&run.errors),
+                    show(errors)
+                )),
+            }
+        }
+        eprintln!(
+            "{version}: {} runs, {agree} agree, {differ} differ",
+            agree + differ
+        );
+    }
+    for line in &unexplained {
+        eprintln!("unexplained: {line}");
+    }
+    let stale: Vec<_> = DIFFERENCES
+        .iter()
+        .zip(&used)
+        .filter(|(_, used)| !**used)
+        .map(|(entry, _)| entry.1)
+        .collect();
+    assert_eq!(texts, Vec::<String>::new(), "error texts");
+    assert!(unexplained.is_empty(), "{} unexplained", unexplained.len());
+    assert!(
+        stale.is_empty(),
+        "differences that no longer occur: {stale:?}"
+    );
+}
+
+/// `verify` stops at the first failure, so its error is the first one the
+/// report gives under [`Continuation::Stop`] and every continuation.
+#[test]
+fn verify_is_the_first_reported_failure() {
+    for run in runs("4.1.1") {
+        let dir = case_dir("4.1.1", &run.case);
+        let (stop, ok) = oxi(&dir, &run.args, Continuation::Stop);
+        let (all, _) = oxi(&dir, &run.args, Continuation::Always);
+        assert!(stop.len() <= 1, "{}: {stop:?}", run.case);
+        assert_eq!(stop.first(), all.first(), "{}", run.case);
+        assert_eq!(ok, stop.is_empty(), "{}", run.case);
+    }
+}
