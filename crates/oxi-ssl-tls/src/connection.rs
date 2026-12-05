@@ -219,6 +219,22 @@ impl Role {
             Self::Server(config) => config.key_log(),
         }
     }
+
+    /// The key log label of a later generation of this side's traffic
+    /// secret (`written`) or of the peer's, as OpenSSL writes it.
+    fn update_label(&self, written: bool) -> &'static str {
+        if matches!(self, Self::Client(_)) == written {
+            "CLIENT_TRAFFIC_SECRET_N"
+        } else {
+            "SERVER_TRAFFIC_SECRET_N"
+        }
+    }
+
+    fn log(&self, session: &Session, label: &str, secret: &[u8]) {
+        if let Some(key_log) = self.key_log() {
+            key_log.log(label, &session.client_random, secret);
+        }
+    }
 }
 
 /// One TLS 1.3 connection, client or server, with no I/O of its own.
@@ -607,6 +623,8 @@ impl Connection {
                 if let Some(request) = request {
                     self.reassembler.check_boundary()?;
                     traffic.read.update()?;
+                    let label = self.role.update_label(false);
+                    self.role.log(&self.session, label, traffic.read.as_bytes());
                     self.reader
                         .set_opener(Opener::new(&traffic.read.traffic_keys()?));
                     self.awaiting_key_update = false;
@@ -657,6 +675,9 @@ impl Connection {
         self.writer.handshake(&encode_key_update(request)?);
         self.writer.flush()?;
         traffic.write.update()?;
+        let label = self.role.update_label(true);
+        self.role
+            .log(&self.session, label, traffic.write.as_bytes());
         self.writer.set_keys(&traffic.write)?;
         self.write_epoch += 1;
         Ok(())
