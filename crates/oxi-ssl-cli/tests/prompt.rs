@@ -417,6 +417,31 @@ fn sigkill_brings_the_settings_back() {
     killed_at_the_prompt("kill", "KILL", false);
 }
 
+/// With its guard killed, the command puts the settings back itself.
+#[test]
+fn the_settings_come_back_without_the_guard() {
+    let dir = folder("no-guard");
+    let mut session = Session::start(&dir, &["pkey", "-in", "ED25519.enc.pem"], true, None);
+    let before = Settings::of(&session.terminal);
+    session.wait_for_prompt("Enter pass phrase for ED25519.enc.pem:");
+    let pid = session.child.id();
+    let children = fs::read_to_string(format!("/proc/{pid}/task/{pid}/children"))
+        .unwrap_or_else(|err| panic!("children of {pid}: {err}"));
+    let guard = children
+        .split_whitespace()
+        .next()
+        .unwrap_or_else(|| panic!("no guard"));
+    let status = Command::new("kill")
+        .args(["-s", "KILL", guard])
+        .status()
+        .unwrap_or_else(|err| panic!("kill: {err}"));
+    assert!(status.success(), "kill -s KILL {guard}: {status}");
+    session.type_keys(b"secret\n");
+    let (code, screen, after) = session.finish();
+    assert_eq!(code, Some(0), "{screen}");
+    assert_eq!(after, before);
+}
+
 /// End of input at the prompt fails the command and brings the settings
 /// back.
 #[test]

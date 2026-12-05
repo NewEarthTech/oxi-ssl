@@ -790,4 +790,62 @@ mod tests {
         assert_eq!(x931_block(Algorithm::Sha224, &[0; 28], 64), None);
         assert_eq!(x931_block(Algorithm::Sha256, &hash, 64), None);
     }
+
+    /// 4.1.1's X9.31 signatures over SHA-512, by a 536-bit key, whose
+    /// block's header is `6a`, and a 544-bit one, whose header is `6b ba`:
+    /// the oracle verifies the first and refuses the second, its own.
+    #[test]
+    fn x931_short_headers_verify_as_the_oracles_do() {
+        let hex = |text: &str| hex_bytes(text.as_bytes()).map(|bytes| bytes.to_vec());
+        let hash = hex(concat!(
+            "07e547d9586f6a73f73fbac0435ed76951218fb7d0c8d788a309d785436bbb64",
+            "2e93a252a954f23912547d1e8a3b5ed6e1bfd7097821233fa0538f3db854fee6",
+        ));
+        let cases = [
+            (
+                concat!(
+                    "c3aecd31c56fd00614a3eda52096802c49dcf0f62f165a5269db2b3f616e61f6",
+                    "47adb1ade8fa8332045492adacea874f1b155dd67b0580b723c94f69bfa39cc7",
+                    "0b3a33",
+                ),
+                concat!(
+                    "305aaaff0cf99485ce06999fcb0fa1732908ca87cd65f95ffb0cfb62d530d0c1",
+                    "a009f1e5bed64841f815e78fa4573caa1866ad4bd6a93b1334b04280718ec652",
+                    "e5b572",
+                ),
+                true,
+            ),
+            (
+                concat!(
+                    "a2f5019fde29e5e9b64f52f27ff5753c38c2995fa5e2687d5a96a00e328ba33f",
+                    "e7206957ee0220e596c32adcb04c03d2b8eae3a1b842858c1f3b09299ba398ee",
+                    "5a19424d",
+                ),
+                concat!(
+                    "318ea53256aa946414969adc7b30f8f17136b160e8b58a3e30e9b97231598a45",
+                    "76c24ceee7c1bfe4155af3edcc20b51bf5e4584365e413f8d36679f5ae449d8f",
+                    "66f34b91",
+                ),
+                false,
+            ),
+        ];
+        let params = RsaParams {
+            padding: Padding::X931,
+            digest: Some(Algorithm::Sha512),
+            ..RsaParams::default()
+        };
+        for (n, signature, verifies) in cases {
+            let (Some(n), Some(signature), Some(hash)) = (hex(n), hex(signature), hash.as_ref())
+            else {
+                panic!("a vector is not hex");
+            };
+            let key = RsaPublicKey::new(&n, &[1, 0, 1]).unwrap_or_else(|err| panic!("{err}"));
+            assert_eq!(
+                rsa_verify(&key, &params, hash, &signature),
+                verifies,
+                "{}",
+                n.len()
+            );
+        }
+    }
 }
