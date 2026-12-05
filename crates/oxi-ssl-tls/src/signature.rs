@@ -281,7 +281,24 @@ impl SignatureScheme {
     /// The CertificateVerify scheme a private key signs with; see
     /// [`SignatureScheme::for_public_key`].
     pub fn for_private_key(key: &PrivateKey) -> Option<Self> {
-        Self::for_public_key(&key.public_key())
+        Self::ALL
+            .iter()
+            .copied()
+            .find(|scheme| scheme.is_supported() && scheme.fits_private(key))
+    }
+
+    /// Whether `key` is the private key this scheme signs with, read from
+    /// the key without deriving its public half.
+    fn fits_private(self, key: &PrivateKey) -> bool {
+        match (self.key(), key) {
+            (SchemeKey::Ecdsa(Some(curve)), PrivateKey::Ec { key, .. }) => key.curve() == curve,
+            (SchemeKey::Ecdsa(None), PrivateKey::Ec { .. })
+            | (SchemeKey::Ed25519, PrivateKey::Ed25519(_))
+            | (SchemeKey::Ed448, PrivateKey::Ed448(_)) => true,
+            (SchemeKey::MlDsa(set), PrivateKey::MlDsa(key)) => key.parameter_set() == set,
+            (SchemeKey::SlhDsa(set), PrivateKey::SlhDsa(key)) => key.parameter_set() == set,
+            _ => false,
+        }
     }
 
     /// Whether `key` is the key this scheme signs with: the family, the
@@ -314,7 +331,7 @@ impl SignatureScheme {
         message: &[u8],
         rng: &mut dyn Rng,
     ) -> Result<Vec<u8>, Error> {
-        if !self.is_supported() || !self.fits(&key.public_key()) {
+        if !self.is_supported() || !self.fits_private(key) {
             return Err(Error::UnsupportedKey);
         }
         let mut rng = rng;
