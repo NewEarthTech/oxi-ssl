@@ -217,15 +217,23 @@ impl Server {
     }
 }
 
-/// Starts `s_server` on a loopback port with `args` and `-trace`.
+/// Starts `s_server` on a loopback port with `args` and `-trace`, for one
+/// connection.
 pub fn start_server(oracle: &Oracle, args: &[String]) -> Server {
+    start_server_for(oracle, 1, args)
+}
+
+/// Starts `s_server` on a loopback port with `args` and `-trace`, for
+/// `connections` connections one after another, as a resumption needs:
+/// the server's ticket key lives as long as its process.
+pub fn start_server_for(oracle: &Oracle, connections: usize, args: &[String]) -> Server {
     let mut child = oracle_command(oracle)
         .args([
             "s_server",
             "-accept",
             "127.0.0.1:0",
             "-naccept",
-            "1",
+            &connections.to_string(),
             "-trace",
         ])
         .args(args)

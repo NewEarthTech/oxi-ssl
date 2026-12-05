@@ -1,0 +1,11 @@
+# The two comparisons of session resumption that a peer can probe: a PSK
+# binder or Finished checked against the value computed from the key, and
+# a session ticket opened under the server's ticket key. The computed
+# binder is secret until it matches, and so is everything behind the
+# ticket key. tags_match compares with subtle; open_sealed turns the
+# cipher's tag check, which oxi-ssl-symm scans, into a Choice without a
+# branch. Both are kept out of line so that these roots match functions.
+package oxi-ssl-tls
+scope oxi-ssl-tls/src/
+root 12key_schedule10tags_match:computed.0
+root 10resumption11open_sealed:aead,body.0

@@ -141,6 +141,7 @@ pub(crate) fn run_at(
     let mut client = Connection::client(
         Arc::new(client.build().expect("client config")),
         alloc::boxed::Box::new(TestRng::new(200)),
+        now,
     )
     .expect("client starts");
     let mut server = Connection::server(
