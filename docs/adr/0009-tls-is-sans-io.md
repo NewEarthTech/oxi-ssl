@@ -1,6 +1,6 @@
 # 0009: The TLS protocol core is sans-I/O
 
-Status: proposed (2026-12-04)
+Status: accepted (2026-12-05)
 
 ## Context
 
