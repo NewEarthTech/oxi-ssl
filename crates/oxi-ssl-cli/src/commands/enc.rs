@@ -930,3 +930,66 @@ impl Run<'_> {
         Ok(0)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{bufsize, hex_nibble, parse_hex};
+    use crate::commands::testing::{run, with_io};
+
+    #[test]
+    fn every_byte_is_a_hex_digit_or_not() {
+        for byte in 0..=u8::MAX {
+            let (value, is_hex) = hex_nibble(byte);
+            let expected = char::from(byte).to_digit(16);
+            assert_eq!(bool::from(is_hex), expected.is_some(), "{byte}");
+            assert_eq!(u32::from(value), expected.unwrap_or(0), "{byte}");
+        }
+    }
+
+    #[test]
+    fn hex_is_cut_or_padded_with_a_warning_and_an_odd_digit_is_high() {
+        let parse = |text: &str, len| {
+            with_io(b"", |io| {
+                parse_hex(text.as_bytes(), len, "key", io).map(|v| v.to_vec())
+            })
+            .0
+        };
+        assert_eq!(parse("1", 2), Ok(vec![0x10, 0]));
+        assert_eq!(parse("0102ff", 2), Ok(vec![1, 2]));
+        assert_eq!(parse("0102zz", 2), Ok(vec![1, 2]));
+        assert_eq!(parse("", 1), Ok(vec![0]));
+        assert_eq!(parse("0x01", 2), Err(1));
+        assert_eq!(parse("AbCd", 2), Ok(vec![0xab, 0xcd]));
+        let (code, _, err) = run(&["enc", "-aes-128-cbc", "-K", "0g", "-iv", "00"], b"");
+        assert_eq!(code, 1);
+        assert_eq!(
+            err,
+            "hex string is too short, padding with zero bytes to length\n\
+             hex string is too short, padding with zero bytes to length\n\
+             non-hex digit\ninvalid hex key value\n"
+        );
+    }
+
+    #[test]
+    fn bufsize_reads_like_an_integer_option_with_a_k_suffix() {
+        let read = |text: &str| bufsize(text.as_bytes()).map_err(|error| error.map(|e| e.lines()));
+        assert_eq!(read("0"), Ok(0));
+        assert_eq!(read("1k"), Ok(1024));
+        assert_eq!(read("010"), Ok(8));
+        assert_eq!(read("0x10"), Ok(16));
+        assert_eq!(read("2147483647"), Ok(2_147_483_647));
+        assert_eq!(read("2147483648"), Err(None));
+        assert_eq!(read("2097152k"), Err(None));
+        assert_eq!(read("-1"), Err(None));
+        assert_eq!(
+            read("1K"),
+            Err(Some(vec![b"Can't parse \"1K\" as a number".to_vec()]))
+        );
+        assert_eq!(
+            read("08"),
+            Err(Some(vec![
+                b"Can't parse \"08\" as an octal number".to_vec()
+            ]))
+        );
+    }
+}

@@ -541,3 +541,54 @@ fn base64_decoding_matches_the_oracles() {
         compared
     });
 }
+
+/// What `-p` and `-P` print around a random salt: `-P` writes no header
+/// and nothing else to the output, and `-p` writes the header first, both
+/// as the oracle does. The values are random, so only their shape is
+/// compared.
+#[test]
+fn printing_keys_with_a_random_salt_matches_the_oracles() {
+    for_each_oracle("enc -p and -P", |oracle| {
+        let bench = Bench::new("print");
+        let shape = |bytes: &[u8]| -> String {
+            String::from_utf8_lossy(bytes)
+                .chars()
+                .map(|c| if c.is_ascii_hexdigit() { 'h' } else { c })
+                .collect()
+        };
+        let mut compared = 0;
+        for (args, file) in [
+            (&["-P", "-out", "out.bin"][..], true),
+            (&["-P"][..], false),
+            (&["-p", "-in", "plain0.bin", "-out", "out.bin"][..], true),
+        ] {
+            let mut line = vec!["enc", "-aes-128-cbc", "-k", PASSPHRASE];
+            line.extend_from_slice(args);
+            let _ = fs::remove_file(bench.join("out.bin"));
+            let theirs = bench.ok(&oracle.path, &line, "");
+            let their_file = fs::read(bench.join("out.bin")).ok();
+            let _ = fs::remove_file(bench.join("out.bin"));
+            let ours = bench.ok(oxi_ssl(), &line, "");
+            let our_file = fs::read(bench.join("out.bin")).ok();
+            assert_eq!(
+                shape(&ours.stdout),
+                shape(&theirs.stdout),
+                "{}: {line:?}",
+                oracle.version
+            );
+            assert_eq!(
+                our_file
+                    .as_ref()
+                    .map(|bytes| (bytes.len(), bytes.get(..8).map(<[u8]>::to_vec))),
+                their_file
+                    .as_ref()
+                    .map(|bytes| (bytes.len(), bytes.get(..8).map(<[u8]>::to_vec))),
+                "{}: {line:?}",
+                oracle.version
+            );
+            assert_eq!(our_file.is_some(), file, "{line:?}");
+            compared += 1;
+        }
+        compared
+    });
+}
