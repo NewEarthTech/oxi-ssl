@@ -128,21 +128,20 @@ pub fn write_plaintext(
     Ok(())
 }
 
-/// A record cipher with its expanded key in a heap allocation.
+/// A record cipher. Each cipher keeps its expanded key in heap
+/// allocations of its own, so moving one moves pointers and copies no key.
 enum RecordAead {
-    Aes128Gcm(Box<Aes128Gcm>),
-    Aes256Gcm(Box<Aes256Gcm>),
-    ChaCha20Poly1305(Box<ChaCha20Poly1305>),
+    Aes128Gcm(Aes128Gcm),
+    Aes256Gcm(Aes256Gcm),
+    ChaCha20Poly1305(ChaCha20Poly1305),
 }
 
 impl RecordAead {
     fn new(key: &RecordKey) -> Self {
         match key {
-            RecordKey::Aes128Gcm(key) => Self::Aes128Gcm(Box::new(Aes128Gcm::new(key))),
-            RecordKey::Aes256Gcm(key) => Self::Aes256Gcm(Box::new(Aes256Gcm::new(key))),
-            RecordKey::ChaCha20Poly1305(key) => {
-                Self::ChaCha20Poly1305(Box::new(ChaCha20Poly1305::new(key)))
-            }
+            RecordKey::Aes128Gcm(key) => Self::Aes128Gcm(Aes128Gcm::new(key)),
+            RecordKey::Aes256Gcm(key) => Self::Aes256Gcm(Aes256Gcm::new(key)),
+            RecordKey::ChaCha20Poly1305(key) => Self::ChaCha20Poly1305(ChaCha20Poly1305::new(key)),
         }
     }
 
