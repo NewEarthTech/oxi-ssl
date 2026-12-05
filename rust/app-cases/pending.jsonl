@@ -83,3 +83,4 @@
 {"name": "list-kem-algorithms-rsa", "args": ["list", "-kem-algorithms", "-select", "RSA"], "why": "the oracle lists RSA as a KEM for RSASVE, which oxi-ssl does not implement"}
 {"name": "pkeyutl-pkeyopt-passin", "args": ["pkeyutl", "-sign", "-inkey", "keys/ED25519.pem", "-in", "keys/msg.txt", "-pkeyopt_passin", "x:pass:y"], "why": "the option is not implemented"}
 {"name": "pkeyutl-rsa-sign-digest-md5", "args": ["pkeyutl", "-sign", "-inkey", "keys/RSA.pem", "-in", "keys/msg.txt", "-digest", "md5"], "why": "MD5 is not implemented"}
+{"name": "pkeyutl-rsa-verifyrecover", "args": ["pkeyutl", "-verifyrecover", "-pubin", "-inkey", "keys/RSA.pub", "-in", "keys/RSA.sig"], "why": "the option is not implemented"}
