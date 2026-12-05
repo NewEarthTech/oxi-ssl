@@ -63,7 +63,7 @@ impl Mutator {
     }
 
     /// A mutant of `base`; `other` is a second corpus entry for splicing.
-    /// Up to [`MAX_STACK`] mutations stack, about six in ten of them ones
+    /// Up to six mutations stack, about six in ten of them ones
     /// that know the format.
     pub fn mutate(&self, rng: &mut Rng, base: &[u8], other: &[u8]) -> Vec<u8> {
         let rounds = rng.small(MAX_STACK);
