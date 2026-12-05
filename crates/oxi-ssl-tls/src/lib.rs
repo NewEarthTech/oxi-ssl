@@ -42,10 +42,13 @@
 //!   [`HandshakeReassembler`].
 //! - [`Alert`]s with their wire codes, and the alert each [`Error`] sends.
 //!
-//! Session resumption, tickets, 0-RTT, and post-handshake authentication
-//! are not here yet: a server sends no NewSessionTicket and answers early
-//! data offered with a pre-shared key with a HelloRetryRequest, and a
-//! client ignores tickets.
+//! - Resumption (§2.2): a server seals each session ticket under a
+//!   [`TicketKey`] and keeps no state for it; a client keeps tickets in a
+//!   [`SessionStore`] and offers one with its binder. 0-RTT data (§2.3)
+//!   goes in with [`Connection::send_early_data`]; a server that takes it
+//!   refuses a replayed ClientHello through an [`AntiReplay`] record.
+//! - Post-handshake client authentication (§4.7.2), certificate choice by
+//!   `server_name` (RFC 6066), and `record_size_limit` (RFC 8449).
 //!
 //! # Examples
 //!
@@ -93,6 +96,7 @@ mod handshake;
 mod key_schedule;
 mod message;
 mod record;
+mod resumption;
 mod server;
 mod signature;
 #[cfg(feature = "std")]
@@ -107,7 +111,7 @@ pub use config::{
     CertificateVerifier, CertifiedKey, ClientAuth, ClientConfig, ClientConfigBuilder, KeyLog,
     PathVerifier, ServerConfig, ServerConfigBuilder, UnixTime,
 };
-pub use connection::Connection;
+pub use connection::{Connection, EarlyData};
 pub use deframer::{Deframer, MessageReader, Received, RecordReader};
 pub use error::Error;
 pub use group::{Ecdhe, GroupKind, NamedGroup};
@@ -120,6 +124,9 @@ pub use record::{
     ContentType, HEADER_LEN, LEGACY_VERSION, MAX_CIPHERTEXT_LEN, MAX_INNER_PLAINTEXT_LEN,
     MAX_PLAINTEXT_LEN, Opener, Plaintext, Record, SealStatus, Sealer, write_plaintext,
 };
+pub use resumption::{AntiReplay, SessionStore, Ticket, TicketKey};
+#[cfg(feature = "std")]
+pub use resumption::{MemorySessionStore, StrikeRegister};
 pub use signature::{SchemeKey, SchemeUse, SignatureScheme};
 #[cfg(feature = "std")]
 pub use stream::Stream;

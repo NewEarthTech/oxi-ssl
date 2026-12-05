@@ -17,6 +17,7 @@ use alloc::boxed::Box;
 use core::fmt;
 
 use oxi_ssl_hash::{Algorithm, Digest, Hmac, hkdf};
+use subtle::{Choice, ConstantTimeEq};
 use zeroize::Zeroize;
 
 use crate::suite::{IV_LEN, MAX_HASH_LEN, SuiteHash, with_suite_hash};
@@ -568,6 +569,14 @@ impl ResumptionSecret {
     }
 }
 
+impl ResumptionPsk {
+    /// A ticket's PSK from its bytes, as a server's sealed ticket holds
+    /// them.
+    pub(crate) fn from_bytes(suite: CipherSuite, bytes: &[u8]) -> Result<Self, Error> {
+        Secret::from_bytes(suite, bytes).map(Self)
+    }
+}
+
 impl BinderKey {
     /// The Finished key the PSK binder is computed with (§4.3.11.2).
     ///
@@ -610,9 +619,8 @@ impl FinishedKey {
     /// and [`Error::WrongHash`] as for
     /// [`verify_data`](FinishedKey::verify_data).
     pub fn verify(&self, transcript: &TranscriptHash, received: &[u8]) -> Result<(), Error> {
-        let hash = self.check(transcript)?;
-        let valid = with_suite_hash!(hash, D => self.hmac::<D>(transcript).verify(received));
-        if valid {
+        let expected = self.verify_data(transcript)?;
+        if bool::from(tags_match(expected.as_bytes(), received)) {
             Ok(())
         } else {
             Err(Error::BadFinished)
@@ -637,6 +645,16 @@ impl FinishedKey {
         mac.update(transcript.as_bytes());
         mac
     }
+}
+
+/// Whether a received Finished or binder value is the one computed: the
+/// lengths are public, and the bytes are compared with `subtle`, so the
+/// time does not depend on where they differ. It is not inlined, so
+/// `scripts/ct-check.sh` scans it as a function of its own
+/// (`scripts/ct-scans/tls-resumption.scan`).
+#[inline(never)]
+pub(crate) fn tags_match(computed: &[u8], received: &[u8]) -> Choice {
+    computed.ct_eq(received)
 }
 
 /// The `verify_data` of a Finished message or a PSK binder. It is sent in

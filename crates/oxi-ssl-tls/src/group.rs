@@ -210,6 +210,12 @@ impl NamedGroup {
         self.row().kind
     }
 
+    /// Whether the group's key exchange holds against a quantum computer:
+    /// a pure ML-KEM set or a hybrid.
+    pub(crate) const fn is_post_quantum(self) -> bool {
+        matches!(self.kind(), GroupKind::MlKem(_) | GroupKind::Hybrid { .. })
+    }
+
     /// The length of the client's key share.
     pub const fn client_share_len(self) -> usize {
         self.row().client_share_len
