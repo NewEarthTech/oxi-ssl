@@ -26,8 +26,8 @@ use crate::{Algorithm, Digest, Error, Hmac};
 
 /// The stack a PBKDF2 derivation may use, in 64-bit words: one and a half
 /// times the deepest a release build on x86-64 reaches over every hash
-/// (2072 bytes, with SHA-512).
-const STACK_WORDS: usize = 392;
+/// (1720 bytes, with SHA3-512).
+const STACK_WORDS: usize = 328;
 
 /// The most blocks PBKDF2 gives: block indices are 32-bit and start at 1.
 const MAX_BLOCKS: u64 = (1 << 32) - 1;
@@ -57,17 +57,17 @@ pub fn derive<D: Digest>(
 /// The blocks of [`derive()`], once the parameters are checked.
 fn blocks<D: Digest>(password: &[u8], salt: &[u8], iterations: u32, key: &mut [u8]) {
     let mut mac = Hmac::<D>::default();
-    mac.set_key(password);
+    mac.rekey(password);
     let mut u = Zeroizing::new(D::ZEROED_OUTPUT);
     let mut t = Zeroizing::new(D::ZEROED_OUTPUT);
     for (index, block) in (1..=u32::MAX).zip(key.chunks_mut(D::OUTPUT_LEN)) {
-        mac.update(salt);
-        mac.update(&index.to_be_bytes());
-        mac.finalize_into(&mut u);
+        mac.absorb(salt);
+        mac.absorb(&index.to_be_bytes());
+        mac.finish_into(&mut u);
         (*t).as_mut().copy_from_slice((*u).as_ref());
         for _ in 1..iterations {
-            mac.update((*u).as_ref());
-            mac.finalize_into(&mut u);
+            mac.absorb((*u).as_ref());
+            mac.finish_into(&mut u);
             for (t_byte, u_byte) in (*t).as_mut().iter_mut().zip((*u).as_ref()) {
                 *t_byte ^= u_byte;
             }
