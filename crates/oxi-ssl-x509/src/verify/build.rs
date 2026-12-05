@@ -2,8 +2,9 @@
 //! store, over the issuers each certificate's name points to.
 //!
 //! The candidate issuers of a certificate are the certificates whose
-//! subject matches its issuer name (RFC 5280 section 7.1) and whose key
-//! identifiers and serial number agree with its authority key identifier.
+//! subject matches its issuer name (RFC 5280 section 7.1), whose key
+//! identifiers and serial number agree with its authority key identifier,
+//! and whose key is of the algorithm its signature needs.
 //! They are tried in this order:
 //!
 //! 1. trusted before untrusted, as OpenSSL's `-trusted_first`;
@@ -41,6 +42,30 @@ pub(crate) const MAX_SIGNATURE_CHECKS: usize = 256;
 struct Frame {
     candidates: Vec<usize>,
     next: usize,
+}
+
+/// Whether `issuer`'s key is one `child`'s signature algorithm verifies with:
+/// a key that decodes, of the algorithm the registry row names, as
+/// openssl-verification-options(1) requires of a candidate issuer. A
+/// signature whose algorithm names no oxi-ssl key (RSA until oxi-ssl reads
+/// RSA keys) or that is not in the registry keeps its candidates, and so
+/// does an EC key on a curve oxi-ssl lacks, so the path fails on the
+/// signature with the reason. The TBSCertificate's signature field decides,
+/// so an outer signatureAlgorithm that differs fails on the signature too.
+fn key_fits(child: &Facts<'_>, issuer: &Facts<'_>) -> bool {
+    let Some(needed) = child
+        .certificate
+        .tbs_signature()
+        .algorithm()
+        .and_then(crate::Algorithm::key)
+    else {
+        return true;
+    };
+    match issuer.public_key() {
+        Ok(key) => key.algorithm() == needed,
+        Err(crate::Error::PublicKey(oxi_ssl_pkcs::Error::UnsupportedCurve)) => true,
+        Err(_) => false,
+    }
 }
 
 /// The search state: every certificate it has met, the target at index 0,
@@ -164,7 +189,9 @@ impl<'a> Builder<'a> {
             !path.contains(&candidate)
                 && candidate != child
                 && match (self.nodes.get(child), self.nodes.get(candidate)) {
-                    (Some(child), Some(candidate)) => child.authority_key_id_names(candidate),
+                    (Some(child), Some(candidate)) => {
+                        child.authority_key_id_names(candidate) && key_fits(child, candidate)
+                    }
                     _ => false,
                 }
         });
@@ -214,7 +241,7 @@ impl<'a> Builder<'a> {
                     VerifyErrorKind::SelfSignedCertInChain
                 }
             }
-            Some(top) if top.trusted => VerifyErrorKind::UnableToGetIssuerCert,
+            Some(top) if top.trusted && depth > 0 => VerifyErrorKind::UnableToGetIssuerCert,
             _ => VerifyErrorKind::UnableToGetIssuerCertLocally,
         };
         VerifyError::new(kind, depth)

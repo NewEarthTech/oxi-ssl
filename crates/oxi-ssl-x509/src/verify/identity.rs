@@ -256,11 +256,12 @@ fn mailbox_matches(local: &str, domain: &str, presented: &str) -> bool {
 
 /// RFC 9525 section 6.3: label by label, ASCII case-insensitive, with a
 /// presented wildcard only as the whole leftmost label, matching one label.
-/// A wildcard over a single label (`*.com`, or `*` alone) matches nothing:
+/// A presented name with a final dot is not in preferred name syntax and
+/// matches nothing, as in OpenSSL 4.1.1. A wildcard over a single label
+/// (`*.com`, or `*` alone) matches nothing:
 /// RFC 9525 section 7.1 leaves public-suffix wildcards to the client, and
 /// OpenSSL 4.1.1 refuses these two.
 fn dns_id_matches(reference: &str, presented: &str) -> bool {
-    let presented = presented.strip_suffix('.').unwrap_or(presented);
     let presented_labels: Vec<&str> = presented.split('.').collect();
     let reference_labels: Vec<&str> = reference.split('.').collect();
     if presented_labels.iter().any(|label| label.is_empty())
@@ -425,7 +426,8 @@ mod tests {
         assert!(!dns_id_matches("foo.example.com", "f*.example.com"));
         assert!(!dns_id_matches("a.b.example.com", "a.*.example.com"));
         assert!(!dns_id_matches("a.b.example.com", "*.*.example.com"));
-        assert!(dns_id_matches("www.example.com", "WWW.Example.COM."));
+        assert!(dns_id_matches("www.example.com", "WWW.Example.COM"));
+        assert!(!dns_id_matches("www.example.com", "www.example.com."));
         assert!(!dns_id_matches("example.com", "*.com"));
         assert!(!dns_id_matches("com", "*"));
     }

@@ -33,7 +33,8 @@ pub enum VerifyErrorKind {
     UnableToVerifyLeafSignature,
     /// The path needs more intermediates than the depth limit allows.
     CertChainTooLong,
-    /// An issuing certificate is not a CA (RFC 5280 section 6.1.4 (k)).
+    /// An issuing certificate is not a CA: no cA flag (RFC 5280 section
+    /// 6.1.4 (k)), or a keyUsage without keyCertSign.
     InvalidCa,
     /// More intermediates than a pathLenConstraint allows (section 6.1.4
     /// (l)).
@@ -97,14 +98,17 @@ impl VerifyErrorKind {
             | Self::UnsupportedSignatureAlgorithm
             | Self::SignatureAlgorithmMismatch
             | Self::SignatureAlgorithmInconsistency => (7, "certificate signature failure"),
-            Self::CertNotYetValid => (9, "certificate is not yet valid"),
+            Self::CertNotYetValid => (
+                9,
+                "certificate is not yet valid or the system clock is incorrect",
+            ),
             Self::CertHasExpired => (10, "certificate has expired"),
             Self::DepthZeroSelfSignedCert => (18, "self-signed certificate"),
             Self::SelfSignedCertInChain => (19, "self-signed certificate in certificate chain"),
             Self::UnableToGetIssuerCertLocally => (20, "unable to get local issuer certificate"),
             Self::UnableToVerifyLeafSignature => (21, "unable to verify the first certificate"),
             Self::CertChainTooLong => (22, "certificate chain too long"),
-            Self::InvalidCa => (24, "invalid CA certificate"),
+            Self::InvalidCa => (79, "invalid CA certificate"),
             Self::PathLengthExceeded => (25, "path length constraint exceeded"),
             Self::InvalidPurpose => (26, "unsuitable certificate purpose"),
             Self::KeyUsageNoCertSign => (32, "key usage does not include certificate signing"),

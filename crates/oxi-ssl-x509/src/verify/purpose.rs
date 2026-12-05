@@ -146,7 +146,17 @@ impl Purpose {
     pub(crate) fn leaf_allows(self, leaf: &Facts<'_>) -> bool {
         let row = self.row();
         let eku = leaf.extended_key_usage.as_ref();
-        if !eku_allows(row.eku.as_ref(), eku, self) {
+        if !eku_allows(row.eku.as_ref(), eku, self, false) {
+            return false;
+        }
+        let netscape = |bits: u8| leaf.netscape_cert_type.is_none_or(|t| t & bits != 0);
+        let netscape_ok = match self {
+            Self::SslClient => netscape(NS_SSL_CLIENT),
+            Self::SslServer | Self::NsSslServer => netscape(NS_SSL_SERVER),
+            Self::SmimeSign | Self::SmimeEncrypt => netscape(NS_SMIME | NS_SSL_CLIENT),
+            _ => true,
+        };
+        if !netscape_ok {
             return false;
         }
         let usage = leaf.key_usage.map(KeyUsage::bits);
@@ -156,7 +166,7 @@ impl Purpose {
                 usage.is_none_or(|bits| bits & row.leaf_key_usage != 0)
                     && Self::SslServer.leaf_allows(leaf)
             }
-            Self::CrlSign => usage.is_some_and(|bits| bits & KeyUsage::CRL_SIGN != 0),
+            Self::CrlSign => usage.is_none_or(|bits| bits & KeyUsage::CRL_SIGN != 0),
             Self::TimestampSign => {
                 let allowed = KeyUsage::DIGITAL_SIGNATURE | KeyUsage::CONTENT_COMMITMENT;
                 let usage_ok = usage.is_none_or(|bits| bits & allowed != 0 && bits & !allowed == 0);
@@ -189,30 +199,44 @@ impl Purpose {
         if self == Self::CrlSign && ca.basic_constraints.is_none() {
             return false;
         }
-        eku_allows(
-            self.row().eku.as_ref(),
-            ca.extended_key_usage.as_ref(),
-            self,
-        )
+        let netscape = |bits: u8| ca.netscape_cert_type.is_none_or(|t| t & bits != 0);
+        let netscape_ok = match self {
+            Self::SslClient | Self::SslServer | Self::NsSslServer => netscape(NS_SSL_CA),
+            Self::SmimeSign | Self::SmimeEncrypt => netscape(NS_SMIME_CA),
+            _ => true,
+        };
+        let eku = ca.extended_key_usage.as_ref();
+        netscape_ok && eku_allows(self.row().eku.as_ref(), eku, self, true)
     }
 }
 
-/// An extendedKeyUsage, when present, must list `needed` or
-/// anyExtendedKeyUsage; `sslserver` also takes the SGC identifiers.
+/// An extendedKeyUsage, when present, must list `needed`; a CA's may list
+/// anyExtendedKeyUsage instead, a target's may not (RFC 5280 section
+/// 4.2.1.12 lets an application that needs a particular purpose refuse
+/// anyExtendedKeyUsage, and OpenSSL does on the target). `sslserver` also
+/// takes the SGC identifiers.
 fn eku_allows(
     needed: Option<&ObjectIdentifier>,
     eku: Option<&ExtendedKeyUsage>,
     purpose: Purpose,
+    ca: bool,
 ) -> bool {
     let (Some(needed), Some(eku)) = (needed, eku) else {
         return true;
     };
     eku.0.iter().any(|usage| {
         usage == needed
-            || *usage == ExtendedKeyUsage::ANY
+            || (ca && *usage == ExtendedKeyUsage::ANY)
             || (matches!(purpose, Purpose::SslServer | Purpose::NsSslServer) && SGC.contains(usage))
     })
 }
+
+/// Netscape certificate type bits, in the first octet.
+const NS_SSL_CLIENT: u8 = 0x80;
+const NS_SSL_SERVER: u8 = 0x40;
+const NS_SMIME: u8 = 0x20;
+const NS_SSL_CA: u8 = 0x04;
+const NS_SMIME_CA: u8 = 0x02;
 
 #[cfg(test)]
 mod tests {

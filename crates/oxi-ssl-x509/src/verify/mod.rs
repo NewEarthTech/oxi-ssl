@@ -90,6 +90,9 @@ pub struct VerifyOptions {
     /// Whether the trust anchor's own signature is checked when it is
     /// self-signed (`-check_ss_sig`).
     pub check_self_signature: bool,
+    /// Whether critical extensions oxi-ssl does not process are let pass
+    /// (`-ignore_critical`), against RFC 5280 section 4.2.
+    pub ignore_critical: bool,
 }
 
 impl VerifyOptions {
@@ -109,6 +112,7 @@ impl VerifyOptions {
             identities: Vec::new(),
             security_level: None,
             check_self_signature: false,
+            ignore_critical: false,
         }
     }
 }
@@ -228,7 +232,7 @@ pub fn verify_with(
 /// critical fail the certificate (RFC 5280 section 4.2), the key
 /// identifiers, alternative issuer names and access descriptions included,
 /// which RFC 5280 never lets a CA mark critical.
-const HANDLED: [ObjectIdentifier; 9] = [
+const HANDLED: [ObjectIdentifier; 10] = [
     BasicConstraints::OID,
     KeyUsage::OID,
     ExtendedKeyUsage::OID,
@@ -238,7 +242,11 @@ const HANDLED: [ObjectIdentifier; 9] = [
     PolicyMappings::OID,
     PolicyConstraints::OID,
     InhibitAnyPolicy::OID,
+    NETSCAPE_CERT_TYPE,
 ];
+
+/// Netscape's certificate type, which OpenSSL's purposes read.
+const NETSCAPE_CERT_TYPE: ObjectIdentifier = ObjectIdentifier::from_dotted("2.16.840.1.113730.1.1");
 
 /// What validation needs from a certificate, decoded once.
 #[derive(Debug)]
@@ -264,6 +272,10 @@ pub(crate) struct Facts<'a> {
     /// report.
     pub(crate) invalid: Option<VerifyErrorKind>,
     pub(crate) unhandled_critical: bool,
+    /// The first octet of a Netscape certificate type extension, whose bits
+    /// from the top are SSL client, SSL server, S/MIME, object signing, a
+    /// reserved bit, SSL CA, S/MIME CA, and object-signing CA.
+    pub(crate) netscape_cert_type: Option<u8>,
     key: OnceCell<Result<PublicKey, Error>>,
 }
 
@@ -309,6 +321,7 @@ impl<'a> Facts<'a> {
             authority_key_id,
             invalid,
             unhandled_critical,
+            netscape_cert_type: netscape_cert_type(extensions, &mut invalid),
             key: OnceCell::new(),
         }
     }
@@ -379,4 +392,25 @@ fn decoded<T: ExtensionValue>(
         invalid.get_or_insert(kind);
         None
     })
+}
+
+/// The first octet of the Netscape certificate type BIT STRING, if the
+/// certificate has one, noting an extension that does not decode.
+fn netscape_cert_type(
+    extensions: &Extensions,
+    invalid: &mut Option<VerifyErrorKind>,
+) -> Option<u8> {
+    let extension = extensions.get(&NETSCAPE_CERT_TYPE)?;
+    let mut reader = oxi_ssl_asn1::Reader::new(extension.value());
+    let bits = reader
+        .read::<oxi_ssl_asn1::BitString<'_>>()
+        .ok()
+        .filter(|_| reader.is_empty());
+    match bits {
+        Some(bits) => Some(bits.as_bytes().first().copied().unwrap_or(0)),
+        None => {
+            invalid.get_or_insert(VerifyErrorKind::InvalidExtension);
+            None
+        }
+    }
 }

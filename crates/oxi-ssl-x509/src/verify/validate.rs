@@ -18,7 +18,7 @@ use oxi_ssl_asn1::ObjectIdentifier;
 
 use crate::verify::constraints;
 use crate::verify::error::{VerifyError, VerifyErrorKind};
-use crate::verify::level::{key_bits, required_bits, signature_bits};
+use crate::verify::level::{required_bits, signature_bits, spki_bits};
 use crate::verify::policy::PolicyGraph;
 use crate::verify::{Facts, Revocation, VerifyOptions};
 use crate::{Certificate, CertificatePolicies, Error, KeyUsage, NameConstraints};
@@ -113,11 +113,16 @@ fn check_time(facts: &Facts<'_>, depth: usize, options: &VerifyOptions, failures
 
 /// The extension checks every certificate gets: none it cannot decode and
 /// no critical one it does not process.
-fn check_extensions(facts: &Facts<'_>, depth: usize, failures: &mut Failures) {
+fn check_extensions(
+    facts: &Facts<'_>,
+    depth: usize,
+    options: &VerifyOptions,
+    failures: &mut Failures,
+) {
     if let Some(kind) = facts.invalid {
         failures.note(kind, depth);
     }
-    if facts.unhandled_critical {
+    if facts.unhandled_critical && !options.ignore_critical {
         failures.note(VerifyErrorKind::UnhandledCriticalExtension, depth);
     }
 }
@@ -135,10 +140,11 @@ fn check_level(
     if needed == 0 {
         return;
     }
-    let own = facts.public_key().map(key_bits);
-    if let Ok(bits) = own
-        && bits < needed
-    {
+    let own = spki_bits(
+        facts.certificate.subject_public_key_info(),
+        facts.public_key().ok(),
+    );
+    if own.is_none_or(|bits| bits < needed) {
         let kind = if depth == 0 {
             VerifyErrorKind::EeKeyTooSmall
         } else {
@@ -147,11 +153,22 @@ fn check_level(
         failures.note(kind, depth);
     }
     if let Some(issuer) = issuer
-        && let Ok(signer) = issuer.public_key().map(key_bits)
+        && let Some(signer) = spki_bits(
+            issuer.certificate.subject_public_key_info(),
+            issuer.public_key().ok(),
+        )
         && signature_bits(facts.certificate.signature_algorithm(), signer) < needed
     {
         failures.note(VerifyErrorKind::CaMdTooWeak, depth);
     }
+}
+
+/// A keyUsage without keyCertSign (section 6.1.4 (n)). OpenSSL counts such
+/// a certificate as no CA as well, and reports both.
+fn lacks_cert_sign(facts: &Facts<'_>) -> bool {
+    facts
+        .key_usage
+        .is_some_and(|usage| !usage.contains(KeyUsage::KEY_CERT_SIGN))
 }
 
 /// Validates `path` (target first, trust anchor last) and gives the
@@ -173,18 +190,16 @@ pub(crate) fn validate(
 
     // The trust anchor.
     check_time(anchor, n, options, &mut failures);
-    check_extensions(anchor, n, &mut failures);
+    check_extensions(anchor, n, options, &mut failures);
     if options.check_self_signature && anchor.self_issued() {
         check_signature(anchor, anchor, n, &mut failures);
     }
     if n > 0 {
-        if anchor.basic_constraints.is_some_and(|bc| !bc.ca) {
+        let no_cert_sign = lacks_cert_sign(anchor);
+        if anchor.basic_constraints.is_some_and(|bc| !bc.ca) || no_cert_sign {
             failures.note(VerifyErrorKind::InvalidCa, n);
         }
-        if anchor
-            .key_usage
-            .is_some_and(|usage| !usage.contains(KeyUsage::KEY_CERT_SIGN))
-        {
+        if no_cert_sign {
             failures.note(VerifyErrorKind::KeyUsageNoCertSign, n);
         }
         if let Some(purpose) = options.purpose
@@ -213,6 +228,9 @@ pub(crate) fn validate(
         .and_then(|bc| bc.path_len_constraint)
         .and_then(|length| usize::try_from(length).ok())
         .map_or(n, |length| length.min(n));
+    // The depth of the certificate whose pathLenConstraint set
+    // max_path_length, where OpenSSL reports the constraint exceeded.
+    let mut path_length_set_at = n;
     let mut no_explicit_policy_noted = false;
 
     for depth in (0..n).rev() {
@@ -244,10 +262,10 @@ pub(crate) fn validate(
             _ => None,
         };
         if explicit_policy == 0 && graph.is_none() && !no_explicit_policy_noted {
-            failures.note(VerifyErrorKind::NoExplicitPolicy, depth);
+            failures.note(VerifyErrorKind::NoExplicitPolicy, 0);
             no_explicit_policy_noted = true;
         }
-        check_extensions(facts, depth, &mut failures);
+        check_extensions(facts, depth, options, &mut failures);
         if let Some(level) = options.security_level {
             check_level(facts, Some(issuer), depth, level, &mut failures);
         }
@@ -322,12 +340,12 @@ pub(crate) fn validate(
         {
             inhibit_any_policy = inhibit_any_policy.min(skip);
         }
-        if !facts.basic_constraints.is_some_and(|bc| bc.ca) {
+        if !facts.basic_constraints.is_some_and(|bc| bc.ca) || lacks_cert_sign(facts) {
             failures.note(VerifyErrorKind::InvalidCa, depth);
         }
         if !facts.self_issued() {
             if max_path_length == 0 {
-                failures.note(VerifyErrorKind::PathLengthExceeded, depth);
+                failures.note(VerifyErrorKind::PathLengthExceeded, path_length_set_at);
             } else {
                 max_path_length -= 1;
             }
@@ -336,13 +354,12 @@ pub(crate) fn validate(
             .basic_constraints
             .and_then(|bc| bc.path_len_constraint)
             .and_then(|length| usize::try_from(length).ok())
+            && length < max_path_length
         {
-            max_path_length = max_path_length.min(length);
+            max_path_length = length;
+            path_length_set_at = depth;
         }
-        if facts
-            .key_usage
-            .is_some_and(|usage| !usage.contains(KeyUsage::KEY_CERT_SIGN))
-        {
+        if lacks_cert_sign(facts) {
             failures.note(VerifyErrorKind::KeyUsageNoCertSign, depth);
         }
         if let Some(purpose) = options.purpose
