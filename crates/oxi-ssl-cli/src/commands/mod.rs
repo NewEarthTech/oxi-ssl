@@ -82,6 +82,8 @@ pub const DIGEST_COMMANDS: &[&str] = &[
 ///
 /// With no arguments the oracle starts an interactive prompt when stdin is a
 /// terminal and otherwise prints the command list, so `oxi-ssl` prints the list.
+/// `-h`, `-help`, `-v`, and `-version`, with one dash or two, run `help`
+/// and `version`.
 /// A name that is not a standard command but names a digest runs `dgst` with
 /// that digest, under that name. Standard command names are case-sensitive;
 /// digest names are not.
@@ -89,6 +91,14 @@ pub fn dispatch(args: &[Vec<u8>], io: &mut Io<'_>) -> u8 {
     let Some((name, rest)) = args.split_first() else {
         return help::run(&[], io);
     };
+    // The oracle takes -h and -v, with one dash or two, before a command
+    // name, and ignores what follows them.
+    let flag = name.strip_prefix(b"--").or_else(|| name.strip_prefix(b"-"));
+    match flag {
+        Some(b"h" | b"help") => return help::run(&[], io),
+        Some(b"v" | b"version") => return version::run(&[], io),
+        _ => {}
+    }
     if let Some(command) = STANDARD
         .iter()
         .find(|command| command.name.as_bytes() == name.as_slice())
