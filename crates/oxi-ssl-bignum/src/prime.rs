@@ -17,8 +17,10 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use oxi_ssl_rand::Rng;
-use subtle::{Choice, ConstantTimeEq, ConstantTimeGreater, ConstantTimeLess};
-use zeroize::Zeroize;
+use subtle::{
+    Choice, ConditionallySelectable, ConstantTimeEq, ConstantTimeGreater, ConstantTimeLess,
+};
+use zeroize::{Zeroize, Zeroizing};
 
 use crate::limb;
 use crate::{Error, Modulus, Residue, Uint};
@@ -58,7 +60,7 @@ pub fn rsa_rounds(bits: usize) -> usize {
 ///
 /// [`Error::Rng`] when the generator fails.
 pub fn is_probable_prime(w: &Uint, rng: &mut impl Rng) -> Result<Choice, Error> {
-    if w.bits_vartime() <= 16 {
+    if bool::from(w.ct_lt(&Uint::from_u64(1 << 16, 1))) {
         let small = w.as_limbs().first().copied().unwrap_or(0);
         return Ok(Choice::from(u8::from(is_small_prime(small))));
     }
@@ -109,12 +111,13 @@ fn passes_miller_rabin(w: &Uint, rounds: usize, rng: &mut impl Rng) -> Result<bo
 }
 
 /// The per-candidate state of Miller-Rabin.
+///
+/// With `w - 1 = m 2^a` and `m` odd, the exponent is `(w - 1) >> c` for
+/// `c = a mod 4`, that is `m 2^tail` with `tail = a - c`.
 struct Test {
     modulus: Modulus,
-    /// `(w - 1) >> c`, that is `m 2^tail`.
-    exponent: Vec<u64>,
-    /// `a mod 4`, where `2^a` is the largest power of two dividing `w - 1`.
-    c: u64,
+    /// `m 2^tail`.
+    exponent: Zeroizing<Vec<u64>>,
     /// `a - c`, a multiple of 4.
     tail: u64,
     w_minus_3: Uint,
@@ -127,11 +130,11 @@ impl Test {
         let modulus = Modulus::new(w)?;
         let mut w_minus_3 = w.clone();
         w_minus_3.sub_assign(&Uint::from_u64(3, 1));
-        let mut exponent = w.as_limbs().to_vec();
+        let mut exponent = limb::widened(w.as_limbs(), w.nlimbs());
         if let Some(low) = exponent.first_mut() {
             *low ^= 1;
         }
-        let a = trailing_zeros(&exponent);
+        let a = limb::trailing_zeros(&exponent);
         let c = a & 3;
         limb::shr_secret(&mut exponent, c);
         Ok(Self {
@@ -140,7 +143,6 @@ impl Test {
             modulus,
             w_minus_3,
             exponent,
-            c,
             tail: a - c,
         })
     }
@@ -148,38 +150,42 @@ impl Test {
     /// A base for step 4.2, uniform in `[2, w - 2]` to within `2^-64`: `len(w)
     /// + 64` random bits reduced modulo `w - 3`, plus 2, in Montgomery form.
     fn random_base(&self, rng: &mut impl Rng) -> Result<Residue, Error> {
-        let mut random = vec![0u8; 8 * self.w_minus_3.nlimbs() + 8];
-        let filled = rng.fill_bytes(&mut random);
+        let mut random = Zeroizing::new(vec![0u8; 8 * self.w_minus_3.nlimbs() + 8]);
+        rng.fill_bytes(&mut random)?;
         let mut base = Uint::from_be_bytes(&random).rem(&self.w_minus_3);
-        random.zeroize();
-        filled?;
         base.add_assign(&Uint::from_u64(2, 1));
         Ok(self.modulus.to_residue(&base))
     }
 
     /// One round, steps 4.3 to 4.6: whether `z = base^m` is 1, or one of
     /// `z, z^2, ..., z^(2^(a-1))` is `-1`.
+    ///
+    /// The round also compares `z^(2^i)` for `a <= i <= tail + 2` with `-1`,
+    /// which the standard leaves out, because none of them can be `-1`.
+    /// `z^(2^a) = base^(w-1)`. If `base^(2^i m)` were `-1` modulo `w` for
+    /// some `i >= a`, the order of `base` modulo every prime `p` dividing `w`
+    /// would have exactly `i + 1` factors of 2, so `2^(i+1)` would divide
+    /// `p - 1`, every such `p` would be 1 modulo `2^(a+1)`, and so would
+    /// `w`, against `2^a` being the largest power of two dividing `w - 1`.
     fn round(&self, base: &Residue) -> Choice {
-        let (c, tail) = (self.c, self.tail);
+        let tail = self.tail;
         let one = self.one.as_montgomery().as_limbs();
         let minus_one = self.minus_one.as_montgomery().as_limbs();
         let mut pass = Choice::from(0);
-        // With t exponent bits left, a value in the sequence is
-        // z^(2^(tail - t)); its index tail - t must stay below a = tail + c
-        // for the -1 test, which fails only at t = 0 with c = 0.
+        // With t exponent bits left, the accumulator is z^(2^(tail - t)),
+        // in the sequence once t <= tail.
         let z = self.modulus.pow_observed(base, &self.exponent, |t, acc| {
             let t = t as u64;
-            let in_sequence = limb::choice(1 ^ limb::sbb(tail, t, 0).1);
-            let below_a = limb::choice(limb::nonzero(c | t));
-            pass |= in_sequence & below_a & limb::eq(acc, minus_one);
-            pass |= limb::choice(1 ^ limb::nonzero(t ^ tail)) & limb::eq(acc, one);
+            let in_sequence = !limb::choice(limb::sbb(tail, t, 0).1);
+            pass |= in_sequence & limb::eq(acc, minus_one);
+            pass |= t.ct_eq(&tail) & limb::eq(acc, one);
         });
-        // Indices tail + 1 to tail + 3 count while they stay below a.
+        // Indices tail + 1 and tail + 2, which reach a - 1 = tail + c - 1
+        // for every c up to 3.
         let mut z = z;
-        for step in 1..=3u64 {
+        for _ in 1..=2 {
             z = self.modulus.square(&z);
-            let below_a = limb::choice(limb::sbb(step, c, 0).1);
-            pass |= below_a & limb::eq(z.as_montgomery().as_limbs(), minus_one);
+            pass |= limb::eq(z.as_montgomery().as_limbs(), minus_one);
         }
         pass
     }
@@ -187,8 +193,6 @@ impl Test {
 
 impl Drop for Test {
     fn drop(&mut self) {
-        self.exponent.zeroize();
-        self.c.zeroize();
         self.tail.zeroize();
     }
 }
@@ -201,8 +205,11 @@ impl Drop for Test {
 /// Each candidate has its two top bits set (step 4.2.1), which also meets
 /// the bound of step 4.4, and its low bit set (step 4.3). Rejecting a
 /// candidate shows in the timing; the value accepted does not. The
-/// iteration limits are `5 nlen` for the first prime and `10 nlen` for the
-/// second, with `nlen = 2 bits`, and every candidate counts toward them.
+/// iteration limits are those of steps 4.7 and 5.8, `5 nlen` for the first
+/// prime and `10 nlen` for the second, with `nlen = 2 bits`. Every
+/// candidate counts toward them, including one that step 5.5 rejects as too
+/// close to the first prime, which the standard does not count; a random
+/// candidate is that close with probability near `2^-99`.
 ///
 /// # Errors
 ///
@@ -236,7 +243,7 @@ pub fn generate_rsa_prime(
     };
     let rounds = rsa_rounds(bits);
     let sieve = Sieve::new(width);
-    let mut bytes = vec![0u8; 8 * width];
+    let mut bytes = Zeroizing::new(vec![0u8; 8 * width]);
     for _ in 0..limit {
         rng.fill_bytes(&mut bytes)?;
         let mut candidate = Uint::from_be_bytes(&bytes);
@@ -254,11 +261,9 @@ pub fn generate_rsa_prime(
             continue;
         }
         if passes_miller_rabin(&candidate, rounds, rng)? {
-            bytes.zeroize();
             return Ok(candidate);
         }
     }
-    bytes.zeroize();
     Err(Error::PrimeNotFound)
 }
 
@@ -298,17 +303,6 @@ fn distance(x: &Uint, y: &Uint) -> Uint {
     diff
 }
 
-/// Trailing zero bits of `words`.
-fn trailing_zeros(words: &[u64]) -> u64 {
-    let mut count = 0u64;
-    let mut found = 0u64;
-    for &word in words {
-        count += limb::word_trailing_zeros(word) & limb::mask(1 ^ found);
-        found |= limb::nonzero(word);
-    }
-    count
-}
-
 /// Remainders of `2^(32 j)` modulo each small prime, for candidates of a
 /// fixed width.
 struct Sieve {
@@ -335,23 +329,23 @@ impl Sieve {
     /// Whether a small prime divides `w`. `w` must have the sieve's width
     /// and be larger than every small prime.
     fn has_small_factor(&self, w: &Uint) -> Choice {
-        let mut halves = Vec::with_capacity(self.halves);
-        for &limb in w.as_limbs() {
-            halves.push(limb & 0xffff_ffff);
-            halves.push(limb >> 32);
+        let mut halves = limb::scratch(self.halves);
+        let (pairs, _) = halves.as_chunks_mut::<2>();
+        for (pair, &limb) in pairs.iter_mut().zip(w.as_limbs()) {
+            pair[0] = limb & 0xffff_ffff;
+            pair[1] = limb >> 32;
         }
-        let mut found = 0u64;
+        let mut found = Choice::from(0);
         for (powers, &prime) in self.powers.chunks_exact(self.halves).zip(&SMALL_PRIMES) {
             // Each term is below 2^32 * 2^12, so the sum of up to 2^19 terms
             // fits a word.
             let sum = powers
                 .iter()
-                .zip(&halves)
+                .zip(halves.iter())
                 .fold(0u64, |acc, (&p, &h)| acc + u64::from(p) * h);
-            found |= 1 ^ limb::nonzero(barrett(sum, u64::from(prime)));
+            found |= barrett(sum, u64::from(prime)).ct_eq(&0);
         }
-        halves.zeroize();
-        limb::choice(found)
+        found
     }
 }
 
@@ -364,7 +358,7 @@ fn barrett(x: u64, s: u64) -> u64 {
     let q = ((u128::from(x) * u128::from(mu)) >> 64) as u64;
     let r = x - q * s;
     let (reduced, borrow) = limb::sbb(r, s, 0);
-    reduced ^ (limb::mask(borrow) & (reduced ^ r))
+    u64::conditional_select(&reduced, &r, limb::choice(borrow))
 }
 
 /// Primality of a public word by trial division.
@@ -473,7 +467,7 @@ mod tests {
 
     #[test]
     fn mersenne_prime_2_127_minus_1_is_prime() {
-        let w = Uint::from_limbs(alloc::vec![u64::MAX, u64::MAX >> 1]);
+        let w = Uint::from_limbs(&[u64::MAX, u64::MAX >> 1]);
         assert!(probable(&w));
     }
 
@@ -498,6 +492,100 @@ mod tests {
     #[test]
     fn miller_rabin_accepts_5() {
         assert!(miller_rabin(&Uint::from_u64(5, 1), 8, &mut TestRng(1)).is_ok_and(bool::from));
+    }
+
+    #[test]
+    fn rsa_rounds_follow_fips_186_5_table_b1() {
+        assert_eq!(
+            [1023, 1024, 1535, 1536, 2048, 4096].map(rsa_rounds),
+            [ADVERSARIAL_ROUNDS, 5, 5, 4, 4, 4]
+        );
+    }
+
+    fn pow_mod(base: u64, mut exp: u64, m: u64) -> u64 {
+        let (mut acc, mut base) = (1u128, u128::from(base));
+        let m = u128::from(m);
+        while exp > 0 {
+            if exp & 1 == 1 {
+                acc = acc * base % m;
+            }
+            base = base * base % m;
+            exp >>= 1;
+        }
+        acc as u64
+    }
+
+    /// Steps 4.3 to 4.6 of B.3.1 for odd `w > 3`, on machine words.
+    fn reference_round(w: u64, base: u64) -> bool {
+        let a = (w - 1).trailing_zeros();
+        let mut z = pow_mod(base, (w - 1) >> a, w);
+        if z == 1 || z == w - 1 {
+            return true;
+        }
+        for _ in 1..a {
+            z = pow_mod(z, 2, w);
+            if z == w - 1 {
+                return true;
+            }
+        }
+        false
+    }
+
+    #[test]
+    fn a_round_matches_the_standard_for_every_base_of_small_odd_values() -> Result<(), Error> {
+        // Odd w up to 2^10 + 1 covers every a mod 4 and a up to 10, and the
+        // wide representation covers exponents longer than one window.
+        for w in (5u64..=1025).step_by(2) {
+            for width in [1, 2] {
+                let test = Test::new(&Uint::from_u64(w, width))?;
+                for base in 2..=w - 2 {
+                    let residue = test.modulus.to_residue(&Uint::from_u64(base, width));
+                    assert_eq!(
+                        bool::from(test.round(&residue)),
+                        reference_round(w, base),
+                        "w = {w}, base = {base}, width {width}"
+                    );
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Hands out `candidate` for every draw of its width and `TestRng`
+    /// bytes for every other draw.
+    struct ReplayRng {
+        candidate: Vec<u8>,
+        other: TestRng,
+    }
+
+    impl Rng for ReplayRng {
+        fn fill_bytes(&mut self, dest: &mut [u8]) -> Result<(), oxi_ssl_rand::Error> {
+            if dest.len() == self.candidate.len() {
+                dest.copy_from_slice(&self.candidate);
+                Ok(())
+            } else {
+                self.other.fill_bytes(dest)
+            }
+        }
+    }
+
+    #[test]
+    fn the_second_prime_is_never_the_first() -> Result<(), Error> {
+        let e = Uint::from_u64(65_537, 1);
+        let p = generate_rsa_prime(128, &e, None, &mut TestRng(5))?;
+        let mut replay = ReplayRng {
+            candidate: p.to_be_bytes(16)?,
+            other: TestRng(9),
+        };
+        assert_eq!(
+            generate_rsa_prime(128, &e, None, &mut replay).map(|q| q == p),
+            Ok(true)
+        );
+        assert_eq!(
+            generate_rsa_prime(128, &e, Some(&p), &mut replay).map(|_| ()),
+            Err(Error::PrimeNotFound)
+        );
+        Ok(())
     }
 
     #[test]

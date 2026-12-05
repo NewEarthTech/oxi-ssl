@@ -73,7 +73,7 @@ impl RsaPrivateKey {
         if !bool::from(m.ct_lt(n.modulus())) {
             return Err(Error::MessageOutOfRange);
         }
-        let s = self.private_op(&m, rng)?;
+        let s = super::wiping_stack(|| self.private_op(&m, rng))?;
         s.to_be_bytes(self.public_key().size())
             .map_err(|_| Error::FaultDetected)
     }
@@ -106,6 +106,9 @@ impl RsaPrivateKey {
 }
 
 /// A random `r` modulo `n` and its inverse, both in Montgomery form.
+///
+/// Whether a draw has an inverse shows in the timing, as one more draw. A
+/// draw without one shares a factor with `n` and is discarded.
 fn blinding(n: &Modulus, rng: &mut impl Rng) -> Result<(Residue, Residue), Error> {
     let mut bytes = Zeroizing::new(vec![0u8; 8 * n.nlimbs() + BLINDING_EXTRA_BYTES]);
     for _ in 0..BLINDING_ATTEMPTS {

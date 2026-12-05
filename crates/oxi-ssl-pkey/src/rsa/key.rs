@@ -137,9 +137,10 @@ impl RsaPrivateKey {
     /// The parts must fit together the way `openssl rsa -check` requires:
     /// `e` odd and above 1, `n = p q`, `d e = 1 mod lcm(p - 1, q - 1)`,
     /// `dP = d mod (p - 1)`, `dQ = d mod (q - 1)`, and `qInv = q^-1 mod p`,
-    /// each CRT value fully reduced. Unlike OpenSSL, `d` must also be below
-    /// `n`. Primality, which needs a random generator, is
-    /// [`RsaPrivateKey::check`]'s job. `p` may be smaller than `q`.
+    /// each CRT value fully reduced. Unlike OpenSSL, which accepts any `d`
+    /// with no more bits than `n`, `d` must also be below `n`. Primality,
+    /// which needs a random generator, is [`RsaPrivateKey::check`]'s job.
+    /// `p` may be smaller than `q`.
     ///
     /// # Errors
     ///
@@ -147,6 +148,17 @@ impl RsaPrivateKey {
     /// [`Error::MultiPrime`] for more; the errors of [`RsaPublicKey::new`];
     /// [`Error::InvalidPrivateKey`] with the first problem found.
     pub fn from_components(
+        n: &[u8],
+        e: &[u8],
+        d: &[u8],
+        primes: &[&[u8]],
+        crt: Option<[&[u8]; 3]>,
+    ) -> Result<Self, Error> {
+        super::wiping_stack(|| Self::import(n, e, d, primes, crt))
+    }
+
+    /// [`RsaPrivateKey::from_components`] without the stack wipe.
+    fn import(
         n: &[u8],
         e: &[u8],
         d: &[u8],
@@ -207,11 +219,13 @@ impl RsaPrivateKey {
     /// ([`KeyProblem::QinvNotInverse`]); [`Error::ExponentNotInvertible`];
     /// the errors of [`RsaPublicKey::new`] for `n = p q`.
     pub fn from_primes(p: &[u8], q: &[u8], e: &[u8]) -> Result<Self, Error> {
-        Self::derive(
-            &Uint::from_be_bytes(p),
-            &Uint::from_be_bytes(q),
-            &Uint::from_be_bytes(e),
-        )
+        super::wiping_stack(|| {
+            Self::derive(
+                &Uint::from_be_bytes(p),
+                &Uint::from_be_bytes(q),
+                &Uint::from_be_bytes(e),
+            )
+        })
     }
 
     /// A new key of `bits` bits with public exponent `e` (big-endian, such
@@ -255,27 +269,39 @@ impl RsaPrivateKey {
             bits
         };
         let (p_bits, q_bits) = (nlen.div_ceil(2), nlen / 2);
-        let half = power_of_two(nlen / 2);
-        for _ in 0..GENERATE_ATTEMPTS {
-            let mut p = prime::generate_rsa_prime(p_bits, &e, None, rng).map_err(generate_error)?;
-            let q = prime::generate_rsa_prime(q_bits, &e, Some(&p), rng).map_err(generate_error)?;
-            // Order the primes p > q, as OpenSSL does. When the sizes differ
-            // p is already the larger, so a swap only ever trades values of
-            // one width.
-            let mut q = q
-                .resize(p.nlimbs())
-                .map_err(|_| Error::KeyGenerationFailed)?;
-            let swap = q.ct_gt(&p);
-            Uint::conditional_swap(&mut p, &mut q, swap);
-            let q = q
-                .resize(q_bits.div_ceil(64))
-                .map_err(|_| Error::KeyGenerationFailed)?;
-            let key = Self::derive(&p, &q, &e)?;
-            if bool::from(key.d.ct_gt(&half)) {
-                return Ok(key);
+        super::wiping_stack(|| {
+            for _ in 0..GENERATE_ATTEMPTS {
+                let first =
+                    prime::generate_rsa_prime(p_bits, &e, None, rng).map_err(generate_error)?;
+                let second = prime::generate_rsa_prime(q_bits, &e, Some(&first), rng)
+                    .map_err(generate_error)?;
+                if let Some(key) = Self::from_generated_primes(&first, &second, &e)? {
+                    return Ok(key);
+                }
             }
-        }
-        Err(Error::KeyGenerationFailed)
+            Err(Error::KeyGenerationFailed)
+        })
+    }
+
+    /// The key from two primes [`prime::generate_rsa_prime`] made, the
+    /// first at least as long as the second, ordered `p > q` as OpenSSL
+    /// orders them; `None` when `d <= 2^(nlen / 2)` (FIPS 186-5 Appendix
+    /// A.1.1, step 3.c), which calls for fresh primes.
+    fn from_generated_primes(first: &Uint, second: &Uint, e: &Uint) -> Result<Option<Self>, Error> {
+        // When the sizes differ the first is already the larger, so a swap
+        // only ever trades values of one width.
+        let mut p = first.clone();
+        let mut q = second
+            .resize(first.nlimbs())
+            .map_err(|_| Error::KeyGenerationFailed)?;
+        let swap = q.ct_gt(&p);
+        Uint::conditional_swap(&mut p, &mut q, swap);
+        let q = q
+            .resize(second.nlimbs())
+            .map_err(|_| Error::KeyGenerationFailed)?;
+        let key = Self::derive(&p, &q, e)?;
+        let half = power_of_two(key.public.bits / 2);
+        Ok(bool::from(key.d.ct_gt(&half)).then_some(key))
     }
 
     /// Tests `p` and `q` for primality with 64 rounds of Miller-Rabin each,
@@ -288,17 +314,19 @@ impl RsaPrivateKey {
     /// [`KeyProblem::QNotPrime`], and [`Error::Rng`] when the generator
     /// fails.
     pub fn check(&self, rng: &mut impl Rng) -> Result<(), Error> {
-        for (prime, why) in [
-            (&self.p, KeyProblem::PNotPrime),
-            (&self.q, KeyProblem::QNotPrime),
-        ] {
-            let is_prime =
-                prime::is_probable_prime(prime.modulus(), rng).map_err(generate_error)?;
-            if !bool::from(is_prime) {
-                return Err(Error::InvalidPrivateKey(why));
+        super::wiping_stack(|| {
+            for (prime, why) in [
+                (&self.p, KeyProblem::PNotPrime),
+                (&self.q, KeyProblem::QNotPrime),
+            ] {
+                let is_prime =
+                    prime::is_probable_prime(prime.modulus(), rng).map_err(generate_error)?;
+                if !bool::from(is_prime) {
+                    return Err(Error::InvalidPrivateKey(why));
+                }
             }
-        }
-        Ok(())
+            Ok(())
+        })
     }
 
     /// The public half.
@@ -373,11 +401,7 @@ impl RsaPrivateKey {
         let qinv = Option::<Uint>::from(q.modulus().inv_mod(p.modulus()))
             .ok_or(Error::InvalidPrivateKey(KeyProblem::QinvNotInverse))?;
         let qinv_p = p.to_residue(&qinv);
-        let prime_len = p
-            .modulus()
-            .bits_vartime()
-            .max(q.modulus().bits_vartime())
-            .div_ceil(8);
+        let prime_len = p.modulus().bits().max(q.modulus().bits()).div_ceil(8);
         Ok(Self {
             public,
             d,
@@ -448,9 +472,11 @@ fn secret_bytes(x: &Uint, len: usize) -> Zeroizing<Vec<u8>> {
     // Every caller's length holds its value: d < n, and each CRT value is
     // below its prime.
     let mut out = Zeroizing::new(alloc::vec![0u8; len]);
-    if x.write_be_bytes(&mut out).is_err() {
-        out.fill(0);
-    }
+    super::wiping_stack(|| {
+        if x.write_be_bytes(&mut out).is_err() {
+            out.fill(0);
+        }
+    });
     out
 }
 
@@ -515,6 +541,93 @@ mod tests {
             key.sign_raw(&[0x0a, 0xe6], &mut rng()),
             Err(Error::FaultDetected)
         );
+    }
+
+    /// Hands out zero bytes only.
+    struct ZeroRng;
+
+    impl Rng for ZeroRng {
+        fn fill_bytes(&mut self, dest: &mut [u8]) -> Result<(), oxi_ssl_rand::Error> {
+            dest.fill(0);
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn sign_raw_refuses_a_generator_that_gives_no_blinding_value() {
+        // r = 0 has no inverse, so every draw fails.
+        assert_eq!(
+            textbook().sign_raw(&[0x0a, 0xe6], &mut ZeroRng),
+            Err(Error::RandomnessRejected)
+        );
+    }
+
+    #[test]
+    fn the_crt_runs_on_the_blinded_message() {
+        // 54 is 1 modulo q = 53, so the wrong dQ = 48 gives the right half
+        // for 54 itself, and only a blinded input exposes the fault.
+        let mut key = textbook();
+        key.dq = Uint::from_u64(48, 1);
+        for seed in 1..=4u64 {
+            let mut rng = TestRng(0x5eed_0000 + seed);
+            assert_eq!(
+                key.sign_raw(&[54], &mut rng),
+                Err(Error::FaultDetected),
+                "seed {seed}"
+            );
+        }
+    }
+
+    #[test]
+    fn verify_raw_takes_exactly_the_modulus_length() {
+        let public = textbook().public_key().clone();
+        assert_eq!(public.verify_raw(&[0x41]), Err(Error::SignatureLength));
+        assert_eq!(
+            public.verify_raw(&[0, 0, 0x41]),
+            Err(Error::SignatureLength)
+        );
+        assert_eq!(public.verify_raw(&[0, 0x41]), Ok(alloc::vec![0x0a, 0xe6]));
+    }
+
+    #[test]
+    fn generated_primes_are_ordered_p_above_q() -> Result<(), Error> {
+        let (small, large) = (Uint::from_u64(53, 1), Uint::from_u64(61, 1));
+        let key = RsaPrivateKey::from_generated_primes(&small, &large, &Uint::from_u64(17, 1))?
+            .ok_or(Error::KeyGenerationFailed)?;
+        assert_eq!(key.p().as_slice(), [61]);
+        assert_eq!(key.q().as_slice(), [53]);
+        Ok(())
+    }
+
+    #[test]
+    fn generated_primes_whose_d_is_too_small_are_refused() -> Result<(), Error> {
+        // n = 3233 has 12 bits. e = 1783 gives d = 7 modulo 3120, not above
+        // 2^6; e = 17 gives d = 2753.
+        let (p, q) = (Uint::from_u64(61, 1), Uint::from_u64(53, 1));
+        let small_d = RsaPrivateKey::from_generated_primes(&p, &q, &Uint::from_u64(1783, 1))?;
+        assert!(small_d.is_none());
+        let large_d = RsaPrivateKey::from_generated_primes(&p, &q, &Uint::from_u64(17, 1))?;
+        assert_eq!(large_d.map(|key| key.d().to_vec()), Some(D.to_vec()));
+        Ok(())
+    }
+
+    #[test]
+    fn generate_orders_the_primes_at_an_even_size() {
+        for seed in 1..=4u64 {
+            let key = RsaPrivateKey::generate(1024, &F4, &mut TestRng(0x0dd5_0000 + seed));
+            let key = key.unwrap_or_else(|err| panic!("{err}"));
+            assert!(key.p().as_slice() > key.q().as_slice(), "seed {seed}");
+        }
+    }
+
+    #[test]
+    fn public_key_import_takes_an_e_of_up_to_16384_bits() {
+        let mut e = alloc::vec![0u8; 2048];
+        e[0] = 0x80;
+        e[2047] = 0x01;
+        assert!(RsaPublicKey::new(N, &e).is_ok());
+        e.insert(0, 0x01);
+        assert_eq!(RsaPublicKey::new(N, &e).err(), Some(Error::BadExponent));
     }
 
     #[test]
