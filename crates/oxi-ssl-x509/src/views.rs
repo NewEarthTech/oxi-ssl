@@ -82,15 +82,18 @@ impl KeyUsage {
     pub const ENCIPHER_ONLY: u16 = 1 << 7;
     /// decipherOnly (8).
     pub const DECIPHER_ONLY: u16 = 1 << 8;
+    /// Every bit RFC 5280 names, 0 to 8.
+    const DEFINED: u16 = (1 << 9) - 1;
 
     /// The usages in `bits`, the named bits above or'ed together.
     ///
     /// # Errors
     ///
-    /// [`Error::InvalidValue`] when no bit is set: RFC 5280 section 4.2.1.3
-    /// requires at least one.
+    /// [`Error::InvalidValue`] when no bit is set (RFC 5280 section 4.2.1.3
+    /// requires at least one) or a bit above decipherOnly is, which RFC
+    /// 5280 does not define.
     pub fn new(bits: u16) -> Result<Self, Error> {
-        if bits == 0 {
+        if bits == 0 || bits & !Self::DEFINED != 0 {
             Err(Error::InvalidValue)
         } else {
             Ok(Self(bits))
@@ -241,8 +244,12 @@ impl SubjectKeyIdentifier {
 
     /// [`SubjectKeyIdentifier::from_spki`] of the key's
     /// SubjectPublicKeyInfo.
-    pub fn from_public_key(key: &PublicKey) -> Self {
-        Self::from_spki(&key.to_der()).unwrap_or(Self(Vec::new()))
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`SubjectKeyIdentifier::from_spki`].
+    pub fn from_public_key(key: &PublicKey) -> Result<Self, Error> {
+        Self::from_spki(&key.to_der())
     }
 }
 
@@ -778,6 +785,11 @@ mod tests {
         assert_eq!(decode::<KeyUsage>("0303000100"), trailing_zero);
         assert_eq!(decode::<KeyUsage>("030100"), Err(Error::InvalidValue));
         assert_eq!(decode::<KeyUsage>("030400010101"), Err(Error::InvalidValue));
+        // decipherOnly (8) and bit 9, and bits 14 and 15, which RFC 5280
+        // does not define.
+        assert_eq!(decode::<KeyUsage>("03030680c0"), Err(Error::InvalidValue));
+        assert_eq!(decode::<KeyUsage>("0303008003"), Err(Error::InvalidValue));
+        assert_eq!(KeyUsage::new(1 << 9), Err(Error::InvalidValue));
     }
 
     #[test]

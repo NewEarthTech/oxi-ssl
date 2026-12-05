@@ -62,24 +62,18 @@ struct Frame {
 }
 
 /// Whether `issuer`'s key is one `child`'s signature algorithm verifies with:
-/// a key that decodes, of the algorithm the registry row names, as
+/// a key that decodes, of an algorithm the registry row accepts, as
 /// openssl-verification-options(1) requires of a candidate issuer. A
-/// signature whose algorithm names no oxi-ssl key (RSA until oxi-ssl reads
-/// RSA keys) or that is not in the registry keeps its candidates, and so
-/// does an EC key on a curve oxi-ssl lacks, so the path fails on the
-/// signature with the reason. The TBSCertificate's signature field decides,
+/// signature that is not in the registry keeps its candidates, and so does
+/// an EC key on a curve oxi-ssl lacks, so the path fails on the signature
+/// with the reason. The TBSCertificate's signature field decides,
 /// so an outer signatureAlgorithm that differs fails on the signature too.
 fn key_fits(child: &Facts<'_>, issuer: &Facts<'_>) -> bool {
-    let Some(needed) = child
-        .certificate
-        .tbs_signature()
-        .algorithm()
-        .and_then(crate::Algorithm::key)
-    else {
+    let Some(algorithm) = child.certificate.tbs_signature().algorithm() else {
         return true;
     };
     match issuer.public_key() {
-        Ok(key) => key.algorithm() == needed,
+        Ok(key) => algorithm.accepts_key(key.algorithm()),
         Err(crate::Error::PublicKey(oxi_ssl_pkcs::Error::UnsupportedCurve)) => true,
         Err(_) => false,
     }

@@ -52,7 +52,7 @@ impl Extension {
     ///
     /// [`Error::Der`] when `value` is not exactly one DER element.
     pub fn new(oid: ObjectIdentifier, critical: bool, value: Vec<u8>) -> Result<Self, Error> {
-        let mut reader = Reader::new(&value);
+        let mut reader = Reader::new(&[]).encapsulated(&value)?;
         reader.read_element()?;
         reader.finish()?;
         Ok(Self {
@@ -99,7 +99,7 @@ impl Extension {
         if self.oid != T::OID {
             return Err(Error::InvalidValue);
         }
-        let mut reader = Reader::new(&self.value);
+        let mut reader = Reader::new(&[]).encapsulated(&self.value)?;
         let value = T::decode(&mut reader)?;
         reader.finish()?;
         Ok(value)
@@ -256,8 +256,20 @@ mod tests {
         assert_eq!(list.len(), 2);
         assert_eq!(list.get(&KeyUsage::OID), Some(&usage));
         assert_eq!(
-            Extensions::new(vec![usage.clone(), leaf, usage]),
+            Extensions::new(vec![usage.clone(), leaf.clone(), usage.clone()]),
             Err(Error::DuplicateExtension)
+        );
+        let san =
+            Extension::new(crate::SubjectAltName::OID, false, hex("30038201 61")).expect("san");
+        assert_eq!(
+            Extensions::new(vec![usage.clone(), leaf.clone(), san.clone(), leaf]),
+            Err(Error::DuplicateExtension),
+            "the second extension repeated, not next to its twin"
+        );
+        assert_eq!(
+            Extensions::new(vec![san.clone(), usage.clone(), san]),
+            Err(Error::DuplicateExtension),
+            "the first repeated last"
         );
     }
 

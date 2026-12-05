@@ -321,6 +321,11 @@ impl<'a> Facts<'a> {
         let unhandled_critical = extensions
             .iter()
             .any(|extension| extension.critical() && !HANDLED.contains(extension.oid()));
+        if let Some(usage) = key_usage
+            && !key_usage_fits_key(usage, certificate.subject_public_key_info())
+        {
+            invalid.get_or_insert(VerifyErrorKind::InvalidExtension);
+        }
         Self {
             certificate,
             issuer: names::canonical(certificate.issuer()),
@@ -432,5 +437,31 @@ fn netscape_cert_type(
             invalid.get_or_insert(VerifyErrorKind::InvalidExtension);
             None
         }
+    }
+}
+
+/// Whether a keyUsage suits the subject's key: an ML-DSA or SLH-DSA key
+/// only signs, so its keyUsage holds a signing bit and no encipherment or
+/// agreement bit (RFC 9881 section 5, RFC 9909 section 6), and an ML-KEM
+/// key only encapsulates, so keyEncipherment is its only bit (RFC 9935
+/// section 5). Both oracles accept these certificates.
+fn key_usage_fits_key(usage: KeyUsage, spki: &[u8]) -> bool {
+    let Some(algorithm) = oxi_ssl_pkcs::SubjectPublicKeyInfo::from_der(spki)
+        .ok()
+        .and_then(|info| oxi_ssl_pkcs::KeyAlgorithm::from_oid(info.algorithm.oid()))
+    else {
+        return true;
+    };
+    let bits = usage.bits();
+    let signing = KeyUsage::DIGITAL_SIGNATURE
+        | KeyUsage::CONTENT_COMMITMENT
+        | KeyUsage::KEY_CERT_SIGN
+        | KeyUsage::CRL_SIGN;
+    match algorithm {
+        oxi_ssl_pkcs::KeyAlgorithm::MlDsa(_) | oxi_ssl_pkcs::KeyAlgorithm::SlhDsa(_) => {
+            bits & signing != 0 && bits & !signing == 0
+        }
+        oxi_ssl_pkcs::KeyAlgorithm::MlKem(_) => bits == KeyUsage::KEY_ENCIPHERMENT,
+        _ => true,
     }
 }

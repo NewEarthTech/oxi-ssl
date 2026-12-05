@@ -215,14 +215,6 @@ const LIMBO_DIFFERENCES: &[(&str, &str)] = &[
         "RFC 5280 4.2.1.6 asks the CA for preferred name syntax; oxi-ssl takes an underscore in a DNS name, as 4.1.1 does",
     ),
     (
-        "rfc9881::ml-dsa-44-key-*",
-        "an RFC 9881 rule for the issuing CA on ML-DSA key usage, which path validation does not check; 4.1.1 accepts it too",
-    ),
-    (
-        "webpki::cryptographydotio-chain",
-        "RSA: oxi-ssl-pkcs reads no RSA key until M3b part 2, so the issuer's key does not decode (error 6)",
-    ),
-    (
         "webpki::*",
         "a CA/Browser Forum Baseline Requirements rule, not RFC 5280's; 4.1.1 accepts it too",
     ),
@@ -250,15 +242,15 @@ const LIMBO_DIFFERENCES: &[(&str, &str)] = &[
         "bettertls::pathbuilding::tc80",
         "a SHA-1 signature on the only valid path: with no security level oxi-ssl accepts it, as `openssl verify` does; level 1 and up refuse it (error 68)",
     ),
-    (
-        "online::*",
-        "RSA: oxi-ssl-pkcs reads no RSA key until M3b part 2, so the issuer's key does not decode (error 6)",
-    ),
 ];
 
 /// Cases where oxi-ssl and OpenSSL 4.1.1 differ on accepting the chain, in
 /// the same form.
 const ORACLE_DIFFERENCES: &[(&str, &str)] = &[
+    (
+        "rfc9881::ml-dsa-44-key-*",
+        "RFC 9881 section 5: an ML-DSA key only signs, so keyEncipherment or keyAgreement in its keyUsage is inconsistent (error 41)",
+    ),
     (
         "cve::cve-2025-61727",
         "RFC 5280 4.2.1.10 and RFC 9525 6.3: a wildcard name inside an excluded subtree's reach (`*.example.com` over `bar.example.com`) violates it",
@@ -304,16 +296,8 @@ const ORACLE_DIFFERENCES: &[(&str, &str)] = &[
         "RFC 9525 6.3: a wildcard is only the whole leftmost label",
     ),
     (
-        "webpki::cryptographydotio-chain",
-        "RSA: oxi-ssl-pkcs reads no RSA key until M3b part 2, so the issuer's key does not decode (error 6)",
-    ),
-    (
         "webpki::forbidden-*",
-        "the root's key is P-192, DSA or RSA, which oxi-ssl does not decode (error 6)",
-    ),
-    (
-        "online::*",
-        "RSA: oxi-ssl-pkcs reads no RSA key until M3b part 2, so the issuer's key does not decode (error 6)",
+        "the root's key is P-192 or DSA, which oxi-ssl does not decode (error 6), or an RSA key its key module refuses",
     ),
 ];
 

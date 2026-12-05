@@ -90,22 +90,11 @@ fn signature_failure(err: Error) -> VerifyErrorKind {
     }
 }
 
-/// Checks `subject`'s signature with `issuer`'s key. A signature algorithm
-/// whose registry row names no oxi-ssl key, RSA until oxi-ssl reads RSA
-/// keys, fails with [`Error::UnsupportedKey`] underneath.
+/// Checks `subject`'s signature with `issuer`'s key.
 fn check_signature(subject: &Facts<'_>, issuer: &Facts<'_>, depth: usize, failures: &mut Failures) {
-    let no_key = subject
-        .certificate
-        .signature_algorithm()
-        .algorithm()
-        .is_some_and(|algorithm| algorithm.key().is_none());
-    let result = if no_key {
-        Err(Error::UnsupportedKey)
-    } else {
-        issuer
-            .public_key()
-            .and_then(|key| subject.certificate.verify_signature(key))
-    };
+    let result = issuer
+        .public_key()
+        .and_then(|key| subject.certificate.verify_signature(key));
     if let Err(err) = result {
         failures
             .0

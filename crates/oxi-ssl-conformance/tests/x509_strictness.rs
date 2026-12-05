@@ -768,7 +768,7 @@ fn crafted_certificates_read_as_recorded() {
     ))
     .sign_deterministic(&key, algorithm)
     .expect("CA");
-    let skid = SubjectKeyIdentifier::from_public_key(&public).0;
+    let skid = SubjectKeyIdentifier::from_public_key(&public).expect("SKID").0;
 
     let mut mismatches = Vec::new();
     let all = oracles();

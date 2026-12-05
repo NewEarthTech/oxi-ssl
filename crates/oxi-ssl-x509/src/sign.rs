@@ -9,11 +9,12 @@ use oxi_ssl_asn1::{BitString, Reader, Writer};
 use oxi_ssl_hash::{Algorithm as Digest, Hasher};
 use oxi_ssl_pkcs::{KeyAlgorithm, PrivateKey, PublicKey};
 use oxi_ssl_pkey::ec;
+use oxi_ssl_pkey::rsa::{PssParams, SaltLength};
 use oxi_ssl_rand::Rng;
 
 use crate::{
-    Algorithm, Certificate, Error, Extension, Extensions, Name, SerialNumber, SignatureAlgorithm,
-    SignatureLayout, Validity,
+    Algorithm, Certificate, Error, Extension, Extensions, Name, RsaPssParameters, SerialNumber,
+    SignatureAlgorithm, SignatureLayout, Validity,
 };
 
 impl Certificate {
@@ -25,22 +26,18 @@ impl Certificate {
     /// [`Error::SignatureAlgorithmMismatch`] when the signatureAlgorithm
     /// field differs from the TBSCertificate's signature field (RFC 5280
     /// section 4.1.1.2), [`Error::UnsupportedAlgorithm`] for an algorithm
-    /// outside the registry, [`Error::UnsupportedKey`] for RSA until
-    /// oxi-ssl reads RSA keys, [`Error::KeyMismatch`] for a key of another
-    /// algorithm or parameter set, and [`Error::InvalidSignature`].
+    /// outside the registry, [`Error::KeyMismatch`] for a key of another
+    /// algorithm or parameter set, or an RSASSA-PSS key whose parameters
+    /// the signature's break, and [`Error::InvalidSignature`].
     pub fn verify_signature(&self, issuer_key: &PublicKey) -> Result<(), Error> {
         if self.signature_algorithm_der() != self.tbs_signature_der() {
             return Err(Error::SignatureAlgorithmMismatch);
         }
-        let algorithm = self
-            .signature_algorithm()
-            .algorithm()
-            .ok_or(Error::UnsupportedAlgorithm)?;
         if self.signature_has_unused_bits() {
             return Err(Error::InvalidSignature);
         }
         verify(
-            algorithm,
+            self.signature_algorithm(),
             issuer_key,
             self.tbs_der(),
             self.signature_value(),
@@ -55,11 +52,6 @@ impl Certificate {
     /// The errors of [`Certificate::verify_signature`], and
     /// [`Error::PublicKey`] when the issuer's key does not decode.
     pub fn verify_issued_by(&self, issuer: &Self) -> Result<(), Error> {
-        if let Some(algorithm) = self.signature_algorithm().algorithm()
-            && algorithm.key().is_none()
-        {
-            return Err(Error::UnsupportedKey);
-        }
         self.verify_signature(&issuer.public_key()?)
     }
 }
@@ -67,11 +59,33 @@ impl Certificate {
 /// Whether `key` is a key `algorithm` verifies or signs with. An ECDSA row
 /// takes a key on any curve.
 fn key_fits(algorithm: Algorithm, key: KeyAlgorithm) -> Result<(), Error> {
-    match algorithm.key() {
-        None => Err(Error::UnsupportedKey),
-        Some(needed) if needed == key => Ok(()),
-        Some(_) => Err(Error::KeyMismatch),
+    if algorithm.accepts_key(key) {
+        Ok(())
+    } else {
+        Err(Error::KeyMismatch)
     }
+}
+
+/// The PSS parameters a signature is verified under: the signature's own,
+/// which an RSASSA-PSS key with parameters restricts to its digests and at
+/// least its salt length (RFC 4055 section 3.3). The salt length is exact.
+fn pss_parameters(
+    signature: &RsaPssParameters,
+    key: Option<&oxi_ssl_pkcs::RsaPssParameters>,
+) -> Result<PssParams, Error> {
+    if let Some(key) = key
+        && (key.digest() != signature.digest
+            || key.mgf1_digest() != signature.mgf1_digest
+            || key.salt_length() > signature.salt_length)
+    {
+        return Err(Error::KeyMismatch);
+    }
+    let salt = usize::try_from(signature.salt_length).map_err(|_| Error::InvalidSignature)?;
+    Ok(PssParams {
+        digest: signature.digest,
+        mgf1_digest: signature.mgf1_digest,
+        salt_length: SaltLength::Exact(salt),
+    })
 }
 
 /// The digest of `message`; a registry row never names an extendable-output
@@ -87,11 +101,14 @@ fn digest(algorithm: Digest, message: &[u8]) -> Result<Vec<u8>, Error> {
 }
 
 fn verify(
-    algorithm: Algorithm,
+    signature_algorithm: &SignatureAlgorithm,
     key: &PublicKey,
     message: &[u8],
     signature: &[u8],
 ) -> Result<(), Error> {
+    let algorithm = signature_algorithm
+        .algorithm()
+        .ok_or(Error::UnsupportedAlgorithm)?;
     key_fits(algorithm, key.algorithm())?;
     let valid = match (algorithm.layout(), key) {
         (SignatureLayout::Raw, PublicKey::MlDsa(key)) => {
@@ -112,6 +129,24 @@ fn verify(
             ec::Signature::from_der(key.curve(), signature)
                 .and_then(|signature| key.verify_digest(&digest, &signature))
                 .is_ok()
+        }
+        (SignatureLayout::RsaPkcs1v15, PublicKey::Rsa(key)) => {
+            let hash = algorithm.digest().ok_or(Error::UnsupportedAlgorithm)?;
+            let digest = digest(hash, message)?;
+            key.verify_pkcs1v15(hash, &digest, signature).is_ok()
+        }
+        (SignatureLayout::RsaPss, PublicKey::Rsa(_) | PublicKey::RsaPss { .. }) => {
+            let SignatureAlgorithm::RsaPss(parameters) = signature_algorithm else {
+                return Err(Error::InvalidAlgorithmParameters);
+            };
+            let (rsa, restriction) = match key {
+                PublicKey::RsaPss { key, parameters } => (key, parameters.as_ref()),
+                PublicKey::Rsa(key) => (key, None),
+                _ => return Err(Error::KeyMismatch),
+            };
+            let parameters = pss_parameters(parameters, restriction)?;
+            let digest = digest(parameters.digest, message)?;
+            rsa.verify_pss(&parameters, &digest, signature).is_ok()
         }
         _ => return Err(Error::KeyMismatch),
     };

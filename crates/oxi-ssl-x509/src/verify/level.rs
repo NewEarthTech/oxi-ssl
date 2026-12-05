@@ -78,6 +78,7 @@ pub(crate) fn key_bits(key: &PublicKey) -> u32 {
             ec::Curve::P521 => 256,
             _ => 0,
         },
+        PublicKey::Rsa(key) | PublicKey::RsaPss { key, .. } => rsa_bits(key.bits()),
         _ => algorithm_bits(key.algorithm()),
     }
 }
@@ -113,13 +114,15 @@ fn digest_bits(digest: Digest) -> u32 {
 /// `signer_bits`: the digest's for schemes that hash first, the key's for
 /// ML-DSA, SLH-DSA, and EdDSA, which sign the message itself.
 pub(crate) fn signature_bits(algorithm: &SignatureAlgorithm, signer_bits: u32) -> u32 {
-    match algorithm {
-        SignatureAlgorithm::RsaPss(parameters) => digest_bits(parameters.digest),
-        SignatureAlgorithm::Known(known) => match (known.layout(), known.digest()) {
-            (SignatureLayout::Raw, _) => signer_bits,
-            (_, Some(digest)) => digest_bits(digest),
-            (_, None) => 0,
-        },
+    if let SignatureAlgorithm::RsaPss(parameters) = algorithm {
+        return digest_bits(parameters.digest);
+    }
+    match algorithm
+        .algorithm()
+        .map(|known| (known.layout(), known.digest()))
+    {
+        Some((SignatureLayout::Raw, _)) => signer_bits,
+        Some((_, Some(digest))) => digest_bits(digest),
         _ => 0,
     }
 }
