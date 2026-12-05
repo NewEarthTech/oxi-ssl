@@ -294,10 +294,12 @@ pub fn verify_report_with(
 }
 
 /// The trust anchor a CRL issuer's own path reaches, validated as `verify`
-/// validates with `options`, every certificate's revocation checked but
-/// without `extended_crl` (so a CRL path never needs another), and without
-/// a purpose or reference identities, within `budget`, and the work it
-/// spent.
+/// validates with `options`, within `budget`, and the work it spent. Under
+/// [`CrlCheck::All`] every certificate of the CRL path has its revocation
+/// checked, as both oracles check it under `-crl_check_all`, and under
+/// [`CrlCheck::Target`] none, as under `-crl_check`; never with
+/// `extended_crl`, so a CRL path never needs another; and without a
+/// purpose or reference identities.
 pub(crate) fn crl_issuer_path(
     issuer: &Certificate,
     intermediates: &[Certificate],
@@ -306,7 +308,9 @@ pub(crate) fn crl_issuer_path(
     budget: u64,
 ) -> (Option<Vec<u8>>, u64) {
     let mut nested = options.clone();
-    nested.crl_check = CrlCheck::All;
+    if nested.crl_check != CrlCheck::All {
+        nested.crl_check = CrlCheck::Off;
+    }
     nested.extended_crl = false;
     nested.purpose = None;
     nested.identities.clear();

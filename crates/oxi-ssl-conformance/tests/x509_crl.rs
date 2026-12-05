@@ -754,6 +754,10 @@ fn a_million_entries_parse_and_search_in_linear_time() {
     for count in [250_000u64, 1_000_000] {
         let (crl, build) = big_crl(count);
         let der = crl.to_der().to_vec();
+        // Kept for timing `openssl crl -inform DER -noout` on the same CRL.
+        let kept = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("x509_crl/{count}.der"));
+        fs::create_dir_all(kept.parent().expect("parent")).expect("dir");
+        fs::write(&kept, &der).expect("write");
         let mut parse = f64::MAX;
         let mut search = f64::MAX;
         let mut read = None;

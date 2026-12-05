@@ -3578,10 +3578,12 @@ x509-crl/revocation/basic/both-revoked/root.crl.pem	openssl ca -gencrl -cert <ro
 x509-crl/revocation/basic/no-crl/trusted.pem	cat of the certificates root
 x509-crl/revocation/basic/no-crl/untrusted.pem	cat of the certificates int
 x509-crl/revocation/basic/no-crl/leaf.pem	cat of the certificates leaf
+x509-crl/revocation/basic/no-crl/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/basic/no-root-crl/trusted.pem	cat of the certificates root
 x509-crl/revocation/basic/no-root-crl/untrusted.pem	cat of the certificates int
 x509-crl/revocation/basic/no-root-crl/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/basic/no-root-crl/int.crl.pem	openssl ca -gencrl -cert <int> -keyfile <int's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20
+x509-crl/revocation/basic/no-root-crl/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/basic/root-revoked-itself/trusted.pem	cat of the certificates root
 x509-crl/revocation/basic/root-revoked-itself/untrusted.pem	cat of the certificates int
 x509-crl/revocation/basic/root-revoked-itself/leaf.pem	cat of the certificates leaf
@@ -3596,34 +3598,42 @@ x509-crl/revocation/basic/hold/trusted.pem	cat of the certificates root
 x509-crl/revocation/basic/hold/untrusted.pem	cat of the certificates int
 x509-crl/revocation/basic/hold/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/basic/hold/int.crl.pem	openssl ca -gencrl -cert <int> -keyfile <int's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: 4:certificateHold; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20
+x509-crl/revocation/basic/hold/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/basic/remove-from-crl/trusted.pem	cat of the certificates root
 x509-crl/revocation/basic/remove-from-crl/untrusted.pem	cat of the certificates int
 x509-crl/revocation/basic/remove-from-crl/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/basic/remove-from-crl/int.crl.pem	openssl ca -gencrl -cert <int> -keyfile <int's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: 4:removeFromCRL; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20
+x509-crl/revocation/basic/remove-from-crl/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/basic/key-compromise/trusted.pem	cat of the certificates root
 x509-crl/revocation/basic/key-compromise/untrusted.pem	cat of the certificates int
 x509-crl/revocation/basic/key-compromise/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/basic/key-compromise/int.crl.pem	openssl ca -gencrl -cert <int> -keyfile <int's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: 4:keyCompromise; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20
+x509-crl/revocation/basic/key-compromise/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/basic/revoked-after-time/trusted.pem	cat of the certificates root
 x509-crl/revocation/basic/revoked-after-time/untrusted.pem	cat of the certificates int
 x509-crl/revocation/basic/revoked-after-time/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/basic/revoked-after-time/int.crl.pem	DER from scripts/x509-crl-fixtures.sh's craft.py, spec {'version':None,'this':'260101000000Z','next':'360101000000Z','entries':[(4,'270301000000Z',None)],'exts':None}, signed with openssl pkeyutl -sign -rawin; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20; PEM from openssl crl
+x509-crl/revocation/basic/revoked-after-time/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/basic/v1-crl/trusted.pem	cat of the certificates root
 x509-crl/revocation/basic/v1-crl/untrusted.pem	cat of the certificates int
 x509-crl/revocation/basic/v1-crl/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/basic/v1-crl/int.crl.pem	openssl ca -gencrl -cert <int> -keyfile <int's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: 4; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20
+x509-crl/revocation/basic/v1-crl/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/basic/no-next-update/trusted.pem	cat of the certificates root
 x509-crl/revocation/basic/no-next-update/untrusted.pem	cat of the certificates int
 x509-crl/revocation/basic/no-next-update/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/basic/no-next-update/int.crl.pem	DER from scripts/x509-crl-fixtures.sh's craft.py, spec {'version':1,'this':'260101000000Z','next':None,'entries':[(4,'260301000000Z',None)],'exts':None}, signed with openssl pkeyutl -sign -rawin; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20; PEM from openssl crl
+x509-crl/revocation/basic/no-next-update/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/basic/empty-list/trusted.pem	cat of the certificates root
 x509-crl/revocation/basic/empty-list/untrusted.pem	cat of the certificates int
 x509-crl/revocation/basic/empty-list/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/basic/empty-list/int.crl.pem	DER from scripts/x509-crl-fixtures.sh's craft.py, spec {'version':1,'this':'260101000000Z','next':'360101000000Z','entries':[],'empty_list':True,'exts':[('0603551d14',False,'020101')]}, signed with openssl pkeyutl -sign -rawin; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20; PEM from openssl crl
+x509-crl/revocation/basic/empty-list/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/basic/reason-undecodable/trusted.pem	cat of the certificates root
 x509-crl/revocation/basic/reason-undecodable/untrusted.pem	cat of the certificates int
 x509-crl/revocation/basic/reason-undecodable/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/basic/reason-undecodable/int.crl.pem	DER from scripts/x509-crl-fixtures.sh's craft.py, spec {'version':1,'this':'260101000000Z','next':'360101000000Z','entries':[(4,'260301000000Z',[('0603551d15',False,'0101ff')])],'exts':None}, signed with openssl pkeyutl -sign -rawin; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20; PEM from openssl crl
+x509-crl/revocation/basic/reason-undecodable/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/basic/root-target/trusted.pem	cat of the certificates root
 x509-crl/revocation/basic/root-target/leaf.pem	cat of the certificates root
 x509-crl/revocation/basic/root-target/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: 1; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
@@ -3631,171 +3641,221 @@ x509-crl/revocation/time/expired/trusted.pem	cat of the certificates root
 x509-crl/revocation/time/expired/untrusted.pem	cat of the certificates int
 x509-crl/revocation/time/expired/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/time/expired/int.crl.pem	openssl ca -gencrl -cert <int> -keyfile <int's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20260201000000Z; index entries: none; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20
+x509-crl/revocation/time/expired/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/time/expired-revoked/trusted.pem	cat of the certificates root
 x509-crl/revocation/time/expired-revoked/untrusted.pem	cat of the certificates int
 x509-crl/revocation/time/expired-revoked/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/time/expired-revoked/int.crl.pem	openssl ca -gencrl -cert <int> -keyfile <int's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20260201000000Z; index entries: 4; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20
+x509-crl/revocation/time/expired-revoked/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/time/not-yet-valid/trusted.pem	cat of the certificates root
 x509-crl/revocation/time/not-yet-valid/untrusted.pem	cat of the certificates int
 x509-crl/revocation/time/not-yet-valid/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/time/not-yet-valid/int.crl.pem	openssl ca -gencrl -cert <int> -keyfile <int's key> -crl_lastupdate 20270101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20
+x509-crl/revocation/time/not-yet-valid/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/time/not-yet-valid-revoked/trusted.pem	cat of the certificates root
 x509-crl/revocation/time/not-yet-valid-revoked/untrusted.pem	cat of the certificates int
 x509-crl/revocation/time/not-yet-valid-revoked/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/time/not-yet-valid-revoked/int.crl.pem	openssl ca -gencrl -cert <int> -keyfile <int's key> -crl_lastupdate 20270101000000Z -crl_nextupdate 20360101000000Z; index entries: 4; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20
+x509-crl/revocation/time/not-yet-valid-revoked/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/time/expired-and-leaf-expired/trusted.pem	cat of the certificates root
 x509-crl/revocation/time/expired-and-leaf-expired/untrusted.pem	cat of the certificates int
 x509-crl/revocation/time/expired-and-leaf-expired/leaf.pem	cat of the certificates leaf-exp
 x509-crl/revocation/time/expired-and-leaf-expired/int.crl.pem	openssl ca -gencrl -cert <int> -keyfile <int's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20260201000000Z; index entries: none; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20
+x509-crl/revocation/time/expired-and-leaf-expired/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/time/at-this-update/trusted.pem	cat of the certificates root
 x509-crl/revocation/time/at-this-update/untrusted.pem	cat of the certificates int
 x509-crl/revocation/time/at-this-update/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/time/at-this-update/int.crl.pem	openssl ca -gencrl -cert <int> -keyfile <int's key> -crl_lastupdate 20260601000000Z -crl_nextupdate 20360101000000Z; index entries: 4; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20
+x509-crl/revocation/time/at-this-update/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/time/at-next-update/trusted.pem	cat of the certificates root
 x509-crl/revocation/time/at-next-update/untrusted.pem	cat of the certificates int
 x509-crl/revocation/time/at-next-update/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/time/at-next-update/int.crl.pem	openssl ca -gencrl -cert <int> -keyfile <int's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20260601000000Z; index entries: 4; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20
+x509-crl/revocation/time/at-next-update/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/time/no-check-time/trusted.pem	cat of the certificates root
 x509-crl/revocation/time/no-check-time/untrusted.pem	cat of the certificates int
 x509-crl/revocation/time/no-check-time/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/time/no-check-time/int.crl.pem	openssl ca -gencrl -cert <int> -keyfile <int's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20260201000000Z; index entries: 4; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20
+x509-crl/revocation/time/no-check-time/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/time/no-check-time-leaf/trusted.pem	cat of the certificates root
 x509-crl/revocation/time/no-check-time-leaf/untrusted.pem	cat of the certificates int
 x509-crl/revocation/time/no-check-time-leaf/leaf.pem	cat of the certificates leaf-exp
 x509-crl/revocation/time/no-check-time-leaf/int.crl.pem	openssl ca -gencrl -cert <int> -keyfile <int's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20
+x509-crl/revocation/time/no-check-time-leaf/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/select/expired-then-valid/trusted.pem	cat of the certificates root
 x509-crl/revocation/select/expired-then-valid/untrusted.pem	cat of the certificates int
 x509-crl/revocation/select/expired-then-valid/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/select/expired-then-valid/a.crl.pem	openssl ca -gencrl -cert <int> -keyfile <int's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20260201000000Z; index entries: 4; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20
 x509-crl/revocation/select/expired-then-valid/b.crl.pem	openssl ca -gencrl -cert <int> -keyfile <int's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20
+x509-crl/revocation/select/expired-then-valid/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/select/critical-then-valid/trusted.pem	cat of the certificates root
 x509-crl/revocation/select/critical-then-valid/untrusted.pem	cat of the certificates int
 x509-crl/revocation/select/critical-then-valid/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/select/critical-then-valid/a.crl.pem	openssl ca -gencrl -cert <int> -keyfile <int's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z -crlexts with: 1.2.3.4=critical,DER:0500; index entries: 4; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20
 x509-crl/revocation/select/critical-then-valid/b.crl.pem	openssl ca -gencrl -cert <int> -keyfile <int's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20
+x509-crl/revocation/select/critical-then-valid/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/select/badsig-then-valid/trusted.pem	cat of the certificates root
 x509-crl/revocation/select/badsig-then-valid/untrusted.pem	cat of the certificates int
 x509-crl/revocation/select/badsig-then-valid/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/select/badsig-then-valid/a.crl.pem	openssl crl -badsig of: openssl ca -gencrl -cert <int> -keyfile <int's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20
 x509-crl/revocation/select/badsig-then-valid/b.crl.pem	openssl ca -gencrl -cert <int> -keyfile <int's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20
+x509-crl/revocation/select/badsig-then-valid/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/select/scope-then-valid/trusted.pem	cat of the certificates root
 x509-crl/revocation/select/scope-then-valid/untrusted.pem	cat of the certificates int
 x509-crl/revocation/select/scope-then-valid/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/select/scope-then-valid/a.crl.pem	openssl ca -gencrl -cert <int> -keyfile <int's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z -crlexts with: issuingDistributionPoint=critical,@idp [idp] onlyCA=TRUE; index entries: 4; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20
 x509-crl/revocation/select/scope-then-valid/b.crl.pem	openssl ca -gencrl -cert <int> -keyfile <int's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20
+x509-crl/revocation/select/scope-then-valid/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/select/not-yet-valid-or-expired/trusted.pem	cat of the certificates root
 x509-crl/revocation/select/not-yet-valid-or-expired/untrusted.pem	cat of the certificates int
 x509-crl/revocation/select/not-yet-valid-or-expired/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/select/not-yet-valid-or-expired/a.crl.pem	openssl ca -gencrl -cert <int> -keyfile <int's key> -crl_lastupdate 20270101000000Z -crl_nextupdate 20360101000000Z; index entries: 4; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20
 x509-crl/revocation/select/not-yet-valid-or-expired/b.crl.pem	openssl ca -gencrl -cert <int> -keyfile <int's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20260201000000Z; index entries: none; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20
+x509-crl/revocation/select/not-yet-valid-or-expired/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/select/critical-or-expired/trusted.pem	cat of the certificates root
 x509-crl/revocation/select/critical-or-expired/untrusted.pem	cat of the certificates int
 x509-crl/revocation/select/critical-or-expired/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/select/critical-or-expired/a.crl.pem	openssl ca -gencrl -cert <int> -keyfile <int's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z -crlexts with: 1.2.3.4=critical,DER:0500; index entries: 4; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20
 x509-crl/revocation/select/critical-or-expired/b.crl.pem	openssl ca -gencrl -cert <int> -keyfile <int's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20260201000000Z; index entries: none; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20
+x509-crl/revocation/select/critical-or-expired/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/select/scope-or-expired/trusted.pem	cat of the certificates root
 x509-crl/revocation/select/scope-or-expired/untrusted.pem	cat of the certificates int
 x509-crl/revocation/select/scope-or-expired/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/select/scope-or-expired/a.crl.pem	openssl ca -gencrl -cert <int> -keyfile <int's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z -crlexts with: issuingDistributionPoint=critical,@idp [idp] onlyCA=TRUE; index entries: 4; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20
 x509-crl/revocation/select/scope-or-expired/b.crl.pem	openssl ca -gencrl -cert <int> -keyfile <int's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20260201000000Z; index entries: none; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20
+x509-crl/revocation/select/scope-or-expired/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/select/newer-wins/trusted.pem	cat of the certificates root
 x509-crl/revocation/select/newer-wins/untrusted.pem	cat of the certificates int
 x509-crl/revocation/select/newer-wins/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/select/newer-wins/a.crl.pem	openssl ca -gencrl -cert <int> -keyfile <int's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: 4; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20
 x509-crl/revocation/select/newer-wins/b.crl.pem	openssl ca -gencrl -cert <int> -keyfile <int's key> -crl_lastupdate 20260201000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20
+x509-crl/revocation/select/newer-wins/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/select/same-time-first-wins/trusted.pem	cat of the certificates root
 x509-crl/revocation/select/same-time-first-wins/untrusted.pem	cat of the certificates int
 x509-crl/revocation/select/same-time-first-wins/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/select/same-time-first-wins/a.crl.pem	openssl ca -gencrl -cert <int> -keyfile <int's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: 4; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20
 x509-crl/revocation/select/same-time-first-wins/b.crl.pem	openssl ca -gencrl -cert <int> -keyfile <int's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20
+x509-crl/revocation/select/same-time-first-wins/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/order/critical-expired/trusted.pem	cat of the certificates root
 x509-crl/revocation/order/critical-expired/untrusted.pem	cat of the certificates int
 x509-crl/revocation/order/critical-expired/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/order/critical-expired/a.crl.pem	openssl ca -gencrl -cert <int> -keyfile <int's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20260201000000Z -crlexts with: 1.2.3.4=critical,DER:0500; index entries: 4; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20
+x509-crl/revocation/order/critical-expired/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/order/scope-expired/trusted.pem	cat of the certificates root
 x509-crl/revocation/order/scope-expired/untrusted.pem	cat of the certificates int
 x509-crl/revocation/order/scope-expired/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/order/scope-expired/a.crl.pem	openssl ca -gencrl -cert <int> -keyfile <int's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20260201000000Z -crlexts with: issuingDistributionPoint=critical,@idp [idp] onlyCA=TRUE; index entries: 4; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20
+x509-crl/revocation/order/scope-expired/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/order/critical-scope/trusted.pem	cat of the certificates root
 x509-crl/revocation/order/critical-scope/untrusted.pem	cat of the certificates int
 x509-crl/revocation/order/critical-scope/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/order/critical-scope/a.crl.pem	openssl ca -gencrl -cert <int> -keyfile <int's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z -crlexts with: 1.2.3.4=critical,DER:0500 issuingDistributionPoint=critical,@idp [idp] onlyCA=TRUE; index entries: 4; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20
+x509-crl/revocation/order/critical-scope/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/order/critical-badsig/trusted.pem	cat of the certificates root
 x509-crl/revocation/order/critical-badsig/untrusted.pem	cat of the certificates int
 x509-crl/revocation/order/critical-badsig/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/order/critical-badsig/a.crl.pem	openssl crl -badsig of: openssl ca -gencrl -cert <int> -keyfile <int's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z -crlexts with: 1.2.3.4=critical,DER:0500; index entries: 4; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20
+x509-crl/revocation/order/critical-badsig/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/order/scope-badsig/trusted.pem	cat of the certificates root
 x509-crl/revocation/order/scope-badsig/untrusted.pem	cat of the certificates int
 x509-crl/revocation/order/scope-badsig/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/order/scope-badsig/a.crl.pem	openssl crl -badsig of: openssl ca -gencrl -cert <int> -keyfile <int's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z -crlexts with: issuingDistributionPoint=critical,@idp [idp] onlyCA=TRUE; index entries: 4; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20
+x509-crl/revocation/order/scope-badsig/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/order/expired-badsig/trusted.pem	cat of the certificates root
 x509-crl/revocation/order/expired-badsig/untrusted.pem	cat of the certificates int
 x509-crl/revocation/order/expired-badsig/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/order/expired-badsig/a.crl.pem	openssl crl -badsig of: openssl ca -gencrl -cert <int> -keyfile <int's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20260201000000Z; index entries: 4; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20
+x509-crl/revocation/order/expired-badsig/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/order/not-yet-valid-critical/trusted.pem	cat of the certificates root
 x509-crl/revocation/order/not-yet-valid-critical/untrusted.pem	cat of the certificates int
 x509-crl/revocation/order/not-yet-valid-critical/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/order/not-yet-valid-critical/a.crl.pem	openssl ca -gencrl -cert <int> -keyfile <int's key> -crl_lastupdate 20270101000000Z -crl_nextupdate 20360101000000Z -crlexts with: 1.2.3.4=critical,DER:0500; index entries: 4; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20
+x509-crl/revocation/order/not-yet-valid-critical/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/order/no-crl-sign-exp/trusted.pem	cat of the certificates root
 x509-crl/revocation/order/no-crl-sign-exp/untrusted.pem	cat of the certificates int2
 x509-crl/revocation/order/no-crl-sign-exp/leaf.pem	cat of the certificates leaf2
 x509-crl/revocation/order/no-crl-sign-exp/a.crl.pem	openssl ca -gencrl -cert <int2> -keyfile <int2's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20260201000000Z; index entries: 4; issuer key .tmp/keys/ED25519-60.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 60
+x509-crl/revocation/order/no-crl-sign-exp/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/order/no-crl-sign-crit/trusted.pem	cat of the certificates root
 x509-crl/revocation/order/no-crl-sign-crit/untrusted.pem	cat of the certificates int2
 x509-crl/revocation/order/no-crl-sign-crit/leaf.pem	cat of the certificates leaf2
 x509-crl/revocation/order/no-crl-sign-crit/a.crl.pem	openssl ca -gencrl -cert <int2> -keyfile <int2's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z -crlexts with: 1.2.3.4=critical,DER:0500; index entries: 4; issuer key .tmp/keys/ED25519-60.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 60
+x509-crl/revocation/order/no-crl-sign-crit/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/order/no-crl-sign-badsig/trusted.pem	cat of the certificates root
 x509-crl/revocation/order/no-crl-sign-badsig/untrusted.pem	cat of the certificates int2
 x509-crl/revocation/order/no-crl-sign-badsig/leaf.pem	cat of the certificates leaf2
 x509-crl/revocation/order/no-crl-sign-badsig/a.crl.pem	openssl crl -badsig of: openssl ca -gencrl -cert <int2> -keyfile <int2's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: 4; issuer key .tmp/keys/ED25519-60.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 60
+x509-crl/revocation/order/no-crl-sign-badsig/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/order/purpose-revoked/trusted.pem	cat of the certificates root
 x509-crl/revocation/order/purpose-revoked/untrusted.pem	cat of the certificates int
 x509-crl/revocation/order/purpose-revoked/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/order/purpose-revoked/a.crl.pem	openssl ca -gencrl -cert <int> -keyfile <int's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: 4; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20
+x509-crl/revocation/order/purpose-revoked/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/order/critical-cert-revoked/trusted.pem	cat of the certificates root
 x509-crl/revocation/order/critical-cert-revoked/untrusted.pem	cat of the certificates int
 x509-crl/revocation/order/critical-cert-revoked/leaf.pem	cat of the certificates leaf-crit
 x509-crl/revocation/order/critical-cert-revoked/a.crl.pem	openssl ca -gencrl -cert <int> -keyfile <int's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: 4; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20
+x509-crl/revocation/order/critical-cert-revoked/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/order/hostname-revoked/trusted.pem	cat of the certificates root
 x509-crl/revocation/order/hostname-revoked/untrusted.pem	cat of the certificates int
 x509-crl/revocation/order/hostname-revoked/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/order/hostname-revoked/a.crl.pem	openssl ca -gencrl -cert <int> -keyfile <int's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: 4; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20
+x509-crl/revocation/order/hostname-revoked/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/order/expired-leaf-revoked/trusted.pem	cat of the certificates root
 x509-crl/revocation/order/expired-leaf-revoked/untrusted.pem	cat of the certificates int
 x509-crl/revocation/order/expired-leaf-revoked/leaf.pem	cat of the certificates leaf-exp
 x509-crl/revocation/order/expired-leaf-revoked/a.crl.pem	openssl ca -gencrl -cert <int> -keyfile <int's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: 4; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20
+x509-crl/revocation/order/expired-leaf-revoked/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/order/badsig-leaf-revoked/trusted.pem	cat of the certificates root
 x509-crl/revocation/order/badsig-leaf-revoked/untrusted.pem	cat of the certificates int
 x509-crl/revocation/order/badsig-leaf-revoked/leaf.pem	cat of the certificates leaf-badsig
 x509-crl/revocation/order/badsig-leaf-revoked/a.crl.pem	openssl ca -gencrl -cert <int> -keyfile <int's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: 4; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20
+x509-crl/revocation/order/badsig-leaf-revoked/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/order/name-constraints-revoked/trusted.pem	cat of the certificates root
 x509-crl/revocation/order/name-constraints-revoked/untrusted.pem	cat of the certificates int-nc
 x509-crl/revocation/order/name-constraints-revoked/leaf.pem	cat of the certificates leaf-nc
 x509-crl/revocation/order/name-constraints-revoked/a.crl.pem	openssl ca -gencrl -cert <int-nc> -keyfile <int-nc's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: 4; issuer key .tmp/keys/ED25519-80.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 80
+x509-crl/revocation/order/name-constraints-revoked/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/order/expired-crl-purpose/trusted.pem	cat of the certificates root
 x509-crl/revocation/order/expired-crl-purpose/untrusted.pem	cat of the certificates int
 x509-crl/revocation/order/expired-crl-purpose/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/order/expired-crl-purpose/a.crl.pem	openssl ca -gencrl -cert <int> -keyfile <int's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20260201000000Z; index entries: 4; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20
+x509-crl/revocation/order/expired-crl-purpose/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/issuer/other-key-no-akid/trusted.pem	cat of the certificates root
 x509-crl/revocation/issuer/other-key-no-akid/untrusted.pem	cat of the certificates int
 x509-crl/revocation/issuer/other-key-no-akid/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/issuer/other-key-no-akid/a.crl.pem	openssl ca -gencrl -cert <int-other-key> -keyfile <int-other-key's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: 4; issuer key .tmp/keys/ED25519-50.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 50
+x509-crl/revocation/issuer/other-key-no-akid/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/issuer/other-key-akid/trusted.pem	cat of the certificates root
 x509-crl/revocation/issuer/other-key-akid/untrusted.pem	cat of the certificates int
 x509-crl/revocation/issuer/other-key-akid/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/issuer/other-key-akid/a.crl.pem	openssl ca -gencrl -cert <int-other-key> -keyfile <int-other-key's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z -crlexts with: authorityKeyIdentifier=keyid:always; index entries: 4; issuer key .tmp/keys/ED25519-50.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 50
+x509-crl/revocation/issuer/other-key-akid/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
+x509-crl/revocation/issuer/alternate-key/trusted.pem	cat of the certificates root
+x509-crl/revocation/issuer/alternate-key/untrusted.pem	cat of the certificates int int-alt
+x509-crl/revocation/issuer/alternate-key/leaf.pem	cat of the certificates leaf
+x509-crl/revocation/issuer/alternate-key/a.crl.pem	openssl ca -gencrl -cert <int-alt> -keyfile <int-alt's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z -crlexts with: authorityKeyIdentifier=keyid:always; index entries: 4; issuer key .tmp/keys/ED25519-55.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 55
+x509-crl/revocation/issuer/alternate-key/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
+x509-crl/revocation/issuer/alternate-key-unvalidated/trusted.pem	cat of the certificates root
+x509-crl/revocation/issuer/alternate-key-unvalidated/untrusted.pem	cat of the certificates int int-other-key
+x509-crl/revocation/issuer/alternate-key-unvalidated/leaf.pem	cat of the certificates leaf
+x509-crl/revocation/issuer/alternate-key-unvalidated/a.crl.pem	openssl ca -gencrl -cert <int-other-key> -keyfile <int-other-key's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z -crlexts with: authorityKeyIdentifier=keyid:always; index entries: 4; issuer key .tmp/keys/ED25519-50.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 50
+x509-crl/revocation/issuer/alternate-key-unvalidated/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/issuer/unrelated/trusted.pem	cat of the certificates root
 x509-crl/revocation/issuer/unrelated/untrusted.pem	cat of the certificates int
 x509-crl/revocation/issuer/unrelated/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/issuer/unrelated/a.crl.pem	openssl ca -gencrl -cert <other> -keyfile <other's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: 4; issuer key .tmp/keys/ED25519-40.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 40
+x509-crl/revocation/issuer/unrelated/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/issuer/no-crl-sign/trusted.pem	cat of the certificates root
 x509-crl/revocation/issuer/no-crl-sign/untrusted.pem	cat of the certificates int2
 x509-crl/revocation/issuer/no-crl-sign/leaf.pem	cat of the certificates leaf2
 x509-crl/revocation/issuer/no-crl-sign/a.crl.pem	openssl ca -gencrl -cert <int2> -keyfile <int2's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-60.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 60
+x509-crl/revocation/issuer/no-crl-sign/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/issuer/no-key-usage/trusted.pem	cat of the certificates root
 x509-crl/revocation/issuer/no-key-usage/untrusted.pem	cat of the certificates int-noku
 x509-crl/revocation/issuer/no-key-usage/leaf.pem	cat of the certificates leaf3
 x509-crl/revocation/issuer/no-key-usage/a.crl.pem	openssl ca -gencrl -cert <int-noku> -keyfile <int-noku's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: 4; issuer key .tmp/keys/ED25519-70.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 70
+x509-crl/revocation/issuer/no-key-usage/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/issuer/leaf-anchor-no-issuer/trusted.pem	cat of the certificates leaf
 x509-crl/revocation/issuer/leaf-anchor-no-issuer/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/issuer/leaf-anchor-no-issuer/a.crl.pem	openssl ca -gencrl -cert <int> -keyfile <int's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: 4; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20
@@ -3815,54 +3875,67 @@ x509-crl/revocation/crit/crit0/trusted.pem	cat of the certificates root
 x509-crl/revocation/crit/crit0/untrusted.pem	cat of the certificates int
 x509-crl/revocation/crit/crit0/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/crit/crit0/a.crl.pem	openssl ca -gencrl -cert <int> -keyfile <int's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z -crlexts with: 1.2.3.4=critical,DER:0500; index entries: none; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20
+x509-crl/revocation/crit/crit0/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/crit/crit-number/trusted.pem	cat of the certificates root
 x509-crl/revocation/crit/crit-number/untrusted.pem	cat of the certificates int
 x509-crl/revocation/crit/crit-number/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/crit/crit-number/a.crl.pem	DER from scripts/x509-crl-fixtures.sh's craft.py, spec {'version':1,'this':'260101000000Z','next':'360101000000Z','entries':[],'exts':[('0603551d14',True,'020101')]}, signed with openssl pkeyutl -sign -rawin; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20; PEM from openssl crl
+x509-crl/revocation/crit/crit-number/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/crit/crit-akid/trusted.pem	cat of the certificates root
 x509-crl/revocation/crit/crit-akid/untrusted.pem	cat of the certificates int
 x509-crl/revocation/crit/crit-akid/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/crit/crit-akid/a.crl.pem	openssl ca -gencrl -cert <int> -keyfile <int's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z -crlexts with: authorityKeyIdentifier=critical,keyid:always; index entries: none; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20
+x509-crl/revocation/crit/crit-akid/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/crit/crit-fresh/trusted.pem	cat of the certificates root
 x509-crl/revocation/crit/crit-fresh/untrusted.pem	cat of the certificates int
 x509-crl/revocation/crit/crit-fresh/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/crit/crit-fresh/a.crl.pem	openssl ca -gencrl -cert <int> -keyfile <int's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z -crlexts with: freshestCRL=critical,URI:http://crl.example/d.crl; index entries: none; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20
+x509-crl/revocation/crit/crit-fresh/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/crit/crit-idp/trusted.pem	cat of the certificates root
 x509-crl/revocation/crit/crit-idp/untrusted.pem	cat of the certificates int
 x509-crl/revocation/crit/crit-idp/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/crit/crit-idp/a.crl.pem	openssl ca -gencrl -cert <int> -keyfile <int's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z -crlexts with: issuingDistributionPoint=critical,@idp [idp] onlyuser=TRUE; index entries: 4; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20
+x509-crl/revocation/crit/crit-idp/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/crit/entry-crit/trusted.pem	cat of the certificates root
 x509-crl/revocation/crit/entry-crit/untrusted.pem	cat of the certificates int
 x509-crl/revocation/crit/entry-crit/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/crit/entry-crit/a.crl.pem	DER from scripts/x509-crl-fixtures.sh's craft.py, spec {'version':1,'this':'260101000000Z','next':'360101000000Z','entries':[(4,'260301000000Z',[('06032a0304',True,'0500')])],'exts':None}, signed with openssl pkeyutl -sign -rawin; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20; PEM from openssl crl
+x509-crl/revocation/crit/entry-crit/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/crit/entry-crit-other/trusted.pem	cat of the certificates root
 x509-crl/revocation/crit/entry-crit-other/untrusted.pem	cat of the certificates int
 x509-crl/revocation/crit/entry-crit-other/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/crit/entry-crit-other/a.crl.pem	DER from scripts/x509-crl-fixtures.sh's craft.py, spec {'version':1,'this':'260101000000Z','next':'360101000000Z','entries':[(5,'260301000000Z',[('06032a0304',True,'0500')])],'exts':None}, signed with openssl pkeyutl -sign -rawin; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20; PEM from openssl crl
+x509-crl/revocation/crit/entry-crit-other/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/crit/entry-noncrit/trusted.pem	cat of the certificates root
 x509-crl/revocation/crit/entry-noncrit/untrusted.pem	cat of the certificates int
 x509-crl/revocation/crit/entry-noncrit/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/crit/entry-noncrit/a.crl.pem	DER from scripts/x509-crl-fixtures.sh's craft.py, spec {'version':1,'this':'260101000000Z','next':'360101000000Z','entries':[(5,'260301000000Z',[('06032a0304',False,'0500')])],'exts':None}, signed with openssl pkeyutl -sign -rawin; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20; PEM from openssl crl
+x509-crl/revocation/crit/entry-noncrit/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/crit/entry-reason-crit/trusted.pem	cat of the certificates root
 x509-crl/revocation/crit/entry-reason-crit/untrusted.pem	cat of the certificates int
 x509-crl/revocation/crit/entry-reason-crit/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/crit/entry-reason-crit/a.crl.pem	DER from scripts/x509-crl-fixtures.sh's craft.py, spec {'version':1,'this':'260101000000Z','next':'360101000000Z','entries':[(5,'260301000000Z',[('0603551d15',True,'0a0101')])],'exts':None}, signed with openssl pkeyutl -sign -rawin; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20; PEM from openssl crl
+x509-crl/revocation/crit/entry-reason-crit/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/crit/entry-issuer-crit/trusted.pem	cat of the certificates root
 x509-crl/revocation/crit/entry-issuer-crit/untrusted.pem	cat of the certificates int
 x509-crl/revocation/crit/entry-issuer-crit/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/crit/entry-issuer-crit/a.crl.pem	DER from scripts/x509-crl-fixtures.sh's craft.py, spec {'version':1,'this':'260101000000Z','next':'360101000000Z','entries':[(5,'260301000000Z',[('0603551d1d',True,'3010a40e300c310a300806035504030c0178')])],'exts':[('0603551d1c',True,'30038401ff')]}, signed with openssl pkeyutl -sign -rawin; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20; PEM from openssl crl
+x509-crl/revocation/crit/entry-issuer-crit/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/crit/ignore-critical/trusted.pem	cat of the certificates root
 x509-crl/revocation/crit/ignore-critical/untrusted.pem	cat of the certificates int
 x509-crl/revocation/crit/ignore-critical/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/crit/ignore-critical/a.crl.pem	openssl ca -gencrl -cert <int> -keyfile <int's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z -crlexts with: 1.2.3.4=critical,DER:0500; index entries: 4; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20
+x509-crl/revocation/crit/ignore-critical/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/scope/only-ca-on-leaf/trusted.pem	cat of the certificates root
 x509-crl/revocation/scope/only-ca-on-leaf/untrusted.pem	cat of the certificates int
 x509-crl/revocation/scope/only-ca-on-leaf/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/scope/only-ca-on-leaf/a.crl.pem	openssl ca -gencrl -cert <int> -keyfile <int's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z -crlexts with: issuingDistributionPoint=critical,@idp [idp] onlyCA=TRUE; index entries: 4; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20
+x509-crl/revocation/scope/only-ca-on-leaf/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/scope/only-attribute/trusted.pem	cat of the certificates root
 x509-crl/revocation/scope/only-attribute/untrusted.pem	cat of the certificates int
 x509-crl/revocation/scope/only-attribute/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/scope/only-attribute/a.crl.pem	openssl ca -gencrl -cert <int> -keyfile <int's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z -crlexts with: issuingDistributionPoint=critical,@idp [idp] onlyAA=TRUE; index entries: none; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20
+x509-crl/revocation/scope/only-attribute/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/scope/only-user-on-ca/trusted.pem	cat of the certificates root
 x509-crl/revocation/scope/only-user-on-ca/untrusted.pem	cat of the certificates int
 x509-crl/revocation/scope/only-user-on-ca/leaf.pem	cat of the certificates leaf
@@ -3877,170 +3950,206 @@ x509-crl/revocation/scope/dp-match/trusted.pem	cat of the certificates root
 x509-crl/revocation/scope/dp-match/untrusted.pem	cat of the certificates int
 x509-crl/revocation/scope/dp-match/leaf.pem	cat of the certificates leaf-dp
 x509-crl/revocation/scope/dp-match/a.crl.pem	openssl ca -gencrl -cert <int> -keyfile <int's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z -crlexts with: issuingDistributionPoint=critical,@idp [idp] fullname=URI:http://crl.example/a.crl; index entries: none; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20
+x509-crl/revocation/scope/dp-match/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/scope/dp-mismatch/trusted.pem	cat of the certificates root
 x509-crl/revocation/scope/dp-mismatch/untrusted.pem	cat of the certificates int
 x509-crl/revocation/scope/dp-mismatch/leaf.pem	cat of the certificates leaf-dp
 x509-crl/revocation/scope/dp-mismatch/a.crl.pem	openssl ca -gencrl -cert <int> -keyfile <int's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z -crlexts with: issuingDistributionPoint=critical,@idp [idp] fullname=URI:http://crl.example/b.crl; index entries: none; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20
+x509-crl/revocation/scope/dp-mismatch/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/scope/dp-but-certificate-has-none/trusted.pem	cat of the certificates root
 x509-crl/revocation/scope/dp-but-certificate-has-none/untrusted.pem	cat of the certificates int
 x509-crl/revocation/scope/dp-but-certificate-has-none/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/scope/dp-but-certificate-has-none/a.crl.pem	openssl ca -gencrl -cert <int> -keyfile <int's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z -crlexts with: issuingDistributionPoint=critical,@idp [idp] fullname=URI:http://crl.example/a.crl; index entries: none; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20
+x509-crl/revocation/scope/dp-but-certificate-has-none/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/scope/indirect/trusted.pem	cat of the certificates root
 x509-crl/revocation/scope/indirect/untrusted.pem	cat of the certificates int
 x509-crl/revocation/scope/indirect/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/scope/indirect/a.crl.pem	openssl ca -gencrl -cert <int> -keyfile <int's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z -crlexts with: issuingDistributionPoint=critical,@idp [idp] indirectCRL=TRUE; index entries: none; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20
+x509-crl/revocation/scope/indirect/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/reasons/some/trusted.pem	cat of the certificates root
 x509-crl/revocation/reasons/some/untrusted.pem	cat of the certificates int
 x509-crl/revocation/reasons/some/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/reasons/some/a.crl.pem	openssl ca -gencrl -cert <int> -keyfile <int's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z -crlexts with: issuingDistributionPoint=critical,@idp [idp] onlysomereasons=keyCompromise,CACompromise; index entries: none; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20
+x509-crl/revocation/reasons/some/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/reasons/some-and-rest/trusted.pem	cat of the certificates root
 x509-crl/revocation/reasons/some-and-rest/untrusted.pem	cat of the certificates int
 x509-crl/revocation/reasons/some-and-rest/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/reasons/some-and-rest/a.crl.pem	openssl ca -gencrl -cert <int> -keyfile <int's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z -crlexts with: issuingDistributionPoint=critical,@idp [idp] onlysomereasons=keyCompromise,CACompromise; index entries: none; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20
 x509-crl/revocation/reasons/some-and-rest/b.crl.pem	openssl ca -gencrl -cert <int> -keyfile <int's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z -crlexts with: issuingDistributionPoint=critical,@idp [idp] onlysomereasons=affiliationChanged,superseded,cessationOfOperation,certificateHold,privilegeWithdrawn,AACompromise; index entries: none; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20
+x509-crl/revocation/reasons/some-and-rest/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/reasons/all-listed/trusted.pem	cat of the certificates root
 x509-crl/revocation/reasons/all-listed/untrusted.pem	cat of the certificates int
 x509-crl/revocation/reasons/all-listed/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/reasons/all-listed/a.crl.pem	openssl ca -gencrl -cert <int> -keyfile <int's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z -crlexts with: issuingDistributionPoint=critical,@idp [idp] onlysomereasons=keyCompromise,CACompromise,affiliationChanged,superseded,cessationOfOperation,certificateHold,privilegeWithdrawn,AACompromise; index entries: none; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20
+x509-crl/revocation/reasons/all-listed/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/reasons/some-revoked/trusted.pem	cat of the certificates root
 x509-crl/revocation/reasons/some-revoked/untrusted.pem	cat of the certificates int
 x509-crl/revocation/reasons/some-revoked/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/reasons/some-revoked/a.crl.pem	openssl ca -gencrl -cert <int> -keyfile <int's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z -crlexts with: issuingDistributionPoint=critical,@idp [idp] onlysomereasons=keyCompromise,CACompromise; index entries: 4:keyCompromise; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20
+x509-crl/revocation/reasons/some-revoked/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/reasons/some-and-full/trusted.pem	cat of the certificates root
 x509-crl/revocation/reasons/some-and-full/untrusted.pem	cat of the certificates int
 x509-crl/revocation/reasons/some-and-full/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/reasons/some-and-full/a.crl.pem	openssl ca -gencrl -cert <int> -keyfile <int's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z -crlexts with: issuingDistributionPoint=critical,@idp [idp] onlysomereasons=keyCompromise,CACompromise; index entries: none; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20
 x509-crl/revocation/reasons/some-and-full/b.crl.pem	openssl ca -gencrl -cert <int> -keyfile <int's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: 4; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20
+x509-crl/revocation/reasons/some-and-full/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/delta/base-and-delta/trusted.pem	cat of the certificates root
 x509-crl/revocation/delta/base-and-delta/untrusted.pem	cat of the certificates int
 x509-crl/revocation/delta/base-and-delta/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/delta/base-and-delta/a.crl.pem	DER from scripts/x509-crl-fixtures.sh's craft.py, spec {'version':1,'this':'260101000000Z','next':'360101000000Z','entries':[],'exts':[('0603551d14',False,'020101'),('0603551d2e',False,'30243022a020a01e861c687474703a2f2f63726c2e6578616d706c652f64656c74612e63726c')]}, signed with openssl pkeyutl -sign -rawin; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20; PEM from openssl crl
 x509-crl/revocation/delta/base-and-delta/b.crl.pem	DER from scripts/x509-crl-fixtures.sh's craft.py, spec {'version':1,'this':'260201000000Z','next':'360101000000Z','entries':[(4,'260301000000Z',None)],'exts':[('0603551d14',False,'020102'),('0603551d1b',True,'020101')]}, signed with openssl pkeyutl -sign -rawin; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20; PEM from openssl crl
+x509-crl/revocation/delta/base-and-delta/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/delta/no-freshest/trusted.pem	cat of the certificates root
 x509-crl/revocation/delta/no-freshest/untrusted.pem	cat of the certificates int
 x509-crl/revocation/delta/no-freshest/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/delta/no-freshest/a.crl.pem	DER from scripts/x509-crl-fixtures.sh's craft.py, spec {'version':1,'this':'260101000000Z','next':'360101000000Z','entries':[],'exts':[('0603551d14',False,'020101')]}, signed with openssl pkeyutl -sign -rawin; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20; PEM from openssl crl
 x509-crl/revocation/delta/no-freshest/b.crl.pem	DER from scripts/x509-crl-fixtures.sh's craft.py, spec {'version':1,'this':'260201000000Z','next':'360101000000Z','entries':[(4,'260301000000Z',None)],'exts':[('0603551d14',False,'020102'),('0603551d1b',True,'020101')]}, signed with openssl pkeyutl -sign -rawin; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20; PEM from openssl crl
+x509-crl/revocation/delta/no-freshest/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/delta/certificate-freshest/trusted.pem	cat of the certificates root
 x509-crl/revocation/delta/certificate-freshest/untrusted.pem	cat of the certificates int
 x509-crl/revocation/delta/certificate-freshest/leaf.pem	cat of the certificates leaf-fresh
 x509-crl/revocation/delta/certificate-freshest/a.crl.pem	DER from scripts/x509-crl-fixtures.sh's craft.py, spec {'version':1,'this':'260101000000Z','next':'360101000000Z','entries':[],'exts':[('0603551d14',False,'020101')]}, signed with openssl pkeyutl -sign -rawin; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20; PEM from openssl crl
 x509-crl/revocation/delta/certificate-freshest/b.crl.pem	DER from scripts/x509-crl-fixtures.sh's craft.py, spec {'version':1,'this':'260201000000Z','next':'360101000000Z','entries':[(4,'260301000000Z',None)],'exts':[('0603551d14',False,'020102'),('0603551d1b',True,'020101')]}, signed with openssl pkeyutl -sign -rawin; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20; PEM from openssl crl
+x509-crl/revocation/delta/certificate-freshest/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/delta/remove/trusted.pem	cat of the certificates root
 x509-crl/revocation/delta/remove/untrusted.pem	cat of the certificates int
 x509-crl/revocation/delta/remove/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/delta/remove/a.crl.pem	DER from scripts/x509-crl-fixtures.sh's craft.py, spec {'version':1,'this':'260101000000Z','next':'360101000000Z','entries':[(4,'260301000000Z',None)],'exts':[('0603551d14',False,'020101'),('0603551d2e',False,'30243022a020a01e861c687474703a2f2f63726c2e6578616d706c652f64656c74612e63726c')]}, signed with openssl pkeyutl -sign -rawin; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20; PEM from openssl crl
 x509-crl/revocation/delta/remove/b.crl.pem	DER from scripts/x509-crl-fixtures.sh's craft.py, spec {'version':1,'this':'260201000000Z','next':'360101000000Z','entries':[(4,'260301000000Z',[('0603551d15',False,'0a0108')])],'exts':[('0603551d14',False,'020102'),('0603551d1b',True,'020101')]}, signed with openssl pkeyutl -sign -rawin; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20; PEM from openssl crl
+x509-crl/revocation/delta/remove/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/delta/base-too-old/trusted.pem	cat of the certificates root
 x509-crl/revocation/delta/base-too-old/untrusted.pem	cat of the certificates int
 x509-crl/revocation/delta/base-too-old/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/delta/base-too-old/a.crl.pem	DER from scripts/x509-crl-fixtures.sh's craft.py, spec {'version':1,'this':'260101000000Z','next':'360101000000Z','entries':[],'exts':[('0603551d14',False,'020101'),('0603551d2e',False,'30243022a020a01e861c687474703a2f2f63726c2e6578616d706c652f64656c74612e63726c')]}, signed with openssl pkeyutl -sign -rawin; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20; PEM from openssl crl
 x509-crl/revocation/delta/base-too-old/b.crl.pem	DER from scripts/x509-crl-fixtures.sh's craft.py, spec {'version':1,'this':'260201000000Z','next':'360101000000Z','entries':[(4,'260301000000Z',None)],'exts':[('0603551d14',False,'020106'),('0603551d1b',True,'020105')]}, signed with openssl pkeyutl -sign -rawin; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20; PEM from openssl crl
+x509-crl/revocation/delta/base-too-old/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/delta/base-too-new/trusted.pem	cat of the certificates root
 x509-crl/revocation/delta/base-too-new/untrusted.pem	cat of the certificates int
 x509-crl/revocation/delta/base-too-new/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/delta/base-too-new/a.crl.pem	DER from scripts/x509-crl-fixtures.sh's craft.py, spec {'version':1,'this':'260101000000Z','next':'360101000000Z','entries':[],'exts':[('0603551d14',False,'020103'),('0603551d2e',False,'30243022a020a01e861c687474703a2f2f63726c2e6578616d706c652f64656c74612e63726c')]}, signed with openssl pkeyutl -sign -rawin; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20; PEM from openssl crl
 x509-crl/revocation/delta/base-too-new/b.crl.pem	DER from scripts/x509-crl-fixtures.sh's craft.py, spec {'version':1,'this':'260201000000Z','next':'360101000000Z','entries':[(4,'260301000000Z',None)],'exts':[('0603551d14',False,'020102'),('0603551d1b',True,'020101')]}, signed with openssl pkeyutl -sign -rawin; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20; PEM from openssl crl
+x509-crl/revocation/delta/base-too-new/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/delta/delta-expired/trusted.pem	cat of the certificates root
 x509-crl/revocation/delta/delta-expired/untrusted.pem	cat of the certificates int
 x509-crl/revocation/delta/delta-expired/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/delta/delta-expired/a.crl.pem	DER from scripts/x509-crl-fixtures.sh's craft.py, spec {'version':1,'this':'260101000000Z','next':'360101000000Z','entries':[],'exts':[('0603551d14',False,'020101'),('0603551d2e',False,'30243022a020a01e861c687474703a2f2f63726c2e6578616d706c652f64656c74612e63726c')]}, signed with openssl pkeyutl -sign -rawin; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20; PEM from openssl crl
 x509-crl/revocation/delta/delta-expired/b.crl.pem	DER from scripts/x509-crl-fixtures.sh's craft.py, spec {'version':1,'this':'260201000000Z','next':'260301000000Z','entries':[(4,'260301000000Z',None)],'exts':[('0603551d14',False,'020102'),('0603551d1b',True,'020101')]}, signed with openssl pkeyutl -sign -rawin; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20; PEM from openssl crl
+x509-crl/revocation/delta/delta-expired/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/delta/delta-not-yet-valid/trusted.pem	cat of the certificates root
 x509-crl/revocation/delta/delta-not-yet-valid/untrusted.pem	cat of the certificates int
 x509-crl/revocation/delta/delta-not-yet-valid/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/delta/delta-not-yet-valid/a.crl.pem	DER from scripts/x509-crl-fixtures.sh's craft.py, spec {'version':1,'this':'260101000000Z','next':'360101000000Z','entries':[],'exts':[('0603551d14',False,'020101'),('0603551d2e',False,'30243022a020a01e861c687474703a2f2f63726c2e6578616d706c652f64656c74612e63726c')]}, signed with openssl pkeyutl -sign -rawin; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20; PEM from openssl crl
 x509-crl/revocation/delta/delta-not-yet-valid/b.crl.pem	DER from scripts/x509-crl-fixtures.sh's craft.py, spec {'version':1,'this':'270201000000Z','next':'360101000000Z','entries':[(4,'260301000000Z',None)],'exts':[('0603551d14',False,'020102'),('0603551d1b',True,'020101')]}, signed with openssl pkeyutl -sign -rawin; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20; PEM from openssl crl
+x509-crl/revocation/delta/delta-not-yet-valid/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/delta/base-expired/trusted.pem	cat of the certificates root
 x509-crl/revocation/delta/base-expired/untrusted.pem	cat of the certificates int
 x509-crl/revocation/delta/base-expired/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/delta/base-expired/a.crl.pem	DER from scripts/x509-crl-fixtures.sh's craft.py, spec {'version':1,'this':'260101000000Z','next':'260201000000Z','entries':[],'exts':[('0603551d14',False,'020101'),('0603551d2e',False,'30243022a020a01e861c687474703a2f2f63726c2e6578616d706c652f64656c74612e63726c')]}, signed with openssl pkeyutl -sign -rawin; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20; PEM from openssl crl
 x509-crl/revocation/delta/base-expired/b.crl.pem	DER from scripts/x509-crl-fixtures.sh's craft.py, spec {'version':1,'this':'260201000000Z','next':'360101000000Z','entries':[(4,'260301000000Z',None)],'exts':[('0603551d14',False,'020102'),('0603551d1b',True,'020101')]}, signed with openssl pkeyutl -sign -rawin; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20; PEM from openssl crl
+x509-crl/revocation/delta/base-expired/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/delta/both-expired/trusted.pem	cat of the certificates root
 x509-crl/revocation/delta/both-expired/untrusted.pem	cat of the certificates int
 x509-crl/revocation/delta/both-expired/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/delta/both-expired/a.crl.pem	DER from scripts/x509-crl-fixtures.sh's craft.py, spec {'version':1,'this':'260101000000Z','next':'260201000000Z','entries':[],'exts':[('0603551d14',False,'020101'),('0603551d2e',False,'30243022a020a01e861c687474703a2f2f63726c2e6578616d706c652f64656c74612e63726c')]}, signed with openssl pkeyutl -sign -rawin; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20; PEM from openssl crl
 x509-crl/revocation/delta/both-expired/b.crl.pem	DER from scripts/x509-crl-fixtures.sh's craft.py, spec {'version':1,'this':'260201000000Z','next':'260301000000Z','entries':[(4,'260301000000Z',None)],'exts':[('0603551d14',False,'020102'),('0603551d1b',True,'020101')]}, signed with openssl pkeyutl -sign -rawin; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20; PEM from openssl crl
+x509-crl/revocation/delta/both-expired/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/delta/both-stale-empty/trusted.pem	cat of the certificates root
 x509-crl/revocation/delta/both-stale-empty/untrusted.pem	cat of the certificates int
 x509-crl/revocation/delta/both-stale-empty/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/delta/both-stale-empty/a.crl.pem	DER from scripts/x509-crl-fixtures.sh's craft.py, spec {'version':1,'this':'260101000000Z','next':'260201000000Z','entries':[],'exts':[('0603551d14',False,'020101'),('0603551d2e',False,'30243022a020a01e861c687474703a2f2f63726c2e6578616d706c652f64656c74612e63726c')]}, signed with openssl pkeyutl -sign -rawin; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20; PEM from openssl crl
 x509-crl/revocation/delta/both-stale-empty/b.crl.pem	DER from scripts/x509-crl-fixtures.sh's craft.py, spec {'version':1,'this':'260201000000Z','next':'260301000000Z','entries':[],'exts':[('0603551d14',False,'020102'),('0603551d1b',True,'020101')]}, signed with openssl pkeyutl -sign -rawin; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20; PEM from openssl crl
+x509-crl/revocation/delta/both-stale-empty/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/delta/expired-and-not-yet-valid/trusted.pem	cat of the certificates root
 x509-crl/revocation/delta/expired-and-not-yet-valid/untrusted.pem	cat of the certificates int
 x509-crl/revocation/delta/expired-and-not-yet-valid/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/delta/expired-and-not-yet-valid/a.crl.pem	DER from scripts/x509-crl-fixtures.sh's craft.py, spec {'version':1,'this':'260101000000Z','next':'260201000000Z','entries':[],'exts':[('0603551d14',False,'020101'),('0603551d2e',False,'30243022a020a01e861c687474703a2f2f63726c2e6578616d706c652f64656c74612e63726c')]}, signed with openssl pkeyutl -sign -rawin; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20; PEM from openssl crl
 x509-crl/revocation/delta/expired-and-not-yet-valid/b.crl.pem	DER from scripts/x509-crl-fixtures.sh's craft.py, spec {'version':1,'this':'270201000000Z','next':'360101000000Z','entries':[(4,'260301000000Z',None)],'exts':[('0603551d14',False,'020102'),('0603551d1b',True,'020101')]}, signed with openssl pkeyutl -sign -rawin; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20; PEM from openssl crl
+x509-crl/revocation/delta/expired-and-not-yet-valid/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/delta/delta-no-number/trusted.pem	cat of the certificates root
 x509-crl/revocation/delta/delta-no-number/untrusted.pem	cat of the certificates int
 x509-crl/revocation/delta/delta-no-number/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/delta/delta-no-number/a.crl.pem	DER from scripts/x509-crl-fixtures.sh's craft.py, spec {'version':1,'this':'260101000000Z','next':'360101000000Z','entries':[],'exts':[('0603551d14',False,'020101'),('0603551d2e',False,'30243022a020a01e861c687474703a2f2f63726c2e6578616d706c652f64656c74612e63726c')]}, signed with openssl pkeyutl -sign -rawin; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20; PEM from openssl crl
 x509-crl/revocation/delta/delta-no-number/b.crl.pem	DER from scripts/x509-crl-fixtures.sh's craft.py, spec {'version':1,'this':'260201000000Z','next':'360101000000Z','entries':[(4,'260301000000Z',None)],'exts':[('0603551d1b',True,'020101')]}, signed with openssl pkeyutl -sign -rawin; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20; PEM from openssl crl
+x509-crl/revocation/delta/delta-no-number/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/delta/base-no-number/trusted.pem	cat of the certificates root
 x509-crl/revocation/delta/base-no-number/untrusted.pem	cat of the certificates int
 x509-crl/revocation/delta/base-no-number/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/delta/base-no-number/a.crl.pem	DER from scripts/x509-crl-fixtures.sh's craft.py, spec {'version':1,'this':'260101000000Z','next':'360101000000Z','entries':[],'exts':[('0603551d2e',False,'30243022a020a01e861c687474703a2f2f63726c2e6578616d706c652f64656c74612e63726c')]}, signed with openssl pkeyutl -sign -rawin; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20; PEM from openssl crl
 x509-crl/revocation/delta/base-no-number/b.crl.pem	DER from scripts/x509-crl-fixtures.sh's craft.py, spec {'version':1,'this':'260201000000Z','next':'360101000000Z','entries':[(4,'260301000000Z',None)],'exts':[('0603551d14',False,'020102'),('0603551d1b',True,'020101')]}, signed with openssl pkeyutl -sign -rawin; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20; PEM from openssl crl
+x509-crl/revocation/delta/base-no-number/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/delta/delta-badsig/trusted.pem	cat of the certificates root
 x509-crl/revocation/delta/delta-badsig/untrusted.pem	cat of the certificates int
 x509-crl/revocation/delta/delta-badsig/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/delta/delta-badsig/a.crl.pem	DER from scripts/x509-crl-fixtures.sh's craft.py, spec {'version':1,'this':'260101000000Z','next':'360101000000Z','entries':[],'exts':[('0603551d14',False,'020101'),('0603551d2e',False,'30243022a020a01e861c687474703a2f2f63726c2e6578616d706c652f64656c74612e63726c')]}, signed with openssl pkeyutl -sign -rawin; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20; PEM from openssl crl
 x509-crl/revocation/delta/delta-badsig/b.crl.pem	openssl crl -badsig of: DER from scripts/x509-crl-fixtures.sh's craft.py, spec {'version':1,'this':'260201000000Z','next':'360101000000Z','entries':[(4,'260301000000Z',None)],'exts':[('0603551d14',False,'020102'),('0603551d1b',True,'020101')]}, signed with openssl pkeyutl -sign -rawin; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20; PEM from openssl crl
+x509-crl/revocation/delta/delta-badsig/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/delta/base-badsig/trusted.pem	cat of the certificates root
 x509-crl/revocation/delta/base-badsig/untrusted.pem	cat of the certificates int
 x509-crl/revocation/delta/base-badsig/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/delta/base-badsig/a.crl.pem	openssl crl -badsig of: DER from scripts/x509-crl-fixtures.sh's craft.py, spec {'version':1,'this':'260101000000Z','next':'360101000000Z','entries':[(4,'260301000000Z',None)],'exts':[('0603551d14',False,'020101'),('0603551d2e',False,'30243022a020a01e861c687474703a2f2f63726c2e6578616d706c652f64656c74612e63726c')]}, signed with openssl pkeyutl -sign -rawin; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20; PEM from openssl crl
 x509-crl/revocation/delta/base-badsig/b.crl.pem	DER from scripts/x509-crl-fixtures.sh's craft.py, spec {'version':1,'this':'260201000000Z','next':'360101000000Z','entries':[(4,'260301000000Z',None)],'exts':[('0603551d14',False,'020102'),('0603551d1b',True,'020101'),('06032a0304',True,'0500')]}, signed with openssl pkeyutl -sign -rawin; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20; PEM from openssl crl
+x509-crl/revocation/delta/base-badsig/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/delta/delta-critical/trusted.pem	cat of the certificates root
 x509-crl/revocation/delta/delta-critical/untrusted.pem	cat of the certificates int
 x509-crl/revocation/delta/delta-critical/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/delta/delta-critical/a.crl.pem	DER from scripts/x509-crl-fixtures.sh's craft.py, spec {'version':1,'this':'260101000000Z','next':'360101000000Z','entries':[],'exts':[('0603551d14',False,'020101'),('0603551d2e',False,'30243022a020a01e861c687474703a2f2f63726c2e6578616d706c652f64656c74612e63726c')]}, signed with openssl pkeyutl -sign -rawin; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20; PEM from openssl crl
 x509-crl/revocation/delta/delta-critical/b.crl.pem	DER from scripts/x509-crl-fixtures.sh's craft.py, spec {'version':1,'this':'260201000000Z','next':'360101000000Z','entries':[(4,'260301000000Z',None)],'exts':[('0603551d14',False,'020102'),('0603551d1b',True,'020101'),('06032a0304',True,'0500')]}, signed with openssl pkeyutl -sign -rawin; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20; PEM from openssl crl
+x509-crl/revocation/delta/delta-critical/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/delta/base-critical-delta-revokes/trusted.pem	cat of the certificates root
 x509-crl/revocation/delta/base-critical-delta-revokes/untrusted.pem	cat of the certificates int
 x509-crl/revocation/delta/base-critical-delta-revokes/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/delta/base-critical-delta-revokes/a.crl.pem	DER from scripts/x509-crl-fixtures.sh's craft.py, spec {'version':1,'this':'260101000000Z','next':'360101000000Z','entries':[],'exts':[('0603551d14',False,'020101'),('0603551d2e',False,'30243022a020a01e861c687474703a2f2f63726c2e6578616d706c652f64656c74612e63726c'),('06032a0304',True,'0500')]}, signed with openssl pkeyutl -sign -rawin; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20; PEM from openssl crl
 x509-crl/revocation/delta/base-critical-delta-revokes/b.crl.pem	DER from scripts/x509-crl-fixtures.sh's craft.py, spec {'version':1,'this':'260201000000Z','next':'360101000000Z','entries':[(4,'260301000000Z',None)],'exts':[('0603551d14',False,'020102'),('0603551d1b',True,'020101')]}, signed with openssl pkeyutl -sign -rawin; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20; PEM from openssl crl
+x509-crl/revocation/delta/base-critical-delta-revokes/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/delta/base-critical-delta-empty/trusted.pem	cat of the certificates root
 x509-crl/revocation/delta/base-critical-delta-empty/untrusted.pem	cat of the certificates int
 x509-crl/revocation/delta/base-critical-delta-empty/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/delta/base-critical-delta-empty/a.crl.pem	DER from scripts/x509-crl-fixtures.sh's craft.py, spec {'version':1,'this':'260101000000Z','next':'360101000000Z','entries':[],'exts':[('0603551d14',False,'020101'),('0603551d2e',False,'30243022a020a01e861c687474703a2f2f63726c2e6578616d706c652f64656c74612e63726c'),('06032a0304',True,'0500')]}, signed with openssl pkeyutl -sign -rawin; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20; PEM from openssl crl
 x509-crl/revocation/delta/base-critical-delta-empty/b.crl.pem	DER from scripts/x509-crl-fixtures.sh's craft.py, spec {'version':1,'this':'260301000000Z','next':'360101000000Z','entries':[],'exts':[('0603551d14',False,'020103'),('0603551d1b',True,'020101')]}, signed with openssl pkeyutl -sign -rawin; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20; PEM from openssl crl
+x509-crl/revocation/delta/base-critical-delta-empty/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/delta/base-revokes-delta-critical/trusted.pem	cat of the certificates root
 x509-crl/revocation/delta/base-revokes-delta-critical/untrusted.pem	cat of the certificates int
 x509-crl/revocation/delta/base-revokes-delta-critical/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/delta/base-revokes-delta-critical/a.crl.pem	DER from scripts/x509-crl-fixtures.sh's craft.py, spec {'version':1,'this':'260101000000Z','next':'360101000000Z','entries':[(4,'260301000000Z',None)],'exts':[('0603551d14',False,'020101'),('0603551d2e',False,'30243022a020a01e861c687474703a2f2f63726c2e6578616d706c652f64656c74612e63726c')]}, signed with openssl pkeyutl -sign -rawin; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20; PEM from openssl crl
 x509-crl/revocation/delta/base-revokes-delta-critical/b.crl.pem	DER from scripts/x509-crl-fixtures.sh's craft.py, spec {'version':1,'this':'260301000000Z','next':'360101000000Z','entries':[],'exts':[('0603551d14',False,'020103'),('0603551d1b',True,'020101'),('06032a0304',True,'0500')]}, signed with openssl pkeyutl -sign -rawin; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20; PEM from openssl crl
+x509-crl/revocation/delta/base-revokes-delta-critical/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/delta/delta-alone/trusted.pem	cat of the certificates root
 x509-crl/revocation/delta/delta-alone/untrusted.pem	cat of the certificates int
 x509-crl/revocation/delta/delta-alone/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/delta/delta-alone/b.crl.pem	DER from scripts/x509-crl-fixtures.sh's craft.py, spec {'version':1,'this':'260201000000Z','next':'360101000000Z','entries':[(4,'260301000000Z',None)],'exts':[('0603551d14',False,'020102'),('0603551d1b',True,'020101')]}, signed with openssl pkeyutl -sign -rawin; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20; PEM from openssl crl
+x509-crl/revocation/delta/delta-alone/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/delta/delta-alone-freshest/trusted.pem	cat of the certificates root
 x509-crl/revocation/delta/delta-alone-freshest/untrusted.pem	cat of the certificates int
 x509-crl/revocation/delta/delta-alone-freshest/leaf.pem	cat of the certificates leaf-fresh
 x509-crl/revocation/delta/delta-alone-freshest/b.crl.pem	DER from scripts/x509-crl-fixtures.sh's craft.py, spec {'version':1,'this':'260201000000Z','next':'360101000000Z','entries':[(4,'260301000000Z',None)],'exts':[('0603551d14',False,'020102'),('0603551d1b',True,'020101')]}, signed with openssl pkeyutl -sign -rawin; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20; PEM from openssl crl
+x509-crl/revocation/delta/delta-alone-freshest/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/delta/two-deltas/trusted.pem	cat of the certificates root
 x509-crl/revocation/delta/two-deltas/untrusted.pem	cat of the certificates int
 x509-crl/revocation/delta/two-deltas/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/delta/two-deltas/a.crl.pem	DER from scripts/x509-crl-fixtures.sh's craft.py, spec {'version':1,'this':'260101000000Z','next':'360101000000Z','entries':[],'exts':[('0603551d14',False,'020101'),('0603551d2e',False,'30243022a020a01e861c687474703a2f2f63726c2e6578616d706c652f64656c74612e63726c')]}, signed with openssl pkeyutl -sign -rawin; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20; PEM from openssl crl
 x509-crl/revocation/delta/two-deltas/b.crl.pem	DER from scripts/x509-crl-fixtures.sh's craft.py, spec {'version':1,'this':'260201000000Z','next':'360101000000Z','entries':[(4,'260301000000Z',None)],'exts':[('0603551d14',False,'020102'),('0603551d1b',True,'020101')]}, signed with openssl pkeyutl -sign -rawin; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20; PEM from openssl crl
 x509-crl/revocation/delta/two-deltas/c.crl.pem	DER from scripts/x509-crl-fixtures.sh's craft.py, spec {'version':1,'this':'260301000000Z','next':'360101000000Z','entries':[],'exts':[('0603551d14',False,'020103'),('0603551d1b',True,'020101')]}, signed with openssl pkeyutl -sign -rawin; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20; PEM from openssl crl
+x509-crl/revocation/delta/two-deltas/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/delta/base-revokes-empty-delta/trusted.pem	cat of the certificates root
 x509-crl/revocation/delta/base-revokes-empty-delta/untrusted.pem	cat of the certificates int
 x509-crl/revocation/delta/base-revokes-empty-delta/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/delta/base-revokes-empty-delta/a.crl.pem	DER from scripts/x509-crl-fixtures.sh's craft.py, spec {'version':1,'this':'260101000000Z','next':'360101000000Z','entries':[(4,'260301000000Z',None)],'exts':[('0603551d14',False,'020101'),('0603551d2e',False,'30243022a020a01e861c687474703a2f2f63726c2e6578616d706c652f64656c74612e63726c')]}, signed with openssl pkeyutl -sign -rawin; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20; PEM from openssl crl
 x509-crl/revocation/delta/base-revokes-empty-delta/c.crl.pem	DER from scripts/x509-crl-fixtures.sh's craft.py, spec {'version':1,'this':'260301000000Z','next':'360101000000Z','entries':[],'exts':[('0603551d14',False,'020103'),('0603551d1b',True,'020101')]}, signed with openssl pkeyutl -sign -rawin; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20; PEM from openssl crl
+x509-crl/revocation/delta/base-revokes-empty-delta/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/sources/cafile-crl/trusted.pem	cat of the certificates root
 x509-crl/revocation/sources/cafile-crl/untrusted.pem	cat of the certificates int
 x509-crl/revocation/sources/cafile-crl/leaf.pem	cat of the certificates leaf
+x509-crl/revocation/sources/cafile-crl/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/sources/crlfile-before-cafile/trusted.pem	cat of the certificates root
 x509-crl/revocation/sources/crlfile-before-cafile/untrusted.pem	cat of the certificates int
 x509-crl/revocation/sources/crlfile-before-cafile/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/sources/crlfile-before-cafile/a.crl.pem	openssl ca -gencrl -cert <int> -keyfile <int's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20
+x509-crl/revocation/sources/crlfile-before-cafile/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/sources/cafile-before-crlfile/trusted.pem	cat of the certificates root
 x509-crl/revocation/sources/cafile-before-crlfile/untrusted.pem	cat of the certificates int
 x509-crl/revocation/sources/cafile-before-crlfile/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/sources/cafile-before-crlfile/a.crl.pem	openssl ca -gencrl -cert <int> -keyfile <int's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: 4; issuer key .tmp/keys/ED25519-20.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 20
+x509-crl/revocation/sources/cafile-before-crlfile/root.crl.pem	openssl ca -gencrl -cert <root> -keyfile <root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z; index entries: none; issuer key .tmp/keys/ED25519-10.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 10
 x509-crl/revocation/sources/capath/untrusted.pem	cat of the certificates int
 x509-crl/revocation/sources/capath/leaf.pem	cat of the certificates leaf
 x509-crl/revocation/sources/capath/capath/a.crl	openssl rehash of the folder (links copied as files)

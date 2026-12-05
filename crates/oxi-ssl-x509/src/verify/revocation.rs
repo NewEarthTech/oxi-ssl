@@ -297,12 +297,16 @@ fn find_issuer<'a>(
         .budget
         .spend(LOOK.saturating_mul(u64::try_from(count).unwrap_or(u64::MAX)))
         .map_err(|_| ())?;
-    if let Some(depth) = (context.depth + 1..context.path.len())
-        .find(|&depth| context.path.get(depth).is_some_and(|facts| allows(facts)))
+    if let Some((depth, facts)) = context
+        .path
+        .iter()
+        .enumerate()
+        .skip(context.depth + 1)
+        .find(|(_, facts)| allows(facts))
     {
         return Ok(Some((
             Some(depth),
-            Facts::new(context.path[depth].certificate, false, Vec::new()),
+            Facts::new(facts.certificate, false, Vec::new()),
         )));
     }
     let met = context

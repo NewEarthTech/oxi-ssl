@@ -476,11 +476,15 @@ mkcase() {
     cp "${c#*=}" "$d/${c%%=*}.crl.pem"
     log "$d/${c%%=*}.crl.pem" "${crlnote[${c#*=}]}"
   done
+  if [ "$t" = root ] && [ ! -f "$d/root.crl.pem" ]; then
+    cp "$tmp/root.pem" "$d/root.crl.pem"
+    log "$d/root.crl.pem" "${crlnote[$tmp/root.pem]}"
+  fi
 }
 
-# v DIR [ARG...]: run verify in revocation/DIR on leaf.pem, appending the
-# verdict.
-v() {
+# run1 DIR [ARG...]: run verify in revocation/DIR on leaf.pem, appending
+# the verdict.
+run1() {
   local dir=revocation/$1 d=$top/revocation/$1 args=() rc=0 verdict errs first; shift
   if [ -d "$d/capath" ]; then args+=(-CApath capath -no-CAfile -no-CAstore); else args+=(-CAfile trusted.pem -no-CApath -no-CAstore); fi
   if [ -f "$d/untrusted.pem" ]; then args+=(-untrusted untrusted.pem); fi
@@ -499,12 +503,22 @@ v() {
   printf '%s\t%s\t%s\t%s\n' "$dir" "${args[*]}" "$verdict" "${errs//$'\n'/ | }" >> "$top/verdicts.tsv"
 }
 
-# Both modes, each CRL given with -CRLfile in order.
-both() {
-  local dir=$1; shift
-  v "$dir" -crl_check "$@"
-  v "$dir" -crl_check_all "$@"
+# v DIR [ARG...]: run1, and when ARGs say -crl_check, run1 again with
+# -crl_check_all in its place and the root's CRL added when the case has
+# one (every case under the main root gets its clean CRL as root.crl.pem).
+v() {
+  local dir=$1 a all=() swapped=""; shift
+  run1 "$dir" "$@"
+  for a; do
+    if [ "$a" = -crl_check ]; then all+=(-crl_check_all); swapped=1; else all+=("$a"); fi
+  done
+  if [ -z "$swapped" ]; then return; fi
+  if [ -f "$top/revocation/$dir/root.crl.pem" ] && [[ " ${all[*]} " != *" root.crl.pem "* ]]; then
+    all+=(-CRLfile root.crl.pem)
+  fi
+  run1 "$dir" "${all[@]}"
 }
+both() { local dir=$1; shift; v "$dir" -crl_check "$@"; }
 crls() { local c; for c in "$@"; do printf -- '-CRLfile %s.crl.pem ' "$c"; done; }
 
 # The main Ed25519 chain: root, int (serial 2), leaf (serial 4).
@@ -517,6 +531,7 @@ cert leaf-dp ED25519:30 int leaf-dp serial=4
 cert leaf-fresh ED25519:30 int leaf-fresh serial=4
 cert other ED25519:40 - root serial=1
 cert int-other-key ED25519:50 - ca-noku serial=9 subj=/CN=int
+cert int-alt ED25519:55 root ca serial=6 subj=/CN=int
 cert int2 ED25519:60 root ca-nocrlsign serial=3
 cert leaf2 ED25519:30 int2 leaf serial=4
 cert int-noku ED25519:70 root ca-noku serial=3
@@ -569,6 +584,7 @@ gencrl "$tmp/int-newer-clean.pem" int "" 20260201000000Z "$na"
 gencrl "$tmp/other.pem" other "4"
 gencrl "$tmp/int-other-key.pem" int-other-key "4"
 gencrl "$tmp/int-other-key-akid.pem" int-other-key "4" "$nb" "$na" "authorityKeyIdentifier=keyid:always"
+gencrl "$tmp/int-alt-rev.pem" int-alt "4" "$nb" "$na" "authorityKeyIdentifier=keyid:always"
 gencrl "$tmp/int2.pem" int2 ""
 gencrl "$tmp/int2-rev.pem" int2 "4"
 gencrl "$tmp/int2-exp.pem" int2 "4" "$nb" 20260201000000Z
@@ -746,6 +762,11 @@ mkcase issuer/other-key-no-akid root int leaf a="$tmp/int-other-key.pem"
 v issuer/other-key-no-akid -crl_check $(crls a)
 mkcase issuer/other-key-akid root int leaf a="$tmp/int-other-key-akid.pem"
 v issuer/other-key-akid -crl_check $(crls a)
+mkcase issuer/alternate-key root "int int-alt" leaf a="$tmp/int-alt-rev.pem"
+v issuer/alternate-key -crl_check $(crls a)
+v issuer/alternate-key -crl_check -extended_crl $(crls a)
+mkcase issuer/alternate-key-unvalidated root "int int-other-key" leaf a="$tmp/int-other-key-akid.pem"
+v issuer/alternate-key-unvalidated -crl_check -extended_crl $(crls a)
 mkcase issuer/unrelated root int leaf a="$tmp/other.pem"
 v issuer/unrelated -crl_check $(crls a)
 mkcase issuer/no-crl-sign root int2 leaf2 a="$tmp/int2.pem"

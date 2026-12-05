@@ -48,6 +48,18 @@ const DIFFERENCES: &[(&str, &str, &str, &str)] = &[
     ),
     (
         "3.5.10",
+        "revocation/issuer/leaf-anchor-issuer-clean",
+        "-crl_check_all",
+        "4.1.1 checks no trust anchor under -crl_check_all, the target anchored by -partial_chain included; 3.5.10 checks a certificate at depth 1 that the path does not hold (3 at 1)",
+    ),
+    (
+        "3.5.10",
+        "revocation/issuer/leaf-anchor-issuer-untrusted",
+        "-crl_check_all",
+        "4.1.1 checks no trust anchor under -crl_check_all, the target anchored by -partial_chain included; 3.5.10 checks the anchored target and finds it revoked (23)",
+    ),
+    (
+        "3.5.10",
         "revocation/time/at-next-update",
         "-attime 1780272000 ",
         "RFC 5280 section 5.1.2.5: nextUpdate is the date by which the next CRL will be issued, so a CRL is current through that second, as 4.1.1 and the certificate's notAfter rule have it; 3.5.10 calls it expired at that second",
