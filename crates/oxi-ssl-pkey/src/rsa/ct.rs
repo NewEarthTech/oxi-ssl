@@ -80,9 +80,14 @@ pub(super) fn release(
 /// ciphertext, for implicit rejection). Each round runs input `round mod n`
 /// of every class, in a fresh random order, from one fixed buffer that the
 /// input is copied into before the timer starts, so no class differs from
-/// another in where its data lives. Each class is then compared with the
-/// baseline round by round: the sign test on the paired differences, and a
-/// bootstrap confidence interval of their median. Timing each class from
+/// another in where its data lives. Each class is then compared round by
+/// round with two references, the baseline and a control class drawn from
+/// the same distribution as the baseline: the sign test on the paired
+/// differences, and a bootstrap confidence interval of their median. A
+/// class differs only when it differs from both, the same way, since on a
+/// loaded machine the baseline's own inputs can sit a few nanoseconds from
+/// the control's (9 ns at z = -5 in one run of implicit rejection). Timing
+/// each class from
 /// its own allocations, with its own ciphertexts, and comparing the
 /// classes by Welch's t-test showed a 30 ns shift that came from memory
 /// layout while |t| stayed under 2.4, so that design could neither find nor
@@ -149,11 +154,11 @@ pub(super) mod timing {
         *x.select_nth_unstable_by(mid, f64::total_cmp).1
     }
 
-    /// One class against the baseline.
+    /// One class against one reference.
     pub(in crate::rsa) struct Comparison {
         /// The class's median time.
         pub median: f64,
-        /// The median of the paired differences, class minus baseline.
+        /// The median of the paired differences, class minus reference.
         pub shift: f64,
         /// Its 95% bootstrap interval.
         pub interval: (f64, f64),
@@ -162,11 +167,16 @@ pub(super) mod timing {
     }
 
     impl Comparison {
-        /// Whether the class differs from the baseline: the sign test says
+        /// Whether the class differs from the reference: the sign test says
         /// so and the interval excludes zero.
-        pub fn differs(&self) -> bool {
+        fn differs(&self) -> bool {
             self.z.abs() > Z_LIMIT && (self.interval.0 > 0.0 || self.interval.1 < 0.0)
         }
+    }
+
+    /// Whether a class differs from both references, the same way.
+    pub(in crate::rsa) fn differs((base, control): &(Comparison, Comparison)) -> bool {
+        base.differs() && control.differs() && (base.shift > 0.0) == (control.shift > 0.0)
     }
 
     fn compare(class: &[f64], baseline: &[f64], shuffle: &mut Shuffle) -> Comparison {
@@ -203,16 +213,17 @@ pub(super) mod timing {
 
     /// Runs `run` on every class's inputs for `rounds` rounds after a tenth
     /// as many to warm up, as the module describes, with the planted class
-    /// added last; prints each class against class `baseline` and returns
-    /// the comparisons, the planted class's last. `run` gets the fixed
-    /// buffer, holding the input, and the input's index.
+    /// added last; prints each class against classes `baseline` and
+    /// `control` and returns the comparisons with each, the planted
+    /// class's last. `run` gets the fixed buffer, holding the input, and the
+    /// input's index.
     pub(in crate::rsa) fn measure(
         name: &str,
         classes: &[(&str, Vec<Vec<u8>>)],
-        baseline: usize,
+        (baseline, control): (usize, usize),
         rounds: usize,
         mut run: impl FnMut(&mut [u8], usize),
-    ) -> Vec<Comparison> {
+    ) -> Vec<(Comparison, Comparison)> {
         let inputs = classes[baseline].1.len();
         let len = classes[baseline].1[0].len();
         assert!(
@@ -247,9 +258,16 @@ pub(super) mod timing {
                 }
             }
         }
+        let mut distinct = samples[baseline].clone();
+        distinct.sort_by(f64::total_cmp);
+        distinct.dedup();
+        let step = distinct
+            .windows(2)
+            .map(|pair| pair[1] - pair[0])
+            .fold(f64::MAX, f64::min);
         println!(
-            "{name}, {rounds} paired rounds against \"{}\", planted class {spins} spins:",
-            classes[baseline].0
+            "{name}, {rounds} paired rounds against \"{}\" and \"{}\", planted class {spins} spins, timer step {step} ns:",
+            classes[baseline].0, classes[control].0
         );
         let names = classes
             .iter()
@@ -257,42 +275,60 @@ pub(super) mod timing {
             .chain(["PLANTED: baseline + ~30 ns"]);
         let mut out = Vec::new();
         for (class, times) in names.zip(&samples) {
-            let c = compare(times, &samples[baseline], &mut shuffle);
-            println!(
-                "  {class:<40} median {:>8.0} ns  shift {:+6.1} ns  95% [{:+6.1}, {:+6.1}]  sign z {:+7.2}{}",
-                c.median,
-                c.shift,
-                c.interval.0,
-                c.interval.1,
-                c.z,
-                if c.differs() { "  DIFFERS" } else { "" }
+            let pair = (
+                compare(times, &samples[baseline], &mut shuffle),
+                compare(times, &samples[control], &mut shuffle),
             );
-            out.push(c);
+            let (base, other) = &pair;
+            println!(
+                "  {class:<34} median {:>8.0} ns  shift {:+6.1} ns [{:+6.1}, {:+6.1}] z {:+7.2}  vs control {:+6.1} ns [{:+6.1}, {:+6.1}] z {:+7.2}{}",
+                base.median,
+                base.shift,
+                base.interval.0,
+                base.interval.1,
+                base.z,
+                other.shift,
+                other.interval.0,
+                other.interval.1,
+                other.z,
+                if differs(&pair) { "  DIFFERS" } else { "" }
+            );
+            out.push(pair);
         }
         out
     }
 
     /// Asserts that the planted class differs and no real class does, and
-    /// prints the detection floor: the widest bound of the real classes'
-    /// intervals.
-    pub(in crate::rsa) fn assert_flat(results: &[Comparison], real: core::ops::Range<usize>) {
+    /// prints the widest bound of the real classes' intervals. Below the
+    /// timer's step the intervals cannot narrow further, and a smaller shift
+    /// would show in the sign test's z alone.
+    pub(in crate::rsa) fn assert_flat(
+        results: &[(Comparison, Comparison)],
+        real: core::ops::Range<usize>,
+    ) {
         let (plant, rest) = results.split_last().unwrap_or_else(|| panic!("no classes"));
         assert!(
-            plant.differs() && plant.shift > 0.0,
+            differs(plant) && plant.0.shift > 0.0,
             "the planted ~30 ns went unseen: shift {} ns, z {}",
-            plant.shift,
-            plant.z
+            plant.0.shift,
+            plant.0.z
         );
         let floor = rest[real.clone()]
             .iter()
+            .flat_map(|(base, control)| [base, control])
             .map(|c| c.interval.0.abs().max(c.interval.1.abs()))
             .fold(0.0, f64::max);
         println!(
-            "  detection floor {floor:.1} ns; planted shift {:.1} ns found",
-            plant.shift
+            "  real classes' intervals within {floor:.1} ns of zero; planted shift {:.1} ns found",
+            plant.0.shift
         );
-        for (i, c) in rest.iter().enumerate().filter(|(i, _)| real.contains(i)) {
-            assert!(!c.differs(), "class {i}: shift {} ns, z {}", c.shift, c.z);
+        for (i, pair) in rest.iter().enumerate().filter(|(i, _)| real.contains(i)) {
+            assert!(
+                !differs(pair),
+                "class {i}: shift {} ns, z {}",
+                pair.0.shift,
+                pair.0.z
+            );
         }
     }
 }

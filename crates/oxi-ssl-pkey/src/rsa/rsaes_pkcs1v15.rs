@@ -824,7 +824,7 @@ mod tests {
         let implicit = ct::timing::measure(
             "implicit_rejection (decoding, key derivation, and choice), RSA-2048",
             &classes,
-            0,
+            (0, 1),
             100_000,
             |em, i| {
                 core::hint::black_box(implicit_rejection(&key, &ciphertexts[i], em));
@@ -834,7 +834,7 @@ mod tests {
         let explicit = ct::timing::measure(
             "decode (PKCS#1 v1.5 padding check), RSA-2048",
             &classes,
-            0,
+            (0, 1),
             100_000,
             |em, _| {
                 core::hint::black_box(decode(em));

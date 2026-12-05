@@ -677,7 +677,7 @@ mod tests {
         let results = ct::timing::measure(
             "OAEP decode (unmasking and padding check), SHA-256, RSA-2048",
             &classes,
-            0,
+            (0, 1),
             100_000,
             |em, _| {
                 core::hint::black_box(decode(em, &lhash, Algorithm::Sha256));
