@@ -76,21 +76,20 @@ fn ofb_apply(
     used: usize,
     data: &mut [u8],
 ) -> usize {
-    let (mut used, mut data) = (used, data);
-    loop {
-        let take = (BLOCK_SIZE - used).min(data.len());
-        let (head, tail) = data.split_at_mut(take);
-        for (byte, key) in head.iter_mut().zip(&keystream[used..]) {
+    let take = (BLOCK_SIZE - used).min(data.len());
+    let (head, rest) = data.split_at_mut(take);
+    for (byte, key) in head.iter_mut().zip(&keystream[used..]) {
+        *byte ^= key;
+    }
+    let mut at = used + take;
+    for chunk in rest.chunks_mut(BLOCK_SIZE) {
+        cipher.encrypt_blocks(core::slice::from_mut(keystream));
+        for (byte, key) in chunk.iter_mut().zip(keystream.iter()) {
             *byte ^= key;
         }
-        used += take;
-        data = tail;
-        if data.is_empty() {
-            return used;
-        }
-        cipher.encrypt_blocks(core::slice::from_mut(keystream));
-        used = 0;
+        at = chunk.len();
     }
+    at
 }
 
 #[cfg(test)]

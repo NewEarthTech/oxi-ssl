@@ -127,8 +127,11 @@ impl<C: BlockCipher> AesOcb<C> {
         tag: &mut [u8],
     ) -> Result<(), Error> {
         check_lengths(nonce.len(), tag.len())?;
-        wiping_stack::<STACK_WORDS, _>(|| {
-            ocb_encrypt(&self.cipher, &self.table, nonce, aad, buffer, tag);
+        // The formatted nonce is public; the closure takes a copy, not a
+        // pointer, so it stays public to the constant-time scan.
+        let formatted = format_nonce(nonce, tag.len());
+        wiping_stack::<STACK_WORDS, _>(move || {
+            ocb_encrypt(&self.cipher, &self.table, &formatted, aad, buffer, tag);
         });
         Ok(())
     }
@@ -149,8 +152,9 @@ impl<C: BlockCipher> AesOcb<C> {
         tag: &[u8],
     ) -> Result<(), Error> {
         check_lengths(nonce.len(), tag.len())?;
-        wiping_stack::<STACK_WORDS, _>(|| {
-            ocb_decrypt(&self.cipher, &self.table, nonce, aad, buffer, tag)
+        let formatted = format_nonce(nonce, tag.len());
+        wiping_stack::<STACK_WORDS, _>(move || {
+            ocb_decrypt(&self.cipher, &self.table, &formatted, aad, buffer, tag)
         })
     }
 }
@@ -165,22 +169,27 @@ fn check_lengths(nonce_len: usize, tag_len: usize) -> Result<(), Error> {
     Ok(())
 }
 
-/// Offset_0 from the nonce (RFC 7253 §4.2): format the nonce with the tag
-/// length, encipher it without its last 6 bits as Ktop, stretch Ktop to
-/// 192 bits, and take the 128 bits from bit `bottom`, the last 6 bits of
-/// the formatted nonce. The nonce and the tag length are public, so the
-/// shift by `bottom` is too.
-fn initial_offset(
-    cipher: &dyn BlockCipher,
-    nonce: &[u8],
-    tag_len: usize,
-    offset: &mut [u8; BLOCK_SIZE],
-) {
+/// The formatted nonce of RFC 7253 §4.2: num2str(TAGLEN mod 128, 7) ||
+/// zeros(120 − bitlen(N)) || 1 || N, for a nonce of 1 to 15 bytes.
+fn format_nonce(nonce: &[u8], tag_len: usize) -> [u8; BLOCK_SIZE] {
     let mut formatted = [0u8; BLOCK_SIZE];
     formatted[BLOCK_SIZE - nonce.len()..].copy_from_slice(nonce);
     formatted[BLOCK_SIZE - 1 - nonce.len()] |= 1;
     formatted[0] |= (((8 * tag_len) % 128) as u8) << 1;
-    let bottom = usize::from(formatted[BLOCK_SIZE - 1] & 0x3f);
+    formatted
+}
+
+/// Offset_0 from the formatted nonce (RFC 7253 §4.2): encipher it without
+/// its last 6 bits as Ktop, stretch Ktop to 192 bits, and take the 128 bits
+/// from bit `bottom`, those last 6 bits. The nonce is public, so the shift
+/// by `bottom` is too.
+fn initial_offset(
+    cipher: &dyn BlockCipher,
+    nonce: &[u8; BLOCK_SIZE],
+    offset: &mut [u8; BLOCK_SIZE],
+) {
+    let bottom = usize::from(nonce[BLOCK_SIZE - 1] & 0x3f);
+    let mut formatted = *nonce;
     formatted[BLOCK_SIZE - 1] &= 0xc0;
     cipher.encrypt_blocks(core::slice::from_mut(&mut formatted));
     let mut stretch = [0u8; BLOCK_SIZE + 8];
@@ -190,13 +199,8 @@ fn initial_offset(
     }
     let (bytes, bits) = (bottom / 8, bottom % 8);
     for (i, out) in offset.iter_mut().enumerate() {
-        let high = stretch[i + bytes] << bits;
-        let low = if bits == 0 {
-            0
-        } else {
-            stretch[i + bytes + 1] >> (8 - bits)
-        };
-        *out = high | low;
+        let window = u16::from_be_bytes([stretch[i + bytes], stretch[i + bytes + 1]]);
+        *out = ((window << bits) >> 8) as u8;
     }
     formatted.zeroize();
     stretch.zeroize();
@@ -259,14 +263,13 @@ enum Direction {
 fn crypt(
     cipher: &dyn BlockCipher,
     table: &Table,
-    nonce: &[u8],
-    tag_len: usize,
+    nonce: &[u8; BLOCK_SIZE],
     data: &mut [u8],
     direction: Direction,
     full_tag: &mut [u8; BLOCK_SIZE],
 ) {
     let mut offset = [0u8; BLOCK_SIZE];
-    initial_offset(cipher, nonce, tag_len, &mut offset);
+    initial_offset(cipher, nonce, &mut offset);
     let checksum = full_tag;
     checksum.fill(0);
     let mut offsets = [[0u8; BLOCK_SIZE]; BATCH];
@@ -320,21 +323,13 @@ fn crypt(
 fn ocb_encrypt(
     cipher: &dyn BlockCipher,
     table: &Table,
-    nonce: &[u8],
+    nonce: &[u8; BLOCK_SIZE],
     aad: &[u8],
     buffer: &mut [u8],
     tag: &mut [u8],
 ) {
     let mut full = [0u8; BLOCK_SIZE];
-    crypt(
-        cipher,
-        table,
-        nonce,
-        tag.len(),
-        buffer,
-        Direction::Encrypt,
-        &mut full,
-    );
+    crypt(cipher, table, nonce, buffer, Direction::Encrypt, &mut full);
     hash(cipher, table, aad, &mut full);
     tag.copy_from_slice(&full[..tag.len()]);
     full.zeroize();
@@ -344,7 +339,7 @@ fn ocb_encrypt(
 fn ocb_decrypt(
     cipher: &dyn BlockCipher,
     table: &Table,
-    nonce: &[u8],
+    nonce: &[u8; BLOCK_SIZE],
     aad: &[u8],
     buffer: &mut [u8],
     tag: &[u8],
@@ -356,7 +351,6 @@ fn ocb_decrypt(
         cipher,
         table,
         nonce,
-        tag.len(),
         buffer,
         Direction::Decrypt,
         &mut expected,
@@ -426,7 +420,7 @@ impl<C> fmt::Debug for AesOcb<C> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Aes128Ocb, check_lengths, initial_offset};
+    use super::{Aes128Ocb, check_lengths, format_nonce, initial_offset};
     use crate::{Aes128, Error};
 
     fn hex<const N: usize>(text: &str) -> [u8; N] {
@@ -448,12 +442,8 @@ mod tests {
         assert_eq!(ocb.table.l[0], hex("1A84ECDE1E3D6E09BD3E058A8723606D"));
         assert_eq!(ocb.table.l[1], hex("3509D9BC3C7ADC137A7C0B150E46C0DA"));
         let mut offset = [0u8; 16];
-        initial_offset(
-            &Aes128::new(&key),
-            &hex::<12>("BBAA9988776655443322110F"),
-            16,
-            &mut offset,
-        );
+        let nonce = format_nonce(&hex::<12>("BBAA9988776655443322110F"), 16);
+        initial_offset(&Aes128::new(&key), &nonce, &mut offset);
         assert_eq!(offset, hex("587EF72716EAB6DD3219F8092D517D69"));
     }
 
