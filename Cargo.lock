@@ -358,9 +358,11 @@ name = "oxi-ssl-pkcs"
 version = "0.1.0"
 dependencies = [
  "oxi-ssl-asn1",
+ "oxi-ssl-hash",
  "oxi-ssl-pem",
  "oxi-ssl-pkey",
  "oxi-ssl-rand",
+ "oxi-ssl-symm",
  "subtle",
  "zeroize",
 ]

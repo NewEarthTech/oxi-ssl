@@ -323,9 +323,12 @@ fn parse<C: Params<N>, const N: usize>(
 pub(super) fn public_point<C: Params<N>, const N: usize>(
     k: &SecretScalar<C, N>,
 ) -> Option<Affine<C, N>> {
-    Zeroizing::new(Projective::<C, N>::GENERATOR.mul(k)).affine()
+    Zeroizing::new(Projective::<C, N>::mul_base(k)).affine()
 }
 
+/// `x(d Q)`, the shared secret. Kept out of line so that the constant-time
+/// scan (`scripts/ct-scans/ec.scan`) can start at it with `d` secret.
+#[inline(never)]
 fn shared_x<C: Params<N>, const N: usize>(
     d: &SecretScalar<C, N>,
     q: &Affine<C, N>,

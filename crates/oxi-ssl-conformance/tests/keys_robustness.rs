@@ -1,18 +1,24 @@
 //! The key-file readers never panic: on every truncation of every key file
 //! the oracles wrote, and on random changes to each.
 //!
-//! The inputs are every `priv*` and `pub*` file under `keys/`, and every
-//! DER and PEM file under `formats/` and `errors/`, of both oracle
-//! versions. Each input is read as a private key (with `prefer_seed` on and
-//! off) and as a public key, and a key that reads is written again. The
+//! The inputs are every `priv*` and `pub*` file under `keys/`, every DER
+//! and PEM file under `formats/` and `errors/`, and every file under
+//! `encrypted-keys/`, of both oracle versions. Each input is read every way
+//! a key file is read: as PKCS#8 (with `prefer_seed` on and off), as an
+//! encrypted PKCS#8 key under the fixtures' passphrase and under a wrong
+//! one, as SEC1 and PKCS#1 private keys, and as SPKI and PKCS#1 public
+//! keys; a key that reads is written again in every form it has. The
 //! random changes come from a fixed seed, so a failure repeats.
+//!
+//! Every encrypted fixture is also read under wrong passphrases, which must
+//! give `Error::DecryptionFailed`.
 
 #![forbid(unsafe_code)]
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use oxi_ssl::pkcs::{DecodeOptions, PrivateKey, PublicKey};
+use oxi_ssl::pkcs::{DecodeOptions, Error, PrivateKey, PublicKey};
 use oxi_ssl::rand::SystemRng;
 use oxi_ssl_conformance::kat::vectors_dir;
 
@@ -21,16 +27,25 @@ const VERSIONS: [&str; 2] = ["4.1.1", "3.5.10"];
 const MUTATIONS_PER_FILE: usize = 10;
 const SEED: u64 = 0x6b65_7966_696c_6573;
 
+/// The fixtures' passphrase.
+const PASSPHRASE: &[u8] = b"oxi-ssl fixture passphrase";
+
+/// The folders under `dir`.
+fn subfolders(dir: &Path) -> Vec<PathBuf> {
+    fs::read_dir(dir)
+        .unwrap_or_else(|err| panic!("{}: {err}", dir.display()))
+        .map(|entry| entry.expect("entry").path())
+        .filter(|path| path.is_dir())
+        .collect()
+}
+
 /// Every key file of one oracle version, in a fixed order.
 fn inputs(version: &str) -> Vec<PathBuf> {
     let root = vectors_dir().join("oracle").join(version);
     let mut files = Vec::new();
     let mut folders = vec![root.join("formats"), root.join("errors")];
-    let mut keys: Vec<PathBuf> = fs::read_dir(root.join("keys"))
-        .expect("keys/")
-        .map(|entry| entry.expect("entry").path())
-        .collect();
-    folders.append(&mut keys);
+    folders.append(&mut subfolders(&root.join("keys")));
+    folders.append(&mut subfolders(&root.join("encrypted-keys")));
     for folder in folders {
         let mut found: Vec<PathBuf> = fs::read_dir(&folder)
             .unwrap_or_else(|err| panic!("{}: {err}", folder.display()))
@@ -53,6 +68,20 @@ fn inputs(version: &str) -> Vec<PathBuf> {
     files
 }
 
+/// Writes a private key that read in every form it has.
+fn write_private(key: &PrivateKey) {
+    let _ = key.to_der();
+    let _ = key.to_sec1_der();
+    let _ = key.to_pkcs1_der();
+    write_public(&key.public_key());
+}
+
+/// Writes a public key that read in every form it has.
+fn write_public(key: &PublicKey) {
+    let _ = key.to_pem();
+    let _ = key.to_pkcs1_der();
+}
+
 /// Reads `bytes` every way a key file is read, and writes back what reads.
 fn read_every_way(bytes: &[u8], pem: bool) {
     let mut prefer_expanded = DecodeOptions::default();
@@ -64,17 +93,40 @@ fn read_every_way(bytes: &[u8], pem: bool) {
             PrivateKey::from_der_with(bytes, &options, &mut SystemRng)
         };
         if let Ok(key) = private {
-            let _ = key.to_der();
-            let _ = key.public_key().to_der();
+            write_private(&key);
         }
     }
-    let public = if pem {
-        PublicKey::from_pem(bytes)
+    for passphrase in [PASSPHRASE, b"wrong"] {
+        let encrypted = if pem {
+            PrivateKey::from_encrypted_pem(bytes, passphrase)
+        } else {
+            PrivateKey::from_encrypted_der(bytes, passphrase)
+        };
+        if let Ok(key) = encrypted {
+            write_private(&key);
+        }
+    }
+    let traditional = if pem {
+        [
+            PrivateKey::from_sec1_pem(bytes),
+            PrivateKey::from_pkcs1_pem(bytes),
+        ]
     } else {
-        PublicKey::from_der(bytes)
+        [
+            PrivateKey::from_sec1_der(bytes),
+            PrivateKey::from_pkcs1_der(bytes),
+        ]
     };
-    if let Ok(key) = public {
-        let _ = key.to_pem();
+    for key in traditional.iter().flatten() {
+        write_private(key);
+    }
+    let public = if pem {
+        [PublicKey::from_pem(bytes), PublicKey::from_pkcs1_pem(bytes)]
+    } else {
+        [PublicKey::from_der(bytes), PublicKey::from_pkcs1_der(bytes)]
+    };
+    for key in public.iter().flatten() {
+        write_public(key);
     }
 }
 
@@ -95,7 +147,8 @@ fn every_truncation_reads_without_panic() {
             inputs_read += bytes.len();
         }
         // 4.1.1 has one file more, the `-encopt` key 3.5.10 cannot write.
-        let expected = if version == "4.1.1" { 200 } else { 199 };
+        // The SEC1 and RSA folders add 55 files and encrypted-keys/ 90.
+        let expected = if version == "4.1.1" { 345 } else { 344 };
         assert_eq!(files, expected, "{version}");
         eprintln!("{version}: {inputs_read} truncations of {files} key files read without panic");
     }
@@ -162,5 +215,51 @@ fn random_changes_read_without_panic() {
         eprintln!("{version}: {changes} random changes read without panic (seed {SEED:#x})");
         total += changes;
     }
-    assert_eq!(total, (200 + 199) * MUTATIONS_PER_FILE);
+    assert_eq!(total, (345 + 344) * MUTATIONS_PER_FILE);
+}
+
+#[test]
+fn wrong_passphrases_are_refused() {
+    let wrong: [&[u8]; 3] = [
+        b"",
+        b"oxi-ssl fixture passphrasf",
+        b"Oxi-ssl fixture passphrase",
+    ];
+    let mut total = 0;
+    for version in VERSIONS {
+        let root = vectors_dir().join("oracle").join(version);
+        let mut files = 0;
+        for folder in subfolders(&root.join("encrypted-keys")) {
+            if folder.ends_with("refused") {
+                continue;
+            }
+            for path in inputs(version) {
+                let encrypted = path.parent() == Some(folder.as_path())
+                    && path.file_stem().is_some_and(|stem| stem != "plain");
+                if !encrypted {
+                    continue;
+                }
+                let bytes = fs::read(&path).expect("fixture");
+                for passphrase in wrong {
+                    let read = if is_pem(&path) {
+                        PrivateKey::from_encrypted_pem(&bytes, passphrase)
+                    } else {
+                        PrivateKey::from_encrypted_der(&bytes, passphrase)
+                    };
+                    assert_eq!(
+                        read.map(drop),
+                        Err(Error::DecryptionFailed),
+                        "{} under {:?}",
+                        path.display(),
+                        String::from_utf8_lossy(passphrase)
+                    );
+                }
+                files += 1;
+            }
+        }
+        assert_eq!(files, 64, "{version}");
+        eprintln!("{version}: {files} encrypted key files refuse 3 wrong passphrases each");
+        total += files;
+    }
+    assert_eq!(total, 128);
 }
