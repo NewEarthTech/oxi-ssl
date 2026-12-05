@@ -592,3 +592,44 @@ fn printing_keys_with_a_random_salt_matches_the_oracles() {
         compared
     });
 }
+
+/// Decrypting what no encryption writes: nothing, part of a block, and
+/// nothing again without padding, under every cipher.
+#[test]
+fn short_ciphertexts_fail_as_the_oracles_do() {
+    for_each_oracle("enc short ciphertexts", |oracle| {
+        let bench = Bench::new("short");
+        let iv = "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf";
+        let mut compared = 0;
+        for &(cipher, key_len, has_iv) in CIPHERS {
+            let cipher = format!("-{cipher}");
+            let key: String = (0..key_len).map(|i| format!("{i:02x}")).collect();
+            for (plain, nopad) in [
+                ("plain0.bin", false),
+                ("plain15.bin", false),
+                ("plain0.bin", true),
+            ] {
+                let mut args = vec![
+                    "enc",
+                    "-d",
+                    cipher.as_str(),
+                    "-K",
+                    key.as_str(),
+                    "-in",
+                    plain,
+                    "-out",
+                    "out.bin",
+                ];
+                if has_iv {
+                    args.extend(["-iv", iv]);
+                }
+                if nopad {
+                    args.push("-nopad");
+                }
+                same(&bench, oracle, &args, "");
+                compared += 1;
+            }
+        }
+        compared
+    });
+}
