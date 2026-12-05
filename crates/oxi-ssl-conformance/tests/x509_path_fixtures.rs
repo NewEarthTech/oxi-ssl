@@ -10,7 +10,8 @@
 //! refusal, and an error by number and depth, with the text checked against
 //! 4.1.1's. Every run where oxi-ssl and an oracle differ must be in
 //! [`DIFFERENCES`] with the rule behind oxi-ssl's answer, and every entry
-//! there must still differ. Runs with options oxi-ssl does not take
+//! there must still differ. Under `--nocapture` it prints every run with
+//! the three verdicts. Runs with options oxi-ssl does not take
 //! (`-x509_strict`, and `-crl_check` and `-crl_check_all` until CRLs land)
 //! are counted and skipped.
 
@@ -455,6 +456,20 @@ fn fixtures_against_both_oracles() {
                 ours.push(None);
             }
         }
+    }
+    println!("case\targuments\t4.1.1\t3.5.10\toxi-ssl");
+    let older = &runs_by_version["3.5.10"];
+    for ((run, old), ours) in reference.iter().zip(older).zip(&ours) {
+        let ours = ours
+            .as_ref()
+            .map_or_else(|| "not run".to_string(), ToString::to_string);
+        println!(
+            "{}\t{}\t{}\t{}\t{ours}",
+            run.case,
+            run.args.join(" "),
+            run.verdict,
+            old.verdict
+        );
     }
     let mut unexplained = Vec::new();
     let mut used = vec![false; DIFFERENCES.len()];
