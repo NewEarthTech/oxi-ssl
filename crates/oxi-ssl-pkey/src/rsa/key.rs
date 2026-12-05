@@ -843,6 +843,18 @@ mod tests {
         }
     }
 
+    /// DER writes a prime whose top bit is set with a zero sign byte; the
+    /// key keeps each prime at the limbs its value needs, since one limb
+    /// more made every signature a sixth slower at 2048 bits. Eight zero
+    /// bytes in front of a one-byte prime would make it two limbs.
+    #[test]
+    fn from_components_keeps_each_prime_at_its_fewest_limbs() {
+        let (p, q) = ([0, 0, 0, 0, 0, 0, 0, 0, 61], [0, 0, 0, 0, 0, 0, 0, 0, 53]);
+        let key = components([N, &[17], D, &p, &q, &[53], &[49], &[38]]);
+        let key = key.unwrap_or_else(|err| panic!("{err}"));
+        assert_eq!((key.p.nlimbs(), key.q.nlimbs()), (1, 1));
+    }
+
     #[test]
     fn from_components_takes_leading_zero_bytes_on_every_part() {
         let pad = |bytes: &[u8]| {
