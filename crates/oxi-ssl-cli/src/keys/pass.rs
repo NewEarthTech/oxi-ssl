@@ -10,13 +10,15 @@
 //! descriptor, or stdin, the input passphrase is its first line and the
 //! output passphrase the next. `stdin` takes one line and leaves the rest
 //! of stdin for the command; `fd:` reads ahead, as the oracle's buffered
-//! reader does, and the rest of what it read is dropped.
+//! reader does, and the rest of what it read is dropped, so another
+//! spelling of the same descriptor reads on after it.
 //!
 //! An `env:` passphrase is the variable's value, which stays in the
 //! process environment, where oxi-ssl cannot wipe it. A `pass:` passphrase
 //! is an argument, which `main` wipes when the command ends.
 
 use std::fs::File;
+use std::process::{Command, Stdio};
 
 use zeroize::Zeroizing;
 
@@ -33,6 +35,10 @@ const LINE_MAX: usize = 1023;
 
 /// The longest answer to a prompt; a longer one is refused.
 const PROMPT_MAX: usize = 1024;
+
+/// The byte Ctrl-C types on a terminal whose signals are off, which
+/// cancels a prompt.
+const CANCEL: u8 = 0x03;
 
 const READ_FAILED: &str = "Error reading password from BIO";
 
@@ -103,7 +109,9 @@ pub struct Passphrases {
 /// A stream a file or descriptor source was opened as, kept so that the
 /// second passphrase of the same source is its next line.
 enum Opened {
-    Stream(Held<File>),
+    /// A file, or, with its number, a descriptor other than 0, opened anew
+    /// where it stands.
+    File(Held<File>, Option<i32>),
     /// Descriptor 0, which is stdin, read ahead as the oracle reads it.
     Stdin,
 }
@@ -129,15 +137,25 @@ pub fn fetch(
     let mut get = |arg: Option<&[u8]>, shared: bool, io: &mut Io<'_>| match arg {
         None => Ok(None),
         Some(arg) => {
+            let source = Source::parse(arg).map_err(|line| vec![line])?;
             if !shared {
                 // A descriptor read drops what it read ahead when it is
-                // done with, so another reader of descriptor 0 finds none.
-                if matches!(opened, Some(Opened::Stdin)) {
-                    io.stdin.discard();
-                }
-                opened = None;
+                // done with, so another reader of the same descriptor reads
+                // on after it, and one of descriptor 0 finds nothing.
+                opened = match opened.take() {
+                    Some(Opened::Stdin) => {
+                        io.stdin.discard();
+                        None
+                    }
+                    Some(Opened::File(mut held, Some(fd)))
+                        if source.descriptor(command).ok() == Some(fd) =>
+                    {
+                        held.discard();
+                        Some(Opened::File(held, Some(fd)))
+                    }
+                    _ => None,
+                };
             }
-            let source = Source::parse(arg).map_err(|line| vec![line])?;
             let read = read(source, &mut opened, command, io);
             read_ahead |= matches!(opened, Some(Opened::Stdin));
             read.map(Some)
@@ -186,13 +204,16 @@ fn read(
             if opened.is_none() {
                 let file = File::open(opts::path(path))
                     .map_err(|_| vec![[b"Can't open file ", path].concat()])?;
-                *opened = Some(Opened::Stream(Held::new(file)));
+                *opened = Some(Opened::File(Held::new(file), None));
             }
             next_line(opened, io)
         }
         Source::Fd(number) => {
             if opened.is_none() {
-                *opened = Some(open_descriptor(number, command)?);
+                *opened = Some(match source.descriptor(command)? {
+                    0 => Opened::Stdin,
+                    fd => open_descriptor(fd, number)?,
+                });
             }
             next_line(opened, io)
         }
@@ -209,44 +230,83 @@ fn next_line(
     io: &mut Io<'_>,
 ) -> std::io::Result<Option<Zeroizing<Vec<u8>>>> {
     match opened {
-        Some(Opened::Stream(stream)) => stream.read_line(LINE_MAX),
+        Some(Opened::File(stream, _)) => stream.read_line(LINE_MAX),
         Some(Opened::Stdin) => io.stdin.read_line(LINE_MAX),
         None => Ok(None),
     }
 }
 
-/// The descriptor `number` names, read as the oracle reads an integer
-/// option. Descriptor 0 is stdin. Another is opened through `/dev/fd`,
-/// which on Linux opens the file anew, at its start, where the oracle
-/// reads on from the descriptor's offset; a descriptor that does not open
-/// gives no line, as one the oracle cannot read.
-fn open_descriptor(number: &[u8], command: &str) -> Result<Opened, Vec<Vec<u8>>> {
-    let inaccessible = || [b"Can't access file descriptor ", number].concat();
-    let fd = match opts::integer(number) {
-        Ok(fd) => i32::try_from(fd).map_err(|_| ParseError::OutOfRange(number.to_vec())),
-        Err(error) => Err(error),
-    };
-    let fd = match fd {
-        Ok(fd) => fd,
-        Err(error) => {
-            let mut lines: Vec<Vec<u8>> = error
-                .lines()
-                .into_iter()
-                .map(|line| [command.as_bytes(), b": ", &line].concat())
-                .collect();
-            lines.push(inaccessible());
-            return Err(lines);
+impl Source<'_> {
+    /// The descriptor an `fd:` source names, read as the oracle reads an
+    /// integer option; `Err` holds the oracle's lines for a number that
+    /// does not parse or is negative, with `command` before the first.
+    fn descriptor(&self, command: &str) -> Result<i32, Vec<Vec<u8>>> {
+        let Self::Fd(number) = *self else {
+            return Err(Vec::new());
+        };
+        let fd = match opts::integer(number) {
+            Ok(fd) => i32::try_from(fd).map_err(|_| ParseError::OutOfRange(number.to_vec())),
+            Err(error) => Err(error),
+        };
+        match fd {
+            Ok(fd) if fd >= 0 => Ok(fd),
+            Ok(_) => Err(vec![inaccessible(number)]),
+            Err(error) => {
+                let mut lines: Vec<Vec<u8>> = error
+                    .lines()
+                    .into_iter()
+                    .map(|line| [command.as_bytes(), b": ", &line].concat())
+                    .collect();
+                lines.push(inaccessible(number));
+                Err(lines)
+            }
         }
-    };
-    if fd < 0 {
-        return Err(vec![inaccessible()]);
     }
-    if fd == 0 {
-        return Ok(Opened::Stdin);
+}
+
+/// The line for a descriptor the oracle cannot read, `number` as typed.
+fn inaccessible(number: &[u8]) -> Vec<u8> {
+    [b"Can't access file descriptor ", number].concat()
+}
+
+/// Descriptor `fd`, not 0, to read passphrases from. It is opened anew
+/// through `/dev/fd`, since std has no safe way to read a raw descriptor:
+/// on Linux that opens a regular file at its start, so the new file is
+/// moved to where the descriptor stands, the `pos` in `/proc/self/fdinfo`.
+/// A socket does not open there, and a descriptor that does not open gives
+/// no line, as one the oracle cannot read. `number` is the descriptor as
+/// typed, which only the refusal outside Unix quotes.
+#[cfg(unix)]
+fn open_descriptor(fd: i32, _: &[u8]) -> Result<Opened, Vec<Vec<u8>>> {
+    let failed = |_| vec![READ_FAILED.as_bytes().to_vec()];
+    let file = File::open(format!("/dev/fd/{fd}")).map_err(failed)?;
+    #[cfg(target_os = "linux")]
+    let file = at_descriptor_position(file, fd).map_err(failed)?;
+    Ok(Opened::File(Held::new(file), Some(fd)))
+}
+
+/// Outside Unix the oracle reads no descriptor but 0.
+#[cfg(not(unix))]
+fn open_descriptor(_: i32, number: &[u8]) -> Result<Opened, Vec<Vec<u8>>> {
+    Err(vec![inaccessible(number)])
+}
+
+/// `file`, opened anew from descriptor `fd`, moved to where the descriptor
+/// stands: the `pos:` line of `/proc/self/fdinfo/FD`, or its start when
+/// that cannot be read.
+#[cfg(target_os = "linux")]
+fn at_descriptor_position(mut file: File, fd: i32) -> std::io::Result<File> {
+    use std::io::{Seek, SeekFrom};
+    let info = std::fs::read_to_string(format!("/proc/self/fdinfo/{fd}")).unwrap_or_default();
+    let pos = info
+        .lines()
+        .find_map(|line| line.strip_prefix("pos:"))
+        .and_then(|pos| pos.trim().parse().ok())
+        .unwrap_or(0);
+    if pos > 0 {
+        file.seek(SeekFrom::Start(pos))?;
     }
-    File::open(format!("/dev/fd/{fd}"))
-        .map(|file| Opened::Stream(Held::new(file)))
-        .map_err(|_| vec![READ_FAILED.as_bytes().to_vec()])
+    Ok(file)
 }
 
 /// A line as the passphrase C reads from it: up to its first newline or
@@ -262,38 +322,42 @@ fn c_string(line: &[u8]) -> Passphrase {
 }
 
 /// Asks for the passphrase of the key file `name`, as the oracle does when
-/// it meets an encrypted key and no `-passin` was given: the prompt on
-/// stderr, then one line of stdin, which must end in a newline. On a
-/// terminal, echo is off while the line is typed.
-pub fn prompt_input(name: &[u8], io: &mut Io<'_>) -> Option<Passphrase> {
-    let prompt = [&b"Enter pass phrase for "[..], name, b":"].concat();
-    ask(&prompt, PROMPT_MAX, io)
+/// it meets an encrypted key and no `-passin` was given; a key read from
+/// stdin, which has no name, is asked for with `Enter pass phrase:`.
+pub fn prompt_input(name: Option<&[u8]>, io: &mut Io<'_>) -> Option<Passphrase> {
+    let prompt = match name {
+        Some(name) => [&b"Enter pass phrase for "[..], name, b":"].concat(),
+        None => b"Enter pass phrase:".to_vec(),
+    };
+    ask(&prompt, PROMPT_MAX, "-passin", io)
 }
 
 /// Asks for the passphrase to encrypt a key with, twice, as the oracle
-/// does when a cipher was named and no `-passout` or `-pass`. `None` when
-/// either answer is missing or they differ, which the oracle reports with
-/// `Verify failure`.
-pub fn prompt_output(io: &mut Io<'_>) -> Option<Passphrase> {
-    prompt_verified(b"Enter pass phrase:", true, PROMPT_MAX, io)
+/// does when a cipher was named and no passphrase option, `option`, was
+/// given. `None` when either answer is missing or they differ, which the
+/// oracle reports with `Verify failure`.
+pub fn prompt_output(option: &str, io: &mut Io<'_>) -> Option<Passphrase> {
+    prompt_verified(b"Enter pass phrase:", true, PROMPT_MAX, option, io)
 }
 
 /// Asks with `prompt` for a passphrase of at most `max` bytes, and when
 /// `verify`, asks again with `Verifying - ` before the prompt. `None` when
-/// an answer is missing or too long, or the two differ, which prints
-/// `Verify failure`.
+/// an answer is missing, too long, or cancelled, or the two differ, which
+/// prints `Verify failure`. `option` names the option that gives the
+/// passphrase instead, for a terminal whose echo cannot be turned off.
 pub fn prompt_verified(
     prompt: &[u8],
     verify: bool,
     max: usize,
+    option: &str,
     io: &mut Io<'_>,
 ) -> Option<Passphrase> {
-    let first = ask(prompt, max, io)?;
+    let first = ask(prompt, max, option, io)?;
     if !verify {
         return Some(first);
     }
     let again = [&b"Verifying - "[..], prompt].concat();
-    let second = ask(&again, max, io)?;
+    let second = ask(&again, max, option, io)?;
     if first.as_slice() != second.as_slice() {
         say!(io.stderr, "Verify failure");
         return None;
@@ -301,41 +365,122 @@ pub fn prompt_verified(
     Some(first)
 }
 
-/// Writes `prompt` to stderr, reads the answer from stdin, at most `max`
-/// bytes and a newline, and ends the prompt's line. A terminal's echo is
-/// turned off around the read, with `stty`; if it cannot be, nothing is
-/// read.
-fn ask(prompt: &[u8], max: usize, io: &mut Io<'_>) -> Option<Passphrase> {
+/// What a prompt got.
+enum Answer {
+    Given(Passphrase),
+    /// Stdin ended first, or the answer was too long.
+    Refused,
+    /// Ctrl-C on a terminal.
+    Cancelled,
+}
+
+/// Writes `prompt` to stderr, reads the answer from stdin, and ends the
+/// prompt's line. On a terminal, echo is off while the answer is typed:
+/// the terminal's settings are saved with `stty -g` and put back after,
+/// however the prompt ends, and Ctrl-C cancels it. When `stty` cannot turn
+/// echo off, nothing is read, and the user is told to use `option`.
+fn ask(prompt: &[u8], max: usize, option: &str, io: &mut Io<'_>) -> Option<Passphrase> {
     let _ = io.stderr.write_all(prompt);
     let _ = io.stderr.flush();
     let terminal = io.stdin.is_terminal();
-    let line = if terminal && !set_echo(false) {
+    let quiet = if terminal { Quiet::new() } else { None };
+    let answer = if terminal && quiet.is_none() {
         None
     } else {
-        let line = io.stdin.read_line(max + 1);
-        if terminal {
-            set_echo(true);
-        }
-        line.ok().flatten()
+        Some(read_answer(&mut io.stdin, max, terminal))
     };
+    drop(quiet);
     say!(io.stderr, "");
-    let line = line?;
-    match line.split_last() {
-        Some((b'\n', _)) => Some(c_string(&line)),
-        _ => None,
+    match answer {
+        Some(Answer::Given(passphrase)) => Some(passphrase),
+        Some(Answer::Refused) => None,
+        Some(Answer::Cancelled) => {
+            say!(io.stderr, "interrupted or cancelled");
+            None
+        }
+        None => {
+            say!(
+                io.stderr,
+                "Can't turn off echo to read the pass phrase; give it with ",
+                option
+            );
+            None
+        }
     }
 }
 
-/// Turns the terminal's echo on or off with `stty`, which works on the
-/// terminal it inherits as stdin. Whether it worked.
-fn set_echo(on: bool) -> bool {
-    std::process::Command::new("stty")
-        .arg(if on { "echo" } else { "-echo" })
-        .stdin(std::process::Stdio::inherit())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .is_ok_and(|status| status.success())
+/// Reads one answer as the oracle reads it: a line of at most `max` bytes
+/// before its newline. A NUL ends the answer early, and the oracle, which
+/// then sees no newline in the line, reads on through the next newline and
+/// drops what it read there; so does a line too long, which is refused.
+/// Stdin that ends before that newline refuses the answer. On a
+/// `terminal`, Ctrl-C ends the read too, and cancels the prompt.
+fn read_answer(stdin: &mut crate::Stdin<'_>, max: usize, terminal: bool) -> Answer {
+    let ends: &[u8] = if terminal { b"\n\x03" } else { b"\n" };
+    let mut read = || match stdin.read_until(max + 1, ends) {
+        Ok(Some(line)) if terminal && line.last() == Some(&CANCEL) => Err(Answer::Cancelled),
+        Ok(Some(line)) => Ok(line),
+        Ok(None) | Err(_) => Err(Answer::Refused),
+    };
+    let line = match read() {
+        Ok(line) => line,
+        Err(answer) => return answer,
+    };
+    let answer = c_string(&line);
+    if line.get(answer.len()) != Some(&b'\n') {
+        loop {
+            match read() {
+                Ok(more) if more.last() == Some(&b'\n') => break,
+                Ok(_) => {}
+                Err(answer) => return answer,
+            }
+        }
+    }
+    if answer.len() > max {
+        return Answer::Refused;
+    }
+    Answer::Given(answer)
+}
+
+/// A terminal with echo and signals off for a prompt, Ctrl-C ending a line
+/// as a byte, and its settings from before, which are put back when this
+/// drops.
+struct Quiet {
+    saved: String,
+}
+
+impl Quiet {
+    /// Saves the settings of the terminal on stdin and makes it quiet, or
+    /// `None` when `stty` is missing or fails.
+    fn new() -> Option<Self> {
+        let saved = stty(&["-g"])?;
+        let quiet = Self {
+            saved: saved.trim().to_string(),
+        };
+        stty(&["-echo", "-isig", "eol", "^C"])?;
+        Some(quiet)
+    }
+}
+
+impl Drop for Quiet {
+    fn drop(&mut self) {
+        let _ = stty(&[&self.saved]);
+    }
+}
+
+/// Runs `stty` with `args` on the terminal it inherits as stdin; its
+/// output, or `None` when it does not run or fails.
+fn stty(args: &[&str]) -> Option<String> {
+    let output = Command::new("stty")
+        .args(args)
+        .stdin(Stdio::inherit())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    output
+        .status
+        .success()
+        .then(|| String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
 #[cfg(test)]
