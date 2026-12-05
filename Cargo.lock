@@ -394,6 +394,12 @@ dependencies = [
 [[package]]
 name = "oxi-ssl-tls"
 version = "0.1.0"
+dependencies = [
+ "oxi-ssl-hash",
+ "oxi-ssl-symm",
+ "subtle",
+ "zeroize",
+]
 
 [[package]]
 name = "oxi-ssl-x509"

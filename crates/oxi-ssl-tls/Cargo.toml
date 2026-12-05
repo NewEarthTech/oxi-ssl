@@ -7,5 +7,15 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 
+[features]
+default = ["std"]
+std = ["oxi-ssl-hash/std", "oxi-ssl-symm/std"]
+
+[dependencies]
+oxi-ssl-hash = { path = "../oxi-ssl-hash", default-features = false }
+oxi-ssl-symm = { path = "../oxi-ssl-symm", default-features = false }
+subtle.workspace = true
+zeroize.workspace = true
+
 [lints]
 workspace = true
