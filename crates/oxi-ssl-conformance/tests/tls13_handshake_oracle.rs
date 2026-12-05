@@ -1,0 +1,968 @@
+//! TLS 1.3 handshakes between oxi-ssl and every oracle, in both roles:
+//! oxi-ssl's client against `openssl s_server`, and `openssl s_client`
+//! against oxi-ssl's server.
+//!
+//! Every in-scope group with each cipher suite, every in-scope signature
+//! scheme, a three-level ML-DSA chain, HelloRetryRequest both ways (a
+//! missing share and a cookie), client authentication, ALPN, SNI,
+//! KeyUpdate, close_notify, and a mebibyte of application data each way.
+//! Each session checks the suite, group, and scheme from the oracle's own
+//! output (`s_server -trace`, `s_client -brief`), and compares oxi-ssl's
+//! key log with the oracle's `-keylogfile`, line for line once both are
+//! sorted. The certificates are the fixtures of `scripts/tls-fixtures.sh`.
+//!
+//! Last, oxi-ssl's server sends `s_client` a broken Finished and a broken
+//! CertificateVerify, and the test records the alert each oracle answers
+//! with.
+//!
+//! One oracle process runs at a time, on a loopback port, and is stopped
+//! by its PID when its session ends. Each test skips, saying so, when no
+//! oracle is present, and asserts how many handshakes it completed.
+
+#![forbid(unsafe_code)]
+
+#[path = "tls13_handshake_oracle/support.rs"]
+mod support;
+
+use std::io::{Read, Write};
+use std::net::TcpStream;
+use std::path::Path;
+use std::sync::Arc;
+use std::thread;
+
+use oxi_ssl::tls::{
+    AlertDescription, CertificateVerifier, CertifiedKey, CipherSuite, ClientAuth, ClientConfig,
+    ClientConfigBuilder, Connection, ContentType, Deframer, HandshakeReassembler, NamedGroup,
+    Opener, Sealer, ServerConfig, ServerConfigBuilder, SignatureScheme, Stream, TrafficSecret,
+};
+use oxi_ssl_conformance::{Oracle, hex, oracles};
+
+use support::{
+    Lines, Server, accept, brief, brief_group, chain_certified, connect, feed, fixtures, listen,
+    now, oracle_has_scheme, oracle_keylog, path_str, same_keylog, scratch, self_certified,
+    self_verifier, start_client, start_server, traced,
+};
+
+/// The scheme of the certificate the group and suite matrix uses.
+const MATRIX_SCHEME: SignatureScheme = SignatureScheme::MlDsa65;
+
+/// The oracles to test against, and the lock that keeps the other tests
+/// of this file from starting theirs meanwhile.
+fn found_oracles(test: &str) -> (Vec<Oracle>, std::sync::MutexGuard<'static, ()>) {
+    let guard = support::one_at_a_time();
+    let found = oracles();
+    if found.is_empty() {
+        eprintln!("SKIP {test}: no `openssl` oracle; set OXI_SSL_ORACLES or put openssl on PATH");
+    }
+    (found, guard)
+}
+
+fn groups() -> Vec<NamedGroup> {
+    NamedGroup::ALL
+        .iter()
+        .copied()
+        .filter(|group| group.is_supported())
+        .collect()
+}
+
+fn schemes() -> Vec<SignatureScheme> {
+    SignatureScheme::ALL
+        .iter()
+        .copied()
+        .filter(|scheme| scheme.is_supported())
+        .collect()
+}
+
+fn strings(args: &[&str]) -> Vec<String> {
+    args.iter().map(|arg| (*arg).to_string()).collect()
+}
+
+/// `-key` and `-cert` for the self-signed fixture of `scheme`.
+fn server_identity(scheme: SignatureScheme) -> Vec<String> {
+    let dir = fixtures();
+    let name = scheme.name();
+    vec![
+        "-key".into(),
+        path_str(&dir.join(format!("self/{name}.key"))).into(),
+        "-cert".into(),
+        path_str(&dir.join(format!("self/{name}.pem"))).into(),
+    ]
+}
+
+/// What one session with `s_server` found.
+struct AsClient {
+    connection_suite: Option<CipherSuite>,
+    group: Option<NamedGroup>,
+    scheme: Option<SignatureScheme>,
+    retried: bool,
+    alpn: Option<Vec<u8>>,
+    output: String,
+    keylog_lines: usize,
+}
+
+/// Runs `s_server` with `args` and `-keylogfile`, connects an oxi-ssl
+/// client built from `config`, lets `session` talk, and checks what the
+/// server traced and logged against what the client negotiated.
+fn as_client(
+    oracle: &Oracle,
+    dir: &Path,
+    tag: &str,
+    args: Vec<String>,
+    config: ClientConfigBuilder,
+    session: impl FnOnce(&mut Stream<TcpStream>, &mut Server),
+) -> AsClient {
+    let keylog = dir.join(format!("{tag}.client.keylog"));
+    let _ = std::fs::remove_file(&keylog);
+    let mut args = args;
+    args.extend(["-keylogfile".into(), path_str(&keylog).into()]);
+    let mut server = start_server(oracle, &args);
+    let lines = Arc::new(Lines::default());
+    let config = Arc::new(
+        config
+            .key_log(lines.clone())
+            .build()
+            .expect("client config"),
+    );
+    let mut stream = Stream::connect(config, connect(server.port))
+        .unwrap_or_else(|err| panic!("{} {tag}: handshake: {err}", oracle.version));
+    session(&mut stream, &mut server);
+    let connection = stream.connection();
+    let result = AsClient {
+        connection_suite: connection.cipher_suite(),
+        group: connection.group(),
+        scheme: connection.peer_signature_scheme(),
+        retried: connection.hello_retried(),
+        alpn: connection.alpn_protocol().map(<[u8]>::to_vec),
+        output: String::new(),
+        keylog_lines: 0,
+    };
+    drop(stream);
+    let output = server.finish();
+    std::fs::write(dir.join(format!("{tag}.trace")), &output).expect("trace written");
+    let seen = traced(&output);
+    let what = format!("{} {tag}", oracle.version);
+    assert_eq!(
+        Some(seen.suite.as_str()),
+        result.connection_suite.map(CipherSuite::name),
+        "{what}: suite"
+    );
+    assert_eq!(
+        seen.group,
+        result.group.map(NamedGroup::code),
+        "{what}: group"
+    );
+    assert_eq!(
+        Some(seen.scheme.as_str()),
+        result.scheme.map(SignatureScheme::name),
+        "{what}: scheme"
+    );
+    let keylog_lines = same_keylog(&lines.lines(), &oracle_keylog(&keylog), &what);
+    AsClient {
+        output,
+        keylog_lines,
+        ..result
+    }
+}
+
+/// The request a `-www` server answers, and how its answer starts.
+const REQUEST: &[u8] = b"GET / HTTP/1.0\r\n\r\n";
+
+/// Sends the request to a `-www` server and reads its page to the end.
+fn get_page(stream: &mut Stream<TcpStream>, _: &mut Server) {
+    stream.write_all(REQUEST).expect("request");
+    let mut page = Vec::new();
+    stream.read_to_end(&mut page).expect("page");
+    assert!(page.starts_with(b"HTTP/1.0 200 ok\r\n"), "the page");
+    assert!(stream.connection().peer_closed(), "close_notify");
+    stream.close().expect("close_notify");
+}
+
+fn www(suite: Option<CipherSuite>, groups: &str, identity: Vec<String>) -> Vec<String> {
+    let mut args = strings(&["-tls1_3", "-www", "-groups", groups]);
+    if let Some(suite) = suite {
+        args.extend(["-ciphersuites".into(), suite.name().into()]);
+    }
+    args.extend(identity);
+    args
+}
+
+/// What one session with `s_client` found.
+struct AsServer {
+    stdout: Vec<u8>,
+    peer_scheme: Option<SignatureScheme>,
+    retried: bool,
+    alpn: Option<Vec<u8>>,
+    server_name: Option<String>,
+}
+
+/// Serves one `s_client` connection with `config`, feeding `input` to the
+/// client, and checks what the client printed and logged against what the
+/// server negotiated.
+fn as_server(
+    oracle: &Oracle,
+    dir: &Path,
+    tag: &str,
+    args: Vec<String>,
+    config: ServerConfigBuilder,
+    input: Vec<u8>,
+    session: impl FnOnce(&mut Stream<TcpStream>) + Send + 'static,
+) -> AsServer {
+    let keylog = dir.join(format!("{tag}.server.keylog"));
+    let _ = std::fs::remove_file(&keylog);
+    let lines = Arc::new(Lines::default());
+    let config = Arc::new(
+        config
+            .key_log(lines.clone())
+            .build()
+            .expect("server config"),
+    );
+    let (listener, port) = listen();
+    let what = format!("{} {tag}", oracle.version);
+    let server_what = what.clone();
+    let server = thread::spawn(move || {
+        let tcp = accept(&listener);
+        let mut stream = Stream::accept(config, tcp)
+            .unwrap_or_else(|err| panic!("{server_what}: handshake: {err}"));
+        session(&mut stream);
+        let connection = stream.connection();
+        (
+            connection.cipher_suite(),
+            connection.group(),
+            connection.signature_scheme(),
+            connection.peer_signature_scheme(),
+            connection.hello_retried(),
+            connection.alpn_protocol().map(<[u8]>::to_vec),
+            connection.server_name().map(String::from),
+        )
+    });
+    let mut args = args;
+    args.extend(["-keylogfile".into(), path_str(&keylog).into()]);
+    let mut client = start_client(oracle, port, &args);
+    let feeder = feed(client.stdin.take().expect("stdin"), input);
+    let (suite, group, scheme, peer_scheme, retried, alpn, server_name) =
+        server.join().expect("server thread");
+    feeder.join().expect("feeder");
+    let (stdout, stderr) = client.finish();
+    std::fs::write(dir.join(format!("{tag}.brief")), &stderr).expect("brief written");
+    let brief = brief(&stderr);
+    let printed = |key: &str| brief.get(key).map(String::as_str);
+    assert_eq!(printed("Verification"), Some("OK"), "{what}: {stderr}");
+    assert_eq!(
+        printed("Ciphersuite"),
+        suite.map(CipherSuite::name),
+        "{what}: suite"
+    );
+    assert_eq!(
+        brief_group(&brief).as_deref(),
+        group.map(NamedGroup::name),
+        "{what}: group"
+    );
+    assert_eq!(
+        printed("Signature type"),
+        scheme.map(SignatureScheme::name),
+        "{what}: scheme"
+    );
+    same_keylog(&lines.lines(), &oracle_keylog(&keylog), &what);
+    AsServer {
+        stdout,
+        peer_scheme,
+        retried,
+        alpn,
+        server_name,
+    }
+}
+
+/// `s_client` options that check the server's certificate against
+/// `anchor`.
+fn verifying(anchor: &str) -> Vec<String> {
+    vec![
+        "-tls1_3".into(),
+        "-ign_eof".into(),
+        "-CAfile".into(),
+        path_str(&fixtures().join(anchor)).into(),
+        "-verify_return_error".into(),
+    ]
+}
+
+/// Reads "ping\n", answers "pong\n", and closes.
+fn ping_pong(stream: &mut Stream<TcpStream>) {
+    let mut ping = [0u8; 5];
+    stream.read_exact(&mut ping).expect("ping");
+    assert_eq!(&ping, b"ping\n");
+    stream.write_all(b"pong\n").expect("pong");
+    stream.close().expect("close_notify");
+    let mut rest = Vec::new();
+    stream
+        .read_to_end(&mut rest)
+        .expect("the client's close_notify");
+}
+
+fn server_config(certified: CertifiedKey) -> ServerConfigBuilder {
+    ServerConfig::builder(vec![certified])
+}
+
+#[test]
+fn every_group_and_suite_as_client() {
+    let (found, _one_at_a_time) = found_oracles("every_group_and_suite_as_client");
+    for oracle in &found {
+        let dir = scratch(oracle, "tls13_handshake_oracle");
+        let mut handshakes = 0;
+        for group in groups() {
+            for &suite in CipherSuite::ALL {
+                let config = ClientConfig::builder(self_verifier(MATRIX_SCHEME))
+                    .cipher_suites(&[suite])
+                    .groups(&[group])
+                    .key_shares(&[group]);
+                let tag = format!("{}-{}", group.name(), suite.name());
+                let args = www(Some(suite), group.name(), server_identity(MATRIX_SCHEME));
+                let run = as_client(oracle, &dir, &tag, args, config, get_page);
+                assert_eq!(run.group, Some(group));
+                assert_eq!(run.scheme, Some(MATRIX_SCHEME));
+                assert!(!run.retried);
+                handshakes += 1;
+            }
+        }
+        eprintln!("{}: {handshakes} handshakes as client", oracle.version);
+        assert_eq!(handshakes, groups().len() * 3);
+    }
+}
+
+#[test]
+fn every_group_and_suite_as_server() {
+    let (found, _one_at_a_time) = found_oracles("every_group_and_suite_as_server");
+    for oracle in &found {
+        let dir = scratch(oracle, "tls13_handshake_oracle");
+        let mut handshakes = 0;
+        for group in groups() {
+            for &suite in CipherSuite::ALL {
+                let config = server_config(self_certified(MATRIX_SCHEME))
+                    .cipher_suites(&[suite])
+                    .groups(&[group]);
+                let mut args = verifying(&format!("self/{}.pem", MATRIX_SCHEME.name()));
+                args.extend([
+                    "-ciphersuites".into(),
+                    suite.name().into(),
+                    "-groups".into(),
+                    group.name().into(),
+                ]);
+                let tag = format!("{}-{}", group.name(), suite.name());
+                let run = as_server(
+                    oracle,
+                    &dir,
+                    &tag,
+                    args,
+                    config,
+                    b"ping\n".to_vec(),
+                    ping_pong,
+                );
+                assert_eq!(run.stdout, b"pong\n");
+                assert!(!run.retried);
+                handshakes += 1;
+            }
+        }
+        eprintln!("{}: {handshakes} handshakes as server", oracle.version);
+        assert_eq!(handshakes, groups().len() * 3);
+    }
+}
+
+#[test]
+fn every_signature_scheme_both_roles() {
+    let (found, _one_at_a_time) = found_oracles("every_signature_scheme_both_roles");
+    for oracle in &found {
+        let dir = scratch(oracle, "tls13_handshake_oracle");
+        let mut handshakes = 0;
+        let mut skipped = 0;
+        for scheme in schemes() {
+            if !oracle_has_scheme(oracle, scheme) {
+                eprintln!(
+                    "SKIP {}: {} is not a TLS scheme of this oracle",
+                    oracle.version,
+                    scheme.name()
+                );
+                skipped += 1;
+                continue;
+            }
+            let config = ClientConfig::builder(self_verifier(scheme))
+                .groups(&[NamedGroup::X25519MlKem768])
+                .key_shares(&[NamedGroup::X25519MlKem768])
+                .signature_schemes(&[scheme]);
+            let args = www(None, "X25519MLKEM768", server_identity(scheme));
+            let run = as_client(oracle, &dir, scheme.name(), args, config, get_page);
+            assert_eq!(run.scheme, Some(scheme));
+
+            let config =
+                server_config(self_certified(scheme)).groups(&[NamedGroup::X25519MlKem768]);
+            let mut args = verifying(&format!("self/{}.pem", scheme.name()));
+            args.extend(strings(&[
+                "-groups",
+                "X25519MLKEM768",
+                "-sigalgs",
+                scheme.name(),
+            ]));
+            let run = as_server(
+                oracle,
+                &dir,
+                scheme.name(),
+                args,
+                config,
+                b"ping\n".to_vec(),
+                ping_pong,
+            );
+            assert_eq!(run.stdout, b"pong\n");
+            handshakes += 2;
+        }
+        eprintln!(
+            "{}: {handshakes} handshakes over {} schemes, {skipped} skipped",
+            oracle.version,
+            schemes().len()
+        );
+        assert_eq!(handshakes + 2 * skipped, 2 * schemes().len());
+    }
+}
+
+#[test]
+fn a_three_level_ml_dsa_chain_both_roles() {
+    let (found, _one_at_a_time) = found_oracles("a_three_level_ml_dsa_chain_both_roles");
+    for oracle in &found {
+        let dir = scratch(oracle, "tls13_handshake_oracle");
+        let (_, root) = chain_certified();
+        let chain = |name: &str| path_str(&fixtures().join(format!("chain/{name}"))).to_string();
+        let mut args = www(None, "X25519MLKEM768", Vec::new());
+        args.extend([
+            "-key".into(),
+            chain("leaf.key"),
+            "-cert".into(),
+            chain("leaf.pem"),
+        ]);
+        args.extend(["-cert_chain".into(), chain("intermediate.pem")]);
+        let config = ClientConfig::builder(root);
+        let run = as_client(oracle, &dir, "chain", args, config, get_page);
+        assert_eq!(run.scheme, Some(SignatureScheme::MlDsa44));
+
+        let (certified, _) = chain_certified();
+        let mut args = verifying("chain/root.pem");
+        args.extend(strings(&["-verify_hostname", "localhost"]));
+        let run = as_server(
+            oracle,
+            &dir,
+            "chain",
+            args,
+            server_config(certified),
+            b"ping\n".to_vec(),
+            ping_pong,
+        );
+        assert_eq!(run.stdout, b"pong\n");
+        eprintln!("{}: 2 handshakes over the chain", oracle.version);
+    }
+}
+
+#[test]
+fn hello_retry_requests_both_roles() {
+    let (found, _one_at_a_time) = found_oracles("hello_retry_requests_both_roles");
+    for oracle in &found {
+        let dir = scratch(oracle, "tls13_handshake_oracle");
+        let identity = || server_identity(MATRIX_SCHEME);
+        // The oracle asks for a share of the one group it takes.
+        let config = ClientConfig::builder(self_verifier(MATRIX_SCHEME))
+            .groups(&[NamedGroup::X25519, NamedGroup::X25519MlKem768])
+            .key_shares(&[NamedGroup::X25519]);
+        let run = as_client(
+            oracle,
+            &dir,
+            "hrr-group",
+            www(None, "X25519MLKEM768", identity()),
+            config,
+            get_page,
+        );
+        assert!(run.retried && run.group == Some(NamedGroup::X25519MlKem768));
+        // The oracle sends a cookie (`-stateless`) and then closes the
+        // connection, which `s_client` cannot finish either: check that the
+        // second ClientHello echoes the oracle's cookie.
+        let echoed = cookie_echo(oracle, identity());
+        assert!(echoed > 0, "{}: the cookie", oracle.version);
+
+        // oxi-ssl asks the oracle for a share.
+        let config =
+            server_config(self_certified(MATRIX_SCHEME)).groups(&[NamedGroup::X25519MlKem768]);
+        let mut args = verifying(&format!("self/{}.pem", MATRIX_SCHEME.name()));
+        args.extend(strings(&["-groups", "x25519:X25519MLKEM768"]));
+        let run = as_server(
+            oracle,
+            &dir,
+            "hrr-group",
+            args,
+            config,
+            b"ping\n".to_vec(),
+            ping_pong,
+        );
+        assert!(run.retried);
+        // oxi-ssl sends a cookie.
+        let config = server_config(self_certified(MATRIX_SCHEME)).hello_retry_cookie(true);
+        let args = verifying(&format!("self/{}.pem", MATRIX_SCHEME.name()));
+        let run = as_server(
+            oracle,
+            &dir,
+            "hrr-cookie",
+            args,
+            config,
+            b"ping\n".to_vec(),
+            ping_pong,
+        );
+        assert!(run.retried);
+        eprintln!(
+            "{}: 3 handshakes with a HelloRetryRequest, and the oracle's {echoed}-byte cookie echoed",
+            oracle.version
+        );
+    }
+}
+
+#[test]
+fn client_authentication_both_roles() {
+    let (found, _one_at_a_time) = found_oracles("client_authentication_both_roles");
+    for oracle in &found {
+        let dir = scratch(oracle, "tls13_handshake_oracle");
+        let client_scheme = SignatureScheme::MlDsa44;
+        let mut args = www(None, "X25519MLKEM768", server_identity(MATRIX_SCHEME));
+        args.extend([
+            "-Verify".into(),
+            "1".into(),
+            "-CAfile".into(),
+            path_str(&fixtures().join(format!("self/{}.pem", client_scheme.name()))).into(),
+            "-verify_return_error".into(),
+        ]);
+        let config = ClientConfig::builder(self_verifier(MATRIX_SCHEME))
+            .client_certificate(self_certified(client_scheme));
+        let run = as_client(oracle, &dir, "client-auth", args, config, get_page);
+        assert!(
+            run.output.contains("Signature Algorithm: mldsa44 (0x0904)"),
+            "{}: the oracle traced the client's CertificateVerify",
+            oracle.version
+        );
+
+        let client_scheme = SignatureScheme::EcdsaSecp256r1Sha256;
+        let verifier: Arc<dyn CertificateVerifier> = self_verifier(client_scheme);
+        let config = server_config(self_certified(MATRIX_SCHEME))
+            .client_auth(ClientAuth::Required(verifier));
+        let mut args = verifying(&format!("self/{}.pem", MATRIX_SCHEME.name()));
+        let name = client_scheme.name();
+        args.extend([
+            "-cert".into(),
+            path_str(&fixtures().join(format!("self/{name}.pem"))).into(),
+            "-key".into(),
+            path_str(&fixtures().join(format!("self/{name}.key"))).into(),
+        ]);
+        let run = as_server(
+            oracle,
+            &dir,
+            "client-auth",
+            args,
+            config,
+            b"ping\n".to_vec(),
+            ping_pong,
+        );
+        assert_eq!(run.peer_scheme, Some(client_scheme));
+        eprintln!(
+            "{}: 2 handshakes with client authentication",
+            oracle.version
+        );
+    }
+}
+
+#[test]
+fn alpn_and_sni_both_roles() {
+    let (found, _one_at_a_time) = found_oracles("alpn_and_sni_both_roles");
+    for oracle in &found {
+        let dir = scratch(oracle, "tls13_handshake_oracle");
+        let mut args = www(None, "X25519MLKEM768", server_identity(MATRIX_SCHEME));
+        args.extend(strings(&["-alpn", "h2,http/1.1"]));
+        if oracle.at_least(4, 0) {
+            let mut second = server_identity(MATRIX_SCHEME);
+            second[0] = "-key2".into();
+            second[2] = "-cert2".into();
+            args.extend(second);
+            args.extend(strings(&["-servername", "localhost"]));
+        } else {
+            // 3.5.10 writes no key log line for a connection that its
+            // `-servername` match moved to the `-cert2` context.
+            eprintln!("NOTE {}: s_server runs without -servername", oracle.version);
+        }
+        let config = ClientConfig::builder(self_verifier(MATRIX_SCHEME))
+            .alpn_protocols(&[b"http/1.1", b"h2"])
+            .server_name("localhost");
+        let run = as_client(oracle, &dir, "alpn-sni", args, config, get_page);
+        assert_eq!(run.alpn.as_deref(), Some(&b"h2"[..]));
+        assert!(
+            run.output.contains("server_name"),
+            "the oracle traced the server name"
+        );
+
+        let config = server_config(self_certified(MATRIX_SCHEME)).alpn_protocols(&[b"h2"]);
+        let mut args = verifying(&format!("self/{}.pem", MATRIX_SCHEME.name()));
+        args.extend(strings(&[
+            "-alpn",
+            "http/1.1,h2",
+            "-servername",
+            "localhost",
+            "-verify_hostname",
+            "localhost",
+        ]));
+        let run = as_server(
+            oracle,
+            &dir,
+            "alpn-sni",
+            args,
+            config,
+            b"ping\n".to_vec(),
+            ping_pong,
+        );
+        assert_eq!(run.alpn.as_deref(), Some(&b"h2"[..]));
+        assert_eq!(run.server_name.as_deref(), Some("localhost"));
+        eprintln!("{}: 2 handshakes with ALPN and SNI", oracle.version);
+    }
+}
+
+#[test]
+fn key_updates_both_roles() {
+    let (found, _one_at_a_time) = found_oracles("key_updates_both_roles");
+    for oracle in &found {
+        let dir = scratch(oracle, "tls13_handshake_oracle");
+        let config = ClientConfig::builder(self_verifier(MATRIX_SCHEME));
+        let args = www(None, "X25519MLKEM768", server_identity(MATRIX_SCHEME));
+        let run = as_client(
+            oracle,
+            &dir,
+            "key-update",
+            args,
+            config,
+            |stream, server| {
+                stream.update_keys(true).expect("key update");
+                get_page(stream, server);
+            },
+        );
+        assert!(
+            run.output.contains("KeyUpdate"),
+            "the oracle traced the KeyUpdates"
+        );
+        assert_eq!(run.keylog_lines, 7, "two new generations logged");
+
+        let config = server_config(self_certified(MATRIX_SCHEME));
+        let mut args = verifying(&format!("self/{}.pem", MATRIX_SCHEME.name()));
+        args.push("-adv".into());
+        let run = as_server(
+            oracle,
+            &dir,
+            "key-update",
+            args,
+            config,
+            b"{keyup:req}ping\n".to_vec(),
+            |stream| {
+                let mut ping = [0u8; 5];
+                stream.read_exact(&mut ping).expect("ping");
+                stream.update_keys(true).expect("key update");
+                stream.write_all(b"pong\n").expect("pong");
+                stream.close().expect("close_notify");
+                let mut rest = Vec::new();
+                stream.read_to_end(&mut rest).expect("close_notify");
+            },
+        );
+        assert_eq!(run.stdout, b"pong\n");
+        eprintln!("{}: 2 handshakes with KeyUpdate both ways", oracle.version);
+    }
+}
+
+/// The data of extension `code` in a ClientHello or ServerHello message.
+fn hello_extension(message: &[u8], code: u16) -> Option<Vec<u8>> {
+    let body = message.get(4..)?;
+    let session_at = 2 + 32;
+    let mut at = session_at + 1 + usize::from(*body.get(session_at)?);
+    if message[0] == 1 {
+        let suites = usize::from(u16::from_be_bytes([body[at], body[at + 1]]));
+        at += 2 + suites;
+        at += 1 + usize::from(body[at]);
+    } else {
+        at += 3;
+    }
+    let end = at + 2 + usize::from(u16::from_be_bytes([body[at], body[at + 1]]));
+    at += 2;
+    while at + 4 <= end {
+        let kind = u16::from_be_bytes([body[at], body[at + 1]]);
+        let len = usize::from(u16::from_be_bytes([body[at + 2], body[at + 3]]));
+        if kind == code {
+            return Some(body[at + 4..at + 4 + len].to_vec());
+        }
+        at += 4 + len;
+    }
+    None
+}
+
+/// The handshake messages in the plaintext records of `bytes`.
+fn plaintext_messages(bytes: &[u8]) -> Vec<Vec<u8>> {
+    let mut deframer = Deframer::new();
+    deframer.push(bytes);
+    let mut reassembler = HandshakeReassembler::new(1 << 20);
+    while let Ok(Some(record)) = deframer.next_record() {
+        if record.content_type == ContentType::Handshake {
+            reassembler.push(record.fragment);
+        }
+    }
+    let mut messages = Vec::new();
+    while let Ok(Some(message)) = reassembler.next_message() {
+        messages.push(message.encoded.to_vec());
+    }
+    messages
+}
+
+/// Connects an oxi-ssl client to `s_server -stateless`, and returns the
+/// length of the cookie its second ClientHello echoes from the oracle's
+/// HelloRetryRequest.
+fn cookie_echo(oracle: &Oracle, identity: Vec<String>) -> usize {
+    let mut args = strings(&["-tls1_3", "-stateless", "-groups", "X25519MLKEM768:x25519"]);
+    args.extend(identity);
+    let server = start_server(oracle, &args);
+    let mut tcp = connect(server.port);
+    let config = ClientConfig::builder(self_verifier(MATRIX_SCHEME))
+        .build()
+        .expect("config");
+    let mut client =
+        Connection::client(Arc::new(config), Box::new(oxi_ssl::rand::SystemRng)).expect("client");
+    tcp.write_all(&client.take_output()).expect("ClientHello");
+    let mut received = Vec::new();
+    let mut buffer = vec![0u8; 1 << 16];
+    while !client.has_output() {
+        let read = tcp.read(&mut buffer).expect("HelloRetryRequest");
+        assert!(read > 0, "the oracle closed before its HelloRetryRequest");
+        received.extend_from_slice(&buffer[..read]);
+        client
+            .receive(&buffer[..read], now())
+            .expect("HelloRetryRequest");
+    }
+    assert!(client.hello_retried());
+    let retry = plaintext_messages(&received);
+    let cookie = hello_extension(&retry[0], 44).expect("the oracle's cookie");
+    let second = plaintext_messages(&client.take_output());
+    let echoed = hello_extension(&second[0], 44).expect("the echoed cookie");
+    assert_eq!(cookie, echoed);
+    let _ = tcp.write_all(&second.concat());
+    drop(tcp);
+    let output = server.finish();
+    assert!(output.contains("cookie"), "the oracle traced its cookie");
+    cookie.len() - 2
+}
+
+/// A mebibyte of text lines, which `s_server -rev` echoes reversed.
+fn mebibyte() -> Vec<u8> {
+    let mut data = Vec::with_capacity(1 << 20);
+    let mut line = 0u32;
+    while data.len() < 1 << 20 {
+        let text =
+            format!("{line:08} the quick brown fox jumps over the lazy dog 0123456789abcdef\n");
+        data.extend_from_slice(text.as_bytes());
+        line += 1;
+    }
+    data.truncate(1 << 20);
+    let last = data.len() - 1;
+    data[last] = b'\n';
+    data
+}
+
+fn reversed_lines(data: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(data.len());
+    for line in data.split_inclusive(|&byte| byte == b'\n') {
+        let text = line.strip_suffix(b"\n").unwrap_or(line);
+        out.extend(text.iter().rev());
+        out.push(b'\n');
+    }
+    out
+}
+
+#[test]
+fn a_mebibyte_each_way_and_close_notify_both_roles() {
+    let (found, _one_at_a_time) = found_oracles("a_mebibyte_each_way_and_close_notify_both_roles");
+    for oracle in &found {
+        let dir = scratch(oracle, "tls13_handshake_oracle");
+        let data = mebibyte();
+        let expected = reversed_lines(&data);
+        let mut args = strings(&["-tls1_3", "-rev", "-groups", "X25519MLKEM768"]);
+        args.extend(server_identity(MATRIX_SCHEME));
+        let config = ClientConfig::builder(self_verifier(MATRIX_SCHEME));
+        let sent = data.clone();
+        as_client(oracle, &dir, "mebibyte", args, config, move |stream, _| {
+            let mut back = vec![0u8; expected.len()];
+            let tcp_writer = stream;
+            tcp_writer.write_all(&sent).expect("a mebibyte out");
+            tcp_writer.read_exact(&mut back).expect("a mebibyte back");
+            assert!(back == expected, "the reversed lines");
+            tcp_writer.close().expect("close_notify");
+            let mut rest = Vec::new();
+            let _ = tcp_writer.read_to_end(&mut rest);
+        });
+
+        let config = server_config(self_certified(MATRIX_SCHEME));
+        let args = verifying(&format!("self/{}.pem", MATRIX_SCHEME.name()));
+        let len = data.len();
+        let run = as_server(
+            oracle,
+            &dir,
+            "mebibyte",
+            args,
+            config,
+            data.clone(),
+            move |stream| {
+                let mut received = vec![0u8; len];
+                stream.read_exact(&mut received).expect("a mebibyte in");
+                stream.write_all(&received).expect("a mebibyte back");
+                stream.close().expect("close_notify");
+                let mut rest = Vec::new();
+                stream
+                    .read_to_end(&mut rest)
+                    .expect("the client's close_notify");
+                assert!(stream.connection().peer_closed());
+            },
+        );
+        assert!(
+            run.stdout == data,
+            "{}: the echoed mebibyte",
+            oracle.version
+        );
+        eprintln!("{}: 2 handshakes carrying 1 MiB each way", oracle.version);
+    }
+}
+
+/// How oxi-ssl's server breaks its own flight before `s_client` sees it.
+#[derive(Clone, Copy, Debug)]
+enum Break {
+    FinishedByte,
+    CertificateVerifyByte,
+}
+
+/// Opens the protected records of a server flight under `secret`, lets
+/// `change` edit its messages, and seals them again.
+fn rewrite_flight(flight: &[u8], suite: CipherSuite, secret: &[u8], change: Break) -> Vec<u8> {
+    let keys = TrafficSecret::from_bytes(suite, secret)
+        .expect("secret")
+        .traffic_keys()
+        .expect("keys");
+    let mut opener = Opener::new(&keys);
+    let mut deframer = Deframer::new();
+    deframer.push(flight);
+    let mut out = Vec::new();
+    let mut plaintext = Vec::new();
+    while let Some(record) = deframer.next_record().expect("records") {
+        if record.content_type == ContentType::ApplicationData {
+            plaintext.extend_from_slice(opener.open(record).expect("opens").content);
+        } else {
+            out.extend_from_slice(&record.header);
+            out.extend_from_slice(record.fragment);
+        }
+    }
+    let mut reassembler = HandshakeReassembler::new(1 << 20);
+    reassembler.push(&plaintext);
+    let mut messages = Vec::new();
+    while let Some(message) = reassembler.next_message().expect("messages") {
+        messages.push(message.encoded.to_vec());
+    }
+    let target = match change {
+        Break::FinishedByte => 20,
+        Break::CertificateVerifyByte => 15,
+    };
+    let message = messages
+        .iter_mut()
+        .find(|message| message[0] == target)
+        .expect("the message to break");
+    let last = message.len() - 1;
+    message[last] ^= 1;
+    let mut sealer = Sealer::new(&keys);
+    for chunk in messages.concat().chunks(1 << 14) {
+        let _ = sealer
+            .seal(ContentType::Handshake, chunk, 0, &mut out)
+            .expect("seals");
+    }
+    out
+}
+
+/// The alert `s_client` sent, in the clear or under `secret`.
+fn client_alert(bytes: &[u8], suite: CipherSuite, secret: &[u8]) -> Option<AlertDescription> {
+    let keys = TrafficSecret::from_bytes(suite, secret)
+        .expect("secret")
+        .traffic_keys()
+        .expect("keys");
+    let mut opener = Opener::new(&keys);
+    let mut deframer = Deframer::new();
+    deframer.push(bytes);
+    let mut alert = None;
+    while let Ok(Some(record)) = deframer.next_record() {
+        match record.content_type {
+            ContentType::Alert => alert = Some(AlertDescription::from_code(record.fragment[1])),
+            ContentType::ApplicationData => {
+                if let Ok(opened) = opener.open(record)
+                    && opened.content_type == ContentType::Alert
+                {
+                    alert = Some(AlertDescription::from_code(opened.content[1]));
+                }
+            }
+            _ => {}
+        }
+    }
+    alert
+}
+
+#[test]
+fn s_client_refuses_a_broken_finished_or_certificate_verify() {
+    let (found, _one_at_a_time) =
+        found_oracles("s_client_refuses_a_broken_finished_or_certificate_verify");
+    for oracle in &found {
+        for change in [Break::FinishedByte, Break::CertificateVerifyByte] {
+            let lines = Arc::new(Lines::default());
+            let suite = CipherSuite::Aes128GcmSha256;
+            let config = server_config(self_certified(MATRIX_SCHEME))
+                .cipher_suites(&[suite])
+                .key_log(lines.clone())
+                .build()
+                .expect("config");
+            let (listener, port) = listen();
+            let args = verifying(&format!("self/{}.pem", MATRIX_SCHEME.name()));
+            let client = start_client(oracle, port, &args);
+            let mut tcp = accept(&listener);
+            let mut server =
+                Connection::server(Arc::new(config), Box::new(oxi_ssl::rand::SystemRng));
+            let mut buffer = vec![0u8; 1 << 16];
+            while !server.has_output() {
+                let read = tcp.read(&mut buffer).expect("ClientHello");
+                assert!(read > 0, "the client closed");
+                server.receive(&buffer[..read], now()).expect("ClientHello");
+            }
+            let flight = server.take_output();
+            let secret = secret_of(&lines, "SERVER_HANDSHAKE_TRAFFIC_SECRET");
+            tcp.write_all(&rewrite_flight(&flight, suite, &secret, change))
+                .expect("flight");
+            let mut answer = Vec::new();
+            let _ = tcp.read_to_end(&mut answer);
+            let (_, stderr) = client.finish();
+            let secret = secret_of(&lines, "CLIENT_HANDSHAKE_TRAFFIC_SECRET");
+            let alert = client_alert(&answer, suite, &secret);
+            eprintln!(
+                "{}: {change:?}: s_client answers {alert:?}; {}",
+                oracle.version,
+                stderr
+                    .lines()
+                    .find(|line| line.contains("error"))
+                    .unwrap_or("")
+            );
+            assert_eq!(
+                alert,
+                Some(AlertDescription::DecryptError),
+                "{}: {change:?}",
+                oracle.version
+            );
+        }
+    }
+}
+
+fn secret_of(lines: &Lines, label: &str) -> Vec<u8> {
+    let line = lines
+        .lines()
+        .into_iter()
+        .find(|line| line.starts_with(&format!("{label} ")))
+        .expect("logged");
+    hex(line.rsplit(' ').next().expect("secret")).expect("hex")
+}
