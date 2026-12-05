@@ -1465,3 +1465,26 @@ fn a_second_change_cipher_spec_in_the_clear_is_refused() {
         Error::InvalidChangeCipherSpec
     );
 }
+
+#[test]
+fn a_hello_request_with_a_body_after_the_handshake_is_decode_error() {
+    let (mut client, mut server, pair) = connect(pair_of(GCM), 146);
+    let flights = run(&mut client, &mut server);
+    let keys = Keys::of(&pair, &flights.server_first, GCM, false);
+    let mut sealer = keys.sealer(false);
+    sealer
+        .seal(ContentType::Handshake, &[9; 16], &mut Vec::new())
+        .expect("skips sequence number 0");
+    let mut out = Vec::new();
+    sealer
+        .seal(
+            ContentType::Handshake,
+            &[kind::HELLO_REQUEST, 0, 0, 1, 0],
+            &mut out,
+        )
+        .expect("seals");
+    assert_eq!(
+        client.receive(&out, NOW).expect_err("refused"),
+        Error::DecodeError
+    );
+}
