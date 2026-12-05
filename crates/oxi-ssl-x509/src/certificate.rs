@@ -254,22 +254,40 @@ impl Certificate {
             .collect()
     }
 
-    /// The certificate in one PEM block with a certificate label. A
-    /// `TRUSTED CERTIFICATE` block holds the certificate and then, unless
-    /// `openssl x509 -trustout` had no trust to write, one element of trust
-    /// settings.
+    /// Every certificate block of PEM text, each with the trust settings
+    /// element a `TRUSTED CERTIFICATE` block carries after the
+    /// certificate (empty when it carries none).
+    pub(crate) fn from_pem_all_trusted(text: &[u8]) -> Result<Vec<(Self, Vec<u8>)>, Error> {
+        oxi_ssl_pem::decode_all(text)?
+            .iter()
+            .filter(|block| PEM_LABELS.contains(&pem_label(block)))
+            .map(Self::from_block_trusted)
+            .collect()
+    }
+
+    /// The certificate in one PEM block with a certificate label.
     fn from_block(block: &oxi_ssl_pem::Pem) -> Result<Self, Error> {
+        Self::from_block_trusted(block).map(|(certificate, _)| certificate)
+    }
+
+    /// The certificate in one PEM block with a certificate label, and its
+    /// trust settings. A `TRUSTED CERTIFICATE` block holds the certificate
+    /// and then, unless `openssl x509 -trustout` had no trust to write, one
+    /// element of trust settings.
+    fn from_block_trusted(block: &oxi_ssl_pem::Pem) -> Result<(Self, Vec<u8>), Error> {
         let contents = pem_contents(block);
         if pem_label(block) != "TRUSTED CERTIFICATE" {
-            return Self::from_der(contents);
+            return Ok((Self::from_der(contents)?, Vec::new()));
         }
         let mut reader = Reader::new(contents);
         let element = reader.read_element()?;
-        if !reader.is_empty() {
-            reader.read_element()?;
-        }
+        let settings = if reader.is_empty() {
+            Vec::new()
+        } else {
+            encode_element(&reader.read_element()?)
+        };
         reader.finish()?;
-        Self::parse(encode_element(&element))
+        Ok((Self::parse(encode_element(&element))?, settings))
     }
 
     pub(crate) fn parse(der: Vec<u8>) -> Result<Self, Error> {

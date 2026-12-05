@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["enc", "-aes-192-ctr", "-nopad", "-K", "000102030405060708090a0b0c0d0e0f1011121314151617", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-in", "enc/17.bin", "-out", "out.bin"]
+status.code = 0
+fs.sandbox = true

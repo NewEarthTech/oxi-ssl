@@ -84,3 +84,35 @@
 {"name": "pkeyutl-pkeyopt-passin", "args": ["pkeyutl", "-sign", "-inkey", "keys/ED25519.pem", "-in", "keys/msg.txt", "-pkeyopt_passin", "x:pass:y"], "why": "the option is not implemented"}
 {"name": "pkeyutl-rsa-sign-digest-md5", "args": ["pkeyutl", "-sign", "-inkey", "keys/RSA.pem", "-in", "keys/msg.txt", "-digest", "md5"], "why": "MD5 is not implemented"}
 {"name": "pkeyutl-rsa-verifyrecover", "args": ["pkeyutl", "-verifyrecover", "-pubin", "-inkey", "keys/RSA.pub", "-in", "keys/RSA.sig"], "why": "the option is not implemented"}
+{"name": "enc-help", "args": ["enc", "-help"], "why": "the option table lists options oxi-ssl does not implement yet"}
+{"name": "enc-list", "args": ["enc", "-list"], "why": "lists ciphers oxi-ssl does not implement"}
+{"name": "enc-ciphers", "args": ["enc", "-ciphers"], "why": "lists ciphers oxi-ssl does not implement"}
+{"name": "enc-list-after-unknown", "args": ["enc", "-bogus", "-list"], "why": "lists ciphers oxi-ssl does not implement"}
+{"name": "enc-tier3-aes-128-cfb", "args": ["enc", "-aes-128-cfb", "-K", "00", "-iv", "00", "-in", "enc/text.txt"], "why": "tier 3"}
+{"name": "enc-tier3-aes-256-ofb", "args": ["enc", "-aes-256-ofb", "-K", "00", "-iv", "00", "-in", "enc/text.txt"], "why": "tier 3"}
+{"name": "enc-tier3-aes-128-cfb8", "args": ["enc", "-aes-128-cfb8", "-K", "00", "-iv", "00", "-in", "enc/text.txt"], "why": "tier 3"}
+{"name": "enc-tier3-aes-192-cfb1", "args": ["enc", "-aes-192-cfb1", "-K", "00", "-iv", "00", "-in", "enc/text.txt"], "why": "tier 3"}
+{"name": "enc-tier3-aria-128-cbc", "args": ["enc", "-aria-128-cbc", "-K", "00", "-iv", "00", "-in", "enc/text.txt"], "why": "tier 3"}
+{"name": "enc-tier3-camellia-256-ctr", "args": ["enc", "-camellia-256-ctr", "-K", "00", "-iv", "00", "-in", "enc/text.txt"], "why": "tier 3"}
+{"name": "enc-tier3-sm4-cbc", "args": ["enc", "-sm4-cbc", "-K", "00", "-iv", "00", "-in", "enc/text.txt"], "why": "tier 3"}
+{"name": "enc-tier3-des-ede3-cbc", "args": ["enc", "-des-ede3-cbc", "-K", "00", "-iv", "00", "-in", "enc/text.txt"], "why": "tier 3"}
+{"name": "enc-tier3-des3", "args": ["enc", "-des3", "-K", "00", "-iv", "00", "-in", "enc/text.txt"], "why": "tier 3"}
+{"name": "enc-tier3-aes128-wrap", "args": ["enc", "-aes128-wrap", "-K", "00", "-iv", "00", "-in", "enc/text.txt"], "why": "tier 3"}
+{"name": "enc-tier3-aes256-wrap-pad", "args": ["enc", "-aes256-wrap-pad", "-K", "00", "-iv", "00", "-in", "enc/text.txt"], "why": "tier 3"}
+{"name": "enc-tier3-aes-128-cbc-cts", "args": ["enc", "-aes-128-cbc-cts", "-K", "00", "-iv", "00", "-in", "enc/text.txt"], "why": "tier 3"}
+{"name": "enc-tier3-null", "args": ["enc", "-null", "-K", "00", "-iv", "00", "-in", "enc/text.txt"], "why": "tier 3"}
+{"name": "enc-option-debug", "args": ["enc", "-aes-128-cbc", "-debug", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-in", "enc/text.txt"], "why": "-debug, the opaque-key options, and the provider options are not implemented"}
+{"name": "enc-option-skeyopt", "args": ["enc", "-aes-128-cbc", "-skeyopt", "x:y", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-in", "enc/text.txt"], "why": "-debug, the opaque-key options, and the provider options are not implemented"}
+{"name": "enc-option-skeymgmt", "args": ["enc", "-aes-128-cbc", "-skeymgmt", "AES", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-in", "enc/text.txt"], "why": "-debug, the opaque-key options, and the provider options are not implemented"}
+{"name": "enc-option-skeyuri", "args": ["enc", "-aes-128-cbc", "-skeyuri", "file:k", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-in", "enc/text.txt"], "why": "-debug, the opaque-key options, and the provider options are not implemented"}
+{"name": "enc-option-storepass", "args": ["enc", "-aes-128-cbc", "-storepass", "pass:x", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-in", "enc/text.txt"], "why": "-debug, the opaque-key options, and the provider options are not implemented"}
+{"name": "enc-option-provider", "args": ["enc", "-aes-128-cbc", "-provider", "default", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-in", "enc/text.txt"], "why": "-debug, the opaque-key options, and the provider options are not implemented"}
+{"name": "enc-option-provider-path", "args": ["enc", "-aes-128-cbc", "-provider-path", ".", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-in", "enc/text.txt"], "why": "-debug, the opaque-key options, and the provider options are not implemented"}
+{"name": "enc-option-provparam", "args": ["enc", "-aes-128-cbc", "-provparam", "a=b", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-in", "enc/text.txt"], "why": "-debug, the opaque-key options, and the provider options are not implemented"}
+{"name": "enc-option-propquery", "args": ["enc", "-aes-128-cbc", "-propquery", "x", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-in", "enc/text.txt"], "why": "-debug, the opaque-key options, and the provider options are not implemented"}
+{"name": "enc-md-md5", "args": ["enc", "-aes-128-cbc", "-k", "secret", "-S", "0102030405060708", "-md", "md5", "-P"], "why": "MD5 is not implemented"}
+{"name": "enc-md-blake2b512", "args": ["enc", "-aes-128-cbc", "-k", "secret", "-S", "0102030405060708", "-md", "blake2b512", "-P"], "why": "BLAKE2 is not implemented"}
+{"name": "enc-md-md5-pbkdf2", "args": ["enc", "-aes-128-cbc", "-k", "secret", "-S", "0102030405060708", "-md", "md5", "-pbkdf2", "-P"], "why": "MD5 is not implemented"}
+{"name": "enc-cmd-aes-128-cfb", "args": ["aes-128-cfb", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-in", "enc/text.txt"], "why": "tier 3"}
+{"name": "enc-cmd-help-aes-128-cbc", "args": ["help", "aes-128-cbc"], "why": "the option table lists options oxi-ssl does not implement yet"}
+{"name": "enc-out-full", "args": ["enc", "-aes-128-cbc", "-k", "x", "-S", "0102030405060708", "-in", "enc/text.txt", "-out", "/dev/full"], "why": "the oracle reports a write failure caught at its final flush as \"bad encrypt\"; oxi-ssl writes unbuffered and says \"error writing output file\" (docs/research/cli-enc.md)"}

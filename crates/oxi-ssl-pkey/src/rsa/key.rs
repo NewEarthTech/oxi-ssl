@@ -180,12 +180,11 @@ impl RsaPrivateKey {
         let public = RsaPublicKey::new(n, e)?;
         let problem = Error::InvalidPrivateKey;
         check_e(&public.e)?;
-        // No part is longer than n, which RsaPublicKey::new caps, so the
-        // work below is bounded by n's size: a prime longer than n cannot
-        // divide it, d longer than n is not below it, and a CRT value
-        // longer than n cannot equal one derived below a prime.
-        let fits = |bytes: &[u8]| significant(bytes).len() <= public.size();
-        if !fits(p) || !fits(q) {
+        // A prime longer than n cannot divide it. Refusing one here keeps
+        // the Montgomery contexts and the product below within n's size,
+        // which RsaPublicKey::new caps; every later step reads d and the
+        // CRT values in time linear in their length.
+        if p.len() > public.size() || q.len() > public.size() {
             return Err(problem(KeyProblem::NNotPq));
         }
         let p =
@@ -195,9 +194,6 @@ impl RsaPrivateKey {
         let product = p.modulus().mul(q.modulus());
         if !bool::from(product.ct_eq(public.n.modulus())) {
             return Err(problem(KeyProblem::NNotPq));
-        }
-        if !fits(d) {
-            return Err(problem(KeyProblem::DNotBelowN));
         }
         let d = Uint::from_be_bytes(significant(d))
             .resize(public.n.nlimbs())
@@ -218,14 +214,12 @@ impl RsaPrivateKey {
                 .ok_or(problem(KeyProblem::QinvNotInverse))?;
             return Ok(Self::with_crt(public, d, p, q, dp, dq, qinv));
         };
-        let qinv = fits(given_qinv).then(|| Uint::from_be_bytes(significant(given_qinv)));
-        let qinv_ok = qinv.as_ref().is_some_and(|qinv| {
-            bool::from(
-                qinv.ct_lt(p.modulus())
-                    & p.mul(&p.to_residue(qinv), &p.to_residue(q.modulus()))
-                        .ct_eq(&p.one()),
-            )
-        });
+        let qinv = Uint::from_be_bytes(significant(given_qinv));
+        let qinv_ok = bool::from(
+            qinv.ct_lt(p.modulus())
+                & p.mul(&p.to_residue(&qinv), &p.to_residue(q.modulus()))
+                    .ct_eq(&p.one()),
+        );
         let checks = [
             (given_dp, &dp, KeyProblem::DpNotD),
             (given_dq, &dq, KeyProblem::DqNotD),
@@ -238,7 +232,7 @@ impl RsaPrivateKey {
             }
         }
         for (given, derived, why) in checks {
-            if !fits(given) || !bool::from(Uint::from_be_bytes(given).ct_eq(derived)) {
+            if !bool::from(Uint::from_be_bytes(given).ct_eq(derived)) {
                 return Err(problem(why));
             }
         }
@@ -246,8 +240,8 @@ impl RsaPrivateKey {
             return Err(problem(KeyProblem::QinvNotInverse));
         }
         let qinv = qinv
-            .and_then(|qinv| qinv.resize(p.nlimbs()).ok())
-            .ok_or(problem(KeyProblem::QinvNotInverse))?;
+            .resize(p.nlimbs())
+            .map_err(|_| problem(KeyProblem::QinvNotInverse))?;
         Ok(Self::with_crt(public, d, p, q, dp, dq, qinv))
     }
 
@@ -510,8 +504,9 @@ fn minimal(x: &Uint) -> Uint {
 
 /// A secret prime from its big-endian bytes, at the fewest limbs its
 /// significant bytes need: DER writes a 1024-bit prime in 129 bytes, the
-/// first a zero sign byte, and at 17 limbs every product modulo it would
-/// cost a seventeenth more.
+/// first a zero sign byte, and at 17 limbs an RSA-2048 signature took a
+/// sixth more instructions than at 16 (23.21 M against 19.93 M with
+/// 14fe3e8's kernels).
 fn secret_uint(bytes: &[u8]) -> Uint {
     Uint::from_be_bytes(significant(bytes))
 }
@@ -853,6 +848,108 @@ mod tests {
         let key = components([N, &[17], D, &p, &q, &[53], &[49], &[38]]);
         let key = key.unwrap_or_else(|err| panic!("{err}"));
         assert_eq!((key.p.nlimbs(), key.q.nlimbs()), (1, 1));
+    }
+
+    /// Each part's length is checked just before the first check that
+    /// reads it, and `e` before any of them, so a key with an overlong part
+    /// and another problem is named by whichever check comes first: the
+    /// four keys of the opus review of the RSA speed unit, on the textbook
+    /// key.
+    #[test]
+    fn an_overlong_part_is_named_where_its_check_runs() {
+        let mut long = alloc::vec![0xc3u8; 65537];
+        long[65536] = 0xc5;
+        let cases: [([&[u8]; 8], KeyProblem); 4] = [
+            // e is checked before the primes' length.
+            (
+                [N, &[16], D, &long, &[53], &[53], &[49], &[38]],
+                KeyProblem::BadE,
+            ),
+            // n = p q is checked before d is read.
+            (
+                [N, &[17], &long, &[59], &[53], &[53], &[49], &[38]],
+                KeyProblem::NNotPq,
+            ),
+            (
+                [N, &[16], D, &[61], &[53], &long, &[49], &[38]],
+                KeyProblem::BadE,
+            ),
+            // d e = 1 is checked before the CRT values are read.
+            (
+                [N, &[17], &[0x0a, 0xc3], &[61], &[53], &[53], &[49], &long],
+                KeyProblem::DeNotOne,
+            ),
+        ];
+        for (fields, why) in cases {
+            assert_eq!(
+                components(fields).err(),
+                Some(Error::InvalidPrivateKey(why)),
+                "{why}"
+            );
+        }
+    }
+
+    /// A prime as long as `n`, after its leading zero bytes, reaches the
+    /// prime checks, and one octet longer is refused before them: an even
+    /// prime shows which side of the bound it fell on.
+    #[test]
+    fn a_prime_may_be_as_long_as_n_and_no_longer() {
+        let cases: [(&[u8], &[u8], KeyProblem); 5] = [
+            (&[0x0c, 0xa2], &[53], KeyProblem::PNotPrime),
+            (&[0, 0, 0x0c, 0xa2], &[53], KeyProblem::PNotPrime),
+            (&[61], &[0x0c, 0xa2], KeyProblem::QNotPrime),
+            (&[0x01, 0x0c, 0xa2], &[53], KeyProblem::NNotPq),
+            (&[61], &[0x01, 0x0c, 0xa2], KeyProblem::NNotPq),
+        ];
+        for (p, q, why) in cases {
+            assert_eq!(
+                components([N, &[17], D, p, q, &[53], &[49], &[38]]).err(),
+                Some(Error::InvalidPrivateKey(why)),
+                "p {p:?}, q {q:?}"
+            );
+        }
+        // n = 3093 = 1031 * 3, with p as long as n: d = 3^-1 mod 1030 =
+        // 687, dP = 687, dQ = 1, and qInv = 3^-1 mod 1031 = 344.
+        let key = components([
+            &[0x0c, 0x15],
+            &[3],
+            &[0x02, 0xaf],
+            &[0x04, 0x07],
+            &[3],
+            &[0x02, 0xaf],
+            &[1],
+            &[0x01, 0x58],
+        ]);
+        assert_eq!(key.map(|key| key.p().to_vec()), Ok(alloc::vec![0x04, 0x07]));
+    }
+
+    /// With `p = q` there is no `qInv`, whether the key gives its CRT
+    /// values, leaves them to be derived, or comes from its primes.
+    #[test]
+    fn equal_primes_have_no_qinv_in_every_import() {
+        let (n, d): (&[u8], &[u8]) = (&[0x0e, 0x89], &[53]);
+        let problem = Some(Error::InvalidPrivateKey(KeyProblem::QinvNotInverse));
+        assert_eq!(
+            components([n, &[17], d, &[61], &[61], &[53], &[53], &[1]]).err(),
+            problem
+        );
+        assert_eq!(
+            RsaPrivateKey::from_components(n, &[17], d, &[&[61], &[61]], None).err(),
+            problem
+        );
+        assert_eq!(
+            RsaPrivateKey::from_primes(&[61], &[61], &[17]).err(),
+            problem
+        );
+    }
+
+    #[test]
+    fn from_primes_keeps_each_prime_at_its_fewest_limbs() {
+        let (p, q) = ([0, 0, 0, 0, 0, 0, 0, 0, 61], [0, 0, 0, 0, 0, 0, 0, 0, 53]);
+        let key = RsaPrivateKey::from_primes(&p, &q, &[17]);
+        let key = key.unwrap_or_else(|err| panic!("{err}"));
+        assert_eq!((key.p.nlimbs(), key.q.nlimbs()), (1, 1));
+        assert_eq!(key.d().as_slice(), D);
     }
 
     #[test]

@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, pqc-slice]
   pull_request:
 
 env:
@@ -25,14 +25,19 @@ jobs:
 
   test:
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
         rust: [stable, "1.98"]
     runs-on: ${{ matrix.os }}
+    env:
+      # The oracle comparisons run in the differential job against the
+      # pinned releases; the runner's own `openssl` is not an oracle.
+      OXI_SSL_ORACLES: none
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install ${{ matrix.rust }} --profile minimal && rustup default ${{ matrix.rust }}
-      - run: cargo test --workspace
+      - run: cargo test --workspace --no-fail-fast
 
   differential:
     runs-on: ubuntu-latest

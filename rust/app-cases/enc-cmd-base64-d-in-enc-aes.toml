@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["base64", "-d", "-in", "enc/aes-128-cbc.legacy.b64"]
+status.code = 0
+fs.sandbox = true
+binary = true

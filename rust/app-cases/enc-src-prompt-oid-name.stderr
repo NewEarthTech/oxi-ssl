@@ -1,0 +1,5 @@
+enter AES-192-ECB encryption password:
+Verifying - enter AES-192-ECB encryption password:
+*** WARNING : deprecated key derivation used.
+Using -iter or -pbkdf2 would be better.
+[..]

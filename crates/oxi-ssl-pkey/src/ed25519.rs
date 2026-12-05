@@ -23,7 +23,7 @@ use oxi_ssl_hash::{Digest, Sha512};
 use oxi_ssl_rand::Rng;
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
-use crate::curve25519::edwards::{BASE, Point};
+use crate::curve25519::edwards::{Point, mul_base};
 use crate::curve25519::scalar::Scalar;
 
 /// The prefix of dom2 (RFC 8032, section 5.1).
@@ -158,7 +158,7 @@ impl SigningKey {
             clamped[31] |= 64;
             secret.scalar.assign_bytes_mod_order(&clamped);
             clamped.zeroize();
-            let public = BASE.mul(&secret.scalar);
+            let public = mul_base(&secret.scalar);
             Self {
                 secret,
                 verifying_key: VerifyingKey {
@@ -220,7 +220,7 @@ impl SigningKey {
             let mut r = Scalar::ZERO;
             r.assign_bytes_mod_order_wide(&digest);
             digest.zeroize();
-            let r_bytes = BASE.mul(&r).encode();
+            let r_bytes = mul_base(&r).encode();
             let k = challenge(dom, &r_bytes, &self.verifying_key.bytes, msg);
             let s = k.mul_add(&self.secret.scalar, &r);
             let mut signature = [0u8; 64];

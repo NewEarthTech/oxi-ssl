@@ -39,11 +39,13 @@ impl Oracle {
 
 /// Every usable oracle.
 ///
-/// `OXI_SSL_ORACLES` lists oracle binaries, separated like `PATH` entries.
-/// Without it, the oracle is `openssl` on `PATH`. Differential tests run
-/// against each oracle and skip, saying so on stderr, when the list is empty.
+/// `OXI_SSL_ORACLES` lists oracle binaries, separated like `PATH` entries,
+/// or is `none` for no oracle at all. Without it, the oracle is `openssl` on
+/// `PATH`. Differential tests run against each oracle and skip, saying so on
+/// stderr, when the list is empty.
 pub fn oracles() -> Vec<Oracle> {
     let candidates: Vec<PathBuf> = match std::env::var_os("OXI_SSL_ORACLES") {
+        Some(list) if list == "none" => Vec::new(),
         Some(list) => std::env::split_paths(&list).collect(),
         None => vec![PathBuf::from(OsString::from("openssl"))],
     };

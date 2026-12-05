@@ -783,6 +783,7 @@ fn an_untrusted_certificate_is_unknown_ca() {
     let mut client = Connection::client(
         alloc::sync::Arc::new(client),
         alloc::boxed::Box::new(TestRng::new(1)),
+        NOW,
     )
     .expect("starts");
     let mut server = Connection::server(
@@ -988,7 +989,8 @@ fn a_server_certificate_with_a_context_no_entries_or_unoffered_extensions_is_ref
         (Error::IllegalParameter, AlertDescription::IllegalParameter)
     );
     let empty = server_flight_refused(single_group(NamedGroup::X25519), |messages| {
-        messages[1] = crate::message::encode_certificate(core::iter::empty()).expect("encodes");
+        messages[1] =
+            crate::message::encode_certificate(&[], core::iter::empty()).expect("encodes");
     });
     assert_eq!(empty, (Error::DecodeError, AlertDescription::DecodeError));
     // status_request may sit in a Certificate entry, but the client did not

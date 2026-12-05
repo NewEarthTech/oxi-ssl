@@ -320,6 +320,7 @@ dependencies = [
  "oxi-ssl",
  "regex",
  "serde_json",
+ "subtle",
  "zeroize",
 ]
 

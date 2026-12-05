@@ -7,7 +7,8 @@ use core::ops::Range;
 
 use zeroize::Zeroize;
 
-use crate::record::{HEADER_LEN, MAX_CIPHERTEXT_LEN, MAX_PLAINTEXT_LEN};
+use crate::record::{HEADER_LEN, MAX_CIPHERTEXT_LEN, MAX_INNER_PLAINTEXT_LEN, MAX_PLAINTEXT_LEN};
+use crate::suite::TAG_LEN;
 use crate::{
     Alert, ContentType, Error, HandshakeMessage, HandshakeReassembler, Opener, Plaintext, Record,
 };
@@ -193,6 +194,14 @@ pub struct RecordReader {
     /// How many bytes of protected records may still be dropped unread
     /// before record protection starts.
     early_data_skip: usize,
+    /// How many bytes of protected records that fail to open may still be
+    /// dropped: the 0-RTT data a server refused without a
+    /// HelloRetryRequest, until the first record that opens (§4.3.10).
+    trial_skip: usize,
+    /// The longest `TLSInnerPlaintext` a protected record may hold: the
+    /// `record_size_limit` this side sent, once the peer agreed to it (RFC
+    /// 8449), or 2^14 + 1.
+    max_inner: Option<usize>,
     /// Whether part of a handshake message has been read, so no record of
     /// another type may come, a dropped `change_cipher_spec` included.
     message_pending: bool,
@@ -240,6 +249,21 @@ impl RecordReader {
     /// HelloRetryRequest (§4.3.10). A budget of 0 ends the skipping.
     pub fn skip_early_data(&mut self, budget: usize) {
         self.early_data_skip = budget;
+    }
+
+    /// Drops protected records that fail to open, up to `budget` bytes of
+    /// them in all, until one opens: the 0-RTT data a server skips when it
+    /// refuses it without a HelloRetryRequest, trying the handshake key on
+    /// each record (§4.3.10). Past the budget a record that fails to open
+    /// is `bad_record_mac`.
+    pub(crate) fn trial_skip(&mut self, budget: usize) {
+        self.trial_skip = budget;
+    }
+
+    /// Refuses, with `record_overflow`, every protected record from now on
+    /// whose `TLSInnerPlaintext` is over `limit` bytes (RFC 8449 §4).
+    pub(crate) fn set_record_limit(&mut self, limit: usize) {
+        self.max_inner = Some(limit);
     }
 
     /// The next record's content, opened if it is protected, or `None`
@@ -304,11 +328,24 @@ impl RecordReader {
                     }
                     return Err(Error::UnexpectedRecord);
                 };
-                let (content_type, len) = opener.open_in_place(
+                let opened = opener.open_in_place(
                     framed.content_type,
                     &framed.header,
                     &mut self.deframer.buffer[fragment.clone()],
-                )?;
+                );
+                if opened == Err(Error::BadRecordMac) && self.trial_skip > 0 {
+                    if fragment.len() > self.trial_skip {
+                        return Err(Error::BadRecordMac);
+                    }
+                    self.trial_skip -= fragment.len();
+                    continue;
+                }
+                self.trial_skip = 0;
+                let (content_type, len) = opened?;
+                let limit = self.max_inner.unwrap_or(MAX_INNER_PLAINTEXT_LEN);
+                if fragment.len().saturating_sub(TAG_LEN) > limit {
+                    return Err(Error::RecordOverflow);
+                }
                 return Ok(Some((content_type, fragment.start..fragment.start + len)));
             }
             let clear_alert_allowed =
@@ -396,6 +433,16 @@ impl MessageReader {
     /// See [`RecordReader::skip_early_data`].
     pub fn skip_early_data(&mut self, budget: usize) {
         self.records.skip_early_data(budget);
+    }
+
+    /// See [`RecordReader::trial_skip`].
+    pub(crate) fn trial_skip(&mut self, budget: usize) {
+        self.records.trial_skip(budget);
+    }
+
+    /// See [`RecordReader::set_record_limit`].
+    pub(crate) fn set_record_limit(&mut self, limit: usize) {
+        self.records.set_record_limit(limit);
     }
 
     /// The next handshake message, alert, or application data, or `None`

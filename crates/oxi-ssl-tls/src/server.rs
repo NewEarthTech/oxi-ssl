@@ -3,21 +3,25 @@
 //!
 //! ```text
 //! start → WaitClientHello ─ClientHello→ WaitClientHello (retried), after HelloRetryRequest
+//!   WaitClientHello ─ClientHello→ WaitEndOfEarlyData, after ServerHello .. Finished taking 0-RTT data
 //!   WaitClientHello ─ClientHello→ WaitClientCertificate, after ServerHello .. Finished with a CertificateRequest
 //!   WaitClientHello ─ClientHello→ WaitClientFinished, after ServerHello .. Finished
+//!   WaitEndOfEarlyData ─EndOfEarlyData→ WaitClientFinished
 //!   WaitClientCertificate ─Certificate (empty, optional)→ WaitClientFinished
 //!   WaitClientCertificate ─Certificate→ WaitClientCertificateVerify
 //!   WaitClientCertificateVerify ─CertificateVerify→ WaitClientFinished
-//!   WaitClientFinished ─Finished→ connected
+//!   WaitClientFinished ─Finished→ connected, after NewSessionTicket*
 //! ```
 //!
 //! Each state takes only its own message: any other is
-//! `unexpected_message`. The server negotiates only certificate-based
-//! (EC)DHE and KEM handshakes: it passes over `pre_shared_key`, sends no
-//! NewSessionTicket, and answers a ClientHello that offers early data with
-//! a pre-shared key with a HelloRetryRequest, after which it drops the
-//! 0-RTT records (§4.3.10). Early data offered without a pre-shared key
-//! is passed over, since the client has no key for it.
+//! `unexpected_message`. A ClientHello that offers a ticket the server
+//! sealed, still within its lifetime and of the chosen suite's hash, is
+//! resumed once its binder verifies (§4.3.11): the server then sends no
+//! certificate and asks for none. A ticket the server cannot open or use
+//! is passed over, and the handshake is a full one. 0-RTT data is taken
+//! only with the first identity, the ticket's suite and ALPN protocol, a
+//! fresh ticket age, and a ClientHello the anti-replay record has not
+//! seen (§4.3.10, §8); otherwise the server skips it.
 
 use alloc::boxed::Box;
 use alloc::string::String;
@@ -25,32 +29,40 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 
 use oxi_ssl_pkcs::PublicKey;
+use oxi_ssl_rand::Rng;
 use oxi_ssl_x509::Certificate;
 
 use crate::codec::CodeSet;
-use crate::config::{CertifiedKey, ClientAuth};
-use crate::connection::{Context, Phase, Traffic};
+use crate::config::{CertifiedKey, ClientAuth, MAX_RECORD_SIZE_LIMIT};
+use crate::connection::{
+    Context, EARLY_DATA_SKIP, EarlyData, EarlySkip, Phase, RecordWriter, Session, Traffic,
+};
 use crate::extension::{
-    self, ALPN, COOKIE, EARLY_DATA, Extensions, KEY_SHARE, KeyShareEntry, PRE_SHARED_KEY,
-    PSK_KEY_EXCHANGE_MODES, SERVER_NAME, SIGNATURE_ALGORITHMS, SUPPORTED_GROUPS,
-    SUPPORTED_VERSIONS, TLS13, offers_tls13, read_client_shares, read_cookie, read_group_list,
-    read_protocols, read_scheme_list, read_server_name, write_protocols, write_u16_list,
+    self, ALPN, COOKIE, EARLY_DATA, Extensions, KEY_SHARE, KeyShareEntry, OfferedPsks,
+    POST_HANDSHAKE_AUTH, PRE_SHARED_KEY, PSK_KEY_EXCHANGE_MODES, PskModes, RECORD_SIZE_LIMIT,
+    SERVER_NAME, SIGNATURE_ALGORITHMS, SUPPORTED_GROUPS, SUPPORTED_VERSIONS, TLS13, offers_tls13,
+    read_client_shares, read_cookie, read_empty, read_group_list, read_offered_psks,
+    read_protocols, read_psk_modes, read_record_size_limit, read_scheme_list, read_server_name,
+    write_protocols,
 };
 use crate::group;
 use crate::message::{
-    CertificateMessage, CertificateVerify, ClientHello, HELLO_RETRY_RANDOM, encode,
-    encode_certificate, encode_certificate_verify, encode_finished, encode_server_hello, kind,
+    CertificateMessage, CertificateVerify, ClientHello, HELLO_RETRY_RANDOM, NewSessionTicket,
+    encode, encode_certificate, encode_certificate_request, encode_certificate_verify,
+    encode_finished, encode_server_hello, kind,
 };
+use crate::resumption::{SessionState, TICKET_AGE_TOLERANCE};
 use crate::signature::{Signer, certificate_verify_content};
 use crate::{
-    CipherSuite, EarlySecret, Error, ExporterSecret, FinishedKey, NamedGroup, ServerConfig,
-    SignatureScheme, TrafficSecret, Transcript,
+    CipherSuite, EarlySecret, Error, ExporterSecret, FinishedKey, MainSecret, NamedGroup, PskKind,
+    ServerConfig, SignatureScheme, TrafficSecret, Transcript, UnixTime,
 };
 
 /// The server's handshake states, each named for the client message it
 /// waits for.
 pub(crate) enum State {
     ClientHello(Box<WaitClientHello>),
+    EndOfEarlyData(Box<WaitEndOfEarlyData>),
     Certificate(Box<WaitClientCertificate>),
     CertificateVerify(Box<WaitClientCertificateVerify>),
     Finished(Box<WaitClientFinished>),
@@ -75,6 +87,9 @@ impl State {
     ) -> Result<Phase, Error> {
         match (self, msg_type) {
             (Self::ClientHello(state), kind::CLIENT_HELLO) => state.handle(body, encoded, cx),
+            (Self::EndOfEarlyData(state), kind::END_OF_EARLY_DATA) => {
+                state.handle(body, encoded, cx)
+            }
             (Self::Certificate(state), kind::CERTIFICATE) => state.handle(body, encoded, cx),
             (Self::CertificateVerify(state), kind::CERTIFICATE_VERIFY) => {
                 state.handle(body, encoded, cx)
@@ -108,15 +123,27 @@ struct Choice<'h> {
     group: NamedGroup,
     /// The client's share for `group`, if it sent one.
     share: Option<&'h [u8]>,
-    certified: usize,
-    /// The scheme the chosen certificate's CertificateVerify uses.
-    scheme: SignatureScheme,
+    /// The client's `signature_algorithms`.
+    schemes: CodeSet,
     alpn: Option<&'h [u8]>,
     server_name: Option<String>,
-    /// Whether the client may send 0-RTT records: it offers early data with
-    /// a pre-shared key (§4.3.10). Without a PSK it has no key for them,
-    /// and the offer is passed over, as both oracles do.
+    /// The modes of the client's `psk_key_exchange_modes`.
+    modes: PskModes,
+    /// Whether the client offers `early_data`.
     early_data: bool,
+    post_handshake_auth: bool,
+    /// The client's `record_size_limit`.
+    record_size_limit: Option<u16>,
+}
+
+/// A ticket the client offered that the server opened and can resume.
+struct Resumed {
+    /// Its place among the client's identities.
+    index: usize,
+    state: SessionState,
+    /// Whether the handshake runs a key exchange (`psk_dhe_ke`) rather than
+    /// none (`psk_ke`).
+    dhe: bool,
 }
 
 pub(crate) struct WaitClientHello {
@@ -139,17 +166,25 @@ impl WaitClientHello {
         if hello.compression_methods != [0] {
             return Err(Error::InvalidLegacyField);
         }
-        if extensions.contains(PRE_SHARED_KEY) {
-            // The offer comes last (§4.3.11) and names its modes (§4.3.9),
-            // though this server then passes over it.
-            if extensions.last() != Some(PRE_SHARED_KEY) {
-                return Err(Error::IllegalParameter);
+        let offered = match extensions.get(PRE_SHARED_KEY) {
+            Some(data) => {
+                // The offer comes last (§4.3.11) and names its modes
+                // (§4.3.9).
+                if extensions.last() != Some(PRE_SHARED_KEY) {
+                    return Err(Error::IllegalParameter);
+                }
+                if !extensions.contains(PSK_KEY_EXCHANGE_MODES) {
+                    return Err(Error::MissingExtension);
+                }
+                Some(read_offered_psks(data)?)
             }
-            if !extensions.contains(PSK_KEY_EXCHANGE_MODES) {
-                return Err(Error::MissingExtension);
-            }
-        }
+            None => None,
+        };
         let choice = choose(&self.config, &hello, extensions, self.retry.as_ref())?;
+        let resumed = offered
+            .as_ref()
+            .and_then(|offered| find_ticket(&self.config, offered, &choice, cx.now));
+        let needs_share = resumed.as_ref().is_none_or(|resumed| resumed.dhe);
         match &self.retry {
             Some(retry) => {
                 let cookie = extensions.get(COOKIE).map(read_cookie).transpose()?;
@@ -160,32 +195,33 @@ impl WaitClientHello {
                     || (shares.len() == 1 && shares[0].group == retry.group.code());
                 if !same_hello
                     || cookie != retry.cookie.as_deref()
-                    || extensions.contains(EARLY_DATA)
+                    || choice.early_data
                     || !share_ok
                 {
                     return Err(Error::IllegalParameter);
                 }
-                if choice.share.is_none() {
+                if needs_share && choice.share.is_none() {
                     return Err(Error::IllegalParameter);
                 }
             }
             None => {
-                if choice.share.is_none() || choice.early_data || self.config.hello_retry_cookie() {
-                    return self.hello_retry_request(&hello, &choice, encoded, cx);
+                if (needs_share && choice.share.is_none()) || self.config.hello_retry_cookie() {
+                    return self.hello_retry_request(&hello, &choice, needs_share, encoded, cx);
                 }
             }
         }
-        self.full_handshake(&hello, choice, encoded, cx)
+        self.respond(&hello, choice, resumed, offered.as_ref(), encoded, cx)
     }
 
     fn hello_retry_request(
         self,
         hello: &ClientHello<'_>,
         choice: &Choice<'_>,
+        needs_share: bool,
         encoded: &[u8],
         cx: &mut Context<'_>,
     ) -> Result<Phase, Error> {
-        let asked_share = choice.share.is_none();
+        let asked_share = needs_share && choice.share.is_none();
         // A HelloRetryRequest must change something: without a share to ask
         // for, it carries a cookie.
         let cookie = if self.config.hello_retry_cookie() || !asked_share {
@@ -217,7 +253,10 @@ impl WaitClientHello {
         if !hello.session_id.is_empty() {
             cx.out.change_cipher_spec()?;
         }
-        cx.skip_early_data = choice.early_data;
+        if choice.early_data {
+            cx.early_skip = EarlySkip::AfterRetry;
+            cx.session.early_data = EarlyData::Rejected;
+        }
         cx.session.hello_retried = true;
         Ok(server_phase(Self {
             config: self.config,
@@ -233,98 +272,187 @@ impl WaitClientHello {
         }))
     }
 
-    fn full_handshake(
+    /// Answers a ClientHello with ServerHello through Finished: a full
+    /// handshake, or the resumption of `resumed` once its binder verifies.
+    fn respond(
         self,
         hello: &ClientHello<'_>,
         choice: Choice<'_>,
+        resumed: Option<Resumed>,
+        offered: Option<&OfferedPsks<'_>>,
         encoded: &[u8],
         cx: &mut Context<'_>,
     ) -> Result<Phase, Error> {
         let config = self.config;
+        let first_hello = self.retry.is_none();
         let mut transcript = self
             .retry
             .map_or_else(Transcript::new, |retry| retry.transcript);
-        transcript.add(encoded);
         transcript.select(choice.suite)?;
-        let client_share = choice.share.ok_or(Error::IllegalParameter)?;
-        let (server_share, shared) = group::respond(choice.group, client_share, cx.rng)?;
+        // The binder of the one ticket chosen (§4.3.11), over the
+        // ClientHello cut before its binders (§4.3.11.2).
+        let early = match (&resumed, offered) {
+            (Some(resumed), Some(offered)) => {
+                let cut = encoded
+                    .len()
+                    .checked_sub(offered.binders_len)
+                    .ok_or(Error::DecodeError)?;
+                let partial = transcript.hash_with(&encoded[..cut])?;
+                let early = EarlySecret::new(choice.suite, Some(resumed.state.psk.as_bytes()));
+                let binder = offered
+                    .binders
+                    .get(resumed.index)
+                    .ok_or(Error::IllegalParameter)?;
+                early
+                    .binder_key(PskKind::Resumption)?
+                    .finished_key()?
+                    .verify(&partial, binder)?;
+                early
+            }
+            _ => EarlySecret::new(choice.suite, None),
+        };
+        transcript.add(encoded);
+        // A full handshake picks its certificate before anything is sent,
+        // by the client's server_name, then its signature_algorithms.
+        let certificate = match &resumed {
+            Some(_) => None,
+            None => {
+                let chosen = config.certificates_for(choice.server_name.as_deref())?;
+                let (certified, scheme) = chosen
+                    .candidates
+                    .iter()
+                    .find_map(|certified| {
+                        certified
+                            .choose_scheme(config.signature_schemes(), |scheme| {
+                                choice.schemes.contains(scheme.code())
+                            })
+                            .map(|scheme| (certified, scheme))
+                    })
+                    .ok_or(Error::NoCommonSignatureScheme)?;
+                Some((certified, scheme, chosen.by_name))
+            }
+        };
+        let acknowledge_name = match &certificate {
+            Some((_, _, by_name)) => *by_name,
+            None => config
+                .certificates_for(choice.server_name.as_deref())
+                .is_ok_and(|chosen| chosen.by_name),
+        };
+        let early_accepted = first_hello
+            && choice.early_data
+            && resumed.as_ref().is_some_and(|resumed| {
+                takes_early_data(&config, resumed, &choice, offered, hello, cx.now)
+            });
+
+        let hash = transcript.hash()?;
+        cx.session.client_random = hello.random;
+        if early_accepted {
+            let exporter = early.early_exporter_secret(&hash)?;
+            cx.log("EARLY_EXPORTER_SECRET", exporter.as_bytes());
+            cx.session.early_exporter = Some(exporter);
+        }
+        let early_traffic = match early_accepted {
+            true => {
+                let secret = early.client_early_traffic_secret(&hash)?;
+                cx.log("CLIENT_EARLY_TRAFFIC_SECRET", secret.as_bytes());
+                Some(secret)
+            }
+            false => None,
+        };
+        let dhe = resumed.as_ref().is_none_or(|resumed| resumed.dhe);
+        let exchange = match (dhe, choice.share) {
+            (true, Some(client_share)) => Some(group::respond(choice.group, client_share, cx.rng)?),
+            (true, None) => return Err(Error::IllegalParameter),
+            (false, _) => None,
+        };
 
         let mut random = [0u8; 32];
         cx.rng.fill_bytes(&mut random).map_err(|_| Error::Random)?;
         let server_hello =
             encode_server_hello(&random, hello.session_id, choice.suite.code(), |w| {
                 extension::write(w, SUPPORTED_VERSIONS, |w| w.u16(TLS13));
-                extension::write(w, KEY_SHARE, |w| {
-                    w.u16(choice.group.code());
-                    w.vec16(|w| w.bytes(&server_share));
-                });
+                if let Some((server_share, _)) = &exchange {
+                    extension::write(w, KEY_SHARE, |w| {
+                        w.u16(choice.group.code());
+                        w.vec16(|w| w.bytes(server_share));
+                    });
+                }
+                if let Some(resumed) = &resumed {
+                    extension::write(w, PRE_SHARED_KEY, |w| w.u16(resumed.index as u16));
+                }
             })?;
         cx.out.plaintext_handshake(&server_hello)?;
         transcript.add(&server_hello);
         if !hello.session_id.is_empty() {
             cx.out.change_cipher_spec()?;
         }
-        cx.session.client_random = hello.random;
-        cx.session.suite = Some(choice.suite);
-        cx.session.group = Some(choice.group);
-        cx.session.alpn = choice.alpn.map(<[u8]>::to_vec);
-        cx.session.server_name.clone_from(&choice.server_name);
+        let group = exchange.as_ref().map(|_| choice.group);
+        record_session(cx.session, hello, &choice, group, resumed.as_ref());
+        // After a HelloRetryRequest the status stays as that set it.
+        if choice.early_data {
+            cx.session.early_data = if early_accepted {
+                EarlyData::Accepted
+            } else {
+                EarlyData::Rejected
+            };
+        }
 
         let handshake =
-            EarlySecret::new(choice.suite, None).into_handshake_secret(Some(shared.as_bytes()))?;
-        drop(shared);
+            early.into_handshake_secret(exchange.as_ref().map(|(_, shared)| shared.as_bytes()))?;
+        drop(exchange);
         let hash = transcript.hash()?;
         let server = handshake.server_handshake_traffic_secret(&hash)?;
         let client = handshake.client_handshake_traffic_secret(&hash)?;
         cx.log("SERVER_HANDSHAKE_TRAFFIC_SECRET", server.as_bytes());
         cx.log("CLIENT_HANDSHAKE_TRAFFIC_SECRET", client.as_bytes());
         cx.out.set_keys(&server)?;
-        cx.read_key = Some(client.traffic_keys()?);
+        // The client's limit holds every protected record from here on
+        // (RFC 8449 §4), and the server answers with its own.
+        cx.out.set_record_limit(
+            choice
+                .record_size_limit
+                .map(|limit| usize::from(limit.min(MAX_RECORD_SIZE_LIMIT))),
+        );
+        let own_limit = choice
+            .record_size_limit
+            .map(|_| config.record_size_limit().unwrap_or(MAX_RECORD_SIZE_LIMIT));
         let client_finished = client.finished_key()?;
         let server_finished = server.finished_key()?;
-        drop((client, server));
+        drop(server);
 
         let encrypted_extensions = encode(kind::ENCRYPTED_EXTENSIONS, |w| {
             w.vec16(|w| {
-                if choice.server_name.is_some() {
+                if acknowledge_name {
                     extension::write(w, SERVER_NAME, |_| {});
                 }
                 if let Some(protocol) = choice.alpn {
                     extension::write(w, ALPN, |w| write_protocols(w, [protocol]));
                 }
+                if let Some(limit) = own_limit {
+                    extension::write(w, RECORD_SIZE_LIMIT, |w| w.u16(limit));
+                }
+                if early_accepted {
+                    extension::write(w, EARLY_DATA, |_| {});
+                }
             });
         })?;
         send(cx, &mut transcript, &encrypted_extensions);
 
-        let verifier = match config.client_auth() {
-            ClientAuth::None => None,
-            ClientAuth::Optional(verifier) => Some((Arc::clone(verifier), false)),
-            ClientAuth::Required(verifier) => Some((Arc::clone(verifier), true)),
+        let verifier = match (config.client_auth(), &certificate) {
+            (_, None) | (ClientAuth::None, _) => None,
+            (ClientAuth::Optional(verifier), _) => Some((Arc::clone(verifier), false)),
+            (ClientAuth::Required(verifier), _) => Some((Arc::clone(verifier), true)),
         };
         if verifier.is_some() {
-            let request = encode(kind::CERTIFICATE_REQUEST, |w| {
-                w.vec8(|_| {});
-                w.vec16(|w| {
-                    extension::write(w, SIGNATURE_ALGORITHMS, |w| {
-                        write_u16_list(w, config.signature_schemes().iter().map(|s| s.code()));
-                    });
-                });
-            })?;
+            let request = encode_certificate_request(
+                &[],
+                config.signature_schemes().iter().map(|s| s.code()),
+            )?;
             send(cx, &mut transcript, &request);
         }
-
-        let certified: &CertifiedKey = &config.certificates()[choice.certified];
-        let message = encode_certificate(certified.chain().iter().map(Certificate::to_der))?;
-        send(cx, &mut transcript, &message);
-        let scheme = choice.scheme;
-        let content = certificate_verify_content(Signer::Server, transcript.hash()?.as_bytes());
-        let signature = scheme.sign(certified.key(), &content, cx.rng)?;
-        send(
-            cx,
-            &mut transcript,
-            &encode_certificate_verify(scheme.code(), &signature)?,
-        );
-        cx.session.local_scheme = Some(scheme);
+        if let Some((certified, scheme, _)) = certificate {
+            send_certificate(cx, &mut transcript, certified, scheme)?;
+        }
         let verify_data = server_finished.verify_data(&transcript.hash()?)?;
         send(
             cx,
@@ -342,12 +470,36 @@ impl WaitClientHello {
         cx.out.set_keys(&server_traffic)?;
 
         let finish = Finish {
+            config: Arc::clone(&config),
             transcript,
             client_finished,
             client_traffic,
             server_traffic,
             exporter,
+            main,
         };
+        let read_limit = own_limit.map(usize::from);
+        if let Some(early_traffic) = early_traffic {
+            cx.read_key = Some(early_traffic.traffic_keys()?);
+            let allowed = resumed.map_or(0, |resumed| resumed.state.max_early_data);
+            let allowed = allowed.min(config.max_early_data());
+            cx.session.early_open = true;
+            cx.session.early_data_left = usize::try_from(allowed).unwrap_or(usize::MAX);
+            return Ok(server_phase(WaitEndOfEarlyData {
+                finish,
+                client_handshake: client,
+                read_limit,
+            }));
+        }
+        cx.read_key = Some(client.traffic_keys()?);
+        cx.read_limit = read_limit;
+        drop(client);
+        if choice.early_data && first_hello {
+            let configured = usize::try_from(config.max_early_data()).unwrap_or(usize::MAX);
+            cx.early_skip = EarlySkip::Trial(
+                EARLY_DATA_SKIP.max(configured.saturating_add(EARLY_DATA_SKIP - (1 << 14))),
+            );
+        }
         Ok(match verifier {
             Some((verifier, required)) => server_phase(WaitClientCertificate {
                 finish,
@@ -360,6 +512,33 @@ impl WaitClientHello {
     }
 }
 
+/// Records what the ServerHello settled in the connection's session.
+fn record_session(
+    session: &mut Session,
+    hello: &ClientHello<'_>,
+    choice: &Choice<'_>,
+    group: Option<NamedGroup>,
+    resumed: Option<&Resumed>,
+) {
+    session.client_random = hello.random;
+    session.suite = Some(choice.suite);
+    session.group = group;
+    session.alpn = choice.alpn.map(<[u8]>::to_vec);
+    session.server_name.clone_from(&choice.server_name);
+    session.psk_modes = choice.modes;
+    session.post_handshake_auth = choice.post_handshake_auth;
+    match resumed {
+        Some(resumed) => {
+            session.resumed = true;
+            session.origin_group = resumed.state.group;
+            session
+                .peer_certificates
+                .clone_from(&resumed.state.client_chain);
+        }
+        None => session.origin_group = group,
+    }
+}
+
 /// Queues `message` under the current write key and adds it to the
 /// transcript.
 fn send(cx: &mut Context<'_>, transcript: &mut Transcript, message: &[u8]) {
@@ -367,8 +546,117 @@ fn send(cx: &mut Context<'_>, transcript: &mut Transcript, message: &[u8]) {
     transcript.add(message);
 }
 
-/// Chooses the suite, group, certificate, and ALPN protocol for a
-/// ClientHello, after a HelloRetryRequest keeping what it settled.
+/// Sends the server's Certificate and CertificateVerify.
+fn send_certificate(
+    cx: &mut Context<'_>,
+    transcript: &mut Transcript,
+    certified: &CertifiedKey,
+    scheme: SignatureScheme,
+) -> Result<(), Error> {
+    let message = encode_certificate(&[], certified.chain().iter().map(Certificate::to_der))?;
+    send(cx, transcript, &message);
+    let content = certificate_verify_content(Signer::Server, transcript.hash()?.as_bytes());
+    let signature = scheme.sign(certified.key(), &content, cx.rng)?;
+    send(
+        cx,
+        transcript,
+        &encode_certificate_verify(scheme.code(), &signature)?,
+    );
+    cx.session.local_scheme = Some(scheme);
+    Ok(())
+}
+
+/// How many of a ClientHello's identities a server tries to open. Opening
+/// one costs about a microsecond, and a ClientHello can carry 788 of them
+/// with their binders, so the bound keeps a hostile ClientHello near the
+/// cost of a normal one; a client that offers more passes them over, as
+/// unknown PSKs (§4.3.11). oxi-ssl's client and OpenSSL's offer one
+/// ticket.
+const MAX_IDENTITIES_TRIED: usize = 8;
+
+/// The first ticket among the client's identities that the server can
+/// resume with: one it sealed, within its lifetime, of the chosen suite's
+/// hash, in a mode both sides take, with a post-quantum group when the
+/// session it came from had one, and with a client certificate when the
+/// server requires one. Unknown and unusable identities are passed over
+/// (§4.3.11), and so is every one after the first
+/// [`MAX_IDENTITIES_TRIED`]; no binder is checked here.
+fn find_ticket(
+    config: &ServerConfig,
+    offered: &OfferedPsks<'_>,
+    choice: &Choice<'_>,
+    now: UnixTime,
+) -> Option<Resumed> {
+    let keys = config.ticket_openers()?;
+    let dhe = match (choice.modes.dhe, choice.modes.ke && config.psk_ke()) {
+        (true, _) => true,
+        (false, true) => false,
+        (false, false) => return None,
+    };
+    let requires_client = matches!(config.client_auth(), ClientAuth::Required(_));
+    offered
+        .identities
+        .iter()
+        .take(MAX_IDENTITIES_TRIED)
+        .enumerate()
+        .find_map(|(index, identity)| {
+            let state = SessionState::open(keys, identity.identity)?;
+            let issued = state.issued.0;
+            let alive = issued <= now.0.saturating_add(TICKET_AGE_TOLERANCE)
+                && now.0.saturating_sub(issued) <= u64::from(state.lifetime);
+            let hash_ok = state.suite.hash() == choice.suite.hash();
+            let group_ok = !dhe
+                || !state.group.is_some_and(NamedGroup::is_post_quantum)
+                || choice.group.is_post_quantum();
+            let client_ok = !requires_client || !state.client_chain.is_empty();
+            (alive && hash_ok && group_ok && client_ok).then_some(Resumed { index, state, dhe })
+        })
+}
+
+/// Whether the server takes the 0-RTT data of a resumed ClientHello
+/// (§4.3.10, §8): it is the first identity, the server takes 0-RTT data and
+/// the ticket allows it, the suite and ALPN protocol are the ticket's, the
+/// ticket age the client reports is within [`TICKET_AGE_TOLERANCE`] of the
+/// one the server measures, and the anti-replay record has not seen the
+/// ClientHello.
+fn takes_early_data(
+    config: &ServerConfig,
+    resumed: &Resumed,
+    choice: &Choice<'_>,
+    offered: Option<&OfferedPsks<'_>>,
+    hello: &ClientHello<'_>,
+    now: UnixTime,
+) -> bool {
+    let state = &resumed.state;
+    let Some(identity) = offered.and_then(|offered| offered.identities.first()) else {
+        return false;
+    };
+    let Some(anti_replay) = config.anti_replay() else {
+        return false;
+    };
+    let client_age = u64::from(identity.obfuscated_ticket_age.wrapping_sub(state.age_add));
+    let server_age = now.0.saturating_sub(state.issued.0).saturating_mul(1000);
+    let fresh = server_age.abs_diff(client_age) <= TICKET_AGE_TOLERANCE * 1000;
+    let usable = resumed.index == 0
+        && config.max_early_data() > 0
+        && state.max_early_data > 0
+        && state.suite == choice.suite
+        && state.alpn.as_deref() == choice.alpn
+        && fresh;
+    // A replay passes the freshness check until its expected arrival time
+    // plus the tolerance; the record must last that long.
+    let expires = UnixTime(
+        state
+            .issued
+            .0
+            .saturating_add(client_age / 1000 + TICKET_AGE_TOLERANCE + 1),
+    );
+    usable && anti_replay.first_use(&hello.random, expires, now)
+}
+
+/// Chooses the suite, group, and ALPN protocol for a ClientHello, after a
+/// HelloRetryRequest keeping what it settled, and reads the extensions the
+/// handshake goes on with.
 fn choose<'h>(
     config: &ServerConfig,
     hello: &ClientHello<'h>,
@@ -423,18 +711,6 @@ fn choose<'h>(
             .or_else(|| mutual.first().copied())
             .ok_or(Error::NoCommonGroup)?,
     };
-    let (certified, scheme) = config
-        .certificates()
-        .iter()
-        .enumerate()
-        .find_map(|(index, certified)| {
-            certified
-                .choose_scheme(config.signature_schemes(), |scheme| {
-                    schemes.contains(scheme.code())
-                })
-                .map(|scheme| (index, scheme))
-        })
-        .ok_or(Error::NoCommonSignatureScheme)?;
     let alpn = match extensions.get(ALPN) {
         Some(data) if !config.alpn_protocols().is_empty() => {
             let offered = read_protocols(data)?;
@@ -462,15 +738,31 @@ fn choose<'h>(
                 .map_err(|_| Error::IllegalParameter)
         })
         .transpose()?;
+    let modes = extensions
+        .get(PSK_KEY_EXCHANGE_MODES)
+        .map(read_psk_modes)
+        .transpose()?
+        .unwrap_or_default();
+    let early_data = extensions.get(EARLY_DATA).map(read_empty).transpose()?;
+    let post_handshake_auth = extensions
+        .get(POST_HANDSHAKE_AUTH)
+        .map(read_empty)
+        .transpose()?;
+    let record_size_limit = extensions
+        .get(RECORD_SIZE_LIMIT)
+        .map(read_record_size_limit)
+        .transpose()?;
     Ok(Choice {
         suite,
         group,
         share: share_for(group),
-        certified,
-        scheme,
+        schemes,
         alpn,
         server_name,
-        early_data: extensions.contains(EARLY_DATA) && extensions.contains(PRE_SHARED_KEY),
+        modes,
+        early_data: early_data.is_some(),
+        post_handshake_auth: post_handshake_auth.is_some(),
+        record_size_limit,
     })
 }
 
@@ -489,14 +781,97 @@ fn check_shares(shares: &[KeyShareEntry<'_>], groups: &CodeSet) -> Result<(), Er
     Ok(())
 }
 
-/// What the server keeps to check the client's Finished and to start
-/// application traffic.
+/// Sends `count` NewSessionTickets (§4.7.1) under the current write key,
+/// each with the next nonce of the connection and a fresh
+/// `ticket_age_add`, when the server has a ticket key and kept the
+/// resumption secret, which it does only for a client whose
+/// `psk_key_exchange_modes` names a mode the server takes. A ticket that
+/// would be too long for its field, which a long client certificate chain
+/// makes, is not sent.
+pub(crate) fn send_tickets(
+    config: &ServerConfig,
+    session: &Session,
+    traffic: &mut Traffic,
+    count: usize,
+    rng: &mut dyn Rng,
+    now: UnixTime,
+    out: &mut RecordWriter,
+) -> Result<(), Error> {
+    let (Some(keys), Some(resumption), Some(suite)) = (
+        config.ticket_keys(),
+        traffic.resumption.as_ref(),
+        session.suite,
+    ) else {
+        return Ok(());
+    };
+    for _ in 0..count {
+        let nonce = traffic.next_ticket.to_be_bytes();
+        traffic.next_ticket += 1;
+        let mut age_add = [0u8; 4];
+        rng.fill_bytes(&mut age_add).map_err(|_| Error::Random)?;
+        let state = SessionState {
+            suite,
+            psk: resumption.ticket_psk(&nonce)?,
+            issued: now,
+            lifetime: config.ticket_lifetime(),
+            age_add: u32::from_be_bytes(age_add),
+            max_early_data: config.max_early_data(),
+            group: session.origin_group,
+            alpn: session.alpn.clone(),
+            client_chain: session.peer_certificates.clone(),
+        };
+        let ticket = match state.seal(keys, rng) {
+            Ok(ticket) => ticket,
+            Err(Error::InvalidConfig) => break,
+            Err(error) => return Err(error),
+        };
+        let message = NewSessionTicket {
+            lifetime: state.lifetime,
+            age_add: state.age_add,
+            nonce: &nonce,
+            ticket: &ticket,
+            max_early_data: (state.max_early_data > 0).then_some(state.max_early_data),
+        }
+        .encode()?;
+        out.handshake(&message);
+    }
+    out.flush()
+}
+
+/// What the server keeps to check the client's Finished, to start
+/// application traffic, and to derive the resumption secret.
 struct Finish {
+    config: Arc<ServerConfig>,
     transcript: Transcript,
     client_finished: FinishedKey,
     client_traffic: TrafficSecret,
     server_traffic: TrafficSecret,
     exporter: ExporterSecret,
+    main: MainSecret,
+}
+
+/// Taking 0-RTT data, until the client's EndOfEarlyData (§4.6).
+pub(crate) struct WaitEndOfEarlyData {
+    finish: Finish,
+    client_handshake: TrafficSecret,
+    /// The `record_size_limit` the server sent, which holds the client's
+    /// records once they leave the 0-RTT key.
+    read_limit: Option<usize>,
+}
+
+impl WaitEndOfEarlyData {
+    fn handle(mut self, body: &[u8], encoded: &[u8], cx: &mut Context<'_>) -> Result<Phase, Error> {
+        if !body.is_empty() {
+            return Err(Error::DecodeError);
+        }
+        self.finish.transcript.add(encoded);
+        cx.read_key = Some(self.client_handshake.traffic_keys()?);
+        cx.read_limit = self.read_limit;
+        cx.session.early_open = false;
+        Ok(server_phase(WaitClientFinished {
+            finish: self.finish,
+        }))
+    }
 }
 
 pub(crate) struct WaitClientCertificate {
@@ -543,6 +918,24 @@ impl WaitClientCertificate {
     }
 }
 
+/// Checks a client's CertificateVerify, in the handshake or after it
+/// (§4.5.2): a scheme the server's CertificateRequest named, and a
+/// signature by `key` over the transcript so far.
+pub(crate) fn check_client_signature(
+    body: &[u8],
+    requested: &[SignatureScheme],
+    key: &PublicKey,
+    transcript: &Transcript,
+) -> Result<SignatureScheme, Error> {
+    let verify = CertificateVerify::decode(body)?;
+    let scheme = SignatureScheme::from_code(verify.scheme)
+        .filter(|scheme| requested.contains(scheme))
+        .ok_or(Error::UnofferedSignatureScheme)?;
+    let content = certificate_verify_content(Signer::Client, transcript.hash()?.as_bytes());
+    scheme.verify(key, &content, verify.signature)?;
+    Ok(scheme)
+}
+
 pub(crate) struct WaitClientCertificateVerify {
     finish: Finish,
     schemes: Vec<SignatureScheme>,
@@ -552,13 +945,8 @@ pub(crate) struct WaitClientCertificateVerify {
 
 impl WaitClientCertificateVerify {
     fn handle(mut self, body: &[u8], encoded: &[u8], cx: &mut Context<'_>) -> Result<Phase, Error> {
-        let verify = CertificateVerify::decode(body)?;
-        let scheme = SignatureScheme::from_code(verify.scheme)
-            .filter(|scheme| self.schemes.contains(scheme))
-            .ok_or(Error::UnofferedSignatureScheme)?;
-        let hash = self.finish.transcript.hash()?;
-        let content = certificate_verify_content(Signer::Client, hash.as_bytes());
-        scheme.verify(&self.key, &content, verify.signature)?;
+        let scheme =
+            check_client_signature(body, &self.schemes, &self.key, &self.finish.transcript)?;
         self.finish.transcript.add(encoded);
         cx.session.peer_scheme = Some(scheme);
         cx.session.peer_certificates = self.chain;
@@ -573,22 +961,54 @@ pub(crate) struct WaitClientFinished {
 }
 
 impl WaitClientFinished {
-    fn handle(self, body: &[u8], _encoded: &[u8], cx: &mut Context<'_>) -> Result<Phase, Error> {
+    fn handle(self, body: &[u8], encoded: &[u8], cx: &mut Context<'_>) -> Result<Phase, Error> {
         let Finish {
-            transcript,
+            config,
+            mut transcript,
             client_finished,
             client_traffic,
             server_traffic,
             exporter,
+            main,
         } = self.finish;
         client_finished.verify(&transcript.hash()?, body)?;
+        transcript.add(encoded);
         cx.log("CLIENT_TRAFFIC_SECRET_0", client_traffic.as_bytes());
         cx.read_key = Some(client_traffic.traffic_keys()?);
-        Ok(Phase::Connected(Box::new(Traffic {
+        let modes = cx.session.psk_modes;
+        let wants_tickets =
+            config.ticket_keys().is_some() && (modes.dhe || (modes.ke && config.psk_ke()));
+        let resumption = match wants_tickets {
+            true => Some(main.resumption_secret(&transcript.hash()?)?),
+            false => None,
+        };
+        drop(main);
+        let post_handshake_auth = cx.session.post_handshake_auth
+            && !matches!(config.post_handshake_auth(), ClientAuth::None);
+        let mut traffic = Traffic {
             read: client_traffic,
             write: server_traffic,
             exporter,
-        })))
+            resumption,
+            transcript: post_handshake_auth.then_some(transcript),
+            next_ticket: 0,
+        };
+        // OpenSSL sends at most one ticket after a resumption
+        // (SSL_CTX_set_num_tickets(3)).
+        let count = match cx.session.resumed {
+            true => config.num_tickets().min(1),
+            false => config.num_tickets(),
+        };
+        send_tickets(
+            &config,
+            cx.session,
+            &mut traffic,
+            count,
+            cx.rng,
+            cx.now,
+            cx.out,
+        )?;
+        Ok(Phase::Connected(Box::new(traffic)))
     }
 }
 
@@ -604,6 +1024,7 @@ macro_rules! into_state {
 
 into_state!(
     ClientHello => WaitClientHello,
+    EndOfEarlyData => WaitEndOfEarlyData,
     Certificate => WaitClientCertificate,
     CertificateVerify => WaitClientCertificateVerify,
     Finished => WaitClientFinished
