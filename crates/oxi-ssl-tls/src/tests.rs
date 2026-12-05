@@ -2,6 +2,7 @@
 //! memory, and the refusals a broken peer meets.
 
 mod refusals;
+mod verifier;
 
 use alloc::boxed::Box;
 use alloc::string::String;
