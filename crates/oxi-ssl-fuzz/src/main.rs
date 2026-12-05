@@ -19,7 +19,7 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use oxi_ssl_fuzz::targets::{self, Invariant, Outcome, TARGETS, Target};
-use oxi_ssl_fuzz::{child, engine, seeds};
+use oxi_ssl_fuzz::{child, engine, sandbox, seeds};
 
 const USAGE: &str = "usage: oxi-ssl-fuzz list | run <target> [options] | replay <target> <file>... | seeds <target> | cmin <target> <out-dir> <file>... | tmin <target> <file> | child <target>";
 
@@ -67,8 +67,16 @@ fn target_arg(args: &[String]) -> Result<&'static Target, String> {
 }
 
 /// Runs each file through the target in this process, with no
-/// `catch_unwind`, so a panic prints its backtrace.
-fn replay(target: &Target, files: &[String]) -> ExitCode {
+/// `catch_unwind`, so a panic prints its backtrace. A target with files of
+/// its own, which may run commands that write files, replays in a child in
+/// a fresh sandbox under `target/fuzz/`, never in the caller's directory.
+fn replay(target: &'static Target, files: &[String]) -> ExitCode {
+    if !target.files.is_empty() && !sandbox::inside() {
+        return replay_in_sandbox(target, files).unwrap_or_else(|error| {
+            eprintln!("oxi-ssl-fuzz: {error}");
+            ExitCode::from(2)
+        });
+    }
     let mut code = ExitCode::SUCCESS;
     for file in files {
         let Ok(input) = std::fs::read(file) else {
@@ -85,6 +93,33 @@ fn replay(target: &Target, files: &[String]) -> ExitCode {
         }
     }
     code
+}
+
+fn replay_in_sandbox(target: &'static Target, files: &[String]) -> Result<ExitCode, String> {
+    let root = oxi_ssl_fuzz::repository_root();
+    let place = root.join(format!("target/fuzz/replay-{}", std::process::id()));
+    let sandbox =
+        sandbox::Sandbox::create(&place, &root, target.files).map_err(|error| error.to_string())?;
+    let absolute: Vec<PathBuf> = files
+        .iter()
+        .map(|file| std::path::absolute(file).unwrap_or_else(|_| PathBuf::from(file)))
+        .collect();
+    let exe = std::env::current_exe().map_err(|error| error.to_string())?;
+    let status = std::process::Command::new(exe)
+        .arg("replay")
+        .arg(target.name)
+        .args(&absolute)
+        .current_dir(sandbox.path())
+        .env(sandbox::MARKER, sandbox.path())
+        .status()
+        .map_err(|error| error.to_string())?;
+    drop(sandbox);
+    let _ = std::fs::remove_dir(&place);
+    Ok(if status.success() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(u8::try_from(status.code().unwrap_or(1)).unwrap_or(1))
+    })
 }
 
 fn options(target: &'static Target) -> Result<engine::Options, String> {

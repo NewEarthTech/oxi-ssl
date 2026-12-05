@@ -17,7 +17,7 @@ use crate::targets::Target;
 ///
 /// When a child cannot be spawned or a profile cannot be read.
 pub fn minimize(
-    target: &Target,
+    target: &'static Target,
     exe: PathBuf,
     layout: Layout,
     work: PathBuf,

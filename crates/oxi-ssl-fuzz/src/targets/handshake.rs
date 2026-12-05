@@ -1,7 +1,7 @@
 //! TLS 1.3 handshakes in both roles, through `Connection` alone.
 //!
-//! The first input byte sets the run. Its high six bits plus one give how
-//! many bytes each `receive` takes, and its low two bits pick what the
+//! The first input byte sets the run. Its high five bits plus one give how
+//! many bytes each `receive` takes, and its low three bits pick what the
 //! connection under test reads:
 //!
 //! 0. the rest as records, from its first flight on: the client's
@@ -13,12 +13,18 @@
 //! 2. after a whole real handshake, the rest sealed under the peer's first
 //!    application traffic keys: KeyUpdate, NewSessionTicket, data, alerts;
 //! 3. after a real first exchange, the rest as records where the encrypted
-//!    flight belongs, unsealed.
+//!    flight belongs, unsealed;
+//! 4. on a resumption with a ticket from a first handshake, the rest
+//!    sealed as the server's resumed flight for a client, and as the
+//!    client's 0-RTT data and EndOfEarlyData for a server;
+//! 5. on the same resumption, the rest as records where those belong,
+//!    unsealed.
 //!
 //! Sealed input is a list of items, each a content type, a 16-bit length,
 //! and that many bytes; each becomes one record. Both peers draw from fixed
-//! generators and log their secrets to the harness, so every run repeats
-//! and the harness knows the keys to seal under.
+//! generators, keep their tickets and secrets in the harness, and seal
+//! tickets under a fixed key, so every run repeats and the harness knows
+//! the keys to seal under.
 
 use std::cell::RefCell;
 use std::sync::{Arc, OnceLock};
@@ -27,9 +33,9 @@ use oxi_ssl_asn1::DateTime;
 use oxi_ssl_pkcs::PrivateKey;
 use oxi_ssl_pkey::ed25519;
 use oxi_ssl_tls::{
-    CertificateVerifier, CertifiedKey, CipherSuite, ClientAuth, ClientConfig, Connection,
-    ContentType, Deframer, Error, KeyLog, NamedGroup, Opener, Sealer, ServerConfig, TrafficSecret,
-    UnixTime,
+    AntiReplay, CertificateVerifier, CertifiedKey, CipherSuite, ClientAuth, ClientConfig,
+    Connection, ContentType, Deframer, Error, KeyLog, NamedGroup, Opener, Sealer, ServerConfig,
+    SessionStore, Ticket, TicketKey, TrafficSecret, UnixTime,
 };
 use oxi_ssl_x509::{Algorithm, AttributeValue, Certificate, CertificateBuilder, Name, Validity};
 
@@ -40,9 +46,14 @@ use crate::rng::Rng;
 /// The clock both peers see.
 const NOW: UnixTime = UnixTime(1_796_400_000);
 
+/// The 0-RTT data a resuming client sends.
+const EARLY_DATA: &[u8] = b"early data";
+
 thread_local! {
     /// Secrets the peers logged in this thread's run, by label.
     static SECRETS: RefCell<Vec<(String, Vec<u8>)>> = const { RefCell::new(Vec::new()) };
+    /// Tickets the client kept in this thread's run.
+    static TICKETS: RefCell<Vec<Ticket>> = const { RefCell::new(Vec::new()) };
 }
 
 struct Secrets;
@@ -50,6 +61,28 @@ struct Secrets;
 impl KeyLog for Secrets {
     fn log(&self, label: &str, _client_random: &[u8; 32], secret: &[u8]) {
         SECRETS.with_borrow_mut(|secrets| secrets.push((label.into(), secret.to_vec())));
+    }
+}
+
+/// A session store that lives as long as one run.
+struct Tickets;
+
+impl SessionStore for Tickets {
+    fn put(&self, _server_name: Option<&str>, ticket: Ticket) {
+        TICKETS.with_borrow_mut(|tickets| tickets.push(ticket));
+    }
+
+    fn take(&self, _server_name: Option<&str>) -> Option<Ticket> {
+        TICKETS.with_borrow_mut(Vec::pop)
+    }
+}
+
+/// Takes every ClientHello's 0-RTT data, so a run replays the same way.
+struct FirstUse;
+
+impl AntiReplay for FirstUse {
+    fn first_use(&self, _client_random: &[u8; 32], _expires: UnixTime, _now: UnixTime) -> bool {
+        true
     }
 }
 
@@ -101,21 +134,27 @@ fn identity(seed: u8) -> Option<CertifiedKey> {
     CertifiedKey::new(vec![certificate], key).ok()
 }
 
-/// A client that offers every group but sends an X25519 share, and a
-/// server that asks for a client certificate.
+/// A client that offers every group but sends an X25519 share, keeps
+/// tickets, and offers 0-RTT data; and a server that asks for a client
+/// certificate, issues tickets under a fixed key, and takes 0-RTT data.
 fn build() -> Option<Peers> {
     let verifier: Arc<dyn CertificateVerifier> = Arc::new(AcceptAll);
     let client = ClientConfig::builder(Arc::clone(&verifier))
         .key_shares(&[NamedGroup::X25519])
-        .server_name("fuzz.example")
+        .server_name("localhost")
         .alpn_protocols(&[b"h2", b"http/1.1"])
         .client_certificate(identity(2)?)
+        .session_store(Arc::new(Tickets))
+        .early_data(true)
         .key_log(Arc::new(Secrets))
         .build()
         .ok()?;
     let server = ServerConfig::builder(vec![identity(1)?])
         .alpn_protocols(&[b"http/1.1"])
         .client_auth(ClientAuth::Optional(verifier))
+        .ticket_key(TicketKey::new([7; 16], &[9; 32]))
+        .max_early_data(1 << 14)
+        .anti_replay(Arc::new(FirstUse))
         .key_log(Arc::new(Secrets))
         .build()
         .ok()?;
@@ -127,6 +166,14 @@ fn build() -> Option<Peers> {
 
 fn rng(seed: u64) -> Box<FixedRng> {
     Box::new(FixedRng(Rng::new(seed)))
+}
+
+fn client(peers: &Peers, seed: u64) -> Option<Connection> {
+    Connection::client(Arc::clone(&peers.client), rng(seed), NOW).ok()
+}
+
+fn server(peers: &Peers, seed: u64) -> Connection {
+    Connection::server(Arc::clone(&peers.server), rng(seed))
 }
 
 fn secret(label: &str) -> Option<Vec<u8>> {
@@ -147,6 +194,7 @@ fn feed(peer: &mut Connection, bytes: &[u8], chunk: usize) {
         }
     }
     let mut buffer = [0u8; 4096];
+    while peer.read_early_data(&mut buffer) > 0 {}
     while peer.read(&mut buffer) > 0 {}
     let _ = (peer.take_output(), peer.is_connected(), peer.error());
 }
@@ -228,10 +276,12 @@ struct Exchange {
     reply: Vec<u8>,
 }
 
+/// A fresh first exchange, with this thread's secrets and tickets cleared.
 fn exchange(peers: &Peers) -> Option<Exchange> {
     SECRETS.with_borrow_mut(Vec::clear);
-    let mut client = Connection::client(Arc::clone(&peers.client), rng(2)).ok()?;
-    let mut server = Connection::server(Arc::clone(&peers.server), rng(1));
+    TICKETS.with_borrow_mut(Vec::clear);
+    let mut client = client(peers, 2)?;
+    let mut server = server(peers, 1);
     let hello = client.take_output();
     server.receive(&hello, NOW).ok()?;
     let reply = server.take_output();
@@ -243,100 +293,184 @@ fn exchange(peers: &Peers) -> Option<Exchange> {
     })
 }
 
-/// Seals `items` as the client's encrypted handshake flight, or after a
-/// whole handshake as client application data, for a server to read.
-pub(crate) fn server(input: &[u8]) -> Outcome {
-    let (Some(peers), Some((&control, rest))) = (peers(), input.split_first()) else {
-        return Outcome::Rejected;
-    };
-    let chunk = usize::from(control >> 2) + 1;
-    if control & 3 == 0 {
-        let mut server = Connection::server(Arc::clone(&peers.server), rng(1));
-        feed(&mut server, rest, chunk);
-        return Outcome::Accepted;
-    }
-    let Some(Exchange {
+/// A resumption: a whole first handshake that leaves the client a ticket,
+/// then a second client that offers it with 0-RTT data. The ClientHello
+/// and the early data are split apart, and nothing is delivered yet.
+struct Resumption {
+    client: Connection,
+    server: Connection,
+    hello: Vec<u8>,
+    early: Vec<u8>,
+}
+
+fn resumption(peers: &Peers) -> Option<Resumption> {
+    let Exchange {
         mut client,
         mut server,
         reply,
         ..
-    }) = exchange(peers)
-    else {
+    } = exchange(peers)?;
+    client.receive(&reply, NOW).ok()?;
+    server.receive(&client.take_output(), NOW).ok()?;
+    client.receive(&server.take_output(), NOW).ok()?;
+    let mut again = self::client(peers, 3)?;
+    let _ = again.send_early_data(EARLY_DATA);
+    let first = again.take_output();
+    let (hello, early) = split_protected(&first);
+    Some(Resumption {
+        client: again,
+        server: self::server(peers, 4),
+        hello: hello.to_vec(),
+        early: early.to_vec(),
+    })
+}
+
+fn split_control(input: &[u8]) -> Option<(usize, u8, &[u8])> {
+    let (&control, rest) = input.split_first()?;
+    Some((usize::from(control >> 3) + 1, control & 7, rest))
+}
+
+/// Seals `items` as the client's encrypted handshake flight, its 0-RTT
+/// data, or after a whole handshake as client application data, for a
+/// server to read.
+pub(crate) fn server_role(input: &[u8]) -> Outcome {
+    let (Some(peers), Some((chunk, mode, rest))) = (peers(), split_control(input)) else {
         return Outcome::Rejected;
     };
-    let (Some(suite), Ok(())) = (server.cipher_suite(), client.receive(&reply, NOW)) else {
-        return Outcome::Rejected;
-    };
-    let flight = client.take_output();
-    let bytes = match control & 3 {
-        1 => secret("CLIENT_HANDSHAKE_TRAFFIC_SECRET").map(|key| seal(suite, &key, rest)),
-        2 => {
-            if server.receive(&flight, NOW).is_err() {
+    match mode {
+        1..=3 => {
+            let Some(Exchange {
+                mut client,
+                mut server,
+                reply,
+                ..
+            }) = exchange(peers)
+            else {
+                return Outcome::Rejected;
+            };
+            let (Some(suite), Ok(())) = (server.cipher_suite(), client.receive(&reply, NOW)) else {
+                return Outcome::Rejected;
+            };
+            let flight = client.take_output();
+            let bytes = match mode {
+                1 => secret("CLIENT_HANDSHAKE_TRAFFIC_SECRET").map(|key| seal(suite, &key, rest)),
+                2 => {
+                    if server.receive(&flight, NOW).is_err() {
+                        return Outcome::Rejected;
+                    }
+                    secret("CLIENT_TRAFFIC_SECRET_0").map(|key| seal(suite, &key, rest))
+                }
+                _ => Some(rest.to_vec()),
+            };
+            if let Some(bytes) = bytes {
+                feed(&mut server, &bytes, chunk);
+            }
+        }
+        4 | 5 => {
+            let Some(Resumption {
+                mut server, hello, ..
+            }) = resumption(peers)
+            else {
+                return Outcome::Rejected;
+            };
+            if server.receive(&hello, NOW).is_err() {
                 return Outcome::Rejected;
             }
-            secret("CLIENT_TRAFFIC_SECRET_0").map(|key| seal(suite, &key, rest))
+            let bytes = match (mode, server.cipher_suite()) {
+                (4, Some(suite)) => {
+                    secret("CLIENT_EARLY_TRAFFIC_SECRET").map(|key| seal(suite, &key, rest))
+                }
+                _ => Some(rest.to_vec()),
+            };
+            if let Some(bytes) = bytes {
+                feed(&mut server, &bytes, chunk);
+            }
         }
-        _ => Some(rest.to_vec()),
-    };
-    if let Some(bytes) = bytes {
-        feed(&mut server, &bytes, chunk);
+        _ => {
+            let mut server = server(peers, 1);
+            feed(&mut server, rest, chunk);
+        }
     }
     Outcome::Accepted
 }
 
-/// Seals `items` as the server's encrypted handshake flight, or after a
-/// whole handshake as server application data, for a client to read.
-pub(crate) fn client(input: &[u8]) -> Outcome {
-    let (Some(peers), Some((&control, rest))) = (peers(), input.split_first()) else {
+/// Seals `items` as the server's encrypted handshake flight, its resumed
+/// flight, or after a whole handshake as server application data, for a
+/// client to read.
+pub(crate) fn client_role(input: &[u8]) -> Outcome {
+    let (Some(peers), Some((chunk, mode, rest))) = (peers(), split_control(input)) else {
         return Outcome::Rejected;
     };
-    let chunk = usize::from(control >> 2) + 1;
-    if control & 3 == 0 {
-        let Ok(mut client) = Connection::client(Arc::clone(&peers.client), rng(2)) else {
-            return Outcome::Rejected;
-        };
-        let _ = client.take_output();
-        feed(&mut client, rest, chunk);
-        return Outcome::Accepted;
-    }
-    let Some(Exchange {
-        mut client,
-        mut server,
-        reply,
-        ..
-    }) = exchange(peers)
-    else {
-        return Outcome::Rejected;
-    };
-    let (hello, _) = split_protected(&reply);
-    let Some(suite) = server.cipher_suite() else {
-        return Outcome::Rejected;
-    };
-    let bytes = match control & 3 {
-        1 => {
-            if client.receive(hello, NOW).is_err() {
+    match mode {
+        1..=3 => {
+            let Some(Exchange {
+                mut client,
+                mut server,
+                reply,
+                ..
+            }) = exchange(peers)
+            else {
                 return Outcome::Rejected;
+            };
+            let (hello, _) = split_protected(&reply);
+            let Some(suite) = server.cipher_suite() else {
+                return Outcome::Rejected;
+            };
+            let bytes = match mode {
+                1 => client
+                    .receive(hello, NOW)
+                    .ok()
+                    .and_then(|()| secret("SERVER_HANDSHAKE_TRAFFIC_SECRET"))
+                    .map(|key| seal(suite, &key, rest)),
+                2 => {
+                    if client.receive(&reply, NOW).is_err()
+                        || server.receive(&client.take_output(), NOW).is_err()
+                        || client.receive(&server.take_output(), NOW).is_err()
+                    {
+                        return Outcome::Rejected;
+                    }
+                    secret("SERVER_TRAFFIC_SECRET_0").map(|key| seal(suite, &key, rest))
+                }
+                _ => client.receive(hello, NOW).ok().map(|()| rest.to_vec()),
+            };
+            if let Some(bytes) = bytes {
+                feed(&mut client, &bytes, chunk);
             }
-            secret("SERVER_HANDSHAKE_TRAFFIC_SECRET").map(|key| seal(suite, &key, rest))
         }
-        2 => {
-            if client.receive(&reply, NOW).is_err()
-                || server.receive(&client.take_output(), NOW).is_err()
-                || client.receive(&server.take_output(), NOW).is_err()
-            {
+        4 | 5 => {
+            let Some(Resumption {
+                mut client,
+                mut server,
+                hello,
+                early,
+            }) = resumption(peers)
+            else {
                 return Outcome::Rejected;
+            };
+            let _ = server.receive(&hello, NOW);
+            let _ = server.receive(&early, NOW);
+            let reply = server.take_output();
+            let (server_hello, _) = split_protected(&reply);
+            let (Some(suite), Ok(())) = (server.cipher_suite(), client.receive(server_hello, NOW))
+            else {
+                return Outcome::Rejected;
+            };
+            let bytes = if mode == 4 {
+                secret("SERVER_HANDSHAKE_TRAFFIC_SECRET").map(|key| seal(suite, &key, rest))
+            } else {
+                Some(rest.to_vec())
+            };
+            if let Some(bytes) = bytes {
+                feed(&mut client, &bytes, chunk);
             }
-            secret("SERVER_TRAFFIC_SECRET_0").map(|key| seal(suite, &key, rest))
         }
         _ => {
-            if client.receive(hello, NOW).is_err() {
+            let Some(mut client) = client(peers, 2) else {
                 return Outcome::Rejected;
-            }
-            Some(rest.to_vec())
+            };
+            let _ = client.take_output();
+            feed(&mut client, rest, chunk);
         }
-    };
-    if let Some(bytes) = bytes {
-        feed(&mut client, &bytes, chunk);
     }
     Outcome::Accepted
 }
@@ -350,8 +484,21 @@ const AFTER_HANDSHAKE: &[u8] = &[
     21, 0, 2, 1, 0,
 ];
 
-/// Seeds from one real handshake: the first flights as records, the
-/// encrypted flights as items, and the items that follow a handshake.
+/// 0-RTT data, then EndOfEarlyData.
+const EARLY_ITEMS: &[u8] = &[
+    23, 0, 10, b'e', b'a', b'r', b'l', b'y', b' ', b'd', b'a', b't', b'a', //
+    22, 0, 4, 5, 0, 0, 0,
+];
+
+fn seed(mode: u8, chunk_bits: u8, body: &[u8]) -> Vec<u8> {
+    let mut seed = vec![chunk_bits << 3 | mode];
+    seed.extend_from_slice(body);
+    seed
+}
+
+/// Seeds from real handshakes: the first flights as records, the
+/// encrypted flights as items, the items that follow a handshake, and the
+/// resumed flights.
 fn seeds(role_is_server: bool) -> Vec<Vec<u8>> {
     let Some(peers) = peers() else {
         return Vec::new();
@@ -382,19 +529,39 @@ fn seeds(role_is_server: bool) -> Vec<Vec<u8>> {
             .unwrap_or_default();
         (reply.clone(), items, protected.to_vec())
     };
-    let seed = |control: u8, body: &[u8]| {
-        let mut seed = vec![control];
-        seed.extend_from_slice(body);
-        seed
-    };
-    vec![
-        seed(0xfc, &first),
-        seed(0x0c, &first),
-        seed(0xfd, &encrypted),
-        seed(0x11, &encrypted),
-        seed(0xfe, AFTER_HANDSHAKE),
-        seed(0xff, &raw),
-    ]
+    let mut seeds = vec![
+        seed(0, 31, &first),
+        seed(0, 1, &first),
+        seed(1, 31, &encrypted),
+        seed(1, 2, &encrypted),
+        seed(2, 31, AFTER_HANDSHAKE),
+        seed(3, 31, &raw),
+    ];
+    if let Some(Resumption {
+        mut server,
+        hello,
+        early,
+        ..
+    }) = resumption(peers)
+    {
+        if role_is_server {
+            seeds.push(seed(0, 31, &[hello.as_slice(), early.as_slice()].concat()));
+            seeds.push(seed(4, 31, EARLY_ITEMS));
+            seeds.push(seed(5, 31, &early));
+        } else if server.receive(&hello, NOW).is_ok() {
+            let _ = server.receive(&early, NOW);
+            let reply = server.take_output();
+            let (_, resumed) = split_protected(&reply);
+            if let (Some(suite), Some(key)) = (
+                server.cipher_suite(),
+                secret("SERVER_HANDSHAKE_TRAFFIC_SECRET"),
+            ) {
+                seeds.push(seed(4, 31, &open(suite, &key, resumed)));
+            }
+            seeds.push(seed(5, 31, resumed));
+        }
+    }
+    seeds
 }
 
 pub(crate) fn server_seeds() -> Vec<Vec<u8>> {
@@ -407,7 +574,9 @@ pub(crate) fn client_seeds() -> Vec<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Exchange, NOW, exchange, open, peers, seal, secret, split_protected};
+    use super::{
+        Exchange, NOW, Resumption, exchange, open, peers, resumption, seal, secret, split_protected,
+    };
 
     #[test]
     fn a_resealed_client_flight_completes_the_server_handshake() {
@@ -448,5 +617,27 @@ mod tests {
             .receive(&seal(suite, &key, &items), NOW)
             .expect("client reads the flight");
         assert!(client.is_connected());
+    }
+
+    #[test]
+    fn a_second_client_resumes_with_early_data() {
+        let peers = peers().expect("peers");
+        let Resumption {
+            mut client,
+            mut server,
+            hello,
+            early,
+        } = resumption(peers).expect("resumption");
+        assert!(!early.is_empty(), "no 0-RTT records");
+        server
+            .receive(&hello, NOW)
+            .expect("server reads the ClientHello");
+        server
+            .receive(&early, NOW)
+            .expect("server reads the early data");
+        client
+            .receive(&server.take_output(), NOW)
+            .expect("client reads the resumed flight");
+        assert!(client.is_resumed());
     }
 }

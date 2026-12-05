@@ -175,7 +175,7 @@ pub const TARGETS: &[Target] = &[
     },
     Target {
         name: "tls-server",
-        about: "a TLS 1.3 server fed client flights: ClientHello records, sealed client handshake flights, and sealed post-handshake records",
+        about: "a TLS 1.3 server fed client flights: ClientHellos, sealed client flights, 0-RTT data on a resumption, and sealed post-handshake records",
         format: Format::Tls,
         seeds: &["crates/oxi-ssl-fuzz/corpus/tls-server/*"],
         generate: handshake::server_seeds,
@@ -184,11 +184,11 @@ pub const TARGETS: &[Target] = &[
         files: &[],
         memory_mb: 512,
         timeout_ms: 10_000,
-        run: handshake::server,
+        run: handshake::server_role,
     },
     Target {
         name: "tls-client",
-        about: "a TLS 1.3 client fed server flights: ServerHello records, sealed server handshake flights, and sealed post-handshake records",
+        about: "a TLS 1.3 client fed server flights: ServerHellos, sealed server flights, resumed flights, and sealed post-handshake records",
         format: Format::Tls,
         seeds: &["crates/oxi-ssl-fuzz/corpus/tls-client/*"],
         generate: handshake::client_seeds,
@@ -197,7 +197,7 @@ pub const TARGETS: &[Target] = &[
         files: &[],
         memory_mb: 512,
         timeout_ms: 10_000,
-        run: handshake::client,
+        run: handshake::client_role,
     },
     Target {
         name: "cli-opts",

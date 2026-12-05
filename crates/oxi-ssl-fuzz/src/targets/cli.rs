@@ -26,8 +26,8 @@ const SPEC: Spec = Spec {
     ],
 };
 
-/// The commands the target runs, which read their options before they do
-/// anything else. None of them is `rand`, whose output size the arguments
+/// The commands the target runs, only in a sandbox, which read their
+/// options before they do anything else. None of them is `rand`, whose output size the arguments
 /// set.
 const COMMANDS: [&str; 7] = [
     "help", "list", "version", "dgst", "genpkey", "pkey", "pkeyutl",
@@ -126,7 +126,7 @@ pub(crate) fn run(input: &[u8]) -> Outcome {
     for arg in &args {
         let _ = (opts::integer(arg), opts::FileFormat::parse(arg));
     }
-    if runs(&args) {
+    if runs(&args) && crate::sandbox::inside() {
         let _ = oxi_ssl_cli::commands::dispatch(
             &args,
             &mut Io {

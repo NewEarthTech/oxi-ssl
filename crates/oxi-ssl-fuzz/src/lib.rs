@@ -21,6 +21,7 @@ pub mod mutate;
 pub mod profile;
 pub mod rng;
 pub mod runner;
+pub mod sandbox;
 pub mod seeds;
 pub mod targets;
 
