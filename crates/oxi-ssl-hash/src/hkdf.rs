@@ -51,6 +51,16 @@ macro_rules! with_digest {
             Algorithm::Sha3_256 => with_digest!(@run crate::Sha3_256, $d, $body),
             Algorithm::Sha3_384 => with_digest!(@run crate::Sha3_384, $d, $body),
             Algorithm::Sha3_512 => with_digest!(@run crate::Sha3_512, $d, $body),
+            Algorithm::Md5 => with_digest!(@run crate::Md5, $d, $body),
+            Algorithm::Md5Sha1 => with_digest!(@run crate::Md5Sha1, $d, $body),
+            Algorithm::Ripemd160 => with_digest!(@run crate::Ripemd160, $d, $body),
+            Algorithm::Sha256_192 => with_digest!(@run crate::Sha256_192, $d, $body),
+            Algorithm::Blake2b512 => with_digest!(@run crate::Blake2b512, $d, $body),
+            Algorithm::Blake2s256 => with_digest!(@run crate::Blake2s256, $d, $body),
+            Algorithm::Keccak224 => with_digest!(@run crate::Keccak224, $d, $body),
+            Algorithm::Keccak256 => with_digest!(@run crate::Keccak256, $d, $body),
+            Algorithm::Keccak384 => with_digest!(@run crate::Keccak384, $d, $body),
+            Algorithm::Keccak512 => with_digest!(@run crate::Keccak512, $d, $body),
             Algorithm::Shake128 | Algorithm::Shake256 => Err(Error::NotFixedLength),
         }
     };

@@ -1,0 +1,10 @@
+# SipHash keying, absorbing, and finishing. The keyed and running words
+# and the pending bytes live behind a heap pointer, which the scan counts
+# as secret wherever it is read; the pending length and the message length
+# live beside it, in the MAC, and are public. absorb and finish are kept
+# out of line so the scan reaches them with the MAC as a parameter.
+package oxi-ssl-hash
+scope oxi-ssl-hash/src/siphash.rs
+root hash7siphashNtB2_7SipHash3new:key.0
+root 7SipHash6absorb:0
+root 7SipHash6finish

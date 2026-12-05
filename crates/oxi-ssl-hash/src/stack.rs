@@ -2,6 +2,13 @@
 
 use zeroize::Zeroize;
 
+/// The stack the key derivation functions added with the MD5, RIPEMD-160,
+/// BLAKE2, and Keccak digests may use below their caller, in 64-bit words:
+/// PBKDF2's bound, which covers HMAC over every digest; after each of them
+/// in a release build on x86-64, the stack residue harness finds no word of
+/// a secret below the caller.
+pub(crate) const KDF_STACK_WORDS: usize = 328;
+
 /// Runs `f`, which computes with secrets, in a stack frame below the
 /// caller's, then overwrites `WORDS` 64-bit words of the stack below the
 /// caller with zeros.

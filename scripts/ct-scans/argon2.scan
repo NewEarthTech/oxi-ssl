@@ -1,0 +1,14 @@
+# Argon2 over the inputs and the memory. reference_block computes the
+# index of the reference block and xor_with_reference reads it: Argon2d,
+# and Argon2id after the first half of its first pass, take that index from
+# the block before, which Argon2 is defined to do (RFC 9106 section 3.4,
+# and the module docs of crates/oxi-ssl-hash/src/argon2.rs). The scan cannot
+# tell Argon2i's counter-driven indices from those, so both functions are
+# named public for every variant. G, P, H_0, and H' must not branch on or
+# index by a secret. The parameters reach hash_memory by value, so the scan
+# sees them as public.
+package oxi-ssl-hash
+scope oxi-ssl-hash/src/argon2.rs
+public reference_block
+public xor_with_reference
+root 6argon211hash_memory:memory.0
