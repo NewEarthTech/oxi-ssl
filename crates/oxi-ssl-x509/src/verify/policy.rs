@@ -7,6 +7,7 @@
 //! implementation omit them), so the output is the
 //! user_constrained_policy_set as object identifiers.
 
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::vec;
 use alloc::vec::Vec;
 
@@ -64,7 +65,9 @@ impl PolicyGraph {
     /// with certificate policies `policies`. `any_allowed` is whether its
     /// anyPolicy counts: inhibit_anyPolicy above 0, or a self-issued
     /// certificate that is not the last. Returns `None` when the graph
-    /// becomes NULL.
+    /// becomes NULL. Lookups go through maps keyed by identifier, so the
+    /// work grows with the policies and expected policies, not their
+    /// product.
     pub(crate) fn add_certificate(
         mut self,
         policies: &CertificatePolicies,
@@ -72,20 +75,21 @@ impl PolicyGraph {
     ) -> Option<Self> {
         let parent_layer = self.last();
         let any_parent = parent_layer.iter().position(Node::is_any);
+        let expecting = expecting(parent_layer);
         let mut layer: Vec<Node> = Vec::new();
+        let mut in_layer: BTreeSet<&[u8]> = BTreeSet::new();
         for information in &policies.0 {
             let policy = &information.policy;
-            if *policy == ANY_POLICY || layer.iter().any(|node| node.policy == *policy) {
+            if *policy == ANY_POLICY || !in_layer.insert(policy.as_bytes()) {
                 continue;
             }
-            let parents = expecting(parent_layer, policy);
-            let parents = if parents.is_empty() {
-                match any_parent {
-                    Some(index) => vec![index],
-                    None => continue,
+            let parents = match (expecting.get(policy.as_bytes()), any_parent) {
+                (Some(parents), _) => parents.clone(),
+                (None, Some(index)) => vec![index],
+                (None, None) => {
+                    in_layer.remove(policy.as_bytes());
+                    continue;
                 }
-            } else {
-                parents
             };
             layer.push(Node {
                 policy: policy.clone(),
@@ -95,22 +99,23 @@ impl PolicyGraph {
         }
         let has_any = policies.0.iter().any(|info| info.policy == ANY_POLICY);
         if has_any && any_allowed {
-            let mut expected_anywhere: Vec<&ObjectIdentifier> = Vec::new();
-            for node in parent_layer {
-                for policy in &node.expected {
-                    if !expected_anywhere.contains(&policy) {
-                        expected_anywhere.push(policy);
-                    }
-                }
-            }
-            for policy in expected_anywhere {
-                if layer.iter().any(|node| node.policy == *policy) {
+            for (bytes, parents) in &expecting {
+                if in_layer.contains(bytes) {
                     continue;
                 }
+                let Some(policy) = parents.first().and_then(|&parent| {
+                    parent_layer
+                        .get(parent)?
+                        .expected
+                        .iter()
+                        .find(|policy| policy.as_bytes() == *bytes)
+                }) else {
+                    continue;
+                };
                 layer.push(Node {
                     policy: policy.clone(),
                     expected: vec![policy.clone()],
-                    parents: expecting(parent_layer, policy),
+                    parents: parents.clone(),
                 });
             }
         }
@@ -126,33 +131,38 @@ impl PolicyGraph {
         mappings: &PolicyMappings,
         mapping_allowed: bool,
     ) -> Option<Self> {
-        let mut issuer_policies: Vec<&ObjectIdentifier> = Vec::new();
+        let mut mapped: BTreeMap<&[u8], (&ObjectIdentifier, Vec<ObjectIdentifier>)> =
+            BTreeMap::new();
         for mapping in &mappings.0 {
-            if !issuer_policies.contains(&&mapping.issuer_domain_policy) {
-                issuer_policies.push(&mapping.issuer_domain_policy);
+            let entry = mapped
+                .entry(mapping.issuer_domain_policy.as_bytes())
+                .or_insert_with(|| (&mapping.issuer_domain_policy, Vec::new()));
+            if !entry.1.contains(&mapping.subject_domain_policy) {
+                entry.1.push(mapping.subject_domain_policy.clone());
             }
         }
-        let depth = self.layers.len().saturating_sub(1);
-        for issuer_policy in issuer_policies {
-            let subject_policies: Vec<ObjectIdentifier> = mappings
-                .0
-                .iter()
-                .filter(|mapping| mapping.issuer_domain_policy == *issuer_policy)
-                .map(|mapping| mapping.subject_domain_policy.clone())
-                .collect();
-            let layer = self.layers.get_mut(depth)?;
-            let existing = layer.iter().position(|node| node.policy == *issuer_policy);
-            if mapping_allowed {
-                if let Some(index) = existing {
+        let depth = self.layers.len().checked_sub(1)?;
+        let parent_any = depth
+            .checked_sub(1)
+            .and_then(|above| self.layers.get(above))
+            .and_then(|above| above.iter().position(Node::is_any));
+        let layer = self.layers.get_mut(depth)?;
+        let positions: BTreeMap<Vec<u8>, usize> = layer
+            .iter()
+            .enumerate()
+            .map(|(index, node)| (node.policy.as_bytes().to_vec(), index))
+            .collect();
+        let layer_has_any = layer.iter().any(Node::is_any);
+        let mut deleted = vec![false; layer.len()];
+        for (bytes, (issuer_policy, subject_policies)) in mapped {
+            match (positions.get(bytes), mapping_allowed) {
+                (Some(&index), true) => {
                     if let Some(node) = layer.get_mut(index) {
                         node.expected = subject_policies;
                     }
-                } else if layer.iter().any(Node::is_any) {
-                    let parent_any = depth
-                        .checked_sub(1)
-                        .and_then(|above| self.layers.get(above))
-                        .and_then(|above| above.iter().position(Node::is_any));
-                    if let (Some(parent), Some(layer)) = (parent_any, self.layers.get_mut(depth)) {
+                }
+                (None, true) => {
+                    if let (true, Some(parent)) = (layer_has_any, parent_any) {
                         layer.push(Node {
                             policy: issuer_policy.clone(),
                             expected: subject_policies,
@@ -160,10 +170,20 @@ impl PolicyGraph {
                         });
                     }
                 }
-            } else if let Some(index) = existing {
-                layer.remove(index);
+                (Some(&index), false) => {
+                    if let Some(flag) = deleted.get_mut(index) {
+                        *flag = true;
+                    }
+                }
+                (None, false) => {}
             }
         }
+        let mut index = 0;
+        layer.retain(|_| {
+            let keep = !deleted.get(index).copied().unwrap_or(false);
+            index += 1;
+            keep
+        });
         self.prune()
     }
 
@@ -217,6 +237,7 @@ impl PolicyGraph {
     /// `initial`, the user-initial-policy-set (`[anyPolicy]` when empty).
     pub(crate) fn user_constrained(&self, initial: &[ObjectIdentifier]) -> Vec<ObjectIdentifier> {
         let mut authority: Vec<ObjectIdentifier> = Vec::new();
+        let mut seen: BTreeSet<&[u8]> = BTreeSet::new();
         for (depth, layer) in self.layers.iter().enumerate() {
             let above = depth.checked_sub(1).and_then(|d| self.layers.get(d));
             for node in layer {
@@ -229,7 +250,7 @@ impl PolicyGraph {
                 } else {
                     under_any
                 };
-                if take && !authority.contains(&node.policy) {
+                if take && seen.insert(node.policy.as_bytes()) {
                     authority.push(node.policy.clone());
                 }
             }
@@ -238,14 +259,20 @@ impl PolicyGraph {
         if initial_is_any {
             return authority;
         }
-        let any_in_authority = authority.contains(&ANY_POLICY);
+        let wanted: BTreeSet<&[u8]> = initial.iter().map(ObjectIdentifier::as_bytes).collect();
+        let any_in_authority = seen.contains(ANY_POLICY.as_bytes());
         let mut user: Vec<ObjectIdentifier> = authority
             .into_iter()
-            .filter(|policy| initial.contains(policy))
+            .filter(|policy| wanted.contains(policy.as_bytes()))
             .collect();
         if any_in_authority {
+            let present: BTreeSet<Vec<u8>> = user
+                .iter()
+                .map(|policy| policy.as_bytes().to_vec())
+                .collect();
+            let mut added: BTreeSet<&[u8]> = BTreeSet::new();
             for policy in initial {
-                if !user.contains(policy) {
+                if !present.contains(policy.as_bytes()) && added.insert(policy.as_bytes()) {
                     user.push(policy.clone());
                 }
             }
@@ -254,15 +281,19 @@ impl PolicyGraph {
     }
 }
 
-/// The indices of the nodes of `layer` whose expected_policy_set holds
-/// `policy`.
-fn expecting(layer: &[Node], policy: &ObjectIdentifier) -> Vec<usize> {
-    layer
-        .iter()
-        .enumerate()
-        .filter(|(_, node)| node.expected.contains(policy))
-        .map(|(index, _)| index)
-        .collect()
+/// For each policy some node of `layer` expects, the indices of those
+/// nodes, in order.
+fn expecting(layer: &[Node]) -> BTreeMap<&[u8], Vec<usize>> {
+    let mut map: BTreeMap<&[u8], Vec<usize>> = BTreeMap::new();
+    for (index, node) in layer.iter().enumerate() {
+        for policy in &node.expected {
+            let parents = map.entry(policy.as_bytes()).or_default();
+            if parents.last() != Some(&index) {
+                parents.push(index);
+            }
+        }
+    }
+    map
 }
 
 #[cfg(test)]

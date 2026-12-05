@@ -20,7 +20,8 @@ const fn id_ce(arc: &str) -> ObjectIdentifier {
 pub struct BasicConstraints {
     /// Whether the subject is a CA.
     pub ca: bool,
-    /// How many non-self-issued intermediates may follow.
+    /// How many non-self-issued intermediates may follow; only with `ca`
+    /// (RFC 5280 section 4.2.1.9).
     pub path_len_constraint: Option<u64>,
 }
 
@@ -36,6 +37,9 @@ impl ExtensionValue for BasicConstraints {
         };
         let path_len_constraint = fields.read_optional::<u64>()?;
         fields.finish()?;
+        if path_len_constraint.is_some() && !ca {
+            return Err(Error::InvalidValue);
+        }
         Ok(Self {
             ca,
             path_len_constraint,
@@ -316,9 +320,11 @@ impl ExtensionValue for AuthorityKeyIdentifier {
 pub struct GeneralSubtree {
     /// The subtree's root name.
     pub base: GeneralName,
-    /// The least distance from the base; RFC 5280 profiles it to 0.
+    /// The least distance from the base; RFC 5280 profiles it to 0, and a
+    /// subtree read with another value is refused.
     pub minimum: u64,
-    /// The greatest distance from the base; RFC 5280 profiles it absent.
+    /// The greatest distance from the base; RFC 5280 profiles it absent, and
+    /// a subtree read with one is refused.
     pub maximum: Option<u64>,
 }
 
@@ -326,13 +332,22 @@ impl GeneralSubtree {
     fn decode(reader: &mut Reader<'_>) -> Result<Self, Error> {
         let mut fields = reader.read_sequence()?;
         let base = GeneralName::decode(&mut fields)?;
+        if let GeneralName::IpAddress(octets) = &base
+            && octets.len() != 8
+            && octets.len() != 32
+        {
+            return Err(Error::InvalidValue);
+        }
         let minimum = match fields.read_optional_implicit::<u64>(0)? {
             Some(0) => return Err(Error::ExplicitDefault),
             Some(minimum) => minimum,
             None => 0,
         };
-        let maximum = fields.read_optional_implicit(1)?;
+        let maximum: Option<u64> = fields.read_optional_implicit(1)?;
         fields.finish()?;
+        if minimum != 0 || maximum.is_some() {
+            return Err(Error::SubtreeDistance);
+        }
         Ok(Self {
             base,
             minimum,
@@ -468,9 +483,10 @@ impl ExtensionValue for CertificatePolicies {
     fn decode(reader: &mut Reader<'_>) -> Result<Self, Error> {
         let mut sequence = reader.read_sequence()?;
         let mut policies = Vec::new();
+        let mut seen = alloc::collections::BTreeSet::new();
         while !sequence.is_empty() {
             let mut fields = sequence.read_sequence()?;
-            let policy = fields.read()?;
+            let policy: ObjectIdentifier = fields.read()?;
             let mut qualifiers = Vec::new();
             if let Some(mut list) = fields.read_optional_constructed(Tag::SEQUENCE)? {
                 while !list.is_empty() {
@@ -483,6 +499,9 @@ impl ExtensionValue for CertificatePolicies {
                 qualifiers = non_empty(qualifiers)?;
             }
             fields.finish()?;
+            if !seen.insert(policy.as_bytes().to_vec()) {
+                return Err(Error::InvalidValue);
+            }
             policies.push(PolicyInformation { policy, qualifiers });
         }
         non_empty(policies).map(Self)
@@ -646,7 +665,7 @@ impl ExtensionValue for AuthorityInfoAccess {
         while !sequence.is_empty() {
             let mut fields = sequence.read_sequence()?;
             let method = fields.read()?;
-            let location = GeneralName::decode(&mut fields)?;
+            let location = crate::general_name::address(GeneralName::decode(&mut fields)?)?;
             fields.finish()?;
             descriptions.push(AccessDescription { method, location });
         }
@@ -665,6 +684,35 @@ impl ExtensionValue for AuthorityInfoAccess {
     }
 }
 
+/// Checks the value of an extension that has a view by decoding it, so a
+/// certificate being built never holds a value its own reader refuses.
+/// Extensions without a view pass.
+pub(crate) fn check_known(extension: &crate::Extension) -> Result<(), Error> {
+    type Check = fn(&crate::Extension) -> Result<(), Error>;
+    fn check<T: ExtensionValue>(extension: &crate::Extension) -> Result<(), Error> {
+        extension.decode_value::<T>().map(|_| ())
+    }
+    let checks: [(ObjectIdentifier, Check); 13] = [
+        (BasicConstraints::OID, check::<BasicConstraints>),
+        (KeyUsage::OID, check::<KeyUsage>),
+        (ExtendedKeyUsage::OID, check::<ExtendedKeyUsage>),
+        (SubjectAltName::OID, check::<SubjectAltName>),
+        (IssuerAltName::OID, check::<IssuerAltName>),
+        (SubjectKeyIdentifier::OID, check::<SubjectKeyIdentifier>),
+        (AuthorityKeyIdentifier::OID, check::<AuthorityKeyIdentifier>),
+        (NameConstraints::OID, check::<NameConstraints>),
+        (CertificatePolicies::OID, check::<CertificatePolicies>),
+        (PolicyMappings::OID, check::<PolicyMappings>),
+        (PolicyConstraints::OID, check::<PolicyConstraints>),
+        (InhibitAnyPolicy::OID, check::<InhibitAnyPolicy>),
+        (AuthorityInfoAccess::OID, check::<AuthorityInfoAccess>),
+    ];
+    checks
+        .iter()
+        .find(|(oid, _)| oid == extension.oid())
+        .map_or(Ok(()), |(_, check)| check(extension))
+}
+
 /// A SIZE (1..MAX) list.
 fn non_empty<T>(list: Vec<T>) -> Result<Vec<T>, Error> {
     if list.is_empty() {
@@ -681,8 +729,8 @@ mod tests {
     use oxi_ssl_asn1::{Reader, Writer};
 
     use super::{
-        AuthorityKeyIdentifier, BasicConstraints, ExtendedKeyUsage, KeyUsage, NameConstraints,
-        SubjectAltName, SubjectKeyIdentifier,
+        AuthorityInfoAccess, AuthorityKeyIdentifier, BasicConstraints, CertificatePolicies,
+        ExtendedKeyUsage, KeyUsage, NameConstraints, SubjectAltName, SubjectKeyIdentifier,
     };
     use crate::tests::hex;
     use crate::{Error, ExtensionValue};
@@ -759,6 +807,65 @@ mod tests {
         assert_eq!(decode::<ExtendedKeyUsage>("3000"), Err(Error::InvalidValue));
         assert_eq!(decode::<SubjectAltName>("3000"), Err(Error::InvalidValue));
         assert_eq!(decode::<NameConstraints>("3000"), Err(Error::InvalidValue));
+        assert_eq!(
+            decode::<CertificatePolicies>("3000"),
+            Err(Error::InvalidValue)
+        );
+        assert_eq!(
+            decode::<AuthorityInfoAccess>("3000"),
+            Err(Error::InvalidValue)
+        );
+        // One policy whose policyQualifiers list is empty.
+        assert_eq!(
+            decode::<CertificatePolicies>("3008 3006 06022a03 3000"),
+            Err(Error::InvalidValue)
+        );
+        assert!(decode::<CertificatePolicies>("3006 3004 06022a03").is_ok());
+    }
+
+    /// Values RFC 5280 forbids, refused before path validation reads them.
+    #[test]
+    fn values_rfc_5280_forbids_are_refused() {
+        // iPAddress of 5 and of 0 octets in a subjectAltName (4.2.1.6).
+        assert_eq!(
+            decode::<SubjectAltName>("3007 87050102030405"),
+            Err(Error::InvalidValue)
+        );
+        assert_eq!(
+            decode::<SubjectAltName>("3002 8700"),
+            Err(Error::InvalidValue)
+        );
+        assert!(decode::<SubjectAltName>("3006 8704c0000201").is_ok());
+        // A four-octet iPAddress as a name constraint, which needs a mask (4.2.1.10).
+        assert_eq!(
+            decode::<NameConstraints>("300a a008 3006 8704c0000200"),
+            Err(Error::InvalidValue)
+        );
+        assert!(decode::<NameConstraints>("300e a00c 300a 8708c0000200ffffff00").is_ok());
+        // A subtree with minimum 1 and maximum 2, and with a maximum alone.
+        assert_eq!(
+            decode::<NameConstraints>("300d a00b 3009 820161 800101 810102"),
+            Err(Error::SubtreeDistance)
+        );
+        assert_eq!(
+            decode::<NameConstraints>("300a a008 3006 820161 810102"),
+            Err(Error::SubtreeDistance)
+        );
+        // The same policy twice (4.2.1.4).
+        assert_eq!(
+            decode::<CertificatePolicies>("300c 3004 06022a03 3004 06022a03"),
+            Err(Error::InvalidValue)
+        );
+        // pathLenConstraint without cA (4.2.1.9).
+        assert_eq!(
+            decode::<BasicConstraints>("3003 020100"),
+            Err(Error::InvalidValue)
+        );
+        // An access location of 3 octets.
+        assert_eq!(
+            decode::<AuthorityInfoAccess>("3011 300f 06082b06010505073001 8703010203"),
+            Err(Error::InvalidValue)
+        );
     }
 
     #[test]

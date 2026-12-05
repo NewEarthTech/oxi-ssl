@@ -114,11 +114,6 @@ pub(crate) fn check(
         return Err(VerifyErrorKind::UnsupportedNameSyntax);
     }
     for set in constraints {
-        for subtree in set.permitted.iter().chain(&set.excluded) {
-            if subtree.minimum != 0 || subtree.maximum.is_some() {
-                return Err(VerifyErrorKind::SubtreeMinMax);
-            }
-        }
         for name in &names {
             let form = name.form();
             let mut permitted = set

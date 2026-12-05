@@ -58,7 +58,8 @@ pub enum VerifyErrorKind {
     PermittedViolation,
     /// A name is inside an excluded subtree.
     ExcludedViolation,
-    /// A subtree has a minimum or a maximum, which RFC 5280 profiles away.
+    /// A subtree has a minimum or a maximum, which RFC 5280 profiles away;
+    /// the name constraints extension does not decode.
     SubtreeMinMax,
     /// A name constraint of a form oxi-ssl does not process applies to a
     /// name of that form.

@@ -1,6 +1,7 @@
 //! Extensions (RFC 5280 section 4.2): each one's identifier, criticality,
 //! and value octets, in order, with typed views through [`ExtensionValue`].
 
+use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
 
 use oxi_ssl_asn1::{ObjectIdentifier, OctetString, Reader, Writer};
@@ -152,17 +153,15 @@ impl Extensions {
     /// [`Error::DuplicateExtension`] when two share an identifier (RFC 5280
     /// section 4.2).
     pub fn new(list: Vec<Extension>) -> Result<Self, Error> {
-        for (index, extension) in list.iter().enumerate() {
-            if list
-                .get(..index)
-                .unwrap_or_default()
-                .iter()
-                .any(|earlier| earlier.oid == extension.oid)
-            {
-                return Err(Error::DuplicateExtension);
-            }
+        let mut seen = BTreeSet::new();
+        if list
+            .iter()
+            .all(|extension| seen.insert(extension.oid.as_bytes()))
+        {
+            Ok(Self { list })
+        } else {
+            Err(Error::DuplicateExtension)
         }
-        Ok(Self { list })
     }
 
     /// The extensions, in order.
@@ -260,6 +259,32 @@ mod tests {
             Extensions::new(vec![usage.clone(), leaf, usage]),
             Err(Error::DuplicateExtension)
         );
+    }
+
+    /// Duplicates are found with a set, so a hostile certificate with tens of
+    /// thousands of extensions costs time in proportion to their number.
+    #[test]
+    fn sixty_thousand_extensions_read_in_linear_time() {
+        const COUNT: u32 = 60_000;
+        let mut writer = oxi_ssl_asn1::Writer::new();
+        writer.sequence(|w| {
+            for index in 0..COUNT {
+                let oid: oxi_ssl_asn1::ObjectIdentifier =
+                    alloc::format!("1.3.6.1.4.1.99999.{index}")
+                        .parse()
+                        .expect("oid");
+                w.sequence(|w| {
+                    w.write(&oid);
+                    w.write(&oxi_ssl_asn1::OctetString::new(&[0x05, 0x00]));
+                });
+            }
+        });
+        let der = writer.into_vec();
+        let start = std::time::Instant::now();
+        let read = Extensions::decode(&mut oxi_ssl_asn1::Reader::new(&der)).expect("distinct");
+        let elapsed = start.elapsed();
+        assert_eq!(read.len(), 60_000);
+        assert!(elapsed < std::time::Duration::from_secs(2), "{elapsed:?}");
     }
 
     #[test]

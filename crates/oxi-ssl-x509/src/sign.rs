@@ -215,17 +215,32 @@ impl CertificateBuilder {
     /// # Errors
     ///
     /// [`Error::InvalidSerialNumber`] for a serial number that is not
-    /// positive or is over 20 octets, and [`Error::DuplicateExtension`] when
-    /// two extensions share an identifier.
+    /// positive or is over 20 octets, [`Error::InvalidValue`] for an empty
+    /// issuer (RFC 5280 section 4.1.2.4), [`Error::DuplicateExtension`] when
+    /// two extensions share an identifier, and the error of the extension's
+    /// view when the value of a known extension is one its reader refuses.
+    /// Each validity date is written as RFC 5280 section 4.1.2.5 requires:
+    /// UTCTime through 2049 and GeneralizedTime from 2050, whatever type the
+    /// [`Validity`] holds.
     pub fn tbs_der(&self, algorithm: &SignatureAlgorithm) -> Result<Vec<u8>, Error> {
+        if self.issuer.is_empty() {
+            return Err(Error::InvalidValue);
+        }
         let extensions = Extensions::new(self.extensions.clone())?;
+        for extension in &extensions {
+            crate::views::check_known(extension)?;
+        }
+        let validity = Validity::new(
+            self.validity.not_before.date_time(),
+            self.validity.not_after.date_time(),
+        );
         let mut writer = Writer::new();
         writer.sequence(|w| {
             w.explicit(0, |w| w.write(&2u64));
             self.serial_number.encode(w)?;
             algorithm.encode(w);
             self.issuer.encode(w);
-            self.validity.encode(w);
+            validity.encode(w);
             self.subject.encode(w);
             let mut spki = Reader::new(&self.subject_public_key_info);
             let element = spki.read_element()?;
@@ -292,5 +307,155 @@ impl CertificateBuilder {
             Ok::<(), Error>(())
         })?;
         Certificate::parse(writer.into_vec())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use alloc::vec;
+    use alloc::vec::Vec;
+
+    use oxi_ssl_asn1::{DateTime, GeneralizedTime, Integer, Reader};
+    use oxi_ssl_pkcs::PrivateKey;
+    use oxi_ssl_pkey::ed25519::SigningKey;
+
+    use crate::name::attribute;
+    use crate::{
+        Algorithm, AttributeValue, Certificate, CertificateBuilder, Error, ExtendedKeyUsage,
+        Extension, GeneralName, Name, SerialNumber, SubjectAltName, Time, Validity,
+    };
+
+    fn name(text: &str) -> Name {
+        Name::from_attributes([(attribute::COMMON_NAME, AttributeValue::Utf8(text.into()))])
+    }
+
+    fn date(year: u16) -> DateTime {
+        DateTime::new(year, 1, 1, 0, 0, 0).expect("date")
+    }
+
+    fn validity() -> Validity {
+        Validity::new(date(2026), date(2036))
+    }
+
+    fn key(seed: u8) -> PrivateKey {
+        PrivateKey::from(SigningKey::from_seed(&[seed; 32]))
+    }
+
+    fn sign(builder: &CertificateBuilder, key: &PrivateKey) -> Result<Certificate, Error> {
+        let algorithm = Algorithm::for_key(key.algorithm(), None).expect("Ed25519");
+        builder.sign_deterministic(key, algorithm)
+    }
+
+    fn builder(serial: SerialNumber) -> CertificateBuilder {
+        CertificateBuilder::new(
+            serial,
+            name("ca"),
+            validity(),
+            name("leaf"),
+            &key(2).public_key(),
+        )
+    }
+
+    fn read_serial(der: &[u8]) -> SerialNumber {
+        let mut reader = Reader::new(der);
+        SerialNumber::from_integer(reader.read::<Integer>().expect("INTEGER"))
+    }
+
+    #[test]
+    fn the_builder_refuses_serials_a_ca_may_not_issue() {
+        let mut long = vec![0x02, 21];
+        long.extend([0x01; 21]);
+        for serial in [
+            SerialNumber::from(0),
+            read_serial(&[0x02, 0x02, 0x80, 0x01]),
+            read_serial(&long),
+        ] {
+            assert_eq!(
+                sign(&builder(serial.clone()), &key(1)).map(|_| ()),
+                Err(Error::InvalidSerialNumber),
+                "{serial:?}"
+            );
+        }
+        assert!(sign(&builder(SerialNumber::from(1)), &key(1)).is_ok());
+    }
+
+    #[test]
+    fn the_builder_refuses_an_empty_issuer() {
+        let builder = CertificateBuilder::new(
+            1.into(),
+            Name::default(),
+            validity(),
+            name("leaf"),
+            &key(2).public_key(),
+        );
+        assert_eq!(
+            sign(&builder, &key(1)).map(|_| ()),
+            Err(Error::InvalidValue)
+        );
+    }
+
+    #[test]
+    fn the_builder_writes_the_time_type_rfc_5280_requires() {
+        let mut builder = builder(1.into());
+        builder.validity = Validity {
+            not_before: Time::Generalized(GeneralizedTime::new(date(2030))),
+            not_after: Time::Generalized(GeneralizedTime::new(date(2049))),
+        };
+        let certificate = sign(&builder, &key(1)).expect("sign");
+        assert!(matches!(certificate.validity().not_before, Time::Utc(_)));
+        assert!(matches!(certificate.validity().not_after, Time::Utc(_)));
+        builder.validity = Validity {
+            not_before: Time::new(date(2030)),
+            not_after: Time::new(date(2050)),
+        };
+        let certificate = sign(&builder, &key(1)).expect("sign");
+        assert!(matches!(
+            certificate.validity().not_after,
+            Time::Generalized(_)
+        ));
+    }
+
+    #[test]
+    fn the_builder_refuses_values_its_views_refuse() {
+        let empty_san =
+            builder(1.into()).extension(Extension::from_value(false, &SubjectAltName(Vec::new())));
+        assert_eq!(
+            sign(&empty_san, &key(1)).map(|_| ()),
+            Err(Error::InvalidValue)
+        );
+        let empty_eku = builder(1.into())
+            .extension(Extension::from_value(false, &ExtendedKeyUsage(Vec::new())));
+        assert_eq!(
+            sign(&empty_eku, &key(1)).map(|_| ()),
+            Err(Error::InvalidValue)
+        );
+        let non_ascii = SubjectAltName(vec![GeneralName::DnsName("é.example".into())]);
+        let bad_dns = builder(1.into()).extension(Extension::from_value(false, &non_ascii));
+        assert_eq!(
+            sign(&bad_dns, &key(1)).map(|_| ()),
+            Err(Error::Der(oxi_ssl_asn1::Error::InvalidString))
+        );
+    }
+
+    /// A valid Ed25519 signature whose last octet is even, rewritten with one
+    /// unused bit: still DER, since the unused bit is zero, and refused by
+    /// verification, since no algorithm here makes a partial octet.
+    #[test]
+    fn a_signature_with_unused_bits_does_not_verify() {
+        let issuer = key(1);
+        let certificate = (1u64..)
+            .map(|serial| sign(&builder(serial.into()), &issuer).expect("sign"))
+            .find(|certificate| certificate.to_der().last().is_some_and(|b| b % 2 == 0))
+            .expect("an even last octet");
+        let mut der = certificate.to_der().to_vec();
+        let at = der.len() - 65;
+        assert_eq!(der.get(at - 2..at + 1), Some(&[0x03, 0x41, 0x00][..]));
+        der[at] = 1;
+        let changed = Certificate::from_der(&der).expect("still DER");
+        assert_eq!(
+            changed.verify_signature(&issuer.public_key()),
+            Err(Error::InvalidSignature)
+        );
+        assert_eq!(certificate.verify_signature(&issuer.public_key()), Ok(()));
     }
 }

@@ -299,7 +299,17 @@ impl<'a> Facts<'a> {
         let key_usage = decoded(extensions, plain, &mut invalid);
         let extended_key_usage = decoded(extensions, plain, &mut invalid);
         let subject_alt_name = decoded(extensions, plain, &mut invalid);
-        let name_constraints = decoded(extensions, plain, &mut invalid);
+        let name_constraints = match extensions.find::<NameConstraints>() {
+            Ok(value) => value,
+            Err(Error::SubtreeDistance) => {
+                invalid.get_or_insert(VerifyErrorKind::SubtreeMinMax);
+                None
+            }
+            Err(_) => {
+                invalid.get_or_insert(plain);
+                None
+            }
+        };
         let subject_key_id: Option<SubjectKeyIdentifier> = decoded(extensions, plain, &mut invalid);
         let authority_key_id = decoded(extensions, plain, &mut invalid);
         let policies = decoded(extensions, policy, &mut invalid);

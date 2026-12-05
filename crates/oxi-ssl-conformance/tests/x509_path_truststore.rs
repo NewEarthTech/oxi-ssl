@@ -67,9 +67,19 @@ fn issue(
     .expect("sign")
 }
 
+/// A self-signed CA certificate named `name`; an empty name, which no
+/// certificate may have as its issuer, gets an issuer of its own.
 fn self_signed(name: Name, seed: u8) -> Certificate {
     let key = key(seed);
-    issue(name.clone(), &key, name, &key, true)
+    let issuer = if name.is_empty() {
+        single(
+            attribute::COMMON_NAME,
+            AttributeValue::Utf8("issuer of an empty subject".into()),
+        )
+    } else {
+        name.clone()
+    };
+    issue(name, &key, issuer, &key, true)
 }
 
 fn single(oid: ObjectIdentifier, value: AttributeValue) -> Name {
