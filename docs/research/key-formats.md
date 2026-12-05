@@ -1,14 +1,14 @@
-# Key files: PKCS#8 and SubjectPublicKeyInfo in OpenSSL 4.1.1 and 3.5.10
+# Key files: PKCS#8, encrypted PKCS#8, SubjectPublicKeyInfo, SEC1, and PKCS#1 in OpenSSL 4.1.1 and 3.5.10
 
-What `openssl genpkey` and `openssl pkey` read and write for private and public key files, for X25519, X448, Ed25519, Ed448, EC on P-256, P-384 and P-521, ML-KEM, ML-DSA and SLH-DSA, and where `oxi-ssl-pkcs` reads differently. The post-quantum encodings themselves, the six ML-KEM and ML-DSA forms and their options, are in `pqc-oracle.md` ("Encodings"); this note covers the containers, the classical keys, the load-time checks, and the differences between the two versions.
+What `openssl genpkey` and `openssl pkey` read and write for private and public key files, for X25519, X448, Ed25519, Ed448, EC on P-256, P-384 and P-521, ML-KEM, ML-DSA, SLH-DSA, RSA and RSA-PSS, encrypted with a passphrase or not, and in the traditional forms of EC and RSA keys (SEC1 and PKCS#1), and where `oxi-ssl-pkcs` reads differently. The post-quantum encodings themselves, the six ML-KEM and ML-DSA forms and their options, are in `pqc-oracle.md` ("Encodings"); this note covers the containers, the classical keys, the load-time checks, and the differences between the two versions.
 
 ## Method
 
-Clean room: behavior comes from the man pages (openssl-pkey(1), openssl-genpkey(1), EVP_PKEY-EC(7), EVP_PKEY-X25519(7), EVP_PKEY-ML-KEM(7), EVP_PKEY-ML-DSA(7), EVP_PKEY-SLH-DSA(7)) and from running the binaries, `OPENSSL_CONF=/dev/null`. No OpenSSL source was read.
+Clean room: behavior comes from the man pages (openssl-pkey(1), openssl-genpkey(1), EVP_PKEY-EC(7), EVP_PKEY-X25519(7), EVP_PKEY-ML-KEM(7), EVP_PKEY-ML-DSA(7), EVP_PKEY-SLH-DSA(7), EVP_PKEY-RSA(7), openssl-pkcs8(1), openssl-rsa(1), openssl-ec(1), openssl-passphrase-options(1)) and from running the binaries, `OPENSSL_CONF=/dev/null`. No OpenSSL source was read.
 
-- Fixtures: `scripts/key-fixtures.sh ORACLE OUTDIR` adds `keys/{X25519,X448,ED25519,ED448,P-256,P-384,P-521}/` to each `vectors/oracle/<version>/` folder that `scripts/oracle-fixtures.sh` made: a `genpkey` key written as PEM and another written as DER, each with its `pkey -pubout` public key, plus P-256 keys rewritten with `-ec_conv_form compressed` and `hybrid`, and a key made with `-pkeyopt ec_param_enc:explicit`. `genpkey` takes no seed for these algorithms, so each run writes new keys; the script removes the last run's files and manifest lines first.
-- Tests in `crates/oxi-ssl-conformance/tests/`: `pkcs8_pqc.rs` (the post-quantum fixtures), `keys_classical.rs` (the classical fixtures), `keys_oracle.rs` (keys oxi-ssl writes, read live by each oracle, and the edge cases below), `keys_pem.rs` (PEM key files with other blocks before the key, read by `from_pem` and live by each oracle; `pem-leniency.md` has the PEM layer's rules), `keys_robustness.rs` (truncations and random changes), `keys_speed.rs` (timings).
-- Marks: `[both]` was seen on both binaries, `[4.1.1]` on 4.1.1 only. `[live]` rows are edge cases of `keys_oracle.rs`, built there from constants and committed fixtures: oxi-ssl's result, down to the error, is checked on every run with or without an oracle, and the oracle's verdict on the same bytes against every oracle in `OXI_SSL_ORACLES`.
+- Fixtures: `scripts/key-fixtures.sh ORACLE OUTDIR classical` adds `keys/{X25519,X448,ED25519,ED448,P-256,P-384,P-521}/` to each `vectors/oracle/<version>/` folder that `scripts/oracle-fixtures.sh` made: a `genpkey` key written as PEM and another written as DER, each with its `pkey -pubout` public key, plus P-256 keys rewritten with `-ec_conv_form compressed` and `hybrid`, and a key made with `-pkeyopt ec_param_enc:explicit`. `genpkey` takes no seed for these algorithms, so each run writes new keys; the script removes the last run's files and manifest lines first. The `sec1` group adds `keys/SEC1-{P-256,P-384,P-521}/`: a PKCS#8 key and the same key as `pkey -traditional`, `ec -outform DER`, `ec -no_public`, and `ec -conv_form compressed` write it, and on P-256 with explicit parameters. The `rsa` group adds `keys/{RSA-2048,RSA-3072,RSA-4096}/`, each a `genpkey` key in PKCS#8 PEM with its PKCS#1 forms and public keys, another written as DER, and on 2048 bits a three-prime key, and `keys/RSA-PSS/` with 2048-bit RSA-PSS keys without parameters, with the defaults written out, with the hash alone, and with all three. The `encrypted` group adds `encrypted-keys/`: ten keys (the classical seven, ML-KEM-768, ML-DSA-65 and SLH-DSA-SHA2-128s) encrypted by `pkcs8 -topk8` under each AES-CBC cipher, the ED25519 key under every cipher and PRF, at 1 and 10,000 iterations and as DER, `genpkey -aes-256-cbc` output, each folder with its plaintext `plain.der`, and in `refused/` the ED25519 key under schemes oxi-ssl lacks. Run with no group, the script makes all four.
+- Tests in `crates/oxi-ssl-conformance/tests/`: `pkcs8_pqc.rs` (the post-quantum fixtures), `keys_classical.rs` (the classical fixtures), `keys_oracle.rs` (keys oxi-ssl writes, encrypted or not and in SEC1 and PKCS#1, read live by each oracle, the keys each oracle encrypts read by oxi-ssl, the SEC1 fixtures, and the edge cases below), `keys_pem.rs` (PEM key files with other blocks before the key, read by `from_pem` and live by each oracle; `pem-leniency.md` has the PEM layer's rules), `keys_encrypted.rs` (the encrypted fixtures), `keys_rsa.rs` (the RSA and RSA-PSS fixtures), `keys_robustness.rs` (truncations and random changes, and wrong passphrases), `keys_speed.rs`, `keys_encrypted.rs` and `keys_rsa.rs` (timings, ignored by default).
+- Marks: `[both]` was seen on both binaries, `[4.1.1]` on 4.1.1 only, `[3.5.10: read]` where 3.5.10 reads what 4.1.1 refuses. `[live]` rows are edge cases of `keys_oracle.rs`, built there from constants and committed fixtures: oxi-ssl's result, down to the error, is checked on every run with or without an oracle, and the oracle's verdict on the same bytes against every oracle in `OXI_SSL_ORACLES`.
 
 ## The containers
 
@@ -121,6 +121,85 @@ The forms, the defaults, and the `output_formats`, `retain_seed`, `input_formats
 
 Format lists. `output_formats` and `input_formats` take names in any letter case, separated by commas, spaces or tabs, in order. Unknown names and empty items are skipped: `bogus,priv-only` writes `priv-only`, `priv-only,` and ` priv-only` work, and a semicolon is not a separator, so `seed-only;priv-only` is one unknown name. A list left with no known name is refused, for output with "no ML-DSA-44 private key output formats are enabled" `[4.1.1]`. `MlKeyFormat::parse_list` reads lists the same way.
 
+## Encrypted PKCS#8
+
+An encrypted key is an EncryptedPrivateKeyInfo (RFC 5958, section 3) under the PEM label `ENCRYPTED PRIVATE KEY` (RFC 7468, section 11): the encryption scheme's AlgorithmIdentifier and an OCTET STRING of ciphertext, whose plaintext is the PrivateKeyInfo the key would have unencrypted. `pkcs8 -topk8` and `genpkey -<cipher>` write PBES2 (RFC 8018, section 6.2) with PBKDF2 (section 5.2) `[both]`: by default HMAC-SHA-256, 2,048 iterations, a 16-byte salt, and AES-256-CBC with a 16-byte IV (`pqc-oracle.md`, "Encrypted PKCS#8"). The PBKDF2-params carry no keyLength. HMAC-SHA-1 is the PRF's DEFAULT, so it is left out; every other PRF is written with NULL parameters `[both]`. `-v2prf` takes `hmacWithSHA1`, `hmacWithSHA224`, `hmacWithSHA256`, `hmacWithSHA384`, `hmacWithSHA512`, `hmacWithSHA512-224`, `hmacWithSHA512-256`, the four SHA-3 PRFs under `hmac-sha3-256`, `id-hmacWithSHA3-256` or their OIDs (not `hmacWithSHA3-256`), `hmacWithMD5` and `hmacWithSM3` `[both]`.
+
+oxi-ssl reads and writes PBES2 with PBKDF2 under every PRF the oracle offers that `oxi-ssl-hash` has (SHA-1, the six SHA-2 hashes, the four SHA-3 hashes) and AES-128-CBC, AES-192-CBC and AES-256-CBC (`Pbes2Cipher`, `Pbkdf2Prf`, `EncryptOptions`, whose default is 4.1.1's). The parameters parse whole into a `Pbes2Parameters` before any key is derived. The derived key lives in a wiped buffer of its length and is copied only into the AES key schedule; the plaintext is decrypted into a wiped buffer whose capacity is set once to the ciphertext's length. The CBC decryptor and encryptor run without padding on whole blocks, so neither holds a plaintext block; the PKCS#7 padding is added in a wiped block and checked in constant time over the last block. A wrong passphrase, padding that does not check, and decrypted bytes that are not a PrivateKeyInfo give one error, `DecryptionFailed`, as OpenSSL gives one ("Could not find or decode private key"). Every fixture of both versions (64 each) decrypts to the oracle's `plain.der` byte for byte, reads as that key, and writes back byte for byte when encrypted again with its salt, IV and iteration count (`keys_encrypted.rs`). Each oracle decrypts what oxi-ssl encrypts for every key and scheme, oxi-ssl decrypts the oracle's, and both refuse a wrong passphrase: 325 comparisons per oracle (`keys_oracle.rs`).
+
+What the oracles write and oxi-ssl refuses with `UnsupportedEncryption`, `[both]`, all read back by both oracles (`encrypted-keys/refused/`): scrypt (`-scrypt`), DES-EDE3-CBC (`-v2 des3`), the PKCS#12 scheme `pbeWithSHA1And3-KeyTripleDES-CBC` (`-v1 PBE-SHA1-3DES`), AES-128-OFB, Camellia-256-CBC, and HMAC-MD5. What the oracles do not write: the PBES1 schemes `-v1 PBE-MD5-DES`, `PBE-SHA1-DES` and `PBE-SHA1-RC2-64` fail without the legacy provider (`inner_evp_generic_fetch:unsupported`, for DES-CBC or RC2-64-CBC in 4.1.1 and for PBKDF1 in 3.5.10), AEAD ciphers give "AEAD ciphers not supported", `aes-128-ctr` and `chacha20` "cipher has no object identifier", and 4.1.1 knows no `rc2-cbc`, `bf-cbc` or `des-cbc` ("Unknown option or cipher") while 3.5.10 knows them and cannot fetch them `[both]`. A hand-built PBES1 key is refused by both (below).
+
+The edge cases encrypt the Ed25519 key of the containers, `[both, live]`:
+
+| Input | OpenSSL | oxi-ssl |
+|---|---|---|
+| PBES2 as OpenSSL writes it, the empty passphrase, or an empty salt | read | read |
+| a wrong passphrase | refused | refused (`DecryptionFailed`) |
+| keyLength 32 written out under AES-256 | read | read |
+| keyLength 16 under AES-256 | refused | refused (`InvalidParameters`) |
+| HMAC-SHA-1 left out, or written out with NULL | read | read; written back left out |
+| the PRF without its NULL | read | read |
+| the PRF with an OCTET STRING as parameters | read | refused (`InvalidParameters`): RFC 8018 appendix B.1 gives the PRFs NULL parameters |
+| an unknown PRF, a salt from `otherSource`, an unknown key derivation function, or PBES1 `pbeWithMD5AndDES-CBC` | refused | refused (`UnsupportedEncryption`) |
+| iteration count 0, an IV of 15 bytes, or PBES2 without parameters | refused | refused (`InvalidParameters`) |
+| a ciphertext one byte short, or empty | refused | refused (`DecryptionFailed`) |
+| a ciphertext that decrypts to an empty SEQUENCE | refused | refused (`DecryptionFailed`) |
+| a ciphertext that decrypts to a PrivateKeyInfo with two zero bytes after it | read | refused (`DecryptionFailed`): on purpose, below |
+| two zero bytes after the EncryptedPrivateKeyInfo | read | refused (`Der(TrailingData)`) |
+| BER: the EncryptedPrivateKeyInfo with an indefinite length, encryptedData in two segments, or the PrivateKeyInfo inside with an indefinite length | read | read; written back as DER |
+
+An iteration count above 2^32 − 1 is refused (`InvalidParameters`); no oracle was asked, since a reader that takes one runs for hours. A key file's iteration count sets how long reading it takes, in oxi-ssl as in OpenSSL; neither caps it.
+
+## SEC1 EC keys
+
+The traditional form of an EC key is a bare ECPrivateKey (RFC 5915, SEC 1 v2 appendix C.4) under `EC PRIVATE KEY`. `pkey -traditional`, `ec`, and 3.5.10's `genpkey -outform DER` write it with version 1, the scalar at the order's length, `[0]` naming the curve and `[1]` the public key `[both]`; `ec -no_public` leaves out `[1]`, and `ec -conv_form compressed` compresses it. oxi-ssl reads SEC1 DER and PEM (`PrivateKey::from_sec1_der`, `from_sec1_pem`) with the checks of an ECPrivateKey in PKCS#8, needing `[0]` since nothing else names the curve, and writes it as both versions do (`to_sec1_der`, `to_sec1_pem`), keeping a missing `[1]` missing and the point form it read. Every SEC1 fixture reads and writes back byte for byte as the key of its PKCS#8 file, 3.5.10's `genpkey -outform DER` keys included, and the explicit-parameter key is refused (`ExplicitParameters`). Each oracle checks oxi-ssl's SEC1 keys with `pkey -check`, reads their public key, and writes the same SEC1 PEM and DER from them (`keys_oracle.rs`), with two exceptions recorded there: `ec` puts `[1]` back into a key read without one, where `pkey -traditional` and oxi-ssl leave it out `[both]`, and 3.5.10's `pkey -traditional` writes a compressed point uncompressed.
+
+| Input | OpenSSL | oxi-ssl |
+|---|---|---|
+| SEC1 as OpenSSL writes it, or without `[1]` | read `[both, live]` | read |
+| without `[0]`, or with NULL in `[0]` | refused `[both, live]` | refused (`InvalidParameters`) |
+| on secp256k1 | read `[both, live]` | refused (`UnsupportedCurve`) |
+| version 0 | read `[both, live]` | refused (`UnsupportedVersion`) |
+| `[1]` holding another key's point | read `[both, live]` | refused (`KeyMismatch`) |
+| d = 0 | read `[both, live]` | refused (`InvalidPrivateKey`) |
+| two zero bytes after it | read `[both, live]` | refused (`Der(TrailingData)`) |
+| BER: an indefinite length | read `[both, live]` | read; written back as DER |
+
+## RSA keys
+
+`genpkey -algorithm RSA` writes PKCS#8 with `rsaEncryption` (1.2.840.113549.1.1.1) and NULL parameters, the privateKey an RSAPrivateKey (RFC 8017, appendix A.1.2) of version 0 with the eight values in their fewest octets, and `pkey -pubout` an SPKI with the same identifier around an RSAPublicKey `[both]`. `pkey -traditional` and `rsa -traditional` write the RSAPrivateKey under `RSA PRIVATE KEY`, and `rsa -RSAPublicKey_out` the RSAPublicKey under `RSA PUBLIC KEY` `[both]`. `openssl list` names the algorithm `RSA`, `rsaEncryption` and `2.5.8.1.1`. oxi-ssl reads and writes all of these (`KeyAlgorithm::Rsa`, `PrivateKey::Rsa`, `PublicKey::Rsa`, `from_pkcs1_der`, `from_pkcs1_pem`, `to_pkcs1_der`, `to_pkcs1_pem`), and importing a private key runs the RSA module's checks (`RsaPrivateKey::from_components`, those of `openssl rsa -check` short of primality, and d below n). Every fixture of 2048, 3072 and 4096 bits reads and writes back byte for byte, and all forms of one key give the same key (`keys_rsa.rs`). Each oracle checks oxi-ssl's keys with `pkey -check`, reads their PKCS#1 forms, and writes the same PKCS#8, PKCS#1 and RSAPublicKey bytes from them (`keys_oracle.rs`).
+
+Three-prime keys (`-pkeyopt rsa_keygen_primes:3`, RSAPrivateKey version 1 with otherPrimeInfos): both versions make them, read them, and pass them with `pkey -check` `[both]`; oxi-ssl refuses them, in PKCS#8 and PKCS#1, with `Error::Rsa(rsa::Error::MultiPrime(3))`, since the RSA module has two-prime keys only.
+
+RSA-PSS keys. `genpkey -algorithm RSA-PSS` writes PKCS#8 under `id-RSASSA-PSS` (1.2.840.113549.1.1.10) with the same RSAPrivateKey, and the SPKI carries the same identifier `[both]`. With no `rsa_pss_keygen_*` option the identifier has no parameters; with any, it carries RSASSA-PSS-params (RFC 4055, section 3.1) in DER, the fields equal to their DEFAULT left out, so `rsa_pss_keygen_md:sha1` or `rsa_pss_keygen_saltlen:20` give an empty SEQUENCE and `rsa_pss_keygen_md:sha384` alone gives only `[0]`, and each hash identifier has NULL parameters `[both]`. oxi-ssl keeps the parameters as `Option<RsaPssParameters>` (absent and an empty SEQUENCE differ) and writes them back the same; every RSA-PSS fixture writes back byte for byte (`keys_rsa.rs`). RSA-PSS has no traditional form: `pkey -traditional` refuses it ("unsupported public key type"), and `rsa -traditional` and `rsa -RSAPublicKey_out` write its RSAPrivateKey and RSAPublicKey under `RSA-PSS PRIVATE KEY` and `RSA-PSS PUBLIC KEY`, labels neither version reads back `[both]`; oxi-ssl writes neither (`NoOutputFormat`).
+
+The edge cases use the RSA-2048 fixture of 4.1.1, `[both, live]` unless marked:
+
+| Input | OpenSSL | oxi-ssl |
+|---|---|---|
+| PKCS#1, or PKCS#8 or SPKI under `rsaEncryption`, as OpenSSL writes them | read | read |
+| PKCS#1 version 1 without otherPrimeInfos | refused | refused (`UnsupportedVersion`) |
+| PKCS#1 version 0 with otherPrimeInfos | read | refused (`UnsupportedVersion`) |
+| n not p q, d e not 1, dP not d mod (p − 1), qInv not the inverse of q, or e = 1 | read | refused (`Rsa(InvalidPrivateKey(_))` with the problem) |
+| e = −1 | `[3.5.10: read]`, refused by 4.1.1 | refused (`InvalidPrivateKey`) |
+| two zero bytes after an RSAPrivateKey | read | refused (`Der(TrailingData)`) |
+| RSAPublicKey with an even modulus | read | refused (`Rsa(InvalidModulus)`) |
+| RSAPublicKey with a negative modulus | `[3.5.10: read]`, refused by 4.1.1 | refused (`InvalidPublicKey`) |
+| BER: an RSAPrivateKey or RSAPublicKey with an indefinite length | read | read; written back as DER |
+| `rsaEncryption` without parameters, in PKCS#8 or SPKI, or with an empty SEQUENCE as parameters | read | refused (`InvalidParameters`) |
+| an SPKI with bytes after the RSAPublicKey | read | refused (`Der(TrailingData)`) |
+| an SPKI whose BIT STRING has one unused bit | read | refused (`InvalidPublicKey`) |
+| RSA-PSS without parameters, with the defaults, with the three parameters, with saltLength 20 or trailerField 1 written out, with SHA-256 lacking its NULL, with SHA3-256, or with a salt longer than the key allows (1,000 bytes for 2,048 bits) | read | read |
+| RSA-PSS with trailerField 2 | read | refused (`InvalidParameters`) |
+| RSA-PSS with SHAKE128 as the hash | read | refused (`InvalidParameters`) |
+| RSA-PSS with a mask generation function other than MGF1 | refused | refused (`InvalidParameters`) |
+| RSA-PSS with NULL parameters | refused | refused (`Der(UnexpectedTag)`) |
+
+## Left out
+
+- Traditional encrypted PEM: `pkey -traditional -aes256 -passout` writes the SEC1 or PKCS#1 key encrypted under `Proc-Type: 4,ENCRYPTED` and `DEK-Info: AES-256-CBC,<IV>` headers, and both versions read it `[both]`. Its key comes from the passphrase through MD5 (EVP_BytesToKey), a tier 3 digest, so oxi-ssl does not read it: the PEM layer refuses headers (`Error::Pem(Headers)`).
+- DSA and DH keys, tier 3: both versions write and read DSA keys (`dsaEncryption` in PKCS#8, `DSA PRIVATE KEY` with `-traditional`) and DH keys (`genpkey -algorithm DH -pkeyopt group:ffdhe2048`, `dhKeyAgreement`) `[both]`; oxi-ssl refuses them (`UnknownAlgorithm`).
+
 ## BER key files
 
 RFC 5958 section 2 settles the encoding of OneAsymmetricKey, which is PrivateKeyInfo when its version is 0: "generators SHOULD use DER [X.690] and receivers MUST support BER [X.690], which also includes DER [X.690]." Both oracles read BER key files, and oxi-ssl does too: `PrivateKey::from_der_with`, and so `from_pem_with` and the std-only `from_der` and `from_pem`, first rewrite the input as DER with `oxi_ssl_asn1::ber_to_der`, then read that DER as before. It names `[1]` as an IMPLICIT BIT STRING, so a constructed `[1]` is a BIT STRING in segments; `[0]` needs no hint, since a SET OF is constructed in BER as in DER, and its attributes stay in the order read. `PublicKey::from_der` and `from_pem` do the same for a SubjectPublicKeyInfo file: no RFC asks for it there, but both oracles read BER SPKI, and the value is the same. A key read from BER writes back as DER: the PrivateKeyInfo or SPKI of the same key, which is what both oracles write for each file below (`ber_files_write_back_as_der`). Signed data, a certificate's TBS bytes or a CRL, never goes through `ber_to_der`: its signature covers the encoding.
@@ -165,19 +244,43 @@ Both oracles read every input below, and oxi-ssl refuses it because the standard
 | an X25519 SPKI whose BIT STRING has one unused bit | read | refused (`InvalidPublicKey`) | RFC 8410 section 4: these algorithms "always encode the public key as an exact multiple of 8 bits." |
 | an Ed25519 SPKI whose y has no x on the curve | read | refused (`InvalidPublicKey`) | RFC 8032 section 5.1.3: decoding fails when x² has no square root. |
 | an SLH-DSA key whose PK.root does not match its seeds | read; signs | refused (`KeyMismatch`) | FIPS 205 section 9.1: PK.root is the root of the top XMSS tree, computed from SK.seed and PK.seed. |
+| a PBKDF2 PRF with parameters other than NULL | read | refused (`InvalidParameters`) | RFC 8018 appendix B.1: the parameters of each HMAC PRF "shall have type NULL". |
+| an EncryptedPrivateKeyInfo whose plaintext has bytes after the PrivateKeyInfo, or with two zero bytes after it | read | refused (`DecryptionFailed`, `Der(TrailingData)`) | RFC 5958 section 3: encryptedData is the encryption of one PrivateKeyInfo, and the file one EncryptedPrivateKeyInfo. |
+| a SEC1 key of version 0, with another key's point, or with d = 0 | read | refused (`UnsupportedVersion`, `KeyMismatch`, `InvalidPrivateKey`) | RFC 5915 section 3 and SEC 1 section 3.2.1, as for the ECPrivateKey in PKCS#8. |
+| an RSAPrivateKey of version 0 with otherPrimeInfos | read | refused (`UnsupportedVersion`) | RFC 8017 appendix A.1.2: the version "SHALL be 0" for two primes and otherPrimeInfos "SHALL be omitted if version is 0". |
+| an RSAPrivateKey whose parts do not fit (n ≠ p q, d e ≠ 1, dP, qInv), or e = 1 | read; `pkey -check` says so | refused (`Rsa(_)`) | RFC 8017 sections 3.1 and 3.2: e is in [3, n − 1], and d, dP, dQ and qInv are defined by p, q and e. oxi-ssl runs the RSA module's import checks, which are `openssl rsa -check`'s. |
+| an RSAPublicKey with an even modulus | read | refused (`Rsa(InvalidModulus)`) | RFC 8017 section 3.1: n is a product of odd primes. |
+| `rsaEncryption` without its NULL parameters, or with other parameters | read | refused (`InvalidParameters`) | RFC 3279 section 2.3.1 and RFC 8017 appendix A.1: "the parameters component of that type SHALL be the ASN.1 type NULL". |
+| an RSA SPKI with bytes after the RSAPublicKey, or with an unused bit | read | refused (`Der(TrailingData)`, `InvalidPublicKey`) | RFC 3279 section 2.3.1: the BIT STRING holds the DER encoding of one RSAPublicKey. |
+| RSA-PSS parameters with trailerField 2 | read | refused (`InvalidParameters`) | RFC 4055 section 3.1 and RFC 8017 appendix A.2.3: trailerField "SHALL be 1". |
+| RSA-PSS parameters naming SHAKE128 as the hash | read | refused (`InvalidParameters`) | RFC 4055 section 2.1 and RFC 8017 appendix A.2.3 name SHA-1 and SHA-2; RSASSA-PSS with SHAKE has its own identifiers without parameters (RFC 8702). |
 
 ## Differences between 3.5.10 and 4.1.1
 
-1. `genpkey -outform DER` and `pkey -outform DER` for EC: 3.5.10 writes a bare SEC1 ECPrivateKey (RFC 5915, the "traditional" form) with `[0]` naming the curve and `[1]` the public key, not PKCS#8; 4.1.1 writes PKCS#8. 4.1.1 reads the 3.5.10 file and writes it as PKCS#8 whose ECPrivateKey has no `[0]`. For every other algorithm both versions write PKCS#8 DER. The `keys/P-*/priv.der` and `keys/P-256/priv-explicit.der` fixtures of 3.5.10 are such SEC1 files; oxi-ssl's PKCS#8 reader refuses them (`Error::Der`), and `keys_classical.rs` checks that they are SEC1.
+1. `genpkey -outform DER` and `pkey -outform DER` for EC: 3.5.10 writes a bare SEC1 ECPrivateKey (RFC 5915, the "traditional" form) with `[0]` naming the curve and `[1]` the public key, not PKCS#8; 4.1.1 writes PKCS#8. 4.1.1 reads the 3.5.10 file and writes it as PKCS#8 whose ECPrivateKey has no `[0]`. For every other algorithm both versions write PKCS#8 DER. The `keys/P-*/priv.der` and `keys/P-256/priv-explicit.der` fixtures of 3.5.10 are such SEC1 files; oxi-ssl's PKCS#8 reader refuses them (`Error::Der`), and `keys_classical.rs` checks that they are SEC1, which `from_sec1_der` reads (`keys_oracle.rs`, `sec1_key_files_round_trip_byte_for_byte`).
 2. PEM output is the same in both for every key here: PKCS#8, and for EC no `[0]`. `pkey -traditional` writes the SEC1 form under `-----BEGIN EC PRIVATE KEY-----` in both.
 3. `retain_seed=no` keeps the seed in the key in 4.1.1 and only leaves it out of the PKCS#8 output; 3.5.10 drops it when the key loads. The bytes written are the same (`pqc-oracle.md`). oxi-ssl follows 4.1.1: `EncodeOptions::retain_seed` decides only what is written.
 4. `-encopt output_formats:` exists only in 4.1.1, where it overrides `retain_seed=no`; with oxi-ssl a caller sets `output_formats` and leaves `retain_seed` true.
 5. Failure wording: "Could not find or decode private key" (4.1.1) against "Could not find private key" (3.5.10), with different error stacks (`pqc-oracle.md`, "Error behavior").
+6. RSA keys in DER: 3.5.10's `genpkey -outform DER` and `pkey -outform DER` write the PKCS#1 RSAPrivateKey, as they write EC keys in SEC1; 4.1.1 writes PKCS#8. RSA-PSS keys are PKCS#8 in both. The `keys/RSA-*/priv.der` fixtures of 3.5.10 are PKCS#1; oxi-ssl's PKCS#8 reader refuses them and its PKCS#1 reader reads them (`keys_rsa.rs`).
+7. `pkey -traditional` of an EC key with a compressed point: 3.5.10 writes the SEC1 point uncompressed, 4.1.1 keeps it compressed, as oxi-ssl does. `pkey -traditional -outform DER` in 3.5.10 warns "The -traditional is ignored since there is no PEM output" and writes its usual DER.
+8. An RSAPrivateKey with e = −1 and an RSAPublicKey with a negative modulus: 3.5.10 reads them, 4.1.1 refuses them, as oxi-ssl does.
 
 Every key byte both versions write is otherwise the same: the same seed gives the same post-quantum files, and the classical keys have the same structure.
 
+## Speed
+
+Measured on an AMD Ryzen 7 6800H (16 threads, with SHA-NI), the test pinned to one core with `taskset -c 3`, under a load average of 31 to 37 from other work on the machine, so each figure may be off by half; the median of five one-second runs (`keys_encrypted.rs`, `keys_rsa.rs`, `--ignored`, release). The oracle's figure is `openssl storeutl -noout` on a file of 200 copies of the key, less one copy, per key, which leaves out its start-up.
+
+| Read, per key | oxi-ssl | 4.1.1 | 3.5.10 |
+|---|---|---|---|
+| ML-DSA-65, PEM, AES-256-CBC, 2,048 PBKDF2-HMAC-SHA-256 iterations | 3,681 µs | 948 µs | 1,142 µs |
+| the same key unencrypted | 919 µs | 434 µs | 393 µs |
+| RSA-2048, PKCS#8 PEM | 1,601 µs, of which the RSA module's import checks 1,057 µs | 370 µs | 595 µs |
+
+The passphrase costs oxi-ssl about 2.7 ms and OpenSSL about 0.5 to 0.75 ms: 4,096 SHA-256 compressions, which OpenSSL runs with the SHA-NI instructions (`openssl speed -bytes 64 sha256`: 298 MB/s on the same core) and `oxi-ssl-hash` runs in portable code, since the instructions need `unsafe` (inferred from the ratio; a measured gap with that cause). The RSA gap is the import checks: oxi-ssl derives and compares d e mod lcm(p − 1, q − 1), dP, dQ and qInv and builds three Montgomery contexts on every load, as `openssl rsa -check` does, where `openssl pkey` loads without them.
+
 ## Not covered
 
-- Reading SEC1 ECPrivateKey files (DER, and PEM labelled `EC PRIVATE KEY`), which both versions read. The CLI needs them to read 3.5.10's DER output.
-- Encrypted PKCS#8 (PBES2) and RSA keys, part 2 of this work.
 - Whether 3.5.10 agrees with 4.1.1 on the rows marked `[4.1.1]`.
+- RSA keys above 4,096 bits and RSA-PSS keys of other sizes, beyond what the RSA module's own tests cover.

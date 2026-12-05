@@ -128,6 +128,11 @@ pub enum KeyAlgorithm {
     MlDsa(ml_dsa::ParameterSet),
     /// SLH-DSA signatures (FIPS 205, RFC 9909).
     SlhDsa(slh_dsa::ParameterSet),
+    /// RSA keys under `rsaEncryption` (RFC 8017, RFC 3279).
+    Rsa,
+    /// RSA keys restricted to RSASSA-PSS signatures, `id-RSASSA-PSS`
+    /// (RFC 4055, section 3.1).
+    RsaPss,
 }
 
 /// The algorithms with no parameter set, in registry order.
@@ -138,6 +143,12 @@ const CLASSICAL: [KeyAlgorithm; 5] = [
     KeyAlgorithm::Ed448,
     KeyAlgorithm::Ec,
 ];
+
+/// RSA and RSA-PSS. They are registry rows, so names and identifiers find
+/// them, but [`KeyAlgorithm::all`] leaves them out until every command of
+/// the CLI has a row for them: its key table checks that it lists every
+/// algorithm `all` gives.
+const RSA_FAMILY: [KeyAlgorithm; 2] = [KeyAlgorithm::Rsa, KeyAlgorithm::RsaPss];
 
 /// The object identifier of each ML-KEM set, in the order of
 /// [`ml_kem::ParameterSet::ALL`] (RFC 9935, section 3). The array length
@@ -203,8 +214,10 @@ struct Row {
 }
 
 impl KeyAlgorithm {
-    /// Every key algorithm: the five with no parameter set, then every set
-    /// of ML-KEM, ML-DSA, and SLH-DSA in the order their modules list them.
+    /// Every key algorithm but RSA and RSA-PSS: the five with no parameter
+    /// set, then every set of ML-KEM, ML-DSA, and SLH-DSA in the order their
+    /// modules list them. [`KeyAlgorithm::from_name`] and
+    /// [`KeyAlgorithm::from_oid`] find RSA and RSA-PSS as well.
     pub fn all() -> impl Iterator<Item = Self> + Clone {
         CLASSICAL
             .into_iter()
@@ -243,6 +256,16 @@ impl KeyAlgorithm {
                 "EC",
                 &["id-ecPublicKey"],
                 const { ObjectIdentifier::from_dotted("1.2.840.10045.2.1") },
+            ),
+            Self::Rsa => (
+                "RSA",
+                &["rsaEncryption", "2.5.8.1.1"],
+                const { ObjectIdentifier::from_dotted("1.2.840.113549.1.1.1") },
+            ),
+            Self::RsaPss => (
+                "RSA-PSS",
+                &["RSASSA-PSS", "rsassaPss"],
+                const { ObjectIdentifier::from_dotted("1.2.840.113549.1.1.10") },
             ),
             Self::MlKem(set) => (
                 set.name(),
@@ -299,7 +322,7 @@ impl KeyAlgorithm {
             return Some(Self::SlhDsa(set));
         }
         let oid = name.parse::<ObjectIdentifier>().ok();
-        CLASSICAL.into_iter().find(|algorithm| {
+        CLASSICAL.into_iter().chain(RSA_FAMILY).find(|algorithm| {
             let row = algorithm.row();
             oid == Some(row.oid)
                 || core::iter::once(row.name)
@@ -310,7 +333,12 @@ impl KeyAlgorithm {
 
     /// Looks up an algorithm by the object identifier of its keys.
     pub fn from_oid(oid: &ObjectIdentifier) -> Option<Self> {
-        Self::all().find(|algorithm| algorithm.oid() == *oid)
+        Self::registered().find(|algorithm| algorithm.oid() == *oid)
+    }
+
+    /// Every registry row: [`KeyAlgorithm::all`], then RSA and RSA-PSS.
+    fn registered() -> impl Iterator<Item = Self> {
+        Self::all().chain(RSA_FAMILY)
     }
 }
 
@@ -331,19 +359,26 @@ mod tests {
 
     #[test]
     fn names_and_identifiers_are_unique() {
-        let names: BTreeSet<_> = KeyAlgorithm::all()
+        let names: BTreeSet<_> = KeyAlgorithm::registered()
             .map(|a| a.name().to_ascii_lowercase())
             .collect();
-        let oids: BTreeSet<_> = KeyAlgorithm::all().map(|a| a.oid().to_string()).collect();
+        let oids: BTreeSet<_> = KeyAlgorithm::registered()
+            .map(|a| a.oid().to_string())
+            .collect();
         assert_eq!(
-            (KeyAlgorithm::all().count(), names.len(), oids.len()),
-            (23, 23, 23)
+            (
+                KeyAlgorithm::all().count(),
+                KeyAlgorithm::registered().count(),
+                names.len(),
+                oids.len()
+            ),
+            (23, 25, 25, 25)
         );
     }
 
     #[test]
     fn every_algorithm_is_found_by_its_name_and_identifier() {
-        for algorithm in KeyAlgorithm::all() {
+        for algorithm in KeyAlgorithm::registered() {
             assert_eq!(KeyAlgorithm::from_name(algorithm.name()), Some(algorithm));
             assert_eq!(KeyAlgorithm::from_oid(&algorithm.oid()), Some(algorithm));
             let dotted = algorithm.oid().to_string();
@@ -396,6 +431,11 @@ mod tests {
                 "id-slh-dsa-shake-256f",
                 KeyAlgorithm::SlhDsa(slh_dsa::ParameterSet::Shake256f),
             ),
+            ("rsaEncryption", KeyAlgorithm::Rsa),
+            ("2.5.8.1.1", KeyAlgorithm::Rsa),
+            ("1.2.840.113549.1.1.1", KeyAlgorithm::Rsa),
+            ("rsassa-pss", KeyAlgorithm::RsaPss),
+            ("rsassaPss", KeyAlgorithm::RsaPss),
         ];
         for (name, algorithm) in cases {
             assert_eq!(KeyAlgorithm::from_name(name), Some(algorithm), "{name}");

@@ -36,14 +36,24 @@ impl<'a> SubjectPublicKeyInfo<'a> {
     ///
     /// [`Error::Der`] when the next element is not that structure.
     pub fn decode(reader: &mut Reader<'a>) -> Result<Self, Error> {
+        Self::decode_fields(reader).map(|(spki, _)| spki)
+    }
+
+    /// Reads a SubjectPublicKeyInfo, and returns with it a reader at the
+    /// depth of its fields, whose nesting the key inside continues.
+    pub(crate) fn decode_fields(reader: &mut Reader<'a>) -> Result<(Self, Reader<'a>), Error> {
         let mut fields = reader.read_sequence()?;
         let algorithm = AlgorithmIdentifier::decode(&mut fields)?;
         let subject_public_key = fields.read()?;
+        let depth = fields.clone();
         fields.finish()?;
-        Ok(Self {
-            algorithm,
-            subject_public_key,
-        })
+        Ok((
+            Self {
+                algorithm,
+                subject_public_key,
+            },
+            depth,
+        ))
     }
 
     /// Writes the SubjectPublicKeyInfo.

@@ -1,0 +1,373 @@
+//! RSA keys in key files: RSAPublicKey and RSAPrivateKey (RFC 8017,
+//! appendix A.1), and the RSASSA-PSS-params an RSA-PSS key may carry
+//! (RFC 4055, section 3.1; RFC 8017, appendix A.2.3).
+
+use oxi_ssl_asn1::{Integer, Null, ObjectIdentifier, Reader, Tag, Writer};
+use oxi_ssl_hash::Algorithm;
+use oxi_ssl_pkey::rsa::{self, RsaPrivateKey, RsaPublicKey};
+
+use crate::{AlgorithmIdentifier, Error};
+
+/// The parameters of an RSA-PSS key, RSASSA-PSS-params: the hash of the
+/// message, the hash inside MGF1, and the shortest salt a signature may
+/// use. The trailer field is always 1.
+///
+/// An RSA-PSS key's identifier either leaves the parameters out, so the key
+/// signs with any hash and salt, or carries them, and then they restrict
+/// its signatures (RFC 4055, section 3.1). `Option<RsaPssParameters>` tells
+/// the two apart; the default value is RFC 4055's defaults, SHA-1 for both
+/// hashes and a 20-byte salt, which is written as an empty SEQUENCE, as
+/// `genpkey -pkeyopt rsa_pss_keygen_md:sha1` writes it.
+///
+/// ```
+/// use oxi_ssl_hash::Algorithm;
+/// use oxi_ssl_pkcs::RsaPssParameters;
+///
+/// let parameters = RsaPssParameters::new(Algorithm::Sha256, Algorithm::Sha256, 32)?;
+/// assert_eq!(parameters.digest(), Algorithm::Sha256);
+/// assert!(RsaPssParameters::new(Algorithm::Shake128, Algorithm::Sha256, 32).is_err());
+/// # Ok::<(), oxi_ssl_pkcs::Error>(())
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct RsaPssParameters {
+    digest: Algorithm,
+    mgf1_digest: Algorithm,
+    salt_length: u64,
+}
+
+impl Default for RsaPssParameters {
+    fn default() -> Self {
+        Self {
+            digest: Algorithm::Sha1,
+            mgf1_digest: Algorithm::Sha1,
+            salt_length: DEFAULT_SALT_LENGTH,
+        }
+    }
+}
+
+const DEFAULT_SALT_LENGTH: u64 = 20;
+
+/// `id-mgf1` (RFC 8017, appendix B.2.1).
+const ID_MGF1: ObjectIdentifier = ObjectIdentifier::from_dotted("1.2.840.113549.1.1.8");
+
+/// The hash identifiers RSASSA-PSS-params name (RFC 4055 section 2.1,
+/// RFC 8017 appendix B.1, NIST CSOR).
+const DIGESTS: [(Algorithm, ObjectIdentifier); 11] = [
+    (
+        Algorithm::Sha1,
+        ObjectIdentifier::from_dotted("1.3.14.3.2.26"),
+    ),
+    (
+        Algorithm::Sha224,
+        ObjectIdentifier::from_dotted("2.16.840.1.101.3.4.2.4"),
+    ),
+    (
+        Algorithm::Sha256,
+        ObjectIdentifier::from_dotted("2.16.840.1.101.3.4.2.1"),
+    ),
+    (
+        Algorithm::Sha384,
+        ObjectIdentifier::from_dotted("2.16.840.1.101.3.4.2.2"),
+    ),
+    (
+        Algorithm::Sha512,
+        ObjectIdentifier::from_dotted("2.16.840.1.101.3.4.2.3"),
+    ),
+    (
+        Algorithm::Sha512_224,
+        ObjectIdentifier::from_dotted("2.16.840.1.101.3.4.2.5"),
+    ),
+    (
+        Algorithm::Sha512_256,
+        ObjectIdentifier::from_dotted("2.16.840.1.101.3.4.2.6"),
+    ),
+    (
+        Algorithm::Sha3_224,
+        ObjectIdentifier::from_dotted("2.16.840.1.101.3.4.2.7"),
+    ),
+    (
+        Algorithm::Sha3_256,
+        ObjectIdentifier::from_dotted("2.16.840.1.101.3.4.2.8"),
+    ),
+    (
+        Algorithm::Sha3_384,
+        ObjectIdentifier::from_dotted("2.16.840.1.101.3.4.2.9"),
+    ),
+    (
+        Algorithm::Sha3_512,
+        ObjectIdentifier::from_dotted("2.16.840.1.101.3.4.2.10"),
+    ),
+];
+
+fn digest_oid(digest: Algorithm) -> Option<&'static ObjectIdentifier> {
+    DIGESTS
+        .iter()
+        .find(|(known, _)| *known == digest)
+        .map(|(_, oid)| oid)
+}
+
+impl RsaPssParameters {
+    /// Parameters with `digest` for the message, `mgf1_digest` inside MGF1,
+    /// and a salt of at least `salt_length` bytes.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::InvalidParameters`] when either hash has no identifier for
+    /// RSASSA-PSS: SHAKE128 and SHAKE256.
+    pub fn new(digest: Algorithm, mgf1_digest: Algorithm, salt_length: u64) -> Result<Self, Error> {
+        if digest_oid(digest).is_none() || digest_oid(mgf1_digest).is_none() {
+            return Err(Error::InvalidParameters);
+        }
+        Ok(Self {
+            digest,
+            mgf1_digest,
+            salt_length,
+        })
+    }
+
+    /// The hash of the message.
+    pub fn digest(&self) -> Algorithm {
+        self.digest
+    }
+
+    /// The hash MGF1 runs.
+    pub fn mgf1_digest(&self) -> Algorithm {
+        self.mgf1_digest
+    }
+
+    /// The shortest salt a signature may use, in bytes.
+    pub fn salt_length(&self) -> u64 {
+        self.salt_length
+    }
+
+    /// Reads the DER of the parameters element, which `depth` holds as an
+    /// AlgorithmIdentifier's parameters:
+    ///
+    /// ```text
+    /// RSASSA-PSS-params ::= SEQUENCE {
+    ///   hashAlgorithm      [0] HashAlgorithm      DEFAULT sha1,
+    ///   maskGenAlgorithm   [1] MaskGenAlgorithm   DEFAULT mgf1SHA1,
+    ///   saltLength         [2] INTEGER            DEFAULT 20,
+    ///   trailerField       [3] TrailerField       DEFAULT trailerFieldBC
+    /// }
+    /// ```
+    ///
+    /// A field written out with its default value is read, as BER allows,
+    /// and left out when written. A hash identifier may carry NULL
+    /// parameters or none (RFC 4055, section 2.1).
+    pub(crate) fn decode(der: &[u8], depth: &Reader<'_>) -> Result<Self, Error> {
+        let mut outer = depth.encapsulated(der)?;
+        let mut fields = outer.read_sequence()?;
+        outer.finish()?;
+        let digest = match fields.read_optional_explicit(0)? {
+            Some(mut field) => {
+                let digest = decode_digest(&mut field)?;
+                field.finish()?;
+                digest
+            }
+            None => Algorithm::Sha1,
+        };
+        let mgf1_digest = match fields.read_optional_explicit(1)? {
+            Some(mut field) => {
+                let mgf = AlgorithmIdentifier::decode(&mut field)?;
+                field.finish()?;
+                if *mgf.oid() != ID_MGF1 {
+                    return Err(Error::InvalidParameters);
+                }
+                let parameters = mgf.parameters().ok_or(Error::InvalidParameters)?;
+                let mut inner = fields.encapsulated(parameters)?;
+                let digest = decode_digest(&mut inner)?;
+                inner.finish()?;
+                digest
+            }
+            None => Algorithm::Sha1,
+        };
+        let salt_length = match fields.read_optional_explicit(2)? {
+            Some(mut field) => {
+                let salt = field.read::<u64>()?;
+                field.finish()?;
+                salt
+            }
+            None => DEFAULT_SALT_LENGTH,
+        };
+        if let Some(mut field) = fields.read_optional_explicit(3)? {
+            let trailer = field.read::<u64>()?;
+            field.finish()?;
+            if trailer != 1 {
+                return Err(Error::InvalidParameters);
+            }
+        }
+        fields.finish()?;
+        Ok(Self {
+            digest,
+            mgf1_digest,
+            salt_length,
+        })
+    }
+
+    /// Writes the parameters element in DER: each field that differs from
+    /// its default, hashes with NULL parameters, as OpenSSL writes them.
+    pub(crate) fn encode(&self, writer: &mut Writer) {
+        writer.sequence(|w| {
+            if self.digest != Algorithm::Sha1 {
+                w.explicit(0, |w| encode_digest(w, self.digest));
+            }
+            if self.mgf1_digest != Algorithm::Sha1 {
+                w.explicit(1, |w| {
+                    w.sequence(|w| {
+                        w.write(&ID_MGF1);
+                        encode_digest(w, self.mgf1_digest);
+                    });
+                });
+            }
+            if self.salt_length != DEFAULT_SALT_LENGTH {
+                w.explicit(2, |w| w.write(&self.salt_length));
+            }
+        });
+    }
+}
+
+fn decode_digest(reader: &mut Reader<'_>) -> Result<Algorithm, Error> {
+    let identifier = AlgorithmIdentifier::decode(reader)?;
+    if !matches!(identifier.parameters(), None | Some([0x05, 0x00])) {
+        return Err(Error::InvalidParameters);
+    }
+    DIGESTS
+        .iter()
+        .find(|(_, oid)| oid == identifier.oid())
+        .map(|(digest, _)| *digest)
+        .ok_or(Error::InvalidParameters)
+}
+
+fn encode_digest(writer: &mut Writer, digest: Algorithm) {
+    if let Some(oid) = digest_oid(digest) {
+        writer.sequence(|w| {
+            w.write(oid);
+            w.write(&Null);
+        });
+    }
+}
+
+/// The magnitude of a non-negative INTEGER, or `error` for a negative one.
+fn non_negative<'a>(integer: Integer<'a>, error: Error) -> Result<&'a [u8], Error> {
+    if integer.is_negative() {
+        return Err(error);
+    }
+    Ok(integer.as_bytes())
+}
+
+/// Reads `RSAPublicKey ::= SEQUENCE { modulus INTEGER, publicExponent
+/// INTEGER }`.
+pub(crate) fn decode_public_key(reader: &mut Reader<'_>) -> Result<RsaPublicKey, Error> {
+    let mut fields = reader.read_sequence()?;
+    let n = non_negative(fields.read::<Integer>()?, Error::InvalidPublicKey)?;
+    let e = non_negative(fields.read::<Integer>()?, Error::InvalidPublicKey)?;
+    fields.finish()?;
+    RsaPublicKey::new(n, e).map_err(Error::Rsa)
+}
+
+/// Writes the RSAPublicKey.
+pub(crate) fn encode_public_key(writer: &mut Writer, key: &RsaPublicKey) {
+    writer.sequence(|w| encode_public_fields(w, key));
+}
+
+/// Reads an RSAPrivateKey and imports it with the RSA module's checks:
+///
+/// ```text
+/// RSAPrivateKey ::= SEQUENCE {
+///   version           Version,
+///   modulus           INTEGER,  -- n
+///   publicExponent    INTEGER,  -- e
+///   privateExponent   INTEGER,  -- d
+///   prime1            INTEGER,  -- p
+///   prime2            INTEGER,  -- q
+///   exponent1         INTEGER,  -- d mod (p-1)
+///   exponent2         INTEGER,  -- d mod (q-1)
+///   coefficient       INTEGER,  -- (inverse of q) mod p
+///   otherPrimeInfos   OtherPrimeInfos OPTIONAL
+/// }
+/// ```
+///
+/// A key with more primes, version 1 with `otherPrimeInfos`, is refused with
+/// the RSA module's [`rsa::Error::MultiPrime`] and the number of primes.
+pub(crate) fn decode_private_key(reader: &mut Reader<'_>) -> Result<RsaPrivateKey, Error> {
+    let mut fields = reader.read_sequence()?;
+    let version = fields.read::<u64>()?;
+    let mut parts = [&[][..]; 8];
+    for part in &mut parts {
+        *part = non_negative(fields.read::<Integer>()?, Error::InvalidPrivateKey)?;
+    }
+    let other_primes = match fields.read_optional_constructed(Tag::SEQUENCE)? {
+        Some(mut infos) => {
+            let mut count = 0;
+            while !infos.is_empty() {
+                let mut info = infos.read_sequence()?;
+                for _ in 0..3 {
+                    info.read::<Integer>()?;
+                }
+                info.finish()?;
+                count += 1;
+            }
+            Some(count)
+        }
+        None => None,
+    };
+    fields.finish()?;
+    match (version, other_primes) {
+        (0, None) => {}
+        (1, Some(count)) if count > 0 => return Err(Error::Rsa(rsa::Error::MultiPrime(2 + count))),
+        _ => return Err(Error::UnsupportedVersion),
+    }
+    let [n, e, d, p, q, dp, dq, qinv] = parts;
+    RsaPrivateKey::from_components(n, e, d, &[p, q], Some([dp, dq, qinv])).map_err(Error::Rsa)
+}
+
+/// Writes the RSAPrivateKey: version 0 and the eight values, each in its
+/// fewest octets, as OpenSSL writes them.
+pub(crate) fn encode_private_key(writer: &mut Writer, key: &RsaPrivateKey) {
+    writer.sequence(|w| {
+        w.write(&0u64);
+        encode_public_fields(w, key.public_key());
+        w.unsigned_integer(&key.d());
+        w.unsigned_integer(&key.p());
+        w.unsigned_integer(&key.q());
+        w.unsigned_integer(&key.dp());
+        w.unsigned_integer(&key.dq());
+        w.unsigned_integer(&key.qinv());
+    });
+}
+
+fn encode_public_fields(writer: &mut Writer, key: &RsaPublicKey) {
+    writer.unsigned_integer(&key.n());
+    writer.unsigned_integer(&key.e());
+}
+
+#[cfg(test)]
+mod tests {
+    use oxi_ssl_asn1::{Reader, Writer};
+    use oxi_ssl_hash::Algorithm;
+
+    use super::{DIGESTS, RsaPssParameters};
+
+    fn round_trip(parameters: &RsaPssParameters) -> RsaPssParameters {
+        let mut writer = Writer::new();
+        parameters.encode(&mut writer);
+        let der = writer.into_vec();
+        RsaPssParameters::decode(&der, &Reader::new(&[])).expect("reads back")
+    }
+
+    #[test]
+    fn the_defaults_are_an_empty_sequence() {
+        let mut writer = Writer::new();
+        RsaPssParameters::default().encode(&mut writer);
+        assert_eq!(writer.into_vec(), [0x30, 0x00]);
+    }
+
+    #[test]
+    fn every_digest_reads_back() {
+        for (digest, _) in DIGESTS {
+            let parameters = RsaPssParameters::new(digest, Algorithm::Sha256, 7).expect("known");
+            assert_eq!(round_trip(&parameters), parameters);
+        }
+    }
+}
