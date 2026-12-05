@@ -1014,15 +1014,16 @@ impl PublicKey {
         Self::from_pkcs1_der(pem_block(text, RSA_PUBLIC_KEY_LABEL)?.contents())
     }
 
-    /// An RSA or RSA-PSS key as a PKCS#1 RSAPublicKey, as `openssl rsa
-    /// -RSAPublicKey_out` writes it; an RSA-PSS key loses its parameters,
-    /// as it does there.
+    /// An `rsaEncryption` key as a PKCS#1 RSAPublicKey, as `openssl rsa
+    /// -RSAPublicKey_out` writes it.
     ///
     /// # Errors
     ///
-    /// [`Error::NoOutputFormat`] for a key that is not RSA.
+    /// [`Error::NoOutputFormat`] for a key that is not `rsaEncryption`,
+    /// RSA-PSS included: OpenSSL writes an RSA-PSS key's RSAPublicKey under
+    /// `RSA-PSS PUBLIC KEY`, a label no reader takes, and oxi-ssl does not.
     pub fn to_pkcs1_der(&self) -> Result<Vec<u8>, Error> {
-        let (Self::Rsa(key) | Self::RsaPss { key, .. }) = self else {
+        let Self::Rsa(key) = self else {
             return Err(Error::NoOutputFormat);
         };
         let mut writer = Writer::new();
