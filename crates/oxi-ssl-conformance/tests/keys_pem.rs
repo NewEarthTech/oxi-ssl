@@ -9,6 +9,13 @@
 //! built here from committed fixtures, so `pem_files_read_as_recorded`
 //! checks oxi-ssl on every run, and `oracles_read_pem_files_as_recorded`
 //! checks every oracle from `oracles()` on the same bytes.
+//!
+//! `each_reader_takes_only_its_label` holds the readers of the other forms
+//! to their own labels: each skips a block of another label before its own
+//! and refuses text with none, and `PrivateKey::to_encrypted_pem` writes
+//! `ENCRYPTED PRIVATE KEY`. `legacy_encrypted_pem_is_refused` reads the
+//! traditional encrypted keys the oracles wrote, with `Proc-Type` and
+//! `DEK-Info` headers, which the SEC1 and PKCS#1 readers refuse.
 
 #![forbid(unsafe_code)]
 
@@ -17,7 +24,8 @@ use std::path::Path;
 
 use oxi_ssl::asn1::{Error as DerError, Tag};
 use oxi_ssl::pem::{self, Error as PemError};
-use oxi_ssl::pkcs::{Error, PrivateKey, PublicKey};
+use oxi_ssl::pkcs::{EncryptOptions, Error, PrivateKey, PublicKey};
+use oxi_ssl::rand::SystemRng;
 use oxi_ssl_conformance::kat::vectors_dir;
 use oxi_ssl_conformance::oracles;
 
@@ -292,4 +300,120 @@ fn oracles_read_pem_files_as_recorded() {
         eprintln!("{}: {} PEM key files read", oracle.version, cases.len());
     }
     assert!(differences.is_empty(), "{}", differences.join("\n"));
+}
+
+fn fixture(path: &str) -> Vec<u8> {
+    let path = vectors_dir().join(path);
+    fs::read(&path).unwrap_or_else(|err| panic!("{}: {err}", path.display()))
+}
+
+/// What a reader gives for PEM text: the DER of the key it read, written
+/// back as PKCS#8 or SPKI, or its error.
+type Reader = fn(&[u8]) -> Result<Vec<u8>, Error>;
+
+#[test]
+fn each_reader_takes_only_its_label() {
+    let keys = "oracle/4.1.1/keys";
+    let encrypted = "oracle/4.1.1/encrypted-keys";
+    let pass = fixture(&format!("{encrypted}/passphrase.txt"));
+    let private = |key: PrivateKey| key.to_der().to_vec();
+    let from_encrypted: Reader = |text| {
+        let pass = fixture("oracle/4.1.1/encrypted-keys/passphrase.txt");
+        PrivateKey::from_encrypted_pem(text, &pass).map(|key| key.to_der().to_vec())
+    };
+    let from_sec1: Reader = |text| PrivateKey::from_sec1_pem(text).map(|key| key.to_der().to_vec());
+    let from_pkcs1: Reader =
+        |text| PrivateKey::from_pkcs1_pem(text).map(|key| key.to_der().to_vec());
+    let from_public_pkcs1: Reader = |text| PublicKey::from_pkcs1_pem(text).map(|key| key.to_der());
+    // Each reader, a block of another label, and the reader's own block with
+    // the key it holds as PKCS#8 or SPKI DER.
+    let cases: [(&str, Reader, String, String, Vec<u8>); 4] = [
+        (
+            "from_encrypted_pem",
+            from_encrypted,
+            format!("{keys}/X25519/priv.pem"),
+            format!("{encrypted}/ED25519/aes-256-cbc-hmacWithSHA256.pem"),
+            fixture(&format!("{encrypted}/ED25519/plain.der")),
+        ),
+        (
+            "from_sec1_pem",
+            from_sec1,
+            format!("{keys}/SEC1-P-256/priv.pem"),
+            format!("{keys}/SEC1-P-256/priv-sec1.pem"),
+            private(
+                PrivateKey::from_pem(&fixture(&format!("{keys}/SEC1-P-256/priv.pem")))
+                    .expect("reads"),
+            ),
+        ),
+        (
+            "PrivateKey::from_pkcs1_pem",
+            from_pkcs1,
+            format!("{keys}/RSA-2048/priv.pem"),
+            format!("{keys}/RSA-2048/priv-pkcs1.pem"),
+            private(
+                PrivateKey::from_pem(&fixture(&format!("{keys}/RSA-2048/priv.pem")))
+                    .expect("reads"),
+            ),
+        ),
+        (
+            "PublicKey::from_pkcs1_pem",
+            from_public_pkcs1,
+            format!("{keys}/RSA-2048/pub.pem"),
+            format!("{keys}/RSA-2048/pub-pkcs1.pem"),
+            PublicKey::from_pem(&fixture(&format!("{keys}/RSA-2048/pub.pem")))
+                .expect("reads")
+                .to_der(),
+        ),
+    ];
+    for (reader, read, other, own, key) in cases {
+        let other = fixture(&other);
+        let own = fixture(&own);
+        assert_eq!(read(&own), Ok(key.clone()), "{reader}: its own block");
+        assert_eq!(
+            read(&[other.as_slice(), &own].concat()),
+            Ok(key),
+            "{reader}: another block, then its own"
+        );
+        assert_eq!(
+            read(&other),
+            Err(Error::MissingPemBlock),
+            "{reader}: another block alone"
+        );
+    }
+
+    let key = PrivateKey::from_pem(&fixture(&format!("{keys}/ED25519/priv.pem"))).expect("reads");
+    let pem = key
+        .to_encrypted_pem(&pass, &EncryptOptions::default(), &mut SystemRng)
+        .expect("encrypts");
+    assert!(
+        pem.starts_with("-----BEGIN ENCRYPTED PRIVATE KEY-----\n"),
+        "{pem}"
+    );
+    assert!(
+        pem.ends_with("-----END ENCRYPTED PRIVATE KEY-----\n"),
+        "{pem}"
+    );
+    assert_eq!(from_encrypted(pem.as_bytes()), Ok(key.to_der().to_vec()));
+}
+
+#[test]
+fn legacy_encrypted_pem_is_refused() {
+    for version in ["4.1.1", "3.5.10"] {
+        let dir = format!("oracle/{version}/keys/LEGACY-ENCRYPTED");
+        let rsa = fixture(&format!("{dir}/priv-rsa-aes256.pem"));
+        let ec = fixture(&format!("{dir}/priv-ec-aes256.pem"));
+        for (name, read) in [
+            ("rsa -aes256 -traditional", PrivateKey::from_pkcs1_pem(&rsa)),
+            ("ec -aes256", PrivateKey::from_sec1_pem(&ec)),
+        ] {
+            assert_eq!(
+                read.map(drop),
+                Err(Error::Pem(PemError::Headers)),
+                "{version}: {name}"
+            );
+        }
+        // The same keys unencrypted read.
+        assert!(PrivateKey::from_pem(&fixture(&format!("{dir}/priv-rsa.pem"))).is_ok());
+        assert!(PrivateKey::from_pem(&fixture(&format!("{dir}/priv-ec.pem"))).is_ok());
+    }
 }

@@ -9,6 +9,11 @@
 //! schemes oxi-ssl does not read are refused with
 //! `Error::UnsupportedEncryption`.
 //!
+//! A key asking for more PBKDF2 iterations than `DecodeOptions::max_iterations`
+//! is refused before anything is derived, and none is written above
+//! 2^31 - 1. `pbkdf2_at_the_default_limit` times reading a key at the
+//! default limit under every PRF, the measurement the default comes from.
+//!
 //! `encrypted_key_file_speed` times reading the encrypted ML-DSA-65 key and
 //! the same key unencrypted, next to `openssl storeutl` reading 200 copies
 //! of each file in one process; run it with `cargo test --release -p oxi-ssl-conformance --test
@@ -23,7 +28,15 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use oxi_ssl::pkcs::{EncryptedPrivateKeyInfo, Error, Pbes2Cipher, Pbkdf2Prf, PrivateKey};
+use std::num::NonZeroU32;
+
+use oxi_ssl::asn1::{OctetString, Writer};
+use oxi_ssl::pkcs::{
+    DecodeOptions, EncryptedPrivateKeyInfo, Error, Pbes2Cipher, Pbes2Parameters, Pbkdf2Prf,
+    PrivateKey,
+};
+use oxi_ssl::pkey::ed25519::SigningKey;
+use oxi_ssl::rand::SystemRng;
 use oxi_ssl_conformance::kat::vectors_dir;
 use oxi_ssl_conformance::{Oracle, oracles};
 
@@ -164,6 +177,116 @@ fn schemes_oxi_ssl_lacks_are_refused() {
         }
         assert_eq!(fs::read_dir(&dir).expect("refused/").count(), names.len());
         eprintln!("{version}: {} encrypted key files refused", names.len());
+    }
+}
+
+/// PBES2 parameters with a fixed salt and IV, AES-256-CBC, `prf`, and
+/// `iterations`.
+fn parameters(prf: Pbkdf2Prf, iterations: u32) -> Pbes2Parameters {
+    Pbes2Parameters {
+        salt: vec![5; 16],
+        iterations: NonZeroU32::new(iterations).expect("nonzero"),
+        prf,
+        cipher: Pbes2Cipher::Aes256Cbc,
+        iv: [6; 16],
+    }
+}
+
+/// An EncryptedPrivateKeyInfo with `parameters` around four blocks of zeros,
+/// built without deriving the key a real one would take.
+fn without_deriving(parameters: &Pbes2Parameters) -> Vec<u8> {
+    let mut writer = Writer::new();
+    writer.sequence(|w| {
+        parameters.encode(w);
+        w.write(&OctetString::new(&[0; 64]));
+    });
+    writer.into_vec()
+}
+
+/// Reads `der` and its PEM form with `max_iterations`.
+fn read_both(der: &[u8], max_iterations: u32) -> [Result<PrivateKey, Error>; 2] {
+    let mut options = DecodeOptions::default();
+    options.max_iterations = max_iterations;
+    let pem = oxi_ssl::pem::encode("ENCRYPTED PRIVATE KEY", der);
+    [
+        PrivateKey::from_encrypted_der_with(der, b"pass", &options, &mut SystemRng),
+        PrivateKey::from_encrypted_pem_with(pem.as_bytes(), b"pass", &options, &mut SystemRng),
+    ]
+}
+
+#[test]
+fn iteration_counts_above_the_limit_are_refused() {
+    let key = PrivateKey::from(SigningKey::from_seed(&[7; 32]));
+    let der = EncryptedPrivateKeyInfo::encrypt(
+        &key.to_der(),
+        b"pass",
+        &parameters(Pbkdf2Prf::HMAC_SHA256, 2048),
+    )
+    .expect("encrypts");
+    for read in read_both(&der, 2048) {
+        assert_eq!(read.map(|read| read.public_key()), Ok(key.public_key()));
+    }
+    for read in read_both(&der, 2047) {
+        assert_eq!(read.map(drop), Err(Error::TooManyIterations));
+    }
+
+    // The default limit: 500,000 iterations are derived, and a wrong
+    // ciphertext then fails to decrypt; one more is refused at once.
+    let default = DecodeOptions::default().max_iterations;
+    assert_eq!(default, 500_000);
+    let at_limit = without_deriving(&parameters(Pbkdf2Prf::HMAC_SHA256, default));
+    let start = Instant::now();
+    let read = PrivateKey::from_encrypted_der(&at_limit, b"pass").map(drop);
+    eprintln!(
+        "{default} iterations of HMAC-SHA-256 read in {:?}",
+        start.elapsed()
+    );
+    assert_eq!(read, Err(Error::DecryptionFailed));
+    let above = without_deriving(&parameters(Pbkdf2Prf::HMAC_SHA256, default + 1));
+    assert_eq!(
+        PrivateKey::from_encrypted_der(&above, b"pass").map(drop),
+        Err(Error::TooManyIterations)
+    );
+    let info = EncryptedPrivateKeyInfo::from_der(&above).expect("parses");
+    assert_eq!(
+        info.parameters().map(|p| p.iterations.get()),
+        Ok(default + 1)
+    );
+    assert_eq!(info.decrypt(b"pass"), Err(Error::TooManyIterations));
+}
+
+#[test]
+fn no_key_is_written_above_2_to_the_31_iterations() {
+    let parameters = parameters(Pbkdf2Prf::HMAC_SHA256, 1 << 31);
+    let start = Instant::now();
+    assert_eq!(
+        EncryptedPrivateKeyInfo::encrypt(&[0x30, 0x00], b"pass", &parameters),
+        Err(Error::InvalidParameters)
+    );
+    assert!(
+        start.elapsed() < Duration::from_secs(1),
+        "refused before deriving"
+    );
+}
+
+/// Times reading a key file that asks for the default limit's iterations,
+/// under each PRF with AES-256, whose 32-byte key takes two PBKDF2 blocks
+/// for the PRFs of 28 bytes or fewer: the default is about one second under
+/// the slowest.
+#[test]
+#[ignore = "timing loop; run in release with --ignored"]
+fn pbkdf2_at_the_default_limit() {
+    let limit = DecodeOptions::default().max_iterations;
+    for prf in Pbkdf2Prf::all() {
+        let der = without_deriving(&parameters(prf, limit));
+        let mut best = Duration::MAX;
+        for _ in 0..3 {
+            let start = Instant::now();
+            let read = PrivateKey::from_encrypted_der(black_box(&der), b"pass").map(drop);
+            best = best.min(start.elapsed());
+            assert_eq!(read, Err(Error::DecryptionFailed));
+        }
+        println!("{prf}: {limit} iterations read in {best:?}, the best of 3");
     }
 }
 

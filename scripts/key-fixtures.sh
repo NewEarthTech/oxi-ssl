@@ -37,6 +37,10 @@
 #            -aes-256-cbc` writes it for ML-DSA-65, whose key comes from the
 #            seed 00 01 .. 1f so that both files hold it. encrypted-keys/refused/
 #            gets the ED25519 key under schemes oxi-ssl does not read.
+# legacy     keys/LEGACY-ENCRYPTED/ gets a 2048-bit RSA key and a P-256 key
+#            from `genpkey`, and each encrypted in the traditional PEM form,
+#            with `Proc-Type` and `DEK-Info` headers, under the passphrase of
+#            the encrypted group: `rsa -aes256 -traditional` and `ec -aes256`.
 #
 # genpkey takes no seed for these algorithms, and the salt and IV of an
 # encrypted key are random, so every run writes new files. A rerun of a
@@ -44,14 +48,14 @@
 set -euo pipefail
 
 if [ $# -lt 2 ]; then
-  echo "usage: $0 ORACLE OUTDIR [classical|sec1|rsa|encrypted]..." >&2
+  echo "usage: $0 ORACLE OUTDIR [classical|sec1|rsa|encrypted|legacy]..." >&2
   exit 2
 fi
 oracle=$(command -v "$1")
 out=$2
 shift 2
 groups=("$@")
-if [ ${#groups[@]} -eq 0 ]; then groups=(classical sec1 rsa encrypted); fi
+if [ ${#groups[@]} -eq 0 ]; then groups=(classical sec1 rsa encrypted legacy); fi
 if [ ! -f "$out/MANIFEST.tsv" ]; then
   echo "$out has no MANIFEST.tsv; run scripts/oracle-fixtures.sh first" >&2
   exit 2
@@ -246,6 +250,20 @@ encrypted() {
     -passout "$pass" -out "$dir/hmacWithMD5.pem"
 }
 
+legacy() {
+  local dir=keys/LEGACY-ENCRYPTED pass="pass:$passphrase"
+  mkdir -p "$dir"
+  folders+=("$dir")
+  made "$dir/priv-rsa.pem" " (a new key each run)" genpkey -algorithm RSA \
+    -pkeyopt rsa_keygen_bits:2048 -out "$dir/priv-rsa.pem"
+  made "$dir/priv-rsa-aes256.pem" " (a new salt each run)" rsa -in "$dir/priv-rsa.pem" -aes256 \
+    -traditional -passout "$pass" -out "$dir/priv-rsa-aes256.pem"
+  made "$dir/priv-ec.pem" " (a new key each run)" genpkey -algorithm EC \
+    -pkeyopt ec_paramgen_curve:P-256 -out "$dir/priv-ec.pem"
+  made "$dir/priv-ec-aes256.pem" " (a new salt each run)" ec -in "$dir/priv-ec.pem" -aes256 \
+    -passout "$pass" -out "$dir/priv-ec-aes256.pem"
+}
+
 patterns=()
 for group in "${groups[@]}"; do
   case $group in
@@ -253,6 +271,7 @@ for group in "${groups[@]}"; do
     sec1) patterns+=('keys/SEC1-P-(256|384|521)/') ;;
     rsa) patterns+=('keys/RSA-(2048|3072|4096|PSS)/') ;;
     encrypted) patterns+=('encrypted-keys/') ;;
+    legacy) patterns+=('keys/LEGACY-ENCRYPTED/') ;;
     *) echo "unknown group: $group" >&2; exit 2 ;;
   esac
   "$group"

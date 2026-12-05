@@ -44,3 +44,46 @@ These are checks of the public operation, not of key import: `O pkey -pubin -tex
 Shown by signing with each setting, recovering EM with `O pkeyutl -verifyrecover -pkeyopt rsa_padding_mode:none`, and decoding the salt length in Python; then verifying signatures with salts of 0, `hLen`, and the maximum under every setting. The MGF1 hash defaults to the signing hash. With no setting, a SHA-256 signature on a 1024-bit key verifies only under `digest` and 32, and a SHA-512 one only under `max` and 62, the most such a key holds.
 
 At 8k + 1 bits (1025 and 2049) the signature is one byte longer than EM, and that byte must be zero: the private operation applied to `01 || EM` gives a signature that fails, though EM itself is valid.
+
+## Loading a private key
+
+Neither oracle checks that a key's parts fit together when it reads the key. Shown by changing one part of the committed 4.1.1 RSA-2048 key (`vectors/oracle/4.1.1/keys/RSA-2048/priv.pem`), writing it back as a PKCS#1 `RSAPrivateKey` in DER, and running `O pkey -inform DER -in K -noout`, then `O pkeyutl -sign -keyform DER -inkey K -pkeyopt digest:sha256` on a SHA-256 digest and `O pkeyutl -verify` against the unchanged public key. Both releases give the same results:
+
+| Change | Loads | Signs | Signature verifies | oxi-ssl |
+|---|---|---|---|---|
+| none | yes | yes | yes | loads |
+| `n + 2` | yes | yes | no | n does not equal p q |
+| `d + 2` (so `d e` is not 1 modulo λ) | yes | yes | yes | d e not congruent to 1 |
+| `d + λ`, still below `n` | yes | yes | yes | loads |
+| `dP + 2`, `dQ + 2`, or `qInv + 1` | yes | yes | yes | dmp1, dmq1, or iqmp, as `rsa -check` names them |
+| `dP + (p - 1)` | yes | yes | yes | dmp1 not congruent to d |
+| `qInv + p` | yes | no | | iqmp not inverse of q |
+| `p` and `q` swapped, CRT values kept | yes | yes | yes | dmp1 not congruent to d |
+| `e = 65536` | yes | yes | no | bad e value |
+
+So signing does not use `d` when the CRT values are right, and when a CRT value is wrong the signature is still valid, which a recomputation without the CRT after a failed check would explain. A key file whose primes are each 64 KiB long, with the other parts those of a 2048-bit key, is refused at decoding in 26 ms by 4.1.1 and 33 ms by 3.5.10, most of it process start-up.
+
+`oxi_ssl::pkey::rsa::RsaPrivateKey::from_components` checks every part when it reads the key, in this order, and refuses the key with the first problem it finds. Each check is the cheapest that decides it:
+
+1. No part is longer than `n`, after its leading zero bytes: a prime that long cannot divide `n`, a `d` that long is not below `n`, and a CRT value that long cannot equal one derived below a prime. `n` itself is capped at 16384 bits, so this bounds the work of every check below by `n`'s size. The 64 KiB-primes file is refused in 0.2 ms (it took 32 s when the primes were read first).
+2. `e` is odd and above 1.
+3. `p` and `q` are odd and at least 3, which their Montgomery contexts need.
+4. `n = p q`: one product.
+5. `d < n`.
+6. `d e = 1` modulo `p - 1` and modulo `q - 1`, which together are `d e = 1` modulo `λ = lcm(p - 1, q - 1)`: the remainders of `d` by `p - 1` and `q - 1`, which are `dP` and `dQ` and are needed anyway, then `dP e` and `dQ e` reduced by a quotient below `2^64`. No `λ` is computed.
+7. The given `dP` and `dQ` equal those remainders.
+8. The given `qInv` is below `p` and `qInv q = 1` modulo `p`: one Montgomery product. The inverse is derived by the binary GCD only when the key fails, to name its first problem in the order above.
+
+Primality is not checked on load; `RsaPrivateKey::check` runs 64 rounds of Miller-Rabin on each prime, as `O rsa -check` does. Every signature is checked against `e` before it is released, and a key that slipped past the checks fails there with `FaultDetected` rather than being recomputed. The swapped-primes key is a recorded difference: the oracles load it and sign correctly, while oxi-ssl refuses it with "dmp1 not congruent to d", since its `dP` belongs to the other prime.
+
+## Exponentiation window
+
+`Modulus::pow` reads a secret exponent in fixed windows, and every window scans the whole table. The width was chosen from callgrind instruction counts of one PKCS#1 v1.5 signature with the committed 4.1.1 keys, built with each fixed width (CRT exponents of 1024, 1536, and 2048 bits):
+
+| Key | 4 bits | 5 bits | 6 bits |
+|---|---|---|---|
+| RSA-2048 | 15.24 M | 15.32 M | 16.07 M |
+| RSA-3072 | 43.49 M | 43.07 M | 43.99 M |
+| RSA-4096 | 94.31 M | 92.44 M | 93.50 M |
+
+A wider window saves products and builds and scans a larger table; four bits is fewest at 1024-bit exponents and five above. Miller-Rabin keeps four-bit windows, around which its exponent shift is built.

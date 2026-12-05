@@ -81,10 +81,10 @@ pub const MAX_LARGE_KEY_EXPONENT_BITS: usize = 64;
 pub const F4: [u8; 3] = [0x01, 0x00, 0x01];
 
 /// The stack an operation on a private key may use, in 64-bit words: one
-/// and a half times the deepest a release build on x86-64 reaches (2.8 KiB,
-/// for key generation, the same at 2048 and 4096 bits, since every number
-/// lives on the heap).
-const STACK_WORDS: usize = 544;
+/// and a half times the deepest a release build on x86-64 reaches (2.9 KiB,
+/// for key generation, within 8 bytes the same at 2048 and 4096 bits, since
+/// every number lives on the heap).
+const STACK_WORDS: usize = 552;
 
 /// Runs `f`, which computes with a private key, then zeroes the stack it
 /// used (`crate::stack::wiping_stack`).
