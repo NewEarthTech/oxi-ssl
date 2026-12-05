@@ -7,19 +7,8 @@
 
 use zeroize::Zeroizing;
 
-use crate::Digest;
 use crate::block::{BlockBuffer, write_big_endian};
-
-const K256: [u32; 64] = [
-    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
-    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
-    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
-    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
-    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
-    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
-    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
-    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
-];
+use crate::{Digest, sha256};
 
 const K512: [u64; 80] = [
     0x428a2f98d728ae22,
@@ -157,9 +146,10 @@ const SHA512_256_IV: [u64; 8] = [
 ];
 
 /// The state SHA-224 and SHA-256 share: eight 32-bit words, 64-byte blocks,
-/// and a 64-bit message length in bits.
+/// and a 64-bit message length in bits. The words are laid out as the one
+/// lane of [`sha256::compress`] reads them.
 struct State256 {
-    h: Zeroizing<[u32; 8]>,
+    h: Zeroizing<[[u32; 1]; 8]>,
     buffer: BlockBuffer<64>,
     bits: u64,
 }
@@ -184,7 +174,7 @@ impl Clone for State256 {
 impl State256 {
     fn new(iv: [u32; 8]) -> Self {
         Self {
-            h: Zeroizing::new(iv),
+            h: Zeroizing::new(iv.map(|word| [word])),
             buffer: BlockBuffer::new(),
             bits: 0,
         }
@@ -202,8 +192,8 @@ impl State256 {
         let h = &mut self.h;
         self.buffer
             .finish(&self.bits.to_be_bytes(), |block| compress256(h, block));
-        write_big_endian(&self.h[..], out, u32::to_be_bytes);
-        *self.h = iv;
+        write_big_endian(&self.h[..], out, |[word]: [u32; 1]| word.to_be_bytes());
+        *self.h = iv.map(|word| [word]);
         self.bits = 0;
     }
 }
@@ -260,48 +250,20 @@ impl State512 {
     }
 }
 
-/// One SHA-256 block. The message schedule `w` is wiped when it goes out of
-/// scope, so no word of the block stays behind on the stack.
-fn compress256(h: &mut [u32; 8], block: &[u8; 64]) {
-    let mut w = Zeroizing::new([0u32; 64]);
-    for (word, bytes) in w.iter_mut().zip(block.as_chunks::<4>().0) {
-        *word = u32::from_be_bytes(*bytes);
+/// One SHA-256 block, through the one-lane compression of [`sha256`],
+/// whose message schedule runs in place in the 16 block words. The words
+/// are wiped when they go out of scope, so no word of the block stays
+/// behind on the stack.
+fn compress256(h: &mut [[u32; 1]; 8], block: &[u8; 64]) {
+    let mut words = Zeroizing::new([[0u32; 1]; 16]);
+    for (word, bytes) in words.iter_mut().zip(block.as_chunks::<4>().0) {
+        *word = [u32::from_be_bytes(*bytes)];
     }
-    for t in 16..64 {
-        let s0 = w[t - 15].rotate_right(7) ^ w[t - 15].rotate_right(18) ^ (w[t - 15] >> 3);
-        let s1 = w[t - 2].rotate_right(17) ^ w[t - 2].rotate_right(19) ^ (w[t - 2] >> 10);
-        w[t] = s1
-            .wrapping_add(w[t - 7])
-            .wrapping_add(s0)
-            .wrapping_add(w[t - 16]);
-    }
-    let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut hh] = *h;
-    for (&k, &word) in K256.iter().zip(w.iter()) {
-        let big_s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
-        let ch = (e & f) ^ (!e & g);
-        let t1 = hh
-            .wrapping_add(big_s1)
-            .wrapping_add(ch)
-            .wrapping_add(k)
-            .wrapping_add(word);
-        let big_s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
-        let maj = (a & b) ^ (a & c) ^ (b & c);
-        let t2 = big_s0.wrapping_add(maj);
-        hh = g;
-        g = f;
-        f = e;
-        e = d.wrapping_add(t1);
-        d = c;
-        c = b;
-        b = a;
-        a = t1.wrapping_add(t2);
-    }
-    for (word, value) in h.iter_mut().zip([a, b, c, d, e, f, g, hh]) {
-        *word = word.wrapping_add(value);
-    }
+    sha256::compress(h, &mut words);
 }
 
-/// One SHA-512 block, with the message schedule wiped as in [`compress256`].
+/// One SHA-512 block. The message schedule `w` is wiped when it goes out of
+/// scope, so no word of the block stays behind on the stack.
 fn compress512(h: &mut [u64; 8], block: &[u8; 128]) {
     let mut w = Zeroizing::new([0u64; 80]);
     for (word, bytes) in w.iter_mut().zip(block.as_chunks::<8>().0) {
@@ -481,12 +443,12 @@ mod tests {
     }
 
     fn reference_256(iv: [u32; 8], message: &[u8], out_len: usize) -> Vec<u8> {
-        let mut h = iv;
+        let mut h = iv.map(|word| [word]);
         for block in padded(message, 64, 8).as_chunks::<64>().0 {
             compress256(&mut h, block);
         }
         let mut out = alloc::vec![0u8; out_len];
-        write_big_endian(&h, &mut out, u32::to_be_bytes);
+        write_big_endian(&h, &mut out, |[word]: [u32; 1]| word.to_be_bytes());
         out
     }
 
@@ -548,10 +510,10 @@ mod tests {
         let mut block = [0u8; 64];
         block[0] = 0x80;
         block[56..].copy_from_slice(&largest.to_be_bytes());
-        let mut h = SHA256_IV;
+        let mut h = SHA256_IV.map(|word| [word]);
         compress256(&mut h, &block);
         let mut expected = [0u8; 32];
-        write_big_endian(&h, &mut expected, u32::to_be_bytes);
+        write_big_endian(&h, &mut expected, |[word]: [u32; 1]| word.to_be_bytes());
         let mut out = [0u8; 32];
         sha.finalize_into(&mut out);
         assert_eq!(out, expected);

@@ -9,8 +9,10 @@
 //! `L` lanes. The round body is written for one lane inside a loop over the
 //! lanes, which the compiler vectorizes with the target's baseline SIMD
 //! (SSE2 on x86-64, NEON on AArch64) into one vector operation per step;
-//! with `L` = 1 it is a plain scalar compression. hash-based signatures
-//! (FIPS 205) make many independent one-block hashes, which this serves.
+//! with `L` = 1 it is a plain scalar compression, the one the
+//! [`Sha256`](crate::Sha256) and [`Sha224`](crate::Sha224) digests use.
+//! Hash-based signatures (FIPS 205) make many independent one-block hashes,
+//! which the wider lane counts serve.
 //!
 //! The message schedule runs in place in the 16 words of the block, as the
 //! alternate method of FIPS 180-4 section 6.1.3 does for SHA-1: word W_t
