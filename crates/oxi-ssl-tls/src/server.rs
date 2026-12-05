@@ -13,9 +13,11 @@
 //!
 //! Each state takes only its own message: any other is
 //! `unexpected_message`. The server negotiates only certificate-based
-//! (EC)DHE and KEM handshakes: it ignores `pre_shared_key`, sends no
+//! (EC)DHE and KEM handshakes: it passes over `pre_shared_key`, sends no
 //! NewSessionTicket, and answers a ClientHello that offers early data with
-//! a HelloRetryRequest, after which it drops the 0-RTT records (§4.3.10).
+//! a pre-shared key with a HelloRetryRequest, after which it drops the
+//! 0-RTT records (§4.3.10). Early data offered without a pre-shared key
+//! is passed over, since the client has no key for it.
 
 use alloc::boxed::Box;
 use alloc::string::String;
@@ -111,6 +113,9 @@ struct Choice<'h> {
     scheme: SignatureScheme,
     alpn: Option<&'h [u8]>,
     server_name: Option<String>,
+    /// Whether the client may send 0-RTT records: it offers early data with
+    /// a pre-shared key (§4.3.10). Without a PSK it has no key for them,
+    /// and the offer is passed over, as both oracles do.
     early_data: bool,
 }
 
@@ -155,7 +160,7 @@ impl WaitClientHello {
                     || (shares.len() == 1 && shares[0].group == retry.group.code());
                 if !same_hello
                     || cookie != retry.cookie.as_deref()
-                    || choice.early_data
+                    || extensions.contains(EARLY_DATA)
                     || !share_ok
                 {
                     return Err(Error::IllegalParameter);
@@ -465,7 +470,7 @@ fn choose<'h>(
         scheme,
         alpn,
         server_name,
-        early_data: extensions.contains(EARLY_DATA),
+        early_data: extensions.contains(EARLY_DATA) && extensions.contains(PRE_SHARED_KEY),
     })
 }
 

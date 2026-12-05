@@ -856,7 +856,7 @@ fn a_client_takes_the_version_from_supported_versions_alone() {
 }
 
 /// A well-formed `pre_shared_key` offer: one identity, one binder.
-fn psk_offer() -> (u16, Vec<u8>) {
+pub(crate) fn psk_offer() -> (u16, Vec<u8>) {
     let mut offer = alloc::vec![0, 7, 0, 1, b'a', 0, 0, 0, 0, 0, 33, 32];
     offer.extend([0; 32]);
     (extension::PRE_SHARED_KEY, offer)

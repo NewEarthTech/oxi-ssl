@@ -442,13 +442,16 @@ fn application_data_before_the_handshake_ends_is_refused_locally() {
 
 #[test]
 fn a_server_ignores_offered_early_data_after_a_hello_retry_request() {
-    // A ClientHello offering early_data is answered with a cookie
-    // HelloRetryRequest, so the server never reads 0-RTT data.
+    // A ClientHello offering early_data with a pre-shared key, which this
+    // server passes over, is answered with a cookie HelloRetryRequest, so
+    // the server never reads 0-RTT data.
     let pair = pair_with(ml_dsa_key(20), |c| c, |s| s);
     let (mut client, mut server, _) = connect(pair, 50);
     let hello = client.take_output();
     let with_early_data = refusals::rewrite_client_hello(&hello, |extensions| {
         extensions.push((crate::extension::EARLY_DATA, Vec::new()));
+        extensions.push((crate::extension::PSK_KEY_EXCHANGE_MODES, alloc::vec![1, 1]));
+        extensions.push(refusals::psk_offer());
     });
     server.receive(&with_early_data, NOW).expect("answers");
     let reply = server.take_output();
