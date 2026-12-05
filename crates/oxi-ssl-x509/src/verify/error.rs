@@ -1,0 +1,228 @@
+//! Verification failures, numbered and worded the way `openssl verify`
+//! numbers and words them.
+
+use core::fmt;
+
+use crate::Error;
+
+/// Why a certificate path failed. Each kind carries the verify error number
+/// and text of OpenSSL 4.1.1, so a command-line `verify` can print what
+/// `openssl verify` prints.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[non_exhaustive]
+pub enum VerifyErrorKind {
+    /// No issuer was found for a certificate that came from the trust store
+    /// but is not a trust anchor itself.
+    UnableToGetIssuerCert,
+    /// The issuer's public key does not decode into a key oxi-ssl uses, such
+    /// as an RSA key until oxi-ssl reads RSA keys.
+    UnableToDecodeIssuerPublicKey,
+    /// The signature does not verify with the issuer's key.
+    CertSignatureFailure,
+    /// The validation time is before notBefore.
+    CertNotYetValid,
+    /// The validation time is after notAfter.
+    CertHasExpired,
+    /// The target is self-signed and not trusted.
+    DepthZeroSelfSignedCert,
+    /// The path ends in a self-signed certificate that is not trusted.
+    SelfSignedCertInChain,
+    /// No issuer was found for the last certificate of the path.
+    UnableToGetIssuerCertLocally,
+    /// The target alone, not self-signed, and no issuer for it.
+    UnableToVerifyLeafSignature,
+    /// The path needs more intermediates than the depth limit allows.
+    CertChainTooLong,
+    /// An issuing certificate is not a CA (RFC 5280 section 6.1.4 (k)).
+    InvalidCa,
+    /// More intermediates than a pathLenConstraint allows (section 6.1.4
+    /// (l)).
+    PathLengthExceeded,
+    /// A certificate does not suit the purpose asked for.
+    InvalidPurpose,
+    /// An issuing certificate's keyUsage lacks keyCertSign (section 6.1.4
+    /// (n)).
+    KeyUsageNoCertSign,
+    /// A critical extension oxi-ssl does not process (section 4.2).
+    UnhandledCriticalExtension,
+    /// A known extension does not decode or breaks the profile.
+    InvalidExtension,
+    /// A policy extension does not decode, or a mapping names anyPolicy
+    /// (section 6.1.4 (a)).
+    InvalidPolicyExtension,
+    /// An explicit policy is required and none is valid for the path
+    /// (sections 6.1.3 (f) and 6.1.5 (g)).
+    NoExplicitPolicy,
+    /// A name is outside the permitted subtrees.
+    PermittedViolation,
+    /// A name is inside an excluded subtree.
+    ExcludedViolation,
+    /// A subtree has a minimum or a maximum, which RFC 5280 profiles away.
+    SubtreeMinMax,
+    /// A name constraint of a form oxi-ssl does not process applies to a
+    /// name of that form.
+    UnsupportedConstraintType,
+    /// A name constraint's value is malformed.
+    UnsupportedConstraintSyntax,
+    /// A name checked against a constraint is malformed.
+    UnsupportedNameSyntax,
+    /// No DNS-ID matches the reference host name.
+    HostnameMismatch,
+    /// No email address matches the reference address.
+    EmailMismatch,
+    /// No IP-ID matches the reference IP address.
+    IpAddressMismatch,
+    /// The target's key is weaker than the security level.
+    EeKeyTooSmall,
+    /// A CA's key is weaker than the security level.
+    CaKeyTooSmall,
+    /// A signature's digest is weaker than the security level.
+    CaMdTooWeak,
+    /// A certificate's signature algorithm is not one oxi-ssl verifies.
+    UnsupportedSignatureAlgorithm,
+    /// The issuer's key is of another algorithm than the signature.
+    SignatureAlgorithmMismatch,
+    /// The signatureAlgorithm field differs from the TBSCertificate's
+    /// signature field (RFC 5280 section 4.1.1.2).
+    SignatureAlgorithmInconsistency,
+}
+
+impl VerifyErrorKind {
+    /// The number and text of OpenSSL 4.1.1's verify error.
+    fn row(self) -> (u32, &'static str) {
+        match self {
+            Self::UnableToGetIssuerCert => (2, "unable to get issuer certificate"),
+            Self::UnableToDecodeIssuerPublicKey => (6, "unable to decode issuer public key"),
+            Self::CertSignatureFailure
+            | Self::UnsupportedSignatureAlgorithm
+            | Self::SignatureAlgorithmMismatch
+            | Self::SignatureAlgorithmInconsistency => (7, "certificate signature failure"),
+            Self::CertNotYetValid => (9, "certificate is not yet valid"),
+            Self::CertHasExpired => (10, "certificate has expired"),
+            Self::DepthZeroSelfSignedCert => (18, "self-signed certificate"),
+            Self::SelfSignedCertInChain => (19, "self-signed certificate in certificate chain"),
+            Self::UnableToGetIssuerCertLocally => (20, "unable to get local issuer certificate"),
+            Self::UnableToVerifyLeafSignature => (21, "unable to verify the first certificate"),
+            Self::CertChainTooLong => (22, "certificate chain too long"),
+            Self::InvalidCa => (24, "invalid CA certificate"),
+            Self::PathLengthExceeded => (25, "path length constraint exceeded"),
+            Self::InvalidPurpose => (26, "unsuitable certificate purpose"),
+            Self::KeyUsageNoCertSign => (32, "key usage does not include certificate signing"),
+            Self::UnhandledCriticalExtension => (34, "unhandled critical extension"),
+            Self::InvalidExtension => (41, "invalid or inconsistent certificate extension"),
+            Self::InvalidPolicyExtension => {
+                (42, "invalid or inconsistent certificate policy extension")
+            }
+            Self::NoExplicitPolicy => (43, "no explicit policy"),
+            Self::PermittedViolation => (47, "permitted subtree violation"),
+            Self::ExcludedViolation => (48, "excluded subtree violation"),
+            Self::SubtreeMinMax => (49, "name constraints minimum and maximum not supported"),
+            Self::UnsupportedConstraintType => (51, "unsupported name constraint type"),
+            Self::UnsupportedConstraintSyntax => {
+                (52, "unsupported or invalid name constraint syntax")
+            }
+            Self::UnsupportedNameSyntax => (53, "unsupported or invalid name syntax"),
+            Self::HostnameMismatch => (62, "hostname mismatch"),
+            Self::EmailMismatch => (63, "email address mismatch"),
+            Self::IpAddressMismatch => (64, "IP address mismatch"),
+            Self::EeKeyTooSmall => (66, "EE certificate key too weak"),
+            Self::CaKeyTooSmall => (67, "CA certificate key too weak"),
+            Self::CaMdTooWeak => (68, "CA signature digest algorithm too weak"),
+        }
+    }
+
+    /// The number `openssl verify` prints for this failure.
+    pub fn code(self) -> u32 {
+        self.row().0
+    }
+
+    /// The text `openssl verify` prints after the number.
+    pub fn text(self) -> &'static str {
+        self.row().1
+    }
+}
+
+/// A failed verification: what failed, at which certificate, and the
+/// certificate-level error underneath when there is one.
+///
+/// The depth counts from the target, which is depth 0, toward the trust
+/// anchor, as `openssl verify` counts it.
+///
+/// ```
+/// use oxi_ssl_x509::{VerifyError, VerifyErrorKind};
+///
+/// let error = VerifyError::new(VerifyErrorKind::CertHasExpired, 1);
+/// assert_eq!(error.to_string(), "error 10 at 1 depth lookup: certificate has expired");
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct VerifyError {
+    kind: VerifyErrorKind,
+    depth: usize,
+    cause: Option<Error>,
+}
+
+impl VerifyError {
+    /// A failure of `kind` at `depth`.
+    pub const fn new(kind: VerifyErrorKind, depth: usize) -> Self {
+        Self {
+            kind,
+            depth,
+            cause: None,
+        }
+    }
+
+    pub(crate) const fn caused_by(kind: VerifyErrorKind, depth: usize, cause: Error) -> Self {
+        Self {
+            kind,
+            depth,
+            cause: Some(cause),
+        }
+    }
+
+    /// What failed.
+    pub fn kind(&self) -> VerifyErrorKind {
+        self.kind
+    }
+
+    /// The depth of the certificate that failed: 0 for the target.
+    pub fn depth(&self) -> usize {
+        self.depth
+    }
+
+    /// The `openssl verify` error number.
+    pub fn code(&self) -> u32 {
+        self.kind.code()
+    }
+
+    /// The `openssl verify` error text.
+    pub fn text(&self) -> &'static str {
+        self.kind.text()
+    }
+
+    /// The certificate-level error underneath, such as
+    /// [`Error::UnsupportedKey`] for an RSA issuer.
+    pub fn cause(&self) -> Option<Error> {
+        self.cause
+    }
+}
+
+impl fmt::Display for VerifyError {
+    /// `error N at D depth lookup: TEXT`, the line `openssl verify` prints.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "error {} at {} depth lookup: {}",
+            self.code(),
+            self.depth,
+            self.text()
+        )
+    }
+}
+
+impl core::error::Error for VerifyError {
+    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
+        self.cause
+            .as_ref()
+            .map(|cause| cause as &(dyn core::error::Error + 'static))
+    }
+}

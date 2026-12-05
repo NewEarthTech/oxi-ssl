@@ -1,0 +1,410 @@
+//! The valid_policy_graph of RFC 9618, which replaces RFC 5280's policy
+//! tree: one node per policy and depth, with every parent it has, so the
+//! graph grows with the policies and mappings in the path and not with the
+//! number of paths through them.
+//!
+//! Policy qualifiers are not kept (RFC 9618 section 4.2 lets an
+//! implementation omit them), so the output is the
+//! user_constrained_policy_set as object identifiers.
+
+use alloc::vec;
+use alloc::vec::Vec;
+
+use oxi_ssl_asn1::ObjectIdentifier;
+
+use crate::{CertificatePolicies, PolicyMappings};
+
+const ANY_POLICY: ObjectIdentifier = CertificatePolicies::ANY_POLICY;
+
+/// One node: its valid_policy, its expected_policy_set, and the indices of
+/// its parents in the layer above.
+#[derive(Clone, Debug)]
+struct Node {
+    policy: ObjectIdentifier,
+    expected: Vec<ObjectIdentifier>,
+    parents: Vec<usize>,
+}
+
+impl Node {
+    fn is_any(&self) -> bool {
+        self.policy == ANY_POLICY
+    }
+}
+
+/// The valid_policy_graph: layer `x` holds the nodes at depth `x`, layer 0
+/// the single anyPolicy node of RFC 9618 section 5.2 (a).
+#[derive(Clone, Debug)]
+pub(crate) struct PolicyGraph {
+    layers: Vec<Vec<Node>>,
+}
+
+impl PolicyGraph {
+    /// The initial graph: anyPolicy, expecting anyPolicy, at depth 0.
+    pub(crate) fn new() -> Self {
+        Self {
+            layers: vec![vec![Node {
+                policy: ANY_POLICY,
+                expected: vec![ANY_POLICY],
+                parents: Vec::new(),
+            }]],
+        }
+    }
+
+    /// How many nodes the graph holds, for tests that bound its size.
+    #[cfg(test)]
+    pub(crate) fn len(&self) -> usize {
+        self.layers.iter().map(Vec::len).sum()
+    }
+
+    fn last(&self) -> &[Node] {
+        self.layers.last().map_or(&[], Vec::as_slice)
+    }
+
+    /// RFC 9618 section 5.3, step (d): adds the layer for a certificate
+    /// with certificate policies `policies`. `any_allowed` is whether its
+    /// anyPolicy counts: inhibit_anyPolicy above 0, or a self-issued
+    /// certificate that is not the last. Returns `None` when the graph
+    /// becomes NULL.
+    pub(crate) fn add_certificate(
+        mut self,
+        policies: &CertificatePolicies,
+        any_allowed: bool,
+    ) -> Option<Self> {
+        let parent_layer = self.last();
+        let any_parent = parent_layer.iter().position(Node::is_any);
+        let mut layer: Vec<Node> = Vec::new();
+        for information in &policies.0 {
+            let policy = &information.policy;
+            if *policy == ANY_POLICY || layer.iter().any(|node| node.policy == *policy) {
+                continue;
+            }
+            let parents = expecting(parent_layer, policy);
+            let parents = if parents.is_empty() {
+                match any_parent {
+                    Some(index) => vec![index],
+                    None => continue,
+                }
+            } else {
+                parents
+            };
+            layer.push(Node {
+                policy: policy.clone(),
+                expected: vec![policy.clone()],
+                parents,
+            });
+        }
+        let has_any = policies.0.iter().any(|info| info.policy == ANY_POLICY);
+        if has_any && any_allowed {
+            let mut expected_anywhere: Vec<&ObjectIdentifier> = Vec::new();
+            for node in parent_layer {
+                for policy in &node.expected {
+                    if !expected_anywhere.contains(&policy) {
+                        expected_anywhere.push(policy);
+                    }
+                }
+            }
+            for policy in expected_anywhere {
+                if layer.iter().any(|node| node.policy == *policy) {
+                    continue;
+                }
+                layer.push(Node {
+                    policy: policy.clone(),
+                    expected: vec![policy.clone()],
+                    parents: expecting(parent_layer, policy),
+                });
+            }
+        }
+        self.layers.push(layer);
+        self.prune()
+    }
+
+    /// RFC 9618 section 5.4: applies the policy mappings of the certificate
+    /// whose layer is last. `mapping_allowed` is whether policy_mapping is
+    /// above 0. Returns `None` when the graph becomes NULL.
+    pub(crate) fn apply_mappings(
+        mut self,
+        mappings: &PolicyMappings,
+        mapping_allowed: bool,
+    ) -> Option<Self> {
+        let mut issuer_policies: Vec<&ObjectIdentifier> = Vec::new();
+        for mapping in &mappings.0 {
+            if !issuer_policies.contains(&&mapping.issuer_domain_policy) {
+                issuer_policies.push(&mapping.issuer_domain_policy);
+            }
+        }
+        let depth = self.layers.len().saturating_sub(1);
+        for issuer_policy in issuer_policies {
+            let subject_policies: Vec<ObjectIdentifier> = mappings
+                .0
+                .iter()
+                .filter(|mapping| mapping.issuer_domain_policy == *issuer_policy)
+                .map(|mapping| mapping.subject_domain_policy.clone())
+                .collect();
+            let layer = self.layers.get_mut(depth)?;
+            let existing = layer.iter().position(|node| node.policy == *issuer_policy);
+            if mapping_allowed {
+                if let Some(index) = existing {
+                    if let Some(node) = layer.get_mut(index) {
+                        node.expected = subject_policies;
+                    }
+                } else if layer.iter().any(Node::is_any) {
+                    let parent_any = depth
+                        .checked_sub(1)
+                        .and_then(|above| self.layers.get(above))
+                        .and_then(|above| above.iter().position(Node::is_any));
+                    if let (Some(parent), Some(layer)) = (parent_any, self.layers.get_mut(depth)) {
+                        layer.push(Node {
+                            policy: issuer_policy.clone(),
+                            expected: subject_policies,
+                            parents: vec![parent],
+                        });
+                    }
+                }
+            } else if let Some(index) = existing {
+                layer.remove(index);
+            }
+        }
+        self.prune()
+    }
+
+    /// Deletes every node above the last layer that has no child, until
+    /// none is left (RFC 9618 section 5.3 (d)(3) and 5.4 (b)(3)(ii)), and
+    /// renumbers the parent indices. Returns `None` when the last layer is
+    /// empty, the NULL graph.
+    fn prune(mut self) -> Option<Self> {
+        for depth in (1..self.layers.len()).rev() {
+            let (above, below) = self.layers.split_at_mut(depth);
+            let (Some(parents), Some(children)) = (above.last_mut(), below.first_mut()) else {
+                continue;
+            };
+            let mut keep = vec![false; parents.len()];
+            for child in children.iter() {
+                for &parent in &child.parents {
+                    if let Some(flag) = keep.get_mut(parent) {
+                        *flag = true;
+                    }
+                }
+            }
+            let mut renumber = vec![usize::MAX; parents.len()];
+            let mut next = 0;
+            for (index, kept) in keep.iter().enumerate() {
+                if *kept && let Some(slot) = renumber.get_mut(index) {
+                    *slot = next;
+                    next += 1;
+                }
+            }
+            let mut index = 0;
+            parents.retain(|_| {
+                let kept = keep.get(index).copied().unwrap_or(false);
+                index += 1;
+                kept
+            });
+            for child in children.iter_mut() {
+                for parent in &mut child.parents {
+                    *parent = renumber.get(*parent).copied().unwrap_or(usize::MAX);
+                }
+                child.parents.retain(|&parent| parent != usize::MAX);
+            }
+        }
+        if self.last().is_empty() {
+            None
+        } else {
+            Some(self)
+        }
+    }
+
+    /// RFC 9618 section 5.5, step (g): the user_constrained_policy_set for
+    /// `initial`, the user-initial-policy-set (`[anyPolicy]` when empty).
+    pub(crate) fn user_constrained(&self, initial: &[ObjectIdentifier]) -> Vec<ObjectIdentifier> {
+        let mut authority: Vec<ObjectIdentifier> = Vec::new();
+        for (depth, layer) in self.layers.iter().enumerate() {
+            let above = depth.checked_sub(1).and_then(|d| self.layers.get(d));
+            for node in layer {
+                let under_any = node.parents.len() == 1
+                    && above
+                        .and_then(|above| node.parents.first().and_then(|&p| above.get(p)))
+                        .is_some_and(Node::is_any);
+                let take = if node.is_any() {
+                    depth + 1 == self.layers.len()
+                } else {
+                    under_any
+                };
+                if take && !authority.contains(&node.policy) {
+                    authority.push(node.policy.clone());
+                }
+            }
+        }
+        let initial_is_any = initial.is_empty() || initial.contains(&ANY_POLICY);
+        if initial_is_any {
+            return authority;
+        }
+        let any_in_authority = authority.contains(&ANY_POLICY);
+        let mut user: Vec<ObjectIdentifier> = authority
+            .into_iter()
+            .filter(|policy| initial.contains(policy))
+            .collect();
+        if any_in_authority {
+            for policy in initial {
+                if !user.contains(policy) {
+                    user.push(policy.clone());
+                }
+            }
+        }
+        user
+    }
+}
+
+/// The indices of the nodes of `layer` whose expected_policy_set holds
+/// `policy`.
+fn expecting(layer: &[Node], policy: &ObjectIdentifier) -> Vec<usize> {
+    layer
+        .iter()
+        .enumerate()
+        .filter(|(_, node)| node.expected.contains(policy))
+        .map(|(index, _)| index)
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use alloc::vec;
+    use alloc::vec::Vec;
+
+    use oxi_ssl_asn1::ObjectIdentifier;
+
+    use super::{ANY_POLICY, PolicyGraph};
+    use crate::{CertificatePolicies, PolicyInformation, PolicyMapping, PolicyMappings};
+
+    const GOLD: ObjectIdentifier = ObjectIdentifier::from_dotted("1.2.3.1");
+    const SILVER: ObjectIdentifier = ObjectIdentifier::from_dotted("1.2.3.2");
+
+    fn policies(list: &[ObjectIdentifier]) -> CertificatePolicies {
+        CertificatePolicies(
+            list.iter()
+                .map(|policy| PolicyInformation {
+                    policy: policy.clone(),
+                    qualifiers: Vec::new(),
+                })
+                .collect(),
+        )
+    }
+
+    #[test]
+    fn a_policy_under_any_policy_is_the_valid_policy() {
+        let graph = PolicyGraph::new()
+            .add_certificate(&policies(&[GOLD]), true)
+            .expect("gold");
+        assert_eq!(graph.user_constrained(&[]), vec![GOLD]);
+    }
+
+    #[test]
+    fn an_unmatched_policy_with_no_any_parent_makes_the_graph_null() {
+        let graph = PolicyGraph::new()
+            .add_certificate(&policies(&[GOLD]), true)
+            .expect("gold");
+        assert!(graph.add_certificate(&policies(&[SILVER]), true).is_none());
+    }
+
+    #[test]
+    fn mapping_gold_to_silver_carries_gold_through() {
+        let mappings = PolicyMappings(vec![PolicyMapping {
+            issuer_domain_policy: GOLD,
+            subject_domain_policy: SILVER,
+        }]);
+        let graph = PolicyGraph::new()
+            .add_certificate(&policies(&[GOLD]), true)
+            .and_then(|graph| graph.apply_mappings(&mappings, true))
+            .and_then(|graph| graph.add_certificate(&policies(&[SILVER]), true))
+            .expect("mapped");
+        assert_eq!(graph.user_constrained(&[]), vec![GOLD]);
+        assert_eq!(
+            graph.user_constrained(&[SILVER]),
+            Vec::<ObjectIdentifier>::new()
+        );
+    }
+
+    #[test]
+    fn inhibited_mapping_deletes_the_issuer_policy() {
+        let mappings = PolicyMappings(vec![PolicyMapping {
+            issuer_domain_policy: GOLD,
+            subject_domain_policy: SILVER,
+        }]);
+        let graph = PolicyGraph::new()
+            .add_certificate(&policies(&[GOLD, SILVER]), true)
+            .and_then(|graph| graph.apply_mappings(&mappings, false))
+            .expect("silver stays");
+        assert_eq!(graph.user_constrained(&[]), vec![SILVER]);
+    }
+
+    #[test]
+    fn any_policy_all_the_way_down_is_any_policy() {
+        let graph = PolicyGraph::new()
+            .add_certificate(&policies(&[ANY_POLICY]), true)
+            .and_then(|graph| graph.add_certificate(&policies(&[ANY_POLICY]), true))
+            .expect("any");
+        assert_eq!(graph.user_constrained(&[]), vec![ANY_POLICY]);
+        assert_eq!(graph.user_constrained(&[GOLD]), vec![GOLD]);
+    }
+
+    #[test]
+    fn inhibited_any_policy_matches_nothing_new() {
+        let graph = PolicyGraph::new().add_certificate(&policies(&[ANY_POLICY]), false);
+        assert!(graph.is_none());
+    }
+}
+
+#[cfg(test)]
+mod bound {
+    use alloc::vec::Vec;
+
+    use oxi_ssl_asn1::ObjectIdentifier;
+
+    use super::PolicyGraph;
+    use crate::{CertificatePolicies, PolicyInformation, PolicyMapping, PolicyMappings};
+
+    /// The policy `1.2.3.<index>`.
+    fn policy(index: u64) -> ObjectIdentifier {
+        let text = alloc::format!("1.2.3.{index}");
+        text.parse()
+            .unwrap_or(ObjectIdentifier::from_dotted("1.2.3"))
+    }
+
+    /// RFC 9618 section 3.2: every certificate asserts N policies and maps
+    /// each to all N, so the RFC 5280 tree has N^depth leaves. The graph
+    /// keeps N nodes per depth.
+    #[test]
+    fn the_exponential_chain_keeps_n_nodes_per_depth() {
+        const N: u64 = 40;
+        const DEPTH: usize = 16;
+        let policies = CertificatePolicies(
+            (0..N)
+                .map(|index| PolicyInformation {
+                    policy: policy(index),
+                    qualifiers: Vec::new(),
+                })
+                .collect(),
+        );
+        let mappings = PolicyMappings(
+            (0..N)
+                .flat_map(|from| {
+                    (0..N).map(move |to| PolicyMapping {
+                        issuer_domain_policy: policy(from),
+                        subject_domain_policy: policy(to),
+                    })
+                })
+                .collect(),
+        );
+        let mut graph = Some(PolicyGraph::new());
+        for _ in 0..DEPTH {
+            graph = graph
+                .and_then(|graph| graph.add_certificate(&policies, true))
+                .and_then(|graph| graph.apply_mappings(&mappings, true));
+        }
+        let graph = graph.expect("policies stay valid");
+        assert_eq!(graph.len(), 1 + DEPTH * usize::try_from(N).unwrap_or(0));
+        assert_eq!(
+            graph.user_constrained(&[]).len(),
+            usize::try_from(N).unwrap_or(0)
+        );
+    }
+}

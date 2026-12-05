@@ -1,0 +1,228 @@
+//! Purposes: what the target certificate is for, as `openssl verify
+//! -purpose` names it, and the extended key usage, key usage, and basic
+//! constraints each one checks (openssl-verification-options(1), "Checks
+//! Implied by Specific Predefined Policies").
+
+use oxi_ssl_asn1::ObjectIdentifier;
+
+use crate::verify::Facts;
+use crate::{ExtendedKeyUsage, KeyUsage};
+
+/// The intended use of the target certificate.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum Purpose {
+    /// `sslclient`: a TLS client.
+    SslClient,
+    /// `sslserver`: a TLS server.
+    SslServer,
+    /// `nssslserver`: a TLS server whose key also enciphers.
+    NsSslServer,
+    /// `smimesign`: S/MIME signing.
+    SmimeSign,
+    /// `smimeencrypt`: S/MIME encryption.
+    SmimeEncrypt,
+    /// `crlsign`: signing CRLs.
+    CrlSign,
+    /// `ocsphelper`: an OCSP responder (its own checks live in OCSP).
+    OcspHelper,
+    /// `timestampsign`: an RFC 3161 time-stamping authority.
+    TimestampSign,
+    /// `codesign`: code signing.
+    CodeSign,
+    /// `any`: no purpose checks.
+    Any,
+}
+
+/// The server-gated-cryptography identifiers `sslserver` accepts in place
+/// of serverAuth: Microsoft's and Netscape's.
+const SGC: [ObjectIdentifier; 2] = [
+    ObjectIdentifier::from_dotted("1.3.6.1.4.1.311.10.3.3"),
+    ObjectIdentifier::from_dotted("2.16.840.1.113730.4.1"),
+];
+
+/// One purpose's checks.
+struct Row {
+    purpose: Purpose,
+    name: &'static str,
+    /// The usage any present extendedKeyUsage must list (anyExtendedKeyUsage
+    /// also passes), on the target and on every CA.
+    eku: Option<ObjectIdentifier>,
+    /// When the target has keyUsage, at least one of these bits.
+    leaf_key_usage: u16,
+}
+
+const TABLE: [Row; 10] = [
+    Row {
+        purpose: Purpose::SslClient,
+        name: "sslclient",
+        eku: Some(ExtendedKeyUsage::CLIENT_AUTH),
+        leaf_key_usage: KeyUsage::DIGITAL_SIGNATURE | KeyUsage::KEY_AGREEMENT,
+    },
+    Row {
+        purpose: Purpose::SslServer,
+        name: "sslserver",
+        eku: Some(ExtendedKeyUsage::SERVER_AUTH),
+        leaf_key_usage: KeyUsage::DIGITAL_SIGNATURE
+            | KeyUsage::KEY_ENCIPHERMENT
+            | KeyUsage::KEY_AGREEMENT,
+    },
+    Row {
+        purpose: Purpose::NsSslServer,
+        name: "nssslserver",
+        eku: Some(ExtendedKeyUsage::SERVER_AUTH),
+        leaf_key_usage: KeyUsage::KEY_ENCIPHERMENT,
+    },
+    Row {
+        purpose: Purpose::SmimeSign,
+        name: "smimesign",
+        eku: Some(ExtendedKeyUsage::EMAIL_PROTECTION),
+        leaf_key_usage: KeyUsage::DIGITAL_SIGNATURE | KeyUsage::CONTENT_COMMITMENT,
+    },
+    Row {
+        purpose: Purpose::SmimeEncrypt,
+        name: "smimeencrypt",
+        eku: Some(ExtendedKeyUsage::EMAIL_PROTECTION),
+        leaf_key_usage: KeyUsage::KEY_ENCIPHERMENT,
+    },
+    Row {
+        purpose: Purpose::CrlSign,
+        name: "crlsign",
+        eku: None,
+        leaf_key_usage: KeyUsage::CRL_SIGN,
+    },
+    Row {
+        purpose: Purpose::OcspHelper,
+        name: "ocsphelper",
+        eku: None,
+        leaf_key_usage: u16::MAX,
+    },
+    Row {
+        purpose: Purpose::TimestampSign,
+        name: "timestampsign",
+        eku: None,
+        leaf_key_usage: KeyUsage::DIGITAL_SIGNATURE | KeyUsage::CONTENT_COMMITMENT,
+    },
+    Row {
+        purpose: Purpose::CodeSign,
+        name: "codesign",
+        eku: None,
+        leaf_key_usage: KeyUsage::DIGITAL_SIGNATURE,
+    },
+    Row {
+        purpose: Purpose::Any,
+        name: "any",
+        eku: None,
+        leaf_key_usage: u16::MAX,
+    },
+];
+
+impl Purpose {
+    /// The purpose's row; the table lists the purposes in declaration
+    /// order, which `purpose_rows_follow_declaration_order` checks.
+    fn row(self) -> &'static Row {
+        &TABLE[self as usize]
+    }
+
+    /// Every purpose, in the order `openssl verify -purpose` lists them.
+    pub fn all() -> impl Iterator<Item = Self> {
+        TABLE.iter().map(|row| row.purpose)
+    }
+
+    /// The purpose `openssl verify -purpose` names `name`.
+    pub fn from_name(name: &str) -> Option<Self> {
+        TABLE
+            .iter()
+            .find(|row| row.name == name)
+            .map(|row| row.purpose)
+    }
+
+    /// The name `openssl verify -purpose` takes.
+    pub fn name(self) -> &'static str {
+        self.row().name
+    }
+
+    /// Whether the target certificate suits this purpose.
+    pub(crate) fn leaf_allows(self, leaf: &Facts<'_>) -> bool {
+        let row = self.row();
+        let eku = leaf.extended_key_usage.as_ref();
+        if !eku_allows(row.eku.as_ref(), eku, self) {
+            return false;
+        }
+        let usage = leaf.key_usage.map(KeyUsage::bits);
+        match self {
+            Self::Any | Self::OcspHelper => true,
+            Self::NsSslServer => {
+                usage.is_none_or(|bits| bits & row.leaf_key_usage != 0)
+                    && Self::SslServer.leaf_allows(leaf)
+            }
+            Self::CrlSign => usage.is_some_and(|bits| bits & KeyUsage::CRL_SIGN != 0),
+            Self::TimestampSign => {
+                let allowed = KeyUsage::DIGITAL_SIGNATURE | KeyUsage::CONTENT_COMMITMENT;
+                let usage_ok = usage.is_none_or(|bits| bits & allowed != 0 && bits & !allowed == 0);
+                let eku_ok = leaf.extended_key_usage_critical
+                    && eku
+                        .is_some_and(|list| list.0.as_slice() == [ExtendedKeyUsage::TIME_STAMPING]);
+                usage_ok && eku_ok
+            }
+            Self::CodeSign => {
+                let forbidden = KeyUsage::KEY_CERT_SIGN | KeyUsage::CRL_SIGN;
+                let usage_ok = leaf.key_usage_critical
+                    && usage.is_some_and(|bits| {
+                        bits & KeyUsage::DIGITAL_SIGNATURE != 0 && bits & forbidden == 0
+                    });
+                let eku_ok = eku.is_some_and(|list| {
+                    list.0.contains(&ExtendedKeyUsage::CODE_SIGNING)
+                        && !list.0.contains(&ExtendedKeyUsage::ANY)
+                        && !list.0.contains(&ExtendedKeyUsage::SERVER_AUTH)
+                });
+                usage_ok && eku_ok
+            }
+            _ => usage.is_none_or(|bits| bits & row.leaf_key_usage != 0),
+        }
+    }
+
+    /// Whether a CA certificate suits this purpose beyond the CA checks every
+    /// path makes: its extendedKeyUsage, when present, lists the purpose's
+    /// usage, and for `crlsign` it has basicConstraints.
+    pub(crate) fn ca_allows(self, ca: &Facts<'_>) -> bool {
+        if self == Self::CrlSign && ca.basic_constraints.is_none() {
+            return false;
+        }
+        eku_allows(
+            self.row().eku.as_ref(),
+            ca.extended_key_usage.as_ref(),
+            self,
+        )
+    }
+}
+
+/// An extendedKeyUsage, when present, must list `needed` or
+/// anyExtendedKeyUsage; `sslserver` also takes the SGC identifiers.
+fn eku_allows(
+    needed: Option<&ObjectIdentifier>,
+    eku: Option<&ExtendedKeyUsage>,
+    purpose: Purpose,
+) -> bool {
+    let (Some(needed), Some(eku)) = (needed, eku) else {
+        return true;
+    };
+    eku.0.iter().any(|usage| {
+        usage == needed
+            || *usage == ExtendedKeyUsage::ANY
+            || (matches!(purpose, Purpose::SslServer | Purpose::NsSslServer) && SGC.contains(usage))
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Purpose, TABLE};
+
+    #[test]
+    fn purpose_rows_follow_declaration_order() {
+        for (index, row) in TABLE.iter().enumerate() {
+            assert_eq!(row.purpose as usize, index, "{}", row.name);
+            assert_eq!(Purpose::from_name(row.name), Some(row.purpose));
+        }
+    }
+}

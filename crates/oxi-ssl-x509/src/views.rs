@@ -509,6 +509,111 @@ impl ExtensionValue for CertificatePolicies {
     }
 }
 
+/// One `PolicyMappings` entry: `SEQUENCE { issuerDomainPolicy CertPolicyId,
+/// subjectDomainPolicy CertPolicyId }`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PolicyMapping {
+    /// The policy in the issuing CA's domain.
+    pub issuer_domain_policy: ObjectIdentifier,
+    /// The policy the subject CA's domain takes as equivalent.
+    pub subject_domain_policy: ObjectIdentifier,
+}
+
+/// `PolicyMappings ::= SEQUENCE SIZE (1..MAX) OF PolicyMapping`
+/// (2.5.29.33).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PolicyMappings(pub Vec<PolicyMapping>);
+
+impl ExtensionValue for PolicyMappings {
+    const OID: ObjectIdentifier = id_ce("2.5.29.33");
+
+    fn decode(reader: &mut Reader<'_>) -> Result<Self, Error> {
+        let mut sequence = reader.read_sequence()?;
+        let mut mappings = Vec::new();
+        while !sequence.is_empty() {
+            let mut fields = sequence.read_sequence()?;
+            let issuer_domain_policy = fields.read()?;
+            let subject_domain_policy = fields.read()?;
+            fields.finish()?;
+            mappings.push(PolicyMapping {
+                issuer_domain_policy,
+                subject_domain_policy,
+            });
+        }
+        non_empty(mappings).map(Self)
+    }
+
+    fn encode(&self, writer: &mut Writer) {
+        writer.sequence(|w| {
+            for mapping in &self.0 {
+                w.sequence(|w| {
+                    w.write(&mapping.issuer_domain_policy);
+                    w.write(&mapping.subject_domain_policy);
+                });
+            }
+        });
+    }
+}
+
+/// `PolicyConstraints ::= SEQUENCE { requireExplicitPolicy [0] SkipCerts
+/// OPTIONAL, inhibitPolicyMapping [1] SkipCerts OPTIONAL }` (2.5.29.36),
+/// both IMPLICIT.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PolicyConstraints {
+    /// How many more certificates may follow before an explicit policy is
+    /// required.
+    pub require_explicit_policy: Option<u64>,
+    /// How many more certificates may follow before policy mapping stops.
+    pub inhibit_policy_mapping: Option<u64>,
+}
+
+impl ExtensionValue for PolicyConstraints {
+    const OID: ObjectIdentifier = id_ce("2.5.29.36");
+
+    /// RFC 5280 section 4.2.1.11 forbids an empty sequence.
+    fn decode(reader: &mut Reader<'_>) -> Result<Self, Error> {
+        let mut fields = reader.read_sequence()?;
+        let require_explicit_policy = fields.read_optional_implicit(0)?;
+        let inhibit_policy_mapping = fields.read_optional_implicit(1)?;
+        fields.finish()?;
+        if require_explicit_policy.is_none() && inhibit_policy_mapping.is_none() {
+            return Err(Error::InvalidValue);
+        }
+        Ok(Self {
+            require_explicit_policy,
+            inhibit_policy_mapping,
+        })
+    }
+
+    fn encode(&self, writer: &mut Writer) {
+        writer.sequence(|w| {
+            if let Some(skip) = self.require_explicit_policy {
+                w.write_implicit(0, &skip);
+            }
+            if let Some(skip) = self.inhibit_policy_mapping {
+                w.write_implicit(1, &skip);
+            }
+        });
+    }
+}
+
+/// `InhibitAnyPolicy ::= SkipCerts`, an INTEGER (2.5.29.54): how many more
+/// certificates may follow before anyPolicy stops matching.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct InhibitAnyPolicy(pub u64);
+
+impl ExtensionValue for InhibitAnyPolicy {
+    const OID: ObjectIdentifier = id_ce("2.5.29.54");
+
+    fn decode(reader: &mut Reader<'_>) -> Result<Self, Error> {
+        Ok(Self(reader.read()?))
+    }
+
+    fn encode(&self, writer: &mut Writer) {
+        writer.write(&self.0);
+    }
+}
+
 /// `AccessDescription ::= SEQUENCE { accessMethod OBJECT IDENTIFIER,
 /// accessLocation GeneralName }`.
 #[derive(Clone, Debug, PartialEq, Eq)]

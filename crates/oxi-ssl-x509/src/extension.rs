@@ -105,8 +105,11 @@ impl Extension {
     }
 
     /// Reads one Extension. A critical flag written out as FALSE is refused,
-    /// as DER leaves a DEFAULT value out (X.690 11.5), and the value is read
-    /// one level deeper as the element it holds.
+    /// as DER leaves a DEFAULT value out (X.690 11.5). The value's octets
+    /// are kept unread: a typed view checks them when it decodes them, and
+    /// an extension nobody here knows stays opaque, so a certificate whose
+    /// unknown extension holds something other than one DER element still
+    /// reads, as it does in OpenSSL, and fails only where it is processed.
     fn decode(reader: &mut Reader<'_>) -> Result<Self, Error> {
         let mut fields = reader.read_sequence()?;
         let oid = fields.read()?;
@@ -116,9 +119,6 @@ impl Extension {
             None => false,
         };
         let value: OctetString = fields.read()?;
-        let mut inner = fields.encapsulated(value.as_bytes())?;
-        inner.read_element()?;
-        inner.finish()?;
         fields.finish()?;
         Ok(Self {
             oid,
