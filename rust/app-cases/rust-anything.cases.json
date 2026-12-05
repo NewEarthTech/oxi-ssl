@@ -109,6 +109,26 @@
       "digest": "4a609a4db65310086062b8959724cc72bd532881b8dadce531eb9c926526f128",
       "wild": []
     },
+    "dash-abbreviated-version": {
+      "digest": "1c4ea1a5e323f3f03e287c4d5e07ba3bd233f3c8237e82997789f44544450afc",
+      "wild": []
+    },
+    "dash-dash-alone": {
+      "digest": "1bfba982dd4f92fe0e2569eb00786e1afc33885737f771400efdea108aa1a07c",
+      "wild": []
+    },
+    "dash-three-dashes-help": {
+      "digest": "79cec7f8caf87ff9221b6c209bfa15309160a23f24ee9197a4f47b64e625c3e3",
+      "wild": []
+    },
+    "dash-upper-h": {
+      "digest": "cafc1a5ce58f75d6239305ed83c373c764449edb91e1c35d029b86f8c366a0de",
+      "wild": []
+    },
+    "dash-version-with-value": {
+      "digest": "66fe47c4fb34bb90ce124bcc231cd39f05089258f8b75692b24e2f49f5358347",
+      "wild": []
+    },
     "dgst-abbreviated-option": {
       "digest": "c9a564b313ce078a01c2cd17bb1bfcfaf78d82b88de41387c5c93d701b996fe2",
       "wild": []
@@ -2941,6 +2961,10 @@
       "digest": "f3f7b45bb05be9bee81ec3fd6887951bf82dc575cafe33b713d17004186df61b",
       "wild": []
     },
+    "pkeyutl-ecdsa-sign-rawin-folder": {
+      "digest": "10a6aaee1512d31647a6ffa6f8632558512a47addc23146fd9834063302a8f97",
+      "wild": []
+    },
     "pkeyutl-ecdsa-verify-digest": {
       "digest": "7fb49ed172b3f908a923185a66dd5953764daae7d9851aeab2d3bdd89952fe3b",
       "wild": []
@@ -2971,6 +2995,10 @@
     },
     "pkeyutl-ecdsa-verify-rawin": {
       "digest": "a0c8916acd155acc08b5dc033df3eeab61f63268f1c6feca31724f3137e232f2",
+      "wild": []
+    },
+    "pkeyutl-ecdsa-verify-rawin-folder": {
+      "digest": "d1b1b9a6a09b14d09b95d1a57ff26c879d979604da90aaecce65ba342072dd14",
       "wild": []
     },
     "pkeyutl-ecdsa-verify-stdin": {
@@ -3823,6 +3851,10 @@
     },
     "version-extra": {
       "digest": "28995c409cefbaa43711a936316e7e9c48b00c9fcadcf4c1cdb4ea39a687982a",
+      "wild": []
+    },
+    "version-help": {
+      "digest": "5dc4681d1f1e8219b4ef2ea9eff989cc72694156ba32489f16335cd011c0eb9c",
       "wild": []
     }
   }

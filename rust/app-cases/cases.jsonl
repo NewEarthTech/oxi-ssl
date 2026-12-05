@@ -954,3 +954,11 @@
 {"name": "pkeyutl-ber-sign", "args": ["pkeyutl", "-sign", "-inkey", "keys/ber-c18.der", "-in", "keys/msg.txt"]}
 {"name": "pkeyutl-ber-verify-pubin", "args": ["pkeyutl", "-verify", "-pubin", "-inkey", "keys/ber-c24.der", "-in", "keys/msg.txt", "-sigfile", "keys/ber.sig"]}
 {"name": "dgst-ber-sign", "args": ["dgst", "-sign", "keys/ber-c19.pem", "-hex", "keys/msg.txt"]}
+{"name": "version-help", "args": ["version", "-help"]}
+{"name": "dash-abbreviated-version", "args": ["-vers"]}
+{"name": "dash-upper-h", "args": ["-H"]}
+{"name": "dash-dash-alone", "args": ["--"]}
+{"name": "dash-three-dashes-help", "args": ["---help"]}
+{"name": "dash-version-with-value", "args": ["-v=1"]}
+{"name": "pkeyutl-ecdsa-sign-rawin-folder", "args": ["pkeyutl", "-sign", "-inkey", "keys/P-256.pem", "-rawin", "-in", "keys"]}
+{"name": "pkeyutl-ecdsa-verify-rawin-folder", "args": ["pkeyutl", "-verify", "-pubin", "-inkey", "keys/P-256.pub", "-rawin", "-in", "keys", "-sigfile", "keys/P-256.sig"]}

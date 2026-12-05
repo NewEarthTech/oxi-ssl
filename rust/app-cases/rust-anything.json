@@ -455,6 +455,9 @@
     "pkeyutl-ecdsa-p-384-verify-default": [
       "stderr"
     ],
+    "pkeyutl-ecdsa-sign-rawin-folder": [
+      "stderr"
+    ],
     "pkeyutl-ecdsa-verify-digest-of-digest": [
       "stderr"
     ],
@@ -462,6 +465,9 @@
       "stderr"
     ],
     "pkeyutl-ecdsa-verify-other-digest": [
+      "stderr"
+    ],
+    "pkeyutl-ecdsa-verify-rawin-folder": [
       "stderr"
     ],
     "pkeyutl-ed25519-bad-instance": [
@@ -1632,6 +1638,14 @@
     "pkey-ber-c25",
     "pkeyutl-ber-sign",
     "pkeyutl-ber-verify-pubin",
-    "dgst-ber-sign"
+    "dgst-ber-sign",
+    "version-help",
+    "dash-abbreviated-version",
+    "dash-upper-h",
+    "dash-dash-alone",
+    "dash-three-dashes-help",
+    "dash-version-with-value",
+    "pkeyutl-ecdsa-sign-rawin-folder",
+    "pkeyutl-ecdsa-verify-rawin-folder"
   ]
 }
