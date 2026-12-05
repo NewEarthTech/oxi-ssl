@@ -7,7 +7,9 @@ use zeroize::Zeroize;
 
 use crate::aead::{Aead, TAG_SIZE, Tag, release_if};
 use crate::stack::wiping_stack;
-use crate::{Aes128, Aes192, Aes256, BLOCK_SIZE, BlockCipher, Error, Ghash};
+use crate::{
+    Aes128, Aes192, Aes256, Aria128, Aria192, Aria256, BLOCK_SIZE, BlockCipher, Error, Ghash,
+};
 
 /// The longest plaintext for one IV: 2^39 − 256 bits (SP 800-38D §5.2.1.1),
 /// which keeps the 32-bit block counter from wrapping.
@@ -29,7 +31,9 @@ const BATCH: usize = 16;
 /// open with a 12-byte IV).
 const STACK_WORDS: usize = 200;
 
-/// GCM over a block cipher `C` (NIST SP 800-38D).
+/// GCM over a 128-bit block cipher `C` (NIST SP 800-38D): AES, or ARIA as
+/// OpenSSL's `ARIA-128-GCM` and its kin and the TLS 1.2 suites of RFC 6209
+/// run it.
 ///
 /// [`Aes128Gcm`] and [`Aes256Gcm`] are the record ciphers of the TLS 1.3
 /// suites `TLS_AES_128_GCM_SHA256` and `TLS_AES_256_GCM_SHA384`. Through the
@@ -65,6 +69,12 @@ pub type Aes128Gcm = AesGcm<Aes128>;
 pub type Aes192Gcm = AesGcm<Aes192>;
 /// AES-GCM with a 32-byte key.
 pub type Aes256Gcm = AesGcm<Aes256>;
+/// ARIA-GCM with a 16-byte key.
+pub type Aria128Gcm = AesGcm<Aria128>;
+/// ARIA-GCM with a 24-byte key.
+pub type Aria192Gcm = AesGcm<Aria192>;
+/// ARIA-GCM with a 32-byte key.
+pub type Aria256Gcm = AesGcm<Aria256>;
 
 impl<C: BlockCipher> AesGcm<C> {
     /// GCM over an expanded key, such as an [`crate::Aes`] chosen at run time.
@@ -225,7 +235,7 @@ fn lengths_block(aad_len: usize, text_len: usize) -> [u8; BLOCK_SIZE] {
     block
 }
 
-macro_rules! aes_gcm {
+macro_rules! gcm_over {
     ($cipher:ty, $key_len:literal) => {
         impl AesGcm<$cipher> {
             #[doc = concat!("Expand a ", $key_len, "-byte key.")]
@@ -263,9 +273,12 @@ macro_rules! aes_gcm {
     };
 }
 
-aes_gcm!(Aes128, 16);
-aes_gcm!(Aes192, 24);
-aes_gcm!(Aes256, 32);
+gcm_over!(Aes128, 16);
+gcm_over!(Aes192, 24);
+gcm_over!(Aes256, 32);
+gcm_over!(Aria128, 16);
+gcm_over!(Aria192, 24);
+gcm_over!(Aria256, 32);
 
 fn check_nonce(nonce: &[u8]) -> Result<(), Error> {
     if nonce.len() != DIRECT_IV_LEN {
