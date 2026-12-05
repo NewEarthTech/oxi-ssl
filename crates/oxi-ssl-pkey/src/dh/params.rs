@@ -341,3 +341,97 @@ fn halve(x: &Uint) -> Uint {
 fn to_bytes(x: &Uint, len: usize) -> Vec<u8> {
     x.to_be_bytes(len).unwrap_or_default()
 }
+
+#[cfg(test)]
+mod tests {
+    use alloc::vec;
+
+    use oxi_ssl_bignum::{Modulus, Uint};
+    use subtle::ConstantTimeEq;
+
+    use super::super::{Error, Group};
+    use super::Params;
+
+    /// An odd value of exactly `bits` bits, as big-endian bytes.
+    fn odd(bits: usize) -> alloc::vec::Vec<u8> {
+        let mut bytes = vec![0x5au8; bits.div_ceil(8)];
+        bytes[0] = 1 << ((bits - 1) % 8);
+        let last = bytes.len() - 1;
+        bytes[last] |= 1;
+        bytes
+    }
+
+    #[test]
+    fn the_modulus_is_bounded_as_openssl_bounds_it() {
+        let check = |bits| Params::new(&odd(bits), &[2], None).err();
+        assert_eq!(check(511), Some(Error::ModulusTooSmall));
+        assert_eq!(check(512), None);
+        assert_eq!(check(10_000), None);
+        assert_eq!(check(10_001), Some(Error::ModulusTooLarge));
+        let mut even = odd(1024);
+        let last = even.len() - 1;
+        even[last] &= 0xfe;
+        assert_eq!(
+            Params::new(&even, &[2], None).err(),
+            Some(Error::InvalidModulus)
+        );
+    }
+
+    #[test]
+    fn the_generator_is_in_range() {
+        let p = odd(1024);
+        let p_minus_1 = {
+            let mut bytes = p.clone();
+            let last = bytes.len() - 1;
+            bytes[last] -= 1;
+            bytes
+        };
+        for g in [&[0u8][..], &[1], &p_minus_1, &p] {
+            assert_eq!(
+                Params::new(&p, g, None).err(),
+                Some(Error::InvalidGenerator)
+            );
+        }
+        assert!(Params::new(&p, &[2], None).is_ok());
+    }
+
+    /// Every named group's p passes Fermat's test to base 2 and its g has
+    /// order q, so that a changed constant shows.
+    #[test]
+    fn named_groups_are_primes_with_a_generator_of_order_q() {
+        for group in Group::ALL {
+            let params = group.params();
+            let p = params.modulus();
+            let mut p_minus_1 = p.modulus().clone();
+            p_minus_1.sub_assign(&Uint::one(1));
+            let two = p.to_residue(&Uint::from_u64(2, 1));
+            let fermat = p.pow_vartime(&two, &p_minus_1);
+            assert!(bool::from(fermat.ct_eq(&p.one())), "{group}: p");
+            let q = Uint::from_be_bytes(&params.q().unwrap_or_default());
+            let order = p.pow_vartime(&p.to_residue(params.generator()), &q);
+            assert!(bool::from(order.ct_eq(&p.one())), "{group}: g^q");
+            assert!(q.bits_vartime() >= 2 * group.security_bits(), "{group}: q");
+            if group.is_safe_prime() {
+                let q_modulus = Modulus::new(&q).expect("odd");
+                let two = q_modulus.to_residue(&Uint::from_u64(2, 1));
+                let mut q_minus_1 = q.clone();
+                q_minus_1.sub_assign(&Uint::one(1));
+                let fermat = q_modulus.pow_vartime(&two, &q_minus_1);
+                assert!(bool::from(fermat.ct_eq(&q_modulus.one())), "{group}: q");
+            }
+        }
+    }
+
+    #[test]
+    fn a_named_group_is_found_from_its_values() {
+        for group in Group::ALL {
+            let named = group.params();
+            let q = named.q().unwrap_or_default();
+            let found = Params::new(&named.p(), &named.g(), Some(&q)).expect("valid");
+            assert_eq!(found.group(), Some(group));
+            let without_q = Params::new(&named.p(), &named.g(), None).expect("valid");
+            assert_eq!(without_q.group(), Some(group));
+            assert_eq!(without_q, named);
+        }
+    }
+}

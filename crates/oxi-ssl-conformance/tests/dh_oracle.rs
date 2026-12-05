@@ -890,3 +890,66 @@ fn x942_extras_come_back_as_read() {
         );
     }
 }
+
+/// `2^((p - 1) / 61) mod p` for the FB parameters' `p`: an element of order
+/// 61, which divides `(p - 1) / q`, so that a private value of 61 gives a
+/// shared secret of 1 (computed with Python's `pow`).
+const ORDER_61: &str = concat!(
+    "900e9309a0f314d87d01e9733eefbb150e5ca7bb315ff123ce021b2b92d9d54b",
+    "124cd3a85ade7823602fec682aaeb09d40f9bb54a835be144c4cf86c914b8ddb",
+    "086f18bb4b4ebdcdb2d8b975fcc2caaa4a506ea84647e5d1ed9dbc27712396c8",
+    "747aa9d94a309d8dc6d2c127c672bf171d280e12e5ebc1780bd0040da263ee78",
+    "2d74cbfa872e36b7446ab0882b4f7ad067693755d221a1d27357422c6852fb51",
+    "ad46f54dc039f801168caffb265e13ce9bafcc1c4c3dbec4abffae778b9a178d",
+    "b0655756d9f4f155b13fe5d3af8713778f1ecf1f2d3ff4f27344e4f3a8b7199d",
+    "c1e1d3247183ee9d64612e635aeb59efd312b251958902cf58e2f9396e6674ce",
+);
+
+#[test]
+fn a_shared_secret_of_one_is_refused_by_both() {
+    let (p, g, _) = fb_parameters();
+    let params = dh::Params::new(&p, &g, None).expect("FB parameters without q");
+    let y = oxi_ssl_conformance::hex(ORDER_61).expect("hex");
+    let peer = dh::PublicKey::new(&params, &y).expect("in range, and no q to test it against");
+    let key = dh::PrivateKey::from_bytes(&params, &[61]).expect("in range");
+    assert_eq!(
+        key.diffie_hellman(&peer).err(),
+        Some(dh::Error::InvalidSharedSecret)
+    );
+    assert_eq!(
+        key.diffie_hellman_unpadded(&peer).err(),
+        Some(dh::Error::InvalidSharedSecret)
+    );
+    for oracle in oracles_or_skip("a_shared_secret_of_one_is_refused_by_both") {
+        let key_path = scratch(
+            "x61.pem",
+            PrivateKey::from(dh::PrivateKey::from_bytes(&params, &[61]).expect("in range"))
+                .to_pem()
+                .as_bytes(),
+        );
+        let peer_path = scratch("y61.pem", PublicKey::from(peer.clone()).to_pem().as_bytes());
+        for pad in [false, true] {
+            let refused = oracle_derive(&oracle, &key_path, &peer_path, pad).expect_err("Z = 1");
+            assert!(refused.contains("invalid secret"), "{refused}");
+        }
+    }
+}
+
+#[test]
+fn a_private_value_length_of_zero_is_dropped_as_the_oracle_drops_it() {
+    let p = Group::Ffdhe2048.params().p();
+    let with_zero = parameters_der(&[&p, &[2], &[]], &[]);
+    let without = parameters_der(&[&p, &[2]], &[]);
+    let read = DhParameters::from_pkcs3_der(&with_zero).expect("reads");
+    assert_eq!(read.to_der(), without);
+    for oracle in
+        oracles_or_skip("a_private_value_length_of_zero_is_dropped_as_the_oracle_drops_it")
+    {
+        let path = scratch(
+            "plen0.pem",
+            oxi_ssl::pem::encode("DH PARAMETERS", &with_zero).as_bytes(),
+        );
+        let rewritten = output(&oracle, &["pkeyparam", "-in", path_str(&path)]).expect("reads");
+        assert_eq!(rewritten, read.to_pem().into_bytes());
+    }
+}

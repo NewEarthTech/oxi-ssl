@@ -32,7 +32,7 @@ impl Uint {
                 return Some(if one { symbol } else { 0 });
             }
             // a = 2^k a', and (2 / m) is -1 exactly when m is 3 or 5 mod 8.
-            let zeros = limb::trailing_zeros(&a) as usize;
+            let zeros = trailing_zeros_vartime(&a);
             if zeros > 0 {
                 limb::shr_public(&mut shifted, &a, zeros);
                 a.copy_from_slice(&shifted);
@@ -51,6 +51,15 @@ impl Uint {
             limb::sub_assign(&mut a, &m);
         }
     }
+}
+
+/// The number of trailing zero bits of a nonzero public value.
+fn trailing_zeros_vartime(words: &[u64]) -> usize {
+    let index = words.iter().position(|&word| word != 0).unwrap_or(0);
+    64 * index
+        + words
+            .get(index)
+            .map_or(0, |word| word.trailing_zeros() as usize)
 }
 
 /// The low word.
