@@ -426,18 +426,38 @@ mod byte_arguments {
         (b"a\\b", b"z"),
     ];
 
-    /// The folder, made once for every test that runs in it.
+    /// The folder, made once for every test that runs in it. A file system
+    /// that takes only UTF-8 names, as APFS does, gets none of the other
+    /// files, and both binaries then see the same folder.
     fn folder() -> PathBuf {
         static DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
         DIR.get_or_init(|| {
             let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("cli_dgst_byte_arguments");
             fs::create_dir_all(&dir).unwrap_or_else(|err| panic!("{}: {err}", dir.display()));
+            let any_bytes = takes_names_that_are_not_utf8(&dir);
             for (name, body) in FILES {
+                if !any_bytes && std::str::from_utf8(name).is_err() {
+                    println!(
+                        "SKIP file {}: the file system takes only UTF-8 names",
+                        name.escape_ascii()
+                    );
+                    continue;
+                }
                 super::write_atomically(&dir.join(OsStr::from_bytes(name)), body);
             }
             dir
         })
         .clone()
+    }
+
+    /// Whether the file system holding `dir` takes a name that is not UTF-8.
+    fn takes_names_that_are_not_utf8(dir: &Path) -> bool {
+        let probe = dir.join(OsStr::from_bytes(b"probe\xff"));
+        if fs::write(&probe, b"").is_err() {
+            return false;
+        }
+        fs::remove_file(&probe).unwrap_or_else(|err| panic!("{}: {err}", probe.display()));
+        true
     }
 
     fn run(binary: &Path, dir: &Path, args: &[&[u8]]) -> Output {

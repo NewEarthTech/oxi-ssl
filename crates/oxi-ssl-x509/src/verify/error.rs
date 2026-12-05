@@ -33,6 +33,10 @@ pub enum VerifyErrorKind {
     UnableToVerifyLeafSignature,
     /// The path needs more intermediates than the depth limit allows.
     CertChainTooLong,
+    /// The trust anchor's trust settings reject the purpose, or name
+    /// others and not it (openssl-verification-options(1), "Trust
+    /// Anchors").
+    CertRejected,
     /// An issuing certificate is not a CA: no cA flag (RFC 5280 section
     /// 6.1.4 (k)), or a keyUsage without keyCertSign.
     InvalidCa,
@@ -42,7 +46,9 @@ pub enum VerifyErrorKind {
     /// A certificate does not suit the purpose asked for.
     InvalidPurpose,
     /// An issuing certificate's keyUsage lacks keyCertSign (section 6.1.4
-    /// (n)).
+    /// (n)). `openssl verify` prints it after [`VerifyErrorKind::InvalidCa`]
+    /// for the same certificate, so it is never the first failure and
+    /// [`verify`](crate::verify) does not return it.
     KeyUsageNoCertSign,
     /// A critical extension oxi-ssl does not process (section 4.2).
     UnhandledCriticalExtension,
@@ -80,6 +86,12 @@ pub enum VerifyErrorKind {
     CaKeyTooSmall,
     /// A signature's digest is weaker than the security level.
     CaMdTooWeak,
+    /// The verification needs more work than oxi-ssl allows: one name
+    /// constraints extension against one certificate past OpenSSL's limit
+    /// of 2^20 name-subtree pairs, or the whole call past its budget of
+    /// signature checks, key decodes, issuer lookups and comparisons.
+    /// OpenSSL reports its limit with this number.
+    WorkLimitExceeded,
     /// A certificate's signature algorithm is not one oxi-ssl verifies.
     UnsupportedSignatureAlgorithm,
     /// The issuer's key is of another algorithm than the signature.
@@ -109,6 +121,7 @@ impl VerifyErrorKind {
             Self::UnableToGetIssuerCertLocally => (20, "unable to get local issuer certificate"),
             Self::UnableToVerifyLeafSignature => (21, "unable to verify the first certificate"),
             Self::CertChainTooLong => (22, "certificate chain too long"),
+            Self::CertRejected => (28, "certificate rejected"),
             Self::InvalidCa => (79, "invalid CA certificate"),
             Self::PathLengthExceeded => (25, "path length constraint exceeded"),
             Self::InvalidPurpose => (26, "unsuitable certificate purpose"),
@@ -133,6 +146,7 @@ impl VerifyErrorKind {
             Self::EeKeyTooSmall => (66, "EE certificate key too weak"),
             Self::CaKeyTooSmall => (67, "CA certificate key too weak"),
             Self::CaMdTooWeak => (68, "CA signature digest algorithm too weak"),
+            Self::WorkLimitExceeded => (1, "unspecified certificate verification error"),
         }
     }
 

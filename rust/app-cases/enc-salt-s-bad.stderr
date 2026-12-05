@@ -1,0 +1,4 @@
+hex string is too short, padding with zero bytes to length
+non-hex digit
+invalid hex salt value
+[..]

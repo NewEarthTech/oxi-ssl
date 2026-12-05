@@ -43,6 +43,7 @@ extern crate alloc;
 
 mod algorithm;
 mod block;
+pub mod bytes_to_key;
 pub mod hkdf;
 mod hmac;
 mod keccak;

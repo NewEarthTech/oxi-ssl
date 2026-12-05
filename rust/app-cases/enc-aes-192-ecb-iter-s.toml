@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["enc", "-aes-192-ecb", "-iter", "1000", "-k", "secret", "-S", "0102030405060708", "-p", "-in", "enc/text.txt"]
+status.code = 0
+fs.sandbox = true
+binary = true

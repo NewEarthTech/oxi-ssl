@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["enc", "-d", "-a", "-in", "b/vtab.b64"]
+status.code = 0
+fs.sandbox = true
+fs.base = "enc-b64-d-vtab.in"

@@ -85,6 +85,8 @@ fn mul_fixed<const N: usize>(
         <&[u64; N]>::try_from(b),
     ) {
         (Ok(n), Ok(out), Ok(a), Ok(b)) => {
+            #[cfg(test)]
+            tally::record(false, Some(N));
             mul_words(n, n0inv, out, a, b, t);
             true
         }
@@ -106,6 +108,8 @@ fn sqr_fixed<const N: usize>(
         <&[u64; N]>::try_from(a),
     ) {
         (Ok(n), Ok(out), Ok(a)) => {
+            #[cfg(test)]
+            tally::record(true, Some(N));
             sqr_words(n, n0inv, out, a, t);
             true
         }
@@ -115,11 +119,15 @@ fn sqr_fixed<const N: usize>(
 
 /// [`mont_mul`] at any other width.
 fn mul_any(n: &[u64], n0inv: u64, out: &mut [u64], a: &[u64], b: &[u64], t: &mut [u64]) {
+    #[cfg(test)]
+    tally::record(false, None);
     mul_words(n, n0inv, out, a, b, t);
 }
 
 /// [`mont_sqr`] at any other width.
 fn sqr_any(n: &[u64], n0inv: u64, out: &mut [u64], a: &[u64], t: &mut [u64]) {
+    #[cfg(test)]
+    tally::record(true, None);
     sqr_words(n, n0inv, out, a, t);
 }
 
@@ -227,8 +235,56 @@ fn mac_row(acc: &mut [u64], a: &[u64], b: u64) -> u64 {
     carry
 }
 
+/// The kernel calls each thread makes, counted in this crate's unit tests
+/// only, so that they hold the speed choices no output shows: which copy of
+/// the loops a width reaches, and how many products and squares an
+/// exponentiation takes.
+#[cfg(test)]
+pub(crate) mod tally {
+    use core::cell::Cell;
+
+    /// The calls one piece of work made.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub(crate) struct Tally {
+        /// Montgomery products.
+        pub(crate) products: usize,
+        /// Montgomery squares.
+        pub(crate) squares: usize,
+        /// The width of the unrolled copy the last call ran in; `None` for
+        /// the loops that take any width.
+        pub(crate) copy: Option<usize>,
+    }
+
+    std::thread_local! {
+        static CALLS: Cell<Tally> = const {
+            Cell::new(Tally { products: 0, squares: 0, copy: None })
+        };
+    }
+
+    pub(super) fn record(square: bool, copy: Option<usize>) {
+        CALLS.with(|calls| {
+            let mut tally = calls.get();
+            if square {
+                tally.squares += 1;
+            } else {
+                tally.products += 1;
+            }
+            tally.copy = copy;
+            calls.set(tally);
+        });
+    }
+
+    /// The kernel calls `work` makes on this thread.
+    pub(crate) fn of(work: impl FnOnce()) -> Tally {
+        CALLS.with(|calls| calls.set(Tally::default()));
+        work();
+        CALLS.with(Cell::get)
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use super::tally::{Tally, of};
     use super::*;
     use alloc::vec;
     use alloc::vec::Vec;
@@ -341,6 +397,42 @@ mod tests {
             let mut out = vec![0u64; len];
             mont_mul(&n, n0inv(&n), &mut out, &a, &b, &mut t);
             assert_eq!(out, reference(&n, &a, &b), "{len} words");
+        }
+    }
+
+    /// Each width with its own copy of the loops reaches it, for products
+    /// and squares alike, and other widths take the loops for any width.
+    #[test]
+    fn each_rsa_width_reaches_its_own_copy_of_the_loops() {
+        let mut rng = Xorshift(0x0d15_ba7c);
+        for (len, copy) in [
+            (16, Some(16)),
+            (24, Some(24)),
+            (32, Some(32)),
+            (48, Some(48)),
+            (64, Some(64)),
+            (1, None),
+            (17, None),
+            (65, None),
+        ] {
+            let n = modulus(&mut rng, len, false);
+            let (a, b) = (below(&mut rng, &n, 0), below(&mut rng, &n, 0));
+            let mut t = vec![0u64; 2 * len];
+            let mut out = vec![0u64; len];
+            let product = of(|| mont_mul(&n, n0inv(&n), &mut out, &a, &b, &mut t));
+            let product_tally = Tally {
+                products: 1,
+                squares: 0,
+                copy,
+            };
+            assert_eq!(product, product_tally, "product, {len} words");
+            let square = of(|| mont_sqr(&n, n0inv(&n), &mut out, &a, &mut t));
+            let square_tally = Tally {
+                products: 0,
+                squares: 1,
+                copy,
+            };
+            assert_eq!(square, square_tally, "square, {len} words");
         }
     }
 

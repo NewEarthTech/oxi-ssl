@@ -247,7 +247,8 @@ fn ca_name(text: &str) -> Name {
 
 /// Twelve CAs, each issued by every other, and a leaf issued by the first:
 /// the simple paths through the pool number in the hundreds of millions,
-/// and none reaches the store, so only the search limits end the search.
+/// and none reaches the store, so the expansion limit ends the search
+/// before the budget runs out: error 20, not 1.
 #[test]
 fn a_cross_signed_tangle_stops_at_the_search_limits() {
     const CAS: u8 = 12;
@@ -317,5 +318,5 @@ fn a_cross_signed_tangle_stops_at_the_search_limits() {
         "a tangle of {} cross-signed CAs: {result:?} in {elapsed:?}",
         pool.len()
     );
-    assert!(result.is_err());
+    assert_eq!(result, Err(VerifyErrorKind::UnableToGetIssuerCertLocally));
 }

@@ -15,25 +15,25 @@
 use oxi_ssl_hash::{Shake128, Shake256, Xof, XofReader};
 use zeroize::Zeroize;
 
-use super::encoding::unpack;
-use super::poly::{N, Poly, Q};
+use super::encoding::{Width, unpack};
+use super::poly::{N, Poly, Q, Scaled, scale};
 
 /// SHAKE128's rate: the bytes one squeeze block yields.
 const SHAKE128_RATE: usize = 168;
 /// SHAKE256's rate.
 const SHAKE256_RATE: usize = 136;
 
-/// Writes accepted coefficients into `poly` in order and ignores any after
+/// Writes accepted coefficients into `slots` in order and ignores any after
 /// the 256th, so a sampler can consume whole XOF blocks without indexing
 /// out of bounds.
-struct Filler<'a> {
-    poly: &'a mut Poly,
+struct Filler<'a, T> {
+    slots: &'a mut [T; N],
     filled: usize,
 }
 
-impl Filler<'_> {
-    fn push(&mut self, value: i32) {
-        if let Some(slot) = self.poly.0.get_mut(self.filled) {
+impl<T> Filler<'_, T> {
+    fn push(&mut self, value: T) {
+        if let Some(slot) = self.slots.get_mut(self.filled) {
             *slot = value;
             self.filled += 1;
         }
@@ -46,33 +46,39 @@ impl Filler<'_> {
 
 /// RejNTTPoly (Algorithm 30) of ρ ‖ s ‖ r: a uniform element of T_q, with
 /// coefficients in [0, q).
-fn rej_ntt_poly(rho: &[u8; 32], s: u8, r: u8, a_hat: &mut Poly) {
+fn rej_ntt_poly(rho: &[u8; 32], s: u8, r: u8, a_hat: &mut [u32; N]) {
     let mut xof = Shake128::default();
     xof.update(rho);
     xof.update(&[s, r]);
     let mut reader = xof.reader();
     let mut block = [0u8; SHAKE128_RATE];
     let mut filler = Filler {
-        poly: a_hat,
+        slots: a_hat,
         filled: 0,
     };
     while !filler.is_full() {
         reader.read(&mut block);
         for &[b0, b1, b2] in block.as_chunks::<3>().0 {
             // CoeffFromThreeBytes (Algorithm 14).
-            let z = i32::from(b0) | i32::from(b1) << 8 | i32::from(b2 & 0x7f) << 16;
-            if z < Q {
+            let z = u32::from(b0) | u32::from(b1) << 8 | u32::from(b2 & 0x7f) << 16;
+            if z < Q as u32 {
                 filler.push(z);
             }
         }
     }
 }
 
-/// ExpandA (Algorithm 32): Â[r][s] = RejNTTPoly(ρ ‖ s ‖ r).
-pub(super) fn expand_a<const K: usize, const L: usize>(rho: &[u8; 32], a_hat: &mut [[Poly; L]; K]) {
+/// ExpandA (Algorithm 32): Â[r][s] = RejNTTPoly(ρ ‖ s ‖ r), in the
+/// [`Scaled`] form every product with Â takes.
+pub(super) fn expand_a<const K: usize, const L: usize>(
+    rho: &[u8; 32],
+    a_hat: &mut [[Scaled; L]; K],
+) {
+    let mut sample = [0u32; N];
     for (r, row) in (0u8..).zip(a_hat.iter_mut()) {
         for (s, entry) in (0u8..).zip(row.iter_mut()) {
-            rej_ntt_poly(rho, s, r, entry);
+            rej_ntt_poly(rho, s, r, &mut sample);
+            scale(&sample, entry);
         }
     }
 }
@@ -91,7 +97,10 @@ fn rej_bounded_poly(rho_prime: &[u8; 64], index: u16, eta: i32, a: &mut Poly) {
     xof.update(&index.to_le_bytes());
     let mut reader = xof.reader();
     let mut block = [0u8; SHAKE256_RATE];
-    let mut filler = Filler { poly: a, filled: 0 };
+    let mut filler = Filler {
+        slots: &mut a.0,
+        filled: 0,
+    };
     while !filler.is_full() {
         reader.read(&mut block);
         for &byte in &block {
@@ -128,11 +137,11 @@ pub(super) fn expand_mask<const L: usize>(
     rho_double_prime: &[u8; 64],
     kappa: u16,
     gamma1: i32,
-    z_bits: u32,
+    z_bits: Width,
     y: &mut [Poly; L],
 ) {
-    let mut buffer = [0u8; 32 * 20];
-    let v = &mut buffer[..32 * z_bits as usize];
+    let mut buffer = [0u8; Width::Bits20.packed_len()];
+    let v = &mut buffer[..z_bits.packed_len()];
     for (r, poly) in (0u16..).zip(y.iter_mut()) {
         let mut xof = Shake256::default();
         xof.update(rho_double_prime);

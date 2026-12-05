@@ -1,0 +1,5 @@
+enter ChaCha20 encryption password:
+Verifying - enter ChaCha20 encryption password:
+*** WARNING : deprecated key derivation used.
+Using -iter or -pbkdf2 would be better.
+[..]
