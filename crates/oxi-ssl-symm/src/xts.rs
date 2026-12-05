@@ -342,6 +342,7 @@ mod tests {
 
     #[test]
     fn data_units_from_one_block_to_two_to_the_20_blocks() {
+        assert_eq!(XTS_MAX_DATA_UNIT, 16 << 20);
         let xts = Aes128Xts::new(&key()).unwrap();
         for len in 0..16 {
             let mut data = alloc::vec![1; len];

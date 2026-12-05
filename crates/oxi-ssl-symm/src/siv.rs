@@ -333,6 +333,7 @@ mod tests {
 
     #[test]
     fn at_most_126_components_are_taken() {
+        assert_eq!(SIV_MAX_ASSOCIATED_DATA, 126);
         let siv = Aes128Siv::new(&[1; 32]);
         let components: Vec<&[u8]> = alloc::vec![&[][..]; SIV_MAX_ASSOCIATED_DATA + 1];
         let mut buffer = [7; 3];

@@ -31,11 +31,46 @@ pub const KW_DEFAULT_IV: [u8; 8] = [0xa6; 8];
 /// first half of its alternative initial value.
 pub const KWP_DEFAULT_IV: [u8; 4] = [0xa6, 0x59, 0x59, 0xa6];
 
-/// KW takes fewer than 2^54 semiblocks of plaintext (SP 800-38F Table 1).
-const KW_MAX_SEMIBLOCKS: u64 = (1 << 54) - 1;
+/// The input lengths an operation takes, in bytes: a whole number of
+/// `step`s from `min` to `max`.
+struct Lengths {
+    step: usize,
+    min: u64,
+    max: u64,
+}
 
-/// KWP takes fewer than 2^32 bytes of plaintext.
-const KWP_MAX_LEN: u64 = (1 << 32) - 1;
+impl Lengths {
+    fn check(&self, len: usize) -> Result<(), Error> {
+        if !len.is_multiple_of(self.step) || !(self.min..=self.max).contains(&(len as u64)) {
+            return Err(Error::InvalidInputLength { len });
+        }
+        Ok(())
+    }
+}
+
+/// SP 800-38F Table 1: KW wraps 2 to 2^54 − 1 semiblocks, so it unwraps 3
+/// to 2^54; KWP wraps 1 to 2^32 − 1 bytes, which pad to at most 2^29
+/// semiblocks, so it unwraps 2 to 2^29 + 1.
+const KW_WRAP: Lengths = Lengths {
+    step: SEMIBLOCK,
+    min: 2 * 8,
+    max: 8 * ((1 << 54) - 1),
+};
+const KW_UNWRAP: Lengths = Lengths {
+    step: SEMIBLOCK,
+    min: 3 * 8,
+    max: 8 * (1 << 54),
+};
+const KWP_WRAP: Lengths = Lengths {
+    step: 1,
+    min: 1,
+    max: (1 << 32) - 1,
+};
+const KWP_UNWRAP: Lengths = Lengths {
+    step: SEMIBLOCK,
+    min: 2 * 8,
+    max: 8 * ((1 << 29) + 1),
+};
 
 /// The stack a wrap or unwrap may use, in 64-bit words: one and a half times the
 /// deepest a release build on x86-64 reaches (864 bytes, to unwrap with KWP,
@@ -105,12 +140,7 @@ impl<C: BlockCipher> AesKw<C> {
     /// semiblocks, from 2 up to 2^54 − 1.
     pub fn wrap(&self, key_data: &[u8]) -> Result<Vec<u8>, Error> {
         let len = key_data.len();
-        if !len.is_multiple_of(SEMIBLOCK)
-            || len < 2 * SEMIBLOCK
-            || len as u64 / 8 > KW_MAX_SEMIBLOCKS
-        {
-            return Err(Error::InvalidInputLength { len });
-        }
+        KW_WRAP.check(len)?;
         let mut out = Vec::with_capacity(len + SEMIBLOCK);
         out.extend_from_slice(&self.iv);
         out.extend_from_slice(key_data);
@@ -132,12 +162,7 @@ impl<C: BlockCipher> AesKw<C> {
     /// nothing is returned.
     pub fn unwrap(&self, wrapped: &[u8]) -> Result<Vec<u8>, Error> {
         let len = wrapped.len();
-        if !len.is_multiple_of(SEMIBLOCK)
-            || len < 3 * SEMIBLOCK
-            || len as u64 / 8 > KW_MAX_SEMIBLOCKS + 1
-        {
-            return Err(Error::InvalidInputLength { len });
-        }
+        KW_UNWRAP.check(len)?;
         let mut work = wrapped.to_vec();
         let forward = &self.forward;
         let iv = &self.iv;
@@ -212,9 +237,7 @@ impl<C: BlockCipher> AesKwp<C> {
     /// bytes.
     pub fn wrap(&self, key_data: &[u8]) -> Result<Vec<u8>, Error> {
         let len = key_data.len();
-        if len == 0 || len as u64 > KWP_MAX_LEN {
-            return Err(Error::InvalidInputLength { len });
-        }
+        KWP_WRAP.check(len)?;
         let padded = len.next_multiple_of(SEMIBLOCK);
         let mut out = Vec::with_capacity(padded + SEMIBLOCK);
         out.extend_from_slice(&self.iv);
@@ -237,10 +260,7 @@ impl<C: BlockCipher> AesKwp<C> {
     /// what was decrypted is zeroed and nothing is returned. Which check
     /// failed is not revealed.
     pub fn unwrap(&self, wrapped: &[u8]) -> Result<Vec<u8>, Error> {
-        let len = wrapped.len();
-        if !len.is_multiple_of(SEMIBLOCK) || len < 2 * SEMIBLOCK || len as u64 / 8 > (1 << 29) + 1 {
-            return Err(Error::InvalidInputLength { len });
-        }
+        KWP_UNWRAP.check(wrapped.len())?;
         let mut work = wrapped.to_vec();
         let forward = &self.forward;
         let iv = &self.iv;
@@ -389,7 +409,7 @@ fn release_length(valid: Choice, key_len: u64, work: &mut [u8]) -> Result<usize,
 mod tests {
     use alloc::vec::Vec;
 
-    use super::{AesKw, AesKwp, KW_DEFAULT_IV};
+    use super::{AesKw, AesKwp, KW_DEFAULT_IV, KW_UNWRAP, KW_WRAP, KWP_UNWRAP, KWP_WRAP};
     use crate::testing::TestRng;
     use crate::{Aes128, Aes256, Error};
 
@@ -553,6 +573,27 @@ mod tests {
                 "length {length}"
             );
         }
+    }
+
+    /// The caps of SP 800-38F Table 1 at their boundaries, through the length
+    /// checks alone: buffers that long cannot be allocated in a test.
+    #[test]
+    fn length_caps_are_those_of_sp_800_38f() {
+        let refused = |len| Err(Error::InvalidInputLength { len });
+        let kw_max = 8 * ((1usize << 54) - 1);
+        assert_eq!(KW_WRAP.check(kw_max), Ok(()));
+        assert_eq!(KW_WRAP.check(kw_max + 8), refused(kw_max + 8));
+        assert_eq!(KW_UNWRAP.check(kw_max + 8), Ok(()));
+        assert_eq!(KW_UNWRAP.check(kw_max + 16), refused(kw_max + 16));
+        let kwp_max = (1usize << 32) - 1;
+        assert_eq!(KWP_WRAP.check(kwp_max), Ok(()));
+        assert_eq!(KWP_WRAP.check(kwp_max + 1), refused(kwp_max + 1));
+        let kwp_unwrap_max = 8 * ((1usize << 29) + 1);
+        assert_eq!(KWP_UNWRAP.check(kwp_unwrap_max), Ok(()));
+        assert_eq!(
+            KWP_UNWRAP.check(kwp_unwrap_max + 8),
+            refused(kwp_unwrap_max + 8)
+        );
     }
 
     #[test]
