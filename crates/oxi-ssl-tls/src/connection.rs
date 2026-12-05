@@ -256,6 +256,13 @@ impl Role {
 /// [`send`](Connection::send) seals application data and
 /// [`read`](Connection::read) returns what the peer sent.
 ///
+/// The connection holds the application data it received until `read`
+/// takes it, and the bytes for the peer until `take_output` takes them.
+/// Neither buffer has a cap: a caller that keeps handing in bytes without
+/// calling `read` and `take_output` grows them without bound. `Stream`
+/// sends the output after every call, and reads from its transport only
+/// once the data received before is read.
+///
 /// On any error the connection writes the alert the error names
 /// ([`Error::alert`]) to its output, unless the peer sent one, and every
 /// later call returns the same error.
