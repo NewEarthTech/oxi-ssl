@@ -7,9 +7,10 @@
 # behind heap pointers, which the scan counts as secret wherever they are
 # read. Every S-box is a Boolean circuit, so a table lookup on a secret
 # would show as a load at a secret address. Camellia-256 runs the same
-# 34-subkey code as Camellia-192, which LLVM emits once, so its block
-# functions are aliases of Camellia-192's and the Camellia-192 roots cover
-# them. A root names its type's path (`NtB5_`) to tell the method apart
+# 34-subkey code as Camellia-192, and two-key Triple DES (DES-EDE) the
+# same 48-round code as three-key (DES-EDE3); LLVM emits each once, so
+# their block functions are aliases and the Camellia-192 and DesEde3 roots
+# cover them. A root names its type's path (`NtB5_`) to tell the method apart
 # from the stack wipe's closure inside it.
 #
 # The 8-byte cores take the cipher as `&dyn BlockCipher<8>`, as the
@@ -44,3 +45,7 @@ root 3cfb15cfb8_decrypt_64:register,data.0
 root 3cfb15cfb1_encrypt_64:register,data.0
 root 3cfb15cfb1_decrypt_64:register,data.0
 root 3ofb12ofb_apply_64:keystream,data.0
+root NtB5_7DesEde33new:key
+root NtB5_7DesEde314encrypt_blocks:blocks.0
+root NtB5_7DesEde314decrypt_blocks:blocks.0
+root NtB5_6DesEde3new:key
