@@ -116,11 +116,10 @@ pub(super) fn run(request: &SignRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> 
     if !signs || (rsa && digest.is_none()) {
         return Err(fail(io, "Error setting context"));
     }
-    if let Some(digest) = digest {
-        if rsa && digest != params.default_digest() && public_restricted(&public) {
-            return Err(fail(io, "Error setting context"));
-        }
-        params.prehashed(digest);
+    if let Some(digest) = digest
+        && params.prehashed(digest).is_none()
+    {
+        return Err(fail(io, "Error setting context"));
     }
     for &opt in request.sigopts {
         let (name, value) = split_pkeyopt(opt);
@@ -184,17 +183,6 @@ pub(super) fn run(request: &SignRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> 
 fn fail(io: &mut Io<'_>, line: impl AsRef<[u8]>) -> u8 {
     say!(io.stderr, line);
     1
-}
-
-/// Whether an RSA-PSS key restricts its signatures.
-fn public_restricted(key: &PublicKey) -> bool {
-    matches!(
-        key,
-        PublicKey::RsaPss {
-            parameters: Some(_),
-            ..
-        }
-    )
 }
 
 /// The digest of `input` under `digest`.

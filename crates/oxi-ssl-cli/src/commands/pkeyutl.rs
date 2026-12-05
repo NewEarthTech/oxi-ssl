@@ -281,7 +281,8 @@ fn operate(request: &PkeyutlRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
     let mut signature_params = SignatureParams::for_key(&key.public(), request.op == Op::Verify);
     // ECDSA and RSA sign a digest. With -rawin or -digest the input is the
     // message, which is digested first, with SHA-256, or the digest an
-    // RSA-PSS key is restricted to, unless -digest names another.
+    // RSA-PSS key is restricted to, unless -digest names another, which
+    // such a key refuses.
     let prehash = if signs_digest(algorithm) && (request.rawin || request.digest.is_some()) {
         let named = match request.digest {
             Some(name) => std::str::from_utf8(name)
@@ -289,11 +290,15 @@ fn operate(request: &PkeyutlRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
                 .and_then(Algorithm::from_name),
             None => Some(signature_params.default_digest()),
         };
-        let Some(hash) = named.filter(|hash| !hash.is_xof()) else {
+        let hash = named.filter(|hash| !hash.is_xof());
+        if hash
+            .and_then(|hash| signature_params.prehashed(hash))
+            .is_none()
+        {
             let _ = writeln!(io.stderr, "pkeyutl: Error initializing context");
             return Err(1);
-        };
-        Some(hash)
+        }
+        hash
     } else {
         None
     };
@@ -301,9 +306,6 @@ fn operate(request: &PkeyutlRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
         Some(path) if request.op == Op::Derive => Some(load_peer(request, path, &key, io)?),
         _ => None,
     };
-    if let Some(hash) = prehash {
-        signature_params.prehashed(hash);
-    }
     let params = pkeyopt_params(request.op, algorithm, signature_params, &request.pkeyopts)
         .map_err(|opt| {
             say!(io.stderr, "pkeyutl: Can't set parameter \"", opt, "\":");

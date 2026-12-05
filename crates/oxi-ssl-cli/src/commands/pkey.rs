@@ -362,7 +362,7 @@ fn render(
                 }
                 let passout = match (request.cipher, passout) {
                     (Some(_), Some(passout)) => Some(passout),
-                    (Some(_), None) => match pass::prompt_output(io) {
+                    (Some(_), None) => match pass::prompt_output("-passout", io) {
                         Some(passout) => Some(passout),
                         None => return 1,
                     },
