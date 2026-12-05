@@ -289,7 +289,10 @@ pub(crate) fn encode_public_key(writer: &mut Writer, key: &RsaPublicKey) {
 /// ```
 ///
 /// A key with more primes, version 1 with `otherPrimeInfos`, is refused with
-/// the RSA module's [`rsa::Error::MultiPrime`] and the number of primes.
+/// the RSA module's [`rsa::Error::MultiPrime`] and the number of primes, and
+/// a part longer than the modulus allows with [`Error::InvalidPrivateKey`],
+/// before any arithmetic: the RSA module multiplies p by q before it compares
+/// the product with n, which takes half a minute for primes of 64 KB.
 pub(crate) fn decode_private_key(reader: &mut Reader<'_>) -> Result<RsaPrivateKey, Error> {
     let mut fields = reader.read_sequence()?;
     let version = fields.read::<u64>()?;
@@ -319,7 +322,26 @@ pub(crate) fn decode_private_key(reader: &mut Reader<'_>) -> Result<RsaPrivateKe
         _ => return Err(Error::UnsupportedVersion),
     }
     let [n, e, d, p, q, dp, dq, qinv] = parts;
+    if !lengths_fit(n, [d, p, q, dp, dq, qinv]) {
+        return Err(Error::InvalidPrivateKey);
+    }
     RsaPrivateKey::from_components(n, e, d, &[p, q], Some([dp, dq, qinv])).map_err(Error::Rsa)
+}
+
+/// Whether the private parts are no longer than a key with modulus `n`
+/// allows: `d` and the CRT values no longer than `n`, and `p` and `q`, whose
+/// product is `n`, no longer together than `n` and one octet. Every key
+/// whose parts fit together passes. The lengths compared are those of the
+/// parts without leading zeros, which their DER encoding already shows.
+fn lengths_fit(n: &[u8], [d, p, q, dp, dq, qinv]: [&[u8]; 6]) -> bool {
+    let len = |value: &[u8]| {
+        value
+            .iter()
+            .position(|&octet| octet != 0)
+            .map_or(0, |zeros| value.len() - zeros)
+    };
+    let n = len(n);
+    len(p) + len(q) <= n + 1 && [d, dp, dq, qinv].into_iter().all(|part| len(part) <= n)
 }
 
 /// Writes the RSAPrivateKey: version 0 and the eight values, each in its

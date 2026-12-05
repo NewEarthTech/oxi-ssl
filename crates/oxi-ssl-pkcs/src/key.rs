@@ -212,7 +212,8 @@ impl PrivateKey {
     /// implement, [`Error::InvalidParameters`], [`Error::ExplicitParameters`]
     /// or [`Error::UnsupportedCurve`] for parameters the algorithm does not
     /// take, [`Error::InvalidPrivateKey`] for a key in no form, of the wrong
-    /// length, or out of range, [`Error::FormatDisabled`] for an ML-KEM or
+    /// length, or out of range, an RSA value that is negative or longer than
+    /// the modulus allows, [`Error::FormatDisabled`] for an ML-KEM or
     /// ML-DSA form `options` leaves out, and [`Error::KeyMismatch`] for an
     /// EC key whose public key is not its own, an ML-KEM or ML-DSA key whose
     /// seed and expanded key disagree, an ML-KEM key that fails its pairwise
@@ -666,7 +667,8 @@ impl PrivateKey {
     /// [`Error::Der`] when `der` is not an RSAPrivateKey,
     /// [`Error::UnsupportedVersion`] for a version other than 0 (two primes)
     /// and 1 with more primes, [`Error::InvalidPrivateKey`] for a negative
-    /// value, and [`Error::Rsa`] for a key the RSA module refuses, a key
+    /// value or one longer than the modulus allows, refused before any
+    /// arithmetic, and [`Error::Rsa`] for a key the RSA module refuses, a key
     /// with more than two primes among them.
     pub fn from_pkcs1_der(der: &[u8]) -> Result<Self, Error> {
         let der = ber_to_der(der, &[], MAX_KEY_DER)?;

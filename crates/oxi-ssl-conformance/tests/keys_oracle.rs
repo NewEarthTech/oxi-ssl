@@ -23,10 +23,12 @@
 //! container's versions and fields, its attributes, its BER encodings,
 //! parameters, trailing bytes, EC scalars, curves and point forms, the ML-KEM and ML-DSA forms,
 //! and an ML-KEM key crafted to pass a pairwise test with a fixed message;
-//! then the PBES2 parameters and ciphertexts of encrypted keys, bare SEC1
-//! keys, PKCS#1 keys whose parts do not fit, and the `rsaEncryption` and
-//! RSA-PSS identifiers. Where 3.5.10 and 4.1.1 differ the case records
-//! both.
+//! then the PBES2 parameters and ciphertexts of encrypted keys, their
+//! iteration counts and padding, bare SEC1 keys, PKCS#1 keys whose parts do
+//! not fit or outgrow the modulus, and the `rsaEncryption` and RSA-PSS
+//! identifiers. Where 3.5.10 and 4.1.1 differ the case records both.
+//! `crafted_slow_files_are_refused_quickly` times the cases that once held
+//! the reader for minutes or hours.
 //! Each case records oxi-ssl's result, down to the error, and whether the
 //! oracle reads it. The inputs are built here from constants and committed
 //! fixtures, so `edge_cases_read_as_recorded` checks oxi-ssl's results on
@@ -39,6 +41,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Output;
+use std::time::{Duration, Instant};
 
 use std::num::NonZeroU32;
 
@@ -2078,6 +2081,25 @@ fn with_part(parts: &[Vec<u8>], index: usize, value: Vec<u8>) -> Vec<Vec<u8>> {
     parts
 }
 
+/// The 64 KB primes of the first review's crafted RSA key: 65,536 octets of
+/// 0xc3, odd, and the same with 0x77 second.
+fn primes_of_64_kb() -> (Vec<u8>, Vec<u8>) {
+    let mut p = vec![0xc3; 1 << 16];
+    p[(1 << 16) - 1] |= 1;
+    let mut q = p.clone();
+    q[1] = 0x77;
+    // An INTEGER's sign octet, since the first octet has its top bit set.
+    ([&[0], p.as_slice()].concat(), [&[0], q.as_slice()].concat())
+}
+
+/// 2^800000 + 1, the prime of the second review's crafted RSA key.
+fn prime_of_800_000_bits() -> Vec<u8> {
+    let mut p = vec![0; 100_001];
+    p[0] = 1;
+    p[100_000] = 1;
+    p
+}
+
 /// `bytes` with `mask` XORed into the last octet.
 fn last_octet_xor(bytes: &[u8], mask: u8) -> Vec<u8> {
     let mut bytes = bytes.to_vec();
@@ -2099,6 +2121,8 @@ fn rsa() -> Vec<Case> {
     let other_prime = seq(&[&seq(&[&integer(3), &integer(1), &integer(1)])]);
     let even_n = last_octet_xor(&parts[1], 1);
     let negative_n = parts[1][1..].to_vec();
+    let longer_than_n = [&[1], parts[1].as_slice()].concat();
+    let (p_64k, q_64k) = primes_of_64_kb();
     let pkcs1 = |name, der, oxi, oracle| Case::of(Form::Pkcs1, name, der, oxi, oracle);
     let pkcs1_public = |name, der, oxi, oracle| Case::of(Form::Pkcs1Public, name, der, oxi, oracle);
     let problem = |problem| Err(Error::Rsa(rsa::Error::InvalidPrivateKey(problem)));
@@ -2181,6 +2205,39 @@ fn rsa() -> Vec<Case> {
             rsa_private_key(&with_part(&parts, 2, vec![0xff]), &[]),
             Err(Error::InvalidPrivateKey),
             ReadBefore41,
+        ),
+        pkcs1(
+            "PKCS#1, p and q as long as n",
+            rsa_private_key(
+                &with_part(&with_part(&parts, 4, parts[1].clone()), 5, parts[1].clone()),
+                &[],
+            ),
+            Err(Error::InvalidPrivateKey),
+            Read,
+        ),
+        pkcs1(
+            "PKCS#1, d an octet longer than n",
+            rsa_private_key(&with_part(&parts, 3, longer_than_n.clone()), &[]),
+            Err(Error::InvalidPrivateKey),
+            Refused,
+        ),
+        pkcs1(
+            "PKCS#1, qInv an octet longer than n",
+            rsa_private_key(&with_part(&parts, 8, longer_than_n.clone()), &[]),
+            Err(Error::InvalidPrivateKey),
+            Refused,
+        ),
+        pkcs1(
+            "PKCS#1, p and q of 64 KB",
+            rsa_private_key(&with_part(&with_part(&parts, 4, p_64k), 5, q_64k), &[]),
+            Err(Error::InvalidPrivateKey),
+            Refused,
+        ),
+        pkcs1(
+            "PKCS#1, p = 2^800000 + 1",
+            rsa_private_key(&with_part(&parts, 4, prime_of_800_000_bits()), &[]),
+            Err(Error::InvalidPrivateKey),
+            Refused,
         ),
         pkcs1(
             "two zero bytes after the PKCS#1 key",
@@ -2437,6 +2494,87 @@ fn oracles_read_edge_cases_as_recorded() {
         assert!(pem == key.to_pem().as_bytes(), "{}", oracle.version);
     }
 }
+
+/// The crafted files of the two reviews that held the reader for minutes to
+/// hours are each refused within [`SLOW_FILE_BOUND`]: RSA keys whose primes
+/// outgrow the modulus, as PKCS#1, PKCS#8, and encrypted PKCS#8, and
+/// encrypted keys asking for 2^31 - 1, 2^31, or 2^32 - 1 PBKDF2 iterations,
+/// read with the default limit.
+#[test]
+fn crafted_slow_files_are_refused_quickly() {
+    let cases = cases();
+    let passphrase = PASSPHRASE.as_bytes();
+    let rsa_null = algorithm(&KeyAlgorithm::Rsa.oid(), &[0x05, 0x00]);
+    let one_iteration = Pbes2Parameters {
+        salt: vec![3; 16],
+        iterations: NonZeroU32::MIN,
+        prf: Pbkdf2Prf::HMAC_SHA256,
+        cipher: Pbes2Cipher::Aes256Cbc,
+        iv: [4; 16],
+    };
+    let mut files: Vec<(String, Vec<u8>, Error)> = Vec::new();
+    for name in ["PKCS#1, p and q of 64 KB", "PKCS#1, p = 2^800000 + 1"] {
+        let pkcs1 = find(&cases, name).to_vec();
+        let pkcs8 = pkcs8(0, &rsa_null, &pkcs1, &[]);
+        let encrypted =
+            EncryptedPrivateKeyInfo::encrypt(&pkcs8, passphrase, &one_iteration).expect("encrypts");
+        files.push((
+            format!("{name}, as PKCS#1"),
+            pkcs1,
+            Error::InvalidPrivateKey,
+        ));
+        files.push((
+            format!("{name}, as PKCS#8"),
+            pkcs8,
+            Error::InvalidPrivateKey,
+        ));
+        files.push((
+            format!("{name}, as encrypted PKCS#8"),
+            encrypted,
+            Error::InvalidPrivateKey,
+        ));
+    }
+    let prf256 = prf_identifier(Pbkdf2Prf::HMAC_SHA256);
+    let most = pbes2(
+        &[&tlv(0x04, &[3; 16]), &uint((1 << 31) - 1), &prf256],
+        &Pbes2Cipher::Aes256Cbc.oid(),
+        &[4; 16],
+    );
+    files.push((
+        "PBES2, iteration count 2^31 - 1".into(),
+        encrypted_info(&most, &[0; 64]),
+        Error::TooManyIterations,
+    ));
+    for name in [
+        "PBES2, iteration count 2^31",
+        "PBES2, iteration count 2^32 - 1",
+    ] {
+        files.push((
+            name.into(),
+            find(&cases, name).to_vec(),
+            Error::InvalidParameters,
+        ));
+    }
+    for (name, der, error) in &files {
+        let start = Instant::now();
+        let read = if name.starts_with("PBES2") || name.ends_with("encrypted PKCS#8") {
+            PrivateKey::from_encrypted_der(der, passphrase)
+        } else if name.ends_with("PKCS#8") {
+            PrivateKey::from_der(der)
+        } else {
+            PrivateKey::from_pkcs1_der(der)
+        };
+        let elapsed = start.elapsed();
+        assert_eq!(read.map(drop), Err(*error), "{name}");
+        assert!(elapsed < SLOW_FILE_BOUND, "{name}: {elapsed:?}");
+        eprintln!("{name} ({} bytes): {error:?} in {elapsed:?}", der.len());
+    }
+    assert_eq!(files.len(), 9);
+}
+
+/// How long refusing a crafted slow file may take. Each took 30 seconds or
+/// more before the checks that refuse it, and takes milliseconds now.
+const SLOW_FILE_BOUND: Duration = Duration::from_secs(1);
 
 #[test]
 fn containers_write_back_what_they_read() {
