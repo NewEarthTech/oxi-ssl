@@ -3,10 +3,11 @@
 //! The accumulator and `r` are held in three limbs of 44, 44, and 42 bits, so
 //! each product of limbs fits a `u128` with room to sum three of them. The
 //! reduction uses 2^130 ≡ 5 (mod 2^130 − 5): a limb product that lands at
-//! 2^132 or above folds back multiplied by 20. The final reduction selects
-//! between h and h − p with a mask. No branch or index depends on the key or
-//! the message.
+//! 2^132 or above folds back multiplied by 20. The final reduction chooses
+//! between h and h − p with `subtle`'s constant-time select. No branch or
+//! index depends on the key or the message.
 
+use subtle::{Choice, ConditionallySelectable};
 use zeroize::Zeroize;
 
 const MASK44: u64 = (1 << 44) - 1;
@@ -108,7 +109,7 @@ impl Poly1305 {
             self.blocks(&block, 0);
             block.zeroize();
         }
-        let [mut h0, mut h1, mut h2] = self.h;
+        let [h0, h1, h2] = self.h;
         // `blocks` leaves h0 < 2^44, h1 < 2^44 + 2^7, and h2 < 2^42, so
         // h < 2^130 + 2^89 < 2p: one conditional subtraction of p reduces it,
         // and no carry pass is needed first. g = h + 5 − 2^130, carried
@@ -117,10 +118,10 @@ impl Poly1305 {
         let g0 = h0 + 5;
         let g1 = h1 + (g0 >> 44);
         let g2 = h2 + (g1 >> 44);
-        let use_g = 0u64.wrapping_sub(g2 >> 42);
-        h0 = (h0 & !use_g) | (g0 & MASK44 & use_g);
-        h1 = (h1 & !use_g) | (g1 & MASK44 & use_g);
-        h2 = (h2 & !use_g) | (g2 & use_g);
+        let use_g = Choice::from((g2 >> 42) as u8);
+        let h0 = u64::conditional_select(&h0, &(g0 & MASK44), use_g);
+        let h1 = u64::conditional_select(&h1, &(g1 & MASK44), use_g);
+        let h2 = u64::conditional_select(&h2, &g2, use_g);
 
         // The tag is h mod 2^128, so h2's bits from 40 up, 2^130 among them,
         // fall out. h1 may still run past 44 bits, so the limbs are added,
