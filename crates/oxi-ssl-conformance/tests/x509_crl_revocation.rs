@@ -336,3 +336,121 @@ fn verify_is_the_first_reported_failure() {
         assert_eq!(ok, stop.is_empty(), "{}", run.case);
     }
 }
+
+/// RFC 5280 section 6.3.3 (b)(1): a distribution point with a cRLIssuer is
+/// served by an indirect CRL from that issuer, and one without by the
+/// certificate issuer's own CRLs only. The leaf names two points, A with
+/// cRLIssuer X and B with none; X's indirect CRL revokes the leaf. Scoped
+/// to A it applies (23); scoped to B, which X does not serve, it is out of
+/// scope (44).
+#[test]
+fn an_indirect_crl_serves_only_the_points_that_name_its_issuer() {
+    use oxi_ssl::asn1::DateTime;
+    use oxi_ssl::pkcs::PrivateKey;
+    use oxi_ssl::pkey::ed25519::SigningKey;
+    use oxi_ssl::x509::name::attribute;
+    use oxi_ssl::x509::{
+        Algorithm, AttributeValue, BasicConstraints, CertificateBuilder, CertificateIssuer,
+        CrlBuilder, CrlDistributionPoints, CrlScope, DistributionPoint, DistributionPointName,
+        Extension, GeneralName, IssuingDistributionPoint, Name, RevokedCertificate, Validity,
+        VerifyErrorKind,
+    };
+    let name = |text: &str| {
+        Name::from_attributes([(attribute::COMMON_NAME, AttributeValue::Utf8(text.into()))])
+    };
+    let date = |year| DateTime::new(year, 1, 1, 0, 0, 0).expect("date");
+    let key = |seed: u8| PrivateKey::from(SigningKey::from_seed(&[seed; 32]));
+    let (root_key, int_key, x_key, leaf_key) = (key(1), key(2), key(3), key(4));
+    let algorithm = Algorithm::for_key(root_key.algorithm(), None).expect("Ed25519");
+    let validity = Validity::new(date(2026), date(2036));
+    let ca = Extension::from_value(
+        true,
+        &BasicConstraints {
+            ca: true,
+            path_len_constraint: None,
+        },
+    );
+    let issue = |serial: u64,
+                 issuer: &str,
+                 signer: &PrivateKey,
+                 subject: &str,
+                 key: &PrivateKey,
+                 extensions: Vec<Extension>| {
+        let mut builder = CertificateBuilder::new(
+            serial.into(),
+            name(issuer),
+            validity,
+            name(subject),
+            &key.public_key(),
+        );
+        for extension in extensions {
+            builder = builder.extension(extension);
+        }
+        builder
+            .sign_deterministic(signer, algorithm)
+            .expect("certificate")
+    };
+    let root = issue(1, "root", &root_key, "root", &root_key, vec![ca.clone()]);
+    let int = issue(2, "root", &root_key, "int", &int_key, vec![ca.clone()]);
+    let x = issue(3, "root", &root_key, "X", &x_key, vec![ca]);
+    let uri = |text: &str| DistributionPointName::FullName(vec![GeneralName::Uri(text.into())]);
+    let points = CrlDistributionPoints(vec![
+        DistributionPoint {
+            distribution_point: Some(uri("http://crl.example/a")),
+            reasons: None,
+            crl_issuer: Some(vec![GeneralName::DirectoryName(name("X"))]),
+        },
+        DistributionPoint {
+            distribution_point: Some(uri("http://crl.example/b")),
+            reasons: None,
+            crl_issuer: None,
+        },
+    ]);
+    let leaf = issue(
+        4,
+        "int",
+        &int_key,
+        "leaf",
+        &leaf_key,
+        vec![Extension::from_value(false, &points)],
+    );
+    let verdict = |point: &str| {
+        let entry = RevokedCertificate::new(4.into(), date(2026))
+            .with_extensions(vec![Extension::from_value(
+                true,
+                &CertificateIssuer(vec![GeneralName::DirectoryName(name("int"))]),
+            )])
+            .expect("entry");
+        let crl = CrlBuilder::new(name("X"), date(2026))
+            .next_update(date(2036))
+            .revoke(entry)
+            .extension(Extension::from_value(
+                true,
+                &IssuingDistributionPoint {
+                    distribution_point: Some(uri(point)),
+                    scope: CrlScope::All,
+                    only_some_reasons: None,
+                    indirect_crl: true,
+                },
+            ))
+            .sign_deterministic(&x_key, algorithm)
+            .expect("crl");
+        let mut store = TrustStore::new();
+        store.add_crl(crl);
+        store.add(root.clone());
+        let mut options = VerifyOptions::new(DateTime::new(2026, 6, 1, 0, 0, 0).expect("date"));
+        options.crl_check = CrlCheck::Target;
+        options.extended_crl = true;
+        verify(&leaf, &[int.clone(), x.clone()], &store, &options)
+            .map(|_| ())
+            .map_err(|err| (err.kind(), err.depth()))
+    };
+    assert_eq!(
+        verdict("http://crl.example/a"),
+        Err((VerifyErrorKind::CertRevoked, 0))
+    );
+    assert_eq!(
+        verdict("http://crl.example/b"),
+        Err((VerifyErrorKind::DifferentCrlScope, 0))
+    );
+}
