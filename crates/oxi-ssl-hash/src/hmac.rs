@@ -1,20 +1,31 @@
 //! HMAC (FIPS 198-1, RFC 2104).
 
+use alloc::boxed::Box;
+
 use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;
 
 use crate::Digest;
+use crate::stack::wiping_stack;
 
 const IPAD: u8 = 0x36;
 const OPAD: u8 = 0x5c;
+
+/// The stack an HMAC operation may use, in 64-bit words: one and a half
+/// times the deepest a release build on x86-64 reaches over every hash
+/// (1064 bytes, with SHA-512).
+const STACK_WORDS: usize = 200;
 
 /// HMAC over the fixed-output hash `D`.
 ///
 /// [`set_key`](Hmac::set_key) absorbs the key, padded to the block, into two
 /// states: `H(K0 ^ ipad)` and `H(K0 ^ opad)`. Those two are all the MAC
 /// keeps of the key, and every message starts from the first of them. Each
-/// state wipes itself when it is dropped, and the key, its hash, and its
-/// padded form are never stored.
+/// state wipes itself when it is dropped or keyed again, and the key, its
+/// hash, and its padded form are never stored. The states live in one heap
+/// allocation, so moving the MAC copies a pointer: they are as good as the
+/// key. Every method runs under a stack wipe, which clears the copies of
+/// them that the compression function spills.
 ///
 /// [`finalize_into`](Hmac::finalize_into) writes the tag and leaves the MAC
 /// keyed and ready for the next message under the same key, so one value
@@ -37,6 +48,15 @@ const OPAD: u8 = 0x5c;
 /// assert_eq!(tag[..4], [0xf7, 0xbc, 0x83, 0xf4]);
 /// ```
 pub struct Hmac<D: Digest> {
+    states: Box<States<D>>,
+    /// Whether a key, the empty key included, has been absorbed. Until one
+    /// is, the three states are fresh, and the first message keys the MAC
+    /// with the empty key.
+    keyed: bool,
+}
+
+/// The three hash states of an [`Hmac`], in its one heap allocation.
+struct States<D> {
     /// `H(K0 ^ ipad)`: where every message starts.
     inner_start: D,
     /// `H(K0 ^ opad)`: where every tag's outer hash starts.
@@ -44,28 +64,23 @@ pub struct Hmac<D: Digest> {
     /// The message so far, from `inner_start`. Finishing a tag also runs the
     /// outer hash here, so it needs no state of its own.
     running: D,
-    /// Whether a key, the empty key included, has been absorbed. Until one
-    /// is, the three states are fresh, and the first message keys the MAC
-    /// with the empty key.
-    keyed: bool,
 }
 
 impl<D: Digest> Clone for Hmac<D> {
+    /// Copies the states into a new allocation, with no temporary.
     fn clone(&self) -> Self {
-        Self {
-            inner_start: self.inner_start.clone(),
-            outer_start: self.outer_start.clone(),
-            running: self.running.clone(),
-            keyed: self.keyed,
-        }
+        let mut copy = Self::default();
+        copy.clone_from(self);
+        copy
     }
 
     /// Copies `source` field by field into this MAC's own storage, with no
     /// temporary.
     fn clone_from(&mut self, source: &Self) {
-        self.inner_start.clone_from(&source.inner_start);
-        self.outer_start.clone_from(&source.outer_start);
-        self.running.clone_from(&source.running);
+        let (to, from) = (&mut *self.states, &*source.states);
+        to.inner_start.clone_from(&from.inner_start);
+        to.outer_start.clone_from(&from.outer_start);
+        to.running.clone_from(&from.running);
         self.keyed = source.keyed;
     }
 }
@@ -74,9 +89,11 @@ impl<D: Digest> Default for Hmac<D> {
     /// HMAC under the empty key.
     fn default() -> Self {
         Self {
-            inner_start: D::default(),
-            outer_start: D::default(),
-            running: D::default(),
+            states: Box::new(States {
+                inner_start: D::default(),
+                outer_start: D::default(),
+                running: D::default(),
+            }),
             keyed: false,
         }
     }
@@ -87,57 +104,78 @@ impl<D: Digest> Hmac<D> {
     /// `D::BLOCK_LEN` bytes is hashed first and a shorter one is padded with
     /// zeros (FIPS 198-1 section 4, steps 1 to 3).
     pub fn set_key(&mut self, key: &[u8]) {
-        let mut hashed = Zeroizing::new(D::ZEROED_OUTPUT);
-        let key = if key.len() > D::BLOCK_LEN {
-            self.running = D::default();
-            self.running.update(key);
-            self.running.finalize_into(&mut hashed);
-            (*hashed).as_ref()
-        } else {
-            key
-        };
-        absorb_padded_key(&mut self.inner_start, key, IPAD);
-        absorb_padded_key(&mut self.outer_start, key, OPAD);
-        self.running.clone_from(&self.inner_start);
-        self.keyed = true;
-    }
-
-    /// Keys a default MAC with the empty key before its first message.
-    fn key_if_default(&mut self) {
-        if !self.keyed {
-            self.set_key(&[]);
-        }
+        wiping_stack::<STACK_WORDS, _>(|| self.rekey(key));
     }
 
     /// Feeds message bytes.
     pub fn update(&mut self, data: &[u8]) {
-        self.key_if_default();
-        self.running.update(data);
+        wiping_stack::<STACK_WORDS, _>(|| self.absorb(data));
     }
 
     /// Writes the full-length tag, `H((K0 ^ opad) || H((K0 ^ ipad) ||
     /// message))`, into `out`, and starts a new message under the same key.
     pub fn finalize_into(&mut self, out: &mut D::Output) {
-        self.key_if_default();
-        self.running.finalize_into(out);
-        self.running.clone_from(&self.outer_start);
-        self.running.update(out.as_ref());
-        self.running.finalize_into(out);
-        self.running.clone_from(&self.inner_start);
+        wiping_stack::<STACK_WORDS, _>(|| self.finish_into(out));
     }
 
     /// Whether `tag` equals the full-length tag, compared in constant time,
     /// and starts a new message under the same key. A truncated or extended
     /// tag never verifies.
     pub fn verify(&mut self, tag: &[u8]) -> bool {
-        let mut computed = Zeroizing::new(D::ZEROED_OUTPUT);
-        self.finalize_into(&mut computed);
-        (*computed).as_ref().ct_eq(tag).into()
+        wiping_stack::<STACK_WORDS, _>(|| {
+            let mut computed = Zeroizing::new(D::ZEROED_OUTPUT);
+            self.finish_into(&mut computed);
+            (*computed).as_ref().ct_eq(tag).into()
+        })
+    }
+
+    /// [`Hmac::set_key`] without the stack wipe, for callers in this crate
+    /// that run under their own.
+    pub(crate) fn rekey(&mut self, key: &[u8]) {
+        let states = &mut *self.states;
+        let mut hashed = Zeroizing::new(D::ZEROED_OUTPUT);
+        let key = if key.len() > D::BLOCK_LEN {
+            states.running = D::default();
+            states.running.update(key);
+            states.running.finalize_into(&mut hashed);
+            (*hashed).as_ref()
+        } else {
+            key
+        };
+        absorb_padded_key(&mut states.inner_start, key, IPAD);
+        absorb_padded_key(&mut states.outer_start, key, OPAD);
+        states.running.clone_from(&states.inner_start);
+        self.keyed = true;
+    }
+
+    /// Keys a default MAC with the empty key before its first message.
+    fn key_if_default(&mut self) {
+        if !self.keyed {
+            self.rekey(&[]);
+        }
+    }
+
+    /// [`Hmac::update`] without the stack wipe.
+    pub(crate) fn absorb(&mut self, data: &[u8]) {
+        self.key_if_default();
+        self.states.running.update(data);
+    }
+
+    /// [`Hmac::finalize_into`] without the stack wipe.
+    pub(crate) fn finish_into(&mut self, out: &mut D::Output) {
+        self.key_if_default();
+        let states = &mut *self.states;
+        states.running.finalize_into(out);
+        states.running.clone_from(&states.outer_start);
+        states.running.update(out.as_ref());
+        states.running.finalize_into(out);
+        states.running.clone_from(&states.inner_start);
     }
 }
 
 /// Starts `state` over and absorbs `K0 ^ pad`, where `K0` is `key` padded
 /// with zeros to the block length, through a small buffer that wipes itself.
+/// Assigning the fresh state drops the old one, which wipes it in place.
 fn absorb_padded_key<D: Digest>(state: &mut D, key: &[u8], pad: u8) {
     *state = D::default();
     let mut chunk = Zeroizing::new([0u8; 32]);
@@ -341,5 +379,13 @@ mod tests {
         extended.push(0);
         assert!(!verify(&extended));
         assert!(!verify(&[0u8; 64]));
+    }
+
+    /// The keyed states stay behind one pointer, so moving a MAC, as a caller
+    /// returning a keyed one does, copies no midstate.
+    #[test]
+    fn moving_a_mac_copies_a_pointer_not_the_states() {
+        assert!(size_of::<Hmac<Sha256>>() <= 2 * size_of::<usize>());
+        assert!(size_of::<Hmac<Sha3_512>>() <= 2 * size_of::<usize>());
     }
 }
