@@ -1233,7 +1233,11 @@ fn descriptors_are_read_from_where_they_stand() {
                 "-passin", "fd:3", "-passout", "fd:3", "-aes128", "-out", "out.pem",
             ],
         ),
-        ("secret\n", "exec 3>>lines.txt;", &["-passin", "fd:3", "-noout"]),
+        (
+            "secret\n",
+            "exec 3>>lines.txt;",
+            &["-passin", "fd:3", "-noout"],
+        ),
     ];
     for_each_oracle(
         "descriptors",
