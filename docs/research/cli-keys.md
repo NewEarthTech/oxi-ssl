@@ -69,7 +69,7 @@ A format option's value is read by its first letter, as the oracle reads it. Any
 
 ## Write failures, a deliberate difference
 
-The oracle exits 0 when it cannot write its output: `genpkey -out /dev/full` says nothing and loses a newly generated private key, and `pkey -out /dev/full`, `dgst -out /dev/full`, `pkeyutl -out` and `-secret /dev/full`, and output to a full stdout do the same. oxi-ssl does not copy that. When a write fails, every command prints `COMMAND: Can't write to "FILE", REASON` (or `to stdout`) and exits 1; `genpkey` still writes `-out` when `-outpubkey` fails. A file that does not open is reported as the oracle reports it, and `genpkey` still exits 0 then, as the oracle does: the oracle says why there, and the corpus records it. `pending.jsonl` holds the `/dev/full` lines with this reason, and `crates/oxi-ssl-cli/tests/files.rs` checks them on Linux.
+The oracle exits 0 when it cannot write its output: `genpkey -out /dev/full` says nothing and loses a newly generated private key, and `pkey -out /dev/full`, `dgst -out /dev/full`, `pkeyutl -out` and `-secret /dev/full`, and output to a full stdout do the same. Only `rand` exits 1, with its error stack alone. oxi-ssl does not copy that. When a write fails, every command prints `COMMAND: Can't write to "FILE", REASON` (or `to stdout`) and exits 1; `genpkey` still writes `-out` when `-outpubkey` fails. A file that does not open is reported as the oracle reports it, and `genpkey` still exits 0 then, as the oracle does: the oracle says why there, and the corpus records it. `pending.jsonl` holds the `/dev/full` lines with this reason, and `crates/oxi-ssl-cli/tests/files.rs` checks them on Linux.
 
 ## Integer options
 
