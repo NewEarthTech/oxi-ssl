@@ -1,4 +1,5 @@
 use alloc::vec::Vec;
+use core::fmt;
 
 use crate::{Error, Tag};
 
@@ -60,8 +61,18 @@ impl Primitive<'_> for Null {
 }
 
 /// An OCTET STRING borrowed from the input.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+///
+/// Its octets may be a private key, so `Debug` prints only their length.
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct OctetString<'a>(&'a [u8]);
+
+impl fmt::Debug for OctetString<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("OctetString")
+            .field(&Redacted(self.0))
+            .finish()
+    }
+}
 
 impl<'a> OctetString<'a> {
     /// An OCTET STRING holding `bytes`.
@@ -84,5 +95,15 @@ impl<'a> Primitive<'a> for OctetString<'a> {
 
     fn encode(&self, out: &mut Vec<u8>) {
         out.extend_from_slice(self.0);
+    }
+}
+
+/// Prints the length of a byte string in place of its bytes, for the
+/// `Debug` of types whose bytes may be secret.
+pub(crate) struct Redacted<'a>(pub(crate) &'a [u8]);
+
+impl fmt::Debug for Redacted<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "[{} bytes]", self.0.len())
     }
 }

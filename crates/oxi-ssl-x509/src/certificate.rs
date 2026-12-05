@@ -317,7 +317,8 @@ impl Certificate {
     /// The DER in a `CERTIFICATE` PEM block, written the way OpenSSL writes
     /// it.
     pub fn to_pem(&self) -> String {
-        oxi_ssl_pem::encode(PEM_LABEL, &self.der)
+        let mut pem = oxi_ssl_pem::encode(PEM_LABEL, &self.der);
+        core::mem::take(&mut *pem)
     }
 
     /// The TBSCertificate as read: the bytes the signature covers.
@@ -525,11 +526,11 @@ fn encode_element(element: &Element<'_>) -> Vec<u8> {
 }
 
 fn pem_label(block: &oxi_ssl_pem::Pem) -> &str {
-    &block.label
+    block.label()
 }
 
 fn pem_contents(block: &oxi_ssl_pem::Pem) -> &[u8] {
-    &block.contents
+    block.contents()
 }
 
 #[cfg(test)]

@@ -2,8 +2,8 @@
 //! enforces, each with the input that breaks it.
 
 use oxi_ssl_asn1::{
-    BitString, DateTime, Error, GeneralizedTime, Ia5String, Integer, Null, OctetString, Primitive,
-    PrintableString, Reader, Tag, UtcTime, Utf8String, Writer,
+    BitString, Class, DateTime, Error, GeneralizedTime, Ia5String, Integer, Null, OctetString,
+    Primitive, PrintableString, Reader, Tag, UtcTime, Utf8String, Writer,
 };
 
 fn read_one<'a, T: Primitive<'a>>(der: &'a [u8]) -> Result<T, Error> {
@@ -137,6 +137,13 @@ mod tag {
     }
 
     #[test]
+    fn tag_number_that_wraps_to_31_is_invalid() {
+        // 2^32 + 31: without the overflow check it would read as tag [31].
+        let der = [0x9f, 0x90, 0x80, 0x80, 0x80, 0x1f, 0x00];
+        assert_eq!(Reader::new(&der).read_element(), Err(Error::InvalidTag));
+    }
+
+    #[test]
     fn unterminated_tag_number_is_truncated() {
         assert_eq!(
             Reader::new(&[0x9f, 0x81]).read_element(),
@@ -156,6 +163,39 @@ mod tag {
     fn constructed_octet_string_is_invalid() {
         let der = [0x24, 0x03, 0x04, 0x01, 0x00];
         assert_eq!(Reader::new(&der).read_element(), Err(Error::InvalidTag));
+    }
+
+    #[test]
+    fn reserved_universal_15_is_invalid() {
+        assert_eq!(
+            Reader::new(&[0x0f, 0x00]).read_element(),
+            Err(Error::InvalidTag)
+        );
+    }
+
+    #[test]
+    fn primitive_universal_types_refuse_the_constructed_form() {
+        // ObjectDescriptor (7), TIME (14), DATE to DURATION (31 to 34), and
+        // the two internationalized identifiers (35, 36).
+        let constructed = [
+            vec![0x27, 0x00],
+            vec![0x2e, 0x00],
+            vec![0x3f, 0x1f, 0x00],
+            vec![0x3f, 0x22, 0x00],
+            vec![0x3f, 0x23, 0x00],
+            vec![0x3f, 0x24, 0x00],
+        ];
+        let errors: Vec<Result<Tag, Error>> = constructed
+            .iter()
+            .map(|der| Reader::new(der).read_element().map(|e| e.tag()))
+            .collect();
+        assert_eq!(errors, vec![Err(Error::InvalidTag); 6]);
+        let primitive = [[0x07, 0x00], [0x0e, 0x00]];
+        let tags: Vec<Result<u32, Error>> = primitive
+            .iter()
+            .map(|der| Reader::new(der).read_element().map(|e| e.tag().number()))
+            .collect();
+        assert_eq!(tags, [Ok(7), Ok(14)]);
     }
 
     #[test]
@@ -242,6 +282,17 @@ mod integer {
         assert_eq!(
             read_one::<Integer>(&[0x02, 0x02, 0x00, 0x7f]),
             Err(Error::InvalidInteger)
+        );
+    }
+
+    #[test]
+    fn redundant_leading_octet_is_invalid_in_longer_integers() {
+        assert_eq!(
+            [
+                read_one::<Integer>(&[0x02, 0x03, 0xff, 0x80, 0x00]),
+                read_one::<Integer>(&[0x02, 0x03, 0x00, 0x7f, 0x00]),
+            ],
+            [Err(Error::InvalidInteger), Err(Error::InvalidInteger)]
         );
     }
 
@@ -405,6 +456,18 @@ mod string {
             read_one::<PrintableString>(&der).map(|s| s.as_str()),
             Ok("Az09 '()+,-./:=?")
         );
+    }
+
+    #[test]
+    fn printable_string_accepts_exactly_the_x680_table_10_set() {
+        const TABLE_10: &[u8] =
+            b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 '()+,-./:=?";
+        let accepted: Vec<u8> = (0..=255u8)
+            .filter(|&byte| read_one::<PrintableString>(&[0x13, 0x01, byte]).is_ok())
+            .collect();
+        let mut expected = TABLE_10.to_vec();
+        expected.sort_unstable();
+        assert_eq!(accepted, expected);
     }
 
     #[test]
@@ -620,6 +683,17 @@ mod structure {
     }
 
     #[test]
+    fn constructed_read_refuses_a_form_der_forbids() {
+        let constructed_octet_string = Tag::new(Class::Universal, true, 4);
+        assert_eq!(
+            Reader::new(&[0x24, 0x00])
+                .read_constructed(constructed_octet_string)
+                .map(|r| r.is_empty()),
+            Err(Error::InvalidTag)
+        );
+    }
+
+    #[test]
     fn absent_optional_returns_none_without_reading() {
         let mut reader = Reader::new(&[0x02, 0x01, 0x05]);
         let absent = reader.read_optional::<bool>();
@@ -713,5 +787,36 @@ mod nesting {
     fn one_level_past_max_depth_is_rejected() {
         let der = nested_sequences(Reader::MAX_DEPTH + 1);
         assert_eq!(descend(&mut Reader::new(&der)), Err(Error::NestingLimit));
+    }
+}
+
+mod debug {
+    use super::*;
+
+    #[test]
+    fn values_that_may_hold_keys_print_their_length_and_not_their_bytes() {
+        let der = [
+            0x30, 0x0a, 0x02, 0x02, 0x00, 0xde, 0x03, 0x02, 0x00, 0xad, 0x04, 0x00,
+        ];
+        let mut outer = Reader::new(&der);
+        let mut sequence = outer.read_sequence().expect("SEQUENCE");
+        let printed = [
+            format!("{sequence:?}"),
+            format!("{:?}", sequence.read::<Integer>().expect("INTEGER")),
+            format!("{:?}", sequence.read::<BitString>().expect("BIT STRING")),
+            format!("{:?}", OctetString::new(&[0xbe, 0xef])),
+            format!("{:?}", Reader::new(&der).read_element().expect("element")),
+        ];
+        assert_eq!(
+            printed,
+            [
+                "Reader { input: [10 bytes], depth: 1 }",
+                "Integer { bytes: [2 bytes] }",
+                "BitString { unused_bits: 0, bytes: [1 bytes] }",
+                "OctetString([2 bytes])",
+                "Element { tag: Tag { class: Universal, constructed: true, number: 16 }, \
+                 contents: [10 bytes] }",
+            ]
+        );
     }
 }

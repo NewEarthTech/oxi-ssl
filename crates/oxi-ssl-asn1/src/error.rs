@@ -12,12 +12,14 @@ pub enum Error {
     Truncated,
     /// The identifier octets are not DER: a number below 31 in the
     /// high-tag-number form, a redundant leading octet, a number above
-    /// `u32::MAX`, the reserved UNIVERSAL 0, or a form that DER forbids for the
-    /// universal type, such as a constructed OCTET STRING (X.690 8.1.2, 10.2).
+    /// `u32::MAX`, the reserved UNIVERSAL 0 or 15, or a form that DER forbids
+    /// for the universal type, such as a constructed OCTET STRING
+    /// (X.690 8.1.2, 10.2).
     InvalidTag,
     /// The length is not encoded in the fewest octets (X.690 10.1).
     NonMinimalLength,
-    /// The length is indefinite, which DER forbids (X.690 10.1).
+    /// The length is indefinite, which DER forbids (X.690 10.1), or, in BER,
+    /// the length of a primitive element is indefinite (X.690 8.1.3.2).
     IndefiniteLength,
     /// The next element has another tag than the one the caller asked for.
     UnexpectedTag {
@@ -54,6 +56,9 @@ pub enum Error {
     /// Constructed elements nest deeper than
     /// [`Reader::MAX_DEPTH`](crate::Reader::MAX_DEPTH).
     NestingLimit,
+    /// The DER that [`ber_to_der`](crate::ber_to_der) would build is longer
+    /// than the limit its caller set.
+    TooLarge,
     /// The components of a SET OF are not in the ascending order of their
     /// encodings that DER requires (X.690 11.6).
     UnsortedSetOf,
@@ -79,6 +84,7 @@ impl fmt::Display for Error {
             Self::InvalidString => f.write_str("DER string holds a character its type forbids"),
             Self::InvalidTime => f.write_str("DER time is not valid"),
             Self::NestingLimit => f.write_str("DER elements nest too deeply"),
+            Self::TooLarge => f.write_str("DER from BER would exceed the size limit"),
             Self::UnsortedSetOf => f.write_str("DER SET OF components are not in sorted order"),
         }
     }

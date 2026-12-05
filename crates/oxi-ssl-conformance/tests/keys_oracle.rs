@@ -11,8 +11,8 @@
 //!
 //! The edge cases are the `live` rows of docs/research/key-formats.md,
 //! among them every input the two reviews of the PKCS#8 layer built: the
-//! container's versions and fields, its attributes, parameters, trailing
-//! bytes, EC scalars, curves and point forms, the ML-KEM and ML-DSA forms,
+//! container's versions and fields, its attributes, its BER encodings,
+//! parameters, trailing bytes, EC scalars, curves and point forms, the ML-KEM and ML-DSA forms,
 //! and an ML-KEM key crafted to pass a pairwise test with a fixed message.
 //! Each case records oxi-ssl's result, down to the error, and whether the
 //! oracle reads it. The inputs are built here from constants and committed
@@ -521,7 +521,7 @@ fn containers() -> Vec<Case> {
         Case::private(
             "v2, the public key as a constructed [1]",
             pkcs8(1, &ed, &key, &[&tlv(0xa1, &tlv(0x03, &public))]),
-            der(DerError::TrailingData),
+            Ok(()),
             Read,
         ),
         Case::private(
@@ -1297,11 +1297,223 @@ fn post_quantum() -> Vec<Case> {
     cases
 }
 
+/// `contents` under the identifier octet `tag` with an indefinite length,
+/// closed by the end-of-contents octets (X.690 8.1.3.6).
+fn indefinite(tag: u8, contents: &[u8]) -> Vec<u8> {
+    [&[tag, 0x80], contents, &[0, 0]].concat()
+}
+
+/// `contents` under the identifier octet `tag` with a length in the long
+/// form, `octets` octets long, which BER allows and DER does not (X.690
+/// 8.1.3.5 and 10.1).
+fn long_length(tag: u8, octets: usize, contents: &[u8]) -> Vec<u8> {
+    let len = contents.len().to_be_bytes();
+    let mut ber = vec![tag, 0x80 | octets as u8];
+    ber.extend_from_slice(&len[len.len() - octets..]);
+    ber.extend_from_slice(contents);
+    ber
+}
+
+/// BER key files, which RFC 5958 section 2 asks a reader of
+/// OneAsymmetricKey to accept, around the Ed25519 key of `containers`.
+fn ber() -> Vec<Case> {
+    let ed = algorithm(&KeyAlgorithm::Ed25519.oid(), &[]);
+    let key = tlv(0x04, &ED25519_SEED);
+    let public = bits(
+        ed25519::SigningKey::from_seed(&ED25519_SEED)
+            .verifying_key()
+            .as_bytes(),
+    );
+    let v1 = [integer(0), ed.clone(), tlv(0x04, &key)].concat();
+    let friendly_name = oid(&ObjectIdentifier::from_dotted("1.2.840.113549.1.9.20"));
+    let friendly = seq(&[&friendly_name, &tlv(0x31, &tlv(0x1e, &[0, b'k']))]);
+    let constructed_name = tlv(0x31, &tlv(0x3e, &tlv(0x04, &[0, b'k'])));
+    let spki_contents = [ed.clone(), tlv(0x03, &public)].concat();
+    let segmented_public = [
+        tlv(0x03, &public[..11]),
+        tlv(0x03, &[&[0], &public[11..]].concat()),
+    ]
+    .concat();
+    let mut padded = public.clone();
+    padded[0] = 1;
+    padded[32] |= 1;
+    vec![
+        Case::private(
+            "BER: the PrivateKeyInfo length in two octets (c18)",
+            long_length(0x30, 1, &v1),
+            Ok(()),
+            Read,
+        ),
+        Case::private(
+            "BER: the PrivateKeyInfo length in four octets",
+            long_length(0x30, 4, &v1),
+            Ok(()),
+            Read,
+        ),
+        Case::private(
+            "BER: the PrivateKeyInfo length indefinite (c19)",
+            indefinite(0x30, &v1),
+            Ok(()),
+            Read,
+        ),
+        Case::private(
+            "BER: the AlgorithmIdentifier length indefinite",
+            seq(&[
+                &integer(0),
+                &indefinite(0x30, &oid(&KeyAlgorithm::Ed25519.oid())),
+                &tlv(0x04, &key),
+            ]),
+            Ok(()),
+            Read,
+        ),
+        Case::private(
+            "BER: privateKey as a constructed OCTET STRING (c17)",
+            seq(&[&integer(0), &ed, &tlv(0x24, &tlv(0x04, &key))]),
+            Ok(()),
+            Read,
+        ),
+        Case::private(
+            "BER: privateKey in two segments",
+            seq(&[
+                &integer(0),
+                &ed,
+                &tlv(0x24, &[tlv(0x04, &key[..5]), tlv(0x04, &key[5..])].concat()),
+            ]),
+            Ok(()),
+            Read,
+        ),
+        Case::private(
+            "BER: privateKey in nested segments of indefinite length",
+            seq(&[
+                &integer(0),
+                &ed,
+                &indefinite(
+                    0x24,
+                    &[
+                        indefinite(0x24, &tlv(0x04, &key[..5])),
+                        tlv(0x04, &key[5..]),
+                    ]
+                    .concat(),
+                ),
+            ]),
+            Ok(()),
+            Read,
+        ),
+        Case::private(
+            "BER: attributes with an indefinite length",
+            seq(&[&v1, &indefinite(0xa0, &friendly)]),
+            Ok(()),
+            Read,
+        ),
+        Case::private(
+            "BER: an attribute value as a constructed BMPString",
+            seq(&[&v1, &tlv(0xa0, &seq(&[&friendly_name, &constructed_name]))]),
+            Ok(()),
+            Read,
+        ),
+        Case::private(
+            "BER: the public key as an indefinite [1] in two segments",
+            pkcs8(1, &ed, &key, &[&indefinite(0xa1, &segmented_public)]),
+            Ok(()),
+            Read,
+        ),
+        Case::private(
+            "BER: the public key with its unused bit set",
+            pkcs8(1, &ed, &key, &[&tlv(0x81, &padded)]),
+            Ok(()),
+            Read,
+        ),
+        Case::private(
+            "BER inside privateKey: the CurvePrivateKey length in two octets",
+            pkcs8(0, &ed, &long_length(0x04, 1, &ED25519_SEED), &[]),
+            der(DerError::NonMinimalLength),
+            Read,
+        ),
+        Case::private(
+            "BER inside privateKey: the CurvePrivateKey as a constructed OCTET STRING",
+            pkcs8(0, &ed, &tlv(0x24, &key), &[]),
+            der(DerError::InvalidTag),
+            Read,
+        ),
+        Case::public(
+            "BER: the SPKI length in two octets (c25)",
+            long_length(0x30, 1, &spki_contents),
+            Ok(()),
+            Read,
+        ),
+        Case::public(
+            "BER: the SPKI length indefinite",
+            indefinite(0x30, &spki_contents),
+            Ok(()),
+            Read,
+        ),
+        Case::public(
+            "BER: the SPKI AlgorithmIdentifier length in two octets",
+            seq(&[
+                &long_length(0x30, 1, &oid(&KeyAlgorithm::Ed25519.oid())),
+                &tlv(0x03, &public),
+            ]),
+            Ok(()),
+            Read,
+        ),
+        Case::public(
+            "BER: the SPKI BIT STRING as a constructed BIT STRING (c24)",
+            seq(&[&ed, &tlv(0x23, &tlv(0x03, &public))]),
+            Ok(()),
+            Read,
+        ),
+        Case::public(
+            "BER: the SPKI BIT STRING in two segments",
+            seq(&[&ed, &indefinite(0x23, &segmented_public)]),
+            Ok(()),
+            Refused,
+        ),
+        Case::public(
+            "BER: the SPKI BIT STRING in two segments of definite length",
+            seq(&[&ed, &tlv(0x23, &segmented_public)]),
+            Ok(()),
+            Refused,
+        ),
+        Case::public(
+            "BER: the SPKI BIT STRING after an empty segment",
+            seq(&[
+                &ed,
+                &tlv(0x23, &[tlv(0x03, &[0]), tlv(0x03, &public)].concat()),
+            ]),
+            Ok(()),
+            Refused,
+        ),
+        Case::public(
+            "BER: the SPKI BIT STRING with unused bits in a segment before the last",
+            seq(&[
+                &ed,
+                &tlv(
+                    0x23,
+                    &[
+                        tlv(0x03, &[&[1], &public[1..11]].concat()),
+                        tlv(0x03, &[&[0], &public[11..]].concat()),
+                    ]
+                    .concat(),
+                ),
+            ]),
+            der(DerError::InvalidBitString),
+            Refused,
+        ),
+    ]
+}
+
 fn cases() -> Vec<Case> {
-    [containers(), attributes(), curves(), ec(), post_quantum()]
-        .into_iter()
-        .flatten()
-        .collect()
+    [
+        containers(),
+        attributes(),
+        ber(),
+        curves(),
+        ec(),
+        post_quantum(),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
 }
 
 fn find<'c>(cases: &'c [Case], name: &str) -> &'c [u8] {
@@ -1403,6 +1615,51 @@ fn containers_write_back_what_they_read() {
     let no_public = find(&cases, "EC, no public key");
     let key = PrivateKey::from_der(no_public).expect("read");
     assert_eq!(*key.to_der(), no_public, "EC, no public key");
+}
+
+#[test]
+fn ber_files_write_back_as_der() {
+    let cases = cases();
+    let v1 = find(&cases, "v1").to_vec();
+    let spki = find(&cases, "SPKI").to_vec();
+    let read: Vec<&Case> = cases
+        .iter()
+        .filter(|case| case.name.starts_with("BER: ") && case.oxi.is_ok())
+        .collect();
+    let expected = |case: &Case| if case.public { &spki } else { &v1 };
+    for case in &read {
+        let written = if case.public {
+            PublicKey::from_der(&case.der).map(|key| key.to_der())
+        } else {
+            PrivateKey::from_der(&case.der).map(|key| key.to_der().to_vec())
+        };
+        assert_eq!(written.as_ref(), Ok(expected(case)), "{}", case.name);
+    }
+    eprintln!("{} BER key files written back as DER", read.len());
+
+    let oracles = oracles();
+    if oracles.is_empty() {
+        eprintln!("SKIP: no `openssl` oracle; set OXI_SSL_ORACLES or put openssl on PATH");
+        return;
+    }
+    for oracle in &oracles {
+        let dir = scratch(oracle, "ber", "all");
+        for (index, case) in read.iter().filter(|case| case.oracle == Read).enumerate() {
+            let file = format!("ber-{index}.der");
+            write(&dir.join(&file), &case.der);
+            let mut args = vec!["pkey", "-inform", "DER", "-in", &file, "-outform", "DER"];
+            if case.public {
+                args.push("-pubin");
+            }
+            let written = stdout(oracle, &dir, &args);
+            assert!(
+                written == *expected(case),
+                "{}: {}",
+                oracle.version,
+                case.name
+            );
+        }
+    }
 }
 
 /// Fills every request with one byte value.

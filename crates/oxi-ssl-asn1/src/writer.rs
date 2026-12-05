@@ -6,10 +6,6 @@ use zeroize::Zeroize;
 use crate::reader::split_element;
 use crate::{Class, Primitive, Tag};
 
-/// The most identifier octets a tag takes: one, then five for a 32-bit
-/// number in base 128.
-const MAX_TAG_LEN: usize = 6;
-
 /// Builds DER into a `Vec<u8>`.
 ///
 /// Nested constructed elements take a closure that writes the contents, and
@@ -48,6 +44,13 @@ impl Writer {
         Self { out: Vec::new() }
     }
 
+    /// An empty writer whose buffer holds `capacity` bytes before it grows.
+    pub(crate) fn with_capacity(capacity: usize) -> Self {
+        Self {
+            out: Vec::with_capacity(capacity),
+        }
+    }
+
     /// The DER written so far.
     pub fn into_vec(mut self) -> Vec<u8> {
         core::mem::take(&mut self.out)
@@ -73,7 +76,13 @@ impl Writer {
     /// into the ascending order of their encodings that DER requires
     /// (X.690 11.6).
     pub fn set_of<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
-        self.with_length(Tag::SET, |w| {
+        self.sorted(Tag::SET, f)
+    }
+
+    /// Writes a constructed element with tag `tag` whose components `f`
+    /// writes, sorted as a SET OF is.
+    pub(crate) fn sorted<R>(&mut self, tag: Tag, f: impl FnOnce(&mut Self) -> R) -> R {
+        self.with_length(tag, |w| {
             let start = w.out.len();
             let result = f(w);
             if let Some(components) = w.out.get_mut(start..) {
@@ -129,7 +138,7 @@ impl Writer {
     /// octets, and rotates the length octets into place in front of the
     /// contents.
     fn with_length<R>(&mut self, tag: Tag, f: impl FnOnce(&mut Self) -> R) -> R {
-        self.reserve(MAX_TAG_LEN);
+        self.reserve(tag_len(tag));
         push_tag(&mut self.out, tag);
         let start = self.out.len();
         let result = f(self);
@@ -166,7 +175,7 @@ impl Writer {
         contents.zeroize();
     }
 
-    fn extend(&mut self, bytes: &[u8]) {
+    pub(crate) fn extend(&mut self, bytes: &[u8]) {
         self.reserve(bytes.len());
         self.out.extend_from_slice(bytes);
     }
@@ -204,6 +213,25 @@ pub(crate) fn push_unsigned(out: &mut Vec<u8>, magnitude: &[u8]) {
         Some(_) => {}
     }
     out.extend_from_slice(digits);
+}
+
+/// How many identifier octets `tag` takes.
+pub(crate) const fn tag_len(tag: Tag) -> usize {
+    let number = tag.number();
+    if number < 31 {
+        1
+    } else {
+        1 + (u32::BITS - number.leading_zeros()).div_ceil(7) as usize
+    }
+}
+
+/// How many length octets a length of `len` takes in DER.
+pub(crate) const fn length_len(len: usize) -> usize {
+    if len < 0x80 {
+        1
+    } else {
+        1 + (usize::BITS - len.leading_zeros()).div_ceil(8) as usize
+    }
 }
 
 fn push_tag(out: &mut Vec<u8>, tag: Tag) {

@@ -51,7 +51,7 @@ fn every_pem_fixture_decodes_to_its_der_twin() {
     let mismatches: Vec<String> = fixture_pairs()
         .iter()
         .filter(|(stem, text, der)| {
-            pem::decode(text).map(|block| (block.label.clone(), block.contents.clone()))
+            pem::decode(text).map(|block| (block.label().to_owned(), block.contents().to_vec()))
                 != Ok((label(stem).to_owned(), der.clone()))
         })
         .map(|(stem, _, _)| stem.clone())
