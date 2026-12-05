@@ -54,7 +54,7 @@ fn keys(suite: CipherSuite) -> TrafficKeys {
 }
 
 /// `BATCH` full records sealed in order from sequence number 0.
-fn sealed_batch(keys: &TrafficKeys, content: &[u8]) -> Vec<Vec<u8>> {
+fn sealed_batch(keys: TrafficKeys, content: &[u8]) -> Vec<Vec<u8>> {
     let mut sealer = Sealer::new(keys);
     (0..BATCH)
         .map(|_| {
@@ -79,20 +79,16 @@ fn main() {
     }
     paths.push(("  copy of a sealed record".into(), Vec::new()));
 
-    let suites: Vec<(TrafficKeys, Vec<Vec<u8>>)> = CipherSuite::ALL
+    let suites: Vec<(CipherSuite, Vec<Vec<u8>>)> = CipherSuite::ALL
         .iter()
-        .map(|&suite| {
-            let keys = keys(suite);
-            let batch = sealed_batch(&keys, &content);
-            (keys, batch)
-        })
+        .map(|&suite| (suite, sealed_batch(keys(suite), &content)))
         .collect();
     let mut work = vec![0u8; suites[0].1[0].len()];
     let mut out = Vec::with_capacity(work.len());
 
     for _ in 0..RUNS {
-        for (index, (keys, batch)) in suites.iter().enumerate() {
-            let mut sealer = Sealer::new(keys);
+        for (index, (suite, batch)) in suites.iter().enumerate() {
+            let mut sealer = Sealer::new(keys(*suite));
             paths[2 * index].1.push(run(|| {
                 out.clear();
                 let _ = sealer
@@ -106,11 +102,11 @@ fn main() {
                 checksum ^= out[out.len() - 1];
             }));
 
-            let mut opener = Opener::new(keys);
+            let mut opener = Opener::new(keys(*suite));
             let mut next = 0;
             paths[2 * index + 1].1.push(run(|| {
                 if next == BATCH {
-                    opener = Opener::new(keys);
+                    opener = Opener::new(keys(*suite));
                     next = 0;
                 }
                 work.copy_from_slice(&batch[next]);

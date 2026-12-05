@@ -1,0 +1,367 @@
+//! The handshake messages of RFC 9846 §4 as typed values with a strict
+//! codec (§3, Appendix B.3).
+//!
+//! Each `decode` reads one message body and refuses bytes after its last
+//! field, any length out of range, and an extension block that breaks the
+//! rules of [`Extensions::parse`]. The `encode` functions write a whole
+//! handshake message, header included.
+
+use alloc::vec::Vec;
+
+use crate::Error;
+use crate::codec::{Reader, U16List, Writer};
+use crate::extension::{Carrier, Extensions};
+
+/// Handshake message types (§4, Appendix B.3).
+pub(crate) mod kind {
+    pub(crate) const CLIENT_HELLO: u8 = 1;
+    pub(crate) const SERVER_HELLO: u8 = 2;
+    pub(crate) const NEW_SESSION_TICKET: u8 = 4;
+    pub(crate) const ENCRYPTED_EXTENSIONS: u8 = 8;
+    pub(crate) const CERTIFICATE: u8 = 11;
+    pub(crate) const CERTIFICATE_REQUEST: u8 = 13;
+    pub(crate) const CERTIFICATE_VERIFY: u8 = 15;
+    pub(crate) const FINISHED: u8 = 20;
+    pub(crate) const KEY_UPDATE: u8 = 24;
+}
+
+/// The `legacy_version` of every TLS 1.3 hello: TLS 1.2.
+pub(crate) const LEGACY_HELLO_VERSION: u16 = 0x0303;
+
+/// `ServerHello.random` of a HelloRetryRequest: SHA-256 of
+/// "HelloRetryRequest" (§4.2.3).
+pub(crate) const HELLO_RETRY_RANDOM: [u8; 32] = [
+    0xcf, 0x21, 0xad, 0x74, 0xe5, 0x9a, 0x61, 0x11, 0xbe, 0x1d, 0x8c, 0x02, 0x1e, 0x65, 0xb8, 0x91,
+    0xc2, 0xa2, 0x11, 0x16, 0x7a, 0xbb, 0x8c, 0x5e, 0x07, 0x9e, 0x09, 0xe2, 0xc8, 0xa8, 0x33, 0x9c,
+];
+
+/// The last eight bytes of `ServerHello.random` from a TLS 1.3 server that
+/// negotiates TLS 1.2 (`...01`) or TLS 1.1 and below (`...00`) (§4.2.3).
+pub(crate) const DOWNGRADE_SENTINELS: [[u8; 8]; 2] = [
+    [0x44, 0x4f, 0x57, 0x4e, 0x47, 0x52, 0x44, 0x01],
+    [0x44, 0x4f, 0x57, 0x4e, 0x47, 0x52, 0x44, 0x00],
+];
+
+/// Writes one handshake message: its type, its 24-bit length, and the body
+/// `body` writes.
+pub(crate) fn encode(msg_type: u8, body: impl FnOnce(&mut Writer)) -> Result<Vec<u8>, Error> {
+    let mut writer = Writer::new();
+    writer.u8(msg_type);
+    writer.vec24(body);
+    writer.finish()
+}
+
+/// A ClientHello (§4.2.2).
+#[derive(Clone, Debug)]
+pub(crate) struct ClientHello<'a> {
+    pub(crate) legacy_version: u16,
+    pub(crate) random: [u8; 32],
+    pub(crate) session_id: &'a [u8],
+    pub(crate) cipher_suites: U16List<'a>,
+    pub(crate) compression_methods: &'a [u8],
+    /// `None` when no extension block follows the compression methods, as
+    /// in a ClientHello from before TLS 1.2.
+    pub(crate) extensions: Option<Extensions<'a>>,
+}
+
+impl<'a> ClientHello<'a> {
+    pub(crate) fn decode(body: &'a [u8]) -> Result<Self, Error> {
+        let mut reader = Reader::new(body);
+        let legacy_version = reader.u16()?;
+        let random = *reader.array::<32>()?;
+        let session_id = reader.vec8(0, 32)?;
+        let cipher_suites = reader.u16_list(2, 0xfffe)?;
+        let compression_methods = reader.vec8(1, 0xff)?;
+        let extensions = if reader.is_empty() {
+            None
+        } else {
+            let block = reader.vec16(7, 0xffff)?;
+            Some(Extensions::parse(block, Carrier::ClientHello)?)
+        };
+        reader.finish()?;
+        Ok(Self {
+            legacy_version,
+            random,
+            session_id,
+            cipher_suites,
+            compression_methods,
+            extensions,
+        })
+    }
+}
+
+/// A ServerHello or a HelloRetryRequest (§4.2.3, §4.2.4).
+#[derive(Clone, Debug)]
+pub(crate) struct ServerHello<'a> {
+    pub(crate) legacy_version: u16,
+    pub(crate) random: [u8; 32],
+    pub(crate) session_id_echo: &'a [u8],
+    pub(crate) cipher_suite: u16,
+    pub(crate) compression_method: u8,
+    /// `None` when no extension block follows, as from a TLS 1.2 server.
+    pub(crate) extensions: Option<Extensions<'a>>,
+}
+
+impl<'a> ServerHello<'a> {
+    pub(crate) fn decode(body: &'a [u8]) -> Result<Self, Error> {
+        let mut reader = Reader::new(body);
+        let legacy_version = reader.u16()?;
+        let random = *reader.array::<32>()?;
+        let session_id_echo = reader.vec8(0, 32)?;
+        let cipher_suite = reader.u16()?;
+        let compression_method = reader.u8()?;
+        let carrier = if random == HELLO_RETRY_RANDOM {
+            Carrier::HelloRetryRequest
+        } else {
+            Carrier::ServerHello
+        };
+        let extensions = if reader.is_empty() {
+            None
+        } else {
+            let block = reader.vec16(0, 0xffff)?;
+            Some(Extensions::parse(block, carrier)?)
+        };
+        reader.finish()?;
+        Ok(Self {
+            legacy_version,
+            random,
+            session_id_echo,
+            cipher_suite,
+            compression_method,
+            extensions,
+        })
+    }
+
+    pub(crate) fn is_hello_retry_request(&self) -> bool {
+        self.random == HELLO_RETRY_RANDOM
+    }
+}
+
+/// Writes a ServerHello or HelloRetryRequest with the extensions
+/// `extensions` writes.
+pub(crate) fn encode_server_hello(
+    random: &[u8; 32],
+    session_id_echo: &[u8],
+    cipher_suite: u16,
+    extensions: impl FnOnce(&mut Writer),
+) -> Result<Vec<u8>, Error> {
+    encode(kind::SERVER_HELLO, |w| {
+        w.u16(LEGACY_HELLO_VERSION);
+        w.bytes(random);
+        w.vec8(|w| w.bytes(session_id_echo));
+        w.u16(cipher_suite);
+        w.u8(0);
+        w.vec16(extensions);
+    })
+}
+
+/// Reads EncryptedExtensions (§4.4.1).
+pub(crate) fn decode_encrypted_extensions(body: &[u8]) -> Result<Extensions<'_>, Error> {
+    let mut reader = Reader::new(body);
+    let block = reader.vec16(0, 0xffff)?;
+    reader.finish()?;
+    Extensions::parse(block, Carrier::EncryptedExtensions)
+}
+
+/// A CertificateRequest (§4.4.2).
+#[derive(Clone, Debug)]
+pub(crate) struct CertificateRequest<'a> {
+    pub(crate) context: &'a [u8],
+    pub(crate) extensions: Extensions<'a>,
+}
+
+impl<'a> CertificateRequest<'a> {
+    pub(crate) fn decode(body: &'a [u8]) -> Result<Self, Error> {
+        let mut reader = Reader::new(body);
+        let context = reader.vec8(0, 0xff)?;
+        let block = reader.vec16(0, 0xffff)?;
+        reader.finish()?;
+        Ok(Self {
+            context,
+            extensions: Extensions::parse(block, Carrier::CertificateRequest)?,
+        })
+    }
+}
+
+/// One entry of a Certificate message: a certificate's DER and its
+/// extensions.
+#[derive(Clone, Debug)]
+pub(crate) struct CertificateEntry<'a> {
+    pub(crate) cert_data: &'a [u8],
+    pub(crate) extensions: Extensions<'a>,
+}
+
+/// A Certificate message (§4.5.1).
+#[derive(Clone, Debug)]
+pub(crate) struct CertificateMessage<'a> {
+    pub(crate) context: &'a [u8],
+    pub(crate) entries: Vec<CertificateEntry<'a>>,
+}
+
+impl<'a> CertificateMessage<'a> {
+    pub(crate) fn decode(body: &'a [u8]) -> Result<Self, Error> {
+        let mut reader = Reader::new(body);
+        let context = reader.vec8(0, 0xff)?;
+        let mut list = Reader::new(reader.vec24(0, 0xff_ffff)?);
+        reader.finish()?;
+        let mut entries = Vec::new();
+        while !list.is_empty() {
+            let cert_data = list.vec24(1, 0xff_ffff)?;
+            let block = list.vec16(0, 0xffff)?;
+            entries.push(CertificateEntry {
+                cert_data,
+                extensions: Extensions::parse(block, Carrier::Certificate)?,
+            });
+        }
+        Ok(Self { context, entries })
+    }
+}
+
+/// Writes a Certificate message with an empty context and no extensions
+/// on any entry.
+pub(crate) fn encode_certificate<'c>(
+    chain: impl IntoIterator<Item = &'c [u8]>,
+) -> Result<Vec<u8>, Error> {
+    encode(kind::CERTIFICATE, |w| {
+        w.vec8(|_| {});
+        w.vec24(|w| {
+            for der in chain {
+                w.vec24(|w| w.bytes(der));
+                w.vec16(|_| {});
+            }
+        });
+    })
+}
+
+/// A CertificateVerify (§4.5.2).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct CertificateVerify<'a> {
+    pub(crate) scheme: u16,
+    pub(crate) signature: &'a [u8],
+}
+
+impl<'a> CertificateVerify<'a> {
+    pub(crate) fn decode(body: &'a [u8]) -> Result<Self, Error> {
+        let mut reader = Reader::new(body);
+        let scheme = reader.u16()?;
+        let signature = reader.vec16(0, 0xffff)?;
+        reader.finish()?;
+        Ok(Self { scheme, signature })
+    }
+}
+
+pub(crate) fn encode_certificate_verify(scheme: u16, signature: &[u8]) -> Result<Vec<u8>, Error> {
+    encode(kind::CERTIFICATE_VERIFY, |w| {
+        w.u16(scheme);
+        w.vec16(|w| w.bytes(signature));
+    })
+}
+
+pub(crate) fn encode_finished(verify_data: &[u8]) -> Result<Vec<u8>, Error> {
+    encode(kind::FINISHED, |w| w.bytes(verify_data))
+}
+
+/// `KeyUpdate.request_update` (§4.7.3).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum KeyUpdateRequest {
+    NotRequested,
+    Requested,
+}
+
+pub(crate) fn decode_key_update(body: &[u8]) -> Result<KeyUpdateRequest, Error> {
+    let mut reader = Reader::new(body);
+    let request = match reader.u8()? {
+        0 => KeyUpdateRequest::NotRequested,
+        1 => KeyUpdateRequest::Requested,
+        _ => return Err(Error::IllegalParameter),
+    };
+    reader.finish()?;
+    Ok(request)
+}
+
+pub(crate) fn encode_key_update(request: KeyUpdateRequest) -> Result<Vec<u8>, Error> {
+    encode(kind::KEY_UPDATE, |w| {
+        w.u8(match request {
+            KeyUpdateRequest::NotRequested => 0,
+            KeyUpdateRequest::Requested => 1,
+        });
+    })
+}
+
+/// Reads a NewSessionTicket (§4.7.1) only to check that it parses: a
+/// client here does not resume, so it keeps nothing of the ticket.
+pub(crate) fn check_new_session_ticket(body: &[u8]) -> Result<(), Error> {
+    let mut reader = Reader::new(body);
+    reader.take(8)?;
+    reader.vec8(0, 0xff)?;
+    reader.vec16(1, 0xffff)?;
+    let block = reader.vec16(0, 0xffff)?;
+    reader.finish()?;
+    Extensions::parse(block, Carrier::NewSessionTicket).map(drop)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        CertificateMessage, ClientHello, KeyUpdateRequest, ServerHello, decode_key_update,
+        encode_certificate, encode_key_update, encode_server_hello,
+    };
+    use crate::Error;
+
+    #[test]
+    fn a_server_hello_round_trips() {
+        let message = encode_server_hello(&[9; 32], &[1, 2], 0x1301, |w| {
+            crate::extension::write(w, 43, |w| w.u16(0x0304));
+        })
+        .expect("encodes");
+        let hello = ServerHello::decode(&message[4..]).expect("decodes");
+        assert_eq!(hello.legacy_version, 0x0303);
+        assert_eq!(hello.session_id_echo, [1, 2]);
+        assert_eq!(hello.cipher_suite, 0x1301);
+        assert!(!hello.is_hello_retry_request());
+        let extensions = hello.extensions.expect("a block");
+        assert_eq!(extensions.get(43), Some(&[3, 4][..]));
+    }
+
+    #[test]
+    fn a_server_hello_with_trailing_bytes_is_a_decode_error() {
+        let mut message = encode_server_hello(&[9; 32], &[], 0x1301, |_| {}).expect("encodes");
+        message.push(0);
+        assert_eq!(
+            ServerHello::decode(&message[4..]).err(),
+            Some(Error::DecodeError)
+        );
+    }
+
+    #[test]
+    fn a_client_hello_session_id_over_32_bytes_is_a_decode_error() {
+        let mut body = vec![3, 3];
+        body.extend([0; 32]);
+        body.push(33);
+        body.extend([0; 33]);
+        body.extend([0, 2, 0x13, 0x01, 1, 0]);
+        assert_eq!(ClientHello::decode(&body).err(), Some(Error::DecodeError));
+    }
+
+    #[test]
+    fn certificates_round_trip_and_an_empty_entry_is_refused() {
+        let message = encode_certificate([&b"one"[..], b"two"]).expect("encodes");
+        let decoded = CertificateMessage::decode(&message[4..]).expect("decodes");
+        let entries: Vec<&[u8]> = decoded.entries.iter().map(|e| e.cert_data).collect();
+        assert_eq!(entries, [&b"one"[..], b"two"]);
+        let empty_entry = [0, 0, 0, 5, 0, 0, 0, 0, 0];
+        assert_eq!(
+            CertificateMessage::decode(&empty_entry).err(),
+            Some(Error::DecodeError)
+        );
+    }
+
+    #[test]
+    fn key_update_accepts_0_and_1_only() {
+        let message = encode_key_update(KeyUpdateRequest::Requested).expect("encodes");
+        assert_eq!(message, [24, 0, 0, 1, 1]);
+        assert_eq!(decode_key_update(&[0]), Ok(KeyUpdateRequest::NotRequested));
+        assert_eq!(decode_key_update(&[2]), Err(Error::IllegalParameter));
+        assert_eq!(decode_key_update(&[1, 0]), Err(Error::DecodeError));
+    }
+}

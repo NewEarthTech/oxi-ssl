@@ -1,0 +1,459 @@
+//! Extensions (RFC 9846 §4.3): which handshake messages each one may
+//! appear in, and the strict reading of an extension block.
+//!
+//! The table holds every extension of the IANA TLS ExtensionType registry
+//! up to code 63 with the messages its "TLS 1.3" column names. An
+//! extension whose column is "-" (TLS 1.2 only) may still appear in a
+//! ClientHello, which a TLS 1.2 server may read too, and nowhere else.
+//! Extensions outside the table are unknown: a ClientHello and a
+//! CertificateRequest pass over them, and a server's message may not carry
+//! them, since a client offers none.
+
+use alloc::vec::Vec;
+
+use crate::Error;
+use crate::codec::{Reader, U16List, Writer};
+
+/// The handshake messages that carry extensions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Carrier {
+    ClientHello,
+    ServerHello,
+    HelloRetryRequest,
+    EncryptedExtensions,
+    Certificate,
+    CertificateRequest,
+    NewSessionTicket,
+}
+
+impl Carrier {
+    const fn bit(self) -> u8 {
+        match self {
+            Self::ClientHello => CH,
+            Self::ServerHello => SH,
+            Self::HelloRetryRequest => HRR,
+            Self::EncryptedExtensions => EE,
+            Self::Certificate => CT,
+            Self::CertificateRequest => CR,
+            Self::NewSessionTicket => NST,
+        }
+    }
+}
+
+const CH: u8 = 1;
+const SH: u8 = 2;
+const HRR: u8 = 4;
+const EE: u8 = 8;
+const CT: u8 = 16;
+const CR: u8 = 32;
+const NST: u8 = 64;
+/// "-" in the registry's TLS 1.3 column: TLS 1.2 only, so a ClientHello
+/// may carry it and no TLS 1.3 message may.
+const TLS12: u8 = CH;
+
+pub(crate) const SERVER_NAME: u16 = 0;
+pub(crate) const SUPPORTED_GROUPS: u16 = 10;
+pub(crate) const SIGNATURE_ALGORITHMS: u16 = 13;
+pub(crate) const ALPN: u16 = 16;
+pub(crate) const PRE_SHARED_KEY: u16 = 41;
+pub(crate) const EARLY_DATA: u16 = 42;
+pub(crate) const SUPPORTED_VERSIONS: u16 = 43;
+pub(crate) const COOKIE: u16 = 44;
+pub(crate) const KEY_SHARE: u16 = 51;
+
+/// The IANA registry from code 0 to 63 (updated 2026-11-30): each code and
+/// the messages that may carry it in TLS 1.3. Reserved and unassigned
+/// codes are absent.
+const REGISTRY: &[(u16, u8)] = &[
+    (0, CH | EE | CR),                        // server_name
+    (1, CH | EE),                             // max_fragment_length
+    (2, TLS12),                               // client_certificate_url
+    (3, TLS12),                               // trusted_ca_keys
+    (4, TLS12),                               // truncated_hmac
+    (5, CH | CR | CT),                        // status_request
+    (6, TLS12),                               // user_mapping
+    (7, TLS12),                               // client_authz
+    (8, TLS12),                               // server_authz
+    (9, TLS12),                               // cert_type
+    (10, CH | EE),                            // supported_groups
+    (11, TLS12),                              // ec_point_formats
+    (12, TLS12),                              // srp
+    (13, CH | CR),                            // signature_algorithms
+    (14, CH | EE),                            // use_srtp
+    (15, CH | EE),                            // heartbeat
+    (16, CH | EE),                            // application_layer_protocol_negotiation
+    (17, TLS12),                              // status_request_v2
+    (18, CH | CR | CT),                       // signed_certificate_timestamp
+    (19, CH | EE),                            // client_certificate_type
+    (20, CH | EE),                            // server_certificate_type
+    (21, CH),                                 // padding
+    (22, TLS12),                              // encrypt_then_mac
+    (23, TLS12),                              // extended_main_secret
+    (24, TLS12),                              // token_binding
+    (25, CH | EE),                            // cached_info
+    (26, TLS12),                              // tls_lts
+    (27, CH | CR),                            // compress_certificate
+    (28, CH | EE),                            // record_size_limit
+    (29, CH),                                 // pwd_protect
+    (30, CH),                                 // pwd_clear
+    (31, CH | SH | HRR),                      // password_salt
+    (32, CH | EE),                            // ticket_pinning
+    (33, CH | SH),                            // tls_cert_with_extern_psk
+    (34, CH | CR | CT),                       // delegated_credential
+    (35, TLS12),                              // session_ticket
+    (36, TLS12),                              // TLMSP
+    (37, TLS12),                              // TLMSP_proxying
+    (38, TLS12),                              // TLMSP_delegate
+    (39, CH | EE),                            // supported_ekt_ciphers
+    (41, CH | SH),                            // pre_shared_key
+    (42, CH | EE | NST),                      // early_data
+    (43, CH | SH | HRR),                      // supported_versions
+    (44, CH | HRR),                           // cookie
+    (45, CH),                                 // psk_key_exchange_modes
+    (47, CH | CR),                            // certificate_authorities
+    (48, CR),                                 // oid_filters
+    (49, CH),                                 // post_handshake_auth
+    (50, CH | CR),                            // signature_algorithms_cert
+    (51, CH | SH | HRR),                      // key_share
+    (52, CH | CR | CT),                       // transparency_info
+    (53, TLS12),                              // connection_id (deprecated)
+    (54, CH | SH),                            // connection_id
+    (55, CH | EE),                            // external_id_hash
+    (56, CH | EE),                            // external_session_id
+    (57, CH | EE),                            // quic_transport_parameters
+    (58, CH | EE),                            // ticket_request
+    (59, CH | CT),                            // dnssec_chain
+    (60, CH | SH | HRR),                      // sequence_number_encryption_algorithms
+    (61, CH | SH),                            // rrc
+    (62, CH | SH | HRR | EE | CR | CT | NST), // tls_flags
+    (63, CR | CT),                            // dane_clientid
+    (0xff01, TLS12),                          // renegotiation_info
+];
+
+/// The messages that may carry extension `code`, or `None` for an
+/// extension this crate does not know.
+fn allowed(code: u16) -> Option<u8> {
+    REGISTRY
+        .iter()
+        .find(|(known, _)| *known == code)
+        .map(|&(_, messages)| messages)
+}
+
+/// The extensions of one message, in order, each type once.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Extensions<'a> {
+    entries: Vec<(u16, &'a [u8])>,
+}
+
+impl<'a> Extensions<'a> {
+    /// Reads an extension block's content (without its length) from a
+    /// message of kind `carrier`.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::DecodeError`] when an entry does not parse,
+    /// [`Error::DuplicateExtension`] when a type appears twice, and
+    /// [`Error::MisplacedExtension`] when a known extension appears in a
+    /// message that may not carry it (§4.3).
+    pub(crate) fn parse(block: &'a [u8], carrier: Carrier) -> Result<Self, Error> {
+        let mut reader = Reader::new(block);
+        let mut entries: Vec<(u16, &'a [u8])> = Vec::new();
+        while !reader.is_empty() {
+            let code = reader.u16()?;
+            let data = reader.vec16(0, 0xffff)?;
+            if entries.iter().any(|(seen, _)| *seen == code) {
+                return Err(Error::DuplicateExtension);
+            }
+            if let Some(messages) = allowed(code)
+                && messages & carrier.bit() == 0
+            {
+                return Err(Error::MisplacedExtension);
+            }
+            entries.push((code, data));
+        }
+        Ok(Self { entries })
+    }
+
+    /// The data of extension `code`, if present.
+    pub(crate) fn get(&self, code: u16) -> Option<&'a [u8]> {
+        self.entries
+            .iter()
+            .find(|(seen, _)| *seen == code)
+            .map(|&(_, data)| data)
+    }
+
+    pub(crate) fn contains(&self, code: u16) -> bool {
+        self.get(code).is_some()
+    }
+
+    /// The code of the last extension.
+    pub(crate) fn last(&self) -> Option<u16> {
+        self.entries.last().map(|&(code, _)| code)
+    }
+
+    /// Checks that every extension is one the peer offered, `except` the
+    /// ones a server may send unasked (the HelloRetryRequest cookie).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::UnsolicitedExtension`] for any other.
+    pub(crate) fn check_offered(&self, offered: &[u16], except: &[u16]) -> Result<(), Error> {
+        for (code, _) in &self.entries {
+            if !offered.contains(code) && !except.contains(code) {
+                return Err(Error::UnsolicitedExtension);
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Writes one extension: its type and its data, which `body` writes.
+pub(crate) fn write(writer: &mut Writer, code: u16, body: impl FnOnce(&mut Writer)) {
+    writer.u16(code);
+    writer.vec16(body);
+}
+
+/// `supported_versions` in a ClientHello: one version, TLS 1.3.
+pub(crate) fn write_supported_versions_client(writer: &mut Writer) {
+    write(writer, SUPPORTED_VERSIONS, |w| {
+        w.vec8(|w| w.u16(TLS13));
+    });
+}
+
+/// The wire version of TLS 1.3.
+pub(crate) const TLS13: u16 = 0x0304;
+
+/// Reads a ClientHello's `supported_versions`: whether it offers TLS 1.3.
+pub(crate) fn offers_tls13(data: &[u8]) -> Result<bool, Error> {
+    let mut reader = Reader::new(data);
+    let versions = reader.vec8(2, 254)?;
+    reader.finish()?;
+    let versions = U16List::new(versions)?;
+    Ok(versions.contains(TLS13))
+}
+
+/// Reads a ServerHello's or HelloRetryRequest's `supported_versions`: the
+/// selected version.
+pub(crate) fn selected_version(data: &[u8]) -> Result<u16, Error> {
+    let mut reader = Reader::new(data);
+    let version = reader.u16()?;
+    reader.finish()?;
+    Ok(version)
+}
+
+/// Reads a `signature_algorithms` or `signature_algorithms_cert` list.
+pub(crate) fn read_scheme_list(data: &[u8]) -> Result<U16List<'_>, Error> {
+    let mut reader = Reader::new(data);
+    let list = reader.u16_list(2, 0xfffe)?;
+    reader.finish()?;
+    Ok(list)
+}
+
+/// Reads a `supported_groups` list.
+pub(crate) fn read_group_list(data: &[u8]) -> Result<U16List<'_>, Error> {
+    let mut reader = Reader::new(data);
+    let list = reader.u16_list(2, 0xffff)?;
+    reader.finish()?;
+    Ok(list)
+}
+
+/// Writes a list of two-byte values with a two-byte length.
+pub(crate) fn write_u16_list(writer: &mut Writer, values: impl IntoIterator<Item = u16>) {
+    writer.vec16(|w| {
+        for value in values {
+            w.u16(value);
+        }
+    });
+}
+
+/// One entry of a ClientHello's `key_share`.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct KeyShareEntry<'a> {
+    pub(crate) group: u16,
+    pub(crate) key_exchange: &'a [u8],
+}
+
+fn read_key_share_entry<'a>(reader: &mut Reader<'a>) -> Result<KeyShareEntry<'a>, Error> {
+    let group = reader.u16()?;
+    let key_exchange = reader.vec16(1, 0xffff)?;
+    Ok(KeyShareEntry {
+        group,
+        key_exchange,
+    })
+}
+
+/// Reads a ClientHello's `key_share`: the client's shares in order.
+pub(crate) fn read_client_shares(data: &[u8]) -> Result<Vec<KeyShareEntry<'_>>, Error> {
+    let mut reader = Reader::new(data);
+    let mut shares = Reader::new(reader.vec16(0, 0xffff)?);
+    reader.finish()?;
+    let mut entries = Vec::new();
+    while !shares.is_empty() {
+        entries.push(read_key_share_entry(&mut shares)?);
+    }
+    Ok(entries)
+}
+
+/// Reads a ServerHello's `key_share`: the server's one share.
+pub(crate) fn read_server_share(data: &[u8]) -> Result<KeyShareEntry<'_>, Error> {
+    let mut reader = Reader::new(data);
+    let entry = read_key_share_entry(&mut reader)?;
+    reader.finish()?;
+    Ok(entry)
+}
+
+/// Reads a HelloRetryRequest's `key_share`: the group the server selects.
+pub(crate) fn read_selected_group(data: &[u8]) -> Result<u16, Error> {
+    let mut reader = Reader::new(data);
+    let group = reader.u16()?;
+    reader.finish()?;
+    Ok(group)
+}
+
+/// Reads a `cookie`.
+pub(crate) fn read_cookie(data: &[u8]) -> Result<&[u8], Error> {
+    let mut reader = Reader::new(data);
+    let cookie = reader.vec16(1, 0xffff)?;
+    reader.finish()?;
+    Ok(cookie)
+}
+
+/// Reads an ALPN `protocol_name_list` (RFC 7301 §3.1): each name 1 to
+/// 255 bytes, the list at least one name.
+pub(crate) fn read_protocols(data: &[u8]) -> Result<Vec<&[u8]>, Error> {
+    let mut reader = Reader::new(data);
+    let mut list = Reader::new(reader.vec16(2, 0xffff)?);
+    reader.finish()?;
+    let mut names = Vec::new();
+    while !list.is_empty() {
+        names.push(list.vec8(1, 0xff)?);
+    }
+    Ok(names)
+}
+
+/// Writes an ALPN `protocol_name_list`.
+pub(crate) fn write_protocols<'p>(writer: &mut Writer, names: impl IntoIterator<Item = &'p [u8]>) {
+    writer.vec16(|w| {
+        for name in names {
+            w.vec8(|w| w.bytes(name));
+        }
+    });
+}
+
+/// The `host_name` type of a ServerName (RFC 6066 §3).
+const HOST_NAME: u8 = 0;
+
+/// Reads a ClientHello's `server_name` (RFC 6066 §3): the host name, if
+/// the list holds one. A list may name each type once.
+pub(crate) fn read_server_name(data: &[u8]) -> Result<Option<&[u8]>, Error> {
+    let mut reader = Reader::new(data);
+    let mut list = Reader::new(reader.vec16(1, 0xffff)?);
+    reader.finish()?;
+    let mut host = None;
+    while !list.is_empty() {
+        let name_type = list.u8()?;
+        let name = list.vec16(1, 0xffff)?;
+        if name_type == HOST_NAME {
+            if host.is_some() {
+                return Err(Error::IllegalParameter);
+            }
+            host = Some(name);
+        }
+    }
+    Ok(host)
+}
+
+/// Writes a ClientHello's `server_name` with one host name.
+pub(crate) fn write_server_name(writer: &mut Writer, host: &[u8]) {
+    write(writer, SERVER_NAME, |w| {
+        w.vec16(|w| {
+            w.u8(HOST_NAME);
+            w.vec16(|w| w.bytes(host));
+        });
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        Carrier, Extensions, REGISTRY, read_client_shares, read_protocols, read_server_name,
+    };
+    use crate::Error;
+
+    #[test]
+    fn registry_codes_are_sorted_and_unique() {
+        for pair in REGISTRY.windows(2) {
+            assert!(pair[0].0 < pair[1].0, "{:?}", pair);
+        }
+    }
+
+    #[test]
+    fn a_duplicate_extension_is_refused() {
+        let block = [0, 43, 0, 0, 0, 43, 0, 0];
+        assert_eq!(
+            Extensions::parse(&block, Carrier::ClientHello).err(),
+            Some(Error::DuplicateExtension)
+        );
+    }
+
+    #[test]
+    fn a_known_extension_in_the_wrong_message_is_refused() {
+        // signature_algorithms in EncryptedExtensions.
+        let block = [0, 13, 0, 4, 0, 2, 8, 7];
+        assert_eq!(
+            Extensions::parse(&block, Carrier::EncryptedExtensions).err(),
+            Some(Error::MisplacedExtension)
+        );
+        // A TLS 1.2 extension in a ServerHello.
+        let block = [0, 23, 0, 0];
+        assert_eq!(
+            Extensions::parse(&block, Carrier::ServerHello).err(),
+            Some(Error::MisplacedExtension)
+        );
+    }
+
+    #[test]
+    fn unknown_and_grease_extensions_pass_in_a_client_hello() {
+        let block = [0x0a, 0x0a, 0, 0, 0x12, 0x34, 0, 1, 9];
+        let extensions = Extensions::parse(&block, Carrier::ClientHello).expect("passes");
+        assert_eq!(extensions.get(0x1234), Some(&[9][..]));
+    }
+
+    #[test]
+    fn an_unoffered_extension_is_unsolicited() {
+        let block = [0, 16, 0, 0];
+        let extensions = Extensions::parse(&block, Carrier::EncryptedExtensions).expect("parses");
+        assert_eq!(
+            extensions.check_offered(&[0, 10], &[]),
+            Err(Error::UnsolicitedExtension)
+        );
+        assert_eq!(extensions.check_offered(&[16], &[]), Ok(()));
+    }
+
+    #[test]
+    fn a_truncated_entry_is_a_decode_error() {
+        let block = [0, 43, 0, 5, 1];
+        assert_eq!(
+            Extensions::parse(&block, Carrier::ClientHello).err(),
+            Some(Error::DecodeError)
+        );
+    }
+
+    #[test]
+    fn key_shares_alpn_and_server_names_read_strictly() {
+        let shares = [0, 6, 0, 29, 0, 2, 1, 2];
+        let entries = read_client_shares(&shares).expect("one share");
+        assert_eq!(
+            (entries[0].group, entries[0].key_exchange),
+            (29, &[1, 2][..])
+        );
+        assert_eq!(
+            read_client_shares(&[0, 6, 0, 29, 0, 0, 0, 0]).err(),
+            Some(Error::DecodeError)
+        );
+        assert_eq!(read_protocols(&[0, 3, 2, b'h', b'2']), Ok(vec![&b"h2"[..]]));
+        assert_eq!(read_protocols(&[0, 1, 0]).err(), Some(Error::DecodeError));
+        let sni = [0, 6, 0, 0, 3, b'a', b'.', b'b'];
+        assert_eq!(read_server_name(&sni), Ok(Some(&b"a.b"[..])));
+    }
+}

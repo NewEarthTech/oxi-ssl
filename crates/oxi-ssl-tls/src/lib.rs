@@ -5,8 +5,26 @@
 //! and gives back the bytes to send, and never touches a socket or a clock.
 //! It needs `alloc` and nothing from `std`.
 //!
-//! This much of the core is here:
+//! The core, from the top down:
 //!
+//! - [`Connection`]: one client or server connection. A client and a
+//!   server are each a state machine whose states are types, so a peer
+//!   cannot skip or reorder a message; each error names the alert it ends
+//!   the connection with. [`Stream`], behind the `std` feature, drives a
+//!   connection over any `Read + Write` transport.
+//! - [`ClientConfig`] and [`ServerConfig`]: suites, groups and the groups
+//!   that get key shares, signature schemes, ALPN, the server name,
+//!   certificates ([`CertifiedKey`]), client authentication
+//!   ([`ClientAuth`]), and the [`CertificateVerifier`] no client can be
+//!   built without. [`PathVerifier`] checks a chain with RFC 5280 path
+//!   validation, the server's name, and security level 2.
+//! - [`NamedGroup`]: one registry of groups, the classical ECDHE curves,
+//!   the pure ML-KEM sets, and the hybrids of RFC 10024, with each group's
+//!   share and secret lengths; key exchange goes through the registry row.
+//! - [`SignatureScheme`]: one registry of signature schemes, with the key,
+//!   digest, and use of each; ECDSA, EdDSA, RSASSA-PSS, ML-DSA, and SLH-DSA
+//!   sign and verify CertificateVerify, and PKCS #1 v1.5 stays in
+//!   certificates.
 //! - [`CipherSuite`]: the three TLS 1.3 suites with their hashes, AEADs,
 //!   code points, and names.
 //! - The key schedule of §7 as type states. [`EarlySecret`] becomes
@@ -24,6 +42,10 @@
 //!   [`HandshakeReassembler`].
 //! - [`Alert`]s with their wire codes, and the alert each [`Error`] sends.
 //!
+//! Session resumption, tickets, 0-RTT, and post-handshake authentication
+//! are not here yet: a server sends no NewSessionTicket and answers early
+//! data with a HelloRetryRequest, and a client ignores tickets.
+//!
 //! # Examples
 //!
 //! The key schedule of a full handshake, from the shared secret and the
@@ -40,8 +62,8 @@
 //!
 //! let handshake = EarlySecret::new(suite, None).into_handshake_secret(Some(&[7; 32]))?;
 //! let server = handshake.server_handshake_traffic_secret(&transcript.hash()?)?;
-//! let mut sealer = Sealer::new(&server.traffic_keys()?);
-//! let opener = Opener::new(&server.traffic_keys()?);
+//! let mut sealer = Sealer::new(server.traffic_keys()?);
+//! let opener = Opener::new(server.traffic_keys()?);
 //!
 //! // EncryptedExtensions through server Finished go here.
 //! let main = handshake.into_main_secret()?;
@@ -58,17 +80,36 @@
 extern crate alloc;
 
 mod alert;
+mod client;
+mod codec;
+mod config;
+mod connection;
 mod deframer;
 mod error;
+mod extension;
+mod group;
 mod handshake;
 mod key_schedule;
+mod message;
 mod record;
+mod server;
+mod signature;
+#[cfg(feature = "std")]
+mod stream;
 mod suite;
+#[cfg(test)]
+mod tests;
 mod transcript;
 
 pub use alert::{Alert, AlertDescription, AlertLevel};
-pub use deframer::{Deframer, RecordReader};
+pub use config::{
+    CertificateVerifier, CertifiedKey, ClientAuth, ClientConfig, ClientConfigBuilder, KeyLog,
+    PathVerifier, ServerConfig, ServerConfigBuilder, UnixTime,
+};
+pub use connection::Connection;
+pub use deframer::{Deframer, MessageReader, Received, RecordReader};
 pub use error::Error;
+pub use group::{Ecdhe, GroupKind, NamedGroup};
 pub use handshake::{HandshakeMessage, HandshakeReassembler};
 pub use key_schedule::{
     BinderKey, EarlySecret, ExporterSecret, FinishedKey, HandshakeSecret, MainSecret, PskKind,
@@ -78,5 +119,35 @@ pub use record::{
     ContentType, HEADER_LEN, LEGACY_VERSION, MAX_CIPHERTEXT_LEN, MAX_INNER_PLAINTEXT_LEN,
     MAX_PLAINTEXT_LEN, Opener, Plaintext, Record, SealStatus, Sealer, write_plaintext,
 };
+pub use signature::{SchemeKey, SchemeUse, SignatureScheme};
+#[cfg(feature = "std")]
+pub use stream::Stream;
 pub use suite::{AeadAlgorithm, CipherSuite};
 pub use transcript::{Transcript, TranscriptHash};
+
+#[cfg(test)]
+pub(crate) mod test_support {
+    /// A deterministic generator for tests: SHA-256 of a counter.
+    pub(crate) struct TestRng(u64);
+
+    impl TestRng {
+        pub(crate) fn new(seed: u64) -> Self {
+            Self(seed << 32)
+        }
+    }
+
+    impl oxi_ssl_rand::Rng for TestRng {
+        fn fill_bytes(&mut self, dest: &mut [u8]) -> Result<(), oxi_ssl_rand::Error> {
+            use oxi_ssl_hash::{Digest, Sha256};
+            for chunk in dest.chunks_mut(32) {
+                self.0 += 1;
+                let mut state = Sha256::default();
+                state.update(&self.0.to_be_bytes());
+                let mut out = [0u8; 32];
+                state.finalize_into(&mut out);
+                chunk.copy_from_slice(&out[..chunk.len()]);
+            }
+            Ok(())
+        }
+    }
+}

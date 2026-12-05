@@ -352,7 +352,7 @@ fn open_direction(
     }
     deframer.finish().expect("no partial record");
 
-    let keys = |secret: &TrafficSecret| Opener::new(&secret.traffic_keys().expect("keys"));
+    let keys = |secret: &TrafficSecret| Opener::new(secret.traffic_keys().expect("keys"));
     let handshake = TrafficSecret::from_bytes(suite, handshake).expect("hash length");
     let mut application = TrafficSecret::from_bytes(suite, application).expect("hash length");
     let mut reader = RecordReader::new();
