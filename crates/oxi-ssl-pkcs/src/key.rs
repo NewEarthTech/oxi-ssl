@@ -155,6 +155,17 @@ impl PrivateKey {
         }
     }
 
+    /// The RSA key to decrypt and decapsulate with: an `rsaEncryption` key's
+    /// own, and `None` for every other key. An RSA-PSS key is restricted to
+    /// signatures, so it has none: OpenSSL refuses to decrypt or decapsulate
+    /// with one ("operation not supported for this keytype").
+    pub fn rsa_decryption_key(&self) -> Option<&RsaPrivateKey> {
+        match self {
+            Self::Rsa(key) => Some(key),
+            _ => None,
+        }
+    }
+
     /// The public half of the key.
     pub fn public_key(&self) -> PublicKey {
         match self {
@@ -837,6 +848,17 @@ impl PartialEq for PublicKey {
 impl Eq for PublicKey {}
 
 impl PublicKey {
+    /// The RSA key to encrypt and encapsulate to: an `rsaEncryption` key's
+    /// own, and `None` for every other key. An RSA-PSS key is restricted to
+    /// signatures, so it has none: OpenSSL refuses to encrypt or encapsulate
+    /// to one ("operation not supported for this keytype").
+    pub fn rsa_encryption_key(&self) -> Option<&RsaPublicKey> {
+        match self {
+            Self::Rsa(key) => Some(key),
+            _ => None,
+        }
+    }
+
     /// The key's algorithm.
     pub fn algorithm(&self) -> KeyAlgorithm {
         match self {

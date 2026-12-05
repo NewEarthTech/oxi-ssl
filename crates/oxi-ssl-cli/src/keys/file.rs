@@ -52,10 +52,11 @@ pub struct KeySource<'a> {
 }
 
 /// How an encrypted key in the file gets its passphrase: the one given,
-/// or one prompt, asked when the first encrypted key is met.
+/// or one prompt, asked when the first encrypted key is met. `path` is the
+/// file the prompt names, `None` for stdin.
 struct Unlock<'a> {
     given: Option<&'a [u8]>,
-    name: &'a [u8],
+    path: Option<&'a [u8]>,
     asked: Option<Option<Passphrase>>,
 }
 
@@ -64,9 +65,9 @@ impl Unlock<'_> {
         if let Some(given) = self.given {
             return Some(given);
         }
-        let name = self.name;
+        let path = self.path;
         self.asked
-            .get_or_insert_with(|| pass::prompt_input(name, io))
+            .get_or_insert_with(|| pass::prompt_input(path, io))
             .as_deref()
             .map(Vec::as_slice)
     }
@@ -137,7 +138,7 @@ impl KeySource<'_> {
     fn unlock(&self) -> Unlock<'_> {
         Unlock {
             given: self.passphrase,
-            name: self.name(),
+            path: self.path,
             asked: None,
         }
     }

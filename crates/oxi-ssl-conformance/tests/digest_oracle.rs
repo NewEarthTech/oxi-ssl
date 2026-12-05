@@ -17,8 +17,9 @@ use std::path::PathBuf;
 use std::sync::OnceLock;
 
 use oxi_ssl::hash::{
-    Algorithm, Digest, Hasher, Hmac, Sha1, Sha3_224, Sha3_256, Sha3_384, Sha3_512, Sha224, Sha256,
-    Sha384, Sha512, Sha512_224, Sha512_256,
+    Algorithm, Blake2b512, Blake2s256, Digest, Hasher, Hmac, Keccak224, Keccak256, Keccak384,
+    Keccak512, Md5, Md5Sha1, Ripemd160, Sha1, Sha3_224, Sha3_256, Sha3_384, Sha3_512, Sha224,
+    Sha256, Sha256_192, Sha384, Sha512, Sha512_224, Sha512_256,
 };
 use oxi_ssl_conformance::{Oracle, to_hex};
 
@@ -238,6 +239,16 @@ fn hmac(algorithm: Algorithm, key: &[u8], message: &[u8]) -> Vec<u8> {
         Algorithm::Sha3_256 => tag::<Sha3_256>(key, message),
         Algorithm::Sha3_384 => tag::<Sha3_384>(key, message),
         Algorithm::Sha3_512 => tag::<Sha3_512>(key, message),
+        Algorithm::Md5 => tag::<Md5>(key, message),
+        Algorithm::Md5Sha1 => tag::<Md5Sha1>(key, message),
+        Algorithm::Ripemd160 => tag::<Ripemd160>(key, message),
+        Algorithm::Sha256_192 => tag::<Sha256_192>(key, message),
+        Algorithm::Blake2b512 => tag::<Blake2b512>(key, message),
+        Algorithm::Blake2s256 => tag::<Blake2s256>(key, message),
+        Algorithm::Keccak224 => tag::<Keccak224>(key, message),
+        Algorithm::Keccak256 => tag::<Keccak256>(key, message),
+        Algorithm::Keccak384 => tag::<Keccak384>(key, message),
+        Algorithm::Keccak512 => tag::<Keccak512>(key, message),
         other => panic!("no HMAC over {}", other.name()),
     }
 }

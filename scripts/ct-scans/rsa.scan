@@ -1,8 +1,13 @@
 # RSA signing (RSASP1, which is also the decryption primitive RSADP), key
-# loading, and key generation from its primes, at the non-generic functions
-# that hold their secrets: private_op takes the blinding value the generic
-# sign_raw draws, and from_generated_primes the primes the generic generate
-# draws. Every number lives on the heap, which the scan counts as secret
+# loading, key generation from its primes, and the decoding of decrypted
+# padding, at the non-generic functions that hold their secrets: private_op
+# takes the blinding value the generic sign_raw draws, and
+# from_generated_primes the primes the generic generate draws. The three
+# decoders take em, the decrypted encoded message: oaep::decode for OAEP;
+# rsaes_pkcs1v15::decode for PKCS#1 v1.5, alone on the path without implicit
+# rejection, whose caller's one branch on the result is the error it returns;
+# and rsaes_pkcs1v15::implicit_rejection, which also derives the synthetic
+# message from d and selects between the two. Every number lives on the heap, which the scan counts as secret
 # wherever it is read; the bytes of d and of the primes are named where they
 # come in. The arithmetic itself is oxi-ssl-bignum's, which rsa-bignum.scan
 # covers; this scan sees the calls into it only. import (from_components)
@@ -18,3 +23,6 @@ root 13RsaPrivateKey10private_op
 root 13RsaPrivateKey15from_components:d.0
 root 13RsaPrivateKey11from_primes:p.0,q.0
 root 13RsaPrivateKey21from_generated_primes
+root 4oaep6decode:em.0
+root 14rsaes_pkcs1v156decode:em.0
+root 14rsaes_pkcs1v1518implicit_rejection:em.0

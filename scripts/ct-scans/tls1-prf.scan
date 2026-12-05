@@ -1,0 +1,6 @@
+# P_hash of the TLS 1.0 to 1.2 PRF over the secret, with MD5 and SHA-1, the
+# two hashes the TLS 1.0 PRF runs; the other hashes take the same code.
+package oxi-ssl-hash
+scope oxi-ssl-hash/src/tls1_prf.rs
+root 8tls1_prf6p_hashNtNtB4_3md53Md5:secret.0
+root 8tls1_prf6p_hashNtNtB4_4sha14Sha1:secret.0

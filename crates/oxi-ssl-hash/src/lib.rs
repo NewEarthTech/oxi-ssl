@@ -1,5 +1,9 @@
 //! Message digests: SHA-1, SHA-2 (FIPS 180-4), SHA-3 and SHAKE (FIPS 202),
-//! and HMAC (FIPS 198-1).
+//! the original Keccak, MD5 (RFC 1321), RIPEMD-160, and BLAKE2 (RFC 7693);
+//! HMAC (FIPS 198-1), KMAC (NIST SP 800-185), the BLAKE2 MACs, and SipHash;
+//! and the key derivation functions OpenSSL's default provider offers:
+//! HKDF, PBKDF2, scrypt, Argon2, SSKDF, the X9.63 and X9.42 KDFs, the TLS
+//! 1.0 to 1.2 PRF, KBKDF, SSHKDF, and `EVP_BytesToKey`.
 //!
 //! Each hash function is a type that implements [`Digest`], or [`Xof`] for
 //! SHAKE, so callers that know their algorithm at compile time get a
@@ -42,26 +46,49 @@
 extern crate alloc;
 
 mod algorithm;
+pub mod argon2;
+mod blake2;
 mod block;
 pub mod bytes_to_key;
 pub mod hkdf;
 mod hmac;
+pub mod kbkdf;
 mod keccak;
+pub mod kmac;
+mod md5;
 pub mod pbkdf2;
+mod registry;
+mod ripemd160;
+pub mod scrypt;
 mod sha1;
 mod sha2;
 pub mod sha256;
 mod sha3;
+mod siphash;
+pub mod sshkdf;
+pub mod sskdf;
 mod stack;
+pub mod tls1_prf;
+pub mod x942kdf;
+pub mod x963kdf;
 
 use zeroize::Zeroize;
 
 pub use algorithm::{Algorithm, Error, Hasher};
+pub use blake2::{Blake2b, Blake2b512, Blake2bMac, Blake2s, Blake2s256, Blake2sMac};
 pub use hmac::Hmac;
 pub use keccak::keccak_f1600;
+pub use kmac::{Kmac128, Kmac256};
+pub use md5::{Md5, Md5Sha1};
+pub use registry::{Kdf, Mac};
+pub use ripemd160::Ripemd160;
 pub use sha1::Sha1;
-pub use sha2::{Sha224, Sha256, Sha384, Sha512, Sha512_224, Sha512_256};
-pub use sha3::{Sha3_224, Sha3_256, Sha3_384, Sha3_512, Shake128, Shake256};
+pub use sha2::{Sha224, Sha256, Sha256_192, Sha384, Sha512, Sha512_224, Sha512_256};
+pub use sha3::{
+    Keccak224, Keccak256, Keccak384, Keccak512, Sha3_224, Sha3_256, Sha3_384, Sha3_512, Shake128,
+    Shake256,
+};
+pub use siphash::SipHash;
 
 /// A fixed-output hash function.
 ///
@@ -80,10 +107,11 @@ pub trait Digest: Clone + Default {
 
     /// Feeds message bytes.
     ///
-    /// SHA-1, SHA-224, and SHA-256 count the message length in bits modulo
-    /// 2^64, and the SHA-512 family modulo 2^128: FIPS 180-4 allows no
-    /// longer message, and longer input wraps the count without an error.
-    /// SHA-3 has no length limit.
+    /// SHA-1, SHA-224, SHA-256, MD5, and RIPEMD-160 count the message
+    /// length in bits modulo 2^64, and the SHA-512 family modulo 2^128: FIPS
+    /// 180-4 allows no longer message, and longer input wraps the count
+    /// without an error. BLAKE2b counts bytes modulo 2^128 and BLAKE2s
+    /// modulo 2^64. SHA-3 and Keccak have no length limit.
     fn update(&mut self, data: &[u8]);
 
     /// Pads the message, writes the digest into `out`, and resets this

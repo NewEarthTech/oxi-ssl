@@ -1,5 +1,6 @@
 //! Message blocking and padding shared by SHA-1 and SHA-2 (FIPS 180-4
-//! sections 5.1 and 5.2).
+//! sections 5.1 and 5.2), and by MD5 and RIPEMD-160, which pad the same way
+//! but end with the length little-endian (RFC 1321 section 3.2).
 
 use zeroize::{Zeroize, Zeroizing};
 
@@ -58,8 +59,9 @@ impl<const B: usize> BlockBuffer<B> {
     }
 
     /// Appends the padding: a one bit, zero bits, then `length`, the
-    /// big-endian message length in bits that ends the last block. The
-    /// buffer is empty afterwards.
+    /// message length in bits that ends the last block, big-endian for SHA-1
+    /// and SHA-2 and little-endian for MD5 and RIPEMD-160. The buffer is
+    /// empty afterwards.
     pub(crate) fn finish(&mut self, length: &[u8], mut compress: impl FnMut(&[u8; B])) {
         self.block[self.filled] = 0x80;
         let length_at = B - length.len();
@@ -77,10 +79,11 @@ impl<const B: usize> BlockBuffer<B> {
     }
 }
 
-/// Writes `words` big-endian into `out`, which is at most as long as they
-/// are: the digest of SHA-1 and SHA-2 and the truncation SHA-224, SHA-384,
-/// SHA-512/224, and SHA-512/256 take of it.
-pub(crate) fn write_big_endian<W: Copy, const S: usize>(
+/// Writes `words` into `out`, each as `to_bytes` orders its bytes, and stops
+/// where `out` ends: the digest of SHA-1, SHA-2, MD5, and RIPEMD-160, and the
+/// truncation SHA-224, SHA-384, and the SHA-512/t and SHA-256/192 variants
+/// take of it.
+pub(crate) fn write_words<W: Copy, const S: usize>(
     words: &[W],
     out: &mut [u8],
     to_bytes: impl Fn(W) -> [u8; S],

@@ -1,0 +1,6 @@
+# The MD5 compression function, which HMAC-MD5, MD5-SHA1, and the legacy
+# PEM key derivation feed keys and passwords: it must not branch on or
+# index by its chaining value or its block.
+package oxi-ssl-hash
+scope oxi-ssl-hash/src/md5.rs
+root 3md58compress:h,block

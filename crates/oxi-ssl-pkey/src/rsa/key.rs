@@ -400,6 +400,13 @@ impl RsaPrivateKey {
         secret_bytes(&self.qinv, self.prime_len)
     }
 
+    /// The private exponent as the key holds it, never recomputed from the
+    /// CRT values, which is what implicit rejection's key derivation reads
+    /// (draft-irtf-cfrg-rsa-guidance, section 7.2, step 3.1.a).
+    pub(super) fn private_exponent(&self) -> &Uint {
+        &self.d
+    }
+
     pub(super) fn crt(&self) -> Crt<'_> {
         Crt {
             p: &self.p,

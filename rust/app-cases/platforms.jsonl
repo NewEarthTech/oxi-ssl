@@ -1,0 +1,12 @@
+{"name": "dgst-sha256-directory", "only": "unix", "why": "Windows cannot open a folder as a file"}
+{"name": "dgst-sign-key-directory", "only": "unix", "why": "Windows cannot open a folder as a file"}
+{"name": "enc-in-folder", "only": "unix", "why": "Windows cannot open a folder as a file"}
+{"name": "enc-in-folder-copy", "only": "unix", "why": "Windows cannot open a folder as a file"}
+{"name": "enc-kfile-folder", "only": "unix", "why": "Windows cannot open a folder as a file"}
+{"name": "enc-out-folder", "only": "unix", "why": "Windows cannot open a folder as a file"}
+{"name": "pkey-in-directory", "only": "unix", "why": "Windows cannot open a folder as a file"}
+{"name": "pkey-passin-file-folder", "only": "unix", "why": "Windows cannot open a folder as a file"}
+{"name": "pkeyutl-ecdsa-sign-rawin-folder", "only": "unix", "why": "Windows cannot open a folder as a file"}
+{"name": "pkeyutl-ecdsa-verify-rawin-folder", "only": "unix", "why": "Windows cannot open a folder as a file"}
+{"name": "pkeyutl-inkey-directory", "only": "unix", "why": "Windows cannot open a folder as a file"}
+{"name": "rand-rand-two-files", "only": "unix", "why": "the -rand list separator is ';' on Windows, so a.bin:b.bin names one file there"}
