@@ -16,7 +16,7 @@ use alloc::boxed::Box;
 use oxi_ssl_hash::{Digest, Sha1, Sha256, Sha384};
 use oxi_ssl_symm::{Aes, BLOCK_SIZE};
 use subtle::{Choice, ConditionallySelectable, ConstantTimeEq, ConstantTimeGreater};
-use zeroize::Zeroizing;
+use zeroize::{Zeroize, Zeroizing};
 
 use crate::tls12::suite::MacHash;
 
@@ -70,6 +70,32 @@ impl<D: Digest> MacStates<D> {
     }
 }
 
+/// The stack a MAC operation may use, in 64-bit words: the hashes'
+/// compression functions leave their working state, a copy of the keyed
+/// state among it, in frames below the caller, and SHA-384's does not wipe
+/// its own. Four KiB is well past the deepest a release build reaches.
+const STACK_WORDS: usize = 512;
+
+/// Runs `f`, which computes with a MAC key, in a frame below the caller's,
+/// then overwrites [`STACK_WORDS`] words of the stack below the caller
+/// with zeros, so no copy of a keyed hash state stays in the dead frames.
+fn wiping_stack<T>(f: impl FnOnce() -> T) -> T {
+    let out = run_below(f);
+    wipe_stack();
+    out
+}
+
+#[inline(never)]
+fn run_below<T>(f: impl FnOnce() -> T) -> T {
+    f()
+}
+
+#[inline(never)]
+fn wipe_stack() {
+    let mut stack = [0u64; STACK_WORDS];
+    stack.zeroize();
+}
+
 /// An HMAC key of one of the three hashes.
 pub(crate) enum MacKey {
     Sha1(Box<MacStates<Sha1>>),
@@ -79,11 +105,11 @@ pub(crate) enum MacKey {
 
 impl MacKey {
     pub(crate) fn new(hash: MacHash, key: &[u8]) -> Self {
-        match hash {
+        wiping_stack(|| match hash {
             MacHash::Sha1 => Self::Sha1(MacStates::new(key)),
             MacHash::Sha256 => Self::Sha256(MacStates::new(key)),
             MacHash::Sha384 => Self::Sha384(MacStates::new(key)),
-        }
+        })
     }
 
     pub(crate) fn len(&self) -> usize {
@@ -97,11 +123,11 @@ impl MacKey {
     /// HMAC over the concatenation of `parts`: `out` must be the MAC's
     /// length.
     pub(crate) fn mac(&mut self, parts: &[&[u8]], out: &mut [u8]) {
-        match self {
+        wiping_stack(|| match self {
             Self::Sha1(states) => states.mac(parts, out),
             Self::Sha256(states) => states.mac(parts, out),
             Self::Sha384(states) => states.mac(parts, out),
-        }
+        });
     }
 
     /// See [`check_mac_then_encrypt`]. It is not inlined, so
@@ -113,11 +139,11 @@ impl MacKey {
         header: &mut [u8; 13],
         plain: &[u8],
     ) -> (Choice, usize) {
-        match self {
+        wiping_stack(|| match self {
             Self::Sha1(states) => check_mac_then_encrypt(states, header, plain),
             Self::Sha256(states) => check_mac_then_encrypt(states, header, plain),
             Self::Sha384(states) => check_mac_then_encrypt(states, header, plain),
-        }
+        })
     }
 }
 
