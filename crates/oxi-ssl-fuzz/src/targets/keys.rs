@@ -1,7 +1,10 @@
-//! Private and public keys from DER and PEM.
+//! Private and public keys from DER and PEM, and encrypted private keys.
 
-use oxi_ssl_asn1::Reader;
-use oxi_ssl_pkcs::{DecodeOptions, PrivateKey, PrivateKeyInfo, PublicKey, SubjectPublicKeyInfo};
+use oxi_ssl_asn1::{Reader, Writer};
+use oxi_ssl_pkcs::{
+    AlgorithmIdentifier, DecodeOptions, EncryptedPrivateKeyInfo, Pbes2Parameters, PrivateKey,
+    PrivateKeyInfo, PublicKey, SubjectPublicKeyInfo,
+};
 
 use super::{Outcome, combine, round_trip};
 use crate::rng::Rng;
@@ -98,5 +101,62 @@ fn public_key_written_back(key: Result<PublicKey, oxi_ssl_pkcs::Error>) -> Outco
         Ok(again) if again == key => round_trip("PublicKey", &written, &again.to_der()),
         Ok(_) => Outcome::Mismatch("PublicKey read back as another key".into()),
         Err(error) => Outcome::Mismatch(format!("PublicKey wrote DER it refuses: {error}")),
+    }
+}
+
+/// The passphrase of the encrypted key fixtures.
+const PASSPHRASE: &[u8] = b"oxi-ssl fixture passphrase";
+
+/// The most PBKDF2 iterations the encrypted-key target derives: the
+/// fixtures' 2,048, while a key asking for more is refused before any
+/// derivation, which is the path a low `max_iterations` exists for.
+const MAX_ITERATIONS: u32 = 2_048;
+
+/// An EncryptedPrivateKeyInfo from DER and PEM: its PBES2 parameters
+/// written back, and the key inside decrypted under a low iteration cap and
+/// written back.
+pub(crate) fn encrypted_private_key(input: &[u8]) -> Outcome {
+    let mut options = DecodeOptions::default();
+    options.max_iterations = MAX_ITERATIONS;
+    let parameters = match EncryptedPrivateKeyInfo::from_der(input) {
+        Ok(info) => pbes2_written_back(&info),
+        Err(_) => Outcome::Rejected,
+    };
+    let from_der = PrivateKey::from_encrypted_der_with(
+        input,
+        PASSPHRASE,
+        &options,
+        &mut FixedRng(Rng::new(0)),
+    );
+    let from_pem = PrivateKey::from_encrypted_pem_with(
+        input,
+        PASSPHRASE,
+        &options,
+        &mut FixedRng(Rng::new(0)),
+    );
+    combine([
+        parameters,
+        private_key_written_back(&[], from_der),
+        private_key_written_back(&[], from_pem),
+    ])
+}
+
+/// PBES2 parameters write DER that parses back to the same parameters.
+fn pbes2_written_back(info: &EncryptedPrivateKeyInfo<'_>) -> Outcome {
+    let Ok(parameters) = info.parameters() else {
+        return Outcome::Rejected;
+    };
+    let mut writer = Writer::new();
+    parameters.encode(&mut writer);
+    let written = writer.into_vec();
+    let again = Reader::new(&written)
+        .read_element()
+        .ok()
+        .and_then(|_| AlgorithmIdentifier::decode(&mut Reader::new(&written)).ok())
+        .map(|algorithm| Pbes2Parameters::from_algorithm(&algorithm));
+    match again {
+        Some(Ok(again)) if again == parameters => Outcome::Accepted,
+        Some(Ok(_)) => Outcome::Mismatch("Pbes2Parameters read back different".into()),
+        _ => Outcome::Mismatch("Pbes2Parameters wrote DER it refuses".into()),
     }
 }

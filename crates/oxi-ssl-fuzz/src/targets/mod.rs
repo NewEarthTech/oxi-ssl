@@ -3,6 +3,7 @@
 mod ber;
 mod cli;
 mod der;
+mod handshake;
 mod keys;
 mod pem;
 mod selftest;
@@ -43,6 +44,9 @@ pub struct Target {
     /// File patterns, relative to the repository root, whose files seed the
     /// corpus. A `*` matches within one path component.
     pub seeds: &'static [&'static str],
+    /// Seeds the target makes itself, such as the flights of a real
+    /// handshake, which no file can hold for long.
+    pub generate: fn() -> Vec<Vec<u8>>,
     /// The checks the target makes.
     pub invariant: Invariant,
     /// The largest input the mutators make.
@@ -73,6 +77,7 @@ pub const TARGETS: &[Target] = &[
             "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/keys/*/*.der",
             "crates/oxi-ssl-fuzz/corpus/der/*",
         ],
+        generate: no_seeds,
         invariant: Invariant::RoundTrip,
         max_len: 1 << 16,
         files: &[],
@@ -85,6 +90,7 @@ pub const TARGETS: &[Target] = &[
         about: "ber_to_der: its DER is within max_len, read by the Reader, and rewrites to itself",
         format: Format::Der,
         seeds: &["crates/oxi-ssl-fuzz/corpus/ber/*"],
+        generate: no_seeds,
         invariant: Invariant::RoundTrip,
         max_len: 1 << 16,
         files: &[],
@@ -101,6 +107,7 @@ pub const TARGETS: &[Target] = &[
             "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/errors/*.pem",
             "crates/oxi-ssl-fuzz/corpus/pem/*",
         ],
+        generate: no_seeds,
         invariant: Invariant::RoundTrip,
         max_len: 1 << 16,
         files: &[],
@@ -121,6 +128,7 @@ pub const TARGETS: &[Target] = &[
             "crates/oxi-ssl-conformance/vectors/oracle-der/*.pkcs8.der",
             "crates/oxi-ssl-fuzz/corpus/private-key/*",
         ],
+        generate: no_seeds,
         invariant: Invariant::RoundTrip,
         max_len: 1 << 16,
         files: &[],
@@ -138,6 +146,7 @@ pub const TARGETS: &[Target] = &[
             "crates/oxi-ssl-conformance/vectors/oracle-der/*.spki.der",
             "crates/oxi-ssl-fuzz/corpus/public-key/*",
         ],
+        generate: no_seeds,
         invariant: Invariant::RoundTrip,
         max_len: 1 << 16,
         files: &[],
@@ -146,10 +155,56 @@ pub const TARGETS: &[Target] = &[
         run: keys::public_key,
     },
     Target {
+        name: "encrypted-key",
+        about: "PrivateKey from an encrypted DER or PEM key under a 2,048-iteration cap, and its PBES2 parameters written back",
+        format: Format::Pem,
+        seeds: &[
+            "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/encrypted-keys/E*/*",
+            "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/encrypted-keys/ML-*/*",
+            "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/encrypted-keys/P-*/*",
+            "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/encrypted-keys/X*/*",
+            "crates/oxi-ssl-fuzz/corpus/encrypted-key/*",
+        ],
+        generate: no_seeds,
+        invariant: Invariant::RoundTrip,
+        max_len: 1 << 16,
+        files: &[],
+        memory_mb: 512,
+        timeout_ms: 10_000,
+        run: keys::encrypted_private_key,
+    },
+    Target {
+        name: "tls-server",
+        about: "a TLS 1.3 server fed client flights: ClientHello records, sealed client handshake flights, and sealed post-handshake records",
+        format: Format::Tls,
+        seeds: &["crates/oxi-ssl-fuzz/corpus/tls-server/*"],
+        generate: handshake::server_seeds,
+        invariant: Invariant::NoPanic,
+        max_len: 1 << 16,
+        files: &[],
+        memory_mb: 512,
+        timeout_ms: 10_000,
+        run: handshake::server,
+    },
+    Target {
+        name: "tls-client",
+        about: "a TLS 1.3 client fed server flights: ServerHello records, sealed server handshake flights, and sealed post-handshake records",
+        format: Format::Tls,
+        seeds: &["crates/oxi-ssl-fuzz/corpus/tls-client/*"],
+        generate: handshake::client_seeds,
+        invariant: Invariant::NoPanic,
+        max_len: 1 << 16,
+        files: &[],
+        memory_mb: 512,
+        timeout_ms: 10_000,
+        run: handshake::client,
+    },
+    Target {
         name: "cli-opts",
         about: "the CLI option parser over NUL-separated argument lists, and help, list, version, dgst, genpkey, pkey, and pkeyutl run on them",
         format: Format::Args,
         seeds: &["crates/oxi-ssl-fuzz/corpus/cli-opts/*"],
+        generate: no_seeds,
         invariant: Invariant::NoPanic,
         max_len: 4096,
         files: &[
@@ -175,6 +230,7 @@ pub const TARGETS: &[Target] = &[
             "crates/oxi-ssl-conformance/vectors/oracle-der/cert.*",
             "crates/oxi-ssl-fuzz/corpus/certificate/*",
         ],
+        generate: no_seeds,
         invariant: Invariant::RoundTrip,
         max_len: 1 << 17,
         files: &[],
@@ -187,6 +243,7 @@ pub const TARGETS: &[Target] = &[
         about: "the TLS 1.3 deframer, record reader with and without record protection, and handshake reassembly",
         format: Format::Tls,
         seeds: &["crates/oxi-ssl-fuzz/corpus/tls-records/*"],
+        generate: no_seeds,
         invariant: Invariant::RoundTrip,
         max_len: 1 << 16,
         files: &[],
@@ -204,6 +261,7 @@ pub const SELFTEST: Target = Target {
     about: "fails on purpose: panic, abort, hang, alloc, stack, mismatch",
     format: Format::Args,
     seeds: &[],
+    generate: no_seeds,
     invariant: Invariant::RoundTrip,
     max_len: 64,
     files: &[],
@@ -211,6 +269,11 @@ pub const SELFTEST: Target = Target {
     timeout_ms: 1_000,
     run: selftest::run,
 };
+
+/// For targets whose seeds are all files.
+fn no_seeds() -> Vec<Vec<u8>> {
+    Vec::new()
+}
 
 /// The target called `name`, the hidden self-test included.
 pub fn find(name: &str) -> Option<&'static Target> {

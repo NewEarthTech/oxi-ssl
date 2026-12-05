@@ -242,6 +242,18 @@ impl Engine<'_> {
             })
             .filter(|input| self.known.insert(fnv(input)))
             .collect();
+        let generated = (self.options.target.generate)();
+        if !generated.is_empty() {
+            let dir = self.corpus_dir();
+            std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
+            for input in generated {
+                if self.known.insert(fnv(&input)) {
+                    std::fs::write(dir.join(corpus_name(&input)), &input)
+                        .map_err(|error| error.to_string())?;
+                    inputs.push(input);
+                }
+            }
+        }
         if inputs.is_empty() {
             inputs.push(Vec::new());
         }

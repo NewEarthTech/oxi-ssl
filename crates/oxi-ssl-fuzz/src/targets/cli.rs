@@ -1,7 +1,7 @@
 //! The CLI option parser.
 
 use oxi_ssl_cli::Io;
-use oxi_ssl_cli::opts::{Entry, Spec, Token, Value};
+use oxi_ssl_cli::opts::{self, Entry, Spec, Token, Value};
 
 use super::Outcome;
 
@@ -63,26 +63,51 @@ fn slow(arg: &str) -> bool {
         || SLOW_SETS.iter().any(|oid| lower.contains(oid))
 }
 
+/// The most output `-xoflen` may ask for: a coverage build squeezes SHAKE
+/// about 25 times slower than a release build, so 92 MB of output, which a
+/// release build writes in 0.4 s, would pass the deadline.
+const MAX_XOFLEN: i64 = 1 << 16;
+
+/// Whether `-xoflen` asks for more than [`MAX_XOFLEN`] bytes.
+fn long_output(args: &[Vec<u8>]) -> bool {
+    args.iter().enumerate().any(|(index, arg)| {
+        let name = arg
+            .strip_prefix(b"--")
+            .or_else(|| arg.strip_prefix(b"-"))
+            .unwrap_or(arg);
+        let Some(after) = name.strip_prefix(b"xoflen") else {
+            return false;
+        };
+        let value = match after.split_first() {
+            Some((b'=', value)) => Some(value),
+            None => args.get(index + 1).map(Vec::as_slice),
+            Some(_) => None,
+        };
+        value.is_some_and(|value| opts::integer(value).is_ok_and(|n| n > MAX_XOFLEN))
+    })
+}
+
 /// Whether the target runs `args` as a command: a command it knows, with
-/// no argument that reaches outside the working directory or asks for an
-/// SLH-DSA s-set key.
-fn runs(args: &[String]) -> bool {
+/// no argument that reaches outside the working directory, asks for an
+/// SLH-DSA s-set key, or asks for more output than the deadline allows.
+fn runs(args: &[Vec<u8>]) -> bool {
     args.first()
-        .is_some_and(|command| COMMANDS.contains(&command.as_str()))
-        && args.iter().all(|arg| !escapes(arg) && !slow(arg))
+        .is_some_and(|command| COMMANDS.iter().any(|known| known.as_bytes() == command))
+        && args.iter().all(|arg| {
+            let text = String::from_utf8_lossy(arg);
+            !escapes(&text) && !slow(&text)
+        })
+        && !long_output(args)
 }
 
 pub(crate) fn run(input: &[u8]) -> Outcome {
-    let args: Vec<String> = input
-        .split(|&byte| byte == 0)
-        .map(|arg| String::from_utf8_lossy(arg).into_owned())
-        .collect();
+    let args: Vec<Vec<u8>> = input.split(|&byte| byte == 0).map(<[u8]>::to_vec).collect();
     match SPEC.parse(&args) {
         Ok(parsed) => {
             let _ = (
                 parsed.flag("hex"),
                 parsed.value("out"),
-                parsed.values("name").count(),
+                parsed.value("name"),
             );
         }
         Err(error) => {
@@ -91,11 +116,16 @@ pub(crate) fn run(input: &[u8]) -> Outcome {
     }
     let mut parser = SPEC.parser(&args);
     for token in parser.by_ref() {
-        if let Ok(Token::Unlisted(name)) = token {
-            let _ = oxi_ssl_hash::Algorithm::from_name(&name);
+        if let Ok(Token::Unlisted(name)) = token
+            && let Ok(name) = std::str::from_utf8(name)
+        {
+            let _ = oxi_ssl_hash::Algorithm::from_name(name);
         }
     }
     let _ = parser.params();
+    for arg in &args {
+        let _ = (opts::integer(arg), opts::FileFormat::parse(arg));
+    }
     if runs(&args) {
         let _ = oxi_ssl_cli::commands::dispatch(
             &args,
@@ -113,8 +143,8 @@ pub(crate) fn run(input: &[u8]) -> Outcome {
 mod tests {
     use super::runs;
 
-    fn args(text: &str) -> Vec<String> {
-        text.split(' ').map(String::from).collect()
+    fn args(text: &str) -> Vec<Vec<u8>> {
+        text.split(' ').map(|arg| arg.as_bytes().to_vec()).collect()
     }
 
     #[test]
@@ -133,6 +163,13 @@ mod tests {
     fn slh_dsa_s_sets_do_not_run() {
         assert!(!runs(&args("genpkey -algorithm SLH-DSA-SHAKE-192s")));
         assert!(!runs(&args("genpkey -algorithm 2.16.840.1.101.3.4.3.24")));
+    }
+
+    #[test]
+    fn long_xof_output_does_not_run() {
+        assert!(!runs(&args("dgst -shake128 -xoflen 92337203")));
+        assert!(!runs(&args("dgst -shake128 -xoflen=92337203")));
+        assert!(runs(&args("dgst -shake128 -xoflen 64")));
     }
 
     #[test]

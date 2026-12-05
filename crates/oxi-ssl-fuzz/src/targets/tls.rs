@@ -9,8 +9,6 @@
 //! seals under fixed TLS_AES_128_GCM_SHA256 keys, as RFC 9846 §5.2 and
 //! §5.3 lay out, so the reader opens them and parses what it finds.
 
-use std::sync::OnceLock;
-
 use oxi_ssl_symm::{Aead, Aes128Gcm};
 use oxi_ssl_tls::{
     Alert, CipherSuite, ContentType, Deframer, HandshakeReassembler, Opener, RecordReader,
@@ -40,23 +38,15 @@ pub(crate) fn run(input: &[u8]) -> Outcome {
     let Some(keys) = keys() else {
         return Outcome::Rejected;
     };
-    read(
-        &protect(keys, stream),
-        chunk,
-        change_cipher_spec,
-        Some(Opener::new(keys)),
-    )
+    let records = protect(&keys, stream);
+    read(&records, chunk, change_cipher_spec, Some(Opener::new(keys)))
 }
 
-/// The record keys of a fixed traffic secret, derived once.
-fn keys() -> Option<&'static TrafficKeys> {
-    static KEYS: OnceLock<Option<TrafficKeys>> = OnceLock::new();
-    KEYS.get_or_init(|| {
-        TrafficSecret::from_bytes(CipherSuite::Aes128GcmSha256, &[7; 32])
-            .and_then(|secret| secret.traffic_keys())
-            .ok()
-    })
-    .as_ref()
+/// The record keys of a fixed traffic secret.
+fn keys() -> Option<TrafficKeys> {
+    TrafficSecret::from_bytes(CipherSuite::Aes128GcmSha256, &[7; 32])
+        .and_then(|secret| secret.traffic_keys())
+        .ok()
 }
 
 /// Feeds `stream` to a record reader `chunk` bytes at a time, and each

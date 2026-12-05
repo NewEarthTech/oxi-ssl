@@ -75,7 +75,7 @@ fn option_names() -> Vec<Vec<u8>> {
     let mut tokens = Vec::new();
     for command in HELP_COMMANDS {
         let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
-        let args = [command.to_string(), "-help".to_string()];
+        let args = [command.as_bytes().to_vec(), b"-help".to_vec()];
         let _ = oxi_ssl_cli::commands::dispatch(
             &args,
             &mut Io {
