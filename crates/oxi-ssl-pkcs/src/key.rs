@@ -506,14 +506,20 @@ impl PrivateKey {
         let mut reader = Reader::new(&der);
         let (encrypted, depth) = EncryptedPrivateKeyInfo::decode_fields(&mut reader)?;
         reader.finish()?;
-        let plaintext = encrypted.decrypt_at(passphrase, &depth, options.max_iterations)?;
-        let plaintext = ber_to_der(&plaintext, &ONE_ASYMMETRIC_KEY_IMPLICIT, MAX_KEY_DER)
-            .map_err(|_| Error::DecryptionFailed)?;
-        let mut inner = depth.encapsulated(&plaintext)?;
-        let (info, info_depth) =
-            PrivateKeyInfo::decode_fields(&mut inner).map_err(|_| Error::DecryptionFailed)?;
-        inner.finish().map_err(|_| Error::DecryptionFailed)?;
-        Self::from_info(&info, &info_depth, options, rng)
+        let (plaintext, padding_valid) =
+            encrypted.decrypt_at(passphrase, &depth, options.max_iterations)?;
+        // The plaintext is read as a PrivateKeyInfo whether or not its
+        // padding checked, so the time reading takes does not tell the two
+        // apart, and either failure gives the error a wrong passphrase gives.
+        // `ber_to_der` refuses bytes after the PrivateKeyInfo.
+        let plaintext = ber_to_der(&plaintext, &ONE_ASYMMETRIC_KEY_IMPLICIT, MAX_KEY_DER).ok();
+        let mut inner = depth.encapsulated(plaintext.as_ref().map_or(&[], |der| der.as_slice()))?;
+        match PrivateKeyInfo::decode_fields(&mut inner) {
+            Ok((info, info_depth)) if bool::from(padding_valid) => {
+                Self::from_info(&info, &info_depth, options, rng)
+            }
+            _ => Err(Error::DecryptionFailed),
+        }
     }
 
     /// Reads the first `ENCRYPTED PRIVATE KEY` block of PEM text that

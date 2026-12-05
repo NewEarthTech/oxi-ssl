@@ -1695,6 +1695,10 @@ fn encrypted() -> Vec<Case> {
         &salt,
         70_000,
     );
+    // An Ed25519 key of 48 bytes, three blocks, whose last byte, 0x2a, is no
+    // padding: its ciphertext without the padding block.
+    let unpadded = pkcs8(0, &ed, &tlv(0x04, &[0x2a; 32]), &[]);
+    let unpadded_body = ciphertext(&unpadded, PASSPHRASE, &sha256);
     vec![
         encrypted(
             "PBES2, as OpenSSL writes it",
@@ -1911,6 +1915,12 @@ fn encrypted() -> Vec<Case> {
         encrypted(
             "PBES2, an empty ciphertext",
             encrypted_info(&usual, &[]),
+            Err(Error::DecryptionFailed),
+            Refused,
+        ),
+        encrypted(
+            "PBES2, a PrivateKeyInfo encrypted without padding",
+            encrypted_info(&usual, &unpadded_body[..48]),
             Err(Error::DecryptionFailed),
             Refused,
         ),

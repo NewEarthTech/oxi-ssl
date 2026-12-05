@@ -12,7 +12,7 @@ use oxi_ssl_asn1::{Null, ObjectIdentifier, OctetString, Reader, Tag, Writer};
 use oxi_ssl_hash::{Algorithm, pbkdf2};
 use oxi_ssl_rand::Rng;
 use oxi_ssl_symm::{Aes, BLOCK_SIZE, CbcDecryptor, CbcEncryptor, Padding};
-use subtle::{ConstantTimeEq, ConstantTimeGreater};
+use subtle::{Choice, ConditionallySelectable, ConstantTimeEq, ConstantTimeGreater};
 use zeroize::Zeroizing;
 
 use crate::{AlgorithmIdentifier, Error};
@@ -510,19 +510,26 @@ impl Pbes2Parameters {
 }
 
 /// The length of `plaintext` without its padding (RFC 8018, appendix
-/// B.2.5: 1 to 16 bytes, each holding the count), or `None` when the last
-/// block does not end in valid padding. Every byte of the last block is
-/// examined whatever the padding holds, and the check makes no branch,
-/// index, or division on its bytes (CONTRIBUTING.md, rule 1).
-fn unpadded_len(plaintext: &[u8]) -> Option<usize> {
-    let last = plaintext.get(plaintext.len().checked_sub(BLOCK_SIZE)?..)?;
-    let pad = *last.last()?;
+/// B.2.5: 1 to 16 bytes, each holding the count), and whether the last block
+/// ends in valid padding. When it does not, the length is the whole
+/// plaintext's, so whatever reads the plaintext next runs either way. Every
+/// byte of the last block is examined whatever the padding holds, and no
+/// branch, index, or division depends on its bytes (CONTRIBUTING.md, rule 1).
+/// Kept out of line so that the constant-time scan
+/// (`scripts/ct-scans/pkcs-padding.scan`) can start at it.
+#[inline(never)]
+fn unpadded_len(plaintext: &[u8]) -> (usize, Choice) {
+    let Some(last) = plaintext.last_chunk::<BLOCK_SIZE>() else {
+        return (plaintext.len(), Choice::from(0));
+    };
+    let pad = last[BLOCK_SIZE - 1];
     let mut valid = !pad.ct_eq(&0) & !pad.ct_gt(&(BLOCK_SIZE as u8));
     for (from_end, byte) in (1..=BLOCK_SIZE as u8).rev().zip(last) {
         let in_padding = !from_end.ct_gt(&pad);
         valid &= !in_padding | byte.ct_eq(&pad);
     }
-    bool::from(valid).then(|| plaintext.len() - usize::from(pad))
+    let removed = u8::conditional_select(&0, &pad, valid);
+    (plaintext.len() - usize::from(removed), valid)
 }
 
 /// An EncryptedPrivateKeyInfo, borrowed from the input:
@@ -616,17 +623,26 @@ impl<'a> EncryptedPrivateKeyInfo<'a> {
     /// of blocks or its padding does not check, which a wrong passphrase
     /// gives.
     pub fn decrypt(&self, passphrase: &[u8]) -> Result<Zeroizing<Vec<u8>>, Error> {
-        self.decrypt_at(passphrase, &Reader::new(&[]), DEFAULT_MAX_ITERATIONS)
+        let (plaintext, padding_valid) =
+            self.decrypt_at(passphrase, &Reader::new(&[]), DEFAULT_MAX_ITERATIONS)?;
+        if bool::from(padding_valid) {
+            Ok(plaintext)
+        } else {
+            Err(Error::DecryptionFailed)
+        }
     }
 
     /// [`EncryptedPrivateKeyInfo::decrypt`] with the parameters read one
-    /// level below `depth`, refusing more than `max_iterations` iterations.
+    /// level below `depth`, refusing more than `max_iterations` iterations,
+    /// and leaving the padding's verdict to the caller: the plaintext comes
+    /// back without its padding when the padding checks and whole when it
+    /// does not, with whether it checked.
     pub(crate) fn decrypt_at(
         &self,
         passphrase: &[u8],
         depth: &Reader<'_>,
         max_iterations: u32,
-    ) -> Result<Zeroizing<Vec<u8>>, Error> {
+    ) -> Result<(Zeroizing<Vec<u8>>, Choice), Error> {
         let parameters = Pbes2Parameters::decode(&self.algorithm, depth)?;
         if parameters.iterations.get() > max_iterations {
             return Err(Error::TooManyIterations);
@@ -643,9 +659,9 @@ impl<'a> EncryptedPrivateKeyInfo<'a> {
         let mut plaintext = Zeroizing::new(Vec::with_capacity(ciphertext.len()));
         CbcDecryptor::new(&cipher, &parameters.iv, Padding::None)
             .update(ciphertext, &mut plaintext);
-        let unpadded = unpadded_len(&plaintext).ok_or(Error::DecryptionFailed)?;
+        let (unpadded, padding_valid) = unpadded_len(&plaintext);
         plaintext.truncate(unpadded);
-        Ok(plaintext)
+        Ok((plaintext, padding_valid))
     }
 
     /// The DER of an EncryptedPrivateKeyInfo holding `private_key_info`
@@ -760,6 +776,18 @@ mod tests {
         assert_eq!(Pbkdf2Prf::new(Algorithm::Shake256), None);
     }
 
+    /// The length `unpadded_len` gives, or `None` when it finds the
+    /// padding invalid, in which case the length must be the whole input's.
+    fn unpadded(plaintext: &[u8]) -> Option<usize> {
+        let (len, valid) = super::unpadded_len(plaintext);
+        if bool::from(valid) {
+            Some(len)
+        } else {
+            assert_eq!(len, plaintext.len(), "invalid padding keeps the length");
+            None
+        }
+    }
+
     #[test]
     fn padding_is_valid_for_exactly_the_pkcs7_endings() {
         for pad in 0..=255u8 {
@@ -767,13 +795,16 @@ mod tests {
             let mut block = [0xa5u8; 20];
             block[20 - count..].fill(pad);
             let expected = (1..=16).contains(&pad).then(|| 20 - usize::from(pad));
-            assert_eq!(super::unpadded_len(&block), expected, "pad {pad}");
-            if (2..=16).contains(&pad) {
-                block[20 - count] ^= 1;
-                assert_eq!(super::unpadded_len(&block), None, "pad {pad}, first byte");
+            assert_eq!(unpadded(&block), expected, "pad {pad}");
+            // Every padding byte but the last, which holds the count, is
+            // changed in turn.
+            for at in 20 - count..19 {
+                let mut changed = block;
+                changed[at] ^= 1;
+                assert_eq!(unpadded(&changed), None, "pad {pad}, byte {at} changed");
             }
         }
-        assert_eq!(super::unpadded_len(&[1; 15]), None);
+        assert_eq!(unpadded(&[1; 15]), None);
     }
 
     #[test]
