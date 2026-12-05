@@ -4,7 +4,14 @@
 use zeroize::Zeroizing;
 
 use crate::block::{BlockBuffer, write_words};
+use crate::stack::wiping_stack;
 use crate::{Digest, Sha1};
+
+/// The stack an MD5 update or finish may use below its caller, in 64-bit
+/// words: one and a half times the 400 bytes a release build on x86-64
+/// reaches. The compression leaves message words in its frame, so each
+/// call runs under a stack wipe.
+const STACK_WORDS: usize = 75;
 
 /// A, B, C, and D before the first block (RFC 1321 section 3.3).
 const IV: [u32; 4] = [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476];
@@ -75,15 +82,18 @@ impl Digest for Md5 {
     fn update(&mut self, data: &[u8]) {
         self.bits = self.bits.wrapping_add((data.len() as u64).wrapping_mul(8));
         let h = &mut self.h;
-        self.buffer.update(data, |block| compress(h, block));
+        let buffer = &mut self.buffer;
+        wiping_stack::<STACK_WORDS, _>(|| buffer.update(data, |block| compress(h, block)));
     }
 
     /// RFC 1321 sections 3.1, 3.2, and 3.5: the padding of SHA-1 with the
     /// 64-bit length little-endian, and the digest A, B, C, D little-endian.
     fn finalize_into(&mut self, out: &mut [u8; 16]) {
         let h = &mut self.h;
-        self.buffer
-            .finish(&self.bits.to_le_bytes(), |block| compress(h, block));
+        let (buffer, bits) = (&mut self.buffer, self.bits);
+        wiping_stack::<STACK_WORDS, _>(|| {
+            buffer.finish(&bits.to_le_bytes(), |block| compress(h, block));
+        });
         write_words(&self.h[..], out, u32::to_le_bytes);
         *self.h = IV;
         self.bits = 0;
