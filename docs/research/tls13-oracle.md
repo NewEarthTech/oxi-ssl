@@ -1,6 +1,6 @@
 # TLS 1.3 handshakes with OpenSSL 4.1.1 and 3.5.10
 
-What `openssl s_server` and `openssl s_client` do in a TLS 1.3 handshake with the post-quantum groups and signature schemes, how `oxi-ssl-tls` interoperates with them in both roles, and where the oracles print, log, or behave in ways a test has to know about. The record layer and key schedule underneath are in the M8 part 1 tests (`tls13_oracle.rs`, `tls13_key_schedule_oracle.rs`, `tls13_rfc8448.rs`).
+What `openssl s_server` and `openssl s_client` do in a TLS 1.3 handshake with the post-quantum groups and signature schemes, and in resumption, 0-RTT data, post-handshake authentication, certificate choice by server name, and `record_size_limit` (M8 part 3); how `oxi-ssl-tls` interoperates with them in both roles; and where the oracles print, log, or behave in ways a test has to know about. The record layer and key schedule underneath are in the M8 part 1 tests (`tls13_oracle.rs`, `tls13_key_schedule_oracle.rs`, `tls13_rfc8448.rs`).
 
 ## Sources
 
@@ -18,13 +18,15 @@ Clean room: no OpenSSL source was read. Behavior comes from the man pages (opens
 | RFC 7748 | January 2016 | X25519 and X448 |
 | RFC 8701 | January 2020 | GREASE values |
 | RFC 6066 §3, RFC 7301 | 2011, 2014 | `server_name`, ALPN |
+| RFC 8449 | August 2018 | `record_size_limit`: the limit counts the whole TLSInnerPlaintext, 64 to 2^14 + 1, `illegal_parameter` under 64, `record_overflow` past it |
+| RFC 9846 §2.2, §2.3, §4.3.6, §4.3.9 to §4.3.11, §4.4.2, §4.6, §4.7.1, §4.7.2, §7.5, §8 | July 2026 | Tickets, PSK binders and ticket age, 0-RTT data and EndOfEarlyData, the early exporter, post-handshake authentication, anti-replay |
 | IANA TLS Parameters | last updated 2026-11-05 | Supported Groups and SignatureScheme registries |
 | IANA TLS ExtensionType Values | last updated 2026-11-30 | The "TLS 1.3" column: which messages may carry each extension |
 
 ## Tests
 
-- `crates/oxi-ssl-tls/src/` unit tests (198): registries, codec, the extension table, the record layer and its readers, the alert of every error, both state machines over memory (every supported group, every suite, HelloRetryRequest for a missing share and for a cookie, client authentication required and optional, ALPN, SNI, KeyUpdate, close_notify, exporter, GREASE, early data, the record version of every record), and under `tests/`: `refusals.rs`, where a peer built from the crate's own codec sends each broken message; `hello_retry.rs`, every check on a HelloRetryRequest and on the hellos after it; `records.rs`, the records and post-handshake messages a connection takes or refuses; `signatures.rs`, a CertificateVerify in a scheme its receiver did not offer, both roles; `verifier.rs`, `PathVerifier` in whole handshakes over chains a test authority issues, so its name, purpose, trust, security level, and time checks are tested with no oracle; and `cost.rs`, the time bound on a hostile ClientHello.
-- `crates/oxi-ssl-conformance/tests/tls13_handshake_oracle.rs` (13 tests, both roles against every oracle, among them the record probes, the ClientHello variants, and the refused chains below): each session checks the suite, group, and scheme in the oracle's own output and compares oxi-ssl's key log with the oracle's `-keylogfile` line for line after sorting. Certificates are the fixtures of `scripts/tls-fixtures.sh`.
+- `crates/oxi-ssl-tls/src/` unit tests (258): registries, codec, the extension table, the record layer and its readers, the alert of every error, both state machines over memory (every supported group, every suite, HelloRetryRequest for a missing share and for a cookie, client authentication required and optional, ALPN, SNI, KeyUpdate, close_notify, exporter, GREASE, early data, the record version of every record), and under `tests/`: `refusals.rs`, where a peer built from the crate's own codec sends each broken message; `hello_retry.rs`, every check on a HelloRetryRequest and on the hellos after it; `records.rs`, the records and post-handshake messages a connection takes or refuses; `signatures.rs`, a CertificateVerify in a scheme its receiver did not offer, both roles; `verifier.rs`, `PathVerifier` in whole handshakes over chains a test authority issues; `cost.rs`, the time bound on hostile ClientHellos, PSK identities included; and for part 3 `resumption.rs` (21), `early_data.rs` (17), `post_handshake.rs` (11), `server_name.rs` (4), and `record_limit.rs` (6).
+- `crates/oxi-ssl-conformance/tests/tls13_handshake_oracle.rs` (18 tests, both roles against every oracle, among them the record probes, the ClientHello variants, and the refused chains below): each session checks the suite, group, and scheme in the oracle's own output and compares oxi-ssl's key log with the oracle's `-keylogfile` line for line after sorting. Certificates are the fixtures of `scripts/tls-fixtures.sh`. Its `sessions` module (5 tests) runs part 3 against both oracles, below.
 - `tls13_handshake_robustness.rs`: every truncation and 2,000 random changes of each flight of three recorded handshakes, fed to the receiving state machine: 50,687 inputs, no panic.
 - Residue, outside the repository because it needs `unsafe`: both record-layer reviews' harnesses, rerun on this branch after the AEAD fix round merged, find no copy of a traffic key, IV, or GHASH key on the dead stack or in freed heap after `Sealer::new`, `Opener::new`, sealing, or opening under any suite, and no decrypted plaintext left by the reader. The only residue left is the HMAC midstate of a Finished key, two copies on the dead stack, which belongs to `oxi-ssl-hash`.
 - `tls13_handshake_speed.rs` (ignored by default): timings, below.
@@ -38,7 +40,7 @@ Marks: `[both]` seen on both binaries, `[4.1.1]` or `[3.5.10]` on that one only.
 - `s_client -brief` prints `Ciphersuite:`, `Signature type:` (the IANA scheme name), and `Verification: OK` to stderr `[both]`. It prints `Negotiated TLS1.3 group:` only for the ML-KEM and hybrid groups; for the ECDHE groups it prints `Peer Temp Key: ECDH, prime256v1, 256 bits`, `ECDH, secp384r1, 384 bits`, `ECDH, secp521r1, 521 bits`, `X25519, 253 bits`, or `X448, 448 bits` instead `[both]`. It does not print the ALPN protocol.
 - `s_server -trace` prints the ServerHello's `cipher_suite {0x13, 0x02} TLS_AES_256_GCM_SHA384`, its key share as `NamedGroup: <name> (<code>)` with the names `ecdh_x25519` and `secp256r1 (P-256)` for two of the groups, and each CertificateVerify as `Signature Algorithm: mldsa65 (0x0905)` `[both]`. The test reads the group by its code point.
 - Key logs `[both]`: the same five lines as oxi-ssl's for a handshake, in another order (client: SERVER_HANDSHAKE, EXPORTER, SERVER_TRAFFIC_0, CLIENT_HANDSHAKE, CLIENT_TRAFFIC_0; server: SERVER_HANDSHAKE, CLIENT_HANDSHAKE, EXPORTER, SERVER_TRAFFIC_0, CLIENT_TRAFFIC_0). Each KeyUpdate adds `CLIENT_TRAFFIC_SECRET_N` or `SERVER_TRAFFIC_SECRET_N` with the new secret, on both sides of the update. oxi-ssl writes the same labels at the same events, so the sorted logs agree in every session, KeyUpdate in both directions included.
-- `s_server` sends two NewSessionTickets after every full handshake `[both]`; oxi-ssl's client checks that they parse and ignores them.
+- `s_server` sends two NewSessionTickets after every full handshake `[both]`; oxi-ssl's client keeps them in its session store when it has one, and otherwise checks that they parse and drops them.
 - `s_server -stateless` answers the first ClientHello with a HelloRetryRequest carrying a cookie (120 bytes of cookie data), then closes the TCP connection, so no client can finish over TCP; `s_client` fails against it with "unexpected eof while reading" `[both]`. The test checks that oxi-ssl's second ClientHello echoes the oracle's cookie byte for byte, and checks a full cookie exchange against oxi-ssl's own server (`hello_retry_cookie`), which `s_client` completes.
 - `s_server -servername localhost -cert2 ... -key2 ...` moves a connection whose SNI matches to its second context; 3.5.10 then writes no key log lines for it, while 4.1.1 does `[3.5.10]`. The SNI session against 3.5.10 runs without `-servername` and still checks that the oracle traced oxi-ssl's `server_name`.
 - `s_server -rev` echoes each line reversed `[both]`, which carries the mebibyte each way in the client-role test.
@@ -67,8 +69,8 @@ The two reviews of the record layer (M8 part 1) found more, which oxi-ssl now ma
 |---|---|---|---|
 | legacy_version 0x0301, 0x0302, or 0x0304, with supported_versions offering TLS 1.3 | ServerHello | ServerHello | §4.3.1: with supported_versions present, a server does not use legacy_version to negotiate, and a client ignores ServerHello.legacy_version. oxi-ssl refused all three with protocol_version until the fix round |
 | pre_shared_key without psk_key_exchange_modes | missing_extension | missing_extension | §4.3.9. oxi-ssl took it until the fix round |
-| pre_shared_key with the modes, for a ticket no server knows | ServerHello | ServerHello | a full handshake; oxi-ssl passes over every PSK offer until part 3 |
-| early_data without pre_shared_key | ServerHello | ServerHello | without a PSK the client has no key for 0-RTT records (§4.3.10). oxi-ssl answered with a HelloRetryRequest until the fix round; with a PSK it still does, which §4.3.10 allows |
+| pre_shared_key with the modes, for a ticket no server knows | ServerHello | ServerHello | a full handshake; a ticket the server cannot open is passed over (§4.3.11) |
+| early_data without pre_shared_key | ServerHello | ServerHello | without a PSK the client has no key for 0-RTT records (§4.3.10). oxi-ssl answered with a HelloRetryRequest until the fix round; since part 3 a refused 0-RTT offer gets a ServerHello and its records are skipped by trial decryption (§4.3.10) |
 | a host_name that is not UTF-8 | ServerHello | illegal_parameter | RFC 6066 §3 makes a host name ASCII, and `Connection::server_name` gives it as `&str`; bytes that are not even UTF-8 name no host |
 | one GREASE extension type twice | ServerHello | illegal_parameter | §4.3: a type appears at most once in a block. Both oracles refuse a repeated `server_name` with illegal_parameter, so they appear to check repeats of the types they know only (inferred) |
 
@@ -144,7 +146,7 @@ Against the oracle (`s_client_refuses_a_broken_finished_or_certificate_verify`):
 
 ## What a hostile ClientHello costs
 
-A ClientHello at the size limit, with each list as long as it can be, costs a server about what a normal one does. Every list a peer sends is read in one pass with constant work per entry: duplicate extensions and key shares, and the lookup of each share's group and of the suite and scheme, go through a 65,536-bit set of the peer's codes, built once, and the entries of one Certificate share one set. `tests/cost.rs` bounds the review's two hostile ClientHellos at three times a normal one, the fastest of seven alternated runs of each. Fastest-of-seven times of a server's `receive` over memory:
+A ClientHello at the size limit, with each list as long as it can be, costs a server about what a normal one does. Every list a peer sends is read in one pass with constant work per entry: duplicate extensions and key shares, and the lookup of each share's group and of the suite and scheme, go through a 65,536-bit set of the peer's codes, built once, and the entries of one Certificate share one set. `tests/cost.rs` bounds the review's two hostile ClientHellos at ten times a normal one, the fastest of 15 interleaved runs of each (three times, over seven runs, until a shared macOS runner measured 3.1 times; quadratic parsing cost 150). Fastest-of-seven times, measured with the fix round, of a server's `receive` over memory:
 
 | Input | Before the fix round (load 11) | After (load 1 to 6, four runs) |
 |---|---|---|
@@ -177,9 +179,73 @@ The path validation rows were measured with no server name; `tls13_handshake_spe
 
 Opening a full ChaCha20-Poly1305 record no longer depends on where the padding starts (the record layer review's padding timer, minimum over 60 batches, same load): 150.4, 150.4, and 151.0 us for 16,384 bytes of content, 1 byte and 16,383 of padding, and 8,192 of each, against 71.3, 74.9, and 78.1 us rising with the padding before the fix at a lower load. `scripts/ct-scans/tls-record.scan` scans the content type finder on both targets with no finding, and a version that branches on the byte it reads gets one.
 
+## Part 3: resumption, 0-RTT data, post-handshake authentication, server names, record_size_limit
+
+`sessions.rs` in `tls13_handshake_oracle` runs each of these against both oracles in both roles, on every run, and compares the key logs of every session, the early and resumed ones included:
+
+| Test | Sessions per oracle | What it checks |
+|---|---|---|
+| `resumption_with_default_tickets_both_roles` | 36 | oxi-ssl's client against `s_server -www` and `s_client -sess_out`/`-sess_in` against oxi-ssl's server, under X25519MLKEM768, SecP256r1MLKEM768, and SecP384r1MLKEM1024 with each suite: a full handshake, then a resumption with a fresh hybrid share |
+| `zero_rtt_taken_and_refused_both_roles` | 6 | `s_server -early_data` takes oxi-ssl's 0-RTT data and refuses it when the ticket age is 30 s off; oxi-ssl's server takes `s_client -early_data`'s and refuses it when it takes none |
+| `post_handshake_authentication_both_roles` | 2 | `s_client -enable_pha` answers oxi-ssl's CertificateRequest, checked with `PathVerifier`; oxi-ssl's client answers `s_server -verify 1`'s request after the handshake (the `c` command) |
+| `certificate_choice_by_server_name_both_roles` | 4 | oxi-ssl's client gets `-cert2` for `-servername wrong.example` and the first certificate for `localhost`; `s_client -servername` gets oxi-ssl's named and default sets, and `unrecognized_name` from a server with no default |
+| `record_size_limit_both_roles` | 2 | a limit from oxi-ssl's client is passed over by `s_server`, and oxi-ssl's server holds a limit of its own back when `s_client` sends none |
+
+What the oracles do `[both]`:
+
+- Tickets: `s_server` sends two NewSessionTickets after a full handshake and one after a resumption, each with `ticket_lifetime_hint=7200`, an 8-byte nonce counting from 0, and no extension; with `-early_data` each carries `early_data` with `max_early_data=16384`, and the tickets are session-cache keys (the `pre_shared_key` extension shrinks from 267 to 91 bytes), which anti-replay makes single use (SSL_read_early_data(3)). The resumed ServerHello carries `supported_versions`, `key_share`, and `pre_shared_key` in that order. Both oracles send `psk_key_exchange_modes` (psk_dhe_ke) in every ClientHello.
+- 0-RTT: `s_client -early_data` puts `early_data` before `pre_shared_key`; a server that takes the data answers `early_data` in EncryptedExtensions, and the client sends EndOfEarlyData. `s_server -early_data` refuses 0-RTT data whose ticket age is 30 s off and still resumes. Key logs: a client offering 0-RTT data logs `CLIENT_EARLY_TRAFFIC_SECRET` and `EARLY_EXPORTER_SECRET`; a server logs them only when it takes the data, so in a refused session the client's log holds those two lines more. oxi-ssl does the same in both roles.
+- Post-handshake authentication: `s_server -verify 1` asks for a certificate in the handshake and, at its `c` command, again after it, with a non-empty context; once the answer verifies it sends two new tickets, as SSL_verify_client_post_handshake(3) says. oxi-ssl's server sends `num_tickets` new tickets after one too.
+- Server names: `s_server -servername wrong.example -cert2` acknowledges the name with an empty `server_name` in EncryptedExtensions only when the name matched; for any other name, and with no `-servername` at all, it sends none. oxi-ssl's server acknowledges only a name that chose a named set (it acknowledged every name before part 3).
+- `record_size_limit`: neither oracle implements RFC 8449; `-trace` prints extension 28 as `UNKNOWN(28)` and EncryptedExtensions never carries it, so oxi-ssl's client applies no limit, as RFC 8449 §4 says of a limit not negotiated.
+
+Where oxi-ssl differs, and why:
+
+| Behavior | Oracles | oxi-ssl | Why |
+|---|---|---|---|
+| Ticket format | OpenSSL's own; session-cache keys under `-early_data` | stateless: the ticket's PSK, suite, issue time, lifetime, `ticket_age_add`, `max_early_data`, the group of the full handshake, ALPN, and the client's chain sealed with AES-256-GCM under a `TicketKey`, name and nonce in the clear | the brief's stateless tickets; the PSK rather than the resumption secret is sealed, so one ticket opens no other |
+| Anti-replay | single-use tickets: a second use of a ticket gets a full handshake | a `StrikeRegister` of the `ClientHello.random` of each ClientHello whose 0-RTT data it took, for the 10 s freshness window, at most 4,096 records by default; a second ClientHello with the same ticket resumes, and may send 0-RTT data | RFC 9846 §8.2 (ClientHello recording); a full register refuses all 0-RTT data until records expire |
+| `psk_key_exchange_modes` | always sent | sent only by a client with a session store | without a store the client keeps no ticket, so it asks for none (§4.3.9) |
+| Identities tried | not documented | the first 8; a ClientHello can carry 788 | keeps a hostile ClientHello near the cost of a normal one, below |
+| Ticket of a hybrid session resumed with a classical group | not documented | refused by both sides: the server passes over the ticket, the client answers `illegal_parameter` | the brief's group rule: a post-quantum session resumes only with a fresh post-quantum share |
+| `record_size_limit` | ignored | sent when configured; a server answers every client that sends it, with its own limit or 2^14 + 1 | RFC 8449 §4 |
+
+Refusals added in part 3 (unit tests, each shown to fail without its check by the mutation run below):
+
+| Broken message or state | Receiver | Error | Alert or outcome |
+|---|---|---|---|
+| PSK binder with a byte flipped | server | `BadFinished` | decrypt_error |
+| Binders not one to one with identities | server | `IllegalParameter` | illegal_parameter |
+| Ticket past its lifetime, from the server's future (> 10 s), of another hash, under an unknown key, with a changed byte, or without the client certificate a server requires | server | none | full handshake |
+| Ticket of a hybrid session, server offering only a classical group | server | none | full handshake |
+| ServerHello selecting identity 1, or a suite of another hash | client | `IllegalParameter` | illegal_parameter |
+| Resumed ServerHello with a classical share for a hybrid ticket, or without a key share when psk_ke was not offered | client | `IllegalParameter` | illegal_parameter |
+| EncryptedExtensions with early_data in a handshake that did not resume | client | `IllegalParameter` | illegal_parameter |
+| 0-RTT data with the second identity, a ticket that allows none, a server taking none, another suite of the same hash, another ALPN protocol, a ticket age 11 s off, a replayed ClientHello, or after a HelloRetryRequest | server | none | resumed, 0-RTT data refused and skipped |
+| 0-RTT data past the server's limit | server | `TooMuchEarlyData` | unexpected_message |
+| Refused 0-RTT data past the skip budget, or a 0-RTT record that fails to open once taken | server | `BadRecordMac` | bad_record_mac |
+| A handshake message other than EndOfEarlyData under the 0-RTT key; EndOfEarlyData with a body | server | `UnexpectedMessage`, `DecodeError` | unexpected_message, decode_error |
+| Post-handshake Certificate with another context | server | `IllegalParameter` | illegal_parameter |
+| Empty post-handshake Certificate when one is required; untrusted chain | server | `CertificateRequired`, `UnknownCa` | certificate_required, unknown_ca |
+| Post-handshake CertificateVerify or Finished with a byte flipped; CertificateVerify missing; application data inside the answer | server | `BadSignature`, `BadFinished`, `UnexpectedMessage` | decrypt_error, unexpected_message |
+| CertificateRequest after the handshake to a client that did not offer; one with an empty context | client | `UnexpectedMessage`, `IllegalParameter` | unexpected_message, illegal_parameter |
+| `server_name` matching no set, server with no default; no `server_name` | server | `UnrecognizedName`, `MissingExtension` | unrecognized_name, missing_extension |
+| `record_size_limit` under 64 | server, client | `IllegalParameter` | illegal_parameter |
+| Protected record over the limit this side sent | server | `RecordOverflow` | record_overflow |
+| NewSessionTicket with lifetime 0; lifetime over seven days | client | none | dropped; capped at 604,800 s |
+
+Robustness, timing, secrets:
+
+- Mutation: 54 mutants of the part 3 checks (the first review's method, `p3_mut.py` outside the repository): 51 killed by the unit suite, 3 equivalent: the ticket's tag check (the cipher zeroes a buffer that fails its tag, and a zero format byte refuses it), 0-RTT after a HelloRetryRequest (early_data in a second ClientHello is refused first), and a client answering a request it did not offer (it kept no transcript to answer with).
+- Fuzzing: the first review's resealing fuzzer extended to a resumption ClientHello with its 0-RTT data, the 0-RTT records and EndOfEarlyData, a resumed server flight, NewSessionTickets and other post-handshake messages to a client, and a client's answer to a post-handshake CertificateRequest: 300,000 inputs, no panic, no changed flight accepted; the slowest input took 22.3 ms (a 0-RTT flight, load 20).
+- A hostile ClientHello whose `pre_shared_key` fills the extension block (`cost.rs`, fastest of seven, load 20): 788 identities of 44 bytes, each naming the server's ticket key, 0.54 to 0.72 ms; 273 of 200 bytes, 0.62 to 0.72 ms; 16 of 4,000 bytes, 1.41 to 1.57 ms; one of 65,000 bytes, 1.78 ms; a normal ClientHello 0.33 to 0.45 ms. The server tries 8 identities, which a test pins without timing; the long ones cost the AES-GCM check of their bytes, 16 to 21 ns a byte over a normal ClientHello, linear in its length. Unoptimized, the ratios are the same (1.2 to 4.9 times). After a shared macOS runner measured 3.1 times for 16,383 extensions, the cost tests keep the fastest of 15 interleaved runs and bound each hostile ClientHello at 10 times a normal one (20 for the long identities), far under the 150 times of the quadratic parser they guard against.
+- Residue (outside the repository, it needs `unsafe`): after a full handshake that issues tickets, a resumption with 0-RTT data, and dropping both connections, both configurations, and the session store, none of 91 needle groups is found on the dead stack or in freed heap: both resumption secrets, every ticket PSK, the resumed early secret, binder key and binder Finished key, the early traffic and early exporter secrets with their keys, every other logged secret, the X25519 scalars and shared secrets, and the ticket key; the control finds a copied early traffic secret (stack 1, heap 4).
+- Constant time: `scripts/ct-scans/tls-resumption.scan` roots the binder and Finished comparison (`tags_match`) and the ticket open (`open_sealed`): 0 findings on riscv64 and x86_64; a version of each that branches on its secret gets one.
+
 ## Not verified here
 
 - RSA certificate chains: the six RSASSA-PSS schemes sign and verify CertificateVerify and interoperate in both roles with self-signed RSA-2048 certificates under rsaEncryption and under RSASSA-PSS; no RSA chain with an intermediate takes part in a handshake here (X.509 part 2 checks those). `rsa_pkcs1_*` stays certificate-only, as §4.3.3 says.
-- PSK resumption, tickets, 0-RTT, and post-handshake authentication (part 3): refused as the brief asks, and the early-data skip is checked against oxi-ssl's own codec only, since `s_client` sends 0-RTT only with a session.
+- External PSKs (`-psk`, `-psk_session`): not implemented; only resumption PSKs from tickets.
+- `record_size_limit` against an implementation that sends it: neither oracle does, so the limits are checked between oxi-ssl's own client and server only.
+- psk_ke against an oracle: oxi-ssl's client always offers psk_dhe_ke first, which both oracles take; a psk_ke-only resumption is checked against oxi-ssl's own server only.
 - Brainpool, FFDHE, and SM2 groups and schemes: named in the registries, never offered or accepted.
-- A server's choice of certificate by SNI: the server picks by `signature_algorithms` only.

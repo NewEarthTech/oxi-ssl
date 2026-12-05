@@ -53,7 +53,7 @@ impl<S: Read + Write> Stream<S> {
     /// The transport's errors, and the handshake's as
     /// [`io::ErrorKind::InvalidData`] wrapping an [`Error`].
     pub fn connect(config: Arc<ClientConfig>, transport: S) -> io::Result<Self> {
-        let connection = Connection::client(config, Box::new(SystemRng)).map_err(to_io)?;
+        let connection = Connection::client(config, Box::new(SystemRng), now()).map_err(to_io)?;
         Self::handshake(connection, transport)
     }
 
@@ -82,6 +82,13 @@ impl<S: Read + Write> Stream<S> {
     /// The connection, for what the handshake negotiated.
     pub fn connection(&self) -> &Connection {
         &self.connection
+    }
+
+    /// The connection, to read a server's 0-RTT data or to ask a client
+    /// for a certificate; send what it writes with
+    /// [`flush`](Write::flush).
+    pub fn connection_mut(&mut self) -> &mut Connection {
+        &mut self.connection
     }
 
     /// The transport.

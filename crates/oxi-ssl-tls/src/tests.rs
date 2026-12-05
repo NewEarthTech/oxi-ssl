@@ -2,9 +2,14 @@
 //! memory, and the refusals a broken peer meets.
 
 mod cost;
+mod early_data;
 mod hello_retry;
+mod post_handshake;
+mod record_limit;
 mod records;
 mod refusals;
+mod resumption;
+mod server_name;
 mod signatures;
 mod verifier;
 
@@ -211,7 +216,7 @@ pub(crate) fn pair_with(
 }
 
 pub(crate) fn connect(pair: Pair, seed: u64) -> (Connection, Connection, Pair) {
-    let client = Connection::client(Arc::clone(&pair.client), Box::new(TestRng::new(seed)))
+    let client = Connection::client(Arc::clone(&pair.client), Box::new(TestRng::new(seed)), NOW)
         .expect("client starts");
     let server = Connection::server(Arc::clone(&pair.server), Box::new(TestRng::new(seed + 1)));
     (client, server, pair)
@@ -480,10 +485,10 @@ fn application_data_before_the_handshake_ends_is_refused_locally() {
 }
 
 #[test]
-fn a_server_ignores_offered_early_data_after_a_hello_retry_request() {
-    // A ClientHello offering early_data with a pre-shared key, which this
-    // server passes over, is answered with a cookie HelloRetryRequest, so
-    // the server never reads 0-RTT data.
+fn a_server_skips_early_data_it_refuses_by_trial_decryption() {
+    // A ClientHello offering early_data with a ticket this server cannot
+    // open gets a full handshake, and the 0-RTT records that follow, which
+    // the handshake key fails to open, are dropped, not refused (§4.3.10).
     let pair = pair_with(ml_dsa_key(20), |c| c, |s| s);
     let (mut client, mut server, _) = connect(pair, 50);
     let hello = client.take_output();
@@ -495,21 +500,17 @@ fn a_server_ignores_offered_early_data_after_a_hello_retry_request() {
     server.receive(&with_early_data, NOW).expect("answers");
     let reply = server.take_output();
     assert_eq!(reply[0], 22, "a handshake record");
-    assert_eq!(
+    assert_ne!(
         &reply[11..43],
         &crate::message::HELLO_RETRY_RANDOM,
-        "a HelloRetryRequest"
+        "a ServerHello"
     );
-    // 0-RTT records that follow are dropped, not refused.
-    server
-        .receive(
-            &[
-                23, 3, 3, 0, 20, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19,
-                20,
-            ],
-            NOW,
-        )
-        .expect("skipped");
+    assert_eq!(server.early_data(), crate::EarlyData::Rejected);
+    let junk = [
+        23, 3, 3, 0, 20, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
+    ];
+    server.receive(&junk, NOW).expect("skipped");
+    server.receive(&junk, NOW).expect("skipped");
     assert!(server.is_handshaking());
 }
 
