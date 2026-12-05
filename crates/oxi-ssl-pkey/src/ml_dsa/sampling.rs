@@ -2,8 +2,9 @@
 //!
 //! RejNTTPoly and SampleInBall branch on their XOF output. ExpandA's output
 //! is public. The challenge c of an accepted signature is public, and that
-//! of a rejected one reveals nothing about the key (CRYSTALS-Dilithium
-//! specification 3.1, section 5.5, quoted in the module docs of `ml_dsa`).
+//! of a rejected one shows in SampleInBall's time; the module docs of
+//! `ml_dsa` ("Side channels") explain why that is accepted and what an
+//! attacker who also learns the rejected z can do with it.
 //!
 //! RejBoundedPoly, which ExpandS calls, branches on whether each half-byte
 //! of secret XOF output is accepted. The accepted half-bytes become s1 and
@@ -16,7 +17,7 @@ use oxi_ssl_hash::{Shake128, Shake256, Xof, XofReader};
 use zeroize::Zeroize;
 
 use super::encoding::{Width, unpack};
-use super::poly::{N, Poly, Q, Scaled, scale};
+use super::poly::{N, Poly, Q, Scaled};
 
 /// SHAKE128's rate: the bytes one squeeze block yields.
 const SHAKE128_RATE: usize = 168;
@@ -45,7 +46,7 @@ impl<T> Filler<'_, T> {
 }
 
 /// RejNTTPoly (Algorithm 30) of ρ ‖ s ‖ r: a uniform element of T_q, with
-/// coefficients in [0, q).
+/// coefficients in [0, q), into `a_hat`.
 fn rej_ntt_poly(rho: &[u8; 32], s: u8, r: u8, a_hat: &mut [u32; N]) {
     let mut xof = Shake128::default();
     xof.update(rho);
@@ -74,11 +75,9 @@ pub(super) fn expand_a<const K: usize, const L: usize>(
     rho: &[u8; 32],
     a_hat: &mut [[Scaled; L]; K],
 ) {
-    let mut sample = [0u32; N];
     for (r, row) in (0u8..).zip(a_hat.iter_mut()) {
         for (s, entry) in (0u8..).zip(row.iter_mut()) {
-            rej_ntt_poly(rho, s, r, &mut sample);
-            scale(&sample, entry);
+            entry.sample(|sample| rej_ntt_poly(rho, s, r, sample));
         }
     }
 }

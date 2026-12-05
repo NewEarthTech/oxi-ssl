@@ -1,0 +1,21 @@
+# SSKDF, the X9.63 and X9.42 KDFs, KBKDF with HMAC, and SSHKDF over their
+# secrets and into the derived keys, rooted at the bodies their stack wipes
+# run, which take the lengths and parameters as parameters (the bodies are
+# kept out of line for that). The scope takes the five files (sskdf.rs,
+# x963kdf.rs, x942kdf.rs, kbkdf.rs, sshkdf.rs, and hkdf.rs with them): which
+# of them hold code that touches a secret after inlining depends on the
+# hash and the target, and the compression functions have scans of their
+# own.
+package oxi-ssl-hash
+scope kdf.rs
+root 5sskdf11hash_blocksNtNtB4_4sha26Sha256E:secret.0,out.0
+root 5sskdf11hmac_blocksNtNtB4_4sha26Sha256E:secret.0,out.0
+root 5sskdf11kmac_blocksKja8_E:secret.0,out.0
+root 7x963kdf6blocksNtNtB4_3md53Md5E:secret.0,out.0
+root 7x963kdf6blocksNtNtB4_4sha39Keccak256E:secret.0,out.0
+root 7x942kdf6blocksNtNtB4_9ripemd1609Ripemd160E:secret.0,out.0
+root 7x942kdf6blocksNtNtB4_4sha26Sha256E:secret.0,out.0
+root 5kbkdf11hmac_blocksNtNtB4_4sha26Sha512E:key.0,out.0
+root 5kbkdf11hmac_blocksNtNtB4_3md53Md5E:key.0,out.0
+root 6sshkdf6deriveNtNtB4_4sha26Sha256E0E
+root 6sshkdf6deriveNtNtB4_4sha26Sha512E0E

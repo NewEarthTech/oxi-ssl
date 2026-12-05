@@ -2,8 +2,9 @@
 //! 6.3.2), generated with HMAC over the hash that made the digest.
 
 use oxi_ssl_hash::{
-    Algorithm, Digest, Hmac, Sha1, Sha3_224, Sha3_256, Sha3_384, Sha3_512, Sha224, Sha256, Sha384,
-    Sha512, Sha512_224, Sha512_256,
+    Algorithm, Blake2b512, Blake2s256, Digest, Hmac, Keccak224, Keccak256, Keccak384, Keccak512,
+    Md5, Md5Sha1, Ripemd160, Sha1, Sha3_224, Sha3_256, Sha3_384, Sha3_512, Sha224, Sha256,
+    Sha256_192, Sha384, Sha512, Sha512_224, Sha512_256,
 };
 use zeroize::{Zeroize, Zeroizing};
 
@@ -35,6 +36,16 @@ pub(super) fn sign<C: Params<N>, const N: usize>(
         Algorithm::Sha3_256 => Ok(sign_with_hash::<C, N, Sha3_256>(d, digest)),
         Algorithm::Sha3_384 => Ok(sign_with_hash::<C, N, Sha3_384>(d, digest)),
         Algorithm::Sha3_512 => Ok(sign_with_hash::<C, N, Sha3_512>(d, digest)),
+        Algorithm::Md5 => Ok(sign_with_hash::<C, N, Md5>(d, digest)),
+        Algorithm::Md5Sha1 => Ok(sign_with_hash::<C, N, Md5Sha1>(d, digest)),
+        Algorithm::Ripemd160 => Ok(sign_with_hash::<C, N, Ripemd160>(d, digest)),
+        Algorithm::Sha256_192 => Ok(sign_with_hash::<C, N, Sha256_192>(d, digest)),
+        Algorithm::Blake2b512 => Ok(sign_with_hash::<C, N, Blake2b512>(d, digest)),
+        Algorithm::Blake2s256 => Ok(sign_with_hash::<C, N, Blake2s256>(d, digest)),
+        Algorithm::Keccak224 => Ok(sign_with_hash::<C, N, Keccak224>(d, digest)),
+        Algorithm::Keccak256 => Ok(sign_with_hash::<C, N, Keccak256>(d, digest)),
+        Algorithm::Keccak384 => Ok(sign_with_hash::<C, N, Keccak384>(d, digest)),
+        Algorithm::Keccak512 => Ok(sign_with_hash::<C, N, Keccak512>(d, digest)),
         Algorithm::Shake128 | Algorithm::Shake256 => Err(Error::InvalidDigest),
         // `Algorithm` is non-exhaustive, so the compiler cannot flag a hash
         // added to it later; the test that signs with every fixed-length

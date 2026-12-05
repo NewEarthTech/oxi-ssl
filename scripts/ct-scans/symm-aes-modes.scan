@@ -1,0 +1,82 @@
+# The AES modes beyond ECB, CBC, CTR, and GCM: CFB1, CFB8, CFB128, OFB,
+# CBC with ciphertext stealing, key wrap with and without padding, CMAC,
+# SIV, CCM, OCB, XTS, and GCM-SIV.
+#
+# The generic types run each operation as a closure under the stack wipe
+# and hand the block cipher to a non-generic core as `&dyn BlockCipher`, so
+# each core is in the library's IR whatever cipher a caller picks; the scan
+# roots at the cores and names their secret parameters. The AES round keys
+# sit behind the cipher's heap pointer, which the scan counts as secret
+# wherever it is read; CMAC's subkeys and running state, OCB's L table, the
+# shift registers, and the plaintext are named. The concrete Aead impls of
+# CCM, OCB, and GCM-SIV and every key-taking constructor are rooted too, so
+# the plumbing between them and the cores is scanned. Nonces, IVs, tweaks,
+# lengths, and the direction flags are public.
+#
+# release_if, release_length, and refuse_equal branch on the result of a
+# constant-time check (a tag, a key wrap's integrity check, length, and
+# padding, equal XTS key halves), which the operation reveals by failing.
+package oxi-ssl-symm
+scope oxi-ssl-symm/src/
+public release_if
+public release_length
+public refuse_equal
+root 3cfb14cfb128_encrypt:register,data.0
+root 3cfb14cfb128_decrypt:register,data.0
+root 3cfb12cfb8_encrypt:register,data.0
+root 3cfb12cfb8_decrypt:register,data.0
+root 3cfb12cfb1_encrypt:register,data.0
+root 3cfb12cfb1_decrypt:register,data.0
+root 3ofb9ofb_apply:keystream,data.0
+root 3cts11cts_encrypt:buffer.0
+root 3cts11cts_decrypt:buffer.0
+root 2kw15wrap_semiblocks:s.0
+root 2kw9kw_unwrap:work.0
+root 2kw8kwp_wrap:s.0
+root 2kw10kwp_unwrap:work.0
+root 4cmac14derive_subkeys:keys
+root 4cmac10mac_update:running,data.0
+root 4cmac10mac_finish:keys,running
+root 3siv11siv_encrypt:keys,buffer.0
+root 3siv11siv_decrypt:keys,buffer.0
+root 3ccm11ccm_encrypt:buffer.0
+root 3ccm11ccm_decrypt:buffer.0
+root 3ocb10fill_table:table
+root 3ocb11ocb_encrypt:table,buffer.0
+root 3ocb11ocb_decrypt:table,buffer.0
+root 3xts11xts_encrypt:data.0
+root 3xts11xts_decrypt:data.0
+root 7gcm_siv12gcm_siv_seal:buffer.0
+root 7gcm_siv12gcm_siv_open:buffer.0
+root 3ccmINtB5_6AesCcmNtNtB7_3aes6Aes128ENtNtB7_4aead4Aead22seal_in_place_detached:buffer.0
+root 3ccmINtB5_6AesCcmNtNtB7_3aes6Aes128ENtNtB7_4aead4Aead22open_in_place_detached:buffer.0
+root 3ocbINtB5_6AesOcbNtNtB7_3aes6Aes128ENtNtB7_4aead4Aead22seal_in_place_detached:buffer.0
+root 3ocbINtB5_6AesOcbNtNtB7_3aes6Aes128ENtNtB7_4aead4Aead22open_in_place_detached:buffer.0
+root 7gcm_sivINtB5_9AesGcmSivNtNtB7_3aes6Aes128ENtNtB7_4aead4Aead22seal_in_place_detached:buffer.0
+root 7gcm_sivINtB5_9AesGcmSivNtNtB7_3aes6Aes128ENtNtB7_4aead4Aead22open_in_place_detached:buffer.0
+root 3ccmINtB5_6AesCcmNtNtB7_3aes6Aes192ENtNtB7_4aead4Aead22seal_in_place_detached:buffer.0
+root 3ccmINtB5_6AesCcmNtNtB7_3aes6Aes192ENtNtB7_4aead4Aead22open_in_place_detached:buffer.0
+root 3ocbINtB5_6AesOcbNtNtB7_3aes6Aes192ENtNtB7_4aead4Aead22seal_in_place_detached:buffer.0
+root 3ocbINtB5_6AesOcbNtNtB7_3aes6Aes192ENtNtB7_4aead4Aead22open_in_place_detached:buffer.0
+root 7gcm_sivINtB5_9AesGcmSivNtNtB7_3aes6Aes192ENtNtB7_4aead4Aead22seal_in_place_detached:buffer.0
+root 7gcm_sivINtB5_9AesGcmSivNtNtB7_3aes6Aes192ENtNtB7_4aead4Aead22open_in_place_detached:buffer.0
+root 3ccmINtB5_6AesCcmNtNtB7_3aes6Aes256ENtNtB7_4aead4Aead22seal_in_place_detached:buffer.0
+root 3ccmINtB5_6AesCcmNtNtB7_3aes6Aes256ENtNtB7_4aead4Aead22open_in_place_detached:buffer.0
+root 3ocbINtB5_6AesOcbNtNtB7_3aes6Aes256ENtNtB7_4aead4Aead22seal_in_place_detached:buffer.0
+root 3ocbINtB5_6AesOcbNtNtB7_3aes6Aes256ENtNtB7_4aead4Aead22open_in_place_detached:buffer.0
+root 7gcm_sivINtB5_9AesGcmSivNtNtB7_3aes6Aes256ENtNtB7_4aead4Aead22seal_in_place_detached:buffer.0
+root 7gcm_sivINtB5_9AesGcmSivNtNtB7_3aes6Aes256ENtNtB7_4aead4Aead22open_in_place_detached:buffer.0
+root ccmINtB5_6AesCcmNtNtB7_3aes6Aes128E3new:key
+root ocbINtB5_6AesOcbNtNtB7_3aes6Aes128E3new:key
+root sivINtB5_6AesSivNtNtB7_3aes6Aes128E3new:key
+root gcm_sivINtB4_9AesGcmSivNtNtB6_3aes6Aes128E3new:key
+root ccmINtB5_6AesCcmNtNtB7_3aes6Aes192E3new:key
+root ocbINtB5_6AesOcbNtNtB7_3aes6Aes192E3new:key
+root sivINtB5_6AesSivNtNtB7_3aes6Aes192E3new:key
+root gcm_sivINtB5_9AesGcmSivNtNtB7_3aes6Aes192E3new:key
+root ccmINtB5_6AesCcmNtNtB7_3aes6Aes256E3new:key
+root ocbINtB5_6AesOcbNtNtB7_3aes6Aes256E3new:key
+root sivINtB5_6AesSivNtNtB7_3aes6Aes256E3new:key
+root gcm_sivINtB5_9AesGcmSivNtNtB7_3aes6Aes256E3new:key
+root xtsINtB5_6AesXtsNtNtB7_3aes6Aes128E3new:key
+root xtsINtB5_6AesXtsNtNtB7_3aes6Aes256E3new:key
