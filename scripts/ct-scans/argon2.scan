@@ -9,6 +9,7 @@
 # sees them as public.
 package oxi-ssl-hash
 scope oxi-ssl-hash/src/argon2.rs
+strict-calls
 public reference_block
 public xor_with_reference
 root 6argon211hash_memory:memory.0

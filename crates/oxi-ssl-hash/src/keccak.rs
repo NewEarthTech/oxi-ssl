@@ -100,6 +100,7 @@ const RHO_OFFSETS: [u32; 24] = {
 ///     [0x7f, 0x9c, 0x2b, 0xa4, 0xe8, 0x8f, 0x82, 0x7d]
 /// );
 /// ```
+#[inline(never)]
 pub fn keccak_f1600(state: &mut [u64; 25]) {
     for round_constant in ROUND_CONSTANTS {
         theta(state);

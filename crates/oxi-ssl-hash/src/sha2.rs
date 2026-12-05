@@ -262,7 +262,9 @@ const COMPRESS_STACK_WORDS: usize = 66;
 /// whose message schedule runs in place in the 16 block words. The words
 /// are wiped when they go out of scope, and the compression runs under a
 /// stack wipe, which clears the working variables and schedule words it
-/// spills, so no word of the block stays behind on the stack.
+/// spills, so no word of the block stays behind on the stack. Out of line,
+/// so the constant-time scan (scripts/ct-scans/hash-cores.scan) roots it.
+#[inline(never)]
 fn compress256(h: &mut [[u32; 1]; 8], block: &[u8; 64]) {
     let mut words = Zeroizing::new([[0u32; 1]; 16]);
     for (word, bytes) in words.iter_mut().zip(block.as_chunks::<4>().0) {
@@ -272,7 +274,9 @@ fn compress256(h: &mut [[u32; 1]; 8], block: &[u8; 64]) {
 }
 
 /// One SHA-512 block. The message schedule `w` is wiped when it goes out of
-/// scope, so no word of the block stays behind on the stack.
+/// scope, so no word of the block stays behind on the stack. Out of line,
+/// so the constant-time scan (scripts/ct-scans/hash-cores.scan) roots it.
+#[inline(never)]
 fn compress512(h: &mut [u64; 8], block: &[u8; 128]) {
     let mut w = Zeroizing::new([0u64; 80]);
     for (word, bytes) in w.iter_mut().zip(block.as_chunks::<8>().0) {

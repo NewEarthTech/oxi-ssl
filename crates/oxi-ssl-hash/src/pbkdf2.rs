@@ -54,7 +54,10 @@ pub fn derive<D: Digest>(
     Ok(())
 }
 
-/// The blocks of [`derive()`], once the parameters are checked.
+/// The blocks of [`derive()`], once the parameters are checked. Out of
+/// line, so the constant-time scan (scripts/ct-scans/kdfs.scan) roots it
+/// for each hash.
+#[inline(never)]
 fn blocks<D: Digest>(password: &[u8], salt: &[u8], iterations: u32, key: &mut [u8]) {
     let mut mac = Hmac::<D>::default();
     mac.rekey(password);

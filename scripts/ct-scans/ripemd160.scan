@@ -3,4 +3,5 @@
 # word order tables are indexed by the step number only.
 package oxi-ssl-hash
 scope oxi-ssl-hash/src/ripemd160.rs
+strict-calls
 root 9ripemd1608compress:h,block
