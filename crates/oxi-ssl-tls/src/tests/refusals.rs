@@ -32,14 +32,14 @@ pub(crate) fn records(bytes: &[u8]) -> Vec<(u8, Vec<u8>)> {
     out
 }
 
-fn record(content_type: u8, fragment: &[u8]) -> Vec<u8> {
+pub(crate) fn record(content_type: u8, fragment: &[u8]) -> Vec<u8> {
     let mut out = alloc::vec![content_type, 3, 3];
     out.extend_from_slice(&(fragment.len() as u16).to_be_bytes());
     out.extend_from_slice(fragment);
     out
 }
 
-fn messages(bytes: &[u8]) -> Vec<Vec<u8>> {
+pub(crate) fn messages(bytes: &[u8]) -> Vec<Vec<u8>> {
     let mut reassembler = HandshakeReassembler::new(1 << 20);
     reassembler.push(bytes);
     let mut out = Vec::new();
@@ -73,36 +73,52 @@ pub(crate) fn rewrite_client_hello(
     bytes: &[u8],
     change: impl FnOnce(&mut Vec<(u16, Vec<u8>)>),
 ) -> Vec<u8> {
-    rewrite_client_hello_fields(bytes, |_, extensions| change(extensions))
+    rewrite_client_hello_parts(bytes, |hello| change(&mut hello.extensions))
 }
 
-/// Rewrites the compression methods and extensions of a ClientHello.
-fn rewrite_client_hello_fields(
+/// The parts of a ClientHello to rewrite.
+pub(crate) struct ClientHelloParts {
+    pub(crate) legacy_version: u16,
+    pub(crate) random: [u8; 32],
+    pub(crate) session_id: Vec<u8>,
+    pub(crate) suites: Vec<u16>,
+    pub(crate) compression: Vec<u8>,
+    pub(crate) extensions: Vec<(u16, Vec<u8>)>,
+}
+
+/// Rewrites the ClientHello at the start of `bytes`.
+pub(crate) fn rewrite_client_hello_parts(
     bytes: &[u8],
-    change: impl FnOnce(&mut Vec<u8>, &mut Vec<(u16, Vec<u8>)>),
+    change: impl FnOnce(&mut ClientHelloParts),
 ) -> Vec<u8> {
     let records = records(bytes);
     let message = &records[0].1;
     let hello = ClientHello::decode(&message[4..]).expect("a ClientHello");
-    let mut extensions = owned(
-        hello.extensions.as_ref().expect("extensions"),
-        client_hello_block(&message[4..]),
-    );
-    let mut compression = hello.compression_methods.to_vec();
-    change(&mut compression, &mut extensions);
+    let mut parts = ClientHelloParts {
+        legacy_version: hello.legacy_version,
+        random: hello.random,
+        session_id: hello.session_id.to_vec(),
+        suites: hello.cipher_suites.iter().collect(),
+        compression: hello.compression_methods.to_vec(),
+        extensions: owned(
+            hello.extensions.as_ref().expect("extensions"),
+            client_hello_block(&message[4..]),
+        ),
+    };
+    change(&mut parts);
     let mut w = Writer::new();
     w.u8(kind::CLIENT_HELLO);
     w.vec24(|w| {
-        w.u16(hello.legacy_version);
-        w.bytes(&hello.random);
-        w.vec8(|w| w.bytes(hello.session_id));
+        w.u16(parts.legacy_version);
+        w.bytes(&parts.random);
+        w.vec8(|w| w.bytes(&parts.session_id));
         w.vec16(|w| {
-            for suite in hello.cipher_suites.iter() {
+            for &suite in &parts.suites {
                 w.u16(suite);
             }
         });
-        w.vec8(|w| w.bytes(&compression));
-        write_extensions(w, &extensions);
+        w.vec8(|w| w.bytes(&parts.compression));
+        write_extensions(w, &parts.extensions);
     });
     record(22, &w.finish().expect("encodes"))
 }
@@ -118,22 +134,27 @@ fn client_hello_block(body: &[u8]) -> &[u8] {
 }
 
 /// The parts of a ServerHello to rewrite.
-struct ServerHelloParts {
-    random: [u8; 32],
-    session_id: Vec<u8>,
-    suite: u16,
-    extensions: Vec<(u16, Vec<u8>)>,
+pub(crate) struct ServerHelloParts {
+    pub(crate) legacy_version: u16,
+    pub(crate) random: [u8; 32],
+    pub(crate) session_id: Vec<u8>,
+    pub(crate) suite: u16,
+    pub(crate) extensions: Vec<(u16, Vec<u8>)>,
 }
 
 /// Rewrites the ServerHello that starts `bytes`, keeping the records after
 /// it.
-fn rewrite_server_hello(bytes: &[u8], change: impl FnOnce(&mut ServerHelloParts)) -> Vec<u8> {
+pub(crate) fn rewrite_server_hello(
+    bytes: &[u8],
+    change: impl FnOnce(&mut ServerHelloParts),
+) -> Vec<u8> {
     let records = records(bytes);
     let message = &records[0].1;
     let hello = ServerHello::decode(&message[4..]).expect("a ServerHello");
     let block =
         &message[message.len() - hello.extensions.as_ref().map_or(0, |_| block_len(message))..];
     let mut parts = ServerHelloParts {
+        legacy_version: hello.legacy_version,
         random: hello.random,
         session_id: hello.session_id_echo.to_vec(),
         suite: hello.cipher_suite,
@@ -143,7 +164,7 @@ fn rewrite_server_hello(bytes: &[u8], change: impl FnOnce(&mut ServerHelloParts)
     let mut w = Writer::new();
     w.u8(kind::SERVER_HELLO);
     w.vec24(|w| {
-        w.u16(0x0303);
+        w.u16(parts.legacy_version);
         w.bytes(&parts.random);
         w.vec8(|w| w.bytes(&parts.session_id));
         w.u16(parts.suite);
@@ -168,7 +189,7 @@ fn block_len(message: &[u8]) -> usize {
 /// Opens the protected records of `bytes` under `secret`, lets `change`
 /// edit the handshake messages they carry, and seals them again under the
 /// same key; plaintext records stay as they were.
-fn rewrite_flight(
+pub(crate) fn rewrite_flight(
     bytes: &[u8],
     suite: CipherSuite,
     secret: &[u8],
@@ -209,7 +230,7 @@ fn rewrite_flight(
 
 /// The alert at the end of `bytes`: in the clear, or opened under
 /// `secret` as the first record sealed under it.
-fn alert(bytes: &[u8], protected: Option<(CipherSuite, &[u8])>) -> AlertDescription {
+pub(crate) fn alert(bytes: &[u8], protected: Option<(CipherSuite, &[u8])>) -> AlertDescription {
     let records = records(bytes);
     let (content_type, fragment) = records.last().expect("an alert record");
     match (content_type, protected) {
@@ -237,7 +258,7 @@ fn alert(bytes: &[u8], protected: Option<(CipherSuite, &[u8])>) -> AlertDescript
     }
 }
 
-fn find(extensions: &[(u16, Vec<u8>)], code: u16) -> usize {
+pub(crate) fn find(extensions: &[(u16, Vec<u8>)], code: u16) -> usize {
     extensions
         .iter()
         .position(|(seen, _)| *seen == code)
@@ -245,7 +266,7 @@ fn find(extensions: &[(u16, Vec<u8>)], code: u16) -> usize {
 }
 
 /// A client offering only `group`, against a server accepting it.
-fn single_group(group: NamedGroup) -> Pair {
+pub(crate) fn single_group(group: NamedGroup) -> Pair {
     pair_with(
         ml_dsa_key(30),
         |c| c.groups(&[group]).key_shares(&[group]),
@@ -255,7 +276,7 @@ fn single_group(group: NamedGroup) -> Pair {
 
 /// Sends a rewritten ClientHello to a fresh server and returns the server's
 /// error and the alert it sent.
-fn server_refuses(
+pub(crate) fn server_refuses(
     pair: Pair,
     change: impl FnOnce(&mut Vec<(u16, Vec<u8>)>),
 ) -> (Error, AlertDescription) {
@@ -267,7 +288,7 @@ fn server_refuses(
 
 /// Runs a handshake up to the server's first flight, lets `change` rewrite
 /// it, and returns the client's error and its alert.
-fn client_refuses(
+pub(crate) fn client_refuses(
     pair: Pair,
     change: impl FnOnce(&[u8], &Pair) -> Vec<u8>,
 ) -> (Error, AlertDescription) {
@@ -290,7 +311,7 @@ fn client_refuses(
     (error, alert)
 }
 
-fn server_handshake_secret(pair: &Pair) -> Vec<u8> {
+pub(crate) fn server_handshake_secret(pair: &Pair) -> Vec<u8> {
     pair.server_log.secret("SERVER_HANDSHAKE_TRAFFIC_SECRET")
 }
 
@@ -713,8 +734,8 @@ fn a_client_hello_without_tls_1_3_is_protocol_version() {
 #[test]
 fn a_compression_method_other_than_null_is_illegal_parameter() {
     let (mut client, mut server, _) = connect(single_group(NamedGroup::X25519), 100);
-    let hello = rewrite_client_hello_fields(&client.take_output(), |compression, _| {
-        *compression = alloc::vec![1, 0];
+    let hello = rewrite_client_hello_parts(&client.take_output(), |hello| {
+        hello.compression = alloc::vec![1, 0];
     });
     let error = server.receive(&hello, NOW).expect_err("refused");
     assert_eq!(
@@ -798,4 +819,87 @@ fn a_known_extension_in_the_wrong_message_is_illegal_parameter() {
         )
     );
     let _ = Carrier::ClientHello;
+}
+
+#[test]
+fn a_client_hello_offering_tls_1_3_is_answered_whatever_its_legacy_version() {
+    // §4.3.1: with supported_versions present, a server does not use
+    // legacy_version to negotiate; both oracles answer each of these.
+    for version in [0x0301, 0x0302, 0x0304] {
+        let (mut client, mut server, _) = connect(single_group(NamedGroup::X25519), 130);
+        let hello = rewrite_client_hello_parts(&client.take_output(), |hello| {
+            hello.legacy_version = version;
+        });
+        server
+            .receive(&hello, NOW)
+            .unwrap_or_else(|error| panic!("{version:04x}: {error:?}"));
+        assert_eq!(server.group(), Some(NamedGroup::X25519), "{version:04x}");
+    }
+}
+
+#[test]
+fn a_client_takes_the_version_from_supported_versions_alone() {
+    // §4.3.1: with supported_versions present, a client ignores
+    // ServerHello.legacy_version.
+    for version in [0x0301, 0x0304] {
+        let (mut client, mut server, _) = connect(single_group(NamedGroup::X25519), 131);
+        server.receive(&client.take_output(), NOW).expect("flight");
+        let server_hello = record(22, &records(&server.take_output())[0].1);
+        let server_hello = rewrite_server_hello(&server_hello, |hello| {
+            hello.legacy_version = version;
+        });
+        client
+            .receive(&server_hello, NOW)
+            .unwrap_or_else(|error| panic!("{version:04x}: {error:?}"));
+        assert_eq!(client.group(), Some(NamedGroup::X25519), "{version:04x}");
+    }
+}
+
+/// `psk_key_exchange_modes` (§4.3.9), which the crate does not send.
+const PSK_KEY_EXCHANGE_MODES: u16 = 45;
+
+/// A well-formed `pre_shared_key` offer: one identity, one binder.
+fn psk_offer() -> (u16, Vec<u8>) {
+    let mut offer = alloc::vec![0, 7, 0, 1, b'a', 0, 0, 0, 0, 0, 33, 32];
+    offer.extend([0; 32]);
+    (extension::PRE_SHARED_KEY, offer)
+}
+
+#[test]
+fn a_pre_shared_key_without_psk_key_exchange_modes_is_missing_extension() {
+    let refused = server_refuses(single_group(NamedGroup::X25519), |extensions| {
+        extensions.push(psk_offer());
+    });
+    assert_eq!(
+        refused,
+        (Error::MissingExtension, AlertDescription::MissingExtension)
+    );
+    // With the modes, the server passes over the offer.
+    let (mut client, mut server, _) = connect(single_group(NamedGroup::X25519), 132);
+    let hello = rewrite_client_hello(&client.take_output(), |extensions| {
+        extensions.push((PSK_KEY_EXCHANGE_MODES, alloc::vec![1, 1]));
+        extensions.push(psk_offer());
+    });
+    server.receive(&hello, NOW).expect("answered");
+    assert_eq!(server.group(), Some(NamedGroup::X25519));
+}
+
+#[test]
+fn early_data_without_a_pre_shared_key_is_passed_over() {
+    // A client offers early data only with a PSK (§4.3.10), and with no PSK
+    // it has no key for 0-RTT records; both oracles answer as if the
+    // extension were not there.
+    let (mut client, mut server, _) = connect(single_group(NamedGroup::X25519), 133);
+    let hello = rewrite_client_hello(&client.take_output(), |extensions| {
+        extensions.push((extension::EARLY_DATA, Vec::new()));
+    });
+    server.receive(&hello, NOW).expect("answered");
+    let reply = server.take_output();
+    assert_ne!(
+        &reply[11..43],
+        &crate::message::HELLO_RETRY_RANDOM,
+        "a ServerHello, not a HelloRetryRequest"
+    );
+    assert!(!server.hello_retried());
+    assert_eq!(server.group(), Some(NamedGroup::X25519));
 }
