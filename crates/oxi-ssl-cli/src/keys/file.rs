@@ -145,7 +145,7 @@ const MIN_READ: usize = 8 * 1024;
 
 /// Everything `reader` holds, in a buffer wiped on drop. `hint` is the
 /// expected length, so a file whose size is known is read without growing.
-/// Every read asks for at least [`MIN_READ`] bytes.
+/// Every read asks for at least 8 KiB, the size of std's stdin buffer.
 ///
 /// # Errors
 ///

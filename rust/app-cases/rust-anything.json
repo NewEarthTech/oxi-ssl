@@ -512,10 +512,16 @@
     "pkeyutl-inkey-directory": [
       "stderr"
     ],
+    "pkeyutl-ml-dsa-44-derive": [
+      "stderr"
+    ],
     "pkeyutl-ml-dsa-44-verify-without-context": [
       "stderr"
     ],
     "pkeyutl-ml-dsa-65-verify-without-context": [
+      "stderr"
+    ],
+    "pkeyutl-ml-dsa-87-derive": [
       "stderr"
     ],
     "pkeyutl-ml-dsa-87-verify-without-context": [
@@ -525,6 +531,9 @@
       "stderr"
     ],
     "pkeyutl-ml-dsa-mu-wrong-length": [
+      "stderr"
+    ],
+    "pkeyutl-ml-kem-512-derive": [
       "stderr"
     ],
     "pkeyutl-mu-for-slh-dsa": [
@@ -561,6 +570,9 @@
       "stderr"
     ],
     "pkeyutl-slh-dsa-sha2-128f-verify-without-context": [
+      "stderr"
+    ],
+    "pkeyutl-slh-dsa-sha2-128s-derive": [
       "stderr"
     ],
     "pkeyutl-slh-dsa-sha2-128s-verify-without-context": [
@@ -1646,6 +1658,10 @@
     "dash-three-dashes-help",
     "dash-version-with-value",
     "pkeyutl-ecdsa-sign-rawin-folder",
-    "pkeyutl-ecdsa-verify-rawin-folder"
+    "pkeyutl-ecdsa-verify-rawin-folder",
+    "pkeyutl-ml-dsa-44-derive",
+    "pkeyutl-ml-dsa-87-derive",
+    "pkeyutl-ml-kem-512-derive",
+    "pkeyutl-slh-dsa-sha2-128s-derive"
   ]
 }

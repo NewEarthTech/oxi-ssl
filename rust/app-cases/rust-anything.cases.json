@@ -3129,6 +3129,10 @@
       "digest": "5b3bca9cd6577002eea794528c065c17a650f29dd929c32adc8223150d36d099",
       "wild": []
     },
+    "pkeyutl-ml-dsa-44-derive": {
+      "digest": "acacf1b9550f74042e693acb6683979127d415849b1cd212b693e98ca826e70b",
+      "wild": []
+    },
     "pkeyutl-ml-dsa-44-sign": {
       "digest": "615f493874b7fc3008b61e3519d4b2041c3f6afcd93da3cac5a774953d621066",
       "wild": []
@@ -3167,6 +3171,10 @@
     },
     "pkeyutl-ml-dsa-65-verify-without-context": {
       "digest": "60cc90ab870c09aadace97f0fc6ca0c9b3bf79babd97ca969f05c303636c11fa",
+      "wild": []
+    },
+    "pkeyutl-ml-dsa-87-derive": {
+      "digest": "edb636c57ff50c723d13ff2f74b12dff64e2326d56ce100b08c391afa571e7ea",
       "wild": []
     },
     "pkeyutl-ml-dsa-87-sign": {
@@ -3231,6 +3239,10 @@
     },
     "pkeyutl-ml-kem-512-decap-hexdump": {
       "digest": "f1ce8c4c192965f55fc315329fb61e42ffee8c65549a07191a68ef9363c187df",
+      "wild": []
+    },
+    "pkeyutl-ml-kem-512-derive": {
+      "digest": "58999ce3fe41906ac09669337fd0b8114db072ab9dbdf4155550e5efe1d4fc43",
       "wild": []
     },
     "pkeyutl-ml-kem-512-encap": {
@@ -3371,6 +3383,10 @@
     },
     "pkeyutl-slh-dsa-sha2-128f-verify-without-context": {
       "digest": "a9631351d6de2e1f9f3447c6e06b104b5ca9bbbfbdd3541a7358227e8937740a",
+      "wild": []
+    },
+    "pkeyutl-slh-dsa-sha2-128s-derive": {
+      "digest": "dfc472d6dda1dfac0922a3fdce2ad00ae9e34f4e164acc8a54efd9565e7fe1e4",
       "wild": []
     },
     "pkeyutl-slh-dsa-sha2-128s-sign": {

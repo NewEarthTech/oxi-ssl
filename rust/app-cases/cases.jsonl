@@ -962,3 +962,7 @@
 {"name": "dash-version-with-value", "args": ["-v=1"]}
 {"name": "pkeyutl-ecdsa-sign-rawin-folder", "args": ["pkeyutl", "-sign", "-inkey", "keys/P-256.pem", "-rawin", "-in", "keys"]}
 {"name": "pkeyutl-ecdsa-verify-rawin-folder", "args": ["pkeyutl", "-verify", "-pubin", "-inkey", "keys/P-256.pub", "-rawin", "-in", "keys", "-sigfile", "keys/P-256.sig"]}
+{"name": "pkeyutl-ml-dsa-44-derive", "args": ["pkeyutl", "-derive", "-inkey", "keys/ML-DSA-44.pem", "-peerkey", "keys/ML-DSA-44.pub"]}
+{"name": "pkeyutl-ml-dsa-87-derive", "args": ["pkeyutl", "-derive", "-inkey", "keys/ML-DSA-87.pem", "-peerkey", "keys/ML-DSA-87.pub"]}
+{"name": "pkeyutl-ml-kem-512-derive", "args": ["pkeyutl", "-derive", "-inkey", "keys/ML-KEM-512.pem", "-peerkey", "keys/ML-KEM-512.pub"]}
+{"name": "pkeyutl-slh-dsa-sha2-128s-derive", "args": ["pkeyutl", "-derive", "-inkey", "keys/SLH-DSA-SHA2-128s.pem", "-peerkey", "keys/SLH-DSA-SHA2-128s.pub"]}
