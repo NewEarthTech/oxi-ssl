@@ -692,6 +692,37 @@ mod tests {
     }
 
     #[test]
+    fn the_secp_hybrids_put_the_ecdh_part_first_in_shares_and_secret() {
+        // RFC 10024: SecP256r1MLKEM768 and SecP384r1MLKEM1024 carry the point
+        // and then the ML-KEM part, and their shared secret is the ECDH
+        // secret and then the ML-KEM one.
+        let mut rng = TestRng::new(8);
+        for (group, point_len, ecdh_len) in [
+            (NamedGroup::SecP256r1MlKem768, 65, 32),
+            (NamedGroup::SecP384r1MlKem1024, 97, 48),
+        ] {
+            let (share, public) = KeyShare::generate(group, &mut rng).expect("generates");
+            let (reply, server_secret) = respond(group, &public, &mut rng).expect("responds");
+            let mut ecdh = alloc::vec![0; ecdh_len];
+            share
+                .ecdhe
+                .as_ref()
+                .expect("hybrid")
+                .agree(&reply[..point_len], &mut ecdh)
+                .expect("agrees");
+            let kem = share
+                .kem
+                .as_ref()
+                .expect("hybrid")
+                .decapsulate(&reply[point_len..])
+                .expect("decapsulates");
+            let secret = server_secret.as_bytes();
+            assert_eq!(&secret[..ecdh_len], &ecdh[..], "{group}");
+            assert_eq!(&secret[ecdh_len..], kem.as_bytes(), "{group}");
+        }
+    }
+
+    #[test]
     fn a_share_of_the_wrong_length_is_refused_both_ways() {
         let mut rng = TestRng::new(4);
         for &group in NamedGroup::ALL.iter().filter(|g| g.is_supported()) {

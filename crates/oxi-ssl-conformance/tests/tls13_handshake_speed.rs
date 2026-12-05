@@ -73,6 +73,7 @@ fn configs(scheme: SignatureScheme, group: NamedGroup) -> (Arc<ClientConfig>, Ar
     store.add(certificate.clone());
     let verifier = Arc::new(PathVerifier::for_servers(store));
     let client = ClientConfig::builder(verifier)
+        .server_name("localhost")
         .groups(&[group])
         .key_shares(&[group])
         .build()
@@ -144,7 +145,7 @@ fn handshake_speed() {
                     &verifier,
                     black_box(&certificate),
                     &[],
-                    None,
+                    Some("localhost"),
                     UnixTime(1_796_400_000),
                 )
                 .is_ok(),
