@@ -501,3 +501,22 @@ fn the_server_takes_only_groups_it_allows_in_the_clients_order() {
     let (mut client, mut server, _) = connect(pair, 26);
     assert_eq!(pump(&mut client, &mut server), Err(Error::NoCommonGroup));
 }
+
+#[test]
+fn the_server_takes_only_suites_it_allows() {
+    let pair = pair_with(
+        p256_key(61),
+        |c| {
+            c.protocol_versions(TLS12).tls12_cipher_suites(&[
+                Tls12CipherSuite::EcdheEcdsaAes256GcmSha384,
+                Tls12CipherSuite::EcdheEcdsaAes128GcmSha256,
+            ])
+        },
+        |s| s.tls12_cipher_suites(&[Tls12CipherSuite::EcdheEcdsaAes128GcmSha256]),
+    );
+    let (client, _, _) = handshake(pair);
+    assert_eq!(
+        client.tls12_cipher_suite(),
+        Some(Tls12CipherSuite::EcdheEcdsaAes128GcmSha256)
+    );
+}

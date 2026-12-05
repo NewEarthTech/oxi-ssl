@@ -1212,3 +1212,94 @@ fn a_client_hello_whose_point_formats_lack_uncompressed_is_refused() {
         Error::IllegalParameter
     );
 }
+
+#[test]
+fn a_client_certificate_tls_1_2_cannot_use_is_unsupported_certificate() {
+    // An ML-DSA client certificate, which no TLS 1.2 scheme signs with,
+    // in place of the client's empty Certificate.
+    let (_, trusts) = super::identity(p256_key(134), 4);
+    let pair = pair_with(
+        key_for(GCM),
+        |c| c.protocol_versions(TLS12),
+        |s| s.client_auth(crate::ClientAuth::Optional(trusts)),
+    );
+    let (mut client, mut server, _) = connect(pair, 135);
+    server.receive(&client.take_output(), NOW).expect("hello");
+    client
+        .receive(&server.take_output(), NOW)
+        .expect("server flight");
+    let ml_dsa = super::self_signed(&super::ml_dsa_key(9), 5);
+    let flight = rewrite_record(&client.take_output(), 0, |message| {
+        assert_eq!(message[..], [kind::CERTIFICATE, 0, 0, 3, 0, 0, 0]);
+        *message = crate::tls12::message::encode_certificate([ml_dsa.to_der()]).expect("encodes");
+    });
+    assert_eq!(
+        server.receive(&flight, NOW).expect_err("refused"),
+        Error::UnsupportedCertificate
+    );
+}
+
+/// Runs a TLS 1.2 handshake with client authentication to the client's
+/// second flight, lets `change` rewrite it, and returns the server's
+/// error.
+fn server_refuses_client_flight(
+    trusted: bool,
+    server_schemes: Option<&[crate::SignatureScheme]>,
+    change: impl FnOnce(&[u8]) -> Vec<u8>,
+) -> Error {
+    let (certified, trusts) = super::identity(p256_key(136), 6);
+    let trusts = if trusted {
+        trusts
+    } else {
+        super::identity(p256_key(137), 7).1
+    };
+    let schemes = server_schemes.map(<[_]>::to_vec);
+    let pair = pair_with(
+        key_for(GCM),
+        |c| c.protocol_versions(TLS12).client_certificate(certified),
+        move |s| {
+            let s = s.client_auth(crate::ClientAuth::Required(trusts));
+            match &schemes {
+                Some(schemes) => s.signature_schemes(schemes),
+                None => s,
+            }
+        },
+    );
+    let (mut client, mut server, _) = connect(pair, 138);
+    server.receive(&client.take_output(), NOW).expect("hello");
+    client
+        .receive(&server.take_output(), NOW)
+        .expect("server flight");
+    let flight = change(&client.take_output());
+    server.receive(&flight, NOW).expect_err("refused")
+}
+
+#[test]
+fn a_client_chain_the_server_does_not_trust_is_unknown_ca() {
+    assert_eq!(
+        server_refuses_client_flight(false, None, <[u8]>::to_vec),
+        Error::UnknownCa
+    );
+}
+
+#[test]
+fn a_client_certificate_verify_in_a_scheme_not_requested_or_broken_is_refused() {
+    use crate::SignatureScheme as S;
+    // The request names ECDSA with SHA-256 alone; ECDSA with SHA-384 fits
+    // the client's P-256 key in TLS 1.2 but was not asked for.
+    let requested = [S::EcdsaSecp256r1Sha256, S::Ed25519];
+    let error = server_refuses_client_flight(true, Some(&requested), |flight| {
+        rewrite_record(flight, 2, |message| {
+            assert_eq!(message[0], kind::CERTIFICATE_VERIFY);
+            message[4..6].copy_from_slice(&0x0503u16.to_be_bytes());
+        })
+    });
+    assert_eq!(error, Error::UnofferedSignatureScheme);
+    let error = server_refuses_client_flight(true, None, |flight| {
+        rewrite_record(flight, 2, |message| {
+            let last = message.len() - 1;
+            message[last] ^= 1;
+        })
+    });
+    assert_eq!(error, Error::BadSignature);
+}
