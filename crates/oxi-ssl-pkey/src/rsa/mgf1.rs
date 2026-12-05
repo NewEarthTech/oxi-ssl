@@ -1,8 +1,9 @@
 //! MGF1 (RFC 8017 B.2.1), the mask generation function of PSS and OAEP.
 
 use oxi_ssl_hash::{
-    Algorithm, Digest, Sha1, Sha3_224, Sha3_256, Sha3_384, Sha3_512, Sha224, Sha256, Sha384,
-    Sha512, Sha512_224, Sha512_256,
+    Algorithm, Blake2b512, Blake2s256, Digest, Keccak224, Keccak256, Keccak384, Keccak512, Md5,
+    Md5Sha1, Ripemd160, Sha1, Sha3_224, Sha3_256, Sha3_384, Sha3_512, Sha224, Sha256, Sha256_192,
+    Sha384, Sha512, Sha512_224, Sha512_256,
 };
 use zeroize::Zeroizing;
 
@@ -33,6 +34,16 @@ pub(super) fn mgf1_xor(algorithm: Algorithm, seed: &[u8], out: &mut [u8]) -> Res
         Algorithm::Sha3_256 => xor_mask::<Sha3_256>(seed, out),
         Algorithm::Sha3_384 => xor_mask::<Sha3_384>(seed, out),
         Algorithm::Sha3_512 => xor_mask::<Sha3_512>(seed, out),
+        Algorithm::Sha256_192 => xor_mask::<Sha256_192>(seed, out),
+        Algorithm::Md5 => xor_mask::<Md5>(seed, out),
+        Algorithm::Md5Sha1 => xor_mask::<Md5Sha1>(seed, out),
+        Algorithm::Ripemd160 => xor_mask::<Ripemd160>(seed, out),
+        Algorithm::Blake2b512 => xor_mask::<Blake2b512>(seed, out),
+        Algorithm::Blake2s256 => xor_mask::<Blake2s256>(seed, out),
+        Algorithm::Keccak224 => xor_mask::<Keccak224>(seed, out),
+        Algorithm::Keccak256 => xor_mask::<Keccak256>(seed, out),
+        Algorithm::Keccak384 => xor_mask::<Keccak384>(seed, out),
+        Algorithm::Keccak512 => xor_mask::<Keccak512>(seed, out),
         _ => return Err(Error::UnsupportedDigest(algorithm)),
     }
     Ok(())
