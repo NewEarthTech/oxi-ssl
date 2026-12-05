@@ -72,10 +72,11 @@ cd "$work"
 
 log() { printf '%s\t%s\n' "$1" "$2" >> "$work/manifest.tsv"; }
 
-# made FILE NOTE ARGS...: run openssl ARGS, which write FILE themselves.
+# made FILE NOTE ARGS...: run openssl ARGS, which write FILE themselves. The
+# oracle reads no stdin, so a passphrase prompt fails instead of hanging.
 made() {
   local f=$1 note=$2; shift 2
-  "$oracle" "$@"
+  "$oracle" "$@" </dev/null
   log "$f" "openssl $*$note"
 }
 
