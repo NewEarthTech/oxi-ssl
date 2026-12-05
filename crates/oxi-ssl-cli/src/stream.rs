@@ -235,6 +235,29 @@ mod tests {
         assert_eq!(line(&mut held, 1023), None);
     }
 
+    /// A reader that hands out its bytes, then fails, as a stream with
+    /// nothing more to read yet blocks.
+    struct ThenFail<'a>(&'a [u8]);
+
+    impl Read for ThenFail<'_> {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            if self.0.is_empty() {
+                return Err(std::io::Error::other("read past the line"));
+            }
+            let n = buf.len().min(self.0.len());
+            buf[..n].copy_from_slice(&self.0[..n]);
+            self.0 = &self.0[n..];
+            Ok(n)
+        }
+    }
+
+    #[test]
+    fn a_line_at_the_limit_ends_without_another_read() {
+        let mut held = Held::new(ThenFail(b"abcde"));
+        let line = held.read_line(5).ok().flatten().map(|line| line.to_vec());
+        assert_eq!(line, Some(b"abcde".to_vec()));
+    }
+
     #[test]
     fn any_end_byte_ends_a_line() {
         let mut held = Held::new(Trickle(b"sec\x03more\nrest"));

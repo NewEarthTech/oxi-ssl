@@ -18,7 +18,7 @@
 //! is an argument, which `main` wipes when the command ends.
 
 use std::fs::File;
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 
 use zeroize::Zeroizing;
 
@@ -36,9 +36,13 @@ const LINE_MAX: usize = 1023;
 /// The longest answer to a prompt; a longer one is refused.
 const PROMPT_MAX: usize = 1024;
 
-/// The byte Ctrl-C types on a terminal whose signals are off, which
-/// cancels a prompt.
-const CANCEL: u8 = 0x03;
+/// The bytes Ctrl-C and Ctrl-Z type on a terminal whose signals are off,
+/// which cancel a prompt.
+const CANCEL: &[u8] = b"\x03\x1a";
+
+/// The most bytes the oracle reads at a time when it reads on after an
+/// answer that shows no newline: what C's `fgets` reads into 4 bytes.
+const READ_ON: usize = 3;
 
 const READ_FAILED: &str = "Error reading password from BIO";
 
@@ -270,18 +274,27 @@ fn inaccessible(number: &[u8]) -> Vec<u8> {
 }
 
 /// Descriptor `fd`, not 0, to read passphrases from. It is opened anew
-/// through `/dev/fd`, since std has no safe way to read a raw descriptor:
-/// on Linux that opens a regular file at its start, so the new file is
-/// moved to where the descriptor stands, the `pos` in `/proc/self/fdinfo`.
-/// A socket does not open there, and a descriptor that does not open gives
-/// no line, as one the oracle cannot read. `number` is the descriptor as
-/// typed, which only the refusal outside Unix quotes.
+/// through `/dev/fd`, since std has no safe way to read a raw descriptor.
+/// On Linux that opens the file or pipe behind it for reading whatever the
+/// descriptor's own mode, so a descriptor open for writing only is refused
+/// first, as the oracle cannot read it, and a regular file opens at its
+/// start, so the new file is moved to where the descriptor stands. Both
+/// come from `/proc/self/fdinfo`. A socket does not open there, and a
+/// descriptor that does not open gives no line, as one the oracle cannot
+/// read. `number` is the descriptor as typed, which only the refusal
+/// outside Unix quotes.
 #[cfg(unix)]
 fn open_descriptor(fd: i32, _: &[u8]) -> Result<Opened, Vec<Vec<u8>>> {
-    let failed = |_| vec![READ_FAILED.as_bytes().to_vec()];
-    let file = File::open(format!("/dev/fd/{fd}")).map_err(failed)?;
+    let failed = || vec![READ_FAILED.as_bytes().to_vec()];
     #[cfg(target_os = "linux")]
-    let file = at_descriptor_position(file, fd).map_err(failed)?;
+    let info = DescriptorInfo::of(fd);
+    #[cfg(target_os = "linux")]
+    if info.write_only {
+        return Err(failed());
+    }
+    let file = File::open(format!("/dev/fd/{fd}")).map_err(|_| failed())?;
+    #[cfg(target_os = "linux")]
+    let file = info.position(file).map_err(|_| failed())?;
     Ok(Opened::File(Held::new(file), Some(fd)))
 }
 
@@ -291,22 +304,47 @@ fn open_descriptor(_: i32, number: &[u8]) -> Result<Opened, Vec<Vec<u8>>> {
     Err(vec![inaccessible(number)])
 }
 
-/// `file`, opened anew from descriptor `fd`, moved to where the descriptor
-/// stands: the `pos:` line of `/proc/self/fdinfo/FD`, or its start when
-/// that cannot be read.
+/// What `/proc/self/fdinfo/FD` says of a descriptor: its offset, the
+/// `pos:` line, and whether its access mode, the low two bits of the octal
+/// `flags:` line, is write-only. A line that cannot be read counts as 0.
 #[cfg(target_os = "linux")]
-fn at_descriptor_position(mut file: File, fd: i32) -> std::io::Result<File> {
-    use std::io::{Seek, SeekFrom};
-    let info = std::fs::read_to_string(format!("/proc/self/fdinfo/{fd}")).unwrap_or_default();
-    let pos = info
-        .lines()
-        .find_map(|line| line.strip_prefix("pos:"))
-        .and_then(|pos| pos.trim().parse().ok())
-        .unwrap_or(0);
-    if pos > 0 {
-        file.seek(SeekFrom::Start(pos))?;
+struct DescriptorInfo {
+    pos: u64,
+    write_only: bool,
+}
+
+#[cfg(target_os = "linux")]
+impl DescriptorInfo {
+    /// The access mode `O_WRONLY`.
+    const WRITE_ONLY: u32 = 1;
+    /// The bits of the access mode, `O_ACCMODE`.
+    const ACCESS_MODE: u32 = 3;
+
+    fn of(fd: i32) -> Self {
+        let info = std::fs::read_to_string(format!("/proc/self/fdinfo/{fd}")).unwrap_or_default();
+        let field = |name: &str| {
+            info.lines()
+                .find_map(|line| line.strip_prefix(name))
+                .map(str::trim)
+        };
+        let flags = field("flags:")
+            .and_then(|flags| u32::from_str_radix(flags, 8).ok())
+            .unwrap_or(0);
+        Self {
+            pos: field("pos:").and_then(|pos| pos.parse().ok()).unwrap_or(0),
+            write_only: flags & Self::ACCESS_MODE == Self::WRITE_ONLY,
+        }
     }
-    Ok(file)
+
+    /// `file`, opened anew from the descriptor, moved to where the
+    /// descriptor stands.
+    fn position(&self, mut file: File) -> std::io::Result<File> {
+        use std::io::{Seek, SeekFrom};
+        if self.pos > 0 {
+            file.seek(SeekFrom::Start(self.pos))?;
+        }
+        Ok(file)
+    }
 }
 
 /// A line as the passphrase C reads from it: up to its first newline or
@@ -375,15 +413,16 @@ enum Answer {
 }
 
 /// Writes `prompt` to stderr, reads the answer from stdin, and ends the
-/// prompt's line. On a terminal, echo is off while the answer is typed:
-/// the terminal's settings are saved with `stty -g` and put back after,
-/// however the prompt ends, and Ctrl-C cancels it. When `stty` cannot turn
-/// echo off, nothing is read, and the user is told to use `option`.
+/// prompt's line. On a terminal, echo is off before the prompt shows and
+/// while the answer is typed: the terminal's settings are saved with
+/// `stty -g` and put back after, however the prompt ends, the process
+/// killed included, and Ctrl-C or Ctrl-Z cancels it. When `stty` cannot
+/// turn echo off, nothing is read, and the user is told to use `option`.
 fn ask(prompt: &[u8], max: usize, option: &str, io: &mut Io<'_>) -> Option<Passphrase> {
-    let _ = io.stderr.write_all(prompt);
-    let _ = io.stderr.flush();
     let terminal = io.stdin.is_terminal();
     let quiet = if terminal { Quiet::new() } else { None };
+    let _ = io.stderr.write_all(prompt);
+    let _ = io.stderr.flush();
     let answer = if terminal && quiet.is_none() {
         None
     } else {
@@ -411,26 +450,29 @@ fn ask(prompt: &[u8], max: usize, option: &str, io: &mut Io<'_>) -> Option<Passp
 
 /// Reads one answer as the oracle reads it: a line of at most `max` bytes
 /// before its newline. A NUL ends the answer early, and the oracle, which
-/// then sees no newline in the line, reads on through the next newline and
-/// drops what it read there; so does a line too long, which is refused.
-/// Stdin that ends before that newline refuses the answer. On a
-/// `terminal`, Ctrl-C ends the read too, and cancels the prompt.
+/// then sees no newline in the line, reads on and drops what it reads, a
+/// few bytes at a time, until a piece holds a newline with no NUL before
+/// it; so does a line too long, which is refused. Stdin that ends first
+/// refuses the answer. On a `terminal`, Ctrl-C and Ctrl-Z end the read
+/// too, and cancel the prompt.
 fn read_answer(stdin: &mut crate::Stdin<'_>, max: usize, terminal: bool) -> Answer {
-    let ends: &[u8] = if terminal { b"\n\x03" } else { b"\n" };
-    let mut read = || match stdin.read_until(max + 1, ends) {
-        Ok(Some(line)) if terminal && line.last() == Some(&CANCEL) => Err(Answer::Cancelled),
+    let ends: &[u8] = if terminal { b"\n\x03\x1a" } else { b"\n" };
+    let mut read = |limit| match stdin.read_until(limit, ends) {
+        Ok(Some(line)) if terminal && line.last().is_some_and(|end| CANCEL.contains(end)) => {
+            Err(Answer::Cancelled)
+        }
         Ok(Some(line)) => Ok(line),
         Ok(None) | Err(_) => Err(Answer::Refused),
     };
-    let line = match read() {
+    let line = match read(max + 1) {
         Ok(line) => line,
         Err(answer) => return answer,
     };
     let answer = c_string(&line);
     if line.get(answer.len()) != Some(&b'\n') {
         loop {
-            match read() {
-                Ok(more) if more.last() == Some(&b'\n') => break,
+            match read(READ_ON) {
+                Ok(piece) if piece.last() == Some(&b'\n') && !piece.contains(&0) => break,
                 Ok(_) => {}
                 Err(answer) => return answer,
             }
@@ -442,30 +484,68 @@ fn read_answer(stdin: &mut crate::Stdin<'_>, max: usize, terminal: bool) -> Answ
     Answer::Given(answer)
 }
 
-/// A terminal with echo and signals off for a prompt, Ctrl-C ending a line
-/// as a byte, and its settings from before, which are put back when this
-/// drops.
+/// A terminal with echo and signals off for a prompt, Ctrl-C and Ctrl-Z
+/// ending a line as bytes, and its settings from before, which are put
+/// back when this drops or the process dies.
+///
+/// std cannot catch a signal, so a guard does the putting back: `sh`,
+/// started before the terminal changes, holding the saved settings and
+/// reading a pipe whose only writer is this process. When this drops, or
+/// the process dies of any signal, SIGKILL included, the pipe closes and
+/// the guard runs `stty` with the saved settings on the terminal, its
+/// stdout, then exits. It ignores the signals a terminal or `kill` sends a
+/// process group, so it outlives the process it guards, and SIGTTOU, so
+/// it can set a terminal it no longer has in the foreground.
 struct Quiet {
     saved: String,
+    guard: Child,
 }
 
+/// The guard's script; `$1` is the saved settings.
+const GUARD: &str = r#"trap '' HUP INT QUIT TERM TSTP TTOU; read -r x; exec stty "$1" <&1"#;
+
 impl Quiet {
-    /// Saves the settings of the terminal on stdin and makes it quiet, or
-    /// `None` when `stty` is missing or fails.
+    /// Saves the settings of the terminal on stdin, starts the guard, and
+    /// makes the terminal quiet; `None` when `stty` or `sh` is missing or
+    /// fails.
     fn new() -> Option<Self> {
-        let saved = stty(&["-g"])?;
-        let quiet = Self {
-            saved: saved.trim().to_string(),
-        };
-        stty(&["-echo", "-isig", "eol", "^C"])?;
+        let saved = stty(&["-g"])?.trim().to_string();
+        let guard = Command::new("sh")
+            .args(["-c", GUARD, "sh", &saved])
+            .stdin(Stdio::piped())
+            .stdout(terminal()?)
+            .stderr(Stdio::null())
+            .spawn()
+            .ok()?;
+        let quiet = Self { saved, guard };
+        stty(&["-echo", "-isig", "eol", "^C", "eol2", "^Z"])?;
         Some(quiet)
     }
 }
 
 impl Drop for Quiet {
+    /// Closes the guard's pipe and waits for it to put the settings back,
+    /// and puts them back itself if the guard did not.
     fn drop(&mut self) {
-        let _ = stty(&[&self.saved]);
+        drop(self.guard.stdin.take());
+        if !self.guard.wait().is_ok_and(|status| status.success()) {
+            let _ = stty(&[&self.saved]);
+        }
     }
+}
+
+/// The terminal on stdin, for the guard to set.
+#[cfg(unix)]
+fn terminal() -> Option<Stdio> {
+    use std::os::fd::AsFd;
+    let terminal = std::io::stdin().as_fd().try_clone_to_owned().ok()?;
+    Some(Stdio::from(terminal))
+}
+
+/// Outside Unix there is no `sh` to guard the terminal.
+#[cfg(not(unix))]
+fn terminal() -> Option<Stdio> {
+    None
 }
 
 /// Runs `stty` with `args` on the terminal it inherits as stdin; its
