@@ -359,6 +359,35 @@ mod tests {
     }
 
     #[test]
+    fn each_certificate_entry_is_checked_for_duplicates_on_its_own() {
+        // Entries holding the same extension type each, and one entry
+        // holding it twice. status_request (5) may sit in a Certificate.
+        let entry = |extensions: &[u8]| {
+            let mut entry = alloc::vec![0, 0, 1, 0x30];
+            entry.extend(u16::try_from(extensions.len()).expect("fits").to_be_bytes());
+            entry.extend_from_slice(extensions);
+            entry
+        };
+        let certificate = |entries: &[Vec<u8>]| {
+            let list = entries.concat();
+            let mut body = alloc::vec![0];
+            body.extend(&u32::try_from(list.len()).expect("fits").to_be_bytes()[1..]);
+            body.extend(list);
+            body
+        };
+        let once = entry(&[0, 5, 0, 0]);
+        let twice = entry(&[0, 5, 0, 0, 0, 5, 0, 0]);
+        let three = certificate(&[once.clone(), once.clone(), once]);
+        let decoded =
+            CertificateMessage::decode(&three).expect("each entry carries status_request once");
+        assert_eq!(decoded.entries.len(), 3);
+        assert_eq!(
+            CertificateMessage::decode(&certificate(&[entry(&[]), twice])).err(),
+            Some(Error::DuplicateExtension)
+        );
+    }
+
+    #[test]
     fn key_update_accepts_0_and_1_only() {
         let message = encode_key_update(KeyUpdateRequest::Requested).expect("encodes");
         assert_eq!(message, [24, 0, 0, 1, 1]);
