@@ -1,5 +1,6 @@
 //! The three ML-DSA parameter sets (FIPS 204 section 4, Tables 1 and 2).
 
+use super::encoding::Width;
 use super::poly::Q;
 use super::rounding::Gamma2;
 
@@ -29,7 +30,7 @@ pub(super) struct Spec {
     /// η, the bound on the coefficients of s1 and s2.
     pub(super) eta: i32,
     /// bitlen(2η), the width of an s1 or s2 coefficient in a private key.
-    pub(super) eta_bits: u32,
+    pub(super) eta_bits: Width,
     /// τ, the number of ±1 coefficients of the challenge c.
     pub(super) tau: usize,
     /// λ/4, the length in bytes of the commitment hash c̃.
@@ -37,8 +38,11 @@ pub(super) struct Spec {
     /// γ1, the bound on the coefficients of the mask y.
     pub(super) gamma1: i32,
     /// 1 + bitlen(γ1 − 1), the width of a z coefficient in a signature.
-    pub(super) z_bits: u32,
+    pub(super) z_bits: Width,
     pub(super) gamma2: Gamma2,
+    /// bitlen((q − 1)/(2γ2) − 1), the width of a w1 coefficient in
+    /// w1Encode (Algorithm 28).
+    pub(super) w1_bits: Width,
     /// β = τ·η.
     pub(super) beta: i32,
     /// ω, the most hint bits a signature may set.
@@ -46,24 +50,28 @@ pub(super) struct Spec {
 }
 
 /// The width of a t1 coefficient: bitlen(q − 1) − d.
-pub(super) const T1_BITS: u32 = 10;
+pub(super) const T1_BITS: Width = Width::Bits10;
 /// d, the number of low bits Power2Round drops from t.
 pub(super) const D: u32 = 13;
+/// The width of a t0 coefficient in a private key: d.
+pub(super) const T0_BITS: Width = Width::Bits13;
+
+const _: () = assert!(T0_BITS.bits() == D && T1_BITS.bits() + D == 23);
 
 impl Spec {
     /// pkEncode's output length: 32 + 32·k·(bitlen(q − 1) − d).
     pub(super) const fn public_key_len(self) -> usize {
-        32 + 32 * self.k * T1_BITS as usize
+        32 + self.k * T1_BITS.packed_len()
     }
 
     /// skEncode's output length: 32 + 32 + 64 + 32·((k + ℓ)·bitlen(2η) + d·k).
     pub(super) const fn private_key_len(self) -> usize {
-        128 + 32 * ((self.k + self.l) * self.eta_bits as usize + D as usize * self.k)
+        128 + (self.k + self.l) * self.eta_bits.packed_len() + self.k * T0_BITS.packed_len()
     }
 
     /// sigEncode's output length: λ/4 + 32·ℓ·(1 + bitlen(γ1 − 1)) + ω + k.
     pub(super) const fn signature_len(self) -> usize {
-        self.ctilde_len + 32 * self.l * self.z_bits as usize + self.omega + self.k
+        self.ctilde_len + self.l * self.z_bits.packed_len() + self.omega + self.k
     }
 }
 
@@ -84,12 +92,13 @@ impl ParameterSet {
                 k: 4,
                 l: 4,
                 eta: 2,
-                eta_bits: 3,
+                eta_bits: Width::Bits3,
                 tau: 39,
                 ctilde_len: 32,
                 gamma1: 1 << 17,
-                z_bits: 18,
+                z_bits: Width::Bits18,
                 gamma2: Gamma2::new((Q - 1) / 88),
+                w1_bits: Width::Bits6,
                 beta: 78,
                 omega: 80,
             },
@@ -99,12 +108,13 @@ impl ParameterSet {
                 k: 6,
                 l: 5,
                 eta: 4,
-                eta_bits: 4,
+                eta_bits: Width::Bits4,
                 tau: 49,
                 ctilde_len: 48,
                 gamma1: 1 << 19,
-                z_bits: 20,
+                z_bits: Width::Bits20,
                 gamma2: Gamma2::new((Q - 1) / 32),
+                w1_bits: Width::Bits4,
                 beta: 196,
                 omega: 55,
             },
@@ -114,12 +124,13 @@ impl ParameterSet {
                 k: 8,
                 l: 7,
                 eta: 2,
-                eta_bits: 3,
+                eta_bits: Width::Bits3,
                 tau: 60,
                 ctilde_len: 64,
                 gamma1: 1 << 19,
-                z_bits: 20,
+                z_bits: Width::Bits20,
                 gamma2: Gamma2::new((Q - 1) / 32),
+                w1_bits: Width::Bits4,
                 beta: 120,
                 omega: 75,
             },
@@ -196,7 +207,7 @@ impl<const K: usize, const L: usize> Shape<K, L> {
 mod tests {
     use alloc::vec::Vec;
 
-    use super::{ParameterSet, Shape};
+    use super::{ParameterSet, Q, Shape};
 
     #[test]
     fn lengths_match_fips_204_table_2() {
@@ -214,6 +225,22 @@ mod tests {
             lengths,
             [(2560, 1312, 2420), (4032, 1952, 3309), (4896, 2592, 4627)]
         );
+    }
+
+    /// bitlen(x), the number of bits of x (FIPS 204 section 2.3).
+    fn bitlen(x: i32) -> u32 {
+        i32::BITS - x.leading_zeros()
+    }
+
+    #[test]
+    fn widths_follow_their_definitions_in_fips_204() {
+        for set in ParameterSet::ALL {
+            let spec = set.spec();
+            let high_parts = (Q - 1) / (2 * spec.gamma2.value());
+            assert_eq!(spec.eta_bits.bits(), bitlen(2 * spec.eta), "{set:?}");
+            assert_eq!(spec.z_bits.bits(), 1 + bitlen(spec.gamma1 - 1), "{set:?}");
+            assert_eq!(spec.w1_bits.bits(), bitlen(high_parts - 1), "{set:?}");
+        }
     }
 
     #[test]

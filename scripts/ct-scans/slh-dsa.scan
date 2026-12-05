@@ -1,0 +1,17 @@
+# SLH-DSA key generation, key loading and signing on all twelve parameter
+# sets: set_root computes PK.root from SK.seed (from_seeds, generate and
+# from_bytes all call it), and sign_pieces signs with SK.seed and SK.prf for
+# every signing function. Both run under the stack wipe. No parameter is
+# named: the key lives behind a heap pointer, which the scan counts as
+# secret wherever it is read.
+#
+# The scope is the SHA-256 compression function, which takes the secret
+# blocks of PRF and F in every SHA2 set, so that it stays free of branches
+# and indexes on its message words. The SLH-DSA code itself is left out of
+# scope: it branches on parameter-set fields and indexes by tree and chain
+# positions, all public, which the scan cannot tell from secrets once it
+# loads them through the key's pointer.
+package oxi-ssl-pkey
+scope oxi-ssl-hash/src/sha256.rs
+root 7slh_dsaNtB5_10SigningKey11sign_pieces
+root 7slh_dsaNtB5_10SigningKey8set_root

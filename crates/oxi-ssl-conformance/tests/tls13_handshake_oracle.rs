@@ -13,7 +13,9 @@
 //!
 //! Last, oxi-ssl's server sends `s_client` a broken Finished and a broken
 //! CertificateVerify, and the test records the alert each oracle answers
-//! with.
+//! with. The `sessions` module adds resumption, 0-RTT data,
+//! post-handshake authentication, certificate choice by server name, and
+//! `record_size_limit`.
 //!
 //! One oracle process runs at a time, on a loopback port, and is stopped
 //! by its PID when its session ends. Each test skips, saying so, when no
@@ -21,6 +23,8 @@
 
 #![forbid(unsafe_code)]
 
+#[path = "tls13_handshake_oracle/sessions.rs"]
+mod sessions;
 #[path = "tls13_handshake_oracle/support.rs"]
 mod support;
 
@@ -773,7 +777,8 @@ fn cookie_echo(oracle: &Oracle, identity: Vec<String>) -> usize {
         .build()
         .expect("config");
     let mut client =
-        Connection::client(Arc::new(config), Box::new(oxi_ssl::rand::SystemRng)).expect("client");
+        Connection::client(Arc::new(config), Box::new(oxi_ssl::rand::SystemRng), now())
+            .expect("client");
     tcp.write_all(&client.take_output()).expect("ClientHello");
     let mut received = Vec::new();
     let mut buffer = vec![0u8; 1 << 16];
@@ -1077,7 +1082,8 @@ fn record_probe(oracle: &Oracle, probe: Probe) -> Option<(AlertDescription, bool
         .build()
         .expect("config");
     let mut client =
-        Connection::client(Arc::new(config), Box::new(oxi_ssl::rand::SystemRng)).expect("client");
+        Connection::client(Arc::new(config), Box::new(oxi_ssl::rand::SystemRng), now())
+            .expect("client");
     let mut buffer = vec![0u8; 1 << 16];
     let hello = client.take_output();
     let injected = if let Probe::OversizedPlaintextApplicationData = probe {
@@ -1349,7 +1355,7 @@ fn s_server_and_oxi_ssl_answer_client_hello_variants() {
                 .build()
                 .expect("config");
             let mut client =
-                Connection::client(Arc::new(config), Box::new(oxi_ssl::rand::SystemRng))
+                Connection::client(Arc::new(config), Box::new(oxi_ssl::rand::SystemRng), now())
                     .expect("client");
             let hello = plaintext_messages(&client.take_output()).remove(0);
             let message = rewritten_hello(&hello, variant.legacy_version, variant.change);

@@ -68,7 +68,7 @@ fn a_server_certificate_verify_in_a_scheme_the_client_did_not_offer_is_refused()
         .expect("server config"),
     );
     let resigned = |scheme: SignatureScheme| {
-        let mut client = Connection::client(Arc::clone(&client), Box::new(TestRng::new(300)))
+        let mut client = Connection::client(Arc::clone(&client), Box::new(TestRng::new(300)), NOW)
             .expect("client starts");
         let mut server = Connection::server(Arc::clone(&server), Box::new(TestRng::new(301)));
         let hello = client.take_output();
@@ -122,7 +122,7 @@ fn a_client_certificate_verify_in_a_scheme_the_server_did_not_offer_is_refused()
             .expect("server config"),
     );
     let resigned = |scheme: SignatureScheme| {
-        let mut client = Connection::client(Arc::clone(&client), Box::new(TestRng::new(310)))
+        let mut client = Connection::client(Arc::clone(&client), Box::new(TestRng::new(310)), NOW)
             .expect("client starts");
         let mut server = Connection::server(Arc::clone(&server), Box::new(TestRng::new(311)));
         let hello = client.take_output();
