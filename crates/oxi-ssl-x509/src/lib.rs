@@ -36,7 +36,12 @@
 //! - [`Name::print`] prints a name under any set of `-nameopt` flags
 //!   ([`NameFlags`], [`NameOptions`]) as the commands do ([`NameContext`]).
 //!
-//! Certificate requests and CRLs come later.
+//! - [`CertificateRequest`] and [`CertificateRequestBuilder`] read, check,
+//!   build and sign PKCS #10 requests, and [`CertificateBuilder::from_request`]
+//!   issues a certificate from one.
+//! - [`CertificateRevocationList`] and [`CrlBuilder`] read, check, build
+//!   and sign CRLs, and [`verify`] checks revocation with them when
+//!   [`VerifyOptions::crl_check`] asks.
 //!
 //! Part of the oxi-ssl workspace. Core crates are `no_std` + `alloc`;
 //! the default `std` feature enables std-only conveniences.
@@ -50,6 +55,7 @@ extern crate alloc;
 mod algorithm;
 mod any;
 mod certificate;
+mod crl;
 mod error;
 mod extension;
 mod general_name;
@@ -66,6 +72,12 @@ pub use algorithm::{
 };
 pub use any::Any;
 pub use certificate::{Certificate, PEM_LABEL, SerialNumber, Version};
+pub use crl::{
+    CRL_PEM_LABEL, CertificateIssuer, CertificateRevocationList, CrlBuilder, CrlDistributionPoints,
+    CrlNumber, CrlReason, CrlScope, CrlVersion, DeltaCrlIndicator, DistributionPoint,
+    DistributionPointName, FreshestCrl, InvalidityDate, IssuingDistributionPoint, ReasonFlags,
+    RevokedCertificate,
+};
 pub use error::Error;
 pub use extension::{Extension, ExtensionValue, Extensions};
 pub use general_name::GeneralName;
@@ -79,10 +91,10 @@ pub use request::{
 pub use sign::{CertificateBuilder, CopyExtensions};
 pub use time::{Time, Validity};
 pub use verify::{
-    ChainCertificate, Continuation, DEFAULT_MAX_DEPTH, IpAddress, NoRevocation, Origin, PolicySets,
-    Purpose, ReferenceIdentity, Revocation, TrustStore, ValidPolicy, VerifiedPath, VerifyError,
-    VerifyErrorKind, VerifyEvent, VerifyOptions, VerifyReport, date_time_from_unix, subject_hash,
-    verify, verify_report, verify_report_with, verify_with,
+    ChainCertificate, Continuation, CrlCheck, DEFAULT_MAX_DEPTH, IpAddress, NoRevocation, Origin,
+    PolicySets, Purpose, ReferenceIdentity, Revocation, TrustStore, ValidPolicy, VerifiedPath,
+    VerifyError, VerifyErrorKind, VerifyEvent, VerifyOptions, VerifyReport, date_time_from_unix,
+    subject_hash, verify, verify_report, verify_report_with, verify_with,
 };
 pub use views::{
     AccessDescription, AuthorityInfoAccess, AuthorityKeyIdentifier, BasicConstraints,

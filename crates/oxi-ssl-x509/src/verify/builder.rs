@@ -58,6 +58,10 @@ pub(crate) struct CompletePath<'p, 'a> {
     /// and the anchor last.
     pub(crate) path: &'p [usize],
     pub(crate) ledger: &'p mut Ledger,
+    /// The trust store, whose CRLs revocation checking reads.
+    pub(crate) store: &'a TrustStore,
+    /// The intermediates given, where a CRL issuer's path may run.
+    pub(crate) intermediates: &'a [Certificate],
 }
 
 /// A branch of the search that stopped short of a trust anchor: why, and
@@ -73,6 +77,12 @@ pub(crate) struct Ledger {
     pub(crate) budget: Budget,
     links: BTreeMap<(usize, usize), Result<(), Error>>,
     costs: BTreeMap<usize, u64>,
+    /// Each CRL signature verdict, by the CRL's place in the store and the
+    /// issuer's SubjectPublicKeyInfo.
+    crl_links: BTreeMap<(usize, Vec<u8>), Result<(), Error>>,
+    /// Whether a CRL issuer off the path validates to the trust anchor, by
+    /// the issuer's and the anchor's DER.
+    crl_paths: BTreeMap<(Vec<u8>, Vec<u8>), bool>,
 }
 
 impl Ledger {
@@ -81,6 +91,8 @@ impl Ledger {
             budget: Budget::new(),
             links: BTreeMap::new(),
             costs: BTreeMap::new(),
+            crl_links: BTreeMap::new(),
+            crl_paths: BTreeMap::new(),
         }
     }
 
@@ -145,6 +157,62 @@ impl Ledger {
         Ok(self.check(child, issuer))
     }
 
+    /// The CRL at `index` of the store checked with `issuer`'s key, once
+    /// per key and paid from the budget.
+    pub(crate) fn crl_signature(
+        &mut self,
+        index: usize,
+        crl: &crate::CertificateRevocationList,
+        issuer: &Facts<'_>,
+    ) -> Result<Result<(), Error>, ()> {
+        let spki = issuer.certificate.subject_public_key_info();
+        let key = (index, spki.to_vec());
+        if let Some(&verdict) = self.crl_links.get(&key) {
+            return Ok(verdict);
+        }
+        let mut cost = signature_cost(spki);
+        if !issuer.key_decoded() {
+            cost = cost.saturating_add(decode_cost(spki));
+        }
+        self.budget.spend(cost).map_err(|_| ())?;
+        let verdict = issuer
+            .public_key()
+            .and_then(|public_key| crl.verify_signature(public_key));
+        self.crl_links.insert(key, verdict);
+        Ok(verdict)
+    }
+
+    /// Whether the CRL issuer `issuer`, off the path, has a path of its own
+    /// to `anchor` ([`crate::verify::crl_issuer_path`]); once per issuer and
+    /// anchor, and paid from this budget.
+    pub(crate) fn crl_path(
+        &mut self,
+        issuer: &Certificate,
+        anchor: Option<&Certificate>,
+        sources: &crate::verify::revocation::Sources<'_, '_>,
+        options: &VerifyOptions,
+    ) -> Result<bool, ()> {
+        let Some(anchor) = anchor else {
+            return Ok(false);
+        };
+        let key = (issuer.to_der().to_vec(), anchor.to_der().to_vec());
+        if let Some(&verdict) = self.crl_paths.get(&key) {
+            return Ok(verdict);
+        }
+        let left = self.budget.left();
+        let (reached, spent) = crate::verify::crl_issuer_path(
+            issuer,
+            sources.intermediates,
+            sources.store,
+            options,
+            left,
+        );
+        self.budget.spend(spent).map_err(|_| ())?;
+        let verdict = reached.is_some_and(|reached| reached == anchor.to_der());
+        self.crl_paths.insert(key, verdict);
+        Ok(verdict)
+    }
+
     /// Whether node `child`'s signature verifies with the key of class
     /// `issuer_class`, checked only when the ranking share pays for it;
     /// unchecked counts as not verifying.
@@ -207,6 +275,7 @@ pub(crate) struct Builder<'a> {
     /// The store's certificates by canonical subject, as store indices.
     store_subjects: BTreeMap<&'a [u8], Vec<usize>>,
     store: &'a TrustStore,
+    intermediates: &'a [Certificate],
     store_nodes: Vec<Option<usize>>,
     options: &'a VerifyOptions,
     trust_usage: Option<ObjectIdentifier>,
@@ -240,6 +309,7 @@ impl<'a> Builder<'a> {
             pool: BTreeMap::new(),
             store_subjects,
             store,
+            intermediates,
             store_nodes: vec![None; store.len()],
             options,
             trust_usage: Purpose::trust_usage(options.purpose),
@@ -381,7 +451,7 @@ impl<'a> Builder<'a> {
             ranked.push((
                 !facts.trusted,
                 !verifies,
-                !facts.valid_at(time),
+                !facts.valid_at(time, self.options.no_check_time),
                 core::cmp::Reverse(facts.certificate.validity().not_after.date_time()),
                 candidate,
             ));
@@ -435,6 +505,8 @@ impl<'a> Builder<'a> {
             key_class: &self.key_class,
             path,
             ledger: &mut self.ledger,
+            store: self.store,
+            intermediates: self.intermediates,
         }
     }
 
@@ -478,6 +550,8 @@ impl<'a> Builder<'a> {
                     key_class: &self.key_class,
                     path: &path,
                     ledger: &mut self.ledger,
+                    store: self.store,
+                    intermediates: self.intermediates,
                 };
                 if visit(complete) || paths >= MAX_PATHS || self.ledger.budget.exhausted() {
                     return first_dead_end;

@@ -1,12 +1,58 @@
-//! Trust stores: the certificates a path may end in, read from a PEM bundle
-//! (`-CAfile`) or a hashed directory (`-CApath`).
+//! Trust stores: the certificates a path may end in, and the CRLs
+//! revocation checking reads, from a PEM bundle (`-CAfile`), a hashed
+//! directory (`-CApath`) or CRL files (`-CRLfile`).
 
 use alloc::vec::Vec;
 
 use oxi_ssl_asn1::{ObjectIdentifier, Reader, Tag};
 
+use crate::Certificate;
 use crate::verify::names::{canonical, subject_hash};
-use crate::{Certificate, Error};
+use crate::{
+    AuthorityKeyIdentifier, CertificateRevocationList, CrlNumber, Error, IssuingDistributionPoint,
+};
+
+/// A CRL in the store, with what revocation checking reads from it decoded
+/// once, when it is added.
+#[derive(Clone, Debug)]
+pub(crate) struct StoredCrl {
+    pub(crate) crl: CertificateRevocationList,
+    /// The issuer's canonical name.
+    pub(crate) issuer: Vec<u8>,
+    pub(crate) number: Option<CrlNumber>,
+    /// The base CRL number of a delta CRL; `None` for a complete CRL.
+    pub(crate) delta_base: Option<CrlNumber>,
+    /// The issuing distribution point; `Err` when it breaks RFC 5280's
+    /// profile, which makes the CRL unusable.
+    pub(crate) idp: Result<Option<IssuingDistributionPoint>, ()>,
+    /// The authority key identifier; one that does not decode counts as
+    /// absent, as in both oracles.
+    pub(crate) akid: Option<AuthorityKeyIdentifier>,
+    /// Whether the CRL names where its delta CRLs are.
+    pub(crate) freshest: bool,
+    /// A critical CRL or entry extension oxi-ssl does not process.
+    pub(crate) unhandled_critical: bool,
+}
+
+impl StoredCrl {
+    fn new(crl: CertificateRevocationList) -> Self {
+        Self {
+            issuer: canonical(crl.issuer()),
+            number: crl.crl_number().ok().flatten(),
+            delta_base: crl
+                .delta_crl_indicator()
+                .ok()
+                .flatten()
+                .map(|delta| delta.0),
+            idp: crl.issuing_distribution_point().map_err(|_| ()),
+            akid: crl.authority_key_identifier().ok().flatten(),
+            freshest: crl.freshest_crl().is_ok_and(|freshest| freshest.is_some()),
+            unhandled_critical: crl.has_unhandled_critical_extension()
+                || crl.has_unhandled_critical_entry_extension(),
+            crl,
+        }
+    }
+}
 
 /// A certificate in the store, with its subject's canonical name kept for
 /// lookups.
@@ -97,6 +143,7 @@ impl TrustSettings {
 #[derive(Clone, Debug, Default)]
 pub struct TrustStore {
     anchors: Vec<Anchor>,
+    crls: Vec<StoredCrl>,
 }
 
 impl TrustStore {
@@ -125,19 +172,76 @@ impl TrustStore {
     }
 
     /// Adds every certificate of PEM text, as `-CAfile` reads a bundle,
-    /// with the trust settings of each `TRUSTED CERTIFICATE` block. Returns
-    /// how many were added.
+    /// with the trust settings of each `TRUSTED CERTIFICATE` block, and
+    /// every `X509 CRL` block, which `-CAfile` reads too. Returns how many
+    /// certificates were added.
     ///
     /// # Errors
     ///
-    /// The errors of [`Certificate::from_pem_all`], and [`Error::Der`] for
+    /// The errors of [`Certificate::from_pem_all`] and
+    /// [`CertificateRevocationList::from_pem_all`], and [`Error::Der`] for
     /// trust settings that do not decode; nothing is added then.
     pub fn add_pem(&mut self, text: &[u8]) -> Result<usize, Error> {
         let blocks = trusted_blocks(text)?;
+        let crls = CertificateRevocationList::from_pem_all(text)?;
+        crls.into_iter().for_each(|crl| {
+            self.add_crl(crl);
+        });
         Ok(blocks
             .into_iter()
             .map(|(certificate, trust)| usize::from(self.add_trusted(certificate, trust)))
             .sum())
+    }
+
+    /// Adds a CRL for revocation checking. A CRL already in the store, byte
+    /// for byte, is not added twice. Returns whether it was added.
+    ///
+    /// CRLs are searched in the order added, and of two that rank the same
+    /// the first added is used, so to rank them as `openssl verify` does,
+    /// add the `-CRLfile` CRLs before reading `-CAfile` and `-CApath`.
+    pub fn add_crl(&mut self, crl: CertificateRevocationList) -> bool {
+        if self
+            .crls
+            .iter()
+            .any(|stored| stored.crl.to_der() == crl.to_der())
+        {
+            return false;
+        }
+        self.crls.push(StoredCrl::new(crl));
+        true
+    }
+
+    /// Reads a `-CRLfile`: PEM text holding CRLs, or one DER CRL. Returns
+    /// how many were added.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`CertificateRevocationList::from_pem_all`] or
+    /// [`CertificateRevocationList::from_der`], and [`Error::MissingPemBlock`]
+    /// for PEM text with no CRL block.
+    pub fn add_crl_file_contents(&mut self, contents: &[u8]) -> Result<usize, Error> {
+        let crls = if contents.windows(11).any(|window| window == b"-----BEGIN ") {
+            let crls = CertificateRevocationList::from_pem_all(contents)?;
+            if crls.is_empty() {
+                return Err(Error::MissingPemBlock);
+            }
+            crls
+        } else {
+            alloc::vec![CertificateRevocationList::from_der(contents)?]
+        };
+        Ok(crls
+            .into_iter()
+            .map(|crl| usize::from(self.add_crl(crl)))
+            .sum())
+    }
+
+    /// The CRLs, in the order added.
+    pub fn crls(&self) -> impl Iterator<Item = &CertificateRevocationList> {
+        self.crls.iter().map(|stored| &stored.crl)
+    }
+
+    pub(crate) fn stored_crls(&self) -> &[StoredCrl] {
+        &self.crls
     }
 
     /// Reads a `-CAfile`: PEM text holding certificates, or one DER
@@ -155,37 +259,47 @@ impl TrustStore {
         }
     }
 
-    /// Adds the certificates of a hashed directory's files, given as
-    /// `(file name, contents)` pairs, the way `-CApath` finds them: a file
-    /// named `HHHHHHHH.D` (eight lowercase hexadecimal digits, a dot, and a
-    /// decimal number, as `openssl rehash` names links) is read as PEM, and
-    /// of its certificates those whose [`subject_hash`] is `HHHHHHHH` are
-    /// added. For each hash the numbers are tried from 0 up and the first
-    /// missing one ends the run, so `H.0` and `H.2` without `H.1` give only
-    /// `H.0`. Other files, and files that do not read as PEM certificates,
-    /// are skipped. Returns how many certificates were added.
+    /// Adds the certificates and CRLs of a hashed directory's files, given
+    /// as `(file name, contents)` pairs, the way `-CApath` finds them: a
+    /// file named `HHHHHHHH.D` (eight lowercase hexadecimal digits, a dot,
+    /// and a decimal number, as `openssl rehash` names links) is read as
+    /// PEM, and of its certificates those whose [`subject_hash`] is
+    /// `HHHHHHHH` are added; a file named `HHHHHHHH.rD` is read the same way
+    /// for CRLs whose issuer's hash is `HHHHHHHH`. For each hash and kind
+    /// the numbers are tried from 0 up and the first missing one ends the
+    /// run, so `H.0` and `H.2` without `H.1` give only `H.0`. Other files,
+    /// and files that do not read, are skipped. Returns how many
+    /// certificates were added.
     pub fn add_hashed_files<'f>(
         &mut self,
         files: impl IntoIterator<Item = (&'f str, &'f [u8])>,
     ) -> usize {
-        let mut named: Vec<(u32, u32, &[u8])> = files
+        let mut named: Vec<(u32, bool, u32, &[u8])> = files
             .into_iter()
             .filter_map(|(name, contents)| {
-                let (hash, number) = parse_hashed_name(name)?;
-                Some((hash, number, contents))
+                let (hash, crl, number) = parse_hashed_name(name)?;
+                Some((hash, crl, number, contents))
             })
             .collect();
-        named.sort_by_key(|&(hash, number, _)| (hash, number));
+        named.sort_by_key(|&(hash, crl, number, _)| (crl, hash, number));
         let mut added = 0;
         let mut expected = (None, 0u32);
-        for (hash, number, contents) in named {
-            if expected.0 != Some(hash) {
-                expected = (Some(hash), 0);
+        for (hash, crl, number, contents) in named {
+            if expected.0 != Some((hash, crl)) {
+                expected = (Some((hash, crl)), 0);
             }
             if number != expected.1 {
                 continue;
             }
             expected.1 = expected.1.saturating_add(1);
+            if crl {
+                for list in CertificateRevocationList::from_pem_all(contents).unwrap_or_default() {
+                    if subject_hash(list.issuer()) == hash {
+                        self.add_crl(list);
+                    }
+                }
+                continue;
+            }
             let Ok(blocks) = trusted_blocks(contents) else {
                 continue;
             };
@@ -277,9 +391,14 @@ fn trusted_blocks(text: &[u8]) -> Result<Vec<(Certificate, Option<TrustSettings>
         .collect()
 }
 
-/// `HHHHHHHH.D`: the hash and the number.
-fn parse_hashed_name(name: &str) -> Option<(u32, u32)> {
+/// `HHHHHHHH.D` or `HHHHHHHH.rD`: the hash, whether it names CRLs, and the
+/// number.
+fn parse_hashed_name(name: &str) -> Option<(u32, bool, u32)> {
     let (hash, number) = name.split_once('.')?;
+    let (crl, number) = match number.strip_prefix('r') {
+        Some(number) => (true, number),
+        None => (false, number),
+    };
     let lower_hex = |c: u8| c.is_ascii_digit() || (b'a'..=b'f').contains(&c);
     if hash.len() != 8 || !hash.bytes().all(lower_hex) {
         return None;
@@ -287,7 +406,11 @@ fn parse_hashed_name(name: &str) -> Option<(u32, u32)> {
     if number.is_empty() || !number.bytes().all(|c| c.is_ascii_digit()) {
         return None;
     }
-    Some((u32::from_str_radix(hash, 16).ok()?, number.parse().ok()?))
+    Some((
+        u32::from_str_radix(hash, 16).ok()?,
+        crl,
+        number.parse().ok()?,
+    ))
 }
 
 #[cfg(test)]
@@ -322,10 +445,21 @@ mod tests {
 
     #[test]
     fn hashed_names_are_eight_hex_digits_a_dot_and_a_number() {
-        assert_eq!(parse_hashed_name("0f5dc4f3.0"), Some((0x0f5d_c4f3, 0)));
-        assert_eq!(parse_hashed_name("0f5dc4f3.12"), Some((0x0f5d_c4f3, 12)));
+        assert_eq!(
+            parse_hashed_name("0f5dc4f3.0"),
+            Some((0x0f5d_c4f3, false, 0))
+        );
+        assert_eq!(
+            parse_hashed_name("0f5dc4f3.12"),
+            Some((0x0f5d_c4f3, false, 12))
+        );
         assert_eq!(parse_hashed_name("0F5DC4F3.0"), None);
-        assert_eq!(parse_hashed_name("0f5dc4f3.r0"), None);
+        assert_eq!(
+            parse_hashed_name("0f5dc4f3.r0"),
+            Some((0x0f5d_c4f3, true, 0))
+        );
+        assert_eq!(parse_hashed_name("0f5dc4f3.r"), None);
+        assert_eq!(parse_hashed_name("0f5dc4f3.rr0"), None);
         assert_eq!(parse_hashed_name("0f5dc4f.0"), None);
         assert_eq!(parse_hashed_name("0f5dc4f3."), None);
         assert_eq!(parse_hashed_name("root.pem"), None);

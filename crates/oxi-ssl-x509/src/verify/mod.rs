@@ -35,6 +35,7 @@ mod names;
 mod policy;
 mod purpose;
 mod report;
+mod revocation;
 mod store;
 mod time;
 mod validate;
@@ -47,6 +48,7 @@ pub use purpose::Purpose;
 pub use report::{
     ChainCertificate, Continuation, Origin, PolicySets, ValidPolicy, VerifyEvent, VerifyReport,
 };
+pub use revocation::CrlCheck;
 pub use store::TrustStore;
 pub use time::date_time_from_unix;
 
@@ -97,14 +99,25 @@ pub struct VerifyOptions {
     /// self-signed (`-check_ss_sig`).
     pub check_self_signature: bool,
     /// Whether critical extensions oxi-ssl does not process are let pass
-    /// (`-ignore_critical`), against RFC 5280 section 4.2.
+    /// (`-ignore_critical`), against RFC 5280 section 4.2, in CRLs too.
     pub ignore_critical: bool,
+    /// Which certificates revocation is checked for with the trust
+    /// store's CRLs (`-crl_check`, `-crl_check_all`).
+    pub crl_check: CrlCheck,
+    /// Whether delta CRLs update complete ones (`-use_deltas`).
+    pub use_deltas: bool,
+    /// Whether CRLs limited to some reasons are used, together covering
+    /// every reason (`-extended_crl`).
+    pub extended_crl: bool,
+    /// Whether validity periods, of certificates and of CRLs, go unchecked
+    /// (`-no_check_time`).
+    pub no_check_time: bool,
 }
 
 impl VerifyOptions {
     /// The defaults of `openssl verify` at `time`: no purpose, no partial
     /// chains, 100 intermediates, anyPolicy with no policy flags, no
-    /// identity, and no security level.
+    /// identity, no security level, and no revocation checking.
     pub fn new(time: DateTime) -> Self {
         Self {
             time,
@@ -119,6 +132,10 @@ impl VerifyOptions {
             security_level: None,
             check_self_signature: false,
             ignore_critical: false,
+            crl_check: CrlCheck::Off,
+            use_deltas: false,
+            extended_crl: false,
+            no_check_time: false,
         }
     }
 }
@@ -272,6 +289,34 @@ pub fn verify_report_with(
         policies,
         result,
     }
+}
+
+/// The trust anchor a CRL issuer's own path reaches, validated as `verify`
+/// validates with `options`, every certificate's revocation checked but
+/// without `extended_crl` (so a CRL path never needs another), and without
+/// a purpose or reference identities, within `budget`, and the work it
+/// spent.
+pub(crate) fn crl_issuer_path(
+    issuer: &Certificate,
+    intermediates: &[Certificate],
+    store: &TrustStore,
+    options: &VerifyOptions,
+    budget: u64,
+) -> (Option<Vec<u8>>, u64) {
+    let mut nested = options.clone();
+    nested.crl_check = CrlCheck::All;
+    nested.extended_crl = false;
+    nested.purpose = None;
+    nested.identities.clear();
+    let mut builder = builder::Builder::new(issuer, intermediates, store, &nested);
+    builder.ledger.budget = work::Budget::with_limit(budget);
+    let search = Search::run(&mut builder, &nested, &NoRevocation);
+    let spent = budget.saturating_sub(builder.ledger.budget.left());
+    let reached = search
+        .result(&builder)
+        .ok()
+        .and_then(|path| path.anchor().map(|anchor| anchor.to_der().to_vec()));
+    (reached, spent)
 }
 
 /// One complete path validated during the search: its failure, the path,
@@ -644,28 +689,9 @@ impl<'a> Facts<'a> {
     /// each field present in both agrees with the issuer's subject key
     /// identifier, serial number, and issuer name.
     pub(crate) fn authority_key_id_names(&self, issuer: &Facts<'_>) -> bool {
-        let Some(akid) = &self.authority_key_id else {
-            return true;
-        };
-        if let (Some(key_id), Some(skid)) = (&akid.key_identifier, &issuer.subject_key_id)
-            && key_id != skid
-        {
-            return false;
-        }
-        if let Some(serial) = &akid.authority_cert_serial_number
-            && serial != issuer.certificate.serial_number()
-        {
-            return false;
-        }
-        if let Some(names) = &akid.authority_cert_issuer
-            && let Some(GeneralName::DirectoryName(name)) = names
-                .iter()
-                .find(|name| matches!(name, GeneralName::DirectoryName(_)))
-            && names::canonical(name) != issuer.issuer
-        {
-            return false;
-        }
-        true
+        self.authority_key_id
+            .as_ref()
+            .is_none_or(|akid| akid_allows(akid, issuer))
     }
 
     /// The subject's public key, decoded on first use.
@@ -676,11 +702,40 @@ impl<'a> Facts<'a> {
             .map_err(|err| *err)
     }
 
-    /// Whether `time` is inside the validity period.
-    pub(crate) fn valid_at(&self, time: DateTime) -> bool {
+    /// Whether `time` is inside the validity period, or `unchecked`
+    /// (`-no_check_time`).
+    pub(crate) fn valid_at(&self, time: DateTime, unchecked: bool) -> bool {
+        if unchecked {
+            return true;
+        }
         let validity = self.certificate.validity();
         validity.not_before.date_time() <= time && time <= validity.not_after.date_time()
     }
+}
+
+/// Whether an authority key identifier, a certificate's or a CRL's, allows
+/// `issuer`: each field present in both agrees with the issuer's subject
+/// key identifier, serial number, and issuer name.
+pub(crate) fn akid_allows(akid: &AuthorityKeyIdentifier, issuer: &Facts<'_>) -> bool {
+    if let (Some(key_id), Some(skid)) = (&akid.key_identifier, &issuer.subject_key_id)
+        && key_id != skid
+    {
+        return false;
+    }
+    if let Some(serial) = &akid.authority_cert_serial_number
+        && serial != issuer.certificate.serial_number()
+    {
+        return false;
+    }
+    if let Some(names) = &akid.authority_cert_issuer
+        && let Some(GeneralName::DirectoryName(name)) = names
+            .iter()
+            .find(|name| matches!(name, GeneralName::DirectoryName(_)))
+        && names::canonical(name) != issuer.issuer
+    {
+        return false;
+    }
+    true
 }
 
 /// The first octet of the Netscape certificate type BIT STRING, if the

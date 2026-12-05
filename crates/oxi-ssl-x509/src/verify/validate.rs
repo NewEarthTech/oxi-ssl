@@ -11,12 +11,13 @@
 //!    key and signature-digest strength (67, 68) from the target up, then
 //!    the reference identities (62, 64, 63). The first in that order is
 //!    reported.
-//! 2. Signatures and validity periods from the anchor down: each
+//! 2. Revocation, from the target up (see [`revocation`]), before any
+//!    signature, as both oracles check it.
+//! 3. Signatures and validity periods from the anchor down: each
 //!    certificate's signature, then its dates, ending at the first
 //!    signature that fails. Signatures come before name constraints and
 //!    policies, so a path with a link that is not real costs one signature
 //!    check, made with a key the trust anchor vouches for.
-//! 3. Revocation.
 //! 4. Name constraints from the anchor down.
 //! 5. Policies from the anchor down: at each certificate, an empty graph
 //!    under an explicit-policy requirement (43), then an invalid policy
@@ -44,6 +45,7 @@ use crate::verify::error::{VerifyError, VerifyErrorKind};
 use crate::verify::level::{required_bits, signature_bits, spki_bits};
 use crate::verify::policy::PolicyGraph;
 use crate::verify::report::{Continuation, PolicySets, VerifyEvent};
+use crate::verify::revocation::{self, CrlCheck};
 use crate::verify::{Facts, Purpose, Revocation, VerifyOptions};
 use crate::{Certificate, CertificatePolicies, Error, KeyUsage};
 
@@ -233,7 +235,7 @@ fn lacks_cert_sign(facts: &Facts<'_>) -> bool {
 pub(crate) fn validate(
     complete: CompletePath<'_, '_>,
     options: &VerifyOptions,
-    revocation: &dyn Revocation,
+    hook: &dyn Revocation,
     top: Top,
     sink: &mut Sink<'_>,
 ) -> Result<PolicySets, VerifyError> {
@@ -242,6 +244,8 @@ pub(crate) fn validate(
         key_class,
         path,
         ledger,
+        store,
+        intermediates,
     } = complete;
     let facts: Vec<&Facts<'_>> = path.iter().filter_map(|&node| nodes.get(node)).collect();
     if facts.is_empty() || facts.len() != path.len() {
@@ -262,13 +266,13 @@ pub(crate) fn validate(
             Ok(failures) => failures.emit(sink)?,
             Err(error) => sink.fail(error)?,
         }
+        let sources = revocation::Sources {
+            store,
+            nodes,
+            intermediates,
+        };
+        revocations(&facts, &sources, options, hook, ledger, sink)?;
         signatures(&facts, path, key_class, options, ledger, top, sink)?;
-        let certificates: Vec<&Certificate> = facts.iter().map(|facts| facts.certificate).collect();
-        for depth in (0..facts.len() - 1).rev() {
-            if let Err(error) = revocation.check(&certificates, depth, options.time) {
-                sink.fail(error)?;
-            }
-        }
         name_constraints(&facts, ledger, sink)?;
         policies(&facts, options, sink)
     })();
@@ -277,6 +281,45 @@ pub(crate) fn validate(
         (_, Some(first)) => Err(first),
         (Err(error), None) => Err(error),
     }
+}
+
+/// Stage 2: revocation, from the target up, before any signature, as
+/// both oracles check it. With CRL checking on, a certificate is checked
+/// when it is below the top of the path, or when it is the target alone
+/// and not apparently self-signed (a target the store holds under
+/// `partial_chain`); OpenSSL 4.1.1 never checks a trust anchor above the
+/// target, where 3.5.10 checks one that is not self-signed. The hook runs
+/// for every certificate below the top, after the CRLs.
+fn revocations(
+    path: &[&Facts<'_>],
+    sources: &revocation::Sources<'_, '_>,
+    options: &VerifyOptions,
+    hook: &dyn Revocation,
+    ledger: &mut crate::verify::builder::Ledger,
+    sink: &mut Sink<'_>,
+) -> Result<(), VerifyError> {
+    let n = path.len().saturating_sub(1);
+    let certificates: Vec<&Certificate> = path.iter().map(|facts| facts.certificate).collect();
+    for depth in 0..=n {
+        let checked = match options.crl_check {
+            CrlCheck::Off => false,
+            CrlCheck::Target => depth == 0,
+            CrlCheck::All => true,
+        } && (depth < n
+            || (n == 0
+                && path
+                    .first()
+                    .is_some_and(|target| !target.apparently_self_signed())));
+        if checked {
+            revocation::check(path, depth, sources, options, ledger, sink)?;
+        }
+        if depth < n
+            && let Err(error) = hook.check(&certificates, depth, options.time)
+        {
+            sink.fail(error)?;
+        }
+    }
+    Ok(())
 }
 
 /// Stage 1: the checks on each certificate's own fields.
@@ -382,7 +425,7 @@ fn own_fields(
     Ok(failures)
 }
 
-/// Stage 2: from the top of the path down, for each certificate: that its
+/// Stage 3: from the top of the path down, for each certificate: that its
 /// issuer's keyUsage holds keyCertSign (32, at the issuer), its signature
 /// by the issuer, its validity period, and then that it passed. The top's
 /// own signature is checked only with `check_self_signature`, after the
@@ -439,6 +482,9 @@ fn signatures(
         }
     };
     let time = |facts: &Facts<'_>, depth: usize, events: &mut Vec<VerifyEvent>| {
+        if options.no_check_time {
+            return;
+        }
         let validity = facts.certificate.validity();
         if options.time < validity.not_before.date_time() {
             events.push(failed(VerifyErrorKind::CertNotYetValid, depth));
