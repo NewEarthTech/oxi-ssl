@@ -19,8 +19,8 @@
 //! four-byte suppPubInfo. These rules are what OpenSSL 4.1.1 and 3.5.10
 //! compute (docs/research/hash-kdf-oracle.md): an empty field is left out,
 //! setting suppPubInfo (even empty) drops the key length, and the
-//! ACVP-only `acvp-info` bytes go in raw after keyInfo and refuse every
-//! field but suppPubInfo.
+//! ACVP-only `acvp-info` bytes go in raw after keyInfo, before the key
+//! length, and refuse every other field.
 //!
 //! Every derivation runs under a stack wipe, and each block of output lives
 //! in zeroizing storage. The other information is public and is encoded
@@ -143,7 +143,8 @@ pub struct OtherInfo<'a> {
     /// suppPrivInfo (OpenSSL's `supp-privinfo`).
     pub supp_priv_info: &'a [u8],
     /// OpenSSL's `acvp-info`, for ACVP testing only: DER put in raw after
-    /// keyInfo, in place of partyUInfo, partyVInfo, and suppPrivInfo.
+    /// keyInfo, in place of the four fields, with only the key length
+    /// after it unless `supp_pub_info` is `Some` of an empty string.
     pub acvp_info: &'a [u8],
 }
 
@@ -207,8 +208,8 @@ fn encode(wrap: KeyWrap, other: &OtherInfo<'_>) -> (Vec<u8>, usize) {
 /// # Errors
 ///
 /// [`Error::InvalidKeyLength`] if `secret` is empty;
-/// [`Error::InvalidParameter`] if `other` sets `acvp_info` with partyUInfo,
-/// partyVInfo, or suppPrivInfo; and [`Error::OutputTooLong`] if `out` needs
+/// [`Error::InvalidParameter`] if `other` sets `acvp_info` with any of the
+/// four fields; and [`Error::OutputTooLong`] if `out` needs
 /// more than 2^32 − 1 blocks. `out` is then unchanged.
 pub fn derive<D: Digest>(
     secret: &[u8],
@@ -221,6 +222,7 @@ pub fn derive<D: Digest>(
     }
     let acvp_and_fields = !other.party_u_info.is_empty()
         || !other.party_v_info.is_empty()
+        || other.supp_pub_info.is_some_and(|info| !info.is_empty())
         || !other.supp_priv_info.is_empty();
     if !other.acvp_info.is_empty() && acvp_and_fields {
         return Err(Error::InvalidParameter);

@@ -256,7 +256,7 @@ fn kbkdf_matches_acvp() {
                 continue;
             };
             // OpenSSL, and this crate, derive whole bytes.
-            if number(file, &record, "keyOutLength") % 8 != 0 {
+            if !number(file, &record, "keyOutLength").is_multiple_of(8) {
                 continue;
             }
             let at = format!("{file}:{}", record.line);
