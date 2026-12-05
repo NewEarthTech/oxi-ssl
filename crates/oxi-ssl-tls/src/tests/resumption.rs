@@ -523,3 +523,56 @@ fn a_resumed_server_hello_without_a_key_share_is_illegal_parameter_without_psk_k
     });
     assert_eq!(client.receive(&flight, NOW), Err(Error::IllegalParameter));
 }
+
+#[test]
+fn a_server_tries_the_first_eight_identities_only() {
+    // A ClientHello whose usable ticket is its 8th identity resumes; one
+    // whose usable ticket is its 9th gets a full handshake, so a hostile
+    // ClientHello makes the server open at most 8 tickets
+    // (`MAX_IDENTITIES_TRIED`).
+    let (pair, store) = resumable(|c| c, |s| s);
+    run(&pair, 560);
+    let ticket = store.take(None).expect("a ticket");
+    for (place, resumed) in [(8usize, true), (9, false)] {
+        store.put(None, clone_ticket(&ticket));
+        let (mut client, mut server) = session(&pair, 570 + place as u64);
+        let age = ticket.obfuscated_age(NOW);
+        let decoy = [7u8; 64];
+        let mut identities: Vec<(&[u8], u32)> = alloc::vec![(&decoy[..], age); place - 1];
+        identities.push((&ticket.identity, age));
+        let binders_len = 2 + identities.len() * 49;
+        let record = rewrite_client_hello(&client.take_output(), |extensions| {
+            let at = find(extensions, PRE_SHARED_KEY);
+            let mut w = crate::codec::Writer::new();
+            w.vec16(|w| {
+                for (identity, age) in &identities {
+                    w.vec16(|w| w.bytes(identity));
+                    w.u32(*age);
+                }
+            });
+            w.vec16(|w| {
+                for _ in &identities {
+                    w.vec8(|w| w.bytes(&[0; 48]));
+                }
+            });
+            extensions[at].1 = w.finish().expect("fits");
+        });
+        let mut message = record[5..].to_vec();
+        let cut = message.len() - binders_len;
+        let mut transcript = crate::Transcript::new();
+        transcript.select(ticket.suite).expect("suite");
+        let binder = crate::EarlySecret::new(ticket.suite, Some(ticket.psk.as_bytes()))
+            .binder_key(crate::PskKind::Resumption)
+            .expect("binder key")
+            .finished_key()
+            .expect("finished key")
+            .verify_data(&transcript.hash_with(&message[..cut]).expect("hash"))
+            .expect("binder");
+        let at = message.len() - 48;
+        message[at..].copy_from_slice(binder.as_bytes());
+        server
+            .receive(&super::refusals::record(22, &message), NOW)
+            .expect("answers");
+        assert_eq!(server.is_resumed(), resumed, "the ticket at place {place}");
+    }
+}
