@@ -23,8 +23,8 @@ Clean room: no OpenSSL source was read. Behavior comes from the man pages (opens
 
 ## Tests
 
-- `crates/oxi-ssl-tls/src/` unit tests (160): registries, codec, the extension table, the record layer and its readers, the alert of every error, both state machines over memory (every supported group, every suite, HelloRetryRequest for a missing share and for a cookie, client authentication required and optional, ALPN, SNI, KeyUpdate, close_notify, exporter, GREASE, early data), and `tests/refusals.rs`, where a peer built from the crate's own codec sends each broken message.
-- `crates/oxi-ssl-conformance/tests/tls13_handshake_oracle.rs` (11 tests, both roles against every oracle, the last one the record probes below): each session checks the suite, group, and scheme in the oracle's own output and compares oxi-ssl's key log with the oracle's `-keylogfile` line for line after sorting. Certificates are the fixtures of `scripts/tls-fixtures.sh`.
+- `crates/oxi-ssl-tls/src/` unit tests (162): registries, codec, the extension table, the record layer and its readers, the alert of every error, both state machines over memory (every supported group, every suite, HelloRetryRequest for a missing share and for a cookie, client authentication required and optional, ALPN, SNI, KeyUpdate, close_notify, exporter, GREASE, early data), and `tests/refusals.rs`, where a peer built from the crate's own codec sends each broken message.
+- `crates/oxi-ssl-conformance/tests/tls13_handshake_oracle.rs` (12 tests, both roles against every oracle, among them the record probes below): each session checks the suite, group, and scheme in the oracle's own output and compares oxi-ssl's key log with the oracle's `-keylogfile` line for line after sorting. Certificates are the fixtures of `scripts/tls-fixtures.sh`.
 - `tls13_handshake_robustness.rs`: every truncation and 2,000 random changes of each flight of three recorded handshakes, fed to the receiving state machine: 50,628 inputs, no panic.
 - Residue, outside the repository because it needs `unsafe`: both record-layer reviews' harnesses, rerun on this branch after the AEAD fix round merged, find no copy of a traffic key, IV, or GHASH key on the dead stack or in freed heap after `Sealer::new`, `Opener::new`, sealing, or opening under any suite, and no decrypted plaintext left by the reader. The only residue left is the HMAC midstate of a Finished key, two copies on the dead stack, which belongs to `oxi-ssl-hash`.
 - `tls13_handshake_speed.rs` (ignored by default): timings, below.
@@ -34,7 +34,7 @@ Clean room: no OpenSSL source was read. Behavior comes from the man pages (opens
 Marks: `[both]` seen on both binaries, `[4.1.1]` or `[3.5.10]` on that one only.
 
 - Groups `[both]`: `-groups` and `list -tls-groups` use the IANA names. 4.1.1 adds `curveSM2` and `curveSM2MLKEM768`. Both list brainpool and FFDHE groups for TLS 1.3, which oxi-ssl names and never offers.
-- Signature schemes: 4.1.1 lists the twelve `slhdsa_*` schemes; 3.5.10 lists none of them, so the SLH-DSA sessions run against 4.1.1 only and print SKIP lines on 3.5.10 `[3.5.10]`. Both list mldsa44, mldsa65, mldsa87 and offer them first in `signature_algorithms`.
+- Signature schemes: 4.1.1 lists the twelve `slhdsa_*` schemes; 3.5.10 lists none of them, so the SLH-DSA sessions run against 4.1.1 only and print SKIP lines on 3.5.10 `[3.5.10]`. Both list mldsa44, mldsa65, mldsa87 and offer them first in `signature_algorithms`, and both sign and verify the six RSASSA-PSS schemes with RSA-2048 keys under rsaEncryption and RSASSA-PSS.
 - `s_client -brief` prints `Ciphersuite:`, `Signature type:` (the IANA scheme name), and `Verification: OK` to stderr `[both]`. It prints `Negotiated TLS1.3 group:` only for the ML-KEM and hybrid groups; for the ECDHE groups it prints `Peer Temp Key: ECDH, prime256v1, 256 bits`, `ECDH, secp384r1, 384 bits`, `ECDH, secp521r1, 521 bits`, `X25519, 253 bits`, or `X448, 448 bits` instead `[both]`. It does not print the ALPN protocol.
 - `s_server -trace` prints the ServerHello's `cipher_suite {0x13, 0x02} TLS_AES_256_GCM_SHA384`, its key share as `NamedGroup: <name> (<code>)` with the names `ecdh_x25519` and `secp256r1 (P-256)` for two of the groups, and each CertificateVerify as `Signature Algorithm: mldsa65 (0x0905)` `[both]`. The test reads the group by its code point.
 - Key logs `[both]`: the same five lines as oxi-ssl's for a handshake, in another order (client: SERVER_HANDSHAKE, EXPORTER, SERVER_TRAFFIC_0, CLIENT_HANDSHAKE, CLIENT_TRAFFIC_0; server: SERVER_HANDSHAKE, CLIENT_HANDSHAKE, EXPORTER, SERVER_TRAFFIC_0, CLIENT_TRAFFIC_0). Each KeyUpdate adds `CLIENT_TRAFFIC_SECRET_N` or `SERVER_TRAFFIC_SECRET_N` with the new secret, on both sides of the update. oxi-ssl writes the same labels at the same events, so the sorted logs agree in every session, KeyUpdate in both directions included.
@@ -94,25 +94,25 @@ Against the oracle (`s_client_refuses_a_broken_finished_or_certificate_verify`):
 
 ## Timings
 
-`tls13_handshake_speed.rs` in release, pinned with `taskset -c 5`, median of five one-second runs, at a load average of 37 to 40 on 16 threads (other agents' builds), so the ranges are wide. `openssl speed -elapsed -seconds 1` ran on the same core at the same load.
+`tls13_handshake_speed.rs` in release after the P-256, P-384, and P-521 speed unit merged, pinned with `taskset -c 5`, median of five one-second runs, at a load average of 40 to 41 on 16 threads (other agents' builds), so the ranges are wide (the hybrid handshake ran between 283 and 480 a second). `openssl speed -elapsed -seconds 1` ran on the same core at the same load.
 
 | Operation | oxi-ssl | OpenSSL 4.1.1 |
 |---|---|---|
-| Handshake, X25519MLKEM768, ML-DSA-65 certificate, 11,617 bytes | 2,585 us (387/s) | |
-| Handshake, x25519, ECDSA P-256 certificate, 981 bytes | 1,672 us (598/s) | |
-| ML-KEM-768 keygen, encaps, decaps | 77.6, 43.5, 51.5 us | 77, 71, 81 us |
-| X25519 keygen, agreement | 111, 108 us | 53 us per agreement |
-| ML-DSA-65 sign (hedged), verify | 744, 75 us | 537, 142 us |
-| ECDSA P-256 sign, verify | 444, 460 us | 30, 102 us |
-| ML-DSA-65 certificate read and key decoded | 182 us | |
+| Handshake, X25519MLKEM768, ML-DSA-65 certificate, 11,629 bytes | 3,001 us (333/s) | |
+| Handshake, x25519, ECDSA P-256 certificate, 993 bytes | 1,027 us (974/s) | |
+| ML-KEM-768 keygen, encaps, decaps | 63.7, 38.3, 94.2 us | 71, 72, 98 us |
+| X25519 keygen, agreement | 107, 129 us | 45 us per agreement |
+| ML-DSA-65 sign (hedged), verify | 765, 93 us | 586, 223 us |
+| ECDSA P-256 sign, verify | 89, 269 us | 51, 140 us |
+| ML-DSA-65 certificate read and key decoded | 170 us | |
 
-The hybrid handshake runs one ML-KEM-768 keygen, encaps, and decaps (173 us), two X25519 key generations and agreements (438 us), one ML-DSA-65 signature and verification (819 us), and one certificate read (182 us): 1,612 us of the 2,585. The x25519 handshake runs the same X25519 work and one ECDSA signature and verification (904 us) and a certificate read (7 us): 1,349 of 1,672. The rest, about 970 and 320 us, is the server's ML-KEM encapsulation-key check, the transcript hashing, the 15 HKDF derivations, record protection of the flights, and allocations. The gaps to OpenSSL sit in the primitives (X25519, P-256, ML-DSA signing), not in the handshake around them.
+The hybrid handshake runs one ML-KEM-768 keygen, encaps, and decaps (196 us), two X25519 key generations and agreements (473 us), one ML-DSA-65 signature and verification (858 us), and one certificate read (170 us): 1,697 us of the 3,001. The x25519 handshake runs the same X25519 work, one ECDSA signature and verification (358 us), and a certificate read (5 us): 836 of 1,027. The rest is the server's ML-KEM encapsulation-key check, the transcript hashing, the 15 HKDF derivations, record protection of the flights, and allocations; at this load its share of the hybrid handshake moves between runs (970 us in an earlier run at load 37 to 40), so it is a bound, not a measurement. The gaps to OpenSSL sit in the primitives (X25519 and ML-DSA signing above all), not in the handshake around them.
 
 Opening a full ChaCha20-Poly1305 record no longer depends on where the padding starts (the record layer review's padding timer, minimum over 60 batches, same load): 150.4, 150.4, and 151.0 us for 16,384 bytes of content, 1 byte and 16,383 of padding, and 8,192 of each, against 71.3, 74.9, and 78.1 us rising with the padding before the fix at a lower load. `scripts/ct-scans/tls-record.scan` scans the content type finder on both targets with no finding, and a version that branches on the byte it reads gets one.
 
 ## Not verified here
 
-- RSA: oxi-ssl reads no RSA keys yet, so the RSA schemes are named, refuse to sign (`UnsupportedKey`) and to verify (`UnsupportedCertificate`), and no RSA certificate takes part in a handshake.
+- RSA certificate chains: the six RSASSA-PSS schemes sign and verify CertificateVerify and interoperate in both roles with an RSA-2048 certificate under rsaEncryption and under RSASSA-PSS, but X.509 part 1 checks no RSA signature, so `SignatureChainVerifier` accepts an RSA certificate only as a trust anchor of its own and refuses a chain with an RSA signature in it (`UnsupportedCertificate`) until X.509 part 2 adds RSA. `rsa_pkcs1_*` stays certificate-only, as §4.3.3 says.
 - Path validation, validity dates, key usage, and host names (X.509 part 2): `SignatureChainVerifier` checks signatures only, and says so.
 - PSK resumption, tickets, 0-RTT, and post-handshake authentication (part 3): refused as the brief asks, and the early-data skip is checked against oxi-ssl's own codec only, since `s_client` sends 0-RTT only with a session.
 - Brainpool, FFDHE, and SM2 groups and schemes: named in the registries, never offered or accepted.
