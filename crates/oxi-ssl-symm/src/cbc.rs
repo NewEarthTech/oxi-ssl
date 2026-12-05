@@ -251,7 +251,6 @@ impl<C: BlockCipher> CbcDecryptor<C> {
     fn release_held(&mut self, output: &mut Vec<u8>) {
         if self.holding {
             output.extend_from_slice(&*self.held);
-            self.held.zeroize();
             self.holding = false;
         }
     }
