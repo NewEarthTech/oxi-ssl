@@ -880,8 +880,13 @@ fn rewrite_flight(flight: &[u8], suite: CipherSuite, secret: &[u8], change: Brea
     out
 }
 
-/// The alert `s_client` sent, in the clear or under `secret`.
-fn client_alert(bytes: &[u8], suite: CipherSuite, secret: &[u8]) -> Option<AlertDescription> {
+/// The alert `s_client` sent, and whether it came protected under
+/// `secret` rather than in the clear.
+fn client_alert(
+    bytes: &[u8],
+    suite: CipherSuite,
+    secret: &[u8],
+) -> Option<(AlertDescription, bool)> {
     let keys = TrafficSecret::from_bytes(suite, secret)
         .expect("secret")
         .traffic_keys()
@@ -892,12 +897,14 @@ fn client_alert(bytes: &[u8], suite: CipherSuite, secret: &[u8]) -> Option<Alert
     let mut alert = None;
     while let Ok(Some(record)) = deframer.next_record() {
         match record.content_type {
-            ContentType::Alert => alert = Some(AlertDescription::from_code(record.fragment[1])),
+            ContentType::Alert => {
+                alert = Some((AlertDescription::from_code(record.fragment[1]), false));
+            }
             ContentType::ApplicationData => {
                 if let Ok(opened) = opener.open(record)
                     && opened.content_type == ContentType::Alert
                 {
-                    alert = Some(AlertDescription::from_code(opened.content[1]));
+                    alert = Some((AlertDescription::from_code(opened.content[1]), true));
                 }
             }
             _ => {}
@@ -940,6 +947,16 @@ fn s_client_refuses_a_broken_finished_or_certificate_verify() {
             let (_, stderr) = client.finish();
             let secret = secret_of(&lines, "CLIENT_HANDSHAKE_TRAFFIC_SECRET");
             let alert = client_alert(&answer, suite, &secret);
+            // The alert comes in the clear, from a client that has no keys
+            // in use yet; the server reads it as the client's alert.
+            assert_eq!(
+                server.receive(&answer, now()),
+                Err(oxi_ssl::tls::Error::PeerAlert(
+                    AlertDescription::DecryptError
+                )),
+                "{}: {change:?}",
+                oracle.version
+            );
             eprintln!(
                 "{}: {change:?}: s_client answers {alert:?}; {}",
                 oracle.version,
@@ -949,7 +966,7 @@ fn s_client_refuses_a_broken_finished_or_certificate_verify() {
                     .unwrap_or("")
             );
             assert_eq!(
-                alert,
+                alert.map(|(description, _protected)| description),
                 Some(AlertDescription::DecryptError),
                 "{}: {change:?}",
                 oracle.version

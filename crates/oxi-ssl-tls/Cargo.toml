@@ -26,7 +26,7 @@ oxi-ssl-rand = { path = "../oxi-ssl-rand", default-features = false }
 oxi-ssl-symm = { path = "../oxi-ssl-symm", default-features = false }
 oxi-ssl-x509 = { path = "../oxi-ssl-x509", default-features = false }
 subtle.workspace = true
-zeroize.workspace = true
+zeroize = { workspace = true, features = ["alloc"] }
 
 [dev-dependencies]
 oxi-ssl-asn1 = { path = "../oxi-ssl-asn1" }

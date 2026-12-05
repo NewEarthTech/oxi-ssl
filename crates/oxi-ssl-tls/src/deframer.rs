@@ -5,8 +5,35 @@ use alloc::vec::Vec;
 use core::fmt;
 use core::ops::Range;
 
+use zeroize::Zeroize;
+
 use crate::record::{HEADER_LEN, MAX_CIPHERTEXT_LEN, MAX_PLAINTEXT_LEN};
 use crate::{ContentType, Error, Opener, Plaintext, Record};
+
+/// The most compatibility `change_cipher_spec` records dropped in a row:
+/// both oracles finish a handshake after 32 and refuse the 33rd with
+/// `unexpected_message`.
+const MAX_CHANGE_CIPHER_SPECS: u8 = 32;
+
+/// Drops the bytes of `buffer` before `start`, wiping them, and appends
+/// `bytes`. A buffer that must grow moves to a new allocation and wipes
+/// the old one, so no freed block keeps a byte that was received.
+pub(crate) fn append_wiping(buffer: &mut Vec<u8>, start: &mut usize, bytes: &[u8]) {
+    let live = buffer.len() - *start;
+    let needed = live + bytes.len();
+    if needed > buffer.capacity() {
+        let mut grown = Vec::with_capacity(needed.max(2 * buffer.capacity()));
+        grown.extend_from_slice(&buffer[*start..]);
+        buffer.zeroize();
+        *buffer = grown;
+    } else if *start > 0 {
+        buffer.copy_within(*start.., 0);
+        buffer[live..].zeroize();
+        buffer.truncate(live);
+    }
+    *start = 0;
+    buffer.extend_from_slice(bytes);
+}
 
 /// A record header that has arrived with all of its fragment.
 struct Framed {
@@ -44,12 +71,11 @@ impl Deframer {
     /// Appends received bytes. Take every whole record with
     /// [`next_record`](Deframer::next_record) before the next push, so the
     /// buffer holds at most one partial record and the new bytes.
+    ///
+    /// The bytes of records already returned are wiped, and so is every
+    /// byte left when the deframer is dropped.
     pub fn push(&mut self, bytes: &[u8]) {
-        if self.start > 0 {
-            self.buffer.drain(..self.start);
-            self.start = 0;
-        }
-        self.buffer.extend_from_slice(bytes);
+        append_wiping(&mut self.buffer, &mut self.start, bytes);
     }
 
     /// The next whole record, or `None` until more bytes arrive.
@@ -112,6 +138,12 @@ impl Deframer {
     }
 }
 
+impl Drop for Deframer {
+    fn drop(&mut self) {
+        self.buffer.zeroize();
+    }
+}
+
 impl fmt::Debug for Deframer {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Deframer")
@@ -126,13 +158,16 @@ impl fmt::Debug for Deframer {
 ///
 /// Before [`set_opener`](RecordReader::set_opener) it yields plaintext
 /// handshake and alert records; after it, only protected records, so a
-/// record in the clear is `unexpected_message`, as both oracles answer it.
-/// Application data never arrives in the clear.
+/// record in the clear is `unexpected_message`, as both oracles answer it,
+/// with one exception: an alert in the clear while the handshake is in
+/// progress, which a peer that fails before it has keys sends (both
+/// oracles do, and read one as the peer's alert). Application data never
+/// arrives in the clear.
 ///
 /// While [`allow_change_cipher_spec`](RecordReader::allow_change_cipher_spec)
 /// is on, from the first ClientHello until the peer's Finished, a
-/// `change_cipher_spec` record holding the single byte 1 is dropped, as
-/// many times as it comes, as both oracles do (§5). Any other
+/// `change_cipher_spec` record holding the single byte 1 is dropped, up to
+/// 32 in a row, as both oracles do (§5); the 33rd is refused. Any other
 /// `change_cipher_spec` record, and every one while it is off, is
 /// `unexpected_message`.
 ///
@@ -142,6 +177,9 @@ pub struct RecordReader {
     deframer: Deframer,
     opener: Option<Opener>,
     change_cipher_spec: bool,
+    /// How many `change_cipher_spec` records were dropped since the last
+    /// record of another type.
+    change_cipher_specs_dropped: u8,
     /// How many bytes of protected records may still be dropped unread
     /// before record protection starts.
     early_data_skip: usize,
@@ -176,8 +214,9 @@ impl RecordReader {
         self.opener = Some(opener);
     }
 
-    /// Whether a compatibility `change_cipher_spec` record is dropped: on
-    /// from the first ClientHello until the peer's Finished.
+    /// Whether the handshake is in progress: a compatibility
+    /// `change_cipher_spec` record is dropped and an alert in the clear is
+    /// read. On from the first ClientHello until the peer's Finished.
     pub fn allow_change_cipher_spec(&mut self, allowed: bool) {
         self.change_cipher_spec = allowed;
     }
@@ -197,9 +236,10 @@ impl RecordReader {
     ///
     /// The errors of [`Deframer::next_record`] and [`Opener::open`], and:
     /// [`Error::InvalidChangeCipherSpec`] for a `change_cipher_spec` record
-    /// that is not allowed; [`Error::UnexpectedRecord`] for application
-    /// data in the clear, or a handshake or alert record in the clear once
-    /// records are protected; and [`Error::EmptyRecord`] for a plaintext
+    /// that is not allowed, or the 33rd in a row; [`Error::UnexpectedRecord`]
+    /// for application data in the clear, a handshake record in the clear
+    /// once records are protected, or an alert in the clear once they are
+    /// and the handshake is over; and [`Error::EmptyRecord`] for a plaintext
     /// handshake or alert record with no content.
     pub fn next_plaintext(&mut self) -> Result<Option<Plaintext<'_>>, Error> {
         loop {
@@ -210,11 +250,21 @@ impl RecordReader {
             // the loop may go round again after a dropped change_cipher_spec.
             match framed.content_type {
                 ContentType::ChangeCipherSpec => {
-                    if self.change_cipher_spec && self.deframer.buffer[framed.fragment] == [1] {
+                    if self.change_cipher_spec
+                        && self.deframer.buffer[framed.fragment] == [1]
+                        && self.change_cipher_specs_dropped < MAX_CHANGE_CIPHER_SPECS
+                    {
+                        self.change_cipher_specs_dropped += 1;
                         continue;
                     }
                     return Err(Error::InvalidChangeCipherSpec);
                 }
+                ContentType::ApplicationData | ContentType::Handshake | ContentType::Alert => {
+                    self.change_cipher_specs_dropped = 0;
+                }
+            }
+            match framed.content_type {
+                ContentType::ChangeCipherSpec => return Err(Error::InvalidChangeCipherSpec),
                 ContentType::ApplicationData => {
                     let Some(opener) = &mut self.opener else {
                         let len = framed.fragment.len();
@@ -232,7 +282,9 @@ impl RecordReader {
                     return opener.open(record).map(Some);
                 }
                 ContentType::Handshake | ContentType::Alert => {
-                    if self.opener.is_some() {
+                    let clear_alert_allowed =
+                        framed.content_type == ContentType::Alert && self.change_cipher_spec;
+                    if self.opener.is_some() && !clear_alert_allowed {
                         return Err(Error::UnexpectedRecord);
                     }
                     let content = &self.deframer.buffer[framed.fragment];
@@ -520,5 +572,85 @@ mod tests {
         );
         reader.push(&record(20));
         assert_eq!(reader.next_plaintext().err(), Some(Error::UnexpectedRecord));
+    }
+
+    fn change_cipher_spec() -> Vec<u8> {
+        vec![20, 3, 3, 0, 1, 1]
+    }
+
+    #[test]
+    fn thirty_two_change_cipher_specs_in_a_row_are_dropped_and_the_33rd_refused() {
+        let mut reader = RecordReader::new();
+        reader.allow_change_cipher_spec(true);
+        for _ in 0..32 {
+            reader.push(&change_cipher_spec());
+        }
+        reader.push(&[22, 3, 3, 0, 4, 1, 0, 0, 0]);
+        assert!(matches!(reader.next_plaintext(), Ok(Some(_))), "32 dropped");
+        for _ in 0..32 {
+            reader.push(&change_cipher_spec());
+        }
+        assert!(
+            matches!(reader.next_plaintext(), Ok(None)),
+            "the count restarts"
+        );
+        reader.push(&change_cipher_spec());
+        assert_eq!(
+            reader.next_plaintext().err(),
+            Some(Error::InvalidChangeCipherSpec)
+        );
+    }
+
+    #[test]
+    fn a_clear_alert_is_read_during_the_handshake_only() {
+        let keys = keys();
+        let mut reader = RecordReader::new();
+        reader.set_opener(Opener::new(&keys));
+        reader.allow_change_cipher_spec(true);
+        reader.push(&[21, 3, 3, 0, 2, 2, 40]);
+        let alert = reader.next_plaintext().expect("read").expect("an alert");
+        assert_eq!(
+            (alert.content_type, alert.content),
+            (ContentType::Alert, &[2, 40][..])
+        );
+        reader.allow_change_cipher_spec(false);
+        reader.push(&[21, 3, 3, 0, 2, 2, 40]);
+        assert_eq!(reader.next_plaintext().err(), Some(Error::UnexpectedRecord));
+        let mut reader = RecordReader::new();
+        reader.set_opener(Opener::new(&keys));
+        reader.allow_change_cipher_spec(true);
+        reader.push(&[22, 3, 3, 0, 4, 1, 0, 0, 0]);
+        assert_eq!(reader.next_plaintext().err(), Some(Error::UnexpectedRecord));
+    }
+
+    #[test]
+    fn records_of_16640_bytes_are_framed_and_16641_refused() {
+        let mut deframer = Deframer::new();
+        let mut wire = vec![23, 3, 3, 0x41, 0x00];
+        wire.resize(5 + 16_640, 0);
+        deframer.push(&wire);
+        assert_eq!(
+            deframer
+                .next_record()
+                .expect("16,640 bytes")
+                .map(|r| r.fragment.len()),
+            Some(16_640)
+        );
+        let mut deframer = Deframer::new();
+        deframer.push(&[23, 3, 3, 0x41, 0x01]);
+        assert_eq!(deframer.next_record().err(), Some(Error::RecordOverflow));
+    }
+
+    #[test]
+    fn append_wiping_keeps_only_the_unread_bytes() {
+        let mut buffer = Vec::with_capacity(8);
+        let mut start = 0;
+        super::append_wiping(&mut buffer, &mut start, b"abcdef");
+        start = 4;
+        super::append_wiping(&mut buffer, &mut start, b"gh");
+        assert_eq!((buffer.as_slice(), start), (&b"efgh"[..], 0));
+        start = 1;
+        super::append_wiping(&mut buffer, &mut start, b"ijklmnopqrstuvwxyz");
+        assert_eq!(buffer, b"fghijklmnopqrstuvwxyz");
     }
 }

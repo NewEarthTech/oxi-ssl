@@ -3,6 +3,8 @@
 use alloc::vec::Vec;
 use core::fmt;
 
+use zeroize::Zeroize;
+
 use crate::Error;
 
 /// The handshake message header: type and 24-bit length.
@@ -53,12 +55,11 @@ impl HandshakeReassembler {
     /// Appends the content of one handshake record. Take every whole
     /// message with [`next_message`](HandshakeReassembler::next_message)
     /// before the next push.
+    ///
+    /// The bytes of messages already returned are wiped, and so is every
+    /// byte left when the reassembler is dropped.
     pub fn push(&mut self, content: &[u8]) {
-        if self.start > 0 {
-            self.buffer.drain(..self.start);
-            self.start = 0;
-        }
-        self.buffer.extend_from_slice(content);
+        crate::deframer::append_wiping(&mut self.buffer, &mut self.start, content);
     }
 
     /// The next whole message, or `None` until more records arrive.
@@ -102,6 +103,12 @@ impl HandshakeReassembler {
         } else {
             Ok(())
         }
+    }
+}
+
+impl Drop for HandshakeReassembler {
+    fn drop(&mut self) {
+        self.buffer.zeroize();
     }
 }
 

@@ -6,6 +6,7 @@ use alloc::vec::Vec;
 use core::fmt;
 
 use oxi_ssl_symm::{Aead, Aes128Gcm, Aes256Gcm, ChaCha20Poly1305, Tag};
+use subtle::{Choice, ConditionallySelectable, ConstantTimeEq};
 use zeroize::Zeroize;
 
 use crate::Error;
@@ -434,11 +435,12 @@ impl Opener {
         if inner.len() > MAX_INNER_PLAINTEXT_LEN {
             return Err(Error::RecordOverflow);
         }
-        let type_at = inner
-            .iter()
-            .rposition(|&byte| byte != 0)
-            .ok_or(Error::MissingContentType)?;
-        let content_type = match ContentType::from_code(inner[type_at]) {
+        let (found, code, type_at) = inner_content_type(inner);
+        if !bool::from(found) {
+            return Err(Error::MissingContentType);
+        }
+        let type_at = usize::try_from(type_at).map_err(|_| Error::MissingContentType)?;
+        let content_type = match ContentType::from_code(code) {
             Some(
                 content_type @ (ContentType::Handshake
                 | ContentType::Alert
@@ -446,7 +448,7 @@ impl Opener {
             ) => content_type,
             Some(ContentType::ChangeCipherSpec) | None => return Err(Error::UnexpectedRecord),
         };
-        let content = &inner[..type_at];
+        let content = content_of(inner, type_at);
         if content.is_empty() && content_type != ContentType::ApplicationData {
             return Err(Error::EmptyRecord);
         }
@@ -455,6 +457,38 @@ impl Opener {
             content,
         })
     }
+}
+
+/// The content type of a `TLSInnerPlaintext` (§5.4), the last byte that is
+/// not zero, and where it sits; the first value says whether there is one,
+/// which a plaintext of zeros lacks.
+///
+/// The padding hides the content's length (Appendix F.3), so the scan reads
+/// every byte once, from the first to the last, and keeps the type and its
+/// position with constant-time selects: its time depends on the plaintext's
+/// length, never on where the padding starts, and it branches on and
+/// indexes by nothing it reads. It is not inlined, so
+/// `scripts/ct-check.sh` scans it as a function of its own
+/// (`scripts/ct-scans/tls-record.scan`).
+#[inline(never)]
+fn inner_content_type(inner: &[u8]) -> (Choice, u8, u64) {
+    let mut found = Choice::from(0);
+    let mut code = 0u8;
+    let mut at = 0u64;
+    for (index, byte) in (0u64..).zip(inner) {
+        let nonzero = !byte.ct_eq(&0);
+        code.conditional_assign(byte, nonzero);
+        at.conditional_assign(&index, nonzero);
+        found |= nonzero;
+    }
+    (found, code, at)
+}
+
+/// The content of a `TLSInnerPlaintext` whose type sits at `type_at`. The
+/// content's length is what the record delivers, so it is public from here
+/// on.
+fn content_of(inner: &[u8], type_at: usize) -> &[u8] {
+    inner.get(..type_at).unwrap_or_default()
 }
 
 impl fmt::Debug for Opener {
@@ -805,5 +839,72 @@ mod tests {
         assert!(out.is_empty());
         write_plaintext(ContentType::Handshake, LEGACY_VERSION, &long[1..], &mut out)
             .expect("2^14 bytes");
+    }
+
+    #[test]
+    fn the_limits_are_the_rfc_9846_numbers() {
+        assert_eq!(MAX_PLAINTEXT_LEN, 16_384);
+        assert_eq!(MAX_INNER_PLAINTEXT_LEN, 16_385);
+        assert_eq!(super::MAX_CIPHERTEXT_LEN, 16_640);
+        // floor(2^24.5), §5.5.
+        assert_eq!(AES_GCM_RECORD_LIMIT, 23_726_566);
+    }
+
+    #[test]
+    fn a_full_size_record_opens_with_and_without_padding() {
+        let keys = keys(CipherSuite::ChaCha20Poly1305Sha256);
+        let mut sealer = Sealer::new(&keys);
+        let mut opener = Opener::new(&keys);
+        let full = vec![0x61; 16_384];
+        let mut wire = seal(&mut sealer, ContentType::ApplicationData, &full, 0);
+        assert_eq!(wire.len(), HEADER_LEN + 16_385 + 16);
+        let opened = opener
+            .open(record(&mut wire))
+            .expect("16,384 bytes of content");
+        assert_eq!(opened.content.len(), 16_384);
+        let mut wire = seal(
+            &mut sealer,
+            ContentType::ApplicationData,
+            &full[..100],
+            16_284,
+        );
+        assert_eq!(
+            wire.len() - HEADER_LEN - 16,
+            16_385,
+            "inner plaintext 2^14 + 1"
+        );
+        let opened = opener.open(record(&mut wire)).expect("padded to 2^14 + 1");
+        assert_eq!(opened.content, &full[..100]);
+    }
+
+    #[test]
+    fn the_last_aes_gcm_record_seals_and_the_next_is_refused() {
+        let (mut sealer, _) = pair_at(CipherSuite::Aes128GcmSha256, 23_726_565);
+        let mut wire = Vec::new();
+        assert!(
+            sealer
+                .seal(ContentType::ApplicationData, b"x", 0, &mut wire)
+                .is_ok()
+        );
+        assert_eq!(
+            sealer.seal(ContentType::ApplicationData, b"x", 0, &mut wire),
+            Err(Error::KeyExhausted)
+        );
+    }
+
+    #[test]
+    fn the_content_type_is_found_wherever_the_padding_starts() {
+        let scan = |inner: &[u8]| {
+            let (found, code, at) = super::inner_content_type(inner);
+            bool::from(found).then_some((code, at))
+        };
+        for padding in [0, 1, 2, 31, 32, 255, 4096] {
+            let mut inner = vec![7, 0, 9, 22];
+            inner.resize(inner.len() + padding, 0);
+            assert_eq!(scan(&inner), Some((22, 3)), "{padding}");
+        }
+        assert_eq!(scan(&[0; 40]), None);
+        assert_eq!(scan(&[]), None);
+        assert_eq!(scan(&[21]), Some((21, 0)));
     }
 }

@@ -17,8 +17,10 @@ use core::fmt;
 
 use oxi_ssl_rand::Rng;
 use oxi_ssl_x509::Certificate;
+use zeroize::Zeroize;
 
 use crate::config::BoxedRng;
+use crate::deframer::append_wiping;
 use crate::message::{
     KeyUpdateRequest, check_new_session_ticket, decode_key_update, encode_key_update, kind,
 };
@@ -114,12 +116,15 @@ impl RecordWriter {
         if self.pending.is_empty() {
             return Ok(());
         }
-        let pending = core::mem::take(&mut self.pending);
+        let mut pending = core::mem::take(&mut self.pending);
         let sealer = self.sealer.as_mut().ok_or(Error::InvalidRecord)?;
-        for fragment in pending.chunks(MAX_PLAINTEXT_LEN) {
-            let _ = sealer.seal(ContentType::Handshake, fragment, 0, &mut self.out)?;
-        }
-        Ok(())
+        let sealed = pending.chunks(MAX_PLAINTEXT_LEN).try_for_each(|fragment| {
+            sealer
+                .seal(ContentType::Handshake, fragment, 0, &mut self.out)
+                .map(drop)
+        });
+        pending.zeroize();
+        sealed
     }
 
     /// Seals what is queued under the old key, then protects every record
@@ -414,7 +419,7 @@ impl Connection {
         buf[..len].copy_from_slice(&waiting[..len]);
         self.received_start += len;
         if self.received_start == self.received.len() {
-            self.received.clear();
+            self.received.zeroize();
             self.received_start = 0;
         }
         len
@@ -586,7 +591,11 @@ impl Connection {
                         return Err(Error::UnexpectedMessage);
                     }
                     self.reassembler.check_boundary()?;
-                    self.received.extend_from_slice(plaintext.content);
+                    append_wiping(
+                        &mut self.received,
+                        &mut self.received_start,
+                        plaintext.content,
+                    );
                 }
                 ContentType::ChangeCipherSpec => return Err(Error::UnexpectedRecord),
             }
@@ -681,6 +690,13 @@ impl Connection {
         self.writer.set_keys(&traffic.write)?;
         self.write_epoch += 1;
         Ok(())
+    }
+}
+
+impl Drop for Connection {
+    fn drop(&mut self) {
+        self.received.zeroize();
+        self.writer.pending.zeroize();
     }
 }
 
