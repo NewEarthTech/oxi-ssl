@@ -7,10 +7,10 @@
 //!
 //! WOTS+ chains and FORS leaves are many independent runs of PRF and F, and
 //! [`Suite::runs`] takes them together. The SHA-2 instantiation hashes four
-//! at a time, one per lane of [`oxi_ssl_hash::sha256::compress`], as the
-//! SPHINCS+ authors' AVX2 implementation hashes eight chains side by side
-//! (Bernstein, Hülsing, Kölbl, Niederhagen, Rijneveld and Schwabe, "The
-//! SPHINCS+ Signature Framework", ACM CCS 2019, section 7).
+//! at a time, one per lane of [`oxi_ssl_hash::sha256::compress`], the
+//! parallelism across chains and leaves that vectorized SPHINCS+
+//! implementations use (Bernstein, Hülsing, Kölbl, Niederhagen, Rijneveld
+//! and Schwabe, "The SPHINCS+ Signature Framework", ACM CCS 2019).
 
 use oxi_ssl_hash::{Digest, Hmac, Shake256, Xof, XofReader, keccak_f1600, sha256};
 use zeroize::Zeroizing;
