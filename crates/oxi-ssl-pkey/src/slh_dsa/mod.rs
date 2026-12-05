@@ -23,6 +23,43 @@
 //! key.verifying_key().verify(b"message", b"context", &signature)?;
 //! # Ok::<(), oxi_ssl_pkey::slh_dsa::Error>(())
 //! ```
+//!
+//! # Stack
+//!
+//! Key generation, key loading and signing compute with SK.seed and SK.prf,
+//! and the compiler leaves copies of their values in the frames it uses:
+//! spills of the hash lanes and the Keccak state. Each of these operations
+//! therefore wipes 33,536 bytes of stack below the method's own frame when
+//! it returns (`crate::stack::wiping_stack`), one size for all twelve
+//! parameter sets. Verification uses only public values and wipes nothing.
+//!
+//! The size covers the larger of two needs. In a release build on x86-64,
+//! measured by painting the stack, the deepest operation is signing with
+//! SLH-DSA-SHA2-256s at 15,632 bytes; key generation takes at most 14,992,
+//! and the SHAKE sets at most 12,920. One and a half times that is 23,448
+//! bytes. The static bound on thumbv7em is 26,816 bytes for signing and
+//! 23,688 for key generation, both with SHA2 category 5, and one and a
+//! quarter times 26,816 is 33,520 bytes. The bound comes from
+//! `scripts/stack-bound.py` run with `--recursion 9xmss_node=8 --recursion
+//! 9fors_node=12 --recursion 9quicksort=17 --recursion 11median3_rec=2`:
+//! the XMSS and FORS nodes recurse once for each tree level above the leaf
+//! groups, and the sort of run lengths in the SHA2 lane engine recurses at
+//! most 17 times on its at most 268 runs. That sort alone accounts for 7968
+//! bytes of the signing bound.
+//!
+//! The wipe writes all of its region, so it sets the least free stack a
+//! caller needs. On thumbv7em that is 33,680 bytes: the wipe's frame of
+//! 33,552 bytes under the largest method frame, the 128 bytes of
+//! `sign_prehash_deterministic`. `generate`, `sign` and `sign_prehash` are
+//! generic over the random generator and add their own frame, and they call
+//! the generator before the wiped region, not inside it.
+//!
+//! A debug build uses much more stack, so there the wipe is partial.
+//! Measured on x86-64, SLH-DSA-SHA2-128f to SLH-DSA-SHA2-256f take 45,368
+//! to 50,152 bytes, and SLH-DSA-SHAKE-128f and SLH-DSA-SHAKE-256f 11,624 to
+//! 16,888. After key generation or signing with SLH-DSA-SHA2-192f or
+//! SLH-DSA-SHA2-256f in a debug build, the words of one secret WOTS+ chain
+//! value stay in SHA-256's message schedule slots, about 47 KB down.
 
 mod address;
 mod params;
@@ -101,6 +138,18 @@ macro_rules! dispatch {
             (Family::Shake, Category::Five) => $func::<Shake<32>, 32>(params, $($arg),*),
         }
     }};
+}
+
+/// The stack an operation with SK.seed or SK.prf may use, in 64-bit words:
+/// 33,536 bytes, the larger of one and a half times the deepest a release
+/// build on x86-64 reaches and one and a quarter times the static bound on
+/// thumbv7em (the module documentation, "Stack").
+const STACK_WORDS: usize = 4192;
+
+/// Runs `f`, which computes with SK.seed or SK.prf, then zeroes the stack
+/// it used (`crate::stack::wiping_stack`).
+fn wiping_stack<T>(f: impl FnOnce() -> T) -> T {
+    crate::stack::wiping_stack::<STACK_WORDS, T>(f)
 }
 
 /// The first `N` bytes of `bytes`, a public value whose length the caller
@@ -232,10 +281,11 @@ impl SigningKey {
         if bytes.len() != 4 * n {
             return Err(Error::InvalidLength);
         }
+        let (seeds, root) = bytes.split_at(PK_ROOT * n);
         let mut key = Self::empty(set);
-        key.bytes[..4 * n].copy_from_slice(bytes);
-        let root = dispatch!(set, root_of(&key.bytes))?;
-        if !bool::from(root[..n].ct_eq(key.part(PK_ROOT))) {
+        key.bytes[..PK_ROOT * n].copy_from_slice(seeds);
+        key.set_root()?;
+        if !bool::from(key.part(PK_ROOT).ct_eq(root)) {
             return Err(Error::RootMismatch);
         }
         Ok(key)
@@ -250,10 +300,10 @@ impl SigningKey {
     }
 
     /// Computes PK.root from the SK.seed and PK.seed already in place and
-    /// writes it after them (Algorithm 18).
+    /// writes it after them (Algorithm 18), then wipes the stack.
     fn set_root(&mut self) -> Result<(), Error> {
         let n = self.set.n();
-        let root = dispatch!(self.set, root_of(&self.bytes))?;
+        let root = wiping_stack(|| dispatch!(self.set, root_of(&self.bytes)))?;
         self.bytes[PK_ROOT * n..(PK_ROOT + 1) * n].copy_from_slice(&root[..n]);
         Ok(())
     }
@@ -376,8 +426,9 @@ impl SigningKey {
         Ok(addrnd)
     }
 
+    /// Signs, then wipes the stack.
     fn sign_pieces(&self, message: &[&[u8]], opt_rand: &[u8]) -> Result<Vec<u8>, Error> {
-        dispatch!(self.set, sign_with(&self.bytes, message, opt_rand))
+        wiping_stack(|| dispatch!(self.set, sign_with(&self.bytes, message, opt_rand)))
     }
 }
 
