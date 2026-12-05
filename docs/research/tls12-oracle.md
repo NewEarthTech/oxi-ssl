@@ -29,7 +29,7 @@ Clean room: no OpenSSL source was read. Behavior comes from the man pages (opens
 | RSA key exchange | 6 (AES256-GCM-SHA384 to AES128-SHA) | No forward secrecy, and RSA decryption of the pre-master secret needs the Bleichenbacher countermeasure (RFC 5246 §7.4.7.1), a constant-time PKCS #1 v1.5 decryption this part does not take on |
 | PSK, DHE-PSK, ECDHE-PSK, RSA-PSK | 27 | External pre-shared keys are not configured anywhere yet, in TLS 1.3 either |
 | SRP | 4 | No SRP verifier store; deprecated in OpenSSL 3.0 |
-| CCM | 0 in DEFAULT | Not in DEFAULT; AES-CCM is not in `oxi-ssl-symm` |
+| CCM | 0 in DEFAULT | Not in DEFAULT; AES-CCM reached `oxi-ssl-symm` with the AES modes, after this part was built, so the CCM suites go with part 2 |
 
 ## What the oracles do
 
