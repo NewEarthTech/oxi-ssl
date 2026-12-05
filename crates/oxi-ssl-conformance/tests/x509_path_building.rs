@@ -41,7 +41,7 @@ const HOSTILE_BOUND: Duration = Duration::from_secs(2);
 
 /// The longest verifying against the large pool may take, in a debug
 /// build at a load average of 20.
-const LARGE_POOL_BOUND: Duration = Duration::from_secs(5);
+const LARGE_POOL_BOUND: Duration = Duration::from_secs(1);
 
 fn options() -> VerifyOptions {
     VerifyOptions::new(date_time_from_unix(1_780_272_000).expect("time"))
