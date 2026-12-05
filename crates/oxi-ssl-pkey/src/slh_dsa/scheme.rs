@@ -19,7 +19,7 @@ use subtle::ConstantTimeEq;
 
 use super::address::{Address, Kind};
 use super::params::{MAX_K, MAX_LEN, MAX_M, Params};
-use super::suite::Suite;
+use super::suite::{Run, Suite};
 
 /// An n-byte value.
 type Node<const N: usize> = [u8; N];
@@ -68,29 +68,25 @@ impl<'p, S: Suite<N>, const N: usize> Public<'p, S, N> {
         digits
     }
 
-    /// Algorithm 5, chain: F iterated `steps` times on `x` from position
-    /// `start`, in place.
-    fn chain(&self, x: &mut Node<N>, start: u32, steps: u32, mut adrs: Address) {
-        for position in start..start + steps {
-            adrs.set_hash(position);
-            self.suite.f(adrs, x);
-        }
-    }
-
     /// Algorithm 8, wots_pkFromSig. `adrs` is the WOTS_HASH address of the
     /// key pair.
-    fn wots_pk_from_sig(&self, sig: &[Node<N>], message: &Node<N>, mut adrs: Address) -> Node<N> {
+    fn wots_pk_from_sig(&self, sig: &[Node<N>], message: &Node<N>, adrs: Address) -> Node<N> {
         let len = self.params.len();
         let last = (1u32 << self.params.lg_w) - 1;
         let digits = self.wots_digits(message);
         let mut ends = [[0u8; N]; MAX_LEN];
-        for (chain, ((end, value), &digit)) in
-            (0u32..).zip(ends.iter_mut().zip(sig).zip(&digits[..len]))
-        {
-            adrs.set_chain(chain);
+        for (end, value) in ends.iter_mut().zip(sig) {
             *end = *value;
-            self.chain(end, digit, last - digit, adrs);
         }
+        self.suite.runs(None, &mut ends[..len], |chain| {
+            let digit = digits[chain];
+            Run {
+                prf: None,
+                adrs: chain_address(adrs, chain),
+                first: digit,
+                steps: last - digit,
+            }
+        });
         let pk_adrs = adrs.with_kind_and_key_pair(Kind::WotsPk);
         self.suite.t(pk_adrs, &ends[..len])
     }
@@ -237,35 +233,39 @@ impl<'p, S: Suite<N>, const N: usize> Secret<'p, S, N> {
 
     /// Algorithm 6, wots_pkGen. `adrs` is the WOTS_HASH address of the key
     /// pair.
-    fn wots_pk_gen(&self, mut adrs: Address) -> Node<N> {
+    fn wots_pk_gen(&self, adrs: Address) -> Node<N> {
         let p = self.public.params;
         let len = p.len();
         let last = (1u32 << p.lg_w) - 1;
-        let mut sk_adrs = adrs.with_kind_and_key_pair(Kind::WotsPrf);
         let mut ends = [[0u8; N]; MAX_LEN];
-        for (chain, end) in (0u32..).zip(&mut ends[..len]) {
-            sk_adrs.set_chain(chain);
-            self.prf(sk_adrs, end);
-            adrs.set_chain(chain);
-            self.public.chain(end, 0, last, adrs);
-        }
+        self.wots_chains(adrs, &mut ends[..len], |_| last);
         self.public
             .suite
             .t(adrs.with_kind_and_key_pair(Kind::WotsPk), &ends[..len])
     }
 
     /// Algorithm 7, wots_sign, appending len nodes to `sig`.
-    fn wots_sign(&self, message: &Node<N>, mut adrs: Address, sig: &mut Vec<Node<N>>) {
+    fn wots_sign(&self, message: &Node<N>, adrs: Address, sig: &mut Vec<Node<N>>) {
         let len = self.public.params.len();
         let digits = self.public.wots_digits(message);
-        let mut sk_adrs = adrs.with_kind_and_key_pair(Kind::WotsPrf);
-        for (chain, &digit) in (0u32..).zip(&digits[..len]) {
-            sk_adrs.set_chain(chain);
-            let value = next_node(sig);
-            self.prf(sk_adrs, value);
-            adrs.set_chain(chain);
-            self.public.chain(value, 0, digit, adrs);
-        }
+        let start = sig.len();
+        sig.resize(start + len, [0; N]);
+        self.wots_chains(adrs, &mut sig[start..], |chain| digits[chain]);
+    }
+
+    /// Lines 1 to 5 of Algorithm 6 and 8 to 12 of Algorithm 7: chain `i`
+    /// of the key pair at `adrs` (a WOTS_HASH address) from its secret,
+    /// PRF of its WOTS_PRF address, to position `end(i)`, into `out[i]`.
+    fn wots_chains(&self, adrs: Address, out: &mut [Node<N>], end: impl Fn(usize) -> u32) {
+        let sk_adrs = adrs.with_kind_and_key_pair(Kind::WotsPrf);
+        self.public
+            .suite
+            .runs(Some(self.sk_seed), out, |chain| Run {
+                prf: Some(chain_address(sk_adrs, chain)),
+                adrs: chain_address(adrs, chain),
+                first: 0,
+                steps: end(chain),
+            });
     }
 
     /// Algorithm 9, xmss_node: the node at `index` on height `height` of the
@@ -326,20 +326,55 @@ impl<'p, S: Suite<N>, const N: usize> Secret<'p, S, N> {
         self.prf(sk_adrs, out);
     }
 
-    /// Algorithm 15, fors_node.
+    /// Algorithm 15, fors_node. A subtree of height at most
+    /// [`LEAF_GROUP_HEIGHT`] computes its leaves together.
     fn fors_node(&self, index: u32, height: u32, adrs: Address) -> Node<N> {
-        let mut node_adrs = adrs;
-        node_adrs.set_tree_height(height);
-        node_adrs.set_tree_index(index);
-        if height == 0 {
-            let mut leaf = [0u8; N];
-            self.fors_sk_gen(adrs, index, &mut leaf);
-            self.public.suite.f(node_adrs, &mut leaf);
-            return leaf;
+        if height <= LEAF_GROUP_HEIGHT {
+            return self.fors_subtree(index, height, adrs);
         }
         let left = self.fors_node(2 * index, height - 1, adrs);
         let right = self.fors_node(2 * index + 1, height - 1, adrs);
+        let mut node_adrs = adrs;
+        node_adrs.set_tree_height(height);
+        node_adrs.set_tree_index(index);
         self.public.suite.h(node_adrs, &left, &right)
+    }
+
+    /// Algorithm 15 for a subtree of height at most [`LEAF_GROUP_HEIGHT`]:
+    /// its leaves, F of their secrets (Algorithm 14), in one call to
+    /// [`Suite::runs`], then its inner nodes level by level.
+    fn fors_subtree(&self, index: u32, height: u32, adrs: Address) -> Node<N> {
+        let mut nodes = [[0u8; N]; 1 << LEAF_GROUP_HEIGHT];
+        let width = 1usize << height;
+        let first = index << height;
+        let sk_adrs = adrs.with_kind_and_key_pair(Kind::ForsPrf);
+        self.public
+            .suite
+            .runs(Some(self.sk_seed), &mut nodes[..width], |leaf| {
+                let leaf = first + leaf as u32;
+                let mut prf = sk_adrs;
+                prf.set_tree_index(leaf);
+                let mut leaf_adrs = adrs;
+                leaf_adrs.set_tree_height(0);
+                Run {
+                    prf: Some(prf),
+                    adrs: leaf_adrs,
+                    first: leaf,
+                    steps: 1,
+                }
+            });
+        for level in 1..=height {
+            let mut node_adrs = adrs;
+            node_adrs.set_tree_height(level);
+            for parent in 0..width >> level {
+                node_adrs.set_tree_index((first >> level) + parent as u32);
+                nodes[parent] =
+                    self.public
+                        .suite
+                        .h(node_adrs, &nodes[2 * parent], &nodes[2 * parent + 1]);
+            }
+        }
+        nodes[0]
     }
 
     /// Algorithm 16, fors_sign, appending k groups of a secret value and an
@@ -390,6 +425,17 @@ impl<'p, S: Suite<N>, const N: usize> Secret<'p, S, N> {
         self.ht_sign(&pk_fors, tree, leaf, &mut sig);
         sig.into_flattened()
     }
+}
+
+/// The height of the FORS subtrees whose leaves [`Secret::fors_subtree`]
+/// computes in one call to [`Suite::runs`]: four leaves, one per SHA-256
+/// lane.
+const LEAF_GROUP_HEIGHT: u32 = 2;
+
+/// `adrs` with chain address `chain`, a WOTS+ chain index below len.
+fn chain_address(mut adrs: Address, chain: usize) -> Address {
+    adrs.set_chain(chain as u32);
+    adrs
 }
 
 /// A zero node appended to `sig`, for a value to be computed in place.
