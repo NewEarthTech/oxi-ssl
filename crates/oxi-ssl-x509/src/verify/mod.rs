@@ -231,8 +231,9 @@ pub fn verify_with(
 /// The extensions oxi-ssl processes when they are critical. Others marked
 /// critical fail the certificate (RFC 5280 section 4.2), the key
 /// identifiers, alternative issuer names and access descriptions included,
-/// which RFC 5280 never lets a CA mark critical.
-const HANDLED: [ObjectIdentifier; 10] = [
+/// which RFC 5280 never lets a CA mark critical, as OpenSSL 4.1.1 does
+/// (docs/research/x509-oracle.md).
+const HANDLED: [ObjectIdentifier; 11] = [
     BasicConstraints::OID,
     KeyUsage::OID,
     ExtendedKeyUsage::OID,
@@ -243,7 +244,12 @@ const HANDLED: [ObjectIdentifier; 10] = [
     PolicyConstraints::OID,
     InhibitAnyPolicy::OID,
     NETSCAPE_CERT_TYPE,
+    CRL_DISTRIBUTION_POINTS,
 ];
+
+/// cRLDistributionPoints (RFC 5280 section 4.2.1.13), which revocation
+/// checking reads; OpenSSL handles it critical too.
+const CRL_DISTRIBUTION_POINTS: ObjectIdentifier = ObjectIdentifier::from_dotted("2.5.29.31");
 
 /// Netscape's certificate type, which OpenSSL's purposes read.
 const NETSCAPE_CERT_TYPE: ObjectIdentifier = ObjectIdentifier::from_dotted("2.16.840.1.113730.1.1");

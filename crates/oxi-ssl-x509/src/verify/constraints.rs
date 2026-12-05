@@ -229,7 +229,7 @@ fn suffix_within(name: &str, base: &str) -> bool {
 fn email_within(name: &str, base: &str) -> Result<bool, VerifyErrorKind> {
     let (local, domain) = name
         .rsplit_once('@')
-        .filter(|(local, _)| !local.is_empty())
+        .filter(|(local, _)| mailbox_local_part(local))
         .ok_or(VerifyErrorKind::UnsupportedNameSyntax)?;
     let domain = to_a_labels(domain).ok_or(VerifyErrorKind::UnsupportedNameSyntax)?;
     if let Some((base_local, base_domain)) = base.rsplit_once('@') {
@@ -248,6 +248,13 @@ fn email_within(name: &str, base: &str) -> Result<bool, VerifyErrorKind> {
     }
     let host = to_a_labels(base).ok_or(VerifyErrorKind::UnsupportedConstraintSyntax)?;
     Ok(domain == host)
+}
+
+/// A local part RFC 5321 section 4.1.2 allows: not empty, and an `@` only
+/// inside a quoted string.
+fn mailbox_local_part(local: &str) -> bool {
+    let quoted = local.len() >= 2 && local.starts_with('"') && local.ends_with('"');
+    !local.is_empty() && (quoted || !local.contains('@'))
 }
 
 /// An address against an address and a mask of the same family.
@@ -337,6 +344,11 @@ mod tests {
         assert_eq!(email_within("a@sub.example.com", "example.com"), Ok(false));
         assert_eq!(email_within("a@sub.example.com", ".example.com"), Ok(true));
         assert_eq!(email_within("a@example.com", ".example.com"), Ok(false));
+        assert_eq!(
+            email_within("invalid@address@example.com", "example.com"),
+            Err(super::VerifyErrorKind::UnsupportedNameSyntax)
+        );
+        assert_eq!(email_within("\"a@b\"@example.com", "example.com"), Ok(true));
     }
 
     #[test]

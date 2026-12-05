@@ -147,6 +147,229 @@ struct Column {
     verdicts: Vec<Verdict>,
 }
 
+/// Cases where oxi-ssl's verdict differs from limbo's expected result: an
+/// id, or an id prefix ending in `*`, and the rule behind oxi-ssl's answer.
+const LIMBO_DIFFERENCES: &[(&str, &str)] = &[
+    (
+        "pathlen::validation-ignores-pathlen-in-leaf",
+        "the target is a CA with keyUsage keyCertSign alone, which sslserver refuses (openssl-verification-options(1)); 4.1.1 refuses it too",
+    ),
+    (
+        "rfc5280::ca-as-leaf",
+        "the target is a CA with keyUsage keyCertSign alone, which sslserver refuses (openssl-verification-options(1)); 4.1.1 refuses it too",
+    ),
+    (
+        "pathlen::max-chain-depth-1-self-issued",
+        "-verify_depth counts every intermediate, self-issued ones too (openssl-verification-options(1)); 4.1.1 refuses it too",
+    ),
+    (
+        "rfc5280::aki::*",
+        "a rule RFC 5280 sets for the issuing CA, which path validation (section 6) does not check; 4.1.1 accepts it too",
+    ),
+    (
+        "rfc5280::ski::*",
+        "a rule RFC 5280 sets for the issuing CA, which path validation (section 6) does not check; 4.1.1 accepts it too",
+    ),
+    (
+        "rfc5280::nc::permitted-dns-match-noncritical",
+        "a rule RFC 5280 sets for the issuing CA, which path validation (section 6) does not check; 4.1.1 accepts it too",
+    ),
+    (
+        "rfc5280::nc::not-allowed-in-ee-*",
+        "a rule RFC 5280 sets for the issuing CA, which path validation (section 6) does not check; 4.1.1 accepts it too",
+    ),
+    (
+        "rfc5280::pc::ica-noncritical-pc",
+        "a rule RFC 5280 sets for the issuing CA, which path validation (section 6) does not check; 4.1.1 accepts it too",
+    ),
+    (
+        "rfc5280::san::noncritical-with-empty-subject",
+        "a rule RFC 5280 sets for the issuing CA, which path validation (section 6) does not check; 4.1.1 accepts it too",
+    ),
+    (
+        "rfc5280::serial::*",
+        "RFC 5280 4.1.2.2 asks users to handle zero, negative and long serial numbers gracefully; 4.1.1 accepts them too",
+    ),
+    (
+        "rfc5280::ca-empty-subject",
+        "a rule RFC 5280 sets for the issuing CA, which path validation (section 6) does not check; 4.1.1 accepts it too",
+    ),
+    (
+        "rfc5280::root-non-critical-basic-constraints",
+        "a rule RFC 5280 sets for the issuing CA, which path validation (section 6) does not check; 4.1.1 accepts it too",
+    ),
+    (
+        "rfc5280::leaf-ku-keycertsign",
+        "a rule RFC 5280 sets for the issuing CA, which path validation (section 6) does not check; 4.1.1 accepts it too",
+    ),
+    (
+        "rfc5280::root-missing-basic-constraints",
+        "RFC 5280 section 6 does not process the trust anchor's extensions, and OpenSSL lets a root without basicConstraints anchor a path",
+    ),
+    (
+        "rfc5280::nc::invalid-dnsname-leading-period",
+        "RFC 5280 4.2.1.10 gives a leading period in a dNSName constraint no meaning; oxi-ssl reads it as the names below, as 4.1.1 does",
+    ),
+    (
+        "rfc5280::san::underscore-dns",
+        "RFC 5280 4.2.1.6 asks the CA for preferred name syntax; oxi-ssl takes an underscore in a DNS name, as 4.1.1 does",
+    ),
+    (
+        "rfc9881::ml-dsa-44-key-*",
+        "an RFC 9881 rule for the issuing CA on ML-DSA key usage, which path validation does not check; 4.1.1 accepts it too",
+    ),
+    (
+        "webpki::cryptographydotio-chain",
+        "RSA: oxi-ssl-pkcs reads no RSA key until M3b part 2, so the issuer's key does not decode (error 6)",
+    ),
+    (
+        "webpki::*",
+        "a CA/Browser Forum Baseline Requirements rule, not RFC 5280's; 4.1.1 accepts it too",
+    ),
+    (
+        "bettertls::pathbuilding::tc8",
+        "a SHA-1 signature on the only valid path: with no security level oxi-ssl accepts it, as `openssl verify` does; level 1 and up refuse it (error 68)",
+    ),
+    (
+        "bettertls::pathbuilding::tc15",
+        "a SHA-1 signature on the only valid path: with no security level oxi-ssl accepts it, as `openssl verify` does; level 1 and up refuse it (error 68)",
+    ),
+    (
+        "bettertls::pathbuilding::tc41",
+        "a SHA-1 signature on the only valid path: with no security level oxi-ssl accepts it, as `openssl verify` does; level 1 and up refuse it (error 68)",
+    ),
+    (
+        "bettertls::pathbuilding::tc47",
+        "a SHA-1 signature on the only valid path: with no security level oxi-ssl accepts it, as `openssl verify` does; level 1 and up refuse it (error 68)",
+    ),
+    (
+        "bettertls::pathbuilding::tc74",
+        "a SHA-1 signature on the only valid path: with no security level oxi-ssl accepts it, as `openssl verify` does; level 1 and up refuse it (error 68)",
+    ),
+    (
+        "bettertls::pathbuilding::tc80",
+        "a SHA-1 signature on the only valid path: with no security level oxi-ssl accepts it, as `openssl verify` does; level 1 and up refuse it (error 68)",
+    ),
+    (
+        "online::*",
+        "RSA: oxi-ssl-pkcs reads no RSA key until M3b part 2, so the issuer's key does not decode (error 6)",
+    ),
+];
+
+/// Cases where oxi-ssl and OpenSSL 4.1.1 differ on accepting the chain, in
+/// the same form.
+const ORACLE_DIFFERENCES: &[(&str, &str)] = &[
+    (
+        "cve::cve-2025-61727",
+        "RFC 5280 4.2.1.10 and RFC 9525 6.3: a wildcard name inside an excluded subtree's reach (`*.example.com` over `bar.example.com`) violates it",
+    ),
+    (
+        "rfc5280::nc::nc-forbids-dnsname-wildcard-san",
+        "RFC 5280 4.2.1.10 and RFC 9525 6.3: a wildcard name inside an excluded subtree's reach (`*.example.com` over `bar.example.com`) violates it",
+    ),
+    (
+        "rfc5280::nc::permitted-empty-sequence-excluded-nonempty",
+        "RFC 5280 4.2.1.10: GeneralSubtrees is SIZE (1..MAX), so an empty or NULL list does not decode (error 41)",
+    ),
+    (
+        "rfc5280::nc::permitted-nonempty-excluded-empty-sequence",
+        "RFC 5280 4.2.1.10: GeneralSubtrees is SIZE (1..MAX), so an empty or NULL list does not decode (error 41)",
+    ),
+    (
+        "webpki::nc::intermediate-permitted-excluded-subtrees-both-*",
+        "RFC 5280 4.2.1.10: GeneralSubtrees is SIZE (1..MAX), so an empty or NULL list does not decode (error 41)",
+    ),
+    (
+        "rfc5280::nc::nc-permits-invalid-dns-san",
+        "RFC 5280 4.2.1.6: a dNSName with an empty label is malformed, and a malformed name under a constraint fails (error 53)",
+    ),
+    (
+        "rfc5280::nc::nc-permits-invalid-email-san",
+        "RFC 5321 4.1.2: an `@` in a local part only inside a quoted string, so the name is malformed (error 53)",
+    ),
+    (
+        "rfc5280::nc::nc-forbids-alternate-chain-ica",
+        "RFC 4158 and RFC 5280 6.1: when the path through one issuer fails, path building tries the others; 4.1.1 keeps the first issuer it finds",
+    ),
+    (
+        "rfc5280::nc::nc-forbids-same-chain-ica",
+        "RFC 4158 and RFC 5280 6.1: when the path through one issuer fails, path building tries the others; 4.1.1 keeps the first issuer it finds",
+    ),
+    (
+        "bettertls::pathbuilding::*",
+        "RFC 4158 and RFC 5280 6.1: when the path through one issuer fails, path building tries the others; 4.1.1 keeps the first issuer it finds",
+    ),
+    (
+        "webpki::san::wildcard-embedded-leftmost-san",
+        "RFC 9525 6.3: a wildcard is only the whole leftmost label",
+    ),
+    (
+        "webpki::cryptographydotio-chain",
+        "RSA: oxi-ssl-pkcs reads no RSA key until M3b part 2, so the issuer's key does not decode (error 6)",
+    ),
+    (
+        "webpki::forbidden-*",
+        "the root's key is P-192, DSA or RSA, which oxi-ssl does not decode (error 6)",
+    ),
+    (
+        "online::*",
+        "RSA: oxi-ssl-pkcs reads no RSA key until M3b part 2, so the issuer's key does not decode (error 6)",
+    ),
+];
+
+/// The reason `table` gives for `id`, by its index.
+fn explain(table: &[(&str, &str)], id: &str) -> Option<usize> {
+    table
+        .iter()
+        .position(|(pattern, _)| match pattern.strip_suffix('*') {
+            Some(prefix) => id.starts_with(prefix),
+            None => id == *pattern,
+        })
+}
+
+/// Checks that every case where `verdicts` and `reference` differ on
+/// accepting is in `table`, and every entry of `table` still applies.
+fn check_differences(
+    label: &str,
+    cases: &[Case],
+    verdicts: &[Verdict],
+    reference: impl Fn(usize, &Case) -> bool,
+    table: &[(&str, &str)],
+) {
+    let mut used = vec![false; table.len()];
+    let mut unexplained = Vec::new();
+    let mut differ = 0;
+    for (index, (case, verdict)) in cases.iter().zip(verdicts).enumerate() {
+        if verdict.accepts() == reference(index, case) {
+            continue;
+        }
+        differ += 1;
+        match explain(table, &case.id) {
+            Some(entry) => used[entry] = true,
+            None => unexplained.push(format!("{}\t{verdict}", case.id)),
+        }
+    }
+    eprintln!("oxi-ssl against {label}: {differ} cases differ, each with its rule");
+    for line in &unexplained {
+        println!("unexplained against {label}: {line}");
+    }
+    let stale: Vec<&str> = table
+        .iter()
+        .zip(&used)
+        .filter(|(_, used)| !**used)
+        .map(|((pattern, _), _)| *pattern)
+        .collect();
+    assert!(
+        unexplained.is_empty(),
+        "{} unexplained differences against {label}",
+        unexplained.len()
+    );
+    assert!(
+        stale.is_empty(),
+        "entries for {label} that no longer differ: {stale:?}"
+    );
+}
+
 fn list(record: &Record, key: &str) -> Vec<String> {
     record
         .get(key)
@@ -668,11 +891,30 @@ fn limbo_through_openssl_verify() {
     check_schema(&cases);
     let oxi = oxi_column(&cases);
     assert_eq!(oxi.verdicts.len(), cases.len());
+    check_differences(
+        "limbo's expected results",
+        &cases,
+        &oxi.verdicts,
+        |_, case| case.expected == Expected::Success,
+        LIMBO_DIFFERENCES,
+    );
     let oracles = oracles();
     if oracles.is_empty() {
         eprintln!("SKIP x509_path_limbo: no oracle");
     }
     let mut columns = oracle_columns(&oracles, &cases);
+    if let Some(column) = columns
+        .iter()
+        .find(|column| column.name.starts_with("OpenSSL 4.1."))
+    {
+        check_differences(
+            "OpenSSL 4.1",
+            &cases,
+            &oxi.verdicts,
+            |index, _| column.verdicts[index].accepts(),
+            ORACLE_DIFFERENCES,
+        );
+    }
     columns.push(oxi);
     for column in &columns {
         assert_eq!(column.verdicts.len(), cases.len(), "{}", column.name);
