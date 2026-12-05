@@ -16,13 +16,6 @@ use oxi_ssl_rand::Rng;
 use subtle::ConstantTimeEq;
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
-/// The u-coordinate of the curve25519 base point.
-const BASE_POINT: [u8; 32] = {
-    let mut u = [0u8; 32];
-    u[0] = 9;
-    u
-};
-
 /// The X25519 function of RFC 7748: multiplies the point with u-coordinate
 /// `u` by `scalar` after clamping it, and returns the resulting u-coordinate.
 ///
@@ -73,7 +66,7 @@ impl PrivateKey {
     /// The public key: the u-coordinate of this key times the base point.
     pub fn public_key(&self) -> PublicKey {
         let mut key = PublicKey([0; 32]);
-        crate::curve25519::montgomery::x25519(&self.0, &BASE_POINT, &mut key.0);
+        crate::curve25519::montgomery::x25519_base(&self.0, &mut key.0);
         key
     }
 
