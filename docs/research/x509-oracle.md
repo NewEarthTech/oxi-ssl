@@ -142,7 +142,7 @@ Agreement, every comparison byte for byte, each on 4.1.1 and 3.5.10, under 61 fl
 
 Mutations: 34 mutants of the printer (20 escape and character rules, 7 separators and layouts, 5 named sets, 2 parser rules), each a one-line change, all killed by `generated_names_print_like_x509` against 4.1.1, after a control run of the unchanged tree passed.
 
-A shape keeps each attribute's type and string type and its characters, but for runs of lower-case letters and digits, of Latin-1 characters from 0x80, of other BMP characters and of characters past the BMP, which no flag treats apart; capitals stay because the compat separators read them. `every_corpus_name_under_every_flag_set` (ignored) prints all 30,294 under all 61 flag sets.
+A shape keeps each attribute's type and string type and its characters, but for runs of lower-case letters and digits, of Latin-1 characters from 0x80, of other BMP characters and of characters past the BMP, which no flag treats apart; capitals stay because the compat separators read them. `every_corpus_name_under_every_flag_set` (ignored, 271 s at a load average of 25) prints all 30,294 under all 61 flag sets: 3,695,868 prints over both oracles, none different.
 
 ## Path validation
 
