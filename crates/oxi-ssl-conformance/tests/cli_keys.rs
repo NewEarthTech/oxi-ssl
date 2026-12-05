@@ -371,7 +371,9 @@ fn kem_secrets_agree_both_ways() {
 }
 
 /// The `-pkeyopt` sets a signer is checked under: none, and a context
-/// string where the algorithm takes one.
+/// string where the algorithm takes one. ECDSA is checked over a digest
+/// made already, and over the message itself with `-rawin` and `-digest`,
+/// which digest it first.
 fn signature_options(algorithm: &str) -> Vec<Vec<&'static str>> {
     let context = ["-pkeyopt", "context-string:oxi-ssl"];
     match algorithm {
@@ -385,7 +387,14 @@ fn signature_options(algorithm: &str) -> Vec<Vec<&'static str>> {
             context.to_vec(),
             vec!["-pkeyopt", "instance:Ed448ph"],
         ],
-        _ if algorithm.starts_with("P-") => vec![vec![]],
+        _ if algorithm.starts_with("P-") => vec![
+            vec![],
+            vec!["-rawin"],
+            vec!["-digest", "sha256"],
+            vec!["-digest", "SHA2-384"],
+            vec!["-digest", "sha3-512"],
+            vec!["-digest", "sha1"],
+        ],
         _ => vec![vec![], context.to_vec()],
     }
 }
@@ -400,17 +409,18 @@ fn signatures_verify_both_ways() {
         SIGNERS,
         expected,
         |bench, oracle, algorithm| {
-            let (message, other) = if algorithm.starts_with("P-") {
-                bench.write("other.bin", &[0x55; 32]);
-                ("digest.bin", "other.bin")
-            } else {
-                ("msg.txt", "other.txt")
-            };
+            bench.write("other.bin", &[0x55; 32]);
             let options = signature_options(algorithm);
             let mut round_trips = 0;
             for (signer, verifier) in both_ways(oracle) {
                 bench.keygen(signer, algorithm, "key");
                 for opts in &options {
+                    let digested = opts.iter().any(|opt| matches!(*opt, "-rawin" | "-digest"));
+                    let (message, other) = if algorithm.starts_with("P-") && !digested {
+                        ("digest.bin", "other.bin")
+                    } else {
+                        ("msg.txt", "other.txt")
+                    };
                     let mut sign = vec!["pkeyutl", "-sign", "-inkey", "key.pem", "-in", message];
                     sign.extend(["-out", "sig.bin"]);
                     sign.extend(opts);

@@ -9,7 +9,9 @@
 //!
 //! Signing and verifying read the whole input in one shot, as the oracle
 //! does, so the input must be a regular file. ML-DSA and SLH-DSA sign the
-//! message itself; there is no prehash.
+//! message itself; there is no prehash. ECDSA signs a digest: the input
+//! is that digest, or with `-rawin` or `-digest` the message, which streams
+//! through SHA-256 or the digest named first.
 //!
 //! Not here: RSA (`-encrypt`, `-decrypt`, `-verifyrecover`), `-rev`,
 //! `-asn1parse`, `-kdf`, `-kdflen`, `-kemop`, `-certin`, the pass-phrase
@@ -18,6 +20,7 @@
 
 use std::io::Read;
 
+use oxi_ssl::hash::{Algorithm, Hasher};
 use oxi_ssl::pkcs::{KeyAlgorithm, PrivateKey, PublicKey};
 use oxi_ssl::rand::SystemRng;
 use zeroize::Zeroizing;
@@ -263,6 +266,23 @@ fn operate(request: &PkeyutlRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
         );
         return Err(1);
     }
+    // ECDSA signs a digest. With -rawin or -digest the input is the message,
+    // which is digested first, with SHA-256 unless -digest names another.
+    let prehash = if algorithm == KeyAlgorithm::Ec && (request.rawin || request.digest.is_some()) {
+        let named = match request.digest {
+            Some(name) => std::str::from_utf8(name)
+                .ok()
+                .and_then(Algorithm::from_name),
+            None => Some(Algorithm::Sha256),
+        };
+        let Some(hash) = named.filter(|hash| !hash.is_xof()) else {
+            let _ = writeln!(io.stderr, "pkeyutl: Error initializing context");
+            return Err(1);
+        };
+        Some(hash)
+    } else {
+        None
+    };
     let peer = match request.peerkey {
         Some(path) if request.op == Op::Derive => Some(load_peer(request, path, &key, io)?),
         _ => None,
@@ -301,14 +321,10 @@ fn operate(request: &PkeyutlRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
             let Params::Signature(params) = params else {
                 return Err(1);
             };
-            if request.rawin && algorithm == KeyAlgorithm::Ec {
-                // The oracle hashes raw input for ECDSA with SHA-256, which
-                // this command does not do yet; signing the input as the
-                // digest would give a different signature.
-                let _ = writeln!(io.stderr, "{OPERATION_ERROR}");
-                return Err(1);
-            }
-            let message = read_oneshot(input);
+            let message = match prehash {
+                Some(hash) => digest_input(input, hash, io),
+                None => read_oneshot(input),
+            };
             match signature {
                 Some(signature) => Ok(verify(&key, &params, message, &signature, &mut sink, io)),
                 None => sign(request, &key, &params, message, &mut sink, io),
@@ -485,6 +501,39 @@ fn read_signature(path: &[u8], io: &mut Io<'_>) -> Result<Vec<u8>, u8> {
         1
     })
 }
+
+/// The digest under `hash` of the whole input, which streams from a file of
+/// any kind or from stdin, or the line the oracle prints when it cannot be
+/// read.
+fn digest_input(input: Option<Input>, hash: Algorithm, io: &mut Io<'_>) -> Result<Vec<u8>, String> {
+    let unreadable = || "Error reading raw input data".to_string();
+    let mut file;
+    let reader: &mut dyn Read = match input {
+        Some(Input::File(opened)) => {
+            file = opened;
+            &mut file
+        }
+        Some(Input::Stdin { .. }) | None => io.stdin,
+    };
+    let mut hasher = Hasher::new(hash);
+    let mut buf = vec![0u8; DIGEST_CHUNK];
+    loop {
+        match reader.read(&mut buf) {
+            Ok(0) => break,
+            Ok(read) => hasher.update(buf.get(..read).unwrap_or_default()),
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(_) => return Err(unreadable()),
+        }
+    }
+    let mut digest = vec![0; hash.output_len()];
+    hasher
+        .finalize_into(&mut digest)
+        .map_err(|_| unreadable())?;
+    Ok(digest)
+}
+
+/// How many bytes of raw input are digested at a time.
+const DIGEST_CHUNK: usize = 64 * 1024;
 
 /// The whole input of a one-shot signature, or the line the oracle prints
 /// when it cannot map it: stdin, or a file that is not a regular file.
