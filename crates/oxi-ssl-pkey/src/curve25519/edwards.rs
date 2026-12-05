@@ -580,7 +580,12 @@ mod tests {
 
     #[test]
     fn d_is_minus_121665_over_121666() {
-        let lhs = D.mul_small(121_666).add(&Fe::ONE.mul_small(121_665));
+        let small = |k: u32| {
+            let mut bytes = [0u8; 32];
+            bytes[..4].copy_from_slice(&k.to_le_bytes());
+            Fe::from_bytes(&bytes)
+        };
+        let lhs = D.mul(&small(121_666)).add(&small(121_665));
         assert!(bool::from(lhs.ct_eq(&Fe::ZERO)));
     }
 

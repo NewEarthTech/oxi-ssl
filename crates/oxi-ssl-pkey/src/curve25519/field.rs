@@ -3,7 +3,8 @@
 //! An element is five 51-bit limbs, least significant first. Every operation
 //! returns limbs below 2^52, which keeps every product in `mul` below 2^128.
 //! The value an element holds may be at or above p until `write_bytes`
-//! reduces it.
+//! reduces it. A [`Loose`] sum or difference skips the carry when the next
+//! operation is a product, which accepts limbs up to 2^54.
 
 use subtle::{Choice, ConditionallySelectable, ConstantTimeEq};
 use zeroize::{Zeroize, Zeroizing};
@@ -101,38 +102,24 @@ impl Fe {
         Self::ZERO.sub(self)
     }
 
-    /// The product, schoolbook on the limbs (Bernstein, Duif, Lange,
-    /// Schwabe, and Yang 2012, section 3). Every limb product is one 64 by
-    /// 64-bit multiplication: the factor 19 is applied to a limb below 2^52
-    /// in 64 bits, where 19 times it stays below 2^57.
+    /// The product, schoolbook on the limbs (`mul_limbs`).
+    #[inline(always)]
     pub(crate) fn mul(&self, rhs: &Self) -> Self {
-        let [a0, a1, a2, a3, a4] = self.0;
-        let [b0, b1, b2, b3, b4] = rhs.0;
-        // 2^255 = 19 mod p, so a limb product that lands at 2^(51k) for k >= 5
-        // folds back to 2^(51(k-5)) times 19.
-        let [b1_19, b2_19, b3_19, b4_19] = [b1 * 19, b2 * 19, b3 * 19, b4 * 19];
-        Self(carry_wide([
-            m(a0, b0) + m(a1, b4_19) + m(a2, b3_19) + m(a3, b2_19) + m(a4, b1_19),
-            m(a0, b1) + m(a1, b0) + m(a2, b4_19) + m(a3, b3_19) + m(a4, b2_19),
-            m(a0, b2) + m(a1, b1) + m(a2, b0) + m(a3, b4_19) + m(a4, b3_19),
-            m(a0, b3) + m(a1, b2) + m(a2, b1) + m(a3, b0) + m(a4, b4_19),
-            m(a0, b4) + m(a1, b3) + m(a2, b2) + m(a3, b1) + m(a4, b0),
-        ]))
+        Self(mul_limbs(&self.0, &rhs.0))
     }
 
-    /// The square: 15 limb products instead of 25, each cross term once
-    /// with a doubled factor.
     pub(crate) fn square(&self) -> Self {
-        let [a0, a1, a2, a3, a4] = self.0;
-        let [a0_2, a1_2, a2_2, a3_2] = [a0 * 2, a1 * 2, a2 * 2, a3 * 2];
-        let [a3_19, a4_19] = [a3 * 19, a4 * 19];
-        Self(carry_wide([
-            m(a0, a0) + m(a1_2, a4_19) + m(a2_2, a3_19),
-            m(a0_2, a1) + m(a2_2, a4_19) + m(a3, a3_19),
-            m(a0_2, a2) + m(a1, a1) + m(a3_2, a4_19),
-            m(a0_2, a3) + m(a1_2, a2) + m(a4, a4_19),
-            m(a0_2, a4) + m(a1_2, a3) + m(a2, a2),
-        ]))
+        Self(square_limbs(&self.0))
+    }
+
+    /// self + rhs without the carry, for one multiplication or squaring.
+    pub(crate) fn add_loose(&self, rhs: &Self) -> Loose {
+        Loose(core::array::from_fn(|i| self.0[i] + rhs.0[i]))
+    }
+
+    /// self - rhs without the carry, for one multiplication or squaring.
+    pub(crate) fn sub_loose(&self, rhs: &Self) -> Loose {
+        Loose(core::array::from_fn(|i| self.0[i] + FOUR_P[i] - rhs.0[i]))
     }
 
     /// Squares `k` times.
@@ -142,10 +129,6 @@ impl Fe {
             x = x.square();
         }
         x
-    }
-
-    pub(crate) fn mul_small(&self, k: u32) -> Self {
-        Self(carry_wide(self.0.map(|limb| m(limb, u64::from(k)))))
     }
 
     /// self^(2^250 - 1). xn is self^(2^n - 1); each is zeroized on drop,
@@ -205,6 +188,38 @@ impl Zeroize for Fe {
     }
 }
 
+/// A sum or difference of two elements before its carry: limbs below
+/// 2^53 + 2^52, which a product or a square accepts as a factor and carries
+/// back into an [`Fe`]. Another addition or subtraction could push a limb
+/// past what the product accepts, or below zero, so this type has neither:
+/// its one use is as a factor. It holds secrets on secret paths and is
+/// zeroized there like an [`Fe`].
+pub(crate) struct Loose([u64; 5]);
+
+impl Loose {
+    pub(crate) const ZERO: Self = Self([0; 5]);
+
+    #[inline(always)]
+    pub(crate) fn mul(&self, rhs: &Self) -> Fe {
+        Fe(mul_limbs(&self.0, &rhs.0))
+    }
+
+    pub(crate) fn square(&self) -> Fe {
+        Fe(square_limbs(&self.0))
+    }
+
+    /// The product with a small constant.
+    pub(crate) fn mul_small(&self, k: u32) -> Fe {
+        Fe(carry_wide(self.0.map(|limb| m(limb, u64::from(k)))))
+    }
+}
+
+impl Zeroize for Loose {
+    fn zeroize(&mut self) {
+        self.0.zeroize();
+    }
+}
+
 impl ConstantTimeEq for Fe {
     fn ct_eq(&self, other: &Self) -> Choice {
         self.to_bytes().ct_eq(&other.to_bytes())
@@ -233,13 +248,52 @@ fn carry(l: &mut [u64; 5]) {
     l[0] += top * 19;
 }
 
+/// The product of two elements whose limbs are below 2^54, schoolbook on
+/// the limbs (Bernstein, Duif, Lange, Schwabe, and Yang 2012, section 3).
+/// Every limb product is one 64 by 64-bit multiplication: the factor 19 is
+/// applied to the 64-bit limb, where 19 times 2^54 stays below 2^59, and
+/// each column sums five products below 2^113.
+#[inline(always)]
+fn mul_limbs(a: &[u64; 5], b: &[u64; 5]) -> [u64; 5] {
+    let [a0, a1, a2, a3, a4] = *a;
+    let [b0, b1, b2, b3, b4] = *b;
+    // 2^255 = 19 mod p, so a limb product that lands at 2^(51k) for k >= 5
+    // folds back to 2^(51(k-5)) times 19.
+    let [b1_19, b2_19, b3_19, b4_19] = [b1 * 19, b2 * 19, b3 * 19, b4 * 19];
+    carry_wide([
+        m(a0, b0) + m(a1, b4_19) + m(a2, b3_19) + m(a3, b2_19) + m(a4, b1_19),
+        m(a0, b1) + m(a1, b0) + m(a2, b4_19) + m(a3, b3_19) + m(a4, b2_19),
+        m(a0, b2) + m(a1, b1) + m(a2, b0) + m(a3, b4_19) + m(a4, b3_19),
+        m(a0, b3) + m(a1, b2) + m(a2, b1) + m(a3, b0) + m(a4, b4_19),
+        m(a0, b4) + m(a1, b3) + m(a2, b2) + m(a3, b1) + m(a4, b0),
+    ])
+}
+
+/// The square of an element whose limbs are below 2^54: 15 limb products
+/// instead of 25, each cross term once with a doubled factor.
+#[inline(always)]
+fn square_limbs(a: &[u64; 5]) -> [u64; 5] {
+    let [a0, a1, a2, a3, a4] = *a;
+    let [a0_2, a1_2, a2_2, a3_2] = [a0 * 2, a1 * 2, a2 * 2, a3 * 2];
+    let [a3_19, a4_19] = [a3 * 19, a4 * 19];
+    carry_wide([
+        m(a0, a0) + m(a1_2, a4_19) + m(a2_2, a3_19),
+        m(a0_2, a1) + m(a2_2, a4_19) + m(a3, a3_19),
+        m(a0_2, a2) + m(a1, a1) + m(a3_2, a4_19),
+        m(a0_2, a3) + m(a1_2, a2) + m(a4, a4_19),
+        m(a0_2, a4) + m(a1_2, a3) + m(a2, a2),
+    ])
+}
+
 /// The 128-bit product of two limbs.
 #[inline(always)]
 fn m(a: u64, b: u64) -> u128 {
     u128::from(a) * u128::from(b)
 }
 
-/// Carries 128-bit limb sums below 2^116 into limbs below 2^52.
+/// Carries 128-bit limb sums below 2^116 into limbs below 2^52: the carry
+/// out of the top limb is below 2^65, 19 times it is below 2^70, and the
+/// low limb then carries less than 2^20 into the next.
 #[inline(always)]
 fn carry_wide(mut c: [u128; 5]) -> [u64; 5] {
     for i in 0..4 {
@@ -338,7 +392,36 @@ mod tests {
         let mut k = [0u8; 32];
         k[..4].copy_from_slice(&121_665u32.to_le_bytes());
         let k = Fe::from_bytes(&k);
-        assert!(bool::from(x.mul_small(121_665).ct_eq(&x.mul(&k))));
+        let loose = x.add_loose(&Fe::ZERO);
+        assert!(bool::from(loose.mul_small(121_665).ct_eq(&x.mul(&k))));
+    }
+
+    /// The largest limbs a loose sum and a loose difference can hold, from
+    /// inputs with every limb at 2^52 - 1, multiply and square to what the
+    /// carried values do.
+    #[test]
+    fn loose_factors_at_their_bounds_match_carried_ones() {
+        let x = Fe([(1 << 52) - 1; 5]);
+        let sum = x.add_loose(&x);
+        let difference = x.sub_loose(&Fe::ZERO);
+        let carried_sum = x.add(&x);
+        let carried_difference = x.sub(&Fe::ZERO);
+        assert_eq!(
+            sum.mul(&difference).to_bytes(),
+            carried_sum.mul(&carried_difference).to_bytes()
+        );
+        assert_eq!(
+            difference.square().to_bytes(),
+            carried_difference.square().to_bytes()
+        );
+        assert_eq!(sum.square().to_bytes(), carried_sum.square().to_bytes());
+        assert_eq!(
+            difference.mul_small(121_665).to_bytes(),
+            carried_difference
+                .add_loose(&Fe::ZERO)
+                .mul_small(121_665)
+                .to_bytes()
+        );
     }
 
     #[test]
