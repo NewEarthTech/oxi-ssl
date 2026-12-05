@@ -35,7 +35,7 @@
 //!
 //! The size covers the larger of two needs. In a release build on x86-64,
 //! measured by painting the stack, the deepest operation is signing with
-//! SLH-DSA-SHA2-256s at 15,632 bytes; key generation takes at most 15,168,
+//! SLH-DSA-SHA2-256s at 15,632 bytes; key generation takes at most 14,992,
 //! and the SHAKE sets at most 12,920. One and a half times that is 23,448
 //! bytes. The static bound on thumbv7em is 26,816 bytes for signing and
 //! 23,688 for key generation, both with SHA2 category 5, and one and a
