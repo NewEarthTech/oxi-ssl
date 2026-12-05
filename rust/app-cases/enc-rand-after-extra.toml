@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["enc", "-rand", "missing.bin", "extra"]
+status.code = 1
+fs.sandbox = true

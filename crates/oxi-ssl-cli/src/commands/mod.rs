@@ -1,6 +1,7 @@
 //! The command table and the dispatcher.
 
 mod dgst;
+mod enc;
 mod genpkey;
 mod help;
 mod list;
@@ -28,6 +29,10 @@ pub const STANDARD: &[Command] = &[
     Command {
         name: "dgst",
         run: dgst::run,
+    },
+    Command {
+        name: "enc",
+        run: enc::run,
     },
     Command {
         name: "genpkey",
@@ -59,6 +64,9 @@ pub const STANDARD: &[Command] = &[
     },
 ];
 
+/// The cipher commands `help` shows, in the oracle's order.
+pub const CIPHER_COMMANDS: &[&str] = enc::COMMANDS;
+
 /// The digest commands `help` and `list -digest-commands` show, in the
 /// oracle's order. Each runs `dgst` with its digest chosen; so does every
 /// other name `Algorithm::from_name` accepts, as with the oracle.
@@ -85,8 +93,9 @@ pub const DIGEST_COMMANDS: &[&str] = &[
 /// `-h`, `-help`, `-v`, and `-version`, with one dash or two, run `help`
 /// and `version`.
 /// A name that is not a standard command but names a digest runs `dgst` with
-/// that digest, under that name. Standard command names are case-sensitive;
-/// digest names are not.
+/// that digest, under that name; one that names a cipher runs `enc` with
+/// that cipher, and `base64` runs `enc -a`. Standard command names are
+/// case-sensitive; digest and cipher names are not.
 pub fn dispatch(args: &[Vec<u8>], io: &mut Io<'_>) -> u8 {
     let Some((name, rest)) = args.split_first() else {
         return help::run(&[], io);
@@ -109,6 +118,15 @@ pub fn dispatch(args: &[Vec<u8>], io: &mut Io<'_>) -> u8 {
         && let Some(algorithm) = Algorithm::from_name(name)
     {
         return dgst::run_as(name, Some(algorithm), rest, io);
+    }
+    if enc::is_command(name)
+        && let Ok(command) = std::str::from_utf8(name)
+    {
+        let preset = enc::Preset {
+            cipher: (name.as_slice() != b"base64").then_some(name.as_slice()),
+            base64: name.as_slice() == b"base64",
+        };
+        return enc::run_as(command, preset, rest, io);
     }
     say!(
         io.stderr,

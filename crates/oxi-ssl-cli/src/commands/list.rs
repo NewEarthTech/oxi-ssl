@@ -258,7 +258,9 @@ mod tests {
     fn commands_come_before_digest_commands_whatever_the_order() {
         let (_, out, _) = run(&["list", "-1", "-digest-commands", "-commands"], b"");
         assert!(
-            out.starts_with("dgst\ngenpkey\nhelp\nlist\npkey\npkeyutl\nrand\nversion\n\nsha1\n"),
+            out.starts_with(
+                "dgst\nenc\ngenpkey\nhelp\nlist\npkey\npkeyutl\nrand\nversion\n\nsha1\n"
+            ),
             "{out}"
         );
     }
