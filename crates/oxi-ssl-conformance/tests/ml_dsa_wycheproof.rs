@@ -57,7 +57,7 @@ fn sign(key: &SigningKey, record: &Record) -> Result<Vec<u8>, Error> {
     });
     let Some(message) = record.bytes("msg") else {
         let mu = mu.unwrap_or_else(|| panic!("line {}: neither msg nor mu", record.line));
-        return Ok(key.sign_mu(&mu, &rnd.unwrap_or_default()));
+        return key.sign_mu(&mu, &rnd.unwrap_or_default());
     };
     let context = record.bytes("ctx").unwrap_or_default();
     let signature = match rnd {

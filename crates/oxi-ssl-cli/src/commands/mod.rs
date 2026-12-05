@@ -1,8 +1,11 @@
 //! The command table and the dispatcher.
 
 mod dgst;
+mod genpkey;
 mod help;
 mod list;
+mod pkey;
+mod pkeyutl;
 mod rand;
 mod random;
 mod version;
@@ -27,12 +30,24 @@ pub const STANDARD: &[Command] = &[
         run: dgst::run,
     },
     Command {
+        name: "genpkey",
+        run: genpkey::run,
+    },
+    Command {
         name: "help",
         run: help::run,
     },
     Command {
         name: "list",
         run: list::run,
+    },
+    Command {
+        name: "pkey",
+        run: pkey::run,
+    },
+    Command {
+        name: "pkeyutl",
+        run: pkeyutl::run,
     },
     Command {
         name: "rand",

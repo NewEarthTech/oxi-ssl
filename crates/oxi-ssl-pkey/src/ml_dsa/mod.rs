@@ -56,15 +56,28 @@
 //! branch reveals nothing about s1 or s2, by the reasoning section 5.5
 //! applies to the rejection conditions.
 //!
-//! Everything else that touches a secret takes no branch and no division
-//! on it: reductions are Montgomery (Algorithm 49) or a shift-based
-//! Barrett-like reduction, Decompose divides by 2γ2 through a fixed-point
-//! reciprocal, and each comparison is the sign mask of an arithmetic shift.
-//! Those masks stand in for `subtle`'s choice type, whose optimization
-//! barrier on every coefficient would cost thousands of barriers per
-//! attempt. Rejected candidates are wiped before the next attempt and the
-//! working memory when signing returns. Verification handles public data
-//! only and branches freely.
+//! Everything else that touches a secret takes no branch, select, or
+//! division on it, and no secret bit or sign becomes a mask. Every
+//! reduction takes a quotient by multiplication and shift and multiplies it
+//! back, exactly over its input range, so none needs a correction step:
+//! Montgomery reduction (Algorithm 49), x − q·⌊x/q⌋ for mod q and mod± q,
+//! and Decompose's quotient by 2γ2 and its wrap at q − 1. MakeHint compares
+//! two high parts through `subtle`. A norm check ORs bound − 1 − x and
+//! bound − 1 + x over the whole vector, so no coefficient's sign is taken,
+//! only the answer's. `scripts/ct-check.sh` scans the optimized code of key
+//! generation, key loading, and signing for any branch, select, memory
+//! index, or division on a secret outside the exceptions above. Rejected
+//! candidates are wiped before the next attempt and the working memory
+//! when signing returns. Verification handles public data only and
+//! branches freely.
+//!
+//! # Attempt limit
+//!
+//! Signing gives up with [`Error::AttemptLimit`] after 814 rejected
+//! candidates in a row, the least bound FIPS 204 Appendix C allows. A
+//! correct implementation reaches it with probability at most 2^−256, so
+//! the error means a fault, not bad luck; without the bound a fault would
+//! loop forever.
 
 mod encoding;
 mod internal;
@@ -97,14 +110,17 @@ pub enum Error {
     /// A public key of the wrong length for its parameter set.
     InvalidPublicKey,
     /// An expanded private key of the wrong length, with an s1 or s2
-    /// coefficient outside [−η, η], or whose tr or t0 is not what its ρ,
-    /// s1, and s2 give.
+    /// coefficient outside [−η, η] (even where tr and t0 match it), or
+    /// whose tr or t0 is not what its ρ, s1, and s2 give.
     InvalidPrivateKey,
     /// A signature that does not verify, including one of the wrong length
     /// or with a malformed hint.
     InvalidSignature,
     /// A pre-hash function HashML-DSA does not allow, such as SHA-1.
     UnsupportedHash,
+    /// Signing rejected 814 candidates in a row, the bound FIPS 204
+    /// Appendix C allows; see [the module documentation](self#attempt-limit).
+    AttemptLimit,
     /// The random generator failed.
     Random(oxi_ssl_rand::Error),
 }
@@ -117,6 +133,7 @@ impl core::fmt::Display for Error {
             Self::InvalidPrivateKey => f.write_str("invalid ML-DSA private key"),
             Self::InvalidSignature => f.write_str("invalid ML-DSA signature"),
             Self::UnsupportedHash => f.write_str("hash function not allowed for HashML-DSA"),
+            Self::AttemptLimit => f.write_str("ML-DSA signing rejected 814 candidates in a row"),
             Self::Random(_) => f.write_str("random generator failed"),
         }
     }
@@ -265,8 +282,10 @@ impl SigningKey {
     ///
     /// [`Error::InvalidPrivateKey`] when `bytes` has the wrong length, an s1
     /// or s2 coefficient lies outside [−η, η], or tr or t0 differs from what
-    /// ρ, s1, and s2 give. The `openssl` 3.5 and 4.1 oracles refuse the same
-    /// keys.
+    /// ρ, s1, and s2 give. A key whose tr and t0 match an out-of-range s is
+    /// refused too: signing's rejection bounds hold only while every
+    /// coefficient of s is within η. The `openssl` 3.5 and 4.1 oracles
+    /// refuse the same keys, that one included.
     pub fn from_expanded(set: ParameterSet, bytes: &[u8]) -> Result<Self, Error> {
         let key = per_set!(set, PrivateKey, Private::from_expanded(bytes), ?);
         key.map(Self).ok_or(Error::InvalidPrivateKey)
@@ -305,7 +324,11 @@ impl SigningKey {
     /// ML-DSA.Sign_internal (FIPS 204 Algorithm 7) of a message string M′
     /// the caller formatted, with the randomness `rnd` (all zero for the
     /// deterministic variant).
-    pub fn sign_internal(&self, message: &[u8], rnd: &[u8; 32]) -> Vec<u8> {
+    ///
+    /// # Errors
+    ///
+    /// [`Error::AttemptLimit`] when 814 candidates in a row are rejected.
+    pub fn sign_internal(&self, message: &[u8], rnd: &[u8; 32]) -> Result<Vec<u8>, Error> {
         self.sign_pieces(&[message], rnd)
     }
 
@@ -314,8 +337,9 @@ impl SigningKey {
     ///
     /// # Errors
     ///
-    /// [`Error::ContextTooLong`] for a context over 255 bytes, and
-    /// [`Error::Random`] when `rng` fails.
+    /// [`Error::ContextTooLong`] for a context over 255 bytes,
+    /// [`Error::Random`] when `rng` fails, and [`Error::AttemptLimit`] when
+    /// 814 candidates in a row are rejected.
     pub fn sign(
         &self,
         message: &[u8],
@@ -324,7 +348,7 @@ impl SigningKey {
     ) -> Result<Vec<u8>, Error> {
         let prefix = domain_prefix(0, context)?;
         let rnd = random(rng)?;
-        Ok(self.sign_pieces(&[&prefix, context, message], &rnd))
+        self.sign_pieces(&[&prefix, context, message], &rnd)
     }
 
     /// The deterministic variant of [`sign`](Self::sign): rnd is all zero,
@@ -333,10 +357,11 @@ impl SigningKey {
     ///
     /// # Errors
     ///
-    /// [`Error::ContextTooLong`] for a context over 255 bytes.
+    /// [`Error::ContextTooLong`] for a context over 255 bytes and
+    /// [`Error::AttemptLimit`] when 814 candidates in a row are rejected.
     pub fn sign_deterministic(&self, message: &[u8], context: &[u8]) -> Result<Vec<u8>, Error> {
         let prefix = domain_prefix(0, context)?;
-        Ok(self.sign_pieces(&[&prefix, context, message], &ZERO_RND))
+        self.sign_pieces(&[&prefix, context, message], &ZERO_RND)
     }
 
     /// HashML-DSA.Sign (FIPS 204 Algorithm 4): the hedged signature of the
@@ -345,8 +370,9 @@ impl SigningKey {
     /// # Errors
     ///
     /// [`Error::ContextTooLong`] for a context over 255 bytes,
-    /// [`Error::UnsupportedHash`] for SHA-1, and [`Error::Random`] when
-    /// `rng` fails.
+    /// [`Error::UnsupportedHash`] for SHA-1 or any other hash HashML-DSA
+    /// does not allow, [`Error::Random`] when `rng` fails, and
+    /// [`Error::AttemptLimit`] when 814 candidates in a row are rejected.
     pub fn sign_prehash(
         &self,
         message: &[u8],
@@ -357,15 +383,17 @@ impl SigningKey {
         let prefix = domain_prefix(1, context)?;
         let (oid, digest) = prehash(hash, message)?;
         let rnd = random(rng)?;
-        Ok(self.sign_pieces(&[&prefix, context, &oid, &digest], &rnd))
+        self.sign_pieces(&[&prefix, context, &oid, &digest], &rnd)
     }
 
     /// The deterministic variant of [`sign_prehash`](Self::sign_prehash).
     ///
     /// # Errors
     ///
-    /// [`Error::ContextTooLong`] for a context over 255 bytes and
-    /// [`Error::UnsupportedHash`] for SHA-1.
+    /// [`Error::ContextTooLong`] for a context over 255 bytes,
+    /// [`Error::UnsupportedHash`] for SHA-1 or any other hash HashML-DSA
+    /// does not allow, and [`Error::AttemptLimit`] when 814 candidates in a
+    /// row are rejected.
     pub fn sign_prehash_deterministic(
         &self,
         message: &[u8],
@@ -374,19 +402,26 @@ impl SigningKey {
     ) -> Result<Vec<u8>, Error> {
         let prefix = domain_prefix(1, context)?;
         let (oid, digest) = prehash(hash, message)?;
-        Ok(self.sign_pieces(&[&prefix, context, &oid, &digest], &ZERO_RND))
+        self.sign_pieces(&[&prefix, context, &oid, &digest], &ZERO_RND)
     }
 
     /// Sign_internal (FIPS 204 Algorithm 7) given μ, which the caller
     /// computed as H(tr ‖ M′, 64), for example with
     /// [`VerifyingKey::compute_mu`].
-    pub fn sign_mu(&self, mu: &[u8; 64], rnd: &[u8; 32]) -> Vec<u8> {
-        with_key!(&self.0, PrivateKey, key => key.sign_mu(mu, rnd))
+    ///
+    /// # Errors
+    ///
+    /// [`Error::AttemptLimit`] when 814 candidates in a row are rejected.
+    pub fn sign_mu(&self, mu: &[u8; 64], rnd: &[u8; 32]) -> Result<Vec<u8>, Error> {
+        let signature = with_key!(&self.0, PrivateKey, key => key.sign_mu(mu, rnd));
+        signature.ok_or(Error::AttemptLimit)
     }
 
     /// Sign_internal of the message string M′ given as consecutive pieces.
-    fn sign_pieces(&self, message: &[&[u8]], rnd: &[u8; 32]) -> Vec<u8> {
-        with_key!(&self.0, PrivateKey, key => key.sign_mu(&key.public.mu(message), rnd))
+    fn sign_pieces(&self, message: &[&[u8]], rnd: &[u8; 32]) -> Result<Vec<u8>, Error> {
+        let signature =
+            with_key!(&self.0, PrivateKey, key => key.sign_mu(&key.public.mu(message), rnd));
+        signature.ok_or(Error::AttemptLimit)
     }
 }
 
@@ -521,5 +556,88 @@ impl core::fmt::Debug for VerifyingKey {
         f.debug_struct("VerifyingKey")
             .field("parameter_set", &self.parameter_set())
             .finish_non_exhaustive()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use oxi_ssl_hash::Algorithm;
+    use oxi_ssl_rand::Rng;
+
+    use super::{Error, ParameterSet, SigningKey};
+
+    /// Hands out one fixed value: the seed or the rnd a call draws.
+    struct Fixed([u8; 32]);
+
+    impl Rng for Fixed {
+        fn fill_bytes(&mut self, dest: &mut [u8]) -> Result<(), oxi_ssl_rand::Error> {
+            dest.copy_from_slice(&self.0);
+            Ok(())
+        }
+    }
+
+    /// The hash functions and XOFs HashML-DSA takes (FIPS 204 section 5.4),
+    /// one for each OID arc 1 to 12.
+    const ALLOWED: [Algorithm; 12] = [
+        Algorithm::Sha256,
+        Algorithm::Sha384,
+        Algorithm::Sha512,
+        Algorithm::Sha224,
+        Algorithm::Sha512_224,
+        Algorithm::Sha512_256,
+        Algorithm::Sha3_224,
+        Algorithm::Sha3_256,
+        Algorithm::Sha3_384,
+        Algorithm::Sha3_512,
+        Algorithm::Shake128,
+        Algorithm::Shake256,
+    ];
+
+    #[test]
+    fn hash_ml_dsa_refuses_sha1_and_every_other_hash_it_does_not_take() {
+        let key = SigningKey::from_seed(ParameterSet::MlDsa44, &[1; 32]);
+        let public = key.verifying_key();
+        let message = b"message";
+        let signature = key.sign_deterministic(message, b"").expect("signs");
+        let mut refused = 0;
+        for &hash in Algorithm::ALL {
+            if ALLOWED.contains(&hash) {
+                let signature = key.sign_prehash_deterministic(message, b"", hash);
+                let signature = signature.unwrap_or_else(|err| panic!("{hash:?}: {err}"));
+                assert_eq!(
+                    public.verify_prehash(message, b"", hash, &signature),
+                    Ok(())
+                );
+                continue;
+            }
+            assert_eq!(
+                [
+                    key.sign_prehash(message, b"", hash, &mut Fixed([2; 32])),
+                    key.sign_prehash_deterministic(message, b"", hash),
+                ],
+                [Err(Error::UnsupportedHash), Err(Error::UnsupportedHash)],
+                "{hash:?}"
+            );
+            assert_eq!(
+                public.verify_prehash(message, b"", hash, &signature),
+                Err(Error::UnsupportedHash),
+                "{hash:?}"
+            );
+            refused += 1;
+        }
+        assert!(!ALLOWED.contains(&Algorithm::Sha1));
+        assert!(refused > 0);
+    }
+
+    #[test]
+    fn seed_returns_the_seed_a_key_came_from() {
+        for &set in ParameterSet::ALL {
+            let from_seed = SigningKey::from_seed(set, &[3; 32]);
+            assert_eq!(from_seed.seed(), Some(&[3; 32]), "{set:?}");
+            let generated = SigningKey::generate(set, &mut Fixed([4; 32])).expect("generates");
+            assert_eq!(generated.seed(), Some(&[4; 32]), "{set:?}");
+            let expanded = SigningKey::from_expanded(set, &generated.to_expanded()).expect("loads");
+            assert_eq!(expanded.seed(), None, "{set:?}");
+        }
     }
 }

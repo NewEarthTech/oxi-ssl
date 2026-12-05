@@ -1,0 +1,6 @@
+Provided:
+ Key Managers:
+  Name: OpenSSL ML-KEM-1024 implementation
+    Type: Provider Algorithm
+    IDs: { 2.16.840.1.101.3.4.4.3, id-alg-ml-kem-1024, ML-KEM-1024, MLKEM1024 } @ default
+[..]

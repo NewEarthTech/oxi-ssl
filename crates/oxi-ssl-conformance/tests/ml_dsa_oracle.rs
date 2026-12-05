@@ -12,7 +12,9 @@
 //! matching function here gives the same bytes. Each oracle verifies the
 //! hedged signatures made here, with and without a context and over μ, and
 //! refuses a changed one. Both sides refuse an expanded private key whose
-//! tr or t0 is inconsistent and accept one whose K changed.
+//! tr or t0 is inconsistent and accept one whose K changed. Of two keys
+//! whose s2 changed and whose t0 is computed from the new s2, both sides
+//! accept the one within [−η, η] and refuse the one outside it.
 
 #![forbid(unsafe_code)]
 
@@ -56,6 +58,61 @@ impl Rng for FixedRng {
         dest.copy_from_slice(&rnd);
         Ok(())
     }
+}
+
+/// k, ℓ, η, and the bits of a packed s1 or s2 coefficient (FIPS 204
+/// Table 1).
+fn shape(set: ParameterSet) -> (usize, usize, i32, usize) {
+    match set {
+        ParameterSet::MlDsa44 => (4, 4, 2, 3),
+        ParameterSet::MlDsa65 => (6, 5, 4, 4),
+        ParameterSet::MlDsa87 => (8, 7, 2, 3),
+        other => panic!("no shape for {other:?}"),
+    }
+}
+
+/// The `width`-bit field at bit `at` of a little-endian bit string.
+fn field(bytes: &[u8], at: usize, width: usize) -> i32 {
+    (0..width).fold(0, |value, i| {
+        let bit = at + i;
+        value | i32::from(bytes[bit / 8] >> (bit % 8) & 1) << i
+    })
+}
+
+/// Writes `value` into the `width`-bit field at bit `at`.
+fn set_field(bytes: &mut [u8], at: usize, width: usize, value: i32) {
+    for i in 0..width {
+        let bit = at + i;
+        bytes[bit / 8] &= !(1 << (bit % 8));
+        bytes[bit / 8] |= u8::from(value >> i & 1 == 1) << (bit % 8);
+    }
+}
+
+/// The expanded key `sk`, whose public key is `pk`, with the first
+/// coefficient of s2[0] stored as `packed` (s = η − `packed`) and t0
+/// recomputed to match: t = As1 + s2 moves by the same amount in that
+/// coefficient, and the coefficient is the first one where Power2Round
+/// keeps t1, so the public key and tr stand and the key stays consistent.
+fn with_s2(set: ParameterSet, sk: &[u8], pk: &[u8], packed: impl Fn(i32) -> i32) -> Vec<u8> {
+    const Q: i32 = 8_380_417;
+    let (k, l, _, bits) = shape(set);
+    let s2_start = (128 + l * 32 * bits) * 8;
+    let t0_start = (128 + (k + l) * 32 * bits) * 8;
+    for i in 0..256 {
+        let old = field(sk, s2_start + i * bits, bits);
+        let new = packed(old);
+        let t1 = field(&pk[32..], i * 10, 10);
+        let t0 = (1 << 12) - field(sk, t0_start + i * 13, 13);
+        let t = ((t1 << 13) + t0 + old - new).rem_euclid(Q);
+        let new_t0 = (t + (1 << 12) - 1).rem_euclid(1 << 13) - ((1 << 12) - 1);
+        if (t - new_t0) >> 13 == t1 {
+            let mut changed = sk.to_vec();
+            set_field(&mut changed, s2_start + i * bits, bits, new);
+            set_field(&mut changed, t0_start + i * 13, 13, (1 << 12) - new_t0);
+            return changed;
+        }
+    }
+    panic!("every coefficient of s2[0] moves t1");
 }
 
 fn read(path: &Path) -> Vec<u8> {
@@ -104,8 +161,8 @@ fn check_fixtures(set: ParameterSet, version: &str) -> usize {
         ("sig-det.bin", key.sign_deterministic(&message, b"")),
         ("sig-det-ctx.bin", key.sign_deterministic(&message, context)),
         ("sig-entropy.bin", key.sign(&message, b"", entropy)),
-        ("sig-msgenc0.bin", Ok(key.sign_internal(&message, &[0; 32]))),
-        ("sig-mu.bin", Ok(key.sign_mu(&mu, &[0; 32]))),
+        ("sig-msgenc0.bin", key.sign_internal(&message, &[0; 32])),
+        ("sig-mu.bin", key.sign_mu(&mu, &[0; 32])),
     ];
     for (name, signature) in &signatures {
         let signature = signature
@@ -275,12 +332,12 @@ fn check_oracle(oracle: &Oracle, set: ParameterSet) -> usize {
         (
             "msg.bin",
             vec!["deterministic:1", "message-encoding:0"],
-            Ok(key.sign_internal(&message, &[0; 32])),
+            key.sign_internal(&message, &[0; 32]),
         ),
         (
             "mu.bin",
             vec![entropy.as_str(), "mu:1"],
-            Ok(key.sign_mu(&mu, &LIVE_ENTROPY)),
+            key.sign_mu(&mu, &LIVE_ENTROPY),
         ),
     ];
     for (input, opts, ours) in cases {
@@ -302,7 +359,7 @@ fn check_oracle(oracle: &Oracle, set: ParameterSet) -> usize {
     let with_context = key.sign(&message, &context, rng).expect("signs");
     let mut rnd = [0u8; 32];
     rng.fill_bytes(&mut rnd).expect("random rnd");
-    let over_mu = key.sign_mu(&mu, &rnd);
+    let over_mu = key.sign_mu(&mu, &rnd).expect("signs");
     let mut changed = plain.clone();
     changed[set.signature_len() / 2] ^= 1;
     let verdicts = [
@@ -342,14 +399,43 @@ fn check_oracle(oracle: &Oracle, set: ParameterSet) -> usize {
         );
         checked += 1;
     }
+    // A consistent key whose s2 changed: both sides load it while the new
+    // coefficient is within [−η, η], and both refuse it at η − (2^bits − 1),
+    // the lowest value the packing holds.
+    let (_, _, eta, bits) = shape(set);
+    assert!((1 << bits) - 1 > 2 * eta);
+    let pk = public.as_bytes();
+    let changes = [
+        (
+            "s2 in range",
+            with_s2(set, &expanded, pk, |old| if old == 0 { 1 } else { old - 1 }),
+            true,
+        ),
+        (
+            "s2 out of range",
+            with_s2(set, &expanded, pk, |_| (1 << bits) - 1),
+            false,
+        ),
+    ];
+    for (part, sk, accepted) in changes {
+        let ours = SigningKey::from_expanded(set, &sk).is_ok();
+        let theirs = oracle_loads(oracle, &dir, &[header, &sk].concat());
+        assert_eq!(
+            (ours, theirs),
+            (accepted, accepted),
+            "{} {part}",
+            oracle.version
+        );
+        checked += 1;
+    }
     let unchanged = [header, &expanded[..]].concat();
     assert!(oracle_loads(oracle, &dir, &unchanged), "{}", oracle.version);
     checked
 }
 
 /// Comparisons per oracle: the two keys, five signatures, six verdicts,
-/// and four expanded keys.
-const PER_ORACLE: usize = 2 + 5 + 6 + 4;
+/// and six expanded keys.
+const PER_ORACLE: usize = 2 + 5 + 6 + 6;
 
 /// Checks every oracle live; returns the number of comparisons.
 fn live(set: ParameterSet) -> usize {

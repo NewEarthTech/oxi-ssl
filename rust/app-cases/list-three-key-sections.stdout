@@ -1,0 +1,10 @@
+ -
+
+  { 2.16.840.1.101.3.4.4.1, id-alg-ml-kem-512, ML-KEM-512, MLKEM512 } @ default
+
+Provided:
+ Key Managers:
+  Name: OpenSSL ML-KEM-512 implementation
+    Type: Provider Algorithm
+    IDs: { 2.16.840.1.101.3.4.4.1, id-alg-ml-kem-512, ML-KEM-512, MLKEM512 } @ default
+[..]

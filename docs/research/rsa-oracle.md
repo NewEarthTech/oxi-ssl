@@ -17,7 +17,7 @@ These are checks of the public operation, not of key import: `O pkey -pubin -tex
 - An even modulus fails ("no inverse"). A modulus over 16384 bits fails ("modulus too large"); 16384 bits works. There is no minimum size.
 - `e >= n` fails ("bad e value"); `e = n - 2` works. With a modulus over 3072 bits, an `e` over 64 bits fails ("bad e value"): a 64-bit `e` works at 3073 and 4096 bits, a 65-bit one fails, and at 3072 bits a 301-bit `e` works. So `O genpkey` makes 4096-bit keys with a 65-bit `e` that it signs with and cannot verify: `O pkeyutl -verify` on such a key's own signature fails with "bad e value".
 - `e` of 0, 1, 2, or 65536 loads, and with `e = 1` the PKCS#1 encoding is its own valid signature.
-- A signature that is not exactly the modulus length fails ("wrong signature length"), and one at or above `n` fails ("data too large for modulus").
+- A signature that is not exactly the modulus length fails ("wrong signature length"), and one at or above `n` fails ("data too large for modulus"). That holds for a signature whose first byte is 00: without that byte, or with a second one, it fails.
 
 ## PKCS#1 v1.5
 
@@ -25,6 +25,8 @@ These are checks of the public operation, not of key import: `O pkey -pubin -tex
 - Every DigestInfo, SHA-3 included, carries NULL parameters (`O pkeyutl -verifyrecover -pkeyopt rsa_padding_mode:pkcs1` shows them).
 - `digest:` accepts MD5, SHA-1, SHA-2 (all six), SHA-3 (all four), SM3, RIPEMD-160, and MD5-SHA1. SHAKE128 and SHAKE256 fail with "digest not allowed", for PKCS#1 v1.5 and PSS alike; MD4 and MDC2 are unsupported.
 - `O rsa -check` lists every problem it finds and exits 0 either way, ending in "RSA key ok" or "RSA key not ok". It accepts `d` reduced modulo `lcm(p - 1, q - 1)` or `(p - 1)(q - 1)` or any `d` congruent to those (`d + 2 lcm`), and primes in either order. `dP`, `dQ`, and `qInv` must be fully reduced: `dP + (p - 1)` fails as "dmp1 not congruent to d", and `qInv + p` as "iqmp not inverse of q". `p = q` reports "no inverse".
+- `d` at or above `n` loads and passes `O rsa -check` when it has no more bits than `n` and the other parts fit it (`d + (p - 1)(q - 1)` on a 1025-bit key whose `d` is reduced modulo `(p - 1)(q - 1)`). One bit longer, the key does not load: 4.1.1 says "Could not find or decode private key" and 3.5.10 "Could not find private key". `oxi_ssl::pkey::rsa` refuses both, so that a key's `d` always has the modulus length; the first is a recorded difference.
+- The shortest key that signs with SHA-256 is 62 bytes, the 51-byte DigestInfo plus 3 bytes of framing and 8 of padding: a 61-byte key fails to sign. Shown with keys built from primes the oracle drew with `O prime -generate`, since `O genpkey` makes nothing below 512 bits.
 
 ## PSS salt lengths
 
@@ -39,4 +41,6 @@ These are checks of the public operation, not of key import: `O pkey -pubin -tex
 | `auto-digestmax` | the hash length, or the maximum when that is shorter | any length |
 | none | as `auto-digestmax` | any length |
 
-Shown by signing with each setting, recovering EM with `O pkeyutl -verifyrecover -pkeyopt rsa_padding_mode:none`, and decoding the salt length in Python; then verifying signatures with salts of 0, `hLen`, and the maximum under every setting. The MGF1 hash defaults to the signing hash.
+Shown by signing with each setting, recovering EM with `O pkeyutl -verifyrecover -pkeyopt rsa_padding_mode:none`, and decoding the salt length in Python; then verifying signatures with salts of 0, `hLen`, and the maximum under every setting. The MGF1 hash defaults to the signing hash. With no setting, a SHA-256 signature on a 1024-bit key verifies only under `digest` and 32, and a SHA-512 one only under `max` and 62, the most such a key holds.
+
+At 8k + 1 bits (1025 and 2049) the signature is one byte longer than EM, and that byte must be zero: the private operation applied to `01 || EM` gives a signature that fails, though EM itself is valid.

@@ -2,7 +2,7 @@
 """Convert one NIST ACVP-Server vector set to the .kat format.
 
 Usage: python3 -I scripts/acvp2kat.py FOLDER OUTPUT [--limit N [--per FIELD]]
-       [--group KEY=VALUE]... [--file NAME] [--cache DIR]
+       [--cover FIELD] [--group KEY=VALUE]... [--file NAME] [--cache DIR]
 
 FOLDER is a folder under gen-val/json-files in usnistgov/ACVP-Server, such as
 ML-KEM-keyGen-FIPS203. The script reads its internalProjection.json, which
@@ -14,6 +14,10 @@ flatten to dotted keys (largeMsg.content) and lists to indexed keys
 (resultsArray.0.md). --limit keeps the first N tests of each group.
 --per FIELD applies --limit to each distinct value of the test field FIELD
 within a group instead (each sigVer `reason`, say).
+--cover FIELD then adds, for each value of the test field FIELD that no kept
+passing test holds, the first passing test that holds it, taking groups in
+order: each pre-hash `hashAlg`, say. A test passes unless its testPassed is
+false.
 --group keeps only groups whose field KEY equals VALUE; repeat it to require
 several fields. --cache DIR keeps the download under DIR and reads it from
 there on the next run.
@@ -68,6 +72,7 @@ def main():
     parser.add_argument("output")
     parser.add_argument("--limit", type=int)
     parser.add_argument("--per")
+    parser.add_argument("--cover")
     parser.add_argument("--group", action="append", default=[])
     parser.add_argument("--file", default="internalProjection.json")
     parser.add_argument("--cache")
@@ -87,30 +92,55 @@ def main():
         lines.append(f"# trimmed: first {args.limit} tests of each group for each {args.per}")
     elif args.limit is not None:
         lines.append(f"# trimmed: first {args.limit} tests of each group")
+    if args.cover is not None:
+        lines.append(f"# covered: the first passing test of each {args.cover} the trim left out")
     for key, value in wanted:
         lines.append(f"# groups: {key} = {value}")
     lines.append("")
 
-    count = 0
+    kept = []
     for group in data["testGroups"]:
         group_fields = []
         flatten("", {k: v for k, v in group.items() if k != "tests"}, group_fields)
         values = dict(group_fields)
         if any(values.get(key) != value for key, value in wanted):
             continue
+        tests = group["tests"]
         if args.per is not None:
             seen = {}
-            tests = []
-            for test in group["tests"]:
+            chosen = set()
+            for index, test in enumerate(tests):
                 value = test.get(args.per)
                 seen[value] = seen.get(value, 0) + 1
                 if seen[value] <= args.limit:
-                    tests.append(test)
+                    chosen.add(index)
         elif args.limit is not None:
-            tests = group["tests"][: args.limit]
+            chosen = set(range(min(args.limit, len(tests))))
         else:
-            tests = group["tests"]
-        for test in tests:
+            chosen = set(range(len(tests)))
+        kept.append((group_fields, tests, chosen))
+
+    if args.cover is not None:
+        def passes(test):
+            return test.get("testPassed") is not False
+
+        covered = {
+            tests[index].get(args.cover)
+            for _, tests, chosen in kept
+            for index in chosen
+            if passes(tests[index])
+        }
+        for _, tests, chosen in kept:
+            for index, test in enumerate(tests):
+                value = test.get(args.cover)
+                if value is not None and value not in covered and passes(test):
+                    chosen.add(index)
+                    covered.add(value)
+
+    count = 0
+    for group_fields, tests, chosen in kept:
+        for index in sorted(chosen):
+            test = tests[index]
             test_fields = []
             flatten("", test, test_fields)
             for key, value in group_fields + test_fields:

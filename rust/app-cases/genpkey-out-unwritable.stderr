@@ -1,0 +1,3 @@
+genpkey: Can't open "missing/key.pem" for writing, No such file or directory
+Error writing to outfile: 'missing/key.pem'. Error: No such file or directory
+[..]

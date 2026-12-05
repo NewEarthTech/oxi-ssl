@@ -1,14 +1,17 @@
 //! `list`: the commands and digests oxi-ssl provides (openssl-list(1)).
 //!
 //! Only the listings of what is built so far: the standard commands, the
-//! digest commands, and the digest algorithms. The oracle lists what its
-//! default provider holds, so its listings name algorithms oxi-ssl does not
+//! digest commands, the digest algorithms, and the key, signature, and KEM
+//! algorithms the key commands take. The oracle lists what its default
+//! provider holds, so its listings name algorithms oxi-ssl does not
 //! implement; these name only the ones it does, in the oracle's layout.
 
 use super::{DIGEST_COMMANDS, STANDARD, columns, usage_error};
 use crate::Io;
+use crate::keys::table::{KEY_TYPES, KeyType, Operation};
 use crate::opts::{Entry, ParseError, Spec, Value};
 use oxi_ssl::hash::Algorithm;
+use oxi_ssl::pkcs::KeyAlgorithm;
 
 const SPEC: Spec = Spec {
     command: "list",
@@ -26,6 +29,12 @@ const SPEC: Spec = Spec {
             "List of message digest commands (deprecated)",
         ),
         Entry::flag("digest-algorithms", "List of message digest algorithms"),
+        Entry::flag("public-key-algorithms", "List of public key algorithms"),
+        Entry::flag("signature-algorithms", "List of signature algorithms"),
+        Entry::flag(
+            "kem-algorithms",
+            "List of key encapsulation mechanism algorithms",
+        ),
     ],
 };
 
@@ -85,16 +94,28 @@ pub fn run(args: &[String], io: &mut Io<'_>) -> u8 {
         return usage_error(SPEC.command, &SPEC, &ParseError::Incomplete, io);
     }
     let one_column = parsed.flag("1");
-    let mut out = String::new();
+    let mut sections = Vec::new();
     if parsed.flag("commands") || parsed.flag("standard-commands") {
-        out.push_str(&columns(STANDARD.iter().map(|c| c.name), one_column));
+        sections.push(columns(STANDARD.iter().map(|c| c.name), one_column));
     }
     if parsed.flag("digest-commands") {
-        out.push_str(&columns(DIGEST_COMMANDS.iter().copied(), one_column));
+        sections.push(columns(DIGEST_COMMANDS.iter().copied(), one_column));
     }
+    let select = parsed.value("select");
     if parsed.flag("digest-algorithms") {
-        out.push_str(&digest_algorithms(parsed.value("select")));
+        sections.push(digest_algorithms(select));
     }
+    if parsed.flag("signature-algorithms") {
+        sections.push(or_none(signature_algorithms(select)));
+    }
+    if parsed.flag("kem-algorithms") {
+        sections.push(or_none(key_lines(Operation::Kem, select)));
+    }
+    if parsed.flag("public-key-algorithms") {
+        sections.push(key_managers(select));
+    }
+    // The oracle puts a blank line between sections.
+    let out = sections.join("\n");
     match io.stdout.write_all(out.as_bytes()) {
         Ok(()) => 0,
         Err(_) => 1,
@@ -110,6 +131,69 @@ fn digest_algorithms(select: Option<&str>) -> String {
         if selected.is_none_or(|selected| selected == Some(*algorithm)) {
             out.push_str(&format!("  {{ {names} }} @ default\n"));
         }
+    }
+    out
+}
+
+/// Whether `row` is the algorithm `select` names, or there is no `select`.
+fn selected(row: &KeyType, select: Option<&str>) -> bool {
+    select.is_none_or(|name| {
+        KeyType::find(name).is_some_and(|found| found.algorithm == row.algorithm)
+    })
+}
+
+/// The lines of a list, or ` -` for a list with none, as the oracle
+/// prints a selection that matches nothing.
+fn or_none(lines: String) -> String {
+    if lines.is_empty() {
+        " -\n".to_string()
+    } else {
+        lines
+    }
+}
+
+/// One `  { ids } @ default` line for each key type that takes part in
+/// `operation`, in the table's order.
+fn key_lines(operation: Operation, select: Option<&str>) -> String {
+    KEY_TYPES
+        .iter()
+        .filter(|row| row.can(operation) && selected(row, select))
+        .map(|row| format!("  {{ {} }} @ default\n", row.ids))
+        .collect()
+}
+
+/// The signature algorithms, in the oracle's order: EdDSA first, then
+/// ECDSA, which the oracle lists by its bare name, then the rest.
+fn signature_algorithms(select: Option<&str>) -> String {
+    let rank = |row: &&KeyType| match row.algorithm {
+        KeyAlgorithm::Ed25519 | KeyAlgorithm::Ed448 => 0,
+        KeyAlgorithm::Ec => 1,
+        _ => 2,
+    };
+    let mut rows: Vec<&KeyType> = KEY_TYPES
+        .iter()
+        .filter(|row| row.can(Operation::Sign))
+        .collect();
+    rows.sort_by_key(rank);
+    rows.into_iter()
+        .filter_map(|row| match row.algorithm {
+            KeyAlgorithm::Ec => select
+                .is_none_or(|name| name.eq_ignore_ascii_case("ECDSA"))
+                .then(|| "  ECDSA @ default\n".to_string()),
+            _ => selected(row, select).then(|| format!("  {{ {} }} @ default\n", row.ids)),
+        })
+        .collect()
+}
+
+/// The `Key Managers` section: one entry for each key type.
+fn key_managers(select: Option<&str>) -> String {
+    let mut out = String::from("Provided:\n Key Managers:\n");
+    for row in KEY_TYPES.iter().filter(|row| selected(row, select)) {
+        out.push_str(&format!(
+            "  Name: OpenSSL {} implementation\n    Type: Provider Algorithm\n    IDs: {{ {} }} @ default\n",
+            row.name(),
+            row.ids
+        ));
     }
     out
 }
@@ -169,8 +253,74 @@ mod tests {
     fn commands_come_before_digest_commands_whatever_the_order() {
         let (_, out, _) = run(&["list", "-1", "-digest-commands", "-commands"], b"");
         assert!(
-            out.starts_with("dgst\nhelp\nlist\nrand\nversion\nsha1\n"),
+            out.starts_with("dgst\ngenpkey\nhelp\nlist\npkey\npkeyutl\nrand\nversion\n\nsha1\n"),
             "{out}"
+        );
+    }
+
+    #[test]
+    fn kem_algorithms_list_ml_kem() {
+        let (code, out, _) = run(&["list", "-kem-algorithms"], b"");
+        assert_eq!(
+            (code, out.lines().next()),
+            (
+                0,
+                Some(
+                    "  { 2.16.840.1.101.3.4.4.1, id-alg-ml-kem-512, ML-KEM-512, MLKEM512 } @ default"
+                )
+            )
+        );
+    }
+
+    #[test]
+    fn key_managers_select_by_any_name() {
+        let (_, out, _) = run(
+            &["list", "-public-key-algorithms", "-select", "mlkem768"],
+            b"",
+        );
+        assert_eq!(
+            out,
+            "Provided:\n Key Managers:\n  Name: OpenSSL ML-KEM-768 implementation\n    \
+             Type: Provider Algorithm\n    \
+             IDs: { 2.16.840.1.101.3.4.4.2, id-alg-ml-kem-768, ML-KEM-768, MLKEM768 } @ default\n"
+        );
+    }
+
+    #[test]
+    fn a_selection_that_matches_nothing_prints_a_dash() {
+        let (_, out, _) = run(&["list", "-kem-algorithms", "-select", "ML-DSA-44"], b"");
+        assert_eq!(out, " -\n");
+    }
+
+    #[test]
+    fn a_blank_line_separates_sections() {
+        let (_, out, _) = run(
+            &[
+                "list",
+                "-kem-algorithms",
+                "-signature-algorithms",
+                "-select",
+                "ML-KEM-512",
+            ],
+            b"",
+        );
+        assert_eq!(
+            out,
+            " -\n\n  { 2.16.840.1.101.3.4.4.1, id-alg-ml-kem-512, ML-KEM-512, MLKEM512 } @ default\n"
+        );
+    }
+
+    #[test]
+    fn signature_algorithms_start_with_eddsa_then_ecdsa() {
+        let (_, out, _) = run(&["list", "-signature-algorithms"], b"");
+        let first: Vec<&str> = out.lines().take(3).collect();
+        assert_eq!(
+            first,
+            [
+                "  { 1.3.101.112, ED25519 } @ default",
+                "  { 1.3.101.113, ED448 } @ default",
+                "  ECDSA @ default"
+            ]
         );
     }
 
