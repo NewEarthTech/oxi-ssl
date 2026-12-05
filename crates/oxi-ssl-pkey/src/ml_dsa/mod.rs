@@ -44,9 +44,12 @@
 //!
 //! So the number of attempts a signature takes shows, and so does
 //! SampleInBall's branching on the challenge c̃. Each norm check of
-//! Algorithm 7 (line 23, then line 28) scans its whole vector and branches
-//! once on the result, so it reveals less than section 5.5 allows: not
-//! which coefficient failed, only which line rejected. Computing the
+//! Algorithm 7 scans its whole vector and branches once on the result, so
+//! it reveals which condition rejected, as section 5.5 allows, but not
+//! which coefficient failed. Signing checks line 23's bound on r0 before
+//! its bound on z and computes z only for a candidate whose r0 passes, so
+//! most rejected candidates skip that work; the order shows in the time,
+//! and the accepted candidate is the same in either order. Computing the
 //! challenge of a rejected candidate leaks nothing more than section 5.5
 //! says.
 //!
@@ -60,16 +63,23 @@
 //! division on it, and no secret bit or sign becomes a mask. Every
 //! reduction takes a quotient by multiplication and shift and multiplies it
 //! back, exactly over its input range, so none needs a correction step:
-//! Montgomery reduction (Algorithm 49), x − q·⌊x/q⌋ for mod q and mod± q,
-//! and Decompose's quotient by 2γ2 and its wrap at q − 1. MakeHint compares
+//! Montgomery reduction (Algorithm 49) on unsigned representatives,
+//! x − q·⌊x/2^23⌋ once inside the inverse NTT, x − q·⌊x/q⌋ for mod q and
+//! mod± q, and Decompose's quotient by 2γ2 and its wrap at q − 1. The
+//! transforms follow Seiler, "Faster AVX2 optimized NTT multiplication for
+//! Ring-LWE lattice cryptography" (IACR ePrint 2018/039), written so that
+//! the compiler vectorizes them with SSE2 (`poly.rs`). MakeHint compares
 //! two high parts through `subtle`. A norm check ORs bound − 1 − x and
 //! bound − 1 + x over the whole vector, so no coefficient's sign is taken,
 //! only the answer's. `scripts/ct-check.sh` scans the optimized code of key
 //! generation, key loading, and signing for any branch, select, memory
 //! index, or division on a secret outside the exceptions above. Rejected
 //! candidates are wiped before the next attempt and the working memory
-//! when signing returns. Verification handles public data only and
-//! branches freely.
+//! when signing returns. Key generation, key loading, and signing run under
+//! a stack wipe (`crate::stack::wiping_stack`), which clears the copies the
+//! compiler spills into frames that are dead when they return, such as the
+//! Keccak state lanes that hold ExpandMask's output. Verification handles
+//! public data only and branches freely.
 //!
 //! # Attempt limit
 //!
@@ -199,15 +209,39 @@ fn prehash(hash: Algorithm, message: &[u8]) -> Result<([u8; 11], Vec<u8>), Error
     Ok((hash_oid(arc), digest))
 }
 
-/// 32 random bytes for ξ or rnd.
-fn random(rng: &mut impl Rng) -> Result<Zeroizing<[u8; 32]>, Error> {
-    let mut bytes = Zeroizing::new([0u8; 32]);
-    rng.fill_bytes(&mut *bytes).map_err(Error::Random)?;
-    Ok(bytes)
+/// Writes the deterministic variant's rnd, all zero (Algorithm 2, line 5).
+fn deterministic(rnd: &mut [u8; 32]) -> Result<(), Error> {
+    *rnd = [0; 32];
+    Ok(())
 }
 
-/// The deterministic variant's rnd (Algorithm 2, line 5).
-const ZERO_RND: [u8; 32] = [0; 32];
+/// What a stack wipe follows: building a private key (key generation or
+/// key loading) or signing.
+#[derive(Clone, Copy)]
+enum Operation {
+    Build,
+    Sign,
+}
+
+/// Runs `f`, an operation on a private key of `set`, under
+/// `crate::stack::wiping_stack`, which then zeroes this many 64-bit words of
+/// the stack below the caller: one and a half times the deepest stack the
+/// operation reaches in a release build on x86-64, measured as 53,896,
+/// 81,544, and 124,616 bytes to build an ML-DSA-44, -65, and -87 key and
+/// 22,760, 29,096, and 37,144 bytes to sign. The `Box::new` of each
+/// operation's working memory takes most of that depth: the compiler builds
+/// the zeroed value on the stack before it moves it to the heap.
+fn wiping_stack<T>(set: ParameterSet, operation: Operation, f: impl FnOnce() -> T) -> T {
+    use crate::stack::wiping_stack as wipe;
+    match (set, operation) {
+        (ParameterSet::MlDsa44, Operation::Build) => wipe::<10_240, T>(f),
+        (ParameterSet::MlDsa65, Operation::Build) => wipe::<15_360, T>(f),
+        (ParameterSet::MlDsa87, Operation::Build) => wipe::<23_552, T>(f),
+        (ParameterSet::MlDsa44, Operation::Sign) => wipe::<4_352, T>(f),
+        (ParameterSet::MlDsa65, Operation::Sign) => wipe::<5_632, T>(f),
+        (ParameterSet::MlDsa87, Operation::Sign) => wipe::<7_168, T>(f),
+    }
+}
 
 /// The private key of each parameter set, boxed because each is several
 /// kilobytes.
@@ -244,6 +278,39 @@ macro_rules! per_set {
     };
 }
 
+/// Builds a private key of `$set` with `$body` under the stack wipe, with
+/// `$wrap` bound to the variant of `PrivateKey` for the set, which fixes the
+/// matrix shape `$body` builds.
+///
+/// The set is matched before the wiped closure runs, and the closure
+/// captures by move. The constant-time scan counts a value read through a
+/// captured reference as secret, so a match on the set inside the closure
+/// would read as a branch on one.
+macro_rules! building {
+    ($set:expr, $wrap:ident => $body:expr) => {
+        match $set {
+            ParameterSet::MlDsa44 => {
+                wiping_stack(ParameterSet::MlDsa44, Operation::Build, move || {
+                    let $wrap = PrivateKey::MlDsa44;
+                    $body
+                })
+            }
+            ParameterSet::MlDsa65 => {
+                wiping_stack(ParameterSet::MlDsa65, Operation::Build, move || {
+                    let $wrap = PrivateKey::MlDsa65;
+                    $body
+                })
+            }
+            ParameterSet::MlDsa87 => {
+                wiping_stack(ParameterSet::MlDsa87, Operation::Build, move || {
+                    let $wrap = PrivateKey::MlDsa87;
+                    $body
+                })
+            }
+        }
+    };
+}
+
 /// Evaluates `$body` with `$inner` bound to the key inside whichever
 /// variant of `$key` `$value` holds.
 macro_rules! with_key {
@@ -263,7 +330,7 @@ impl SigningKey {
     /// The key pair ML-DSA.KeyGen_internal (FIPS 204 Algorithm 6) derives
     /// from the seed ξ.
     pub fn from_seed(set: ParameterSet, seed: &[u8; 32]) -> Self {
-        Self(per_set!(set, PrivateKey, Private::from_seed(seed)))
+        Self(building!(set, wrap => wrap(Private::from_seed(seed))))
     }
 
     /// A new key pair from a seed drawn from `rng` (FIPS 204 Algorithm 1).
@@ -272,7 +339,13 @@ impl SigningKey {
     ///
     /// [`Error::Random`] when `rng` fails.
     pub fn generate(set: ParameterSet, rng: &mut impl Rng) -> Result<Self, Error> {
-        Ok(Self::from_seed(set, &*random(rng)?))
+        // ξ is drawn inside the stack wipe, so no frame outside it holds ξ.
+        let key = building!(set, wrap => {
+            let mut seed = Zeroizing::new([0u8; 32]);
+            rng.fill_bytes(&mut *seed).map_err(Error::Random)?;
+            Ok(wrap(Private::from_seed(&seed)))
+        });
+        key.map(Self)
     }
 
     /// The key whose expanded encoding (skEncode, FIPS 204 Algorithm 24) is
@@ -287,7 +360,7 @@ impl SigningKey {
     /// coefficient of s is within η. The `openssl` 3.5 and 4.1 oracles
     /// refuse the same keys, that one included.
     pub fn from_expanded(set: ParameterSet, bytes: &[u8]) -> Result<Self, Error> {
-        let key = per_set!(set, PrivateKey, Private::from_expanded(bytes), ?);
+        let key = building!(set, wrap => Private::from_expanded(bytes).map(wrap));
         key.map(Self).ok_or(Error::InvalidPrivateKey)
     }
 
@@ -329,7 +402,10 @@ impl SigningKey {
     ///
     /// [`Error::AttemptLimit`] when 814 candidates in a row are rejected.
     pub fn sign_internal(&self, message: &[u8], rnd: &[u8; 32]) -> Result<Vec<u8>, Error> {
-        self.sign_pieces(&[message], rnd)
+        self.sign_pieces(&[message], |out| {
+            *out = *rnd;
+            Ok(())
+        })
     }
 
     /// ML-DSA.Sign (FIPS 204 Algorithm 2): the hedged signature of
@@ -347,8 +423,9 @@ impl SigningKey {
         rng: &mut impl Rng,
     ) -> Result<Vec<u8>, Error> {
         let prefix = domain_prefix(0, context)?;
-        let rnd = random(rng)?;
-        self.sign_pieces(&[&prefix, context, message], &rnd)
+        self.sign_pieces(&[&prefix, context, message], |out| {
+            rng.fill_bytes(out).map_err(Error::Random)
+        })
     }
 
     /// The deterministic variant of [`sign`](Self::sign): rnd is all zero,
@@ -361,7 +438,7 @@ impl SigningKey {
     /// [`Error::AttemptLimit`] when 814 candidates in a row are rejected.
     pub fn sign_deterministic(&self, message: &[u8], context: &[u8]) -> Result<Vec<u8>, Error> {
         let prefix = domain_prefix(0, context)?;
-        self.sign_pieces(&[&prefix, context, message], &ZERO_RND)
+        self.sign_pieces(&[&prefix, context, message], deterministic)
     }
 
     /// HashML-DSA.Sign (FIPS 204 Algorithm 4): the hedged signature of the
@@ -382,8 +459,9 @@ impl SigningKey {
     ) -> Result<Vec<u8>, Error> {
         let prefix = domain_prefix(1, context)?;
         let (oid, digest) = prehash(hash, message)?;
-        let rnd = random(rng)?;
-        self.sign_pieces(&[&prefix, context, &oid, &digest], &rnd)
+        self.sign_pieces(&[&prefix, context, &oid, &digest], |out| {
+            rng.fill_bytes(out).map_err(Error::Random)
+        })
     }
 
     /// The deterministic variant of [`sign_prehash`](Self::sign_prehash).
@@ -402,7 +480,7 @@ impl SigningKey {
     ) -> Result<Vec<u8>, Error> {
         let prefix = domain_prefix(1, context)?;
         let (oid, digest) = prehash(hash, message)?;
-        self.sign_pieces(&[&prefix, context, &oid, &digest], &ZERO_RND)
+        self.sign_pieces(&[&prefix, context, &oid, &digest], deterministic)
     }
 
     /// Sign_internal (FIPS 204 Algorithm 7) given μ, which the caller
@@ -413,15 +491,30 @@ impl SigningKey {
     ///
     /// [`Error::AttemptLimit`] when 814 candidates in a row are rejected.
     pub fn sign_mu(&self, mu: &[u8; 64], rnd: &[u8; 32]) -> Result<Vec<u8>, Error> {
-        let signature = with_key!(&self.0, PrivateKey, key => key.sign_mu(mu, rnd));
+        let set = self.parameter_set();
+        let signature = with_key!(&self.0, PrivateKey, key => {
+            wiping_stack(set, Operation::Sign, move || key.sign_mu(mu, rnd))
+        });
         signature.ok_or(Error::AttemptLimit)
     }
 
-    /// Sign_internal of the message string M′ given as consecutive pieces.
-    fn sign_pieces(&self, message: &[&[u8]], rnd: &[u8; 32]) -> Result<Vec<u8>, Error> {
-        let signature =
-            with_key!(&self.0, PrivateKey, key => key.sign_mu(&key.public.mu(message), rnd));
-        signature.ok_or(Error::AttemptLimit)
+    /// Sign_internal of the message string M′ given as consecutive pieces,
+    /// with rnd written by `fill_rnd` inside the stack wipe, so no frame
+    /// outside it holds rnd.
+    fn sign_pieces(
+        &self,
+        message: &[&[u8]],
+        fill_rnd: impl FnOnce(&mut [u8; 32]) -> Result<(), Error>,
+    ) -> Result<Vec<u8>, Error> {
+        let set = self.parameter_set();
+        with_key!(&self.0, PrivateKey, key => {
+            wiping_stack(set, Operation::Sign, move || {
+                let mut rnd = Zeroizing::new([0u8; 32]);
+                fill_rnd(&mut rnd)?;
+                let signature = key.sign_mu(&key.public.mu(message), &rnd);
+                signature.ok_or(Error::AttemptLimit)
+            })
+        })
     }
 }
 

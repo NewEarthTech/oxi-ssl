@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["enc", "-d", "-chacha20", "-pbkdf2", "-k", "secret", "-in", "enc/chacha20.pbkdf2"]
+status.code = 1
+fs.sandbox = true

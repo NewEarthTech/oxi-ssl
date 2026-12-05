@@ -192,21 +192,84 @@ impl Purpose {
         }
     }
 
-    /// Whether a CA certificate suits this purpose beyond the CA checks every
-    /// path makes: its extendedKeyUsage, when present, lists the purpose's
-    /// usage, and for `crlsign` it has basicConstraints.
+    /// Whether a CA certificate suits this purpose: it counts as a CA
+    /// ([`Facts::ca_mark`]), a Netscape certificate type that alone makes it
+    /// one names the purpose's CA bit (openssl-verification-options(1): "a
+    /// workaround if the basicConstraints extension is absent"), and its
+    /// extendedKeyUsage, when present, lists the purpose's usage. `any`
+    /// checks nothing. Both oracles apply this to the trust anchor too, and
+    /// neither needs basicConstraints for `crlsign`, whatever the man page
+    /// says (docs/research/x509-oracle.md).
     pub(crate) fn ca_allows(self, ca: &Facts<'_>) -> bool {
-        if self == Self::CrlSign && ca.basic_constraints.is_none() {
-            return false;
+        if self == Self::Any {
+            return true;
         }
-        let netscape = |bits: u8| ca.netscape_cert_type.is_none_or(|t| t & bits != 0);
-        let netscape_ok = match self {
-            Self::SslClient | Self::SslServer | Self::NsSslServer => netscape(NS_SSL_CA),
-            Self::SmimeSign | Self::SmimeEncrypt => netscape(NS_SMIME_CA),
-            _ => true,
+        let Some(mark) = ca.ca_mark() else {
+            return false;
         };
+        let netscape = |bits: u8| ca.netscape_cert_type.is_some_and(|t| t & bits != 0);
+        let netscape_ok = mark != CaMark::Netscape
+            || match self {
+                Self::SslClient | Self::SslServer | Self::NsSslServer => netscape(NS_SSL_CA),
+                Self::SmimeSign | Self::SmimeEncrypt => netscape(NS_SMIME_CA),
+                _ => true,
+            };
         let eku = ca.extended_key_usage.as_ref();
         netscape_ok && eku_allows(self.row().eku.as_ref(), eku, self, true)
+    }
+
+    /// The usage a trust anchor's trust settings are read for: the
+    /// extended key usage the purpose stands for, anyExtendedKeyUsage with
+    /// no purpose or `any`, and none for `crlsign` and `ocsphelper`, whose
+    /// anchors both oracles never check against trust settings.
+    pub(crate) fn trust_usage(purpose: Option<Self>) -> Option<ObjectIdentifier> {
+        match purpose {
+            None | Some(Self::Any) => Some(ExtendedKeyUsage::ANY),
+            Some(Self::SslServer | Self::NsSslServer) => Some(ExtendedKeyUsage::SERVER_AUTH),
+            Some(Self::SslClient) => Some(ExtendedKeyUsage::CLIENT_AUTH),
+            Some(Self::SmimeSign | Self::SmimeEncrypt) => Some(ExtendedKeyUsage::EMAIL_PROTECTION),
+            Some(Self::TimestampSign) => Some(ExtendedKeyUsage::TIME_STAMPING),
+            Some(Self::CodeSign) => Some(ExtendedKeyUsage::CODE_SIGNING),
+            Some(Self::CrlSign | Self::OcspHelper) => None,
+        }
+    }
+}
+
+/// Why a certificate counts as a CA, as openssl-verification-options(1)
+/// ("Basic Constraints") and both oracles read it: basicConstraints with
+/// cA when present; without it, a keyUsage (which then has keyCertSign), a
+/// Netscape certificate type with a CA bit, or version 1, in that order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CaMark {
+    BasicConstraints,
+    KeyCertSign,
+    Netscape,
+    Version1,
+}
+
+impl Facts<'_> {
+    /// Why this certificate counts as a CA, or `None`: a keyUsage without
+    /// keyCertSign, basicConstraints without cA, or a version 3
+    /// certificate with none of the marks.
+    pub(crate) fn ca_mark(&self) -> Option<CaMark> {
+        if self
+            .key_usage
+            .is_some_and(|usage| !usage.contains(KeyUsage::KEY_CERT_SIGN))
+        {
+            return None;
+        }
+        match self.basic_constraints {
+            Some(bc) => bc.ca.then_some(CaMark::BasicConstraints),
+            None if self.key_usage.is_some() => Some(CaMark::KeyCertSign),
+            None if self
+                .netscape_cert_type
+                .is_some_and(|t| t & (NS_SSL_CA | NS_SMIME_CA | NS_OBJECT_CA) != 0) =>
+            {
+                Some(CaMark::Netscape)
+            }
+            None if self.certificate.version() != crate::Version::V3 => Some(CaMark::Version1),
+            None => None,
+        }
     }
 }
 
@@ -237,6 +300,7 @@ const NS_SSL_SERVER: u8 = 0x40;
 const NS_SMIME: u8 = 0x20;
 const NS_SSL_CA: u8 = 0x04;
 const NS_SMIME_CA: u8 = 0x02;
+const NS_OBJECT_CA: u8 = 0x01;
 
 #[cfg(test)]
 mod tests {

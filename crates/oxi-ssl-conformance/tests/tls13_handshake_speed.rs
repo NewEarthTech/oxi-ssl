@@ -91,7 +91,7 @@ fn configs(scheme: SignatureScheme, group: NamedGroup) -> (Arc<ClientConfig>, Ar
 fn handshake(client_config: &Arc<ClientConfig>, server_config: &Arc<ServerConfig>) -> usize {
     let now = UnixTime(1_796_400_000);
     let mut client =
-        Connection::client(Arc::clone(client_config), Box::new(SystemRng)).expect("client");
+        Connection::client(Arc::clone(client_config), Box::new(SystemRng), now).expect("client");
     let mut server = Connection::server(Arc::clone(server_config), Box::new(SystemRng));
     let mut moved = 0;
     while client.is_handshaking() || server.is_handshaking() {

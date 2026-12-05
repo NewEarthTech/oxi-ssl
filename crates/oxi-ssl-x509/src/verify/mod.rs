@@ -36,6 +36,7 @@ mod purpose;
 mod store;
 mod time;
 mod validate;
+mod work;
 
 pub use error::{VerifyError, VerifyErrorKind};
 pub use identity::{IpAddress, ReferenceIdentity};
@@ -174,6 +175,8 @@ impl VerifiedPath {
 ///
 /// The [`VerifyError`] of the first complete path tried, or, when no path
 /// reaches a trust anchor, why the search stopped:
+/// [`VerifyErrorKind::WorkLimitExceeded`] when the verification needed
+/// more work than its budget,
 /// [`VerifyErrorKind::UnableToGetIssuerCertLocally`],
 /// [`VerifyErrorKind::DepthZeroSelfSignedCert`],
 /// [`VerifyErrorKind::SelfSignedCertInChain`],
@@ -200,24 +203,41 @@ pub fn verify_with(
     options: &VerifyOptions,
     revocation: &dyn Revocation,
 ) -> Result<VerifiedPath, VerifyError> {
-    let mut builder = builder::Builder::new(target, intermediates, store, options);
+    run(
+        builder::Builder::new(target, intermediates, store, options),
+        options,
+        revocation,
+    )
+}
+
+/// Searches and validates until a path verifies, the paths run out, or the
+/// budget does.
+fn run(
+    mut builder: builder::Builder<'_>,
+    options: &VerifyOptions,
+    revocation: &dyn Revocation,
+) -> Result<VerifiedPath, VerifyError> {
     let mut first_failure: Option<VerifyError> = None;
+    let mut limit: Option<VerifyError> = None;
     let mut verified: Option<VerifiedPath> = None;
     let dead_end = builder.search(&mut |complete| {
-        let facts: Vec<&Facts<'_>> = complete
-            .path
-            .iter()
-            .filter_map(|&index| complete.nodes.get(index))
-            .collect();
-        match validate::validate(&facts, complete.checked, options, revocation) {
+        let (nodes, path) = (complete.nodes, complete.path);
+        match validate::validate(complete, options, revocation) {
             Ok(policies) => {
                 verified = Some(VerifiedPath {
-                    certificates: facts.iter().map(|f| f.certificate.clone()).collect(),
+                    certificates: path
+                        .iter()
+                        .filter_map(|&node| nodes.get(node))
+                        .map(|facts| facts.certificate.clone())
+                        .collect(),
                     policies,
                 });
                 true
             }
             Err(error) => {
+                if error.kind() == VerifyErrorKind::WorkLimitExceeded {
+                    limit = Some(error);
+                }
                 first_failure.get_or_insert(error);
                 false
             }
@@ -225,6 +245,9 @@ pub fn verify_with(
     });
     if let Some(path) = verified {
         return Ok(path);
+    }
+    if builder.ledger.budget.exhausted() {
+        return Err(limit.unwrap_or(VerifyError::new(VerifyErrorKind::WorkLimitExceeded, 0)));
     }
     Err(first_failure.or(dead_end).unwrap_or(VerifyError::new(
         VerifyErrorKind::UnableToGetIssuerCertLocally,
@@ -265,6 +288,8 @@ pub(crate) struct Facts<'a> {
     pub(crate) subject: Vec<u8>,
     pub(crate) issuer: Vec<u8>,
     pub(crate) trusted: bool,
+    /// The trust settings it came with into the store.
+    pub(crate) trust: Option<&'a store::TrustSettings>,
     pub(crate) basic_constraints: Option<BasicConstraints>,
     pub(crate) key_usage: Option<KeyUsage>,
     pub(crate) key_usage_critical: bool,
@@ -278,44 +303,79 @@ pub(crate) struct Facts<'a> {
     pub(crate) inhibit_any_policy: Option<InhibitAnyPolicy>,
     pub(crate) subject_key_id: Option<Vec<u8>>,
     pub(crate) authority_key_id: Option<AuthorityKeyIdentifier>,
-    /// The first known extension that does not decode, as the error kind to
-    /// report.
+    /// A known extension other than a policy one whose DER does not
+    /// decode. Both oracles then neither chain the certificate to an issuer
+    /// nor use it as one, and fail with error 20
+    /// (docs/research/x509-oracle.md); path building does the same.
+    pub(crate) malformed: bool,
+    /// The first known extension that decodes but breaks the profile, as
+    /// [`VerifyErrorKind::InvalidExtension`] or
+    /// [`VerifyErrorKind::SubtreeMinMax`].
     pub(crate) invalid: Option<VerifyErrorKind>,
+    /// A policy extension that does not decode or breaks the profile.
+    pub(crate) invalid_policy: bool,
     pub(crate) unhandled_critical: bool,
     /// The first octet of a Netscape certificate type extension, whose bits
     /// from the top are SSL client, SSL server, S/MIME, object signing, a
     /// reserved bit, SSL CA, S/MIME CA, and object-signing CA.
     pub(crate) netscape_cert_type: Option<u8>,
     key: OnceCell<Result<PublicKey, Error>>,
+    names: OnceCell<constraints::Names>,
+    subtrees: OnceCell<Option<constraints::Subtrees>>,
+}
+
+/// How a known extension failed to decode.
+#[derive(Default)]
+struct Decoding {
+    malformed: bool,
+    invalid: Option<VerifyErrorKind>,
+    invalid_policy: bool,
+}
+
+impl Decoding {
+    /// The extension of kind `T`, or `None`, noting a failure: DER that
+    /// does not decode is malformed, anything else breaks the profile.
+    fn extension<T: ExtensionValue>(&mut self, extensions: &Extensions) -> Option<T> {
+        extensions.find().unwrap_or_else(|err| {
+            match err {
+                Error::Der(_) => self.malformed = true,
+                Error::SubtreeDistance => {
+                    self.invalid.get_or_insert(VerifyErrorKind::SubtreeMinMax);
+                }
+                _ => {
+                    self.invalid
+                        .get_or_insert(VerifyErrorKind::InvalidExtension);
+                }
+            }
+            None
+        })
+    }
+
+    /// A policy extension of kind `T`, or `None`, noting any failure.
+    fn policy<T: ExtensionValue>(&mut self, extensions: &Extensions) -> Option<T> {
+        extensions.find().unwrap_or_else(|_| {
+            self.invalid_policy = true;
+            None
+        })
+    }
 }
 
 impl<'a> Facts<'a> {
     pub(crate) fn new(certificate: &'a Certificate, trusted: bool, subject: Vec<u8>) -> Self {
         let extensions = certificate.extensions();
-        let mut invalid = None;
-        let plain = VerifyErrorKind::InvalidExtension;
-        let policy = VerifyErrorKind::InvalidPolicyExtension;
-        let basic_constraints = decoded(extensions, plain, &mut invalid);
-        let key_usage = decoded(extensions, plain, &mut invalid);
-        let extended_key_usage = decoded(extensions, plain, &mut invalid);
-        let subject_alt_name = decoded(extensions, plain, &mut invalid);
-        let name_constraints = match extensions.find::<NameConstraints>() {
-            Ok(value) => value,
-            Err(Error::SubtreeDistance) => {
-                invalid.get_or_insert(VerifyErrorKind::SubtreeMinMax);
-                None
-            }
-            Err(_) => {
-                invalid.get_or_insert(plain);
-                None
-            }
-        };
-        let subject_key_id: Option<SubjectKeyIdentifier> = decoded(extensions, plain, &mut invalid);
-        let authority_key_id = decoded(extensions, plain, &mut invalid);
-        let policies = decoded(extensions, policy, &mut invalid);
-        let policy_mappings = decoded(extensions, policy, &mut invalid);
-        let policy_constraints = decoded(extensions, policy, &mut invalid);
-        let inhibit_any_policy = decoded(extensions, policy, &mut invalid);
+        let mut decoding = Decoding::default();
+        let basic_constraints = decoding.extension(extensions);
+        let key_usage: Option<KeyUsage> = decoding.extension(extensions);
+        let extended_key_usage = decoding.extension(extensions);
+        let subject_alt_name = decoding.extension(extensions);
+        let name_constraints = decoding.extension(extensions);
+        let subject_key_id: Option<SubjectKeyIdentifier> = decoding.extension(extensions);
+        let authority_key_id = decoding.extension(extensions);
+        let policies = decoding.policy(extensions);
+        let policy_mappings = decoding.policy(extensions);
+        let policy_constraints = decoding.policy(extensions);
+        let inhibit_any_policy = decoding.policy(extensions);
+        let netscape_cert_type = netscape_cert_type(extensions, &mut decoding.malformed);
         let critical =
             |oid: &ObjectIdentifier| extensions.get(oid).is_some_and(Extension::critical);
         let unhandled_critical = extensions
@@ -324,13 +384,16 @@ impl<'a> Facts<'a> {
         if let Some(usage) = key_usage
             && !key_usage_fits_key(usage, certificate.subject_public_key_info())
         {
-            invalid.get_or_insert(VerifyErrorKind::InvalidExtension);
+            decoding
+                .invalid
+                .get_or_insert(VerifyErrorKind::InvalidExtension);
         }
         Self {
             certificate,
             issuer: names::canonical(certificate.issuer()),
             subject,
             trusted,
+            trust: None,
             basic_constraints,
             key_usage,
             key_usage_critical: critical(&KeyUsage::OID),
@@ -344,11 +407,38 @@ impl<'a> Facts<'a> {
             inhibit_any_policy,
             subject_key_id: subject_key_id.map(|skid| skid.0),
             authority_key_id,
-            invalid,
+            malformed: decoding.malformed,
+            invalid: decoding.invalid,
+            invalid_policy: decoding.invalid_policy,
             unhandled_critical,
-            netscape_cert_type: netscape_cert_type(extensions, &mut invalid),
+            netscape_cert_type,
             key: OnceCell::new(),
+            names: OnceCell::new(),
+            subtrees: OnceCell::new(),
         }
+    }
+
+    /// The names name constraints are checked on, prepared once.
+    pub(crate) fn constrained_names(&self) -> &constraints::Names {
+        self.names.get_or_init(|| {
+            constraints::Names::new(self.certificate.subject(), self.subject_alt_name.as_ref())
+        })
+    }
+
+    /// The name constraints this certificate sets, prepared once.
+    pub(crate) fn subtrees(&self) -> Option<&constraints::Subtrees> {
+        self.subtrees
+            .get_or_init(|| {
+                self.name_constraints
+                    .as_ref()
+                    .map(constraints::Subtrees::new)
+            })
+            .as_ref()
+    }
+
+    /// Whether the public key is decoded already.
+    pub(crate) fn key_decoded(&self) -> bool {
+        self.key.get().is_some()
     }
 
     /// Subject and issuer names match (RFC 5280 section 6.1).
@@ -406,25 +496,10 @@ impl<'a> Facts<'a> {
     }
 }
 
-/// The extension of kind `T`, or `None`, noting `kind` in `invalid` when it
-/// does not decode.
-fn decoded<T: ExtensionValue>(
-    extensions: &Extensions,
-    kind: VerifyErrorKind,
-    invalid: &mut Option<VerifyErrorKind>,
-) -> Option<T> {
-    extensions.find().unwrap_or_else(|_| {
-        invalid.get_or_insert(kind);
-        None
-    })
-}
-
 /// The first octet of the Netscape certificate type BIT STRING, if the
-/// certificate has one, noting an extension that does not decode.
-fn netscape_cert_type(
-    extensions: &Extensions,
-    invalid: &mut Option<VerifyErrorKind>,
-) -> Option<u8> {
+/// certificate has one, noting an extension that does not decode as
+/// malformed.
+fn netscape_cert_type(extensions: &Extensions, malformed: &mut bool) -> Option<u8> {
     let extension = extensions.get(&NETSCAPE_CERT_TYPE)?;
     let mut reader = oxi_ssl_asn1::Reader::new(extension.value());
     let bits = reader
@@ -434,7 +509,7 @@ fn netscape_cert_type(
     match bits {
         Some(bits) => Some(bits.as_bytes().first().copied().unwrap_or(0)),
         None => {
-            invalid.get_or_insert(VerifyErrorKind::InvalidExtension);
+            *malformed = true;
             None
         }
     }
@@ -463,5 +538,179 @@ fn key_usage_fits_key(usage: KeyUsage, spki: &[u8]) -> bool {
         }
         oxi_ssl_pkcs::KeyAlgorithm::MlKem(_) => bits == KeyUsage::KEY_ENCIPHERMENT,
         _ => true,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use alloc::vec;
+
+    use oxi_ssl_asn1::DateTime;
+    use oxi_ssl_pkcs::PrivateKey;
+    use oxi_ssl_pkey::ed25519::SigningKey;
+
+    use super::work::Budget;
+    use super::{NoRevocation, Purpose, TrustStore, VerifyErrorKind, VerifyOptions, builder, run};
+    use crate::name::attribute;
+    use crate::{
+        Algorithm, AttributeValue, BasicConstraints, Certificate, CertificateBuilder,
+        CertificatePolicies, ExtendedKeyUsage, Extension, Name, PolicyConstraints,
+        PolicyInformation, Validity,
+    };
+    use oxi_ssl_asn1::ObjectIdentifier;
+
+    fn issue(issuer: &str, signer: &PrivateKey, subject: &str, key: &PrivateKey) -> Certificate {
+        let name = |text: &str| {
+            Name::from_attributes([(attribute::COMMON_NAME, AttributeValue::Utf8(text.into()))])
+        };
+        let validity = Validity::new(
+            DateTime::new(2026, 1, 1, 0, 0, 0).expect("date"),
+            DateTime::new(2036, 1, 1, 0, 0, 0).expect("date"),
+        );
+        let ca = BasicConstraints {
+            ca: true,
+            path_len_constraint: None,
+        };
+        CertificateBuilder::new(
+            1.into(),
+            name(issuer),
+            validity,
+            name(subject),
+            &key.public_key(),
+        )
+        .extension(Extension::from_value(true, &ca))
+        .sign_deterministic(
+            signer,
+            Algorithm::for_key(signer.algorithm(), None).expect("alg"),
+        )
+        .expect("sign")
+    }
+
+    /// RFC 5280 section 6.1.5 (b): the target's own requireExplicitPolicy
+    /// of 0 asks for a valid policy at the end of the path.
+    #[test]
+    fn a_target_requiring_an_explicit_policy_needs_one() {
+        let keys: [PrivateKey; 2] =
+            [1, 2].map(|seed| PrivateKey::from(SigningKey::from_seed(&[seed; 32])));
+        let mut store = TrustStore::new();
+        store.add(issue("root", &keys[0], "root", &keys[0]));
+        let options = VerifyOptions::new(DateTime::new(2027, 1, 1, 0, 0, 0).expect("date"));
+        let name = |text: &str| {
+            Name::from_attributes([(attribute::COMMON_NAME, AttributeValue::Utf8(text.into()))])
+        };
+        let validity = Validity::new(
+            DateTime::new(2026, 1, 1, 0, 0, 0).expect("date"),
+            DateTime::new(2036, 1, 1, 0, 0, 0).expect("date"),
+        );
+        let require = PolicyConstraints {
+            require_explicit_policy: Some(0),
+            inhibit_policy_mapping: None,
+        };
+        let leaf = |policies: &[ObjectIdentifier]| {
+            let mut builder = CertificateBuilder::new(
+                2.into(),
+                name("root"),
+                validity,
+                name("leaf"),
+                &keys[1].public_key(),
+            )
+            .extension(Extension::from_value(true, &require));
+            if !policies.is_empty() {
+                let list = policies
+                    .iter()
+                    .map(|policy| PolicyInformation {
+                        policy: policy.clone(),
+                        qualifiers: vec![],
+                    })
+                    .collect();
+                builder =
+                    builder.extension(Extension::from_value(false, &CertificatePolicies(list)));
+            }
+            let algorithm = Algorithm::for_key(keys[0].algorithm(), None).expect("alg");
+            builder
+                .sign_deterministic(&keys[0], algorithm)
+                .expect("sign")
+        };
+        let none = super::verify(&leaf(&[]), &[], &store, &options).expect_err("no policy");
+        assert_eq!(
+            (none.kind(), none.depth()),
+            (VerifyErrorKind::NoExplicitPolicy, 0)
+        );
+        let gold = ObjectIdentifier::from_dotted("1.2.3.1");
+        let path = super::verify(&leaf(core::slice::from_ref(&gold)), &[], &store, &options)
+            .expect("gold");
+        assert_eq!(path.policies(), [gold]);
+    }
+
+    /// The server-gated-cryptography usages stand in for serverAuth under
+    /// `sslserver` and `nssslserver` only.
+    #[test]
+    fn sgc_usages_serve_only_server_purposes() {
+        let keys: [PrivateKey; 2] =
+            [1, 2].map(|seed| PrivateKey::from(SigningKey::from_seed(&[seed; 32])));
+        let mut store = TrustStore::new();
+        store.add(issue("root", &keys[0], "root", &keys[0]));
+        let name = |text: &str| {
+            Name::from_attributes([(attribute::COMMON_NAME, AttributeValue::Utf8(text.into()))])
+        };
+        let validity = Validity::new(
+            DateTime::new(2026, 1, 1, 0, 0, 0).expect("date"),
+            DateTime::new(2036, 1, 1, 0, 0, 0).expect("date"),
+        );
+        let sgc = ExtendedKeyUsage(vec![ObjectIdentifier::from_dotted(
+            "1.3.6.1.4.1.311.10.3.3",
+        )]);
+        let algorithm = Algorithm::for_key(keys[0].algorithm(), None).expect("alg");
+        let leaf = CertificateBuilder::new(
+            2.into(),
+            name("root"),
+            validity,
+            name("leaf"),
+            &keys[1].public_key(),
+        )
+        .extension(Extension::from_value(false, &sgc))
+        .sign_deterministic(&keys[0], algorithm)
+        .expect("sign");
+        let mut options = VerifyOptions::new(DateTime::new(2027, 1, 1, 0, 0, 0).expect("date"));
+        for (purpose, allowed) in [
+            (Purpose::SslServer, true),
+            (Purpose::NsSslServer, true),
+            (Purpose::SslClient, false),
+            (Purpose::SmimeSign, false),
+        ] {
+            options.purpose = Some(purpose);
+            let result = super::verify(&leaf, &[], &store, &options).map(|_| ());
+            let expected = if allowed {
+                Ok(())
+            } else {
+                Err(VerifyErrorKind::InvalidPurpose)
+            };
+            assert_eq!(result.map_err(|err| err.kind()), expected, "{purpose:?}");
+        }
+    }
+
+    #[test]
+    fn a_verification_stops_when_its_budget_runs_out() {
+        let keys: [PrivateKey; 3] =
+            [1, 2, 3].map(|seed| PrivateKey::from(SigningKey::from_seed(&[seed; 32])));
+        let root = issue("root", &keys[0], "root", &keys[0]);
+        let pool = vec![issue("root", &keys[0], "int", &keys[1])];
+        let leaf = issue("int", &keys[1], "leaf", &keys[2]);
+        let mut store = TrustStore::new();
+        store.add(root);
+        let options = VerifyOptions::new(DateTime::new(2027, 1, 1, 0, 0, 0).expect("date"));
+        let verify_within = |budget: Budget| {
+            let mut search = builder::Builder::new(&leaf, &pool, &store, &options);
+            search.ledger.budget = budget;
+            run(search, &options, &NoRevocation)
+        };
+        assert!(verify_within(Budget::new()).is_ok());
+        let error = verify_within(Budget::with_limit(200_000)).expect_err("two signatures");
+        assert_eq!(error.kind(), VerifyErrorKind::WorkLimitExceeded);
+        assert_eq!(error.code(), 1);
+        // Out of budget before any path is complete: no other failure to
+        // report.
+        let error = verify_within(Budget::with_limit(10)).expect_err("one lookup");
+        assert_eq!(error.kind(), VerifyErrorKind::WorkLimitExceeded);
     }
 }

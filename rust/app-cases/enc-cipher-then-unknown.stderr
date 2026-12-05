@@ -1,0 +1,3 @@
+enc: Multiple cipher or unknown options: -aes-128-cbc and -bogus
+enc: Use -help for summary.
+[..]

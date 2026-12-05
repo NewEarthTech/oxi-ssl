@@ -4,39 +4,45 @@
 //! The candidate issuers of a certificate are the certificates whose
 //! subject matches its issuer name (RFC 5280 section 7.1), whose key
 //! identifiers and serial number agree with its authority key identifier,
-//! and whose key is of the algorithm its signature needs.
-//! They are tried in this order:
+//! and whose key is of the algorithm its signature needs. A certificate
+//! with a malformed extension is never a candidate and finds none, as in
+//! both oracles. Candidates are tried in this order:
 //!
 //! 1. trusted before untrusted, as OpenSSL's `-trusted_first`;
-//! 2. those whose key verifies the certificate's signature first;
+//! 2. when there is more than one, those whose key verifies the
+//!    certificate's signature first, as far as the budget's share for
+//!    ranking goes;
 //! 3. those valid at the validation time first;
 //! 4. the later notAfter first;
 //! 5. the order given: the store's order, then the intermediates'.
 //!
-//! A certificate never appears twice in a path, so a loop in the pool ends
-//! the branch. A path ends at a certificate from the store that is
-//! apparently self-signed, or at any store certificate with `partial_chain`.
-//! An untrusted apparently self-signed certificate ends the branch without
-//! an anchor. The search stops after [`MAX_EXPANSIONS`] certificates have
-//! been expanded or [`MAX_PATHS`] complete paths validated, and checks at
-//! most [`MAX_SIGNATURE_CHECKS`] signatures to order candidates, so a
-//! hostile pool of cross-signed certificates costs a bounded amount of
-//! work. Validation reuses the signatures path building checked.
+//! A path never holds two certificates with the same subject and key, so a
+//! loop in the pool ends the branch, through the same certificate or
+//! through cross-certificates of the same CAs. A path ends at a store
+//! certificate that is a trust anchor for the purpose (see
+//! [`Builder::is_anchor`]); an untrusted apparently self-signed certificate
+//! ends the branch without one. The search stops after [`MAX_EXPANSIONS`]
+//! certificates have been expanded or [`MAX_PATHS`] complete paths
+//! validated, or when the verification's budget runs out.
+//!
+//! Signature verdicts are kept by certificate and issuer key, so a link is
+//! checked once however many paths and cross-certificates share it, and
+//! validation reuses the ones ranking checked.
 
-use alloc::collections::BTreeMap;
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::vec;
 use alloc::vec::Vec;
 
-use crate::Certificate;
+use oxi_ssl_asn1::ObjectIdentifier;
+use oxi_ssl_pkcs::{KeyAlgorithm, PublicKey, SubjectPublicKeyInfo};
+
 use crate::verify::error::{VerifyError, VerifyErrorKind};
-use crate::verify::{Facts, TrustStore, VerifyOptions, names};
+use crate::verify::work::{Budget, COMPARISON, Exhausted, decode_cost, signature_cost};
+use crate::verify::{Facts, Purpose, TrustStore, VerifyOptions};
+use crate::{Certificate, Error};
 
-/// The most certificates the search expands, each costing a scan of the
-/// pool and the store.
+/// The most certificates the search expands.
 pub(crate) const MAX_EXPANSIONS: usize = 1024;
-
-/// The most signatures path building checks to order candidates.
-pub(crate) const MAX_SIGNATURE_CHECKS: usize = 256;
 
 /// The most complete paths handed to validation.
 pub(crate) const MAX_PATHS: usize = 16;
@@ -46,12 +52,105 @@ pub(crate) const MAX_PATHS: usize = 16;
 pub(crate) struct CompletePath<'p, 'a> {
     /// Every certificate the search has met.
     pub(crate) nodes: &'p [Facts<'a>],
+    /// For each node, the first node with the same SubjectPublicKeyInfo.
+    pub(crate) key_class: &'p [usize],
     /// The path's certificates as indices into `nodes`, the target first
     /// and the anchor last.
     pub(crate) path: &'p [usize],
-    /// For each certificate but the anchor, whether path building already
-    /// verified its signature with the next one's key.
-    pub(crate) checked: &'p [bool],
+    pub(crate) ledger: &'p mut Ledger,
+}
+
+/// What one verification learns as it goes: each signature verdict, by
+/// certificate and issuer key, and the work left.
+pub(crate) struct Ledger {
+    pub(crate) budget: Budget,
+    links: BTreeMap<(usize, usize), Result<(), Error>>,
+    costs: BTreeMap<usize, u64>,
+}
+
+impl Ledger {
+    fn new() -> Self {
+        Self {
+            budget: Budget::new(),
+            links: BTreeMap::new(),
+            costs: BTreeMap::new(),
+        }
+    }
+
+    /// The public key of `facts`, paying for its decoding the first time.
+    pub(crate) fn key<'f>(
+        &mut self,
+        facts: &'f Facts<'_>,
+    ) -> Result<Option<&'f PublicKey>, Exhausted> {
+        if !facts.key_decoded() {
+            self.budget
+                .spend(decode_cost(facts.certificate.subject_public_key_info()))?;
+        }
+        Ok(facts.public_key().ok())
+    }
+
+    /// The cost of checking a signature with `issuer`'s key, decoding it
+    /// included.
+    fn link_cost(&mut self, issuer_class: usize, issuer: &Facts<'_>) -> u64 {
+        let spki = issuer.certificate.subject_public_key_info();
+        let check = *self
+            .costs
+            .entry(issuer_class)
+            .or_insert_with(|| signature_cost(spki));
+        if issuer.key_decoded() {
+            check
+        } else {
+            check.saturating_add(decode_cost(spki))
+        }
+    }
+
+    /// The verdict already known on node `child`'s signature by the key of
+    /// class `issuer_class`.
+    pub(crate) fn known(&self, child: usize, issuer_class: usize) -> Option<&Result<(), Error>> {
+        self.links.get(&(child, issuer_class))
+    }
+
+    fn check(
+        &mut self,
+        child: (usize, &Facts<'_>),
+        issuer: (usize, &Facts<'_>),
+    ) -> Result<(), Error> {
+        let verdict = issuer
+            .1
+            .public_key()
+            .and_then(|key| child.1.certificate.verify_signature(key));
+        self.links.insert((child.0, issuer.0), verdict);
+        verdict
+    }
+
+    /// Node `child`'s signature by the key of class `issuer_class`,
+    /// checked once and paid from the budget.
+    pub(crate) fn link(
+        &mut self,
+        child: (usize, &Facts<'_>),
+        issuer: (usize, &Facts<'_>),
+    ) -> Result<Result<(), Error>, Exhausted> {
+        if let Some(&verdict) = self.known(child.0, issuer.0) {
+            return Ok(verdict);
+        }
+        let cost = self.link_cost(issuer.0, issuer.1);
+        self.budget.spend(cost)?;
+        Ok(self.check(child, issuer))
+    }
+
+    /// Whether node `child`'s signature verifies with the key of class
+    /// `issuer_class`, checked only when the ranking share pays for it;
+    /// unchecked counts as not verifying.
+    fn ranks_first(&mut self, child: (usize, &Facts<'_>), issuer: (usize, &Facts<'_>)) -> bool {
+        if let Some(verdict) = self.known(child.0, issuer.0) {
+            return verdict.is_ok();
+        }
+        if !self.budget.ranking_open() {
+            return false;
+        }
+        let cost = self.link_cost(issuer.0, issuer.1);
+        self.budget.spend_on_ranking(cost) && self.check(child, issuer).is_ok()
+    }
 }
 
 /// The candidate issuers of one certificate of the current path, and the
@@ -61,34 +160,50 @@ struct Frame {
     next: usize,
 }
 
-/// Whether `issuer`'s key is one `child`'s signature algorithm verifies with:
-/// a key that decodes, of an algorithm the registry row accepts, as
-/// openssl-verification-options(1) requires of a candidate issuer. A
-/// signature that is not in the registry keeps its candidates, and so does
-/// an EC key on a curve oxi-ssl lacks, so the path fails on the signature
-/// with the reason. The TBSCertificate's signature field decides,
-/// so an outer signatureAlgorithm that differs fails on the signature too.
+/// Whether `issuer`'s key is one `child`'s signature algorithm verifies
+/// with, as openssl-verification-options(1) requires of a candidate
+/// issuer: of an algorithm the registry row accepts, by the key's
+/// identifier, and for an elliptic-curve key, a point that decodes (cheap)
+/// or a curve oxi-ssl lacks, so the path fails on the signature with the
+/// reason. A signature that is not in the registry keeps its candidates.
+/// The TBSCertificate's signature field decides, so an outer
+/// signatureAlgorithm that differs fails on the signature too. Other keys
+/// decode only when a signature needs them, which the budget pays for.
 fn key_fits(child: &Facts<'_>, issuer: &Facts<'_>) -> bool {
     let Some(algorithm) = child.certificate.tbs_signature().algorithm() else {
         return true;
     };
-    match issuer.public_key() {
-        Ok(key) => algorithm.accepts_key(key.algorithm()),
-        Err(crate::Error::PublicKey(oxi_ssl_pkcs::Error::UnsupportedCurve)) => true,
-        Err(_) => false,
+    let Some(key) = SubjectPublicKeyInfo::from_der(issuer.certificate.subject_public_key_info())
+        .ok()
+        .and_then(|info| KeyAlgorithm::from_oid(info.algorithm.oid()))
+    else {
+        return false;
+    };
+    if !algorithm.accepts_key(key) {
+        return false;
     }
+    key != KeyAlgorithm::Ec
+        || match issuer.public_key() {
+            Ok(_) | Err(Error::PublicKey(oxi_ssl_pkcs::Error::UnsupportedCurve)) => true,
+            Err(_) => false,
+        }
 }
 
 /// The search state: every certificate it has met, the target at index 0,
 /// then the intermediates, then store certificates as they are looked up.
 pub(crate) struct Builder<'a> {
     nodes: Vec<Facts<'a>>,
-    pool_end: usize,
+    key_class: Vec<usize>,
+    classes: BTreeMap<&'a [u8], usize>,
+    /// The intermediates by canonical subject.
+    pool: BTreeMap<Vec<u8>, Vec<usize>>,
+    /// The store's certificates by canonical subject, as store indices.
+    store_subjects: BTreeMap<&'a [u8], Vec<usize>>,
     store: &'a TrustStore,
     store_nodes: Vec<Option<usize>>,
     options: &'a VerifyOptions,
-    signatures: BTreeMap<(usize, usize), bool>,
-    signature_checks: usize,
+    trust_usage: Option<ObjectIdentifier>,
+    pub(crate) ledger: Ledger,
     expansions: usize,
 }
 
@@ -99,33 +214,62 @@ impl<'a> Builder<'a> {
         store: &'a TrustStore,
         options: &'a VerifyOptions,
     ) -> Self {
-        let mut nodes = vec![Facts::new(
-            target,
-            store.contains(target),
-            names::canonical(target.subject()),
-        )];
-        for certificate in intermediates {
-            let seen = nodes
-                .iter()
-                .any(|node| node.certificate.to_der() == certificate.to_der());
-            if !seen && !store.contains(certificate) {
-                nodes.push(Facts::new(
-                    certificate,
-                    false,
-                    names::canonical(certificate.subject()),
-                ));
-            }
+        let in_store: BTreeSet<&[u8]> = store
+            .anchors()
+            .iter()
+            .map(|anchor| anchor.certificate.to_der())
+            .collect();
+        let mut store_subjects: BTreeMap<&'a [u8], Vec<usize>> = BTreeMap::new();
+        for (index, anchor) in store.anchors().iter().enumerate() {
+            store_subjects
+                .entry(anchor.subject.as_slice())
+                .or_default()
+                .push(index);
         }
-        Self {
-            pool_end: nodes.len(),
-            nodes,
+        let mut builder = Self {
+            nodes: Vec::new(),
+            key_class: Vec::new(),
+            classes: BTreeMap::new(),
+            pool: BTreeMap::new(),
+            store_subjects,
             store,
             store_nodes: vec![None; store.len()],
             options,
-            signatures: BTreeMap::new(),
-            signature_checks: 0,
+            trust_usage: Purpose::trust_usage(options.purpose),
+            ledger: Ledger::new(),
             expansions: 0,
+        };
+        let subject = crate::verify::names::canonical(target.subject());
+        let mut facts = Facts::new(target, in_store.contains(target.to_der()), subject);
+        facts.trust = store
+            .anchors()
+            .iter()
+            .find(|anchor| anchor.certificate.to_der() == target.to_der())
+            .and_then(|anchor| anchor.trust.as_ref());
+        builder.push(facts);
+        let mut seen: BTreeSet<&[u8]> = BTreeSet::new();
+        seen.insert(target.to_der());
+        for certificate in intermediates {
+            if !seen.insert(certificate.to_der()) || in_store.contains(certificate.to_der()) {
+                continue;
+            }
+            let subject = crate::verify::names::canonical(certificate.subject());
+            let node = builder.push(Facts::new(certificate, false, subject.clone()));
+            builder.pool.entry(subject).or_default().push(node);
         }
+        builder
+    }
+
+    /// Adds a node with its key class, and gives its index.
+    fn push(&mut self, facts: Facts<'a>) -> usize {
+        let node = self.nodes.len();
+        let class = *self
+            .classes
+            .entry(facts.certificate.subject_public_key_info())
+            .or_insert(node);
+        self.key_class.push(class);
+        self.nodes.push(facts);
+        node
     }
 
     /// The facts of the store certificate at `index`, looked up once.
@@ -134,78 +278,79 @@ impl<'a> Builder<'a> {
             return Some(node);
         }
         let anchor = self.store.anchors().get(index)?;
-        if anchor.certificate.to_der() == self.nodes.first()?.certificate.to_der() {
-            if let Some(slot) = self.store_nodes.get_mut(index) {
-                *slot = Some(0);
-            }
-            return Some(0);
+        let node = if anchor.certificate.to_der() == self.nodes.first()?.certificate.to_der() {
+            0
+        } else {
+            self.push(Facts::new(
+                &anchor.certificate,
+                true,
+                anchor.subject.clone(),
+            ))
+        };
+        if let Some(facts) = self.nodes.get_mut(node) {
+            facts.trust = anchor.trust.as_ref();
         }
-        self.nodes.push(Facts::new(
-            &anchor.certificate,
-            true,
-            anchor.subject.clone(),
-        ));
-        let node = self.nodes.len() - 1;
         if let Some(slot) = self.store_nodes.get_mut(index) {
             *slot = Some(node);
         }
         Some(node)
     }
 
-    /// Whether `issuer`'s key verifies `child`'s signature, checked once.
-    fn signature_verifies(&mut self, child: usize, issuer: usize) -> bool {
-        if let Some(&known) = self.signatures.get(&(child, issuer)) {
-            return known;
-        }
-        if self.signature_checks >= MAX_SIGNATURE_CHECKS {
-            return false;
-        }
-        self.signature_checks += 1;
-        let verifies = match (self.nodes.get(child), self.nodes.get(issuer)) {
-            (Some(child_facts), Some(issuer_facts)) => issuer_facts
-                .public_key()
-                .is_ok_and(|key| child_facts.certificate.verify_signature(key).is_ok()),
-            _ => false,
+    /// Whether `candidate` repeats the subject and key of a certificate
+    /// already in `path`.
+    fn on_path(&self, candidate: usize, path: &[usize]) -> bool {
+        let (Some(facts), Some(class)) = (self.nodes.get(candidate), self.key_class.get(candidate))
+        else {
+            return true;
         };
-        self.signatures.insert((child, issuer), verifies);
-        verifies
+        path.iter().any(|&node| {
+            self.key_class.get(node) == Some(class)
+                && self
+                    .nodes
+                    .get(node)
+                    .is_some_and(|other| other.subject == facts.subject)
+        })
     }
 
-    /// The candidate issuers of `child`, best first, none already in
-    /// `path`.
-    fn candidates(&mut self, child: usize, path: &[usize]) -> Vec<usize> {
-        let Some(issuer_name) = self.nodes.get(child).map(|node| node.issuer.clone()) else {
-            return Vec::new();
+    /// The candidate issuers of `child`, best first.
+    fn candidates(&mut self, child: usize, path: &[usize]) -> Result<Vec<usize>, Exhausted> {
+        let Some(issuer_name) = self
+            .nodes
+            .get(child)
+            .filter(|node| !node.malformed)
+            .map(|node| node.issuer.clone())
+        else {
+            return Ok(Vec::new());
         };
         let mut found = Vec::new();
-        let matching: Vec<usize> = self
-            .store
-            .anchors()
-            .iter()
-            .enumerate()
-            .filter(|(_, anchor)| anchor.subject == issuer_name)
-            .map(|(index, _)| index)
-            .collect();
-        for index in matching {
+        let in_store = self
+            .store_subjects
+            .get(issuer_name.as_slice())
+            .cloned()
+            .unwrap_or_default();
+        for index in in_store {
             if let Some(node) = self.store_node(index) {
                 found.push(node);
             }
         }
-        found.extend((1..self.pool_end).filter(|&index| {
-            self.nodes
-                .get(index)
-                .is_some_and(|node| node.subject == issuer_name)
-        }));
+        found.extend(self.pool.get(&issuer_name).into_iter().flatten());
+        let looked_at =
+            u64::try_from(found.len().saturating_mul(path.len() + 1)).unwrap_or(u64::MAX);
+        self.ledger
+            .budget
+            .spend(looked_at.saturating_mul(COMPARISON))?;
         found.retain(|&candidate| {
-            !path.contains(&candidate)
-                && candidate != child
+            !self.on_path(candidate, path)
                 && match (self.nodes.get(child), self.nodes.get(candidate)) {
                     (Some(child), Some(candidate)) => {
-                        child.authority_key_id_names(candidate) && key_fits(child, candidate)
+                        !candidate.malformed
+                            && child.authority_key_id_names(candidate)
+                            && key_fits(child, candidate)
                     }
                     _ => false,
                 }
         });
+        let rank_signatures = found.len() > 1;
         let time = self.options.time;
         let mut ranked: Vec<(
             bool,
@@ -215,10 +360,17 @@ impl<'a> Builder<'a> {
             usize,
         )> = Vec::with_capacity(found.len());
         for candidate in found {
-            let verifies = self.signature_verifies(child, candidate);
-            let Some(facts) = self.nodes.get(candidate) else {
+            let (Some(child_facts), Some(facts), Some(&class)) = (
+                self.nodes.get(child),
+                self.nodes.get(candidate),
+                self.key_class.get(candidate),
+            ) else {
                 continue;
             };
+            let verifies = rank_signatures
+                && self
+                    .ledger
+                    .ranks_first((child, child_facts), (class, facts));
             ranked.push((
                 !facts.trusted,
                 !verifies,
@@ -228,15 +380,26 @@ impl<'a> Builder<'a> {
             ));
         }
         ranked.sort();
-        ranked.into_iter().map(|rank| rank.4).collect()
+        Ok(ranked.into_iter().map(|rank| rank.4).collect())
     }
 
-    /// Whether the path ends at `node`: a store certificate that is
-    /// apparently self-signed, or any with `partial_chain`.
-    fn is_anchor(&self, node: usize) -> bool {
-        self.nodes.get(node).is_some_and(|facts| {
-            facts.trusted && (self.options.partial_chain || facts.apparently_self_signed())
-        })
+    /// Whether the path ends at `node`, at `depth`. A store certificate
+    /// does when it is apparently self-signed, or with `partial_chain`;
+    /// above the target it also does when its trust settings speak for the
+    /// purpose's usage, trusting it (whatever it is) or rejecting it (to
+    /// fail with error 28), as both oracles end a path there
+    /// (docs/research/x509-oracle.md).
+    fn is_anchor(&self, node: usize, depth: usize) -> bool {
+        let Some(facts) = self.nodes.get(node).filter(|facts| facts.trusted) else {
+            return false;
+        };
+        let compatible = self.options.partial_chain || facts.apparently_self_signed();
+        let speaks = depth > 0
+            && facts
+                .trust
+                .zip(self.trust_usage.as_ref())
+                .is_some_and(|(settings, usage)| settings.verdict(usage).is_some());
+        compatible || speaks
     }
 
     /// Why the branch `path` stopped short of an anchor.
@@ -259,8 +422,9 @@ impl<'a> Builder<'a> {
     }
 
     /// Runs the search, handing each [`CompletePath`] to `visit` until
-    /// `visit` returns `true` or the paths run out. Returns why the first branch to stop short of
-    /// an anchor stopped, if one did.
+    /// `visit` returns `true`, the paths run out, or the budget does.
+    /// Returns why the first branch to stop short of an anchor stopped, if
+    /// one did.
     pub(crate) fn search(
         &mut self,
         visit: &mut dyn FnMut(CompletePath<'_, 'a>) -> bool,
@@ -272,21 +436,15 @@ impl<'a> Builder<'a> {
         let mut frames: Vec<Frame> = Vec::new();
         loop {
             let top = path.last().copied().unwrap_or(0);
-            if self.is_anchor(top) {
-                let checked: Vec<bool> = path
-                    .windows(2)
-                    .map(|pair| match pair {
-                        [child, issuer] => self.signatures.get(&(*child, *issuer)) == Some(&true),
-                        _ => false,
-                    })
-                    .collect();
+            if self.is_anchor(top, path.len() - 1) {
                 paths += 1;
                 let complete = CompletePath {
                     nodes: &self.nodes,
+                    key_class: &self.key_class,
                     path: &path,
-                    checked: &checked,
+                    ledger: &mut self.ledger,
                 };
-                if visit(complete) || paths >= MAX_PATHS {
+                if visit(complete) || paths >= MAX_PATHS || self.ledger.budget.exhausted() {
                     return first_dead_end;
                 }
             } else if self.expansions >= MAX_EXPANSIONS {
@@ -301,7 +459,10 @@ impl<'a> Builder<'a> {
                 let candidates = if ends_here || too_long {
                     Vec::new()
                 } else {
-                    self.candidates(top, &path)
+                    match self.candidates(top, &path) {
+                        Ok(candidates) => candidates,
+                        Err(Exhausted) => return first_dead_end,
+                    }
                 };
                 if candidates.is_empty() && first_dead_end.is_none() {
                     first_dead_end = Some(self.dead_end(&path, too_long && !ends_here));

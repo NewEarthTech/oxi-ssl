@@ -1,0 +1,4 @@
+hex string is too short, padding with zero bytes to length
+*** WARNING : deprecated key derivation used.
+Using -iter or -pbkdf2 would be better.
+[..]

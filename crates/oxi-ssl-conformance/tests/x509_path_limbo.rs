@@ -163,11 +163,23 @@ const LIMBO_DIFFERENCES: &[(&str, &str)] = &[
         "-verify_depth counts every intermediate, self-issued ones too (openssl-verification-options(1)); 4.1.1 refuses it too",
     ),
     (
-        "rfc5280::aki::*",
+        "rfc5280::aki::cross-signed-root-missing-aki",
         "a rule RFC 5280 sets for the issuing CA, which path validation (section 6) does not check; 4.1.1 accepts it too",
     ),
     (
-        "rfc5280::ski::*",
+        "rfc5280::aki::intermediate-missing-aki",
+        "a rule RFC 5280 sets for the issuing CA, which path validation (section 6) does not check; 4.1.1 accepts it too",
+    ),
+    (
+        "rfc5280::aki::leaf-missing-aki",
+        "a rule RFC 5280 sets for the issuing CA, which path validation (section 6) does not check; 4.1.1 accepts it too",
+    ),
+    (
+        "rfc5280::ski::intermediate-missing-ski",
+        "a rule RFC 5280 sets for the issuing CA, which path validation (section 6) does not check; 4.1.1 accepts it too",
+    ),
+    (
+        "rfc5280::ski::root-missing-ski",
         "a rule RFC 5280 sets for the issuing CA, which path validation (section 6) does not check; 4.1.1 accepts it too",
     ),
     (
@@ -187,7 +199,15 @@ const LIMBO_DIFFERENCES: &[(&str, &str)] = &[
         "a rule RFC 5280 sets for the issuing CA, which path validation (section 6) does not check; 4.1.1 accepts it too",
     ),
     (
-        "rfc5280::serial::*",
+        "rfc5280::serial::negative",
+        "RFC 5280 4.1.2.2 asks users to handle zero, negative and long serial numbers gracefully; 4.1.1 accepts them too",
+    ),
+    (
+        "rfc5280::serial::too-long",
+        "RFC 5280 4.1.2.2 asks users to handle zero, negative and long serial numbers gracefully; 4.1.1 accepts them too",
+    ),
+    (
+        "rfc5280::serial::zero",
         "RFC 5280 4.1.2.2 asks users to handle zero, negative and long serial numbers gracefully; 4.1.1 accepts them too",
     ),
     (
@@ -204,7 +224,7 @@ const LIMBO_DIFFERENCES: &[(&str, &str)] = &[
     ),
     (
         "rfc5280::root-missing-basic-constraints",
-        "RFC 5280 section 6 does not process the trust anchor's extensions, and OpenSSL lets a root without basicConstraints anchor a path",
+        "RFC 5280 4.2.1.9 binds the issuing CA; this root has keyUsage keyCertSign, which both oracles take as a CA mark when basicConstraints is absent (a root with no CA mark fails with error 79); 4.1.1 accepts it too",
     ),
     (
         "rfc5280::nc::invalid-dnsname-leading-period",
@@ -215,7 +235,103 @@ const LIMBO_DIFFERENCES: &[(&str, &str)] = &[
         "RFC 5280 4.2.1.6 asks the CA for preferred name syntax; oxi-ssl takes an underscore in a DNS name, as 4.1.1 does",
     ),
     (
-        "webpki::*",
+        "webpki::aki::root-with-aki-missing-keyidentifier",
+        "a CA/Browser Forum Baseline Requirements rule, not RFC 5280's; 4.1.1 accepts it too",
+    ),
+    (
+        "webpki::cn::case-mismatch",
+        "a CA/Browser Forum Baseline Requirements rule, not RFC 5280's; 4.1.1 accepts it too",
+    ),
+    (
+        "webpki::cn::ipv4-hex-mismatch",
+        "a CA/Browser Forum Baseline Requirements rule, not RFC 5280's; 4.1.1 accepts it too",
+    ),
+    (
+        "webpki::cn::ipv4-leading-zeros-mismatch",
+        "a CA/Browser Forum Baseline Requirements rule, not RFC 5280's; 4.1.1 accepts it too",
+    ),
+    (
+        "webpki::cn::ipv6-non-rfc5952-mismatch",
+        "a CA/Browser Forum Baseline Requirements rule, not RFC 5280's; 4.1.1 accepts it too",
+    ),
+    (
+        "webpki::cn::ipv6-uncompressed-mismatch",
+        "a CA/Browser Forum Baseline Requirements rule, not RFC 5280's; 4.1.1 accepts it too",
+    ),
+    (
+        "webpki::cn::ipv6-uppercase-mismatch",
+        "a CA/Browser Forum Baseline Requirements rule, not RFC 5280's; 4.1.1 accepts it too",
+    ),
+    (
+        "webpki::cn::not-in-san",
+        "a CA/Browser Forum Baseline Requirements rule, not RFC 5280's; 4.1.1 accepts it too",
+    ),
+    (
+        "webpki::cn::punycode-not-in-san",
+        "a CA/Browser Forum Baseline Requirements rule, not RFC 5280's; 4.1.1 accepts it too",
+    ),
+    (
+        "webpki::cn::utf8-vs-punycode-mismatch",
+        "a CA/Browser Forum Baseline Requirements rule, not RFC 5280's; 4.1.1 accepts it too",
+    ),
+    (
+        "webpki::ee-basicconstraints-ca",
+        "a CA/Browser Forum Baseline Requirements rule, not RFC 5280's; 4.1.1 accepts it too",
+    ),
+    (
+        "webpki::eku::ee-anyeku",
+        "a CA/Browser Forum Baseline Requirements rule, not RFC 5280's; 4.1.1 accepts it too",
+    ),
+    (
+        "webpki::eku::ee-critical-eku",
+        "a CA/Browser Forum Baseline Requirements rule, not RFC 5280's; 4.1.1 accepts it too",
+    ),
+    (
+        "webpki::eku::ee-without-eku",
+        "a CA/Browser Forum Baseline Requirements rule, not RFC 5280's; 4.1.1 accepts it too",
+    ),
+    (
+        "webpki::eku::root-has-eku",
+        "a CA/Browser Forum Baseline Requirements rule, not RFC 5280's; 4.1.1 accepts it too",
+    ),
+    (
+        "webpki::forbidden-dsa-leaf",
+        "a CA/Browser Forum Baseline Requirements rule, not RFC 5280's; 4.1.1 accepts it too",
+    ),
+    (
+        "webpki::forbidden-p192-leaf",
+        "a CA/Browser Forum Baseline Requirements rule, not RFC 5280's; 4.1.1 accepts it too",
+    ),
+    (
+        "webpki::forbidden-rsa-key-not-divisible-by-8-in-leaf",
+        "a CA/Browser Forum Baseline Requirements rule, not RFC 5280's; 4.1.1 accepts it too",
+    ),
+    (
+        "webpki::forbidden-rsa-not-divisible-by-8-in-root",
+        "a CA/Browser Forum Baseline Requirements rule, not RFC 5280's; 4.1.1 accepts it too",
+    ),
+    (
+        "webpki::forbidden-weak-rsa-in-leaf",
+        "a CA/Browser Forum Baseline Requirements rule, not RFC 5280's; 4.1.1 accepts it too",
+    ),
+    (
+        "webpki::forbidden-weak-rsa-key-in-root",
+        "a CA/Browser Forum Baseline Requirements rule, not RFC 5280's; 4.1.1 accepts it too",
+    ),
+    (
+        "webpki::malformed-aia",
+        "a CA/Browser Forum Baseline Requirements rule, not RFC 5280's; 4.1.1 accepts it too",
+    ),
+    (
+        "webpki::san::public-suffix-multi-label-wildcard-san",
+        "a CA/Browser Forum Baseline Requirements rule, not RFC 5280's; 4.1.1 accepts it too",
+    ),
+    (
+        "webpki::san::public-suffix-private-namespace-wildcard-san",
+        "a CA/Browser Forum Baseline Requirements rule, not RFC 5280's; 4.1.1 accepts it too",
+    ),
+    (
+        "webpki::san::san-critical-with-nonempty-subject",
         "a CA/Browser Forum Baseline Requirements rule, not RFC 5280's; 4.1.1 accepts it too",
     ),
     (
@@ -296,7 +412,11 @@ const ORACLE_DIFFERENCES: &[(&str, &str)] = &[
         "RFC 9525 6.3: a wildcard is only the whole leftmost label",
     ),
     (
-        "webpki::forbidden-*",
+        "webpki::forbidden-dsa-root",
+        "the root's key is P-192 or DSA, which oxi-ssl does not decode (error 6), or an RSA key its key module refuses",
+    ),
+    (
+        "webpki::forbidden-p192-root",
         "the root's key is P-192 or DSA, which oxi-ssl does not decode (error 6), or an RSA key its key module refuses",
     ),
 ];

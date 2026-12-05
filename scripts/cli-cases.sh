@@ -3,6 +3,8 @@
 # rust/app-cases/cases.jsonl, run twice by `rust-anything app record`.
 #
 #   scripts/cli-cases.sh [ORACLE]    ORACLE defaults to `openssl` on PATH
+#   scripts/cli-cases.sh --fixtures DIR [ORACLE]
+#                                    only make the fixture folders in DIR
 #
 # The recording runs in an empty folder, so the documented examples under
 # docs/ are not recorded, and is copied over the recorded files here. The
@@ -32,6 +34,8 @@
 # copied into each case's folder before the case runs.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+fixtures=
+if [ "${1:-}" = --fixtures ]; then fixtures=$2; shift 2; fi
 oracle="${1:-openssl}"
 cases=rust/app-cases
 
@@ -408,15 +412,77 @@ ber_fixtures() {
   "$oracle" pkeyutl -sign -inkey ber-c18.der -in msg.txt -out ber.sig
 }
 
+# enc_fixtures DIR: the files the enc cases read, made by the oracle.
+# - text.txt (three lines), 16.bin (00 01 ... 0f), 17.bin, bytes.bin (every
+#   byte value four times), big.bin (100,000 bytes of an AES-128-CTR
+#   keystream under the zero key and IV), and empty.bin.
+# - For each cipher: <cipher>.legacy and <cipher>.pbkdf2, text.txt
+#   encrypted under the passphrase `secret` with the salt 01 02 ... 08 by
+#   the legacy derivation and by PBKDF2, each after `Salted__` and the salt
+#   as encrypting with a random salt writes them; <cipher>.raw, text.txt
+#   encrypted under the key 00 01 ... and the IV a0 a1 ... given in hex;
+#   and <cipher>.legacy.b64, the first in base64.
+# - aes-128-cbc.big.b64 and .big.b64A: big.bin under the passphrase in
+#   base64, broken into lines and on one line; aes-128-cbc.badpad, a block
+#   whose padding is wrong under the key and IV; aes-128-cbc.short, 15
+#   bytes; nomagic.bin, 16 bytes that do not start with `Salted__`.
+enc_fixtures() {
+  local dir=$1 cipher key iv salt=0102030405060708 len
+  mkdir -p "$dir"
+  cd "$dir"
+  printf 'first line\nsecond line\nthe third and last line\n' >text.txt
+  unhex "$(hexseq 16)" 16.bin
+  unhex "$(hexseq 17)" 17.bin
+  unhex "$(hexseq 256)$(hexseq 256)$(hexseq 256)$(hexseq 256)" bytes.bin
+  : >empty.bin
+  head -c 100000 /dev/zero | "$oracle" enc -aes-128-ctr -K 00000000000000000000000000000000 \
+    -iv 00000000000000000000000000000000 -out big.bin
+  for cipher in aes-128-cbc aes-192-cbc aes-256-cbc aes-128-ecb aes-192-ecb aes-256-ecb \
+    aes-128-ctr aes-192-ctr aes-256-ctr chacha20; do
+    case $cipher in
+      aes-128-*) len=16 ;;
+      aes-192-*) len=24 ;;
+      *) len=32 ;;
+    esac
+    key=$(hexseq "$len")
+    iv=$(hexseq 16 160)
+    { printf 'Salted__'; unhex $salt /dev/stdout; "$oracle" enc "-$cipher" -k secret -S $salt -in text.txt 2>/dev/null; } >"$cipher.legacy"
+    { printf 'Salted__'; unhex $salt /dev/stdout; "$oracle" enc "-$cipher" -k secret -S $salt -pbkdf2 -in text.txt; } >"$cipher.pbkdf2"
+    case $cipher in
+      *-ecb) "$oracle" enc "-$cipher" -K "$key" -in text.txt -out "$cipher.raw" ;;
+      *) "$oracle" enc "-$cipher" -K "$key" -iv "$iv" -in text.txt -out "$cipher.raw" ;;
+    esac
+    "$oracle" enc -a -in "$cipher.legacy" -out "$cipher.legacy.b64"
+  done
+  { printf 'Salted__'; unhex $salt /dev/stdout; "$oracle" enc -aes-128-cbc -k secret -S $salt -in big.bin 2>/dev/null; } >aes-128-cbc.big
+  "$oracle" enc -a -in aes-128-cbc.big -out aes-128-cbc.big.b64
+  "$oracle" enc -a -A -in aes-128-cbc.big -out aes-128-cbc.big.b64A
+  "$oracle" enc -aes-128-ecb -K "$(hexseq 16)" -nopad -in 16.bin -out aes-128-cbc.badpad
+  head -c 15 aes-128-cbc.raw >aes-128-cbc.short
+  cp 16.bin nomagic.bin
+  cd - >/dev/null
+}
+
+# --fixtures DIR [ORACLE]: make the fixture folders in DIR and stop, for a
+# test that runs both binaries over the same files.
+if [ -n "$fixtures" ]; then
+  export OPENSSL_CONF=/dev/null
+  key_fixtures "$fixtures/keys" </dev/null
+  enc_fixtures "$fixtures/enc" </dev/null
+  exit 0
+fi
+
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 export OPENSSL_CONF=/dev/null
 key_fixtures "$work/keys" </dev/null
+enc_fixtures "$work/enc" </dev/null
 "$oracle" pkeyutl -verify -inkey "$work/keys/P-256.pub" -pubin -in "$work/keys/P-256.digest" \
   -sigfile "$work/keys/P-256.sig" >/dev/null
 rust-anything app record "$work" --no-traps \
   --inputs "$PWD/$cases/cases.jsonl" \
   --fresh keys \
+  --fresh enc \
   --normalize "rand=$rand_regex" \
   --normalize "stack=$stack_regex" \
   --normalize "stack-inner=$stack_inner_regex" \
