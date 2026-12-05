@@ -8,14 +8,17 @@ use std::io::Write;
 use std::process::ExitCode;
 
 use oxi_ssl_cli::{Io, commands};
+use zeroize::Zeroizing;
 
 fn main() -> ExitCode {
-    let args: Vec<String> = match std::env::args_os()
+    // The arguments can hold secrets (`-pkeyopt hexseed:`, `-hmac`), so they
+    // are wiped when the command ends.
+    let args: Zeroizing<Vec<String>> = match std::env::args_os()
         .skip(1)
         .map(std::ffi::OsString::into_string)
         .collect()
     {
-        Ok(args) => args,
+        Ok(args) => Zeroizing::new(args),
         Err(arg) => {
             eprintln!("oxi-ssl: argument is not valid UTF-8: {}", arg.display());
             return ExitCode::FAILURE;

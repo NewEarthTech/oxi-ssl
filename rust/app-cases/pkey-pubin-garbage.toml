@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["pkey", "-pubin", "-in", "keys/garbage.pem"]
+status.code = 1
+fs.sandbox = true

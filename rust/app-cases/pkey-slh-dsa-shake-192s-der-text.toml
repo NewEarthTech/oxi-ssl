@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["pkey", "-in", "keys/SLH-DSA-SHAKE-192s.der", "-inform", "DER", "-text"]
+status.code = 0
+fs.sandbox = true

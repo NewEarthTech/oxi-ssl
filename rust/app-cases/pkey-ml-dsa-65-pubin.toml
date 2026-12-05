@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["pkey", "-pubin", "-in", "keys/ML-DSA-65.pub.der", "-inform", "DER", "-pubcheck", "-text_pub"]
+status.code = 0
+fs.sandbox = true
