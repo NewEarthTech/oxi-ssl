@@ -121,9 +121,15 @@ impl Session {
             )
         };
         let before = Settings::of(&terminal);
-        let mut command = Command::new(program);
+        // A shell that starts a job in the background, as a script's `&`
+        // does, has it ignore SIGINT and SIGQUIT, and an ignored signal
+        // stays ignored across exec; `env` puts every signal back to its
+        // default first.
+        let mut command = Command::new("/usr/bin/env");
         command
             .current_dir(dir)
+            .arg("--default-signal")
+            .arg(program)
             .args(args)
             .stdin(stdio())
             .stdout(stdio())
