@@ -89,6 +89,11 @@ impl Budget {
     pub(crate) fn exhausted(&self) -> bool {
         self.exhausted
     }
+
+    /// The work left.
+    pub(crate) fn left(&self) -> u64 {
+        self.left
+    }
 }
 
 /// The estimated cost of decoding a SubjectPublicKeyInfo into a key.

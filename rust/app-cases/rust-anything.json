@@ -134,6 +134,9 @@
     "dgst-passin-env-missing": [
       "stderr"
     ],
+    "dgst-prompt-nul-then-data": [
+      "stderr"
+    ],
     "dgst-rand-dash": [
       "stderr"
     ],
@@ -162,6 +165,9 @@
       "stderr"
     ],
     "dgst-rsa-pss-restricted-sha1": [
+      "stderr"
+    ],
+    "dgst-rsa-saltlen-refused-2147483648": [
       "stderr"
     ],
     "dgst-rsa-sign-shake": [
@@ -545,6 +551,9 @@
     "enc-src-prompt-none": [
       "stderr"
     ],
+    "enc-src-prompt-nul": [
+      "stderr"
+    ],
     "enc-src-prompt-one-line": [
       "stderr"
     ],
@@ -561,6 +570,9 @@
       "stderr"
     ],
     "genpkey-cipher-prompt-missing": [
+      "stderr"
+    ],
+    "genpkey-cipher-prompt-nul": [
       "stderr"
     ],
     "genpkey-cipher-unknown": [
@@ -710,6 +722,12 @@
     "pkey-cipher-id-name": [
       "stderr"
     ],
+    "pkey-cipher-prompt-1024": [
+      "stderr"
+    ],
+    "pkey-cipher-prompt-1025": [
+      "stderr"
+    ],
     "pkey-cipher-prompt-mismatch": [
       "stderr"
     ],
@@ -717,6 +735,15 @@
       "stderr"
     ],
     "pkey-cipher-prompt-missing": [
+      "stderr"
+    ],
+    "pkey-cipher-prompt-nul": [
+      "stderr"
+    ],
+    "pkey-cipher-prompt-nul-first": [
+      "stderr"
+    ],
+    "pkey-cipher-prompt-nul-mismatch": [
       "stderr"
     ],
     "pkey-cipher-unknown": [
@@ -773,7 +800,22 @@
     "pkey-prompt-empty": [
       "stderr"
     ],
+    "pkey-prompt-key-on-stdin": [
+      "stderr"
+    ],
     "pkey-prompt-no-newline": [
+      "stderr"
+    ],
+    "pkey-prompt-nul": [
+      "stderr"
+    ],
+    "pkey-prompt-nul-at-end": [
+      "stderr"
+    ],
+    "pkey-prompt-nul-two-lines": [
+      "stderr"
+    ],
+    "pkey-prompt-too-long-then-line": [
       "stderr"
     ],
     "pkey-prompt-wrong": [
@@ -953,7 +995,16 @@
     "pkeyutl-rsa-pss-key-verify-saltlen-20": [
       "stderr"
     ],
+    "pkeyutl-rsa-pss-md-digest-mgf1-refused": [
+      "stderr"
+    ],
     "pkeyutl-rsa-pss-restricted-digest-other": [
+      "stderr"
+    ],
+    "pkeyutl-rsa-pss-restricted-digest-refused": [
+      "stderr"
+    ],
+    "pkeyutl-rsa-pss-restricted-digest-refused-verify": [
       "stderr"
     ],
     "pkeyutl-rsa-pss-restricted-mgf1-other": [
@@ -971,6 +1022,9 @@
     "pkeyutl-rsa-pss-restricted-sign-saltlen-below": [
       "stderr"
     ],
+    "pkeyutl-rsa-saltlen-2147483647": [
+      "stderr"
+    ],
     "pkeyutl-rsa-saltlen-refused-0x14": [
       "stderr"
     ],
@@ -978,6 +1032,9 @@
       "stderr"
     ],
     "pkeyutl-rsa-saltlen-refused-20x": [
+      "stderr"
+    ],
+    "pkeyutl-rsa-saltlen-refused-2147483648": [
       "stderr"
     ],
     "pkeyutl-rsa-saltlen-refused-minus5": [
@@ -1044,6 +1101,9 @@
       "stderr"
     ],
     "pkeyutl-rsa-verify-raw-other": [
+      "stderr"
+    ],
+    "pkeyutl-rsa-verify-saltlen-refused-2147483648": [
       "stderr"
     ],
     "pkeyutl-rsa-verify-truncated-signature": [
@@ -3070,6 +3130,42 @@
     "enc-d-then-e",
     "enc-rand-missing",
     "enc-rand-after-extra",
-    "enc-rand-ok"
+    "enc-rand-ok",
+    "pkeyutl-rsa-pss-md-verify",
+    "dgst-rsa-pss-md-verify",
+    "pkey-rsa-pss-md-text-pub",
+    "pkeyutl-rsa-pss-mgf1-sign",
+    "pkeyutl-rsa-pss-mgf1-sign-rawin",
+    "pkeyutl-rsa-pss-mgf1-sign-digest-alias",
+    "pkeyutl-rsa-pss-mgf1-verify",
+    "dgst-rsa-pss-mgf1-sign",
+    "pkeyutl-rsa-pss-restricted-digest-refused",
+    "pkeyutl-rsa-pss-restricted-digest-refused-verify",
+    "pkeyutl-rsa-pss-md-digest-mgf1-refused",
+    "pkeyutl-rsa-pss-restricted-saltlen-min",
+    "pkeyutl-rsa-verify-pss0-default-salt",
+    "dgst-rsa-verify-pss0-default-salt",
+    "pkeyutl-rsa-sign-pss-saltlen-0",
+    "pkeyutl-rsa-saltlen-refused-2147483648",
+    "pkeyutl-rsa-saltlen-2147483647",
+    "pkeyutl-rsa-verify-saltlen-refused-2147483648",
+    "dgst-rsa-saltlen-refused-2147483648",
+    "dgst-passin-stdin-line-max",
+    "pkey-passin-passout-stdin-line-max",
+    "pkey-cipher-prompt-1024",
+    "pkey-cipher-prompt-1025",
+    "pkey-prompt-too-long-then-line",
+    "pkey-prompt-nul",
+    "pkey-prompt-nul-then-line",
+    "pkey-prompt-nul-at-end",
+    "pkey-prompt-nul-two-lines",
+    "dgst-prompt-nul-swallows-line",
+    "dgst-prompt-nul-then-data",
+    "pkey-cipher-prompt-nul",
+    "pkey-cipher-prompt-nul-first",
+    "pkey-cipher-prompt-nul-mismatch",
+    "genpkey-cipher-prompt-nul",
+    "enc-src-prompt-nul",
+    "pkey-prompt-key-on-stdin"
   ]
 }

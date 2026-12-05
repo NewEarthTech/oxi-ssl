@@ -553,7 +553,7 @@ fn keys(
 fn prompt(cipher: &Cipher, encrypt: bool, io: &mut Io<'_>) -> Result<Passphrase, u8> {
     let direction = if encrypt { "encryption" } else { "decryption" };
     let ask = format!("enter {} {direction} password:", cipher.name);
-    let answer = pass::prompt_verified(ask.as_bytes(), encrypt, PROMPT_MAX, io);
+    let answer = pass::prompt_verified(ask.as_bytes(), encrypt, PROMPT_MAX, "-pass", io);
     match answer {
         Some(passphrase) if !passphrase.is_empty() => Ok(passphrase),
         Some(_) => Err(1),

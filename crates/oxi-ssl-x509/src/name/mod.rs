@@ -1,5 +1,5 @@
 //! Distinguished names (RFC 5280 section 4.1.2.4): an RDNSequence of typed
-//! attribute values.
+//! attribute values, and their printing under `-nameopt` ([`Name::print`]).
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -7,6 +7,13 @@ use alloc::vec::Vec;
 use oxi_ssl_asn1::{Ia5String, ObjectIdentifier, PrintableString, Reader, Tag, Writer};
 
 use crate::{Any, Error};
+
+mod objects;
+mod print;
+
+pub use print::{
+    FieldName, NameContext, NameFlags, NameOptionError, NameOptions, Separator, object_name,
+};
 
 /// Attribute types from X.520, RFC 4519, and PKCS #9 that certificates
 /// name most often.

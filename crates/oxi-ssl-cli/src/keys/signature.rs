@@ -94,7 +94,9 @@ enum EdInstance {
 
 impl SignatureParams {
     /// The settings a signature with `key` starts from, for signing or for
-    /// `verifying`: an RSA-PSS key's restrictions, if it has any.
+    /// `verifying`: an RSA-PSS key's restrictions, if it has any, its digest
+    /// and its MGF1 hash, which may differ (SHA-1 unless the key names
+    /// another).
     pub fn for_key(key: &PublicKey, verifying: bool) -> Self {
         let mut params = Self::default();
         params.rsa.verifying = verifying;
@@ -103,6 +105,7 @@ impl SignatureParams {
             params.rsa.pss_key = true;
             params.rsa.restrictions = *parameters;
             params.rsa.digest = parameters.map(|restricted| restricted.digest());
+            params.rsa.mgf1 = parameters.map(|restricted| restricted.mgf1_digest());
         }
         params
     }
@@ -116,10 +119,17 @@ impl SignatureParams {
     }
 
     /// Records that the command hashed the input with `digest`, so an RSA
-    /// key signs the digest and the `digest` parameter cannot be set.
-    pub fn prehashed(&mut self, digest: Algorithm) {
+    /// key signs the digest and the `digest` parameter cannot be set. `None`
+    /// when the key is an RSA-PSS key restricted to another digest, which
+    /// the oracle refuses as it sets up the signature.
+    #[must_use]
+    pub fn prehashed(&mut self, digest: Algorithm) -> Option<()> {
+        if self.rsa.restrictions.is_some_and(|r| r.digest() != digest) {
+            return None;
+        }
         self.rsa.digest = Some(digest);
         self.rsa.prehashed = true;
+        Some(())
     }
 
     /// Sets the parameter `name` to `value` for a key of `algorithm`, by
@@ -278,9 +288,13 @@ impl RsaParams {
     }
 }
 
+/// The longest salt `rsa_pss_saltlen` takes: the oracle keeps it in a C
+/// `int`.
+const MAX_SALT: usize = 0x7fff_ffff;
+
 /// A salt length as `rsa_pss_saltlen` reads it: `digest`, `max`, `auto`,
-/// `auto-digestmax`, or a decimal integer, which may start with white space
-/// and a sign; -1 to -4 are the four names.
+/// `auto-digestmax`, or a decimal integer up to 2^31 - 1, which may start
+/// with white space and a sign; -1 to -4 are the four names.
 fn salt_length(value: &[u8]) -> Option<SaltLength> {
     let text = std::str::from_utf8(value).ok()?;
     if let Some(named) = ["digest", "auto", "max", "auto-digestmax"]
@@ -297,10 +311,13 @@ fn salt_length(value: &[u8]) -> Option<SaltLength> {
     if digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
         return None;
     }
-    let magnitude: usize = digits.parse().ok()?;
+    let magnitude: usize = digits.parse().ok().filter(|&len| len <= MAX_SALT)?;
     match (negative, magnitude) {
         (false, len) | (true, len @ 0) => Some(SaltLength::Exact(len)),
-        (true, code @ 1..=4) => SaltLength::from_name(&format!("-{code}")),
+        (true, 1) => Some(SaltLength::Digest),
+        (true, 2) => Some(SaltLength::Auto),
+        (true, 3) => Some(SaltLength::Max),
+        (true, 4) => Some(SaltLength::AutoDigestMax),
         (true, _) => None,
     }
 }

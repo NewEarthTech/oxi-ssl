@@ -28,10 +28,19 @@
 //!
 //! # Side channels
 //!
-//! Key generation and signing run in time independent of the private key
-//! and of each candidate signature, with the exceptions that section 5.5 of
-//! the CRYSTALS-Dilithium specification (version 3.1, the round-3
-//! submission FIPS 204 standardizes) shows to be safe:
+//! Key generation and signing run in time independent of the private key,
+//! with the exceptions below.
+//!
+//! Signing is a rejection loop. FIPS 204 section 6.2 calls each rejected
+//! candidate "an invalid signature whose release would leak information
+//! about the private key", and section 3.6.3 requires such intermediate
+//! data to be destroyed as soon as it is no longer needed: a rejected
+//! candidate is wiped before the next attempt. The time a signature takes
+//! still shows three things: the number of attempts, which condition of
+//! Algorithm 7 rejected each candidate, and the challenge c of each
+//! candidate, because SampleInBall branches on c̃. Section 5.5 of the
+//! CRYSTALS-Dilithium specification (version 3.1, the round-3 submission
+//! FIPS 204 standardizes) argues the first two are safe to reveal:
 //!
 //! > When performing rejection sampling, our code reveals which of the
 //! > conditions was the reason for the rejection, and in case of the norm
@@ -42,16 +51,25 @@
 //! > secret key when H is modelled as a random oracle and w1 has high
 //! > min-entropy.
 //!
-//! So the number of attempts a signature takes shows, and so does
-//! SampleInBall's branching on the challenge c̃. Each norm check of
-//! Algorithm 7 scans its whole vector and branches once on the result, so
-//! it reveals which condition rejected, as section 5.5 allows, but not
-//! which coefficient failed. Signing checks line 23's bound on r0 before
-//! its bound on z and computes z only for a candidate whose r0 passes, so
-//! most rejected candidates skip that work; the order shows in the time,
-//! and the accepted candidate is the same in either order. Computing the
-//! challenge of a rejected candidate leaks nothing more than section 5.5
-//! says.
+//! The rate at which each condition rejects does not depend on the key.
+//! For z = y + cs1, whatever the coefficient of cs1, 2β + 1 of the 2γ1
+//! values of a coefficient of y put z outside the bound; measured on
+//! ML-DSA-65 keys with every coefficient of s set to 0, +4, and −4, a
+//! candidate whose r0 passes fails z at rates of 0.381, 0.383, and 0.378.
+//! Each norm check scans its whole vector and branches once on the result,
+//! so it reveals which condition rejected, but not which coefficient.
+//!
+//! The challenges of rejected candidates are not harmless in every setting.
+//! Zhou, Wang, Sun, and Yu, "Rejected Signatures' Challenges Pose New
+//! Challenges" (TCHES 2025(4), IACR ePrint 2025/214), recover the key from
+//! rejected candidates' c together with their rejected z, which they read
+//! from the power drawn by the NTT and the norm check. Timing gives an
+//! observer c but not z, and FIPS 204 sets no order on the two conditions
+//! of line 23, so signing checks r0 before z and computes z only for a
+//! candidate whose r0 passes: a rejected z then exists in about 12% of
+//! attempts rather than 38% (ML-DSA-65, measured), and the accepted
+//! candidate is the same in either order. Nothing here defends against
+//! power or electromagnetic analysis.
 //!
 //! ExpandS (Algorithm 33) samples s1 and s2 by rejection from SHAKE256
 //! output and branches on whether each half-byte is accepted. Which
@@ -81,6 +99,34 @@
 //! Keccak state lanes that hold ExpandMask's output. Verification handles
 //! public data only and branches freely.
 //!
+//! # Stack
+//!
+//! Key generation, key loading, and signing wipe 5632 bytes of stack below
+//! the method's own frame when they return (`crate::stack::wiping_stack`),
+//! one size for every parameter set. Verification uses only public values
+//! and wipes nothing.
+//!
+//! Keys, candidate signatures, and working memory all live on the heap, in
+//! zeroed allocations the compiler writes in place, so the stack an
+//! operation needs does not grow with the parameter set. In a release build
+//! on x86-64, measured by painting the stack below the caller's frame,
+//! building a key takes at most 3752 bytes (`generate` with ML-DSA-87) and
+//! signing at most 3032; one and a half times 3752 is 5628 bytes. The
+//! static bound on thumbv7em from `scripts/stack-bound.py` is 2848 bytes to
+//! build a key and 2336 to sign.
+//!
+//! The wipe writes all of its region, so it sets the least free stack a
+//! caller needs, which [`SigningKey`] lists for each method: at most 6376
+//! bytes on x86-64, measured, and 5768 on thumbv7em, the wipe's frame of
+//! 5648 bytes under the method's own frame. Every operation runs on a
+//! thread with an 8 KiB stack. `generate`, `sign`, and `sign_prehash` call
+//! the random generator inside the wiped region, so its stack adds to
+//! theirs.
+//!
+//! A debug build first builds each value it boxes on the stack, up to
+//! 139 KB to build an ML-DSA-87 key, so there each set and operation wipes
+//! one and a half times its own measured debug depth, up to 208,896 bytes.
+//!
 //! # Attempt limit
 //!
 //! Signing gives up with [`Error::AttemptLimit`] after 814 rejected
@@ -96,7 +142,6 @@ mod poly;
 mod rounding;
 mod sampling;
 
-use alloc::boxed::Box;
 use alloc::vec;
 use alloc::vec::Vec;
 
@@ -226,36 +271,42 @@ enum Operation {
 /// Runs `f`, an operation on a private key of `set`, under
 /// `crate::stack::wiping_stack`, which then zeroes this many 64-bit words of
 /// the stack below the caller: one and a half times the deepest stack the
-/// operation reaches in a release build on x86-64, measured as 53,896,
-/// 81,544, and 124,616 bytes to build an ML-DSA-44, -65, and -87 key and
-/// 22,760, 29,096, and 37,144 bytes to sign. The `Box::new` of each
-/// operation's working memory takes most of that depth: the compiler builds
-/// the zeroed value on the stack before it moves it to the heap.
+/// operation reaches, measured by painting the stack on x86-64 (see
+/// [the module documentation](self#stack)).
+///
+/// A release build takes 704 words, 5632 bytes, for every set and
+/// operation. A debug build builds each `Box::new` value on the stack
+/// before it moves it to the heap, so there each set and operation takes
+/// its own size.
 fn wiping_stack<T>(set: ParameterSet, operation: Operation, f: impl FnOnce() -> T) -> T {
     use crate::stack::wiping_stack as wipe;
+    if !cfg!(debug_assertions) {
+        return wipe::<704, T>(f);
+    }
     match (set, operation) {
-        (ParameterSet::MlDsa44, Operation::Build) => wipe::<10_240, T>(f),
-        (ParameterSet::MlDsa65, Operation::Build) => wipe::<15_360, T>(f),
-        (ParameterSet::MlDsa87, Operation::Build) => wipe::<23_552, T>(f),
-        (ParameterSet::MlDsa44, Operation::Sign) => wipe::<4_352, T>(f),
-        (ParameterSet::MlDsa65, Operation::Sign) => wipe::<5_632, T>(f),
-        (ParameterSet::MlDsa87, Operation::Sign) => wipe::<7_168, T>(f),
+        (ParameterSet::MlDsa44, Operation::Build) => wipe::<12_032, T>(f),
+        (ParameterSet::MlDsa65, Operation::Build) => wipe::<17_664, T>(f),
+        (ParameterSet::MlDsa87, Operation::Build) => wipe::<26_112, T>(f),
+        (ParameterSet::MlDsa44, Operation::Sign) => wipe::<5_888, T>(f),
+        (ParameterSet::MlDsa65, Operation::Sign) => wipe::<7_040, T>(f),
+        (ParameterSet::MlDsa87, Operation::Sign) => wipe::<8_576, T>(f),
     }
 }
 
-/// The private key of each parameter set, boxed because each is several
-/// kilobytes.
+/// The private key of each parameter set. Each keeps its secrets on the
+/// heap, so this enum holds only pointers, lengths, and public values.
 enum PrivateKey {
-    MlDsa44(Box<Private<4, 4>>),
-    MlDsa65(Box<Private<6, 5>>),
-    MlDsa87(Box<Private<8, 7>>),
+    MlDsa44(Private<4, 4>),
+    MlDsa65(Private<6, 5>),
+    MlDsa87(Private<8, 7>),
 }
 
 /// The public key of each parameter set.
+#[derive(Clone)]
 enum PublicKey {
-    MlDsa44(Box<Public<4, 4>>),
-    MlDsa65(Box<Public<6, 5>>),
-    MlDsa87(Box<Public<8, 7>>),
+    MlDsa44(Public<4, 4>),
+    MlDsa65(Public<6, 5>),
+    MlDsa87(Public<8, 7>),
 }
 
 /// Wraps `$make` in the variant of `$key` for the parameter set `$set`, or
@@ -324,6 +375,24 @@ macro_rules! with_key {
 }
 
 /// An ML-DSA private key. Its secrets are wiped when it is dropped.
+///
+/// # Stack
+///
+/// Each method that computes with the private key wipes the stack below it
+/// (see [the module documentation](self#stack)), so it needs this much free
+/// stack below the caller's frame in a release build, for every parameter
+/// set. The x86-64 figures are measured by painting the stack; the
+/// thumbv7em figures are static bounds from `scripts/stack-bound.py`, which
+/// cannot see a generic method's random generator.
+///
+/// | Method | x86-64 | thumbv7em |
+/// |---|---|---|
+/// | [`from_seed`](Self::from_seed) | 6360 | 5768 |
+/// | [`generate`](Self::generate) | 6376 | 5768 and the generator's |
+/// | [`from_expanded`](Self::from_expanded) | 6360 | 5768 |
+/// | [`sign`](Self::sign), [`sign_prehash`](Self::sign_prehash) | 6200 | 5768 and the generator's |
+/// | [`sign_deterministic`](Self::sign_deterministic), [`sign_prehash_deterministic`](Self::sign_prehash_deterministic), [`sign_internal`](Self::sign_internal) | 6184 | 5768 |
+/// | [`sign_mu`](Self::sign_mu) | 6152 | 5688 |
 pub struct SigningKey(PrivateKey);
 
 impl SigningKey {
@@ -360,7 +429,7 @@ impl SigningKey {
     /// coefficient of s is within η. The `openssl` 3.5 and 4.1 oracles
     /// refuse the same keys, that one included.
     pub fn from_expanded(set: ParameterSet, bytes: &[u8]) -> Result<Self, Error> {
-        let key = building!(set, wrap => Private::from_expanded(bytes).map(wrap));
+        let key = building!(set, wrap => Private::from_expanded(bytes, wrap));
         key.map(Self).ok_or(Error::InvalidPrivateKey)
     }
 
@@ -388,9 +457,9 @@ impl SigningKey {
     /// The matching public key.
     pub fn verifying_key(&self) -> VerifyingKey {
         VerifyingKey(match &self.0 {
-            PrivateKey::MlDsa44(key) => PublicKey::MlDsa44(key.public.boxed_clone()),
-            PrivateKey::MlDsa65(key) => PublicKey::MlDsa65(key.public.boxed_clone()),
-            PrivateKey::MlDsa87(key) => PublicKey::MlDsa87(key.public.boxed_clone()),
+            PrivateKey::MlDsa44(key) => PublicKey::MlDsa44(key.public.clone()),
+            PrivateKey::MlDsa65(key) => PublicKey::MlDsa65(key.public.clone()),
+            PrivateKey::MlDsa87(key) => PublicKey::MlDsa87(key.public.clone()),
         })
     }
 
@@ -527,6 +596,7 @@ impl core::fmt::Debug for SigningKey {
 }
 
 /// An ML-DSA public key.
+#[derive(Clone)]
 pub struct VerifyingKey(PublicKey);
 
 impl VerifyingKey {
@@ -623,16 +693,6 @@ impl VerifyingKey {
     /// μ of the message string M′ given as consecutive pieces.
     fn mu(&self, message: &[&[u8]]) -> [u8; 64] {
         with_key!(&self.0, PublicKey, key => key.mu(message))
-    }
-}
-
-impl Clone for VerifyingKey {
-    fn clone(&self) -> Self {
-        Self(match &self.0 {
-            PublicKey::MlDsa44(key) => PublicKey::MlDsa44(key.boxed_clone()),
-            PublicKey::MlDsa65(key) => PublicKey::MlDsa65(key.boxed_clone()),
-            PublicKey::MlDsa87(key) => PublicKey::MlDsa87(key.boxed_clone()),
-        })
     }
 }
 

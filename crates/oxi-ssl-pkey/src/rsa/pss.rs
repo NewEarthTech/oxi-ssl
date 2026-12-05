@@ -7,6 +7,7 @@ use oxi_ssl_hash::{Algorithm, Hasher};
 use oxi_ssl_rand::Rng;
 use subtle::ConstantTimeEq;
 
+use super::mgf1::mgf1_xor;
 use super::{Error, RsaPrivateKey, RsaPublicKey};
 
 /// How long the PSS salt is, in OpenSSL's terms (its `rsa_pss_saltlen`).
@@ -210,15 +211,17 @@ fn encode(
         .filter(|&db_len| db_len > salt.len())
         .ok_or(Error::DigestTooBigForKey)?;
     let h = salted_hash(params.digest, digest, salt)?;
-    let mut em = mgf1(params.mgf1_digest, &h, db_len)?;
+    // DB = PS || 01 || salt, then maskedDB = DB xor MGF1(H).
+    let mut em = vec![0u8; db_len];
     let one = db_len - salt.len() - 1;
     for (byte, value) in em
         .iter_mut()
         .skip(one)
         .zip(core::iter::once(&1).chain(salt))
     {
-        *byte ^= value;
+        *byte = *value;
     }
+    mgf1_xor(params.mgf1_digest, &h, &mut em)?;
     if let Some(first) = em.first_mut() {
         *first &= top_mask(em_len, em_bits);
     }
@@ -238,10 +241,8 @@ fn verify_encoding(params: &PssParams, digest: &[u8], em: &[u8], em_bits: usize)
     if trailer != [0xbc] || masked_db.first().is_some_and(|&byte| byte & !mask != 0) {
         return None;
     }
-    let mut db = mgf1(params.mgf1_digest, h, db_len).ok()?;
-    for (byte, masked) in db.iter_mut().zip(masked_db) {
-        *byte ^= masked;
-    }
+    let mut db = masked_db.to_vec();
+    mgf1_xor(params.mgf1_digest, h, &mut db).ok()?;
     if let Some(first) = db.first_mut() {
         *first &= mask;
     }
@@ -269,26 +270,6 @@ fn salted_hash(algorithm: Algorithm, digest: &[u8], salt: &[u8]) -> Result<Vec<u
         .finalize_into(&mut h)
         .map_err(|_| Error::UnsupportedDigest(algorithm))?;
     Ok(h)
-}
-
-/// MGF1 (RFC 8017 B.2.1): `len` bytes from `seed`.
-///
-/// # Errors
-///
-/// [`Error::UnsupportedDigest`] for SHAKE, which has no fixed length.
-fn mgf1(algorithm: Algorithm, seed: &[u8], len: usize) -> Result<Vec<u8>, Error> {
-    let h_len = algorithm.output_len();
-    let mut out = vec![0u8; len.next_multiple_of(h_len)];
-    let mut hasher = Hasher::new(algorithm);
-    for (counter, block) in (0u32..).zip(out.chunks_exact_mut(h_len)) {
-        hasher.update(seed);
-        hasher.update(&counter.to_be_bytes());
-        hasher
-            .finalize_into(block)
-            .map_err(|_| Error::UnsupportedDigest(algorithm))?;
-    }
-    out.truncate(len);
-    Ok(out)
 }
 
 /// The mask that clears the `8 em_len - em_bits` top bits of EM's first

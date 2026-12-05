@@ -1,13 +1,14 @@
 //! SHA-2 (FIPS 180-4 sections 4.1.2, 4.1.3, 4.2.2, 4.2.3, 5.3, and 6.2 to
 //! 6.7).
 //!
-//! SHA-224 and SHA-256 share the 32-bit compression function and differ in
-//! initial value and output length. SHA-384, SHA-512, SHA-512/224, and
+//! SHA-224, SHA-256, and SHA-256/192 share the 32-bit compression function
+//! and differ in initial value and output length: SHA-256/192 is SHA-256
+//! cut to its first 192 bits (NIST SP 800-208 section 5.1). SHA-384, SHA-512, SHA-512/224, and
 //! SHA-512/256 share the 64-bit one the same way.
 
 use zeroize::Zeroizing;
 
-use crate::block::{BlockBuffer, write_big_endian};
+use crate::block::{BlockBuffer, write_words};
 use crate::stack::wiping_stack;
 use crate::{Digest, sha256};
 
@@ -193,7 +194,7 @@ impl State256 {
         let h = &mut self.h;
         self.buffer
             .finish(&self.bits.to_be_bytes(), |block| compress256(h, block));
-        write_big_endian(&self.h[..], out, |[word]: [u32; 1]| word.to_be_bytes());
+        write_words(&self.h[..], out, |[word]: [u32; 1]| word.to_be_bytes());
         *self.h = iv.map(|word| [word]);
         self.bits = 0;
     }
@@ -245,7 +246,7 @@ impl State512 {
         let h = &mut self.h;
         self.buffer
             .finish(&self.bits.to_be_bytes(), |block| compress512(h, block));
-        write_big_endian(&self.h[..], out, u64::to_be_bytes);
+        write_words(&self.h[..], out, u64::to_be_bytes);
         *self.h = iv;
         self.bits = 0;
     }
@@ -368,6 +369,15 @@ sha2!(
     64
 );
 sha2!(
+    /// SHA-256/192, SHA-256 cut to 24 bytes, which OpenSSL names
+    /// SHA2-256/192.
+    Sha256_192,
+    State256,
+    SHA256_IV,
+    24,
+    64
+);
+sha2!(
     /// SHA-384.
     Sha384,
     State512,
@@ -406,10 +416,11 @@ mod tests {
 
     use super::{
         SHA224_IV, SHA256_IV, SHA384_IV, SHA512_224_IV, SHA512_256_IV, SHA512_IV, Sha224, Sha256,
-        Sha384, Sha512, Sha512_224, Sha512_256, State256, State512, compress256, compress512,
+        Sha256_192, Sha384, Sha512, Sha512_224, Sha512_256, State256, State512, compress256,
+        compress512,
     };
     use crate::Digest;
-    use crate::block::write_big_endian;
+    use crate::block::write_words;
 
     /// The SHA-512/t initial value per FIPS 180-4 section 5.3.6: SHA-512 of
     /// the name "SHA-512/t", computed from SHA-512's initial value with each
@@ -456,7 +467,7 @@ mod tests {
             compress256(&mut h, block);
         }
         let mut out = alloc::vec![0u8; out_len];
-        write_big_endian(&h, &mut out, |[word]: [u32; 1]| word.to_be_bytes());
+        write_words(&h, &mut out, |[word]: [u32; 1]| word.to_be_bytes());
         out
     }
 
@@ -466,7 +477,7 @@ mod tests {
             compress512(&mut h, block);
         }
         let mut out = alloc::vec![0u8; out_len];
-        write_big_endian(&h, &mut out, u64::to_be_bytes);
+        write_words(&h, &mut out, u64::to_be_bytes);
         out
     }
 
@@ -496,6 +507,7 @@ mod tests {
     fn every_length_up_to_three_blocks_is_padded_as_fips_180_4_writes_it() {
         check_padding::<Sha224>(|m| reference_256(SHA224_IV, m, 28));
         check_padding::<Sha256>(|m| reference_256(SHA256_IV, m, 32));
+        check_padding::<Sha256_192>(|m| reference_256(SHA256_IV, m, 24));
         check_padding::<Sha384>(|m| reference_512(SHA384_IV, m, 48));
         check_padding::<Sha512>(|m| reference_512(SHA512_IV, m, 64));
         check_padding::<Sha512_224>(|m| reference_512(SHA512_224_IV, m, 28));
@@ -521,7 +533,7 @@ mod tests {
         let mut h = SHA256_IV.map(|word| [word]);
         compress256(&mut h, &block);
         let mut expected = [0u8; 32];
-        write_big_endian(&h, &mut expected, |[word]: [u32; 1]| word.to_be_bytes());
+        write_words(&h, &mut expected, |[word]: [u32; 1]| word.to_be_bytes());
         let mut out = [0u8; 32];
         sha.finalize_into(&mut out);
         assert_eq!(out, expected);
@@ -554,7 +566,7 @@ mod tests {
         let mut h = SHA512_IV;
         compress512(&mut h, &block);
         let mut expected = [0u8; 64];
-        write_big_endian(&h, &mut expected, u64::to_be_bytes);
+        write_words(&h, &mut expected, u64::to_be_bytes);
         let mut out = [0u8; 64];
         sha.finalize_into(&mut out);
         assert_eq!(out, expected);

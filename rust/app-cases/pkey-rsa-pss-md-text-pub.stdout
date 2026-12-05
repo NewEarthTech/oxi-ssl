@@ -1,0 +1,17 @@
+Public-Key: (1024 bit)
+Modulus:
+    d2:7f:f7:13:a6:09:30:13:a6:d3:03:83:8c:45:d9:f5:
+    f2:12:f8:9f:b7:d8:e1:61:54:78:e0:4b:af:e3:1c:7f:
+    b4:5e:8a:25:7d:ba:f2:76:de:5e:ce:c4:93:4d:d9:28:
+    71:8f:c3:09:d9:fe:a5:71:9c:73:f6:d6:d1:f6:86:40:
+    85:de:45:d5:0c:de:70:47:33:26:be:80:0d:0b:21:f0:
+    e7:25:a2:51:49:f8:eb:98:10:07:cd:2f:77:cf:12:17:
+    2f:b4:3b:52:7f:38:e3:c8:cd:6a:7b:de:e7:ed:ae:da:
+    4b:32:30:82:f6:0a:0f:b8:63:38:12:ab:17:ed:30:45
+Exponent: 65537 (0x10001)
+PSS parameter restrictions:
+  Hash Algorithm: SHA2-256
+  Mask Algorithm: MGF1 with SHA1 (default)
+  Minimum Salt Length: 20 (default)
+  Trailer Field: 0x1 (default)
+[..]

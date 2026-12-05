@@ -33,6 +33,7 @@ acvp RSA-KeyGen-FIPS186-5 "$out/rsa/acvp-keygen.kat"
 acvp RSA-SigGen-FIPS186-5 "$out/rsa/acvp-siggen.kat"
 acvp RSA-SigVer-FIPS186-5 "$out/rsa/acvp-sigver.kat" --per reason
 acvp RSA-SignaturePrimitive-2.0 "$out/rsa/acvp-sigprim.kat" --per testPassed
+acvp RSA-DecryptionPrimitive-Sp800-56Br2 "$out/rsa/acvp-decprim.kat" --per testPassed
 
 for name in signature_2048_sha256 signature_2048_sha512_256 signature_2048_sha3_256 \
   signature_3072_sha384 signature_4096_sha512 \
@@ -41,5 +42,24 @@ for name in signature_2048_sha256 signature_2048_sha512_256 signature_2048_sha3_
   python3 -I scripts/vectors/rsa-wycheproof2kat.py "rsa_${name}_test" \
     "$out/rsa/wycheproof-${name//_/-}.kat"
 done
+
+# RSA encryption: every two-prime OAEP file (each label hash with MGF1 over
+# SHA-1 and over the same hash, and the misc file's every pair), and the
+# PKCS#1 v1.5 decryption files. The three-prime OAEP files are left out:
+# oxi-ssl refuses keys of more than two primes.
+for name in oaep_2048_sha1_mgf1sha1 oaep_2048_sha224_mgf1sha1 oaep_2048_sha224_mgf1sha224 \
+  oaep_2048_sha256_mgf1sha1 oaep_2048_sha256_mgf1sha256 oaep_2048_sha384_mgf1sha1 \
+  oaep_2048_sha384_mgf1sha384 oaep_2048_sha512_224_mgf1sha1 oaep_2048_sha512_224_mgf1sha512_224 \
+  oaep_2048_sha512_mgf1sha1 oaep_2048_sha512_mgf1sha512 oaep_3072_sha256_mgf1sha1 \
+  oaep_3072_sha256_mgf1sha256 oaep_3072_sha512_256_mgf1sha1 oaep_3072_sha512_256_mgf1sha512_256 \
+  oaep_3072_sha512_mgf1sha1 oaep_3072_sha512_mgf1sha512 oaep_4096_sha256_mgf1sha1 \
+  oaep_4096_sha256_mgf1sha256 oaep_4096_sha512_mgf1sha1 oaep_4096_sha512_mgf1sha512 oaep_misc \
+  pkcs1_2048 pkcs1_3072 pkcs1_4096; do
+  python3 -I scripts/vectors/rsa-wycheproof2kat.py "rsa_${name}_test" \
+    "$out/rsa/wycheproof-${name//_/-}.kat"
+done
+
+# The implicit-rejection vectors of draft-irtf-cfrg-rsa-guidance, Appendix B.
+python3 -I scripts/vectors/rsa-implicit-rejection2kat.py "$out/rsa/implicit-rejection.kat"
 
 du -cb "$out"/bignum/*.kat "$out"/rsa/*.kat | tail -1

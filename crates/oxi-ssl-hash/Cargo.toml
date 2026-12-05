@@ -9,7 +9,7 @@ repository.workspace = true
 
 [dependencies]
 subtle.workspace = true
-zeroize.workspace = true
+zeroize = { workspace = true, features = ["alloc"] }
 
 [features]
 default = ["std"]

@@ -22,6 +22,13 @@
 //!    under an explicit-policy requirement (43), then an invalid policy
 //!    extension or mapping (42); 43 at the end of the path last.
 //!
+//! Each stage reports its failures, and each certificate that passes its
+//! signature and validity checks, to a [`Sink`], in the order OpenSSL's
+//! verify callback sees them; the sink's [`Continuation`] says whether
+//! validation goes on past a failure. [`verify`](crate::verify) stops at
+//! the first, so its error is always the first event of a
+//! [`VerifyReport`](crate::VerifyReport) of the same path.
+//!
 //! The trust anchor is a certificate here, and, as OpenSSL does, its trust
 //! settings, its validity period, its CA marks, its pathLenConstraint, its
 //! key strength and its name constraints count (RFC 5937 lets a trust
@@ -31,15 +38,74 @@
 
 use alloc::vec::Vec;
 
-use oxi_ssl_asn1::ObjectIdentifier;
-
 use crate::verify::builder::CompletePath;
 use crate::verify::constraints::{self, Subtrees};
 use crate::verify::error::{VerifyError, VerifyErrorKind};
 use crate::verify::level::{required_bits, signature_bits, spki_bits};
 use crate::verify::policy::PolicyGraph;
+use crate::verify::report::{Continuation, PolicySets, VerifyEvent};
 use crate::verify::{Facts, Purpose, Revocation, VerifyOptions};
 use crate::{Certificate, CertificatePolicies, Error, KeyUsage};
+
+/// Where validation reports, and whether it goes on past a failure.
+pub(crate) struct Sink<'e> {
+    continuation: Continuation,
+    events: &'e mut Vec<VerifyEvent>,
+    first: Option<VerifyError>,
+    policies: Option<PolicySets>,
+}
+
+impl<'e> Sink<'e> {
+    pub(crate) fn new(continuation: Continuation, events: &'e mut Vec<VerifyEvent>) -> Self {
+        Self {
+            continuation,
+            events,
+            first: None,
+            policies: None,
+        }
+    }
+
+    /// Reports a failure, and gives it back as `Err` when validation stops
+    /// there. Running out of work always stops.
+    pub(crate) fn fail(&mut self, error: VerifyError) -> Result<(), VerifyError> {
+        self.events.push(VerifyEvent::Failed(error));
+        self.first.get_or_insert(error);
+        if error.kind() != VerifyErrorKind::WorkLimitExceeded
+            && self.continuation.continues_after(error.kind())
+        {
+            Ok(())
+        } else {
+            Err(error)
+        }
+    }
+
+    /// Reports that the certificate at `depth` passed.
+    fn pass(&mut self, depth: usize) {
+        self.events.push(VerifyEvent::Passed(depth));
+    }
+
+    /// The first failure reported.
+    pub(crate) fn first(&self) -> Option<VerifyError> {
+        self.first
+    }
+
+    /// The policy sets, once policy processing has run.
+    pub(crate) fn policies(&mut self) -> Option<PolicySets> {
+        self.policies.take()
+    }
+}
+
+/// How the path ends.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Top {
+    /// At a trust anchor.
+    Anchor,
+    /// Short of one, at a self-signed certificate (errors 18 and 19).
+    SelfSigned,
+    /// Short of one, at a certificate whose issuer was not found, or past
+    /// the depth limit (errors 20, 2 and 22).
+    Unfinished,
+}
 
 /// The failures one stage notes.
 #[derive(Default)]
@@ -50,17 +116,19 @@ impl Failures {
         self.0.push(VerifyError::new(kind, depth));
     }
 
-    /// The failure the oracle reports first, if any.
-    fn first(self) -> Result<(), VerifyError> {
-        match self
-            .0
-            .into_iter()
-            .enumerate()
-            .min_by_key(|(order, error)| (rank(error), *order))
-        {
-            Some((_, error)) => Err(error),
-            None => Ok(()),
+    /// Reports the failures in the order the oracle does, ties going to
+    /// the one noted first, each once.
+    fn emit(self, sink: &mut Sink<'_>) -> Result<(), VerifyError> {
+        let mut ordered: Vec<(usize, VerifyError)> = self.0.into_iter().enumerate().collect();
+        ordered.sort_by_key(|(order, error)| (rank(error), *order));
+        let mut reported: Vec<VerifyError> = Vec::new();
+        for (_, error) in ordered {
+            if !reported.contains(&error) {
+                reported.push(error);
+                sink.fail(error)?;
+            }
         }
+        Ok(())
     }
 }
 
@@ -101,15 +169,6 @@ fn signature_failure(err: Error) -> VerifyErrorKind {
 
 fn work_limit(depth: usize) -> VerifyError {
     VerifyError::new(VerifyErrorKind::WorkLimitExceeded, depth)
-}
-
-fn check_time(facts: &Facts<'_>, depth: usize, options: &VerifyOptions, failures: &mut Failures) {
-    let validity = facts.certificate.validity();
-    if options.time < validity.not_before.date_time() {
-        failures.note(VerifyErrorKind::CertNotYetValid, depth);
-    } else if options.time > validity.not_after.date_time() {
-        failures.note(VerifyErrorKind::CertHasExpired, depth);
-    }
 }
 
 /// The extension checks every certificate gets: each known extension
@@ -167,13 +226,17 @@ fn lacks_cert_sign(facts: &Facts<'_>) -> bool {
         .is_some_and(|usage| !usage.contains(KeyUsage::KEY_CERT_SIGN))
 }
 
-/// Validates the path (target first, trust anchor last) and gives the
-/// user_constrained_policy_set.
+/// Validates the path (target first, its top last), reporting to `sink`,
+/// and gives the policy sets, or the first failure reported. A path that
+/// stops short of a trust anchor (`top` other than [`Top::Anchor`]) is
+/// validated as far as it goes, after its path-building failure.
 pub(crate) fn validate(
     complete: CompletePath<'_, '_>,
     options: &VerifyOptions,
     revocation: &dyn Revocation,
-) -> Result<Vec<ObjectIdentifier>, VerifyError> {
+    top: Top,
+    sink: &mut Sink<'_>,
+) -> Result<PolicySets, VerifyError> {
     let CompletePath {
         nodes,
         key_class,
@@ -182,19 +245,38 @@ pub(crate) fn validate(
     } = complete;
     let facts: Vec<&Facts<'_>> = path.iter().filter_map(|&node| nodes.get(node)).collect();
     if facts.is_empty() || facts.len() != path.len() {
-        return Err(VerifyError::new(
-            VerifyErrorKind::UnableToGetIssuerCertLocally,
-            0,
-        ));
+        return Err(sink
+            .fail(VerifyError::new(
+                VerifyErrorKind::UnableToGetIssuerCertLocally,
+                0,
+            ))
+            .err()
+            .or(sink.first())
+            .unwrap_or(VerifyError::new(
+                VerifyErrorKind::UnableToGetIssuerCertLocally,
+                0,
+            )));
     }
-    own_fields(&facts, options, ledger)?;
-    signatures(&facts, path, key_class, options, ledger)?;
-    let certificates: Vec<&Certificate> = facts.iter().map(|facts| facts.certificate).collect();
-    for depth in (0..facts.len() - 1).rev() {
-        revocation.check(&certificates, depth, options.time)?;
+    let stages = (|| {
+        match own_fields(&facts, options, ledger, top) {
+            Ok(failures) => failures.emit(sink)?,
+            Err(error) => sink.fail(error)?,
+        }
+        signatures(&facts, path, key_class, options, ledger, top, sink)?;
+        let certificates: Vec<&Certificate> = facts.iter().map(|facts| facts.certificate).collect();
+        for depth in (0..facts.len() - 1).rev() {
+            if let Err(error) = revocation.check(&certificates, depth, options.time) {
+                sink.fail(error)?;
+            }
+        }
+        name_constraints(&facts, ledger, sink)?;
+        policies(&facts, options, sink)
+    })();
+    match (stages, sink.first()) {
+        (Ok(sets), None) => Ok(sets),
+        (_, Some(first)) => Err(first),
+        (Err(error), None) => Err(error),
     }
-    name_constraints(&facts, ledger)?;
-    policies(&facts, options)
 }
 
 /// Stage 1: the checks on each certificate's own fields.
@@ -202,9 +284,10 @@ fn own_fields(
     path: &[&Facts<'_>],
     options: &VerifyOptions,
     ledger: &mut crate::verify::builder::Ledger,
-) -> Result<(), VerifyError> {
+    top: Top,
+) -> Result<Failures, VerifyError> {
     let (Some(&target), Some((&anchor, _))) = (path.first(), path.split_last()) else {
-        return Ok(());
+        return Ok(Failures::default());
     };
     let n = path.len() - 1;
     let mut failures = Failures::default();
@@ -219,7 +302,8 @@ fn own_fields(
             failures.note(VerifyErrorKind::EeKeyTooSmall, 0);
         }
     }
-    if let (Some(settings), Some(usage)) = (anchor.trust, Purpose::trust_usage(options.purpose))
+    if let (Top::Anchor, Some(settings), Some(usage)) =
+        (top, anchor.trust, Purpose::trust_usage(options.purpose))
         && settings.verdict(&usage) == Some(false)
     {
         failures.note(VerifyErrorKind::CertRejected, n);
@@ -295,17 +379,30 @@ fn own_fields(
             failures.note(identity.mismatch(), 0);
         }
     }
-    failures.first()
+    Ok(failures)
 }
 
-/// Stage 2: signatures and validity periods from the anchor down, ending
-/// at the first signature that fails.
+/// Stage 2: from the top of the path down, for each certificate: that its
+/// issuer's keyUsage holds keyCertSign (32, at the issuer), its signature
+/// by the issuer, its validity period, and then that it passed. The top's
+/// own signature is checked only with `check_self_signature`, after the
+/// same keyCertSign check when the top is not the target. The first
+/// signature that fails ends the stage when validation stops there. A top
+/// with no issuer is not checked; when it is the target, it cannot be
+/// verified (21).
+///
+/// The stage's events are found before any is reported. Running out of
+/// work before any signature failed reports that alone, whatever came
+/// before, as a validation that stops at its first failure would; running
+/// out after one reports the events found so far and then that.
 fn signatures(
     path: &[&Facts<'_>],
     nodes: &[usize],
     key_class: &[usize],
     options: &VerifyOptions,
     ledger: &mut crate::verify::builder::Ledger,
+    top: Top,
+    sink: &mut Sink<'_>,
 ) -> Result<(), VerifyError> {
     let Some((&anchor, _)) = path.split_last() else {
         return Ok(());
@@ -313,35 +410,91 @@ fn signatures(
     let n = path.len() - 1;
     let node = |depth: usize| nodes.get(depth).copied().unwrap_or(0);
     let class = |depth: usize| key_class.get(node(depth)).copied().unwrap_or(0);
-    let mut failures = Failures::default();
-    let mut link = |child: usize, issuer: usize, failures: &mut Failures| {
+    let mut events: Vec<VerifyEvent> = Vec::new();
+    let failed =
+        |kind: VerifyErrorKind, depth: usize| VerifyEvent::Failed(VerifyError::new(kind, depth));
+    let mut signature_failed = false;
+    let mut link = |child: usize, issuer: usize, events: &mut Vec<VerifyEvent>| {
         let (Some(&child_facts), Some(&issuer_facts)) = (path.get(child), path.get(issuer)) else {
             return Ok(true);
         };
         match ledger.link((node(child), child_facts), (class(issuer), issuer_facts)) {
-            Err(_) => Err(work_limit(child)),
+            Err(_) => {
+                if !signature_failed {
+                    events.clear();
+                }
+                events.push(VerifyEvent::Failed(work_limit(child)));
+                Err(())
+            }
             Ok(Ok(())) => Ok(true),
             Ok(Err(err)) => {
-                failures
-                    .0
-                    .push(VerifyError::caused_by(signature_failure(err), child, err));
+                signature_failed = true;
+                events.push(VerifyEvent::Failed(VerifyError::caused_by(
+                    signature_failure(err),
+                    child,
+                    err,
+                )));
                 Ok(false)
             }
         }
     };
-    if options.check_self_signature && anchor.self_issued() {
-        link(n, n, &mut failures)?;
-    }
-    check_time(anchor, n, options, &mut failures);
-    for depth in (0..n).rev() {
-        if !link(depth, depth + 1, &mut failures)? {
-            break;
+    let time = |facts: &Facts<'_>, depth: usize, events: &mut Vec<VerifyEvent>| {
+        let validity = facts.certificate.validity();
+        if options.time < validity.not_before.date_time() {
+            events.push(failed(VerifyErrorKind::CertNotYetValid, depth));
+        } else if options.time > validity.not_after.date_time() {
+            events.push(failed(VerifyErrorKind::CertHasExpired, depth));
         }
-        if let Some(&facts) = path.get(depth) {
-            check_time(facts, depth, options, &mut failures);
+    };
+    let stops = |events: &[VerifyEvent]| {
+        matches!(events.last(), Some(VerifyEvent::Failed(error))
+            if !sink.continuation.continues_after(error.kind()))
+    };
+    let mut below = n;
+    let mut stage = || -> Result<(), ()> {
+        match top {
+            Top::Unfinished if n == 0 => {
+                events.push(failed(VerifyErrorKind::UnableToVerifyLeafSignature, 0));
+                time(anchor, 0, &mut events);
+                events.push(VerifyEvent::Passed(0));
+                below = 0;
+            }
+            Top::Unfinished => {}
+            Top::Anchor | Top::SelfSigned => {
+                if options.check_self_signature && anchor.self_issued() {
+                    if n > 0 && lacks_cert_sign(anchor) {
+                        events.push(failed(VerifyErrorKind::KeyUsageNoCertSign, n));
+                    }
+                    link(n, n, &mut events)?;
+                }
+                time(anchor, n, &mut events);
+                events.push(VerifyEvent::Passed(n));
+            }
+        }
+        for depth in (0..below).rev() {
+            if let Some(&issuer) = path.get(depth + 1)
+                && lacks_cert_sign(issuer)
+            {
+                events.push(failed(VerifyErrorKind::KeyUsageNoCertSign, depth + 1));
+            }
+            if !link(depth, depth + 1, &mut events)? && stops(&events) {
+                break;
+            }
+            if let Some(&facts) = path.get(depth) {
+                time(facts, depth, &mut events);
+            }
+            events.push(VerifyEvent::Passed(depth));
+        }
+        Ok(())
+    };
+    stage().ok();
+    for event in events {
+        match event {
+            VerifyEvent::Failed(error) => sink.fail(error)?,
+            VerifyEvent::Passed(depth) => sink.pass(depth),
         }
     }
-    failures.first()
+    Ok(())
 }
 
 /// Stage 4: each name, from the anchor down, against the constraints of
@@ -350,6 +503,7 @@ fn signatures(
 fn name_constraints(
     path: &[&Facts<'_>],
     ledger: &mut crate::verify::builder::Ledger,
+    sink: &mut Sink<'_>,
 ) -> Result<(), VerifyError> {
     let mut subtrees: Vec<&Subtrees> = Vec::new();
     for (depth, &facts) in path.iter().enumerate().rev() {
@@ -360,10 +514,10 @@ fn name_constraints(
             && let Err(kind) =
                 constraints::check(facts.constrained_names(), &subtrees, &mut ledger.budget)
         {
-            return Err(VerifyError::new(kind, depth));
+            sink.fail(VerifyError::new(kind, depth))?;
         }
         if facts.invalid == Some(VerifyErrorKind::SubtreeMinMax) {
-            return Err(VerifyError::new(VerifyErrorKind::SubtreeMinMax, depth));
+            sink.fail(VerifyError::new(VerifyErrorKind::SubtreeMinMax, depth))?;
         }
         if !last {
             subtrees.extend(facts.subtrees());
@@ -373,13 +527,35 @@ fn name_constraints(
 }
 
 /// Stage 5: RFC 5280 sections 6.1.2 to 6.1.5 for policies, with the RFC
-/// 9618 graph.
+/// 9618 graph. At most one failure: OpenSSL checks policies in one step.
 fn policies(
     path: &[&Facts<'_>],
     options: &VerifyOptions,
-) -> Result<Vec<ObjectIdentifier>, VerifyError> {
+    sink: &mut Sink<'_>,
+) -> Result<PolicySets, VerifyError> {
+    let mut sets = PolicySets::default();
+    let processed = policy_graph(path, options, &mut sets);
+    if processed.is_err() {
+        sets.authority.clear();
+        sets.user.clear();
+    }
+    sink.policies = Some(sets.clone());
+    if let Err(error) = processed {
+        sink.fail(error)?;
+    }
+    Ok(sets)
+}
+
+/// The policy processing of [`policies`], filling `sets` as it goes: the
+/// explicit-policy requirement, and at the end of the path the authority
+/// and user sets.
+fn policy_graph(
+    path: &[&Facts<'_>],
+    options: &VerifyOptions,
+    sets: &mut PolicySets,
+) -> Result<(), VerifyError> {
     let Some((&anchor, _)) = path.split_last() else {
-        return Ok(Vec::new());
+        return Ok(());
     };
     let n = path.len() - 1;
     let invalid = |depth| VerifyError::new(VerifyErrorKind::InvalidPolicyExtension, depth);
@@ -396,6 +572,7 @@ fn policies(
     } else {
         start
     };
+    sets.require_explicit = explicit_policy == 0;
     for depth in (0..n).rev() {
         let Some(&facts) = path.get(depth) else {
             continue;
@@ -408,7 +585,7 @@ fn policies(
         graph = match (graph, &facts.policies) {
             (Some(graph), Some(policies)) => {
                 let any_allowed = inhibit_any_policy > 0 || (!last && facts.self_issued());
-                graph.add_certificate(policies, any_allowed)
+                graph.add_certificate(policies, any_allowed, facts.policies_critical)
             }
             _ => None,
         };
@@ -416,6 +593,7 @@ fn policies(
         // is empty and an explicit policy is required, before any later
         // certificate's 42 (`order/nullgraph-pol42`).
         if explicit_policy == 0 && graph.is_none() {
+            sets.require_explicit = true;
             return Err(VerifyError::new(VerifyErrorKind::NoExplicitPolicy, 0));
         }
         if last {
@@ -427,14 +605,14 @@ fn policies(
             {
                 explicit_policy = 0;
             }
-            let policies = graph
-                .as_ref()
-                .map(|graph| graph.user_constrained(&options.initial_policies))
-                .unwrap_or_default();
-            if explicit_policy == 0 && policies.is_empty() {
+            sets.require_explicit = explicit_policy == 0;
+            if let Some(graph) = &graph {
+                (sets.authority, sets.user) = graph.constrained(&options.initial_policies);
+            }
+            if explicit_policy == 0 && sets.user.is_empty() {
                 return Err(VerifyError::new(VerifyErrorKind::NoExplicitPolicy, 0));
             }
-            return Ok(policies);
+            return Ok(());
         }
 
         // Section 6.1.4 (a) to (j).
@@ -474,9 +652,11 @@ fn policies(
         {
             inhibit_any_policy = inhibit_any_policy.min(skip);
         }
+        sets.require_explicit = explicit_policy == 0;
     }
     // The target is the trust anchor itself.
-    Ok(graph
-        .map(|graph| graph.user_constrained(&options.initial_policies))
-        .unwrap_or_default())
+    if let Some(graph) = &graph {
+        (sets.authority, sets.user) = graph.constrained(&options.initial_policies);
+    }
+    Ok(())
 }
