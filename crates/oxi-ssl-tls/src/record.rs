@@ -194,15 +194,42 @@ impl Protection {
         }
     }
 
+    /// Seals `buffer` in place under the nonce of `sequence`.
+    fn seal(
+        &self,
+        sequence: u64,
+        aad: &[u8],
+        buffer: &mut [u8],
+    ) -> Result<Tag, oxi_ssl_symm::Error> {
+        let mut nonce = [0u8; IV_LEN];
+        self.write_nonce(sequence, &mut nonce);
+        let sealed = self.aead.seal(&nonce, aad, buffer);
+        nonce.zeroize();
+        sealed
+    }
+
+    /// Opens `buffer` in place under the nonce of `sequence`.
+    fn open(
+        &self,
+        sequence: u64,
+        aad: &[u8],
+        buffer: &mut [u8],
+        tag: &Tag,
+    ) -> Result<(), oxi_ssl_symm::Error> {
+        let mut nonce = [0u8; IV_LEN];
+        self.write_nonce(sequence, &mut nonce);
+        let opened = self.aead.open(&nonce, aad, buffer, tag);
+        nonce.zeroize();
+        opened
+    }
+
     /// The per-record nonce of §5.3: the sequence number, big-endian and
-    /// padded on the left to the IV's length, XORed with the IV. The caller
-    /// wipes it.
-    fn nonce(&self, sequence: u64) -> [u8; IV_LEN] {
-        let mut nonce = *self.iv;
+    /// padded on the left to the IV's length, XORed with the IV.
+    fn write_nonce(&self, sequence: u64, nonce: &mut [u8; IV_LEN]) {
+        nonce.copy_from_slice(&*self.iv);
         for (byte, sequence_byte) in nonce[IV_LEN - 8..].iter_mut().zip(sequence.to_be_bytes()) {
             *byte ^= sequence_byte;
         }
-        nonce
     }
 }
 
@@ -326,12 +353,9 @@ impl Sealer {
         out.extend_from_slice(content);
         out.push(content_type.code());
         out.resize(start + HEADER_LEN + inner_len, 0);
-        let mut nonce = self.protection.nonce(sequence);
         let sealed = self
             .protection
-            .aead
-            .seal(&nonce, &header, &mut out[start + HEADER_LEN..]);
-        nonce.zeroize();
+            .seal(sequence, &header, &mut out[start + HEADER_LEN..]);
         let Ok(tag) = sealed else {
             // The AEADs take any record of these lengths, so this does not
             // happen; if it did, nothing of the record stays behind.
@@ -401,13 +425,9 @@ impl Opener {
             .ok_or(Error::BadRecordMac)?;
         let (ciphertext, tag) = fragment.split_at_mut(split);
         let tag = <[u8; TAG_LEN]>::try_from(&*tag).map_err(|_| Error::BadRecordMac)?;
-        let mut nonce = self.protection.nonce(sequence);
-        let opened = self
-            .protection
-            .aead
-            .open(&nonce, &record.header, ciphertext, &Tag::from(tag));
-        nonce.zeroize();
-        opened.map_err(|_| Error::BadRecordMac)?;
+        self.protection
+            .open(sequence, &record.header, ciphertext, &Tag::from(tag))
+            .map_err(|_| Error::BadRecordMac)?;
         self.protection.next = sequence.checked_add(1);
 
         let inner: &'a [u8] = ciphertext;
@@ -671,11 +691,9 @@ mod tests {
         wire.extend_from_slice(&header_len.to_be_bytes());
         wire.extend_from_slice(inner);
         let header: [u8; 5] = wire[..5].try_into().expect("five bytes");
-        let nonce = sealer.protection.nonce(0);
         let tag = sealer
             .protection
-            .aead
-            .seal(&nonce, &header, &mut wire[5..])
+            .seal(0, &header, &mut wire[5..])
             .expect("seals");
         wire.extend_from_slice(tag.as_bytes());
         sealer.protection.next = Some(1);
