@@ -37,7 +37,8 @@ const ZERO_KEY: &str = "00000000000000000000000000000000000000000000000000000000
 const KEY_ONE: &str = "0000000000000000000000000000000000000000000000000000000000000001";
 
 fn check_block(key: &str, nonce: &str, counter: u32, keystream: &str) {
-    let block = chacha20_block(&array(key), counter, &array(nonce));
+    let mut block = [0u8; 64];
+    chacha20_block(&array(key), counter, &array(nonce), &mut block);
     assert_eq!(block.to_vec(), hex(keystream));
 }
 
@@ -57,7 +58,8 @@ fn check_poly1305(key: &str, message: &str, tag: &str) {
 
 /// Poly1305 key generation (RFC 8439 §2.6): the first 32 bytes of block 0.
 fn check_key_generation(key: &str, nonce: &str, one_time_key: &str) {
-    let block = chacha20_block(&array(key), 0, &array(nonce));
+    let mut block = [0u8; 64];
+    chacha20_block(&array(key), 0, &array(nonce), &mut block);
     assert_eq!(block[..32].to_vec(), hex(one_time_key));
 }
 

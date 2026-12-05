@@ -1,0 +1,31 @@
+# The cores the AEADs are built from: GHASH, Poly1305, ChaCha20 and the AES
+# block cipher. Each key is named where it comes in, and the keys built from
+# it live behind heap pointers, which the scan counts as secret wherever they
+# are read; the data each core works on is named too.
+#
+# Poly1305 and ChaCha20 are rooted at the bodies their public methods run
+# under the stack wipe (absorb, finish_into, xor_keystream), not at the
+# methods: the wipe's closure reaches `self` through a pointer it loads, so
+# the scan would count the public counters beside the boxed secrets
+# (pending_len, next_block, available) as secret. What the scan then does not
+# see is the closure plumbing of update, finalize and apply_keystream, which
+# only forwards to these bodies and wipes; the AEAD scans reach the same
+# bodies through seal and open. If the compiler stops emitting one of these
+# bodies out of line, its root matches no function and the scan stops with
+# an error rather than passing.
+package oxi-ssl-symm
+scope oxi-ssl-symm/src/
+root 5Ghash3new:h
+root ghashNtB4_5Ghash13update_padded:data.0
+root ghashNtB4_5Ghash13finalize_into
+root 8Poly13053new:key
+root 8Poly13056absorb:0
+root 8Poly130511finish_into
+root 8ChaCha2013xor_keystream:0
+root symm8chacha2014chacha20_block:key
+root 6Aes1283new:key
+root 6Aes12814encrypt_blocks:blocks.0
+root 6Aes12814decrypt_blocks:blocks.0
+root 6Aes2563new:key
+root 6Aes25614encrypt_blocks:blocks.0
+root 6Aes25614decrypt_blocks:blocks.0
