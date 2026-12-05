@@ -164,6 +164,14 @@ pub struct DecodeOptions {
     /// `u32::MAX` matches; counts above that are refused whatever the limit,
     /// with [`Error::InvalidParameters`].
     pub max_iterations: u32,
+    /// The longest DH or DHX `p`, in bits, a key or parameters file may
+    /// hold. Its file sets the size, and so how long checking the
+    /// parameters and every operation with them take. A longer one is
+    /// refused with [`oxi_ssl_pkey::dh::Error::ModulusTooLarge`] before any
+    /// arithmetic. Defaults to OpenSSL's limit,
+    /// [`oxi_ssl_pkey::dh::MAX_MODULUS_BITS`], 10,000 bits, which is also
+    /// the most it may be.
+    pub max_dh_modulus_bits: usize,
 }
 
 impl Default for DecodeOptions {
@@ -172,6 +180,7 @@ impl Default for DecodeOptions {
             input_formats: Vec::from(MlKeyFormat::ALL),
             prefer_seed: true,
             max_iterations: crate::encrypted::DEFAULT_MAX_ITERATIONS,
+            max_dh_modulus_bits: oxi_ssl_pkey::dh::MAX_MODULUS_BITS,
         }
     }
 }
