@@ -8,6 +8,7 @@
 use zeroize::Zeroizing;
 
 use crate::block::{BlockBuffer, write_big_endian};
+use crate::stack::wiping_stack;
 use crate::{Digest, sha256};
 
 const K512: [u64; 80] = [
@@ -250,16 +251,23 @@ impl State512 {
     }
 }
 
+/// The stack the one-lane compression uses below [`compress256`], in 64-bit
+/// words: one and a half times the 348 bytes a release build on x86-64
+/// reaches (return address, saved registers, frame, and the red zone below
+/// it).
+const COMPRESS_STACK_WORDS: usize = 66;
+
 /// One SHA-256 block, through the one-lane compression of [`sha256`],
 /// whose message schedule runs in place in the 16 block words. The words
-/// are wiped when they go out of scope, so no word of the block stays
-/// behind on the stack.
+/// are wiped when they go out of scope, and the compression runs under a
+/// stack wipe, which clears the working variables and schedule words it
+/// spills, so no word of the block stays behind on the stack.
 fn compress256(h: &mut [[u32; 1]; 8], block: &[u8; 64]) {
     let mut words = Zeroizing::new([[0u32; 1]; 16]);
     for (word, bytes) in words.iter_mut().zip(block.as_chunks::<4>().0) {
         *word = [u32::from_be_bytes(*bytes)];
     }
-    sha256::compress(h, &mut words);
+    wiping_stack::<COMPRESS_STACK_WORDS, _>(|| sha256::compress(h, &mut words));
 }
 
 /// One SHA-512 block. The message schedule `w` is wiped when it goes out of
