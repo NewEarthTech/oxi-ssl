@@ -29,6 +29,17 @@ const DEFAULT_ITERATIONS: NonZeroU32 = match NonZeroU32::new(2048) {
     None => NonZeroU32::MIN,
 };
 
+/// The highest iteration count read or written. Both OpenSSL 4.1.1 and
+/// 3.5.10 refuse 2^31 and above, as a negative value, on reading as on
+/// writing.
+const MAX_ITERATIONS: u32 = (1 << 31) - 1;
+
+/// The default of [`DecodeOptions::max_iterations`](crate::DecodeOptions):
+/// about one second of PBKDF2 under the slowest PRF, HMAC-SHA3-224, which
+/// takes 2.2 us an iteration to derive an AES-256 key on one core of a
+/// Ryzen 7 6800H (`keys_encrypted.rs`, `pbkdf2_at_the_default_limit`).
+pub(crate) const DEFAULT_MAX_ITERATIONS: u32 = 500_000;
+
 /// A cipher PBES2 encrypts a key with: AES in CBC mode with the padding of
 /// RFC 8018, appendix B.2.5 (the PKCS#7 padding).
 ///
@@ -316,7 +327,8 @@ pub struct EncryptOptions {
     pub cipher: Pbes2Cipher,
     /// The pseudorandom function of PBKDF2.
     pub prf: Pbkdf2Prf,
-    /// The PBKDF2 iteration count.
+    /// The PBKDF2 iteration count, at most 2^31 − 1, the most any reader
+    /// takes.
     pub iterations: NonZeroU32,
 }
 
@@ -420,6 +432,7 @@ impl Pbes2Parameters {
         let salt = kdf_fields.read::<OctetString>()?.as_bytes().to_vec();
         let iterations = u32::try_from(kdf_fields.read::<u64>()?)
             .ok()
+            .filter(|&count| count <= MAX_ITERATIONS)
             .and_then(NonZeroU32::new)
             .ok_or(Error::InvalidParameters)?;
         if let Some(key_len) = kdf_fields.read_optional::<u64>()?
@@ -579,7 +592,7 @@ impl<'a> EncryptedPrivateKeyInfo<'a> {
     /// derivation function other than PBKDF2, a salt from another source, a
     /// PRF other than HMAC with SHA-1, SHA-2 or SHA-3, or a cipher other
     /// than AES-CBC; [`Error::InvalidParameters`] for missing parameters, an
-    /// iteration count of 0 or above `u32::MAX`, a keyLength that is not the
+    /// iteration count of 0 or above 2^31 − 1, a keyLength that is not the
     /// cipher's, PRF parameters other than NULL, or an IV that is not 16
     /// bytes; and [`Error::Der`] for parameters that are not DER.
     pub fn parameters(&self) -> Result<Pbes2Parameters, Error> {
@@ -589,27 +602,35 @@ impl<'a> EncryptedPrivateKeyInfo<'a> {
     /// Decrypts the PrivateKeyInfo with `passphrase`, taken as bytes.
     ///
     /// The parameters are parsed whole first, so an unsupported scheme
-    /// derives nothing. The plaintext is written into a wiped buffer whose
-    /// capacity is set once, to the ciphertext's length, so it never moves.
+    /// derives nothing, and an iteration count above the default of
+    /// [`DecodeOptions::max_iterations`](crate::DecodeOptions::max_iterations)
+    /// is refused before anything is derived. The plaintext is written into a
+    /// wiped buffer whose capacity is set once, to the ciphertext's length, so
+    /// it never moves.
     ///
     /// # Errors
     ///
-    /// The errors of [`EncryptedPrivateKeyInfo::parameters`], and
+    /// The errors of [`EncryptedPrivateKeyInfo::parameters`],
+    /// [`Error::TooManyIterations`] above the default limit, and
     /// [`Error::DecryptionFailed`] when the ciphertext is not a whole number
     /// of blocks or its padding does not check, which a wrong passphrase
     /// gives.
     pub fn decrypt(&self, passphrase: &[u8]) -> Result<Zeroizing<Vec<u8>>, Error> {
-        self.decrypt_at(passphrase, &Reader::new(&[]))
+        self.decrypt_at(passphrase, &Reader::new(&[]), DEFAULT_MAX_ITERATIONS)
     }
 
     /// [`EncryptedPrivateKeyInfo::decrypt`] with the parameters read one
-    /// level below `depth`.
+    /// level below `depth`, refusing more than `max_iterations` iterations.
     pub(crate) fn decrypt_at(
         &self,
         passphrase: &[u8],
         depth: &Reader<'_>,
+        max_iterations: u32,
     ) -> Result<Zeroizing<Vec<u8>>, Error> {
         let parameters = Pbes2Parameters::decode(&self.algorithm, depth)?;
+        if parameters.iterations.get() > max_iterations {
+            return Err(Error::TooManyIterations);
+        }
         let ciphertext = self.encrypted_data;
         if ciphertext.is_empty() || !ciphertext.len().is_multiple_of(BLOCK_SIZE) {
             return Err(Error::DecryptionFailed);
@@ -633,14 +654,18 @@ impl<'a> EncryptedPrivateKeyInfo<'a> {
     ///
     /// # Errors
     ///
-    /// None in practice: every [`Pbes2Parameters`] value can be used.
+    /// [`Error::InvalidParameters`] for an iteration count above 2^31 − 1,
+    /// which no reader takes, before anything is derived.
     /// [`Error::UnsupportedEncryption`] stands for a key derivation the hash
-    /// crate refuses.
+    /// crate refuses, which no [`Pbes2Parameters`] value gives.
     pub fn encrypt(
         private_key_info: &[u8],
         passphrase: &[u8],
         parameters: &Pbes2Parameters,
     ) -> Result<Vec<u8>, Error> {
+        if parameters.iterations.get() > MAX_ITERATIONS {
+            return Err(Error::InvalidParameters);
+        }
         let cipher = parameters.keyed_cipher(passphrase)?;
         // The encryptor runs without padding and takes only whole blocks, so
         // it never holds plaintext of its own; the padded last block is

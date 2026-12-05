@@ -57,6 +57,11 @@ pub enum Error {
     /// not a PrivateKeyInfo all give this one error, as they do in OpenSSL,
     /// so the reason a passphrase failed is not told apart.
     DecryptionFailed,
+    /// The encrypted key asks for more PBKDF2 iterations than
+    /// [`DecodeOptions::max_iterations`](crate::DecodeOptions::max_iterations)
+    /// allows. It is refused before any key is derived, since the count, which
+    /// the file sets, decides how long reading it takes.
+    TooManyIterations,
     /// The RSA module refused the key's parts: a modulus or exponent it does
     /// not take, a private key whose parts do not fit together, or a key
     /// with more than two primes.
@@ -82,6 +87,9 @@ impl fmt::Display for Error {
             Self::Rng(err) => write!(f, "random generator failed: {err}"),
             Self::UnsupportedEncryption => f.write_str("unsupported key encryption algorithm"),
             Self::DecryptionFailed => f.write_str("the encrypted key does not decrypt"),
+            Self::TooManyIterations => {
+                f.write_str("the encrypted key asks for more PBKDF2 iterations than allowed")
+            }
             Self::Rsa(err) => write!(f, "invalid RSA key: {err}"),
         }
     }

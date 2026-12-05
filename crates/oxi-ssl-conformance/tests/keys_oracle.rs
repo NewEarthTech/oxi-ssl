@@ -474,6 +474,21 @@ fn integer(value: u8) -> Vec<u8> {
     tlv(0x02, &[value])
 }
 
+/// A non-negative INTEGER of any size, in the fewest octets.
+fn uint(value: u64) -> Vec<u8> {
+    let octets = value.to_be_bytes();
+    let zeros = octets
+        .iter()
+        .take_while(|&&octet| octet == 0)
+        .count()
+        .min(7);
+    let mut contents = octets[zeros..].to_vec();
+    if contents[0] & 0x80 != 0 {
+        contents.insert(0, 0);
+    }
+    tlv(0x02, &contents)
+}
+
 /// BIT STRING contents with no unused bits.
 fn bits(bytes: &[u8]) -> Vec<u8> {
     [&[0], bytes].concat()
@@ -1631,13 +1646,15 @@ fn encrypted() -> Vec<Case> {
     let salt = [3u8; 16];
     let iv = [4u8; 16];
     let aes256 = Pbes2Cipher::Aes256Cbc.oid();
-    let parameters = |prf: Pbkdf2Prf, salt: &[u8]| Pbes2Parameters {
-        salt: salt.to_vec(),
-        iterations: NonZeroU32::new(2048).expect("nonzero"),
-        prf,
-        cipher: Pbes2Cipher::Aes256Cbc,
-        iv,
-    };
+    let scheme =
+        |cipher: Pbes2Cipher, prf: Pbkdf2Prf, salt: &[u8], iterations: u32| Pbes2Parameters {
+            salt: salt.to_vec(),
+            iterations: NonZeroU32::new(iterations).expect("nonzero"),
+            prf,
+            cipher,
+            iv,
+        };
+    let parameters = |prf: Pbkdf2Prf, salt: &[u8]| scheme(Pbes2Cipher::Aes256Cbc, prf, salt, 2048);
     let sha256 = parameters(Pbkdf2Prf::HMAC_SHA256, &salt);
     let sha1 = parameters(Pbkdf2Prf::HMAC_SHA1, &salt);
     let body = ciphertext(&plain, PASSPHRASE, &sha256);
@@ -1658,6 +1675,23 @@ fn encrypted() -> Vec<Case> {
     );
     let encrypted =
         |name, der, oxi, oracle| Case::of(Form::Encrypted(PASSPHRASE), name, der, oxi, oracle);
+    let count = |iterations: u64| with(&[&salt_der, &uint(iterations), &prf256]);
+    // The key under AES-128 or AES-192 with keyLength `key_len` written out.
+    let key_length = |cipher: Pbes2Cipher, key_len: u8| {
+        let body = ciphertext(
+            &plain,
+            PASSPHRASE,
+            &scheme(cipher, Pbkdf2Prf::HMAC_SHA256, &salt, 2048),
+        );
+        let kdf_fields: [&[u8]; 4] = [&salt_der, &iterations, &integer(key_len), &prf256];
+        encrypted_info(&pbes2(&kdf_fields, &cipher.oid(), &iv), &body)
+    };
+    let many = scheme(
+        Pbes2Cipher::Aes256Cbc,
+        Pbkdf2Prf::HMAC_SHA256,
+        &salt,
+        70_000,
+    );
     vec![
         encrypted(
             "PBES2, as OpenSSL writes it",
@@ -1750,6 +1784,57 @@ fn encrypted() -> Vec<Case> {
         encrypted(
             "PBES2, iteration count 0",
             with(&[&salt_der, &integer(0), &prf256]),
+            Err(Error::InvalidParameters),
+            Refused,
+        ),
+        encrypted(
+            "PBES2, iteration count 2^31",
+            count(1 << 31),
+            Err(Error::InvalidParameters),
+            Refused,
+        ),
+        encrypted(
+            "PBES2, iteration count 2^32 - 1",
+            count(u64::from(u32::MAX)),
+            Err(Error::InvalidParameters),
+            Refused,
+        ),
+        encrypted(
+            "PBES2, iteration count 2^32 + 2048",
+            count((1 << 32) + 2048),
+            Err(Error::InvalidParameters),
+            Read,
+        ),
+        encrypted(
+            "PBES2, 70,000 iterations",
+            encrypted_info(
+                &pbes2(&[&salt_der, &uint(70_000), &prf256], &aes256, &iv),
+                &ciphertext(&plain, PASSPHRASE, &many),
+            ),
+            Ok(()),
+            Read,
+        ),
+        encrypted(
+            "PBES2, keyLength 16 under AES-128",
+            key_length(Pbes2Cipher::Aes128Cbc, 16),
+            Ok(()),
+            Read,
+        ),
+        encrypted(
+            "PBES2, keyLength 32 under AES-128",
+            key_length(Pbes2Cipher::Aes128Cbc, 32),
+            Err(Error::InvalidParameters),
+            Refused,
+        ),
+        encrypted(
+            "PBES2, keyLength 24 under AES-192",
+            key_length(Pbes2Cipher::Aes192Cbc, 24),
+            Ok(()),
+            Read,
+        ),
+        encrypted(
+            "PBES2, keyLength 16 under AES-192",
+            key_length(Pbes2Cipher::Aes192Cbc, 16),
             Err(Error::InvalidParameters),
             Refused,
         ),

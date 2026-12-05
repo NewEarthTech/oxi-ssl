@@ -489,7 +489,9 @@ impl PrivateKey {
     ///
     /// [`Error::Der`] when `der` is not an EncryptedPrivateKeyInfo, the
     /// errors of [`EncryptedPrivateKeyInfo::decrypt`], so
-    /// [`Error::UnsupportedEncryption`] for a scheme oxi-ssl lacks and
+    /// [`Error::UnsupportedEncryption`] for a scheme oxi-ssl lacks,
+    /// [`Error::TooManyIterations`] for more PBKDF2 iterations than
+    /// `options.max_iterations`, checked before anything is derived, and
     /// [`Error::DecryptionFailed`] for a wrong passphrase, which is also the
     /// error when the decrypted bytes are not a PrivateKeyInfo, and the
     /// errors of [`PrivateKey::from_pkcs8_with`] for the key inside.
@@ -503,7 +505,7 @@ impl PrivateKey {
         let mut reader = Reader::new(&der);
         let (encrypted, depth) = EncryptedPrivateKeyInfo::decode_fields(&mut reader)?;
         reader.finish()?;
-        let plaintext = encrypted.decrypt_at(passphrase, &depth)?;
+        let plaintext = encrypted.decrypt_at(passphrase, &depth, options.max_iterations)?;
         let plaintext = ber_to_der(&plaintext, &ONE_ASYMMETRIC_KEY_IMPLICIT, MAX_KEY_DER)
             .map_err(|_| Error::DecryptionFailed)?;
         let mut inner = depth.encapsulated(&plaintext)?;
