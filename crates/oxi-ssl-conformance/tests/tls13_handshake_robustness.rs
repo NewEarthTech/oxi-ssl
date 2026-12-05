@@ -159,7 +159,7 @@ enum To {
 
 /// A fresh client and server whose generators start from fixed seeds.
 fn fresh(scenario: &Scenario) -> (Connection, Connection) {
-    let client = Connection::client(Arc::clone(&scenario.client), Box::new(Seeded(1 << 40)))
+    let client = Connection::client(Arc::clone(&scenario.client), Box::new(Seeded(1 << 40)), NOW)
         .expect("client starts");
     let server = Connection::server(Arc::clone(&scenario.server), Box::new(Seeded(2 << 40)));
     (client, server)

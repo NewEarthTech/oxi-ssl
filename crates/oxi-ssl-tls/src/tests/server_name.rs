@@ -177,10 +177,9 @@ fn the_server_acknowledges_a_name_it_used() {
         [SERVER_NAME]
     );
     assert!(encrypted_extensions(Some("other.example"), true).is_empty());
-    assert_eq!(
-        encrypted_extensions(Some("other.example"), false),
-        [SERVER_NAME],
-        "a server with no named sets acknowledges any name, as before"
+    assert!(
+        encrypted_extensions(Some("other.example"), false).is_empty(),
+        "a server with no named sets uses no name, as s_server without -servername"
     );
     assert!(encrypted_extensions(None, true).is_empty());
 }

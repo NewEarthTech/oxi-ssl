@@ -698,7 +698,9 @@ struct Certificates {
 pub(crate) struct CertificateChoice<'c> {
     pub(crate) candidates: &'c [CertifiedKey],
     /// Whether the client's `server_name` picked them, so the server
-    /// acknowledges the name (RFC 6066 §3).
+    /// acknowledges the name (RFC 6066 §3). A server that did not use the
+    /// name sends no acknowledgment, as `s_server` sends none for a name
+    /// its `-servername` does not match, or with no `-servername` at all.
     pub(crate) by_name: bool,
 }
 
@@ -820,7 +822,7 @@ impl ServerConfig {
         if !self.certificates.default.is_empty() {
             return Ok(CertificateChoice {
                 candidates: &self.certificates.default,
-                by_name: self.certificates.by_name.is_empty() && server_name.is_some(),
+                by_name: false,
             });
         }
         Err(if server_name.is_some() {
