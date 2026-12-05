@@ -25,7 +25,7 @@ use oxi_ssl::pkcs::{KeyAlgorithm, PrivateKey, PublicKey};
 use oxi_ssl::rand::SystemRng;
 use zeroize::Zeroizing;
 
-use super::usage_error;
+use super::{hex_pair, usage_error};
 use crate::Io;
 use crate::keys::codec::KeyCodecs;
 use crate::keys::file::{Access, Input, KeySource, Output, create_output, open_input, read_secret};
@@ -342,7 +342,8 @@ fn operate(request: &PkeyutlRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
                 return Err(1);
             };
             let bytes = if request.hexdump {
-                Zeroizing::new(hexdump(&shared).into_bytes())
+                let mut dump = hexdump(&shared);
+                Zeroizing::new(std::mem::take(&mut *dump).into_bytes())
             } else {
                 shared
             };
@@ -579,7 +580,7 @@ fn sign(
         return Err(1);
     };
     let bytes = if request.hexdump {
-        hexdump(&signature).into_bytes()
+        hexdump(&signature).as_bytes().to_vec()
     } else {
         signature
     };
@@ -639,7 +640,7 @@ fn encap(
         return Err(1);
     };
     let bytes = if request.hexdump {
-        hexdump(&ciphertext).into_bytes()
+        hexdump(&ciphertext).as_bytes().to_vec()
     } else {
         ciphertext
     };
@@ -687,28 +688,38 @@ fn decap(
 
 /// `bytes` as the oracle's `-hexdump` prints them: sixteen to a line after
 /// a four-digit hex offset, a `-` between the eighth and ninth, and the
-/// printable ASCII characters at column 57, `.` for the rest.
-fn hexdump(bytes: &[u8]) -> String {
-    let mut out = String::with_capacity(bytes.len().div_ceil(16) * 74);
+/// printable ASCII characters at column 57, `.` for the rest. The text of a
+/// derived secret is a secret too, so it is built in one wiped buffer of the
+/// size it needs, digit by digit.
+fn hexdump(bytes: &[u8]) -> Zeroizing<String> {
+    let offset = |row: usize| format!("{:04x} - ", row * 16);
+    let size = bytes
+        .chunks(16)
+        .enumerate()
+        .map(|(row, line)| offset(row).len() + 16 * 3 + 2 + line.len() + 1)
+        .sum();
+    let mut out = Zeroizing::new(String::with_capacity(size));
     for (row, line) in bytes.chunks(16).enumerate() {
-        out.push_str(&format!("{:04x} - ", row * 16));
+        out.push_str(&offset(row));
         for column in 0..16 {
             match line.get(column) {
-                Some(byte) => {
-                    let sep = if column == 7 { '-' } else { ' ' };
-                    out.push_str(&format!("{byte:02x}{sep}"));
+                Some(&byte) => {
+                    for digit in hex_pair(byte) {
+                        out.push(char::from(digit));
+                    }
+                    out.push(if column == 7 { '-' } else { ' ' });
                 }
                 None => out.push_str("   "),
             }
         }
         out.push_str("  ");
-        out.extend(line.iter().map(|&byte| {
-            if (0x20..0x7f).contains(&byte) {
+        for &byte in line {
+            out.push(if (0x20..0x7f).contains(&byte) {
                 char::from(byte)
             } else {
                 '.'
-            }
-        }));
+            });
+        }
         out.push('\n');
     }
     out

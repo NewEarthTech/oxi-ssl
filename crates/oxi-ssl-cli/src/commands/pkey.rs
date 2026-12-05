@@ -202,11 +202,11 @@ fn convert(request: &PkeyRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
     } else {
         Key::Private(source.private_key(&request.codecs, io).map_err(|_| 1u8)?)
     };
-    let mut output = Zeroizing::new(Vec::new());
+    let mut output = Vec::new();
     if request.check {
         // oxi-ssl refuses an inconsistent key when it reads it, so every
         // key that loads is valid.
-        output.extend_from_slice(b"Key is valid\n");
+        output.push(Zeroizing::new(b"Key is valid\n".to_vec()));
     }
     let access = if request.writes_secrets() {
         Access::Private
@@ -215,18 +215,22 @@ fn convert(request: &PkeyRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
     };
     let mut file = create_output(request.out, access, Some("pkey"), io).map_err(|_| 1u8)?;
     let code = render(request, &key, &mut output, io);
-    Ok(match file.write_all(&output, io.stdout) {
-        Ok(()) => code,
-        Err(error) => file.failed("pkey", &error, io.stderr),
-    })
+    for piece in &output {
+        if let Err(error) = file.write_all(piece, io.stdout) {
+            return Ok(file.failed("pkey", &error, io.stderr));
+        }
+    }
+    Ok(code)
 }
 
-/// Appends the encoded key and its text to `output`, as far as they can be
-/// written, and returns the exit code.
+/// Adds the encoded key and its text to `output`, as far as they can be
+/// written, and returns the exit code. Each piece stays in the wiped buffer
+/// it was made in and is written from there, so no piece is copied into a
+/// buffer that grows and frees it unwiped.
 fn render(
     request: &PkeyRequest<'_>,
     key: &Key,
-    output: &mut Zeroizing<Vec<u8>>,
+    output: &mut Vec<Zeroizing<Vec<u8>>>,
     io: &mut Io<'_>,
 ) -> u8 {
     if (request.text || request.text_pub) && request.der && !request.noout {
@@ -248,27 +252,27 @@ fn render(
                     }
                     return 1;
                 };
-                output.extend_from_slice(&encoded);
+                output.push(encoded);
             }
             (key, _) => {
                 let public = key.public();
-                if request.der {
-                    output.extend_from_slice(&public.to_der());
+                output.push(Zeroizing::new(if request.der {
+                    public.to_der()
                 } else {
-                    output.extend_from_slice(public.to_pem().as_bytes());
-                }
+                    public.to_pem().into_bytes()
+                }));
             }
         }
     }
     match key {
         Key::Private(key) if request.text && !request.pubout => {
-            if let Some(dump) = text::private_text(key) {
-                output.extend_from_slice(dump.as_bytes());
+            if let Some(mut dump) = text::private_text(key) {
+                output.push(Zeroizing::new(std::mem::take(&mut *dump).into_bytes()));
             }
         }
         key if request.text || request.text_pub => {
             if let Some(dump) = text::public_text(&key.public()) {
-                output.extend_from_slice(dump.as_bytes());
+                output.push(Zeroizing::new(dump.into_bytes()));
             }
         }
         _ => {}
