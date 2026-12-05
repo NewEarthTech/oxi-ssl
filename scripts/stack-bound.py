@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Static stack bound of oxi-ssl-pkey's functions on thumbv7em-none-eabi.
 
-    scripts/stack-bound.py [--sum-tail-calls] [--exclude TEXT]... ROOT...
+    scripts/stack-bound.py [--sum-tail-calls] [--exclude TEXT]...
+                           [--recursion TEXT=LEVELS]... ROOT...
 
 Builds oxi-ssl-pkey and the workspace crates it uses for thumbv7em-none-eabi
 (release, no default features) with their assembly kept, in
@@ -27,6 +28,11 @@ bound one curve's path through code that dispatches on the curve at run
 time (`--exclude 4P384 --exclude 4P521` for P-256) or to leave out one
 size of stack wipe (`wipe_stackKj4c0_` for 1216 words).
 
+--recursion bounds a function that calls itself: every function whose
+symbol contains TEXT has at most LEVELS frames of itself on one chain, a
+depth the caller derives from the code (a tree height, a sort's recursion
+limit). Its bound is LEVELS frames above the deepest of its other callees.
+
 What it does not handle, and says when it meets:
 - indirect calls (blx or bx through a register, such as a call through a
   `dyn` trait object): the callee is unknown, so it counts 0, and the
@@ -36,7 +42,8 @@ What it does not handle, and says when it meets:
   precompiled core and alloc, which on these paths are reached only by a
   panic. They count 0 and are listed;
 - recursion: a cycle in the call graph has no static bound, and the script
-  stops with the cycle;
+  stops with the cycle, unless it is a function calling itself that
+  --recursion bounds;
 - an instruction that moves sp other than by an immediate: the script
   stops with the line.
 """
@@ -170,9 +177,11 @@ def short(name):
 
 
 class Bound:
-    def __init__(self, functions, excludes, sum_tails):
+    def __init__(self, functions, excludes, sum_tails, recursion):
         self.functions = functions
         self.excludes = excludes
+        self.recursion = recursion
+        self.recursive = set()
         self.sum_tails = sum_tails
         self.memo = {}
         self.outside = set()
@@ -195,9 +204,16 @@ class Bound:
         if function.indirect:
             self.indirect.add(name)
         chain = chain + (name,)
-        below = max((self.depth(c, chain) for c in self.kept(function.calls)),
+        levels = max((n for text, n in self.recursion if text in name), default=None)
+        calls, tails = self.kept(function.calls), self.kept(function.tails)
+        recurses = levels is not None and name in calls + tails
+        if recurses:
+            self.recursive.add((name, levels))
+            calls = [c for c in calls if c != name]
+            tails = [c for c in tails if c != name]
+        below = max((self.depth(c, chain) for c in calls),
                     default=(0, []), key=lambda d: d[0])
-        tail = max((self.depth(c, chain) for c in self.kept(function.tails)),
+        tail = max((self.depth(c, chain) for c in tails),
                    default=(0, []), key=lambda d: d[0])
         own = (function.frame + below[0], [(name, function.frame)] + below[1])
         if self.sum_tails:
@@ -205,16 +221,23 @@ class Bound:
             result = (function.frame + deeper[0], [(name, function.frame)] + deeper[1])
         else:
             result = own if own[0] >= tail[0] else (tail[0], [(name, 0)] + tail[1])
+        if recurses:
+            extra = levels - 1
+            result = (result[0] + extra * function.frame,
+                      [(name, function.frame)] * extra + result[1])
         self.memo[name] = result
         return result
 
 
 def main():
-    args, excludes, sum_tails, roots = sys.argv[1:], [], False, []
+    args, excludes, sum_tails, roots, recursion = sys.argv[1:], [], False, [], []
     while args:
         arg = args.pop(0)
         if arg == '--exclude':
             excludes.append(args.pop(0))
+        elif arg == '--recursion':
+            text, _, levels = args.pop(0).rpartition('=')
+            recursion.append((text, int(levels)))
         elif arg == '--sum-tail-calls':
             sum_tails = True
         else:
@@ -224,7 +247,7 @@ def main():
     functions = {}
     for path in build():
         parse(path, functions)
-    bound = Bound(functions, excludes, sum_tails)
+    bound = Bound(functions, excludes, sum_tails, recursion)
     for root in roots:
         matches = sorted(name for name in functions if root in name)
         if not matches:
@@ -234,6 +257,9 @@ def main():
             print('%6d bytes  %s' % (total, short(name)))
             for callee, frame in path[1:]:
                 print('       %6d  %s' % (frame, short(callee)))
+    if bound.recursive:
+        print('recursion bounded by --recursion: ' + ', '.join(
+            sorted('%s (%d levels)' % (short(n), levels) for n, levels in bound.recursive)))
     if bound.indirect:
         print('not counted: indirect calls in ' + ', '.join(sorted(short(n) for n in bound.indirect)))
     if bound.outside:
