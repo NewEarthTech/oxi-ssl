@@ -109,10 +109,9 @@ pub struct Passphrases {
 /// A stream a file or descriptor source was opened as, kept so that the
 /// second passphrase of the same source is its next line.
 enum Opened {
-    File(Held<File>),
-    /// A descriptor other than 0, by its number, opened anew where it
-    /// stands.
-    Descriptor(Held<File>, i32),
+    /// A file, or, with its number, a descriptor other than 0, opened anew
+    /// where it stands.
+    File(Held<File>, Option<i32>),
     /// Descriptor 0, which is stdin, read ahead as the oracle reads it.
     Stdin,
 }
@@ -148,11 +147,11 @@ pub fn fetch(
                         io.stdin.discard();
                         None
                     }
-                    Some(Opened::Descriptor(mut held, fd))
+                    Some(Opened::File(mut held, Some(fd)))
                         if source.descriptor(command).ok() == Some(fd) =>
                     {
                         held.discard();
-                        Some(Opened::Descriptor(held, fd))
+                        Some(Opened::File(held, Some(fd)))
                     }
                     _ => None,
                 };
@@ -205,7 +204,7 @@ fn read(
             if opened.is_none() {
                 let file = File::open(opts::path(path))
                     .map_err(|_| vec![[b"Can't open file ", path].concat()])?;
-                *opened = Some(Opened::File(Held::new(file)));
+                *opened = Some(Opened::File(Held::new(file), None));
             }
             next_line(opened, io)
         }
@@ -231,7 +230,7 @@ fn next_line(
     io: &mut Io<'_>,
 ) -> std::io::Result<Option<Zeroizing<Vec<u8>>>> {
     match opened {
-        Some(Opened::File(stream) | Opened::Descriptor(stream, _)) => stream.read_line(LINE_MAX),
+        Some(Opened::File(stream, _)) => stream.read_line(LINE_MAX),
         Some(Opened::Stdin) => io.stdin.read_line(LINE_MAX),
         None => Ok(None),
     }
@@ -279,14 +278,11 @@ fn inaccessible(number: &[u8]) -> Vec<u8> {
 /// typed, which only the refusal outside Unix quotes.
 #[cfg(unix)]
 fn open_descriptor(fd: i32, _: &[u8]) -> Result<Opened, Vec<Vec<u8>>> {
-    let failed = || vec![READ_FAILED.as_bytes().to_vec()];
-    let mut file = File::open(format!("/dev/fd/{fd}")).map_err(|_| failed())?;
+    let failed = |_| vec![READ_FAILED.as_bytes().to_vec()];
+    let file = File::open(format!("/dev/fd/{fd}")).map_err(failed)?;
     #[cfg(target_os = "linux")]
-    if let Some(pos) = descriptor_position(fd).filter(|&pos| pos > 0) {
-        use std::io::{Seek, SeekFrom};
-        file.seek(SeekFrom::Start(pos)).map_err(|_| failed())?;
-    }
-    Ok(Opened::Descriptor(Held::new(file), fd))
+    let file = at_descriptor_position(file, fd).map_err(failed)?;
+    Ok(Opened::File(Held::new(file), Some(fd)))
 }
 
 /// Outside Unix the oracle reads no descriptor but 0.
@@ -295,14 +291,22 @@ fn open_descriptor(_: i32, number: &[u8]) -> Result<Opened, Vec<Vec<u8>>> {
     Err(vec![inaccessible(number)])
 }
 
-/// Where descriptor `fd` stands in its file, from the `pos:` line of
-/// `/proc/self/fdinfo/FD`; `None` when that cannot be read.
+/// `file`, opened anew from descriptor `fd`, moved to where the descriptor
+/// stands: the `pos:` line of `/proc/self/fdinfo/FD`, or its start when
+/// that cannot be read.
 #[cfg(target_os = "linux")]
-fn descriptor_position(fd: i32) -> Option<u64> {
-    let info = std::fs::read_to_string(format!("/proc/self/fdinfo/{fd}")).ok()?;
-    info.lines()
+fn at_descriptor_position(mut file: File, fd: i32) -> std::io::Result<File> {
+    use std::io::{Seek, SeekFrom};
+    let info = std::fs::read_to_string(format!("/proc/self/fdinfo/{fd}")).unwrap_or_default();
+    let pos = info
+        .lines()
         .find_map(|line| line.strip_prefix("pos:"))
         .and_then(|pos| pos.trim().parse().ok())
+        .unwrap_or(0);
+    if pos > 0 {
+        file.seek(SeekFrom::Start(pos))?;
+    }
+    Ok(file)
 }
 
 /// A line as the passphrase C reads from it: up to its first newline or
