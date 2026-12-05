@@ -298,6 +298,31 @@ mod tests {
         assert_eq!(data[128..192], last);
     }
 
+    /// Four blocks left and 256 bytes asked for at once: the bulk path's
+    /// whole batch, and the last keystream there is.
+    #[test]
+    fn the_last_four_blocks_come_in_one_batch() {
+        let start = u32::MAX - 3;
+        let mut cipher = ChaCha20::new(&[1; 32], &[2; 12], start);
+        let mut too_long = vec![0u8; 4 * BLOCK_LEN + 1];
+        assert_eq!(
+            cipher.apply_keystream(&mut too_long),
+            Err(Error::MessageTooLong)
+        );
+        assert!(too_long.iter().all(|&b| b == 0), "data unchanged on error");
+        let mut data = vec![0u8; 4 * BLOCK_LEN];
+        cipher.apply_keystream(&mut data).unwrap();
+        for (i, block) in data.chunks(BLOCK_LEN).enumerate() {
+            let expected = chacha20_block(&[1; 32], start + i as u32, &[2; 12]);
+            assert_eq!(block, expected, "block {i}");
+        }
+        assert_eq!(cipher.remaining(), 0);
+        assert_eq!(
+            cipher.apply_keystream(&mut [0u8; 1]),
+            Err(Error::MessageTooLong)
+        );
+    }
+
     #[test]
     fn a_counter_at_two_to_the_32_minus_one_allows_one_block() {
         let mut cipher = ChaCha20::new(&[1; 32], &[2; 12], u32::MAX);

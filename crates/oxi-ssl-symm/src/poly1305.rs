@@ -179,7 +179,7 @@ impl Drop for Poly1305 {
 
 #[cfg(test)]
 mod tests {
-    use super::Poly1305;
+    use super::{MASK42, MASK44, Poly1305};
     use crate::testing::TestRng;
 
     fn mac(key: &[u8; 32], message: &[u8]) -> [u8; 16] {
@@ -229,6 +229,57 @@ mod tests {
             }
             let message = alloc::vec![0xff; 16 * blocks];
             assert_eq!(mac(&key, &message), low.to_le_bytes(), "{blocks} blocks");
+        }
+    }
+
+    /// h mod 2^130 − 5, then mod 2^128, from limbs of 44, 44, and 42 bits that
+    /// may each run past their width, worked out as `high`·2^128 + `low`.
+    fn reduce_reference(h: [u64; 3]) -> u128 {
+        // h2·2^88 reaches past 2^128 by h2's bits from 40 up.
+        let mut high = u128::from(h[2] >> 40);
+        let mut low = 0u128;
+        for part in [
+            u128::from(h[0]),
+            u128::from(h[1]) << 44,
+            u128::from(h[2]) << 88,
+        ] {
+            let (sum, carry) = low.overflowing_add(part);
+            low = sum;
+            high += u128::from(carry);
+        }
+        let (p_low, p_high) = (u128::MAX - 4, 3u128);
+        while high > p_high || (high == p_high && low >= p_low) {
+            let (difference, borrow) = low.overflowing_sub(p_low);
+            low = difference;
+            high -= p_high + u128::from(borrow);
+        }
+        low
+    }
+
+    /// The final reduction at the bounds `blocks` leaves the limbs in:
+    /// h0 < 2^44, h1 < 2^44 + 2^7, h2 < 2^42. All ones in every limb, with
+    /// h1 at its bound, is the one input where folding h2 back makes h0 carry
+    /// once more; around p are the inputs where the result is h − p.
+    #[test]
+    fn final_reduction_at_the_limb_bounds() {
+        let p = [MASK44 - 4, MASK44, MASK42];
+        let cases = [
+            [MASK44, MASK44 + (1 << 7), MASK42],
+            [MASK44, MASK44 + 1, MASK42],
+            [MASK44, MASK44, MASK42],
+            p,
+            [p[0] - 1, p[1], p[2]],
+            [p[0] + 1, p[1], p[2]],
+            [0, MASK44 + (1 << 7), MASK42],
+        ];
+        for h in cases {
+            let mut mac = Poly1305::new(&[0; 32]);
+            mac.h = h;
+            assert_eq!(
+                mac.finalize(),
+                reduce_reference(h).to_le_bytes(),
+                "h {h:x?}"
+            );
         }
     }
 }
