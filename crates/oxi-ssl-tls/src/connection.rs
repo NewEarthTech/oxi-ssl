@@ -4,10 +4,13 @@
 //! [`Connection::send`] and out through [`Connection::read`].
 //!
 //! The handshake itself is the client's or the server's state machine
-//! (`client` and `server`), whose states are types. This module owns what
-//! both roles share: the record layer on each side, the transcript of
-//! received messages, key changes, alerts, 0-RTT data, and, after the
-//! handshake, KeyUpdate, NewSessionTicket, post-handshake authentication,
+//! (`client` and `server` for TLS 1.3, `tls12::client` and `tls12::server`
+//! for TLS 1.2, which the TLS 1.3 ones hand over to when TLS 1.2 is
+//! negotiated), whose states are types. This module owns what both roles
+//! share: the record layer on each side, the transcript of received
+//! messages, key changes, TLS 1.2's `change_cipher_spec`, alerts, 0-RTT
+//! data, and, after the handshake, KeyUpdate, NewSessionTicket,
+//! post-handshake authentication, the refusal of TLS 1.2 renegotiation,
 //! close_notify, and the exporters.
 
 use alloc::boxed::Box;
@@ -441,7 +444,8 @@ impl Role {
     }
 }
 
-/// One TLS 1.3 connection, client or server, with no I/O of its own.
+/// One TLS 1.3 or TLS 1.2 connection, client or server, with no I/O of
+/// its own.
 ///
 /// Drive it in a loop: hand it what the transport received with
 /// [`receive`](Connection::receive), send what
@@ -888,12 +892,16 @@ impl Connection {
     }
 
     /// TLS-Exporter (§7.5): fills `out` with keying material for `label`
-    /// and `context`.
+    /// and `context`. In TLS 1.2 it is RFC 5705's, with `context` in the
+    /// seed even when empty, as `SSL_export_keying_material` derives it
+    /// with `use_context` set.
     ///
     /// # Errors
     ///
     /// [`Error::HandshakeIncomplete`] before the handshake finishes, and
-    /// the errors of [`ExporterSecret::export`].
+    /// the errors of [`ExporterSecret::export`]; in TLS 1.2,
+    /// [`Error::InvalidLabel`] for a label RFC 5705 reserves or a context
+    /// over 65,535 bytes.
     pub fn export_keying_material(
         &self,
         label: &[u8],

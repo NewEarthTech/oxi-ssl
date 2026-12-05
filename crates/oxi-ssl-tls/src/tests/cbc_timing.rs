@@ -230,3 +230,67 @@ fn cbc_timing_does_not_depend_on_the_padding_or_the_mac() {
         );
     }
 }
+
+/// Single-core TLS 1.2 record throughput at 16 KiB records, sealing and
+/// opening, for every suite and record cipher, to set beside `openssl speed
+/// -elapsed -evp aes-128-gcm`, `-evp chacha20-poly1305`, `-evp aes-128-cbc`
+/// and `-hmac sha256` (their 16384-byte column). Ignored by default:
+///
+/// ```text
+/// taskset -c 3 cargo test -p oxi-ssl-tls --lib tls12_record_throughput -- --ignored --nocapture
+/// ```
+#[test]
+#[ignore = "a throughput measurement: run it alone, pinned to one core"]
+fn tls12_record_throughput() {
+    use crate::tls12::record::Sealer12;
+    let content = alloc::vec![0x61u8; 1 << 14];
+    for (suite, etm) in [
+        (Tls12CipherSuite::EcdheRsaAes128GcmSha256, false),
+        (Tls12CipherSuite::EcdheRsaAes256GcmSha384, false),
+        (Tls12CipherSuite::EcdheRsaChaCha20Poly1305, false),
+        (Tls12CipherSuite::EcdheRsaAes128CbcSha, false),
+        (Tls12CipherSuite::EcdheRsaAes128CbcSha, true),
+        (Tls12CipherSuite::EcdheRsaAes128CbcSha256, false),
+        (Tls12CipherSuite::EcdheRsaAes256CbcSha384, false),
+    ] {
+        let master = MasterSecret::from_bytes(suite, &[0x44; 48]);
+        let block = master.key_block(suite, &[1; 32], &[2; 32]);
+        let mut sealer = Sealer12::new(suite, block.direction(true), etm, &[5; 16]).expect("s");
+        let mut records = Vec::new();
+        for _ in 0..64 {
+            let mut wire = Vec::new();
+            sealer
+                .seal(ContentType::ApplicationData, &content, &mut wire)
+                .expect("seals");
+            records.push(wire);
+        }
+        let mut best_seal = 0f64;
+        let mut best_open = 0f64;
+        for _ in 0..5 {
+            let mut sealer = Sealer12::new(suite, block.direction(true), etm, &[5; 16]).expect("s");
+            let start = Instant::now();
+            let mut out = Vec::with_capacity(17_000);
+            for _ in 0..64 {
+                out.clear();
+                sealer
+                    .seal(ContentType::ApplicationData, &content, &mut out)
+                    .expect("seals");
+            }
+            best_seal = best_seal.max(64.0 * 16384.0 / start.elapsed().as_secs_f64() / 1e6);
+            let mut opener = Opener12::new(suite, block.direction(true), etm).expect("o");
+            let mut copies = records.clone();
+            let start = Instant::now();
+            for record in &mut copies {
+                opener
+                    .open(ContentType::ApplicationData, &mut record[5..])
+                    .expect("opens");
+            }
+            best_open = best_open.max(64.0 * 16384.0 / start.elapsed().as_secs_f64() / 1e6);
+        }
+        std::eprintln!(
+            "{}{}: seal {best_seal:.1} MB/s, open {best_open:.1} MB/s",
+            suite.openssl_name(),
+            if etm { " (ETM)" } else { "" }
+        );
+    }
+}

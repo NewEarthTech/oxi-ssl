@@ -472,3 +472,32 @@ fn a_p384_client_key_signs_with_the_servers_first_ecdsa_scheme() {
     );
     assert_eq!(client.signature_scheme(), server.peer_signature_scheme());
 }
+
+#[test]
+fn the_server_takes_only_groups_it_allows_in_the_clients_order() {
+    let pair = pair_with(
+        p256_key(59),
+        |c| {
+            c.protocol_versions(TLS12).groups(&[
+                NamedGroup::X25519,
+                NamedGroup::Secp384r1,
+                NamedGroup::Secp256r1,
+            ])
+        },
+        |s| s.groups(&[NamedGroup::Secp256r1, NamedGroup::Secp384r1]),
+    );
+    let (client, server, _) = handshake(pair);
+    assert_eq!(client.group(), Some(NamedGroup::Secp384r1));
+    assert_eq!(server.group(), Some(NamedGroup::Secp384r1));
+    // No group in common: handshake_failure.
+    let pair = pair_with(
+        p256_key(60),
+        |c| {
+            c.protocol_versions(TLS12)
+                .groups(&[NamedGroup::X448, NamedGroup::Secp256r1])
+        },
+        |s| s.groups(&[NamedGroup::X25519]),
+    );
+    let (mut client, mut server, _) = connect(pair, 26);
+    assert_eq!(pump(&mut client, &mut server), Err(Error::NoCommonGroup));
+}

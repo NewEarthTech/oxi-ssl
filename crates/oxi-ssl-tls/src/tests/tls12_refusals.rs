@@ -20,7 +20,8 @@ use crate::tls12::prf::MasterSecret;
 use crate::tls12::record::{Opener12, Sealer12};
 use crate::tls12::suite::RecordCipher;
 use crate::{
-    AlertDescription, AlertLevel, Connection, ContentType, Error, NamedGroup, Tls12CipherSuite,
+    AlertDescription, AlertLevel, ClientConfig, Connection, ContentType, Error, NamedGroup,
+    Tls12CipherSuite,
 };
 
 const GCM: Tls12CipherSuite = Tls12CipherSuite::EcdheEcdsaAes128GcmSha256;
@@ -986,5 +987,228 @@ fn a_warning_alert_still_ends_a_tls_1_3_connection() {
     assert_eq!(
         client.receive(&out, NOW).expect_err("ends"),
         Error::PeerAlert(AlertDescription::UnrecognizedName)
+    );
+}
+
+/// A pair of TLS 1.2 whose client offers `alpn` and names `localhost`.
+fn pair_named(alpn: &[&[u8]]) -> Pair {
+    let alpn: Vec<Vec<u8>> = alpn.iter().map(|name| name.to_vec()).collect();
+    pair_with(
+        key_for(GCM),
+        move |c| {
+            let names: Vec<&[u8]> = alpn.iter().map(Vec::as_slice).collect();
+            c.protocol_versions(TLS12)
+                .server_name("localhost")
+                .alpn_protocols(&names)
+        },
+        |s| s,
+    )
+}
+
+#[test]
+fn a_server_hello_of_another_version_or_compression_is_refused() {
+    let refused = client_refuses(pair_of(GCM), |flight| {
+        rewrite_server_hello(flight, |hello| hello.legacy_version = 0x0302)
+    });
+    assert_eq!(
+        refused,
+        (Error::NoCommonVersion, AlertDescription::ProtocolVersion)
+    );
+    let refused = client_refuses(pair_of(GCM), |flight| {
+        rewrite_record(flight, 0, |message| {
+            let session_len = usize::from(message[4 + 2 + 32]);
+            message[4 + 2 + 32 + 1 + session_len + 2] = 1;
+        })
+    });
+    assert_eq!(
+        refused,
+        (
+            Error::InvalidLegacyField,
+            AlertDescription::IllegalParameter
+        )
+    );
+}
+
+#[test]
+fn alpn_is_negotiated_and_a_protocol_not_offered_is_refused() {
+    let pair = pair_with(
+        key_for(GCM),
+        |c| {
+            c.protocol_versions(TLS12)
+                .alpn_protocols(&[b"h2", b"http/1.1"])
+        },
+        |s| s.alpn_protocols(&[b"http/1.1"]),
+    );
+    let (mut client, mut server, _) = connect(pair, 126);
+    pump(&mut client, &mut server).expect("handshake");
+    assert_eq!(client.alpn_protocol(), Some(&b"http/1.1"[..]));
+    assert_eq!(server.alpn_protocol(), Some(&b"http/1.1"[..]));
+    let refused = client_refuses(pair_named(&[b"h2"]), |flight| {
+        rewrite_server_hello(flight, |hello| {
+            hello
+                .extensions
+                .push((crate::extension::ALPN, alloc::vec![0, 3, 2, b'z', b'z']));
+        })
+    });
+    assert_eq!(
+        refused,
+        (Error::IllegalParameter, AlertDescription::IllegalParameter)
+    );
+    let refused = client_refuses(pair_named(&[b"h2"]), |flight| {
+        rewrite_server_hello(flight, |hello| {
+            hello
+                .extensions
+                .push((crate::extension::SERVER_NAME, alloc::vec![0, 0]));
+        })
+    });
+    assert_eq!(refused, (Error::DecodeError, AlertDescription::DecodeError));
+}
+
+#[test]
+fn an_untrusted_server_chain_is_unknown_ca() {
+    let (_, other) = super::identity(p256_key(127), 2);
+    let pair = pair_of(GCM);
+    let client = ClientConfig::builder(other)
+        .protocol_versions(TLS12)
+        .build()
+        .expect("client");
+    let mut client = Connection::client(
+        alloc::sync::Arc::new(client),
+        alloc::boxed::Box::new(crate::test_support::TestRng::new(1)),
+        NOW,
+    )
+    .expect("client");
+    let mut server = Connection::server(
+        alloc::sync::Arc::clone(&pair.server),
+        alloc::boxed::Box::new(crate::test_support::TestRng::new(2)),
+    );
+    assert_eq!(pump(&mut client, &mut server), Err(Error::UnknownCa));
+}
+
+#[test]
+fn a_server_key_exchange_in_a_group_or_scheme_the_client_did_not_offer_is_refused() {
+    // A post-quantum group, which the client offered for TLS 1.3 only.
+    let pair = pair_with(
+        key_for(GCM),
+        |c| c.protocol_versions(BOTH),
+        |s| s.protocol_versions(TLS12),
+    );
+    let refused = client_refuses(pair, |flight| {
+        rewrite_record(flight, 2, |message| {
+            message[5..7].copy_from_slice(&NamedGroup::X25519MlKem768.code().to_be_bytes());
+        })
+    });
+    assert_eq!(
+        refused,
+        (Error::UnofferedGroup, AlertDescription::IllegalParameter)
+    );
+    // A scheme TLS 1.2 signs with but the client did not list.
+    let pair = pair_with(
+        key_for(GCM),
+        |c| {
+            c.protocol_versions(TLS12)
+                .signature_schemes(&[crate::SignatureScheme::EcdsaSecp256r1Sha256])
+        },
+        |s| s,
+    );
+    let refused = client_refuses(pair, |flight| {
+        rewrite_record(flight, 2, |message| {
+            let at = 8 + usize::from(message[7]);
+            message[at..at + 2].copy_from_slice(&0x0503u16.to_be_bytes());
+        })
+    });
+    assert_eq!(
+        refused,
+        (
+            Error::UnofferedSignatureScheme,
+            AlertDescription::IllegalParameter
+        )
+    );
+}
+
+#[test]
+fn a_server_hello_done_with_a_body_is_decode_error() {
+    let refused = client_refuses(pair_of(GCM), |flight| {
+        rewrite_record(flight, 3, |message| *message = alloc::vec![14, 0, 0, 1, 0])
+    });
+    assert_eq!(refused, (Error::DecodeError, AlertDescription::DecodeError));
+}
+
+#[test]
+fn a_client_certificate_of_a_type_the_request_does_not_name_is_not_sent() {
+    let (certified, trusts) = super::identity(p256_key(128), 3);
+    let pair = pair_with(
+        key_for(GCM),
+        |c| c.protocol_versions(TLS12).client_certificate(certified),
+        |s| s.client_auth(crate::ClientAuth::Optional(trusts)),
+    );
+    let (mut client, mut server, _) = connect(pair, 129);
+    server.receive(&client.take_output(), NOW).expect("hello");
+    // CertificateRequest, the fourth message: rsa_sign only.
+    let flight = rewrite_record(&server.take_output(), 3, |message| {
+        assert_eq!(message[0], kind::CERTIFICATE_REQUEST);
+        message[5] = 1;
+        let _ = message.remove(6);
+        let len = message.len() - 4;
+        message[1..4].copy_from_slice(&(len as u32).to_be_bytes()[1..]);
+        message[4] = 1;
+    });
+    client.receive(&flight, NOW).expect("the client answers");
+    let answer = records(&client.take_output());
+    assert_eq!(answer[0].1, [kind::CERTIFICATE, 0, 0, 3, 0, 0, 0]);
+    assert_eq!(client.signature_scheme(), None);
+}
+
+#[test]
+fn a_client_that_sent_0_rtt_data_refuses_tls_1_2() {
+    use crate::MemorySessionStore;
+    let store = alloc::sync::Arc::new(MemorySessionStore::new(4));
+    let client_store = alloc::sync::Arc::clone(&store);
+    let pair = pair_with(
+        key_for(GCM),
+        move |c| c.session_store(client_store).early_data(true),
+        |s| s.max_early_data(1024),
+    );
+    let (mut client, mut server, pair) = connect(pair, 130);
+    pump(&mut client, &mut server).expect("a full TLS 1.3 handshake, and tickets");
+    // The same certificate, served by TLS 1.2 alone.
+    let (certified, _) = super::identity(key_for(GCM), 1);
+    let tls12_server = crate::ServerConfig::builder(alloc::vec![certified])
+        .protocol_versions(TLS12)
+        .build()
+        .expect("server");
+    let mut client = Connection::client(
+        alloc::sync::Arc::clone(&pair.client),
+        alloc::boxed::Box::new(crate::test_support::TestRng::new(131)),
+        NOW,
+    )
+    .expect("client");
+    assert_eq!(client.send_early_data(b"0-RTT"), Ok(5));
+    let mut server = Connection::server(
+        alloc::sync::Arc::new(tls12_server),
+        alloc::boxed::Box::new(crate::test_support::TestRng::new(132)),
+    );
+    let hello = client.take_output();
+    let _ = server.receive(&hello, NOW);
+    let flight = server.take_output();
+    assert_eq!(
+        client.receive(&flight, NOW).expect_err("refused"),
+        Error::NoCommonVersion
+    );
+}
+
+#[test]
+fn a_client_hello_whose_point_formats_lack_uncompressed_is_refused() {
+    let (mut client, mut server, _) = connect(pair_of(GCM), 133);
+    let hello = rewrite_client_hello(&client.take_output(), |extensions| {
+        for (code, data) in extensions.iter_mut() {
+            if *code == EC_POINT_FORMATS {
+                *data = alloc::vec![1, 2];
+            }
+        }
+    });
+    assert_eq!(
+        server.receive(&hello, NOW).expect_err("refused"),
+        Error::IllegalParameter
     );
 }
