@@ -8,14 +8,19 @@ use super::Curve;
 use super::curves::{Params, Scalar};
 
 /// Runs `f`, which computes with secrets, then zeroes the stack it used
-/// (`crate::stack::wiping_stack`). Each curve's wipe is about one and a half
-/// times the deepest stack its operations use in a release build on x86-64
-/// (6.5, 7, and 12.5 KiB).
+/// (`crate::stack::wiping_stack`): 8, 9.5, and 13 KiB for P-256, P-384, and
+/// P-521. Each is the larger of one and a half times the deepest stack the
+/// curve's operations use in a release build on x86-64 (4.75, 6, and
+/// 7.5 KiB, measured; deterministic signing is the deepest) and one and a
+/// quarter times the static bound on thumbv7em (6.4, 7.3, and 10.4 KiB,
+/// from the frame sizes and call graph of the compiled code). The wipe
+/// writes all of its region, so it is also the least free stack a caller
+/// needs (the module documentation, "Stack").
 pub(crate) fn wiping_stack<T>(curve: Curve, f: impl FnOnce() -> T) -> T {
     match curve {
         Curve::P256 => crate::stack::wiping_stack::<1024, T>(f),
-        Curve::P384 => crate::stack::wiping_stack::<1536, T>(f),
-        Curve::P521 => crate::stack::wiping_stack::<2304, T>(f),
+        Curve::P384 => crate::stack::wiping_stack::<1216, T>(f),
+        Curve::P521 => crate::stack::wiping_stack::<1664, T>(f),
     }
 }
 
