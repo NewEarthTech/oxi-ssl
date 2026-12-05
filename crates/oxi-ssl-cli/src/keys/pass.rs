@@ -18,6 +18,7 @@
 //! is an argument, which `main` wipes when the command ends.
 
 use std::fs::File;
+use std::io::Read;
 use std::process::{Child, Command, Stdio};
 
 use zeroize::Zeroizing;
@@ -495,14 +496,16 @@ fn read_answer(stdin: &mut crate::Stdin<'_>, max: usize, terminal: bool) -> Answ
 /// the guard runs `stty` with the saved settings on the terminal, its
 /// stdout, then exits. It ignores the signals a terminal or `kill` sends a
 /// process group, so it outlives the process it guards, and SIGTTOU, so
-/// it can set a terminal it no longer has in the foreground.
+/// it can set a terminal it no longer has in the foreground. It says so on
+/// its stderr, a pipe, before the terminal changes, so a signal to the
+/// group cannot reach it before it ignores the signal.
 struct Quiet {
     saved: String,
     guard: Child,
 }
 
 /// The guard's script; `$1` is the saved settings.
-const GUARD: &str = r#"trap '' HUP INT QUIT TERM TSTP TTOU; read -r x; exec stty "$1" <&1"#;
+const GUARD: &str = r#"trap '' HUP INT QUIT TERM TSTP TTOU; echo >&2; exec 2>/dev/null; read -r x; exec stty "$1" <&1"#;
 
 impl Quiet {
     /// Saves the settings of the terminal on stdin, starts the guard, and
@@ -514,10 +517,12 @@ impl Quiet {
             .args(["-c", GUARD, "sh", &saved])
             .stdin(Stdio::piped())
             .stdout(terminal()?)
-            .stderr(Stdio::null())
+            .stderr(Stdio::piped())
             .spawn()
             .ok()?;
-        let quiet = Self { saved, guard };
+        let mut quiet = Self { saved, guard };
+        let mut ready = quiet.guard.stderr.take()?;
+        ready.read_exact(&mut [0]).ok()?;
         stty(&["-echo", "-isig", "eol", "^C", "eol2", "^Z"])?;
         Some(quiet)
     }

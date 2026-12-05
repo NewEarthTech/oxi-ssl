@@ -47,7 +47,7 @@ fn folder(test: &str) -> PathBuf {
 }
 
 /// The terminal settings a prompt changes, to compare before and after.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Settings {
     input: InputModes,
     local: LocalModes,
@@ -77,6 +77,9 @@ struct Session {
     terminal: OwnedFd,
     /// The terminal's path, `/dev/pts/N`.
     name: PathBuf,
+    /// The terminal's settings before the command started, which it may
+    /// change at once.
+    before: Settings,
     screen: Arc<Mutex<Vec<u8>>>,
     child: Child,
 }
@@ -117,6 +120,7 @@ impl Session {
                     .unwrap_or_else(|err| panic!("dup: {err}")),
             )
         };
+        let before = Settings::of(&terminal);
         let mut command = Command::new(program);
         command
             .current_dir(dir)
@@ -152,18 +156,25 @@ impl Session {
             master,
             terminal,
             name: PathBuf::from(name.to_string_lossy().into_owned()),
+            before,
             screen,
             child,
         }
     }
 
-    /// The other processes that hold the terminal open.
+    /// The other processes that hold the terminal open. A copy of this
+    /// test between the fork and the exec of a command another test starts
+    /// holds every descriptor for a moment, so copies of it are left out.
     fn holders(&self) -> Vec<String> {
         let me = std::process::id().to_string();
+        let test = fs::read_link("/proc/self/exe").ok();
         let mut holders = Vec::new();
         for process in fs::read_dir("/proc").into_iter().flatten().flatten() {
             let pid = process.file_name().to_string_lossy().into_owned();
-            if pid == me || !pid.bytes().all(|byte| byte.is_ascii_digit()) {
+            if pid == me
+                || !pid.bytes().all(|byte| byte.is_ascii_digit())
+                || fs::read_link(process.path().join("exe")).ok() == test
+            {
                 continue;
             }
             let fds = fs::read_dir(process.path().join("fd"))
@@ -287,7 +298,7 @@ impl Drop for Session {
 fn an_answer_is_typed_unseen_and_the_settings_come_back() {
     let dir = folder("typed");
     let mut session = Session::start(&dir, &["pkey", "-in", "ED25519.enc.pem"], true, None);
-    let before = Settings::of(&session.terminal);
+    let before = session.before;
     assert!(before.local.contains(LocalModes::ECHO | LocalModes::ISIG));
     session.wait_for_prompt("Enter pass phrase for ED25519.enc.pem:");
     let during = Settings::of(&session.terminal);
@@ -308,7 +319,7 @@ fn both_answers_for_a_new_key_are_typed_unseen() {
     let dir = folder("twice");
     let args = ["pkey", "-in", "ED25519.pem", "-aes128", "-out", "key.pem"];
     let mut session = Session::start(&dir, &args, true, None);
-    let before = Settings::of(&session.terminal);
+    let before = session.before;
     session.wait_for_prompt("Enter pass phrase:");
     session.type_keys(b"hidden\n");
     session.wait_for_prompt("Verifying - Enter pass phrase:");
@@ -327,7 +338,7 @@ fn both_answers_for_a_new_key_are_typed_unseen() {
 fn ctrl_c_cancels_the_prompt() {
     let dir = folder("cancel");
     let mut session = Session::start(&dir, &["pkey", "-in", "ED25519.enc.pem"], true, None);
-    let before = Settings::of(&session.terminal);
+    let before = session.before;
     session.wait_for_prompt("Enter pass phrase for ED25519.enc.pem:");
     session.type_keys(b"sec\x03");
     let (code, screen, after) = session.finish();
@@ -347,7 +358,7 @@ fn ctrl_c_cancels_the_prompt() {
 fn ctrl_z_cancels_the_prompt() {
     let dir = folder("suspend");
     let mut session = Session::start(&dir, &["pkey", "-in", "ED25519.enc.pem"], true, None);
-    let before = Settings::of(&session.terminal);
+    let before = session.before;
     session.wait_for_prompt("Enter pass phrase for ED25519.enc.pem:");
     session.type_keys(b"sec\x1a");
     let (code, screen, after) = session.finish();
@@ -377,7 +388,7 @@ fn an_answer_typed_at_once_is_not_shown() {
 fn killed_at_the_prompt(test: &str, signal: &str, group: bool) {
     let dir = folder(test);
     let session = Session::start(&dir, &["pkey", "-in", "ED25519.enc.pem"], true, None);
-    let before = Settings::of(&session.terminal);
+    let before = session.before;
     session.wait_for_prompt("Enter pass phrase for ED25519.enc.pem:");
     session.signal(signal, group);
     let mut child = session;
@@ -442,7 +453,7 @@ fn the_settings_come_back_under_job_control() {
         "ED25519.enc.pem",
     ];
     let mut session = Session::spawn(&dir, "setsid", &args, true, None);
-    let before = Settings::of(&session.terminal);
+    let before = session.before;
     session.wait_for_prompt("Enter pass phrase for ED25519.enc.pem:");
     let holders = session.holders();
     let started = format!("{program}\0pkey\0");
@@ -471,7 +482,7 @@ fn the_settings_come_back_under_job_control() {
 fn the_settings_come_back_without_the_guard() {
     let dir = folder("no-guard");
     let mut session = Session::start(&dir, &["pkey", "-in", "ED25519.enc.pem"], true, None);
-    let before = Settings::of(&session.terminal);
+    let before = session.before;
     session.wait_for_prompt("Enter pass phrase for ED25519.enc.pem:");
     let pid = session.child.id();
     let children = fs::read_to_string(format!("/proc/{pid}/task/{pid}/children"))
@@ -497,7 +508,7 @@ fn the_settings_come_back_without_the_guard() {
 fn end_of_input_brings_the_settings_back() {
     let dir = folder("eof");
     let mut session = Session::start(&dir, &["pkey", "-in", "ED25519.enc.pem"], true, None);
-    let before = Settings::of(&session.terminal);
+    let before = session.before;
     session.wait_for_prompt("Enter pass phrase for ED25519.enc.pem:");
     session.type_keys(b"\x04");
     let (code, screen, after) = session.finish();
@@ -511,7 +522,7 @@ fn end_of_input_brings_the_settings_back() {
 fn echo_that_was_off_stays_off() {
     let dir = folder("echo-off");
     let mut session = Session::start(&dir, &["pkey", "-in", "ED25519.enc.pem"], false, None);
-    let before = Settings::of(&session.terminal);
+    let before = session.before;
     assert!(!before.local.contains(LocalModes::ECHO));
     session.wait("the prompt", |session| {
         String::from_utf8_lossy(&session.screen()).contains("Enter pass phrase")
@@ -540,7 +551,7 @@ fn without_stty_nothing_is_read() {
         true,
         Some(&empty),
     );
-    let before = Settings::of(&session.terminal);
+    let before = session.before;
     let (code, screen, after) = session.finish();
     assert_eq!(code, Some(1), "{screen}");
     assert!(
