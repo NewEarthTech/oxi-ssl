@@ -1,5 +1,7 @@
 //! CTR mode (NIST SP 800-38A §6.5) with the full 128-bit counter.
 
+use alloc::boxed::Box;
+
 use zeroize::Zeroize;
 
 use crate::{BLOCK_SIZE, BlockCipher};
@@ -12,7 +14,9 @@ const BATCH: usize = 16;
 /// integer, wrapping from 2^128 − 1 to 0.
 ///
 /// Encryption and decryption both XOR the keystream into the data. Calls may
-/// split the data anywhere. Unused keystream is zeroized on drop.
+/// split the data anywhere. The keystream generated ahead lives in one heap
+/// allocation, so moving the value leaves none of it behind, and it is
+/// zeroized on drop.
 ///
 /// ```
 /// use oxi_ssl_symm::{Aes, Ctr};
@@ -28,7 +32,7 @@ pub struct Ctr<C> {
     /// The next counter block, as an integer.
     counter: u128,
     /// Keystream already generated; its last `available` bytes are unused.
-    keystream: [[u8; BLOCK_SIZE]; BATCH],
+    keystream: Box<[[u8; BLOCK_SIZE]; BATCH]>,
     available: usize,
 }
 
@@ -38,7 +42,7 @@ impl<C: BlockCipher> Ctr<C> {
         Self {
             cipher,
             counter: u128::from_be_bytes(*iv),
-            keystream: [[0; BLOCK_SIZE]; BATCH],
+            keystream: Box::new([[0; BLOCK_SIZE]; BATCH]),
             available: 0,
         }
     }
@@ -126,5 +130,12 @@ mod tests {
                 assert_eq!(split, whole, "split at {first} and {}", first + second);
             }
         }
+    }
+
+    /// The keystream generated ahead stays behind a pointer, so moving a
+    /// `Ctr` copies the counter and no keystream.
+    #[test]
+    fn moving_a_ctr_copies_no_keystream() {
+        assert!(size_of::<Ctr<Aes128>>() < 3 * BLOCK_SIZE + 2 * size_of::<usize>());
     }
 }

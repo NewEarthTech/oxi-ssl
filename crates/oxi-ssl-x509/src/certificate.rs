@@ -156,10 +156,11 @@ impl UniqueIdentifier {
 /// use oxi_ssl_asn1::DateTime;
 /// use oxi_ssl_pkcs::PrivateKey;
 /// use oxi_ssl_pkey::ml_dsa::{ParameterSet, SigningKey};
-/// use oxi_ssl_x509::{Algorithm, Certificate, CertificateBuilder, Name, Validity};
+/// use oxi_ssl_x509::{Algorithm, AttributeValue, Certificate, CertificateBuilder, Name, Validity};
+/// use oxi_ssl_x509::name::attribute;
 ///
 /// let key = PrivateKey::from(SigningKey::from_seed(ParameterSet::MlDsa44, &[7; 32]));
-/// let name = Name::default();
+/// let name = Name::from_attributes([(attribute::COMMON_NAME, AttributeValue::Utf8("ca".into()))]);
 /// let validity = Validity::new(
 ///     DateTime::new(2026, 1, 1, 0, 0, 0)?,
 ///     DateTime::new(2036, 1, 1, 0, 0, 0)?,
@@ -212,21 +213,30 @@ impl Certificate {
         Self::parse(der.to_vec())
     }
 
-    /// Reads the first certificate in PEM text: a block labelled
-    /// `CERTIFICATE`, `X509 CERTIFICATE`, or `TRUSTED CERTIFICATE`. Other
-    /// blocks are skipped. A trusted certificate's trust settings must be
-    /// one DER element after the certificate; they are not kept.
+    /// Reads the first certificate in PEM text: the first block labelled
+    /// `CERTIFICATE`, `X509 CERTIFICATE`, or `TRUSTED CERTIFICATE`, decoded
+    /// alone, as `openssl x509 -in` reads it, so a broken block after it does
+    /// not matter. Other blocks are skipped. A trusted certificate's trust
+    /// settings, when present, must be one DER element after the
+    /// certificate; they are not kept.
     ///
     /// # Errors
     ///
-    /// [`Error::Pem`] when the text does not decode,
-    /// [`Error::MissingPemBlock`] when it holds no certificate block, and the
-    /// errors of [`Certificate::from_der`].
+    /// [`Error::Pem`] when the block does not decode,
+    /// [`Error::MissingPemBlock`] when the text holds no certificate block,
+    /// and the errors of [`Certificate::from_der`].
     pub fn from_pem(text: &[u8]) -> Result<Self, Error> {
-        Self::from_pem_all(text)?
-            .into_iter()
-            .next()
-            .ok_or(Error::MissingPemBlock)
+        let first = PEM_LABELS
+            .iter()
+            .filter_map(|label| {
+                let begin = alloc::format!("-----BEGIN {label}-----");
+                text.windows(begin.len())
+                    .position(|window| window == begin.as_bytes())
+                    .map(|at| (at, *label))
+            })
+            .min();
+        let (_, label) = first.ok_or(Error::MissingPemBlock)?;
+        Self::from_block(&oxi_ssl_pem::decode_labeled(text, label)?)
     }
 
     /// Reads every certificate block of PEM text, in order, such as a CA
@@ -237,25 +247,29 @@ impl Certificate {
     /// [`Error::Pem`] when the text does not decode, and the errors of
     /// [`Certificate::from_der`] for the first block that fails.
     pub fn from_pem_all(text: &[u8]) -> Result<Vec<Self>, Error> {
-        let mut certificates = Vec::new();
-        for block in oxi_ssl_pem::decode_all(text)? {
-            let label = pem_label(&block);
-            if !PEM_LABELS.contains(&label) {
-                continue;
-            }
-            let contents = pem_contents(&block);
-            let certificate = if label == "TRUSTED CERTIFICATE" {
-                let mut reader = Reader::new(contents);
-                let element = reader.read_element()?;
-                reader.read_element()?;
-                reader.finish()?;
-                Self::parse(encode_element(&element))?
-            } else {
-                Self::from_der(contents)?
-            };
-            certificates.push(certificate);
+        oxi_ssl_pem::decode_all(text)?
+            .iter()
+            .filter(|block| PEM_LABELS.contains(&pem_label(block)))
+            .map(Self::from_block)
+            .collect()
+    }
+
+    /// The certificate in one PEM block with a certificate label. A
+    /// `TRUSTED CERTIFICATE` block holds the certificate and then, unless
+    /// `openssl x509 -trustout` had no trust to write, one element of trust
+    /// settings.
+    fn from_block(block: &oxi_ssl_pem::Pem) -> Result<Self, Error> {
+        let contents = pem_contents(block);
+        if pem_label(block) != "TRUSTED CERTIFICATE" {
+            return Self::from_der(contents);
         }
-        Ok(certificates)
+        let mut reader = Reader::new(contents);
+        let element = reader.read_element()?;
+        if !reader.is_empty() {
+            reader.read_element()?;
+        }
+        reader.finish()?;
+        Self::parse(encode_element(&element))
     }
 
     pub(crate) fn parse(der: Vec<u8>) -> Result<Self, Error> {
@@ -540,7 +554,7 @@ mod tests {
     use oxi_ssl_rand::{Error as RandError, Rng};
 
     use super::SerialNumber;
-    use crate::Error;
+    use crate::{Certificate, Error};
 
     /// Gives `draws` in turn, one per call, and fails after them.
     struct Draws(Vec<[u8; 20]>);
@@ -578,6 +592,56 @@ mod tests {
         );
         assert!(!SerialNumber::from(0).is_positive());
         assert_eq!(SerialNumber::from(4096).as_bytes(), [0x10, 0x00]);
+    }
+
+    #[test]
+    fn a_serial_is_positive_only_with_a_clear_top_bit_and_a_set_bit() {
+        assert!(!SerialNumber(alloc::vec![0x80, 0x01]).is_positive());
+        assert!(!SerialNumber(alloc::vec![0x00]).is_positive());
+        assert!(SerialNumber(alloc::vec![0x00, 0x80]).is_positive());
+        assert!(SerialNumber(alloc::vec![0x7f]).is_positive());
+    }
+
+    /// `openssl x509 -trustout` with no `-addtrust` writes the certificate
+    /// alone under the trusted label; both oracles read it back.
+    const TRUSTED_WITHOUT_SETTINGS: &str = "-----BEGIN TRUSTED CERTIFICATE-----
+MIIBUTCCAQOgAwIBAgIBATAFBgMrZXAwMDELMAkGA1UEBhMCVVMxEDAOBgNVBAoM
+B294aS1zc2wxDzANBgNVBAMMBmxhYmVsczAeFw0yNjAxMDEwMDAwMDBaFw0zNjAx
+MDEwMDAwMDBaMDAxCzAJBgNVBAYTAlVTMRAwDgYDVQQKDAdveGktc3NsMQ8wDQYD
+VQQDDAZsYWJlbHMwKjAFBgMrZXADIQADoQe/884Qvh1w3RjnS8CZZ+TWMJulDV8d
+3IZkElUxuKNCMEAwDwYDVR0TAQH/BAUwAwEB/zAdBgNVHQ4EFgQU/YGm22TW+vf3
+AsB5cagsJcHcPJAwDgYDVR0PAQH/BAQDAgGGMAUGAytlcANBAKman0dFkmxeaMMv
+KMU+9aSI1HTjuGlkajue8rNbFDICPPFFEOY2HOgdYYD8aAKwC3lKFZLY+mHYWXqP
+JcZb6gM=
+-----END TRUSTED CERTIFICATE-----
+";
+
+    #[test]
+    fn a_trusted_certificate_may_have_no_trust_settings() {
+        let certificate =
+            Certificate::from_pem(TRUSTED_WITHOUT_SETTINGS.as_bytes()).expect("reads");
+        assert_eq!(certificate.to_der().len(), 0x155);
+        let mut trailing = certificate.to_der().to_vec();
+        trailing.extend([0x30, 0x00]);
+        let with_settings = oxi_ssl_pem::encode("TRUSTED CERTIFICATE", &trailing);
+        assert_eq!(
+            Certificate::from_pem(with_settings.as_bytes()),
+            Ok(certificate.clone())
+        );
+        trailing.extend([0x05, 0x00]);
+        let two_trailers = oxi_ssl_pem::encode("TRUSTED CERTIFICATE", &trailing);
+        assert!(Certificate::from_pem(two_trailers.as_bytes()).is_err());
+    }
+
+    #[test]
+    fn from_pem_reads_the_first_certificate_block_alone() {
+        let mut text = alloc::string::String::from(
+            "-----BEGIN PRIVATE KEY-----\nAQID\n-----END PRIVATE KEY-----\n",
+        );
+        text.push_str(TRUSTED_WITHOUT_SETTINGS);
+        text.push_str("-----BEGIN CERTIFICATE-----\nMAA=\n-----END CERTIFICATE-----\n");
+        assert!(Certificate::from_pem(text.as_bytes()).is_ok());
+        assert!(Certificate::from_pem_all(text.as_bytes()).is_err());
     }
 
     #[test]

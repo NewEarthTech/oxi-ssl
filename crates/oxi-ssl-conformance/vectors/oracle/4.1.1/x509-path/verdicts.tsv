@@ -1,0 +1,865 @@
+chain/ml-dsa-44	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+chain/ml-dsa-44	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose sslserver leaf.pem	OK	
+chain/ml-dsa-65	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+chain/ml-dsa-65	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose sslserver leaf.pem	OK	
+chain/ml-dsa-87	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+chain/ml-dsa-87	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose sslserver leaf.pem	OK	
+chain/slh-dsa-sha2-128f	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+chain/slh-dsa-sha2-128f	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose sslserver leaf.pem	OK	
+chain/slh-dsa-shake-128f	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+chain/slh-dsa-shake-128f	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose sslserver leaf.pem	OK	
+chain/ecdsa-p256	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+chain/ecdsa-p256	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose sslserver leaf.pem	OK	
+chain/ecdsa-p384	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+chain/ecdsa-p384	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose sslserver leaf.pem	OK	
+chain/ecdsa-p521	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+chain/ecdsa-p521	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose sslserver leaf.pem	OK	
+chain/ed25519	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+chain/ed25519	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose sslserver leaf.pem	OK	
+chain/ed448	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+chain/ed448	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose sslserver leaf.pem	OK	
+chain/mixed	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+chain/mixed	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose sslserver leaf.pem	OK	
+chain/rsa	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+chain/rsa	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose sslserver leaf.pem	OK	
+time/leaf-expired	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 10 at 0 depth lookup: certificate has expired	error 10 at 0 depth lookup: certificate has expired
+time/leaf-not-yet-valid	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 9 at 0 depth lookup: certificate is not yet valid or the system clock is incorrect	error 9 at 0 depth lookup: certificate is not yet valid or the system clock is incorrect
+time/int-expired	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 10 at 1 depth lookup: certificate has expired	error 10 at 1 depth lookup: certificate has expired
+time/int-not-yet-valid	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 9 at 1 depth lookup: certificate is not yet valid or the system clock is incorrect	error 9 at 1 depth lookup: certificate is not yet valid or the system clock is incorrect
+time/root-expired	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 10 at 2 depth lookup: certificate has expired	error 10 at 2 depth lookup: certificate has expired
+time/root-not-yet-valid	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 9 at 2 depth lookup: certificate is not yet valid or the system clock is incorrect	error 9 at 2 depth lookup: certificate is not yet valid or the system clock is incorrect
+time/boundaries	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1772323199 leaf.pem	error 9 at 0 depth lookup: certificate is not yet valid or the system clock is incorrect	error 9 at 0 depth lookup: certificate is not yet valid or the system clock is incorrect
+time/boundaries	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1772323200 leaf.pem	OK	
+time/boundaries	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1772323201 leaf.pem	OK	
+time/boundaries	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1788220799 leaf.pem	OK	
+time/boundaries	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1788220800 leaf.pem	OK	
+time/boundaries	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1788220801 leaf.pem	error 10 at 0 depth lookup: certificate has expired	error 10 at 0 depth lookup: certificate has expired
+time/past-only	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1590969600 leaf.pem	OK	
+time/past-only	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 10 at 2 depth lookup: certificate has expired	error 10 at 2 depth lookup: certificate has expired | error 10 at 1 depth lookup: certificate has expired | error 10 at 0 depth lookup: certificate has expired
+time/inverted-validity	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 9 at 0 depth lookup: certificate is not yet valid or the system clock is incorrect	error 9 at 0 depth lookup: certificate is not yet valid or the system clock is incorrect
+time/inverted-validity	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1830297600 leaf.pem	error 9 at 0 depth lookup: certificate is not yet valid or the system clock is incorrect	error 9 at 0 depth lookup: certificate is not yet valid or the system clock is incorrect
+issuer/wrong-key	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 7 at 0 depth lookup: certificate signature failure	error 7 at 0 depth lookup: certificate signature failure
+issuer/akid-mismatch	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 20 at 0 depth lookup: unable to get local issuer certificate	error 20 at 0 depth lookup: unable to get local issuer certificate
+issuer/missing-intermediate	-CAfile trusted.pem -no-CApath -no-CAstore -attime 1780272000 leaf.pem	error 20 at 0 depth lookup: unable to get local issuer certificate	error 20 at 0 depth lookup: unable to get local issuer certificate
+issuer/self-signed-leaf-untrusted	-CAfile trusted.pem -no-CApath -no-CAstore -attime 1780272000 leaf.pem	error 18 at 0 depth lookup: self-signed certificate	error 18 at 0 depth lookup: self-signed certificate
+issuer/self-signed-leaf-trusted	-CAfile trusted.pem -no-CApath -no-CAstore -attime 1780272000 leaf.pem	OK	
+issuer/self-signed-leaf-trusted	-CAfile trusted.pem -no-CApath -no-CAstore -attime 1780272000 -purpose sslserver leaf.pem	OK	
+issuer/intermediate-trusted	-CAfile trusted.pem -no-CApath -no-CAstore -attime 1780272000 leaf.pem	error 2 at 1 depth lookup: unable to get issuer certificate	error 2 at 1 depth lookup: unable to get issuer certificate
+issuer/intermediate-trusted	-CAfile trusted.pem -no-CApath -no-CAstore -attime 1780272000 -partial_chain leaf.pem	OK	
+issuer/leaf-trusted	-CAfile trusted.pem -no-CApath -no-CAstore -attime 1780272000 leaf.pem	error 20 at 0 depth lookup: unable to get local issuer certificate	error 20 at 0 depth lookup: unable to get local issuer certificate
+issuer/leaf-trusted	-CAfile trusted.pem -no-CApath -no-CAstore -attime 1780272000 -partial_chain leaf.pem	OK	
+issuer/root-missing	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 20 at 1 depth lookup: unable to get local issuer certificate	error 20 at 1 depth lookup: unable to get local issuer certificate
+issuer/root-untrusted	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 19 at 2 depth lookup: self-signed certificate in certificate chain	error 19 at 2 depth lookup: self-signed certificate in certificate chain
+issuer/root-in-both	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+ca/int-false	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 79 at 1 depth lookup: invalid CA certificate	error 79 at 1 depth lookup: invalid CA certificate
+ca/int-no-bc	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 79 at 1 depth lookup: invalid CA certificate	error 79 at 1 depth lookup: invalid CA certificate
+ca/int-bare	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 79 at 1 depth lookup: invalid CA certificate	error 79 at 1 depth lookup: invalid CA certificate
+ca/int-no-ku	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+ca/int-ku-no-certsign	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 79 at 1 depth lookup: invalid CA certificate	error 79 at 1 depth lookup: invalid CA certificate | error 32 at 1 depth lookup: key usage does not include certificate signing
+ca/int-no-ku	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -x509_strict leaf.pem	error 92 at 1 depth lookup: CA cert does not include key usage extension	error 92 at 1 depth lookup: CA cert does not include key usage extension
+ca/int-v1	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 79 at 1 depth lookup: invalid CA certificate	error 79 at 1 depth lookup: invalid CA certificate
+ca/pathlen-exceeded	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 25 at 2 depth lookup: path length constraint exceeded	error 25 at 2 depth lookup: path length constraint exceeded
+ca/pathlen-0-leaf	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+ca/self-issued-under-pathlen-0	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+ca/root-pathlen0	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 25 at 2 depth lookup: path length constraint exceeded	error 25 at 2 depth lookup: path length constraint exceeded
+ca/root-ku-no-certsign	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 79 at 2 depth lookup: invalid CA certificate	error 79 at 2 depth lookup: invalid CA certificate | error 32 at 2 depth lookup: key usage does not include certificate signing
+ca/root-ca-false	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 79 at 2 depth lookup: invalid CA certificate	error 79 at 2 depth lookup: invalid CA certificate
+ca/root-no-bc	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+ca/root-ku-no-certsign	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -check_ss_sig leaf.pem	error 79 at 2 depth lookup: invalid CA certificate	error 79 at 2 depth lookup: invalid CA certificate | error 32 at 2 depth lookup: key usage does not include certificate signing
+ca/root-pathlen0-leaf	-CAfile trusted.pem -no-CApath -no-CAstore -attime 1780272000 leaf.pem	OK	
+ca/root-v1	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/dns-host-permitted-int-same	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/dns-host-permitted-int-sub	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/dns-host-permitted-int-suffix	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 47 at 0 depth lookup: permitted subtree violation	error 47 at 0 depth lookup: permitted subtree violation
+nc/dns-host-permitted-int-other	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 47 at 0 depth lookup: permitted subtree violation	error 47 at 0 depth lookup: permitted subtree violation
+nc/dns-host-permitted-root-same	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/dns-host-permitted-root-sub	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/dns-host-permitted-root-suffix	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 47 at 0 depth lookup: permitted subtree violation	error 47 at 0 depth lookup: permitted subtree violation
+nc/dns-host-permitted-root-other	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 47 at 0 depth lookup: permitted subtree violation	error 47 at 0 depth lookup: permitted subtree violation
+nc/dns-host-excluded-int-same	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 48 at 0 depth lookup: excluded subtree violation	error 48 at 0 depth lookup: excluded subtree violation
+nc/dns-host-excluded-int-sub	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 48 at 0 depth lookup: excluded subtree violation	error 48 at 0 depth lookup: excluded subtree violation
+nc/dns-host-excluded-int-suffix	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/dns-host-excluded-int-other	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/dns-host-excluded-root-same	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 48 at 0 depth lookup: excluded subtree violation	error 48 at 0 depth lookup: excluded subtree violation
+nc/dns-host-excluded-root-sub	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 48 at 0 depth lookup: excluded subtree violation	error 48 at 0 depth lookup: excluded subtree violation
+nc/dns-host-excluded-root-suffix	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/dns-host-excluded-root-other	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/dns-dot-permitted-int-sub	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/dns-dot-permitted-int-apex	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 47 at 0 depth lookup: permitted subtree violation	error 47 at 0 depth lookup: permitted subtree violation
+nc/dns-dot-permitted-int-other	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 47 at 0 depth lookup: permitted subtree violation	error 47 at 0 depth lookup: permitted subtree violation
+nc/dns-dot-permitted-root-sub	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/dns-dot-permitted-root-apex	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 47 at 0 depth lookup: permitted subtree violation	error 47 at 0 depth lookup: permitted subtree violation
+nc/dns-dot-permitted-root-other	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 47 at 0 depth lookup: permitted subtree violation	error 47 at 0 depth lookup: permitted subtree violation
+nc/dns-dot-excluded-int-sub	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 48 at 0 depth lookup: excluded subtree violation	error 48 at 0 depth lookup: excluded subtree violation
+nc/dns-dot-excluded-int-apex	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/dns-dot-excluded-int-other	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/dns-dot-excluded-root-sub	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 48 at 0 depth lookup: excluded subtree violation	error 48 at 0 depth lookup: excluded subtree violation
+nc/dns-dot-excluded-root-apex	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/dns-dot-excluded-root-other	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/dns-domain-permitted-int-apex	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/dns-domain-permitted-int-sub	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/dns-domain-permitted-int-suffix	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 47 at 0 depth lookup: permitted subtree violation	error 47 at 0 depth lookup: permitted subtree violation
+nc/dns-domain-permitted-int-upper	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/dns-domain-permitted-int-cn-in	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/dns-domain-permitted-int-cn-out	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/dns-domain-permitted-root-apex	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/dns-domain-permitted-root-sub	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/dns-domain-permitted-root-suffix	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 47 at 0 depth lookup: permitted subtree violation	error 47 at 0 depth lookup: permitted subtree violation
+nc/dns-domain-permitted-root-upper	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/dns-domain-permitted-root-cn-in	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/dns-domain-permitted-root-cn-out	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/dns-domain-excluded-int-apex	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 48 at 0 depth lookup: excluded subtree violation	error 48 at 0 depth lookup: excluded subtree violation
+nc/dns-domain-excluded-int-sub	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 48 at 0 depth lookup: excluded subtree violation	error 48 at 0 depth lookup: excluded subtree violation
+nc/dns-domain-excluded-int-suffix	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/dns-domain-excluded-int-upper	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 48 at 0 depth lookup: excluded subtree violation	error 48 at 0 depth lookup: excluded subtree violation
+nc/dns-domain-excluded-int-cn-in	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/dns-domain-excluded-int-cn-out	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/dns-domain-excluded-root-apex	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 48 at 0 depth lookup: excluded subtree violation	error 48 at 0 depth lookup: excluded subtree violation
+nc/dns-domain-excluded-root-sub	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 48 at 0 depth lookup: excluded subtree violation	error 48 at 0 depth lookup: excluded subtree violation
+nc/dns-domain-excluded-root-suffix	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/dns-domain-excluded-root-upper	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 48 at 0 depth lookup: excluded subtree violation	error 48 at 0 depth lookup: excluded subtree violation
+nc/dns-domain-excluded-root-cn-in	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/dns-domain-excluded-root-cn-out	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/ipv4-permitted-int-in	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/ipv4-permitted-int-out	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 47 at 0 depth lookup: permitted subtree violation	error 47 at 0 depth lookup: permitted subtree violation
+nc/ipv4-permitted-int-v6	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 47 at 0 depth lookup: permitted subtree violation	error 47 at 0 depth lookup: permitted subtree violation
+nc/ipv4-permitted-int-v4-mapped	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 47 at 0 depth lookup: permitted subtree violation	error 47 at 0 depth lookup: permitted subtree violation
+nc/ipv4-permitted-root-in	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/ipv4-permitted-root-out	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 47 at 0 depth lookup: permitted subtree violation	error 47 at 0 depth lookup: permitted subtree violation
+nc/ipv4-permitted-root-v6	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 47 at 0 depth lookup: permitted subtree violation	error 47 at 0 depth lookup: permitted subtree violation
+nc/ipv4-permitted-root-v4-mapped	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 47 at 0 depth lookup: permitted subtree violation	error 47 at 0 depth lookup: permitted subtree violation
+nc/ipv4-excluded-int-in	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 48 at 0 depth lookup: excluded subtree violation	error 48 at 0 depth lookup: excluded subtree violation
+nc/ipv4-excluded-int-out	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/ipv4-excluded-int-v6	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/ipv4-excluded-int-v4-mapped	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/ipv4-excluded-root-in	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 48 at 0 depth lookup: excluded subtree violation	error 48 at 0 depth lookup: excluded subtree violation
+nc/ipv4-excluded-root-out	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/ipv4-excluded-root-v6	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/ipv4-excluded-root-v4-mapped	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/ipv6-permitted-int-in	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/ipv6-permitted-int-out	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 47 at 0 depth lookup: permitted subtree violation	error 47 at 0 depth lookup: permitted subtree violation
+nc/ipv6-permitted-int-v4	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 47 at 0 depth lookup: permitted subtree violation	error 47 at 0 depth lookup: permitted subtree violation
+nc/ipv6-permitted-root-in	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/ipv6-permitted-root-out	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 47 at 0 depth lookup: permitted subtree violation	error 47 at 0 depth lookup: permitted subtree violation
+nc/ipv6-permitted-root-v4	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 47 at 0 depth lookup: permitted subtree violation	error 47 at 0 depth lookup: permitted subtree violation
+nc/ipv6-excluded-int-in	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 48 at 0 depth lookup: excluded subtree violation	error 48 at 0 depth lookup: excluded subtree violation
+nc/ipv6-excluded-int-out	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/ipv6-excluded-int-v4	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/ipv6-excluded-root-in	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 48 at 0 depth lookup: excluded subtree violation	error 48 at 0 depth lookup: excluded subtree violation
+nc/ipv6-excluded-root-out	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/ipv6-excluded-root-v4	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/email-mailbox-permitted-int-same	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/email-mailbox-permitted-int-host-case	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/email-mailbox-permitted-int-local-case	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 47 at 0 depth lookup: permitted subtree violation	error 47 at 0 depth lookup: permitted subtree violation
+nc/email-mailbox-permitted-int-other	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 47 at 0 depth lookup: permitted subtree violation	error 47 at 0 depth lookup: permitted subtree violation
+nc/email-mailbox-permitted-root-same	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/email-mailbox-permitted-root-host-case	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/email-mailbox-permitted-root-local-case	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 47 at 0 depth lookup: permitted subtree violation	error 47 at 0 depth lookup: permitted subtree violation
+nc/email-mailbox-permitted-root-other	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 47 at 0 depth lookup: permitted subtree violation	error 47 at 0 depth lookup: permitted subtree violation
+nc/email-mailbox-excluded-int-same	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 48 at 0 depth lookup: excluded subtree violation	error 48 at 0 depth lookup: excluded subtree violation
+nc/email-mailbox-excluded-int-host-case	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 48 at 0 depth lookup: excluded subtree violation	error 48 at 0 depth lookup: excluded subtree violation
+nc/email-mailbox-excluded-int-local-case	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/email-mailbox-excluded-int-other	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/email-mailbox-excluded-root-same	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 48 at 0 depth lookup: excluded subtree violation	error 48 at 0 depth lookup: excluded subtree violation
+nc/email-mailbox-excluded-root-host-case	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 48 at 0 depth lookup: excluded subtree violation	error 48 at 0 depth lookup: excluded subtree violation
+nc/email-mailbox-excluded-root-local-case	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/email-mailbox-excluded-root-other	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/email-host-permitted-int-in	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/email-host-permitted-int-sub	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 47 at 0 depth lookup: permitted subtree violation	error 47 at 0 depth lookup: permitted subtree violation
+nc/email-host-permitted-int-other	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 47 at 0 depth lookup: permitted subtree violation	error 47 at 0 depth lookup: permitted subtree violation
+nc/email-host-permitted-int-subject-in	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/email-host-permitted-int-subject-out	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 47 at 0 depth lookup: permitted subtree violation	error 47 at 0 depth lookup: permitted subtree violation
+nc/email-host-permitted-root-in	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/email-host-permitted-root-sub	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 47 at 0 depth lookup: permitted subtree violation	error 47 at 0 depth lookup: permitted subtree violation
+nc/email-host-permitted-root-other	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 47 at 0 depth lookup: permitted subtree violation	error 47 at 0 depth lookup: permitted subtree violation
+nc/email-host-permitted-root-subject-in	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/email-host-permitted-root-subject-out	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 47 at 0 depth lookup: permitted subtree violation	error 47 at 0 depth lookup: permitted subtree violation
+nc/email-host-excluded-int-in	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 48 at 0 depth lookup: excluded subtree violation	error 48 at 0 depth lookup: excluded subtree violation
+nc/email-host-excluded-int-sub	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/email-host-excluded-int-other	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/email-host-excluded-int-subject-in	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 48 at 0 depth lookup: excluded subtree violation	error 48 at 0 depth lookup: excluded subtree violation
+nc/email-host-excluded-int-subject-out	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/email-host-excluded-root-in	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 48 at 0 depth lookup: excluded subtree violation	error 48 at 0 depth lookup: excluded subtree violation
+nc/email-host-excluded-root-sub	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/email-host-excluded-root-other	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/email-host-excluded-root-subject-in	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 48 at 0 depth lookup: excluded subtree violation	error 48 at 0 depth lookup: excluded subtree violation
+nc/email-host-excluded-root-subject-out	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/email-domain-permitted-int-sub	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/email-domain-permitted-int-apex	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 47 at 0 depth lookup: permitted subtree violation	error 47 at 0 depth lookup: permitted subtree violation
+nc/email-domain-permitted-int-other	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 47 at 0 depth lookup: permitted subtree violation	error 47 at 0 depth lookup: permitted subtree violation
+nc/email-domain-permitted-root-sub	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/email-domain-permitted-root-apex	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 47 at 0 depth lookup: permitted subtree violation	error 47 at 0 depth lookup: permitted subtree violation
+nc/email-domain-permitted-root-other	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 47 at 0 depth lookup: permitted subtree violation	error 47 at 0 depth lookup: permitted subtree violation
+nc/email-domain-excluded-int-sub	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 48 at 0 depth lookup: excluded subtree violation	error 48 at 0 depth lookup: excluded subtree violation
+nc/email-domain-excluded-int-apex	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/email-domain-excluded-int-other	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/email-domain-excluded-root-sub	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 48 at 0 depth lookup: excluded subtree violation	error 48 at 0 depth lookup: excluded subtree violation
+nc/email-domain-excluded-root-apex	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/email-domain-excluded-root-other	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/uri-host-permitted-int-same	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/uri-host-permitted-int-sub	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 47 at 0 depth lookup: permitted subtree violation	error 47 at 0 depth lookup: permitted subtree violation
+nc/uri-host-permitted-int-other	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 47 at 0 depth lookup: permitted subtree violation	error 47 at 0 depth lookup: permitted subtree violation
+nc/uri-host-permitted-root-same	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/uri-host-permitted-root-sub	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 47 at 0 depth lookup: permitted subtree violation	error 47 at 0 depth lookup: permitted subtree violation
+nc/uri-host-permitted-root-other	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 47 at 0 depth lookup: permitted subtree violation	error 47 at 0 depth lookup: permitted subtree violation
+nc/uri-host-excluded-int-same	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 48 at 0 depth lookup: excluded subtree violation	error 48 at 0 depth lookup: excluded subtree violation
+nc/uri-host-excluded-int-sub	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/uri-host-excluded-int-other	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/uri-host-excluded-root-same	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 48 at 0 depth lookup: excluded subtree violation	error 48 at 0 depth lookup: excluded subtree violation
+nc/uri-host-excluded-root-sub	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/uri-host-excluded-root-other	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/uri-dot-permitted-int-sub	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/uri-dot-permitted-int-apex	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 47 at 0 depth lookup: permitted subtree violation	error 47 at 0 depth lookup: permitted subtree violation
+nc/uri-dot-permitted-int-other	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 47 at 0 depth lookup: permitted subtree violation	error 47 at 0 depth lookup: permitted subtree violation
+nc/uri-dot-permitted-root-sub	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/uri-dot-permitted-root-apex	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 47 at 0 depth lookup: permitted subtree violation	error 47 at 0 depth lookup: permitted subtree violation
+nc/uri-dot-permitted-root-other	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 47 at 0 depth lookup: permitted subtree violation	error 47 at 0 depth lookup: permitted subtree violation
+nc/uri-dot-excluded-int-sub	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 48 at 0 depth lookup: excluded subtree violation	error 48 at 0 depth lookup: excluded subtree violation
+nc/uri-dot-excluded-int-apex	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/uri-dot-excluded-int-other	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/uri-dot-excluded-root-sub	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 48 at 0 depth lookup: excluded subtree violation	error 48 at 0 depth lookup: excluded subtree violation
+nc/uri-dot-excluded-root-apex	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/uri-dot-excluded-root-other	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/dirname-permitted-int-in	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/dirname-permitted-int-out	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 47 at 0 depth lookup: permitted subtree violation	error 47 at 0 depth lookup: permitted subtree violation
+nc/dirname-permitted-root-in	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/dirname-permitted-root-out	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 47 at 0 depth lookup: permitted subtree violation	error 47 at 0 depth lookup: permitted subtree violation
+nc/dirname-excluded-int-in	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 48 at 0 depth lookup: excluded subtree violation	error 48 at 0 depth lookup: excluded subtree violation
+nc/dirname-excluded-int-out	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/dirname-excluded-root-in	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 48 at 0 depth lookup: excluded subtree violation	error 48 at 0 depth lookup: excluded subtree violation
+nc/dirname-excluded-root-out	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/rid-permitted-int-dns	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/rid-permitted-int-rid	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 51 at 0 depth lookup: unsupported name constraint type	error 51 at 0 depth lookup: unsupported name constraint type
+nc/rid-permitted-int-rid-other	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 51 at 0 depth lookup: unsupported name constraint type	error 51 at 0 depth lookup: unsupported name constraint type
+nc/othername-permitted-int-dns	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/othername-permitted-int-othername	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 51 at 0 depth lookup: unsupported name constraint type	error 51 at 0 depth lookup: unsupported name constraint type
+nc/email-host-permitted-int-smtputf8-in	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+nc/email-host-permitted-int-smtputf8-out	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 47 at 0 depth lookup: permitted subtree violation	error 47 at 0 depth lookup: permitted subtree violation
+nc/email-host-excluded-int-smtputf8-in	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 48 at 0 depth lookup: excluded subtree violation	error 48 at 0 depth lookup: excluded subtree violation
+policy/all-p1	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+policy/all-p1	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -policy_check leaf.pem	OK	
+policy/all-p1	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -policy 1.3.6.1.4.1.99999.1 leaf.pem	OK	
+policy/all-p1	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -policy 1.3.6.1.4.1.99999.2 leaf.pem	OK	
+policy/all-p1	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy leaf.pem	error 43 at 0 depth lookup: no explicit policy	error 43 at 0 depth lookup: no explicit policy
+policy/all-p1	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 2.5.29.32.0 leaf.pem	OK	
+policy/all-p1	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 1.3.6.1.4.1.99999.1 leaf.pem	OK	
+policy/all-p1	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 1.3.6.1.4.1.99999.2 leaf.pem	error 43 at 0 depth lookup: no explicit policy	error 43 at 0 depth lookup: no explicit policy
+policy/all-p1	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 1.3.6.1.4.1.99999.1 -inhibit_map leaf.pem	OK	
+policy/all-p1	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 1.3.6.1.4.1.99999.2 -inhibit_map leaf.pem	error 43 at 0 depth lookup: no explicit policy	error 43 at 0 depth lookup: no explicit policy
+policy/all-p1	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 1.3.6.1.4.1.99999.1 -inhibit_any leaf.pem	OK	
+policy/all-p1	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 2.5.29.32.0 -inhibit_any leaf.pem	OK	
+policy/leaf-none	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+policy/leaf-none	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -policy_check leaf.pem	OK	
+policy/leaf-none	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -policy 1.3.6.1.4.1.99999.1 leaf.pem	OK	
+policy/leaf-none	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -policy 1.3.6.1.4.1.99999.2 leaf.pem	OK	
+policy/leaf-none	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy leaf.pem	error 43 at 0 depth lookup: no explicit policy	error 43 at 0 depth lookup: no explicit policy
+policy/leaf-none	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 2.5.29.32.0 leaf.pem	error 43 at 0 depth lookup: no explicit policy	error 43 at 0 depth lookup: no explicit policy
+policy/leaf-none	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 1.3.6.1.4.1.99999.1 leaf.pem	error 43 at 0 depth lookup: no explicit policy	error 43 at 0 depth lookup: no explicit policy
+policy/leaf-none	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 1.3.6.1.4.1.99999.2 leaf.pem	error 43 at 0 depth lookup: no explicit policy	error 43 at 0 depth lookup: no explicit policy
+policy/leaf-none	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 1.3.6.1.4.1.99999.1 -inhibit_map leaf.pem	error 43 at 0 depth lookup: no explicit policy	error 43 at 0 depth lookup: no explicit policy
+policy/leaf-none	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 1.3.6.1.4.1.99999.2 -inhibit_map leaf.pem	error 43 at 0 depth lookup: no explicit policy	error 43 at 0 depth lookup: no explicit policy
+policy/leaf-none	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 1.3.6.1.4.1.99999.1 -inhibit_any leaf.pem	error 43 at 0 depth lookup: no explicit policy	error 43 at 0 depth lookup: no explicit policy
+policy/leaf-none	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 2.5.29.32.0 -inhibit_any leaf.pem	error 43 at 0 depth lookup: no explicit policy	error 43 at 0 depth lookup: no explicit policy
+policy/leaf-other	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+policy/leaf-other	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -policy_check leaf.pem	OK	
+policy/leaf-other	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -policy 1.3.6.1.4.1.99999.1 leaf.pem	OK	
+policy/leaf-other	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -policy 1.3.6.1.4.1.99999.2 leaf.pem	OK	
+policy/leaf-other	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy leaf.pem	error 43 at 0 depth lookup: no explicit policy	error 43 at 0 depth lookup: no explicit policy
+policy/leaf-other	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 2.5.29.32.0 leaf.pem	error 43 at 0 depth lookup: no explicit policy	error 43 at 0 depth lookup: no explicit policy
+policy/leaf-other	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 1.3.6.1.4.1.99999.1 leaf.pem	error 43 at 0 depth lookup: no explicit policy	error 43 at 0 depth lookup: no explicit policy
+policy/leaf-other	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 1.3.6.1.4.1.99999.2 leaf.pem	error 43 at 0 depth lookup: no explicit policy	error 43 at 0 depth lookup: no explicit policy
+policy/leaf-other	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 1.3.6.1.4.1.99999.1 -inhibit_map leaf.pem	error 43 at 0 depth lookup: no explicit policy	error 43 at 0 depth lookup: no explicit policy
+policy/leaf-other	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 1.3.6.1.4.1.99999.2 -inhibit_map leaf.pem	error 43 at 0 depth lookup: no explicit policy	error 43 at 0 depth lookup: no explicit policy
+policy/leaf-other	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 1.3.6.1.4.1.99999.1 -inhibit_any leaf.pem	error 43 at 0 depth lookup: no explicit policy	error 43 at 0 depth lookup: no explicit policy
+policy/leaf-other	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 2.5.29.32.0 -inhibit_any leaf.pem	error 43 at 0 depth lookup: no explicit policy	error 43 at 0 depth lookup: no explicit policy
+policy/require-explicit	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+policy/require-explicit	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -policy_check leaf.pem	error 43 at 0 depth lookup: no explicit policy	error 43 at 0 depth lookup: no explicit policy
+policy/require-explicit	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -policy 1.3.6.1.4.1.99999.1 leaf.pem	OK	
+policy/require-explicit	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -policy 1.3.6.1.4.1.99999.2 leaf.pem	error 43 at 0 depth lookup: no explicit policy	error 43 at 0 depth lookup: no explicit policy
+policy/require-explicit	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy leaf.pem	error 43 at 0 depth lookup: no explicit policy	error 43 at 0 depth lookup: no explicit policy
+policy/require-explicit	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 2.5.29.32.0 leaf.pem	OK	
+policy/require-explicit	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 1.3.6.1.4.1.99999.1 leaf.pem	OK	
+policy/require-explicit	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 1.3.6.1.4.1.99999.2 leaf.pem	error 43 at 0 depth lookup: no explicit policy	error 43 at 0 depth lookup: no explicit policy
+policy/require-explicit	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 1.3.6.1.4.1.99999.1 -inhibit_map leaf.pem	OK	
+policy/require-explicit	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 1.3.6.1.4.1.99999.2 -inhibit_map leaf.pem	error 43 at 0 depth lookup: no explicit policy	error 43 at 0 depth lookup: no explicit policy
+policy/require-explicit	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 1.3.6.1.4.1.99999.1 -inhibit_any leaf.pem	OK	
+policy/require-explicit	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 2.5.29.32.0 -inhibit_any leaf.pem	OK	
+policy/require-explicit-leaf-none	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+policy/require-explicit-leaf-none	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -policy_check leaf.pem	error 43 at 0 depth lookup: no explicit policy	error 43 at 0 depth lookup: no explicit policy
+policy/require-explicit-leaf-none	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -policy 1.3.6.1.4.1.99999.1 leaf.pem	error 43 at 0 depth lookup: no explicit policy	error 43 at 0 depth lookup: no explicit policy
+policy/require-explicit-leaf-none	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -policy 1.3.6.1.4.1.99999.2 leaf.pem	error 43 at 0 depth lookup: no explicit policy	error 43 at 0 depth lookup: no explicit policy
+policy/require-explicit-leaf-none	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy leaf.pem	error 43 at 0 depth lookup: no explicit policy	error 43 at 0 depth lookup: no explicit policy
+policy/require-explicit-leaf-none	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 2.5.29.32.0 leaf.pem	error 43 at 0 depth lookup: no explicit policy	error 43 at 0 depth lookup: no explicit policy
+policy/require-explicit-leaf-none	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 1.3.6.1.4.1.99999.1 leaf.pem	error 43 at 0 depth lookup: no explicit policy	error 43 at 0 depth lookup: no explicit policy
+policy/require-explicit-leaf-none	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 1.3.6.1.4.1.99999.2 leaf.pem	error 43 at 0 depth lookup: no explicit policy	error 43 at 0 depth lookup: no explicit policy
+policy/require-explicit-leaf-none	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 1.3.6.1.4.1.99999.1 -inhibit_map leaf.pem	error 43 at 0 depth lookup: no explicit policy	error 43 at 0 depth lookup: no explicit policy
+policy/require-explicit-leaf-none	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 1.3.6.1.4.1.99999.2 -inhibit_map leaf.pem	error 43 at 0 depth lookup: no explicit policy	error 43 at 0 depth lookup: no explicit policy
+policy/require-explicit-leaf-none	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 1.3.6.1.4.1.99999.1 -inhibit_any leaf.pem	error 43 at 0 depth lookup: no explicit policy	error 43 at 0 depth lookup: no explicit policy
+policy/require-explicit-leaf-none	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 2.5.29.32.0 -inhibit_any leaf.pem	error 43 at 0 depth lookup: no explicit policy	error 43 at 0 depth lookup: no explicit policy
+policy/mapping	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+policy/mapping	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -policy_check leaf.pem	OK	
+policy/mapping	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -policy 1.3.6.1.4.1.99999.1 leaf.pem	OK	
+policy/mapping	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -policy 1.3.6.1.4.1.99999.2 leaf.pem	OK	
+policy/mapping	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy leaf.pem	error 43 at 0 depth lookup: no explicit policy	error 43 at 0 depth lookup: no explicit policy
+policy/mapping	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 2.5.29.32.0 leaf.pem	OK	
+policy/mapping	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 1.3.6.1.4.1.99999.1 leaf.pem	OK	
+policy/mapping	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 1.3.6.1.4.1.99999.2 leaf.pem	error 43 at 0 depth lookup: no explicit policy	error 43 at 0 depth lookup: no explicit policy
+policy/mapping	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 1.3.6.1.4.1.99999.1 -inhibit_map leaf.pem	error 43 at 0 depth lookup: no explicit policy	error 43 at 0 depth lookup: no explicit policy
+policy/mapping	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 1.3.6.1.4.1.99999.2 -inhibit_map leaf.pem	error 43 at 0 depth lookup: no explicit policy	error 43 at 0 depth lookup: no explicit policy
+policy/mapping	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 1.3.6.1.4.1.99999.1 -inhibit_any leaf.pem	OK	
+policy/mapping	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 2.5.29.32.0 -inhibit_any leaf.pem	OK	
+policy/mapping-inhibited-by-cert	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+policy/mapping-inhibited-by-cert	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -policy_check leaf.pem	OK	
+policy/mapping-inhibited-by-cert	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -policy 1.3.6.1.4.1.99999.1 leaf.pem	OK	
+policy/mapping-inhibited-by-cert	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -policy 1.3.6.1.4.1.99999.2 leaf.pem	OK	
+policy/mapping-inhibited-by-cert	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy leaf.pem	error 43 at 0 depth lookup: no explicit policy	error 43 at 0 depth lookup: no explicit policy
+policy/mapping-inhibited-by-cert	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 2.5.29.32.0 leaf.pem	error 43 at 0 depth lookup: no explicit policy	error 43 at 0 depth lookup: no explicit policy
+policy/mapping-inhibited-by-cert	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 1.3.6.1.4.1.99999.1 leaf.pem	error 43 at 0 depth lookup: no explicit policy	error 43 at 0 depth lookup: no explicit policy
+policy/mapping-inhibited-by-cert	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 1.3.6.1.4.1.99999.2 leaf.pem	error 43 at 0 depth lookup: no explicit policy	error 43 at 0 depth lookup: no explicit policy
+policy/mapping-inhibited-by-cert	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 1.3.6.1.4.1.99999.1 -inhibit_map leaf.pem	error 43 at 0 depth lookup: no explicit policy	error 43 at 0 depth lookup: no explicit policy
+policy/mapping-inhibited-by-cert	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 1.3.6.1.4.1.99999.2 -inhibit_map leaf.pem	error 43 at 0 depth lookup: no explicit policy	error 43 at 0 depth lookup: no explicit policy
+policy/mapping-inhibited-by-cert	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 1.3.6.1.4.1.99999.1 -inhibit_any leaf.pem	error 43 at 0 depth lookup: no explicit policy	error 43 at 0 depth lookup: no explicit policy
+policy/mapping-inhibited-by-cert	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 2.5.29.32.0 -inhibit_any leaf.pem	error 43 at 0 depth lookup: no explicit policy	error 43 at 0 depth lookup: no explicit policy
+policy/any-policy-int	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+policy/any-policy-int	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -policy_check leaf.pem	OK	
+policy/any-policy-int	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -policy 1.3.6.1.4.1.99999.1 leaf.pem	OK	
+policy/any-policy-int	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -policy 1.3.6.1.4.1.99999.2 leaf.pem	OK	
+policy/any-policy-int	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy leaf.pem	error 43 at 0 depth lookup: no explicit policy	error 43 at 0 depth lookup: no explicit policy
+policy/any-policy-int	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 2.5.29.32.0 leaf.pem	OK	
+policy/any-policy-int	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 1.3.6.1.4.1.99999.1 leaf.pem	OK	
+policy/any-policy-int	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 1.3.6.1.4.1.99999.2 leaf.pem	error 43 at 0 depth lookup: no explicit policy	error 43 at 0 depth lookup: no explicit policy
+policy/any-policy-int	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 1.3.6.1.4.1.99999.1 -inhibit_map leaf.pem	OK	
+policy/any-policy-int	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 1.3.6.1.4.1.99999.2 -inhibit_map leaf.pem	error 43 at 0 depth lookup: no explicit policy	error 43 at 0 depth lookup: no explicit policy
+policy/any-policy-int	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 1.3.6.1.4.1.99999.1 -inhibit_any leaf.pem	error 43 at 0 depth lookup: no explicit policy	error 43 at 0 depth lookup: no explicit policy
+policy/any-policy-int	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 2.5.29.32.0 -inhibit_any leaf.pem	error 43 at 0 depth lookup: no explicit policy	error 43 at 0 depth lookup: no explicit policy
+policy/any-policy-inhibited-by-cert	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+policy/any-policy-inhibited-by-cert	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -policy_check leaf.pem	OK	
+policy/any-policy-inhibited-by-cert	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -policy 1.3.6.1.4.1.99999.1 leaf.pem	OK	
+policy/any-policy-inhibited-by-cert	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -policy 1.3.6.1.4.1.99999.2 leaf.pem	OK	
+policy/any-policy-inhibited-by-cert	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy leaf.pem	error 43 at 0 depth lookup: no explicit policy	error 43 at 0 depth lookup: no explicit policy
+policy/any-policy-inhibited-by-cert	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 2.5.29.32.0 leaf.pem	error 43 at 0 depth lookup: no explicit policy	error 43 at 0 depth lookup: no explicit policy
+policy/any-policy-inhibited-by-cert	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 1.3.6.1.4.1.99999.1 leaf.pem	error 43 at 0 depth lookup: no explicit policy	error 43 at 0 depth lookup: no explicit policy
+policy/any-policy-inhibited-by-cert	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 1.3.6.1.4.1.99999.2 leaf.pem	error 43 at 0 depth lookup: no explicit policy	error 43 at 0 depth lookup: no explicit policy
+policy/any-policy-inhibited-by-cert	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 1.3.6.1.4.1.99999.1 -inhibit_map leaf.pem	error 43 at 0 depth lookup: no explicit policy	error 43 at 0 depth lookup: no explicit policy
+policy/any-policy-inhibited-by-cert	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 1.3.6.1.4.1.99999.2 -inhibit_map leaf.pem	error 43 at 0 depth lookup: no explicit policy	error 43 at 0 depth lookup: no explicit policy
+policy/any-policy-inhibited-by-cert	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 1.3.6.1.4.1.99999.1 -inhibit_any leaf.pem	error 43 at 0 depth lookup: no explicit policy	error 43 at 0 depth lookup: no explicit policy
+policy/any-policy-inhibited-by-cert	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 2.5.29.32.0 -inhibit_any leaf.pem	error 43 at 0 depth lookup: no explicit policy	error 43 at 0 depth lookup: no explicit policy
+policy/root-none	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+policy/root-none	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -policy_check leaf.pem	OK	
+policy/root-none	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -policy 1.3.6.1.4.1.99999.1 leaf.pem	OK	
+policy/root-none	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -policy 1.3.6.1.4.1.99999.2 leaf.pem	OK	
+policy/root-none	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy leaf.pem	error 43 at 0 depth lookup: no explicit policy	error 43 at 0 depth lookup: no explicit policy
+policy/root-none	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 2.5.29.32.0 leaf.pem	OK	
+policy/root-none	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 1.3.6.1.4.1.99999.1 leaf.pem	OK	
+policy/root-none	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 1.3.6.1.4.1.99999.2 leaf.pem	error 43 at 0 depth lookup: no explicit policy	error 43 at 0 depth lookup: no explicit policy
+policy/root-none	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 1.3.6.1.4.1.99999.1 -inhibit_map leaf.pem	OK	
+policy/root-none	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 1.3.6.1.4.1.99999.2 -inhibit_map leaf.pem	error 43 at 0 depth lookup: no explicit policy	error 43 at 0 depth lookup: no explicit policy
+policy/root-none	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 1.3.6.1.4.1.99999.1 -inhibit_any leaf.pem	OK	
+policy/root-none	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 2.5.29.32.0 -inhibit_any leaf.pem	OK	
+policy/root-other	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+policy/root-other	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -policy_check leaf.pem	OK	
+policy/root-other	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -policy 1.3.6.1.4.1.99999.1 leaf.pem	OK	
+policy/root-other	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -policy 1.3.6.1.4.1.99999.2 leaf.pem	OK	
+policy/root-other	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy leaf.pem	error 43 at 0 depth lookup: no explicit policy	error 43 at 0 depth lookup: no explicit policy
+policy/root-other	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 2.5.29.32.0 leaf.pem	OK	
+policy/root-other	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 1.3.6.1.4.1.99999.1 leaf.pem	OK	
+policy/root-other	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 1.3.6.1.4.1.99999.2 leaf.pem	error 43 at 0 depth lookup: no explicit policy	error 43 at 0 depth lookup: no explicit policy
+policy/root-other	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 1.3.6.1.4.1.99999.1 -inhibit_map leaf.pem	OK	
+policy/root-other	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 1.3.6.1.4.1.99999.2 -inhibit_map leaf.pem	error 43 at 0 depth lookup: no explicit policy	error 43 at 0 depth lookup: no explicit policy
+policy/root-other	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 1.3.6.1.4.1.99999.1 -inhibit_any leaf.pem	OK	
+policy/root-other	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -explicit_policy -policy 2.5.29.32.0 -inhibit_any leaf.pem	OK	
+critical/leaf	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 34 at 0 depth lookup: unhandled critical extension	error 34 at 0 depth lookup: unhandled critical extension
+critical/leaf	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -ignore_critical leaf.pem	OK	
+critical/leaf-noncritical	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+critical/leaf-noncritical	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -ignore_critical leaf.pem	OK	
+critical/intermediate	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 34 at 1 depth lookup: unhandled critical extension	error 34 at 1 depth lookup: unhandled critical extension
+critical/intermediate	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -ignore_critical leaf.pem	OK	
+critical/root	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 34 at 2 depth lookup: unhandled critical extension	error 34 at 2 depth lookup: unhandled critical extension
+critical/root	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -ignore_critical leaf.pem	OK	
+path/cross-both-trusted	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+path/cross-one-expired	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 10 at 2 depth lookup: certificate has expired	error 10 at 2 depth lookup: certificate has expired
+path/cross-one-expired-reversed	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+path/cross-only-expired-trusted	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 10 at 2 depth lookup: certificate has expired	error 10 at 2 depth lookup: certificate has expired
+path/rollover-expired-and-valid	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+path/loop	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 20 at 2 depth lookup: unable to get local issuer certificate	error 20 at 2 depth lookup: unable to get local issuer certificate
+path/depth-3-intermediates	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_depth 0 leaf.pem	error 22 at 1 depth lookup: certificate chain too long	error 22 at 1 depth lookup: certificate chain too long
+path/depth-3-intermediates	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_depth 1 leaf.pem	error 22 at 2 depth lookup: certificate chain too long	error 22 at 2 depth lookup: certificate chain too long
+path/depth-3-intermediates	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_depth 2 leaf.pem	error 22 at 3 depth lookup: certificate chain too long	error 22 at 3 depth lookup: certificate chain too long
+path/depth-3-intermediates	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_depth 3 leaf.pem	OK	
+path/depth-3-intermediates	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_depth 4 leaf.pem	OK	
+path/depth-2-intermediates	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_depth 1 leaf.pem	error 22 at 2 depth lookup: certificate chain too long	error 22 at 2 depth lookup: certificate chain too long
+path/depth-2-intermediates	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_depth 2 leaf.pem	OK	
+path/depth-2-intermediates	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_depth 3 leaf.pem	OK	
+path/capath-root-a	-CApath capath -no-CAfile -no-CAstore -attime 1780272000 leaf.pem	OK	
+path/capath-root-c	-CApath capath -no-CAfile -no-CAstore -attime 1780272000 leaf.pem	error 20 at 0 depth lookup: unable to get local issuer certificate	error 20 at 0 depth lookup: unable to get local issuer certificate
+purpose/tls-server	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+purpose/tls-server	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose sslclient leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/tls-server	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose sslserver leaf.pem	OK	
+purpose/tls-server	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose nssslserver leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/tls-server	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose smimesign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/tls-server	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose smimeencrypt leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/tls-server	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose crlsign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/tls-server	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose ocsphelper leaf.pem	OK	
+purpose/tls-server	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose timestampsign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/tls-server	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose codesign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/tls-server	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose any leaf.pem	OK	
+purpose/tls-server-key-encipherment	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+purpose/tls-server-key-encipherment	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose sslclient leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/tls-server-key-encipherment	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose sslserver leaf.pem	OK	
+purpose/tls-server-key-encipherment	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose nssslserver leaf.pem	OK	
+purpose/tls-server-key-encipherment	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose smimesign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/tls-server-key-encipherment	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose smimeencrypt leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/tls-server-key-encipherment	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose crlsign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/tls-server-key-encipherment	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose ocsphelper leaf.pem	OK	
+purpose/tls-server-key-encipherment	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose timestampsign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/tls-server-key-encipherment	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose codesign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/tls-server-key-encipherment	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose any leaf.pem	OK	
+purpose/tls-client	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+purpose/tls-client	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose sslclient leaf.pem	OK	
+purpose/tls-client	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose sslserver leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/tls-client	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose nssslserver leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/tls-client	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose smimesign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/tls-client	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose smimeencrypt leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/tls-client	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose crlsign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/tls-client	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose ocsphelper leaf.pem	OK	
+purpose/tls-client	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose timestampsign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/tls-client	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose codesign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/tls-client	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose any leaf.pem	OK	
+purpose/tls-client-key-agreement	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+purpose/tls-client-key-agreement	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose sslclient leaf.pem	OK	
+purpose/tls-client-key-agreement	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose sslserver leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/tls-client-key-agreement	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose nssslserver leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/tls-client-key-agreement	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose smimesign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/tls-client-key-agreement	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose smimeencrypt leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/tls-client-key-agreement	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose crlsign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/tls-client-key-agreement	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose ocsphelper leaf.pem	OK	
+purpose/tls-client-key-agreement	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose timestampsign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/tls-client-key-agreement	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose codesign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/tls-client-key-agreement	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose any leaf.pem	OK	
+purpose/smime-sign	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+purpose/smime-sign	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose sslclient leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/smime-sign	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose sslserver leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/smime-sign	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose nssslserver leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/smime-sign	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose smimesign leaf.pem	OK	
+purpose/smime-sign	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose smimeencrypt leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/smime-sign	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose crlsign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/smime-sign	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose ocsphelper leaf.pem	OK	
+purpose/smime-sign	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose timestampsign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/smime-sign	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose codesign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/smime-sign	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose any leaf.pem	OK	
+purpose/smime-encrypt	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+purpose/smime-encrypt	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose sslclient leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/smime-encrypt	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose sslserver leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/smime-encrypt	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose nssslserver leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/smime-encrypt	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose smimesign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/smime-encrypt	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose smimeencrypt leaf.pem	OK	
+purpose/smime-encrypt	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose crlsign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/smime-encrypt	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose ocsphelper leaf.pem	OK	
+purpose/smime-encrypt	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose timestampsign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/smime-encrypt	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose codesign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/smime-encrypt	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose any leaf.pem	OK	
+purpose/crl-signer	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+purpose/crl-signer	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose sslclient leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/crl-signer	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose sslserver leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/crl-signer	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose nssslserver leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/crl-signer	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose smimesign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/crl-signer	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose smimeencrypt leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/crl-signer	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose crlsign leaf.pem	OK	
+purpose/crl-signer	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose ocsphelper leaf.pem	OK	
+purpose/crl-signer	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose timestampsign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/crl-signer	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose codesign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/crl-signer	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose any leaf.pem	OK	
+purpose/ocsp-signer	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+purpose/ocsp-signer	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose sslclient leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/ocsp-signer	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose sslserver leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/ocsp-signer	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose nssslserver leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/ocsp-signer	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose smimesign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/ocsp-signer	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose smimeencrypt leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/ocsp-signer	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose crlsign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/ocsp-signer	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose ocsphelper leaf.pem	OK	
+purpose/ocsp-signer	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose timestampsign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/ocsp-signer	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose codesign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/ocsp-signer	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose any leaf.pem	OK	
+purpose/timestamp	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+purpose/timestamp	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose sslclient leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/timestamp	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose sslserver leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/timestamp	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose nssslserver leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/timestamp	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose smimesign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/timestamp	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose smimeencrypt leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/timestamp	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose crlsign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/timestamp	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose ocsphelper leaf.pem	OK	
+purpose/timestamp	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose timestampsign leaf.pem	OK	
+purpose/timestamp	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose codesign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/timestamp	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose any leaf.pem	OK	
+purpose/timestamp-eku-noncritical	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+purpose/timestamp-eku-noncritical	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose sslclient leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/timestamp-eku-noncritical	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose sslserver leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/timestamp-eku-noncritical	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose nssslserver leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/timestamp-eku-noncritical	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose smimesign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/timestamp-eku-noncritical	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose smimeencrypt leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/timestamp-eku-noncritical	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose crlsign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/timestamp-eku-noncritical	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose ocsphelper leaf.pem	OK	
+purpose/timestamp-eku-noncritical	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose timestampsign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/timestamp-eku-noncritical	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose codesign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/timestamp-eku-noncritical	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose any leaf.pem	OK	
+purpose/timestamp-eku-extra	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+purpose/timestamp-eku-extra	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose sslclient leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/timestamp-eku-extra	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose sslserver leaf.pem	OK	
+purpose/timestamp-eku-extra	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose nssslserver leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/timestamp-eku-extra	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose smimesign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/timestamp-eku-extra	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose smimeencrypt leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/timestamp-eku-extra	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose crlsign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/timestamp-eku-extra	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose ocsphelper leaf.pem	OK	
+purpose/timestamp-eku-extra	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose timestampsign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/timestamp-eku-extra	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose codesign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/timestamp-eku-extra	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose any leaf.pem	OK	
+purpose/timestamp-ku-extra	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+purpose/timestamp-ku-extra	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose sslclient leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/timestamp-ku-extra	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose sslserver leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/timestamp-ku-extra	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose nssslserver leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/timestamp-ku-extra	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose smimesign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/timestamp-ku-extra	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose smimeencrypt leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/timestamp-ku-extra	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose crlsign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/timestamp-ku-extra	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose ocsphelper leaf.pem	OK	
+purpose/timestamp-ku-extra	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose timestampsign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/timestamp-ku-extra	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose codesign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/timestamp-ku-extra	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose any leaf.pem	OK	
+purpose/codesign	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+purpose/codesign	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose sslclient leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/codesign	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose sslserver leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/codesign	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose nssslserver leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/codesign	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose smimesign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/codesign	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose smimeencrypt leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/codesign	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose crlsign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/codesign	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose ocsphelper leaf.pem	OK	
+purpose/codesign	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose timestampsign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/codesign	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose codesign leaf.pem	OK	
+purpose/codesign	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose any leaf.pem	OK	
+purpose/codesign-ku-noncritical	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+purpose/codesign-ku-noncritical	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose sslclient leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/codesign-ku-noncritical	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose sslserver leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/codesign-ku-noncritical	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose nssslserver leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/codesign-ku-noncritical	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose smimesign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/codesign-ku-noncritical	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose smimeencrypt leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/codesign-ku-noncritical	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose crlsign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/codesign-ku-noncritical	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose ocsphelper leaf.pem	OK	
+purpose/codesign-ku-noncritical	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose timestampsign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/codesign-ku-noncritical	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose codesign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/codesign-ku-noncritical	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose any leaf.pem	OK	
+purpose/codesign-eku-serverauth	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+purpose/codesign-eku-serverauth	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose sslclient leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/codesign-eku-serverauth	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose sslserver leaf.pem	OK	
+purpose/codesign-eku-serverauth	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose nssslserver leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/codesign-eku-serverauth	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose smimesign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/codesign-eku-serverauth	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose smimeencrypt leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/codesign-eku-serverauth	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose crlsign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/codesign-eku-serverauth	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose ocsphelper leaf.pem	OK	
+purpose/codesign-eku-serverauth	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose timestampsign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/codesign-eku-serverauth	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose codesign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/codesign-eku-serverauth	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose any leaf.pem	OK	
+purpose/codesign-ku-certsign	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+purpose/codesign-ku-certsign	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose sslclient leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/codesign-ku-certsign	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose sslserver leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/codesign-ku-certsign	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose nssslserver leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/codesign-ku-certsign	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose smimesign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/codesign-ku-certsign	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose smimeencrypt leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/codesign-ku-certsign	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose crlsign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/codesign-ku-certsign	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose ocsphelper leaf.pem	OK	
+purpose/codesign-ku-certsign	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose timestampsign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/codesign-ku-certsign	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose codesign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/codesign-ku-certsign	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose any leaf.pem	OK	
+purpose/any-eku	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+purpose/any-eku	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose sslclient leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/any-eku	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose sslserver leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/any-eku	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose nssslserver leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/any-eku	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose smimesign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/any-eku	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose smimeencrypt leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/any-eku	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose crlsign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/any-eku	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose ocsphelper leaf.pem	OK	
+purpose/any-eku	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose timestampsign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/any-eku	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose codesign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/any-eku	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose any leaf.pem	OK	
+purpose/no-ku-no-eku	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+purpose/no-ku-no-eku	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose sslclient leaf.pem	OK	
+purpose/no-ku-no-eku	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose sslserver leaf.pem	OK	
+purpose/no-ku-no-eku	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose nssslserver leaf.pem	OK	
+purpose/no-ku-no-eku	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose smimesign leaf.pem	OK	
+purpose/no-ku-no-eku	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose smimeencrypt leaf.pem	OK	
+purpose/no-ku-no-eku	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose crlsign leaf.pem	OK	
+purpose/no-ku-no-eku	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose ocsphelper leaf.pem	OK	
+purpose/no-ku-no-eku	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose timestampsign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/no-ku-no-eku	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose codesign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/no-ku-no-eku	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose any leaf.pem	OK	
+purpose/ns-cert-type-client	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+purpose/ns-cert-type-client	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose sslclient leaf.pem	OK	
+purpose/ns-cert-type-client	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose sslserver leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/ns-cert-type-client	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose nssslserver leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/ns-cert-type-client	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose smimesign leaf.pem	OK	
+purpose/ns-cert-type-client	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose smimeencrypt leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/ns-cert-type-client	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose crlsign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/ns-cert-type-client	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose ocsphelper leaf.pem	OK	
+purpose/ns-cert-type-client	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose timestampsign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/ns-cert-type-client	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose codesign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/ns-cert-type-client	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose any leaf.pem	OK	
+purpose/ca-target	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+purpose/ca-target	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose sslclient leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/ca-target	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose sslserver leaf.pem	OK	
+purpose/ca-target	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose nssslserver leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/ca-target	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose smimesign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/ca-target	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose smimeencrypt leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/ca-target	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose crlsign leaf.pem	OK	
+purpose/ca-target	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose ocsphelper leaf.pem	OK	
+purpose/ca-target	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose timestampsign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/ca-target	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose codesign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/ca-target	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose any leaf.pem	OK	
+purpose/int-eku-email	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+purpose/int-eku-email	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose sslclient leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose | error 26 at 1 depth lookup: unsuitable certificate purpose
+purpose/int-eku-email	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose sslserver leaf.pem	error 26 at 1 depth lookup: unsuitable certificate purpose	error 26 at 1 depth lookup: unsuitable certificate purpose
+purpose/int-eku-email	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose nssslserver leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose | error 26 at 1 depth lookup: unsuitable certificate purpose
+purpose/int-eku-email	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose smimesign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/int-eku-email	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose smimeencrypt leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/int-eku-email	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose crlsign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/int-eku-email	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose ocsphelper leaf.pem	OK	
+purpose/int-eku-email	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose timestampsign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/int-eku-email	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose codesign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/int-eku-email	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose any leaf.pem	OK	
+purpose/int-eku-server	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+purpose/int-eku-server	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose sslclient leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose | error 26 at 1 depth lookup: unsuitable certificate purpose
+purpose/int-eku-server	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose sslserver leaf.pem	OK	
+purpose/int-eku-server	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose nssslserver leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/int-eku-server	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose smimesign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose | error 26 at 1 depth lookup: unsuitable certificate purpose
+purpose/int-eku-server	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose smimeencrypt leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose | error 26 at 1 depth lookup: unsuitable certificate purpose
+purpose/int-eku-server	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose crlsign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/int-eku-server	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose ocsphelper leaf.pem	OK	
+purpose/int-eku-server	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose timestampsign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/int-eku-server	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose codesign leaf.pem	error 26 at 0 depth lookup: unsuitable certificate purpose	error 26 at 0 depth lookup: unsuitable certificate purpose
+purpose/int-eku-server	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose any leaf.pem	OK	
+host/exact-match	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_hostname www.example.com leaf.pem	OK	
+host/exact-match	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_hostname WWW.EXAMPLE.COM leaf.pem	OK	
+host/exact-match	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_hostname www.example.com. leaf.pem	FAIL (exit 1, empty stderr)	
+host/exact-match	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_hostname example.com leaf.pem	error 62 at 0 depth lookup: hostname mismatch	error 62 at 0 depth lookup: hostname mismatch
+host/exact-match	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_hostname a.www.example.com leaf.pem	error 62 at 0 depth lookup: hostname mismatch	error 62 at 0 depth lookup: hostname mismatch
+host/exact-match	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_hostname ww.example.com leaf.pem	error 62 at 0 depth lookup: hostname mismatch	error 62 at 0 depth lookup: hostname mismatch
+host/cert-upper-case	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_hostname www.example.com leaf.pem	OK	
+host/cert-upper-case	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_hostname WWW.EXAMPLE.COM leaf.pem	OK	
+host/cert-trailing-dot	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_hostname www.example.com leaf.pem	error 62 at 0 depth lookup: hostname mismatch	error 62 at 0 depth lookup: hostname mismatch
+host/cert-trailing-dot	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_hostname www.example.com. leaf.pem	FAIL (exit 1, empty stderr)	
+host/wildcard-leftmost	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_hostname a.example.com leaf.pem	OK	
+host/wildcard-leftmost	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_hostname A.EXAMPLE.COM leaf.pem	OK	
+host/wildcard-leftmost	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_hostname a.example.com. leaf.pem	FAIL (exit 1, empty stderr)	
+host/wildcard-leftmost	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_hostname a.b.example.com leaf.pem	error 62 at 0 depth lookup: hostname mismatch	error 62 at 0 depth lookup: hostname mismatch
+host/wildcard-leftmost	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_hostname example.com leaf.pem	error 62 at 0 depth lookup: hostname mismatch	error 62 at 0 depth lookup: hostname mismatch
+host/wildcard-leftmost	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_hostname .example.com leaf.pem	OK	
+host/wildcard-leftmost	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_hostname *.example.com leaf.pem	FAIL (exit 1, empty stderr)	
+host/wildcard-partial-prefix	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_hostname foo.example.com leaf.pem	OK	
+host/wildcard-partial-prefix	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_hostname f.example.com leaf.pem	OK	
+host/wildcard-partial-prefix	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_hostname bar.example.com leaf.pem	error 62 at 0 depth lookup: hostname mismatch	error 62 at 0 depth lookup: hostname mismatch
+host/wildcard-partial-suffix	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_hostname foo.example.com leaf.pem	OK	
+host/wildcard-partial-suffix	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_hostname o.example.com leaf.pem	OK	
+host/wildcard-partial-suffix	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_hostname bar.example.com leaf.pem	error 62 at 0 depth lookup: hostname mismatch	error 62 at 0 depth lookup: hostname mismatch
+host/wildcard-partial-infix	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_hostname ab.example.com leaf.pem	error 62 at 0 depth lookup: hostname mismatch	error 62 at 0 depth lookup: hostname mismatch
+host/wildcard-partial-infix	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_hostname axb.example.com leaf.pem	error 62 at 0 depth lookup: hostname mismatch	error 62 at 0 depth lookup: hostname mismatch
+host/wildcard-partial-infix	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_hostname ac.example.com leaf.pem	error 62 at 0 depth lookup: hostname mismatch	error 62 at 0 depth lookup: hostname mismatch
+host/wildcard-not-leftmost	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_hostname a.b.example.com leaf.pem	error 62 at 0 depth lookup: hostname mismatch	error 62 at 0 depth lookup: hostname mismatch
+host/wildcard-two-labels	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_hostname a.b.example.com leaf.pem	error 62 at 0 depth lookup: hostname mismatch	error 62 at 0 depth lookup: hostname mismatch
+host/wildcard-two-labels	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_hostname a.example.com leaf.pem	error 62 at 0 depth lookup: hostname mismatch	error 62 at 0 depth lookup: hostname mismatch
+host/wildcard-lone	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_hostname example leaf.pem	error 62 at 0 depth lookup: hostname mismatch	error 62 at 0 depth lookup: hostname mismatch
+host/wildcard-lone	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_hostname a.example.com leaf.pem	error 62 at 0 depth lookup: hostname mismatch	error 62 at 0 depth lookup: hostname mismatch
+host/wildcard-public-suffix	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_hostname example.com leaf.pem	error 62 at 0 depth lookup: hostname mismatch	error 62 at 0 depth lookup: hostname mismatch
+host/wildcard-over-a-label	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_hostname a.xn--bcher-kva.example leaf.pem	OK	
+host/wildcard-over-a-label	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_hostname a.bücher.example leaf.pem	FAIL (exit 1, empty stderr)	
+host/wildcard-in-a-label	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_hostname xn--bcher-kva.example leaf.pem	error 62 at 0 depth lookup: hostname mismatch	error 62 at 0 depth lookup: hostname mismatch
+host/a-label	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_hostname xn--bcher-kva.example leaf.pem	OK	
+host/a-label	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_hostname XN--BCHER-KVA.EXAMPLE leaf.pem	OK	
+host/a-label	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_hostname bücher.example leaf.pem	FAIL (exit 1, empty stderr)	
+host/ipv4	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_ip 127.0.0.1 leaf.pem	OK	
+host/ipv4	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_ip 127.1 leaf.pem	FAIL (exit 1, empty stderr)	
+host/ipv4	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_ip ::ffff:127.0.0.1 leaf.pem	error 64 at 0 depth lookup: IP address mismatch	error 64 at 0 depth lookup: IP address mismatch
+host/ipv4	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_ip 127.0.0.2 leaf.pem	error 64 at 0 depth lookup: IP address mismatch	error 64 at 0 depth lookup: IP address mismatch
+host/ipv4	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_hostname 127.0.0.1 leaf.pem	error 62 at 0 depth lookup: hostname mismatch	error 62 at 0 depth lookup: hostname mismatch
+host/ipv6	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_ip ::1 leaf.pem	OK	
+host/ipv6	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_ip 0:0:0:0:0:0:0:1 leaf.pem	OK	
+host/ipv6	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_ip 0::1 leaf.pem	OK	
+host/ipv6	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_ip ::0.0.0.1 leaf.pem	OK	
+host/ipv6	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_ip 127.0.0.1 leaf.pem	error 64 at 0 depth lookup: IP address mismatch	error 64 at 0 depth lookup: IP address mismatch
+host/ipv6	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_ip ::ffff:127.0.0.1 leaf.pem	error 64 at 0 depth lookup: IP address mismatch	error 64 at 0 depth lookup: IP address mismatch
+host/ipv6	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_hostname ::1 leaf.pem	FAIL (exit 1, empty stderr)	
+host/ipv4-mapped-ipv6	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_ip ::ffff:127.0.0.1 leaf.pem	OK	
+host/ipv4-mapped-ipv6	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_ip 127.0.0.1 leaf.pem	error 64 at 0 depth lookup: IP address mismatch	error 64 at 0 depth lookup: IP address mismatch
+host/ip-in-dns-san	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_ip 127.0.0.1 leaf.pem	error 64 at 0 depth lookup: IP address mismatch	error 64 at 0 depth lookup: IP address mismatch
+host/ip-in-dns-san	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_hostname 127.0.0.1 leaf.pem	OK	
+host/cn-fallback	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_hostname www.example.com leaf.pem	error 62 at 0 depth lookup: hostname mismatch	error 62 at 0 depth lookup: hostname mismatch
+host/cn-fallback	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_hostname other.example.com leaf.pem	error 62 at 0 depth lookup: hostname mismatch	error 62 at 0 depth lookup: hostname mismatch
+host/cn-fallback-wildcard	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_hostname a.example.com leaf.pem	error 62 at 0 depth lookup: hostname mismatch	error 62 at 0 depth lookup: hostname mismatch
+host/cn-ignored-with-dns-san	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_hostname other.example.com leaf.pem	error 62 at 0 depth lookup: hostname mismatch	error 62 at 0 depth lookup: hostname mismatch
+host/cn-ignored-with-dns-san	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_hostname www.example.com leaf.pem	OK	
+host/cn-with-ip-san-only	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_hostname www.example.com leaf.pem	error 62 at 0 depth lookup: hostname mismatch	error 62 at 0 depth lookup: hostname mismatch
+host/cn-with-ip-san-only	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_ip 127.0.0.1 leaf.pem	OK	
+host/cn-ip	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_ip 127.0.0.1 leaf.pem	error 64 at 0 depth lookup: IP address mismatch	error 64 at 0 depth lookup: IP address mismatch
+host/cn-ip	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_hostname 127.0.0.1 leaf.pem	error 62 at 0 depth lookup: hostname mismatch	error 62 at 0 depth lookup: hostname mismatch
+host/email-san	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_email user@example.com leaf.pem	OK	
+host/email-san	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_email USER@example.com leaf.pem	error 63 at 0 depth lookup: email address mismatch	error 63 at 0 depth lookup: email address mismatch
+host/email-san	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_email user@EXAMPLE.COM leaf.pem	OK	
+host/email-san	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_email other@example.com leaf.pem	error 63 at 0 depth lookup: email address mismatch	error 63 at 0 depth lookup: email address mismatch
+host/email-san	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_email example.com leaf.pem	FAIL (exit 1, empty stderr)	
+host/email-subject-only	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_email user@example.com leaf.pem	error 63 at 0 depth lookup: email address mismatch	error 63 at 0 depth lookup: email address mismatch
+host/email-subject-ignored-with-san	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_email other@example.com leaf.pem	error 63 at 0 depth lookup: email address mismatch	error 63 at 0 depth lookup: email address mismatch
+host/email-subject-ignored-with-san	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_email user@example.com leaf.pem	OK	
+host/uri-san-only	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_hostname www.example.com leaf.pem	error 62 at 0 depth lookup: hostname mismatch	error 62 at 0 depth lookup: hostname mismatch
+host/multiple-dns-sans	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_hostname b.example.com leaf.pem	OK	
+host/multiple-dns-sans	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_hostname c.example.com leaf.pem	error 62 at 0 depth lookup: hostname mismatch	error 62 at 0 depth lookup: hostname mismatch
+host/exact-match	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_hostname nope.example.com -verify_hostname www.example.com leaf.pem	OK	
+host/exact-match	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_hostname www.example.com -verify_hostname nope.example.com leaf.pem	error 62 at 0 depth lookup: hostname mismatch	error 62 at 0 depth lookup: hostname mismatch
+host/ipv4	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -verify_hostname www.example.com -verify_ip 127.0.0.1 leaf.pem	error 62 at 0 depth lookup: hostname mismatch	error 62 at 0 depth lookup: hostname mismatch
+level/ecdsa-sha1-leaf-sig	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 0 leaf.pem	OK	
+level/ecdsa-sha1-leaf-sig	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 1 leaf.pem	error 68 at 0 depth lookup: CA signature digest algorithm too weak	error 68 at 0 depth lookup: CA signature digest algorithm too weak
+level/ecdsa-sha1-leaf-sig	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 2 leaf.pem	error 68 at 0 depth lookup: CA signature digest algorithm too weak	error 68 at 0 depth lookup: CA signature digest algorithm too weak
+level/ecdsa-sha1-leaf-sig	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 3 leaf.pem	error 68 at 0 depth lookup: CA signature digest algorithm too weak	error 68 at 0 depth lookup: CA signature digest algorithm too weak
+level/ecdsa-sha1-leaf-sig	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 4 leaf.pem	error 66 at 0 depth lookup: EE certificate key too weak	error 66 at 0 depth lookup: EE certificate key too weak
+level/ecdsa-sha1-leaf-sig	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 5 leaf.pem	error 66 at 0 depth lookup: EE certificate key too weak	error 66 at 0 depth lookup: EE certificate key too weak
+level/ecdsa-sha224-leaf-sig	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 0 leaf.pem	OK	
+level/ecdsa-sha224-leaf-sig	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 1 leaf.pem	OK	
+level/ecdsa-sha224-leaf-sig	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 2 leaf.pem	OK	
+level/ecdsa-sha224-leaf-sig	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 3 leaf.pem	error 68 at 0 depth lookup: CA signature digest algorithm too weak	error 68 at 0 depth lookup: CA signature digest algorithm too weak
+level/ecdsa-sha224-leaf-sig	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 4 leaf.pem	error 66 at 0 depth lookup: EE certificate key too weak	error 66 at 0 depth lookup: EE certificate key too weak
+level/ecdsa-sha224-leaf-sig	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 5 leaf.pem	error 66 at 0 depth lookup: EE certificate key too weak	error 66 at 0 depth lookup: EE certificate key too weak
+level/ecdsa-sha1-int-sig	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 0 leaf.pem	OK	
+level/ecdsa-sha1-int-sig	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 1 leaf.pem	error 68 at 1 depth lookup: CA signature digest algorithm too weak	error 68 at 1 depth lookup: CA signature digest algorithm too weak
+level/ecdsa-sha1-int-sig	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 2 leaf.pem	error 68 at 1 depth lookup: CA signature digest algorithm too weak	error 68 at 1 depth lookup: CA signature digest algorithm too weak
+level/ecdsa-sha1-int-sig	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 3 leaf.pem	error 68 at 1 depth lookup: CA signature digest algorithm too weak	error 68 at 1 depth lookup: CA signature digest algorithm too weak
+level/ecdsa-sha1-int-sig	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 4 leaf.pem	error 66 at 0 depth lookup: EE certificate key too weak	error 66 at 0 depth lookup: EE certificate key too weak
+level/ecdsa-sha1-int-sig	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 5 leaf.pem	error 66 at 0 depth lookup: EE certificate key too weak	error 66 at 0 depth lookup: EE certificate key too weak
+level/ecdsa-sha1-root-self-sig	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 0 leaf.pem	OK	
+level/ecdsa-sha1-root-self-sig	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 1 leaf.pem	OK	
+level/ecdsa-sha1-root-self-sig	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 2 leaf.pem	OK	
+level/ecdsa-sha1-root-self-sig	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 3 leaf.pem	OK	
+level/ecdsa-sha1-root-self-sig	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 4 leaf.pem	error 66 at 0 depth lookup: EE certificate key too weak	error 66 at 0 depth lookup: EE certificate key too weak
+level/ecdsa-sha1-root-self-sig	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 5 leaf.pem	error 66 at 0 depth lookup: EE certificate key too weak	error 66 at 0 depth lookup: EE certificate key too weak
+level/p224-leaf	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 0 leaf.pem	OK	
+level/p224-leaf	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 1 leaf.pem	OK	
+level/p224-leaf	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 2 leaf.pem	OK	
+level/p224-leaf	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 3 leaf.pem	error 66 at 0 depth lookup: EE certificate key too weak	error 66 at 0 depth lookup: EE certificate key too weak
+level/p224-leaf	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 4 leaf.pem	error 66 at 0 depth lookup: EE certificate key too weak	error 66 at 0 depth lookup: EE certificate key too weak
+level/p224-leaf	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 5 leaf.pem	error 66 at 0 depth lookup: EE certificate key too weak	error 66 at 0 depth lookup: EE certificate key too weak
+level/p224-int	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 0 leaf.pem	OK	
+level/p224-int	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 1 leaf.pem	OK	
+level/p224-int	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 2 leaf.pem	OK	
+level/p224-int	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 3 leaf.pem	error 67 at 1 depth lookup: CA certificate key too weak	error 67 at 1 depth lookup: CA certificate key too weak
+level/p224-int	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 4 leaf.pem	error 66 at 0 depth lookup: EE certificate key too weak	error 66 at 0 depth lookup: EE certificate key too weak
+level/p224-int	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 5 leaf.pem	error 66 at 0 depth lookup: EE certificate key too weak	error 66 at 0 depth lookup: EE certificate key too weak
+level/p224-root	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 0 leaf.pem	OK	
+level/p224-root	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 1 leaf.pem	OK	
+level/p224-root	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 2 leaf.pem	OK	
+level/p224-root	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 3 leaf.pem	error 67 at 2 depth lookup: CA certificate key too weak	error 67 at 2 depth lookup: CA certificate key too weak
+level/p224-root	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 4 leaf.pem	error 66 at 0 depth lookup: EE certificate key too weak	error 66 at 0 depth lookup: EE certificate key too weak
+level/p224-root	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 5 leaf.pem	error 66 at 0 depth lookup: EE certificate key too weak	error 66 at 0 depth lookup: EE certificate key too weak
+level/p192-leaf	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 0 leaf.pem	OK	
+level/p192-leaf	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 1 leaf.pem	OK	
+level/p192-leaf	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 2 leaf.pem	error 66 at 0 depth lookup: EE certificate key too weak	error 66 at 0 depth lookup: EE certificate key too weak
+level/p192-leaf	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 3 leaf.pem	error 66 at 0 depth lookup: EE certificate key too weak	error 66 at 0 depth lookup: EE certificate key too weak
+level/p192-leaf	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 4 leaf.pem	error 66 at 0 depth lookup: EE certificate key too weak	error 66 at 0 depth lookup: EE certificate key too weak
+level/p192-leaf	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 5 leaf.pem	error 66 at 0 depth lookup: EE certificate key too weak	error 66 at 0 depth lookup: EE certificate key too weak
+level/p192-int	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 0 leaf.pem	OK	
+level/p192-int	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 1 leaf.pem	OK	
+level/p192-int	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 2 leaf.pem	error 67 at 1 depth lookup: CA certificate key too weak	error 67 at 1 depth lookup: CA certificate key too weak
+level/p192-int	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 3 leaf.pem	error 67 at 1 depth lookup: CA certificate key too weak	error 67 at 1 depth lookup: CA certificate key too weak
+level/p192-int	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 4 leaf.pem	error 66 at 0 depth lookup: EE certificate key too weak	error 66 at 0 depth lookup: EE certificate key too weak
+level/p192-int	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 5 leaf.pem	error 66 at 0 depth lookup: EE certificate key too weak	error 66 at 0 depth lookup: EE certificate key too weak
+level/secp112r1-leaf	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 0 leaf.pem	OK	
+level/secp112r1-leaf	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 1 leaf.pem	error 66 at 0 depth lookup: EE certificate key too weak	error 66 at 0 depth lookup: EE certificate key too weak
+level/secp112r1-leaf	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 2 leaf.pem	error 66 at 0 depth lookup: EE certificate key too weak	error 66 at 0 depth lookup: EE certificate key too weak
+level/secp112r1-leaf	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 3 leaf.pem	error 66 at 0 depth lookup: EE certificate key too weak	error 66 at 0 depth lookup: EE certificate key too weak
+level/secp112r1-leaf	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 4 leaf.pem	error 66 at 0 depth lookup: EE certificate key too weak	error 66 at 0 depth lookup: EE certificate key too weak
+level/secp112r1-leaf	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 5 leaf.pem	error 66 at 0 depth lookup: EE certificate key too weak	error 66 at 0 depth lookup: EE certificate key too weak
+level/ml-dsa-44	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 0 leaf.pem	OK	
+level/ml-dsa-44	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 1 leaf.pem	OK	
+level/ml-dsa-44	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 2 leaf.pem	OK	
+level/ml-dsa-44	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 3 leaf.pem	OK	
+level/ml-dsa-44	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 4 leaf.pem	error 66 at 0 depth lookup: EE certificate key too weak	error 66 at 0 depth lookup: EE certificate key too weak
+level/ml-dsa-44	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 5 leaf.pem	error 66 at 0 depth lookup: EE certificate key too weak	error 66 at 0 depth lookup: EE certificate key too weak
+level/ml-dsa-65	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 0 leaf.pem	OK	
+level/ml-dsa-65	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 1 leaf.pem	OK	
+level/ml-dsa-65	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 2 leaf.pem	OK	
+level/ml-dsa-65	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 3 leaf.pem	OK	
+level/ml-dsa-65	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 4 leaf.pem	OK	
+level/ml-dsa-65	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 5 leaf.pem	error 66 at 0 depth lookup: EE certificate key too weak	error 66 at 0 depth lookup: EE certificate key too weak
+level/ml-dsa-87	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 0 leaf.pem	OK	
+level/ml-dsa-87	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 1 leaf.pem	OK	
+level/ml-dsa-87	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 2 leaf.pem	OK	
+level/ml-dsa-87	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 3 leaf.pem	OK	
+level/ml-dsa-87	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 4 leaf.pem	OK	
+level/ml-dsa-87	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 5 leaf.pem	OK	
+level/slh-dsa-sha2-128f	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 0 leaf.pem	OK	
+level/slh-dsa-sha2-128f	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 1 leaf.pem	OK	
+level/slh-dsa-sha2-128f	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 2 leaf.pem	OK	
+level/slh-dsa-sha2-128f	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 3 leaf.pem	OK	
+level/slh-dsa-sha2-128f	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 4 leaf.pem	error 66 at 0 depth lookup: EE certificate key too weak	error 66 at 0 depth lookup: EE certificate key too weak
+level/slh-dsa-sha2-128f	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 5 leaf.pem	error 66 at 0 depth lookup: EE certificate key too weak	error 66 at 0 depth lookup: EE certificate key too weak
+level/ed25519	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 0 leaf.pem	OK	
+level/ed25519	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 1 leaf.pem	OK	
+level/ed25519	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 2 leaf.pem	OK	
+level/ed25519	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 3 leaf.pem	OK	
+level/ed25519	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 4 leaf.pem	error 66 at 0 depth lookup: EE certificate key too weak	error 66 at 0 depth lookup: EE certificate key too weak
+level/ed25519	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 5 leaf.pem	error 66 at 0 depth lookup: EE certificate key too weak	error 66 at 0 depth lookup: EE certificate key too weak
+level/ed448	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 0 leaf.pem	OK	
+level/ed448	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 1 leaf.pem	OK	
+level/ed448	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 2 leaf.pem	OK	
+level/ed448	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 3 leaf.pem	OK	
+level/ed448	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 4 leaf.pem	OK	
+level/ed448	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 5 leaf.pem	error 66 at 0 depth lookup: EE certificate key too weak	error 66 at 0 depth lookup: EE certificate key too weak
+level/ecdsa-p256	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 0 leaf.pem	OK	
+level/ecdsa-p256	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 1 leaf.pem	OK	
+level/ecdsa-p256	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 2 leaf.pem	OK	
+level/ecdsa-p256	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 3 leaf.pem	OK	
+level/ecdsa-p256	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 4 leaf.pem	error 66 at 0 depth lookup: EE certificate key too weak	error 66 at 0 depth lookup: EE certificate key too weak
+level/ecdsa-p256	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 5 leaf.pem	error 66 at 0 depth lookup: EE certificate key too weak	error 66 at 0 depth lookup: EE certificate key too weak
+level/ecdsa-p384	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 0 leaf.pem	OK	
+level/ecdsa-p384	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 1 leaf.pem	OK	
+level/ecdsa-p384	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 2 leaf.pem	OK	
+level/ecdsa-p384	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 3 leaf.pem	OK	
+level/ecdsa-p384	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 4 leaf.pem	OK	
+level/ecdsa-p384	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 5 leaf.pem	error 66 at 0 depth lookup: EE certificate key too weak	error 66 at 0 depth lookup: EE certificate key too weak
+level/ecdsa-p521	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 0 leaf.pem	OK	
+level/ecdsa-p521	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 1 leaf.pem	OK	
+level/ecdsa-p521	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 2 leaf.pem	OK	
+level/ecdsa-p521	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 3 leaf.pem	OK	
+level/ecdsa-p521	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 4 leaf.pem	OK	
+level/ecdsa-p521	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 5 leaf.pem	OK	
+level/rsa-2048	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 0 leaf.pem	OK	
+level/rsa-2048	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 1 leaf.pem	OK	
+level/rsa-2048	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 2 leaf.pem	OK	
+level/rsa-2048	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 3 leaf.pem	error 66 at 0 depth lookup: EE certificate key too weak	error 66 at 0 depth lookup: EE certificate key too weak
+level/rsa-2048	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 4 leaf.pem	error 66 at 0 depth lookup: EE certificate key too weak	error 66 at 0 depth lookup: EE certificate key too weak
+level/rsa-2048	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -auth_level 5 leaf.pem	error 66 at 0 depth lookup: EE certificate key too weak	error 66 at 0 depth lookup: EE certificate key too weak
+errors/signature-algorithm-not-issuer-key	-CAfile trusted.pem -no-CApath -no-CAstore -attime 1780272000 leaf.pem	error 20 at 0 depth lookup: unable to get local issuer certificate	error 20 at 0 depth lookup: unable to get local issuer certificate
+errors/issuer-key-unknown-algorithm	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 20 at 0 depth lookup: unable to get local issuer certificate	error 20 at 0 depth lookup: unable to get local issuer certificate
+errors/issuer-key-unknown-algorithm-trusted	-CAfile trusted.pem -no-CApath -no-CAstore -attime 1780272000 -partial_chain leaf.pem	error 20 at 0 depth lookup: unable to get local issuer certificate	error 20 at 0 depth lookup: unable to get local issuer certificate
+errors/issuer-key-off-curve	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 20 at 0 depth lookup: unable to get local issuer certificate	error 20 at 0 depth lookup: unable to get local issuer certificate
+errors/issuer-key-off-curve-trusted	-CAfile trusted.pem -no-CApath -no-CAstore -attime 1780272000 -partial_chain leaf.pem	error 20 at 0 depth lookup: unable to get local issuer certificate	error 20 at 0 depth lookup: unable to get local issuer certificate
+errors/outer-signature-algorithm-differs	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 7 at 0 depth lookup: certificate signature failure	error 7 at 0 depth lookup: certificate signature failure
+errors/outer-signature-algorithm-differs	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -x509_strict leaf.pem	error 78 at 0 depth lookup: cert info signature and signature algorithm mismatch	error 78 at 0 depth lookup: cert info signature and signature algorithm mismatch | error 7 at 0 depth lookup: certificate signature failure
+errors/bad-signature	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 7 at 0 depth lookup: certificate signature failure	error 7 at 0 depth lookup: certificate signature failure
+errors/duplicate-subject-alt-name	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 20 at 0 depth lookup: unable to get local issuer certificate	error 20 at 0 depth lookup: unable to get local issuer certificate
+errors/duplicate-subject-alt-name	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -x509_strict leaf.pem	error 20 at 0 depth lookup: unable to get local issuer certificate	error 20 at 0 depth lookup: unable to get local issuer certificate
+errors/duplicate-unknown-extension	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	error 104 at 0 depth lookup: Certificate includes more than one instance of a particular extension	error 104 at 0 depth lookup: Certificate includes more than one instance of a particular extension
+errors/duplicate-unknown-extension	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -x509_strict leaf.pem	error 104 at 0 depth lookup: Certificate includes more than one instance of a particular extension	error 104 at 0 depth lookup: Certificate includes more than one instance of a particular extension
+errors/root-bad-self-signature	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+errors/root-bad-self-signature	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -check_ss_sig leaf.pem	error 7 at 2 depth lookup: certificate signature failure	error 7 at 2 depth lookup: certificate signature failure
+errors/no-crl	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -crl_check leaf.pem	error 3 at 0 depth lookup: unable to get certificate CRL	error 3 at 0 depth lookup: unable to get certificate CRL
+errors/no-crl	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -crl_check_all leaf.pem	error 3 at 0 depth lookup: unable to get certificate CRL	error 3 at 0 depth lookup: unable to get certificate CRL
+errors/strict-ca-no-skid	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+errors/strict-ca-no-skid	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -x509_strict leaf.pem	error 85 at 0 depth lookup: Missing Authority Key Identifier	error 85 at 0 depth lookup: Missing Authority Key Identifier | error 86 at 1 depth lookup: Missing Subject Key Identifier
+errors/strict-leaf-no-akid	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+errors/strict-leaf-no-akid	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -x509_strict leaf.pem	error 85 at 0 depth lookup: Missing Authority Key Identifier	error 85 at 0 depth lookup: Missing Authority Key Identifier
+chain/rsa-pss-padding	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+chain/rsa-pss-padding	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose sslserver leaf.pem	OK	
+chain/rsa-pss-key	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+chain/rsa-pss-key	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose sslserver leaf.pem	OK	
+pqku/mldsa-sign	-CAfile trusted.pem -no-CApath -no-CAstore -attime 1780272000 leaf.pem	OK	
+pqku/mldsa-encipher	-CAfile trusted.pem -no-CApath -no-CAstore -attime 1780272000 leaf.pem	OK	
+pqku/mldsa-sign-agree	-CAfile trusted.pem -no-CApath -no-CAstore -attime 1780272000 leaf.pem	OK	
+pqku/slhdsa-encipher	-CAfile trusted.pem -no-CApath -no-CAstore -attime 1780272000 leaf.pem	OK	
+pqku/mlkem-encipher	-CAfile trusted.pem -no-CApath -no-CAstore -attime 1780272000 leaf.pem	OK	
+pqku/mlkem-sign	-CAfile trusted.pem -no-CApath -no-CAstore -attime 1780272000 leaf.pem	OK	
+pqku/mlkem-encipher-sign	-CAfile trusted.pem -no-CApath -no-CAstore -attime 1780272000 leaf.pem	OK	
+pqku/ca-encipher	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	

@@ -10,8 +10,8 @@
 //! authorityKeyIdentifier against the issuer's, and verifies the signature
 //! with the issuer's key. A certificate whose signature verifies is changed
 //! in its last signature byte and its last TBSCertificate byte, and neither
-//! change verifies. RSA certificates read and write back, and refuse to
-//! verify with `UnsupportedKey` until oxi-ssl reads RSA keys.
+//! change verifies. RSA certificates, PKCS#1 v1.5 and RSASSA-PSS, verify
+//! like the others.
 
 #![forbid(unsafe_code)]
 
@@ -81,7 +81,6 @@ fn self_signed() -> Vec<(String, &'static str)> {
 struct Counts {
     files: usize,
     verified: usize,
-    unsupported_rsa: usize,
     extensions: usize,
 }
 
@@ -250,20 +249,6 @@ fn check_issued(cert: &Certificate, issuer: &Certificate, path: &Path, counts: &
             "{}",
             path.display()
         );
-    }
-    let rsa = cert
-        .signature_algorithm()
-        .algorithm()
-        .is_some_and(|algorithm| algorithm.key().is_none());
-    if rsa {
-        assert_eq!(
-            cert.verify_issued_by(issuer),
-            Err(Error::UnsupportedKey),
-            "{}",
-            path.display()
-        );
-        counts.unsupported_rsa += 1;
-        return;
     }
     cert.verify_issued_by(issuer)
         .unwrap_or_else(|err| panic!("{}: {err}", path.display()));
@@ -515,14 +500,10 @@ fn every_fixture_reads_writes_back_and_verifies() {
     let mut first: Option<Counts> = None;
     for version in VERSIONS {
         let counts = check_version(version);
-        assert_eq!(
-            (counts.files, counts.verified, counts.unsupported_rsa),
-            (126, 120, 6),
-            "{version}"
-        );
+        assert_eq!((counts.files, counts.verified), (126, 126), "{version}");
         eprintln!(
-            "x509 fixtures {version}: {} files read and written back, {} signatures verified, {} RSA refused as unsupported, {} extensions re-encoded",
-            counts.files, counts.verified, counts.unsupported_rsa, counts.extensions
+            "x509 fixtures {version}: {} files read and written back, {} signatures verified, {} extensions re-encoded",
+            counts.files, counts.verified, counts.extensions
         );
         if let Some(first) = &first {
             assert_eq!(first, &counts);
