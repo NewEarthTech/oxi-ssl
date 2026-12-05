@@ -21,6 +21,7 @@ use super::pass::{self, Passphrase};
 use crate::Io;
 use crate::commands::strerror;
 use crate::opts::{self, FileFormat};
+use crate::stream::MIN_READ;
 
 const PRIVATE_KEY_LABEL: &str = "PRIVATE KEY";
 const ENCRYPTED_PRIVATE_KEY_LABEL: &str = "ENCRYPTED PRIVATE KEY";
@@ -198,11 +199,6 @@ impl KeySource<'_> {
         Reported
     }
 }
-
-/// The fewest bytes one read asks for: the size of std's stdin buffer,
-/// which a read at least that large bypasses, so a key read from stdin
-/// goes straight into the wiped buffer and never through std's.
-const MIN_READ: usize = 8 * 1024;
 
 /// Everything `reader` holds, in a buffer wiped on drop. `hint` is the
 /// expected length, so a file whose size is known is read without growing.

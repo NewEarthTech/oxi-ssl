@@ -22,16 +22,16 @@ use oxi_ssl::hash::{
     Algorithm, Digest, Hasher, Hmac, Sha1, Sha3_224, Sha3_256, Sha3_384, Sha3_512, Sha224, Sha256,
     Sha384, Sha512, Sha512_224, Sha512_256, Shake128, Shake256, Xof, XofReader,
 };
-use zeroize::{Zeroize, Zeroizing};
+use zeroize::Zeroizing;
 
 mod sign;
 
 use super::random::{self, RandomState};
 use super::{hex_pair, strerror, usage_error};
-use crate::Io;
 use crate::keys::file::{Access, Output, create_output};
 use crate::keys::pass::{self, PASSWORD_FAILURE};
 use crate::opts::{self, Entry, FileFormat, ParseError, Spec, Token, Value};
+use crate::{Io, Stdin};
 
 const SPEC: Spec = Spec {
     command: "dgst",
@@ -484,22 +484,15 @@ fn key_file(path: &[u8]) -> Result<Zeroizing<Vec<u8>>, Vec<u8>> {
 
 /// `-hmac-stdin` and `-macopt keystdin`: one line of stdin is the key. The
 /// line ends after a newline or [`KEY_LINE_MAX`] bytes, a NUL ends the key,
-/// and the newline is dropped. The rest of stdin stays for the data.
-fn read_key_line(stdin: &mut dyn Read) -> Result<Zeroizing<Vec<u8>>, &'static str> {
-    let mut line = Zeroizing::new(Vec::with_capacity(KEY_LINE_MAX));
-    let mut byte = [0u8; 1];
-    while line.len() < KEY_LINE_MAX {
-        match stdin.read(&mut byte) {
-            Ok(0) | Err(_) => break,
-            Ok(_) => {
-                line.push(byte[0]);
-                if byte[0] == b'\n' {
-                    break;
-                }
-            }
-        }
-    }
-    byte.zeroize();
+/// and the newline is dropped. The rest of stdin stays for the data. The
+/// line is read in reads of at least 8 KiB, so the key never passes
+/// through std's stdin buffer, which is never wiped ([`Stdin::read_line`]).
+fn read_key_line(stdin: &mut Stdin<'_>) -> Result<Zeroizing<Vec<u8>>, &'static str> {
+    let mut line = stdin
+        .read_line(KEY_LINE_MAX)
+        .ok()
+        .flatten()
+        .unwrap_or_default();
     if let Some(nul) = line.iter().position(|&b| b == 0) {
         line.truncate(nul);
     }
@@ -774,37 +767,43 @@ mod tests {
     use oxi_ssl::hash::{Algorithm, Hasher};
 
     use super::{LIST, coreutils_name, decode_hex, read_key_line};
+    use crate::Stdin;
     use crate::commands::testing::{run, run_bytes};
+
+    /// The key line `stdin` gives, and the rest of stdin.
+    fn key_line(stdin: &[u8]) -> (Result<Vec<u8>, &'static str>, Vec<u8>) {
+        let mut input = stdin;
+        let mut stdin = Stdin::new(&mut input);
+        let key = read_key_line(&mut stdin).map(|key| key.to_vec());
+        let mut rest = Vec::new();
+        let _ = std::io::Read::read_to_end(&mut stdin, &mut rest);
+        (key, rest)
+    }
 
     #[test]
     fn key_line_ends_after_its_newline_and_leaves_the_rest() {
-        let mut stdin: &[u8] = b"key\r\nabc";
-        let key = read_key_line(&mut stdin).map(|key| key.to_vec());
-        assert_eq!((key, stdin), (Ok(b"key\r".to_vec()), &b"abc"[..]));
-    }
-
-    #[test]
-    fn key_line_is_at_most_2046_bytes() {
-        let long = [b'k'; 3000];
-        let mut stdin = &long[..];
-        let key = read_key_line(&mut stdin).map(|key| key.len());
-        assert_eq!((key, stdin.len()), (Ok(2046), 954));
-    }
-
-    #[test]
-    fn key_line_stops_at_a_nul() {
-        let mut stdin: &[u8] = b"k\0ey\n";
         assert_eq!(
-            read_key_line(&mut stdin).map(|key| key.to_vec()),
-            Ok(b"k".to_vec())
+            key_line(b"key\r\nabc"),
+            (Ok(b"key\r".to_vec()), b"abc".to_vec())
         );
     }
 
     #[test]
+    fn key_line_is_at_most_2046_bytes() {
+        let (key, rest) = key_line(&[b'k'; 3000]);
+        assert_eq!((key.map(|key| key.len()), rest.len()), (Ok(2046), 954));
+    }
+
+    #[test]
+    fn key_line_stops_at_a_nul() {
+        assert_eq!(key_line(b"k\0ey\n").0, Ok(b"k".to_vec()));
+    }
+
+    #[test]
     fn key_line_errors_follow_the_oracle() {
-        let empty = read_key_line(&mut &b""[..]).err();
-        let nul_first = read_key_line(&mut &b"\0key\n"[..]).err();
-        let blank = read_key_line(&mut &b"\n"[..]).err();
+        let empty = key_line(b"").0.err();
+        let nul_first = key_line(b"\0key\n").0.err();
+        let blank = key_line(b"\n").0.err();
         assert_eq!(
             [empty, nul_first, blank],
             [
