@@ -550,12 +550,14 @@ mod tests {
     use oxi_ssl_pkey::ed25519::SigningKey;
 
     use super::work::Budget;
-    use super::{NoRevocation, TrustStore, VerifyErrorKind, VerifyOptions, builder, run};
+    use super::{NoRevocation, Purpose, TrustStore, VerifyErrorKind, VerifyOptions, builder, run};
     use crate::name::attribute;
     use crate::{
-        Algorithm, AttributeValue, BasicConstraints, Certificate, CertificateBuilder, Extension,
-        Name, Validity,
+        Algorithm, AttributeValue, BasicConstraints, Certificate, CertificateBuilder,
+        CertificatePolicies, ExtendedKeyUsage, Extension, Name, PolicyConstraints,
+        PolicyInformation, Validity,
     };
+    use oxi_ssl_asn1::ObjectIdentifier;
 
     fn issue(issuer: &str, signer: &PrivateKey, subject: &str, key: &PrivateKey) -> Certificate {
         let name = |text: &str| {
@@ -584,6 +586,109 @@ mod tests {
         .expect("sign")
     }
 
+    /// RFC 5280 section 6.1.5 (b): the target's own requireExplicitPolicy
+    /// of 0 asks for a valid policy at the end of the path.
+    #[test]
+    fn a_target_requiring_an_explicit_policy_needs_one() {
+        let keys: [PrivateKey; 2] =
+            [1, 2].map(|seed| PrivateKey::from(SigningKey::from_seed(&[seed; 32])));
+        let mut store = TrustStore::new();
+        store.add(issue("root", &keys[0], "root", &keys[0]));
+        let options = VerifyOptions::new(DateTime::new(2027, 1, 1, 0, 0, 0).expect("date"));
+        let name = |text: &str| {
+            Name::from_attributes([(attribute::COMMON_NAME, AttributeValue::Utf8(text.into()))])
+        };
+        let validity = Validity::new(
+            DateTime::new(2026, 1, 1, 0, 0, 0).expect("date"),
+            DateTime::new(2036, 1, 1, 0, 0, 0).expect("date"),
+        );
+        let require = PolicyConstraints {
+            require_explicit_policy: Some(0),
+            inhibit_policy_mapping: None,
+        };
+        let leaf = |policies: &[ObjectIdentifier]| {
+            let mut builder = CertificateBuilder::new(
+                2.into(),
+                name("root"),
+                validity,
+                name("leaf"),
+                &keys[1].public_key(),
+            )
+            .extension(Extension::from_value(true, &require));
+            if !policies.is_empty() {
+                let list = policies
+                    .iter()
+                    .map(|policy| PolicyInformation {
+                        policy: policy.clone(),
+                        qualifiers: vec![],
+                    })
+                    .collect();
+                builder =
+                    builder.extension(Extension::from_value(false, &CertificatePolicies(list)));
+            }
+            let algorithm = Algorithm::for_key(keys[0].algorithm(), None).expect("alg");
+            builder
+                .sign_deterministic(&keys[0], algorithm)
+                .expect("sign")
+        };
+        let none = super::verify(&leaf(&[]), &[], &store, &options).expect_err("no policy");
+        assert_eq!(
+            (none.kind(), none.depth()),
+            (VerifyErrorKind::NoExplicitPolicy, 0)
+        );
+        let gold = ObjectIdentifier::from_dotted("1.2.3.1");
+        let path = super::verify(&leaf(core::slice::from_ref(&gold)), &[], &store, &options)
+            .expect("gold");
+        assert_eq!(path.policies(), [gold]);
+    }
+
+    /// The server-gated-cryptography usages stand in for serverAuth under
+    /// `sslserver` and `nssslserver` only.
+    #[test]
+    fn sgc_usages_serve_only_server_purposes() {
+        let keys: [PrivateKey; 2] =
+            [1, 2].map(|seed| PrivateKey::from(SigningKey::from_seed(&[seed; 32])));
+        let mut store = TrustStore::new();
+        store.add(issue("root", &keys[0], "root", &keys[0]));
+        let name = |text: &str| {
+            Name::from_attributes([(attribute::COMMON_NAME, AttributeValue::Utf8(text.into()))])
+        };
+        let validity = Validity::new(
+            DateTime::new(2026, 1, 1, 0, 0, 0).expect("date"),
+            DateTime::new(2036, 1, 1, 0, 0, 0).expect("date"),
+        );
+        let sgc = ExtendedKeyUsage(vec![ObjectIdentifier::from_dotted(
+            "1.3.6.1.4.1.311.10.3.3",
+        )]);
+        let algorithm = Algorithm::for_key(keys[0].algorithm(), None).expect("alg");
+        let leaf = CertificateBuilder::new(
+            2.into(),
+            name("root"),
+            validity,
+            name("leaf"),
+            &keys[1].public_key(),
+        )
+        .extension(Extension::from_value(false, &sgc))
+        .sign_deterministic(&keys[0], algorithm)
+        .expect("sign");
+        let mut options = VerifyOptions::new(DateTime::new(2027, 1, 1, 0, 0, 0).expect("date"));
+        for (purpose, allowed) in [
+            (Purpose::SslServer, true),
+            (Purpose::NsSslServer, true),
+            (Purpose::SslClient, false),
+            (Purpose::SmimeSign, false),
+        ] {
+            options.purpose = Some(purpose);
+            let result = super::verify(&leaf, &[], &store, &options).map(|_| ());
+            let expected = if allowed {
+                Ok(())
+            } else {
+                Err(VerifyErrorKind::InvalidPurpose)
+            };
+            assert_eq!(result.map_err(|err| err.kind()), expected, "{purpose:?}");
+        }
+    }
+
     #[test]
     fn a_verification_stops_when_its_budget_runs_out() {
         let keys: [PrivateKey; 3] =
@@ -603,5 +708,9 @@ mod tests {
         let error = verify_within(Budget::with_limit(200_000)).expect_err("two signatures");
         assert_eq!(error.kind(), VerifyErrorKind::WorkLimitExceeded);
         assert_eq!(error.code(), 1);
+        // Out of budget before any path is complete: no other failure to
+        // report.
+        let error = verify_within(Budget::with_limit(10)).expect_err("one lookup");
+        assert_eq!(error.kind(), VerifyErrorKind::WorkLimitExceeded);
     }
 }

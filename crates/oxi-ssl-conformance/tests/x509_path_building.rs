@@ -141,6 +141,24 @@ fn issuers_whose_key_verifies_are_tried_first() {
     );
 }
 
+/// A certificate that looks self-signed ends a path (openssl-verification-
+/// options(1): chain construction stops there) even when the trusted root
+/// of its name really signed it; both oracles give 7 at 0 on this shape.
+#[test]
+fn an_untrusted_apparently_self_signed_certificate_ends_the_path() {
+    let root_name = name("root");
+    let (store_key, pool_key) = (key(1), key(2));
+    let store_root = issue(1, &root_name, &store_key, &root_name, &store_key, true);
+    let look_alike = issue(2, &root_name, &store_key, &root_name, &pool_key, true);
+    let leaf = issue(3, &root_name, &pool_key, &name("leaf"), &key(4), false);
+    let error = verify(&leaf, &[look_alike], &store(&[&store_root]), &options())
+        .expect_err("the look-alike ends the path");
+    assert_eq!(
+        (error.kind(), error.depth()),
+        (VerifyErrorKind::CertSignatureFailure, 0)
+    );
+}
+
 #[test]
 fn a_tangle_with_the_honest_link_last_verifies() {
     const CAS: u8 = 6;
