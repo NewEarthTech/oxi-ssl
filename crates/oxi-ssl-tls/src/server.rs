@@ -36,9 +36,8 @@ use crate::extension::{
 };
 use crate::group;
 use crate::message::{
-    CertificateMessage, CertificateVerify, ClientHello, HELLO_RETRY_RANDOM, LEGACY_HELLO_VERSION,
-    encode, encode_certificate, encode_certificate_verify, encode_finished, encode_server_hello,
-    kind,
+    CertificateMessage, CertificateVerify, ClientHello, HELLO_RETRY_RANDOM, encode,
+    encode_certificate, encode_certificate_verify, encode_finished, encode_server_hello, kind,
 };
 use crate::signature::{Signer, certificate_verify_content};
 use crate::{
@@ -127,7 +126,9 @@ impl WaitClientHello {
         let versions = extensions
             .get(SUPPORTED_VERSIONS)
             .ok_or(Error::NoCommonVersion)?;
-        if !offers_tls13(versions)? || hello.legacy_version != LEGACY_HELLO_VERSION {
+        // With supported_versions present, legacy_version plays no part in
+        // choosing the version (§4.3.1).
+        if !offers_tls13(versions)? {
             return Err(Error::NoCommonVersion);
         }
         if hello.compression_methods != [0] {

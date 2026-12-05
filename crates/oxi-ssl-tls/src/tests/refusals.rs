@@ -95,7 +95,7 @@ pub(crate) fn rewrite_client_hello_parts(
     let message = &records[0].1;
     let hello = ClientHello::decode(&message[4..]).expect("a ClientHello");
     let mut parts = ClientHelloParts {
-        legacy_version: hello.legacy_version,
+        legacy_version: u16::from_be_bytes([message[4], message[5]]),
         random: hello.random,
         session_id: hello.session_id.to_vec(),
         suites: hello.cipher_suites.iter().collect(),
@@ -154,7 +154,7 @@ pub(crate) fn rewrite_server_hello(
     let block =
         &message[message.len() - hello.extensions.as_ref().map_or(0, |_| block_len(message))..];
     let mut parts = ServerHelloParts {
-        legacy_version: hello.legacy_version,
+        legacy_version: u16::from_be_bytes([message[4], message[5]]),
         random: hello.random,
         session_id: hello.session_id_echo.to_vec(),
         suite: hello.cipher_suite,

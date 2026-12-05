@@ -29,8 +29,8 @@ pub enum Error {
     /// A message lacks an extension the handshake needs (§9.2), such as a
     /// ClientHello without `signature_algorithms`.
     MissingExtension,
-    /// The peer does not offer TLS 1.3, the only version here (§4.3.1), or
-    /// a hello's `legacy_version` is not 0x0303 (§4.2.2, §4.2.3).
+    /// The peer does not offer TLS 1.3, the only version here (§4.3.1): a
+    /// hello without `supported_versions`, or one whose list lacks TLS 1.3.
     NoCommonVersion,
     /// A legacy field holds a value TLS 1.3 forbids:
     /// `legacy_compression_methods` other than the single null method, a

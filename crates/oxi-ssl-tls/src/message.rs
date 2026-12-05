@@ -52,9 +52,11 @@ pub(crate) fn encode(msg_type: u8, body: impl FnOnce(&mut Writer)) -> Result<Vec
 }
 
 /// A ClientHello (§4.2.2).
+///
+/// `legacy_version` is read and dropped: TLS 1.3 negotiates the version in
+/// `supported_versions` alone (§4.3.1).
 #[derive(Clone, Debug)]
 pub(crate) struct ClientHello<'a> {
-    pub(crate) legacy_version: u16,
     pub(crate) random: [u8; 32],
     pub(crate) session_id: &'a [u8],
     pub(crate) cipher_suites: U16List<'a>,
@@ -67,7 +69,7 @@ pub(crate) struct ClientHello<'a> {
 impl<'a> ClientHello<'a> {
     pub(crate) fn decode(body: &'a [u8]) -> Result<Self, Error> {
         let mut reader = Reader::new(body);
-        let legacy_version = reader.u16()?;
+        reader.u16()?;
         let random = *reader.array::<32>()?;
         let session_id = reader.vec8(0, 32)?;
         let cipher_suites = reader.u16_list(2, 0xfffe)?;
@@ -80,7 +82,6 @@ impl<'a> ClientHello<'a> {
         };
         reader.finish()?;
         Ok(Self {
-            legacy_version,
             random,
             session_id,
             cipher_suites,
@@ -91,9 +92,10 @@ impl<'a> ClientHello<'a> {
 }
 
 /// A ServerHello or a HelloRetryRequest (§4.2.3, §4.2.4).
+///
+/// `legacy_version` is read and dropped, as for [`ClientHello`].
 #[derive(Clone, Debug)]
 pub(crate) struct ServerHello<'a> {
-    pub(crate) legacy_version: u16,
     pub(crate) random: [u8; 32],
     pub(crate) session_id_echo: &'a [u8],
     pub(crate) cipher_suite: u16,
@@ -105,7 +107,7 @@ pub(crate) struct ServerHello<'a> {
 impl<'a> ServerHello<'a> {
     pub(crate) fn decode(body: &'a [u8]) -> Result<Self, Error> {
         let mut reader = Reader::new(body);
-        let legacy_version = reader.u16()?;
+        reader.u16()?;
         let random = *reader.array::<32>()?;
         let session_id_echo = reader.vec8(0, 32)?;
         let cipher_suite = reader.u16()?;
@@ -123,7 +125,6 @@ impl<'a> ServerHello<'a> {
         };
         reader.finish()?;
         Ok(Self {
-            legacy_version,
             random,
             session_id_echo,
             cipher_suite,
@@ -316,7 +317,7 @@ mod tests {
         })
         .expect("encodes");
         let hello = ServerHello::decode(&message[4..]).expect("decodes");
-        assert_eq!(hello.legacy_version, 0x0303);
+        assert_eq!(message[4..6], [3, 3], "legacy_version");
         assert_eq!(hello.session_id_echo, [1, 2]);
         assert_eq!(hello.cipher_suite, 0x1301);
         assert!(!hello.is_hello_retry_request());

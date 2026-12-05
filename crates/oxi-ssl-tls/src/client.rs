@@ -232,11 +232,10 @@ impl WaitServerHello {
             }
             return Err(Error::NoCommonVersion);
         };
+        // The version is the one supported_versions selects, whatever
+        // legacy_version says (§4.3.1).
         if selected_version(version)? != TLS13 {
             return Err(Error::IllegalParameter);
-        }
-        if hello.legacy_version != LEGACY_HELLO_VERSION {
-            return Err(Error::NoCommonVersion);
         }
         if hello.compression_method != 0 || hello.session_id_echo != self.offer.session_id {
             return Err(Error::InvalidLegacyField);
