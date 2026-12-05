@@ -181,8 +181,9 @@ impl Replay {
         self.note(format!("key {} {data}", writer.name()), keys.key());
         self.note(format!("iv {} {data}", writer.name()), keys.iv());
         let direction = self.direction(writer);
-        direction.reader.set_opener(Opener::new(&keys));
-        direction.sealer = Some(Sealer::new(&keys));
+        let opener_keys = secret.traffic_keys().expect("traffic keys derive");
+        direction.reader.set_opener(Opener::new(opener_keys));
+        direction.sealer = Some(Sealer::new(keys));
     }
 
     /// One "send ... record" step.

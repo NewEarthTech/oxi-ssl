@@ -141,8 +141,9 @@ impl Default for EncodeOptions {
     }
 }
 
-/// How ML-KEM and ML-DSA private keys are read, mirroring OpenSSL's
-/// `input_formats` and `prefer_seed` parameters. Other keys ignore it.
+/// How private keys are read: the ML-KEM and ML-DSA forms taken, mirroring
+/// OpenSSL's `input_formats` and `prefer_seed` parameters, which other keys
+/// ignore, and the most PBKDF2 iterations an encrypted key may ask for.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct DecodeOptions {
@@ -154,6 +155,15 @@ pub struct DecodeOptions {
     /// seed dropped, after the one check an expanded key allows: an ML-KEM
     /// key's z must be the seed's second half. Defaults to true.
     pub prefer_seed: bool,
+    /// The most PBKDF2 iterations an encrypted key may ask for. Its file
+    /// sets the count, and so how long reading it takes: at 2^31 − 1, over
+    /// an hour under the slowest PRF. A key that asks for more is refused with
+    /// [`Error::TooManyIterations`] before anything is derived. Defaults to
+    /// 500,000, about one second under the slowest PRF on one core.
+    /// OpenSSL sets no such limit and reads up to 2^31 − 1 iterations, which
+    /// `u32::MAX` matches; counts above that are refused whatever the limit,
+    /// with [`Error::InvalidParameters`].
+    pub max_iterations: u32,
 }
 
 impl Default for DecodeOptions {
@@ -161,6 +171,7 @@ impl Default for DecodeOptions {
         Self {
             input_formats: Vec::from(MlKeyFormat::ALL),
             prefer_seed: true,
+            max_iterations: crate::encrypted::DEFAULT_MAX_ITERATIONS,
         }
     }
 }

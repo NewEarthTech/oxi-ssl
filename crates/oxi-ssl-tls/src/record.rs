@@ -6,6 +6,7 @@ use alloc::vec::Vec;
 use core::fmt;
 
 use oxi_ssl_symm::{Aead, Aes128Gcm, Aes256Gcm, ChaCha20Poly1305, Tag};
+use subtle::{Choice, ConditionallySelectable, ConstantTimeEq};
 use zeroize::Zeroize;
 
 use crate::Error;
@@ -127,21 +128,20 @@ pub fn write_plaintext(
     Ok(())
 }
 
-/// A record cipher with its expanded key in a heap allocation.
+/// A record cipher. Each cipher keeps its expanded key in heap
+/// allocations of its own, so moving one moves pointers and copies no key.
 enum RecordAead {
-    Aes128Gcm(Box<Aes128Gcm>),
-    Aes256Gcm(Box<Aes256Gcm>),
-    ChaCha20Poly1305(Box<ChaCha20Poly1305>),
+    Aes128Gcm(Aes128Gcm),
+    Aes256Gcm(Aes256Gcm),
+    ChaCha20Poly1305(ChaCha20Poly1305),
 }
 
 impl RecordAead {
     fn new(key: &RecordKey) -> Self {
         match key {
-            RecordKey::Aes128Gcm(key) => Self::Aes128Gcm(Box::new(Aes128Gcm::new(key))),
-            RecordKey::Aes256Gcm(key) => Self::Aes256Gcm(Box::new(Aes256Gcm::new(key))),
-            RecordKey::ChaCha20Poly1305(key) => {
-                Self::ChaCha20Poly1305(Box::new(ChaCha20Poly1305::new(key)))
-            }
+            RecordKey::Aes128Gcm(key) => Self::Aes128Gcm(Aes128Gcm::new(key)),
+            RecordKey::Aes256Gcm(key) => Self::Aes256Gcm(Aes256Gcm::new(key)),
+            RecordKey::ChaCha20Poly1305(key) => Self::ChaCha20Poly1305(ChaCha20Poly1305::new(key)),
         }
     }
 
@@ -267,13 +267,12 @@ pub enum SealStatus {
 /// use oxi_ssl_tls::{CipherSuite, ContentType, Opener, RecordReader, Sealer, SealStatus, TrafficSecret};
 ///
 /// let secret = TrafficSecret::from_bytes(CipherSuite::Aes128GcmSha256, &[7; 32])?;
-/// let keys = secret.traffic_keys()?;
-/// let mut sealer = Sealer::new(&keys);
+/// let mut sealer = Sealer::new(secret.traffic_keys()?);
 /// let mut wire = Vec::new();
 /// assert_eq!(sealer.seal(ContentType::ApplicationData, b"hello", 0, &mut wire)?, SealStatus::Sealed);
 ///
 /// let mut reader = RecordReader::new();
-/// reader.set_opener(Opener::new(&keys));
+/// reader.set_opener(Opener::new(secret.traffic_keys()?));
 /// reader.push(&wire);
 /// let record = reader.next_plaintext()?.expect("one whole record");
 /// assert_eq!(record.content, b"hello");
@@ -289,13 +288,18 @@ pub struct Sealer {
 impl Sealer {
     /// A sealer for the records sent under `keys`, starting at sequence
     /// number 0.
-    pub fn new(keys: &TrafficKeys) -> Self {
+    ///
+    /// The sealer takes the keys, which are wiped once its cipher is set
+    /// up, so no second sealer can start at sequence number 0 under the
+    /// same key and nonce: derive the keys again from the traffic secret
+    /// for an opener of the same direction.
+    pub fn new(keys: TrafficKeys) -> Self {
         let limit = match keys.material().key {
             RecordKey::Aes128Gcm(_) | RecordKey::Aes256Gcm(_) => Some(AES_GCM_RECORD_LIMIT),
             RecordKey::ChaCha20Poly1305(_) => None,
         };
         Self {
-            protection: Protection::new(keys),
+            protection: Protection::new(&keys),
             limit,
         }
     }
@@ -391,10 +395,10 @@ pub struct Opener {
 
 impl Opener {
     /// An opener for the records received under `keys`, starting at
-    /// sequence number 0.
-    pub fn new(keys: &TrafficKeys) -> Self {
+    /// sequence number 0. It takes the keys, as [`Sealer::new`] does.
+    pub fn new(keys: TrafficKeys) -> Self {
         Self {
-            protection: Protection::new(keys),
+            protection: Protection::new(&keys),
         }
     }
 
@@ -409,16 +413,39 @@ impl Opener {
     /// - [`Error::BadRecordMac`] when the record does not decrypt.
     /// - [`Error::RecordOverflow`] for an inner plaintext over 2^14 + 1
     ///   bytes.
-    /// - [`Error::MissingContentType`] for a plaintext of zeros.
+    /// - [`Error::MissingContentType`] for a plaintext of zeros, or an
+    ///   empty one, as §5.4 says; both oracles answer a record of the tag
+    ///   alone with `bad_record_mac` instead (docs/research/tls13-oracle.md).
     /// - [`Error::EmptyRecord`] for a handshake or alert record with no
     ///   content.
     /// - [`Error::SequenceExhausted`] after 2^64 records.
     pub fn open<'a>(&mut self, record: Record<'a>) -> Result<Plaintext<'a>, Error> {
-        if record.content_type != ContentType::ApplicationData {
+        let Record {
+            content_type,
+            header,
+            fragment,
+        } = record;
+        let (content_type, len) = self.open_in_place(content_type, &header, fragment)?;
+        let fragment: &'a [u8] = fragment;
+        Ok(Plaintext {
+            content_type,
+            content: content_of(fragment, len),
+        })
+    }
+
+    /// [`open`](Opener::open), returning the inner content type and the
+    /// content's length: the content starts the fragment, decrypted in
+    /// place.
+    pub(crate) fn open_in_place(
+        &mut self,
+        content_type: ContentType,
+        header: &[u8; HEADER_LEN],
+        fragment: &mut [u8],
+    ) -> Result<(ContentType, usize), Error> {
+        if content_type != ContentType::ApplicationData {
             return Err(Error::UnexpectedRecord);
         }
         let sequence = self.protection.next.ok_or(Error::SequenceExhausted)?;
-        let fragment = record.fragment;
         let split = fragment
             .len()
             .checked_sub(TAG_LEN)
@@ -426,19 +453,20 @@ impl Opener {
         let (ciphertext, tag) = fragment.split_at_mut(split);
         let tag = <[u8; TAG_LEN]>::try_from(&*tag).map_err(|_| Error::BadRecordMac)?;
         self.protection
-            .open(sequence, &record.header, ciphertext, &Tag::from(tag))
+            .open(sequence, header, ciphertext, &Tag::from(tag))
             .map_err(|_| Error::BadRecordMac)?;
         self.protection.next = sequence.checked_add(1);
 
-        let inner: &'a [u8] = ciphertext;
+        let inner: &[u8] = ciphertext;
         if inner.len() > MAX_INNER_PLAINTEXT_LEN {
             return Err(Error::RecordOverflow);
         }
-        let type_at = inner
-            .iter()
-            .rposition(|&byte| byte != 0)
-            .ok_or(Error::MissingContentType)?;
-        let content_type = match ContentType::from_code(inner[type_at]) {
+        let (found, code, type_at) = inner_content_type(inner);
+        if !bool::from(found) {
+            return Err(Error::MissingContentType);
+        }
+        let type_at = usize::try_from(type_at).map_err(|_| Error::MissingContentType)?;
+        let content_type = match ContentType::from_code(code) {
             Some(
                 content_type @ (ContentType::Handshake
                 | ContentType::Alert
@@ -446,15 +474,43 @@ impl Opener {
             ) => content_type,
             Some(ContentType::ChangeCipherSpec) | None => return Err(Error::UnexpectedRecord),
         };
-        let content = &inner[..type_at];
-        if content.is_empty() && content_type != ContentType::ApplicationData {
+        if type_at == 0 && content_type != ContentType::ApplicationData {
             return Err(Error::EmptyRecord);
         }
-        Ok(Plaintext {
-            content_type,
-            content,
-        })
+        Ok((content_type, type_at))
     }
+}
+
+/// The content type of a `TLSInnerPlaintext` (§5.4), the last byte that is
+/// not zero, and where it sits; the first value says whether there is one,
+/// which a plaintext of zeros lacks.
+///
+/// The padding hides the content's length (Appendix F.3), so the scan reads
+/// every byte once, from the first to the last, and keeps the type and its
+/// position with constant-time selects: its time depends on the plaintext's
+/// length, never on where the padding starts, and it branches on and
+/// indexes by nothing it reads. It is not inlined, so
+/// `scripts/ct-check.sh` scans it as a function of its own
+/// (`scripts/ct-scans/tls-record.scan`).
+#[inline(never)]
+fn inner_content_type(inner: &[u8]) -> (Choice, u8, u64) {
+    let mut found = Choice::from(0);
+    let mut code = 0u8;
+    let mut at = 0u64;
+    for (index, byte) in (0u64..).zip(inner) {
+        let nonzero = !byte.ct_eq(&0);
+        code.conditional_assign(byte, nonzero);
+        at.conditional_assign(&index, nonzero);
+        found |= nonzero;
+    }
+    (found, code, at)
+}
+
+/// The content of a `TLSInnerPlaintext` whose type sits at `type_at`. The
+/// content's length is what the record delivers, so it is public from here
+/// on.
+fn content_of(inner: &[u8], type_at: usize) -> &[u8] {
+    inner.get(..type_at).unwrap_or_default()
 }
 
 impl fmt::Debug for Opener {
@@ -509,9 +565,9 @@ mod tests {
     /// A sealer and an opener under the same key whose next sequence number
     /// is `next`.
     fn pair_at(suite: CipherSuite, next: u64) -> (Sealer, Opener) {
-        let keys = keys(suite);
-        let mut sealer = Sealer::new(&keys);
-        let mut opener = Opener::new(&keys);
+        let keys = || keys(suite);
+        let mut sealer = Sealer::new(keys());
+        let mut opener = Opener::new(keys());
         sealer.protection.next = Some(next);
         opener.protection.next = Some(next);
         (sealer, opener)
@@ -520,9 +576,9 @@ mod tests {
     #[test]
     fn open_inverts_seal_for_every_suite_type_and_padding() {
         for &suite in CipherSuite::ALL {
-            let keys = keys(suite);
-            let mut sealer = Sealer::new(&keys);
-            let mut opener = Opener::new(&keys);
+            let keys = || keys(suite);
+            let mut sealer = Sealer::new(keys());
+            let mut opener = Opener::new(keys());
             for (content_type, content, padding) in [
                 (ContentType::Handshake, &b"\x14\x00\x00\x00"[..], 0),
                 (ContentType::Alert, &[1, 0][..], 7),
@@ -546,16 +602,16 @@ mod tests {
 
     #[test]
     fn sequence_numbers_advance_so_a_record_opens_only_in_its_place() {
-        let keys = keys(CipherSuite::Aes128GcmSha256);
-        let mut sealer = Sealer::new(&keys);
+        let keys = || keys(CipherSuite::Aes128GcmSha256);
+        let mut sealer = Sealer::new(keys());
         let mut first = seal(&mut sealer, ContentType::ApplicationData, b"one", 0);
         let second = seal(&mut sealer, ContentType::ApplicationData, b"two", 0);
         let mut out_of_place = second.clone();
         assert_eq!(
-            Opener::new(&keys).open(record(&mut out_of_place)),
+            Opener::new(keys()).open(record(&mut out_of_place)),
             Err(Error::BadRecordMac)
         );
-        let mut opener = Opener::new(&keys);
+        let mut opener = Opener::new(keys());
         assert!(opener.open(record(&mut first)).is_ok());
         let mut in_place = second;
         assert!(opener.open(record(&mut in_place)).is_ok());
@@ -563,24 +619,24 @@ mod tests {
 
     #[test]
     fn the_header_is_authenticated() {
-        let keys = keys(CipherSuite::ChaCha20Poly1305Sha256);
+        let keys = || keys(CipherSuite::ChaCha20Poly1305Sha256);
         let mut wire = seal(
-            &mut Sealer::new(&keys),
+            &mut Sealer::new(keys()),
             ContentType::ApplicationData,
             b"x",
             0,
         );
         wire[2] = 1;
         assert_eq!(
-            Opener::new(&keys).open(record(&mut wire)),
+            Opener::new(keys()).open(record(&mut wire)),
             Err(Error::BadRecordMac)
         );
     }
 
     #[test]
     fn the_largest_inner_plaintext_seals_and_one_more_byte_is_refused() {
-        let keys = keys(CipherSuite::Aes256GcmSha384);
-        let mut sealer = Sealer::new(&keys);
+        let keys = || keys(CipherSuite::Aes256GcmSha384);
+        let mut sealer = Sealer::new(keys());
         let content = vec![1u8; MAX_PLAINTEXT_LEN];
         let mut out = Vec::new();
         let _ = sealer
@@ -601,7 +657,7 @@ mod tests {
 
     #[test]
     fn seal_refuses_empty_handshake_and_alert_and_any_change_cipher_spec() {
-        let mut sealer = Sealer::new(&keys(CipherSuite::Aes128GcmSha256));
+        let mut sealer = Sealer::new(keys(CipherSuite::Aes128GcmSha256));
         let mut out = Vec::new();
         for (content_type, content) in [
             (ContentType::Handshake, &[][..]),
@@ -683,7 +739,7 @@ mod tests {
 
     /// Seals `inner` exactly as given, so a test can build plaintexts no
     /// honest sealer would.
-    fn seal_raw(keys: &TrafficKeys, inner: &[u8]) -> Vec<u8> {
+    fn seal_raw(keys: TrafficKeys, inner: &[u8]) -> Vec<u8> {
         let mut sealer = Sealer::new(keys);
         let mut wire = Vec::new();
         let header_len = (inner.len() + 16) as u16;
@@ -702,34 +758,44 @@ mod tests {
 
     #[test]
     fn open_refuses_plaintexts_an_honest_sealer_never_makes() {
-        let keys = keys(CipherSuite::Aes128GcmSha256);
+        let keys = || keys(CipherSuite::Aes128GcmSha256);
         let mut oversized = vec![1u8; MAX_INNER_PLAINTEXT_LEN];
         oversized.push(23);
-        for (inner, error) in [
-            (&[0u8, 0, 0][..], Error::MissingContentType),
-            (&[][..], Error::MissingContentType),
-            (&[22][..], Error::EmptyRecord),
-            (&[21, 0, 0][..], Error::EmptyRecord),
-            (&[1, 20][..], Error::UnexpectedRecord),
-            (&[1, 24][..], Error::UnexpectedRecord),
-            (&oversized[..], Error::RecordOverflow),
+        // The alerts are the ones both oracles send for the same records,
+        // except that they answer an empty inner plaintext with
+        // bad_record_mac where §5.4 asks for unexpected_message.
+        for (inner, error, alert) in [
+            (&[0u8, 0, 0][..], Error::MissingContentType, 10),
+            (&[][..], Error::MissingContentType, 10),
+            (&[22][..], Error::EmptyRecord, 10),
+            (&[21, 0, 0][..], Error::EmptyRecord, 10),
+            (&[1, 20][..], Error::UnexpectedRecord, 10),
+            (&[1, 24][..], Error::UnexpectedRecord, 10),
+            (&oversized[..], Error::RecordOverflow, 22),
         ] {
-            let mut wire = seal_raw(&keys, inner);
+            let mut wire = seal_raw(keys(), inner);
+            let what = &inner[..inner.len().min(4)];
             assert_eq!(
-                Opener::new(&keys).open(record(&mut wire)),
+                Opener::new(keys()).open(record(&mut wire)),
                 Err(error),
-                "{:?}",
-                &inner[..inner.len().min(4)]
+                "{what:?}"
             );
+            assert_eq!(error.alert().code(), alert, "{what:?}");
         }
+        let mut wire = seal_raw(keys(), &[1, 23]);
+        let last = wire.len() - 1;
+        wire[last] ^= 1;
+        let error = Opener::new(keys()).open(record(&mut wire)).err();
+        assert_eq!(error, Some(Error::BadRecordMac));
+        assert_eq!(error.map(|e| e.alert().code()), Some(20), "bad_record_mac");
     }
 
     #[test]
     fn open_finds_the_type_before_the_padding() {
-        let keys = keys(CipherSuite::Aes128GcmSha256);
-        let mut wire = seal_raw(&keys, &[0, 0, 5, 23, 0, 0, 0]);
+        let keys = || keys(CipherSuite::Aes128GcmSha256);
+        let mut wire = seal_raw(keys(), &[0, 0, 5, 23, 0, 0, 0]);
         assert_eq!(
-            Opener::new(&keys).open(record(&mut wire)),
+            Opener::new(keys()).open(record(&mut wire)),
             Ok(Plaintext {
                 content_type: ContentType::ApplicationData,
                 content: &[0, 0, 5]
@@ -739,12 +805,12 @@ mod tests {
 
     #[test]
     fn open_refuses_a_forged_record_of_any_short_length() {
-        let keys = keys(CipherSuite::Aes128GcmSha256);
+        let keys = || keys(CipherSuite::Aes128GcmSha256);
         for len in [0usize, 1, 15, 16] {
             let mut wire = vec![23, 3, 3, 0, len as u8];
             wire.resize(5 + len, 0);
             assert_eq!(
-                Opener::new(&keys).open(record(&mut wire)),
+                Opener::new(keys()).open(record(&mut wire)),
                 Err(Error::BadRecordMac),
                 "{len} bytes"
             );
@@ -753,11 +819,11 @@ mod tests {
 
     #[test]
     fn open_refuses_a_plaintext_outer_type() {
-        let keys = keys(CipherSuite::Aes128GcmSha256);
-        let mut wire = seal(&mut Sealer::new(&keys), ContentType::Handshake, b"\x01", 0);
+        let keys = || keys(CipherSuite::Aes128GcmSha256);
+        let mut wire = seal(&mut Sealer::new(keys()), ContentType::Handshake, b"\x01", 0);
         wire[0] = 22;
         assert_eq!(
-            Opener::new(&keys).open(record(&mut wire)),
+            Opener::new(keys()).open(record(&mut wire)),
             Err(Error::UnexpectedRecord)
         );
     }
@@ -805,5 +871,86 @@ mod tests {
         assert!(out.is_empty());
         write_plaintext(ContentType::Handshake, LEGACY_VERSION, &long[1..], &mut out)
             .expect("2^14 bytes");
+    }
+
+    #[test]
+    fn the_limits_are_the_rfc_9846_numbers() {
+        assert_eq!(MAX_PLAINTEXT_LEN, 16_384);
+        assert_eq!(MAX_INNER_PLAINTEXT_LEN, 16_385);
+        assert_eq!(super::MAX_CIPHERTEXT_LEN, 16_640);
+        // floor(2^24.5), §5.5.
+        assert_eq!(AES_GCM_RECORD_LIMIT, 23_726_566);
+    }
+
+    #[test]
+    fn a_full_size_record_opens_with_and_without_padding() {
+        let keys = || keys(CipherSuite::ChaCha20Poly1305Sha256);
+        let mut sealer = Sealer::new(keys());
+        let mut opener = Opener::new(keys());
+        let full = vec![0x61; 16_384];
+        let mut wire = seal(&mut sealer, ContentType::ApplicationData, &full, 0);
+        assert_eq!(wire.len(), HEADER_LEN + 16_385 + 16);
+        let opened = opener
+            .open(record(&mut wire))
+            .expect("16,384 bytes of content");
+        assert_eq!(opened.content.len(), 16_384);
+        let mut wire = seal(
+            &mut sealer,
+            ContentType::ApplicationData,
+            &full[..100],
+            16_284,
+        );
+        assert_eq!(
+            wire.len() - HEADER_LEN - 16,
+            16_385,
+            "inner plaintext 2^14 + 1"
+        );
+        let opened = opener.open(record(&mut wire)).expect("padded to 2^14 + 1");
+        assert_eq!(opened.content, &full[..100]);
+    }
+
+    #[test]
+    fn the_last_aes_gcm_record_seals_and_the_next_is_refused() {
+        let (mut sealer, _) = pair_at(CipherSuite::Aes128GcmSha256, 23_726_565);
+        let mut wire = Vec::new();
+        assert!(
+            sealer
+                .seal(ContentType::ApplicationData, b"x", 0, &mut wire)
+                .is_ok()
+        );
+        assert_eq!(
+            sealer.seal(ContentType::ApplicationData, b"x", 0, &mut wire),
+            Err(Error::KeyExhausted)
+        );
+    }
+
+    #[test]
+    fn the_content_type_is_found_wherever_the_padding_starts() {
+        let scan = |inner: &[u8]| {
+            let (found, code, at) = super::inner_content_type(inner);
+            bool::from(found).then_some((code, at))
+        };
+        for padding in [0, 1, 2, 31, 32, 255, 4096] {
+            let mut inner = vec![7, 0, 9, 22];
+            inner.resize(inner.len() + padding, 0);
+            assert_eq!(scan(&inner), Some((22, 3)), "{padding}");
+        }
+        assert_eq!(scan(&[0; 40]), None);
+        assert_eq!(scan(&[]), None);
+        assert_eq!(scan(&[21]), Some((21, 0)));
+    }
+
+    /// The header is the additional data, so a protected record whose
+    /// version was changed does not decrypt; both oracles answer a version
+    /// of 0x0301 with decode_error before decrypting instead.
+    #[test]
+    fn a_protected_record_with_another_version_does_not_decrypt() {
+        let keys = || keys(CipherSuite::Aes128GcmSha256);
+        let mut wire = seal(&mut Sealer::new(keys()), ContentType::Handshake, b"\x14", 0);
+        wire[2] = 1;
+        assert_eq!(
+            Opener::new(keys()).open(record(&mut wire)),
+            Err(Error::BadRecordMac)
+        );
     }
 }

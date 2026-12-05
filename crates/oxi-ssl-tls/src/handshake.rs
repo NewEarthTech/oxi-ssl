@@ -3,6 +3,8 @@
 use alloc::vec::Vec;
 use core::fmt;
 
+use zeroize::Zeroize;
+
 use crate::Error;
 
 /// The handshake message header: type and 24-bit length.
@@ -53,12 +55,11 @@ impl HandshakeReassembler {
     /// Appends the content of one handshake record. Take every whole
     /// message with [`next_message`](HandshakeReassembler::next_message)
     /// before the next push.
+    ///
+    /// The bytes of messages already returned are wiped, and so is every
+    /// byte left when the reassembler is dropped.
     pub fn push(&mut self, content: &[u8]) {
-        if self.start > 0 {
-            self.buffer.drain(..self.start);
-            self.start = 0;
-        }
-        self.buffer.extend_from_slice(content);
+        crate::deframer::append_wiping(&mut self.buffer, &mut self.start, content);
     }
 
     /// The next whole message, or `None` until more records arrive.
@@ -89,6 +90,28 @@ impl HandshakeReassembler {
         }))
     }
 
+    /// Whether a whole message is waiting to be taken.
+    ///
+    /// # Errors
+    ///
+    /// As for [`next_message`](HandshakeReassembler::next_message).
+    pub(crate) fn has_message(&self) -> Result<bool, Error> {
+        let available = &self.buffer[self.start..];
+        let Some(&[_, high, middle, low]) = available.first_chunk::<MESSAGE_HEADER_LEN>() else {
+            return Ok(false);
+        };
+        let len = usize::from(high) << 16 | usize::from(middle) << 8 | usize::from(low);
+        if len > self.max_message_len {
+            return Err(Error::HandshakeMessageTooLarge);
+        }
+        Ok(available.len() >= MESSAGE_HEADER_LEN + len)
+    }
+
+    /// Whether every byte pushed has been returned in a message.
+    pub(crate) fn is_on_boundary(&self) -> bool {
+        self.start == self.buffer.len()
+    }
+
     /// Checks that no partial message is waiting, as a key change or a
     /// record of another type requires.
     ///
@@ -102,6 +125,12 @@ impl HandshakeReassembler {
         } else {
             Ok(())
         }
+    }
+}
+
+impl Drop for HandshakeReassembler {
+    fn drop(&mut self) {
+        self.buffer.zeroize();
     }
 }
 
