@@ -217,7 +217,7 @@ x509-limbo at commit b12423782a88abead01141fa6582254e3eb49e74 (9785 cases, every
 
 ### Work bounds
 
-One budget bounds each `verify` call: about a quarter of a second of signature checks, public-key decodes, issuer lookups and name comparisons, each priced by its measured cost (an Ed25519 or ML-DSA check 150 us, SLH-DSA 4 ms, RSA by the size of its modulus and exponent, one comparison 5 ns). When it runs out, `verify` fails with `VerifyErrorKind::WorkLimitExceeded` (error 1). Signature verdicts are kept per certificate and issuer key, so a link is checked once however many paths and cross-certificates share it; path building checks signatures to rank candidates only when there is more than one, and only while a share of the budget lasts and the check is cheap (an RSA key with a huge public exponent is never checked to rank); validation checks from the anchor down, so a link that is not real costs one check with a key the anchor vouches for. The pool is deduplicated with a set.
+One budget bounds each `verify` call: about a quarter of a second of signature checks, public-key decodes, issuer lookups and name comparisons, each priced by its measured cost (an Ed25519 or ML-DSA check 150 us, SLH-DSA 4 ms, RSA by the size of its modulus and exponent, one comparison 20 ns). When it runs out, `verify` fails with `VerifyErrorKind::WorkLimitExceeded` (error 1). Signature verdicts are kept per certificate and issuer key, so a link is checked once however many paths and cross-certificates share it; path building checks signatures to rank candidates only when there is more than one, and only while a share of the budget lasts and the check is cheap (an RSA key with a huge public exponent is never checked to rank); validation checks from the anchor down, so a link that is not real costs one check with a key the anchor vouches for. The pool is deduplicated with a set.
 
 The first review's slow chains, release build on one core at a load average of 11 to 14, before and after this round; OpenSSL 4.1.1 as measured by the review:
 
@@ -227,6 +227,8 @@ The first review's slow chains, release build on one core at a load average of 1
 | `dos-nc`: 100 intermediates with 100 excluded subtrees and 99 names each, 16 alternate tops | 57.9 s, error 7 at 100 | 6.2 ms, error 7 at 100 | 39 ms, 7 at 100 |
 
 The `hostile/` fixtures rebuild both with fixed keys and a root with CA marks (so `deep-rsa` fails on its top signature); a debug build verifies `deep-rsa` in 4.5 ms and `deep-nc` in 25 ms, and `x509_path_building.rs` bounds each at 2 s. A pool of 30,001 certificates takes 0.12 s in a debug build, where the old pairwise deduplication took 2.4 s in a release one.
+
+The second review's name-constraint chains (a root with 1000 excluded subtrees over intermediates and a leaf with 1000 names each, every signature valid), release build at a load average of 27: directory names under one intermediate 32 ms (2.9 s before), under five 135 ms (10.4 s before); DNS names under 20 intermediates fail with error 1 at depth 7 after 205 ms (4.6 s before, then accepted), as the budget runs out; 100 intermediates of directory names (3.4 MB) fail the same way in 468 ms. Each certificate is within OpenSSL's per-extension limit, so OpenSSL accepts chains that oxi-ssl refuses on the budget; such a chain is hundreds of kilobytes. Preparing names, linear in the input, is not counted.
 
 ### Speed
 

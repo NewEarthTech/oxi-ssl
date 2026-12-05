@@ -23,8 +23,9 @@ const RANKING_LIMIT: u64 = 1 << 25;
 /// validation, which checks from the trust anchor down.
 const RANKING_CHECK_LIMIT: u64 = 5_000_000;
 
-/// One name comparison, or one candidate issuer looked at.
-pub(crate) const COMPARISON: u64 = 5;
+/// One name comparison, or one candidate issuer looked at: 12 to 23 ns
+/// measured over a million DNS and directory-name comparisons.
+pub(crate) const COMPARISON: u64 = 20;
 
 /// The work left.
 #[derive(Debug)]
