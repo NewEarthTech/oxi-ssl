@@ -5,8 +5,37 @@ use alloc::vec::Vec;
 use core::fmt;
 use core::ops::Range;
 
+use zeroize::Zeroize;
+
 use crate::record::{HEADER_LEN, MAX_CIPHERTEXT_LEN, MAX_PLAINTEXT_LEN};
-use crate::{ContentType, Error, Opener, Plaintext, Record};
+use crate::{
+    Alert, ContentType, Error, HandshakeMessage, HandshakeReassembler, Opener, Plaintext, Record,
+};
+
+/// The most compatibility `change_cipher_spec` records dropped in a row:
+/// both oracles finish a handshake after 32 and refuse the 33rd with
+/// `unexpected_message`.
+const MAX_CHANGE_CIPHER_SPECS: u8 = 32;
+
+/// Drops the bytes of `buffer` before `start`, wiping them, and appends
+/// `bytes`. A buffer that must grow moves to a new allocation and wipes
+/// the old one, so no freed block keeps a byte that was received.
+pub(crate) fn append_wiping(buffer: &mut Vec<u8>, start: &mut usize, bytes: &[u8]) {
+    let live = buffer.len() - *start;
+    let needed = live + bytes.len();
+    if needed > buffer.capacity() {
+        let mut grown = Vec::with_capacity(needed.max(2 * buffer.capacity()));
+        grown.extend_from_slice(&buffer[*start..]);
+        buffer.zeroize();
+        *buffer = grown;
+    } else if *start > 0 {
+        buffer.copy_within(*start.., 0);
+        buffer[live..].zeroize();
+        buffer.truncate(live);
+    }
+    *start = 0;
+    buffer.extend_from_slice(bytes);
+}
 
 /// A record header that has arrived with all of its fragment.
 struct Framed {
@@ -25,7 +54,10 @@ struct Framed {
 /// type of every protected record, and 2^14 for the others
 /// (`record_overflow`). [`finish`](Deframer::finish) refuses a stream that
 /// ends inside a record. The legacy record version is not checked: §5.1
-/// says to ignore it.
+/// says to ignore it. A protected record's header is its additional data,
+/// though, so an [`Opener`] refuses one whose version was changed with
+/// `bad_record_mac`, where both oracles answer a version of 0x0301 with
+/// `decode_error` before decrypting (docs/research/tls13-oracle.md).
 ///
 /// After an error the stream cannot be trusted, so the connection ends.
 #[derive(Default)]
@@ -44,12 +76,11 @@ impl Deframer {
     /// Appends received bytes. Take every whole record with
     /// [`next_record`](Deframer::next_record) before the next push, so the
     /// buffer holds at most one partial record and the new bytes.
+    ///
+    /// The bytes of records already returned are wiped, and so is every
+    /// byte left when the deframer is dropped.
     pub fn push(&mut self, bytes: &[u8]) {
-        if self.start > 0 {
-            self.buffer.drain(..self.start);
-            self.start = 0;
-        }
-        self.buffer.extend_from_slice(bytes);
+        append_wiping(&mut self.buffer, &mut self.start, bytes);
     }
 
     /// The next whole record, or `None` until more bytes arrive.
@@ -59,7 +90,7 @@ impl Deframer {
     /// [`Error::UnexpectedRecord`] for an unknown content type, and
     /// [`Error::RecordOverflow`] for a length over the limit of the type.
     pub fn next_record(&mut self) -> Result<Option<Record<'_>>, Error> {
-        let Some(framed) = self.next_framed()? else {
+        let Some(framed) = self.next_framed(MAX_CIPHERTEXT_LEN)? else {
             return Ok(None);
         };
         Ok(Some(Record {
@@ -83,7 +114,10 @@ impl Deframer {
         }
     }
 
-    fn next_framed(&mut self) -> Result<Option<Framed>, Error> {
+    /// The next whole record, refused at its header if it is longer than
+    /// its type allows: `application_data_limit` for `application_data`,
+    /// and 2^14 bytes for the others.
+    fn next_framed(&mut self, application_data_limit: usize) -> Result<Option<Framed>, Error> {
         let available = &self.buffer[self.start..];
         let Some(&header) = available.first_chunk::<HEADER_LEN>() else {
             return Ok(None);
@@ -91,7 +125,7 @@ impl Deframer {
         let content_type = ContentType::from_code(header[0]).ok_or(Error::UnexpectedRecord)?;
         let length = usize::from(u16::from_be_bytes([header[3], header[4]]));
         let limit = match content_type {
-            ContentType::ApplicationData => MAX_CIPHERTEXT_LEN,
+            ContentType::ApplicationData => application_data_limit,
             ContentType::ChangeCipherSpec | ContentType::Alert | ContentType::Handshake => {
                 MAX_PLAINTEXT_LEN
             }
@@ -112,6 +146,12 @@ impl Deframer {
     }
 }
 
+impl Drop for Deframer {
+    fn drop(&mut self) {
+        self.buffer.zeroize();
+    }
+}
+
 impl fmt::Debug for Deframer {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Deframer")
@@ -125,14 +165,19 @@ impl fmt::Debug for Deframer {
 /// `change_cipher_spec` (Appendix E.4).
 ///
 /// Before [`set_opener`](RecordReader::set_opener) it yields plaintext
-/// handshake and alert records; after it, only protected records, so a
-/// record in the clear is `unexpected_message`, as both oracles answer it.
-/// Application data never arrives in the clear.
+/// handshake and alert records, and refuses application data in the clear,
+/// at its header with `record_overflow` if it claims over 2^14 bytes as
+/// both oracles do; after it, only protected records, so a
+/// record in the clear is `unexpected_message`, as both oracles answer it,
+/// with one exception: an alert in the clear while the handshake is in
+/// progress, which a peer that fails before it has keys sends (both
+/// oracles do, and read one as the peer's alert). Application data never
+/// arrives in the clear.
 ///
 /// While [`allow_change_cipher_spec`](RecordReader::allow_change_cipher_spec)
 /// is on, from the first ClientHello until the peer's Finished, a
-/// `change_cipher_spec` record holding the single byte 1 is dropped, as
-/// many times as it comes, as both oracles do (§5). Any other
+/// `change_cipher_spec` record holding the single byte 1 is dropped, up to
+/// 32 in a row, as both oracles do (§5); the 33rd is refused. Any other
 /// `change_cipher_spec` record, and every one while it is off, is
 /// `unexpected_message`.
 ///
@@ -142,6 +187,15 @@ pub struct RecordReader {
     deframer: Deframer,
     opener: Option<Opener>,
     change_cipher_spec: bool,
+    /// How many `change_cipher_spec` records were dropped since the last
+    /// record of another type.
+    change_cipher_specs_dropped: u8,
+    /// How many bytes of protected records may still be dropped unread
+    /// before record protection starts.
+    early_data_skip: usize,
+    /// Whether part of a handshake message has been read, so no record of
+    /// another type may come, a dropped `change_cipher_spec` included.
+    message_pending: bool,
 }
 
 impl RecordReader {
@@ -173,10 +227,19 @@ impl RecordReader {
         self.opener = Some(opener);
     }
 
-    /// Whether a compatibility `change_cipher_spec` record is dropped: on
-    /// from the first ClientHello until the peer's Finished.
+    /// Whether the handshake is in progress: a compatibility
+    /// `change_cipher_spec` record is dropped and an alert in the clear is
+    /// read. On from the first ClientHello until the peer's Finished.
     pub fn allow_change_cipher_spec(&mut self, allowed: bool) {
         self.change_cipher_spec = allowed;
+    }
+
+    /// Drops protected records that arrive before record protection
+    /// starts, up to `budget` bytes of them in all: the 0-RTT data a server
+    /// skips after it answers a ClientHello offering early data with a
+    /// HelloRetryRequest (§4.3.10). A budget of 0 ends the skipping.
+    pub fn skip_early_data(&mut self, budget: usize) {
+        self.early_data_skip = budget;
     }
 
     /// The next record's content, opened if it is protected, or `None`
@@ -186,50 +249,201 @@ impl RecordReader {
     ///
     /// The errors of [`Deframer::next_record`] and [`Opener::open`], and:
     /// [`Error::InvalidChangeCipherSpec`] for a `change_cipher_spec` record
-    /// that is not allowed; [`Error::UnexpectedRecord`] for application
-    /// data in the clear, or a handshake or alert record in the clear once
-    /// records are protected; and [`Error::EmptyRecord`] for a plaintext
+    /// that is not allowed, or the 33rd in a row; [`Error::UnexpectedRecord`]
+    /// for application data in the clear, a handshake record in the clear
+    /// once records are protected, or an alert in the clear once they are
+    /// and the handshake is over; and [`Error::EmptyRecord`] for a plaintext
     /// handshake or alert record with no content.
     pub fn next_plaintext(&mut self) -> Result<Option<Plaintext<'_>>, Error> {
+        let Some((content_type, content)) = self.next_content()? else {
+            return Ok(None);
+        };
+        Ok(Some(Plaintext {
+            content_type,
+            content: &self.deframer.buffer[content],
+        }))
+    }
+
+    /// The next record's content type and where its content sits in the
+    /// deframer's buffer. Nothing stays borrowed, so a loop may read the
+    /// next record after a dropped one.
+    fn next_content(&mut self) -> Result<Option<(ContentType, Range<usize>)>, Error> {
         loop {
-            let Some(framed) = self.deframer.next_framed()? else {
+            // An application_data record in the clear is TLSPlaintext, up to
+            // 2^14 bytes; both oracles answer a longer one at its header
+            // with record_overflow.
+            let protected = self.opener.is_some() || self.early_data_skip > 0;
+            let limit = if protected {
+                MAX_CIPHERTEXT_LEN
+            } else {
+                MAX_PLAINTEXT_LEN
+            };
+            let Some(framed) = self.deframer.next_framed(limit)? else {
                 return Ok(None);
             };
-            // The fragment is borrowed only on the paths that return it, so
-            // the loop may go round again after a dropped change_cipher_spec.
-            match framed.content_type {
-                ContentType::ChangeCipherSpec => {
-                    if self.change_cipher_spec && self.deframer.buffer[framed.fragment] == [1] {
+            if framed.content_type == ContentType::ChangeCipherSpec {
+                if self.message_pending {
+                    return Err(Error::IncompleteHandshakeMessage);
+                }
+                if self.change_cipher_spec
+                    && self.deframer.buffer[framed.fragment] == [1]
+                    && self.change_cipher_specs_dropped < MAX_CHANGE_CIPHER_SPECS
+                {
+                    self.change_cipher_specs_dropped += 1;
+                    continue;
+                }
+                return Err(Error::InvalidChangeCipherSpec);
+            }
+            self.change_cipher_specs_dropped = 0;
+            let fragment = framed.fragment;
+            if framed.content_type == ContentType::ApplicationData {
+                let Some(opener) = &mut self.opener else {
+                    if fragment.len() <= self.early_data_skip {
+                        self.early_data_skip -= fragment.len();
                         continue;
                     }
-                    return Err(Error::InvalidChangeCipherSpec);
+                    return Err(Error::UnexpectedRecord);
+                };
+                let (content_type, len) = opener.open_in_place(
+                    framed.content_type,
+                    &framed.header,
+                    &mut self.deframer.buffer[fragment.clone()],
+                )?;
+                return Ok(Some((content_type, fragment.start..fragment.start + len)));
+            }
+            let clear_alert_allowed =
+                framed.content_type == ContentType::Alert && self.change_cipher_spec;
+            if self.opener.is_some() && !clear_alert_allowed {
+                return Err(Error::UnexpectedRecord);
+            }
+            if fragment.is_empty() {
+                return Err(Error::EmptyRecord);
+            }
+            return Ok(Some((framed.content_type, fragment)));
+        }
+    }
+}
+
+/// What a [`MessageReader`] read.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Received<'a> {
+    /// One whole handshake message.
+    Handshake(HandshakeMessage<'a>),
+    /// One alert.
+    Alert(Alert),
+    /// The content of one application data record, which may be empty.
+    ApplicationData(&'a [u8]),
+}
+
+/// The read side of a connection: a [`RecordReader`] and a
+/// [`HandshakeReassembler`] in one, so handshake messages can never
+/// interleave with other records or span a key change (§5.1).
+///
+/// While part of a handshake message has been read, any record of another
+/// type is refused with `unexpected_message`, a compatibility
+/// `change_cipher_spec` included, as both oracles refuse one between two
+/// fragments of a message; and [`set_opener`](MessageReader::set_opener)
+/// refuses a key change.
+pub struct MessageReader {
+    records: RecordReader,
+    messages: HandshakeReassembler,
+}
+
+impl MessageReader {
+    /// A reader with no record protection that refuses handshake messages
+    /// with a body over `max_message_len` bytes.
+    pub fn new(max_message_len: usize) -> Self {
+        Self {
+            records: RecordReader::new(),
+            messages: HandshakeReassembler::new(max_message_len),
+        }
+    }
+
+    /// Appends received bytes; see [`Deframer::push`].
+    pub fn push(&mut self, bytes: &[u8]) {
+        self.records.push(bytes);
+    }
+
+    /// Checks, when the transport has closed, that no partial record is
+    /// left; see [`Deframer::finish`].
+    ///
+    /// # Errors
+    ///
+    /// [`Error::TruncatedRecord`] if the stream ended inside a record.
+    pub fn finish(&self) -> Result<(), Error> {
+        self.records.finish()
+    }
+
+    /// Opens every record from now on with `opener`; see
+    /// [`RecordReader::set_opener`].
+    ///
+    /// # Errors
+    ///
+    /// [`Error::IncompleteHandshakeMessage`] if any byte of a handshake
+    /// message is still unread: the message that changes the keys must
+    /// end its record (§5.1).
+    pub fn set_opener(&mut self, opener: Opener) -> Result<(), Error> {
+        self.messages.check_boundary()?;
+        self.records.set_opener(opener);
+        Ok(())
+    }
+
+    /// See [`RecordReader::allow_change_cipher_spec`].
+    pub fn allow_change_cipher_spec(&mut self, allowed: bool) {
+        self.records.allow_change_cipher_spec(allowed);
+    }
+
+    /// See [`RecordReader::skip_early_data`].
+    pub fn skip_early_data(&mut self, budget: usize) {
+        self.records.skip_early_data(budget);
+    }
+
+    /// The next handshake message, alert, or application data, or `None`
+    /// until more bytes arrive.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`RecordReader::next_plaintext`],
+    /// [`HandshakeReassembler::next_message`], and [`Alert::parse`], and
+    /// [`Error::IncompleteHandshakeMessage`] for a record of another type
+    /// while part of a handshake message has been read.
+    pub fn next_received(&mut self) -> Result<Option<Received<'_>>, Error> {
+        loop {
+            if self.messages.has_message()? {
+                return Ok(self.messages.next_message()?.map(Received::Handshake));
+            }
+            self.records.message_pending = !self.messages.is_on_boundary();
+            let Some((content_type, content)) = self.records.next_content()? else {
+                return Ok(None);
+            };
+            // The content is borrowed only on the paths that return it, so the
+            // loop may read the next record after a handshake record.
+            match content_type {
+                ContentType::Handshake => {
+                    self.messages.push(&self.records.deframer.buffer[content])
+                }
+                ContentType::Alert => {
+                    self.messages.check_boundary()?;
+                    let alert = Alert::parse(&self.records.deframer.buffer[content])?;
+                    return Ok(Some(Received::Alert(alert)));
                 }
                 ContentType::ApplicationData => {
-                    let Some(opener) = &mut self.opener else {
-                        return Err(Error::UnexpectedRecord);
-                    };
-                    let record = Record {
-                        content_type: framed.content_type,
-                        header: framed.header,
-                        fragment: &mut self.deframer.buffer[framed.fragment],
-                    };
-                    return opener.open(record).map(Some);
+                    self.messages.check_boundary()?;
+                    let content = &self.records.deframer.buffer[content];
+                    return Ok(Some(Received::ApplicationData(content)));
                 }
-                ContentType::Handshake | ContentType::Alert => {
-                    if self.opener.is_some() {
-                        return Err(Error::UnexpectedRecord);
-                    }
-                    let content = &self.deframer.buffer[framed.fragment];
-                    if content.is_empty() {
-                        return Err(Error::EmptyRecord);
-                    }
-                    return Ok(Some(Plaintext {
-                        content_type: framed.content_type,
-                        content,
-                    }));
-                }
+                ContentType::ChangeCipherSpec => return Err(Error::UnexpectedRecord),
             }
         }
+    }
+}
+
+impl fmt::Debug for MessageReader {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("MessageReader")
+            .field("records", &self.records)
+            .field("messages", &self.messages)
+            .finish()
     }
 }
 
@@ -414,15 +628,14 @@ mod tests {
 
     #[test]
     fn change_cipher_spec_is_dropped_between_protected_records() {
-        let keys = keys();
-        let mut sealer = Sealer::new(&keys);
+        let mut sealer = Sealer::new(keys());
         let mut bytes = CCS.to_vec();
         let _ = sealer
             .seal(ContentType::Handshake, b"fin", 0, &mut bytes)
             .expect("seals");
         let mut reader = RecordReader::new();
         reader.allow_change_cipher_spec(true);
-        reader.set_opener(Opener::new(&keys));
+        reader.set_opener(Opener::new(keys()));
         assert_eq!(
             read_all(&mut reader, &bytes),
             Ok(vec![(ContentType::Handshake, b"fin".to_vec())])
@@ -442,7 +655,7 @@ mod tests {
     fn plaintext_records_are_refused_once_records_are_protected() {
         for record in [&[22, 3, 3, 0, 1, 1][..], &[21, 3, 3, 0, 2, 2, 10][..]] {
             let mut reader = RecordReader::new();
-            reader.set_opener(Opener::new(&keys()));
+            reader.set_opener(Opener::new(keys()));
             assert_eq!(
                 read_all(&mut reader, record),
                 Err(Error::UnexpectedRecord),
@@ -461,29 +674,217 @@ mod tests {
 
     #[test]
     fn a_new_opener_takes_over_from_the_next_record() {
-        let first = keys();
-        let second = TrafficSecret::from_bytes(CipherSuite::Aes128GcmSha256, &[0x44; 32])
-            .expect("32 bytes")
-            .traffic_keys()
-            .expect("derives");
+        let second = || {
+            TrafficSecret::from_bytes(CipherSuite::Aes128GcmSha256, &[0x44; 32])
+                .expect("32 bytes")
+                .traffic_keys()
+                .expect("derives")
+        };
         let mut bytes = Vec::new();
-        let _ = Sealer::new(&first)
+        let _ = Sealer::new(keys())
             .seal(ContentType::ApplicationData, b"old", 0, &mut bytes)
             .expect("seals");
         let mut reader = RecordReader::new();
-        reader.set_opener(Opener::new(&first));
+        reader.set_opener(Opener::new(keys()));
         assert_eq!(
             read_all(&mut reader, &bytes),
             Ok(vec![(ContentType::ApplicationData, b"old".to_vec())])
         );
         let mut later = Vec::new();
-        let _ = Sealer::new(&second)
+        let _ = Sealer::new(second())
             .seal(ContentType::ApplicationData, b"new", 0, &mut later)
             .expect("seals");
-        reader.set_opener(Opener::new(&second));
+        reader.set_opener(Opener::new(second()));
         assert_eq!(
             read_all(&mut reader, &later),
             Ok(vec![(ContentType::ApplicationData, b"new".to_vec())])
+        );
+    }
+
+    #[test]
+    fn early_data_records_are_dropped_up_to_the_budget() {
+        let mut reader = RecordReader::new();
+        reader.skip_early_data(30);
+        let record = |len: usize| {
+            let mut bytes = vec![23, 3, 3, 0, len as u8];
+            bytes.resize(5 + len, 0xee);
+            bytes
+        };
+        reader.push(&record(20));
+        reader.push(&[]);
+        assert!(
+            matches!(reader.next_plaintext(), Ok(None)),
+            "20 of 30 bytes dropped"
+        );
+        reader.push(&record(20));
+        assert_eq!(reader.next_plaintext().err(), Some(Error::UnexpectedRecord));
+    }
+
+    fn change_cipher_spec() -> Vec<u8> {
+        vec![20, 3, 3, 0, 1, 1]
+    }
+
+    #[test]
+    fn thirty_two_change_cipher_specs_in_a_row_are_dropped_and_the_33rd_refused() {
+        let mut reader = RecordReader::new();
+        reader.allow_change_cipher_spec(true);
+        for _ in 0..32 {
+            reader.push(&change_cipher_spec());
+        }
+        reader.push(&[22, 3, 3, 0, 4, 1, 0, 0, 0]);
+        assert!(matches!(reader.next_plaintext(), Ok(Some(_))), "32 dropped");
+        for _ in 0..32 {
+            reader.push(&change_cipher_spec());
+        }
+        assert!(
+            matches!(reader.next_plaintext(), Ok(None)),
+            "the count restarts"
+        );
+        reader.push(&change_cipher_spec());
+        assert_eq!(
+            reader.next_plaintext().err(),
+            Some(Error::InvalidChangeCipherSpec)
+        );
+    }
+
+    #[test]
+    fn a_clear_alert_is_read_during_the_handshake_only() {
+        let mut reader = RecordReader::new();
+        reader.set_opener(Opener::new(keys()));
+        reader.allow_change_cipher_spec(true);
+        reader.push(&[21, 3, 3, 0, 2, 2, 40]);
+        let alert = reader.next_plaintext().expect("read").expect("an alert");
+        assert_eq!(
+            (alert.content_type, alert.content),
+            (ContentType::Alert, &[2, 40][..])
+        );
+        reader.allow_change_cipher_spec(false);
+        reader.push(&[21, 3, 3, 0, 2, 2, 40]);
+        assert_eq!(reader.next_plaintext().err(), Some(Error::UnexpectedRecord));
+        let mut reader = RecordReader::new();
+        reader.set_opener(Opener::new(keys()));
+        reader.allow_change_cipher_spec(true);
+        reader.push(&[22, 3, 3, 0, 4, 1, 0, 0, 0]);
+        assert_eq!(reader.next_plaintext().err(), Some(Error::UnexpectedRecord));
+    }
+
+    #[test]
+    fn records_of_16640_bytes_are_framed_and_16641_refused() {
+        let mut deframer = Deframer::new();
+        let mut wire = vec![23, 3, 3, 0x41, 0x00];
+        wire.resize(5 + 16_640, 0);
+        deframer.push(&wire);
+        assert_eq!(
+            deframer
+                .next_record()
+                .expect("16,640 bytes")
+                .map(|r| r.fragment.len()),
+            Some(16_640)
+        );
+        let mut deframer = Deframer::new();
+        deframer.push(&[23, 3, 3, 0x41, 0x01]);
+        assert_eq!(deframer.next_record().err(), Some(Error::RecordOverflow));
+    }
+
+    #[test]
+    fn append_wiping_keeps_only_the_unread_bytes() {
+        let mut buffer = Vec::with_capacity(8);
+        let mut start = 0;
+        super::append_wiping(&mut buffer, &mut start, b"abcdef");
+        start = 4;
+        super::append_wiping(&mut buffer, &mut start, b"gh");
+        assert_eq!((buffer.as_slice(), start), (&b"efgh"[..], 0));
+        start = 1;
+        super::append_wiping(&mut buffer, &mut start, b"ijklmnopqrstuvwxyz");
+        assert_eq!(buffer, b"fghijklmnopqrstuvwxyz");
+    }
+
+    /// A plaintext handshake record holding `content`.
+    fn handshake_record(content: &[u8]) -> Vec<u8> {
+        let mut record = vec![22, 3, 3];
+        record.extend_from_slice(&(content.len() as u16).to_be_bytes());
+        record.extend_from_slice(content);
+        record
+    }
+
+    #[test]
+    fn a_change_cipher_spec_inside_a_handshake_message_is_refused() {
+        let message = [1, 0, 0, 6, 1, 2, 3, 4, 5, 6];
+        let mut reader = super::MessageReader::new(1 << 16);
+        reader.allow_change_cipher_spec(true);
+        reader.push(&handshake_record(&message[..6]));
+        reader.push(&change_cipher_spec());
+        reader.push(&handshake_record(&message[6..]));
+        let error = reader.next_received().err();
+        assert_eq!(error, Some(Error::IncompleteHandshakeMessage));
+        assert_eq!(error.map(|e| e.alert().code()), Some(10));
+    }
+
+    #[test]
+    fn a_change_cipher_spec_between_messages_is_dropped() {
+        let message = [1, 0, 0, 2, 7, 7];
+        let mut reader = super::MessageReader::new(1 << 16);
+        reader.allow_change_cipher_spec(true);
+        reader.push(&handshake_record(&message));
+        reader.push(&change_cipher_spec());
+        reader.push(&handshake_record(&message));
+        for _ in 0..2 {
+            let Ok(Some(super::Received::Handshake(read))) = reader.next_received() else {
+                panic!("a message");
+            };
+            assert_eq!(read.encoded, message);
+        }
+        assert_eq!(reader.next_received(), Ok(None));
+    }
+
+    #[test]
+    fn an_alert_inside_a_handshake_message_is_refused() {
+        let mut reader = super::MessageReader::new(1 << 16);
+        reader.push(&handshake_record(&[1, 0, 0, 6, 1]));
+        reader.push(&[21, 3, 3, 0, 2, 2, 40]);
+        assert_eq!(
+            reader.next_received().err(),
+            Some(Error::IncompleteHandshakeMessage)
+        );
+    }
+
+    #[test]
+    fn a_key_change_inside_a_handshake_message_is_refused() {
+        let mut reader = super::MessageReader::new(1 << 16);
+        reader.push(&handshake_record(&[2, 0, 0, 6, 1]));
+        assert_eq!(reader.next_received(), Ok(None));
+        assert_eq!(
+            reader.set_opener(Opener::new(keys())),
+            Err(Error::IncompleteHandshakeMessage)
+        );
+    }
+
+    #[test]
+    fn an_oversized_client_hello_is_illegal_parameter_at_its_header() {
+        let mut reader = super::MessageReader::new(1 << 16);
+        reader.push(&handshake_record(&[1, 0x01, 0x00, 0x01]));
+        let error = reader.next_received().err();
+        assert_eq!(error, Some(Error::HandshakeMessageTooLarge));
+        assert_eq!(error.map(|e| e.alert().code()), Some(47));
+    }
+
+    #[test]
+    fn an_over_long_record_is_record_overflow_at_its_header() {
+        let mut reader = RecordReader::new();
+        reader.set_opener(Opener::new(keys()));
+        reader.push(&[23, 3, 3, 0x41, 0x01]);
+        let error = reader.next_plaintext().err();
+        assert_eq!(error, Some(Error::RecordOverflow));
+        assert_eq!(error.map(|e| e.alert().code()), Some(22));
+        // In the clear, application data is TLSPlaintext: 2^14 at most.
+        let mut reader = RecordReader::new();
+        reader.push(&[23, 3, 3, 0x40, 0x01]);
+        assert_eq!(reader.next_plaintext().err(), Some(Error::RecordOverflow));
+        let mut reader = RecordReader::new();
+        reader.push(&[23, 3, 3, 0x40, 0x00]);
+        assert!(
+            matches!(reader.next_plaintext(), Ok(None)),
+            "waits for 2^14 bytes"
         );
     }
 }

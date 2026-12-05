@@ -135,6 +135,23 @@ impl Address {
         fill(&mut out, &fields);
         out
     }
+
+    /// ADRS_c (Figure 18) as the big-endian words SHA-256 reads: its 22
+    /// bytes, with the last two in the high half of the sixth word and
+    /// zeros in the low half.
+    pub(super) fn compressed_words(self) -> [u32; 6] {
+        let tree_high = (self.tree >> 32) as u32;
+        let tree_low = self.tree as u32;
+        let kind = u32::from(self.kind as u8);
+        [
+            (self.layer << 24) | (tree_high >> 8),
+            (tree_high << 24) | (tree_low >> 8),
+            (tree_low << 24) | (kind << 16) | (self.key_pair >> 16),
+            (self.key_pair << 16) | (self.chain >> 16),
+            (self.chain << 16) | (self.hash >> 16),
+            self.hash << 16,
+        ]
+    }
 }
 
 /// Writes `fields` back to back into `out`, whose length is their total.
@@ -177,6 +194,21 @@ mod tests {
         expected[9] = full[19];
         expected[10..].copy_from_slice(&full[20..32]);
         assert_eq!(sample().to_compressed(), expected);
+    }
+
+    #[test]
+    fn compressed_words_read_the_compressed_bytes_big_endian() {
+        let mut bytes = [0u8; 24];
+        bytes[..22].copy_from_slice(&sample().to_compressed());
+        let expected: [u32; 6] = core::array::from_fn(|i| {
+            u32::from_be_bytes([
+                bytes[4 * i],
+                bytes[4 * i + 1],
+                bytes[4 * i + 2],
+                bytes[4 * i + 3],
+            ])
+        });
+        assert_eq!(sample().compressed_words(), expected);
     }
 
     #[test]
