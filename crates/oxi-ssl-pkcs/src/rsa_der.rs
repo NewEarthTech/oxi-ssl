@@ -400,6 +400,24 @@ mod tests {
         assert_eq!(writer.into_vec(), [0x30, 0x00]);
     }
 
+    /// `octets` octets of 0xff, with the sign octet a DER INTEGER gives them.
+    fn positive(octets: usize) -> Vec<u8> {
+        [&[0][..], &vec![0xff; octets]].concat()
+    }
+
+    #[test]
+    fn parts_may_be_as_long_as_the_modulus_allows() {
+        // A 2,048-bit n, 256 octets after its sign octet, as every part here.
+        let n = positive(256);
+        let fits = |d: &[u8], p: &[u8], q: &[u8], crt: &[u8]| {
+            super::lengths_fit(&n, [d, p, q, crt, crt, crt])
+        };
+        assert!(fits(&n, &positive(129), &positive(128), &n));
+        assert!(!fits(&n, &positive(129), &positive(129), &n));
+        assert!(!fits(&positive(257), &positive(128), &positive(128), &n));
+        assert!(!fits(&n, &positive(128), &positive(128), &positive(257)));
+    }
+
     #[test]
     fn salt_lengths_stop_at_2_to_the_31_minus_1() {
         let longest = RsaPssParameters::new(Algorithm::Sha256, Algorithm::Sha256, (1 << 31) - 1)
