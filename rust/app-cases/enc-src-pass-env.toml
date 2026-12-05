@@ -1,0 +1,7 @@
+bin.name = "openssl"
+args = ["enc", "-aes-128-cbc", "-S", "0102030405060708", "-p", "-in", "enc/text.txt", "-pass", "env:ENCPASS"]
+env.add.ENCPASS = "secret"
+status.code = 0
+fs.sandbox = true
+fs.base = "enc-src-pass-env.in"
+binary = true

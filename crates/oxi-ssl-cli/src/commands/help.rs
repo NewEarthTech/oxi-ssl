@@ -1,6 +1,6 @@
 //! `help`: list the commands, or show one command's summary.
 
-use super::{DIGEST_COMMANDS, STANDARD, columns};
+use super::{CIPHER_COMMANDS, DIGEST_COMMANDS, STANDARD, columns};
 use crate::Io;
 use crate::opts::{Entry, Spec};
 
@@ -47,6 +47,8 @@ fn listing() -> String {
     out.push_str(&columns(STANDARD.iter().map(|c| c.name), false));
     out.push_str("Message Digest commands (see the `dgst' command for more details)\n");
     out.push_str(&columns(DIGEST_COMMANDS.iter().copied(), false));
+    out.push_str("Cipher commands (see the `enc' command for more details)\n");
+    out.push_str(&columns(CIPHER_COMMANDS.iter().copied(), false));
     out
 }
 
@@ -58,9 +60,9 @@ mod tests {
     fn help_lists_commands_on_stderr() {
         let (code, out, err) = run(&["help"], b"");
         let expected = format!(
-            "help:\n\nStandard commands\n{:<18}{:<18}{:<18}{:<18}\n{:<18}{:<18}{:<18}{:<18}\n\n\
+            "help:\n\nStandard commands\n{:<18}{:<18}{:<18}{:<18}\n{:<18}{:<18}{:<18}{:<18}\n{:<18}\n\n\
              Message Digest commands (see the `dgst' command for more details)\n",
-            "dgst", "genpkey", "help", "list", "pkey", "pkeyutl", "rand", "version"
+            "dgst", "enc", "genpkey", "help", "list", "pkey", "pkeyutl", "rand", "version"
         );
         assert_eq!(
             (code, out.as_str(), err.starts_with(&expected)),

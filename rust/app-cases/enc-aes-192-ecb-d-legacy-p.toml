@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["enc", "-d", "-aes-192-ecb", "-k", "secret", "-p", "-in", "enc/aes-192-ecb.legacy"]
+status.code = 1
+fs.sandbox = true

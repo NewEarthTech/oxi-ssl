@@ -267,7 +267,7 @@ fn c_string(line: &[u8]) -> Passphrase {
 /// terminal, echo is off while the line is typed.
 pub fn prompt_input(name: &[u8], io: &mut Io<'_>) -> Option<Passphrase> {
     let prompt = [&b"Enter pass phrase for "[..], name, b":"].concat();
-    ask(&prompt, io)
+    ask(&prompt, PROMPT_MAX, io)
 }
 
 /// Asks for the passphrase to encrypt a key with, twice, as the oracle
@@ -275,8 +275,25 @@ pub fn prompt_input(name: &[u8], io: &mut Io<'_>) -> Option<Passphrase> {
 /// either answer is missing or they differ, which the oracle reports with
 /// `Verify failure`.
 pub fn prompt_output(io: &mut Io<'_>) -> Option<Passphrase> {
-    let first = ask(b"Enter pass phrase:", io)?;
-    let second = ask(b"Verifying - Enter pass phrase:", io)?;
+    prompt_verified(b"Enter pass phrase:", true, PROMPT_MAX, io)
+}
+
+/// Asks with `prompt` for a passphrase of at most `max` bytes, and when
+/// `verify`, asks again with `Verifying - ` before the prompt. `None` when
+/// an answer is missing or too long, or the two differ, which prints
+/// `Verify failure`.
+pub fn prompt_verified(
+    prompt: &[u8],
+    verify: bool,
+    max: usize,
+    io: &mut Io<'_>,
+) -> Option<Passphrase> {
+    let first = ask(prompt, max, io)?;
+    if !verify {
+        return Some(first);
+    }
+    let again = [&b"Verifying - "[..], prompt].concat();
+    let second = ask(&again, max, io)?;
     if first.as_slice() != second.as_slice() {
         say!(io.stderr, "Verify failure");
         return None;
@@ -284,17 +301,18 @@ pub fn prompt_output(io: &mut Io<'_>) -> Option<Passphrase> {
     Some(first)
 }
 
-/// Writes `prompt` to stderr, reads the answer from stdin, and ends the
-/// prompt's line. A terminal's echo is turned off around the read, with
-/// `stty`; if it cannot be, nothing is read.
-fn ask(prompt: &[u8], io: &mut Io<'_>) -> Option<Passphrase> {
+/// Writes `prompt` to stderr, reads the answer from stdin, at most `max`
+/// bytes and a newline, and ends the prompt's line. A terminal's echo is
+/// turned off around the read, with `stty`; if it cannot be, nothing is
+/// read.
+fn ask(prompt: &[u8], max: usize, io: &mut Io<'_>) -> Option<Passphrase> {
     let _ = io.stderr.write_all(prompt);
     let _ = io.stderr.flush();
     let terminal = io.stdin.is_terminal();
     let line = if terminal && !set_echo(false) {
         None
     } else {
-        let line = io.stdin.read_line(PROMPT_MAX + 1);
+        let line = io.stdin.read_line(max + 1);
         if terminal {
             set_echo(true);
         }
