@@ -147,9 +147,30 @@ pub fn hex_pair(byte: u8) -> [u8; 2] {
     [digit(byte >> 4), digit(byte & 0x0f)]
 }
 
-/// The system's text for an I/O error, without the `(os error N)` that Rust
-/// adds: "No such file or directory".
+/// The C library's text for an I/O error, as the oracle prints it: "No such
+/// file or directory". On Unix that is the system's own text, without the
+/// `(os error N)` that Rust adds. Windows words its errors differently
+/// ("The system cannot find the file specified."), while the oracle there
+/// prints the C library's text, so the common errors are named by kind.
 pub fn strerror(error: &std::io::Error) -> String {
+    #[cfg(not(unix))]
+    {
+        use std::io::ErrorKind;
+        let text = match error.kind() {
+            ErrorKind::NotFound => Some("No such file or directory"),
+            ErrorKind::PermissionDenied => Some("Permission denied"),
+            ErrorKind::AlreadyExists => Some("File exists"),
+            ErrorKind::IsADirectory => Some("Is a directory"),
+            ErrorKind::NotADirectory => Some("Not a directory"),
+            ErrorKind::StorageFull => Some("No space left on device"),
+            ErrorKind::BrokenPipe => Some("Broken pipe"),
+            ErrorKind::InvalidInput => Some("Invalid argument"),
+            _ => None,
+        };
+        if let Some(text) = text {
+            return text.to_string();
+        }
+    }
     let text = error.to_string();
     match text.find(" (os error ") {
         Some(end) => text[..end].to_string(),

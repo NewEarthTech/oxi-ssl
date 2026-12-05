@@ -6,7 +6,8 @@
 #
 # The recording runs in an empty folder, so the documented examples under
 # docs/ are not recorded, and is copied over the recorded files here. The
-# hand-written files (cases.jsonl, pending.jsonl, README.md, .gitignore) stay.
+# hand-written files (cases.jsonl, pending.jsonl, README.md, .gitignore,
+# .gitattributes) stay.
 #
 # Two normalizers apply to both sides at replay:
 # - stack: OpenSSL's error-stack lines (`<thread>:error:<code>:...`) at the end
@@ -186,7 +187,7 @@ rust-anything app record "$work" --no-traps \
   -- "$oracle"
 
 find "$cases" -mindepth 1 -maxdepth 1 \
-  ! -name cases.jsonl ! -name pending.jsonl ! -name README.md ! -name .gitignore \
+  ! -name cases.jsonl ! -name pending.jsonl ! -name README.md ! -name .gitignore ! -name .gitattributes \
   -exec rm -rf {} +
 cp -R "$work/$cases/." "$cases/"
 rm -f "$cases/replay-report.md"
