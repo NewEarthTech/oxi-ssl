@@ -407,6 +407,9 @@
     "pkey-der-as-pem": [
       "stderr"
     ],
+    "pkey-ec-sec1-pem-as-der": [
+      "stderr"
+    ],
     "pkey-in-directory": [
       "stderr"
     ],
@@ -1662,6 +1665,16 @@
     "pkeyutl-ml-dsa-44-derive",
     "pkeyutl-ml-dsa-87-derive",
     "pkeyutl-ml-kem-512-derive",
-    "pkeyutl-slh-dsa-sha2-128s-derive"
+    "pkeyutl-slh-dsa-sha2-128s-derive",
+    "pkey-ec-sec1",
+    "pkey-ec-sec1-pem",
+    "pkey-ec-sec1-der",
+    "pkey-ec-sec1-der-any-format",
+    "pkey-ec-sec1-der-as-pem",
+    "pkey-ec-sec1-pem-as-der",
+    "pkey-ec-sec1-p-521-text",
+    "pkey-ec-sec1-pubin",
+    "pkeyutl-ec-sec1-derive",
+    "pkeyutl-ec-sec1-verify"
   ]
 }

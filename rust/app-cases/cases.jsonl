@@ -966,3 +966,13 @@
 {"name": "pkeyutl-ml-dsa-87-derive", "args": ["pkeyutl", "-derive", "-inkey", "keys/ML-DSA-87.pem", "-peerkey", "keys/ML-DSA-87.pub"]}
 {"name": "pkeyutl-ml-kem-512-derive", "args": ["pkeyutl", "-derive", "-inkey", "keys/ML-KEM-512.pem", "-peerkey", "keys/ML-KEM-512.pub"]}
 {"name": "pkeyutl-slh-dsa-sha2-128s-derive", "args": ["pkeyutl", "-derive", "-inkey", "keys/SLH-DSA-SHA2-128s.pem", "-peerkey", "keys/SLH-DSA-SHA2-128s.pub"]}
+{"name": "pkey-ec-sec1", "args": ["pkey", "-in", "sec1.pem", "-pubout"], "files": {"sec1.pem": "-----BEGIN EC PRIVATE KEY-----\nMHcCAQEEIICo0vc6SeathjjZvztjs7y2J8siw975o3MV1VtCOUCjoAoGCCqGSM49\nAwEHoUQDQgAEpScb0fQ+75ibKOAsUQ9yWcIzhHkPORcTf6LEas9SzXKpIPoGN+rn\ndIvswA/vdDIZc5tU6C8nJE4TnBB8ZXlMng==\n-----END EC PRIVATE KEY-----\n"}}
+{"name": "pkey-ec-sec1-pem", "args": ["pkey", "-in", "keys/P-256.sec1.pem"]}
+{"name": "pkey-ec-sec1-der", "args": ["pkey", "-in", "keys/P-256.sec1.der", "-inform", "DER"]}
+{"name": "pkey-ec-sec1-der-any-format", "args": ["pkey", "-in", "keys/P-256.sec1.der", "-pubout"]}
+{"name": "pkey-ec-sec1-der-as-pem", "args": ["pkey", "-in", "keys/P-256.sec1.der", "-inform", "PEM"]}
+{"name": "pkey-ec-sec1-pem-as-der", "args": ["pkey", "-in", "keys/P-256.sec1.pem", "-inform", "DER"]}
+{"name": "pkey-ec-sec1-p-521-text", "args": ["pkey", "-in", "keys/P-521.sec1.pem", "-text", "-noout"]}
+{"name": "pkey-ec-sec1-pubin", "args": ["pkey", "-pubin", "-in", "keys/P-256.sec1.pem"]}
+{"name": "pkeyutl-ec-sec1-derive", "args": ["pkeyutl", "-derive", "-inkey", "keys/P-256.sec1.der", "-peerkey", "keys/P-256-peer.pub"]}
+{"name": "pkeyutl-ec-sec1-verify", "args": ["pkeyutl", "-verify", "-inkey", "keys/P-256.sec1.pem", "-in", "keys/P-256.digest", "-sigfile", "keys/P-256.sig"]}

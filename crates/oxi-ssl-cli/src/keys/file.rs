@@ -7,6 +7,7 @@
 use std::io::{ErrorKind, Read, Write};
 
 use oxi_ssl::asn1::{Tag, ber_to_der};
+use oxi_ssl::pem::Pem;
 use oxi_ssl::pkcs::{KeyAlgorithm, PrivateKey, PrivateKeyInfo, PublicKey};
 use oxi_ssl::rand::SystemRng;
 use zeroize::Zeroizing;
@@ -17,6 +18,7 @@ use crate::commands::strerror;
 use crate::opts::{self, FileFormat};
 
 const PRIVATE_KEY_LABEL: &str = "PRIVATE KEY";
+const EC_PRIVATE_KEY_LABEL: &str = "EC PRIVATE KEY";
 const PUBLIC_KEY_LABEL: &str = "PUBLIC KEY";
 
 /// A failure already reported on stderr in the oracle's words, so the
@@ -184,21 +186,35 @@ const ONE_ASYMMETRIC_KEY: [(u32, Tag); 1] = [(1, Tag::BIT_STRING)];
 /// The longest DER a private key file is rewritten to.
 const MAX_KEY_DER: usize = 1 << 20;
 
-/// A PKCS#8 private key, in DER or in the BER that RFC 5958 asks readers
-/// to take and both oracles read: it is rewritten as DER first.
+/// A private key in DER: PKCS#8, or in the BER that RFC 5958 asks readers
+/// to take and both oracles read, which is rewritten as DER first; or an EC
+/// key as a SEC 1 ECPrivateKey, which OpenSSL 3.5 writes for EC keys.
 fn private_from_der(der: &[u8], codecs: &KeyCodecs) -> Option<PrivateKey> {
+    pkcs8_from_der(der, codecs).or_else(|| PrivateKey::from_sec1_der(der).ok())
+}
+
+fn pkcs8_from_der(der: &[u8], codecs: &KeyCodecs) -> Option<PrivateKey> {
     let der = ber_to_der(der, &ONE_ASYMMETRIC_KEY, MAX_KEY_DER).ok()?;
     let info = PrivateKeyInfo::from_der(&der).ok()?;
     let algorithm = KeyAlgorithm::from_oid(info.algorithm.oid())?;
     PrivateKey::from_pkcs8_with(&info, &codecs.decode_options(algorithm), &mut SystemRng).ok()
 }
 
+/// The private key a PEM block holds: PKCS#8 under `PRIVATE KEY`, SEC 1
+/// under `EC PRIVATE KEY`.
+fn private_from_block(block: &Pem, codecs: &KeyCodecs) -> Option<PrivateKey> {
+    match block.label() {
+        PRIVATE_KEY_LABEL => pkcs8_from_der(block.contents(), codecs),
+        EC_PRIVATE_KEY_LABEL => PrivateKey::from_sec1_der(block.contents()).ok(),
+        _ => None,
+    }
+}
+
 fn private_from_pem(text: &[u8], codecs: &KeyCodecs) -> Option<PrivateKey> {
     oxi_ssl::pem::decode_all(text)
         .ok()?
         .iter()
-        .filter(|block| block.label() == PRIVATE_KEY_LABEL)
-        .find_map(|block| private_from_der(block.contents(), codecs))
+        .find_map(|block| private_from_block(block, codecs))
 }
 
 /// A public key, or the public half of a private key when `private`
@@ -217,10 +233,9 @@ fn public_from_pem(text: &[u8], private: Option<&KeyCodecs>) -> Option<PublicKey
         .iter()
         .find_map(|block| match block.label() {
             PUBLIC_KEY_LABEL => PublicKey::from_der(block.contents()).ok(),
-            PRIVATE_KEY_LABEL => private
-                .and_then(|codecs| private_from_der(block.contents(), codecs))
+            _ => private
+                .and_then(|codecs| private_from_block(block, codecs))
                 .map(|key| key.public_key()),
-            _ => None,
         })
 }
 

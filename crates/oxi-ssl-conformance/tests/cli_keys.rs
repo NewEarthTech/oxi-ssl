@@ -270,7 +270,7 @@ fn public_der(bench: &Bench, side: Side<'_>, key: &str, inform: &str) -> Vec<u8>
 /// A key one side makes is read by the other, which finds the same public
 /// key, calls it valid, and writes it as DER that the first side reads back.
 /// OpenSSL 3.5 writes an EC key as SEC 1 DER rather than PKCS #8, which
-/// oxi-ssl does not read, so that last step is skipped for it.
+/// oxi-ssl reads too.
 #[test]
 fn keys_pass_both_ways() {
     let mut algorithms: Vec<&str> = KEMS.to_vec();
@@ -299,17 +299,6 @@ fn keys_pass_both_ways() {
                     "{algorithm}: {}",
                     reader.name()
                 );
-                if let Side::Oracle(old) = reader
-                    && algorithm.starts_with("P-")
-                    && !old.at_least(4, 1)
-                {
-                    eprintln!(
-                        "SKIP: keys: {algorithm}: {} writes EC keys as SEC 1 DER, which \
-                         oxi-ssl does not read",
-                        old.version
-                    );
-                    continue;
-                }
                 bench.ok(
                     reader,
                     &[

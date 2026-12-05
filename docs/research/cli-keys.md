@@ -18,7 +18,7 @@ Replaying the corpus with the 3.5.10 binary passes 798 of 964 cases (`rust-anyth
 | A one-shot signature over stdin: `Error: unable to determine size of file '(null)' for oneshot operation` | `Error: unable to determine file size for oneshot operation` | 1 | `openssl pkeyutl -sign -inkey keys/ML-DSA-44.pem < keys/msg.txt` |
 | `-provparam ml-dsa.retain_seed=no` drops the seed from the key file but `-text` still dumps it | The dump leaves it out too | 1 | `openssl genpkey -algorithm ML-DSA-44 -pkeyopt hexseed:00...1f -provparam ml-dsa.retain_seed=no -text` |
 
-The PEM and DER encodings of every key, ciphertext, and deterministic signature are the same in both. `crates/oxi-ssl-conformance/tests/cli_keys.rs` passes against both; it skips one step for 3.5.10, reading back the SEC 1 DER it writes for EC keys, which oxi-ssl does not read.
+The PEM and DER encodings of every key, ciphertext, and deterministic signature are the same in both. `crates/oxi-ssl-conformance/tests/cli_keys.rs` passes against both, reading back the SEC 1 DER 3.5.10 writes for EC keys.
 
 ## genpkey
 
@@ -36,6 +36,7 @@ The PEM and DER encodings of every key, ciphertext, and deterministic signature 
 - Read first, as in `genpkey`: an unlisted option, a parameter, `-text` with `-text_pub` (`Warning: The -text option is ignored with -text_pub`), and `-traditional` with no private key written (`Warning: -traditional is ignored with no private key output`). `-pubin` implies `-pubout`.
 - Then the key is read. A missing file gives `Could not open file or uri for loading private key of key from F: No such file or directory`, and so does any file that does not open, with its reason, except one the user may not read, which gets no reason: `Could not open file or uri for loading private key of key from F`. A folder, and a file holding no private key, give `Could not find or decode private key of key from F`; with `-pubin`, `... of Public Key from F`. From stdin with `-pubin`, only public keys are read. A private key file read with `-pubin` gives its public key. `-in -` names a file called `-`, not stdin.
 - Key files may be BER, as RFC 5958 asks readers to allow: both oracles read a PrivateKeyInfo or SubjectPublicKeyInfo with long-form or indefinite lengths and constructed strings (`docs/research/key-formats.md`, "BER key files"), and so does every command here, which rewrites a key as DER before it reads it. The fixtures `keys/ber-c14.der` to `ber-c25.der` and `ber-c19.pem` are one such key each way.
+- An EC key may also be a SEC 1 ECPrivateKey (RFC 5915): a PEM block labelled `EC PRIVATE KEY`, which `ec` writes, or its DER, which `ec -outform DER` and 3.5.10's `pkey -outform DER` write. Every command reads it, through `PrivateKey::from_sec1_der`, wherever it reads a PKCS#8 key: PEM only with `-inform PEM`, DER only with `-inform DER`, either with no format. `pkey` writes it back as PKCS#8, as the oracle does; writing SEC 1 (`-traditional`) is pending.
 - Reading an ML-KEM key held only in its expanded form runs a pairwise test that draws a random message. When the generator fails there, every key command reports the key as unreadable, `Could not find or decode private key of key from F` (`pkeyutl`: `Could not find or decode private key from F` and `pkeyutl: Error loading key`), exit 1, and oxi-ssl does the same. Checked by running both binaries under `strace -e inject=getrandom:error=EIO` on a key written with `genpkey -algorithm ML-KEM-512 -encopt output_formats:priv-only`; no case, since the corpus cannot make the generator fail.
 - Then `-out` is opened, mode 0600 when a private key or its private text is written. `-check` and `-pubcheck` print `Key is valid`; oxi-ssl refuses an inconsistent key when it reads it, so every key it reads is valid (pending: the oracle reads an SLH-DSA key whose root does not match its seeds and says `Key is invalid` only under `-check`).
 - `-text` or `-text_pub` with `-outform DER` and no `-noout` gives `Error: Text output cannot be combined with DER output`, exit 1.
@@ -92,7 +93,6 @@ Each has a line in `rust/app-cases/pending.jsonl`.
 - An EC private key whose public point does not match its scalar is refused when it is read; the oracle reads it and only `-check` calls it invalid, as for the SLH-DSA key whose root does not match its seeds.
 - `dgst -passin`, `-d`, and `-propquery` are refused as unknown digests; the oracle ignores `-passin` without a key.
 - DHKEM (`-encap` with X25519, X448, or EC; `-kemop`), `-kdf`, `-rev`, `-asn1parse`, `-certin`, parameter generation, explicit EC parameters, `-ec_conv_form`, `-ec_param_enc`, `-traditional` for EC, property queries, and the provider options are not implemented.
-- SEC 1 EC private keys (`-----BEGIN EC PRIVATE KEY-----`, and the DER 3.5.10 writes) are not read: oxi-ssl-pkcs has no public decoder for them.
 - The oracle reads `0x-1`, `--1`, and `-0x-1` as integers; oxi-ssl refuses them.
 
 ## Speed

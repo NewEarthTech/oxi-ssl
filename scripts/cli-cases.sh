@@ -79,6 +79,8 @@ unhex() {
 #   ECDSA signature of the digest P-256.digest; P-256.msg.sig and
 #   P-384.msg.sig: deterministic ECDSA signatures (RFC 6979) of msg.txt
 #   under SHA-256 and SHA-384.
+# - P-256.sec1.pem, P-256.sec1.der, P-521.sec1.pem: those EC keys as SEC 1
+#   ECPrivateKeys, the form `ec` writes and OpenSSL 3.5's pkey -outform DER.
 # - ber-c14.der to ber-c25.der, and ber-c19.pem: an Ed25519 key with the
 #   seed 07 07 ... in BER that is not DER, which RFC 5958 asks readers to
 #   take (docs/research/key-formats.md, "BER key files", names each);
@@ -176,6 +178,9 @@ PEM
     -pkeyopt nonce-type:1 -out P-256.msg.sig
   "$oracle" pkeyutl -sign -inkey P-384.pem -digest sha384 -in msg.txt \
     -pkeyopt nonce-type:1 -out P-384.msg.sig
+  "$oracle" ec -in P-256.pem -out P-256.sec1.pem 2>/dev/null
+  "$oracle" ec -in P-256.pem -outform DER -out P-256.sec1.der 2>/dev/null
+  "$oracle" ec -in P-521.pem -out P-521.sec1.pem 2>/dev/null
   ber_fixtures
   unhex 3046022100fa235e8a5670ec410c0c6535102bce92c5d90e3cb3dc32bef5654cf93c70d239022100d8bacf9640c6948db2457124af6e4a1fe7dc3d611376579c13e469109a951b44 P-256.sig
   head -n 3 ML-DSA-44.pem >truncated.pem

@@ -2109,6 +2109,38 @@
       "digest": "456d2ee582159a2ec0d1763c9ae043e03da3874aa79f0a9471db94151d865921",
       "wild": []
     },
+    "pkey-ec-sec1": {
+      "digest": "ccd886f177d5a40182e9ca839e5f12fa8e9a9156130a095cf87c0a2d4fda5680",
+      "wild": []
+    },
+    "pkey-ec-sec1-der": {
+      "digest": "5f2b6b721c775490b7d046d6b27f455a29eaa71eb5709e8401be2720e6b8fc55",
+      "wild": []
+    },
+    "pkey-ec-sec1-der-any-format": {
+      "digest": "44ccb48744057559da0bed657aa139a34d49da21b3b82dd741018341d94b4c5a",
+      "wild": []
+    },
+    "pkey-ec-sec1-der-as-pem": {
+      "digest": "21dcb2fe371e4931c07e3a08f4a367dba6846c105ab0ac03cef4dc0d20025608",
+      "wild": []
+    },
+    "pkey-ec-sec1-p-521-text": {
+      "digest": "aac467ecb8f83fbcb5b694887090c569893a9ba761c83da5398db713c9b800db",
+      "wild": []
+    },
+    "pkey-ec-sec1-pem": {
+      "digest": "62c008af09a2f8a8e4eb08a27fdc05fc95d66e31da19cdca6a164ba74f52ee2b",
+      "wild": []
+    },
+    "pkey-ec-sec1-pem-as-der": {
+      "digest": "743bbe1d114a9f4ded033995c9915d136b54548209723a7716a4cbd7cd7ca843",
+      "wild": []
+    },
+    "pkey-ec-sec1-pubin": {
+      "digest": "acead9bdfe86ab69984f348a97c6ce17f1b9e18eb61668c3890e8902ae9d3598",
+      "wild": []
+    },
     "pkey-ed25519-check": {
       "digest": "75cb34852943fb12d77a1518042c21857936f28b76893db881aa437923743740",
       "wild": []
@@ -2943,6 +2975,14 @@
     },
     "pkeyutl-derive-without-peer": {
       "digest": "c63fcbfdd2e80444d9e160fb59a5b47eee853aefa3a9ca58612f8881fcb4e5a6",
+      "wild": []
+    },
+    "pkeyutl-ec-sec1-derive": {
+      "digest": "4a293dc9660066a321f876ae0eee800f3f10ec1fd4fb93e807e6f5386f6c2b3f",
+      "wild": []
+    },
+    "pkeyutl-ec-sec1-verify": {
+      "digest": "1f84d7d6c31e7fef5d1ed328ebe9047a7dccc84a9e3546cf2ff88f3bcf0c872a",
       "wild": []
     },
     "pkeyutl-ecdsa-digest-unknown": {
