@@ -6,8 +6,9 @@
 //! The handshake itself is the client's or the server's state machine
 //! (`client` and `server`), whose states are types. This module owns what
 //! both roles share: the record layer on each side, the transcript of
-//! received messages, key changes, alerts, and, after the handshake,
-//! KeyUpdate, close_notify, and the exporter.
+//! received messages, key changes, alerts, 0-RTT data, and, after the
+//! handshake, KeyUpdate, NewSessionTicket, post-handshake authentication,
+//! close_notify, and the exporters.
 
 use alloc::boxed::Box;
 use alloc::string::String;
@@ -15,35 +16,60 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::fmt;
 
+use oxi_ssl_pkcs::PublicKey;
 use oxi_ssl_rand::Rng;
 use oxi_ssl_x509::Certificate;
 use zeroize::Zeroize;
 
-use crate::config::BoxedRng;
+use crate::codec::CodeSet;
+use crate::config::{BoxedRng, ClientAuth};
 use crate::deframer::append_wiping;
 use crate::deframer::{MessageReader, Received};
+use crate::extension::{PskModes, SIGNATURE_ALGORITHMS, read_scheme_list};
 use crate::message::{
-    KeyUpdateRequest, check_new_session_ticket, decode_key_update, encode_key_update, kind,
+    CertificateMessage, CertificateRequest, CertificateVerify, KeyUpdateRequest, NewSessionTicket,
+    decode_key_update, encode_certificate, encode_certificate_request, encode_certificate_verify,
+    encode_finished, encode_key_update, kind,
 };
 use crate::record::LEGACY_VERSION;
+use crate::resumption::{MAX_TICKET_LIFETIME, Ticket};
+use crate::signature::{Signer, certificate_verify_content};
 use crate::{
     Alert, AlertDescription, CipherSuite, ClientConfig, ContentType, Error, ExporterSecret, KeyLog,
-    MAX_PLAINTEXT_LEN, NamedGroup, Opener, SealStatus, Sealer, ServerConfig, SignatureScheme,
-    TrafficKeys, TrafficSecret, UnixTime, client, server, write_plaintext,
+    MAX_PLAINTEXT_LEN, NamedGroup, Opener, ResumptionSecret, SealStatus, Sealer, ServerConfig,
+    SignatureScheme, TrafficKeys, TrafficSecret, Transcript, UnixTime, client, server,
+    write_plaintext,
 };
 
 /// The longest handshake message accepted: room for a Certificate holding
 /// a chain of SLH-DSA-SHA2-256f certificates, at about 50 KB each.
 const MAX_HANDSHAKE_MESSAGE_LEN: usize = 1 << 18;
 
-/// The most 0-RTT bytes a server drops after a HelloRetryRequest: the
-/// largest early-data limit OpenSSL advertises by default, 16,384 bytes,
-/// plus one record's overhead.
-const EARLY_DATA_SKIP: usize = (1 << 14) + 256 + 5;
+/// The most 0-RTT bytes a server drops when it refuses 0-RTT data: OpenSSL's
+/// default `recv_max_early_data`, 16,384 bytes, plus one record's overhead
+/// (SSL_read_early_data(3)), or the server's own `max_early_data` and that
+/// overhead when that is larger.
+pub(crate) const EARLY_DATA_SKIP: usize = (1 << 14) + 256 + 5;
 
 /// The last write epoch a sender may reach (§4.7.3): 2^48 − 1. Application
 /// data starts at epoch 3.
 const MAX_WRITE_EPOCH: u64 = (1 << 48) - 1;
+
+/// What became of 0-RTT data (RFC 9846 §2.3, §4.3.10).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum EarlyData {
+    /// None was offered.
+    #[default]
+    NotOffered,
+    /// The client offered it, and the server has not answered yet.
+    Offered,
+    /// The server took it.
+    Accepted,
+    /// The server refused it: none of the 0-RTT data the client sent was
+    /// delivered, and the client may send it again as ordinary data once
+    /// the handshake is done, if that is safe.
+    Rejected,
+}
 
 /// What a connection has agreed with its peer so far.
 #[derive(Default)]
@@ -57,6 +83,29 @@ pub(crate) struct Session {
     pub(crate) alpn: Option<Vec<u8>>,
     pub(crate) server_name: Option<String>,
     pub(crate) hello_retried: bool,
+    /// Whether the handshake resumed a session with a ticket's PSK.
+    pub(crate) resumed: bool,
+    pub(crate) early_data: EarlyData,
+    /// On a client, whether it may still send 0-RTT data; on a server,
+    /// whether it takes 0-RTT records.
+    pub(crate) early_open: bool,
+    /// The 0-RTT bytes this side may still send (client) or take
+    /// (server).
+    pub(crate) early_data_left: usize,
+    /// The 0-RTT bytes the client sent.
+    pub(crate) early_data_sent: usize,
+    pub(crate) early_exporter: Option<ExporterSecret>,
+    /// On a server, the modes of the client's `psk_key_exchange_modes`,
+    /// which decide whether it gets tickets.
+    pub(crate) psk_modes: PskModes,
+    /// On a server, whether the client sent `post_handshake_auth`.
+    pub(crate) post_handshake_auth: bool,
+    /// On a client, the `record_size_limit` the server sent, which its
+    /// tickets keep for 0-RTT records.
+    pub(crate) peer_record_size_limit: Option<u16>,
+    /// The group of the full handshake this session goes back to: the
+    /// one it ran, or the one of the session it resumed.
+    pub(crate) origin_group: Option<NamedGroup>,
 }
 
 /// The record version of a client's first ClientHello (§5.1). Every other
@@ -72,6 +121,9 @@ pub(crate) struct RecordWriter {
     pending: Vec<u8>,
     out: Vec<u8>,
     change_cipher_spec_sent: bool,
+    /// The most content in one protected record, when the peer's
+    /// `record_size_limit` sets it below 2^14 (RFC 8449).
+    max_content: Option<usize>,
 }
 
 impl RecordWriter {
@@ -115,14 +167,34 @@ impl RecordWriter {
         self.pending.extend_from_slice(message);
     }
 
+    /// Holds every protected record from now on to a `TLSInnerPlaintext`
+    /// of at most `limit` bytes, the peer's `record_size_limit` (RFC 8449
+    /// §4): `limit` − 1 bytes of content, with no padding. `None` lifts the
+    /// limit.
+    pub(crate) fn set_record_limit(&mut self, limit: Option<usize>) {
+        self.max_content = limit.map(|limit| limit.saturating_sub(1).clamp(1, MAX_PLAINTEXT_LEN));
+    }
+
+    /// The most content one protected record carries.
+    pub(crate) fn max_content(&self) -> usize {
+        self.max_content.unwrap_or(MAX_PLAINTEXT_LEN)
+    }
+
+    /// Drops the write key: after a HelloRetryRequest, a client's 0-RTT
+    /// key protects nothing more.
+    pub(crate) fn clear_keys(&mut self) {
+        self.sealer = None;
+    }
+
     /// Seals every queued handshake message.
     pub(crate) fn flush(&mut self) -> Result<(), Error> {
         if self.pending.is_empty() {
             return Ok(());
         }
         let mut pending = core::mem::take(&mut self.pending);
+        let max_content = self.max_content();
         let sealer = self.sealer.as_mut().ok_or(Error::InvalidRecord)?;
-        let sealed = pending.chunks(MAX_PLAINTEXT_LEN).try_for_each(|fragment| {
+        let sealed = pending.chunks(max_content).try_for_each(|fragment| {
             sealer
                 .seal(ContentType::Handshake, fragment, 0, &mut self.out)
                 .map(drop)
@@ -139,7 +211,7 @@ impl RecordWriter {
         Ok(())
     }
 
-    fn application_data(&mut self, data: &[u8]) -> Result<SealStatus, Error> {
+    pub(crate) fn application_data(&mut self, data: &[u8]) -> Result<SealStatus, Error> {
         let sealer = self.sealer.as_mut().ok_or(Error::HandshakeIncomplete)?;
         sealer.seal(ContentType::ApplicationData, data, 0, &mut self.out)
     }
@@ -171,9 +243,24 @@ pub(crate) struct Context<'a> {
     /// changes them; the connection installs them once the message ends
     /// its record.
     pub(crate) read_key: Option<TrafficKeys>,
-    /// Set by a server that answered a ClientHello offering early data
-    /// with a HelloRetryRequest, so the 0-RTT records are dropped.
-    pub(crate) skip_early_data: bool,
+    /// The `record_size_limit` this side sent, once the peer agreed to it:
+    /// its protected records are held to it from the next one on.
+    pub(crate) read_limit: Option<usize>,
+    /// How a server drops 0-RTT records it refused.
+    pub(crate) early_skip: EarlySkip,
+}
+
+/// How a server drops the 0-RTT records it refused (§4.3.10).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum EarlySkip {
+    #[default]
+    None,
+    /// After a HelloRetryRequest: every protected record before the second
+    /// ClientHello, up to [`EARLY_DATA_SKIP`] bytes.
+    AfterRetry,
+    /// After a ServerHello: every record the handshake key fails to open,
+    /// up to this many bytes, until one opens.
+    Trial(usize),
 }
 
 impl Context<'_> {
@@ -190,6 +277,37 @@ pub(crate) struct Traffic {
     pub(crate) read: TrafficSecret,
     pub(crate) write: TrafficSecret,
     pub(crate) exporter: ExporterSecret,
+    /// The resumption secret, while tickets may still come (client) or
+    /// go (server).
+    pub(crate) resumption: Option<ResumptionSecret>,
+    /// The handshake's transcript through the client's Finished, while
+    /// post-handshake authentication may still happen (§4.5).
+    pub(crate) transcript: Option<Transcript>,
+    /// The nonce of the next ticket a server sends: a counter, unique on
+    /// the connection (§4.7.1).
+    pub(crate) next_ticket: u64,
+}
+
+/// A server's request for a client certificate after the handshake, and
+/// how far the client's answer has come (§4.7.2).
+struct PendingAuth {
+    context: Vec<u8>,
+    /// The handshake's transcript, the CertificateRequest, and the
+    /// client's messages so far.
+    transcript: Transcript,
+    stage: AuthStage,
+}
+
+enum AuthStage {
+    Certificate,
+    CertificateVerify {
+        chain: Vec<Certificate>,
+        key: Box<PublicKey>,
+    },
+    Finished {
+        chain: Vec<Certificate>,
+        scheme: Option<SignatureScheme>,
+    },
 }
 
 /// Where the connection is.
@@ -261,15 +379,16 @@ impl Role {
 /// Neither buffer has a cap: a caller that keeps handing in bytes without
 /// calling `read` and `take_output` grows them without bound. `Stream`
 /// sends the output after every call, and reads from its transport only
-/// once the data received before is read.
+/// once the data received before is read. A server's 0-RTT data waits
+/// apart, for [`read_early_data`](Connection::read_early_data), and is
+/// capped by its `max_early_data`.
 ///
 /// On any error the connection writes the alert the error names
 /// ([`Error::alert`]) to its output, unless the peer sent one, and every
-/// later call returns the same error.
-///
-/// The connection does not resume sessions: a server sends no
-/// NewSessionTicket and ignores a ClientHello's `pre_shared_key`, and a
-/// client ignores a NewSessionTicket.
+/// later call returns the same error. The calls that a caller can make at
+/// the wrong time ([`send_early_data`](Connection::send_early_data),
+/// [`request_client_certificate`](Connection::request_client_certificate))
+/// return their error without ending the connection.
 pub struct Connection {
     role: Role,
     phase: Phase,
@@ -280,12 +399,17 @@ pub struct Connection {
     received: Vec<u8>,
     /// How much of `received` has been read.
     received_start: usize,
+    /// A server's 0-RTT data, and how much of it has been read.
+    received_early: Vec<u8>,
+    received_early_start: usize,
     peer_closed: bool,
     local_closed: bool,
     /// Whether this side sent a KeyUpdate with `update_requested` that the
     /// peer has not answered yet.
     awaiting_key_update: bool,
     write_epoch: u64,
+    /// A server's unanswered CertificateRequest after the handshake.
+    pending_auth: Option<Box<PendingAuth>>,
 }
 
 impl Connection {
@@ -299,19 +423,30 @@ impl Connection {
             session: Session::default(),
             received: Vec::new(),
             received_start: 0,
+            received_early: Vec::new(),
+            received_early_start: 0,
             peer_closed: false,
             local_closed: false,
             awaiting_key_update: false,
             write_epoch: 3,
+            pending_auth: None,
         }
     }
 
-    /// A client connection, which writes its ClientHello at once.
+    /// A client connection, which writes its ClientHello at once. With a
+    /// session store, it resumes with a ticket the store holds for its
+    /// server name and that is still valid at `now`, the caller's clock,
+    /// and offers 0-RTT data when the configuration and the ticket allow
+    /// it.
     ///
     /// # Errors
     ///
     /// [`Error::Random`] when `rng` fails.
-    pub fn client(config: Arc<ClientConfig>, mut rng: BoxedRng) -> Result<Self, Error> {
+    pub fn client(
+        config: Arc<ClientConfig>,
+        mut rng: BoxedRng,
+        now: UnixTime,
+    ) -> Result<Self, Error> {
         let mut writer = RecordWriter::default();
         let mut session = Session::default();
         let mut cx = Context {
@@ -319,9 +454,10 @@ impl Connection {
             out: &mut writer,
             session: &mut session,
             key_log: config.key_log(),
-            now: UnixTime(0),
+            now,
             read_key: None,
-            skip_early_data: false,
+            read_limit: None,
+            early_skip: EarlySkip::None,
         };
         let state = client::start(Arc::clone(&config), &mut cx)?;
         let mut connection = Self::new(Role::Client(config), rng, Phase::Client(state));
@@ -339,7 +475,7 @@ impl Connection {
 
     /// Takes bytes the peer sent, any number at a time, and handles every
     /// whole record among them. `now` is the caller's clock, which the
-    /// certificate verifier receives.
+    /// certificate verifier receives and tickets are timed by.
     ///
     /// # Errors
     ///
@@ -420,18 +556,67 @@ impl Connection {
         self.settle(result)
     }
 
+    /// Seals as much of `data` as 0-RTT data as the ticket still allows,
+    /// and returns how much: a client may send 0-RTT data from its
+    /// ClientHello until it reads the server's Finished, or until the
+    /// server refuses it (§4.3.10). [`early_data`](Connection::early_data)
+    /// says, once the server has answered, whether the server took it.
+    ///
+    /// 0-RTT data has no forward secrecy and can be replayed (§2.3): send
+    /// only what is safe to deliver twice.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::EarlyDataUnavailable`] when the connection offered no
+    /// 0-RTT data or can no longer send it; the connection goes on. The
+    /// error that ended a failed connection.
+    pub fn send_early_data(&mut self, data: &[u8]) -> Result<usize, Error> {
+        if let Phase::Failed(error) = self.phase {
+            return Err(error);
+        }
+        let open = matches!(self.role, Role::Client(_))
+            && matches!(self.phase, Phase::Client(_))
+            && self.session.early_open;
+        if !open {
+            return Err(Error::EarlyDataUnavailable);
+        }
+        let len = data.len().min(self.session.early_data_left);
+        let result = data[..len]
+            .chunks(self.writer.max_content())
+            .try_for_each(|chunk| self.writer.application_data(chunk).map(drop));
+        self.session.early_data_left -= len;
+        self.session.early_data_sent += len;
+        self.settle(result).map(|()| len)
+    }
+
+    /// What became of 0-RTT data: whether the client offered it and the
+    /// server took it.
+    pub fn early_data(&self) -> EarlyData {
+        self.session.early_data
+    }
+
+    /// How many bytes of 0-RTT data a client sent. When the server refused
+    /// them ([`EarlyData::Rejected`]), none of them was delivered.
+    pub fn early_data_sent(&self) -> usize {
+        self.session.early_data_sent
+    }
+
+    /// Copies 0-RTT data the client sent into `buf`, on a server that took
+    /// it, and returns how many bytes it copied: 0 when none is waiting.
+    /// It comes before any data [`read`](Connection::read) returns, and it
+    /// may be a replay (§8): act on it only if that is safe.
+    pub fn read_early_data(&mut self, buf: &mut [u8]) -> usize {
+        read_from(
+            &mut self.received_early,
+            &mut self.received_early_start,
+            buf,
+        )
+    }
+
     /// Copies application data the peer sent into `buf`, and returns how
     /// many bytes it copied: 0 when none is waiting.
     pub fn read(&mut self, buf: &mut [u8]) -> usize {
-        let waiting = &self.received[self.received_start..];
-        let len = waiting.len().min(buf.len());
-        buf[..len].copy_from_slice(&waiting[..len]);
-        self.received_start += len;
-        if self.received_start == self.received.len() {
-            self.received.zeroize();
-            self.received_start = 0;
-        }
-        len
+        read_from(&mut self.received, &mut self.received_start, buf)
     }
 
     /// How many bytes of application data are waiting to be read.
@@ -456,6 +641,60 @@ impl Connection {
             KeyUpdateRequest::NotRequested
         };
         let result = self.send_key_update(request);
+        self.settle(result)
+    }
+
+    /// Asks the client for a certificate after the handshake (§4.7.2),
+    /// with a CertificateRequest whose context is 32 random bytes. The
+    /// client answers with its next flight; the server checks the chain
+    /// with the verifier of its
+    /// [`post_handshake_auth`](crate::ServerConfigBuilder::post_handshake_auth)
+    /// setting, and once the answer verifies,
+    /// [`peer_certificates`](Connection::peer_certificates) holds the chain
+    /// and the server sends new tickets, as OpenSSL does.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::PostHandshakeAuthUnavailable`] on a client, when the client
+    /// did not send `post_handshake_auth`, when the configuration sets no
+    /// post-handshake verifier, or while an earlier request is unanswered;
+    /// the connection goes on. Otherwise as for [`send`](Connection::send).
+    pub fn request_client_certificate(&mut self) -> Result<(), Error> {
+        self.check_writable()?;
+        let Role::Server(config) = &self.role else {
+            return Err(Error::PostHandshakeAuthUnavailable);
+        };
+        let offered = self.session.post_handshake_auth && self.pending_auth.is_none();
+        let Phase::Connected(traffic) = &self.phase else {
+            return Err(Error::HandshakeIncomplete);
+        };
+        let transcript = match (config.post_handshake_auth(), &traffic.transcript) {
+            (ClientAuth::None, _) | (_, None) => None,
+            (_, Some(transcript)) => Some(transcript),
+        };
+        let Some(transcript) = transcript.filter(|_| offered) else {
+            return Err(Error::PostHandshakeAuthUnavailable);
+        };
+        let mut transcript = transcript.clone();
+        let schemes: Vec<u16> = config
+            .signature_schemes()
+            .iter()
+            .map(|scheme| scheme.code())
+            .collect();
+        let mut context = alloc::vec![0u8; 32];
+        if self.rng.fill_bytes(&mut context).is_err() {
+            return self.settle(Err(Error::Random));
+        }
+        let result = encode_certificate_request(&context, schemes).and_then(|request| {
+            transcript.add(&request);
+            self.writer.handshake(&request);
+            self.writer.flush()
+        });
+        self.pending_auth = Some(Box::new(PendingAuth {
+            context,
+            transcript,
+            stage: AuthStage::Certificate,
+        }));
         self.settle(result)
     }
 
@@ -490,9 +729,15 @@ impl Connection {
         self.session.suite
     }
 
-    /// The key exchange group, once the server has chosen it.
+    /// The key exchange group, once the server has chosen it; `None` for a
+    /// resumption with no key exchange (`psk_ke`).
     pub fn group(&self) -> Option<NamedGroup> {
         self.session.group
+    }
+
+    /// Whether the handshake resumed a session with a ticket (§2.2).
+    pub fn is_resumed(&self) -> bool {
+        self.session.resumed
     }
 
     /// The scheme of this side's CertificateVerify, if it sent one.
@@ -505,7 +750,8 @@ impl Connection {
         self.session.peer_scheme
     }
 
-    /// The certificates the peer sent, end-entity first, once verified.
+    /// The certificates the peer sent, end-entity first, once verified; in
+    /// a resumed session, the ones of the session the ticket came from.
     pub fn peer_certificates(&self) -> &[Certificate] {
         &self.session.peer_certificates
     }
@@ -546,8 +792,30 @@ impl Connection {
         }
     }
 
+    /// TLS-Exporter (§7.5) under `early_exporter_secret`, for 0-RTT data:
+    /// on a client that offered 0-RTT data, and on a server that took it.
+    /// Its output, like 0-RTT data, can be replayed; use
+    /// [`export_keying_material`](Connection::export_keying_material)
+    /// otherwise.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::EarlyDataUnavailable`] without 0-RTT data, and the errors
+    /// of [`ExporterSecret::export`].
+    pub fn export_early_keying_material(
+        &self,
+        label: &[u8],
+        context: &[u8],
+        out: &mut [u8],
+    ) -> Result<(), Error> {
+        match &self.session.early_exporter {
+            Some(exporter) => exporter.export(label, context, out),
+            None => Err(Error::EarlyDataUnavailable),
+        }
+    }
+
     fn seal_application_data(&mut self, data: &[u8]) -> Result<(), Error> {
-        for chunk in data.chunks(MAX_PLAINTEXT_LEN) {
+        for chunk in data.chunks(self.writer.max_content()) {
             if self.writer.application_data(chunk)? == SealStatus::KeyUpdateNeeded {
                 self.send_key_update(KeyUpdateRequest::NotRequested)?;
             }
@@ -592,18 +860,39 @@ impl Connection {
                     let encoded = message.encoded.to_vec();
                     let (msg_type, body) = (encoded[0], &encoded[4..]);
                     if matches!(self.phase, Phase::Connected(_)) {
-                        self.post_handshake(msg_type, body)?;
+                        self.post_handshake(msg_type, body, &encoded, now)?;
                     } else {
                         self.handshake(msg_type, body, &encoded, now)?;
                     }
                 }
                 Received::Alert(alert) => self.on_alert(alert)?,
-                Received::ApplicationData(data) => {
-                    if !matches!(self.phase, Phase::Connected(_)) {
-                        return Err(Error::UnexpectedMessage);
+                Received::ApplicationData(data) => match self.phase {
+                    Phase::Connected(_) => {
+                        // A client's answer to a CertificateRequest comes
+                        // whole, with nothing between its messages
+                        // (§4.7.2).
+                        if self
+                            .pending_auth
+                            .as_ref()
+                            .is_some_and(|auth| !matches!(auth.stage, AuthStage::Certificate))
+                        {
+                            return Err(Error::UnexpectedMessage);
+                        }
+                        append_wiping(&mut self.received, &mut self.received_start, data);
                     }
-                    append_wiping(&mut self.received, &mut self.received_start, data);
-                }
+                    Phase::Server(_) if self.session.early_open => {
+                        if data.len() > self.session.early_data_left {
+                            return Err(Error::TooMuchEarlyData);
+                        }
+                        self.session.early_data_left -= data.len();
+                        append_wiping(
+                            &mut self.received_early,
+                            &mut self.received_early_start,
+                            data,
+                        );
+                    }
+                    _ => return Err(Error::UnexpectedMessage),
+                },
             }
         }
         self.writer.flush()
@@ -637,20 +926,32 @@ impl Connection {
             key_log: self.role.key_log(),
             now,
             read_key: None,
-            skip_early_data: false,
+            read_limit: None,
+            early_skip: EarlySkip::None,
         };
         let next = phase.handle(msg_type, body, encoded, &mut cx)?;
         let read_key = cx.read_key.take();
-        let skip_early_data = cx.skip_early_data;
+        let read_limit = cx.read_limit;
+        let early_skip = cx.early_skip;
         self.phase = next;
         if let Some(keys) = read_key {
             self.reader.set_opener(Opener::new(keys))?;
         }
+        if let Some(limit) = read_limit {
+            self.reader.set_record_limit(limit);
+        }
         match self.phase {
             Phase::Connected(_) => self.reader.allow_change_cipher_spec(false),
             Phase::Server(_) => {
-                let budget = if skip_early_data { EARLY_DATA_SKIP } else { 0 };
+                let budget = if early_skip == EarlySkip::AfterRetry {
+                    EARLY_DATA_SKIP
+                } else {
+                    0
+                };
                 self.reader.skip_early_data(budget);
+                if let EarlySkip::Trial(budget) = early_skip {
+                    self.reader.trial_skip(budget);
+                }
                 self.reader.allow_change_cipher_spec(true);
             }
             _ => {}
@@ -658,31 +959,238 @@ impl Connection {
         Ok(())
     }
 
-    /// A handshake message after the handshake: a KeyUpdate, or a
-    /// NewSessionTicket for a client, which keeps nothing of it.
-    fn post_handshake(&mut self, msg_type: u8, body: &[u8]) -> Result<(), Error> {
-        let Phase::Connected(traffic) = &mut self.phase else {
-            return Err(Error::UnexpectedMessage);
-        };
+    /// A handshake message after the handshake: a KeyUpdate; for a client,
+    /// a NewSessionTicket or a CertificateRequest; for a server, the
+    /// client's answer to its CertificateRequest.
+    fn post_handshake(
+        &mut self,
+        msg_type: u8,
+        body: &[u8],
+        encoded: &[u8],
+        now: UnixTime,
+    ) -> Result<(), Error> {
+        let answering = self
+            .pending_auth
+            .as_ref()
+            .is_some_and(|auth| !matches!(auth.stage, AuthStage::Certificate));
+        let is_client = matches!(self.role, Role::Client(_));
         match msg_type {
-            kind::KEY_UPDATE => {
-                let request = decode_key_update(body)?;
-                traffic.read.update()?;
-                let label = self.role.update_label(false);
-                self.role.log(&self.session, label, traffic.read.as_bytes());
-                self.reader
-                    .set_opener(Opener::new(traffic.read.traffic_keys()?))?;
-                self.awaiting_key_update = false;
-                if request == KeyUpdateRequest::Requested && !self.local_closed {
-                    self.send_key_update(KeyUpdateRequest::NotRequested)?;
-                }
-                Ok(())
-            }
-            kind::NEW_SESSION_TICKET if matches!(self.role, Role::Client(_)) => {
-                check_new_session_ticket(body)
+            kind::KEY_UPDATE if !answering => self.on_key_update(body),
+            kind::NEW_SESSION_TICKET if is_client => self.on_ticket(body, now),
+            kind::CERTIFICATE_REQUEST if is_client => self.on_certificate_request(body, encoded),
+            kind::CERTIFICATE | kind::CERTIFICATE_VERIFY | kind::FINISHED if !is_client => {
+                self.on_client_authentication(msg_type, body, encoded, now)
             }
             _ => Err(Error::UnexpectedMessage),
         }
+    }
+
+    fn on_key_update(&mut self, body: &[u8]) -> Result<(), Error> {
+        let Phase::Connected(traffic) = &mut self.phase else {
+            return Err(Error::UnexpectedMessage);
+        };
+        let request = decode_key_update(body)?;
+        traffic.read.update()?;
+        let label = self.role.update_label(false);
+        self.role.log(&self.session, label, traffic.read.as_bytes());
+        self.reader
+            .set_opener(Opener::new(traffic.read.traffic_keys()?))?;
+        self.awaiting_key_update = false;
+        if request == KeyUpdateRequest::Requested && !self.local_closed {
+            self.send_key_update(KeyUpdateRequest::NotRequested)?;
+        }
+        Ok(())
+    }
+
+    /// A client's NewSessionTicket (§4.7.1): kept in the session store as
+    /// a [`Ticket`], or checked and dropped without one.
+    fn on_ticket(&mut self, body: &[u8], now: UnixTime) -> Result<(), Error> {
+        let message = NewSessionTicket::decode(body)?;
+        let (Role::Client(config), Phase::Connected(traffic)) = (&self.role, &self.phase) else {
+            return Err(Error::UnexpectedMessage);
+        };
+        let (Some(store), Some(resumption), Some(suite)) = (
+            config.session_store(),
+            traffic.resumption.as_ref(),
+            self.session.suite,
+        ) else {
+            return Ok(());
+        };
+        if message.lifetime == 0 {
+            return Ok(());
+        }
+        let session = &self.session;
+        let ticket = Ticket {
+            suite,
+            psk: resumption.ticket_psk(message.nonce)?,
+            identity: message.ticket.to_vec(),
+            age_add: message.age_add,
+            lifetime: message.lifetime.min(MAX_TICKET_LIFETIME),
+            received: now,
+            max_early_data: message.max_early_data.unwrap_or(0),
+            group: session.origin_group,
+            alpn: session.alpn.clone(),
+            record_size_limit: session.peer_record_size_limit,
+            server_certificates: session.peer_certificates.clone(),
+        };
+        store.put(session.server_name.as_deref(), ticket);
+        Ok(())
+    }
+
+    /// A client's answer to a CertificateRequest after the handshake
+    /// (§4.7.2): its certificate, if it has one that signs with a scheme
+    /// the request names, a CertificateVerify, and a Finished keyed from
+    /// its current application traffic secret (§4.5), or an empty
+    /// Certificate and a Finished.
+    fn on_certificate_request(&mut self, body: &[u8], encoded: &[u8]) -> Result<(), Error> {
+        let Role::Client(config) = &self.role else {
+            return Err(Error::UnexpectedMessage);
+        };
+        if !config.post_handshake_auth() {
+            return Err(Error::UnexpectedMessage);
+        }
+        let request = CertificateRequest::decode(body)?;
+        if request.context.is_empty() {
+            return Err(Error::IllegalParameter);
+        }
+        let schemes: CodeSet = read_scheme_list(
+            request
+                .extensions
+                .get(SIGNATURE_ALGORITHMS)
+                .ok_or(Error::MissingExtension)?,
+        )?
+        .iter()
+        .collect();
+        let Phase::Connected(traffic) = &mut self.phase else {
+            return Err(Error::UnexpectedMessage);
+        };
+        if self.local_closed {
+            return Ok(());
+        }
+        let mut transcript = traffic.transcript.clone().ok_or(Error::UnexpectedMessage)?;
+        transcript.add(encoded);
+        let certified = config.certificate().and_then(|certified| {
+            certified
+                .choose_scheme(config.signature_schemes(), |scheme| {
+                    schemes.contains(scheme.code())
+                })
+                .map(|scheme| (certified, scheme))
+        });
+        let chain = certified.map_or(&[][..], |(certified, _)| certified.chain());
+        let message = encode_certificate(request.context, chain.iter().map(Certificate::to_der))?;
+        self.writer.handshake(&message);
+        transcript.add(&message);
+        if let Some((certified, scheme)) = certified {
+            let content = certificate_verify_content(Signer::Client, transcript.hash()?.as_bytes());
+            let signature = scheme.sign(certified.key(), &content, &mut *self.rng)?;
+            let message = encode_certificate_verify(scheme.code(), &signature)?;
+            self.writer.handshake(&message);
+            transcript.add(&message);
+            self.session.local_scheme = Some(scheme);
+        }
+        let verify_data = traffic
+            .write
+            .finished_key()?
+            .verify_data(&transcript.hash()?)?;
+        self.writer
+            .handshake(&encode_finished(verify_data.as_bytes())?);
+        self.writer.flush()
+    }
+
+    /// The server's side of post-handshake authentication: the client's
+    /// Certificate, CertificateVerify, and Finished, checked as in the
+    /// handshake (§4.5, §4.7.2).
+    fn on_client_authentication(
+        &mut self,
+        msg_type: u8,
+        body: &[u8],
+        encoded: &[u8],
+        now: UnixTime,
+    ) -> Result<(), Error> {
+        let Role::Server(config) = &self.role else {
+            return Err(Error::UnexpectedMessage);
+        };
+        let (verifier, required) = match config.post_handshake_auth() {
+            ClientAuth::None => return Err(Error::UnexpectedMessage),
+            ClientAuth::Optional(verifier) => (verifier, false),
+            ClientAuth::Required(verifier) => (verifier, true),
+        };
+        let Phase::Connected(traffic) = &mut self.phase else {
+            return Err(Error::UnexpectedMessage);
+        };
+        let Some(mut auth) = self.pending_auth.take() else {
+            return Err(Error::UnexpectedMessage);
+        };
+        let stage = core::mem::replace(&mut auth.stage, AuthStage::Certificate);
+        auth.stage = match (stage, msg_type) {
+            (AuthStage::Certificate, kind::CERTIFICATE) => {
+                let message = CertificateMessage::decode(body)?;
+                if message.context != auth.context {
+                    return Err(Error::IllegalParameter);
+                }
+                let mut chain = Vec::with_capacity(message.entries.len());
+                for entry in &message.entries {
+                    entry.extensions.check_offered(&[], &[])?;
+                    chain.push(
+                        Certificate::from_der(entry.cert_data)
+                            .map_err(|_| Error::BadCertificate)?,
+                    );
+                }
+                auth.transcript.add(encoded);
+                match chain.split_first() {
+                    None if required => return Err(Error::CertificateRequired),
+                    None => AuthStage::Finished {
+                        chain,
+                        scheme: None,
+                    },
+                    Some((end_entity, intermediates)) => {
+                        let key = end_entity
+                            .public_key()
+                            .map_err(|_| Error::UnsupportedCertificate)?;
+                        verifier.verify(end_entity, intermediates, None, now)?;
+                        AuthStage::CertificateVerify {
+                            chain,
+                            key: Box::new(key),
+                        }
+                    }
+                }
+            }
+            (AuthStage::CertificateVerify { chain, key }, kind::CERTIFICATE_VERIFY) => {
+                let verify = CertificateVerify::decode(body)?;
+                let scheme = SignatureScheme::from_code(verify.scheme)
+                    .filter(|scheme| config.signature_schemes().contains(scheme))
+                    .ok_or(Error::UnofferedSignatureScheme)?;
+                let content =
+                    certificate_verify_content(Signer::Client, auth.transcript.hash()?.as_bytes());
+                scheme.verify(&key, &content, verify.signature)?;
+                auth.transcript.add(encoded);
+                AuthStage::Finished {
+                    chain,
+                    scheme: Some(scheme),
+                }
+            }
+            (AuthStage::Finished { chain, scheme }, kind::FINISHED) => {
+                traffic
+                    .read
+                    .finished_key()?
+                    .verify(&auth.transcript.hash()?, body)?;
+                self.session.peer_certificates = chain;
+                self.session.peer_scheme = scheme;
+                let count = config.num_tickets();
+                return server::send_tickets(
+                    config,
+                    &self.session,
+                    traffic,
+                    count,
+                    &mut *self.rng,
+                    now,
+                    &mut self.writer,
+                );
+            }
+            _ => return Err(Error::UnexpectedMessage),
+        };
+        self.pending_auth = Some(auth);
+        Ok(())
     }
 
     fn send_key_update(&mut self, request: KeyUpdateRequest) -> Result<(), Error> {
@@ -704,9 +1212,24 @@ impl Connection {
     }
 }
 
+/// Copies what `buffer` holds after `start` into `buf`, wiping the buffer
+/// once it is all read, and returns how many bytes it copied.
+fn read_from(buffer: &mut Vec<u8>, start: &mut usize, buf: &mut [u8]) -> usize {
+    let waiting = &buffer[*start..];
+    let len = waiting.len().min(buf.len());
+    buf[..len].copy_from_slice(&waiting[..len]);
+    *start += len;
+    if *start == buffer.len() {
+        buffer.zeroize();
+        *start = 0;
+    }
+    len
+}
+
 impl Drop for Connection {
     fn drop(&mut self) {
         self.received.zeroize();
+        self.received_early.zeroize();
         self.writer.pending.zeroize();
     }
 }

@@ -170,6 +170,19 @@ pub enum Error {
     /// The hash function cannot serve HKDF: it is an extendable-output
     /// function.
     UnsupportedHash,
+    /// The client's `server_name` names no certificate the server holds,
+    /// and the server has no default one (RFC 6066 §3).
+    UnrecognizedName,
+    /// The client sent more 0-RTT data than the server takes (§4.7.1).
+    TooMuchEarlyData,
+    /// 0-RTT data was given to a connection that cannot send it: it offered
+    /// none, the server refused it, or the window for it has closed.
+    EarlyDataUnavailable,
+    /// A server asked for a client certificate after the handshake when it
+    /// cannot: the client did not send `post_handshake_auth` (§4.3.6), the
+    /// configuration has no post-handshake verifier, or an earlier request
+    /// is still unanswered.
+    PostHandshakeAuthUnavailable,
 }
 
 impl Error {
@@ -229,7 +242,11 @@ impl Error {
             | Self::HashNotSelected
             | Self::WrongHash
             | Self::HelloRetryOutOfOrder
-            | Self::UnsupportedHash => AlertDescription::InternalError,
+            | Self::UnsupportedHash
+            | Self::EarlyDataUnavailable
+            | Self::PostHandshakeAuthUnavailable => AlertDescription::InternalError,
+            Self::UnrecognizedName => AlertDescription::UnrecognizedName,
+            Self::TooMuchEarlyData => AlertDescription::UnexpectedMessage,
         }
     }
 }
@@ -293,6 +310,10 @@ impl core::fmt::Display for Error {
             Self::WrongHash => "transcript hash uses a different hash function",
             Self::HelloRetryOutOfOrder => "HelloRetryRequest does not follow the first ClientHello",
             Self::UnsupportedHash => "hash function cannot serve HKDF",
+            Self::UnrecognizedName => "server name not recognized",
+            Self::TooMuchEarlyData => "more 0-RTT data than the server takes",
+            Self::EarlyDataUnavailable => "0-RTT data cannot be sent",
+            Self::PostHandshakeAuthUnavailable => "post-handshake authentication not available",
         })
     }
 }
@@ -366,10 +387,14 @@ mod tests {
             (Error::WrongHash, A::InternalError),
             (Error::HelloRetryOutOfOrder, A::InternalError),
             (Error::UnsupportedHash, A::InternalError),
+            (Error::UnrecognizedName, A::UnrecognizedName),
+            (Error::TooMuchEarlyData, A::UnexpectedMessage),
+            (Error::EarlyDataUnavailable, A::InternalError),
+            (Error::PostHandshakeAuthUnavailable, A::InternalError),
         ];
         for (error, alert) in table {
             assert_eq!(error.alert(), alert, "{error:?}");
         }
-        assert_eq!(table.len(), 54, "a row per variant");
+        assert_eq!(table.len(), 58, "a row per variant");
     }
 }

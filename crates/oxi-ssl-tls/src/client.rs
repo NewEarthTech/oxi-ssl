@@ -2,20 +2,23 @@
 //! whose states are types.
 //!
 //! ```text
-//! start ─ClientHello→ WaitServerHello ─HelloRetryRequest→ WaitServerHello (retried)
+//! start ─ClientHello [+0-RTT]→ WaitServerHello ─HelloRetryRequest→ WaitServerHello (retried)
 //!   WaitServerHello ─ServerHello→ WaitEncryptedExtensions
 //!   WaitEncryptedExtensions ─EncryptedExtensions→ WaitCertificateOrRequest
+//!   WaitEncryptedExtensions ─EncryptedExtensions (resumed)→ WaitFinished
 //!   WaitCertificateOrRequest ─CertificateRequest→ WaitCertificate
 //!   WaitCertificateOrRequest ─Certificate→ WaitCertificateVerify
 //!   WaitCertificate ─Certificate→ WaitCertificateVerify
 //!   WaitCertificateVerify ─CertificateVerify→ WaitFinished
-//!   WaitFinished ─Finished→ connected, after [Certificate, CertificateVerify,] Finished
+//!   WaitFinished ─Finished→ connected, after [EndOfEarlyData,] [Certificate, CertificateVerify,] Finished
 //! ```
 //!
 //! Each state takes only its own message: any other is
-//! `unexpected_message`, so no message can be skipped or reordered. The
-//! client offers no PSK, so the server must authenticate with a
-//! certificate.
+//! `unexpected_message`, so no message can be skipped or reordered. A
+//! client with a session store offers one ticket it holds for its server
+//! name, with its binder (§4.3.11), and, when the configuration and the
+//! ticket allow it, 0-RTT data (§4.3.10). A server that resumes the
+//! session authenticates with the ticket's PSK instead of a certificate.
 
 use alloc::boxed::Box;
 use alloc::string::String;
@@ -26,23 +29,26 @@ use oxi_ssl_pkcs::PublicKey;
 use oxi_ssl_x509::Certificate;
 
 use crate::codec::{CodeSet, Writer};
-use crate::connection::{Context, Phase, Traffic};
+use crate::config::MAX_RECORD_SIZE_LIMIT;
+use crate::connection::{Context, EarlyData, Phase, Traffic};
 use crate::extension::{
-    self, ALPN, COOKIE, KEY_SHARE, SERVER_NAME, SIGNATURE_ALGORITHMS, SUPPORTED_GROUPS,
-    SUPPORTED_VERSIONS, TLS13, read_cookie, read_group_list, read_protocols, read_scheme_list,
-    read_selected_group, read_server_share, selected_version, write_protocols, write_server_name,
-    write_supported_versions_client, write_u16_list,
+    self, ALPN, COOKIE, EARLY_DATA, KEY_SHARE, POST_HANDSHAKE_AUTH, PRE_SHARED_KEY, PSK_DHE_KE,
+    PSK_KE, PSK_KEY_EXCHANGE_MODES, RECORD_SIZE_LIMIT, SERVER_NAME, SIGNATURE_ALGORITHMS,
+    SUPPORTED_GROUPS, SUPPORTED_VERSIONS, TLS13, offered_psk_binders_len, read_cookie, read_empty,
+    read_group_list, read_protocols, read_record_size_limit, read_scheme_list, read_selected_group,
+    read_selected_identity, read_server_share, selected_version, write_offered_psk,
+    write_protocols, write_server_name, write_supported_versions_client, write_u16_list,
 };
 use crate::group::KeyShare;
 use crate::message::{
     CertificateMessage, CertificateRequest, CertificateVerify, DOWNGRADE_SENTINELS,
     LEGACY_HELLO_VERSION, ServerHello, decode_encrypted_extensions, encode, encode_certificate,
-    encode_certificate_verify, encode_finished, kind,
+    encode_certificate_verify, encode_end_of_early_data, encode_finished, kind,
 };
 use crate::signature::{Signer, certificate_verify_content};
 use crate::{
     CipherSuite, ClientConfig, EarlySecret, Error, FinishedKey, HandshakeSecret, NamedGroup,
-    SignatureScheme, Transcript,
+    PskKind, SignatureScheme, Ticket, TrafficSecret, Transcript, UnixTime,
 };
 
 /// What the ClientHello said that the server's answer is checked against.
@@ -59,7 +65,14 @@ struct Share {
     public: Vec<u8>,
 }
 
-/// Sends the first ClientHello.
+/// The ticket the ClientHello offers, and the early secret of its PSK.
+struct Resumption {
+    ticket: Ticket,
+    early: EarlySecret,
+}
+
+/// Sends the first ClientHello, with a ticket from the session store and
+/// 0-RTT keys when it offers 0-RTT data.
 pub(crate) fn start(config: Arc<ClientConfig>, cx: &mut Context<'_>) -> Result<State, Error> {
     let mut random = [0u8; 32];
     cx.rng.fill_bytes(&mut random).map_err(|_| Error::Random)?;
@@ -75,12 +88,33 @@ pub(crate) fn start(config: Arc<ClientConfig>, cx: &mut Context<'_>) -> Result<S
         let (private, public) = KeyShare::generate(group, cx.rng)?;
         shares.push(Share { private, public });
     }
-    let (hello, extensions) = encode_client_hello(&config, &random, &session_id, &shares, None)?;
+    let ticket = take_ticket(&config, cx.now);
+    let early_data = ticket
+        .as_ref()
+        .is_some_and(|ticket| early_data_viable(&config, ticket));
+    let (mut hello, extensions) = encode_client_hello(
+        &config,
+        &random,
+        &session_id,
+        &shares,
+        None,
+        ticket.as_ref().map(|ticket| (ticket, cx.now, early_data)),
+    )?;
+    let resumption = match ticket {
+        Some(ticket) => {
+            let early = fill_binder(&mut hello, &ticket, None)?;
+            Some(Resumption { ticket, early })
+        }
+        None => None,
+    };
     cx.out.first_client_hello(&hello)?;
     let mut transcript = Transcript::new();
     transcript.add(&hello);
     cx.session.client_random = random;
     cx.session.server_name = config.server_name().map(String::from);
+    if let Some(resumption) = resumption.as_ref().filter(|_| early_data) {
+        start_early_data(&config, resumption, &hello, cx)?;
+    }
     Ok(State::ServerHello(Box::new(WaitServerHello {
         config,
         offer: Offer {
@@ -91,7 +125,114 @@ pub(crate) fn start(config: Arc<ClientConfig>, cx: &mut Context<'_>) -> Result<S
         shares,
         transcript,
         retry_suite: None,
+        resumption,
     })))
+}
+
+/// A ticket from the session store that the ClientHello can offer: still
+/// valid, and with the hash of a suite the client offers (§4.7.1). Tickets
+/// that are not are dropped.
+fn take_ticket(config: &ClientConfig, now: UnixTime) -> Option<Ticket> {
+    let store = config.session_store()?;
+    while let Some(ticket) = store.take(config.server_name()) {
+        let hash_offered = config
+            .cipher_suites()
+            .iter()
+            .any(|suite| suite.hash() == ticket.suite.hash());
+        if ticket.is_valid_at(now) && hash_offered {
+            return Some(ticket);
+        }
+    }
+    None
+}
+
+/// Whether to offer 0-RTT data with `ticket`: the configuration asks for
+/// it, the ticket allows it, and the ticket's suite and ALPN protocol, if
+/// any, are offered, since 0-RTT data goes under them (§4.3.10), as
+/// OpenSSL decides.
+fn early_data_viable(config: &ClientConfig, ticket: &Ticket) -> bool {
+    config.early_data()
+        && ticket.max_early_data > 0
+        && config.cipher_suites().contains(&ticket.suite)
+        && ticket.alpn.as_ref().is_none_or(|alpn| {
+            config
+                .alpn_protocols()
+                .iter()
+                .any(|offered| offered == alpn)
+        })
+}
+
+/// Derives the 0-RTT keys from the first ClientHello and puts the record
+/// writer under them, after the compatibility `change_cipher_spec`, which
+/// goes right after a ClientHello that offers 0-RTT data (Appendix E.4).
+fn start_early_data(
+    config: &ClientConfig,
+    resumption: &Resumption,
+    hello: &[u8],
+    cx: &mut Context<'_>,
+) -> Result<(), Error> {
+    let ticket = &resumption.ticket;
+    let mut transcript = Transcript::new();
+    transcript.select(ticket.suite)?;
+    transcript.add(hello);
+    let hash = transcript.hash()?;
+    let early_traffic = resumption.early.client_early_traffic_secret(&hash)?;
+    let exporter = resumption.early.early_exporter_secret(&hash)?;
+    cx.log("CLIENT_EARLY_TRAFFIC_SECRET", early_traffic.as_bytes());
+    cx.log("EARLY_EXPORTER_SECRET", exporter.as_bytes());
+    if config.middlebox_compatibility() {
+        cx.out.change_cipher_spec()?;
+    }
+    cx.out
+        .set_record_limit(ticket.record_size_limit.map(usize::from));
+    cx.out.set_keys(&early_traffic)?;
+    cx.session.early_data = EarlyData::Offered;
+    cx.session.early_open = true;
+    cx.session.early_data_left = usize::try_from(ticket.max_early_data).unwrap_or(usize::MAX);
+    cx.session.early_exporter = Some(exporter);
+    Ok(())
+}
+
+/// Ends the client's 0-RTT data: the server refused it, or the client
+/// gave up its ticket.
+fn refuse_early_data(cx: &mut Context<'_>) {
+    if cx.session.early_data == EarlyData::Offered {
+        cx.session.early_data = EarlyData::Rejected;
+    }
+    cx.session.early_open = false;
+}
+
+/// Fills the binder of the ticket the ClientHello `hello` offers, over
+/// the transcript `prefix` holds (the first ClientHello and a
+/// HelloRetryRequest, §4.3.11.2) and the ClientHello cut before its
+/// binders, and returns the PSK's early secret.
+pub(crate) fn fill_binder(
+    hello: &mut [u8],
+    ticket: &Ticket,
+    prefix: Option<&Transcript>,
+) -> Result<EarlySecret, Error> {
+    let suite = ticket.suite;
+    let hash_len = suite.hash_len();
+    let cut = hello
+        .len()
+        .checked_sub(offered_psk_binders_len(hash_len))
+        .ok_or(Error::InvalidConfig)?;
+    let hash = match prefix {
+        Some(transcript) => transcript.hash_with(&hello[..cut])?,
+        None => {
+            let mut transcript = Transcript::new();
+            transcript.select(suite)?;
+            transcript.hash_with(&hello[..cut])?
+        }
+    };
+    let early = EarlySecret::new(suite, Some(ticket.psk.as_bytes()));
+    let binder = early
+        .binder_key(PskKind::Resumption)?
+        .finished_key()?
+        .verify_data(&hash)?;
+    let at = hello.len() - hash_len;
+    hello[at..].copy_from_slice(binder.as_bytes());
+    Ok(early)
 }
 
 /// Whether `name` is an IPv4 or IPv6 literal, which `server_name` may not
@@ -102,12 +243,16 @@ fn is_ip_literal(name: &str) -> bool {
 }
 
 /// Writes a ClientHello, and returns it with the types of its extensions.
+/// A ticket goes in `pre_shared_key`, last (§4.3.11), with a binder of
+/// zeros that [`fill_binder`] fills in, and with `early_data` when the
+/// third value says so.
 fn encode_client_hello(
     config: &ClientConfig,
     random: &[u8; 32],
     session_id: &[u8],
     shares: &[Share],
     cookie: Option<&[u8]>,
+    resumption: Option<(&Ticket, UnixTime, bool)>,
 ) -> Result<(Vec<u8>, Vec<u16>), Error> {
     let mut types = Vec::new();
     let hello = encode(kind::CLIENT_HELLO, |w| {
@@ -134,12 +279,42 @@ fn encode_client_hello(
                 });
                 types.push(ALPN);
             }
+            if let Some(limit) = config.record_size_limit() {
+                extension::write(w, RECORD_SIZE_LIMIT, |w| w.u16(limit));
+                types.push(RECORD_SIZE_LIMIT);
+            }
             write_supported_versions_client(w);
             extension::write(w, KEY_SHARE, |w| write_shares(w, shares));
             types.extend([SUPPORTED_VERSIONS, KEY_SHARE]);
             if let Some(cookie) = cookie {
                 extension::write(w, COOKIE, |w| w.vec16(|w| w.bytes(cookie)));
                 types.push(COOKIE);
+            }
+            if config.post_handshake_auth() {
+                extension::write(w, POST_HANDSHAKE_AUTH, |_| {});
+            }
+            if config.session_store().is_some() {
+                extension::write(w, PSK_KEY_EXCHANGE_MODES, |w| {
+                    w.vec8(|w| {
+                        w.u8(PSK_DHE_KE);
+                        if config.psk_ke() {
+                            w.u8(PSK_KE);
+                        }
+                    });
+                });
+            }
+            if let Some((ticket, now, early_data)) = resumption {
+                if early_data {
+                    extension::write(w, EARLY_DATA, |_| {});
+                    types.push(EARLY_DATA);
+                }
+                write_offered_psk(
+                    w,
+                    &ticket.identity,
+                    ticket.obfuscated_age(now),
+                    ticket.suite.hash_len(),
+                );
+                types.push(PRE_SHARED_KEY);
             }
         });
     })?;
@@ -210,6 +385,8 @@ pub(crate) struct WaitServerHello {
     /// holds a share for that group alone, so a ServerHello naming another
     /// finds no share and is refused as an unoffered group.
     retry_suite: Option<CipherSuite>,
+    /// The ticket the last ClientHello offered.
+    resumption: Option<Resumption>,
 }
 
 impl WaitServerHello {
@@ -252,8 +429,12 @@ impl WaitServerHello {
             let cookie = extensions.get(COOKIE).map(read_cookie).transpose()?;
             self.retry(suite, group, cookie, encoded, cx)
         } else {
-            let share = extensions.get(KEY_SHARE).ok_or(Error::MissingExtension)?;
-            self.server_hello(suite, share, encoded, cx)
+            let selected = extensions
+                .get(PRE_SHARED_KEY)
+                .map(read_selected_identity)
+                .transpose()?;
+            let share = extensions.get(KEY_SHARE);
+            self.server_hello(suite, share, selected, encoded, cx)
         }
     }
 
@@ -289,16 +470,30 @@ impl WaitServerHello {
             let (private, public) = KeyShare::generate(group, cx.rng)?;
             self.shares = alloc::vec![Share { private, public }];
         }
+        // 0-RTT data ends with a HelloRetryRequest (§4.3.10), and a ticket
+        // whose hash is not the suite's cannot be used (§4.2.2).
+        refuse_early_data(cx);
+        cx.out.clear_keys();
+        let ticket = self
+            .resumption
+            .take()
+            .map(|resumption| resumption.ticket)
+            .filter(|ticket| ticket.suite.hash() == suite.hash());
         if self.config.middlebox_compatibility() {
             cx.out.change_cipher_spec()?;
         }
-        let (hello, extensions) = encode_client_hello(
+        let (mut hello, extensions) = encode_client_hello(
             &self.config,
             &self.offer.random,
             &self.offer.session_id,
             &self.shares,
             cookie,
+            ticket.as_ref().map(|ticket| (ticket, cx.now, false)),
         )?;
+        if let Some(ticket) = ticket {
+            let early = fill_binder(&mut hello, &ticket, Some(&self.transcript))?;
+            self.resumption = Some(Resumption { ticket, early });
+        }
         cx.out.plaintext_handshake(&hello)?;
         self.transcript.add(&hello);
         self.offer.extensions = extensions;
@@ -310,28 +505,72 @@ impl WaitServerHello {
     fn server_hello(
         mut self,
         suite: CipherSuite,
-        share: &[u8],
+        share: Option<&[u8]>,
+        selected: Option<u16>,
         encoded: &[u8],
         cx: &mut Context<'_>,
     ) -> Result<Phase, Error> {
-        let entry = read_server_share(share)?;
         if self.retry_suite.is_some_and(|retried| retried != suite) {
             return Err(Error::IllegalParameter);
         }
-        let index = self
-            .shares
-            .iter()
-            .position(|share| share.private.group().code() == entry.group)
-            .ok_or(Error::UnofferedGroup)?;
-        let share = self.shares.swap_remove(index);
+        // The ticket the server took, checked as §4.3.11 asks: the first
+        // and only identity, a suite of the PSK's hash, and a key share
+        // unless psk_ke was offered.
+        let resumed = match selected {
+            None => None,
+            Some(index) => {
+                let resumption = self.resumption.take().ok_or(Error::IllegalParameter)?;
+                if index != 0 || resumption.ticket.suite.hash() != suite.hash() {
+                    return Err(Error::IllegalParameter);
+                }
+                if share.is_none() && !self.config.psk_ke() {
+                    return Err(Error::IllegalParameter);
+                }
+                Some(resumption)
+            }
+        };
+        let shared = match share {
+            Some(share) => {
+                let entry = read_server_share(share)?;
+                let index = self
+                    .shares
+                    .iter()
+                    .position(|share| share.private.group().code() == entry.group)
+                    .ok_or(Error::UnofferedGroup)?;
+                let share = self.shares.swap_remove(index);
+                let group = share.private.group();
+                Some((group, share.private.complete(entry.key_exchange)?))
+            }
+            None if resumed.is_some() => None,
+            None => return Err(Error::MissingExtension),
+        };
         self.shares.clear();
-        let group = share.private.group();
-        let shared = share.private.complete(entry.key_exchange)?;
+        let group = shared.as_ref().map(|(group, _)| *group);
+        // A session that ran a post-quantum key exchange resumes only with
+        // a fresh one of its kind.
+        if let (Some(resumed), Some(group)) = (&resumed, group)
+            && resumed
+                .ticket
+                .group
+                .is_some_and(NamedGroup::is_post_quantum)
+            && !group.is_post_quantum()
+        {
+            return Err(Error::IllegalParameter);
+        }
+        if resumed.is_none() {
+            // The server took no ticket, and with it no 0-RTT data.
+            self.resumption = None;
+            refuse_early_data(cx);
+        }
 
         self.transcript.select(suite)?;
         self.transcript.add(encoded);
+        let (early, ticket) = match resumed {
+            Some(resumed) => (resumed.early, Some(resumed.ticket)),
+            None => (EarlySecret::new(suite, None), None),
+        };
         let handshake =
-            EarlySecret::new(suite, None).into_handshake_secret(Some(shared.as_bytes()))?;
+            early.into_handshake_secret(shared.as_ref().map(|(_, secret)| secret.as_bytes()))?;
         drop(shared);
         let hash = self.transcript.hash()?;
         let server = handshake.server_handshake_traffic_secret(&hash)?;
@@ -342,20 +581,38 @@ impl WaitServerHello {
         if self.config.middlebox_compatibility() {
             cx.out.change_cipher_spec()?;
         }
-        cx.out.set_keys(&client)?;
         cx.session.suite = Some(suite);
-        cx.session.group = Some(group);
+        cx.session.group = group;
         let keys = Keys {
             handshake,
             client_finished: client.finished_key()?,
             server_finished: server.finished_key()?,
         };
+        // With 0-RTT data still open, the client's records stay under the
+        // 0-RTT key until the server answers it.
+        let client = if cx.session.early_open {
+            Some(client)
+        } else {
+            cx.out.set_keys(&client)?;
+            None
+        };
+        if let Some(ticket) = &ticket {
+            cx.session.resumed = true;
+            cx.session.origin_group = ticket.group;
+            cx.session
+                .peer_certificates
+                .clone_from(&ticket.server_certificates);
+        } else {
+            cx.session.origin_group = group;
+        }
         Ok(client_phase(WaitEncryptedExtensions {
             shared: Shared {
                 config: self.config,
                 offer: self.offer,
                 transcript: self.transcript,
                 keys,
+                resumed: ticket.is_some(),
+                client_traffic: client,
             },
         }))
     }
@@ -378,6 +635,11 @@ struct Shared {
     offer: Offer,
     transcript: Transcript,
     keys: Keys,
+    /// Whether the server took the ticket.
+    resumed: bool,
+    /// The client's handshake traffic secret, held while the client's
+    /// records are still under its 0-RTT key.
+    client_traffic: Option<TrafficSecret>,
 }
 
 pub(crate) struct WaitEncryptedExtensions {
@@ -413,10 +675,47 @@ impl WaitEncryptedExtensions {
         if let Some(data) = extensions.get(SUPPORTED_GROUPS) {
             read_group_list(data)?;
         }
+        // The server's limit holds the client's records from here on (RFC
+        // 8449 §4); a limit over 2^14 + 1 is taken as 2^14 + 1. Once the
+        // server agreed, the client's own limit holds the server's.
+        let limit = extensions
+            .get(RECORD_SIZE_LIMIT)
+            .map(read_record_size_limit)
+            .transpose()?;
+        cx.session.peer_record_size_limit = limit;
+        cx.out
+            .set_record_limit(limit.map(|limit| usize::from(limit.min(MAX_RECORD_SIZE_LIMIT))));
+        if limit.is_some() {
+            cx.read_limit = self.shared.config.record_size_limit().map(usize::from);
+        }
+        match extensions.get(EARLY_DATA) {
+            Some(data) => {
+                read_empty(data)?;
+                // The server took the ticket, the first identity
+                // (§4.3.11), and the 0-RTT data the client offered.
+                if !self.shared.resumed {
+                    return Err(Error::IllegalParameter);
+                }
+                cx.session.early_data = EarlyData::Accepted;
+            }
+            None => {
+                refuse_early_data(cx);
+                if let Some(client) = self.shared.client_traffic.take() {
+                    cx.out.set_keys(&client)?;
+                }
+            }
+        }
         self.shared.transcript.add(encoded);
-        Ok(client_phase(WaitCertificateOrRequest {
-            shared: self.shared,
-        }))
+        if self.shared.resumed {
+            Ok(client_phase(WaitFinished {
+                shared: self.shared,
+                request: None,
+            }))
+        } else {
+            Ok(client_phase(WaitCertificateOrRequest {
+                shared: self.shared,
+            }))
+        }
     }
 }
 
@@ -530,6 +829,7 @@ impl WaitFinished {
                     config,
                     mut transcript,
                     keys,
+                    client_traffic,
                     ..
                 },
             request,
@@ -545,6 +845,17 @@ impl WaitFinished {
         cx.log("SERVER_TRAFFIC_SECRET_0", server.as_bytes());
         cx.read_key = Some(server.traffic_keys()?);
 
+        // The 0-RTT data the server took ends with EndOfEarlyData under the
+        // 0-RTT key (§4.6); the client's records then go under its
+        // handshake key.
+        if let Some(handshake_traffic) = client_traffic {
+            let message = encode_end_of_early_data()?;
+            cx.out.handshake(&message);
+            transcript.add(&message);
+            cx.out.set_keys(&handshake_traffic)?;
+        }
+        cx.session.early_open = false;
+
         if let Some(schemes) = request {
             let certified = config.certificate().and_then(|certified| {
                 certified
@@ -554,7 +865,7 @@ impl WaitFinished {
                     .map(|scheme| (certified, scheme))
             });
             let chain = certified.map_or(&[][..], |(certified, _)| certified.chain());
-            let message = encode_certificate(chain.iter().map(Certificate::to_der))?;
+            let message = encode_certificate(&[], chain.iter().map(Certificate::to_der))?;
             cx.out.handshake(&message);
             transcript.add(&message);
             if let Some((certified, scheme)) = certified {
@@ -568,13 +879,22 @@ impl WaitFinished {
             }
         }
         let verify_data = keys.client_finished.verify_data(&transcript.hash()?)?;
-        cx.out.handshake(&encode_finished(verify_data.as_bytes())?);
+        let finished = encode_finished(verify_data.as_bytes())?;
+        cx.out.handshake(&finished);
+        transcript.add(&finished);
         cx.log("CLIENT_TRAFFIC_SECRET_0", client.as_bytes());
         cx.out.set_keys(&client)?;
+        let resumption = match config.session_store() {
+            Some(_) => Some(main.resumption_secret(&transcript.hash()?)?),
+            None => None,
+        };
         Ok(Phase::Connected(Box::new(Traffic {
             read: server,
             write: client,
             exporter,
+            resumption,
+            transcript: config.post_handshake_auth().then_some(transcript),
+            next_ticket: 0,
         })))
     }
 }

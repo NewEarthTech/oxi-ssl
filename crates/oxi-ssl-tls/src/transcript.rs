@@ -102,6 +102,7 @@ fn finish_into<D: Digest>(state: &mut D, bytes: &mut [u8; MAX_HASH_LEN]) {
     }
 }
 
+#[derive(Clone)]
 enum State {
     /// No suite yet: the messages are kept until one is chosen.
     Buffered(Vec<u8>),
@@ -132,6 +133,7 @@ enum State {
 /// assert_eq!(transcript.hash()?.as_bytes().len(), 32);
 /// # Ok::<(), oxi_ssl_tls::Error>(())
 /// ```
+#[derive(Clone)]
 pub struct Transcript {
     state: State,
     /// How many messages the transcript holds, the synthetic one included.

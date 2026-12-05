@@ -17,6 +17,7 @@ pub(crate) mod kind {
     pub(crate) const CLIENT_HELLO: u8 = 1;
     pub(crate) const SERVER_HELLO: u8 = 2;
     pub(crate) const NEW_SESSION_TICKET: u8 = 4;
+    pub(crate) const END_OF_EARLY_DATA: u8 = 5;
     pub(crate) const ENCRYPTED_EXTENSIONS: u8 = 8;
     pub(crate) const CERTIFICATE: u8 = 11;
     pub(crate) const CERTIFICATE_REQUEST: u8 = 13;
@@ -219,13 +220,14 @@ impl<'a> CertificateMessage<'a> {
     }
 }
 
-/// Writes a Certificate message with an empty context and no extensions
-/// on any entry.
+/// Writes a Certificate message with `context`, empty but in
+/// post-handshake authentication, and no extensions on any entry.
 pub(crate) fn encode_certificate<'c>(
+    context: &[u8],
     chain: impl IntoIterator<Item = &'c [u8]>,
 ) -> Result<Vec<u8>, Error> {
     encode(kind::CERTIFICATE, |w| {
-        w.vec8(|_| {});
+        w.vec8(|w| w.bytes(context));
         w.vec24(|w| {
             for der in chain {
                 w.vec24(|w| w.bytes(der));
@@ -290,16 +292,81 @@ pub(crate) fn encode_key_update(request: KeyUpdateRequest) -> Result<Vec<u8>, Er
     })
 }
 
-/// Reads a NewSessionTicket (§4.7.1) only to check that it parses: a
-/// client here does not resume, so it keeps nothing of the ticket.
-pub(crate) fn check_new_session_ticket(body: &[u8]) -> Result<(), Error> {
-    let mut reader = Reader::new(body);
-    reader.take(8)?;
-    reader.vec8(0, 0xff)?;
-    reader.vec16(1, 0xffff)?;
-    let block = reader.vec16(0, 0xffff)?;
-    reader.finish()?;
-    Extensions::parse(block, Carrier::NewSessionTicket).map(drop)
+/// Writes a CertificateRequest (§4.4.2) asking for a certificate that
+/// signs with one of `schemes`.
+pub(crate) fn encode_certificate_request(
+    context: &[u8],
+    schemes: impl IntoIterator<Item = u16>,
+) -> Result<Vec<u8>, Error> {
+    encode(kind::CERTIFICATE_REQUEST, |w| {
+        w.vec8(|w| w.bytes(context));
+        w.vec16(|w| {
+            crate::extension::write(w, crate::extension::SIGNATURE_ALGORITHMS, |w| {
+                crate::extension::write_u16_list(w, schemes);
+            });
+        });
+    })
+}
+
+/// EndOfEarlyData (§4.6), which has an empty body.
+pub(crate) fn encode_end_of_early_data() -> Result<Vec<u8>, Error> {
+    encode(kind::END_OF_EARLY_DATA, |_| {})
+}
+
+/// A NewSessionTicket (§4.7.1).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct NewSessionTicket<'a> {
+    pub(crate) lifetime: u32,
+    pub(crate) age_add: u32,
+    pub(crate) nonce: &'a [u8],
+    pub(crate) ticket: &'a [u8],
+    /// The `early_data` extension's `max_early_data_size`, if present.
+    pub(crate) max_early_data: Option<u32>,
+}
+
+impl<'a> NewSessionTicket<'a> {
+    /// Reads a NewSessionTicket. Extensions this crate does not know are
+    /// passed over (§4.7.1); `early_data` must hold four bytes.
+    pub(crate) fn decode(body: &'a [u8]) -> Result<Self, Error> {
+        let mut reader = Reader::new(body);
+        let lifetime = reader.u32()?;
+        let age_add = reader.u32()?;
+        let nonce = reader.vec8(0, 0xff)?;
+        let ticket = reader.vec16(1, 0xffff)?;
+        let block = reader.vec16(0, 0xffff)?;
+        reader.finish()?;
+        let extensions = Extensions::parse(block, Carrier::NewSessionTicket)?;
+        let max_early_data = extensions
+            .get(crate::extension::EARLY_DATA)
+            .map(|data| {
+                let mut reader = Reader::new(data);
+                let size = reader.u32()?;
+                reader.finish()?;
+                Ok(size)
+            })
+            .transpose()?;
+        Ok(Self {
+            lifetime,
+            age_add,
+            nonce,
+            ticket,
+            max_early_data,
+        })
+    }
+
+    pub(crate) fn encode(&self) -> Result<Vec<u8>, Error> {
+        encode(kind::NEW_SESSION_TICKET, |w| {
+            w.u32(self.lifetime);
+            w.u32(self.age_add);
+            w.vec8(|w| w.bytes(self.nonce));
+            w.vec16(|w| w.bytes(self.ticket));
+            w.vec16(|w| {
+                if let Some(size) = self.max_early_data {
+                    crate::extension::write(w, crate::extension::EARLY_DATA, |w| w.u32(size));
+                }
+            });
+        })
+    }
 }
 
 #[cfg(test)]
@@ -347,7 +414,7 @@ mod tests {
 
     #[test]
     fn certificates_round_trip_and_an_empty_entry_is_refused() {
-        let message = encode_certificate([&b"one"[..], b"two"]).expect("encodes");
+        let message = encode_certificate(&[], [&b"one"[..], b"two"]).expect("encodes");
         let decoded = CertificateMessage::decode(&message[4..]).expect("decodes");
         let entries: Vec<&[u8]> = decoded.entries.iter().map(|e| e.cert_data).collect();
         assert_eq!(entries, [&b"one"[..], b"two"]);
