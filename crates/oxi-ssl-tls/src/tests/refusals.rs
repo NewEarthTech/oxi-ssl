@@ -900,3 +900,192 @@ fn early_data_without_a_pre_shared_key_is_passed_over() {
     assert!(!server.hello_retried());
     assert_eq!(server.group(), Some(NamedGroup::X25519));
 }
+
+/// `msg_type` with `body` as a whole handshake message.
+fn message(msg_type: u8, body: &[u8]) -> Vec<u8> {
+    crate::message::encode(msg_type, |w| w.bytes(body)).expect("encodes")
+}
+
+/// Rewrites the server's encrypted flight with `change`, for a client of
+/// `pair`.
+fn server_flight_refused(
+    pair: Pair,
+    change: impl FnOnce(&mut Vec<Vec<u8>>),
+) -> (Error, AlertDescription) {
+    client_refuses(pair, |flight, pair| {
+        rewrite_flight(
+            flight,
+            CipherSuite::Aes256GcmSha384,
+            &server_handshake_secret(pair),
+            change,
+        )
+    })
+}
+
+#[test]
+fn a_server_hello_selecting_another_version_or_session_id_is_illegal_parameter() {
+    let version = client_refuses(single_group(NamedGroup::X25519), |flight, _| {
+        rewrite_server_hello(flight, |hello| {
+            let at = find(&hello.extensions, extension::SUPPORTED_VERSIONS);
+            hello.extensions[at].1 = alloc::vec![3, 3];
+        })
+    });
+    assert_eq!(
+        version,
+        (Error::IllegalParameter, AlertDescription::IllegalParameter)
+    );
+    let session_id = client_refuses(single_group(NamedGroup::X25519), |flight, _| {
+        rewrite_server_hello(flight, |hello| hello.session_id[0] ^= 1)
+    });
+    assert_eq!(
+        session_id,
+        (
+            Error::InvalidLegacyField,
+            AlertDescription::IllegalParameter
+        )
+    );
+}
+
+#[test]
+fn encrypted_extensions_with_an_unoffered_protocol_or_a_server_name_are_refused() {
+    let alpn = pair_with(
+        ml_dsa_key(30),
+        |c| c.alpn_protocols(&[b"h2", b"http/1.1"]),
+        |s| s.alpn_protocols(&[b"h2"]),
+    );
+    let refused = server_flight_refused(alpn, |messages| {
+        let mut w = Writer::new();
+        w.vec16(|w| {
+            extension::write(w, extension::ALPN, |w| {
+                extension::write_protocols(w, [&b"spdy/3"[..]]);
+            });
+        });
+        messages[0] = message(kind::ENCRYPTED_EXTENSIONS, &w.finish().expect("encodes"));
+    });
+    assert_eq!(
+        refused,
+        (Error::IllegalParameter, AlertDescription::IllegalParameter)
+    );
+    // The server's server_name, which the client offered, is empty.
+    let named = pair_with(ml_dsa_key(30), |c| c.server_name("example.com"), |s| s);
+    let refused = server_flight_refused(named, |messages| {
+        let mut w = Writer::new();
+        w.vec16(|w| extension::write(w, extension::SERVER_NAME, |w| w.u16(0)));
+        messages[0] = message(kind::ENCRYPTED_EXTENSIONS, &w.finish().expect("encodes"));
+    });
+    assert_eq!(refused, (Error::DecodeError, AlertDescription::DecodeError));
+}
+
+#[test]
+fn a_server_certificate_with_a_context_no_entries_or_unoffered_extensions_is_refused() {
+    let context = server_flight_refused(single_group(NamedGroup::X25519), |messages| {
+        let mut body = alloc::vec![1, 7];
+        body.extend_from_slice(&messages[1][5..]);
+        messages[1] = message(kind::CERTIFICATE, &body);
+    });
+    assert_eq!(
+        context,
+        (Error::IllegalParameter, AlertDescription::IllegalParameter)
+    );
+    let empty = server_flight_refused(single_group(NamedGroup::X25519), |messages| {
+        messages[1] = crate::message::encode_certificate(core::iter::empty()).expect("encodes");
+    });
+    assert_eq!(empty, (Error::DecodeError, AlertDescription::DecodeError));
+    // status_request may sit in a Certificate entry, but the client did not
+    // offer it.
+    let extension = server_flight_refused(single_group(NamedGroup::X25519), |messages| {
+        let certificate =
+            crate::message::CertificateMessage::decode(&messages[1][4..]).expect("decodes");
+        let der = certificate.entries[0].cert_data.to_vec();
+        let mut w = Writer::new();
+        w.vec8(|_| {});
+        w.vec24(|w| {
+            w.vec24(|w| w.bytes(&der));
+            w.vec16(|w| extension::write(w, 5, |_| {}));
+        });
+        messages[1] = message(kind::CERTIFICATE, &w.finish().expect("encodes"));
+    });
+    assert_eq!(
+        extension,
+        (
+            Error::UnsolicitedExtension,
+            AlertDescription::UnsupportedExtension
+        )
+    );
+}
+
+/// A client that has a certificate, against a server that requires one.
+fn client_auth_pair() -> Pair {
+    let (certified, verifier) = identity(ml_dsa_key(33), 2);
+    pair_with(
+        ml_dsa_key(30),
+        |c| {
+            c.groups(&[NamedGroup::X25519])
+                .key_shares(&[NamedGroup::X25519])
+                .client_certificate(certified)
+        },
+        |s| {
+            s.groups(&[NamedGroup::X25519])
+                .client_auth(crate::ClientAuth::Required(verifier))
+        },
+    )
+}
+
+#[test]
+fn a_certificate_request_with_a_context_is_illegal_parameter() {
+    // Outside post-handshake authentication, its context is empty (§4.4.2.1).
+    let refused = server_flight_refused(client_auth_pair(), |messages| {
+        let mut body = alloc::vec![1, 7];
+        body.extend_from_slice(&messages[1][5..]);
+        messages[1] = message(kind::CERTIFICATE_REQUEST, &body);
+    });
+    assert_eq!(
+        refused,
+        (Error::IllegalParameter, AlertDescription::IllegalParameter)
+    );
+}
+
+#[test]
+fn a_client_certificate_with_a_context_is_illegal_parameter() {
+    let (mut client, mut server, pair) = connect(client_auth_pair(), 150);
+    server.receive(&client.take_output(), NOW).expect("flight");
+    client
+        .receive(&server.take_output(), NOW)
+        .expect("second flight");
+    let secret = pair.client_log.secret("CLIENT_HANDSHAKE_TRAFFIC_SECRET");
+    let flight = rewrite_flight(
+        &client.take_output(),
+        CipherSuite::Aes256GcmSha384,
+        &secret,
+        |messages| {
+            let mut body = alloc::vec![1, 7];
+            body.extend_from_slice(&messages[0][5..]);
+            messages[0] = message(kind::CERTIFICATE, &body);
+        },
+    );
+    let error = server.receive(&flight, NOW).expect_err("refused");
+    let secret = pair.server_log.secret("SERVER_TRAFFIC_SECRET_0");
+    assert_eq!(
+        (
+            error,
+            alert(
+                &server.take_output(),
+                Some((CipherSuite::Aes256GcmSha384, &secret))
+            )
+        ),
+        (Error::IllegalParameter, AlertDescription::IllegalParameter)
+    );
+}
+
+#[test]
+fn a_pre_shared_key_before_another_extension_is_illegal_parameter() {
+    // §4.3.11: it comes last.
+    let refused = server_refuses(single_group(NamedGroup::X25519), |extensions| {
+        extensions.push((extension::PSK_KEY_EXCHANGE_MODES, alloc::vec![1, 1]));
+        extensions.insert(0, psk_offer());
+    });
+    assert_eq!(
+        refused,
+        (Error::IllegalParameter, AlertDescription::IllegalParameter)
+    );
+}
