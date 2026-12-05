@@ -566,12 +566,21 @@ fn send_certificate(
     Ok(())
 }
 
+/// How many of a ClientHello's identities a server tries to open. Opening
+/// one costs about a microsecond, and a ClientHello can carry 788 of them
+/// with their binders, so the bound keeps a hostile ClientHello near the
+/// cost of a normal one; a client that offers more passes them over, as
+/// unknown PSKs (§4.3.11). oxi-ssl's client and OpenSSL's offer one
+/// ticket.
+const MAX_IDENTITIES_TRIED: usize = 8;
+
 /// The first ticket among the client's identities that the server can
 /// resume with: one it sealed, within its lifetime, of the chosen suite's
 /// hash, in a mode both sides take, with a post-quantum group when the
 /// session it came from had one, and with a client certificate when the
 /// server requires one. Unknown and unusable identities are passed over
-/// (§4.3.11); no binder is checked here.
+/// (§4.3.11), and so is every one after the first
+/// [`MAX_IDENTITIES_TRIED`]; no binder is checked here.
 fn find_ticket(
     config: &ServerConfig,
     offered: &OfferedPsks<'_>,
@@ -588,6 +597,7 @@ fn find_ticket(
     offered
         .identities
         .iter()
+        .take(MAX_IDENTITIES_TRIED)
         .enumerate()
         .find_map(|(index, identity)| {
             let state = SessionState::open(keys, identity.identity)?;
