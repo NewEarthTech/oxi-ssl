@@ -251,7 +251,7 @@ impl Mutator {
                 } else {
                     other.to_vec()
                 };
-                *out = oxi_ssl_pem::encode("PRIVATE KEY", &der).into_bytes();
+                *out = oxi_ssl_pem::encode("PRIVATE KEY", &der).as_bytes().to_vec();
             } else {
                 self.bytes(rng, out, other);
             }
@@ -625,7 +625,9 @@ mod tests {
     fn pem_mutants_keep_a_begin_line_most_of_the_time() {
         let mutator = Mutator::new(Format::Pem, vec![b"PUBLIC KEY".to_vec()], 1 << 16);
         let mut rng = Rng::new(9);
-        let base = oxi_ssl_pem::encode("PRIVATE KEY", &[0x30, 0x03, 0x02, 0x01, 0x00]).into_bytes();
+        let base = oxi_ssl_pem::encode("PRIVATE KEY", &[0x30, 0x03, 0x02, 0x01, 0x00])
+            .as_bytes()
+            .to_vec();
         let kept = (0..1_000)
             .filter(|_| {
                 let mutant = mutator.mutate(&mut rng, &base, &base);

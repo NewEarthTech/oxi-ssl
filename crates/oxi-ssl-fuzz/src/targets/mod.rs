@@ -1,5 +1,6 @@
 //! The fuzz targets: one row per parser.
 
+mod ber;
 mod cli;
 mod der;
 mod keys;
@@ -51,6 +52,8 @@ pub struct Target {
     /// in a read-only directory that holds a copy of each, under the
     /// directory's last component.
     pub files: &'static [(&'static str, &'static str)],
+    /// How much memory a child may use, in MiB.
+    pub memory_mb: u64,
     /// How long one input may run before it counts as a hang, in
     /// milliseconds of a coverage build, which runs several times slower
     /// than a release build.
@@ -73,12 +76,25 @@ pub const TARGETS: &[Target] = &[
         invariant: Invariant::RoundTrip,
         max_len: 1 << 16,
         files: &[],
+        memory_mb: 2048,
         timeout_ms: 2_000,
         run: der::run,
     },
     Target {
+        name: "ber",
+        about: "ber_to_der: its DER is within max_len, read by the Reader, and rewrites to itself",
+        format: Format::Der,
+        seeds: &["crates/oxi-ssl-fuzz/corpus/ber/*"],
+        invariant: Invariant::RoundTrip,
+        max_len: 1 << 16,
+        files: &[],
+        memory_mb: 256,
+        timeout_ms: 2_000,
+        run: ber::run,
+    },
+    Target {
         name: "pem",
-        about: "PEM decode and decode_all, every block encoded and decoded again",
+        about: "PEM decode, decode_all, and decode_labeled, every block encoded and decoded again",
         format: Format::Pem,
         seeds: &[
             "crates/oxi-ssl-conformance/vectors/oracle-der/*.pem",
@@ -88,6 +104,7 @@ pub const TARGETS: &[Target] = &[
         invariant: Invariant::RoundTrip,
         max_len: 1 << 16,
         files: &[],
+        memory_mb: 2048,
         timeout_ms: 2_000,
         run: pem::run,
     },
@@ -107,6 +124,7 @@ pub const TARGETS: &[Target] = &[
         invariant: Invariant::RoundTrip,
         max_len: 1 << 16,
         files: &[],
+        memory_mb: 2048,
         timeout_ms: 30_000,
         run: keys::private_key,
     },
@@ -123,6 +141,7 @@ pub const TARGETS: &[Target] = &[
         invariant: Invariant::RoundTrip,
         max_len: 1 << 16,
         files: &[],
+        memory_mb: 2048,
         timeout_ms: 5_000,
         run: keys::public_key,
     },
@@ -142,6 +161,7 @@ pub const TARGETS: &[Target] = &[
             ("rust/app-cases/files/keys", "garbage.pem"),
             ("rust/app-cases/files/keys", "truncated.pem"),
         ],
+        memory_mb: 2048,
         timeout_ms: 10_000,
         run: cli::run,
     },
@@ -158,6 +178,7 @@ pub const TARGETS: &[Target] = &[
         invariant: Invariant::RoundTrip,
         max_len: 1 << 17,
         files: &[],
+        memory_mb: 2048,
         timeout_ms: 10_000,
         run: x509::run,
     },
@@ -169,6 +190,7 @@ pub const TARGETS: &[Target] = &[
         invariant: Invariant::RoundTrip,
         max_len: 1 << 16,
         files: &[],
+        memory_mb: 2048,
         timeout_ms: 2_000,
         run: tls::run,
     },
@@ -185,6 +207,7 @@ pub const SELFTEST: Target = Target {
     invariant: Invariant::RoundTrip,
     max_len: 64,
     files: &[],
+    memory_mb: 2048,
     timeout_ms: 1_000,
     run: selftest::run,
 };

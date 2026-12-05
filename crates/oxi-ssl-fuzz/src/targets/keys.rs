@@ -30,14 +30,8 @@ pub(crate) fn private_key(input: &[u8]) -> Outcome {
         &mut FixedRng(Rng::new(0)),
     ) {
         Ok(key) => {
-            let block = oxi_ssl_pem::decode_all(input)
-                .ok()
-                .and_then(|blocks| {
-                    blocks
-                        .into_iter()
-                        .find(|block| block.label == "PRIVATE KEY")
-                })
-                .map(|block| block.contents.clone())
+            let block = oxi_ssl_pem::decode_labeled(input, "PRIVATE KEY")
+                .map(|block| block.contents().to_vec())
                 .unwrap_or_default();
             private_key_written_back(&block, Ok(key))
         }

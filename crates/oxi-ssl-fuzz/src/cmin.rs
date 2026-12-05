@@ -31,7 +31,7 @@ pub fn minimize(
         &crate::repository_root(),
         Some(layout),
         Duration::from_millis(target.timeout_ms),
-        2048 << 20,
+        target.memory_mb << 20,
     )
     .map_err(|error| error.to_string())?;
     let counters = usize::try_from(layout.counters).unwrap_or(0);

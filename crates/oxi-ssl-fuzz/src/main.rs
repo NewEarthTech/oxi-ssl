@@ -97,7 +97,7 @@ fn run(target: &'static Target, args: &[String]) -> Result<ExitCode, String> {
         crashes: engine::default_crashes(&root, target.name),
         root,
         timeout: Duration::from_millis(target.timeout_ms),
-        memory: 2048 << 20,
+        memory: target.memory_mb << 20,
         log_every: Duration::from_secs(10),
         batch: None,
         blind: false,
