@@ -25,6 +25,12 @@ impl Fe {
     pub(crate) const ZERO: Self = Self([0; 5]);
     pub(crate) const ONE: Self = Self([1, 0, 0, 0, 0]);
 
+    /// The element with the five 51-bit `limbs` of a canonical value, the
+    /// form the base point tables hold.
+    pub(crate) const fn from_limbs(limbs: &[u64; 5]) -> Self {
+        Self(*limbs)
+    }
+
     /// Reads 255 bits, little-endian, ignoring the top bit of the last byte.
     /// Values from p to 2^255 - 1 are kept and reduce as arithmetic proceeds.
     pub(crate) const fn from_bytes(bytes: &[u8; 32]) -> Self {

@@ -4,7 +4,9 @@
 use subtle::Choice;
 use zeroize::Zeroize;
 
+use super::edwards;
 use super::field::Fe;
+use super::scalar::Scalar;
 
 /// (486662 - 2) / 4.
 const A24: u32 = 121_665;
@@ -16,6 +18,32 @@ const A24: u32 = 121_665;
 /// used is zeroed.
 pub(crate) fn x25519(scalar: &[u8; 32], u: &[u8; 32], out: &mut [u8; 32]) {
     super::wiping_stack(|| ladder(scalar, u, out));
+}
+
+/// Writes X25519(`scalar`, 9), the public key, to `out`. The base point
+/// u = 9 is the image of the edwards25519 base point B (RFC 7748, section
+/// 4.1), and B has prime order L, so the result is the u-coordinate of
+/// [k mod L] B for the clamped k, which the constant-time fixed-base
+/// multiplication on edwards25519 computes faster than the ladder. The
+/// clamped bytes are zeroized, the reduced scalar zeroizes on drop, and the
+/// stack the multiplication used is zeroed.
+pub(crate) fn x25519_base(scalar: &[u8; 32], out: &mut [u8; 32]) {
+    super::wiping_stack(|| {
+        let mut clamped = *scalar;
+        clamp(&mut clamped);
+        let mut k = Scalar::ZERO;
+        k.assign_bytes_mod_order(&clamped);
+        clamped.zeroize();
+        edwards::write_base_montgomery_u(&k, out);
+    });
+}
+
+/// Clears the three low bits and the top bit and sets bit 254, as
+/// RFC 7748, section 5, decodes a scalar.
+fn clamp(k: &mut [u8; 32]) {
+    k[0] &= 248;
+    k[31] &= 127;
+    k[31] |= 64;
 }
 
 fn ladder(scalar: &[u8; 32], u: &[u8; 32], out: &mut [u8; 32]) {
@@ -36,9 +64,7 @@ fn ladder(scalar: &[u8; 32], u: &[u8; 32], out: &mut [u8; 32]) {
         da: Fe::ZERO,
         cb: Fe::ZERO,
     };
-    s.k[0] &= 248;
-    s.k[31] &= 127;
-    s.k[31] |= 64;
+    clamp(&mut s.k);
 
     let mut swap = Choice::from(0);
     for t in (0..255).rev() {
