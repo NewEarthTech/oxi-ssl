@@ -23,9 +23,10 @@ Clean room: no OpenSSL source was read. Behavior comes from the man pages (opens
 
 ## Tests
 
-- `crates/oxi-ssl-tls/src/` unit tests (151): registries, codec, the extension table, both state machines over memory (every supported group, every suite, HelloRetryRequest for a missing share and for a cookie, client authentication required and optional, ALPN, SNI, KeyUpdate, close_notify, exporter, GREASE, early data), and `tests/refusals.rs`, where a peer built from the crate's own codec sends each broken message.
-- `crates/oxi-ssl-conformance/tests/tls13_handshake_oracle.rs` (10 tests, both roles against every oracle): each session checks the suite, group, and scheme in the oracle's own output and compares oxi-ssl's key log with the oracle's `-keylogfile` line for line after sorting. Certificates are the fixtures of `scripts/tls-fixtures.sh`.
+- `crates/oxi-ssl-tls/src/` unit tests (160): registries, codec, the extension table, the record layer and its readers, the alert of every error, both state machines over memory (every supported group, every suite, HelloRetryRequest for a missing share and for a cookie, client authentication required and optional, ALPN, SNI, KeyUpdate, close_notify, exporter, GREASE, early data), and `tests/refusals.rs`, where a peer built from the crate's own codec sends each broken message.
+- `crates/oxi-ssl-conformance/tests/tls13_handshake_oracle.rs` (11 tests, both roles against every oracle, the last one the record probes below): each session checks the suite, group, and scheme in the oracle's own output and compares oxi-ssl's key log with the oracle's `-keylogfile` line for line after sorting. Certificates are the fixtures of `scripts/tls-fixtures.sh`.
 - `tls13_handshake_robustness.rs`: every truncation and 2,000 random changes of each flight of three recorded handshakes, fed to the receiving state machine: 50,628 inputs, no panic.
+- Residue, outside the repository because it needs `unsafe`: both record-layer reviews' harnesses, rerun on this branch after the AEAD fix round merged, find no copy of a traffic key, IV, or GHASH key on the dead stack or in freed heap after `Sealer::new`, `Opener::new`, sealing, or opening under any suite, and no decrypted plaintext left by the reader. The only residue left is the HMAC midstate of a Finished key, two copies on the dead stack, which belongs to `oxi-ssl-hash`.
 - `tls13_handshake_speed.rs` (ignored by default): timings, below.
 
 ## What the oracles do
@@ -42,6 +43,20 @@ Marks: `[both]` seen on both binaries, `[4.1.1]` or `[3.5.10]` on that one only.
 - `s_server -servername localhost -cert2 ... -key2 ...` moves a connection whose SNI matches to its second context; 3.5.10 then writes no key log lines for it, while 4.1.1 does `[3.5.10]`. The SNI session against 3.5.10 runs without `-servername` and still checks that the oracle traced oxi-ssl's `server_name`.
 - `s_server -rev` echoes each line reversed `[both]`, which carries the mebibyte each way in the client-role test.
 - When oxi-ssl's server sends a broken Finished or a broken CertificateVerify, `s_client` refuses with `decrypt_error` sent in the clear, before it has switched its write key: "tls_process_finished: digest check failed" and "EVP_DigestVerify: provider signature failure ... ML-DSA-65 digest_verify" `[both]`. oxi-ssl's record reader therefore takes an alert in the clear while its handshake is in progress (the record layer review's S3) and reports it as `PeerAlert(DecryptError)`.
+
+## Records the oracles answer differently
+
+`s_server_answers_broken_records` in `tls13_handshake_oracle.rs` sends each record below to `s_server -tls1_3 -groups x25519 -ciphersuites TLS_AES_128_GCM_SHA256` in place of oxi-ssl's client's own, and checks each oracle's answer on every run (`OXI_SSL_ORACLES=... cargo test -p oxi-ssl-conformance --test tls13_handshake_oracle s_server_answers_broken_records -- --nocapture`). Both oracles answer alike `[both]`.
+
+| Record | Both oracles | oxi-ssl | Why |
+|---|---|---|---|
+| application_data in the clear, header claiming 2^14 + 1 bytes, first record | record_overflow at the header | record_overflow at the header | §5.1 caps TLSPlaintext at 2^14; oxi-ssl matches the oracles |
+| handshake_failure alert in the clear in place of the client's Finished | closes without an alert | takes it as the peer's alert (`PeerAlert`) and closes without one | a peer that fails before it has keys sends its alert in the clear; `s_client` does (above) |
+| the same alert after the handshake | unexpected_message, protected | unexpected_message | §5: a record in the clear after protection starts |
+| protected record of the tag alone (empty inner plaintext) | bad_record_mac | unexpected_message (`MissingContentType`) | §5.4 asks for unexpected_message when no non-zero byte is found; the oracles refuse a record this short before decrypting it |
+| the client's protected Finished with record version 0x0301 | decode_error | bad_record_mac | §5.1 says the version is ignored, and the header is the record's additional data, so a changed version fails to decrypt; the oracles check the version first |
+
+The two reviews of the record layer (M8 part 1) found more, which oxi-ssl now matches: both oracles drop at most 32 compatibility `change_cipher_spec` records in a row and refuse the 33rd with unexpected_message; both ignore an unknown alert level (`[7, 0]` is `close_notify`, `[7, 40]` a fatal `handshake_failure`), as §6 says; and both refuse a `change_cipher_spec` or an alert between two fragments of one handshake message with unexpected_message (§5.1), which `MessageReader` refuses too.
 
 ## Refusals
 
