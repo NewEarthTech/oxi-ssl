@@ -3,6 +3,7 @@
 
 mod cost;
 mod hello_retry;
+mod records;
 mod refusals;
 mod signatures;
 mod verifier;
