@@ -1,19 +1,26 @@
 //! Polynomials of R_q = Z_q[X]/(X^256 + 1), reduction mod q, and the NTT
 //! (FIPS 204 sections 7.5 and 7.6, Appendices A and B).
 //!
-//! Three types hold a polynomial:
+//! Four types hold a polynomial:
 //!
 //! - [`Poly`]: coefficients as signed integers, each function stating
 //!   their range.
-//! - [`Ntt`]: an element of T_q from [`ntt`] or a sum of products, as
-//!   unsigned representatives below a bound each function states, in the
-//!   coefficient order of FIPS 204 Algorithm 41.
+//! - [`Ntt`]: an element of T_q as [`ntt`] returns it, as unsigned
+//!   representatives below 18q, in the coefficient order of FIPS 204
+//!   Algorithm 41.
 //! - [`Scaled`]: an element of T_q kept to be multiplied, each coefficient
 //!   times 2^32/256 mod q, in [0, 2q). A product with it carries the factor
 //!   256^−1 that Algorithm 42 applies after the inverse transform, so
-//!   [`inverse_ntt`] leaves that step out. Every product takes one [`Ntt`]
-//!   and one [`Scaled`] operand, so every inverse transform gets the factor
-//!   exactly once.
+//!   [`inverse_ntt`] leaves that step out. Only [`scale`], which takes an
+//!   [`Ntt`], and [`Scaled::sample`] make one.
+//! - [`Product`]: a sum of products of an [`Ntt`] and a [`Scaled`]
+//!   operand. Only [`multiply`], [`multiply_accumulate`],
+//!   [`multiply_subtract`] and [`row_product`] make one, and it is the only
+//!   input [`inverse_ntt`] takes, so every inverse transform gets the factor
+//!   256^−1 exactly once.
+//!
+//! Only this module reads or writes the coefficients of the last three, so
+//! none can pass for another.
 //!
 //! The transforms and products use Montgomery reduction (Algorithm 49) in
 //! its unsigned form: x·2^−32 mod q is x plus the multiple of q that clears
@@ -70,8 +77,8 @@ impl Zeroize for Poly {
     }
 }
 
-/// An element of T_q as unsigned representatives (see the module docs).
-pub(super) struct Ntt(pub(super) [u32; N]);
+/// An element of T_q as [`ntt`] returns it (see the module docs).
+pub(super) struct Ntt([u32; N]);
 
 impl Ntt {
     pub(super) const ZERO: Self = Self([0; N]);
@@ -86,13 +93,36 @@ impl Zeroize for Ntt {
 /// An element of T_q kept to be multiplied: each coefficient times 2^32/256
 /// mod q, in [0, 2q) (see the module docs).
 #[derive(Clone)]
-pub(super) struct Scaled(pub(super) [u32; N]);
+pub(super) struct Scaled([u32; N]);
 
 impl Scaled {
     pub(super) const ZERO: Self = Self([0; N]);
+
+    /// The [`Scaled`] form of an element of T_q that `fill` writes, with
+    /// coefficients below 2^32, such as a sample of ExpandA. `fill` writes
+    /// in place, so no copy of the element is left anywhere else.
+    pub(super) fn sample(&mut self, fill: impl FnOnce(&mut [u32; N])) {
+        fill(&mut self.0);
+        for c in &mut self.0 {
+            *c = montgomery(u64::from(*c) * u64::from(SCALE));
+        }
+    }
 }
 
 impl Zeroize for Scaled {
+    fn zeroize(&mut self) {
+        self.0.zeroize();
+    }
+}
+
+/// A sum of products, the input of [`inverse_ntt`] (see the module docs).
+pub(super) struct Product([u32; N]);
+
+impl Product {
+    pub(super) const ZERO: Self = Self([0; N]);
+}
+
+impl Zeroize for Product {
     fn zeroize(&mut self) {
         self.0.zeroize();
     }
@@ -319,9 +349,9 @@ fn inverse_layer<const REDUCE: bool>(w: &mut [u32; N], len: usize, bound: u32) {
     }
 }
 
-/// 256 · NTT^−1(ŵ) in place: Algorithm 42 without the multiplication by
-/// 256^−1 at its end, which the [`Scaled`] operand of every product that
-/// forms ŵ carries instead.
+/// 256 · NTT^−1(ŵ) in place, returned as its coefficients: Algorithm 42
+/// without the multiplication by 256^−1 at its end, which the [`Scaled`]
+/// operand of every product that forms ŵ carries instead.
 ///
 /// The butterfly ζ · (b − a) of Algorithm 42 lines 11 to 13 is computed as
 /// ζ · (b + bound − a), the bound of the layer's input keeping it positive.
@@ -329,7 +359,7 @@ fn inverse_layer<const REDUCE: bool>(w: &mut [u32; N], len: usize, bound: u32) {
 /// bound at each layer, from 16q to 256q after four, where they are reduced
 /// to [0, 2q), and from there to 32q after the last four; the differences
 /// are multiplied into [0, 2q). No value reaches 512q < 2^32.
-pub(super) fn inverse_ntt(w: &mut Ntt) {
+pub(super) fn inverse_ntt(w: &mut Product) -> &[u32; N] {
     // Layers 1 and 2 (len = 1 and 2) per group of four coefficients.
     let twiddles = (INVERSE_LEN1_LOW
         .zeta
@@ -361,19 +391,19 @@ pub(super) fn inverse_ntt(w: &mut Ntt) {
     inverse_layer::<false>(&mut w.0, 32, 4 * QU);
     inverse_layer::<false>(&mut w.0, 64, 8 * QU);
     inverse_layer::<false>(&mut w.0, 128, 16 * QU);
+    &w.0
 }
 
-/// The [`Scaled`] form of an element of T_q with coefficients below 2^32,
-/// such as an [`ntt`] output or a sample of ExpandA.
-pub(super) fn scale(a: &[u32; N], out: &mut Scaled) {
-    for (c, &x) in out.0.iter_mut().zip(a) {
+/// The [`Scaled`] form of an [`ntt`] output.
+pub(super) fn scale(a: &Ntt, out: &mut Scaled) {
+    for (c, &x) in out.0.iter_mut().zip(&a.0) {
         *c = montgomery(u64::from(x) * u64::from(SCALE));
     }
 }
 
 /// out = â ∘ b̂ (Algorithm 45): each product Montgomery-reduced into [0, 2q),
 /// for â < 18q and b̂ < 2q, whose product stays below 2^32·q.
-pub(super) fn multiply(out: &mut Ntt, a: &Ntt, b: &Scaled) {
+pub(super) fn multiply(out: &mut Product, a: &Ntt, b: &Scaled) {
     for ((c, &x), &y) in out.0.iter_mut().zip(&a.0).zip(&b.0) {
         *c = montgomery(u64::from(x) * u64::from(y));
     }
@@ -381,7 +411,7 @@ pub(super) fn multiply(out: &mut Ntt, a: &Ntt, b: &Scaled) {
 
 /// acc += â ∘ b̂ (Algorithms 44 and 45), as [`multiply`]: a sum of k
 /// products stays below 2kq.
-pub(super) fn multiply_accumulate(acc: &mut Ntt, a: &Ntt, b: &Scaled) {
+pub(super) fn multiply_accumulate(acc: &mut Product, a: &Ntt, b: &Scaled) {
     for ((c, &x), &y) in acc.0.iter_mut().zip(&a.0).zip(&b.0) {
         *c += montgomery(u64::from(x) * u64::from(y));
     }
@@ -389,14 +419,14 @@ pub(super) fn multiply_accumulate(acc: &mut Ntt, a: &Ntt, b: &Scaled) {
 
 /// acc −= â ∘ b̂ (Algorithm 46), as 2q minus each product, which keeps every
 /// coefficient positive and adds less than 2q to its bound.
-pub(super) fn multiply_subtract(acc: &mut Ntt, a: &Ntt, b: &Scaled) {
+pub(super) fn multiply_subtract(acc: &mut Product, a: &Ntt, b: &Scaled) {
     for ((c, &x), &y) in acc.0.iter_mut().zip(&a.0).zip(&b.0) {
         *c += 2 * QU - montgomery(u64::from(x) * u64::from(y));
     }
 }
 
 /// out = Σ_j Â[j] ∘ v̂[j], one row of Algorithm 48: below 2ℓq ≤ 14q.
-pub(super) fn row_product<const L: usize>(row: &[Scaled; L], v: &[Ntt; L], out: &mut Ntt) {
+pub(super) fn row_product<const L: usize>(row: &[Scaled; L], v: &[Ntt; L], out: &mut Product) {
     let (first, rest) = (row.split_first(), v.split_first());
     if let (Some((a, row)), Some((x, v))) = (first, rest) {
         multiply(out, x, a);
@@ -411,9 +441,9 @@ mod tests {
     use alloc::vec::Vec;
 
     use super::{
-        HALF_Q, MOD_Q_DOMAIN, N, Ntt, Poly, Q, Q64, QU, Scaled, ZETA, ZETAS, inverse_ntt, mod_pm_q,
-        mod_q, montgomery, multiply, multiply_accumulate, multiply_subtract, ntt, pow_mod, reduce,
-        scale, twiddle,
+        HALF_Q, MOD_Q_DOMAIN, N, Ntt, Poly, Product, Q, Q64, QU, Scaled, ZETA, ZETAS, inverse_ntt,
+        mod_pm_q, mod_q, montgomery, multiply, multiply_accumulate, multiply_subtract, ntt,
+        pow_mod, reduce, scale, twiddle,
     };
 
     /// The product of a and b in Z_q[X]/(X^256 + 1), by the schoolbook method.
@@ -610,8 +640,8 @@ mod tests {
 
     /// An element of T_q with every coefficient below `bound`, its largest
     /// value `bound − 1` every 16th coefficient.
-    fn ntt_below(rng: &mut Lcg, bound: u32) -> Ntt {
-        let mut hat = Ntt::ZERO;
+    fn ntt_below(rng: &mut Lcg, bound: u32) -> Product {
+        let mut hat = Product::ZERO;
         for (i, c) in hat.0.iter_mut().enumerate() {
             *c = if i % 16 == 3 {
                 bound - 1
@@ -630,9 +660,9 @@ mod tests {
                 let hat = ntt_below(&mut rng, bound);
                 let mut expected = hat.0.map(|c| i64::from(c % QU));
                 reference::inverse_ntt(&mut expected);
-                let mut w = Ntt(hat.0);
-                inverse_ntt(&mut w);
-                for (i, (&got, &want)) in w.0.iter().zip(&expected).enumerate() {
+                let mut w = Product(hat.0);
+                let w = inverse_ntt(&mut w);
+                for (i, (&got, &want)) in w.iter().zip(&expected).enumerate() {
                     assert!(got < 32 * QU, "coefficient {i}: {got}");
                     let want = (want * 256).rem_euclid(Q64) as u32;
                     assert_eq!(got % QU, want, "bound {bound}, coefficient {i}");
@@ -643,12 +673,12 @@ mod tests {
 
     #[test]
     fn inverse_ntt_takes_every_coefficient_at_16q_minus_1() {
-        let mut w = Ntt([16 * QU - 1; N]);
-        inverse_ntt(&mut w);
-        assert!(w.0.iter().all(|&c| c < 32 * QU));
+        let mut w = Product([16 * QU - 1; N]);
+        let w = inverse_ntt(&mut w);
+        assert!(w.iter().all(|&c| c < 32 * QU));
         let mut expected = [Q64 - 1; N];
         reference::inverse_ntt(&mut expected);
-        let got: Vec<i64> = w.0.iter().map(|&c| i64::from(c % QU)).collect();
+        let got: Vec<i64> = w.iter().map(|&c| i64::from(c % QU)).collect();
         let want: Vec<i64> = expected
             .iter()
             .map(|&c| (c * 256).rem_euclid(Q64))
@@ -661,7 +691,7 @@ mod tests {
         let mut hat = Ntt::ZERO;
         ntt(f, &mut hat);
         let mut out = Scaled::ZERO;
-        scale(&hat.0, &mut out);
+        scale(&hat, &mut out);
         out
     }
 
@@ -676,13 +706,13 @@ mod tests {
             let c_scaled = scaled_ntt(&c);
             assert!(b_scaled.0.iter().all(|&x| x < 2 * QU));
             // a·b + a·b − a·c, through every product form.
-            let mut product = Ntt::ZERO;
+            let mut product = Product::ZERO;
             multiply(&mut product, &a_hat, &b_scaled);
             multiply_accumulate(&mut product, &a_hat, &b_scaled);
             multiply_subtract(&mut product, &a_hat, &c_scaled);
-            inverse_ntt(&mut product);
+            let product = inverse_ntt(&mut product);
             let (ab, ac) = (negacyclic_product(&a, &b), negacyclic_product(&a, &c));
-            for (i, &got) in product.0.iter().enumerate() {
+            for (i, &got) in product.iter().enumerate() {
                 let want = (2 * ab[i] - ac[i]).rem_euclid(Q64);
                 assert_eq!(i64::from(got % QU), want, "coefficient {i}");
             }
@@ -695,7 +725,7 @@ mod tests {
         let mut padded = [0u32; N];
         padded[..a.len()].copy_from_slice(&a);
         let mut out = Scaled::ZERO;
-        scale(&padded, &mut out);
+        scale(&Ntt(padded), &mut out);
         let factor = (1u128 << 32) * u128::from(pow_mod(256, Q as u32 - 2) as u64);
         for (&x, &got) in a.iter().zip(&out.0) {
             assert!(got < 2 * QU);

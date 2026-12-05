@@ -25,7 +25,8 @@ What counts as secret:
 What is reported, when the operand named is secret: the condition of a br,
 switch or select; the address of a load or store; the address or length of
 memcpy, memmove or memset; either operand of a division or remainder; the
-operand of llvm.umin, umax, smin, smax, abs, ctlz or cttz, which targets
+operand of llvm.umin, umax, smin, smax, abs, ctlz or cttz, and of the vector
+reductions llvm.vector.reduce.umin, umax, smin and smax, which targets
 without those instructions lower to branches or table lookups.
 """
 
@@ -44,6 +45,7 @@ META = re.compile(
 )
 FIELD = re.compile(r'(\w+): (!\d+|"(?:[^"\\]|\\.)*"|-?\d+)')
 CHECKED_INTRINSICS = ('umin', 'umax', 'smin', 'smax', 'abs', 'ctlz', 'cttz')
+REDUCTION = 'llvm.vector.reduce.'
 DIVISIONS = ('udiv', 'sdiv', 'urem', 'srem')
 HEAP, GLOBAL = 'heap', 'global'
 EMPTY = frozenset()
@@ -348,6 +350,8 @@ class Analysis:
         name = callee[1:] if callee and callee[0] == '@' else None
         if name and name.startswith('llvm.'):
             base = name.split('.')[1]
+            if name.startswith(REDUCTION):
+                base = name[len(REDUCTION) :].split('.')[0]
             if base in ('lifetime', 'experimental', 'assume', 'dbg'):
                 return
             if base in ('memcpy', 'memmove', 'memset'):
@@ -359,7 +363,7 @@ class Analysis:
                 return
             operands = [r for _, rs in args for r in rs]
             if base in CHECKED_INTRINSICS and secret(operands):
-                flag(inst, 'llvm.%s of a secret' % base)
+                flag(inst, '%s of a secret' % name.rsplit('.', 1)[0])
             if res:
                 define(res, secret(operands), regions(operands) if returns_ptr else EMPTY)
             return
