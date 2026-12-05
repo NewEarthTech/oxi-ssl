@@ -9,13 +9,16 @@
 //!
 //! Signing and verifying read the whole input in one shot, as the oracle
 //! does, so the input must be a regular file. ML-DSA and SLH-DSA sign the
-//! message itself; there is no prehash. ECDSA signs a digest: the input
-//! is that digest, or with `-rawin` or `-digest` the message, which streams
-//! through SHA-256 or the digest named first.
+//! message itself; there is no prehash. ECDSA and RSA sign a digest: the
+//! input is that digest, at most 64 bytes, or with `-rawin` or `-digest`
+//! the message, which streams through SHA-256 or the digest named first.
+//! An RSA key signs with PKCS#1 v1.5 or PSS as `-pkeyopt` sets it
+//! ([`crate::keys::signature`]). `-passin` decrypts an encrypted private
+//! key.
 //!
-//! Not here: RSA (`-encrypt`, `-decrypt`, `-verifyrecover`), `-rev`,
-//! `-asn1parse`, `-kdf`, `-kdflen`, `-kemop`, `-certin`, the pass-phrase
-//! options, and the provider and random-state options other than
+//! Not here: `-encrypt`, `-decrypt`, `-verifyrecover`, `-rev`,
+//! `-asn1parse`, `-kdf`, `-kdflen`, `-kemop`, `-certin`,
+//! `-pkeyopt_passin`, and the provider and random-state options other than
 //! `-provparam`.
 
 use std::io::Read;
@@ -29,6 +32,7 @@ use super::{hex_pair, usage_error};
 use crate::Io;
 use crate::keys::codec::KeyCodecs;
 use crate::keys::file::{Access, Input, KeySource, Output, create_output, open_input, read_secret};
+use crate::keys::pass::{self, PASSWORD_FAILURE};
 use crate::keys::signature::{self, SignatureParams};
 use crate::keys::table::{KeyType, Operation};
 use crate::keys::{split_pkeyopt, text_or_hex};
@@ -52,6 +56,7 @@ const SPEC: Spec = Spec {
         Entry::opt("in", Value::InFile, "Input file - default stdin"),
         Entry::opt("inkey", Value::Str, "Input key, by default private key"),
         Entry::flag("pubin", "Input key is a public key"),
+        Entry::opt("passin", Value::Str, "Input file pass phrase source"),
         Entry::opt(
             "peerkey",
             Value::Str,
@@ -122,6 +127,7 @@ struct PkeyutlRequest<'a> {
     inkey: Option<&'a [u8]>,
     keyform: Option<FileFormat>,
     pubin: bool,
+    passin: Option<&'a [u8]>,
     peerkey: Option<&'a [u8]>,
     peerform: Option<FileFormat>,
     sigfile: Option<&'a [u8]>,
@@ -175,6 +181,10 @@ fn write(output: &mut Output<'_>, bytes: &[u8], code: u8, io: &mut Io<'_>) -> u8
     }
 }
 
+/// The longest input ECDSA and RSA take as a digest without `-rawin`, the
+/// longest digest the oracle knows.
+const MAX_DIGEST_LEN: usize = 64;
+
 const ONESHOT_NOT_A_FILE: &str = "Error: failed to use memory-mapped file";
 const OPERATION_ERROR: &str = "Public Key operation error";
 
@@ -211,6 +221,7 @@ fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<PkeyutlRequest<'a>,
             "inkey" => request.inkey = Some(value),
             "keyform" => request.keyform = FileFormat::parse(value).ok(),
             "pubin" => request.pubin = true,
+            "passin" => request.passin = Some(value),
             "peerkey" => request.peerkey = Some(value),
             "peerform" => request.peerform = FileFormat::parse(value).ok(),
             "sigfile" => request.sigfile = Some(value),
@@ -267,14 +278,16 @@ fn operate(request: &PkeyutlRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
         );
         return Err(1);
     }
-    // ECDSA signs a digest. With -rawin or -digest the input is the message,
-    // which is digested first, with SHA-256 unless -digest names another.
-    let prehash = if algorithm == KeyAlgorithm::Ec && (request.rawin || request.digest.is_some()) {
+    let mut signature_params = SignatureParams::for_key(&key.public(), request.op == Op::Verify);
+    // ECDSA and RSA sign a digest. With -rawin or -digest the input is the
+    // message, which is digested first, with SHA-256, or the digest an
+    // RSA-PSS key is restricted to, unless -digest names another.
+    let prehash = if signs_digest(algorithm) && (request.rawin || request.digest.is_some()) {
         let named = match request.digest {
             Some(name) => std::str::from_utf8(name)
                 .ok()
                 .and_then(Algorithm::from_name),
-            None => Some(Algorithm::Sha256),
+            None => Some(signature_params.default_digest()),
         };
         let Some(hash) = named.filter(|hash| !hash.is_xof()) else {
             let _ = writeln!(io.stderr, "pkeyutl: Error initializing context");
@@ -288,10 +301,14 @@ fn operate(request: &PkeyutlRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
         Some(path) if request.op == Op::Derive => Some(load_peer(request, path, &key, io)?),
         _ => None,
     };
-    let params = pkeyopt_params(request.op, algorithm, &request.pkeyopts).map_err(|opt| {
-        say!(io.stderr, "pkeyutl: Can't set parameter \"", opt, "\":");
-        1u8
-    })?;
+    if let Some(hash) = prehash {
+        signature_params.prehashed(hash);
+    }
+    let params = pkeyopt_params(request.op, algorithm, signature_params, &request.pkeyopts)
+        .map_err(|opt| {
+            say!(io.stderr, "pkeyutl: Can't set parameter \"", opt, "\":");
+            1u8
+        })?;
     match (request.op, request.sigfile) {
         (Op::Verify, None) => {
             let _ = writeln!(io.stderr, "pkeyutl: No signature file specified for verify");
@@ -322,10 +339,25 @@ fn operate(request: &PkeyutlRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
             let Params::Signature(params) = params else {
                 return Err(1);
             };
+            // ECDSA and RSA read their input as a stream, as a digest
+            // made already; the others read it in one shot.
             let message = match prehash {
                 Some(hash) => digest_input(input, hash, io),
+                None if signs_digest(algorithm) => read_input(input, io),
                 None => read_oneshot(input),
             };
+            if let Ok(message) = &message
+                && prehash.is_none()
+                && signs_digest(algorithm)
+                && message.len() > MAX_DIGEST_LEN
+            {
+                let _ = writeln!(
+                    io.stderr,
+                    "Error: The non-raw input data length {} is too long - max supported hashed size is {MAX_DIGEST_LEN}",
+                    message.len()
+                );
+                return Err(1);
+            }
             match signature {
                 Some(signature) => Ok(verify(&key, &params, message, &signature, &mut sink, io)),
                 None => sign(request, &key, &params, message, &mut sink, io),
@@ -350,6 +382,15 @@ fn operate(request: &PkeyutlRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
             Ok(write(&mut sink, &bytes, 0, io))
         }
     }
+}
+
+/// Whether keys of `algorithm` sign a digest, which `-rawin` and `-digest`
+/// make from the input.
+fn signs_digest(algorithm: KeyAlgorithm) -> bool {
+    matches!(
+        algorithm,
+        KeyAlgorithm::Ec | KeyAlgorithm::Rsa | KeyAlgorithm::RsaPss
+    )
 }
 
 /// Whether keys of `algorithm` sign the message itself, so `-digest` has
@@ -377,6 +418,7 @@ fn load_peer(
         path: Some(path),
         format: request.peerform,
         description: Some("peer key"),
+        passphrase: None,
     };
     let setup_failed = |io: &mut Io<'_>| {
         let _ = writeln!(io.stderr, "pkeyutl: Error setting up peer key");
@@ -431,20 +473,30 @@ fn load_key(request: &PkeyutlRequest<'_>, io: &mut Io<'_>) -> Result<Key, u8> {
         let _ = writeln!(io.stderr, "pkeyutl: Error loading key");
         return Err(1);
     }
+    let loading_failed = |io: &mut Io<'_>| {
+        let _ = writeln!(io.stderr, "pkeyutl: Error loading key");
+        1
+    };
+    let passphrases = pass::fetch("pkeyutl", request.passin, None, PASSWORD_FAILURE, io)
+        .map_err(|_| loading_failed(io))?;
+    // A public key is read without the -passin passphrase, as the oracle
+    // reads it: an encrypted private key there is asked for at a prompt.
     let source = KeySource {
         path: request.inkey,
         format: request.keyform,
         description: public.then_some("public key"),
+        passphrase: passphrases
+            .input
+            .as_deref()
+            .map(Vec::as_slice)
+            .filter(|_| !public),
     };
     let key = if public {
         source.public_key(&request.codecs, io).map(Key::Public)
     } else {
         source.private_key(&request.codecs, io).map(Key::Private)
     };
-    key.map_err(|_| {
-        let _ = writeln!(io.stderr, "pkeyutl: Error loading key");
-        1
-    })
+    key.map_err(|_| loading_failed(io))
 }
 
 /// Applies each `-pkeyopt` in order to the operation `op` on a key of
@@ -456,10 +508,11 @@ fn load_key(request: &PkeyutlRequest<'_>, io: &mut Io<'_>) -> Result<Key, u8> {
 fn pkeyopt_params<'a>(
     op: Op,
     algorithm: KeyAlgorithm,
+    signature: SignatureParams,
     pkeyopts: &[&'a [u8]],
 ) -> Result<Params, &'a [u8]> {
     let mut params = match op {
-        Op::Sign | Op::Verify => Params::Signature(SignatureParams::default()),
+        Op::Sign | Op::Verify => Params::Signature(signature),
         Op::Encap => Params::Kem(None),
         Op::Decap | Op::Derive => Params::None,
     };
@@ -515,7 +568,7 @@ fn digest_input(input: Option<Input>, hash: Algorithm, io: &mut Io<'_>) -> Resul
             file = opened;
             &mut file
         }
-        Some(Input::Stdin { .. }) | None => io.stdin,
+        Some(Input::Stdin { .. }) | None => &mut io.stdin,
     };
     let mut hasher = Hasher::new(hash);
     let mut buf = vec![0u8; DIGEST_CHUNK];
@@ -532,6 +585,18 @@ fn digest_input(input: Option<Input>, hash: Algorithm, io: &mut Io<'_>) -> Resul
         .finalize_into(&mut digest)
         .map_err(|_| unreadable())?;
     Ok(digest)
+}
+
+/// The whole input, from a file of any kind or from stdin, or the line the
+/// oracle prints when it cannot be read.
+fn read_input(input: Option<Input>, io: &mut Io<'_>) -> Result<Vec<u8>, String> {
+    let mut message = Vec::new();
+    let read = match input {
+        Some(Input::File(mut file)) => file.read_to_end(&mut message),
+        Some(Input::Stdin { .. }) | None => io.stdin.read_to_end(&mut message),
+    };
+    read.map(|_| message)
+        .map_err(|_| "Error reading input Data".to_string())
 }
 
 /// How many bytes of raw input are digested at a time.
@@ -670,7 +735,7 @@ fn decap(
     )?;
     let ciphertext = match input {
         Some(Input::File(mut file)) => read_secret(&mut file, 0),
-        Some(Input::Stdin { .. }) | None => read_secret(io.stdin, 0),
+        Some(Input::Stdin { .. }) | None => read_secret(&mut io.stdin, 0),
     };
     let Ok(ciphertext) = ciphertext else {
         let _ = writeln!(io.stderr, "Error reading input Data");

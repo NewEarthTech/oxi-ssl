@@ -4,7 +4,9 @@
 //! randomness cannot match the oracle byte for byte, so these tests pass them
 //! across instead: what one side makes, the other must read and accept, in
 //! both directions, for every ML-KEM, ML-DSA, and SLH-DSA parameter set and
-//! for the X25519, X448, Ed25519, Ed448, and EC keys. The recorded corpus in
+//! for the X25519, X448, Ed25519, Ed448, EC, RSA, and RSA-PSS keys. So are
+//! encrypted keys, under every cipher name oxi-ssl takes and from every
+//! passphrase source, and the traditional SEC 1 and PKCS#1 files. The recorded corpus in
 //! rust/app-cases/ checks the seeded and deterministic forms byte for byte.
 //!
 //! Each test counts the round trips it made and asserts the count: every
@@ -18,9 +20,11 @@
 
 use std::ffi::OsStr;
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use oxi_ssl_conformance::{Oracle, to_hex};
 
@@ -47,7 +51,14 @@ const SIGNERS: &[&str] = &[
     "P-256",
     "P-384",
     "P-521",
+    "RSA",
+    "RSA-PSS",
+    RSA_PSS_SHA256,
 ];
+
+/// An RSA-PSS key restricted to SHA-256, MGF1 with SHA-256, and salts of at
+/// least 32 bytes, which [`Bench::keygen`] makes under this name.
+const RSA_PSS_SHA256: &str = "RSA-PSS-SHA256";
 
 const DERIVERS: &[&str] = &["X25519", "X448", "P-256", "P-384", "P-521"];
 
@@ -121,18 +132,31 @@ fn both_ways(oracle: &Oracle) -> [(Side<'_>, Side<'_>); 2] {
 }
 
 /// A folder of its own for one test and one oracle, holding the message
-/// files every test reads.
+/// files every test reads, and removed when the test is done with it. Its
+/// name carries the process id and a count, so runs that overlap, such as
+/// `scripts/check.sh` and a conformance run in one worktree, never share
+/// one and overwrite each other's keys.
 struct Bench {
     dir: PathBuf,
 }
 
+/// Benches made so far by this process.
+static BENCHES: AtomicUsize = AtomicUsize::new(0);
+
+/// The options after which a command names a file it writes.
+const OUTPUT_OPTIONS: [&str; 3] = ["-out", "-secret", "-outpubkey"];
+
 impl Bench {
     fn new(test: &str, oracle: &Oracle) -> Self {
         let (major, minor, patch) = oracle.release;
+        let count = BENCHES.fetch_add(1, Ordering::Relaxed);
         let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
             .join("cli_keys")
             .join(test)
-            .join(format!("{major}.{minor}.{patch}"));
+            .join(format!(
+                "{major}.{minor}.{patch}-{}-{count}",
+                std::process::id()
+            ));
         if dir.exists() {
             fs::remove_dir_all(&dir).unwrap_or_else(|err| panic!("{}: {err}", dir.display()));
         }
@@ -142,6 +166,21 @@ impl Bench {
         bench.write("other.txt", OTHER_MESSAGE);
         bench.write("digest.bin", DIGEST);
         bench
+    }
+
+    /// Removes every file `args` tells a command to write, so a command
+    /// that fails to write one cannot leave an earlier step's file to be
+    /// read as its own.
+    fn clear_outputs(&self, args: &[&str]) {
+        for pair in args.windows(2) {
+            if OUTPUT_OPTIONS.contains(&pair[0]) {
+                let path = self.dir.join(pair[1]);
+                if path.exists() {
+                    fs::remove_file(&path)
+                        .unwrap_or_else(|err| panic!("{}: {err}", path.display()));
+                }
+            }
+        }
     }
 
     fn write(&self, name: &str, bytes: &[u8]) {
@@ -156,11 +195,42 @@ impl Bench {
 
     /// Runs `side` in the folder with `args`, with no configuration file.
     fn run(&self, side: Side<'_>, args: &[&str]) -> Output {
+        self.clear_outputs(args);
         Command::new(side.path())
             .current_dir(&self.dir)
             .env("OPENSSL_CONF", "/dev/null")
             .args(args)
             .output()
+            .unwrap_or_else(|err| panic!("{}: {err}", side.name()))
+    }
+
+    /// Runs `side` in the folder with `args`, `stdin` on standard input, and
+    /// `env` set, with no configuration file.
+    fn run_with(
+        &self,
+        side: Side<'_>,
+        args: &[&str],
+        stdin: &[u8],
+        env: &[(&str, &str)],
+    ) -> Output {
+        self.clear_outputs(args);
+        let mut child = Command::new(side.path())
+            .current_dir(&self.dir)
+            .env("OPENSSL_CONF", "/dev/null")
+            .envs(env.iter().copied())
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap_or_else(|err| panic!("{}: {err}", side.name()));
+        if let Some(mut input) = child.stdin.take() {
+            input
+                .write_all(stdin)
+                .unwrap_or_else(|err| panic!("{}: stdin: {err}", side.name()));
+        }
+        child
+            .wait_with_output()
             .unwrap_or_else(|err| panic!("{}: {err}", side.name()))
     }
 
@@ -185,6 +255,15 @@ impl Bench {
         let mut args = vec!["genpkey", "-out", &key];
         if algorithm.starts_with("P-") {
             args.extend(["-algorithm", "EC", "-pkeyopt", &group]);
+        } else if algorithm == RSA_PSS_SHA256 {
+            args.extend(["-algorithm", "RSA-PSS"]);
+            for restriction in [
+                "rsa_pss_keygen_md:sha256",
+                "rsa_pss_keygen_mgf1_md:sha256",
+                "rsa_pss_keygen_saltlen:32",
+            ] {
+                args.extend(["-pkeyopt", restriction]);
+            }
         } else {
             args.extend(["-algorithm", algorithm]);
         }
@@ -193,10 +272,18 @@ impl Bench {
     }
 }
 
+impl Drop for Bench {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.dir);
+    }
+}
+
 /// Whether `oracle` has keys of `algorithm`, as `openssl list` shows.
 fn lists(oracle: &Oracle, algorithm: &str) -> bool {
     let name = if algorithm.starts_with("P-") {
         "EC"
+    } else if algorithm == RSA_PSS_SHA256 {
+        "RSA-PSS"
     } else {
         algorithm
     };
@@ -211,11 +298,11 @@ fn lists(oracle: &Oracle, algorithm: &str) -> bool {
 /// Runs `check` against every oracle for each of `algorithms` the oracle
 /// lists, skipping the others on stderr. `check` returns how many round
 /// trips it made, which must add up to what `expected` says for each
-/// algorithm run; a 4.1 oracle must list them all.
+/// algorithm and oracle run; a 4.1 oracle must list them all.
 fn for_each_oracle(
     test: &str,
     algorithms: &[&str],
-    expected: impl Fn(&str) -> usize,
+    expected: impl Fn(&str, &Oracle) -> usize,
     check: impl Fn(&Bench, &Oracle, &str) -> usize,
 ) {
     let oracles = oxi_ssl_conformance::oracles();
@@ -239,7 +326,7 @@ fn for_each_oracle(
                 continue;
             }
             ran += 1;
-            planned += expected(algorithm);
+            planned += expected(algorithm, oracle);
             round_trips += check(&bench, oracle, algorithm);
         }
         println!(
@@ -279,7 +366,7 @@ fn keys_pass_both_ways() {
     for_each_oracle(
         "keys",
         &algorithms,
-        |_| 2,
+        |_, _| 2,
         |bench, oracle, algorithm| {
             for (maker, reader) in both_ways(oracle) {
                 bench.keygen(maker, algorithm, "key");
@@ -326,7 +413,7 @@ fn kem_secrets_agree_both_ways() {
     for_each_oracle(
         "kem",
         KEMS,
-        |_| 2,
+        |_, _| 2,
         |bench, oracle, algorithm| {
             for (sender, holder) in both_ways(oracle) {
                 bench.keygen(holder, algorithm, "key");
@@ -362,10 +449,50 @@ fn kem_secrets_agree_both_ways() {
 /// The `-pkeyopt` sets a signer is checked under: none, and a context
 /// string where the algorithm takes one. ECDSA is checked over a digest
 /// made already, and over the message itself with `-rawin` and `-digest`,
-/// which digest it first.
+/// which digest it first. RSA is checked under PKCS#1 v1.5 over the raw
+/// message and over a digest, and under PSS with each salt setting and
+/// another MGF1 hash; RSA-PSS with its defaults and a salt length.
 fn signature_options(algorithm: &str) -> Vec<Vec<&'static str>> {
     let context = ["-pkeyopt", "context-string:oxi-ssl"];
+    let pss = ["-pkeyopt", "rsa_padding_mode:pss"];
     match algorithm {
+        "RSA" => vec![
+            vec![],
+            vec!["-pkeyopt", "digest:sha256"],
+            vec!["-rawin"],
+            vec!["-digest", "sha384"],
+            vec!["-digest", "sha3-256"],
+            vec!["-rawin", pss[0], pss[1]],
+            vec![
+                "-digest",
+                "sha512",
+                pss[0],
+                pss[1],
+                "-pkeyopt",
+                "rsa_pss_saltlen:max",
+                "-pkeyopt",
+                "rsa_mgf1_md:sha1",
+            ],
+            vec![
+                "-pkeyopt",
+                "digest:sha256",
+                pss[0],
+                pss[1],
+                "-pkeyopt",
+                "rsa_pss_saltlen:digest",
+            ],
+            vec!["-rawin", pss[0], pss[1], "-pkeyopt", "rsa_pss_saltlen:0"],
+        ],
+        "RSA-PSS" => vec![
+            vec!["-rawin"],
+            vec!["-pkeyopt", "digest:sha256"],
+            vec!["-digest", "sha384", "-pkeyopt", "rsa_pss_saltlen:20"],
+        ],
+        RSA_PSS_SHA256 => vec![
+            vec![],
+            vec!["-rawin"],
+            vec!["-pkeyopt", "rsa_pss_saltlen:max"],
+        ],
         "ED25519" => vec![
             vec![],
             vec!["-pkeyopt", "instance:Ed25519ctx", context[0], context[1]],
@@ -392,7 +519,7 @@ fn signature_options(algorithm: &str) -> Vec<Vec<&'static str>> {
 /// options, and the other message fails to verify.
 #[test]
 fn signatures_verify_both_ways() {
-    let expected = |algorithm: &str| 2 * signature_options(algorithm).len();
+    let expected = |algorithm: &str, _: &Oracle| 2 * signature_options(algorithm).len();
     for_each_oracle(
         "signatures",
         SIGNERS,
@@ -405,11 +532,13 @@ fn signatures_verify_both_ways() {
                 bench.keygen(signer, algorithm, "key");
                 for opts in &options {
                     let digested = opts.iter().any(|opt| matches!(*opt, "-rawin" | "-digest"));
-                    let (message, other) = if algorithm.starts_with("P-") && !digested {
-                        ("digest.bin", "other.bin")
-                    } else {
-                        ("msg.txt", "other.txt")
-                    };
+                    let takes_digest = algorithm.starts_with("P-") || algorithm == RSA_PSS_SHA256;
+                    let (message, other) =
+                        if (takes_digest && !digested) || opts.contains(&"digest:sha256") {
+                            ("digest.bin", "other.bin")
+                        } else {
+                            ("msg.txt", "other.txt")
+                        };
                     let mut sign = vec!["pkeyutl", "-sign", "-inkey", "key.pem", "-in", message];
                     sign.extend(["-out", "sig.bin"]);
                     sign.extend(opts);
@@ -451,7 +580,7 @@ fn derived_secrets_agree_both_ways() {
     for_each_oracle(
         "derive",
         DERIVERS,
-        |_| 2,
+        |_, _| 2,
         |bench, oracle, algorithm| {
             for (first, second) in both_ways(oracle) {
                 bench.keygen(first, algorithm, "a");
@@ -493,11 +622,19 @@ fn derived_secrets_agree_both_ways() {
 /// `dgst -sign` on one side and `dgst -verify` on the other.
 #[test]
 fn dgst_signatures_verify_both_ways() {
-    let algorithms = ["ML-DSA-65", "SLH-DSA-SHAKE-128f", "ED25519", "ED448"];
+    let algorithms = [
+        "ML-DSA-65",
+        "SLH-DSA-SHAKE-128f",
+        "ED25519",
+        "ED448",
+        "RSA",
+        "RSA-PSS",
+        RSA_PSS_SHA256,
+    ];
     for_each_oracle(
         "dgst",
         &algorithms,
-        |_| 2,
+        |_, _| 2,
         |bench, oracle, algorithm| {
             for (signer, verifier) in both_ways(oracle) {
                 bench.keygen(signer, algorithm, "key");
@@ -526,6 +663,404 @@ fn dgst_signatures_verify_both_ways() {
                 );
             }
             2
+        },
+    );
+}
+
+/// Every cipher name oxi-ssl takes for a key file, with the name the
+/// oracle's `asn1parse` gives the cipher it writes.
+const CIPHERS: &[(&str, &str)] = &[
+    ("aes-128-cbc", "aes-128-cbc"),
+    ("aes-192-cbc", "aes-192-cbc"),
+    ("aes-256-cbc", "aes-256-cbc"),
+    ("aes128", "aes-128-cbc"),
+    ("aes192", "aes-192-cbc"),
+    ("aes256", "aes-256-cbc"),
+    ("AES-256-CBC", "aes-256-cbc"),
+    ("2.16.840.1.101.3.4.1.2", "aes-128-cbc"),
+];
+
+/// A passphrase source, as the argument names it, with what the command
+/// gets on stdin and in its environment.
+struct Source {
+    arg: &'static str,
+    stdin: &'static [u8],
+    env: &'static [(&'static str, &'static str)],
+}
+
+/// Every form of passphrase source, each giving `secret`. The bench holds
+/// `pass.txt`.
+const SOURCES: &[Source] = &[
+    Source {
+        arg: "pass:secret",
+        stdin: b"",
+        env: &[],
+    },
+    Source {
+        arg: "env:OXI_SSL_PASS",
+        stdin: b"",
+        env: &[("OXI_SSL_PASS", "secret")],
+    },
+    Source {
+        arg: "file:pass.txt",
+        stdin: b"",
+        env: &[],
+    },
+    Source {
+        arg: "fd:0",
+        stdin: b"secret\n",
+        env: &[],
+    },
+    Source {
+        arg: "stdin",
+        stdin: b"secret\n",
+        env: &[],
+    },
+];
+
+impl Bench {
+    /// Runs `side` with `args` and `source`'s stdin and environment, and
+    /// asserts that it succeeded.
+    fn ok_with(&self, side: Side<'_>, args: &[&str], source: &Source) -> Output {
+        let output = self.run_with(side, args, source.stdin, source.env);
+        assert!(
+            output.status.success(),
+            "{}: {args:?} failed: {}",
+            side.name(),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        output
+    }
+
+    /// The cipher the oracle's `asn1parse` names in the encrypted key file
+    /// `name`.
+    fn cipher_of(&self, oracle: &Oracle, name: &str) -> String {
+        let output = oracle
+            .command()
+            .current_dir(&self.dir)
+            .env("OPENSSL_CONF", "/dev/null")
+            .args(["asn1parse", "-in", name, "-inform", "PEM"])
+            .output()
+            .unwrap_or_else(|err| panic!("asn1parse: {err}"));
+        let text = String::from_utf8_lossy(&output.stdout);
+        CIPHERS
+            .iter()
+            .map(|(_, written)| *written)
+            .find(|written| text.contains(&format!(":{written}")))
+            .unwrap_or("none")
+            .to_string()
+    }
+}
+
+/// A key one side encrypts, under each cipher name and with the passphrase
+/// from each source, the other side decrypts with the passphrase from the
+/// same source, finding the same public key; the file names the cipher.
+#[test]
+fn encrypted_keys_pass_both_ways() {
+    for_each_oracle(
+        "encrypted",
+        &["ED25519"],
+        |_, _| 2 * CIPHERS.len() * SOURCES.len(),
+        |bench, oracle, algorithm| {
+            bench.write("pass.txt", b"secret\n");
+            let mut round_trips = 0;
+            for (maker, reader) in both_ways(oracle) {
+                for (cipher, written) in CIPHERS {
+                    let option = format!("-{cipher}");
+                    for source in SOURCES {
+                        let args = [
+                            "genpkey",
+                            "-algorithm",
+                            algorithm,
+                            &option,
+                            "-pass",
+                            source.arg,
+                            "-out",
+                            "enc.pem",
+                        ];
+                        bench.ok_with(maker, &args, source);
+                        assert_eq!(
+                            bench.cipher_of(oracle, "enc.pem"),
+                            *written,
+                            "{} wrote {cipher}",
+                            maker.name()
+                        );
+                        let public = |side| {
+                            let args = [
+                                "pkey", "-in", "enc.pem", "-passin", source.arg, "-pubout",
+                                "-outform", "DER",
+                            ];
+                            bench.ok_with(side, &args, source).stdout
+                        };
+                        assert_eq!(
+                            to_hex(&public(reader)),
+                            to_hex(&public(maker)),
+                            "{cipher} from {}: {} reads another key than {} wrote",
+                            source.arg,
+                            reader.name(),
+                            maker.name()
+                        );
+                        round_trips += 1;
+                    }
+                }
+            }
+            round_trips
+        },
+    );
+}
+
+/// A key of each kind one side encrypts with `pkey`, as PEM and as DER,
+/// the other side decrypts and re-encrypts for the first. OpenSSL 3.5
+/// encrypts PEM only (`Cipher options are supported only for PEM output`),
+/// so with it DER is left out.
+#[test]
+fn encrypted_key_types_pass_both_ways() {
+    let algorithms = [
+        "ML-KEM-768",
+        "ML-DSA-65",
+        "SLH-DSA-SHA2-128f",
+        "X25519",
+        "ED448",
+        "P-384",
+        "RSA",
+        "RSA-PSS",
+    ];
+    let outforms = |oracle: &Oracle| {
+        if oracle.at_least(4, 0) {
+            &["PEM", "DER"][..]
+        } else {
+            &["PEM"][..]
+        }
+    };
+    for_each_oracle(
+        "encrypted-types",
+        &algorithms,
+        |_, oracle| 2 * outforms(oracle).len(),
+        |bench, oracle, algorithm| {
+            let mut round_trips = 0;
+            for (maker, reader) in both_ways(oracle) {
+                bench.keygen(maker, algorithm, "key");
+                for &outform in outforms(oracle) {
+                    bench.ok(
+                        maker,
+                        &[
+                            "pkey",
+                            "-in",
+                            "key.pem",
+                            "-aes-192-cbc",
+                            "-passout",
+                            "pass:secret",
+                            "-outform",
+                            outform,
+                            "-out",
+                            "enc.key",
+                        ],
+                    );
+                    let read =
+                        public_of(bench, reader, &["-in", "enc.key", "-passin", "pass:secret"]);
+                    assert_eq!(
+                        to_hex(&read),
+                        to_hex(&public_der(bench, maker, "key.pem", "PEM")),
+                        "{algorithm} {outform}: {} reads another key than {} encrypted",
+                        reader.name(),
+                        maker.name()
+                    );
+                    bench.ok(
+                        reader,
+                        &[
+                            "pkey",
+                            "-in",
+                            "enc.key",
+                            "-passin",
+                            "pass:secret",
+                            "-aes128",
+                            "-passout",
+                            "pass:other",
+                            "-out",
+                            "again.pem",
+                        ],
+                    );
+                    let back =
+                        public_of(bench, maker, &["-in", "again.pem", "-passin", "pass:other"]);
+                    assert_eq!(to_hex(&back), to_hex(&read), "{algorithm} {outform}");
+                    round_trips += 1;
+                }
+            }
+            round_trips
+        },
+    );
+}
+
+/// The public key, as DER, that `side` reads with the `pkey` arguments
+/// `args`.
+fn public_of(bench: &Bench, side: Side<'_>, args: &[&str]) -> Vec<u8> {
+    let mut all = vec!["pkey"];
+    all.extend(args);
+    all.extend(["-pubout", "-outform", "DER"]);
+    bench.ok(side, &all).stdout
+}
+
+/// A key one side encrypts under `secret` is refused under `wrong` by the
+/// other side, by `pkey`, `pkeyutl`, and `dgst`, each with the 4.1 oracle's
+/// message and exit status.
+#[test]
+fn a_wrong_passphrase_is_refused_both_ways() {
+    for_each_oracle(
+        "wrong-passphrase",
+        &["ED25519", "RSA"],
+        |_, _| 2,
+        |bench, oracle, algorithm| {
+            for (maker, reader) in both_ways(oracle) {
+                bench.keygen(maker, algorithm, "key");
+                bench.ok(
+                    maker,
+                    &[
+                        "pkey",
+                        "-in",
+                        "key.pem",
+                        "-aes256",
+                        "-passout",
+                        "pass:secret",
+                        "-out",
+                        "enc.pem",
+                    ],
+                );
+                let refusals = [
+                    (
+                        vec!["pkey", "-in", "enc.pem", "-passin", "pass:wrong"],
+                        "Could not find or decode private key of key from enc.pem\n",
+                    ),
+                    (
+                        vec![
+                            "pkeyutl",
+                            "-sign",
+                            "-rawin",
+                            "-inkey",
+                            "enc.pem",
+                            "-passin",
+                            "pass:wrong",
+                            "-in",
+                            "msg.txt",
+                        ],
+                        "Could not find or decode private key from enc.pem\n",
+                    ),
+                    (
+                        vec![
+                            "dgst",
+                            "-sign",
+                            "enc.pem",
+                            "-passin",
+                            "pass:wrong",
+                            "msg.txt",
+                        ],
+                        "Could not find or decode private key from enc.pem\n",
+                    ),
+                ];
+                for (args, line) in refusals {
+                    let refused = bench.run(reader, &args);
+                    let stderr = String::from_utf8_lossy(&refused.stderr);
+                    assert_eq!(
+                        (refused.status.code(), refused.stdout.is_empty()),
+                        (Some(1), true),
+                        "{algorithm} {args:?}: {} takes a wrong passphrase",
+                        reader.name()
+                    );
+                    // OpenSSL 3.5 words the line `Could not find private key`.
+                    let worded = matches!(reader, Side::Oracle(oracle) if !oracle.at_least(4, 1));
+                    assert!(
+                        worded || stderr.starts_with(line),
+                        "{algorithm} {args:?}: {}: {stderr}",
+                        reader.name()
+                    );
+                }
+                let right = public_of(bench, reader, &["-in", "enc.pem", "-passin", "pass:secret"]);
+                assert!(!right.is_empty(), "{}", reader.name());
+            }
+            2
+        },
+    );
+}
+
+/// The traditional files one side writes with `pkey -traditional`, SEC 1
+/// for EC and PKCS#1 for RSA, in PEM and DER, the other side reads, and an
+/// RSA public key as PKCS#1 too, which only the oracle writes.
+#[test]
+fn traditional_files_pass_both_ways() {
+    for_each_oracle(
+        "traditional",
+        &["P-256", "P-384", "P-521", "RSA"],
+        |_, _| 4,
+        |bench, oracle, algorithm| {
+            let label = if algorithm == "RSA" {
+                "-----BEGIN RSA PRIVATE KEY-----\n"
+            } else {
+                "-----BEGIN EC PRIVATE KEY-----\n"
+            };
+            let mut round_trips = 0;
+            for (maker, reader) in both_ways(oracle) {
+                bench.keygen(maker, algorithm, "key");
+                let made = public_der(bench, maker, "key.pem", "PEM");
+                for (outform, file) in [("PEM", "trad.pem"), ("DER", "trad.der")] {
+                    bench.ok(
+                        maker,
+                        &[
+                            "pkey",
+                            "-in",
+                            "key.pem",
+                            "-traditional",
+                            "-outform",
+                            outform,
+                            "-out",
+                            file,
+                        ],
+                    );
+                    if outform == "PEM" {
+                        let text = bench.read(file);
+                        assert!(
+                            text.starts_with(label.as_bytes()),
+                            "{algorithm}: {} wrote {}",
+                            maker.name(),
+                            String::from_utf8_lossy(&text)
+                        );
+                    }
+                    assert_eq!(
+                        to_hex(&public_der(bench, reader, file, outform)),
+                        to_hex(&made),
+                        "{algorithm} {outform}: {} reads another key than {} wrote",
+                        reader.name(),
+                        maker.name()
+                    );
+                    round_trips += 1;
+                }
+            }
+            if algorithm == "RSA" {
+                bench.clear_outputs(&["-out", "pkcs1.pem"]);
+                let pkcs1 = oracle
+                    .command()
+                    .current_dir(&bench.dir)
+                    .env("OPENSSL_CONF", "/dev/null")
+                    .args([
+                        "rsa",
+                        "-in",
+                        "key.pem",
+                        "-RSAPublicKey_out",
+                        "-out",
+                        "pkcs1.pem",
+                    ])
+                    .output()
+                    .is_ok_and(|output| output.status.success());
+                assert!(pkcs1, "{}: rsa -RSAPublicKey_out", oracle.version);
+                let read = bench.ok(
+                    Side::Oxi,
+                    &["pkey", "-pubin", "-in", "pkcs1.pem", "-outform", "DER"],
+                );
+                assert_eq!(
+                    to_hex(&read.stdout),
+                    to_hex(&public_der(bench, Side::Oracle(oracle), "key.pem", "PEM")),
+                    "oxi-ssl reads another key from an RSA PUBLIC KEY"
+                );
+            }
+            round_trips
         },
     );
 }

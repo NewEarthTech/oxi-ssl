@@ -11,6 +11,9 @@
 
 use oxi_ssl::pkcs::{DecodeOptions, EncodeOptions, KeyAlgorithm, MlKeyFormat};
 
+/// The most PBKDF2 iterations OpenSSL reads in an encrypted key.
+const MAX_ITERATIONS: u32 = (1 << 31) - 1;
+
 /// The parameters of one family.
 #[derive(Clone, Debug, Default)]
 struct Family {
@@ -118,13 +121,17 @@ impl KeyCodecs {
         self.encopt_error.as_ref()
     }
 
-    /// How a key of `algorithm` is read.
+    /// How a key of `algorithm` is read. An encrypted key may ask for as
+    /// many PBKDF2 iterations as OpenSSL reads, 2^31 - 1, rather than the
+    /// library's default limit: the user chose the file.
     pub fn decode_options(&self, algorithm: KeyAlgorithm) -> DecodeOptions {
-        match algorithm {
+        let mut options = match algorithm {
             KeyAlgorithm::MlKem(_) => self.ml_kem.decode.clone(),
             KeyAlgorithm::MlDsa(_) => self.ml_dsa.decode.clone(),
             _ => DecodeOptions::default(),
-        }
+        };
+        options.max_iterations = MAX_ITERATIONS;
+        options
     }
 
     /// How a key of `algorithm` is written.
@@ -151,6 +158,16 @@ mod tests {
 
     const ML_DSA: KeyAlgorithm = KeyAlgorithm::MlDsa(ml_dsa::ParameterSet::MlDsa44);
     const ML_KEM: KeyAlgorithm = KeyAlgorithm::MlKem(ml_kem::ParameterSet::MlKem512);
+
+    #[test]
+    fn encrypted_keys_take_as_many_iterations_as_openssl_reads() {
+        let codecs = KeyCodecs::default();
+        assert_eq!(codecs.decode_options(ML_DSA).max_iterations, (1 << 31) - 1);
+        assert_eq!(
+            codecs.decode_options(KeyAlgorithm::Rsa).max_iterations,
+            (1 << 31) - 1
+        );
+    }
 
     #[test]
     fn only_four_words_are_false() {

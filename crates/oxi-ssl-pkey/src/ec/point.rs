@@ -422,7 +422,8 @@ struct Jacobian<C: Params<N>, const N: usize> {
 impl<C: Params<N>, const N: usize> Jacobian<C, N> {
     /// `(X Z : Y Z^2 : Z)`, which stands for the same point. The identity,
     /// `(0 : Y : 0)` in projective coordinates, would map to `(0 : 0 : 0)`,
-    /// which is no point; it becomes `(1 : 1 : 0)` by select instead.
+    /// which is no point; it becomes `(1 : 1 : 0)` by select instead, a
+    /// point of the curve at `Z = 0` (`Y^2 = X^3`) that doubling keeps.
     fn from_projective(p: &Projective<C, N>) -> Self {
         let mut zz = p.z.square();
         let mut point = Self {
@@ -691,8 +692,8 @@ mod tests {
     use super::super::residue::Modulus;
     use super::super::secret::SecretScalar;
     use super::{
-        Affine, MAX_DIGITS, MAX_NAF, Projective, TEETH, WINDOW, digit_count, signed_digits,
-        width5_naf,
+        Affine, Jacobian, MAX_DIGITS, MAX_NAF, Projective, TEETH, WINDOW, digit_count,
+        signed_digits, width5_naf,
     };
 
     fn negate<C: Params<N>, const N: usize>(p: &Projective<C, N>) -> Projective<C, N> {
@@ -1159,6 +1160,47 @@ mod tests {
         double_times_matches::<P256, 4>();
         double_times_matches::<P384, 6>();
         double_times_matches::<P521, 9>();
+    }
+
+    /// Whether `(X : Y : Z)` satisfies the curve's equation in Jacobian
+    /// coordinates, `Y^2 = X^3 - 3 X Z^4 + b Z^6`, other than as
+    /// `(0 : 0 : 0)`. At `Z = 0` the equation is `Y^2 = X^3`: the identity.
+    fn on_jacobian_curve<C: Params<N>, const N: usize>(p: &Jacobian<C, N>) -> bool {
+        let zz = p.z.square();
+        let z4 = zz.square();
+        let x_z4 = p.x.mul(&z4);
+        let rhs =
+            p.x.square()
+                .mul(&p.x)
+                .sub(&x_z4.double().add(&x_z4))
+                .add(&Projective::<C, N>::B.mul(&z4.mul(&zz)));
+        let zero = p.x.is_zero() & p.y.is_zero() & p.z.is_zero();
+        bool::from(p.y.square().ct_eq(&rhs) & !zero)
+    }
+
+    fn jacobian_doublings_stay_on_the_curve<C: Params<N>, const N: usize>() {
+        let g = Projective::<C, N>::GENERATOR;
+        for p in [
+            Projective::IDENTITY,
+            g.add(&negate(&g)),
+            g,
+            g.double().add(&g),
+        ] {
+            let mut point = Jacobian::from_projective(&p);
+            for _ in 0..8 {
+                assert!(on_jacobian_curve(&point));
+                point.double();
+            }
+        }
+    }
+
+    /// A run of doublings starts from a point of the curve, the identity
+    /// included, and stays on it.
+    #[test]
+    fn jacobian_points_stay_on_the_curve() {
+        jacobian_doublings_stay_on_the_curve::<P256, 4>();
+        jacobian_doublings_stay_on_the_curve::<P384, 6>();
+        jacobian_doublings_stay_on_the_curve::<P521, 9>();
     }
 
     /// `(0 : 0 : 0)` passes for the identity in `affine`, but adding it to

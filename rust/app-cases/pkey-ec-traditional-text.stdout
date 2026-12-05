@@ -1,0 +1,18 @@
+-----BEGIN EC PRIVATE KEY-----
+MHcCAQEEIICo0vc6SeathjjZvztjs7y2J8siw975o3MV1VtCOUCjoAoGCCqGSM49
+AwEHoUQDQgAEpScb0fQ+75ibKOAsUQ9yWcIzhHkPORcTf6LEas9SzXKpIPoGN+rn
+dIvswA/vdDIZc5tU6C8nJE4TnBB8ZXlMng==
+-----END EC PRIVATE KEY-----
+Private-Key: (256 bit field, 128 bit security level)
+priv:
+    80:a8:d2:f7:3a:49:e6:ad:86:38:d9:bf:3b:63:b3:bc:
+    b6:27:cb:22:c3:de:f9:a3:73:15:d5:5b:42:39:40:a3
+pub:
+    04:a5:27:1b:d1:f4:3e:ef:98:9b:28:e0:2c:51:0f:72:
+    59:c2:33:84:79:0f:39:17:13:7f:a2:c4:6a:cf:52:cd:
+    72:a9:20:fa:06:37:ea:e7:74:8b:ec:c0:0f:ef:74:32:
+    19:73:9b:54:e8:2f:27:24:4e:13:9c:10:7c:65:79:4c:
+    9e
+ASN1 OID: prime256v1
+NIST CURVE: P-256
+[..]

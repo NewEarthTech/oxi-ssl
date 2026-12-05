@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["pkey", "-pubin", "-in", "pub.pem", "-ec_conv_form", "uncompressed"]
+status.code = 0
+fs.sandbox = true
+fs.base = "pkey-ec-conv-form-uncompressed-from-compressed.in"

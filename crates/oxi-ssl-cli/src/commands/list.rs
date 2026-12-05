@@ -165,17 +165,19 @@ fn key_lines(operation: Operation, select: Option<&str>) -> String {
         .collect()
 }
 
-/// The signature algorithms, in the oracle's order: EdDSA first, then
-/// ECDSA, which the oracle lists by its bare name, then the rest.
+/// The signature algorithms, in the oracle's order: RSA first, then EdDSA,
+/// then ECDSA, which the oracle lists by its bare name, then the rest.
+/// RSA-PSS keys sign, but the oracle lists no RSA-PSS signature algorithm.
 fn signature_algorithms(select: Option<&str>) -> String {
     let rank = |row: &&KeyType| match row.algorithm {
-        KeyAlgorithm::Ed25519 | KeyAlgorithm::Ed448 => 0,
-        KeyAlgorithm::Ec => 1,
-        _ => 2,
+        KeyAlgorithm::Rsa => 0,
+        KeyAlgorithm::Ed25519 | KeyAlgorithm::Ed448 => 1,
+        KeyAlgorithm::Ec => 2,
+        _ => 3,
     };
     let mut rows: Vec<&KeyType> = KEY_TYPES
         .iter()
-        .filter(|row| row.can(Operation::Sign))
+        .filter(|row| row.can(Operation::Sign) && row.algorithm != KeyAlgorithm::RsaPss)
         .collect();
     rows.sort_by_key(rank);
     rows.into_iter()
@@ -314,12 +316,13 @@ mod tests {
     }
 
     #[test]
-    fn signature_algorithms_start_with_eddsa_then_ecdsa() {
+    fn signature_algorithms_start_with_rsa_then_eddsa_then_ecdsa() {
         let (_, out, _) = run(&["list", "-signature-algorithms"], b"");
-        let first: Vec<&str> = out.lines().take(3).collect();
+        let first: Vec<&str> = out.lines().take(4).collect();
         assert_eq!(
             first,
             [
+                "  { 1.2.840.113549.1.1.1, 2.5.8.1.1, RSA, rsaEncryption } @ default",
                 "  { 1.3.101.112, ED25519 } @ default",
                 "  { 1.3.101.113, ED448 } @ default",
                 "  ECDSA @ default"

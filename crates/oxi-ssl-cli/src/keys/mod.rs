@@ -1,12 +1,15 @@
 //! What `genpkey`, `pkey`, `pkeyutl`, and `dgst -sign` share: the table of
-//! key algorithms, reading and writing key files, the `-text` dump, the
-//! ML-KEM and ML-DSA key-file settings, and the values `-pkeyopt` takes.
+//! key algorithms, reading and writing key files, encrypted or not, the
+//! passphrases that unlock them, the `-text` dump, the ML-KEM and ML-DSA
+//! key-file settings, and the values `-pkeyopt` takes.
 
 pub mod codec;
 pub mod file;
+pub mod pass;
 pub mod signature;
 pub mod table;
 pub mod text;
+pub mod write;
 
 use zeroize::Zeroizing;
 

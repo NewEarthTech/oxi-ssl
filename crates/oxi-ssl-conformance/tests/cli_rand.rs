@@ -18,6 +18,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use oxi_ssl_conformance::Oracle;
 
@@ -70,13 +71,33 @@ fn oxi_ssl() -> &'static Path {
     })
 }
 
-/// A folder of its own for each binary's output files.
-fn work_dir(name: &str) -> PathBuf {
+/// A folder of its own for one binary's output files, removed when it is
+/// dropped. Its name carries the process id and a count, so runs that
+/// overlap never share one.
+struct WorkDir(PathBuf);
+
+impl std::ops::Deref for WorkDir {
+    type Target = Path;
+
+    fn deref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for WorkDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn work_dir(name: &str) -> WorkDir {
+    static MADE: AtomicUsize = AtomicUsize::new(0);
+    let count = MADE.fetch_add(1, Ordering::Relaxed);
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
         .join("cli_rand")
-        .join(name);
+        .join(format!("{name}-{}-{count}", std::process::id()));
     fs::create_dir_all(&dir).unwrap_or_else(|err| panic!("{}: {err}", dir.display()));
-    dir
+    WorkDir(dir)
 }
 
 fn run(binary: &Path, dir: &Path, args: &[&str]) -> Output {

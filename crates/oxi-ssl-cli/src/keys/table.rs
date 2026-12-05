@@ -55,6 +55,16 @@ const fn row(
 /// prints its key managers.
 pub const KEY_TYPES: &[KeyType] = &[
     row(
+        KeyAlgorithm::RsaPss,
+        "1.2.840.113549.1.1.10, RSA-PSS, RSASSA-PSS, rsassaPss",
+        SIGN,
+    ),
+    row(
+        KeyAlgorithm::Rsa,
+        "1.2.840.113549.1.1.1, 2.5.8.1.1, RSA, rsaEncryption",
+        SIGN,
+    ),
+    row(
         KeyAlgorithm::Ec,
         "1.2.840.10045.2.1, EC, id-ecPublicKey",
         SIGN_AND_DERIVE,
@@ -215,7 +225,7 @@ mod tests {
                 checked += 1;
             }
         }
-        assert_eq!(checked, 71);
+        assert_eq!(checked, 79);
     }
 
     /// The names after the identifier are in the oracle's order, which

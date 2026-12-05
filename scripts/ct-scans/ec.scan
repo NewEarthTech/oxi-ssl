@@ -1,9 +1,13 @@
-# ECDSA signing, deterministic signing, key generation, key loading, and ECDH
-# on P-256, P-384, and P-521: sign_with takes the private key d and the nonce
-# k, rfc6979::sign derives k from d, public_point computes k G (key
-# generation and signing), shared_x computes d Q, and assign_be_bytes parses
-# a private key or nonce. Verification reads only public data and has no
-# root.
+# ECDSA signing, deterministic signing, key generation, key loading, key
+# export, and ECDH on P-256, P-384, and P-521: sign_with takes the private
+# key d and the nonce k, rfc6979::sign derives k from d, public_point
+# computes k G (key generation and signing), shared_x computes d Q,
+# assign_be_bytes parses a private key or nonce, assign_candidate turns the
+# random bytes drawn for a private key or nonce into the scalar, and
+# PrivateKey::to_bytes writes d out. to_bytes has no secret parameter: d is
+# behind the key's heap pointer, which the scan treats as secret, while the
+# key's curve, which it branches on, is public. Verification reads only
+# public data and has no root.
 #
 # The functions named public branch, in their own lines, only on outcomes
 # the caller is told (crates/oxi-ssl-pkey/src/ec/mod.rs, "Side channels"):
@@ -35,3 +39,7 @@ root 4keys8shared_xNtNtB4_6curves4P521Kj9_:d
 root 12SecretScalarNtNtB4_6curves4P256Kj4_E15assign_be_bytes:bytes.0
 root 12SecretScalarNtNtB4_6curves4P384Kj6_E15assign_be_bytes:bytes.0
 root 12SecretScalarNtNtB4_6curves4P521Kj9_E15assign_be_bytes:bytes.0
+root 12SecretScalarNtNtB4_6curves4P256Kj4_E16assign_candidate:c.0
+root 12SecretScalarNtNtB4_6curves4P384Kj6_E16assign_candidate:c.0
+root 12SecretScalarNtNtB4_6curves4P521Kj9_E16assign_candidate:c.0
+root 4keysNtB5_10PrivateKey8to_bytes

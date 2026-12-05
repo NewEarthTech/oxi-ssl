@@ -89,6 +89,16 @@ struct Files {
     longest: Vec<u8>,
 }
 
+/// Writes `bytes` to `path` through a file of this process's own and a
+/// rename, so a run that overlaps this one, and writes the same files into
+/// the same folder, never reads one half written.
+fn write_atomically(path: &Path, bytes: &[u8]) {
+    let mut temporary = path.as_os_str().to_owned();
+    temporary.push(format!(".{}.tmp", std::process::id()));
+    fs::write(&temporary, bytes).unwrap_or_else(|err| panic!("{}: {err}", path.display()));
+    fs::rename(&temporary, path).unwrap_or_else(|err| panic!("{}: {err}", path.display()));
+}
+
 fn files() -> &'static Files {
     static FILES: OnceLock<Files> = OnceLock::new();
     FILES.get_or_init(|| {
@@ -99,8 +109,7 @@ fn files() -> &'static Files {
         for len in 0..=LONGEST {
             let name = len.to_string();
             let body = pseudo_random_bytes(len as u64, len);
-            let path = dir.join(&name);
-            fs::write(&path, &body).unwrap_or_else(|err| panic!("{}: {err}", path.display()));
+            write_atomically(&dir.join(&name), &body);
             names.push(name);
             longest = body;
         }
@@ -424,8 +433,7 @@ mod byte_arguments {
             let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("cli_dgst_byte_arguments");
             fs::create_dir_all(&dir).unwrap_or_else(|err| panic!("{}: {err}", dir.display()));
             for (name, body) in FILES {
-                let path = dir.join(OsStr::from_bytes(name));
-                fs::write(&path, body).unwrap_or_else(|err| panic!("{}: {err}", path.display()));
+                super::write_atomically(&dir.join(OsStr::from_bytes(name)), body);
             }
             dir
         })
