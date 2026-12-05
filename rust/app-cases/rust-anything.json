@@ -5,8 +5,9 @@
     "openssl"
   ],
   "normalizers": {
-    "rand": "(?m)^(?:[0-9a-f]{2}|[0-9a-f]{8}|[0-9a-f]{32}|[0-9a-f]{66}|[0-9a-f]{2048}|[A-Za-z0-9+/]{64}|[A-Za-z0-9+/]{22}==|[A-Za-z0-9+/]{6}==|[A-Za-z0-9+/]{3}=|[A-Za-z0-9+/]{2}==)$",
-    "stack": "(?m)(?:^[0-9A-F]+:error:[^\\n]*\\n)*(?:\\[\\.\\.\\])?\\z"
+    "rand": "\\A(?:(?:[0-9a-f]{2}|[0-9a-f]{8}|[0-9a-f]{32}|[0-9a-f]{66}|[0-9a-f]{2048}|[A-Za-z0-9+/]{64}|[A-Za-z0-9+/]{22}==|[A-Za-z0-9+/]{6}==|[A-Za-z0-9+/]{3}=|[A-Za-z0-9+/]{2}==)\\n)*(?:[0-9a-f]{2}|[0-9a-f]{8}|[0-9a-f]{32}|[0-9a-f]{66}|[0-9a-f]{2048}|[A-Za-z0-9+/]{64}|[A-Za-z0-9+/]{22}==|[A-Za-z0-9+/]{6}==|[A-Za-z0-9+/]{3}=|[A-Za-z0-9+/]{2}==)\\n?(?:\\[\\.\\.\\])?\\z",
+    "stack": "(?m)(?:^[0-9A-F]+:error:[^\\n]*\\n)*(?:\\[\\.\\.\\])?\\z",
+    "stack-inner": "\\n(?:[0-9A-F]+:error:[^\\n]*\\n)*[a-z]+: Error loading key"
   },
   "timeout_secs": 30,
   "across_lines": {
@@ -148,6 +149,36 @@
     "dgst-shake256-without-xoflen-file": [
       "stderr"
     ],
+    "dgst-sign": [
+      "stderr"
+    ],
+    "dgst-sign-bad-sigopt": [
+      "stderr"
+    ],
+    "dgst-sign-kem-key": [
+      "stderr"
+    ],
+    "dgst-sign-missing-key": [
+      "stderr"
+    ],
+    "dgst-sign-two-files": [
+      "stderr"
+    ],
+    "dgst-sign-with-digest": [
+      "stderr"
+    ],
+    "dgst-sign-with-hmac": [
+      "stderr"
+    ],
+    "dgst-sign-with-signature": [
+      "stderr"
+    ],
+    "dgst-sign-x25519": [
+      "stderr"
+    ],
+    "dgst-sign-xoflen": [
+      "stderr"
+    ],
     "dgst-two-digests": [
       "stderr"
     ],
@@ -166,7 +197,67 @@
     "dgst-unknown-with-missing-file": [
       "stderr"
     ],
+    "dgst-verify-failure": [
+      "stderr"
+    ],
+    "dgst-verify-missing-signature": [
+      "stderr"
+    ],
+    "dgst-verify-without-signature": [
+      "stderr"
+    ],
     "dgst-writerand-missing-dir": [
+      "stderr"
+    ],
+    "dgst-xoflen-bad-hex": [
+      "stderr"
+    ],
+    "dgst-xoflen-bad-octal": [
+      "stderr"
+    ],
+    "dgst-xoflen-bare-hex-prefix": [
+      "stderr"
+    ],
+    "dgst-xoflen-below-i32": [
+      "stderr"
+    ],
+    "dgst-xoflen-below-i64": [
+      "stderr"
+    ],
+    "dgst-xoflen-double-zero": [
+      "stderr"
+    ],
+    "dgst-xoflen-empty": [
+      "stderr"
+    ],
+    "dgst-xoflen-exponent": [
+      "stderr"
+    ],
+    "dgst-xoflen-hex-i64-max": [
+      "stderr"
+    ],
+    "dgst-xoflen-hex-past-i32": [
+      "stderr"
+    ],
+    "dgst-xoflen-hex-past-i64": [
+      "stderr"
+    ],
+    "dgst-xoflen-hex-zero": [
+      "stderr"
+    ],
+    "dgst-xoflen-i64-max": [
+      "stderr"
+    ],
+    "dgst-xoflen-i64-min": [
+      "stderr"
+    ],
+    "dgst-xoflen-minus-bad-hex": [
+      "stderr"
+    ],
+    "dgst-xoflen-minus-hex": [
+      "stderr"
+    ],
+    "dgst-xoflen-minus-zero": [
       "stderr"
     ],
     "dgst-xoflen-needs-value": [
@@ -175,7 +266,13 @@
     "dgst-xoflen-negative": [
       "stderr"
     ],
+    "dgst-xoflen-non-ascii-digit": [
+      "stderr"
+    ],
     "dgst-xoflen-not-a-number": [
+      "stderr"
+    ],
+    "dgst-xoflen-octal-past-i64": [
       "stderr"
     ],
     "dgst-xoflen-on-default": [
@@ -184,22 +281,323 @@
     "dgst-xoflen-on-sha256": [
       "stderr"
     ],
+    "dgst-xoflen-past-i32": [
+      "stderr"
+    ],
+    "dgst-xoflen-past-i64": [
+      "stderr"
+    ],
+    "dgst-xoflen-plus-bad-octal": [
+      "stderr"
+    ],
+    "dgst-xoflen-plus-only": [
+      "stderr"
+    ],
+    "dgst-xoflen-sign-only": [
+      "stderr"
+    ],
+    "dgst-xoflen-space-bad-hex": [
+      "stderr"
+    ],
+    "dgst-xoflen-space-only": [
+      "stderr"
+    ],
     "dgst-xoflen-trailing-junk": [
+      "stderr"
+    ],
+    "dgst-xoflen-trailing-newline": [
+      "stderr"
+    ],
+    "dgst-xoflen-trailing-space": [
       "stderr"
     ],
     "dgst-xoflen-zero": [
       "stderr"
     ],
+    "genpkey-bad-hex-seed": [
+      "stderr"
+    ],
+    "genpkey-ec-bad-encoding": [
+      "stderr"
+    ],
+    "genpkey-ec-bad-point-format": [
+      "stderr"
+    ],
+    "genpkey-ec-last-curve-wins": [
+      "stderr"
+    ],
+    "genpkey-ec-no-curve": [
+      "stderr"
+    ],
+    "genpkey-ec-unknown-curve": [
+      "stderr"
+    ],
+    "genpkey-ec-unknown-pkeyopt": [
+      "stderr"
+    ],
+    "genpkey-ed25519-pkeyopt": [
+      "stderr"
+    ],
+    "genpkey-ml-dsa-long-seed": [
+      "stderr"
+    ],
+    "genpkey-ml-dsa-short-seed": [
+      "stderr"
+    ],
+    "genpkey-ml-kem-short-seed": [
+      "stderr"
+    ],
+    "genpkey-odd-hex-seed": [
+      "stderr"
+    ],
+    "genpkey-slh-dsa-long-seed": [
+      "stderr"
+    ],
+    "genpkey-slh-dsa-seed-of-larger-set": [
+      "stderr"
+    ],
+    "genpkey-slh-dsa-short-seed": [
+      "stderr"
+    ],
+    "genpkey-unknown-algorithm": [
+      "stderr"
+    ],
+    "genpkey-unknown-option": [
+      "stderr"
+    ],
+    "genpkey-unknown-pkeyopt": [
+      "stderr"
+    ],
+    "genpkey-x25519-seed": [
+      "stderr"
+    ],
+    "pkey-der-as-pem": [
+      "stderr"
+    ],
+    "pkey-ml-dsa-prefer-priv": [
+      "stderr"
+    ],
+    "pkey-pem-as-der": [
+      "stderr"
+    ],
+    "pkey-public-key-as-private": [
+      "stderr"
+    ],
+    "pkey-traditional": [
+      "stderr"
+    ],
+    "pkey-truncated": [
+      "stderr"
+    ],
+    "pkey-unknown-option": [
+      "stderr"
+    ],
+    "pkeyutl-context-too-long": [
+      "stderr"
+    ],
+    "pkeyutl-decap-missing-input": [
+      "stderr"
+    ],
+    "pkeyutl-decap-public-key": [
+      "stderr"
+    ],
+    "pkeyutl-derive-other-curve": [
+      "stderr"
+    ],
+    "pkeyutl-derive-signing-key": [
+      "stderr"
+    ],
+    "pkeyutl-ed25519-bad-instance": [
+      "stderr"
+    ],
+    "pkeyutl-ed25519-context-without-instance": [
+      "stderr"
+    ],
+    "pkeyutl-ed25519-ctx-without-context": [
+      "stderr"
+    ],
+    "pkeyutl-ed25519-deterministic": [
+      "stderr"
+    ],
+    "pkeyutl-ed25519-verify-context-without-instance": [
+      "stderr"
+    ],
+    "pkeyutl-ed25519-verify-wrong-message": [
+      "stderr"
+    ],
+    "pkeyutl-ed448-bad-instance": [
+      "stderr"
+    ],
+    "pkeyutl-ed448-verify-wrong-message": [
+      "stderr"
+    ],
+    "pkeyutl-encap-short-ikme": [
+      "stderr"
+    ],
+    "pkeyutl-encap-signing-key": [
+      "stderr"
+    ],
+    "pkeyutl-encap-unknown-pkeyopt": [
+      "stderr"
+    ],
+    "pkeyutl-ml-dsa-44-verify-without-context": [
+      "stderr"
+    ],
+    "pkeyutl-ml-dsa-65-verify-without-context": [
+      "stderr"
+    ],
+    "pkeyutl-ml-dsa-87-verify-without-context": [
+      "stderr"
+    ],
+    "pkeyutl-ml-dsa-mu-wrong-length": [
+      "stderr"
+    ],
+    "pkeyutl-mu-for-slh-dsa": [
+      "stderr"
+    ],
+    "pkeyutl-p-256-verify-wrong-digest": [
+      "stderr"
+    ],
+    "pkeyutl-p-384-verify-other-curve": [
+      "stderr"
+    ],
+    "pkeyutl-sign-kem-key": [
+      "stderr"
+    ],
+    "pkeyutl-sign-missing-input": [
+      "stderr"
+    ],
+    "pkeyutl-sign-missing-key": [
+      "stderr"
+    ],
+    "pkeyutl-sign-public-key": [
+      "stderr"
+    ],
+    "pkeyutl-sign-public-key-file": [
+      "stderr"
+    ],
+    "pkeyutl-sign-truncated-key": [
+      "stderr"
+    ],
+    "pkeyutl-slh-dsa-context-too-long": [
+      "stderr"
+    ],
+    "pkeyutl-slh-dsa-sha2-128f-verify-without-context": [
+      "stderr"
+    ],
+    "pkeyutl-slh-dsa-sha2-128s-verify-without-context": [
+      "stderr"
+    ],
+    "pkeyutl-slh-dsa-sha2-192f-verify-without-context": [
+      "stderr"
+    ],
+    "pkeyutl-slh-dsa-sha2-192s-verify-without-context": [
+      "stderr"
+    ],
+    "pkeyutl-slh-dsa-sha2-256f-verify-without-context": [
+      "stderr"
+    ],
+    "pkeyutl-slh-dsa-sha2-256s-verify-without-context": [
+      "stderr"
+    ],
+    "pkeyutl-slh-dsa-shake-128f-verify-without-context": [
+      "stderr"
+    ],
+    "pkeyutl-slh-dsa-shake-128s-verify-without-context": [
+      "stderr"
+    ],
+    "pkeyutl-slh-dsa-shake-192f-verify-without-context": [
+      "stderr"
+    ],
+    "pkeyutl-slh-dsa-shake-192s-verify-without-context": [
+      "stderr"
+    ],
+    "pkeyutl-slh-dsa-shake-256f-verify-without-context": [
+      "stderr"
+    ],
+    "pkeyutl-slh-dsa-shake-256s-verify-without-context": [
+      "stderr"
+    ],
+    "pkeyutl-unknown-pkeyopt": [
+      "stderr"
+    ],
+    "pkeyutl-verify-missing-sigfile": [
+      "stderr"
+    ],
+    "pkeyutl-verify-wrong-key": [
+      "stderr"
+    ],
+    "pkeyutl-verify-wrong-message": [
+      "stderr"
+    ],
+    "pkeyutl-x25519-sign": [
+      "stderr"
+    ],
+    "rand-base64-1": [
+      "stdout"
+    ],
+    "rand-base64-100": [
+      "stdout"
+    ],
+    "rand-base64-2": [
+      "stdout"
+    ],
+    "rand-base64-48": [
+      "stdout"
+    ],
+    "rand-base64-64": [
+      "stdout"
+    ],
+    "rand-base64-n": [
+      "stdout"
+    ],
+    "rand-base64-then-hex": [
+      "stdout"
+    ],
+    "rand-hex-1": [
+      "stdout"
+    ],
+    "rand-hex-16": [
+      "stdout"
+    ],
+    "rand-hex-1k": [
+      "stdout"
+    ],
+    "rand-hex-33": [
+      "stdout"
+    ],
+    "rand-hex-double-dash": [
+      "stdout"
+    ],
+    "rand-hex-leading-zero": [
+      "stdout"
+    ],
+    "rand-hex-out": [
+      "file r.txt"
+    ],
+    "rand-hex-then-base64": [
+      "stdout"
+    ],
     "rand-out-missing-dir": [
       "stderr"
+    ],
+    "rand-rand-file": [
+      "stdout"
     ],
     "rand-rand-missing": [
       "stderr"
     ],
+    "rand-rand-two-files": [
+      "stdout"
+    ],
     "rand-writerand-missing-dir": [
+      "stdout",
       "stderr"
     ]
   },
+  "fresh": [
+    "keys"
+  ],
   "recorded": [
     "dgst-sha1",
     "dgst-sha1-as-sha1",
@@ -316,6 +714,47 @@
     "dgst-xoflen-not-a-number",
     "dgst-xoflen-trailing-junk",
     "dgst-xoflen-needs-value",
+    "dgst-xoflen-leading-space",
+    "dgst-xoflen-leading-tab",
+    "dgst-xoflen-leading-newline",
+    "dgst-xoflen-plus",
+    "dgst-xoflen-space-then-plus",
+    "dgst-xoflen-leading-zero",
+    "dgst-xoflen-octal",
+    "dgst-xoflen-hex",
+    "dgst-xoflen-hex-upper",
+    "dgst-xoflen-plus-hex",
+    "dgst-xoflen-space-hex",
+    "dgst-xoflen-hex-zero-padded",
+    "dgst-xoflen-octal-zero-padded",
+    "dgst-xoflen-minus-hex",
+    "dgst-xoflen-minus-zero",
+    "dgst-xoflen-double-zero",
+    "dgst-xoflen-hex-zero",
+    "dgst-xoflen-bad-octal",
+    "dgst-xoflen-plus-bad-octal",
+    "dgst-xoflen-bare-hex-prefix",
+    "dgst-xoflen-bad-hex",
+    "dgst-xoflen-space-bad-hex",
+    "dgst-xoflen-minus-bad-hex",
+    "dgst-xoflen-trailing-space",
+    "dgst-xoflen-trailing-newline",
+    "dgst-xoflen-sign-only",
+    "dgst-xoflen-plus-only",
+    "dgst-xoflen-space-only",
+    "dgst-xoflen-empty",
+    "dgst-xoflen-past-i32",
+    "dgst-xoflen-hex-past-i32",
+    "dgst-xoflen-below-i32",
+    "dgst-xoflen-i64-max",
+    "dgst-xoflen-hex-i64-max",
+    "dgst-xoflen-i64-min",
+    "dgst-xoflen-past-i64",
+    "dgst-xoflen-hex-past-i64",
+    "dgst-xoflen-octal-past-i64",
+    "dgst-xoflen-below-i64",
+    "dgst-xoflen-exponent",
+    "dgst-xoflen-non-ascii-digit",
     "dgst-xoflen-on-sha256",
     "dgst-xoflen-on-default",
     "dgst-shake128-without-xoflen",
@@ -499,6 +938,531 @@
     "help-help",
     "help-of-help",
     "unknown-command",
-    "command-names-are-case-sensitive"
+    "command-names-are-case-sensitive",
+    "dgst-sign",
+    "genpkey-ml-kem-512-text",
+    "genpkey-ml-kem-512-der",
+    "genpkey-alias-2-16-840-1-101-3-4-4-1",
+    "genpkey-alias-id-alg-ml-kem-512",
+    "genpkey-alias-mlkem512",
+    "genpkey-ml-kem-768-text",
+    "genpkey-ml-kem-768-der",
+    "genpkey-alias-2-16-840-1-101-3-4-4-2",
+    "genpkey-alias-id-alg-ml-kem-768",
+    "genpkey-alias-mlkem768",
+    "genpkey-ml-kem-1024-text",
+    "genpkey-ml-kem-1024-der",
+    "genpkey-alias-2-16-840-1-101-3-4-4-3",
+    "genpkey-alias-id-alg-ml-kem-1024",
+    "genpkey-alias-mlkem1024",
+    "genpkey-ml-dsa-44-text",
+    "genpkey-ml-dsa-44-der",
+    "genpkey-alias-2-16-840-1-101-3-4-3-17",
+    "genpkey-alias-id-ml-dsa-44",
+    "genpkey-alias-mldsa44",
+    "genpkey-ml-dsa-65-text",
+    "genpkey-ml-dsa-65-der",
+    "genpkey-alias-2-16-840-1-101-3-4-3-18",
+    "genpkey-alias-id-ml-dsa-65",
+    "genpkey-alias-mldsa65",
+    "genpkey-ml-dsa-87-text",
+    "genpkey-ml-dsa-87-der",
+    "genpkey-alias-2-16-840-1-101-3-4-3-19",
+    "genpkey-alias-id-ml-dsa-87",
+    "genpkey-alias-mldsa87",
+    "genpkey-slh-dsa-sha2-128s-text",
+    "genpkey-slh-dsa-sha2-128s-der",
+    "genpkey-alias-2-16-840-1-101-3-4-3-20",
+    "genpkey-alias-id-slh-dsa-sha2-128s",
+    "genpkey-slh-dsa-sha2-128f-text",
+    "genpkey-slh-dsa-sha2-128f-der",
+    "genpkey-alias-2-16-840-1-101-3-4-3-21",
+    "genpkey-alias-id-slh-dsa-sha2-128f",
+    "genpkey-slh-dsa-sha2-192s-text",
+    "genpkey-slh-dsa-sha2-192s-der",
+    "genpkey-alias-2-16-840-1-101-3-4-3-22",
+    "genpkey-alias-id-slh-dsa-sha2-192s",
+    "genpkey-slh-dsa-sha2-192f-text",
+    "genpkey-slh-dsa-sha2-192f-der",
+    "genpkey-alias-2-16-840-1-101-3-4-3-23",
+    "genpkey-alias-id-slh-dsa-sha2-192f",
+    "genpkey-slh-dsa-sha2-256s-text",
+    "genpkey-slh-dsa-sha2-256s-der",
+    "genpkey-alias-2-16-840-1-101-3-4-3-24",
+    "genpkey-alias-id-slh-dsa-sha2-256s",
+    "genpkey-slh-dsa-sha2-256f-text",
+    "genpkey-slh-dsa-sha2-256f-der",
+    "genpkey-alias-2-16-840-1-101-3-4-3-25",
+    "genpkey-alias-id-slh-dsa-sha2-256f",
+    "genpkey-slh-dsa-shake-128s-text",
+    "genpkey-slh-dsa-shake-128s-der",
+    "genpkey-alias-2-16-840-1-101-3-4-3-26",
+    "genpkey-alias-id-slh-dsa-shake-128s",
+    "genpkey-slh-dsa-shake-128f-text",
+    "genpkey-slh-dsa-shake-128f-der",
+    "genpkey-alias-2-16-840-1-101-3-4-3-27",
+    "genpkey-alias-id-slh-dsa-shake-128f",
+    "genpkey-slh-dsa-shake-192s-text",
+    "genpkey-slh-dsa-shake-192s-der",
+    "genpkey-alias-2-16-840-1-101-3-4-3-28",
+    "genpkey-alias-id-slh-dsa-shake-192s",
+    "genpkey-slh-dsa-shake-192f-text",
+    "genpkey-slh-dsa-shake-192f-der",
+    "genpkey-alias-2-16-840-1-101-3-4-3-29",
+    "genpkey-alias-id-slh-dsa-shake-192f",
+    "genpkey-slh-dsa-shake-256s-text",
+    "genpkey-slh-dsa-shake-256s-der",
+    "genpkey-alias-2-16-840-1-101-3-4-3-30",
+    "genpkey-alias-id-slh-dsa-shake-256s",
+    "genpkey-slh-dsa-shake-256f-text",
+    "genpkey-slh-dsa-shake-256f-der",
+    "genpkey-alias-2-16-840-1-101-3-4-3-31",
+    "genpkey-alias-id-slh-dsa-shake-256f",
+    "genpkey-lowercase-name",
+    "genpkey-text-seed",
+    "genpkey-verbose",
+    "genpkey-quiet",
+    "genpkey-outform-pem",
+    "genpkey-ml-kem-seed-only",
+    "genpkey-ml-dsa-seed-only",
+    "genpkey-ml-kem-priv-only",
+    "genpkey-ml-dsa-priv-only",
+    "genpkey-ml-kem-seed-priv",
+    "genpkey-ml-dsa-seed-priv",
+    "genpkey-ml-kem-bare-seed",
+    "genpkey-ml-dsa-bare-seed",
+    "genpkey-ml-kem-bare-priv",
+    "genpkey-ml-dsa-bare-priv",
+    "genpkey-ml-kem-oqskeypair",
+    "genpkey-ml-dsa-oqskeypair",
+    "genpkey-ml-dsa-no-retained-seed",
+    "genpkey-provparam-bad",
+    "genpkey-encopt-without-value",
+    "genpkey-no-algorithm",
+    "genpkey-unknown-algorithm",
+    "genpkey-unknown-pkeyopt",
+    "genpkey-pkeyopt-without-value",
+    "genpkey-ml-kem-short-seed",
+    "genpkey-ml-dsa-long-seed",
+    "genpkey-slh-dsa-short-seed",
+    "genpkey-bad-hex-seed",
+    "genpkey-odd-hex-seed",
+    "genpkey-x25519-seed",
+    "genpkey-ec-no-curve",
+    "genpkey-ec-unknown-curve",
+    "genpkey-ec-last-curve-wins",
+    "genpkey-ec-bad-encoding",
+    "genpkey-ec-bad-point-format",
+    "genpkey-ec-unknown-pkeyopt",
+    "genpkey-ed25519-pkeyopt",
+    "genpkey-unknown-option",
+    "genpkey-two-ciphers",
+    "genpkey-extra-parameter",
+    "genpkey-out-unwritable",
+    "genpkey-outpubkey-unwritable",
+    "genpkey-unknown-option-and-parameter",
+    "genpkey-slh-dsa-long-seed",
+    "genpkey-slh-dsa-seed-of-larger-set",
+    "genpkey-ml-dsa-short-seed",
+    "genpkey-text-der",
+    "pkey-ml-kem-512-der-text",
+    "pkey-ml-kem-512-to-der",
+    "pkey-ml-kem-512-pubout",
+    "pkey-ml-kem-512-text-pub",
+    "pkey-ml-kem-512-check",
+    "pkey-ml-kem-512-pubin",
+    "pkey-ml-kem-768-der-text",
+    "pkey-ml-kem-768-to-der",
+    "pkey-ml-kem-768-pubout",
+    "pkey-ml-kem-768-text-pub",
+    "pkey-ml-kem-768-check",
+    "pkey-ml-kem-768-pubin",
+    "pkey-ml-kem-1024-der-text",
+    "pkey-ml-kem-1024-to-der",
+    "pkey-ml-kem-1024-pubout",
+    "pkey-ml-kem-1024-text-pub",
+    "pkey-ml-kem-1024-check",
+    "pkey-ml-kem-1024-pubin",
+    "pkey-ml-dsa-44-der-text",
+    "pkey-ml-dsa-44-to-der",
+    "pkey-ml-dsa-44-pubout",
+    "pkey-ml-dsa-44-text-pub",
+    "pkey-ml-dsa-44-check",
+    "pkey-ml-dsa-44-pubin",
+    "pkey-ml-dsa-65-der-text",
+    "pkey-ml-dsa-65-to-der",
+    "pkey-ml-dsa-65-pubout",
+    "pkey-ml-dsa-65-text-pub",
+    "pkey-ml-dsa-65-check",
+    "pkey-ml-dsa-65-pubin",
+    "pkey-ml-dsa-87-der-text",
+    "pkey-ml-dsa-87-to-der",
+    "pkey-ml-dsa-87-pubout",
+    "pkey-ml-dsa-87-text-pub",
+    "pkey-ml-dsa-87-check",
+    "pkey-ml-dsa-87-pubin",
+    "pkey-slh-dsa-sha2-128s-der-text",
+    "pkey-slh-dsa-sha2-128s-to-der",
+    "pkey-slh-dsa-sha2-128s-pubout",
+    "pkey-slh-dsa-sha2-128s-text-pub",
+    "pkey-slh-dsa-sha2-128s-check",
+    "pkey-slh-dsa-sha2-128s-pubin",
+    "pkey-slh-dsa-sha2-128f-der-text",
+    "pkey-slh-dsa-sha2-128f-to-der",
+    "pkey-slh-dsa-sha2-128f-pubout",
+    "pkey-slh-dsa-sha2-128f-text-pub",
+    "pkey-slh-dsa-sha2-128f-check",
+    "pkey-slh-dsa-sha2-128f-pubin",
+    "pkey-slh-dsa-sha2-192s-der-text",
+    "pkey-slh-dsa-sha2-192s-to-der",
+    "pkey-slh-dsa-sha2-192s-pubout",
+    "pkey-slh-dsa-sha2-192s-text-pub",
+    "pkey-slh-dsa-sha2-192s-check",
+    "pkey-slh-dsa-sha2-192s-pubin",
+    "pkey-slh-dsa-sha2-192f-der-text",
+    "pkey-slh-dsa-sha2-192f-to-der",
+    "pkey-slh-dsa-sha2-192f-pubout",
+    "pkey-slh-dsa-sha2-192f-text-pub",
+    "pkey-slh-dsa-sha2-192f-check",
+    "pkey-slh-dsa-sha2-192f-pubin",
+    "pkey-slh-dsa-sha2-256s-der-text",
+    "pkey-slh-dsa-sha2-256s-to-der",
+    "pkey-slh-dsa-sha2-256s-pubout",
+    "pkey-slh-dsa-sha2-256s-text-pub",
+    "pkey-slh-dsa-sha2-256s-check",
+    "pkey-slh-dsa-sha2-256s-pubin",
+    "pkey-slh-dsa-sha2-256f-der-text",
+    "pkey-slh-dsa-sha2-256f-to-der",
+    "pkey-slh-dsa-sha2-256f-pubout",
+    "pkey-slh-dsa-sha2-256f-text-pub",
+    "pkey-slh-dsa-sha2-256f-check",
+    "pkey-slh-dsa-sha2-256f-pubin",
+    "pkey-slh-dsa-shake-128s-der-text",
+    "pkey-slh-dsa-shake-128s-to-der",
+    "pkey-slh-dsa-shake-128s-pubout",
+    "pkey-slh-dsa-shake-128s-text-pub",
+    "pkey-slh-dsa-shake-128s-check",
+    "pkey-slh-dsa-shake-128s-pubin",
+    "pkey-slh-dsa-shake-128f-der-text",
+    "pkey-slh-dsa-shake-128f-to-der",
+    "pkey-slh-dsa-shake-128f-pubout",
+    "pkey-slh-dsa-shake-128f-text-pub",
+    "pkey-slh-dsa-shake-128f-check",
+    "pkey-slh-dsa-shake-128f-pubin",
+    "pkey-slh-dsa-shake-192s-der-text",
+    "pkey-slh-dsa-shake-192s-to-der",
+    "pkey-slh-dsa-shake-192s-pubout",
+    "pkey-slh-dsa-shake-192s-text-pub",
+    "pkey-slh-dsa-shake-192s-check",
+    "pkey-slh-dsa-shake-192s-pubin",
+    "pkey-slh-dsa-shake-192f-der-text",
+    "pkey-slh-dsa-shake-192f-to-der",
+    "pkey-slh-dsa-shake-192f-pubout",
+    "pkey-slh-dsa-shake-192f-text-pub",
+    "pkey-slh-dsa-shake-192f-check",
+    "pkey-slh-dsa-shake-192f-pubin",
+    "pkey-slh-dsa-shake-256s-der-text",
+    "pkey-slh-dsa-shake-256s-to-der",
+    "pkey-slh-dsa-shake-256s-pubout",
+    "pkey-slh-dsa-shake-256s-text-pub",
+    "pkey-slh-dsa-shake-256s-check",
+    "pkey-slh-dsa-shake-256s-pubin",
+    "pkey-slh-dsa-shake-256f-der-text",
+    "pkey-slh-dsa-shake-256f-to-der",
+    "pkey-slh-dsa-shake-256f-pubout",
+    "pkey-slh-dsa-shake-256f-text-pub",
+    "pkey-slh-dsa-shake-256f-check",
+    "pkey-slh-dsa-shake-256f-pubin",
+    "pkey-x25519-der-text",
+    "pkey-x25519-to-der",
+    "pkey-x25519-pubout",
+    "pkey-x25519-text-pub",
+    "pkey-x25519-check",
+    "pkey-x25519-pubin",
+    "pkey-x448-der-text",
+    "pkey-x448-to-der",
+    "pkey-x448-pubout",
+    "pkey-x448-text-pub",
+    "pkey-x448-check",
+    "pkey-x448-pubin",
+    "pkey-ed25519-der-text",
+    "pkey-ed25519-to-der",
+    "pkey-ed25519-pubout",
+    "pkey-ed25519-text-pub",
+    "pkey-ed25519-check",
+    "pkey-ed25519-pubin",
+    "pkey-ed448-der-text",
+    "pkey-ed448-to-der",
+    "pkey-ed448-pubout",
+    "pkey-ed448-text-pub",
+    "pkey-ed448-check",
+    "pkey-ed448-pubin",
+    "pkey-p-256-der-text",
+    "pkey-p-256-to-der",
+    "pkey-p-256-pubout",
+    "pkey-p-256-text-pub",
+    "pkey-p-256-check",
+    "pkey-p-256-pubin",
+    "pkey-p-384-der-text",
+    "pkey-p-384-to-der",
+    "pkey-p-384-pubout",
+    "pkey-p-384-text-pub",
+    "pkey-p-384-check",
+    "pkey-p-384-pubin",
+    "pkey-p-521-der-text",
+    "pkey-p-521-to-der",
+    "pkey-p-521-pubout",
+    "pkey-p-521-text-pub",
+    "pkey-p-521-check",
+    "pkey-p-521-pubin",
+    "pkey-pubin-to-der",
+    "pkey-stdin",
+    "pkey-ml-kem-seed-only",
+    "pkey-ml-dsa-priv-only",
+    "pkey-ml-dsa-prefer-priv",
+    "pkey-missing-file",
+    "pkey-truncated",
+    "pkey-garbage",
+    "pkey-public-key-as-private",
+    "pkey-pubin-garbage",
+    "pkey-der-as-pem",
+    "pkey-pem-as-der",
+    "pkey-text-with-der",
+    "pkey-text-and-text-pub",
+    "pkey-traditional-pubout",
+    "pkey-traditional",
+    "pkey-unknown-option",
+    "pkey-unknown-option-and-parameter",
+    "pkey-extra-parameter",
+    "pkey-out-unwritable",
+    "pkeyutl-ml-kem-512-decap",
+    "pkeyutl-ml-kem-512-decap-hexdump",
+    "pkeyutl-ml-kem-512-encap",
+    "pkeyutl-ml-kem-512-encap-private-key",
+    "pkeyutl-ml-kem-768-decap",
+    "pkeyutl-ml-kem-768-decap-hexdump",
+    "pkeyutl-ml-kem-768-encap",
+    "pkeyutl-ml-kem-768-encap-private-key",
+    "pkeyutl-ml-kem-1024-decap",
+    "pkeyutl-ml-kem-1024-decap-hexdump",
+    "pkeyutl-ml-kem-1024-encap",
+    "pkeyutl-ml-kem-1024-encap-private-key",
+    "pkeyutl-decap-wrong-length",
+    "pkeyutl-decap-public-key",
+    "pkeyutl-decap-out-and-secret",
+    "pkeyutl-decap-missing-input",
+    "pkeyutl-decap-ikme",
+    "pkeyutl-encap-without-secret",
+    "pkeyutl-encap-short-ikme",
+    "pkeyutl-encap-unknown-pkeyopt",
+    "pkeyutl-encap-signing-key",
+    "pkeyutl-encap-rawin",
+    "pkeyutl-ml-dsa-44-sign",
+    "pkeyutl-ml-dsa-44-verify",
+    "pkeyutl-ml-dsa-44-verify-context",
+    "pkeyutl-ml-dsa-44-verify-without-context",
+    "pkeyutl-ml-dsa-65-sign",
+    "pkeyutl-ml-dsa-65-verify",
+    "pkeyutl-ml-dsa-65-verify-context",
+    "pkeyutl-ml-dsa-65-verify-without-context",
+    "pkeyutl-ml-dsa-87-sign",
+    "pkeyutl-ml-dsa-87-verify",
+    "pkeyutl-ml-dsa-87-verify-context",
+    "pkeyutl-ml-dsa-87-verify-without-context",
+    "pkeyutl-slh-dsa-sha2-128s-sign",
+    "pkeyutl-slh-dsa-sha2-128s-verify",
+    "pkeyutl-slh-dsa-sha2-128s-verify-context",
+    "pkeyutl-slh-dsa-sha2-128s-verify-without-context",
+    "pkeyutl-slh-dsa-sha2-128f-sign",
+    "pkeyutl-slh-dsa-sha2-128f-verify",
+    "pkeyutl-slh-dsa-sha2-128f-verify-context",
+    "pkeyutl-slh-dsa-sha2-128f-verify-without-context",
+    "pkeyutl-slh-dsa-sha2-192s-sign",
+    "pkeyutl-slh-dsa-sha2-192s-verify",
+    "pkeyutl-slh-dsa-sha2-192s-verify-context",
+    "pkeyutl-slh-dsa-sha2-192s-verify-without-context",
+    "pkeyutl-slh-dsa-sha2-192f-sign",
+    "pkeyutl-slh-dsa-sha2-192f-verify",
+    "pkeyutl-slh-dsa-sha2-192f-verify-context",
+    "pkeyutl-slh-dsa-sha2-192f-verify-without-context",
+    "pkeyutl-slh-dsa-sha2-256s-sign",
+    "pkeyutl-slh-dsa-sha2-256s-verify",
+    "pkeyutl-slh-dsa-sha2-256s-verify-context",
+    "pkeyutl-slh-dsa-sha2-256s-verify-without-context",
+    "pkeyutl-slh-dsa-sha2-256f-sign",
+    "pkeyutl-slh-dsa-sha2-256f-verify",
+    "pkeyutl-slh-dsa-sha2-256f-verify-context",
+    "pkeyutl-slh-dsa-sha2-256f-verify-without-context",
+    "pkeyutl-slh-dsa-shake-128s-sign",
+    "pkeyutl-slh-dsa-shake-128s-verify",
+    "pkeyutl-slh-dsa-shake-128s-verify-context",
+    "pkeyutl-slh-dsa-shake-128s-verify-without-context",
+    "pkeyutl-slh-dsa-shake-128f-sign",
+    "pkeyutl-slh-dsa-shake-128f-verify",
+    "pkeyutl-slh-dsa-shake-128f-verify-context",
+    "pkeyutl-slh-dsa-shake-128f-verify-without-context",
+    "pkeyutl-slh-dsa-shake-192s-sign",
+    "pkeyutl-slh-dsa-shake-192s-verify",
+    "pkeyutl-slh-dsa-shake-192s-verify-context",
+    "pkeyutl-slh-dsa-shake-192s-verify-without-context",
+    "pkeyutl-slh-dsa-shake-192f-sign",
+    "pkeyutl-slh-dsa-shake-192f-verify",
+    "pkeyutl-slh-dsa-shake-192f-verify-context",
+    "pkeyutl-slh-dsa-shake-192f-verify-without-context",
+    "pkeyutl-slh-dsa-shake-256s-sign",
+    "pkeyutl-slh-dsa-shake-256s-verify",
+    "pkeyutl-slh-dsa-shake-256s-verify-context",
+    "pkeyutl-slh-dsa-shake-256s-verify-without-context",
+    "pkeyutl-slh-dsa-shake-256f-sign",
+    "pkeyutl-slh-dsa-shake-256f-verify",
+    "pkeyutl-slh-dsa-shake-256f-verify-context",
+    "pkeyutl-slh-dsa-shake-256f-verify-without-context",
+    "pkeyutl-ml-dsa-44-sign-context",
+    "pkeyutl-ml-dsa-65-sign-context",
+    "pkeyutl-ml-dsa-87-sign-context",
+    "pkeyutl-slh-dsa-sha2-128s-sign-context",
+    "pkeyutl-slh-dsa-shake-192f-sign-context",
+    "pkeyutl-ml-dsa-test-entropy",
+    "pkeyutl-ml-dsa-mu",
+    "pkeyutl-ml-dsa-mu-wrong-length",
+    "pkeyutl-ml-dsa-raw-message",
+    "pkeyutl-slh-dsa-test-entropy",
+    "pkeyutl-slh-dsa-raw-message",
+    "pkeyutl-sign-rawin",
+    "pkeyutl-verify-rawin",
+    "pkeyutl-verify-wrong-message",
+    "pkeyutl-verify-wrong-key",
+    "pkeyutl-verify-missing-sigfile",
+    "pkeyutl-verify-no-sigfile",
+    "pkeyutl-context-too-long",
+    "pkeyutl-context-255",
+    "pkeyutl-slh-dsa-context-too-long",
+    "pkeyutl-unknown-pkeyopt",
+    "pkeyutl-pkeyopt-without-value",
+    "pkeyutl-bad-test-entropy",
+    "pkeyutl-mu-for-slh-dsa",
+    "pkeyutl-sign-public-key",
+    "pkeyutl-sign-missing-key",
+    "pkeyutl-sign-truncated-key",
+    "pkeyutl-sign-public-key-file",
+    "pkeyutl-sign-kem-key",
+    "pkeyutl-sign-digest",
+    "pkeyutl-sign-stdin",
+    "pkeyutl-sign-missing-input",
+    "pkeyutl-no-key",
+    "pkeyutl-unknown-option",
+    "pkeyutl-x25519-derive",
+    "pkeyutl-x448-derive",
+    "pkeyutl-p-256-derive",
+    "pkeyutl-derive-other-type",
+    "pkeyutl-derive-other-curve",
+    "pkeyutl-derive-missing-peer",
+    "pkeyutl-derive-without-peer",
+    "pkeyutl-peerkey-without-derive",
+    "pkeyutl-derive-signing-key",
+    "pkeyutl-ed25519-sign",
+    "pkeyutl-ed25519-sign-rawin",
+    "pkeyutl-ed25519-verify",
+    "pkeyutl-ed25519-verify-wrong-message",
+    "pkeyutl-ed25519-prehash",
+    "pkeyutl-ed25519-context",
+    "pkeyutl-ed25519-digest",
+    "pkeyutl-ed25519-bad-instance",
+    "pkeyutl-ed448-sign",
+    "pkeyutl-ed448-sign-rawin",
+    "pkeyutl-ed448-verify",
+    "pkeyutl-ed448-verify-wrong-message",
+    "pkeyutl-ed448-prehash",
+    "pkeyutl-ed448-context",
+    "pkeyutl-ed448-digest",
+    "pkeyutl-ed448-bad-instance",
+    "pkeyutl-ed25519-context-without-instance",
+    "pkeyutl-ed25519-ctx-without-context",
+    "pkeyutl-ed25519-verify-context-without-instance",
+    "pkeyutl-ed25519-deterministic",
+    "pkeyutl-p-256-verify",
+    "pkeyutl-p-256-verify-private-key",
+    "pkeyutl-p-256-verify-wrong-digest",
+    "pkeyutl-p-384-verify-other-curve",
+    "pkeyutl-x25519-sign",
+    "dgst-sign-ml-dsa-hex",
+    "dgst-sign-ml-dsa-out",
+    "dgst-sign-slh-dsa-colons",
+    "dgst-sign-ml-dsa-coreutils",
+    "dgst-sign-stdin",
+    "dgst-sign-ed25519",
+    "dgst-sign-ed448",
+    "dgst-sign-ed448-prehash",
+    "dgst-verify-ml-dsa",
+    "dgst-verify-ml-dsa-context",
+    "dgst-verify-slh-dsa",
+    "dgst-prverify-slh-dsa",
+    "dgst-verify-failure",
+    "dgst-verify-ed25519",
+    "dgst-verify-out",
+    "dgst-verify-without-signature",
+    "dgst-verify-missing-signature",
+    "dgst-sign-with-digest",
+    "dgst-sign-with-signature",
+    "dgst-sign-bad-sigopt",
+    "dgst-sign-kem-key",
+    "dgst-sign-x25519",
+    "dgst-sign-two-files",
+    "dgst-sign-with-hmac",
+    "dgst-sign-missing-key",
+    "dgst-sign-xoflen",
+    "dgst-verify-private-key-as-public",
+    "list-public-key-ml-kem-512",
+    "list-public-key-ml-kem-768",
+    "list-public-key-ml-kem-1024",
+    "list-public-key-ml-dsa-44",
+    "list-public-key-ml-dsa-65",
+    "list-public-key-ml-dsa-87",
+    "list-public-key-slh-dsa-sha2-128s",
+    "list-public-key-slh-dsa-sha2-128f",
+    "list-public-key-slh-dsa-sha2-192s",
+    "list-public-key-slh-dsa-sha2-192f",
+    "list-public-key-slh-dsa-sha2-256s",
+    "list-public-key-slh-dsa-sha2-256f",
+    "list-public-key-slh-dsa-shake-128s",
+    "list-public-key-slh-dsa-shake-128f",
+    "list-public-key-slh-dsa-shake-192s",
+    "list-public-key-slh-dsa-shake-192f",
+    "list-public-key-slh-dsa-shake-256s",
+    "list-public-key-slh-dsa-shake-256f",
+    "list-public-key-ec",
+    "list-public-key-x25519",
+    "list-public-key-x448",
+    "list-public-key-ed25519",
+    "list-public-key-ed448",
+    "list-signature-ml-dsa-44",
+    "list-signature-ml-dsa-65",
+    "list-signature-ml-dsa-87",
+    "list-signature-slh-dsa-sha2-128s",
+    "list-signature-slh-dsa-sha2-128f",
+    "list-signature-slh-dsa-sha2-192s",
+    "list-signature-slh-dsa-sha2-192f",
+    "list-signature-slh-dsa-sha2-256s",
+    "list-signature-slh-dsa-sha2-256f",
+    "list-signature-slh-dsa-shake-128s",
+    "list-signature-slh-dsa-shake-128f",
+    "list-signature-slh-dsa-shake-192s",
+    "list-signature-slh-dsa-shake-192f",
+    "list-signature-slh-dsa-shake-256s",
+    "list-signature-slh-dsa-shake-256f",
+    "list-signature-ed25519",
+    "list-signature-ed448",
+    "list-signature-ecdsa",
+    "list-kem-ml-kem-512",
+    "list-kem-ml-kem-768",
+    "list-kem-ml-kem-1024",
+    "list-public-key-by-oid",
+    "list-signature-by-alias",
+    "list-kem-by-alias",
+    "list-kem-no-match",
+    "list-signature-no-match",
+    "list-kem-and-signature",
+    "list-three-key-sections",
+    "list-public-key-no-match"
   ]
 }

@@ -54,6 +54,9 @@ pub enum Error {
     /// Constructed elements nest deeper than
     /// [`Reader::MAX_DEPTH`](crate::Reader::MAX_DEPTH).
     NestingLimit,
+    /// The components of a SET OF are not in the ascending order of their
+    /// encodings that DER requires (X.690 11.6).
+    UnsortedSetOf,
 }
 
 impl fmt::Display for Error {
@@ -76,6 +79,7 @@ impl fmt::Display for Error {
             Self::InvalidString => f.write_str("DER string holds a character its type forbids"),
             Self::InvalidTime => f.write_str("DER time is not valid"),
             Self::NestingLimit => f.write_str("DER elements nest too deeply"),
+            Self::UnsortedSetOf => f.write_str("DER SET OF components are not in sorted order"),
         }
     }
 }

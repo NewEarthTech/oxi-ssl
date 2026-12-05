@@ -6,7 +6,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-4}"
 msrv=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)
-core="oxi-ssl-bignum oxi-ssl-asn1 oxi-ssl-pem oxi-ssl-hash oxi-ssl-symm oxi-ssl-rand oxi-ssl-pkey oxi-ssl-x509 oxi-ssl-pkcs"
+core="oxi-ssl-bignum oxi-ssl-asn1 oxi-ssl-pem oxi-ssl-hash oxi-ssl-symm oxi-ssl-rand oxi-ssl-pkey oxi-ssl-x509 oxi-ssl-pkcs oxi-ssl-tls"
 
 step() { echo "== $*"; }
 step fmt;       cargo fmt --all --check

@@ -21,4 +21,38 @@
 {"name": "dgst-mac-cmac", "args": ["dgst", "-mac", "CMAC", "-macopt", "cipher:AES-128-CBC", "-macopt", "hexkey:000102030405060708090a0b0c0d0e0f"], "why": "CMAC is not implemented"}
 {"name": "dgst-provider-default", "args": ["dgst", "-provider", "default", "-sha256"], "why": "provider options are not implemented"}
 {"name": "rand-provider-default", "args": ["rand", "-provider", "default", "-hex", "4"], "why": "provider options are not implemented"}
-{"name": "dgst-sign", "args": ["dgst", "-sha256", "-sign", "key.pem"], "why": "signing waits for the key work"}
+{"name": "genpkey-help", "args": ["genpkey", "-help"], "why": "the option table lists options oxi-ssl does not implement yet"}
+{"name": "pkey-help", "args": ["pkey", "-help"], "why": "the option table lists options oxi-ssl does not implement yet"}
+{"name": "pkeyutl-help", "args": ["pkeyutl", "-help"], "why": "the option table lists options oxi-ssl does not implement yet"}
+{"name": "help-genpkey", "args": ["help", "genpkey"], "why": "the option table lists options oxi-ssl does not implement yet"}
+{"name": "help-pkey", "args": ["help", "pkey"], "why": "the option table lists options oxi-ssl does not implement yet"}
+{"name": "help-pkeyutl", "args": ["help", "pkeyutl"], "why": "the option table lists options oxi-ssl does not implement yet"}
+{"name": "list-public-key-algorithms", "args": ["list", "-public-key-algorithms"], "why": "lists algorithms or commands oxi-ssl does not implement"}
+{"name": "list-signature-algorithms", "args": ["list", "-signature-algorithms"], "why": "lists algorithms or commands oxi-ssl does not implement"}
+{"name": "list-kem-algorithms", "args": ["list", "-kem-algorithms"], "why": "lists algorithms or commands oxi-ssl does not implement"}
+{"name": "list-kem-x25519", "args": ["list", "-kem-algorithms", "-select", "X25519"], "why": "the oracle lists DHKEM for X25519, X448, and EC, which oxi-ssl does not implement"}
+{"name": "list-commands-and-digest-commands", "args": ["list", "-commands", "-digest-commands"], "why": "lists algorithms or commands oxi-ssl does not implement"}
+{"name": "genpkey-cipher", "args": ["genpkey", "-algorithm", "ML-DSA-44", "-aes256", "-pass", "pass:secret"], "why": "encrypted private keys are M3b part 2"}
+{"name": "pkey-passout", "args": ["pkey", "-in", "keys/ML-DSA-44.pem", "-aes-256-cbc", "-passout", "pass:secret"], "why": "encrypted private keys are M3b part 2"}
+{"name": "pkey-passin", "args": ["pkey", "-in", "keys/ML-DSA-44.pem", "-passin", "pass:secret"], "why": "encrypted private keys are M3b part 2"}
+{"name": "pkeyutl-passin", "args": ["pkeyutl", "-sign", "-inkey", "keys/ED25519.pem", "-passin", "pass:secret", "-in", "keys/msg.txt"], "why": "encrypted private keys are M3b part 2"}
+{"name": "genpkey-rsa", "args": ["genpkey", "-algorithm", "RSA"], "why": "RSA keys are M3b part 2"}
+{"name": "genpkey-paramfile", "args": ["genpkey", "-genparam", "-algorithm", "EC", "-pkeyopt", "group:P-256"], "why": "parameter generation is not implemented"}
+{"name": "genpkey-ec-explicit", "args": ["genpkey", "-algorithm", "EC", "-pkeyopt", "group:P-256", "-pkeyopt", "ec_param_enc:explicit"], "why": "explicit curve parameters are not implemented"}
+{"name": "genpkey-properties", "args": ["genpkey", "-algorithm", "ML-DSA-44", "-pkeyopt", "properties:provider=default"], "why": "property queries are not implemented"}
+{"name": "pkey-ec-traditional", "args": ["pkey", "-in", "keys/P-256.pem", "-traditional"], "why": "SEC 1 output of EC keys is not implemented"}
+{"name": "pkey-ec-conv-form", "args": ["pkey", "-in", "keys/P-256.pem", "-ec_conv_form", "compressed"], "why": "the option is not implemented"}
+{"name": "pkey-ec-param-enc", "args": ["pkey", "-in", "keys/P-256.pem", "-ec_param_enc", "explicit"], "why": "the option is not implemented"}
+{"name": "pkey-slh-dsa-wrong-root", "args": ["pkey", "-in", "wrong-root.pem", "-check", "-noout"], "files": {"wrong-root.pem": "-----BEGIN PRIVATE KEY-----\nMFICAQAwCwYJYIZIAWUDBAMVBEAAAQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRob\nHB0eHyAhIiMkJSYnKCkqKywtLi87VugWhH8AA4au7C4rueG0\n-----END PRIVATE KEY-----\n"}, "why": "the oracle loads an SLH-DSA key whose root does not match its seeds and calls it invalid only under -check; oxi-ssl refuses it when it reads it"}
+{"name": "pkeyutl-rev", "args": ["pkeyutl", "-sign", "-inkey", "keys/ED25519.pem", "-in", "keys/msg.txt", "-rev"], "why": "the option is not implemented"}
+{"name": "pkeyutl-asn1parse", "args": ["pkeyutl", "-verify", "-pubin", "-inkey", "keys/P-256.pub", "-in", "keys/P-256.digest", "-sigfile", "keys/P-256.sig", "-asn1parse"], "why": "the option is not implemented"}
+{"name": "pkeyutl-kdf", "args": ["pkeyutl", "-kdf", "HKDF", "-kdflen", "16", "-pkeyopt", "md:SHA256", "-pkeyopt", "hexkey:00"], "why": "KDFs through pkeyutl are not implemented"}
+{"name": "pkeyutl-kemop", "args": ["pkeyutl", "-encap", "-pubin", "-inkey", "keys/X25519.pub", "-kemop", "DHKEM", "-secret", "ss.bin"], "why": "DHKEM is not implemented"}
+{"name": "pkeyutl-x25519-encap", "args": ["pkeyutl", "-encap", "-pubin", "-inkey", "keys/X25519.pub", "-secret", "ss.bin"], "why": "DHKEM is not implemented"}
+{"name": "pkeyutl-certin", "args": ["pkeyutl", "-verify", "-certin", "-inkey", "cert.pem", "-in", "keys/msg.txt", "-sigfile", "keys/ED25519.sig"], "why": "certificates are not implemented"}
+{"name": "pkeyutl-encrypt", "args": ["pkeyutl", "-encrypt", "-pubin", "-inkey", "keys/ML-KEM-512.pub", "-in", "keys/msg.txt"], "why": "-encrypt and -decrypt are not implemented; they come with RSA in M3b part 2"}
+{"name": "pkeyutl-p-256-sign-rawin", "args": ["pkeyutl", "-sign", "-rawin", "-inkey", "keys/P-256.pem", "-in", "keys/msg.txt"], "why": "ECDSA over raw input hashes it first; new key-command code does not call oxi-ssl-hash in this round"}
+{"name": "dgst-sign-ec", "args": ["dgst", "-sign", "keys/P-256.pem", "-hex", "keys/msg.txt"], "why": "ECDSA through dgst hashes the input first; new key-command code does not call oxi-ssl-hash in this round"}
+{"name": "pkeyutl-pkeyopt-odd-integer", "args": ["pkeyutl", "-sign", "-inkey", "keys/ML-DSA-44.pem", "-in", "keys/msg.txt", "-pkeyopt", "deterministic:0x-1", "-out", "sig.bin"], "why": "the oracle reads 0x-1, --1, and -0x-1 as integers; oxi-ssl refuses them"}
+{"name": "genpkey-provider", "args": ["genpkey", "-provider", "default", "-algorithm", "ML-DSA-44"], "why": "provider options are not implemented"}
+{"name": "pkey-ec-sec1", "args": ["pkey", "-in", "sec1.pem", "-pubout"], "files": {"sec1.pem": "-----BEGIN EC PRIVATE KEY-----\nMHcCAQEEIICo0vc6SeathjjZvztjs7y2J8siw975o3MV1VtCOUCjoAoGCCqGSM49\nAwEHoUQDQgAEpScb0fQ+75ibKOAsUQ9yWcIzhHkPORcTf6LEas9SzXKpIPoGN+rn\ndIvswA/vdDIZc5tU6C8nJE4TnBB8ZXlMng==\n-----END EC PRIVATE KEY-----\n"}, "why": "SEC 1 EC private keys (EC PRIVATE KEY, and the DER OpenSSL 3.5 writes) are not read: oxi-ssl-pkcs has no public decoder for them"}

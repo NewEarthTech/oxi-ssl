@@ -1,4 +1,28 @@
-//! X.509 certificates, CRLs, and verification.
+//! X.509 certificates (RFC 5280): parse them from DER and PEM and write them
+//! back byte for byte, check a certificate's signature against its issuer's
+//! key, and build and sign new ones.
+//!
+//! - [`Certificate`] owns the DER it was read from and knows its
+//!   TBSCertificate, signatureAlgorithm, and signatureValue by their places
+//!   in those bytes, so a signature is always checked over the TBS as read.
+//! - Signature algorithms form one registry, [`Algorithm`]: a table row per
+//!   algorithm with its object identifier, its parameters rule, the key it
+//!   needs, its digest, and how its signature bytes are laid out. An
+//!   AlgorithmIdentifier parses into a [`SignatureAlgorithm`]; one the
+//!   registry does not know parses as [`SignatureAlgorithm::Unknown`], so
+//!   its certificate still reads and writes back, and only verification
+//!   refuses it.
+//! - The subjectPublicKeyInfo keeps its bytes and decodes through
+//!   oxi-ssl-pkcs on demand, so a certificate whose key oxi-ssl cannot use
+//!   yet still parses.
+//! - [`Name`] holds the RDNSequence as typed attribute values,
+//!   [`Extensions`] each extension's identifier, criticality, and value in
+//!   order, and the [`ExtensionValue`] views decode the ones TLS and path
+//!   validation need.
+//! - [`CertificateBuilder`] encodes a version 3 TBSCertificate and signs it
+//!   with an issuer [`PrivateKey`](oxi_ssl_pkcs::PrivateKey).
+//!
+//! Path validation, certificate requests, and CRLs come later.
 //!
 //! Part of the oxi-ssl workspace. Core crates are `no_std` + `alloc`;
 //! the default `std` feature enables std-only conveniences.
@@ -8,3 +32,53 @@
 #![warn(missing_docs)]
 
 extern crate alloc;
+
+mod algorithm;
+mod any;
+mod certificate;
+mod error;
+mod extension;
+mod general_name;
+pub mod name;
+mod sign;
+mod time;
+mod views;
+
+pub use algorithm::{
+    Algorithm, ParametersRule, RsaPssParameters, SignatureAlgorithm, SignatureLayout,
+};
+pub use any::Any;
+pub use certificate::{Certificate, PEM_LABEL, SerialNumber, Version};
+pub use error::Error;
+pub use extension::{Extension, ExtensionValue, Extensions};
+pub use general_name::GeneralName;
+pub use name::{AttributeTypeAndValue, AttributeValue, Name, RelativeDistinguishedName};
+pub use sign::CertificateBuilder;
+pub use time::{Time, Validity};
+pub use views::{
+    AccessDescription, AuthorityInfoAccess, AuthorityKeyIdentifier, BasicConstraints,
+    CertificatePolicies, ExtendedKeyUsage, GeneralSubtree, IssuerAltName, KeyUsage,
+    NameConstraints, PolicyInformation, PolicyQualifier, SubjectAltName, SubjectKeyIdentifier,
+};
+
+#[cfg(test)]
+mod tests {
+    use alloc::vec::Vec;
+
+    /// Hex text to bytes, for test inputs.
+    pub(crate) fn hex(text: &str) -> Vec<u8> {
+        let digits: Vec<u8> = text
+            .bytes()
+            .filter(u8::is_ascii_hexdigit)
+            .map(|digit| match digit {
+                b'0'..=b'9' => digit - b'0',
+                b'a'..=b'f' => digit - b'a' + 10,
+                _ => digit - b'A' + 10,
+            })
+            .collect();
+        digits
+            .chunks(2)
+            .map(|pair| pair[0] << 4 | pair[1])
+            .collect()
+    }
+}

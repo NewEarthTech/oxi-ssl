@@ -10,7 +10,7 @@ Every claim about which function a vector feeds and what it expects was checked 
 
 - ML-KEM: all 75 ACVP keyGen tests, all 165 plain and 261 `-tr1` encapDecap tests (the full upstream sets, before trimming) and every record of the 12 Wycheproof ML-KEM files matched.
 - ML-DSA: all 75 ACVP keyGen tests, all 720 sigGen tests (plain and `-tr1`, before trimming), all 180 sigVer tests, and every record of the 9 Wycheproof ML-DSA files matched.
-- SLH-DSA: all 120 plain keyGen tests, the 120 `-tr1` keyGen tests of the 12 FIPS 205 sets, every kept sigGen test of the FIPS 205 sets and the 42 kept sigVer tests of `SHA2-128s` and `SHAKE-128s` matched. For the six SP 800-230 `-24` sets, all 42 kept sigVer tests matched. The 6 kept `-24` sigGen tests were checked in part: the randomizer R (the first n bytes of the signature) equals PRF_msg(SK.prf, PK.seed, M) and the signature verifies under the key. Their full signatures and the `-24` keyGen roots were not recomputed, because each needs the root of a 2^22-leaf XMSS tree, which is out of reach for a Python model; their key layout was checked.
+- SLH-DSA: all 120 plain keyGen tests, the 120 `-tr1` keyGen tests of the 12 FIPS 205 sets, the 24 sigGen and 42 sigVer tests of `SHA2-128s` and `SHAKE-128s` kept before the pre-hash cover (below) matched; the 19 tests the cover added were checked only by oxi-ssl's own tests. For the six SP 800-230 `-24` sets, all 42 kept sigVer tests matched. The 6 kept `-24` sigGen tests were checked in part: the randomizer R (the first n bytes of the signature) equals PRF_msg(SK.prf, PK.seed, M) and the signature verifies under the key. Their full signatures and the `-24` keyGen roots were not recomputed, because each needs the root of a 2^22-leaf XMSS tree, which is out of reach for a Python model; their key layout was checked.
 - CCTV: the ML-KEM 10 000-test hashes and the ML-DSA 100-iteration and field-operation hashes were reproduced. The larger counts (1 000 000 for ML-KEM; 10 000 and 60 000 000 for ML-DSA) were not run.
 
 ## Conventions shared by all files
@@ -87,7 +87,7 @@ Every upstream test is kept: 25 per parameter set.
 - Expected: `pk`, `sk`.
 - Call: `ML-DSA.KeyGen_internal(ξ)` (FIPS 204 §6.1, Algorithm 6), which returns (pk, sk).
 
-### ML-DSA-sigGen-FIPS204.kat (48 records) and ML-DSA-sigGen-FIPS204-tr1.seed.kat (48 records)
+### ML-DSA-sigGen-FIPS204.kat (51 records) and ML-DSA-sigGen-FIPS204-tr1.seed.kat (51 records)
 
 Tests signing. The group fields choose how the signed string reaches `ML-DSA.Sign_internal(sk, M′, rnd)` (§6.2, Algorithm 7):
 
@@ -102,9 +102,9 @@ Tests signing. The group fields choose how the signed string reaches `ML-DSA.Sig
 
 The pre-hash `hashAlg` values and their OIDs: every OID is the DER encoding `06 09 60 86 48 01 65 03 04 02 xx`, with arc xx = 1 for SHA2-256, 2 SHA2-384, 3 SHA2-512, 4 SHA2-224, 5 SHA2-512/224, 6 SHA2-512/256, 7 SHA3-224, 8 SHA3-256, 9 SHA3-384, 10 SHA3-512, 11 SHAKE-128 and 12 SHAKE-256. PH for SHAKE-128 is a 256-bit output and for SHAKE-256 a 512-bit output. FIPS 204 Algorithm 4 spells out only SHA-256, SHA-512 and SHAKE128 and allows other approved hash functions (§5.4); the other arcs come from NIST's object registry and were confirmed by the passing vectors.
 
-Trim: two tests of every group. The `-tr1` expanded groups repeat the plain groups, so the `-tr1` file keeps only its seed groups (`--group keyFormat=seed`).
+Trim: two tests of every group. The `-tr1` expanded groups repeat the plain groups, so the `-tr1` file keeps only its seed groups (`--group keyFormat=seed`). Two tests per group leave some pre-hash functions out, so each file also keeps the first test of each `hashAlg` the trim missed (`--cover hashAlg`): three more records, all in ML-DSA-44 groups (19 records for ML-DSA-44, 16 each for -65 and -87), and every one of the 12 OIDs is tested.
 
-### ML-DSA-sigVer-FIPS204.kat (60 records)
+### ML-DSA-sigVer-FIPS204.kat (63 records)
 
 Tests verification. The inputs follow the sigGen rules above: `pk`, `signature`, and either `message` and `context` (plus `hashAlg` for pre-hash), or `message` as M′, or `mu`.
 
@@ -112,7 +112,7 @@ Tests verification. The inputs follow the sigGen rules above: `pk`, `signature`,
 - Expected: `testPassed`, `true` or `false`.
 - `reason` names the change made: `valid signature and message`, `modified message`, `modified signature - z`, `modified signature - hint` and `modified signature - commitment`. It is metadata, as is `sk`.
 
-Trim: one test of each group for each `reason`.
+Trim: one test of each group for each `reason`, plus the first passing test of each `hashAlg` not yet kept (`--cover hashAlg`): 20, 21 and 22 records for ML-DSA-44, -65 and -87. Upstream has passing pre-hash tests for only six functions (SHA2-224, SHA2-256, SHA2-512, SHA3-224, SHA3-256 and SHAKE-256), and all six are kept; every sigGen record above also verifies, which covers the other six.
 
 ## ACVP: SLH-DSA (FIPS 205)
 
@@ -127,7 +127,7 @@ Every upstream test is kept: 10 per parameter set, for 12 sets in the plain file
 - Call: `slh_keygen_internal(SK.seed, SK.prf, PK.seed)` (FIPS 205 §9.1, Algorithm 18), which returns (SK, PK): private key first.
 - Quirk: upstream names the `-tr1` file `InternalProjection.json`, with a capital I, so the script passes `--file InternalProjection.json`.
 
-### SLH-DSA-sigGen-FIPS205.SHA2-128s.kat and .SHAKE-128s.kat (12 records each)
+### SLH-DSA-sigGen-FIPS205.SHA2-128s.kat and .SHAKE-128s.kat (21 and 20 records)
 
 Tests signing; each file holds every group of one parameter set.
 
@@ -139,13 +139,13 @@ Tests signing; each file holds every group of one parameter set.
 - `signatureInterface = external`, `preHash = preHash`: `hash_slh_sign(M, ctx, PH, SK)` (§10.2.2, Algorithm 23), where M′ = `0x01 ‖ len(ctx) ‖ ctx ‖ OID ‖ PH(M)`, with the same OIDs and output lengths as ML-DSA above. Algorithm 23 spells out SHA-256, SHA-512, SHAKE128 and SHAKE256 and allows others; the vectors also use SHA2-224, SHA2-384, SHA2-512/224, SHA2-512/256 and SHA3.
 - `deterministic = true`: there is no `additionalRandomness`, and opt_rand = PK.seed (Algorithm 19 line 2). `deterministic = false`: addrnd = `additionalRandomness`.
 
-Trim, and why: a single SLH-DSA signature is 7 to 50 KB, so two tests of all 72 upstream signing groups would take about 30 MB. These two files keep every signing mode (2 interfaces × pure and pre-hash × deterministic or hedged) for the smallest set of each hash family, two tests each.
+Trim, and why: a single SLH-DSA signature is 7 to 50 KB, so two tests of all 72 upstream signing groups would take about 30 MB. These two files keep every signing mode (2 interfaces × pure and pre-hash × deterministic or hedged) for the smallest set of each hash family, two tests each, and the first test of each `hashAlg` those leave out (`--cover hashAlg`), so all 12 pre-hash functions sign in each file.
 
 ### SLH-DSA-sigGen-FIPS205-tr1.internal.kat (18 records)
 
 One deterministic internal-interface signature for each of the 18 `-tr1` parameter sets, so every FIPS 205 set and every `-24` set signs at least once. Call `slh_sign_internal(M, SK)` with opt_rand = PK.seed, as above. In the six `-24` records, `context` and `additionalRandomness` are present but empty and must be ignored; the twelve FIPS 205 records leave them out.
 
-### SLH-DSA-sigVer-FIPS205.SHA2-128s.kat, .SHAKE-128s.kat, and -tr1.SHA2-128-24.kat, -tr1.SHAKE-128-24.kat (21 records each)
+### SLH-DSA-sigVer-FIPS205.SHA2-128s.kat, .SHAKE-128s.kat (22 records each), and -tr1.SHA2-128-24.kat, -tr1.SHAKE-128-24.kat (21 records each)
 
 Tests verification.
 
@@ -155,7 +155,7 @@ Tests verification.
 - `reason` is one of: `valid signature and message`, `modified message`, `modified signature - R`, `modified signature - SIGFORS`, `modified signature - SIGHT`, `invalid signature - too large` and `invalid signature - too small`. The last two must fail the length check on line 1 of Algorithm 20.
 - Metadata: `reason`, `sk`, and `additionalRandomness` (present on every record, sometimes empty).
 
-Trim: one test of each group for each reason, for the smallest set of each FIPS 205 family and each SP 800-230 family.
+Trim: one test of each group for each reason, for the smallest set of each FIPS 205 family and each SP 800-230 family. The two FIPS 205 files also keep the first passing test of each `hashAlg` not yet kept (`--cover hashAlg`). Upstream has passing pre-hash tests for only two functions per set (SHA2-256 and SHA3-256 for SHA2-128s, SHA2-512/224 and SHA3-224 for SHAKE-128s), and both are kept.
 
 ### The SP 800-230 `-24` sets
 
@@ -357,16 +357,16 @@ These are the same tests with the expanded private key in `privateKey` (FIPS 204
 | acvp/ML-KEM-encapDecap-FIPS203.kat | 42 | 344 KB |
 | acvp/ML-KEM-encapDecap-FIPS203-tr1.kat | 84 | 752 KB |
 | acvp/ML-DSA-keyGen-FIPS204.kat | 75 | 860 KB |
-| acvp/ML-DSA-sigGen-FIPS204.kat | 48 | 1160 KB |
-| acvp/ML-DSA-sigGen-FIPS204-tr1.seed.kat | 48 | 1164 KB |
-| acvp/ML-DSA-sigVer-FIPS204.kat | 60 | 1480 KB |
+| acvp/ML-DSA-sigGen-FIPS204.kat | 51 | 1212 KB |
+| acvp/ML-DSA-sigGen-FIPS204-tr1.seed.kat | 51 | 1232 KB |
+| acvp/ML-DSA-sigVer-FIPS204.kat | 63 | 1584 KB |
 | acvp/SLH-DSA-keyGen-FIPS205.kat | 120 | 68 KB |
 | acvp/SLH-DSA-keyGen-FIPS205-tr1.kat | 150 | 84 KB |
-| acvp/SLH-DSA-sigGen-FIPS205.SHA2-128s.kat | 12 | 272 KB |
-| acvp/SLH-DSA-sigGen-FIPS205.SHAKE-128s.kat | 12 | 280 KB |
+| acvp/SLH-DSA-sigGen-FIPS205.SHA2-128s.kat | 21 | 484 KB |
+| acvp/SLH-DSA-sigGen-FIPS205.SHAKE-128s.kat | 20 | 480 KB |
 | acvp/SLH-DSA-sigGen-FIPS205-tr1.internal.kat | 18 | 728 KB |
-| acvp/SLH-DSA-sigVer-FIPS205.SHA2-128s.kat | 21 | 504 KB |
-| acvp/SLH-DSA-sigVer-FIPS205.SHAKE-128s.kat | 21 | 488 KB |
+| acvp/SLH-DSA-sigVer-FIPS205.SHA2-128s.kat | 22 | 528 KB |
+| acvp/SLH-DSA-sigVer-FIPS205.SHAKE-128s.kat | 22 | 516 KB |
 | acvp/SLH-DSA-sigVer-FIPS205-tr1.SHA2-128-24.kat | 21 | 172 KB |
 | acvp/SLH-DSA-sigVer-FIPS205-tr1.SHAKE-128-24.kat | 21 | 172 KB |
 | cctv/ML-KEM-accumulated.kat | 6 | 4 KB |
@@ -383,7 +383,7 @@ These are the same tests with the expanded private key in `privateKey` (FIPS 204
 | wycheproof/mldsa_{44,65,87}_sign_noseed_test.kat | 41, 42, 42 | 496, 744, 960 KB |
 | wycheproof/mldsa_{44,65,87}_verify_test.kat | 80, 79, 81 | 612, 840, 1172 KB |
 
-Totals: acvp 8.9 MB, cctv 220 KB, wycheproof 7.7 MB, about 17 MB in all. To get under a 12 MB budget, these are the largest cuts that lose the least, in order:
+Totals: acvp 9.5 MB, cctv 220 KB, wycheproof 7.7 MB, about 17 MB in all. To get under a 12 MB budget, these are the largest cuts that lose the least, in order:
 
 1. Drop the Wycheproof `sign_noseed` files (about 2.2 MB; seed-only implementations skip them anyway).
 2. Keep one ACVP ML-DSA test per group instead of two (about 1.2 MB).

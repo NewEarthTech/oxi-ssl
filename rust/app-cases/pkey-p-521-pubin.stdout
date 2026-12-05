@@ -1,0 +1,21 @@
+Key is valid
+-----BEGIN PUBLIC KEY-----
+MIGbMBAGByqGSM49AgEGBSuBBAAjA4GGAAQBhLOAaCoIAXSmuD+0kxF5u/BwNzx0
+9AxJyeUtYk5SaROJzbvl+Yh3Zc7iJwwvxTYqkW2lVifebGm3wWv9dRqvjuQA97Zk
+TE0xeHy8JaXPQAW4I+1K0tkLVVgjN32rVuo+ghfCbk3xeuzC0Fvihpj3MuPBwRxm
+SiYq8Q+K7fpzqsDRS8Y=
+-----END PUBLIC KEY-----
+Public-Key: (521 bit field, 256 bit security level)
+pub:
+    04:01:84:b3:80:68:2a:08:01:74:a6:b8:3f:b4:93:11:
+    79:bb:f0:70:37:3c:74:f4:0c:49:c9:e5:2d:62:4e:52:
+    69:13:89:cd:bb:e5:f9:88:77:65:ce:e2:27:0c:2f:c5:
+    36:2a:91:6d:a5:56:27:de:6c:69:b7:c1:6b:fd:75:1a:
+    af:8e:e4:00:f7:b6:64:4c:4d:31:78:7c:bc:25:a5:cf:
+    40:05:b8:23:ed:4a:d2:d9:0b:55:58:23:37:7d:ab:56:
+    ea:3e:82:17:c2:6e:4d:f1:7a:ec:c2:d0:5b:e2:86:98:
+    f7:32:e3:c1:c1:1c:66:4a:26:2a:f1:0f:8a:ed:fa:73:
+    aa:c0:d1:4b:c6
+ASN1 OID: secp521r1
+NIST CURVE: P-521
+[..]

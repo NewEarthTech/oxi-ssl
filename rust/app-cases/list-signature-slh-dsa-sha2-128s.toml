@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["list", "-signature-algorithms", "-select", "SLH-DSA-SHA2-128s"]
+status.code = 0
+fs.sandbox = true
