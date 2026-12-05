@@ -4,10 +4,13 @@
 //! RFC 5280 section 7.1 compares names after LDAP StringPrep (RFC 4518):
 //! insignificant spaces dropped and case folded. The canonical form here is
 //! the one whose SHA-1 gives `openssl x509 -hash` on every certificate of the
-//! system trust store (docs/research/x509-oracle.md): each RDN as a SET OF,
-//! with no enclosing SEQUENCE; each string value rewritten as a UTF8String
-//! with leading and trailing white space removed, inner runs of white space
-//! made one space, and ASCII letters lowercased; other values as read.
+//! system trust store and on crafted names (docs/research/x509-oracle.md):
+//! each RDN as a SET OF, with no enclosing SEQUENCE; each UTF8String,
+//! PrintableString, IA5String, BMPString, UniversalString, VisibleString,
+//! and TeletexString (read as Latin-1) rewritten as a UTF8String with
+//! leading and trailing white space removed, inner runs of white space made
+//! one space, and ASCII letters lowercased; a NumericString and any other
+//! value as read.
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -35,8 +38,13 @@ pub(crate) fn canonical(name: &Name) -> Vec<u8> {
 }
 
 fn canonical_value(writer: &mut Writer, value: &AttributeValue) {
-    match value.as_str() {
-        Some(text) => writer.element(Tag::UTF8_STRING, fold(text).as_bytes()),
+    let folded = match value {
+        AttributeValue::Numeric(_) => None,
+        AttributeValue::Teletex(octets) => Some(octets.iter().map(|&b| char::from(b)).collect()),
+        _ => value.as_str().map(String::from),
+    };
+    match folded {
+        Some(text) => writer.element(Tag::UTF8_STRING, fold(&text).as_bytes()),
         None => {
             let mut raw = Writer::new();
             value.encode(&mut raw);
