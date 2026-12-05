@@ -3,6 +3,8 @@
 
 use alloc::vec::Vec;
 
+use oxi_ssl_asn1::{ObjectIdentifier, Reader, Tag};
+
 use crate::verify::names::{canonical, subject_hash};
 use crate::{Certificate, Error};
 
@@ -12,15 +14,76 @@ use crate::{Certificate, Error};
 pub(crate) struct Anchor {
     pub(crate) certificate: Certificate,
     pub(crate) subject: Vec<u8>,
+    pub(crate) trust: Option<TrustSettings>,
+}
+
+/// The trust settings a `TRUSTED CERTIFICATE` block carries after its
+/// certificate, as `openssl x509 -trustout -addtrust -addreject` writes
+/// them: a SEQUENCE holding the uses the certificate is trusted for (a
+/// SEQUENCE OF OBJECT IDENTIFIER), then the uses it is rejected for (`[0]`
+/// holding object identifiers), then an alias and other fields oxi-ssl does
+/// not read. The layout comes from `openssl asn1parse` of the oracle's
+/// output (docs/research/x509-oracle.md).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct TrustSettings {
+    pub(crate) trust: Vec<ObjectIdentifier>,
+    pub(crate) reject: Vec<ObjectIdentifier>,
+}
+
+impl TrustSettings {
+    /// The settings in `der`, or `None` when it lists no trusted or
+    /// rejected use (an alias alone is not a trust setting).
+    fn from_der(der: &[u8]) -> Result<Option<Self>, Error> {
+        if der.is_empty() {
+            return Ok(None);
+        }
+        let mut outer = Reader::new(der);
+        let mut fields = outer.read_sequence()?;
+        outer.finish()?;
+        let mut settings = Self::default();
+        if let Some(mut list) = fields.read_optional_constructed(Tag::SEQUENCE)? {
+            while !list.is_empty() {
+                settings.trust.push(list.read()?);
+            }
+        }
+        if let Some(mut list) = fields.read_optional_constructed(Tag::context_constructed(0))? {
+            while !list.is_empty() {
+                settings.reject.push(list.read()?);
+            }
+        }
+        Ok((!settings.trust.is_empty() || !settings.reject.is_empty()).then_some(settings))
+    }
+
+    /// What the settings say for `usage`: rejected when they reject it or
+    /// anyExtendedKeyUsage, trusted when they trust it or
+    /// anyExtendedKeyUsage, rejected when they trust other uses only, and
+    /// silent otherwise (openssl-verification-options(1), "Trust
+    /// Anchors").
+    pub(crate) fn verdict(&self, usage: &ObjectIdentifier) -> Option<bool> {
+        let names = |list: &[ObjectIdentifier]| {
+            list.iter()
+                .any(|oid| oid == usage || *oid == crate::ExtendedKeyUsage::ANY)
+        };
+        if names(&self.reject) {
+            Some(false)
+        } else if self.trust.is_empty() {
+            None
+        } else {
+            Some(names(&self.trust))
+        }
+    }
 }
 
 /// The trusted certificates a path may end in.
 ///
-/// Every certificate added is trusted for every purpose. A certificate in
-/// the store ends a path when it is self-signed, or, with
+/// A certificate with no trust settings is trusted for every purpose, and
+/// ends a path when it is self-signed, or, with
 /// [`VerifyOptions::partial_chain`](crate::VerifyOptions::partial_chain),
-/// whatever it is. The trust settings of a `TRUSTED CERTIFICATE` block are
-/// not kept.
+/// whatever it is. A `TRUSTED CERTIFICATE` block's trust settings are kept
+/// and applied as OpenSSL applies them: a store certificate above the
+/// target that the settings trust for the purpose ends a path even when it
+/// is not self-signed, and one they reject, or that they trust for other
+/// purposes only, ends it with [`VerifyErrorKind::CertRejected`](crate::VerifyErrorKind::CertRejected).
 ///
 /// ```
 /// use oxi_ssl_x509::{Certificate, TrustStore};
@@ -45,6 +108,10 @@ impl TrustStore {
     /// Adds a certificate. A certificate already in the store, byte for
     /// byte, is not added twice. Returns whether it was added.
     pub fn add(&mut self, certificate: Certificate) -> bool {
+        self.add_trusted(certificate, None)
+    }
+
+    fn add_trusted(&mut self, certificate: Certificate, trust: Option<TrustSettings>) -> bool {
         if self.contains(&certificate) {
             return false;
         }
@@ -52,21 +119,24 @@ impl TrustStore {
         self.anchors.push(Anchor {
             certificate,
             subject,
+            trust,
         });
         true
     }
 
-    /// Adds every certificate of PEM text, as `-CAfile` reads a bundle.
-    /// Returns how many were added.
+    /// Adds every certificate of PEM text, as `-CAfile` reads a bundle,
+    /// with the trust settings of each `TRUSTED CERTIFICATE` block. Returns
+    /// how many were added.
     ///
     /// # Errors
     ///
-    /// The errors of [`Certificate::from_pem_all`]; nothing is added then.
+    /// The errors of [`Certificate::from_pem_all`], and [`Error::Der`] for
+    /// trust settings that do not decode; nothing is added then.
     pub fn add_pem(&mut self, text: &[u8]) -> Result<usize, Error> {
-        let certificates = Certificate::from_pem_all(text)?;
-        Ok(certificates
+        let blocks = trusted_blocks(text)?;
+        Ok(blocks
             .into_iter()
-            .map(|certificate| usize::from(self.add(certificate)))
+            .map(|(certificate, trust)| usize::from(self.add_trusted(certificate, trust)))
             .sum())
     }
 
@@ -116,11 +186,13 @@ impl TrustStore {
                 continue;
             }
             expected.1 = expected.1.saturating_add(1);
-            let Ok(certificates) = Certificate::from_pem_all(contents) else {
+            let Ok(blocks) = trusted_blocks(contents) else {
                 continue;
             };
-            for certificate in certificates {
-                if subject_hash(certificate.subject()) == hash && self.add(certificate) {
+            for (certificate, trust) in blocks {
+                if subject_hash(certificate.subject()) == hash
+                    && self.add_trusted(certificate, trust)
+                {
                     added += 1;
                 }
             }
@@ -197,6 +269,14 @@ impl TrustStore {
     }
 }
 
+/// Every certificate block of PEM text with its trust settings.
+fn trusted_blocks(text: &[u8]) -> Result<Vec<(Certificate, Option<TrustSettings>)>, Error> {
+    Certificate::from_pem_all_trusted(text)?
+        .into_iter()
+        .map(|(certificate, settings)| Ok((certificate, TrustSettings::from_der(&settings)?)))
+        .collect()
+}
+
 /// `HHHHHHHH.D`: the hash and the number.
 fn parse_hashed_name(name: &str) -> Option<(u32, u32)> {
     let (hash, number) = name.split_once('.')?;
@@ -212,7 +292,33 @@ fn parse_hashed_name(name: &str) -> Option<(u32, u32)> {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_hashed_name;
+    use super::{TrustSettings, parse_hashed_name};
+    use crate::ExtendedKeyUsage;
+
+    #[test]
+    fn trust_settings_read_as_the_oracle_writes_them() {
+        // `x509 -trustout -addtrust serverAuth -addreject clientAuth`, then
+        // an alias "x".
+        let der =
+            crate::tests::hex("301b 300a 06082b06010505070301 a00a 06082b06010505070302 0c0178");
+        let settings = TrustSettings::from_der(&der)
+            .expect("reads")
+            .expect("settings");
+        assert_eq!(settings.trust, [ExtendedKeyUsage::SERVER_AUTH]);
+        assert_eq!(settings.reject, [ExtendedKeyUsage::CLIENT_AUTH]);
+        assert_eq!(settings.verdict(&ExtendedKeyUsage::SERVER_AUTH), Some(true));
+        assert_eq!(
+            settings.verdict(&ExtendedKeyUsage::CLIENT_AUTH),
+            Some(false)
+        );
+        assert_eq!(settings.verdict(&ExtendedKeyUsage::ANY), Some(false));
+        let alias_only = crate::tests::hex("3003 0c0178");
+        assert_eq!(TrustSettings::from_der(&alias_only), Ok(None));
+        assert_eq!(TrustSettings::from_der(&[]), Ok(None));
+        assert!(TrustSettings::from_der(&[0x30, 0x02, 0x06]).is_err());
+        let not_an_identifier = crate::tests::hex("3004 a002 0500");
+        assert!(TrustSettings::from_der(&not_an_identifier).is_err());
+    }
 
     #[test]
     fn hashed_names_are_eight_hex_digits_a_dot_and_a_number() {
