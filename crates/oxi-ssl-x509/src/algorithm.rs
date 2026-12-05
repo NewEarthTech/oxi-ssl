@@ -19,8 +19,11 @@ pub enum ParametersRule {
     /// SHA-3).
     Absent,
     /// NULL, which oxi-ssl writes; absent is read too, as RFC 4055 section
-    /// 5 asks of RSA signature identifiers.
+    /// 5 asks of the RSA signature identifiers with SHA-1 and SHA-2.
     Null,
+    /// NULL and nothing else, as RFC 9688 section 3.1 requires of the RSA
+    /// signature identifiers with SHA-3.
+    NullRequired,
     /// RSASSA-PSS-params (RFC 4055 section 3.1).
     RsaPss,
 }
@@ -108,7 +111,18 @@ const fn rsa_row(name: &'static str, oid: &str, digest: Digest) -> Row {
         name,
         oid,
         ParametersRule::Null,
-        None,
+        Some(KeyAlgorithm::Rsa),
+        Some(digest),
+        SignatureLayout::RsaPkcs1v15,
+    )
+}
+
+const fn rsa_sha3_row(name: &'static str, oid: &str, digest: Digest) -> Row {
+    row(
+        name,
+        oid,
+        ParametersRule::NullRequired,
+        Some(KeyAlgorithm::Rsa),
         Some(digest),
         SignatureLayout::RsaPkcs1v15,
     )
@@ -116,7 +130,8 @@ const fn rsa_row(name: &'static str, oid: &str, digest: Digest) -> Row {
 
 /// The registry. Names are the ones `openssl x509 -text` prints. The
 /// ML-DSA, SLH-DSA, and EdDSA identifiers are also their key identifiers.
-/// RSA rows name no key until oxi-ssl-pkcs reads RSA keys.
+/// RSA rows name rsaEncryption keys; [`Algorithm::accepts_key`] also lets
+/// an RSASSA-PSS key verify RSASSA-PSS.
 static ROWS: [Row; 38] = {
     use ml_dsa::ParameterSet as M;
     use slh_dsa::ParameterSet as S;
@@ -236,15 +251,15 @@ static ROWS: [Row; 38] = {
             "1.2.840.113549.1.1.16",
             Digest::Sha512_256,
         ),
-        rsa_row("RSA-SHA3-224", "2.16.840.1.101.3.4.3.13", Digest::Sha3_224),
-        rsa_row("RSA-SHA3-256", "2.16.840.1.101.3.4.3.14", Digest::Sha3_256),
-        rsa_row("RSA-SHA3-384", "2.16.840.1.101.3.4.3.15", Digest::Sha3_384),
-        rsa_row("RSA-SHA3-512", "2.16.840.1.101.3.4.3.16", Digest::Sha3_512),
+        rsa_sha3_row("RSA-SHA3-224", "2.16.840.1.101.3.4.3.13", Digest::Sha3_224),
+        rsa_sha3_row("RSA-SHA3-256", "2.16.840.1.101.3.4.3.14", Digest::Sha3_256),
+        rsa_sha3_row("RSA-SHA3-384", "2.16.840.1.101.3.4.3.15", Digest::Sha3_384),
+        rsa_sha3_row("RSA-SHA3-512", "2.16.840.1.101.3.4.3.16", Digest::Sha3_512),
         row(
             "rsassaPss",
             "1.2.840.113549.1.1.10",
             ParametersRule::RsaPss,
-            None,
+            Some(KeyAlgorithm::Rsa),
             None,
             SignatureLayout::RsaPss,
         ),
@@ -306,10 +321,19 @@ impl Algorithm {
         self.0.parameters
     }
 
-    /// The key algorithm that verifies the signature, or `None` for RSA,
-    /// which oxi-ssl-pkcs does not read yet.
+    /// The key algorithm that signs and verifies: the key's own algorithm
+    /// for ML-DSA, SLH-DSA and EdDSA, EC for ECDSA, and rsaEncryption for
+    /// RSA. Every row names one.
     pub fn key(self) -> Option<KeyAlgorithm> {
         self.0.key
+    }
+
+    /// Whether a key of `key` verifies this algorithm's signatures: the
+    /// row's key, and for RSASSA-PSS an RSASSA-PSS key too (RFC 4055
+    /// section 1.2 keeps such a key to PSS).
+    pub fn accepts_key(self, key: KeyAlgorithm) -> bool {
+        self.0.key == Some(key)
+            || (self.layout() == SignatureLayout::RsaPss && key == KeyAlgorithm::RsaPss)
     }
 
     /// The digest computed over the TBS before signing, or `None` when the
@@ -534,8 +558,14 @@ pub(crate) fn der_error(err: oxi_ssl_pkcs::Error) -> Error {
 #[non_exhaustive]
 pub enum SignatureAlgorithm {
     /// A registry algorithm whose parameters follow its rule: absent, or
-    /// NULL (or absent) for RSA PKCS#1 v1.5.
+    /// NULL for RSA PKCS#1 v1.5. The rsassaPss row is written with an empty
+    /// parameters SEQUENCE, every field at its default, and reads back as
+    /// [`SignatureAlgorithm::RsaPss`].
     Known(Algorithm),
+    /// An RSA PKCS#1 v1.5 algorithm with SHA-1 or SHA-2 read with its NULL
+    /// parameters left out, which RFC 4055 section 5 lets a reader accept;
+    /// written back the same way.
+    KnownWithoutNull(Algorithm),
     /// RSASSA-PSS with its parameters.
     RsaPss(RsaPssParameters),
     /// An identifier the registry does not know, with the DER of its
@@ -572,7 +602,15 @@ impl SignatureAlgorithm {
                 Err(Error::InvalidAlgorithmParameters)
             }
             ParametersRule::Absent => Ok(Self::Known(algorithm)),
-            ParametersRule::Null => null_or_absent(parameters).map(|()| Self::Known(algorithm)),
+            ParametersRule::Null => match parameters {
+                None => Ok(Self::KnownWithoutNull(algorithm)),
+                Some([0x05, 0x00]) => Ok(Self::Known(algorithm)),
+                Some(_) => Err(Error::InvalidAlgorithmParameters),
+            },
+            ParametersRule::NullRequired => match parameters {
+                Some([0x05, 0x00]) => Ok(Self::Known(algorithm)),
+                _ => Err(Error::InvalidAlgorithmParameters),
+            },
             ParametersRule::RsaPss => {
                 let der = parameters.ok_or(Error::InvalidAlgorithmParameters)?;
                 RsaPssParameters::decode(der, reader).map(Self::RsaPss)
@@ -607,10 +645,13 @@ impl SignatureAlgorithm {
         writer.sequence(|w| match self {
             Self::Known(algorithm) => {
                 w.write(algorithm.oid());
-                if algorithm.parameters_rule() == ParametersRule::Null {
-                    w.write(&Null);
+                match algorithm.parameters_rule() {
+                    ParametersRule::Null | ParametersRule::NullRequired => w.write(&Null),
+                    ParametersRule::RsaPss => w.sequence(|_| {}),
+                    ParametersRule::Absent => {}
                 }
             }
+            Self::KnownWithoutNull(algorithm) => w.write(algorithm.oid()),
             Self::RsaPss(parameters) => {
                 w.write(&RSASSA_PSS);
                 parameters.encode(w);
@@ -638,7 +679,7 @@ impl SignatureAlgorithm {
     /// gives its own row.
     pub fn algorithm(&self) -> Option<Algorithm> {
         match self {
-            Self::Known(algorithm) => Some(*algorithm),
+            Self::Known(algorithm) | Self::KnownWithoutNull(algorithm) => Some(*algorithm),
             Self::RsaPss(_) => Algorithm::from_oid(&RSASSA_PSS),
             Self::Unknown { .. } => None,
         }
@@ -647,7 +688,7 @@ impl SignatureAlgorithm {
     /// The object identifier.
     pub fn oid(&self) -> &ObjectIdentifier {
         match self {
-            Self::Known(algorithm) => algorithm.oid(),
+            Self::Known(algorithm) | Self::KnownWithoutNull(algorithm) => algorithm.oid(),
             Self::RsaPss(_) => &RSASSA_PSS,
             Self::Unknown { oid, .. } => oid,
         }
@@ -715,18 +756,88 @@ mod tests {
     }
 
     #[test]
-    fn rsa_reads_null_and_absent_and_writes_null() {
+    fn rsa_reads_null_and_absent_and_writes_each_back() {
         let sha256_rsa = Algorithm::for_key_rsa_for_tests(Digest::Sha256);
         let with_null = SignatureAlgorithm::Known(sha256_rsa).to_der();
         assert_eq!(with_null.len(), 15);
         let absent = [&[0x30, 0x0b][..], &with_null[2..13]].concat();
-        for der in [&with_null[..], &absent[..]] {
+        let read = SignatureAlgorithm::from_der(&with_null);
+        assert_eq!(read, Ok(SignatureAlgorithm::Known(sha256_rsa)));
+        let read_absent = SignatureAlgorithm::from_der(&absent).expect("absent");
+        assert_eq!(
+            read_absent,
+            SignatureAlgorithm::KnownWithoutNull(sha256_rsa)
+        );
+        assert_eq!(read_absent.to_der(), absent);
+        assert_eq!(read_absent.algorithm(), Some(sha256_rsa));
+        assert_eq!(sha256_rsa.parameters_rule(), ParametersRule::Null);
+    }
+
+    /// RFC 9688 section 3.1: the RSA SHA-3 identifiers carry NULL, never
+    /// absent parameters.
+    #[test]
+    fn rsa_sha3_needs_null() {
+        let rsa_sha3 = Algorithm::all()
+            .find(|a| a.name() == "RSA-SHA3-256")
+            .expect("row");
+        let with_null = SignatureAlgorithm::Known(rsa_sha3).to_der();
+        assert_eq!(
+            SignatureAlgorithm::from_der(&with_null),
+            Ok(SignatureAlgorithm::Known(rsa_sha3))
+        );
+        let oid_len = usize::from(with_null[3]);
+        let absent = [
+            &[0x30, u8::try_from(oid_len + 2).expect("short")][..],
+            &with_null[2..4 + oid_len],
+        ]
+        .concat();
+        assert_eq!(
+            SignatureAlgorithm::from_der(&absent),
+            Err(Error::InvalidAlgorithmParameters)
+        );
+    }
+
+    #[test]
+    fn rsa_parameters_other_than_null_are_refused_even_an_octet_string() {
+        // sha256WithRSAEncryption with an empty OCTET STRING as parameters.
+        let der = crate::tests::hex("300d06092a864886f70d01010b0400");
+        assert_eq!(
+            SignatureAlgorithm::from_der(&der),
+            Err(Error::InvalidAlgorithmParameters)
+        );
+    }
+
+    /// RFC 4055 section 3.1: trailerField is 1, its DEFAULT, so it is never
+    /// written; written out, as 1 or anything else, it is refused.
+    #[test]
+    fn a_pss_trailer_field_written_out_is_refused() {
+        for trailer in [1u8, 2] {
+            let der = crate::tests::hex(&alloc::format!(
+                "301206092a864886f70d01010a3005a3030201{trailer:02x}"
+            ));
             assert_eq!(
-                SignatureAlgorithm::from_der(der),
-                Ok(SignatureAlgorithm::Known(sha256_rsa))
+                SignatureAlgorithm::from_der(&der),
+                Err(Error::InvalidAlgorithmParameters)
             );
         }
-        assert_eq!(sha256_rsa.parameters_rule(), ParametersRule::Null);
+    }
+
+    /// The rsassaPss row on its own writes an empty parameters SEQUENCE,
+    /// every field at its default, which reads back as those defaults.
+    #[test]
+    fn the_rsassa_pss_row_writes_what_it_reads() {
+        let row = Algorithm::all()
+            .find(|a| a.layout() == SignatureLayout::RsaPss)
+            .expect("row");
+        let der = SignatureAlgorithm::Known(row).to_der();
+        assert_eq!(
+            SignatureAlgorithm::from_der(&der),
+            Ok(SignatureAlgorithm::RsaPss(RsaPssParameters {
+                digest: Digest::Sha1,
+                mgf1_digest: Digest::Sha1,
+                salt_length: 20,
+            }))
+        );
     }
 
     /// The parameters `openssl req -sigopt rsa_padding_mode:pss
@@ -762,6 +873,293 @@ mod tests {
         let parsed = SignatureAlgorithm::from_der(&der).expect("parses");
         assert!(matches!(parsed, SignatureAlgorithm::Unknown { .. }));
         assert_eq!(parsed.to_der(), der);
+    }
+
+    /// Every registry row, written out from the standards rather than from
+    /// the table: RFC 9881 (ML-DSA), RFC 9909 (SLH-DSA), RFC 8410 (EdDSA),
+    /// RFC 5758 and NIST CSOR (ECDSA), RFC 4055 and RFC 9688 (RSA).
+    #[test]
+    fn every_registry_row_is_pinned() {
+        use ParametersRule::{Absent, Null, NullRequired, RsaPss};
+        use SignatureLayout::{EcdsaDer, Raw, RsaPkcs1v15};
+        let nist = |arc: u32| alloc::format!("2.16.840.1.101.3.4.3.{arc}");
+        let pkcs1 = |arc: u32| alloc::format!("1.2.840.113549.1.1.{arc}");
+        let mut expected: alloc::vec::Vec<(
+            &str,
+            alloc::string::String,
+            ParametersRule,
+            Option<Digest>,
+            SignatureLayout,
+        )> = alloc::vec![
+            ("ML-DSA-44", nist(17), Absent, None, Raw),
+            ("ML-DSA-65", nist(18), Absent, None, Raw),
+            ("ML-DSA-87", nist(19), Absent, None, Raw),
+        ];
+        let slh = [
+            "SHA2-128s",
+            "SHA2-128f",
+            "SHA2-192s",
+            "SHA2-192f",
+            "SHA2-256s",
+            "SHA2-256f",
+            "SHAKE-128s",
+            "SHAKE-128f",
+            "SHAKE-192s",
+            "SHAKE-192f",
+            "SHAKE-256s",
+            "SHAKE-256f",
+        ];
+        let slh_names: alloc::vec::Vec<alloc::string::String> = slh
+            .iter()
+            .map(|set| alloc::format!("SLH-DSA-{set}"))
+            .collect();
+        for (arc, name) in (20..).zip(&slh_names) {
+            expected.push((name, nist(arc), Absent, None, Raw));
+        }
+        expected.extend([
+            ("ED25519", "1.3.101.112".into(), Absent, None, Raw),
+            ("ED448", "1.3.101.113".into(), Absent, None, Raw),
+            (
+                "ecdsa-with-SHA1",
+                "1.2.840.10045.4.1".into(),
+                Absent,
+                Some(Digest::Sha1),
+                EcdsaDer,
+            ),
+            (
+                "ecdsa-with-SHA224",
+                "1.2.840.10045.4.3.1".into(),
+                Absent,
+                Some(Digest::Sha224),
+                EcdsaDer,
+            ),
+            (
+                "ecdsa-with-SHA256",
+                "1.2.840.10045.4.3.2".into(),
+                Absent,
+                Some(Digest::Sha256),
+                EcdsaDer,
+            ),
+            (
+                "ecdsa-with-SHA384",
+                "1.2.840.10045.4.3.3".into(),
+                Absent,
+                Some(Digest::Sha384),
+                EcdsaDer,
+            ),
+            (
+                "ecdsa-with-SHA512",
+                "1.2.840.10045.4.3.4".into(),
+                Absent,
+                Some(Digest::Sha512),
+                EcdsaDer,
+            ),
+            (
+                "ecdsa_with_SHA3-224",
+                nist(9),
+                Absent,
+                Some(Digest::Sha3_224),
+                EcdsaDer,
+            ),
+            (
+                "ecdsa_with_SHA3-256",
+                nist(10),
+                Absent,
+                Some(Digest::Sha3_256),
+                EcdsaDer,
+            ),
+            (
+                "ecdsa_with_SHA3-384",
+                nist(11),
+                Absent,
+                Some(Digest::Sha3_384),
+                EcdsaDer,
+            ),
+            (
+                "ecdsa_with_SHA3-512",
+                nist(12),
+                Absent,
+                Some(Digest::Sha3_512),
+                EcdsaDer,
+            ),
+            (
+                "sha1WithRSAEncryption",
+                pkcs1(5),
+                Null,
+                Some(Digest::Sha1),
+                RsaPkcs1v15,
+            ),
+            (
+                "sha224WithRSAEncryption",
+                pkcs1(14),
+                Null,
+                Some(Digest::Sha224),
+                RsaPkcs1v15,
+            ),
+            (
+                "sha256WithRSAEncryption",
+                pkcs1(11),
+                Null,
+                Some(Digest::Sha256),
+                RsaPkcs1v15,
+            ),
+            (
+                "sha384WithRSAEncryption",
+                pkcs1(12),
+                Null,
+                Some(Digest::Sha384),
+                RsaPkcs1v15,
+            ),
+            (
+                "sha512WithRSAEncryption",
+                pkcs1(13),
+                Null,
+                Some(Digest::Sha512),
+                RsaPkcs1v15,
+            ),
+            (
+                "sha512-224WithRSAEncryption",
+                pkcs1(15),
+                Null,
+                Some(Digest::Sha512_224),
+                RsaPkcs1v15,
+            ),
+            (
+                "sha512-256WithRSAEncryption",
+                pkcs1(16),
+                Null,
+                Some(Digest::Sha512_256),
+                RsaPkcs1v15,
+            ),
+            (
+                "RSA-SHA3-224",
+                nist(13),
+                NullRequired,
+                Some(Digest::Sha3_224),
+                RsaPkcs1v15,
+            ),
+            (
+                "RSA-SHA3-256",
+                nist(14),
+                NullRequired,
+                Some(Digest::Sha3_256),
+                RsaPkcs1v15,
+            ),
+            (
+                "RSA-SHA3-384",
+                nist(15),
+                NullRequired,
+                Some(Digest::Sha3_384),
+                RsaPkcs1v15,
+            ),
+            (
+                "RSA-SHA3-512",
+                nist(16),
+                NullRequired,
+                Some(Digest::Sha3_512),
+                RsaPkcs1v15,
+            ),
+            (
+                "rsassaPss",
+                pkcs1(10),
+                RsaPss,
+                None,
+                SignatureLayout::RsaPss,
+            ),
+        ]);
+        let rows: alloc::vec::Vec<_> = Algorithm::all()
+            .map(|a| {
+                (
+                    a.name(),
+                    a.oid().to_string(),
+                    a.parameters_rule(),
+                    a.digest(),
+                    a.layout(),
+                )
+            })
+            .collect();
+        assert_eq!(rows, expected);
+        for algorithm in Algorithm::all() {
+            let key = algorithm.key().expect("every row names a key");
+            let family = match algorithm.layout() {
+                SignatureLayout::Raw => key.oid() == *algorithm.oid(),
+                EcdsaDer => key == KeyAlgorithm::Ec,
+                RsaPkcs1v15 | SignatureLayout::RsaPss => key == KeyAlgorithm::Rsa,
+            };
+            assert!(family, "{algorithm}");
+        }
+    }
+
+    /// The digest identifiers RSASSA-PSS parameters carry (RFC 4055 section
+    /// 2.1 and NIST CSOR), each written into the parameters and read back.
+    #[test]
+    fn every_pss_digest_identifier_is_pinned() {
+        let digests = [
+            (Digest::Sha224, "2.16.840.1.101.3.4.2.4"),
+            (Digest::Sha256, "2.16.840.1.101.3.4.2.1"),
+            (Digest::Sha384, "2.16.840.1.101.3.4.2.2"),
+            (Digest::Sha512, "2.16.840.1.101.3.4.2.3"),
+            (Digest::Sha512_224, "2.16.840.1.101.3.4.2.5"),
+            (Digest::Sha512_256, "2.16.840.1.101.3.4.2.6"),
+            (Digest::Sha3_224, "2.16.840.1.101.3.4.2.7"),
+            (Digest::Sha3_256, "2.16.840.1.101.3.4.2.8"),
+            (Digest::Sha3_384, "2.16.840.1.101.3.4.2.9"),
+            (Digest::Sha3_512, "2.16.840.1.101.3.4.2.10"),
+        ];
+        for (digest, dotted) in digests {
+            let parameters = RsaPssParameters {
+                digest,
+                mgf1_digest: digest,
+                salt_length: 32,
+            };
+            let der = SignatureAlgorithm::RsaPss(parameters).to_der();
+            let oid: oxi_ssl_asn1::ObjectIdentifier = dotted.parse().expect("oid");
+            let mut writer = oxi_ssl_asn1::Writer::new();
+            writer.write(&oid);
+            let oid_der = writer.into_vec();
+            let found = der
+                .windows(oid_der.len())
+                .filter(|w| *w == oid_der.as_slice())
+                .count();
+            assert_eq!(found, 2, "{dotted}: once for the message, once for MGF1");
+            assert_eq!(
+                SignatureAlgorithm::from_der(&der),
+                Ok(SignatureAlgorithm::RsaPss(parameters)),
+                "{dotted}"
+            );
+        }
+    }
+
+    #[test]
+    fn rsa_parameters_other_than_null_are_refused() {
+        // sha256WithRSAEncryption with INTEGER 0 as its parameters.
+        let der = crate::tests::hex("300e06092a864886f70d01010b020100");
+        assert_eq!(
+            SignatureAlgorithm::from_der(&der),
+            Err(Error::InvalidAlgorithmParameters)
+        );
+    }
+
+    #[test]
+    fn an_unknown_pss_digest_is_refused() {
+        let mut writer = oxi_ssl_asn1::Writer::new();
+        writer.sequence(|w| {
+            w.write(&oxi_ssl_asn1::ObjectIdentifier::from_dotted(
+                "1.2.840.113549.1.1.10",
+            ));
+            w.sequence(|w| {
+                w.explicit(0, |w| {
+                    w.sequence(|w| {
+                        w.write(&oxi_ssl_asn1::ObjectIdentifier::from_dotted("1.2.3.4"));
+                        w.write(&oxi_ssl_asn1::Null);
+                    });
+                });
+            });
+        });
+        assert_eq!(
+            SignatureAlgorithm::from_der(&writer.into_vec()),
+            Err(Error::InvalidAlgorithmParameters)
+        );
     }
 
     impl Algorithm {

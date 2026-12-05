@@ -20,7 +20,8 @@ const fn id_ce(arc: &str) -> ObjectIdentifier {
 pub struct BasicConstraints {
     /// Whether the subject is a CA.
     pub ca: bool,
-    /// How many non-self-issued intermediates may follow.
+    /// How many non-self-issued intermediates may follow; only with `ca`
+    /// (RFC 5280 section 4.2.1.9).
     pub path_len_constraint: Option<u64>,
 }
 
@@ -36,6 +37,9 @@ impl ExtensionValue for BasicConstraints {
         };
         let path_len_constraint = fields.read_optional::<u64>()?;
         fields.finish()?;
+        if path_len_constraint.is_some() && !ca {
+            return Err(Error::InvalidValue);
+        }
         Ok(Self {
             ca,
             path_len_constraint,
@@ -78,15 +82,18 @@ impl KeyUsage {
     pub const ENCIPHER_ONLY: u16 = 1 << 7;
     /// decipherOnly (8).
     pub const DECIPHER_ONLY: u16 = 1 << 8;
+    /// Every bit RFC 5280 names, 0 to 8.
+    const DEFINED: u16 = (1 << 9) - 1;
 
     /// The usages in `bits`, the named bits above or'ed together.
     ///
     /// # Errors
     ///
-    /// [`Error::InvalidValue`] when no bit is set: RFC 5280 section 4.2.1.3
-    /// requires at least one.
+    /// [`Error::InvalidValue`] when no bit is set (RFC 5280 section 4.2.1.3
+    /// requires at least one) or a bit above decipherOnly is, which RFC
+    /// 5280 does not define.
     pub fn new(bits: u16) -> Result<Self, Error> {
-        if bits == 0 {
+        if bits == 0 || bits & !Self::DEFINED != 0 {
             Err(Error::InvalidValue)
         } else {
             Ok(Self(bits))
@@ -237,8 +244,12 @@ impl SubjectKeyIdentifier {
 
     /// [`SubjectKeyIdentifier::from_spki`] of the key's
     /// SubjectPublicKeyInfo.
-    pub fn from_public_key(key: &PublicKey) -> Self {
-        Self::from_spki(&key.to_der()).unwrap_or(Self(Vec::new()))
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`SubjectKeyIdentifier::from_spki`].
+    pub fn from_public_key(key: &PublicKey) -> Result<Self, Error> {
+        Self::from_spki(&key.to_der())
     }
 }
 
@@ -316,9 +327,11 @@ impl ExtensionValue for AuthorityKeyIdentifier {
 pub struct GeneralSubtree {
     /// The subtree's root name.
     pub base: GeneralName,
-    /// The least distance from the base; RFC 5280 profiles it to 0.
+    /// The least distance from the base; RFC 5280 profiles it to 0, and a
+    /// subtree read with another value is refused.
     pub minimum: u64,
-    /// The greatest distance from the base; RFC 5280 profiles it absent.
+    /// The greatest distance from the base; RFC 5280 profiles it absent, and
+    /// a subtree read with one is refused.
     pub maximum: Option<u64>,
 }
 
@@ -326,13 +339,22 @@ impl GeneralSubtree {
     fn decode(reader: &mut Reader<'_>) -> Result<Self, Error> {
         let mut fields = reader.read_sequence()?;
         let base = GeneralName::decode(&mut fields)?;
+        if let GeneralName::IpAddress(octets) = &base
+            && octets.len() != 8
+            && octets.len() != 32
+        {
+            return Err(Error::InvalidValue);
+        }
         let minimum = match fields.read_optional_implicit::<u64>(0)? {
             Some(0) => return Err(Error::ExplicitDefault),
             Some(minimum) => minimum,
             None => 0,
         };
-        let maximum = fields.read_optional_implicit(1)?;
+        let maximum: Option<u64> = fields.read_optional_implicit(1)?;
         fields.finish()?;
+        if minimum != 0 || maximum.is_some() {
+            return Err(Error::SubtreeDistance);
+        }
         Ok(Self {
             base,
             minimum,
@@ -468,9 +490,10 @@ impl ExtensionValue for CertificatePolicies {
     fn decode(reader: &mut Reader<'_>) -> Result<Self, Error> {
         let mut sequence = reader.read_sequence()?;
         let mut policies = Vec::new();
+        let mut seen = alloc::collections::BTreeSet::new();
         while !sequence.is_empty() {
             let mut fields = sequence.read_sequence()?;
-            let policy = fields.read()?;
+            let policy: ObjectIdentifier = fields.read()?;
             let mut qualifiers = Vec::new();
             if let Some(mut list) = fields.read_optional_constructed(Tag::SEQUENCE)? {
                 while !list.is_empty() {
@@ -483,6 +506,9 @@ impl ExtensionValue for CertificatePolicies {
                 qualifiers = non_empty(qualifiers)?;
             }
             fields.finish()?;
+            if !seen.insert(policy.as_bytes().to_vec()) {
+                return Err(Error::InvalidValue);
+            }
             policies.push(PolicyInformation { policy, qualifiers });
         }
         non_empty(policies).map(Self)
@@ -506,6 +532,111 @@ impl ExtensionValue for CertificatePolicies {
                 });
             }
         });
+    }
+}
+
+/// One `PolicyMappings` entry: `SEQUENCE { issuerDomainPolicy CertPolicyId,
+/// subjectDomainPolicy CertPolicyId }`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PolicyMapping {
+    /// The policy in the issuing CA's domain.
+    pub issuer_domain_policy: ObjectIdentifier,
+    /// The policy the subject CA's domain takes as equivalent.
+    pub subject_domain_policy: ObjectIdentifier,
+}
+
+/// `PolicyMappings ::= SEQUENCE SIZE (1..MAX) OF PolicyMapping`
+/// (2.5.29.33).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PolicyMappings(pub Vec<PolicyMapping>);
+
+impl ExtensionValue for PolicyMappings {
+    const OID: ObjectIdentifier = id_ce("2.5.29.33");
+
+    fn decode(reader: &mut Reader<'_>) -> Result<Self, Error> {
+        let mut sequence = reader.read_sequence()?;
+        let mut mappings = Vec::new();
+        while !sequence.is_empty() {
+            let mut fields = sequence.read_sequence()?;
+            let issuer_domain_policy = fields.read()?;
+            let subject_domain_policy = fields.read()?;
+            fields.finish()?;
+            mappings.push(PolicyMapping {
+                issuer_domain_policy,
+                subject_domain_policy,
+            });
+        }
+        non_empty(mappings).map(Self)
+    }
+
+    fn encode(&self, writer: &mut Writer) {
+        writer.sequence(|w| {
+            for mapping in &self.0 {
+                w.sequence(|w| {
+                    w.write(&mapping.issuer_domain_policy);
+                    w.write(&mapping.subject_domain_policy);
+                });
+            }
+        });
+    }
+}
+
+/// `PolicyConstraints ::= SEQUENCE { requireExplicitPolicy [0] SkipCerts
+/// OPTIONAL, inhibitPolicyMapping [1] SkipCerts OPTIONAL }` (2.5.29.36),
+/// both IMPLICIT.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PolicyConstraints {
+    /// How many more certificates may follow before an explicit policy is
+    /// required.
+    pub require_explicit_policy: Option<u64>,
+    /// How many more certificates may follow before policy mapping stops.
+    pub inhibit_policy_mapping: Option<u64>,
+}
+
+impl ExtensionValue for PolicyConstraints {
+    const OID: ObjectIdentifier = id_ce("2.5.29.36");
+
+    /// RFC 5280 section 4.2.1.11 forbids an empty sequence.
+    fn decode(reader: &mut Reader<'_>) -> Result<Self, Error> {
+        let mut fields = reader.read_sequence()?;
+        let require_explicit_policy = fields.read_optional_implicit(0)?;
+        let inhibit_policy_mapping = fields.read_optional_implicit(1)?;
+        fields.finish()?;
+        if require_explicit_policy.is_none() && inhibit_policy_mapping.is_none() {
+            return Err(Error::InvalidValue);
+        }
+        Ok(Self {
+            require_explicit_policy,
+            inhibit_policy_mapping,
+        })
+    }
+
+    fn encode(&self, writer: &mut Writer) {
+        writer.sequence(|w| {
+            if let Some(skip) = self.require_explicit_policy {
+                w.write_implicit(0, &skip);
+            }
+            if let Some(skip) = self.inhibit_policy_mapping {
+                w.write_implicit(1, &skip);
+            }
+        });
+    }
+}
+
+/// `InhibitAnyPolicy ::= SkipCerts`, an INTEGER (2.5.29.54): how many more
+/// certificates may follow before anyPolicy stops matching.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct InhibitAnyPolicy(pub u64);
+
+impl ExtensionValue for InhibitAnyPolicy {
+    const OID: ObjectIdentifier = id_ce("2.5.29.54");
+
+    fn decode(reader: &mut Reader<'_>) -> Result<Self, Error> {
+        Ok(Self(reader.read()?))
+    }
+
+    fn encode(&self, writer: &mut Writer) {
+        writer.write(&self.0);
     }
 }
 
@@ -541,7 +672,7 @@ impl ExtensionValue for AuthorityInfoAccess {
         while !sequence.is_empty() {
             let mut fields = sequence.read_sequence()?;
             let method = fields.read()?;
-            let location = GeneralName::decode(&mut fields)?;
+            let location = crate::general_name::address(GeneralName::decode(&mut fields)?)?;
             fields.finish()?;
             descriptions.push(AccessDescription { method, location });
         }
@@ -560,6 +691,35 @@ impl ExtensionValue for AuthorityInfoAccess {
     }
 }
 
+/// Checks the value of an extension that has a view by decoding it, so a
+/// certificate being built never holds a value its own reader refuses.
+/// Extensions without a view pass.
+pub(crate) fn check_known(extension: &crate::Extension) -> Result<(), Error> {
+    type Check = fn(&crate::Extension) -> Result<(), Error>;
+    fn check<T: ExtensionValue>(extension: &crate::Extension) -> Result<(), Error> {
+        extension.decode_value::<T>().map(|_| ())
+    }
+    let checks: [(ObjectIdentifier, Check); 13] = [
+        (BasicConstraints::OID, check::<BasicConstraints>),
+        (KeyUsage::OID, check::<KeyUsage>),
+        (ExtendedKeyUsage::OID, check::<ExtendedKeyUsage>),
+        (SubjectAltName::OID, check::<SubjectAltName>),
+        (IssuerAltName::OID, check::<IssuerAltName>),
+        (SubjectKeyIdentifier::OID, check::<SubjectKeyIdentifier>),
+        (AuthorityKeyIdentifier::OID, check::<AuthorityKeyIdentifier>),
+        (NameConstraints::OID, check::<NameConstraints>),
+        (CertificatePolicies::OID, check::<CertificatePolicies>),
+        (PolicyMappings::OID, check::<PolicyMappings>),
+        (PolicyConstraints::OID, check::<PolicyConstraints>),
+        (InhibitAnyPolicy::OID, check::<InhibitAnyPolicy>),
+        (AuthorityInfoAccess::OID, check::<AuthorityInfoAccess>),
+    ];
+    checks
+        .iter()
+        .find(|(oid, _)| oid == extension.oid())
+        .map_or(Ok(()), |(_, check)| check(extension))
+}
+
 /// A SIZE (1..MAX) list.
 fn non_empty<T>(list: Vec<T>) -> Result<Vec<T>, Error> {
     if list.is_empty() {
@@ -576,8 +736,8 @@ mod tests {
     use oxi_ssl_asn1::{Reader, Writer};
 
     use super::{
-        AuthorityKeyIdentifier, BasicConstraints, ExtendedKeyUsage, KeyUsage, NameConstraints,
-        SubjectAltName, SubjectKeyIdentifier,
+        AuthorityInfoAccess, AuthorityKeyIdentifier, BasicConstraints, CertificatePolicies,
+        ExtendedKeyUsage, KeyUsage, NameConstraints, SubjectAltName, SubjectKeyIdentifier,
     };
     use crate::tests::hex;
     use crate::{Error, ExtensionValue};
@@ -625,6 +785,11 @@ mod tests {
         assert_eq!(decode::<KeyUsage>("0303000100"), trailing_zero);
         assert_eq!(decode::<KeyUsage>("030100"), Err(Error::InvalidValue));
         assert_eq!(decode::<KeyUsage>("030400010101"), Err(Error::InvalidValue));
+        // decipherOnly (8) and bit 9, and bits 14 and 15, which RFC 5280
+        // does not define.
+        assert_eq!(decode::<KeyUsage>("03030680c0"), Err(Error::InvalidValue));
+        assert_eq!(decode::<KeyUsage>("0303008003"), Err(Error::InvalidValue));
+        assert_eq!(KeyUsage::new(1 << 9), Err(Error::InvalidValue));
     }
 
     #[test]
@@ -654,6 +819,65 @@ mod tests {
         assert_eq!(decode::<ExtendedKeyUsage>("3000"), Err(Error::InvalidValue));
         assert_eq!(decode::<SubjectAltName>("3000"), Err(Error::InvalidValue));
         assert_eq!(decode::<NameConstraints>("3000"), Err(Error::InvalidValue));
+        assert_eq!(
+            decode::<CertificatePolicies>("3000"),
+            Err(Error::InvalidValue)
+        );
+        assert_eq!(
+            decode::<AuthorityInfoAccess>("3000"),
+            Err(Error::InvalidValue)
+        );
+        // One policy whose policyQualifiers list is empty.
+        assert_eq!(
+            decode::<CertificatePolicies>("3008 3006 06022a03 3000"),
+            Err(Error::InvalidValue)
+        );
+        assert!(decode::<CertificatePolicies>("3006 3004 06022a03").is_ok());
+    }
+
+    /// Values RFC 5280 forbids, refused before path validation reads them.
+    #[test]
+    fn values_rfc_5280_forbids_are_refused() {
+        // iPAddress of 5 and of 0 octets in a subjectAltName (4.2.1.6).
+        assert_eq!(
+            decode::<SubjectAltName>("3007 87050102030405"),
+            Err(Error::InvalidValue)
+        );
+        assert_eq!(
+            decode::<SubjectAltName>("3002 8700"),
+            Err(Error::InvalidValue)
+        );
+        assert!(decode::<SubjectAltName>("3006 8704c0000201").is_ok());
+        // A four-octet iPAddress as a name constraint, which needs a mask (4.2.1.10).
+        assert_eq!(
+            decode::<NameConstraints>("300a a008 3006 8704c0000200"),
+            Err(Error::InvalidValue)
+        );
+        assert!(decode::<NameConstraints>("300e a00c 300a 8708c0000200ffffff00").is_ok());
+        // A subtree with minimum 1 and maximum 2, and with a maximum alone.
+        assert_eq!(
+            decode::<NameConstraints>("300d a00b 3009 820161 800101 810102"),
+            Err(Error::SubtreeDistance)
+        );
+        assert_eq!(
+            decode::<NameConstraints>("300a a008 3006 820161 810102"),
+            Err(Error::SubtreeDistance)
+        );
+        // The same policy twice (4.2.1.4).
+        assert_eq!(
+            decode::<CertificatePolicies>("300c 3004 06022a03 3004 06022a03"),
+            Err(Error::InvalidValue)
+        );
+        // pathLenConstraint without cA (4.2.1.9).
+        assert_eq!(
+            decode::<BasicConstraints>("3003 020100"),
+            Err(Error::InvalidValue)
+        );
+        // An access location of 3 octets.
+        assert_eq!(
+            decode::<AuthorityInfoAccess>("3011 300f 06082b06010505073001 8703010203"),
+            Err(Error::InvalidValue)
+        );
     }
 
     #[test]
