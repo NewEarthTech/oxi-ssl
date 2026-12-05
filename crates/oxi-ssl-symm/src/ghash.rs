@@ -37,6 +37,7 @@
 
 use alloc::boxed::Box;
 
+use subtle::{Choice, ConditionallySelectable};
 use zeroize::Zeroize;
 
 use crate::stack::wiping_stack;
@@ -226,6 +227,26 @@ impl Ghash {
         });
     }
 
+    /// GHASH under the key that makes it compute POLYVAL(H, ·) of RFC 8452
+    /// on byte-reversed blocks: mulX_GHASH(ByteReverse(H)) (RFC 8452
+    /// appendix A), built in place, for AES-GCM-SIV, which runs under its
+    /// own stack wipe. Feed it with [`Accumulator::update_polyval`].
+    pub(crate) fn polyval(h: &[u8; BLOCK_LEN]) -> Self {
+        let mut secrets = Box::new(Secrets {
+            key: [[0; 5]; 3],
+            y: 0,
+        });
+        // ByteReverse(H) as a GHASH polynomial, then multiplied by x: the
+        // bit shifted past x^127 folds back as x^7 + x^2 + x + 1.
+        let mut poly = u128::from_le_bytes(*h).reverse_bits();
+        let carry = Choice::from((poly >> 127) as u8);
+        poly = (poly << 1) ^ u128::from(u64::conditional_select(&0, &0x87, carry));
+        let (low, high) = (poly as u64, (poly >> 64) as u64);
+        secrets.key = [split(low), split(high), split(low ^ high)];
+        poly.zeroize();
+        Self { secrets }
+    }
+
     /// A running value for one message under this H, for GCM, which keeps
     /// one H for every message and runs under its own stack wipe.
     pub(crate) fn start(&self) -> Accumulator<'_> {
@@ -270,6 +291,30 @@ impl Accumulator<'_> {
             *byte ^= y;
         }
     }
+
+    /// POLYVAL's step for each block X of `data`, under a key from
+    /// [`Ghash::polyval`]: GHASH of ByteReverse(X). A final partial block is
+    /// padded with zeros after its bytes.
+    pub(crate) fn update_polyval(&mut self, data: &[u8]) {
+        let (blocks, rest) = data.as_chunks::<BLOCK_LEN>();
+        for block in blocks {
+            self.y = mul_h(
+                self.key,
+                self.y ^ u128::from_le_bytes(*block).reverse_bits(),
+            );
+        }
+        if !rest.is_empty() {
+            let mut block = [0u8; BLOCK_LEN];
+            block[..rest.len()].copy_from_slice(rest);
+            self.y = mul_h(self.key, self.y ^ u128::from_le_bytes(block).reverse_bits());
+            block.zeroize();
+        }
+    }
+
+    /// `out` = the POLYVAL value, ByteReverse(Y).
+    pub(crate) fn polyval_into(&self, out: &mut [u8; BLOCK_LEN]) {
+        *out = self.y.reverse_bits().to_le_bytes();
+    }
 }
 
 impl Drop for Accumulator<'_> {
@@ -281,6 +326,25 @@ impl Drop for Accumulator<'_> {
 #[cfg(test)]
 mod tests {
     use super::{BLOCK_LEN, Ghash, clmul, split};
+
+    fn hex(text: &str) -> [u8; BLOCK_LEN] {
+        u128::from_str_radix(text, 16).unwrap().to_be_bytes()
+    }
+
+    /// RFC 8452 appendix A's worked example: POLYVAL(H, X_1, X_2) through
+    /// GHASH under mulX_GHASH(ByteReverse(H)).
+    #[test]
+    fn polyval_matches_rfc_8452_appendix_a() {
+        let h = hex("25629347589242761d31f826ba4b757b");
+        let mut x = hex("4f4f95668c83dfb6401762bb2d01a262").to_vec();
+        x.extend_from_slice(&hex("d1a24ddd2721d006bbe45f20d3c9f362"));
+        let ghash = Ghash::polyval(&h);
+        let mut accumulator = ghash.start();
+        accumulator.update_polyval(&x);
+        let mut out = [0; BLOCK_LEN];
+        accumulator.polyval_into(&mut out);
+        assert_eq!(out, hex("f7a3b47b846119fae5b7866cf5e5b77e"));
+    }
     use crate::testing::TestRng;
 
     fn finalize(mut ghash: Ghash) -> [u8; BLOCK_LEN] {
