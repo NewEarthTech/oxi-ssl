@@ -20,7 +20,7 @@ use oxi_ssl_rand::Rng;
 use subtle::{
     Choice, ConditionallySelectable, ConstantTimeEq, ConstantTimeGreater, ConstantTimeLess,
 };
-use zeroize::{Zeroize, Zeroizing};
+use zeroize::Zeroizing;
 
 use crate::limb;
 use crate::{Error, Modulus, Residue, Uint};
@@ -118,8 +118,8 @@ struct Test {
     modulus: Modulus,
     /// `m 2^tail`.
     exponent: Zeroizing<Vec<u64>>,
-    /// `a - c`, a multiple of 4.
-    tail: u64,
+    /// `a - c`, a multiple of 4, on the heap with the other secrets.
+    tail: Uint,
     w_minus_3: Uint,
     one: Residue,
     minus_one: Residue,
@@ -143,7 +143,7 @@ impl Test {
             modulus,
             w_minus_3,
             exponent,
-            tail: a - c,
+            tail: Uint::from_u64(a - c, 1),
         })
     }
 
@@ -168,7 +168,7 @@ impl Test {
     /// `p - 1`, every such `p` would be 1 modulo `2^(a+1)`, and so would
     /// `w`, against `2^a` being the largest power of two dividing `w - 1`.
     fn round(&self, base: &Residue) -> Choice {
-        let tail = self.tail;
+        let tail = self.tail.as_limbs().first().copied().unwrap_or(0);
         let one = self.one.as_montgomery().as_limbs();
         let minus_one = self.minus_one.as_montgomery().as_limbs();
         let mut pass = Choice::from(0);
@@ -188,12 +188,6 @@ impl Test {
             pass |= limb::eq(z.as_montgomery().as_limbs(), minus_one);
         }
         pass
-    }
-}
-
-impl Drop for Test {
-    fn drop(&mut self) {
-        self.tail.zeroize();
     }
 }
 

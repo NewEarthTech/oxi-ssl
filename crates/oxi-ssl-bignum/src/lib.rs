@@ -35,6 +35,7 @@
 extern crate alloc;
 
 mod gcd;
+mod kernel;
 mod limb;
 mod monty;
 pub mod prime;
