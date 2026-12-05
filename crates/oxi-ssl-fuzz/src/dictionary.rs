@@ -79,7 +79,7 @@ fn option_names() -> Vec<Vec<u8>> {
         let _ = oxi_ssl_cli::commands::dispatch(
             &args,
             &mut Io {
-                stdin: &mut &[][..],
+                stdin: oxi_ssl_cli::Stdin::new(&mut &[][..]),
                 stdout: &mut stdout,
                 stderr: &mut stderr,
             },

@@ -130,7 +130,7 @@ pub(crate) fn run(input: &[u8]) -> Outcome {
         let _ = oxi_ssl_cli::commands::dispatch(
             &args,
             &mut Io {
-                stdin: &mut &[][..],
+                stdin: oxi_ssl_cli::Stdin::new(&mut &[][..]),
                 stdout: &mut std::io::sink(),
                 stderr: &mut std::io::sink(),
             },
