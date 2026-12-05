@@ -238,7 +238,7 @@ mod tests {
         let mut shake = Shake128::default();
         let mut buffer = Vec::with_capacity(1 << 16);
         for r in 0..Q {
-            let centered = mod_pm_q(r);
+            let centered = mod_pm_q(r as u32);
             push_decimal(&mut buffer, centered);
             push_decimal(&mut buffer, centered.abs());
             let (r1, r0) = power2round(r);

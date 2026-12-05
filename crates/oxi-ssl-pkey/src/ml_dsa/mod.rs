@@ -60,8 +60,12 @@
 //! division on it, and no secret bit or sign becomes a mask. Every
 //! reduction takes a quotient by multiplication and shift and multiplies it
 //! back, exactly over its input range, so none needs a correction step:
-//! Montgomery reduction (Algorithm 49), x − q·⌊x/q⌋ for mod q and mod± q,
-//! and Decompose's quotient by 2γ2 and its wrap at q − 1. MakeHint compares
+//! Montgomery reduction (Algorithm 49) on unsigned representatives,
+//! x − q·⌊x/2^23⌋ once inside the inverse NTT, x − q·⌊x/q⌋ for mod q and
+//! mod± q, and Decompose's quotient by 2γ2 and its wrap at q − 1. The
+//! transforms follow Seiler, "Faster AVX2 optimized NTT multiplication for
+//! Ring-LWE lattice cryptography" (IACR ePrint 2018/039), written so that
+//! the compiler vectorizes them with SSE2 (`poly.rs`). MakeHint compares
 //! two high parts through `subtle`. A norm check ORs bound − 1 − x and
 //! bound − 1 + x over the whole vector, so no coefficient's sign is taken,
 //! only the answer's. `scripts/ct-check.sh` scans the optimized code of key

@@ -4,6 +4,8 @@
 //! A [`Public`] key keeps the matrix Â, tr, and NTT(t1·2^d), which every
 //! verification needs (section 3.6.3 allows storing Â). A [`Private`] key
 //! keeps s1, s2, and t0 in NTT form, its public half, and its encoding.
+//! Every element of T_q a key keeps is in the [`Scaled`] form that products
+//! take, so it is scaled once, when the key is built.
 
 use alloc::boxed::Box;
 use alloc::vec;
@@ -15,7 +17,10 @@ use zeroize::{Zeroize, Zeroizing};
 
 use super::encoding::{hint_bit_pack, hint_bit_unpack, pack, unpack};
 use super::params::{D, Shape, T1_BITS};
-use super::poly::{N, Poly, inverse_ntt, matrix_vector, mod_pm_q, mod_q, multiply_accumulate, ntt};
+use super::poly::{
+    Ntt, Poly, Q, Scaled, inverse_ntt, mod_pm_q, mod_q, multiply, multiply_subtract, ntt,
+    row_product, scale,
+};
 use super::rounding::power2round;
 use super::sampling::{expand_a, expand_mask, expand_s, sample_in_ball};
 
@@ -23,6 +28,9 @@ use super::sampling::{expand_a, expand_mask, expand_s, sample_in_ball};
 /// bound FIPS 204 Appendix C (Table 3) allows, which a correct
 /// implementation reaches with probability at most 2^−256.
 const MAX_ATTEMPTS: usize = 814;
+
+/// q as an unsigned representative.
+const QU: u32 = Q as u32;
 
 /// H (section 3.7): SHAKE256 of the concatenated `pieces`, `out.len()`
 /// bytes long.
@@ -32,13 +40,6 @@ fn shake256(pieces: &[&[u8]], out: &mut [u8]) {
         xof.update(piece);
     }
     xof.reader().read(out);
-}
-
-/// out = NTT^−1(â ∘ b̂), for â and b̂ that are NTT outputs (|·| < 9q).
-fn product(out: &mut Poly, a_hat: &Poly, b_hat: &Poly) {
-    out.0 = [0; N];
-    multiply_accumulate(out, a_hat, b_hat);
-    inverse_ntt(out);
 }
 
 /// Absorbs w1Encode (Algorithm 28) of one polynomial of w1 into `hasher`.
@@ -79,17 +80,17 @@ fn store_encoding(slot: &mut Vec<u8>, bytes: Vec<u8>) {
 pub(super) struct Public<const K: usize, const L: usize> {
     encoded: Vec<u8>,
     tr: [u8; 64],
-    a_hat: [[Poly; L]; K],
+    a_hat: [[Scaled; L]; K],
     /// NTT(t1·2^d).
-    t1_hat: [Poly; K],
+    t1_hat: [Scaled; K],
 }
 
 impl<const K: usize, const L: usize> Public<K, L> {
     const EMPTY: Self = Self {
         encoded: Vec::new(),
         tr: [0; 64],
-        a_hat: [const { [const { Poly::ZERO }; L] }; K],
-        t1_hat: [const { Poly::ZERO }; K],
+        a_hat: [const { [const { Scaled::ZERO }; L] }; K],
+        t1_hat: [const { Scaled::ZERO }; K],
     };
 
     /// pkDecode (Algorithm 23) of `pk`, or `None` if its length is wrong.
@@ -130,9 +131,12 @@ impl<const K: usize, const L: usize> Public<K, L> {
             pack(poly, None, T1_BITS, out);
         }
         shake256(&[&pk], &mut self.tr);
-        for (hat, t1) in self.t1_hat.iter_mut().zip(t1) {
-            hat.0 = t1.0.map(|c| c << D);
-            ntt(hat);
+        let (mut shifted, mut hat) = (Poly::ZERO, Ntt::ZERO);
+        for (scaled, t1) in self.t1_hat.iter_mut().zip(t1) {
+            // t1·2^d is below q: t1 < 2^10 and (2^10 − 1)·2^13 = q − 1.
+            shifted.0 = t1.0.map(|c| c << D);
+            ntt(&shifted, &mut hat);
+            scale(&hat.0, scaled);
         }
         store_encoding(&mut self.encoded, pk);
     }
@@ -180,10 +184,12 @@ impl<const K: usize, const L: usize> Public<K, L> {
         let mut scratch = Box::new(VerifyScratch::<K, L>::EMPTY);
         let VerifyScratch {
             z,
+            z_hat,
             h,
-            w,
+            c,
             c_hat,
-            ct1,
+            w,
+            w1,
         } = &mut *scratch;
 
         // Line 2: (c̃, z, h) ← sigDecode(σ). Every z coefficient is in
@@ -200,30 +206,27 @@ impl<const K: usize, const L: usize> Public<K, L> {
             return false;
         }
         // Line 8: c ← SampleInBall(c̃).
-        sample_in_ball(ctilde, spec.tau, c_hat);
-        ntt(c_hat);
-        // Line 9: w′approx ← NTT^−1(Â ∘ NTT(z) − NTT(c) ∘ NTT(t1·2^d)).
-        for poly in z.iter_mut() {
-            ntt(poly);
+        sample_in_ball(ctilde, spec.tau, c);
+        ntt(c, c_hat);
+        for (z, hat) in z.iter().zip(z_hat.iter_mut()) {
+            ntt(z, hat);
         }
-        matrix_vector(&self.a_hat, z, w);
         let mut hasher = Shake256::default();
         hasher.update(mu);
         let gamma2 = spec.gamma2;
-        for ((w, t1_hat), h) in w.iter_mut().zip(&self.t1_hat).zip(h.iter()) {
-            ct1.0 = [0; N];
-            multiply_accumulate(ct1, c_hat, t1_hat);
-            for (a, &b) in w.0.iter_mut().zip(&ct1.0) {
-                *a -= b;
-            }
+        for ((row, t1_hat), h) in self.a_hat.iter().zip(&self.t1_hat).zip(h.iter()) {
+            // Line 9: w′approx ← NTT^−1(Â ∘ NTT(z) − NTT(c) ∘ NTT(t1·2^d)),
+            // one row at a time, below 2ℓq + 2q ≤ 16q before the inverse
+            // NTT and below 32q after it.
+            row_product(row, z_hat, w);
+            multiply_subtract(w, c_hat, t1_hat);
             inverse_ntt(w);
-            // Line 10: w′1 ← UseHint(h, w′approx), with w′approx in (−q, q)
-            // from the inverse NTT.
-            for (a, &hint) in w.0.iter_mut().zip(&h.0) {
-                *a = gamma2.use_hint(hint != 0, mod_q(*a));
+            // Line 10: w′1 ← UseHint(h, w′approx).
+            for ((high, &x), &hint) in w1.0.iter_mut().zip(&w.0).zip(&h.0) {
+                *high = gamma2.use_hint(hint != 0, mod_q(x));
             }
             // Line 12: c̃′ ← H(μ ‖ w1Encode(w′1), λ/4).
-            absorb_w1(&mut hasher, w, gamma2.w1_bits());
+            absorb_w1(&mut hasher, w1, gamma2.w1_bits());
         }
         let mut buffer = [0u8; 64];
         let computed = &mut buffer[..spec.ctilde_len];
@@ -236,40 +239,55 @@ impl<const K: usize, const L: usize> Public<K, L> {
 /// Verification's working polynomials, on the heap to keep the stack small.
 struct VerifyScratch<const K: usize, const L: usize> {
     z: [Poly; L],
+    z_hat: [Ntt; L],
     h: [Poly; K],
-    w: [Poly; K],
-    c_hat: Poly,
-    ct1: Poly,
+    c: Poly,
+    c_hat: Ntt,
+    /// One row of w′approx.
+    w: Ntt,
+    /// One polynomial of w′1.
+    w1: Poly,
 }
 
 impl<const K: usize, const L: usize> VerifyScratch<K, L> {
     const EMPTY: Self = Self {
         z: [const { Poly::ZERO }; L],
+        z_hat: [const { Ntt::ZERO }; L],
         h: [const { Poly::ZERO }; K],
-        w: [const { Poly::ZERO }; K],
-        c_hat: Poly::ZERO,
-        ct1: Poly::ZERO,
+        c: Poly::ZERO,
+        c_hat: Ntt::ZERO,
+        w: Ntt::ZERO,
+        w1: Poly::ZERO,
     };
 }
 
-/// s1 and s2 in coefficient form, between ExpandS or skDecode and the NTT.
-/// Wiped on drop.
-struct ShortVectors<const K: usize, const L: usize> {
+/// Key generation's secret working values: s1 and s2 from ExpandS or
+/// skDecode, NTT(s1), t0, and one transform. Wiped on drop.
+struct KeyScratch<const K: usize, const L: usize> {
     s1: [Poly; L],
     s2: [Poly; K],
+    s1_hat: [Ntt; L],
+    t0: [Poly; K],
+    hat: Ntt,
 }
 
-impl<const K: usize, const L: usize> ShortVectors<K, L> {
+impl<const K: usize, const L: usize> KeyScratch<K, L> {
     const EMPTY: Self = Self {
         s1: [const { Poly::ZERO }; L],
         s2: [const { Poly::ZERO }; K],
+        s1_hat: [const { Ntt::ZERO }; L],
+        t0: [const { Poly::ZERO }; K],
+        hat: Ntt::ZERO,
     };
 }
 
-impl<const K: usize, const L: usize> Drop for ShortVectors<K, L> {
+impl<const K: usize, const L: usize> Drop for KeyScratch<K, L> {
     fn drop(&mut self) {
         self.s1.zeroize();
         self.s2.zeroize();
+        self.s1_hat.zeroize();
+        self.t0.zeroize();
+        self.hat.zeroize();
     }
 }
 
@@ -280,9 +298,9 @@ pub(super) struct Private<const K: usize, const L: usize> {
     encoded: Vec<u8>,
     /// K, the private seed for signing.
     key: [u8; 32],
-    s1_hat: [Poly; L],
-    s2_hat: [Poly; K],
-    t0_hat: [Poly; K],
+    s1_hat: [Scaled; L],
+    s2_hat: [Scaled; K],
+    t0_hat: [Scaled; K],
     pub(super) public: Public<K, L>,
 }
 
@@ -302,9 +320,9 @@ impl<const K: usize, const L: usize> Private<K, L> {
         seed: None,
         encoded: Vec::new(),
         key: [0; 32],
-        s1_hat: [const { Poly::ZERO }; L],
-        s2_hat: [const { Poly::ZERO }; K],
-        t0_hat: [const { Poly::ZERO }; K],
+        s1_hat: [const { Scaled::ZERO }; L],
+        s2_hat: [const { Scaled::ZERO }; K],
+        t0_hat: [const { Scaled::ZERO }; K],
         public: Public::EMPTY,
     };
 
@@ -323,14 +341,10 @@ impl<const K: usize, const L: usize> Private<K, L> {
         reader.read(&mut *rho_prime);
         reader.read(&mut *key);
         // Line 4: (s1, s2) ← ExpandS(ρ′).
-        let mut short = Box::new(ShortVectors::<K, L>::EMPTY);
-        expand_s(
-            &rho_prime,
-            Shape::<K, L>::SPEC.eta,
-            &mut short.s1,
-            &mut short.s2,
-        );
-        let mut private = Self::assemble(&rho, &key, &short);
+        let mut scratch = Box::new(KeyScratch::<K, L>::EMPTY);
+        let KeyScratch { s1, s2, .. } = &mut *scratch;
+        expand_s(&rho_prime, Shape::<K, L>::SPEC.eta, s1, s2);
+        let mut private = Self::assemble(&rho, &key, &mut scratch);
         private.seed = Some(*xi);
         private
     }
@@ -352,8 +366,8 @@ impl<const K: usize, const L: usize> Private<K, L> {
         let (rho, rest) = sk.split_first_chunk::<32>()?;
         let (key, rest) = rest.split_first_chunk::<32>()?;
         let (_tr, packed) = rest.split_first_chunk::<64>()?;
-        let mut short = Box::new(ShortVectors::<K, L>::EMPTY);
-        let ShortVectors { s1, s2 } = &mut *short;
+        let mut scratch = Box::new(KeyScratch::<K, L>::EMPTY);
+        let KeyScratch { s1, s2, .. } = &mut *scratch;
         let eta_len = 32 * spec.eta_bits as usize;
         for (poly, bytes) in s1
             .iter_mut()
@@ -363,45 +377,53 @@ impl<const K: usize, const L: usize> Private<K, L> {
             unpack(bytes, Some(spec.eta), spec.eta_bits, poly);
         }
         if any_at_least(
-            coefficients(&short.s1).chain(coefficients(&short.s2)),
+            coefficients(&scratch.s1).chain(coefficients(&scratch.s2)),
             spec.eta + 1,
         ) {
             return None;
         }
         // Re-encoding copies ρ, K, s1, and s2 and derives tr and t0, so it
         // reproduces `sk` exactly when the given tr and t0 are consistent.
-        let private = Self::assemble(rho, key, &short);
+        let private = Self::assemble(rho, key, &mut scratch);
         bool::from(private.encoded.as_slice().ct_eq(sk)).then_some(private)
     }
 
-    /// Algorithm 6 from line 3 on, given ρ, K, s1, and s2: Â, t = As1 + s2,
-    /// Power2Round, pkEncode, tr, and skEncode. Keeps s1, s2, and t0 in NTT
-    /// form for signing.
-    fn assemble(rho: &[u8; 32], key: &[u8; 32], short: &ShortVectors<K, L>) -> Box<Self> {
+    /// Algorithm 6 from line 3 on, given ρ, K, and s1 and s2 in `scratch`:
+    /// Â, t = As1 + s2, Power2Round, pkEncode, tr, and skEncode. Keeps s1,
+    /// s2, and t0 in NTT form for signing.
+    fn assemble(rho: &[u8; 32], key: &[u8; 32], scratch: &mut KeyScratch<K, L>) -> Box<Self> {
         let mut boxed = Box::new(Self::EMPTY);
         let private = &mut *boxed;
         private.key = *key;
         // Line 3: Â ← ExpandA(ρ).
         private.public.set_matrix(rho);
-        for (hat, s) in private.s1_hat.iter_mut().zip(&short.s1) {
-            hat.0 = s.0;
-            ntt(hat);
+        let KeyScratch {
+            s1,
+            s2,
+            s1_hat,
+            t0,
+            hat,
+        } = scratch;
+        for ((s, hat), scaled) in s1.iter().zip(s1_hat.iter_mut()).zip(&mut private.s1_hat) {
+            ntt(s, hat);
+            scale(&hat.0, scaled);
         }
-        for (hat, s) in private.s2_hat.iter_mut().zip(&short.s2) {
-            hat.0 = s.0;
-            ntt(hat);
+        for (s, scaled) in s2.iter().zip(&mut private.s2_hat) {
+            ntt(s, hat);
+            scale(&hat.0, scaled);
         }
-        // Line 5: t ← NTT^−1(Â ∘ NTT(s1)) + s2, held in t0_hat until
-        // Power2Round leaves t0 there.
-        let t = &mut private.t0_hat;
-        matrix_vector(&private.public.a_hat, &private.s1_hat, t);
+        // Line 5: t ← NTT^−1(Â ∘ NTT(s1)) + s2, one row at a time.
         let mut t1 = [const { Poly::ZERO }; K];
-        for ((t, s2), t1) in t.iter_mut().zip(&short.s2).zip(t1.iter_mut()) {
-            inverse_ntt(t);
-            for ((c, &s), high) in t.0.iter_mut().zip(&s2.0).zip(t1.0.iter_mut()) {
-                // Line 6: (t1, t0) ← Power2Round(t). The inverse NTT left
-                // *c in (−q, q) and |s| ≤ η, so the sum is within 2q.
-                (*high, *c) = power2round(mod_q(*c + s));
+        let rows = private.public.a_hat.iter().zip(s2.iter());
+        for ((row, s2), (t1, t0)) in rows.zip(t1.iter_mut().zip(t0.iter_mut())) {
+            row_product(row, s1_hat, hat);
+            inverse_ntt(hat);
+            let coefficients = t1.0.iter_mut().zip(t0.0.iter_mut());
+            for ((high, low), (&x, &s)) in coefficients.zip(hat.0.iter().zip(&s2.0)) {
+                // Line 6: (t1, t0) ← Power2Round(t). The inverse NTT left x
+                // below 32q and |s| ≤ η, so x + q + s is positive and below
+                // 34q.
+                (*high, *low) = power2round(mod_q((x + QU).wrapping_add_signed(s)));
             }
         }
         // Lines 8 and 9.
@@ -417,24 +439,23 @@ impl<const K: usize, const L: usize> Private<K, L> {
         head_tr.copy_from_slice(&private.public.tr);
         let eta_len = 32 * spec.eta_bits as usize;
         let (packed_s, packed_t0) = packed.split_at_mut((L + K) * eta_len);
-        for (poly, out) in short
-            .s1
+        for (poly, out) in s1
             .iter()
-            .chain(&short.s2)
+            .chain(s2.iter())
             .zip(packed_s.chunks_exact_mut(eta_len))
         {
             pack(poly, Some(spec.eta), spec.eta_bits, out);
         }
-        for (poly, out) in private
-            .t0_hat
+        for (poly, out) in t0
             .iter()
             .zip(packed_t0.as_chunks_mut::<{ 32 * D as usize }>().0)
         {
             pack(poly, Some(1 << (D - 1)), D, out);
         }
         store_encoding(&mut private.encoded, sk);
-        for t0 in &mut private.t0_hat {
-            ntt(t0);
+        for (t0, scaled) in t0.iter().zip(&mut private.t0_hat) {
+            ntt(t0, hat);
+            scale(&hat.0, scaled);
         }
         boxed
     }
@@ -487,52 +508,55 @@ impl<const K: usize, const L: usize> Private<K, L> {
         let Attempt {
             z,
             y_hat,
-            w,
             r,
+            w1,
+            c,
             c_hat,
-            scratch,
+            product,
             ctilde,
             ..
         } = attempt;
         // Line 11: y ← ExpandMask(ρ″, κ), held in z until line 20.
         expand_mask(rho_double_prime, kappa, spec.gamma1, spec.z_bits, z);
-        // Line 12: w ← NTT^−1(Â ∘ NTT(y)), reduced to [0, q) from the
-        // inverse NTT's (−q, q).
-        for (hat, y) in y_hat.iter_mut().zip(z.iter()) {
-            hat.0 = y.0;
-            ntt(hat);
+        for (y, hat) in z.iter().zip(y_hat.iter_mut()) {
+            ntt(y, hat);
         }
-        matrix_vector(&self.public.a_hat, y_hat, w);
-        // Lines 13 to 15: c̃ ← H(μ ‖ w1Encode(HighBits(w)), λ/4).
+        // Lines 12 to 15: w ← NTT^−1(Â ∘ NTT(y)) one row at a time, reduced
+        // to [0, q) from below 32q and kept in r, and c̃ ← H(μ ‖
+        // w1Encode(HighBits(w)), λ/4).
         let mut hasher = Shake256::default();
         hasher.update(mu);
-        for w in w.iter_mut() {
-            inverse_ntt(w);
-            for (c, high) in w.0.iter_mut().zip(scratch.0.iter_mut()) {
-                *c = mod_q(*c);
+        for (row, w) in self.public.a_hat.iter().zip(r.iter_mut()) {
+            row_product(row, y_hat, product);
+            inverse_ntt(product);
+            for ((c, high), &x) in w.0.iter_mut().zip(w1.0.iter_mut()).zip(&product.0) {
+                *c = mod_q(x);
                 *high = gamma2.high_bits(*c);
             }
-            absorb_w1(&mut hasher, scratch, gamma2.w1_bits());
+            absorb_w1(&mut hasher, w1, gamma2.w1_bits());
         }
         let ctilde = &mut ctilde[..spec.ctilde_len];
         hasher.reader().read(ctilde);
         // Lines 16 and 17: c ← SampleInBall(c̃), then NTT(c).
-        sample_in_ball(ctilde, spec.tau, c_hat);
-        ntt(c_hat);
-        // Lines 18 and 20: z ← y + ⟨⟨cs1⟩⟩. The inverse NTT leaves cs1 in
-        // (−q, q), and its true value is within β, so mod± q gives it.
+        sample_in_ball(ctilde, spec.tau, c);
+        ntt(c, c_hat);
+        // Lines 18 and 20: z ← y + ⟨⟨cs1⟩⟩. The inverse NTT leaves cs1
+        // below 32q, and its true value is within β, so mod± q gives it.
         for (z, s1_hat) in z.iter_mut().zip(&self.s1_hat) {
-            product(scratch, c_hat, s1_hat);
-            for (z, &cs1) in z.0.iter_mut().zip(&scratch.0) {
-                *z += mod_pm_q(cs1);
+            multiply(product, c_hat, s1_hat);
+            inverse_ntt(product);
+            for (z, &x) in z.0.iter_mut().zip(&product.0) {
+                *z += mod_pm_q(x);
             }
         }
-        // Lines 19 and 21: r ← w − ⟨⟨cs2⟩⟩ mod q, whose low bits are r0;
-        // w is in [0, q) and cs2 in (−q, q).
-        for ((r, w), s2_hat) in r.iter_mut().zip(w.iter()).zip(&self.s2_hat) {
-            product(scratch, c_hat, s2_hat);
-            for ((r, &w), &cs2) in r.0.iter_mut().zip(&w.0).zip(&scratch.0) {
-                *r = mod_q(w - cs2);
+        // Lines 19 and 21: r ← w − ⟨⟨cs2⟩⟩ mod q, whose low bits are r0. w
+        // is in [0, q) and cs2 below 32q, so w + 32q − cs2 is positive and
+        // below 33q.
+        for (r, s2_hat) in r.iter_mut().zip(&self.s2_hat) {
+            multiply(product, c_hat, s2_hat);
+            inverse_ntt(product);
+            for (r, &x) in r.0.iter_mut().zip(&product.0) {
+                *r = mod_q(*r as u32 + 32 * QU - x);
             }
         }
         // Line 23: reject if ‖z‖∞ ≥ γ1 − β or ‖r0‖∞ ≥ γ2 − β.
@@ -543,33 +567,40 @@ impl<const K: usize, const L: usize> Private<K, L> {
     }
 
     /// Lines 25 to 28 of Algorithm 7, for a candidate that passed line 23:
-    /// ct0 and the hint h into `attempt`, and whether they pass line 28.
+    /// the hint h into `attempt`, and whether ct0 and h pass line 28.
     fn add_hint(&self, attempt: &mut Attempt<K, L>) -> bool {
         let spec = Shape::<K, L>::SPEC;
         let gamma2 = spec.gamma2;
         let Attempt {
-            r, ct0, h, c_hat, ..
+            r,
+            h,
+            ct0,
+            c_hat,
+            product,
+            ..
         } = attempt;
-        // Line 25: ⟨⟨ct0⟩⟩, centered from the inverse NTT's (−q, q). Its
-        // true value is within τ·2^12 < q/2, so mod± q gives it.
-        for (ct0, t0_hat) in ct0.iter_mut().zip(&self.t0_hat) {
-            product(ct0, c_hat, t0_hat);
-            for c in &mut ct0.0 {
-                *c = mod_pm_q(*c);
-            }
-        }
-        // Line 26: h ← MakeHint(−⟨⟨ct0⟩⟩, w − ⟨⟨cs2⟩⟩ + ⟨⟨ct0⟩⟩): whether
-        // the high bits of r + ct0 and of r differ. r is in [0, q) and ct0
-        // within (q − 1)/2, so r + ct0 is within 2q.
         let mut ones = 0;
-        for ((h, r), ct0) in h.iter_mut().zip(r.iter()).zip(ct0.iter()) {
+        let mut ct0_too_long = false;
+        for ((h, r), t0_hat) in h.iter_mut().zip(r.iter()).zip(&self.t0_hat) {
+            // Line 25: ⟨⟨ct0⟩⟩, centered from below 32q. Its true value is
+            // within τ·2^12 < q/2, so mod± q gives it.
+            multiply(product, c_hat, t0_hat);
+            inverse_ntt(product);
+            for (c, &x) in ct0.0.iter_mut().zip(&product.0) {
+                *c = mod_pm_q(x);
+            }
+            // Line 26: h ← MakeHint(−⟨⟨ct0⟩⟩, w − ⟨⟨cs2⟩⟩ + ⟨⟨ct0⟩⟩):
+            // whether the high bits of r + ct0 and of r differ. r is in
+            // [0, q) and ct0 within (q − 1)/2, so r + ct0 + q is positive
+            // and below 3q.
             for ((h, &r), &ct0) in h.0.iter_mut().zip(&r.0).zip(&ct0.0) {
-                *h = gamma2.make_hint(mod_q(r + ct0), r);
+                *h = gamma2.make_hint(mod_q((r + ct0 + Q) as u32), r);
                 ones += *h;
             }
+            // Line 28, first condition, one polynomial at a time.
+            ct0_too_long |= any_at_least(ct0.0.iter().copied(), gamma2.value());
         }
         // Line 28: reject if ‖⟨⟨ct0⟩⟩‖∞ ≥ γ2 or h has more than ω ones.
-        let ct0_too_long = any_at_least(coefficients(ct0), gamma2.value());
         !(ct0_too_long | (ones as usize > spec.omega))
     }
 }
@@ -579,28 +610,32 @@ impl<const K: usize, const L: usize> Private<K, L> {
 struct Attempt<const K: usize, const L: usize> {
     /// y, then z = y + cs1.
     z: [Poly; L],
-    y_hat: [Poly; L],
-    /// w mod q.
-    w: [Poly; K],
-    /// w − cs2 mod q.
+    y_hat: [Ntt; L],
+    /// w mod q, then r = w − cs2 mod q.
     r: [Poly; K],
-    ct0: [Poly; K],
     h: [Poly; K],
-    c_hat: Poly,
-    scratch: Poly,
+    /// HighBits of one polynomial of w.
+    w1: Poly,
+    /// ⟨⟨ct0⟩⟩ of one polynomial.
+    ct0: Poly,
+    c: Poly,
+    c_hat: Ntt,
+    /// One product and its inverse NTT.
+    product: Ntt,
     ctilde: [u8; 64],
 }
 
 impl<const K: usize, const L: usize> Attempt<K, L> {
     const EMPTY: Self = Self {
         z: [const { Poly::ZERO }; L],
-        y_hat: [const { Poly::ZERO }; L],
-        w: [const { Poly::ZERO }; K],
+        y_hat: [const { Ntt::ZERO }; L],
         r: [const { Poly::ZERO }; K],
-        ct0: [const { Poly::ZERO }; K],
         h: [const { Poly::ZERO }; K],
-        c_hat: Poly::ZERO,
-        scratch: Poly::ZERO,
+        w1: Poly::ZERO,
+        ct0: Poly::ZERO,
+        c: Poly::ZERO,
+        c_hat: Ntt::ZERO,
+        product: Ntt::ZERO,
         ctilde: [0; 64],
     };
 
@@ -626,12 +661,13 @@ impl<const K: usize, const L: usize> Zeroize for Attempt<K, L> {
     fn zeroize(&mut self) {
         self.z.zeroize();
         self.y_hat.zeroize();
-        self.w.zeroize();
         self.r.zeroize();
-        self.ct0.zeroize();
         self.h.zeroize();
+        self.w1.zeroize();
+        self.ct0.zeroize();
+        self.c.zeroize();
         self.c_hat.zeroize();
-        self.scratch.zeroize();
+        self.product.zeroize();
         self.ctilde.zeroize();
     }
 }
