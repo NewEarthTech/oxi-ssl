@@ -345,6 +345,76 @@ mod tests {
         );
     }
 
+    /// KMAC128 as SP 800-185 writes it: the whole input of cSHAKE128,
+    /// bytepad blocks included, built as one string, padded, and absorbed
+    /// a block at a time.
+    fn reference_kmac128(key: &[u8], custom: &[u8], message: &[u8], len: usize) -> Vec<u8> {
+        fn left(x: usize) -> Vec<u8> {
+            let bytes = x.to_be_bytes();
+            let skip = bytes.iter().take_while(|&&b| b == 0).count().min(7);
+            let mut out = alloc::vec![(8 - skip) as u8];
+            out.extend_from_slice(&bytes[skip..]);
+            out
+        }
+        fn bytepad(mut x: Vec<u8>) -> Vec<u8> {
+            let mut out = left(168);
+            out.append(&mut x);
+            while !out.len().is_multiple_of(168) {
+                out.push(0);
+            }
+            out
+        }
+        let mut names = left(32);
+        names.extend_from_slice(b"KMAC");
+        names.extend(left(8 * custom.len()));
+        names.extend_from_slice(custom);
+        let mut keyed = left(8 * key.len());
+        keyed.extend_from_slice(key);
+        let mut input = bytepad(names);
+        input.extend(bytepad(keyed));
+        input.extend_from_slice(message);
+        let encoded = (8 * len).to_be_bytes();
+        let skip = encoded.iter().take_while(|&&b| b == 0).count().min(7);
+        input.extend_from_slice(&encoded[skip..]);
+        input.push((8 - skip) as u8);
+        input.push(0x04);
+        while !input.len().is_multiple_of(168) {
+            input.push(0);
+        }
+        *input.last_mut().expect("a block") |= 0x80;
+        let mut state = [0u64; 25];
+        for block in input.chunks(168) {
+            for (i, &byte) in block.iter().enumerate() {
+                state[i / 8] ^= u64::from(byte) << (8 * (i % 8));
+            }
+            crate::keccak_f1600(&mut state);
+        }
+        (0..len)
+            .map(|i| state[i / 8].to_le_bytes()[i % 8])
+            .collect()
+    }
+
+    /// A 163-byte key, or a 157-byte customization string, fills its
+    /// bytepad block exactly, which then takes no zero padding.
+    #[test]
+    fn bytepad_blocks_that_fill_the_rate_exactly() {
+        for key_len in [4, 162, 163, 164, 331, 332] {
+            for custom_len in [0, 156, 157, 158] {
+                let key: Vec<u8> = (0..key_len).map(|i| i as u8).collect();
+                let custom = alloc::vec![0x41u8; custom_len];
+                let mut mac = Kmac128::new(&key, &custom).expect("valid");
+                mac.update(b"message");
+                let mut out = [0u8; 40];
+                mac.finalize_into(&mut out);
+                assert_eq!(
+                    out[..],
+                    reference_kmac128(&key, &custom, b"message", 40),
+                    "{key_len}-byte key, {custom_len}-byte customization"
+                );
+            }
+        }
+    }
+
     #[test]
     fn the_xof_form_ends_with_a_zero_length_and_extends() {
         let mut mac = Kmac128::new(b"key!", b"").expect("valid");

@@ -303,7 +303,7 @@ mod tests {
             SipHash::new(&[0; 17], 16, 2, 4),
             Err(Error::InvalidKeyLength)
         ));
-        for len in [1, 4, 7, 9, 15, 17, 32] {
+        for len in [1, 4, 7, 9, 12, 15, 17, 32] {
             assert!(
                 matches!(
                     SipHash::new(&[0; 16], len, 2, 4),
