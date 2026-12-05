@@ -6,9 +6,9 @@ mod field;
 pub(crate) mod montgomery;
 pub(crate) mod scalar;
 
-/// The stack an X25519 or Ed25519 operation may use, in 64-bit words:
-/// one and a half times the deepest a release build on x86-64 reaches
-/// (6 KiB, for signing).
+/// The stack an X25519 or Ed25519 operation may use, in 64-bit words: at
+/// least one and a half times the deepest a release build on x86-64
+/// reaches (3.7 KiB, for signing).
 const STACK_WORDS: usize = 1152;
 
 /// Runs `f`, which computes with secrets, then zeroes the stack it used
