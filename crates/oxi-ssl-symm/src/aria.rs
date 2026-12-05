@@ -42,10 +42,10 @@ use crate::{BLOCK_SIZE, BlockCipher, Error};
 /// Blocks per pass of the cipher.
 const LANES: usize = 4;
 
-/// The stack a call into ARIA may use, in 64-bit words: one and a half times
-/// the deepest a release build on x86-64 reaches, measured with the wipe
-/// off.
-const STACK_WORDS: usize = 300;
+/// The stack a call into ARIA may use, in 64-bit words: one and a half
+/// times the deepest a release build on x86-64 reaches (896 bytes, to
+/// expand a key, measured with the wipe off).
+const STACK_WORDS: usize = 168;
 
 /// The key schedule constants C1, C2, C3 (RFC 5794 §2.2).
 const C: [u128; 3] = [

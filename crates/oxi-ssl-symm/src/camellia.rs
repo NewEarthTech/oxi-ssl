@@ -52,9 +52,9 @@ type Half = [u64; 8];
 const LANES: usize = 8;
 
 /// The stack a call into Camellia may use, in 64-bit words: one and a half
-/// times the deepest a release build on x86-64 reaches, measured with the
-/// wipe off.
-const STACK_WORDS: usize = 300;
+/// times the deepest a release build on x86-64 reaches (1616 bytes, to
+/// expand a 32-byte key, measured with the wipe off).
+const STACK_WORDS: usize = 303;
 
 /// The key schedule constants Sigma1 to Sigma6 (RFC 3713 §2.2).
 const SIGMA: [u64; 6] = [

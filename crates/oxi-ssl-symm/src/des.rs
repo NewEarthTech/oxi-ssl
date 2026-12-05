@@ -47,9 +47,9 @@ const BLOCK: usize = 8;
 const LANES: usize = 64;
 
 /// The stack a call into Triple DES may use, in 64-bit words: one and a half
-/// times the deepest a release build on x86-64 reaches, measured with the
-/// wipe off.
-const STACK_WORDS: usize = 600;
+/// times the deepest a release build on x86-64 reaches (1808 bytes, to
+/// encrypt a batch, measured with the wipe off).
+const STACK_WORDS: usize = 339;
 
 /// Rounds of one DES operation, and of the three of TDEA.
 const ROUNDS: usize = 16;
