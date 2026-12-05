@@ -7,10 +7,14 @@
 //! computed. Ed25519 and Ed448 sign the message as pure EdDSA, or as the
 //! `instance` the caller names, with a context string where the instance
 //! takes one (RFC 8032). ECDSA signs its input as a digest the caller
-//! computed, and the signature is DER.
+//! computed, and the signature is DER. RSA signs its input as a digest
+//! under PKCS#1 v1.5 or PSS (EVP_SIGNATURE-RSA(7)), or under PKCS#1 v1.5
+//! as raw data when no digest is set, as [`RsaParams`] describes.
 
-use oxi_ssl::pkcs::{KeyAlgorithm, PrivateKey, PublicKey};
+use oxi_ssl::hash::Algorithm;
+use oxi_ssl::pkcs::{KeyAlgorithm, PrivateKey, PublicKey, RsaPssParameters};
 use oxi_ssl::pkey::ec;
+use oxi_ssl::pkey::rsa::{PssParams, RsaPrivateKey, RsaPublicKey, SaltLength};
 use oxi_ssl::rand::{Rng, SystemRng};
 use zeroize::Zeroizing;
 
@@ -37,6 +41,43 @@ pub struct SignatureParams {
     mu: bool,
     /// Ed25519 and Ed448 only: the RFC 8032 variant to sign with.
     instance: EdInstance,
+    /// RSA and RSA-PSS only.
+    rsa: RsaParams,
+}
+
+/// The padding an RSA signature uses, `rsa_padding_mode`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Padding {
+    /// PKCS#1 v1.5: over a DigestInfo when a digest is set, else over the
+    /// input as it is.
+    #[default]
+    Pkcs1,
+    /// RSASSA-PSS.
+    Pss,
+    /// None: the input is the whole block, as long as the modulus.
+    None,
+}
+
+/// How an RSA or RSA-PSS key signs. An RSA-PSS key signs with PSS only,
+/// and one with restrictions defaults to them and refuses a digest or MGF1
+/// hash other than its own and a salt below its minimum.
+#[derive(Clone, Copy, Debug, Default)]
+struct RsaParams {
+    padding: Padding,
+    /// The digest the input is the output of, `digest`, or the one the
+    /// input was hashed with.
+    digest: Option<Algorithm>,
+    /// The input was hashed by the command (`-rawin`, `-digest`, `dgst`),
+    /// so `digest` cannot be set.
+    prehashed: bool,
+    salt: Option<SaltLength>,
+    mgf1: Option<Algorithm>,
+    /// The key is RSA-PSS.
+    pss_key: bool,
+    restrictions: Option<RsaPssParameters>,
+    /// The parameters are for verifying, which takes `auto` salt lengths
+    /// on a restricted key.
+    verifying: bool,
 }
 
 /// The EdDSA variants of RFC 8032, which `instance` picks.
@@ -52,11 +93,41 @@ enum EdInstance {
 }
 
 impl SignatureParams {
+    /// The settings a signature with `key` starts from, for signing or for
+    /// `verifying`: an RSA-PSS key's restrictions, if it has any.
+    pub fn for_key(key: &PublicKey, verifying: bool) -> Self {
+        let mut params = Self::default();
+        params.rsa.verifying = verifying;
+        if let PublicKey::RsaPss { parameters, .. } = key {
+            params.rsa.padding = Padding::Pss;
+            params.rsa.pss_key = true;
+            params.rsa.restrictions = *parameters;
+            params.rsa.digest = parameters.map(|restricted| restricted.digest());
+        }
+        params
+    }
+
+    /// The digest `-rawin` hashes an RSA key's input with when `-digest`
+    /// names none: SHA-256, or the digest an RSA-PSS key is restricted to.
+    pub fn default_digest(&self) -> Algorithm {
+        self.rsa
+            .restrictions
+            .map_or(Algorithm::Sha256, |restricted| restricted.digest())
+    }
+
+    /// Records that the command hashed the input with `digest`, so an RSA
+    /// key signs the digest and the `digest` parameter cannot be set.
+    pub fn prehashed(&mut self, digest: Algorithm) {
+        self.rsa.digest = Some(digest);
+        self.rsa.prehashed = true;
+    }
+
     /// Sets the parameter `name` to `value` for a key of `algorithm`, by
     /// the oracle's rules. `None` for a name or value it does not take,
     /// which the oracle refuses when the parameter is set.
     pub fn set(&mut self, algorithm: KeyAlgorithm, name: &[u8], value: &[u8]) -> Option<()> {
         let (entropy_len, ml_dsa) = match algorithm {
+            KeyAlgorithm::Rsa | KeyAlgorithm::RsaPss => return self.rsa.set(name, value),
             KeyAlgorithm::MlDsa(_) => (ML_DSA_RND_LEN, true),
             KeyAlgorithm::SlhDsa(set) => (set.n(), false),
             KeyAlgorithm::Ed25519 | KeyAlgorithm::Ed448 => {
@@ -134,6 +205,162 @@ impl SignatureParams {
     }
 }
 
+impl RsaParams {
+    /// Sets an RSA signature parameter, by the oracle's rules. The PSS
+    /// parameters need PSS padding set first; a padding the oracle does not
+    /// sign with is taken and ignored, and `x931` is refused.
+    fn set(&mut self, name: &[u8], value: &[u8]) -> Option<()> {
+        let digest = || {
+            std::str::from_utf8(value)
+                .ok()
+                .and_then(Algorithm::from_name)
+                .filter(|digest| !digest.is_xof())
+        };
+        match name {
+            b"digest" => {
+                let digest = digest()?;
+                let restricted = self.restrictions.map(|r| r.digest());
+                if self.prehashed || restricted.is_some_and(|r| r != digest) {
+                    return None;
+                }
+                self.digest = Some(digest);
+            }
+            b"rsa_padding_mode" => match value {
+                b"pss" => self.padding = Padding::Pss,
+                b"pkcs1" if !self.pss_key => self.padding = Padding::Pkcs1,
+                b"none" if !self.pss_key => self.padding = Padding::None,
+                b"pkcs1" | b"none" | b"x931" => return None,
+                _ => {}
+            },
+            b"rsa_pss_saltlen" if self.padding == Padding::Pss => {
+                let salt = salt_length(value)?;
+                if let Some(restricted) = self.restrictions {
+                    let floor = restricted.salt_length();
+                    let refused = match salt {
+                        SaltLength::Exact(len) => u64::try_from(len).is_ok_and(|len| len < floor),
+                        SaltLength::Auto | SaltLength::AutoDigestMax => !self.verifying,
+                        SaltLength::Digest | SaltLength::Max => false,
+                    };
+                    if refused {
+                        return None;
+                    }
+                }
+                self.salt = Some(salt);
+            }
+            b"rsa_mgf1_md" if self.padding == Padding::Pss => {
+                let mgf1 = digest()?;
+                if self.restrictions.is_some_and(|r| r.mgf1_digest() != mgf1) {
+                    return None;
+                }
+                self.mgf1 = Some(mgf1);
+            }
+            _ => return None,
+        }
+        Some(())
+    }
+
+    /// The PSS parameters, or `None` without a digest. A key with
+    /// restrictions signs and verifies with its minimum salt length unless
+    /// another is set; otherwise signing takes the digest's length, or
+    /// less on a key too short for it, and verifying takes any.
+    fn pss(&self) -> Option<PssParams> {
+        let digest = self.digest?;
+        let salt = self.salt.unwrap_or(match self.restrictions {
+            Some(restricted) => SaltLength::Exact(usize::try_from(restricted.salt_length()).ok()?),
+            None if self.verifying => SaltLength::Auto,
+            None => SaltLength::AutoDigestMax,
+        });
+        Some(
+            PssParams::new(digest)
+                .with_mgf1_digest(self.mgf1.unwrap_or(digest))
+                .with_salt_length(salt),
+        )
+    }
+}
+
+/// A salt length as `rsa_pss_saltlen` reads it: `digest`, `max`, `auto`,
+/// `auto-digestmax`, or a decimal integer, which may start with white space
+/// and a sign; -1 to -4 are the four names.
+fn salt_length(value: &[u8]) -> Option<SaltLength> {
+    let text = std::str::from_utf8(value).ok()?;
+    if let Some(named) = ["digest", "auto", "max", "auto-digestmax"]
+        .into_iter()
+        .find(|name| *name == text)
+    {
+        return SaltLength::from_name(named);
+    }
+    let number = text.trim_start_matches([' ', '\t', '\n', '\x0b', '\x0c', '\r']);
+    let (negative, digits) = match number.strip_prefix('-') {
+        Some(digits) => (true, digits),
+        None => (false, number.strip_prefix('+').unwrap_or(number)),
+    };
+    if digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    let magnitude: usize = digits.parse().ok()?;
+    match (negative, magnitude) {
+        (false, len) | (true, len @ 0) => Some(SaltLength::Exact(len)),
+        (true, code @ 1..=4) => SaltLength::from_name(&format!("-{code}")),
+        (true, _) => None,
+    }
+}
+
+/// The smallest PKCS#1 v1.5 padding string: 8 bytes of `ff`.
+const MIN_PADDING: usize = 8;
+
+/// An RSA signature of `input` under `params`, or `None` when the input
+/// does not fit: a digest of the wrong length, a raw input too long for
+/// the key, PSS without a digest, or no padding and an input that is not
+/// as long as the modulus.
+fn rsa_sign(key: &RsaPrivateKey, params: &RsaParams, input: &[u8]) -> Option<Vec<u8>> {
+    let mut rng = SystemRng;
+    match params.padding {
+        Padding::Pkcs1 => match params.digest {
+            Some(digest) => key.sign_pkcs1v15(digest, input, &mut rng).ok(),
+            None => key
+                .sign_raw(&pkcs1_block(input, key.public_key().size())?, &mut rng)
+                .ok(),
+        },
+        Padding::Pss => key.sign_pss(&params.pss()?, input, &mut rng).ok(),
+        Padding::None if input.len() == key.public_key().size() => {
+            key.sign_raw(input, &mut rng).ok()
+        }
+        Padding::None => None,
+    }
+}
+
+/// Whether `signature` is an RSA signature of `input` under `params`.
+fn rsa_verify(key: &RsaPublicKey, params: &RsaParams, input: &[u8], signature: &[u8]) -> bool {
+    match params.padding {
+        Padding::Pkcs1 => match params.digest {
+            Some(digest) => key.verify_pkcs1v15(digest, input, signature).is_ok(),
+            None => pkcs1_block(input, key.size())
+                .zip(key.verify_raw(signature).ok())
+                .is_some_and(|(expected, block)| expected == block),
+        },
+        Padding::Pss => params
+            .pss()
+            .is_some_and(|pss| key.verify_pss(&pss, input, signature).is_ok()),
+        Padding::None => key.verify_raw(signature).is_ok_and(|block| block == input),
+    }
+}
+
+/// The PKCS#1 v1.5 signature block of raw data, with no DigestInfo, as the
+/// oracle signs an input when no digest is set: `00 01 ff .. ff 00` and the
+/// data, `len` bytes in all. `None` when the data leaves less than 8 bytes
+/// of padding.
+fn pkcs1_block(data: &[u8], len: usize) -> Option<Vec<u8>> {
+    let padding = len
+        .checked_sub(data.len() + 3)
+        .filter(|&padding| padding >= MIN_PADDING)?;
+    let mut block = Vec::with_capacity(len);
+    block.extend_from_slice(&[0x00, 0x01]);
+    block.resize(2 + padding, 0xff);
+    block.push(0x00);
+    block.extend_from_slice(data);
+    Some(block)
+}
+
 /// The signature of `message`, or `None` when the key does not sign this
 /// way, the parameters do not fit the message (a μ that is not 64 bytes),
 /// the system's generator fails, or ML-DSA signing reaches the attempt
@@ -188,6 +415,9 @@ pub fn sign(key: &PrivateKey, params: &SignatureParams, message: &[u8]) -> Optio
             .sign_digest(message, &mut SystemRng)
             .ok()
             .map(|signature| signature.to_der()),
+        PrivateKey::Rsa(key) | PrivateKey::RsaPss { key, .. } => {
+            rsa_sign(key, &params.rsa, message)
+        }
         _ => None,
     }
 }
@@ -223,6 +453,9 @@ pub fn verify(key: &PublicKey, params: &SignatureParams, message: &[u8], signatu
         }),
         PublicKey::Ec { key, .. } => ec::Signature::from_der(key.curve(), signature)
             .is_ok_and(|signature| key.verify_digest(message, &signature).is_ok()),
+        PublicKey::Rsa(key) | PublicKey::RsaPss { key, .. } => {
+            rsa_verify(key, &params.rsa, message, signature)
+        }
         _ => false,
     }
 }

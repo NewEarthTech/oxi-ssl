@@ -8,18 +8,26 @@ use std::io::{ErrorKind, Read, Write};
 
 use oxi_ssl::asn1::{Tag, ber_to_der};
 use oxi_ssl::pem::Pem;
-use oxi_ssl::pkcs::{KeyAlgorithm, PrivateKey, PrivateKeyInfo, PublicKey};
+use oxi_ssl::pkcs::{
+    DecodeOptions, EncryptedPrivateKeyInfo, Error, KeyAlgorithm, PrivateKey, PrivateKeyInfo,
+    PublicKey,
+};
+use oxi_ssl::pkey::{ml_dsa, ml_kem};
 use oxi_ssl::rand::SystemRng;
 use zeroize::Zeroizing;
 
 use super::codec::KeyCodecs;
+use super::pass::{self, Passphrase};
 use crate::Io;
 use crate::commands::strerror;
 use crate::opts::{self, FileFormat};
 
 const PRIVATE_KEY_LABEL: &str = "PRIVATE KEY";
+const ENCRYPTED_PRIVATE_KEY_LABEL: &str = "ENCRYPTED PRIVATE KEY";
 const EC_PRIVATE_KEY_LABEL: &str = "EC PRIVATE KEY";
+const RSA_PRIVATE_KEY_LABEL: &str = "RSA PRIVATE KEY";
 const PUBLIC_KEY_LABEL: &str = "PUBLIC KEY";
+const RSA_PUBLIC_KEY_LABEL: &str = "RSA PUBLIC KEY";
 
 /// A failure already reported on stderr in the oracle's words, so the
 /// caller only has to stop.
@@ -37,6 +45,38 @@ pub struct KeySource<'a> {
     /// What the messages say the key is: `None` gives "private key from
     /// FILE", and `Some("key")` gives "private key of key from FILE".
     pub description: Option<&'static str>,
+    /// The `-passin` passphrase that decrypts an encrypted key. Without
+    /// one, an encrypted key is decrypted with the answer to a prompt.
+    pub passphrase: Option<&'a [u8]>,
+}
+
+/// How an encrypted key in the file gets its passphrase: the one given,
+/// or one prompt, asked when the first encrypted key is met.
+struct Unlock<'a> {
+    given: Option<&'a [u8]>,
+    name: &'a [u8],
+    asked: Option<Option<Passphrase>>,
+}
+
+impl Unlock<'_> {
+    fn passphrase(&mut self, io: &mut Io<'_>) -> Option<&[u8]> {
+        if let Some(given) = self.given {
+            return Some(given);
+        }
+        let name = self.name;
+        self.asked
+            .get_or_insert_with(|| pass::prompt_input(name, io))
+            .as_deref()
+            .map(Vec::as_slice)
+    }
+}
+
+/// What reading a private key needs besides the bytes: the ML-KEM and
+/// ML-DSA settings, the passphrase, and the streams a prompt uses.
+struct Reader<'r, 'a, 'io> {
+    codecs: &'r KeyCodecs,
+    unlock: Unlock<'a>,
+    io: &'r mut Io<'io>,
 }
 
 impl KeySource<'_> {
@@ -44,17 +84,23 @@ impl KeySource<'_> {
     ///
     /// # Errors
     ///
-    /// When the file does not open or holds no private key it can read. A
+    /// When the file does not open or holds no private key it can read,
+    /// an encrypted key included that the passphrase does not decrypt. A
     /// generator that fails while an ML-KEM key is checked counts as a key
     /// it cannot read, as the oracle reports it.
     pub fn private_key(&self, codecs: &KeyCodecs, io: &mut Io<'_>) -> Result<PrivateKey, Reported> {
         let bytes = self.read(io)?;
+        let mut reader = Reader {
+            codecs,
+            unlock: self.unlock(),
+            io: &mut *io,
+        };
         let key = match self.format {
-            Some(FileFormat::Der) => private_from_der(&bytes, codecs),
-            Some(FileFormat::Pem) => private_from_pem(&bytes, codecs),
-            Some(FileFormat::Any) | None => {
-                private_from_der(&bytes, codecs).or_else(|| private_from_pem(&bytes, codecs))
-            }
+            Some(FileFormat::Der) => reader.private_from_der(&bytes),
+            Some(FileFormat::Pem) => reader.private_from_pem(&bytes),
+            Some(FileFormat::Any) | None => reader
+                .private_from_der(&bytes)
+                .or_else(|| reader.private_from_pem(&bytes)),
             Some(FileFormat::Microsoft) => None,
         };
         key.ok_or_else(|| self.undecodable(io))
@@ -70,16 +116,29 @@ impl KeySource<'_> {
     /// When the file does not open or holds no key it can read.
     pub fn public_key(&self, codecs: &KeyCodecs, io: &mut Io<'_>) -> Result<PublicKey, Reported> {
         let bytes = self.read(io)?;
-        let codecs = self.path.is_some().then_some(codecs);
+        let mut reader = Reader {
+            codecs,
+            unlock: self.unlock(),
+            io: &mut *io,
+        };
+        let private = self.path.is_some();
         let key = match self.format {
-            Some(FileFormat::Der) => public_from_der(&bytes, codecs),
-            Some(FileFormat::Pem) => public_from_pem(&bytes, codecs),
-            Some(FileFormat::Any) | None => {
-                public_from_der(&bytes, codecs).or_else(|| public_from_pem(&bytes, codecs))
-            }
+            Some(FileFormat::Der) => reader.public_from_der(&bytes, private),
+            Some(FileFormat::Pem) => reader.public_from_pem(&bytes, private),
+            Some(FileFormat::Any) | None => reader
+                .public_from_der(&bytes, private)
+                .or_else(|| reader.public_from_pem(&bytes, private)),
             Some(FileFormat::Microsoft) => None,
         };
         key.ok_or_else(|| self.undecodable(io))
+    }
+
+    fn unlock(&self) -> Unlock<'_> {
+        Unlock {
+            given: self.passphrase,
+            name: self.name(),
+            asked: None,
+        }
     }
 
     fn name(&self) -> &[u8] {
@@ -105,7 +164,7 @@ impl KeySource<'_> {
                 }
                 read_secret(&mut file, usize::try_from(meta.len()).unwrap_or(0))
             }),
-            None => read_secret(io.stdin, 0),
+            None => read_secret(&mut io.stdin, 0),
         };
         read.map_err(|error| match error.kind() {
             ErrorKind::IsADirectory => self.undecodable(io),
@@ -186,57 +245,102 @@ const ONE_ASYMMETRIC_KEY: [(u32, Tag); 1] = [(1, Tag::BIT_STRING)];
 /// The longest DER a private key file is rewritten to.
 const MAX_KEY_DER: usize = 1 << 20;
 
-/// A private key in DER: PKCS#8, or in the BER that RFC 5958 asks readers
-/// to take and both oracles read, which is rewritten as DER first; or an EC
-/// key as a SEC 1 ECPrivateKey, which OpenSSL 3.5 writes for EC keys.
-fn private_from_der(der: &[u8], codecs: &KeyCodecs) -> Option<PrivateKey> {
-    pkcs8_from_der(der, codecs).or_else(|| PrivateKey::from_sec1_der(der).ok())
+impl Reader<'_, '_, '_> {
+    /// A private key in DER: PKCS#8, or in the BER that RFC 5958 asks
+    /// readers to take and both oracles read, which is rewritten as DER
+    /// first; an EC key as a SEC 1 ECPrivateKey, which OpenSSL 3.5 writes
+    /// for EC keys; an RSA key as a PKCS#1 RSAPrivateKey; or an encrypted
+    /// PKCS#8 key.
+    fn private_from_der(&mut self, der: &[u8]) -> Option<PrivateKey> {
+        pkcs8_from_der(der, self.codecs)
+            .or_else(|| PrivateKey::from_sec1_der(der).ok())
+            .or_else(|| PrivateKey::from_pkcs1_der(der).ok())
+            .or_else(|| self.encrypted_from_der(der))
+    }
+
+    /// The private key a PEM block holds: PKCS#8 under `PRIVATE KEY` and,
+    /// encrypted, `ENCRYPTED PRIVATE KEY`; SEC 1 under `EC PRIVATE KEY`;
+    /// PKCS#1 under `RSA PRIVATE KEY`.
+    fn private_from_block(&mut self, block: &Pem) -> Option<PrivateKey> {
+        match block.label() {
+            PRIVATE_KEY_LABEL => pkcs8_from_der(block.contents(), self.codecs),
+            ENCRYPTED_PRIVATE_KEY_LABEL => self.encrypted_from_der(block.contents()),
+            EC_PRIVATE_KEY_LABEL => PrivateKey::from_sec1_der(block.contents()).ok(),
+            RSA_PRIVATE_KEY_LABEL => PrivateKey::from_pkcs1_der(block.contents()).ok(),
+            _ => None,
+        }
+    }
+
+    fn private_from_pem(&mut self, text: &[u8]) -> Option<PrivateKey> {
+        oxi_ssl::pem::decode_all(text)
+            .ok()?
+            .iter()
+            .find_map(|block| self.private_from_block(block))
+    }
+
+    /// An encrypted PKCS#8 key, decrypted with the passphrase, which is
+    /// asked for only when the bytes are an EncryptedPrivateKeyInfo. The
+    /// ML-KEM and ML-DSA settings apply to the key inside, whose algorithm
+    /// is known only once it is decrypted: when the two families' settings
+    /// differ and the first read gives no ML-KEM key, it is read again
+    /// with ML-DSA's.
+    fn encrypted_from_der(&mut self, der: &[u8]) -> Option<PrivateKey> {
+        let canonical = ber_to_der(der, &[], MAX_KEY_DER).ok()?;
+        EncryptedPrivateKeyInfo::from_der(&canonical).ok()?;
+        let codecs = self.codecs;
+        let passphrase = self.unlock.passphrase(self.io)?;
+        let read = |options: DecodeOptions| {
+            PrivateKey::from_encrypted_der_with(der, passphrase, &options, &mut SystemRng)
+        };
+        let kem = codecs.decode_options(ML_KEM);
+        let dsa = codecs.decode_options(ML_DSA);
+        match read(kem.clone()) {
+            Ok(key) if kem == dsa || matches!(key, PrivateKey::MlKem(_)) => Some(key),
+            Err(Error::DecryptionFailed | Error::UnsupportedEncryption) => None,
+            _ if kem == dsa => None,
+            _ => read(dsa).ok(),
+        }
+    }
+
+    /// A public key, or the public half of a private key when `private`
+    /// allows one: SubjectPublicKeyInfo, or an RSA key as a PKCS#1
+    /// RSAPublicKey.
+    fn public_from_der(&mut self, der: &[u8], private: bool) -> Option<PublicKey> {
+        PublicKey::from_der(der)
+            .or_else(|_| PublicKey::from_pkcs1_der(der))
+            .ok()
+            .or_else(|| {
+                private
+                    .then(|| self.private_from_der(der))
+                    .flatten()
+                    .map(|key| key.public_key())
+            })
+    }
+
+    fn public_from_pem(&mut self, text: &[u8], private: bool) -> Option<PublicKey> {
+        oxi_ssl::pem::decode_all(text)
+            .ok()?
+            .iter()
+            .find_map(|block| match block.label() {
+                PUBLIC_KEY_LABEL => PublicKey::from_der(block.contents()).ok(),
+                RSA_PUBLIC_KEY_LABEL => PublicKey::from_pkcs1_der(block.contents()).ok(),
+                _ => private
+                    .then(|| self.private_from_block(block))
+                    .flatten()
+                    .map(|key| key.public_key()),
+            })
+    }
 }
+
+/// A key of each family whose settings an encrypted key is read with.
+const ML_KEM: KeyAlgorithm = KeyAlgorithm::MlKem(ml_kem::ParameterSet::MlKem512);
+const ML_DSA: KeyAlgorithm = KeyAlgorithm::MlDsa(ml_dsa::ParameterSet::MlDsa44);
 
 fn pkcs8_from_der(der: &[u8], codecs: &KeyCodecs) -> Option<PrivateKey> {
     let der = ber_to_der(der, &ONE_ASYMMETRIC_KEY, MAX_KEY_DER).ok()?;
     let info = PrivateKeyInfo::from_der(&der).ok()?;
     let algorithm = KeyAlgorithm::from_oid(info.algorithm.oid())?;
     PrivateKey::from_pkcs8_with(&info, &codecs.decode_options(algorithm), &mut SystemRng).ok()
-}
-
-/// The private key a PEM block holds: PKCS#8 under `PRIVATE KEY`, SEC 1
-/// under `EC PRIVATE KEY`.
-fn private_from_block(block: &Pem, codecs: &KeyCodecs) -> Option<PrivateKey> {
-    match block.label() {
-        PRIVATE_KEY_LABEL => pkcs8_from_der(block.contents(), codecs),
-        EC_PRIVATE_KEY_LABEL => PrivateKey::from_sec1_der(block.contents()).ok(),
-        _ => None,
-    }
-}
-
-fn private_from_pem(text: &[u8], codecs: &KeyCodecs) -> Option<PrivateKey> {
-    oxi_ssl::pem::decode_all(text)
-        .ok()?
-        .iter()
-        .find_map(|block| private_from_block(block, codecs))
-}
-
-/// A public key, or the public half of a private key when `private`
-/// gives the settings to read one with.
-fn public_from_der(der: &[u8], private: Option<&KeyCodecs>) -> Option<PublicKey> {
-    PublicKey::from_der(der).ok().or_else(|| {
-        private
-            .and_then(|codecs| private_from_der(der, codecs))
-            .map(|key| key.public_key())
-    })
-}
-
-fn public_from_pem(text: &[u8], private: Option<&KeyCodecs>) -> Option<PublicKey> {
-    oxi_ssl::pem::decode_all(text)
-        .ok()?
-        .iter()
-        .find_map(|block| match block.label() {
-            PUBLIC_KEY_LABEL => PublicKey::from_der(block.contents()).ok(),
-            _ => private
-                .and_then(|codecs| private_from_block(block, codecs))
-                .map(|key| key.public_key()),
-        })
 }
 
 /// What `pkeyutl -in` names: a file, or stdin when the option is absent

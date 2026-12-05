@@ -1,10 +1,12 @@
 //! `dgst -sign`, `-verify`, and `-prverify`: sign one input, or verify its
-//! signature, with an ML-DSA or SLH-DSA key (openssl-dgst(1)).
+//! signature (openssl-dgst(1)).
 //!
-//! These keys sign the message itself, so no digest may be named; the
-//! oracle then refuses the key with `Error setting context`. So do
-//! Ed25519 and Ed448. ECDSA signs a digest, which oxi-ssl does not compute
-//! here yet, so an EC key is refused the same way. The checks
+//! ML-DSA, SLH-DSA, Ed25519, and Ed448 keys sign the message itself, so no
+//! digest may be named; the oracle then refuses the key with `Error
+//! setting context`. An RSA or RSA-PSS key signs the input's digest, under
+//! SHA-256 or an RSA-PSS key's restriction unless a digest is named, with
+//! PKCS#1 v1.5 or PSS as `-sigopt` sets it. ECDSA signs a digest too, which
+//! oxi-ssl does not compute here yet, so an EC key is refused. The checks
 //! run in the oracle's order: the missing `-signature`, the `-out` file, a
 //! MAC given too, the key, the digest, each `-sigopt`, `-xoflen`, the
 //! signature file, and the input, which must be stdin or a regular file.
@@ -12,6 +14,7 @@
 
 use std::io::Read;
 
+use oxi_ssl::hash::{Algorithm, Hasher};
 use oxi_ssl::pkcs::{KeyAlgorithm, PrivateKey, PublicKey};
 
 use super::{Format, Options, Style, coreutils_name, hex_pair, strerror};
@@ -33,8 +36,10 @@ pub(super) struct SignRequest<'a> {
     keyform: Option<FileFormat>,
     signature: Option<&'a [u8]>,
     sigopts: &'a [&'a [u8]],
-    /// A digest was named, by an option or by the command's name.
-    digest: bool,
+    /// The digest named, by an option or by the command's name.
+    digest: Option<Algorithm>,
+    /// The `-passin` passphrase that decrypts an encrypted private key.
+    passphrase: Option<&'a [u8]>,
     /// `-hmac`, its kin, or `-mac` came too.
     mac: bool,
     xoflen: bool,
@@ -45,9 +50,14 @@ pub(super) struct SignRequest<'a> {
 }
 
 impl<'a> SignRequest<'a> {
-    /// The request `options` make with the key file `key`. `digest` says
-    /// whether a digest was named.
-    pub(super) fn new(options: &'a Options<'a>, key: &'a [u8], digest: bool) -> Self {
+    /// The request `options` make with the key file `key`, the digest
+    /// named, and the `-passin` passphrase.
+    pub(super) fn new(
+        options: &'a Options<'a>,
+        key: &'a [u8],
+        digest: Option<Algorithm>,
+        passphrase: Option<&'a [u8]>,
+    ) -> Self {
         Self {
             key,
             public_key: options.public_key,
@@ -56,6 +66,7 @@ impl<'a> SignRequest<'a> {
             signature: options.signature,
             sigopts: &options.sigopts,
             digest,
+            passphrase,
             mac: options.hmac.is_some() || options.mac.is_some(),
             xoflen: options.xoflen.is_some(),
             out: options.out,
@@ -85,17 +96,32 @@ pub(super) fn run(request: &SignRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> 
         return Err(fail(io, "MAC and signing key cannot both be specified"));
     }
     let key = load_key(request, io)?;
-    let algorithm = match &key {
-        Key::Private(key) => key.algorithm(),
-        Key::Public(key) => key.algorithm(),
+    let public = match &key {
+        Key::Private(key) => key.public_key(),
+        Key::Public(key) => key.clone(),
     };
+    let algorithm = public.algorithm();
+    let mut params = SignatureParams::for_key(&public, request.verify);
+    let rsa = matches!(algorithm, KeyAlgorithm::Rsa | KeyAlgorithm::RsaPss);
     // ECDSA signs a digest, which this command does not compute yet.
     let signs = KeyType::of(algorithm).is_some_and(|row| row.can(Operation::Sign))
         && algorithm != KeyAlgorithm::Ec;
-    if request.digest || !signs {
+    let digest = match request.digest {
+        _ if !signs => None,
+        Some(digest) if rsa && !digest.is_xof() => Some(digest),
+        None if rsa => Some(params.default_digest()),
+        None => None,
+        Some(_) => return Err(fail(io, "Error setting context")),
+    };
+    if !signs || (rsa && digest.is_none()) {
         return Err(fail(io, "Error setting context"));
     }
-    let mut params = SignatureParams::default();
+    if let Some(digest) = digest {
+        if rsa && digest != params.default_digest() && public_restricted(&public) {
+            return Err(fail(io, "Error setting context"));
+        }
+        params.prehashed(digest);
+    }
     for &opt in request.sigopts {
         let (name, value) = split_pkeyopt(opt);
         if value
@@ -115,7 +141,11 @@ pub(super) fn run(request: &SignRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> 
         Some(path) => Some(read_signature(path, io)?),
         None => None,
     };
-    let message = read_input(request.file, io)?;
+    let input = read_input(request.file, io)?;
+    let message = match digest {
+        Some(digest) => hash(digest, &input),
+        None => input,
+    };
     let name = request.file.unwrap_or(b"stdin");
     let result = match (key, signature) {
         (key, Some(signature)) if request.verify => {
@@ -136,12 +166,13 @@ pub(super) fn run(request: &SignRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> 
             let Some(signed) = signature::sign(&key, &params, &message) else {
                 return Err(fail(io, "Error signing data"));
             };
-            let label = if request.file.is_some() {
-                algorithm.name()
-            } else {
-                ""
+            let label = match (digest, request.file) {
+                (Some(digest), Some(_)) => format!("{}-{}", algorithm.name(), digest.name()),
+                (Some(digest), None) => digest.name().to_string(),
+                (None, Some(_)) => algorithm.name().to_string(),
+                (None, None) => String::new(),
             };
-            let text = render(&signed, request.format, label, name);
+            let text = render(&signed, request.format, &label, name);
             out.write_all(&text, io.stdout).map(|()| 0)
         }
         (Key::Public(_), None) => return Err(fail(io, "Error signing data")),
@@ -155,11 +186,37 @@ fn fail(io: &mut Io<'_>, line: impl AsRef<[u8]>) -> u8 {
     1
 }
 
+/// Whether an RSA-PSS key restricts its signatures.
+fn public_restricted(key: &PublicKey) -> bool {
+    matches!(
+        key,
+        PublicKey::RsaPss {
+            parameters: Some(_),
+            ..
+        }
+    )
+}
+
+/// The digest of `input` under `digest`.
+fn hash(digest: Algorithm, input: &[u8]) -> Vec<u8> {
+    let mut hasher = Hasher::new(digest);
+    hasher.update(input);
+    let mut out = vec![0; digest.output_len()];
+    match hasher.finalize_into(&mut out) {
+        Ok(()) => out,
+        Err(_) => Vec::new(),
+    }
+}
+
+/// The key, read with the `-passin` passphrase for a private key. A public
+/// key is read without it, as the oracle reads it: an encrypted private key
+/// there is asked for at a prompt.
 fn load_key(request: &SignRequest<'_>, io: &mut Io<'_>) -> Result<Key, u8> {
     let source = KeySource {
         path: Some(request.key),
         format: request.keyform,
         description: request.public_key.then_some("public key"),
+        passphrase: request.passphrase.filter(|_| !request.public_key),
     };
     let codecs = KeyCodecs::default();
     let key = if request.public_key {

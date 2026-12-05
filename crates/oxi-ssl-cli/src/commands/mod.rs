@@ -209,6 +209,23 @@ pub(crate) mod testing {
         )
     }
 
+    /// Runs `f` with an `Io` over `stdin`, returning what `f` returned and
+    /// what it left of stdin.
+    pub fn with_io<T>(stdin: &[u8], f: impl FnOnce(&mut Io<'_>) -> T) -> (T, Vec<u8>) {
+        let mut input = stdin;
+        let mut out = Vec::new();
+        let mut err = Vec::new();
+        let mut io = Io {
+            stdin: crate::Stdin::new(&mut input),
+            stdout: &mut out,
+            stderr: &mut err,
+        };
+        let value = f(&mut io);
+        let mut rest = Vec::new();
+        let _ = std::io::Read::read_to_end(&mut io.stdin, &mut rest);
+        (value, rest)
+    }
+
     /// Run `args` in process with `stdin`, returning (exit code, stdout,
     /// stderr) as bytes.
     pub fn run_bytes(args: &[&str], stdin: &[u8]) -> (u8, Vec<u8>, Vec<u8>) {
@@ -219,7 +236,7 @@ pub(crate) mod testing {
         let code = super::dispatch(
             &args,
             &mut Io {
-                stdin: &mut input,
+                stdin: crate::Stdin::new(&mut input),
                 stdout: &mut out,
                 stderr: &mut err,
             },

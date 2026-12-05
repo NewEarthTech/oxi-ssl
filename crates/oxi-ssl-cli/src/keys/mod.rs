@@ -4,9 +4,11 @@
 
 pub mod codec;
 pub mod file;
+pub mod pass;
 pub mod signature;
 pub mod table;
 pub mod text;
+pub mod write;
 
 use zeroize::Zeroizing;
 

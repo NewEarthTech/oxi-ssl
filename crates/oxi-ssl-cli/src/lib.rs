@@ -23,13 +23,16 @@ macro_rules! say {
 pub mod commands;
 pub mod keys;
 pub mod opts;
+pub mod stream;
 
-use std::io::{Read, Write};
+use std::io::Write;
+
+pub use stream::Stdin;
 
 /// The streams a command reads and writes.
 pub struct Io<'a> {
-    /// Standard input.
-    pub stdin: &'a mut dyn Read,
+    /// Standard input, after whatever a passphrase read took past its line.
+    pub stdin: Stdin<'a>,
     /// Standard output.
     pub stdout: &'a mut dyn Write,
     /// Standard error.

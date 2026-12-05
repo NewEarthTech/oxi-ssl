@@ -9,8 +9,11 @@
 //! `-sign`, `-verify`, and `-prverify` sign or verify one input with an
 //! ML-DSA or SLH-DSA key instead; see [`sign`].
 //!
-//! Not here yet: `-passin`, `-d` and `-debug`, and the provider options.
-//! Each is refused as an unknown digest.
+//! `-passin` decrypts an encrypted signing key; without a key it is read
+//! and not used, as the oracle reads it.
+//!
+//! Not here yet: `-d` and `-debug`, and the provider options. Each is
+//! refused as an unknown digest.
 
 use std::borrow::Cow;
 use std::io::{BufWriter, Read, Write};
@@ -27,6 +30,7 @@ use super::random::{self, RandomState};
 use super::{hex_pair, strerror, usage_error};
 use crate::Io;
 use crate::keys::file::{Access, Output, create_output};
+use crate::keys::pass::{self, PASSWORD_FAILURE};
 use crate::opts::{self, Entry, FileFormat, ParseError, Spec, Token, Value};
 
 const SPEC: Spec = Spec {
@@ -36,6 +40,7 @@ const SPEC: Spec = Spec {
         Entry::Section("General options"),
         Entry::flag("help", "Display this summary"),
         Entry::flag("list", "List digests"),
+        Entry::opt("passin", Value::Str, "Input file pass phrase source"),
         Entry::Section("Output options"),
         Entry::flag("c", "Print the digest with separating colons"),
         Entry::flag("r", "Print the digest in coreutils format"),
@@ -151,6 +156,8 @@ struct Options<'a> {
     macopts: Vec<&'a [u8]>,
     /// The key file of the last `-sign`, `-verify`, or `-prverify`.
     key: Option<&'a [u8]>,
+    /// `-passin`, the source of the passphrase that decrypts the key.
+    passin: Option<&'a [u8]>,
     /// Whether any `-verify` came, which reads the key as a public key.
     public_key: bool,
     /// Whether any `-verify` or `-prverify` came.
@@ -191,6 +198,8 @@ fn digest(
         let _ = writeln!(io.stderr, "{command}: Can only sign or verify one file.");
         return Err(1);
     }
+    let passphrases =
+        pass::fetch(command, options.passin, None, PASSWORD_FAILURE, io).map_err(|_| 1u8)?;
     random.load(io)?;
     let algorithm = match options.digest {
         Some(name) => match std::str::from_utf8(name)
@@ -206,8 +215,9 @@ fn digest(
         None => preset,
     };
     if let Some(key) = options.key {
+        let passphrase = passphrases.input.as_deref().map(Vec::as_slice);
         return sign::run(
-            &sign::SignRequest::new(&options, key, algorithm.is_some()),
+            &sign::SignRequest::new(&options, key, algorithm, passphrase),
             io,
         );
     }
@@ -246,11 +256,11 @@ fn digest(
     let written = match &mut output {
         Output::File(file, _) => {
             let mut out = BufWriter::new(file);
-            job.run(&options.files, &mut **stdin, &mut out, &mut **stderr)
+            job.run(&options.files, stdin, &mut out, &mut **stderr)
                 .and_then(|code| out.flush().map(|()| code))
         }
         Output::Stdout => job
-            .run(&options.files, &mut **stdin, &mut **stdout, &mut **stderr)
+            .run(&options.files, stdin, &mut **stdout, &mut **stderr)
             .and_then(|code| stdout.flush().map(|()| code)),
     };
     Ok(written.unwrap_or_else(|error| output.failed(command, &error, &mut **stderr)))
@@ -299,7 +309,7 @@ fn parse<'a>(
                 options.hmac = Some(env(var).map_err(|line| fail(io, line))?);
             }
             ("hmac-stdin", _) => {
-                options.hmac = Some(read_key_line(io.stdin).map_err(|line| fail(io, line))?);
+                options.hmac = Some(read_key_line(&mut io.stdin).map_err(|line| fail(io, line))?);
             }
             ("mac", value) => options.mac = value,
             ("macopt", Some(value)) => options.macopts.push(value),
@@ -317,6 +327,7 @@ fn parse<'a>(
                 options.verify = true;
             }
             ("keyform", Some(value)) => options.keyform = FileFormat::parse(value).ok(),
+            ("passin", value) => options.passin = value,
             ("signature", value) => options.signature = value,
             ("sigopt", Some(value)) => options.sigopts.push(value),
             _ => {}
@@ -390,7 +401,7 @@ fn mac_key(
 /// ignore case.
 fn macopt(opt: &[u8], io: &mut Io<'_>) -> Result<Zeroizing<Vec<u8>>, Vec<u8>> {
     if opt == b"keystdin" {
-        return read_key_line(io.stdin).map_err(|line| line.as_bytes().to_vec());
+        return read_key_line(&mut io.stdin).map_err(|line| line.as_bytes().to_vec());
     }
     if let Some(path) = opt.strip_prefix(b"keyfile:") {
         return key_file(path);

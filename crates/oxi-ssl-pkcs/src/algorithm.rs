@@ -144,10 +144,7 @@ const CLASSICAL: [KeyAlgorithm; 5] = [
     KeyAlgorithm::Ec,
 ];
 
-/// RSA and RSA-PSS. They are registry rows, so names and identifiers find
-/// them, but [`KeyAlgorithm::all`] leaves them out until every command of
-/// the CLI has a row for them: its key table checks that it lists every
-/// algorithm `all` gives.
+/// RSA and RSA-PSS.
 const RSA_FAMILY: [KeyAlgorithm; 2] = [KeyAlgorithm::Rsa, KeyAlgorithm::RsaPss];
 
 /// The object identifier of each ML-KEM set, in the order of
@@ -214,16 +211,16 @@ struct Row {
 }
 
 impl KeyAlgorithm {
-    /// Every key algorithm but RSA and RSA-PSS: the five with no parameter
-    /// set, then every set of ML-KEM, ML-DSA, and SLH-DSA in the order their
-    /// modules list them. [`KeyAlgorithm::from_name`] and
-    /// [`KeyAlgorithm::from_oid`] find RSA and RSA-PSS as well.
+    /// Every key algorithm: the five with no parameter set, every set of
+    /// ML-KEM, ML-DSA, and SLH-DSA in the order their modules list them,
+    /// then RSA and RSA-PSS.
     pub fn all() -> impl Iterator<Item = Self> + Clone {
         CLASSICAL
             .into_iter()
             .chain(ml_kem::ParameterSet::ALL.iter().copied().map(Self::MlKem))
             .chain(ml_dsa::ParameterSet::ALL.iter().copied().map(Self::MlDsa))
             .chain(slh_dsa::ParameterSet::ALL.iter().copied().map(Self::SlhDsa))
+            .chain(RSA_FAMILY)
     }
 
     /// The registry: the name, aliases, and object identifier of each
@@ -336,9 +333,9 @@ impl KeyAlgorithm {
         Self::registered().find(|algorithm| algorithm.oid() == *oid)
     }
 
-    /// Every registry row: [`KeyAlgorithm::all`], then RSA and RSA-PSS.
+    /// Every registry row.
     fn registered() -> impl Iterator<Item = Self> {
-        Self::all().chain(RSA_FAMILY)
+        Self::all()
     }
 }
 
@@ -372,7 +369,7 @@ mod tests {
                 names.len(),
                 oids.len()
             ),
-            (23, 25, 25, 25)
+            (25, 25, 25, 25)
         );
     }
 
