@@ -36,6 +36,7 @@ impl<C: Params<N>, const N: usize> Projective<C, N> {
         z: Fe::<C, N>::ZERO,
     };
 
+    #[cfg(test)]
     pub(crate) const GENERATOR: Self = Self {
         x: field_constant::<C, N>(C::GX),
         y: field_constant::<C, N>(C::GY),
@@ -160,26 +161,85 @@ impl<C: Params<N>, const N: usize> Projective<C, N> {
         doubled
     }
 
-    /// `k * self` with a fixed 4-bit window: four doublings and one addition
-    /// per nibble, from the most significant end, whatever the nibble's
-    /// value. Each table lookup reads all 16 entries. The digits, the
-    /// accumulator, and the selected entries are wiped before it returns;
-    /// the caller wipes the product.
+    /// Algorithm 5: mixed addition of an affine point, Algorithm 4 with
+    /// `Z2 = 1`. Complete for every `self`, the identity included; the affine
+    /// point cannot be the identity. Wipes its temporaries like [`Self::add`].
+    pub(crate) fn add_affine(&self, rhs: &Affine<C, N>) -> Self {
+        let b = Self::B;
+        let (x1, y1, z1) = (&self.x, &self.y, &self.z);
+        let (x2, y2) = (&rhs.x, &rhs.y);
+        let mut t0 = x1.mul(x2);
+        let mut t1 = y1.mul(y2);
+        let mut t3 = x2.add(y2);
+        let mut t4 = x1.add(y1);
+        t3 = t3.mul(&t4);
+        t4 = t0.add(&t1);
+        t3 = t3.sub(&t4);
+        t4 = y2.mul(z1);
+        t4 = t4.add(y1);
+        let mut y3 = x2.mul(z1);
+        y3 = y3.add(x1);
+        let mut z3 = b.mul(z1);
+        let mut x3 = y3.sub(&z3);
+        z3 = x3.double();
+        x3 = x3.add(&z3);
+        z3 = t1.sub(&x3);
+        x3 = t1.add(&x3);
+        y3 = b.mul(&y3);
+        t1 = z1.double();
+        let mut t2 = t1.add(z1);
+        y3 = y3.sub(&t2);
+        y3 = y3.sub(&t0);
+        t1 = y3.double();
+        y3 = t1.add(&y3);
+        t1 = t0.double();
+        t0 = t1.add(&t0);
+        t0 = t0.sub(&t2);
+        t1 = t4.mul(&y3);
+        t2 = t0.mul(&y3);
+        y3 = x3.mul(&z3);
+        y3 = y3.add(&t2);
+        x3 = t3.mul(&x3);
+        x3 = x3.sub(&t1);
+        z3 = t4.mul(&z3);
+        t1 = t3.mul(&t0);
+        z3 = z3.add(&t1);
+        let sum = Self {
+            x: x3,
+            y: y3,
+            z: z3,
+        };
+        for t in [
+            &mut t0, &mut t1, &mut t2, &mut t3, &mut t4, &mut x3, &mut y3, &mut z3,
+        ] {
+            t.zeroize();
+        }
+        sum
+    }
+
+    /// `k * self` with signed 5-bit windows: five doublings and one addition
+    /// per digit, whatever its value, over a table of `1..=16` times `self`.
+    /// Each lookup reads all 16 entries, and a negative digit negates the
+    /// entry by a select. The digits, the accumulator, and the selected
+    /// entry are wiped before it returns; the caller wipes the product. The
+    /// table holds multiples of `self`, which is public wherever this is used.
     pub(crate) fn mul(&self, k: &SecretScalar<C, N>) -> Self {
         let table = self.window_table();
-        let len = C::CURVE.order_len();
-        let mut digits = [0u8; 72];
-        k.write_be_bytes(&mut digits[..len]);
+        let mut digits = [0i8; MAX_DIGITS];
+        let digits = &mut digits[..digit_count::<C, N>()];
+        signed_digits(k, digits);
         let mut acc = Self::IDENTITY;
         let mut entry = Self::IDENTITY;
-        for byte in &digits[..len] {
-            for shift in [4, 0] {
-                for _ in 0..4 {
-                    acc = acc.double();
-                }
-                Self::select(&table, (byte >> shift) & 0x0f, &mut entry);
-                acc = acc.add(&entry);
+        for (i, &digit) in digits.iter().enumerate().rev() {
+            Self::select(&table, digit, &mut entry);
+            if i + 1 == digits.len() {
+                acc = entry;
+                continue;
             }
+            for _ in 0..WINDOW {
+                acc = acc.double();
+            }
+            acc = acc.add(&entry);
         }
         let product = acc;
         digits.zeroize();
@@ -188,47 +248,117 @@ impl<C: Params<N>, const N: usize> Projective<C, N> {
         product
     }
 
-    /// `a * self + b * other`, sharing one chain of doublings between the two
-    /// fixed-window multiplications (Straus). Same constant-time steps as
-    /// [`Self::mul`].
-    pub(crate) fn mul_add(&self, a: &Scalar<C, N>, other: &Self, b: &Scalar<C, N>) -> Self {
-        let (table_a, table_b) = (self.window_table(), other.window_table());
-        let len = C::CURVE.order_len();
-        let (mut bytes_a, mut bytes_b) = ([0u8; 72], [0u8; 72]);
-        a.write_be_bytes(&mut bytes_a[..len]);
-        b.write_be_bytes(&mut bytes_b[..len]);
+    /// `k G` with the fixed-base comb of Lim and Lee ("More flexible
+    /// exponentiation with precomputation", CRYPTO 1994) over signed 5-bit
+    /// digits: digit `4 r + t` of `k` has weight `2^(20 r) 2^(5 t)`, so for
+    /// each tooth `t` from the top, five doublings and then one mixed
+    /// addition per row `r` of the table [`Params::BASE`], whose row `r`
+    /// holds `1..=16` times `2^(20 r) G`. Every step runs whatever the digit:
+    /// a lookup that reads all 16 entries, a negation by select, and an
+    /// addition whose sum a zero digit discards by select. Wipes the digits,
+    /// the accumulator, and the entries; the caller wipes the product.
+    pub(crate) fn mul_base(k: &SecretScalar<C, N>) -> Self {
+        let rows = C::BASE;
+        let mut digits = [0i8; MAX_DIGITS];
+        let digits = &mut digits[..TEETH * rows.len()];
+        signed_digits(k, digits);
         let mut acc = Self::IDENTITY;
-        let (mut entry_a, mut entry_b) = (Self::IDENTITY, Self::IDENTITY);
-        for (byte_a, byte_b) in bytes_a[..len].iter().zip(&bytes_b[..len]) {
-            for shift in [4, 0] {
-                for _ in 0..4 {
+        let mut entry = Affine {
+            x: Fe::<C, N>::ZERO,
+            y: Fe::<C, N>::ZERO,
+        };
+        let mut sum = Self::IDENTITY;
+        for tooth in (0..TEETH).rev() {
+            if tooth + 1 < TEETH {
+                for _ in 0..WINDOW {
                     acc = acc.double();
                 }
-                Self::select(&table_a, (byte_a >> shift) & 0x0f, &mut entry_a);
-                Self::select(&table_b, (byte_b >> shift) & 0x0f, &mut entry_b);
-                acc = acc.add(&entry_a).add(&entry_b);
+            }
+            for (row, entries) in rows.iter().enumerate() {
+                let zero = Affine::select(entries, digits[TEETH * row + tooth], &mut entry);
+                sum = acc.add_affine(&entry);
+                acc.conditional_assign(&sum, !zero);
+            }
+        }
+        let product = acc;
+        digits.zeroize();
+        acc.zeroize();
+        entry.zeroize();
+        sum.zeroize();
+        product
+    }
+
+    /// `a G + b q` for public `a`, `b`, and `q`, in variable time: one chain
+    /// of doublings with an addition at each nonzero digit of the width-5
+    /// NAFs of `a` and `b`, which are odd and below 16 in size (the
+    /// interleaved method of Hankerson, Menezes, and Vanstone, "Guide to
+    /// Elliptic Curve Cryptography", 2004, section 3.3). The odd multiples of
+    /// `G` come from the first row of [`Params::BASE`]. Only ECDSA
+    /// verification calls this; nothing it sees is secret.
+    pub(crate) fn mul_base_add_public(a: &Scalar<C, N>, q: &Self, b: &Scalar<C, N>) -> Self {
+        let mut naf_a = [0i8; MAX_NAF];
+        let mut naf_b = [0i8; MAX_NAF];
+        let len = width5_naf(a.canonical(), &mut naf_a).max(width5_naf(b.canonical(), &mut naf_b));
+        let mut odd = [*q; 8];
+        let twice = q.double();
+        for i in 1..odd.len() {
+            odd[i] = odd[i - 1].add(&twice);
+        }
+        let base = &C::BASE[0];
+        let mut acc = Self::IDENTITY;
+        for (&digit_a, &digit_b) in naf_a[..len].iter().zip(&naf_b[..len]).rev() {
+            acc = acc.double();
+            if digit_a != 0 {
+                let [x, y] = base[usize::from(digit_a.unsigned_abs()) - 1];
+                let mut entry = Affine {
+                    x: Fe::<C, N>::from_montgomery(x),
+                    y: Fe::<C, N>::from_montgomery(y),
+                };
+                if digit_a < 0 {
+                    entry.y = entry.y.neg();
+                }
+                acc = acc.add_affine(&entry);
+            }
+            if digit_b != 0 {
+                let mut entry = odd[usize::from(digit_b.unsigned_abs()) / 2];
+                if digit_b < 0 {
+                    entry.y = entry.y.neg();
+                }
+                acc = acc.add(&entry);
             }
         }
         acc
     }
 
-    /// `[0, 1, ..., 15] * self`.
+    /// `[1, 2, ..., 16] * self`, each even multiple by a doubling.
     fn window_table(&self) -> [Self; 16] {
-        let mut table = [Self::IDENTITY; 16];
-        let mut multiple = Self::IDENTITY;
-        for entry in table.iter_mut().skip(1) {
-            multiple = multiple.add(self);
-            *entry = multiple;
+        let mut table = [*self; 16];
+        for i in 1..table.len() {
+            table[i] = if i % 2 == 1 {
+                table[i / 2].double()
+            } else {
+                table[i - 1].add(self)
+            };
         }
         table
     }
 
-    /// Sets `out` to `table[index]`, reading every entry.
-    fn select(table: &[Self; 16], index: u8, out: &mut Self) {
+    /// Sets `out` to `digit * self` from `table`, reading every entry: the
+    /// identity for a zero digit, and the entry negated for a negative one.
+    fn select(table: &[Self; 16], digit: i8, out: &mut Self) {
+        let (negative, magnitude) = sign_and_magnitude(digit);
         *out = Self::IDENTITY;
-        for (entry, position) in table.iter().zip(0u8..) {
-            out.conditional_assign(entry, position.ct_eq(&index));
+        for (entry, position) in table.iter().zip(1u8..) {
+            out.conditional_assign(entry, position.ct_eq(&magnitude));
         }
+        let negated = out.y.neg();
+        out.y.conditional_assign(&negated, negative);
+    }
+
+    /// Whether the affine x-coordinate is `x`: `X = x Z` with `Z` nonzero.
+    /// No inversion; for public points.
+    pub(crate) fn has_affine_x(&self, x: &Fe<C, N>) -> bool {
+        bool::from(!self.is_identity() & self.x.ct_eq(&x.mul(&self.z)))
     }
 
     /// The affine form, or None for the identity. Wipes `1 / Z`.
@@ -261,8 +391,115 @@ impl<C: Params<N>, const N: usize> ConditionallySelectable for Projective<C, N> 
     }
 }
 
+/// The window width of the signed digits, and the comb's number of teeth.
+const WINDOW: usize = 5;
+const TEETH: usize = 4;
+
+/// Room for the most signed digits any curve needs: P-521's comb reads 108.
+const MAX_DIGITS: usize = 108;
+
+/// Room for the longest width-5 NAF of a scalar: one digit per bit of
+/// P-521's order, and one more.
+const MAX_NAF: usize = 522;
+
+/// The number of signed 5-bit digits of an order-length scalar, with room
+/// for the last digit's carry.
+const fn digit_count<C: Params<N>, const N: usize>() -> usize {
+    (<C::Order as Modulus<N>>::BITS + 1).div_ceil(WINDOW)
+}
+
+/// Writes the signed radix-32 digits of `k`, least significant first: each
+/// `d_i` is in `[-16, 16]` and `k = sum d_i 32^i`. A window value above 16
+/// becomes `value - 32` and carries one into the next window. The value of
+/// `k` decides no branch or index; the carry is exact arithmetic. `digits`
+/// must cover the order's bits and one more.
+fn signed_digits<C: Params<N>, const N: usize>(k: &SecretScalar<C, N>, digits: &mut [i8]) {
+    let len = C::CURVE.order_len();
+    let mut bytes = [0u8; 72];
+    k.write_be_bytes(&mut bytes[..len]);
+    let mut carry = 0u8;
+    for (i, digit) in digits.iter_mut().enumerate() {
+        let bit = WINDOW * i;
+        let byte = |j: usize| if j < len { bytes[len - 1 - j] } else { 0 };
+        let pair = u16::from(byte(bit / 8)) | (u16::from(byte(bit / 8 + 1)) << 8);
+        let value = ((pair >> (bit % 8)) & 0x1f) as u8 + carry;
+        carry = (value + 15) >> 5;
+        *digit = value as i8 - (carry << 5) as i8;
+    }
+    bytes.zeroize();
+}
+
+/// Whether a signed digit is negative, as a `subtle` choice, and its
+/// magnitude, by select.
+fn sign_and_magnitude(digit: i8) -> (Choice, u8) {
+    let bits = digit as u8;
+    let negative = Choice::from(bits >> 7);
+    (
+        negative,
+        u8::conditional_select(&bits, &bits.wrapping_neg(), negative),
+    )
+}
+
+/// Writes the width-5 NAF of the public `k` (Guide to Elliptic Curve
+/// Cryptography, section 3.3): every nonzero digit is odd, below 16 in size,
+/// and followed by at least four zeros. Returns the number of digits.
+fn width5_naf<const N: usize>(mut k: [u64; N], digits: &mut [i8; MAX_NAF]) -> usize {
+    let mut len = 0;
+    while k.iter().any(|&limb| limb != 0) {
+        let mut digit = 0i8;
+        if k[0] & 1 == 1 {
+            digit = (k[0] & 0x1f) as i8;
+            if digit > 16 {
+                digit -= 32;
+            }
+            let add = digit < 0;
+            let mut carry = u64::from(digit.unsigned_abs());
+            for limb in &mut k {
+                let (value, over) = if add {
+                    limb.overflowing_add(carry)
+                } else {
+                    limb.overflowing_sub(carry)
+                };
+                *limb = value;
+                carry = u64::from(over);
+            }
+        }
+        digits[len] = digit;
+        len += 1;
+        let mut above = 0;
+        for limb in k.iter_mut().rev() {
+            let low = *limb & 1;
+            *limb = (*limb >> 1) | (above << 63);
+            above = low;
+        }
+    }
+    len
+}
+
 impl<C: Params<N>, const N: usize> Affine<C, N> {
     const SQRT_EXPONENT: [u64; N] = sqrt_exponent(&<C::Field as Modulus<N>>::M);
+
+    /// Sets `out` to `|digit|` times a row's point, reading all 16 entries,
+    /// negated for a negative digit; returns whether the digit is zero, for
+    /// which `out` is left as the row's first entry.
+    fn select(row: &[[[u64; N]; 2]; 16], digit: i8, out: &mut Self) -> Choice {
+        let (negative, magnitude) = sign_and_magnitude(digit);
+        let [x, y] = row[0];
+        *out = Self {
+            x: Fe::<C, N>::from_montgomery(x),
+            y: Fe::<C, N>::from_montgomery(y),
+        };
+        for ([x, y], position) in row.iter().zip(1u8..).skip(1) {
+            let hit = position.ct_eq(&magnitude);
+            out.x
+                .conditional_assign(&Fe::<C, N>::from_montgomery(*x), hit);
+            out.y
+                .conditional_assign(&Fe::<C, N>::from_montgomery(*y), hit);
+        }
+        let negated = out.y.neg();
+        out.y.conditional_assign(&negated, negative);
+        magnitude.ct_eq(&0)
+    }
 
     pub(crate) fn to_projective(self) -> Projective<C, N> {
         Projective {
@@ -342,9 +579,18 @@ impl<C: Params<N>, const N: usize> Zeroize for Affine<C, N> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::curves::{P256, P384, P521, Params, Scalar};
+    use alloc::string::String;
+    use alloc::vec::Vec;
+
+    use subtle::ConstantTimeEq;
+
+    use super::super::curves::{Fe, P256, P384, P521, Params, Scalar};
+    use super::super::residue::Modulus;
     use super::super::secret::SecretScalar;
-    use super::{Affine, Projective};
+    use super::{
+        Affine, MAX_DIGITS, MAX_NAF, Projective, TEETH, WINDOW, digit_count, signed_digits,
+        width5_naf,
+    };
 
     fn negate<C: Params<N>, const N: usize>(p: &Projective<C, N>) -> Projective<C, N> {
         Projective {
@@ -468,7 +714,7 @@ mod tests {
     }
 
     #[test]
-    fn mul_add_matches_two_multiplications() {
+    fn mul_base_add_public_matches_two_multiplications() {
         let g = Projective::<P521, 9>::GENERATOR;
         let q = g.mul(&secret(&scalar::<P521, 9>(0xdead_beef)));
         let (a, b) = (
@@ -476,7 +722,10 @@ mod tests {
             scalar::<P521, 9>(0x0102_0304_0506),
         );
         let expected = g.mul(&secret(&a)).add(&q.mul(&secret(&b)));
-        assert!(same_point(&g.mul_add(&a, &q, &b), &expected));
+        assert!(same_point(
+            &Projective::mul_base_add_public(&a, &q, &b),
+            &expected
+        ));
     }
 
     #[test]
@@ -510,5 +759,284 @@ mod tests {
     #[test]
     fn identity_encoding_is_rejected() {
         assert!(Affine::<P256, 4>::from_sec1(&[0x00]).is_none());
+    }
+
+    /// The fixed 4-bit window multiplication these paths replaced: four
+    /// doublings and one addition per nibble, from the top, over a table of
+    /// `0..=15` times the point. The reference for every new path.
+    fn reference_mul<C: Params<N>, const N: usize>(
+        p: &Projective<C, N>,
+        k: &Scalar<C, N>,
+    ) -> Projective<C, N> {
+        let mut table = [Projective::IDENTITY; 16];
+        for i in 1..16 {
+            table[i] = table[i - 1].add(p);
+        }
+        let len = C::CURVE.order_len();
+        let mut bytes = [0u8; 66];
+        k.write_be_bytes(&mut bytes[..len]);
+        let mut acc = Projective::IDENTITY;
+        for byte in &bytes[..len] {
+            for shift in [4, 0] {
+                for _ in 0..4 {
+                    acc = acc.double();
+                }
+                acc = acc.add(&table[usize::from((byte >> shift) & 0x0f)]);
+            }
+        }
+        acc
+    }
+
+    fn from_hex<C: Params<N>, const N: usize>(hex: &str) -> Scalar<C, N> {
+        let bytes: Vec<u8> = (0..hex.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+            .collect();
+        Scalar::<C, N>::from_be_bytes(&bytes).unwrap()
+    }
+
+    fn power_of_two<C: Params<N>, const N: usize>(exponent: usize) -> Scalar<C, N> {
+        let mut bytes = [0u8; 66];
+        let len = C::CURVE.order_len();
+        bytes[len - 1 - exponent / 8] = 1 << (exponent % 8);
+        Scalar::<C, N>::from_be_bytes(&bytes[..len]).unwrap()
+    }
+
+    /// Scalars at the edges: 0, 1, 2, the window boundaries, `n - 1` down
+    /// to `n - 33`, powers of two at window and row boundaries, long runs of
+    /// ones and zeros, alternating patterns, and pseudo-random values.
+    fn edge_scalars<C: Params<N>, const N: usize>() -> Vec<Scalar<C, N>> {
+        let bits = <C::Order as Modulus<N>>::BITS;
+        let mut out = Vec::new();
+        for small in [0, 1, 2, 3, 15, 16, 17, 31, 32, 33, 0x1_0000, 0xffff_ffff] {
+            out.push(scalar::<C, N>(small));
+        }
+        for small in [1, 2, 3, 15, 16, 17, 18, 31, 32, 33] {
+            out.push(order_minus::<C, N>(small));
+        }
+        for exponent in [4, 5, 19, 20, 21, 64, 100, 128, bits - 6, bits - 2, bits - 1] {
+            out.push(power_of_two::<C, N>(exponent));
+        }
+        let ones = power_of_two::<C, N>(bits - 1).sub(&Scalar::<C, N>::ONE);
+        out.push(ones);
+        out.push(ones.add(&ones));
+        out.push(power_of_two::<C, N>(bits - 1).add(&Scalar::<C, N>::ONE));
+        for pattern in ["0f", "f0", "55", "aa", "f8", "07"] {
+            let mut hex = String::from("00");
+            hex.push_str(&pattern.repeat(C::CURVE.order_len() - 1));
+            out.push(from_hex::<C, N>(&hex));
+        }
+        let mut state = 0x0123_4567_89ab_cdefu64;
+        for _ in 0..24 {
+            let mut bytes = [0u8; 66];
+            for byte in bytes.iter_mut() {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                *byte = state as u8;
+            }
+            out.push(Scalar::<C, N>::from_be_bytes_reduced(
+                &bytes[66 - C::CURVE.order_len()..],
+            ));
+        }
+        out
+    }
+
+    fn secret_or_zero<C: Params<N>, const N: usize>(value: &Scalar<C, N>) -> SecretScalar<C, N> {
+        if bool::from(value.is_zero()) {
+            secret(&Scalar::<C, N>::ONE).mul(value)
+        } else {
+            secret(value)
+        }
+    }
+
+    fn base_tables_match<C: Params<N>, const N: usize>() {
+        let mut base = Projective::<C, N>::GENERATOR;
+        for row in C::BASE {
+            let mut multiple = Projective::IDENTITY;
+            for [x, y] in row {
+                multiple = multiple.add(&base);
+                let expected = multiple.affine().unwrap();
+                let entry = Affine::<C, N> {
+                    x: Fe::<C, N>::from_montgomery(*x),
+                    y: Fe::<C, N>::from_montgomery(*y),
+                };
+                assert!(bool::from(entry.ct_eq(&expected)));
+            }
+            for _ in 0..WINDOW * TEETH {
+                base = base.double();
+            }
+        }
+        let rows = (<C::Order as Modulus<N>>::BITS + 1).div_ceil(WINDOW * TEETH);
+        assert_eq!(C::BASE.len(), rows);
+    }
+
+    #[test]
+    fn base_tables_match_the_generator_multiples() {
+        base_tables_match::<P256, 4>();
+        base_tables_match::<P384, 6>();
+        base_tables_match::<P521, 9>();
+    }
+
+    fn mixed_addition_matches<C: Params<N>, const N: usize>() {
+        let g = Projective::<C, N>::GENERATOR;
+        for k in [1, 2, 5, 0x1234_5678] {
+            let p = g.mul(&secret(&scalar::<C, N>(k)));
+            let q = p.affine().unwrap();
+            for acc in [
+                Projective::IDENTITY,
+                p,
+                negate(&p),
+                p.double(),
+                g,
+                negate(&g).double(),
+            ] {
+                assert!(same_point(&acc.add_affine(&q), &acc.add(&p)));
+            }
+        }
+    }
+
+    #[test]
+    fn mixed_addition_matches_projective_addition_in_every_case() {
+        mixed_addition_matches::<P256, 4>();
+        mixed_addition_matches::<P384, 6>();
+        mixed_addition_matches::<P521, 9>();
+    }
+
+    fn comb_matches<C: Params<N>, const N: usize>() {
+        let g = Projective::<C, N>::GENERATOR;
+        for k in edge_scalars::<C, N>() {
+            let product = Projective::<C, N>::mul_base(&secret_or_zero(&k));
+            assert!(same_point(&product, &reference_mul(&g, &k)));
+        }
+    }
+
+    #[test]
+    fn comb_matches_the_reference_multiplication() {
+        comb_matches::<P256, 4>();
+        comb_matches::<P384, 6>();
+        comb_matches::<P521, 9>();
+    }
+
+    fn signed_window_matches<C: Params<N>, const N: usize>() {
+        let p = reference_mul(&Projective::<C, N>::GENERATOR, &scalar::<C, N>(0xc0ffee));
+        for k in edge_scalars::<C, N>() {
+            assert!(same_point(
+                &p.mul(&secret_or_zero(&k)),
+                &reference_mul(&p, &k)
+            ));
+        }
+    }
+
+    #[test]
+    fn signed_window_matches_the_reference_multiplication() {
+        signed_window_matches::<P256, 4>();
+        signed_window_matches::<P384, 6>();
+        signed_window_matches::<P521, 9>();
+    }
+
+    fn interleaved_naf_matches<C: Params<N>, const N: usize>() {
+        let g = Projective::<C, N>::GENERATOR;
+        let q = reference_mul(&g, &scalar::<C, N>(0xbad_cafe));
+        let scalars = edge_scalars::<C, N>();
+        for (a, b) in scalars.iter().zip(scalars.iter().rev()) {
+            let expected = reference_mul(&g, a).add(&reference_mul(&q, b));
+            assert!(same_point(
+                &Projective::mul_base_add_public(a, &q, b),
+                &expected
+            ));
+        }
+    }
+
+    #[test]
+    fn interleaved_naf_matches_the_reference_multiplications() {
+        interleaved_naf_matches::<P256, 4>();
+        interleaved_naf_matches::<P384, 6>();
+        interleaved_naf_matches::<P521, 9>();
+    }
+
+    /// `sum d_i base^i` modulo the order.
+    fn recompose<C: Params<N>, const N: usize>(digits: &[i8], base: u64) -> Scalar<C, N> {
+        digits
+            .iter()
+            .rev()
+            .fold(Scalar::<C, N>::ZERO, |acc, &digit| {
+                let magnitude = scalar::<C, N>(u64::from(digit.unsigned_abs()));
+                let digit = if digit < 0 {
+                    magnitude.neg()
+                } else {
+                    magnitude
+                };
+                acc.mul(&scalar::<C, N>(base)).add(&digit)
+            })
+    }
+
+    fn signed_digits_recompose<C: Params<N>, const N: usize>() {
+        for k in edge_scalars::<C, N>() {
+            let mut digits = [0i8; MAX_DIGITS];
+            let digits = &mut digits[..digit_count::<C, N>()];
+            signed_digits(&secret_or_zero::<C, N>(&k), digits);
+            assert!(digits.iter().all(|d| (-16..=16).contains(d)));
+            assert!(bool::from(recompose::<C, N>(digits, 32).ct_eq(&k)));
+        }
+    }
+
+    #[test]
+    fn signed_digits_recompose_the_scalar() {
+        signed_digits_recompose::<P256, 4>();
+        signed_digits_recompose::<P384, 6>();
+        signed_digits_recompose::<P521, 9>();
+    }
+
+    #[test]
+    fn signed_digits_carry_past_sixteen() {
+        let mut digits = [0i8; 4];
+        signed_digits(&secret::<P256, 4>(&scalar::<P256, 4>(0x3f1)), &mut digits);
+        assert_eq!(digits, [-15, 0, 1, 0]);
+        signed_digits(&secret::<P256, 4>(&scalar::<P256, 4>(0x210)), &mut digits);
+        assert_eq!(digits, [16, 16, 0, 0]);
+        signed_digits(&secret::<P256, 4>(&scalar::<P256, 4>(0x211)), &mut digits);
+        assert_eq!(digits, [-15, -15, 1, 0]);
+    }
+
+    fn naf_recomposes<C: Params<N>, const N: usize>() {
+        for k in edge_scalars::<C, N>() {
+            let mut digits = [0i8; MAX_NAF];
+            let len = width5_naf(k.canonical(), &mut digits);
+            assert!(len <= <C::Order as Modulus<N>>::BITS + 1);
+            for (i, &digit) in digits[..len].iter().enumerate() {
+                if digit != 0 {
+                    assert!(digit % 2 != 0 && digit.unsigned_abs() < 16);
+                    let next = &digits[i + 1..len.min(i + 5)];
+                    assert!(next.iter().all(|&d| d == 0));
+                }
+            }
+            assert!(bool::from(recompose::<C, N>(&digits[..len], 2).ct_eq(&k)));
+        }
+    }
+
+    #[test]
+    fn width5_naf_recomposes_with_sparse_odd_digits() {
+        naf_recomposes::<P256, 4>();
+        naf_recomposes::<P384, 6>();
+        naf_recomposes::<P521, 9>();
+    }
+
+    /// On P-521, `n = 9 mod 32`, so the last digit of `n - 18` is `-9` and
+    /// the digits above it come to `n - 9`: the last addition of the signed
+    /// window adds `-9 P` to `-9 P`, the doubling case of the formulas.
+    /// (P-256 and P-384 have `n mod 32` above 16, so no scalar of theirs
+    /// reaches it.)
+    #[test]
+    fn signed_window_reaches_the_doubling_case_on_p521() {
+        let k = order_minus::<P521, 9>(18);
+        let mut digits = [0i8; MAX_DIGITS];
+        let digits = &mut digits[..digit_count::<P521, 9>()];
+        signed_digits(&secret::<P521, 9>(&k), digits);
+        assert_eq!(digits[0], -9);
+        let above = recompose::<P521, 9>(&digits[1..], 32).mul(&scalar::<P521, 9>(32));
+        assert!(bool::from(above.ct_eq(&order_minus::<P521, 9>(9))));
+        let p = Projective::<P521, 9>::GENERATOR.double();
+        assert!(same_point(&p.mul(&secret(&k)), &reference_mul(&p, &k)));
     }
 }

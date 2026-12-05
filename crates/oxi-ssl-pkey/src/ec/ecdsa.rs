@@ -15,9 +15,8 @@ use core::fmt;
 
 use oxi_ssl_hash::Algorithm;
 use oxi_ssl_rand::Rng;
-use subtle::ConstantTimeEq;
 
-use super::curves::{P256, P384, P521, Params, Scalar};
+use super::curves::{Fe, P256, P384, P521, Params, Scalar};
 use super::der::{decode_signature, encode_signature};
 use super::keys::{
     ATTEMPTS, MAX_LEN, Point, PrivateKey, PublicKey, Secret, public_point, random_scalar,
@@ -300,9 +299,31 @@ fn verify<C: Params<N>, const N: usize>(
     let w = s.invert();
     let u1 = digest_scalar::<C, N>(digest).mul(&w);
     let u2 = r.mul(&w);
-    let sum = Projective::<C, N>::GENERATOR.mul_add(&u1, &q.to_projective(), &u2);
-    sum.affine()
-        .is_some_and(|point| bool::from(x_mod_n(&point).ct_eq(&r)))
+    let sum = Projective::<C, N>::mul_base_add_public(&u1, &q.to_projective(), &u2);
+    x_candidates::<C, N>(&r)
+        .iter()
+        .flatten()
+        .any(|x| sum.has_affine_x(x))
+}
+
+/// The field elements `x` with `x mod n = r`: `r` itself, and `r + n` when
+/// that is below `p`. Comparing each with the sum's projective x-coordinate
+/// checks FIPS 186-5's `x mod n = r` without inverting `Z`.
+fn x_candidates<C: Params<N>, const N: usize>(r: &Scalar<C, N>) -> [Option<Fe<C, N>>; 2] {
+    let r = r.canonical();
+    let n = <C::Order as Modulus<N>>::M;
+    let mut sum = [0u64; N];
+    let mut carry = false;
+    for ((sum, &r), &n) in sum.iter_mut().zip(&r).zip(&n) {
+        let (value, first) = r.overflowing_add(n);
+        let (value, second) = value.overflowing_add(u64::from(carry));
+        *sum = value;
+        carry = first | second;
+    }
+    let plus_n = (!carry)
+        .then(|| Option::from(Fe::<C, N>::from_limbs(&sum)))
+        .flatten();
+    [Option::from(Fe::<C, N>::from_limbs(&r)), plus_n]
 }
 
 #[cfg(test)]

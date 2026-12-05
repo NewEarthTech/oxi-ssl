@@ -32,6 +32,7 @@
 //! # Ok::<(), oxi_ssl_pkey::ec::Error>(())
 //! ```
 
+mod base_table;
 mod curves;
 mod der;
 mod ecdsa;
