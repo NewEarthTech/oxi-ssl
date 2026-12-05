@@ -17,7 +17,16 @@
     "cmd-sha256-unknown-option": [
       "stderr"
     ],
+    "dgst-abbreviated-option": [
+      "stderr"
+    ],
     "dgst-double-dash-ends-options": [
+      "stderr"
+    ],
+    "dgst-empty-file-name": [
+      "stderr"
+    ],
+    "dgst-file-named-dash": [
       "stderr"
     ],
     "dgst-flag-with-value": [
@@ -48,6 +57,15 @@
       "stderr"
     ],
     "dgst-hmac-xoflen-on-sha256": [
+      "stderr"
+    ],
+    "dgst-keyfile-dash": [
+      "stderr"
+    ],
+    "dgst-keyform-bogus": [
+      "stderr"
+    ],
+    "dgst-keyform-n-word": [
       "stderr"
     ],
     "dgst-mac-and-hmac": [
@@ -110,6 +128,9 @@
     "dgst-out-needs-value": [
       "stderr"
     ],
+    "dgst-rand-dash": [
+      "stderr"
+    ],
     "dgst-rand-missing": [
       "stderr"
     ],
@@ -158,6 +179,12 @@
     "dgst-sign-kem-key": [
       "stderr"
     ],
+    "dgst-sign-key-dash": [
+      "stderr"
+    ],
+    "dgst-sign-key-directory": [
+      "stderr"
+    ],
     "dgst-sign-missing-key": [
       "stderr"
     ],
@@ -179,6 +206,9 @@
     "dgst-sign-xoflen": [
       "stderr"
     ],
+    "dgst-signature-dash": [
+      "stderr"
+    ],
     "dgst-two-digests": [
       "stderr"
     ],
@@ -195,6 +225,9 @@
       "stderr"
     ],
     "dgst-unknown-with-missing-file": [
+      "stderr"
+    ],
+    "dgst-verify-empty-signature": [
       "stderr"
     ],
     "dgst-verify-failure": [
@@ -374,6 +407,12 @@
     "pkey-der-as-pem": [
       "stderr"
     ],
+    "pkey-in-directory": [
+      "stderr"
+    ],
+    "pkey-inform-msblob": [
+      "stderr"
+    ],
     "pkey-ml-dsa-prefer-priv": [
       "stderr"
     ],
@@ -407,6 +446,24 @@
     "pkeyutl-derive-signing-key": [
       "stderr"
     ],
+    "pkeyutl-ecdsa-digest-unknown": [
+      "stderr"
+    ],
+    "pkeyutl-ecdsa-digest-xof": [
+      "stderr"
+    ],
+    "pkeyutl-ecdsa-p-384-verify-default": [
+      "stderr"
+    ],
+    "pkeyutl-ecdsa-verify-digest-of-digest": [
+      "stderr"
+    ],
+    "pkeyutl-ecdsa-verify-digest-unknown": [
+      "stderr"
+    ],
+    "pkeyutl-ecdsa-verify-other-digest": [
+      "stderr"
+    ],
     "pkeyutl-ed25519-bad-instance": [
       "stderr"
     ],
@@ -428,6 +485,9 @@
     "pkeyutl-ed448-bad-instance": [
       "stderr"
     ],
+    "pkeyutl-ed448-derive": [
+      "stderr"
+    ],
     "pkeyutl-ed448-verify-wrong-message": [
       "stderr"
     ],
@@ -440,6 +500,12 @@
     "pkeyutl-encap-unknown-pkeyopt": [
       "stderr"
     ],
+    "pkeyutl-inkey-dash": [
+      "stderr"
+    ],
+    "pkeyutl-inkey-directory": [
+      "stderr"
+    ],
     "pkeyutl-ml-dsa-44-verify-without-context": [
       "stderr"
     ],
@@ -447,6 +513,9 @@
       "stderr"
     ],
     "pkeyutl-ml-dsa-87-verify-without-context": [
+      "stderr"
+    ],
+    "pkeyutl-ml-dsa-derive": [
       "stderr"
     ],
     "pkeyutl-ml-dsa-mu-wrong-length": [
@@ -459,6 +528,9 @@
       "stderr"
     ],
     "pkeyutl-p-384-verify-other-curve": [
+      "stderr"
+    ],
+    "pkeyutl-sigfile-dash": [
       "stderr"
     ],
     "pkeyutl-sign-kem-key": [
@@ -554,6 +626,9 @@
     "rand-base64-then-hex": [
       "stdout"
     ],
+    "rand-count-octal": [
+      "stdout"
+    ],
     "rand-hex-1": [
       "stdout"
     ],
@@ -576,6 +651,9 @@
       "file r.txt"
     ],
     "rand-hex-then-base64": [
+      "stdout"
+    ],
+    "rand-out-dash": [
       "stdout"
     ],
     "rand-out-missing-dir": [
@@ -1463,6 +1541,97 @@
     "list-signature-no-match",
     "list-kem-and-signature",
     "list-three-key-sections",
-    "list-public-key-no-match"
+    "list-public-key-no-match",
+    "dgst-out-dash",
+    "dgst-sign-out-dash",
+    "dgst-verify-out-dash",
+    "rand-out-dash",
+    "genpkey-out-dash",
+    "genpkey-outpubkey-dash",
+    "genpkey-out-and-outpubkey-dash",
+    "pkey-out-dash",
+    "pkey-pubout-out-dash",
+    "pkeyutl-sign-out-dash",
+    "pkeyutl-verify-out-dash",
+    "pkeyutl-derive-out-dash",
+    "pkeyutl-encap-out-dash",
+    "pkeyutl-encap-secret-dash",
+    "pkeyutl-decap-secret-dash",
+    "pkeyutl-decap-out-dash",
+    "pkeyutl-sign-in-dash",
+    "pkeyutl-ecdsa-verify-in-dash",
+    "pkeyutl-ecdsa-verify-stdin",
+    "pkey-in-dash",
+    "pkeyutl-inkey-dash",
+    "pkeyutl-peerkey-dash",
+    "pkeyutl-sigfile-dash",
+    "dgst-sign-key-dash",
+    "dgst-signature-dash",
+    "dgst-keyfile-dash",
+    "dgst-rand-dash",
+    "dgst-file-named-dash",
+    "pkeyutl-ecdsa-verify-digest-of-digest",
+    "pkeyutl-ecdsa-verify-rawin",
+    "pkeyutl-ecdsa-verify-digest",
+    "pkeyutl-ecdsa-verify-digest-oid",
+    "pkeyutl-ecdsa-verify-other-digest",
+    "pkeyutl-ecdsa-verify-private-key",
+    "pkeyutl-ecdsa-p-384-verify-sha384",
+    "pkeyutl-ecdsa-p-384-verify-default",
+    "pkeyutl-ecdsa-digest-xof",
+    "pkeyutl-ecdsa-digest-unknown",
+    "pkeyutl-ecdsa-verify-digest-unknown",
+    "rand-abbreviated-option",
+    "dgst-abbreviated-option",
+    "list-select-last-wins",
+    "list-public-key-select-last-wins",
+    "dgst-xof-colons-across-chunks",
+    "genpkey-outform-last-wins",
+    "pkey-outform-last-wins",
+    "pkeyutl-ed448-derive",
+    "pkeyutl-ml-dsa-derive",
+    "list-signature-select-kem",
+    "dgst-verify-empty-signature",
+    "rand-count-octal",
+    "rand-count-bad-octal",
+    "rand-count-bad-octal-with-suffix",
+    "dgst-empty-file-name",
+    "pkey-in-directory",
+    "pkeyutl-inkey-directory",
+    "dgst-sign-key-directory",
+    "pkey-in-empty-name",
+    "pkey-inform-mixed-case",
+    "pkey-inform-pkcs12-upper",
+    "pkey-inform-pkcs12-mixed-case",
+    "pkey-inform-b-word",
+    "pkey-inform-unknown-letter",
+    "pkey-inform-n-word",
+    "pkey-outform-n-word",
+    "pkey-inform-d-word",
+    "pkey-inform-p",
+    "pkey-inform-p-reads-pem-only",
+    "pkey-inform-smime",
+    "pkey-inform-smime-der",
+    "pkey-inform-msblob",
+    "pkey-inform-pvk-mixed-case",
+    "pkey-outform-p12",
+    "pkey-outform-mixed-case",
+    "dgst-keyform-bogus",
+    "dgst-keyform-n-word",
+    "genpkey-outform-smime",
+    "pkeyutl-peerform-n",
+    "pkeyutl-keyform-text",
+    "version-extra",
+    "pkey-ber-c18",
+    "pkey-ber-c18-as-der",
+    "pkey-ber-c19",
+    "pkey-ber-c19-pem",
+    "pkey-ber-c17",
+    "pkey-ber-c14",
+    "pkey-ber-c24",
+    "pkey-ber-c25",
+    "pkeyutl-ber-sign",
+    "pkeyutl-ber-verify-pubin",
+    "dgst-ber-sign"
   ]
 }

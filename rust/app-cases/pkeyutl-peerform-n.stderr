@@ -1,0 +1,4 @@
+pkeyutl: Bad format "N"; must be one of:  pem der b64 pkcs12 smime msblob nss text http pvk
+pkeyutl: Invalid format "N" for option -peerform
+pkeyutl: Use -help for summary.
+[..]

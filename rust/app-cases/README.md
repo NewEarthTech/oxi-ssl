@@ -28,7 +28,8 @@ The `genpkey`, `pkey`, `pkeyutl`, `dgst -sign`, and `list` key cases read `keys/
 - `<set>.pem`, `.der`, `.pub`, and `.pub.der` for every ML-KEM, ML-DSA, and SLH-DSA parameter set, generated from the seed `00 01 02 ...` of the set's length.
 - `ML-KEM-<n>.ct` and `.ss`: a ciphertext and its shared secret, encapsulated with the randomness `40 41 42 ...`.
 - `<set>.sig` and `<set>.ctx.sig` for every ML-DSA and SLH-DSA set: the deterministic signature of `msg.txt`, without and with the context string `oxi-ssl`.
-- X25519, X448, ED25519, and ED448 keys built from fixed private bytes, the X keys with a `-peer`, and fixed EC keys on P-256 (with a peer), P-384, and P-521, each in the same four files; `ED25519.sig` and `ED448.sig`, their signatures of `msg.txt`; `P-256.sig`, an ECDSA signature of `P-256.digest`.
+- X25519, X448, ED25519, and ED448 keys built from fixed private bytes, the X keys with a `-peer`, and fixed EC keys on P-256 (with a peer), P-384, and P-521, each in the same four files; `ED25519.sig` and `ED448.sig`, their signatures of `msg.txt`; `P-256.sig`, an ECDSA signature of `P-256.digest`; `P-256.msg.sig` and `P-384.msg.sig`, deterministic ECDSA signatures (RFC 6979) of `msg.txt` under SHA-256 and SHA-384.
+- `ber-c14.der` to `ber-c25.der` and `ber-c19.pem`: an Ed25519 key in BER that is not DER, one way each (`docs/research/key-formats.md`, "BER key files"), and `ber.sig`, its signature of `msg.txt`.
 - `msg.txt`, `mu.bin` (a 64-byte μ), and two files that hold no key, `truncated.pem` and `garbage.pem`.
 
 ## Normalizers

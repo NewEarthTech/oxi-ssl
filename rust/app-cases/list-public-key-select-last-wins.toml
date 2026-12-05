@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["list", "-public-key-algorithms", "-select", "ED25519", "-select", "X448"]
+status.code = 0
+fs.sandbox = true

@@ -1,0 +1,4 @@
+genpkey: Bad format "smime"; must be one of:  pem der
+genpkey: Invalid format "smime" for option -outform
+genpkey: Use -help for summary.
+[..]

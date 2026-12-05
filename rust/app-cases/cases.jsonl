@@ -863,3 +863,94 @@
 {"name": "list-kem-and-signature", "args": ["list", "-kem-algorithms", "-signature-algorithms", "-select", "ML-DSA-44"]}
 {"name": "list-three-key-sections", "args": ["list", "-public-key-algorithms", "-kem-algorithms", "-signature-algorithms", "-select", "ML-KEM-512"]}
 {"name": "list-public-key-no-match", "args": ["list", "-public-key-algorithms", "-select", "RSA-PSS-9"]}
+{"name": "dgst-out-dash", "args": ["dgst", "-sha256", "-out", "-", "keys/msg.txt"]}
+{"name": "dgst-sign-out-dash", "args": ["dgst", "-sign", "keys/ED25519.pem", "-out", "-", "keys/msg.txt"]}
+{"name": "dgst-verify-out-dash", "args": ["dgst", "-verify", "keys/ED25519.pub", "-signature", "keys/ED25519.sig", "-out", "-", "keys/msg.txt"]}
+{"name": "rand-out-dash", "args": ["rand", "-hex", "-out", "-", "4"]}
+{"name": "genpkey-out-dash", "args": ["genpkey", "-algorithm", "ML-DSA-44", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "-out", "-"]}
+{"name": "genpkey-outpubkey-dash", "args": ["genpkey", "-algorithm", "ML-DSA-44", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "-outpubkey", "-", "-out", "key.pem"]}
+{"name": "genpkey-out-and-outpubkey-dash", "args": ["genpkey", "-algorithm", "ML-DSA-44", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "-out", "-", "-outpubkey", "-"]}
+{"name": "pkey-out-dash", "args": ["pkey", "-in", "keys/ED25519.pem", "-out", "-"]}
+{"name": "pkey-pubout-out-dash", "args": ["pkey", "-in", "keys/ED25519.pem", "-pubout", "-out", "-"]}
+{"name": "pkeyutl-sign-out-dash", "args": ["pkeyutl", "-sign", "-inkey", "keys/ED25519.pem", "-in", "keys/msg.txt", "-out", "-"]}
+{"name": "pkeyutl-verify-out-dash", "args": ["pkeyutl", "-verify", "-pubin", "-inkey", "keys/ED25519.pub", "-in", "keys/msg.txt", "-sigfile", "keys/ED25519.sig", "-out", "-"]}
+{"name": "pkeyutl-derive-out-dash", "args": ["pkeyutl", "-derive", "-inkey", "keys/X25519.pem", "-peerkey", "keys/X25519-peer.pub", "-out", "-"]}
+{"name": "pkeyutl-encap-out-dash", "args": ["pkeyutl", "-encap", "-pubin", "-inkey", "keys/ML-KEM-512.pub", "-pkeyopt", "hexikme:404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f", "-out", "-", "-secret", "ss.bin"]}
+{"name": "pkeyutl-encap-secret-dash", "args": ["pkeyutl", "-encap", "-pubin", "-inkey", "keys/ML-KEM-512.pub", "-pkeyopt", "hexikme:404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f", "-out", "ct.bin", "-secret", "-"]}
+{"name": "pkeyutl-decap-secret-dash", "args": ["pkeyutl", "-decap", "-inkey", "keys/ML-KEM-512.pem", "-in", "keys/ML-KEM-512.ct", "-secret", "-"]}
+{"name": "pkeyutl-decap-out-dash", "args": ["pkeyutl", "-decap", "-inkey", "keys/ML-KEM-512.pem", "-in", "keys/ML-KEM-512.ct", "-out", "-"]}
+{"name": "pkeyutl-sign-in-dash", "args": ["pkeyutl", "-sign", "-inkey", "keys/ED25519.pem", "-in", "-"], "stdin": "The quick brown fox jumps over the lazy dog"}
+{"name": "pkeyutl-ecdsa-verify-in-dash", "args": ["pkeyutl", "-verify", "-pubin", "-inkey", "keys/P-256.pub", "-rawin", "-in", "-", "-sigfile", "keys/P-256.msg.sig"], "stdin": "The quick brown fox jumps over the lazy dog"}
+{"name": "pkeyutl-ecdsa-verify-stdin", "args": ["pkeyutl", "-verify", "-pubin", "-inkey", "keys/P-256.pub", "-digest", "sha256", "-sigfile", "keys/P-256.msg.sig"], "stdin": "The quick brown fox jumps over the lazy dog"}
+{"name": "pkey-in-dash", "args": ["pkey", "-in", "-", "-pubout"], "stdin": "The quick brown fox jumps over the lazy dog"}
+{"name": "pkeyutl-inkey-dash", "args": ["pkeyutl", "-sign", "-inkey", "-", "-in", "keys/msg.txt"], "stdin": "The quick brown fox jumps over the lazy dog"}
+{"name": "pkeyutl-peerkey-dash", "args": ["pkeyutl", "-derive", "-inkey", "keys/X25519.pem", "-peerkey", "-"], "stdin": "The quick brown fox jumps over the lazy dog"}
+{"name": "pkeyutl-sigfile-dash", "args": ["pkeyutl", "-verify", "-pubin", "-inkey", "keys/ED25519.pub", "-in", "keys/msg.txt", "-sigfile", "-"], "stdin": "The quick brown fox jumps over the lazy dog"}
+{"name": "dgst-sign-key-dash", "args": ["dgst", "-sign", "-", "keys/msg.txt"], "stdin": "The quick brown fox jumps over the lazy dog"}
+{"name": "dgst-signature-dash", "args": ["dgst", "-verify", "keys/ED25519.pub", "-signature", "-", "keys/msg.txt"], "stdin": "The quick brown fox jumps over the lazy dog"}
+{"name": "dgst-keyfile-dash", "args": ["dgst", "-sha256", "-mac", "HMAC", "-macopt", "keyfile:-", "keys/msg.txt"], "stdin": "The quick brown fox jumps over the lazy dog"}
+{"name": "dgst-rand-dash", "args": ["dgst", "-sha256", "-rand", "-", "keys/msg.txt"], "stdin": "The quick brown fox jumps over the lazy dog"}
+{"name": "dgst-file-named-dash", "args": ["dgst", "-sha256", "--", "-"], "stdin": "The quick brown fox jumps over the lazy dog"}
+{"name": "pkeyutl-ecdsa-verify-digest-of-digest", "args": ["pkeyutl", "-verify", "-pubin", "-inkey", "keys/P-256.pub", "-digest", "sha256", "-in", "keys/P-256.digest", "-sigfile", "keys/P-256.sig"]}
+{"name": "pkeyutl-ecdsa-verify-rawin", "args": ["pkeyutl", "-verify", "-pubin", "-inkey", "keys/P-256.pub", "-rawin", "-in", "keys/msg.txt", "-sigfile", "keys/P-256.msg.sig"]}
+{"name": "pkeyutl-ecdsa-verify-digest", "args": ["pkeyutl", "-verify", "-pubin", "-inkey", "keys/P-256.pub", "-digest", "SHA2-256", "-in", "keys/msg.txt", "-sigfile", "keys/P-256.msg.sig"]}
+{"name": "pkeyutl-ecdsa-verify-digest-oid", "args": ["pkeyutl", "-verify", "-pubin", "-inkey", "keys/P-256.pub", "-digest", "2.16.840.1.101.3.4.2.1", "-in", "keys/msg.txt", "-sigfile", "keys/P-256.msg.sig"]}
+{"name": "pkeyutl-ecdsa-verify-other-digest", "args": ["pkeyutl", "-verify", "-pubin", "-inkey", "keys/P-256.pub", "-digest", "sha384", "-in", "keys/msg.txt", "-sigfile", "keys/P-256.msg.sig"]}
+{"name": "pkeyutl-ecdsa-verify-private-key", "args": ["pkeyutl", "-verify", "-inkey", "keys/P-256.pem", "-rawin", "-in", "keys/msg.txt", "-sigfile", "keys/P-256.msg.sig"]}
+{"name": "pkeyutl-ecdsa-p-384-verify-sha384", "args": ["pkeyutl", "-verify", "-pubin", "-inkey", "keys/P-384.pub", "-digest", "sha384", "-in", "keys/msg.txt", "-sigfile", "keys/P-384.msg.sig"]}
+{"name": "pkeyutl-ecdsa-p-384-verify-default", "args": ["pkeyutl", "-verify", "-pubin", "-inkey", "keys/P-384.pub", "-rawin", "-in", "keys/msg.txt", "-sigfile", "keys/P-384.msg.sig"]}
+{"name": "pkeyutl-ecdsa-digest-xof", "args": ["pkeyutl", "-sign", "-inkey", "keys/P-256.pem", "-digest", "shake128", "-in", "keys/msg.txt"]}
+{"name": "pkeyutl-ecdsa-digest-unknown", "args": ["pkeyutl", "-sign", "-inkey", "keys/P-256.pem", "-digest", "foo", "-pkeyopt", "bogus:1", "-in", "keys/missing.txt"]}
+{"name": "pkeyutl-ecdsa-verify-digest-unknown", "args": ["pkeyutl", "-verify", "-pubin", "-inkey", "keys/P-256.pub", "-digest", "sha-999", "-in", "keys/msg.txt", "-sigfile", "keys/P-256.msg.sig"]}
+{"name": "rand-abbreviated-option", "args": ["rand", "-bas", "4"]}
+{"name": "dgst-abbreviated-option", "args": ["dgst", "-sha256", "-bin", "keys/msg.txt"]}
+{"name": "list-select-last-wins", "args": ["list", "-kem-algorithms", "-select", "ML-KEM-512", "-select", "ML-KEM-768"]}
+{"name": "list-public-key-select-last-wins", "args": ["list", "-public-key-algorithms", "-select", "ED25519", "-select", "X448"]}
+{"name": "dgst-xof-colons-across-chunks", "args": ["dgst", "-shake128", "-xoflen", "65537", "-c"], "stdin": "abc"}
+{"name": "genpkey-outform-last-wins", "args": ["genpkey", "-algorithm", "ML-DSA-44", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "-outform", "DER", "-outform", "PEM"]}
+{"name": "pkey-outform-last-wins", "args": ["pkey", "-in", "keys/ED25519.pem", "-outform", "DER", "-outform", "PEM"]}
+{"name": "pkeyutl-ed448-derive", "args": ["pkeyutl", "-derive", "-inkey", "keys/ED448.pem", "-peerkey", "keys/ED448.pub"]}
+{"name": "pkeyutl-ml-dsa-derive", "args": ["pkeyutl", "-derive", "-inkey", "keys/ML-DSA-65.pem", "-peerkey", "keys/ML-DSA-65.pub"]}
+{"name": "list-signature-select-kem", "args": ["list", "-signature-algorithms", "-select", "ML-KEM-1024"]}
+{"name": "dgst-verify-empty-signature", "args": ["dgst", "-verify", "keys/ED25519.pub", "-signature", "empty.sig", "keys/msg.txt"], "files": {"empty.sig": ""}}
+{"name": "rand-count-octal", "args": ["rand", "-hex", "020"]}
+{"name": "rand-count-bad-octal", "args": ["rand", "-hex", "08"]}
+{"name": "rand-count-bad-octal-with-suffix", "args": ["rand", "-hex", "08K"]}
+{"name": "dgst-empty-file-name", "args": ["dgst", "-sha256", "keys/msg.txt", ""]}
+{"name": "pkey-in-directory", "args": ["pkey", "-in", "keys"]}
+{"name": "pkeyutl-inkey-directory", "args": ["pkeyutl", "-sign", "-inkey", "keys", "-in", "keys/msg.txt"]}
+{"name": "dgst-sign-key-directory", "args": ["dgst", "-sign", "keys", "keys/msg.txt"]}
+{"name": "pkey-in-empty-name", "args": ["pkey", "-in", ""]}
+{"name": "pkey-inform-mixed-case", "args": ["pkey", "-in", "keys/ED25519.pem", "-inform", "Pem"]}
+{"name": "pkey-inform-pkcs12-upper", "args": ["pkey", "-in", "keys/ED25519.pem", "-inform", "PKCS12", "-pubout"]}
+{"name": "pkey-inform-pkcs12-mixed-case", "args": ["pkey", "-in", "keys/ED25519.pem", "-inform", "Pkcs12", "-pubout"]}
+{"name": "pkey-inform-b-word", "args": ["pkey", "-in", "keys/ED25519.pem", "-inform", "bogus"]}
+{"name": "pkey-inform-unknown-letter", "args": ["pkey", "-in", "keys/ED25519.pem", "-inform", "xyz"]}
+{"name": "pkey-inform-n-word", "args": ["pkey", "-in", "keys/ED25519.pem", "-inform", "nope"]}
+{"name": "pkey-outform-n-word", "args": ["pkey", "-in", "keys/ED25519.pem", "-outform", "n"]}
+{"name": "pkey-inform-d-word", "args": ["pkey", "-in", "keys/ED25519.der", "-inform", "dxyz", "-pubout"]}
+{"name": "pkey-inform-p", "args": ["pkey", "-in", "keys/ED25519.pem", "-inform", "P", "-pubout"]}
+{"name": "pkey-inform-p-reads-pem-only", "args": ["pkey", "-in", "keys/ED25519.der", "-inform", "p", "-pubout"]}
+{"name": "pkey-inform-smime", "args": ["pkey", "-in", "keys/ED25519.pem", "-inform", "SMIME", "-pubout"]}
+{"name": "pkey-inform-smime-der", "args": ["pkey", "-in", "keys/ED25519.der", "-inform", "smime", "-pubout"]}
+{"name": "pkey-inform-msblob", "args": ["pkey", "-in", "keys/ED25519.pem", "-inform", "MSBLOB"]}
+{"name": "pkey-inform-pvk-mixed-case", "args": ["pkey", "-in", "keys/ED25519.pem", "-inform", "Pvk"]}
+{"name": "pkey-outform-p12", "args": ["pkey", "-in", "keys/ED25519.pem", "-outform", "p12"]}
+{"name": "pkey-outform-mixed-case", "args": ["pkey", "-in", "keys/ED25519.pem", "-outform", "Der", "-pubout"]}
+{"name": "dgst-keyform-bogus", "args": ["dgst", "-keyform", "bogus", "-sha256", "keys/msg.txt"]}
+{"name": "dgst-keyform-n-word", "args": ["dgst", "-keyform", "nss2", "-sha256", "keys/msg.txt"]}
+{"name": "genpkey-outform-smime", "args": ["genpkey", "-algorithm", "ED25519", "-outform", "smime"]}
+{"name": "pkeyutl-peerform-n", "args": ["pkeyutl", "-derive", "-inkey", "keys/X25519.pem", "-peerkey", "keys/X25519-peer.pub", "-peerform", "N"]}
+{"name": "pkeyutl-keyform-text", "args": ["pkeyutl", "-sign", "-inkey", "keys/ED25519.der", "-keyform", "TEXT", "-in", "keys/msg.txt"]}
+{"name": "version-extra", "args": ["version", "extra"]}
+{"name": "pkey-ber-c18", "args": ["pkey", "-in", "keys/ber-c18.der", "-pubout"]}
+{"name": "pkey-ber-c18-as-der", "args": ["pkey", "-in", "keys/ber-c18.der", "-inform", "DER"]}
+{"name": "pkey-ber-c19", "args": ["pkey", "-in", "keys/ber-c19.der", "-pubout"]}
+{"name": "pkey-ber-c19-pem", "args": ["pkey", "-in", "keys/ber-c19.pem"]}
+{"name": "pkey-ber-c17", "args": ["pkey", "-in", "keys/ber-c17.der"]}
+{"name": "pkey-ber-c14", "args": ["pkey", "-in", "keys/ber-c14.der", "-text"]}
+{"name": "pkey-ber-c24", "args": ["pkey", "-pubin", "-in", "keys/ber-c24.der"]}
+{"name": "pkey-ber-c25", "args": ["pkey", "-pubin", "-in", "keys/ber-c25.der", "-outform", "DER", "-out", "pub.der"]}
+{"name": "pkeyutl-ber-sign", "args": ["pkeyutl", "-sign", "-inkey", "keys/ber-c18.der", "-in", "keys/msg.txt"]}
+{"name": "pkeyutl-ber-verify-pubin", "args": ["pkeyutl", "-verify", "-pubin", "-inkey", "keys/ber-c24.der", "-in", "keys/msg.txt", "-sigfile", "keys/ber.sig"]}
+{"name": "dgst-ber-sign", "args": ["dgst", "-sign", "keys/ber-c19.pem", "-hex", "keys/msg.txt"]}
