@@ -446,7 +446,13 @@ impl<const K: usize, const L: usize> Private<K, L> {
     /// The range check stands even when tr and t0 match an out-of-range s:
     /// line 23 of Algorithm 7 bounds ‖cs1‖∞ and ‖cs2‖∞ by β = τη, which
     /// holds only while every coefficient of s1 and s2 is within η.
-    pub(super) fn from_expanded(sk: &[u8]) -> Option<Self> {
+    ///
+    /// A valid key is handed to `wrap`. Whether the key is valid is the
+    /// only branch here on a secret, and the caller learns it anyway; the
+    /// constant-time scan names this function as public, so the branch that
+    /// builds the caller's value from the key must be here, not in the
+    /// caller.
+    pub(super) fn from_expanded<T>(sk: &[u8], wrap: impl FnOnce(Self) -> T) -> Option<T> {
         let spec = Shape::<K, L>::SPEC;
         if sk.len() != spec.private_key_len() {
             return None;
@@ -470,7 +476,7 @@ impl<const K: usize, const L: usize> Private<K, L> {
         // Re-encoding copies ρ, K, s1, and s2 and derives tr and t0, so it
         // reproduces `sk` exactly when the given tr and t0 are consistent.
         let private = Self::assemble(rho, key, &mut scratch);
-        bool::from(private.encoded.as_slice().ct_eq(sk)).then_some(private)
+        bool::from(private.encoded.as_slice().ct_eq(sk)).then(|| wrap(private))
     }
 
     /// Algorithm 6 from line 3 on, given ρ, K, and s1 and s2 in `scratch`:

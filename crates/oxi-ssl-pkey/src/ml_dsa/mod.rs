@@ -429,7 +429,7 @@ impl SigningKey {
     /// coefficient of s is within η. The `openssl` 3.5 and 4.1 oracles
     /// refuse the same keys, that one included.
     pub fn from_expanded(set: ParameterSet, bytes: &[u8]) -> Result<Self, Error> {
-        let key = building!(set, wrap => Private::from_expanded(bytes).map(wrap));
+        let key = building!(set, wrap => Private::from_expanded(bytes, wrap));
         key.map(Self).ok_or(Error::InvalidPrivateKey)
     }
 
