@@ -20,7 +20,9 @@ use zeroize::{Zeroize, Zeroizing};
 use crate::Error;
 use crate::stack::wiping_stack;
 
-/// The stack a SipHash operation may use below its caller, in 64-bit words.
+/// The stack a SipHash operation may use below its caller, in 64-bit words,
+/// with room to spare, which the stack residue harness checks in a release
+/// build on x86-64.
 const STACK_WORDS: usize = 64;
 
 /// The key-independent constants: "somepseudorandomlygeneratedbytes".

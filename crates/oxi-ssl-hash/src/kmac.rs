@@ -26,8 +26,10 @@ use crate::stack::wiping_stack;
 /// section 3.3).
 const CSHAKE_SUFFIX: u8 = 0x04;
 
-/// The stack a KMAC operation may use below its caller, in 64-bit words:
-/// one and a half times the deepest a release build on x86-64 reaches.
+/// The stack a KMAC operation may use below its caller, in 64-bit words,
+/// with room to spare: after every KMAC operation in a release build on
+/// x86-64, the stack residue harness finds no word of the key or the keyed
+/// state below the caller.
 const STACK_WORDS: usize = 160;
 
 /// The shortest key OpenSSL's KMAC takes, in bytes.

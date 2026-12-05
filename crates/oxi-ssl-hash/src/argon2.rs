@@ -41,7 +41,9 @@ use crate::{Blake2b, Error};
 type Block = [u64; 128];
 
 /// The stack an Argon2 derivation may use below its caller, in 64-bit
-/// words: G's working blocks and the BLAKE2b states of H'.
+/// words: G's working blocks and the BLAKE2b states of H', with room to
+/// spare, which the stack residue harness checks in a release build on
+/// x86-64.
 const STACK_WORDS: usize = 1024;
 
 /// The number of slices each lane is cut into (SL of RFC 9106).
