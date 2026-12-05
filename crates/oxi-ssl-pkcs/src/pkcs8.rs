@@ -66,6 +66,12 @@ impl<'a> PrivateKeyInfo<'a> {
     /// The errors of [`PrivateKeyInfo::from_der`], less the check for
     /// trailing input.
     pub fn decode(reader: &mut Reader<'a>) -> Result<Self, Error> {
+        Self::decode_fields(reader).map(|(info, _)| info)
+    }
+
+    /// Reads a PrivateKeyInfo, and returns with it a reader at the depth of
+    /// its fields, whose nesting the private key inside continues.
+    pub(crate) fn decode_fields(reader: &mut Reader<'a>) -> Result<(Self, Reader<'a>), Error> {
         let mut fields = reader.read_sequence()?;
         let version: u64 = fields.read()?;
         let algorithm = AlgorithmIdentifier::decode(&mut fields)?;
@@ -78,14 +84,18 @@ impl<'a> PrivateKeyInfo<'a> {
             None
         };
         let public_key = fields.read_optional_implicit::<BitString>(1)?;
+        let depth = fields.clone();
         fields.finish()?;
         match (version, &public_key) {
-            (0, None) | (1, _) => Ok(Self {
-                algorithm,
-                private_key,
-                attributes,
-                public_key,
-            }),
+            (0, None) | (1, _) => Ok((
+                Self {
+                    algorithm,
+                    private_key,
+                    attributes,
+                    public_key,
+                },
+                depth,
+            )),
             _ => Err(Error::UnsupportedVersion),
         }
     }
