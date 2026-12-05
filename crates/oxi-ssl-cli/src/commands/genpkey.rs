@@ -14,8 +14,6 @@
 //! generation (`-genparam`, `-paramfile`), and the provider and random-state
 //! options other than `-provparam`.
 
-use std::io::Write;
-
 use oxi_ssl::pkcs::{KeyAlgorithm, PrivateKey};
 use oxi_ssl::pkey::ec;
 use oxi_ssl::pkey::{ed448, ed25519, ml_dsa, ml_kem, slh_dsa, x448, x25519};
@@ -63,18 +61,18 @@ const SPEC: Spec = Spec {
 #[derive(Debug, Default)]
 struct GenpkeyRequest<'a> {
     /// The last `-algorithm`, as typed.
-    algorithm: Option<&'a str>,
+    algorithm: Option<&'a [u8]>,
     /// Every `-pkeyopt`, in order.
-    pkeyopts: Vec<&'a str>,
-    out: Option<&'a str>,
-    outpubkey: Option<&'a str>,
+    pkeyopts: Vec<&'a [u8]>,
+    out: Option<&'a [u8]>,
+    outpubkey: Option<&'a [u8]>,
     der: bool,
     text: bool,
     verbose: bool,
     codecs: KeyCodecs,
     /// The one option the table does not list, which the oracle tries as a
     /// cipher name once the key's options are set.
-    cipher: Option<String>,
+    cipher: Option<&'a [u8]>,
 }
 
 /// The longest SLH-DSA seed the oracle takes when it is set: the three
@@ -99,13 +97,13 @@ struct KeygenParams {
 }
 
 /// Runs `genpkey`.
-pub fn run(args: &[String], io: &mut Io<'_>) -> u8 {
+pub fn run(args: &[Vec<u8>], io: &mut Io<'_>) -> u8 {
     match parse(args, io).and_then(|request| generate(&request, io)) {
         Ok(code) | Err(code) => code,
     }
 }
 
-fn parse<'a>(args: &'a [String], io: &mut Io<'_>) -> Result<GenpkeyRequest<'a>, u8> {
+fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<GenpkeyRequest<'a>, u8> {
     let mut request = GenpkeyRequest::default();
     let mut parser = SPEC.parser(args);
     for token in parser.by_ref() {
@@ -117,7 +115,8 @@ fn parse<'a>(args: &'a [String], io: &mut Io<'_>) -> Result<GenpkeyRequest<'a>, 
                     continue;
                 }
                 Some(first) => {
-                    return Err(fail(&ParseError::MultipleCiphers(first, name), io));
+                    let error = ParseError::MultipleCiphers(first.to_vec(), name.to_vec());
+                    return Err(fail(&error, io));
                 }
             },
             Err(error) => return Err(fail(&error, io)),
@@ -128,14 +127,14 @@ fn parse<'a>(args: &'a [String], io: &mut Io<'_>) -> Result<GenpkeyRequest<'a>, 
             "pkeyopt" => request.pkeyopts.push(value),
             "out" => request.out = Some(value),
             "outpubkey" => request.outpubkey = Some(value),
-            "outform" => request.der = FileFormat::parse(value) == Some(FileFormat::Der),
+            "outform" => request.der = FileFormat::parse(value) == Ok(FileFormat::Der),
             "encopt" => request.codecs.encopt(value),
             "text" => request.text = true,
             "verbose" => request.verbose = true,
             "quiet" => request.verbose = false,
             "provparam" => {
                 if let Err(line) = request.codecs.provparam(value) {
-                    let _ = writeln!(io.stderr, "genpkey: {line}");
+                    say!(io.stderr, "genpkey: ", line);
                     return Err(1);
                 }
             }
@@ -144,8 +143,8 @@ fn parse<'a>(args: &'a [String], io: &mut Io<'_>) -> Result<GenpkeyRequest<'a>, 
     }
     if let Some(param) = parser.params().into_iter().next() {
         let error = match request.cipher.take() {
-            Some(cipher) => ParseError::ExtraUnknown(cipher, param),
-            None => ParseError::Extra(param),
+            Some(cipher) => ParseError::ExtraUnknown(cipher.to_vec(), param.to_vec()),
+            None => ParseError::Extra(param.to_vec()),
         };
         return Err(fail(&error, io));
     }
@@ -160,31 +159,32 @@ fn generate(request: &GenpkeyRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
     let Some(name) = request.algorithm else {
         return Err(fail(&ParseError::Incomplete, io));
     };
-    let Some(key_type) = KeyType::find(name) else {
-        let _ = writeln!(io.stderr, "Error initializing {name} context");
+    let Some(key_type) = std::str::from_utf8(name).ok().and_then(KeyType::find) else {
+        say!(io.stderr, "Error initializing ", name, " context");
         return Err(1);
     };
     let params = keygen_params(key_type.algorithm, &request.pkeyopts).map_err(|opt| {
-        let _ = writeln!(io.stderr, "genpkey: Error setting {opt} parameter:");
+        say!(io.stderr, "genpkey: Error setting ", opt, " parameter:");
         1u8
     })?;
-    if let Some(cipher) = &request.cipher {
-        return Err(fail(&ParseError::UnknownCipher(cipher.clone()), io));
+    if let Some(cipher) = request.cipher {
+        return Err(fail(&ParseError::UnknownCipher(cipher.to_vec()), io));
     }
     if request.verbose {
-        let _ = writeln!(io.stderr, "Generating {name} key");
+        say!(io.stderr, "Generating ", name, " key");
     }
     let Some(key) = new_key(key_type.algorithm, &params) else {
-        let _ = writeln!(io.stderr, "genpkey: Error generating {name} key");
+        say!(io.stderr, "genpkey: Error generating ", name, " key");
         return Err(1);
     };
     let Some(encoded) = encode_private(&key, request.der, &request.codecs) else {
         if let Some(EncoptError::MissingValue(text)) = request.codecs.encopt_error() {
-            let _ = writeln!(io.stderr, "Missing encoder option value: {text}");
+            say!(io.stderr, "Missing encoder option value: ", text);
         }
-        let _ = writeln!(io.stderr, "Error writing key(s)");
+        say!(io.stderr, "Error writing key(s)");
         return Err(1);
     };
+    let mut code = 0;
     if let Some(path) = request.outpubkey {
         let public = key.public_key();
         let bytes = if request.der {
@@ -192,7 +192,7 @@ fn generate(request: &GenpkeyRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
         } else {
             public.to_pem().into_bytes()
         };
-        write_file(path, "outpubkey", &bytes, io);
+        code = write_file(Some(path), "outpubkey", &bytes, io);
     }
     let mut output = encoded;
     if request.text
@@ -200,29 +200,30 @@ fn generate(request: &GenpkeyRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
     {
         output = join(&output, dump.as_bytes());
     }
-    match request.out {
-        Some(path) => write_file(path, "outfile", &output, io),
-        None => {
-            let _ = io.stdout.write_all(&output);
-        }
-    }
-    Ok(0)
+    Ok(code.max(write_file(request.out, "outfile", &output, io)))
 }
 
-/// Writes one of `genpkey`'s files, readable by the owner only. A file
-/// that does not open is reported in two lines and does not fail the
-/// command.
-fn write_file(path: &str, what: &str, bytes: &[u8], io: &mut Io<'_>) {
+/// Writes one of `genpkey`'s outputs, a file readable by the owner only or
+/// stdout, and returns the exit code. A file that does not open is
+/// reported in two lines and does not fail the command, as the oracle
+/// does; a write that fails does.
+fn write_file(path: Option<&[u8]>, what: &str, bytes: &[u8], io: &mut Io<'_>) -> u8 {
     match create_output(path, Access::Private, Some("genpkey"), io) {
-        Ok(mut file) => {
-            let _ = file.write_all(bytes);
-        }
+        Ok(mut output) => match output.write_all(bytes, io.stdout) {
+            Ok(()) => 0,
+            Err(error) => output.failed("genpkey", &error, io.stderr),
+        },
         Err(error) => {
-            let _ = writeln!(
+            say!(
                 io.stderr,
-                "Error writing to {what}: '{path}'. Error: {}",
+                "Error writing to ",
+                what,
+                ": '",
+                path.unwrap_or_default(),
+                "'. Error: ",
                 super::strerror(&error)
             );
+            0
         }
     }
 }
@@ -249,9 +250,10 @@ pub(super) fn encode_private(
     if der {
         key.to_der_with(&options).ok()
     } else {
+        // The text moves into the byte buffer, so no copy is left behind.
         key.to_pem_with(&options)
             .ok()
-            .map(|pem| Zeroizing::new(pem.as_bytes().to_vec()))
+            .map(|mut pem| Zeroizing::new(std::mem::take(&mut *pem).into_bytes()))
     }
 }
 
@@ -263,8 +265,8 @@ pub(super) fn encode_private(
 /// The first value the algorithm does not take, as typed.
 fn keygen_params<'a>(
     algorithm: KeyAlgorithm,
-    pkeyopts: &[&'a str],
-) -> Result<KeygenParams, &'a str> {
+    pkeyopts: &[&'a [u8]],
+) -> Result<KeygenParams, &'a [u8]> {
     let mut params = KeygenParams::default();
     for &opt in pkeyopts {
         let (name, value) = split_pkeyopt(opt);
@@ -274,8 +276,8 @@ fn keygen_params<'a>(
             KeyAlgorithm::MlKem(_) | KeyAlgorithm::MlDsa(_) | KeyAlgorithm::SlhDsa(_)
         );
         match name {
-            "hexseed" | "seed" if seeded => {
-                let seed = text_or_hex(name == "hexseed", value).ok_or(opt)?;
+            b"hexseed" | b"seed" if seeded => {
+                let seed = text_or_hex(name == b"hexseed", value).ok_or(opt)?;
                 // The oracle checks a seed against the buffer that holds it
                 // when the seed is set: exactly 64 bytes for ML-KEM, at most
                 // 32 for ML-DSA and 96 for SLH-DSA. ML-DSA and SLH-DSA check
@@ -290,15 +292,17 @@ fn keygen_params<'a>(
                 }
                 params.seed = Some(seed);
             }
-            "ec_paramgen_curve" | "group" if algorithm == KeyAlgorithm::Ec => {
-                params.curve = ec::Curve::from_name(value);
+            b"ec_paramgen_curve" | b"group" if algorithm == KeyAlgorithm::Ec => {
+                params.curve = std::str::from_utf8(value)
+                    .ok()
+                    .and_then(ec::Curve::from_name);
             }
-            "ec_param_enc" | "encoding" if algorithm == KeyAlgorithm::Ec => {
-                params.unnamed_encoding = value != "named_curve";
+            b"ec_param_enc" | b"encoding" if algorithm == KeyAlgorithm::Ec => {
+                params.unnamed_encoding = value != b"named_curve";
             }
-            "point-format" if algorithm == KeyAlgorithm::Ec => {
+            b"point-format" if algorithm == KeyAlgorithm::Ec => {
                 params.unknown_point_format =
-                    !matches!(value, "uncompressed" | "compressed" | "hybrid");
+                    !matches!(value, b"uncompressed" | b"compressed" | b"hybrid");
             }
             _ => return Err(opt),
         }

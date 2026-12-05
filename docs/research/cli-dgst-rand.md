@@ -4,7 +4,7 @@ Black-box behavior of `openssl` 4.1.1 that the man pages do not spell out, found
 
 ## Differences between 3.5.10 and 4.1.1
 
-Replaying the corpus with the 3.5.10 binary passes 273 of 299 cases (`rust-anything app replay . --build <3.5.10>/bin/openssl`). The 26 failures fall into five groups.
+Replaying the corpus with the 3.5.10 binary fails 36 of its 416 cases for these commands (`rust-anything app replay . --build <3.5.10>/bin/openssl`; `docs/research/cli-keys.md` counts the key commands). The failures fall into the groups below, the strtol reading of `-xoflen` under "Integer options" in `cli-keys.md`, and `version -help`, whose 3.5.10 table also lists `-e`.
 
 | 4.1.1 | 3.5.10 | Command |
 |---|---|---|
@@ -21,6 +21,10 @@ Both lines digest every file the same way: `crates/oxi-ssl-conformance/tests/cli
 - `-digest NAME` is not an option. `openssl dgst -digest sha256` gives `dgst: Unknown option or message digest: digest`, exit 1. The digest is the one option the table does not list: `-sha256`, `-SHA-256`, `-2.16.840.1.101.3.4.2.1`. A second such option fails at once with `dgst: Multiple digest or unknown options: -sha1 and -sha256`, names as typed; the first is looked up only after the whole line is read, so `dgst -bogus -list` lists digests and exits 0. `-sha256=1` is `-sha256`.
 - The empty option `-` is the table's `-*`, "Any supported digest", and does nothing: `openssl dgst -` digests stdin.
 - `-c` and `-r`: the last one wins. `-hex` and `-binary`: the last one wins, and `-hex` leaves `-c` or `-r` alone, so `dgst -sha1 -c -hex -r abc.txt` prints the coreutils line.
+- `-r` escapes a file name that holds a newline as coreutils does: the line starts with a backslash and each newline prints as `\n` (`\a9993e36... *a\nb` for the file `a` newline `b`). Nothing else is escaped, a backslash or a carriage return included, and the other layouts print the name as given; `-sign -hex -r` does the same. A name with a newline cannot be a recorded case, since Windows cannot check it out, so `crates/oxi-ssl-conformance/tests/cli_dgst.rs` checks these against both oracles on Unix.
+- Every argument is the bytes given, UTF-8 or not: `dgst -sha256 $'f\xff.txt'` digests that file and prints its name as given, `-hmac $'\xff\xfe'` keys with those bytes, and error lines quote the bytes. JSON holds no such argument, so `cli_dgst.rs` checks these against both oracles on Unix too.
+- An empty file name gives the reason alone, `No such file or directory`, without the `: ` the oracle puts after a name.
+- Started with stdin closed (`dgst -sha256 <&-`), the oracle prints `Read error in stdin` and exits 1. oxi-ssl digests nothing and exits 0: Rust's runtime finds a closed descriptor 0 before `main` and opens `/dev/null` there (`strace` shows `poll` returning `POLLNVAL` for fd 0, then `openat("/dev/null", O_RDWR) = 0`), and std offers no safe way to tell it from a `/dev/null` the caller gave. Telling them apart needs the descriptor's open flags, which only `libc` or `/proc` gives, and a caller's own read-write `/dev/null` (Python's `subprocess.DEVNULL`) has the same flags. Not fixed.
 - An HMAC of a file is labelled `HMAC-` and the digest: `HMAC-SHA2-256(abc.txt)=`, `HMAC-SHA256(abc.txt)=` with the default digest. Of stdin it is labelled like a plain digest, `SHA2-256(stdin)=`. `-fips-fingerprint` is HMAC with the key `etaonrishdlcupfm` and the same labels.
 - `-hmac-env VAR` reads the variable as the option is read: unset gives `No environment variable VAR`, exit 1; set and empty is an empty key. `-hmac ""` is an empty key too.
 - `-hmac-stdin` reads one line of stdin as the option is read: at most 2,046 bytes, ending after a newline, which it drops; a carriage return stays in the key, and a NUL ends it. With no files the rest of stdin is the data (`printf 'key\nabc' | openssl dgst -sha256 -hmac-stdin` is HMAC-SHA256 of `abc` under `key`). Nothing to read, or a NUL first, gives `Error reading from (null)`; a bare newline gives `Empty key`; both exit 1. A 3,000-byte line keys with its first 2,046 bytes.
@@ -37,7 +41,7 @@ Both lines digest every file the same way: `crates/oxi-ssl-conformance/tests/cli
 
 ## rand
 
-- The count: `max` is 2^61. Otherwise the leading ASCII digits, then a suffix that must be empty, `K`, `M`, `G`, or `T`; any other suffix prints `Invalid size suffix X` with no command prefix (`1X`, `4k`, `0x10`, `+4`, `maxK`). The digits must parse as a signed 64-bit integer (`rand: Can't parse "" as a number` for `K`). With a suffix, an unsigned 64-bit overflow gives `16777216 bytes with suffix overflows` and a product of 2^61 or more gives `Request exceeds max allowed output`; without one there is no ceiling. Zero (`0`, `00`, `0K`) prints only `rand: Use -help for summary.`. Every count error ends with that hint and exits 1.
+- The count: `max` is 2^61. Otherwise the leading ASCII digits, then a suffix that must be empty, `K`, `M`, `G`, or `T`; any other suffix prints `Invalid size suffix X` with no command prefix (`1X`, `4k`, `0x10`, `+4`, `maxK`). The digits are read as C's `strtol` reads them in base 0 and must fit a signed 64-bit integer: `010` is 8 bytes, `08` and `08K` give `rand: Can't parse "08" as an octal number`, and `K` gives `rand: Can't parse "" as a number`. With a suffix, an unsigned 64-bit overflow gives `16777216 bytes with suffix overflows` and a product of 2^61 or more gives `Request exceeds max allowed output`; without one there is no ceiling. Zero (`0`, `00`, `0K`) prints only `rand: Use -help for summary.`. Every count error ends with that hint and exits 1.
 - No count is not an error: `rand` and `rand -base64` print nothing, `rand -hex` prints a newline, and `rand -out r.bin` creates an empty file; exit 0.
 - Two parameters give `rand: Extra option: "FIRST"`; an option after the count is a parameter, so `rand -hex 4 -help` fails the same way.
 - Checks run in this order: the count, the `-rand` files, then `-out`.
@@ -47,6 +51,11 @@ Both lines digest every file the same way: `crates/oxi-ssl-conformance/tests/cli
 - `-rand FILES` names files separated by `:`; one that does not open gives `Can't load missing.bin into RNG`, exit 1, after the whole line is read.
 - `-writerand FILE` writes 1,024 random bytes, mode 0600, when the command ends, even after a usage error or `-help`, as long as the option came before the failure (`cli_rand.rs` checks the size and mode). A file it cannot write gives `Cannot write random bytes:` and exit 1, after the command's own output.
 - oxi-ssl reads the operating system's generator for every request (ADR 0007), so `-rand` only checks that each file opens.
+
+## version, and -h and -v before a command
+
+- `version` takes `-a`, `-b`, `-d`, `-m`, `-f`, `-o`, `-p`, `-r`, `-v`, and `-c` and prints one line for each in a fixed order whatever the order of the options, and the version line alone with none; `-a` prints them all. A parameter gives `version: Extra option: "extra"`. oxi-ssl takes the same options and prints its own lines, never the oracle's (`oxi-ssl 0.1.0`, `platform: linux-x86_64`, `Seeding source: os-specific`, and `none` where it has no configuration directory, modules, or CPU-specific code), so only `version -help` and the refusals are recorded.
+- Before a command name, `-h` and `-help`, with one dash or two, print the command list as `help` does, and `-v` and `-version` print the version line, whatever follows. Any other name starting with a dash is an invalid command (`Invalid command '-vers'; type "help" for a list.`), as are `-`, `--`, `---help`, and `-v=1`.
 
 ## list and help
 

@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["pkey", "-in", "keys/ber-c17.der"]
+status.code = 0
+fs.sandbox = true
