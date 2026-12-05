@@ -291,21 +291,23 @@ fn m(a: u64, b: u64) -> u128 {
     u128::from(a) * u128::from(b)
 }
 
-/// Carries 128-bit limb sums below 2^116 into limbs below 2^52: the carry
-/// out of the top limb is below 2^65, 19 times it is below 2^70, and the
-/// low limb then carries less than 2^20 into the next.
+/// Carries 128-bit limb sums below 2^115 into limbs below 2^52. Every
+/// carry is below 2^64, so it moves as a 64-bit value; only 19 times the
+/// carry out of the top limb, below 2^69, needs 128 bits, and adding it to
+/// the low limb carries less than 2^19 into the next.
 #[inline(always)]
-fn carry_wide(mut c: [u128; 5]) -> [u64; 5] {
-    for i in 0..4 {
-        c[i + 1] += c[i] >> 51;
-        c[i] &= u128::from(MASK);
+fn carry_wide(c: [u128; 5]) -> [u64; 5] {
+    let mut out = [0u64; 5];
+    let mut carry = 0u64;
+    for (limb, column) in out.iter_mut().zip(c) {
+        let sum = column + u128::from(carry);
+        *limb = sum as u64 & MASK;
+        carry = (sum >> 51) as u64;
     }
-    let top = c[4] >> 51;
-    c[4] &= u128::from(MASK);
-    c[0] += top * 19;
-    c[1] += c[0] >> 51;
-    c[0] &= u128::from(MASK);
-    c.map(|limb| limb as u64)
+    let low = u128::from(out[0]) + u128::from(carry) * 19;
+    out[0] = low as u64 & MASK;
+    out[1] += (low >> 51) as u64;
+    out
 }
 
 #[cfg(test)]
