@@ -142,6 +142,79 @@ impl<'a> Reader<'a> {
         self.read_constructed(Tag::SET)
     }
 
+    /// Reads a SET OF and returns a reader over its components, once their
+    /// encodings are in the ascending order DER requires (X.690 11.6). Equal
+    /// encodings may repeat. A DER element never starts with another whole
+    /// element, so comparing encodings as byte strings is the rule's
+    /// comparison with the shorter one padded by zero octets.
+    ///
+    /// ```
+    /// use oxi_ssl_asn1::{Error, Reader};
+    ///
+    /// let sorted = [0x31, 0x06, 0x02, 0x01, 0x01, 0x02, 0x01, 0x02];
+    /// let mut set = Reader::new(&sorted).read_set_of()?;
+    /// assert_eq!((set.read::<u64>()?, set.read::<u64>()?), (1, 2));
+    ///
+    /// let unsorted = [0x31, 0x06, 0x02, 0x01, 0x02, 0x02, 0x01, 0x01];
+    /// assert_eq!(Reader::new(&unsorted).read_set_of().err(), Some(Error::UnsortedSetOf));
+    /// # Ok::<(), Error>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`Error::UnsortedSetOf`] when a component's encoding sorts below the
+    /// one before it, any error in a component's identifier or length
+    /// octets, and the errors of [`Reader::read_constructed`].
+    pub fn read_set_of(&mut self) -> Result<Reader<'a>, Error> {
+        let (mut rest, _) = self.next_with_tag(Tag::SET)?;
+        let mut previous: &[u8] = &[];
+        while !rest.is_empty() {
+            let (_, _, after) = split_element(rest)?;
+            let encoding = rest
+                .get(..rest.len() - after.len())
+                .ok_or(Error::Truncated)?;
+            if encoding < previous {
+                return Err(Error::UnsortedSetOf);
+            }
+            previous = encoding;
+            rest = after;
+        }
+        self.read_constructed(Tag::SET)
+    }
+
+    /// A reader over DER that `bytes` hold, such as the contents of an OCTET
+    /// STRING or BIT STRING that encapsulates another element, one level
+    /// deeper than this reader. The depth carries through every hop, so
+    /// nested encapsulation stops at [`Reader::MAX_DEPTH`] as nested
+    /// constructed elements do, where [`Reader::new`] would start again at
+    /// zero.
+    ///
+    /// ```
+    /// use oxi_ssl_asn1::{OctetString, Reader};
+    ///
+    /// // OCTET STRING { INTEGER 5 }, as an X.509 extension value holds DER.
+    /// let der = [0x04, 0x03, 0x02, 0x01, 0x05];
+    /// let mut outer = Reader::new(&der);
+    /// let wrapped: OctetString = outer.read()?;
+    /// let mut inner = outer.encapsulated(wrapped.as_bytes())?;
+    /// assert_eq!(inner.read::<u64>()?, 5);
+    /// inner.finish()?;
+    /// # Ok::<(), oxi_ssl_asn1::Error>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`Error::NestingLimit`] when this reader is at [`Reader::MAX_DEPTH`].
+    pub fn encapsulated(&self, bytes: &'a [u8]) -> Result<Reader<'a>, Error> {
+        if self.depth >= Self::MAX_DEPTH {
+            return Err(Error::NestingLimit);
+        }
+        Ok(Reader {
+            input: bytes,
+            depth: self.depth + 1,
+        })
+    }
+
     /// Reads `[number] EXPLICIT` and returns a reader over the element inside.
     ///
     /// # Errors

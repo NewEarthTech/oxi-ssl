@@ -136,3 +136,60 @@ impl RsaPublicKey {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use oxi_ssl_bignum::{Uint, prime};
+
+    /// A deterministic test generator (xorshift64), not for keys.
+    struct TestRng(u64);
+
+    impl Rng for TestRng {
+        fn fill_bytes(&mut self, dest: &mut [u8]) -> Result<(), oxi_ssl_rand::Error> {
+            for byte in dest {
+                self.0 ^= self.0 << 13;
+                self.0 ^= self.0 >> 7;
+                self.0 ^= self.0 << 17;
+                *byte = (self.0 >> 32) as u8;
+            }
+            Ok(())
+        }
+    }
+
+    /// A key of exactly `2 half` bits: two primes with their top two bits
+    /// set.
+    fn key(half: usize, rng: &mut TestRng) -> RsaPrivateKey {
+        let e = Uint::from_be_bytes(&crate::rsa::F4);
+        let bytes = half.div_ceil(8);
+        let primes = prime::generate_rsa_prime(half, &e, None, rng).and_then(|p| {
+            let q = prime::generate_rsa_prime(half, &e, Some(&p), rng)?;
+            Ok((p.to_be_bytes(bytes)?, q.to_be_bytes(bytes)?))
+        });
+        let (p, q) = primes.unwrap_or_else(|err| panic!("{err}"));
+        RsaPrivateKey::from_primes(&p, &q, &crate::rsa::F4).unwrap_or_else(|err| panic!("{err}"))
+    }
+
+    #[test]
+    fn sha256_needs_a_62_byte_key_for_8_bytes_of_padding() {
+        // The SHA-256 DigestInfo is 51 bytes; 3 more and 8 of padding make
+        // 62.
+        let mut rng = TestRng(0x0062_0061);
+        let digest = [0x5a; 32];
+        let k61 = key(244, &mut rng);
+        let k62 = key(248, &mut rng);
+        assert_eq!(k61.public_key().size(), 61);
+        assert_eq!(k62.public_key().size(), 62);
+        assert_eq!(
+            k61.sign_pkcs1v15(Algorithm::Sha256, &digest, &mut rng),
+            Err(Error::DigestTooBigForKey)
+        );
+        let signature = k62.sign_pkcs1v15(Algorithm::Sha256, &digest, &mut rng);
+        let signature = signature.unwrap_or_else(|err| panic!("{err}"));
+        assert_eq!(
+            k62.public_key()
+                .verify_pkcs1v15(Algorithm::Sha256, &digest, &signature),
+            Ok(())
+        );
+    }
+}

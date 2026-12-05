@@ -115,11 +115,9 @@ fn sign(key: &SigningKey, record: &Record) -> Vec<u8> {
             &mut FixedRng(Some(rnd)),
         ),
         (Interface::Internal, rnd) => {
-            Ok(key.sign_internal(&bytes(record, "message"), &rnd.unwrap_or_default()))
+            key.sign_internal(&bytes(record, "message"), &rnd.unwrap_or_default())
         }
-        (Interface::ExternalMu, rnd) => {
-            Ok(key.sign_mu(&array(record, "mu"), &rnd.unwrap_or_default()))
-        }
+        (Interface::ExternalMu, rnd) => key.sign_mu(&array(record, "mu"), &rnd.unwrap_or_default()),
     };
     signed.unwrap_or_else(|err| panic!("line {}: {err}", record.line))
 }
@@ -207,8 +205,14 @@ fn sigver(set: ParameterSet) -> usize {
     records.len()
 }
 
+/// The records of each file per parameter set. Each file keeps two tests
+/// of every sigGen group and one sigVer test per group for each reason,
+/// plus a passing test of each pre-hash function the trim left out
+/// (scripts/vectors/pqc.sh); ACVP's first group of each kind is ML-DSA-44's,
+/// so the extra ones land there.
 macro_rules! per_set {
-    ($set:expr, $keygen:ident, $siggen:ident, $siggen_tr1:ident, $sigver:ident) => {
+    ($set:expr, $siggen_count:expr, $sigver_count:expr,
+     $keygen:ident, $siggen:ident, $siggen_tr1:ident, $sigver:ident) => {
         #[test]
         fn $keygen() {
             assert_eq!(keygen($set), 25);
@@ -216,23 +220,25 @@ macro_rules! per_set {
 
         #[test]
         fn $siggen() {
-            assert_eq!(siggen(SIGGEN, $set, false), 16);
+            assert_eq!(siggen(SIGGEN, $set, false), $siggen_count);
         }
 
         #[test]
         fn $siggen_tr1() {
-            assert_eq!(siggen(SIGGEN_TR1, $set, true), 16);
+            assert_eq!(siggen(SIGGEN_TR1, $set, true), $siggen_count);
         }
 
         #[test]
         fn $sigver() {
-            assert_eq!(sigver($set), 20);
+            assert_eq!(sigver($set), $sigver_count);
         }
     };
 }
 
 per_set!(
     ParameterSet::MlDsa44,
+    19,
+    20,
     keygen_ml_dsa_44,
     siggen_ml_dsa_44,
     siggen_tr1_seed_ml_dsa_44,
@@ -240,6 +246,8 @@ per_set!(
 );
 per_set!(
     ParameterSet::MlDsa65,
+    16,
+    21,
     keygen_ml_dsa_65,
     siggen_ml_dsa_65,
     siggen_tr1_seed_ml_dsa_65,
@@ -247,6 +255,8 @@ per_set!(
 );
 per_set!(
     ParameterSet::MlDsa87,
+    16,
+    22,
     keygen_ml_dsa_87,
     siggen_ml_dsa_87,
     siggen_tr1_seed_ml_dsa_87,

@@ -1,0 +1,23 @@
+# ML-DSA key generation, key loading and signing. The functions named public
+# branch only where FIPS 204 or the Dilithium specification lets the outcome
+# show (crates/oxi-ssl-pkey/src/ml_dsa/mod.rs, "Side channels"):
+# rej_ntt_poly samples A from the public rho; rej_bounded_poly accepts
+# half-bytes of ExpandS output independently of the values it keeps;
+# sample_in_ball works on the challenge hash; sign_mu branches on which norm
+# check rejected a candidate and counts the attempts; from_expanded branches
+# on whether the key it reads is valid; hint_bit_pack encodes the hint of an
+# accepted, published signature. store_encoding drops an empty Vec, whose
+# capacity the scan cannot tell from a secret because it loads it from the
+# heap.
+package oxi-ssl-pkey
+scope oxi-ssl-pkey/src/ml_dsa/
+public rej_ntt_poly
+public rej_bounded_poly
+public sample_in_ball
+public sign_mu
+public from_expanded
+public hint_bit_pack
+public store_encoding
+root 6ml_dsaNtB5_10SigningKey9from_seed:seed
+root 6ml_dsaNtB5_10SigningKey13from_expanded:bytes.0
+root 6ml_dsaNtB5_10SigningKey7sign_mu:rnd

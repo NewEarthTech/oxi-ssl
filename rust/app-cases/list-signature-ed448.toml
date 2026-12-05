@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["list", "-signature-algorithms", "-select", "ED448"]
+status.code = 0
+fs.sandbox = true

@@ -1,0 +1,9 @@
+# ML-KEM decapsulation, encapsulation and key generation. sample_ntt rejects
+# samples by their value, but it reads only rho, which is public: it is half
+# of the encapsulation key.
+package oxi-ssl-pkey
+scope oxi-ssl-pkey/src/ml_kem/
+public sample_ntt
+root DecapsulationKey11decapsulate
+root EncapsulationKey20encapsulate_internal:m
+root DecapsulationKey9from_seed:seed

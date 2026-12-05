@@ -24,22 +24,26 @@ acvp ML-KEM-encapDecap-FIPS203-tr1 ML-KEM-encapDecap-FIPS203-tr1 --limit 2 --per
 # ML-DSA: every keyGen test; two tests of every sigGen group; the -tr1 sigGen
 # groups with expanded keys repeat the plain FIPS204 groups, so only its
 # seed-format groups are kept; one sigVer test per group for each `reason`.
+# Every sigGen and sigVer file also keeps a passing test of each pre-hash
+# function that has one.
 acvp ML-DSA-keyGen-FIPS204 ML-DSA-keyGen-FIPS204
-acvp ML-DSA-sigGen-FIPS204 ML-DSA-sigGen-FIPS204 --limit 2
-acvp ML-DSA-sigGen-FIPS204-tr1 ML-DSA-sigGen-FIPS204-tr1.seed --limit 2 --group keyFormat=seed
-acvp ML-DSA-sigVer-FIPS204 ML-DSA-sigVer-FIPS204 --limit 1 --per reason
+acvp ML-DSA-sigGen-FIPS204 ML-DSA-sigGen-FIPS204 --limit 2 --cover hashAlg
+acvp ML-DSA-sigGen-FIPS204-tr1 ML-DSA-sigGen-FIPS204-tr1.seed --limit 2 --cover hashAlg --group keyFormat=seed
+acvp ML-DSA-sigVer-FIPS204 ML-DSA-sigVer-FIPS204 --limit 1 --per reason --cover hashAlg
 
 # SLH-DSA: every keyGen test. A signature runs 7 to 50 KB, so keeping two
 # tests of every signing group would take about 30 MB. Instead: every group
 # (each signing mode) for the smallest parameter set of each hash family;
 # one deterministic internal signature for every parameter set, the six
 # SP 800-230 draft sets included; and every sigVer modification for the
-# smallest set of each family and of each SP 800-230 family.
+# smallest set of each family and of each SP 800-230 family. The FIPS 205
+# sigGen and sigVer files also keep a passing test of each pre-hash function
+# that has one.
 acvp SLH-DSA-keyGen-FIPS205 SLH-DSA-keyGen-FIPS205
 acvp SLH-DSA-keyGen-FIPS205-tr1 SLH-DSA-keyGen-FIPS205-tr1 --file InternalProjection.json
 for set in SHA2-128s SHAKE-128s; do
-  acvp SLH-DSA-sigGen-FIPS205 "SLH-DSA-sigGen-FIPS205.$set" --limit 2 --group "parameterSet=SLH-DSA-$set"
-  acvp SLH-DSA-sigVer-FIPS205 "SLH-DSA-sigVer-FIPS205.$set" --limit 1 --per reason --group "parameterSet=SLH-DSA-$set"
+  acvp SLH-DSA-sigGen-FIPS205 "SLH-DSA-sigGen-FIPS205.$set" --limit 2 --cover hashAlg --group "parameterSet=SLH-DSA-$set"
+  acvp SLH-DSA-sigVer-FIPS205 "SLH-DSA-sigVer-FIPS205.$set" --limit 1 --per reason --cover hashAlg --group "parameterSet=SLH-DSA-$set"
 done
 acvp SLH-DSA-sigGen-FIPS205-tr1 SLH-DSA-sigGen-FIPS205-tr1.internal --limit 1 \
   --group signatureInterface=internal --group deterministic=true

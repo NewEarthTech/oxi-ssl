@@ -11,5 +11,13 @@ repository.workspace = true
 default = ["std"]
 std = []
 
+[dependencies]
+oxi-ssl-asn1 = { path = "../oxi-ssl-asn1", default-features = false }
+oxi-ssl-hash = { path = "../oxi-ssl-hash", default-features = false }
+oxi-ssl-pem = { path = "../oxi-ssl-pem", default-features = false }
+oxi-ssl-pkcs = { path = "../oxi-ssl-pkcs", default-features = false }
+oxi-ssl-pkey = { path = "../oxi-ssl-pkey", default-features = false }
+oxi-ssl-rand = { path = "../oxi-ssl-rand", default-features = false }
+
 [lints]
 workspace = true

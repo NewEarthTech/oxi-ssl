@@ -7,6 +7,7 @@
 #![warn(missing_docs)]
 
 pub mod commands;
+pub mod keys;
 pub mod opts;
 
 use std::io::{Read, Write};

@@ -11,7 +11,7 @@ use oxi_ssl::rand::{Rng, SystemRng};
 use super::random::{self, RandomState};
 use super::{create, hex_pair, usage_error};
 use crate::Io;
-use crate::opts::{Entry, ParseError, Spec, Token, Value};
+use crate::opts::{Entry, ParseError, Radix, Spec, Token, Value};
 
 const SPEC: Spec = Spec {
     command: "rand",
@@ -86,7 +86,7 @@ fn generate(args: &[String], random: &mut RandomState, io: &mut Io<'_>) -> Resul
             Ok(Token::Unlisted(name)) => return Err(error(&ParseError::Unknown(name), io)),
             Err(parse_error) => return Err(error(&parse_error, io)),
         };
-        if random.take(name, value.as_deref()) {
+        if random.take(name, value) {
             continue;
         }
         match name {
@@ -100,7 +100,7 @@ fn generate(args: &[String], random: &mut RandomState, io: &mut Io<'_>) -> Resul
     let count = match parser.params().as_slice() {
         [] => None,
         [count] => Some(parse_count(count).map_err(|count_error| match count_error {
-            CountError::Number(digits) => error(&ParseError::BadNumber(digits), io),
+            CountError::Number(digits) => error(&ParseError::BadNumber(digits, Radix::Decimal), io),
             CountError::Zero => error(&ParseError::Incomplete, io),
             CountError::Suffix(suffix) => hint(io, &format!("Invalid size suffix {suffix}")),
             CountError::Overflow(n) => hint(io, &format!("{n} bytes with suffix overflows")),

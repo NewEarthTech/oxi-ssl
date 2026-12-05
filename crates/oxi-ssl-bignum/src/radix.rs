@@ -38,7 +38,7 @@ impl Uint {
                 limbs.push(carry);
             }
         }
-        Ok(Self::from_limbs(limbs))
+        Ok(Self::from_limbs(&limbs))
     }
 
     /// The decimal digits of a public value, with no leading zeros ("0" for

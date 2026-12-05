@@ -14,7 +14,7 @@ std = []
 [dependencies]
 oxi-ssl-rand = { path = "../oxi-ssl-rand", default-features = false }
 subtle.workspace = true
-zeroize.workspace = true
+zeroize = { workspace = true, features = ["alloc"] }
 
 [lints]
 workspace = true
