@@ -2,16 +2,29 @@
 """Find branches, selects, memory indexes and divisions on secret values in
 the optimized LLVM IR of one crate.
 
-    ct-taint.py IR SCOPE [--public FUNCTION]... ROOT[:PARAM,...]...
+    ct-taint.py IR SCOPE [--scope SCOPE]... [--public FUNCTION]...
+                [--strict-calls] [--rooted SCAN:CRATE:SYMBOL]...
+                ROOT[:PARAM,...]...
 
 Each ROOT is a substring of the symbol of a function in IR; the memory behind
-each named PARAM of a root holds secrets. The scan starts at the roots and
-follows every call to a function the module defines. It reports each
-instruction whose code is written in a file whose path contains SCOPE, or in
-the standard library called from such a file, and exits 1 if there is any.
-Code of a function named by --public reads only public data that this scan
-cannot tell from a secret, and is not reported; a name without generic
-arguments covers every instantiation of a generic function.
+each named PARAM of a root holds secrets. A PARAM is the parameter's name in
+the IR, such as `key.0` for the pointer of a slice `key`, or `#N` for the
+N-th parameter counted from 0, which survives a rename. The scan starts at
+the roots and follows every call to a function the module defines. It
+reports each instruction whose code is written in a file whose path contains
+a SCOPE, or in the standard library called from such a file, and exits 1 if
+there is any. Code of a function named by --public reads only public data
+that this scan cannot tell from a secret, and is not reported; a name without
+generic arguments covers every instantiation of a generic function.
+
+A call to a function the module does not define, or through a pointer, that
+is given a secret is listed after the summary with what covers it: a root of
+another scan (each --rooted names one, with its crate), the allowlist
+(allocation, black_box, the panic functions, memcpy, memmove, memset), or
+nothing. With --strict-calls, a call that nothing covers is a finding. A call
+to bcmp, memcmp, strcmp, strncmp, strlen, strnlen, memchr or memrchr, or to
+core's own memchr and memrchr, whose time depends on the bytes it reads, is a
+finding in every scan when any argument or the memory behind one is secret.
 
 What counts as secret:
 - the memory behind a root's named parameters;
@@ -27,7 +40,9 @@ switch or select; the address of a load or store; the address or length of
 memcpy, memmove or memset; either operand of a division or remainder; the
 operand of llvm.umin, umax, smin, smax, abs, ctlz or cttz, and of the vector
 reductions llvm.vector.reduce.umin, umax, smin and smax, which targets
-without those instructions lower to branches or table lookups.
+without those instructions lower to branches or table lookups; a secret
+argument of a variable-time routine; and, with --strict-calls, a secret given
+to a call nothing covers.
 """
 
 import re
@@ -49,6 +64,71 @@ REDUCTION = 'llvm.vector.reduce.'
 DIVISIONS = ('udiv', 'sdiv', 'urem', 'srem')
 HEAP, GLOBAL = 'heap', 'global'
 EMPTY = frozenset()
+VARIABLE_TIME = ('bcmp', 'memcmp', 'strcmp', 'strncmp', 'strlen', 'strnlen', 'memchr', 'memrchr')
+CORE_VARIABLE_TIME = (('core', 'slice', 'memchr'), ('memchr', 'memchr_aligned', 'memrchr'))
+ALLOWED_C = ('memcpy', 'memmove', 'memset')
+ALLOWED_ALLOC = ('__rust_alloc', '__rust_dealloc', '__rust_realloc', '__rust_alloc_zeroed',
+                 '__rust_no_alloc_shim_is_unstable_v2', 'handle_alloc_error')
+BASE62 = re.compile(r'[0-9A-Za-z]*_')
+CRATE_ROOT = re.compile(r'C(?:s[0-9A-Za-z]*_)?(\d+)_?([0-9A-Za-z_]+)')
+CONST_DATA = re.compile(r'n?[0-9a-f]*_')
+
+
+def path_of(symbol):
+    """The identifiers of a Rust v0 symbol in order, its crate first, with
+    disambiguators, back references and constants skipped: a readable name,
+    not a full demangling."""
+    if not symbol.startswith('_R'):
+        return [symbol]
+    symbol = symbol.split('.', 1)[0]
+    # A crate root at the end is the crate that instantiated a generic.
+    for at in range(len(symbol) - 1, 2, -1):
+        tail = CRATE_ROOT.fullmatch(symbol, at) if symbol[at] == 'C' else None
+        if tail and len(tail.group(2)) == int(tail.group(1)):
+            symbol = symbol[:at]
+            break
+    out, i, n = [], 2, len(symbol)
+    while i < n:
+        ch = symbol[i]
+        if ch.isdigit():
+            j = i
+            while j < n and symbol[j].isdigit():
+                j += 1
+            length = int(symbol[i:j])
+            if j < n and symbol[j] == '_':
+                j += 1
+            out.append(symbol[j : j + length])
+            i = j + length
+        elif ch in 'sBLG' or (ch == 'C' and symbol[i + 1 : i + 2] == 's'):
+            i += 2 if ch == 'C' else 1
+            m = BASE62.match(symbol, i)
+            i = m.end() if m else i
+        elif ch == 'K' and i + 1 < n and symbol[i + 1].islower():
+            m = CONST_DATA.match(symbol, i + 2)
+            i = m.end() if m else i + 2
+        else:
+            i += 1
+    return [p for p in out if p]
+
+
+def allowed(path):
+    """Whether a callee is on the allowlist: allocation, black_box, the panic
+    functions, memcpy, memmove and memset."""
+    last, first = path[-1], path[0]
+    if len(path) == 1:
+        return last in ALLOWED_C
+    if last in ALLOWED_ALLOC or (first == 'alloc' and 'raw_vec' in path):
+        return True
+    if last == 'black_box' and first in ('core', 'subtle'):
+        return True
+    return first in ('core', 'alloc') and (
+        'panicking' in path or last.endswith(('_fail', '_failed')) or last.startswith('panic_'))
+
+
+def variable_time(path):
+    if len(path) == 1:
+        return path[0] in VARIABLE_TIME
+    return tuple(path[:3]) == CORE_VARIABLE_TIME[0] and path[-1] in CORE_VARIABLE_TIME[1]
 
 
 def split_top(text):
@@ -218,10 +298,13 @@ class Module:
 
 
 class Analysis:
-    def __init__(self, module, scope, public):
-        self.m, self.scope, self.public = module, scope, public
+    def __init__(self, module, scopes, public, strict=False, rooted=()):
+        self.m, self.public = module, public
+        self.scopes = (scopes,) if isinstance(scopes, str) else tuple(scopes)
+        self.strict, self.rooted = strict, list(rooted)
         self.queue, self.reached = [], set()
         self.findings, self.secret_in_scope = [], 0
+        self.calls, self.reporting = {}, False
 
     def enqueue(self, fn):
         self.reached.add(fn.name)
@@ -246,6 +329,7 @@ class Analysis:
 
     def step(self, fn, report):
         changed = False
+        self.reporting = report
 
         def val(name):
             if name[0] == '@':
@@ -372,6 +456,8 @@ class Analysis:
             any_secret = any(secret(rs) or (is_ptr and pointee(regions(rs))) for is_ptr, rs in args)
             if callee and callee[0] == '%' and secret([callee]):
                 flag(inst, 'call through a secret pointer')
+            if any_secret and callee:
+                self.extern_call(fn, inst, name, flag)
             if any_secret:
                 for is_ptr, rs in args:
                     if is_ptr:
@@ -394,11 +480,31 @@ class Analysis:
         if res:
             define(res, target.ret_secret, frozenset([HEAP]) if returns_ptr else EMPTY)
 
+    def extern_call(self, fn, inst, name, flag):
+        """Records a secret given to a function the module does not define,
+        or through a pointer (name None), and flags it if it must be."""
+        path = path_of(name) if name else ['(through a pointer)']
+        shown = '::'.join(path)
+        if variable_time(path):
+            flag(inst, 'variable-time %s on a secret' % shown)
+            cover = 'variable time'
+        elif name and allowed(path):
+            cover = 'allowed'
+        else:
+            scans = sorted({scan for scan, crate, symbol in self.rooted
+                            if crate == path[0] and symbol in name})
+            cover = 'root of ' + ', '.join(scans) if scans else 'not scanned'
+            if self.strict and not scans:
+                flag(inst, 'call to %s, which no scan roots, with a secret' % shown)
+        if self.reporting:
+            key = (shown, cover)
+            self.calls[key] = self.calls.get(key, 0) + 1
+
     def attribution(self, fn, inst):
         frames = self.m.frames(inst[2] if inst[2] is not None else fn.dbg)
         for frame in frames:
             if not frame[1].startswith('/rustc/'):
-                return frame if self.scope in frame[0] else None
+                return frame if any(scope in frame[0] for scope in self.scopes) else None
         return None
 
     def in_scope(self, fn, inst):
@@ -411,15 +517,32 @@ class Analysis:
             self.findings.append('%s:%s in %s: %s' % (file, line, function, what))
 
 
+def parameter(fn, symbol, name):
+    """The index of a root's parameter given by its IR name or as #N."""
+    if name.startswith('#') and name[1:].isdigit():
+        if int(name[1:]) < len(fn.params):
+            return int(name[1:])
+    elif '%' + name in fn.params:
+        return fn.params.index('%' + name)
+    sys.exit('ct-taint: %s has no parameter %s (it has %s)' % (symbol, name, ', '.join(fn.params)))
+
+
 def main():
     if len(sys.argv) < 4:
         sys.exit(__doc__)
-    path, scope, args = sys.argv[1], sys.argv[2], sys.argv[3:]
-    public, root_specs = set(), []
+    path, args = sys.argv[1], sys.argv[3:]
+    scopes, public, rooted, root_specs, strict = [sys.argv[2]], set(), [], [], False
     while args:
-        if args[0] == '--public':
-            public.add(args[1])
-            args = args[2:]
+        if args[0] in ('--public', '--scope', '--rooted'):
+            option, value, args = args[0], args[1], args[2:]
+            if option == '--public':
+                public.add(value)
+            elif option == '--scope':
+                scopes.append(value)
+            else:
+                rooted.append(tuple(value.split(':', 2)))
+        elif args[0] == '--strict-calls':
+            strict, args = True, args[1:]
         else:
             root_specs.append(args.pop(0))
     module = Module(path)
@@ -430,20 +553,23 @@ def main():
         if len(matches) != 1:
             sys.exit('ct-taint: %d functions match %s in %s' % (len(matches), symbol, path))
         fn = matches[0]
-        wanted = [n for n in names.split(',') if n]
-        missing = [n for n in wanted if '%' + n not in fn.params]
-        if missing:
-            sys.exit('ct-taint: %s has no parameter %s' % (symbol, ', '.join(missing)))
-        roots.append((fn, [fn.params.index('%' + n) for n in wanted]))
-    analysis = Analysis(module, scope, public)
+        roots.append((fn, [parameter(fn, symbol, n) for n in names.split(',') if n]))
+    analysis = Analysis(module, scopes, public, strict, rooted)
     analysis.run(roots)
     findings = sorted(set(analysis.findings))
+    shown = ', '.join(scopes)
     print('%s: %d functions reached, %d instructions in %s handle a secret, %d findings'
-          % (path.rsplit('/', 1)[-1], len(analysis.reached), analysis.secret_in_scope, scope, len(findings)))
+          % (path.rsplit('/', 1)[-1], len(analysis.reached), analysis.secret_in_scope, shown, len(findings)))
     for finding in findings:
         print('  ' + finding)
+    allowed_calls = sum(n for (_, cover), n in analysis.calls.items() if cover == 'allowed')
+    print('  calls out of the module given a secret%s: %d to the allowlist'
+          % (' (strict)' if strict else '', allowed_calls))
+    for (callee, cover), n in sorted(analysis.calls.items()):
+        if cover != 'allowed':
+            print('    %s x%d: %s' % (callee, n, cover))
     if analysis.secret_in_scope == 0:
-        sys.exit('ct-taint: no secret reaches %s; the roots do not match the code' % scope)
+        sys.exit('ct-taint: no secret reaches %s; the roots do not match the code' % shown)
     sys.exit(1 if findings else 0)
 
 
