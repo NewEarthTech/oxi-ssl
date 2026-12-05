@@ -635,7 +635,7 @@ fn fixtures_against_both_oracles() {
         stale.is_empty(),
         "differences that no longer occur: {stale:?}"
     );
-    assert_eq!(reference.len(), 1106);
+    assert_eq!(reference.len(), 1111);
 }
 
 /// The RSA chains verify: PKCS#1 v1.5, RSASSA-PSS signed by rsaEncryption

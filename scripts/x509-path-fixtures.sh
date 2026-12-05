@@ -1115,7 +1115,8 @@ ordpairs=(ee66-ext34 ee66-nc47 ca67-ext34 md68-ca79 md68-id62 ca67-nc47 ca67-int
   id62-nc47 id62-sig7 pur26-sig7 int34-pur26 int34-ca79 ca79-rootpl0 nc47-sig7 nc47-time10 sig7-intexp
   intsig7-intexp intsig7-rootexp ku32-intexp time10-pol43 pol42-pol43 nc47-pol42)
 has() { case "-$c-" in *"-$1-"*) return 0 ;; *) return 1 ;; esac; }
-for c in "${ordpairs[@]}"; do
+# ordcase: the chain and run of the pair named in $c.
+ordcase() {
   p=ord-$c
   rk=P-384 ik=P-384 lk=P-384 imd=SHA384 lmd=SHA384 bc="basicConstraints=critical,CA:TRUE"
   rdates=() idates=() ldates=() ku="keyUsage=critical,keyCertSign,cRLSign" eku=serverAuth
@@ -1155,7 +1156,8 @@ for c in "${ordpairs[@]}"; do
   has sig7 && flipsig "$p-leaf" "$leaf"
   mkcase "order/$c" "$p-root" "$p-int" "$p-leaf"
   v "order/$c" "${args[@]}"
-done
+}
+for c in "${ordpairs[@]}"; do ordcase; done
 # A name constraint on the root that the intermediate's own name breaks.
 sect ord-ncd-root "${root_lines[@]}" "nameConstraints=critical,permitted;DNS:example.com"
 sect ord-ncd-int "${ca_lines[@]}" "subjectAltName=DNS:int.other.com"
@@ -1555,6 +1557,26 @@ cert rv-rollover-a3 "$E:136" rv-rollover-a2 ca
 cert rv-rollover-leaf "$E:137" rv-rollover-a3 leaf
 mkcase review/self-issued-rollover rv-rollover-root "rv-rollover-a1 rv-rollover-a1si rv-rollover-a2 rv-rollover-a3" rv-rollover-leaf
 v review/self-issued-rollover
+
+# Runs added after the groups above, here so every earlier serial number stays:
+# the root's path length against a weak intermediate key, and an SGC usage
+# under a client purpose.
+c=ca67-rootpl0
+ordcase
+v review/sgc-ms -purpose sslclient
+# A broken root self-signature against the root's dates, all expired.
+v errors/root-bad-self-signature -check_ss_sig -attime 2200000000
+# The policy graph empties at the first intermediate, which has no policies,
+# above a second that maps P1 to anyPolicy.
+sect ord-ng-int1 "${ca_lines[@]}"
+sect ord-ng-int2 "${ca_lines[@]}" "$(cpol "$P1")" "policyMappings=$P1:$ANY"
+cert ord-ng-root "$E:138" - root
+cert ord-ng-int1 "$E:139" ord-ng-root ord-ng-int1
+cert ord-ng-int2 "$E:140" ord-ng-int1 ord-ng-int2
+cert ord-ng-leaf "$E:141" ord-ng-int2 pol-leaf
+mkcase order/nullgraph-pol42 ord-ng-root "ord-ng-int1 ord-ng-int2" ord-ng-leaf
+v order/nullgraph-pol42 -explicit_policy -policy_check
+v order/nullgraph-pol42 -policy_check
 
 if [ "$failed" -ne 0 ]; then exit 1; fi
 
