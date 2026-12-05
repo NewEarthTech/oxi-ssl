@@ -157,3 +157,52 @@ impl Params<9> for P521 {
         "011839296a789a3bc0045c8a5fb42c7d1bd998f54449579b446817afbd17273e662c97ee72995ef42640c550b9013fad0761353c7086a272c24088be94769fd16650",
     );
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::residue::{Modulus, Residue, reduce_low};
+    use super::{P521Field, reduce_low_p521};
+
+    /// Low halves at the edges of what the reduction sees: zero, all ones,
+    /// the prime itself, one limb or bit set at a time, and the lowest limb
+    /// at each extreme with the rest full.
+    fn edge_inputs() -> impl Iterator<Item = [u64; 9]> {
+        let p = <P521Field as Modulus<9>>::M;
+        let mut inputs = alloc::vec![[0; 9], [u64::MAX; 9], p];
+        for i in 0..9 {
+            let mut single = [0; 9];
+            single[i] = u64::MAX;
+            inputs.push(single);
+            single[i] = 1 << (i * 7 % 64);
+            inputs.push(single);
+        }
+        let mut low_max = [0; 9];
+        low_max[0] = u64::MAX;
+        inputs.push(low_max);
+        let mut high_full = [u64::MAX; 9];
+        high_full[0] = 1;
+        inputs.push(high_full);
+        inputs.into_iter()
+    }
+
+    #[test]
+    fn p521_reduction_matches_the_generic_rounds() {
+        for t in edge_inputs() {
+            assert_eq!(reduce_low_p521(t), reduce_low::<P521Field, 9>(t), "{t:x?}");
+        }
+    }
+
+    #[test]
+    fn p521_products_at_the_edge_of_the_field_are_exact() {
+        type Fe = Residue<P521Field, 9>;
+        let minus_one = Fe::ZERO.sub(&Fe::ONE);
+        let minus_two = minus_one.sub(&Fe::ONE);
+        let mut one = [0u64; 9];
+        one[0] = 1;
+        let mut two = one;
+        two[0] = 2;
+        assert_eq!(minus_one.square().canonical(), one);
+        assert_eq!(minus_one.mul(&minus_two).canonical(), two);
+        assert_eq!(minus_two.mul(&minus_two.invert()).canonical(), one);
+    }
+}
