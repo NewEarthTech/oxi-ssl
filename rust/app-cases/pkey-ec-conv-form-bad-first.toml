@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["pkey", "-ec_conv_form", "bogus", "-in", "missing.pem"]
+status.code = 1
+fs.sandbox = true

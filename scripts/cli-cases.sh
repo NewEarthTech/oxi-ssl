@@ -85,6 +85,17 @@ unhex() {
 #   seed 07 07 ... in BER that is not DER, which RFC 5958 asks readers to
 #   take (docs/research/key-formats.md, "BER key files", names each);
 #   ber.sig: its signature of msg.txt.
+# - RSA, RSA-PSS, RSA-PSS-SHA256 (restricted to SHA-256 and a 32-byte
+#   salt): 2048-bit keys kept as the oracle made them once, in the same four
+#   files; RSA.trad.pem and .der, its PKCS#1 RSAPrivateKey; RSA.pkcs1pub.pem
+#   and .der, its PKCS#1 RSAPublicKey; msg.sha256, the SHA-256 digest of
+#   msg.txt; RSA.sig, its PKCS#1 v1.5 signature, and RSA.raw.sig, the raw
+#   PKCS#1 v1.5 signature of msg.txt itself; RSA.pss.sig,
+#   RSA.pss-max-sha1.sig, RSA-PSS.sig, RSA-PSS-SHA256.sig: PSS signatures of
+#   the digest, kept as made once.
+# - ED25519.enc.pem, RSA.enc.pem, P-256.enc.der: those keys encrypted under
+#   the passphrase `secret`, kept as made once; pass.txt: `secret`, then
+#   `next`.
 # - mu.bin: a 64-byte mu; truncated.pem and garbage.pem: files that hold no
 #   key.
 key_fixtures() {
@@ -160,9 +171,170 @@ u+X5iHdlzuInDC/FNiqRbaVWJ95sabfBa/11Gq+O5AD3tmRMTTF4fLwlpc9ABbgj
 xg==
 -----END PRIVATE KEY-----
 PEM
+  # RSA, RSA-PSS, and RSA-PSS restricted to SHA-256 with a 32-byte salt,
+  # 2048 bits each, made once by the oracle and kept as written.
+  cat >RSA.pem <<'PEM'
+-----BEGIN PRIVATE KEY-----
+MIIEvAIBADANBgkqhkiG9w0BAQEFAASCBKYwggSiAgEAAoIBAQCiLYswgO27ALVc
+9MN55shhjS5tqmjhrNCC8qWuD1fogWH0mk7hT6Gzi8Y0UpJspodPz+6A9wBjvbc9
+zbAG5rWRz/Do6O1NET2Jv01p0/omSva1usVkQuMe/dnUgdOi2rx8M2ZWA9s3mW4+
+pNMXfN11AtYhZnXP37AbtrvfgFFFavLbdsyeoWVnpDCCHWhd0XPtguKeLlOU8o2z
+T984/Ze1aMEkBefaMKeZB+K1WXQzHX96MItrYTMoB3uVS8So76VPvIehwbAhZNWY
+D0Z1YP5oK5nvfQvhQy89dOBenb3WCPiFdeOs8p0fpCvYdOaAYVSsBHE6Sn3GXWOX
+W829Sa7PAgMBAAECggEAEMqZYjy/IIEKxiSbhqgT8DG/cGBX+qG7dwtrhxGUnwCi
+ZUKCz0ZA7keXDnzMJ064rNVREu5ADpOqgM4mnxhNDVtTzLGtPDEAR55UhBQMDuHt
+GFTNsjtQq7lJz/xfLrnqEQv7WQWOMXwD052aM5DclwxjolKq+QpmgAAUBKiTAZZO
+e8z0Ew4gUkIaRiV64j06DVoZOWpJdvyNgAULoza1oJOUt2Sr7aQD/33+OvzFtCMv
+k/Fp/T+IdWY17cUGYs8ett3oyBeazvl5LQtjf8Am4DJzb6GjsbEHnpLF9W5s8fiw
+fRnz64CgiHUetqQq2++3IG+SAjM/ifbM9zsO+ST+IQKBgQDNnN6KUoF0I9No4RRO
+BPgA80/2zgYhOxTPGDAvgdhhaVcitl2kxmFOWm8S9xXMobyuFZxKul108Lb4iHEO
+fbNdfzredXn/Sb0vfDx580wXOuHBWZs5r3ksIPCWRbjBkxcLLnlb2RDsGs6l4VB4
+tQCKyCGXFV7ElISCAivBHJCEbwKBgQDJ68kGyCpNpSLy9/M9Gs1nLzz0K1M6vC70
+Gc+faEgiiTeeR0YVOgewfTS/76ZEXec2zLA/wtI3xtLURz1JpufwlsdbV1ADcZw2
+NU5RK/Gt/NpWXapPxuE4wYp5vUcQDbAExsZ3XH27KhWPLg8miskozpAK1xkelFJx
+HaqBT7RroQKBgD0pp81Pw7Bvo8i0A509vyRRPH03Rf2GnKcKE/Nd1acMdd4ej3af
+iHyNTDNBCtwHVKAYT5ivHXPW0ybVN4RPAhcS7MkV+wdkwQEqHLdOF1llq5gfdpxP
+RWVKGycocFAs2BL8bR9UT8NcKhKQFqcBeLrP06Yktj8VyuD9klRskdTDAoGAQSnk
+wFmMvW4Tr1GxoACsVSZ7h1kMDSJ6DLDfvlQLI4og9uWNioAlxyFBCsguYlXjrl20
+a39WFEYH+BXdg41nwM8IG0Q8QEBD54KgebWy0zGMzN6BfilyubxMEimxa07fhUsY
+9aBVuzdDqed1YDzd2lt/ROBR7Pp0+KhYRE8SrMECgYBtk1+4m7vdaggliv6JTJiS
+Odykb75c0DrzRVtmL+0JJHPQ+4awGHkNHQUhEJ4pdoMZxKkZGFKw09Vle70x0GMW
+DNEum1u3bCaxX3TFqrE+ts0RV82XSD8SX92giaDITnAZL8t+L2LacGD2u21QQDi2
++z05lXAbqSSC1JHD1akqyw==
+-----END PRIVATE KEY-----
+PEM
+  cat >RSA-PSS.pem <<'PEM'
+-----BEGIN PRIVATE KEY-----
+MIIEugIBADALBgkqhkiG9w0BAQoEggSmMIIEogIBAAKCAQEAp0uRzFobX8uy3fcX
+sxGVWTm7AU12EZCTO46e5OmA57aEb2vCaJRQbshWl5Si5gMoohWAc+gl994e2ERk
+1Vn9PavU08m2jTx37SKFZrFxgHt/gRzrUmLKlo7uWHVRAgceJnhq8VTkGLrqss8S
+Uymweh5BLF40D13fieW/4g+DZp+QVSnY3W+m0mtJ61lM1o/E++EEx7un/kQkX8iS
+FCkYHx35yyTqPst93EW50BzH0QvaBwENATTq/RxW6le1js+X1utJlG0pAx3BeZEz
+Qlve0kjUTGQgfkUKGDkZm4gnQ3p9+yGD5yawKpN9xRBa6GNk49Qpt01j6tDtCKTS
+JdFazQIDAQABAoIBAApEpqXC0BRQpeFe1asNhLutwe8iCIGqfIb2yYTmWh2ew8Es
+/Yk6tTcff8Uc/+SbRAayyCgVEyOEFCOVCxVXSSZcYhs/sb84e2noKQT1FjDbI6fS
+lRUA8EtOaY2vYbH8qtqUoIfAfKGR827XK9pD4EuWiMyG2a4pxlsp6V2gMyH8xsiv
+xufUrtJjAEKPc+wWTc+Xwh99NUX0GaP07PxrW9H0c/cxikGwMZ6MqsNhgfN8vg2O
+4gbuSwX5z7a8jkRJJUrxAwkGVWPkzEqSKjCrKSkAMMRip043COr57FDPoYt0ENt5
+cJMfX4bcu7mSy2U1F9LkHMk4U8dGuLMDGiJqMycCgYEA2b58sh6wZWIzOKEPXLRv
+9kgSUQypspLkyLoxBARq9xFQTpG/OHw5hzm27ZNcIReOXt0W5PjXuCqYnPGoCJh5
+i96Y+lyZabw5lCF52Jk6QCzHsDJSYcnAOnG+Kv4oaeTb/sV1vSrVJ5D3svKnlTKl
+/DCMKkYgfALyb5WnpKJdXrsCgYEAxLAIqaZd14B1gSs/8oRvz9rAfwT4IphP0sf0
+WT+cgsnAsOEHqp4bQGFvDWdX+IlldCTb9XL50w5I8OQ1SrWFtap3y8uES6gf1Gmo
+wnCH/7C3B1zVt+dhAQkq0e3aSqZF4zBOYOeI5IQUvQYd/rODXZBgrf2wlNCDMnbJ
+zzHoCBcCgYBFtjzJ8hVbgCMSAE6gyYwG93AVzs4NxAXHVgUXWiq8yyhA31yvQuZQ
+KuQsD7+xQI9uQ65uxFScO9b8eEnp5pcTdsLXdQoQ1hhBGq6d8AC8RxnviUzizerj
+S0MtFI3vyTu9x444cBwqPLlw60tH8x09LnXRmv4PdgoUO3+er/TgvQKBgCLRzxbJ
+fv9xnFu7nlx+mZTAcyeJZ6woLqlwAI/0NO7qbJRjognQZ56kIRbMXsR+/ljrVY1E
+R3nXo44RuGV7cSpR/Vc0tjz2jHv8IIYbidf4Hs7M3oDqE0AtsUjsxKJGgUTQ/m8l
+ThS2VT2JYbH/cZgUwSjMKoCN0UwTv3JQsXUNAoGAaleuC1Fb/mTc5jVXXTYywZSo
+7MYAy17dYW1mjOFlk94FO9NZmeROG7gB6pU4eTqBaqEMDBU2mjKrsX1NqGvx753a
+/5hberkyoM4q1JCTKD7JzH0G+ag0uFvKilfutB1zH/3CkQZVmrj9Hl2ILr3YDOg0
+LsFJ0ajNwkf1IMhpkWw=
+-----END PRIVATE KEY-----
+PEM
+  cat >RSA-PSS-SHA256.pem <<'PEM'
+-----BEGIN PRIVATE KEY-----
+MIIE8QIBADBBBgkqhkiG9w0BAQowNKAPMA0GCWCGSAFlAwQCAQUAoRwwGgYJKoZI
+hvcNAQEIMA0GCWCGSAFlAwQCAQUAogMCASAEggSnMIIEowIBAAKCAQEAtADFtOm9
+Em12A9d5eVHY8SOSO4epEmSWI+XQwkesRs5Wom0W12WsVFqgZOT0vDuVn7QZHkfE
+oZTch72raXdSzeqBPp2u+bLjL3KaEKfdmqnAMOSZlXbMBHCkDraTgtgAk+HCM9p0
+EpRO22f0+b7wCcOY51Tjm8OSLFZWZJjot39I4dNN38VICsbAf8L3W3gB7IasK0Oo
+BKCUo41xdlEMPe9KrDp0QR9wjPhrQ2Eem4Tkz+ybSWORe4myEzsxw7GdlMOmFiHm
+7epsl7lfGILTsD1zWynqRy60r68bw85F+Qr2/m5xcSjQRMj3DTBOU0xN9JFhLnzs
+PkFxQvKAAMS9RwIDAQABAoIBAEqVCVYpBQTGIwB7fuMERTnA7d3Jm4W59LXCCsn8
+7YZXB3F8dtrfz1QSSuQTM85sd9X4xvGTdgcnSWra7VOhM8eLM2sQ5cejVdu6hdiB
+3WGwlSgNCA/0bZsnWuqXvq4XtsGPaKqYiMCL/9KME+aJNScuisPLGhXXplDFoz1C
+WCZzHmPWzgVzYwZflknB0IVRXVEVTduLe+z7OxxW/0dkGwAgs2/GVDwScwwQjcav
+IG79kOSfG2DcjUxT+2Y1DQ3/GWtdSQBdiQ2qgCbuYxkMXkl/VXfA3vWm3DS0DRiI
+PJ2iRphw+OIFzPvkymEd3EOMXk48Ldp4F+nmyNp7apiJV/kCgYEA34x0zE14clrO
+WcoETTXPiIKGI//MPy9yRPfC3VbUer/anYTck0r3uqYAT7iKrcp8jukBaRtlQ970
+SCS22xWP6kwBF7aTwHrEgwNjafYYIRyVG2Kmr5j/tyRZU9n45n770xMz6nBG9OKi
+7JZp2JAkRslpdH7uLpnES7h8c2Eyk+8CgYEAziIRQOahW4Xe3+g20OIzUSizfGaj
+zdW/8miTokGEMQcbq8cP2zw5Oc1/7nxkEJHZZtPQV3h3gvCMHu3d7kKoArAfHfBm
+SpVpdmFcWC0PkCmvrbfTvQVEdBq3TlIsn5cH7kiX9LT+WzlBCyEluyjGRngCZb0X
+YAqSs0bQ5tfJtCkCgYBkB0hYBq5HlSRSfxevqM1lSupU/2fYOhXKkIasXecTyfc7
+lrDQY7I33YG0KmI7Y6iald5gtrZ4STJLecosfBh6gWnXv4WbkhOOgByi1FB1uIFr
+0Je/aRm7TFOANr+t+9IY37XSSE0n1KWMcb2I/u6MkiFS1F0lkv6H11QwmKR2FwKB
+gQCaI2NfcpYKCCrGp7AFtn/FGnhMd7vZORLVQ1nSJMeimbwZUTsMJxZroL0fKijx
+Mv6sI4tRPSWw5gsBPcGMXo+fou9BxffXoa5A9UDGNrvCg0l4z1Mnrv6nCyszB8OS
+eq9VgTcPpx/kOwXmOp0qPK03GJpCVYlbKczU/glL9ORBMQKBgFVZNhIqNkheVts5
+kGEWvaf66BtQTnmatpPGuy+x6FNX/78vObc/jhKrUfBpmovyB5cIuX8pzfvuPojl
+eTOLSxznU5D4e78zbrNhV52JxHTrUgp+22PYBY+kw7cD+JRcWvfYHo+7jikg19Ny
+rZGDdj2uomZuaPtuPZw0UI0i4j7g
+-----END PRIVATE KEY-----
+PEM
+  # Encrypted keys under the passphrase `secret`, made once by the oracle:
+  # ED25519 under AES-256-CBC, RSA under AES-128-CBC, and P-256 as DER
+  # under AES-192-CBC.
+  cat >ED25519.enc.pem <<'PEM'
+-----BEGIN ENCRYPTED PRIVATE KEY-----
+MIGjMF8GCSqGSIb3DQEFDTBSMDEGCSqGSIb3DQEFDDAkBBDjdL8DWAwm/FtakjmG
+LIXMAgIIADAMBggqhkiG9w0CCQUAMB0GCWCGSAFlAwQBKgQQIiDs3yFJNLOzaxVa
+Eer11wRAW/UGXinPEuTXCumF8ncTkATiGRLLef2IIDT1luSIECPI3SrrFGUMFTFl
+aBNXX3HAZKMASq/i3YdUXEa2PsAz+w==
+-----END ENCRYPTED PRIVATE KEY-----
+PEM
+  cat >RSA.enc.pem <<'PEM'
+-----BEGIN ENCRYPTED PRIVATE KEY-----
+MIIFNTBfBgkqhkiG9w0BBQ0wUjAxBgkqhkiG9w0BBQwwJAQQ2g5Cm+j+/7G04SLe
+hGmPUwICCAAwDAYIKoZIhvcNAgkFADAdBglghkgBZQMEAQIEEKS0d61di96izBZL
+PSYaiNwEggTQ3gcNQuukEChyZoZVSzcymXw5Qtg0HDt61wK+0srmiaJdgyONNphz
+fimJYq5dWRGDYBX4mJduG8edzIrPbBsm8PUvxAvjz3b2S78zBaSQFIiVBdXAGPIa
+0MTCYjI/CzuPFxITcQwbCLZXHScnyHyuYCH5g3qqRIcP4YhYAB/4YrZj8VLRmj3q
+sUJLG/fnCcNb39cHrWu3Cfrj9sUvSUv9/nUrbed7/2P27lVEGvv87TizJ8dXj44v
+xbNTFJv6s5iilu3HxjmEE2dMlCMSb2IezRDsmGQDTSeXW/sI/dUgNvMphrXxdeBY
+sNoo5rEiLUTVT7KfUT9g6Ocg/RjeACFeBpjR7ExbJQhzn/5uBkB2eYSrcV6Jmapu
+x7ODKxic8g+Z404LwoJcyPhETExrR59wViX8PlythkzGV3tRDLV1XDUw2RVf9Cxx
+9LBiXjlg45QcL4TkBe3OAQD+hd0u6rzybkd5IlDj2zfm3zucxAs1bR18G459Z2dD
+Vvt0UFE0bgxIJtrZtxRLr+POjDVSabdFuNOvEbBA1ie8dzVPJG8Tufph91g4Nwgh
+Qn0r1Sfm3d4d72h/iL9iJG2vzIC8jrreBtnYK3J5+aZbg2m7MKq9mjyO3uwuX7ct
+qGRwEoiAMKukdXKjG1100fkt83v2UAqePfu0thsEi0HG/O9RsItnpiBZ4wSGLTK/
+RCXf1o0YnayJI3caALgnnugyoDbfgG0pqpw8XGHkXVt4jDiXIo2oYUSZ7WKW03qm
+CpxNrnC/uguMDUZMVQCv9P1ICh8a9ciSndMDqoI19zTHYAQva2uISbEj+skOig6z
+suPXdBn7XQi+pAYD/NnMp3hcrqdn2Rny7Xp+grRauixWPEo6UWXM3Dv18G8BO7/a
+CbjuLSJquB3flSC96wjOowsgn4wjrf0+y0PZRl8gKDYS4Q3g1drRfOBFPdIFI4Sz
+aK5r/EcxQqZW4pUUf0m3ImSVqCeCxA8tbzYnn4f/Z6U4gbQbFRocDunCn/A5HyGt
+xWysQYk7m9RlHX+MVjtAkhsc9VTguj9qs8G4BTbgpsB7TOdOQJAIPCXiGuyHsvFU
+XqtURh7oCYZ2cam3RiRQdbHmFtMSDr3DY3vl/BQMy+LtRHZqJobwZYzlgMB57uBF
+w+2qqyMTD+fOnt08BtteUuigVnf2bzV5t4i1ML2VR44EffJXRWeCIyPzJH+9Zo2O
+Q8YbgDAuZzxHnaGiQLpz9/PwDyCdzmpJeUdgrHMmI8TzvBxRHkHoJDVgQ5QYIijt
+vsffhZr+xViX3eK9OUBrKmDflIVVHv1wFr3kqNOgNZZI8TIng3bIpQkD+uEir3br
+mUHQuvXnC9gXa1Lk20yNbOh/twx514/WjZP21cHz8xMuOZSIYOKnfGfowuZOIXv/
+p2ykNeu3RC9gvugY3VKCid9pH8FQOxUgQ5IUgmt1ifJwiGhYrBrMV6JIawgp2SGb
+HtxZTap3rbYTnE/VCehVqySdlG2N7cEycUddTbHzAZ8gI3oBY4XoKgK4w+WpkVjd
+io7FuzW3D+ZoavUWgMAGh+aBxS38JRzfGjSR+QjBzJz9Oh52fSFF35z4+3IHBRNE
+i7HlHYJahc/cd1yCuy2xpakGka7cXrX4Lx1S+tfojbg27CovONNM38c=
+-----END ENCRYPTED PRIVATE KEY-----
+PEM
+  unhex 3081f4305f06092a864886f70d01050d3052303106092a864886f70d01050c302404103eb9303f97a9033613dbb929d8ce271102020800300c06082a864886f70d02090500301d06096086480165030401160410fdf35cb94f33cf3a2a7866802d2494b00481906f0a1f7f2c9432c46cb7c251a97fbce10cbb218e7392b72c2d49179e92256cdd243797aba734fae409ae284883276b81b5a28486e9ea770fdfd4177e9607cd408309e4cb8a6fb8c028f47c62068aab5073f337b745bf33cc43c1828df97e98dec984e49f50128042f69bfaf8732ca271665ee239ad8e056d2bcae127f17e2c0364f279d3157f163d99a68109dad0e991 P-256.enc.der
+  # PSS signatures of the SHA-256 digest of msg.txt, made once: RSA with
+  # a 32-byte salt, and with the longest salt and MGF1 over SHA-1; RSA-PSS
+  # with its defaults; the restricted key with its own.
+  unhex 496c426cdbe4322b41986ac03a6a3dea9b3763a90fb0885699bc32d132100de79993b80ba7c4e51036f4dba8d81b758dd8ae6f218436d8ec3f958d17b4075e2134b7f907f54aa3bc1a7686039ecf98efd2227a2a6ebc97efca90edd7b74047aac120e277802515c7649c9ad1a5dbbab0ca6534f5d0614053f961b2e1f23392542123278df4efa961396b9631dd86ea03980d431dd58393e1ea2dedf4999e92749db492f61f5ec4741214094cf3265cd45a3ac8c300d11df11afa635bd8aa0a2e65975d008e81c1b5b536e984a1af122be4f5f5da19587156940567b3137e41699de2b62d7a80188b085ba735cfe1a9e64d3d7fd128cca3b10e7c1a95a18ebc2d \
+    RSA.pss.sig
+  unhex 730ddb5823e94168f577294dd774071c75ddb1649176e1564d4e1e1605e16fead01e63a37ed2981914c2f111f8ea7358cc1fd3bb71bfe2ef275eb70280b2d590f37dd3e23484e7b80677a34854376ea8f127ddc84f3328f2ca9ec211574430f29925827440e402cdc4fe563224f1e6fed9d6c79e6e6ff0b68c46bfd7b102b24d21ae5595675d08b9d702b8db151c11f4a62bb3c516a5321ce9ecf8f25d10b9b79b2dfa46eadb38e70093af8c0ada91df2d4b0552a058828bd655d1ed41a88f06cf95e1d1a64763b681e2459d0b5bdc246f20a2fe11ea6e406c6e7b08792d5b1ae6b4fa18d689db254c8be871b7aadef11c59dccbd37041adf21071d8df2e6d8a \
+    RSA.pss-max-sha1.sig
+  unhex 3b76a12dff022ee80800a27b84c7773db6918d3238cb2e6b59577e7c2c3c31be1b562725acd3c739fdfeb6cab76702c30554fe98c16631623ff6612f307c16a53cd420c9b1325613074cd217b71888e68fcc149f650a1615f2ed5f4941933b55ee3d3cfba2919965dda50a8ddbe2312bbf2e62dfab5ec3934b4074fb6609eee48f72129898cc797574c51bfc60a04992e82e1eed2353d956e45eb509481a82d0fa19c6c5ea6591c5dd48490946e25d17c3b84d0b5ffa7d6ee605fc7ecfbc4cbd0757f80774eb146e7d948b773411983e1de2eb6da434c5775e9d2fa02967ddd697fb78e84d335a04d1fe46d515f7eff43622110db2e49bebbaa506068274b788 \
+    RSA-PSS.sig
+  unhex 09d46ac1a10d0cf0a98618e70af14e48af88b985559f679c1331c3c170969a566325de4abb4e3b4b66f996ad3836d931a45f5e63fbfe6325aacd4e7030ff3ed11bec34abbfc42b6028d5a03f9e0653cdb73f85485727c6847609071ffe5d3a1d8fc10a292219f28d8160dc58c3fe292344542d8d5c4fc016905bb2b4b9e7f2c35e14c19154f0aa76a00712a84f9c2fac9dfccfe1b422e65edb8598439c1af5fcc0003b9e73c086f19c6edacd8a92b915cb1d79f965d4197eb5c9d55138c99727b544cb1fb7a61d7d77053fbdefaa5a39c89910a074b0ec4c5cf8b16873a4306bc51cd156506542ef2d462d21da839136532dca3987885eb9c67466ef45b23cf1 \
+    RSA-PSS-SHA256.sig
   for set in X25519 X25519-peer X448 X448-peer ED25519 ED448; do
     "$oracle" pkey -inform DER -in "$set.der" -out "$set.pem"
   done
+  for set in RSA RSA-PSS RSA-PSS-SHA256; do
+    "$oracle" pkey -in "$set.pem" -outform DER -out "$set.der"
+    "$oracle" pkey -in "$set.pem" -pubout -out "$set.pub"
+    "$oracle" pkey -in "$set.pem" -pubout -outform DER -out "$set.pub.der"
+  done
+  "$oracle" pkey -in RSA.pem -traditional -out RSA.trad.pem
+  "$oracle" pkey -in RSA.pem -traditional -outform DER -out RSA.trad.der
+  "$oracle" rsa -in RSA.pem -RSAPublicKey_out -out RSA.pkcs1pub.pem 2>/dev/null
+  "$oracle" rsa -in RSA.pem -RSAPublicKey_out -outform DER -out RSA.pkcs1pub.der 2>/dev/null
+  "$oracle" dgst -sha256 -binary -out msg.sha256 msg.txt
+  "$oracle" dgst -sha256 -sign RSA.pem -out RSA.sig msg.txt
+  "$oracle" pkeyutl -sign -inkey RSA.pem -in msg.txt -out RSA.raw.sig
+  printf 'secret\nnext\n' >pass.txt
   for set in P-256 P-256-peer P-384 P-521; do
     "$oracle" pkey -in "$set.pem" -outform DER -out "$set.der"
   done
@@ -219,7 +391,7 @@ ber_fixtures() {
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 export OPENSSL_CONF=/dev/null
-key_fixtures "$work/keys"
+key_fixtures "$work/keys" </dev/null
 "$oracle" pkeyutl -verify -inkey "$work/keys/P-256.pub" -pubin -in "$work/keys/P-256.digest" \
   -sigfile "$work/keys/P-256.sig" >/dev/null
 rust-anything app record "$work" --no-traps \
