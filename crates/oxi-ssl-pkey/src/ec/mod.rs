@@ -1,11 +1,6 @@
 //! Elliptic-curve Diffie-Hellman and ECDSA over the NIST prime curves P-256,
 //! P-384, and P-521 (SP 800-186, SP 800-56A Rev. 3, FIPS 186-5).
 //!
-//! Operations on secret values run in constant time: field and scalar
-//! arithmetic have no secret-dependent branches or indexes, point addition
-//! uses complete formulas, scalar multiplication uses a fixed window whose
-//! table lookups read every entry, and inversion uses Fermat's little theorem.
-//!
 //! ```
 //! use oxi_ssl_pkey::ec::{Curve, PrivateKey};
 //!
@@ -31,6 +26,59 @@
 //! key.public_key().verify_digest(&digest, &Signature::from_der(Curve::P384, &der)?)?;
 //! # Ok::<(), oxi_ssl_pkey::ec::Error>(())
 //! ```
+//!
+//! # Methods
+//!
+//! Field elements and scalars are Montgomery residues (Montgomery,
+//! "Modular multiplication without trial division", 1985); P-521's Mersenne
+//! prime reduces without multiplying. Points add by the complete formulas
+//! of Renes, Costello, and Batina ("Complete addition formulas for prime
+//! order elliptic curves", EUROCRYPT 2016, algorithms 4, 5, and 6); runs of
+//! doublings between additions use Jacobian coordinates (Hankerson,
+//! Menezes, and Vanstone, "Guide to Elliptic Curve Cryptography", 2004,
+//! section 3.2.2), which is exception-free on a curve of prime order.
+//!
+//! - `k G` (key generation, signing) uses the fixed-base comb of Lim and Lee
+//!   ("More flexible exponentiation with precomputation", CRYPTO 1994) over
+//!   signed 5-bit digits and a precomputed affine table, 13, 20, and 27 rows
+//!   of 16 points (13, 30, and 62 KiB), that `scripts/ec-base-tables.py`
+//!   writes: 15 doublings and one mixed addition per digit.
+//! - `d Q` (ECDH) uses signed 5-bit windows over a table of `1..=16` times
+//!   `Q`: five doublings and one addition per digit.
+//! - `u1 G + u2 Q` (verification) interleaves width-5 NAFs in variable time,
+//!   inverts `s` by the binary extended Euclidean algorithm, and compares
+//!   `x mod n` with `r` in projective coordinates.
+//! - Inversion of a secret raises it to `m - 2` by sliding windows (Menezes,
+//!   van Oorschot, and Vanstone, "Handbook of Applied Cryptography", 1996,
+//!   algorithm 14.85), whose exponent is public.
+//!
+//! # Side channels
+//!
+//! Signing, key generation, and ECDH run in constant time in the private key
+//! and the nonce: field and scalar arithmetic have no secret-dependent
+//! branches or indexes, every table lookup reads every entry and selects
+//! through `subtle`, every digit takes the same steps whatever its value,
+//! and the formulas are complete. `scripts/ct-scans/ec.scan` checks the
+//! optimized code for riscv64gc and x86_64. The branches that remain decide
+//! only what the caller sees anyway: whether a key or nonce is in
+//! `[1, n - 1]` (an error), whether a product is the point at infinity
+//! (which no valid key gives, and which is an error), and whether a nonce
+//! gave `r = 0` or `s = 0` or an RFC 6979 candidate was out of range (a new
+//! nonce, at odds below 2^-32). Verification handles only public data and
+//! runs in variable time.
+//!
+//! # Stack
+//!
+//! Every operation with a secret wipes the stack it used: 8, 9.5, and
+//! 13 KiB below the caller for P-256, P-384, and P-521. The wipe writes all
+//! of that region, so it is the least free stack a caller needs, and on a
+//! small embedded stack it can be more than the computation itself: on
+//! thumbv7em the deepest operation needs about 6.4, 7.3, and 10.4 KiB
+//! (static bound of the compiled frames), deterministic signing for P-256
+//! and P-384 and ECDH for P-521. A task stack of 16 KiB covers every curve;
+//! one of 8 KiB covers P-256 alone, with nothing to spare above the caller's
+//! own frames. A stack that is too small faults on a target with a guard
+//! region and overwrites memory on one without.
 
 mod base_table;
 mod curves;

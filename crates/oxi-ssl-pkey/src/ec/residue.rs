@@ -3,8 +3,9 @@
 //! [`Residue`]s; a zero-sized [`Modulus`] marker picks the prime.
 //!
 //! Every operation runs in time that depends only on `N`: no branch, index, or
-//! loop bound depends on a value. Selections go through `subtle`. The one
-//! exception is [`Residue::pow_public`], whose exponent is a public constant.
+//! loop bound depends on a value. Selections go through `subtle`. The two
+//! exceptions are [`Residue::pow_public`], whose exponent is a public
+//! constant, and [`Residue::invert_public`], which takes only public values.
 
 use core::marker::PhantomData;
 

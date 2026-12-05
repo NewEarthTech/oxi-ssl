@@ -4,11 +4,10 @@
 //!
 //! Signing is constant time in the private key and the nonce; only the count
 //! of rejected nonce candidates, which is independent of the nonce used, can
-//! show in its timing. Verification handles only public data. It runs the
-//! same constant-time arithmetic (Fermat inversion, a Straus double
-//! multiplication with full-table lookups); the variable-time parts are the
-//! branches on public values: parsing the signature and its range checks,
-//! and the final accept or reject.
+//! show in its timing. Verification handles only public data and runs in
+//! variable time: it inverts `s` by the binary extended Euclidean algorithm,
+//! computes `u1 G + u2 Q` with interleaved width-5 NAFs, and compares the
+//! sum's x-coordinate with `r` without inverting `Z`.
 
 use alloc::vec::Vec;
 use core::fmt;
