@@ -730,7 +730,31 @@ mod tests {
     #[test]
     fn from_components_names_each_problem() {
         let problem = |fields| components(fields).err();
-        let cases: [([&[u8]; 8], KeyProblem); 9] = [
+        // d + 52 = 2805 still fits q - 1 = 52 but not p - 1 = 60, and
+        // d + 60 = 2813 the other way round. With p = q = 61 (n = 3721, d =
+        // 53) q has no inverse modulo p, which is named before a wrong dP.
+        let cases: [([&[u8]; 8], KeyProblem); 12] = [
+            (
+                [N, &[17], &[0x0a, 0xf5], &[61], &[53], &[53], &[49], &[38]],
+                KeyProblem::DeNotOne,
+            ),
+            (
+                [N, &[17], &[0x0a, 0xfd], &[61], &[53], &[53], &[49], &[38]],
+                KeyProblem::DeNotOne,
+            ),
+            (
+                [
+                    &[0x0e, 0x89],
+                    &[17],
+                    &[53],
+                    &[61],
+                    &[61],
+                    &[54],
+                    &[53],
+                    &[1],
+                ],
+                KeyProblem::QinvNotInverse,
+            ),
             (
                 [N, &[16], D, &[61], &[53], &[53], &[49], &[38]],
                 KeyProblem::BadE,
