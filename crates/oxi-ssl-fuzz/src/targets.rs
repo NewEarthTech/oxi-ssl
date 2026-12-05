@@ -47,6 +47,10 @@ pub struct Target {
     pub invariant: Invariant,
     /// The largest input the mutators make.
     pub max_len: usize,
+    /// How long one input may run before it counts as a hang, in
+    /// milliseconds of a coverage build, which runs several times slower
+    /// than a release build.
+    pub timeout_ms: u64,
     /// Runs one input.
     pub run: fn(&[u8]) -> Outcome,
 }
@@ -64,6 +68,7 @@ pub const TARGETS: &[Target] = &[
         ],
         invariant: Invariant::RoundTrip,
         max_len: 1 << 16,
+        timeout_ms: 2_000,
         run: der,
     },
     Target {
@@ -77,20 +82,25 @@ pub const TARGETS: &[Target] = &[
         ],
         invariant: Invariant::RoundTrip,
         max_len: 1 << 16,
+        timeout_ms: 2_000,
         run: pem,
     },
     Target {
         name: "private-key",
-        about: "PrivateKey and PrivateKeyInfo from DER and PEM, written back",
+        about: "PrivateKey and PrivateKeyInfo from DER and PEM, written back; no SLH-DSA s-set seeds, whose keys take seconds each to check",
         format: Format::Der,
         seeds: &[
-            "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/keys/*/priv*.der",
-            "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/keys/*/priv*.pem",
+            "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/keys/E*/priv*",
+            "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/keys/ML-*/priv*",
+            "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/keys/P-*/priv*",
+            "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/keys/SLH-DSA-*f/priv*",
+            "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/keys/X*/priv*",
             "crates/oxi-ssl-conformance/vectors/oracle-der/*.pkcs8.der",
             "crates/oxi-ssl-fuzz/corpus/private-key/*",
         ],
         invariant: Invariant::RoundTrip,
         max_len: 1 << 16,
+        timeout_ms: 30_000,
         run: private_key,
     },
     Target {
@@ -105,6 +115,7 @@ pub const TARGETS: &[Target] = &[
         ],
         invariant: Invariant::RoundTrip,
         max_len: 1 << 16,
+        timeout_ms: 5_000,
         run: public_key,
     },
     Target {
@@ -114,6 +125,7 @@ pub const TARGETS: &[Target] = &[
         seeds: &["crates/oxi-ssl-fuzz/corpus/cli-opts/*"],
         invariant: Invariant::NoPanic,
         max_len: 4096,
+        timeout_ms: 2_000,
         run: cli_opts,
     },
 ];
@@ -128,6 +140,7 @@ pub const SELFTEST: Target = Target {
     seeds: &[],
     invariant: Invariant::RoundTrip,
     max_len: 64,
+    timeout_ms: 1_000,
     run: selftest,
 };
 
@@ -267,12 +280,29 @@ fn read_private_key(der: &[u8]) -> Result<PrivateKey, oxi_ssl_pkcs::Error> {
 }
 
 fn private_key(input: &[u8]) -> Outcome {
-    let from_pem =
-        PrivateKey::from_pem_with(input, &DecodeOptions::default(), &mut FixedRng(Rng::new(0)));
+    let from_pem = match PrivateKey::from_pem_with(
+        input,
+        &DecodeOptions::default(),
+        &mut FixedRng(Rng::new(0)),
+    ) {
+        Ok(key) => {
+            let block = oxi_ssl_pem::decode_all(input)
+                .ok()
+                .and_then(|blocks| {
+                    blocks
+                        .into_iter()
+                        .find(|block| block.label == "PRIVATE KEY")
+                })
+                .map(|block| block.contents.clone())
+                .unwrap_or_default();
+            private_key_written_back(&block, Ok(key))
+        }
+        Err(_) => Outcome::Rejected,
+    };
     combine([
         private_key_info(input),
-        private_key_written_back(read_private_key(input)),
-        private_key_written_back(from_pem),
+        private_key_written_back(input, read_private_key(input)),
+        from_pem,
     ])
 }
 
@@ -292,12 +322,17 @@ fn private_key_info(input: &[u8]) -> Outcome {
 }
 
 /// A key writes DER that reads back as a key that writes the same DER.
-fn private_key_written_back(key: Result<PrivateKey, oxi_ssl_pkcs::Error>) -> Outcome {
+/// When it writes the very DER it was read from, reading that again would
+/// repeat the first read, so the check stops there.
+fn private_key_written_back(read: &[u8], key: Result<PrivateKey, oxi_ssl_pkcs::Error>) -> Outcome {
     let Ok(key) = key else {
         return Outcome::Rejected;
     };
     let _ = key.public_key().to_der();
     let written = key.to_der();
+    if written.as_slice() == read {
+        return Outcome::Accepted;
+    }
     match read_private_key(&written) {
         Ok(again) => round_trip("PrivateKey", &written, &again.to_der()),
         Err(error) => Outcome::Mismatch(format!("PrivateKey wrote DER it refuses: {error}")),

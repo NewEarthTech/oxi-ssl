@@ -94,7 +94,7 @@ fn run(target: &'static Target, args: &[String]) -> Result<ExitCode, String> {
         out: root.join("target/fuzz/out").join(target.name),
         crashes: engine::default_crashes(&root, target.name),
         root,
-        timeout: Duration::from_secs(2),
+        timeout: Duration::from_millis(target.timeout_ms),
         memory: 2048 << 20,
         log_every: Duration::from_secs(10),
         batch: None,

@@ -212,21 +212,24 @@ impl Engine<'_> {
             inputs.push(Vec::new());
         }
         println!("seeds: {} inputs", inputs.len());
-        for chunk in inputs.chunks(256) {
-            let batch = self.runner.run(chunk)?;
-            self.absorb_crashes(chunk, &batch)?;
+        while !inputs.is_empty() {
+            let rest = inputs.split_off(inputs.len().min(256));
+            let chunk = std::mem::replace(&mut inputs, rest);
+            let batch = self.runner.run(&chunk)?;
+            let requeue = self.absorb_crashes(&chunk, &batch)?;
             if let End::Clean(counters) = &batch.end {
                 self.absorb(counters);
                 let failed: HashSet<usize> =
                     batch.failures.iter().map(|(index, _)| *index).collect();
                 self.corpus.extend(
                     chunk
-                        .iter()
+                        .into_iter()
                         .enumerate()
                         .filter(|(index, _)| !failed.contains(index))
-                        .map(|(_, input)| input.clone()),
+                        .map(|(_, input)| input),
                 );
             }
+            inputs.extend(requeue);
         }
         if self.corpus.is_empty() {
             self.corpus.push(Vec::new());
@@ -282,7 +285,8 @@ impl Engine<'_> {
         while self.started.elapsed() < self.options.duration {
             let inputs = self.generate(size);
             let batch = self.runner.run(&inputs)?;
-            self.absorb_crashes(&inputs, &batch)?;
+            let requeue = self.absorb_crashes(&inputs, &batch)?;
+            self.pending.extend(requeue);
             let End::Clean(counters) = &batch.end else {
                 continue;
             };
@@ -335,7 +339,8 @@ impl Engine<'_> {
         while let Some(inputs) = stack.pop() {
             if inputs.len() <= 1 {
                 let batch = self.runner.run(&inputs)?;
-                self.absorb_crashes(&inputs, &batch)?;
+                let requeue = self.absorb_crashes(&inputs, &batch)?;
+                self.pending.extend(requeue);
                 if let (End::Clean(counters), Some(input)) = (&batch.end, inputs.first()) {
                     self.keep(input, counters)?;
                 }
@@ -345,7 +350,8 @@ impl Engine<'_> {
             let right = halves.split_off(halves.len() / 2);
             for half in [right, halves] {
                 let batch = self.runner.run(&half)?;
-                self.absorb_crashes(&half, &batch)?;
+                let requeue = self.absorb_crashes(&half, &batch)?;
+                self.pending.extend(requeue);
                 match &batch.end {
                     End::Clean(counters) if half.len() == 1 => self.keep(&half[0], counters)?,
                     End::Clean(counters) if self.has_new(counters) => stack.push(half),
@@ -370,17 +376,21 @@ impl Engine<'_> {
 
     /// Records every crash in a batch: the inputs that panicked or failed
     /// a round trip, and the input that killed the child, found by running
-    /// each input after the last progress line alone. Every other input of
-    /// a dead child's batch goes back in the queue, since its coverage was
-    /// lost with the child.
-    fn absorb_crashes(&mut self, inputs: &[Vec<u8>], batch: &Batch) -> Result<(), String> {
+    /// each input after the last progress line alone. Returns the other
+    /// inputs of a dead child's batch, whose coverage was lost with it, to
+    /// run again.
+    fn absorb_crashes(
+        &mut self,
+        inputs: &[Vec<u8>],
+        batch: &Batch,
+    ) -> Result<Vec<Vec<u8>>, String> {
         for (index, failure) in &batch.failures {
             if let Some(input) = inputs.get(*index) {
                 self.crash(failure.kind(), &failure.detail(), input)?;
             }
         }
         let End::Died { kind, detail } = &batch.end else {
-            return Ok(());
+            return Ok(Vec::new());
         };
         let window = batch.finished..(batch.finished + FLUSH_EVERY).min(inputs.len());
         let mut culprit = None;
@@ -398,9 +408,11 @@ impl Engine<'_> {
             );
         }
         let dropped = culprit.map_or(window, |index| index..index + 1);
-        self.pending.extend(inputs[..dropped.start].iter().cloned());
-        self.pending.extend(inputs[dropped.end..].iter().cloned());
-        Ok(())
+        Ok(inputs[..dropped.start]
+            .iter()
+            .chain(&inputs[dropped.end..])
+            .cloned()
+            .collect())
     }
 
     fn crash(&mut self, kind: &str, detail: &str, input: &[u8]) -> Result<(), String> {
