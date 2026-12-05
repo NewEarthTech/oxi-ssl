@@ -10,7 +10,7 @@ use super::resumption::{resumable, run, session, session_at, ticket_key};
 use super::{NOW, Pair, ml_dsa_key, pair_with, pump};
 use crate::{
     ClientConfigBuilder, ContentType, EarlyData, Error, NamedGroup, Sealer, ServerConfigBuilder,
-    TrafficSecret, UnixTime,
+    SessionStore, TrafficSecret, UnixTime,
 };
 
 /// A pair whose client offers 0-RTT data and whose server takes up to
@@ -299,4 +299,158 @@ fn zero_rtt_data_cannot_be_sent_without_an_offer() {
     );
     pump(&mut client, &mut server).expect("the connection goes on");
     assert!(client.is_connected() && client.is_resumed());
+}
+
+/// Rewrites the ClientHello at the start of `flight` with `change`, then
+/// fills its binders again: the last one for `ticket`, over the ClientHello
+/// cut before `binders_len` bytes, and any before it with zeros.
+fn rebind(
+    flight: &[u8],
+    ticket: &crate::Ticket,
+    binders_len: usize,
+    change: impl FnOnce(&mut Vec<(u16, Vec<u8>)>),
+) -> Vec<u8> {
+    let rewritten = super::refusals::rewrite_client_hello(flight, change);
+    let mut message = rewritten[5..].to_vec();
+    let cut = message.len() - binders_len;
+    let mut transcript = crate::Transcript::new();
+    transcript.select(ticket.suite).expect("suite");
+    let hash = transcript.hash_with(&message[..cut]).expect("hash");
+    let binder = crate::EarlySecret::new(ticket.suite, Some(ticket.psk.as_bytes()))
+        .binder_key(crate::PskKind::Resumption)
+        .expect("binder key")
+        .finished_key()
+        .expect("finished key")
+        .verify_data(&hash)
+        .expect("binder");
+    let at = message.len() - binder.as_bytes().len();
+    message[at..].copy_from_slice(binder.as_bytes());
+    let mut out = record(22, &message);
+    // The 0-RTT records and anything else after the ClientHello.
+    for (content_type, fragment) in records(flight).iter().skip(1) {
+        out.extend(record(*content_type, fragment));
+    }
+    out
+}
+
+/// The `pre_shared_key` data offering `identities`, each with a binder of
+/// 48 zero bytes.
+fn offered(identities: &[(&[u8], u32)]) -> Vec<u8> {
+    let mut w = crate::codec::Writer::new();
+    w.vec16(|w| {
+        for (identity, age) in identities {
+            w.vec16(|w| w.bytes(identity));
+            w.u32(*age);
+        }
+    });
+    w.vec16(|w| {
+        for _ in identities {
+            w.vec8(|w| w.bytes(&[0; 48]));
+        }
+    });
+    w.finish().expect("fits")
+}
+
+#[test]
+fn zero_rtt_with_the_second_identity_is_refused() {
+    let (pair, store) = resumable(|c| c.early_data(true), |s| s.max_early_data(16_384));
+    run(&pair, 650);
+    let ticket = store.take(None).expect("a ticket");
+    store.put(None, super::resumption::clone_ticket(&ticket));
+    let (mut client, mut server) = session(&pair, 660);
+    client.send_early_data(b"early").expect("sends");
+    let flight = rebind(&client.take_output(), &ticket, 2 + 2 * 49, |extensions| {
+        let at = super::refusals::find(extensions, crate::extension::PRE_SHARED_KEY);
+        let age = ticket.obfuscated_age(NOW);
+        extensions[at].1 = offered(&[(&[7; 64], 0), (&ticket.identity, age)]);
+    });
+    server.receive(&flight, NOW).expect("answers");
+    assert!(server.is_resumed(), "the second identity");
+    assert_eq!(server.early_data(), EarlyData::Rejected);
+}
+
+#[test]
+fn zero_rtt_under_a_ticket_that_allows_none_is_refused() {
+    let (pair, store) = resumable(|c| c, |s| s);
+    run(&pair, 670);
+    let pair = with_server(pair, |s| s.max_early_data(16_384));
+    let ticket = store.take(None).expect("a ticket");
+    assert_eq!(ticket.max_early_data(), 0);
+    store.put(None, super::resumption::clone_ticket(&ticket));
+    let (mut client, mut server) = session(&pair, 680);
+    let flight = rebind(&client.take_output(), &ticket, 2 + 49, |extensions| {
+        let at = super::refusals::find(extensions, crate::extension::PRE_SHARED_KEY);
+        extensions.insert(at, (crate::extension::EARLY_DATA, Vec::new()));
+    });
+    server.receive(&flight, NOW).expect("answers");
+    assert!(server.is_resumed());
+    assert_eq!(server.early_data(), EarlyData::Rejected);
+}
+
+#[test]
+fn a_server_with_an_anti_replay_record_but_no_0_rtt_limit_refuses_it() {
+    let pair = with_server(early_pair(16_384, |c| c, |s| s), |s| {
+        s.anti_replay(Arc::new(crate::StrikeRegister::new(16)))
+    });
+    let (mut client, mut server) = session(&pair, 690);
+    client.send_early_data(b"x").expect("sends");
+    pump(&mut client, &mut server).expect("handshake");
+    assert_eq!(server.early_data(), EarlyData::Rejected);
+}
+
+#[test]
+fn zero_rtt_under_another_suite_of_the_same_hash_is_refused() {
+    let both = [
+        crate::CipherSuite::Aes128GcmSha256,
+        crate::CipherSuite::ChaCha20Poly1305Sha256,
+    ];
+    let pair = early_pair(
+        16_384,
+        |c| c.cipher_suites(&both),
+        |s| s.cipher_suites(&[crate::CipherSuite::Aes128GcmSha256]),
+    );
+    let pair = with_server(pair, |s| {
+        s.max_early_data(16_384)
+            .cipher_suites(&[crate::CipherSuite::ChaCha20Poly1305Sha256])
+    });
+    let (mut client, mut server) = session(&pair, 700);
+    client.send_early_data(b"x").expect("sends");
+    pump(&mut client, &mut server).expect("handshake");
+    assert!(server.is_resumed());
+    assert_eq!(
+        server.cipher_suite(),
+        Some(crate::CipherSuite::ChaCha20Poly1305Sha256)
+    );
+    assert_eq!(server.early_data(), EarlyData::Rejected);
+}
+
+#[test]
+fn early_data_in_encrypted_extensions_without_a_resumption_is_illegal_parameter() {
+    let pair = early_pair(16_384, |c| c, |s| s);
+    let other = pair_with(ml_dsa_key(40), |c| c, |s| s.ticket_key(ticket_key(9)));
+    let pair = Pair {
+        server: Arc::clone(&other.server),
+        server_log: Arc::clone(&other.server_log),
+        ..pair
+    };
+    let (mut client, mut server) = session(&pair, 710);
+    client.send_early_data(b"x").expect("sends");
+    server
+        .receive(&client.take_output(), NOW)
+        .expect("full handshake");
+    let secret = pair.server_log.secret("SERVER_HANDSHAKE_TRAFFIC_SECRET");
+    let flight = super::refusals::rewrite_flight(
+        &server.take_output(),
+        crate::CipherSuite::Aes256GcmSha384,
+        &secret,
+        |messages| {
+            let ee = &mut messages[0];
+            ee.extend([0, 42, 0, 0]);
+            let block = u16::from_be_bytes([ee[4], ee[5]]) + 4;
+            ee[4..6].copy_from_slice(&block.to_be_bytes());
+            let len = (ee.len() - 4) as u32;
+            ee[1..4].copy_from_slice(&len.to_be_bytes()[1..]);
+        },
+    );
+    assert_eq!(client.receive(&flight, NOW), Err(Error::IllegalParameter));
 }

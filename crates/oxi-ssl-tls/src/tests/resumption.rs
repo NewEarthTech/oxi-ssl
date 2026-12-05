@@ -476,3 +476,50 @@ fn a_client_drops_a_ticket_of_lifetime_0_and_caps_one_at_seven_days() {
     assert_eq!(ticket.lifetime(), 604_800);
     assert!(!ticket.is_valid_at(UnixTime(NOW.0 + 604_801)));
 }
+
+#[test]
+fn a_ticket_issued_in_the_server_s_future_brings_a_full_handshake() {
+    // The server's clock went back 100 seconds since it sealed the ticket,
+    // beyond the 10 s tolerance; 9 seconds back is within it.
+    let (pair, _) = resumable(|c| c, |s| s);
+    run(&pair, 520);
+    for (back, resumed) in [(100u64, false), (9, true)] {
+        let (mut client, mut server) = session(&pair, 530 + back);
+        let earlier = UnixTime(NOW.0 - back);
+        server
+            .receive(&client.take_output(), earlier)
+            .expect("answers");
+        pump_at(&mut client, &mut server, earlier).expect("handshake");
+        assert_eq!(server.is_resumed(), resumed, "{back} s");
+    }
+}
+
+/// A copy of `ticket`, for tests that offer it twice.
+pub(crate) fn clone_ticket(ticket: &crate::Ticket) -> crate::Ticket {
+    crate::Ticket {
+        suite: ticket.suite,
+        psk: crate::ResumptionPsk::from_bytes(ticket.suite, ticket.psk.as_bytes()).expect("psk"),
+        identity: ticket.identity.clone(),
+        age_add: ticket.age_add,
+        lifetime: ticket.lifetime,
+        received: ticket.received,
+        max_early_data: ticket.max_early_data,
+        group: ticket.group,
+        alpn: ticket.alpn.clone(),
+        record_size_limit: ticket.record_size_limit,
+        server_certificates: ticket.server_certificates.clone(),
+    }
+}
+
+#[test]
+fn a_resumed_server_hello_without_a_key_share_is_illegal_parameter_without_psk_ke() {
+    let (pair, _) = resumable(|c| c, |s| s);
+    run(&pair, 540);
+    let (mut client, mut server) = session(&pair, 550);
+    server.receive(&client.take_output(), NOW).expect("resumes");
+    let flight = rewrite_server_hello(&server.take_output(), |hello| {
+        let at = find(&hello.extensions, crate::extension::KEY_SHARE);
+        hello.extensions.remove(at);
+    });
+    assert_eq!(client.receive(&flight, NOW), Err(Error::IllegalParameter));
+}

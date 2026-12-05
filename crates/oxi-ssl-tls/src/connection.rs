@@ -27,9 +27,9 @@ use crate::deframer::append_wiping;
 use crate::deframer::{MessageReader, Received};
 use crate::extension::{PskModes, SIGNATURE_ALGORITHMS, read_scheme_list};
 use crate::message::{
-    CertificateMessage, CertificateRequest, CertificateVerify, KeyUpdateRequest, NewSessionTicket,
-    decode_key_update, encode_certificate, encode_certificate_request, encode_certificate_verify,
-    encode_finished, encode_key_update, kind,
+    CertificateMessage, CertificateRequest, KeyUpdateRequest, NewSessionTicket, decode_key_update,
+    encode_certificate, encode_certificate_request, encode_certificate_verify, encode_finished,
+    encode_key_update, kind,
 };
 use crate::record::LEGACY_VERSION;
 use crate::resumption::{MAX_TICKET_LIFETIME, Ticket};
@@ -1156,13 +1156,12 @@ impl Connection {
                 }
             }
             (AuthStage::CertificateVerify { chain, key }, kind::CERTIFICATE_VERIFY) => {
-                let verify = CertificateVerify::decode(body)?;
-                let scheme = SignatureScheme::from_code(verify.scheme)
-                    .filter(|scheme| config.signature_schemes().contains(scheme))
-                    .ok_or(Error::UnofferedSignatureScheme)?;
-                let content =
-                    certificate_verify_content(Signer::Client, auth.transcript.hash()?.as_bytes());
-                scheme.verify(&key, &content, verify.signature)?;
+                let scheme = server::check_client_signature(
+                    body,
+                    config.signature_schemes(),
+                    &key,
+                    &auth.transcript,
+                )?;
                 auth.transcript.add(encoded);
                 AuthStage::Finished {
                     chain,

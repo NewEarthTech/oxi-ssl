@@ -918,6 +918,24 @@ impl WaitClientCertificate {
     }
 }
 
+/// Checks a client's CertificateVerify, in the handshake or after it
+/// (§4.5.2): a scheme the server's CertificateRequest named, and a
+/// signature by `key` over the transcript so far.
+pub(crate) fn check_client_signature(
+    body: &[u8],
+    requested: &[SignatureScheme],
+    key: &PublicKey,
+    transcript: &Transcript,
+) -> Result<SignatureScheme, Error> {
+    let verify = CertificateVerify::decode(body)?;
+    let scheme = SignatureScheme::from_code(verify.scheme)
+        .filter(|scheme| requested.contains(scheme))
+        .ok_or(Error::UnofferedSignatureScheme)?;
+    let content = certificate_verify_content(Signer::Client, transcript.hash()?.as_bytes());
+    scheme.verify(key, &content, verify.signature)?;
+    Ok(scheme)
+}
+
 pub(crate) struct WaitClientCertificateVerify {
     finish: Finish,
     schemes: Vec<SignatureScheme>,
@@ -927,13 +945,8 @@ pub(crate) struct WaitClientCertificateVerify {
 
 impl WaitClientCertificateVerify {
     fn handle(mut self, body: &[u8], encoded: &[u8], cx: &mut Context<'_>) -> Result<Phase, Error> {
-        let verify = CertificateVerify::decode(body)?;
-        let scheme = SignatureScheme::from_code(verify.scheme)
-            .filter(|scheme| self.schemes.contains(scheme))
-            .ok_or(Error::UnofferedSignatureScheme)?;
-        let hash = self.finish.transcript.hash()?;
-        let content = certificate_verify_content(Signer::Client, hash.as_bytes());
-        scheme.verify(&self.key, &content, verify.signature)?;
+        let scheme =
+            check_client_signature(body, &self.schemes, &self.key, &self.finish.transcript)?;
         self.finish.transcript.add(encoded);
         cx.session.peer_scheme = Some(scheme);
         cx.session.peer_certificates = self.chain;

@@ -565,8 +565,14 @@ impl WaitServerHello {
 
         self.transcript.select(suite)?;
         self.transcript.add(encoded);
+        // The early secret of the suite the server chose, which may differ
+        // from the ticket's in all but its hash, so the keys below are of
+        // that suite's AEAD.
         let (early, ticket) = match resumed {
-            Some(resumed) => (resumed.early, Some(resumed.ticket)),
+            Some(resumed) => (
+                EarlySecret::new(suite, Some(resumed.ticket.psk.as_bytes())),
+                Some(resumed.ticket),
+            ),
             None => (EarlySecret::new(suite, None), None),
         };
         let handshake =
