@@ -88,6 +88,7 @@ mod ctr;
 mod gcm;
 mod ghash;
 mod poly1305;
+mod stack;
 
 pub use aead::{Aead, TAG_SIZE, Tag};
 pub use aes::{Aes, Aes128, Aes192, Aes256, BLOCK_SIZE};
