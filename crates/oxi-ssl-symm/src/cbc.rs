@@ -336,9 +336,11 @@ pub fn cbc_decrypt<C: BlockCipher>(
 mod tests {
     use alloc::vec::Vec;
 
-    use super::{CbcDecryptor, CbcEncryptor, Padding, cbc_decrypt, cbc_encrypt, padding_length};
+    use super::{
+        BATCH, CbcDecryptor, CbcEncryptor, Padding, cbc_decrypt, cbc_encrypt, padding_length,
+    };
     use crate::testing::TestRng;
-    use crate::{Aes128, Error};
+    use crate::{Aes128, BLOCK_SIZE, Error};
 
     #[test]
     fn padding_length_accepts_exactly_the_valid_pkcs7_endings() {
@@ -387,6 +389,47 @@ mod tests {
                 decryptor.update(&ciphertext[split..], &mut output);
                 decryptor.finish(&mut output).unwrap();
                 assert_eq!(output, plaintext, "{len} bytes, split at {split}");
+            }
+        }
+    }
+
+    /// CBC decryption as SP 800-38A §6.2 defines it, one block at a time:
+    /// P_i = CIPH⁻¹(C_i) ⊕ C_{i−1}, with C_0 the IV.
+    fn reference_decrypt(cipher: &Aes128, iv: &[u8; 16], ciphertext: &[u8]) -> Vec<u8> {
+        let mut previous = *iv;
+        let mut plaintext = Vec::new();
+        for block in ciphertext.as_chunks::<BLOCK_SIZE>().0 {
+            let mut plain = *block;
+            cipher.decrypt_block(&mut plain);
+            plaintext.extend(plain.iter().zip(previous).map(|(p, c)| p ^ c));
+            previous = *block;
+        }
+        plaintext
+    }
+
+    /// Ciphertexts of 17 to 40 blocks decrypt in more than one batch of
+    /// [`BATCH`] blocks; the chain must carry from each batch to the next.
+    #[test]
+    fn decryption_chains_across_batches() {
+        let mut rng = TestRng(13);
+        let cipher = Aes128::new(&[7; 16]);
+        let iv = [3; 16];
+        for padding in [Padding::Pkcs7, Padding::None] {
+            for blocks in BATCH + 1..=40 {
+                let len = match padding {
+                    Padding::Pkcs7 => 16 * blocks - 5,
+                    Padding::None => 16 * blocks,
+                };
+                let plaintext = rng.bytes(len);
+                let ciphertext = cbc_encrypt(&cipher, &iv, &plaintext, padding).unwrap();
+                assert_eq!(ciphertext.len(), 16 * blocks);
+                let reference = reference_decrypt(&cipher, &iv, &ciphertext);
+                assert_eq!(reference[..len], plaintext, "{padding:?}, {blocks} blocks");
+                assert_eq!(
+                    cbc_decrypt(&cipher, &iv, &ciphertext, padding).unwrap(),
+                    plaintext,
+                    "{padding:?}, {blocks} blocks"
+                );
             }
         }
     }
