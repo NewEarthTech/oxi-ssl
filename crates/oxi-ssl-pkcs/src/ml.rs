@@ -141,9 +141,10 @@ impl Default for EncodeOptions {
     }
 }
 
-/// How private keys are read: the ML-KEM and ML-DSA forms taken, mirroring
-/// OpenSSL's `input_formats` and `prefer_seed` parameters, which other keys
-/// ignore, and the most PBKDF2 iterations an encrypted key may ask for.
+/// How private keys and parameters are read: the ML-KEM and ML-DSA forms
+/// taken, mirroring OpenSSL's `input_formats` and `prefer_seed` parameters,
+/// which other keys ignore, the most PBKDF2 iterations an encrypted key may
+/// ask for, and the longest DH or DHX prime a file may hold.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct DecodeOptions {
