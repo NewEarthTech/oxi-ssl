@@ -1,0 +1,41 @@
+name: Fuzz
+
+# Each fuzz target for one hour, one target to a runner (CONTRIBUTING.md,
+# Fuzzing). Pull requests run every target for a minute in ci.yml.
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+env:
+  RUSTUP_TOOLCHAIN: "1.100"
+
+jobs:
+  targets:
+    runs-on: ubuntu-latest
+    outputs:
+      names: ${{ steps.list.outputs.names }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.100 --profile minimal
+      - id: list
+        run: echo "names=$(./scripts/fuzz.sh list | cut -d' ' -f1 | jq -Rsc 'split("\n") | map(select(length > 0))')" >> "$GITHUB_OUTPUT"
+
+  hour:
+    needs: targets
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(needs.targets.outputs.names) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.100 --profile minimal
+      - run: ./scripts/fuzz.sh ${{ matrix.target }} 3600 --log-every 300
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-crashes-${{ matrix.target }}
+          path: crates/oxi-ssl-fuzz/corpus/${{ matrix.target }}/crashes/

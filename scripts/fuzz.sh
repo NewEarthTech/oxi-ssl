@@ -18,7 +18,7 @@ export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-4}"
 build="$PWD/target/fuzz"
 bin="$build/release/oxi-ssl-fuzz"
 
-RUSTFLAGS="-C instrument-coverage -C debug-assertions -C overflow-checks" \
+RUSTFLAGS="${RUSTFLAGS:-} -C instrument-coverage -C debug-assertions -C overflow-checks" \
   CARGO_TARGET_DIR="$build" cargo build --release --quiet -p oxi-ssl-fuzz
 # The parent is instrumented too; its own profile goes here, not into the
 # working directory.

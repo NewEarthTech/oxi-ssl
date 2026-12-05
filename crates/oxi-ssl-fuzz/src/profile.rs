@@ -19,19 +19,21 @@ use std::path::Path;
 /// 64-bit little-endian target.
 const MAGIC: u64 = 0xff6c_7072_6f66_7281;
 
-/// The raw profile version this reader knows: the one LLVM 23 writes,
-/// with Rust 1.100.
-pub const VERSION: u64 = 11;
+/// The raw profile versions this reader knows, with the `u64` fields in
+/// each one's header and the bytes in each data record: version 10 from
+/// LLVM 22 (Rust 1.96 to 1.98) and version 11 from LLVM 23 (Rust 1.99 and
+/// later). Version 11 added three header fields after the bitmap's and
+/// one field to each record.
+const VERSIONS: [(u64, usize, u64); 2] = [(10, 16, 64), (11, 19, 72)];
 
-/// Header fields, each a `u64`, in version 11.
-const HEADER_FIELDS: usize = 19;
+/// The longest header among [`VERSIONS`], in bytes.
+const MAX_HEADER: usize = 19 * 8;
+
+/// Header fields every known version puts first.
 const BINARY_IDS_SIZE: usize = 2;
 const NUM_DATA: usize = 3;
 const PADDING_BEFORE_COUNTERS: usize = 4;
 const NUM_COUNTERS: usize = 5;
-
-/// Bytes in one per-function data record in version 11.
-const DATA_RECORD_LEN: u64 = 72;
 
 /// Why a raw profile could not be read.
 #[derive(Debug, PartialEq, Eq)]
@@ -41,7 +43,7 @@ pub enum Error {
     /// The file does not start with a 64-bit little-endian raw profile
     /// header.
     Magic,
-    /// The file is another raw profile version than [`VERSION`].
+    /// The file is a raw profile version this reader does not know.
     Version(u64),
     /// The header's sizes run past the end of the file.
     Truncated,
@@ -56,7 +58,7 @@ impl fmt::Display for Error {
             Self::Magic => f.write_str("not a 64-bit little-endian raw profile"),
             Self::Version(version) => write!(
                 f,
-                "raw profile version {version}; this fuzzer reads version {VERSION} (Rust 1.100, LLVM 23)"
+                "raw profile version {version}; this fuzzer reads versions 10 and 11 (Rust 1.96 to 1.100)"
             ),
             Self::Truncated => f.write_str("the raw profile ends before its counters do"),
             Self::Layout(why) => write!(f, "the raw profile does not match the binary: {why}"),
@@ -70,17 +72,19 @@ fn field(bytes: &[u8], index: usize) -> Option<u64> {
     Some(u64::from_le_bytes(octets.try_into().ok()?))
 }
 
-/// Where the counters sit in a raw profile.
+/// The sizes a binary's profile sections give, which its raw profile
+/// repeats.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Layout {
-    /// Records, one per function.
-    pub functions: u64,
+    /// Bytes of per-function data records.
+    pub data_bytes: u64,
     /// 64-bit counters.
     pub counters: u64,
 }
 
 impl Layout {
-    /// Reads the layout from a raw profile's header.
+    /// Reads the layout from a raw profile's header, with the offset of
+    /// its counters.
     ///
     /// # Errors
     ///
@@ -90,29 +94,32 @@ impl Layout {
             return Err(Error::Magic);
         }
         let version = field(bytes, 1).ok_or(Error::Truncated)? & 0xffff_ffff;
-        if version != VERSION {
-            return Err(Error::Version(version));
-        }
+        let (_, header_fields, record_len) = VERSIONS
+            .into_iter()
+            .find(|(known, _, _)| *known == version)
+            .ok_or(Error::Version(version))?;
         let get = |index| field(bytes, index).ok_or(Error::Truncated);
-        let functions = get(NUM_DATA)?;
+        let data_bytes = get(NUM_DATA)?
+            .checked_mul(record_len)
+            .ok_or(Error::Truncated)?;
         let counters = get(NUM_COUNTERS)?;
         let (ids, padding) = (get(BINARY_IDS_SIZE)?, get(PADDING_BEFORE_COUNTERS)?);
-        let start = (HEADER_FIELDS as u64 * 8)
+        let start = (header_fields as u64 * 8)
             .checked_add(ids)
-            .and_then(|at| at.checked_add(functions.checked_mul(DATA_RECORD_LEN)?))
+            .and_then(|at| at.checked_add(data_bytes))
             .and_then(|at| at.checked_add(padding))
             .and_then(|at| usize::try_from(at).ok())
             .ok_or(Error::Truncated)?;
         Ok((
             Self {
-                functions,
+                data_bytes,
                 counters,
             },
             start,
         ))
     }
 
-    /// The layout the binary at `path` writes: its counter and data
+    /// The layout the binary at `path` writes: its data and counter
     /// sections' sizes, from its ELF section headers.
     ///
     /// # Errors
@@ -124,15 +131,10 @@ impl Layout {
         let counters = elf_section_size(&bytes, b"__llvm_prf_cnts").ok_or_else(|| {
             Error::Layout("no __llvm_prf_cnts section; build with -C instrument-coverage".into())
         })?;
-        let data = elf_section_size(&bytes, b"__llvm_prf_data")
+        let data_bytes = elf_section_size(&bytes, b"__llvm_prf_data")
             .ok_or_else(|| Error::Layout("no __llvm_prf_data section".into()))?;
-        if data % DATA_RECORD_LEN != 0 || counters % 8 != 0 {
-            return Err(Error::Layout(format!(
-                "data section of {data} bytes or counter section of {counters} bytes is not a whole number of records"
-            )));
-        }
         Ok(Self {
-            functions: data / DATA_RECORD_LEN,
+            data_bytes,
             counters: counters / 8,
         })
     }
@@ -172,7 +174,7 @@ fn elf_section_size(elf: &[u8], name: &[u8]) -> Option<u64> {
 pub fn read_counters(path: &Path, expected: Layout) -> Result<Vec<u64>, Error> {
     let io = |error: std::io::Error| Error::Io(error.to_string());
     let mut file = File::open(path).map_err(io)?;
-    let mut header = [0u8; HEADER_FIELDS * 8];
+    let mut header = [0u8; MAX_HEADER];
     file.read_exact(&mut header).map_err(io)?;
     let (layout, start) = Layout::of_profile(&header)?;
     let mut section = vec![0u8; section_len(layout, expected)?];
@@ -185,8 +187,8 @@ pub fn read_counters(path: &Path, expected: Layout) -> Result<Vec<u64>, Error> {
 fn section_len(layout: Layout, expected: Layout) -> Result<usize, Error> {
     if layout != expected {
         return Err(Error::Layout(format!(
-            "header says {} functions and {} counters, binary has {} and {}",
-            layout.functions, layout.counters, expected.functions, expected.counters
+            "header gives {} bytes of records and {} counters, the binary {} and {}",
+            layout.data_bytes, layout.counters, expected.data_bytes, expected.counters
         )));
     }
     usize::try_from(layout.counters)
@@ -208,12 +210,17 @@ fn decode(section: &[u8]) -> Vec<u64> {
 mod tests {
     use std::path::PathBuf;
 
-    use super::{Error, Layout, MAGIC, VERSION, read_counters};
+    use super::{Error, Layout, MAGIC, read_counters};
 
-    /// A version 11 raw profile with two functions, three counters, and
-    /// 16 bytes of binary identifiers.
+    /// A raw profile with two functions, three counters, and 16 bytes of
+    /// binary identifiers, in version 10's layout or else version 11's.
     fn profile(version: u64) -> Vec<u8> {
-        let mut header = [0u64; 19];
+        let (fields, record) = if version & 0xffff_ffff == 10 {
+            (16, 64)
+        } else {
+            (19, 72)
+        };
+        let mut header = vec![0u64; fields];
         header[0] = MAGIC;
         header[1] = version;
         header[2] = 16;
@@ -224,7 +231,7 @@ mod tests {
             .flat_map(|field| field.to_le_bytes())
             .collect();
         bytes.extend_from_slice(&[0xaa; 16]);
-        bytes.extend_from_slice(&[0xbb; 2 * 72]);
+        bytes.extend_from_slice(&vec![0xbb; 2 * record]);
         for counter in [7u64, 0, 1 << 40] {
             bytes.extend_from_slice(&counter.to_le_bytes());
         }
@@ -232,8 +239,8 @@ mod tests {
         bytes
     }
 
-    const LAYOUT: Layout = Layout {
-        functions: 2,
+    const V11: Layout = Layout {
+        data_bytes: 2 * 72,
         counters: 3,
     };
 
@@ -250,41 +257,44 @@ mod tests {
 
     #[test]
     fn counters_come_from_after_the_data_records() {
-        assert_eq!(
-            read("after", &profile(VERSION), LAYOUT),
-            Ok(vec![7, 0, 1 << 40])
-        );
+        assert_eq!(read("after", &profile(11), V11), Ok(vec![7, 0, 1 << 40]));
     }
 
     #[test]
-    fn another_version_is_refused() {
-        assert_eq!(
-            read("version", &profile(10), LAYOUT),
-            Err(Error::Version(10))
-        );
+    fn version_10_records_are_shorter() {
+        let v10 = Layout {
+            data_bytes: 2 * 64,
+            counters: 3,
+        };
+        assert_eq!(read("v10", &profile(10), v10), Ok(vec![7, 0, 1 << 40]));
+    }
+
+    #[test]
+    fn an_unknown_version_is_refused() {
+        assert_eq!(read("version", &profile(12), V11), Err(Error::Version(12)));
     }
 
     #[test]
     fn variant_bits_in_the_version_are_ignored() {
-        assert!(read("variant", &profile(VERSION | 1 << 60), LAYOUT).is_ok());
+        assert!(read("variant", &profile(11 | 1 << 60), V11).is_ok());
     }
 
     #[test]
     fn a_profile_for_another_binary_is_refused() {
         let other = Layout {
-            functions: 2,
+            data_bytes: 2 * 72,
             counters: 4,
         };
         assert!(matches!(
-            read("other", &profile(VERSION), other),
+            read("other", &profile(11), other),
             Err(Error::Layout(_))
         ));
     }
 
     #[test]
     fn a_short_file_is_truncated() {
-        let mut bytes = profile(VERSION);
+        let mut bytes = profile(11);
         bytes.truncate(19 * 8 + 16 + 2 * 72 + 10);
-        assert_eq!(read("short", &bytes, LAYOUT), Err(Error::Truncated));
+        assert_eq!(read("short", &bytes, V11), Err(Error::Truncated));
     }
 }

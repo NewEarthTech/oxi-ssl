@@ -10,7 +10,11 @@ use oxi_ssl_fuzz::targets::{Outcome, TARGETS};
 fn every_seed_runs_clean_through_its_target() {
     let root = oxi_ssl_fuzz::repository_root();
     for target in TARGETS {
-        let files: Vec<_> = target.seeds.iter().flat_map(|pattern| glob(&root, pattern)).collect();
+        let files: Vec<_> = target
+            .seeds
+            .iter()
+            .flat_map(|pattern| glob(&root, pattern))
+            .collect();
         assert!(!files.is_empty(), "{} has no seeds", target.name);
         for file in files {
             let input = std::fs::read(&file).expect("seed file");
