@@ -3,6 +3,7 @@
 
 mod cost;
 mod refusals;
+mod signatures;
 mod verifier;
 
 use alloc::boxed::Box;
