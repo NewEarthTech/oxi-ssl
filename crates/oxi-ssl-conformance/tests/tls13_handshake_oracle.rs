@@ -985,3 +985,149 @@ fn secret_of(lines: &Lines, label: &str) -> Vec<u8> {
         .expect("logged");
     hex(line.rsplit(' ').next().expect("secret")).expect("hex")
 }
+
+/// A record oxi-ssl's client sends `s_server` in place of its own, and the
+/// answer each oracle gives (docs/research/tls13-oracle.md).
+#[derive(Clone, Copy, Debug)]
+enum Probe {
+    /// An application_data record in the clear whose header claims
+    /// 2^14 + 1 bytes, as the first record.
+    OversizedPlaintextApplicationData,
+    /// The alert `handshake_failure` in the clear in place of the client's
+    /// Finished.
+    ClearAlertInTheHandshake,
+    /// A protected record of the tag alone: an empty inner plaintext.
+    EmptyInnerPlaintext,
+    /// The client's Finished record with its version changed to 0x0301.
+    ProtectedRecordVersion0301,
+    /// The alert `handshake_failure` in the clear after the handshake.
+    ClearAlertAfterTheHandshake,
+}
+
+/// Runs `probe` against `s_server` and returns the alert it answered with,
+/// if any, and whether it came protected.
+fn record_probe(oracle: &Oracle, probe: Probe) -> Option<(AlertDescription, bool)> {
+    let suite = CipherSuite::Aes128GcmSha256;
+    let mut args = strings(&[
+        "-tls1_3",
+        "-groups",
+        "x25519",
+        "-ciphersuites",
+        suite.name(),
+    ]);
+    args.extend(server_identity(MATRIX_SCHEME));
+    let server = start_server(oracle, &args);
+    let mut tcp = connect(server.port);
+    let lines = Arc::new(Lines::default());
+    let config = ClientConfig::builder(self_verifier(MATRIX_SCHEME))
+        .cipher_suites(&[suite])
+        .groups(&[NamedGroup::X25519])
+        .key_shares(&[NamedGroup::X25519])
+        .key_log(lines.clone())
+        .build()
+        .expect("config");
+    let mut client =
+        Connection::client(Arc::new(config), Box::new(oxi_ssl::rand::SystemRng)).expect("client");
+    let mut buffer = vec![0u8; 1 << 16];
+    let hello = client.take_output();
+    let injected = if let Probe::OversizedPlaintextApplicationData = probe {
+        vec![23, 3, 3, 0x40, 0x01]
+    } else {
+        tcp.write_all(&hello).expect("ClientHello");
+        while client.is_handshaking() {
+            let read = tcp.read(&mut buffer).expect("the server's flight");
+            assert!(read > 0, "the oracle closed");
+            client
+                .receive(&buffer[..read], now())
+                .expect("the server's flight");
+        }
+        let flight = client.take_output();
+        match probe {
+            Probe::ClearAlertInTheHandshake => vec![21, 3, 3, 0, 2, 2, 40],
+            Probe::EmptyInnerPlaintext => {
+                let keys = TrafficSecret::from_bytes(
+                    suite,
+                    &secret_of(&lines, "CLIENT_HANDSHAKE_TRAFFIC_SECRET"),
+                )
+                .expect("secret")
+                .traffic_keys()
+                .expect("keys");
+                let key: &[u8; 16] = keys.key().try_into().expect("AES-128 key");
+                let header = [23, 3, 3, 0, 16];
+                let tag =
+                    <oxi_ssl::symm::Aes128Gcm as oxi_ssl::symm::Aead>::seal_in_place_detached(
+                        &oxi_ssl::symm::Aes128Gcm::new(key),
+                        keys.iv(),
+                        &header,
+                        &mut [],
+                    )
+                    .expect("seals");
+                let mut record = header.to_vec();
+                record.extend_from_slice(tag.as_bytes());
+                record
+            }
+            Probe::ProtectedRecordVersion0301 => {
+                let mut changed = flight;
+                // The compatibility change_cipher_spec comes first.
+                let at = 6;
+                assert_eq!(changed[at], 23, "the protected Finished");
+                changed[at + 2] = 1;
+                changed
+            }
+            Probe::ClearAlertAfterTheHandshake => {
+                tcp.write_all(&flight).expect("the client's Finished");
+                vec![21, 3, 3, 0, 2, 2, 40]
+            }
+            Probe::OversizedPlaintextApplicationData => Vec::new(),
+        }
+    };
+    let _ = tcp.write_all(&injected);
+    let mut answer = Vec::new();
+    let _ = tcp.read_to_end(&mut answer);
+    drop(tcp);
+    drop(server.finish());
+    let alert = match lines.lines().is_empty() {
+        true => client_alert(&answer, suite, &[0; 32]),
+        false => client_alert(
+            &answer,
+            suite,
+            &secret_of(&lines, "SERVER_TRAFFIC_SECRET_0"),
+        ),
+    };
+    eprintln!("{}: {probe:?}: s_server answers {alert:?}", oracle.version);
+    alert
+}
+
+#[test]
+fn s_server_answers_broken_records() {
+    let (found, _one_at_a_time) = found_oracles("s_server_answers_broken_records");
+    for oracle in &found {
+        let expected = [
+            (
+                Probe::OversizedPlaintextApplicationData,
+                Some((AlertDescription::RecordOverflow, false)),
+            ),
+            (Probe::ClearAlertInTheHandshake, None),
+            (
+                Probe::EmptyInnerPlaintext,
+                Some((AlertDescription::BadRecordMac, true)),
+            ),
+            (
+                Probe::ProtectedRecordVersion0301,
+                Some((AlertDescription::DecodeError, true)),
+            ),
+            (
+                Probe::ClearAlertAfterTheHandshake,
+                Some((AlertDescription::UnexpectedMessage, true)),
+            ),
+        ];
+        for (probe, answer) in expected {
+            assert_eq!(
+                record_probe(oracle, probe),
+                answer,
+                "{}: {probe:?}",
+                oracle.version
+            );
+        }
+    }
+}

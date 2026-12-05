@@ -939,4 +939,18 @@ mod tests {
         assert_eq!(scan(&[]), None);
         assert_eq!(scan(&[21]), Some((21, 0)));
     }
+
+    /// The header is the additional data, so a protected record whose
+    /// version was changed does not decrypt; both oracles answer a version
+    /// of 0x0301 with decode_error before decrypting instead.
+    #[test]
+    fn a_protected_record_with_another_version_does_not_decrypt() {
+        let keys = || keys(CipherSuite::Aes128GcmSha256);
+        let mut wire = seal(&mut Sealer::new(keys()), ContentType::Handshake, b"\x14", 0);
+        wire[2] = 1;
+        assert_eq!(
+            Opener::new(keys()).open(record(&mut wire)),
+            Err(Error::BadRecordMac)
+        );
+    }
 }
