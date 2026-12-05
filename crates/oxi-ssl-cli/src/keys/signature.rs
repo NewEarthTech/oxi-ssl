@@ -9,7 +9,7 @@
 //! takes one (RFC 8032). ECDSA signs its input as a digest the caller
 //! computed, and the signature is DER. RSA signs its input as a digest
 //! under PKCS#1 v1.5 or PSS (EVP_SIGNATURE-RSA(7)), or under PKCS#1 v1.5
-//! as raw data when no digest is set, as [`RsaParams`] describes.
+//! as raw data when no digest is set, as `RsaParams` describes.
 
 use oxi_ssl::hash::Algorithm;
 use oxi_ssl::pkcs::{KeyAlgorithm, PrivateKey, PublicKey, RsaPssParameters};
