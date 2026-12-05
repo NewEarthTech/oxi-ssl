@@ -1,6 +1,7 @@
 //! Whole handshakes between a client and a server of this crate, over
 //! memory, and the refusals a broken peer meets.
 
+mod cost;
 mod refusals;
 mod verifier;
 
