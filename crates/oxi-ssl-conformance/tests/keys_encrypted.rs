@@ -9,8 +9,9 @@
 //! schemes oxi-ssl does not read are refused with
 //! `Error::UnsupportedEncryption`.
 //!
-//! `encrypted_key_file_speed` times reading the encrypted ML-DSA-65 key;
-//! run it with `cargo test --release -p oxi-ssl-conformance --test
+//! `encrypted_key_file_speed` times reading the encrypted ML-DSA-65 key and
+//! the same key unencrypted, next to `openssl storeutl` reading 200 copies
+//! of each file in one process; run it with `cargo test --release -p oxi-ssl-conformance --test
 //! keys_encrypted -- --ignored --nocapture`, pinned to one core with
 //! `taskset -c <core>`.
 
@@ -186,27 +187,35 @@ fn rate(mut operation: impl FnMut()) -> f64 {
     runs[RUNS / 2]
 }
 
-/// Microseconds per `openssl pkey -noout` run on `path`, the median of
-/// [`RUNS`] batches of 100 processes.
-fn oracle_micros(oracle: &Oracle, path: &Path, passin: Option<&str>) -> f64 {
+/// Microseconds `openssl storeutl -noout` takes per key to read a file of
+/// many copies of the key in `pem`, past what it takes for one copy, the
+/// median of [`RUNS`] runs: the oracle's cost of decoding the key, without
+/// its start-up.
+fn oracle_micros_per_key(oracle: &Oracle, pem: &[u8], passin: Option<&str>) -> f64 {
+    const COPIES: usize = 200;
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("key_speed");
+    fs::create_dir_all(&dir).expect("scratch folder");
+    let one = dir.join("one.pem");
+    let many = dir.join("many.pem");
+    fs::write(&one, pem).expect("writes");
+    fs::write(&many, pem.repeat(COPIES)).expect("writes");
+    let time = |path: &Path| {
+        let mut command = Command::new(&oracle.path);
+        command.args(["storeutl", "-noout"]);
+        if let Some(passin) = passin {
+            command.args(["-passin", passin]);
+        }
+        command.arg(path);
+        let start = Instant::now();
+        let output = command
+            .env("OPENSSL_CONF", "/dev/null")
+            .output()
+            .expect("runs");
+        assert!(output.status.success());
+        start.elapsed().as_secs_f64()
+    };
     let mut runs: Vec<f64> = (0..RUNS)
-        .map(|_| {
-            let count = 100;
-            let start = Instant::now();
-            for _ in 0..count {
-                let mut command = Command::new(&oracle.path);
-                command.args(["pkey", "-noout", "-in"]).arg(path);
-                if let Some(passin) = passin {
-                    command.args(["-passin", passin]);
-                }
-                let status = command
-                    .env("OPENSSL_CONF", "/dev/null")
-                    .status()
-                    .expect("runs");
-                assert!(status.success());
-            }
-            start.elapsed().as_secs_f64() * 1e6 / f64::from(count)
-        })
+        .map(|_| (time(&many) - time(&one)) * 1e6 / (COPIES - 1) as f64)
         .collect();
     runs.sort_by(f64::total_cmp);
     runs[RUNS / 2]
@@ -216,8 +225,7 @@ fn oracle_micros(oracle: &Oracle, path: &Path, passin: Option<&str>) -> f64 {
 #[ignore = "timing loop; run in release with --ignored"]
 fn encrypted_key_file_speed() {
     let dir = root("4.1.1").join("ML-DSA-65");
-    let path = dir.join("aes-256-cbc-hmacWithSHA256.pem");
-    let pem = read(&path);
+    let pem = read(&dir.join("aes-256-cbc-hmacWithSHA256.pem"));
     let pass = passphrase("4.1.1");
     let oxi = rate(|| {
         black_box(PrivateKey::from_encrypted_pem(black_box(&pem), &pass).expect("reads"));
@@ -236,12 +244,11 @@ fn encrypted_key_file_speed() {
     );
     let passin = format!("pass:{}", String::from_utf8_lossy(&pass));
     for oracle in oracles() {
-        let encrypted = oracle_micros(&oracle, &path, Some(&passin));
-        let unencrypted = oracle_micros(&oracle, &dir.join("plain.pem"), None);
+        let encrypted = oracle_micros_per_key(&oracle, &pem, Some(&passin));
+        let unencrypted = oracle_micros_per_key(&oracle, &plain_pem, None);
         println!(
-            "{}: openssl pkey -noout: {encrypted:.0} us per process encrypted, {unencrypted:.0} us unencrypted, {:.0} us apart",
-            oracle.version,
-            encrypted - unencrypted
+            "{}: openssl storeutl, per key decoded: {encrypted:.1} us encrypted, {unencrypted:.1} us unencrypted",
+            oracle.version
         );
     }
 }

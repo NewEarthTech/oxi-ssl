@@ -14,7 +14,9 @@
 //! as it writes EC keys in SEC1, so the PKCS#8 reader refuses it and the
 //! PKCS#1 reader reads it.
 //!
-//! `rsa_key_file_speed` times reading the 2048-bit key; run it with
+//! `rsa_key_file_speed` times reading the 2048-bit key, and the RSA
+//! module's import checks on their own, next to `openssl storeutl` reading
+//! 200 copies of the same file in one process; run it with
 //! `cargo test --release -p oxi-ssl-conformance --test keys_rsa -- --ignored
 //! --nocapture`, pinned to one core with `taskset -c <core>`.
 
@@ -216,27 +218,35 @@ fn rate(mut operation: impl FnMut()) -> f64 {
     runs[RUNS / 2]
 }
 
-/// Microseconds per `openssl pkey -noout` run on `path`, the median of
-/// [`RUNS`] batches of 100 processes.
-fn oracle_micros(oracle: &Oracle, path: &Path, passin: Option<&str>) -> f64 {
+/// Microseconds `openssl storeutl -noout` takes per key to read a file of
+/// many copies of the key in `pem`, past what it takes for one copy, the
+/// median of [`RUNS`] runs: the oracle's cost of decoding the key, without
+/// its start-up.
+fn oracle_micros_per_key(oracle: &Oracle, pem: &[u8], passin: Option<&str>) -> f64 {
+    const COPIES: usize = 200;
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("key_speed");
+    fs::create_dir_all(&dir).expect("scratch folder");
+    let one = dir.join("one.pem");
+    let many = dir.join("many.pem");
+    fs::write(&one, pem).expect("writes");
+    fs::write(&many, pem.repeat(COPIES)).expect("writes");
+    let time = |path: &Path| {
+        let mut command = Command::new(&oracle.path);
+        command.args(["storeutl", "-noout"]);
+        if let Some(passin) = passin {
+            command.args(["-passin", passin]);
+        }
+        command.arg(path);
+        let start = Instant::now();
+        let output = command
+            .env("OPENSSL_CONF", "/dev/null")
+            .output()
+            .expect("runs");
+        assert!(output.status.success());
+        start.elapsed().as_secs_f64()
+    };
     let mut runs: Vec<f64> = (0..RUNS)
-        .map(|_| {
-            let count = 100;
-            let start = Instant::now();
-            for _ in 0..count {
-                let mut command = Command::new(&oracle.path);
-                command.args(["pkey", "-noout", "-in"]).arg(path);
-                if let Some(passin) = passin {
-                    command.args(["-passin", passin]);
-                }
-                let status = command
-                    .env("OPENSSL_CONF", "/dev/null")
-                    .status()
-                    .expect("runs");
-                assert!(status.success());
-            }
-            start.elapsed().as_secs_f64() * 1e6 / f64::from(count)
-        })
+        .map(|_| (time(&many) - time(&one)) * 1e6 / (COPIES - 1) as f64)
         .collect();
     runs.sort_by(f64::total_cmp);
     runs[RUNS / 2]
@@ -245,9 +255,7 @@ fn oracle_micros(oracle: &Oracle, path: &Path, passin: Option<&str>) -> f64 {
 #[test]
 #[ignore = "timing loop; run in release with --ignored"]
 fn rsa_key_file_speed() {
-    let path = key_dir("4.1.1", "RSA-2048").join("priv.pem");
-    let baseline = key_dir("4.1.1", "ED25519").join("priv.pem");
-    let pem = read(&path);
+    let pem = read(&key_dir("4.1.1", "RSA-2048").join("priv.pem"));
     let oxi = rate(|| {
         black_box(PrivateKey::from_pem(black_box(&pem)).expect("reads"));
     });
@@ -255,13 +263,38 @@ fn rsa_key_file_speed() {
         "oxi-ssl: read RSA-2048 priv.pem: {:.1} us ({oxi:.0}/s)",
         1e6 / oxi
     );
+    let PrivateKey::Rsa(key) = PrivateKey::from_pem(&pem).expect("reads") else {
+        panic!("RSA");
+    };
+    let (n, e, d, p, q) = (
+        key.public_key().n(),
+        key.public_key().e(),
+        key.d(),
+        key.p(),
+        key.q(),
+    );
+    let crt = [key.dp(), key.dq(), key.qinv()];
+    let import = rate(|| {
+        black_box(
+            rsa::RsaPrivateKey::from_components(
+                &n,
+                &e,
+                &d,
+                &[&p, &q],
+                Some([&crt[0], &crt[1], &crt[2]]),
+            )
+            .expect("imports"),
+        );
+    });
+    println!(
+        "oxi-ssl: of which RsaPrivateKey::from_components: {:.1} us ({import:.0}/s)",
+        1e6 / import
+    );
     for oracle in oracles() {
-        let key = oracle_micros(&oracle, &path, None);
-        let start_up = oracle_micros(&oracle, &baseline, None);
+        let micros = oracle_micros_per_key(&oracle, &pem, None);
         println!(
-            "{}: openssl pkey -noout: {key:.0} us per process on RSA-2048 priv.pem, {start_up:.0} us on ED25519 priv.pem, {:.0} us apart",
-            oracle.version,
-            key - start_up
+            "{}: openssl storeutl, per RSA-2048 priv.pem decoded: {micros:.1} us",
+            oracle.version
         );
     }
 }
