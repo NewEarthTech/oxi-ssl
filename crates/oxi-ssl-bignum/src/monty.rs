@@ -576,6 +576,7 @@ fn double_mod(x: &mut [u64], n: &[u64]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::kernel::tally::{self, Tally};
 
     fn modulus(n: u64) -> Modulus {
         Modulus::new(&Uint::from_u64(n, 1)).unwrap_or_else(|err| panic!("{err}"))
@@ -839,6 +840,77 @@ mod tests {
             m.pow_uint_vartime(&wide, &Uint::from_u64(65537, 1)),
             expected
         );
+    }
+
+    /// The widths of RSA's CRT exponents at 2048 and 3072 bits, 16 and 24
+    /// limbs, are on either side of the switch, and so are 19 and 20 limbs.
+    #[test]
+    fn the_window_is_four_bits_to_19_limbs_and_five_from_20() {
+        assert_eq!(window_for(64 * 16), 4);
+        assert_eq!(window_for(64 * 19), 4);
+        assert_eq!(window_for(64 * 20), 5);
+        assert_eq!(window_for(64 * 24), 5);
+        assert_eq!(window_for(64 * 64), 5);
+    }
+
+    /// The kernel calls of the `2^k`-ary method (Handbook of Applied
+    /// Cryptography, Algorithm 14.82) over `bits` exponent bits: the table's
+    /// entries 2 to `2^k - 1`, half of them squares and half products, then
+    /// `k` squares and a product for every window but the top one.
+    fn fixed_window_calls(bits: usize, k: usize) -> (usize, usize) {
+        let table = (1 << (k - 1)) - 1;
+        let windows = bits.div_ceil(k);
+        (table + k * (windows - 1), table + windows - 1)
+    }
+
+    #[test]
+    fn pow_takes_the_calls_of_its_window() {
+        let m = modulus(0xffff_ffff_ffff_ffc5);
+        let base = m.to_residue(&Uint::from_u64(7, 1));
+        let mut rng = Xorshift(0x0bad_cafe_f00d_0003);
+        for (limbs, k) in [(16, 4), (24, 5)] {
+            let exp = rng.uint(limbs);
+            let calls = tally::of(|| {
+                m.pow(&base, &exp);
+            });
+            let (squares, products) = fixed_window_calls(64 * limbs, k);
+            assert_eq!(
+                (calls.squares, calls.products),
+                (squares, products),
+                "{limbs} limbs"
+            );
+        }
+        // 1027 squares and 262 products at 16 limbs; 1550 and 322 at 24.
+        assert_eq!(fixed_window_calls(1024, 4), (1027, 262));
+        assert_eq!(fixed_window_calls(1536, 5), (1550, 322));
+    }
+
+    /// `e = 65537 = 2^16 + 1` is 16 squarings and one product as an
+    /// addition chain. Verification takes one product more, which brings
+    /// `x` into Montgomery form; the chain's product, by `x` itself, also
+    /// takes the result out of it, so no third product is needed.
+    #[test]
+    fn verifying_with_e_65537_takes_16_squares_and_2_products() {
+        let mut rng = Xorshift(0x0bad_cafe_f00d_0004);
+        let n = moduli(&mut rng, 32).swap_remove(0);
+        let m = Modulus::new(&n).unwrap_or_else(|err| panic!("{err}"));
+        let x = m.reduce(&rng.uint(32));
+        let e = Uint::from_u64(65537, 1);
+        let mut power = Uint::zero(32);
+        let calls = tally::of(|| power = m.pow_uint_vartime(&x, &e));
+        let expected = Tally {
+            products: 2,
+            squares: 16,
+            copy: Some(32),
+        };
+        assert_eq!(calls, expected);
+        assert_eq!(power, m.to_uint(&m.pow_vartime(&m.to_residue(&x), &e)));
+        // The blinding value's r^e starts from a residue: one product.
+        let r = m.to_residue(&x);
+        let calls = tally::of(|| {
+            m.pow_vartime(&r, &e);
+        });
+        assert_eq!((calls.squares, calls.products), (16, 1));
     }
 
     #[test]

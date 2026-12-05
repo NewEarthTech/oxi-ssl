@@ -63,16 +63,18 @@ Neither oracle checks that a key's parts fit together when it reads the key. Sho
 
 So signing does not use `d` when the CRT values are right, and when a CRT value is wrong the signature is still valid, which a recomputation without the CRT after a failed check would explain. A key file whose primes are each 64 KiB long, with the other parts those of a 2048-bit key, is refused at decoding in 26 ms by 4.1.1 and 33 ms by 3.5.10, most of it process start-up.
 
-`oxi_ssl::pkey::rsa::RsaPrivateKey::from_components` checks every part when it reads the key, in this order, and refuses the key with the first problem it finds. Each check is the cheapest that decides it:
+`oxi_ssl::pkey::rsa::RsaPrivateKey::from_components` checks every part when it reads the key, in the order below, and refuses the key with the first problem it finds. Each check is the cheapest that decides it. Only the primes' lengths are checked up front; `d` and the CRT values are read where their checks run, in time linear in their length, so a key with an overlong part and an earlier problem is named by the earlier one: a 64 KiB `p` with `e = 65536` is "bad e value", and a 64 KiB `d` with `n` other than `p q` is "n does not equal p q". The unit test `an_overlong_part_is_named_where_its_check_runs` in `crates/oxi-ssl-pkey/src/rsa/key.rs` pins four such keys.
 
-1. No part is longer than `n`, after its leading zero bytes: a prime that long cannot divide `n`, a `d` that long is not below `n`, and a CRT value that long cannot equal one derived below a prime. `n` itself is capped at 16384 bits, so this bounds the work of every check below by `n`'s size. The 64 KiB-primes file is refused in 0.2 ms (it took 32 s when the primes were read first).
+1. There are exactly two primes, `n` is odd, at least 3 and at most 16384 bits, and `e` is at most 16384 bits: the public key's own checks.
 2. `e` is odd and above 1.
-3. `p` and `q` are odd and at least 3, which their Montgomery contexts need.
-4. `n = p q`: one product.
-5. `d < n`.
-6. `d e = 1` modulo `p - 1` and modulo `q - 1`, which together are `d e = 1` modulo `λ = lcm(p - 1, q - 1)`: the remainders of `d` by `p - 1` and `q - 1`, which are `dP` and `dQ` and are needed anyway, then `dP e` and `dQ e` reduced by a quotient below `2^64`. No `λ` is computed.
-7. The given `dP` and `dQ` equal those remainders.
-8. The given `qInv` is below `p` and `qInv q = 1` modulo `p`: one Montgomery product. The inverse is derived by the binary GCD only when the key fails, to name its first problem in the order above.
+3. Neither prime is longer than `n` after its leading zero bytes, since a prime that long cannot divide `n` ("n does not equal p q"). A prime exactly as long as `n` goes on to the next check. This keeps the primes' Montgomery contexts and their product within `n`'s size, so the 64 KiB-primes file is refused in 0.2 ms (it took 32 s when the primes were read first).
+4. `p` and `q` are odd and at least 3, which their Montgomery contexts need.
+5. `n = p q`: one product.
+6. `d < n`. A `d` with more limbs than `n` is refused without the comparison.
+7. `d e = 1` modulo `p - 1` and modulo `q - 1`, which together are `d e = 1` modulo `λ = lcm(p - 1, q - 1)`: the remainders of `d` by `p - 1` and `q - 1`, which are `dP` and `dQ` and are needed anyway, then `dP e` and `dQ e` reduced by a quotient below `2^64`. No `λ` is computed.
+8. Without CRT values, `qInv` is derived, and a key with none (`p = q`) is "iqmp not inverse of q". With them, the given `qInv` is checked first: below `p` and `qInv q = 1` modulo `p`, one Montgomery product. When it fails, the binary GCD decides whether `q` has an inverse modulo `p`; with none the key is "iqmp not inverse of q" at once.
+9. The given `dP` and `dQ` equal the remainders of step 7, in that order.
+10. A `qInv` that failed step 8 is named last, as "iqmp not inverse of q".
 
 Primality is not checked on load; `RsaPrivateKey::check` runs 64 rounds of Miller-Rabin on each prime, as `O rsa -check` does. Every signature is checked against `e` before it is released, and a key that slipped past the checks fails there with `FaultDetected` rather than being recomputed. The swapped-primes key is a recorded difference: the oracles load it and sign correctly, while oxi-ssl refuses it with "dmp1 not congruent to d", since its `dP` belongs to the other prime.
 
@@ -87,3 +89,7 @@ Primality is not checked on load; `RsaPrivateKey::check` runs 64 rounds of Mille
 | RSA-4096 | 94.31 M | 92.44 M | 93.50 M |
 
 A wider window saves products and builds and scans a larger table; four bits is fewest at 1024-bit exponents and five above. Miller-Rabin keeps four-bit windows, around which its exponent shift is built.
+
+The unit tests in `crates/oxi-ssl-bignum/src/monty.rs` hold the switch (four bits up to 19 limbs, five from 20) and the products and squares `pow` takes at 16 and 24 limbs, and those in `kernel.rs` hold that each of the widths 16, 24, 32, 48, and 64 limbs runs its own unrolled copy of the kernels.
+
+Before these kernels and windows (14fe3e8), the committed RSA-2048 key signed in 23.21 M instructions when read from its key file and in 19.93 M when built by `from_components` from parts without leading zero bytes, as a generated key did. DER writes a 1024-bit prime in 129 bytes, with a zero sign byte in front, and the import kept that byte as a seventeenth limb. Both now sign in 15.26 M, since every import drops leading zero bytes. So the kernels and windows take 23% off a signature, and a key read from a file sees 34%, the rest from the sign byte. These are callgrind counts per call over ten PKCS#1 v1.5 SHA-256 signatures, collected only inside a frame that makes the one library call.

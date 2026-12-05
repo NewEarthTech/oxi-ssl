@@ -33,6 +33,9 @@
 #![warn(missing_docs)]
 
 extern crate alloc;
+// The unit tests' kernel tally keeps its counts per thread.
+#[cfg(all(test, not(feature = "std")))]
+extern crate std;
 
 mod gcd;
 mod kernel;
