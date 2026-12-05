@@ -128,6 +128,7 @@ fn oracle_run(oracle: &oxi_ssl_conformance::Oracle, dir: &Path) -> (String, Dura
         .current_dir(dir)
         .env("OPENSSL_CONF", "/dev/null")
         .env("LC_ALL", "C")
+        .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()

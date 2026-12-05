@@ -65,7 +65,7 @@ mkdir -p "$tmp/keys" "$top/certs" "$top/inputs"
 : > "$top/verdicts.tsv"
 
 log() { printf '%s\t%s\n' "$1" "$2" >> "$work/manifest.tsv"; }
-o() { "$oracle" "$@"; }
+o() { "$oracle" "$@" </dev/null; }
 
 made() {
   local f=$1 note=$2; shift 2
@@ -278,7 +278,7 @@ v() {
   if [ -f "$d/untrusted.pem" ]; then args+=(-untrusted untrusted.pem); fi
   case " $* " in *" -attime "*) ;; *) args+=(-attime "$at") ;; esac
   args+=("$@" leaf.pem)
-  (cd "$d" && "$oracle" verify "${args[@]}") > "$work/$tmp/out" 2> "$work/$tmp/err" || rc=$?
+  (cd "$d" && "$oracle" verify "${args[@]}" </dev/null) > "$work/$tmp/out" 2> "$work/$tmp/err" || rc=$?
   errs=$(cat "$tmp/err" "$tmp/out" | grep -E '^error [0-9]+ at [0-9]+ depth lookup: ' || true)
   if [ "$rc" -eq 0 ] && grep -qx 'leaf.pem: OK' "$tmp/out"; then
     verdict=OK
