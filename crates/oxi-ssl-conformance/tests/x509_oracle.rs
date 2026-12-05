@@ -233,12 +233,19 @@ fn key_usage(bits: u16) -> Extension {
 }
 
 fn subject_key_id(key: &PublicKey) -> Extension {
-    Extension::from_value(false, &SubjectKeyIdentifier::from_public_key(key))
+    Extension::from_value(
+        false,
+        &SubjectKeyIdentifier::from_public_key(key).expect("SKID"),
+    )
 }
 
 fn authority_key_id(issuer: &PublicKey) -> Extension {
     let akid = AuthorityKeyIdentifier {
-        key_identifier: Some(SubjectKeyIdentifier::from_public_key(issuer).0),
+        key_identifier: Some(
+            SubjectKeyIdentifier::from_public_key(issuer)
+                .expect("SKID")
+                .0,
+        ),
         ..AuthorityKeyIdentifier::default()
     };
     Extension::from_value(false, &akid)

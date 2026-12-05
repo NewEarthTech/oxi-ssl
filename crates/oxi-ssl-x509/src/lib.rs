@@ -22,7 +22,14 @@
 //! - [`CertificateBuilder`] encodes a version 3 TBSCertificate and signs it
 //!   with an issuer [`PrivateKey`](oxi_ssl_pkcs::PrivateKey).
 //!
-//! Path validation, certificate requests, and CRLs come later.
+//! - [`verify`] builds a path from a target certificate to a [`TrustStore`]
+//!   through untrusted intermediates and validates it under RFC 5280
+//!   section 6.1, with the RFC 9618 policy graph, name constraints, a
+//!   [`Purpose`], RFC 9525 service identity, and a security level. A
+//!   failure is a [`VerifyError`] that carries the depth and the number and
+//!   text `openssl verify` prints.
+//!
+//! Certificate requests and CRLs come later.
 //!
 //! Part of the oxi-ssl workspace. Core crates are `no_std` + `alloc`;
 //! the default `std` feature enables std-only conveniences.
@@ -42,6 +49,7 @@ mod general_name;
 pub mod name;
 mod sign;
 mod time;
+mod verify;
 mod views;
 
 pub use algorithm::{
@@ -55,10 +63,16 @@ pub use general_name::GeneralName;
 pub use name::{AttributeTypeAndValue, AttributeValue, Name, RelativeDistinguishedName};
 pub use sign::CertificateBuilder;
 pub use time::{Time, Validity};
+pub use verify::{
+    DEFAULT_MAX_DEPTH, IpAddress, NoRevocation, Purpose, ReferenceIdentity, Revocation, TrustStore,
+    VerifiedPath, VerifyError, VerifyErrorKind, VerifyOptions, date_time_from_unix, subject_hash,
+    verify, verify_with,
+};
 pub use views::{
     AccessDescription, AuthorityInfoAccess, AuthorityKeyIdentifier, BasicConstraints,
-    CertificatePolicies, ExtendedKeyUsage, GeneralSubtree, IssuerAltName, KeyUsage,
-    NameConstraints, PolicyInformation, PolicyQualifier, SubjectAltName, SubjectKeyIdentifier,
+    CertificatePolicies, ExtendedKeyUsage, GeneralSubtree, InhibitAnyPolicy, IssuerAltName,
+    KeyUsage, NameConstraints, PolicyConstraints, PolicyInformation, PolicyMapping, PolicyMappings,
+    PolicyQualifier, SubjectAltName, SubjectKeyIdentifier,
 };
 
 #[cfg(test)]

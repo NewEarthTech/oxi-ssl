@@ -1,6 +1,7 @@
 //! Extensions (RFC 5280 section 4.2): each one's identifier, criticality,
 //! and value octets, in order, with typed views through [`ExtensionValue`].
 
+use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
 
 use oxi_ssl_asn1::{ObjectIdentifier, OctetString, Reader, Writer};
@@ -51,7 +52,7 @@ impl Extension {
     ///
     /// [`Error::Der`] when `value` is not exactly one DER element.
     pub fn new(oid: ObjectIdentifier, critical: bool, value: Vec<u8>) -> Result<Self, Error> {
-        let mut reader = Reader::new(&value);
+        let mut reader = Reader::new(&[]).encapsulated(&value)?;
         reader.read_element()?;
         reader.finish()?;
         Ok(Self {
@@ -98,15 +99,18 @@ impl Extension {
         if self.oid != T::OID {
             return Err(Error::InvalidValue);
         }
-        let mut reader = Reader::new(&self.value);
+        let mut reader = Reader::new(&[]).encapsulated(&self.value)?;
         let value = T::decode(&mut reader)?;
         reader.finish()?;
         Ok(value)
     }
 
     /// Reads one Extension. A critical flag written out as FALSE is refused,
-    /// as DER leaves a DEFAULT value out (X.690 11.5), and the value is read
-    /// one level deeper as the element it holds.
+    /// as DER leaves a DEFAULT value out (X.690 11.5). The value's octets
+    /// are kept unread: a typed view checks them when it decodes them, and
+    /// an extension nobody here knows stays opaque, so a certificate whose
+    /// unknown extension holds something other than one DER element still
+    /// reads, as it does in OpenSSL, and fails only where it is processed.
     fn decode(reader: &mut Reader<'_>) -> Result<Self, Error> {
         let mut fields = reader.read_sequence()?;
         let oid = fields.read()?;
@@ -116,9 +120,6 @@ impl Extension {
             None => false,
         };
         let value: OctetString = fields.read()?;
-        let mut inner = fields.encapsulated(value.as_bytes())?;
-        inner.read_element()?;
-        inner.finish()?;
         fields.finish()?;
         Ok(Self {
             oid,
@@ -152,17 +153,15 @@ impl Extensions {
     /// [`Error::DuplicateExtension`] when two share an identifier (RFC 5280
     /// section 4.2).
     pub fn new(list: Vec<Extension>) -> Result<Self, Error> {
-        for (index, extension) in list.iter().enumerate() {
-            if list
-                .get(..index)
-                .unwrap_or_default()
-                .iter()
-                .any(|earlier| earlier.oid == extension.oid)
-            {
-                return Err(Error::DuplicateExtension);
-            }
+        let mut seen = BTreeSet::new();
+        if list
+            .iter()
+            .all(|extension| seen.insert(extension.oid.as_bytes()))
+        {
+            Ok(Self { list })
+        } else {
+            Err(Error::DuplicateExtension)
         }
-        Ok(Self { list })
     }
 
     /// The extensions, in order.
@@ -257,9 +256,47 @@ mod tests {
         assert_eq!(list.len(), 2);
         assert_eq!(list.get(&KeyUsage::OID), Some(&usage));
         assert_eq!(
-            Extensions::new(vec![usage.clone(), leaf, usage]),
+            Extensions::new(vec![usage.clone(), leaf.clone(), usage.clone()]),
             Err(Error::DuplicateExtension)
         );
+        let san =
+            Extension::new(crate::SubjectAltName::OID, false, hex("30038201 61")).expect("san");
+        assert_eq!(
+            Extensions::new(vec![usage.clone(), leaf.clone(), san.clone(), leaf]),
+            Err(Error::DuplicateExtension),
+            "the second extension repeated, not next to its twin"
+        );
+        assert_eq!(
+            Extensions::new(vec![san.clone(), usage.clone(), san]),
+            Err(Error::DuplicateExtension),
+            "the first repeated last"
+        );
+    }
+
+    /// Duplicates are found with a set, so a hostile certificate with tens of
+    /// thousands of extensions costs time in proportion to their number.
+    #[test]
+    fn sixty_thousand_extensions_read_in_linear_time() {
+        const COUNT: u32 = 60_000;
+        let mut writer = oxi_ssl_asn1::Writer::new();
+        writer.sequence(|w| {
+            for index in 0..COUNT {
+                let oid: oxi_ssl_asn1::ObjectIdentifier =
+                    alloc::format!("1.3.6.1.4.1.99999.{index}")
+                        .parse()
+                        .expect("oid");
+                w.sequence(|w| {
+                    w.write(&oid);
+                    w.write(&oxi_ssl_asn1::OctetString::new(&[0x05, 0x00]));
+                });
+            }
+        });
+        let der = writer.into_vec();
+        let start = std::time::Instant::now();
+        let read = Extensions::decode(&mut oxi_ssl_asn1::Reader::new(&der)).expect("distinct");
+        let elapsed = start.elapsed();
+        assert_eq!(read.len(), 60_000);
+        assert!(elapsed < std::time::Duration::from_secs(2), "{elapsed:?}");
     }
 
     #[test]

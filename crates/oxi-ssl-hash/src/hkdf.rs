@@ -32,8 +32,8 @@ use crate::{Algorithm, Digest, Error, Hmac};
 
 /// The stack an HKDF derivation may use, in 64-bit words: one and a half
 /// times the deepest a release build on x86-64 reaches over every hash
-/// (2088 bytes, with SHA-256).
-const STACK_WORDS: usize = 392;
+/// (1592 bytes, with SHA3-512).
+const STACK_WORDS: usize = 304;
 
 /// Run `$body` with `$d` bound to the [`Digest`] type of `$algorithm`, or
 /// return [`Error::NotFixedLength`] for SHAKE, which HMAC cannot key.
@@ -79,9 +79,9 @@ pub fn extract<D: Digest>(salt: &[u8], ikm: &[u8], prk: &mut D::Output) {
 /// [`extract`] without the stack wipe.
 fn hmac_extract<D: Digest>(salt: &[u8], ikm: &[u8], prk: &mut D::Output) {
     let mut mac = Hmac::<D>::default();
-    mac.set_key(salt);
-    mac.update(ikm);
-    mac.finalize_into(prk);
+    mac.rekey(salt);
+    mac.absorb(ikm);
+    mac.finish_into(prk);
 }
 
 /// HKDF-Expand (RFC 5869 §2.3): fill `okm` from the pseudorandom key `prk`
@@ -102,17 +102,17 @@ pub fn expand<D: Digest>(prk: &[u8], info: &[u8], okm: &mut [u8]) -> Result<(), 
 /// [`expand`] without the stack wipe, for an `okm` within the limit.
 fn hmac_expand<D: Digest>(prk: &[u8], info: &[u8], okm: &mut [u8]) {
     let mut mac = Hmac::<D>::default();
-    mac.set_key(prk);
+    mac.rekey(prk);
     let mut t = Zeroizing::new(D::ZEROED_OUTPUT);
     // T(i) = HMAC(PRK, T(i - 1) | info | i), with T(0) empty. The length
     // check above keeps the block count within the 255 counters.
     for (counter, block) in (1..=u8::MAX).zip(okm.chunks_mut(D::OUTPUT_LEN)) {
         if counter > 1 {
-            mac.update((*t).as_ref());
+            mac.absorb((*t).as_ref());
         }
-        mac.update(info);
-        mac.update(&[counter]);
-        mac.finalize_into(&mut t);
+        mac.absorb(info);
+        mac.absorb(&[counter]);
+        mac.finish_into(&mut t);
         block.copy_from_slice(&(*t).as_ref()[..block.len()]);
     }
 }
