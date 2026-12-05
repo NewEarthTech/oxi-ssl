@@ -12,7 +12,7 @@
 use alloc::vec::Vec;
 
 use crate::Error;
-use crate::codec::{Reader, U16List, Writer};
+use crate::codec::{CodeSet, Reader, U16List, Writer};
 
 /// The handshake messages that carry extensions.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -156,12 +156,27 @@ impl<'a> Extensions<'a> {
     /// [`Error::MisplacedExtension`] when a known extension appears in a
     /// message that may not carry it (§4.3).
     pub(crate) fn parse(block: &'a [u8], carrier: Carrier) -> Result<Self, Error> {
+        Self::parse_with(block, carrier, &mut CodeSet::new())
+    }
+
+    /// [`Extensions::parse`], marking the types it has read in `seen`,
+    /// which the caller passes empty and gets back empty when the block
+    /// parses, so that the blocks of one Certificate share one set.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Extensions::parse`]; `seen` then still holds marks.
+    pub(crate) fn parse_with(
+        block: &'a [u8],
+        carrier: Carrier,
+        seen: &mut CodeSet,
+    ) -> Result<Self, Error> {
         let mut reader = Reader::new(block);
         let mut entries: Vec<(u16, &'a [u8])> = Vec::new();
         while !reader.is_empty() {
             let code = reader.u16()?;
             let data = reader.vec16(0, 0xffff)?;
-            if entries.iter().any(|(seen, _)| *seen == code) {
+            if !seen.insert(code) {
                 return Err(Error::DuplicateExtension);
             }
             if let Some(messages) = allowed(code)
@@ -170,6 +185,9 @@ impl<'a> Extensions<'a> {
                 return Err(Error::MisplacedExtension);
             }
             entries.push((code, data));
+        }
+        for &(code, _) in &entries {
+            seen.remove(code);
         }
         Ok(Self { entries })
     }
@@ -229,7 +247,7 @@ pub(crate) fn offers_tls13(data: &[u8]) -> Result<bool, Error> {
     let versions = reader.vec8(2, 254)?;
     reader.finish()?;
     let versions = U16List::new(versions)?;
-    Ok(versions.contains(TLS13))
+    Ok(versions.iter().any(|version| version == TLS13))
 }
 
 /// Reads a ServerHello's or HelloRetryRequest's `supported_versions`: the

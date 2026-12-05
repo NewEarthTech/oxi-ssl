@@ -25,6 +25,7 @@ use alloc::vec::Vec;
 use oxi_ssl_pkcs::PublicKey;
 use oxi_ssl_x509::Certificate;
 
+use crate::codec::CodeSet;
 use crate::config::{CertifiedKey, ClientAuth};
 use crate::connection::{Context, Phase, Traffic};
 use crate::extension::{
@@ -361,28 +362,33 @@ fn choose<'h>(
     extensions: &Extensions<'h>,
     retry: Option<&Retry>,
 ) -> Result<Choice<'h>, Error> {
+    let suites: CodeSet = hello.cipher_suites.iter().collect();
     let suite = match retry {
-        Some(retry) if hello.cipher_suites.contains(retry.suite.code()) => retry.suite,
+        Some(retry) if suites.contains(retry.suite.code()) => retry.suite,
         Some(_) => return Err(Error::IllegalParameter),
         None => config
             .cipher_suites()
             .iter()
             .copied()
-            .find(|suite| hello.cipher_suites.contains(suite.code()))
+            .find(|suite| suites.contains(suite.code()))
             .ok_or(Error::NoCommonCipherSuite)?,
     };
-    let schemes = read_scheme_list(
+    let schemes: CodeSet = read_scheme_list(
         extensions
             .get(SIGNATURE_ALGORITHMS)
             .ok_or(Error::MissingExtension)?,
-    )?;
-    let groups = read_group_list(
+    )?
+    .iter()
+    .collect();
+    let groups: CodeSet = read_group_list(
         extensions
             .get(SUPPORTED_GROUPS)
             .ok_or(Error::MissingExtension)?,
-    )?;
+    )?
+    .iter()
+    .collect();
     let shares = read_client_shares(extensions.get(KEY_SHARE).ok_or(Error::MissingExtension)?)?;
-    check_shares(&shares, |code| groups.contains(code))?;
+    check_shares(&shares, &groups)?;
     let share_for = |group: NamedGroup| {
         shares
             .iter()
@@ -455,17 +461,15 @@ fn choose<'h>(
     })
 }
 
-/// Checks a ClientHello's shares (§4.3.8): each for a group the client
-/// offers, and no group twice.
-fn check_shares(shares: &[KeyShareEntry<'_>], offered: impl Fn(u16) -> bool) -> Result<(), Error> {
-    for (index, share) in shares.iter().enumerate() {
-        if !offered(share.group) {
+/// Checks a ClientHello's shares (§4.3.8): each for one of the client's
+/// `groups`, and no group twice.
+fn check_shares(shares: &[KeyShareEntry<'_>], groups: &CodeSet) -> Result<(), Error> {
+    let mut seen = CodeSet::new();
+    for share in shares {
+        if !groups.contains(share.group) {
             return Err(Error::UnofferedGroup);
         }
-        if shares[..index]
-            .iter()
-            .any(|earlier| earlier.group == share.group)
-        {
+        if !seen.insert(share.group) {
             return Err(Error::DuplicateKeyShare);
         }
     }

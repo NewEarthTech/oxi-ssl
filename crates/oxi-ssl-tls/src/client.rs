@@ -25,7 +25,7 @@ use alloc::vec::Vec;
 use oxi_ssl_pkcs::PublicKey;
 use oxi_ssl_x509::Certificate;
 
-use crate::codec::Writer;
+use crate::codec::{CodeSet, Writer};
 use crate::connection::{Context, Phase, Traffic};
 use crate::extension::{
     self, ALPN, COOKIE, KEY_SHARE, SERVER_NAME, SIGNATURE_ALGORITHMS, SUPPORTED_GROUPS,
@@ -452,14 +452,14 @@ impl WaitCertificateOrRequest {
 pub(crate) struct WaitCertificate {
     shared: Shared,
     /// The signature schemes the CertificateRequest named.
-    request: Vec<u16>,
+    request: CodeSet,
 }
 
 /// Handles the server's Certificate, with the schemes of the
 /// CertificateRequest before it, if there was one.
 fn certificate(
     mut shared: Shared,
-    request: Option<Vec<u16>>,
+    request: Option<CodeSet>,
     body: &[u8],
     encoded: &[u8],
     cx: &mut Context<'_>,
@@ -496,7 +496,7 @@ fn certificate(
 
 pub(crate) struct WaitCertificateVerify {
     shared: Shared,
-    request: Option<Vec<u16>>,
+    request: Option<CodeSet>,
     chain: Vec<Certificate>,
     key: PublicKey,
 }
@@ -522,7 +522,7 @@ impl WaitCertificateVerify {
 
 pub(crate) struct WaitFinished {
     shared: Shared,
-    request: Option<Vec<u16>>,
+    request: Option<CodeSet>,
 }
 
 impl WaitFinished {
@@ -552,7 +552,7 @@ impl WaitFinished {
             let certified = config.certificate().and_then(|certified| {
                 certified
                     .choose_scheme(config.signature_schemes(), |scheme| {
-                        schemes.contains(&scheme.code())
+                        schemes.contains(scheme.code())
                     })
                     .map(|scheme| (certified, scheme))
             });

@@ -9,7 +9,7 @@
 use alloc::vec::Vec;
 
 use crate::Error;
-use crate::codec::{Reader, U16List, Writer};
+use crate::codec::{CodeSet, Reader, U16List, Writer};
 use crate::extension::{Carrier, Extensions};
 
 /// Handshake message types (§4, Appendix B.3).
@@ -205,12 +205,13 @@ impl<'a> CertificateMessage<'a> {
         let mut list = Reader::new(reader.vec24(0, 0xff_ffff)?);
         reader.finish()?;
         let mut entries = Vec::new();
+        let mut seen = CodeSet::new();
         while !list.is_empty() {
             let cert_data = list.vec24(1, 0xff_ffff)?;
             let block = list.vec16(0, 0xffff)?;
             entries.push(CertificateEntry {
                 cert_data,
-                extensions: Extensions::parse(block, Carrier::Certificate)?,
+                extensions: Extensions::parse_with(block, Carrier::Certificate, &mut seen)?,
             });
         }
         Ok(Self { context, entries })
