@@ -94,7 +94,7 @@ fn check(key_len: u64, output_len: usize, iterations: u32) -> Result<(), Error> 
 mod tests {
     use alloc::vec::Vec;
 
-    use super::{MAX_BLOCKS, check, derive, derive_dyn};
+    use super::{check, derive, derive_dyn};
     use crate::{Algorithm, Digest, Error, Hmac, Sha1, Sha256};
 
     /// RFC 8018 §5.2 written out with a fresh HMAC per call.
@@ -147,9 +147,12 @@ mod tests {
         assert_eq!(key, [5; 16]);
     }
 
+    /// RFC 8018 §5.2 step 1: the block index is a 32-bit integer from 1, so
+    /// a key has at most 2^32 − 1 blocks. The bound is written out here
+    /// rather than read from the constant it checks.
     #[test]
     fn the_longest_key_is_2_pow_32_minus_1_blocks() {
-        let max = MAX_BLOCKS * 32;
+        let max = ((1u64 << 32) - 1) * 32;
         assert_eq!(check(max, 32, 1), Ok(()));
         assert_eq!(check(max + 1, 32, 1), Err(Error::OutputTooLong));
     }

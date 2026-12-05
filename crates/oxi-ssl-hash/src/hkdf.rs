@@ -173,7 +173,7 @@ mod tests {
     use alloc::vec;
     use alloc::vec::Vec;
 
-    use super::{derive, derive_dyn, expand, extract, extract_dyn, max_output_len};
+    use super::{derive, derive_dyn, expand, expand_dyn, extract, extract_dyn, max_output_len};
     use crate::{Algorithm, Digest, Error, Sha1, Sha256, Sha512};
 
     fn prk<D: Digest>(salt: &[u8], ikm: &[u8]) -> Vec<u8> {
@@ -195,10 +195,34 @@ mod tests {
                 Err(Error::OutputTooLong)
             );
             assert!(too_long.iter().all(|&b| b == 7), "output written on error");
+            assert_eq!(
+                expand::<D>(&[1; 32], b"info", &mut too_long),
+                Err(Error::OutputTooLong)
+            );
+            assert!(too_long.iter().all(|&b| b == 7), "expand wrote on error");
         }
         check::<Sha1>();
         check::<Sha256>();
         check::<Sha512>();
+    }
+
+    /// Expand alone refuses one byte past 255 hash lengths for every hash,
+    /// and writes nothing: past that, the 8-bit block counter would run out.
+    #[test]
+    fn expand_dyn_refuses_one_byte_past_255_hash_lengths() {
+        for &algorithm in Algorithm::ALL.iter().filter(|a| !a.is_xof()) {
+            let max = 255 * algorithm.output_len();
+            let mut okm = vec![0u8; max];
+            assert_eq!(expand_dyn(algorithm, &[1; 32], b"i", &mut okm), Ok(()));
+            let mut too_long = vec![7u8; max + 1];
+            assert_eq!(
+                expand_dyn(algorithm, &[1; 32], b"i", &mut too_long),
+                Err(Error::OutputTooLong),
+                "{}",
+                algorithm.name()
+            );
+            assert!(too_long.iter().all(|&b| b == 7), "{}", algorithm.name());
+        }
     }
 
     #[test]
