@@ -3,6 +3,10 @@
 //! on one core, compared by Welch's t-test as dudect does (Reparaz, Balasch,
 //! and Verbauwhede 2017). A |t| above 4.5 is the usual sign of a leak.
 //!
+//! `encryption_speed` times each operation on the committed 4.1.1 keys, the
+//! median of five one-second runs, for comparison with `openssl speed
+//! -elapsed -seconds 3 rsa2048 rsa3072 rsa4096`.
+//!
 //! Each test is ignored in the normal run; run them with
 //! `taskset -c 3 cargo test --release -p oxi-ssl-conformance --test
 //! rsa_encryption_timing -- --ignored --nocapture --test-threads 1`.
@@ -10,12 +14,12 @@
 #![forbid(unsafe_code)]
 
 use std::hint::black_box;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use oxi_ssl::hash::Algorithm;
 use oxi_ssl::pkcs::PrivateKey;
 use oxi_ssl::pkey::rsa::{OaepParams, RsaPrivateKey};
-use oxi_ssl::rand::{self, Rng};
+use oxi_ssl::rand::{self, Rng, SystemRng};
 use oxi_ssl_conformance::kat;
 
 /// SplitMix64, for reproducible messages and orders. Not a secure
@@ -271,5 +275,99 @@ fn oaep_decryption_time_by_padding_class() {
     );
     for t in &ts[1..] {
         assert!(t.abs() < 4.5, "|t| = {t}");
+    }
+}
+
+/// Calls `operation` for one second; returns operations per second.
+fn rate(mut operation: impl FnMut()) -> f64 {
+    let start = Instant::now();
+    let mut calls = 0u64;
+    while start.elapsed() < Duration::from_secs(1) {
+        operation();
+        calls += 1;
+    }
+    calls as f64 / start.elapsed().as_secs_f64()
+}
+
+#[test]
+#[ignore = "timing loop; run in release with --ignored"]
+fn encryption_speed() {
+    let mut rng = SystemRng;
+    let params = OaepParams::new(Algorithm::Sha256);
+    let message = [0x5a; 32];
+    for bits in [2048, 3072, 4096] {
+        let path = kat::vectors_dir()
+            .join("oracle/4.1.1/keys")
+            .join(format!("RSA-{bits}/priv.pem"));
+        let pem = std::fs::read(&path).unwrap_or_else(|err| panic!("{}: {err}", path.display()));
+        let Ok(PrivateKey::Rsa(key)) = PrivateKey::from_pem(&pem) else {
+            panic!("{}: not RSA", path.display());
+        };
+        let public = key.public_key().clone();
+        let oaep = public
+            .encrypt_oaep(&params, &message, &mut rng)
+            .expect("encrypts");
+        let pkcs1 = public
+            .encrypt_pkcs1v15(&message, &mut rng)
+            .expect("encrypts");
+        let (sve, _) = public.encapsulate(&mut rng).expect("encapsulates");
+        let mut rates: Vec<(&str, Vec<f64>)> = [
+            "OAEP encrypt",
+            "OAEP decrypt",
+            "PKCS#1 v1.5 encrypt",
+            "PKCS#1 v1.5 decrypt (implicit rejection)",
+            "RSASVE encapsulate",
+            "RSASVE decapsulate",
+        ]
+        .into_iter()
+        .map(|name| (name, Vec::new()))
+        .collect();
+        for _ in 0..5 {
+            rates[0].1.push(rate(|| {
+                black_box(
+                    public
+                        .encrypt_oaep(&params, black_box(&message), &mut rng)
+                        .expect("encrypts"),
+                );
+            }));
+            rates[1].1.push(rate(|| {
+                black_box(
+                    key.decrypt_oaep(&params, black_box(&oaep), &mut rng)
+                        .expect("decrypts"),
+                );
+            }));
+            rates[2].1.push(rate(|| {
+                black_box(
+                    public
+                        .encrypt_pkcs1v15(black_box(&message), &mut rng)
+                        .expect("encrypts"),
+                );
+            }));
+            rates[3].1.push(rate(|| {
+                black_box(
+                    key.decrypt_pkcs1v15(black_box(&pkcs1), &mut rng)
+                        .expect("decrypts"),
+                );
+            }));
+            rates[4].1.push(rate(|| {
+                black_box(public.encapsulate(&mut rng).expect("encapsulates"));
+            }));
+            rates[5].1.push(rate(|| {
+                black_box(
+                    key.decapsulate(black_box(&sve), &mut rng)
+                        .expect("decapsulates"),
+                );
+            }));
+        }
+        for (name, mut runs) in rates {
+            runs.sort_by(f64::total_cmp);
+            let median = runs[runs.len() / 2];
+            println!(
+                "RSA-{bits} {name}: median {:.1} us ({median:.0}/s), range {:.0} to {:.0}/s",
+                1e6 / median,
+                runs[0],
+                runs[runs.len() - 1]
+            );
+        }
     }
 }
