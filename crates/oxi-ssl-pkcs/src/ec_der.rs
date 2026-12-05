@@ -1,6 +1,6 @@
 //! Elliptic-curve keys in key files: the named-curve parameters and the
 //! point in a SubjectPublicKeyInfo (RFC 5480), and ECPrivateKey (RFC 5915,
-//! SEC 1 v2 appendix C.4) inside a PrivateKeyInfo.
+//! SEC 1 v2 appendix C.4) inside a PrivateKeyInfo or on its own.
 
 use alloc::vec::Vec;
 
@@ -101,8 +101,7 @@ pub(crate) struct DecodedPrivateKey {
     pub(crate) public_key_included: bool,
 }
 
-/// Decodes the ECPrivateKey in a PrivateKeyInfo whose algorithm identifier
-/// names `curve`:
+/// Reads an ECPrivateKey (RFC 5915, SEC 1 v2 appendix C.4):
 ///
 /// ```text
 /// ECPrivateKey ::= SEQUENCE {
@@ -113,23 +112,34 @@ pub(crate) struct DecodedPrivateKey {
 /// }
 /// ```
 ///
-/// The scalar may be shorter than the order's length, as OpenSSL accepts,
-/// or longer by leading zero octets. Parameters, when present, must name the
-/// same curve, and a public key, when present, must be the scalar's.
-pub(crate) fn decode_private_key(curve: Curve, der: &[u8]) -> Result<DecodedPrivateKey, Error> {
-    let mut outer = Reader::new(der);
-    let mut fields = outer.read_sequence()?;
+/// Inside a PrivateKeyInfo the algorithm identifier names the curve, given
+/// as `curve`, and the parameters, when present, must name the same one. A
+/// bare SEC1 key has no other place to name its curve, so with `curve`
+/// `None` the parameters must be present. The scalar may be shorter than
+/// the order's length, as OpenSSL accepts, or longer by leading zero
+/// octets, and a public key, when present, must be the scalar's.
+pub(crate) fn decode_private_key(
+    curve: Option<Curve>,
+    reader: &mut Reader<'_>,
+) -> Result<DecodedPrivateKey, Error> {
+    let mut fields = reader.read_sequence()?;
     if fields.read::<u64>()? != 1 {
         return Err(Error::UnsupportedVersion);
     }
     let scalar = fields.read::<OctetString>()?.as_bytes();
-    if let Some(mut parameters) = fields.read_optional_explicit(0)? {
-        let named = curve_from_parameters(parameters.read_element()?)?;
-        parameters.finish()?;
-        if named != curve {
-            return Err(Error::InvalidParameters);
+    let named = match fields.read_optional_explicit(0)? {
+        Some(mut parameters) => {
+            let named = curve_from_parameters(parameters.read_element()?)?;
+            parameters.finish()?;
+            Some(named)
         }
-    }
+        None => None,
+    };
+    let curve = match (curve, named) {
+        (Some(curve), Some(named)) if curve != named => return Err(Error::InvalidParameters),
+        (Some(curve), _) | (None, Some(curve)) => curve,
+        (None, None) => return Err(Error::InvalidParameters),
+    };
     let public = match fields.read_optional_explicit(1)? {
         Some(mut field) => {
             let bits: BitString = field.read()?;
@@ -139,7 +149,6 @@ pub(crate) fn decode_private_key(curve: Curve, der: &[u8]) -> Result<DecodedPriv
         None => None,
     };
     fields.finish()?;
-    outer.finish()?;
 
     let key = ec::PrivateKey::from_bytes(curve, &fixed_length(curve, scalar)?)
         .map_err(|_| Error::InvalidPrivateKey)?;
@@ -185,17 +194,22 @@ fn fixed_length(curve: Curve, scalar: &[u8]) -> Result<Zeroizing<Vec<u8>>, Error
 }
 
 /// Writes the ECPrivateKey the way OpenSSL 4.1 does: version 1, the scalar at
-/// the order's length, no parameters (the algorithm identifier names the
-/// curve), and the public key in `point_format` unless left out.
+/// the order's length, the named curve when `with_parameters` (in a bare
+/// SEC1 key, not in PKCS#8, whose algorithm identifier names the curve),
+/// and the public key in `point_format` unless left out.
 pub(crate) fn encode_private_key(
     writer: &mut Writer,
     key: &ec::PrivateKey,
     point_format: PointFormat,
     public_key_included: bool,
+    with_parameters: bool,
 ) {
     writer.sequence(|w| {
         w.write(&1u64);
         w.element(Tag::OCTET_STRING, key.to_bytes().as_bytes());
+        if with_parameters {
+            w.explicit(0, |w| write_parameters(w, key.curve()));
+        }
         if public_key_included {
             let point = encode_point(key.public_key(), point_format);
             w.explicit(1, |w| {

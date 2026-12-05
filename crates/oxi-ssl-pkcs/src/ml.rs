@@ -315,15 +315,16 @@ enum Material<'a> {
 
 /// The material in `bytes` when they are exactly `format` for a key of
 /// `set`. The six forms have six different lengths, so at most one matches.
-fn parse_form<K: SeededKey>(
+fn parse_form<'a, K: SeededKey>(
     format: MlKeyFormat,
     set: K::Set,
-    bytes: &[u8],
-) -> Option<Material<'_>> {
+    bytes: &'a [u8],
+    depth: &Reader<'a>,
+) -> Option<Material<'a>> {
     let (seed_len, expanded_len) = (K::SEED_LEN, K::expanded_len(set));
     match format {
         MlKeyFormat::SeedPriv => {
-            let mut outer = Reader::new(bytes);
+            let mut outer = depth.encapsulated(bytes).ok()?;
             let mut both = outer.read_sequence().ok()?;
             outer.finish().ok()?;
             let seed = both.read::<OctetString>().ok()?.as_bytes();
@@ -333,15 +334,15 @@ fn parse_form<K: SeededKey>(
                 .then_some(Material::Both { seed, expanded })
         }
         MlKeyFormat::SeedOnly => {
-            let mut reader = Reader::new(bytes);
+            let mut reader = depth.encapsulated(bytes).ok()?;
             let seed = reader.read_implicit::<OctetString>(0).ok()?.as_bytes();
             reader.finish().ok()?;
             (seed.len() == seed_len).then_some(Material::Seed(seed))
         }
-        MlKeyFormat::PrivOnly => octet_string(bytes)
+        MlKeyFormat::PrivOnly => octet_string(bytes, depth)
             .filter(|expanded| expanded.len() == expanded_len)
             .map(Material::Expanded),
-        MlKeyFormat::OqsKeypair => octet_string(bytes)
+        MlKeyFormat::OqsKeypair => octet_string(bytes, depth)
             .filter(|pair| pair.len() == expanded_len + K::public_len(set))
             .and_then(|pair| pair.get(..expanded_len))
             .map(Material::Expanded),
@@ -351,27 +352,29 @@ fn parse_form<K: SeededKey>(
 }
 
 /// The contents of `bytes` when they are exactly one OCTET STRING.
-fn octet_string(bytes: &[u8]) -> Option<&[u8]> {
-    let mut reader = Reader::new(bytes);
+fn octet_string<'a>(bytes: &'a [u8], depth: &Reader<'a>) -> Option<&'a [u8]> {
+    let mut reader = depth.encapsulated(bytes).ok()?;
     let contents = reader.read::<OctetString>().ok()?.as_bytes();
     reader.finish().ok()?;
     Some(contents)
 }
 
 /// Reads the privateKey contents of an ML-KEM or ML-DSA PrivateKeyInfo,
-/// drawing from `rng` for the ML-KEM pairwise test of an expanded key.
+/// whose DER sits one level below `depth`, drawing from `rng` for the
+/// ML-KEM pairwise test of an expanded key.
 ///
 /// The public half of an `oqskeypair` key is not checked, as OpenSSL does
 /// not check it.
-pub(crate) fn decode<K: SeededKey>(
+pub(crate) fn decode<'a, K: SeededKey>(
     set: K::Set,
-    private_key: &[u8],
+    private_key: &'a [u8],
+    depth: &Reader<'a>,
     options: &DecodeOptions,
     rng: &mut impl Rng,
 ) -> Result<K, Error> {
     let (format, material) = MlKeyFormat::ALL
         .into_iter()
-        .find_map(|format| parse_form::<K>(format, set, private_key).map(|m| (format, m)))
+        .find_map(|format| parse_form::<K>(format, set, private_key, depth).map(|m| (format, m)))
         .ok_or(Error::InvalidPrivateKey)?;
     if !options.input_formats.contains(&format) {
         return Err(Error::FormatDisabled);
