@@ -8,6 +8,11 @@
 #   scripts/fuzz.sh all <seconds>           every target, one after another
 #   scripts/fuzz.sh coverage <target>       regions the target's corpus
 #                                           covers, through llvm-cov
+#   scripts/fuzz.sh cmin <target> [dir]     adds to the committed corpus the
+#                                           fewest inputs from a run's corpus
+#                                           (default target/fuzz/out/<target>
+#                                           /corpus) that reach counters its
+#                                           seeds do not
 #
 # Linux only: the memory cap uses prlimit and /proc. Exits non-zero when a
 # target finds a crash; each crash is saved, minimized, under
@@ -25,7 +30,7 @@ RUSTFLAGS="${RUSTFLAGS:-} -C instrument-coverage -C debug-assertions -C overflow
 export LLVM_PROFILE_FILE="$build/parent-%p.profraw"
 trap 'rm -f "$build"/parent-*.profraw' EXIT
 
-usage() { echo "usage: scripts/fuzz.sh list | <target> <seconds> [options] | all <seconds> | coverage <target>" >&2; exit 2; }
+usage() { echo "usage: scripts/fuzz.sh list | <target> <seconds> [options] | all <seconds> | coverage <target> | cmin <target> [dir]" >&2; exit 2; }
 
 case "${1:-}" in
   "" ) usage ;;
@@ -54,6 +59,12 @@ case "${1:-}" in
     "$tools/llvm-cov" report "$bin" -instr-profile="$profiles/merged.profdata" \
       -ignore-filename-regex='(/rustc/|/\.cargo/|crates/oxi-ssl-fuzz/)' \
       | awk 'NR <= 2 || /^crates|^TOTAL/' | grep -v ' 0.00% ' || true
+    ;;
+  cmin )
+    [ $# -ge 2 ] && [ $# -le 3 ] || usage
+    found="${3:-$build/out/$2/corpus}"
+    [ -d "$found" ] || { echo "no corpus at $found" >&2; exit 2; }
+    "$bin" cmin "$2" "crates/oxi-ssl-fuzz/corpus/$2" "$found"
     ;;
   * )
     [ $# -ge 2 ] || usage

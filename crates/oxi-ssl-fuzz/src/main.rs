@@ -7,6 +7,7 @@
 //!                  [--log-every N] [--batch N] [--blind]
 //! oxi-ssl-fuzz replay <target> <file>...
 //! oxi-ssl-fuzz seeds <target>
+//! oxi-ssl-fuzz cmin <target> <out-dir> <file or directory>...
 //! oxi-ssl-fuzz child <target>
 //! ```
 
@@ -19,7 +20,7 @@ use std::time::Duration;
 use oxi_ssl_fuzz::targets::{self, Invariant, Outcome, TARGETS, Target};
 use oxi_ssl_fuzz::{child, engine, seeds};
 
-const USAGE: &str = "usage: oxi-ssl-fuzz list | run <target> [options] | replay <target> <file>... | seeds <target> | child <target>";
+const USAGE: &str = "usage: oxi-ssl-fuzz list | run <target> [options] | replay <target> <file>... | seeds <target> | cmin <target> <out-dir> <file>... | child <target>";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -49,6 +50,7 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }),
         Some("run") => target_arg(&args).and_then(|target| run(target, &args[2..])),
+        Some("cmin") => target_arg(&args).and_then(|target| cmin(target, &args[2..])),
         _ => Err(USAGE.into()),
     };
     result.unwrap_or_else(|error| {
@@ -152,4 +154,48 @@ fn run(target: &'static Target, args: &[String]) -> Result<ExitCode, String> {
     } else {
         ExitCode::FAILURE
     })
+}
+
+/// Writes to `out-dir` the files, of those given or in the directories
+/// given, that reach a counter the target's seeds and the smaller files do
+/// not.
+fn cmin(target: &'static Target, args: &[String]) -> Result<ExitCode, String> {
+    let (out, files) = args.split_first().ok_or(USAGE)?;
+    let exe = std::env::current_exe().map_err(|error| error.to_string())?;
+    let layout =
+        oxi_ssl_fuzz::profile::Layout::of_binary(&exe).map_err(|error| error.to_string())?;
+    let root = oxi_ssl_fuzz::repository_root();
+    let seeds: Vec<Vec<u8>> = target
+        .seeds
+        .iter()
+        .flat_map(|pattern| seeds::glob(&root, pattern))
+        .filter_map(|path| std::fs::read(path).ok())
+        .collect();
+    let inputs: Vec<Vec<u8>> = files
+        .iter()
+        .flat_map(|file| {
+            let path = PathBuf::from(file);
+            if path.is_dir() {
+                seeds::glob(&path, "*")
+            } else {
+                vec![path]
+            }
+        })
+        .filter_map(|path| std::fs::read(path).ok())
+        .collect();
+    let work = std::env::temp_dir().join(format!("oxi-ssl-fuzz-cmin-{}", std::process::id()));
+    let kept = oxi_ssl_fuzz::cmin::minimize(target, exe, layout, work.clone(), &seeds, &inputs)?;
+    let _ = std::fs::remove_dir_all(&work);
+    std::fs::create_dir_all(out).map_err(|error| error.to_string())?;
+    for input in &kept {
+        std::fs::write(PathBuf::from(out).join(engine::corpus_name(input)), input)
+            .map_err(|error| error.to_string())?;
+    }
+    println!(
+        "cmin: kept {} of {} inputs, {} bytes",
+        kept.len(),
+        inputs.len(),
+        kept.iter().map(Vec::len).sum::<usize>()
+    );
+    Ok(ExitCode::SUCCESS)
 }

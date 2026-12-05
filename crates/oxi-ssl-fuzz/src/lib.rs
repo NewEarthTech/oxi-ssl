@@ -13,6 +13,7 @@
 #![warn(missing_docs)]
 
 pub mod child;
+pub mod cmin;
 mod der_tree;
 mod dictionary;
 pub mod engine;
