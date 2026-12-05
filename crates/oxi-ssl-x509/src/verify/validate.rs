@@ -172,9 +172,11 @@ fn lacks_cert_sign(facts: &Facts<'_>) -> bool {
 }
 
 /// Validates `path` (target first, trust anchor last) and gives the
-/// user_constrained_policy_set.
+/// user_constrained_policy_set. `checked[k]` says path building already
+/// verified the signature of the certificate at depth `k`.
 pub(crate) fn validate(
     path: &[&Facts<'_>],
+    checked: &[bool],
     options: &VerifyOptions,
     revocation: &dyn Revocation,
 ) -> Result<Vec<ObjectIdentifier>, VerifyError> {
@@ -240,7 +242,9 @@ pub(crate) fn validate(
         let last = depth == 0;
 
         // Section 6.1.3, basic certificate processing.
-        check_signature(facts, issuer, depth, &mut failures);
+        if checked.get(depth) != Some(&true) {
+            check_signature(facts, issuer, depth, &mut failures);
+        }
         check_time(facts, depth, options, &mut failures);
         if let Err(error) = revocation.check(&certificates, depth, options.time) {
             failures.0.push(error);

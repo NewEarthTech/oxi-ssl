@@ -203,9 +203,13 @@ pub fn verify_with(
     let mut builder = build::Builder::new(target, intermediates, store, options);
     let mut first_failure: Option<VerifyError> = None;
     let mut verified: Option<VerifiedPath> = None;
-    let dead_end = builder.search(&mut |nodes, path| {
-        let facts: Vec<&Facts<'_>> = path.iter().filter_map(|&index| nodes.get(index)).collect();
-        match validate::validate(&facts, options, revocation) {
+    let dead_end = builder.search(&mut |complete| {
+        let facts: Vec<&Facts<'_>> = complete
+            .path
+            .iter()
+            .filter_map(|&index| complete.nodes.get(index))
+            .collect();
+        match validate::validate(&facts, complete.checked, options, revocation) {
             Ok(policies) => {
                 verified = Some(VerifiedPath {
                     certificates: facts.iter().map(|f| f.certificate.clone()).collect(),

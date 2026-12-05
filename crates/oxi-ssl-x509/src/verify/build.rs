@@ -18,9 +18,10 @@
 //! apparently self-signed, or at any store certificate with `partial_chain`.
 //! An untrusted apparently self-signed certificate ends the branch without
 //! an anchor. The search stops after [`MAX_EXPANSIONS`] certificates have
-//! been expanded or [`MAX_SIGNATURE_CHECKS`] signatures checked, so a
+//! been expanded or [`MAX_PATHS`] complete paths validated, and checks at
+//! most [`MAX_SIGNATURE_CHECKS`] signatures to order candidates, so a
 //! hostile pool of cross-signed certificates costs a bounded amount of
-//! work.
+//! work. Validation reuses the signatures path building checked.
 
 use alloc::collections::BTreeMap;
 use alloc::vec;
@@ -36,6 +37,22 @@ pub(crate) const MAX_EXPANSIONS: usize = 1024;
 
 /// The most signatures path building checks to order candidates.
 pub(crate) const MAX_SIGNATURE_CHECKS: usize = 256;
+
+/// The most complete paths handed to validation.
+pub(crate) const MAX_PATHS: usize = 16;
+
+/// A path that reached a trust anchor, as the search hands it to
+/// validation.
+pub(crate) struct CompletePath<'p, 'a> {
+    /// Every certificate the search has met.
+    pub(crate) nodes: &'p [Facts<'a>],
+    /// The path's certificates as indices into `nodes`, the target first
+    /// and the anchor last.
+    pub(crate) path: &'p [usize],
+    /// For each certificate but the anchor, whether path building already
+    /// verified its signature with the next one's key.
+    pub(crate) checked: &'p [bool],
+}
 
 /// The candidate issuers of one certificate of the current path, and the
 /// next one to try.
@@ -247,14 +264,14 @@ impl<'a> Builder<'a> {
         VerifyError::new(kind, depth)
     }
 
-    /// Runs the search, handing each complete path (indices into the nodes,
-    /// target first, anchor last) to `visit`, until `visit` returns `true`
-    /// or the paths run out. Returns why the first branch to stop short of
+    /// Runs the search, handing each [`CompletePath`] to `visit` until
+    /// `visit` returns `true` or the paths run out. Returns why the first branch to stop short of
     /// an anchor stopped, if one did.
     pub(crate) fn search(
         &mut self,
-        visit: &mut dyn FnMut(&[Facts<'a>], &[usize]) -> bool,
+        visit: &mut dyn FnMut(CompletePath<'_, 'a>) -> bool,
     ) -> Option<VerifyError> {
+        let mut paths = 0;
         let max_len = self.options.max_depth.saturating_add(2);
         let mut first_dead_end: Option<VerifyError> = None;
         let mut path: Vec<usize> = vec![0];
@@ -262,7 +279,20 @@ impl<'a> Builder<'a> {
         loop {
             let top = path.last().copied().unwrap_or(0);
             if self.is_anchor(top) {
-                if visit(&self.nodes, &path) {
+                let checked: Vec<bool> = path
+                    .windows(2)
+                    .map(|pair| match pair {
+                        [child, issuer] => self.signatures.get(&(*child, *issuer)) == Some(&true),
+                        _ => false,
+                    })
+                    .collect();
+                paths += 1;
+                let complete = CompletePath {
+                    nodes: &self.nodes,
+                    path: &path,
+                    checked: &checked,
+                };
+                if visit(complete) || paths >= MAX_PATHS {
                     return first_dead_end;
                 }
             } else if self.expansions >= MAX_EXPANSIONS {
