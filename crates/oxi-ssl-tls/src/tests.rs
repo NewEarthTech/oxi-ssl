@@ -2,6 +2,7 @@
 //! memory, and the refusals a broken peer meets.
 
 mod cost;
+mod hello_retry;
 mod refusals;
 mod signatures;
 mod verifier;
