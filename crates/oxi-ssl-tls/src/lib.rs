@@ -16,8 +16,8 @@
 //!   that get key shares, signature schemes, ALPN, the server name,
 //!   certificates ([`CertifiedKey`]), client authentication
 //!   ([`ClientAuth`]), and the [`CertificateVerifier`] no client can be
-//!   built without. [`SignatureChainVerifier`] checks a chain's signatures
-//!   up to a trust anchor.
+//!   built without. [`PathVerifier`] checks a chain with RFC 5280 path
+//!   validation, the server's name, and security level 2.
 //! - [`NamedGroup`]: one registry of groups, the classical ECDHE curves,
 //!   the pure ML-KEM sets, and the hybrids of RFC 10024, with each group's
 //!   share and secret lengths; key exchange goes through the registry row.
@@ -104,7 +104,7 @@ mod transcript;
 pub use alert::{Alert, AlertDescription, AlertLevel};
 pub use config::{
     CertificateVerifier, CertifiedKey, ClientAuth, ClientConfig, ClientConfigBuilder, KeyLog,
-    ServerConfig, ServerConfigBuilder, SignatureChainVerifier, UnixTime,
+    PathVerifier, ServerConfig, ServerConfigBuilder, UnixTime,
 };
 pub use connection::Connection;
 pub use deframer::{Deframer, MessageReader, Received, RecordReader};

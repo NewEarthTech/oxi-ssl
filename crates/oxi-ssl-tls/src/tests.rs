@@ -17,7 +17,7 @@ use oxi_ssl_x509::{Algorithm, Certificate, CertificateBuilder, Name, Validity};
 use crate::test_support::TestRng;
 use crate::{
     CertificateVerifier, CertifiedKey, CipherSuite, ClientAuth, ClientConfig, Connection, Error,
-    KeyLog, NamedGroup, ServerConfig, SignatureChainVerifier, SignatureScheme, UnixTime,
+    KeyLog, NamedGroup, ServerConfig, SignatureScheme, UnixTime,
 };
 
 pub(crate) const NOW: UnixTime = UnixTime(1_796_400_000);
@@ -78,11 +78,32 @@ pub(crate) fn identity(
     serial: u64,
 ) -> (CertifiedKey, Arc<dyn CertificateVerifier>) {
     let certificate = self_signed(&key, serial);
-    let verifier = SignatureChainVerifier::new(alloc::vec![certificate.clone()]).expect("anchor");
+    let verifier = TrustExactly(certificate.clone());
     (
         CertifiedKey::new(alloc::vec![certificate], key).expect("pair"),
         Arc::new(verifier),
     )
+}
+
+/// Trusts one certificate, byte for byte, and nothing else: the state
+/// machines' tests need no path validation, which
+/// [`PathVerifier`](crate::PathVerifier) and the conformance tests cover.
+pub(crate) struct TrustExactly(pub(crate) Certificate);
+
+impl CertificateVerifier for TrustExactly {
+    fn verify(
+        &self,
+        end_entity: &Certificate,
+        _intermediates: &[Certificate],
+        _server_name: Option<&str>,
+        _now: UnixTime,
+    ) -> Result<(), Error> {
+        if end_entity.to_der() == self.0.to_der() {
+            Ok(())
+        } else {
+            Err(Error::UnknownCa)
+        }
+    }
 }
 
 /// Collects key log lines as `LABEL client_random secret`, in hex.

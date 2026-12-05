@@ -19,8 +19,8 @@ use oxi_ssl::hash::{Digest, Sha256};
 use oxi_ssl::pkcs::PrivateKey;
 use oxi_ssl::rand::{Error as RandError, Rng};
 use oxi_ssl::tls::{
-    CertifiedKey, ClientAuth, ClientConfig, Connection, NamedGroup, ServerConfig,
-    SignatureChainVerifier, UnixTime,
+    CertifiedKey, ClientAuth, ClientConfig, Connection, NamedGroup, PathVerifier, ServerConfig,
+    UnixTime,
 };
 use oxi_ssl::x509::Certificate;
 use oxi_ssl_conformance::kat;
@@ -77,6 +77,12 @@ fn certified(scheme: &str) -> (CertifiedKey, Certificate) {
     )
 }
 
+fn trusting(certificate: Certificate) -> oxi_ssl::x509::TrustStore {
+    let mut store = oxi_ssl::x509::TrustStore::new();
+    store.add(certificate);
+    store
+}
+
 /// The two configurations of one recorded handshake.
 struct Scenario {
     name: &'static str,
@@ -86,7 +92,7 @@ struct Scenario {
 
 fn scenarios() -> Vec<Scenario> {
     let (server_key, server_cert) = certified("mldsa44");
-    let verifier = Arc::new(SignatureChainVerifier::new(vec![server_cert]).expect("anchor"));
+    let verifier = Arc::new(PathVerifier::for_servers(trusting(server_cert)));
     let plain = Scenario {
         name: "plain",
         client: Arc::new(
@@ -122,7 +128,7 @@ fn scenarios() -> Vec<Scenario> {
     };
     let (server_key, _) = certified("mldsa44");
     let (client_key, client_cert) = certified("ecdsa_secp256r1_sha256");
-    let client_verifier = Arc::new(SignatureChainVerifier::new(vec![client_cert]).expect("anchor"));
+    let client_verifier = Arc::new(PathVerifier::for_clients(trusting(client_cert)));
     let client_auth = Scenario {
         name: "client authentication",
         client: Arc::new(

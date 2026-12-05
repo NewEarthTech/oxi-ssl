@@ -12,10 +12,8 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use oxi_ssl::pkcs::PrivateKey;
-use oxi_ssl::tls::{
-    CertificateVerifier, CertifiedKey, KeyLog, SignatureChainVerifier, SignatureScheme,
-};
-use oxi_ssl::x509::Certificate;
+use oxi_ssl::tls::{CertificateVerifier, CertifiedKey, KeyLog, PathVerifier, SignatureScheme};
+use oxi_ssl::x509::{Certificate, TrustStore};
 use oxi_ssl_conformance::{Oracle, kat, to_hex};
 
 /// Held by each test for its whole run, so one oracle process runs at a
@@ -74,10 +72,27 @@ pub fn self_certified(scheme: SignatureScheme) -> CertifiedKey {
     .expect("certified key")
 }
 
-/// A verifier trusting the self-signed fixture for `scheme`.
+/// A trust store holding the certificates of a PEM fixture.
+pub fn store(relative: &str) -> TrustStore {
+    let mut store = TrustStore::new();
+    for certificate in certificates(relative) {
+        store.add(certificate);
+    }
+    store
+}
+
+/// A verifier of servers' chains trusting the self-signed fixture for
+/// `scheme`.
 pub fn self_verifier(scheme: SignatureScheme) -> Arc<dyn CertificateVerifier> {
-    let anchors = certificates(&format!("self/{}.pem", fixture_name(scheme)));
-    Arc::new(SignatureChainVerifier::new(anchors).expect("anchor"))
+    let anchors = store(&format!("self/{}.pem", fixture_name(scheme)));
+    Arc::new(PathVerifier::for_servers(anchors))
+}
+
+/// A verifier of clients' chains trusting the self-signed fixture for
+/// `scheme`.
+pub fn self_client_verifier(scheme: SignatureScheme) -> Arc<dyn CertificateVerifier> {
+    let anchors = store(&format!("self/{}.pem", fixture_name(scheme)));
+    Arc::new(PathVerifier::for_clients(anchors))
 }
 
 /// The three-level ML-DSA chain: leaf and intermediate, and its root.
@@ -85,10 +100,9 @@ pub fn chain_certified() -> (CertifiedKey, Arc<dyn CertificateVerifier>) {
     let mut chain = certificates("chain/leaf.pem");
     chain.extend(certificates("chain/intermediate.pem"));
     let certified = CertifiedKey::new(chain, private_key("chain/leaf.key")).expect("chain");
-    let root = certificates("chain/root.pem");
     (
         certified,
-        Arc::new(SignatureChainVerifier::new(root).expect("root")),
+        Arc::new(PathVerifier::for_servers(store("chain/root.pem"))),
     )
 }
 

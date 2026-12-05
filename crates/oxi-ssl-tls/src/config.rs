@@ -9,7 +9,10 @@ use alloc::vec::Vec;
 use core::fmt;
 
 use oxi_ssl_pkcs::PrivateKey;
-use oxi_ssl_x509::Certificate;
+use oxi_ssl_x509::{
+    Certificate, Purpose, ReferenceIdentity, TrustStore, VerifyErrorKind, VerifyOptions,
+    date_time_from_unix,
+};
 
 use crate::{CipherSuite, Error, NamedGroup, SignatureScheme};
 
@@ -118,103 +121,91 @@ pub trait CertificateVerifier: Send + Sync {
     ) -> Result<(), Error>;
 }
 
-/// Checks only signatures, up to a trust anchor: not RFC 5280 path
-/// validation, validity dates, key usage, basic constraints, or host
-/// names, which come with X.509 part 2.
-///
-/// It accepts a chain when each certificate, from the end-entity one up,
-/// is signed by the next (an intermediate whose subject is its issuer) and
-/// the last is signed by a configured trust anchor, or is one. It uses
-/// [`Certificate::verify_issued_by`] from X.509 part 1 for every link, which
-/// checks no RSA signature yet: a chain with one fails with
-/// [`Error::UnsupportedCertificate`], while an RSA certificate that is
-/// itself a trust anchor is accepted.
+/// Checks a peer's certificate chain with RFC 5280 path validation
+/// ([`oxi_ssl_x509::verify`]) up to a trust anchor in a [`TrustStore`], as
+/// OpenSSL does in TLS: the validity dates at the caller's time, the
+/// purpose (`sslserver` for a server's chain, `sslclient` for a client's),
+/// the server name as a DNS or IP reference identity (RFC 9525), and
+/// security level 2 for key sizes and digests, both oracles' default in
+/// TLS.
 #[derive(Clone, Debug)]
-pub struct SignatureChainVerifier {
-    anchors: Vec<Certificate>,
+pub struct PathVerifier {
+    store: TrustStore,
+    purpose: Purpose,
+    security_level: Option<u8>,
 }
 
-impl SignatureChainVerifier {
-    /// A verifier trusting `anchors`.
-    ///
-    /// # Errors
-    ///
-    /// [`Error::InvalidConfig`] for an empty list.
-    pub fn new(anchors: Vec<Certificate>) -> Result<Self, Error> {
-        if anchors.is_empty() {
-            return Err(Error::InvalidConfig);
+impl PathVerifier {
+    /// A verifier of servers' chains, for a client: purpose `sslserver`,
+    /// and the client's server name as the identity.
+    pub fn for_servers(store: TrustStore) -> Self {
+        Self {
+            store,
+            purpose: Purpose::SslServer,
+            security_level: Some(2),
         }
-        Ok(Self { anchors })
+    }
+
+    /// A verifier of clients' chains, for a server: purpose `sslclient`.
+    pub fn for_clients(store: TrustStore) -> Self {
+        Self {
+            store,
+            purpose: Purpose::SslClient,
+            security_level: Some(2),
+        }
+    }
+
+    /// The security level, or `None` for no key-size and digest checks;
+    /// 2 unless set.
+    pub fn security_level(mut self, level: Option<u8>) -> Self {
+        self.security_level = level;
+        self
     }
 }
 
-/// What checking one link of a chain found.
-enum Link {
-    Verified,
-    Unsupported,
-    Failed,
-    NoMatch,
-}
-
-fn link(subject: &Certificate, issuer: &Certificate) -> Link {
-    if subject.issuer() != issuer.subject() {
-        return Link::NoMatch;
-    }
-    match subject.verify_issued_by(issuer) {
-        Ok(()) => Link::Verified,
-        Err(
-            oxi_ssl_x509::Error::UnsupportedKey
-            | oxi_ssl_x509::Error::UnsupportedAlgorithm
-            | oxi_ssl_x509::Error::PublicKey(_),
-        ) => Link::Unsupported,
-        Err(_) => Link::Failed,
-    }
-}
-
-impl CertificateVerifier for SignatureChainVerifier {
+impl CertificateVerifier for PathVerifier {
     fn verify(
         &self,
         end_entity: &Certificate,
         intermediates: &[Certificate],
-        _server_name: Option<&str>,
-        _now: UnixTime,
+        server_name: Option<&str>,
+        now: UnixTime,
     ) -> Result<(), Error> {
-        let mut current = end_entity;
-        let mut failure = Error::UnknownCa;
-        for _ in 0..=intermediates.len() {
-            if self
-                .anchors
-                .iter()
-                .any(|anchor| anchor.to_der() == current.to_der())
-            {
-                return Ok(());
-            }
-            for anchor in &self.anchors {
-                match link(current, anchor) {
-                    Link::Verified => return Ok(()),
-                    Link::Unsupported => failure = Error::UnsupportedCertificate,
-                    Link::Failed => failure = Error::BadCertificate,
-                    Link::NoMatch => {}
-                }
-            }
-            let mut next = None;
-            for candidate in intermediates {
-                match link(current, candidate) {
-                    Link::Verified => {
-                        next = Some(candidate);
-                        break;
-                    }
-                    Link::Unsupported => failure = Error::UnsupportedCertificate,
-                    Link::Failed => failure = Error::BadCertificate,
-                    Link::NoMatch => {}
-                }
-            }
-            match next {
-                Some(issuer) => current = issuer,
-                None => break,
-            }
+        let seconds = i64::try_from(now.0).map_err(|_| Error::CertificateExpired)?;
+        let time = date_time_from_unix(seconds).map_err(|_| Error::CertificateExpired)?;
+        let mut options = VerifyOptions::new(time);
+        options.purpose = Some(self.purpose);
+        options.security_level = self.security_level;
+        if let Some(name) = server_name {
+            let identity = ReferenceIdentity::ip(name)
+                .or_else(|_| ReferenceIdentity::dns(name))
+                .map_err(|_| Error::BadCertificate)?;
+            options.identities.push(identity);
         }
-        Err(failure)
+        oxi_ssl_x509::verify(end_entity, intermediates, &self.store, &options)
+            .map(drop)
+            .map_err(|error| verify_error(error.kind()))
+    }
+}
+
+/// The error, and so the alert, a failed path validation ends the
+/// handshake with: the alert of RFC 9846 §6.2 that names the failure, as
+/// both oracles send it where the RFC leaves a choice
+/// (docs/research/tls13-oracle.md).
+fn verify_error(kind: VerifyErrorKind) -> Error {
+    match kind {
+        VerifyErrorKind::CertHasExpired | VerifyErrorKind::CertNotYetValid => {
+            Error::CertificateExpired
+        }
+        VerifyErrorKind::UnableToGetIssuerCert
+        | VerifyErrorKind::UnableToGetIssuerCertLocally
+        | VerifyErrorKind::UnableToVerifyLeafSignature
+        | VerifyErrorKind::DepthZeroSelfSignedCert
+        | VerifyErrorKind::SelfSignedCertInChain => Error::UnknownCa,
+        VerifyErrorKind::InvalidPurpose
+        | VerifyErrorKind::UnableToDecodeIssuerPublicKey
+        | VerifyErrorKind::UnsupportedSignatureAlgorithm => Error::UnsupportedCertificate,
+        _ => Error::BadCertificate,
     }
 }
 

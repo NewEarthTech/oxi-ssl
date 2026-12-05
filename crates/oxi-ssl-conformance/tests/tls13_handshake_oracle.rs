@@ -33,14 +33,16 @@ use std::thread;
 use oxi_ssl::tls::{
     AlertDescription, CertificateVerifier, CertifiedKey, CipherSuite, ClientAuth, ClientConfig,
     ClientConfigBuilder, Connection, ContentType, Deframer, HandshakeReassembler, NamedGroup,
-    Opener, Sealer, ServerConfig, ServerConfigBuilder, SignatureScheme, Stream, TrafficSecret,
+    Opener, PathVerifier, Sealer, ServerConfig, ServerConfigBuilder, SignatureScheme, Stream,
+    TrafficSecret,
 };
 use oxi_ssl_conformance::{Oracle, hex, oracles};
 
 use support::{
     Lines, Server, accept, brief, brief_group, certificates, chain_certified, connect, feed,
     fixture_name, fixtures, listen, now, oracle_has_scheme, oracle_keylog, path_str, same_keylog,
-    scratch, self_certified, self_verifier, start_client, start_server, traced,
+    scratch, self_certified, self_client_verifier, self_verifier, start_client, start_server,
+    store, traced,
 };
 
 /// The scheme of the certificate the group and suite matrix uses.
@@ -578,7 +580,7 @@ fn client_authentication_both_roles() {
         );
 
         let client_scheme = SignatureScheme::EcdsaSecp256r1Sha256;
-        let verifier: Arc<dyn CertificateVerifier> = self_verifier(client_scheme);
+        let verifier: Arc<dyn CertificateVerifier> = self_client_verifier(client_scheme);
         let config = server_config(self_certified(MATRIX_SCHEME))
             .client_auth(ClientAuth::Required(verifier));
         let mut args = verifying(&format!("self/{}.pem", fixture_name(MATRIX_SCHEME)));
@@ -1174,21 +1176,101 @@ fn s_server_answers_broken_records() {
     }
 }
 
-/// X.509 part 1 checks no RSA signature, so the verifier takes an RSA
-/// certificate only as a trust anchor of its own, and refuses one whose
-/// signature it would have to check (X.509 part 2 adds RSA).
+/// A leaf that path validation refuses, and the error oxi-ssl's client
+/// ends the handshake with.
+const BAD_LEAVES: [(&str, oxi_ssl::tls::Error); 3] = [
+    ("expired", oxi_ssl::tls::Error::CertificateExpired),
+    ("wrong-host", oxi_ssl::tls::Error::BadCertificate),
+    ("unknown-ca", oxi_ssl::tls::Error::UnknownCa),
+];
+
+/// The TLS error inside an `io::Error` from [`Stream`].
+fn tls_error(error: &std::io::Error) -> Option<oxi_ssl::tls::Error> {
+    error
+        .get_ref()
+        .and_then(|inner| inner.downcast_ref::<oxi_ssl::tls::Error>())
+        .copied()
+}
+
+/// The certificate-chain refusals both ways: oxi-ssl's client refuses the
+/// oracle's chain with the alert the oracle's own client sends for the same
+/// chain, which the test also records.
 #[test]
-fn rsa_certificates_are_trusted_only_as_anchors_until_x509_part_2() {
-    let rsae = certificates("self/rsa_pss_rsae.pem");
-    let pss = certificates("self/rsa_pss_pss.pem");
-    let now = now();
-    let itself = oxi_ssl::tls::SignatureChainVerifier::new(rsae.clone()).expect("anchor");
-    assert_eq!(itself.verify(&rsae[0], &[], Some("localhost"), now), Ok(()));
-    // Both fixtures name CN=localhost, so the other one looks like the
-    // issuer and its RSA signature would have to be checked.
-    let other = oxi_ssl::tls::SignatureChainVerifier::new(pss).expect("anchor");
-    assert_eq!(
-        other.verify(&rsae[0], &[], Some("localhost"), now),
-        Err(oxi_ssl::tls::Error::UnsupportedCertificate)
-    );
+fn path_validation_failures_both_roles() {
+    let (found, _one_at_a_time) = found_oracles("path_validation_failures_both_roles");
+    for oracle in &found {
+        for (name, error) in BAD_LEAVES {
+            let leaf = |extension: &str| {
+                path_str(&fixtures().join(format!("bad/{name}.{extension}"))).to_string()
+            };
+            // oxi-ssl's client against the oracle's server.
+            let mut args = strings(&["-tls1_3", "-www", "-groups", "X25519MLKEM768"]);
+            args.extend(["-key".into(), leaf("key"), "-cert".into(), leaf("pem")]);
+            let server = start_server(oracle, &args);
+            let config =
+                ClientConfig::builder(Arc::new(PathVerifier::for_servers(store("chain/root.pem"))))
+                    .server_name("localhost")
+                    .build()
+                    .expect("config");
+            let refused = Stream::connect(Arc::new(config), connect(server.port))
+                .err()
+                .as_ref()
+                .and_then(tls_error);
+            let trace = server.finish();
+            let description = error.alert();
+            assert_eq!(refused, Some(error), "{}: {name}", oracle.version);
+            let seen = format!("({})", description.code());
+            assert!(
+                trace
+                    .lines()
+                    .any(|line| line.contains("description=") && line.contains(&seen)),
+                "{}: {name}: the oracle traced alert {description:?}",
+                oracle.version
+            );
+
+            // The oracle's client against oxi-ssl's server.
+            let lines = Arc::new(Lines::default());
+            let suite = CipherSuite::Aes128GcmSha256;
+            let certified = CertifiedKey::new(
+                certificates(&format!("bad/{name}.pem")),
+                support::private_key(&format!("bad/{name}.key")),
+            )
+            .expect("certified");
+            let config = server_config(certified)
+                .cipher_suites(&[suite])
+                .key_log(lines.clone())
+                .build()
+                .expect("config");
+            let (listener, port) = listen();
+            let mut args = verifying("chain/root.pem");
+            args.extend(strings(&["-verify_hostname", "localhost"]));
+            let client = start_client(oracle, port, &args);
+            let mut tcp = accept(&listener);
+            let mut connection =
+                Connection::server(Arc::new(config), Box::new(oxi_ssl::rand::SystemRng));
+            let mut buffer = vec![0u8; 1 << 16];
+            while !connection.has_output() {
+                let read = tcp.read(&mut buffer).expect("ClientHello");
+                assert!(read > 0, "the client closed");
+                connection
+                    .receive(&buffer[..read], now())
+                    .expect("ClientHello");
+            }
+            tcp.write_all(&connection.take_output()).expect("flight");
+            let mut answer = Vec::new();
+            let _ = tcp.read_to_end(&mut answer);
+            let (_, stderr) = client.finish();
+            let secret = secret_of(&lines, "CLIENT_HANDSHAKE_TRAFFIC_SECRET");
+            let alert = client_alert(&answer, suite, &secret).map(|(alert, _)| alert);
+            eprintln!(
+                "{}: {name}: s_client answers {alert:?}, oxi-ssl's client {description:?}; {}",
+                oracle.version,
+                stderr
+                    .lines()
+                    .find(|line| line.contains("verify error"))
+                    .unwrap_or("")
+            );
+            assert_eq!(alert, Some(description), "{}: {name}", oracle.version);
+        }
+    }
 }

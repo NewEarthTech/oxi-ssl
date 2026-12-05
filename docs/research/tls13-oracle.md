@@ -24,8 +24,8 @@ Clean room: no OpenSSL source was read. Behavior comes from the man pages (opens
 ## Tests
 
 - `crates/oxi-ssl-tls/src/` unit tests (162): registries, codec, the extension table, the record layer and its readers, the alert of every error, both state machines over memory (every supported group, every suite, HelloRetryRequest for a missing share and for a cookie, client authentication required and optional, ALPN, SNI, KeyUpdate, close_notify, exporter, GREASE, early data), and `tests/refusals.rs`, where a peer built from the crate's own codec sends each broken message.
-- `crates/oxi-ssl-conformance/tests/tls13_handshake_oracle.rs` (12 tests, both roles against every oracle, among them the record probes below): each session checks the suite, group, and scheme in the oracle's own output and compares oxi-ssl's key log with the oracle's `-keylogfile` line for line after sorting. Certificates are the fixtures of `scripts/tls-fixtures.sh`.
-- `tls13_handshake_robustness.rs`: every truncation and 2,000 random changes of each flight of three recorded handshakes, fed to the receiving state machine: 50,628 inputs, no panic.
+- `crates/oxi-ssl-conformance/tests/tls13_handshake_oracle.rs` (12 tests, both roles against every oracle, among them the record probes and the refused chains below): each session checks the suite, group, and scheme in the oracle's own output and compares oxi-ssl's key log with the oracle's `-keylogfile` line for line after sorting. Certificates are the fixtures of `scripts/tls-fixtures.sh`.
+- `tls13_handshake_robustness.rs`: every truncation and 2,000 random changes of each flight of three recorded handshakes, fed to the receiving state machine: 50,687 inputs, no panic.
 - Residue, outside the repository because it needs `unsafe`: both record-layer reviews' harnesses, rerun on this branch after the AEAD fix round merged, find no copy of a traffic key, IV, or GHASH key on the dead stack or in freed heap after `Sealer::new`, `Opener::new`, sealing, or opening under any suite, and no decrypted plaintext left by the reader. The only residue left is the HMAC midstate of a Finished key, two copies on the dead stack, which belongs to `oxi-ssl-hash`.
 - `tls13_handshake_speed.rs` (ignored by default): timings, below.
 
@@ -57,6 +57,18 @@ Marks: `[both]` seen on both binaries, `[4.1.1]` or `[3.5.10]` on that one only.
 | the client's protected Finished with record version 0x0301 | decode_error | bad_record_mac | §5.1 says the version is ignored, and the header is the record's additional data, so a changed version fails to decrypt; the oracles check the version first |
 
 The two reviews of the record layer (M8 part 1) found more, which oxi-ssl now matches: both oracles drop at most 32 compatibility `change_cipher_spec` records in a row and refuse the 33rd with unexpected_message; both ignore an unknown alert level (`[7, 0]` is `close_notify`, `[7, 40]` a fatal `handshake_failure`), as §6 says; and both refuse a `change_cipher_spec` or an alert between two fragments of one handshake message with unexpected_message (§5.1), which `MessageReader` refuses too.
+
+## Certificate chains the verifier refuses
+
+`PathVerifier` runs X.509 part 2's RFC 5280 path validation with purpose `sslserver` for a server's chain and `sslclient` for a client's, the server name as a DNS or IP reference identity, and security level 2, both oracles' TLS default. `path_validation_failures_both_roles` serves each leaf of `tls/bad/` both ways: oxi-ssl's client against `s_server` presenting it, and `s_client -verify_return_error -CAfile chain/root.pem -verify_hostname localhost` against oxi-ssl's server presenting it. Both oracles' clients send the same alert as oxi-ssl's `[both]`, in the clear:
+
+| Leaf | `openssl verify` error | Alert (oracle and oxi-ssl) |
+|---|---|---|
+| expired in 2021 | 10, certificate has expired | certificate_expired |
+| issued for DNS:wrong.example | 62, hostname mismatch | bad_certificate |
+| issued by a root no one trusts | 20, unable to get local issuer certificate | unknown_ca |
+
+The other failures map by RFC 9846 §6.2: not yet valid to certificate_expired; the other missing-issuer and self-signed cases to unknown_ca; a wrong purpose, an issuer key that does not decode, or an unsupported signature algorithm to unsupported_certificate; and every other failure, a bad signature included, to bad_certificate.
 
 ## Refusals
 
@@ -112,8 +124,7 @@ Opening a full ChaCha20-Poly1305 record no longer depends on where the padding s
 
 ## Not verified here
 
-- RSA certificate chains: the six RSASSA-PSS schemes sign and verify CertificateVerify and interoperate in both roles with an RSA-2048 certificate under rsaEncryption and under RSASSA-PSS, but X.509 part 1 checks no RSA signature, so `SignatureChainVerifier` accepts an RSA certificate only as a trust anchor of its own and refuses a chain with an RSA signature in it (`UnsupportedCertificate`) until X.509 part 2 adds RSA. `rsa_pkcs1_*` stays certificate-only, as §4.3.3 says.
-- Path validation, validity dates, key usage, and host names (X.509 part 2): `SignatureChainVerifier` checks signatures only, and says so.
+- RSA certificate chains: the six RSASSA-PSS schemes sign and verify CertificateVerify and interoperate in both roles with self-signed RSA-2048 certificates under rsaEncryption and under RSASSA-PSS; no RSA chain with an intermediate takes part in a handshake here (X.509 part 2 checks those). `rsa_pkcs1_*` stays certificate-only, as §4.3.3 says.
 - PSK resumption, tickets, 0-RTT, and post-handshake authentication (part 3): refused as the brief asks, and the early-data skip is checked against oxi-ssl's own codec only, since `s_client` sends 0-RTT only with a session.
 - Brainpool, FFDHE, and SM2 groups and schemes: named in the registries, never offered or accepted.
 - A server's choice of certificate by SNI: the server picks by `signature_algorithms` only.

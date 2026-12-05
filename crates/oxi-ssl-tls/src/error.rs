@@ -80,6 +80,8 @@ pub enum Error {
     UnsupportedCertificate,
     /// No chain from the peer's certificate reaches a trust anchor.
     UnknownCa,
+    /// A certificate of the peer's chain has expired or is not yet valid.
+    CertificateExpired,
     /// The server asked for a client certificate, requires one, and the
     /// client sent none (§4.5.1).
     CertificateRequired,
@@ -197,6 +199,7 @@ impl Error {
             Self::BadCertificate => AlertDescription::BadCertificate,
             Self::UnsupportedCertificate => AlertDescription::UnsupportedCertificate,
             Self::UnknownCa => AlertDescription::UnknownCa,
+            Self::CertificateExpired => AlertDescription::CertificateExpired,
             Self::CertificateRequired => AlertDescription::CertificateRequired,
             Self::BadSignature => AlertDescription::DecryptError,
             Self::PeerAlert(description) => description,
@@ -257,6 +260,7 @@ impl core::fmt::Display for Error {
             Self::BadCertificate => "certificate does not parse or verify",
             Self::UnsupportedCertificate => "certificate key not supported",
             Self::UnknownCa => "certificate chain reaches no trust anchor",
+            Self::CertificateExpired => "certificate expired or not yet valid",
             Self::CertificateRequired => "client certificate required",
             Self::BadSignature => "CertificateVerify signature does not verify",
             Self::PeerAlert(_) => "peer sent an alert",
@@ -331,6 +335,7 @@ mod tests {
             (Error::BadCertificate, A::BadCertificate),
             (Error::UnsupportedCertificate, A::UnsupportedCertificate),
             (Error::UnknownCa, A::UnknownCa),
+            (Error::CertificateExpired, A::CertificateExpired),
             (Error::CertificateRequired, A::CertificateRequired),
             (Error::BadSignature, A::DecryptError),
             (Error::PeerAlert(A::BadRecordMac), A::BadRecordMac),
@@ -365,6 +370,6 @@ mod tests {
         for (error, alert) in table {
             assert_eq!(error.alert(), alert, "{error:?}");
         }
-        assert_eq!(table.len(), 53, "a row per variant");
+        assert_eq!(table.len(), 54, "a row per variant");
     }
 }

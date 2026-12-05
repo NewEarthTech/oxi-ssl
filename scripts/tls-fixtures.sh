@@ -19,7 +19,14 @@
 #                       a three-level ML-DSA chain (ML-DSA-87 root, ML-DSA-65
 #                       intermediate, ML-DSA-44 leaf) that must pass
 #                       `openssl verify` or the script fails
-#   inputs/ext.cnf      the extension sections the commands read
+#   bad/expired.{pem,key}, bad/wrong-host.{pem,key}, bad/unknown-ca.{pem,key},
+#   bad/stranger-root.pem
+#                       ML-DSA-44 leaves that path validation refuses: one the
+#                       chain's root issued that expired in 2021, one it issued
+#                       for DNS:wrong.example, and one from a root no test
+#                       trusts
+#   inputs/ext.cnf, inputs/wrong-host.cnf
+#                       the extension sections the commands read
 #
 # Every certificate names CN=localhost and carries subjectAltName
 # DNS:localhost, IP:127.0.0.1, so `s_client -verify_hostname localhost`
@@ -56,7 +63,7 @@ cleanup() { if [ -d "$work" ]; then rm -r -- "$work"; fi; }
 trap cleanup EXIT
 cd "$work"
 tmp=.tmp
-mkdir -p "$tmp" tls/{self,chain,inputs}
+mkdir -p "$tmp" tls/{self,chain,bad,inputs}
 : > manifest.tsv
 
 log() { printf '%s\t%s\n' "$1" "$2" >> "$work/manifest.tsv"; }
@@ -223,6 +230,30 @@ made tls/chain/leaf.pem "; key: tls/chain/leaf.key" x509 -new -force_pubkey tls/
   -not_before "$notbefore" -not_after "$notafter" -sigopt deterministic:1 \
   -extfile tls/inputs/ext.cnf -extensions leaf -out tls/chain/leaf.pem
 o verify -CAfile tls/chain/root.pem -untrusted tls/chain/intermediate.pem tls/chain/leaf.pem > /dev/null
+
+# --- bad/ --------------------------------------------------------------------
+# Leaves the chain's root issues directly that path validation refuses: one
+# expired, one for another host name, and one from a root no one trusts.
+printf '[wrong-host]\nbasicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=serverAuth,clientAuth\nsubjectAltName=DNS:wrong.example\nsubjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid:always\n' \
+  > tls/inputs/wrong-host.cnf
+log tls/inputs/wrong-host.cnf "extension section wrong-host: a leaf for DNS:wrong.example, written by the script"
+key ML-DSA-87 99 "$tmp/stranger.key"
+log tls/bad/stranger-root.pem "stranger root key: openssl $note (the key is not kept)"
+made tls/bad/stranger-root.pem "" x509 -new -key "$tmp/stranger.key" -subj /CN=oxi-ssl-test-stranger \
+  -set_serial 1 -not_before "$notbefore" -not_after "$notafter" -sigopt deterministic:1 \
+  -extfile tls/inputs/ext.cnf -extensions root -out tls/bad/stranger-root.pem
+# NAME ISSUER-CERT ISSUER-KEY NOT-BEFORE NOT-AFTER EXTFILE SECTION SEED
+for row in "expired tls/chain/root.pem $tmp/root.key 20200101000000Z 20210101000000Z tls/inputs/ext.cnf leaf 100" \
+  "wrong-host tls/chain/root.pem $tmp/root.key $notbefore $notafter tls/inputs/wrong-host.cnf wrong-host 101" \
+  "unknown-ca tls/bad/stranger-root.pem $tmp/stranger.key $notbefore $notafter tls/inputs/ext.cnf leaf 102"; do
+  read -r name issuer issuer_key nb na extfile section seed <<< "$row"
+  key ML-DSA-44 "$seed" "tls/bad/$name.key"
+  log "tls/bad/$name.key" "openssl $note"
+  made "tls/bad/$name.pem" "; key: tls/bad/$name.key" x509 -new -force_pubkey "tls/bad/$name.key" \
+    -subj /CN=localhost -CA "$issuer" -CAkey "$issuer_key" -set_serial "$seed" \
+    -not_before "$nb" -not_after "$na" -sigopt deterministic:1 \
+    -extfile "$extfile" -extensions "$section" -out "tls/bad/$name.pem"
+done
 
 # Swap the new files in for the last run's, then the manifest lines.
 if [ -d "$out/tls" ]; then rm -r -- "$out/tls"; fi

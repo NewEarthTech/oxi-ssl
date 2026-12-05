@@ -14,8 +14,9 @@
 //! key generations and two X25519 agreements, one ML-DSA-65 signature and
 //! one verification, and the hashing and record protection of about 9 KB.
 //! With x25519 and a P-256 certificate it runs the X25519 part and one
-//! ECDSA P-256 signature and verification. The verifier trusts the
-//! certificate itself, so no certificate signature is checked.
+//! ECDSA P-256 signature and verification. The verifier's trust store holds
+//! the self-signed certificate itself, so path validation checks no
+//! signature but runs every other check.
 
 #![forbid(unsafe_code)]
 
@@ -28,7 +29,7 @@ use oxi_ssl::pkcs::PrivateKey;
 use oxi_ssl::pkey::{ec, ml_dsa, ml_kem, x25519};
 use oxi_ssl::rand::SystemRng;
 use oxi_ssl::tls::{
-    CertifiedKey, ClientConfig, Connection, NamedGroup, ServerConfig, SignatureChainVerifier,
+    CertifiedKey, ClientConfig, Connection, NamedGroup, PathVerifier, ServerConfig,
     SignatureScheme, UnixTime,
 };
 use oxi_ssl::x509::Certificate;
@@ -68,8 +69,9 @@ fn configs(scheme: SignatureScheme, group: NamedGroup) -> (Arc<ClientConfig>, Ar
     let name = scheme.name();
     let certificate = Certificate::from_pem(&fixture(&format!("self/{name}.pem"))).expect("cert");
     let key = PrivateKey::from_pem(&fixture(&format!("self/{name}.key"))).expect("key");
-    let verifier =
-        Arc::new(SignatureChainVerifier::new(vec![certificate.clone()]).expect("anchor"));
+    let mut store = oxi_ssl::x509::TrustStore::new();
+    store.add(certificate.clone());
+    let verifier = Arc::new(PathVerifier::for_servers(store));
     let client = ClientConfig::builder(verifier)
         .groups(&[group])
         .key_shares(&[group])
