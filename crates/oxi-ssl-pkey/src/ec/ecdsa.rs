@@ -143,6 +143,12 @@ impl PrivateKey {
     /// [`Error::Rng`] when the generator fails, and
     /// [`Error::RandomnessRejected`] when it gives no usable nonce.
     pub fn sign_digest(&self, digest: &[u8], rng: &mut impl Rng) -> Result<Signature, Error> {
+        self.sign_digest_dyn(digest, rng)
+    }
+
+    /// [`Self::sign_digest`] through a `dyn` generator, as
+    /// `PrivateKey::generate` is.
+    fn sign_digest_dyn(&self, digest: &[u8], rng: &mut dyn Rng) -> Result<Signature, Error> {
         wiping_stack(self.curve(), || match &self.secret {
             Secret::P256(d) => sign_random::<P256, 4>(d, digest, rng),
             Secret::P384(d) => sign_random::<P384, 6>(d, digest, rng),
@@ -265,7 +271,7 @@ fn x_mod_n<C: Params<N>, const N: usize>(point: &Affine<C, N>) -> Scalar<C, N> {
 fn sign_random<C: Params<N>, const N: usize>(
     d: &SecretScalar<C, N>,
     digest: &[u8],
-    rng: &mut impl Rng,
+    rng: &mut dyn Rng,
 ) -> Result<Signature, Error> {
     let e = digest_scalar::<C, N>(digest);
     for _ in 0..ATTEMPTS {
@@ -333,9 +339,12 @@ mod tests {
     use oxi_ssl_hash::{Algorithm, Hasher};
     use oxi_ssl_rand::Rng;
 
-    use super::super::curves::{P256, P521};
+    use super::super::curves::{P256, P384, P521, Params, Scalar};
+    use super::super::keys::Point;
+    use super::super::point::{Affine, Projective};
+    use super::super::residue::Modulus;
     use super::super::{Curve, Error, PrivateKey, PublicKey};
-    use super::{Signature, bits2int};
+    use super::{Signature, bits2int, digest_scalar};
 
     fn hex(text: &str) -> Vec<u8> {
         (0..text.len())
@@ -577,6 +586,56 @@ mod tests {
         let signature = Signature::from_scalars(Curve::P256, &[0, 0, 1], &below).unwrap();
         assert_eq!(signature.r()[31], 1);
         assert_eq!(signature.s(), below);
+    }
+
+    /// Builds, for a point `R` with `x(R) < n`, signatures `(r, s)` whose
+    /// verification computes `u1 G + u2 Q = R`, with the public key
+    /// `Q = u2^-1 (R - u1 G)`: one with `r = x(R)`, which verifies, and one
+    /// with `r = x(R) + 2^(64 N) - n`, which must not. For the second, `r + n`
+    /// carries out of the limbs, so `r` is the only candidate for `x`, and a
+    /// sum that dropped the carry would find `x(R)` among them.
+    fn signature_with_r_plus_n_past_the_limbs_fails<C: Params<N>, const N: usize>(
+        point: fn(Affine<C, N>) -> Point,
+    ) {
+        let digest = [0x5a; 32];
+        let e = digest_scalar::<C, N>(&digest);
+        let s = Scalar::<C, N>::from_be_bytes(&[0x07]).unwrap();
+        let big_r = Projective::<C, N>::GENERATOR.double();
+        let x = big_r.affine().unwrap().x().canonical();
+        let n = <C::Order as Modulus<N>>::M;
+        let mut wrapped = [0u64; N];
+        let mut borrow = false;
+        for ((wrapped, &x), &n) in wrapped.iter_mut().zip(&x).zip(&n) {
+            let (value, first) = x.overflowing_sub(n);
+            let (value, second) = value.overflowing_sub(u64::from(borrow));
+            *wrapped = value;
+            borrow = first | second;
+        }
+        assert!(borrow, "x(R) must be below n");
+        let key_for = |r: &Scalar<C, N>| {
+            let w = s.invert_public();
+            let u2_inverse = r.mul(&w).invert_public();
+            let a = e.mul(&w).mul(&u2_inverse).neg();
+            let q = Projective::<C, N>::mul_base_add_public(&a, &big_r, &u2_inverse);
+            PublicKey {
+                point: point(q.affine().unwrap()),
+            }
+        };
+        let honest = Scalar::<C, N>::from_limbs(&x).unwrap();
+        let signature = Signature::from_parts::<C, N>(&honest, &s);
+        assert_eq!(key_for(&honest).verify_digest(&digest, &signature), Ok(()));
+        let r = Scalar::<C, N>::from_limbs(&wrapped).unwrap();
+        let signature = Signature::from_parts::<C, N>(&r, &s);
+        assert_eq!(
+            key_for(&r).verify_digest(&digest, &signature),
+            Err(Error::InvalidSignature)
+        );
+    }
+
+    #[test]
+    fn r_plus_n_past_the_limbs_is_not_a_candidate() {
+        signature_with_r_plus_n_past_the_limbs_fails::<P256, 4>(Point::P256);
+        signature_with_r_plus_n_past_the_limbs_fails::<P384, 6>(Point::P384);
     }
 
     #[test]
