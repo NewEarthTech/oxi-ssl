@@ -23,8 +23,8 @@ Clean room: no OpenSSL source was read. Behavior comes from the man pages (opens
 
 ## Tests
 
-- `crates/oxi-ssl-tls/src/` unit tests (162): registries, codec, the extension table, the record layer and its readers, the alert of every error, both state machines over memory (every supported group, every suite, HelloRetryRequest for a missing share and for a cookie, client authentication required and optional, ALPN, SNI, KeyUpdate, close_notify, exporter, GREASE, early data), and `tests/refusals.rs`, where a peer built from the crate's own codec sends each broken message.
-- `crates/oxi-ssl-conformance/tests/tls13_handshake_oracle.rs` (12 tests, both roles against every oracle, among them the record probes and the refused chains below): each session checks the suite, group, and scheme in the oracle's own output and compares oxi-ssl's key log with the oracle's `-keylogfile` line for line after sorting. Certificates are the fixtures of `scripts/tls-fixtures.sh`.
+- `crates/oxi-ssl-tls/src/` unit tests (198): registries, codec, the extension table, the record layer and its readers, the alert of every error, both state machines over memory (every supported group, every suite, HelloRetryRequest for a missing share and for a cookie, client authentication required and optional, ALPN, SNI, KeyUpdate, close_notify, exporter, GREASE, early data, the record version of every record), and under `tests/`: `refusals.rs`, where a peer built from the crate's own codec sends each broken message; `hello_retry.rs`, every check on a HelloRetryRequest and on the hellos after it; `records.rs`, the records and post-handshake messages a connection takes or refuses; `signatures.rs`, a CertificateVerify in a scheme its receiver did not offer, both roles; `verifier.rs`, `PathVerifier` in whole handshakes over chains a test authority issues, so its name, purpose, trust, security level, and time checks are tested with no oracle; and `cost.rs`, the time bound on a hostile ClientHello.
+- `crates/oxi-ssl-conformance/tests/tls13_handshake_oracle.rs` (13 tests, both roles against every oracle, among them the record probes, the ClientHello variants, and the refused chains below): each session checks the suite, group, and scheme in the oracle's own output and compares oxi-ssl's key log with the oracle's `-keylogfile` line for line after sorting. Certificates are the fixtures of `scripts/tls-fixtures.sh`.
 - `tls13_handshake_robustness.rs`: every truncation and 2,000 random changes of each flight of three recorded handshakes, fed to the receiving state machine: 50,687 inputs, no panic.
 - Residue, outside the repository because it needs `unsafe`: both record-layer reviews' harnesses, rerun on this branch after the AEAD fix round merged, find no copy of a traffic key, IV, or GHASH key on the dead stack or in freed heap after `Sealer::new`, `Opener::new`, sealing, or opening under any suite, and no decrypted plaintext left by the reader. The only residue left is the HMAC midstate of a Finished key, two copies on the dead stack, which belongs to `oxi-ssl-hash`.
 - `tls13_handshake_speed.rs` (ignored by default): timings, below.
@@ -43,6 +43,7 @@ Marks: `[both]` seen on both binaries, `[4.1.1]` or `[3.5.10]` on that one only.
 - `s_server -servername localhost -cert2 ... -key2 ...` moves a connection whose SNI matches to its second context; 3.5.10 then writes no key log lines for it, while 4.1.1 does `[3.5.10]`. The SNI session against 3.5.10 runs without `-servername` and still checks that the oracle traced oxi-ssl's `server_name`.
 - `s_server -rev` echoes each line reversed `[both]`, which carries the mebibyte each way in the client-role test.
 - When oxi-ssl's server sends a broken Finished or a broken CertificateVerify, `s_client` refuses with `decrypt_error` sent in the clear, before it has switched its write key: "tls_process_finished: digest check failed" and "EVP_DigestVerify: provider signature failure ... ML-DSA-65 digest_verify" `[both]`. oxi-ssl's record reader therefore takes an alert in the clear while its handshake is in progress (the record layer review's S3) and reports it as `PeerAlert(DecryptError)`.
+- Record versions: every record oxi-ssl sends carries 0x0303 but its client's first ClientHello, which carries 0x0301, as §5.1 asks. Until the handshake's fix round its server sent the ServerHello and the HelloRetryRequest as 0x0301 too, and neither oracle's `s_client` refused them.
 
 ## Records the oracles answer differently
 
@@ -58,6 +59,19 @@ Marks: `[both]` seen on both binaries, `[4.1.1]` or `[3.5.10]` on that one only.
 
 The two reviews of the record layer (M8 part 1) found more, which oxi-ssl now matches: both oracles drop at most 32 compatibility `change_cipher_spec` records in a row and refuse the 33rd with unexpected_message; both ignore an unknown alert level (`[7, 0]` is `close_notify`, `[7, 40]` a fatal `handshake_failure`), as §6 says; and both refuse a `change_cipher_spec` or an alert between two fragments of one handshake message with unexpected_message (§5.1), which `MessageReader` refuses too.
 
+## ClientHellos the oracles answer
+
+`s_server_and_oxi_ssl_answer_client_hello_variants` in `tls13_handshake_oracle.rs` sends each ClientHello below, made from oxi-ssl's client's own, to `s_server -tls1_3` and hands the same bytes to oxi-ssl's server, on every run. Both oracles answer alike `[both]`.
+
+| ClientHello | Both oracles | oxi-ssl | Why |
+|---|---|---|---|
+| legacy_version 0x0301, 0x0302, or 0x0304, with supported_versions offering TLS 1.3 | ServerHello | ServerHello | §4.3.1: with supported_versions present, a server does not use legacy_version to negotiate, and a client ignores ServerHello.legacy_version. oxi-ssl refused all three with protocol_version until the fix round |
+| pre_shared_key without psk_key_exchange_modes | missing_extension | missing_extension | §4.3.9. oxi-ssl took it until the fix round |
+| pre_shared_key with the modes, for a ticket no server knows | ServerHello | ServerHello | a full handshake; oxi-ssl passes over every PSK offer until part 3 |
+| early_data without pre_shared_key | ServerHello | ServerHello | without a PSK the client has no key for 0-RTT records (§4.3.10). oxi-ssl answered with a HelloRetryRequest until the fix round; with a PSK it still does, which §4.3.10 allows |
+| a host_name that is not UTF-8 | ServerHello | illegal_parameter | RFC 6066 §3 makes a host name ASCII, and `Connection::server_name` gives it as `&str`; bytes that are not even UTF-8 name no host |
+| one GREASE extension type twice | ServerHello | illegal_parameter | §4.3: a type appears at most once in a block. Both oracles refuse a repeated `server_name` with illegal_parameter, so they appear to check repeats of the types they know only (inferred) |
+
 ## Certificate chains the verifier refuses
 
 `PathVerifier` runs X.509 part 2's RFC 5280 path validation with purpose `sslserver` for a server's chain and `sslclient` for a client's, the server name as a DNS or IP reference identity, and security level 2, both oracles' TLS default. `path_validation_failures_both_roles` serves each leaf of `tls/bad/` both ways: oxi-ssl's client against `s_server` presenting it, and `s_client -verify_return_error -CAfile chain/root.pem -verify_hostname localhost` against oxi-ssl's server presenting it. Both oracles' clients send the same alert as oxi-ssl's `[both]`, in the clear:
@@ -70,9 +84,13 @@ The two reviews of the record layer (M8 part 1) found more, which oxi-ssl now ma
 
 The other failures map by RFC 9846 §6.2: not yet valid to certificate_expired; the other missing-issuer and self-signed cases to unknown_ca; a wrong purpose, an issuer key that does not decode, or an unsupported signature algorithm to unsupported_certificate; and every other failure, a bad signature included, to bad_certificate.
 
+`PathVerifier::for_servers` needs a name to check: a client whose configuration names no server refuses every server with bad_certificate, where `s_client` checks no name without `-verify_hostname` (openssl-s_client(1)). `PathVerifier::for_servers_without_identity_check` is the explicit way to check none, and its documentation says what that gives up: anyone with a certificate for any name from a trusted authority can stand in for the server.
+
+`crates/oxi-ssl-tls/src/tests/verifier.rs` runs each check through whole handshakes, with no oracle: the name (`localhost` passes; `wrong.example` and no name are bad_certificate), the purpose (a clientAuth-only leaf as a server's chain and a serverAuth-only leaf as a client's are unsupported_certificate), trust (a client chain from an authority the server does not trust is unknown_ca), security level 2 (a SHA-1 signature and an RSA-1024 key are bad_certificate, and both pass with no level), and time (before and after the validity period, certificate_expired).
+
 ## Refusals
 
-What oxi-ssl answers each broken message with, from `crates/oxi-ssl-tls/src/tests/refusals.rs`; every row also checks the alert on the wire.
+What oxi-ssl answers each broken message with, from `crates/oxi-ssl-tls/src/tests/` (`refusals.rs`, `hello_retry.rs`, `records.rs`, `signatures.rs`, `verifier.rs`). Most rows also check the alert on the wire; the rest check the error, whose alert `error::tests` pins.
 
 | Broken message | Receiver | Error | Alert |
 |---|---|---|---|
@@ -101,8 +119,42 @@ What oxi-ssl answers each broken message with, from `crates/oxi-ssl-tls/src/test
 | No ALPN protocol in common | server | `NoApplicationProtocol` | no_application_protocol |
 | Client sends no certificate when one is required | server | `CertificateRequired` | certificate_required |
 | Certificate chain to no trust anchor | client | `UnknownCa` | unknown_ca |
+| ServerHello selecting TLS 1.2 in supported_versions | client | `IllegalParameter` | illegal_parameter |
+| ServerHello echoing another session id | client | `InvalidLegacyField` | illegal_parameter |
+| HelloRetryRequest asking for neither a group nor a cookie | client | `HelloRetryUnchanged` | illegal_parameter |
+| ServerHello after a HelloRetryRequest with another suite, or another group | client | `IllegalParameter`, `UnofferedGroup` | illegal_parameter |
+| Second ClientHello: cookie dropped, changed, or added; random or session id changed; an extra share or another group's; early_data; the chosen suite left out | server | `IllegalParameter` | illegal_parameter |
+| EncryptedExtensions naming an ALPN protocol the client did not offer | client | `IllegalParameter` | illegal_parameter |
+| EncryptedExtensions with a non-empty server_name | client | `DecodeError` | decode_error |
+| Certificate with a context (server's, client's) | client, server | `IllegalParameter` | illegal_parameter |
+| Server Certificate with no entries | client | `DecodeError` | decode_error |
+| Certificate entry extension the client did not offer (status_request) | client | `UnsolicitedExtension` | unsupported_extension |
+| CertificateRequest with a context | client | `IllegalParameter` | illegal_parameter |
+| CertificateVerify in a scheme the key makes but the receiver did not offer (rsa_pss_rsae_sha384 when only rsa_pss_rsae_sha256 was) | client, server | `UnofferedSignatureScheme` | illegal_parameter |
+| pre_shared_key not the last extension | server | `IllegalParameter` | illegal_parameter |
+| pre_shared_key without psk_key_exchange_modes | server | `MissingExtension` | missing_extension |
+| Client chain from an authority the server does not trust | server | `UnknownCa` | unknown_ca |
+| Application data before the handshake ends | client, server | `UnexpectedMessage` | unexpected_message |
+| change_cipher_spec after the handshake | client, server | `InvalidChangeCipherSpec` | unexpected_message |
+| NewSessionTicket sent to a server | server | `UnexpectedMessage` | unexpected_message |
+| close_notify before the handshake ends | client | `PeerAlert(CloseNotify)` | none: the peer's |
+| KeyUpdate split by an application data record | client | `IncompleteHandshakeMessage` | unexpected_message |
 
 Against the oracle (`s_client_refuses_a_broken_finished_or_certificate_verify`): a flipped Finished byte and a flipped CertificateVerify byte from oxi-ssl's server each draw `decrypt_error` from both 4.1.1 and 3.5.10, in the clear.
+
+## What a hostile ClientHello costs
+
+A ClientHello at the size limit, with each list as long as it can be, costs a server about what a normal one does. Every list a peer sends is read in one pass with constant work per entry: duplicate extensions and key shares, and the lookup of each share's group and of the suite and scheme, go through a 65,536-bit set of the peer's codes, built once, and the entries of one Certificate share one set. `tests/cost.rs` bounds the review's two hostile ClientHellos at three times a normal one, the fastest of seven alternated runs of each. Fastest-of-seven times of a server's `receive` over memory:
+
+| Input | Before the fix round (load 11) | After (load 1 to 6, four runs) |
+|---|---|---|
+| ClientHello, 16,383 empty unknown extensions, 65,639 bytes | 66 to 67 ms | 633 to 640 us |
+| ClientHello, 6,000 one-byte shares over 16,000 groups, 62,218 bytes | 43 ms | 552 to 560 us |
+| ClientHello as oxi-ssl's client sends it, 203 bytes | 0.44 to 0.63 ms | 423 to 428 us |
+| EncryptedExtensions or CertificateRequest of 16,383 unknown extensions, decoded | 37.8 and 36.9 ms | 56 us |
+| Certificate of 18,723 one-byte entries with two extensions each, 262 KB, decoded | 3.7 ms | 2.3 ms |
+
+A timing split outside the repository (load 1, each phase timed alone, fastest of nine) puts the work any 64 KB ClientHello pays at 148 us of transcript hashing and 20 us of reassembly, and the work per entry at 150 us to decode the 16,383 entries (about 9 ns each) and 73 us for twelve extension lookups that pass over them. The Certificate is bound by one small allocation per entry, linear in its length. No list has a count limit beyond its length field and the message limits.
 
 ## Timings
 
@@ -120,6 +172,8 @@ Against the oracle (`s_client_refuses_a_broken_finished_or_certificate_verify`):
 | P-256 certificate read and key decoded, path validation | 3.3, 6.5 us | |
 
 The hybrid handshake runs one ML-KEM-768 keygen, encaps, and decaps (113 us), two X25519 key generations and agreements (327 us), one ML-DSA-65 signature and verification (564 us), a certificate read (114 us), and path validation (153 us): 1,271 us of the 1,820. The x25519 handshake runs the same X25519 work, one ECDSA signature and verification (185 us), and a certificate read and path validation (10 us): 522 of 692. The rest, about 550 and 170 us, is the server's ML-KEM encapsulation-key check, the transcript hashing, the 15 HKDF derivations, record protection of the flights, and allocations (inferred, not measured one by one). The gaps to OpenSSL sit in the primitives (X25519, ML-DSA signing, and P-256), not in the handshake around them.
+
+The path validation rows were measured with no server name; `tls13_handshake_speed.rs` now times it with `localhost`, which a server verifier needs, and was not rerun for the fix round.
 
 Opening a full ChaCha20-Poly1305 record no longer depends on where the padding starts (the record layer review's padding timer, minimum over 60 batches, same load): 150.4, 150.4, and 151.0 us for 16,384 bytes of content, 1 byte and 16,383 of padding, and 8,192 of each, against 71.3, 74.9, and 78.1 us rising with the padding before the fix at a lower load. `scripts/ct-scans/tls-record.scan` scans the content type finder on both targets with no finding, and a version that branches on the byte it reads gets one.
 

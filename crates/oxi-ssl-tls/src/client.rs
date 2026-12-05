@@ -25,7 +25,7 @@ use alloc::vec::Vec;
 use oxi_ssl_pkcs::PublicKey;
 use oxi_ssl_x509::Certificate;
 
-use crate::codec::Writer;
+use crate::codec::{CodeSet, Writer};
 use crate::connection::{Context, Phase, Traffic};
 use crate::extension::{
     self, ALPN, COOKIE, KEY_SHARE, SERVER_NAME, SIGNATURE_ALGORITHMS, SUPPORTED_GROUPS,
@@ -59,12 +59,6 @@ struct Share {
     public: Vec<u8>,
 }
 
-/// What a HelloRetryRequest settled.
-struct Retry {
-    suite: CipherSuite,
-    group: Option<NamedGroup>,
-}
-
 /// Sends the first ClientHello.
 pub(crate) fn start(config: Arc<ClientConfig>, cx: &mut Context<'_>) -> Result<State, Error> {
     let mut random = [0u8; 32];
@@ -82,7 +76,7 @@ pub(crate) fn start(config: Arc<ClientConfig>, cx: &mut Context<'_>) -> Result<S
         shares.push(Share { private, public });
     }
     let (hello, extensions) = encode_client_hello(&config, &random, &session_id, &shares, None)?;
-    cx.out.plaintext_handshake(&hello)?;
+    cx.out.first_client_hello(&hello)?;
     let mut transcript = Transcript::new();
     transcript.add(&hello);
     cx.session.client_random = random;
@@ -96,7 +90,7 @@ pub(crate) fn start(config: Arc<ClientConfig>, cx: &mut Context<'_>) -> Result<S
         },
         shares,
         transcript,
-        retry: None,
+        retry_suite: None,
     })))
 }
 
@@ -211,14 +205,18 @@ pub(crate) struct WaitServerHello {
     offer: Offer,
     shares: Vec<Share>,
     transcript: Transcript,
-    retry: Option<Retry>,
+    /// The suite a HelloRetryRequest chose, which the ServerHello must keep
+    /// (§4.2.4). The group it asked for needs no record: the client then
+    /// holds a share for that group alone, so a ServerHello naming another
+    /// finds no share and is refused as an unoffered group.
+    retry_suite: Option<CipherSuite>,
 }
 
 impl WaitServerHello {
     fn handle(self, body: &[u8], encoded: &[u8], cx: &mut Context<'_>) -> Result<Phase, Error> {
         let hello = ServerHello::decode(body)?;
         let is_retry = hello.is_hello_retry_request();
-        if is_retry && self.retry.is_some() {
+        if is_retry && self.retry_suite.is_some() {
             return Err(Error::UnexpectedMessage);
         }
         let version = hello
@@ -232,11 +230,10 @@ impl WaitServerHello {
             }
             return Err(Error::NoCommonVersion);
         };
+        // The version is the one supported_versions selects, whatever
+        // legacy_version says (§4.3.1).
         if selected_version(version)? != TLS13 {
             return Err(Error::IllegalParameter);
-        }
-        if hello.legacy_version != LEGACY_HELLO_VERSION {
-            return Err(Error::NoCommonVersion);
         }
         if hello.compression_method != 0 || hello.session_id_echo != self.offer.session_id {
             return Err(Error::InvalidLegacyField);
@@ -305,7 +302,7 @@ impl WaitServerHello {
         cx.out.plaintext_handshake(&hello)?;
         self.transcript.add(&hello);
         self.offer.extensions = extensions;
-        self.retry = Some(Retry { suite, group });
+        self.retry_suite = Some(suite);
         cx.session.hello_retried = true;
         Ok(client_phase(self))
     }
@@ -318,11 +315,8 @@ impl WaitServerHello {
         cx: &mut Context<'_>,
     ) -> Result<Phase, Error> {
         let entry = read_server_share(share)?;
-        if let Some(retry) = &self.retry {
-            let group_changed = retry.group.is_some_and(|group| group.code() != entry.group);
-            if retry.suite != suite || group_changed {
-                return Err(Error::IllegalParameter);
-            }
+        if self.retry_suite.is_some_and(|retried| retried != suite) {
+            return Err(Error::IllegalParameter);
         }
         let index = self
             .shares
@@ -452,14 +446,14 @@ impl WaitCertificateOrRequest {
 pub(crate) struct WaitCertificate {
     shared: Shared,
     /// The signature schemes the CertificateRequest named.
-    request: Vec<u16>,
+    request: CodeSet,
 }
 
 /// Handles the server's Certificate, with the schemes of the
 /// CertificateRequest before it, if there was one.
 fn certificate(
     mut shared: Shared,
-    request: Option<Vec<u16>>,
+    request: Option<CodeSet>,
     body: &[u8],
     encoded: &[u8],
     cx: &mut Context<'_>,
@@ -468,9 +462,6 @@ fn certificate(
     if !message.context.is_empty() {
         return Err(Error::IllegalParameter);
     }
-    if message.entries.is_empty() {
-        return Err(Error::DecodeError);
-    }
     let mut chain = Vec::with_capacity(message.entries.len());
     for entry in &message.entries {
         entry
@@ -478,13 +469,19 @@ fn certificate(
             .check_offered(&shared.offer.extensions, &[])?;
         chain.push(Certificate::from_der(entry.cert_data).map_err(|_| Error::BadCertificate)?);
     }
-    let key = chain[0]
+    // A server always sends a certificate (§4.4.2.4).
+    let Some((end_entity, intermediates)) = chain.split_first() else {
+        return Err(Error::DecodeError);
+    };
+    let key = end_entity
         .public_key()
         .map_err(|_| Error::UnsupportedCertificate)?;
-    shared
-        .config
-        .verifier()
-        .verify(&chain[0], &chain[1..], shared.config.server_name(), cx.now)?;
+    shared.config.verifier().verify(
+        end_entity,
+        intermediates,
+        shared.config.server_name(),
+        cx.now,
+    )?;
     shared.transcript.add(encoded);
     Ok(client_phase(WaitCertificateVerify {
         shared,
@@ -496,7 +493,7 @@ fn certificate(
 
 pub(crate) struct WaitCertificateVerify {
     shared: Shared,
-    request: Option<Vec<u16>>,
+    request: Option<CodeSet>,
     chain: Vec<Certificate>,
     key: PublicKey,
 }
@@ -522,7 +519,7 @@ impl WaitCertificateVerify {
 
 pub(crate) struct WaitFinished {
     shared: Shared,
-    request: Option<Vec<u16>>,
+    request: Option<CodeSet>,
 }
 
 impl WaitFinished {
@@ -552,7 +549,7 @@ impl WaitFinished {
             let certified = config.certificate().and_then(|certified| {
                 certified
                     .choose_scheme(config.signature_schemes(), |scheme| {
-                        schemes.contains(&scheme.code())
+                        schemes.contains(scheme.code())
                     })
                     .map(|scheme| (certified, scheme))
             });

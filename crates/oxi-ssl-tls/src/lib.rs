@@ -44,7 +44,8 @@
 //!
 //! Session resumption, tickets, 0-RTT, and post-handshake authentication
 //! are not here yet: a server sends no NewSessionTicket and answers early
-//! data with a HelloRetryRequest, and a client ignores tickets.
+//! data offered with a pre-shared key with a HelloRetryRequest, and a
+//! client ignores tickets.
 //!
 //! # Examples
 //!
