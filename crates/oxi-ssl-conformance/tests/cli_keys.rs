@@ -501,6 +501,8 @@ fn signature_options(algorithm: &str) -> Vec<Vec<&'static str>> {
                 "rsa_pss_saltlen:digest",
             ],
             vec!["-rawin", pss[0], pss[1], "-pkeyopt", "rsa_pss_saltlen:0"],
+            vec!["-rawin", "-pkeyopt", "rsa_padding_mode:x931"],
+            vec!["-digest", "sha512", "-pkeyopt", "rsa_padding_mode:x931"],
         ],
         "RSA-PSS" => vec![
             vec!["-rawin"],
