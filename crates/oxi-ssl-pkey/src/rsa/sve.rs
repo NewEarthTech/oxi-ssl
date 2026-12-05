@@ -31,10 +31,12 @@ impl RsaPublicKey {
     ///
     /// # Errors
     ///
-    /// [`Error::BadExponent`] for an `e` OpenSSL's public operation refuses,
+    /// [`Error::BadExponent`] for an `e` of 0 or 1, which OpenSSL's RSASVE
+    /// refuses as an invalid key, or one its public operation refuses;
     /// [`Error::RandomnessRejected`] when 64 draws in a row fall out of
-    /// range, and [`Error::Rng`] when the generator fails.
+    /// range; and [`Error::Rng`] when the generator fails.
     pub fn encapsulate(&self, rng: &mut impl Rng) -> Result<(Vec<u8>, Zeroizing<Vec<u8>>), Error> {
+        self.check_kem_exponent()?;
         let top_mask = 0xffu8 >> (8 * self.size() - self.bits());
         let mut secret = Zeroizing::new(vec![0u8; self.size()]);
         for _ in 0..SECRET_ATTEMPTS {
@@ -55,14 +57,24 @@ impl RsaPublicKey {
     ///
     /// # Errors
     ///
-    /// [`Error::InvalidRandomInput`] for a secret of another length or out
-    /// of range, and [`Error::BadExponent`] for an `e` OpenSSL's public
-    /// operation refuses.
+    /// [`Error::BadExponent`] as [`RsaPublicKey::encapsulate`] gives it,
+    /// then [`Error::InvalidRandomInput`] for a secret of another length or
+    /// out of range.
     pub fn encapsulate_with_secret(&self, secret: &[u8]) -> Result<Vec<u8>, Error> {
+        self.check_kem_exponent()?;
         if secret.len() != self.size() || !self.secret_in_range(secret) {
             return Err(Error::InvalidRandomInput);
         }
         super::wiping_stack(|| self.rsaep(secret))
+    }
+
+    /// Refuses an `e` of 0 or 1, as OpenSSL's RSASVE does before anything
+    /// else, and an `e` its public operation refuses.
+    fn check_kem_exponent(&self) -> Result<(), Error> {
+        if !bool::from(self.exponent().ct_gt(&Uint::one(1))) {
+            return Err(Error::BadExponent);
+        }
+        self.check_exponent()
     }
 
     /// Whether the `k`-byte `secret` satisfies `1 < z < n - 1`. A draw out
@@ -221,6 +233,26 @@ mod tests {
                 public.encapsulate_with_secret(&secret),
                 Err(Error::InvalidRandomInput)
             );
+        }
+    }
+
+    #[test]
+    fn an_exponent_of_zero_or_one_is_refused_first() {
+        let key = key(512);
+        let n = key.public_key().n();
+        let mut two = vec![0u8; n.len()];
+        two[n.len() - 1] = 2;
+        for e in [&[0u8][..], &[1]] {
+            let public = RsaPublicKey::new(&n, e).unwrap_or_else(|err| panic!("{err}"));
+            assert_eq!(
+                public.encapsulate(&mut TestRng(9)).map(|_| ()),
+                Err(Error::BadExponent)
+            );
+            assert_eq!(
+                public.encapsulate_with_secret(&two),
+                Err(Error::BadExponent)
+            );
+            assert_eq!(public.encapsulate_with_secret(&[]), Err(Error::BadExponent));
         }
     }
 

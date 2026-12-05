@@ -46,6 +46,7 @@ impl RsaPublicKey {
     /// 64 times running for one padding byte, and [`Error::Rng`] when it
     /// fails.
     pub fn encrypt_pkcs1v15(&self, message: &[u8], rng: &mut impl Rng) -> Result<Vec<u8>, Error> {
+        self.check_exponent()?;
         let ps_len = padding_len(self.size(), message.len())?;
         let mut padding = Zeroizing::new(vec![0u8; ps_len]);
         rng.fill_bytes(&mut padding)?;
@@ -69,15 +70,17 @@ impl RsaPublicKey {
     ///
     /// # Errors
     ///
-    /// In this order: [`Error::MessageTooLong`] for a message longer than
-    /// `k - 11` bytes, [`Error::InvalidRandomInput`] for a padding string of
-    /// the wrong length or with a zero byte, and [`Error::BadExponent`] for
-    /// an `e` OpenSSL's public operation refuses.
+    /// In this order, which is OpenSSL's: [`Error::BadExponent`] for an `e`
+    /// its public operation refuses, as [`RsaPublicKey::verify_raw`] gives
+    /// it; [`Error::MessageTooLong`] for a message longer than `k - 11`
+    /// bytes; and [`Error::InvalidRandomInput`] for a padding string of the
+    /// wrong length or with a zero byte.
     pub fn encrypt_pkcs1v15_with_padding(
         &self,
         message: &[u8],
         padding: &[u8],
     ) -> Result<Vec<u8>, Error> {
+        self.check_exponent()?;
         let ps_len = padding_len(self.size(), message.len())?;
         if padding.len() != ps_len || padding.contains(&0) {
             return Err(Error::InvalidRandomInput);
@@ -275,11 +278,19 @@ fn irprf(kdk: &[u8; 32], label: &[u8], out: &mut [u8]) {
 }
 
 /// The synthetic message's length (draft section 7.2, step 3.3): of the
-/// 128 two-byte big-endian candidates in `lengths`, each cut to the bit
-/// length of `max`, the last one that is at most `max`, or 0 when none is.
-/// Every candidate is read and compared alike.
+/// 128 two-byte big-endian candidates in `lengths`, each cut to a bit
+/// length, the last one that is at most `max`, or 0 when none is. Every
+/// candidate is read and compared alike.
+///
+/// The draft cuts each candidate to the bit length of `max`, `k - 11`;
+/// OpenSSL cuts it to the bit length of `max + 1`, and this follows OpenSSL,
+/// whose synthetic messages it must match byte for byte. The two differ
+/// only when `k - 10` is a power of two (keys of 12, 14, 18, 26, 42, 74,
+/// 138, 266, 522, and 1034 bytes), where OpenSSL's mask has one bit more;
+/// the draft's vectors, at 256, 257, 384, and 512 bytes, agree with both
+/// (docs/research/rsa-oracle.md).
 fn synthetic_length(lengths: &[u8; 256], max: u32) -> u32 {
-    let mask = (1u32 << (u32::BITS - max.leading_zeros())) - 1;
+    let mask = (1u32 << (u32::BITS - (max + 1).leading_zeros())) - 1;
     let mut chosen = 0u32;
     let (pairs, _) = lengths.as_chunks::<2>();
     for &pair in pairs {
@@ -568,8 +579,48 @@ mod tests {
         // 0x1234 & 0xff = 0x34 = 52 fits; every 0xffff -> 255 does not.
         assert_eq!(synthetic_length(&last_fits, 245), 52);
         assert_eq!(synthetic_length(&[0xff; 256], 245), 0);
-        // max 0 (k = 11): every candidate is cut to 0.
+        // max 0 (k = 11): every candidate is cut to one bit, and only 0
+        // fits.
         assert_eq!(synthetic_length(&[0xab; 256], 0), 0);
+        assert_eq!(synthetic_length(&[0x01; 256], 0), 0);
+    }
+
+    #[test]
+    fn candidates_are_cut_to_the_bit_length_of_k_minus_10() {
+        // k = 12, max 1: OpenSSL cuts to two bits, the bit length of 2, not
+        // to one, the bit length of 1. The last candidate, 0x0002, is then 2
+        // and does not fit, so the one before it, 1, is taken; cut to one
+        // bit it would be 0 and fit.
+        let mut lengths = [0u8; 256];
+        lengths[252..254].copy_from_slice(&[0x00, 0x01]);
+        lengths[254..256].copy_from_slice(&[0x00, 0x02]);
+        assert_eq!(synthetic_length(&lengths, 1), 1);
+        // k = 18, max 7: four bits, so 0x000f is 15 and does not fit, where
+        // three bits would make it 7.
+        lengths[254..256].copy_from_slice(&[0x00, 0x0f]);
+        assert_eq!(synthetic_length(&lengths, 7), 1);
+        // k = 19, max 8: four bits either way.
+        assert_eq!(synthetic_length(&lengths, 8), 1);
+        lengths[254..256].copy_from_slice(&[0x00, 0x18]);
+        assert_eq!(synthetic_length(&lengths, 8), 8);
+    }
+
+    #[test]
+    fn a_bad_exponent_is_named_before_a_long_message() {
+        // e = n is refused by the public operation, which OpenSSL checks
+        // before it pads.
+        let key = key(512);
+        let n = key.public_key().n();
+        let public = RsaPublicKey::new(&n, &n).unwrap_or_else(|err| panic!("{err}"));
+        let mut rng = TestRng(9);
+        assert_eq!(
+            public.encrypt_pkcs1v15(&[0; 100], &mut rng),
+            Err(Error::BadExponent)
+        );
+        assert_eq!(
+            public.encrypt_pkcs1v15_with_padding(&[0; 100], &[]),
+            Err(Error::BadExponent)
+        );
     }
 
     #[test]

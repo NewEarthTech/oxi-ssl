@@ -51,7 +51,7 @@ impl RsaPublicKey {
     /// Refuses an `e` that OpenSSL's public operation refuses: one at least
     /// `n`, or longer than [`MAX_LARGE_KEY_EXPONENT_BITS`] with a modulus
     /// over [`SMALL_MODULUS_BITS`] bits ([`Error::BadExponent`]).
-    fn check_exponent(&self) -> Result<(), Error> {
+    pub(super) fn check_exponent(&self) -> Result<(), Error> {
         let e = self.exponent();
         let large_e =
             self.bits() > SMALL_MODULUS_BITS && e.bits_vartime() > MAX_LARGE_KEY_EXPONENT_BITS;

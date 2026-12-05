@@ -108,6 +108,7 @@ impl RsaPublicKey {
         message: &[u8],
         rng: &mut impl Rng,
     ) -> Result<Vec<u8>, Error> {
+        self.check_exponent()?;
         let lhash = params.label_hash()?;
         padding_len(self.size(), lhash.len(), message.len())?;
         let mut seed = Zeroizing::new(vec![0u8; lhash.len()]);
@@ -125,17 +126,18 @@ impl RsaPublicKey {
     ///
     /// # Errors
     ///
-    /// In this order: [`Error::UnsupportedDigest`] for SHAKE,
-    /// [`Error::MessageTooLong`] for a message longer than
-    /// `k - 2 hLen - 2` bytes, [`Error::InvalidRandomInput`] for a seed of
-    /// the wrong length, and [`Error::BadExponent`] for an `e` OpenSSL's
-    /// public operation refuses.
+    /// In this order, which is OpenSSL's: [`Error::BadExponent`] for an `e`
+    /// its public operation refuses, as [`RsaPublicKey::verify_raw`] gives
+    /// it; [`Error::UnsupportedDigest`] for SHAKE; [`Error::MessageTooLong`]
+    /// for a message longer than `k - 2 hLen - 2` bytes; and
+    /// [`Error::InvalidRandomInput`] for a seed of the wrong length.
     pub fn encrypt_oaep_with_seed(
         &self,
         params: &OaepParams<'_>,
         message: &[u8],
         seed: &[u8],
     ) -> Result<Vec<u8>, Error> {
+        self.check_exponent()?;
         let lhash = params.label_hash()?;
         let ps_len = padding_len(self.size(), lhash.len(), message.len())?;
         if seed.len() != lhash.len() {
@@ -462,6 +464,24 @@ mod tests {
             Err(Error::OaepDecoding)
         );
         assert_eq!(h_len, Algorithm::Sha256.output_len());
+    }
+
+    #[test]
+    fn a_bad_exponent_is_named_before_a_long_message_or_a_bad_hash() {
+        let key = key(512);
+        let n = key.public_key().n();
+        let public = RsaPublicKey::new(&n, &n).unwrap_or_else(|err| panic!("{err}"));
+        let mut rng = TestRng(7);
+        for params in [OaepParams::default(), OaepParams::new(Algorithm::Shake128)] {
+            assert_eq!(
+                public.encrypt_oaep(&params, &[0; 100], &mut rng),
+                Err(Error::BadExponent)
+            );
+            assert_eq!(
+                public.encrypt_oaep_with_seed(&params, &[0; 100], &[]),
+                Err(Error::BadExponent)
+            );
+        }
     }
 
     #[test]

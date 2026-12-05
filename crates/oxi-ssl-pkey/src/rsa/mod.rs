@@ -175,7 +175,8 @@ pub enum Error {
     ExponentOutOfRange,
     /// A public operation's `e` is at least `n`, or is longer than
     /// [`MAX_LARGE_KEY_EXPONENT_BITS`] with a modulus over
-    /// [`SMALL_MODULUS_BITS`]; or a key's `e` is longer than
+    /// [`SMALL_MODULUS_BITS`] (OpenSSL's "bad e value"); RSASVE's `e` is 0
+    /// or 1 (OpenSSL's "invalid key"); or a key's `e` is longer than
     /// [`MAX_MODULUS_BITS`].
     BadExponent,
     /// The parts of a private key do not fit together.
