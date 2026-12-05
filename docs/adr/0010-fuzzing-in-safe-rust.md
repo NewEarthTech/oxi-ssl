@@ -64,6 +64,20 @@ The memory read reached 164 counters in its first second, since it keeps each in
 
 The adaptive profile design wins: it matches the best coverage and runs near the blind rate once new coverage gets rare, which is most of an hour. It reads a file the toolchain writes rather than its own memory, so it also leaves `/proc/self/mem`, which can write to the process, out of the tree.
 
+## Planted bugs
+
+Five bugs went into a scratch copy of the DER reader outside the repository: a panic, an abort, a hang, a runaway allocation, and a dropped element that breaks the round trip. Each fires only when a constructed element's first two children have one exact pair of lengths, and no seed holds an element of either length. The fuzzer and a blind run of the same binary ran side by side on the `der` target for 15 minutes, three times with generator seeds 1, 2, and 3, at load 30 to 37. Seconds to the first find, per seed, with a dash for none in 900 s:
+
+| Bug | Guided | Blind |
+|---|---|---|
+| hang | 24, 13, 224 | 127, 759, 899 |
+| panic | 74, 177, 76 | 280, 220, - |
+| abort | 104, 338, 89 | 861, 620, - |
+| round-trip mismatch | 190, 126, - | -, -, - |
+| runaway allocation | -, 577, 812 | -, -, - |
+
+The fuzzer found 13 of the 15 and the blind run 7, each later than the fuzzer on the same seed. A first set of plants keyed on an element's length and its first child's, at lengths near those in the seeds. Over two seeds the blind run found 9 of those 10 within 15 minutes and 2 of them before the fuzzer, because one mutation that resizes the child changes both lengths together.
+
 ## Consequences
 
 - Runs are Linux only. The raw profile works on macOS too, but macOS does not enforce `RLIMIT_AS` and has no `/proc`, so its memory cap would rest on polling `ps`. Windows has neither `prlimit` nor `/proc`, and a job object's memory limit needs `unsafe` calls. Both are unsupported until someone needs them. The crate builds and its tests pass everywhere, and the tests that spawn children run on Linux only.
