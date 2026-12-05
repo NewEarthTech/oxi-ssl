@@ -32,14 +32,14 @@ pub(crate) fn records(bytes: &[u8]) -> Vec<(u8, Vec<u8>)> {
     out
 }
 
-fn record(content_type: u8, fragment: &[u8]) -> Vec<u8> {
+pub(crate) fn record(content_type: u8, fragment: &[u8]) -> Vec<u8> {
     let mut out = alloc::vec![content_type, 3, 3];
     out.extend_from_slice(&(fragment.len() as u16).to_be_bytes());
     out.extend_from_slice(fragment);
     out
 }
 
-fn messages(bytes: &[u8]) -> Vec<Vec<u8>> {
+pub(crate) fn messages(bytes: &[u8]) -> Vec<Vec<u8>> {
     let mut reassembler = HandshakeReassembler::new(1 << 20);
     reassembler.push(bytes);
     let mut out = Vec::new();
@@ -73,36 +73,52 @@ pub(crate) fn rewrite_client_hello(
     bytes: &[u8],
     change: impl FnOnce(&mut Vec<(u16, Vec<u8>)>),
 ) -> Vec<u8> {
-    rewrite_client_hello_fields(bytes, |_, extensions| change(extensions))
+    rewrite_client_hello_parts(bytes, |hello| change(&mut hello.extensions))
 }
 
-/// Rewrites the compression methods and extensions of a ClientHello.
-fn rewrite_client_hello_fields(
+/// The parts of a ClientHello to rewrite.
+pub(crate) struct ClientHelloParts {
+    pub(crate) legacy_version: u16,
+    pub(crate) random: [u8; 32],
+    pub(crate) session_id: Vec<u8>,
+    pub(crate) suites: Vec<u16>,
+    pub(crate) compression: Vec<u8>,
+    pub(crate) extensions: Vec<(u16, Vec<u8>)>,
+}
+
+/// Rewrites the ClientHello at the start of `bytes`.
+pub(crate) fn rewrite_client_hello_parts(
     bytes: &[u8],
-    change: impl FnOnce(&mut Vec<u8>, &mut Vec<(u16, Vec<u8>)>),
+    change: impl FnOnce(&mut ClientHelloParts),
 ) -> Vec<u8> {
     let records = records(bytes);
     let message = &records[0].1;
     let hello = ClientHello::decode(&message[4..]).expect("a ClientHello");
-    let mut extensions = owned(
-        hello.extensions.as_ref().expect("extensions"),
-        client_hello_block(&message[4..]),
-    );
-    let mut compression = hello.compression_methods.to_vec();
-    change(&mut compression, &mut extensions);
+    let mut parts = ClientHelloParts {
+        legacy_version: u16::from_be_bytes([message[4], message[5]]),
+        random: hello.random,
+        session_id: hello.session_id.to_vec(),
+        suites: hello.cipher_suites.iter().collect(),
+        compression: hello.compression_methods.to_vec(),
+        extensions: owned(
+            hello.extensions.as_ref().expect("extensions"),
+            client_hello_block(&message[4..]),
+        ),
+    };
+    change(&mut parts);
     let mut w = Writer::new();
     w.u8(kind::CLIENT_HELLO);
     w.vec24(|w| {
-        w.u16(hello.legacy_version);
-        w.bytes(&hello.random);
-        w.vec8(|w| w.bytes(hello.session_id));
+        w.u16(parts.legacy_version);
+        w.bytes(&parts.random);
+        w.vec8(|w| w.bytes(&parts.session_id));
         w.vec16(|w| {
-            for suite in hello.cipher_suites.iter() {
+            for &suite in &parts.suites {
                 w.u16(suite);
             }
         });
-        w.vec8(|w| w.bytes(&compression));
-        write_extensions(w, &extensions);
+        w.vec8(|w| w.bytes(&parts.compression));
+        write_extensions(w, &parts.extensions);
     });
     record(22, &w.finish().expect("encodes"))
 }
@@ -118,22 +134,27 @@ fn client_hello_block(body: &[u8]) -> &[u8] {
 }
 
 /// The parts of a ServerHello to rewrite.
-struct ServerHelloParts {
-    random: [u8; 32],
-    session_id: Vec<u8>,
-    suite: u16,
-    extensions: Vec<(u16, Vec<u8>)>,
+pub(crate) struct ServerHelloParts {
+    pub(crate) legacy_version: u16,
+    pub(crate) random: [u8; 32],
+    pub(crate) session_id: Vec<u8>,
+    pub(crate) suite: u16,
+    pub(crate) extensions: Vec<(u16, Vec<u8>)>,
 }
 
 /// Rewrites the ServerHello that starts `bytes`, keeping the records after
 /// it.
-fn rewrite_server_hello(bytes: &[u8], change: impl FnOnce(&mut ServerHelloParts)) -> Vec<u8> {
+pub(crate) fn rewrite_server_hello(
+    bytes: &[u8],
+    change: impl FnOnce(&mut ServerHelloParts),
+) -> Vec<u8> {
     let records = records(bytes);
     let message = &records[0].1;
     let hello = ServerHello::decode(&message[4..]).expect("a ServerHello");
     let block =
         &message[message.len() - hello.extensions.as_ref().map_or(0, |_| block_len(message))..];
     let mut parts = ServerHelloParts {
+        legacy_version: u16::from_be_bytes([message[4], message[5]]),
         random: hello.random,
         session_id: hello.session_id_echo.to_vec(),
         suite: hello.cipher_suite,
@@ -143,7 +164,7 @@ fn rewrite_server_hello(bytes: &[u8], change: impl FnOnce(&mut ServerHelloParts)
     let mut w = Writer::new();
     w.u8(kind::SERVER_HELLO);
     w.vec24(|w| {
-        w.u16(0x0303);
+        w.u16(parts.legacy_version);
         w.bytes(&parts.random);
         w.vec8(|w| w.bytes(&parts.session_id));
         w.u16(parts.suite);
@@ -168,7 +189,7 @@ fn block_len(message: &[u8]) -> usize {
 /// Opens the protected records of `bytes` under `secret`, lets `change`
 /// edit the handshake messages they carry, and seals them again under the
 /// same key; plaintext records stay as they were.
-fn rewrite_flight(
+pub(crate) fn rewrite_flight(
     bytes: &[u8],
     suite: CipherSuite,
     secret: &[u8],
@@ -209,7 +230,7 @@ fn rewrite_flight(
 
 /// The alert at the end of `bytes`: in the clear, or opened under
 /// `secret` as the first record sealed under it.
-fn alert(bytes: &[u8], protected: Option<(CipherSuite, &[u8])>) -> AlertDescription {
+pub(crate) fn alert(bytes: &[u8], protected: Option<(CipherSuite, &[u8])>) -> AlertDescription {
     let records = records(bytes);
     let (content_type, fragment) = records.last().expect("an alert record");
     match (content_type, protected) {
@@ -237,7 +258,7 @@ fn alert(bytes: &[u8], protected: Option<(CipherSuite, &[u8])>) -> AlertDescript
     }
 }
 
-fn find(extensions: &[(u16, Vec<u8>)], code: u16) -> usize {
+pub(crate) fn find(extensions: &[(u16, Vec<u8>)], code: u16) -> usize {
     extensions
         .iter()
         .position(|(seen, _)| *seen == code)
@@ -245,7 +266,7 @@ fn find(extensions: &[(u16, Vec<u8>)], code: u16) -> usize {
 }
 
 /// A client offering only `group`, against a server accepting it.
-fn single_group(group: NamedGroup) -> Pair {
+pub(crate) fn single_group(group: NamedGroup) -> Pair {
     pair_with(
         ml_dsa_key(30),
         |c| c.groups(&[group]).key_shares(&[group]),
@@ -255,7 +276,7 @@ fn single_group(group: NamedGroup) -> Pair {
 
 /// Sends a rewritten ClientHello to a fresh server and returns the server's
 /// error and the alert it sent.
-fn server_refuses(
+pub(crate) fn server_refuses(
     pair: Pair,
     change: impl FnOnce(&mut Vec<(u16, Vec<u8>)>),
 ) -> (Error, AlertDescription) {
@@ -267,7 +288,7 @@ fn server_refuses(
 
 /// Runs a handshake up to the server's first flight, lets `change` rewrite
 /// it, and returns the client's error and its alert.
-fn client_refuses(
+pub(crate) fn client_refuses(
     pair: Pair,
     change: impl FnOnce(&[u8], &Pair) -> Vec<u8>,
 ) -> (Error, AlertDescription) {
@@ -290,7 +311,7 @@ fn client_refuses(
     (error, alert)
 }
 
-fn server_handshake_secret(pair: &Pair) -> Vec<u8> {
+pub(crate) fn server_handshake_secret(pair: &Pair) -> Vec<u8> {
     pair.server_log.secret("SERVER_HANDSHAKE_TRAFFIC_SECRET")
 }
 
@@ -713,8 +734,8 @@ fn a_client_hello_without_tls_1_3_is_protocol_version() {
 #[test]
 fn a_compression_method_other_than_null_is_illegal_parameter() {
     let (mut client, mut server, _) = connect(single_group(NamedGroup::X25519), 100);
-    let hello = rewrite_client_hello_fields(&client.take_output(), |compression, _| {
-        *compression = alloc::vec![1, 0];
+    let hello = rewrite_client_hello_parts(&client.take_output(), |hello| {
+        hello.compression = alloc::vec![1, 0];
     });
     let error = server.receive(&hello, NOW).expect_err("refused");
     assert_eq!(
@@ -798,4 +819,273 @@ fn a_known_extension_in_the_wrong_message_is_illegal_parameter() {
         )
     );
     let _ = Carrier::ClientHello;
+}
+
+#[test]
+fn a_client_hello_offering_tls_1_3_is_answered_whatever_its_legacy_version() {
+    // §4.3.1: with supported_versions present, a server does not use
+    // legacy_version to negotiate; both oracles answer each of these.
+    for version in [0x0301, 0x0302, 0x0304] {
+        let (mut client, mut server, _) = connect(single_group(NamedGroup::X25519), 130);
+        let hello = rewrite_client_hello_parts(&client.take_output(), |hello| {
+            hello.legacy_version = version;
+        });
+        server
+            .receive(&hello, NOW)
+            .unwrap_or_else(|error| panic!("{version:04x}: {error:?}"));
+        assert_eq!(server.group(), Some(NamedGroup::X25519), "{version:04x}");
+    }
+}
+
+#[test]
+fn a_client_takes_the_version_from_supported_versions_alone() {
+    // §4.3.1: with supported_versions present, a client ignores
+    // ServerHello.legacy_version.
+    for version in [0x0301, 0x0304] {
+        let (mut client, mut server, _) = connect(single_group(NamedGroup::X25519), 131);
+        server.receive(&client.take_output(), NOW).expect("flight");
+        let server_hello = record(22, &records(&server.take_output())[0].1);
+        let server_hello = rewrite_server_hello(&server_hello, |hello| {
+            hello.legacy_version = version;
+        });
+        client
+            .receive(&server_hello, NOW)
+            .unwrap_or_else(|error| panic!("{version:04x}: {error:?}"));
+        assert_eq!(client.group(), Some(NamedGroup::X25519), "{version:04x}");
+    }
+}
+
+/// A well-formed `pre_shared_key` offer: one identity, one binder.
+pub(crate) fn psk_offer() -> (u16, Vec<u8>) {
+    let mut offer = alloc::vec![0, 7, 0, 1, b'a', 0, 0, 0, 0, 0, 33, 32];
+    offer.extend([0; 32]);
+    (extension::PRE_SHARED_KEY, offer)
+}
+
+#[test]
+fn a_pre_shared_key_without_psk_key_exchange_modes_is_missing_extension() {
+    let refused = server_refuses(single_group(NamedGroup::X25519), |extensions| {
+        extensions.push(psk_offer());
+    });
+    assert_eq!(
+        refused,
+        (Error::MissingExtension, AlertDescription::MissingExtension)
+    );
+    // With the modes, the server passes over the offer.
+    let (mut client, mut server, _) = connect(single_group(NamedGroup::X25519), 132);
+    let hello = rewrite_client_hello(&client.take_output(), |extensions| {
+        extensions.push((extension::PSK_KEY_EXCHANGE_MODES, alloc::vec![1, 1]));
+        extensions.push(psk_offer());
+    });
+    server.receive(&hello, NOW).expect("answered");
+    assert_eq!(server.group(), Some(NamedGroup::X25519));
+}
+
+#[test]
+fn early_data_without_a_pre_shared_key_is_passed_over() {
+    // A client offers early data only with a PSK (§4.3.10), and with no PSK
+    // it has no key for 0-RTT records; both oracles answer as if the
+    // extension were not there.
+    let (mut client, mut server, _) = connect(single_group(NamedGroup::X25519), 133);
+    let hello = rewrite_client_hello(&client.take_output(), |extensions| {
+        extensions.push((extension::EARLY_DATA, Vec::new()));
+    });
+    server.receive(&hello, NOW).expect("answered");
+    let reply = server.take_output();
+    assert_ne!(
+        &reply[11..43],
+        &crate::message::HELLO_RETRY_RANDOM,
+        "a ServerHello, not a HelloRetryRequest"
+    );
+    assert!(!server.hello_retried());
+    assert_eq!(server.group(), Some(NamedGroup::X25519));
+}
+
+/// `msg_type` with `body` as a whole handshake message.
+fn message(msg_type: u8, body: &[u8]) -> Vec<u8> {
+    crate::message::encode(msg_type, |w| w.bytes(body)).expect("encodes")
+}
+
+/// Rewrites the server's encrypted flight with `change`, for a client of
+/// `pair`.
+fn server_flight_refused(
+    pair: Pair,
+    change: impl FnOnce(&mut Vec<Vec<u8>>),
+) -> (Error, AlertDescription) {
+    client_refuses(pair, |flight, pair| {
+        rewrite_flight(
+            flight,
+            CipherSuite::Aes256GcmSha384,
+            &server_handshake_secret(pair),
+            change,
+        )
+    })
+}
+
+#[test]
+fn a_server_hello_selecting_another_version_or_session_id_is_illegal_parameter() {
+    let version = client_refuses(single_group(NamedGroup::X25519), |flight, _| {
+        rewrite_server_hello(flight, |hello| {
+            let at = find(&hello.extensions, extension::SUPPORTED_VERSIONS);
+            hello.extensions[at].1 = alloc::vec![3, 3];
+        })
+    });
+    assert_eq!(
+        version,
+        (Error::IllegalParameter, AlertDescription::IllegalParameter)
+    );
+    let session_id = client_refuses(single_group(NamedGroup::X25519), |flight, _| {
+        rewrite_server_hello(flight, |hello| hello.session_id[0] ^= 1)
+    });
+    assert_eq!(
+        session_id,
+        (
+            Error::InvalidLegacyField,
+            AlertDescription::IllegalParameter
+        )
+    );
+}
+
+#[test]
+fn encrypted_extensions_with_an_unoffered_protocol_or_a_server_name_are_refused() {
+    let alpn = pair_with(
+        ml_dsa_key(30),
+        |c| c.alpn_protocols(&[b"h2", b"http/1.1"]),
+        |s| s.alpn_protocols(&[b"h2"]),
+    );
+    let refused = server_flight_refused(alpn, |messages| {
+        let mut w = Writer::new();
+        w.vec16(|w| {
+            extension::write(w, extension::ALPN, |w| {
+                extension::write_protocols(w, [&b"spdy/3"[..]]);
+            });
+        });
+        messages[0] = message(kind::ENCRYPTED_EXTENSIONS, &w.finish().expect("encodes"));
+    });
+    assert_eq!(
+        refused,
+        (Error::IllegalParameter, AlertDescription::IllegalParameter)
+    );
+    // The server's server_name, which the client offered, is empty.
+    let named = pair_with(ml_dsa_key(30), |c| c.server_name("example.com"), |s| s);
+    let refused = server_flight_refused(named, |messages| {
+        let mut w = Writer::new();
+        w.vec16(|w| extension::write(w, extension::SERVER_NAME, |w| w.u16(0)));
+        messages[0] = message(kind::ENCRYPTED_EXTENSIONS, &w.finish().expect("encodes"));
+    });
+    assert_eq!(refused, (Error::DecodeError, AlertDescription::DecodeError));
+}
+
+#[test]
+fn a_server_certificate_with_a_context_no_entries_or_unoffered_extensions_is_refused() {
+    let context = server_flight_refused(single_group(NamedGroup::X25519), |messages| {
+        let mut body = alloc::vec![1, 7];
+        body.extend_from_slice(&messages[1][5..]);
+        messages[1] = message(kind::CERTIFICATE, &body);
+    });
+    assert_eq!(
+        context,
+        (Error::IllegalParameter, AlertDescription::IllegalParameter)
+    );
+    let empty = server_flight_refused(single_group(NamedGroup::X25519), |messages| {
+        messages[1] = crate::message::encode_certificate(core::iter::empty()).expect("encodes");
+    });
+    assert_eq!(empty, (Error::DecodeError, AlertDescription::DecodeError));
+    // status_request may sit in a Certificate entry, but the client did not
+    // offer it.
+    let extension = server_flight_refused(single_group(NamedGroup::X25519), |messages| {
+        let certificate =
+            crate::message::CertificateMessage::decode(&messages[1][4..]).expect("decodes");
+        let der = certificate.entries[0].cert_data.to_vec();
+        let mut w = Writer::new();
+        w.vec8(|_| {});
+        w.vec24(|w| {
+            w.vec24(|w| w.bytes(&der));
+            w.vec16(|w| extension::write(w, 5, |_| {}));
+        });
+        messages[1] = message(kind::CERTIFICATE, &w.finish().expect("encodes"));
+    });
+    assert_eq!(
+        extension,
+        (
+            Error::UnsolicitedExtension,
+            AlertDescription::UnsupportedExtension
+        )
+    );
+}
+
+/// A client that has a certificate, against a server that requires one.
+fn client_auth_pair() -> Pair {
+    let (certified, verifier) = identity(ml_dsa_key(33), 2);
+    pair_with(
+        ml_dsa_key(30),
+        |c| {
+            c.groups(&[NamedGroup::X25519])
+                .key_shares(&[NamedGroup::X25519])
+                .client_certificate(certified)
+        },
+        |s| {
+            s.groups(&[NamedGroup::X25519])
+                .client_auth(crate::ClientAuth::Required(verifier))
+        },
+    )
+}
+
+#[test]
+fn a_certificate_request_with_a_context_is_illegal_parameter() {
+    // Outside post-handshake authentication, its context is empty (§4.4.2.1).
+    let refused = server_flight_refused(client_auth_pair(), |messages| {
+        let mut body = alloc::vec![1, 7];
+        body.extend_from_slice(&messages[1][5..]);
+        messages[1] = message(kind::CERTIFICATE_REQUEST, &body);
+    });
+    assert_eq!(
+        refused,
+        (Error::IllegalParameter, AlertDescription::IllegalParameter)
+    );
+}
+
+#[test]
+fn a_client_certificate_with_a_context_is_illegal_parameter() {
+    let (mut client, mut server, pair) = connect(client_auth_pair(), 150);
+    server.receive(&client.take_output(), NOW).expect("flight");
+    client
+        .receive(&server.take_output(), NOW)
+        .expect("second flight");
+    let secret = pair.client_log.secret("CLIENT_HANDSHAKE_TRAFFIC_SECRET");
+    let flight = rewrite_flight(
+        &client.take_output(),
+        CipherSuite::Aes256GcmSha384,
+        &secret,
+        |messages| {
+            let mut body = alloc::vec![1, 7];
+            body.extend_from_slice(&messages[0][5..]);
+            messages[0] = message(kind::CERTIFICATE, &body);
+        },
+    );
+    let error = server.receive(&flight, NOW).expect_err("refused");
+    let secret = pair.server_log.secret("SERVER_TRAFFIC_SECRET_0");
+    assert_eq!(
+        (
+            error,
+            alert(
+                &server.take_output(),
+                Some((CipherSuite::Aes256GcmSha384, &secret))
+            )
+        ),
+        (Error::IllegalParameter, AlertDescription::IllegalParameter)
+    );
+}
+
+#[test]
+fn a_pre_shared_key_before_another_extension_is_illegal_parameter() {
+    // §4.3.11: it comes last.
+    let refused = server_refuses(single_group(NamedGroup::X25519), |extensions| {
+        extensions.push((extension::PSK_KEY_EXCHANGE_MODES, alloc::vec![1, 1]));
+        extensions.insert(0, psk_offer());
+    });
+    assert_eq!(
+        refused,
+        (Error::IllegalParameter, AlertDescription::IllegalParameter)
+    );
 }

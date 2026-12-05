@@ -125,32 +125,72 @@ pub trait CertificateVerifier: Send + Sync {
 /// ([`oxi_ssl_x509::verify`]) up to a trust anchor in a [`TrustStore`], as
 /// OpenSSL does in TLS: the validity dates at the caller's time, the
 /// purpose (`sslserver` for a server's chain, `sslclient` for a client's),
-/// the server name as a DNS or IP reference identity (RFC 9525), and
-/// security level 2 for key sizes and digests, both oracles' default in
-/// TLS.
+/// the name the client connects to as a DNS or IP reference identity
+/// (RFC 9525), and security level 2 for key sizes and digests, both
+/// oracles' default in TLS.
 #[derive(Clone, Debug)]
 pub struct PathVerifier {
     store: TrustStore,
-    purpose: Purpose,
+    peer: Peer,
     security_level: Option<u8>,
+}
+
+/// Whose chain a [`PathVerifier`] checks, which sets the purpose and the
+/// identity the chain must present.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Peer {
+    /// A server's, which must present the name the client connects to.
+    Server,
+    /// A server's, which may present any name.
+    AnyServer,
+    /// A client's: TLS gives a server no name to hold a client to.
+    Client,
+}
+
+impl Peer {
+    fn purpose(self) -> Purpose {
+        match self {
+            Self::Server | Self::AnyServer => Purpose::SslServer,
+            Self::Client => Purpose::SslClient,
+        }
+    }
 }
 
 impl PathVerifier {
     /// A verifier of servers' chains, for a client: purpose `sslserver`,
-    /// and the client's server name as the identity.
+    /// and the client's server name as the identity the end-entity
+    /// certificate must present.
+    ///
+    /// A client whose configuration names no server
+    /// ([`ClientConfigBuilder::server_name`]) is refused every server, with
+    /// `bad_certificate`: without a name there is no identity to check.
     pub fn for_servers(store: TrustStore) -> Self {
-        Self {
-            store,
-            purpose: Purpose::SslServer,
-            security_level: Some(2),
-        }
+        Self::new(store, Peer::Server)
+    }
+
+    /// A verifier of servers' chains that checks no identity: it passes
+    /// any server whose chain reaches a trust anchor for the purpose
+    /// `sslserver`, whatever names its certificate holds, and whatever
+    /// server name the client set.
+    ///
+    /// This gives up server authentication by name: anyone who holds a
+    /// certificate for any name from an authority in `store` can stand in
+    /// for the server. Use it only when `store` itself ties the connection
+    /// to one server, such as a private authority that issues to that
+    /// server alone; otherwise use [`PathVerifier::for_servers`].
+    pub fn for_servers_without_identity_check(store: TrustStore) -> Self {
+        Self::new(store, Peer::AnyServer)
     }
 
     /// A verifier of clients' chains, for a server: purpose `sslclient`.
     pub fn for_clients(store: TrustStore) -> Self {
+        Self::new(store, Peer::Client)
+    }
+
+    fn new(store: TrustStore, peer: Peer) -> Self {
         Self {
             store,
-            purpose: Purpose::SslClient,
+            peer,
             security_level: Some(2),
         }
     }
@@ -174,9 +214,10 @@ impl CertificateVerifier for PathVerifier {
         let seconds = i64::try_from(now.0).map_err(|_| Error::CertificateExpired)?;
         let time = date_time_from_unix(seconds).map_err(|_| Error::CertificateExpired)?;
         let mut options = VerifyOptions::new(time);
-        options.purpose = Some(self.purpose);
+        options.purpose = Some(self.peer.purpose());
         options.security_level = self.security_level;
-        if let Some(name) = server_name {
+        if self.peer == Peer::Server {
+            let name = server_name.ok_or(Error::BadCertificate)?;
             let identity = ReferenceIdentity::ip(name)
                 .or_else(|_| ReferenceIdentity::dns(name))
                 .map_err(|_| Error::BadCertificate)?;
@@ -463,7 +504,10 @@ impl ClientConfigBuilder {
         self
     }
 
-    /// The host name to send in `server_name` and to give the verifier.
+    /// The host name to send in `server_name` and to give the verifier,
+    /// which checks the server's certificate against it.
+    /// [`PathVerifier::for_servers`] refuses every server when no name is
+    /// set.
     pub fn server_name(mut self, name: &str) -> Self {
         self.config.server_name = Some(String::from(name));
         self

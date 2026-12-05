@@ -13,9 +13,11 @@
 //!
 //! Each state takes only its own message: any other is
 //! `unexpected_message`. The server negotiates only certificate-based
-//! (EC)DHE and KEM handshakes: it ignores `pre_shared_key`, sends no
+//! (EC)DHE and KEM handshakes: it passes over `pre_shared_key`, sends no
 //! NewSessionTicket, and answers a ClientHello that offers early data with
-//! a HelloRetryRequest, after which it drops the 0-RTT records (§4.3.10).
+//! a pre-shared key with a HelloRetryRequest, after which it drops the
+//! 0-RTT records (§4.3.10). Early data offered without a pre-shared key
+//! is passed over, since the client has no key for it.
 
 use alloc::boxed::Box;
 use alloc::string::String;
@@ -25,19 +27,19 @@ use alloc::vec::Vec;
 use oxi_ssl_pkcs::PublicKey;
 use oxi_ssl_x509::Certificate;
 
+use crate::codec::CodeSet;
 use crate::config::{CertifiedKey, ClientAuth};
 use crate::connection::{Context, Phase, Traffic};
 use crate::extension::{
     self, ALPN, COOKIE, EARLY_DATA, Extensions, KEY_SHARE, KeyShareEntry, PRE_SHARED_KEY,
-    SERVER_NAME, SIGNATURE_ALGORITHMS, SUPPORTED_GROUPS, SUPPORTED_VERSIONS, TLS13, offers_tls13,
-    read_client_shares, read_cookie, read_group_list, read_protocols, read_scheme_list,
-    read_server_name, write_protocols, write_u16_list,
+    PSK_KEY_EXCHANGE_MODES, SERVER_NAME, SIGNATURE_ALGORITHMS, SUPPORTED_GROUPS,
+    SUPPORTED_VERSIONS, TLS13, offers_tls13, read_client_shares, read_cookie, read_group_list,
+    read_protocols, read_scheme_list, read_server_name, write_protocols, write_u16_list,
 };
 use crate::group;
 use crate::message::{
-    CertificateMessage, CertificateVerify, ClientHello, HELLO_RETRY_RANDOM, LEGACY_HELLO_VERSION,
-    encode, encode_certificate, encode_certificate_verify, encode_finished, encode_server_hello,
-    kind,
+    CertificateMessage, CertificateVerify, ClientHello, HELLO_RETRY_RANDOM, encode,
+    encode_certificate, encode_certificate_verify, encode_finished, encode_server_hello, kind,
 };
 use crate::signature::{Signer, certificate_verify_content};
 use crate::{
@@ -111,6 +113,9 @@ struct Choice<'h> {
     scheme: SignatureScheme,
     alpn: Option<&'h [u8]>,
     server_name: Option<String>,
+    /// Whether the client may send 0-RTT records: it offers early data with
+    /// a pre-shared key (§4.3.10). Without a PSK it has no key for them,
+    /// and the offer is passed over, as both oracles do.
     early_data: bool,
 }
 
@@ -126,14 +131,23 @@ impl WaitClientHello {
         let versions = extensions
             .get(SUPPORTED_VERSIONS)
             .ok_or(Error::NoCommonVersion)?;
-        if !offers_tls13(versions)? || hello.legacy_version != LEGACY_HELLO_VERSION {
+        // With supported_versions present, legacy_version plays no part in
+        // choosing the version (§4.3.1).
+        if !offers_tls13(versions)? {
             return Err(Error::NoCommonVersion);
         }
         if hello.compression_methods != [0] {
             return Err(Error::InvalidLegacyField);
         }
-        if extensions.contains(PRE_SHARED_KEY) && extensions.last() != Some(PRE_SHARED_KEY) {
-            return Err(Error::IllegalParameter);
+        if extensions.contains(PRE_SHARED_KEY) {
+            // The offer comes last (§4.3.11) and names its modes (§4.3.9),
+            // though this server then passes over it.
+            if extensions.last() != Some(PRE_SHARED_KEY) {
+                return Err(Error::IllegalParameter);
+            }
+            if !extensions.contains(PSK_KEY_EXCHANGE_MODES) {
+                return Err(Error::MissingExtension);
+            }
         }
         let choice = choose(&self.config, &hello, extensions, self.retry.as_ref())?;
         match &self.retry {
@@ -146,7 +160,7 @@ impl WaitClientHello {
                     || (shares.len() == 1 && shares[0].group == retry.group.code());
                 if !same_hello
                     || cookie != retry.cookie.as_deref()
-                    || choice.early_data
+                    || extensions.contains(EARLY_DATA)
                     || !share_ok
                 {
                     return Err(Error::IllegalParameter);
@@ -361,28 +375,33 @@ fn choose<'h>(
     extensions: &Extensions<'h>,
     retry: Option<&Retry>,
 ) -> Result<Choice<'h>, Error> {
+    let suites: CodeSet = hello.cipher_suites.iter().collect();
     let suite = match retry {
-        Some(retry) if hello.cipher_suites.contains(retry.suite.code()) => retry.suite,
+        Some(retry) if suites.contains(retry.suite.code()) => retry.suite,
         Some(_) => return Err(Error::IllegalParameter),
         None => config
             .cipher_suites()
             .iter()
             .copied()
-            .find(|suite| hello.cipher_suites.contains(suite.code()))
+            .find(|suite| suites.contains(suite.code()))
             .ok_or(Error::NoCommonCipherSuite)?,
     };
-    let schemes = read_scheme_list(
+    let schemes: CodeSet = read_scheme_list(
         extensions
             .get(SIGNATURE_ALGORITHMS)
             .ok_or(Error::MissingExtension)?,
-    )?;
-    let groups = read_group_list(
+    )?
+    .iter()
+    .collect();
+    let groups: CodeSet = read_group_list(
         extensions
             .get(SUPPORTED_GROUPS)
             .ok_or(Error::MissingExtension)?,
-    )?;
+    )?
+    .iter()
+    .collect();
     let shares = read_client_shares(extensions.get(KEY_SHARE).ok_or(Error::MissingExtension)?)?;
-    check_shares(&shares, |code| groups.contains(code))?;
+    check_shares(&shares, &groups)?;
     let share_for = |group: NamedGroup| {
         shares
             .iter()
@@ -451,21 +470,19 @@ fn choose<'h>(
         scheme,
         alpn,
         server_name,
-        early_data: extensions.contains(EARLY_DATA),
+        early_data: extensions.contains(EARLY_DATA) && extensions.contains(PRE_SHARED_KEY),
     })
 }
 
-/// Checks a ClientHello's shares (§4.3.8): each for a group the client
-/// offers, and no group twice.
-fn check_shares(shares: &[KeyShareEntry<'_>], offered: impl Fn(u16) -> bool) -> Result<(), Error> {
-    for (index, share) in shares.iter().enumerate() {
-        if !offered(share.group) {
+/// Checks a ClientHello's shares (§4.3.8): each for one of the client's
+/// `groups`, and no group twice.
+fn check_shares(shares: &[KeyShareEntry<'_>], groups: &CodeSet) -> Result<(), Error> {
+    let mut seen = CodeSet::new();
+    for share in shares {
+        if !groups.contains(share.group) {
             return Err(Error::UnofferedGroup);
         }
-        if shares[..index]
-            .iter()
-            .any(|earlier| earlier.group == share.group)
-        {
+        if !seen.insert(share.group) {
             return Err(Error::DuplicateKeyShare);
         }
     }
@@ -496,7 +513,13 @@ impl WaitClientCertificate {
         if !message.context.is_empty() {
             return Err(Error::IllegalParameter);
         }
-        if message.entries.is_empty() {
+        let mut chain = Vec::with_capacity(message.entries.len());
+        for entry in &message.entries {
+            entry.extensions.check_offered(&[], &[])?;
+            chain.push(Certificate::from_der(entry.cert_data).map_err(|_| Error::BadCertificate)?);
+        }
+        let Some((end_entity, intermediates)) = chain.split_first() else {
+            // A client with no certificate to send (§4.4.2).
             if self.required {
                 return Err(Error::CertificateRequired);
             }
@@ -504,16 +527,12 @@ impl WaitClientCertificate {
             return Ok(server_phase(WaitClientFinished {
                 finish: self.finish,
             }));
-        }
-        let mut chain = Vec::with_capacity(message.entries.len());
-        for entry in &message.entries {
-            entry.extensions.check_offered(&[], &[])?;
-            chain.push(Certificate::from_der(entry.cert_data).map_err(|_| Error::BadCertificate)?);
-        }
-        let key = chain[0]
+        };
+        let key = end_entity
             .public_key()
             .map_err(|_| Error::UnsupportedCertificate)?;
-        self.verifier.verify(&chain[0], &chain[1..], None, cx.now)?;
+        self.verifier
+            .verify(end_entity, intermediates, None, cx.now)?;
         self.finish.transcript.add(encoded);
         Ok(server_phase(WaitClientCertificateVerify {
             finish: self.finish,

@@ -59,6 +59,10 @@ pub(crate) struct Session {
     pub(crate) hello_retried: bool,
 }
 
+/// The record version of a client's first ClientHello (§5.1). Every other
+/// record carries [`LEGACY_VERSION`].
+const FIRST_CLIENT_HELLO_VERSION: u16 = 0x0301;
+
 /// The write side of the record layer: handshake messages wait in
 /// `pending` until the key they go under changes or the flight ends, then
 /// are sealed into records of at most 2^14 bytes.
@@ -68,22 +72,22 @@ pub(crate) struct RecordWriter {
     pending: Vec<u8>,
     out: Vec<u8>,
     change_cipher_spec_sent: bool,
-    /// Whether a ClientHello has been written: the first one goes out with
-    /// record version 0x0301 (§5.1).
-    hello_written: bool,
 }
 
 impl RecordWriter {
-    /// Writes a handshake message in the clear: a ClientHello, ServerHello,
-    /// or HelloRetryRequest.
+    /// Writes a client's first ClientHello in the clear.
+    pub(crate) fn first_client_hello(&mut self, message: &[u8]) -> Result<(), Error> {
+        self.plaintext(FIRST_CLIENT_HELLO_VERSION, message)
+    }
+
+    /// Writes any other handshake message that goes in the clear: a
+    /// second ClientHello, a ServerHello, or a HelloRetryRequest.
     pub(crate) fn plaintext_handshake(&mut self, message: &[u8]) -> Result<(), Error> {
+        self.plaintext(LEGACY_VERSION, message)
+    }
+
+    fn plaintext(&mut self, version: u16, message: &[u8]) -> Result<(), Error> {
         self.flush()?;
-        let version = if self.hello_written {
-            LEGACY_VERSION
-        } else {
-            0x0301
-        };
-        self.hello_written = true;
         for fragment in message.chunks(MAX_PLAINTEXT_LEN) {
             write_plaintext(ContentType::Handshake, version, fragment, &mut self.out)?;
         }
@@ -251,6 +255,13 @@ impl Role {
 /// writes its ClientHello as soon as it is made. After the handshake,
 /// [`send`](Connection::send) seals application data and
 /// [`read`](Connection::read) returns what the peer sent.
+///
+/// The connection holds the application data it received until `read`
+/// takes it, and the bytes for the peer until `take_output` takes them.
+/// Neither buffer has a cap: a caller that keeps handing in bytes without
+/// calling `read` and `take_output` grows them without bound. `Stream`
+/// sends the output after every call, and reads from its transport only
+/// once the data received before is read.
 ///
 /// On any error the connection writes the alert the error names
 /// ([`Error::alert`]) to its output, unless the peer sent one, and every

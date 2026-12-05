@@ -628,11 +628,16 @@ mod tests {
 
     #[test]
     fn content_is_padding_context_zero_and_hash() {
-        let content = certificate_verify_content(Signer::Server, &[7; 32]);
-        assert_eq!(&content[..64], &[0x20; 64]);
-        assert_eq!(&content[64..97], b"TLS 1.3, server CertificateVerify");
-        assert_eq!(content[97], 0);
-        assert_eq!(&content[98..], &[7; 32]);
+        for (signer, context) in [
+            (Signer::Server, b"TLS 1.3, server CertificateVerify"),
+            (Signer::Client, b"TLS 1.3, client CertificateVerify"),
+        ] {
+            let content = certificate_verify_content(signer, &[7; 32]);
+            assert_eq!(&content[..64], &[0x20; 64]);
+            assert_eq!(&content[64..97], context, "{signer:?}");
+            assert_eq!(content[97], 0);
+            assert_eq!(&content[98..], &[7; 32]);
+        }
     }
 
     fn keys() -> Vec<PrivateKey> {

@@ -7,6 +7,7 @@
 //! a vector that outgrows its length field and refuses it at
 //! [`Writer::finish`], so a call site needs no check per field.
 
+use alloc::boxed::Box;
 use alloc::vec::Vec;
 
 use crate::Error;
@@ -124,9 +125,60 @@ impl<'a> U16List<'a> {
             .iter()
             .map(|pair| u16::from_be_bytes(*pair))
     }
+}
+
+/// A set of two-byte values, such as extension types or the code points of
+/// a peer's groups: one bit for each of the 65,536, so adding or finding a
+/// value costs the same however long the list a peer sent.
+pub(crate) struct CodeSet {
+    words: Box<[u64; 1024]>,
+}
+
+impl CodeSet {
+    pub(crate) fn new() -> Self {
+        Self {
+            words: Box::new([0; 1024]),
+        }
+    }
+
+    /// The word and the bit of `value`.
+    fn place(value: u16) -> (usize, u64) {
+        (usize::from(value >> 6), 1 << (value & 63))
+    }
+
+    /// Adds `value`, and returns whether it was new.
+    pub(crate) fn insert(&mut self, value: u16) -> bool {
+        let (word, bit) = Self::place(value);
+        let new = self.words[word] & bit == 0;
+        self.words[word] |= bit;
+        new
+    }
+
+    pub(crate) fn remove(&mut self, value: u16) {
+        let (word, bit) = Self::place(value);
+        self.words[word] &= !bit;
+    }
 
     pub(crate) fn contains(&self, value: u16) -> bool {
-        self.iter().any(|item| item == value)
+        let (word, bit) = Self::place(value);
+        self.words[word] & bit != 0
+    }
+}
+
+impl FromIterator<u16> for CodeSet {
+    fn from_iter<I: IntoIterator<Item = u16>>(values: I) -> Self {
+        let mut set = Self::new();
+        for value in values {
+            set.insert(value);
+        }
+        set
+    }
+}
+
+impl core::fmt::Debug for CodeSet {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        let len: u32 = self.words.iter().map(|word| word.count_ones()).sum();
+        f.debug_struct("CodeSet").field("len", &len).finish()
     }
 }
 
