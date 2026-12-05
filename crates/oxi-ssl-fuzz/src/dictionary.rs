@@ -110,6 +110,38 @@ fn option_names() -> Vec<Vec<u8>> {
     tokens
 }
 
+/// TLS code points: record and handshake headers, the cipher suites, the
+/// versions, and alerts.
+fn tls_tokens() -> Vec<Vec<u8>> {
+    let mut tokens: Vec<Vec<u8>> = [
+        &[0x16, 0x03, 0x03][..],
+        &[0x16, 0x03, 0x01],
+        &[0x17, 0x03, 0x03],
+        &[0x15, 0x03, 0x03, 0x00, 0x02],
+        &[0x14, 0x03, 0x03, 0x00, 0x01, 0x01],
+        &[0x03, 0x04],
+        &[0x01, 0x00],
+        &[0x02, 0x00],
+        &[0x08, 0x00],
+        &[0x0b, 0x00],
+        &[0x0f, 0x00],
+        &[0x14, 0x00, 0x00, 0x20],
+        &[0x18, 0x00, 0x00, 0x01, 0x00],
+        &[0x02, 0x28],
+        &[0x01, 0x00],
+        &[0x40, 0x01],
+    ]
+    .iter()
+    .map(|token| token.to_vec())
+    .collect();
+    tokens.extend(
+        oxi_ssl_tls::CipherSuite::ALL
+            .iter()
+            .map(|suite| suite.code().to_be_bytes().to_vec()),
+    );
+    tokens
+}
+
 /// The dictionary for targets that read `format`.
 pub fn for_format(format: Format) -> Vec<Vec<u8>> {
     match format {
@@ -123,6 +155,7 @@ pub fn for_format(format: Format) -> Vec<Vec<u8>> {
             tokens
         }
         Format::Args => option_names(),
+        Format::Tls => tls_tokens(),
     }
 }
 

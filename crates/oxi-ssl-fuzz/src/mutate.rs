@@ -15,6 +15,8 @@ pub enum Format {
     Pem,
     /// A command line: arguments separated by NUL bytes.
     Args,
+    /// TLS records: a control byte, then records or inner plaintexts.
+    Tls,
 }
 
 /// Values that sit on a boundary of some length or integer field.
@@ -80,6 +82,13 @@ impl Mutator {
                 let mut out = base.to_vec();
                 for _ in 0..structured {
                     self.args(rng, &mut out);
+                }
+                out
+            }
+            Format::Tls => {
+                let mut out = base.to_vec();
+                for _ in 0..structured {
+                    self.tls(rng, &mut out, other);
                 }
                 out
             }
@@ -405,6 +414,44 @@ impl Mutator {
             _ => args.push(b"--".to_vec()),
         }
         *out = args.join(&0u8);
+    }
+}
+
+impl Mutator {
+    /// One mutation of a record stream: a record or handshake length, a
+    /// content type, a code point from the dictionary, or the control
+    /// byte.
+    pub fn tls(&self, rng: &mut Rng, out: &mut Vec<u8>, other: &[u8]) {
+        let len = out.len();
+        match rng.below(5) {
+            0 if len > 0 => out[0] = rng.byte(),
+            1 if len > 2 => {
+                let at = 1 + rng.below(len - 2);
+                let value = match rng.below(4) {
+                    0 => 0,
+                    1 => u16::from(rng.byte()),
+                    2 => (1 << 14) + u16::try_from(rng.below(300)).unwrap_or(0),
+                    _ => u16::from_be_bytes([out[at], out[at + 1]]).wrapping_add(1),
+                };
+                out[at..at + 2].copy_from_slice(&value.to_be_bytes());
+            }
+            2 if len > 1 => {
+                let at = 1 + rng.below(len - 1);
+                out[at] = *rng
+                    .pick(&[20u8, 21, 22, 23, 24, 0, 1, 2, 4, 8, 11, 13, 15, 20])
+                    .unwrap_or(&22);
+            }
+            3 => {
+                let token = self.token(rng).to_vec();
+                let at = rng.below(len + 1);
+                out.splice(at..at, token);
+            }
+            _ if !other.is_empty() => {
+                let start = rng.below(other.len());
+                out.extend_from_slice(&other[start..]);
+            }
+            _ => self.bytes(rng, out, other),
+        }
     }
 }
 

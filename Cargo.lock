@@ -346,6 +346,9 @@ dependencies = [
  "oxi-ssl-pkcs",
  "oxi-ssl-pkey",
  "oxi-ssl-rand",
+ "oxi-ssl-symm",
+ "oxi-ssl-tls",
+ "oxi-ssl-x509",
 ]
 
 [[package]]

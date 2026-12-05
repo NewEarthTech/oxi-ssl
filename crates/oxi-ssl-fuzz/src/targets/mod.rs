@@ -1,0 +1,233 @@
+//! The fuzz targets: one row per parser.
+
+mod cli;
+mod der;
+mod keys;
+mod pem;
+mod selftest;
+mod tls;
+mod x509;
+
+use crate::mutate::Format;
+
+/// What one run of a target made of its input.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Outcome {
+    /// The parser refused the input.
+    Rejected,
+    /// The parser accepted the input, and every check on it held.
+    Accepted,
+    /// The parser accepted the input, but what it wrote back differs from
+    /// what it read.
+    Mismatch(String),
+}
+
+/// What a target checks beyond the absence of a panic.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Invariant {
+    /// Only that the parser returns.
+    NoPanic,
+    /// Also that whatever the parser accepts writes back to the same bytes.
+    RoundTrip,
+}
+
+/// One fuzz target.
+pub struct Target {
+    /// The name `oxi-ssl-fuzz run` takes.
+    pub name: &'static str,
+    /// One line on what the target runs.
+    pub about: &'static str,
+    /// What the input is, which picks the mutators and the dictionary.
+    pub format: Format,
+    /// File patterns, relative to the repository root, whose files seed the
+    /// corpus. A `*` matches within one path component.
+    pub seeds: &'static [&'static str],
+    /// The checks the target makes.
+    pub invariant: Invariant,
+    /// The largest input the mutators make.
+    pub max_len: usize,
+    /// Files the child can open by relative path: pairs of a directory
+    /// under the repository root and a pattern of its files. Children run
+    /// in a read-only directory that holds a copy of each, under the
+    /// directory's last component.
+    pub files: &'static [(&'static str, &'static str)],
+    /// How long one input may run before it counts as a hang, in
+    /// milliseconds of a coverage build, which runs several times slower
+    /// than a release build.
+    pub timeout_ms: u64,
+    /// Runs one input.
+    pub run: fn(&[u8]) -> Outcome,
+}
+
+/// Every target, in the order `list` prints them.
+pub const TARGETS: &[Target] = &[
+    Target {
+        name: "der",
+        about: "the DER Reader walked generically, every primitive type decoded and written back",
+        format: Format::Der,
+        seeds: &[
+            "crates/oxi-ssl-conformance/vectors/oracle-der/*.der",
+            "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/keys/*/*.der",
+            "crates/oxi-ssl-fuzz/corpus/der/*",
+        ],
+        invariant: Invariant::RoundTrip,
+        max_len: 1 << 16,
+        files: &[],
+        timeout_ms: 2_000,
+        run: der::run,
+    },
+    Target {
+        name: "pem",
+        about: "PEM decode and decode_all, every block encoded and decoded again",
+        format: Format::Pem,
+        seeds: &[
+            "crates/oxi-ssl-conformance/vectors/oracle-der/*.pem",
+            "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/errors/*.pem",
+            "crates/oxi-ssl-fuzz/corpus/pem/*",
+        ],
+        invariant: Invariant::RoundTrip,
+        max_len: 1 << 16,
+        files: &[],
+        timeout_ms: 2_000,
+        run: pem::run,
+    },
+    Target {
+        name: "private-key",
+        about: "PrivateKey and PrivateKeyInfo from DER and PEM, written back; no SLH-DSA s-set seeds, whose keys take seconds each to check",
+        format: Format::Der,
+        seeds: &[
+            "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/keys/E*/priv*",
+            "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/keys/ML-*/priv*",
+            "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/keys/P-*/priv*",
+            "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/keys/SLH-DSA-*f/priv*",
+            "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/keys/X*/priv*",
+            "crates/oxi-ssl-conformance/vectors/oracle-der/*.pkcs8.der",
+            "crates/oxi-ssl-fuzz/corpus/private-key/*",
+        ],
+        invariant: Invariant::RoundTrip,
+        max_len: 1 << 16,
+        files: &[],
+        timeout_ms: 30_000,
+        run: keys::private_key,
+    },
+    Target {
+        name: "public-key",
+        about: "PublicKey and SubjectPublicKeyInfo from DER and PEM, written back",
+        format: Format::Der,
+        seeds: &[
+            "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/keys/*/pub.der",
+            "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/keys/*/pub.pem",
+            "crates/oxi-ssl-conformance/vectors/oracle-der/*.spki.der",
+            "crates/oxi-ssl-fuzz/corpus/public-key/*",
+        ],
+        invariant: Invariant::RoundTrip,
+        max_len: 1 << 16,
+        files: &[],
+        timeout_ms: 5_000,
+        run: keys::public_key,
+    },
+    Target {
+        name: "cli-opts",
+        about: "the CLI option parser over NUL-separated argument lists, and help, list, version, dgst, genpkey, pkey, and pkeyutl run on them",
+        format: Format::Args,
+        seeds: &["crates/oxi-ssl-fuzz/corpus/cli-opts/*"],
+        invariant: Invariant::NoPanic,
+        max_len: 4096,
+        files: &[
+            ("rust/app-cases/files/keys", "E*"),
+            ("rust/app-cases/files/keys", "M*"),
+            ("rust/app-cases/files/keys", "P-*"),
+            ("rust/app-cases/files/keys", "X*"),
+            ("rust/app-cases/files/keys", "SLH-DSA-*f.*"),
+            ("rust/app-cases/files/keys", "garbage.pem"),
+            ("rust/app-cases/files/keys", "truncated.pem"),
+        ],
+        timeout_ms: 10_000,
+        run: cli::run,
+    },
+    Target {
+        name: "certificate",
+        about: "Certificate from DER and PEM with every extension view, and Name and SignatureAlgorithm on each element",
+        format: Format::Der,
+        seeds: &[
+            "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/x509/*/*.der",
+            "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/x509/*/*.pem",
+            "crates/oxi-ssl-conformance/vectors/oracle-der/cert.*",
+            "crates/oxi-ssl-fuzz/corpus/certificate/*",
+        ],
+        invariant: Invariant::RoundTrip,
+        max_len: 1 << 17,
+        files: &[],
+        timeout_ms: 10_000,
+        run: x509::run,
+    },
+    Target {
+        name: "tls-records",
+        about: "the TLS 1.3 deframer, record reader with and without record protection, and handshake reassembly",
+        format: Format::Tls,
+        seeds: &["crates/oxi-ssl-fuzz/corpus/tls-records/*"],
+        invariant: Invariant::RoundTrip,
+        max_len: 1 << 16,
+        files: &[],
+        timeout_ms: 2_000,
+        run: tls::run,
+    },
+];
+
+/// A target that fails in every way the engine must catch, on inputs that
+/// start with the failure's name. It is not listed and CI never runs it;
+/// the engine's own tests drive it.
+pub const SELFTEST: Target = Target {
+    name: "selftest",
+    about: "fails on purpose: panic, abort, hang, alloc, stack, mismatch",
+    format: Format::Args,
+    seeds: &[],
+    invariant: Invariant::RoundTrip,
+    max_len: 64,
+    files: &[],
+    timeout_ms: 1_000,
+    run: selftest::run,
+};
+
+/// The target called `name`, the hidden self-test included.
+pub fn find(name: &str) -> Option<&'static Target> {
+    TARGETS
+        .iter()
+        .chain(core::iter::once(&SELFTEST))
+        .find(|target| target.name == name)
+}
+
+/// Compares what a parser read with what it wrote.
+pub(crate) fn round_trip(what: &str, read: &[u8], written: &[u8]) -> Outcome {
+    if read == written {
+        return Outcome::Accepted;
+    }
+    let at = read
+        .iter()
+        .zip(written)
+        .position(|(a, b)| a != b)
+        .unwrap_or(read.len().min(written.len()));
+    Outcome::Mismatch(format!(
+        "{what}: read {} bytes, wrote {}, first difference at offset {at}",
+        read.len(),
+        written.len()
+    ))
+}
+
+/// Combines the outcomes of several checks on one input: the first
+/// mismatch, else whether any accepted.
+pub(crate) fn combine(outcomes: impl IntoIterator<Item = Outcome>) -> Outcome {
+    let mut accepted = false;
+    for outcome in outcomes {
+        match outcome {
+            Outcome::Mismatch(_) => return outcome,
+            Outcome::Accepted => accepted = true,
+            Outcome::Rejected => {}
+        }
+    }
+    if accepted {
+        Outcome::Accepted
+    } else {
+        Outcome::Rejected
+    }
+}

@@ -26,8 +26,9 @@ pub fn minimize(
 ) -> Result<Vec<Vec<u8>>, String> {
     let mut runner = Runner::new(
         exe,
-        target.name,
+        target,
         work,
+        &crate::repository_root(),
         Some(layout),
         Duration::from_millis(target.timeout_ms),
         2048 << 20,

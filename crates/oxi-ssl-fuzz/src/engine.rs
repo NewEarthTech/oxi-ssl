@@ -146,8 +146,12 @@ pub fn run_with(
     let counters = coverage.map_or(0, |layout| usize::try_from(layout.counters).unwrap_or(0));
     let runner = Runner::new(
         exe,
-        target.name,
-        options.out.join("work"),
+        target,
+        options
+            .out
+            .join("work")
+            .join(std::process::id().to_string()),
+        &options.root,
         coverage,
         options.timeout,
         options.memory,

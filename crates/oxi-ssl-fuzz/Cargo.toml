@@ -16,6 +16,9 @@ oxi-ssl-pem = { path = "../oxi-ssl-pem" }
 oxi-ssl-pkcs = { path = "../oxi-ssl-pkcs" }
 oxi-ssl-pkey = { path = "../oxi-ssl-pkey" }
 oxi-ssl-rand = { path = "../oxi-ssl-rand" }
+oxi-ssl-symm = { path = "../oxi-ssl-symm" }
+oxi-ssl-tls = { path = "../oxi-ssl-tls" }
+oxi-ssl-x509 = { path = "../oxi-ssl-x509" }
 
 [lints]
 workspace = true

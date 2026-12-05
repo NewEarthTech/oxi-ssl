@@ -11,6 +11,8 @@ use std::time::{Duration, Instant};
 
 use crate::child::{Failure, Line, frame};
 use crate::profile::{self, Layout};
+use crate::seeds;
+use crate::targets::Target;
 
 /// How often the parent checks a running child's memory.
 const POLL: Duration = Duration::from_millis(20);
@@ -58,6 +60,7 @@ pub struct Runner {
     exe: PathBuf,
     target: String,
     work: PathBuf,
+    sandbox: PathBuf,
     coverage: Option<Layout>,
     timeout: Duration,
     memory: u64,
@@ -74,18 +77,28 @@ impl Runner {
     /// run without reading coverage. Each input gets `timeout` to finish,
     /// and each child `memory` bytes.
     ///
+    /// Children run in `work/sandbox`, a read-only directory that holds
+    /// `files`: pairs of a directory under `root` and a pattern of the
+    /// files in it to copy, which keep their directory's last component.
+    /// A target that opens files by relative path finds only those, and
+    /// can write nothing.
+    ///
     /// # Errors
     ///
-    /// When `work` cannot be created.
+    /// When `work` or the sandbox cannot be made.
     pub fn new(
         exe: PathBuf,
-        target: &str,
+        target: &Target,
         work: PathBuf,
+        root: &Path,
         coverage: Option<Layout>,
         timeout: Duration,
         memory: u64,
     ) -> std::io::Result<Self> {
         std::fs::create_dir_all(&work)?;
+        let work = work.canonicalize()?;
+        let sandbox = work.join("sandbox");
+        make_sandbox(&sandbox, root, target.files)?;
         let prlimit = cfg!(target_os = "linux")
             && Command::new("prlimit")
                 .arg("--version")
@@ -95,8 +108,9 @@ impl Runner {
                 .is_ok_and(|status| status.success());
         Ok(Self {
             exe,
-            target: target.into(),
+            target: target.name.into(),
             work,
+            sandbox,
             coverage,
             timeout,
             memory,
@@ -146,6 +160,7 @@ impl Runner {
             .arg("child")
             .arg(&self.target)
             .env("LLVM_PROFILE_FILE", &profile)
+            .current_dir(&self.sandbox)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::from(stderr));
@@ -301,4 +316,52 @@ fn tail(path: &Path) -> String {
         .filter(|line| !line.trim().is_empty())
         .collect::<Vec<_>>()
         .join(" | ")
+}
+
+/// Builds the read-only directory children run in, from scratch.
+fn make_sandbox(sandbox: &Path, root: &Path, files: &[(&str, &str)]) -> std::io::Result<()> {
+    if sandbox.exists() {
+        set_writable(sandbox)?;
+        std::fs::remove_dir_all(sandbox)?;
+    }
+    std::fs::create_dir_all(sandbox)?;
+    for (dir, pattern) in files {
+        let source = root.join(dir);
+        let name = source.file_name().unwrap_or_default();
+        let into = sandbox.join(name);
+        std::fs::create_dir_all(&into)?;
+        for file in seeds::glob(&source, pattern) {
+            std::fs::copy(&file, into.join(file.file_name().unwrap_or_default()))?;
+        }
+    }
+    set_read_only(sandbox)
+}
+
+fn set_read_only(path: &Path) -> std::io::Result<()> {
+    if path.is_dir() {
+        for entry in std::fs::read_dir(path)? {
+            set_read_only(&entry?.path())?;
+        }
+    }
+    let mut permissions = std::fs::metadata(path)?.permissions();
+    permissions.set_readonly(true);
+    std::fs::set_permissions(path, permissions)
+}
+
+fn set_writable(path: &Path) -> std::io::Result<()> {
+    let mut permissions = std::fs::metadata(path)?.permissions();
+    #[cfg(unix)]
+    std::os::unix::fs::PermissionsExt::set_mode(
+        &mut permissions,
+        if path.is_dir() { 0o755 } else { 0o644 },
+    );
+    #[cfg(not(unix))]
+    permissions.set_readonly(false);
+    std::fs::set_permissions(path, permissions)?;
+    if path.is_dir() {
+        for entry in std::fs::read_dir(path)? {
+            set_writable(&entry?.path())?;
+        }
+    }
+    Ok(())
 }

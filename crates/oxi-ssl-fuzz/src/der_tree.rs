@@ -255,6 +255,23 @@ fn parse_nodes(mut input: &[u8], depth: usize) -> (Vec<Node<'_>>, &[u8]) {
     (nodes, input)
 }
 
+/// The whole encoding of every constructed element in `input`, outermost
+/// first, down to `depth` levels.
+pub fn constructed_elements(input: &[u8], depth: usize) -> Vec<&[u8]> {
+    let mut found = Vec::new();
+    let mut rest = input;
+    while depth > 0
+        && let Some((element, after)) = split(rest)
+    {
+        if element.tag.first().is_some_and(|tag| tag & 0x20 != 0) {
+            found.push(&rest[..rest.len() - after.len()]);
+            found.extend(constructed_elements(element.contents, depth - 1));
+        }
+        rest = after;
+    }
+    found
+}
+
 /// The path of child indices to the element at preorder position `index`.
 fn path_to(nodes: &[Node<'_>], index: &mut usize, path: &mut Vec<usize>) -> bool {
     for (position, node) in nodes.iter().enumerate() {
