@@ -106,19 +106,20 @@ Against the oracle (`s_client_refuses_a_broken_finished_or_certificate_verify`):
 
 ## Timings
 
-`tls13_handshake_speed.rs` in release after the P-256, P-384, and P-521 speed unit merged, pinned with `taskset -c 5`, median of five one-second runs, at a load average of 40 to 41 on 16 threads (other agents' builds), so the ranges are wide (the hybrid handshake ran between 283 and 480 a second). `openssl speed -elapsed -seconds 1` ran on the same core at the same load.
+`tls13_handshake_speed.rs` in release, with path validation and the faster P-curves merged, pinned with `taskset -c 5`, median of five one-second runs, at a load average of 16 to 18 on 16 threads (the path-validation lines come from a second run at 17 to 21). `openssl speed -elapsed -seconds 1` ran on the same core in the same run.
 
 | Operation | oxi-ssl | OpenSSL 4.1.1 |
 |---|---|---|
-| Handshake, X25519MLKEM768, ML-DSA-65 certificate, 11,629 bytes | 3,001 us (333/s) | |
-| Handshake, x25519, ECDSA P-256 certificate, 993 bytes | 1,027 us (974/s) | |
-| ML-KEM-768 keygen, encaps, decaps | 63.7, 38.3, 94.2 us | 71, 72, 98 us |
-| X25519 keygen, agreement | 107, 129 us | 45 us per agreement |
-| ML-DSA-65 sign (hedged), verify | 765, 93 us | 586, 223 us |
-| ECDSA P-256 sign, verify | 89, 269 us | 51, 140 us |
-| ML-DSA-65 certificate read and key decoded | 170 us | |
+| Handshake, X25519MLKEM768, ML-DSA-65 certificate, 11,629 bytes | 1,820 us (549/s) | |
+| Handshake, x25519, ECDSA P-256 certificate, 992 bytes | 692 us (1,445/s) | |
+| ML-KEM-768 keygen, encaps, decaps | 43.2, 26.3, 43.9 us | 50, 36, 56 us |
+| X25519 keygen, agreement | 79.8, 83.7 us | 35.6 us per agreement |
+| ML-DSA-65 sign (hedged), verify | 506, 58 us | 273, 93 us |
+| ECDSA P-256 sign, verify | 57.5, 127 us | 20.6, 69.9 us |
+| ML-DSA-65 certificate read and key decoded, path validation | 114, 153 us | |
+| P-256 certificate read and key decoded, path validation | 3.3, 6.5 us | |
 
-The hybrid handshake runs one ML-KEM-768 keygen, encaps, and decaps (196 us), two X25519 key generations and agreements (473 us), one ML-DSA-65 signature and verification (858 us), and one certificate read (170 us): 1,697 us of the 3,001. The x25519 handshake runs the same X25519 work, one ECDSA signature and verification (358 us), and a certificate read (5 us): 836 of 1,027. The rest is the server's ML-KEM encapsulation-key check, the transcript hashing, the 15 HKDF derivations, record protection of the flights, and allocations; at this load its share of the hybrid handshake moves between runs (970 us in an earlier run at load 37 to 40), so it is a bound, not a measurement. The gaps to OpenSSL sit in the primitives (X25519 and ML-DSA signing above all), not in the handshake around them.
+The hybrid handshake runs one ML-KEM-768 keygen, encaps, and decaps (113 us), two X25519 key generations and agreements (327 us), one ML-DSA-65 signature and verification (564 us), a certificate read (114 us), and path validation (153 us): 1,271 us of the 1,820. The x25519 handshake runs the same X25519 work, one ECDSA signature and verification (185 us), and a certificate read and path validation (10 us): 522 of 692. The rest, about 550 and 170 us, is the server's ML-KEM encapsulation-key check, the transcript hashing, the 15 HKDF derivations, record protection of the flights, and allocations (inferred, not measured one by one). The gaps to OpenSSL sit in the primitives (X25519, ML-DSA signing, and P-256), not in the handshake around them.
 
 Opening a full ChaCha20-Poly1305 record no longer depends on where the padding starts (the record layer review's padding timer, minimum over 60 batches, same load): 150.4, 150.4, and 151.0 us for 16,384 bytes of content, 1 byte and 16,383 of padding, and 8,192 of each, against 71.3, 74.9, and 78.1 us rising with the padding before the fix at a lower load. `scripts/ct-scans/tls-record.scan` scans the content type finder on both targets with no finding, and a version that branches on the byte it reads gets one.
 

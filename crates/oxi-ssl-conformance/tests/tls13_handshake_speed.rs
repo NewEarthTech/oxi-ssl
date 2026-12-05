@@ -134,6 +134,22 @@ fn handshake_speed() {
                 black_box(certificate.public_key().is_ok());
             },
         );
+        let certificate = Certificate::from_der(&der).expect("cert");
+        let mut store = oxi_ssl::x509::TrustStore::new();
+        store.add(certificate.clone());
+        let verifier = PathVerifier::for_servers(store);
+        report(&format!("{scheme} certificate path validation"), || {
+            black_box(
+                oxi_ssl::tls::CertificateVerifier::verify(
+                    &verifier,
+                    black_box(&certificate),
+                    &[],
+                    None,
+                    UnixTime(1_796_400_000),
+                )
+                .is_ok(),
+            );
+        });
     }
 
     let mut rng = SystemRng;
