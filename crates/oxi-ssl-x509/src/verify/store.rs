@@ -2,9 +2,11 @@
 //! revocation checking reads, from a PEM bundle (`-CAfile`), a hashed
 //! directory (`-CApath`) or CRL files (`-CRLfile`).
 
+use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
 
 use oxi_ssl_asn1::{ObjectIdentifier, Reader, Tag};
+use oxi_ssl_hash::{Digest, Sha256};
 
 use crate::Certificate;
 use crate::verify::names::{canonical, subject_hash};
@@ -144,6 +146,17 @@ impl TrustSettings {
 pub struct TrustStore {
     anchors: Vec<Anchor>,
     crls: Vec<StoredCrl>,
+    /// The SHA-256 of each certificate's and each CRL's DER, so a store of
+    /// many finds a repeat in logarithmic time.
+    held: BTreeSet<[u8; 32]>,
+}
+
+/// The digest a store files DER under.
+fn held_digest(der: &[u8]) -> [u8; 32] {
+    let digest = Sha256::digest(der);
+    let mut out = [0u8; 32];
+    out.copy_from_slice(&digest);
+    out
 }
 
 impl TrustStore {
@@ -159,7 +172,7 @@ impl TrustStore {
     }
 
     fn add_trusted(&mut self, certificate: Certificate, trust: Option<TrustSettings>) -> bool {
-        if self.contains(&certificate) {
+        if !self.held.insert(held_digest(certificate.to_der())) {
             return false;
         }
         let subject = canonical(certificate.subject());
@@ -200,11 +213,7 @@ impl TrustStore {
     /// the first added is used, so to rank them as `openssl verify` does,
     /// add the `-CRLfile` CRLs before reading `-CAfile` and `-CApath`.
     pub fn add_crl(&mut self, crl: CertificateRevocationList) -> bool {
-        if self
-            .crls
-            .iter()
-            .any(|stored| stored.crl.to_der() == crl.to_der())
-        {
+        if !self.held.insert(held_digest(crl.to_der())) {
             return false;
         }
         self.crls.push(StoredCrl::new(crl));
@@ -373,9 +382,7 @@ impl TrustStore {
 
     /// Whether the store holds this certificate, byte for byte.
     pub fn contains(&self, certificate: &Certificate) -> bool {
-        self.anchors
-            .iter()
-            .any(|anchor| anchor.certificate.to_der() == certificate.to_der())
+        self.held.contains(&held_digest(certificate.to_der()))
     }
 
     pub(crate) fn anchors(&self) -> &[Anchor] {

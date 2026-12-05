@@ -145,10 +145,11 @@ fn fixture_requests_read_write_back_and_verify() {
         assert_eq!(
             oids,
             [
-                &RequestAttribute::UNSTRUCTURED_NAME,
                 &RequestAttribute::CHALLENGE_PASSWORD,
+                &RequestAttribute::UNSTRUCTURED_NAME,
                 &RequestAttribute::EXTENSION_REQUEST
-            ]
+            ],
+            "DER orders a SET OF by whole encodings: the shorter password sorts first"
         );
         assert_eq!(
             attributes("printable.csr.pem").challenge_password(),
@@ -229,7 +230,7 @@ impl Signer {
     }
 
     fn label(self) -> String {
-        format!("{}{}", self.set, if self.pss { "+PSS" } else { "" })
+        format!("{}{}", self.set, if self.pss { "-signing-PSS" } else { "" })
     }
 
     fn algorithm(self) -> SignatureAlgorithm {
@@ -442,7 +443,8 @@ fn oxi_requests_match_the_oracle() {
                     &dir,
                     &["req", "-in", "ours.pem", "-verify", "-noout"],
                 );
-                let text = String::from_utf8_lossy(&output.stderr);
+                let text = String::from_utf8_lossy(&output.stdout).into_owned()
+                    + &String::from_utf8_lossy(&output.stderr);
                 assert!(
                     output.status.success() && text.contains("verify OK"),
                     "{label}: {text}"
@@ -462,7 +464,8 @@ fn oxi_requests_match_the_oracle() {
                     &dir,
                     &["req", "-in", "changed.pem", "-verify", "-noout"],
                 );
-                let text = String::from_utf8_lossy(&output.stderr);
+                let text = String::from_utf8_lossy(&output.stdout).into_owned()
+                    + &String::from_utf8_lossy(&output.stderr);
                 assert!(
                     !text.contains("verify OK"),
                     "{label}: a changed byte verified: {text}"

@@ -794,20 +794,23 @@ fn truncations_and_changes_never_panic() {
     let files: Vec<_> = fixture_crls("4.1.1")
         .into_iter()
         .filter(|(_, path)| path.extension().is_some_and(|ext| ext == "der"))
-        .filter(|(_, path)| {
-            !path.to_string_lossy().contains("SLH-DSA") || path.to_string_lossy().contains("128f")
-        })
         .collect();
     for (ca, path) in files {
         let ca = Certificate::from_pem(&read(&ca)).expect("CA");
         let der = read(&path);
+        // SLH-DSA signatures take milliseconds each; the slow sets are
+        // read and searched but checked only once.
+        let name = path.to_string_lossy();
+        let slow = name.contains("SLH-DSA") && !name.contains("128f");
         let mut check = |bytes: &[u8]| {
             inputs += 1;
             if let Ok(crl) = CertificateRevocationList::from_der(bytes) {
                 accepted += 1;
                 assert_eq!(crl.to_der(), bytes);
                 assert_eq!(crl.revoked().count(), crl.revoked_count());
-                let _ = crl.verify_issued_by(&ca);
+                if !slow || bytes == der.as_slice() {
+                    let _ = crl.verify_issued_by(&ca);
+                }
                 let _ = (
                     crl.crl_number(),
                     crl.issuing_distribution_point(),
@@ -824,6 +827,7 @@ fn truncations_and_changes_never_panic() {
                 assert_eq!(again, crl);
             }
         };
+        check(&der);
         let step = (der.len() / 600).max(1);
         for length in (0..der.len()).step_by(step) {
             check(&der[..length]);

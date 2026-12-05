@@ -844,7 +844,8 @@ mod tests {
         };
         assert_eq!(
             extensions(CopyExtensions::Copy),
-            [not_ca.clone(), ku.clone()]
+            [ku.clone(), not_ca.clone()],
+            "the request's own first, then the builder's"
         );
         assert_eq!(extensions(CopyExtensions::CopyAll), [bc, ku]);
         let mut der = request.to_der().to_vec();

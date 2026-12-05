@@ -273,12 +273,12 @@ impl CertificateBuilder {
     }
 
     /// Takes the extensions `request` asks for, as `-copy_extensions` does:
-    /// they come first, in the request's order, then the extensions added
-    /// before that the request does not name. Where both name one,
-    /// [`CopyExtensions::Copy`] keeps the one added before, as `openssl
-    /// x509 -req` and `openssl ca` with `copy` do, and
-    /// [`CopyExtensions::CopyAll`] takes the request's, as `openssl ca` with
-    /// `copyall` does.
+    /// the request's come first, in its order, and then the extensions
+    /// added before. Where both name one, [`CopyExtensions::Copy`] keeps
+    /// the one added before, in its place among them, as `openssl x509
+    /// -req -copy_extensions copy` with an `-extfile` section does, and
+    /// [`CopyExtensions::CopyAll`] takes the request's, as `openssl ca`
+    /// with `copyall` does.
     pub fn copy_request_extensions(
         mut self,
         request: &CertificateRequest,
@@ -287,22 +287,21 @@ impl CertificateBuilder {
         let Some(requested) = request.requested_extensions() else {
             return self;
         };
-        let mut configured = core::mem::take(&mut self.extensions);
+        let configured = core::mem::take(&mut self.extensions);
+        let named = |list: &[Extension], extension: &Extension| {
+            list.iter().any(|other| other.oid() == extension.oid())
+        };
         for extension in requested {
-            let chosen = match configured
-                .iter()
-                .position(|own| own.oid() == extension.oid())
-            {
-                Some(at) if mode == CopyExtensions::Copy => configured.remove(at),
-                Some(at) => {
-                    configured.remove(at);
-                    extension.clone()
-                }
-                None => extension.clone(),
-            };
-            self.extensions.push(chosen);
+            if mode == CopyExtensions::CopyAll || !named(&configured, extension) {
+                self.extensions.push(extension.clone());
+            }
         }
-        self.extensions.extend(configured);
+        let taken: Vec<Extension> = self.extensions.clone();
+        self.extensions.extend(
+            configured
+                .into_iter()
+                .filter(|extension| mode == CopyExtensions::Copy || !named(&taken, extension)),
+        );
         self
     }
 

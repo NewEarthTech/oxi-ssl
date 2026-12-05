@@ -19,10 +19,10 @@ use oxi_ssl::pkey::ed25519::SigningKey;
 use oxi_ssl::x509::name::attribute;
 use oxi_ssl::x509::{
     Algorithm, AttributeValue, BasicConstraints, Certificate, CertificateBuilder,
-    CertificateRevocationList, CrlBuilder, CrlCheck, CrlDistributionPoints, CrlNumber,
+    CertificateRevocationList, CrlBuilder, CrlCheck, CrlDistributionPoints, CrlNumber, CrlScope,
     DeltaCrlIndicator, DistributionPoint, DistributionPointName, Extension, FreshestCrl,
-    GeneralName, IssuingDistributionPoint, CrlScope, Name, RevokedCertificate, TrustStore,
-    VerifyErrorKind, VerifyOptions, verify,
+    GeneralName, IssuingDistributionPoint, Name, RevokedCertificate, TrustStore, VerifyErrorKind,
+    VerifyOptions, verify,
 };
 
 /// The most a hostile case may take on a loaded machine; the budget is
@@ -56,21 +56,52 @@ struct Chain {
 fn chain(leaf_extensions: Vec<Extension>) -> Chain {
     let (root_key, int_key, leaf_key) = (key(1), key(2), key(3));
     let validity = oxi_ssl::x509::Validity::new(date(2026, 1, 1), date(2036, 1, 1));
-    let ca = Extension::from_value(true, &BasicConstraints { ca: true, path_len_constraint: None });
-    let root = CertificateBuilder::new(1.into(), name("root"), validity, name("root"), &root_key.public_key())
-        .extension(ca.clone())
-        .sign_deterministic(&root_key, algorithm(&root_key))
-        .expect("root");
-    let int = CertificateBuilder::new(2.into(), name("root"), validity, name("int"), &int_key.public_key())
-        .extension(ca)
-        .sign_deterministic(&root_key, algorithm(&root_key))
-        .expect("int");
-    let mut leaf = CertificateBuilder::new(4.into(), name("int"), validity, name("leaf"), &leaf_key.public_key());
+    let ca = Extension::from_value(
+        true,
+        &BasicConstraints {
+            ca: true,
+            path_len_constraint: None,
+        },
+    );
+    let root = CertificateBuilder::new(
+        1.into(),
+        name("root"),
+        validity,
+        name("root"),
+        &root_key.public_key(),
+    )
+    .extension(ca.clone())
+    .sign_deterministic(&root_key, algorithm(&root_key))
+    .expect("root");
+    let int = CertificateBuilder::new(
+        2.into(),
+        name("root"),
+        validity,
+        name("int"),
+        &int_key.public_key(),
+    )
+    .extension(ca)
+    .sign_deterministic(&root_key, algorithm(&root_key))
+    .expect("int");
+    let mut leaf = CertificateBuilder::new(
+        4.into(),
+        name("int"),
+        validity,
+        name("leaf"),
+        &leaf_key.public_key(),
+    );
     for extension in leaf_extensions {
         leaf = leaf.extension(extension);
     }
-    let leaf = leaf.sign_deterministic(&int_key, algorithm(&int_key)).expect("leaf");
-    Chain { root, int, leaf, int_key }
+    let leaf = leaf
+        .sign_deterministic(&int_key, algorithm(&int_key))
+        .expect("leaf");
+    Chain {
+        root,
+        int,
+        leaf,
+        int_key,
+    }
 }
 
 fn options(check: CrlCheck) -> VerifyOptions {
@@ -80,18 +111,34 @@ fn options(check: CrlCheck) -> VerifyOptions {
 }
 
 /// Runs `verify` and prints the time and the verdict.
-fn timed(label: &str, chain: &Chain, store: &TrustStore, options: &VerifyOptions) -> Result<(), VerifyErrorKind> {
+fn timed(
+    label: &str,
+    chain: &Chain,
+    store: &TrustStore,
+    options: &VerifyOptions,
+) -> Result<(), VerifyErrorKind> {
     let start = Instant::now();
-    let result = verify(&chain.leaf, std::slice::from_ref(&chain.int), store, options)
-        .map(|_| ())
-        .map_err(|err| err.kind());
+    let result = verify(
+        &chain.leaf,
+        std::slice::from_ref(&chain.int),
+        store,
+        options,
+    )
+    .map(|_| ())
+    .map_err(|err| err.kind());
     let took = start.elapsed();
-    eprintln!("{label}: {result:?} in {:.1} ms", took.as_secs_f64() * 1000.0);
+    eprintln!(
+        "{label}: {result:?} in {:.1} ms",
+        took.as_secs_f64() * 1000.0
+    );
     assert!(took < BOUND, "{label}: {took:?}");
     result
 }
 
-fn store_with(chain: &Chain, crls: impl IntoIterator<Item = CertificateRevocationList>) -> TrustStore {
+fn store_with(
+    chain: &Chain,
+    crls: impl IntoIterator<Item = CertificateRevocationList>,
+) -> TrustStore {
     let mut store = TrustStore::new();
     for crl in crls {
         store.add_crl(crl);
@@ -109,7 +156,10 @@ fn many_lists_for_one_issuer() {
             let day = u8::try_from(n % 28).expect("day") + 1;
             CrlBuilder::new(name("int"), date(2026, 1, day))
                 .next_update(date(2036, 1, 1))
-                .revoke(RevokedCertificate::new(u64::from(n + 100).into(), date(2026, 1, 1)))
+                .revoke(RevokedCertificate::new(
+                    u64::from(n + 100).into(),
+                    date(2026, 1, 1),
+                ))
                 .extension(Extension::from_value(false, &CrlNumber::from(u64::from(n))))
                 .sign_deterministic(&chain.int_key, algorithm(&chain.int_key))
                 .expect("crl")
@@ -118,8 +168,16 @@ fn many_lists_for_one_issuer() {
     eprintln!("built 20000 CRLs in {:.1} s", start.elapsed().as_secs_f64());
     let start = Instant::now();
     let store = store_with(&chain, crls);
-    eprintln!("stored them in {:.1} ms", start.elapsed().as_secs_f64() * 1000.0);
-    let result = timed("20000 lists from the leaf's issuer", &chain, &store, &options(CrlCheck::Target));
+    eprintln!(
+        "stored them in {:.1} ms",
+        start.elapsed().as_secs_f64() * 1000.0
+    );
+    let result = timed(
+        "20000 lists from the leaf's issuer",
+        &chain,
+        &store,
+        &options(CrlCheck::Target),
+    );
     assert_eq!(result, Ok(()));
 }
 
@@ -154,8 +212,14 @@ fn a_long_run_of_delta_crls() {
                 CrlBuilder::new(name("int"), date(2026, 2, 1))
                     .next_update(date(2036, 1, 1))
                     .revoke(RevokedCertificate::new(4.into(), date(2026, 1, 1)))
-                    .extension(Extension::from_value(false, &CrlNumber::from(2_000_000 + n)))
-                    .extension(Extension::from_value(true, &DeltaCrlIndicator(CrlNumber::from(1_500_000 + n)))),
+                    .extension(Extension::from_value(
+                        false,
+                        &CrlNumber::from(2_000_000 + n),
+                    ))
+                    .extension(Extension::from_value(
+                        true,
+                        &DeltaCrlIndicator(CrlNumber::from(1_500_000 + n)),
+                    )),
             )
         })
         .collect();
@@ -195,9 +259,18 @@ fn huge_distribution_points_stay_in_the_budget() {
         ))
         .sign_deterministic(&chain.int_key, algorithm(&chain.int_key))
         .expect("crl");
-    eprintln!("CRL of {} bytes, leaf of {} bytes", crl.to_der().len(), chain.leaf.to_der().len());
+    eprintln!(
+        "CRL of {} bytes, leaf of {} bytes",
+        crl.to_der().len(),
+        chain.leaf.to_der().len()
+    );
     let store = store_with(&chain, [crl]);
-    let result = timed("30000 x 30000 distribution point names", &chain, &store, &options(CrlCheck::Target));
+    let result = timed(
+        "30000 x 30000 distribution point names",
+        &chain,
+        &store,
+        &options(CrlCheck::Target),
+    );
     assert_eq!(result, Err(VerifyErrorKind::WorkLimitExceeded));
 }
 
@@ -217,6 +290,11 @@ fn a_million_entries_for_every_certificate() {
         .sign_deterministic(&root_key, algorithm(&root_key))
         .expect("root crl");
     let store = store_with(&chain, [crl, root_crl]);
-    let result = timed("a million entries, -crl_check_all", &chain, &store, &options(CrlCheck::All));
+    let result = timed(
+        "a million entries, -crl_check_all",
+        &chain,
+        &store,
+        &options(CrlCheck::All),
+    );
     assert_eq!(result, Ok(()));
 }
