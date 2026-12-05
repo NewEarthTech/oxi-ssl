@@ -3149,6 +3149,14 @@
       "digest": "4dc33fd97d4fb0d5754e5d4399211c77591ed88838fbb217e51e0497aa0c9f3f",
       "wild": []
     },
+    "pkey-passin-iterations-600k": {
+      "digest": "930d5c7bdea46be2835241a8de837dbc5427293d0dc26e85fa3b5802121750f3",
+      "wild": []
+    },
+    "pkey-passin-iterations-over-limit": {
+      "digest": "538f645aa25dca8401cbb7755672612da7cb32600d380ffe75baa443ffa682d1",
+      "wild": []
+    },
     "pkey-passin-long-line": {
       "digest": "cbc522fb213e0e89c78fb1281cfb11546aecb27a9f5f29a7fcdcfe74a9010887",
       "wild": []

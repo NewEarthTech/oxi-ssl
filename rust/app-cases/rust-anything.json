@@ -593,6 +593,9 @@
     "pkey-passin-file-missing": [
       "stderr"
     ],
+    "pkey-passin-iterations-over-limit": [
+      "stderr"
+    ],
     "pkey-passin-long-line": [
       "stderr"
     ],
@@ -2329,6 +2332,8 @@
     "list-public-key-algorithms-rsa-oid",
     "list-public-key-algorithms-rsa-pss",
     "list-signature-algorithms-rsa",
-    "list-signature-algorithms-rsa-pss"
+    "list-signature-algorithms-rsa-pss",
+    "pkey-passin-iterations-600k",
+    "pkey-passin-iterations-over-limit"
   ]
 }

@@ -1288,3 +1288,5 @@
 {"name": "list-public-key-algorithms-rsa-pss", "args": ["list", "-public-key-algorithms", "-select", "rsassaPss"]}
 {"name": "list-signature-algorithms-rsa", "args": ["list", "-signature-algorithms", "-select", "rsaEncryption"]}
 {"name": "list-signature-algorithms-rsa-pss", "args": ["list", "-signature-algorithms", "-select", "RSA-PSS"]}
+{"name": "pkey-passin-iterations-600k", "args": ["pkey", "-in", "keys/ED25519.iter600k.pem", "-passin", "pass:secret"]}
+{"name": "pkey-passin-iterations-over-limit", "args": ["pkey", "-in", "keys/ED25519.iter-over.pem", "-passin", "pass:secret"]}

@@ -94,8 +94,9 @@ unhex() {
 #   RSA.pss-max-sha1.sig, RSA-PSS.sig, RSA-PSS-SHA256.sig: PSS signatures of
 #   the digest, kept as made once.
 # - ED25519.enc.pem, RSA.enc.pem, P-256.enc.der: those keys encrypted under
-#   the passphrase `secret`, kept as made once; pass.txt: `secret`, then
-#   `next`.
+#   the passphrase `secret`, kept as made once; ED25519.iter600k.pem and
+#   ED25519.iter-over.pem: ED25519 encrypted with 600,000 and 2^31 PBKDF2
+#   iterations; pass.txt: `secret`, then `next`.
 # - mu.bin: a 64-byte mu; truncated.pem and garbage.pem: files that hold no
 #   key.
 key_fixtures() {
@@ -308,6 +309,25 @@ i7HlHYJahc/cd1yCuy2xpakGka7cXrX4Lx1S+tfojbg27CovONNM38c=
 -----END ENCRYPTED PRIVATE KEY-----
 PEM
   unhex 3081f4305f06092a864886f70d01050d3052303106092a864886f70d01050c302404103eb9303f97a9033613dbb929d8ce271102020800300c06082a864886f70d02090500301d06096086480165030401160410fdf35cb94f33cf3a2a7866802d2494b00481906f0a1f7f2c9432c46cb7c251a97fbce10cbb218e7392b72c2d49179e92256cdd243797aba734fae409ae284883276b81b5a28486e9ea770fdfd4177e9607cd408309e4cb8a6fb8c028f47c62068aab5073f337b745bf33cc43c1828df97e98dec984e49f50128042f69bfaf8732ca271665ee239ad8e056d2bcae127f17e2c0364f279d3157f163d99a68109dad0e991 P-256.enc.der
+  # ED25519 encrypted with 600,000 PBKDF2 iterations, above oxi-ssl-pkcs's
+  # default limit and within OpenSSL's, made once by the oracle's pkcs8; and
+  # with 2^31 iterations, one more than OpenSSL reads, edited by hand.
+  cat >ED25519.iter600k.pem <<'PEM'
+-----BEGIN ENCRYPTED PRIVATE KEY-----
+MIGkMGAGCSqGSIb3DQEFDTBTMDIGCSqGSIb3DQEFDDAlBBCcF3jcCGiGGNhQKZyT
+DOIpAgMJJ8AwDAYIKoZIhvcNAgkFADAdBglghkgBZQMEASoEELVSniiyqwG2Dtux
++cbgYmIEQNRw9Lh4tC6qe46TYd3p//UeySW1RS7HEjxARKc2bVRYxAmw5QzoBlHX
+FZjV6lY21alzqzrgfkHK1xlgWS/LJR4=
+-----END ENCRYPTED PRIVATE KEY-----
+PEM
+  cat >ED25519.iter-over.pem <<'PEM'
+-----BEGIN ENCRYPTED PRIVATE KEY-----
+MIGmMGIGCSqGSIb3DQEFDTBVMDQGCSqGSIb3DQEFDDAnBBDjdL8DWAwm/FtakjmG
+LIXMAgUAgAAAADAMBggqhkiG9w0CCQUAMB0GCWCGSAFlAwQBKgQQIiDs3yFJNLOz
+axVaEer11wRAW/UGXinPEuTXCumF8ncTkATiGRLLef2IIDT1luSIECPI3SrrFGUM
+FTFlaBNXX3HAZKMASq/i3YdUXEa2PsAz+w==
+-----END ENCRYPTED PRIVATE KEY-----
+PEM
   # PSS signatures of the SHA-256 digest of msg.txt, made once: RSA with
   # a 32-byte salt, and with the longest salt and MGF1 over SHA-1; RSA-PSS
   # with its defaults; the restricted key with its own.
