@@ -142,6 +142,9 @@ pub struct RecordReader {
     deframer: Deframer,
     opener: Option<Opener>,
     change_cipher_spec: bool,
+    /// How many bytes of protected records may still be dropped unread
+    /// before record protection starts.
+    early_data_skip: usize,
 }
 
 impl RecordReader {
@@ -179,6 +182,14 @@ impl RecordReader {
         self.change_cipher_spec = allowed;
     }
 
+    /// Drops protected records that arrive before record protection
+    /// starts, up to `budget` bytes of them in all: the 0-RTT data a server
+    /// skips after it answers a ClientHello offering early data with a
+    /// HelloRetryRequest (§4.3.10). A budget of 0 ends the skipping.
+    pub fn skip_early_data(&mut self, budget: usize) {
+        self.early_data_skip = budget;
+    }
+
     /// The next record's content, opened if it is protected, or `None`
     /// until more bytes arrive.
     ///
@@ -206,6 +217,11 @@ impl RecordReader {
                 }
                 ContentType::ApplicationData => {
                     let Some(opener) = &mut self.opener else {
+                        let len = framed.fragment.len();
+                        if len <= self.early_data_skip {
+                            self.early_data_skip -= len;
+                            continue;
+                        }
                         return Err(Error::UnexpectedRecord);
                     };
                     let record = Record {

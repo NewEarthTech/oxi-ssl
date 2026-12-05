@@ -58,17 +58,36 @@
 extern crate alloc;
 
 mod alert;
+mod client;
+mod codec;
+mod config;
+mod connection;
 mod deframer;
 mod error;
+mod extension;
+mod group;
 mod handshake;
 mod key_schedule;
+mod message;
 mod record;
+mod server;
+mod signature;
+#[cfg(feature = "std")]
+mod stream;
 mod suite;
+#[cfg(test)]
+mod tests;
 mod transcript;
 
 pub use alert::{Alert, AlertDescription, AlertLevel};
+pub use config::{
+    CertificateVerifier, CertifiedKey, ClientAuth, ClientConfig, ClientConfigBuilder, KeyLog,
+    ServerConfig, ServerConfigBuilder, SignatureChainVerifier, UnixTime,
+};
+pub use connection::Connection;
 pub use deframer::{Deframer, RecordReader};
 pub use error::Error;
+pub use group::{Ecdhe, GroupKind, NamedGroup};
 pub use handshake::{HandshakeMessage, HandshakeReassembler};
 pub use key_schedule::{
     BinderKey, EarlySecret, ExporterSecret, FinishedKey, HandshakeSecret, MainSecret, PskKind,
@@ -78,5 +97,35 @@ pub use record::{
     ContentType, HEADER_LEN, LEGACY_VERSION, MAX_CIPHERTEXT_LEN, MAX_INNER_PLAINTEXT_LEN,
     MAX_PLAINTEXT_LEN, Opener, Plaintext, Record, SealStatus, Sealer, write_plaintext,
 };
+pub use signature::{SchemeKey, SchemeUse, SignatureScheme};
+#[cfg(feature = "std")]
+pub use stream::Stream;
 pub use suite::{AeadAlgorithm, CipherSuite};
 pub use transcript::{Transcript, TranscriptHash};
+
+#[cfg(test)]
+pub(crate) mod test_support {
+    /// A deterministic generator for tests: SHA-256 of a counter.
+    pub(crate) struct TestRng(u64);
+
+    impl TestRng {
+        pub(crate) fn new(seed: u64) -> Self {
+            Self(seed << 32)
+        }
+    }
+
+    impl oxi_ssl_rand::Rng for TestRng {
+        fn fill_bytes(&mut self, dest: &mut [u8]) -> Result<(), oxi_ssl_rand::Error> {
+            use oxi_ssl_hash::{Digest, Sha256};
+            for chunk in dest.chunks_mut(32) {
+                self.0 += 1;
+                let mut state = Sha256::default();
+                state.update(&self.0.to_be_bytes());
+                let mut out = [0u8; 32];
+                state.finalize_into(&mut out);
+                chunk.copy_from_slice(&out[..chunk.len()]);
+            }
+            Ok(())
+        }
+    }
+}

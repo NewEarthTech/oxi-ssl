@@ -9,13 +9,27 @@ repository.workspace = true
 
 [features]
 default = ["std"]
-std = ["oxi-ssl-hash/std", "oxi-ssl-symm/std"]
+std = [
+    "oxi-ssl-hash/std",
+    "oxi-ssl-pkcs/std",
+    "oxi-ssl-pkey/std",
+    "oxi-ssl-rand/std",
+    "oxi-ssl-symm/std",
+    "oxi-ssl-x509/std",
+]
 
 [dependencies]
 oxi-ssl-hash = { path = "../oxi-ssl-hash", default-features = false }
+oxi-ssl-pkcs = { path = "../oxi-ssl-pkcs", default-features = false }
+oxi-ssl-pkey = { path = "../oxi-ssl-pkey", default-features = false }
+oxi-ssl-rand = { path = "../oxi-ssl-rand", default-features = false }
 oxi-ssl-symm = { path = "../oxi-ssl-symm", default-features = false }
+oxi-ssl-x509 = { path = "../oxi-ssl-x509", default-features = false }
 subtle.workspace = true
 zeroize.workspace = true
+
+[dev-dependencies]
+oxi-ssl-asn1 = { path = "../oxi-ssl-asn1" }
 
 [lints]
 workspace = true

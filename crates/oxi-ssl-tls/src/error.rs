@@ -10,6 +10,98 @@ use crate::AlertDescription;
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
+    /// A handshake message arrived that the state machine does not expect
+    /// next (§4, Appendix A): a message out of order, one skipped, or one
+    /// TLS 1.3 does not send where it arrived, such as a KeyUpdate before
+    /// Finished or a second HelloRetryRequest (§4.2.4).
+    UnexpectedMessage,
+    /// A handshake message does not parse (§3, §4): a length past the end
+    /// of its message, a vector length outside its range, a field with a
+    /// value the syntax does not allow, or bytes after its last field.
+    DecodeError,
+    /// An extension type appears twice in one extension block (§4.3).
+    DuplicateExtension,
+    /// An extension this crate knows appears in a message that may not
+    /// carry it (§4.3).
+    MisplacedExtension,
+    /// The server sent an extension the client did not offer (§4.3).
+    UnsolicitedExtension,
+    /// A message lacks an extension the handshake needs (§9.2), such as a
+    /// ClientHello without `signature_algorithms`.
+    MissingExtension,
+    /// The peer does not offer TLS 1.3, the only version here (§4.3.1).
+    NoCommonVersion,
+    /// A legacy field holds a value TLS 1.3 forbids: `legacy_version`,
+    /// `legacy_compression_methods`, or a `legacy_session_id_echo` that is
+    /// not the client's `legacy_session_id` (§4.2.2, §4.2.3).
+    InvalidLegacyField,
+    /// ServerHello.random ends in a downgrade sentinel (§4.2.3).
+    Downgrade,
+    /// The server chose a cipher suite the client did not offer.
+    UnofferedCipherSuite,
+    /// The peer chose a group the receiver did not offer, or sent a key
+    /// share for a group outside its own `supported_groups` (§4.3.8).
+    UnofferedGroup,
+    /// The peer signed with a signature scheme the receiver did not offer,
+    /// or with one that does not fit its certificate's key (§4.5.2).
+    UnofferedSignatureScheme,
+    /// A ClientHello holds two key shares for one group (§4.3.8).
+    DuplicateKeyShare,
+    /// A key share fails its checks: the wrong length, an elliptic-curve
+    /// point off its curve or not uncompressed, an X25519 or X448 result of
+    /// all zeros (§7.4.2), or an ML-KEM encapsulation key that fails the
+    /// modulus check (FIPS 203 §7.2).
+    InvalidKeyShare,
+    /// A HelloRetryRequest would change nothing in the ClientHello, or
+    /// names a group the client already sent a share for (§4.2.4).
+    HelloRetryUnchanged,
+    /// A field holds a value the receiver must refuse that no other variant
+    /// names, such as an ALPN protocol the client did not offer or a
+    /// KeyUpdate request of 2 (§4.7.3).
+    IllegalParameter,
+    /// The peers share no cipher suite.
+    NoCommonCipherSuite,
+    /// The peers share no group the server can use.
+    NoCommonGroup,
+    /// The peers share no signature scheme a configured certificate can
+    /// sign with.
+    NoCommonSignatureScheme,
+    /// Both peers named ALPN protocols and share none (RFC 7301 §3.2).
+    NoApplicationProtocol,
+    /// A certificate does not parse, or a chain's signatures do not
+    /// verify.
+    BadCertificate,
+    /// A certificate's key is of a kind this crate cannot use yet, such as
+    /// RSA.
+    UnsupportedCertificate,
+    /// No chain from the peer's certificate reaches a trust anchor.
+    UnknownCa,
+    /// The server asked for a client certificate, requires one, and the
+    /// client sent none (§4.5.1).
+    CertificateRequired,
+    /// A CertificateVerify signature does not verify (§4.5.2).
+    BadSignature,
+    /// The peer sent an alert that ends the connection. A `close_notify`
+    /// after the handshake is not an error; see
+    /// [`Connection::peer_closed`](crate::Connection::peer_closed).
+    PeerAlert(AlertDescription),
+    /// A key is of a kind this crate cannot sign or agree keys with yet,
+    /// such as an RSA key.
+    UnsupportedKey,
+    /// A configuration cannot be built: an empty list, a certificate whose
+    /// key is not its private key's, or a group or scheme that is named but
+    /// not supported.
+    InvalidConfig,
+    /// The random generator failed.
+    Random,
+    /// A key exchange failed after its input passed its checks.
+    KeyExchange,
+    /// Application data was asked of or given to a connection that has not
+    /// finished its handshake.
+    HandshakeIncomplete,
+    /// The connection has ended: it was closed or failed, and takes no
+    /// more input or output.
+    ConnectionClosed,
     /// A record arrived that is not allowed where it arrived: an unknown
     /// content type, application data before record protection, a
     /// plaintext handshake or alert record after it, or a protected record
@@ -77,6 +169,38 @@ impl Error {
     /// The alert to end the connection with.
     pub fn alert(self) -> AlertDescription {
         match self {
+            Self::UnexpectedMessage => AlertDescription::UnexpectedMessage,
+            Self::DecodeError => AlertDescription::DecodeError,
+            Self::DuplicateExtension
+            | Self::MisplacedExtension
+            | Self::InvalidLegacyField
+            | Self::Downgrade
+            | Self::UnofferedCipherSuite
+            | Self::UnofferedGroup
+            | Self::UnofferedSignatureScheme
+            | Self::DuplicateKeyShare
+            | Self::InvalidKeyShare
+            | Self::HelloRetryUnchanged
+            | Self::IllegalParameter => AlertDescription::IllegalParameter,
+            Self::UnsolicitedExtension => AlertDescription::UnsupportedExtension,
+            Self::MissingExtension => AlertDescription::MissingExtension,
+            Self::NoCommonVersion => AlertDescription::ProtocolVersion,
+            Self::NoCommonCipherSuite | Self::NoCommonGroup | Self::NoCommonSignatureScheme => {
+                AlertDescription::HandshakeFailure
+            }
+            Self::NoApplicationProtocol => AlertDescription::NoApplicationProtocol,
+            Self::BadCertificate => AlertDescription::BadCertificate,
+            Self::UnsupportedCertificate => AlertDescription::UnsupportedCertificate,
+            Self::UnknownCa => AlertDescription::UnknownCa,
+            Self::CertificateRequired => AlertDescription::CertificateRequired,
+            Self::BadSignature => AlertDescription::DecryptError,
+            Self::PeerAlert(description) => description,
+            Self::UnsupportedKey
+            | Self::InvalidConfig
+            | Self::Random
+            | Self::KeyExchange
+            | Self::HandshakeIncomplete
+            | Self::ConnectionClosed => AlertDescription::InternalError,
             Self::UnexpectedRecord
             | Self::InvalidChangeCipherSpec
             | Self::EmptyRecord
@@ -105,6 +229,38 @@ impl Error {
 impl core::fmt::Display for Error {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.write_str(match self {
+            Self::UnexpectedMessage => "unexpected handshake message",
+            Self::DecodeError => "handshake message does not parse",
+            Self::DuplicateExtension => "extension appears twice",
+            Self::MisplacedExtension => "extension not allowed in this message",
+            Self::UnsolicitedExtension => "server sent an extension the client did not offer",
+            Self::MissingExtension => "required extension missing",
+            Self::NoCommonVersion => "peer does not offer TLS 1.3",
+            Self::InvalidLegacyField => "legacy field holds a value TLS 1.3 forbids",
+            Self::Downgrade => "ServerHello.random carries a downgrade sentinel",
+            Self::UnofferedCipherSuite => "server chose a cipher suite the client did not offer",
+            Self::UnofferedGroup => "group not offered",
+            Self::UnofferedSignatureScheme => "signature scheme not offered or not the key's",
+            Self::DuplicateKeyShare => "two key shares for one group",
+            Self::InvalidKeyShare => "key share fails its checks",
+            Self::HelloRetryUnchanged => "HelloRetryRequest changes nothing",
+            Self::IllegalParameter => "illegal parameter",
+            Self::NoCommonCipherSuite => "no common cipher suite",
+            Self::NoCommonGroup => "no common group",
+            Self::NoCommonSignatureScheme => "no common signature scheme",
+            Self::NoApplicationProtocol => "no common ALPN protocol",
+            Self::BadCertificate => "certificate does not parse or verify",
+            Self::UnsupportedCertificate => "certificate key not supported",
+            Self::UnknownCa => "certificate chain reaches no trust anchor",
+            Self::CertificateRequired => "client certificate required",
+            Self::BadSignature => "CertificateVerify signature does not verify",
+            Self::PeerAlert(_) => "peer sent an alert",
+            Self::UnsupportedKey => "key not supported",
+            Self::InvalidConfig => "invalid configuration",
+            Self::Random => "random generator failed",
+            Self::KeyExchange => "key exchange failed",
+            Self::HandshakeIncomplete => "handshake not complete",
+            Self::ConnectionClosed => "connection closed",
             Self::UnexpectedRecord => "unexpected record type",
             Self::InvalidChangeCipherSpec => "invalid change_cipher_spec record",
             Self::EmptyRecord => "empty handshake or alert record",
