@@ -16,8 +16,9 @@ use crate::{BLOCK_SIZE, BlockCipher, Error};
 const BATCH: usize = 16;
 
 /// The stack a CTS call may use, in 64-bit words: one and a half times the
-/// deepest a release build on x86-64 reaches (see the crate's stack notes).
-const STACK_WORDS: usize = 200;
+/// deepest a release build on x86-64 reaches (960 bytes, to decrypt,
+/// measured with the wipe off).
+const STACK_WORDS: usize = 180;
 
 /// How CBC with ciphertext stealing orders the last two ciphertext blocks,
 /// the `cts_mode` values of EVP_CIPHER-AES(7).

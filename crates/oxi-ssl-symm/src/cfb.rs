@@ -21,8 +21,9 @@ use crate::{BLOCK_SIZE, BlockCipher, Error};
 const BATCH: usize = 16;
 
 /// The stack a CFB call may use, in 64-bit words: one and a half times the
-/// deepest a release build on x86-64 reaches (see the crate's stack notes).
-const STACK_WORDS: usize = 160;
+/// deepest a release build on x86-64 reaches (976 bytes, to decrypt with CFB1,
+/// measured with the wipe off).
+const STACK_WORDS: usize = 183;
 
 /// CFB with 128-bit segments, as `openssl enc -aes-128-cfb` runs it.
 ///

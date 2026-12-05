@@ -9,8 +9,9 @@ use crate::stack::wiping_stack;
 use crate::{BLOCK_SIZE, BlockCipher};
 
 /// The stack a CMAC call may use, in 64-bit words: one and a half times the
-/// deepest a release build on x86-64 reaches (see the crate's stack notes).
-pub(crate) const STACK_WORDS: usize = 160;
+/// deepest a release build on x86-64 reaches (824 bytes, to derive the subkeys,
+/// measured with the wipe off).
+pub(crate) const STACK_WORDS: usize = 155;
 
 /// The subkeys K1 and K2 of a CMAC key (SP 800-38B §6.1). Zeroized on drop.
 pub(crate) struct Subkeys {

@@ -16,8 +16,9 @@ pub const XTS_MAX_DATA_UNIT: usize = BLOCK_SIZE << 20;
 const BATCH: usize = 16;
 
 /// The stack an XTS call may use, in 64-bit words: one and a half times the
-/// deepest a release build on x86-64 reaches (see the crate's stack notes).
-const STACK_WORDS: usize = 240;
+/// deepest a release build on x86-64 reaches (1200 bytes, to decrypt,
+/// measured with the wipe off).
+const STACK_WORDS: usize = 225;
 
 /// XTS-AES over a block cipher `C`: one key for the data, one for the
 /// tweak, the two halves of the XTS key.

@@ -19,8 +19,9 @@ use crate::{Aes128, Aes192, Aes256, BLOCK_SIZE, BlockCipher, Error};
 pub const SIV_MAX_ASSOCIATED_DATA: usize = 126;
 
 /// The stack an SIV call may use, in 64-bit words: one and a half times the
-/// deepest a release build on x86-64 reaches (see the crate's stack notes).
-const STACK_WORDS: usize = 240;
+/// deepest a release build on x86-64 reaches (1120 bytes, to decrypt,
+/// measured with the wipe off).
+const STACK_WORDS: usize = 210;
 
 /// AES-SIV over a block cipher `C` (RFC 5297): one key for S2V's CMAC and
 /// one for CTR, the two halves of the SIV key.

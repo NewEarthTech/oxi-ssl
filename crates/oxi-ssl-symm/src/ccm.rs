@@ -19,8 +19,9 @@ const NONCE_LENS: core::ops::RangeInclusive<usize> = 7..=13;
 const AEAD_NONCE_LEN: usize = 12;
 
 /// The stack a CCM call may use, in 64-bit words: one and a half times the
-/// deepest a release build on x86-64 reaches (see the crate's stack notes).
-const STACK_WORDS: usize = 240;
+/// deepest a release build on x86-64 reaches (1232 bytes, to decrypt,
+/// measured with the wipe off).
+const STACK_WORDS: usize = 231;
 
 /// CCM over a block cipher `C` (NIST SP 800-38C).
 ///

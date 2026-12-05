@@ -37,10 +37,10 @@ const KW_MAX_SEMIBLOCKS: u64 = (1 << 54) - 1;
 /// KWP takes fewer than 2^32 bytes of plaintext.
 const KWP_MAX_LEN: u64 = (1 << 32) - 1;
 
-/// The stack a wrap or unwrap may use, in 64-bit words: one and a half times
-/// the deepest a release build on x86-64 reaches (see the crate's stack
-/// notes).
-const STACK_WORDS: usize = 160;
+/// The stack a wrap or unwrap may use, in 64-bit words: one and a half times the
+/// deepest a release build on x86-64 reaches (864 bytes, to unwrap with KWP,
+/// measured with the wipe off).
+const STACK_WORDS: usize = 162;
 
 /// The block cipher and the direction KW and KWP run it in.
 struct Forward<C> {

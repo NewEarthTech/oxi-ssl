@@ -27,8 +27,9 @@ const L_COUNT: usize = 64;
 const BATCH: usize = 16;
 
 /// The stack an OCB call may use, in 64-bit words: one and a half times the
-/// deepest a release build on x86-64 reaches (see the crate's stack notes).
-const STACK_WORDS: usize = 400;
+/// deepest a release build on x86-64 reaches (1928 bytes, to build the L table,
+/// measured with the wipe off).
+const STACK_WORDS: usize = 362;
 
 /// The key-dependent values of OCB (RFC 7253 §4.1): L_*, L_$, and the L_i.
 /// Built in place in one zeroed heap allocation, zeroized on drop.

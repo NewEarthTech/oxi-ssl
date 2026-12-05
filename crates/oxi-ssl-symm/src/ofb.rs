@@ -8,8 +8,9 @@ use crate::stack::wiping_stack;
 use crate::{BLOCK_SIZE, BlockCipher};
 
 /// The stack an OFB call may use, in 64-bit words: one and a half times the
-/// deepest a release build on x86-64 reaches (see the crate's stack notes).
-const STACK_WORDS: usize = 160;
+/// deepest a release build on x86-64 reaches (608 bytes,
+/// measured with the wipe off).
+const STACK_WORDS: usize = 114;
 
 /// OFB mode as `openssl enc -aes-128-ofb` runs it: the keystream is
 /// E_K(IV), E_K(E_K(IV)), and so on, and encryption and decryption both XOR
