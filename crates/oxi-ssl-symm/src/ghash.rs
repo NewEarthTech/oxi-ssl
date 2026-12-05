@@ -35,9 +35,17 @@
 //! coefficient of x^i at bit i, so carry-less multiplication and reduction
 //! modulo x^128 + x^7 + x^2 + x + 1 work on ordinary integers.
 
+use alloc::boxed::Box;
+
 use zeroize::Zeroize;
 
+use crate::stack::wiping_stack;
+
 const BLOCK_LEN: usize = 16;
+
+/// The stack a GHASH operation may use, in 64-bit words: one and a half
+/// times the deepest a release build on x86-64 reaches (424 bytes).
+const STACK_WORDS: usize = 80;
 
 /// The bits of a `u64` at positions congruent to `class` mod 5.
 const fn spaced_u64(class: u32) -> u64 {
@@ -114,11 +122,55 @@ fn to_poly(block: &[u8; BLOCK_LEN]) -> u128 {
     u128::from_be_bytes(*block).reverse_bits()
 }
 
+/// H in the form [`mul_h`] multiplies by: the splits of its low half, its
+/// high half, and their XOR.
+type HashKey = [[u64; 5]; 3];
+
+/// x·H in GF(2^128), by Karatsuba over three 64-bit products.
+fn mul_h(key: &HashKey, x: u128) -> u128 {
+    let (low, high) = (x as u64, (x >> 64) as u64);
+    let z0 = clmul(&split(low), &key[0]);
+    let z2 = clmul(&split(high), &key[1]);
+    let z1 = clmul(&split(low ^ high), &key[2]) ^ z0 ^ z2;
+    reduce(z2 ^ (z1 >> 64), z0 ^ (z1 << 64))
+}
+
+/// Y = (Y ⊕ X)·H for each block X of `data`; a final partial block is
+/// padded with zeros.
+fn update_padded(key: &HashKey, y: &mut u128, data: &[u8]) {
+    let (blocks, rest) = data.as_chunks::<BLOCK_LEN>();
+    for block in blocks {
+        *y = mul_h(key, *y ^ to_poly(block));
+    }
+    if !rest.is_empty() {
+        let mut block = [0u8; BLOCK_LEN];
+        block[..rest.len()].copy_from_slice(rest);
+        *y = mul_h(key, *y ^ to_poly(&block));
+        block.zeroize();
+    }
+}
+
+/// H and the running value Y, in the one heap allocation a [`Ghash`] owns.
+/// Zeroized on drop.
+struct Secrets {
+    key: HashKey,
+    /// The running value Y, as a polynomial.
+    y: u128,
+}
+
+impl Drop for Secrets {
+    fn drop(&mut self) {
+        self.key.zeroize();
+        self.y.zeroize();
+    }
+}
+
 /// The GHASH function of SP 800-38D §6.4 under a hash key H.
 ///
 /// [`Ghash::update_padded`] absorbs data padded with zeros to a whole number
 /// of blocks, as GCM pads the IV, the associated data, and the ciphertext.
-/// H and the running value are zeroized on drop.
+/// H and the running value live in one heap allocation, so moving the value
+/// copies a pointer, and they are zeroized on drop.
 ///
 /// ```
 /// use oxi_ssl_symm::Ghash;
@@ -129,64 +181,99 @@ fn to_poly(block: &[u8; BLOCK_LEN]) -> u128 {
 /// one[0] = 0x80;
 /// let mut ghash = Ghash::new(&one);
 /// ghash.update_padded(&[0x42; 16]);
-/// assert_eq!(ghash.finalize(), [0x42; 16]);
+/// let mut y = [0u8; 16];
+/// ghash.finalize_into(&mut y);
+/// assert_eq!(y, [0x42; 16]);
 /// ```
-#[derive(Clone)]
 pub struct Ghash {
-    /// The splits of the low half of H, the high half, and their XOR.
-    key: [[u64; 5]; 3],
-    /// The running value Y, as a polynomial.
-    y: u128,
+    secrets: Box<Secrets>,
 }
 
 impl Ghash {
     /// Start GHASH under the hash key `h`.
     pub fn new(h: &[u8; BLOCK_LEN]) -> Self {
+        wiping_stack::<STACK_WORDS, _>(|| Self::with_key(h))
+    }
+
+    /// [`Ghash::new`] without the stack wipe, for callers that run under
+    /// their own. Builds the split H in place in the allocation.
+    pub(crate) fn with_key(h: &[u8; BLOCK_LEN]) -> Self {
+        let mut secrets = Box::new(Secrets {
+            key: [[0; 5]; 3],
+            y: 0,
+        });
         let mut poly = to_poly(h);
         let (low, high) = (poly as u64, (poly >> 64) as u64);
-        let key = [split(low), split(high), split(low ^ high)];
+        secrets.key = [split(low), split(high), split(low ^ high)];
         poly.zeroize();
-        Self { key, y: 0 }
+        Self { secrets }
     }
 
     /// Y = (Y ⊕ X)·H for each block X of `data`; a final partial block is
     /// padded with zeros.
     pub fn update_padded(&mut self, data: &[u8]) {
-        let (blocks, rest) = data.as_chunks::<BLOCK_LEN>();
-        for block in blocks {
-            self.update_block(block);
+        let Secrets { key, y } = &mut *self.secrets;
+        wiping_stack::<STACK_WORDS, _>(|| update_padded(key, y, data));
+    }
+
+    /// Write the final value Y to `out`, and start again from Y = 0 under
+    /// the same H.
+    pub fn finalize_into(&mut self, out: &mut [u8; BLOCK_LEN]) {
+        let y = &mut self.secrets.y;
+        wiping_stack::<STACK_WORDS, _>(|| {
+            *out = y.reverse_bits().to_be_bytes();
+            y.zeroize();
+        });
+    }
+
+    /// A running value for one message under this H, for GCM, which keeps
+    /// one H for every message and runs under its own stack wipe.
+    pub(crate) fn start(&self) -> Accumulator<'_> {
+        Accumulator {
+            key: &self.secrets.key,
+            y: 0,
         }
-        if !rest.is_empty() {
-            let mut block = [0u8; BLOCK_LEN];
-            block[..rest.len()].copy_from_slice(rest);
-            self.update_block(&block);
-            block.zeroize();
-        }
-    }
-
-    /// Y = (Y ⊕ X)·H for one block X.
-    pub(crate) fn update_block(&mut self, block: &[u8; BLOCK_LEN]) {
-        self.y = self.mul_h(self.y ^ to_poly(block));
-    }
-
-    /// The final value Y as a block.
-    pub fn finalize(self) -> [u8; BLOCK_LEN] {
-        self.y.reverse_bits().to_be_bytes()
-    }
-
-    /// x·H in GF(2^128), by Karatsuba over three 64-bit products.
-    fn mul_h(&self, x: u128) -> u128 {
-        let (low, high) = (x as u64, (x >> 64) as u64);
-        let z0 = clmul(&split(low), &self.key[0]);
-        let z2 = clmul(&split(high), &self.key[1]);
-        let z1 = clmul(&split(low ^ high), &self.key[2]) ^ z0 ^ z2;
-        reduce(z2 ^ (z1 >> 64), z0 ^ (z1 << 64))
     }
 }
 
-impl Drop for Ghash {
+impl Clone for Ghash {
+    /// Copies H and Y into a new allocation, with no temporary.
+    fn clone(&self) -> Self {
+        let mut secrets = Box::new(Secrets {
+            key: [[0; 5]; 3],
+            y: 0,
+        });
+        secrets.key = self.secrets.key;
+        secrets.y = self.secrets.y;
+        Self { secrets }
+    }
+}
+
+/// The running value Y of one message under a [`Ghash`]'s H. It lives on
+/// the stack of the GCM operation that uses it, which wipes its stack, and
+/// is zeroized on drop.
+pub(crate) struct Accumulator<'a> {
+    key: &'a HashKey,
+    y: u128,
+}
+
+impl Accumulator<'_> {
+    /// Y = (Y ⊕ X)·H for each block X of `data`; a final partial block is
+    /// padded with zeros.
+    pub(crate) fn update_padded(&mut self, data: &[u8]) {
+        update_padded(self.key, &mut self.y, data);
+    }
+
+    /// `out` ⊕= Y.
+    pub(crate) fn xor_into(&self, out: &mut [u8; BLOCK_LEN]) {
+        for (byte, y) in out.iter_mut().zip(self.y.reverse_bits().to_be_bytes()) {
+            *byte ^= y;
+        }
+    }
+}
+
+impl Drop for Accumulator<'_> {
     fn drop(&mut self) {
-        self.key.zeroize();
         self.y.zeroize();
     }
 }
@@ -195,6 +282,12 @@ impl Drop for Ghash {
 mod tests {
     use super::{BLOCK_LEN, Ghash, clmul, split};
     use crate::testing::TestRng;
+
+    fn finalize(mut ghash: Ghash) -> [u8; BLOCK_LEN] {
+        let mut y = [0; BLOCK_LEN];
+        ghash.finalize_into(&mut y);
+        y
+    }
 
     /// Multiplication in GF(2^128) as SP 800-38D §6.3 Algorithm 1 defines it,
     /// on blocks read big-endian: bit 127 of the integer is the block's first
@@ -245,7 +338,7 @@ mod tests {
         for (x, h) in cases {
             let mut ghash = Ghash::new(&h);
             ghash.update_padded(&x);
-            assert_eq!(ghash.finalize(), spec_mul(x, h), "x {x:02x?}, h {h:02x?}");
+            assert_eq!(finalize(ghash), spec_mul(x, h), "x {x:02x?}, h {h:02x?}");
         }
     }
 
@@ -261,7 +354,7 @@ mod tests {
         }
         let mut ghash = Ghash::new(&h);
         ghash.update_padded(&x);
-        assert_eq!(ghash.finalize(), spec_mul(y, h));
+        assert_eq!(finalize(ghash), spec_mul(y, h));
     }
 
     #[test]
@@ -273,6 +366,29 @@ mod tests {
         short.update_padded(&padded[..21]);
         let mut whole = Ghash::new(&h);
         whole.update_padded(&padded);
-        assert_eq!(short.finalize(), whole.finalize());
+        assert_eq!(finalize(short), finalize(whole));
+    }
+
+    /// After `finalize_into`, the same value hashes the next message under
+    /// the same H from Y = 0, and GCM's accumulator agrees with it.
+    #[test]
+    fn finalize_starts_the_next_message_under_the_same_h() {
+        let mut rng = TestRng(9);
+        let h: [u8; 16] = rng.bytes(16).try_into().unwrap();
+        let (first, second) = (rng.bytes(40), rng.bytes(23));
+        let mut ghash = Ghash::new(&h);
+        ghash.update_padded(&first);
+        let mut y = [0; BLOCK_LEN];
+        ghash.finalize_into(&mut y);
+        ghash.update_padded(&second);
+        ghash.finalize_into(&mut y);
+        let mut fresh = Ghash::new(&h);
+        fresh.update_padded(&second);
+        assert_eq!(y, finalize(fresh));
+        let mut accumulator = ghash.start();
+        accumulator.update_padded(&second);
+        let mut from_accumulator = [0; BLOCK_LEN];
+        accumulator.xor_into(&mut from_accumulator);
+        assert_eq!(from_accumulator, y);
     }
 }

@@ -72,7 +72,9 @@ fn main() {
         paths[2].1.push(run(|| {
             let mut ghash = Ghash::new(&[0x42; 16]);
             ghash.update_padded(black_box(&buffer));
-            checksum ^= ghash.finalize()[0];
+            let mut y = [0u8; 16];
+            ghash.finalize_into(&mut y);
+            checksum ^= y[0];
         }));
         paths[3].1.push(run(|| {
             let tag = chacha
