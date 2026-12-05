@@ -46,7 +46,7 @@ impl RsaPublicKey {
         if !bool::from(s.ct_lt(n.modulus())) {
             return Err(Error::SignatureOutOfRange);
         }
-        let m = n.to_uint(&n.pow_vartime(&n.to_residue(&s), e));
+        let m = n.pow_uint_vartime(&s, e);
         m.to_be_bytes(self.size())
             .map_err(|_| Error::SignatureOutOfRange)
     }
@@ -96,12 +96,12 @@ impl RsaPrivateKey {
         s.add_assign(&sq);
         let s = s.resize(n.nlimbs()).map_err(|_| Error::FaultDetected)?;
 
-        let s = n.mul(&n.to_residue(&s), &r_inv);
-        let check = n.to_uint(&n.pow_vartime(&s, e));
+        let s = n.to_uint(&n.mul(&n.to_residue(&s), &r_inv));
+        let check = n.pow_uint_vartime(&s, e);
         if !bool::from(check.ct_eq(m)) {
             return Err(Error::FaultDetected);
         }
-        Ok(n.to_uint(&s))
+        Ok(s)
     }
 }
 

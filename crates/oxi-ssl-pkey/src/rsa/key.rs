@@ -158,6 +158,13 @@ impl RsaPrivateKey {
     }
 
     /// [`RsaPrivateKey::from_components`] without the stack wipe.
+    ///
+    /// Each check is the cheapest that decides it. `d e = 1 mod lcm(p - 1,
+    /// q - 1)` holds exactly when `d e = 1` modulo `p - 1` and modulo `q -
+    /// 1`, and `d e mod (p - 1)` is `dP e mod (p - 1)` for the `dP` derived
+    /// here, a product below `2^64 (p - 1)` for an `e` of one limb. A given
+    /// `qInv` is checked by one product, `qInv q = 1 mod p`, and the inverse
+    /// is derived only to name the first problem of a key that fails.
     fn import(
         n: &[u8],
         e: &[u8],
@@ -166,7 +173,7 @@ impl RsaPrivateKey {
         crt: Option<[&[u8]; 3]>,
     ) -> Result<Self, Error> {
         let (p, q) = match primes {
-            [p, q] => (Uint::from_be_bytes(p), Uint::from_be_bytes(q)),
+            [p, q] => (secret_uint(p), secret_uint(q)),
             [] | [_] => return Err(Error::MissingPrimes),
             more => return Err(Error::MultiPrime(more.len())),
         };
@@ -185,24 +192,46 @@ impl RsaPrivateKey {
         if !bool::from(d.ct_lt(public.n.modulus())) {
             return Err(problem(KeyProblem::DNotBelowN));
         }
-        let lambda = minus_one(p.modulus()).lcm(&minus_one(q.modulus()));
-        if !bool::from(d.mul(&public.e).rem(&lambda).ct_eq(&Uint::one(1))) {
+        let (p1, q1) = (minus_one(p.modulus()), minus_one(q.modulus()));
+        let (dp, dq) = (d.rem(&p1), d.rem(&q1));
+        let one = Uint::one(1);
+        let de_one =
+            dp.mul(&public.e).rem(&p1).ct_eq(&one) & dq.mul(&public.e).rem(&q1).ct_eq(&one);
+        if !bool::from(de_one) {
             return Err(problem(KeyProblem::DeNotOne));
         }
-        let key = Self::assemble(public, d, p, q)?;
-        if let Some([dp, dq, qinv]) = crt {
-            let pairs = [
-                (dp, &key.dp, KeyProblem::DpNotD),
-                (dq, &key.dq, KeyProblem::DqNotD),
-                (qinv, &key.qinv, KeyProblem::QinvNotInverse),
-            ];
-            for (given, derived, why) in pairs {
-                if !bool::from(Uint::from_be_bytes(given).ct_eq(derived)) {
-                    return Err(problem(why));
-                }
+        let Some([given_dp, given_dq, given_qinv]) = crt else {
+            let qinv = Option::<Uint>::from(q.modulus().inv_mod(p.modulus()))
+                .ok_or(problem(KeyProblem::QinvNotInverse))?;
+            return Ok(Self::with_crt(public, d, p, q, dp, dq, qinv));
+        };
+        let qinv = Uint::from_be_bytes(given_qinv);
+        let qinv_ok = qinv.ct_lt(p.modulus())
+            & p.mul(&p.to_residue(&qinv), &p.to_residue(q.modulus()))
+                .ct_eq(&p.one());
+        let checks = [
+            (given_dp, &dp, KeyProblem::DpNotD),
+            (given_dq, &dq, KeyProblem::DqNotD),
+        ];
+        if !bool::from(qinv_ok) {
+            // Name the problem as a derivation would: no inverse first,
+            // then the exponents in order, then qInv itself.
+            if bool::from(q.modulus().inv_mod(p.modulus()).is_none()) {
+                return Err(problem(KeyProblem::QinvNotInverse));
             }
         }
-        Ok(key)
+        for (given, derived, why) in checks {
+            if !bool::from(Uint::from_be_bytes(given).ct_eq(derived)) {
+                return Err(problem(why));
+            }
+        }
+        if !bool::from(qinv_ok) {
+            return Err(problem(KeyProblem::QinvNotInverse));
+        }
+        let qinv = qinv
+            .resize(p.nlimbs())
+            .map_err(|_| problem(KeyProblem::QinvNotInverse))?;
+        Ok(Self::with_crt(public, d, p, q, dp, dq, qinv))
     }
 
     /// The key with primes `p` and `q` and public exponent `e`, big-endian,
@@ -220,11 +249,7 @@ impl RsaPrivateKey {
     /// the errors of [`RsaPublicKey::new`] for `n = p q`.
     pub fn from_primes(p: &[u8], q: &[u8], e: &[u8]) -> Result<Self, Error> {
         super::wiping_stack(|| {
-            Self::derive(
-                &Uint::from_be_bytes(p),
-                &Uint::from_be_bytes(q),
-                &Uint::from_be_bytes(e),
-            )
+            Self::derive(&secret_uint(p), &secret_uint(q), &Uint::from_be_bytes(e))
         })
     }
 
@@ -400,9 +425,23 @@ impl RsaPrivateKey {
         let dq = d.rem(&minus_one(q.modulus()));
         let qinv = Option::<Uint>::from(q.modulus().inv_mod(p.modulus()))
             .ok_or(Error::InvalidPrivateKey(KeyProblem::QinvNotInverse))?;
+        Ok(Self::with_crt(public, d, p, q, dp, dq, qinv))
+    }
+
+    /// The key from all its parts, with `qInv` in `p`'s Montgomery form for
+    /// signing.
+    fn with_crt(
+        public: RsaPublicKey,
+        d: Uint,
+        p: Modulus,
+        q: Modulus,
+        dp: Uint,
+        dq: Uint,
+        qinv: Uint,
+    ) -> Self {
         let qinv_p = p.to_residue(&qinv);
         let prime_len = p.modulus().bits().max(q.modulus().bits()).div_ceil(8);
-        Ok(Self {
+        Self {
             public,
             d,
             p,
@@ -412,7 +451,7 @@ impl RsaPrivateKey {
             qinv,
             qinv_p,
             prime_len,
-        })
+        }
     }
 }
 
@@ -450,6 +489,19 @@ fn uses_lambda(bits: usize, e: &Uint) -> bool {
 fn minimal(x: &Uint) -> Uint {
     let limbs = x.bits_vartime().div_ceil(64).max(1);
     x.resize(limbs).unwrap_or_else(|_| x.clone())
+}
+
+/// A secret prime from its big-endian bytes, at the fewest limbs its
+/// significant bytes need: DER writes a 1024-bit prime in 129 bytes, the
+/// first a zero sign byte, and at 17 limbs every product modulo it would
+/// cost a seventeenth more. The number of leading zero bytes shows in the
+/// timing, as the byte length does.
+fn secret_uint(bytes: &[u8]) -> Uint {
+    let start = bytes
+        .iter()
+        .position(|&byte| byte != 0)
+        .unwrap_or(bytes.len());
+    Uint::from_be_bytes(bytes.get(start..).unwrap_or_default())
 }
 
 /// `x - 1` at `x`'s width, for `x >= 1`.
