@@ -13,9 +13,9 @@ use zeroize::Zeroizing;
 /// A `-pkeyopt` value split at its first `:` into the parameter name and
 /// its value. A value with no `:` has no value, which every parameter
 /// refuses.
-pub fn split_pkeyopt(text: &str) -> (&str, Option<&str>) {
-    match text.split_once(':') {
-        Some((name, value)) => (name, Some(value)),
+pub fn split_pkeyopt(text: &[u8]) -> (&[u8], Option<&[u8]>) {
+    match text.iter().position(|&byte| byte == b':') {
+        Some(colon) => (&text[..colon], text.get(colon + 1..)),
         None => (text, None),
     }
 }
@@ -24,8 +24,7 @@ pub fn split_pkeyopt(text: &str) -> (&str, Option<&str>) {
 /// that is wiped when dropped. The oracle takes pairs of hex digits in
 /// either case and nothing else: no separators, no `0x`, no odd digit.
 /// The empty string is zero bytes.
-pub fn hex_bytes(text: &str) -> Option<Zeroizing<Vec<u8>>> {
-    let digits = text.as_bytes();
+pub fn hex_bytes(digits: &[u8]) -> Option<Zeroizing<Vec<u8>>> {
     if !digits.len().is_multiple_of(2) {
         return None;
     }
@@ -49,30 +48,35 @@ fn hex_digit(digit: u8) -> Option<u8> {
 
 /// The bytes of a parameter given either as text (`name:`) or as hex
 /// (`hexname:`), in a buffer wiped on drop. `None` when the hex is bad.
-pub fn text_or_hex(hex: bool, value: &str) -> Option<Zeroizing<Vec<u8>>> {
+pub fn text_or_hex(hex: bool, value: &[u8]) -> Option<Zeroizing<Vec<u8>>> {
     if hex {
         hex_bytes(value)
     } else {
-        Some(Zeroizing::new(value.as_bytes().to_vec()))
+        Some(Zeroizing::new(value.to_vec()))
     }
 }
 
 /// An integer parameter as the oracle reads it: an optional `-`, then
 /// `0x` or `0X` and hex digits, or decimal digits, at least one, and
 /// anything after the digits ignored. The number must fit in 32 bits.
-pub fn int_value(text: &str) -> Option<i32> {
-    let (negative, rest) = match text.strip_prefix('-') {
+pub fn int_value(text: &[u8]) -> Option<i32> {
+    let (negative, rest) = match text.strip_prefix(b"-") {
         Some(rest) => (true, rest),
         None => (false, text),
     };
-    let (radix, digits) = match rest.strip_prefix("0x").or_else(|| rest.strip_prefix("0X")) {
+    let (radix, digits) = match rest
+        .strip_prefix(b"0x")
+        .or_else(|| rest.strip_prefix(b"0X"))
+    {
         Some(digits) => (16, digits),
         None => (10, rest),
     };
     let end = digits
-        .find(|c: char| !c.is_digit(radix))
+        .iter()
+        .position(|&byte| !char::from(byte).is_digit(radix))
         .unwrap_or(digits.len());
-    let magnitude = i64::from_str_radix(digits.get(..end)?, radix).ok()?;
+    let digits = std::str::from_utf8(digits.get(..end)?).ok()?;
+    let magnitude = i64::from_str_radix(digits, radix).ok()?;
     i32::try_from(if negative { -magnitude } else { magnitude }).ok()
 }
 
@@ -88,7 +92,7 @@ mod tests {
 
     #[test]
     fn hex_takes_pairs_of_digits_only() {
-        let decoded = |text: &str| hex_bytes(text).map(|bytes| bytes.to_vec());
+        let decoded = |text: &str| hex_bytes(text.as_bytes()).map(|bytes| bytes.to_vec());
         assert_eq!(decoded("00aAfF"), Some(vec![0x00, 0xaa, 0xff]));
         assert_eq!(decoded(""), Some(Vec::new()));
         assert_eq!(decoded("0"), None);
@@ -117,7 +121,7 @@ mod tests {
             "-2147483648",
         ]
         .into_iter()
-        .map(int_value)
+        .map(|text| int_value(text.as_bytes()))
         .collect();
         assert_eq!(
             parsed,
@@ -144,10 +148,10 @@ mod tests {
     #[test]
     fn a_pkeyopt_splits_at_its_first_colon() {
         assert_eq!(
-            split_pkeyopt("context-string:a:b"),
-            ("context-string", Some("a:b"))
+            split_pkeyopt(b"context-string:a:b"),
+            (&b"context-string"[..], Some(&b"a:b"[..]))
         );
-        assert_eq!(split_pkeyopt("hexseed"), ("hexseed", None));
+        assert_eq!(split_pkeyopt(b"hexseed"), (&b"hexseed"[..], None));
     }
 
     #[test]

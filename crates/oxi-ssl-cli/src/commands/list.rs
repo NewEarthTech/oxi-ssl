@@ -8,6 +8,7 @@
 
 use super::{DIGEST_COMMANDS, STANDARD, columns, usage_error};
 use crate::Io;
+use crate::keys::file::Output;
 use crate::keys::table::{KEY_TYPES, KeyType, Operation};
 use crate::opts::{Entry, ParseError, Spec, Value};
 use oxi_ssl::hash::Algorithm;
@@ -81,13 +82,13 @@ const PROVIDED: &[(Algorithm, &str)] = &[
 ];
 
 /// Runs `list`.
-pub fn run(args: &[String], io: &mut Io<'_>) -> u8 {
+pub fn run(args: &[Vec<u8>], io: &mut Io<'_>) -> u8 {
     let parsed = match SPEC.parse(args) {
         Ok(parsed) => parsed,
         Err(error) => return usage_error(SPEC.command, &SPEC, &error, io),
     };
     if let Some(extra) = parsed.params.first() {
-        let error = ParseError::Extra(extra.clone());
+        let error = ParseError::Extra(extra.to_vec());
         return usage_error(SPEC.command, &SPEC, &error, io);
     }
     if parsed.opts.is_empty() {
@@ -101,7 +102,9 @@ pub fn run(args: &[String], io: &mut Io<'_>) -> u8 {
     if parsed.flag("digest-commands") {
         sections.push(columns(DIGEST_COMMANDS.iter().copied(), one_column));
     }
-    let select = parsed.value("select");
+    // A name that is not UTF-8 names no algorithm, so it selects nothing.
+    let select = parsed.value("select").map(String::from_utf8_lossy);
+    let select = select.as_deref();
     if parsed.flag("digest-algorithms") {
         sections.push(digest_algorithms(select));
     }
@@ -116,9 +119,9 @@ pub fn run(args: &[String], io: &mut Io<'_>) -> u8 {
     }
     // The oracle puts a blank line between sections.
     let out = sections.join("\n");
-    match io.stdout.write_all(out.as_bytes()) {
+    match Output::Stdout.write_all(out.as_bytes(), io.stdout) {
         Ok(()) => 0,
-        Err(_) => 1,
+        Err(error) => Output::Stdout.failed("list", &error, io.stderr),
     }
 }
 

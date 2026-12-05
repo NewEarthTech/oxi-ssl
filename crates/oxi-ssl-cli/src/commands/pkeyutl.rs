@@ -9,23 +9,26 @@
 //!
 //! Signing and verifying read the whole input in one shot, as the oracle
 //! does, so the input must be a regular file. ML-DSA and SLH-DSA sign the
-//! message itself; there is no prehash.
+//! message itself; there is no prehash. ECDSA signs a digest: the input
+//! is that digest, or with `-rawin` or `-digest` the message, which streams
+//! through SHA-256 or the digest named first.
 //!
 //! Not here: RSA (`-encrypt`, `-decrypt`, `-verifyrecover`), `-rev`,
 //! `-asn1parse`, `-kdf`, `-kdflen`, `-kemop`, `-certin`, the pass-phrase
 //! options, and the provider and random-state options other than
 //! `-provparam`.
 
-use std::io::{Read, Write};
+use std::io::Read;
 
+use oxi_ssl::hash::{Algorithm, Hasher};
 use oxi_ssl::pkcs::{KeyAlgorithm, PrivateKey, PublicKey};
 use oxi_ssl::rand::SystemRng;
 use zeroize::Zeroizing;
 
-use super::usage_error;
+use super::{hex_pair, usage_error};
 use crate::Io;
 use crate::keys::codec::KeyCodecs;
-use crate::keys::file::{Access, KeySource, create_output, open_input, read_secret};
+use crate::keys::file::{Access, Input, KeySource, Output, create_output, open_input, read_secret};
 use crate::keys::signature::{self, SignatureParams};
 use crate::keys::table::{KeyType, Operation};
 use crate::keys::{split_pkeyopt, text_or_hex};
@@ -115,19 +118,19 @@ impl Op {
 #[derive(Debug, Default)]
 struct PkeyutlRequest<'a> {
     op: Op,
-    input: Option<&'a str>,
-    inkey: Option<&'a str>,
+    input: Option<&'a [u8]>,
+    inkey: Option<&'a [u8]>,
     keyform: Option<FileFormat>,
     pubin: bool,
-    peerkey: Option<&'a str>,
+    peerkey: Option<&'a [u8]>,
     peerform: Option<FileFormat>,
-    sigfile: Option<&'a str>,
-    out: Option<&'a str>,
-    secret: Option<&'a str>,
+    sigfile: Option<&'a [u8]>,
+    out: Option<&'a [u8]>,
+    secret: Option<&'a [u8]>,
     hexdump: bool,
     rawin: bool,
-    digest: Option<&'a str>,
-    pkeyopts: Vec<&'a str>,
+    digest: Option<&'a [u8]>,
+    pkeyopts: Vec<&'a [u8]>,
     codecs: KeyCodecs,
 }
 
@@ -157,33 +160,26 @@ impl Key {
 #[derive(Debug)]
 enum Params {
     Signature(SignatureParams),
-    /// The ML-KEM encapsulation message m, for tests.
-    Kem(Option<Zeroizing<[u8; 32]>>),
+    /// The ML-KEM encapsulation message m, for tests: 32 bytes, kept in
+    /// the wiped buffer they were decoded into.
+    Kem(Option<Zeroizing<Vec<u8>>>),
     None,
 }
 
-/// Where the operation's output goes.
-enum Sink {
-    Stdout,
-    File(std::fs::File),
-}
-
-impl Sink {
-    fn write(&mut self, bytes: &[u8], io: &mut Io<'_>) -> bool {
-        match self {
-            Self::Stdout => io.stdout.write_all(bytes).is_ok(),
-            Self::File(file) => file.write_all(bytes).is_ok(),
-        }
+/// Writes `bytes` to `output` and returns the exit code: `code`, or 1 after
+/// saying why the write failed.
+fn write(output: &mut Output<'_>, bytes: &[u8], code: u8, io: &mut Io<'_>) -> u8 {
+    match output.write_all(bytes, io.stdout) {
+        Ok(()) => code,
+        Err(error) => output.failed("pkeyutl", &error, io.stderr),
     }
 }
 
-const ONESHOT_STDIN: &str =
-    "Error: unable to determine size of file '(null)' for oneshot operation";
 const ONESHOT_NOT_A_FILE: &str = "Error: failed to use memory-mapped file";
 const OPERATION_ERROR: &str = "Public Key operation error";
 
 /// Runs `pkeyutl`.
-pub fn run(args: &[String], io: &mut Io<'_>) -> u8 {
+pub fn run(args: &[Vec<u8>], io: &mut Io<'_>) -> u8 {
     match parse(args, io).and_then(|request| operate(&request, io)) {
         Ok(code) | Err(code) => code,
     }
@@ -193,13 +189,15 @@ fn fail(error: &ParseError, io: &mut Io<'_>) -> u8 {
     usage_error("pkeyutl", &SPEC, error, io)
 }
 
-fn parse<'a>(args: &'a [String], io: &mut Io<'_>) -> Result<PkeyutlRequest<'a>, u8> {
+fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<PkeyutlRequest<'a>, u8> {
     let mut request = PkeyutlRequest::default();
     let mut parser = SPEC.parser(args);
     for token in parser.by_ref() {
         let (opt, value) = match token {
             Ok(Token::Opt(opt, value)) => (opt.name, value),
-            Ok(Token::Unlisted(name)) => return Err(fail(&ParseError::Unknown(name), io)),
+            Ok(Token::Unlisted(name)) => {
+                return Err(fail(&ParseError::Unknown(name.to_vec()), io));
+            }
             Err(error) => return Err(fail(&error, io)),
         };
         let value = value.unwrap_or_default();
@@ -211,10 +209,10 @@ fn parse<'a>(args: &'a [String], io: &mut Io<'_>) -> Result<PkeyutlRequest<'a>, 
             "decap" => request.op = Op::Decap,
             "in" => request.input = Some(value),
             "inkey" => request.inkey = Some(value),
-            "keyform" => request.keyform = FileFormat::parse(value),
+            "keyform" => request.keyform = FileFormat::parse(value).ok(),
             "pubin" => request.pubin = true,
             "peerkey" => request.peerkey = Some(value),
-            "peerform" => request.peerform = FileFormat::parse(value),
+            "peerform" => request.peerform = FileFormat::parse(value).ok(),
             "sigfile" => request.sigfile = Some(value),
             "out" => request.out = Some(value),
             "secret" => request.secret = Some(value),
@@ -224,7 +222,7 @@ fn parse<'a>(args: &'a [String], io: &mut Io<'_>) -> Result<PkeyutlRequest<'a>, 
             "pkeyopt" => request.pkeyopts.push(value),
             "provparam" => {
                 if let Err(line) = request.codecs.provparam(value) {
-                    let _ = writeln!(io.stderr, "pkeyutl: {line}");
+                    say!(io.stderr, "pkeyutl: ", line);
                     return Err(1);
                 }
             }
@@ -232,7 +230,7 @@ fn parse<'a>(args: &'a [String], io: &mut Io<'_>) -> Result<PkeyutlRequest<'a>, 
         }
     }
     if let Some(param) = parser.params().into_iter().next() {
-        return Err(fail(&ParseError::Extra(param), io));
+        return Err(fail(&ParseError::Extra(param.to_vec()), io));
     }
     let usage = if request.inkey.is_none() {
         Some("no private key given (-inkey parameter).")
@@ -248,7 +246,7 @@ fn parse<'a>(args: &'a [String], io: &mut Io<'_>) -> Result<PkeyutlRequest<'a>, 
         None
     };
     if let Some(line) = usage {
-        return Err(fail(&ParseError::Usage(line.to_string()), io));
+        return Err(fail(&ParseError::Usage(line), io));
     }
     Ok(request)
 }
@@ -269,12 +267,29 @@ fn operate(request: &PkeyutlRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
         );
         return Err(1);
     }
+    // ECDSA signs a digest. With -rawin or -digest the input is the message,
+    // which is digested first, with SHA-256 unless -digest names another.
+    let prehash = if algorithm == KeyAlgorithm::Ec && (request.rawin || request.digest.is_some()) {
+        let named = match request.digest {
+            Some(name) => std::str::from_utf8(name)
+                .ok()
+                .and_then(Algorithm::from_name),
+            None => Some(Algorithm::Sha256),
+        };
+        let Some(hash) = named.filter(|hash| !hash.is_xof()) else {
+            let _ = writeln!(io.stderr, "pkeyutl: Error initializing context");
+            return Err(1);
+        };
+        Some(hash)
+    } else {
+        None
+    };
     let peer = match request.peerkey {
         Some(path) if request.op == Op::Derive => Some(load_peer(request, path, &key, io)?),
         _ => None,
     };
     let params = pkeyopt_params(request.op, algorithm, &request.pkeyopts).map_err(|opt| {
-        let _ = writeln!(io.stderr, "pkeyutl: Can't set parameter \"{opt}\":");
+        say!(io.stderr, "pkeyutl: Can't set parameter \"", opt, "\":");
         1u8
     })?;
     match (request.op, request.sigfile) {
@@ -291,9 +306,9 @@ fn operate(request: &PkeyutlRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
             return Err(1);
         }
     }
-    let input = match (request.op, request.input) {
-        (Op::Encap | Op::Derive, _) | (_, None) => None,
-        (_, Some(path)) => Some(open_input(path, io).ok_or(1u8)?),
+    let input = match request.op {
+        Op::Encap | Op::Derive => None,
+        _ => Some(open_input(request.input, io).map_err(|_| 1u8)?),
     };
     match request.op {
         Op::Encap => encap(request, &key, &params, io),
@@ -307,14 +322,10 @@ fn operate(request: &PkeyutlRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
             let Params::Signature(params) = params else {
                 return Err(1);
             };
-            if request.rawin && algorithm == KeyAlgorithm::Ec {
-                // The oracle hashes raw input for ECDSA with SHA-256, which
-                // this command does not do yet; signing the input as the
-                // digest would give a different signature.
-                let _ = writeln!(io.stderr, "{OPERATION_ERROR}");
-                return Err(1);
-            }
-            let message = read_oneshot(input, request.input.is_some());
+            let message = match prehash {
+                Some(hash) => digest_input(input, hash, io),
+                None => read_oneshot(input),
+            };
             match signature {
                 Some(signature) => Ok(verify(&key, &params, message, &signature, &mut sink, io)),
                 None => sign(request, &key, &params, message, &mut sink, io),
@@ -331,11 +342,12 @@ fn operate(request: &PkeyutlRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
                 return Err(1);
             };
             let bytes = if request.hexdump {
-                Zeroizing::new(hexdump(&shared).into_bytes())
+                let mut dump = hexdump(&shared);
+                Zeroizing::new(std::mem::take(&mut *dump).into_bytes())
             } else {
                 shared
             };
-            Ok(if sink.write(&bytes, io) { 0 } else { 1 })
+            Ok(write(&mut sink, &bytes, 0, io))
         }
     }
 }
@@ -357,7 +369,7 @@ fn signs_message(algorithm: KeyAlgorithm) -> bool {
 /// type and, for EC, on its curve.
 fn load_peer(
     request: &PkeyutlRequest<'_>,
-    path: &str,
+    path: &[u8],
     key: &Key,
     io: &mut Io<'_>,
 ) -> Result<PublicKey, u8> {
@@ -371,7 +383,7 @@ fn load_peer(
         1u8
     };
     let Ok(peer) = source.public_key(&request.codecs, io) else {
-        let _ = writeln!(io.stderr, "Error reading peer key {path}");
+        say!(io.stderr, "Error reading peer key ", path);
         return Err(setup_failed(io));
     };
     let own = key.public();
@@ -444,8 +456,8 @@ fn load_key(request: &PkeyutlRequest<'_>, io: &mut Io<'_>) -> Result<Key, u8> {
 fn pkeyopt_params<'a>(
     op: Op,
     algorithm: KeyAlgorithm,
-    pkeyopts: &[&'a str],
-) -> Result<Params, &'a str> {
+    pkeyopts: &[&'a [u8]],
+) -> Result<Params, &'a [u8]> {
     let mut params = match op {
         Op::Sign | Op::Verify => Params::Signature(SignatureParams::default()),
         Op::Encap => Params::Kem(None),
@@ -457,14 +469,14 @@ fn pkeyopt_params<'a>(
         let set = match (&mut params, algorithm) {
             (Params::Signature(params), algorithm) => params.set(algorithm, name, value),
             (Params::Kem(ikme), KeyAlgorithm::MlKem(_)) => match name {
-                "hexikme" | "ikme" => text_or_hex(name == "hexikme", value)
-                    .and_then(|bytes| <[u8; 32]>::try_from(&bytes[..]).ok())
-                    .map(|m| *ikme = Some(Zeroizing::new(m))),
+                b"hexikme" | b"ikme" => text_or_hex(name == b"hexikme", value)
+                    .filter(|m| m.len() == 32)
+                    .map(|m| *ikme = Some(m)),
                 _ => None,
             },
             // Decapsulation takes the encapsulation entropy and ignores it.
             (Params::None, KeyAlgorithm::MlKem(_)) if op == Op::Decap => match name {
-                "hexikme" | "ikme" => text_or_hex(name == "hexikme", value).map(drop),
+                b"hexikme" | b"ikme" => text_or_hex(name == b"hexikme", value).map(drop),
                 _ => None,
             },
             _ => None,
@@ -476,39 +488,73 @@ fn pkeyopt_params<'a>(
 
 /// Opens `-out`, or stdout without it. `command` prefixes the message when
 /// the file does not open.
-fn open_sink(
-    path: Option<&str>,
+fn open_sink<'p>(
+    path: Option<&'p [u8]>,
     access: Access,
     command: Option<&str>,
     io: &mut Io<'_>,
-) -> Result<Sink, u8> {
-    match path {
-        Some(path) => create_output(path, access, command, io)
-            .map(Sink::File)
-            .map_err(|_| 1),
-        None => Ok(Sink::Stdout),
-    }
+) -> Result<Output<'p>, u8> {
+    create_output(path, access, command, io).map_err(|_| 1)
 }
 
-fn read_signature(path: &str, io: &mut Io<'_>) -> Result<Vec<u8>, u8> {
-    std::fs::read(path).map_err(|_| {
-        let _ = writeln!(io.stderr, "Can't open signature file {path}");
+fn read_signature(path: &[u8], io: &mut Io<'_>) -> Result<Vec<u8>, u8> {
+    std::fs::read(crate::opts::path(path)).map_err(|_| {
+        say!(io.stderr, "Can't open signature file ", path);
         1
     })
 }
 
+/// The digest under `hash` of the whole input, which streams from a file of
+/// any kind or from stdin, or the line the oracle prints when it cannot be
+/// read.
+fn digest_input(input: Option<Input>, hash: Algorithm, io: &mut Io<'_>) -> Result<Vec<u8>, String> {
+    let unreadable = || "Error reading raw input data".to_string();
+    let mut file;
+    let reader: &mut dyn Read = match input {
+        Some(Input::File(opened)) => {
+            file = opened;
+            &mut file
+        }
+        Some(Input::Stdin { .. }) | None => io.stdin,
+    };
+    let mut hasher = Hasher::new(hash);
+    let mut buf = vec![0u8; DIGEST_CHUNK];
+    loop {
+        match reader.read(&mut buf) {
+            Ok(0) => break,
+            Ok(read) => hasher.update(buf.get(..read).unwrap_or_default()),
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(_) => return Err(unreadable()),
+        }
+    }
+    let mut digest = vec![0; hash.output_len()];
+    hasher
+        .finalize_into(&mut digest)
+        .map_err(|_| unreadable())?;
+    Ok(digest)
+}
+
+/// How many bytes of raw input are digested at a time.
+const DIGEST_CHUNK: usize = 64 * 1024;
+
 /// The whole input of a one-shot signature, or the line the oracle prints
 /// when it cannot map it: stdin, or a file that is not a regular file.
-fn read_oneshot(input: Option<std::fs::File>, named: bool) -> Result<Vec<u8>, &'static str> {
-    let Some(mut file) = input.filter(|_| named) else {
-        return Err(ONESHOT_STDIN);
+fn read_oneshot(input: Option<Input>) -> Result<Vec<u8>, String> {
+    let mut file = match input {
+        Some(Input::File(file)) => file,
+        Some(Input::Stdin { name }) => {
+            return Err(format!(
+                "Error: unable to determine size of file '{name}' for oneshot operation"
+            ));
+        }
+        None => return Err(ONESHOT_NOT_A_FILE.to_string()),
     };
     if !file.metadata().is_ok_and(|meta| meta.is_file()) {
-        return Err(ONESHOT_NOT_A_FILE);
+        return Err(ONESHOT_NOT_A_FILE.to_string());
     }
     let mut message = Vec::new();
     file.read_to_end(&mut message)
-        .map_err(|_| ONESHOT_NOT_A_FILE)?;
+        .map_err(|_| ONESHOT_NOT_A_FILE.to_string())?;
     Ok(message)
 }
 
@@ -516,8 +562,8 @@ fn sign(
     request: &PkeyutlRequest<'_>,
     key: &Key,
     params: &SignatureParams,
-    message: Result<Vec<u8>, &'static str>,
-    sink: &mut Sink,
+    message: Result<Vec<u8>, String>,
+    sink: &mut Output<'_>,
     io: &mut Io<'_>,
 ) -> Result<u8, u8> {
     let signature = message
@@ -534,19 +580,19 @@ fn sign(
         return Err(1);
     };
     let bytes = if request.hexdump {
-        hexdump(&signature).into_bytes()
+        hexdump(&signature).as_bytes().to_vec()
     } else {
         signature
     };
-    Ok(if sink.write(&bytes, io) { 0 } else { 1 })
+    Ok(write(sink, &bytes, 0, io))
 }
 
 fn verify(
     key: &Key,
     params: &SignatureParams,
-    message: Result<Vec<u8>, &'static str>,
+    message: Result<Vec<u8>, String>,
     signature: &[u8],
-    sink: &mut Sink,
+    sink: &mut Output<'_>,
     io: &mut Io<'_>,
 ) -> u8 {
     let verified = match message {
@@ -561,11 +607,7 @@ fn verify(
     } else {
         ("Signature Verification Failure\n", 1)
     };
-    if sink.write(line.as_bytes(), io) {
-        code
-    } else {
-        1
-    }
+    write(sink, line.as_bytes(), code, io)
 }
 
 fn encap(
@@ -583,12 +625,14 @@ fn encap(
         return Err(1);
     };
     let mut secret_file =
-        create_output(secret_path, Access::Private, Some("pkeyutl"), io).map_err(|_| 1u8)?;
+        create_output(Some(secret_path), Access::Private, Some("pkeyutl"), io).map_err(|_| 1u8)?;
     let PublicKey::MlKem(public) = key.public() else {
         return Err(1);
     };
     let encapsulated = match params {
-        Params::Kem(Some(m)) => Some(public.encapsulate_internal(m)),
+        Params::Kem(Some(m)) => <&[u8; 32]>::try_from(&m[..])
+            .ok()
+            .map(|m| public.encapsulate_internal(m)),
         _ => public.encapsulate(&mut SystemRng).ok(),
     };
     let Some((ciphertext, shared)) = encapsulated else {
@@ -596,18 +640,18 @@ fn encap(
         return Err(1);
     };
     let bytes = if request.hexdump {
-        hexdump(&ciphertext).into_bytes()
+        hexdump(&ciphertext).as_bytes().to_vec()
     } else {
         ciphertext
     };
-    let written = sink.write(&bytes, io) && secret_file.write_all(shared.as_bytes()).is_ok();
-    Ok(if written { 0 } else { 1 })
+    let code = write(&mut sink, &bytes, 0, io);
+    Ok(code.max(write(&mut secret_file, shared.as_bytes(), 0, io)))
 }
 
 fn decap(
     request: &PkeyutlRequest<'_>,
     key: &Key,
-    input: Option<std::fs::File>,
+    input: Option<Input>,
     io: &mut Io<'_>,
 ) -> Result<u8, u8> {
     if request.out.is_some() && request.secret.is_some() {
@@ -625,8 +669,8 @@ fn decap(
         io,
     )?;
     let ciphertext = match input {
-        Some(mut file) => read_secret(&mut file, 0),
-        None => read_secret(io.stdin, 0),
+        Some(Input::File(mut file)) => read_secret(&mut file, 0),
+        Some(Input::Stdin { .. }) | None => read_secret(io.stdin, 0),
     };
     let Ok(ciphertext) = ciphertext else {
         let _ = writeln!(io.stderr, "Error reading input Data");
@@ -639,37 +683,43 @@ fn decap(
         let _ = writeln!(io.stderr, "{OPERATION_ERROR}");
         return Err(1);
     };
-    Ok(if sink.write(shared.as_bytes(), io) {
-        0
-    } else {
-        1
-    })
+    Ok(write(&mut sink, shared.as_bytes(), 0, io))
 }
 
 /// `bytes` as the oracle's `-hexdump` prints them: sixteen to a line after
 /// a four-digit hex offset, a `-` between the eighth and ninth, and the
-/// printable ASCII characters at column 57, `.` for the rest.
-fn hexdump(bytes: &[u8]) -> String {
-    let mut out = String::with_capacity(bytes.len().div_ceil(16) * 74);
+/// printable ASCII characters at column 57, `.` for the rest. The text of a
+/// derived secret is a secret too, so it is built in one wiped buffer of the
+/// size it needs, digit by digit.
+fn hexdump(bytes: &[u8]) -> Zeroizing<String> {
+    let offset = |row: usize| format!("{:04x} - ", row * 16);
+    let size = bytes
+        .chunks(16)
+        .enumerate()
+        .map(|(row, line)| offset(row).len() + 16 * 3 + 2 + line.len() + 1)
+        .sum();
+    let mut out = Zeroizing::new(String::with_capacity(size));
     for (row, line) in bytes.chunks(16).enumerate() {
-        out.push_str(&format!("{:04x} - ", row * 16));
+        out.push_str(&offset(row));
         for column in 0..16 {
             match line.get(column) {
-                Some(byte) => {
-                    let sep = if column == 7 { '-' } else { ' ' };
-                    out.push_str(&format!("{byte:02x}{sep}"));
+                Some(&byte) => {
+                    for digit in hex_pair(byte) {
+                        out.push(char::from(digit));
+                    }
+                    out.push(if column == 7 { '-' } else { ' ' });
                 }
                 None => out.push_str("   "),
             }
         }
         out.push_str("  ");
-        out.extend(line.iter().map(|&byte| {
-            if (0x20..0x7f).contains(&byte) {
+        for &byte in line {
+            out.push(if (0x20..0x7f).contains(&byte) {
                 char::from(byte)
             } else {
                 '.'
-            }
-        }));
+            });
+        }
         out.push('\n');
     }
     out

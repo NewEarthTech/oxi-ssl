@@ -11,8 +11,6 @@
 //! (`-ec_conv_form`, `-ec_param_enc`), and the provider options other than
 //! `-provparam`.
 
-use std::io::Write;
-
 use oxi_ssl::pkcs::{PrivateKey, PublicKey};
 use zeroize::Zeroizing;
 
@@ -68,10 +66,10 @@ const SPEC: Spec = Spec {
 /// A `pkey` command line, read before any work is done.
 #[derive(Debug, Default)]
 struct PkeyRequest<'a> {
-    input: Option<&'a str>,
+    input: Option<&'a [u8]>,
     inform: Option<FileFormat>,
     pubin: bool,
-    out: Option<&'a str>,
+    out: Option<&'a [u8]>,
     der: bool,
     pubout: bool,
     noout: bool,
@@ -82,7 +80,7 @@ struct PkeyRequest<'a> {
     codecs: KeyCodecs,
     /// The one option the table does not list, which the oracle tries as a
     /// cipher name.
-    cipher: Option<String>,
+    cipher: Option<&'a [u8]>,
 }
 
 impl PkeyRequest<'_> {
@@ -114,7 +112,7 @@ impl Key {
 }
 
 /// Runs `pkey`.
-pub fn run(args: &[String], io: &mut Io<'_>) -> u8 {
+pub fn run(args: &[Vec<u8>], io: &mut Io<'_>) -> u8 {
     match parse(args, io).and_then(|request| convert(&request, io)) {
         Ok(code) | Err(code) => code,
     }
@@ -124,7 +122,7 @@ fn fail(error: &ParseError, io: &mut Io<'_>) -> u8 {
     usage_error("pkey", &SPEC, error, io)
 }
 
-fn parse<'a>(args: &'a [String], io: &mut Io<'_>) -> Result<PkeyRequest<'a>, u8> {
+fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<PkeyRequest<'a>, u8> {
     let mut request = PkeyRequest::default();
     let mut parser = SPEC.parser(args);
     for token in parser.by_ref() {
@@ -136,7 +134,8 @@ fn parse<'a>(args: &'a [String], io: &mut Io<'_>) -> Result<PkeyRequest<'a>, u8>
                     continue;
                 }
                 Some(first) => {
-                    return Err(fail(&ParseError::MultipleCiphers(first, name), io));
+                    let error = ParseError::MultipleCiphers(first.to_vec(), name.to_vec());
+                    return Err(fail(&error, io));
                 }
             },
             Err(error) => return Err(fail(&error, io)),
@@ -144,10 +143,10 @@ fn parse<'a>(args: &'a [String], io: &mut Io<'_>) -> Result<PkeyRequest<'a>, u8>
         let value = value.unwrap_or_default();
         match opt {
             "in" => request.input = Some(value),
-            "inform" => request.inform = FileFormat::parse(value),
+            "inform" => request.inform = FileFormat::parse(value).ok(),
             "pubin" => request.pubin = true,
             "out" => request.out = Some(value),
-            "outform" => request.der = FileFormat::parse(value) == Some(FileFormat::Der),
+            "outform" => request.der = FileFormat::parse(value) == Ok(FileFormat::Der),
             "encopt" => request.codecs.encopt(value),
             "traditional" => request.traditional = true,
             "pubout" => request.pubout = true,
@@ -157,7 +156,7 @@ fn parse<'a>(args: &'a [String], io: &mut Io<'_>) -> Result<PkeyRequest<'a>, u8>
             "check" | "pubcheck" => request.check = true,
             "provparam" => {
                 if let Err(line) = request.codecs.provparam(value) {
-                    let _ = writeln!(io.stderr, "pkey: {line}");
+                    say!(io.stderr, "pkey: ", line);
                     return Err(1);
                 }
             }
@@ -166,8 +165,8 @@ fn parse<'a>(args: &'a [String], io: &mut Io<'_>) -> Result<PkeyRequest<'a>, u8>
     }
     if let Some(param) = parser.params().into_iter().next() {
         let error = match request.cipher.take() {
-            Some(cipher) => ParseError::ExtraUnknown(cipher, param),
-            None => ParseError::Extra(param),
+            Some(cipher) => ParseError::ExtraUnknown(cipher.to_vec(), param.to_vec()),
+            None => ParseError::Extra(param.to_vec()),
         };
         return Err(fail(&error, io));
     }
@@ -187,7 +186,7 @@ fn parse<'a>(args: &'a [String], io: &mut Io<'_>) -> Result<PkeyRequest<'a>, u8>
         request.traditional = false;
     }
     if let Some(cipher) = request.cipher.take() {
-        return Err(fail(&ParseError::UnknownCipher(cipher), io));
+        return Err(fail(&ParseError::UnknownCipher(cipher.to_vec()), io));
     }
     Ok(request)
 }
@@ -203,37 +202,35 @@ fn convert(request: &PkeyRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
     } else {
         Key::Private(source.private_key(&request.codecs, io).map_err(|_| 1u8)?)
     };
-    let mut output = Zeroizing::new(Vec::new());
+    let mut output = Vec::new();
     if request.check {
         // oxi-ssl refuses an inconsistent key when it reads it, so every
         // key that loads is valid.
-        output.extend_from_slice(b"Key is valid\n");
+        output.push(Zeroizing::new(b"Key is valid\n".to_vec()));
     }
-    let file = match request.out {
-        Some(path) => {
-            let access = if request.writes_secrets() {
-                Access::Private
-            } else {
-                Access::Public
-            };
-            Some(create_output(path, access, Some("pkey"), io).map_err(|_| 1u8)?)
-        }
-        None => None,
+    let access = if request.writes_secrets() {
+        Access::Private
+    } else {
+        Access::Public
     };
+    let mut file = create_output(request.out, access, Some("pkey"), io).map_err(|_| 1u8)?;
     let code = render(request, &key, &mut output, io);
-    let written = match file {
-        Some(mut file) => file.write_all(&output),
-        None => io.stdout.write_all(&output),
-    };
-    Ok(if written.is_ok() { code } else { 1 })
+    for piece in &output {
+        if let Err(error) = file.write_all(piece, io.stdout) {
+            return Ok(file.failed("pkey", &error, io.stderr));
+        }
+    }
+    Ok(code)
 }
 
-/// Appends the encoded key and its text to `output`, as far as they can be
-/// written, and returns the exit code.
+/// Adds the encoded key and its text to `output`, as far as they can be
+/// written, and returns the exit code. Each piece stays in the wiped buffer
+/// it was made in and is written from there, so no piece is copied into a
+/// buffer that grows and frees it unwiped.
 fn render(
     request: &PkeyRequest<'_>,
     key: &Key,
-    output: &mut Zeroizing<Vec<u8>>,
+    output: &mut Vec<Zeroizing<Vec<u8>>>,
     io: &mut Io<'_>,
 ) -> u8 {
     if (request.text || request.text_pub) && request.der && !request.noout {
@@ -251,31 +248,31 @@ fn render(
                 }
                 let Some(encoded) = encode_private(key, request.der, &request.codecs) else {
                     if let Some(EncoptError::MissingValue(text)) = request.codecs.encopt_error() {
-                        let _ = writeln!(io.stderr, "Missing encoder option value: {text}");
+                        say!(io.stderr, "Missing encoder option value: ", text);
                     }
                     return 1;
                 };
-                output.extend_from_slice(&encoded);
+                output.push(encoded);
             }
             (key, _) => {
                 let public = key.public();
-                if request.der {
-                    output.extend_from_slice(&public.to_der());
+                output.push(Zeroizing::new(if request.der {
+                    public.to_der()
                 } else {
-                    output.extend_from_slice(public.to_pem().as_bytes());
-                }
+                    public.to_pem().into_bytes()
+                }));
             }
         }
     }
     match key {
         Key::Private(key) if request.text && !request.pubout => {
-            if let Some(dump) = text::private_text(key) {
-                output.extend_from_slice(dump.as_bytes());
+            if let Some(mut dump) = text::private_text(key) {
+                output.push(Zeroizing::new(std::mem::take(&mut *dump).into_bytes()));
             }
         }
         key if request.text || request.text_pub => {
             if let Some(dump) = text::public_text(&key.public()) {
-                output.extend_from_slice(dump.as_bytes());
+                output.push(Zeroizing::new(dump.into_bytes()));
             }
         }
         _ => {}

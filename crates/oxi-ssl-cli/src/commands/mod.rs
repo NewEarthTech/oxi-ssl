@@ -20,7 +20,7 @@ pub struct Command {
     /// The name typed after `oxi-ssl`.
     pub name: &'static str,
     /// Runs the command on the arguments after its name and returns the exit code.
-    pub run: fn(&[String], &mut Io<'_>) -> u8,
+    pub run: fn(&[Vec<u8>], &mut Io<'_>) -> u8,
 }
 
 /// Every standard command, in the order `help` lists them.
@@ -82,22 +82,39 @@ pub const DIGEST_COMMANDS: &[&str] = &[
 ///
 /// With no arguments the oracle starts an interactive prompt when stdin is a
 /// terminal and otherwise prints the command list, so `oxi-ssl` prints the list.
+/// `-h`, `-help`, `-v`, and `-version`, with one dash or two, run `help`
+/// and `version`.
 /// A name that is not a standard command but names a digest runs `dgst` with
 /// that digest, under that name. Standard command names are case-sensitive;
 /// digest names are not.
-pub fn dispatch(args: &[String], io: &mut Io<'_>) -> u8 {
+pub fn dispatch(args: &[Vec<u8>], io: &mut Io<'_>) -> u8 {
     let Some((name, rest)) = args.split_first() else {
         return help::run(&[], io);
     };
-    if let Some(command) = STANDARD.iter().find(|command| command.name == name) {
+    // The oracle takes -h and -v, with one dash or two, before a command
+    // name, and ignores what follows them.
+    let flag = name.strip_prefix(b"--").or_else(|| name.strip_prefix(b"-"));
+    match flag {
+        Some(b"h" | b"help") => return help::run(&[], io),
+        Some(b"v" | b"version") => return version::run(&[], io),
+        _ => {}
+    }
+    if let Some(command) = STANDARD
+        .iter()
+        .find(|command| command.name.as_bytes() == name.as_slice())
+    {
         return (command.run)(rest, io);
     }
-    if let Some(algorithm) = Algorithm::from_name(name) {
+    if let Ok(name) = std::str::from_utf8(name)
+        && let Some(algorithm) = Algorithm::from_name(name)
+    {
         return dgst::run_as(name, Some(algorithm), rest, io);
     }
-    let _ = writeln!(
+    say!(
         io.stderr,
-        "Invalid command '{name}'; type \"help\" for a list."
+        "Invalid command '",
+        name,
+        "'; type \"help\" for a list."
     );
     1
 }
@@ -113,7 +130,7 @@ pub fn usage_error(command: &str, spec: &Spec, error: &ParseError, io: &mut Io<'
         return 0;
     }
     for line in error.lines() {
-        let _ = writeln!(io.stderr, "{command}: {line}");
+        say!(io.stderr, command, ": ", line);
     }
     let _ = writeln!(io.stderr, "{command}: Use -help for summary.");
     1
@@ -147,28 +164,34 @@ pub fn hex_pair(byte: u8) -> [u8; 2] {
     [digit(byte >> 4), digit(byte & 0x0f)]
 }
 
-/// The system's text for an I/O error, without the `(os error N)` that Rust
-/// adds: "No such file or directory".
+/// The C library's text for an I/O error, as the oracle prints it: "No such
+/// file or directory". On Unix that is the system's own text, without the
+/// `(os error N)` that Rust adds. Windows words its errors differently
+/// ("The system cannot find the file specified."), while the oracle there
+/// prints the C library's text, so the common errors are named by kind.
 pub fn strerror(error: &std::io::Error) -> String {
+    #[cfg(not(unix))]
+    {
+        use std::io::ErrorKind;
+        let text = match error.kind() {
+            ErrorKind::NotFound => Some("No such file or directory"),
+            ErrorKind::PermissionDenied => Some("Permission denied"),
+            ErrorKind::AlreadyExists => Some("File exists"),
+            ErrorKind::IsADirectory => Some("Is a directory"),
+            ErrorKind::NotADirectory => Some("Not a directory"),
+            ErrorKind::StorageFull => Some("No space left on device"),
+            ErrorKind::BrokenPipe => Some("Broken pipe"),
+            ErrorKind::InvalidInput => Some("Invalid argument"),
+            _ => None,
+        };
+        if let Some(text) = text {
+            return text.to_string();
+        }
+    }
     let text = error.to_string();
     match text.find(" (os error ") {
         Some(end) => text[..end].to_string(),
         None => text,
-    }
-}
-
-/// Create the `-out` file, or say why not as the oracle does.
-pub fn create(path: &str, io: &mut Io<'_>) -> Option<std::fs::File> {
-    match std::fs::File::create(path) {
-        Ok(file) => Some(file),
-        Err(error) => {
-            let _ = writeln!(
-                io.stderr,
-                "Can't open \"{path}\" for writing, {}",
-                strerror(&error)
-            );
-            None
-        }
     }
 }
 
@@ -189,7 +212,7 @@ pub(crate) mod testing {
     /// Run `args` in process with `stdin`, returning (exit code, stdout,
     /// stderr) as bytes.
     pub fn run_bytes(args: &[&str], stdin: &[u8]) -> (u8, Vec<u8>, Vec<u8>) {
-        let args: Vec<String> = args.iter().map(|s| (*s).to_string()).collect();
+        let args: Vec<Vec<u8>> = args.iter().map(|s| s.as_bytes().to_vec()).collect();
         let mut input = stdin;
         let mut out = Vec::new();
         let mut err = Vec::new();

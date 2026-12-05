@@ -1,0 +1,4 @@
+pkey: Bad format "n"; must be one of:  pem der
+pkey: Invalid format "n" for option -outform
+pkey: Use -help for summary.
+[..]
