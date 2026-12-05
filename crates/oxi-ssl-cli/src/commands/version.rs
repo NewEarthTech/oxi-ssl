@@ -16,7 +16,7 @@ const SPEC: Spec = Spec {
 };
 
 /// Runs the command.
-pub fn run(args: &[String], io: &mut Io<'_>) -> u8 {
+pub fn run(args: &[Vec<u8>], io: &mut Io<'_>) -> u8 {
     if let Err(error) = SPEC.parse(args) {
         return super::usage_error(SPEC.command, &SPEC, &error, io);
     }

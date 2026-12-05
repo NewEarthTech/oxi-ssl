@@ -81,13 +81,13 @@ const PROVIDED: &[(Algorithm, &str)] = &[
 ];
 
 /// Runs `list`.
-pub fn run(args: &[String], io: &mut Io<'_>) -> u8 {
+pub fn run(args: &[Vec<u8>], io: &mut Io<'_>) -> u8 {
     let parsed = match SPEC.parse(args) {
         Ok(parsed) => parsed,
         Err(error) => return usage_error(SPEC.command, &SPEC, &error, io),
     };
     if let Some(extra) = parsed.params.first() {
-        let error = ParseError::Extra(extra.clone());
+        let error = ParseError::Extra(extra.to_vec());
         return usage_error(SPEC.command, &SPEC, &error, io);
     }
     if parsed.opts.is_empty() {
@@ -101,7 +101,9 @@ pub fn run(args: &[String], io: &mut Io<'_>) -> u8 {
     if parsed.flag("digest-commands") {
         sections.push(columns(DIGEST_COMMANDS.iter().copied(), one_column));
     }
-    let select = parsed.value("select");
+    // A name that is not UTF-8 names no algorithm, so it selects nothing.
+    let select = parsed.value("select").map(String::from_utf8_lossy);
+    let select = select.as_deref();
     if parsed.flag("digest-algorithms") {
         sections.push(digest_algorithms(select));
     }

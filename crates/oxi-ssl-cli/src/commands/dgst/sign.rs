@@ -21,33 +21,33 @@ use crate::keys::file::KeySource;
 use crate::keys::signature::{self, SignatureParams};
 use crate::keys::split_pkeyopt;
 use crate::keys::table::{KeyType, Operation};
-use crate::opts::FileFormat;
+use crate::opts::{self, FileFormat};
 
 /// What a signing `dgst` command line asks for.
 pub(super) struct SignRequest<'a> {
-    key: &'a str,
+    key: &'a [u8],
     /// `-verify` came, so the key is read as a public key.
     public_key: bool,
     /// `-verify` or `-prverify` came.
     verify: bool,
     keyform: Option<FileFormat>,
-    signature: Option<&'a str>,
-    sigopts: &'a [&'a str],
+    signature: Option<&'a [u8]>,
+    sigopts: &'a [&'a [u8]],
     /// A digest was named, by an option or by the command's name.
     digest: bool,
     /// `-hmac`, its kin, or `-mac` came too.
     mac: bool,
     xoflen: bool,
-    out: Option<&'a str>,
+    out: Option<&'a [u8]>,
     /// The one input file; stdin without it.
-    file: Option<&'a str>,
+    file: Option<&'a [u8]>,
     format: Format,
 }
 
 impl<'a> SignRequest<'a> {
     /// The request `options` make with the key file `key`. `digest` says
     /// whether a digest was named.
-    pub(super) fn new(options: &'a Options<'a>, key: &'a str, digest: bool) -> Self {
+    pub(super) fn new(options: &'a Options<'a>, key: &'a [u8], digest: bool) -> Self {
         Self {
             key,
             public_key: options.public_key,
@@ -59,7 +59,7 @@ impl<'a> SignRequest<'a> {
             mac: options.hmac.is_some() || options.mac.is_some(),
             xoflen: options.xoflen.is_some(),
             out: options.out,
-            file: options.files.first().map(String::as_str),
+            file: options.files.first().copied(),
             format: options.format,
         }
     }
@@ -105,7 +105,10 @@ pub(super) fn run(request: &SignRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> 
             .and_then(|value| params.set(algorithm, name, value))
             .is_none()
         {
-            return Err(fail(io, &format!("Signature parameter error \"{opt}\"")));
+            return Err(fail(
+                io,
+                [b"Signature parameter error \"", opt, b"\""].concat(),
+            ));
         }
     }
     if request.xoflen {
@@ -116,7 +119,7 @@ pub(super) fn run(request: &SignRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> 
         None => None,
     };
     let message = read_input(request.file, io)?;
-    let name = request.file.unwrap_or("stdin");
+    let name = request.file.unwrap_or(b"stdin");
     let result = match (key, signature) {
         (key, Some(signature)) if request.verify => {
             let public = match key {
@@ -150,8 +153,8 @@ pub(super) fn run(request: &SignRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> 
 }
 
 /// Prints `line` on stderr and returns the exit code 1.
-fn fail(io: &mut Io<'_>, line: &str) -> u8 {
-    let _ = writeln!(io.stderr, "{line}");
+fn fail(io: &mut Io<'_>, line: impl AsRef<[u8]>) -> u8 {
+    say!(io.stderr, line);
     1
 }
 
@@ -184,19 +187,19 @@ fn load_key(request: &SignRequest<'_>, io: &mut Io<'_>) -> Result<Key, u8> {
 
 /// The `-signature` file. The oracle tells a file that does not open from
 /// one it cannot read, and an empty file is one it cannot read.
-fn read_signature(path: &str, io: &mut Io<'_>) -> Result<Vec<u8>, u8> {
-    let mut file = std::fs::File::open(path)
-        .map_err(|_| fail(io, &format!("Error opening signature file {path}")))?;
+fn read_signature(path: &[u8], io: &mut Io<'_>) -> Result<Vec<u8>, u8> {
+    let mut file = std::fs::File::open(opts::path(path))
+        .map_err(|_| fail(io, [b"Error opening signature file ", path].concat()))?;
     let mut signature = Vec::new();
     match file.read_to_end(&mut signature) {
         Ok(read) if read > 0 => Ok(signature),
-        _ => Err(fail(io, &format!("Error reading signature file {path}"))),
+        _ => Err(fail(io, [b"Error reading signature file ", path].concat())),
     }
 }
 
 /// The whole input: stdin, or a file, which must be a regular file because
 /// the oracle maps it into memory.
-fn read_input(path: Option<&str>, io: &mut Io<'_>) -> Result<Vec<u8>, u8> {
+fn read_input(path: Option<&[u8]>, io: &mut Io<'_>) -> Result<Vec<u8>, u8> {
     let mut message = Vec::new();
     let Some(path) = path else {
         return io
@@ -205,8 +208,8 @@ fn read_input(path: Option<&str>, io: &mut Io<'_>) -> Result<Vec<u8>, u8> {
             .map(|_| message)
             .map_err(|_| fail(io, "Read error in stdin"));
     };
-    let mut file = std::fs::File::open(path)
-        .map_err(|error| fail(io, &format!("{path}: {}", strerror(&error))))?;
+    let mut file = std::fs::File::open(opts::path(path))
+        .map_err(|error| fail(io, [path, b": ", strerror(&error).as_bytes()].concat()))?;
     if !file.metadata().is_ok_and(|meta| meta.is_file()) || file.read_to_end(&mut message).is_err()
     {
         return Err(fail(io, "Error: failed to use memory-mapped file"));
@@ -217,13 +220,16 @@ fn read_input(path: Option<&str>, io: &mut Io<'_>) -> Result<Vec<u8>, u8> {
 /// A signature as `dgst` prints it: raw bytes, or with `-hex` a line
 /// labelled with the key's algorithm and the input's name, its bytes
 /// joined by `:` for `-c`, or `hex *name` for `-r`.
-fn render(signature: &[u8], format: Format, label: &str, name: &str) -> Vec<u8> {
+fn render(signature: &[u8], format: Format, label: &str, name: &[u8]) -> Vec<u8> {
     if format.binary != Some(false) {
         return signature.to_vec();
     }
     let mut text = Vec::with_capacity(signature.len() * 3 + name.len() + label.len() + 8);
     if format.style != Style::Coreutils {
-        text.extend_from_slice(format!("{label}({name})= ").as_bytes());
+        text.extend_from_slice(label.as_bytes());
+        text.push(b'(');
+        text.extend_from_slice(name);
+        text.extend_from_slice(b")= ");
     }
     for (index, &byte) in signature.iter().enumerate() {
         if format.style == Style::Colons && index > 0 {
@@ -232,7 +238,8 @@ fn render(signature: &[u8], format: Format, label: &str, name: &str) -> Vec<u8> 
         text.extend_from_slice(&hex_pair(byte));
     }
     if format.style == Style::Coreutils {
-        text.extend_from_slice(format!(" *{name}").as_bytes());
+        text.extend_from_slice(b" *");
+        text.extend_from_slice(name);
     }
     text.push(b'\n');
     text
@@ -245,19 +252,19 @@ mod tests {
     #[test]
     fn a_signature_prints_raw_unless_hex_came_last() {
         let raw = Format::default();
-        assert_eq!(render(&[0xab, 0x01], raw, "ML-DSA-44", "m"), [0xab, 0x01]);
+        assert_eq!(render(&[0xab, 0x01], raw, "ML-DSA-44", b"m"), [0xab, 0x01]);
         let hex = Format {
             binary: Some(false),
             style: Style::Colons,
         };
         assert_eq!(
-            render(&[0xab, 0x01], hex, "ML-DSA-44", "m"),
+            render(&[0xab, 0x01], hex, "ML-DSA-44", b"m"),
             b"ML-DSA-44(m)= ab:01\n"
         );
         let coreutils = Format {
             binary: Some(false),
             style: Style::Coreutils,
         };
-        assert_eq!(render(&[0xab], coreutils, "", "stdin"), b"ab *stdin\n");
+        assert_eq!(render(&[0xab], coreutils, "", b"stdin"), b"ab *stdin\n");
     }
 }

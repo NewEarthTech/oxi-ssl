@@ -68,10 +68,10 @@ const SPEC: Spec = Spec {
 /// A `pkey` command line, read before any work is done.
 #[derive(Debug, Default)]
 struct PkeyRequest<'a> {
-    input: Option<&'a str>,
+    input: Option<&'a [u8]>,
     inform: Option<FileFormat>,
     pubin: bool,
-    out: Option<&'a str>,
+    out: Option<&'a [u8]>,
     der: bool,
     pubout: bool,
     noout: bool,
@@ -82,7 +82,7 @@ struct PkeyRequest<'a> {
     codecs: KeyCodecs,
     /// The one option the table does not list, which the oracle tries as a
     /// cipher name.
-    cipher: Option<String>,
+    cipher: Option<&'a [u8]>,
 }
 
 impl PkeyRequest<'_> {
@@ -114,7 +114,7 @@ impl Key {
 }
 
 /// Runs `pkey`.
-pub fn run(args: &[String], io: &mut Io<'_>) -> u8 {
+pub fn run(args: &[Vec<u8>], io: &mut Io<'_>) -> u8 {
     match parse(args, io).and_then(|request| convert(&request, io)) {
         Ok(code) | Err(code) => code,
     }
@@ -124,7 +124,7 @@ fn fail(error: &ParseError, io: &mut Io<'_>) -> u8 {
     usage_error("pkey", &SPEC, error, io)
 }
 
-fn parse<'a>(args: &'a [String], io: &mut Io<'_>) -> Result<PkeyRequest<'a>, u8> {
+fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<PkeyRequest<'a>, u8> {
     let mut request = PkeyRequest::default();
     let mut parser = SPEC.parser(args);
     for token in parser.by_ref() {
@@ -136,7 +136,8 @@ fn parse<'a>(args: &'a [String], io: &mut Io<'_>) -> Result<PkeyRequest<'a>, u8>
                     continue;
                 }
                 Some(first) => {
-                    return Err(fail(&ParseError::MultipleCiphers(first, name), io));
+                    let error = ParseError::MultipleCiphers(first.to_vec(), name.to_vec());
+                    return Err(fail(&error, io));
                 }
             },
             Err(error) => return Err(fail(&error, io)),
@@ -144,10 +145,10 @@ fn parse<'a>(args: &'a [String], io: &mut Io<'_>) -> Result<PkeyRequest<'a>, u8>
         let value = value.unwrap_or_default();
         match opt {
             "in" => request.input = Some(value),
-            "inform" => request.inform = FileFormat::parse(value),
+            "inform" => request.inform = FileFormat::parse(value).ok(),
             "pubin" => request.pubin = true,
             "out" => request.out = Some(value),
-            "outform" => request.der = FileFormat::parse(value) == Some(FileFormat::Der),
+            "outform" => request.der = FileFormat::parse(value) == Ok(FileFormat::Der),
             "encopt" => request.codecs.encopt(value),
             "traditional" => request.traditional = true,
             "pubout" => request.pubout = true,
@@ -157,7 +158,7 @@ fn parse<'a>(args: &'a [String], io: &mut Io<'_>) -> Result<PkeyRequest<'a>, u8>
             "check" | "pubcheck" => request.check = true,
             "provparam" => {
                 if let Err(line) = request.codecs.provparam(value) {
-                    let _ = writeln!(io.stderr, "pkey: {line}");
+                    say!(io.stderr, "pkey: ", line);
                     return Err(1);
                 }
             }
@@ -166,8 +167,8 @@ fn parse<'a>(args: &'a [String], io: &mut Io<'_>) -> Result<PkeyRequest<'a>, u8>
     }
     if let Some(param) = parser.params().into_iter().next() {
         let error = match request.cipher.take() {
-            Some(cipher) => ParseError::ExtraUnknown(cipher, param),
-            None => ParseError::Extra(param),
+            Some(cipher) => ParseError::ExtraUnknown(cipher.to_vec(), param.to_vec()),
+            None => ParseError::Extra(param.to_vec()),
         };
         return Err(fail(&error, io));
     }
@@ -187,7 +188,7 @@ fn parse<'a>(args: &'a [String], io: &mut Io<'_>) -> Result<PkeyRequest<'a>, u8>
         request.traditional = false;
     }
     if let Some(cipher) = request.cipher.take() {
-        return Err(fail(&ParseError::UnknownCipher(cipher), io));
+        return Err(fail(&ParseError::UnknownCipher(cipher.to_vec()), io));
     }
     Ok(request)
 }
@@ -251,7 +252,7 @@ fn render(
                 }
                 let Some(encoded) = encode_private(key, request.der, &request.codecs) else {
                     if let Some(EncoptError::MissingValue(text)) = request.codecs.encopt_error() {
-                        let _ = writeln!(io.stderr, "Missing encoder option value: {text}");
+                        say!(io.stderr, "Missing encoder option value: ", text);
                     }
                     return 1;
                 };

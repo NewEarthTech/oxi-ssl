@@ -115,19 +115,19 @@ impl Op {
 #[derive(Debug, Default)]
 struct PkeyutlRequest<'a> {
     op: Op,
-    input: Option<&'a str>,
-    inkey: Option<&'a str>,
+    input: Option<&'a [u8]>,
+    inkey: Option<&'a [u8]>,
     keyform: Option<FileFormat>,
     pubin: bool,
-    peerkey: Option<&'a str>,
+    peerkey: Option<&'a [u8]>,
     peerform: Option<FileFormat>,
-    sigfile: Option<&'a str>,
-    out: Option<&'a str>,
-    secret: Option<&'a str>,
+    sigfile: Option<&'a [u8]>,
+    out: Option<&'a [u8]>,
+    secret: Option<&'a [u8]>,
     hexdump: bool,
     rawin: bool,
-    digest: Option<&'a str>,
-    pkeyopts: Vec<&'a str>,
+    digest: Option<&'a [u8]>,
+    pkeyopts: Vec<&'a [u8]>,
     codecs: KeyCodecs,
 }
 
@@ -183,7 +183,7 @@ const ONESHOT_NOT_A_FILE: &str = "Error: failed to use memory-mapped file";
 const OPERATION_ERROR: &str = "Public Key operation error";
 
 /// Runs `pkeyutl`.
-pub fn run(args: &[String], io: &mut Io<'_>) -> u8 {
+pub fn run(args: &[Vec<u8>], io: &mut Io<'_>) -> u8 {
     match parse(args, io).and_then(|request| operate(&request, io)) {
         Ok(code) | Err(code) => code,
     }
@@ -193,13 +193,15 @@ fn fail(error: &ParseError, io: &mut Io<'_>) -> u8 {
     usage_error("pkeyutl", &SPEC, error, io)
 }
 
-fn parse<'a>(args: &'a [String], io: &mut Io<'_>) -> Result<PkeyutlRequest<'a>, u8> {
+fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<PkeyutlRequest<'a>, u8> {
     let mut request = PkeyutlRequest::default();
     let mut parser = SPEC.parser(args);
     for token in parser.by_ref() {
         let (opt, value) = match token {
             Ok(Token::Opt(opt, value)) => (opt.name, value),
-            Ok(Token::Unlisted(name)) => return Err(fail(&ParseError::Unknown(name), io)),
+            Ok(Token::Unlisted(name)) => {
+                return Err(fail(&ParseError::Unknown(name.to_vec()), io));
+            }
             Err(error) => return Err(fail(&error, io)),
         };
         let value = value.unwrap_or_default();
@@ -211,10 +213,10 @@ fn parse<'a>(args: &'a [String], io: &mut Io<'_>) -> Result<PkeyutlRequest<'a>, 
             "decap" => request.op = Op::Decap,
             "in" => request.input = Some(value),
             "inkey" => request.inkey = Some(value),
-            "keyform" => request.keyform = FileFormat::parse(value),
+            "keyform" => request.keyform = FileFormat::parse(value).ok(),
             "pubin" => request.pubin = true,
             "peerkey" => request.peerkey = Some(value),
-            "peerform" => request.peerform = FileFormat::parse(value),
+            "peerform" => request.peerform = FileFormat::parse(value).ok(),
             "sigfile" => request.sigfile = Some(value),
             "out" => request.out = Some(value),
             "secret" => request.secret = Some(value),
@@ -224,7 +226,7 @@ fn parse<'a>(args: &'a [String], io: &mut Io<'_>) -> Result<PkeyutlRequest<'a>, 
             "pkeyopt" => request.pkeyopts.push(value),
             "provparam" => {
                 if let Err(line) = request.codecs.provparam(value) {
-                    let _ = writeln!(io.stderr, "pkeyutl: {line}");
+                    say!(io.stderr, "pkeyutl: ", line);
                     return Err(1);
                 }
             }
@@ -232,7 +234,7 @@ fn parse<'a>(args: &'a [String], io: &mut Io<'_>) -> Result<PkeyutlRequest<'a>, 
         }
     }
     if let Some(param) = parser.params().into_iter().next() {
-        return Err(fail(&ParseError::Extra(param), io));
+        return Err(fail(&ParseError::Extra(param.to_vec()), io));
     }
     let usage = if request.inkey.is_none() {
         Some("no private key given (-inkey parameter).")
@@ -248,7 +250,7 @@ fn parse<'a>(args: &'a [String], io: &mut Io<'_>) -> Result<PkeyutlRequest<'a>, 
         None
     };
     if let Some(line) = usage {
-        return Err(fail(&ParseError::Usage(line.to_string()), io));
+        return Err(fail(&ParseError::Usage(line), io));
     }
     Ok(request)
 }
@@ -274,7 +276,7 @@ fn operate(request: &PkeyutlRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
         _ => None,
     };
     let params = pkeyopt_params(request.op, algorithm, &request.pkeyopts).map_err(|opt| {
-        let _ = writeln!(io.stderr, "pkeyutl: Can't set parameter \"{opt}\":");
+        say!(io.stderr, "pkeyutl: Can't set parameter \"", opt, "\":");
         1u8
     })?;
     match (request.op, request.sigfile) {
@@ -357,7 +359,7 @@ fn signs_message(algorithm: KeyAlgorithm) -> bool {
 /// type and, for EC, on its curve.
 fn load_peer(
     request: &PkeyutlRequest<'_>,
-    path: &str,
+    path: &[u8],
     key: &Key,
     io: &mut Io<'_>,
 ) -> Result<PublicKey, u8> {
@@ -371,7 +373,7 @@ fn load_peer(
         1u8
     };
     let Ok(peer) = source.public_key(&request.codecs, io) else {
-        let _ = writeln!(io.stderr, "Error reading peer key {path}");
+        say!(io.stderr, "Error reading peer key ", path);
         return Err(setup_failed(io));
     };
     let own = key.public();
@@ -444,8 +446,8 @@ fn load_key(request: &PkeyutlRequest<'_>, io: &mut Io<'_>) -> Result<Key, u8> {
 fn pkeyopt_params<'a>(
     op: Op,
     algorithm: KeyAlgorithm,
-    pkeyopts: &[&'a str],
-) -> Result<Params, &'a str> {
+    pkeyopts: &[&'a [u8]],
+) -> Result<Params, &'a [u8]> {
     let mut params = match op {
         Op::Sign | Op::Verify => Params::Signature(SignatureParams::default()),
         Op::Encap => Params::Kem(None),
@@ -457,14 +459,14 @@ fn pkeyopt_params<'a>(
         let set = match (&mut params, algorithm) {
             (Params::Signature(params), algorithm) => params.set(algorithm, name, value),
             (Params::Kem(ikme), KeyAlgorithm::MlKem(_)) => match name {
-                "hexikme" | "ikme" => text_or_hex(name == "hexikme", value)
+                b"hexikme" | b"ikme" => text_or_hex(name == b"hexikme", value)
                     .and_then(|bytes| <[u8; 32]>::try_from(&bytes[..]).ok())
                     .map(|m| *ikme = Some(Zeroizing::new(m))),
                 _ => None,
             },
             // Decapsulation takes the encapsulation entropy and ignores it.
             (Params::None, KeyAlgorithm::MlKem(_)) if op == Op::Decap => match name {
-                "hexikme" | "ikme" => text_or_hex(name == "hexikme", value).map(drop),
+                b"hexikme" | b"ikme" => text_or_hex(name == b"hexikme", value).map(drop),
                 _ => None,
             },
             _ => None,
@@ -477,7 +479,7 @@ fn pkeyopt_params<'a>(
 /// Opens `-out`, or stdout without it. `command` prefixes the message when
 /// the file does not open.
 fn open_sink(
-    path: Option<&str>,
+    path: Option<&[u8]>,
     access: Access,
     command: Option<&str>,
     io: &mut Io<'_>,
@@ -490,9 +492,9 @@ fn open_sink(
     }
 }
 
-fn read_signature(path: &str, io: &mut Io<'_>) -> Result<Vec<u8>, u8> {
-    std::fs::read(path).map_err(|_| {
-        let _ = writeln!(io.stderr, "Can't open signature file {path}");
+fn read_signature(path: &[u8], io: &mut Io<'_>) -> Result<Vec<u8>, u8> {
+    std::fs::read(crate::opts::path(path)).map_err(|_| {
+        say!(io.stderr, "Can't open signature file ", path);
         1
     })
 }

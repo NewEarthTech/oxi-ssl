@@ -390,3 +390,132 @@ fn default_digest_and_digest_commands_match() {
         },
     );
 }
+
+/// Command lines whose arguments are bytes that are not UTF-8, and file
+/// names that `dgst -r` escapes, run in a folder of such files. The oracle
+/// takes every argument as the bytes given, so the exit code, stdout, and
+/// the readable stderr lines must match. Unix only: Windows hands a program
+/// UTF-16 arguments and takes no newline in a file name.
+#[cfg(unix)]
+mod byte_arguments {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+    use std::path::{Path, PathBuf};
+    use std::process::Output;
+
+    use super::{Oracle, fs, oxi_ssl};
+
+    /// The files of the folder the commands run in, by their names.
+    const FILES: &[(&[u8], &[u8])] = &[
+        (b"f\xff.txt", b"abc"),
+        (b"\xfe", b""),
+        (b"plain.txt", b"The quick brown fox"),
+    ];
+
+    fn folder() -> PathBuf {
+        let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("cli_dgst_byte_arguments");
+        fs::create_dir_all(&dir).unwrap_or_else(|err| panic!("{}: {err}", dir.display()));
+        for (name, body) in FILES {
+            let path = dir.join(OsStr::from_bytes(name));
+            fs::write(&path, body).unwrap_or_else(|err| panic!("{}: {err}", path.display()));
+        }
+        dir
+    }
+
+    fn run(binary: &Path, dir: &Path, args: &[&[u8]]) -> Output {
+        std::process::Command::new(binary)
+            .current_dir(dir)
+            .env("OPENSSL_CONF", "/dev/null")
+            .args(args.iter().map(|arg| OsStr::from_bytes(arg)))
+            .output()
+            .unwrap_or_else(|err| panic!("{}: {err}", binary.display()))
+    }
+
+    /// Stderr without the oracle's error-stack lines, which oxi-ssl does
+    /// not print.
+    fn readable(stderr: &[u8]) -> Vec<&[u8]> {
+        stderr
+            .split(|&byte| byte == b'\n')
+            .filter(|line| {
+                let hex = line
+                    .iter()
+                    .take_while(|byte| byte.is_ascii_hexdigit())
+                    .count();
+                !(hex > 0 && line[hex..].starts_with(b":error:"))
+            })
+            .collect()
+    }
+
+    fn compare(oracle: &Oracle, dir: &Path, args: &[&[u8]]) {
+        let theirs = run(&oracle.path, dir, args);
+        let ours = run(oxi_ssl(), dir, args);
+        let shown: Vec<String> = args
+            .iter()
+            .map(|arg| String::from_utf8_lossy(arg).into_owned())
+            .collect();
+        assert_eq!(
+            (
+                ours.status.code(),
+                ours.stdout.escape_ascii().to_string(),
+                readable(&ours.stderr)
+                    .iter()
+                    .map(|line| line.escape_ascii().to_string())
+                    .collect::<Vec<_>>()
+            ),
+            (
+                theirs.status.code(),
+                theirs.stdout.escape_ascii().to_string(),
+                readable(&theirs.stderr)
+                    .iter()
+                    .map(|line| line.escape_ascii().to_string())
+                    .collect::<Vec<_>>()
+            ),
+            "{}: {shown:?}",
+            oracle.version
+        );
+    }
+
+    /// The command lines, each run by both binaries.
+    pub(super) const LINES: &[&[&[u8]]] = &[
+        &[b"dgst", b"-sha256", b"f\xff.txt", b"\xfe"],
+        &[b"dgst", b"-sha256", b"-r", b"f\xff.txt"],
+        &[b"dgst", b"-sha256", b"-c", b"f\xff.txt", b"missing\xff"],
+        &[b"dgst", b"-sha256", b"-hmac", b"\xff\xfe", b"plain.txt"],
+        &[b"dgst", b"-sha256", b"-hmac\xff", b"plain.txt"],
+        &[b"dgst", b"-sha256", b"-out", b"o\xff/x", b"plain.txt"],
+        &[
+            b"sha256",
+            b"-mac",
+            b"HMAC",
+            b"-macopt",
+            b"key:\xff",
+            b"plain.txt",
+        ],
+        &[b"pkey", b"-in", b"missing\xff.pem"],
+        &[b"pkey", b"-in", b"f\xff.txt"],
+        &[b"rand", b"-hex", b"4\xff"],
+    ];
+
+    #[test]
+    fn arguments_are_taken_as_the_bytes_given() {
+        let oracles = oxi_ssl_conformance::oracles();
+        if oracles.is_empty() {
+            eprintln!("SKIP: byte arguments: no `openssl` oracle");
+            return;
+        }
+        let dir = folder();
+        for oracle in &oracles {
+            let mut compared = 0;
+            for line in LINES {
+                // 3.5 words a key it cannot decode differently
+                // (docs/research/cli-keys.md); the bytes are the same.
+                if line.first() == Some(&&b"pkey"[..]) && !oracle.at_least(4, 1) {
+                    continue;
+                }
+                compare(oracle, &dir, line);
+                compared += 1;
+            }
+            println!("byte arguments: {}: {compared} lines", oracle.version);
+        }
+    }
+}

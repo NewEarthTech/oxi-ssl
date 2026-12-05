@@ -13,7 +13,7 @@ use zeroize::Zeroizing;
 use super::codec::KeyCodecs;
 use crate::Io;
 use crate::commands::strerror;
-use crate::opts::FileFormat;
+use crate::opts::{self, FileFormat};
 
 const PRIVATE_KEY_LABEL: &str = "PRIVATE KEY";
 const PUBLIC_KEY_LABEL: &str = "PUBLIC KEY";
@@ -27,8 +27,9 @@ pub struct Reported;
 #[derive(Clone, Copy, Debug)]
 pub struct KeySource<'a> {
     /// The file, or `None` for stdin.
-    pub path: Option<&'a str>,
-    /// `-inform` or `-keyform`. `None`, and PKCS#12, read PEM or DER.
+    pub path: Option<&'a [u8]>,
+    /// `-inform` or `-keyform`. `None`, and the formats read as either,
+    /// read PEM or DER.
     pub format: Option<FileFormat>,
     /// What the messages say the key is: `None` gives "private key from
     /// FILE", and `Some("key")` gives "private key of key from FILE".
@@ -48,9 +49,10 @@ impl KeySource<'_> {
         let key = match self.format {
             Some(FileFormat::Der) => private_from_der(&bytes, codecs),
             Some(FileFormat::Pem) => private_from_pem(&bytes, codecs),
-            Some(FileFormat::Pkcs12) | None => {
+            Some(FileFormat::Any) | None => {
                 private_from_der(&bytes, codecs).or_else(|| private_from_pem(&bytes, codecs))
             }
+            Some(FileFormat::Microsoft) => None,
         };
         key.ok_or_else(|| self.undecodable(io))
     }
@@ -69,15 +71,16 @@ impl KeySource<'_> {
         let key = match self.format {
             Some(FileFormat::Der) => public_from_der(&bytes, codecs),
             Some(FileFormat::Pem) => public_from_pem(&bytes, codecs),
-            Some(FileFormat::Pkcs12) | None => {
+            Some(FileFormat::Any) | None => {
                 public_from_der(&bytes, codecs).or_else(|| public_from_pem(&bytes, codecs))
             }
+            Some(FileFormat::Microsoft) => None,
         };
         key.ok_or_else(|| self.undecodable(io))
     }
 
-    fn name(&self) -> &str {
-        self.path.unwrap_or("<stdin>")
+    fn name(&self) -> &[u8] {
+        self.path.unwrap_or(b"<stdin>")
     }
 
     fn what(&self) -> String {
@@ -89,18 +92,20 @@ impl KeySource<'_> {
 
     fn read(&self, io: &mut Io<'_>) -> Result<Zeroizing<Vec<u8>>, Reported> {
         let read = match self.path {
-            Some(path) => std::fs::File::open(path).and_then(|mut file| {
+            Some(path) => std::fs::File::open(opts::path(path)).and_then(|mut file| {
                 let len = file.metadata().map_or(0, |meta| meta.len());
                 read_secret(&mut file, usize::try_from(len).unwrap_or(0))
             }),
             None => read_secret(io.stdin, 0),
         };
         read.map_err(|error| {
-            let _ = writeln!(
+            say!(
                 io.stderr,
-                "Could not open file or uri for loading {} from {}: {}",
+                "Could not open file or uri for loading ",
                 self.what(),
+                " from ",
                 self.name(),
+                ": ",
                 strerror(&error)
             );
             Reported
@@ -108,10 +113,11 @@ impl KeySource<'_> {
     }
 
     fn undecodable(&self, io: &mut Io<'_>) -> Reported {
-        let _ = writeln!(
+        say!(
             io.stderr,
-            "Could not find or decode {} from {}",
+            "Could not find or decode ",
             self.what(),
+            " from ",
             self.name()
         );
         Reported
@@ -189,13 +195,15 @@ fn public_from_pem(text: &[u8], private: Option<&KeyCodecs>) -> Option<PublicKey
 
 /// Opens an input file, or says why not as the oracle does:
 /// `Can't open "FILE" for reading, REASON`.
-pub fn open_input(path: &str, io: &mut Io<'_>) -> Option<std::fs::File> {
-    match std::fs::File::open(path) {
+pub fn open_input(path: &[u8], io: &mut Io<'_>) -> Option<std::fs::File> {
+    match std::fs::File::open(opts::path(path)) {
         Ok(file) => Some(file),
         Err(error) => {
-            let _ = writeln!(
+            say!(
                 io.stderr,
-                "Can't open \"{path}\" for reading, {}",
+                "Can't open \"",
+                path,
+                "\" for reading, ",
                 strerror(&error)
             );
             None
@@ -221,7 +229,7 @@ pub enum Access {
 ///
 /// The error that kept the file from opening.
 pub fn create_output(
-    path: &str,
+    path: &[u8],
     access: Access,
     command: Option<&str>,
     io: &mut Io<'_>,
@@ -232,13 +240,18 @@ pub fn create_output(
     if access == Access::Private {
         std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
     }
-    options.open(path).inspect_err(|error| {
+    #[cfg(not(unix))]
+    let _ = access;
+    options.open(opts::path(path)).inspect_err(|error| {
         let prefix = command
             .map(|command| format!("{command}: "))
             .unwrap_or_default();
-        let _ = writeln!(
+        say!(
             io.stderr,
-            "{prefix}Can't open \"{path}\" for writing, {}",
+            prefix,
+            "Can't open \"",
+            path,
+            "\" for writing, ",
             strerror(error)
         );
     })

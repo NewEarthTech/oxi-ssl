@@ -139,35 +139,35 @@ enum Style {
 #[derive(Default)]
 struct Options<'a> {
     /// The one option the table does not list, which must name a digest.
-    digest: Option<String>,
+    digest: Option<&'a [u8]>,
     format: Format,
-    out: Option<&'a str>,
+    out: Option<&'a [u8]>,
     xoflen: Option<usize>,
     /// The key of `-hmac`, `-hmac-env`, `-hmac-stdin` or `-fips-fingerprint`.
     hmac: Option<Zeroizing<Vec<u8>>>,
-    mac: Option<&'a str>,
-    macopts: Vec<&'a str>,
+    mac: Option<&'a [u8]>,
+    macopts: Vec<&'a [u8]>,
     /// The key file of the last `-sign`, `-verify`, or `-prverify`.
-    key: Option<&'a str>,
+    key: Option<&'a [u8]>,
     /// Whether any `-verify` came, which reads the key as a public key.
     public_key: bool,
     /// Whether any `-verify` or `-prverify` came.
     verify: bool,
     keyform: Option<FileFormat>,
-    signature: Option<&'a str>,
-    sigopts: Vec<&'a str>,
-    files: Vec<String>,
+    signature: Option<&'a [u8]>,
+    sigopts: Vec<&'a [u8]>,
+    files: Vec<&'a [u8]>,
 }
 
 /// Runs `dgst`.
-pub fn run(args: &[String], io: &mut Io<'_>) -> u8 {
+pub fn run(args: &[Vec<u8>], io: &mut Io<'_>) -> u8 {
     run_as("dgst", None, args, io)
 }
 
 /// Runs `dgst` under the name `command`, which prefixes its usage errors,
 /// with the digest `preset` until an option names another, as `sha256`
 /// runs it.
-pub fn run_as(command: &str, preset: Option<Algorithm>, args: &[String], io: &mut Io<'_>) -> u8 {
+pub fn run_as(command: &str, preset: Option<Algorithm>, args: &[Vec<u8>], io: &mut Io<'_>) -> u8 {
     let mut random = RandomState::default();
     let code = match digest(command, preset, args, &mut random, io) {
         Ok(code) | Err(code) => code,
@@ -180,7 +180,7 @@ pub fn run_as(command: &str, preset: Option<Algorithm>, args: &[String], io: &mu
 fn digest(
     command: &str,
     preset: Option<Algorithm>,
-    args: &[String],
+    args: &[Vec<u8>],
     random: &mut RandomState,
     io: &mut Io<'_>,
 ) -> Result<u8, u8> {
@@ -190,11 +190,14 @@ fn digest(
         return Err(1);
     }
     random.load(io)?;
-    let algorithm = match &options.digest {
-        Some(name) => match Algorithm::from_name(name) {
+    let algorithm = match options.digest {
+        Some(name) => match std::str::from_utf8(name)
+            .ok()
+            .and_then(Algorithm::from_name)
+        {
             Some(algorithm) => Some(algorithm),
             None => {
-                let error = ParseError::UnknownDigest(name.clone());
+                let error = ParseError::UnknownDigest(name.to_vec());
                 return Err(usage_error(command, &SPEC, &error, io));
             }
         },
@@ -255,7 +258,7 @@ fn digest(
 /// reads them: `-list`, `-help`, `-hmac-env` and `-hmac-stdin`.
 fn parse<'a>(
     command: &str,
-    args: &'a [String],
+    args: &'a [Vec<u8>],
     random: &mut RandomState,
     io: &mut Io<'_>,
 ) -> Result<Options<'a>, u8> {
@@ -266,7 +269,7 @@ fn parse<'a>(
             Ok(Token::Opt(opt, value)) => (opt.name, value),
             Ok(Token::Unlisted(name)) => {
                 if let Some(first) = options.digest.take() {
-                    let error = ParseError::MultipleDigests(first, name);
+                    let error = ParseError::MultipleDigests(first.to_vec(), name.to_vec());
                     return Err(usage_error(command, &SPEC, &error, io));
                 }
                 options.digest = Some(name);
@@ -289,9 +292,9 @@ fn parse<'a>(
                     .ok()
                     .and_then(|n| usize::try_from(n).ok());
             }
-            ("hmac", Some(key)) => options.hmac = Some(Zeroizing::new(key.as_bytes().to_vec())),
+            ("hmac", Some(key)) => options.hmac = Some(Zeroizing::new(key.to_vec())),
             ("hmac-env", Some(var)) => {
-                options.hmac = Some(env(var).map_err(|line| fail(io, &line))?);
+                options.hmac = Some(env(var).map_err(|line| fail(io, line))?);
             }
             ("hmac-stdin", _) => {
                 options.hmac = Some(read_key_line(io.stdin).map_err(|line| fail(io, line))?);
@@ -311,7 +314,7 @@ fn parse<'a>(
                 options.key = key;
                 options.verify = true;
             }
-            ("keyform", Some(value)) => options.keyform = FileFormat::parse(value),
+            ("keyform", Some(value)) => options.keyform = FileFormat::parse(value).ok(),
             ("signature", value) => options.signature = value,
             ("sigopt", Some(value)) => options.sigopts.push(value),
             _ => {}
@@ -322,8 +325,8 @@ fn parse<'a>(
 }
 
 /// Prints `line` on stderr and returns the exit code 1.
-fn fail(io: &mut Io<'_>, line: &str) -> u8 {
-    let _ = writeln!(io.stderr, "{line}");
+fn fail(io: &mut Io<'_>, line: impl AsRef<[u8]>) -> u8 {
+    say!(io.stderr, line);
     1
 }
 
@@ -348,8 +351,8 @@ fn list(io: &mut Io<'_>) -> u8 {
 fn mac_key(
     command: &str,
     hmac: Option<Zeroizing<Vec<u8>>>,
-    mac: Option<&str>,
-    macopts: &[&str],
+    mac: Option<&[u8]>,
+    macopts: &[&[u8]],
     algorithm: Option<Algorithm>,
     io: &mut Io<'_>,
 ) -> Result<Option<Zeroizing<Vec<u8>>>, u8> {
@@ -359,15 +362,18 @@ fn mac_key(
     if hmac.is_some() {
         return Err(fail(io, "MAC and signing key cannot both be specified"));
     }
-    if !mac.eq_ignore_ascii_case("HMAC") {
-        return Err(fail(io, &format!("Error initializing {mac} context")));
+    if !mac.eq_ignore_ascii_case(b"HMAC") {
+        return Err(fail(
+            io,
+            [b"Error initializing ", mac, b" context"].concat(),
+        ));
     }
     let mut key = None;
     for opt in macopts {
-        key = Some(macopt(opt, io).map_err(|line| fail(io, &line))?);
+        key = Some(macopt(opt, io).map_err(|line| fail(io, line))?);
     }
     let Some(key) = key else {
-        return Err(fail(io, &format!("{command}: Error generating HMAC key")));
+        return Err(fail(io, format!("{command}: Error generating HMAC key")));
     };
     if algorithm.is_none() {
         return Err(fail(io, "Error setting context"));
@@ -380,29 +386,29 @@ fn mac_key(
 /// `keystdin`, `keyfile:`, `keyenv:` and `keyenvhex:` are spelled exactly;
 /// the last two pass the variable on as `key:` and `hexkey:`, whose names
 /// ignore case.
-fn macopt(opt: &str, io: &mut Io<'_>) -> Result<Zeroizing<Vec<u8>>, String> {
-    if opt == "keystdin" {
-        return read_key_line(io.stdin).map_err(str::to_string);
+fn macopt(opt: &[u8], io: &mut Io<'_>) -> Result<Zeroizing<Vec<u8>>, Vec<u8>> {
+    if opt == b"keystdin" {
+        return read_key_line(io.stdin).map_err(|line| line.as_bytes().to_vec());
     }
-    if let Some(path) = opt.strip_prefix("keyfile:") {
+    if let Some(path) = opt.strip_prefix(b"keyfile:") {
         return key_file(path);
     }
-    if let Some(name) = opt.strip_prefix("keyenv:") {
+    if let Some(name) = opt.strip_prefix(b"keyenv:") {
         return mac_param(b"key", &env(name)?);
     }
-    if let Some(name) = opt.strip_prefix("keyenvhex:") {
+    if let Some(name) = opt.strip_prefix(b"keyenvhex:") {
         return mac_param(b"hexkey", &env(name)?);
     }
-    match opt.split_once(':') {
-        Some((name, value)) => mac_param(name.as_bytes(), value.as_bytes()),
-        None => Err(format!("MAC parameter error \"{opt}\"")),
+    match opt.iter().position(|&byte| byte == b':') {
+        Some(colon) => mac_param(&opt[..colon], &opt[colon + 1..]),
+        None => Err([b"MAC parameter error \"", opt, b"\""].concat()),
     }
 }
 
 /// The key the HMAC parameter `name:value` sets: `key:` takes the bytes,
 /// `hexkey:` takes hex digits in pairs, either all run together or all
 /// separated by colons.
-fn mac_param(name: &[u8], value: &[u8]) -> Result<Zeroizing<Vec<u8>>, String> {
+fn mac_param(name: &[u8], value: &[u8]) -> Result<Zeroizing<Vec<u8>>, Vec<u8>> {
     let key = if name.eq_ignore_ascii_case(b"key") {
         Some(Zeroizing::new(value.to_vec()))
     } else if name.eq_ignore_ascii_case(b"hexkey") {
@@ -412,11 +418,7 @@ fn mac_param(name: &[u8], value: &[u8]) -> Result<Zeroizing<Vec<u8>>, String> {
     };
     match key {
         Some(key) if !key.is_empty() => Ok(key),
-        _ => Err(format!(
-            "MAC parameter error \"{}:{}\"",
-            String::from_utf8_lossy(name),
-            String::from_utf8_lossy(value)
-        )),
+        _ => Err([b"MAC parameter error \"", name, b":", value, b"\""].concat()),
     }
 }
 
@@ -443,25 +445,26 @@ fn hex_digit(symbol: u8) -> Option<u8> {
 }
 
 /// The value of the environment variable `name`.
-fn env(name: &str) -> Result<Zeroizing<Vec<u8>>, String> {
-    match std::env::var_os(name) {
+fn env(name: &[u8]) -> Result<Zeroizing<Vec<u8>>, Vec<u8>> {
+    match std::env::var_os(opts::os_str(name)) {
         Some(value) => Ok(Zeroizing::new(value.into_encoded_bytes())),
-        None => Err(format!("No environment variable {name}")),
+        None => Err([b"No environment variable ", name].concat()),
     }
 }
 
 /// `-macopt keyfile:path`: the whole file is the key.
-fn key_file(path: &str) -> Result<Zeroizing<Vec<u8>>, String> {
-    let mut file = std::fs::File::open(path).map_err(|_| format!("Can't open file {path}"))?;
+fn key_file(path: &[u8]) -> Result<Zeroizing<Vec<u8>>, Vec<u8>> {
+    let mut file =
+        std::fs::File::open(opts::path(path)).map_err(|_| [b"Can't open file ", path].concat())?;
     // Sized up front, so growing the buffer leaves no copy of the key behind.
     let len = file.metadata().map_or(0, |meta| meta.len());
     let mut key = Zeroizing::new(Vec::with_capacity(
         usize::try_from(len).unwrap_or(0).saturating_add(1),
     ));
     file.read_to_end(&mut key)
-        .map_err(|_| format!("Can't read file {path}"))?;
+        .map_err(|_| [b"Can't read file ", path].concat())?;
     if key.is_empty() {
-        return Err(format!("File {path} is empty"));
+        return Err([b"File ", path, b" is empty"].concat());
     }
     Ok(key)
 }
@@ -632,20 +635,25 @@ impl Job<'_> {
     /// the exit code: 1 when any input failed.
     fn run(
         &self,
-        files: &[String],
+        files: &[&[u8]],
         stdin: &mut dyn Read,
         out: &mut dyn Write,
         err: &mut dyn Write,
     ) -> u8 {
         if files.is_empty() {
-            return self.one(stdin, "stdin", false, out, err);
+            return self.one(stdin, b"stdin", false, out, err);
         }
         let mut code = 0;
-        for name in files {
-            let result = match std::fs::File::open(name) {
+        for &name in files {
+            let result = match std::fs::File::open(opts::path(name)) {
                 Ok(mut file) => self.one(&mut file, name, true, out, err),
+                Err(error) if name.is_empty() => {
+                    // The oracle prints the reason alone for an empty name.
+                    say!(err, strerror(&error));
+                    1
+                }
                 Err(error) => {
-                    let _ = writeln!(err, "{name}: {}", strerror(&error));
+                    say!(err, name, ": ", strerror(&error));
                     1
                 }
             };
@@ -657,7 +665,7 @@ impl Job<'_> {
     fn one(
         &self,
         input: &mut dyn Read,
-        name: &str,
+        name: &[u8],
         is_file: bool,
         out: &mut dyn Write,
         err: &mut dyn Write,
@@ -670,7 +678,7 @@ impl Job<'_> {
                 Ok(n) => state.update(buf.get(..n).unwrap_or_default()),
                 Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
                 Err(_) => {
-                    let _ = writeln!(err, "Read error in {name}");
+                    say!(err, "Read error in ", name);
                     return 1;
                 }
             }
@@ -692,7 +700,7 @@ impl Job<'_> {
         &self,
         output: Output<'_>,
         hmac_file: bool,
-        name: &str,
+        name: &[u8],
         out: &mut dyn Write,
     ) -> std::io::Result<()> {
         if self.format.binary == Some(true) {
@@ -701,7 +709,9 @@ impl Job<'_> {
         let style = self.format.style;
         if style != Style::Coreutils {
             let prefix = if hmac_file { "HMAC-" } else { "" };
-            write!(out, "{prefix}{}({name})= ", self.label)?;
+            write!(out, "{prefix}{}(", self.label)?;
+            out.write_all(name)?;
+            out.write_all(b")= ")?;
         }
         let mut first = true;
         output.each(|piece| {
@@ -716,10 +726,10 @@ impl Job<'_> {
             out.write_all(&text)
         })?;
         if style == Style::Coreutils {
-            writeln!(out, " *{name}")
-        } else {
-            writeln!(out)
+            out.write_all(b" *")?;
+            out.write_all(name)?;
         }
+        writeln!(out)
     }
 }
 

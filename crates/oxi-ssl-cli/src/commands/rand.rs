@@ -53,9 +53,9 @@ enum Encoding {
 #[derive(Debug, PartialEq, Eq)]
 enum CountError {
     /// Text after the digits other than K, M, G or T.
-    Suffix(String),
+    Suffix(Vec<u8>),
     /// Digits that are not a 64-bit integer.
-    Number(String),
+    Number(Vec<u8>),
     /// The count times its suffix does not fit in 64 bits.
     Overflow(i64),
     /// The count times its suffix is 2^61 or more.
@@ -65,7 +65,7 @@ enum CountError {
 }
 
 /// Runs `rand`.
-pub fn run(args: &[String], io: &mut Io<'_>) -> u8 {
+pub fn run(args: &[Vec<u8>], io: &mut Io<'_>) -> u8 {
     let mut random = RandomState::default();
     let code = match generate(args, &mut random, io) {
         Ok(code) | Err(code) => code,
@@ -75,7 +75,7 @@ pub fn run(args: &[String], io: &mut Io<'_>) -> u8 {
 
 /// Everything but `-writerand`. `Err` carries the exit code of a command
 /// that stopped early, after saying why.
-fn generate(args: &[String], random: &mut RandomState, io: &mut Io<'_>) -> Result<u8, u8> {
+fn generate(args: &[Vec<u8>], random: &mut RandomState, io: &mut Io<'_>) -> Result<u8, u8> {
     let mut encoding = Encoding::Raw;
     let mut newline = true;
     let mut out = None;
@@ -83,7 +83,9 @@ fn generate(args: &[String], random: &mut RandomState, io: &mut Io<'_>) -> Resul
     for token in parser.by_ref() {
         let (name, value) = match token {
             Ok(Token::Opt(opt, value)) => (opt.name, value),
-            Ok(Token::Unlisted(name)) => return Err(error(&ParseError::Unknown(name), io)),
+            Ok(Token::Unlisted(name)) => {
+                return Err(error(&ParseError::Unknown(name.to_vec()), io));
+            }
             Err(parse_error) => return Err(error(&parse_error, io)),
         };
         if random.take(name, value) {
@@ -102,14 +104,16 @@ fn generate(args: &[String], random: &mut RandomState, io: &mut Io<'_>) -> Resul
         [count] => Some(parse_count(count).map_err(|count_error| match count_error {
             CountError::Number(digits) => error(&ParseError::BadNumber(digits, Radix::Decimal), io),
             CountError::Zero => error(&ParseError::Incomplete, io),
-            CountError::Suffix(suffix) => hint(io, &format!("Invalid size suffix {suffix}")),
-            CountError::Overflow(n) => hint(io, &format!("{n} bytes with suffix overflows")),
+            CountError::Suffix(suffix) => {
+                hint(io, [&b"Invalid size suffix "[..], &suffix].concat())
+            }
+            CountError::Overflow(n) => hint(io, format!("{n} bytes with suffix overflows")),
             CountError::TooLarge => hint(io, "Request exceeds max allowed output"),
         })?),
-        [first, ..] => return Err(error(&ParseError::Extra(first.clone()), io)),
+        [first, ..] => return Err(error(&ParseError::Extra(first.to_vec()), io)),
     };
     random.load(io)?;
-    let file = match &out {
+    let file = match out {
         Some(path) => Some(create(path, io).ok_or(1u8)?),
         None => None,
     };
@@ -132,32 +136,34 @@ fn error(parse_error: &ParseError, io: &mut Io<'_>) -> u8 {
 
 /// Prints `line` as is, then the usage hint, as the oracle does for a bad
 /// byte count.
-fn hint(io: &mut Io<'_>, line: &str) -> u8 {
-    let _ = writeln!(io.stderr, "{line}");
+fn hint(io: &mut Io<'_>, line: impl AsRef<[u8]>) -> u8 {
+    say!(io.stderr, line);
     error(&ParseError::Incomplete, io)
 }
 
 /// The byte count: `max`, or decimal digits and an optional K, M, G or T
 /// for 2^10, 2^20, 2^30 or 2^40.
-fn parse_count(text: &str) -> Result<u64, CountError> {
-    if text == "max" {
+fn parse_count(text: &[u8]) -> Result<u64, CountError> {
+    if text == b"max" {
         return Ok(MAX);
     }
     let end = text
-        .find(|c: char| !c.is_ascii_digit())
+        .iter()
+        .position(|byte| !byte.is_ascii_digit())
         .unwrap_or(text.len());
     let (digits, suffix) = text.split_at(end);
     let shift = match suffix {
-        "" => 0,
-        "K" => 10,
-        "M" => 20,
-        "G" => 30,
-        "T" => 40,
-        _ => return Err(CountError::Suffix(suffix.to_string())),
+        b"" => 0,
+        b"K" => 10,
+        b"M" => 20,
+        b"G" => 30,
+        b"T" => 40,
+        _ => return Err(CountError::Suffix(suffix.to_vec())),
     };
-    let signed: i64 = digits
-        .parse()
-        .map_err(|_| CountError::Number(digits.to_string()))?;
+    let signed: i64 = std::str::from_utf8(digits)
+        .ok()
+        .and_then(|digits| digits.parse().ok())
+        .ok_or_else(|| CountError::Number(digits.to_vec()))?;
     // Digits alone never make a negative number.
     let n = signed.unsigned_abs();
     let count = if shift == 0 {
@@ -226,7 +232,7 @@ mod tests {
     fn counts_take_a_binary_suffix() {
         let counts: Vec<_> = ["1", "01", "1K", "3M", "2G", "1T", "max"]
             .iter()
-            .map(|text| parse_count(text))
+            .map(|text| parse_count(text.as_bytes()))
             .collect();
         assert_eq!(
             counts,
@@ -255,17 +261,17 @@ mod tests {
             "2097152T",
         ]
         .iter()
-        .map(|text| parse_count(text).err())
+        .map(|text| parse_count(text.as_bytes()).err())
         .collect();
         assert_eq!(
             errors,
             [
-                Some(CountError::Suffix("X".to_string())),
-                Some(CountError::Number(String::new())),
-                Some(CountError::Suffix("+4".to_string())),
+                Some(CountError::Suffix(b"X".to_vec())),
+                Some(CountError::Number(Vec::new())),
+                Some(CountError::Suffix(b"+4".to_vec())),
                 Some(CountError::Zero),
                 Some(CountError::Zero),
-                Some(CountError::Number("9223372036854775808".to_string())),
+                Some(CountError::Number(b"9223372036854775808".to_vec())),
                 Some(CountError::Overflow(16_777_216)),
                 Some(CountError::TooLarge),
             ]
@@ -275,7 +281,7 @@ mod tests {
     #[test]
     fn a_count_without_a_suffix_has_no_ceiling() {
         assert_eq!(
-            parse_count("9223372036854775807"),
+            parse_count(b"9223372036854775807"),
             Ok(i64::MAX.unsigned_abs())
         );
     }
