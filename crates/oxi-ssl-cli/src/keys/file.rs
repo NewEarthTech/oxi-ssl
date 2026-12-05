@@ -160,8 +160,8 @@ fn private_from_pem(text: &[u8], codecs: &KeyCodecs) -> Option<PrivateKey> {
     oxi_ssl::pem::decode_all(text)
         .ok()?
         .iter()
-        .filter(|block| block.label == PRIVATE_KEY_LABEL)
-        .find_map(|block| private_from_der(&block.contents, codecs))
+        .filter(|block| block.label() == PRIVATE_KEY_LABEL)
+        .find_map(|block| private_from_der(block.contents(), codecs))
 }
 
 /// A public key, or the public half of a private key when `private`
@@ -178,10 +178,10 @@ fn public_from_pem(text: &[u8], private: Option<&KeyCodecs>) -> Option<PublicKey
     oxi_ssl::pem::decode_all(text)
         .ok()?
         .iter()
-        .find_map(|block| match block.label.as_str() {
-            PUBLIC_KEY_LABEL => PublicKey::from_der(&block.contents).ok(),
+        .find_map(|block| match block.label() {
+            PUBLIC_KEY_LABEL => PublicKey::from_der(block.contents()).ok(),
             PRIVATE_KEY_LABEL => private
-                .and_then(|codecs| private_from_der(&block.contents, codecs))
+                .and_then(|codecs| private_from_der(block.contents(), codecs))
                 .map(|key| key.public_key()),
             _ => None,
         })

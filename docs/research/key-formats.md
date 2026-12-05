@@ -7,7 +7,7 @@ What `openssl genpkey` and `openssl pkey` read and write for private and public 
 Clean room: behavior comes from the man pages (openssl-pkey(1), openssl-genpkey(1), EVP_PKEY-EC(7), EVP_PKEY-X25519(7), EVP_PKEY-ML-KEM(7), EVP_PKEY-ML-DSA(7), EVP_PKEY-SLH-DSA(7)) and from running the binaries, `OPENSSL_CONF=/dev/null`. No OpenSSL source was read.
 
 - Fixtures: `scripts/key-fixtures.sh ORACLE OUTDIR` adds `keys/{X25519,X448,ED25519,ED448,P-256,P-384,P-521}/` to each `vectors/oracle/<version>/` folder that `scripts/oracle-fixtures.sh` made: a `genpkey` key written as PEM and another written as DER, each with its `pkey -pubout` public key, plus P-256 keys rewritten with `-ec_conv_form compressed` and `hybrid`, and a key made with `-pkeyopt ec_param_enc:explicit`. `genpkey` takes no seed for these algorithms, so each run writes new keys; the script removes the last run's files and manifest lines first.
-- Tests in `crates/oxi-ssl-conformance/tests/`: `pkcs8_pqc.rs` (the post-quantum fixtures), `keys_classical.rs` (the classical fixtures), `keys_oracle.rs` (keys oxi-ssl writes, read live by each oracle, and the edge cases below), `keys_robustness.rs` (truncations and random changes), `keys_speed.rs` (timings).
+- Tests in `crates/oxi-ssl-conformance/tests/`: `pkcs8_pqc.rs` (the post-quantum fixtures), `keys_classical.rs` (the classical fixtures), `keys_oracle.rs` (keys oxi-ssl writes, read live by each oracle, and the edge cases below), `keys_pem.rs` (PEM key files with other blocks before the key, read by `from_pem` and live by each oracle; `pem-leniency.md` has the PEM layer's rules), `keys_robustness.rs` (truncations and random changes), `keys_speed.rs` (timings).
 - Marks: `[both]` was seen on both binaries, `[4.1.1]` on 4.1.1 only. `[live]` rows are edge cases of `keys_oracle.rs`, built there from constants and committed fixtures: oxi-ssl's result, down to the error, is checked on every run with or without an oracle, and the oracle's verdict on the same bytes against every oracle in `OXI_SSL_ORACLES`.
 
 ## The containers
@@ -25,7 +25,7 @@ Reading, `[4.1.1]` unless marked:
 | version 2, or 256 | refused `[both, live]` | refused (`UnsupportedVersion`) |
 | version 0 in two octets (`02 02 00 00`) | refused `[both, live]` | refused: an INTEGER takes its fewest octets (X.690 8.3.2) |
 | the public key before the attributes, or a `[2]` after the public key | refused `[both, live]` | refused |
-| the v2 public key as a constructed `[1]` (`a1`) | read `[both, live]` | refused (strict DER: `[1]` is IMPLICIT BIT STRING, primitive) |
+| the v2 public key as a constructed `[1]` (`a1`, c14) | read `[both, live]` | read: BER, which allows a constructed BIT STRING (BER key files, below) |
 | NULL parameters for a curve or post-quantum key, PKCS#8 or SPKI | refused (post-quantum checked for ML-KEM-512, ML-DSA-44 and SLH-DSA-SHA2-128s; Ed25519 and the ML-KEM-512 SPKI `[both, live]`) | refused (`InvalidParameters`) |
 | an empty SEQUENCE as Ed25519 parameters | refused `[both, live]` | refused (`InvalidParameters`) |
 | an algorithm OID neither knows | refused `[both, live]` | refused (`UnknownAlgorithm`) |
@@ -121,9 +121,34 @@ The forms, the defaults, and the `output_formats`, `retain_seed`, `input_formats
 
 Format lists. `output_formats` and `input_formats` take names in any letter case, separated by commas, spaces or tabs, in order. Unknown names and empty items are skipped: `bogus,priv-only` writes `priv-only`, `priv-only,` and ` priv-only` work, and a semicolon is not a separator, so `seed-only;priv-only` is one unknown name. A list left with no known name is refused, for output with "no ML-DSA-44 private key output formats are enabled" `[4.1.1]`. `MlKeyFormat::parse_list` reads lists the same way.
 
+## BER key files
+
+RFC 5958 section 2 settles the encoding of OneAsymmetricKey, which is PrivateKeyInfo when its version is 0: "generators SHOULD use DER [X.690] and receivers MUST support BER [X.690], which also includes DER [X.690]." Both oracles read BER key files, and oxi-ssl does too: `PrivateKey::from_der_with`, and so `from_pem_with` and the std-only `from_der` and `from_pem`, first rewrite the input as DER with `oxi_ssl_asn1::ber_to_der`, then read that DER as before. It names `[1]` as an IMPLICIT BIT STRING, so a constructed `[1]` is a BIT STRING in segments; `[0]` needs no hint, since a SET OF is constructed in BER as in DER, and its attributes stay in the order read. `PublicKey::from_der` and `from_pem` do the same for a SubjectPublicKeyInfo file: no RFC asks for it there, but both oracles read BER SPKI, and the value is the same. A key read from BER writes back as DER: the PrivateKeyInfo or SPKI of the same key, which is what both oracles write for each file below (`ber_files_write_back_as_der`). Signed data, a certificate's TBS bytes or a CRL, never goes through `ber_to_der`: its signature covers the encoding.
+
+Every row is an Ed25519 key, `[both, live]`; the `c` numbers are the opus review's inputs.
+
+| Input | OpenSSL | oxi-ssl |
+|---|---|---|
+| the PrivateKeyInfo length in two octets (`30 81 2e`, c18) or in five (`30 84 00 00 00 2e`) | read | read |
+| the PrivateKeyInfo length indefinite (`30 80 … 00 00`, c19) | read | read |
+| the AlgorithmIdentifier length indefinite | read | read |
+| privateKey as a constructed OCTET STRING of one segment (c17), of two, or of nested indefinite segments | read | read |
+| the `[0]` attributes with an indefinite length, or an attribute value as a constructed BMPString | read | read |
+| the v2 public key as a constructed `[1]` (c14), or as an indefinite `[1]` of two segments | read | read |
+| the v2 public key with its unused bit set (X.690 8.6.2.3 leaves it to the sender in BER; 11.2.1 makes it zero in DER) | read | read; written back without the public key, as both oracles write it |
+| the SPKI length in two octets (c25) or indefinite | read | read |
+| the SPKI AlgorithmIdentifier length in two octets | read | read |
+| the SPKI BIT STRING as a constructed BIT STRING of one segment (c24) | read | read |
+| the SPKI BIT STRING in two segments, indefinite or not, or after an empty first segment | refused | read: valid BER (X.690 8.6.4) for the same key as the one-segment form both oracles read |
+| the SPKI BIT STRING with unused bits in a segment before the last | refused | refused (`Der(InvalidBitString)`): X.690 8.6.4 gives every segment but the last no unused bits |
+| two zero bytes after the PrivateKeyInfo or the SPKI (c20, c23) | read | refused (`Der(TrailingData)`): below |
+| attributes as a primitive `[0]` (c12) | read | refused (`Der(TrailingData)`): below |
+
+`ber_to_der` rewrites lengths in their fewest octets and indefinite ones as definite, joins the segments of a constructed string, writes TRUE as `ff`, zeroes a BIT STRING's unused bits, and sorts the components of each SET as a SET OF. It refuses what is not BER (a primitive element of indefinite length, the reserved length octet `ff`, a segment of another type, a constructed form X.690 forbids for its type), nests no deeper than `Reader::MAX_DEPTH`, measures its output before writing it and refuses past a cap (1 MiB for key files) before allocating, and writes into one zeroizing buffer of exactly that size.
+
 ## What OpenSSL reads and oxi-ssl refuses on purpose
 
-Both oracles read every input below, and oxi-ssl refuses it because the standard in the last column rules it out. Every row is `[both, live]`; the `c` numbers are the opus review's inputs, which `keys_oracle.rs` holds byte for byte. Left out: BER inputs, such as the constructed `[1]` above or a v2 public key whose unused bits are not zero, which the DER and PEM work decides; and inputs oxi-ssl does not implement, such as secp256k1 and explicit curve parameters (EC keys, above).
+Both oracles read every input below, and oxi-ssl refuses it because the standard in the last column rules it out. Every row is `[both, live]`; the `c` numbers are the opus review's inputs, which `keys_oracle.rs` holds byte for byte. BER that oxi-ssl reads is in the section before. Left out: inputs oxi-ssl does not implement, such as secp256k1 and explicit curve parameters (EC keys, above).
 
 | Input | OpenSSL | oxi-ssl | The rule |
 |---|---|---|---|
@@ -136,6 +161,7 @@ Both oracles read every input below, and oxi-ssl refuses it because the standard
 | ECPrivateKey version 0 or 2 | read | refused (`UnsupportedVersion`) | RFC 5915 section 3: the version is ecPrivkeyVer1, 1. |
 | bytes after the ECPrivateKey inside privateKey | read | refused (`Der(TrailingData)`) | privateKey holds one ECPrivateKey (RFC 5915 section 3), nothing after it. |
 | bytes after the inner OCTET STRING of an Ed25519 key | read | refused (`Der(TrailingData)`) | RFC 8410 section 7: privateKey holds one `CurvePrivateKey ::= OCTET STRING`, nothing after it. |
+| BER inside privateKey: an Ed25519 CurvePrivateKey whose length takes two octets, or that is a constructed OCTET STRING | read | refused (`Der(NonMinimalLength)`, `Der(InvalidTag)`) | RFC 5958 section 2's BER rule covers the encoding of OneAsymmetricKey, and privateKey is an OCTET STRING whose contents "the algorithm identifier dictates". The key is read from them as DER, so `ber_to_der` leaves the contents of every OCTET STRING as they are. |
 | an X25519 SPKI whose BIT STRING has one unused bit | read | refused (`InvalidPublicKey`) | RFC 8410 section 4: these algorithms "always encode the public key as an exact multiple of 8 bits." |
 | an Ed25519 SPKI whose y has no x on the curve | read | refused (`InvalidPublicKey`) | RFC 8032 section 5.1.3: decoding fails when x² has no square root. |
 | an SLH-DSA key whose PK.root does not match its seeds | read; signs | refused (`KeyMismatch`) | FIPS 205 section 9.1: PK.root is the root of the top XMSS tree, computed from SK.seed and PK.seed. |

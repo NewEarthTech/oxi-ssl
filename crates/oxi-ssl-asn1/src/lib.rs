@@ -5,7 +5,8 @@
 //! identifier, INTEGER, and OBJECT IDENTIFIER encodings, BOOLEAN as 0x00 or
 //! 0xFF only, zero BIT STRING padding, and times to the second in UTC. It
 //! never panics on input and bounds how deep constructed elements nest.
-//! [`Writer`] builds DER and fills in every length itself.
+//! [`Writer`] builds DER and fills in every length itself. [`ber_to_der`]
+//! rewrites BER as DER, for the formats that make a receiver accept BER.
 //!
 //! Each primitive type is a Rust type that implements [`Primitive`]: `bool`,
 //! `u64`, [`Integer`], [`BitString`], [`OctetString`], [`Null`],
@@ -21,6 +22,7 @@
 
 extern crate alloc;
 
+mod ber;
 mod bit_string;
 mod error;
 mod integer;
@@ -32,6 +34,7 @@ mod tag;
 mod time;
 mod writer;
 
+pub use ber::ber_to_der;
 pub use bit_string::BitString;
 pub use error::Error;
 pub use integer::Integer;

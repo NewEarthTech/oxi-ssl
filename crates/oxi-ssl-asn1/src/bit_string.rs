@@ -1,14 +1,27 @@
 use alloc::vec::Vec;
+use core::fmt;
 
+use crate::primitive::Redacted;
 use crate::{Error, Primitive, Tag};
 
 /// A BIT STRING borrowed from the input: the bits in `bytes`, most
 /// significant first, less `unused_bits` zero bits at the end
 /// (X.690 8.6 and 11.2).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+///
+/// It may hold a key, so `Debug` prints only the length of its bytes.
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct BitString<'a> {
     unused_bits: u8,
     bytes: &'a [u8],
+}
+
+impl fmt::Debug for BitString<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("BitString")
+            .field("unused_bits", &self.unused_bits)
+            .field("bytes", &Redacted(self.bytes))
+            .finish()
+    }
 }
 
 impl<'a> BitString<'a> {
