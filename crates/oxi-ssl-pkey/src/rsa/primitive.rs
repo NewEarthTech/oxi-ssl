@@ -73,18 +73,21 @@ impl RsaPrivateKey {
         if !bool::from(m.ct_lt(n.modulus())) {
             return Err(Error::MessageOutOfRange);
         }
-        let s = super::wiping_stack(|| self.private_op(&m, rng))?;
+        let s = super::wiping_stack(|| {
+            let (r, r_inv) = blinding(n, rng)?;
+            self.private_op(&m, &r, &r_inv)
+        })?;
         s.to_be_bytes(self.public_key().size())
             .map_err(|_| Error::FaultDetected)
     }
 
-    /// `m^d mod n` for `m < n` at `n`'s width: blinded by a fresh `r^e`,
-    /// computed by the CRT, and checked against `e` before release.
-    fn private_op(&self, m: &Uint, rng: &mut impl Rng) -> Result<Uint, Error> {
+    /// `m^d mod n` for `m < n` at `n`'s width, blinded by `r^e` for the
+    /// residue `r` and its inverse `r_inv`, computed by the CRT, and checked
+    /// against `e` before release.
+    fn private_op(&self, m: &Uint, r: &Residue, r_inv: &Residue) -> Result<Uint, Error> {
         let n = self.public_key().modulus();
         let e = self.public_key().exponent();
-        let (r, r_inv) = blinding(n, rng)?;
-        let blinded = n.to_uint(&n.mul(&n.to_residue(m), &n.pow_vartime(&r, e)));
+        let blinded = n.to_uint(&n.mul(&n.to_residue(m), &n.pow_vartime(r, e)));
 
         // Garner: s = sq + q ((sp - sq) qInv mod p).
         let crt = self.crt();
@@ -96,7 +99,7 @@ impl RsaPrivateKey {
         s.add_assign(&sq);
         let s = s.resize(n.nlimbs()).map_err(|_| Error::FaultDetected)?;
 
-        let s = n.to_uint(&n.mul(&n.to_residue(&s), &r_inv));
+        let s = n.to_uint(&n.mul(&n.to_residue(&s), r_inv));
         let check = n.pow_uint_vartime(&s, e);
         if !bool::from(check.ct_eq(m)) {
             return Err(Error::FaultDetected);

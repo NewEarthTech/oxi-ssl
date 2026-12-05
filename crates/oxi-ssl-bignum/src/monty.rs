@@ -16,7 +16,10 @@
 //! (Algorithm 14.79) from the top bit of a public exponent, which for
 //! `e = 65537` is the shortest addition chain: 16 squarings and one product.
 
+use alloc::vec::Vec;
+
 use subtle::{Choice, ConditionallySelectable, ConstantTimeEq, CtOption};
+use zeroize::Zeroizing;
 
 use crate::kernel::{mont_mul, mont_sqr};
 use crate::limb;
@@ -83,10 +86,11 @@ impl Modulus {
     /// that comparison, and whether the top limb is zero are the only facts
     /// about `n` the timing shows.
     pub fn new(n: &Uint) -> Result<Self, Error> {
-        let three = Uint::from_u64(3, 1);
-        if !bool::from(n.is_odd()) || bool::from(subtle::ConstantTimeLess::ct_lt(n, &three)) {
-            return Err(Error::InvalidModulus);
-        }
+        odd_and_at_least_three(n, || Self::with_constants(n))
+    }
+
+    /// The context for an odd `n >= 3`.
+    fn with_constants(n: &Uint) -> Self {
         let len = n.nlimbs();
         let modulus = n.as_limbs();
         let mut constants = Uint::zero(2 * len + 1);
@@ -110,10 +114,10 @@ impl Modulus {
             copy(&mut square, r2);
             mont_sqr(modulus, inverse, r2, &square, &mut t);
         }
-        Ok(Self {
+        Self {
             n: n.clone(),
             constants,
-        })
+        }
     }
 
     /// The modulus.
@@ -245,7 +249,8 @@ impl Modulus {
     /// exponent, from its top bit. The time depends on `exp`'s value.
     pub fn pow_vartime(&self, base: &Residue, exp: &Uint) -> Residue {
         let len = self.nlimbs();
-        let Some(top) = exp.bits_vartime().checked_sub(1) else {
+        let exp = exp.as_limbs();
+        let Some(top) = bits_vartime(exp).checked_sub(1) else {
             return self.one();
         };
         let mut acc = Uint::zero(len);
@@ -255,7 +260,7 @@ impl Modulus {
         for index in (0..top).rev() {
             previous.copy_from_slice(acc.as_limbs());
             self.mont_sqr(acc.as_limbs_mut(), &previous, &mut t);
-            if bool::from(exp.bit(index)) {
+            if bit_vartime(exp, index) {
                 previous.copy_from_slice(acc.as_limbs());
                 self.mont_mul(acc.as_limbs_mut(), &previous, base.value.as_limbs(), &mut t);
             }
@@ -273,8 +278,9 @@ impl Modulus {
     pub fn pow_uint_vartime(&self, x: &Uint, exp: &Uint) -> Uint {
         let len = self.nlimbs();
         let base = self.to_residue(x);
-        let bits = exp.bits_vartime();
-        if bits < 2 || !bool::from(exp.is_odd()) {
+        let limbs = exp.as_limbs();
+        let bits = bits_vartime(limbs);
+        if bits < 2 || !bit_vartime(limbs, 0) {
             return self.to_uint(&self.pow_vartime(&base, exp));
         }
         // The exponent's bits below the top one, except bit 0.
@@ -284,7 +290,7 @@ impl Modulus {
         for index in (1..bits - 1).rev() {
             previous.copy_from_slice(acc.as_limbs());
             self.mont_sqr(acc.as_limbs_mut(), &previous, &mut t);
-            if bool::from(exp.bit(index)) {
+            if bit_vartime(limbs, index) {
                 previous.copy_from_slice(acc.as_limbs());
                 self.mont_mul(acc.as_limbs_mut(), &previous, base.value.as_limbs(), &mut t);
             }
@@ -306,8 +312,9 @@ impl Modulus {
         // x holds x R. Its inverse modulo n is x^-1 R^-1; two Montgomery
         // products with R^2 turn that into x^-1 R. When there is none, the
         // same work runs on a meaningless value.
-        let (inverse, is_some) = x.value.inv_mod_odd(&self.n);
         let len = self.nlimbs();
+        let mut inverse = Uint::zero(len);
+        let is_some = x.value.inv_mod_odd(&self.n, &mut inverse);
         let mut once = limb::scratch(len);
         let mut out = Uint::zero(len);
         let mut t = limb::scratch(2 * len);
@@ -447,6 +454,36 @@ impl core::fmt::Debug for Modulus {
     }
 }
 
+/// `build()` when `n` is odd and at least 3, else
+/// [`Error::InvalidModulus`]: the one branch [`Modulus::new`] takes on the
+/// value of `n`.
+fn odd_and_at_least_three<T>(n: &Uint, build: impl FnOnce() -> T) -> Result<T, Error> {
+    let three = Uint::from_u64(3, 1);
+    if !bool::from(n.is_odd()) || bool::from(subtle::ConstantTimeLess::ct_lt(n, &three)) {
+        return Err(Error::InvalidModulus);
+    }
+    Ok(build())
+}
+
+/// The number of significant bits of a public exponent.
+fn bits_vartime(exp: &[u64]) -> usize {
+    let mut bits = 0;
+    for (index, &word) in exp.iter().enumerate() {
+        if word != 0 {
+            bits = 64 * index + 64 - word.leading_zeros() as usize;
+        }
+    }
+    bits
+}
+
+/// Bit `index` of a public exponent.
+fn bit_vartime(exp: &[u64], index: usize) -> bool {
+    match exp.get(index / 64) {
+        Some(word) => (word >> (index % 64)) & 1 == 1,
+        None => false,
+    }
+}
+
 /// The `window` bits of `exp` from bit `bit` up, zero past its top. The
 /// position is public; the bits are read with shifts, never an index that
 /// depends on them.
@@ -483,17 +520,14 @@ fn select(out: &mut [u64], table: &[u64], digit: u64) {
 /// `64 L` doublings modulo `n`. Either way the steps depend on the width
 /// and on whether the top limb is zero only.
 fn r_mod(out: &mut [u64], n: &[u64]) {
+    let r = limb::by_top_word(n, || r_mod_by_division(n), || r_mod_by_doubling(n));
+    copy(out, &r);
+}
+
+/// `R mod n` by 64 steps of binary long division, for `n` whose top limb
+/// is not zero.
+fn r_mod_by_division(n: &[u64]) -> Zeroizing<Vec<u64>> {
     let len = n.len();
-    if bool::from(n.last().copied().unwrap_or(0).ct_eq(&0)) {
-        out.fill(0);
-        if let Some(low) = out.first_mut() {
-            *low = 1;
-        }
-        for _ in 0..64 * len {
-            double_mod(out, n);
-        }
-        return;
-    }
     let mut x = limb::scratch(len + 1);
     if let Some(top) = x.last_mut() {
         *top = 1;
@@ -510,7 +544,19 @@ fn r_mod(out: &mut [u64], n: &[u64]) {
         limb::cond_assign(&mut x, &diff, !limb::choice(borrow));
         limb::shr1(&mut shifted);
     }
-    copy(out, &x);
+    x
+}
+
+/// `R mod n` by `64 L` doublings of 1 modulo `n`, for any `n`.
+fn r_mod_by_doubling(n: &[u64]) -> Zeroizing<Vec<u64>> {
+    let mut x = limb::scratch(n.len());
+    if let Some(low) = x.first_mut() {
+        *low = 1;
+    }
+    for _ in 0..64 * n.len() {
+        double_mod(&mut x, n);
+    }
+    x
 }
 
 /// Copies the common prefix of `src` into `dst`.

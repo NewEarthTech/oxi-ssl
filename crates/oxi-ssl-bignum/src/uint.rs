@@ -216,16 +216,28 @@ impl Uint {
     /// `m` is zero only, so `m` may be even and secret (`p - 1`). For `m = 0`
     /// the result is the low limbs of `self`.
     pub fn rem(&self, m: &Uint) -> Uint {
+        limb::by_top_word(
+            &m.limbs,
+            || self.rem_from::<true>(m),
+            || self.rem_from::<false>(m),
+        )
+    }
+
+    /// [`Uint::rem`], with the top `L - 1` limbs of `self` taken as the first
+    /// remainder unreduced when `SKIP` is set, which needs them below `m`.
+    /// Two copies rather than one with a `skip` argument, so that the branch
+    /// on `m`'s top limb picks code and not a loop bound.
+    fn rem_from<const SKIP: bool>(&self, m: &Uint) -> Uint {
         // r < 2m after each shift, so it fits one word above m's width.
         let len = m.limbs.len();
+        let skip = if SKIP {
+            (len - 1).min(self.limbs.len())
+        } else {
+            0
+        };
         let mut r = limb::scratch(len + 1);
         let mut reduced = limb::scratch(len + 1);
         let modulus = limb::widened(&m.limbs, len + 1);
-        let skip = if bool::from(m.limbs.last().copied().unwrap_or(0).ct_eq(&0)) {
-            0
-        } else {
-            (len - 1).min(self.limbs.len())
-        };
         let rest = self.limbs.len() - skip;
         for (dst, &src) in r.iter_mut().zip(self.limbs.get(rest..).unwrap_or_default()) {
             *dst = src;

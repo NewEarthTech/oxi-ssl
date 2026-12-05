@@ -28,6 +28,29 @@ pub(crate) fn widened(words: &[u64], len: usize) -> Zeroizing<Vec<u64>> {
     out
 }
 
+/// `nonzero()` when the top word of `words` is not zero, `zero()` when it
+/// is.
+///
+/// This is the one branch on a secret word the crate takes on purpose:
+/// whether a modulus's top limb is zero decides how [`Modulus::new`]
+/// finds `R mod n` and how far [`Uint::rem`] starts unreduced, and both
+/// say that it shows in the timing. RSA reads its moduli and primes at
+/// their fewest limbs, so for them it is always the same.
+///
+/// [`Modulus::new`]: crate::Modulus::new
+/// [`Uint::rem`]: crate::Uint::rem
+pub(crate) fn by_top_word<T>(
+    words: &[u64],
+    nonzero: impl FnOnce() -> T,
+    zero: impl FnOnce() -> T,
+) -> T {
+    if bool::from(words.last().copied().unwrap_or(0).ct_eq(&0)) {
+        zero()
+    } else {
+        nonzero()
+    }
+}
+
 /// `a + b + carry`, as (low word, carry out).
 pub(crate) const fn adc(a: u64, b: u64, carry: u64) -> (u64, u64) {
     let t = a as u128 + b as u128 + carry as u128;
