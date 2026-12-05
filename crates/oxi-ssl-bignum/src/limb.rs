@@ -188,9 +188,12 @@ pub(crate) fn is_zero(a: &[u64]) -> Choice {
     a.iter().fold(0, |acc, &x| acc | x).ct_eq(&0)
 }
 
-/// Whether `a == b` over equal lengths.
+/// Whether `a == b`; false for slices of different lengths. The words'
+/// differences are folded into one before a single comparison, so one
+/// `Choice` is made per call, not one per word.
 pub(crate) fn eq(a: &[u64], b: &[u64]) -> Choice {
-    a.ct_eq(b)
+    let diff = a.iter().zip(b).fold(0, |acc, (&x, &y)| acc | (x ^ y));
+    diff.ct_eq(&0) & Choice::from(u8::from(a.len() == b.len()))
 }
 
 /// Shifts `a` left by one bit. Returns the bit shifted out.
@@ -403,6 +406,15 @@ mod tests {
             shl_public(&mut public, &a, shift);
             assert_eq!(secret, public, "shift {shift}");
         }
+    }
+
+    #[test]
+    fn eq_compares_every_word_and_the_lengths() {
+        let a = [1u64, 2, 3];
+        assert!(bool::from(eq(&a, &[1, 2, 3])));
+        assert!(!bool::from(eq(&a, &[1, 2, 4])));
+        assert!(!bool::from(eq(&a, &[0, 2, 3])));
+        assert!(!bool::from(eq(&a, &[1, 2])));
     }
 
     #[test]
