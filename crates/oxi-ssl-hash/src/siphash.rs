@@ -31,29 +31,12 @@ const INIT: [u64; 4] = [
     0x7465646279746573,
 ];
 
-/// The running state: the four words, the bytes of an unfinished word, and
-/// the message length modulo 2^64.
-struct State {
-    v: Zeroizing<[u64; 4]>,
-    pending: Zeroizing<[u8; 8]>,
-    pending_len: usize,
-    len: u64,
-}
-
-impl State {
-    /// Starts a new message from the keyed words `start`.
-    fn restart(&mut self, start: &[u64; 4]) {
-        *self.v = *start;
-        self.pending.zeroize();
-        self.pending_len = 0;
-        self.len = 0;
-    }
-}
-
-/// The keyed start and the running state of a [`SipHash`].
+/// The secrets of a [`SipHash`], on the heap: the keyed words every message
+/// starts from, the running words, and the bytes of an unfinished word.
 struct States {
     start: Zeroizing<[u64; 4]>,
-    running: State,
+    v: Zeroizing<[u64; 4]>,
+    pending: Zeroizing<[u8; 8]>,
 }
 
 /// SipHash with OpenSSL's parameters: OpenSSL's SIPHASH MAC.
@@ -63,6 +46,10 @@ struct States {
 /// message.
 pub struct SipHash {
     states: Box<States>,
+    /// How many bytes of `pending` hold input, and the message length
+    /// modulo 2^64: public, so they live beside the secrets, not with them.
+    pending_len: usize,
+    len: u64,
     output_len: usize,
     c_rounds: u32,
     d_rounds: u32,
@@ -100,13 +87,11 @@ impl SipHash {
         let mut mac = Self {
             states: Box::new(States {
                 start: Zeroizing::new([0; 4]),
-                running: State {
-                    v: Zeroizing::new([0; 4]),
-                    pending: Zeroizing::new([0; 8]),
-                    pending_len: 0,
-                    len: 0,
-                },
+                v: Zeroizing::new([0; 4]),
+                pending: Zeroizing::new([0; 8]),
             }),
+            pending_len: 0,
+            len: 0,
             output_len,
             c_rounds: nonzero_or(c_rounds, Self::DEFAULT_C_ROUNDS),
             d_rounds: nonzero_or(d_rounds, Self::DEFAULT_D_ROUNDS),
@@ -127,7 +112,16 @@ impl SipHash {
         if self.output_len == 16 {
             states.start[1] ^= 0xee;
         }
-        states.running.restart(&states.start);
+        self.restart();
+    }
+
+    /// Starts a new message from the keyed words.
+    fn restart(&mut self) {
+        let states = &mut *self.states;
+        *states.v = *states.start;
+        states.pending.zeroize();
+        self.pending_len = 0;
+        self.len = 0;
     }
 
     /// The output length in bytes.
@@ -140,29 +134,33 @@ impl SipHash {
         wiping_stack::<STACK_WORDS, _>(|| self.absorb(data));
     }
 
+    /// The body of [`update`](Self::update), kept out of line so the
+    /// constant-time scan (scripts/ct-scans/siphash.scan) sees `self` as
+    /// a parameter.
+    #[inline(never)]
     fn absorb(&mut self, mut data: &[u8]) {
         let c_rounds = self.c_rounds;
-        let state = &mut self.states.running;
-        state.len = state.len.wrapping_add(data.len() as u64);
-        if state.pending_len > 0 {
-            let take = (8 - state.pending_len).min(data.len());
-            state.pending[state.pending_len..state.pending_len + take]
+        let states = &mut *self.states;
+        self.len = self.len.wrapping_add(data.len() as u64);
+        if self.pending_len > 0 {
+            let take = (8 - self.pending_len).min(data.len());
+            states.pending[self.pending_len..self.pending_len + take]
                 .copy_from_slice(&data[..take]);
-            state.pending_len += take;
+            self.pending_len += take;
             data = &data[take..];
-            if state.pending_len < 8 {
+            if self.pending_len < 8 {
                 return;
             }
-            compress(&mut state.v, u64::from_le_bytes(*state.pending), c_rounds);
-            state.pending.zeroize();
-            state.pending_len = 0;
+            compress(&mut states.v, u64::from_le_bytes(*states.pending), c_rounds);
+            states.pending.zeroize();
+            self.pending_len = 0;
         }
         let (words, rest) = data.as_chunks::<8>();
         for word in words {
-            compress(&mut state.v, u64::from_le_bytes(*word), c_rounds);
+            compress(&mut states.v, u64::from_le_bytes(*word), c_rounds);
         }
-        state.pending[..rest.len()].copy_from_slice(rest);
-        state.pending_len = rest.len();
+        states.pending[..rest.len()].copy_from_slice(rest);
+        self.pending_len = rest.len();
     }
 
     /// Writes the output into `out`, which must be
@@ -193,26 +191,28 @@ impl SipHash {
         })
     }
 
+    /// The body of [`finalize_into`](Self::finalize_into) and
+    /// [`verify`](Self::verify), out of line for the constant-time scan.
+    #[inline(never)]
     fn finish(&mut self, out: &mut [u8]) {
         let (c_rounds, d_rounds) = (self.c_rounds, self.d_rounds);
         let states = &mut *self.states;
-        let state = &mut states.running;
         let mut last = Zeroizing::new([0u8; 8]);
-        last[..state.pending_len].copy_from_slice(&state.pending[..state.pending_len]);
-        last[7] = state.len as u8;
-        compress(&mut state.v, u64::from_le_bytes(*last), c_rounds);
+        last[..self.pending_len].copy_from_slice(&states.pending[..self.pending_len]);
+        last[7] = self.len as u8;
+        compress(&mut states.v, u64::from_le_bytes(*last), c_rounds);
         let wide = out.len() == 16;
-        state.v[2] ^= if wide { 0xee } else { 0xff };
-        rounds(&mut state.v, d_rounds);
-        let [v0, v1, v2, v3] = *state.v;
+        states.v[2] ^= if wide { 0xee } else { 0xff };
+        rounds(&mut states.v, d_rounds);
+        let [v0, v1, v2, v3] = *states.v;
         out[..8].copy_from_slice(&(v0 ^ v1 ^ v2 ^ v3).to_le_bytes());
         if wide {
-            state.v[1] ^= 0xdd;
-            rounds(&mut state.v, d_rounds);
-            let [v0, v1, v2, v3] = *state.v;
+            states.v[1] ^= 0xdd;
+            rounds(&mut states.v, d_rounds);
+            let [v0, v1, v2, v3] = *states.v;
             out[8..].copy_from_slice(&(v0 ^ v1 ^ v2 ^ v3).to_le_bytes());
         }
-        state.restart(&states.start);
+        self.restart();
     }
 }
 

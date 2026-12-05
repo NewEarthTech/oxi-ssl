@@ -15,7 +15,8 @@
 //! Argon2d, and Argon2id after the first half of its first pass, choose the
 //! reference block from the contents of the block before it, so the address
 //! of each read depends on the password: Argon2d is defined to index by its
-//! data. That is the one exception. Argon2i, and Argon2id's first half
+//! data. That is the one exception: `reference_block` computes the index
+//! and `xor_with_reference` reads the block. Argon2i, and Argon2id's first half
 //! pass, take their indices from a counter-driven generator that sees no
 //! secret, and nothing else branches or indexes on secret data.
 //!
@@ -212,32 +213,42 @@ pub fn derive(
         .try_reserve_exact(blocks)
         .map_err(|_| Error::MemoryLimit)?;
     memory.resize(blocks, [0; 128]);
-    wiping_stack::<STACK_WORDS, _>(|| {
-        let mut h0 = Zeroizing::new([0u8; 72]);
-        initial_hash(
-            password,
-            salt,
-            secret,
-            ad,
-            params,
-            out.len() as u32,
-            &mut h0,
-        );
-        fill(&mut memory, &mut h0, params);
-        let lane_len = blocks / params.lanes as usize;
-        let mut last = Zeroizing::new([0u64; 128]);
-        for lane in memory.chunks_exact(lane_len) {
-            for (word, value) in last.iter_mut().zip(&lane[lane_len - 1]) {
-                *word ^= value;
-            }
-        }
-        let mut bytes = Zeroizing::new([0u8; 1024]);
-        for (chunk, word) in bytes.as_chunks_mut::<8>().0.iter_mut().zip(last.iter()) {
-            *chunk = word.to_le_bytes();
-        }
-        variable_hash(&[&bytes[..]], out);
-    });
+    let params = *params;
+    let inputs = [password, salt, secret, ad];
+    wiping_stack::<STACK_WORDS, _>(|| hash_memory(&mut memory, &inputs, params, out));
     Ok(())
+}
+
+/// The body of [`derive()`] on memory allocated and checked: H_0, the
+/// memory, and the tag from its last column. Out of line, with the
+/// parameters by value, so the constant-time scan
+/// (scripts/ct-scans/argon2.scan) sees them as public.
+#[inline(never)]
+fn hash_memory(memory: &mut [Block], inputs: &[&[u8]; 4], params: Params, out: &mut [u8]) {
+    let [password, salt, secret, ad] = *inputs;
+    let mut h0 = Zeroizing::new([0u8; 72]);
+    initial_hash(
+        password,
+        salt,
+        secret,
+        ad,
+        &params,
+        out.len() as u32,
+        &mut h0,
+    );
+    fill(memory, &mut h0, &params);
+    let lane_len = memory.len() / params.lanes as usize;
+    let mut last = Zeroizing::new([0u64; 128]);
+    for lane in memory.chunks_exact(lane_len) {
+        for (word, value) in last.iter_mut().zip(&lane[lane_len - 1]) {
+            *word ^= value;
+        }
+    }
+    let mut bytes = Zeroizing::new([0u8; 1024]);
+    for (chunk, word) in bytes.as_chunks_mut::<8>().0.iter_mut().zip(last.iter()) {
+        *chunk = word.to_le_bytes();
+    }
+    variable_hash(&[&bytes[..]], out);
 }
 
 /// H_0 (RFC 9106 section 3.2, step 1) into the first 64 bytes of `h0`.
@@ -367,10 +378,12 @@ fn fill(memory: &mut [Block], h0: &mut [u8; 72], params: &Params) {
                         segment_len,
                     );
                     let overwrite = pass == 0 || params.version == Version::V0x10;
-                    let (x, y) = (&memory[lane * lane_len + previous], &memory[reference]);
-                    for ((r, x), y) in r.iter_mut().zip(x).zip(y) {
-                        *r = x ^ y;
-                    }
+                    xor_with_reference(
+                        &mut r,
+                        &memory[lane * lane_len + previous],
+                        memory,
+                        reference,
+                    );
                     compress(
                         &mut memory[lane * lane_len + column],
                         &r,
@@ -429,6 +442,17 @@ fn reference_block(
         (slice as usize + 1) % SLICES as usize * segment_len
     };
     ref_lane * lane_len + (start + relative) % lane_len
+}
+
+/// `r = previous ^ memory[reference]`. In Argon2d, and Argon2id after the
+/// first half of its first pass, the index comes from the block before, so
+/// the address of the read depends on the password: the one
+/// secret-dependent access Argon2 is defined to make (module docs). The
+/// constant-time scan names this function and [`reference_block`] public.
+fn xor_with_reference(r: &mut Block, previous: &Block, memory: &[Block], reference: usize) {
+    for ((r, x), y) in r.iter_mut().zip(previous).zip(&memory[reference]) {
+        *r = x ^ y;
+    }
 }
 
 /// The next block of data-independent addresses: the counter in word 6 of

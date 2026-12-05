@@ -62,18 +62,24 @@ pub fn derive_hash<D: Digest>(
     out: &mut [u8],
 ) -> Result<(), Error> {
     check(secret, out.len(), D::OUTPUT_LEN)?;
-    wiping_stack::<KDF_STACK_WORDS, _>(|| {
-        let mut hash = D::default();
-        let mut block = Zeroizing::new(D::ZEROED_OUTPUT);
-        for (counter, chunk) in (1..=u32::MAX).zip(out.chunks_mut(D::OUTPUT_LEN)) {
-            hash.update(&counter.to_be_bytes());
-            hash.update(secret);
-            hash.update(fixed_info);
-            hash.finalize_into(&mut block);
-            chunk.copy_from_slice(&(*block).as_ref()[..chunk.len()]);
-        }
-    });
+    wiping_stack::<KDF_STACK_WORDS, _>(|| hash_blocks::<D>(secret, fixed_info, out));
     Ok(())
+}
+
+/// The blocks of [`derive_hash`], once the parameters are checked. Out of
+/// line, so the constant-time scan (scripts/ct-scans/kdfs.scan) sees the
+/// lengths as parameters.
+#[inline(never)]
+fn hash_blocks<D: Digest>(secret: &[u8], fixed_info: &[u8], out: &mut [u8]) {
+    let mut hash = D::default();
+    let mut block = Zeroizing::new(D::ZEROED_OUTPUT);
+    for (counter, chunk) in (1..=u32::MAX).zip(out.chunks_mut(D::OUTPUT_LEN)) {
+        hash.update(&counter.to_be_bytes());
+        hash.update(secret);
+        hash.update(fixed_info);
+        hash.finalize_into(&mut block);
+        chunk.copy_from_slice(&(*block).as_ref()[..chunk.len()]);
+    }
 }
 
 /// SSKDF with HMAC over `D`, keyed with `salt`, as H.
@@ -88,19 +94,24 @@ pub fn derive_hmac<D: Digest>(
     out: &mut [u8],
 ) -> Result<(), Error> {
     check(secret, out.len(), D::OUTPUT_LEN)?;
-    wiping_stack::<KDF_STACK_WORDS, _>(|| {
-        let mut mac = Hmac::<D>::default();
-        mac.rekey(salt);
-        let mut block = Zeroizing::new(D::ZEROED_OUTPUT);
-        for (counter, chunk) in (1..=u32::MAX).zip(out.chunks_mut(D::OUTPUT_LEN)) {
-            mac.absorb(&counter.to_be_bytes());
-            mac.absorb(secret);
-            mac.absorb(fixed_info);
-            mac.finish_into(&mut block);
-            chunk.copy_from_slice(&(*block).as_ref()[..chunk.len()]);
-        }
-    });
+    wiping_stack::<KDF_STACK_WORDS, _>(|| hmac_blocks::<D>(secret, fixed_info, salt, out));
     Ok(())
+}
+
+/// The blocks of [`derive_hmac`], once the parameters are checked, out of
+/// line for the constant-time scan.
+#[inline(never)]
+fn hmac_blocks<D: Digest>(secret: &[u8], fixed_info: &[u8], salt: &[u8], out: &mut [u8]) {
+    let mut mac = Hmac::<D>::default();
+    mac.rekey(salt);
+    let mut block = Zeroizing::new(D::ZEROED_OUTPUT);
+    for (counter, chunk) in (1..=u32::MAX).zip(out.chunks_mut(D::OUTPUT_LEN)) {
+        mac.absorb(&counter.to_be_bytes());
+        mac.absorb(secret);
+        mac.absorb(fixed_info);
+        mac.finish_into(&mut block);
+        chunk.copy_from_slice(&(*block).as_ref()[..chunk.len()]);
+    }
 }
 
 /// [`derive_hash`] with the hash chosen at run time.
@@ -192,15 +203,29 @@ fn derive_kmac<const RATE: usize>(
     let mut block = Zeroizing::new(Vec::new());
     block.resize(mac_len, 0);
     wiping_stack::<KDF_STACK_WORDS, _>(|| {
-        for (counter, chunk) in (1..=u32::MAX).zip(out.chunks_mut(mac_len.max(1))) {
-            mac.absorb(&counter.to_be_bytes());
-            mac.absorb(secret);
-            mac.absorb(fixed_info);
-            mac.finish_into(&mut block);
-            chunk.copy_from_slice(&block[..chunk.len()]);
-        }
+        kmac_blocks(&mut mac, secret, fixed_info, &mut block, out)
     });
     Ok(())
+}
+
+/// The blocks of [`derive_kmac128`] and [`derive_kmac256`], each as long as
+/// `block`, once the parameters are checked, out of line for the
+/// constant-time scan.
+#[inline(never)]
+fn kmac_blocks<const RATE: usize>(
+    mac: &mut Kmac<RATE>,
+    secret: &[u8],
+    fixed_info: &[u8],
+    block: &mut [u8],
+    out: &mut [u8],
+) {
+    for (counter, chunk) in (1..=u32::MAX).zip(out.chunks_mut(block.len().max(1))) {
+        mac.absorb(&counter.to_be_bytes());
+        mac.absorb(secret);
+        mac.absorb(fixed_info);
+        mac.finish_into(block);
+        chunk.copy_from_slice(&block[..chunk.len()]);
+    }
 }
 
 #[cfg(test)]

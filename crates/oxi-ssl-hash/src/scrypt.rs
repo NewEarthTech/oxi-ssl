@@ -10,8 +10,9 @@
 //! ROMix reads its memory at `Integerify(X) mod N`, an index computed from
 //! the password: scrypt is defined to index by its data, which is what makes
 //! it memory-hard, so the address of each read in its second loop depends on
-//! the secret. That is the one exception; Salsa20/8, BlockMix, and the
-//! PBKDF2 around them do not branch or index on secret data.
+//! the secret. That is the one exception, `xor_integerified_block`;
+//! Salsa20/8, BlockMix, and the PBKDF2 around them do not branch or index
+//! on secret data.
 //!
 //! # Limits
 //!
@@ -141,21 +142,39 @@ pub fn derive(
     b.try_reserve_exact(128 * params.r as usize * p)
         .map_err(|_| Error::MemoryLimit)?;
     b.resize(128 * params.r as usize * p, 0);
-    let mut x = zeroed(words)?;
-    let mut y = zeroed(words)?;
+    let mut work = zeroed(2 * words)?;
     wiping_stack::<KDF_STACK_WORDS, _>(|| {
-        pbkdf2::derive::<Sha256>(password, salt, 1, &mut b)?;
-        for chunk in b.chunks_mut(128 * params.r as usize) {
-            for (word, bytes) in x.iter_mut().zip(chunk.as_chunks::<4>().0) {
-                *word = u32::from_le_bytes(*bytes);
-            }
-            ro_mix(&mut x, &mut y, &mut v, params.n);
-            for (bytes, word) in chunk.as_chunks_mut::<4>().0.iter_mut().zip(x.iter()) {
-                *bytes = word.to_le_bytes();
-            }
-        }
-        pbkdf2::derive::<Sha256>(password, &b, 1, out)
+        stretch(password, salt, &mut b, &mut work, &mut v, params.n, out)
     })
+}
+
+/// The body of [`derive()`] on buffers allocated and checked: B from
+/// PBKDF2, ROMix over each of its p blocks, with `work` holding the two
+/// working blocks X and Y, and the output from PBKDF2 over B. Out of line,
+/// so the constant-time scan (scripts/ct-scans/scrypt.scan) sees the
+/// lengths as parameters.
+#[inline(never)]
+fn stretch(
+    password: &[u8],
+    salt: &[u8],
+    b: &mut [u8],
+    work: &mut [u32],
+    v: &mut [u32],
+    n: u64,
+    out: &mut [u8],
+) -> Result<(), Error> {
+    pbkdf2::derive::<Sha256>(password, salt, 1, b)?;
+    let (x, y) = work.split_at_mut(work.len() / 2);
+    for chunk in b.chunks_mut(4 * x.len()) {
+        for (word, bytes) in x.iter_mut().zip(chunk.as_chunks::<4>().0) {
+            *word = u32::from_le_bytes(*bytes);
+        }
+        ro_mix(x, y, v, n);
+        for (bytes, word) in chunk.as_chunks_mut::<4>().0.iter_mut().zip(x.iter()) {
+            *bytes = word.to_le_bytes();
+        }
+    }
+    pbkdf2::derive::<Sha256>(password, b, 1, out)
 }
 
 /// A zeroizing buffer of `len` zero words, or [`Error::MemoryLimit`] if it
@@ -178,15 +197,23 @@ fn ro_mix(x: &mut [u32], y: &mut [u32], v: &mut [u32], n: u64) {
         block_mix(x, y);
     }
     for _ in 0..n {
-        // Integerify: the first 64 bits of the last 64-byte block, little
-        // endian, mod N. This index depends on the password (module docs).
-        let last = words - 16;
-        let j = (u64::from(x[last]) | u64::from(x[last + 1]) << 32) & (n - 1);
-        let block = &v[j as usize * words..][..words];
-        for (word, other) in x.iter_mut().zip(block) {
-            *word ^= other;
-        }
+        xor_integerified_block(x, v, n);
         block_mix(x, y);
+    }
+}
+
+/// `X ^= V[Integerify(X) mod N]`: Integerify is the first 64 bits of the
+/// last 64-byte block of X, little-endian. The index, and so the address
+/// of the read, depends on the password: the one secret-dependent access
+/// scrypt is defined to make (module docs). The constant-time scan names
+/// this function public.
+fn xor_integerified_block(x: &mut [u32], v: &[u32], n: u64) {
+    let words = x.len();
+    let last = words - 16;
+    let j = (u64::from(x[last]) | u64::from(x[last + 1]) << 32) & (n - 1);
+    let block = &v[j as usize * words..][..words];
+    for (word, other) in x.iter_mut().zip(block) {
+        *word ^= other;
     }
 }
 

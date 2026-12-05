@@ -1,0 +1,9 @@
+# BLAKE2b and BLAKE2s: the compression functions, and the BLAKE2 MACs'
+# keying, which writes the key into the pending first block. SIGMA is
+# indexed by the round number only.
+package oxi-ssl-hash
+scope oxi-ssl-hash/src/blake2.rs
+root 6blake21b8compress:h,block
+root 6blake21s8compress:h,block
+root blake2NtB5_10Blake2bMac3new:key.0
+root blake2NtB5_10Blake2sMac3new:key.0

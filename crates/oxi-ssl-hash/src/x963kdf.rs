@@ -33,18 +33,24 @@ pub fn derive<D: Digest>(secret: &[u8], shared_info: &[u8], out: &mut [u8]) -> R
     if (out.len() as u64).div_ceil(D::OUTPUT_LEN as u64) > MAX_BLOCKS {
         return Err(Error::OutputTooLong);
     }
-    wiping_stack::<KDF_STACK_WORDS, _>(|| {
-        let mut hash = D::default();
-        let mut block = Zeroizing::new(D::ZEROED_OUTPUT);
-        for (counter, chunk) in (1..=u32::MAX).zip(out.chunks_mut(D::OUTPUT_LEN)) {
-            hash.update(secret);
-            hash.update(&counter.to_be_bytes());
-            hash.update(shared_info);
-            hash.finalize_into(&mut block);
-            chunk.copy_from_slice(&(*block).as_ref()[..chunk.len()]);
-        }
-    });
+    wiping_stack::<KDF_STACK_WORDS, _>(|| blocks::<D>(secret, shared_info, out));
     Ok(())
+}
+
+/// The blocks of [`derive()`], once the parameters are checked. Out of
+/// line, so the constant-time scan (scripts/ct-scans/kdfs.scan) sees the
+/// lengths as parameters.
+#[inline(never)]
+fn blocks<D: Digest>(secret: &[u8], shared_info: &[u8], out: &mut [u8]) {
+    let mut hash = D::default();
+    let mut block = Zeroizing::new(D::ZEROED_OUTPUT);
+    for (counter, chunk) in (1..=u32::MAX).zip(out.chunks_mut(D::OUTPUT_LEN)) {
+        hash.update(secret);
+        hash.update(&counter.to_be_bytes());
+        hash.update(shared_info);
+        hash.finalize_into(&mut block);
+        chunk.copy_from_slice(&(*block).as_ref()[..chunk.len()]);
+    }
 }
 
 /// [`derive()`] with the hash chosen at run time.

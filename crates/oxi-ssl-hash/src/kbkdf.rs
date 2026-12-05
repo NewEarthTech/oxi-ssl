@@ -111,34 +111,40 @@ pub fn derive_hmac<D: Digest>(
     out: &mut [u8],
 ) -> Result<(), Error> {
     check(key, params, out.len(), D::OUTPUT_LEN)?;
+    wiping_stack::<KDF_STACK_WORDS, _>(|| hmac_blocks::<D>(key, params, out));
+    Ok(())
+}
+
+/// The blocks of [`derive_hmac`], once the parameters are checked. Out of
+/// line, so the constant-time scan (scripts/ct-scans/kdfs.scan) sees the
+/// parameters as parameters.
+#[inline(never)]
+fn hmac_blocks<D: Digest>(key: &[u8], params: &Params<'_>, out: &mut [u8]) {
     let length_bits = (out.len() as u32).wrapping_mul(8).to_be_bytes();
     let counter_bytes = params.counter_bits as usize / 8;
-    wiping_stack::<KDF_STACK_WORDS, _>(|| {
-        let mut mac = Hmac::<D>::default();
-        mac.rekey(key);
-        let mut block = Zeroizing::new(D::ZEROED_OUTPUT);
-        for (counter, chunk) in (1..=u32::MAX).zip(out.chunks_mut(D::OUTPUT_LEN)) {
-            if params.mode == Mode::Feedback {
-                if counter == 1 {
-                    mac.absorb(params.iv);
-                } else {
-                    mac.absorb((*block).as_ref());
-                }
+    let mut mac = Hmac::<D>::default();
+    mac.rekey(key);
+    let mut block = Zeroizing::new(D::ZEROED_OUTPUT);
+    for (counter, chunk) in (1..=u32::MAX).zip(out.chunks_mut(D::OUTPUT_LEN)) {
+        if params.mode == Mode::Feedback {
+            if counter == 1 {
+                mac.absorb(params.iv);
+            } else {
+                mac.absorb((*block).as_ref());
             }
-            mac.absorb(&counter.to_be_bytes()[4 - counter_bytes..]);
-            mac.absorb(params.label);
-            if params.use_separator {
-                mac.absorb(&[0]);
-            }
-            mac.absorb(params.context);
-            if params.use_l {
-                mac.absorb(&length_bits);
-            }
-            mac.finish_into(&mut block);
-            chunk.copy_from_slice(&(*block).as_ref()[..chunk.len()]);
         }
-    });
-    Ok(())
+        mac.absorb(&counter.to_be_bytes()[4 - counter_bytes..]);
+        mac.absorb(params.label);
+        if params.use_separator {
+            mac.absorb(&[0]);
+        }
+        mac.absorb(params.context);
+        if params.use_l {
+            mac.absorb(&length_bits);
+        }
+        mac.finish_into(&mut block);
+        chunk.copy_from_slice(&(*block).as_ref()[..chunk.len()]);
+    }
 }
 
 /// [`derive_hmac`] with the hash chosen at run time.

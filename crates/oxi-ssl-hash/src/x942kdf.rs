@@ -231,18 +231,24 @@ pub fn derive<D: Digest>(
         return Err(Error::OutputTooLong);
     }
     let (mut der, counter_at) = encode(wrap, other);
-    wiping_stack::<KDF_STACK_WORDS, _>(|| {
-        let mut hash = D::default();
-        let mut block = Zeroizing::new(D::ZEROED_OUTPUT);
-        for (counter, chunk) in (1..=u32::MAX).zip(out.chunks_mut(D::OUTPUT_LEN)) {
-            der[counter_at..counter_at + 4].copy_from_slice(&counter.to_be_bytes());
-            hash.update(secret);
-            hash.update(&der);
-            hash.finalize_into(&mut block);
-            chunk.copy_from_slice(&(*block).as_ref()[..chunk.len()]);
-        }
-    });
+    wiping_stack::<KDF_STACK_WORDS, _>(|| blocks::<D>(secret, &mut der, counter_at, out));
     Ok(())
+}
+
+/// The blocks of [`derive()`], with the counter patched into `der` at
+/// `counter_at`. Out of line, so the constant-time scan
+/// (scripts/ct-scans/kdfs.scan) sees the lengths as parameters.
+#[inline(never)]
+fn blocks<D: Digest>(secret: &[u8], der: &mut [u8], counter_at: usize, out: &mut [u8]) {
+    let mut hash = D::default();
+    let mut block = Zeroizing::new(D::ZEROED_OUTPUT);
+    for (counter, chunk) in (1..=u32::MAX).zip(out.chunks_mut(D::OUTPUT_LEN)) {
+        der[counter_at..counter_at + 4].copy_from_slice(&counter.to_be_bytes());
+        hash.update(secret);
+        hash.update(der);
+        hash.finalize_into(&mut block);
+        chunk.copy_from_slice(&(*block).as_ref()[..chunk.len()]);
+    }
 }
 
 /// [`derive()`] with the hash chosen at run time.
