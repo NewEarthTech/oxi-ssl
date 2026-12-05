@@ -309,6 +309,16 @@ mod tests {
     gcm_tests!(aes192_gcm, Aes192Gcm, 24);
     gcm_tests!(aes256_gcm, Aes256Gcm, 32);
 
+    /// Every key of an AEAD stays behind a pointer, so moving one, as the
+    /// TLS record layer does into a Box, copies pointers and no key.
+    #[test]
+    fn moving_an_aead_copies_pointers_not_keys() {
+        let pointer = size_of::<usize>();
+        assert_eq!(size_of::<Aes128Gcm>(), 2 * pointer);
+        assert_eq!(size_of::<Aes256Gcm>(), 2 * pointer);
+        assert_eq!(size_of::<ChaCha20Poly1305>(), pointer);
+    }
+
     #[test]
     fn tags_compare_by_value() {
         let mut bytes = [1; TAG_SIZE];

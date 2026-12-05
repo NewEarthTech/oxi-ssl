@@ -1,0 +1,14 @@
+# AES-GCM seal and open (NIST SP 800-38D) for each key size, through the
+# Aead impls TLS 1.3 calls. The AES round keys and the hash key H live behind
+# heap pointers, which the scan counts as secret wherever they are read, and
+# the plaintext behind `buffer` is named. release_if branches on the result
+# of the constant-time tag comparison, which decryption reveals by failing.
+package oxi-ssl-symm
+scope oxi-ssl-symm/src/
+public release_if
+root 6Aes128ENtNtB7_4aead4Aead22seal_in_place_detached:buffer.0
+root 6Aes128ENtNtB7_4aead4Aead22open_in_place_detached:buffer.0
+root 6Aes192ENtNtB7_4aead4Aead22seal_in_place_detached:buffer.0
+root 6Aes192ENtNtB7_4aead4Aead22open_in_place_detached:buffer.0
+root 6Aes256ENtNtB7_4aead4Aead22seal_in_place_detached:buffer.0
+root 6Aes256ENtNtB7_4aead4Aead22open_in_place_detached:buffer.0
