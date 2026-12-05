@@ -5,7 +5,9 @@
 # operation draws its randomness and hands the rest to a non-generic body
 # kept out of line, which is rooted here: private_op takes the blinding
 # value the generic sign_raw draws, and from_generated_primes the primes the
-# generic generate draws. Decryption roots everything after the blinding
+# generic generate draws; PKCS#1 v1.5 and PSS signing reach private_op
+# through sign_raw, and check hands its primes to oxi-ssl-bignum's
+# primality test. Decryption roots everything after the blinding
 # draw: rsadp, the private operation and the encoded message's bytes, which
 # decapsulate returns as they are; and each padding scheme's body, which
 # runs rsadp, its decoder, and its answer: decrypt_oaep_blinded,
