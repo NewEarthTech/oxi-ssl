@@ -121,9 +121,9 @@ impl Scalar {
     /// time, for public scalars only; `width` is 2 to 8.
     pub(crate) fn vartime_signed_digits(&self, width: u32) -> [i8; 256] {
         let window = 1u64 << width;
-        // One more limb than the scalar, for the carry a negative digit
-        // adds.
-        let mut k = [self.0[0], self.0[1], self.0[2], self.0[3], 0];
+        // A negative digit adds at most 2^(width - 1) to k, which stays
+        // below L + 2^7 < 2^256, so four limbs hold it.
+        let mut k = self.0;
         let mut digits = [0i8; 256];
         for digit in &mut digits {
             if k[0] & 1 == 1 {
@@ -141,10 +141,10 @@ impl Scalar {
                     }
                 }
             }
-            for i in 0..N {
+            for i in 0..N - 1 {
                 k[i] = (k[i] >> 1) | (k[i + 1] << 63);
             }
-            k[N] >>= 1;
+            k[N - 1] >>= 1;
         }
         digits
     }

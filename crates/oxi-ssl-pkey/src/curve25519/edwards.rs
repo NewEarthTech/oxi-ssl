@@ -717,7 +717,19 @@ mod tests {
         for s in test_scalars() {
             let p = reference_mul(&BASE, &s);
             assert!(same(&p.double(), &add(&p, &p)));
-            assert!(same(&p.to_projective().to_point(), &p));
+        }
+    }
+
+    /// `same` compares x and y only; an addition reads T too, so adding the
+    /// converted point checks the T that `Projective::to_point` computes.
+    #[test]
+    fn projective_to_point_restores_t() {
+        let q = reference_mul(&BASE, &scalar(0xabcd));
+        for s in test_scalars() {
+            let p = reference_mul(&BASE, &s);
+            let converted = p.to_projective().to_point();
+            assert!(same(&converted, &p));
+            assert!(same(&add(&q, &converted), &add(&q, &p)));
         }
     }
 
