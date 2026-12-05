@@ -104,7 +104,10 @@ impl RsaPublicKey {
             .and_then(|rest| rest.split_at_mut_checked(padding.len()))
             .ok_or(Error::MessageTooLong)?;
         ps.copy_from_slice(padding);
-        let m = m.get_mut(1..).ok_or(Error::MessageTooLong)?;
+        let m = m
+            .get_mut(1..)
+            .filter(|m| m.len() == message.len())
+            .ok_or(Error::MessageTooLong)?;
         m.copy_from_slice(message);
         if let Some(second) = em.get_mut(1) {
             *second = 0x02;

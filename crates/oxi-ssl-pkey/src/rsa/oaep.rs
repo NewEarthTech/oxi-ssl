@@ -181,6 +181,9 @@ impl RsaPublicKey {
             .get_mut(ps_len..)
             .and_then(<[u8]>::split_first_mut)
             .ok_or(Error::MessageTooLong)?;
+        if m.len() != message.len() || masked_seed.len() != seed.len() {
+            return Err(Error::MessageTooLong);
+        }
         *one = 1;
         m.copy_from_slice(message);
         masked_seed.copy_from_slice(seed);
