@@ -474,6 +474,17 @@ fn a_run_of_warning_alerts_is_refused_and_a_few_are_passed_over() {
             .expect("seals");
     }
     client.receive(&warnings, NOW).expect("five passed over");
+    // Another record starts the count again.
+    let mut again = Vec::new();
+    sealer
+        .seal(ContentType::ApplicationData, b"data", &mut again)
+        .expect("seals");
+    for _ in 0..5 {
+        sealer
+            .seal(ContentType::Alert, &[1, 112], &mut again)
+            .expect("seals");
+    }
+    client.receive(&again, NOW).expect("five more passed over");
     let mut more = Vec::new();
     sealer
         .seal(ContentType::ApplicationData, b"data", &mut more)
@@ -1486,5 +1497,28 @@ fn a_hello_request_with_a_body_after_the_handshake_is_decode_error() {
     assert_eq!(
         client.receive(&out, NOW).expect_err("refused"),
         Error::DecodeError
+    );
+}
+
+#[test]
+fn a_client_hello_to_a_client_after_the_handshake_is_unexpected_message() {
+    let (mut client, mut server, pair) = connect(pair_of(GCM), 147);
+    let flights = run(&mut client, &mut server);
+    let keys = Keys::of(&pair, &flights.server_first, GCM, false);
+    let mut sealer = keys.sealer(false);
+    sealer
+        .seal(ContentType::Handshake, &[9; 16], &mut Vec::new())
+        .expect("skips sequence number 0");
+    let mut out = Vec::new();
+    sealer
+        .seal(
+            ContentType::Handshake,
+            &[kind::CLIENT_HELLO, 0, 0, 2, 3, 3],
+            &mut out,
+        )
+        .expect("seals");
+    assert_eq!(
+        client.receive(&out, NOW).expect_err("refused"),
+        Error::UnexpectedMessage
     );
 }
