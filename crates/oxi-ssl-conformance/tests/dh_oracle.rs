@@ -22,7 +22,7 @@ use std::process::Stdio;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use oxi_ssl::asn1::{BitString, ObjectIdentifier, Writer};
-use oxi_ssl::pkcs::{DecodeOptions, DhParameters, Error, PrivateKey, PublicKey};
+use oxi_ssl::pkcs::{DecodeOptions, DhParameters, Error, Pkcs3, PrivateKey, PublicKey, X942};
 use oxi_ssl::pkey::dh::{self, Group, PublicKeyProblem};
 use oxi_ssl::rand::{self, Rng};
 use oxi_ssl_conformance::{Oracle, oracles};
@@ -70,7 +70,7 @@ fn reason(stderr: &str) -> String {
         .lines()
         .find_map(|line| {
             let after = line.split(":error:").nth(1)?;
-            after.split(':').nth(2).map(str::to_string)
+            after.split(':').nth(3).map(str::to_string)
         })
         .unwrap_or_else(|| stderr.lines().next().unwrap_or_default().to_string())
 }
@@ -269,8 +269,7 @@ fn refused_public_keys_are_refused_by_both() {
             let key_pem = oracle_key(&oracle, "DH", group, &[]);
             let key_path = scratch("key.pem", &key_pem);
             let params = group.params();
-            let parameters =
-                DhParameters::Pkcs3(oxi_ssl::pkcs::Pkcs3::new(params.clone())).to_der();
+            let parameters = DhParameters::Pkcs3(Pkcs3::new(params.clone())).to_der();
             let p = params.p();
             let mut cases = vec![
                 ("0", vec![0u8], PublicKeyProblem::TooSmall),
@@ -308,4 +307,586 @@ fn refused_public_keys_are_refused_by_both() {
         }
     }
     eprintln!("dh refused public keys: {checked}");
+}
+
+/// `openssl genpkey -genparam` of `algorithm` in `group`, as PEM.
+fn oracle_parameters(oracle: &Oracle, algorithm: &str, group: Group) -> Vec<u8> {
+    let group_option = format!("group:{}", group.name());
+    output(
+        oracle,
+        &[
+            "genpkey",
+            "-genparam",
+            "-algorithm",
+            algorithm,
+            "-pkeyopt",
+            &group_option,
+        ],
+    )
+    .unwrap_or_else(|err| panic!("{} genparam {group}: {err}", oracle.version))
+}
+
+#[test]
+fn oracle_parameters_read_and_write_back_byte_for_byte() {
+    let mut checked = 0;
+    for oracle in oracles_or_skip("oracle_parameters_read_and_write_back_byte_for_byte") {
+        for group in Group::ALL {
+            for algorithm in ["DH", "DHX"] {
+                let pem = oracle_parameters(&oracle, algorithm, group);
+                let parameters = DhParameters::from_pem(&pem).expect("reads the parameters");
+                assert_eq!(parameters.algorithm().name(), algorithm);
+                assert_eq!(parameters.params().group(), Some(group));
+                assert_eq!(
+                    parameters.to_pem().as_bytes(),
+                    pem.as_slice(),
+                    "{algorithm} {group}"
+                );
+                checked += 1;
+            }
+        }
+    }
+    eprintln!("dh oracle parameters files: {checked}");
+}
+
+/// Wraps a DH key in the form of `algorithm`.
+fn in_form(algorithm: &str, key: dh::PrivateKey) -> PrivateKey {
+    match algorithm {
+        "DHX" => PrivateKey::Dhx(X942::new(key).expect("q is known")),
+        _ => PrivateKey::from(key),
+    }
+}
+
+/// The bit length of big-endian `bytes`.
+fn bit_length(bytes: &[u8]) -> usize {
+    let bytes = &bytes[bytes.iter().take_while(|&&b| b == 0).count()..];
+    bytes
+        .first()
+        .map_or(0, |&top| 8 * bytes.len() - top.leading_zeros() as usize)
+}
+
+#[test]
+fn our_keys_pass_the_oracle_check_and_come_back_unchanged() {
+    let mut rng = TestRng(0x0dd5_eed5);
+    let mut checked = 0;
+    for oracle in oracles_or_skip("our_keys_pass_the_oracle_check_and_come_back_unchanged") {
+        for group in Group::ALL {
+            for algorithm in ["DH", "DHX"] {
+                let key = dh::PrivateKey::generate(&group.params(), &mut rng).expect("generates");
+                assert!(bit_length(key.to_bytes().as_bytes()) <= group.default_private_bits());
+                let key = in_form(algorithm, key);
+                let pem = key.to_pem();
+                let path = scratch("ours.pem", pem.as_bytes());
+                output(
+                    &oracle,
+                    &["pkey", "-in", path_str(&path), "-check", "-noout"],
+                )
+                .unwrap_or_else(|err| {
+                    panic!("{} checks {algorithm} {group}: {err}", oracle.version)
+                });
+                let rewritten = output(&oracle, &["pkey", "-in", path_str(&path)]).expect("pkey");
+                assert_eq!(rewritten.as_slice(), pem.as_bytes(), "{algorithm} {group}");
+                assert_eq!(
+                    oracle_pubout(&oracle, &path),
+                    key.public_key().to_pem().into_bytes()
+                );
+                checked += 1;
+            }
+        }
+    }
+    eprintln!("dh keys the oracle checks: {checked}");
+}
+
+/// Our keys' private values never exceed the default length, and reach it,
+/// as the oracle's do; a group whose q is shorter than that length, RFC
+/// 5114's 224-bit one, draws below q, which seldom leaves its top bit set.
+#[test]
+fn generated_lengths_match_the_oracle() {
+    let mut rng = TestRng(0x1e57_17e5);
+    for group in Group::ALL {
+        let params = group.params();
+        let mut longest = 0;
+        for _ in 0..48 {
+            let key = dh::PrivateKey::generate(&params, &mut rng).expect("generates");
+            longest = longest.max(bit_length(key.to_bytes().as_bytes()));
+        }
+        assert!(within_one_of_longest(longest, group), "{group}: {longest}");
+    }
+    for oracle in oracles_or_skip("generated_lengths_match_the_oracle") {
+        for group in [Group::Ffdhe2048, Group::Modp1536, Group::Dh2048_256] {
+            let mut longest = 0;
+            for _ in 0..24 {
+                let key = read_private(&oracle_key(&oracle, "DH", group, &[]));
+                longest = longest.max(bit_length(dh_private(&key).to_bytes().as_bytes()));
+            }
+            assert!(
+                within_one_of_longest(longest, group),
+                "{} {group}: {longest}",
+                oracle.version
+            );
+        }
+    }
+}
+
+/// Whether `longest` is the longest a private value in `group` can be, or
+/// one bit less.
+fn within_one_of_longest(longest: usize, group: Group) -> bool {
+    let q = group.params().q().expect("q");
+    let most = group.default_private_bits().min(bit_length(&q));
+    longest == most || longest + 1 == most
+}
+
+#[test]
+fn private_lengths_are_bounded_and_written_as_the_oracle_writes_them() {
+    let mut rng = TestRng(0x00b1_75b1);
+    for oracle in
+        oracles_or_skip("private_lengths_are_bounded_and_written_as_the_oracle_writes_them")
+    {
+        for (group, bits, allowed) in [
+            (Group::Ffdhe2048, 223, false),
+            (Group::Ffdhe2048, 224, true),
+            (Group::Ffdhe2048, 300, true),
+            (Group::Ffdhe2048, 2047, true),
+            (Group::Ffdhe2048, 2048, false),
+            (Group::Modp1536, 191, false),
+            (Group::Modp1536, 192, true),
+            (Group::Dh1024_160, 159, false),
+            (Group::Dh1024_160, 160, true),
+            (Group::Dh1024_160, 161, false),
+            (Group::Dh2048_256, 224, true),
+            (Group::Dh2048_256, 256, true),
+            (Group::Ffdhe8192, 399, false),
+            (Group::Ffdhe8192, 400, true),
+        ] {
+            let option = format!("priv_len:{bits}");
+            let theirs = output(
+                &oracle,
+                &[
+                    "genpkey",
+                    "-algorithm",
+                    "DH",
+                    "-pkeyopt",
+                    &format!("group:{}", group.name()),
+                    "-pkeyopt",
+                    &option,
+                ],
+            );
+            let ours = dh::PrivateKey::generate_with_private_bits(&group.params(), bits, &mut rng);
+            assert_eq!(theirs.is_ok(), allowed, "{} {group} {bits}", oracle.version);
+            assert_eq!(ours.is_ok(), allowed, "{group} {bits}");
+            let (theirs, ours) = match (theirs, ours) {
+                (Ok(theirs), Ok(ours)) => (theirs, ours),
+                (_, ours) => {
+                    assert_eq!(ours.err(), Some(dh::Error::InvalidPrivateLength));
+                    continue;
+                }
+            };
+            let read = read_private(&theirs);
+            let PrivateKey::Dh(form) = &read else {
+                panic!("a DH key");
+            };
+            assert_eq!(form.private_value_length(), Some(bits as u32));
+            assert_eq!(read.to_pem().as_bytes(), theirs.as_slice());
+            assert!(bit_length(ours.to_bytes().as_bytes()) <= bits);
+            let ours = PrivateKey::Dh(
+                Pkcs3::new(ours)
+                    .with_private_value_length(bits as u32)
+                    .expect("fits"),
+            );
+            let path = scratch("ours.pem", ours.to_pem().as_bytes());
+            output(
+                &oracle,
+                &["pkey", "-in", path_str(&path), "-check", "-noout"],
+            )
+            .expect("checks");
+            let rewritten = output(&oracle, &["pkey", "-in", path_str(&path)]).expect("pkey");
+            assert_eq!(rewritten.as_slice(), ours.to_pem().as_bytes());
+            assert_eq!(
+                oracle_pubout(&oracle, &path),
+                ours.public_key().to_pem().into_bytes()
+            );
+        }
+    }
+}
+
+/// The FB parameters of the ACVP KAS-FFC vectors (a 2048-bit p with a
+/// 224-bit q), which are no named group.
+fn fb_parameters() -> (Vec<u8>, Vec<u8>, Vec<u8>) {
+    let records = oxi_ssl_conformance::kat::load("acvp/kas-ffc-ssc.kat").expect("vectors");
+    let record = records
+        .iter()
+        .find(|record| record.get("domainParameterGenerationMode") == Some("FB"))
+        .expect("an FB group");
+    let field = |name: &str| record.bytes(name).expect("hex");
+    (field("p"), field("g"), field("q"))
+}
+
+#[test]
+fn explicit_parameters_work_both_ways() {
+    let (p, g, q) = fb_parameters();
+    let mut rng = TestRng(0x0e7b_11c1);
+    for oracle in oracles_or_skip("explicit_parameters_work_both_ways") {
+        for (algorithm, params) in [
+            (
+                "DHX",
+                dh::Params::new(&p, &g, Some(&q)).expect("FB parameters"),
+            ),
+            (
+                "DH",
+                dh::Params::new(&p, &g, None).expect("FB parameters without q"),
+            ),
+        ] {
+            assert_eq!(params.group(), None);
+            let parameters = match algorithm {
+                "DHX" => DhParameters::X942(X942::new(params.clone()).expect("has q")),
+                _ => DhParameters::Pkcs3(Pkcs3::new(params.clone())),
+            };
+            let path = scratch("params.pem", parameters.to_pem().as_bytes());
+            let rewritten = output(&oracle, &["pkeyparam", "-in", path_str(&path)]).expect("reads");
+            assert_eq!(rewritten, parameters.to_pem().into_bytes());
+            let theirs_pem =
+                output(&oracle, &["genpkey", "-paramfile", path_str(&path)]).expect("generates");
+            let theirs = read_private(&theirs_pem);
+            assert_eq!(theirs.to_pem().as_bytes(), theirs_pem.as_slice());
+            let ours = in_form(
+                algorithm,
+                dh::PrivateKey::generate(&params, &mut rng).expect("generates"),
+            );
+            // Without q, OpenSSL's private values have exactly two bits less
+            // than p, and ours do too; with q they are below q.
+            let lengths =
+                [&theirs, &ours].map(|key| bit_length(dh_private(key).to_bytes().as_bytes()));
+            match algorithm {
+                "DH" => assert_eq!(lengths, [2046, 2046]),
+                _ => assert!(lengths.iter().all(|&bits| bits <= 224)),
+            }
+            let their_key = scratch("theirs.pem", &theirs_pem);
+            let our_public = scratch("ours.pub.pem", ours.public_key().to_pem().as_bytes());
+            for pad in [false, true] {
+                let expected =
+                    oracle_derive(&oracle, &their_key, &our_public, pad).expect("derives");
+                let peer = theirs.public_key();
+                let secret = if pad {
+                    dh_private(&ours).diffie_hellman(dh_public(&peer))
+                } else {
+                    dh_private(&ours).diffie_hellman_unpadded(dh_public(&peer))
+                }
+                .expect("agrees");
+                assert_eq!(
+                    secret.as_bytes(),
+                    expected.as_slice(),
+                    "{algorithm} pad {pad}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_secret_with_a_leading_zero_byte_is_padded_as_the_oracle_pads_it() {
+    let mut rng = TestRng(0x2e70_2e70);
+    for oracle in
+        oracles_or_skip("a_secret_with_a_leading_zero_byte_is_padded_as_the_oracle_pads_it")
+    {
+        let theirs_pem = oracle_key(&oracle, "DH", Group::Ffdhe2048, &[]);
+        let theirs = read_private(&theirs_pem);
+        let peer = theirs.public_key();
+        let ours = (0..4096)
+            .map(|_| {
+                dh::PrivateKey::generate(&Group::Ffdhe2048.params(), &mut rng).expect("generates")
+            })
+            .find(|key| {
+                key.diffie_hellman(dh_public(&peer))
+                    .expect("agrees")
+                    .as_bytes()[0]
+                    == 0
+            })
+            .expect("one secret in 256 starts with a zero byte");
+        let their_key = scratch("theirs.pem", &theirs_pem);
+        let ours = PrivateKey::from(ours);
+        let our_public = scratch("ours.pub.pem", ours.public_key().to_pem().as_bytes());
+        let padded = oracle_derive(&oracle, &their_key, &our_public, true).expect("derives");
+        let unpadded = oracle_derive(&oracle, &their_key, &our_public, false).expect("derives");
+        assert_eq!(padded.len(), 256);
+        assert!(unpadded.len() < 256);
+        let key = dh_private(&ours);
+        assert_eq!(
+            key.diffie_hellman(dh_public(&peer))
+                .expect("agrees")
+                .as_bytes(),
+            padded
+        );
+        assert_eq!(
+            key.diffie_hellman_unpadded(dh_public(&peer))
+                .expect("agrees")
+                .as_bytes(),
+            unpadded
+        );
+    }
+}
+
+#[test]
+fn keys_on_other_parameters_are_refused_by_both() {
+    let mut rng = TestRng(0x0001_d1ff);
+    for oracle in oracles_or_skip("keys_on_other_parameters_are_refused_by_both") {
+        let key_pem = oracle_key(&oracle, "DH", Group::Ffdhe2048, &[]);
+        let key = read_private(&key_pem);
+        let key_path = scratch("key.pem", &key_pem);
+        let other_group = PrivateKey::from(
+            dh::PrivateKey::generate(&Group::Ffdhe3072.params(), &mut rng).expect("generates"),
+        );
+        let other_generator = {
+            let p = Group::Ffdhe2048.params().p();
+            let params = dh::Params::new(&p, &[4], None).expect("g = 4");
+            PrivateKey::from(dh::PrivateKey::generate(&params, &mut rng).expect("generates"))
+        };
+        for (name, peer) in [("ffdhe3072", other_group), ("g = 4", other_generator)] {
+            let public = peer.public_key();
+            assert_eq!(
+                dh_private(&key).diffie_hellman(dh_public(&public)).err(),
+                Some(dh::Error::ParameterMismatch),
+                "{name}"
+            );
+            let path = scratch("peer.pem", public.to_pem().as_bytes());
+            let refused = oracle_derive(&oracle, &key_path, &path, false).expect_err(name);
+            assert!(
+                refused.contains("mismatching domain parameters"),
+                "{name}: {refused}"
+            );
+        }
+        // A DH key against a DHX key of the same group: the oracle refuses the
+        // key types; the DH module, which has no key types, sees the same
+        // parameters, so a caller that reads key files must compare the
+        // algorithms, as OpenSSL does.
+        let dhx = PrivateKey::Dhx(
+            X942::new(
+                dh::PrivateKey::generate(&Group::Ffdhe2048.params(), &mut rng).expect("generates"),
+            )
+            .expect("q is known"),
+        );
+        let path = scratch("dhx.pem", dhx.public_key().to_pem().as_bytes());
+        let refused = oracle_derive(&oracle, &key_path, &path, false).expect_err("DH against DHX");
+        assert!(refused.contains("does not match type"), "{refused}");
+        assert_ne!(key.algorithm(), dhx.algorithm());
+    }
+}
+
+/// A DER DHParameter or DomainParameters from big-endian magnitudes, the
+/// optional fields as two's-complement INTEGER contents.
+fn parameters_der(fields: &[&[u8]], signed: &[&[u8]]) -> Vec<u8> {
+    let mut writer = Writer::new();
+    writer.sequence(|w| {
+        for field in fields {
+            w.unsigned_integer(field);
+        }
+        for field in signed {
+            w.integer(field);
+        }
+    });
+    writer.into_vec()
+}
+
+#[test]
+fn parameters_are_checked_on_load_where_the_oracle_checks_them_later() {
+    let ffdhe = Group::Ffdhe2048.params();
+    let p = ffdhe.p();
+    let (fb_p, fb_g, fb_q) = fb_parameters();
+    let mut odd_10001 = vec![0u8; 1251];
+    odd_10001[0] = 1;
+    odd_10001[1250] = 1;
+    let small_prime = [0x7f; 16];
+    let fb_q_plus_2 = add_small(&fb_q, 2);
+    let fb_q_plus_1 = add_small(&fb_q, 1);
+    let p_minus_1 = sub_small(&p, 1);
+    let p_plus_1 = add_small(&p, 1);
+    use dh::Error as D;
+    let cases: Vec<(&str, &str, Vec<u8>, Error)> = vec![
+        (
+            "p even",
+            "DH",
+            parameters_der(&[&p_plus_1, &[2]], &[]),
+            Error::Dh(D::InvalidModulus),
+        ),
+        (
+            "p 127 bits",
+            "DH",
+            parameters_der(&[&small_prime, &[3]], &[]),
+            Error::Dh(D::ModulusTooSmall),
+        ),
+        (
+            "p 10001 bits",
+            "DH",
+            parameters_der(&[&odd_10001, &[2]], &[]),
+            Error::Dh(D::ModulusTooLarge),
+        ),
+        (
+            "g = 0",
+            "DH",
+            parameters_der(&[&p, &[0]], &[]),
+            Error::Dh(D::InvalidGenerator),
+        ),
+        (
+            "g = 1",
+            "DH",
+            parameters_der(&[&p, &[1]], &[]),
+            Error::Dh(D::InvalidGenerator),
+        ),
+        (
+            "g = p - 1",
+            "DH",
+            parameters_der(&[&p, &p_minus_1], &[]),
+            Error::Dh(D::InvalidGenerator),
+        ),
+        (
+            "g = p",
+            "DH",
+            parameters_der(&[&p, &p], &[]),
+            Error::Dh(D::InvalidGenerator),
+        ),
+        (
+            "g negative",
+            "DH",
+            parameters_der(&[&p], &[&[0xfe]]),
+            Error::InvalidParameters,
+        ),
+        (
+            "privateValueLength 2^31",
+            "DH",
+            parameters_der(&[&p, &[2], &[0x80, 0, 0, 0]], &[]),
+            Error::InvalidParameters,
+        ),
+        (
+            "privateValueLength -1",
+            "DH",
+            parameters_der(&[&p, &[2]], &[&[0xff]]),
+            Error::InvalidParameters,
+        ),
+        (
+            "q not dividing p - 1",
+            "DHX",
+            parameters_der(&[&fb_p, &fb_g, &fb_q_plus_2], &[]),
+            Error::Dh(D::InvalidSubgroupOrder),
+        ),
+        (
+            "q even",
+            "DHX",
+            parameters_der(&[&fb_p, &fb_g, &fb_q_plus_1], &[]),
+            Error::Dh(D::InvalidSubgroupOrder),
+        ),
+        (
+            "q = 1",
+            "DHX",
+            parameters_der(&[&fb_p, &fb_g, &[1]], &[]),
+            Error::Dh(D::InvalidSubgroupOrder),
+        ),
+        (
+            "q above p",
+            "DHX",
+            parameters_der(&[&fb_p, &fb_g, &add_small(&fb_p, 2)], &[]),
+            Error::Dh(D::InvalidSubgroupOrder),
+        ),
+        (
+            "g of another order",
+            "DHX",
+            parameters_der(&[&fb_p, &[2], &fb_q], &[]),
+            Error::Dh(D::InvalidGenerator),
+        ),
+        (
+            "j not (p - 1) / q",
+            "DHX",
+            parameters_der(&[&fb_p, &fb_g, &fb_q, &[5]], &[]),
+            Error::InvalidParameters,
+        ),
+    ];
+    let mut checked = 0;
+    let oracles =
+        oracles_or_skip("parameters_are_checked_on_load_where_the_oracle_checks_them_later");
+    for (name, algorithm, der, error) in cases {
+        let read = match algorithm {
+            "DH" => DhParameters::from_pkcs3_der(&der),
+            _ => DhParameters::from_x942_der(&der),
+        };
+        assert_eq!(read.err(), Some(error), "{name}");
+        for oracle in &oracles {
+            // The oracle loads every one of these but the privateValueLength
+            // beyond 31 bits, and refuses them at key generation or under
+            // -check.
+            let label = match algorithm {
+                "DH" => "DH PARAMETERS",
+                _ => "X9.42 DH PARAMETERS",
+            };
+            let path = scratch("params.pem", oxi_ssl::pem::encode(label, &der).as_bytes());
+            let loaded = output(oracle, &["pkeyparam", "-in", path_str(&path), "-noout"]);
+            // 4.1 refuses a negative g on load; 3.5 loads it.
+            let refused_on_load = match name {
+                "privateValueLength 2^31" => true,
+                "g negative" => oracle.at_least(4, 0),
+                _ => false,
+            };
+            assert_eq!(
+                loaded.is_err(),
+                refused_on_load,
+                "{} {name}",
+                oracle.version
+            );
+            if !refused_on_load {
+                let check = output(
+                    oracle,
+                    &["pkeyparam", "-in", path_str(&path), "-check", "-noout"],
+                );
+                let keygen = output(
+                    oracle,
+                    &[
+                        "genpkey",
+                        "-paramfile",
+                        path_str(&path),
+                        "-out",
+                        "/dev/null",
+                    ],
+                );
+                eprintln!(
+                    "{} {name}: -check {}, genpkey {}",
+                    oracle.version,
+                    check.map_or_else(|err| err, |_| "ok".into()),
+                    keygen.map_or_else(|err| err, |_| "ok".into())
+                );
+            }
+        }
+        checked += 1;
+    }
+    eprintln!("dh parameters refused on load: {checked}");
+}
+
+#[test]
+fn x942_extras_come_back_as_read() {
+    let (p, g, q) = fb_parameters();
+    for oracle in oracles_or_skip("x942_extras_come_back_as_read") {
+        let seed = [0x5eu8; 28];
+        let mut writer = Writer::new();
+        writer.sequence(|w| {
+            w.unsigned_integer(&p);
+            w.unsigned_integer(&g);
+            w.unsigned_integer(&q);
+            w.sequence(|w| {
+                w.write(&BitString::new(0, &seed).expect("seed"));
+                w.write(&7u64);
+            });
+        });
+        let der = writer.into_vec();
+        let parameters = DhParameters::from_x942_der(&der).expect("reads validationParms");
+        assert_eq!(parameters.to_der(), der);
+        let ours = oxi_ssl::pem::encode("X9.42 DH PARAMETERS", &der);
+        let path = scratch("params.pem", ours.as_bytes());
+        let pem =
+            output(&oracle, &["pkeyparam", "-in", path_str(&path)]).expect("the oracle reads it");
+        assert_eq!(parameters.to_pem().into_bytes(), pem);
+        let path = scratch("params.pem", &pem);
+        let key_pem = output(&oracle, &["genpkey", "-paramfile", path_str(&path)]).expect("keygen");
+        let key = read_private(&key_pem);
+        assert_eq!(key.to_pem().as_bytes(), key_pem.as_slice());
+        let key_path = scratch("key.pem", &key_pem);
+        assert_eq!(
+            oracle_pubout(&oracle, &key_path),
+            key.public_key().to_pem().into_bytes()
+        );
+    }
 }

@@ -221,7 +221,7 @@ impl PrivateKey {
     /// `x`, big-endian at the length of `p`.
     pub fn to_bytes(&self) -> SecretBytes {
         let mut out = Zeroizing::new(vec![0u8; self.params().size()]);
-        wiping_stack(|| write_private(&self.x, &mut out));
+        wiping_stack(|| write_be(&self.x, &mut out));
         SecretBytes(out)
     }
 
@@ -370,12 +370,6 @@ fn shared_secret(p: &Modulus, x: &Uint, y: &Residue, out: &mut [u8]) -> bool {
     let z = p.to_uint(&p.pow(y, x));
     write_be(&z, out);
     bool::from(Uint::one(1).ct_lt(&z))
-}
-
-/// Writes the private value `x` into `out`, big-endian.
-#[inline(never)]
-fn write_private(x: &Uint, out: &mut [u8]) {
-    write_be(x, out);
 }
 
 /// Moves `buf` past its leading zero bytes to the front, fills the rest
