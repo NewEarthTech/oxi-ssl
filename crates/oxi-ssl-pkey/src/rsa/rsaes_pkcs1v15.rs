@@ -187,8 +187,8 @@ impl RsaPrivateKey {
 /// message, which ends up at the front of `em` with zeros after it.
 ///
 /// Every check is computed in full and folded into one [`Choice`]: the
-/// first byte is 00, the second 02, a 00 follows, and at least eight bytes
-/// come before it. The separator is found by a scan over every byte, and
+/// first byte is 00, the second 02, and the first 00 after them comes at
+/// least eight bytes later. The separator is found by a scan over every byte, and
 /// the message is moved by [`ct::shift_left`], so nothing branches on, or
 /// reads at an address chosen by, a byte of `em`. Kept out of line so that
 /// the constant-time scan (`scripts/ct-scans/rsa.scan`) can root it.
@@ -205,8 +205,10 @@ fn decode(em: &mut [u8]) -> (Choice, u32) {
         separator.conditional_assign(&i, is_zero & !found);
         found |= is_zero;
     }
-    // PS runs from byte 2 to the separator, and must be 8 bytes or more.
-    good &= found & separator.ct_gt(&9);
+    // PS runs from byte 2 to the separator and must be 8 bytes or more, so
+    // the separator must sit at byte 10 or later. Without a 00 it stays at
+    // 0, which fails the same comparison.
+    good &= separator.ct_gt(&9);
     ct::shift_left(em, separator + 1);
     (good, total - separator - 1)
 }
@@ -532,6 +534,39 @@ mod tests {
         assert_eq!(seen, [true, true]);
     }
 
+    /// A generator that counts the bytes drawn from it.
+    struct Counting(usize, TestRng);
+
+    impl Rng for Counting {
+        fn fill_bytes(&mut self, dest: &mut [u8]) -> Result<(), oxi_ssl_rand::Error> {
+            self.0 += dest.len();
+            self.1.fill_bytes(dest)
+        }
+    }
+
+    #[test]
+    fn a_key_under_eleven_bytes_refuses_before_the_private_operation() {
+        // The padding cannot fit, which the key's size shows, so neither
+        // decryption blinds and exponentiates first: no randomness is drawn.
+        for k in [8, 10] {
+            let key = small_key(k);
+            let mut rng = Counting(0, TestRng(12));
+            assert_eq!(
+                key.decrypt_pkcs1v15(&[2], &mut rng),
+                Err(Error::PkcsDecoding)
+            );
+            assert_eq!(
+                key.decrypt_pkcs1v15_explicit_rejection(&[2], &mut rng),
+                Err(Error::PkcsDecoding)
+            );
+            assert_eq!(rng.0, 0, "{k} bytes");
+        }
+        let key = small_key(11);
+        let mut rng = Counting(0, TestRng(13));
+        assert!(key.decrypt_pkcs1v15(&[2], &mut rng).is_ok());
+        assert!(rng.0 > 0);
+    }
+
     #[test]
     fn keys_shorter_than_eleven_bytes_refuse_to_decrypt() {
         let mut rng = TestRng(7);
@@ -641,6 +676,113 @@ mod tests {
                 key.decrypt_pkcs1v15_explicit_rejection(ciphertext, &mut rng),
                 Err(error)
             );
+        }
+    }
+
+    /// `00 02 PS 00 M` with random nonzero PS of `ps_len` bytes and a random
+    /// message filling the rest.
+    fn random_encoded(k: usize, ps_len: usize, rng: &mut TestRng) -> Vec<u8> {
+        let mut em = vec![0x00, 0x02];
+        let mut ps = vec![0u8; ps_len];
+        rng.fill_bytes(&mut ps)
+            .unwrap_or_else(|err| panic!("{err}"));
+        em.extend(ps.iter().map(|&b| b | 0x01));
+        em.push(0x00);
+        let mut message = vec![0u8; k - em.len()];
+        rng.fill_bytes(&mut message)
+            .unwrap_or_else(|err| panic!("{err}"));
+        em.extend(message);
+        em
+    }
+
+    /// The decoders alone, without the RSA operation, timed by padding
+    /// class. Ignored in the normal run; run it with `taskset -c 3 cargo
+    /// test --release -p oxi-ssl-pkey --lib rsaes_pkcs1v15::tests::decoding
+    /// -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "timing measurement; run alone on a pinned core"]
+    fn decoding_time_does_not_depend_on_the_padding() {
+        let key = key(2048);
+        let k = key.public_key().size();
+        let mut rng = TestRng(10);
+        type Make = fn(usize, &mut TestRng) -> Vec<u8>;
+        let makers: [(&str, Make); 9] = [
+            ("valid, 32-byte message", |k, rng| {
+                random_encoded(k, k - 35, rng)
+            }),
+            ("valid, empty message", |k, rng| {
+                random_encoded(k, k - 3, rng)
+            }),
+            ("valid, longest message", |k, rng| random_encoded(k, 8, rng)),
+            ("first byte 01", |k, rng| {
+                let mut em = random_encoded(k, k - 35, rng);
+                em[0] = 0x01;
+                em
+            }),
+            ("second byte 03", |k, rng| {
+                let mut em = random_encoded(k, k - 35, rng);
+                em[1] = 0x03;
+                em
+            }),
+            ("no separator", |k, rng| {
+                let mut em = random_encoded(k, k - 35, rng);
+                for byte in em.iter_mut().skip(2) {
+                    *byte |= 0x01;
+                }
+                em
+            }),
+            ("padding of 7 bytes", |k, rng| random_encoded(k, 7, rng)),
+            ("zero at padding byte 3", |k, rng| {
+                let mut em = random_encoded(k, k - 35, rng);
+                em[5] = 0x00;
+                em
+            }),
+            ("random encoded message", |k, rng| {
+                let mut em = vec![0u8; k];
+                rng.fill_bytes(&mut em)
+                    .unwrap_or_else(|err| panic!("{err}"));
+                em
+            }),
+        ];
+        // Each input is (ciphertext, EM); the ciphertext only feeds the key
+        // derivation, so a random one serves.
+        type Input = (Vec<u8>, Vec<u8>);
+        let classes: Vec<(&str, Vec<Input>)> = makers
+            .iter()
+            .map(|(name, make)| {
+                let inputs = (0..16)
+                    .map(|_| {
+                        let mut c = vec![0u8; k];
+                        rng.fill_bytes(&mut c).unwrap_or_else(|err| panic!("{err}"));
+                        (c, make(k, &mut rng))
+                    })
+                    .collect();
+                (*name, inputs)
+            })
+            .collect();
+        let mut buf = vec![0u8; k];
+        let implicit = ct::timing::measure(
+            "implicit_rejection (decoding, key derivation, and choice), RSA-2048",
+            &classes,
+            0,
+            20000,
+            |(c, em)| {
+                buf.copy_from_slice(em);
+                core::hint::black_box(implicit_rejection(&key, c, &mut buf));
+            },
+        );
+        let explicit = ct::timing::measure(
+            "decode (PKCS#1 v1.5 padding check), RSA-2048",
+            &classes,
+            0,
+            20000,
+            |(_, em)| {
+                buf.copy_from_slice(em);
+                core::hint::black_box(decode(&mut buf));
+            },
+        );
+        for t in implicit.iter().chain(&explicit) {
+            assert!(t.abs() < 4.5, "|t| = {t}");
         }
     }
 }

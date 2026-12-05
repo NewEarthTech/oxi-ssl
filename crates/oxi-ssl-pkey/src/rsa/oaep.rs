@@ -348,6 +348,38 @@ mod tests {
     }
 
     #[test]
+    fn a_key_too_short_for_the_label_hash_refuses_before_the_private_operation() {
+        /// Counts the bytes drawn from it.
+        struct Counting(usize, TestRng);
+        impl Rng for Counting {
+            fn fill_bytes(&mut self, dest: &mut [u8]) -> Result<(), oxi_ssl_rand::Error> {
+                self.0 += dest.len();
+                self.1.fill_bytes(dest)
+            }
+        }
+        // A 1032-bit key has k = 129 bytes, one short of SHA-512's 130: the
+        // size alone refuses it, so nothing is blinded or exponentiated and
+        // no randomness is drawn. At 1040 bits (k = 130) it decrypts.
+        let params = OaepParams::new(Algorithm::Sha512);
+        let short = key(1032);
+        assert_eq!(short.public_key().size(), 129);
+        let mut rng = Counting(0, TestRng(8));
+        assert_eq!(
+            short.decrypt_oaep(&params, &[1; 129], &mut rng),
+            Err(Error::OaepDecoding)
+        );
+        assert_eq!(rng.0, 0);
+        let long_enough = key(1040);
+        let ciphertext = long_enough
+            .public_key()
+            .encrypt_oaep(&params, &[], &mut rng.1)
+            .unwrap_or_else(|err| panic!("{err}"));
+        let decrypted = long_enough.decrypt_oaep(&params, &ciphertext, &mut rng);
+        assert_eq!(decrypted.as_deref(), Ok(&Vec::new()));
+        assert!(rng.0 > 0);
+    }
+
+    #[test]
     fn a_key_too_short_for_the_label_hash_refuses_both_ways() {
         // SHA-512 needs 2 * 64 + 2 = 130 bytes; a 1024-bit key has 128.
         let key = key(1024);
@@ -513,6 +545,68 @@ mod tests {
             let ciphertext = ciphertext.unwrap_or_else(|err| panic!("{err}"));
             let decrypted = key.decrypt_oaep(&params, &ciphertext, &mut rng);
             assert_eq!(decrypted.as_deref(), Ok(&message), "length {len}");
+        }
+    }
+
+    /// The decoder alone, without the RSA operation, timed by padding class.
+    /// Ignored in the normal run; run it with `taskset -c 3 cargo test
+    /// --release -p oxi-ssl-pkey --lib oaep::tests::decoding -- --ignored
+    /// --nocapture`.
+    #[test]
+    #[ignore = "timing measurement; run alone on a pinned core"]
+    fn decoding_time_does_not_depend_on_the_padding() {
+        let k = 256;
+        let params = OaepParams::new(Algorithm::Sha256);
+        let lhash = params.label_hash().unwrap_or_else(|err| panic!("{err}"));
+        let mut rng = TestRng(11);
+        let cases: [(&str, Edit); 7] = [
+            ("valid, 32-byte message", |_, _| {}),
+            ("Y is 1", |_, y| *y = 1),
+            ("lHash' differs in its last byte", |db, _| db[31] ^= 1),
+            ("no 01 separator", |db, _| {
+                for byte in db.iter_mut().skip(32) {
+                    *byte = 0;
+                }
+            }),
+            ("02 in place of the separator", |db, _| {
+                let one = db.iter().skip(32).position(|&b| b == 1).unwrap_or(0) + 32;
+                db[one] = 2;
+            }),
+            ("a nonzero byte in PS", |db, _| db[100] = 7),
+            ("random encoded message", |db, y| {
+                for (i, byte) in db.iter_mut().enumerate() {
+                    *byte = (i as u8).wrapping_mul(151) ^ 0x3c;
+                }
+                *y = 0;
+            }),
+        ];
+        let classes: Vec<(&str, Vec<Vec<u8>>)> = cases
+            .iter()
+            .map(|(name, edit)| {
+                let inputs = (0..16)
+                    .map(|_| {
+                        let mut message = vec![0u8; 32];
+                        rng.fill_bytes(&mut message)
+                            .unwrap_or_else(|err| panic!("{err}"));
+                        encoded(k, &params, &message, edit)
+                    })
+                    .collect();
+                (*name, inputs)
+            })
+            .collect();
+        let mut buf = vec![0u8; k];
+        let ts = ct::timing::measure(
+            "OAEP decode (unmasking and padding check), SHA-256, RSA-2048",
+            &classes,
+            0,
+            20000,
+            |em| {
+                buf.copy_from_slice(em);
+                core::hint::black_box(decode(&mut buf, &lhash, Algorithm::Sha256));
+            },
+        );
+        for t in ts {
+            assert!(t.abs() < 4.5, "|t| = {t}");
         }
     }
 }
