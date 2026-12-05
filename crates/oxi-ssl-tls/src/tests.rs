@@ -469,6 +469,54 @@ fn a_server_ignores_offered_early_data_after_a_hello_retry_request() {
     assert!(server.is_handshaking());
 }
 
+/// The record version of each record in `bytes`, in order.
+fn record_versions(bytes: &[u8]) -> Vec<u16> {
+    let mut versions = Vec::new();
+    let mut rest = bytes;
+    while let [_, high, low, len_high, len_low, tail @ ..] = rest {
+        versions.push(u16::from_be_bytes([*high, *low]));
+        let len = usize::from(u16::from_be_bytes([*len_high, *len_low]));
+        rest = tail.get(len..).expect("a whole record");
+    }
+    versions
+}
+
+#[test]
+fn only_the_first_client_hello_goes_out_with_record_version_0x0301() {
+    // §5.1: every record but a client's first ClientHello carries 0x0303,
+    // the server's ServerHello and HelloRetryRequest included.
+    let plain = pair_with(ml_dsa_key(22), |c| c, |s| s);
+    let cookie = pair_with(ml_dsa_key(23), |c| c, |s| s.hello_retry_cookie(true));
+    for (name, pair) in [("plain", plain), ("hello retry", cookie)] {
+        let (mut client, mut server, _) = connect(pair, 120);
+        let mut from_client = Vec::new();
+        let mut from_server = Vec::new();
+        for _ in 0..8 {
+            let to_server = client.take_output();
+            let to_client = server.take_output();
+            if to_server.is_empty() && to_client.is_empty() {
+                break;
+            }
+            from_client.extend(record_versions(&to_server));
+            from_server.extend(record_versions(&to_client));
+            server.receive(&to_server, NOW).expect("server");
+            client.receive(&to_client, NOW).expect("client");
+        }
+        assert!(client.is_connected() && server.is_connected(), "{name}");
+        assert_eq!(client.hello_retried(), name == "hello retry");
+        assert_eq!(from_client.first(), Some(&0x0301), "{name}");
+        assert!(from_client.len() > 1, "{name}");
+        assert!(
+            from_client[1..].iter().all(|&version| version == 0x0303),
+            "{name}: client records {from_client:04x?}"
+        );
+        assert!(
+            !from_server.is_empty() && from_server.iter().all(|&version| version == 0x0303),
+            "{name}: server records {from_server:04x?}"
+        );
+    }
+}
+
 #[test]
 fn a_connection_moves_between_threads() {
     fn send<T: Send>() {}
