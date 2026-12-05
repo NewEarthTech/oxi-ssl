@@ -1896,3 +1896,38 @@
 {"name": "genpkey-cipher-prompt-nul", "args": ["genpkey", "-algorithm", "ED25519", "-aes128", "-out", "key.pem"], "stdin": "ab\u0000cd\nab\u0000cd\n"}
 {"name": "enc-src-prompt-nul", "args": ["enc", "-aes-128-cbc", "-S", "0102030405060708", "-p", "-in", "enc/text.txt"], "stdin": "ab\u0000cd\n"}
 {"name": "pkey-prompt-key-on-stdin", "args": ["pkey", "-noout"], "stdin": "-----BEGIN ENCRYPTED PRIVATE KEY-----\nMIGjMF8GCSqGSIb3DQEFDTBSMDEGCSqGSIb3DQEFDDAkBBDjdL8DWAwm/FtakjmG\nLIXMAgIIADAMBggqhkiG9w0CCQUAMB0GCWCGSAFlAwQBKgQQIiDs3yFJNLOzaxVa\nEer11wRAW/UGXinPEuTXCumF8ncTkATiGRLLef2IIDT1luSIECPI3SrrFGUMFTFl\naBNXX3HAZKMASq/i3YdUXEa2PsAz+w==\n-----END ENCRYPTED PRIVATE KEY-----\n"}
+{"name": "pkeyutl-rsa-sign-x931-sha256", "args": ["pkeyutl", "-sign", "-inkey", "keys/RSA.pem", "-in", "keys/msg.sha256", "-pkeyopt", "digest:sha256", "-pkeyopt", "rsa_padding_mode:x931"]}
+{"name": "pkeyutl-rsa-sign-x931-before-digest", "args": ["pkeyutl", "-sign", "-inkey", "keys/RSA.pem", "-in", "keys/msg.sha256", "-pkeyopt", "rsa_padding_mode:x931", "-pkeyopt", "digest:sha256"]}
+{"name": "pkeyutl-rsa-sign-x931-then-sha224", "args": ["pkeyutl", "-sign", "-inkey", "keys/RSA.pem", "-in", "keys/msg.sha256", "-pkeyopt", "digest:sha256", "-pkeyopt", "rsa_padding_mode:x931", "-pkeyopt", "digest:sha224"]}
+{"name": "pkeyutl-rsa-sign-x931-then-sha512", "args": ["pkeyutl", "-sign", "-inkey", "keys/RSA.pem", "-in", "keys/msg.sha256", "-pkeyopt", "digest:sha256", "-pkeyopt", "rsa_padding_mode:x931", "-pkeyopt", "digest:sha512"]}
+{"name": "pkeyutl-rsa-sign-x931-sha224", "args": ["pkeyutl", "-sign", "-inkey", "keys/RSA.pem", "-in", "keys/msg.sha256", "-pkeyopt", "digest:sha224", "-pkeyopt", "rsa_padding_mode:x931"]}
+{"name": "pkeyutl-rsa-sign-x931-then-saltlen", "args": ["pkeyutl", "-sign", "-inkey", "keys/RSA.pem", "-in", "keys/msg.sha256", "-pkeyopt", "digest:sha256", "-pkeyopt", "rsa_padding_mode:x931", "-pkeyopt", "rsa_pss_saltlen:20"]}
+{"name": "pkeyutl-rsa-sign-x931-then-pkcs1", "args": ["pkeyutl", "-sign", "-inkey", "keys/RSA.pem", "-in", "keys/msg.sha256", "-pkeyopt", "digest:sha256", "-pkeyopt", "rsa_padding_mode:x931", "-pkeyopt", "rsa_padding_mode:pkcs1"]}
+{"name": "pkeyutl-rsa-sign-x931-capitals", "args": ["pkeyutl", "-sign", "-inkey", "keys/RSA.pem", "-in", "keys/msg.sha256", "-pkeyopt", "digest:sha256", "-pkeyopt", "rsa_padding_mode:X931"]}
+{"name": "pkeyutl-rsa-sign-x931-rawin", "args": ["pkeyutl", "-sign", "-inkey", "keys/RSA.pem", "-in", "keys/msg.txt", "-rawin", "-pkeyopt", "rsa_padding_mode:x931"]}
+{"name": "pkeyutl-rsa-sign-x931-digest-sha1", "args": ["pkeyutl", "-sign", "-inkey", "keys/RSA.pem", "-in", "keys/msg.txt", "-digest", "sha1", "-pkeyopt", "rsa_padding_mode:x931"]}
+{"name": "pkeyutl-rsa-sign-x931-digest-sha384", "args": ["pkeyutl", "-sign", "-inkey", "keys/RSA.pem", "-in", "keys/msg.txt", "-digest", "sha384", "-pkeyopt", "rsa_padding_mode:x931"]}
+{"name": "pkeyutl-rsa-sign-x931-digest-sha512", "args": ["pkeyutl", "-sign", "-inkey", "keys/RSA.pem", "-in", "keys/msg.txt", "-digest", "sha512", "-pkeyopt", "rsa_padding_mode:x931"]}
+{"name": "pkeyutl-rsa-sign-x931-digest-sha224", "args": ["pkeyutl", "-sign", "-inkey", "keys/RSA.pem", "-in", "keys/msg.txt", "-digest", "sha224", "-pkeyopt", "rsa_padding_mode:x931"]}
+{"name": "pkeyutl-rsa-sign-x931-digest-sha3", "args": ["pkeyutl", "-sign", "-inkey", "keys/RSA.pem", "-in", "keys/msg.txt", "-digest", "sha3-256", "-pkeyopt", "rsa_padding_mode:x931"]}
+{"name": "pkeyutl-rsa-pss-key-x931", "args": ["pkeyutl", "-sign", "-inkey", "keys/RSA-PSS.pem", "-in", "keys/msg.sha256", "-pkeyopt", "digest:sha256", "-pkeyopt", "rsa_padding_mode:x931"]}
+{"name": "pkeyutl-rsa-verify-x931", "args": ["pkeyutl", "-verify", "-pubin", "-inkey", "keys/RSA.pub", "-in", "keys/msg.sha256", "-sigfile", "keys/RSA.x931.sig", "-pkeyopt", "digest:sha256", "-pkeyopt", "rsa_padding_mode:x931"]}
+{"name": "pkeyutl-rsa-verify-x931-pkcs1-signature", "args": ["pkeyutl", "-verify", "-pubin", "-inkey", "keys/RSA.pub", "-in", "keys/msg.sha256", "-sigfile", "keys/RSA.sig", "-pkeyopt", "digest:sha256", "-pkeyopt", "rsa_padding_mode:x931"]}
+{"name": "pkeyutl-rsa-verify-x931-as-pkcs1", "args": ["pkeyutl", "-verify", "-pubin", "-inkey", "keys/RSA.pub", "-in", "keys/msg.sha256", "-sigfile", "keys/RSA.x931.sig", "-pkeyopt", "digest:sha256"]}
+{"name": "pkeyutl-rsa-verify-x931-rawin", "args": ["pkeyutl", "-verify", "-pubin", "-inkey", "keys/RSA.pub", "-in", "keys/msg.txt", "-rawin", "-sigfile", "keys/RSA.x931.sig", "-pkeyopt", "rsa_padding_mode:x931"]}
+{"name": "dgst-sign-x931", "args": ["dgst", "-sha256", "-sign", "keys/RSA.pem", "-sigopt", "rsa_padding_mode:x931", "-hex", "keys/msg.txt"]}
+{"name": "dgst-sign-x931-default-digest", "args": ["dgst", "-sign", "keys/RSA.pem", "-sigopt", "rsa_padding_mode:x931", "-hex", "keys/msg.txt"]}
+{"name": "dgst-sign-x931-sha512", "args": ["dgst", "-sha512", "-sign", "keys/RSA.pem", "-sigopt", "rsa_padding_mode:x931", "-hex", "keys/msg.txt"]}
+{"name": "dgst-sign-x931-sha224", "args": ["dgst", "-sha224", "-sign", "keys/RSA.pem", "-sigopt", "rsa_padding_mode:x931", "keys/msg.txt"]}
+{"name": "dgst-verify-x931", "args": ["dgst", "-sha256", "-verify", "keys/RSA.pub", "-sigopt", "rsa_padding_mode:x931", "-signature", "keys/RSA.x931.sig", "keys/msg.txt"]}
+{"name": "dgst-verify-x931-wrong-digest", "args": ["dgst", "-sha384", "-verify", "keys/RSA.pub", "-sigopt", "rsa_padding_mode:x931", "-signature", "keys/RSA.x931.sig", "keys/msg.txt"]}
+{"name": "pkey-prompt-nul-then-nul-piece", "args": ["pkey", "-in", "keys/ED25519.enc.pem", "-noout"], "stdin": "secret\u0000x\n\u0000y\n"}
+{"name": "pkey-prompt-nul-then-nul-and-two", "args": ["pkey", "-in", "keys/ED25519.enc.pem", "-noout"], "stdin": "secret\u0000x\n\u0000yy\n"}
+{"name": "pkey-prompt-nul-then-late-nul-split", "args": ["pkey", "-in", "keys/ED25519.enc.pem", "-noout"], "stdin": "secret\u0000x\nyyyyyyyy\u0000\n"}
+{"name": "pkey-prompt-nul-then-late-nul", "args": ["pkey", "-in", "keys/ED25519.enc.pem", "-noout"], "stdin": "secret\u0000x\nyyyy\u0000\n"}
+{"name": "pkey-cipher-prompt-nul-lines-read-on", "args": ["pkey", "-in", "keys/ED25519.pem", "-aes128"], "stdin": "abc\u0000x\nabc\u0000y\nabc\n"}
+{"name": "pkey-cipher-prompt-nul-lines-second", "args": ["pkey", "-in", "keys/ED25519.pem", "-aes128"], "stdin": "abc\nabc\u0000x\nabc\u0000y\n"}
+{"name": "enc-prompt-nul-lines-then-answer", "args": ["enc", "-aes-128-cbc", "-S", "0102030405060708", "-p", "-in", "enc/text.txt"], "stdin": "abc\u0000x\nabc\u0000y\nabc\nabc\n"}
+{"name": "enc-prompt-nul-lines-read-on", "args": ["enc", "-aes-128-cbc", "-S", "0102030405060708", "-p", "-in", "enc/text.txt"], "stdin": "abc\u0000x\nabc\u0000y\nabc\n"}
+{"name": "dgst-prompt-nul-reads-on-in-pieces", "args": ["dgst", "-sign", "keys/ED25519.enc.pem", "-hex"], "stdin": "secret\u0000x\n\u0000y\nmore\nDATA"}
+{"name": "pkey-passin-fd-stdout", "args": ["pkey", "-in", "keys/ED25519.enc.pem", "-noout", "-passin", "fd:1"]}
