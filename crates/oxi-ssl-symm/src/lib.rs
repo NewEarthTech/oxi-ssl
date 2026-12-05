@@ -128,7 +128,7 @@ pub use aes::{Aes, Aes128, Aes192, Aes256, BLOCK_SIZE};
 pub use block_cipher::BlockCipher;
 pub use cbc::{CbcDecryptor, CbcEncryptor, Padding, cbc_decrypt, cbc_encrypt};
 pub use ccm::{Aes128Ccm, Aes192Ccm, Aes256Ccm, AesCcm};
-pub use cfb::{Cfb1, Cfb8, Cfb128};
+pub use cfb::{Cfb, Cfb1, Cfb8, Cfb64, Cfb128};
 pub use chacha20::{ChaCha20, chacha20_block};
 pub use chacha20poly1305::ChaCha20Poly1305;
 pub use cmac::Cmac;

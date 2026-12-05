@@ -1,4 +1,5 @@
-//! CBC mode (NIST SP 800-38A §6.2) with PKCS#7 padding or none.
+//! CBC mode (NIST SP 800-38A §6.2) with PKCS#7 padding or none, over 16-byte
+//! and 8-byte block ciphers.
 //!
 //! The streaming types emit output the way `openssl enc` does: every whole
 //! block as soon as it is known, except that a padded decryption holds back
@@ -19,8 +20,8 @@ const BATCH: usize = 16;
 /// How CBC pads the last block.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Padding {
-    /// PKCS#7 (RFC 5652 §6.3): 1 to 16 bytes, each holding the count. The
-    /// default of `openssl enc`.
+    /// PKCS#7 (RFC 5652 §6.3): 1 to N bytes for an N-byte block, each
+    /// holding the count. The default of `openssl enc`.
     Pkcs7,
     /// No padding: the data must be a whole number of blocks, as with
     /// `openssl enc -nopad`.
@@ -30,16 +31,16 @@ pub enum Padding {
 /// Bytes waiting for a whole block, in a heap allocation that is zeroized
 /// on drop, and the count of all bytes seen. When encrypting they are
 /// plaintext.
-struct Pending {
-    bytes: Box<[u8; BLOCK_SIZE]>,
+struct Pending<const N: usize> {
+    bytes: Box<[u8; N]>,
     len: usize,
     total: u64,
 }
 
-impl Pending {
+impl<const N: usize> Pending<N> {
     fn new() -> Self {
         Self {
-            bytes: Box::new([0; BLOCK_SIZE]),
+            bytes: Box::new([0; N]),
             len: 0,
             total: 0,
         }
@@ -54,10 +55,10 @@ impl Pending {
         if self.len == 0 {
             return (false, input);
         }
-        let take = (BLOCK_SIZE - self.len).min(input.len());
+        let take = (N - self.len).min(input.len());
         self.bytes[self.len..self.len + take].copy_from_slice(&input[..take]);
         self.len += take;
-        if self.len < BLOCK_SIZE {
+        if self.len < N {
             return (false, &input[take..]);
         }
         self.len = 0;
@@ -76,7 +77,7 @@ impl Pending {
     }
 }
 
-impl Drop for Pending {
+impl<const N: usize> Drop for Pending<N> {
     fn drop(&mut self) {
         self.bytes.zeroize();
     }
@@ -98,17 +99,17 @@ impl Drop for Pending {
 /// assert_eq!(ciphertext.len(), 16);
 /// # Ok::<(), oxi_ssl_symm::Error>(())
 /// ```
-pub struct CbcEncryptor<C> {
+pub struct CbcEncryptor<C, const N: usize = BLOCK_SIZE> {
     cipher: C,
     /// The previous ciphertext block, or the IV.
-    chain: [u8; BLOCK_SIZE],
-    pending: Pending,
+    chain: [u8; N],
+    pending: Pending<N>,
     padding: Padding,
 }
 
-impl<C: BlockCipher> CbcEncryptor<C> {
+impl<const N: usize, C: BlockCipher<N>> CbcEncryptor<C, N> {
     /// Start encrypting under `cipher` with `iv`.
-    pub fn new(cipher: C, iv: &[u8; BLOCK_SIZE], padding: Padding) -> Self {
+    pub fn new(cipher: C, iv: &[u8; N], padding: Padding) -> Self {
         Self {
             cipher,
             chain: *iv,
@@ -126,7 +127,7 @@ impl<C: BlockCipher> CbcEncryptor<C> {
         if self.pending.len > 0 {
             return;
         }
-        let (blocks, rest) = input.as_chunks::<BLOCK_SIZE>();
+        let (blocks, rest) = input.as_chunks::<N>();
         for block in blocks {
             encrypt_block(&self.cipher, &mut self.chain, block, output);
         }
@@ -143,7 +144,7 @@ impl<C: BlockCipher> CbcEncryptor<C> {
         match self.padding {
             Padding::Pkcs7 => {
                 let len = self.pending.len;
-                self.pending.bytes[len..].fill((BLOCK_SIZE - len) as u8);
+                self.pending.bytes[len..].fill((N - len) as u8);
                 encrypt_block(&self.cipher, &mut self.chain, &self.pending.bytes, output);
                 Ok(())
             }
@@ -155,10 +156,10 @@ impl<C: BlockCipher> CbcEncryptor<C> {
 
 /// C_i = CIPH(P_i ⊕ C_{i−1}), computed in `chain`, which holds C_{i−1} and
 /// is left holding C_i, and appended to `output`.
-fn encrypt_block<C: BlockCipher>(
+fn encrypt_block<const N: usize, C: BlockCipher<N>>(
     cipher: &C,
-    chain: &mut [u8; BLOCK_SIZE],
-    block: &[u8; BLOCK_SIZE],
+    chain: &mut [u8; N],
+    block: &[u8; N],
     output: &mut Vec<u8>,
 ) {
     for (byte, plain) in chain.iter_mut().zip(block) {
@@ -176,26 +177,26 @@ fn encrypt_block<C: BlockCipher>(
 /// of the output depend on the padding. The held plaintext block lives in a
 /// heap allocation, so moving the decryptor leaves none of it behind, and it
 /// is zeroized on drop.
-pub struct CbcDecryptor<C> {
+pub struct CbcDecryptor<C, const N: usize = BLOCK_SIZE> {
     cipher: C,
-    chain: [u8; BLOCK_SIZE],
-    pending: Pending,
+    chain: [u8; N],
+    pending: Pending<N>,
     padding: Padding,
     /// The last whole plaintext block, held back for the padding check
     /// while `holding`.
-    held: Box<[u8; BLOCK_SIZE]>,
+    held: Box<[u8; N]>,
     holding: bool,
 }
 
-impl<C: BlockCipher> CbcDecryptor<C> {
+impl<const N: usize, C: BlockCipher<N>> CbcDecryptor<C, N> {
     /// Start decrypting under `cipher` with `iv`.
-    pub fn new(cipher: C, iv: &[u8; BLOCK_SIZE], padding: Padding) -> Self {
+    pub fn new(cipher: C, iv: &[u8; N], padding: Padding) -> Self {
         Self {
             cipher,
             chain: *iv,
             pending: Pending::new(),
             padding,
-            held: Box::new([0; BLOCK_SIZE]),
+            held: Box::new([0; N]),
             holding: false,
         }
     }
@@ -210,7 +211,7 @@ impl<C: BlockCipher> CbcDecryptor<C> {
             self.decrypt(&[block], output);
         }
         if self.pending.len == 0 {
-            let (blocks, rest) = input.as_chunks::<BLOCK_SIZE>();
+            let (blocks, rest) = input.as_chunks::<N>();
             for batch in blocks.chunks(BATCH) {
                 self.decrypt(batch, output);
             }
@@ -241,7 +242,7 @@ impl<C: BlockCipher> CbcDecryptor<C> {
         }
         let (valid, pad) = padding_length(&self.held);
         if bool::from(valid) {
-            output.extend_from_slice(&self.held[..BLOCK_SIZE - pad]);
+            output.extend_from_slice(&self.held[..N - pad]);
             Ok(())
         } else {
             Err(Error::InvalidPadding)
@@ -256,9 +257,9 @@ impl<C: BlockCipher> CbcDecryptor<C> {
     }
 
     /// Decrypt up to [`BATCH`] whole ciphertext blocks at once.
-    fn decrypt(&mut self, ciphertext: &[[u8; BLOCK_SIZE]], output: &mut Vec<u8>) {
+    fn decrypt(&mut self, ciphertext: &[[u8; N]], output: &mut Vec<u8>) {
         let count = ciphertext.len();
-        let mut plain = [[0u8; BLOCK_SIZE]; BATCH];
+        let mut plain = [[0u8; N]; BATCH];
         plain[..count].copy_from_slice(ciphertext);
         self.cipher.decrypt_blocks(&mut plain[..count]);
         for (i, block) in plain[..count].iter_mut().enumerate() {
@@ -285,7 +286,7 @@ impl<C: BlockCipher> CbcDecryptor<C> {
     }
 }
 
-impl<C> Drop for CbcDecryptor<C> {
+impl<C, const N: usize> Drop for CbcDecryptor<C, N> {
     fn drop(&mut self) {
         self.held.zeroize();
     }
@@ -293,11 +294,11 @@ impl<C> Drop for CbcDecryptor<C> {
 
 /// Whether `block` ends in valid PKCS#7 padding, and the padding's length,
 /// in constant time: every byte is examined whatever the padding value.
-fn padding_length(block: &[u8; BLOCK_SIZE]) -> (Choice, usize) {
-    let pad = block[BLOCK_SIZE - 1];
-    let mut valid = !pad.ct_eq(&0) & !pad.ct_gt(&(BLOCK_SIZE as u8));
+fn padding_length<const N: usize>(block: &[u8; N]) -> (Choice, usize) {
+    let pad = block[N - 1];
+    let mut valid = !pad.ct_eq(&0) & !pad.ct_gt(&(N as u8));
     for (i, byte) in block.iter().enumerate() {
-        let from_end = (BLOCK_SIZE - i) as u8;
+        let from_end = (N - i) as u8;
         let in_padding = !from_end.ct_gt(&pad);
         valid &= !in_padding | byte.ct_eq(&pad);
     }
@@ -310,13 +311,13 @@ fn padding_length(block: &[u8; BLOCK_SIZE]) -> (Choice, usize) {
 ///
 /// With [`Padding::None`], [`Error::PartialBlock`] unless `plaintext` is a
 /// whole number of blocks.
-pub fn cbc_encrypt<C: BlockCipher>(
+pub fn cbc_encrypt<const N: usize, C: BlockCipher<N>>(
     cipher: C,
-    iv: &[u8; BLOCK_SIZE],
+    iv: &[u8; N],
     plaintext: &[u8],
     padding: Padding,
 ) -> Result<Vec<u8>, Error> {
-    let mut output = Vec::with_capacity(plaintext.len() + BLOCK_SIZE);
+    let mut output = Vec::with_capacity(plaintext.len() + N);
     let mut encryptor = CbcEncryptor::new(cipher, iv, padding);
     encryptor.update(plaintext, &mut output);
     encryptor.finish(&mut output)?;
@@ -330,9 +331,9 @@ pub fn cbc_encrypt<C: BlockCipher>(
 /// [`Error::PartialBlock`] unless `ciphertext` is a whole number of blocks,
 /// and with [`Padding::Pkcs7`], [`Error::InvalidPadding`] when it is empty or
 /// does not decrypt to valid padding. On error no plaintext is returned.
-pub fn cbc_decrypt<C: BlockCipher>(
+pub fn cbc_decrypt<const N: usize, C: BlockCipher<N>>(
     cipher: C,
-    iv: &[u8; BLOCK_SIZE],
+    iv: &[u8; N],
     ciphertext: &[u8],
     padding: Padding,
 ) -> Result<Vec<u8>, Error> {
