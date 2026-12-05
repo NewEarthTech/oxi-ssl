@@ -416,3 +416,63 @@ fn a_server_hello_selecting_a_second_identity_or_another_hash_is_illegal_paramet
         );
     }
 }
+
+#[test]
+fn a_ticket_with_a_changed_byte_is_passed_over() {
+    let (pair, _) = resumable(|c| c, |s| s);
+    run(&pair, 480);
+    let (mut client, mut server) = session(&pair, 490);
+    let hello = rewrite_client_hello(&client.take_output(), |extensions| {
+        // The identity's 40th byte, inside the sealed state.
+        let at = find(extensions, PRE_SHARED_KEY);
+        extensions[at].1[4 + 40] ^= 1;
+    });
+    server.receive(&hello, NOW).expect("a full handshake");
+    assert!(!server.is_resumed());
+}
+
+/// A NewSessionTicket sealed under the server's application key of a
+/// connected `pair`, as the record after the server's own tickets.
+fn ticket_record(pair: &Pair, after: usize, lifetime: u32) -> Vec<u8> {
+    let message = crate::message::NewSessionTicket {
+        lifetime,
+        age_add: 1,
+        nonce: &[9],
+        ticket: &[1, 2, 3],
+        max_early_data: None,
+    }
+    .encode()
+    .expect("encodes");
+    let secret = pair.server_log.secret("SERVER_TRAFFIC_SECRET_0");
+    let mut sealer = crate::Sealer::new(
+        crate::TrafficSecret::from_bytes(CipherSuite::Aes256GcmSha384, &secret)
+            .expect("secret")
+            .traffic_keys()
+            .expect("keys"),
+    );
+    let mut out = Vec::new();
+    for _ in 0..after {
+        let _ = sealer.seal(crate::ContentType::Handshake, b"x", 0, &mut Vec::new());
+    }
+    let _ = sealer
+        .seal(crate::ContentType::Handshake, &message, 0, &mut out)
+        .expect("seals");
+    out
+}
+
+#[test]
+fn a_client_drops_a_ticket_of_lifetime_0_and_caps_one_at_seven_days() {
+    let (pair, store) = resumable(|c| c, |s| s.num_tickets(0));
+    let (mut client, _) = run(&pair, 500);
+    assert!(store.is_empty());
+    client
+        .receive(&ticket_record(&pair, 0, 0), NOW)
+        .expect("takes it");
+    assert!(store.is_empty(), "lifetime 0: discard (§4.7.1)");
+    client
+        .receive(&ticket_record(&pair, 1, u32::MAX), NOW)
+        .expect("takes it");
+    let ticket = store.take(None).expect("kept");
+    assert_eq!(ticket.lifetime(), 604_800);
+    assert!(!ticket.is_valid_at(UnixTime(NOW.0 + 604_801)));
+}
