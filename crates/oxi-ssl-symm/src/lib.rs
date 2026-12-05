@@ -71,6 +71,14 @@
 //! spaced-out bits instead of tables indexed by the hash key (see [`Ghash`]).
 //! Tags are compared with `subtle`. Keys, keystream blocks, and MAC keys are
 //! zeroized when dropped.
+//!
+//! # Secrets in memory
+//!
+//! Every key, hash key, and MAC key lives in one zeroed heap allocation of
+//! the value that owns it, built in place, so moving a cipher copies a
+//! pointer and leaves no key behind. Every operation that computes with one
+//! runs under a stack wipe, which clears what no named value can reach once
+//! it returns: register spills, moved-from slots, and temporaries.
 
 #![cfg_attr(not(feature = "std"), no_std)]
 #![forbid(unsafe_code)]
@@ -88,6 +96,7 @@ mod ctr;
 mod gcm;
 mod ghash;
 mod poly1305;
+mod stack;
 
 pub use aead::{Aead, TAG_SIZE, Tag};
 pub use aes::{Aes, Aes128, Aes192, Aes256, BLOCK_SIZE};

@@ -4,7 +4,8 @@
 //!
 //! For each hash: the one-shot derivation and expand alone at six output
 //! lengths from 1 byte to 255 hash lengths, extract alone, and one byte past
-//! the limit, which both sides must refuse. SHAKE must be refused by both.
+//! the limit for the derivation and for expand alone, which both sides must
+//! refuse. SHAKE must be refused by both.
 //! Inputs come from a fixed-seed generator, so a failure reproduces. Each
 //! test skips, saying so on stderr, when there is no oracle.
 
@@ -128,7 +129,28 @@ fn compare(oracle: &Oracle, algorithm: Algorithm, rng: &mut TestRng) -> usize {
         max + 1,
     );
     assert_eq!(expected, None, "{at}: the oracle took {} bytes", max + 1);
-    runs + 1
+
+    let mut okm = vec![0u8; max + 1];
+    assert_eq!(
+        hkdf::expand_dyn(algorithm, &short_prk, &info, &mut okm),
+        Err(Error::OutputTooLong),
+        "{at}: expand"
+    );
+    assert!(okm.iter().all(|&b| b == 0), "{at}: expand wrote on error");
+    let expected = oracle_hkdf(
+        oracle,
+        algorithm,
+        "EXPAND_ONLY",
+        &[("key", &short_prk), ("info", &info)],
+        max + 1,
+    );
+    assert_eq!(
+        expected,
+        None,
+        "{at}: the oracle expanded {} bytes",
+        max + 1
+    );
+    runs + 2
 }
 
 #[test]

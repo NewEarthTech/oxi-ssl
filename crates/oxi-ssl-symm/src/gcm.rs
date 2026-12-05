@@ -6,6 +6,7 @@ use subtle::ConstantTimeEq;
 use zeroize::Zeroize;
 
 use crate::aead::{Aead, TAG_SIZE, Tag, release_if};
+use crate::stack::wiping_stack;
 use crate::{Aes128, Aes192, Aes256, BLOCK_SIZE, BlockCipher, Error, Ghash};
 
 /// The longest plaintext for one IV: 2^39 − 256 bits (SP 800-38D §5.2.1.1),
@@ -23,6 +24,11 @@ const DIRECT_IV_LEN: usize = 12;
 /// Counter blocks encrypted per call to the block cipher.
 const BATCH: usize = 16;
 
+/// The stack a GCM operation may use, in 64-bit words: one and a half times
+/// the deepest a release build on x86-64 reaches (1056 bytes, to seal or
+/// open with a 12-byte IV).
+const STACK_WORDS: usize = 200;
+
 /// GCM over a block cipher `C` (NIST SP 800-38D).
 ///
 /// [`Aes128Gcm`] and [`Aes256Gcm`] are the record ciphers of the TLS 1.3
@@ -33,7 +39,9 @@ const BATCH: usize = 16;
 /// SP 800-38D: an IV of any length from 1 byte, and on decryption a tag of 1
 /// to 16 bytes, as `EVP_CTRL_AEAD_SET_TAG` accepts them.
 ///
-/// The hash key H and the expanded AES key are zeroized on drop.
+/// The hash key H and the expanded AES key each live in one heap
+/// allocation, so moving the value copies pointers, and they are zeroized on
+/// drop. Building the value and every operation run under a stack wipe.
 ///
 /// ```
 /// use oxi_ssl_symm::{Aead, Aes128Gcm};
@@ -61,9 +69,15 @@ pub type Aes256Gcm = AesGcm<Aes256>;
 impl<C: BlockCipher> AesGcm<C> {
     /// GCM over an expanded key, such as an [`crate::Aes`] chosen at run time.
     pub fn with_cipher(cipher: C) -> Self {
+        wiping_stack::<STACK_WORDS, _>(|| Self::build(cipher))
+    }
+
+    /// GCM over `cipher` with H = E_K(0^128), built in place, without the
+    /// stack wipe.
+    fn build(cipher: C) -> Self {
         let mut h = [[0u8; BLOCK_SIZE]];
         cipher.encrypt_blocks(&mut h);
-        let ghash = Ghash::new(&h[0]);
+        let ghash = Ghash::with_key(&h[0]);
         h.zeroize();
         Self { cipher, ghash }
     }
@@ -84,9 +98,15 @@ impl<C: BlockCipher> AesGcm<C> {
         buffer: &mut [u8],
     ) -> Result<Tag, Error> {
         check_lengths(iv.len(), aad.len(), buffer.len())?;
-        let j0 = self.j0(iv);
-        let mask = self.gctr(&j0, buffer);
-        Ok(tag(self.hash(aad, buffer), mask))
+        Ok(wiping_stack::<STACK_WORDS, _>(|| {
+            let mut j0 = [0u8; BLOCK_SIZE];
+            self.j0(iv, &mut j0);
+            let mut tag = [0u8; BLOCK_SIZE];
+            self.gctr(&j0, buffer, &mut tag);
+            j0.zeroize();
+            self.hash(aad, buffer, &mut tag);
+            Tag::from(tag)
+        }))
     }
 
     /// GCM-AD (SP 800-38D §7.2): check `tag`, which may be 1 to 16 bytes,
@@ -113,46 +133,50 @@ impl<C: BlockCipher> AesGcm<C> {
                 len: tag_bytes.len(),
             });
         }
-        let j0 = self.j0(iv);
-        let hash = self.hash(aad, buffer);
-        let mask = self.gctr(&j0, buffer);
-        let expected = tag(hash, mask);
-        release_if(
-            expected.as_bytes()[..tag_bytes.len()].ct_eq(tag_bytes),
-            buffer,
-        )
+        wiping_stack::<STACK_WORDS, _>(|| {
+            let mut j0 = [0u8; BLOCK_SIZE];
+            self.j0(iv, &mut j0);
+            // The tag of a forged ciphertext is a forgery, so it is wiped
+            // after the comparison.
+            let mut expected = [0u8; BLOCK_SIZE];
+            self.hash(aad, buffer, &mut expected);
+            self.gctr(&j0, buffer, &mut expected);
+            j0.zeroize();
+            let valid = expected[..tag_bytes.len()].ct_eq(tag_bytes);
+            expected.zeroize();
+            release_if(valid, buffer)
+        })
     }
 
-    /// The pre-counter block J0 (SP 800-38D §7.1 step 2).
-    fn j0(&self, iv: &[u8]) -> [u8; BLOCK_SIZE] {
-        let mut j0 = [0u8; BLOCK_SIZE];
+    /// The pre-counter block J0 (SP 800-38D §7.1 step 2), written to `j0`,
+    /// which holds zeros.
+    fn j0(&self, iv: &[u8], j0: &mut [u8; BLOCK_SIZE]) {
         if iv.len() == DIRECT_IV_LEN {
             j0[..DIRECT_IV_LEN].copy_from_slice(iv);
             j0[BLOCK_SIZE - 1] = 1;
         } else {
-            let mut ghash = self.ghash.clone();
-            ghash.update_padded(iv);
-            ghash.update_block(&lengths_block(0, iv.len()));
-            j0 = ghash.finalize();
+            let mut y = self.ghash.start();
+            y.update_padded(iv);
+            y.update_padded(&lengths_block(0, iv.len()));
+            y.xor_into(j0);
         }
-        j0
     }
 
+    /// `tag` ⊕= S, where
     /// S = GHASH_H(A || 0^v || C || 0^u || [len(A)]_64 || [len(C)]_64).
-    fn hash(&self, aad: &[u8], ciphertext: &[u8]) -> [u8; BLOCK_SIZE] {
-        let mut ghash = self.ghash.clone();
-        ghash.update_padded(aad);
-        ghash.update_padded(ciphertext);
-        ghash.update_block(&lengths_block(aad.len(), ciphertext.len()));
-        ghash.finalize()
+    fn hash(&self, aad: &[u8], ciphertext: &[u8], tag: &mut [u8; BLOCK_SIZE]) {
+        let mut y = self.ghash.start();
+        y.update_padded(aad);
+        y.update_padded(ciphertext);
+        y.update_padded(&lengths_block(aad.len(), ciphertext.len()));
+        y.xor_into(tag);
     }
 
-    /// GCTR_K(inc32(J0), data) in place (SP 800-38D §6.5), and E_K(J0) for
-    /// the tag, which rides in the first batch of counter blocks.
-    fn gctr(&self, j0: &[u8; BLOCK_SIZE], mut data: &mut [u8]) -> [u8; BLOCK_SIZE] {
+    /// GCTR_K(inc32(J0), data) in place (SP 800-38D §6.5), and `tag` ⊕=
+    /// E_K(J0), which rides in the first batch of counter blocks.
+    fn gctr(&self, j0: &[u8; BLOCK_SIZE], mut data: &mut [u8], tag: &mut [u8; BLOCK_SIZE]) {
         let mut counter = u32::from_be_bytes([j0[12], j0[13], j0[14], j0[15]]);
         let mut blocks = [[0u8; BLOCK_SIZE]; BATCH];
-        let mut mask = [0u8; BLOCK_SIZE];
         let mut skip = 1;
         loop {
             let count = (skip + data.len().div_ceil(BLOCK_SIZE)).min(BATCH);
@@ -163,7 +187,9 @@ impl<C: BlockCipher> AesGcm<C> {
             }
             self.cipher.encrypt_blocks(&mut blocks[..count]);
             if skip == 1 {
-                mask = blocks[0];
+                for (byte, mask) in tag.iter_mut().zip(&blocks[0]) {
+                    *byte ^= mask;
+                }
             }
             let keystream = blocks[skip..count].as_flattened();
             let used = keystream.len().min(data.len());
@@ -177,7 +203,7 @@ impl<C: BlockCipher> AesGcm<C> {
             }
         }
         blocks.zeroize();
-        mask
+        counter.zeroize();
     }
 }
 
@@ -199,20 +225,12 @@ fn lengths_block(aad_len: usize, text_len: usize) -> [u8; BLOCK_SIZE] {
     block
 }
 
-/// T = GCTR_K(J0, S) = E_K(J0) ⊕ S.
-fn tag(mut hash: [u8; BLOCK_SIZE], mut mask: [u8; BLOCK_SIZE]) -> Tag {
-    let tag: [u8; BLOCK_SIZE] = core::array::from_fn(|i| hash[i] ^ mask[i]);
-    hash.zeroize();
-    mask.zeroize();
-    Tag::from(tag)
-}
-
 macro_rules! aes_gcm {
     ($cipher:ty, $key_len:literal) => {
         impl AesGcm<$cipher> {
             #[doc = concat!("Expand a ", $key_len, "-byte key.")]
             pub fn new(key: &[u8; $key_len]) -> Self {
-                Self::with_cipher(<$cipher>::new(key))
+                wiping_stack::<STACK_WORDS, _>(|| Self::build(<$cipher>::new(key)))
             }
         }
 

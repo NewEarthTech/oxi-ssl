@@ -1,7 +1,8 @@
 //! Differential tests for AES-CBC against every oracle's
 //! `openssl enc -aes-<n>-cbc -K <hex> -iv <hex> -nosalt`, with PKCS#7
 //! padding and with `-nopad`, over every input length from 0 to
-//! [`MAX_LEN`] bytes.
+//! [`MAX_LEN`] bytes, and over inputs of 17 to 40 blocks
+//! ([`LONG_BLOCKS`]), which decrypt in more than one batch.
 //!
 //! Both directions run. Encryption takes random plaintext. Decryption takes
 //! the oracle's own ciphertext, and with padding also random bytes, whose
@@ -22,8 +23,13 @@ use oxi_ssl::symm::{
 };
 use oxi_ssl_conformance::{Oracle, oracles, to_hex};
 
-/// The longest input, in bytes.
+/// The longest input of the every-length range, in bytes.
 const MAX_LEN: usize = 100;
+
+/// Block counts past the 16 blocks oxi-ssl decrypts per batch. For each `n`
+/// the inputs are `16n − 9` bytes (an `n`-block padded ciphertext, a partial
+/// block without padding) and `16n` bytes (`n` blocks without padding).
+const LONG_BLOCKS: core::ops::RangeInclusive<usize> = 17..=40;
 
 /// Runs per input length and key size: padded encryption, padded decryption
 /// of that ciphertext, padded decryption of random bytes, unpadded
@@ -153,7 +159,8 @@ fn compare_with_oracles(key_len: usize) {
         let mut rng = TestRng(0xcbc0 + u64::try_from(key_len).unwrap_or_default());
         let mut runs = 0;
         let mut failures = 0;
-        for len in 0..=MAX_LEN {
+        let lengths = (0..=MAX_LEN).chain(LONG_BLOCKS.flat_map(|n| [16 * n - 9, 16 * n]));
+        for len in lengths {
             let key = rng.bytes(key_len);
             let iv: [u8; BLOCK_SIZE] = rng.bytes(BLOCK_SIZE).try_into().expect("one block");
             let plaintext = rng.bytes(len);
@@ -183,7 +190,10 @@ fn compare_with_oracles(key_len: usize) {
                 .filter(|outcome| !outcome.succeeded)
                 .count();
         }
-        assert_eq!(runs, (MAX_LEN + 1) * RUNS_PER_LENGTH);
+        assert_eq!(
+            runs,
+            (MAX_LEN + 1 + 2 * LONG_BLOCKS.count()) * RUNS_PER_LENGTH
+        );
         eprintln!(
             "{}: {runs} AES-{} CBC runs match, {failures} of them failures",
             oracle.version,
