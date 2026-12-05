@@ -1,0 +1,102 @@
+# TLS 1.3 handshakes with OpenSSL 4.1.1 and 3.5.10
+
+What `openssl s_server` and `openssl s_client` do in a TLS 1.3 handshake with the post-quantum groups and signature schemes, how `oxi-ssl-tls` interoperates with them in both roles, and where the oracles print, log, or behave in ways a test has to know about. The record layer and key schedule underneath are in the M8 part 1 tests (`tls13_oracle.rs`, `tls13_key_schedule_oracle.rs`, `tls13_rfc8448.rs`).
+
+## Sources
+
+Clean room: no OpenSSL source was read. Behavior comes from the man pages (openssl-s_client(1), openssl-s_server(1), openssl-ciphers(1), SSL_CONF_cmd(3), SSL_CTX_set_keylog_callback(3), openssl-speed(1)) and from running the binaries with `OPENSSL_CONF=/dev/null` and `LC_ALL=C`.
+
+| Document | Version used | What it settles |
+|---|---|---|
+| RFC 9846, TLS 1.3 | July 2026 (obsoletes RFC 8446 and RFC 8422) | The handshake, extensions, alerts, the HelloRetryRequest rules (§4.2.4), the ECDHE share format (§4.3.8.2), the all-zero X25519 and X448 check (§7.4.2), KeyUpdate and its 2^48 − 1 epoch limit (§4.7.3), `general_error` |
+| RFC 8446 | August 2018 | Section numbers the brief cites; RFC 9846 renumbered them (8446 §4.1.3 is 9846 §4.2.3, 8446 §4.2.8.2 is 9846 §4.3.8.2) |
+| RFC 10024 (was draft-ietf-tls-ecdhe-mlkem) | August 2026 | X25519MLKEM768 (0x11EC), SecP256r1MLKEM768 (0x11EB), SecP384r1MLKEM1024 (0x11ED): share order, lengths, the encapsulation key check and ciphertext length check with `illegal_parameter`, `internal_error` for any other decapsulation failure |
+| RFC 9954 (was draft-ietf-tls-hybrid-design) | July 2026 | Concatenation of hybrid shares and secrets, fixed lengths |
+| draft-ietf-tls-mlkem-11 | 17 September 2026 (IANA cites -10) | MLKEM512 (0x0200), MLKEM768 (0x0201), MLKEM1024 (0x0202); the same checks as RFC 10024 |
+| draft-ietf-tls-mldsa-06 | 11 September 2026 | mldsa44 (0x0904), mldsa65 (0x0905), mldsa87 (0x0906): pure ML-DSA, empty context |
+| draft-reddy-tls-slhdsa-02 | November 2025, expires 22 May 2026; the newest SLH-DSA TLS draft on datatracker on 4 December 2026 (IANA cites -01) | slhdsa_sha2_128s (0x0911) to slhdsa_shake_256f (0x091C): pure SLH-DSA, empty context |
+| RFC 7748 | January 2016 | X25519 and X448 |
+| RFC 8701 | January 2020 | GREASE values |
+| RFC 6066 §3, RFC 7301 | 2011, 2014 | `server_name`, ALPN |
+| IANA TLS Parameters | last updated 2026-11-05 | Supported Groups and SignatureScheme registries |
+| IANA TLS ExtensionType Values | last updated 2026-11-30 | The "TLS 1.3" column: which messages may carry each extension |
+
+## Tests
+
+- `crates/oxi-ssl-tls/src/` unit tests (151): registries, codec, the extension table, both state machines over memory (every supported group, every suite, HelloRetryRequest for a missing share and for a cookie, client authentication required and optional, ALPN, SNI, KeyUpdate, close_notify, exporter, GREASE, early data), and `tests/refusals.rs`, where a peer built from the crate's own codec sends each broken message.
+- `crates/oxi-ssl-conformance/tests/tls13_handshake_oracle.rs` (10 tests, both roles against every oracle): each session checks the suite, group, and scheme in the oracle's own output and compares oxi-ssl's key log with the oracle's `-keylogfile` line for line after sorting. Certificates are the fixtures of `scripts/tls-fixtures.sh`.
+- `tls13_handshake_robustness.rs`: every truncation and 2,000 random changes of each flight of three recorded handshakes, fed to the receiving state machine: 50,628 inputs, no panic.
+- `tls13_handshake_speed.rs` (ignored by default): timings, below.
+
+## What the oracles do
+
+Marks: `[both]` seen on both binaries, `[4.1.1]` or `[3.5.10]` on that one only.
+
+- Groups `[both]`: `-groups` and `list -tls-groups` use the IANA names. 4.1.1 adds `curveSM2` and `curveSM2MLKEM768`. Both list brainpool and FFDHE groups for TLS 1.3, which oxi-ssl names and never offers.
+- Signature schemes: 4.1.1 lists the twelve `slhdsa_*` schemes; 3.5.10 lists none of them, so the SLH-DSA sessions run against 4.1.1 only and print SKIP lines on 3.5.10 `[3.5.10]`. Both list mldsa44, mldsa65, mldsa87 and offer them first in `signature_algorithms`.
+- `s_client -brief` prints `Ciphersuite:`, `Signature type:` (the IANA scheme name), and `Verification: OK` to stderr `[both]`. It prints `Negotiated TLS1.3 group:` only for the ML-KEM and hybrid groups; for the ECDHE groups it prints `Peer Temp Key: ECDH, prime256v1, 256 bits`, `ECDH, secp384r1, 384 bits`, `ECDH, secp521r1, 521 bits`, `X25519, 253 bits`, or `X448, 448 bits` instead `[both]`. It does not print the ALPN protocol.
+- `s_server -trace` prints the ServerHello's `cipher_suite {0x13, 0x02} TLS_AES_256_GCM_SHA384`, its key share as `NamedGroup: <name> (<code>)` with the names `ecdh_x25519` and `secp256r1 (P-256)` for two of the groups, and each CertificateVerify as `Signature Algorithm: mldsa65 (0x0905)` `[both]`. The test reads the group by its code point.
+- Key logs `[both]`: the same five lines as oxi-ssl's for a handshake, in another order (client: SERVER_HANDSHAKE, EXPORTER, SERVER_TRAFFIC_0, CLIENT_HANDSHAKE, CLIENT_TRAFFIC_0; server: SERVER_HANDSHAKE, CLIENT_HANDSHAKE, EXPORTER, SERVER_TRAFFIC_0, CLIENT_TRAFFIC_0). Each KeyUpdate adds `CLIENT_TRAFFIC_SECRET_N` or `SERVER_TRAFFIC_SECRET_N` with the new secret, on both sides of the update. oxi-ssl writes the same labels at the same events, so the sorted logs agree in every session, KeyUpdate in both directions included.
+- `s_server` sends two NewSessionTickets after every full handshake `[both]`; oxi-ssl's client checks that they parse and ignores them.
+- `s_server -stateless` answers the first ClientHello with a HelloRetryRequest carrying a cookie (120 bytes of cookie data), then closes the TCP connection, so no client can finish over TCP; `s_client` fails against it with "unexpected eof while reading" `[both]`. The test checks that oxi-ssl's second ClientHello echoes the oracle's cookie byte for byte, and checks a full cookie exchange against oxi-ssl's own server (`hello_retry_cookie`), which `s_client` completes.
+- `s_server -servername localhost -cert2 ... -key2 ...` moves a connection whose SNI matches to its second context; 3.5.10 then writes no key log lines for it, while 4.1.1 does `[3.5.10]`. The SNI session against 3.5.10 runs without `-servername` and still checks that the oracle traced oxi-ssl's `server_name`.
+- `s_server -rev` echoes each line reversed `[both]`, which carries the mebibyte each way in the client-role test.
+- When oxi-ssl's server sends a broken Finished or a broken CertificateVerify, `s_client` refuses with `decrypt_error` sent in the clear, before it has switched its write key: "tls_process_finished: digest check failed" and "EVP_DigestVerify: provider signature failure ... ML-DSA-65 digest_verify" `[both]`. oxi-ssl's record reader therefore takes an alert in the clear while its handshake is in progress (the record layer review's S3) and reports it as `PeerAlert(DecryptError)`.
+
+## Refusals
+
+What oxi-ssl answers each broken message with, from `crates/oxi-ssl-tls/src/tests/refusals.rs`; every row also checks the alert on the wire.
+
+| Broken message | Receiver | Error | Alert |
+|---|---|---|---|
+| Finished with one byte flipped (server's, client's) | client, server | `BadFinished` | decrypt_error |
+| CertificateVerify missing | client | `UnexpectedMessage` | unexpected_message |
+| CertificateVerify over another transcript | client | `BadSignature` | decrypt_error |
+| ServerHello with a suite not offered | client | `UnofferedCipherSuite` | illegal_parameter |
+| ServerHello with a group not offered | client | `UnofferedGroup` | illegal_parameter |
+| Key share for a group outside `supported_groups` | server | `UnofferedGroup` | illegal_parameter |
+| Two key shares for one group | server | `DuplicateKeyShare` | illegal_parameter |
+| X25519 share giving the all-zero secret | client, server | `InvalidKeyShare` | illegal_parameter |
+| P-256 point off the curve | client, server | `InvalidKeyShare` | illegal_parameter |
+| ML-KEM ciphertext one byte short (MLKEM768, X25519MLKEM768, SecP384r1MLKEM1024) | client | `InvalidKeyShare` | illegal_parameter |
+| ML-KEM encapsulation key failing the modulus check | server | `InvalidKeyShare` | illegal_parameter |
+| Duplicate extension (ClientHello, ServerHello) | server, client | `DuplicateExtension` | illegal_parameter |
+| Known extension in the wrong message (key_share in EncryptedExtensions) | client | `MisplacedExtension` | illegal_parameter |
+| Server extension not offered (ALPN in EncryptedExtensions, pre_shared_key in ServerHello) | client | `UnsolicitedExtension` | unsupported_extension |
+| ServerHello.random ending in either downgrade sentinel, no supported_versions | client | `Downgrade` | illegal_parameter |
+| ServerHello without supported_versions and no sentinel | client | `NoCommonVersion` | protocol_version |
+| Second HelloRetryRequest | client | `UnexpectedMessage` | unexpected_message |
+| HelloRetryRequest naming a group already shared | client | `HelloRetryUnchanged` | illegal_parameter |
+| ClientHello without TLS 1.3 in supported_versions | server | `NoCommonVersion` | protocol_version |
+| ClientHello compression methods other than null | server | `InvalidLegacyField` | illegal_parameter |
+| ClientHello without signature_algorithms | server | `MissingExtension` | missing_extension |
+| No group in common | server | `NoCommonGroup` | handshake_failure |
+| No ALPN protocol in common | server | `NoApplicationProtocol` | no_application_protocol |
+| Client sends no certificate when one is required | server | `CertificateRequired` | certificate_required |
+| Certificate chain to no trust anchor | client | `UnknownCa` | unknown_ca |
+
+Against the oracle (`s_client_refuses_a_broken_finished_or_certificate_verify`): a flipped Finished byte and a flipped CertificateVerify byte from oxi-ssl's server each draw `decrypt_error` from both 4.1.1 and 3.5.10, in the clear.
+
+## Timings
+
+`tls13_handshake_speed.rs` in release, pinned with `taskset -c 5`, median of five one-second runs, at a load average of 32 to 36 on 16 threads (other agents' builds), so the ranges are wide:
+
+| Operation | oxi-ssl | OpenSSL 4.1.1 `speed -elapsed`, same core |
+|---|---|---|
+| Handshake, X25519MLKEM768, ML-DSA-65 certificate, 11,617 bytes | 2,741 us (365/s) | |
+| Handshake, x25519, ECDSA P-256 certificate, 980 bytes | 1,512 us (661/s) | |
+| ML-KEM-768 keygen, encaps, decaps | 65.9, 31.6, 62.3 us | 70, 48, 65 us |
+| X25519 keygen, agreement | 120, 147 us | 42 us per agreement |
+| ML-DSA-65 sign (hedged), verify | 1,041, 92 us | 396, 125 us |
+| ECDSA P-256 sign, verify | 389, 578 us | 42, 96 us |
+| ML-DSA-65 certificate read and key decoded | 172 us | |
+
+The hybrid handshake runs one ML-KEM keygen, encaps, and decaps (160 us), two X25519 key generations and agreements (534 us), one ML-DSA-65 signature and verification (1,133 us), and one certificate read (172 us): 2,000 us of the 2,741. The x25519 handshake runs the same X25519 work (534 us) and one ECDSA signature and verification (967 us): 1,500 of 1,512. The rest of the hybrid handshake, about 700 us, is the transcript hashing, the 15 HKDF derivations, record protection of 11.6 KB, and allocations. Signing dominates both, and the gaps to OpenSSL are in the primitives (ML-DSA signing, X25519, P-256), not in the handshake.
+
+## Not verified here
+
+- RSA: oxi-ssl reads no RSA keys yet, so the RSA schemes are named, refuse to sign (`UnsupportedKey`) and to verify (`UnsupportedCertificate`), and no RSA certificate takes part in a handshake.
+- Path validation, validity dates, key usage, and host names (X.509 part 2): `SignatureChainVerifier` checks signatures only, and says so.
+- PSK resumption, tickets, 0-RTT, and post-handshake authentication (part 3): refused as the brief asks, and the early-data skip is checked against oxi-ssl's own codec only, since `s_client` sends 0-RTT only with a session.
+- Brainpool, FFDHE, and SM2 groups and schemes: named in the registries, never offered or accepted.
+- A server's choice of certificate by SNI: the server picks by `signature_algorithms` only.

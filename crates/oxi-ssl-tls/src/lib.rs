@@ -62,8 +62,8 @@
 //!
 //! let handshake = EarlySecret::new(suite, None).into_handshake_secret(Some(&[7; 32]))?;
 //! let server = handshake.server_handshake_traffic_secret(&transcript.hash()?)?;
-//! let mut sealer = Sealer::new(&server.traffic_keys()?);
-//! let opener = Opener::new(&server.traffic_keys()?);
+//! let mut sealer = Sealer::new(server.traffic_keys()?);
+//! let opener = Opener::new(server.traffic_keys()?);
 //!
 //! // EncryptedExtensions through server Finished go here.
 //! let main = handshake.into_main_secret()?;
@@ -107,7 +107,7 @@ pub use config::{
     ServerConfig, ServerConfigBuilder, SignatureChainVerifier, UnixTime,
 };
 pub use connection::Connection;
-pub use deframer::{Deframer, RecordReader};
+pub use deframer::{Deframer, MessageReader, Received, RecordReader};
 pub use error::Error;
 pub use group::{Ecdhe, GroupKind, NamedGroup};
 pub use handshake::{HandshakeMessage, HandshakeReassembler};

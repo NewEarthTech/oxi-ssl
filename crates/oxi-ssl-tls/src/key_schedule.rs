@@ -356,11 +356,15 @@ impl EarlySecret {
     ///
     /// # Errors
     ///
-    /// None for the suites here; the `Result` carries HKDF's errors.
+    /// [`Error::WrongSecretLength`] for an empty shared secret, which no
+    /// key exchange gives.
     pub fn into_handshake_secret(
         self,
         shared_secret: Option<&[u8]>,
     ) -> Result<HandshakeSecret, Error> {
+        if shared_secret.is_some_and(<[u8]>::is_empty) {
+            return Err(Error::WrongSecretLength);
+        }
         self.0.next_stage(shared_secret).map(HandshakeSecret)
     }
 }
@@ -982,5 +986,14 @@ mod tests {
             super::ResumptionSecret(super::Secret::from_bytes(SUITE, &[4; 32]).expect("32 bytes"));
         let psk = resumption.ticket_psk(&context).expect("derives");
         assert_eq!(psk.as_bytes(), expected);
+    }
+
+    #[test]
+    fn an_empty_shared_secret_is_refused() {
+        let early = EarlySecret::new(SUITE, None);
+        assert_eq!(
+            early.into_handshake_secret(Some(&[])).err(),
+            Some(Error::WrongSecretLength)
+        );
     }
 }

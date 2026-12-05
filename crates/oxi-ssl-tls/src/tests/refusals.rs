@@ -174,11 +174,13 @@ fn rewrite_flight(
     secret: &[u8],
     change: impl FnOnce(&mut Vec<Vec<u8>>),
 ) -> Vec<u8> {
-    let keys = TrafficSecret::from_bytes(suite, secret)
-        .expect("secret")
-        .traffic_keys()
-        .expect("keys");
-    let mut opener = Opener::new(&keys);
+    let keys = || {
+        TrafficSecret::from_bytes(suite, secret)
+            .expect("secret")
+            .traffic_keys()
+            .expect("keys")
+    };
+    let mut opener = Opener::new(keys());
     let mut out = Vec::new();
     let mut plaintext = Vec::new();
     let mut deframer = Deframer::new();
@@ -195,7 +197,7 @@ fn rewrite_flight(
     }
     let mut messages = messages(&plaintext);
     change(&mut messages);
-    let mut sealer = Sealer::new(&keys);
+    let mut sealer = Sealer::new(keys());
     let flight: Vec<u8> = messages.concat();
     for chunk in flight.chunks(1 << 14) {
         let _ = sealer
@@ -217,10 +219,10 @@ fn alert(bytes: &[u8], protected: Option<(CipherSuite, &[u8])>) -> AlertDescript
                 .expect("secret")
                 .traffic_keys()
                 .expect("keys");
+            let mut opener = Opener::new(keys);
             let mut deframer = Deframer::new();
             deframer.push(bytes);
             let mut last = None;
-            let mut opener = Opener::new(&keys);
             while let Some(record) = deframer.next_record().expect("records") {
                 if record.content_type == ContentType::ApplicationData
                     && let Ok(opened) = opener.open(record)

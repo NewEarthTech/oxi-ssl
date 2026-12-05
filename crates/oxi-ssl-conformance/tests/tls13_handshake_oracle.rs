@@ -838,11 +838,13 @@ enum Break {
 /// Opens the protected records of a server flight under `secret`, lets
 /// `change` edit its messages, and seals them again.
 fn rewrite_flight(flight: &[u8], suite: CipherSuite, secret: &[u8], change: Break) -> Vec<u8> {
-    let keys = TrafficSecret::from_bytes(suite, secret)
-        .expect("secret")
-        .traffic_keys()
-        .expect("keys");
-    let mut opener = Opener::new(&keys);
+    let keys = || {
+        TrafficSecret::from_bytes(suite, secret)
+            .expect("secret")
+            .traffic_keys()
+            .expect("keys")
+    };
+    let mut opener = Opener::new(keys());
     let mut deframer = Deframer::new();
     deframer.push(flight);
     let mut out = Vec::new();
@@ -871,7 +873,7 @@ fn rewrite_flight(flight: &[u8], suite: CipherSuite, secret: &[u8], change: Brea
         .expect("the message to break");
     let last = message.len() - 1;
     message[last] ^= 1;
-    let mut sealer = Sealer::new(&keys);
+    let mut sealer = Sealer::new(keys());
     for chunk in messages.concat().chunks(1 << 14) {
         let _ = sealer
             .seal(ContentType::Handshake, chunk, 0, &mut out)
@@ -891,7 +893,7 @@ fn client_alert(
         .expect("secret")
         .traffic_keys()
         .expect("keys");
-    let mut opener = Opener::new(&keys);
+    let mut opener = Opener::new(keys);
     let mut deframer = Deframer::new();
     deframer.push(bytes);
     let mut alert = None;

@@ -90,6 +90,28 @@ impl HandshakeReassembler {
         }))
     }
 
+    /// Whether a whole message is waiting to be taken.
+    ///
+    /// # Errors
+    ///
+    /// As for [`next_message`](HandshakeReassembler::next_message).
+    pub(crate) fn has_message(&self) -> Result<bool, Error> {
+        let available = &self.buffer[self.start..];
+        let Some(&[_, high, middle, low]) = available.first_chunk::<MESSAGE_HEADER_LEN>() else {
+            return Ok(false);
+        };
+        let len = usize::from(high) << 16 | usize::from(middle) << 8 | usize::from(low);
+        if len > self.max_message_len {
+            return Err(Error::HandshakeMessageTooLarge);
+        }
+        Ok(available.len() >= MESSAGE_HEADER_LEN + len)
+    }
+
+    /// Whether every byte pushed has been returned in a message.
+    pub(crate) fn is_on_boundary(&self) -> bool {
+        self.start == self.buffer.len()
+    }
+
     /// Checks that no partial message is waiting, as a key change or a
     /// record of another type requires.
     ///

@@ -21,15 +21,15 @@ use zeroize::Zeroize;
 
 use crate::config::BoxedRng;
 use crate::deframer::append_wiping;
+use crate::deframer::{MessageReader, Received};
 use crate::message::{
     KeyUpdateRequest, check_new_session_ticket, decode_key_update, encode_key_update, kind,
 };
 use crate::record::LEGACY_VERSION;
 use crate::{
-    Alert, AlertDescription, CipherSuite, ClientConfig, ContentType, Error, ExporterSecret,
-    HandshakeReassembler, KeyLog, MAX_PLAINTEXT_LEN, NamedGroup, Opener, RecordReader, SealStatus,
-    Sealer, ServerConfig, SignatureScheme, TrafficKeys, TrafficSecret, UnixTime, client, server,
-    write_plaintext,
+    Alert, AlertDescription, CipherSuite, ClientConfig, ContentType, Error, ExporterSecret, KeyLog,
+    MAX_PLAINTEXT_LEN, NamedGroup, Opener, SealStatus, Sealer, ServerConfig, SignatureScheme,
+    TrafficKeys, TrafficSecret, UnixTime, client, server, write_plaintext,
 };
 
 /// The longest handshake message accepted: room for a Certificate holding
@@ -131,7 +131,7 @@ impl RecordWriter {
     /// from now on with the keys of `secret`.
     pub(crate) fn set_keys(&mut self, secret: &TrafficSecret) -> Result<(), Error> {
         self.flush()?;
-        self.sealer = Some(Sealer::new(&secret.traffic_keys()?));
+        self.sealer = Some(Sealer::new(secret.traffic_keys()?));
         Ok(())
     }
 
@@ -263,8 +263,7 @@ pub struct Connection {
     role: Role,
     phase: Phase,
     rng: BoxedRng,
-    reader: RecordReader,
-    reassembler: HandshakeReassembler,
+    reader: MessageReader,
     writer: RecordWriter,
     session: Session,
     received: Vec<u8>,
@@ -284,8 +283,7 @@ impl Connection {
             role,
             phase,
             rng,
-            reader: RecordReader::new(),
-            reassembler: HandshakeReassembler::new(MAX_HANDSHAKE_MESSAGE_LEN),
+            reader: MessageReader::new(MAX_HANDSHAKE_MESSAGE_LEN),
             writer: RecordWriter::default(),
             session: Session::default(),
             received: Vec::new(),
@@ -573,31 +571,28 @@ impl Connection {
 
     fn process(&mut self, now: UnixTime) -> Result<(), Error> {
         while !self.peer_closed {
-            let Some(plaintext) = self.reader.next_plaintext()? else {
+            let Some(received) = self.reader.next_received()? else {
                 break;
             };
-            match plaintext.content_type {
-                ContentType::Handshake => {
-                    self.reassembler.push(plaintext.content);
-                    self.process_handshake(now)?;
+            match received {
+                Received::Handshake(message) => {
+                    // The state machine may change the reader's keys, so the
+                    // message leaves the reader's buffer first.
+                    let encoded = message.encoded.to_vec();
+                    let (msg_type, body) = (encoded[0], &encoded[4..]);
+                    if matches!(self.phase, Phase::Connected(_)) {
+                        self.post_handshake(msg_type, body)?;
+                    } else {
+                        self.handshake(msg_type, body, &encoded, now)?;
+                    }
                 }
-                ContentType::Alert => {
-                    let alert = Alert::parse(plaintext.content)?;
-                    self.reassembler.check_boundary()?;
-                    self.on_alert(alert)?;
-                }
-                ContentType::ApplicationData => {
+                Received::Alert(alert) => self.on_alert(alert)?,
+                Received::ApplicationData(data) => {
                     if !matches!(self.phase, Phase::Connected(_)) {
                         return Err(Error::UnexpectedMessage);
                     }
-                    self.reassembler.check_boundary()?;
-                    append_wiping(
-                        &mut self.received,
-                        &mut self.received_start,
-                        plaintext.content,
-                    );
+                    append_wiping(&mut self.received, &mut self.received_start, data);
                 }
-                ContentType::ChangeCipherSpec => return Err(Error::UnexpectedRecord),
             }
         }
         self.writer.flush()
@@ -614,63 +609,68 @@ impl Connection {
         }
     }
 
-    fn process_handshake(&mut self, now: UnixTime) -> Result<(), Error> {
-        loop {
-            let Some(message) = self.reassembler.next_message()? else {
-                return Ok(());
-            };
-            let msg_type = message.msg_type;
-            if let Phase::Connected(traffic) = &mut self.phase {
-                let request = match msg_type {
-                    kind::KEY_UPDATE => Some(decode_key_update(message.body)?),
-                    kind::NEW_SESSION_TICKET if matches!(self.role, Role::Client(_)) => {
-                        check_new_session_ticket(message.body)?;
-                        None
-                    }
-                    _ => return Err(Error::UnexpectedMessage),
-                };
-                if let Some(request) = request {
-                    self.reassembler.check_boundary()?;
-                    traffic.read.update()?;
-                    let label = self.role.update_label(false);
-                    self.role.log(&self.session, label, traffic.read.as_bytes());
-                    self.reader
-                        .set_opener(Opener::new(&traffic.read.traffic_keys()?));
-                    self.awaiting_key_update = false;
-                    if request == KeyUpdateRequest::Requested && !self.local_closed {
-                        self.send_key_update(KeyUpdateRequest::NotRequested)?;
-                    }
+    /// Hands one handshake message to the state machine, then installs the
+    /// read key it chose.
+    fn handshake(
+        &mut self,
+        msg_type: u8,
+        body: &[u8],
+        encoded: &[u8],
+        now: UnixTime,
+    ) -> Result<(), Error> {
+        let phase = core::mem::replace(&mut self.phase, Phase::Failed(Error::UnexpectedMessage));
+        let mut cx = Context {
+            rng: &mut *self.rng,
+            out: &mut self.writer,
+            session: &mut self.session,
+            key_log: self.role.key_log(),
+            now,
+            read_key: None,
+            skip_early_data: false,
+        };
+        let next = phase.handle(msg_type, body, encoded, &mut cx)?;
+        let read_key = cx.read_key.take();
+        let skip_early_data = cx.skip_early_data;
+        self.phase = next;
+        if let Some(keys) = read_key {
+            self.reader.set_opener(Opener::new(keys))?;
+        }
+        match self.phase {
+            Phase::Connected(_) => self.reader.allow_change_cipher_spec(false),
+            Phase::Server(_) => {
+                let budget = if skip_early_data { EARLY_DATA_SKIP } else { 0 };
+                self.reader.skip_early_data(budget);
+                self.reader.allow_change_cipher_spec(true);
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// A handshake message after the handshake: a KeyUpdate, or a
+    /// NewSessionTicket for a client, which keeps nothing of it.
+    fn post_handshake(&mut self, msg_type: u8, body: &[u8]) -> Result<(), Error> {
+        let Phase::Connected(traffic) = &mut self.phase else {
+            return Err(Error::UnexpectedMessage);
+        };
+        match msg_type {
+            kind::KEY_UPDATE => {
+                let request = decode_key_update(body)?;
+                traffic.read.update()?;
+                let label = self.role.update_label(false);
+                self.role.log(&self.session, label, traffic.read.as_bytes());
+                self.reader
+                    .set_opener(Opener::new(traffic.read.traffic_keys()?))?;
+                self.awaiting_key_update = false;
+                if request == KeyUpdateRequest::Requested && !self.local_closed {
+                    self.send_key_update(KeyUpdateRequest::NotRequested)?;
                 }
-                continue;
+                Ok(())
             }
-            let phase =
-                core::mem::replace(&mut self.phase, Phase::Failed(Error::UnexpectedMessage));
-            let mut cx = Context {
-                rng: &mut *self.rng,
-                out: &mut self.writer,
-                session: &mut self.session,
-                key_log: self.role.key_log(),
-                now,
-                read_key: None,
-                skip_early_data: false,
-            };
-            let next = phase.handle(msg_type, message.body, message.encoded, &mut cx)?;
-            let read_key = cx.read_key.take();
-            let skip_early_data = cx.skip_early_data;
-            self.phase = next;
-            if let Some(keys) = read_key {
-                self.reassembler.check_boundary()?;
-                self.reader.set_opener(Opener::new(&keys));
+            kind::NEW_SESSION_TICKET if matches!(self.role, Role::Client(_)) => {
+                check_new_session_ticket(body)
             }
-            match self.phase {
-                Phase::Connected(_) => self.reader.allow_change_cipher_spec(false),
-                Phase::Server(_) => {
-                    let budget = if skip_early_data { EARLY_DATA_SKIP } else { 0 };
-                    self.reader.skip_early_data(budget);
-                    self.reader.allow_change_cipher_spec(true);
-                }
-                _ => {}
-            }
+            _ => Err(Error::UnexpectedMessage),
         }
     }
 

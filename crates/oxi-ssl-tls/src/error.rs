@@ -147,7 +147,7 @@ pub enum Error {
     /// sends: too long, an empty handshake or alert record, protected
     /// `change_cipher_spec`, or plaintext application data.
     InvalidRecord,
-    /// A secret of the wrong length was given.
+    /// A secret of the wrong length was given, or an empty shared secret.
     WrongSecretLength,
     /// An HKDF-Expand-Label label is empty or longer than 249 bytes, or its
     /// context is longer than 255 bytes (§7.1).
@@ -292,3 +292,77 @@ impl core::fmt::Display for Error {
 }
 
 impl core::error::Error for Error {}
+
+#[cfg(test)]
+mod tests {
+    use super::Error;
+    use crate::AlertDescription as A;
+
+    /// Every variant and the alert RFC 9846 assigns it (§5, §5.1, §5.4,
+    /// §6.2), which the oracles send for the record-layer ones: an
+    /// oversized ClientHello 47, a ciphertext over 2^14 + 256 bytes 22, a
+    /// bad tag 20, and an unknown, `change_cipher_spec`, or empty inner type
+    /// 10.
+    #[test]
+    fn each_error_sends_its_alert() {
+        let table = [
+            (Error::UnexpectedMessage, A::UnexpectedMessage),
+            (Error::DecodeError, A::DecodeError),
+            (Error::DuplicateExtension, A::IllegalParameter),
+            (Error::MisplacedExtension, A::IllegalParameter),
+            (Error::UnsolicitedExtension, A::UnsupportedExtension),
+            (Error::MissingExtension, A::MissingExtension),
+            (Error::NoCommonVersion, A::ProtocolVersion),
+            (Error::InvalidLegacyField, A::IllegalParameter),
+            (Error::Downgrade, A::IllegalParameter),
+            (Error::UnofferedCipherSuite, A::IllegalParameter),
+            (Error::UnofferedGroup, A::IllegalParameter),
+            (Error::UnofferedSignatureScheme, A::IllegalParameter),
+            (Error::DuplicateKeyShare, A::IllegalParameter),
+            (Error::InvalidKeyShare, A::IllegalParameter),
+            (Error::HelloRetryUnchanged, A::IllegalParameter),
+            (Error::IllegalParameter, A::IllegalParameter),
+            (Error::NoCommonCipherSuite, A::HandshakeFailure),
+            (Error::NoCommonGroup, A::HandshakeFailure),
+            (Error::NoCommonSignatureScheme, A::HandshakeFailure),
+            (Error::NoApplicationProtocol, A::NoApplicationProtocol),
+            (Error::BadCertificate, A::BadCertificate),
+            (Error::UnsupportedCertificate, A::UnsupportedCertificate),
+            (Error::UnknownCa, A::UnknownCa),
+            (Error::CertificateRequired, A::CertificateRequired),
+            (Error::BadSignature, A::DecryptError),
+            (Error::PeerAlert(A::BadRecordMac), A::BadRecordMac),
+            (Error::UnsupportedKey, A::InternalError),
+            (Error::InvalidConfig, A::InternalError),
+            (Error::Random, A::InternalError),
+            (Error::KeyExchange, A::InternalError),
+            (Error::HandshakeIncomplete, A::InternalError),
+            (Error::ConnectionClosed, A::InternalError),
+            (Error::UnexpectedRecord, A::UnexpectedMessage),
+            (Error::InvalidChangeCipherSpec, A::UnexpectedMessage),
+            (Error::EmptyRecord, A::UnexpectedMessage),
+            (Error::MissingContentType, A::UnexpectedMessage),
+            (Error::RecordOverflow, A::RecordOverflow),
+            (Error::BadRecordMac, A::BadRecordMac),
+            (Error::TruncatedRecord, A::DecodeError),
+            (Error::MalformedAlert, A::UnexpectedMessage),
+            (Error::HandshakeMessageTooLarge, A::IllegalParameter),
+            (Error::IncompleteHandshakeMessage, A::UnexpectedMessage),
+            (Error::BadFinished, A::DecryptError),
+            (Error::SequenceExhausted, A::InternalError),
+            (Error::KeyExhausted, A::InternalError),
+            (Error::InvalidRecord, A::InternalError),
+            (Error::WrongSecretLength, A::InternalError),
+            (Error::InvalidLabel, A::InternalError),
+            (Error::OutputTooLong, A::InternalError),
+            (Error::HashNotSelected, A::InternalError),
+            (Error::WrongHash, A::InternalError),
+            (Error::HelloRetryOutOfOrder, A::InternalError),
+            (Error::UnsupportedHash, A::InternalError),
+        ];
+        for (error, alert) in table {
+            assert_eq!(error.alert(), alert, "{error:?}");
+        }
+        assert_eq!(table.len(), 53, "a row per variant");
+    }
+}
