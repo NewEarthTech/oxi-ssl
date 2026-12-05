@@ -112,9 +112,13 @@ fn cases(fixture: &Fixture) -> Vec<Case> {
     let lines = base64_lines(key, 64);
     let symbols = pem::base64::encode(key);
     let canonical = armor(BEGIN, &lines, END);
-    let public = pem::encode("PUBLIC KEY", &fixture.public);
+    let public = pem::encode("PUBLIC KEY", &fixture.public)
+        .as_str()
+        .to_owned();
     let public_symbols = pem::base64::encode(&fixture.public);
-    let one_pad = pem::encode("PUBLIC KEY", &fixture.one_pad);
+    let one_pad = pem::encode("PUBLIC KEY", &fixture.one_pad)
+        .as_str()
+        .to_owned();
     let with_lines = |body: Vec<String>| armor(BEGIN, &body, END);
     let edited = |at: usize, insert: &str| {
         let mut body = symbols.clone();

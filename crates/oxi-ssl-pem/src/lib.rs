@@ -40,19 +40,19 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
 
-use zeroize::Zeroize;
+use zeroize::{Zeroize, Zeroizing};
 
 pub use error::Error;
 
 /// One PEM block: its label and the bytes its base64 body encodes.
 ///
-/// `contents` often hold a private key, so they are zeroized on drop and
-/// `Debug` prints only their length.
+/// The contents often hold a private key, so they are zeroized on drop,
+/// `Debug` prints only their length, and they are read only through
+/// [`Pem::contents`], so no caller can grow them or take them out from
+/// under the drop.
 pub struct Pem {
-    /// The label between `-----BEGIN ` and `-----`, such as `PRIVATE KEY`.
-    pub label: String,
-    /// The decoded body, usually DER.
-    pub contents: Vec<u8>,
+    label: String,
+    contents: Vec<u8>,
 }
 
 impl Pem {
@@ -142,14 +142,16 @@ pub fn decode_all(text: &[u8]) -> Result<Vec<Pem>, Error> {
 }
 
 /// Encodes `der` as one PEM block the way OpenSSL writes it: 64 base64
-/// symbols per line, LF line endings, and a final newline.
+/// symbols per line, LF line endings, and a final newline. The text is
+/// zeroized on drop, since `der` is often a private key, and its string is
+/// sized once, so no copy is left behind as it grows.
 ///
 /// `label` is written as given, so pass an RFC 7468 label such as
 /// `PRIVATE KEY` or `CERTIFICATE`.
-pub fn encode(label: &str, der: &[u8]) -> String {
+pub fn encode(label: &str, der: &[u8]) -> Zeroizing<String> {
     let symbols = der.len().div_ceil(3) * 4;
     let capacity = 32 + 2 * label.len() + symbols + symbols.div_ceil(64);
-    let mut out = String::with_capacity(capacity);
+    let mut out = Zeroizing::new(String::with_capacity(capacity));
     out.push_str("-----BEGIN ");
     out.push_str(label);
     out.push_str("-----\n");

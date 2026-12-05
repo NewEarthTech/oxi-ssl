@@ -102,7 +102,7 @@ mod encoding {
     #[test]
     fn short_block_is_one_line() {
         assert_eq!(
-            encode("DATA", &[1, 2, 3]),
+            encode("DATA", &[1, 2, 3]).as_str(),
             "-----BEGIN DATA-----\nAQID\n-----END DATA-----\n"
         );
     }
@@ -110,7 +110,7 @@ mod encoding {
     #[test]
     fn empty_contents_give_no_body_lines() {
         assert_eq!(
-            encode("DATA", &[]),
+            encode("DATA", &[]).as_str(),
             "-----BEGIN DATA-----\n-----END DATA-----\n"
         );
     }
