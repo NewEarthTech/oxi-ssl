@@ -1,0 +1,6 @@
+Provided:
+ Key Managers:
+  Name: OpenSSL EC implementation
+    Type: Provider Algorithm
+    IDs: { 1.2.840.10045.2.1, EC, id-ecPublicKey } @ default
+[..]

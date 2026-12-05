@@ -9,13 +9,13 @@
 //! final `v` needs no correction.
 //!
 //! Every step runs a fixed number of times that depends on the widths of
-//! the operands only.
+//! the operands only, and every buffer that holds an operand or a
+//! coefficient is wiped when it drops.
 
-use alloc::vec;
 use alloc::vec::Vec;
 
-use subtle::{Choice, ConstantTimeEq, CtOption};
-use zeroize::Zeroize;
+use subtle::{Choice, ConditionallySelectable, ConstantTimeEq, ConstantTimeGreater, CtOption};
+use zeroize::Zeroizing;
 
 use crate::limb;
 use crate::{Modulus, Uint};
@@ -24,10 +24,13 @@ use crate::{Modulus, Uint};
 const INNER: u32 = 31;
 const LOW_MASK: u64 = (1 << INNER) - 1;
 
-/// The coefficient pair `(u, v)` kept modulo an odd `m` for inversion.
+/// The coefficient pair `(u, v)` kept modulo an odd `m` for inversion, and
+/// the buffers each step writes the next pair into.
 struct Coefficients<'a> {
-    u: Vec<u64>,
-    v: Vec<u64>,
+    u: Zeroizing<Vec<u64>>,
+    v: Zeroizing<Vec<u64>>,
+    next_u: Zeroizing<Vec<u64>>,
+    next_v: Zeroizing<Vec<u64>>,
     m: &'a [u64],
     m0inv: u64,
 }
@@ -41,100 +44,104 @@ impl Uint {
     /// `(1 + (self - t) m) / self` with `t = m^-1 mod self`, which needs
     /// only an odd-modulus inverse and an exact division.
     pub fn inv_mod(&self, m: &Uint) -> CtOption<Uint> {
-        let width = m.nlimbs();
-        let none = || CtOption::new(Uint::zero(width), Choice::from(0));
-        if bool::from(m.is_odd()) {
-            return inv_mod_odd(self, m);
-        }
-        if !bool::from(self.is_odd()) {
-            return none();
-        }
-        let x = self;
-        let Ok(x_modulus) = Modulus::new(x) else {
-            // x is 1, its own inverse modulo any m > 1.
-            let m_gt_one = subtle::ConstantTimeGreater::ct_gt(m, &Uint::one(1));
-            return CtOption::new(Uint::one(width), m_gt_one);
+        let (inverse, invertible) = if bool::from(m.is_odd()) {
+            self.inv_mod_odd(m)
+        } else {
+            self.inv_mod_even(m)
         };
-        let m_mod_x = x_modulus.reduce(m);
-        let t = inv_mod_odd(&m_mod_x, x);
-        let is_some = t.is_some();
-        let t = Option::from(t).unwrap_or_else(|| Uint::zero(x.nlimbs()));
-        let mut k = x.clone();
-        k.sub_assign(&t);
-        let mut numerator = k.mul(m);
-        numerator.add_assign(&Uint::one(1));
-        let quotient = div_exact(numerator.as_limbs(), x.as_limbs());
-        let result = Uint::from_limbs(quotient)
-            .resize(width)
-            .unwrap_or_else(|_| Uint::zero(width));
-        CtOption::new(result, is_some & !m.is_zero())
+        CtOption::new(inverse, invertible)
     }
 
     /// The greatest common divisor, at the wider operand's width;
     /// `gcd(0, 0) = 0`.
     pub fn gcd(&self, rhs: &Uint) -> Uint {
-        let (odd, shift) = gcd_parts(self, rhs);
-        let mut g = odd;
+        // The binary GCD gives gcd(0, y) = y and gcd(x, 0) = x by itself.
+        let (mut g, shift) = gcd_parts(self, rhs);
         limb::shl_secret(&mut g, shift);
-        let mut out = Uint::from_limbs(g);
-        out.conditional_assign(&widen(rhs, out.nlimbs()), self.is_zero());
-        out.conditional_assign(&widen(self, out.nlimbs()), rhs.is_zero());
-        out
+        Uint::from_limbs(&g)
     }
 
     /// The least common multiple, in `self.nlimbs() + rhs.nlimbs()` limbs;
     /// 0 when either operand is 0.
     pub fn lcm(&self, rhs: &Uint) -> Uint {
+        // self / gcd times rhs, which is 0 when either is 0 by itself.
         let width = self.nlimbs().max(rhs.nlimbs());
         let (odd, shift) = gcd_parts(self, rhs);
-        let mut a = widen(self, width).as_limbs().to_vec();
+        let mut a = limb::widened(self.as_limbs(), width);
         limb::shr_secret(&mut a, shift);
-        let quotient = div_exact(&a, &odd);
-        a.zeroize();
-        let quotient = Uint::from_limbs(quotient)
-            .resize(self.nlimbs())
-            .unwrap_or_else(|_| Uint::zero(1));
-        let product = quotient.mul(rhs);
-        let zero = Uint::zero(product.nlimbs());
-        product.select(&zero, self.is_zero() | rhs.is_zero())
+        let mut quotient = limb::scratch(width);
+        div_exact(&mut quotient, &a, &odd);
+        Uint::from_limbs(&quotient[..self.nlimbs()]).mul(rhs)
+    }
+
+    /// `self^-1 mod m` for odd `m`, and whether it exists; the value is
+    /// meaningless when it does not. The time depends on the widths only.
+    pub(crate) fn inv_mod_odd(&self, m: &Uint) -> (Uint, Choice) {
+        let width = self.nlimbs().max(m.nlimbs());
+        let mut a = limb::widened(self.as_limbs(), width);
+        let mut b = limb::widened(m.as_limbs(), width);
+        let mut coefficients = Coefficients {
+            u: limb::widened(&[1], m.nlimbs()),
+            v: limb::scratch(m.nlimbs()),
+            next_u: limb::scratch(m.nlimbs()),
+            next_v: limb::scratch(m.nlimbs()),
+            m: m.as_limbs(),
+            m0inv: limb::neg_inv64(m.as_limbs().first().copied().unwrap_or(1)),
+        };
+        run(&mut a, &mut b, Some(&mut coefficients));
+        let one = Uint::one(width);
+        let invertible = limb::eq(&b, one.as_limbs()) & limb::is_zero(&a) & !m.ct_eq(&Uint::one(1));
+        (Uint::from_limbs(&coefficients.v), invertible)
+    }
+
+    /// `self^-1 mod m` for even `m`, and whether it exists, as
+    /// [`Uint::inv_mod`] describes.
+    fn inv_mod_even(&self, m: &Uint) -> (Uint, Choice) {
+        let width = m.nlimbs();
+        if !bool::from(self.is_odd()) {
+            return (Uint::zero(width), Choice::from(0));
+        }
+        let x = self;
+        let Ok(x_modulus) = Modulus::new(x) else {
+            // x is 1, its own inverse modulo any m > 1.
+            return (Uint::one(width), m.ct_gt(&Uint::one(1)));
+        };
+        let m_mod_x = x_modulus.reduce(m);
+        let (t, invertible) = m_mod_x.inv_mod_odd(x);
+        let mut k = x.clone();
+        k.sub_assign(&t);
+        let mut numerator = k.mul(m);
+        numerator.add_assign(&Uint::one(1));
+        // The quotient is below m, so its low limbs hold it.
+        let mut quotient = limb::scratch(numerator.nlimbs());
+        div_exact(&mut quotient, numerator.as_limbs(), x.as_limbs());
+        (
+            Uint::from_limbs(&quotient[..width]),
+            invertible & !m.is_zero(),
+        )
     }
 }
 
-/// `x^-1 mod m` for odd `m`.
-fn inv_mod_odd(x: &Uint, m: &Uint) -> CtOption<Uint> {
-    let width = x.nlimbs().max(m.nlimbs());
-    let mut a = widen(x, width).as_limbs().to_vec();
-    let mut b = widen(m, width).as_limbs().to_vec();
-    let mut coefficients = Coefficients {
-        u: Uint::one(m.nlimbs()).as_limbs().to_vec(),
-        v: vec![0; m.nlimbs()],
-        m: m.as_limbs(),
-        m0inv: limb::neg_inv64(m.as_limbs().first().copied().unwrap_or(1)),
-    };
-    run(&mut a, &mut b, Some(&mut coefficients));
-    let one = Uint::one(width);
-    let invertible =
-        limb::eq(&b, one.as_limbs()) & limb::choice(limb::is_zero(&a)) & !m.ct_eq(&Uint::one(1));
-    a.zeroize();
-    b.zeroize();
-    coefficients.u.zeroize();
-    let v = core::mem::take(&mut coefficients.v);
-    CtOption::new(Uint::from_limbs(v), invertible)
-}
-
 /// `gcd(x, y)` split as `(g, s)` with `g` odd (or 0) and `gcd = g 2^s`.
-fn gcd_parts(x: &Uint, y: &Uint) -> (Vec<u64>, u64) {
+fn gcd_parts(x: &Uint, y: &Uint) -> (Zeroizing<Vec<u64>>, u64) {
     let width = x.nlimbs().max(y.nlimbs());
-    let mut a = widen(x, width).as_limbs().to_vec();
-    let mut b = widen(y, width).as_limbs().to_vec();
-    let both: Vec<u64> = a.iter().zip(&b).map(|(p, q)| p | q).collect();
-    let shift = trailing_zeros(&both).min(64 * width as u64 - 1);
+    let mut a = limb::widened(x.as_limbs(), width);
+    let mut b = limb::widened(y.as_limbs(), width);
+    let mut both = limb::scratch(width);
+    for (o, (&p, &q)) in both.iter_mut().zip(a.iter().zip(b.iter())) {
+        *o = p | q;
+    }
+    // Both zero gives 64 width; keep the shift below the width.
+    let shift = u64::conditional_select(
+        &limb::trailing_zeros(&both),
+        &(64 * width as u64 - 1),
+        limb::is_zero(&both),
+    );
     limb::shr_secret(&mut a, shift);
     limb::shr_secret(&mut b, shift);
     let b_even = !limb::choice(b.first().copied().unwrap_or(0));
     limb::cond_swap(&mut a, &mut b, b_even);
     run(&mut a, &mut b, None);
-    a.zeroize();
     (b, shift)
 }
 
@@ -147,8 +154,8 @@ fn run(a: &mut [u64], b: &mut [u64], mut coefficients: Option<&mut Coefficients<
     // until a = 0, and they start at no more than 128 width bits together.
     // One outer step more than that bound is a margin.
     let outer = (128 * width - 1).div_ceil(INNER as usize) + 1;
-    let mut next_a = vec![0u64; width];
-    let mut next_b = vec![0u64; width];
+    let mut next_a = limb::scratch(width);
+    let mut next_b = limb::scratch(width);
     for _ in 0..outer {
         let (approx_a, approx_b) = approximations(a, b);
         let [mut f0, mut g0, mut f1, mut g1] = inner(approx_a, approx_b);
@@ -161,30 +168,21 @@ fn run(a: &mut [u64], b: &mut [u64], mut coefficients: Option<&mut Coefficients<
         a.copy_from_slice(&next_a);
         b.copy_from_slice(&next_b);
         if let Some(c) = coefficients.as_deref_mut() {
-            let u = combine_mod(&c.u, &c.v, f0, g0, c.m, c.m0inv);
-            let v = combine_mod(&c.u, &c.v, f1, g1, c.m, c.m0inv);
-            c.u.zeroize();
-            c.v.zeroize();
-            c.u = u;
-            c.v = v;
+            combine_mod(&mut c.next_u, &c.u, &c.v, f0, g0, c.m, c.m0inv);
+            combine_mod(&mut c.next_v, &c.u, &c.v, f1, g1, c.m, c.m0inv);
+            core::mem::swap(&mut c.u, &mut c.next_u);
+            core::mem::swap(&mut c.v, &mut c.next_v);
         }
     }
-    next_a.zeroize();
-    next_b.zeroize();
 }
 
 /// 64-bit stand-ins for `a` and `b`: the low 31 bits of each, below the 33
 /// bits of each that start 33 bits under the top of the longer one (or
 /// under bit 64, if both are shorter).
 fn approximations(a: &[u64], b: &[u64]) -> (u64, u64) {
-    let mut length = 0u64;
-    for (index, (&x, &y)) in a.iter().zip(b).enumerate() {
-        let word = x | y;
-        let here = 64 * index as u64 + limb::word_bits(word);
-        length = select(limb::nonzero(word), here, length);
-    }
-    let short = limb::sbb(length, 64, 0).1;
-    let length = select(short, 64, length);
+    let length = limb::bits(a.iter().zip(b).map(|(&x, &y)| x | y));
+    let short = limb::choice(limb::sbb(length, 64, 0).1);
+    let length = u64::conditional_select(&length, &64, short);
     let shift = length - 33;
     let top_a = extract(a, shift);
     let top_b = extract(b, shift);
@@ -192,17 +190,21 @@ fn approximations(a: &[u64], b: &[u64]) -> (u64, u64) {
     ((top_a << INNER) | low(a), (top_b << INNER) | low(b))
 }
 
-/// The 64 bits of `words` starting at a secret bit position.
+/// The 64 bits of `words` starting at a secret bit position: every word is
+/// read, the two that hold those bits are kept by selects, and the shifts
+/// take the position apart with shifts and masks.
 fn extract(words: &[u64], shift: u64) -> u64 {
-    let index = shift / 64;
-    let bit = shift % 64;
+    let index = shift >> 6;
+    let bit = (shift & 63) as u32;
     let (mut low, mut high) = (0u64, 0u64);
-    for (i, &word) in words.iter().enumerate() {
-        let i = i as u64;
-        low |= word & limb::mask(1 ^ limb::nonzero(i ^ index));
-        high |= word & limb::mask(1 ^ limb::nonzero(i ^ (index + 1)));
+    let mut previous = Choice::from(0);
+    for (i, &word) in (0u64..).zip(words) {
+        let here = i.ct_eq(&index);
+        low.conditional_assign(&word, here);
+        high.conditional_assign(&word, previous);
+        previous = here;
     }
-    (low >> bit) | ((high << 1) << (63 - bit))
+    low.wrapping_shr(bit) | (high << 1).wrapping_shl(63 - bit)
 }
 
 /// 31 iterations of the binary GCD on the approximations; returns the
@@ -211,21 +213,14 @@ fn extract(words: &[u64], shift: u64) -> u64 {
 fn inner(mut a: u64, mut b: u64) -> [i64; 4] {
     let (mut f0, mut g0, mut f1, mut g1) = (1i64, 0i64, 0i64, 1i64);
     for _ in 0..INNER {
-        let odd = a & 1;
-        let swap = limb::mask(odd & limb::sbb(a, b, 0).1);
-        let t = (a ^ b) & swap;
-        a ^= t;
-        b ^= t;
-        let t = (f0 ^ f1) & swap as i64;
-        f0 ^= t;
-        f1 ^= t;
-        let t = (g0 ^ g1) & swap as i64;
-        g0 ^= t;
-        g1 ^= t;
-        let take = limb::mask(odd);
-        a = a.wrapping_sub(b & take);
-        f0 = f0.wrapping_sub(f1 & take as i64);
-        g0 = g0.wrapping_sub(g1 & take as i64);
+        let odd = limb::choice(a);
+        let swap = odd & limb::choice(limb::sbb(a, b, 0).1);
+        u64::conditional_swap(&mut a, &mut b, swap);
+        i64::conditional_swap(&mut f0, &mut f1, swap);
+        i64::conditional_swap(&mut g0, &mut g1, swap);
+        a = a.wrapping_sub(u64::conditional_select(&0, &b, odd));
+        f0 = f0.wrapping_sub(i64::conditional_select(&0, &f1, odd));
+        g0 = g0.wrapping_sub(i64::conditional_select(&0, &g1, odd));
         a >>= 1;
         f1 = f1.wrapping_add(f1);
         g1 = g1.wrapping_add(g1);
@@ -253,8 +248,9 @@ fn combine_shift(out: &mut [u64], a: &[u64], b: &[u64], f: i64, g: i64) -> Choic
     limb::choice((acc >> 127) as u64)
 }
 
-/// `(u f + v g) / 2^31 mod m`, for `u, v < m` and `|f| + |g| <= 2^31`.
-fn combine_mod(u: &[u64], v: &[u64], f: i64, g: i64, m: &[u64], m0inv: u64) -> Vec<u64> {
+/// `out = (u f + v g) / 2^31 mod m`, for `u, v < m` and `|f| + |g| <=
+/// 2^31`, all of `m`'s width.
+fn combine_mod(out: &mut [u64], u: &[u64], v: &[u64], f: i64, g: i64, m: &[u64], m0inv: u64) {
     let low = u
         .first()
         .copied()
@@ -263,7 +259,6 @@ fn combine_mod(u: &[u64], v: &[u64], f: i64, g: i64, m: &[u64], m0inv: u64) -> V
         .wrapping_add(v.first().copied().unwrap_or(0).wrapping_mul(g as u64));
     // q m cancels the low 31 bits, so the shift below is exact.
     let q = low.wrapping_mul(m0inv) & LOW_MASK;
-    let mut out = vec![0u64; m.len()];
     let mut acc: i128 = 0;
     let mut previous = 0u64;
     for (index, ((&x, &y), &z)) in u.iter().zip(v).zip(m).enumerate() {
@@ -283,51 +278,28 @@ fn combine_mod(u: &[u64], v: &[u64], f: i64, g: i64, m: &[u64], m0inv: u64) -> V
     // The result r lies in (-m, 2m); `high` is its word above the width.
     let mut high = (acc >> INNER) as u64;
     let negative = limb::choice(high >> 63);
-    high = high.wrapping_add(limb::cond_add_assign(&mut out, m, negative));
-    let mut reduced = out.clone();
-    let borrow = limb::sub_assign(&mut reduced, m);
-    limb::cond_assign(
-        &mut out,
-        &reduced,
-        limb::choice(limb::nonzero(high) | (1 ^ borrow)),
-    );
-    reduced.zeroize();
-    out
+    high = high.wrapping_add(limb::cond_add_assign(out, m, negative));
+    let borrow = limb::borrow(out, m);
+    limb::cond_sub_assign(out, m, !high.ct_eq(&0) | !limb::choice(borrow));
 }
 
 /// `(-f, -g)` when `choice` is set.
 fn negate_pair(f: i64, g: i64, choice: Choice) -> (i64, i64) {
-    let m = limb::mask(u64::from(choice.unwrap_u8())) as i64;
-    ((f ^ m).wrapping_sub(m), (g ^ m).wrapping_sub(m))
+    (
+        i64::conditional_select(&f, &f.wrapping_neg(), choice),
+        i64::conditional_select(&g, &g.wrapping_neg(), choice),
+    )
 }
 
-/// `if bit { a } else { b }` on words.
-fn select(bit: u64, a: u64, b: u64) -> u64 {
-    b ^ (limb::mask(bit) & (a ^ b))
-}
-
-/// Trailing zero bits of `words`, `64 * len` for zero.
-fn trailing_zeros(words: &[u64]) -> u64 {
-    let mut count = 0u64;
-    let mut found = 0u64;
-    for &word in words {
-        let here = limb::word_trailing_zeros(word);
-        count += here & limb::mask(1 ^ found);
-        found |= limb::nonzero(word);
-    }
-    count
-}
-
-/// `x / d` for an odd `d` that divides `x` exactly (Hensel division: each
-/// quotient word is the low word times `d^-1 mod 2^64`). The quotient has
-/// `x.len()` words.
-fn div_exact(x: &[u64], d: &[u64]) -> Vec<u64> {
-    let mut rest = x.to_vec();
-    let mut quotient = vec![0u64; x.len()];
+/// `quotient = x / d` for an odd `d` that divides `x` exactly (Hensel
+/// division: each quotient word is the low word times `d^-1 mod 2^64`).
+/// `quotient` has `x.len()` words.
+fn div_exact(quotient: &mut [u64], x: &[u64], d: &[u64]) {
+    let mut rest = limb::widened(x, x.len());
     let dinv = limb::neg_inv64(d.first().copied().unwrap_or(1)).wrapping_neg();
-    for index in 0..rest.len() {
+    for (index, q_slot) in quotient.iter_mut().enumerate().take(rest.len()) {
         let q = rest[index].wrapping_mul(dinv);
-        quotient[index] = q;
+        *q_slot = q;
         let mut borrow = 0u64;
         let mut carry = 0u64;
         for (offset, slot) in rest[index..].iter_mut().enumerate() {
@@ -336,14 +308,6 @@ fn div_exact(x: &[u64], d: &[u64]) -> Vec<u64> {
             (*slot, borrow) = limb::sbb(*slot, product, borrow);
         }
     }
-    rest.zeroize();
-    quotient
-}
-
-/// `x` zero-extended to `width` limbs (never truncated).
-fn widen(x: &Uint, width: usize) -> Uint {
-    x.resize(width.max(x.nlimbs()))
-        .unwrap_or_else(|_| x.clone())
 }
 
 #[cfg(test)]
@@ -369,7 +333,8 @@ mod tests {
     #[test]
     fn inv_mod_matches_extended_euclid_for_odd_moduli() {
         let moduli = [
-            3u64,
+            1u64,
+            3,
             5,
             97,
             65537,
@@ -414,6 +379,22 @@ mod tests {
     }
 
     #[test]
+    fn gcd_with_zero_on_either_side_or_both() {
+        let eighteen = Uint::from_u64(18, 2);
+        let zero = Uint::from_u64(0, 1);
+        assert_eq!(eighteen.gcd(&zero).as_limbs(), &[18, 0]);
+        assert_eq!(zero.gcd(&zero).as_limbs(), &[0]);
+    }
+
+    #[test]
+    fn lcm_with_zero_on_either_side_is_zero() {
+        let eighteen = Uint::from_u64(18, 1);
+        let zero = Uint::from_u64(0, 1);
+        assert!(bool::from(eighteen.lcm(&zero).is_zero()));
+        assert!(bool::from(zero.lcm(&eighteen).is_zero()));
+    }
+
+    #[test]
     fn lcm_of_two_even_values() {
         let l = Uint::from_u64(12, 1).lcm(&Uint::from_u64(18, 1));
         assert_eq!(l.as_limbs(), &[36, 0]);
@@ -423,9 +404,8 @@ mod tests {
     fn div_exact_divides_a_two_limb_multiple() {
         let d = [0xffff_ffff_ffff_ffc5u64];
         let product = Uint::from_u64(d[0], 1).mul(&Uint::from_u64(0x1234_5678_9abc_def1, 1));
-        assert_eq!(
-            div_exact(product.as_limbs(), &d),
-            alloc::vec![0x1234_5678_9abc_def1, 0]
-        );
+        let mut quotient = [u64::MAX; 2];
+        div_exact(&mut quotient, product.as_limbs(), &d);
+        assert_eq!(quotient, [0x1234_5678_9abc_def1, 0]);
     }
 }

@@ -245,8 +245,8 @@ per_set! { KEYGEN_TR1, check_keygen, 10;
     keygen_tr1_shake_256f => Shake256f,
 }
 
-per_set! { SIGGEN_SHA2_128S, check_sig_gen, 12; siggen_sha2_128s => Sha2_128s }
-per_set! { SIGGEN_SHAKE_128S, check_sig_gen, 12; siggen_shake_128s => Shake128s }
+per_set! { SIGGEN_SHA2_128S, check_sig_gen, 21; siggen_sha2_128s => Sha2_128s }
+per_set! { SIGGEN_SHAKE_128S, check_sig_gen, 20; siggen_shake_128s => Shake128s }
 
 per_set! { SIGGEN_TR1, check_sig_gen, 1;
     siggen_tr1_sha2_128s => Sha2_128s,
@@ -263,8 +263,8 @@ per_set! { SIGGEN_TR1, check_sig_gen, 1;
     siggen_tr1_shake_256f => Shake256f,
 }
 
-per_set! { SIGVER_SHA2_128S, check_sig_ver, 21; sigver_sha2_128s => Sha2_128s }
-per_set! { SIGVER_SHAKE_128S, check_sig_ver, 21; sigver_shake_128s => Shake128s }
+per_set! { SIGVER_SHA2_128S, check_sig_ver, 22; sigver_sha2_128s => Sha2_128s }
+per_set! { SIGVER_SHAKE_128S, check_sig_ver, 22; sigver_shake_128s => Shake128s }
 
 #[test]
 fn keygen_tr1_skips_the_30_sp800_230_records() {

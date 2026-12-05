@@ -296,3 +296,112 @@ fn mgf1(algorithm: Algorithm, seed: &[u8], len: usize) -> Result<Vec<u8>, Error>
 fn top_mask(em_len: usize, em_bits: usize) -> u8 {
     0xff >> (8 * em_len - em_bits)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::rsa::F4;
+
+    /// A deterministic test generator (xorshift64), not for keys.
+    struct TestRng(u64);
+
+    impl Rng for TestRng {
+        fn fill_bytes(&mut self, dest: &mut [u8]) -> Result<(), oxi_ssl_rand::Error> {
+            for byte in dest {
+                self.0 ^= self.0 << 13;
+                self.0 ^= self.0 >> 7;
+                self.0 ^= self.0 << 17;
+                *byte = (self.0 >> 32) as u8;
+            }
+            Ok(())
+        }
+    }
+
+    fn key(bits: usize) -> RsaPrivateKey {
+        RsaPrivateKey::generate(bits, &F4, &mut TestRng(0x9055_0000 + bits as u64))
+            .unwrap_or_else(|err| panic!("{err}"))
+    }
+
+    fn verifies(key: &RsaPrivateKey, signed: &PssParams, salt: SaltLength) -> bool {
+        let digest = vec![0x5a; signed.digest.output_len()];
+        let signature = key
+            .sign_pss(signed, &digest, &mut TestRng(3))
+            .unwrap_or_else(|err| panic!("{err}"));
+        key.public_key()
+            .verify_pss(&signed.with_salt_length(salt), &digest, &signature)
+            .is_ok()
+    }
+
+    #[test]
+    fn the_default_salt_is_the_digest_length_when_the_key_holds_it() {
+        let key = key(1024);
+        let params = PssParams::new(Algorithm::Sha256);
+        assert!(verifies(&key, &params, SaltLength::Digest));
+        assert!(!verifies(&key, &params, SaltLength::Max));
+    }
+
+    #[test]
+    fn the_default_salt_is_the_maximum_when_the_digest_is_longer() {
+        // A 1024-bit key holds at most 128 - 64 - 2 = 62 salt bytes with
+        // SHA-512.
+        let key = key(1024);
+        let params = PssParams::new(Algorithm::Sha512);
+        assert!(verifies(&key, &params, SaltLength::Max));
+        assert!(!verifies(&key, &params, SaltLength::Digest));
+    }
+
+    #[test]
+    fn a_salt_one_byte_over_the_maximum_is_refused() {
+        let key = key(1024);
+        let params = PssParams::new(Algorithm::Sha256);
+        let digest = [0x5a; 32];
+        let max = 128 - 32 - 2;
+        let mut rng = TestRng(4);
+        for (len, expected) in [(max, true), (max + 1, false)] {
+            let salt = vec![0x33; len];
+            let with_salt = key.sign_pss_with_salt(&params, &digest, &salt, &mut rng);
+            let exact = params.with_salt_length(SaltLength::Exact(len));
+            let drawn = key.sign_pss(&exact, &digest, &mut rng);
+            for result in [with_salt, drawn] {
+                match result {
+                    Ok(_) => assert!(expected, "salt {len}"),
+                    Err(err) => {
+                        assert!(!expected, "salt {len}: {err}");
+                        assert_eq!(err, Error::DigestTooBigForKey);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_nonzero_byte_above_the_encoded_message_is_refused() {
+        // At 1025 bits the encoded message is 128 bytes and the signature
+        // 129, so its first byte must be zero.
+        let key = key(1025);
+        let public = key.public_key();
+        let params = PssParams::new(Algorithm::Sha256);
+        let digest = [0x5a; 32];
+        let mut rng = TestRng(5);
+        let mut forged = None;
+        for _ in 0..64 {
+            let signature = key
+                .sign_pss(&params, &digest, &mut rng)
+                .unwrap_or_else(|err| panic!("{err}"));
+            let mut em = public
+                .verify_raw(&signature)
+                .unwrap_or_else(|err| panic!("{err}"));
+            assert_eq!(em.first(), Some(&0));
+            em[0] = 1;
+            if let Ok(signature) = key.sign_raw(&em, &mut rng) {
+                forged = Some(signature);
+                break;
+            }
+        }
+        let forged = forged.unwrap_or_else(|| panic!("no 01 || EM below n"));
+        assert_eq!(
+            public.verify_pss(&params, &digest, &forged),
+            Err(Error::InvalidSignature)
+        );
+    }
+}

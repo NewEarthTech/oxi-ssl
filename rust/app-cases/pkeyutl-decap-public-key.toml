@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["pkeyutl", "-decap", "-pubin", "-inkey", "keys/ML-KEM-768.pub", "-in", "keys/ML-KEM-768.ct"]
+status.code = 1
+fs.sandbox = true

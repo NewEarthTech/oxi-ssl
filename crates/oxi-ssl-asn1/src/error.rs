@@ -59,6 +59,9 @@ pub enum Error {
     /// The DER that [`ber_to_der`](crate::ber_to_der) would build is longer
     /// than the limit its caller set.
     TooLarge,
+    /// The components of a SET OF are not in the ascending order of their
+    /// encodings that DER requires (X.690 11.6).
+    UnsortedSetOf,
 }
 
 impl fmt::Display for Error {
@@ -82,6 +85,7 @@ impl fmt::Display for Error {
             Self::InvalidTime => f.write_str("DER time is not valid"),
             Self::NestingLimit => f.write_str("DER elements nest too deeply"),
             Self::TooLarge => f.write_str("DER from BER would exceed the size limit"),
+            Self::UnsortedSetOf => f.write_str("DER SET OF components are not in sorted order"),
         }
     }
 }

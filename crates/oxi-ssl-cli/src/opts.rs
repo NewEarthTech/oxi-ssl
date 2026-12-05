@@ -22,8 +22,11 @@ pub enum Value {
     InFile,
     /// An output file, shown as `outfile`.
     OutFile,
-    /// A file format name such as `PEM` or `DER`, shown as `format`.
+    /// A file format name such as `PEM`, `DER`, or `P12`, shown as
+    /// `format`. See [`FileFormat::parse`].
     Format,
+    /// `PEM` or `DER` only, shown as `PEM|DER`.
+    PemDer,
     /// A positive integer that fits in 32 bits, shown as `+int`.
     Positive,
     /// An integer that fits in 32 bits, shown as `int`.
@@ -38,6 +41,7 @@ impl Value {
             Self::InFile => "infile",
             Self::OutFile => "outfile",
             Self::Format => "format",
+            Self::PemDer => "PEM|DER",
             Self::Positive => "+int",
             Self::Int => "int",
         }
@@ -90,19 +94,45 @@ pub struct Spec {
     pub entries: &'static [Entry],
 }
 
-/// File formats a `Format` option accepts, matched without regard to case.
-pub const FORMATS: &[&str] = &["PEM", "DER"];
+/// A file format an option names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FileFormat {
+    /// PEM text.
+    Pem,
+    /// DER bytes.
+    Der,
+    /// PKCS#12, which a key-reading command treats as "any format".
+    Pkcs12,
+}
+
+impl FileFormat {
+    /// The format a value names, by the oracle's rules: any word that starts
+    /// with `d` is DER, and `pem`, `p12`, and `pkcs12` name the other two,
+    /// in any letter case. The oracle knows more formats (SMIME, MSBLOB,
+    /// NSS, ...), which oxi-ssl refuses as it refuses unknown ones.
+    pub fn parse(value: &str) -> Option<Self> {
+        if value.starts_with(['d', 'D']) {
+            Some(Self::Der)
+        } else if value.eq_ignore_ascii_case("pem") {
+            Some(Self::Pem)
+        } else if value.eq_ignore_ascii_case("p12") || value.eq_ignore_ascii_case("pkcs12") {
+            Some(Self::Pkcs12)
+        } else {
+            None
+        }
+    }
+}
 
 /// A parsed command line.
 #[derive(Debug, Default, PartialEq, Eq)]
-pub struct Parsed {
+pub struct Parsed<'a> {
     /// Each option given, with its value, in command-line order.
-    pub opts: Vec<(&'static str, Option<String>)>,
+    pub opts: Vec<(&'static str, Option<&'a str>)>,
     /// The positional parameters.
     pub params: Vec<String>,
 }
 
-impl Parsed {
+impl Parsed<'_> {
     /// Whether the flag `name` was given.
     pub fn flag(&self, name: &str) -> bool {
         self.opts.iter().any(|(n, _)| *n == name)
@@ -114,7 +144,7 @@ impl Parsed {
             .iter()
             .rev()
             .find(|(n, _)| *n == name)
-            .and_then(|(_, v)| v.as_deref())
+            .and_then(|(_, v)| *v)
     }
 
     /// Every value given for `name`, in order.
@@ -122,7 +152,7 @@ impl Parsed {
         self.opts
             .iter()
             .filter(move |(n, _)| *n == name)
-            .filter_map(|(_, v)| v.as_deref())
+            .filter_map(|(_, v)| *v)
     }
 }
 
@@ -139,8 +169,19 @@ pub enum ParseError {
     /// `dgst` met a second option it does not list. The first may name a
     /// digest; two cannot.
     MultipleDigests(String, String),
+    /// `genpkey` or `pkey` read an option it does not list, which is not a
+    /// cipher oxi-ssl knows either.
+    UnknownCipher(String),
+    /// `genpkey` or `pkey` met a second option it does not list.
+    MultipleCiphers(String, String),
+    /// A line the command prints before the usage hint, such as `pkeyutl`'s
+    /// "no private key given (-inkey parameter).".
+    Usage(String),
     /// A parameter the command does not take.
     Extra(String),
+    /// `genpkey` or `pkey` met a parameter after an option it does not
+    /// list: the option, then the parameter.
+    ExtraUnknown(String, String),
     /// The command line asks for nothing the command can do. Only the usage
     /// hint prints.
     Incomplete,
@@ -148,15 +189,20 @@ pub enum ParseError {
     NeedsValue(&'static str),
     /// A flag was given a value with `-flag=value`.
     UnexpectedValue(&'static str),
-    /// A `Format` option got a name outside [`FORMATS`].
+    /// A `Format` or `PemDer` option got a name it does not take.
     BadFormat {
         /// The option name.
         opt: &'static str,
         /// The value given.
         value: String,
+        /// Whether the value names a format the option does not allow, as
+        /// `P12` does for a `PemDer` option. The oracle then lists the ones
+        /// it allows.
+        known: bool,
     },
-    /// An integer option got something that does not parse as an integer.
-    BadNumber(String),
+    /// An integer option got something that does not parse as an integer,
+    /// in the base the value's start names.
+    BadNumber(String, Radix),
     /// An integer option got a number outside 32 bits.
     OutOfRange(String),
     /// A `Positive` option got zero or a negative number.
@@ -180,14 +226,33 @@ impl ParseError {
             Self::MultipleDigests(first, second) => vec![format!(
                 "Multiple digest or unknown options: -{first} and -{second}"
             )],
+            Self::UnknownCipher(name) => vec![format!("Unknown option or cipher: {name}")],
+            Self::MultipleCiphers(first, second) => vec![format!(
+                "Multiple cipher or unknown options: -{first} and -{second}"
+            )],
+            Self::Usage(line) => vec![line.clone()],
             Self::Extra(param) => vec![format!("Extra option: \"{param}\"")],
+            Self::ExtraUnknown(opt, param) => {
+                vec![format!("Extra (unknown) options: \"{opt}\" \"{param}\"")]
+            }
             Self::NeedsValue(name) => vec![format!("Option -{name} needs a value")],
             Self::UnexpectedValue(name) => vec![format!("Option -{name} does not take a value")],
-            Self::BadFormat { opt, value } => vec![
-                format!("Bad format \"{value}\""),
+            Self::BadFormat { opt, value, known } => vec![
+                if *known {
+                    format!("Bad format \"{value}\"; must be one of:  pem der")
+                } else {
+                    format!("Bad format \"{value}\"")
+                },
                 format!("Invalid format \"{value}\" for option -{opt}"),
             ],
-            Self::BadNumber(value) => vec![format!("Can't parse \"{value}\" as a number")],
+            Self::BadNumber(value, radix) => {
+                let kind = match radix {
+                    Radix::Decimal => "a number",
+                    Radix::Octal => "an octal number",
+                    Radix::Hex => "a hexadecimal number",
+                };
+                vec![format!("Can't parse \"{value}\" as {kind}")]
+            }
             Self::OutOfRange(value) => vec![format!("Value \"{value}\" outside integer range")],
             Self::NonPositive { opt, value } => {
                 vec![format!("Non-positive number \"{value}\" for option -{opt}")]
@@ -210,7 +275,7 @@ impl Spec {
     /// # Errors
     ///
     /// Returns [`ParseError`] for `-help` and for every malformed command line.
-    pub fn parse(&self, args: &[String]) -> Result<Parsed, ParseError> {
+    pub fn parse<'a>(&'a self, args: &'a [String]) -> Result<Parsed<'a>, ParseError> {
         let mut parser = self.parser(args);
         let mut opts = Vec::new();
         for token in parser.by_ref() {
@@ -291,9 +356,11 @@ impl Spec {
 
 /// One option [`Parser`] read.
 #[derive(Debug, PartialEq, Eq)]
-pub enum Token {
-    /// An option the table lists, with its value when it takes one.
-    Opt(&'static Opt, Option<String>),
+pub enum Token<'a> {
+    /// An option the table lists, with its value when it takes one. The
+    /// value borrows the argument, so no copy of a secret given on the
+    /// command line is left behind.
+    Opt(&'static Opt, Option<&'a str>),
     /// An option the table does not list, as typed after its dash. A
     /// `=value` after it is dropped, as the oracle drops it for a digest name.
     Unlisted(String),
@@ -318,8 +385,8 @@ impl Parser<'_> {
     }
 }
 
-impl Iterator for Parser<'_> {
-    type Item = Result<Token, ParseError>;
+impl<'a> Iterator for Parser<'a> {
+    type Item = Result<Token<'a>, ParseError>;
 
     fn next(&mut self) -> Option<Self::Item> {
         if self.done {
@@ -336,7 +403,7 @@ impl Iterator for Parser<'_> {
             return None;
         };
         let (name, inline) = match body.split_once('=') {
-            Some((name, value)) => (name, Some(value.to_string())),
+            Some((name, value)) => (name, Some(value)),
             None => (body, None),
         };
         if name == "help" {
@@ -351,11 +418,11 @@ impl Iterator for Parser<'_> {
             (Value::None, Some(_)) => return Some(Err(ParseError::UnexpectedValue(opt.name))),
             (_, Some(value)) => Some(value),
             (_, None) => match self.args.next() {
-                Some(value) => Some(value.clone()),
+                Some(value) => Some(value.as_str()),
                 None => return Some(Err(ParseError::NeedsValue(opt.name))),
             },
         };
-        if let Some(value) = &value
+        if let Some(value) = value
             && let Err(error) = check(opt, value)
         {
             return Some(Err(error));
@@ -364,16 +431,75 @@ impl Iterator for Parser<'_> {
     }
 }
 
+/// The base a number is read in, which the oracle names when it does not
+/// parse.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Radix {
+    /// Base 10, for a value that starts with neither `0` nor `0x`.
+    Decimal,
+    /// Base 8, for a value that starts with `0`.
+    Octal,
+    /// Base 16, for a value that starts with `0x` or `0X`.
+    Hex,
+}
+
+/// An integer option's value read as the oracle reads it, as C's `strtol`
+/// does in base 0: white space, an optional sign, then `0x` or `0X` and hex
+/// digits, `0` and octal digits, or decimal digits, up to the end of the
+/// value, within 64 bits. The error names the base the value itself starts
+/// with, before any white space or sign is skipped, as the oracle does.
+///
+/// # Errors
+///
+/// [`ParseError::BadNumber`] for anything else.
+pub fn integer(value: &str) -> Result<i64, ParseError> {
+    let named = if value.starts_with("0x") || value.starts_with("0X") {
+        Radix::Hex
+    } else if value.starts_with('0') {
+        Radix::Octal
+    } else {
+        Radix::Decimal
+    };
+    let bad = || ParseError::BadNumber(value.to_string(), named);
+    let rest = value.trim_start_matches([' ', '\t', '\n', '\x0b', '\x0c', '\r']);
+    let (negative, rest) = match rest.strip_prefix('-') {
+        Some(rest) => (true, rest),
+        None => (false, rest.strip_prefix('+').unwrap_or(rest)),
+    };
+    let (radix, digits) = match rest.strip_prefix("0x").or_else(|| rest.strip_prefix("0X")) {
+        Some(digits) => (16, digits),
+        None if rest.starts_with('0') => (8, rest),
+        None => (10, rest),
+    };
+    if digits.is_empty() || !digits.chars().all(|c| c.is_digit(radix)) {
+        return Err(bad());
+    }
+    let magnitude = u64::from_str_radix(digits, radix).map_err(|_| bad())?;
+    let signed = if negative {
+        -i128::from(magnitude)
+    } else {
+        i128::from(magnitude)
+    };
+    i64::try_from(signed).map_err(|_| bad())
+}
+
 fn check(opt: &Opt, value: &str) -> Result<(), ParseError> {
     match opt.value {
-        Value::Format if !FORMATS.iter().any(|f| f.eq_ignore_ascii_case(value)) => {
-            Err(ParseError::BadFormat {
+        Value::Format if FileFormat::parse(value).is_none() => Err(ParseError::BadFormat {
+            opt: opt.name,
+            value: value.to_string(),
+            known: false,
+        }),
+        Value::PemDer => match FileFormat::parse(value) {
+            Some(FileFormat::Pem | FileFormat::Der) => Ok(()),
+            known => Err(ParseError::BadFormat {
                 opt: opt.name,
                 value: value.to_string(),
-            })
-        }
-        Value::Int | Value::Positive => match value.parse::<i64>() {
-            Err(_) => Err(ParseError::BadNumber(value.to_string())),
+                known: known.is_some(),
+            }),
+        },
+        Value::Int | Value::Positive => match integer(value) {
+            Err(error) => Err(error),
             Ok(n) if i32::try_from(n).is_err() => Err(ParseError::OutOfRange(value.to_string())),
             Ok(n) if opt.value == Value::Positive && n <= 0 => Err(ParseError::NonPositive {
                 opt: opt.name,
@@ -387,7 +513,7 @@ fn check(opt: &Opt, value: &str) -> Result<(), ParseError> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Entry, Opt, ParseError, Spec, Token, Value};
+    use super::{Entry, Opt, ParseError, Parsed, Spec, Token, Value};
 
     const SPEC: Spec = Spec {
         command: "demo",
@@ -428,27 +554,64 @@ mod tests {
         list.iter().map(|s| (*s).to_string()).collect()
     }
 
+    /// A parsed line that owns its values, so a test can parse a
+    /// temporary argument list.
+    #[derive(Debug, PartialEq, Eq)]
+    struct Owned {
+        opts: Vec<(&'static str, Option<String>)>,
+        params: Vec<String>,
+    }
+
+    impl From<Parsed<'_>> for Owned {
+        fn from(parsed: Parsed<'_>) -> Self {
+            Self {
+                opts: parsed
+                    .opts
+                    .iter()
+                    .map(|(name, value)| (*name, value.map(str::to_string)))
+                    .collect(),
+                params: parsed.params,
+            }
+        }
+    }
+
+    impl Owned {
+        fn flag(&self, name: &str) -> bool {
+            self.opts.iter().any(|(n, _)| *n == name)
+        }
+
+        fn value(&self, name: &str) -> Option<&str> {
+            self.opts
+                .iter()
+                .rev()
+                .find(|(n, _)| *n == name)
+                .and_then(|(_, v)| v.as_deref())
+        }
+    }
+
     #[test]
     fn options_stop_at_first_parameter() {
-        let parsed = SPEC.parse(&args(&["-hex", "4", "-out", "x"]));
+        let parsed = SPEC
+            .parse(&args(&["-hex", "4", "-out", "x"]))
+            .map(Owned::from);
         assert_eq!(parsed.map(|p| p.params), Ok(args(&["4", "-out", "x"])));
     }
 
     #[test]
     fn double_dash_ends_options() {
-        let parsed = SPEC.parse(&args(&["-hex", "--", "-4"]));
+        let parsed = SPEC.parse(&args(&["-hex", "--", "-4"])).map(Owned::from);
         assert_eq!(parsed.map(|p| p.params), Ok(args(&["-4"])));
     }
 
     #[test]
     fn double_dash_prefix_names_an_option() {
-        let parsed = SPEC.parse(&args(&["--hex", "4"]));
+        let parsed = SPEC.parse(&args(&["--hex", "4"])).map(Owned::from);
         assert_eq!(parsed.map(|p| p.flag("hex")), Ok(true));
     }
 
     #[test]
     fn equals_sign_supplies_the_value() {
-        let parsed = SPEC.parse(&args(&["-out=file.bin", "4"]));
+        let parsed = SPEC.parse(&args(&["-out=file.bin", "4"])).map(Owned::from);
         assert_eq!(
             parsed.map(|p| p.value("out").map(str::to_string)),
             Ok(Some("file.bin".to_string()))
@@ -457,25 +620,25 @@ mod tests {
 
     #[test]
     fn negative_number_is_an_unknown_option() {
-        let parsed = SPEC.parse(&args(&["-3"]));
+        let parsed = SPEC.parse(&args(&["-3"])).map(Owned::from);
         assert_eq!(parsed, Err(ParseError::Unknown("3".to_string())));
     }
 
     #[test]
     fn names_are_case_sensitive() {
-        let parsed = SPEC.parse(&args(&["-HEX", "4"]));
+        let parsed = SPEC.parse(&args(&["-HEX", "4"])).map(Owned::from);
         assert_eq!(parsed, Err(ParseError::Unknown("HEX".to_string())));
     }
 
     #[test]
     fn names_are_not_abbreviated() {
-        let parsed = SPEC.parse(&args(&["-he", "4"]));
+        let parsed = SPEC.parse(&args(&["-he", "4"])).map(Owned::from);
         assert_eq!(parsed, Err(ParseError::Unknown("he".to_string())));
     }
 
     #[test]
     fn missing_value_is_reported() {
-        let parsed = SPEC.parse(&args(&["-out"]));
+        let parsed = SPEC.parse(&args(&["-out"])).map(Owned::from);
         assert_eq!(parsed, Err(ParseError::NeedsValue("out")));
     }
 
@@ -483,6 +646,7 @@ mod tests {
     fn bad_format_is_reported_with_two_lines() {
         let lines = SPEC
             .parse(&args(&["-outform", "XYZ"]))
+            .map(Owned::from)
             .err()
             .map(|e| e.lines());
         assert_eq!(
@@ -497,7 +661,7 @@ mod tests {
     #[test]
     fn lone_dash_is_an_unknown_option() {
         assert_eq!(
-            SPEC.parse(&args(&["-"])),
+            SPEC.parse(&args(&["-"])).map(Owned::from),
             Err(ParseError::Unknown(String::new()))
         );
     }
@@ -505,14 +669,18 @@ mod tests {
     #[test]
     fn flag_with_value_is_refused() {
         assert_eq!(
-            SPEC.parse(&args(&["-hex=1"])),
+            SPEC.parse(&args(&["-hex=1"])).map(Owned::from),
             Err(ParseError::UnexpectedValue("hex"))
         );
     }
 
     #[test]
     fn format_names_ignore_case() {
-        assert!(SPEC.parse(&args(&["-outform", "der"])).is_ok());
+        assert!(
+            SPEC.parse(&args(&["-outform", "der"]))
+                .map(Owned::from)
+                .is_ok()
+        );
     }
 
     #[test]
@@ -531,9 +699,41 @@ mod tests {
     }
 
     #[test]
+    fn integers_read_as_strtol_in_base_zero() {
+        let read: Vec<Result<i64, ParseError>> = [
+            " 5", "\t+5", "010", "0x10", "-0X1f", "08", "0x", " 0x1g", "5 ", "",
+        ]
+        .into_iter()
+        .map(super::integer)
+        .collect();
+        let bad = |value: &str, radix| Err(ParseError::BadNumber(value.to_string(), radix));
+        assert_eq!(
+            read,
+            [
+                Ok(5),
+                Ok(5),
+                Ok(8),
+                Ok(16),
+                Ok(-31),
+                bad("08", super::Radix::Octal),
+                bad("0x", super::Radix::Hex),
+                bad(" 0x1g", super::Radix::Decimal),
+                bad("5 ", super::Radix::Decimal),
+                bad("", super::Radix::Decimal),
+            ]
+        );
+        assert_eq!(super::integer("-9223372036854775808"), Ok(i64::MIN));
+        assert_eq!(
+            super::integer("0x8000000000000000"),
+            bad("0x8000000000000000", super::Radix::Hex)
+        );
+    }
+
+    #[test]
     fn integers_must_fit_in_32_bits() {
         assert_eq!(
-            SPEC.parse(&args(&["-count", "2147483648"])),
+            SPEC.parse(&args(&["-count", "2147483648"]))
+                .map(Owned::from),
             Err(ParseError::OutOfRange("2147483648".to_string()))
         );
     }
@@ -554,7 +754,9 @@ mod tests {
 
     #[test]
     fn last_value_wins() {
-        let parsed = SPEC.parse(&args(&["-out", "a", "-out", "b"]));
+        let parsed = SPEC
+            .parse(&args(&["-out", "a", "-out", "b"]))
+            .map(Owned::from);
         assert_eq!(
             parsed.map(|p| p.value("out").map(str::to_string)),
             Ok(Some("b".to_string()))
