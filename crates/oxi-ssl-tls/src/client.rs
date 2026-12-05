@@ -59,12 +59,6 @@ struct Share {
     public: Vec<u8>,
 }
 
-/// What a HelloRetryRequest settled.
-struct Retry {
-    suite: CipherSuite,
-    group: Option<NamedGroup>,
-}
-
 /// Sends the first ClientHello.
 pub(crate) fn start(config: Arc<ClientConfig>, cx: &mut Context<'_>) -> Result<State, Error> {
     let mut random = [0u8; 32];
@@ -96,7 +90,7 @@ pub(crate) fn start(config: Arc<ClientConfig>, cx: &mut Context<'_>) -> Result<S
         },
         shares,
         transcript,
-        retry: None,
+        retry_suite: None,
     })))
 }
 
@@ -211,14 +205,18 @@ pub(crate) struct WaitServerHello {
     offer: Offer,
     shares: Vec<Share>,
     transcript: Transcript,
-    retry: Option<Retry>,
+    /// The suite a HelloRetryRequest chose, which the ServerHello must keep
+    /// (§4.2.4). The group it asked for needs no record: the client then
+    /// holds a share for that group alone, so a ServerHello naming another
+    /// finds no share and is refused as an unoffered group.
+    retry_suite: Option<CipherSuite>,
 }
 
 impl WaitServerHello {
     fn handle(self, body: &[u8], encoded: &[u8], cx: &mut Context<'_>) -> Result<Phase, Error> {
         let hello = ServerHello::decode(body)?;
         let is_retry = hello.is_hello_retry_request();
-        if is_retry && self.retry.is_some() {
+        if is_retry && self.retry_suite.is_some() {
             return Err(Error::UnexpectedMessage);
         }
         let version = hello
@@ -304,7 +302,7 @@ impl WaitServerHello {
         cx.out.plaintext_handshake(&hello)?;
         self.transcript.add(&hello);
         self.offer.extensions = extensions;
-        self.retry = Some(Retry { suite, group });
+        self.retry_suite = Some(suite);
         cx.session.hello_retried = true;
         Ok(client_phase(self))
     }
@@ -317,11 +315,8 @@ impl WaitServerHello {
         cx: &mut Context<'_>,
     ) -> Result<Phase, Error> {
         let entry = read_server_share(share)?;
-        if let Some(retry) = &self.retry {
-            let group_changed = retry.group.is_some_and(|group| group.code() != entry.group);
-            if retry.suite != suite || group_changed {
-                return Err(Error::IllegalParameter);
-            }
+        if self.retry_suite.is_some_and(|retried| retried != suite) {
+            return Err(Error::IllegalParameter);
         }
         let index = self
             .shares
