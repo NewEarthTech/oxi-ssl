@@ -6,6 +6,9 @@
 //! [`Algorithm`] chosen at run time, as `openssl kdf HKDF` does with its
 //! `mode` option.
 //!
+//! Each runs under a stack wipe, so no copy of the key material or a block
+//! of output that register spills leave behind outlives the call.
+//!
 //! # Examples
 //!
 //! ```
@@ -24,7 +27,13 @@
 use zeroize::Zeroizing;
 
 use crate::algorithm::output_mut;
+use crate::stack::wiping_stack;
 use crate::{Algorithm, Digest, Error, Hmac};
+
+/// The stack an HKDF derivation may use, in 64-bit words: one and a half
+/// times the deepest a release build on x86-64 reaches over every hash
+/// (2088 bytes, with SHA-256).
+const STACK_WORDS: usize = 392;
 
 /// Run `$body` with `$d` bound to the [`Digest`] type of `$algorithm`, or
 /// return [`Error::NotFixedLength`] for SHAKE, which HMAC cannot key.
@@ -64,6 +73,11 @@ pub const fn max_output_len<D: Digest>() -> usize {
 /// An empty salt is the RFC's "not provided": HMAC pads a short key with
 /// zeros, so it equals a salt of `D::OUTPUT_LEN` zero bytes.
 pub fn extract<D: Digest>(salt: &[u8], ikm: &[u8], prk: &mut D::Output) {
+    wiping_stack::<STACK_WORDS, _>(|| hmac_extract::<D>(salt, ikm, prk));
+}
+
+/// [`extract`] without the stack wipe.
+fn hmac_extract<D: Digest>(salt: &[u8], ikm: &[u8], prk: &mut D::Output) {
     let mut mac = Hmac::<D>::default();
     mac.set_key(salt);
     mac.update(ikm);
@@ -81,6 +95,12 @@ pub fn expand<D: Digest>(prk: &[u8], info: &[u8], okm: &mut [u8]) -> Result<(), 
     if okm.len() > max_output_len::<D>() {
         return Err(Error::OutputTooLong);
     }
+    wiping_stack::<STACK_WORDS, _>(|| hmac_expand::<D>(prk, info, okm));
+    Ok(())
+}
+
+/// [`expand`] without the stack wipe, for an `okm` within the limit.
+fn hmac_expand<D: Digest>(prk: &[u8], info: &[u8], okm: &mut [u8]) {
     let mut mac = Hmac::<D>::default();
     mac.set_key(prk);
     let mut t = Zeroizing::new(D::ZEROED_OUTPUT);
@@ -95,7 +115,6 @@ pub fn expand<D: Digest>(prk: &[u8], info: &[u8], okm: &mut [u8]) -> Result<(), 
         mac.finalize_into(&mut t);
         block.copy_from_slice(&(*t).as_ref()[..block.len()]);
     }
-    Ok(())
 }
 
 /// HKDF (RFC 5869 §2): [`extract`] then [`expand`] into `okm`.
@@ -112,9 +131,12 @@ pub fn derive<D: Digest>(
     if okm.len() > max_output_len::<D>() {
         return Err(Error::OutputTooLong);
     }
-    let mut prk = Zeroizing::new(D::ZEROED_OUTPUT);
-    extract::<D>(salt, ikm, &mut prk);
-    expand::<D>((*prk).as_ref(), info, okm)
+    wiping_stack::<STACK_WORDS, _>(|| {
+        let mut prk = Zeroizing::new(D::ZEROED_OUTPUT);
+        hmac_extract::<D>(salt, ikm, &mut prk);
+        hmac_expand::<D>((*prk).as_ref(), info, okm);
+    });
+    Ok(())
 }
 
 /// [`extract`] with the hash chosen at run time, into `prk`, which must be

@@ -2,7 +2,9 @@
 //! with HMAC as its pseudorandom function.
 //!
 //! [`derive()`] is generic over the hash; [`derive_dyn`] takes an
-//! [`Algorithm`] chosen at run time, as `openssl kdf PBKDF2` does.
+//! [`Algorithm`] chosen at run time, as `openssl kdf PBKDF2` does. Both run
+//! under a stack wipe, so no copy of the password's HMAC states or a block
+//! of output that register spills leave behind outlives the call.
 //!
 //! # Examples
 //!
@@ -19,7 +21,13 @@
 use zeroize::Zeroizing;
 
 use crate::hkdf::with_digest;
+use crate::stack::wiping_stack;
 use crate::{Algorithm, Digest, Error, Hmac};
+
+/// The stack a PBKDF2 derivation may use, in 64-bit words: one and a half
+/// times the deepest a release build on x86-64 reaches over every hash
+/// (2072 bytes, with SHA-512).
+const STACK_WORDS: usize = 392;
 
 /// The most blocks PBKDF2 gives: block indices are 32-bit and start at 1.
 const MAX_BLOCKS: u64 = (1 << 32) - 1;
@@ -42,6 +50,12 @@ pub fn derive<D: Digest>(
     key: &mut [u8],
 ) -> Result<(), Error> {
     check(key.len() as u64, D::OUTPUT_LEN, iterations)?;
+    wiping_stack::<STACK_WORDS, _>(|| blocks::<D>(password, salt, iterations, key));
+    Ok(())
+}
+
+/// The blocks of [`derive()`], once the parameters are checked.
+fn blocks<D: Digest>(password: &[u8], salt: &[u8], iterations: u32, key: &mut [u8]) {
     let mut mac = Hmac::<D>::default();
     mac.set_key(password);
     let mut u = Zeroizing::new(D::ZEROED_OUTPUT);
@@ -60,7 +74,6 @@ pub fn derive<D: Digest>(
         }
         block.copy_from_slice(&(*t).as_ref()[..block.len()]);
     }
-    Ok(())
 }
 
 /// [`derive()`] with the hash chosen at run time.
