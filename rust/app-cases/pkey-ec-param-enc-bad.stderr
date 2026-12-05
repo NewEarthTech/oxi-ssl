@@ -1,0 +1,5 @@
+pkey: Value must be one of:
+	named_curve
+	explicit
+pkey: Use -help for summary.
+[..]

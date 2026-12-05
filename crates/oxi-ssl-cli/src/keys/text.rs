@@ -5,8 +5,10 @@
 //! `:`, sixteen to a line indented four spaces, every line but the last of
 //! a component ending in `:` (docs/research/pqc-oracle.md, "Text output").
 
-use oxi_ssl::pkcs::{PointFormat, PrivateKey, PublicKey};
+use oxi_ssl::hash::Algorithm;
+use oxi_ssl::pkcs::{KeyAlgorithm, PointFormat, PrivateKey, PublicKey, RsaPssParameters};
 use oxi_ssl::pkey::ec;
+use oxi_ssl::pkey::rsa::{RsaPrivateKey, RsaPublicKey};
 use zeroize::Zeroizing;
 
 use crate::commands::hex_pair;
@@ -14,10 +16,17 @@ use crate::commands::hex_pair;
 /// Bytes per line of a component's hex dump.
 const PER_LINE: usize = 16;
 
+/// One part of a dump: a component, as its label and bytes, or a line of
+/// its own.
+enum Part<'a> {
+    Bytes(&'static str, &'a [u8]),
+    Line(String),
+}
+
 /// The components a dump prints, in order, and the lines after them.
 struct Components<'a> {
     header: String,
-    parts: Vec<(&'static str, &'a [u8])>,
+    parts: Vec<Part<'a>>,
     trailer: String,
 }
 
@@ -31,14 +40,25 @@ impl Components<'_> {
             + self
                 .parts
                 .iter()
-                .map(|(label, bytes)| {
-                    label.len() + 2 + bytes.len() * 3 + bytes.len().div_ceil(PER_LINE) * 5
+                .map(|part| match part {
+                    Part::Bytes(label, bytes) => {
+                        label.len() + 2 + bytes.len() * 3 + bytes.len().div_ceil(PER_LINE) * 5
+                    }
+                    Part::Line(line) => line.len() + 1,
                 })
                 .sum::<usize>();
         let mut out = Zeroizing::new(String::with_capacity(size));
         out.push_str(&self.header);
         out.push('\n');
-        for (label, bytes) in &self.parts {
+        for part in &self.parts {
+            let (label, bytes) = match part {
+                Part::Bytes(label, bytes) => (label, bytes),
+                Part::Line(line) => {
+                    out.push_str(line);
+                    out.push('\n');
+                    continue;
+                }
+            };
             out.push_str(label);
             out.push_str(":\n");
             let lines = bytes.chunks(PER_LINE).count();
@@ -61,6 +81,106 @@ impl Components<'_> {
         out.push_str(&self.trailer);
         out
     }
+}
+
+/// The parts of a dump with every component a label and its bytes.
+fn bytes_parts<'a>(parts: &[(&'static str, &'a [u8])]) -> Vec<Part<'a>> {
+    parts
+        .iter()
+        .map(|(label, bytes)| Part::Bytes(label, bytes))
+        .collect()
+}
+
+/// `value` without its leading zero bytes, as the oracle prints an RSA
+/// component.
+fn minimal(value: &[u8]) -> &[u8] {
+    let start = value
+        .iter()
+        .position(|&byte| byte != 0)
+        .unwrap_or(value.len().saturating_sub(1));
+    value.get(start..).unwrap_or_default()
+}
+
+/// An RSA public exponent: `label: 65537 (0x10001)` when it fits in 64
+/// bits, and its bytes as a component otherwise.
+fn exponent<'a>(label: &'static str, e: &'a [u8]) -> Part<'a> {
+    let e = minimal(e);
+    if e.len() > 8 {
+        return Part::Bytes(label, e);
+    }
+    let value = e
+        .iter()
+        .fold(0u64, |value, &byte| (value << 8) | u64::from(byte));
+    Part::Line(format!("{label}: {value} ({value:#x})"))
+}
+
+/// The lines an RSA-PSS key's restrictions add to its dump; nothing for an
+/// RSA key.
+fn pss_lines(algorithm: KeyAlgorithm, parameters: Option<&RsaPssParameters>) -> String {
+    if algorithm != KeyAlgorithm::RsaPss {
+        return String::new();
+    }
+    let Some(parameters) = parameters else {
+        return "No PSS parameter restrictions\n".to_string();
+    };
+    let default = |is: bool| if is { " (default)" } else { "" };
+    let salt = parameters.salt_length();
+    format!(
+        "PSS parameter restrictions:\n  Hash Algorithm: {}{}\n  Mask Algorithm: MGF1 with {}{}\n  Minimum Salt Length: {salt}{}\n  Trailer Field: 0x1 (default)\n",
+        parameters.digest().name(),
+        default(parameters.digest() == Algorithm::Sha1),
+        parameters.mgf1_digest().name(),
+        default(parameters.mgf1_digest() == Algorithm::Sha1),
+        default(salt == 20),
+    )
+}
+
+/// The dump of an RSA or RSA-PSS private key.
+fn rsa_private_text(
+    key: &RsaPrivateKey,
+    algorithm: KeyAlgorithm,
+    parameters: Option<&RsaPssParameters>,
+) -> Zeroizing<String> {
+    let public = key.public_key();
+    let n = public.n();
+    let e = public.e();
+    let (d, p, q) = (key.d(), key.p(), key.q());
+    let (dp, dq, qinv) = (key.dp(), key.dq(), key.qinv());
+    Components {
+        header: format!("Private-Key: ({} bit, 2 primes)", public.bits()),
+        parts: vec![
+            Part::Bytes("modulus", minimal(&n)),
+            exponent("publicExponent", &e),
+            Part::Bytes("privateExponent", minimal(&d)),
+            Part::Bytes("prime1", minimal(&p)),
+            Part::Bytes("prime2", minimal(&q)),
+            Part::Bytes("exponent1", minimal(&dp)),
+            Part::Bytes("exponent2", minimal(&dq)),
+            Part::Bytes("coefficient", minimal(&qinv)),
+        ],
+        trailer: pss_lines(algorithm, parameters),
+    }
+    .render()
+}
+
+/// The dump of an RSA or RSA-PSS public key.
+fn rsa_public_text(
+    key: &RsaPublicKey,
+    algorithm: KeyAlgorithm,
+    parameters: Option<&RsaPssParameters>,
+) -> String {
+    let n = key.n();
+    let e = key.e();
+    let text = Components {
+        header: format!("Public-Key: ({} bit)", key.bits()),
+        parts: vec![
+            Part::Bytes("Modulus", minimal(&n)),
+            exponent("Exponent", &e),
+        ],
+        trailer: pss_lines(algorithm, parameters),
+    }
+    .render();
+    text.as_str().to_string()
 }
 
 /// An EC key's header and trailer: `Private-Key: (256 bit field, 128 bit
@@ -114,7 +234,7 @@ pub fn private_text(key: &PrivateKey) -> Option<Zeroizing<String>> {
             parts.push(("ek", key.encapsulation_key().as_bytes()));
             Components {
                 header,
-                parts,
+                parts: bytes_parts(&parts),
                 trailer: String::new(),
             }
             .render()
@@ -130,7 +250,7 @@ pub fn private_text(key: &PrivateKey) -> Option<Zeroizing<String>> {
             parts.push(("pub", public.as_bytes()));
             Components {
                 header,
-                parts,
+                parts: bytes_parts(&parts),
                 trailer: String::new(),
             }
             .render()
@@ -140,7 +260,7 @@ pub fn private_text(key: &PrivateKey) -> Option<Zeroizing<String>> {
             let public = key.verifying_key();
             Components {
                 header,
-                parts: vec![("priv", &bytes[..]), ("pub", public.as_bytes())],
+                parts: bytes_parts(&[("priv", &bytes[..]), ("pub", public.as_bytes())]),
                 trailer: String::new(),
             }
             .render()
@@ -157,10 +277,14 @@ pub fn private_text(key: &PrivateKey) -> Option<Zeroizing<String>> {
             let point = ec_point(key.public_key(), *point_format);
             Components {
                 header,
-                parts: vec![("priv", scalar.as_bytes()), ("pub", &point)],
+                parts: bytes_parts(&[("priv", scalar.as_bytes()), ("pub", &point)]),
                 trailer,
             }
             .render()
+        }
+        PrivateKey::Rsa(key) => rsa_private_text(key, KeyAlgorithm::Rsa, None),
+        PrivateKey::RsaPss { key, parameters } => {
+            rsa_private_text(key, KeyAlgorithm::RsaPss, parameters.as_ref())
         }
         _ => return None,
     };
@@ -171,7 +295,7 @@ pub fn private_text(key: &PrivateKey) -> Option<Zeroizing<String>> {
 fn pair(header: String, private: &[u8], public: &[u8]) -> Zeroizing<String> {
     Components {
         header,
-        parts: vec![("priv", private), ("pub", public)],
+        parts: bytes_parts(&[("priv", private), ("pub", public)]),
         trailer: String::new(),
     }
     .render()
@@ -191,6 +315,14 @@ pub fn public_text(key: &PublicKey) -> Option<String> {
         PublicKey::X448(key) => ("pub", &key.as_bytes()[..], header, String::new()),
         PublicKey::Ed25519(key) => ("pub", &key.as_bytes()[..], header, String::new()),
         PublicKey::Ed448(key) => ("pub", &key.as_bytes()[..], header, String::new()),
+        PublicKey::Rsa(key) => return Some(rsa_public_text(key, KeyAlgorithm::Rsa, None)),
+        PublicKey::RsaPss { key, parameters } => {
+            return Some(rsa_public_text(
+                key,
+                KeyAlgorithm::RsaPss,
+                parameters.as_ref(),
+            ));
+        }
         PublicKey::Ec { key, point_format } => {
             let (header, trailer) = ec_lines("Public-Key", key.curve());
             point = ec_point(key, *point_format);
@@ -200,7 +332,7 @@ pub fn public_text(key: &PublicKey) -> Option<String> {
     };
     let text = Components {
         header,
-        parts: vec![(label, bytes)],
+        parts: bytes_parts(&[(label, bytes)]),
         trailer,
     }
     .render();
