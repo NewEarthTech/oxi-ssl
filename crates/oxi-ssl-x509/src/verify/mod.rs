@@ -4,7 +4,7 @@
 //! name constraints, a purpose, RFC 9525 service identity, and a security
 //! level.
 //!
-//! [`verify`] is the entry point. Path building ([`build`]) tries the
+//! [`verify`] is the entry point. Path building ([`builder`]) tries the
 //! issuers each certificate's name and authority key identifier lead to,
 //! trusted ones first, and hands each complete path to the validator
 //! ([`validate`]), a state machine over the path from the anchor down. The
@@ -25,7 +25,7 @@ use crate::{
     SubjectKeyIdentifier,
 };
 
-mod build;
+mod builder;
 mod constraints;
 mod error;
 mod identity;
@@ -200,7 +200,7 @@ pub fn verify_with(
     options: &VerifyOptions,
     revocation: &dyn Revocation,
 ) -> Result<VerifiedPath, VerifyError> {
-    let mut builder = build::Builder::new(target, intermediates, store, options);
+    let mut builder = builder::Builder::new(target, intermediates, store, options);
     let mut first_failure: Option<VerifyError> = None;
     let mut verified: Option<VerifiedPath> = None;
     let dead_end = builder.search(&mut |complete| {
