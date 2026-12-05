@@ -1,0 +1,3 @@
+# The recorded bytes are compared exactly, so no checkout may change line
+# endings in the cases or their fixtures.
+* -text

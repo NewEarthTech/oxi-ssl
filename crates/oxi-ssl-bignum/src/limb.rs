@@ -28,6 +28,29 @@ pub(crate) fn widened(words: &[u64], len: usize) -> Zeroizing<Vec<u64>> {
     out
 }
 
+/// `nonzero()` when the top word of `words` is not zero, `zero()` when it
+/// is.
+///
+/// This is the one branch on a secret word the crate takes on purpose:
+/// whether a modulus's top limb is zero decides how [`Modulus::new`]
+/// finds `R mod n` and how far [`Uint::rem`] starts unreduced, and both
+/// say that it shows in the timing. RSA reads its moduli and primes at
+/// their fewest limbs, so for them it is always the same.
+///
+/// [`Modulus::new`]: crate::Modulus::new
+/// [`Uint::rem`]: crate::Uint::rem
+pub(crate) fn by_top_word<T>(
+    words: &[u64],
+    nonzero: impl FnOnce() -> T,
+    zero: impl FnOnce() -> T,
+) -> T {
+    if bool::from(words.last().copied().unwrap_or(0).ct_eq(&0)) {
+        zero()
+    } else {
+        nonzero()
+    }
+}
+
 /// `a + b + carry`, as (low word, carry out).
 pub(crate) const fn adc(a: u64, b: u64, carry: u64) -> (u64, u64) {
     let t = a as u128 + b as u128 + carry as u128;
@@ -165,9 +188,12 @@ pub(crate) fn is_zero(a: &[u64]) -> Choice {
     a.iter().fold(0, |acc, &x| acc | x).ct_eq(&0)
 }
 
-/// Whether `a == b` over equal lengths.
+/// Whether `a == b`; false for slices of different lengths. The words'
+/// differences are folded into one before a single comparison, so one
+/// `Choice` is made per call, not one per word.
 pub(crate) fn eq(a: &[u64], b: &[u64]) -> Choice {
-    a.ct_eq(b)
+    let diff = a.iter().zip(b).fold(0, |acc, (&x, &y)| acc | (x ^ y));
+    diff.ct_eq(&0) & Choice::from(u8::from(a.len() == b.len()))
 }
 
 /// Shifts `a` left by one bit. Returns the bit shifted out.
@@ -179,6 +205,16 @@ pub(crate) fn shl1(a: &mut [u64]) -> u64 {
         carry = out;
     }
     carry
+}
+
+/// Shifts `a` right by one bit, dropping the bit shifted out.
+pub(crate) fn shr1(a: &mut [u64]) {
+    let mut carry = 0;
+    for x in a.iter_mut().rev() {
+        let out = *x << 63;
+        *x = (*x >> 1) | carry;
+        carry = out;
+    }
 }
 
 /// Shifts `a` right by a secret number of bits below 64 * `a.len()`, in
@@ -370,6 +406,15 @@ mod tests {
             shl_public(&mut public, &a, shift);
             assert_eq!(secret, public, "shift {shift}");
         }
+    }
+
+    #[test]
+    fn eq_compares_every_word_and_the_lengths() {
+        let a = [1u64, 2, 3];
+        assert!(bool::from(eq(&a, &[1, 2, 3])));
+        assert!(!bool::from(eq(&a, &[1, 2, 4])));
+        assert!(!bool::from(eq(&a, &[0, 2, 3])));
+        assert!(!bool::from(eq(&a, &[1, 2])));
     }
 
     #[test]

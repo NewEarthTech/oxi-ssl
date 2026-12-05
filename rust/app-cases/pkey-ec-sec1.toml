@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["pkey", "-in", "sec1.pem", "-pubout"]
+status.code = 0
+fs.sandbox = true
+fs.base = "pkey-ec-sec1.in"

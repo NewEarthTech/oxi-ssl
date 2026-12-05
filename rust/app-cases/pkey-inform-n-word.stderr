@@ -1,0 +1,4 @@
+pkey: Bad format "nope"; must be one of:  pem der b64 pkcs12 smime msblob nss text http pvk
+pkey: Invalid format "nope" for option -inform
+pkey: Use -help for summary.
+[..]

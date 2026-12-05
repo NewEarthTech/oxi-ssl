@@ -212,7 +212,8 @@ impl PrivateKey {
     /// implement, [`Error::InvalidParameters`], [`Error::ExplicitParameters`]
     /// or [`Error::UnsupportedCurve`] for parameters the algorithm does not
     /// take, [`Error::InvalidPrivateKey`] for a key in no form, of the wrong
-    /// length, or out of range, [`Error::FormatDisabled`] for an ML-KEM or
+    /// length, or out of range, an RSA value that is negative or longer than
+    /// the modulus allows, [`Error::FormatDisabled`] for an ML-KEM or
     /// ML-DSA form `options` leaves out, and [`Error::KeyMismatch`] for an
     /// EC key whose public key is not its own, an ML-KEM or ML-DSA key whose
     /// seed and expanded key disagree, an ML-KEM key that fails its pairwise
@@ -489,7 +490,9 @@ impl PrivateKey {
     ///
     /// [`Error::Der`] when `der` is not an EncryptedPrivateKeyInfo, the
     /// errors of [`EncryptedPrivateKeyInfo::decrypt`], so
-    /// [`Error::UnsupportedEncryption`] for a scheme oxi-ssl lacks and
+    /// [`Error::UnsupportedEncryption`] for a scheme oxi-ssl lacks,
+    /// [`Error::TooManyIterations`] for more PBKDF2 iterations than
+    /// `options.max_iterations`, checked before anything is derived, and
     /// [`Error::DecryptionFailed`] for a wrong passphrase, which is also the
     /// error when the decrypted bytes are not a PrivateKeyInfo, and the
     /// errors of [`PrivateKey::from_pkcs8_with`] for the key inside.
@@ -503,14 +506,20 @@ impl PrivateKey {
         let mut reader = Reader::new(&der);
         let (encrypted, depth) = EncryptedPrivateKeyInfo::decode_fields(&mut reader)?;
         reader.finish()?;
-        let plaintext = encrypted.decrypt_at(passphrase, &depth)?;
-        let plaintext = ber_to_der(&plaintext, &ONE_ASYMMETRIC_KEY_IMPLICIT, MAX_KEY_DER)
-            .map_err(|_| Error::DecryptionFailed)?;
-        let mut inner = depth.encapsulated(&plaintext)?;
-        let (info, info_depth) =
-            PrivateKeyInfo::decode_fields(&mut inner).map_err(|_| Error::DecryptionFailed)?;
-        inner.finish().map_err(|_| Error::DecryptionFailed)?;
-        Self::from_info(&info, &info_depth, options, rng)
+        let (plaintext, padding_valid) =
+            encrypted.decrypt_at(passphrase, &depth, options.max_iterations)?;
+        // The plaintext is read as a PrivateKeyInfo whether or not its
+        // padding checked, so the time reading takes does not tell the two
+        // apart, and either failure gives the error a wrong passphrase gives.
+        // `ber_to_der` refuses bytes after the PrivateKeyInfo.
+        let plaintext = ber_to_der(&plaintext, &ONE_ASYMMETRIC_KEY_IMPLICIT, MAX_KEY_DER).ok();
+        let mut inner = depth.encapsulated(plaintext.as_ref().map_or(&[], |der| der.as_slice()))?;
+        match PrivateKeyInfo::decode_fields(&mut inner) {
+            Ok((info, info_depth)) if bool::from(padding_valid) => {
+                Self::from_info(&info, &info_depth, options, rng)
+            }
+            _ => Err(Error::DecryptionFailed),
+        }
     }
 
     /// Reads the first `ENCRYPTED PRIVATE KEY` block of PEM text that
@@ -664,7 +673,8 @@ impl PrivateKey {
     /// [`Error::Der`] when `der` is not an RSAPrivateKey,
     /// [`Error::UnsupportedVersion`] for a version other than 0 (two primes)
     /// and 1 with more primes, [`Error::InvalidPrivateKey`] for a negative
-    /// value, and [`Error::Rsa`] for a key the RSA module refuses, a key
+    /// value or one longer than the modulus allows, refused before any
+    /// arithmetic, and [`Error::Rsa`] for a key the RSA module refuses, a key
     /// with more than two primes among them.
     pub fn from_pkcs1_der(der: &[u8]) -> Result<Self, Error> {
         let der = ber_to_der(der, &[], MAX_KEY_DER)?;

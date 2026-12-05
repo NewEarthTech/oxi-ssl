@@ -1,0 +1,20 @@
+# RSA signing (RSASP1, which is also the decryption primitive RSADP), key
+# loading, and key generation from its primes, at the non-generic functions
+# that hold their secrets: private_op takes the blinding value the generic
+# sign_raw draws, and from_generated_primes the primes the generic generate
+# draws. Every number lives on the heap, which the scan counts as secret
+# wherever it is read; the bytes of d and of the primes are named where they
+# come in. The arithmetic itself is oxi-ssl-bignum's, which rsa-bignum.scan
+# covers; this scan sees the calls into it only. import (from_components)
+# branches only on whether the key it reads is valid, each outcome a refusal
+# it returns, and on how many bytes each part has, which the encoding's
+# length shows; significant strips a part's leading zero bytes, at most one
+# in DER.
+package oxi-ssl-pkey
+scope oxi-ssl-pkey/src/rsa/
+public import
+public significant
+root 13RsaPrivateKey10private_op
+root 13RsaPrivateKey15from_components:d.0
+root 13RsaPrivateKey11from_primes:p.0,q.0
+root 13RsaPrivateKey21from_generated_primes
