@@ -50,6 +50,7 @@ pub mod pbkdf2;
 mod sha1;
 mod sha2;
 mod sha3;
+mod stack;
 
 use zeroize::Zeroize;
 

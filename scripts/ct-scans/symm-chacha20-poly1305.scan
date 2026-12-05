@@ -1,0 +1,11 @@
+# ChaCha20-Poly1305 seal and open (RFC 8439 §2.8). The key, the ChaCha20
+# key words and keystream, and Poly1305's r, s and accumulator live behind
+# heap pointers, which the scan counts as secret wherever they are read; the
+# counters beside them are public. The plaintext behind `buffer` is named.
+# release_if branches on the result of the constant-time tag comparison,
+# which opening reveals by failing.
+package oxi-ssl-symm
+scope oxi-ssl-symm/src/
+public release_if
+root 16ChaCha20Poly1305NtNtB6_4aead4Aead22seal_in_place_detached:buffer.0
+root 16ChaCha20Poly1305NtNtB6_4aead4Aead22open_in_place_detached:buffer.0
