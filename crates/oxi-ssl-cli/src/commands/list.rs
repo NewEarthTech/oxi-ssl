@@ -8,6 +8,7 @@
 
 use super::{DIGEST_COMMANDS, STANDARD, columns, usage_error};
 use crate::Io;
+use crate::keys::file::Output;
 use crate::keys::table::{KEY_TYPES, KeyType, Operation};
 use crate::opts::{Entry, ParseError, Spec, Value};
 use oxi_ssl::hash::Algorithm;
@@ -118,9 +119,9 @@ pub fn run(args: &[Vec<u8>], io: &mut Io<'_>) -> u8 {
     }
     // The oracle puts a blank line between sections.
     let out = sections.join("\n");
-    match io.stdout.write_all(out.as_bytes()) {
+    match Output::Stdout.write_all(out.as_bytes(), io.stdout) {
         Ok(()) => 0,
-        Err(_) => 1,
+        Err(error) => Output::Stdout.failed("list", &error, io.stderr),
     }
 }
 

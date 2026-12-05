@@ -185,23 +185,6 @@ pub fn strerror(error: &std::io::Error) -> String {
     }
 }
 
-/// Create the `-out` file, or say why not as the oracle does.
-pub fn create(path: &[u8], io: &mut Io<'_>) -> Option<std::fs::File> {
-    match std::fs::File::create(crate::opts::path(path)) {
-        Ok(file) => Some(file),
-        Err(error) => {
-            say!(
-                io.stderr,
-                "Can't open \"",
-                path,
-                "\" for writing, ",
-                strerror(&error)
-            );
-            None
-        }
-    }
-}
-
 #[cfg(test)]
 pub(crate) mod testing {
     use crate::Io;

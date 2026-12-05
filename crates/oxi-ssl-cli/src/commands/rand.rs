@@ -9,8 +9,9 @@ use oxi_ssl::pem::base64;
 use oxi_ssl::rand::{Rng, SystemRng};
 
 use super::random::{self, RandomState};
-use super::{create, hex_pair, usage_error};
+use super::{hex_pair, usage_error};
 use crate::Io;
+use crate::keys::file::{Access, Output, create_output};
 use crate::opts::{Entry, ParseError, Radix, Spec, Token, Value};
 
 const SPEC: Spec = Spec {
@@ -113,20 +114,19 @@ fn generate(args: &[Vec<u8>], random: &mut RandomState, io: &mut Io<'_>) -> Resu
         [first, ..] => return Err(error(&ParseError::Extra(first.to_vec()), io)),
     };
     random.load(io)?;
-    let file = match out {
-        Some(path) => Some(create(path, io).ok_or(1u8)?),
-        None => None,
-    };
-    let written = match file {
-        Some(file) => {
+    let mut output = create_output(out, Access::Public, None, io).map_err(|_| 1u8)?;
+    let written = match &mut output {
+        Output::File(file, _) => {
             let mut file = BufWriter::new(file);
             write(count, encoding, newline, &mut file).and_then(|()| file.flush())
         }
-        None => write(count, encoding, newline, &mut *io.stdout),
+        Output::Stdout => {
+            write(count, encoding, newline, &mut *io.stdout).and_then(|()| io.stdout.flush())
+        }
     };
     Ok(match written {
         Ok(()) => 0,
-        Err(_) => 1,
+        Err(write_error) => output.failed("rand", &write_error, io.stderr),
     })
 }
 

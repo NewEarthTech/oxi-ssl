@@ -23,8 +23,9 @@ use zeroize::{Zeroize, Zeroizing};
 mod sign;
 
 use super::random::{self, RandomState};
-use super::{create, hex_pair, strerror, usage_error};
+use super::{hex_pair, strerror, usage_error};
 use crate::Io;
+use crate::keys::file::{Access, Output, create_output};
 use crate::opts::{self, Entry, FileFormat, ParseError, Spec, Token, Value};
 
 const SPEC: Spec = Spec {
@@ -209,10 +210,7 @@ fn digest(
             io,
         );
     }
-    let file = match options.out {
-        Some(path) => Some(create(path, io).ok_or(1u8)?),
-        None => None,
-    };
+    let mut output = create_output(options.out, Access::Public, None, io).map_err(|_| 1u8)?;
     let key = mac_key(
         command,
         options.hmac,
@@ -244,14 +242,17 @@ fn digest(
         stdout,
         stderr,
     } = io;
-    Ok(match file {
-        Some(file) => {
+    let written = match &mut output {
+        Output::File(file, _) => {
             let mut out = BufWriter::new(file);
-            let code = job.run(&options.files, &mut **stdin, &mut out, &mut **stderr);
-            if out.flush().is_ok() { code } else { 1 }
+            job.run(&options.files, &mut **stdin, &mut out, &mut **stderr)
+                .and_then(|code| out.flush().map(|()| code))
         }
-        None => job.run(&options.files, &mut **stdin, &mut **stdout, &mut **stderr),
-    })
+        Output::Stdout => job
+            .run(&options.files, &mut **stdin, &mut **stdout, &mut **stderr)
+            .and_then(|code| stdout.flush().map(|()| code)),
+    };
+    Ok(written.unwrap_or_else(|error| output.failed(command, &error, &mut **stderr)))
 }
 
 /// Reads the command line, acting on the options the oracle acts on as it
@@ -340,9 +341,9 @@ fn list(io: &mut Io<'_>) -> u8 {
     if !LIST.len().is_multiple_of(3) {
         out.push('\n');
     }
-    match io.stdout.write_all(out.as_bytes()) {
+    match Output::Stdout.write_all(out.as_bytes(), io.stdout) {
         Ok(()) => 0,
-        Err(_) => 1,
+        Err(error) => Output::Stdout.failed("dgst", &error, io.stderr),
     }
 }
 
@@ -553,7 +554,7 @@ trait State {
 
     /// Finishes in place and returns the output; `None` for an XOF given no
     /// length.
-    fn finish(&mut self, xoflen: Option<usize>) -> Option<Output<'_>>;
+    fn finish(&mut self, xoflen: Option<usize>) -> Option<Finished<'_>>;
 }
 
 /// A fixed-length digest; SHAKE is a [`Shake`].
@@ -562,10 +563,10 @@ impl State for Hasher {
         Hasher::update(self, data);
     }
 
-    fn finish(&mut self, _: Option<usize>) -> Option<Output<'_>> {
+    fn finish(&mut self, _: Option<usize>) -> Option<Finished<'_>> {
         let mut digest = vec![0; self.algorithm().output_len()];
         self.finalize_into(&mut digest).ok()?;
-        Some(Output::Fixed(digest))
+        Some(Finished::Fixed(digest))
     }
 }
 
@@ -574,10 +575,10 @@ impl<D: Digest> State for Hmac<D> {
         Hmac::update(self, data);
     }
 
-    fn finish(&mut self, _: Option<usize>) -> Option<Output<'_>> {
+    fn finish(&mut self, _: Option<usize>) -> Option<Finished<'_>> {
         let mut tag = D::ZEROED_OUTPUT;
         self.finalize_into(&mut tag);
-        Some(Output::Fixed(tag.as_ref().to_vec()))
+        Some(Finished::Fixed(tag.as_ref().to_vec()))
     }
 }
 
@@ -589,19 +590,19 @@ impl<X: Xof> State for Shake<X> {
         self.0.update(data);
     }
 
-    fn finish(&mut self, xoflen: Option<usize>) -> Option<Output<'_>> {
-        xoflen.map(|len| Output::Xof(Box::new(self.0.reader()), len))
+    fn finish(&mut self, xoflen: Option<usize>) -> Option<Finished<'_>> {
+        xoflen.map(|len| Finished::Xof(Box::new(self.0.reader()), len))
     }
 }
 
 /// A digest or HMAC, finished.
-enum Output<'s> {
+enum Finished<'s> {
     Fixed(Vec<u8>),
     /// A reader over the state it squeezes, and how many bytes to squeeze.
     Xof(Box<dyn XofReader + 's>, usize),
 }
 
-impl Output<'_> {
+impl Finished<'_> {
     /// Hands the output to `f` a piece at a time.
     fn each(self, mut f: impl FnMut(&[u8]) -> std::io::Result<()>) -> std::io::Result<()> {
         match self {
@@ -633,20 +634,24 @@ struct Job<'k> {
 impl Job<'_> {
     /// Digests each file in turn, or stdin when there are none, and returns
     /// the exit code: 1 when any input failed.
+    ///
+    /// # Errors
+    ///
+    /// The first error writing `out`, which stops the run.
     fn run(
         &self,
         files: &[&[u8]],
         stdin: &mut dyn Read,
         out: &mut dyn Write,
         err: &mut dyn Write,
-    ) -> u8 {
+    ) -> std::io::Result<u8> {
         if files.is_empty() {
             return self.one(stdin, b"stdin", false, out, err);
         }
         let mut code = 0;
         for &name in files {
             let result = match std::fs::File::open(opts::path(name)) {
-                Ok(mut file) => self.one(&mut file, name, true, out, err),
+                Ok(mut file) => self.one(&mut file, name, true, out, err)?,
                 Err(error) if name.is_empty() => {
                     // The oracle prints the reason alone for an empty name.
                     say!(err, strerror(&error));
@@ -659,7 +664,7 @@ impl Job<'_> {
             };
             code = code.max(result);
         }
-        code
+        Ok(code)
     }
 
     fn one(
@@ -669,7 +674,7 @@ impl Job<'_> {
         is_file: bool,
         out: &mut dyn Write,
         err: &mut dyn Write,
-    ) -> u8 {
+    ) -> std::io::Result<u8> {
         let mut state = self.function.start();
         let mut buf = vec![0u8; CHUNK];
         loop {
@@ -679,26 +684,23 @@ impl Job<'_> {
                 Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
                 Err(_) => {
                     say!(err, "Read error in ", name);
-                    return 1;
+                    return Ok(1);
                 }
             }
         }
         // The oracle fails an XOF with no length without a word.
         let Some(output) = state.finish(self.xoflen) else {
-            return 1;
+            return Ok(1);
         };
         let hmac_file = is_file && matches!(self.function, Function::Hmac(..));
-        match self.print(output, hmac_file, name, out) {
-            Ok(()) => 0,
-            Err(_) => 1,
-        }
+        self.print(output, hmac_file, name, out).map(|()| 0)
     }
 
     /// Prints one output line, or the raw bytes for `-binary`. An HMAC of
     /// a file is labelled `HMAC-` and the digest; of stdin, the digest alone.
     fn print(
         &self,
-        output: Output<'_>,
+        output: Finished<'_>,
         hmac_file: bool,
         name: &[u8],
         out: &mut dyn Write,

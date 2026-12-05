@@ -11,8 +11,6 @@
 //! (`-ec_conv_form`, `-ec_param_enc`), and the provider options other than
 //! `-provparam`.
 
-use std::io::Write;
-
 use oxi_ssl::pkcs::{PrivateKey, PublicKey};
 use zeroize::Zeroizing;
 
@@ -210,23 +208,17 @@ fn convert(request: &PkeyRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
         // key that loads is valid.
         output.extend_from_slice(b"Key is valid\n");
     }
-    let file = match request.out {
-        Some(path) => {
-            let access = if request.writes_secrets() {
-                Access::Private
-            } else {
-                Access::Public
-            };
-            Some(create_output(path, access, Some("pkey"), io).map_err(|_| 1u8)?)
-        }
-        None => None,
+    let access = if request.writes_secrets() {
+        Access::Private
+    } else {
+        Access::Public
     };
+    let mut file = create_output(request.out, access, Some("pkey"), io).map_err(|_| 1u8)?;
     let code = render(request, &key, &mut output, io);
-    let written = match file {
-        Some(mut file) => file.write_all(&output),
-        None => io.stdout.write_all(&output),
-    };
-    Ok(if written.is_ok() { code } else { 1 })
+    Ok(match file.write_all(&output, io.stdout) {
+        Ok(()) => code,
+        Err(error) => file.failed("pkey", &error, io.stderr),
+    })
 }
 
 /// Appends the encoded key and its text to `output`, as far as they can be

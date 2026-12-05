@@ -4,7 +4,7 @@
 //! dropped, and grown by copying into a larger wiped buffer, so no copy of
 //! a private key is left in freed memory.
 
-use std::io::{ErrorKind, Read};
+use std::io::{ErrorKind, Read, Write};
 
 use oxi_ssl::pkcs::{KeyAlgorithm, PrivateKey, PrivateKeyInfo, PublicKey};
 use oxi_ssl::rand::SystemRng;
@@ -193,11 +193,33 @@ fn public_from_pem(text: &[u8], private: Option<&KeyCodecs>) -> Option<PublicKey
         })
 }
 
-/// Opens an input file, or says why not as the oracle does:
-/// `Can't open "FILE" for reading, REASON`.
-pub fn open_input(path: &[u8], io: &mut Io<'_>) -> Option<std::fs::File> {
+/// What `pkeyutl -in` names: a file, or stdin when the option is absent
+/// or names `-`, as the oracle takes it there.
+pub enum Input {
+    /// Standard input. `name` is how the one-shot error names it: `-`,
+    /// or `(null)` with no `-in`.
+    Stdin {
+        /// The name in the oracle's one-shot message.
+        name: &'static str,
+    },
+    /// An open file.
+    File(std::fs::File),
+}
+
+/// Opens `-in`, or says why not as the oracle does:
+/// `Can't open "FILE" for reading, REASON`. `-` and no file are stdin.
+///
+/// # Errors
+///
+/// [`Reported`] when the file does not open.
+pub fn open_input(path: Option<&[u8]>, io: &mut Io<'_>) -> Result<Input, Reported> {
+    let path = match path {
+        None => return Ok(Input::Stdin { name: "(null)" }),
+        Some(b"-") => return Ok(Input::Stdin { name: "-" }),
+        Some(path) => path,
+    };
     match std::fs::File::open(opts::path(path)) {
-        Ok(file) => Some(file),
+        Ok(file) => Ok(Input::File(file)),
         Err(error) => {
             say!(
                 io.stderr,
@@ -206,7 +228,7 @@ pub fn open_input(path: &[u8], io: &mut Io<'_>) -> Option<std::fs::File> {
                 "\" for reading, ",
                 strerror(&error)
             );
-            None
+            Err(Reported)
         }
     }
 }
@@ -221,19 +243,71 @@ pub enum Access {
     Private,
 }
 
-/// Creates or truncates an output file, or says why not as the oracle
-/// does, `PREFIX: Can't open "FILE" for writing, REASON`, without the
-/// prefix when `command` is `None`, and returns the error.
+/// Where a command writes: stdout, for no output file or the name `-` as
+/// the oracle takes it for every output option but `-writerand`, or a file.
+pub enum Output<'p> {
+    /// Standard output.
+    Stdout,
+    /// A file, and the name it was given.
+    File(std::fs::File, &'p [u8]),
+}
+
+impl Output<'_> {
+    /// Writes all of `bytes`, flushing stdout so that a failure shows here.
+    ///
+    /// # Errors
+    ///
+    /// The error that stopped the write.
+    pub fn write_all(&mut self, bytes: &[u8], stdout: &mut dyn Write) -> std::io::Result<()> {
+        match self {
+            Self::Stdout => stdout.write_all(bytes).and_then(|()| stdout.flush()),
+            Self::File(file, _) => file.write_all(bytes),
+        }
+    }
+
+    /// Says on `stderr` that writing failed, prefixed with `command`, and
+    /// returns the exit code 1: `pkey: Can't write to "FILE", REASON`, or
+    /// `to stdout`. The oracle says nothing and exits 0, losing the output,
+    /// a newly generated private key included; oxi-ssl does not.
+    pub fn failed(&self, command: &str, error: &std::io::Error, stderr: &mut dyn Write) -> u8 {
+        match self {
+            Self::Stdout => say!(
+                stderr,
+                command,
+                ": Can't write to stdout, ",
+                strerror(error)
+            ),
+            Self::File(_, name) => say!(
+                stderr,
+                command,
+                ": Can't write to \"",
+                name,
+                "\", ",
+                strerror(error)
+            ),
+        }
+        1
+    }
+}
+
+/// Opens an output: stdout for no `path` or `-`, else the file, created or
+/// truncated, or says why not as the oracle does, `PREFIX: Can't open
+/// "FILE" for writing, REASON`, without the prefix when `command` is
+/// `None`, and returns the error.
 ///
 /// # Errors
 ///
 /// The error that kept the file from opening.
-pub fn create_output(
-    path: &[u8],
+pub fn create_output<'p>(
+    path: Option<&'p [u8]>,
     access: Access,
     command: Option<&str>,
     io: &mut Io<'_>,
-) -> std::io::Result<std::fs::File> {
+) -> std::io::Result<Output<'p>> {
+    let path = match path {
+        None | Some(b"-") => return Ok(Output::Stdout),
+        Some(path) => path,
+    };
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create(true).truncate(true);
     #[cfg(unix)]
@@ -242,19 +316,23 @@ pub fn create_output(
     }
     #[cfg(not(unix))]
     let _ = access;
-    options.open(opts::path(path)).inspect_err(|error| {
-        let prefix = command
-            .map(|command| format!("{command}: "))
-            .unwrap_or_default();
-        say!(
-            io.stderr,
-            prefix,
-            "Can't open \"",
-            path,
-            "\" for writing, ",
-            strerror(error)
-        );
-    })
+    match options.open(opts::path(path)) {
+        Ok(file) => Ok(Output::File(file, path)),
+        Err(error) => {
+            let prefix = command
+                .map(|command| format!("{command}: "))
+                .unwrap_or_default();
+            say!(
+                io.stderr,
+                prefix,
+                "Can't open \"",
+                path,
+                "\" for writing, ",
+                strerror(&error)
+            );
+            Err(error)
+        }
+    }
 }
 
 #[cfg(test)]

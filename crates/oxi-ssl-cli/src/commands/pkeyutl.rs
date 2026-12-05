@@ -16,7 +16,7 @@
 //! options, and the provider and random-state options other than
 //! `-provparam`.
 
-use std::io::{Read, Write};
+use std::io::Read;
 
 use oxi_ssl::pkcs::{KeyAlgorithm, PrivateKey, PublicKey};
 use oxi_ssl::rand::SystemRng;
@@ -25,7 +25,7 @@ use zeroize::Zeroizing;
 use super::usage_error;
 use crate::Io;
 use crate::keys::codec::KeyCodecs;
-use crate::keys::file::{Access, KeySource, create_output, open_input, read_secret};
+use crate::keys::file::{Access, Input, KeySource, Output, create_output, open_input, read_secret};
 use crate::keys::signature::{self, SignatureParams};
 use crate::keys::table::{KeyType, Operation};
 use crate::keys::{split_pkeyopt, text_or_hex};
@@ -162,23 +162,15 @@ enum Params {
     None,
 }
 
-/// Where the operation's output goes.
-enum Sink {
-    Stdout,
-    File(std::fs::File),
-}
-
-impl Sink {
-    fn write(&mut self, bytes: &[u8], io: &mut Io<'_>) -> bool {
-        match self {
-            Self::Stdout => io.stdout.write_all(bytes).is_ok(),
-            Self::File(file) => file.write_all(bytes).is_ok(),
-        }
+/// Writes `bytes` to `output` and returns the exit code: `code`, or 1 after
+/// saying why the write failed.
+fn write(output: &mut Output<'_>, bytes: &[u8], code: u8, io: &mut Io<'_>) -> u8 {
+    match output.write_all(bytes, io.stdout) {
+        Ok(()) => code,
+        Err(error) => output.failed("pkeyutl", &error, io.stderr),
     }
 }
 
-const ONESHOT_STDIN: &str =
-    "Error: unable to determine size of file '(null)' for oneshot operation";
 const ONESHOT_NOT_A_FILE: &str = "Error: failed to use memory-mapped file";
 const OPERATION_ERROR: &str = "Public Key operation error";
 
@@ -293,9 +285,9 @@ fn operate(request: &PkeyutlRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
             return Err(1);
         }
     }
-    let input = match (request.op, request.input) {
-        (Op::Encap | Op::Derive, _) | (_, None) => None,
-        (_, Some(path)) => Some(open_input(path, io).ok_or(1u8)?),
+    let input = match request.op {
+        Op::Encap | Op::Derive => None,
+        _ => Some(open_input(request.input, io).map_err(|_| 1u8)?),
     };
     match request.op {
         Op::Encap => encap(request, &key, &params, io),
@@ -316,7 +308,7 @@ fn operate(request: &PkeyutlRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
                 let _ = writeln!(io.stderr, "{OPERATION_ERROR}");
                 return Err(1);
             }
-            let message = read_oneshot(input, request.input.is_some());
+            let message = read_oneshot(input);
             match signature {
                 Some(signature) => Ok(verify(&key, &params, message, &signature, &mut sink, io)),
                 None => sign(request, &key, &params, message, &mut sink, io),
@@ -337,7 +329,7 @@ fn operate(request: &PkeyutlRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
             } else {
                 shared
             };
-            Ok(if sink.write(&bytes, io) { 0 } else { 1 })
+            Ok(write(&mut sink, &bytes, 0, io))
         }
     }
 }
@@ -478,18 +470,13 @@ fn pkeyopt_params<'a>(
 
 /// Opens `-out`, or stdout without it. `command` prefixes the message when
 /// the file does not open.
-fn open_sink(
-    path: Option<&[u8]>,
+fn open_sink<'p>(
+    path: Option<&'p [u8]>,
     access: Access,
     command: Option<&str>,
     io: &mut Io<'_>,
-) -> Result<Sink, u8> {
-    match path {
-        Some(path) => create_output(path, access, command, io)
-            .map(Sink::File)
-            .map_err(|_| 1),
-        None => Ok(Sink::Stdout),
-    }
+) -> Result<Output<'p>, u8> {
+    create_output(path, access, command, io).map_err(|_| 1)
 }
 
 fn read_signature(path: &[u8], io: &mut Io<'_>) -> Result<Vec<u8>, u8> {
@@ -501,16 +488,22 @@ fn read_signature(path: &[u8], io: &mut Io<'_>) -> Result<Vec<u8>, u8> {
 
 /// The whole input of a one-shot signature, or the line the oracle prints
 /// when it cannot map it: stdin, or a file that is not a regular file.
-fn read_oneshot(input: Option<std::fs::File>, named: bool) -> Result<Vec<u8>, &'static str> {
-    let Some(mut file) = input.filter(|_| named) else {
-        return Err(ONESHOT_STDIN);
+fn read_oneshot(input: Option<Input>) -> Result<Vec<u8>, String> {
+    let mut file = match input {
+        Some(Input::File(file)) => file,
+        Some(Input::Stdin { name }) => {
+            return Err(format!(
+                "Error: unable to determine size of file '{name}' for oneshot operation"
+            ));
+        }
+        None => return Err(ONESHOT_NOT_A_FILE.to_string()),
     };
     if !file.metadata().is_ok_and(|meta| meta.is_file()) {
-        return Err(ONESHOT_NOT_A_FILE);
+        return Err(ONESHOT_NOT_A_FILE.to_string());
     }
     let mut message = Vec::new();
     file.read_to_end(&mut message)
-        .map_err(|_| ONESHOT_NOT_A_FILE)?;
+        .map_err(|_| ONESHOT_NOT_A_FILE.to_string())?;
     Ok(message)
 }
 
@@ -518,8 +511,8 @@ fn sign(
     request: &PkeyutlRequest<'_>,
     key: &Key,
     params: &SignatureParams,
-    message: Result<Vec<u8>, &'static str>,
-    sink: &mut Sink,
+    message: Result<Vec<u8>, String>,
+    sink: &mut Output<'_>,
     io: &mut Io<'_>,
 ) -> Result<u8, u8> {
     let signature = message
@@ -540,15 +533,15 @@ fn sign(
     } else {
         signature
     };
-    Ok(if sink.write(&bytes, io) { 0 } else { 1 })
+    Ok(write(sink, &bytes, 0, io))
 }
 
 fn verify(
     key: &Key,
     params: &SignatureParams,
-    message: Result<Vec<u8>, &'static str>,
+    message: Result<Vec<u8>, String>,
     signature: &[u8],
-    sink: &mut Sink,
+    sink: &mut Output<'_>,
     io: &mut Io<'_>,
 ) -> u8 {
     let verified = match message {
@@ -563,11 +556,7 @@ fn verify(
     } else {
         ("Signature Verification Failure\n", 1)
     };
-    if sink.write(line.as_bytes(), io) {
-        code
-    } else {
-        1
-    }
+    write(sink, line.as_bytes(), code, io)
 }
 
 fn encap(
@@ -585,7 +574,7 @@ fn encap(
         return Err(1);
     };
     let mut secret_file =
-        create_output(secret_path, Access::Private, Some("pkeyutl"), io).map_err(|_| 1u8)?;
+        create_output(Some(secret_path), Access::Private, Some("pkeyutl"), io).map_err(|_| 1u8)?;
     let PublicKey::MlKem(public) = key.public() else {
         return Err(1);
     };
@@ -602,14 +591,14 @@ fn encap(
     } else {
         ciphertext
     };
-    let written = sink.write(&bytes, io) && secret_file.write_all(shared.as_bytes()).is_ok();
-    Ok(if written { 0 } else { 1 })
+    let code = write(&mut sink, &bytes, 0, io);
+    Ok(code.max(write(&mut secret_file, shared.as_bytes(), 0, io)))
 }
 
 fn decap(
     request: &PkeyutlRequest<'_>,
     key: &Key,
-    input: Option<std::fs::File>,
+    input: Option<Input>,
     io: &mut Io<'_>,
 ) -> Result<u8, u8> {
     if request.out.is_some() && request.secret.is_some() {
@@ -627,8 +616,8 @@ fn decap(
         io,
     )?;
     let ciphertext = match input {
-        Some(mut file) => read_secret(&mut file, 0),
-        None => read_secret(io.stdin, 0),
+        Some(Input::File(mut file)) => read_secret(&mut file, 0),
+        Some(Input::Stdin { .. }) | None => read_secret(io.stdin, 0),
     };
     let Ok(ciphertext) = ciphertext else {
         let _ = writeln!(io.stderr, "Error reading input Data");
@@ -641,11 +630,7 @@ fn decap(
         let _ = writeln!(io.stderr, "{OPERATION_ERROR}");
         return Err(1);
     };
-    Ok(if sink.write(shared.as_bytes(), io) {
-        0
-    } else {
-        1
-    })
+    Ok(write(&mut sink, shared.as_bytes(), 0, io))
 }
 
 /// `bytes` as the oracle's `-hexdump` prints them: sixteen to a line after

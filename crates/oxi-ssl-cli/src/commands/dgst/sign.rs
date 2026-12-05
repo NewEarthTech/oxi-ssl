@@ -10,14 +10,14 @@
 //! signature file, and the input, which must be stdin or a regular file.
 //! A signature prints raw unless `-hex` came after any `-binary`.
 
-use std::io::{Read, Write};
+use std::io::Read;
 
 use oxi_ssl::pkcs::{KeyAlgorithm, PrivateKey, PublicKey};
 
-use super::{Format, Options, Style, create, hex_pair, strerror};
+use super::{Format, Options, Style, hex_pair, strerror};
 use crate::Io;
 use crate::keys::codec::KeyCodecs;
-use crate::keys::file::KeySource;
+use crate::keys::file::{Access, KeySource, create_output};
 use crate::keys::signature::{self, SignatureParams};
 use crate::keys::split_pkeyopt;
 use crate::keys::table::{KeyType, Operation};
@@ -80,10 +80,7 @@ pub(super) fn run(request: &SignRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> 
             "No signature to verify: use the -signature option",
         ));
     }
-    let mut out = match request.out {
-        Some(path) => Some(create(path, io).ok_or(1u8)?),
-        None => None,
-    };
+    let mut out = create_output(request.out, Access::Public, None, io).map_err(|_| 1u8)?;
     if request.mac {
         return Err(fail(io, "MAC and signing key cannot both be specified"));
     }
@@ -132,7 +129,7 @@ pub(super) fn run(request: &SignRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> 
             } else {
                 b"Verification failure\n"
             };
-            write_out(out.as_mut(), line, io).map(|()| u8::from(!verified))
+            out.write_all(line, io.stdout).map(|()| u8::from(!verified))
         }
         (_, Some(_)) => return Err(fail(io, "Error verifying data")),
         (Key::Private(key), None) => {
@@ -145,29 +142,17 @@ pub(super) fn run(request: &SignRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> 
                 ""
             };
             let text = render(&signed, request.format, label, name);
-            write_out(out.as_mut(), &text, io).map(|()| 0)
+            out.write_all(&text, io.stdout).map(|()| 0)
         }
         (Key::Public(_), None) => return Err(fail(io, "Error signing data")),
     };
-    Ok(result.unwrap_or(1))
+    Ok(result.unwrap_or_else(|error| out.failed("dgst", &error, io.stderr)))
 }
 
 /// Prints `line` on stderr and returns the exit code 1.
 fn fail(io: &mut Io<'_>, line: impl AsRef<[u8]>) -> u8 {
     say!(io.stderr, line);
     1
-}
-
-/// Writes `bytes` to the `-out` file, or to stdout without one.
-fn write_out(
-    file: Option<&mut std::fs::File>,
-    bytes: &[u8],
-    io: &mut Io<'_>,
-) -> std::io::Result<()> {
-    match file {
-        Some(file) => file.write_all(bytes),
-        None => io.stdout.write_all(bytes),
-    }
 }
 
 fn load_key(request: &SignRequest<'_>, io: &mut Io<'_>) -> Result<Key, u8> {

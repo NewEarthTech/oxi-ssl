@@ -14,8 +14,6 @@
 //! generation (`-genparam`, `-paramfile`), and the provider and random-state
 //! options other than `-provparam`.
 
-use std::io::Write;
-
 use oxi_ssl::pkcs::{KeyAlgorithm, PrivateKey};
 use oxi_ssl::pkey::ec;
 use oxi_ssl::pkey::{ed448, ed25519, ml_dsa, ml_kem, slh_dsa, x448, x25519};
@@ -186,6 +184,7 @@ fn generate(request: &GenpkeyRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
         say!(io.stderr, "Error writing key(s)");
         return Err(1);
     };
+    let mut code = 0;
     if let Some(path) = request.outpubkey {
         let public = key.public_key();
         let bytes = if request.der {
@@ -193,7 +192,7 @@ fn generate(request: &GenpkeyRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
         } else {
             public.to_pem().into_bytes()
         };
-        write_file(path, "outpubkey", &bytes, io);
+        code = write_file(Some(path), "outpubkey", &bytes, io);
     }
     let mut output = encoded;
     if request.text
@@ -201,33 +200,30 @@ fn generate(request: &GenpkeyRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
     {
         output = join(&output, dump.as_bytes());
     }
-    match request.out {
-        Some(path) => write_file(path, "outfile", &output, io),
-        None => {
-            let _ = io.stdout.write_all(&output);
-        }
-    }
-    Ok(0)
+    Ok(code.max(write_file(request.out, "outfile", &output, io)))
 }
 
-/// Writes one of `genpkey`'s files, readable by the owner only. A file
-/// that does not open is reported in two lines and does not fail the
-/// command.
-fn write_file(path: &[u8], what: &str, bytes: &[u8], io: &mut Io<'_>) {
+/// Writes one of `genpkey`'s outputs, a file readable by the owner only or
+/// stdout, and returns the exit code. A file that does not open is
+/// reported in two lines and does not fail the command, as the oracle
+/// does; a write that fails does.
+fn write_file(path: Option<&[u8]>, what: &str, bytes: &[u8], io: &mut Io<'_>) -> u8 {
     match create_output(path, Access::Private, Some("genpkey"), io) {
-        Ok(mut file) => {
-            let _ = file.write_all(bytes);
-        }
+        Ok(mut output) => match output.write_all(bytes, io.stdout) {
+            Ok(()) => 0,
+            Err(error) => output.failed("genpkey", &error, io.stderr),
+        },
         Err(error) => {
             say!(
                 io.stderr,
                 "Error writing to ",
                 what,
                 ": '",
-                path,
+                path.unwrap_or_default(),
                 "'. Error: ",
                 super::strerror(&error)
             );
+            0
         }
     }
 }
