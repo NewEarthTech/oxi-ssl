@@ -887,3 +887,7 @@ encrypted-keys/refused/pbe-sha1-3des.pem	openssl pkcs8 -topk8 -in encrypted-keys
 encrypted-keys/refused/aes-128-ofb.pem	openssl pkcs8 -topk8 -in encrypted-keys/ED25519/plain.pem -v2 aes-128-ofb -passout pass:oxi-ssl fixture passphrase -out encrypted-keys/refused/aes-128-ofb.pem (a new salt and IV each run)
 encrypted-keys/refused/camellia-256-cbc.pem	openssl pkcs8 -topk8 -in encrypted-keys/ED25519/plain.pem -v2 camellia-256-cbc -passout pass:oxi-ssl fixture passphrase -out encrypted-keys/refused/camellia-256-cbc.pem (a new salt and IV each run)
 encrypted-keys/refused/hmacWithMD5.pem	openssl pkcs8 -topk8 -in encrypted-keys/ED25519/plain.pem -v2prf hmacWithMD5 -passout pass:oxi-ssl fixture passphrase -out encrypted-keys/refused/hmacWithMD5.pem (a new salt and IV each run)
+keys/LEGACY-ENCRYPTED/priv-rsa.pem	openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out keys/LEGACY-ENCRYPTED/priv-rsa.pem (a new key each run)
+keys/LEGACY-ENCRYPTED/priv-rsa-aes256.pem	openssl rsa -in keys/LEGACY-ENCRYPTED/priv-rsa.pem -aes256 -traditional -passout pass:oxi-ssl fixture passphrase -out keys/LEGACY-ENCRYPTED/priv-rsa-aes256.pem (a new salt each run)
+keys/LEGACY-ENCRYPTED/priv-ec.pem	openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out keys/LEGACY-ENCRYPTED/priv-ec.pem (a new key each run)
+keys/LEGACY-ENCRYPTED/priv-ec-aes256.pem	openssl ec -in keys/LEGACY-ENCRYPTED/priv-ec.pem -aes256 -passout pass:oxi-ssl fixture passphrase -out keys/LEGACY-ENCRYPTED/priv-ec-aes256.pem (a new salt each run)
