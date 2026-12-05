@@ -205,6 +205,39 @@ impl<M: Modulus<N>, const N: usize> Residue<M, N> {
         acc
     }
 
+    /// The inverse of a public value, by the binary extended Euclidean
+    /// algorithm (Hankerson, Menezes, and Vanstone, "Guide to Elliptic Curve
+    /// Cryptography", 2004, algorithm 2.22). Its branches and loop counts
+    /// follow the value, so it takes only public inputs: ECDSA verification
+    /// inverts `s` with it. Zero maps to zero.
+    pub(crate) fn invert_public(&self) -> Self {
+        let mut u = self.canonical();
+        if u == [0; N] {
+            return Self::ZERO;
+        }
+        let mut v = M::M;
+        let (mut x1, mut x2) = (one::<N>(), [0u64; N]);
+        let unit = one::<N>();
+        while u != unit && v != unit {
+            while u[0] & 1 == 0 {
+                shift_right(&mut u, false);
+                halve::<M, N>(&mut x1);
+            }
+            while v[0] & 1 == 0 {
+                shift_right(&mut v, false);
+                halve::<M, N>(&mut x2);
+            }
+            if is_below(&u, &v).into() {
+                v = sub_limbs(&v, &u).0;
+                x2 = sub_mod::<M, N>(&x2, &x1);
+            } else {
+                u = sub_limbs(&u, &v).0;
+                x1 = sub_mod::<M, N>(&x1, &x2);
+            }
+        }
+        Self::from_canonical(if u == unit { &x1 } else { &x2 })
+    }
+
     /// The inverse by Fermat's little theorem, `self^(M - 2)`. Zero maps to
     /// zero. Constant time in `self`.
     pub(crate) fn invert(&self) -> Self {
@@ -377,6 +410,37 @@ fn square_wide<const N: usize>(a: &[u64; N]) -> ([u64; N], [u64; N]) {
         (*slot, carry) = adc(*slot, (square >> 64) as u64, carry);
     }
     (low, high)
+}
+
+/// Shifts `x` right by one bit, bringing `top` in as the highest bit.
+fn shift_right<const N: usize>(x: &mut [u64; N], top: bool) {
+    let mut above = u64::from(top);
+    for limb in x.iter_mut().rev() {
+        let low = *limb & 1;
+        *limb = (*limb >> 1) | (above << 63);
+        above = low;
+    }
+}
+
+/// `x / 2 mod M` for `x < M`, in variable time.
+fn halve<M: Modulus<N>, const N: usize>(x: &mut [u64; N]) {
+    if x[0] & 1 == 0 {
+        shift_right(x, false);
+    } else {
+        let (sum, carry) = add_limbs(x, &M::M);
+        *x = sum;
+        shift_right(x, carry);
+    }
+}
+
+/// `a - b mod M` for `a, b < M`, in variable time.
+fn sub_mod<M: Modulus<N>, const N: usize>(a: &[u64; N], b: &[u64; N]) -> [u64; N] {
+    let (difference, borrow) = sub_limbs(a, b);
+    if borrow {
+        add_limbs(&difference, &M::M).0
+    } else {
+        difference
+    }
 }
 
 /// Reads up to `8 N` big-endian bytes into little-endian limbs.
@@ -607,6 +671,33 @@ mod tests {
     fn inverse_times_value_is_one() {
         let a = fe("6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296");
         assert_eq!(canonical(a.mul(&a.invert())), [1, 0, 0, 0]);
+    }
+
+    fn public_inverse_matches_fermat<M: Modulus<N>, const N: usize>() {
+        let mut x = Residue::<M, N>::ONE;
+        let step = Residue::<M, N>::ONE
+            .double()
+            .double()
+            .add(&Residue::<M, N>::ONE);
+        for _ in 0..200 {
+            assert_eq!(x.invert_public().canonical(), x.invert().canonical());
+            assert_eq!(
+                x.neg().invert_public().canonical(),
+                x.neg().invert().canonical()
+            );
+            x = x.mul(&step).add(&Residue::<M, N>::ONE);
+        }
+        assert_eq!(Residue::<M, N>::ZERO.invert_public().canonical(), [0; N]);
+    }
+
+    #[test]
+    fn public_inverse_matches_fermat_on_every_modulus() {
+        public_inverse_matches_fermat::<P256Field, 4>();
+        public_inverse_matches_fermat::<P256Order, 4>();
+        public_inverse_matches_fermat::<P384Field, 6>();
+        public_inverse_matches_fermat::<P384Order, 6>();
+        public_inverse_matches_fermat::<P521Field, 9>();
+        public_inverse_matches_fermat::<P521Order, 9>();
     }
 
     #[test]

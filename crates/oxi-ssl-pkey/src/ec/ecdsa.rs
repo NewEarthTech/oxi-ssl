@@ -296,7 +296,7 @@ fn verify<C: Params<N>, const N: usize>(
     let Some((r, s)) = signature.scalars::<C, N>() else {
         return false;
     };
-    let w = s.invert();
+    let w = s.invert_public();
     let u1 = digest_scalar::<C, N>(digest).mul(&w);
     let u2 = r.mul(&w);
     let sum = Projective::<C, N>::mul_base_add_public(&u1, &q.to_projective(), &u2);
