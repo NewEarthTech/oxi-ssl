@@ -176,7 +176,10 @@ mod tests {
 
     use super::{Aead, TAG_SIZE, Tag};
     use crate::testing::TestRng;
-    use crate::{Aes128Gcm, Aes192Gcm, Aes256Gcm, ChaCha20Poly1305, Error};
+    use crate::{
+        Aes128Ccm, Aes128Gcm, Aes128GcmSiv, Aes128Ocb, Aes192Ccm, Aes192Gcm, Aes192GcmSiv,
+        Aes192Ocb, Aes256Ccm, Aes256Gcm, Aes256GcmSiv, Aes256Ocb, ChaCha20Poly1305, Error,
+    };
 
     fn open_inverts_seal<A: Aead>(aead: &A, rng: &mut TestRng) {
         for len in 0..=100 {
@@ -273,41 +276,50 @@ mod tests {
         nonce_of_the_wrong_length_is_rejected(&chacha20_poly1305());
     }
 
-    macro_rules! gcm_tests {
-        ($module:ident, $gcm:ty, $key_len:literal) => {
+    macro_rules! aes_aead_tests {
+        ($module:ident, $aead:ty, $key_len:literal) => {
             mod $module {
                 use super::*;
 
-                fn gcm() -> $gcm {
-                    <$gcm>::new(&[0x24; $key_len])
+                fn aead() -> $aead {
+                    <$aead>::new(&[0x24; $key_len])
                 }
 
                 #[test]
                 fn open_inverts_seal() {
-                    super::open_inverts_seal(&gcm(), &mut TestRng($key_len));
+                    super::open_inverts_seal(&aead(), &mut TestRng($key_len));
                 }
 
                 #[test]
                 fn fails_on_every_one_bit_change() {
-                    every_one_bit_change_fails(&gcm(), &mut TestRng($key_len + 1));
+                    every_one_bit_change_fails(&aead(), &mut TestRng($key_len + 1));
                 }
 
                 #[test]
                 fn open_rejects_input_shorter_than_a_tag() {
-                    super::open_rejects_input_shorter_than_a_tag(&gcm());
+                    super::open_rejects_input_shorter_than_a_tag(&aead());
                 }
 
                 #[test]
                 fn rejects_nonces_of_the_wrong_length() {
-                    nonce_of_the_wrong_length_is_rejected(&gcm());
+                    nonce_of_the_wrong_length_is_rejected(&aead());
                 }
             }
         };
     }
 
-    gcm_tests!(aes128_gcm, Aes128Gcm, 16);
-    gcm_tests!(aes192_gcm, Aes192Gcm, 24);
-    gcm_tests!(aes256_gcm, Aes256Gcm, 32);
+    aes_aead_tests!(aes128_gcm, Aes128Gcm, 16);
+    aes_aead_tests!(aes192_gcm, Aes192Gcm, 24);
+    aes_aead_tests!(aes256_gcm, Aes256Gcm, 32);
+    aes_aead_tests!(aes128_ccm, Aes128Ccm, 16);
+    aes_aead_tests!(aes192_ccm, Aes192Ccm, 24);
+    aes_aead_tests!(aes256_ccm, Aes256Ccm, 32);
+    aes_aead_tests!(aes128_ocb, Aes128Ocb, 16);
+    aes_aead_tests!(aes192_ocb, Aes192Ocb, 24);
+    aes_aead_tests!(aes256_ocb, Aes256Ocb, 32);
+    aes_aead_tests!(aes128_gcm_siv, Aes128GcmSiv, 16);
+    aes_aead_tests!(aes192_gcm_siv, Aes192GcmSiv, 24);
+    aes_aead_tests!(aes256_gcm_siv, Aes256GcmSiv, 32);
 
     /// Every key of an AEAD stays behind a pointer, so moving one, as the
     /// TLS record layer does into a Box, copies pointers and no key.
@@ -317,6 +329,9 @@ mod tests {
         assert_eq!(size_of::<Aes128Gcm>(), 2 * pointer);
         assert_eq!(size_of::<Aes256Gcm>(), 2 * pointer);
         assert_eq!(size_of::<ChaCha20Poly1305>(), pointer);
+        assert_eq!(size_of::<Aes128Ccm>(), pointer);
+        assert_eq!(size_of::<Aes256Ocb>(), 2 * pointer);
+        assert_eq!(size_of::<Aes256GcmSiv>(), pointer);
     }
 
     #[test]
