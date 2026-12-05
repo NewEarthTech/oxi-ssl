@@ -80,9 +80,8 @@ pub(super) fn hint_bit_unpack(y: &[u8], omega: usize, h: &mut [Poly]) -> bool {
     for (poly, &count) in h.iter_mut().zip(counts) {
         poly.0 = [0; N];
         let count = usize::from(count);
-        if count < index || count > omega {
-            return false;
-        }
+        // `positions` holds ω bytes, so `get` refuses a count below the
+        // last one (a reversed range) and a count past ω.
         let Some(run) = positions.get(index..count) else {
             return false;
         };

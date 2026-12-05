@@ -2,10 +2,12 @@
 //! (FIPS 204 sections 7.5 and 7.6, Appendices A and B).
 //!
 //! A coefficient is an `i32`. Each function says which range it takes and
-//! which it returns. Every reduction is arithmetic: Montgomery reduction
-//! (Algorithm 49), a Barrett-style reduction by the nearest multiple of 2^23,
-//! and the sign mask of an arithmetic shift to add q to a negative value. No
-//! reduction branches, divides, or indexes memory by a coefficient.
+//! which it returns. Every reduction takes a quotient by multiplication and
+//! shift and multiplies it back, exactly over its input range, so none needs
+//! a correction step: Montgomery reduction (Algorithm 49), the nearest
+//! multiple of 2^23 inside the inverse NTT, and x − q·⌊x/q⌋ for [`mod_q`]
+//! and [`mod_pm_q`]. No coefficient becomes a mask or a select, and none
+//! decides a branch, divides, or indexes memory.
 
 use zeroize::Zeroize;
 
@@ -84,26 +86,38 @@ pub(super) fn reduce(a: i32) -> i32 {
     a - quotient * Q
 }
 
-/// a + q if a is negative, else a: maps (−q, q) to [0, q).
-pub(super) fn add_q_if_negative(a: i32) -> i32 {
-    a + ((a >> 31) & Q)
+/// (q − 1)/2, the largest value of a representative mod± q.
+const HALF_Q: i32 = (Q - 1) / 2;
+
+/// The largest value [`rem_q`] is given: 2q − 1 offset by 2q + (q − 1)/2 in
+/// [`mod_pm_q`].
+const REM_MAX: u32 = (4 * Q - 1 + HALF_Q) as u32;
+
+/// ⌈2^49 / q⌉.
+const REM_MUL: u64 = (1u64 << 49).div_ceil(Q as u64);
+
+const _: () = assert!(REM_MAX as u64 * (Q as u64 * REM_MUL - (1 << 49)) < 1 << 49);
+
+/// x mod q for x ≤ [`REM_MAX`], exactly, with no correction step.
+///
+/// (x · REM_MUL) >> 49 is ⌊x / q⌋: x · REM_MUL / 2^49 exceeds x / q by
+/// x·e / (q·2^49), where e = q · REM_MUL − 2^49, and the constant assertion
+/// above keeps x·e below 2^49, so the excess stays under 1/q, the least
+/// distance from x / q up to the next integer. The product stays below 2^53.
+fn rem_q(x: u32) -> i32 {
+    let quotient = ((u64::from(x) * REM_MUL) >> 49) as u32;
+    (x - quotient * Q as u32) as i32
 }
 
-/// a mod q in [0, q), for |a| ≤ 2^31 − 2^22 − 1.
-pub(super) fn freeze(a: i32) -> i32 {
-    add_q_if_negative(reduce(a))
+/// a mod q, in [0, q), for |a| < 2q.
+pub(super) fn mod_q(a: i32) -> i32 {
+    rem_q((a + 2 * Q) as u32)
 }
 
-/// a mod± q, the representative in (−(q − 1)/2, (q − 1)/2], for a in
-/// [0, q).
-pub(super) fn center(a: i32) -> i32 {
-    a - (Q & (((Q - 1) / 2 - a) >> 31))
-}
-
-/// |a|, without a branch.
-pub(super) fn abs(a: i32) -> i32 {
-    let sign = a >> 31;
-    (a ^ sign) - sign
+/// a mod± q (FIPS 204 section 2.3), in [−(q − 1)/2, (q − 1)/2], for
+/// |a| < 2q.
+pub(super) fn mod_pm_q(a: i32) -> i32 {
+    rem_q((a + 2 * Q + HALF_Q) as u32) - HALF_Q
 }
 
 /// The NTT of `w` in place (Algorithm 41), with Montgomery reduction.
@@ -181,7 +195,7 @@ pub(super) fn matrix_vector<const K: usize, const L: usize>(
 #[cfg(test)]
 mod tests {
     use super::{
-        N, Poly, Q, Q64, ZETA, ZETAS, abs, center, freeze, inverse_ntt, montgomery_reduce,
+        HALF_Q, N, Poly, Q, Q64, ZETA, ZETAS, inverse_ntt, mod_pm_q, mod_q, montgomery_reduce,
         multiply_accumulate, ntt, pow_mod, reduce,
     };
 
@@ -230,7 +244,7 @@ mod tests {
     fn zetas_are_in_montgomery_form() {
         // montgomery_reduce(x · ζ·2^32) = x·ζ.
         let reduced = montgomery_reduce(i64::from(ZETAS[128]));
-        assert_eq!(freeze(reduced), ZETA as i32);
+        assert_eq!(mod_q(reduced), ZETA as i32);
     }
 
     #[test]
@@ -245,7 +259,7 @@ mod tests {
             let mut product = Poly::ZERO;
             multiply_accumulate(&mut product, &a_hat, &b_hat);
             inverse_ntt(&mut product);
-            let actual = product.0.map(|c| i64::from(freeze(c)));
+            let actual = product.0.map(|c| i64::from(mod_q(c)));
             assert_eq!(actual, expected, "seed {seed}");
         }
     }
@@ -280,15 +294,16 @@ mod tests {
     }
 
     #[test]
-    fn center_and_abs_give_the_symmetric_representative() {
-        let half = (Q - 1) / 2;
-        let pairs: alloc::vec::Vec<_> = [0, 1, half, half + 1, Q - 1]
-            .iter()
-            .map(|&a| (center(a), abs(center(a))))
-            .collect();
-        assert_eq!(
-            pairs,
-            [(0, 0), (1, 1), (half, half), (-half, half), (-1, 1)]
-        );
+    fn mod_q_and_mod_pm_q_match_their_definitions_on_their_whole_domain() {
+        let first_mismatch = (-2 * Q + 1..2 * Q).find(|&a| {
+            let reduced = a.rem_euclid(Q);
+            let centered = if reduced > HALF_Q {
+                reduced - Q
+            } else {
+                reduced
+            };
+            (mod_q(a), mod_pm_q(a)) != (reduced, centered)
+        });
+        assert_eq!(first_mismatch, None);
     }
 }

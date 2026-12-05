@@ -378,7 +378,7 @@ Could not find or decode private key of key from keys/ML-DSA-44/priv-priv-only.p
 
 `ml-kem.import_pct_type` (`random`, `fixed`, anything else skips the test) controls the pairwise test on loading an ML-KEM expanded key, per EVP_PKEY-ML-KEM(7). Not exercised here.
 
-Inconsistent private keys `[both]`, probed live by `ml_dsa_oracle.rs` and `slh_dsa_oracle.rs`. An expanded ML-DSA key fails to load when its tr or t0 does not match its ρ, s1 and s2, or when its s1 is corrupted; it loads when only K changed. An SLH-DSA private key whose PK.root does not match its seeds loads and signs, and its signatures fail under the true public key; only `pkey -check` reports it (`Key is invalid`, exit 1). oxi-ssl refuses that SLH-DSA key when it loads (`Error::RootMismatch`).
+Inconsistent private keys `[both]`, probed live by `ml_dsa_oracle.rs` and `slh_dsa_oracle.rs`. An expanded ML-DSA key fails to load when its tr or t0 does not match its ρ, s1 and s2, or when its s1 is corrupted; it loads when only K changed. It also fails when one coefficient of s2 lies outside [−η, η] (−5 for ML-DSA-44 and -87, −11 for ML-DSA-65) even with t0 recomputed from that s2, so tr and t0 match (`ml_dsa_load:invalid key` ... `error parsing ML-DSA-65 private key`); the same change kept within [−η, η] loads. oxi-ssl refuses and loads the same two keys. An SLH-DSA private key whose PK.root does not match its seeds loads and signs, and its signatures fail under the true public key; only `pkey -check` reports it (`Key is invalid`, exit 1). oxi-ssl refuses that SLH-DSA key when it loads (`Error::RootMismatch`).
 
 ### Encrypted PKCS#8
 

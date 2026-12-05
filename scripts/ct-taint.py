@@ -10,7 +10,8 @@ follows every call to a function the module defines. It reports each
 instruction whose code is written in a file whose path contains SCOPE, or in
 the standard library called from such a file, and exits 1 if there is any.
 Code of a function named by --public reads only public data that this scan
-cannot tell from a secret, and is not reported.
+cannot tell from a secret, and is not reported; a name without generic
+arguments covers every instantiation of a generic function.
 
 What counts as secret:
 - the memory behind a root's named parameters;
@@ -401,7 +402,7 @@ class Analysis:
 
     def flag(self, fn, inst, what):
         frame = self.attribution(fn, inst)
-        if frame and frame[3] not in self.public:
+        if frame and not {frame[3], frame[3].split('<', 1)[0]} & self.public:
             file, _, line, function = frame
             self.findings.append('%s:%s in %s: %s' % (file, line, function, what))
 
