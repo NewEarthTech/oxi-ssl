@@ -198,6 +198,11 @@ fn cbc_timing_does_not_depend_on_the_padding_or_the_mac() {
                 })
         };
         let right = pool(&|c| matches!(c, Class::Right(_)));
+        // Lucky Thirteen's signal grows with the padding length: the
+        // records with short padding against those with long, right MAC
+        // or wrong.
+        let short = pool(&|c| matches!(c, Class::Right(p) | Class::WrongMac(p) if p < 128));
+        let long = pool(&|c| matches!(c, Class::Right(p) | Class::WrongMac(p) if p >= 128));
         let wrong = pool(&|c| matches!(c, Class::WrongMac(_) | Class::WrongPadding(_)));
         let same_length = pool(&|c| !matches!(c, Class::Longer(_)));
         let longer = pool(&|c| matches!(c, Class::Longer(_)));
@@ -217,12 +222,14 @@ fn cbc_timing_does_not_depend_on_the_padding_or_the_mac() {
         };
         let (pads, pads_error) = difference(&of(Class::Right(0)), &of(Class::Right(255)));
         let (macs, macs_error) = difference(&right, &wrong);
+        let (halves, halves_error) = difference(&short, &long);
         let (control, control_error) = difference(&longer, &same_length);
         std::eprintln!(
-            "{}: {rounds} rounds, mean {:.0} ns; t(pad 0, pad 255) = {:.2} ({pads:+.0} +- {pads_error:.0} ns); t(right MAC, wrong MAC or padding) = {:.2} ({macs:+.0} +- {macs_error:.0} ns); max |t| of a class against all = {:.2} ({:?}); control, one block longer: t = {:.1} ({control:+.0} +- {control_error:.0} ns)",
+            "{}: {rounds} rounds, mean {:.0} ns; t(pad 0, pad 255) = {:.2} ({pads:+.0} +- {pads_error:.0} ns); t(pad 0-127, pad 128-255) = {:.2} ({halves:+.0} +- {halves_error:.0} ns); t(right MAC, wrong MAC or padding) = {:.2} ({macs:+.0} +- {macs_error:.0} ns); max |t| of a class against all = {:.2} ({:?}); control, one block longer: t = {:.1} ({control:+.0} +- {control_error:.0} ns)",
             suite.openssl_name(),
             same_length.mean,
             of(Class::Right(0)).t(&of(Class::Right(255))),
+            short.t(&long),
             right.t(&wrong),
             worst.0,
             worst.1,

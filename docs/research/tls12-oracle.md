@@ -119,3 +119,27 @@ From `crates/oxi-ssl-tls/src/tests/tls12_refusals.rs` and `tls12.rs`; each was s
 | Record of 2^14 + 1 bytes of plaintext | server | `RecordOverflow` | record_overflow |
 
 Every padding length from 0 to 255 opens (`every_cbc_padding_length_opens`).
+
+## Robustness, timing, and secrets
+
+- Cost of a hostile ClientHello (`tests/cost.rs`, fastest of 15 interleaved runs): a TLS 1.2 ClientHello with 30,000 unknown suites, 30,000 copies of a suite the server has no certificate for, 30,000 signature schemes, or 30,000 groups, each list ahead of the client's own, costs 1.8 to 4.7 times a normal one (60 us), within the bound of ten. The server reads each list once in the client's order: suites against a 65,536-bit set and its own short list, schemes against the few its key signs with.
+- Fuzzing (the resealing fuzzer extended to TLS 1.2, outside the repository): the ClientHello, the server's first flight, the client's flight with its Finished, the server's Finished, post-handshake messages to either side, and protected application records with their bytes changed, over AES-128-GCM with client authentication, ChaCha20-Poly1305, AES-256-CBC-SHA384 MAC then encrypt with client authentication, and AES-128-CBC-SHA encrypt then MAC: 300,000 inputs, no panic, no changed flight or record accepted. A HelloRequest added during the handshake, or a renegotiating ClientHello after the Finished, is passed over or answered with a warning, as RFC 5246 says, and changes no transcript. The slowest input took 37.2 ms at a load of 30; replayed alone it takes 0.20 to 0.23 ms.
+- Lucky Thirteen (`tests/cbc_timing.rs`, ignored by default, one core): opening 320-byte MAC-then-encrypt records of every padding length from 0 to 255, with a right and a wrong MAC, and with a wrong padding byte, 516 classes interleaved in a shuffled order for 400 rounds: for each MAC hash, Welch's t between padding 0 and 255, between short and long padding, and between right and wrong MACs stays under 2, and no class differs from the rest by more than |t| = 3.5, the spread 516 classes of one distribution give. Records one block longer, the control, show (t = 4.9 to 6.7 for SHA-1 and SHA-384). The numbers are in the run log the TLS 1.2 report cites.
+- Constant time: `scripts/ct-scans/tls-cbc.scan` roots the MAC-then-encrypt check: 0 findings on riscv64 and x86_64; a version that returns early on a padding length too long gets three, one per hash.
+- Residue (outside the repository, it needs `unsafe`): after a TLS 1.2 handshake, 3,000 bytes and a reply, an export, and dropping both connections and configurations, no copy of the X25519 scalars, the pre-master secret, the master secret, the key block, either side's MAC key, encryption key, or ChaCha20-Poly1305 IV, the HMAC midstates of the pre-master secret, the master secret, and both MAC keys, or any secret draw of either side's generator, is left on the dead stack or in freed heap, under AES-256-GCM, ChaCha20-Poly1305, AES-256-CBC-SHA384 and AES-128-CBC-SHA256 MAC then encrypt, and AES-128-CBC-SHA encrypt then MAC; a copy the control makes of the master secret is found (stack 2, heap 4). Before the CBC MAC ran under a stack wipe, the SHA-384 suite left three copies of a MAC key's outer midstate on the stack: SHA-512's compression in `oxi-ssl-hash` does not wipe its frame, and `Hmac` wraps it, where the CBC check calls the hash directly.
+
+## Throughput
+
+Single core, 16 KiB records, best of five (`tests/cbc_timing.rs`, `tls12_record_throughput`), at a load of about 30 on 16 threads, beside `openssl speed -elapsed -seconds 1 -bytes 16384` on the same core:
+
+| Suite | Seal | Open | OpenSSL 4.1.1 |
+|---|---|---|---|
+| ECDHE-RSA-AES128-GCM-SHA256 | 83 MB/s | 82 MB/s | AES-128-GCM 2,741 MB/s |
+| ECDHE-RSA-AES256-GCM-SHA384 | 49 MB/s | 67 MB/s | AES-256-GCM 2,046 MB/s |
+| ECDHE-RSA-CHACHA20-POLY1305 | 273 MB/s | 282 MB/s | ChaCha20-Poly1305 2,048 MB/s |
+| ECDHE-RSA-AES128-SHA | 23 MB/s | 55 MB/s | AES-128-CBC 958 MB/s, HMAC-SHA1 1,194 MB/s |
+| ECDHE-RSA-AES128-SHA, encrypt then MAC | 24 MB/s | 65 MB/s | |
+| ECDHE-RSA-AES128-SHA256 | 22 MB/s | 55 MB/s | HMAC-SHA256 692 MB/s |
+| ECDHE-RSA-AES256-SHA384 | 19 MB/s | 39 MB/s | AES-256-CBC 793 MB/s, HMAC-SHA384 369 MB/s |
+
+The gaps to OpenSSL are in the primitives: AES runs bitsliced in constant time without AES-NI, which needs `unsafe` and so is never used here. CBC encryption is serial, one block per pass of the bitsliced cipher instead of four, so sealing a CBC record is slower than opening one. Opening a MAC-then-encrypt record pays the constant-time check, 256 hash finalizations whatever the record's length (94 to 140 us at 320 bytes, a third of a 16 KiB record's open).

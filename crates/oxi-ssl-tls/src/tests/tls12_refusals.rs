@@ -879,38 +879,138 @@ fn encrypt_then_mac_refuses_a_bad_mac_before_decrypting() {
     let _ = carry;
 }
 
-#[test]
-fn a_record_over_2_14_bytes_of_plaintext_is_record_overflow() {
-    let pair = pair_of(GCM);
-    let (mut client, mut server, pair) = connect(pair, 122);
-    let flights = run(&mut client, &mut server);
-    let keys = Keys::of(&pair, &flights.server_first, GCM, false);
-    // A sealer refuses such a record, so the AEAD seals it directly.
+/// An AES-128-GCM record of `content_type` written by the client at
+/// `sequence`, sealed directly by the AEAD, so it may hold what a sealer
+/// refuses.
+fn raw_gcm_record(keys: &Keys, sequence: u64, content_type: u8, content: &[u8]) -> Vec<u8> {
+    use oxi_ssl_symm::Aead;
     let block = keys
         .master
         .key_block(GCM, &keys.client_random, &keys.server_random);
     let direction = block.direction(true);
     let aead = oxi_ssl_symm::Aes128Gcm::new(direction.key.try_into().expect("16 bytes"));
-    let mut content = alloc::vec![0x61u8; (1 << 14) + 1];
-    let sequence = 1u64;
+    let mut content = content.to_vec();
     let mut nonce = [0u8; 12];
     nonce[..4].copy_from_slice(direction.iv);
     nonce[4..].copy_from_slice(&sequence.to_be_bytes());
     let mut aad = sequence.to_be_bytes().to_vec();
-    aad.extend([23, 3, 3]);
+    aad.extend([content_type, 3, 3]);
     aad.extend((content.len() as u16).to_be_bytes());
-    use oxi_ssl_symm::Aead;
     let tag = aead
         .seal_in_place_detached(&nonce, &aad, &mut content)
         .expect("seals");
     let mut fragment = sequence.to_be_bytes().to_vec();
     fragment.extend(content);
     fragment.extend_from_slice(tag.as_bytes());
+    record(content_type, &fragment)
+}
+
+/// A finished TLS 1.2 session under AES-128-GCM: the server and the keys.
+fn gcm_session(seed: u64) -> (Connection, Keys) {
+    let (mut client, mut server, pair) = connect(pair_of(GCM), seed);
+    let flights = run(&mut client, &mut server);
+    let keys = Keys::of(&pair, &flights.server_first, GCM, false);
+    (server, keys)
+}
+
+#[test]
+fn a_record_over_2_14_bytes_of_plaintext_is_record_overflow() {
+    let (mut server, keys) = gcm_session(122);
+    let record = raw_gcm_record(&keys, 1, 23, &[0x61; (1 << 14) + 1]);
+    assert_eq!(
+        server.receive(&record, NOW).expect_err("refused"),
+        Error::RecordOverflow
+    );
+}
+
+#[test]
+fn an_empty_protected_handshake_or_alert_record_is_refused() {
+    for content_type in [22u8, 21] {
+        let (mut server, keys) = gcm_session(141);
+        let record = raw_gcm_record(&keys, 1, content_type, &[]);
+        assert_eq!(
+            server.receive(&record, NOW).expect_err("refused"),
+            Error::EmptyRecord,
+            "{content_type}"
+        );
+    }
+    // Empty application data is a record like any other.
+    let (mut server, keys) = gcm_session(142);
+    server
+        .receive(&raw_gcm_record(&keys, 1, 23, &[]), NOW)
+        .expect("taken");
+}
+
+#[test]
+fn a_cbc_record_that_is_not_whole_blocks_is_refused_whatever_it_holds() {
+    // A plaintext of content and its MAC alone, in whole blocks, with one
+    // more byte after the ciphertext: read as padding of length 0, it would
+    // make the record's MAC check out.
+    let (mut server, keys) = cbc_session(143);
+    let RecordCipher::AesCbc { mac, .. } = CBC.record_cipher() else {
+        panic!("CBC");
+    };
+    let block = keys
+        .master
+        .key_block(CBC, &keys.client_random, &keys.server_random);
+    let direction = block.direction(true);
+    let content = [0x42u8; 32];
+    let mut header = [0u8; 13];
+    header[..8].copy_from_slice(&1u64.to_be_bytes());
+    header[8..11].copy_from_slice(&[23, 3, 3]);
+    header[11..].copy_from_slice(&(content.len() as u16).to_be_bytes());
+    let mut mac_key = MacKey::new(mac, direction.mac_key);
+    let mut tag = alloc::vec![0u8; mac_key.len()];
+    mac_key.mac(&[&header, &content], &mut tag);
+    let mut plain = content.to_vec();
+    plain.extend_from_slice(&tag);
+    let iv = [0x11u8; 16];
+    cbc::encrypt(&Aes::new(direction.key).expect("key"), &iv, &mut plain);
+    let mut fragment = iv.to_vec();
+    fragment.extend(plain);
+    fragment.push(0);
     assert_eq!(
         server
             .receive(&record(23, &fragment), NOW)
             .expect_err("refused"),
-        Error::RecordOverflow
+        Error::BadRecordMac
+    );
+}
+
+#[test]
+fn an_encrypt_then_mac_record_with_bad_padding_under_a_good_mac_is_refused() {
+    let pair = pair_of(CBC);
+    let (mut client, mut server, pair) = connect(pair, 144);
+    let flights = run(&mut client, &mut server);
+    assert!(server.encrypt_then_mac());
+    let keys = Keys::of(&pair, &flights.server_first, CBC, true);
+    let RecordCipher::AesCbc { mac, .. } = CBC.record_cipher() else {
+        panic!("CBC");
+    };
+    let block = keys
+        .master
+        .key_block(CBC, &keys.client_random, &keys.server_random);
+    let direction = block.direction(true);
+    // Content and padding of three bytes, one of them wrong.
+    let mut plain = alloc::vec![0x42u8; 29];
+    plain.extend([2, 7, 2]);
+    let iv = [0x22u8; 16];
+    cbc::encrypt(&Aes::new(direction.key).expect("key"), &iv, &mut plain);
+    let mut fragment = iv.to_vec();
+    fragment.extend(plain);
+    let mut header = [0u8; 13];
+    header[..8].copy_from_slice(&1u64.to_be_bytes());
+    header[8..11].copy_from_slice(&[23, 3, 3]);
+    header[11..].copy_from_slice(&(fragment.len() as u16).to_be_bytes());
+    let mut mac_key = MacKey::new(mac, direction.mac_key);
+    let mut tag = alloc::vec![0u8; mac_key.len()];
+    mac_key.mac(&[&header, &fragment], &mut tag);
+    fragment.extend(tag);
+    assert_eq!(
+        server
+            .receive(&record(23, &fragment), NOW)
+            .expect_err("refused"),
+        Error::BadRecordMac
     );
 }
 
@@ -1302,4 +1402,66 @@ fn a_client_certificate_verify_in_a_scheme_not_requested_or_broken_is_refused() 
         })
     });
     assert_eq!(error, Error::BadSignature);
+}
+
+#[test]
+fn a_client_hello_below_tls_1_2_is_protocol_version() {
+    let (mut client, mut server, _) = connect(pair_of(GCM), 139);
+    let hello = super::refusals::rewrite_client_hello_parts(&client.take_output(), |parts| {
+        parts.legacy_version = 0x0302;
+    });
+    assert_eq!(
+        server.receive(&hello, NOW).expect_err("refused"),
+        Error::NoCommonVersion
+    );
+    assert_eq!(
+        alert(&server.take_output(), None).1,
+        AlertDescription::ProtocolVersion
+    );
+}
+
+#[test]
+fn a_second_client_hello_of_tls_1_2_after_a_hello_retry_request_is_refused() {
+    let pair = pair_with(
+        key_for(GCM),
+        |c| c.protocol_versions(BOTH),
+        |s| s.hello_retry_cookie(true),
+    );
+    let (mut client, mut server, _) = connect(pair, 140);
+    server.receive(&client.take_output(), NOW).expect("retry");
+    client
+        .receive(&server.take_output(), NOW)
+        .expect("second ClientHello");
+    let output = client.take_output();
+    let second = records(&output)
+        .into_iter()
+        .rfind(|(content_type, _)| *content_type == 22)
+        .expect("a second ClientHello");
+    let hello = rewrite_client_hello(&record(22, &second.1), |extensions| {
+        extensions.retain(|(code, _)| *code != crate::extension::SUPPORTED_VERSIONS);
+    });
+    assert_eq!(
+        server.receive(&hello, NOW).expect_err("refused"),
+        Error::IllegalParameter
+    );
+}
+
+#[test]
+fn a_second_change_cipher_spec_in_the_clear_is_refused() {
+    // Once the server's change_cipher_spec switched the client's keys,
+    // every record is protected: another one in the clear is not a
+    // handshake event.
+    let (mut client, mut server, _) = connect(pair_of(GCM), 145);
+    server.receive(&client.take_output(), NOW).expect("hello");
+    client
+        .receive(&server.take_output(), NOW)
+        .expect("server flight");
+    server
+        .receive(&client.take_output(), NOW)
+        .expect("client flight");
+    let flight = insert_record(&server.take_output(), 1, &record(20, &[1]));
+    assert_eq!(
+        client.receive(&flight, NOW).expect_err("refused"),
+        Error::InvalidChangeCipherSpec
+    );
 }
