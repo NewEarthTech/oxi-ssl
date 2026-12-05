@@ -95,34 +95,38 @@ impl Fe {
         Self::ZERO.sub(self)
     }
 
+    /// The product, schoolbook on the limbs (Bernstein, Duif, Lange,
+    /// Schwabe, and Yang 2012, section 3). Every limb product is one 64 by
+    /// 64-bit multiplication: the factor 19 is applied to a limb below 2^52
+    /// in 64 bits, where 19 times it stays below 2^57.
     pub(crate) fn mul(&self, rhs: &Self) -> Self {
-        let a = self.0.map(u128::from);
-        let b = rhs.0.map(u128::from);
+        let [a0, a1, a2, a3, a4] = self.0;
+        let [b0, b1, b2, b3, b4] = rhs.0;
         // 2^255 = 19 mod p, so a limb product that lands at 2^(51k) for k >= 5
         // folds back to 2^(51(k-5)) times 19.
-        let b19 = b.map(|limb| limb * 19);
-        let c = [
-            a[0] * b[0] + a[1] * b19[4] + a[2] * b19[3] + a[3] * b19[2] + a[4] * b19[1],
-            a[0] * b[1] + a[1] * b[0] + a[2] * b19[4] + a[3] * b19[3] + a[4] * b19[2],
-            a[0] * b[2] + a[1] * b[1] + a[2] * b[0] + a[3] * b19[4] + a[4] * b19[3],
-            a[0] * b[3] + a[1] * b[2] + a[2] * b[1] + a[3] * b[0] + a[4] * b19[4],
-            a[0] * b[4] + a[1] * b[3] + a[2] * b[2] + a[3] * b[1] + a[4] * b[0],
-        ];
-        Self(carry_wide(c))
+        let [b1_19, b2_19, b3_19, b4_19] = [b1 * 19, b2 * 19, b3 * 19, b4 * 19];
+        Self(carry_wide([
+            m(a0, b0) + m(a1, b4_19) + m(a2, b3_19) + m(a3, b2_19) + m(a4, b1_19),
+            m(a0, b1) + m(a1, b0) + m(a2, b4_19) + m(a3, b3_19) + m(a4, b2_19),
+            m(a0, b2) + m(a1, b1) + m(a2, b0) + m(a3, b4_19) + m(a4, b3_19),
+            m(a0, b3) + m(a1, b2) + m(a2, b1) + m(a3, b0) + m(a4, b4_19),
+            m(a0, b4) + m(a1, b3) + m(a2, b2) + m(a3, b1) + m(a4, b0),
+        ]))
     }
 
+    /// The square: 15 limb products instead of 25, each cross term once
+    /// with a doubled factor.
     pub(crate) fn square(&self) -> Self {
-        let a = self.0.map(u128::from);
-        let a2 = a.map(|limb| limb * 2);
-        let a19 = a.map(|limb| limb * 19);
-        let c = [
-            a[0] * a[0] + a2[1] * a19[4] + a2[2] * a19[3],
-            a2[0] * a[1] + a2[2] * a19[4] + a[3] * a19[3],
-            a2[0] * a[2] + a[1] * a[1] + a2[3] * a19[4],
-            a2[0] * a[3] + a2[1] * a[2] + a[4] * a19[4],
-            a2[0] * a[4] + a2[1] * a[3] + a[2] * a[2],
-        ];
-        Self(carry_wide(c))
+        let [a0, a1, a2, a3, a4] = self.0;
+        let [a0_2, a1_2, a2_2, a3_2] = [a0 * 2, a1 * 2, a2 * 2, a3 * 2];
+        let [a3_19, a4_19] = [a3 * 19, a4 * 19];
+        Self(carry_wide([
+            m(a0, a0) + m(a1_2, a4_19) + m(a2_2, a3_19),
+            m(a0_2, a1) + m(a2_2, a4_19) + m(a3, a3_19),
+            m(a0_2, a2) + m(a1, a1) + m(a3_2, a4_19),
+            m(a0_2, a3) + m(a1_2, a2) + m(a4, a4_19),
+            m(a0_2, a4) + m(a1_2, a3) + m(a2, a2),
+        ]))
     }
 
     /// Squares `k` times.
@@ -135,8 +139,7 @@ impl Fe {
     }
 
     pub(crate) fn mul_small(&self, k: u32) -> Self {
-        let k = u128::from(k);
-        Self(carry_wide(self.0.map(|limb| u128::from(limb) * k)))
+        Self(carry_wide(self.0.map(|limb| m(limb, u64::from(k)))))
     }
 
     /// self^(2^250 - 1). xn is self^(2^n - 1); each is zeroized on drop,
@@ -224,7 +227,14 @@ fn carry(l: &mut [u64; 5]) {
     l[0] += top * 19;
 }
 
+/// The 128-bit product of two limbs.
+#[inline(always)]
+fn m(a: u64, b: u64) -> u128 {
+    u128::from(a) * u128::from(b)
+}
+
 /// Carries 128-bit limb sums below 2^116 into limbs below 2^52.
+#[inline(always)]
 fn carry_wide(mut c: [u128; 5]) -> [u64; 5] {
     for i in 0..4 {
         c[i + 1] += c[i] >> 51;
