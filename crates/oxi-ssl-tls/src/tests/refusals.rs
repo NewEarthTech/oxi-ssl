@@ -855,9 +855,6 @@ fn a_client_takes_the_version_from_supported_versions_alone() {
     }
 }
 
-/// `psk_key_exchange_modes` (§4.3.9), which the crate does not send.
-const PSK_KEY_EXCHANGE_MODES: u16 = 45;
-
 /// A well-formed `pre_shared_key` offer: one identity, one binder.
 fn psk_offer() -> (u16, Vec<u8>) {
     let mut offer = alloc::vec![0, 7, 0, 1, b'a', 0, 0, 0, 0, 0, 33, 32];
@@ -877,7 +874,7 @@ fn a_pre_shared_key_without_psk_key_exchange_modes_is_missing_extension() {
     // With the modes, the server passes over the offer.
     let (mut client, mut server, _) = connect(single_group(NamedGroup::X25519), 132);
     let hello = rewrite_client_hello(&client.take_output(), |extensions| {
-        extensions.push((PSK_KEY_EXCHANGE_MODES, alloc::vec![1, 1]));
+        extensions.push((extension::PSK_KEY_EXCHANGE_MODES, alloc::vec![1, 1]));
         extensions.push(psk_offer());
     });
     server.receive(&hello, NOW).expect("answered");

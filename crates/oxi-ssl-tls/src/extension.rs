@@ -59,6 +59,7 @@ pub(crate) const PRE_SHARED_KEY: u16 = 41;
 pub(crate) const EARLY_DATA: u16 = 42;
 pub(crate) const SUPPORTED_VERSIONS: u16 = 43;
 pub(crate) const COOKIE: u16 = 44;
+pub(crate) const PSK_KEY_EXCHANGE_MODES: u16 = 45;
 pub(crate) const KEY_SHARE: u16 = 51;
 
 /// The IANA registry from code 0 to 63 (updated 2026-11-30): each code and

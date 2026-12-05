@@ -30,9 +30,9 @@ use crate::config::{CertifiedKey, ClientAuth};
 use crate::connection::{Context, Phase, Traffic};
 use crate::extension::{
     self, ALPN, COOKIE, EARLY_DATA, Extensions, KEY_SHARE, KeyShareEntry, PRE_SHARED_KEY,
-    SERVER_NAME, SIGNATURE_ALGORITHMS, SUPPORTED_GROUPS, SUPPORTED_VERSIONS, TLS13, offers_tls13,
-    read_client_shares, read_cookie, read_group_list, read_protocols, read_scheme_list,
-    read_server_name, write_protocols, write_u16_list,
+    PSK_KEY_EXCHANGE_MODES, SERVER_NAME, SIGNATURE_ALGORITHMS, SUPPORTED_GROUPS,
+    SUPPORTED_VERSIONS, TLS13, offers_tls13, read_client_shares, read_cookie, read_group_list,
+    read_protocols, read_scheme_list, read_server_name, write_protocols, write_u16_list,
 };
 use crate::group;
 use crate::message::{
@@ -134,8 +134,15 @@ impl WaitClientHello {
         if hello.compression_methods != [0] {
             return Err(Error::InvalidLegacyField);
         }
-        if extensions.contains(PRE_SHARED_KEY) && extensions.last() != Some(PRE_SHARED_KEY) {
-            return Err(Error::IllegalParameter);
+        if extensions.contains(PRE_SHARED_KEY) {
+            // The offer comes last (§4.3.11) and names its modes (§4.3.9),
+            // though this server then passes over it.
+            if extensions.last() != Some(PRE_SHARED_KEY) {
+                return Err(Error::IllegalParameter);
+            }
+            if !extensions.contains(PSK_KEY_EXCHANGE_MODES) {
+                return Err(Error::MissingExtension);
+            }
         }
         let choice = choose(&self.config, &hello, extensions, self.retry.as_ref())?;
         match &self.retry {
