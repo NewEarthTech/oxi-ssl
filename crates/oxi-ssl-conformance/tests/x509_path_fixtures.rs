@@ -349,6 +349,18 @@ const DIFFERENCES: &[(&str, &str, &str, &str)] = &[
         "",
         "RFC 4158 and RFC 5280 6.1: when the path through one issuer fails, path building tries the others, and a path never repeats a subject and key; OpenSSL keeps the first issuer it finds",
     ),
+    (
+        "*",
+        "review/email-trailing-dot",
+        "",
+        "RFC 5280 4.2.1.10: an email constraint compares the domain as a host name, and a final dot names the same host (RFC 1034 3.1), so x@evil.example.com. is inside an excluded evil.example.com; both oracles compare the text",
+    ),
+    (
+        "*",
+        "hostile/loop-ab",
+        "",
+        "RFC 4158 loop detection: a path never repeats a subject and key, so the A and B loop ends at the first certificate that would repeat the leaf's; OpenSSL follows distinct certificates of the loop until they or the depth run out",
+    ),
 ];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -623,7 +635,7 @@ fn fixtures_against_both_oracles() {
         stale.is_empty(),
         "differences that no longer occur: {stale:?}"
     );
-    assert_eq!(reference.len(), 1102);
+    assert_eq!(reference.len(), 1106);
 }
 
 /// The RSA chains verify: PKCS#1 v1.5, RSASSA-PSS signed by rsaEncryption

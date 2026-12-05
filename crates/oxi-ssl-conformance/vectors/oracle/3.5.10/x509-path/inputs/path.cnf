@@ -3528,3 +3528,17 @@ basicConstraints=CA:FALSE
 subjectKeyIdentifier=none
 authorityKeyIdentifier=none
 subjectAltName=DNS:n1.example.com,DNS:n2.example.com,DNS:n3.example.com,DNS:n4.example.com,DNS:n5.example.com,DNS:n6.example.com,DNS:n7.example.com,DNS:n8.example.com,DNS:n9.example.com,DNS:n10.example.com,DNS:n11.example.com,DNS:n12.example.com,DNS:n13.example.com,DNS:n14.example.com,DNS:n15.example.com,DNS:n16.example.com,DNS:n17.example.com,DNS:n18.example.com,DNS:n19.example.com,DNS:n20.example.com,DNS:n21.example.com,DNS:n22.example.com,DNS:n23.example.com,DNS:n24.example.com,DNS:n25.example.com,DNS:n26.example.com,DNS:n27.example.com,DNS:n28.example.com,DNS:n29.example.com,DNS:n30.example.com,DNS:n31.example.com,DNS:n32.example.com,DNS:n33.example.com,DNS:n34.example.com,DNS:n35.example.com,DNS:n36.example.com,DNS:n37.example.com,DNS:n38.example.com,DNS:n39.example.com,DNS:n40.example.com,DNS:n41.example.com,DNS:n42.example.com,DNS:n43.example.com,DNS:n44.example.com,DNS:n45.example.com,DNS:n46.example.com,DNS:n47.example.com,DNS:n48.example.com,DNS:n49.example.com,DNS:n50.example.com,DNS:n51.example.com,DNS:n52.example.com,DNS:n53.example.com,DNS:n54.example.com,DNS:n55.example.com,DNS:n56.example.com,DNS:n57.example.com,DNS:n58.example.com,DNS:n59.example.com,DNS:n60.example.com,DNS:n61.example.com,DNS:n62.example.com,DNS:n63.example.com,DNS:n64.example.com,DNS:n65.example.com,DNS:n66.example.com,DNS:n67.example.com,DNS:n68.example.com,DNS:n69.example.com,DNS:n70.example.com,DNS:n71.example.com,DNS:n72.example.com,DNS:n73.example.com,DNS:n74.example.com,DNS:n75.example.com,DNS:n76.example.com,DNS:n77.example.com,DNS:n78.example.com,DNS:n79.example.com,DNS:n80.example.com,DNS:n81.example.com,DNS:n82.example.com,DNS:n83.example.com,DNS:n84.example.com,DNS:n85.example.com,DNS:n86.example.com,DNS:n87.example.com,DNS:n88.example.com,DNS:n89.example.com,DNS:n90.example.com,DNS:n91.example.com,DNS:n92.example.com,DNS:n93.example.com,DNS:n94.example.com,DNS:n95.example.com,DNS:n96.example.com,DNS:n97.example.com,DNS:n98.example.com,DNS:n99.example.com
+
+[rv-email-trailing-dot]
+basicConstraints=CA:FALSE
+keyUsage=critical,digitalSignature
+extendedKeyUsage=serverAuth
+subjectAltName=DNS:a.example.com,email:x@evil.example.com.
+subjectKeyIdentifier=none
+authorityKeyIdentifier=none
+
+[rv-rollover-root]
+basicConstraints=critical,CA:TRUE,pathlen:1
+keyUsage=critical,keyCertSign,cRLSign
+subjectKeyIdentifier=hash
+authorityKeyIdentifier=none

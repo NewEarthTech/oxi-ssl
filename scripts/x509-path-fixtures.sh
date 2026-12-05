@@ -1519,6 +1519,43 @@ cert hos-tangle-leaf "$E:129" hos-tangle-t5-seed leaf
 mkcase hostile/tangle-6 hos-tangle-root "${pool[*]}" hos-tangle-leaf
 v hostile/tangle-6
 
+# loop-ab: a leaf named A issued under B, and five certificates of each name
+# issued under the other, every one with the same key: the A and B loop of the
+# first review in ten certificates.
+cert hos-loop-a-seed "$E:130" - ca "subj=$(dn hos-loop-a)"
+cert hos-loop-b-seed "$E:130" - ca "subj=$(dn hos-loop-b)"
+pool=()
+for ((i = 1; i <= 5; i++)); do
+  cert "hos-loop-b$i" "$E:130" hos-loop-a-seed ca "subj=$(dn hos-loop-b)"
+  cert "hos-loop-a$i" "$E:130" hos-loop-b-seed ca "subj=$(dn hos-loop-a)"
+  pool+=("hos-loop-b$i" "hos-loop-a$i")
+done
+cert hos-loop-leaf "$E:130" hos-loop-b-seed leaf "subj=$(dn hos-loop-a)"
+cert hos-loop-root "$E:131" - root
+mkcase hostile/loop-ab hos-loop-root "${pool[*]}" hos-loop-leaf
+v hostile/loop-ab
+v hostile/loop-ab -verify_depth 4
+
+# --- review/, continued ---------------------------------------------------------
+# A mailbox with a final dot in its domain under the excluded email
+# evil.example.com.
+sect rv-email-trailing-dot "basicConstraints=CA:FALSE" "keyUsage=critical,digitalSignature" "extendedKeyUsage=serverAuth" \
+  "subjectAltName=DNS:a.example.com,email:x@evil.example.com." "$noskid" "$noakid"
+cert rv-email-trailing-dot-leaf "$E:112" rv-nc1-int rv-email-trailing-dot
+mkcase review/email-trailing-dot rv-nc1-root rv-nc1-int rv-email-trailing-dot-leaf
+v review/email-trailing-dot
+# Key rollover under a pathlen:1 root: A1 under the root, A1 again (self-issued,
+# a new key) under the old A1, then A2, A3 and a leaf.
+sect rv-rollover-root "basicConstraints=critical,CA:TRUE,pathlen:1" "keyUsage=critical,keyCertSign,cRLSign" "$skid" "$noakid"
+cert rv-rollover-root "$E:132" - rv-rollover-root
+cert rv-rollover-a1 "$E:133" rv-rollover-root ca
+cert rv-rollover-a1si "$E:134" rv-rollover-a1 ca "subj=$(dn rv-rollover-a1)"
+cert rv-rollover-a2 "$E:135" rv-rollover-a1si ca
+cert rv-rollover-a3 "$E:136" rv-rollover-a2 ca
+cert rv-rollover-leaf "$E:137" rv-rollover-a3 leaf
+mkcase review/self-issued-rollover rv-rollover-root "rv-rollover-a1 rv-rollover-a1si rv-rollover-a2 rv-rollover-a3" rv-rollover-leaf
+v review/self-issued-rollover
+
 if [ "$failed" -ne 0 ]; then exit 1; fi
 
 log "$top/verdicts.tsv" "openssl verify ARGS in each case folder, one line per run: the case folder, ARGS (the target last), the verdict (OK, the first 'error N at D depth lookup: TEXT' line, or FAIL and the first stderr line with OpenSSL's thread id replaced by <tid>), and every such error line joined by ' | '"
