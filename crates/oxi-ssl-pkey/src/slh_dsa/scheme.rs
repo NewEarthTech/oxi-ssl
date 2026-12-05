@@ -91,6 +91,25 @@ impl<'p, S: Suite<N>, const N: usize> Public<'p, S, N> {
         self.suite.t(pk_adrs, &ends[..len])
     }
 
+    /// The root of a subtree of height `height` whose leaves, at indices
+    /// `first` on, are the first 2^height of `nodes`: H on each level in
+    /// turn (lines 6 to 9 of Algorithm 9 and 9 to 12 of Algorithm 15), at
+    /// `adrs` (a TREE or FORS_TREE address) with each parent's height and
+    /// index, overwriting `nodes` from the front.
+    fn reduce(&self, nodes: &mut [Node<N>], height: u32, first: u32, mut adrs: Address) -> Node<N> {
+        for level in 1..=height {
+            adrs.set_tree_height(level);
+            for parent in 0..(1usize << (height - level)) {
+                adrs.set_tree_index((first >> level) + parent as u32);
+                let node = self
+                    .suite
+                    .h(adrs, &nodes[2 * parent], &nodes[2 * parent + 1]);
+                nodes[parent] = node;
+            }
+        }
+        nodes[0]
+    }
+
     /// Lines 6 to 18 of Algorithm 11 and lines 4 to 18 of Algorithm 17: the
     /// root above `leaf`, the node at `index` on height 0, given its
     /// authentication path. `adrs` has the TREE or FORS_TREE type and key
@@ -231,50 +250,31 @@ impl<'p, S: Suite<N>, const N: usize> Secret<'p, S, N> {
         self.public.suite.prf(adrs, self.sk_seed, out);
     }
 
-    /// Algorithm 6, wots_pkGen. `adrs` is the WOTS_HASH address of the key
-    /// pair.
-    fn wots_pk_gen(&self, adrs: Address) -> Node<N> {
-        let p = self.public.params;
-        let len = p.len();
-        let last = (1u32 << p.lg_w) - 1;
-        let mut ends = [[0u8; N]; MAX_LEN];
-        self.wots_chains(adrs, &mut ends[..len], |_| last);
-        self.public
-            .suite
-            .t(adrs.with_kind_and_key_pair(Kind::WotsPk), &ends[..len])
-    }
-
-    /// Algorithm 7, wots_sign, appending len nodes to `sig`.
+    /// Algorithm 7, wots_sign, appending len nodes to `sig`: chain i of
+    /// the key pair at `adrs` (a WOTS_HASH address) from its secret, PRF of
+    /// its WOTS_PRF address, to the position of digit i.
     fn wots_sign(&self, message: &Node<N>, adrs: Address, sig: &mut Vec<Node<N>>) {
         let len = self.public.params.len();
         let digits = self.public.wots_digits(message);
         let start = sig.len();
         sig.resize(start + len, [0; N]);
-        self.wots_chains(adrs, &mut sig[start..], |chain| digits[chain]);
-    }
-
-    /// Lines 1 to 5 of Algorithm 6 and 8 to 12 of Algorithm 7: chain `i`
-    /// of the key pair at `adrs` (a WOTS_HASH address) from its secret,
-    /// PRF of its WOTS_PRF address, to position `end(i)`, into `out[i]`.
-    fn wots_chains(&self, adrs: Address, out: &mut [Node<N>], end: impl Fn(usize) -> u32) {
         let sk_adrs = adrs.with_kind_and_key_pair(Kind::WotsPrf);
         self.public
             .suite
-            .runs(Some(self.sk_seed), out, |chain| Run {
+            .runs(Some(self.sk_seed), &mut sig[start..], |chain| Run {
                 prf: Some(chain_address(sk_adrs, chain)),
                 adrs: chain_address(adrs, chain),
                 first: 0,
-                steps: end(chain),
+                steps: digits[chain],
             });
     }
 
     /// Algorithm 9, xmss_node: the node at `index` on height `height` of the
-    /// XMSS tree `adrs` names.
+    /// XMSS tree `adrs` names. A subtree of height at most
+    /// [`LEAF_GROUP_HEIGHT`] computes its leaves together.
     fn xmss_node(&self, index: u32, height: u32, adrs: Address) -> Node<N> {
-        if height == 0 {
-            let mut leaf_adrs = adrs.with_kind(Kind::WotsHash);
-            leaf_adrs.set_key_pair(index);
-            return self.wots_pk_gen(leaf_adrs);
+        if height <= LEAF_GROUP_HEIGHT {
+            return self.xmss_subtree(index, height, adrs);
         }
         let left = self.xmss_node(2 * index, height - 1, adrs);
         let right = self.xmss_node(2 * index + 1, height - 1, adrs);
@@ -282,6 +282,47 @@ impl<'p, S: Suite<N>, const N: usize> Secret<'p, S, N> {
         node_adrs.set_tree_height(height);
         node_adrs.set_tree_index(index);
         self.public.suite.h(node_adrs, &left, &right)
+    }
+
+    /// Algorithm 9 for a subtree of height at most [`LEAF_GROUP_HEIGHT`]:
+    /// its leaves, the WOTS+ public keys of Algorithm 6, together (every
+    /// chain of every leaf in one call to [`Suite::runs`], then their T_len
+    /// in one call to [`Suite::ts`]), then its inner nodes level by level.
+    fn xmss_subtree(&self, index: u32, height: u32, adrs: Address) -> Node<N> {
+        let p = self.public.params;
+        let len = p.len();
+        let last = (1u32 << p.lg_w) - 1;
+        let width = 1usize << height;
+        let first = index << height;
+        let key_pair = |chains: usize| first + (chains / len) as u32;
+        let mut ends = [[0u8; N]; LEAF_GROUP * MAX_LEN];
+        let ends = &mut ends[..width * len];
+        let wots_adrs = adrs.with_kind(Kind::WotsHash);
+        let sk_adrs = adrs.with_kind(Kind::WotsPrf);
+        self.public.suite.runs(Some(self.sk_seed), ends, |at| {
+            let (mut prf, mut chain) = (sk_adrs, wots_adrs);
+            prf.set_key_pair(key_pair(at));
+            chain.set_key_pair(key_pair(at));
+            Run {
+                prf: Some(chain_address(prf, at % len)),
+                adrs: chain_address(chain, at % len),
+                first: 0,
+                steps: last,
+            }
+        });
+        let mut nodes = [[0u8; N]; LEAF_GROUP];
+        let pk_adrs = adrs.with_kind(Kind::WotsPk);
+        self.public.suite.ts(
+            |leaf| {
+                let mut leaf_adrs = pk_adrs;
+                leaf_adrs.set_key_pair(first + leaf as u32);
+                leaf_adrs
+            },
+            ends,
+            &mut nodes[..width],
+        );
+        self.public
+            .reduce(&mut nodes, height, first, adrs.with_kind(Kind::Tree))
     }
 
     /// Algorithm 10, xmss_sign, appending the WOTS+ signature and the
@@ -344,7 +385,7 @@ impl<'p, S: Suite<N>, const N: usize> Secret<'p, S, N> {
     /// its leaves, F of their secrets (Algorithm 14), in one call to
     /// [`Suite::runs`], then its inner nodes level by level.
     fn fors_subtree(&self, index: u32, height: u32, adrs: Address) -> Node<N> {
-        let mut nodes = [[0u8; N]; 1 << LEAF_GROUP_HEIGHT];
+        let mut nodes = [[0u8; N]; LEAF_GROUP];
         let width = 1usize << height;
         let first = index << height;
         let sk_adrs = adrs.with_kind_and_key_pair(Kind::ForsPrf);
@@ -363,18 +404,7 @@ impl<'p, S: Suite<N>, const N: usize> Secret<'p, S, N> {
                     steps: 1,
                 }
             });
-        for level in 1..=height {
-            let mut node_adrs = adrs;
-            node_adrs.set_tree_height(level);
-            for parent in 0..width >> level {
-                node_adrs.set_tree_index((first >> level) + parent as u32);
-                nodes[parent] =
-                    self.public
-                        .suite
-                        .h(node_adrs, &nodes[2 * parent], &nodes[2 * parent + 1]);
-            }
-        }
-        nodes[0]
+        self.public.reduce(&mut nodes, height, first, adrs)
     }
 
     /// Algorithm 16, fors_sign, appending k groups of a secret value and an
@@ -427,10 +457,14 @@ impl<'p, S: Suite<N>, const N: usize> Secret<'p, S, N> {
     }
 }
 
-/// The height of the FORS subtrees whose leaves [`Secret::fors_subtree`]
-/// computes in one call to [`Suite::runs`]: four leaves, one per SHA-256
-/// lane.
+/// The height of the XMSS and FORS subtrees whose leaves
+/// [`Secret::xmss_subtree`] and [`Secret::fors_subtree`] compute together:
+/// four leaves, which fill the four SHA-256 lanes of [`Suite::runs`] and
+/// [`Suite::ts`] evenly.
 const LEAF_GROUP_HEIGHT: u32 = 2;
+
+/// The leaves of such a subtree.
+const LEAF_GROUP: usize = 1 << LEAF_GROUP_HEIGHT;
 
 /// `adrs` with chain address `chain`, a WOTS+ chain index below len.
 fn chain_address(mut adrs: Address, chain: usize) -> Address {

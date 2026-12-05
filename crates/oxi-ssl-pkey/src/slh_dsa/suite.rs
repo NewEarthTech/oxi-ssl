@@ -64,6 +64,28 @@ pub(super) trait Suite<const N: usize>: Sized {
     fn runs(&self, sk_seed: Option<&[u8; N]>, values: &mut [[u8; N]], run: impl Fn(usize) -> Run) {
         one_by_one(self, sk_seed, values, run);
     }
+
+    /// T_l of several node lists: `out[i]` = T(PK.seed, `adrs(i)`, list
+    /// `i`), where `nodes` holds the `out.len()` lists back to back, all of
+    /// one length l.
+    fn ts(&self, adrs: impl Fn(usize) -> Address, nodes: &[[u8; N]], out: &mut [[u8; N]]) {
+        each_t(self, adrs, nodes, out);
+    }
+}
+
+/// [`Suite::ts`] one list at a time.
+fn each_t<S: Suite<N>, const N: usize>(
+    suite: &S,
+    adrs: impl Fn(usize) -> Address,
+    nodes: &[[u8; N]],
+    out: &mut [[u8; N]],
+) {
+    let Some(len) = nodes.len().checked_div(out.len()).filter(|&len| len > 0) else {
+        return;
+    };
+    for (index, (node, list)) in out.iter_mut().zip(nodes.chunks_exact(len)).enumerate() {
+        *node = suite.t(adrs(index), list);
+    }
 }
 
 /// [`Suite::runs`] one value at a time, with PRF and F.
@@ -118,39 +140,42 @@ fn words<const N: usize>(node: &[u8; N]) -> impl Iterator<Item = u32> + '_ {
         .map(|bytes| u32::from_be_bytes(*bytes))
 }
 
-/// Writes into lane `lane` of `block` the block that follows `PK.seed ‖
-/// toByte(0, 64 − n)` in SHA-256(PK.seed ‖ toByte(0, 64 − n) ‖ ADRS_c ‖ M),
-/// with M given as big-endian words: ADRS_c's 22 bytes, then M, which
-/// starts two bytes into a word, then the padding of FIPS 180-4 section
-/// 5.1.1. M is n bytes for F and PRF and 2n = 32 for H in category 1, at
-/// most eight words, so the message ends in this block.
+/// Lays out the words SHA-256 reads, after the block `PK.seed ‖ toByte(0,
+/// 64 − n)`, of `ADRS_c ‖ M` with M given as big-endian words, calling
+/// `put(i, word)` for word i: ADRS_c's 22 bytes, then M, which starts two
+/// bytes into a word, then the padding of FIPS 180-4 section 5.1.1, to the
+/// end of the last block. F and PRF hash n bytes and H in category 1 hashes
+/// 2n = 32, which end in the first block (words 0 to 15); T_l takes more.
+fn lay_out(adrs: Address, message: impl Iterator<Item = u32>, mut put: impl FnMut(usize, u32)) {
+    let [w0, w1, w2, w3, w4, mut carry] = adrs.compressed_words();
+    for (at, word) in [w0, w1, w2, w3, w4].into_iter().enumerate() {
+        put(at, word);
+    }
+    let mut at = 5;
+    for word in message {
+        put(at, carry | (word >> 16));
+        carry = word << 16;
+        at += 1;
+    }
+    put(at, carry | 0x8000);
+    let bits = (64 + 22 + 4 * (at - 5) as u32) * 8;
+    // Zeros up to the 64-bit length, whose high word is zero as well.
+    let end = (at + 3).next_multiple_of(16);
+    for zero in at + 1..end - 1 {
+        put(zero, 0);
+    }
+    put(end - 1, bits);
+}
+
+/// [`lay_out`] into lane `lane` of `block`, for a message that ends in one
+/// block.
 fn fill<const LANES_: usize>(
     block: &mut [[u32; LANES_]; 16],
     lane: usize,
     adrs: Address,
     message: impl Iterator<Item = u32>,
 ) {
-    let [w0, w1, w2, w3, w4, mut carry] = adrs.compressed_words();
-    let (head, tail) = block.split_at_mut(5);
-    for (row, word) in head.iter_mut().zip([w0, w1, w2, w3, w4]) {
-        row[lane] = word;
-    }
-    let mut rows = tail.iter_mut();
-    let mut bytes = 64 + 22;
-    for word in message {
-        if let Some(row) = rows.next() {
-            row[lane] = carry | (word >> 16);
-        }
-        carry = word << 16;
-        bytes += 4;
-    }
-    if let Some(row) = rows.next() {
-        row[lane] = carry | 0x8000;
-    }
-    for row in rows {
-        row[lane] = 0;
-    }
-    block[15][lane] = bytes * 8;
+    lay_out(adrs, message, |at, word| block[at][lane] = word);
 }
 
 /// Trunc_n of the digest in lane `lane` of `state`, into `out`.
@@ -165,9 +190,9 @@ fn output<const LANES_: usize, const N: usize>(
 }
 
 impl<L> Sha2<L> {
-    /// SHA-256(PK.seed ‖ toByte(0, 64 − n) ‖ ADRS_c ‖ M) for M one block's
-    /// worth of `message` words, into `state`, which the caller owns and
-    /// wipes. The block is wiped here.
+    /// SHA-256(PK.seed ‖ toByte(0, 64 − n) ‖ ADRS_c ‖ M) for M the words of
+    /// `message`, which end in one block, into `state`, which the caller
+    /// owns and wipes. The block is wiped here.
     fn one_block(
         &self,
         adrs: Address,
@@ -349,6 +374,44 @@ impl<L: Digest, const N: usize> Suite<N> for Sha2<L> {
             state.finalize_into(&mut block);
             for (byte, value) in chunk.iter_mut().zip(block.as_ref()) {
                 *byte = *value;
+            }
+        }
+    }
+
+    /// In category 1, where T_l is SHA-256 (64-byte blocks), four lists at
+    /// a time, one per lane, each laid out whole and then compressed block
+    /// by block; a group of fewer than four fills its spare lanes with its
+    /// last list. The lists are public, the chain ends of WOTS+ public keys.
+    fn ts(&self, adrs: impl Fn(usize) -> Address, nodes: &[[u8; N]], out: &mut [[u8; N]]) {
+        /// The words of the longest input laid out here: T_len of the
+        /// 35 nodes of a category 1 WOTS+ public key takes 10 blocks.
+        const CAPACITY: usize = 12 * 16;
+        let len = nodes.len().checked_div(out.len()).unwrap_or(0);
+        let words_needed = (5 + len * N / 4 + 3).next_multiple_of(16);
+        if L::BLOCK_LEN != 64 || out.len() < 2 || len == 0 || words_needed > CAPACITY {
+            return each_t(self, adrs, nodes, out);
+        }
+        let mut laid_out = [[0u32; CAPACITY]; LANES];
+        for (group, outs) in out.chunks_mut(LANES).enumerate() {
+            for (lane, stream) in laid_out.iter_mut().enumerate() {
+                let list = group * LANES + lane.min(outs.len() - 1);
+                let nodes = nodes.iter().skip(list * len).take(len);
+                lay_out(adrs(list), nodes.flat_map(words), |at, word| {
+                    stream[at] = word
+                });
+            }
+            let mut state = self.midstate.map(|word| [word; LANES]);
+            let mut block = [[0u32; LANES]; 16];
+            for start in (0..words_needed).step_by(16) {
+                for (lane, stream) in laid_out.iter().enumerate() {
+                    for (row, &word) in block.iter_mut().zip(&stream[start..start + 16]) {
+                        row[lane] = word;
+                    }
+                }
+                sha256::compress(&mut state, &mut block);
+            }
+            for (lane, node) in outs.iter_mut().enumerate() {
+                output(&state, lane, node);
             }
         }
     }
@@ -672,6 +735,39 @@ mod tests {
                 assert_eq!(lanes, alone, "n = {N}, {count} runs, secret {with_secret}");
             }
         }
+    }
+
+    /// T_l of groups of lists of WOTS+ lengths (35, 51, 67) and of other
+    /// lengths, one to nine lists, in lanes and one list at a time.
+    fn ts_match_each_t<L: Digest, const N: usize>() {
+        let mut bytes = Bytes(0x7a11_0000 + N as u32);
+        for len in [1, 2, 3, 2 * N + 3, 35] {
+            for count in 0..=9 {
+                let pk_seed = bytes.node::<N>();
+                let suite = <Sha2<L> as Suite<N>>::new(&pk_seed);
+                let base = sample_address(&mut bytes).with_kind(Kind::WotsPk);
+                let adrs = |list: usize| {
+                    let mut adrs = base;
+                    adrs.set_key_pair(list as u32 * 7);
+                    adrs
+                };
+                let nodes: Vec<[u8; N]> = (0..len * count).map(|_| bytes.node::<N>()).collect();
+                let mut lanes = alloc::vec![[0u8; N]; count];
+                suite.ts(adrs, &nodes, &mut lanes);
+                let alone: Vec<[u8; N]> = nodes
+                    .chunks_exact(len)
+                    .enumerate()
+                    .map(|(list, nodes)| suite.t(adrs(list), nodes))
+                    .collect();
+                assert_eq!(lanes, alone, "n = {N}, {count} lists of {len}");
+            }
+        }
+    }
+
+    #[test]
+    fn ts_in_lanes_match_t_one_list_at_a_time() {
+        ts_match_each_t::<Sha256, 16>();
+        ts_match_each_t::<Sha512, 24>();
     }
 
     #[test]
