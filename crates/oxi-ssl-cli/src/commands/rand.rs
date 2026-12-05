@@ -12,7 +12,7 @@ use super::random::{self, RandomState};
 use super::{hex_pair, usage_error};
 use crate::Io;
 use crate::keys::file::{Access, Output, create_output};
-use crate::opts::{Entry, ParseError, Radix, Spec, Token, Value};
+use crate::opts::{self, Entry, ParseError, Spec, Token, Value};
 
 const SPEC: Spec = Spec {
     command: "rand",
@@ -55,8 +55,8 @@ enum Encoding {
 enum CountError {
     /// Text after the digits other than K, M, G or T.
     Suffix(Vec<u8>),
-    /// Digits that are not a 64-bit integer.
-    Number(Vec<u8>),
+    /// Digits that are not a 64-bit integer in the base they name.
+    Number(ParseError),
     /// The count times its suffix does not fit in 64 bits.
     Overflow(i64),
     /// The count times its suffix is 2^61 or more.
@@ -103,7 +103,7 @@ fn generate(args: &[Vec<u8>], random: &mut RandomState, io: &mut Io<'_>) -> Resu
     let count = match parser.params().as_slice() {
         [] => None,
         [count] => Some(parse_count(count).map_err(|count_error| match count_error {
-            CountError::Number(digits) => error(&ParseError::BadNumber(digits, Radix::Decimal), io),
+            CountError::Number(parse_error) => error(&parse_error, io),
             CountError::Zero => error(&ParseError::Incomplete, io),
             CountError::Suffix(suffix) => {
                 hint(io, [&b"Invalid size suffix "[..], &suffix].concat())
@@ -141,8 +141,9 @@ fn hint(io: &mut Io<'_>, line: impl AsRef<[u8]>) -> u8 {
     error(&ParseError::Incomplete, io)
 }
 
-/// The byte count: `max`, or decimal digits and an optional K, M, G or T
-/// for 2^10, 2^20, 2^30 or 2^40.
+/// The byte count: `max`, or digits and an optional K, M, G or T for 2^10,
+/// 2^20, 2^30 or 2^40. The digits are read as C's `strtol` reads them in
+/// base 0, as the oracle reads them: `010` is 8, and `08` does not parse.
 fn parse_count(text: &[u8]) -> Result<u64, CountError> {
     if text == b"max" {
         return Ok(MAX);
@@ -160,10 +161,7 @@ fn parse_count(text: &[u8]) -> Result<u64, CountError> {
         b"T" => 40,
         _ => return Err(CountError::Suffix(suffix.to_vec())),
     };
-    let signed: i64 = std::str::from_utf8(digits)
-        .ok()
-        .and_then(|digits| digits.parse().ok())
-        .ok_or_else(|| CountError::Number(digits.to_vec()))?;
+    let signed = opts::integer(digits).map_err(CountError::Number)?;
     // Digits alone never make a negative number.
     let n = signed.unsigned_abs();
     let count = if shift == 0 {
@@ -227,10 +225,11 @@ fn write(
 mod tests {
     use super::{CountError, MAX, parse_count};
     use crate::commands::testing::{run, run_bytes};
+    use crate::opts::{ParseError, Radix};
 
     #[test]
     fn counts_take_a_binary_suffix() {
-        let counts: Vec<_> = ["1", "01", "1K", "3M", "2G", "1T", "max"]
+        let counts: Vec<_> = ["1", "01", "010", "1K", "010K", "3M", "2G", "1T", "max"]
             .iter()
             .map(|text| parse_count(text.as_bytes()))
             .collect();
@@ -239,7 +238,9 @@ mod tests {
             [
                 Ok(1),
                 Ok(1),
+                Ok(8),
                 Ok(1024),
+                Ok(8 << 10),
                 Ok(3 << 20),
                 Ok(2 << 30),
                 Ok(1 << 40),
@@ -253,6 +254,7 @@ mod tests {
         let errors: Vec<_> = [
             "1X",
             "K",
+            "08",
             "+4",
             "0",
             "0K",
@@ -267,11 +269,21 @@ mod tests {
             errors,
             [
                 Some(CountError::Suffix(b"X".to_vec())),
-                Some(CountError::Number(Vec::new())),
+                Some(CountError::Number(ParseError::BadNumber(
+                    Vec::new(),
+                    Radix::Decimal
+                ))),
+                Some(CountError::Number(ParseError::BadNumber(
+                    b"08".to_vec(),
+                    Radix::Octal
+                ))),
                 Some(CountError::Suffix(b"+4".to_vec())),
                 Some(CountError::Zero),
                 Some(CountError::Zero),
-                Some(CountError::Number(b"9223372036854775808".to_vec())),
+                Some(CountError::Number(ParseError::BadNumber(
+                    b"9223372036854775808".to_vec(),
+                    Radix::Decimal
+                ))),
                 Some(CountError::Overflow(16_777_216)),
                 Some(CountError::TooLarge),
             ]
