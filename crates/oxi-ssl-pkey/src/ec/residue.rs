@@ -101,7 +101,7 @@ impl<M: Modulus<N>, const N: usize> Residue<M, N> {
     pub(crate) fn from_be_bytes_reduced(bytes: &[u8]) -> Self {
         let mut x = [0; N];
         read_be_bytes(bytes, &mut x);
-        Self::from_canonical(&sub_if_at_least::<M, N>(&x, 0))
+        Self::from_canonical(&sub_if_at_least::<M, N>(&x, false))
     }
 
     /// Writes the canonical value big-endian into `out`, which must hold the
@@ -122,14 +122,16 @@ impl<M: Modulus<N>, const N: usize> Residue<M, N> {
         Choice::from(u8::from(low == 1))
     }
 
+    #[inline(always)]
     pub(crate) fn add(&self, rhs: &Self) -> Self {
         let (sum, carry) = add_limbs(&self.limbs, &rhs.limbs);
         Self::from_montgomery(sub_if_at_least::<M, N>(&sum, carry))
     }
 
+    #[inline(always)]
     pub(crate) fn sub(&self, rhs: &Self) -> Self {
         let (difference, borrow) = sub_limbs(&self.limbs, &rhs.limbs);
-        let wrapped = Choice::from(u8::from(borrow == 1));
+        let wrapped = Choice::from(u8::from(borrow));
         let mut correction = [0; N];
         for (c, &m) in correction.iter_mut().zip(&M::M) {
             *c = u64::conditional_select(&0, &m, wrapped);
@@ -137,6 +139,7 @@ impl<M: Modulus<N>, const N: usize> Residue<M, N> {
         Self::from_montgomery(add_limbs(&difference, &correction).0)
     }
 
+    #[inline(always)]
     pub(crate) fn double(&self) -> Self {
         self.add(self)
     }
@@ -145,10 +148,12 @@ impl<M: Modulus<N>, const N: usize> Residue<M, N> {
         Self::ZERO.sub(self)
     }
 
+    #[inline(always)]
     pub(crate) fn mul(&self, rhs: &Self) -> Self {
         Self::from_montgomery(mont_mul::<M, N>(&self.limbs, &rhs.limbs))
     }
 
+    #[inline(always)]
     pub(crate) fn square(&self) -> Self {
         Self::from_montgomery(mont_square::<M, N>(&self.limbs))
     }
@@ -230,35 +235,33 @@ impl<M, const N: usize> Zeroize for Residue<M, N> {
 }
 
 #[inline(always)]
-pub(crate) fn adc(a: u64, b: u64, carry: u64) -> (u64, u64) {
-    let wide = u128::from(a) + u128::from(b) + u128::from(carry);
-    (wide as u64, (wide >> 64) as u64)
+pub(crate) fn adc(a: u64, b: u64, carry: bool) -> (u64, bool) {
+    a.carrying_add(b, carry)
 }
 
 #[inline(always)]
-fn sbb(a: u64, b: u64, borrow: u64) -> (u64, u64) {
-    let wide = u128::from(a).wrapping_sub(u128::from(b) + u128::from(borrow));
-    (wide as u64, (wide >> 127) as u64)
+fn sbb(a: u64, b: u64, borrow: bool) -> (u64, bool) {
+    a.borrowing_sub(b, borrow)
 }
 
+/// `acc + a b + carry` as its low and high words.
 #[inline(always)]
-pub(crate) fn mac(acc: u64, a: u64, b: u64, carry: u64) -> (u64, u64) {
-    let wide = u128::from(acc) + u128::from(a) * u128::from(b) + u128::from(carry);
-    (wide as u64, (wide >> 64) as u64)
+fn mac(acc: u64, a: u64, b: u64, carry: u64) -> (u64, u64) {
+    a.carrying_mul_add(b, carry, acc)
 }
 
-fn add_limbs<const N: usize>(a: &[u64; N], b: &[u64; N]) -> ([u64; N], u64) {
+fn add_limbs<const N: usize>(a: &[u64; N], b: &[u64; N]) -> ([u64; N], bool) {
     let mut out = [0; N];
-    let mut carry = 0;
+    let mut carry = false;
     for ((out, &a), &b) in out.iter_mut().zip(a).zip(b) {
         (*out, carry) = adc(a, b, carry);
     }
     (out, carry)
 }
 
-fn sub_limbs<const N: usize>(a: &[u64; N], b: &[u64; N]) -> ([u64; N], u64) {
+fn sub_limbs<const N: usize>(a: &[u64; N], b: &[u64; N]) -> ([u64; N], bool) {
     let mut out = [0; N];
-    let mut borrow = 0;
+    let mut borrow = false;
     for ((out, &a), &b) in out.iter_mut().zip(a).zip(b) {
         (*out, borrow) = sbb(a, b, borrow);
     }
@@ -267,10 +270,9 @@ fn sub_limbs<const N: usize>(a: &[u64; N], b: &[u64; N]) -> ([u64; N], u64) {
 
 /// Reduces `high * 2^(64 N) + x`, known to be below `2 M`, into `[0, M)`.
 #[inline(always)]
-fn sub_if_at_least<M: Modulus<N>, const N: usize>(x: &[u64; N], high: u64) -> [u64; N] {
+fn sub_if_at_least<M: Modulus<N>, const N: usize>(x: &[u64; N], high: bool) -> [u64; N] {
     let (difference, borrow) = sub_limbs(x, &M::M);
-    let (_, borrow) = sbb(high, 0, borrow);
-    let keep = Choice::from(u8::from(borrow == 1));
+    let keep = Choice::from(u8::from(borrow & !high));
     let mut out = [0; N];
     for ((out, d), x) in out.iter_mut().zip(&difference).zip(x) {
         *out = u64::conditional_select(d, x, keep);
@@ -365,7 +367,7 @@ fn square_wide<const N: usize>(a: &[u64; N]) -> ([u64; N], [u64; N]) {
         *slot = (*slot << 1) | shifted_out;
         shifted_out = next;
     }
-    let mut carry = 0;
+    let mut carry = false;
     for (i, &a_i) in a.iter().enumerate() {
         let square = u128::from(a_i) * u128::from(a_i);
         let slot = limb(&mut low, &mut high, 2 * i);
@@ -388,11 +390,11 @@ fn read_be_bytes<const N: usize>(bytes: &[u8], limbs: &mut [u64; N]) {
 
 /// Whether `x < m`, from the borrow of `x - m` alone.
 fn is_below<const N: usize>(x: &[u64; N], m: &[u64; N]) -> Choice {
-    let mut borrow = 0;
+    let mut borrow = false;
     for (&x, &m) in x.iter().zip(m) {
         (_, borrow) = sbb(x, m, borrow);
     }
-    Choice::from(u8::from(borrow == 1))
+    Choice::from(u8::from(borrow))
 }
 
 /// Writes little-endian limbs as big-endian bytes, filling all of `out`.

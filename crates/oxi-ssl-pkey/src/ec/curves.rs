@@ -91,7 +91,7 @@ modulus!(
 fn reduce_low_p521(mut t: [u64; 9]) -> [u64; 9] {
     for _ in 0..9 {
         let q = t[0];
-        let (top, carry) = adc(t[8], q << 9, 0);
+        let (top, carry) = adc(t[8], q << 9, false);
         let (spill, _) = adc(q >> 55, 0, carry);
         t = [t[1], t[2], t[3], t[4], t[5], t[6], t[7], top, spill];
     }
