@@ -16,7 +16,7 @@ use oxi_ssl_conformance::{Oracle, oracles, to_hex};
 const ITERATIONS: [u32; 3] = [1, 2, 1000];
 
 /// Hashes checked: every fixed-length [`Algorithm`].
-const FIXED_LENGTH_HASHES: usize = 11;
+const FIXED_LENGTH_HASHES: usize = 21;
 
 /// splitmix64, for deterministic inputs.
 struct TestRng(u64);

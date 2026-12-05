@@ -1,19 +1,26 @@
 //! SHA-3 hash functions and SHAKE extendable-output functions (FIPS 202
-//! section 6).
+//! section 6), and the original Keccak hash functions OpenSSL names
+//! KECCAK-224 to KECCAK-512.
 //!
 //! Each is Keccak[c] with capacity `c` twice its security strength, so the
 //! rate is `200 - c / 8` bytes. SHA-3 appends the domain bits `01` before
-//! padding and SHAKE appends `1111`.
+//! padding and SHAKE appends `1111`. The Keccak functions are the SHA-3
+//! submission's (The Keccak reference, version 3.0, section 1.1): the same
+//! sponges with pad10*1 alone and no domain bits, as Ethereum uses
+//! KECCAK-256.
 
 use crate::keccak::Sponge;
 use crate::{Digest, Xof, XofReader};
 
 const SHA3_SUFFIX: u8 = 0x06;
 const SHAKE_SUFFIX: u8 = 0x1f;
+/// The first bit of pad10*1 alone: the original Keccak has no domain bits.
+const KECCAK_SUFFIX: u8 = 0x01;
 
-/// Defines a public SHA-3 hash function over a sponge of rate `$rate`.
+/// Defines a public fixed-length hash function over a sponge of rate
+/// `$rate`, padded with `$suffix`.
 macro_rules! sha3 {
-    ($(#[$doc:meta])* $name:ident, $out:literal, $rate:literal) => {
+    ($(#[$doc:meta])* $name:ident, $out:literal, $rate:literal, $suffix:expr) => {
         $(#[$doc])*
         pub struct $name(Sponge<$rate>);
 
@@ -44,7 +51,7 @@ macro_rules! sha3 {
             }
 
             fn finalize_into(&mut self, out: &mut [u8; $out]) {
-                self.0.pad(SHA3_SUFFIX);
+                self.0.pad($suffix);
                 self.0.squeeze(out);
                 self.0.reset();
             }
@@ -56,25 +63,59 @@ sha3!(
     /// SHA3-224.
     Sha3_224,
     28,
-    144
+    144,
+    SHA3_SUFFIX
 );
 sha3!(
     /// SHA3-256.
     Sha3_256,
     32,
-    136
+    136,
+    SHA3_SUFFIX
 );
 sha3!(
     /// SHA3-384.
     Sha3_384,
     48,
-    104
+    104,
+    SHA3_SUFFIX
 );
 sha3!(
     /// SHA3-512.
     Sha3_512,
     64,
-    72
+    72,
+    SHA3_SUFFIX
+);
+
+sha3!(
+    /// KECCAK-224, the original Keccak with a 448-bit capacity.
+    Keccak224,
+    28,
+    144,
+    KECCAK_SUFFIX
+);
+sha3!(
+    /// KECCAK-256, the original Keccak with a 512-bit capacity: the hash
+    /// Ethereum calls Keccak-256.
+    Keccak256,
+    32,
+    136,
+    KECCAK_SUFFIX
+);
+sha3!(
+    /// KECCAK-384, the original Keccak with a 768-bit capacity.
+    Keccak384,
+    48,
+    104,
+    KECCAK_SUFFIX
+);
+sha3!(
+    /// KECCAK-512, the original Keccak with a 1024-bit capacity.
+    Keccak512,
+    64,
+    72,
+    KECCAK_SUFFIX
 );
 
 /// Defines a public SHAKE function over a sponge of rate `$rate`.
@@ -128,7 +169,8 @@ mod tests {
     use alloc::vec::Vec;
 
     use super::{
-        SHA3_SUFFIX, SHAKE_SUFFIX, Sha3_224, Sha3_256, Sha3_384, Sha3_512, Shake128, Shake256,
+        KECCAK_SUFFIX, Keccak224, Keccak256, Keccak384, Keccak512, SHA3_SUFFIX, SHAKE_SUFFIX,
+        Sha3_224, Sha3_256, Sha3_384, Sha3_512, Shake128, Shake256,
     };
     use crate::{Digest, Xof, XofReader, keccak_f1600};
 
@@ -166,12 +208,12 @@ mod tests {
 
     /// Every message length up to two blocks and a byte, absorbed whole and
     /// in two parts split at every third byte, against the reference.
-    fn check_sha3<D: Digest>() {
+    fn check_sha3<D: Digest>(suffix: u8) {
         let message = message(2 * D::BLOCK_LEN + 1);
         let mut state = D::default();
         let mut out = D::ZEROED_OUTPUT;
         for len in 0..=message.len() {
-            let expected = reference(D::BLOCK_LEN, SHA3_SUFFIX, &message[..len], D::OUTPUT_LEN);
+            let expected = reference(D::BLOCK_LEN, suffix, &message[..len], D::OUTPUT_LEN);
             state.update(&message[..len]);
             state.finalize_into(&mut out);
             assert_eq!(out.as_ref(), expected, "{len} bytes");
@@ -186,10 +228,35 @@ mod tests {
 
     #[test]
     fn sha3_matches_the_fips_202_sponge_at_every_length() {
-        check_sha3::<Sha3_224>();
-        check_sha3::<Sha3_256>();
-        check_sha3::<Sha3_384>();
-        check_sha3::<Sha3_512>();
+        check_sha3::<Sha3_224>(SHA3_SUFFIX);
+        check_sha3::<Sha3_256>(SHA3_SUFFIX);
+        check_sha3::<Sha3_384>(SHA3_SUFFIX);
+        check_sha3::<Sha3_512>(SHA3_SUFFIX);
+    }
+
+    #[test]
+    fn keccak_matches_the_sponge_with_pad10star1_alone_at_every_length() {
+        check_sha3::<Keccak224>(KECCAK_SUFFIX);
+        check_sha3::<Keccak256>(KECCAK_SUFFIX);
+        check_sha3::<Keccak384>(KECCAK_SUFFIX);
+        check_sha3::<Keccak512>(KECCAK_SUFFIX);
+    }
+
+    /// The empty-message digests of the Keccak team's ShortMsgKAT files
+    /// (KeccakKAT-3.zip, Len = 0).
+    #[test]
+    fn keccak_of_the_empty_message() {
+        let hex = |bytes: &[u8]| -> alloc::string::String {
+            bytes.iter().map(|b| alloc::format!("{b:02X}")).collect()
+        };
+        assert_eq!(
+            hex(&Keccak224::digest(b"")),
+            "F71837502BA8E10837BDD8D365ADB85591895602FC552B48B7390ABD"
+        );
+        assert_eq!(
+            hex(&Keccak256::digest(b"")),
+            "C5D2460186F7233C927E7DB2DCC703C0E500B653CA82273B7BFAD8045D85A470"
+        );
     }
 
     /// Every message length up to two blocks and a byte, and output read in

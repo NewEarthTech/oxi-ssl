@@ -3,7 +3,7 @@
 use zeroize::Zeroizing;
 
 use crate::Digest;
-use crate::block::{BlockBuffer, write_big_endian};
+use crate::block::{BlockBuffer, write_words};
 
 const IV: [u32; 5] = [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0];
 
@@ -58,7 +58,7 @@ impl Digest for Sha1 {
         let h = &mut self.h;
         self.buffer
             .finish(&self.bits.to_be_bytes(), |block| compress(h, block));
-        write_big_endian(&self.h[..], out, u32::to_be_bytes);
+        write_words(&self.h[..], out, u32::to_be_bytes);
         *self.h = IV;
         self.bits = 0;
     }
@@ -105,7 +105,7 @@ mod tests {
 
     use super::{IV, Sha1, compress};
     use crate::Digest;
-    use crate::block::write_big_endian;
+    use crate::block::write_words;
 
     /// SHA-1 of `message` with the padding of FIPS 180-4 section 5.1.1
     /// written out whole.
@@ -122,7 +122,7 @@ mod tests {
             compress(&mut h, block);
         }
         let mut out = [0u8; 20];
-        write_big_endian(&h, &mut out, u32::to_be_bytes);
+        write_words(&h, &mut out, u32::to_be_bytes);
         out
     }
 
@@ -164,7 +164,7 @@ mod tests {
             let mut h = IV;
             compress(&mut h, &block);
             let mut expected = [0u8; 20];
-            write_big_endian(&h, &mut expected, u32::to_be_bytes);
+            write_words(&h, &mut expected, u32::to_be_bytes);
             assert_eq!(out, expected, "{bits} bits");
         }
     }

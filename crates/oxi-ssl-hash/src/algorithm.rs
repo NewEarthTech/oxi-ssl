@@ -2,8 +2,9 @@
 //! registry do.
 
 use crate::{
-    Digest, Sha1, Sha3_224, Sha3_256, Sha3_384, Sha3_512, Sha224, Sha256, Sha384, Sha512,
-    Sha512_224, Sha512_256, Shake128, Shake256, Xof, XofReader,
+    Blake2b512, Blake2s256, Digest, Keccak224, Keccak256, Keccak384, Keccak512, Md5, Md5Sha1,
+    Ripemd160, Sha1, Sha3_224, Sha3_256, Sha3_384, Sha3_512, Sha224, Sha256, Sha256_192, Sha384,
+    Sha512, Sha512_224, Sha512_256, Shake128, Shake256, Xof, XofReader,
 };
 
 /// An error from this crate.
@@ -23,6 +24,14 @@ pub enum Error {
     /// A buffer for a fixed-length digest or key is not the hash's output
     /// length.
     WrongOutputLength,
+    /// An output length was asked for that the function does not give: a
+    /// BLAKE2 digest or MAC of 0 bytes or over 64 (BLAKE2b) or 32 (BLAKE2s).
+    InvalidOutputLength,
+    /// A MAC key is shorter or longer than the MAC takes.
+    InvalidKeyLength,
+    /// A parameter is outside the range its function takes, such as a BLAKE2
+    /// salt longer than 16 bytes.
+    InvalidParameter,
 }
 
 impl core::fmt::Display for Error {
@@ -37,6 +46,11 @@ impl core::fmt::Display for Error {
             Self::WrongOutputLength => {
                 f.write_str("the output buffer is not the hash function's output length")
             }
+            Self::InvalidOutputLength => {
+                f.write_str("the function does not give an output of that length")
+            }
+            Self::InvalidKeyLength => f.write_str("the key length is outside the range allowed"),
+            Self::InvalidParameter => f.write_str("a parameter is outside the range allowed"),
         }
     }
 }
@@ -73,6 +87,26 @@ pub enum Algorithm {
     Shake128,
     /// SHAKE256.
     Shake256,
+    /// MD5.
+    Md5,
+    /// MD5-SHA1, the MD5 and SHA-1 digests side by side.
+    Md5Sha1,
+    /// RIPEMD-160.
+    Ripemd160,
+    /// SHA-256/192.
+    Sha256_192,
+    /// BLAKE2b-512.
+    Blake2b512,
+    /// BLAKE2s-256.
+    Blake2s256,
+    /// KECCAK-224.
+    Keccak224,
+    /// KECCAK-256.
+    Keccak256,
+    /// KECCAK-384.
+    Keccak384,
+    /// KECCAK-512.
+    Keccak512,
 }
 
 /// What the oracle calls an algorithm and how long its blocks and output are.
@@ -103,6 +137,16 @@ impl Algorithm {
         Self::Sha3_512,
         Self::Shake128,
         Self::Shake256,
+        Self::Md5,
+        Self::Md5Sha1,
+        Self::Ripemd160,
+        Self::Sha256_192,
+        Self::Blake2b512,
+        Self::Blake2s256,
+        Self::Keccak224,
+        Self::Keccak256,
+        Self::Keccak384,
+        Self::Keccak512,
     ];
 
     const fn spec(self) -> Spec {
@@ -158,6 +202,23 @@ impl Algorithm {
                 block_len: 136,
                 xof: true,
             },
+            Self::Md5 => fixed::<Md5>("MD5", &["SSL3-MD5", "1.2.840.113549.2.5"]),
+            Self::Md5Sha1 => fixed::<Md5Sha1>("MD5-SHA1", &[]),
+            Self::Ripemd160 => fixed::<Ripemd160>(
+                "RIPEMD-160",
+                &["RIPEMD", "RIPEMD160", "RMD160", "1.3.36.3.2.1"],
+            ),
+            Self::Sha256_192 => fixed::<Sha256_192>("SHA2-256/192", &["SHA-256/192", "SHA256-192"]),
+            Self::Blake2b512 => {
+                fixed::<Blake2b512>("BLAKE2B-512", &["BLAKE2b512", "1.3.6.1.4.1.1722.12.2.1.16"])
+            }
+            Self::Blake2s256 => {
+                fixed::<Blake2s256>("BLAKE2S-256", &["BLAKE2s256", "1.3.6.1.4.1.1722.12.2.2.8"])
+            }
+            Self::Keccak224 => fixed::<Keccak224>("KECCAK-224", &[]),
+            Self::Keccak256 => fixed::<Keccak256>("KECCAK-256", &[]),
+            Self::Keccak384 => fixed::<Keccak384>("KECCAK-384", &[]),
+            Self::Keccak512 => fixed::<Keccak512>("KECCAK-512", &[]),
         }
     }
 
@@ -248,6 +309,16 @@ enum State {
     Sha3_512(Sha3_512),
     Shake128(Shake128),
     Shake256(Shake256),
+    Md5(Md5),
+    Md5Sha1(Md5Sha1),
+    Ripemd160(Ripemd160),
+    Sha256_192(Sha256_192),
+    Blake2b512(Blake2b512),
+    Blake2s256(Blake2s256),
+    Keccak224(Keccak224),
+    Keccak256(Keccak256),
+    Keccak384(Keccak384),
+    Keccak512(Keccak512),
 }
 
 impl Hasher {
@@ -267,6 +338,16 @@ impl Hasher {
             Algorithm::Sha3_512 => State::Sha3_512(Sha3_512::default()),
             Algorithm::Shake128 => State::Shake128(Shake128::default()),
             Algorithm::Shake256 => State::Shake256(Shake256::default()),
+            Algorithm::Md5 => State::Md5(Md5::default()),
+            Algorithm::Md5Sha1 => State::Md5Sha1(Md5Sha1::default()),
+            Algorithm::Ripemd160 => State::Ripemd160(Ripemd160::default()),
+            Algorithm::Sha256_192 => State::Sha256_192(Sha256_192::default()),
+            Algorithm::Blake2b512 => State::Blake2b512(Blake2b512::default()),
+            Algorithm::Blake2s256 => State::Blake2s256(Blake2s256::default()),
+            Algorithm::Keccak224 => State::Keccak224(Keccak224::default()),
+            Algorithm::Keccak256 => State::Keccak256(Keccak256::default()),
+            Algorithm::Keccak384 => State::Keccak384(Keccak384::default()),
+            Algorithm::Keccak512 => State::Keccak512(Keccak512::default()),
         };
         Self { state }
     }
@@ -287,6 +368,16 @@ impl Hasher {
             State::Sha3_512(_) => Algorithm::Sha3_512,
             State::Shake128(_) => Algorithm::Shake128,
             State::Shake256(_) => Algorithm::Shake256,
+            State::Md5(_) => Algorithm::Md5,
+            State::Md5Sha1(_) => Algorithm::Md5Sha1,
+            State::Ripemd160(_) => Algorithm::Ripemd160,
+            State::Sha256_192(_) => Algorithm::Sha256_192,
+            State::Blake2b512(_) => Algorithm::Blake2b512,
+            State::Blake2s256(_) => Algorithm::Blake2s256,
+            State::Keccak224(_) => Algorithm::Keccak224,
+            State::Keccak256(_) => Algorithm::Keccak256,
+            State::Keccak384(_) => Algorithm::Keccak384,
+            State::Keccak512(_) => Algorithm::Keccak512,
         }
     }
 
@@ -306,6 +397,16 @@ impl Hasher {
             State::Sha3_512(state) => state.update(data),
             State::Shake128(state) => state.update(data),
             State::Shake256(state) => state.update(data),
+            State::Md5(state) => state.update(data),
+            State::Md5Sha1(state) => state.update(data),
+            State::Ripemd160(state) => state.update(data),
+            State::Sha256_192(state) => state.update(data),
+            State::Blake2b512(state) => state.update(data),
+            State::Blake2s256(state) => state.update(data),
+            State::Keccak224(state) => state.update(data),
+            State::Keccak256(state) => state.update(data),
+            State::Keccak384(state) => state.update(data),
+            State::Keccak512(state) => state.update(data),
         }
     }
 
@@ -337,6 +438,16 @@ impl Hasher {
             State::Sha3_256(state) => fixed(state, out),
             State::Sha3_384(state) => fixed(state, out),
             State::Sha3_512(state) => fixed(state, out),
+            State::Md5(state) => fixed(state, out),
+            State::Md5Sha1(state) => fixed(state, out),
+            State::Ripemd160(state) => fixed(state, out),
+            State::Sha256_192(state) => fixed(state, out),
+            State::Blake2b512(state) => fixed(state, out),
+            State::Blake2s256(state) => fixed(state, out),
+            State::Keccak224(state) => fixed(state, out),
+            State::Keccak256(state) => fixed(state, out),
+            State::Keccak384(state) => fixed(state, out),
+            State::Keccak512(state) => fixed(state, out),
             State::Shake128(_) | State::Shake256(_) => Err(Error::NotFixedLength),
         }
     }
@@ -638,7 +749,17 @@ mod tests {
                 "SHA3-384",
                 "SHA3-512",
                 "SHAKE-128",
-                "SHAKE-256"
+                "SHAKE-256",
+                "MD5",
+                "MD5-SHA1",
+                "RIPEMD-160",
+                "SHA2-256/192",
+                "BLAKE2B-512",
+                "BLAKE2S-256",
+                "KECCAK-224",
+                "KECCAK-256",
+                "KECCAK-384",
+                "KECCAK-512"
             ]
         );
     }
