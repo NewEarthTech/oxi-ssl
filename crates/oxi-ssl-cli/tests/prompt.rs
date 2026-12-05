@@ -86,6 +86,11 @@ impl Session {
     /// off from the start unless `echo`, and with `PATH` set to `path`
     /// when given.
     fn start(dir: &Path, args: &[&str], echo: bool, path: Option<&Path>) -> Self {
+        Self::spawn(dir, env!("CARGO_BIN_EXE_oxi-ssl"), args, echo, path)
+    }
+
+    /// Runs `program` as [`Session::start`] runs `oxi-ssl`.
+    fn spawn(dir: &Path, program: &str, args: &[&str], echo: bool, path: Option<&Path>) -> Self {
         // Both ends close on exec, so that a command another test starts
         // meanwhile does not hold this terminal.
         let master = openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY | OpenptFlags::CLOEXEC)
@@ -112,7 +117,7 @@ impl Session {
                     .unwrap_or_else(|err| panic!("dup: {err}")),
             )
         };
-        let mut command = Command::new(env!("CARGO_BIN_EXE_oxi-ssl"));
+        let mut command = Command::new(program);
         command
             .current_dir(dir)
             .args(args)
@@ -415,6 +420,50 @@ fn sigquit_brings_the_settings_back() {
 #[test]
 fn sigkill_brings_the_settings_back() {
     killed_at_the_prompt("kill", "KILL", false);
+}
+
+/// Under a shell with job control, which takes the terminal back the moment
+/// the command dies, the guard still puts the settings back, though its
+/// process group is no longer the terminal's foreground.
+#[test]
+fn the_settings_come_back_under_job_control() {
+    let dir = folder("job-control");
+    let program = env!("CARGO_BIN_EXE_oxi-ssl");
+    let script = r#"set -m; "$0" "$@"; read -r x"#;
+    let args = [
+        "-w",
+        "-c",
+        "sh",
+        "-c",
+        script,
+        program,
+        "pkey",
+        "-in",
+        "ED25519.enc.pem",
+    ];
+    let mut session = Session::spawn(&dir, "setsid", &args, true, None);
+    let before = Settings::of(&session.terminal);
+    session.wait_for_prompt("Enter pass phrase for ED25519.enc.pem:");
+    let holders = session.holders();
+    let started = format!("{program}\0pkey\0");
+    let command = holders
+        .iter()
+        .find_map(|holder| {
+            let (pid, command) = holder.split_once(' ')?;
+            command.starts_with(&started).then_some(pid)
+        })
+        .unwrap_or_else(|| panic!("no command among {holders:?}"));
+    let status = Command::new("kill")
+        .args(["-s", "TERM", command])
+        .status()
+        .unwrap_or_else(|err| panic!("kill: {err}"));
+    assert!(status.success(), "kill -s TERM {command}: {status}");
+    session.wait("the settings back", |session| {
+        Settings::of(&session.terminal) == before
+    });
+    session.type_keys(b"\n");
+    let (code, screen, _) = session.finish();
+    assert_eq!(code, Some(0), "{screen}");
 }
 
 /// With its guard killed, the command puts the settings back itself.
