@@ -1,5 +1,5 @@
-//! RSA key generation and signatures (RFC 8017, FIPS 186-5), with two-prime
-//! keys only.
+//! RSA key generation, signatures, encryption, and key encapsulation (RFC
+//! 8017, FIPS 186-5, NIST SP 800-56B Rev. 2), with two-prime keys only.
 //!
 //! [`RsaPrivateKey::generate`] makes primes by FIPS 186-5 Appendix A.1.3 and
 //! sizes the key and derives `d` the way OpenSSL does: when the key has at
@@ -20,9 +20,20 @@
 //! ([`RsaPrivateKey::sign_pkcs1v15`]) and PSS ([`RsaPrivateKey::sign_pss`])
 //! with MGF1 and every salt-length setting OpenSSL accepts.
 //!
+//! Encryption is RSAES-OAEP ([`RsaPublicKey::encrypt_oaep`]), with the label
+//! hash and the MGF1 hash set apart as OpenSSL allows, and RSAES-PKCS1-v1_5
+//! ([`RsaPublicKey::encrypt_pkcs1v15`]); key encapsulation is RSASVE
+//! ([`RsaPublicKey::encapsulate`]). Decryption runs the same blinded and
+//! checked private operation as signing, and decodes the padding in time
+//! that depends on the lengths only. PKCS#1 v1.5 decryption uses implicit
+//! rejection by default, as OpenSSL does since 3.2
+//! ([`RsaPrivateKey::decrypt_pkcs1v15`]): a padding that does not check
+//! decrypts to a synthetic message, byte for byte OpenSSL's, rather than to
+//! an error a padding oracle could read.
+//!
 //! ```
 //! use oxi_ssl_hash::{Algorithm, Digest, Sha256};
-//! use oxi_ssl_pkey::rsa::{F4, PssParams, RsaPrivateKey};
+//! use oxi_ssl_pkey::rsa::{F4, OaepParams, PssParams, RsaPrivateKey};
 //! # use oxi_ssl_rand::{Error, Rng};
 //! # struct TestRng(u64);
 //! # impl Rng for TestRng {
@@ -48,15 +59,29 @@
 //! let params = PssParams::new(Algorithm::Sha256);
 //! let signature = key.sign_pss(&params, &digest, &mut rng)?;
 //! key.public_key().verify_pss(&params, &digest, &signature)?;
+//!
+//! let params = OaepParams::new(Algorithm::Sha256).with_label(b"context");
+//! let ciphertext = key.public_key().encrypt_oaep(&params, b"secret", &mut rng)?;
+//! let message = key.decrypt_oaep(&params, &ciphertext, &mut rng)?;
+//! assert_eq!(message.as_slice(), b"secret");
+//!
+//! let (ciphertext, secret) = key.public_key().encapsulate(&mut rng)?;
+//! assert_eq!(key.decapsulate(&ciphertext, &mut rng)?, secret);
 //! # Ok::<(), oxi_ssl_pkey::rsa::Error>(())
 //! ```
 
+mod ct;
 mod key;
+mod mgf1;
+mod oaep;
 mod pkcs1v15;
 mod primitive;
 mod pss;
+mod rsaes_pkcs1v15;
+mod sve;
 
 pub use key::{RsaPrivateKey, RsaPublicKey};
+pub use oaep::OaepParams;
 pub use pkcs1v15::digest_info_prefix;
 pub use pss::{PssParams, SaltLength};
 
@@ -150,7 +175,8 @@ pub enum Error {
     ExponentOutOfRange,
     /// A public operation's `e` is at least `n`, or is longer than
     /// [`MAX_LARGE_KEY_EXPONENT_BITS`] with a modulus over
-    /// [`SMALL_MODULUS_BITS`]; or a key's `e` is longer than
+    /// [`SMALL_MODULUS_BITS`] (OpenSSL's "bad e value"); RSASVE's `e` is 0
+    /// or 1 (OpenSSL's "invalid key"); or a key's `e` is longer than
     /// [`MAX_MODULUS_BITS`].
     BadExponent,
     /// The parts of a private key do not fit together.
@@ -162,8 +188,9 @@ pub enum Error {
     MultiPrime(usize),
     /// `e` has no inverse modulo `lcm(p - 1, q - 1)` (or `(p - 1)(q - 1)`).
     ExponentNotInvertible,
-    /// The hash cannot be used with RSA signatures: OpenSSL allows neither
-    /// SHAKE128 nor SHAKE256, for the signature or for MGF1.
+    /// The hash cannot be used in RSA padding: OpenSSL allows neither
+    /// SHAKE128 nor SHAKE256, for a signature, for OAEP's label, or for
+    /// MGF1.
     UnsupportedDigest(Algorithm),
     /// The digest's length is not the hash's output length.
     InvalidDigestLength,
@@ -173,6 +200,38 @@ pub enum Error {
     DigestTooBigForKey,
     /// A raw private operation's input is not below the modulus.
     MessageOutOfRange,
+    /// The message is longer than the encryption padding leaves room for:
+    /// `k - 2 hLen - 2` bytes for OAEP, where `hLen` is the label hash's
+    /// length, and `k - 11` for PKCS#1 v1.5, for a `k`-byte modulus
+    /// (OpenSSL's "data too large for key size").
+    MessageTooLong,
+    /// The value given to a deterministic encryption function does not fit
+    /// it: an OAEP seed that is not the label hash's length, a PKCS#1 v1.5
+    /// padding string that is not `k - mLen - 3` nonzero bytes, or an
+    /// RSASVE secret that is not `k` bytes from 2 to `n - 2`.
+    InvalidRandomInput,
+    /// The ciphertext is empty (OpenSSL's "data too small"), or an RSASVE
+    /// ciphertext is 0 or 1.
+    CiphertextTooSmall,
+    /// The ciphertext is longer than the modulus, leading zero bytes
+    /// included (OpenSSL's "data greater than mod len").
+    CiphertextTooLong,
+    /// An RSASVE ciphertext is not exactly the modulus length (OpenSSL's
+    /// "bad length").
+    CiphertextLength,
+    /// The ciphertext, read as an integer, is not below the modulus, or an
+    /// RSASVE ciphertext is above `n - 2` (OpenSSL's "data too large for
+    /// modulus").
+    CiphertextOutOfRange,
+    /// OAEP decryption failed: one error for every way the encoded message
+    /// can be wrong, and for a key too short for the label hash (OpenSSL's
+    /// "oaep decoding error").
+    OaepDecoding,
+    /// PKCS#1 v1.5 decryption without implicit rejection failed: one error
+    /// for every way the encoded message can be wrong, and for a key shorter
+    /// than 11 bytes, with or without implicit rejection (OpenSSL's "pkcs
+    /// decoding error").
+    PkcsDecoding,
     /// A signature's length is not the modulus length.
     SignatureLength,
     /// A signature, read as an integer, is not below the modulus.
@@ -210,11 +269,21 @@ impl core::fmt::Display for Error {
                 f.write_str("RSA public exponent has no inverse modulo the key's totient")
             }
             Self::UnsupportedDigest(algorithm) => {
-                write!(f, "{} is not allowed with RSA signatures", algorithm.name())
+                write!(f, "{} is not allowed in RSA padding", algorithm.name())
             }
             Self::InvalidDigestLength => f.write_str("digest length does not match its hash"),
             Self::DigestTooBigForKey => f.write_str("digest too big for RSA key"),
             Self::MessageOutOfRange => f.write_str("RSA input is not below the modulus"),
+            Self::MessageTooLong => f.write_str("message too long for RSA key size"),
+            Self::InvalidRandomInput => {
+                f.write_str("seed, padding, or secret does not fit the RSA encryption")
+            }
+            Self::CiphertextTooSmall => f.write_str("RSA ciphertext too small"),
+            Self::CiphertextTooLong => f.write_str("RSA ciphertext longer than the modulus"),
+            Self::CiphertextLength => f.write_str("wrong RSA ciphertext length"),
+            Self::CiphertextOutOfRange => f.write_str("RSA ciphertext is out of range"),
+            Self::OaepDecoding => f.write_str("RSA OAEP decoding error"),
+            Self::PkcsDecoding => f.write_str("RSA PKCS#1 v1.5 decoding error"),
             Self::SignatureLength => f.write_str("wrong RSA signature length"),
             Self::SignatureOutOfRange => f.write_str("RSA signature is not below the modulus"),
             Self::InvalidSignature => f.write_str("invalid RSA signature"),

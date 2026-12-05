@@ -44,10 +44,28 @@ impl<R: Read> Held<R> {
     ///
     /// The first read error other than an interruption.
     pub fn read_line(&mut self, max: usize) -> std::io::Result<Option<Zeroizing<Vec<u8>>>> {
+        self.read_until(max, b"\n")
+    }
+
+    /// The next line as [`Held::read_line`] reads it, where any byte of
+    /// `ends` ends a line as a newline does.
+    ///
+    /// # Errors
+    ///
+    /// The first read error other than an interruption.
+    pub fn read_until(
+        &mut self,
+        max: usize,
+        ends: &[u8],
+    ) -> std::io::Result<Option<Zeroizing<Vec<u8>>>> {
         loop {
             let waiting = self.held.get(self.at..).unwrap_or_default();
             let rest = waiting.len();
-            let end = match waiting.iter().take(max).position(|&byte| byte == b'\n') {
+            let end = match waiting
+                .iter()
+                .take(max)
+                .position(|byte| ends.contains(byte))
+            {
                 Some(newline) => Some(newline + 1),
                 None if rest >= max => Some(max),
                 None => None,
@@ -160,6 +178,19 @@ impl<'a> Stdin<'a> {
         self.held.read_line(max)
     }
 
+    /// The next line, ended by any byte of `ends`; see [`Held::read_until`].
+    ///
+    /// # Errors
+    ///
+    /// The first read error other than an interruption.
+    pub fn read_until(
+        &mut self,
+        max: usize,
+        ends: &[u8],
+    ) -> std::io::Result<Option<Zeroizing<Vec<u8>>>> {
+        self.held.read_until(max, ends)
+    }
+
     /// Drops whatever a line read took past its line.
     pub fn discard(&mut self) {
         self.held.discard();
@@ -202,6 +233,21 @@ mod tests {
         assert_eq!(line(&mut held, 5), Some(b"abcde".to_vec()));
         assert_eq!(line(&mut held, 1023), Some(b"fgh".to_vec()));
         assert_eq!(line(&mut held, 1023), None);
+    }
+
+    #[test]
+    fn any_end_byte_ends_a_line() {
+        let mut held = Held::new(Trickle(b"sec\x03more\nrest"));
+        let mut next = || {
+            held.read_until(1023, b"\n\x03")
+                .ok()
+                .flatten()
+                .map(|line| line.to_vec())
+        };
+        assert_eq!(next(), Some(b"sec\x03".to_vec()));
+        assert_eq!(next(), Some(b"more\n".to_vec()));
+        assert_eq!(next(), Some(b"rest".to_vec()));
+        assert_eq!(next(), None);
     }
 
     #[test]
