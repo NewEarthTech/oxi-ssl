@@ -272,7 +272,8 @@ fn sub_limbs<const N: usize>(a: &[u64; N], b: &[u64; N]) -> ([u64; N], bool) {
 #[inline(always)]
 fn sub_if_at_least<M: Modulus<N>, const N: usize>(x: &[u64; N], high: bool) -> [u64; N] {
     let (difference, borrow) = sub_limbs(x, &M::M);
-    let keep = Choice::from(u8::from(borrow & !high));
+    let (_, borrow) = u64::from(high).borrowing_sub(0, borrow);
+    let keep = Choice::from(u8::from(borrow));
     let mut out = [0; N];
     for ((out, d), x) in out.iter_mut().zip(&difference).zip(x) {
         *out = u64::conditional_select(d, x, keep);
