@@ -1,0 +1,155 @@
+//! The `oxi-ssl-fuzz` command line.
+//!
+//! ```text
+//! oxi-ssl-fuzz list
+//! oxi-ssl-fuzz run <target> [--seconds N] [--seed N] [--timeout-ms N]
+//!                  [--memory-mb N] [--out DIR] [--crashes DIR]
+//!                  [--log-every N] [--batch N] [--blind]
+//! oxi-ssl-fuzz replay <target> <file>...
+//! oxi-ssl-fuzz seeds <target>
+//! oxi-ssl-fuzz child <target>
+//! ```
+
+#![forbid(unsafe_code)]
+
+use std::path::PathBuf;
+use std::process::ExitCode;
+use std::time::Duration;
+
+use oxi_ssl_fuzz::targets::{self, Invariant, Outcome, TARGETS, Target};
+use oxi_ssl_fuzz::{child, engine, seeds};
+
+const USAGE: &str = "usage: oxi-ssl-fuzz list | run <target> [options] | replay <target> <file>... | seeds <target> | child <target>";
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let result = match args.first().map(String::as_str) {
+        Some("list") => {
+            for target in TARGETS {
+                let checks = match target.invariant {
+                    Invariant::NoPanic => "no panic",
+                    Invariant::RoundTrip => "no panic, round trip",
+                };
+                println!("{:<12} {:<22} {}", target.name, checks, target.about);
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        Some("child") => target_arg(&args).and_then(|target| {
+            child::serve(target)
+                .map(|()| ExitCode::SUCCESS)
+                .map_err(|error| error.to_string())
+        }),
+        Some("replay") => target_arg(&args).map(|target| replay(target, &args[2..])),
+        Some("seeds") => target_arg(&args).map(|target| {
+            for pattern in target.seeds {
+                for path in seeds::glob(&oxi_ssl_fuzz::repository_root(), pattern) {
+                    println!("{}", path.display());
+                }
+            }
+            ExitCode::SUCCESS
+        }),
+        Some("run") => target_arg(&args).and_then(|target| run(target, &args[2..])),
+        _ => Err(USAGE.into()),
+    };
+    result.unwrap_or_else(|error| {
+        eprintln!("oxi-ssl-fuzz: {error}");
+        ExitCode::from(2)
+    })
+}
+
+fn target_arg(args: &[String]) -> Result<&'static Target, String> {
+    let name = args.get(1).ok_or(USAGE)?;
+    targets::find(name).ok_or_else(|| format!("no target {name}; `oxi-ssl-fuzz list` names them"))
+}
+
+/// Runs each file through the target in this process, with no
+/// `catch_unwind`, so a panic prints its backtrace.
+fn replay(target: &Target, files: &[String]) -> ExitCode {
+    let mut code = ExitCode::SUCCESS;
+    for file in files {
+        let Ok(input) = std::fs::read(file) else {
+            eprintln!("{file}: cannot read");
+            code = ExitCode::from(2);
+            continue;
+        };
+        match (target.run)(&input) {
+            Outcome::Mismatch(detail) => {
+                println!("{file}: mismatch: {detail}");
+                code = ExitCode::FAILURE;
+            }
+            outcome => println!("{file}: {outcome:?}"),
+        }
+    }
+    code
+}
+
+fn run(target: &'static Target, args: &[String]) -> Result<ExitCode, String> {
+    let root = oxi_ssl_fuzz::repository_root()
+        .canonicalize()
+        .map_err(|error| error.to_string())?;
+    let mut options = engine::Options {
+        target,
+        duration: Duration::from_secs(60),
+        seed: 0,
+        out: root.join("target/fuzz/out").join(target.name),
+        crashes: engine::default_crashes(&root, target.name),
+        root,
+        timeout: Duration::from_secs(2),
+        memory: 2048 << 20,
+        log_every: Duration::from_secs(10),
+        batch: None,
+        blind: false,
+    };
+    let mut rest = args.iter();
+    while let Some(flag) = rest.next() {
+        if flag == "--blind" {
+            options.blind = true;
+            continue;
+        }
+        let value = rest.next().ok_or_else(|| format!("{flag} needs a value"))?;
+        let number = || {
+            value
+                .parse::<u64>()
+                .map_err(|_| format!("{flag}: not a number: {value}"))
+        };
+        match flag.as_str() {
+            "--seconds" => options.duration = Duration::from_secs(number()?),
+            "--seed" => options.seed = number()?,
+            "--timeout-ms" => options.timeout = Duration::from_millis(number()?),
+            "--memory-mb" => options.memory = number()? << 20,
+            "--log-every" => options.log_every = Duration::from_secs(number()?.max(1)),
+            "--batch" => options.batch = Some(usize::try_from(number()?.max(1)).unwrap_or(1)),
+            "--out" => options.out = PathBuf::from(value),
+            "--crashes" => options.crashes = PathBuf::from(value),
+            _ => return Err(format!("unknown option {flag}\n{USAGE}")),
+        }
+    }
+    let summary = engine::run(&options)?;
+    println!(
+        "summary: target={} seconds={} execs={} spawns={} corpus={} counters={}/{} crashes={}",
+        target.name,
+        options.duration.as_secs(),
+        summary.execs,
+        summary.spawns,
+        summary.corpus,
+        summary.covered,
+        summary.counters,
+        summary.crashes.len()
+    );
+    for (key, crash) in &summary.crashes {
+        println!(
+            "crash: {key} ({}): {} hits, first after {:.1} s and {} executions, saved {}\n  {}",
+            crash.kind,
+            crash.hits,
+            crash.found_after.as_secs_f64(),
+            crash.found_at_exec,
+            crash.path.display(),
+            crash.detail
+        );
+    }
+    Ok(if summary.crashes.is_empty() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    })
+}

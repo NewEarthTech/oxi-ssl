@@ -1,0 +1,21 @@
+[package]
+name = "oxi-ssl-fuzz"
+description = "A coverage-guided fuzzer for oxi-ssl's parsers, in safe Rust"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+oxi-ssl-asn1 = { path = "../oxi-ssl-asn1" }
+oxi-ssl-cli = { path = "../oxi-ssl-cli" }
+oxi-ssl-hash = { path = "../oxi-ssl-hash" }
+oxi-ssl-pem = { path = "../oxi-ssl-pem" }
+oxi-ssl-pkcs = { path = "../oxi-ssl-pkcs" }
+oxi-ssl-pkey = { path = "../oxi-ssl-pkey" }
+oxi-ssl-rand = { path = "../oxi-ssl-rand" }
+
+[lints]
+workspace = true

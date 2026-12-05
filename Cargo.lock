@@ -336,6 +336,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxi-ssl-fuzz"
+version = "0.1.0"
+dependencies = [
+ "oxi-ssl-asn1",
+ "oxi-ssl-cli",
+ "oxi-ssl-hash",
+ "oxi-ssl-pem",
+ "oxi-ssl-pkcs",
+ "oxi-ssl-pkey",
+ "oxi-ssl-rand",
+]
+
+[[package]]
 name = "oxi-ssl-hash"
 version = "0.1.0"
 dependencies = [
