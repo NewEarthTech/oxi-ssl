@@ -24,6 +24,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use oxi_ssl_conformance::{Oracle, to_hex};
 
@@ -131,18 +132,31 @@ fn both_ways(oracle: &Oracle) -> [(Side<'_>, Side<'_>); 2] {
 }
 
 /// A folder of its own for one test and one oracle, holding the message
-/// files every test reads.
+/// files every test reads, and removed when the test is done with it. Its
+/// name carries the process id and a count, so runs that overlap, such as
+/// `scripts/check.sh` and a conformance run in one worktree, never share
+/// one and overwrite each other's keys.
 struct Bench {
     dir: PathBuf,
 }
 
+/// Benches made so far by this process.
+static BENCHES: AtomicUsize = AtomicUsize::new(0);
+
+/// The options after which a command names a file it writes.
+const OUTPUT_OPTIONS: [&str; 3] = ["-out", "-secret", "-outpubkey"];
+
 impl Bench {
     fn new(test: &str, oracle: &Oracle) -> Self {
         let (major, minor, patch) = oracle.release;
+        let count = BENCHES.fetch_add(1, Ordering::Relaxed);
         let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
             .join("cli_keys")
             .join(test)
-            .join(format!("{major}.{minor}.{patch}"));
+            .join(format!(
+                "{major}.{minor}.{patch}-{}-{count}",
+                std::process::id()
+            ));
         if dir.exists() {
             fs::remove_dir_all(&dir).unwrap_or_else(|err| panic!("{}: {err}", dir.display()));
         }
@@ -152,6 +166,21 @@ impl Bench {
         bench.write("other.txt", OTHER_MESSAGE);
         bench.write("digest.bin", DIGEST);
         bench
+    }
+
+    /// Removes every file `args` tells a command to write, so a command
+    /// that fails to write one cannot leave an earlier step's file to be
+    /// read as its own.
+    fn clear_outputs(&self, args: &[&str]) {
+        for pair in args.windows(2) {
+            if OUTPUT_OPTIONS.contains(&pair[0]) {
+                let path = self.dir.join(pair[1]);
+                if path.exists() {
+                    fs::remove_file(&path)
+                        .unwrap_or_else(|err| panic!("{}: {err}", path.display()));
+                }
+            }
+        }
     }
 
     fn write(&self, name: &str, bytes: &[u8]) {
@@ -166,6 +195,7 @@ impl Bench {
 
     /// Runs `side` in the folder with `args`, with no configuration file.
     fn run(&self, side: Side<'_>, args: &[&str]) -> Output {
+        self.clear_outputs(args);
         Command::new(side.path())
             .current_dir(&self.dir)
             .env("OPENSSL_CONF", "/dev/null")
@@ -183,6 +213,7 @@ impl Bench {
         stdin: &[u8],
         env: &[(&str, &str)],
     ) -> Output {
+        self.clear_outputs(args);
         let mut child = Command::new(side.path())
             .current_dir(&self.dir)
             .env("OPENSSL_CONF", "/dev/null")
@@ -238,6 +269,12 @@ impl Bench {
         }
         self.ok(side, &args);
         self.ok(side, &["pkey", "-in", &key, "-pubout", "-out", &public]);
+    }
+}
+
+impl Drop for Bench {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.dir);
     }
 }
 
@@ -997,6 +1034,7 @@ fn traditional_files_pass_both_ways() {
                 }
             }
             if algorithm == "RSA" {
+                bench.clear_outputs(&["-out", "pkcs1.pem"]);
                 let pkcs1 = oracle
                     .command()
                     .current_dir(&bench.dir)
