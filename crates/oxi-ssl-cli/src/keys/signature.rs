@@ -136,7 +136,8 @@ impl SignatureParams {
 
 /// The signature of `message`, or `None` when the key does not sign this
 /// way, the parameters do not fit the message (a μ that is not 64 bytes),
-/// or the system's generator fails.
+/// the system's generator fails, or ML-DSA signing reaches the attempt
+/// limit of FIPS 204 Appendix C.
 pub fn sign(key: &PrivateKey, params: &SignatureParams, message: &[u8]) -> Option<Vec<u8>> {
     match key {
         PrivateKey::MlDsa(key) => {
@@ -152,9 +153,9 @@ pub fn sign(key: &PrivateKey, params: &SignatureParams, message: &[u8]) -> Optio
                 }
             };
             if params.mu {
-                return Some(key.sign_mu(message.try_into().ok()?, &rnd));
+                return key.sign_mu(message.try_into().ok()?, &rnd).ok();
             }
-            Some(key.sign_internal(&params.encode(message), &rnd))
+            key.sign_internal(&params.encode(message), &rnd).ok()
         }
         PrivateKey::SlhDsa(key) => {
             let random;
