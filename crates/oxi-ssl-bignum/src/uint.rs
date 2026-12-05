@@ -209,23 +209,37 @@ impl Uint {
     }
 
     /// `self mod m` at `m`'s width, for any `m > 0`, by shift-and-subtract
-    /// over every bit of `self`. The time depends on the widths of `self` and
-    /// `m` only, so `m` may be even and secret (`p - 1`). For `m = 0` the
-    /// result is the low limbs of `self`.
+    /// over the bits of `self`. When the top limb of `m` is not zero, any
+    /// `L - 1` limbs are below `m`, so the top `L - 1` limbs of `self` start
+    /// the remainder and only the bits below them are shifted in. The time
+    /// depends on the widths of `self` and `m` and on whether the top limb of
+    /// `m` is zero only, so `m` may be even and secret (`p - 1`). For `m = 0`
+    /// the result is the low limbs of `self`.
     pub fn rem(&self, m: &Uint) -> Uint {
         // r < 2m after each shift, so it fits one word above m's width.
         let len = m.limbs.len();
         let mut r = limb::scratch(len + 1);
         let mut reduced = limb::scratch(len + 1);
-        for index in (0..64 * self.limbs.len()).rev() {
-            limb::shl1(&mut r);
-            if let Some(low) = r.first_mut() {
-                *low |= u64::from(self.bit(index).unwrap_u8());
+        let modulus = limb::widened(&m.limbs, len + 1);
+        let skip = if bool::from(m.limbs.last().copied().unwrap_or(0).ct_eq(&0)) {
+            0
+        } else {
+            (len - 1).min(self.limbs.len())
+        };
+        let rest = self.limbs.len() - skip;
+        for (dst, &src) in r.iter_mut().zip(self.limbs.get(rest..).unwrap_or_default()) {
+            *dst = src;
+        }
+        for index in (0..64 * rest).rev() {
+            // r = 2 r + bit, and its difference with m, in one pass.
+            let mut carry = u64::from(self.bit(index).unwrap_u8());
+            let mut borrow = 0;
+            for ((x, d), &y) in r.iter_mut().zip(reduced.iter_mut()).zip(modulus.iter()) {
+                let shifted = (*x << 1) | carry;
+                carry = *x >> 63;
+                *x = shifted;
+                (*d, borrow) = limb::sbb(shifted, y, borrow);
             }
-            reduced.copy_from_slice(&r);
-            let borrow = limb::sub_assign(&mut reduced[..len], &m.limbs);
-            let (top, borrow) = limb::sbb(reduced[len], 0, borrow);
-            reduced[len] = top;
             limb::cond_assign(&mut r, &reduced, !limb::choice(borrow));
         }
         Self::from_limbs(&r[..len])
@@ -442,5 +456,74 @@ mod tests {
     fn rem_by_one_limb_of_an_all_ones_value() {
         let x = Uint::from_limbs(&[u64::MAX; 3]);
         assert_eq!(x.rem(&Uint::from_u64(10, 1)).as_limbs(), &[5]);
+    }
+
+    /// The remainder by shift-and-subtract over every bit of `x`, as
+    /// 14fe3e8 computed it: the reference for [`Uint::rem`].
+    fn reference_rem(x: &Uint, m: &Uint) -> Uint {
+        let len = m.limbs.len();
+        let mut r = alloc::vec![0u64; len + 1];
+        for index in (0..64 * x.limbs.len()).rev() {
+            limb::shl1(&mut r);
+            r[0] |= u64::from(x.bit(index).unwrap_u8());
+            let mut reduced = r.clone();
+            let borrow = limb::sub_assign(&mut reduced[..len], &m.limbs);
+            let (top, borrow) = limb::sbb(reduced[len], 0, borrow);
+            reduced[len] = top;
+            if borrow == 0 {
+                r = reduced;
+            }
+        }
+        Uint::from_limbs(&r[..len])
+    }
+
+    #[test]
+    fn rem_matches_the_reference_at_every_width_to_64() {
+        let mut state = 0x7e57_0000_0000_0001u64;
+        let mut word = || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        for len in 1..=64 {
+            for kind in 0..5 {
+                let mut m: alloc::vec::Vec<u64> = (0..len).map(|_| word()).collect();
+                match kind {
+                    0 => {}
+                    1 => m.fill(u64::MAX),
+                    2 => m[len - 1] = 1,
+                    3 => m[len - 1] = 0,
+                    _ => m[0] &= !1,
+                }
+                if m.iter().all(|&w| w == 0) {
+                    m[0] = 1;
+                }
+                let m = Uint::from_limbs(&m);
+                for width in [1, len.saturating_sub(1).max(1), len, len + 1, 2 * len + 1] {
+                    let x: alloc::vec::Vec<u64> = (0..width).map(|_| word()).collect();
+                    for x in [
+                        Uint::from_limbs(&x),
+                        Uint::from_limbs(&alloc::vec![u64::MAX; width]),
+                    ] {
+                        assert_eq!(
+                            x.rem(&m),
+                            reference_rem(&x, &m),
+                            "{width} limbs mod {len}, kind {kind}"
+                        );
+                    }
+                }
+                let mut minus_one = m.clone();
+                minus_one.sub_assign(&Uint::one(1));
+                assert_eq!(minus_one.rem(&m), minus_one, "m - 1, {len} limbs");
+                assert!(bool::from(m.rem(&m).is_zero()), "m mod m, {len} limbs");
+            }
+        }
+    }
+
+    #[test]
+    fn rem_by_zero_keeps_the_low_limbs() {
+        let x = Uint::from_limbs(&[1, 2, 3]);
+        assert_eq!(x.rem(&Uint::zero(2)).as_limbs(), &[1, 2]);
     }
 }

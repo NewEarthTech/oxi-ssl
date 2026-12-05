@@ -181,6 +181,16 @@ pub(crate) fn shl1(a: &mut [u64]) -> u64 {
     carry
 }
 
+/// Shifts `a` right by one bit, dropping the bit shifted out.
+pub(crate) fn shr1(a: &mut [u64]) {
+    let mut carry = 0;
+    for x in a.iter_mut().rev() {
+        let out = *x << 63;
+        *x = (*x >> 1) | carry;
+        carry = out;
+    }
+}
+
 /// Shifts `a` right by a secret number of bits below 64 * `a.len()`, in
 /// time that depends only on `a.len()`: one public shift per bit of
 /// `shift`, each kept or not by a select.
