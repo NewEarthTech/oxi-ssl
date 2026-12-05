@@ -16,6 +16,7 @@ use oxi_ssl_hash::{Digest, Hmac, Shake256, Xof, XofReader, keccak_f1600, sha256}
 use zeroize::Zeroizing;
 
 use super::address::Address;
+use super::params::MAX_LEN;
 
 /// One run of F (Algorithm 5) on one value: `steps` calls, call `s` at
 /// `adrs` with hash address `first + s`, after PRF(PK.seed, SK.seed, `prf`)
@@ -131,6 +132,11 @@ pub(super) struct Sha2<L> {
 /// The lanes of SHA-256 that [`Sha2::runs`] hashes at once: four 32-bit
 /// words fill one SSE2 or NEON register.
 const LANES: usize = 4;
+
+/// The most runs [`Sha2::runs`] puts in longest-first order: every chain of
+/// four WOTS+ key pairs. The runs of a larger call past these start in
+/// their own order.
+const MAX_ORDERED: usize = 4 * MAX_LEN;
 
 /// The words of an n-byte node, big-endian, as SHA-256 reads them.
 fn words<const N: usize>(node: &[u8; N]) -> impl Iterator<Item = u32> + '_ {
@@ -418,16 +424,30 @@ impl<L: Digest, const N: usize> Suite<N> for Sha2<L> {
 
     /// Four runs at a time, one per lane. Each step lays out every busy
     /// lane's next PRF or F block and compresses the four together; a lane
-    /// whose run ends writes its value out and takes the next run. Secret
-    /// values stay in `state` and `block`, which are wiped on return.
+    /// whose run ends writes its value out and takes the next run, longest
+    /// first, so that the lanes run out of work together. Run lengths are
+    /// public, digits of a message the signature carries. Secret values
+    /// stay in `state` and `block`, which are wiped on return.
     fn runs(&self, sk_seed: Option<&[u8; N]>, values: &mut [[u8; N]], run: impl Fn(usize) -> Run) {
         if values.len() < 2 {
             return one_by_one(self, sk_seed, values, run);
         }
+        let mut order = [(0u32, 0u16); MAX_ORDERED];
+        let ordered = values.len().min(MAX_ORDERED);
+        let order = &mut order[..ordered];
+        for (index, slot) in order.iter_mut().enumerate() {
+            *slot = (u32::MAX - run(index).steps, index as u16);
+        }
+        if order.windows(2).any(|pair| pair[0].0 != pair[1].0) {
+            order.sort_unstable();
+        }
+        let mut pending = order
+            .iter()
+            .map(|&(_, index)| usize::from(index))
+            .chain(ordered..values.len());
         let mut state = Zeroizing::new([[0u32; LANES]; 8]);
         let mut block = Zeroizing::new([[0u32; LANES]; 16]);
         let mut lanes = [Lane::IDLE; LANES];
-        let mut pending = 0..values.len();
         loop {
             for lane in &mut lanes {
                 while lane.input == Input::Idle {
