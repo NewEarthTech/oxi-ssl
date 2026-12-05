@@ -52,12 +52,6 @@ impl Gamma2 {
         self.gamma2
     }
 
-    /// bitlen((q − 1)/(2γ2) − 1), the width of a w1 coefficient in
-    /// w1Encode (Algorithm 28): 6 for ML-DSA-44, 4 for the others.
-    pub(super) fn w1_bits(self) -> u32 {
-        i32::BITS - (self.wrap - 1).leading_zeros()
-    }
-
     /// Decompose (Algorithm 36) of r in [0, q): (r1, r0) with
     /// r ≡ r1·2γ2 + r0 mod q, r0 in (−γ2, γ2] or, where r1 wraps to zero,
     /// r0 = r − q.
@@ -154,17 +148,6 @@ mod tests {
             power2round(r) != ((r - r0) >> 13, r0)
         });
         assert_eq!(first_mismatch, None);
-    }
-
-    #[test]
-    fn w1_bits_is_six_for_ml_dsa_44_and_four_otherwise() {
-        assert_eq!(
-            [
-                Gamma2::new(GAMMA2_44).w1_bits(),
-                Gamma2::new(GAMMA2_65).w1_bits()
-            ],
-            [6, 4]
-        );
     }
 
     #[test]

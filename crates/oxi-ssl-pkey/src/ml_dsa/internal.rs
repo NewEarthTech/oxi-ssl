@@ -15,8 +15,8 @@ use oxi_ssl_hash::{Shake256, Xof, XofReader};
 use subtle::ConstantTimeEq;
 use zeroize::{Zeroize, Zeroizing};
 
-use super::encoding::{hint_bit_pack, hint_bit_unpack, pack, unpack};
-use super::params::{D, Shape, T1_BITS};
+use super::encoding::{Width, hint_bit_pack, hint_bit_unpack, pack, unpack};
+use super::params::{D, Shape, T0_BITS, T1_BITS};
 use super::poly::{
     Ntt, Poly, Q, Scaled, inverse_ntt, mod_pm_q, mod_q, multiply, multiply_subtract, ntt,
     row_product, scale,
@@ -43,9 +43,9 @@ fn shake256(pieces: &[&[u8]], out: &mut [u8]) {
 }
 
 /// Absorbs w1Encode (Algorithm 28) of one polynomial of w1 into `hasher`.
-fn absorb_w1(hasher: &mut Shake256, w1: &Poly, bits: u32) {
-    let mut buffer = [0u8; 32 * 6];
-    let packed = &mut buffer[..32 * bits as usize];
+fn absorb_w1(hasher: &mut Shake256, w1: &Poly, bits: Width) {
+    let mut buffer = [0u8; Width::Bits6.packed_len()];
+    let packed = &mut buffer[..bits.packed_len()];
     pack(w1, None, bits, packed);
     hasher.update(packed);
     buffer.zeroize();
@@ -103,7 +103,7 @@ impl<const K: usize, const L: usize> Public<K, L> {
         let mut t1 = [const { Poly::ZERO }; K];
         for (poly, bytes) in t1
             .iter_mut()
-            .zip(packed.as_chunks::<{ 32 * T1_BITS as usize }>().0)
+            .zip(packed.as_chunks::<{ T1_BITS.packed_len() }>().0)
         {
             unpack(bytes, None, T1_BITS, poly);
         }
@@ -126,7 +126,7 @@ impl<const K: usize, const L: usize> Public<K, L> {
         head.copy_from_slice(rho);
         for (poly, out) in t1
             .iter()
-            .zip(packed.as_chunks_mut::<{ 32 * T1_BITS as usize }>().0)
+            .zip(packed.as_chunks_mut::<{ T1_BITS.packed_len() }>().0)
         {
             pack(poly, None, T1_BITS, out);
         }
@@ -179,7 +179,7 @@ impl<const K: usize, const L: usize> Public<K, L> {
             return false;
         }
         let (ctilde, rest) = signature.split_at(spec.ctilde_len);
-        let z_len = 32 * spec.z_bits as usize;
+        let z_len = spec.z_bits.packed_len();
         let (packed_z, packed_h) = rest.split_at(L * z_len);
         let mut scratch = Box::new(VerifyScratch::<K, L>::EMPTY);
         let VerifyScratch {
@@ -226,7 +226,7 @@ impl<const K: usize, const L: usize> Public<K, L> {
                 *high = gamma2.use_hint(hint != 0, mod_q(x));
             }
             // Line 12: c̃′ ← H(μ ‖ w1Encode(w′1), λ/4).
-            absorb_w1(&mut hasher, w1, gamma2.w1_bits());
+            absorb_w1(&mut hasher, w1, spec.w1_bits);
         }
         let mut buffer = [0u8; 64];
         let computed = &mut buffer[..spec.ctilde_len];
@@ -368,7 +368,7 @@ impl<const K: usize, const L: usize> Private<K, L> {
         let (_tr, packed) = rest.split_first_chunk::<64>()?;
         let mut scratch = Box::new(KeyScratch::<K, L>::EMPTY);
         let KeyScratch { s1, s2, .. } = &mut *scratch;
-        let eta_len = 32 * spec.eta_bits as usize;
+        let eta_len = spec.eta_bits.packed_len();
         for (poly, bytes) in s1
             .iter_mut()
             .chain(s2.iter_mut())
@@ -437,7 +437,7 @@ impl<const K: usize, const L: usize> Private<K, L> {
         head_rho.copy_from_slice(rho);
         head_key.copy_from_slice(key);
         head_tr.copy_from_slice(&private.public.tr);
-        let eta_len = 32 * spec.eta_bits as usize;
+        let eta_len = spec.eta_bits.packed_len();
         let (packed_s, packed_t0) = packed.split_at_mut((L + K) * eta_len);
         for (poly, out) in s1
             .iter()
@@ -448,9 +448,9 @@ impl<const K: usize, const L: usize> Private<K, L> {
         }
         for (poly, out) in t0
             .iter()
-            .zip(packed_t0.as_chunks_mut::<{ 32 * D as usize }>().0)
+            .zip(packed_t0.as_chunks_mut::<{ T0_BITS.packed_len() }>().0)
         {
-            pack(poly, Some(1 << (D - 1)), D, out);
+            pack(poly, Some(1 << (D - 1)), T0_BITS, out);
         }
         store_encoding(&mut private.encoded, sk);
         for (t0, scaled) in t0.iter().zip(&mut private.t0_hat) {
@@ -533,7 +533,7 @@ impl<const K: usize, const L: usize> Private<K, L> {
                 *c = mod_q(x);
                 *high = gamma2.high_bits(*c);
             }
-            absorb_w1(&mut hasher, w1, gamma2.w1_bits());
+            absorb_w1(&mut hasher, w1, spec.w1_bits);
         }
         let ctilde = &mut ctilde[..spec.ctilde_len];
         hasher.reader().read(ctilde);
@@ -647,7 +647,7 @@ impl<const K: usize, const L: usize> Attempt<K, L> {
         let mut signature = vec![0u8; spec.signature_len()];
         let (head, rest) = signature.split_at_mut(spec.ctilde_len);
         head.copy_from_slice(&self.ctilde[..spec.ctilde_len]);
-        let z_len = 32 * spec.z_bits as usize;
+        let z_len = spec.z_bits.packed_len();
         let (packed_z, packed_h) = rest.split_at_mut(L * z_len);
         for (z, out) in self.z.iter().zip(packed_z.chunks_exact_mut(z_len)) {
             pack(z, Some(spec.gamma1), spec.z_bits, out);

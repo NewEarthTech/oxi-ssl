@@ -15,7 +15,7 @@
 use oxi_ssl_hash::{Shake128, Shake256, Xof, XofReader};
 use zeroize::Zeroize;
 
-use super::encoding::unpack;
+use super::encoding::{Width, unpack};
 use super::poly::{N, Poly, Q, Scaled, scale};
 
 /// SHAKE128's rate: the bytes one squeeze block yields.
@@ -137,11 +137,11 @@ pub(super) fn expand_mask<const L: usize>(
     rho_double_prime: &[u8; 64],
     kappa: u16,
     gamma1: i32,
-    z_bits: u32,
+    z_bits: Width,
     y: &mut [Poly; L],
 ) {
-    let mut buffer = [0u8; 32 * 20];
-    let v = &mut buffer[..32 * z_bits as usize];
+    let mut buffer = [0u8; Width::Bits20.packed_len()];
+    let v = &mut buffer[..z_bits.packed_len()];
     for (r, poly) in (0u16..).zip(y.iter_mut()) {
         let mut xof = Shake256::default();
         xof.update(rho_double_prime);
