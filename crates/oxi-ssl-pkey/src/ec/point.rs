@@ -217,6 +217,23 @@ impl<C: Params<N>, const N: usize> Projective<C, N> {
         sum
     }
 
+    /// `2^times * self`. One doubling uses Algorithm 6. A run of them
+    /// moves to Jacobian coordinates, where doubling costs eight field
+    /// multiplications instead of thirteen, and back. Wipes the Jacobian
+    /// coordinates.
+    pub(crate) fn double_times(&self, times: usize) -> Self {
+        if times < 2 {
+            return if times == 1 { self.double() } else { *self };
+        }
+        let mut point = Jacobian::from_projective(self);
+        for _ in 0..times {
+            point.double();
+        }
+        let doubled = point.to_projective();
+        point.zeroize();
+        doubled
+    }
+
     /// `k * self` with signed 5-bit windows: five doublings and one addition
     /// per digit, whatever its value, over a table of `1..=16` times `self`.
     /// Each lookup reads all 16 entries, and a negative digit negates the
@@ -236,10 +253,7 @@ impl<C: Params<N>, const N: usize> Projective<C, N> {
                 acc = entry;
                 continue;
             }
-            for _ in 0..WINDOW {
-                acc = acc.double();
-            }
-            acc = acc.add(&entry);
+            acc = acc.double_times(WINDOW).add(&entry);
         }
         let product = acc;
         digits.zeroize();
@@ -270,9 +284,7 @@ impl<C: Params<N>, const N: usize> Projective<C, N> {
         let mut sum = Self::IDENTITY;
         for tooth in (0..TEETH).rev() {
             if tooth + 1 < TEETH {
-                for _ in 0..WINDOW {
-                    acc = acc.double();
-                }
+                acc = acc.double_times(WINDOW);
             }
             for (row, entries) in rows.iter().enumerate() {
                 let zero = Affine::select(entries, digits[TEETH * row + tooth], &mut entry);
@@ -306,8 +318,14 @@ impl<C: Params<N>, const N: usize> Projective<C, N> {
         }
         let base = &C::BASE[0];
         let mut acc = Self::IDENTITY;
+        let mut pending = 0;
         for (&digit_a, &digit_b) in naf_a[..len].iter().zip(&naf_b[..len]).rev() {
-            acc = acc.double();
+            pending += 1;
+            if digit_a == 0 && digit_b == 0 {
+                continue;
+            }
+            acc = acc.double_times(pending);
+            pending = 0;
             if digit_a != 0 {
                 let [x, y] = base[usize::from(digit_a.unsigned_abs()) - 1];
                 let mut entry = Affine {
@@ -327,7 +345,7 @@ impl<C: Params<N>, const N: usize> Projective<C, N> {
                 acc = acc.add(&entry);
             }
         }
-        acc
+        acc.double_times(pending)
     }
 
     /// `[1, 2, ..., 16] * self`, each even multiple by a doubling.
@@ -388,6 +406,91 @@ impl<C: Params<N>, const N: usize> ConditionallySelectable for Projective<C, N> 
             y: Fe::<C, N>::conditional_select(&a.y, &b.y, choice),
             z: Fe::<C, N>::conditional_select(&a.z, &b.z, choice),
         }
+    }
+}
+
+/// A point `(X : Y : Z)` in Jacobian coordinates, standing for the affine
+/// point `(X/Z^2, Y/Z^3)`, or the identity when `Z = 0`. Only runs of
+/// doublings use it (Hankerson, Menezes, and Vanstone, "Guide to Elliptic
+/// Curve Cryptography", 2004, section 3.2.2).
+struct Jacobian<C: Params<N>, const N: usize> {
+    x: Fe<C, N>,
+    y: Fe<C, N>,
+    z: Fe<C, N>,
+}
+
+impl<C: Params<N>, const N: usize> Jacobian<C, N> {
+    /// `(X Z : Y Z^2 : Z)`, which stands for the same point. The identity,
+    /// `(0 : Y : 0)` in projective coordinates, would map to `(0 : 0 : 0)`,
+    /// which is no point; it becomes `(1 : 1 : 0)` by select instead.
+    fn from_projective(p: &Projective<C, N>) -> Self {
+        let mut zz = p.z.square();
+        let mut point = Self {
+            x: p.x.mul(&p.z),
+            y: p.y.mul(&zz),
+            z: p.z,
+        };
+        let identity = p.z.is_zero();
+        point.x.conditional_assign(&Fe::<C, N>::ONE, identity);
+        point.y.conditional_assign(&Fe::<C, N>::ONE, identity);
+        zz.zeroize();
+        point
+    }
+
+    /// `(X Z : Y : Z^3)` in projective coordinates; `(1 : 1 : 0)` maps to
+    /// the projective identity `(0 : 1 : 0)`.
+    fn to_projective(&self) -> Projective<C, N> {
+        let mut zz = self.z.square();
+        let point = Projective {
+            x: self.x.mul(&self.z),
+            y: self.y,
+            z: zz.mul(&self.z),
+        };
+        zz.zeroize();
+        point
+    }
+
+    /// Doubles in place, for `a = -3`: with `M = 3 (X - Z^2)(X + Z^2)` and
+    /// `S = 4 X Y^2`, `X3 = M^2 - 2 S`, `Y3 = M (S - X3) - 8 Y^4`, and
+    /// `Z3 = 2 Y Z`, four multiplications and four squarings. A curve of
+    /// prime order has no point with `Y = 0` but the identity, so `Z3` is
+    /// zero only when `Z` is, and `(1 : 1 : 0)` doubles to itself: no input
+    /// is exceptional. Wipes its temporaries.
+    fn double(&mut self) {
+        let mut zz = self.z.square();
+        let mut t0 = self.x.sub(&zz);
+        let mut t1 = self.x.add(&zz);
+        let mut m = t0.mul(&t1);
+        m = m.double().add(&m);
+        let mut yy = self.y.square();
+        let mut s = self.x.mul(&yy).double().double();
+        t0 = s.double();
+        let mut x3 = m.square().sub(&t0);
+        let mut eight_y4 = yy.square().double().double().double();
+        self.z = self.y.mul(&self.z).double();
+        t1 = s.sub(&x3);
+        self.y = m.mul(&t1).sub(&eight_y4);
+        self.x = x3;
+        for t in [
+            &mut zz,
+            &mut t0,
+            &mut t1,
+            &mut m,
+            &mut yy,
+            &mut s,
+            &mut x3,
+            &mut eight_y4,
+        ] {
+            t.zeroize();
+        }
+    }
+}
+
+impl<C: Params<N>, const N: usize> Zeroize for Jacobian<C, N> {
+    fn zeroize(&mut self) {
+        self.x.zeroize();
+        self.y.zeroize();
+        self.z.zeroize();
     }
 }
 
@@ -1038,5 +1141,33 @@ mod tests {
         assert!(bool::from(above.ct_eq(&order_minus::<P521, 9>(9))));
         let p = Projective::<P521, 9>::GENERATOR.double();
         assert!(same_point(&p.mul(&secret(&k)), &reference_mul(&p, &k)));
+    }
+
+    fn double_times_matches<C: Params<N>, const N: usize>() {
+        let g = Projective::<C, N>::GENERATOR;
+        for p in [Projective::IDENTITY, g, g.double().add(&g), negate(&g)] {
+            let mut expected = p;
+            for times in 0..8 {
+                assert!(same_point(&p.double_times(times), &expected));
+                expected = expected.double();
+            }
+        }
+    }
+
+    #[test]
+    fn runs_of_jacobian_doublings_match_repeated_doubling() {
+        double_times_matches::<P256, 4>();
+        double_times_matches::<P384, 6>();
+        double_times_matches::<P521, 9>();
+    }
+
+    /// `(0 : 0 : 0)` passes for the identity in `affine`, but adding it to
+    /// a point gives `(0 : 0 : 0)` again; the identity must come back as a
+    /// point that adds like one.
+    #[test]
+    fn the_identity_survives_jacobian_doubling() {
+        let p = Projective::<P384, 6>::GENERATOR;
+        let doubled = Projective::<P384, 6>::IDENTITY.double_times(5);
+        assert!(same_point(&doubled.add(&p), &p));
     }
 }
