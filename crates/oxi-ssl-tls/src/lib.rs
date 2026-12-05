@@ -5,8 +5,26 @@
 //! and gives back the bytes to send, and never touches a socket or a clock.
 //! It needs `alloc` and nothing from `std`.
 //!
-//! This much of the core is here:
+//! The core, from the top down:
 //!
+//! - [`Connection`]: one client or server connection. A client and a
+//!   server are each a state machine whose states are types, so a peer
+//!   cannot skip or reorder a message; each error names the alert it ends
+//!   the connection with. [`Stream`], behind the `std` feature, drives a
+//!   connection over any `Read + Write` transport.
+//! - [`ClientConfig`] and [`ServerConfig`]: suites, groups and the groups
+//!   that get key shares, signature schemes, ALPN, the server name,
+//!   certificates ([`CertifiedKey`]), client authentication
+//!   ([`ClientAuth`]), and the [`CertificateVerifier`] no client can be
+//!   built without. [`SignatureChainVerifier`] checks a chain's signatures
+//!   up to a trust anchor.
+//! - [`NamedGroup`]: one registry of groups, the classical ECDHE curves,
+//!   the pure ML-KEM sets, and the hybrids of RFC 10024, with each group's
+//!   share and secret lengths; key exchange goes through the registry row.
+//! - [`SignatureScheme`]: one registry of signature schemes, with the key,
+//!   digest, and use of each; ECDSA, EdDSA, ML-DSA, and SLH-DSA sign and
+//!   verify CertificateVerify, and the RSA rows refuse with
+//!   [`Error::UnsupportedKey`] until RSA key files land.
 //! - [`CipherSuite`]: the three TLS 1.3 suites with their hashes, AEADs,
 //!   code points, and names.
 //! - The key schedule of §7 as type states. [`EarlySecret`] becomes
@@ -23,6 +41,10 @@
 //!   over the compatibility `change_cipher_spec`, and the
 //!   [`HandshakeReassembler`].
 //! - [`Alert`]s with their wire codes, and the alert each [`Error`] sends.
+//!
+//! Session resumption, tickets, 0-RTT, and post-handshake authentication
+//! are not here yet: a server sends no NewSessionTicket and answers early
+//! data with a HelloRetryRequest, and a client ignores tickets.
 //!
 //! # Examples
 //!

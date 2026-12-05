@@ -29,11 +29,14 @@ pub enum Error {
     /// A message lacks an extension the handshake needs (§9.2), such as a
     /// ClientHello without `signature_algorithms`.
     MissingExtension,
-    /// The peer does not offer TLS 1.3, the only version here (§4.3.1).
+    /// The peer does not offer TLS 1.3, the only version here (§4.3.1), or
+    /// a hello's `legacy_version` is not 0x0303 (§4.2.2, §4.2.3).
     NoCommonVersion,
-    /// A legacy field holds a value TLS 1.3 forbids: `legacy_version`,
-    /// `legacy_compression_methods`, or a `legacy_session_id_echo` that is
-    /// not the client's `legacy_session_id` (§4.2.2, §4.2.3).
+    /// A legacy field holds a value TLS 1.3 forbids:
+    /// `legacy_compression_methods` other than the single null method, a
+    /// `legacy_compression_method` other than 0, or a
+    /// `legacy_session_id_echo` that is not the client's
+    /// `legacy_session_id` (§4.2.2, §4.2.3).
     InvalidLegacyField,
     /// ServerHello.random ends in a downgrade sentinel (§4.2.3).
     Downgrade,

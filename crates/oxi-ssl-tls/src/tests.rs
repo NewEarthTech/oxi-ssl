@@ -447,3 +447,39 @@ fn a_server_ignores_offered_early_data_after_a_hello_retry_request() {
         .expect("skipped");
     assert!(server.is_handshaking());
 }
+
+#[test]
+fn a_connection_moves_between_threads() {
+    fn send<T: Send>() {}
+    send::<Connection>();
+}
+
+#[test]
+fn grease_values_in_a_client_hello_are_passed_over() {
+    let pair = pair_with(ml_dsa_key(21), |c| c, |s| s);
+    let (mut client, mut server, _) = connect(pair, 60);
+    let hello = refusals::rewrite_client_hello(&client.take_output(), |extensions| {
+        for (code, data) in extensions.iter_mut() {
+            match *code {
+                crate::extension::SUPPORTED_GROUPS | crate::extension::SIGNATURE_ALGORITHMS => {
+                    let mut list = alloc::vec![0x2a, 0x2a];
+                    list.extend_from_slice(&data[2..]);
+                    let len = (list.len() as u16).to_be_bytes();
+                    *data = len.iter().copied().chain(list).collect();
+                }
+                crate::extension::SUPPORTED_VERSIONS => *data = alloc::vec![4, 0x7a, 0x7a, 3, 4],
+                crate::extension::KEY_SHARE => {
+                    let mut entries = alloc::vec![0x2a, 0x2a, 0, 1, 0];
+                    entries.extend_from_slice(&data[2..]);
+                    let len = (entries.len() as u16).to_be_bytes();
+                    *data = len.iter().copied().chain(entries).collect();
+                }
+                _ => {}
+            }
+        }
+        extensions.insert(0, (0x0a0a, Vec::new()));
+        extensions.push((0xfafa, alloc::vec![0]));
+    });
+    server.receive(&hello, NOW).expect("GREASE is passed over");
+    assert_eq!(server.group(), Some(NamedGroup::X25519MlKem768));
+}

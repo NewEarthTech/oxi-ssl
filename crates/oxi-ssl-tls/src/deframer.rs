@@ -502,4 +502,23 @@ mod tests {
             Ok(vec![(ContentType::ApplicationData, b"new".to_vec())])
         );
     }
+
+    #[test]
+    fn early_data_records_are_dropped_up_to_the_budget() {
+        let mut reader = RecordReader::new();
+        reader.skip_early_data(30);
+        let record = |len: usize| {
+            let mut bytes = vec![23, 3, 3, 0, len as u8];
+            bytes.resize(5 + len, 0xee);
+            bytes
+        };
+        reader.push(&record(20));
+        reader.push(&[]);
+        assert!(
+            matches!(reader.next_plaintext(), Ok(None)),
+            "20 of 30 bytes dropped"
+        );
+        reader.push(&record(20));
+        assert_eq!(reader.next_plaintext().err(), Some(Error::UnexpectedRecord));
+    }
 }
