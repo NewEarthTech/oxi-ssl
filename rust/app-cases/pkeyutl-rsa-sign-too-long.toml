@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["pkeyutl", "-sign", "-inkey", "keys/RSA.pem", "-in", "long.bin"]
+status.code = 1
+fs.sandbox = true
+fs.base = "pkeyutl-rsa-sign-too-long.in"

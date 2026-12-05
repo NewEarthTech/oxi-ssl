@@ -128,6 +128,12 @@
     "dgst-out-needs-value": [
       "stderr"
     ],
+    "dgst-passin-bogus-with-key": [
+      "stderr"
+    ],
+    "dgst-passin-env-missing": [
+      "stderr"
+    ],
     "dgst-rand-dash": [
       "stderr"
     ],
@@ -152,6 +158,33 @@
     "dgst-rejects-sha512-224": [
       "stderr"
     ],
+    "dgst-rsa-pss-key-pkcs1-refused": [
+      "stderr"
+    ],
+    "dgst-rsa-pss-restricted-sha1": [
+      "stderr"
+    ],
+    "dgst-rsa-sign-shake": [
+      "stderr"
+    ],
+    "dgst-rsa-sigopt-bogus": [
+      "stderr"
+    ],
+    "dgst-rsa-sigopt-digest": [
+      "stderr"
+    ],
+    "dgst-rsa-sigopt-saltlen-before-pss": [
+      "stderr"
+    ],
+    "dgst-rsa-verify-other-message": [
+      "stderr"
+    ],
+    "dgst-rsa-verify-pss-saltlen-20": [
+      "stderr"
+    ],
+    "dgst-rsa-verify-sha1": [
+      "stderr"
+    ],
     "dgst-same-digest-twice": [
       "stderr"
     ],
@@ -174,6 +207,9 @@
       "stderr"
     ],
     "dgst-sign-bad-sigopt": [
+      "stderr"
+    ],
+    "dgst-sign-encrypted-wrong": [
       "stderr"
     ],
     "dgst-sign-kem-key": [
@@ -228,6 +264,9 @@
       "stderr"
     ],
     "dgst-verify-empty-signature": [
+      "stderr"
+    ],
+    "dgst-verify-encrypted": [
       "stderr"
     ],
     "dgst-verify-failure": [
@@ -350,6 +389,18 @@
     "genpkey-bad-hex-seed": [
       "stderr"
     ],
+    "genpkey-cipher-before-bad-pkeyopt": [
+      "stderr"
+    ],
+    "genpkey-cipher-prompt-mismatch": [
+      "stderr"
+    ],
+    "genpkey-cipher-prompt-missing": [
+      "stderr"
+    ],
+    "genpkey-cipher-unknown": [
+      "stderr"
+    ],
     "genpkey-ec-bad-encoding": [
       "stderr"
     ],
@@ -383,6 +434,93 @@
     "genpkey-odd-hex-seed": [
       "stderr"
     ],
+    "genpkey-pass-before-algorithm-error": [
+      "stderr"
+    ],
+    "genpkey-rsa-bits-0": [
+      "stderr"
+    ],
+    "genpkey-rsa-bits-010": [
+      "stderr"
+    ],
+    "genpkey-rsa-bits-1x": [
+      "stderr"
+    ],
+    "genpkey-rsa-bits-511": [
+      "stderr"
+    ],
+    "genpkey-rsa-bits-minus1": [
+      "stderr"
+    ],
+    "genpkey-rsa-digest": [
+      "stderr"
+    ],
+    "genpkey-rsa-padding-mode": [
+      "stderr"
+    ],
+    "genpkey-rsa-primes-0": [
+      "stderr"
+    ],
+    "genpkey-rsa-primes-1": [
+      "stderr"
+    ],
+    "genpkey-rsa-primes-3": [
+      "stderr"
+    ],
+    "genpkey-rsa-pss-md-bogus": [
+      "stderr"
+    ],
+    "genpkey-rsa-pss-mgf1-bogus": [
+      "stderr"
+    ],
+    "genpkey-rsa-pss-mgf1-option": [
+      "stderr"
+    ],
+    "genpkey-rsa-pss-option": [
+      "stderr"
+    ],
+    "genpkey-rsa-pss-padding-mode": [
+      "stderr"
+    ],
+    "genpkey-rsa-pss-saltlen-option": [
+      "stderr"
+    ],
+    "genpkey-rsa-pss-saltlen-refused-2147483648": [
+      "stderr"
+    ],
+    "genpkey-rsa-pss-saltlen-unwritable-2": [
+      "stderr"
+    ],
+    "genpkey-rsa-pss-saltlen-unwritable-5": [
+      "stderr"
+    ],
+    "genpkey-rsa-pubexp-0": [
+      "stderr"
+    ],
+    "genpkey-rsa-pubexp-1": [
+      "stderr"
+    ],
+    "genpkey-rsa-pubexp-4": [
+      "stderr"
+    ],
+    "genpkey-rsa-pubexp-minus0": [
+      "stderr"
+    ],
+    "genpkey-rsa-pubexp-refused-0xminus3": [
+      "stderr"
+    ],
+    "genpkey-rsa-pubexp-refused-minus3": [
+      "stderr"
+    ],
+    "genpkey-rsa-seed": [
+      "stderr"
+    ],
+    "genpkey-rsa-unknown-cipher": [
+      "stderr"
+    ],
+    "genpkey-rsa-verbose-fail": [
+      "stderr"
+    ],
     "genpkey-slh-dsa-long-seed": [
       "stderr"
     ],
@@ -404,10 +542,31 @@
     "genpkey-x25519-seed": [
       "stderr"
     ],
+    "pkey-cipher-id-name": [
+      "stderr"
+    ],
+    "pkey-cipher-prompt-mismatch": [
+      "stderr"
+    ],
+    "pkey-cipher-prompt-mismatch-out": [
+      "stderr"
+    ],
+    "pkey-cipher-prompt-missing": [
+      "stderr"
+    ],
+    "pkey-cipher-unknown": [
+      "stderr"
+    ],
     "pkey-der-as-pem": [
       "stderr"
     ],
     "pkey-ec-sec1-pem-as-der": [
+      "stderr"
+    ],
+    "pkey-ed25519-traditional": [
+      "stderr"
+    ],
+    "pkey-encrypted-pem-inform-der": [
       "stderr"
     ],
     "pkey-in-directory": [
@@ -419,10 +578,55 @@
     "pkey-ml-dsa-prefer-priv": [
       "stderr"
     ],
+    "pkey-passin-after-unknown-option": [
+      "stderr"
+    ],
+    "pkey-passin-empty": [
+      "stderr"
+    ],
+    "pkey-passin-file-blank-first-line": [
+      "stderr"
+    ],
+    "pkey-passin-file-crlf": [
+      "stderr"
+    ],
+    "pkey-passin-file-missing": [
+      "stderr"
+    ],
+    "pkey-passin-iterations-over-limit": [
+      "stderr"
+    ],
+    "pkey-passin-long-line": [
+      "stderr"
+    ],
+    "pkey-passin-wrong": [
+      "stderr"
+    ],
     "pkey-pem-as-der": [
       "stderr"
     ],
+    "pkey-prompt-empty": [
+      "stderr"
+    ],
+    "pkey-prompt-no-newline": [
+      "stderr"
+    ],
+    "pkey-prompt-wrong": [
+      "stderr"
+    ],
     "pkey-public-key-as-private": [
+      "stderr"
+    ],
+    "pkey-rsa-pkcs1-public-as-private": [
+      "stderr"
+    ],
+    "pkey-rsa-pss-traditional": [
+      "stderr"
+    ],
+    "pkey-rsa-traditional-pem-as-der": [
+      "stderr"
+    ],
+    "pkey-rsapublickey-out": [
       "stderr"
     ],
     "pkey-traditional": [
@@ -548,7 +752,145 @@
     "pkeyutl-p-384-verify-other-curve": [
       "stderr"
     ],
+    "pkeyutl-passin-env-missing": [
+      "stderr"
+    ],
+    "pkeyutl-rsa-derive": [
+      "stderr"
+    ],
+    "pkeyutl-rsa-digest-ed25519-mismatch": [
+      "stderr"
+    ],
+    "pkeyutl-rsa-digest-refused-bogus": [
+      "stderr"
+    ],
+    "pkeyutl-rsa-digest-refused-shake128": [
+      "stderr"
+    ],
+    "pkeyutl-rsa-md-refused": [
+      "stderr"
+    ],
+    "pkeyutl-rsa-mgf1-refused-bogus": [
+      "stderr"
+    ],
+    "pkeyutl-rsa-mgf1-refused-shake256": [
+      "stderr"
+    ],
+    "pkeyutl-rsa-pss-key-none-refused": [
+      "stderr"
+    ],
+    "pkeyutl-rsa-pss-key-pkcs1-refused": [
+      "stderr"
+    ],
+    "pkeyutl-rsa-pss-key-sign-no-digest": [
+      "stderr"
+    ],
+    "pkeyutl-rsa-pss-key-verify-saltlen-20": [
+      "stderr"
+    ],
+    "pkeyutl-rsa-pss-restricted-digest-other": [
+      "stderr"
+    ],
+    "pkeyutl-rsa-pss-restricted-mgf1-other": [
+      "stderr"
+    ],
+    "pkeyutl-rsa-pss-restricted-saltlen-below": [
+      "stderr"
+    ],
+    "pkeyutl-rsa-pss-restricted-saltlen-max": [
+      "stderr"
+    ],
+    "pkeyutl-rsa-pss-restricted-sign-saltlen-auto": [
+      "stderr"
+    ],
+    "pkeyutl-rsa-pss-restricted-sign-saltlen-below": [
+      "stderr"
+    ],
+    "pkeyutl-rsa-saltlen-refused-0x14": [
+      "stderr"
+    ],
+    "pkeyutl-rsa-saltlen-refused-20": [
+      "stderr"
+    ],
+    "pkeyutl-rsa-saltlen-refused-20x": [
+      "stderr"
+    ],
+    "pkeyutl-rsa-saltlen-refused-minus5": [
+      "stderr"
+    ],
+    "pkeyutl-rsa-saltlen-refused-x": [
+      "stderr"
+    ],
+    "pkeyutl-rsa-sign-digest-sha512-short": [
+      "stderr"
+    ],
+    "pkeyutl-rsa-sign-digest-shake": [
+      "stderr"
+    ],
+    "pkeyutl-rsa-sign-digest-wrong-length": [
+      "stderr"
+    ],
+    "pkeyutl-rsa-sign-mgf1-before-pss": [
+      "stderr"
+    ],
+    "pkeyutl-rsa-sign-none": [
+      "stderr"
+    ],
+    "pkeyutl-rsa-sign-pss-no-digest": [
+      "stderr"
+    ],
+    "pkeyutl-rsa-sign-pss-saltlen-too-long": [
+      "stderr"
+    ],
+    "pkeyutl-rsa-sign-rawin-digest-pkeyopt": [
+      "stderr"
+    ],
+    "pkeyutl-rsa-sign-saltlen-before-pss": [
+      "stderr"
+    ],
+    "pkeyutl-rsa-sign-x931": [
+      "stderr"
+    ],
+    "pkeyutl-rsa-verify-digest-as-raw": [
+      "stderr"
+    ],
+    "pkeyutl-rsa-verify-digest-sha1": [
+      "stderr"
+    ],
+    "pkeyutl-rsa-verify-pss-as-pkcs1": [
+      "stderr"
+    ],
+    "pkeyutl-rsa-verify-pss-mgf1-default": [
+      "stderr"
+    ],
+    "pkeyutl-rsa-verify-pss-no-digest": [
+      "stderr"
+    ],
+    "pkeyutl-rsa-verify-pss-saltlen-0": [
+      "stderr"
+    ],
+    "pkeyutl-rsa-verify-pss-saltlen-20": [
+      "stderr"
+    ],
+    "pkeyutl-rsa-verify-pss-saltlen-max": [
+      "stderr"
+    ],
+    "pkeyutl-rsa-verify-pss-saltlen-minus3": [
+      "stderr"
+    ],
+    "pkeyutl-rsa-verify-raw-other": [
+      "stderr"
+    ],
+    "pkeyutl-rsa-verify-truncated-signature": [
+      "stderr"
+    ],
     "pkeyutl-sigfile-dash": [
+      "stderr"
+    ],
+    "pkeyutl-sign-encrypted-prompt-empty": [
+      "stderr"
+    ],
+    "pkeyutl-sign-encrypted-wrong": [
       "stderr"
     ],
     "pkeyutl-sign-kem-key": [
@@ -615,6 +957,9 @@
       "stderr"
     ],
     "pkeyutl-verify-missing-sigfile": [
+      "stderr"
+    ],
+    "pkeyutl-verify-pubin-encrypted": [
       "stderr"
     ],
     "pkeyutl-verify-wrong-key": [
@@ -1675,6 +2020,320 @@
     "pkey-ec-sec1-p-521-text",
     "pkey-ec-sec1-pubin",
     "pkeyutl-ec-sec1-derive",
-    "pkeyutl-ec-sec1-verify"
+    "pkeyutl-ec-sec1-verify",
+    "pkey-passin-pass",
+    "pkey-passin-env",
+    "pkey-passin-env-missing",
+    "pkey-passin-env-empty-name",
+    "pkey-passin-file",
+    "pkey-passin-file-missing",
+    "pkey-passin-file-empty",
+    "pkey-passin-file-folder",
+    "pkey-passin-file-crlf",
+    "pkey-passin-file-blank-first-line",
+    "pkey-passin-file-no-newline",
+    "pkey-passin-fd0",
+    "pkey-passin-fd-hex-zero",
+    "pkey-passin-fd-not-a-number",
+    "pkey-passin-fd-empty",
+    "pkey-passin-fd-negative",
+    "pkey-passin-fd-out-of-range",
+    "pkey-passin-stdin",
+    "pkey-passin-stdin-empty",
+    "pkey-passin-stdin-then-key",
+    "pkey-passin-missing-colon",
+    "pkey-passin-colon-too-late",
+    "pkey-passin-stdin-colon",
+    "pkey-passin-unknown-prefix",
+    "pkey-passin-colon-first",
+    "pkey-passin-wrong",
+    "pkey-passin-empty",
+    "pkey-passin-passout-same-file",
+    "pkey-passin-passout-same-file-one-line",
+    "pkey-passin-passout-other-file-name",
+    "pkey-passin-passout-same-stdin",
+    "pkey-passin-passout-same-stdin-one-line",
+    "pkey-passin-passout-same-fd0",
+    "pkey-passin-passout-fd0-twice",
+    "pkey-passin-long-line",
+    "pkey-passin-nul",
+    "pkey-prompt",
+    "pkey-prompt-then-rest",
+    "pkey-prompt-no-newline",
+    "pkey-prompt-empty",
+    "pkey-prompt-wrong",
+    "pkey-passin",
+    "pkey-passin-bad-plain-key",
+    "pkey-passin-before-missing-file",
+    "pkey-passin-after-unknown-option",
+    "pkey-passout-without-cipher",
+    "pkey-passout-env-missing-without-cipher",
+    "pkey-passin-passout-both-bad",
+    "pkey-pubin-encrypted",
+    "pkey-pubin-encrypted-prompt",
+    "pkey-encrypted-der",
+    "pkey-encrypted-der-inform-der",
+    "pkey-encrypted-der-inform-pem",
+    "pkey-encrypted-pem-inform-der",
+    "pkey-encrypted-rsa-text",
+    "pkey-encrypted-check",
+    "pkey-cipher-noout",
+    "pkey-cipher-pubout",
+    "pkey-cipher-text-noout",
+    "pkey-cipher-unknown",
+    "pkey-cipher-id-name",
+    "pkey-cipher-two",
+    "pkey-cipher-traditional-der",
+    "pkey-cipher-traditional-der-out",
+    "pkey-cipher-prompt-mismatch",
+    "pkey-cipher-prompt-missing",
+    "pkey-cipher-prompt-mismatch-out",
+    "pkey-cipher-passout-env-missing",
+    "pkey-lone-dash",
+    "genpkey-pass-bogus",
+    "genpkey-pass-env-missing",
+    "genpkey-pass-without-cipher",
+    "genpkey-cipher-unknown",
+    "genpkey-cipher-before-bad-pkeyopt",
+    "genpkey-cipher-prompt-mismatch",
+    "genpkey-cipher-prompt-missing",
+    "genpkey-pass-before-algorithm-error",
+    "genpkey-lone-dash",
+    "pkeyutl-sign-encrypted",
+    "pkeyutl-sign-encrypted-wrong",
+    "pkeyutl-sign-encrypted-prompt",
+    "pkeyutl-sign-encrypted-prompt-empty",
+    "pkeyutl-passin-env-missing",
+    "pkeyutl-passin",
+    "pkeyutl-verify-encrypted",
+    "pkeyutl-verify-pubin-encrypted",
+    "pkeyutl-sign-encrypted-rsa",
+    "pkeyutl-sign-encrypted-der",
+    "dgst-sign-encrypted",
+    "dgst-sign-encrypted-wrong",
+    "dgst-sign-encrypted-prompt",
+    "dgst-verify-encrypted",
+    "dgst-prverify-encrypted",
+    "dgst-passin",
+    "dgst-passin-env-missing",
+    "dgst-passin-bogus-with-key",
+    "dgst-passin-stdin-then-data",
+    "dgst-passin-fd0-swallows-data",
+    "dgst-prompt-then-data",
+    "sha256-passin",
+    "pkey-rsa",
+    "pkey-rsa-der",
+    "pkey-rsa-traditional",
+    "pkey-rsa-traditional-der",
+    "pkey-rsa-pubout",
+    "pkey-rsa-pubout-der",
+    "pkey-rsa-text",
+    "pkey-rsa-text-pub",
+    "pkey-rsa-text-key",
+    "pkey-rsa-check",
+    "pkey-rsa-pubcheck-pub",
+    "pkey-rsa-from-traditional",
+    "pkey-rsa-from-traditional-der",
+    "pkey-rsa-traditional-der-as-pem",
+    "pkey-rsa-traditional-pem-as-der",
+    "pkey-rsa-pkcs1-public",
+    "pkey-rsa-pkcs1-public-der",
+    "pkey-rsa-pkcs1-public-as-private",
+    "pkey-rsa-public-der",
+    "pkey-rsa-der-in",
+    "pkey-rsapublickey-out",
+    "pkey-rsa-ec-conv-form",
+    "pkey-rsa-ec-param-enc",
+    "pkey-rsa-pss",
+    "pkey-rsa-pss-text",
+    "pkey-rsa-pss-restricted-text",
+    "pkey-rsa-pss-restricted-text-pub",
+    "pkey-rsa-pss-restricted-pubout",
+    "pkey-rsa-pss-traditional",
+    "pkey-rsa-pss-traditional-der",
+    "pkey-rsa-pss-der",
+    "pkey-rsa-pss-check",
+    "pkey-ec-traditional",
+    "pkey-ec-traditional-der",
+    "pkey-ec-traditional-text",
+    "pkey-ec-traditional-p521",
+    "pkey-ec-conv-form",
+    "pkey-ec-conv-form-hybrid-pubout",
+    "pkey-ec-conv-form-compressed-text",
+    "pkey-ec-conv-form-traditional",
+    "pkey-ec-conv-form-uncompressed-from-compressed",
+    "pkey-ec-conv-form-bad",
+    "pkey-ec-conv-form-bad-first",
+    "pkey-ec-param-enc-named",
+    "pkey-ec-param-enc-bad",
+    "pkey-ed25519-traditional",
+    "pkey-ed25519-traditional-der",
+    "pkey-ml-dsa-traditional-der",
+    "pkey-ed25519-ec-conv-form",
+    "pkey-ed25519-ec-param-enc",
+    "pkeyutl-rsa-sign-raw",
+    "pkeyutl-rsa-sign-raw-hexdump",
+    "pkeyutl-rsa-sign-digest",
+    "pkeyutl-rsa-sign-digest-alias",
+    "pkeyutl-rsa-sign-digest-wrong-length",
+    "pkeyutl-rsa-sign-digest-sha512-short",
+    "pkeyutl-rsa-sign-rawin",
+    "pkeyutl-rsa-sign-digest-option",
+    "pkeyutl-rsa-sign-digest-sha3",
+    "pkeyutl-rsa-sign-digest-shake",
+    "pkeyutl-rsa-sign-rawin-digest-pkeyopt",
+    "pkeyutl-rsa-sign-too-long",
+    "pkeyutl-rsa-sign-64",
+    "pkeyutl-rsa-sign-stdin",
+    "pkeyutl-rsa-sign-rawin-stdin",
+    "pkeyutl-rsa-sign-pss-no-digest",
+    "pkeyutl-rsa-sign-none",
+    "pkeyutl-rsa-sign-x931",
+    "pkeyutl-rsa-sign-oaep-ignored",
+    "pkeyutl-rsa-sign-bogus-padding-ignored",
+    "pkeyutl-rsa-sign-saltlen-before-pss",
+    "pkeyutl-rsa-sign-mgf1-before-pss",
+    "pkeyutl-rsa-sign-pss-saltlen-too-long",
+    "pkeyutl-rsa-saltlen-refused-minus5",
+    "pkeyutl-rsa-saltlen-refused-x",
+    "pkeyutl-rsa-saltlen-refused-0x14",
+    "pkeyutl-rsa-saltlen-refused-20x",
+    "pkeyutl-rsa-saltlen-refused-20",
+    "pkeyutl-rsa-mgf1-refused-shake256",
+    "pkeyutl-rsa-mgf1-refused-bogus",
+    "pkeyutl-rsa-digest-refused-shake128",
+    "pkeyutl-rsa-digest-refused-bogus",
+    "pkeyutl-rsa-md-refused",
+    "pkeyutl-rsa-verify-raw",
+    "pkeyutl-rsa-verify-raw-other",
+    "pkeyutl-rsa-verify-digest",
+    "pkeyutl-rsa-verify-digest-as-raw",
+    "pkeyutl-rsa-verify-rawin",
+    "pkeyutl-rsa-verify-digest-sha1",
+    "pkeyutl-rsa-verify-private",
+    "pkeyutl-rsa-verify-pkcs1-public",
+    "pkeyutl-rsa-verify-too-long",
+    "pkeyutl-rsa-verify-truncated-signature",
+    "pkeyutl-rsa-verify-pss",
+    "pkeyutl-rsa-verify-pss-saltlen-32",
+    "pkeyutl-rsa-verify-pss-saltlen-20",
+    "pkeyutl-rsa-verify-pss-saltlen-digest",
+    "pkeyutl-rsa-verify-pss-saltlen-max",
+    "pkeyutl-rsa-verify-pss-saltlen-auto",
+    "pkeyutl-rsa-verify-pss-saltlen-autominusdigestmax",
+    "pkeyutl-rsa-verify-pss-saltlen-minus1",
+    "pkeyutl-rsa-verify-pss-saltlen-minus2",
+    "pkeyutl-rsa-verify-pss-saltlen-minus3",
+    "pkeyutl-rsa-verify-pss-saltlen-plus32",
+    "pkeyutl-rsa-verify-pss-saltlen-space32",
+    "pkeyutl-rsa-verify-pss-saltlen-032",
+    "pkeyutl-rsa-verify-pss-saltlen-0",
+    "pkeyutl-rsa-verify-pss-as-pkcs1",
+    "pkeyutl-rsa-verify-pss-mgf1-sha1",
+    "pkeyutl-rsa-verify-pss-mgf1-default",
+    "pkeyutl-rsa-verify-pss-rawin",
+    "pkeyutl-rsa-verify-pss-no-digest",
+    "pkeyutl-rsa-pss-key-sign-no-digest",
+    "pkeyutl-rsa-pss-key-verify",
+    "pkeyutl-rsa-pss-key-verify-saltlen-32",
+    "pkeyutl-rsa-pss-key-verify-saltlen-20",
+    "pkeyutl-rsa-pss-key-verify-rawin",
+    "pkeyutl-rsa-pss-key-pkcs1-refused",
+    "pkeyutl-rsa-pss-key-none-refused",
+    "pkeyutl-rsa-pss-key-pss-allowed",
+    "pkeyutl-rsa-pss-restricted-verify",
+    "pkeyutl-rsa-pss-restricted-verify-rawin",
+    "pkeyutl-rsa-pss-restricted-digest-same",
+    "pkeyutl-rsa-pss-restricted-digest-other",
+    "pkeyutl-rsa-pss-restricted-saltlen-below",
+    "pkeyutl-rsa-pss-restricted-saltlen-auto",
+    "pkeyutl-rsa-pss-restricted-saltlen-max",
+    "pkeyutl-rsa-pss-restricted-mgf1-other",
+    "pkeyutl-rsa-pss-restricted-mgf1-same",
+    "pkeyutl-rsa-pss-restricted-sign-saltlen-auto",
+    "pkeyutl-rsa-pss-restricted-sign-saltlen-below",
+    "pkeyutl-rsa-derive",
+    "pkeyutl-rsa-digest-ed25519-mismatch",
+    "dgst-rsa-sign",
+    "dgst-rsa-sign-binary",
+    "dgst-rsa-sign-sha1",
+    "dgst-rsa-sign-sha512-colons",
+    "dgst-rsa-sign-sha3",
+    "dgst-rsa-sign-stdin",
+    "sha384-rsa-sign",
+    "dgst-rsa-sign-shake",
+    "dgst-rsa-sign-traditional-key",
+    "dgst-rsa-sigopt-digest",
+    "dgst-rsa-sigopt-saltlen-before-pss",
+    "dgst-rsa-sigopt-bogus",
+    "dgst-rsa-verify",
+    "dgst-rsa-verify-sha256",
+    "dgst-rsa-verify-sha1",
+    "dgst-rsa-verify-other-message",
+    "dgst-rsa-prverify",
+    "dgst-rsa-verify-pkcs1-public",
+    "dgst-rsa-verify-pss",
+    "dgst-rsa-verify-pss-saltlen-20",
+    "dgst-rsa-verify-pss-max-sha1",
+    "dgst-rsa-pss-key-verify",
+    "dgst-rsa-pss-restricted-verify",
+    "dgst-rsa-pss-restricted-sha1",
+    "dgst-rsa-pss-restricted-sha256",
+    "dgst-rsa-pss-key-pkcs1-refused",
+    "genpkey-rsa-bits-511",
+    "genpkey-rsa-bits-010",
+    "genpkey-rsa-bits-0",
+    "genpkey-rsa-bits-minus1",
+    "genpkey-rsa-bits-x",
+    "genpkey-rsa-bits-1x",
+    "genpkey-rsa-bits-0x",
+    "genpkey-rsa-bits-600",
+    "genpkey-rsa-bits-plus600",
+    "genpkey-rsa-bits-empty",
+    "genpkey-rsa-bits-no-value",
+    "genpkey-rsa-pubexp-4",
+    "genpkey-rsa-pubexp-1",
+    "genpkey-rsa-pubexp-0",
+    "genpkey-rsa-pubexp-minus0",
+    "genpkey-rsa-pubexp-refused-x",
+    "genpkey-rsa-pubexp-refused-empty",
+    "genpkey-rsa-pubexp-refused-0x",
+    "genpkey-rsa-pubexp-refused-minus3",
+    "genpkey-rsa-pubexp-refused-0xminus3",
+    "genpkey-rsa-pubexp-refused-3",
+    "genpkey-rsa-pubexp-refused-plus3",
+    "genpkey-rsa-primes-3",
+    "genpkey-rsa-primes-1",
+    "genpkey-rsa-primes-0",
+    "genpkey-rsa-primes-x",
+    "genpkey-rsa-pss-option",
+    "genpkey-rsa-padding-mode",
+    "genpkey-rsa-digest",
+    "genpkey-rsa-seed",
+    "genpkey-rsa-verbose-fail",
+    "genpkey-rsa-pss-md-bogus",
+    "genpkey-rsa-pss-md-sha3",
+    "genpkey-rsa-pss-md-shake",
+    "genpkey-rsa-pss-mgf1-sha3",
+    "genpkey-rsa-pss-mgf1-bogus",
+    "genpkey-rsa-pss-saltlen-refused-digest",
+    "genpkey-rsa-pss-saltlen-refused-max",
+    "genpkey-rsa-pss-saltlen-refused-x",
+    "genpkey-rsa-pss-saltlen-refused-20",
+    "genpkey-rsa-pss-saltlen-refused-plus20",
+    "genpkey-rsa-pss-saltlen-refused-2147483648",
+    "genpkey-rsa-pss-saltlen-unwritable-2",
+    "genpkey-rsa-pss-saltlen-unwritable-5",
+    "genpkey-rsa-pss-padding-mode",
+    "genpkey-rsa-pss-saltlen-option",
+    "genpkey-rsa-pss-mgf1-option",
+    "genpkey-rsa-unknown-cipher",
+    "list-public-key-algorithms-rsa",
+    "list-public-key-algorithms-rsa-oid",
+    "list-public-key-algorithms-rsa-pss",
+    "list-signature-algorithms-rsa",
+    "list-signature-algorithms-rsa-pss",
+    "pkey-passin-iterations-600k",
+    "pkey-passin-iterations-over-limit"
   ]
 }

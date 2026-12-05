@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["pkeyutl", "-verify", "-pubin", "-inkey", "keys/RSA.pub", "-in", "long.bin", "-sigfile", "keys/RSA.sig"]
+status.code = 1
+fs.sandbox = true
+fs.base = "pkeyutl-rsa-verify-too-long.in"

@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["pkey", "-in", "keys/ED25519.enc.pem", "-passin", "env:PW"]
+env.add.PW = "secret"
+status.code = 0
+fs.sandbox = true
