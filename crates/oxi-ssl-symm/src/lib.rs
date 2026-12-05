@@ -90,11 +90,15 @@ mod aead;
 mod aes;
 mod block_cipher;
 mod cbc;
+mod cfb;
 mod chacha20;
 mod chacha20poly1305;
 mod ctr;
+mod cts;
 mod gcm;
 mod ghash;
+mod kw;
+mod ofb;
 mod poly1305;
 mod stack;
 
@@ -102,11 +106,15 @@ pub use aead::{Aead, TAG_SIZE, Tag};
 pub use aes::{Aes, Aes128, Aes192, Aes256, BLOCK_SIZE};
 pub use block_cipher::BlockCipher;
 pub use cbc::{CbcDecryptor, CbcEncryptor, Padding, cbc_decrypt, cbc_encrypt};
+pub use cfb::{Cfb1, Cfb8, Cfb128};
 pub use chacha20::{ChaCha20, chacha20_block};
 pub use chacha20poly1305::ChaCha20Poly1305;
 pub use ctr::Ctr;
+pub use cts::{CtsMode, cbc_cts_decrypt, cbc_cts_encrypt};
 pub use gcm::{Aes128Gcm, Aes192Gcm, Aes256Gcm, AesGcm};
 pub use ghash::Ghash;
+pub use kw::{AesKw, AesKwp, KW_DEFAULT_IV, KWP_DEFAULT_IV};
+pub use ofb::Ofb;
 pub use poly1305::Poly1305;
 
 /// An error from a symmetric cipher.
@@ -132,7 +140,8 @@ pub enum Error {
     /// may protect: the block counter would wrap.
     MessageTooLong,
     /// The tag does not match the key, nonce, associated data, and
-    /// ciphertext. The buffer that held the ciphertext has been zeroed.
+    /// ciphertext, or an unwrapped key's integrity check failed. The buffer
+    /// that held the ciphertext has been zeroed.
     AuthenticationFailed,
     /// Without padding, the input must be a whole number of blocks; with
     /// padding, a ciphertext must be.
@@ -142,6 +151,15 @@ pub enum Error {
     },
     /// The decrypted data does not end in valid PKCS#7 padding.
     InvalidPadding,
+    /// The input is not a length the mode takes: too short for ciphertext
+    /// stealing or XTS, not whole semiblocks for key wrap, or fewer bits
+    /// than asked for.
+    InvalidInputLength {
+        /// The length of the input, in bytes.
+        len: usize,
+    },
+    /// The two halves of an XTS key are equal.
+    EqualKeyHalves,
 }
 
 impl core::fmt::Display for Error {
@@ -161,6 +179,8 @@ impl core::fmt::Display for Error {
                 write!(f, "input length {len} is not a whole number of blocks")
             }
             Self::InvalidPadding => f.write_str("bad decrypt: invalid padding"),
+            Self::InvalidInputLength { len } => write!(f, "invalid input length {len}"),
+            Self::EqualKeyHalves => f.write_str("the two halves of the XTS key are equal"),
         }
     }
 }
