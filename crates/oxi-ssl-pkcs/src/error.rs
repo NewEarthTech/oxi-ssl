@@ -9,11 +9,14 @@ pub enum Error {
     Der(oxi_ssl_asn1::Error),
     /// The PEM text does not decode.
     Pem(oxi_ssl_pem::Error),
-    /// The PEM text holds no block with the label the key type needs:
-    /// `PRIVATE KEY` for a private key, `PUBLIC KEY` for a public key.
+    /// The PEM text holds no block with the label the reader needs, such as
+    /// `PRIVATE KEY`, `PUBLIC KEY`, `ENCRYPTED PRIVATE KEY`, `EC PRIVATE
+    /// KEY`, `RSA PRIVATE KEY`, or `RSA PUBLIC KEY`.
     MissingPemBlock,
     /// The PrivateKeyInfo version is not 0 (v1) or 1 (v2), or it is v1 and
-    /// carries a public key (RFC 5958, section 2).
+    /// carries a public key (RFC 5958, section 2); an ECPrivateKey version
+    /// is not 1 (RFC 5915); or an RSAPrivateKey version is not 0 for two
+    /// primes (RFC 8017, appendix A.1.2).
     UnsupportedVersion,
     /// The algorithm identifier names an algorithm oxi-ssl does not read.
     UnknownAlgorithm,
@@ -36,11 +39,33 @@ pub enum Error {
     KeyMismatch,
     /// The private key is in a form that the decode options leave out.
     FormatDisabled,
-    /// None of the requested output forms can be written for this key.
+    /// None of the requested output forms can be written for this key: no
+    /// ML-KEM or ML-DSA form the options enable, SEC1 for a key that is not
+    /// EC, or PKCS#1 for a key that is not RSA.
     NoOutputFormat,
     /// The random generator failed while drawing the message of an ML-KEM
-    /// key's pairwise test.
+    /// key's pairwise test, or the salt and IV of an encrypted key.
     Rng(oxi_ssl_rand::Error),
+    /// The encrypted key uses an encryption scheme, key derivation function,
+    /// pseudorandom function, or cipher oxi-ssl does not implement. oxi-ssl
+    /// reads PBES2 with PBKDF2, HMAC over SHA-1, SHA-2, or SHA-3, and
+    /// AES-CBC; scrypt, DES-EDE3-CBC, the PKCS#12 schemes, and PBES1 are
+    /// refused with this error.
+    UnsupportedEncryption,
+    /// The encrypted key does not decrypt under the passphrase. A wrong
+    /// passphrase, padding that does not check, and decrypted bytes that are
+    /// not a PrivateKeyInfo all give this one error, as they do in OpenSSL,
+    /// so the reason a passphrase failed is not told apart.
+    DecryptionFailed,
+    /// The encrypted key asks for more PBKDF2 iterations than
+    /// [`DecodeOptions::max_iterations`](crate::DecodeOptions::max_iterations)
+    /// allows. It is refused before any key is derived, since the count, which
+    /// the file sets, decides how long reading it takes.
+    TooManyIterations,
+    /// The RSA module refused the key's parts: a modulus or exponent it does
+    /// not take, a private key whose parts do not fit together, or a key
+    /// with more than two primes.
+    Rsa(oxi_ssl_pkey::rsa::Error),
 }
 
 impl fmt::Display for Error {
@@ -60,6 +85,12 @@ impl fmt::Display for Error {
             Self::FormatDisabled => f.write_str("private key form is not enabled for input"),
             Self::NoOutputFormat => f.write_str("no enabled private key output form fits the key"),
             Self::Rng(err) => write!(f, "random generator failed: {err}"),
+            Self::UnsupportedEncryption => f.write_str("unsupported key encryption algorithm"),
+            Self::DecryptionFailed => f.write_str("the encrypted key does not decrypt"),
+            Self::TooManyIterations => {
+                f.write_str("the encrypted key asks for more PBKDF2 iterations than allowed")
+            }
+            Self::Rsa(err) => write!(f, "invalid RSA key: {err}"),
         }
     }
 }
@@ -70,6 +101,7 @@ impl core::error::Error for Error {
             Self::Der(err) => Some(err),
             Self::Pem(err) => Some(err),
             Self::Rng(err) => Some(err),
+            Self::Rsa(err) => Some(err),
             _ => None,
         }
     }

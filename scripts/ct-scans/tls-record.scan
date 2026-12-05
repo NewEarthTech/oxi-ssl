@@ -1,0 +1,7 @@
+# The content type scan of a TLS 1.3 TLSInnerPlaintext. The padding after
+# the content hides its length, so the scan must not branch on, index by,
+# or stop at the content type it finds. The plaintext's own length is
+# public: it is the record's.
+package oxi-ssl-tls
+scope oxi-ssl-tls/src/record.rs
+root inner_content_type:inner.0

@@ -24,11 +24,12 @@ use std::fs;
 use std::path::PathBuf;
 use std::time::Instant;
 
-use oxi_ssl::asn1::Reader;
+use oxi_ssl::asn1::{OctetString, Reader, Writer};
 use oxi_ssl::x509::{
     AuthorityInfoAccess, AuthorityKeyIdentifier, BasicConstraints, Certificate,
-    CertificatePolicies, ExtendedKeyUsage, Extension, ExtensionValue, IssuerAltName, KeyUsage,
-    NameConstraints, SubjectAltName, SubjectKeyIdentifier,
+    CertificatePolicies, ExtendedKeyUsage, Extension, ExtensionValue, InhibitAnyPolicy,
+    IssuerAltName, KeyUsage, NameConstraints, PolicyConstraints, PolicyMappings, SubjectAltName,
+    SubjectKeyIdentifier,
 };
 use oxi_ssl_conformance::kat::vectors_dir;
 
@@ -154,11 +155,94 @@ fn view<T: ExtensionValue>(extension: &Extension) {
     }
 }
 
+/// The DER header length and contents length of the element `der` starts
+/// with; `der` has read as a certificate, so the lengths are definite.
+fn header(der: &[u8]) -> (usize, usize) {
+    match der[1] {
+        short if short < 0x80 => (2, usize::from(short)),
+        long => {
+            let octets = usize::from(long & 0x7f);
+            let length = der[2..2 + octets]
+                .iter()
+                .fold(0, |length, &octet| length << 8 | usize::from(octet));
+            (2 + octets, length)
+        }
+    }
+}
+
+/// The whole elements `contents` holds, in order.
+fn elements(mut contents: &[u8]) -> Vec<&[u8]> {
+    let mut out = Vec::new();
+    while !contents.is_empty() {
+        let (head, length) = header(contents);
+        let (element, rest) = contents.split_at(head + length);
+        out.push(element);
+        contents = rest;
+    }
+    out
+}
+
+fn contents_of(element: &[u8]) -> &[u8] {
+    let (head, length) = header(element);
+    &element[head..head + length]
+}
+
+/// Checks that each field re-encodes to the element bytes it was read
+/// from: the TBSCertificate, both signature algorithm fields, the issuer,
+/// the validity period, the subject, and each extension.
+fn fields_write_back(cert: &Certificate, input: &[u8]) {
+    let [certificate] = elements(input)[..] else {
+        panic!("one certificate element");
+    };
+    let parts = elements(contents_of(certificate));
+    assert_eq!(cert.tbs_der(), parts[0], "TBSCertificate");
+    assert_eq!(
+        cert.signature_algorithm().to_der(),
+        parts[1],
+        "signatureAlgorithm"
+    );
+    let tbs = elements(contents_of(parts[0]));
+    let skip = usize::from(tbs[0][0] == 0xa0);
+    assert_eq!(cert.tbs_signature().to_der(), tbs[skip + 1], "signature");
+    assert_eq!(cert.issuer().to_der(), tbs[skip + 2], "issuer");
+    let mut validity = Writer::new();
+    validity.sequence(|w| {
+        cert.validity().not_before.encode(w);
+        cert.validity().not_after.encode(w);
+    });
+    assert_eq!(validity.into_vec(), tbs[skip + 3], "validity");
+    assert_eq!(cert.subject().to_der(), tbs[skip + 4], "subject");
+    assert_eq!(
+        cert.subject_public_key_info(),
+        tbs[skip + 5],
+        "subjectPublicKeyInfo"
+    );
+    let read: Vec<&[u8]> = match tbs.last() {
+        Some(last) if last[0] == 0xa3 => elements(contents_of(contents_of(last))),
+        _ => Vec::new(),
+    };
+    assert_eq!(read.len(), cert.extensions().len(), "extensions");
+    for (extension, element) in cert.extensions().iter().zip(read) {
+        let mut writer = Writer::new();
+        writer.sequence(|w| {
+            w.write(extension.oid());
+            if extension.critical() {
+                w.write(&true);
+            }
+            w.write(&OctetString::new(extension.value()));
+        });
+        assert_eq!(writer.into_vec(), element, "extension {}", extension.oid());
+    }
+}
+
 /// Everything a reader does with a certificate that reads.
 fn exercise(cert: &Certificate, input: &[u8], check_signature: bool) {
-    assert_eq!(cert.to_der(), input, "a certificate that reads writes back");
-    let _ = (cert.issuer().to_der(), cert.subject().to_der());
-    let _ = cert.signature_algorithm().to_der();
+    assert_eq!(
+        cert.to_der(),
+        input,
+        "a certificate that reads keeps its bytes"
+    );
+    fields_write_back(cert, input);
     let _ = cert.public_key();
     for extension in cert.extensions() {
         view::<BasicConstraints>(extension);
@@ -171,6 +255,9 @@ fn exercise(cert: &Certificate, input: &[u8], check_signature: bool) {
         view::<NameConstraints>(extension);
         view::<CertificatePolicies>(extension);
         view::<AuthorityInfoAccess>(extension);
+        view::<PolicyMappings>(extension);
+        view::<PolicyConstraints>(extension);
+        view::<InhibitAnyPolicy>(extension);
     }
     if check_signature {
         let _ = cert.verify_issued_by(cert);

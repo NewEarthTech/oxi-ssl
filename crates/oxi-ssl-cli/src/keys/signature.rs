@@ -55,7 +55,7 @@ impl SignatureParams {
     /// Sets the parameter `name` to `value` for a key of `algorithm`, by
     /// the oracle's rules. `None` for a name or value it does not take,
     /// which the oracle refuses when the parameter is set.
-    pub fn set(&mut self, algorithm: KeyAlgorithm, name: &str, value: &str) -> Option<()> {
+    pub fn set(&mut self, algorithm: KeyAlgorithm, name: &[u8], value: &[u8]) -> Option<()> {
         let (entropy_len, ml_dsa) = match algorithm {
             KeyAlgorithm::MlDsa(_) => (ML_DSA_RND_LEN, true),
             KeyAlgorithm::SlhDsa(set) => (set.n(), false),
@@ -65,21 +65,21 @@ impl SignatureParams {
             _ => return None,
         };
         match name {
-            "deterministic" => {
+            b"deterministic" => {
                 let value = int_value(value)?;
                 // ML-DSA turns deterministic signing on for 1 alone.
                 self.deterministic = if ml_dsa { value == 1 } else { switch(value) };
             }
-            "test-entropy" | "hextest-entropy" => {
-                let entropy = text_or_hex(name == "hextest-entropy", value)?;
+            b"test-entropy" | b"hextest-entropy" => {
+                let entropy = text_or_hex(name == b"hextest-entropy", value)?;
                 if entropy.len() != entropy_len {
                     return None;
                 }
                 self.entropy = Some(entropy);
             }
-            "context-string" | "hexcontext-string" => self.set_context(name, value)?,
-            "message-encoding" => self.raw = !switch(int_value(value)?),
-            "mu" if ml_dsa => self.mu = switch(int_value(value)?),
+            b"context-string" | b"hexcontext-string" => self.set_context(name, value)?,
+            b"message-encoding" => self.raw = !switch(int_value(value)?),
+            b"mu" if ml_dsa => self.mu = switch(int_value(value)?),
             _ => return None,
         }
         Some(())
@@ -88,20 +88,20 @@ impl SignatureParams {
     /// The parameters an Ed25519 or Ed448 key takes: `instance`, any of the
     /// five variant names in any case, where the other curve's names mean
     /// the pure variant, and the context string.
-    fn set_eddsa(&mut self, ed448: bool, name: &str, value: &str) -> Option<()> {
+    fn set_eddsa(&mut self, ed448: bool, name: &[u8], value: &[u8]) -> Option<()> {
         match name {
-            "instance" => {
+            b"instance" => {
                 let variant = value.to_ascii_lowercase();
-                self.instance = match (variant.as_str(), ed448) {
-                    ("ed25519ctx", false) => EdInstance::Context,
-                    ("ed25519ph", false) | ("ed448ph", true) => EdInstance::Prehash,
-                    ("ed25519" | "ed25519ctx" | "ed25519ph" | "ed448" | "ed448ph", _) => {
+                self.instance = match (variant.as_slice(), ed448) {
+                    (b"ed25519ctx", false) => EdInstance::Context,
+                    (b"ed25519ph", false) | (b"ed448ph", true) => EdInstance::Prehash,
+                    (b"ed25519" | b"ed25519ctx" | b"ed25519ph" | b"ed448" | b"ed448ph", _) => {
                         EdInstance::Pure
                     }
                     _ => return None,
                 };
             }
-            "context-string" | "hexcontext-string" => self.set_context(name, value)?,
+            b"context-string" | b"hexcontext-string" => self.set_context(name, value)?,
             _ => return None,
         }
         Some(())
@@ -109,8 +109,8 @@ impl SignatureParams {
 
     /// Sets the context from `context-string` or `hexcontext-string`; it
     /// may be at most 255 bytes.
-    fn set_context(&mut self, name: &str, value: &str) -> Option<()> {
-        let context = text_or_hex(name == "hexcontext-string", value)?;
+    fn set_context(&mut self, name: &[u8], value: &[u8]) -> Option<()> {
+        let context = text_or_hex(name == b"hexcontext-string", value)?;
         if context.len() > MAX_CONTEXT {
             return None;
         }
@@ -240,19 +240,16 @@ mod tests {
     #[test]
     fn each_family_takes_its_own_parameters() {
         let mut params = SignatureParams::default();
-        assert_eq!(params.set(ML_DSA_44, "mu", "1"), Some(()));
-        assert_eq!(params.set(SLH_128F, "mu", "1"), None);
-        assert_eq!(params.set(ML_DSA_44, "hextest-entropy", "00"), None);
+        assert_eq!(params.set(ML_DSA_44, b"mu", b"1"), Some(()));
+        assert_eq!(params.set(SLH_128F, b"mu", b"1"), None);
+        assert_eq!(params.set(ML_DSA_44, b"hextest-entropy", b"00"), None);
         assert_eq!(
-            params.set(SLH_128F, "test-entropy", "0123456789abcdef"),
+            params.set(SLH_128F, b"test-entropy", b"0123456789abcdef"),
             Some(())
         );
+        assert_eq!(params.set(ML_DSA_44, b"context-string", &[b'a'; 256]), None);
         assert_eq!(
-            params.set(ML_DSA_44, "context-string", &"a".repeat(256)),
-            None
-        );
-        assert_eq!(
-            params.set(ML_DSA_44, "context-string", &"a".repeat(255)),
+            params.set(ML_DSA_44, b"context-string", &[b'a'; 255]),
             Some(())
         );
     }
@@ -260,9 +257,9 @@ mod tests {
     #[test]
     fn ml_dsa_is_deterministic_for_one_alone() {
         let mut params = SignatureParams::default();
-        let _ = params.set(ML_DSA_44, "deterministic", "2");
+        let _ = params.set(ML_DSA_44, b"deterministic", b"2");
         assert!(!params.deterministic);
-        let _ = params.set(SLH_128F, "deterministic", "2");
+        let _ = params.set(SLH_128F, b"deterministic", b"2");
         assert!(params.deterministic);
     }
 
@@ -273,7 +270,7 @@ mod tests {
             &[7; 32],
         ));
         let mut signing = SignatureParams::default();
-        let _ = signing.set(ML_DSA_44, "context-string", "abc");
+        let _ = signing.set(ML_DSA_44, b"context-string", b"abc");
         let signature = sign(&key, &signing, b"message").unwrap_or_default();
         let public = key.public_key();
         assert!(verify(&public, &signing, b"message", &signature));

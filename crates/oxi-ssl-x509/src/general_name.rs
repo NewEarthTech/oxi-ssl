@@ -133,12 +133,23 @@ fn unexpected(found: Tag) -> Error {
 pub(crate) fn decode_all(reader: &mut Reader<'_>) -> Result<Vec<GeneralName>, Error> {
     let mut names = Vec::new();
     while !reader.is_empty() {
-        names.push(GeneralName::decode(reader)?);
+        names.push(address(GeneralName::decode(reader)?)?);
     }
     if names.is_empty() {
         return Err(Error::InvalidValue);
     }
     Ok(names)
+}
+
+/// A name, refused when it is an iPAddress that is not four octets (IPv4) or
+/// sixteen (IPv6), as RFC 5280 section 4.2.1.6 requires of a name.
+pub(crate) fn address(name: GeneralName) -> Result<GeneralName, Error> {
+    match &name {
+        GeneralName::IpAddress(octets) if octets.len() != 4 && octets.len() != 16 => {
+            Err(Error::InvalidValue)
+        }
+        _ => Ok(name),
+    }
 }
 
 pub(crate) fn encode_all(writer: &mut Writer, names: &[GeneralName]) {

@@ -1,0 +1,4 @@
+dgst: Bad format "nss2"; must be one of:  pem der b64 pkcs12 smime msblob nss text http pvk
+dgst: Invalid format "nss2" for option -keyform
+dgst: Use -help for summary.
+[..]

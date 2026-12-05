@@ -1,11 +1,14 @@
-//! Typed keys and their key files: PKCS#8 and SPKI, as DER and as PEM.
+//! Typed keys and their key files: PKCS#8, encrypted PKCS#8, and SPKI for
+//! every algorithm, SEC1 for EC keys, and PKCS#1 for RSA keys, as DER and as
+//! PEM.
 
 use alloc::borrow::Cow;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use oxi_ssl_asn1::{BitString, OctetString, Reader, Tag, Writer, ber_to_der};
+use oxi_ssl_asn1::{BitString, Null, OctetString, Reader, Tag, Writer, ber_to_der};
 use oxi_ssl_pkey::ec::{self, Curve};
+use oxi_ssl_pkey::rsa::{RsaPrivateKey, RsaPublicKey};
 use oxi_ssl_pkey::{ed448, ed25519, ml_dsa, ml_kem, slh_dsa, x448, x25519};
 use oxi_ssl_rand::Rng;
 #[cfg(feature = "std")]
@@ -14,13 +17,18 @@ use zeroize::Zeroizing;
 
 use crate::ec_der::{self, PointFormat};
 use crate::ml::{self, Chosen, SeededKey};
+use crate::rsa_der;
 use crate::{
-    AlgorithmIdentifier, DecodeOptions, EncodeOptions, Error, KeyAlgorithm, PrivateKeyInfo,
-    SubjectPublicKeyInfo,
+    AlgorithmIdentifier, DecodeOptions, EncodeOptions, EncryptOptions, EncryptedPrivateKeyInfo,
+    Error, KeyAlgorithm, Pbes2Parameters, PrivateKeyInfo, RsaPssParameters, SubjectPublicKeyInfo,
 };
 
 const PRIVATE_KEY_LABEL: &str = "PRIVATE KEY";
 const PUBLIC_KEY_LABEL: &str = "PUBLIC KEY";
+const ENCRYPTED_PRIVATE_KEY_LABEL: &str = "ENCRYPTED PRIVATE KEY";
+const EC_PRIVATE_KEY_LABEL: &str = "EC PRIVATE KEY";
+const RSA_PRIVATE_KEY_LABEL: &str = "RSA PRIVATE KEY";
+const RSA_PUBLIC_KEY_LABEL: &str = "RSA PUBLIC KEY";
 
 /// The IMPLICIT component of OneAsymmetricKey that BER can split into
 /// segments: `publicKey [1] BIT STRING` (RFC 5958 section 2). The `[0]`
@@ -31,6 +39,48 @@ const ONE_ASYMMETRIC_KEY_IMPLICIT: [(u32, Tag); 1] = [(1, Tag::BIT_STRING)];
 /// The most DER a key file's BER may rewrite to. The largest key oxi-ssl
 /// reads, RSA at 16,384 bits in PKCS#8, takes under 10 KiB.
 const MAX_KEY_DER: usize = 1 << 20;
+
+/// What a key's AlgorithmIdentifier carries besides the identifier: nothing
+/// (RFC 8410 and the post-quantum keys), NULL (`rsaEncryption`, RFC 3279
+/// section 2.3.1), a named curve (RFC 5480), or an RSA-PSS key's optional
+/// RSASSA-PSS-params (RFC 4055 section 3.1).
+#[derive(Clone, Copy)]
+enum Parameters {
+    Absent,
+    Null,
+    Curve(Curve),
+    Pss(Option<RsaPssParameters>),
+}
+
+impl Parameters {
+    /// The parameters `algorithm` takes, read from `identifier`, whose
+    /// nested DER sits one level below `depth`.
+    fn decode(
+        algorithm: KeyAlgorithm,
+        identifier: &AlgorithmIdentifier<'_>,
+        depth: &Reader<'_>,
+    ) -> Result<Self, Error> {
+        match (algorithm, identifier.parameters()) {
+            (KeyAlgorithm::Ec, _) => ec_der::named_curve(identifier).map(Self::Curve),
+            (KeyAlgorithm::Rsa, Some([0x05, 0x00])) => Ok(Self::Null),
+            (KeyAlgorithm::RsaPss, None) => Ok(Self::Pss(None)),
+            (KeyAlgorithm::RsaPss, Some(der)) => {
+                RsaPssParameters::decode(der, depth).map(|p| Self::Pss(Some(p)))
+            }
+            (KeyAlgorithm::Rsa, _) | (_, Some(_)) => Err(Error::InvalidParameters),
+            (_, None) => Ok(Self::Absent),
+        }
+    }
+
+    fn encode(self, writer: &mut Writer) {
+        match self {
+            Self::Absent | Self::Pss(None) => {}
+            Self::Null => writer.write(&Null),
+            Self::Curve(curve) => ec_der::write_parameters(writer, curve),
+            Self::Pss(Some(parameters)) => parameters.encode(writer),
+        }
+    }
+}
 
 /// A private key of any algorithm oxi-ssl reads from a key file.
 ///
@@ -76,6 +126,16 @@ pub enum PrivateKey {
     MlDsa(ml_dsa::SigningKey),
     /// An SLH-DSA key.
     SlhDsa(slh_dsa::SigningKey),
+    /// An RSA key under `rsaEncryption`.
+    Rsa(RsaPrivateKey),
+    /// An RSA key restricted to RSASSA-PSS signatures.
+    RsaPss {
+        /// The key.
+        key: RsaPrivateKey,
+        /// The restrictions on its signatures, or `None` for a key whose
+        /// identifier carries no parameters.
+        parameters: Option<RsaPssParameters>,
+    },
 }
 
 impl PrivateKey {
@@ -90,6 +150,8 @@ impl PrivateKey {
             Self::MlKem(key) => KeyAlgorithm::MlKem(key.parameter_set()),
             Self::MlDsa(key) => KeyAlgorithm::MlDsa(key.parameter_set()),
             Self::SlhDsa(key) => KeyAlgorithm::SlhDsa(key.parameter_set()),
+            Self::Rsa(_) => KeyAlgorithm::Rsa,
+            Self::RsaPss { .. } => KeyAlgorithm::RsaPss,
         }
     }
 
@@ -109,6 +171,11 @@ impl PrivateKey {
             Self::MlKem(key) => PublicKey::MlKem(key.encapsulation_key().clone()),
             Self::MlDsa(key) => PublicKey::MlDsa(key.verifying_key()),
             Self::SlhDsa(key) => PublicKey::SlhDsa(key.verifying_key()),
+            Self::Rsa(key) => PublicKey::Rsa(key.public_key().clone()),
+            Self::RsaPss { key, parameters } => PublicKey::RsaPss {
+                key: key.public_key().clone(),
+                parameters: *parameters,
+            },
         }
     }
 
@@ -128,15 +195,16 @@ impl PrivateKey {
     ///
     /// The private key must be a form its algorithm defines: an OCTET
     /// STRING inside the OCTET STRING for the RFC 8410 curves, an
-    /// ECPrivateKey for EC, one of the [`MlKeyFormat`](crate::MlKeyFormat)
-    /// forms that `options` enables for ML-KEM and ML-DSA, and the raw 4n
-    /// bytes for SLH-DSA. A v2 public key and attributes are read past, as
-    /// OpenSSL reads past them.
+    /// ECPrivateKey for EC, an RSAPrivateKey for RSA and RSA-PSS, one of the
+    /// [`MlKeyFormat`](crate::MlKeyFormat) forms that `options` enables for
+    /// ML-KEM and ML-DSA, and the raw 4n bytes for SLH-DSA. A v2 public key
+    /// and attributes are read past, as OpenSSL reads past them.
     ///
     /// An ML-KEM key loaded from its expanded form, without its seed, must
     /// pass a pairwise test, as OpenSSL's import does by default: it
     /// decapsulates an encapsulation of a fresh 32-byte message drawn from
-    /// `rng`. No other key draws from `rng`.
+    /// `rng`. No other key draws from `rng`. An RSA key must pass the RSA
+    /// module's import checks ([`RsaPrivateKey::from_components`]).
     ///
     /// # Errors
     ///
@@ -144,48 +212,66 @@ impl PrivateKey {
     /// implement, [`Error::InvalidParameters`], [`Error::ExplicitParameters`]
     /// or [`Error::UnsupportedCurve`] for parameters the algorithm does not
     /// take, [`Error::InvalidPrivateKey`] for a key in no form, of the wrong
-    /// length, or out of range, [`Error::FormatDisabled`] for an ML-KEM or
+    /// length, or out of range, an RSA value that is negative or longer than
+    /// the modulus allows, [`Error::FormatDisabled`] for an ML-KEM or
     /// ML-DSA form `options` leaves out, and [`Error::KeyMismatch`] for an
     /// EC key whose public key is not its own, an ML-KEM or ML-DSA key whose
     /// seed and expanded key disagree, an ML-KEM key that fails its pairwise
-    /// test, or an SLH-DSA key whose PK.root does not match its seeds, and
-    /// [`Error::Rng`] when `rng` fails.
+    /// test, or an SLH-DSA key whose PK.root does not match its seeds,
+    /// [`Error::Rsa`] for an RSA key the RSA module refuses, a key with more
+    /// than two primes among them, and [`Error::Rng`] when `rng` fails.
     pub fn from_pkcs8_with(
         info: &PrivateKeyInfo<'_>,
         options: &DecodeOptions,
         rng: &mut impl Rng,
     ) -> Result<Self, Error> {
+        Self::from_info(info, &Reader::new(&[]), options, rng)
+    }
+
+    /// [`PrivateKey::from_pkcs8_with`] with the private key's DER read one
+    /// level below `depth`, the reader over the PrivateKeyInfo's fields, so
+    /// nesting counts on through every DER inside an OCTET STRING.
+    fn from_info(
+        info: &PrivateKeyInfo<'_>,
+        depth: &Reader<'_>,
+        options: &DecodeOptions,
+        rng: &mut impl Rng,
+    ) -> Result<Self, Error> {
         let algorithm =
             KeyAlgorithm::from_oid(info.algorithm.oid()).ok_or(Error::UnknownAlgorithm)?;
-        if algorithm != KeyAlgorithm::Ec {
-            no_parameters(&info.algorithm)?;
-        }
+        let parameters = Parameters::decode(algorithm, &info.algorithm, depth)?;
         let private_key = info.private_key;
-        let key = match algorithm {
-            KeyAlgorithm::X25519 => Self::X25519(x25519::PrivateKey::from_bytes(
-                curve_private_key(private_key)?,
+        let key = match (algorithm, parameters) {
+            (KeyAlgorithm::X25519, _) => Self::X25519(x25519::PrivateKey::from_bytes(
+                curve_private_key(private_key, depth)?,
             )),
-            KeyAlgorithm::X448 => Self::X448(x448::PrivateKey::from_bytes(curve_private_key(
+            (KeyAlgorithm::X448, _) => Self::X448(x448::PrivateKey::from_bytes(curve_private_key(
                 private_key,
+                depth,
             )?)),
-            KeyAlgorithm::Ed25519 => Self::Ed25519(ed25519::SigningKey::from_seed(
-                curve_private_key(private_key)?,
+            (KeyAlgorithm::Ed25519, _) => Self::Ed25519(ed25519::SigningKey::from_seed(
+                curve_private_key(private_key, depth)?,
             )),
-            KeyAlgorithm::Ed448 => Self::Ed448(ed448::SigningKey::from_seed(curve_private_key(
-                private_key,
-            )?)),
-            KeyAlgorithm::Ec => {
-                let curve = ec_der::named_curve(&info.algorithm)?;
-                let decoded = ec_der::decode_private_key(curve, private_key)?;
+            (KeyAlgorithm::Ed448, _) => Self::Ed448(ed448::SigningKey::from_seed(
+                curve_private_key(private_key, depth)?,
+            )),
+            (KeyAlgorithm::Ec, Parameters::Curve(curve)) => {
+                let mut inner = depth.encapsulated(private_key)?;
+                let decoded = ec_der::decode_private_key(Some(curve), &mut inner)?;
+                inner.finish()?;
                 Self::Ec {
                     key: decoded.key,
                     point_format: decoded.point_format,
                     public_key_included: decoded.public_key_included,
                 }
             }
-            KeyAlgorithm::MlKem(set) => Self::MlKem(ml::decode(set, private_key, options, rng)?),
-            KeyAlgorithm::MlDsa(set) => Self::MlDsa(ml::decode(set, private_key, options, rng)?),
-            KeyAlgorithm::SlhDsa(set) => Self::SlhDsa(
+            (KeyAlgorithm::MlKem(set), _) => {
+                Self::MlKem(ml::decode(set, private_key, depth, options, rng)?)
+            }
+            (KeyAlgorithm::MlDsa(set), _) => {
+                Self::MlDsa(ml::decode(set, private_key, depth, options, rng)?)
+            }
+            (KeyAlgorithm::SlhDsa(set), _) => Self::SlhDsa(
                 slh_dsa::SigningKey::from_bytes(set, private_key).map_err(|error| {
                     if matches!(error, slh_dsa::Error::RootMismatch) {
                         Error::KeyMismatch
@@ -194,6 +280,12 @@ impl PrivateKey {
                     }
                 })?,
             ),
+            (KeyAlgorithm::Rsa, _) => Self::Rsa(rsa_private_key(private_key, depth)?),
+            (KeyAlgorithm::RsaPss, Parameters::Pss(parameters)) => Self::RsaPss {
+                key: rsa_private_key(private_key, depth)?,
+                parameters,
+            },
+            (KeyAlgorithm::Ec | KeyAlgorithm::RsaPss, _) => return Err(Error::InvalidParameters),
         };
         Ok(key)
     }
@@ -226,7 +318,10 @@ impl PrivateKey {
         rng: &mut impl Rng,
     ) -> Result<Self, Error> {
         let der = ber_to_der(der, &ONE_ASYMMETRIC_KEY_IMPLICIT, MAX_KEY_DER)?;
-        Self::from_pkcs8_with(&PrivateKeyInfo::from_der(&der)?, options, rng)
+        let mut reader = Reader::new(&der);
+        let (info, depth) = PrivateKeyInfo::decode_fields(&mut reader)?;
+        reader.finish()?;
+        Self::from_info(&info, &depth, options, rng)
     }
 
     /// Reads the first `PRIVATE KEY` block of PEM text that decodes, with
@@ -289,7 +384,7 @@ impl PrivateKey {
     fn write(&self, writer: &mut Writer, chosen: Option<&Chosen<'_>>) {
         writer.sequence(|w| {
             w.write(&0u64);
-            write_algorithm(w, self.algorithm(), self.curve());
+            write_algorithm(w, self.algorithm(), self.parameters());
             // The privateKey OCTET STRING holds the algorithm's own form,
             // written straight into it so no other buffer holds the key.
             match self {
@@ -302,11 +397,14 @@ impl PrivateKey {
                     point_format,
                     public_key_included,
                 } => w.constructed(Tag::OCTET_STRING, |w| {
-                    ec_der::encode_private_key(w, key, *point_format, *public_key_included);
+                    ec_der::encode_private_key(w, key, *point_format, *public_key_included, false);
                 }),
                 Self::MlKem(key) => ml::encode(w, key, chosen),
                 Self::MlDsa(key) => ml::encode(w, key, chosen),
                 Self::SlhDsa(key) => w.element(Tag::OCTET_STRING, &key.to_bytes()),
+                Self::Rsa(key) | Self::RsaPss { key, .. } => {
+                    w.constructed(Tag::OCTET_STRING, |w| rsa_der::encode_private_key(w, key));
+                }
             }
         });
     }
@@ -345,11 +443,287 @@ impl PrivateKey {
         Ok(oxi_ssl_pem::encode(PRIVATE_KEY_LABEL, &der))
     }
 
-    fn curve(&self) -> Option<Curve> {
+    fn parameters(&self) -> Parameters {
         match self {
-            Self::Ec { key, .. } => Some(key.curve()),
-            _ => None,
+            Self::Ec { key, .. } => Parameters::Curve(key.curve()),
+            Self::Rsa(_) => Parameters::Null,
+            Self::RsaPss { parameters, .. } => Parameters::Pss(*parameters),
+            _ => Parameters::Absent,
         }
+    }
+
+    /// Reads an encrypted PKCS#8 key, an EncryptedPrivateKeyInfo, with the
+    /// default [`DecodeOptions`] and the operating system's generator for
+    /// the ML-KEM pairwise test.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`PrivateKey::from_encrypted_der_with`].
+    #[cfg(feature = "std")]
+    pub fn from_encrypted_der(der: &[u8], passphrase: &[u8]) -> Result<Self, Error> {
+        Self::from_encrypted_der_with(der, passphrase, &DecodeOptions::default(), &mut SystemRng)
+    }
+
+    /// Reads an encrypted PKCS#8 key (RFC 5958, section 3), decrypting it
+    /// with `passphrase`, taken as bytes, then reading the PrivateKeyInfo
+    /// inside as [`PrivateKey::from_der_with`] does.
+    ///
+    /// The file and the decrypted PrivateKeyInfo may each be BER, as for
+    /// [`PrivateKey::from_der_with`]. The decrypted bytes stay in wiped
+    /// buffers, and the DER inside them is read with the nesting count of
+    /// the file around it.
+    ///
+    /// ```
+    /// use oxi_ssl_pkcs::{EncryptOptions, PrivateKey};
+    /// use oxi_ssl_pkey::ed25519::SigningKey;
+    /// use oxi_ssl_rand::SystemRng;
+    ///
+    /// let key = PrivateKey::from(SigningKey::from_seed(&[7; 32]));
+    /// let der = key.to_encrypted_der(b"passphrase", &EncryptOptions::default(), &mut SystemRng)?;
+    /// let read = PrivateKey::from_encrypted_der(&der, b"passphrase")?;
+    /// assert_eq!(read.public_key(), key.public_key());
+    /// assert!(PrivateKey::from_encrypted_der(&der, b"wrong").is_err());
+    /// # Ok::<(), oxi_ssl_pkcs::Error>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Der`] when `der` is not an EncryptedPrivateKeyInfo, the
+    /// errors of [`EncryptedPrivateKeyInfo::decrypt`], so
+    /// [`Error::UnsupportedEncryption`] for a scheme oxi-ssl lacks,
+    /// [`Error::TooManyIterations`] for more PBKDF2 iterations than
+    /// `options.max_iterations`, checked before anything is derived, and
+    /// [`Error::DecryptionFailed`] for a wrong passphrase, which is also the
+    /// error when the decrypted bytes are not a PrivateKeyInfo, and the
+    /// errors of [`PrivateKey::from_pkcs8_with`] for the key inside.
+    pub fn from_encrypted_der_with(
+        der: &[u8],
+        passphrase: &[u8],
+        options: &DecodeOptions,
+        rng: &mut impl Rng,
+    ) -> Result<Self, Error> {
+        let der = ber_to_der(der, &[], MAX_KEY_DER)?;
+        let mut reader = Reader::new(&der);
+        let (encrypted, depth) = EncryptedPrivateKeyInfo::decode_fields(&mut reader)?;
+        reader.finish()?;
+        let (plaintext, padding_valid) =
+            encrypted.decrypt_at(passphrase, &depth, options.max_iterations)?;
+        // The plaintext is read as a PrivateKeyInfo whether or not its
+        // padding checked, so the time reading takes does not tell the two
+        // apart, and either failure gives the error a wrong passphrase gives.
+        // `ber_to_der` refuses bytes after the PrivateKeyInfo.
+        let plaintext = ber_to_der(&plaintext, &ONE_ASYMMETRIC_KEY_IMPLICIT, MAX_KEY_DER).ok();
+        let mut inner = depth.encapsulated(plaintext.as_ref().map_or(&[], |der| der.as_slice()))?;
+        match PrivateKeyInfo::decode_fields(&mut inner) {
+            Ok((info, info_depth)) if bool::from(padding_valid) => {
+                Self::from_info(&info, &info_depth, options, rng)
+            }
+            _ => Err(Error::DecryptionFailed),
+        }
+    }
+
+    /// Reads the first `ENCRYPTED PRIVATE KEY` block of PEM text that
+    /// decodes, with the default [`DecodeOptions`] and the operating
+    /// system's generator for the ML-KEM pairwise test.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`PrivateKey::from_encrypted_pem_with`].
+    #[cfg(feature = "std")]
+    pub fn from_encrypted_pem(text: &[u8], passphrase: &[u8]) -> Result<Self, Error> {
+        Self::from_encrypted_pem_with(text, passphrase, &DecodeOptions::default(), &mut SystemRng)
+    }
+
+    /// Reads the first `ENCRYPTED PRIVATE KEY` block of PEM text that
+    /// decodes, as [`PrivateKey::from_encrypted_der_with`] reads DER.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::MissingPemBlock`] when the text has no `ENCRYPTED PRIVATE
+    /// KEY` block, [`Error::Pem`] with the first one's error when none
+    /// decodes, and the errors of [`PrivateKey::from_encrypted_der_with`].
+    pub fn from_encrypted_pem_with(
+        text: &[u8],
+        passphrase: &[u8],
+        options: &DecodeOptions,
+        rng: &mut impl Rng,
+    ) -> Result<Self, Error> {
+        let block = pem_block(text, ENCRYPTED_PRIVATE_KEY_LABEL)?;
+        Self::from_encrypted_der_with(block.contents(), passphrase, options, rng)
+    }
+
+    /// The key's default PKCS#8 encoding, encrypted under `passphrase` with
+    /// PBES2 as `options` sets it, and a fresh salt and IV from `rng`: the
+    /// DER of an EncryptedPrivateKeyInfo, as `openssl pkcs8 -topk8` writes
+    /// it. The plaintext is wiped once encrypted.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Rng`] when `rng` fails, and the errors of
+    /// [`EncryptedPrivateKeyInfo::encrypt`].
+    pub fn to_encrypted_der(
+        &self,
+        passphrase: &[u8],
+        options: &EncryptOptions,
+        rng: &mut impl Rng,
+    ) -> Result<Vec<u8>, Error> {
+        let parameters = Pbes2Parameters::generate(options, rng)?;
+        EncryptedPrivateKeyInfo::encrypt(&self.to_der(), passphrase, &parameters)
+    }
+
+    /// [`PrivateKey::to_encrypted_der`] in an `ENCRYPTED PRIVATE KEY` PEM
+    /// block.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`PrivateKey::to_encrypted_der`].
+    pub fn to_encrypted_pem(
+        &self,
+        passphrase: &[u8],
+        options: &EncryptOptions,
+        rng: &mut impl Rng,
+    ) -> Result<String, Error> {
+        let der = self.to_encrypted_der(passphrase, options, rng)?;
+        let mut pem = oxi_ssl_pem::encode(ENCRYPTED_PRIVATE_KEY_LABEL, &der);
+        Ok(core::mem::take(&mut *pem))
+    }
+
+    /// Reads a bare SEC1 ECPrivateKey (RFC 5915), the form OpenSSL calls
+    /// traditional: `pkey -traditional`, `ec`, and OpenSSL 3.5's
+    /// `genpkey -outform DER` write it. The `[0]` parameters must name the
+    /// curve, and the `[1]` public key, when present, must be the scalar's.
+    /// BER is accepted, as for PKCS#8.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Der`] when `der` is not an ECPrivateKey,
+    /// [`Error::UnsupportedVersion`] for a version other than 1,
+    /// [`Error::InvalidParameters`] when the parameters are missing or are
+    /// not a named curve, [`Error::ExplicitParameters`] and
+    /// [`Error::UnsupportedCurve`] as for PKCS#8, [`Error::InvalidPrivateKey`]
+    /// for a scalar out of range, and [`Error::InvalidPublicKey`] or
+    /// [`Error::KeyMismatch`] for a public key that is not a point or not
+    /// the scalar's.
+    pub fn from_sec1_der(der: &[u8]) -> Result<Self, Error> {
+        let der = ber_to_der(der, &[], MAX_KEY_DER)?;
+        let mut reader = Reader::new(&der);
+        let decoded = ec_der::decode_private_key(None, &mut reader)?;
+        reader.finish()?;
+        Ok(Self::Ec {
+            key: decoded.key,
+            point_format: decoded.point_format,
+            public_key_included: decoded.public_key_included,
+        })
+    }
+
+    /// Reads the first `EC PRIVATE KEY` block of PEM text that decodes.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::MissingPemBlock`] when the text has no `EC PRIVATE KEY`
+    /// block, [`Error::Pem`] with the first one's error when none decodes
+    /// (an encrypted legacy block, with `Proc-Type` and `DEK-Info` headers,
+    /// gives [`oxi_ssl_pem::Error::Headers`]), and the errors of
+    /// [`PrivateKey::from_sec1_der`].
+    pub fn from_sec1_pem(text: &[u8]) -> Result<Self, Error> {
+        Self::from_sec1_der(pem_block(text, EC_PRIVATE_KEY_LABEL)?.contents())
+    }
+
+    /// An EC key as a SEC1 ECPrivateKey, written as OpenSSL writes it: the
+    /// scalar, the named curve in `[0]`, and the public key in `[1]` unless
+    /// the key was read without one. Zeroized on drop.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::NoOutputFormat`] for a key that is not EC.
+    pub fn to_sec1_der(&self) -> Result<Zeroizing<Vec<u8>>, Error> {
+        let Self::Ec {
+            key,
+            point_format,
+            public_key_included,
+        } = self
+        else {
+            return Err(Error::NoOutputFormat);
+        };
+        let mut writer = Writer::new();
+        ec_der::encode_private_key(&mut writer, key, *point_format, *public_key_included, true);
+        Ok(Zeroizing::new(writer.into_vec()))
+    }
+
+    /// [`PrivateKey::to_sec1_der`] in an `EC PRIVATE KEY` PEM block, as
+    /// `openssl pkey -traditional` writes it. Zeroized on drop.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`PrivateKey::to_sec1_der`].
+    pub fn to_sec1_pem(&self) -> Result<Zeroizing<String>, Error> {
+        Ok(oxi_ssl_pem::encode(
+            EC_PRIVATE_KEY_LABEL,
+            &self.to_sec1_der()?,
+        ))
+    }
+
+    /// Reads a PKCS#1 RSAPrivateKey (RFC 8017, appendix A.1.2), the form
+    /// OpenSSL calls traditional for RSA, as an `rsaEncryption` key. The
+    /// key must pass the RSA module's import checks. BER is accepted, as
+    /// for PKCS#8.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Der`] when `der` is not an RSAPrivateKey,
+    /// [`Error::UnsupportedVersion`] for a version other than 0 (two primes)
+    /// and 1 with more primes, [`Error::InvalidPrivateKey`] for a negative
+    /// value or one longer than the modulus allows, refused before any
+    /// arithmetic, and [`Error::Rsa`] for a key the RSA module refuses, a key
+    /// with more than two primes among them.
+    pub fn from_pkcs1_der(der: &[u8]) -> Result<Self, Error> {
+        let der = ber_to_der(der, &[], MAX_KEY_DER)?;
+        let mut reader = Reader::new(&der);
+        let key = rsa_der::decode_private_key(&mut reader)?;
+        reader.finish()?;
+        Ok(Self::Rsa(key))
+    }
+
+    /// Reads the first `RSA PRIVATE KEY` block of PEM text that decodes.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::MissingPemBlock`] when the text has no `RSA PRIVATE KEY`
+    /// block, [`Error::Pem`] with the first one's error when none decodes
+    /// (an encrypted legacy block gives [`oxi_ssl_pem::Error::Headers`]),
+    /// and the errors of [`PrivateKey::from_pkcs1_der`].
+    pub fn from_pkcs1_pem(text: &[u8]) -> Result<Self, Error> {
+        Self::from_pkcs1_der(pem_block(text, RSA_PRIVATE_KEY_LABEL)?.contents())
+    }
+
+    /// An `rsaEncryption` key as a PKCS#1 RSAPrivateKey, as `openssl pkey
+    /// -traditional` writes it. Zeroized on drop.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::NoOutputFormat`] for a key that is not `rsaEncryption`,
+    /// RSA-PSS included: OpenSSL writes an RSA-PSS key's RSAPrivateKey under
+    /// `RSA-PSS PRIVATE KEY`, a label no reader takes, and oxi-ssl does not.
+    pub fn to_pkcs1_der(&self) -> Result<Zeroizing<Vec<u8>>, Error> {
+        let Self::Rsa(key) = self else {
+            return Err(Error::NoOutputFormat);
+        };
+        let mut writer = Writer::new();
+        rsa_der::encode_private_key(&mut writer, key);
+        Ok(Zeroizing::new(writer.into_vec()))
+    }
+
+    /// [`PrivateKey::to_pkcs1_der`] in an `RSA PRIVATE KEY` PEM block.
+    /// Zeroized on drop.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`PrivateKey::to_pkcs1_der`].
+    pub fn to_pkcs1_pem(&self) -> Result<Zeroizing<String>, Error> {
+        Ok(oxi_ssl_pem::encode(
+            RSA_PRIVATE_KEY_LABEL,
+            &self.to_pkcs1_der()?,
+        ))
     }
 }
 
@@ -406,6 +780,13 @@ impl From<slh_dsa::SigningKey> for PrivateKey {
     }
 }
 
+/// An `rsaEncryption` key.
+impl From<RsaPrivateKey> for PrivateKey {
+    fn from(key: RsaPrivateKey) -> Self {
+        Self::Rsa(key)
+    }
+}
+
 /// A public key of any algorithm oxi-ssl reads from a key file.
 ///
 /// It reads and writes SubjectPublicKeyInfo (RFC 5280, section 4.1.2.7) the
@@ -435,11 +816,21 @@ pub enum PublicKey {
     MlDsa(ml_dsa::VerifyingKey),
     /// An SLH-DSA key.
     SlhDsa(slh_dsa::VerifyingKey),
+    /// An RSA key under `rsaEncryption`.
+    Rsa(RsaPublicKey),
+    /// An RSA key restricted to RSASSA-PSS signatures.
+    RsaPss {
+        /// The key.
+        key: RsaPublicKey,
+        /// The restrictions on its signatures, or `None` for a key whose
+        /// identifier carries no parameters.
+        parameters: Option<RsaPssParameters>,
+    },
 }
 
 impl PartialEq for PublicKey {
     fn eq(&self, other: &Self) -> bool {
-        self.algorithm() == other.algorithm() && self.key_bytes() == other.key_bytes()
+        self.to_der() == other.to_der()
     }
 }
 
@@ -457,6 +848,8 @@ impl PublicKey {
             Self::MlKem(key) => KeyAlgorithm::MlKem(key.parameter_set()),
             Self::MlDsa(key) => KeyAlgorithm::MlDsa(key.parameter_set()),
             Self::SlhDsa(key) => KeyAlgorithm::SlhDsa(key.parameter_set()),
+            Self::Rsa(_) => KeyAlgorithm::Rsa,
+            Self::RsaPss { .. } => KeyAlgorithm::RsaPss,
         }
     }
 
@@ -467,10 +860,18 @@ impl PublicKey {
     /// [`Error::UnknownAlgorithm`] for an algorithm oxi-ssl does not
     /// implement, [`Error::InvalidParameters`], [`Error::ExplicitParameters`]
     /// or [`Error::UnsupportedCurve`] for parameters the algorithm does not
-    /// take, and [`Error::InvalidPublicKey`] for a key of the wrong length,
-    /// a BIT STRING with unused bits, or an Ed25519, Ed448, or EC key that is
-    /// not a point on its curve.
+    /// take, [`Error::InvalidPublicKey`] for a key of the wrong length,
+    /// a BIT STRING with unused bits, an Ed25519, Ed448, or EC key that is
+    /// not a point on its curve, or a negative RSA value, [`Error::Der`] for
+    /// an RSAPublicKey that is not DER, and [`Error::Rsa`] for an RSA key the
+    /// RSA module refuses.
     pub fn from_spki(spki: &SubjectPublicKeyInfo<'_>) -> Result<Self, Error> {
+        Self::from_spki_at(spki, &Reader::new(&[]))
+    }
+
+    /// [`PublicKey::from_spki`] with the key's DER read one level below
+    /// `depth`, the reader over the SubjectPublicKeyInfo's fields.
+    fn from_spki_at(spki: &SubjectPublicKeyInfo<'_>, depth: &Reader<'_>) -> Result<Self, Error> {
         let algorithm =
             KeyAlgorithm::from_oid(spki.algorithm.oid()).ok_or(Error::UnknownAlgorithm)?;
         let bits = &spki.subject_public_key;
@@ -478,34 +879,39 @@ impl PublicKey {
             return Err(Error::InvalidPublicKey);
         }
         let bytes = bits.as_bytes();
-        if algorithm != KeyAlgorithm::Ec {
-            no_parameters(&spki.algorithm)?;
-        }
-        let key = match algorithm {
-            KeyAlgorithm::X25519 => {
+        let parameters = Parameters::decode(algorithm, &spki.algorithm, depth)?;
+        let key = match (algorithm, parameters) {
+            (KeyAlgorithm::X25519, _) => {
                 Self::X25519(x25519::PublicKey::from_bytes(public_bytes(bytes)?))
             }
-            KeyAlgorithm::X448 => Self::X448(x448::PublicKey::from_bytes(public_bytes(bytes)?)),
-            KeyAlgorithm::Ed25519 => ed25519::VerifyingKey::from_bytes(public_bytes(bytes)?)
+            (KeyAlgorithm::X448, _) => {
+                Self::X448(x448::PublicKey::from_bytes(public_bytes(bytes)?))
+            }
+            (KeyAlgorithm::Ed25519, _) => ed25519::VerifyingKey::from_bytes(public_bytes(bytes)?)
                 .map(Self::Ed25519)
                 .map_err(|_| Error::InvalidPublicKey)?,
-            KeyAlgorithm::Ed448 => ed448::VerifyingKey::from_bytes(public_bytes(bytes)?)
+            (KeyAlgorithm::Ed448, _) => ed448::VerifyingKey::from_bytes(public_bytes(bytes)?)
                 .map(Self::Ed448)
                 .map_err(|_| Error::InvalidPublicKey)?,
-            KeyAlgorithm::Ec => {
-                let curve = ec_der::named_curve(&spki.algorithm)?;
+            (KeyAlgorithm::Ec, Parameters::Curve(curve)) => {
                 let (key, point_format) = ec_der::decode_point(curve, bytes)?;
                 Self::Ec { key, point_format }
             }
-            KeyAlgorithm::MlKem(set) => ml_kem::EncapsulationKey::from_bytes(set, bytes)
+            (KeyAlgorithm::MlKem(set), _) => ml_kem::EncapsulationKey::from_bytes(set, bytes)
                 .map(Self::MlKem)
                 .map_err(|_| Error::InvalidPublicKey)?,
-            KeyAlgorithm::MlDsa(set) => ml_dsa::VerifyingKey::from_bytes(set, bytes)
+            (KeyAlgorithm::MlDsa(set), _) => ml_dsa::VerifyingKey::from_bytes(set, bytes)
                 .map(Self::MlDsa)
                 .map_err(|_| Error::InvalidPublicKey)?,
-            KeyAlgorithm::SlhDsa(set) => slh_dsa::VerifyingKey::from_bytes(set, bytes)
+            (KeyAlgorithm::SlhDsa(set), _) => slh_dsa::VerifyingKey::from_bytes(set, bytes)
                 .map(Self::SlhDsa)
                 .map_err(|_| Error::InvalidPublicKey)?,
+            (KeyAlgorithm::Rsa, _) => Self::Rsa(rsa_public_key(bytes, depth)?),
+            (KeyAlgorithm::RsaPss, Parameters::Pss(parameters)) => Self::RsaPss {
+                key: rsa_public_key(bytes, depth)?,
+                parameters,
+            },
+            (KeyAlgorithm::Ec | KeyAlgorithm::RsaPss, _) => return Err(Error::InvalidParameters),
         };
         Ok(key)
     }
@@ -520,7 +926,10 @@ impl PublicKey {
     /// [`SubjectPublicKeyInfo::from_der`] and [`PublicKey::from_spki`].
     pub fn from_der(der: &[u8]) -> Result<Self, Error> {
         let der = ber_to_der(der, &[], MAX_KEY_DER)?;
-        Self::from_spki(&SubjectPublicKeyInfo::from_der(&der)?)
+        let mut reader = Reader::new(&der);
+        let (spki, depth) = SubjectPublicKeyInfo::decode_fields(&mut reader)?;
+        reader.finish()?;
+        Self::from_spki_at(&spki, &depth)
     }
 
     /// Reads the first `PUBLIC KEY` block of PEM text that decodes. Other
@@ -539,7 +948,7 @@ impl PublicKey {
     pub fn encode(&self, writer: &mut Writer) {
         let bytes = self.key_bytes();
         writer.sequence(|w| {
-            write_algorithm(w, self.algorithm(), self.curve());
+            write_algorithm(w, self.algorithm(), self.parameters());
             if let Ok(bits) = BitString::new(0, &bytes) {
                 w.write(&bits);
             }
@@ -557,6 +966,11 @@ impl PublicKey {
             Self::MlKem(key) => Cow::Borrowed(key.as_bytes()),
             Self::MlDsa(key) => Cow::Borrowed(key.as_bytes()),
             Self::SlhDsa(key) => Cow::Borrowed(key.as_bytes()),
+            Self::Rsa(key) | Self::RsaPss { key, .. } => {
+                let mut writer = Writer::new();
+                rsa_der::encode_public_key(&mut writer, key);
+                Cow::Owned(writer.into_vec())
+            }
         }
     }
 
@@ -573,11 +987,68 @@ impl PublicKey {
         core::mem::take(&mut *pem)
     }
 
-    fn curve(&self) -> Option<Curve> {
+    fn parameters(&self) -> Parameters {
         match self {
-            Self::Ec { key, .. } => Some(key.curve()),
-            _ => None,
+            Self::Ec { key, .. } => Parameters::Curve(key.curve()),
+            Self::Rsa(_) => Parameters::Null,
+            Self::RsaPss { parameters, .. } => Parameters::Pss(*parameters),
+            _ => Parameters::Absent,
         }
+    }
+
+    /// Reads a PKCS#1 RSAPublicKey (RFC 8017, appendix A.1.1), as `openssl
+    /// rsa -RSAPublicKey_out` writes it, as an `rsaEncryption` key. BER is
+    /// accepted, as for a SubjectPublicKeyInfo.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Der`] when `der` is not an RSAPublicKey,
+    /// [`Error::InvalidPublicKey`] for a negative value, and [`Error::Rsa`]
+    /// for a key the RSA module refuses.
+    pub fn from_pkcs1_der(der: &[u8]) -> Result<Self, Error> {
+        let der = ber_to_der(der, &[], MAX_KEY_DER)?;
+        let mut reader = Reader::new(&der);
+        let key = rsa_der::decode_public_key(&mut reader)?;
+        reader.finish()?;
+        Ok(Self::Rsa(key))
+    }
+
+    /// Reads the first `RSA PUBLIC KEY` block of PEM text that decodes.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::MissingPemBlock`] when the text has no `RSA PUBLIC KEY`
+    /// block, [`Error::Pem`] with the first one's error when none decodes,
+    /// and the errors of [`PublicKey::from_pkcs1_der`].
+    pub fn from_pkcs1_pem(text: &[u8]) -> Result<Self, Error> {
+        Self::from_pkcs1_der(pem_block(text, RSA_PUBLIC_KEY_LABEL)?.contents())
+    }
+
+    /// An `rsaEncryption` key as a PKCS#1 RSAPublicKey, as `openssl rsa
+    /// -RSAPublicKey_out` writes it.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::NoOutputFormat`] for a key that is not `rsaEncryption`,
+    /// RSA-PSS included: OpenSSL writes an RSA-PSS key's RSAPublicKey under
+    /// `RSA-PSS PUBLIC KEY`, a label no reader takes, and oxi-ssl does not.
+    pub fn to_pkcs1_der(&self) -> Result<Vec<u8>, Error> {
+        let Self::Rsa(key) = self else {
+            return Err(Error::NoOutputFormat);
+        };
+        let mut writer = Writer::new();
+        rsa_der::encode_public_key(&mut writer, key);
+        Ok(writer.into_vec())
+    }
+
+    /// [`PublicKey::to_pkcs1_der`] in an `RSA PUBLIC KEY` PEM block.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`PublicKey::to_pkcs1_der`].
+    pub fn to_pkcs1_pem(&self) -> Result<String, Error> {
+        let mut pem = oxi_ssl_pem::encode(RSA_PUBLIC_KEY_LABEL, &self.to_pkcs1_der()?);
+        Ok(core::mem::take(&mut *pem))
     }
 }
 
@@ -633,32 +1104,49 @@ impl From<slh_dsa::VerifyingKey> for PublicKey {
     }
 }
 
-/// Writes the algorithm identifier of a key: the algorithm's identifier,
-/// with the named curve as parameters for EC and no parameters otherwise
-/// (RFC 8410, section 3; RFC 5480, section 2.1.1).
-fn write_algorithm(writer: &mut Writer, algorithm: KeyAlgorithm, curve: Option<Curve>) {
-    writer.sequence(|w| {
-        w.write(&algorithm.oid());
-        if let Some(curve) = curve {
-            ec_der::write_parameters(w, curve);
-        }
-    });
+/// An `rsaEncryption` key.
+impl From<RsaPublicKey> for PublicKey {
+    fn from(key: RsaPublicKey) -> Self {
+        Self::Rsa(key)
+    }
 }
 
-fn no_parameters(algorithm: &AlgorithmIdentifier<'_>) -> Result<(), Error> {
-    match algorithm.parameters() {
-        None => Ok(()),
-        Some(_) => Err(Error::InvalidParameters),
-    }
+/// Writes the algorithm identifier of a key: the algorithm's identifier,
+/// then its parameters (RFC 8410, section 3; RFC 5480, section 2.1.1;
+/// RFC 3279, section 2.3.1; RFC 4055, section 3.1).
+fn write_algorithm(writer: &mut Writer, algorithm: KeyAlgorithm, parameters: Parameters) {
+    writer.sequence(|w| {
+        w.write(&algorithm.oid());
+        parameters.encode(w);
+    });
 }
 
 /// The private key of an RFC 8410 curve: `CurvePrivateKey ::= OCTET STRING`
 /// inside the privateKey OCTET STRING, of the curve's key length.
-fn curve_private_key<const N: usize>(private_key: &[u8]) -> Result<&[u8; N], Error> {
-    let mut reader = Reader::new(private_key);
+fn curve_private_key<'a, const N: usize>(
+    private_key: &'a [u8],
+    depth: &Reader<'a>,
+) -> Result<&'a [u8; N], Error> {
+    let mut reader = depth.encapsulated(private_key)?;
     let key = reader.read::<OctetString>()?.as_bytes();
     reader.finish()?;
     key.try_into().map_err(|_| Error::InvalidPrivateKey)
+}
+
+/// The RSAPrivateKey inside the privateKey OCTET STRING.
+fn rsa_private_key<'a>(private_key: &'a [u8], depth: &Reader<'a>) -> Result<RsaPrivateKey, Error> {
+    let mut reader = depth.encapsulated(private_key)?;
+    let key = rsa_der::decode_private_key(&mut reader)?;
+    reader.finish()?;
+    Ok(key)
+}
+
+/// The RSAPublicKey inside the subjectPublicKey BIT STRING.
+fn rsa_public_key<'a>(bytes: &'a [u8], depth: &Reader<'a>) -> Result<RsaPublicKey, Error> {
+    let mut reader = depth.encapsulated(bytes)?;
+    let key = rsa_der::decode_public_key(&mut reader)?;
+    reader.finish()?;
+    Ok(key)
 }
 
 /// Writes the privateKey OCTET STRING of an RFC 8410 curve key.

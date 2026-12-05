@@ -1,0 +1,4 @@
+pkey: Bad format "Pem"
+pkey: Invalid format "Pem" for option -inform
+pkey: Use -help for summary.
+[..]

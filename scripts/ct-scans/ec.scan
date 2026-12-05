@@ -1,0 +1,37 @@
+# ECDSA signing, deterministic signing, key generation, key loading, and ECDH
+# on P-256, P-384, and P-521: sign_with takes the private key d and the nonce
+# k, rfc6979::sign derives k from d, public_point computes k G (key
+# generation and signing), shared_x computes d Q, and assign_be_bytes parses
+# a private key or nonce. Verification reads only public data and has no
+# root.
+#
+# The functions named public branch, in their own lines, only on outcomes
+# the caller is told (crates/oxi-ssl-pkey/src/ec/mod.rs, "Side channels"):
+# affine and shared_x on whether a product is the point at infinity, which
+# no valid key or nonce gives and which is reported as an error; sign_with
+# on whether r or s is zero, and sign_with_candidates on whether a candidate
+# nonce was rejected, both of which FIPS 186-5 and RFC 6979 answer with a
+# new nonce, at odds below 2^-32; from_be_bytes on whether a key or nonce is
+# in [1, n - 1], which it reports. Code they call is still scanned.
+package oxi-ssl-pkey
+scope oxi-ssl-pkey/src/ec/
+public affine
+public shared_x
+public sign_with
+public sign_with_candidates
+public from_be_bytes
+root 5ecdsa9sign_withNtNtB4_6curves4P256Kj4_:d,k
+root 5ecdsa9sign_withNtNtB4_6curves4P384Kj6_:d,k
+root 5ecdsa9sign_withNtNtB4_6curves4P521Kj9_:d,k
+root 7rfc69794signNtNtB4_6curves4P256Kj4_:d
+root 7rfc69794signNtNtB4_6curves4P384Kj6_:d
+root 7rfc69794signNtNtB4_6curves4P521Kj9_:d
+root 4keys12public_pointNtNtB4_6curves4P256Kj4_:k
+root 4keys12public_pointNtNtB4_6curves4P384Kj6_:k
+root 4keys12public_pointNtNtB4_6curves4P521Kj9_:k
+root 4keys8shared_xNtNtB4_6curves4P256Kj4_:d
+root 4keys8shared_xNtNtB4_6curves4P384Kj6_:d
+root 4keys8shared_xNtNtB4_6curves4P521Kj9_:d
+root 12SecretScalarNtNtB4_6curves4P256Kj4_E15assign_be_bytes:bytes.0
+root 12SecretScalarNtNtB4_6curves4P384Kj6_E15assign_be_bytes:bytes.0
+root 12SecretScalarNtNtB4_6curves4P521Kj9_E15assign_be_bytes:bytes.0

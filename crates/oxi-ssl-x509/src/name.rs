@@ -399,6 +399,46 @@ mod tests {
         );
     }
 
+    /// A name of one commonName whose value is the element `tag` holding
+    /// `contents`.
+    fn common_name_of(tag: u8, contents: &[u8]) -> alloc::vec::Vec<u8> {
+        let mut value = alloc::vec![tag, u8::try_from(contents.len()).expect("short")];
+        value.extend_from_slice(contents);
+        let mut atv = alloc::vec![0x06, 0x03, 0x55, 0x04, 0x03];
+        atv.extend(value);
+        let wrap = |tag: u8, inner: alloc::vec::Vec<u8>| {
+            let mut out = alloc::vec![tag, u8::try_from(inner.len()).expect("short")];
+            out.extend(inner);
+            out
+        };
+        wrap(0x30, wrap(0x31, wrap(0x30, atv)))
+    }
+
+    #[test]
+    fn restricted_strings_refuse_characters_outside_their_sets() {
+        let refused = Err(Error::Der(oxi_ssl_asn1::Error::InvalidString));
+        assert_eq!(
+            Name::from_der(&common_name_of(0x12, b"A")),
+            refused,
+            "NumericString"
+        );
+        assert!(Name::from_der(&common_name_of(0x12, b"0 9")).is_ok());
+        assert_eq!(
+            Name::from_der(&common_name_of(0x1a, &[0x7f])),
+            refused,
+            "VisibleString"
+        );
+        assert!(Name::from_der(&common_name_of(0x1a, b"~ ")).is_ok());
+        let surrogate = [0x00, 0x00, 0xd8, 0x00];
+        assert_eq!(Name::from_der(&common_name_of(0x1c, &surrogate)), refused);
+        let past_unicode = [0x00, 0x11, 0x00, 0x00];
+        assert_eq!(
+            Name::from_der(&common_name_of(0x1c, &past_unicode)),
+            refused
+        );
+        assert_eq!(Name::from_der(&common_name_of(0x1c, &[0, 0, 0])), refused);
+    }
+
     #[test]
     fn bmp_string_with_a_surrogate_is_refused() {
         let der = [

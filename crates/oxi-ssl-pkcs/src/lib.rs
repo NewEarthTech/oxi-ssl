@@ -1,10 +1,13 @@
-//! Key files: PKCS#8 private keys and SubjectPublicKeyInfo public keys, in
-//! DER and PEM, read and written byte for byte the way OpenSSL 4.1 does.
+//! Key files: PKCS#8 private keys, plain and encrypted, and
+//! SubjectPublicKeyInfo public keys, in DER and PEM, read and written byte
+//! for byte the way OpenSSL 4.1 does, and the traditional forms of EC and
+//! RSA keys, SEC1 and PKCS#1.
 //!
 //! Two layers:
 //!
-//! - The containers [`AlgorithmIdentifier`], [`SubjectPublicKeyInfo`], and
-//!   [`PrivateKeyInfo`] parse DER without copying and write it back.
+//! - The containers [`AlgorithmIdentifier`], [`SubjectPublicKeyInfo`],
+//!   [`PrivateKeyInfo`], and [`EncryptedPrivateKeyInfo`] parse DER without
+//!   copying and write it back.
 //! - The typed keys [`PrivateKey`] and [`PublicKey`] hold a key of any
 //!   algorithm in [`KeyAlgorithm`], and convert to and from the containers,
 //!   DER, and PEM. Every buffer that holds an encoded private key is
@@ -22,6 +25,10 @@
 //! readers take the generator; with `std`, `from_der`, `from_pem`, and
 //! `from_pkcs8` use [`oxi_ssl_rand::SystemRng`].
 //!
+//! Encrypted keys use PBES2 with PBKDF2 and AES-CBC ([`Pbes2Parameters`]),
+//! written by default as OpenSSL 4.1 writes them: HMAC-SHA-256, 2,048
+//! iterations, a 16-byte salt, and AES-256-CBC ([`EncryptOptions`]).
+//!
 //! Part of the oxi-ssl workspace. Core crates are `no_std` + `alloc`;
 //! the default `std` feature enables std-only conveniences.
 
@@ -33,16 +40,22 @@ extern crate alloc;
 
 mod algorithm;
 mod ec_der;
+mod encrypted;
 mod error;
 mod key;
 mod ml;
 mod pkcs8;
+mod rsa_der;
 mod spki;
 
 pub use algorithm::{AlgorithmIdentifier, KeyAlgorithm};
 pub use ec_der::PointFormat;
+pub use encrypted::{
+    EncryptOptions, EncryptedPrivateKeyInfo, Pbes2Cipher, Pbes2Parameters, Pbkdf2Prf,
+};
 pub use error::Error;
 pub use key::{PrivateKey, PublicKey};
 pub use ml::{DecodeOptions, EncodeOptions, MlKeyFormat};
 pub use pkcs8::PrivateKeyInfo;
+pub use rsa_der::RsaPssParameters;
 pub use spki::SubjectPublicKeyInfo;

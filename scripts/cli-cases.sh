@@ -6,7 +6,8 @@
 #
 # The recording runs in an empty folder, so the documented examples under
 # docs/ are not recorded, and is copied over the recorded files here. The
-# hand-written files (cases.jsonl, pending.jsonl, README.md, .gitignore) stay.
+# hand-written files (cases.jsonl, pending.jsonl, README.md, .gitignore,
+# .gitattributes) stay.
 #
 # Two normalizers apply to both sides at replay:
 # - stack: OpenSSL's error-stack lines (`<thread>:error:<code>:...`) at the end
@@ -75,7 +76,15 @@ unhex() {
 # - X25519, X448, ED25519, ED448: keys made from fixed private bytes, the X
 #   keys with a peer; P-256 (with a peer), P-384, P-521: fixed EC keys.
 # - ED25519.sig, ED448.sig: their signatures of msg.txt; P-256.sig: an
-#   ECDSA signature of the digest P-256.digest.
+#   ECDSA signature of the digest P-256.digest; P-256.msg.sig and
+#   P-384.msg.sig: deterministic ECDSA signatures (RFC 6979) of msg.txt
+#   under SHA-256 and SHA-384.
+# - P-256.sec1.pem, P-256.sec1.der, P-521.sec1.pem: those EC keys as SEC 1
+#   ECPrivateKeys, the form `ec` writes and OpenSSL 3.5's pkey -outform DER.
+# - ber-c14.der to ber-c25.der, and ber-c19.pem: an Ed25519 key with the
+#   seed 07 07 ... in BER that is not DER, which RFC 5958 asks readers to
+#   take (docs/research/key-formats.md, "BER key files", names each);
+#   ber.sig: its signature of msg.txt.
 # - mu.bin: a 64-byte mu; truncated.pem and garbage.pem: files that hold no
 #   key.
 key_fixtures() {
@@ -165,10 +174,46 @@ PEM
     "$oracle" pkeyutl -sign -inkey "$set.pem" -in msg.txt -out "$set.sig"
   done
   unhex "$(hexseq 32 160)" P-256.digest
+  "$oracle" pkeyutl -sign -inkey P-256.pem -rawin -in msg.txt \
+    -pkeyopt nonce-type:1 -out P-256.msg.sig
+  "$oracle" pkeyutl -sign -inkey P-384.pem -digest sha384 -in msg.txt \
+    -pkeyopt nonce-type:1 -out P-384.msg.sig
+  "$oracle" ec -in P-256.pem -out P-256.sec1.pem 2>/dev/null
+  "$oracle" ec -in P-256.pem -outform DER -out P-256.sec1.der 2>/dev/null
+  "$oracle" ec -in P-521.pem -out P-521.sec1.pem 2>/dev/null
+  ber_fixtures
   unhex 3046022100fa235e8a5670ec410c0c6535102bce92c5d90e3cb3dc32bef5654cf93c70d239022100d8bacf9640c6948db2457124af6e4a1fe7dc3d611376579c13e469109a951b44 P-256.sig
   head -n 3 ML-DSA-44.pem >truncated.pem
   printf 'not a key\n' >garbage.pem
   cd - >/dev/null
+}
+
+# ber_fixtures: the BER key files in the current folder. Each is built from
+# DER pieces: ed is the Ed25519 AlgorithmIdentifier, key the privateKey
+# contents, and pub the public key as BIT STRING contents.
+ber_fixtures() {
+  local ed=300506032b6570 seed key pub
+  seed=$(printf '07%.0s' {1..32})
+  key="0420$seed"
+  pub=00ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c
+  # c18: the PrivateKeyInfo length in two octets.
+  unhex "30812e020100${ed}0422$key" ber-c18.der
+  # c19: the PrivateKeyInfo length indefinite.
+  unhex "3080020100${ed}0422${key}0000" ber-c19.der
+  # c17: privateKey as a constructed OCTET STRING of one segment.
+  unhex "3030020100${ed}24240422$key" ber-c17.der
+  # c14: a version 2 key with its public key as a constructed [1].
+  unhex "3053020101${ed}0422${key}a1230321$pub" ber-c14.der
+  # c24: a SubjectPublicKeyInfo with its BIT STRING constructed.
+  unhex "302c${ed}23230321$pub" ber-c24.der
+  # c25: a SubjectPublicKeyInfo with its length in two octets.
+  unhex "30812a${ed}0321$pub" ber-c25.der
+  {
+    echo "-----BEGIN PRIVATE KEY-----"
+    "$oracle" base64 -in ber-c19.der
+    echo "-----END PRIVATE KEY-----"
+  } >ber-c19.pem
+  "$oracle" pkeyutl -sign -inkey ber-c18.der -in msg.txt -out ber.sig
 }
 
 work=$(mktemp -d)
@@ -186,7 +231,7 @@ rust-anything app record "$work" --no-traps \
   -- "$oracle"
 
 find "$cases" -mindepth 1 -maxdepth 1 \
-  ! -name cases.jsonl ! -name pending.jsonl ! -name README.md ! -name .gitignore \
+  ! -name cases.jsonl ! -name pending.jsonl ! -name README.md ! -name .gitignore ! -name .gitattributes \
   -exec rm -rf {} +
 cp -R "$work/$cases/." "$cases/"
 rm -f "$cases/replay-report.md"

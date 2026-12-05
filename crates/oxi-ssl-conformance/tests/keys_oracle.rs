@@ -9,11 +9,26 @@
 //! public key through `pkey -pubout`, and rewrites the PEM key, and each ML
 //! form under its own `output_formats`, to the same bytes.
 //!
+//! `traditional_and_rsa_keys_round_trip_through_every_oracle` does the
+//! same for RSA and RSA-PSS keys and EC keys in SEC1: each oracle checks
+//! them with `pkey -check`, reads their PKCS#1 and SEC1 forms, and writes
+//! those forms the same as oxi-ssl. `encrypted_keys_round_trip_through_every_oracle`
+//! encrypts every key under each cipher, PRF, and a few iteration counts:
+//! the oracle decrypts oxi-ssl's files, oxi-ssl decrypts the oracle's, and
+//! each refuses a wrong passphrase. `sec1_key_files_round_trip_byte_for_byte`
+//! reads the oracles' SEC1 fixtures.
+//!
 //! The edge cases are the `live` rows of docs/research/key-formats.md,
 //! among them every input the two reviews of the PKCS#8 layer built: the
 //! container's versions and fields, its attributes, its BER encodings,
 //! parameters, trailing bytes, EC scalars, curves and point forms, the ML-KEM and ML-DSA forms,
-//! and an ML-KEM key crafted to pass a pairwise test with a fixed message.
+//! and an ML-KEM key crafted to pass a pairwise test with a fixed message;
+//! then the PBES2 parameters and ciphertexts of encrypted keys, their
+//! iteration counts and padding, bare SEC1 keys, PKCS#1 keys whose parts do
+//! not fit or outgrow the modulus, and the `rsaEncryption` and RSA-PSS
+//! identifiers. Where 3.5.10 and 4.1.1 differ the case records both.
+//! `crafted_slow_files_are_refused_quickly` times the cases that once held
+//! the reader for minutes or hours.
 //! Each case records oxi-ssl's result, down to the error, and whether the
 //! oracle reads it. The inputs are built here from constants and committed
 //! fixtures, so `edge_cases_read_as_recorded` checks oxi-ssl's results on
@@ -26,14 +41,19 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Output;
+use std::time::{Duration, Instant};
 
-use oxi_ssl::asn1::{Class, Error as DerError, ObjectIdentifier, Tag};
+use std::num::NonZeroU32;
+
+use oxi_ssl::asn1::{Class, Error as DerError, Integer, ObjectIdentifier, Reader, Tag};
+use oxi_ssl::hash::Algorithm as HashAlgorithm;
 use oxi_ssl::pkcs::{
-    DecodeOptions, EncodeOptions, Error, KeyAlgorithm, MlKeyFormat, PointFormat, PrivateKey,
-    PrivateKeyInfo, PublicKey,
+    DecodeOptions, EncodeOptions, EncryptOptions, EncryptedPrivateKeyInfo, Error, KeyAlgorithm,
+    MlKeyFormat, Pbes2Cipher, Pbes2Parameters, Pbkdf2Prf, PointFormat, PrivateKey, PrivateKeyInfo,
+    PublicKey, RsaPssParameters,
 };
 use oxi_ssl::pkey::ec::{self, Curve};
-use oxi_ssl::pkey::{ed448, ed25519, ml_dsa, ml_kem, slh_dsa, x448, x25519};
+use oxi_ssl::pkey::{ed448, ed25519, ml_dsa, ml_kem, rsa, slh_dsa, x448, x25519};
 use oxi_ssl::rand::{Error as RandError, Rng, SystemRng};
 use oxi_ssl_conformance::kat::vectors_dir;
 use oxi_ssl_conformance::{Oracle, hex, oracles};
@@ -295,16 +315,48 @@ fn round_trips_through_every_oracle() {
 enum Verdict {
     Read,
     Refused,
+    /// Read by 3.5, refused by 4.1.
+    ReadBefore41,
 }
 
-use Verdict::{Read, Refused};
+impl Verdict {
+    /// The verdict `oracle` gives.
+    fn of(self, oracle: &Oracle) -> Self {
+        match self {
+            Self::ReadBefore41 if oracle.at_least(4, 1) => Refused,
+            Self::ReadBefore41 => Read,
+            verdict => verdict,
+        }
+    }
+}
+
+use Verdict::{Read, ReadBefore41, Refused};
+
+/// The form of a hand-built key file, which says how each side reads it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Form {
+    /// A PrivateKeyInfo: `PrivateKey::from_der_with`, `pkey`.
+    Pkcs8,
+    /// A SubjectPublicKeyInfo: `PublicKey::from_der`, `pkey -pubin`.
+    Spki,
+    /// An EncryptedPrivateKeyInfo under this passphrase:
+    /// `PrivateKey::from_encrypted_der`, `pkey -passin`.
+    Encrypted(&'static str),
+    /// A SEC1 ECPrivateKey: `PrivateKey::from_sec1_der`, `pkey`.
+    Sec1,
+    /// A PKCS#1 RSAPrivateKey: `PrivateKey::from_pkcs1_der`, `pkey`.
+    Pkcs1,
+    /// A PKCS#1 RSAPublicKey: `PublicKey::from_pkcs1_der`, `rsa
+    /// -RSAPublicKey_in`.
+    Pkcs1Public,
+}
 
 /// One hand-built key file: oxi-ssl's result for it, down to the error, and
 /// whether the oracle reads it.
 struct Case {
     name: &'static str,
     der: Vec<u8>,
-    public: bool,
+    form: Form,
     prefer_seed: bool,
     oxi: Result<(), Error>,
     oracle: Verdict,
@@ -312,20 +364,27 @@ struct Case {
 
 impl Case {
     fn private(name: &'static str, der: Vec<u8>, oxi: Result<(), Error>, oracle: Verdict) -> Self {
-        Self {
-            name,
-            der,
-            public: false,
-            prefer_seed: true,
-            oxi,
-            oracle,
-        }
+        Self::of(Form::Pkcs8, name, der, oxi, oracle)
     }
 
     fn public(name: &'static str, der: Vec<u8>, oxi: Result<(), Error>, oracle: Verdict) -> Self {
+        Self::of(Form::Spki, name, der, oxi, oracle)
+    }
+
+    fn of(
+        form: Form,
+        name: &'static str,
+        der: Vec<u8>,
+        oxi: Result<(), Error>,
+        oracle: Verdict,
+    ) -> Self {
         Self {
-            public: true,
-            ..Self::private(name, der, oxi, oracle)
+            name,
+            der,
+            form,
+            prefer_seed: true,
+            oxi,
+            oracle,
         }
     }
 
@@ -339,12 +398,39 @@ impl Case {
 
     /// What oxi-ssl gives for the file.
     fn read(&self) -> Result<(), Error> {
-        if self.public {
-            return PublicKey::from_der(&self.der).map(drop);
-        }
         let mut options = DecodeOptions::default();
         options.prefer_seed = self.prefer_seed;
-        PrivateKey::from_der_with(&self.der, &options, &mut SystemRng).map(drop)
+        match self.form {
+            Form::Pkcs8 => PrivateKey::from_der_with(&self.der, &options, &mut SystemRng).map(drop),
+            Form::Spki => PublicKey::from_der(&self.der).map(drop),
+            Form::Encrypted(passphrase) => {
+                PrivateKey::from_encrypted_der(&self.der, passphrase.as_bytes()).map(drop)
+            }
+            Form::Sec1 => PrivateKey::from_sec1_der(&self.der).map(drop),
+            Form::Pkcs1 => PrivateKey::from_pkcs1_der(&self.der).map(drop),
+            Form::Pkcs1Public => PublicKey::from_pkcs1_der(&self.der).map(drop),
+        }
+    }
+
+    /// The `openssl` arguments that read the file as this form.
+    fn oracle_args(&self, file: &str) -> Vec<String> {
+        let mut args: Vec<String> = match self.form {
+            Form::Pkcs1Public => vec!["rsa".into(), "-RSAPublicKey_in".into()],
+            _ => vec!["pkey".into()],
+        };
+        args.extend(["-inform", "DER", "-in", file, "-noout"].map(String::from));
+        match self.form {
+            Form::Spki => args.push("-pubin".into()),
+            Form::Encrypted(passphrase) => {
+                args.extend(["-passin".into(), format!("pass:{passphrase}")]);
+            }
+            _ => {}
+        }
+        if !self.prefer_seed {
+            args.extend(["-provparam", "ml-kem.prefer_seed=no"].map(String::from));
+            args.extend(["-provparam", "ml-dsa.prefer_seed=no"].map(String::from));
+        }
+        args
     }
 }
 
@@ -389,6 +475,21 @@ fn oid(oid: &ObjectIdentifier) -> Vec<u8> {
 fn integer(value: u8) -> Vec<u8> {
     assert!(value < 0x80, "a one-octet INTEGER");
     tlv(0x02, &[value])
+}
+
+/// A non-negative INTEGER of any size, in the fewest octets.
+fn uint(value: u64) -> Vec<u8> {
+    let octets = value.to_be_bytes();
+    let zeros = octets
+        .iter()
+        .take_while(|&&octet| octet == 0)
+        .count()
+        .min(7);
+    let mut contents = octets[zeros..].to_vec();
+    if contents[0] & 0x80 != 0 {
+        contents.insert(0, 0);
+    }
+    tlv(0x02, &contents)
 }
 
 /// BIT STRING contents with no unused bits.
@@ -1502,6 +1603,845 @@ fn ber() -> Vec<Case> {
     ]
 }
 
+/// The passphrase of the encrypted edge cases.
+const PASSPHRASE: &str = "edge passphrase";
+
+/// An EncryptedPrivateKeyInfo around `ciphertext` with the
+/// encryptionAlgorithm DER `algorithm`.
+fn encrypted_info(algorithm: &[u8], ciphertext: &[u8]) -> Vec<u8> {
+    seq(&[algorithm, &tlv(0x04, ciphertext)])
+}
+
+/// A PBES2 identifier: PBKDF2 with `kdf_fields` (the contents of
+/// PBKDF2-params), and the scheme `cipher` with `iv`.
+fn pbes2(kdf_fields: &[&[u8]], cipher: &ObjectIdentifier, iv: &[u8]) -> Vec<u8> {
+    let pbkdf2 = ObjectIdentifier::from_dotted("1.2.840.113549.1.5.12");
+    let kdf = seq(&[&oid(&pbkdf2), &seq(kdf_fields)]);
+    let scheme = seq(&[&oid(cipher), &tlv(0x04, iv)]);
+    algorithm(
+        &ObjectIdentifier::from_dotted("1.2.840.113549.1.5.13"),
+        &seq(&[&kdf, &scheme]),
+    )
+}
+
+/// `prf` with NULL parameters.
+fn prf_identifier(prf: Pbkdf2Prf) -> Vec<u8> {
+    algorithm(&prf.oid(), &[0x05, 0x00])
+}
+
+/// The ciphertext of `plaintext` under [`PASSPHRASE`], or `passphrase`,
+/// with `parameters`, as oxi-ssl's encryption gives it (the fixtures check
+/// it against both oracles byte for byte).
+fn ciphertext(plaintext: &[u8], passphrase: &str, parameters: &Pbes2Parameters) -> Vec<u8> {
+    let der = EncryptedPrivateKeyInfo::encrypt(plaintext, passphrase.as_bytes(), parameters)
+        .expect("encrypts");
+    EncryptedPrivateKeyInfo::from_der(&der)
+        .expect("parses")
+        .encrypted_data
+        .to_vec()
+}
+
+/// Encrypted PKCS#8 around the Ed25519 key of `containers`: the PBES2
+/// parameters, the ciphertext, the scheme, and BER.
+fn encrypted() -> Vec<Case> {
+    let ed = algorithm(&KeyAlgorithm::Ed25519.oid(), &[]);
+    let plain = pkcs8(0, &ed, &tlv(0x04, &ED25519_SEED), &[]);
+    let salt = [3u8; 16];
+    let iv = [4u8; 16];
+    let aes256 = Pbes2Cipher::Aes256Cbc.oid();
+    let scheme =
+        |cipher: Pbes2Cipher, prf: Pbkdf2Prf, salt: &[u8], iterations: u32| Pbes2Parameters {
+            salt: salt.to_vec(),
+            iterations: NonZeroU32::new(iterations).expect("nonzero"),
+            prf,
+            cipher,
+            iv,
+        };
+    let parameters = |prf: Pbkdf2Prf, salt: &[u8]| scheme(Pbes2Cipher::Aes256Cbc, prf, salt, 2048);
+    let sha256 = parameters(Pbkdf2Prf::HMAC_SHA256, &salt);
+    let sha1 = parameters(Pbkdf2Prf::HMAC_SHA1, &salt);
+    let body = ciphertext(&plain, PASSPHRASE, &sha256);
+    let body_sha1 = ciphertext(&plain, PASSPHRASE, &sha1);
+    let salt_der = tlv(0x04, &salt);
+    let iterations = tlv(0x02, &[0x08, 0x00]);
+    let prf256 = prf_identifier(Pbkdf2Prf::HMAC_SHA256);
+    let usual = pbes2(&[&salt_der, &iterations, &prf256], &aes256, &iv);
+    let with = |kdf_fields: &[&[u8]]| encrypted_info(&pbes2(kdf_fields, &aes256, &iv), &body);
+    let ber_plain = indefinite(
+        0x30,
+        &[integer(0), ed.clone(), tlv(0x04, &tlv(0x04, &ED25519_SEED))].concat(),
+    );
+    let empty_salt = parameters(Pbkdf2Prf::HMAC_SHA256, &[]);
+    let pbes1 = algorithm(
+        &ObjectIdentifier::from_dotted("1.2.840.113549.1.5.3"),
+        &seq(&[&tlv(0x04, &[5; 8]), &tlv(0x02, &[0x08, 0x00])]),
+    );
+    let encrypted =
+        |name, der, oxi, oracle| Case::of(Form::Encrypted(PASSPHRASE), name, der, oxi, oracle);
+    let count = |iterations: u64| with(&[&salt_der, &uint(iterations), &prf256]);
+    // The key under AES-128 or AES-192 with keyLength `key_len` written out.
+    let key_length = |cipher: Pbes2Cipher, key_len: u8| {
+        let body = ciphertext(
+            &plain,
+            PASSPHRASE,
+            &scheme(cipher, Pbkdf2Prf::HMAC_SHA256, &salt, 2048),
+        );
+        let kdf_fields: [&[u8]; 4] = [&salt_der, &iterations, &integer(key_len), &prf256];
+        encrypted_info(&pbes2(&kdf_fields, &cipher.oid(), &iv), &body)
+    };
+    let many = scheme(
+        Pbes2Cipher::Aes256Cbc,
+        Pbkdf2Prf::HMAC_SHA256,
+        &salt,
+        70_000,
+    );
+    // An Ed25519 key of 48 bytes, three blocks, whose last byte, 0x2a, is no
+    // padding: its ciphertext without the padding block.
+    let unpadded = pkcs8(0, &ed, &tlv(0x04, &[0x2a; 32]), &[]);
+    let unpadded_body = ciphertext(&unpadded, PASSPHRASE, &sha256);
+    vec![
+        encrypted(
+            "PBES2, as OpenSSL writes it",
+            encrypted_info(&usual, &body),
+            Ok(()),
+            Read,
+        ),
+        Case::of(
+            Form::Encrypted("edge passphrasf"),
+            "PBES2, a wrong passphrase",
+            encrypted_info(&usual, &body),
+            Err(Error::DecryptionFailed),
+            Refused,
+        ),
+        Case::of(
+            Form::Encrypted(""),
+            "PBES2, the empty passphrase",
+            encrypted_info(&usual, &ciphertext(&plain, "", &sha256)),
+            Ok(()),
+            Read,
+        ),
+        encrypted(
+            "PBES2, keyLength 32 written out",
+            with(&[&salt_der, &iterations, &integer(32), &prf256]),
+            Ok(()),
+            Read,
+        ),
+        encrypted(
+            "PBES2, keyLength 16 under AES-256",
+            with(&[&salt_der, &iterations, &integer(16), &prf256]),
+            Err(Error::InvalidParameters),
+            Refused,
+        ),
+        encrypted(
+            "PBES2, hmacWithSHA1 left out",
+            encrypted_info(&pbes2(&[&salt_der, &iterations], &aes256, &iv), &body_sha1),
+            Ok(()),
+            Read,
+        ),
+        encrypted(
+            "PBES2, hmacWithSHA1 written out",
+            encrypted_info(
+                &pbes2(
+                    &[
+                        &salt_der,
+                        &iterations,
+                        &prf_identifier(Pbkdf2Prf::HMAC_SHA1),
+                    ],
+                    &aes256,
+                    &iv,
+                ),
+                &body_sha1,
+            ),
+            Ok(()),
+            Read,
+        ),
+        encrypted(
+            "PBES2, the PRF without NULL",
+            with(&[
+                &salt_der,
+                &iterations,
+                &algorithm(&Pbkdf2Prf::HMAC_SHA256.oid(), &[]),
+            ]),
+            Ok(()),
+            Read,
+        ),
+        encrypted(
+            "PBES2, the PRF with an OCTET STRING as parameters",
+            with(&[
+                &salt_der,
+                &iterations,
+                &algorithm(&Pbkdf2Prf::HMAC_SHA256.oid(), &[0x04, 0x00]),
+            ]),
+            Err(Error::InvalidParameters),
+            Read,
+        ),
+        encrypted(
+            "PBES2, an unknown PRF",
+            with(&[
+                &salt_der,
+                &iterations,
+                &algorithm(
+                    &ObjectIdentifier::from_dotted("1.2.840.113549.2.99"),
+                    &[0x05, 0x00],
+                ),
+            ]),
+            Err(Error::UnsupportedEncryption),
+            Refused,
+        ),
+        encrypted(
+            "PBES2, iteration count 0",
+            with(&[&salt_der, &integer(0), &prf256]),
+            Err(Error::InvalidParameters),
+            Refused,
+        ),
+        encrypted(
+            "PBES2, iteration count 2^31",
+            count(1 << 31),
+            Err(Error::InvalidParameters),
+            Refused,
+        ),
+        encrypted(
+            "PBES2, iteration count 2^32 - 1",
+            count(u64::from(u32::MAX)),
+            Err(Error::InvalidParameters),
+            Refused,
+        ),
+        encrypted(
+            "PBES2, iteration count 2^32 + 2048",
+            count((1 << 32) + 2048),
+            Err(Error::InvalidParameters),
+            Read,
+        ),
+        encrypted(
+            "PBES2, 70,000 iterations",
+            encrypted_info(
+                &pbes2(&[&salt_der, &uint(70_000), &prf256], &aes256, &iv),
+                &ciphertext(&plain, PASSPHRASE, &many),
+            ),
+            Ok(()),
+            Read,
+        ),
+        encrypted(
+            "PBES2, keyLength 16 under AES-128",
+            key_length(Pbes2Cipher::Aes128Cbc, 16),
+            Ok(()),
+            Read,
+        ),
+        encrypted(
+            "PBES2, keyLength 32 under AES-128",
+            key_length(Pbes2Cipher::Aes128Cbc, 32),
+            Err(Error::InvalidParameters),
+            Refused,
+        ),
+        encrypted(
+            "PBES2, keyLength 24 under AES-192",
+            key_length(Pbes2Cipher::Aes192Cbc, 24),
+            Ok(()),
+            Read,
+        ),
+        encrypted(
+            "PBES2, keyLength 16 under AES-192",
+            key_length(Pbes2Cipher::Aes192Cbc, 16),
+            Err(Error::InvalidParameters),
+            Refused,
+        ),
+        encrypted(
+            "PBES2, an IV of 15 bytes",
+            encrypted_info(
+                &pbes2(&[&salt_der, &iterations, &prf256], &aes256, &iv[..15]),
+                &body,
+            ),
+            Err(Error::InvalidParameters),
+            Refused,
+        ),
+        encrypted(
+            "PBES2, the salt from another source",
+            with(&[
+                &algorithm(&KeyAlgorithm::Ed25519.oid(), &[]),
+                &iterations,
+                &prf256,
+            ]),
+            Err(Error::UnsupportedEncryption),
+            Refused,
+        ),
+        encrypted(
+            "PBES2, an empty salt",
+            encrypted_info(
+                &pbes2(&[&tlv(0x04, &[]), &iterations, &prf256], &aes256, &iv),
+                &ciphertext(&plain, PASSPHRASE, &empty_salt),
+            ),
+            Ok(()),
+            Read,
+        ),
+        encrypted(
+            "PBES2, no parameters",
+            encrypted_info(
+                &algorithm(&ObjectIdentifier::from_dotted("1.2.840.113549.1.5.13"), &[]),
+                &body,
+            ),
+            Err(Error::InvalidParameters),
+            Refused,
+        ),
+        encrypted(
+            "PBES2, an unknown key derivation function",
+            encrypted_info(
+                &algorithm(
+                    &ObjectIdentifier::from_dotted("1.2.840.113549.1.5.13"),
+                    &seq(&[
+                        &algorithm(
+                            &ObjectIdentifier::from_dotted("1.3.6.1.4.1.11591.4.99"),
+                            &[],
+                        ),
+                        &seq(&[&oid(&aes256), &tlv(0x04, &iv)]),
+                    ]),
+                ),
+                &body,
+            ),
+            Err(Error::UnsupportedEncryption),
+            Refused,
+        ),
+        encrypted(
+            "PBES1, pbeWithMD5AndDES-CBC",
+            encrypted_info(&pbes1, &body[..16]),
+            Err(Error::UnsupportedEncryption),
+            Refused,
+        ),
+        encrypted(
+            "PBES2, the ciphertext one byte short",
+            encrypted_info(&usual, &body[..body.len() - 1]),
+            Err(Error::DecryptionFailed),
+            Refused,
+        ),
+        encrypted(
+            "PBES2, an empty ciphertext",
+            encrypted_info(&usual, &[]),
+            Err(Error::DecryptionFailed),
+            Refused,
+        ),
+        encrypted(
+            "PBES2, a PrivateKeyInfo encrypted without padding",
+            encrypted_info(&usual, &unpadded_body[..48]),
+            Err(Error::DecryptionFailed),
+            Refused,
+        ),
+        encrypted(
+            "PBES2, decrypting to an empty SEQUENCE",
+            encrypted_info(&usual, &ciphertext(&[0x30, 0x00], PASSPHRASE, &sha256)),
+            Err(Error::DecryptionFailed),
+            Refused,
+        ),
+        encrypted(
+            "PBES2, decrypting to a PrivateKeyInfo with bytes after it",
+            encrypted_info(
+                &usual,
+                &ciphertext(&[plain.as_slice(), &[0, 0]].concat(), PASSPHRASE, &sha256),
+            ),
+            Err(Error::DecryptionFailed),
+            Read,
+        ),
+        encrypted(
+            "two zero bytes after the EncryptedPrivateKeyInfo",
+            [encrypted_info(&usual, &body).as_slice(), &[0, 0]].concat(),
+            der(DerError::TrailingData),
+            Read,
+        ),
+        encrypted(
+            "BER: the EncryptedPrivateKeyInfo length indefinite",
+            indefinite(0x30, &[usual.as_slice(), &tlv(0x04, &body)].concat()),
+            Ok(()),
+            Read,
+        ),
+        encrypted(
+            "BER: encryptedData in two segments",
+            seq(&[
+                &usual,
+                &tlv(
+                    0x24,
+                    &[tlv(0x04, &body[..16]), tlv(0x04, &body[16..])].concat(),
+                ),
+            ]),
+            Ok(()),
+            Read,
+        ),
+        encrypted(
+            "BER: the PrivateKeyInfo inside with an indefinite length",
+            encrypted_info(&usual, &ciphertext(&ber_plain, PASSPHRASE, &sha256)),
+            Ok(()),
+            Read,
+        ),
+    ]
+}
+
+/// A P-256 ECPrivateKey with `version`, the scalar `d`, and the `[0]` and
+/// `[1]` fields when given.
+fn ec_private_key(
+    version: u8,
+    d: &[u8],
+    parameters: Option<&[u8]>,
+    point: Option<&[u8]>,
+) -> Vec<u8> {
+    let parameters = parameters.map(|p| tlv(0xa0, p)).unwrap_or_default();
+    let point = point
+        .map(|p| tlv(0xa1, &tlv(0x03, &bits(p))))
+        .unwrap_or_default();
+    seq(&[&integer(version), &tlv(0x04, d), &parameters, &point])
+}
+
+/// Bare SEC1 ECPrivateKeys on P-256 (RFC 5915).
+fn sec1() -> Vec<Case> {
+    let p256 = oid(&ObjectIdentifier::from_dotted("1.2.840.10045.3.1.7"));
+    let secp256k1 = oid(&ObjectIdentifier::from_dotted("1.3.132.0.10"));
+    let d = [0x33; 32];
+    let point_of = |d: &[u8]| {
+        ec::PrivateKey::from_bytes(Curve::P256, d)
+            .expect("0 < d < n")
+            .public_key()
+            .to_sec1(false)
+    };
+    let point = point_of(&d);
+    let other = point_of(&[0x11; 32]);
+    let usual = ec_private_key(1, &d, Some(&p256), Some(&point));
+    let sec1 = |name, der, oxi, oracle| Case::of(Form::Sec1, name, der, oxi, oracle);
+    vec![
+        sec1("SEC1, as OpenSSL writes it", usual.clone(), Ok(()), Read),
+        sec1(
+            "SEC1 without its public key",
+            ec_private_key(1, &d, Some(&p256), None),
+            Ok(()),
+            Read,
+        ),
+        sec1(
+            "SEC1 without parameters",
+            ec_private_key(1, &d, None, Some(&point)),
+            Err(Error::InvalidParameters),
+            Refused,
+        ),
+        sec1(
+            "SEC1 with NULL parameters",
+            ec_private_key(1, &d, Some(&[0x05, 0x00]), Some(&point)),
+            Err(Error::InvalidParameters),
+            Refused,
+        ),
+        sec1(
+            "SEC1 on secp256k1",
+            ec_private_key(1, &d, Some(&secp256k1), None),
+            Err(Error::UnsupportedCurve),
+            Read,
+        ),
+        sec1(
+            "SEC1 version 0",
+            ec_private_key(0, &d, Some(&p256), Some(&point)),
+            Err(Error::UnsupportedVersion),
+            Read,
+        ),
+        sec1(
+            "SEC1 with another key's point",
+            ec_private_key(1, &d, Some(&p256), Some(&other)),
+            Err(Error::KeyMismatch),
+            Read,
+        ),
+        sec1(
+            "SEC1 with d = 0",
+            ec_private_key(1, &[0; 32], Some(&p256), None),
+            Err(Error::InvalidPrivateKey),
+            Read,
+        ),
+        sec1(
+            "two zero bytes after the SEC1 key",
+            [usual.as_slice(), &[0, 0]].concat(),
+            der(DerError::TrailingData),
+            Read,
+        ),
+        sec1(
+            "BER: SEC1 with an indefinite length",
+            indefinite(0x30, &usual[2..]),
+            Ok(()),
+            Read,
+        ),
+    ]
+}
+
+/// The nine INTEGERs of the RSA-2048 PKCS#1 fixture of 4.1.1, in order:
+/// version, n, e, d, p, q, dP, dQ, qInv.
+fn rsa_parts() -> Vec<Vec<u8>> {
+    let der = fixture("RSA-2048/priv-pkcs1.der");
+    let mut outer = Reader::new(&der);
+    let mut fields = outer.read_sequence().expect("an RSAPrivateKey");
+    (0..9)
+        .map(|_| {
+            fields
+                .read::<Integer>()
+                .expect("an INTEGER")
+                .as_bytes()
+                .to_vec()
+        })
+        .collect()
+}
+
+/// An RSAPrivateKey of `parts`, with `other_primes` after them.
+fn rsa_private_key(parts: &[Vec<u8>], other_primes: &[u8]) -> Vec<u8> {
+    let integers: Vec<Vec<u8>> = parts.iter().map(|part| tlv(0x02, part)).collect();
+    tlv(0x30, &[integers.concat().as_slice(), other_primes].concat())
+}
+
+/// `parts` with the part at `index` replaced by `value`.
+fn with_part(parts: &[Vec<u8>], index: usize, value: Vec<u8>) -> Vec<Vec<u8>> {
+    let mut parts = parts.to_vec();
+    parts[index] = value;
+    parts
+}
+
+/// The 64 KB primes of the first review's crafted RSA key: 65,536 octets of
+/// 0xc3, odd, and the same with 0x77 second.
+fn primes_of_64_kb() -> (Vec<u8>, Vec<u8>) {
+    let mut p = vec![0xc3; 1 << 16];
+    p[(1 << 16) - 1] |= 1;
+    let mut q = p.clone();
+    q[1] = 0x77;
+    // An INTEGER's sign octet, since the first octet has its top bit set.
+    ([&[0], p.as_slice()].concat(), [&[0], q.as_slice()].concat())
+}
+
+/// 2^800000 + 1, the prime of the second review's crafted RSA key.
+fn prime_of_800_000_bits() -> Vec<u8> {
+    let mut p = vec![0; 100_001];
+    p[0] = 1;
+    p[100_000] = 1;
+    p
+}
+
+/// `bytes` with `mask` XORed into the last octet.
+fn last_octet_xor(bytes: &[u8], mask: u8) -> Vec<u8> {
+    let mut bytes = bytes.to_vec();
+    if let Some(last) = bytes.last_mut() {
+        *last ^= mask;
+    }
+    bytes
+}
+
+/// RSA and RSA-PSS keys: PKCS#1 RSAPrivateKey and RSAPublicKey, and the
+/// `rsaEncryption` and `id-RSASSA-PSS` identifiers in PKCS#8 and SPKI.
+fn rsa() -> Vec<Case> {
+    let parts = rsa_parts();
+    let private = rsa_private_key(&parts, &[]);
+    let public = seq(&[&tlv(0x02, &parts[1]), &tlv(0x02, &parts[2])]);
+    let rsa_oid = KeyAlgorithm::Rsa.oid();
+    let pss_oid = KeyAlgorithm::RsaPss.oid();
+    let rsa_null = algorithm(&rsa_oid, &[0x05, 0x00]);
+    let other_prime = seq(&[&seq(&[&integer(3), &integer(1), &integer(1)])]);
+    let even_n = last_octet_xor(&parts[1], 1);
+    let negative_n = parts[1][1..].to_vec();
+    let longer_than_n = [&[1], parts[1].as_slice()].concat();
+    let (p_64k, q_64k) = primes_of_64_kb();
+    let pkcs1 = |name, der, oxi, oracle| Case::of(Form::Pkcs1, name, der, oxi, oracle);
+    let pkcs1_public = |name, der, oxi, oracle| Case::of(Form::Pkcs1Public, name, der, oxi, oracle);
+    let problem = |problem| Err(Error::Rsa(rsa::Error::InvalidPrivateKey(problem)));
+    let sha256 = seq(&[
+        &oid(&ObjectIdentifier::from_dotted("2.16.840.1.101.3.4.2.1")),
+        &[0x05, 0x00],
+    ]);
+    let sha256_bare = seq(&[&oid(&ObjectIdentifier::from_dotted(
+        "2.16.840.1.101.3.4.2.1",
+    ))]);
+    let sha256_octets = seq(&[
+        &oid(&ObjectIdentifier::from_dotted("2.16.840.1.101.3.4.2.1")),
+        &[0x04, 0x00],
+    ]);
+    let sha3_256 = seq(&[
+        &oid(&ObjectIdentifier::from_dotted("2.16.840.1.101.3.4.2.8")),
+        &[0x05, 0x00],
+    ]);
+    let shake128 = seq(&[&oid(&ObjectIdentifier::from_dotted(
+        "2.16.840.1.101.3.4.2.11",
+    ))]);
+    let mgf1 = |hash: &[u8]| {
+        tlv(
+            0xa1,
+            &seq(&[
+                &oid(&ObjectIdentifier::from_dotted("1.2.840.113549.1.1.8")),
+                hash,
+            ]),
+        )
+    };
+    let pss = |fields: &[&[u8]]| spki(&algorithm(&pss_oid, &seq(fields)), &bits(&public));
+    let full = [tlv(0xa0, &sha256), mgf1(&sha256), tlv(0xa2, &integer(32))];
+    vec![
+        pkcs1(
+            "PKCS#1, as OpenSSL writes it",
+            private.clone(),
+            Ok(()),
+            Read,
+        ),
+        pkcs1(
+            "PKCS#1 version 1 without otherPrimeInfos",
+            rsa_private_key(&with_part(&parts, 0, vec![1]), &[]),
+            Err(Error::UnsupportedVersion),
+            Refused,
+        ),
+        pkcs1(
+            "PKCS#1 version 0 with otherPrimeInfos",
+            rsa_private_key(&parts, &other_prime),
+            Err(Error::UnsupportedVersion),
+            Read,
+        ),
+        pkcs1(
+            "PKCS#1, n is not p q",
+            rsa_private_key(&with_part(&parts, 1, last_octet_xor(&parts[1], 2)), &[]),
+            problem(rsa::KeyProblem::NNotPq),
+            Read,
+        ),
+        pkcs1(
+            "PKCS#1, d e is not 1",
+            rsa_private_key(&with_part(&parts, 3, last_octet_xor(&parts[3], 2)), &[]),
+            problem(rsa::KeyProblem::DeNotOne),
+            Read,
+        ),
+        pkcs1(
+            "PKCS#1, dP is not d mod (p - 1)",
+            rsa_private_key(&with_part(&parts, 6, last_octet_xor(&parts[6], 2)), &[]),
+            problem(rsa::KeyProblem::DpNotD),
+            Read,
+        ),
+        pkcs1(
+            "PKCS#1, qInv is not the inverse of q",
+            rsa_private_key(&with_part(&parts, 8, last_octet_xor(&parts[8], 1)), &[]),
+            problem(rsa::KeyProblem::QinvNotInverse),
+            Read,
+        ),
+        pkcs1(
+            "PKCS#1, e = 1",
+            rsa_private_key(&with_part(&parts, 2, vec![1]), &[]),
+            problem(rsa::KeyProblem::BadE),
+            Read,
+        ),
+        pkcs1(
+            "PKCS#1, e = -1",
+            rsa_private_key(&with_part(&parts, 2, vec![0xff]), &[]),
+            Err(Error::InvalidPrivateKey),
+            ReadBefore41,
+        ),
+        pkcs1(
+            "PKCS#1, p and q as long as n",
+            rsa_private_key(
+                &with_part(&with_part(&parts, 4, parts[1].clone()), 5, parts[1].clone()),
+                &[],
+            ),
+            Err(Error::InvalidPrivateKey),
+            Read,
+        ),
+        pkcs1(
+            "PKCS#1, d an octet longer than n",
+            rsa_private_key(&with_part(&parts, 3, longer_than_n.clone()), &[]),
+            Err(Error::InvalidPrivateKey),
+            Refused,
+        ),
+        pkcs1(
+            "PKCS#1, qInv an octet longer than n",
+            rsa_private_key(&with_part(&parts, 8, longer_than_n.clone()), &[]),
+            Err(Error::InvalidPrivateKey),
+            Refused,
+        ),
+        pkcs1(
+            "PKCS#1, p and q of 64 KB",
+            rsa_private_key(&with_part(&with_part(&parts, 4, p_64k), 5, q_64k), &[]),
+            Err(Error::InvalidPrivateKey),
+            Refused,
+        ),
+        pkcs1(
+            "PKCS#1, p = 2^800000 + 1",
+            rsa_private_key(&with_part(&parts, 4, prime_of_800_000_bits()), &[]),
+            Err(Error::InvalidPrivateKey),
+            Refused,
+        ),
+        pkcs1(
+            "two zero bytes after the PKCS#1 key",
+            [private.as_slice(), &[0, 0]].concat(),
+            der(DerError::TrailingData),
+            Read,
+        ),
+        pkcs1(
+            "BER: PKCS#1 with an indefinite length",
+            indefinite(0x30, &private[4..]),
+            Ok(()),
+            Read,
+        ),
+        pkcs1_public(
+            "RSAPublicKey, as OpenSSL writes it",
+            public.clone(),
+            Ok(()),
+            Read,
+        ),
+        pkcs1_public(
+            "RSAPublicKey, an even modulus",
+            seq(&[&tlv(0x02, &even_n), &tlv(0x02, &parts[2])]),
+            Err(Error::Rsa(rsa::Error::InvalidModulus)),
+            Read,
+        ),
+        pkcs1_public(
+            "RSAPublicKey, a negative modulus",
+            seq(&[&tlv(0x02, &negative_n), &tlv(0x02, &parts[2])]),
+            Err(Error::InvalidPublicKey),
+            ReadBefore41,
+        ),
+        pkcs1_public(
+            "RSAPublicKey, a negative exponent",
+            seq(&[&tlv(0x02, &parts[1]), &tlv(0x02, &[0xff])]),
+            Err(Error::InvalidPublicKey),
+            ReadBefore41,
+        ),
+        pkcs1_public(
+            "BER: RSAPublicKey with an indefinite length",
+            indefinite(0x30, &public[4..]),
+            Ok(()),
+            Read,
+        ),
+        Case::private(
+            "rsaEncryption PKCS#8",
+            pkcs8(0, &rsa_null, &private, &[]),
+            Ok(()),
+            Read,
+        ),
+        Case::private(
+            "rsaEncryption PKCS#8 without parameters",
+            pkcs8(0, &algorithm(&rsa_oid, &[]), &private, &[]),
+            Err(Error::InvalidParameters),
+            Read,
+        ),
+        Case::public(
+            "rsaEncryption SPKI",
+            spki(&rsa_null, &bits(&public)),
+            Ok(()),
+            Read,
+        ),
+        Case::public(
+            "rsaEncryption SPKI without parameters",
+            spki(&algorithm(&rsa_oid, &[]), &bits(&public)),
+            Err(Error::InvalidParameters),
+            Read,
+        ),
+        Case::public(
+            "rsaEncryption SPKI with an empty SEQUENCE as parameters",
+            spki(&algorithm(&rsa_oid, &[0x30, 0x00]), &bits(&public)),
+            Err(Error::InvalidParameters),
+            Read,
+        ),
+        Case::public(
+            "rsaEncryption SPKI, bytes after the RSAPublicKey",
+            spki(&rsa_null, &bits(&[public.as_slice(), &[0, 0]].concat())),
+            der(DerError::TrailingData),
+            Read,
+        ),
+        Case::public(
+            "rsaEncryption SPKI, one unused bit",
+            spki(&rsa_null, &[&[1], public.as_slice()].concat()),
+            Err(Error::InvalidPublicKey),
+            Read,
+        ),
+        Case::private(
+            "RSA-PSS PKCS#8 with parameters",
+            pkcs8(
+                0,
+                &algorithm(&pss_oid, &seq(&full.each_ref().map(Vec::as_slice))),
+                &private,
+                &[],
+            ),
+            Ok(()),
+            Read,
+        ),
+        Case::public(
+            "RSA-PSS SPKI without parameters",
+            spki(&algorithm(&pss_oid, &[]), &bits(&public)),
+            Ok(()),
+            Read,
+        ),
+        Case::public("RSA-PSS SPKI, the defaults", pss(&[]), Ok(()), Read),
+        Case::public(
+            "RSA-PSS SPKI, the three parameters",
+            pss(&full.each_ref().map(Vec::as_slice)),
+            Ok(()),
+            Read,
+        ),
+        Case::public(
+            "RSA-PSS SPKI, saltLength 20 written out",
+            pss(&[&tlv(0xa2, &integer(20))]),
+            Ok(()),
+            Read,
+        ),
+        Case::public(
+            "RSA-PSS SPKI, trailerField 1 written out",
+            pss(&[&tlv(0xa3, &integer(1))]),
+            Ok(()),
+            Read,
+        ),
+        Case::public(
+            "RSA-PSS SPKI, trailerField 2",
+            pss(&[&tlv(0xa3, &integer(2))]),
+            Err(Error::InvalidParameters),
+            Read,
+        ),
+        Case::public(
+            "RSA-PSS SPKI, SHA-256 without NULL",
+            pss(&[&tlv(0xa0, &sha256_bare)]),
+            Ok(()),
+            Read,
+        ),
+        Case::public(
+            "RSA-PSS SPKI, SHA-256 with an OCTET STRING as parameters",
+            pss(&[&tlv(0xa0, &sha256_octets)]),
+            Err(Error::InvalidParameters),
+            Read,
+        ),
+        Case::public(
+            "RSA-PSS SPKI, SHA3-256",
+            pss(&[&tlv(0xa0, &sha3_256), &mgf1(&sha3_256)]),
+            Ok(()),
+            Read,
+        ),
+        Case::public(
+            "RSA-PSS SPKI, SHAKE128",
+            pss(&[&tlv(0xa0, &shake128)]),
+            Err(Error::InvalidParameters),
+            Read,
+        ),
+        Case::public(
+            "RSA-PSS SPKI, a mask generation function other than MGF1",
+            pss(&[&tlv(
+                0xa1,
+                &seq(&[
+                    &oid(&ObjectIdentifier::from_dotted("1.2.840.113549.1.1.99")),
+                    &sha256,
+                ]),
+            )]),
+            Err(Error::InvalidParameters),
+            Refused,
+        ),
+        Case::public(
+            "RSA-PSS SPKI, NULL parameters",
+            spki(&algorithm(&pss_oid, &[0x05, 0x00]), &bits(&public)),
+            unexpected(Tag::SEQUENCE, Tag::new(Class::Universal, false, 5)),
+            Refused,
+        ),
+        Case::public(
+            "RSA-PSS SPKI, a salt longer than the key",
+            pss(&[&tlv(0xa2, &tlv(0x02, &[0x03, 0xe8]))]),
+            Ok(()),
+            Read,
+        ),
+        Case::public(
+            "RSA-PSS SPKI, saltLength 2^31 - 1",
+            pss(&[&tlv(0xa2, &uint((1 << 31) - 1))]),
+            Ok(()),
+            Read,
+        ),
+        Case::public(
+            "RSA-PSS SPKI, saltLength 2^31",
+            pss(&[&tlv(0xa2, &uint(1 << 31))]),
+            Err(Error::InvalidParameters),
+            Read,
+        ),
+    ]
+}
+
 fn cases() -> Vec<Case> {
     [
         containers(),
@@ -1510,6 +2450,9 @@ fn cases() -> Vec<Case> {
         curves(),
         ec(),
         post_quantum(),
+        encrypted(),
+        sec1(),
+        rsa(),
     ]
     .into_iter()
     .flatten()
@@ -1556,20 +2499,14 @@ fn oracles_read_edge_cases_as_recorded() {
         for (index, case) in cases.iter().enumerate() {
             let file = format!("case-{index}.der");
             write(&dir.join(&file), &case.der);
-            let mut args = vec!["pkey", "-inform", "DER", "-in", &file, "-noout"];
-            if case.public {
-                args.push("-pubin");
-            }
-            if !case.prefer_seed {
-                args.extend(["-provparam", "ml-kem.prefer_seed=no"]);
-                args.extend(["-provparam", "ml-dsa.prefer_seed=no"]);
-            }
+            let args = case.oracle_args(&file);
+            let args: Vec<&str> = args.iter().map(String::as_str).collect();
             let verdict = if run(oracle, &dir, &args).status.success() {
                 Read
             } else {
                 Refused
             };
-            if verdict != case.oracle {
+            if verdict != case.oracle.of(oracle) {
                 differences.push(format!(
                     "{}: {} (case-{index}.der): {verdict:?}, recorded {:?}",
                     oracle.version, case.name, case.oracle
@@ -1595,6 +2532,87 @@ fn oracles_read_edge_cases_as_recorded() {
         assert!(pem == key.to_pem().as_bytes(), "{}", oracle.version);
     }
 }
+
+/// The crafted files of the two reviews that held the reader for minutes to
+/// hours are each refused within [`SLOW_FILE_BOUND`]: RSA keys whose primes
+/// outgrow the modulus, as PKCS#1, PKCS#8, and encrypted PKCS#8, and
+/// encrypted keys asking for 2^31 - 1, 2^31, or 2^32 - 1 PBKDF2 iterations,
+/// read with the default limit.
+#[test]
+fn crafted_slow_files_are_refused_quickly() {
+    let cases = cases();
+    let passphrase = PASSPHRASE.as_bytes();
+    let rsa_null = algorithm(&KeyAlgorithm::Rsa.oid(), &[0x05, 0x00]);
+    let one_iteration = Pbes2Parameters {
+        salt: vec![3; 16],
+        iterations: NonZeroU32::MIN,
+        prf: Pbkdf2Prf::HMAC_SHA256,
+        cipher: Pbes2Cipher::Aes256Cbc,
+        iv: [4; 16],
+    };
+    let mut files: Vec<(String, Vec<u8>, Error)> = Vec::new();
+    for name in ["PKCS#1, p and q of 64 KB", "PKCS#1, p = 2^800000 + 1"] {
+        let pkcs1 = find(&cases, name).to_vec();
+        let pkcs8 = pkcs8(0, &rsa_null, &pkcs1, &[]);
+        let encrypted =
+            EncryptedPrivateKeyInfo::encrypt(&pkcs8, passphrase, &one_iteration).expect("encrypts");
+        files.push((
+            format!("{name}, as PKCS#1"),
+            pkcs1,
+            Error::InvalidPrivateKey,
+        ));
+        files.push((
+            format!("{name}, as PKCS#8"),
+            pkcs8,
+            Error::InvalidPrivateKey,
+        ));
+        files.push((
+            format!("{name}, as encrypted PKCS#8"),
+            encrypted,
+            Error::InvalidPrivateKey,
+        ));
+    }
+    let prf256 = prf_identifier(Pbkdf2Prf::HMAC_SHA256);
+    let most = pbes2(
+        &[&tlv(0x04, &[3; 16]), &uint((1 << 31) - 1), &prf256],
+        &Pbes2Cipher::Aes256Cbc.oid(),
+        &[4; 16],
+    );
+    files.push((
+        "PBES2, iteration count 2^31 - 1".into(),
+        encrypted_info(&most, &[0; 64]),
+        Error::TooManyIterations,
+    ));
+    for name in [
+        "PBES2, iteration count 2^31",
+        "PBES2, iteration count 2^32 - 1",
+    ] {
+        files.push((
+            name.into(),
+            find(&cases, name).to_vec(),
+            Error::InvalidParameters,
+        ));
+    }
+    for (name, der, error) in &files {
+        let start = Instant::now();
+        let read = if name.starts_with("PBES2") || name.ends_with("encrypted PKCS#8") {
+            PrivateKey::from_encrypted_der(der, passphrase)
+        } else if name.ends_with("PKCS#8") {
+            PrivateKey::from_der(der)
+        } else {
+            PrivateKey::from_pkcs1_der(der)
+        };
+        let elapsed = start.elapsed();
+        assert_eq!(read.map(drop), Err(*error), "{name}");
+        assert!(elapsed < SLOW_FILE_BOUND, "{name}: {elapsed:?}");
+        eprintln!("{name} ({} bytes): {error:?} in {elapsed:?}", der.len());
+    }
+    assert_eq!(files.len(), 9);
+}
+
+/// How long refusing a crafted slow file may take. Each took 30 seconds or
+/// more before the checks that refuse it, and takes milliseconds now.
+const SLOW_FILE_BOUND: Duration = Duration::from_secs(1);
 
 #[test]
 fn containers_write_back_what_they_read() {
@@ -1624,11 +2642,15 @@ fn ber_files_write_back_as_der() {
     let spki = find(&cases, "SPKI").to_vec();
     let read: Vec<&Case> = cases
         .iter()
-        .filter(|case| case.name.starts_with("BER: ") && case.oxi.is_ok())
+        .filter(|case| {
+            case.name.starts_with("BER: ")
+                && case.oxi.is_ok()
+                && matches!(case.form, Form::Pkcs8 | Form::Spki)
+        })
         .collect();
-    let expected = |case: &Case| if case.public { &spki } else { &v1 };
+    let expected = |case: &Case| if case.form == Form::Spki { &spki } else { &v1 };
     for case in &read {
-        let written = if case.public {
+        let written = if case.form == Form::Spki {
             PublicKey::from_der(&case.der).map(|key| key.to_der())
         } else {
             PrivateKey::from_der(&case.der).map(|key| key.to_der().to_vec())
@@ -1648,7 +2670,7 @@ fn ber_files_write_back_as_der() {
             let file = format!("ber-{index}.der");
             write(&dir.join(&file), &case.der);
             let mut args = vec!["pkey", "-inform", "DER", "-in", &file, "-outform", "DER"];
-            if case.public {
+            if case.form == Form::Spki {
                 args.push("-pubin");
             }
             let written = stdout(oracle, &dir, &args);
@@ -1660,6 +2682,557 @@ fn ber_files_write_back_as_der() {
             );
         }
     }
+}
+
+/// The SEC1 key files of `scripts/key-fixtures.sh sec1`, and 3.5.10's
+/// `genpkey -outform DER` EC keys, which are SEC1 too: each reads back and
+/// writes again byte for byte, and gives the key its PKCS#8 file holds.
+#[test]
+fn sec1_key_files_round_trip_byte_for_byte() {
+    let sec1_pem = |path: &Path| {
+        let bytes = fs::read(path).unwrap_or_else(|err| panic!("{}: {err}", path.display()));
+        let key = PrivateKey::from_sec1_pem(&bytes)
+            .unwrap_or_else(|err| panic!("{}: {err}", path.display()));
+        let written = key.to_sec1_pem().expect("EC");
+        assert!(
+            written.as_bytes() == bytes,
+            "{} does not write back",
+            path.display()
+        );
+        key
+    };
+    let sec1_der = |path: &Path| {
+        let bytes = fs::read(path).unwrap_or_else(|err| panic!("{}: {err}", path.display()));
+        let key = PrivateKey::from_sec1_der(&bytes)
+            .unwrap_or_else(|err| panic!("{}: {err}", path.display()));
+        assert!(
+            *key.to_sec1_der().expect("EC") == bytes,
+            "{} does not write back",
+            path.display()
+        );
+        key
+    };
+    for version in ["4.1.1", "3.5.10"] {
+        let keys = vectors_dir().join("oracle").join(version).join("keys");
+        let mut files = 0;
+        for curve in ["P-256", "P-384", "P-521"] {
+            let dir = keys.join(format!("SEC1-{curve}"));
+            let pkcs8 = PrivateKey::from_pem(&fs::read(dir.join("priv.pem")).expect("priv.pem"))
+                .expect("PKCS#8");
+            let public = PublicKey::from_pem(&fs::read(dir.join("pub.pem")).expect("pub.pem"))
+                .expect("SPKI");
+            assert_eq!(pkcs8.public_key(), public);
+            for key in [
+                sec1_pem(&dir.join("priv-sec1.pem")),
+                sec1_der(&dir.join("priv-sec1.der")),
+            ] {
+                assert!(key.to_der() == pkcs8.to_der(), "{curve}: the PKCS#8 key");
+            }
+            let no_public = sec1_pem(&dir.join("priv-sec1-no-public.pem"));
+            assert!(matches!(
+                no_public,
+                PrivateKey::Ec {
+                    public_key_included: false,
+                    ..
+                }
+            ));
+            let compressed = sec1_pem(&dir.join("priv-sec1-compressed.pem"));
+            assert!(matches!(
+                compressed,
+                PrivateKey::Ec {
+                    point_format: PointFormat::Compressed,
+                    ..
+                }
+            ));
+            for key in [&no_public, &compressed] {
+                assert_eq!(key.public_key().to_der(), {
+                    let mut point = public.clone();
+                    if let (
+                        PublicKey::Ec { point_format, .. },
+                        PrivateKey::Ec {
+                            point_format: form, ..
+                        },
+                    ) = (&mut point, key)
+                    {
+                        *point_format = *form;
+                    }
+                    point.to_der()
+                });
+            }
+            files += 4;
+
+            // 3.5.10's genpkey writes EC keys in SEC1 when asked for DER.
+            if version == "3.5.10" {
+                let key = sec1_der(&keys.join(curve).join("priv.der"));
+                let public = PublicKey::from_der(
+                    &fs::read(keys.join(curve).join("pub.der")).expect("pub.der"),
+                );
+                assert_eq!(Ok(key.public_key()), public, "{curve}");
+                files += 1;
+            }
+        }
+        let explicit = fs::read(keys.join("SEC1-P-256/priv-sec1-explicit.pem")).expect("explicit");
+        assert_eq!(
+            PrivateKey::from_sec1_pem(&explicit).map(drop),
+            Err(Error::ExplicitParameters)
+        );
+        let expected = if version == "3.5.10" { 15 } else { 12 };
+        assert_eq!(files, expected, "{version}");
+        eprintln!(
+            "{version}: {files} SEC1 key files round-trip, 1 with explicit parameters refused"
+        );
+    }
+}
+
+/// RSA and RSA-PSS keys, and EC keys for their SEC1 form, made here.
+fn traditional_keys() -> Vec<(&'static str, PrivateKey)> {
+    let rsa_key = || rsa::RsaPrivateKey::generate(2048, &rsa::F4, &mut SystemRng).expect("rng");
+    let ec_key = |curve| ec::PrivateKey::generate(curve, &mut SystemRng).expect("rng");
+    let sha256 =
+        RsaPssParameters::new(HashAlgorithm::Sha256, HashAlgorithm::Sha256, 32).expect("SHA-2");
+    let sha512 =
+        RsaPssParameters::new(HashAlgorithm::Sha512, HashAlgorithm::Sha384, 0).expect("SHA-2");
+    vec![
+        ("RSA", PrivateKey::Rsa(rsa_key())),
+        (
+            "RSA-PSS",
+            PrivateKey::RsaPss {
+                key: rsa_key(),
+                parameters: None,
+            },
+        ),
+        (
+            "RSA-PSS-defaults",
+            PrivateKey::RsaPss {
+                key: rsa_key(),
+                parameters: Some(RsaPssParameters::default()),
+            },
+        ),
+        (
+            "RSA-PSS-sha256",
+            PrivateKey::RsaPss {
+                key: rsa_key(),
+                parameters: Some(sha256),
+            },
+        ),
+        (
+            "RSA-PSS-sha512",
+            PrivateKey::RsaPss {
+                key: rsa_key(),
+                parameters: Some(sha512),
+            },
+        ),
+        ("P-256", ec_key(Curve::P256).into()),
+        ("P-384", ec_key(Curve::P384).into()),
+        ("P-521", ec_key(Curve::P521).into()),
+        (
+            "P-256-compressed",
+            PrivateKey::Ec {
+                key: ec_key(Curve::P256),
+                point_format: PointFormat::Compressed,
+                public_key_included: true,
+            },
+        ),
+        (
+            "P-256-no-public",
+            PrivateKey::Ec {
+                key: ec_key(Curve::P256),
+                point_format: PointFormat::Uncompressed,
+                public_key_included: false,
+            },
+        ),
+    ]
+}
+
+/// Checks one RSA, RSA-PSS, or EC key in every form oxi-ssl writes for it
+/// against one oracle; returns the comparisons made.
+fn check_traditional(oracle: &Oracle, name: &str, key: &PrivateKey) -> usize {
+    let dir = scratch(oracle, "traditional", name);
+    let public = key.public_key();
+    let public_der = public.to_der();
+    let pem = key.to_pem();
+    write(&dir.join("priv.pem"), pem.as_bytes());
+    write(&dir.join("pub.pem"), public.to_pem().as_bytes());
+    let mut checked = 0;
+    let mut same = |args: &[&str], expected: &[u8], what: &str| {
+        let output = stdout(oracle, &dir, args);
+        assert!(output == expected, "{name}: {} {what}", oracle.version);
+        checked += 1;
+    };
+    same(
+        &["pkey", "-in", "priv.pem", "-check", "-noout"],
+        b"Key is valid\n",
+        "checks priv.pem",
+    );
+    same(
+        &["pkey", "-in", "priv.pem", "-pubout", "-outform", "DER"],
+        &public_der,
+        "public key",
+    );
+    same(
+        &["pkey", "-pubin", "-in", "pub.pem", "-outform", "DER"],
+        &public_der,
+        "reads pub.pem",
+    );
+    same(
+        &["pkey", "-in", "priv.pem"],
+        pem.as_bytes(),
+        "rewrites priv.pem",
+    );
+    match key {
+        PrivateKey::Ec { .. } => {
+            let sec1 = key.to_sec1_pem().expect("EC");
+            write(&dir.join("sec1.pem"), sec1.as_bytes());
+            write(&dir.join("sec1.der"), &key.to_sec1_der().expect("EC"));
+            same(
+                &["pkey", "-in", "sec1.pem", "-check", "-noout"],
+                b"Key is valid\n",
+                "checks sec1.pem",
+            );
+            same(
+                &[
+                    "pkey", "-inform", "DER", "-in", "sec1.der", "-pubout", "-outform", "DER",
+                ],
+                &public_der,
+                "public key of sec1.der",
+            );
+            // 3.5.10 writes the point uncompressed when it turns a PKCS#8 key
+            // into SEC1; 4.1.1 keeps its form, as oxi-ssl does.
+            let traditional = stdout(oracle, &dir, &["pkey", "-in", "priv.pem", "-traditional"]);
+            let compressed = matches!(
+                key,
+                PrivateKey::Ec {
+                    point_format: PointFormat::Compressed,
+                    ..
+                }
+            );
+            if compressed && !oracle.at_least(4, 1) {
+                let read = PrivateKey::from_sec1_pem(&traditional).expect("SEC1");
+                let (
+                    PrivateKey::Ec {
+                        key: read_key,
+                        point_format: PointFormat::Uncompressed,
+                        ..
+                    },
+                    PrivateKey::Ec { key: ours, .. },
+                ) = (&read, key)
+                else {
+                    panic!("{name}: {} keeps the compressed point", oracle.version);
+                };
+                assert_eq!(read_key.to_bytes().as_bytes(), ours.to_bytes().as_bytes());
+            } else {
+                assert!(
+                    traditional == sec1.as_bytes(),
+                    "{name}: {} writes SEC1",
+                    oracle.version
+                );
+            }
+            checked += 1;
+            // `ec` puts the public key back into a key read without one;
+            // `pkey -traditional` above leaves it out, as oxi-ssl does.
+            let rewritten = stdout(oracle, &dir, &["ec", "-in", "sec1.pem", "-outform", "DER"]);
+            let PrivateKey::Ec {
+                public_key_included,
+                ..
+            } = key
+            else {
+                panic!("{name} is EC");
+            };
+            if *public_key_included {
+                assert!(
+                    rewritten == *key.to_sec1_der().expect("EC"),
+                    "{name}: {} rewrites sec1.pem",
+                    oracle.version
+                );
+            } else {
+                let read = PrivateKey::from_sec1_der(&rewritten).expect("SEC1");
+                assert!(matches!(
+                    read,
+                    PrivateKey::Ec {
+                        public_key_included: true,
+                        ..
+                    }
+                ));
+                assert_eq!(read.public_key(), public, "{name}: {}", oracle.version);
+            }
+            checked += 1;
+        }
+        PrivateKey::Rsa(_) => {
+            let pkcs1 = key.to_pkcs1_pem().expect("RSA");
+            let pkcs1_public = public.to_pkcs1_pem().expect("RSA");
+            write(&dir.join("pkcs1.pem"), pkcs1.as_bytes());
+            write(&dir.join("pkcs1.der"), &key.to_pkcs1_der().expect("RSA"));
+            write(&dir.join("rsapub.pem"), pkcs1_public.as_bytes());
+            same(
+                &["pkey", "-in", "pkcs1.pem", "-check", "-noout"],
+                b"Key is valid\n",
+                "checks pkcs1.pem",
+            );
+            same(
+                &["pkey", "-in", "priv.pem", "-traditional"],
+                pkcs1.as_bytes(),
+                "writes PKCS#1",
+            );
+            same(
+                &[
+                    "rsa",
+                    "-inform",
+                    "DER",
+                    "-in",
+                    "pkcs1.der",
+                    "-traditional",
+                    "-outform",
+                    "DER",
+                ],
+                &key.to_pkcs1_der().expect("RSA"),
+                "rewrites pkcs1.der",
+            );
+            same(
+                &[
+                    "rsa",
+                    "-RSAPublicKey_in",
+                    "-in",
+                    "rsapub.pem",
+                    "-pubout",
+                    "-outform",
+                    "DER",
+                ],
+                &public_der,
+                "reads RSA PUBLIC KEY",
+            );
+            same(
+                &["rsa", "-in", "priv.pem", "-RSAPublicKey_out"],
+                pkcs1_public.as_bytes(),
+                "writes RSA PUBLIC KEY",
+            );
+        }
+        PrivateKey::RsaPss { .. } => {
+            // OpenSSL writes the RSAPublicKey of an RSA-PSS key under a label
+            // that no reader takes, and oxi-ssl writes none.
+            let written = stdout(
+                oracle,
+                &dir,
+                &["rsa", "-in", "priv.pem", "-RSAPublicKey_out"],
+            );
+            assert!(
+                written.starts_with(b"-----BEGIN RSA-PSS PUBLIC KEY-----\n"),
+                "{name}"
+            );
+            assert!(matches!(public.to_pkcs1_der(), Err(Error::NoOutputFormat)));
+            checked += 1;
+        }
+        _ => panic!("{name} has no traditional form"),
+    }
+    checked
+}
+
+#[test]
+fn traditional_and_rsa_keys_round_trip_through_every_oracle() {
+    let oracles = oracles();
+    if oracles.is_empty() {
+        eprintln!("SKIP: no `openssl` oracle; set OXI_SSL_ORACLES or put openssl on PATH");
+        return;
+    }
+    let keys = traditional_keys();
+    for oracle in &oracles {
+        let checked: usize = keys
+            .iter()
+            .map(|(name, key)| check_traditional(oracle, name, key))
+            .sum();
+        // Four checks per key, then four more per EC key, five more for the
+        // RSA key, and one more per RSA-PSS key.
+        assert_eq!(checked, 10 * 4 + 5 * 4 + 5 + 4, "{}", oracle.version);
+        eprintln!(
+            "{}: {checked} comparisons over RSA, RSA-PSS, and SEC1 keys written here",
+            oracle.version
+        );
+    }
+}
+
+/// Checks one key encrypted by oxi-ssl under `options` against one oracle,
+/// and the oracle's encryption of it under the same scheme against
+/// oxi-ssl; returns the comparisons made.
+fn check_encrypted(
+    oracle: &Oracle,
+    name: &str,
+    key: &PrivateKey,
+    options: &EncryptOptions,
+) -> usize {
+    let dir = scratch(oracle, "encrypted", name);
+    let pass = format!("pass:{PASSPHRASE}");
+    let pem = key.to_pem();
+    let public_der = key.public_key().to_der();
+    write(&dir.join("priv.pem"), pem.as_bytes());
+    let encrypted_pem = key
+        .to_encrypted_pem(PASSPHRASE.as_bytes(), options, &mut SystemRng)
+        .expect("encrypts");
+    let encrypted_der = key
+        .to_encrypted_der(PASSPHRASE.as_bytes(), options, &mut SystemRng)
+        .expect("encrypts");
+    write(&dir.join("enc.pem"), encrypted_pem.as_bytes());
+    write(&dir.join("enc.der"), &encrypted_der);
+    let rewritten = stdout(oracle, &dir, &["pkey", "-in", "enc.pem", "-passin", &pass]);
+    assert!(
+        rewritten == pem.as_bytes(),
+        "{name}: {} decrypts enc.pem",
+        oracle.version
+    );
+    let derived = stdout(
+        oracle,
+        &dir,
+        &[
+            "pkey", "-inform", "DER", "-in", "enc.der", "-passin", &pass, "-pubout", "-outform",
+            "DER",
+        ],
+    );
+    assert!(
+        derived == public_der,
+        "{name}: {} decrypts enc.der",
+        oracle.version
+    );
+    let wrong = run(
+        oracle,
+        &dir,
+        &["pkey", "-in", "enc.pem", "-passin", "pass:wrong", "-noout"],
+    );
+    assert!(
+        !wrong.status.success(),
+        "{name}: {} takes a wrong passphrase",
+        oracle.version
+    );
+
+    let iterations = options.iterations.to_string();
+    let by_oracle = stdout(
+        oracle,
+        &dir,
+        &[
+            "pkcs8",
+            "-topk8",
+            "-in",
+            "priv.pem",
+            "-v2",
+            options.cipher.name(),
+            "-v2prf",
+            options.prf.name(),
+            "-iter",
+            &iterations,
+            "-passout",
+            &pass,
+        ],
+    );
+    let read = PrivateKey::from_encrypted_pem(&by_oracle, PASSPHRASE.as_bytes())
+        .unwrap_or_else(|err| panic!("{name}: {}: {err}", oracle.version));
+    assert!(
+        read.to_der() == key.to_der(),
+        "{name}: {} encryption reads",
+        oracle.version
+    );
+    let parameters = EncryptedPrivateKeyInfo::from_der(
+        oxi_ssl::pem::decode_labeled(&by_oracle, "ENCRYPTED PRIVATE KEY")
+            .expect("PEM")
+            .contents(),
+    )
+    .and_then(|info| info.parameters())
+    .expect("PBES2");
+    assert_eq!(
+        (parameters.cipher, parameters.prf, parameters.iterations),
+        (options.cipher, options.prf, options.iterations),
+        "{name}: {}",
+        oracle.version
+    );
+    assert_eq!(
+        PrivateKey::from_encrypted_pem(&by_oracle, b"wrong").map(drop),
+        Err(Error::DecryptionFailed)
+    );
+    5
+}
+
+#[test]
+fn encrypted_keys_round_trip_through_every_oracle() {
+    let oracles = oracles();
+    if oracles.is_empty() {
+        eprintln!("SKIP: no `openssl` oracle; set OXI_SSL_ORACLES or put openssl on PATH");
+        return;
+    }
+    let mut keys = keys();
+    keys.extend(
+        traditional_keys()
+            .into_iter()
+            .filter(|(name, _)| name.starts_with("RSA"))
+            .map(|(name, key)| (name.to_string(), key)),
+    );
+    let schemes: Vec<(Pbes2Cipher, Pbkdf2Prf)> = Pbes2Cipher::ALL
+        .into_iter()
+        .flat_map(|cipher| Pbkdf2Prf::all().map(move |prf| (cipher, prf)))
+        .collect();
+    let options = |index: usize| {
+        let (cipher, prf) = schemes[index % schemes.len()];
+        let mut options = EncryptOptions::default();
+        options.cipher = cipher;
+        options.prf = prf;
+        options.iterations = NonZeroU32::new([2048, 1, 3000][index % 3]).expect("nonzero");
+        options
+    };
+    let ed25519 = PrivateKey::from(ed25519::SigningKey::generate(&mut SystemRng).expect("rng"));
+    for oracle in &oracles {
+        let mut checked = 0;
+        for (index, (name, key)) in keys.iter().enumerate() {
+            checked += check_encrypted(oracle, name, key, &options(index));
+        }
+        for index in 0..schemes.len() {
+            let name = format!("ED25519-scheme-{index}");
+            checked += check_encrypted(oracle, &name, &ed25519, &options(index));
+        }
+        assert_eq!(checked, (27 + 5 + 33) * 5, "{}", oracle.version);
+        eprintln!(
+            "{}: {checked} comparisons over keys encrypted by each side",
+            oracle.version
+        );
+    }
+}
+
+/// The SEC1, PKCS#1, and encrypted BER edge cases write back as the DER
+/// of the same key.
+#[test]
+fn traditional_and_encrypted_ber_files_write_back_as_der() {
+    let cases = cases();
+    let ed25519_v1 = PrivateKey::from(ed25519::SigningKey::from_seed(&ED25519_SEED)).to_der();
+    let mut written = 0;
+    for case in cases.iter().filter(|case| case.name.starts_with("BER: ")) {
+        let (der, expected): (Vec<u8>, &[u8]) = match case.form {
+            Form::Sec1 => (
+                PrivateKey::from_sec1_der(&case.der)
+                    .and_then(|key| key.to_sec1_der())
+                    .map(|der| der.to_vec())
+                    .expect("reads"),
+                find(&cases, "SEC1, as OpenSSL writes it"),
+            ),
+            Form::Pkcs1 => (
+                PrivateKey::from_pkcs1_der(&case.der)
+                    .and_then(|key| key.to_pkcs1_der())
+                    .map(|der| der.to_vec())
+                    .expect("reads"),
+                find(&cases, "PKCS#1, as OpenSSL writes it"),
+            ),
+            Form::Pkcs1Public => (
+                PublicKey::from_pkcs1_der(&case.der)
+                    .and_then(|key| key.to_pkcs1_der())
+                    .expect("reads"),
+                find(&cases, "RSAPublicKey, as OpenSSL writes it"),
+            ),
+            Form::Encrypted(passphrase) => (
+                PrivateKey::from_encrypted_der(&case.der, passphrase.as_bytes())
+                    .map(|key| key.to_der().to_vec())
+                    .expect("reads"),
+                &ed25519_v1,
+            ),
+            Form::Pkcs8 | Form::Spki => continue,
+        };
+        assert_eq!(der, expected, "{}", case.name);
+        written += 1;
+    }
+    assert_eq!(written, 6);
+    eprintln!("{written} BER SEC1, PKCS#1, and encrypted key files written back as DER");
 }
 
 /// Fills every request with one byte value.

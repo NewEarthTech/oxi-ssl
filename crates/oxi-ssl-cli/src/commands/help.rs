@@ -15,7 +15,7 @@ const SPEC: Spec = Spec {
 };
 
 /// Runs the command.
-pub fn run(args: &[String], io: &mut Io<'_>) -> u8 {
+pub fn run(args: &[Vec<u8>], io: &mut Io<'_>) -> u8 {
     let parsed = match SPEC.parse(args) {
         Ok(parsed) => parsed,
         Err(error) => return super::usage_error(SPEC.command, &SPEC, &error, io),
@@ -26,12 +26,17 @@ pub fn run(args: &[String], io: &mut Io<'_>) -> u8 {
             0
         }
         [name] => {
-            let forwarded = [name.clone(), "-help".to_string()];
+            let forwarded = [name.to_vec(), b"-help".to_vec()];
             super::dispatch(&forwarded, io)
         }
         // The oracle prints a short usage line here, not the usual hint.
         [first, ..] => {
-            let _ = writeln!(io.stderr, "help: Extra option: \"{first}\"\nUsage: help");
+            say!(
+                io.stderr,
+                "help: Extra option: \"",
+                first,
+                "\"\nUsage: help"
+            );
             1
         }
     }

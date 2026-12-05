@@ -31,9 +31,14 @@ pub enum Error {
     /// SLH-DSA (RFC 9909), or Ed25519 (RFC 8410), or RSASSA-PSS parameters
     /// outside RFC 4055.
     InvalidAlgorithmParameters,
-    /// A value breaks the profile's own rules: an empty RDN, a negative path
-    /// length, or a GeneralName or string that its type does not allow.
+    /// A value breaks the profile's own rules: an empty RDN or list, a path
+    /// length without the cA flag, a policy listed twice, an IP address of
+    /// the wrong length, an empty issuer to sign, or a GeneralName or string
+    /// that its type does not allow.
     InvalidValue,
+    /// A name constraint's subtree has a minimum other than 0 or a maximum,
+    /// which RFC 5280 section 4.2.1.10 profiles away.
+    SubtreeDistance,
     /// The signatureAlgorithm field differs from the signature field inside
     /// the TBSCertificate (RFC 5280 section 4.1.1.2).
     SignatureAlgorithmMismatch,
@@ -69,6 +74,9 @@ impl fmt::Display for Error {
             Self::DuplicateExtension => f.write_str("extension appears more than once"),
             Self::InvalidAlgorithmParameters => f.write_str("invalid algorithm parameters"),
             Self::InvalidValue => f.write_str("value not allowed by RFC 5280"),
+            Self::SubtreeDistance => {
+                f.write_str("name constraint subtree with a minimum or a maximum")
+            }
             Self::SignatureAlgorithmMismatch => {
                 f.write_str("signatureAlgorithm differs from the TBSCertificate signature field")
             }
