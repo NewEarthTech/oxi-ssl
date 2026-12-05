@@ -1182,6 +1182,230 @@ fn s_server_answers_broken_records() {
     }
 }
 
+/// What a server answered a ClientHello with: its first record.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Answer {
+    ServerHello,
+    HelloRetryRequest,
+    Alert(AlertDescription),
+}
+
+/// The answer in the first record of `bytes`.
+fn answer(bytes: &[u8]) -> Option<Answer> {
+    let mut deframer = Deframer::new();
+    deframer.push(bytes);
+    let record = deframer.next_record().ok()??;
+    match record.content_type {
+        ContentType::Alert => Some(Answer::Alert(AlertDescription::from_code(
+            *record.fragment.get(1)?,
+        ))),
+        ContentType::Handshake => {
+            let random = record.fragment.get(6..38)?;
+            Some(if random.starts_with(&[0xcf, 0x21, 0xad, 0x74]) {
+                Answer::HelloRetryRequest
+            } else {
+                Answer::ServerHello
+            })
+        }
+        _ => None,
+    }
+}
+
+/// A ClientHello message with its legacy_version and extensions changed.
+fn rewritten_hello(
+    message: &[u8],
+    legacy_version: u16,
+    change: impl FnOnce(&mut Vec<(u16, Vec<u8>)>),
+) -> Vec<u8> {
+    let body = &message[4..];
+    let mut at = 2 + 32;
+    at += 1 + usize::from(body[at]);
+    at += 2 + usize::from(u16::from_be_bytes([body[at], body[at + 1]]));
+    at += 1 + usize::from(body[at]);
+    let fixed = &body[2..at];
+    let mut extensions = Vec::new();
+    let mut rest = &body[at + 2..];
+    while let [high, low, len_high, len_low, tail @ ..] = rest {
+        let len = usize::from(u16::from_be_bytes([*len_high, *len_low]));
+        extensions.push((u16::from_be_bytes([*high, *low]), tail[..len].to_vec()));
+        rest = &tail[len..];
+    }
+    change(&mut extensions);
+    let mut block = Vec::new();
+    for (code, data) in &extensions {
+        block.extend(code.to_be_bytes());
+        block.extend(u16::try_from(data.len()).expect("fits").to_be_bytes());
+        block.extend(data);
+    }
+    let mut new_body = legacy_version.to_be_bytes().to_vec();
+    new_body.extend_from_slice(fixed);
+    new_body.extend(u16::try_from(block.len()).expect("fits").to_be_bytes());
+    new_body.extend(block);
+    let mut out = vec![1];
+    out.extend(&u32::try_from(new_body.len()).expect("fits").to_be_bytes()[1..]);
+    out.extend(new_body);
+    out
+}
+
+/// A ClientHello variant, and how each oracle and oxi-ssl's server answer
+/// it (docs/research/tls13-oracle.md).
+struct HelloVariant {
+    name: &'static str,
+    legacy_version: u16,
+    change: fn(&mut Vec<(u16, Vec<u8>)>),
+    oracle: Answer,
+    oxi_ssl: Answer,
+}
+
+/// A well-formed `pre_shared_key` offer for a ticket no server knows.
+fn psk_offer() -> (u16, Vec<u8>) {
+    let mut offer = vec![0, 8, 0, 2, 1, 2, 0, 0, 0, 0, 0, 33, 32];
+    offer.extend([0; 32]);
+    (41, offer)
+}
+
+const HELLO_VARIANTS: [HelloVariant; 8] = [
+    HelloVariant {
+        name: "legacy_version 0x0301",
+        legacy_version: 0x0301,
+        change: |_| {},
+        oracle: Answer::ServerHello,
+        oxi_ssl: Answer::ServerHello,
+    },
+    HelloVariant {
+        name: "legacy_version 0x0302",
+        legacy_version: 0x0302,
+        change: |_| {},
+        oracle: Answer::ServerHello,
+        oxi_ssl: Answer::ServerHello,
+    },
+    HelloVariant {
+        name: "legacy_version 0x0304",
+        legacy_version: 0x0304,
+        change: |_| {},
+        oracle: Answer::ServerHello,
+        oxi_ssl: Answer::ServerHello,
+    },
+    HelloVariant {
+        name: "pre_shared_key without psk_key_exchange_modes",
+        legacy_version: 0x0303,
+        change: |extensions| extensions.push(psk_offer()),
+        oracle: Answer::Alert(AlertDescription::MissingExtension),
+        oxi_ssl: Answer::Alert(AlertDescription::MissingExtension),
+    },
+    HelloVariant {
+        name: "pre_shared_key with psk_key_exchange_modes",
+        legacy_version: 0x0303,
+        change: |extensions| {
+            extensions.push((45, vec![1, 1]));
+            extensions.push(psk_offer());
+        },
+        oracle: Answer::ServerHello,
+        oxi_ssl: Answer::ServerHello,
+    },
+    HelloVariant {
+        name: "early_data without pre_shared_key",
+        legacy_version: 0x0303,
+        change: |extensions| extensions.push((42, Vec::new())),
+        oracle: Answer::ServerHello,
+        oxi_ssl: Answer::ServerHello,
+    },
+    HelloVariant {
+        name: "a host_name that is not UTF-8",
+        legacy_version: 0x0303,
+        change: |extensions| {
+            extensions.retain(|(code, _)| *code != 0);
+            extensions.insert(0, (0, vec![0, 5, 0, 0, 2, 0xff, 0xfe]));
+        },
+        oracle: Answer::ServerHello,
+        oxi_ssl: Answer::Alert(AlertDescription::IllegalParameter),
+    },
+    HelloVariant {
+        name: "one GREASE extension twice",
+        legacy_version: 0x0303,
+        change: |extensions| {
+            extensions.insert(0, (0x0a0a, Vec::new()));
+            extensions.insert(0, (0x0a0a, Vec::new()));
+        },
+        oracle: Answer::ServerHello,
+        oxi_ssl: Answer::Alert(AlertDescription::IllegalParameter),
+    },
+];
+
+/// Sends `s_server` a ClientHello variant in place of oxi-ssl's client's
+/// own, and hands oxi-ssl's server the same bytes: the RFC 9846 rules on
+/// legacy_version (§4.3.1), the PSK modes (§4.3.9), and early data
+/// (§4.3.10), where both answer alike, and the two places oxi-ssl is
+/// stricter than the oracles.
+#[test]
+fn s_server_and_oxi_ssl_answer_client_hello_variants() {
+    let (found, _one_at_a_time) =
+        found_oracles("s_server_and_oxi_ssl_answer_client_hello_variants");
+    for oracle in &found {
+        for variant in &HELLO_VARIANTS {
+            let config = client_config(self_verifier(MATRIX_SCHEME))
+                .groups(&[NamedGroup::X25519])
+                .key_shares(&[NamedGroup::X25519])
+                .build()
+                .expect("config");
+            let mut client =
+                Connection::client(Arc::new(config), Box::new(oxi_ssl::rand::SystemRng))
+                    .expect("client");
+            let hello = plaintext_messages(&client.take_output()).remove(0);
+            let message = rewritten_hello(&hello, variant.legacy_version, variant.change);
+            let mut wire = vec![22, 3, 1];
+            wire.extend(
+                u16::try_from(message.len())
+                    .expect("one record")
+                    .to_be_bytes(),
+            );
+            wire.extend(&message);
+
+            let mut args = strings(&["-tls1_3"]);
+            args.extend(server_identity(MATRIX_SCHEME));
+            let server = start_server(oracle, &args);
+            let mut tcp = connect(server.port);
+            tcp.write_all(&wire).expect("ClientHello");
+            let mut reply = Vec::new();
+            let mut buffer = vec![0u8; 1 << 16];
+            while answer(&reply).is_none() {
+                let read = tcp.read(&mut buffer).expect("an answer");
+                assert!(
+                    read > 0,
+                    "{}: {}: the oracle closed",
+                    oracle.version,
+                    variant.name
+                );
+                reply.extend_from_slice(&buffer[..read]);
+            }
+            drop(tcp);
+            drop(server.finish());
+            let oracle_answer = answer(&reply).expect("an answer");
+
+            let config = server_config(self_certified(MATRIX_SCHEME))
+                .build()
+                .expect("server config");
+            let mut server =
+                Connection::server(Arc::new(config), Box::new(oxi_ssl::rand::SystemRng));
+            let oxi_answer = match server.receive(&wire, now()) {
+                Ok(()) => answer(&server.take_output()).expect("an answer"),
+                Err(error) => Answer::Alert(error.alert()),
+            };
+            eprintln!(
+                "{}: {}: s_server {oracle_answer:?}, oxi-ssl {oxi_answer:?}",
+                oracle.version, variant.name
+            );
+            assert_eq!(
+                (oracle_answer, oxi_answer),
+                (variant.oracle, variant.oxi_ssl),
+                "{}: {}",
+                oracle.version,
+                variant.name
+            );
+        }
+    }
+}
+
 /// A leaf that path validation refuses, and the error oxi-ssl's client
 /// ends the handshake with.
 const BAD_LEAVES: [(&str, oxi_ssl::tls::Error); 3] = [
