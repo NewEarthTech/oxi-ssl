@@ -4,7 +4,9 @@ use core::fmt;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Error {
-    /// The text has no `-----BEGIN <label>-----` line at the start of a line.
+    /// The text has no `-----BEGIN <label>-----` line at the start of a line,
+    /// or, for [`decode_labeled`](crate::decode_labeled), none with the label
+    /// asked for.
     NoBlock,
     /// No `-----END <label>-----` line closes the block, or a line in the
     /// block starts with five hyphens and is not an END line.
@@ -15,8 +17,9 @@ pub enum Error {
     /// does not allow. Encrypted legacy PEM is not supported.
     Headers,
     /// The body holds a character outside the base64 alphabet and
-    /// whitespace, a blank line after its first line, or padding that does
-    /// not end the base64.
+    /// whitespace, a blank line after its first line, padding that does not
+    /// end the base64, or, after a blank first line, a base64 line that is
+    /// not 64 characters long and not the last.
     InvalidBase64,
 }
 

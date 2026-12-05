@@ -1,57 +1,66 @@
 //! ChaCha20-Poly1305 (RFC 8439 §2.8).
 
+use alloc::boxed::Box;
 use core::fmt;
 
 use subtle::ConstantTimeEq;
 use zeroize::Zeroize;
 
 use crate::aead::{Aead, TAG_SIZE, Tag, fixed_nonce, release_if};
-use crate::{ChaCha20, Error, Poly1305, chacha20_block};
+use crate::stack::wiping_stack;
+use crate::{ChaCha20, Error, Poly1305};
 
 /// The longest plaintext for one nonce: the keystream from block 1 to block
 /// 2^32 − 1 (RFC 8439 §2.8).
 const MAX_PLAINTEXT_LEN: u64 = ((1 << 32) - 1) * 64;
 
+/// The stack a seal or open may use, in 64-bit words: one and a half times
+/// the deepest a release build on x86-64 reaches (1607 bytes).
+const STACK_WORDS: usize = 304;
+
 /// The ChaCha20-Poly1305 AEAD of RFC 8439 §2.8, the record cipher of the
 /// TLS 1.3 suite `TLS_CHACHA20_POLY1305_SHA256`.
 ///
 /// Keys are 32 bytes, nonces 12, tags 16. A plaintext may be up to
-/// 2^38 − 64 bytes long. The key is zeroized on drop.
+/// 2^38 − 64 bytes long. The key lives in one heap allocation, so moving the
+/// value copies a pointer, and it is zeroized on drop. Sealing and opening
+/// run under a stack wipe.
 pub struct ChaCha20Poly1305 {
-    key: [u8; 32],
+    key: Box<[u8; 32]>,
 }
 
 impl ChaCha20Poly1305 {
     /// Use `key`.
     pub fn new(key: &[u8; 32]) -> Self {
-        Self { key: *key }
-    }
-
-    /// The keystream for `nonce`, positioned at block 1, and the Poly1305 key
-    /// from the first 32 bytes of block 0 (RFC 8439 §2.6).
-    fn start(&self, nonce: &[u8; 12]) -> (ChaCha20, Poly1305) {
-        let mut block0 = chacha20_block(&self.key, 0, nonce);
-        let mut mac_key = [0u8; 32];
-        mac_key.copy_from_slice(&block0[..32]);
-        let mac = Poly1305::new(&mac_key);
-        block0.zeroize();
-        mac_key.zeroize();
-        (ChaCha20::new(&self.key, nonce, 1), mac)
+        let mut home = Box::new([0u8; 32]);
+        home.copy_from_slice(key);
+        Self { key: home }
     }
 }
 
-/// The MAC input of RFC 8439 §2.8 after the ciphertext: padding, then the
-/// lengths of the associated data and the ciphertext.
-fn finish_mac(mut mac: Poly1305, aad_len: usize, ciphertext_len: usize) -> Tag {
-    mac.pad_to_block();
-    mac.update(&(aad_len as u64).to_le_bytes());
-    mac.update(&(ciphertext_len as u64).to_le_bytes());
-    Tag::from(mac.finalize())
+/// The Poly1305 key for the nonce of `stream`, which is at block 0: the
+/// first 32 bytes of the block (RFC 8439 §2.6). Leaves `stream` at block 1.
+fn one_time_mac(stream: &mut ChaCha20) -> Result<Poly1305, Error> {
+    let mut block = [[0u8; 32]; 2];
+    stream.xor_keystream(block.as_flattened_mut())?;
+    let mac = Poly1305::with_key(&block[0]);
+    block.zeroize();
+    Ok(mac)
 }
 
 fn mac_aad(mac: &mut Poly1305, aad: &[u8]) {
-    mac.update(aad);
+    mac.absorb(aad);
     mac.pad_to_block();
+}
+
+/// The MAC input of RFC 8439 §2.8 after the ciphertext: padding, then the
+/// lengths of the associated data and the ciphertext. Writes the tag to
+/// `tag`.
+fn finish_mac(mac: &mut Poly1305, aad_len: usize, ciphertext_len: usize, tag: &mut [u8; 16]) {
+    mac.pad_to_block();
+    mac.absorb(&(aad_len as u64).to_le_bytes());
+    mac.absorb(&(ciphertext_len as u64).to_le_bytes());
+    mac.finish_into(tag);
 }
 
 fn check_length(len: usize) -> Result<(), Error> {
@@ -74,14 +83,19 @@ impl Aead for ChaCha20Poly1305 {
     ) -> Result<Tag, Error> {
         let nonce = fixed_nonce(nonce)?;
         check_length(buffer.len())?;
-        let (mut stream, mut mac) = self.start(nonce);
-        mac_aad(&mut mac, aad);
-        // Encrypt and authenticate a chunk at a time while it is in cache.
-        for chunk in buffer.chunks_mut(4096) {
-            stream.apply_keystream(chunk)?;
-            mac.update(chunk);
-        }
-        Ok(finish_mac(mac, aad.len(), buffer.len()))
+        wiping_stack::<STACK_WORDS, _>(|| {
+            let mut stream = ChaCha20::new(&self.key, nonce, 0);
+            let mut mac = one_time_mac(&mut stream)?;
+            mac_aad(&mut mac, aad);
+            // Encrypt and authenticate a chunk at a time while it is in cache.
+            for chunk in buffer.chunks_mut(4096) {
+                stream.xor_keystream(chunk)?;
+                mac.absorb(chunk);
+            }
+            let mut tag = [0u8; TAG_SIZE];
+            finish_mac(&mut mac, aad.len(), buffer.len(), &mut tag);
+            Ok(Tag::from(tag))
+        })
     }
 
     fn open_in_place_detached(
@@ -93,12 +107,20 @@ impl Aead for ChaCha20Poly1305 {
     ) -> Result<(), Error> {
         let nonce = fixed_nonce(nonce)?;
         check_length(buffer.len())?;
-        let (mut stream, mut mac) = self.start(nonce);
-        mac_aad(&mut mac, aad);
-        mac.update(buffer);
-        let expected = finish_mac(mac, aad.len(), buffer.len());
-        release_if(expected.ct_eq(tag), buffer)?;
-        stream.apply_keystream(buffer)
+        wiping_stack::<STACK_WORDS, _>(|| {
+            let mut stream = ChaCha20::new(&self.key, nonce, 0);
+            let mut mac = one_time_mac(&mut stream)?;
+            mac_aad(&mut mac, aad);
+            mac.absorb(buffer);
+            // The tag of a forged ciphertext is a forgery, so it is wiped
+            // after the comparison.
+            let mut expected = [0u8; TAG_SIZE];
+            finish_mac(&mut mac, aad.len(), buffer.len(), &mut expected);
+            let valid = expected.ct_eq(tag.as_bytes());
+            expected.zeroize();
+            release_if(valid, buffer)?;
+            stream.xor_keystream(buffer)
+        })
     }
 }
 

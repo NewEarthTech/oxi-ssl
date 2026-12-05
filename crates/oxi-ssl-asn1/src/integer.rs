@@ -1,5 +1,7 @@
 use alloc::vec::Vec;
+use core::fmt;
 
+use crate::primitive::Redacted;
 use crate::writer::push_unsigned;
 use crate::{Error, Primitive, Tag};
 
@@ -9,9 +11,19 @@ use crate::{Error, Primitive, Tag};
 /// Use it for values that may not fit a machine integer, such as serial
 /// numbers and RSA key components. [`u64`] also implements [`Primitive`] for
 /// small non-negative values.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+///
+/// It may be part of a private key, so `Debug` prints only its length.
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Integer<'a> {
     bytes: &'a [u8],
+}
+
+impl fmt::Debug for Integer<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Integer")
+            .field("bytes", &Redacted(self.bytes))
+            .finish()
+    }
 }
 
 impl<'a> Integer<'a> {
