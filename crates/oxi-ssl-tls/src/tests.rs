@@ -1,7 +1,12 @@
 //! Whole handshakes between a client and a server of this crate, over
 //! memory, and the refusals a broken peer meets.
 
+mod cost;
+mod hello_retry;
+mod records;
 mod refusals;
+mod signatures;
+mod verifier;
 
 use alloc::boxed::Box;
 use alloc::string::String;
@@ -70,6 +75,33 @@ pub(crate) fn p256_key(seed: u64) -> PrivateKey {
 
 pub(crate) fn ed25519_key(seed: u8) -> PrivateKey {
     PrivateKey::from(ed25519::SigningKey::from_seed(&[seed; 32]))
+}
+
+/// An RSA key of `bits` bits under rsaEncryption, made once per size:
+/// generating one is slow.
+pub(crate) fn rsa_key(bits: usize) -> PrivateKey {
+    use oxi_ssl_pkey::rsa::{F4, RsaPrivateKey};
+    struct Primes {
+        bits: usize,
+        p: Vec<u8>,
+        q: Vec<u8>,
+    }
+    static KEYS: Mutex<Vec<Primes>> = Mutex::new(Vec::new());
+    let mut keys = KEYS.lock().expect("lock");
+    if !keys.iter().any(|primes| primes.bits == bits) {
+        let key =
+            RsaPrivateKey::generate(bits, &F4, &mut TestRng::new(bits as u64)).expect("generates");
+        keys.push(Primes {
+            bits,
+            p: key.p().to_vec(),
+            q: key.q().to_vec(),
+        });
+    }
+    let primes = keys
+        .iter()
+        .find(|primes| primes.bits == bits)
+        .expect("made");
+    PrivateKey::Rsa(RsaPrivateKey::from_primes(&primes.p, &primes.q, &F4).expect("primes"))
 }
 
 /// A certified key and a verifier that trusts its certificate.
@@ -188,6 +220,15 @@ pub(crate) fn connect(pair: Pair, seed: u64) -> (Connection, Connection, Pair) {
 /// Moves bytes both ways until neither side has anything to send, and
 /// returns the first error either side hit.
 pub(crate) fn pump(client: &mut Connection, server: &mut Connection) -> Result<(), Error> {
+    pump_at(client, server, NOW)
+}
+
+/// [`pump`] with both sides' clocks reading `now`.
+pub(crate) fn pump_at(
+    client: &mut Connection,
+    server: &mut Connection,
+    now: UnixTime,
+) -> Result<(), Error> {
     for _ in 0..32 {
         let to_server = client.take_output();
         let to_client = server.take_output();
@@ -195,10 +236,10 @@ pub(crate) fn pump(client: &mut Connection, server: &mut Connection) -> Result<(
             return Ok(());
         }
         if !to_server.is_empty() {
-            server.receive(&to_server, NOW)?;
+            server.receive(&to_server, now)?;
         }
         if !to_client.is_empty() {
-            client.receive(&to_client, NOW)?;
+            client.receive(&to_client, now)?;
         }
     }
     Ok(())
@@ -440,13 +481,16 @@ fn application_data_before_the_handshake_ends_is_refused_locally() {
 
 #[test]
 fn a_server_ignores_offered_early_data_after_a_hello_retry_request() {
-    // A ClientHello offering early_data is answered with a cookie
-    // HelloRetryRequest, so the server never reads 0-RTT data.
+    // A ClientHello offering early_data with a pre-shared key, which this
+    // server passes over, is answered with a cookie HelloRetryRequest, so
+    // the server never reads 0-RTT data.
     let pair = pair_with(ml_dsa_key(20), |c| c, |s| s);
     let (mut client, mut server, _) = connect(pair, 50);
     let hello = client.take_output();
     let with_early_data = refusals::rewrite_client_hello(&hello, |extensions| {
         extensions.push((crate::extension::EARLY_DATA, Vec::new()));
+        extensions.push((crate::extension::PSK_KEY_EXCHANGE_MODES, alloc::vec![1, 1]));
+        extensions.push(refusals::psk_offer());
     });
     server.receive(&with_early_data, NOW).expect("answers");
     let reply = server.take_output();
@@ -467,6 +511,54 @@ fn a_server_ignores_offered_early_data_after_a_hello_retry_request() {
         )
         .expect("skipped");
     assert!(server.is_handshaking());
+}
+
+/// The record version of each record in `bytes`, in order.
+fn record_versions(bytes: &[u8]) -> Vec<u16> {
+    let mut versions = Vec::new();
+    let mut rest = bytes;
+    while let [_, high, low, len_high, len_low, tail @ ..] = rest {
+        versions.push(u16::from_be_bytes([*high, *low]));
+        let len = usize::from(u16::from_be_bytes([*len_high, *len_low]));
+        rest = tail.get(len..).expect("a whole record");
+    }
+    versions
+}
+
+#[test]
+fn only_the_first_client_hello_goes_out_with_record_version_0x0301() {
+    // §5.1: every record but a client's first ClientHello carries 0x0303,
+    // the server's ServerHello and HelloRetryRequest included.
+    let plain = pair_with(ml_dsa_key(22), |c| c, |s| s);
+    let cookie = pair_with(ml_dsa_key(23), |c| c, |s| s.hello_retry_cookie(true));
+    for (name, pair) in [("plain", plain), ("hello retry", cookie)] {
+        let (mut client, mut server, _) = connect(pair, 120);
+        let mut from_client = Vec::new();
+        let mut from_server = Vec::new();
+        for _ in 0..8 {
+            let to_server = client.take_output();
+            let to_client = server.take_output();
+            if to_server.is_empty() && to_client.is_empty() {
+                break;
+            }
+            from_client.extend(record_versions(&to_server));
+            from_server.extend(record_versions(&to_client));
+            server.receive(&to_server, NOW).expect("server");
+            client.receive(&to_client, NOW).expect("client");
+        }
+        assert!(client.is_connected() && server.is_connected(), "{name}");
+        assert_eq!(client.hello_retried(), name == "hello retry");
+        assert_eq!(from_client.first(), Some(&0x0301), "{name}");
+        assert!(from_client.len() > 1, "{name}");
+        assert!(
+            from_client[1..].iter().all(|&version| version == 0x0303),
+            "{name}: client records {from_client:04x?}"
+        );
+        assert!(
+            !from_server.is_empty() && from_server.iter().all(|&version| version == 0x0303),
+            "{name}: server records {from_server:04x?}"
+        );
+    }
 }
 
 #[test]

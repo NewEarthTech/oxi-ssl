@@ -1,0 +1,13 @@
+# Ed25519 key generation and signing (RFC 8032), plain, ctx and ph:
+# from_seed hashes the seed and multiplies the base point by the secret
+# scalar with the fixed-base table; signing hashes the nonce prefix with the
+# message, multiplies the base point by the nonce, and computes s = r + k a.
+# The secret scalar and the prefix live behind a heap pointer, which the
+# scan counts as secret wherever it is read; the seed is named. Verification
+# reads only public data and has no root.
+package oxi-ssl-pkey
+scope oxi-ssl-pkey/src/
+root 7ed25519NtB5_10SigningKey9from_seed:seed
+root 7ed25519NtB5_10SigningKey4sign
+root 7ed25519NtB5_10SigningKey8sign_ctx
+root 7ed25519NtB5_10SigningKey12sign_prehash

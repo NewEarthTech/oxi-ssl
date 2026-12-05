@@ -112,6 +112,42 @@ impl Scalar {
         }
         digits[63] += carry;
     }
+
+    /// The width-`width` signed digits of a public scalar, least significant
+    /// first, with sum d_i 2^i equal to self: each nonzero digit is odd and
+    /// below 2^(width - 1) in size, and is followed by at least `width - 1`
+    /// zeros (the width-w NAF of Hankerson, Menezes, and Vanstone, "Guide to
+    /// Elliptic Curve Cryptography", 2004, algorithm 3.35). Runs in variable
+    /// time, for public scalars only; `width` is 2 to 8.
+    pub(crate) fn vartime_signed_digits(&self, width: u32) -> [i8; 256] {
+        let window = 1u64 << width;
+        // A negative digit adds at most 2^(width - 1) to k, which stays
+        // below L + 2^7 < 2^256, so four limbs hold it.
+        let mut k = self.0;
+        let mut digits = [0i8; 256];
+        for digit in &mut digits {
+            if k[0] & 1 == 1 {
+                let low = k[0] & (window - 1);
+                if low < window / 2 {
+                    *digit = low as i8;
+                    k[0] -= low;
+                } else {
+                    *digit = (low as i64 - window as i64) as i8;
+                    let mut carry = window - low;
+                    for limb in &mut k {
+                        let (sum, overflow) = limb.overflowing_add(carry);
+                        *limb = sum;
+                        carry = u64::from(overflow);
+                    }
+                }
+            }
+            for i in 0..N - 1 {
+                k[i] = (k[i] >> 1) | (k[i + 1] << 63);
+            }
+            k[N - 1] >>= 1;
+        }
+        digits
+    }
 }
 
 impl Zeroize for Scalar {
@@ -268,6 +304,48 @@ mod tests {
         let mut one = [0u8; 32];
         one[0] = 1;
         assert_eq!(minus_one.mul_add(&minus_one, &zero).to_bytes(), one);
+    }
+
+    /// The digits of L - 1, 2^252, and a pattern of every width sum to the
+    /// scalar, and each nonzero digit is odd, in range, and followed by
+    /// width - 1 zeros.
+    #[test]
+    fn signed_digits_sum_to_the_scalar_and_are_sparse() {
+        let mut minus_one = l_bytes();
+        minus_one[0] -= 1;
+        let mut two_252 = [0u8; 32];
+        two_252[31] = 0x10;
+        let mut pattern = [0u8; 32];
+        for (i, byte) in pattern.iter_mut().enumerate() {
+            *byte = (i as u8).wrapping_mul(0x9d) ^ 0x5a;
+        }
+        pattern[31] &= 0x0f;
+        for bytes in [minus_one, two_252, pattern, [0; 32]] {
+            for width in 2..=8 {
+                let digits = Scalar(load(&bytes)).vartime_signed_digits(width);
+                let mut sum = [0i32; 32];
+                for (i, &d) in digits.iter().enumerate() {
+                    sum[i / 8] += i32::from(d) << (i % 8);
+                }
+                let mut out = [0u8; 32];
+                let mut carry = 0i32;
+                for (o, s) in out.iter_mut().zip(sum) {
+                    let v = s + carry;
+                    *o = (v & 0xff) as u8;
+                    carry = v >> 8;
+                }
+                assert_eq!(carry, 0, "width {width}");
+                assert_eq!(out, bytes, "width {width}");
+                let half = 1i16 << (width - 1);
+                for (i, &d) in digits.iter().enumerate() {
+                    if d != 0 {
+                        assert!(d % 2 != 0 && (-half..half).contains(&i16::from(d)));
+                        let next = &digits[i + 1..(i + width as usize).min(256)];
+                        assert!(next.iter().all(|&z| z == 0), "width {width}, digit {i}");
+                    }
+                }
+            }
+        }
     }
 
     #[test]
