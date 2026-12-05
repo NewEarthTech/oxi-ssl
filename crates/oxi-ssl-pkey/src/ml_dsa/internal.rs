@@ -471,10 +471,15 @@ impl<const K: usize, const L: usize> Private<K, L> {
     /// Sign_internal (Algorithm 7) given μ, from line 7 on, or `None` when
     /// [`MAX_ATTEMPTS`] candidates in a row are rejected.
     ///
-    /// The loop branches on whether each candidate passes line 23 and then
-    /// line 28. Those are the only branches on a candidate, and section 5.5
-    /// of the Dilithium specification shows the number of attempts and the
-    /// line that rejected to be safe to reveal.
+    /// The loop branches on whether each candidate passes the second
+    /// condition of line 23 (r0), then its first (z), then line 28, so the
+    /// work for a candidate stops at the first condition it fails: z, which
+    /// needs L more inverse NTTs, is computed only for a candidate whose r0
+    /// passes, as about one in three does. Those are the only branches on a
+    /// candidate, and section 5.5 of the Dilithium specification shows the
+    /// number of attempts and the condition that rejected to be safe to
+    /// reveal. Checking the two conditions of line 23 in the other order
+    /// accepts the same candidate.
     pub(super) fn sign_mu(&self, mu: &[u8; 64], rnd: &[u8; 32]) -> Option<Vec<u8>> {
         // Line 7: ρ″ ← H(K ‖ rnd ‖ μ, 64).
         let mut rho_double_prime = Zeroizing::new([0u8; 64]);
@@ -483,7 +488,9 @@ impl<const K: usize, const L: usize> Private<K, L> {
         // Lines 8 to 32. κ wraps like IntegerToBytes(κ + r, 2) reads it.
         let mut kappa: u16 = 0;
         for _ in 0..MAX_ATTEMPTS {
-            if self.respond(&mut attempt, mu, &rho_double_prime, kappa)
+            self.commit(&mut attempt, mu, &rho_double_prime, kappa);
+            if self.low_bits_pass(&mut attempt)
+                && self.respond(&mut attempt)
                 && self.add_hint(&mut attempt)
             {
                 return Some(attempt.encode());
@@ -494,15 +501,15 @@ impl<const K: usize, const L: usize> Private<K, L> {
         None
     }
 
-    /// Lines 11 to 23 of Algorithm 7: the commitment, the challenge, and the
-    /// response z into `attempt`, and whether z and r0 pass line 23.
-    fn respond(
+    /// Lines 11 to 17 of Algorithm 7: the mask y, the commitment w, the
+    /// commitment hash c̃, and the challenge c into `attempt`.
+    fn commit(
         &self,
         attempt: &mut Attempt<K, L>,
         mu: &[u8; 64],
         rho_double_prime: &[u8; 64],
         kappa: u16,
-    ) -> bool {
+    ) {
         let spec = Shape::<K, L>::SPEC;
         let gamma2 = spec.gamma2;
         let Attempt {
@@ -540,18 +547,19 @@ impl<const K: usize, const L: usize> Private<K, L> {
         // Lines 16 and 17: c ← SampleInBall(c̃), then NTT(c).
         sample_in_ball(ctilde, spec.tau, c);
         ntt(c, c_hat);
-        // Lines 18 and 20: z ← y + ⟨⟨cs1⟩⟩. The inverse NTT leaves cs1
-        // below 32q, and its true value is within β, so mod± q gives it.
-        for (z, s1_hat) in z.iter_mut().zip(&self.s1_hat) {
-            multiply(product, c_hat, s1_hat);
-            inverse_ntt(product);
-            for (z, &x) in z.0.iter_mut().zip(&product.0) {
-                *z += mod_pm_q(x);
-            }
-        }
-        // Lines 19 and 21: r ← w − ⟨⟨cs2⟩⟩ mod q, whose low bits are r0. w
-        // is in [0, q) and cs2 below 32q, so w + 32q − cs2 is positive and
-        // below 33q.
+    }
+
+    /// Lines 19, 21, and 23 (second condition) of Algorithm 7: r = w −
+    /// ⟨⟨cs2⟩⟩ mod q into `attempt` in place of w, and whether its low bits
+    /// r0 pass, ‖r0‖∞ < γ2 − β.
+    fn low_bits_pass(&self, attempt: &mut Attempt<K, L>) -> bool {
+        let spec = Shape::<K, L>::SPEC;
+        let gamma2 = spec.gamma2;
+        let Attempt {
+            r, c_hat, product, ..
+        } = attempt;
+        // w is in [0, q) and cs2 below 32q, so w + 32q − cs2 is positive
+        // and below 33q.
         for (r, s2_hat) in r.iter_mut().zip(&self.s2_hat) {
             multiply(product, c_hat, s2_hat);
             inverse_ntt(product);
@@ -559,11 +567,28 @@ impl<const K: usize, const L: usize> Private<K, L> {
                 *r = mod_q(*r as u32 + 32 * QU - x);
             }
         }
-        // Line 23: reject if ‖z‖∞ ≥ γ1 − β or ‖r0‖∞ ≥ γ2 − β.
-        let z_too_long = any_at_least(coefficients(z), spec.gamma1 - spec.beta);
         let r0 = coefficients(r).map(|c| gamma2.low_bits(c));
-        let r0_too_long = any_at_least(r0, gamma2.value() - spec.beta);
-        !(z_too_long | r0_too_long)
+        !any_at_least(r0, gamma2.value() - spec.beta)
+    }
+
+    /// Lines 18, 20, and 23 (first condition) of Algorithm 7: the response
+    /// z = y + ⟨⟨cs1⟩⟩ into `attempt` in place of y, and whether it passes,
+    /// ‖z‖∞ < γ1 − β.
+    fn respond(&self, attempt: &mut Attempt<K, L>) -> bool {
+        let spec = Shape::<K, L>::SPEC;
+        let Attempt {
+            z, c_hat, product, ..
+        } = attempt;
+        // The inverse NTT leaves cs1 below 32q, and its true value is
+        // within β, so mod± q gives it.
+        for (z, s1_hat) in z.iter_mut().zip(&self.s1_hat) {
+            multiply(product, c_hat, s1_hat);
+            inverse_ntt(product);
+            for (z, &x) in z.0.iter_mut().zip(&product.0) {
+                *z += mod_pm_q(x);
+            }
+        }
+        !any_at_least(coefficients(z), spec.gamma1 - spec.beta)
     }
 
     /// Lines 25 to 28 of Algorithm 7, for a candidate that passed line 23:

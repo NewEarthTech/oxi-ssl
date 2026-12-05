@@ -44,9 +44,12 @@
 //!
 //! So the number of attempts a signature takes shows, and so does
 //! SampleInBall's branching on the challenge c̃. Each norm check of
-//! Algorithm 7 (line 23, then line 28) scans its whole vector and branches
-//! once on the result, so it reveals less than section 5.5 allows: not
-//! which coefficient failed, only which line rejected. Computing the
+//! Algorithm 7 scans its whole vector and branches once on the result, so
+//! it reveals which condition rejected, as section 5.5 allows, but not
+//! which coefficient failed. Signing checks line 23's bound on r0 before
+//! its bound on z and computes z only for a candidate whose r0 passes, so
+//! most rejected candidates skip that work; the order shows in the time,
+//! and the accepted candidate is the same in either order. Computing the
 //! challenge of a rejected candidate leaks nothing more than section 5.5
 //! says.
 //!
