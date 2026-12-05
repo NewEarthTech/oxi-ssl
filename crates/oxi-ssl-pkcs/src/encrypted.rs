@@ -12,6 +12,7 @@ use oxi_ssl_asn1::{Null, ObjectIdentifier, OctetString, Reader, Tag, Writer};
 use oxi_ssl_hash::{Algorithm, pbkdf2};
 use oxi_ssl_rand::Rng;
 use oxi_ssl_symm::{Aes, BLOCK_SIZE, CbcDecryptor, CbcEncryptor, Padding};
+use subtle::{ConstantTimeEq, ConstantTimeGreater};
 use zeroize::Zeroizing;
 
 use crate::{AlgorithmIdentifier, Error};
@@ -495,6 +496,22 @@ impl Pbes2Parameters {
     }
 }
 
+/// The length of `plaintext` without its padding (RFC 8018, appendix
+/// B.2.5: 1 to 16 bytes, each holding the count), or `None` when the last
+/// block does not end in valid padding. Every byte of the last block is
+/// examined whatever the padding holds, and the check makes no branch,
+/// index, or division on its bytes (CONTRIBUTING.md, rule 1).
+fn unpadded_len(plaintext: &[u8]) -> Option<usize> {
+    let last = plaintext.get(plaintext.len().checked_sub(BLOCK_SIZE)?..)?;
+    let pad = *last.last()?;
+    let mut valid = !pad.ct_eq(&0) & !pad.ct_gt(&(BLOCK_SIZE as u8));
+    for (from_end, byte) in (1..=BLOCK_SIZE as u8).rev().zip(last) {
+        let in_padding = !from_end.ct_gt(&pad);
+        valid &= !in_padding | byte.ct_eq(&pad);
+    }
+    bool::from(valid).then(|| plaintext.len() - usize::from(pad))
+}
+
 /// An EncryptedPrivateKeyInfo, borrowed from the input:
 ///
 /// ```text
@@ -593,13 +610,20 @@ impl<'a> EncryptedPrivateKeyInfo<'a> {
         depth: &Reader<'_>,
     ) -> Result<Zeroizing<Vec<u8>>, Error> {
         let parameters = Pbes2Parameters::decode(&self.algorithm, depth)?;
+        let ciphertext = self.encrypted_data;
+        if ciphertext.is_empty() || !ciphertext.len().is_multiple_of(BLOCK_SIZE) {
+            return Err(Error::DecryptionFailed);
+        }
         let cipher = parameters.keyed_cipher(passphrase)?;
-        let mut plaintext = Zeroizing::new(Vec::with_capacity(self.encrypted_data.len()));
-        let mut decryptor = CbcDecryptor::new(&cipher, &parameters.iv, Padding::Pkcs7);
-        decryptor.update(self.encrypted_data, &mut plaintext);
-        decryptor
-            .finish(&mut plaintext)
-            .map_err(|_| Error::DecryptionFailed)?;
+        // The decryptor runs without padding, so it holds no plaintext of
+        // its own: every block goes straight into `plaintext`, whose
+        // capacity is the ciphertext's length, and the padding is checked
+        // there.
+        let mut plaintext = Zeroizing::new(Vec::with_capacity(ciphertext.len()));
+        CbcDecryptor::new(&cipher, &parameters.iv, Padding::None)
+            .update(ciphertext, &mut plaintext);
+        let unpadded = unpadded_len(&plaintext).ok_or(Error::DecryptionFailed)?;
+        plaintext.truncate(unpadded);
         Ok(plaintext)
     }
 
@@ -618,13 +642,19 @@ impl<'a> EncryptedPrivateKeyInfo<'a> {
         parameters: &Pbes2Parameters,
     ) -> Result<Vec<u8>, Error> {
         let cipher = parameters.keyed_cipher(passphrase)?;
-        let padded = (private_key_info.len() / BLOCK_SIZE + 1) * BLOCK_SIZE;
-        let mut ciphertext = Vec::with_capacity(padded);
-        let mut encryptor = CbcEncryptor::new(&cipher, &parameters.iv, Padding::Pkcs7);
-        encryptor.update(private_key_info, &mut ciphertext);
-        encryptor
-            .finish(&mut ciphertext)
-            .map_err(|_| Error::UnsupportedEncryption)?;
+        // The encryptor runs without padding and takes only whole blocks, so
+        // it never holds plaintext of its own; the padded last block is
+        // built here, in a wiped buffer.
+        let (whole, tail) = private_key_info.as_chunks::<BLOCK_SIZE>();
+        let mut last = Zeroizing::new([0u8; BLOCK_SIZE]);
+        let pad = BLOCK_SIZE - tail.len();
+        for (index, byte) in last.iter_mut().enumerate() {
+            *byte = tail.get(index).copied().unwrap_or(pad as u8);
+        }
+        let mut ciphertext = Vec::with_capacity((whole.len() + 1) * BLOCK_SIZE);
+        let mut encryptor = CbcEncryptor::new(&cipher, &parameters.iv, Padding::None);
+        encryptor.update(whole.as_flattened(), &mut ciphertext);
+        encryptor.update(&*last, &mut ciphertext);
         let mut writer = Writer::new();
         writer.sequence(|w| {
             parameters.encode(w);
@@ -703,6 +733,35 @@ mod tests {
         }
         assert_eq!(Pbkdf2Prf::all().count(), 11);
         assert_eq!(Pbkdf2Prf::new(Algorithm::Shake256), None);
+    }
+
+    #[test]
+    fn padding_is_valid_for_exactly_the_pkcs7_endings() {
+        for pad in 0..=255u8 {
+            let count = usize::from(pad).clamp(1, 16);
+            let mut block = [0xa5u8; 20];
+            block[20 - count..].fill(pad);
+            let expected = (1..=16).contains(&pad).then(|| 20 - usize::from(pad));
+            assert_eq!(super::unpadded_len(&block), expected, "pad {pad}");
+            if (2..=16).contains(&pad) {
+                block[20 - count] ^= 1;
+                assert_eq!(super::unpadded_len(&block), None, "pad {pad}, first byte");
+            }
+        }
+        assert_eq!(super::unpadded_len(&[1; 15]), None);
+    }
+
+    #[test]
+    fn every_length_round_trips() {
+        let parameters = parameters(Pbes2Cipher::Aes128Cbc, Pbkdf2Prf::HMAC_SHA1);
+        for len in 0..50 {
+            let plaintext: Vec<u8> = (0..len).map(|i| i as u8).collect();
+            let der =
+                EncryptedPrivateKeyInfo::encrypt(&plaintext, b"p", &parameters).expect("encrypts");
+            let info = EncryptedPrivateKeyInfo::from_der(&der).expect("parses");
+            assert_eq!(info.encrypted_data.len(), (len / 16 + 1) * 16);
+            assert_eq!(info.decrypt(b"p").expect("decrypts").as_slice(), plaintext);
+        }
     }
 
     #[test]
