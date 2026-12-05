@@ -82,11 +82,14 @@ pub const MIN_MODULUS_BITS: usize = 512;
 /// longer one at key generation and agreement ("modulus too large").
 pub const MAX_MODULUS_BITS: usize = 10_000;
 
-/// The stack an operation with a private value may use, in 64-bit words:
-/// about one and a half times the deepest a release build on x86-64
-/// reaches, measured by painting the stack. Every number lives on the heap,
-/// so the depth does not grow with `p`.
-pub const STACK_WORDS: usize = 512;
+/// The stack an operation with a private value wipes, in 64-bit words:
+/// 2112 bytes, one and a half times the deepest a release build on x86-64
+/// reaches, 1408 bytes, measured by painting the stack below the caller
+/// (key generation and loading in ffdhe8192; 1216 bytes in ffdhe2048,
+/// agreement 1088 and 896). Every number lives on the heap, so the depth
+/// barely grows with `p`. A debug build uses more, and there the wipe is
+/// partial.
+pub const STACK_WORDS: usize = 264;
 
 /// Runs `f`, which computes with a private value, then zeroes the stack it
 /// used (`crate::stack::wiping_stack`).
