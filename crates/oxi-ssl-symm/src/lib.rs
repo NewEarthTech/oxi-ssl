@@ -93,13 +93,16 @@ mod cbc;
 mod cfb;
 mod chacha20;
 mod chacha20poly1305;
+mod cmac;
 mod ctr;
 mod cts;
+mod doubling;
 mod gcm;
 mod ghash;
 mod kw;
 mod ofb;
 mod poly1305;
+mod siv;
 mod stack;
 
 pub use aead::{Aead, TAG_SIZE, Tag};
@@ -109,6 +112,7 @@ pub use cbc::{CbcDecryptor, CbcEncryptor, Padding, cbc_decrypt, cbc_encrypt};
 pub use cfb::{Cfb1, Cfb8, Cfb128};
 pub use chacha20::{ChaCha20, chacha20_block};
 pub use chacha20poly1305::ChaCha20Poly1305;
+pub use cmac::Cmac;
 pub use ctr::Ctr;
 pub use cts::{CtsMode, cbc_cts_decrypt, cbc_cts_encrypt};
 pub use gcm::{Aes128Gcm, Aes192Gcm, Aes256Gcm, AesGcm};
@@ -116,6 +120,7 @@ pub use ghash::Ghash;
 pub use kw::{AesKw, AesKwp, KW_DEFAULT_IV, KWP_DEFAULT_IV};
 pub use ofb::Ofb;
 pub use poly1305::Poly1305;
+pub use siv::{Aes128Siv, Aes192Siv, Aes256Siv, AesSiv, SIV_MAX_ASSOCIATED_DATA};
 
 /// An error from a symmetric cipher.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
