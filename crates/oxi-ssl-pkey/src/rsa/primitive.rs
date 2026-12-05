@@ -1,4 +1,5 @@
-//! The RSA primitives RSAVP1 and RSASP1 (RFC 8017 §5.2).
+//! The RSA primitives: RSAVP1 and RSASP1 (RFC 8017 §5.2), and RSAEP and
+//! RSADP (§5.1) for the encryption schemes.
 
 use alloc::vec;
 use alloc::vec::Vec;
@@ -34,13 +35,9 @@ impl RsaPublicKey {
         if signature.len() != self.size() {
             return Err(Error::SignatureLength);
         }
+        self.check_exponent()?;
         let n = self.modulus();
         let e = self.exponent();
-        let large_e =
-            self.bits() > SMALL_MODULUS_BITS && e.bits_vartime() > MAX_LARGE_KEY_EXPONENT_BITS;
-        if large_e || !bool::from(e.ct_lt(n.modulus())) {
-            return Err(Error::BadExponent);
-        }
         let s = Uint::from_be_bytes_with_limbs(signature, n.nlimbs())
             .map_err(|_| Error::SignatureOutOfRange)?;
         if !bool::from(s.ct_lt(n.modulus())) {
@@ -50,9 +47,84 @@ impl RsaPublicKey {
         m.to_be_bytes(self.size())
             .map_err(|_| Error::SignatureOutOfRange)
     }
+
+    /// Refuses an `e` that OpenSSL's public operation refuses: one at least
+    /// `n`, or longer than [`MAX_LARGE_KEY_EXPONENT_BITS`] with a modulus
+    /// over [`SMALL_MODULUS_BITS`] bits ([`Error::BadExponent`]).
+    fn check_exponent(&self) -> Result<(), Error> {
+        let e = self.exponent();
+        let large_e =
+            self.bits() > SMALL_MODULUS_BITS && e.bits_vartime() > MAX_LARGE_KEY_EXPONENT_BITS;
+        if large_e || !bool::from(e.ct_lt(self.modulus().modulus())) {
+            return Err(Error::BadExponent);
+        }
+        Ok(())
+    }
+
+    /// RSAEP for the encryption schemes: `em^e mod n` for an encoded
+    /// message `em` below `n`, as [`size`](Self::size) bytes. The time
+    /// depends on the lengths and on `e` only.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::BadExponent`] as [`RsaPublicKey::verify_raw`] gives it, and
+    /// [`Error::MessageOutOfRange`] when `em` is not below `n`, which no
+    /// encoding of this module produces.
+    pub(super) fn rsaep(&self, em: &[u8]) -> Result<Vec<u8>, Error> {
+        self.check_exponent()?;
+        let n = self.modulus();
+        let m =
+            Uint::from_be_bytes_with_limbs(em, n.nlimbs()).map_err(|_| Error::MessageOutOfRange)?;
+        if !bool::from(m.ct_lt(n.modulus())) {
+            return Err(Error::MessageOutOfRange);
+        }
+        let c = n.pow_uint_vartime(&m, self.exponent());
+        let mut out = vec![0u8; self.size()];
+        super::ct::write_be(&c, &mut out);
+        Ok(out)
+    }
+
+    /// A ciphertext of the decryption schemes as an integer below `n`, with
+    /// OpenSSL's checks in its order: [`Error::CiphertextTooSmall`] when it
+    /// is empty, [`Error::CiphertextTooLong`] when it is longer than
+    /// [`size`](Self::size) bytes, even with leading zero bytes, and
+    /// [`Error::CiphertextOutOfRange`] when it is not below `n`. A shorter
+    /// ciphertext is read as the number it spells, as OpenSSL reads it.
+    pub(super) fn ciphertext(&self, ciphertext: &[u8]) -> Result<Uint, Error> {
+        if ciphertext.is_empty() {
+            return Err(Error::CiphertextTooSmall);
+        }
+        if ciphertext.len() > self.size() {
+            return Err(Error::CiphertextTooLong);
+        }
+        let n = self.modulus();
+        let c = Uint::from_be_bytes_with_limbs(ciphertext, n.nlimbs())
+            .map_err(|_| Error::CiphertextOutOfRange)?;
+        if !bool::from(c.ct_lt(n.modulus())) {
+            return Err(Error::CiphertextOutOfRange);
+        }
+        Ok(c)
+    }
 }
 
 impl RsaPrivateKey {
+    /// RSADP for the decryption schemes: `I2OSP(c^d mod n, k)` for a `c`
+    /// below `n` at `n`'s width, through the blinded CRT path of
+    /// [`RsaPrivateKey::sign_raw`]. The caller runs it under the stack wipe.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::FaultDetected`], [`Error::RandomnessRejected`], and
+    /// [`Error::Rng`], as [`RsaPrivateKey::sign_raw`] gives them.
+    pub(super) fn rsadp(&self, c: &Uint, rng: &mut impl Rng) -> Result<Zeroizing<Vec<u8>>, Error> {
+        let n = self.public_key().modulus();
+        let (r, r_inv) = blinding(n, rng)?;
+        let m = self.private_op(c, &r, &r_inv)?;
+        let mut em = Zeroizing::new(vec![0u8; self.public_key().size()]);
+        super::ct::write_be(&m, &mut em);
+        Ok(em)
+    }
+
     /// RSASP1: `m^d mod n` for a big-endian `m < n` of any length, as
     /// [`size`](RsaPublicKey::size) bytes.
     ///

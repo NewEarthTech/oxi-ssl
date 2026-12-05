@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Convert one Wycheproof RSA PKCS#1 v1.5 or PSS verification file to .kat.
+"""Convert one Wycheproof RSA file to .kat: PKCS#1 v1.5 or PSS
+verification, or OAEP or PKCS#1 v1.5 decryption.
 
 Usage: python3 -I scripts/vectors/rsa-wycheproof2kat.py NAME OUTPUT
 
@@ -8,10 +9,13 @@ suffix, such as rsa_signature_2048_sha256_test. The script reads it at the
 pinned COMMIT.
 
 Every record carries tcId, result (valid, invalid, or acceptable), flags
-(comma-separated), comment, padding (pkcs1 or pss), n and e (big-endian hex,
-without leading zero bytes), sha (Wycheproof's hash name), msg, and sig. PSS
-records add mgfSha and sLen. The DER, PEM, and JWK copies of the key are
-dropped.
+(comma-separated), and comment. A verification record adds padding (pkcs1
+or pss), n and e (big-endian hex, without leading zero bytes), sha
+(Wycheproof's hash name), msg, and sig; PSS records add mgfSha and sLen. A
+decryption record adds padding (oaep or pkcs1), the private key as n, e, d,
+p, q, dp, dq, and qinv (big-endian hex, without leading zero bytes), msg,
+and ct; OAEP records add sha, mgfSha, and label. The DER, PEM, and JWK
+copies of each key are dropped.
 """
 
 import json
@@ -24,7 +28,20 @@ BASE = "https://raw.githubusercontent.com/C2SP/wycheproof"
 SCHEMAS = {
     "rsassa_pkcs1_verify_schema_v1.json": "pkcs1",
     "rsassa_pss_verify_schema_v1.json": "pss",
+    "rsaes_oaep_decrypt_schema_v1.json": "oaep",
+    "rsaes_pkcs1_decrypt_schema_v1.json": "pkcs1",
 }
+DECRYPT = {"rsaes_oaep_decrypt_schema_v1.json", "rsaes_pkcs1_decrypt_schema_v1.json"}
+PRIVATE_FIELDS = [
+    ("n", "modulus"),
+    ("e", "publicExponent"),
+    ("d", "privateExponent"),
+    ("p", "prime1"),
+    ("q", "prime2"),
+    ("dp", "exponent1"),
+    ("dq", "exponent2"),
+    ("qinv", "coefficient"),
+]
 
 
 def integer(hex_value):
@@ -48,29 +65,43 @@ def main():
         "",
     ]
     count = 0
+    decrypt = data["schema"] in DECRYPT
     for group in data["testGroups"]:
-        key = group["publicKey"]
-        fields = [
-            ("padding", padding),
-            ("n", integer(key["modulus"])),
-            ("e", integer(key["publicExponent"])),
-            ("sha", group["sha"]),
-        ]
-        if padding == "pss":
-            if group["mgf"] != "MGF1":
-                raise SystemExit(f"{name}: unexpected mask function {group['mgf']}")
-            fields += [("mgfSha", group["mgfSha"]), ("sLen", str(group["sLen"]))]
+        if decrypt:
+            key = group["privateKey"]
+            fields = [("padding", padding)]
+            fields += [(field, integer(key[source])) for field, source in PRIVATE_FIELDS]
+            if padding == "oaep":
+                if group["mgf"] != "MGF1":
+                    raise SystemExit(f"{name}: unexpected mask function {group['mgf']}")
+                fields += [("sha", group["sha"]), ("mgfSha", group["mgfSha"])]
+        else:
+            key = group["publicKey"]
+            fields = [
+                ("padding", padding),
+                ("n", integer(key["modulus"])),
+                ("e", integer(key["publicExponent"])),
+                ("sha", group["sha"]),
+            ]
+            if padding == "pss":
+                if group["mgf"] != "MGF1":
+                    raise SystemExit(f"{name}: unexpected mask function {group['mgf']}")
+                fields += [("mgfSha", group["mgfSha"]), ("sLen", str(group["sLen"]))]
         for test in group["tests"]:
             if "\n" in test["comment"]:
                 raise SystemExit(f"tcId {test['tcId']}: comment holds a newline")
+            if decrypt:
+                label = [("label", test["label"])] if padding == "oaep" else []
+                tail = [*label, ("msg", test["msg"]), ("ct", test["ct"])]
+            else:
+                tail = [("msg", test["msg"]), ("sig", test["sig"])]
             record = [
                 ("tcId", str(test["tcId"])),
                 ("result", test["result"]),
                 ("flags", ",".join(test["flags"])),
                 ("comment", test["comment"]),
                 *fields,
-                ("msg", test["msg"]),
-                ("sig", test["sig"]),
+                *tail,
             ]
             lines.extend(f"{key} = {value}" for key, value in record)
             lines.append("")
