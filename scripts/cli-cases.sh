@@ -8,8 +8,8 @@
 #
 # The recording runs in an empty folder, so the documented examples under
 # docs/ are not recorded, and is copied over the recorded files here. The
-# hand-written files (cases.jsonl, pending.jsonl, README.md, .gitignore,
-# .gitattributes) stay.
+# hand-written files (cases.jsonl, pending.jsonl, platforms.jsonl, README.md,
+# .gitignore, .gitattributes) stay.
 #
 # Two normalizers apply to both sides at replay:
 # - stack: OpenSSL's error-stack lines (`<thread>:error:<code>:...`) at the end
@@ -97,6 +97,13 @@ unhex() {
 #   PKCS#1 v1.5 signature of msg.txt itself; RSA.pss.sig,
 #   RSA.pss-max-sha1.sig, RSA-PSS.sig, RSA-PSS-SHA256.sig: PSS signatures of
 #   the digest, kept as made once.
+# - RSA-PSS-MD-SHA256 (restricted to SHA-256 alone, so MGF1 is SHA-1 and the
+#   salt at least 20 bytes) and RSA-PSS-MGF1-SHA384 (SHA-256, MGF1 with
+#   SHA-384, and salts of any length): 1024-bit keys kept as made once, in
+#   the same four files; RSA-PSS-MD-SHA256.sig, its PSS signature of the
+#   digest, kept as made once; RSA-PSS-MGF1-SHA384.sig and RSA.pss0.sig, the
+#   PSS signatures of the digest with no salt, which the oracle makes here
+#   since they carry no randomness.
 # - ED25519.enc.pem, RSA.enc.pem, P-256.enc.der: those keys encrypted under
 #   the passphrase `secret`, kept as made once; ED25519.iter600k.pem and
 #   ED25519.iter-over.pem: ED25519 encrypted with 600,000 and 2^31 PBKDF2
@@ -269,6 +276,46 @@ eTOLSxznU5D4e78zbrNhV52JxHTrUgp+22PYBY+kw7cD+JRcWvfYHo+7jikg19Ny
 rZGDdj2uomZuaPtuPZw0UI0i4j7g
 -----END PRIVATE KEY-----
 PEM
+  # RSA-PSS restricted to SHA-256 alone, and to SHA-256 with MGF1 over
+  # SHA-384 and salts of any length, 1024 bits each, made once by the oracle
+  # and kept as written.
+  cat >RSA-PSS-MD-SHA256.pem <<'PEM'
+-----BEGIN PRIVATE KEY-----
+MIICiAIBADAeBgkqhkiG9w0BAQowEaAPMA0GCWCGSAFlAwQCAQUABIICYTCCAl0C
+AQACgYEA0n/3E6YJMBOm0wODjEXZ9fIS+J+32OFhVHjgS6/jHH+0Xoolfbrydt5e
+zsSTTdkocY/DCdn+pXGcc/bW0faGQIXeRdUM3nBHMya+gA0LIfDnJaJRSfjrmBAH
+zS93zxIXL7Q7Un8448jNanve5+2u2ksyMIL2Cg+4YzgSqxftMEUCAwEAAQKBgB43
+wIBRlYARUiF4n6nDXUaxOYf3Zaz8rbwyngA/f5rXukzYCAnEjIoD4hhMn9jNE8E5
+ogYIBUY6yPrctHnvqdXWuA+9oe2bT68hU0QgpLHA0nAkzp/6iKuqlj7y3XWJvF9J
+hhAtUDhbzton5ZCsiOAIFAtiJufvSJdqtKIMFzgBAkEA7PmcE1sC3fFmxsPAtEJS
+LAi0t+ESKvbMTG9m202jo9k+NpKG/ic42nuX+cv+1XGEaPXFxr5K3cAJy5Snt3gs
+bQJBAONmOpTOSVxsJ1c08HAN+ItJFNrMYxe8B1JYk1wZZZMyYMlE1I4ekxfrWNrl
+1XIaKeKPeqzq2La+spX11FYw/DkCQQChSJFNKxgcbfwBM6GoDatXhOVacLiovSf2
+ratXftPs5CJPihKOT6uGJ7AbtxdNteDkfsGIrmLN4bHI+PfdCtFRAkBx6b4i2QvK
+7qrudqiTmYwOSjfWO1jQhPKt/40iL97AVBZD/OT1pL9O1iiWz1eTZyPgSLvNb3/M
+W88ebB1IaBWRAkEAild0YR25un5SESw2B0K61PLVH3JJGUMk2KQMDfzAKJGs3TE+
+OipvxlCMdnGC9PEv7sRFe+NBIaZw5ezRen0n8A==
+-----END PRIVATE KEY-----
+PEM
+  cat >RSA-PSS-MGF1-SHA384.pem <<'PEM'
+-----BEGIN PRIVATE KEY-----
+MIICqgIBADBBBgkqhkiG9w0BAQowNKAPMA0GCWCGSAFlAwQCAQUAoRwwGgYJKoZI
+hvcNAQEIMA0GCWCGSAFlAwQCAgUAogMCAQAEggJgMIICXAIBAAKBgQDI709BhJun
+9df5UqO9RcCiA8usoq2ctfLk4pO6KUyPMazArjxfx0EO1c6BdbqQjB5kxPudK7IS
+ti3SxhIwW0sOc1YncAhSpogIr0S94tOasKkGJMapZcJaFYvoEitHWL5x99EfyKrP
+CK82y/D3cW0ZXAOwa7lRoMfHXuVJCRceRQIDAQABAoGAXaD1Y2gxR+CMlMbnOWjp
+TBVMsNLU5zL5TaIuiA56eDcDcn098LteG1WRdk2vc293Mil/vUsBHSr6yz40d4fy
+vqOgQgIdlCwcCJunPPFuFe6sZUAhb0GTbFfiC9JXuB9xgia0xmpQj2M2lpNu95QV
+xyqPiwb8jOxA8LMWLK+8ybkCQQDn6HrfGbJfr6oVWMNffUHnrnayZx0m2tpzCIJr
+9z/tJBT5cx0wRzyl5pLaGsi4F2dIB3z1mwzIRmf/IqFiLi83AkEA3c8atzISwfB9
+YuFcVkdHj1430sFVD3NpV4QFFzFxcFE7vq6lKn8WWlnExbZecqvlWHwt6ExXt62+
+gQzhPnIEYwJAWKQ54vDVh1GDt2kYNHWSLVY4NHTJZcKdYP7Nqyr0mlYCVl6zt3Jj
+Mh5x30ABnKwFZDjIgLBlMGAI/DJmcTqp/QJAHd8YX/eUYx36JOjowI3U60/rAK0c
+wXnvg+O5s8fq2Q93llR61eBLqFtSjrXivlq8BlCi9hfh8FCryUFszDYatQJBAJNI
+bT/PqnfIo0y8GpTII7bN1tgW7WpEHMP4wO/TUsTNpGRQuUjZcZRs1QBO/dYbZI8c
+NOvbwRgZkK05obxII9M=
+-----END PRIVATE KEY-----
+PEM
   # Encrypted keys under the passphrase `secret`, made once by the oracle:
   # ED25519 under AES-256-CBC, RSA under AES-128-CBC, and P-256 as DER
   # under AES-192-CBC.
@@ -343,10 +390,14 @@ PEM
     RSA-PSS.sig
   unhex 09d46ac1a10d0cf0a98618e70af14e48af88b985559f679c1331c3c170969a566325de4abb4e3b4b66f996ad3836d931a45f5e63fbfe6325aacd4e7030ff3ed11bec34abbfc42b6028d5a03f9e0653cdb73f85485727c6847609071ffe5d3a1d8fc10a292219f28d8160dc58c3fe292344542d8d5c4fc016905bb2b4b9e7f2c35e14c19154f0aa76a00712a84f9c2fac9dfccfe1b422e65edb8598439c1af5fcc0003b9e73c086f19c6edacd8a92b915cb1d79f965d4197eb5c9d55138c99727b544cb1fb7a61d7d77053fbdefaa5a39c89910a074b0ec4c5cf8b16873a4306bc51cd156506542ef2d462d21da839136532dca3987885eb9c67466ef45b23cf1 \
     RSA-PSS-SHA256.sig
+  # A PSS signature of the same digest by the key restricted to SHA-256
+  # alone, with its 20-byte salt, made once.
+  unhex 39885362a53331788be75d8d76a11af76a86f0647b5feef85a61ee0c81abe52623aa8db8b53309af0accdc275740f5faa1890ca10ac92f64f4268d49faa48fecbecc24721ea38d732505ba66832db076e6c6ab1d59f1db3cba5d44a1866967c459a69551b24125d2da1e688625b0a3d9ab6f0700c7337b7a5e2b4bba8eeb0e8d \
+    RSA-PSS-MD-SHA256.sig
   for set in X25519 X25519-peer X448 X448-peer ED25519 ED448; do
     "$oracle" pkey -inform DER -in "$set.der" -out "$set.pem"
   done
-  for set in RSA RSA-PSS RSA-PSS-SHA256; do
+  for set in RSA RSA-PSS RSA-PSS-SHA256 RSA-PSS-MD-SHA256 RSA-PSS-MGF1-SHA384; do
     "$oracle" pkey -in "$set.pem" -outform DER -out "$set.der"
     "$oracle" pkey -in "$set.pem" -pubout -out "$set.pub"
     "$oracle" pkey -in "$set.pem" -pubout -outform DER -out "$set.pub.der"
@@ -358,6 +409,9 @@ PEM
   "$oracle" dgst -sha256 -binary -out msg.sha256 msg.txt
   "$oracle" dgst -sha256 -sign RSA.pem -out RSA.sig msg.txt
   "$oracle" pkeyutl -sign -inkey RSA.pem -in msg.txt -out RSA.raw.sig
+  "$oracle" pkeyutl -sign -inkey RSA.pem -in msg.sha256 -pkeyopt digest:sha256 \
+    -pkeyopt rsa_padding_mode:pss -pkeyopt rsa_pss_saltlen:0 -out RSA.pss0.sig
+  "$oracle" pkeyutl -sign -inkey RSA-PSS-MGF1-SHA384.pem -in msg.sha256 -out RSA-PSS-MGF1-SHA384.sig
   printf 'secret\nnext\n' >pass.txt
   for set in P-256 P-256-peer P-384 P-521; do
     "$oracle" pkey -in "$set.pem" -outform DER -out "$set.der"
