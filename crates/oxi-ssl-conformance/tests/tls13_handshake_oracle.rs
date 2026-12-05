@@ -46,10 +46,29 @@ use support::{
 /// The scheme of the certificate the group and suite matrix uses.
 const MATRIX_SCHEME: SignatureScheme = SignatureScheme::MlDsa65;
 
+/// Handshakes completed with an oracle since the running test started.
+static HANDSHAKES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+fn handshake_done() {
+    HANDSHAKES.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// Checks that the test completed `per_oracle` handshakes with each oracle.
+fn completed(found: &[Oracle], per_oracle: usize, test: &str) {
+    let done = HANDSHAKES.load(std::sync::atomic::Ordering::SeqCst);
+    eprintln!("{test}: {done} handshakes with {} oracles", found.len());
+    assert_eq!(
+        done,
+        per_oracle * found.len(),
+        "{test}: handshakes completed"
+    );
+}
+
 /// The oracles to test against, and the lock that keeps the other tests
 /// of this file from starting theirs meanwhile.
 fn found_oracles(test: &str) -> (Vec<Oracle>, std::sync::MutexGuard<'static, ()>) {
     let guard = support::one_at_a_time();
+    HANDSHAKES.store(0, std::sync::atomic::Ordering::SeqCst);
     let found = oracles();
     if found.is_empty() {
         eprintln!("SKIP {test}: no `openssl` oracle; set OXI_SSL_ORACLES or put openssl on PATH");
@@ -125,6 +144,7 @@ fn as_client(
     );
     let mut stream = Stream::connect(config, connect(server.port))
         .unwrap_or_else(|err| panic!("{} {tag}: handshake: {err}", oracle.version));
+    handshake_done();
     session(&mut stream, &mut server);
     let connection = stream.connection();
     let result = AsClient {
@@ -223,6 +243,7 @@ fn as_server(
         let tcp = accept(&listener);
         let mut stream = Stream::accept(config, tcp)
             .unwrap_or_else(|err| panic!("{server_what}: handshake: {err}"));
+        handshake_done();
         session(&mut stream);
         let connection = stream.connection();
         (
@@ -325,6 +346,11 @@ fn every_group_and_suite_as_client() {
         eprintln!("{}: {handshakes} handshakes as client", oracle.version);
         assert_eq!(handshakes, groups().len() * 3);
     }
+    completed(
+        &found,
+        3 * groups().len(),
+        "every_group_and_suite_as_client",
+    );
 }
 
 #[test]
@@ -363,11 +389,17 @@ fn every_group_and_suite_as_server() {
         eprintln!("{}: {handshakes} handshakes as server", oracle.version);
         assert_eq!(handshakes, groups().len() * 3);
     }
+    completed(
+        &found,
+        3 * groups().len(),
+        "every_group_and_suite_as_server",
+    );
 }
 
 #[test]
 fn every_signature_scheme_both_roles() {
     let (found, _one_at_a_time) = found_oracles("every_signature_scheme_both_roles");
+    let mut total = 0;
     for oracle in &found {
         let dir = scratch(oracle, "tls13_handshake_oracle");
         let mut handshakes = 0;
@@ -417,7 +449,11 @@ fn every_signature_scheme_both_roles() {
             schemes().len()
         );
         assert_eq!(handshakes + 2 * skipped, 2 * schemes().len());
+        total += handshakes;
     }
+    let done = HANDSHAKES.load(std::sync::atomic::Ordering::SeqCst);
+    eprintln!("every_signature_scheme_both_roles: {done} handshakes");
+    assert_eq!(done, total, "handshakes completed");
 }
 
 #[test]
@@ -454,6 +490,7 @@ fn a_three_level_ml_dsa_chain_both_roles() {
         assert_eq!(run.stdout, b"pong\n");
         eprintln!("{}: 2 handshakes over the chain", oracle.version);
     }
+    completed(&found, 2, "a_three_level_ml_dsa_chain_both_roles");
 }
 
 #[test]
@@ -514,6 +551,7 @@ fn hello_retry_requests_both_roles() {
             oracle.version
         );
     }
+    completed(&found, 3, "hello_retry_requests_both_roles");
 }
 
 #[test]
@@ -566,6 +604,7 @@ fn client_authentication_both_roles() {
             oracle.version
         );
     }
+    completed(&found, 2, "client_authentication_both_roles");
 }
 
 #[test]
@@ -619,6 +658,7 @@ fn alpn_and_sni_both_roles() {
         assert_eq!(run.server_name.as_deref(), Some("localhost"));
         eprintln!("{}: 2 handshakes with ALPN and SNI", oracle.version);
     }
+    completed(&found, 2, "alpn_and_sni_both_roles");
 }
 
 #[test]
@@ -668,6 +708,7 @@ fn key_updates_both_roles() {
         assert_eq!(run.stdout, b"pong\n");
         eprintln!("{}: 2 handshakes with KeyUpdate both ways", oracle.version);
     }
+    completed(&found, 2, "key_updates_both_roles");
 }
 
 /// The data of extension `code` in a ClientHello or ServerHello message.
@@ -826,6 +867,7 @@ fn a_mebibyte_each_way_and_close_notify_both_roles() {
         );
         eprintln!("{}: 2 handshakes carrying 1 MiB each way", oracle.version);
     }
+    completed(&found, 2, "a_mebibyte_each_way_and_close_notify_both_roles");
 }
 
 /// How oxi-ssl's server breaks its own flight before `s_client` sees it.
