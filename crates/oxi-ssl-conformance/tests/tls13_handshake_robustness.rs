@@ -97,6 +97,7 @@ fn scenarios() -> Vec<Scenario> {
         name: "plain",
         client: Arc::new(
             ClientConfig::builder(verifier.clone())
+                .server_name("localhost")
                 .groups(&[NamedGroup::X25519MlKem768])
                 .key_shares(&[NamedGroup::X25519MlKem768])
                 .build()
@@ -113,6 +114,7 @@ fn scenarios() -> Vec<Scenario> {
         name: "hello retry with a cookie",
         client: Arc::new(
             ClientConfig::builder(verifier.clone())
+                .server_name("localhost")
                 .groups(&[NamedGroup::X25519, NamedGroup::SecP256r1MlKem768])
                 .key_shares(&[NamedGroup::X25519])
                 .build()
@@ -133,6 +135,7 @@ fn scenarios() -> Vec<Scenario> {
         name: "client authentication",
         client: Arc::new(
             ClientConfig::builder(verifier)
+                .server_name("localhost")
                 .client_certificate(client_key)
                 .build()
                 .expect("config"),

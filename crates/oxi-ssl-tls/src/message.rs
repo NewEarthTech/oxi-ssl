@@ -9,7 +9,7 @@
 use alloc::vec::Vec;
 
 use crate::Error;
-use crate::codec::{Reader, U16List, Writer};
+use crate::codec::{CodeSet, Reader, U16List, Writer};
 use crate::extension::{Carrier, Extensions};
 
 /// Handshake message types (§4, Appendix B.3).
@@ -52,9 +52,11 @@ pub(crate) fn encode(msg_type: u8, body: impl FnOnce(&mut Writer)) -> Result<Vec
 }
 
 /// A ClientHello (§4.2.2).
+///
+/// `legacy_version` is read and dropped: TLS 1.3 negotiates the version in
+/// `supported_versions` alone (§4.3.1).
 #[derive(Clone, Debug)]
 pub(crate) struct ClientHello<'a> {
-    pub(crate) legacy_version: u16,
     pub(crate) random: [u8; 32],
     pub(crate) session_id: &'a [u8],
     pub(crate) cipher_suites: U16List<'a>,
@@ -67,7 +69,7 @@ pub(crate) struct ClientHello<'a> {
 impl<'a> ClientHello<'a> {
     pub(crate) fn decode(body: &'a [u8]) -> Result<Self, Error> {
         let mut reader = Reader::new(body);
-        let legacy_version = reader.u16()?;
+        reader.u16()?;
         let random = *reader.array::<32>()?;
         let session_id = reader.vec8(0, 32)?;
         let cipher_suites = reader.u16_list(2, 0xfffe)?;
@@ -80,7 +82,6 @@ impl<'a> ClientHello<'a> {
         };
         reader.finish()?;
         Ok(Self {
-            legacy_version,
             random,
             session_id,
             cipher_suites,
@@ -91,9 +92,10 @@ impl<'a> ClientHello<'a> {
 }
 
 /// A ServerHello or a HelloRetryRequest (§4.2.3, §4.2.4).
+///
+/// `legacy_version` is read and dropped, as for [`ClientHello`].
 #[derive(Clone, Debug)]
 pub(crate) struct ServerHello<'a> {
-    pub(crate) legacy_version: u16,
     pub(crate) random: [u8; 32],
     pub(crate) session_id_echo: &'a [u8],
     pub(crate) cipher_suite: u16,
@@ -105,7 +107,7 @@ pub(crate) struct ServerHello<'a> {
 impl<'a> ServerHello<'a> {
     pub(crate) fn decode(body: &'a [u8]) -> Result<Self, Error> {
         let mut reader = Reader::new(body);
-        let legacy_version = reader.u16()?;
+        reader.u16()?;
         let random = *reader.array::<32>()?;
         let session_id_echo = reader.vec8(0, 32)?;
         let cipher_suite = reader.u16()?;
@@ -123,7 +125,6 @@ impl<'a> ServerHello<'a> {
         };
         reader.finish()?;
         Ok(Self {
-            legacy_version,
             random,
             session_id_echo,
             cipher_suite,
@@ -205,12 +206,13 @@ impl<'a> CertificateMessage<'a> {
         let mut list = Reader::new(reader.vec24(0, 0xff_ffff)?);
         reader.finish()?;
         let mut entries = Vec::new();
+        let mut seen = CodeSet::new();
         while !list.is_empty() {
             let cert_data = list.vec24(1, 0xff_ffff)?;
             let block = list.vec16(0, 0xffff)?;
             entries.push(CertificateEntry {
                 cert_data,
-                extensions: Extensions::parse(block, Carrier::Certificate)?,
+                extensions: Extensions::parse_with(block, Carrier::Certificate, &mut seen)?,
             });
         }
         Ok(Self { context, entries })
@@ -315,7 +317,7 @@ mod tests {
         })
         .expect("encodes");
         let hello = ServerHello::decode(&message[4..]).expect("decodes");
-        assert_eq!(hello.legacy_version, 0x0303);
+        assert_eq!(message[4..6], [3, 3], "legacy_version");
         assert_eq!(hello.session_id_echo, [1, 2]);
         assert_eq!(hello.cipher_suite, 0x1301);
         assert!(!hello.is_hello_retry_request());
@@ -353,6 +355,35 @@ mod tests {
         assert_eq!(
             CertificateMessage::decode(&empty_entry).err(),
             Some(Error::DecodeError)
+        );
+    }
+
+    #[test]
+    fn each_certificate_entry_is_checked_for_duplicates_on_its_own() {
+        // Entries holding the same extension type each, and one entry
+        // holding it twice. status_request (5) may sit in a Certificate.
+        let entry = |extensions: &[u8]| {
+            let mut entry = alloc::vec![0, 0, 1, 0x30];
+            entry.extend(u16::try_from(extensions.len()).expect("fits").to_be_bytes());
+            entry.extend_from_slice(extensions);
+            entry
+        };
+        let certificate = |entries: &[Vec<u8>]| {
+            let list = entries.concat();
+            let mut body = alloc::vec![0];
+            body.extend(&u32::try_from(list.len()).expect("fits").to_be_bytes()[1..]);
+            body.extend(list);
+            body
+        };
+        let once = entry(&[0, 5, 0, 0]);
+        let twice = entry(&[0, 5, 0, 0, 0, 5, 0, 0]);
+        let three = certificate(&[once.clone(), once.clone(), once]);
+        let decoded =
+            CertificateMessage::decode(&three).expect("each entry carries status_request once");
+        assert_eq!(decoded.entries.len(), 3);
+        assert_eq!(
+            CertificateMessage::decode(&certificate(&[entry(&[]), twice])).err(),
+            Some(Error::DuplicateExtension)
         );
     }
 
