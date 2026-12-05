@@ -54,7 +54,9 @@ mod error;
 mod extension;
 mod general_name;
 pub mod name;
+mod request;
 mod sign;
+mod signed;
 mod time;
 mod verify;
 mod views;
@@ -71,7 +73,10 @@ pub use name::{
     AttributeTypeAndValue, AttributeValue, Name, NameContext, NameFlags, NameOptions,
     RelativeDistinguishedName,
 };
-pub use sign::CertificateBuilder;
+pub use request::{
+    CertificateRequest, CertificateRequestBuilder, REQUEST_PEM_LABEL, RequestAttribute,
+};
+pub use sign::{CertificateBuilder, CopyExtensions};
 pub use time::{Time, Validity};
 pub use verify::{
     ChainCertificate, Continuation, DEFAULT_MAX_DEPTH, IpAddress, NoRevocation, Origin, PolicySets,

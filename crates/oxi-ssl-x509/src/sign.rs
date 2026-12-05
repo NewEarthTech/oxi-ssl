@@ -5,7 +5,7 @@
 
 use alloc::vec::Vec;
 
-use oxi_ssl_asn1::{BitString, Reader, Writer};
+use oxi_ssl_asn1::{Reader, Writer};
 use oxi_ssl_hash::{Algorithm as Digest, Hasher};
 use oxi_ssl_pkcs::{KeyAlgorithm, PrivateKey, PublicKey};
 use oxi_ssl_pkey::ec;
@@ -13,47 +13,18 @@ use oxi_ssl_pkey::rsa::{PssParams, SaltLength};
 use oxi_ssl_rand::Rng;
 
 use crate::{
-    Algorithm, Certificate, Error, Extension, Extensions, Name, RsaPssParameters, SerialNumber,
-    SignatureAlgorithm, SignatureLayout, Validity,
+    Algorithm, Certificate, CertificateRequest, Error, Extension, Extensions, Name,
+    RsaPssParameters, SerialNumber, SignatureAlgorithm, SignatureLayout, Validity,
 };
 
-impl Certificate {
-    /// Checks the signature with the issuer's public key, over the
-    /// TBSCertificate as read.
-    ///
-    /// # Errors
-    ///
-    /// [`Error::SignatureAlgorithmMismatch`] when the signatureAlgorithm
-    /// field differs from the TBSCertificate's signature field (RFC 5280
-    /// section 4.1.1.2), [`Error::UnsupportedAlgorithm`] for an algorithm
-    /// outside the registry, [`Error::KeyMismatch`] for a key of another
-    /// algorithm or parameter set, or an RSASSA-PSS key whose parameters
-    /// the signature's break, and [`Error::InvalidSignature`].
-    pub fn verify_signature(&self, issuer_key: &PublicKey) -> Result<(), Error> {
-        if self.signature_algorithm_der() != self.tbs_signature_der() {
-            return Err(Error::SignatureAlgorithmMismatch);
-        }
-        if self.signature_has_unused_bits() {
-            return Err(Error::InvalidSignature);
-        }
-        verify(
-            self.signature_algorithm(),
-            issuer_key,
-            self.tbs_der(),
-            self.signature_value(),
-        )
-    }
-
-    /// Checks the signature with the public key of `issuer`, which may be
-    /// this certificate when it is self-signed.
-    ///
-    /// # Errors
-    ///
-    /// The errors of [`Certificate::verify_signature`], and
-    /// [`Error::PublicKey`] when the issuer's key does not decode.
-    pub fn verify_issued_by(&self, issuer: &Self) -> Result<(), Error> {
-        self.verify_signature(&issuer.public_key()?)
-    }
+/// How [`CertificateBuilder::copy_request_extensions`] treats an extension
+/// that both the request and the builder name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CopyExtensions {
+    /// Keep the builder's.
+    Copy,
+    /// Take the request's.
+    CopyAll,
 }
 
 /// Whether `key` is a key `algorithm` verifies or signs with. An ECDSA row
@@ -100,7 +71,9 @@ fn digest(algorithm: Digest, message: &[u8]) -> Result<Vec<u8>, Error> {
     Ok(out)
 }
 
-fn verify(
+/// Checks `signature` over `message` under `signature_algorithm` with
+/// `key`.
+pub(crate) fn verify(
     signature_algorithm: &SignatureAlgorithm,
     key: &PublicKey,
     message: &[u8],
@@ -154,21 +127,28 @@ fn verify(
 }
 
 /// How a signature's randomness is chosen.
-enum Randomness<'r> {
-    /// Hedged ML-DSA and SLH-DSA, and an ECDSA nonce drawn at random.
+pub(crate) enum Randomness<'r> {
+    /// Hedged ML-DSA and SLH-DSA, an ECDSA nonce drawn at random, an
+    /// RSASSA-PSS salt, and RSA blinding.
     Drawn(&'r mut dyn Rng),
     /// ML-DSA's deterministic variant, SLH-DSA's (PK.seed as opt_rand), and
     /// the RFC 6979 ECDSA nonce, as OpenSSL's `-sigopt deterministic:1` and
-    /// `-sigopt nonce-type:1` choose.
+    /// `-sigopt nonce-type:1` choose. RSA has no deterministic form here:
+    /// its private operation is blinded with fresh randomness.
     Deterministic,
 }
 
-fn sign(
-    algorithm: Algorithm,
+/// Signs `message` under `signature_algorithm`, a registry row or
+/// RSASSA-PSS with its parameters, with `key`.
+pub(crate) fn sign(
+    signature_algorithm: &SignatureAlgorithm,
     key: &PrivateKey,
     message: &[u8],
     randomness: Randomness<'_>,
 ) -> Result<Vec<u8>, Error> {
+    let algorithm = signature_algorithm
+        .algorithm()
+        .ok_or(Error::UnsupportedAlgorithm)?;
     key_fits(algorithm, key.algorithm())?;
     let signed = match (algorithm.layout(), key, randomness) {
         (SignatureLayout::Raw, PrivateKey::MlDsa(key), Randomness::Drawn(mut rng)) => {
@@ -195,6 +175,33 @@ fn sign(
             .ok()
             .map(|signature| signature.to_der())
         }
+        (SignatureLayout::RsaPkcs1v15, PrivateKey::Rsa(key), Randomness::Drawn(mut rng)) => {
+            let hash = algorithm.digest().ok_or(Error::UnsupportedAlgorithm)?;
+            let digest = digest(hash, message)?;
+            key.sign_pkcs1v15(hash, &digest, &mut rng).ok()
+        }
+        (
+            SignatureLayout::RsaPss,
+            PrivateKey::Rsa(_) | PrivateKey::RsaPss { .. },
+            Randomness::Drawn(mut rng),
+        ) => {
+            let SignatureAlgorithm::RsaPss(parameters) = signature_algorithm else {
+                return Err(Error::InvalidAlgorithmParameters);
+            };
+            let (rsa, restriction) = match key {
+                PrivateKey::RsaPss { key, parameters } => (key, parameters.as_ref()),
+                PrivateKey::Rsa(key) => (key, None),
+                _ => return Err(Error::KeyMismatch),
+            };
+            let parameters = pss_parameters(parameters, restriction)?;
+            let digest = digest(parameters.digest, message)?;
+            rsa.sign_pss(&parameters, &digest, &mut rng).ok()
+        }
+        (
+            SignatureLayout::RsaPkcs1v15 | SignatureLayout::RsaPss,
+            PrivateKey::Rsa(_) | PrivateKey::RsaPss { .. },
+            Randomness::Deterministic,
+        ) => return Err(Error::UnsupportedKey),
         _ => return Err(Error::KeyMismatch),
     };
     signed.ok_or(Error::Signing)
@@ -237,6 +244,66 @@ impl CertificateBuilder {
             subject_public_key_info: subject_public_key.to_der(),
             extensions: Vec::new(),
         }
+    }
+
+    /// A certificate for the subject and key of `request`, with no
+    /// extensions: nothing else of the request is taken unless
+    /// [`CertificateBuilder::copy_request_extensions`] asks for it.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`CertificateRequest::verify_self_signature`]: a
+    /// request whose self-signature fails is refused, as `openssl x509
+    /// -req` and `openssl ca` refuse it.
+    pub fn from_request(
+        serial_number: SerialNumber,
+        issuer: Name,
+        validity: Validity,
+        request: &CertificateRequest,
+    ) -> Result<Self, Error> {
+        request.verify_self_signature()?;
+        Ok(Self {
+            serial_number,
+            issuer,
+            validity,
+            subject: request.subject().clone(),
+            subject_public_key_info: request.subject_public_key_info().to_vec(),
+            extensions: Vec::new(),
+        })
+    }
+
+    /// Takes the extensions `request` asks for, as `-copy_extensions` does:
+    /// they come first, in the request's order, then the extensions added
+    /// before that the request does not name. Where both name one,
+    /// [`CopyExtensions::Copy`] keeps the one added before, as `openssl
+    /// x509 -req` and `openssl ca` with `copy` do, and
+    /// [`CopyExtensions::CopyAll`] takes the request's, as `openssl ca` with
+    /// `copyall` does.
+    pub fn copy_request_extensions(
+        mut self,
+        request: &CertificateRequest,
+        mode: CopyExtensions,
+    ) -> Self {
+        let Some(requested) = request.requested_extensions() else {
+            return self;
+        };
+        let mut configured = core::mem::take(&mut self.extensions);
+        for extension in requested {
+            let chosen = match configured
+                .iter()
+                .position(|own| own.oid() == extension.oid())
+            {
+                Some(at) if mode == CopyExtensions::Copy => configured.remove(at),
+                Some(at) => {
+                    configured.remove(at);
+                    extension.clone()
+                }
+                None => extension.clone(),
+            };
+            self.extensions.push(chosen);
+        }
+        self.extensions.extend(configured);
+        self
     }
 
     /// Adds an extension after the ones added before.
@@ -288,22 +355,27 @@ impl CertificateBuilder {
         Ok(writer.into_vec())
     }
 
-    /// Signs with fresh randomness from `rng`: hedged ML-DSA and SLH-DSA, and
-    /// an ECDSA nonce drawn at random. Ed25519 and Ed448 are deterministic.
+    /// Signs with fresh randomness from `rng`: hedged ML-DSA and SLH-DSA, an
+    /// ECDSA nonce drawn at random, and RSA, blinded, with an RSASSA-PSS
+    /// salt drawn from `rng`. Ed25519 and Ed448 are deterministic.
+    /// `algorithm` is a registry row, or
+    /// [`SignatureAlgorithm::RsaPss`] with the parameters to sign under.
     ///
     /// # Errors
     ///
     /// The errors of [`CertificateBuilder::tbs_der`],
-    /// [`Error::UnsupportedKey`] for an algorithm oxi-ssl has no key for,
-    /// [`Error::KeyMismatch`] when `issuer_key` is not a key of `algorithm`,
-    /// and [`Error::Signing`] when `rng` fails.
+    /// [`Error::UnsupportedAlgorithm`] for an identifier outside the
+    /// registry, [`Error::KeyMismatch`] when `issuer_key` is not a key of
+    /// `algorithm` or an RSASSA-PSS key's parameters forbid the signature's,
+    /// [`Error::InvalidAlgorithmParameters`] for the rsassaPss row without
+    /// its parameters, and [`Error::Signing`] when `rng` fails.
     pub fn sign(
         &self,
         issuer_key: &PrivateKey,
-        algorithm: Algorithm,
+        algorithm: impl Into<SignatureAlgorithm>,
         rng: &mut dyn Rng,
     ) -> Result<Certificate, Error> {
-        self.sign_with(issuer_key, algorithm, Randomness::Drawn(rng))
+        self.sign_with(issuer_key, &algorithm.into(), Randomness::Drawn(rng))
     }
 
     /// Signs deterministically: ML-DSA's and SLH-DSA's deterministic
@@ -312,36 +384,26 @@ impl CertificateBuilder {
     ///
     /// # Errors
     ///
-    /// The errors of [`CertificateBuilder::sign`] other than the generator's.
+    /// The errors of [`CertificateBuilder::sign`] other than the
+    /// generator's, and [`Error::UnsupportedKey`] for an RSA key, whose
+    /// private operation needs a generator for blinding.
     pub fn sign_deterministic(
         &self,
         issuer_key: &PrivateKey,
-        algorithm: Algorithm,
+        algorithm: impl Into<SignatureAlgorithm>,
     ) -> Result<Certificate, Error> {
-        self.sign_with(issuer_key, algorithm, Randomness::Deterministic)
+        self.sign_with(issuer_key, &algorithm.into(), Randomness::Deterministic)
     }
 
     fn sign_with(
         &self,
         issuer_key: &PrivateKey,
-        algorithm: Algorithm,
+        algorithm: &SignatureAlgorithm,
         randomness: Randomness<'_>,
     ) -> Result<Certificate, Error> {
-        key_fits(algorithm, issuer_key.algorithm())?;
-        let signature_algorithm = SignatureAlgorithm::Known(algorithm);
-        let tbs = self.tbs_der(&signature_algorithm)?;
+        let tbs = self.tbs_der(algorithm)?;
         let signature = sign(algorithm, issuer_key, &tbs, randomness)?;
-        let bits = BitString::new(0, &signature)?;
-        let mut writer = Writer::new();
-        writer.sequence(|w| {
-            let mut reader = Reader::new(&tbs);
-            let element = reader.read_element()?;
-            w.element(element.tag(), element.contents());
-            signature_algorithm.encode(w);
-            w.write(&bits);
-            Ok::<(), Error>(())
-        })?;
-        Certificate::parse(writer.into_vec())
+        Certificate::parse(crate::signed::assemble(&tbs, algorithm, &signature)?)
     }
 }
 
