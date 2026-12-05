@@ -38,16 +38,17 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use oxi_ssl::asn1::{DateTime, ObjectIdentifier};
+use oxi_ssl::asn1::{DateTime, ObjectIdentifier, Tag};
 use oxi_ssl::pkcs::{PrivateKey, PublicKey};
 use oxi_ssl::pkey::ed25519::SigningKey;
 use oxi_ssl::x509::name::{NameContext, NameFlags, attribute, object_name};
 use oxi_ssl::x509::{
-    Algorithm, AttributeValue, AuthorityKeyIdentifier, BasicConstraints, Certificate,
+    Algorithm, Any, AttributeValue, AuthorityKeyIdentifier, BasicConstraints, Certificate,
     CertificateBuilder, CertificatePolicies, Continuation, ExtendedKeyUsage, Extension,
     GeneralName, GeneralSubtree, KeyUsage, Name, NameConstraints, Origin, PolicyInformation,
-    Purpose, ReferenceIdentity, SubjectAltName, SubjectKeyIdentifier, TrustStore, Validity,
-    VerifyEvent, VerifyOptions, VerifyReport, date_time_from_unix, verify, verify_report,
+    PolicyQualifier, Purpose, ReferenceIdentity, SubjectAltName, SubjectKeyIdentifier, TrustStore,
+    ValidPolicy, Validity, VerifyEvent, VerifyOptions, VerifyReport, date_time_from_unix, verify,
+    verify_report,
 };
 use oxi_ssl_conformance::kat::{self, vectors_dir};
 use oxi_ssl_conformance::{Oracle, oracles};
@@ -737,6 +738,32 @@ fn write_notes_pki(oracle: &Oracle, dir: &Path) {
             ),
             2,
         ),
+        extra(
+            leaf_profile(spec("leaf-polq.pem", "leaf", "int", leaf, int)),
+            Extension::from_value(
+                true,
+                &CertificatePolicies(vec![
+                    PolicyInformation {
+                        policy: "1.2.3.4.5".parse().expect("policy"),
+                        qualifiers: vec![PolicyQualifier {
+                            id: ObjectIdentifier::from_dotted("1.3.6.1.5.5.7.2.1"),
+                            qualifier: Any::new(Tag::IA5_STRING, b"https://cps.example/"),
+                        }],
+                    },
+                    PolicyInformation {
+                        policy: "1.2.3.4.6".parse().expect("policy"),
+                        qualifiers: Vec::new(),
+                    },
+                ]),
+            ),
+        ),
+        extra(
+            extra(
+                leaf_profile(spec("selfc.pem", "selfc", "selfc", 7, 7)),
+                client(),
+            ),
+            critical(),
+        ),
     ];
     for spec in specs {
         let file = spec.file;
@@ -1080,6 +1107,18 @@ const NOTES_RUNS: &[(&str, &str)] = &[
     (
         "self-check-ss-sig-partial",
         "-CAfile self.pem -check_ss_sig -partial_chain -attime 1780272000 self.pem",
+    ),
+    (
+        "self-signed-purpose-critical",
+        "-CAfile root.pem -attime 1780272000 -purpose sslserver selfc.pem",
+    ),
+    (
+        "self-signed-purpose-hostname",
+        "-CAfile root.pem -attime 1780272000 -purpose sslserver -ignore_critical -verify_hostname other.example selfc.pem",
+    ),
+    (
+        "policy-qualifiers-print",
+        "-CAfile root.pem -attime 1780272000 -untrusted int-anypol.pem -policy 1.2.3.4.5 -policy 1.2.3.4.6 -policy_print leaf-polq.pem",
     ),
     (
         "policy-user-hit-print",
@@ -1473,6 +1512,12 @@ fn oracle_printed(oracle: &Oracle, dir: &Path, args: &[&str], target: &str) -> P
             } else {
                 authority.push(policy.to_string());
             }
+        } else if let Some(detail) = line.strip_prefix("    ") {
+            let list = if in_user { &mut user } else { &mut authority };
+            if let Some(last) = list.last_mut() {
+                last.push('|');
+                last.push_str(detail.trim_start());
+            }
         }
     }
     if seen {
@@ -1508,8 +1553,27 @@ fn report_printed(report: &VerifyReport, with_policies: bool) -> Printed {
     } else {
         Vec::new()
     };
-    let text = |oid: &ObjectIdentifier| {
-        object_name(oid).map_or_else(|| oid.to_string(), |(_, long)| long.to_string())
+    let text = |valid: &ValidPolicy| {
+        let oid = valid.policy();
+        let mut line =
+            object_name(oid).map_or_else(|| oid.to_string(), |(_, long)| long.to_string());
+        line.push_str(if valid.critical() {
+            "|Critical"
+        } else {
+            "|Non Critical"
+        });
+        if valid.qualifiers().is_empty() {
+            line.push_str("|No Qualifiers");
+        }
+        for qualifier in valid.qualifiers() {
+            if qualifier.id == ObjectIdentifier::from_dotted("1.3.6.1.5.5.7.2.1") {
+                line.push_str("|CPS: ");
+                line.push_str(&String::from_utf8_lossy(qualifier.qualifier.contents()));
+            } else {
+                line.push_str("|User Notice:");
+            }
+        }
+        line
     };
     let policies = report.policies().filter(|_| with_policies).map(|sets| {
         (
@@ -2179,10 +2243,14 @@ fn s_client_callbacks_match() {
 // The hostile chains.
 
 #[test]
-#[ignore = "a timing: run in release with --ignored --nocapture"]
+#[ignore = "a timing: run with --ignored --nocapture, pinned to one core"]
 fn hostile_chains_stay_in_budget() {
     let root = fixture_root("4.1.1");
-    let mut times: BTreeMap<String, Duration> = BTreeMap::new();
+    let median = |mut samples: Vec<Duration>| {
+        samples.sort_unstable();
+        samples[samples.len() / 2]
+    };
+    let mut slowest = Duration::ZERO;
     for run in fixture_runs()
         .iter()
         .filter(|run| run.case.starts_with("hostile/"))
@@ -2193,12 +2261,31 @@ fn hostile_chains_stay_in_budget() {
         let Ok(inputs) = inputs(&dir, &args, target) else {
             continue;
         };
+        let time = |work: &dyn Fn()| {
+            median(
+                (0..5)
+                    .map(|_| {
+                        let start = Instant::now();
+                        work();
+                        start.elapsed()
+                    })
+                    .collect(),
+            )
+        };
+        let verified = time(&|| {
+            let _ = verify(
+                &inputs.target,
+                &inputs.intermediates,
+                &inputs.store,
+                &inputs.options,
+            );
+        });
+        let mut cells = vec![format!("verify {verified:?}")];
         for continuation in [
             Continuation::Stop,
             Continuation::Verify,
             Continuation::Always,
         ] {
-            let start = Instant::now();
             let report = verify_report(
                 &inputs.target,
                 &inputs.intermediates,
@@ -2206,17 +2293,22 @@ fn hostile_chains_stay_in_budget() {
                 &inputs.options,
                 continuation,
             );
-            let elapsed = start.elapsed();
-            println!(
-                "{}\t{continuation:?}\t{elapsed:?}\t{}",
-                run.case,
+            let elapsed = time(&|| {
+                let _ = verify_report(
+                    &inputs.target,
+                    &inputs.intermediates,
+                    &inputs.store,
+                    &inputs.options,
+                    continuation,
+                );
+            });
+            slowest = slowest.max(elapsed);
+            cells.push(format!(
+                "{continuation:?} {elapsed:?} {}",
                 show(&Some(report_errors(&report)))
-            );
-            let slowest = times.entry(run.case.clone()).or_default();
-            *slowest = (*slowest).max(elapsed);
+            ));
         }
+        println!("{}\t{}", run.case, cells.join("\t"));
     }
-    for (case, elapsed) in &times {
-        assert!(*elapsed < Duration::from_secs(2), "{case}: {elapsed:?}");
-    }
+    assert!(slowest < Duration::from_secs(2), "{slowest:?}");
 }

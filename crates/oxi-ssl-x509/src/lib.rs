@@ -75,9 +75,9 @@ pub use sign::CertificateBuilder;
 pub use time::{Time, Validity};
 pub use verify::{
     ChainCertificate, Continuation, DEFAULT_MAX_DEPTH, IpAddress, NoRevocation, Origin, PolicySets,
-    Purpose, ReferenceIdentity, Revocation, TrustStore, VerifiedPath, VerifyError, VerifyErrorKind,
-    VerifyEvent, VerifyOptions, VerifyReport, date_time_from_unix, subject_hash, verify,
-    verify_report, verify_report_with, verify_with,
+    Purpose, ReferenceIdentity, Revocation, TrustStore, ValidPolicy, VerifiedPath, VerifyError,
+    VerifyErrorKind, VerifyEvent, VerifyOptions, VerifyReport, date_time_from_unix, subject_hash,
+    verify, verify_report, verify_report_with, verify_with,
 };
 pub use views::{
     AccessDescription, AuthorityInfoAccess, AuthorityKeyIdentifier, BasicConstraints,

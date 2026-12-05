@@ -13,22 +13,34 @@ use alloc::vec::Vec;
 
 use oxi_ssl_asn1::ObjectIdentifier;
 
-use crate::{CertificatePolicies, PolicyMappings};
+use crate::verify::report::ValidPolicy;
+use crate::{CertificatePolicies, PolicyMappings, PolicyQualifier};
 
 const ANY_POLICY: ObjectIdentifier = CertificatePolicies::ANY_POLICY;
 
-/// One node: its valid_policy, its expected_policy_set, and the indices of
-/// its parents in the layer above.
+/// One node: its valid_policy, its expected_policy_set, the indices of its
+/// parents in the layer above, and the criticality and qualifiers of the
+/// certificate that asserted it.
 #[derive(Clone, Debug)]
 struct Node {
     policy: ObjectIdentifier,
     expected: Vec<ObjectIdentifier>,
     parents: Vec<usize>,
+    critical: bool,
+    qualifiers: Vec<PolicyQualifier>,
 }
 
 impl Node {
     fn is_any(&self) -> bool {
         self.policy == ANY_POLICY
+    }
+
+    fn valid(&self) -> ValidPolicy {
+        ValidPolicy {
+            policy: self.policy.clone(),
+            critical: self.critical,
+            qualifiers: self.qualifiers.clone(),
+        }
     }
 }
 
@@ -47,6 +59,8 @@ impl PolicyGraph {
                 policy: ANY_POLICY,
                 expected: vec![ANY_POLICY],
                 parents: Vec::new(),
+                critical: false,
+                qualifiers: Vec::new(),
             }]],
         }
     }
@@ -62,9 +76,10 @@ impl PolicyGraph {
     }
 
     /// RFC 9618 section 5.3, step (d): adds the layer for a certificate
-    /// with certificate policies `policies`. `any_allowed` is whether its
-    /// anyPolicy counts: inhibit_anyPolicy above 0, or a self-issued
-    /// certificate that is not the last. Returns `None` when the graph
+    /// with certificate policies `policies`, in an extension that is
+    /// `critical` or not. `any_allowed` is whether its anyPolicy counts:
+    /// inhibit_anyPolicy above 0, or a self-issued certificate that is not
+    /// the last. Returns `None` when the graph
     /// becomes NULL. Lookups go through maps keyed by identifier, so the
     /// work grows with the policies and expected policies, not their
     /// product.
@@ -72,6 +87,7 @@ impl PolicyGraph {
         mut self,
         policies: &CertificatePolicies,
         any_allowed: bool,
+        critical: bool,
     ) -> Option<Self> {
         let parent_layer = self.last();
         let any_parent = parent_layer.iter().position(Node::is_any);
@@ -95,10 +111,12 @@ impl PolicyGraph {
                 policy: policy.clone(),
                 expected: vec![policy.clone()],
                 parents,
+                critical,
+                qualifiers: information.qualifiers.clone(),
             });
         }
-        let has_any = policies.0.iter().any(|info| info.policy == ANY_POLICY);
-        if has_any && any_allowed {
+        let any = policies.0.iter().find(|info| info.policy == ANY_POLICY);
+        if let (Some(any), true) = (any, any_allowed) {
             for (bytes, parents) in &expecting {
                 if in_layer.contains(bytes) {
                     continue;
@@ -116,6 +134,8 @@ impl PolicyGraph {
                     policy: policy.clone(),
                     expected: vec![policy.clone()],
                     parents: parents.clone(),
+                    critical,
+                    qualifiers: any.qualifiers.clone(),
                 });
             }
         }
@@ -152,7 +172,10 @@ impl PolicyGraph {
             .enumerate()
             .map(|(index, node)| (node.policy.as_bytes().to_vec(), index))
             .collect();
-        let layer_has_any = layer.iter().any(Node::is_any);
+        let layer_any = layer
+            .iter()
+            .find(|node| node.is_any())
+            .map(|node| (node.critical, node.qualifiers.clone()));
         let mut deleted = vec![false; layer.len()];
         for (bytes, (issuer_policy, subject_policies)) in mapped {
             match (positions.get(bytes), mapping_allowed) {
@@ -162,11 +185,13 @@ impl PolicyGraph {
                     }
                 }
                 (None, true) => {
-                    if let (true, Some(parent)) = (layer_has_any, parent_any) {
+                    if let (Some((critical, qualifiers)), Some(parent)) = (&layer_any, parent_any) {
                         layer.push(Node {
                             policy: issuer_policy.clone(),
                             expected: subject_policies,
                             parents: vec![parent],
+                            critical: *critical,
+                            qualifiers: qualifiers.clone(),
                         });
                     }
                 }
@@ -237,7 +262,11 @@ impl PolicyGraph {
     /// `initial`, the user-initial-policy-set (`[anyPolicy]` when empty).
     #[cfg(test)]
     pub(crate) fn user_constrained(&self, initial: &[ObjectIdentifier]) -> Vec<ObjectIdentifier> {
-        self.constrained(initial).1
+        self.constrained(initial)
+            .1
+            .into_iter()
+            .map(|valid| valid.policy)
+            .collect()
     }
 
     /// RFC 9618 section 5.5: the authority_constrained_policy_set, and the
@@ -246,8 +275,8 @@ impl PolicyGraph {
     pub(crate) fn constrained(
         &self,
         initial: &[ObjectIdentifier],
-    ) -> (Vec<ObjectIdentifier>, Vec<ObjectIdentifier>) {
-        let mut authority: Vec<ObjectIdentifier> = Vec::new();
+    ) -> (Vec<ValidPolicy>, Vec<ValidPolicy>) {
+        let mut authority: Vec<ValidPolicy> = Vec::new();
         let mut seen: BTreeSet<&[u8]> = BTreeSet::new();
         for (depth, layer) in self.layers.iter().enumerate() {
             let above = depth.checked_sub(1).and_then(|d| self.layers.get(d));
@@ -262,7 +291,7 @@ impl PolicyGraph {
                     under_any
                 };
                 if take && seen.insert(node.policy.as_bytes()) {
-                    authority.push(node.policy.clone());
+                    authority.push(node.valid());
                 }
             }
         }
@@ -272,20 +301,24 @@ impl PolicyGraph {
         }
         let wanted: BTreeSet<&[u8]> = initial.iter().map(ObjectIdentifier::as_bytes).collect();
         let any_in_authority = seen.contains(ANY_POLICY.as_bytes());
-        let mut user: Vec<ObjectIdentifier> = authority
+        let mut user: Vec<ValidPolicy> = authority
             .iter()
-            .filter(|policy| wanted.contains(policy.as_bytes()))
+            .filter(|valid| wanted.contains(valid.policy.as_bytes()))
             .cloned()
             .collect();
-        if any_in_authority {
+        let any_node = authority.iter().find(|valid| valid.policy == ANY_POLICY);
+        if let (true, Some(any_node)) = (any_in_authority, any_node) {
             let present: BTreeSet<Vec<u8>> = user
                 .iter()
-                .map(|policy| policy.as_bytes().to_vec())
+                .map(|valid| valid.policy.as_bytes().to_vec())
                 .collect();
             let mut added: BTreeSet<&[u8]> = BTreeSet::new();
             for policy in initial {
                 if !present.contains(policy.as_bytes()) && added.insert(policy.as_bytes()) {
-                    user.push(policy.clone());
+                    user.push(ValidPolicy {
+                        policy: policy.clone(),
+                        ..any_node.clone()
+                    });
                 }
             }
         }
@@ -335,7 +368,7 @@ mod tests {
     #[test]
     fn a_policy_under_any_policy_is_the_valid_policy() {
         let graph = PolicyGraph::new()
-            .add_certificate(&policies(&[GOLD]), true)
+            .add_certificate(&policies(&[GOLD]), true, false)
             .expect("gold");
         assert_eq!(graph.user_constrained(&[]), vec![GOLD]);
     }
@@ -343,9 +376,13 @@ mod tests {
     #[test]
     fn an_unmatched_policy_with_no_any_parent_makes_the_graph_null() {
         let graph = PolicyGraph::new()
-            .add_certificate(&policies(&[GOLD]), true)
+            .add_certificate(&policies(&[GOLD]), true, false)
             .expect("gold");
-        assert!(graph.add_certificate(&policies(&[SILVER]), true).is_none());
+        assert!(
+            graph
+                .add_certificate(&policies(&[SILVER]), true, false)
+                .is_none()
+        );
     }
 
     #[test]
@@ -355,9 +392,9 @@ mod tests {
             subject_domain_policy: SILVER,
         }]);
         let graph = PolicyGraph::new()
-            .add_certificate(&policies(&[GOLD]), true)
+            .add_certificate(&policies(&[GOLD]), true, false)
             .and_then(|graph| graph.apply_mappings(&mappings, true))
-            .and_then(|graph| graph.add_certificate(&policies(&[SILVER]), true))
+            .and_then(|graph| graph.add_certificate(&policies(&[SILVER]), true, false))
             .expect("mapped");
         assert_eq!(graph.user_constrained(&[]), vec![GOLD]);
         assert_eq!(
@@ -373,7 +410,7 @@ mod tests {
             subject_domain_policy: SILVER,
         }]);
         let graph = PolicyGraph::new()
-            .add_certificate(&policies(&[GOLD, SILVER]), true)
+            .add_certificate(&policies(&[GOLD, SILVER]), true, false)
             .and_then(|graph| graph.apply_mappings(&mappings, false))
             .expect("silver stays");
         assert_eq!(graph.user_constrained(&[]), vec![SILVER]);
@@ -382,8 +419,8 @@ mod tests {
     #[test]
     fn any_policy_all_the_way_down_is_any_policy() {
         let graph = PolicyGraph::new()
-            .add_certificate(&policies(&[ANY_POLICY]), true)
-            .and_then(|graph| graph.add_certificate(&policies(&[ANY_POLICY]), true))
+            .add_certificate(&policies(&[ANY_POLICY]), true, false)
+            .and_then(|graph| graph.add_certificate(&policies(&[ANY_POLICY]), true, false))
             .expect("any");
         assert_eq!(graph.user_constrained(&[]), vec![ANY_POLICY]);
         assert_eq!(graph.user_constrained(&[GOLD]), vec![GOLD]);
@@ -391,7 +428,7 @@ mod tests {
 
     #[test]
     fn inhibited_any_policy_matches_nothing_new() {
-        let graph = PolicyGraph::new().add_certificate(&policies(&[ANY_POLICY]), false);
+        let graph = PolicyGraph::new().add_certificate(&policies(&[ANY_POLICY]), false, false);
         assert!(graph.is_none());
     }
 }
@@ -440,7 +477,7 @@ mod bound {
         let mut graph = Some(PolicyGraph::new());
         for _ in 0..DEPTH {
             graph = graph
-                .and_then(|graph| graph.add_certificate(&policies, true))
+                .and_then(|graph| graph.add_certificate(&policies, true, false))
                 .and_then(|graph| graph.apply_mappings(&mappings, true));
         }
         let graph = graph.expect("policies stay valid");

@@ -44,7 +44,9 @@ pub use error::{VerifyError, VerifyErrorKind};
 pub use identity::{IpAddress, ReferenceIdentity};
 pub use names::subject_hash;
 pub use purpose::Purpose;
-pub use report::{ChainCertificate, Continuation, Origin, PolicySets, VerifyEvent, VerifyReport};
+pub use report::{
+    ChainCertificate, Continuation, Origin, PolicySets, ValidPolicy, VerifyEvent, VerifyReport,
+};
 pub use store::TrustStore;
 pub use time::date_time_from_unix;
 
@@ -356,7 +358,7 @@ impl Search {
                     .into_iter()
                     .map(|entry| entry.certificate)
                     .collect(),
-                policies: sets.user.clone(),
+                policies: sets.user.iter().map(|valid| valid.policy.clone()).collect(),
             });
         }
         if self.exhausted {
@@ -480,6 +482,8 @@ pub(crate) struct Facts<'a> {
     pub(crate) subject_alt_name: Option<SubjectAltName>,
     pub(crate) name_constraints: Option<NameConstraints>,
     pub(crate) policies: Option<CertificatePolicies>,
+    /// Whether the certificatePolicies extension is critical.
+    pub(crate) policies_critical: bool,
     pub(crate) policy_mappings: Option<PolicyMappings>,
     pub(crate) policy_constraints: Option<PolicyConstraints>,
     pub(crate) inhibit_any_policy: Option<InhibitAnyPolicy>,
@@ -584,6 +588,7 @@ impl<'a> Facts<'a> {
             subject_alt_name,
             name_constraints,
             policies,
+            policies_critical: critical(&CertificatePolicies::OID),
             policy_mappings,
             policy_constraints,
             inhibit_any_policy,

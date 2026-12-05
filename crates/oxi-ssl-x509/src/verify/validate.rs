@@ -585,7 +585,7 @@ fn policy_graph(
         graph = match (graph, &facts.policies) {
             (Some(graph), Some(policies)) => {
                 let any_allowed = inhibit_any_policy > 0 || (!last && facts.self_issued());
-                graph.add_certificate(policies, any_allowed)
+                graph.add_certificate(policies, any_allowed, facts.policies_critical)
             }
             _ => None,
         };

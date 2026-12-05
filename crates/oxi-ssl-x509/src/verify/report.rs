@@ -7,9 +7,9 @@ use alloc::vec::Vec;
 
 use oxi_ssl_asn1::ObjectIdentifier;
 
-use crate::Certificate;
 use crate::verify::VerifiedPath;
 use crate::verify::error::{VerifyError, VerifyErrorKind};
+use crate::{Certificate, PolicyQualifier};
 
 /// One call of OpenSSL's verify callback.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -96,13 +96,42 @@ impl ChainCertificate {
     }
 }
 
+/// A policy valid for the path, with what `-policy_print` prints under it:
+/// whether the certificatePolicies extension that asserted it is critical,
+/// and its qualifiers there (those of anyPolicy for a policy anyPolicy
+/// stood for).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ValidPolicy {
+    pub(crate) policy: ObjectIdentifier,
+    pub(crate) critical: bool,
+    pub(crate) qualifiers: Vec<PolicyQualifier>,
+}
+
+impl ValidPolicy {
+    /// The policy.
+    pub fn policy(&self) -> &ObjectIdentifier {
+        &self.policy
+    }
+
+    /// Whether the extension that asserted it is critical (`Critical`, or
+    /// `Non Critical`).
+    pub fn critical(&self) -> bool {
+        self.critical
+    }
+
+    /// Its qualifiers, empty for none (`No Qualifiers`).
+    pub fn qualifiers(&self) -> &[PolicyQualifier] {
+        &self.qualifiers
+    }
+}
+
 /// The policy sets `openssl verify` prints with `-policy_print` and after
 /// error 43.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PolicySets {
     pub(crate) require_explicit: bool,
-    pub(crate) authority: Vec<ObjectIdentifier>,
-    pub(crate) user: Vec<ObjectIdentifier>,
+    pub(crate) authority: Vec<ValidPolicy>,
+    pub(crate) user: Vec<ValidPolicy>,
 }
 
 impl PolicySets {
@@ -114,12 +143,12 @@ impl PolicySets {
 
     /// The authority_constrained_policy_set (RFC 9618 section 5.5), empty
     /// when no policy is valid (`Authority Policies:`).
-    pub fn authority(&self) -> &[ObjectIdentifier] {
+    pub fn authority(&self) -> &[ValidPolicy] {
         &self.authority
     }
 
     /// The user_constrained_policy_set (`User Policies:`).
-    pub fn user(&self) -> &[ObjectIdentifier] {
+    pub fn user(&self) -> &[ValidPolicy] {
         &self.user
     }
 }
