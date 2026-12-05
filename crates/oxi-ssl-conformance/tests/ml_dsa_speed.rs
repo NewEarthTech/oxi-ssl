@@ -95,7 +95,13 @@ fn ml_dsa_speed() {
                     .expect("verifies");
             }));
         }
-        let labels = ["keygen", "load", "sign (deterministic)", "sign (hedged)", "verify"];
+        let labels = [
+            "keygen",
+            "load",
+            "sign (deterministic)",
+            "sign (hedged)",
+            "verify",
+        ];
         for (label, runs) in labels.into_iter().zip(columns) {
             report(set, label, runs);
         }
