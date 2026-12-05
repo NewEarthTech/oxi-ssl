@@ -55,11 +55,13 @@ pub(crate) const SERVER_NAME: u16 = 0;
 pub(crate) const SUPPORTED_GROUPS: u16 = 10;
 pub(crate) const SIGNATURE_ALGORITHMS: u16 = 13;
 pub(crate) const ALPN: u16 = 16;
+pub(crate) const RECORD_SIZE_LIMIT: u16 = 28;
 pub(crate) const PRE_SHARED_KEY: u16 = 41;
 pub(crate) const EARLY_DATA: u16 = 42;
 pub(crate) const SUPPORTED_VERSIONS: u16 = 43;
 pub(crate) const COOKIE: u16 = 44;
 pub(crate) const PSK_KEY_EXCHANGE_MODES: u16 = 45;
+pub(crate) const POST_HANDSHAKE_AUTH: u16 = 49;
 pub(crate) const KEY_SHARE: u16 = 51;
 
 /// The IANA registry from code 0 to 63 (updated 2026-11-30): each code and
@@ -357,6 +359,146 @@ pub(crate) fn write_protocols<'p>(writer: &mut Writer, names: impl IntoIterator<
             w.vec8(|w| w.bytes(name));
         }
     });
+}
+
+/// `psk_ke`, PSK-only key establishment (§4.3.9).
+pub(crate) const PSK_KE: u8 = 0;
+/// `psk_dhe_ke`, PSK with a fresh key exchange (§4.3.9).
+pub(crate) const PSK_DHE_KE: u8 = 1;
+
+/// The modes a ClientHello's `psk_key_exchange_modes` offers. Unknown
+/// modes are passed over.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct PskModes {
+    pub(crate) ke: bool,
+    pub(crate) dhe: bool,
+}
+
+/// Reads `psk_key_exchange_modes`: `ke_modes<1..255>`.
+pub(crate) fn read_psk_modes(data: &[u8]) -> Result<PskModes, Error> {
+    let mut reader = Reader::new(data);
+    let modes = reader.vec8(1, 0xff)?;
+    reader.finish()?;
+    Ok(PskModes {
+        ke: modes.contains(&PSK_KE),
+        dhe: modes.contains(&PSK_DHE_KE),
+    })
+}
+
+/// One `PskIdentity` of a ClientHello's `pre_shared_key` (§4.3.11).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct PskIdentity<'a> {
+    pub(crate) identity: &'a [u8],
+    pub(crate) obfuscated_ticket_age: u32,
+}
+
+/// A ClientHello's `OfferedPsks` (§4.3.11): the identities and a binder for
+/// each, in the same order.
+#[derive(Clone, Debug)]
+pub(crate) struct OfferedPsks<'a> {
+    pub(crate) identities: Vec<PskIdentity<'a>>,
+    pub(crate) binders: Vec<&'a [u8]>,
+    /// The length of the binders list with its two-byte length: the bytes
+    /// that end the ClientHello, which a binder does not cover
+    /// (§4.3.11.2).
+    pub(crate) binders_len: usize,
+}
+
+/// Reads a ClientHello's `pre_shared_key`.
+///
+/// # Errors
+///
+/// [`Error::DecodeError`] when it does not parse, and
+/// [`Error::IllegalParameter`] when the binders do not pair one to one
+/// with the identities.
+pub(crate) fn read_offered_psks(data: &[u8]) -> Result<OfferedPsks<'_>, Error> {
+    let mut reader = Reader::new(data);
+    let mut identities_reader = Reader::new(reader.vec16(7, 0xffff)?);
+    let binders_bytes = reader.vec16(33, 0xffff)?;
+    reader.finish()?;
+    let mut identities = Vec::new();
+    while !identities_reader.is_empty() {
+        let identity = identities_reader.vec16(1, 0xffff)?;
+        let obfuscated_ticket_age = identities_reader.u32()?;
+        identities.push(PskIdentity {
+            identity,
+            obfuscated_ticket_age,
+        });
+    }
+    let mut binders_reader = Reader::new(binders_bytes);
+    let mut binders = Vec::new();
+    while !binders_reader.is_empty() {
+        binders.push(binders_reader.vec8(32, 0xff)?);
+    }
+    if binders.len() != identities.len() {
+        return Err(Error::IllegalParameter);
+    }
+    Ok(OfferedPsks {
+        identities,
+        binders,
+        binders_len: 2 + binders_bytes.len(),
+    })
+}
+
+/// Writes a ClientHello's `pre_shared_key` with one identity and a binder
+/// of `binder_len` zero bytes, which the caller fills in once the
+/// ClientHello is whole.
+pub(crate) fn write_offered_psk(
+    writer: &mut Writer,
+    identity: &[u8],
+    obfuscated_ticket_age: u32,
+    binder_len: usize,
+) {
+    write(writer, PRE_SHARED_KEY, |w| {
+        w.vec16(|w| {
+            w.vec16(|w| w.bytes(identity));
+            w.u32(obfuscated_ticket_age);
+        });
+        w.vec16(|w| w.vec8(|w| w.bytes(&[0; 255][..binder_len])));
+    });
+}
+
+/// The length of the binders list `write_offered_psk` writes.
+pub(crate) const fn offered_psk_binders_len(binder_len: usize) -> usize {
+    2 + 1 + binder_len
+}
+
+/// Reads a ServerHello's `pre_shared_key`: the selected identity.
+pub(crate) fn read_selected_identity(data: &[u8]) -> Result<u16, Error> {
+    let mut reader = Reader::new(data);
+    let index = reader.u16()?;
+    reader.finish()?;
+    Ok(index)
+}
+
+/// Reads `early_data` in a ClientHello or EncryptedExtensions, which is
+/// empty.
+pub(crate) fn read_empty(data: &[u8]) -> Result<(), Error> {
+    if data.is_empty() {
+        Ok(())
+    } else {
+        Err(Error::DecodeError)
+    }
+}
+
+/// The smallest `record_size_limit` a peer may send (RFC 8449 §4).
+pub(crate) const MIN_RECORD_SIZE_LIMIT: u16 = 64;
+
+/// Reads `record_size_limit` (RFC 8449 §4): the most bytes of
+/// `TLSInnerPlaintext` the peer takes in a record.
+///
+/// # Errors
+///
+/// [`Error::DecodeError`] when it does not parse, and
+/// [`Error::IllegalParameter`] for a limit under 64.
+pub(crate) fn read_record_size_limit(data: &[u8]) -> Result<u16, Error> {
+    let mut reader = Reader::new(data);
+    let limit = reader.u16()?;
+    reader.finish()?;
+    if limit < MIN_RECORD_SIZE_LIMIT {
+        return Err(Error::IllegalParameter);
+    }
+    Ok(limit)
 }
 
 /// The `host_name` type of a ServerName (RFC 6066 §3).

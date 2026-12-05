@@ -14,7 +14,8 @@ use oxi_ssl_x509::{
     date_time_from_unix,
 };
 
-use crate::{CipherSuite, Error, NamedGroup, SignatureScheme};
+use crate::resumption::{MAX_TICKET_LIFETIME, TicketKeys};
+use crate::{AntiReplay, CipherSuite, Error, NamedGroup, SessionStore, SignatureScheme, TicketKey};
 
 /// A point in time: seconds since the Unix epoch, as the caller's clock
 /// gives them. The protocol core never reads a clock (ADR 0009); the
@@ -253,10 +254,12 @@ fn verify_error(kind: VerifyErrorKind) -> Error {
 /// Receives the secrets of each connection, as `SSL_CTX_set_keylog_callback`
 /// does, so a tool such as Wireshark can open recorded traffic.
 ///
-/// `label` is one of the NSS key log labels (`CLIENT_HANDSHAKE_TRAFFIC_SECRET`,
+/// `label` is one of the NSS key log labels (`CLIENT_EARLY_TRAFFIC_SECRET`,
+/// `EARLY_EXPORTER_SECRET`, `CLIENT_HANDSHAKE_TRAFFIC_SECRET`,
 /// `SERVER_HANDSHAKE_TRAFFIC_SECRET`, `CLIENT_TRAFFIC_SECRET_0`,
-/// `SERVER_TRAFFIC_SECRET_0`, `EXPORTER_SECRET`). Whatever records the
-/// secrets holds every key of the connection.
+/// `SERVER_TRAFFIC_SECRET_0`, `EXPORTER_SECRET`, and after a KeyUpdate
+/// `CLIENT_TRAFFIC_SECRET_N` or `SERVER_TRAFFIC_SECRET_N`). Whatever records
+/// the secrets holds every key of the connection.
 pub trait KeyLog: Send + Sync {
     /// Records one secret of the connection whose ClientHello carried
     /// `client_random`.
@@ -322,6 +325,8 @@ struct Common {
     signature_schemes: Vec<SignatureScheme>,
     alpn_protocols: Vec<Vec<u8>>,
     key_log: Option<Arc<dyn KeyLog>>,
+    psk_ke: bool,
+    record_size_limit: Option<u16>,
 }
 
 impl Default for Common {
@@ -332,9 +337,15 @@ impl Default for Common {
             signature_schemes: DEFAULT_SCHEMES.to_vec(),
             alpn_protocols: Vec::new(),
             key_log: None,
+            psk_ke: false,
+            record_size_limit: None,
         }
     }
 }
+
+/// The largest `record_size_limit` in TLS 1.3 (RFC 8449 §4): a whole
+/// `TLSInnerPlaintext`, 2^14 bytes of content and its type.
+pub(crate) const MAX_RECORD_SIZE_LIMIT: u16 = (1 << 14) + 1;
 
 impl Common {
     fn check(&self) -> Result<(), Error> {
@@ -352,7 +363,10 @@ impl Common {
             .alpn_protocols
             .iter()
             .all(|name| (1..=255).contains(&name.len()));
-        if suites_ok && groups_ok && schemes_ok && alpn_ok {
+        let limit_ok = self.record_size_limit.is_none_or(|limit| {
+            (crate::extension::MIN_RECORD_SIZE_LIMIT..=MAX_RECORD_SIZE_LIMIT).contains(&limit)
+        });
+        if suites_ok && groups_ok && schemes_ok && alpn_ok && limit_ok {
             Ok(())
         } else {
             Err(Error::InvalidConfig)
@@ -375,6 +389,8 @@ impl fmt::Debug for Common {
             .field("signature_schemes", &self.signature_schemes)
             .field("alpn_protocols", &self.alpn_protocols.len())
             .field("key_log", &self.key_log.is_some())
+            .field("psk_ke", &self.psk_ke)
+            .field("record_size_limit", &self.record_size_limit)
             .finish()
     }
 }
@@ -390,6 +406,9 @@ pub struct ClientConfig {
     verifier: Arc<dyn CertificateVerifier>,
     certificate: Option<CertifiedKey>,
     middlebox_compatibility: bool,
+    session_store: Option<Arc<dyn SessionStore>>,
+    early_data: bool,
+    post_handshake_auth: bool,
 }
 
 impl ClientConfig {
@@ -398,7 +417,9 @@ impl ClientConfig {
     /// secp256r1, x448, secp384r1, secp521r1, SecP256r1MLKEM768, and
     /// SecP384r1MLKEM1024 with shares for the first two, every supported
     /// signature scheme, no ALPN, no server name, no client certificate,
-    /// and middlebox compatibility mode on.
+    /// middlebox compatibility mode on, no session store (so no
+    /// resumption), no 0-RTT data, no post-handshake authentication, and no
+    /// `record_size_limit`.
     pub fn builder(verifier: Arc<dyn CertificateVerifier>) -> ClientConfigBuilder {
         ClientConfigBuilder {
             config: Self {
@@ -408,6 +429,9 @@ impl ClientConfig {
                 verifier,
                 certificate: None,
                 middlebox_compatibility: true,
+                session_store: None,
+                early_data: false,
+                post_handshake_auth: false,
             },
         }
     }
@@ -451,6 +475,26 @@ impl ClientConfig {
     pub(crate) fn key_log(&self) -> Option<&dyn KeyLog> {
         self.common.key_log.as_deref()
     }
+
+    pub(crate) fn session_store(&self) -> Option<&dyn SessionStore> {
+        self.session_store.as_deref()
+    }
+
+    pub(crate) fn early_data(&self) -> bool {
+        self.early_data
+    }
+
+    pub(crate) fn psk_ke(&self) -> bool {
+        self.common.psk_ke
+    }
+
+    pub(crate) fn post_handshake_auth(&self) -> bool {
+        self.post_handshake_auth
+    }
+
+    pub(crate) fn record_size_limit(&self) -> Option<u16> {
+        self.common.record_size_limit
+    }
 }
 
 impl fmt::Debug for ClientConfig {
@@ -461,6 +505,9 @@ impl fmt::Debug for ClientConfig {
             .field("server_name", &self.server_name)
             .field("certificate", &self.certificate)
             .field("middlebox_compatibility", &self.middlebox_compatibility)
+            .field("session_store", &self.session_store.is_some())
+            .field("early_data", &self.early_data)
+            .field("post_handshake_auth", &self.post_handshake_auth)
             .finish_non_exhaustive()
     }
 }
@@ -533,6 +580,61 @@ impl ClientConfigBuilder {
         self
     }
 
+    /// Where to keep the session tickets servers send, and to take one
+    /// from for each new connection to the same server name. With a store
+    /// the client sends `psk_key_exchange_modes`, which asks the server for
+    /// tickets (§4.3.9), and resumes with a ticket the store holds for its
+    /// server name, if one is still valid and its suite's hash is among the
+    /// suites offered.
+    pub fn session_store(mut self, store: Arc<dyn SessionStore>) -> Self {
+        self.config.session_store = Some(store);
+        self
+    }
+
+    /// Whether to offer 0-RTT data (§2.3) when the ticket the client
+    /// resumes with allows it, its suite is offered, and its ALPN protocol,
+    /// if any, is offered too. The data goes in with
+    /// [`Connection::send_early_data`](crate::Connection::send_early_data)
+    /// before the handshake ends. 0-RTT data has no forward secrecy and
+    /// can be replayed to a server that keeps no record of it (§8): send
+    /// only what is safe to replay.
+    pub fn early_data(mut self, on: bool) -> Self {
+        self.config.early_data = on;
+        self
+    }
+
+    /// Whether to also offer `psk_ke`, resumption with no fresh key
+    /// exchange (§4.3.9), next to `psk_dhe_ke`, which is always offered.
+    ///
+    /// This gives up forward secrecy for the resumed session: its keys come
+    /// from the ticket's PSK alone, so anyone who later learns the PSK, or
+    /// the key the server sealed the ticket with, can read all of its
+    /// traffic. It also gives up the post-quantum key exchange of the
+    /// session the ticket came from.
+    pub fn psk_ke(mut self, on: bool) -> Self {
+        self.config.common.psk_ke = on;
+        self
+    }
+
+    /// Whether to send `post_handshake_auth` (§4.3.6), which lets the
+    /// server ask for a certificate after the handshake; the client answers
+    /// with its [`client_certificate`](ClientConfigBuilder::client_certificate),
+    /// or with none.
+    pub fn post_handshake_auth(mut self, on: bool) -> Self {
+        self.config.post_handshake_auth = on;
+        self
+    }
+
+    /// The `record_size_limit` to send (RFC 8449): the most bytes of
+    /// `TLSInnerPlaintext` the client takes in a protected record, from 64
+    /// to 2^14 + 1. A server that answers with its own limit holds its
+    /// records to this one, and a larger record from it is refused with
+    /// `record_overflow`.
+    pub fn record_size_limit(mut self, limit: u16) -> Self {
+        self.config.common.record_size_limit = Some(limit);
+        self
+    }
+
     /// The configuration.
     ///
     /// # Errors
@@ -540,7 +642,8 @@ impl ClientConfigBuilder {
     /// [`Error::InvalidConfig`] for an empty or repeating list of suites,
     /// groups, or schemes; a group or scheme this crate does not implement;
     /// a key share for a group not offered; an ALPN name of 0 or over 255
-    /// bytes; or a server name that is empty or not ASCII.
+    /// bytes; a server name that is empty or not ASCII; or a
+    /// `record_size_limit` outside 64 to 2^14 + 1.
     pub fn build(self) -> Result<ClientConfig, Error> {
         let config = self.config;
         config.common.check()?;
@@ -583,28 +686,96 @@ impl fmt::Debug for ClientAuth {
     }
 }
 
+/// The certificates a server presents: one set for each server name it
+/// knows, and a default set for any other name or none.
+#[derive(Debug, Default)]
+struct Certificates {
+    default: Vec<CertifiedKey>,
+    by_name: Vec<(String, Vec<CertifiedKey>)>,
+}
+
+/// The certificates a server chose among for one ClientHello.
+pub(crate) struct CertificateChoice<'c> {
+    pub(crate) candidates: &'c [CertifiedKey],
+    /// Whether the client's `server_name` picked them, so the server
+    /// acknowledges the name (RFC 6066 §3). A server that did not use the
+    /// name sends no acknowledgment, as `s_server` sends none for a name
+    /// its `-servername` does not match, or with no `-servername` at all.
+    pub(crate) by_name: bool,
+}
+
+/// How many tickets a server sends after a full handshake by default, as
+/// OpenSSL does (SSL_CTX_set_num_tickets(3)).
+const DEFAULT_TICKETS: usize = 2;
+/// A ticket's lifetime by default, in seconds: OpenSSL's two hours.
+const DEFAULT_TICKET_LIFETIME: u32 = 7200;
+/// How many ClientHellos the default [`StrikeRegister`](crate::StrikeRegister)
+/// records.
+#[cfg(feature = "std")]
+const DEFAULT_STRIKES: usize = 4096;
+
 /// How a server is set up. Build one with [`ServerConfig::builder`].
+///
+/// A configuration is shared by the connections it serves. To rotate the
+/// ticket key, make a new one with
+/// [`rotate_ticket_key`](ServerConfig::rotate_ticket_key) and give the
+/// connections that follow that one.
+#[derive(Clone)]
 pub struct ServerConfig {
     common: Common,
-    certificates: Vec<CertifiedKey>,
+    certificates: Arc<Certificates>,
     client_auth: ClientAuth,
+    post_handshake_auth: ClientAuth,
     hello_retry_cookie: bool,
+    num_tickets: usize,
+    ticket_lifetime: u32,
+    ticket_keys: Option<TicketKeys>,
+    max_early_data: u32,
+    anti_replay: Option<Arc<dyn AntiReplay>>,
 }
 
 impl ServerConfig {
     /// A builder serving `certificates`, chosen in this order by the
-    /// client's `signature_algorithms`, with the same defaults as
-    /// [`ClientConfig::builder`], no client authentication, and no
-    /// cookie.
+    /// client's `signature_algorithms`, to a client whose `server_name`
+    /// names none of the sets
+    /// [`certificates_for_name`](ServerConfigBuilder::certificates_for_name)
+    /// adds, with the same defaults as [`ClientConfig::builder`], no client
+    /// authentication, no cookie, two tickets after each full handshake
+    /// and one after each resumption, each valid for two hours, and no
+    /// 0-RTT data.
     pub fn builder(certificates: Vec<CertifiedKey>) -> ServerConfigBuilder {
         ServerConfigBuilder {
             config: Self {
                 common: Common::default(),
-                certificates,
+                certificates: Arc::new(Certificates::default()),
                 client_auth: ClientAuth::None,
+                post_handshake_auth: ClientAuth::None,
                 hello_retry_cookie: false,
+                num_tickets: DEFAULT_TICKETS,
+                ticket_lifetime: DEFAULT_TICKET_LIFETIME,
+                ticket_keys: None,
+                max_early_data: 0,
+                anti_replay: None,
             },
+            certificates: Certificates {
+                default: certificates,
+                by_name: Vec::new(),
+            },
+            ticket_key: None,
         }
+    }
+
+    /// This configuration with `key` as its ticket key: new tickets are
+    /// sealed under `key`, and tickets sealed under the key it replaces
+    /// still open until the next rotation. The key before that is dropped,
+    /// and wiped once no configuration holds it.
+    pub fn rotate_ticket_key(&self, key: TicketKey) -> Self {
+        let mut config = self.clone();
+        config.ticket_keys = Some(match &self.ticket_keys {
+            Some(keys) => keys.rotate(key),
+            None => TicketKeys::new(key),
+        });
+        config
     }
 
     pub(crate) fn cipher_suites(&self) -> &[CipherSuite] {
@@ -623,12 +794,50 @@ impl ServerConfig {
         &self.common.alpn_protocols
     }
 
-    pub(crate) fn certificates(&self) -> &[CertifiedKey] {
-        &self.certificates
+    /// The certificates for a client that sent `server_name`: the set
+    /// named for it, compared without regard to ASCII case, or else the
+    /// default set.
+    ///
+    /// # Errors
+    ///
+    /// With no default set, [`Error::UnrecognizedName`] for a name the
+    /// server does not know and [`Error::MissingExtension`] for no name
+    /// (§9.2), as `s_server -servername_fatal` refuses.
+    pub(crate) fn certificates_for(
+        &self,
+        server_name: Option<&str>,
+    ) -> Result<CertificateChoice<'_>, Error> {
+        let named = server_name.and_then(|name| {
+            self.certificates
+                .by_name
+                .iter()
+                .find(|(known, _)| known.eq_ignore_ascii_case(name))
+        });
+        if let Some((_, candidates)) = named {
+            return Ok(CertificateChoice {
+                candidates,
+                by_name: true,
+            });
+        }
+        if !self.certificates.default.is_empty() {
+            return Ok(CertificateChoice {
+                candidates: &self.certificates.default,
+                by_name: false,
+            });
+        }
+        Err(if server_name.is_some() {
+            Error::UnrecognizedName
+        } else {
+            Error::MissingExtension
+        })
     }
 
     pub(crate) fn client_auth(&self) -> &ClientAuth {
         &self.client_auth
+    }
+
+    pub(crate) fn post_handshake_auth(&self) -> &ClientAuth {
+        &self.post_handshake_auth
     }
 
     pub(crate) fn hello_retry_cookie(&self) -> bool {
@@ -638,6 +847,41 @@ impl ServerConfig {
     pub(crate) fn key_log(&self) -> Option<&dyn KeyLog> {
         self.common.key_log.as_deref()
     }
+
+    pub(crate) fn psk_ke(&self) -> bool {
+        self.common.psk_ke
+    }
+
+    pub(crate) fn record_size_limit(&self) -> Option<u16> {
+        self.common.record_size_limit
+    }
+
+    /// The ticket keys, when the server sends tickets.
+    pub(crate) fn ticket_keys(&self) -> Option<&TicketKeys> {
+        self.ticket_keys.as_ref().filter(|_| self.num_tickets > 0)
+    }
+
+    /// The ticket keys, to open a ticket a client offers, whether or not
+    /// the server sends new ones.
+    pub(crate) fn ticket_openers(&self) -> Option<&TicketKeys> {
+        self.ticket_keys.as_ref()
+    }
+
+    pub(crate) fn num_tickets(&self) -> usize {
+        self.num_tickets
+    }
+
+    pub(crate) fn ticket_lifetime(&self) -> u32 {
+        self.ticket_lifetime
+    }
+
+    pub(crate) fn max_early_data(&self) -> u32 {
+        self.max_early_data
+    }
+
+    pub(crate) fn anti_replay(&self) -> Option<&dyn AntiReplay> {
+        self.anti_replay.as_deref()
+    }
 }
 
 impl fmt::Debug for ServerConfig {
@@ -646,7 +890,13 @@ impl fmt::Debug for ServerConfig {
             .field("common", &self.common)
             .field("certificates", &self.certificates)
             .field("client_auth", &self.client_auth)
+            .field("post_handshake_auth", &self.post_handshake_auth)
             .field("hello_retry_cookie", &self.hello_retry_cookie)
+            .field("num_tickets", &self.num_tickets)
+            .field("ticket_lifetime", &self.ticket_lifetime)
+            .field("ticket_keys", &self.ticket_keys)
+            .field("max_early_data", &self.max_early_data)
+            .field("anti_replay", &self.anti_replay.is_some())
             .finish()
     }
 }
@@ -655,6 +905,8 @@ impl fmt::Debug for ServerConfig {
 #[derive(Debug)]
 pub struct ServerConfigBuilder {
     config: ServerConfig,
+    certificates: Certificates,
+    ticket_key: Option<TicketKey>,
 }
 
 impl ServerConfigBuilder {
@@ -686,9 +938,36 @@ impl ServerConfigBuilder {
         self
     }
 
+    /// The certificates to present to a client whose `server_name` is
+    /// `name`, compared without regard to ASCII case, chosen in this order
+    /// by its `signature_algorithms`, as `s_server -servername name -cert2`
+    /// does. The server acknowledges the name in its EncryptedExtensions.
+    ///
+    /// A client that names no known set gets the certificates
+    /// [`ServerConfig::builder`] was given; with none there, it is refused
+    /// with `unrecognized_name`, or with `missing_extension` when it sent
+    /// no name.
+    pub fn certificates_for_name(mut self, name: &str, certificates: Vec<CertifiedKey>) -> Self {
+        self.certificates
+            .by_name
+            .push((String::from(name), certificates));
+        self
+    }
+
     /// Whether to ask for a client certificate.
     pub fn client_auth(mut self, client_auth: ClientAuth) -> Self {
         self.config.client_auth = client_auth;
+        self
+    }
+
+    /// Whether the server may ask for a client certificate after the
+    /// handshake, with
+    /// [`Connection::request_client_certificate`](crate::Connection::request_client_certificate),
+    /// and how it checks the one it gets: as for
+    /// [`client_auth`](ServerConfigBuilder::client_auth), with the same
+    /// verifier rules.
+    pub fn post_handshake_auth(mut self, client_auth: ClientAuth) -> Self {
+        self.config.post_handshake_auth = client_auth;
         self
     }
 
@@ -706,20 +985,143 @@ impl ServerConfigBuilder {
         self
     }
 
+    /// How many NewSessionTickets to send after a full handshake and
+    /// after each post-handshake authentication; 0 sends none. After a
+    /// resumption the server sends at most one, as OpenSSL does. 2 unless
+    /// set. A client that sends no `psk_key_exchange_modes`, or none the
+    /// server would accept, gets no ticket (§4.3.9).
+    pub fn num_tickets(mut self, count: usize) -> Self {
+        self.config.num_tickets = count;
+        self
+    }
+
+    /// How long, in seconds, a ticket may be used: its `ticket_lifetime`,
+    /// at most 604,800 (seven days, §4.7.1). 7,200 unless set. A ticket
+    /// offered after its lifetime is passed over, and the handshake is a
+    /// full one.
+    pub fn ticket_lifetime(mut self, seconds: u32) -> Self {
+        self.config.ticket_lifetime = seconds;
+        self
+    }
+
+    /// The key to seal tickets with. With the `std` feature a server built
+    /// without one draws a key from the operating system's generator when
+    /// it builds; without `std` it sends no tickets and resumes no session
+    /// until it has one.
+    pub fn ticket_key(mut self, key: TicketKey) -> Self {
+        self.ticket_key = Some(key);
+        self
+    }
+
+    /// The most 0-RTT bytes a ticket allows a client to send, and that the
+    /// server takes; 0, the default, takes none and sends tickets that do
+    /// not allow it, as OpenSSL's default does. A server that takes 0-RTT
+    /// data refuses any ClientHello its anti-replay record has seen
+    /// ([`anti_replay`](ServerConfigBuilder::anti_replay)).
+    pub fn max_early_data(mut self, bytes: u32) -> Self {
+        self.config.max_early_data = bytes;
+        self
+    }
+
+    /// How the server makes sure it accepts the 0-RTT data of a
+    /// ClientHello at most once (§8). With the `std` feature a server that
+    /// takes 0-RTT data and has none gets a
+    /// [`StrikeRegister`](crate::StrikeRegister) of 4,096 records.
+    pub fn anti_replay(mut self, anti_replay: Arc<dyn AntiReplay>) -> Self {
+        self.config.anti_replay = Some(anti_replay);
+        self
+    }
+
+    /// Whether to resume a client that offers `psk_ke` without a fresh
+    /// key exchange (§4.3.9), when it does not also offer `psk_dhe_ke`.
+    ///
+    /// This gives up forward secrecy for such sessions, as
+    /// [`ClientConfigBuilder::psk_ke`] says, and the post-quantum key
+    /// exchange of the session the ticket came from. Off unless set.
+    pub fn psk_ke(mut self, on: bool) -> Self {
+        self.config.common.psk_ke = on;
+        self
+    }
+
+    /// The `record_size_limit` to answer a client's with (RFC 8449): the
+    /// most bytes of `TLSInnerPlaintext` the server takes in a protected
+    /// record, from 64 to 2^14 + 1. A server always answers a client that
+    /// sends the extension, with 2^14 + 1 unless set, and holds its records
+    /// to the client's limit.
+    pub fn record_size_limit(mut self, limit: u16) -> Self {
+        self.config.common.record_size_limit = Some(limit);
+        self
+    }
+
     /// The configuration.
     ///
     /// # Errors
     ///
-    /// [`Error::InvalidConfig`] for no certificates, or as for
-    /// [`ClientConfigBuilder::build`].
+    /// [`Error::InvalidConfig`] for no certificates, an empty set or an
+    /// empty, non-ASCII, or repeated name among the named ones, a ticket
+    /// lifetime over seven days, 0-RTT data without an anti-replay record
+    /// (without `std`), or as for [`ClientConfigBuilder::build`];
+    /// [`Error::Random`] when the operating system's generator fails to
+    /// make a ticket key.
     pub fn build(self) -> Result<ServerConfig, Error> {
-        let config = self.config;
+        let Self {
+            mut config,
+            certificates,
+            ticket_key,
+        } = self;
         config.common.check()?;
-        if config.certificates.is_empty() {
+        let names_ok = certificates
+            .by_name
+            .iter()
+            .enumerate()
+            .all(|(index, (name, set))| {
+                !name.is_empty()
+                    && name.is_ascii()
+                    && !set.is_empty()
+                    && !certificates.by_name[..index]
+                        .iter()
+                        .any(|(other, _)| other.eq_ignore_ascii_case(name))
+            });
+        let any = !certificates.default.is_empty() || !certificates.by_name.is_empty();
+        if !names_ok || !any || config.ticket_lifetime > MAX_TICKET_LIFETIME {
             return Err(Error::InvalidConfig);
+        }
+        config.certificates = Arc::new(certificates);
+        let ticket_key = match ticket_key {
+            Some(key) => Some(key),
+            None => default_ticket_key(config.num_tickets)?,
+        };
+        config.ticket_keys = ticket_key.map(TicketKeys::new);
+        if config.max_early_data > 0 && config.anti_replay.is_none() {
+            config.anti_replay = Some(default_anti_replay()?);
         }
         Ok(config)
     }
+}
+
+/// A ticket key from the operating system's generator, for a server that
+/// sends tickets and was given no key.
+#[cfg(feature = "std")]
+fn default_ticket_key(num_tickets: usize) -> Result<Option<TicketKey>, Error> {
+    if num_tickets == 0 {
+        return Ok(None);
+    }
+    TicketKey::generate(&mut oxi_ssl_rand::SystemRng).map(Some)
+}
+
+#[cfg(not(feature = "std"))]
+fn default_ticket_key(_num_tickets: usize) -> Result<Option<TicketKey>, Error> {
+    Ok(None)
+}
+
+#[cfg(feature = "std")]
+fn default_anti_replay() -> Result<Arc<dyn AntiReplay>, Error> {
+    Ok(Arc::new(crate::StrikeRegister::new(DEFAULT_STRIKES)))
+}
+
+#[cfg(not(feature = "std"))]
+fn default_anti_replay() -> Result<Arc<dyn AntiReplay>, Error> {
+    Err(Error::InvalidConfig)
 }
 
 /// A boxed generator, as a connection holds it.

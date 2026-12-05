@@ -54,6 +54,10 @@ impl<'a> Reader<'a> {
         self.array::<2>().map(|bytes| u16::from_be_bytes(*bytes))
     }
 
+    pub(crate) fn u32(&mut self) -> Result<u32, Error> {
+        self.array::<4>().map(|bytes| u32::from_be_bytes(*bytes))
+    }
+
     fn length(&mut self, prefix: usize) -> Result<usize, Error> {
         let bytes = self.take(prefix)?;
         Ok(bytes
@@ -200,6 +204,10 @@ impl Writer {
     }
 
     pub(crate) fn u16(&mut self, value: u16) {
+        self.buf.extend_from_slice(&value.to_be_bytes());
+    }
+
+    pub(crate) fn u32(&mut self, value: u32) {
         self.buf.extend_from_slice(&value.to_be_bytes());
     }
 
