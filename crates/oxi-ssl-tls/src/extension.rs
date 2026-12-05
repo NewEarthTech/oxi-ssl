@@ -24,11 +24,16 @@ pub(crate) enum Carrier {
     Certificate,
     CertificateRequest,
     NewSessionTicket,
+    /// A TLS 1.2 ServerHello, which may carry any extension the client
+    /// offered (RFC 5246 §7.4.1.4).
+    Tls12ServerHello,
 }
 
 impl Carrier {
-    const fn bit(self) -> u8 {
-        match self {
+    /// The carrier's bit in the registry, or `None` for one the TLS 1.3
+    /// table does not govern.
+    const fn bit(self) -> Option<u8> {
+        Some(match self {
             Self::ClientHello => CH,
             Self::ServerHello => SH,
             Self::HelloRetryRequest => HRR,
@@ -36,7 +41,8 @@ impl Carrier {
             Self::Certificate => CT,
             Self::CertificateRequest => CR,
             Self::NewSessionTicket => NST,
-        }
+            Self::Tls12ServerHello => return None,
+        })
     }
 }
 
@@ -49,12 +55,15 @@ const CR: u8 = 32;
 const NST: u8 = 64;
 /// "-" in the registry's TLS 1.3 column: TLS 1.2 only, so a ClientHello
 /// may carry it and no TLS 1.3 message may.
-const TLS12: u8 = CH;
+const TLS12_ONLY: u8 = CH;
 
 pub(crate) const SERVER_NAME: u16 = 0;
 pub(crate) const SUPPORTED_GROUPS: u16 = 10;
+pub(crate) const EC_POINT_FORMATS: u16 = 11;
 pub(crate) const SIGNATURE_ALGORITHMS: u16 = 13;
 pub(crate) const ALPN: u16 = 16;
+pub(crate) const ENCRYPT_THEN_MAC: u16 = 22;
+pub(crate) const EXTENDED_MASTER_SECRET: u16 = 23;
 pub(crate) const RECORD_SIZE_LIMIT: u16 = 28;
 pub(crate) const PRE_SHARED_KEY: u16 = 41;
 pub(crate) const EARLY_DATA: u16 = 42;
@@ -63,6 +72,7 @@ pub(crate) const COOKIE: u16 = 44;
 pub(crate) const PSK_KEY_EXCHANGE_MODES: u16 = 45;
 pub(crate) const POST_HANDSHAKE_AUTH: u16 = 49;
 pub(crate) const KEY_SHARE: u16 = 51;
+pub(crate) const RENEGOTIATION_INFO: u16 = 0xff01;
 
 /// The IANA registry from code 0 to 63 (updated 2026-11-30): each code and
 /// the messages that may carry it in TLS 1.3. Reserved and unassigned
@@ -70,31 +80,31 @@ pub(crate) const KEY_SHARE: u16 = 51;
 const REGISTRY: &[(u16, u8)] = &[
     (0, CH | EE | CR),                        // server_name
     (1, CH | EE),                             // max_fragment_length
-    (2, TLS12),                               // client_certificate_url
-    (3, TLS12),                               // trusted_ca_keys
-    (4, TLS12),                               // truncated_hmac
+    (2, TLS12_ONLY),                          // client_certificate_url
+    (3, TLS12_ONLY),                          // trusted_ca_keys
+    (4, TLS12_ONLY),                          // truncated_hmac
     (5, CH | CR | CT),                        // status_request
-    (6, TLS12),                               // user_mapping
-    (7, TLS12),                               // client_authz
-    (8, TLS12),                               // server_authz
-    (9, TLS12),                               // cert_type
+    (6, TLS12_ONLY),                          // user_mapping
+    (7, TLS12_ONLY),                          // client_authz
+    (8, TLS12_ONLY),                          // server_authz
+    (9, TLS12_ONLY),                          // cert_type
     (10, CH | EE),                            // supported_groups
-    (11, TLS12),                              // ec_point_formats
-    (12, TLS12),                              // srp
+    (11, TLS12_ONLY),                         // ec_point_formats
+    (12, TLS12_ONLY),                         // srp
     (13, CH | CR),                            // signature_algorithms
     (14, CH | EE),                            // use_srtp
     (15, CH | EE),                            // heartbeat
     (16, CH | EE),                            // application_layer_protocol_negotiation
-    (17, TLS12),                              // status_request_v2
+    (17, TLS12_ONLY),                         // status_request_v2
     (18, CH | CR | CT),                       // signed_certificate_timestamp
     (19, CH | EE),                            // client_certificate_type
     (20, CH | EE),                            // server_certificate_type
     (21, CH),                                 // padding
-    (22, TLS12),                              // encrypt_then_mac
-    (23, TLS12),                              // extended_main_secret
-    (24, TLS12),                              // token_binding
+    (22, TLS12_ONLY),                         // encrypt_then_mac
+    (23, TLS12_ONLY),                         // extended_main_secret
+    (24, TLS12_ONLY),                         // token_binding
     (25, CH | EE),                            // cached_info
-    (26, TLS12),                              // tls_lts
+    (26, TLS12_ONLY),                         // tls_lts
     (27, CH | CR),                            // compress_certificate
     (28, CH | EE),                            // record_size_limit
     (29, CH),                                 // pwd_protect
@@ -103,10 +113,10 @@ const REGISTRY: &[(u16, u8)] = &[
     (32, CH | EE),                            // ticket_pinning
     (33, CH | SH),                            // tls_cert_with_extern_psk
     (34, CH | CR | CT),                       // delegated_credential
-    (35, TLS12),                              // session_ticket
-    (36, TLS12),                              // TLMSP
-    (37, TLS12),                              // TLMSP_proxying
-    (38, TLS12),                              // TLMSP_delegate
+    (35, TLS12_ONLY),                         // session_ticket
+    (36, TLS12_ONLY),                         // TLMSP
+    (37, TLS12_ONLY),                         // TLMSP_proxying
+    (38, TLS12_ONLY),                         // TLMSP_delegate
     (39, CH | EE),                            // supported_ekt_ciphers
     (41, CH | SH),                            // pre_shared_key
     (42, CH | EE | NST),                      // early_data
@@ -119,7 +129,7 @@ const REGISTRY: &[(u16, u8)] = &[
     (50, CH | CR),                            // signature_algorithms_cert
     (51, CH | SH | HRR),                      // key_share
     (52, CH | CR | CT),                       // transparency_info
-    (53, TLS12),                              // connection_id (deprecated)
+    (53, TLS12_ONLY),                         // connection_id (deprecated)
     (54, CH | SH),                            // connection_id
     (55, CH | EE),                            // external_id_hash
     (56, CH | EE),                            // external_session_id
@@ -130,7 +140,7 @@ const REGISTRY: &[(u16, u8)] = &[
     (61, CH | SH),                            // rrc
     (62, CH | SH | HRR | EE | CR | CT | NST), // tls_flags
     (63, CR | CT),                            // dane_clientid
-    (0xff01, TLS12),                          // renegotiation_info
+    (0xff01, TLS12_ONLY),                     // renegotiation_info
 ];
 
 /// The messages that may carry extension `code`, or `None` for an
@@ -140,6 +150,15 @@ fn allowed(code: u16) -> Option<u8> {
         .iter()
         .find(|(known, _)| *known == code)
         .map(|&(_, messages)| messages)
+}
+
+/// Whether extension `code` may appear in a message of kind `carrier`:
+/// unknown extensions may, as far as this table goes.
+fn fits(code: u16, carrier: Carrier) -> bool {
+    match (allowed(code), carrier.bit()) {
+        (Some(messages), Some(bit)) => messages & bit != 0,
+        _ => true,
+    }
 }
 
 /// The extensions of one message, in order, each type once.
@@ -182,9 +201,7 @@ impl<'a> Extensions<'a> {
             if !seen.insert(code) {
                 return Err(Error::DuplicateExtension);
             }
-            if let Some(messages) = allowed(code)
-                && messages & carrier.bit() == 0
-            {
+            if !fits(code, carrier) {
                 return Err(Error::MisplacedExtension);
             }
             entries.push((code, data));
@@ -193,6 +210,20 @@ impl<'a> Extensions<'a> {
             seen.remove(code);
         }
         Ok(Self { entries })
+    }
+
+    /// Checks that every extension may appear in a message of kind
+    /// `carrier` (§4.3).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::MisplacedExtension`] for one that may not.
+    pub(crate) fn check_carrier(&self, carrier: Carrier) -> Result<(), Error> {
+        if self.entries.iter().all(|&(code, _)| fits(code, carrier)) {
+            Ok(())
+        } else {
+            Err(Error::MisplacedExtension)
+        }
     }
 
     /// The data of extension `code`, if present.
@@ -234,11 +265,28 @@ pub(crate) fn write(writer: &mut Writer, code: u16, body: impl FnOnce(&mut Write
     writer.vec16(body);
 }
 
-/// `supported_versions` in a ClientHello: one version, TLS 1.3.
-pub(crate) fn write_supported_versions_client(writer: &mut Writer) {
+/// `supported_versions` in a ClientHello: TLS 1.3, and TLS 1.2 after it
+/// when `tls12` says so.
+pub(crate) fn write_supported_versions_client(writer: &mut Writer, tls12: bool) {
     write(writer, SUPPORTED_VERSIONS, |w| {
-        w.vec8(|w| w.u16(TLS13));
+        w.vec8(|w| {
+            w.u16(TLS13);
+            if tls12 {
+                w.u16(TLS12);
+            }
+        });
     });
+}
+
+/// The wire version of TLS 1.2.
+pub(crate) const TLS12: u16 = 0x0303;
+
+/// Reads a ClientHello's `supported_versions`: the versions it offers.
+pub(crate) fn read_supported_versions(data: &[u8]) -> Result<U16List<'_>, Error> {
+    let mut reader = Reader::new(data);
+    let versions = reader.vec8(2, 254)?;
+    reader.finish()?;
+    U16List::new(versions)
 }
 
 /// The wire version of TLS 1.3.

@@ -14,14 +14,22 @@ use crate::extension::{Carrier, Extensions};
 
 /// Handshake message types (§4, Appendix B.3).
 pub(crate) mod kind {
+    /// TLS 1.2's HelloRequest (RFC 5246 §7.4.1.1).
+    pub(crate) const HELLO_REQUEST: u8 = 0;
     pub(crate) const CLIENT_HELLO: u8 = 1;
     pub(crate) const SERVER_HELLO: u8 = 2;
     pub(crate) const NEW_SESSION_TICKET: u8 = 4;
     pub(crate) const END_OF_EARLY_DATA: u8 = 5;
     pub(crate) const ENCRYPTED_EXTENSIONS: u8 = 8;
     pub(crate) const CERTIFICATE: u8 = 11;
+    /// TLS 1.2's ServerKeyExchange (RFC 5246 §7.4.3).
+    pub(crate) const SERVER_KEY_EXCHANGE: u8 = 12;
     pub(crate) const CERTIFICATE_REQUEST: u8 = 13;
+    /// TLS 1.2's ServerHelloDone (RFC 5246 §7.4.5).
+    pub(crate) const SERVER_HELLO_DONE: u8 = 14;
     pub(crate) const CERTIFICATE_VERIFY: u8 = 15;
+    /// TLS 1.2's ClientKeyExchange (RFC 5246 §7.4.7).
+    pub(crate) const CLIENT_KEY_EXCHANGE: u8 = 16;
     pub(crate) const FINISHED: u8 = 20;
     pub(crate) const KEY_UPDATE: u8 = 24;
 }
@@ -54,10 +62,12 @@ pub(crate) fn encode(msg_type: u8, body: impl FnOnce(&mut Writer)) -> Result<Vec
 
 /// A ClientHello (§4.2.2).
 ///
-/// `legacy_version` is read and dropped: TLS 1.3 negotiates the version in
-/// `supported_versions` alone (§4.3.1).
+/// TLS 1.3 negotiates the version in `supported_versions` alone (§4.3.1);
+/// `legacy_version` decides only a TLS 1.2 negotiation without that
+/// extension (§4.3.1, RFC 5246 Appendix E.1).
 #[derive(Clone, Debug)]
 pub(crate) struct ClientHello<'a> {
+    pub(crate) legacy_version: u16,
     pub(crate) random: [u8; 32],
     pub(crate) session_id: &'a [u8],
     pub(crate) cipher_suites: U16List<'a>,
@@ -70,7 +80,7 @@ pub(crate) struct ClientHello<'a> {
 impl<'a> ClientHello<'a> {
     pub(crate) fn decode(body: &'a [u8]) -> Result<Self, Error> {
         let mut reader = Reader::new(body);
-        reader.u16()?;
+        let legacy_version = reader.u16()?;
         let random = *reader.array::<32>()?;
         let session_id = reader.vec8(0, 32)?;
         let cipher_suites = reader.u16_list(2, 0xfffe)?;
@@ -83,6 +93,7 @@ impl<'a> ClientHello<'a> {
         };
         reader.finish()?;
         Ok(Self {
+            legacy_version,
             random,
             session_id,
             cipher_suites,
@@ -94,9 +105,15 @@ impl<'a> ClientHello<'a> {
 
 /// A ServerHello or a HelloRetryRequest (§4.2.3, §4.2.4).
 ///
-/// `legacy_version` is read and dropped, as for [`ClientHello`].
+/// A TLS 1.3 client ignores `legacy_version` (§4.3.1); a TLS 1.2
+/// ServerHello, which carries no `supported_versions`, names its version
+/// there. Its extensions are checked against the TLS 1.3 table only when
+/// it carries `supported_versions` or is a HelloRetryRequest: TLS 1.2 has
+/// no such table, and a TLS 1.2 ServerHello carries the TLS 1.2-only
+/// extensions it answers.
 #[derive(Clone, Debug)]
 pub(crate) struct ServerHello<'a> {
+    pub(crate) legacy_version: u16,
     pub(crate) random: [u8; 32],
     pub(crate) session_id_echo: &'a [u8],
     pub(crate) cipher_suite: u16,
@@ -108,7 +125,7 @@ pub(crate) struct ServerHello<'a> {
 impl<'a> ServerHello<'a> {
     pub(crate) fn decode(body: &'a [u8]) -> Result<Self, Error> {
         let mut reader = Reader::new(body);
-        reader.u16()?;
+        let legacy_version = reader.u16()?;
         let random = *reader.array::<32>()?;
         let session_id_echo = reader.vec8(0, 32)?;
         let cipher_suite = reader.u16()?;
@@ -122,10 +139,17 @@ impl<'a> ServerHello<'a> {
             None
         } else {
             let block = reader.vec16(0, 0xffff)?;
-            Some(Extensions::parse(block, carrier)?)
+            let extensions = Extensions::parse(block, Carrier::Tls12ServerHello)?;
+            if carrier == Carrier::HelloRetryRequest
+                || extensions.contains(crate::extension::SUPPORTED_VERSIONS)
+            {
+                extensions.check_carrier(carrier)?;
+            }
+            Some(extensions)
         };
         reader.finish()?;
         Ok(Self {
+            legacy_version,
             random,
             session_id_echo,
             cipher_suite,

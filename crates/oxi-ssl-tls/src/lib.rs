@@ -104,6 +104,7 @@ mod stream;
 mod suite;
 #[cfg(test)]
 mod tests;
+mod tls12;
 mod transcript;
 
 pub use alert::{Alert, AlertDescription, AlertLevel};
@@ -131,6 +132,7 @@ pub use signature::{SchemeKey, SchemeUse, SignatureScheme};
 #[cfg(feature = "std")]
 pub use stream::Stream;
 pub use suite::{AeadAlgorithm, CipherSuite};
+pub use tls12::suite::{ProtocolVersion, Tls12Authentication, Tls12CipherSuite};
 pub use transcript::{Transcript, TranscriptHash};
 
 #[cfg(test)]

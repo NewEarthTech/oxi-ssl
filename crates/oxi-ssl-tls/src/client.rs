@@ -32,10 +32,11 @@ use crate::codec::{CodeSet, Writer};
 use crate::config::MAX_RECORD_SIZE_LIMIT;
 use crate::connection::{Context, EarlyData, Phase, Traffic};
 use crate::extension::{
-    self, ALPN, COOKIE, EARLY_DATA, KEY_SHARE, POST_HANDSHAKE_AUTH, PRE_SHARED_KEY, PSK_DHE_KE,
-    PSK_KE, PSK_KEY_EXCHANGE_MODES, RECORD_SIZE_LIMIT, SERVER_NAME, SIGNATURE_ALGORITHMS,
-    SUPPORTED_GROUPS, SUPPORTED_VERSIONS, TLS13, offered_psk_binders_len, read_cookie, read_empty,
-    read_group_list, read_protocols, read_record_size_limit, read_scheme_list, read_selected_group,
+    self, ALPN, COOKIE, EARLY_DATA, EC_POINT_FORMATS, ENCRYPT_THEN_MAC, EXTENDED_MASTER_SECRET,
+    KEY_SHARE, POST_HANDSHAKE_AUTH, PRE_SHARED_KEY, PSK_DHE_KE, PSK_KE, PSK_KEY_EXCHANGE_MODES,
+    RECORD_SIZE_LIMIT, RENEGOTIATION_INFO, SERVER_NAME, SIGNATURE_ALGORITHMS, SUPPORTED_GROUPS,
+    SUPPORTED_VERSIONS, TLS13, offered_psk_binders_len, read_cookie, read_empty, read_group_list,
+    read_protocols, read_record_size_limit, read_scheme_list, read_selected_group,
     read_selected_identity, read_server_share, selected_version, write_offered_psk,
     write_protocols, write_server_name, write_supported_versions_client, write_u16_list,
 };
@@ -46,9 +47,10 @@ use crate::message::{
     encode_certificate_verify, encode_end_of_early_data, encode_finished, kind,
 };
 use crate::signature::{Signer, certificate_verify_content};
+use crate::tls12;
 use crate::{
     CipherSuite, ClientConfig, EarlySecret, Error, FinishedKey, HandshakeSecret, NamedGroup,
-    PskKind, SignatureScheme, Ticket, TrafficSecret, Transcript, UnixTime,
+    ProtocolVersion, PskKind, SignatureScheme, Ticket, TrafficSecret, Transcript, UnixTime,
 };
 
 /// What the ClientHello said that the server's answer is checked against.
@@ -76,19 +78,20 @@ struct Resumption {
 pub(crate) fn start(config: Arc<ClientConfig>, cx: &mut Context<'_>) -> Result<State, Error> {
     let mut random = [0u8; 32];
     cx.rng.fill_bytes(&mut random).map_err(|_| Error::Random)?;
+    let tls13 = config.offers(ProtocolVersion::Tls13);
     let mut session_id = Vec::new();
-    if config.middlebox_compatibility() {
+    if tls13 && config.middlebox_compatibility() {
         session_id.resize(32, 0);
         cx.rng
             .fill_bytes(&mut session_id)
             .map_err(|_| Error::Random)?;
     }
     let mut shares = Vec::new();
-    for &group in config.key_shares() {
+    for &group in config.key_shares().iter().filter(|_| tls13) {
         let (private, public) = KeyShare::generate(group, cx.rng)?;
         shares.push(Share { private, public });
     }
-    let ticket = take_ticket(&config, cx.now);
+    let ticket = take_ticket(&config, cx.now).filter(|_| tls13);
     let early_data = ticket
         .as_ref()
         .is_some_and(|ticket| early_data_viable(&config, ticket));
@@ -255,24 +258,62 @@ fn encode_client_hello(
     resumption: Option<(&Ticket, UnixTime, bool)>,
 ) -> Result<(Vec<u8>, Vec<u16>), Error> {
     let mut types = Vec::new();
+    let tls13 = config.offers(ProtocolVersion::Tls13);
+    let tls12 = config.offers(ProtocolVersion::Tls12);
+    let tls13_suites = config
+        .cipher_suites()
+        .iter()
+        .map(|suite| suite.code())
+        .filter(|_| tls13);
+    let tls12_suites = config
+        .tls12_cipher_suites()
+        .iter()
+        .map(|suite| suite.code())
+        .filter(|_| tls12);
+    // A client of TLS 1.2 alone offers what TLS 1.2 runs: its groups and
+    // its signature schemes, as OpenSSL's `-tls1_2` client does.
+    let groups = config
+        .groups()
+        .iter()
+        .copied()
+        .filter(|&group| tls13 || tls12::client::is_tls12_group(group));
+    let schemes = config
+        .signature_schemes()
+        .iter()
+        .filter(|scheme| tls13 || scheme.is_supported_tls12())
+        .map(|scheme| scheme.code());
     let hello = encode(kind::CLIENT_HELLO, |w| {
         w.u16(LEGACY_HELLO_VERSION);
         w.bytes(random);
         w.vec8(|w| w.bytes(session_id));
-        write_u16_list(w, config.cipher_suites().iter().map(|suite| suite.code()));
+        write_u16_list(w, tls13_suites.chain(tls12_suites));
         w.vec8(|w| w.u8(0));
         w.vec16(|w| {
             if let Some(name) = config.server_name().filter(|name| !is_ip_literal(name)) {
                 write_server_name(w, name.as_bytes());
                 types.push(SERVER_NAME);
             }
+            if tls12 {
+                // An empty renegotiation_info (RFC 5746 §3.4), and the one
+                // point format left (RFC 8422 §5.1.2).
+                extension::write(w, RENEGOTIATION_INFO, |w| w.u8(0));
+                extension::write(w, EC_POINT_FORMATS, |w| w.vec8(|w| w.u8(0)));
+                types.extend([RENEGOTIATION_INFO, EC_POINT_FORMATS]);
+            }
             extension::write(w, SUPPORTED_GROUPS, |w| {
-                write_u16_list(w, config.groups().iter().map(|group| group.code()));
+                write_u16_list(w, groups.map(|group| group.code()));
             });
-            extension::write(w, SIGNATURE_ALGORITHMS, |w| {
-                write_u16_list(w, config.signature_schemes().iter().map(|s| s.code()));
-            });
-            types.extend([SUPPORTED_GROUPS, SIGNATURE_ALGORITHMS]);
+            types.push(SUPPORTED_GROUPS);
+            if tls12 && config.encrypt_then_mac() {
+                extension::write(w, ENCRYPT_THEN_MAC, |_| {});
+                types.push(ENCRYPT_THEN_MAC);
+            }
+            if tls12 && config.extended_master_secret() {
+                extension::write(w, EXTENDED_MASTER_SECRET, |_| {});
+                types.push(EXTENDED_MASTER_SECRET);
+            }
+            extension::write(w, SIGNATURE_ALGORITHMS, |w| write_u16_list(w, schemes));
+            types.push(SIGNATURE_ALGORITHMS);
             if !config.alpn_protocols().is_empty() {
                 extension::write(w, ALPN, |w| {
                     write_protocols(w, config.alpn_protocols().iter().map(Vec::as_slice));
@@ -283,7 +324,10 @@ fn encode_client_hello(
                 extension::write(w, RECORD_SIZE_LIMIT, |w| w.u16(limit));
                 types.push(RECORD_SIZE_LIMIT);
             }
-            write_supported_versions_client(w);
+            if !tls13 {
+                return;
+            }
+            write_supported_versions_client(w, tls12);
             extension::write(w, KEY_SHARE, |w| write_shares(w, shares));
             types.extend([SUPPORTED_VERSIONS, KEY_SHARE]);
             if let Some(cookie) = cookie {
@@ -401,6 +445,14 @@ impl WaitServerHello {
             .as_ref()
             .and_then(|extensions| extensions.get(SUPPORTED_VERSIONS));
         let Some(version) = version else {
+            // No supported_versions: a TLS 1.2 ServerHello, which the TLS
+            // 1.2 state machine takes from here, unless a HelloRetryRequest
+            // came first, which settled on TLS 1.3 (§4.2.4).
+            if !is_retry && self.retry_suite.is_none() && self.config.offers(ProtocolVersion::Tls12)
+            {
+                let offer = self.into_tls12_offer()?;
+                return tls12::client::server_hello(offer, &hello, encoded, cx);
+            }
             let tail = &hello.random[24..];
             if !is_retry && DOWNGRADE_SENTINELS.iter().any(|sentinel| sentinel == tail) {
                 return Err(Error::Downgrade);
@@ -436,6 +488,23 @@ impl WaitServerHello {
             let share = extensions.get(KEY_SHARE);
             self.server_hello(suite, share, selected, encoded, cx)
         }
+    }
+
+    /// What the TLS 1.2 state machine checks a ServerHello against, and
+    /// the ClientHello its transcript starts with. The key shares are
+    /// dropped, and wiped with them.
+    fn into_tls12_offer(self) -> Result<tls12::client::Offer, Error> {
+        let client_hello = self
+            .transcript
+            .into_buffered()
+            .ok_or(Error::UnexpectedMessage)?;
+        Ok(tls12::client::Offer {
+            config: self.config,
+            random: self.offer.random,
+            session_id: self.offer.session_id,
+            extensions: self.offer.extensions,
+            client_hello,
+        })
     }
 
     fn retry(
@@ -589,6 +658,7 @@ impl WaitServerHello {
         }
         cx.session.suite = Some(suite);
         cx.session.group = group;
+        cx.session.version = Some(ProtocolVersion::Tls13);
         let keys = Keys {
             handshake,
             client_finished: client.finished_key()?,
@@ -806,8 +876,12 @@ pub(crate) struct WaitCertificateVerify {
 impl WaitCertificateVerify {
     fn handle(mut self, body: &[u8], encoded: &[u8], cx: &mut Context<'_>) -> Result<Phase, Error> {
         let verify = CertificateVerify::decode(body)?;
+        // A certificate-only scheme, such as rsa_pkcs1_sha256, never signs
+        // a CertificateVerify (§4.3.3).
         let scheme = SignatureScheme::from_code(verify.scheme)
-            .filter(|scheme| self.shared.config.signature_schemes().contains(scheme))
+            .filter(|scheme| {
+                scheme.is_supported() && self.shared.config.signature_schemes().contains(scheme)
+            })
             .ok_or(Error::UnofferedSignatureScheme)?;
         let hash = self.shared.transcript.hash()?;
         let content = certificate_verify_content(Signer::Server, hash.as_bytes());

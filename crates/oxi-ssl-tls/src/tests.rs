@@ -11,6 +11,7 @@ mod refusals;
 mod resumption;
 mod server_name;
 mod signatures;
+mod tls12;
 mod verifier;
 
 use alloc::boxed::Box;
@@ -32,15 +33,26 @@ use crate::{
 
 pub(crate) const NOW: UnixTime = UnixTime(1_796_400_000);
 
-/// A self-signed certificate for `key`.
+/// A certificate for `key`, self-signed; an RSA key's is signed by a fixed
+/// Ed25519 key instead, since the certificate builder signs no RSA. The
+/// state machines' tests trust certificates byte for byte, so the issuer
+/// does not matter.
 pub(crate) fn self_signed(key: &PrivateKey, serial: u64) -> Certificate {
     let validity = Validity::new(
         DateTime::new(2026, 1, 1, 0, 0, 0).expect("date"),
         DateTime::new(2036, 1, 1, 0, 0, 0).expect("date"),
     );
+    let rsa_issuer;
+    let signer = match key {
+        PrivateKey::Rsa(_) => {
+            rsa_issuer = ed25519_key(250);
+            &rsa_issuer
+        }
+        _ => key,
+    };
     let algorithm = Algorithm::for_key(
-        key.algorithm(),
-        match key {
+        signer.algorithm(),
+        match signer {
             PrivateKey::Ec { key, .. } => Some(match key.curve() {
                 ec::Curve::P256 => oxi_ssl_hash::Algorithm::Sha256,
                 ec::Curve::P384 => oxi_ssl_hash::Algorithm::Sha384,
@@ -61,7 +73,7 @@ pub(crate) fn self_signed(key: &PrivateKey, serial: u64) -> Certificate {
         name,
         &key.public_key(),
     )
-    .sign_deterministic(key, algorithm)
+    .sign_deterministic(signer, algorithm)
     .expect("signs")
 }
 

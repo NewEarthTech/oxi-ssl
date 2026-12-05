@@ -23,6 +23,8 @@
 
 #![forbid(unsafe_code)]
 
+#[path = "tls13_handshake_oracle/schemes.rs"]
+mod schemes;
 #[path = "tls13_handshake_oracle/sessions.rs"]
 mod sessions;
 #[path = "tls13_handshake_oracle/support.rs"]
@@ -42,11 +44,13 @@ use oxi_ssl::tls::{
 };
 use oxi_ssl_conformance::{Oracle, hex, oracles};
 
+use schemes::{
+    brief_group, chain_certified, fixture_name, oracle_has_scheme, self_certified,
+    self_client_verifier, self_verifier, traced,
+};
 use support::{
-    Lines, Server, accept, brief, brief_group, certificates, chain_certified, connect, feed,
-    fixture_name, fixtures, listen, now, oracle_has_scheme, oracle_keylog, path_str, same_keylog,
-    scratch, self_certified, self_client_verifier, self_verifier, start_client, start_server,
-    store, traced,
+    Lines, Server, accept, brief, certificates, connect, feed, fixtures, listen, now,
+    oracle_keylog, path_str, same_keylog, scratch, start_client, start_server, store,
 };
 
 /// The scheme of the certificate the group and suite matrix uses.
