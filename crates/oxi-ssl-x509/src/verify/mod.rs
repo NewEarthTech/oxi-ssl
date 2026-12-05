@@ -12,6 +12,7 @@
 //! path's failure is reported, or, with no complete path, why the first
 //! descent stopped.
 
+use alloc::vec;
 use alloc::vec::Vec;
 use core::cell::OnceCell;
 
@@ -33,6 +34,7 @@ mod level;
 mod names;
 mod policy;
 mod purpose;
+mod report;
 mod store;
 mod time;
 mod validate;
@@ -42,6 +44,7 @@ pub use error::{VerifyError, VerifyErrorKind};
 pub use identity::{IpAddress, ReferenceIdentity};
 pub use names::subject_hash;
 pub use purpose::Purpose;
+pub use report::{ChainCertificate, Continuation, Origin, PolicySets, VerifyEvent, VerifyReport};
 pub use store::TrustStore;
 pub use time::date_time_from_unix;
 
@@ -203,56 +206,235 @@ pub fn verify_with(
     options: &VerifyOptions,
     revocation: &dyn Revocation,
 ) -> Result<VerifiedPath, VerifyError> {
-    run(
-        builder::Builder::new(target, intermediates, store, options),
+    let mut builder = builder::Builder::new(target, intermediates, store, options);
+    let search = Search::run(&mut builder, options, revocation);
+    search.result(&builder)
+}
+
+/// Runs the validation [`verify`] runs and reports every callback OpenSSL
+/// 4.1.1 makes on the path `verify` settles on, going on past failures as
+/// `continuation` says: [`Continuation::Verify`] gives each error
+/// `openssl verify` prints, [`Continuation::Always`] the callbacks
+/// `s_client -verify` prints.
+///
+/// ```
+/// use oxi_ssl_asn1::DateTime;
+/// use oxi_ssl_x509::{Certificate, Continuation, TrustStore, VerifyEvent, VerifyOptions, verify, verify_report};
+/// # fn chain() -> (Certificate, TrustStore) { unimplemented!() }
+/// # let _ = |(leaf, store): (Certificate, TrustStore)| {
+/// let options = VerifyOptions::new(DateTime::new(2040, 1, 1, 0, 0, 0)?);
+/// let report = verify_report(&leaf, &[], &store, &options, Continuation::Verify);
+/// let first = report.errors().next().copied();
+/// assert_eq!(first, verify(&leaf, &[], &store, &options).err());
+/// for event in report.events() {
+///     if let VerifyEvent::Failed(error) = event {
+///         println!("{error}");
+///     }
+/// }
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// # };
+/// ```
+pub fn verify_report(
+    target: &Certificate,
+    intermediates: &[Certificate],
+    store: &TrustStore,
+    options: &VerifyOptions,
+    continuation: Continuation,
+) -> VerifyReport {
+    verify_report_with(
+        target,
+        intermediates,
+        store,
         options,
-        revocation,
+        &NoRevocation,
+        continuation,
     )
 }
 
-/// Searches and validates until a path verifies, the paths run out, or the
-/// budget does.
-fn run(
-    mut builder: builder::Builder<'_>,
+/// [`verify_report`] with a revocation check.
+pub fn verify_report_with(
+    target: &Certificate,
+    intermediates: &[Certificate],
+    store: &TrustStore,
     options: &VerifyOptions,
     revocation: &dyn Revocation,
-) -> Result<VerifiedPath, VerifyError> {
-    let mut first_failure: Option<VerifyError> = None;
-    let mut limit: Option<VerifyError> = None;
-    let mut verified: Option<VerifiedPath> = None;
-    let dead_end = builder.search(&mut |complete| {
-        let (nodes, path) = (complete.nodes, complete.path);
-        match validate::validate(complete, options, revocation) {
-            Ok(policies) => {
-                verified = Some(VerifiedPath {
-                    certificates: path
-                        .iter()
-                        .filter_map(|&node| nodes.get(node))
-                        .map(|facts| facts.certificate.clone())
-                        .collect(),
-                    policies,
-                });
-                true
-            }
-            Err(error) => {
-                if error.kind() == VerifyErrorKind::WorkLimitExceeded {
-                    limit = Some(error);
+    continuation: Continuation,
+) -> VerifyReport {
+    let mut builder = builder::Builder::new(target, intermediates, store, options);
+    let search = Search::run(&mut builder, options, revocation);
+    let result = search.result(&builder);
+    let (path, events, policies) = search.replay(&mut builder, options, revocation, continuation);
+    VerifyReport {
+        chain: builder.chain(&path),
+        events,
+        policies,
+        result,
+    }
+}
+
+/// One complete path validated during the search: its failure, the path,
+/// the work left when its validation began, and its events.
+struct Attempt {
+    error: VerifyError,
+    path: Vec<usize>,
+    budget: u64,
+    events: Vec<VerifyEvent>,
+}
+
+/// What a search found: the path that validated, the first complete path
+/// that failed, the one the budget ran out on, and the first branch that
+/// stopped short of an anchor.
+struct Search {
+    verified: Option<(Vec<usize>, PolicySets, Vec<VerifyEvent>)>,
+    first_failure: Option<Attempt>,
+    limit: Option<Attempt>,
+    dead_end: Option<builder::DeadEnd>,
+    exhausted: bool,
+}
+
+impl Search {
+    /// Searches and validates, stopping at each path's first failure,
+    /// until a path verifies, the paths run out, or the budget does.
+    fn run(
+        builder: &mut builder::Builder<'_>,
+        options: &VerifyOptions,
+        revocation: &dyn Revocation,
+    ) -> Self {
+        let mut verified = None;
+        let mut first_failure: Option<Attempt> = None;
+        let mut limit: Option<Attempt> = None;
+        let dead_end = builder.search(&mut |complete| {
+            let path = complete.path.to_vec();
+            let budget = complete.ledger.budget.left();
+            let mut events = Vec::new();
+            let mut sink = validate::Sink::new(Continuation::Stop, &mut events);
+            match validate::validate(
+                complete,
+                options,
+                revocation,
+                validate::Top::Anchor,
+                &mut sink,
+            ) {
+                Ok(sets) => {
+                    verified = Some((path, sets, events));
+                    true
                 }
-                first_failure.get_or_insert(error);
-                false
+                Err(error) => {
+                    let attempt = || Attempt {
+                        error,
+                        path: path.clone(),
+                        budget,
+                        events: events.clone(),
+                    };
+                    if error.kind() == VerifyErrorKind::WorkLimitExceeded {
+                        limit = Some(attempt());
+                    }
+                    if first_failure.is_none() {
+                        first_failure = Some(attempt());
+                    }
+                    false
+                }
             }
+        });
+        Self {
+            verified,
+            first_failure,
+            limit,
+            dead_end,
+            exhausted: builder.ledger.budget.exhausted(),
         }
-    });
-    if let Some(path) = verified {
-        return Ok(path);
     }
-    if builder.ledger.budget.exhausted() {
-        return Err(limit.unwrap_or(VerifyError::new(VerifyErrorKind::WorkLimitExceeded, 0)));
+
+    /// What [`verify`] returns: the path that validated; or, when the
+    /// budget ran out, the failure that says so; or the first complete
+    /// path's failure; or why the first branch stopped short.
+    fn result(&self, builder: &builder::Builder<'_>) -> Result<VerifiedPath, VerifyError> {
+        if let Some((path, sets, _)) = &self.verified {
+            return Ok(VerifiedPath {
+                certificates: builder
+                    .chain(path)
+                    .into_iter()
+                    .map(|entry| entry.certificate)
+                    .collect(),
+                policies: sets.user.clone(),
+            });
+        }
+        if self.exhausted {
+            return Err(self.limit.as_ref().map_or(
+                VerifyError::new(VerifyErrorKind::WorkLimitExceeded, 0),
+                |attempt| attempt.error,
+            ));
+        }
+        Err(self
+            .first_failure
+            .as_ref()
+            .map(|attempt| attempt.error)
+            .or(self.dead_end.as_ref().map(|dead_end| dead_end.error))
+            .unwrap_or(VerifyError::new(
+                VerifyErrorKind::UnableToGetIssuerCertLocally,
+                0,
+            )))
     }
-    Err(first_failure.or(dead_end).unwrap_or(VerifyError::new(
-        VerifyErrorKind::UnableToGetIssuerCertLocally,
-        0,
-    )))
+
+    /// The path [`Search::result`] reports on, with its events under
+    /// `continuation` and its policy sets. The first failing path is
+    /// validated again from the work it began with, its signature verdicts
+    /// already known, so it reaches the same first failure; a branch that
+    /// stopped short is validated as far as it went, after its failure,
+    /// when `continuation` goes on past that.
+    fn replay(
+        self,
+        builder: &mut builder::Builder<'_>,
+        options: &VerifyOptions,
+        revocation: &dyn Revocation,
+        continuation: Continuation,
+    ) -> (Vec<usize>, Vec<VerifyEvent>, Option<PolicySets>) {
+        if let Some((path, sets, events)) = self.verified {
+            return (path, events, Some(sets));
+        }
+        if self.exhausted {
+            return match self.limit {
+                Some(attempt) => (attempt.path, attempt.events, None),
+                None => (
+                    vec![0],
+                    vec![VerifyEvent::Failed(VerifyError::new(
+                        VerifyErrorKind::WorkLimitExceeded,
+                        0,
+                    ))],
+                    None,
+                ),
+            };
+        }
+        let (path, budget, top, first) = match (self.first_failure, self.dead_end) {
+            (Some(attempt), _) if continuation == Continuation::Stop => {
+                return (attempt.path, attempt.events, None);
+            }
+            (Some(attempt), _) => (attempt.path, attempt.budget, validate::Top::Anchor, None),
+            (None, Some(dead_end)) => {
+                let top = match dead_end.error.kind() {
+                    VerifyErrorKind::DepthZeroSelfSignedCert
+                    | VerifyErrorKind::SelfSignedCertInChain => validate::Top::SelfSigned,
+                    _ => validate::Top::Unfinished,
+                };
+                (dead_end.path, work::WORK_LIMIT, top, Some(dead_end.error))
+            }
+            (None, None) => {
+                let error = VerifyError::new(VerifyErrorKind::UnableToGetIssuerCertLocally, 0);
+                return (vec![0], vec![VerifyEvent::Failed(error)], None);
+            }
+        };
+        let mut events = Vec::new();
+        let mut sink = validate::Sink::new(continuation, &mut events);
+        if let Some(error) = first
+            && sink.fail(error).is_err()
+        {
+            return (path, events, None);
+        }
+        builder.ledger.budget = work::Budget::with_limit(budget);
+        validate::validate(builder.path(&path), options, revocation, top, &mut sink).ok();
+        let policies = sink.policies();
+        (path, events, policies)
+    }
 }
 
 /// The extensions oxi-ssl processes when they are critical. Others marked
@@ -550,7 +732,9 @@ mod tests {
     use oxi_ssl_pkey::ed25519::SigningKey;
 
     use super::work::Budget;
-    use super::{NoRevocation, Purpose, TrustStore, VerifyErrorKind, VerifyOptions, builder, run};
+    use super::{
+        NoRevocation, Purpose, Search, TrustStore, VerifyErrorKind, VerifyOptions, builder,
+    };
     use crate::name::attribute;
     use crate::{
         Algorithm, AttributeValue, BasicConstraints, Certificate, CertificateBuilder,
@@ -702,7 +886,7 @@ mod tests {
         let verify_within = |budget: Budget| {
             let mut search = builder::Builder::new(&leaf, &pool, &store, &options);
             search.ledger.budget = budget;
-            run(search, &options, &NoRevocation)
+            Search::run(&mut search, &options, &NoRevocation).result(&search)
         };
         assert!(verify_within(Budget::new()).is_ok());
         let error = verify_within(Budget::with_limit(200_000)).expect_err("two signatures");

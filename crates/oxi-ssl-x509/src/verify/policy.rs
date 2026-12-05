@@ -235,7 +235,18 @@ impl PolicyGraph {
 
     /// RFC 9618 section 5.5, step (g): the user_constrained_policy_set for
     /// `initial`, the user-initial-policy-set (`[anyPolicy]` when empty).
+    #[cfg(test)]
     pub(crate) fn user_constrained(&self, initial: &[ObjectIdentifier]) -> Vec<ObjectIdentifier> {
+        self.constrained(initial).1
+    }
+
+    /// RFC 9618 section 5.5: the authority_constrained_policy_set, and the
+    /// user_constrained_policy_set for `initial`, the user-initial-policy-set
+    /// (`[anyPolicy]` when empty).
+    pub(crate) fn constrained(
+        &self,
+        initial: &[ObjectIdentifier],
+    ) -> (Vec<ObjectIdentifier>, Vec<ObjectIdentifier>) {
         let mut authority: Vec<ObjectIdentifier> = Vec::new();
         let mut seen: BTreeSet<&[u8]> = BTreeSet::new();
         for (depth, layer) in self.layers.iter().enumerate() {
@@ -257,13 +268,14 @@ impl PolicyGraph {
         }
         let initial_is_any = initial.is_empty() || initial.contains(&ANY_POLICY);
         if initial_is_any {
-            return authority;
+            return (authority.clone(), authority);
         }
         let wanted: BTreeSet<&[u8]> = initial.iter().map(ObjectIdentifier::as_bytes).collect();
         let any_in_authority = seen.contains(ANY_POLICY.as_bytes());
         let mut user: Vec<ObjectIdentifier> = authority
-            .into_iter()
+            .iter()
             .filter(|policy| wanted.contains(policy.as_bytes()))
+            .cloned()
             .collect();
         if any_in_authority {
             let present: BTreeSet<Vec<u8>> = user
@@ -277,7 +289,7 @@ impl PolicyGraph {
                 }
             }
         }
-        user
+        (authority, user)
     }
 }
 
