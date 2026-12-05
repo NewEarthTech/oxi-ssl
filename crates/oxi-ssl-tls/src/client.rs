@@ -462,9 +462,6 @@ fn certificate(
     if !message.context.is_empty() {
         return Err(Error::IllegalParameter);
     }
-    if message.entries.is_empty() {
-        return Err(Error::DecodeError);
-    }
     let mut chain = Vec::with_capacity(message.entries.len());
     for entry in &message.entries {
         entry
@@ -472,13 +469,19 @@ fn certificate(
             .check_offered(&shared.offer.extensions, &[])?;
         chain.push(Certificate::from_der(entry.cert_data).map_err(|_| Error::BadCertificate)?);
     }
-    let key = chain[0]
+    // A server always sends a certificate (§4.4.2.4).
+    let Some((end_entity, intermediates)) = chain.split_first() else {
+        return Err(Error::DecodeError);
+    };
+    let key = end_entity
         .public_key()
         .map_err(|_| Error::UnsupportedCertificate)?;
-    shared
-        .config
-        .verifier()
-        .verify(&chain[0], &chain[1..], shared.config.server_name(), cx.now)?;
+    shared.config.verifier().verify(
+        end_entity,
+        intermediates,
+        shared.config.server_name(),
+        cx.now,
+    )?;
     shared.transcript.add(encoded);
     Ok(client_phase(WaitCertificateVerify {
         shared,

@@ -513,7 +513,13 @@ impl WaitClientCertificate {
         if !message.context.is_empty() {
             return Err(Error::IllegalParameter);
         }
-        if message.entries.is_empty() {
+        let mut chain = Vec::with_capacity(message.entries.len());
+        for entry in &message.entries {
+            entry.extensions.check_offered(&[], &[])?;
+            chain.push(Certificate::from_der(entry.cert_data).map_err(|_| Error::BadCertificate)?);
+        }
+        let Some((end_entity, intermediates)) = chain.split_first() else {
+            // A client with no certificate to send (§4.4.2).
             if self.required {
                 return Err(Error::CertificateRequired);
             }
@@ -521,16 +527,12 @@ impl WaitClientCertificate {
             return Ok(server_phase(WaitClientFinished {
                 finish: self.finish,
             }));
-        }
-        let mut chain = Vec::with_capacity(message.entries.len());
-        for entry in &message.entries {
-            entry.extensions.check_offered(&[], &[])?;
-            chain.push(Certificate::from_der(entry.cert_data).map_err(|_| Error::BadCertificate)?);
-        }
-        let key = chain[0]
+        };
+        let key = end_entity
             .public_key()
             .map_err(|_| Error::UnsupportedCertificate)?;
-        self.verifier.verify(&chain[0], &chain[1..], None, cx.now)?;
+        self.verifier
+            .verify(end_entity, intermediates, None, cx.now)?;
         self.finish.transcript.add(encoded);
         Ok(server_phase(WaitClientCertificateVerify {
             finish: self.finish,
