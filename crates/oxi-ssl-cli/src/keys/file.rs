@@ -6,6 +6,7 @@
 
 use std::io::{ErrorKind, Read, Write};
 
+use oxi_ssl::asn1::{Tag, ber_to_der};
 use oxi_ssl::pkcs::{KeyAlgorithm, PrivateKey, PrivateKeyInfo, PublicKey};
 use oxi_ssl::rand::SystemRng;
 use zeroize::Zeroizing;
@@ -90,25 +91,38 @@ impl KeySource<'_> {
         }
     }
 
+    /// The whole file, or stdin. The oracle's message for a file that does
+    /// not open names the reason, except that a file it may not read gets
+    /// none and a folder is a file that holds no key.
     fn read(&self, io: &mut Io<'_>) -> Result<Zeroizing<Vec<u8>>, Reported> {
         let read = match self.path {
             Some(path) => std::fs::File::open(opts::path(path)).and_then(|mut file| {
-                let len = file.metadata().map_or(0, |meta| meta.len());
-                read_secret(&mut file, usize::try_from(len).unwrap_or(0))
+                let meta = file.metadata()?;
+                if meta.is_dir() {
+                    return Err(ErrorKind::IsADirectory.into());
+                }
+                read_secret(&mut file, usize::try_from(meta.len()).unwrap_or(0))
             }),
             None => read_secret(io.stdin, 0),
         };
-        read.map_err(|error| {
-            say!(
-                io.stderr,
-                "Could not open file or uri for loading ",
-                self.what(),
-                " from ",
-                self.name(),
-                ": ",
-                strerror(&error)
-            );
-            Reported
+        read.map_err(|error| match error.kind() {
+            ErrorKind::IsADirectory => self.undecodable(io),
+            kind => {
+                let reason = if kind == ErrorKind::PermissionDenied {
+                    String::new()
+                } else {
+                    format!(": {}", strerror(&error))
+                };
+                say!(
+                    io.stderr,
+                    "Could not open file or uri for loading ",
+                    self.what(),
+                    " from ",
+                    self.name(),
+                    reason
+                );
+                Reported
+            }
         })
     }
 
@@ -124,20 +138,27 @@ impl KeySource<'_> {
     }
 }
 
+/// The fewest bytes one read asks for: the size of std's stdin buffer,
+/// which a read at least that large bypasses, so a key read from stdin
+/// goes straight into the wiped buffer and never through std's.
+const MIN_READ: usize = 8 * 1024;
+
 /// Everything `reader` holds, in a buffer wiped on drop. `hint` is the
 /// expected length, so a file whose size is known is read without growing.
+/// Every read asks for at least [`MIN_READ`] bytes.
 ///
 /// # Errors
 ///
 /// The first read error other than an interruption.
 pub fn read_secret(reader: &mut dyn Read, hint: usize) -> std::io::Result<Zeroizing<Vec<u8>>> {
-    let mut buf = Zeroizing::new(Vec::with_capacity(hint.saturating_add(1).max(4096)));
+    let mut buf = Zeroizing::new(Vec::with_capacity(hint.saturating_add(1).max(MIN_READ)));
     loop {
-        if buf.len() == buf.capacity() {
+        if buf.capacity() - buf.len() < MIN_READ {
             // Grow by copying into a new wiped buffer; the old one is
             // wiped as it drops, where `Vec`'s own growth would free it
             // unwiped.
-            let mut bigger = Zeroizing::new(Vec::with_capacity(buf.capacity().saturating_mul(2)));
+            let size = buf.capacity().saturating_mul(2).max(buf.len() + MIN_READ);
+            let mut bigger = Zeroizing::new(Vec::with_capacity(size));
             bigger.extend_from_slice(&buf);
             buf = bigger;
         }
@@ -156,8 +177,18 @@ pub fn read_secret(reader: &mut dyn Read, hint: usize) -> std::io::Result<Zeroiz
     }
 }
 
+/// A OneAsymmetricKey's `[1]` public key is an IMPLICIT BIT STRING, which
+/// BER may send constructed (RFC 5958).
+const ONE_ASYMMETRIC_KEY: [(u32, Tag); 1] = [(1, Tag::BIT_STRING)];
+
+/// The longest DER a private key file is rewritten to.
+const MAX_KEY_DER: usize = 1 << 20;
+
+/// A PKCS#8 private key, in DER or in the BER that RFC 5958 asks readers
+/// to take and both oracles read: it is rewritten as DER first.
 fn private_from_der(der: &[u8], codecs: &KeyCodecs) -> Option<PrivateKey> {
-    let info = PrivateKeyInfo::from_der(der).ok()?;
+    let der = ber_to_der(der, &ONE_ASYMMETRIC_KEY, MAX_KEY_DER).ok()?;
+    let info = PrivateKeyInfo::from_der(&der).ok()?;
     let algorithm = KeyAlgorithm::from_oid(info.algorithm.oid())?;
     PrivateKey::from_pkcs8_with(&info, &codecs.decode_options(algorithm), &mut SystemRng).ok()
 }
@@ -339,22 +370,33 @@ pub fn create_output<'p>(
 mod tests {
     use super::read_secret;
 
-    /// A reader that hands out at most three bytes a call.
-    struct Trickle<'a>(&'a [u8]);
+    /// A reader that hands out at most three bytes a call, and keeps the
+    /// smallest read it was asked for.
+    struct Trickle<'a> {
+        data: &'a [u8],
+        smallest: usize,
+    }
 
     impl std::io::Read for Trickle<'_> {
         fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-            let n = buf.len().min(3).min(self.0.len());
-            buf[..n].copy_from_slice(&self.0[..n]);
-            self.0 = &self.0[n..];
+            self.smallest = self.smallest.min(buf.len());
+            let n = buf.len().min(3).min(self.data.len());
+            buf[..n].copy_from_slice(&self.data[..n]);
+            self.data = &self.data[n..];
             Ok(n)
         }
     }
 
+    /// The whole input comes back across growth, and no read asks for less
+    /// than std's stdin buffer holds, which a read that size bypasses.
     #[test]
-    fn secrets_read_whole_across_growth() {
-        let data: Vec<u8> = (0..10_000u32).map(|i| (i % 251) as u8).collect();
-        let read = read_secret(&mut Trickle(&data), 0).map(|buf| buf.to_vec());
-        assert_eq!(read.ok(), Some(data));
+    fn secrets_read_whole_and_never_through_a_small_read() {
+        let data: Vec<u8> = (0..20_000u32).map(|i| (i % 251) as u8).collect();
+        let mut reader = Trickle {
+            data: &data,
+            smallest: usize::MAX,
+        };
+        let read = read_secret(&mut reader, 0).map(|buf| buf.to_vec());
+        assert_eq!((read.ok(), reader.smallest), (Some(data), 8 * 1024));
     }
 }

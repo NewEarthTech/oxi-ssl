@@ -391,11 +391,11 @@ fn default_digest_and_digest_commands_match() {
     );
 }
 
-/// Command lines whose arguments are bytes that are not UTF-8, and file
-/// names that `dgst -r` escapes, run in a folder of such files. The oracle
-/// takes every argument as the bytes given, so the exit code, stdout, and
-/// the readable stderr lines must match. Unix only: Windows hands a program
-/// UTF-16 arguments and takes no newline in a file name.
+/// Command lines whose arguments are bytes that are not UTF-8, and files
+/// that do not open, run in a folder of such files. The oracle takes every
+/// argument as the bytes given, so the exit code, stdout, and the readable
+/// stderr lines must match. Unix only: Windows hands a program UTF-16
+/// arguments and has no file modes.
 #[cfg(unix)]
 mod byte_arguments {
     use std::ffi::OsStr;
@@ -495,6 +495,72 @@ mod byte_arguments {
         &[b"pkey", b"-in", b"f\xff.txt"],
         &[b"rand", b"-hex", b"4\xff"],
     ];
+
+    /// A key or input file its owner may not read. The oracle names no
+    /// reason for a key file it cannot read, and does for an input.
+    #[test]
+    fn unreadable_files_are_reported_as_the_oracle_reports_them() {
+        use std::os::unix::fs::PermissionsExt;
+        let oracles = oxi_ssl_conformance::oracles();
+        if oracles.is_empty() {
+            eprintln!("SKIP: unreadable files: no `openssl` oracle");
+            return;
+        }
+        let dir = folder();
+        let locked = dir.join("locked.pem");
+        // A run before this one left it unreadable.
+        let _ = fs::remove_file(&locked);
+        fs::write(&locked, b"-----BEGIN PRIVATE KEY-----\n").unwrap_or_else(|err| panic!("{err}"));
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o000))
+            .unwrap_or_else(|err| panic!("{err}"));
+        if fs::read(&locked).is_ok() {
+            eprintln!("SKIP: unreadable files: this user reads every file");
+            return;
+        }
+        let lines: &[&[&[u8]]] = &[
+            &[b"pkey", b"-in", b"locked.pem"],
+            &[b"pkey", b"-pubin", b"-in", b"locked.pem"],
+            &[b"dgst", b"-sha256", b"locked.pem", b"plain.txt"],
+            &[b"dgst", b"-sign", b"locked.pem", b"plain.txt"],
+            &[
+                b"pkeyutl",
+                b"-sign",
+                b"-inkey",
+                b"locked.pem",
+                b"-in",
+                b"plain.txt",
+            ],
+            &[
+                b"pkeyutl",
+                b"-verify",
+                b"-inkey",
+                b"locked.pem",
+                b"-in",
+                b"plain.txt",
+                b"-sigfile",
+                b"plain.txt",
+            ],
+            &[
+                b"dgst",
+                b"-sha256",
+                b"-mac",
+                b"HMAC",
+                b"-macopt",
+                b"keyfile:locked.pem",
+                b"plain.txt",
+            ],
+        ];
+        for oracle in oracles.iter().filter(|oracle| oracle.at_least(4, 1)) {
+            for line in lines {
+                compare(oracle, &dir, line);
+            }
+            println!(
+                "unreadable files: {}: {} lines",
+                oracle.version,
+                lines.len()
+            );
+        }
+    }
 
     #[test]
     fn arguments_are_taken_as_the_bytes_given() {

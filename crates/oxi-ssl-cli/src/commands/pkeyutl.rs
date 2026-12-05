@@ -160,8 +160,9 @@ impl Key {
 #[derive(Debug)]
 enum Params {
     Signature(SignatureParams),
-    /// The ML-KEM encapsulation message m, for tests.
-    Kem(Option<Zeroizing<[u8; 32]>>),
+    /// The ML-KEM encapsulation message m, for tests: 32 bytes, kept in
+    /// the wiped buffer they were decoded into.
+    Kem(Option<Zeroizing<Vec<u8>>>),
     None,
 }
 
@@ -468,8 +469,8 @@ fn pkeyopt_params<'a>(
             (Params::Signature(params), algorithm) => params.set(algorithm, name, value),
             (Params::Kem(ikme), KeyAlgorithm::MlKem(_)) => match name {
                 b"hexikme" | b"ikme" => text_or_hex(name == b"hexikme", value)
-                    .and_then(|bytes| <[u8; 32]>::try_from(&bytes[..]).ok())
-                    .map(|m| *ikme = Some(Zeroizing::new(m))),
+                    .filter(|m| m.len() == 32)
+                    .map(|m| *ikme = Some(m)),
                 _ => None,
             },
             // Decapsulation takes the encapsulation entropy and ignores it.
@@ -628,7 +629,9 @@ fn encap(
         return Err(1);
     };
     let encapsulated = match params {
-        Params::Kem(Some(m)) => Some(public.encapsulate_internal(m)),
+        Params::Kem(Some(m)) => <&[u8; 32]>::try_from(&m[..])
+            .ok()
+            .map(|m| public.encapsulate_internal(m)),
         _ => public.encapsulate(&mut SystemRng).ok(),
     };
     let Some((ciphertext, shared)) = encapsulated else {
