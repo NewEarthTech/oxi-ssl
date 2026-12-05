@@ -287,7 +287,7 @@ fn encode(
     io: &mut Io<'_>,
 ) -> Option<Zeroizing<Vec<u8>>> {
     let pass = match (cipher, pass) {
-        (Some(_), None) => Some(pass::prompt_output(io)?),
+        (Some(_), None) => Some(pass::prompt_output("-pass", io)?),
         (_, pass) => pass,
     };
     let encoding = Encoding {
