@@ -387,6 +387,26 @@ fn default_digest_and_digest_commands_match() {
         "digest commands",
         |algorithm| !algorithm.is_xof(),
         |oracle, algorithm| {
+            // OpenSSL 3.5 runs a digest as a command only when its legacy
+            // name table holds the name, and these digests it provides are
+            // not there ("Invalid command"); 4.1 runs every digest it
+            // provides.
+            let not_a_command_on_3_5 = matches!(
+                algorithm,
+                Algorithm::Sha256_192
+                    | Algorithm::Keccak224
+                    | Algorithm::Keccak256
+                    | Algorithm::Keccak384
+                    | Algorithm::Keccak512
+            );
+            if not_a_command_on_3_5 && !oracle.at_least(4, 1) {
+                eprintln!(
+                    "SKIP: digest commands: {} has no command {}",
+                    oracle.version,
+                    algorithm.name()
+                );
+                return 0;
+            }
             let command = [algorithm.name().to_ascii_lowercase()];
             let default = args(&["dgst"]);
             let fingerprint = args(&["dgst", "-fips-fingerprint"]);

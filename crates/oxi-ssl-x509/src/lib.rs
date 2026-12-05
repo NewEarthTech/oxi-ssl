@@ -28,6 +28,13 @@
 //!   [`Purpose`], RFC 9525 service identity, and a security level. A
 //!   failure is a [`VerifyError`] that carries the depth and the number and
 //!   text `openssl verify` prints.
+//! - [`verify_report`] runs the same validation and gives every failure
+//!   and every certificate that passed, in the order OpenSSL's verify
+//!   callback sees them, going on past failures as `openssl verify` or
+//!   `s_client` does ([`Continuation`]), with the chain's origins and the
+//!   policy sets, for the commands to print.
+//! - [`Name::print`] prints a name under any set of `-nameopt` flags
+//!   ([`NameFlags`], [`NameOptions`]) as the commands do ([`NameContext`]).
 //!
 //! Certificate requests and CRLs come later.
 //!
@@ -60,13 +67,17 @@ pub use certificate::{Certificate, PEM_LABEL, SerialNumber, Version};
 pub use error::Error;
 pub use extension::{Extension, ExtensionValue, Extensions};
 pub use general_name::GeneralName;
-pub use name::{AttributeTypeAndValue, AttributeValue, Name, RelativeDistinguishedName};
+pub use name::{
+    AttributeTypeAndValue, AttributeValue, Name, NameContext, NameFlags, NameOptions,
+    RelativeDistinguishedName,
+};
 pub use sign::CertificateBuilder;
 pub use time::{Time, Validity};
 pub use verify::{
-    DEFAULT_MAX_DEPTH, IpAddress, NoRevocation, Purpose, ReferenceIdentity, Revocation, TrustStore,
-    VerifiedPath, VerifyError, VerifyErrorKind, VerifyOptions, date_time_from_unix, subject_hash,
-    verify, verify_with,
+    ChainCertificate, Continuation, DEFAULT_MAX_DEPTH, IpAddress, NoRevocation, Origin, PolicySets,
+    Purpose, ReferenceIdentity, Revocation, TrustStore, ValidPolicy, VerifiedPath, VerifyError,
+    VerifyErrorKind, VerifyEvent, VerifyOptions, VerifyReport, date_time_from_unix, subject_hash,
+    verify, verify_report, verify_report_with, verify_with,
 };
 pub use views::{
     AccessDescription, AuthorityInfoAccess, AuthorityKeyIdentifier, BasicConstraints,

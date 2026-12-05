@@ -6,19 +6,27 @@
 //! keeps s1, s2, and t0 in NTT form, its public half, and its encoding.
 //! Every element of T_q a key keeps is in the [`Scaled`] form that products
 //! take, so it is scaled once, when the key is built.
+//!
+//! Every value of more than a few hundred bytes lives on the heap, in a
+//! type with no `Drop` of its own, which `Box::new` writes straight into a
+//! zeroed allocation (see [`Wiped`]). So no operation builds a key, a
+//! candidate signature, or its working memory on the stack, and the stack
+//! an operation uses, which the stack wipe in `mod.rs` must cover, stays
+//! small.
 
 use alloc::boxed::Box;
 use alloc::vec;
 use alloc::vec::Vec;
+use core::ops::{Deref, DerefMut};
 
 use oxi_ssl_hash::{Shake256, Xof, XofReader};
-use subtle::ConstantTimeEq;
+use subtle::{Choice, ConstantTimeEq};
 use zeroize::{Zeroize, Zeroizing};
 
 use super::encoding::{Width, hint_bit_pack, hint_bit_unpack, pack, unpack};
 use super::params::{D, Shape, T0_BITS, T1_BITS};
 use super::poly::{
-    Ntt, Poly, Q, Scaled, inverse_ntt, mod_pm_q, mod_q, multiply, multiply_subtract, ntt,
+    Ntt, Poly, Product, Q, Scaled, inverse_ntt, mod_pm_q, mod_q, multiply, multiply_subtract, ntt,
     row_product, scale,
 };
 use super::rounding::power2round;
@@ -58,9 +66,20 @@ fn absorb_w1(hasher: &mut Shake256, w1: &Poly, bits: Width) {
 /// A norm check ORs this over every value of its vector, so the OR is
 /// negative exactly when some |x| reaches the bound. Every value is scanned
 /// and none becomes a mask or a select: only the sign of the OR, the
-/// answer, decides anything.
+/// answer, decides anything, through [`within`].
 fn outside(x: i32, bound: i32) -> i32 {
     (bound - 1 - x) | (bound - 1 + x)
+}
+
+/// Whether `or`, the OR of [`outside`] over a vector, is non-negative: no
+/// value reached the bound.
+///
+/// The sign bit passes through `subtle` before anything tests it. Tested
+/// directly, the compiler rewrites a vectorized OR followed by a sign test
+/// into the unsigned maximum of the vector's lanes, which a target with no
+/// vector maximum computes with a compare and select per lane.
+fn within(or: i32) -> bool {
+    !bool::from(Choice::from((or as u32 >> 31) as u8))
 }
 
 /// Whether some |x| of the coefficients of `polys` is at least `bound`, the
@@ -70,7 +89,36 @@ fn any_at_least(polys: &[Poly], bound: i32) -> bool {
     let or = polys.iter().fold(0, |acc, p| {
         p.0.iter().fold(acc, |acc, &x| acc | outside(x, bound))
     });
-    or < 0
+    !within(or)
+}
+
+/// A value on the heap, wiped when it is dropped.
+///
+/// `T` has no `Drop` of its own, so `Wiped(Box::new(T::EMPTY))` writes the
+/// constant straight into the allocation, and an all-zero `T` becomes a
+/// zeroed allocation. For a type with `Drop`, the compiler first builds the
+/// value on the stack, to drop it should the allocation fail: an ML-DSA-87
+/// key put 89 KB there, and the stack wipe that covers it twice that.
+struct Wiped<T: Zeroize>(Box<T>);
+
+impl<T: Zeroize> Deref for Wiped<T> {
+    type Target = T;
+
+    fn deref(&self) -> &T {
+        &self.0
+    }
+}
+
+impl<T: Zeroize> DerefMut for Wiped<T> {
+    fn deref_mut(&mut self) -> &mut T {
+        &mut self.0
+    }
+}
+
+impl<T: Zeroize> Drop for Wiped<T> {
+    fn drop(&mut self) {
+        self.0.zeroize();
+    }
 }
 
 /// Puts `bytes` in `slot`, the empty encoding of a key built from `EMPTY`.
@@ -82,26 +130,40 @@ fn store_encoding(slot: &mut Vec<u8>, bytes: Vec<u8>) {
     *slot = bytes;
 }
 
-/// A public key: pkEncode's bytes and what verification derives from them.
-pub(super) struct Public<const K: usize, const L: usize> {
-    encoded: Vec<u8>,
-    tr: [u8; 64],
+/// What verification derives from a public key: Â and NTT(t1·2^d).
+struct Expanded<const K: usize, const L: usize> {
     a_hat: [[Scaled; L]; K],
     /// NTT(t1·2^d).
     t1_hat: [Scaled; K],
 }
 
-impl<const K: usize, const L: usize> Public<K, L> {
+impl<const K: usize, const L: usize> Expanded<K, L> {
     const EMPTY: Self = Self {
-        encoded: Vec::new(),
-        tr: [0; 64],
         a_hat: [const { [const { Scaled::ZERO }; L] }; K],
         t1_hat: [const { Scaled::ZERO }; K],
     };
+}
+
+/// A public key: pkEncode's bytes, tr, and what verification derives from
+/// them.
+pub(super) struct Public<const K: usize, const L: usize> {
+    encoded: Vec<u8>,
+    tr: [u8; 64],
+    expanded: Box<Expanded<K, L>>,
+}
+
+impl<const K: usize, const L: usize> Public<K, L> {
+    fn empty() -> Self {
+        Self {
+            encoded: Vec::new(),
+            tr: [0; 64],
+            expanded: Box::new(Expanded::EMPTY),
+        }
+    }
 
     /// pkDecode (Algorithm 23) of `pk`, or `None` if its length is wrong.
     /// Every 10-bit t1 coefficient is in range, so no other check applies.
-    pub(super) fn decode(pk: &[u8]) -> Option<Box<Self>> {
+    pub(super) fn decode(pk: &[u8]) -> Option<Self> {
         if pk.len() != Shape::<K, L>::SPEC.public_key_len() {
             return None;
         }
@@ -113,20 +175,20 @@ impl<const K: usize, const L: usize> Public<K, L> {
         {
             unpack(bytes, None, T1_BITS, poly);
         }
-        let mut public = Box::new(Self::EMPTY);
+        let mut public = Self::empty();
         public.set_matrix(rho);
-        public.set_t1(rho, &t1);
+        public.set_t1(rho, &mut t1);
         Some(public)
     }
 
     /// Â ← ExpandA(ρ).
     fn set_matrix(&mut self, rho: &[u8; 32]) {
-        expand_a(rho, &mut self.a_hat);
+        expand_a(rho, &mut self.expanded.a_hat);
     }
 
     /// pk ← pkEncode(ρ, t1) and tr ← H(pk, 64) (Algorithm 6, lines 8 and
-    /// 9), and NTT(t1·2^d) for verification.
-    fn set_t1(&mut self, rho: &[u8; 32], t1: &[Poly; K]) {
+    /// 9), and NTT(t1·2^d) for verification. Leaves t1·2^d in `t1`.
+    fn set_t1(&mut self, rho: &[u8; 32], t1: &mut [Poly; K]) {
         let mut pk = vec![0u8; Shape::<K, L>::SPEC.public_key_len()];
         let (head, packed) = pk.split_at_mut(32);
         head.copy_from_slice(rho);
@@ -137,27 +199,16 @@ impl<const K: usize, const L: usize> Public<K, L> {
             pack(poly, None, T1_BITS, out);
         }
         shake256(&[&pk], &mut self.tr);
-        let (mut shifted, mut hat) = (Poly::ZERO, Ntt::ZERO);
-        for (scaled, t1) in self.t1_hat.iter_mut().zip(t1) {
+        let mut hat = Ntt::ZERO;
+        for (scaled, t1) in self.expanded.t1_hat.iter_mut().zip(t1) {
             // t1·2^d is below q: t1 < 2^10 and (2^10 − 1)·2^13 = q − 1.
-            shifted.0 = t1.0.map(|c| c << D);
-            ntt(&shifted, &mut hat);
-            scale(&hat.0, scaled);
+            for c in &mut t1.0 {
+                *c <<= D;
+            }
+            ntt(t1, &mut hat);
+            scale(&hat, scaled);
         }
         store_encoding(&mut self.encoded, pk);
-    }
-
-    /// A copy on the heap, built in place so that no copy of the matrix
-    /// passes through the stack.
-    pub(super) fn boxed_clone(&self) -> Box<Self> {
-        let mut copy = Box::new(Self::EMPTY);
-        copy.encoded.clone_from(&self.encoded);
-        copy.tr = self.tr;
-        for (row, source) in copy.a_hat.iter_mut().zip(&self.a_hat) {
-            row.clone_from_slice(source);
-        }
-        copy.t1_hat.clone_from_slice(&self.t1_hat);
-        copy
     }
 
     pub(super) fn encoded(&self) -> &[u8] {
@@ -220,15 +271,16 @@ impl<const K: usize, const L: usize> Public<K, L> {
         let mut hasher = Shake256::default();
         hasher.update(mu);
         let gamma2 = spec.gamma2;
-        for ((row, t1_hat), h) in self.a_hat.iter().zip(&self.t1_hat).zip(h.iter()) {
+        let Expanded { a_hat, t1_hat } = &*self.expanded;
+        for ((row, t1_hat), h) in a_hat.iter().zip(t1_hat).zip(h.iter()) {
             // Line 9: w′approx ← NTT^−1(Â ∘ NTT(z) − NTT(c) ∘ NTT(t1·2^d)),
             // one row at a time, below 2ℓq + 2q ≤ 16q before the inverse
             // NTT and below 32q after it.
             row_product(row, z_hat, w);
             multiply_subtract(w, c_hat, t1_hat);
-            inverse_ntt(w);
+            let w = inverse_ntt(w);
             // Line 10: w′1 ← UseHint(h, w′approx).
-            for ((high, &x), &hint) in w1.0.iter_mut().zip(&w.0).zip(&h.0) {
+            for ((high, &x), &hint) in w1.0.iter_mut().zip(w).zip(&h.0) {
                 *high = gamma2.use_hint(hint != 0, mod_q(x));
             }
             // Line 12: c̃′ ← H(μ ‖ w1Encode(w′1), λ/4).
@@ -242,6 +294,22 @@ impl<const K: usize, const L: usize> Public<K, L> {
     }
 }
 
+impl<const K: usize, const L: usize> Clone for Public<K, L> {
+    /// A copy whose matrix is copied into a zeroed allocation, so that no
+    /// copy of it passes through the stack.
+    fn clone(&self) -> Self {
+        let mut copy = Self::empty();
+        copy.encoded.clone_from(&self.encoded);
+        copy.tr = self.tr;
+        let Expanded { a_hat, t1_hat } = &mut *copy.expanded;
+        for (row, source) in a_hat.iter_mut().zip(&self.expanded.a_hat) {
+            row.clone_from_slice(source);
+        }
+        t1_hat.clone_from_slice(&self.expanded.t1_hat);
+        copy
+    }
+}
+
 /// Verification's working polynomials, on the heap to keep the stack small.
 struct VerifyScratch<const K: usize, const L: usize> {
     z: [Poly; L],
@@ -250,7 +318,7 @@ struct VerifyScratch<const K: usize, const L: usize> {
     c: Poly,
     c_hat: Ntt,
     /// One row of w′approx.
-    w: Ntt,
+    w: Product,
     /// One polynomial of w′1.
     w1: Poly,
 }
@@ -262,19 +330,21 @@ impl<const K: usize, const L: usize> VerifyScratch<K, L> {
         h: [const { Poly::ZERO }; K],
         c: Poly::ZERO,
         c_hat: Ntt::ZERO,
-        w: Ntt::ZERO,
+        w: Product::ZERO,
         w1: Poly::ZERO,
     };
 }
 
-/// Key generation's secret working values: s1 and s2 from ExpandS or
-/// skDecode, NTT(s1), t0, and one transform. Wiped on drop.
+/// Key generation's working values: s1 and s2 from ExpandS or skDecode,
+/// NTT(s1), t0 and t1, one transform, and one product.
 struct KeyScratch<const K: usize, const L: usize> {
     s1: [Poly; L],
     s2: [Poly; K],
     s1_hat: [Ntt; L],
     t0: [Poly; K],
+    t1: [Poly; K],
     hat: Ntt,
+    product: Product,
 }
 
 impl<const K: usize, const L: usize> KeyScratch<K, L> {
@@ -283,37 +353,48 @@ impl<const K: usize, const L: usize> KeyScratch<K, L> {
         s2: [const { Poly::ZERO }; K],
         s1_hat: [const { Ntt::ZERO }; L],
         t0: [const { Poly::ZERO }; K],
+        t1: [const { Poly::ZERO }; K],
         hat: Ntt::ZERO,
+        product: Product::ZERO,
     };
 }
 
-impl<const K: usize, const L: usize> Drop for KeyScratch<K, L> {
-    fn drop(&mut self) {
+impl<const K: usize, const L: usize> Zeroize for KeyScratch<K, L> {
+    fn zeroize(&mut self) {
         self.s1.zeroize();
         self.s2.zeroize();
         self.s1_hat.zeroize();
         self.t0.zeroize();
+        self.t1.zeroize();
         self.hat.zeroize();
+        self.product.zeroize();
     }
 }
 
-/// A private key: skEncode's bytes, the seed ξ if known, and what signing
-/// derives from them. Every secret field is wiped on drop.
-pub(super) struct Private<const K: usize, const L: usize> {
-    seed: Option<[u8; 32]>,
-    encoded: Vec<u8>,
+/// The secrets of a private key: the seed ξ (zero for a key with none), K,
+/// and s1, s2, and t0 in NTT form.
+struct Secret<const K: usize, const L: usize> {
+    seed: [u8; 32],
     /// K, the private seed for signing.
     key: [u8; 32],
     s1_hat: [Scaled; L],
     s2_hat: [Scaled; K],
     t0_hat: [Scaled; K],
-    pub(super) public: Public<K, L>,
 }
 
-impl<const K: usize, const L: usize> Drop for Private<K, L> {
-    fn drop(&mut self) {
+impl<const K: usize, const L: usize> Secret<K, L> {
+    const EMPTY: Self = Self {
+        seed: [0; 32],
+        key: [0; 32],
+        s1_hat: [const { Scaled::ZERO }; L],
+        s2_hat: [const { Scaled::ZERO }; K],
+        t0_hat: [const { Scaled::ZERO }; K],
+    };
+}
+
+impl<const K: usize, const L: usize> Zeroize for Secret<K, L> {
+    fn zeroize(&mut self) {
         self.seed.zeroize();
-        self.encoded.zeroize();
         self.key.zeroize();
         self.s1_hat.zeroize();
         self.s2_hat.zeroize();
@@ -321,19 +402,19 @@ impl<const K: usize, const L: usize> Drop for Private<K, L> {
     }
 }
 
-impl<const K: usize, const L: usize> Private<K, L> {
-    const EMPTY: Self = Self {
-        seed: None,
-        encoded: Vec::new(),
-        key: [0; 32],
-        s1_hat: [const { Scaled::ZERO }; L],
-        s2_hat: [const { Scaled::ZERO }; K],
-        t0_hat: [const { Scaled::ZERO }; K],
-        public: Public::EMPTY,
-    };
+/// A private key: its secrets, whether it has a seed, skEncode's bytes, and
+/// its public half. The secrets and the encoding live on the heap and are
+/// wiped on drop, so a move of the key copies no secret.
+pub(super) struct Private<const K: usize, const L: usize> {
+    secret: Wiped<Secret<K, L>>,
+    has_seed: bool,
+    encoded: Zeroizing<Vec<u8>>,
+    pub(super) public: Public<K, L>,
+}
 
+impl<const K: usize, const L: usize> Private<K, L> {
     /// KeyGen_internal (Algorithm 6) of the seed ξ.
-    pub(super) fn from_seed(xi: &[u8; 32]) -> Box<Self> {
+    pub(super) fn from_seed(xi: &[u8; 32]) -> Self {
         // Line 1: (ρ, ρ′, K) ← H(ξ ‖ IntegerToBytes(k, 1) ‖
         // IntegerToBytes(ℓ, 1), 128), read as three consecutive squeezes.
         let mut xof = Shake256::default();
@@ -347,11 +428,12 @@ impl<const K: usize, const L: usize> Private<K, L> {
         reader.read(&mut *rho_prime);
         reader.read(&mut *key);
         // Line 4: (s1, s2) ← ExpandS(ρ′).
-        let mut scratch = Box::new(KeyScratch::<K, L>::EMPTY);
+        let mut scratch = Wiped(Box::new(KeyScratch::<K, L>::EMPTY));
         let KeyScratch { s1, s2, .. } = &mut *scratch;
         expand_s(&rho_prime, Shape::<K, L>::SPEC.eta, s1, s2);
         let mut private = Self::assemble(&rho, &key, &mut scratch);
-        private.seed = Some(*xi);
+        private.secret.seed = *xi;
+        private.has_seed = true;
         private
     }
 
@@ -364,7 +446,13 @@ impl<const K: usize, const L: usize> Private<K, L> {
     /// The range check stands even when tr and t0 match an out-of-range s:
     /// line 23 of Algorithm 7 bounds ‖cs1‖∞ and ‖cs2‖∞ by β = τη, which
     /// holds only while every coefficient of s1 and s2 is within η.
-    pub(super) fn from_expanded(sk: &[u8]) -> Option<Box<Self>> {
+    ///
+    /// A valid key is handed to `wrap`. Whether the key is valid is the
+    /// only branch here on a secret, and the caller learns it anyway; the
+    /// constant-time scan names this function as public, so the branch that
+    /// builds the caller's value from the key must be here, not in the
+    /// caller.
+    pub(super) fn from_expanded<T>(sk: &[u8], wrap: impl FnOnce(Self) -> T) -> Option<T> {
         let spec = Shape::<K, L>::SPEC;
         if sk.len() != spec.private_key_len() {
             return None;
@@ -372,7 +460,7 @@ impl<const K: usize, const L: usize> Private<K, L> {
         let (rho, rest) = sk.split_first_chunk::<32>()?;
         let (key, rest) = rest.split_first_chunk::<32>()?;
         let (_tr, packed) = rest.split_first_chunk::<64>()?;
-        let mut scratch = Box::new(KeyScratch::<K, L>::EMPTY);
+        let mut scratch = Wiped(Box::new(KeyScratch::<K, L>::EMPTY));
         let KeyScratch { s1, s2, .. } = &mut *scratch;
         let eta_len = spec.eta_bits.packed_len();
         for (poly, bytes) in s1
@@ -388,16 +476,21 @@ impl<const K: usize, const L: usize> Private<K, L> {
         // Re-encoding copies ρ, K, s1, and s2 and derives tr and t0, so it
         // reproduces `sk` exactly when the given tr and t0 are consistent.
         let private = Self::assemble(rho, key, &mut scratch);
-        bool::from(private.encoded.as_slice().ct_eq(sk)).then_some(private)
+        bool::from(private.encoded.as_slice().ct_eq(sk)).then(|| wrap(private))
     }
 
     /// Algorithm 6 from line 3 on, given ρ, K, and s1 and s2 in `scratch`:
     /// Â, t = As1 + s2, Power2Round, pkEncode, tr, and skEncode. Keeps s1,
     /// s2, and t0 in NTT form for signing.
-    fn assemble(rho: &[u8; 32], key: &[u8; 32], scratch: &mut KeyScratch<K, L>) -> Box<Self> {
-        let mut boxed = Box::new(Self::EMPTY);
-        let private = &mut *boxed;
-        private.key = *key;
+    fn assemble(rho: &[u8; 32], key: &[u8; 32], scratch: &mut KeyScratch<K, L>) -> Self {
+        let mut private = Self {
+            secret: Wiped(Box::new(Secret::EMPTY)),
+            has_seed: false,
+            encoded: Zeroizing::new(Vec::new()),
+            public: Public::empty(),
+        };
+        let secret = &mut *private.secret;
+        secret.key = *key;
         // Line 3: Â ← ExpandA(ρ).
         private.public.set_matrix(rho);
         let KeyScratch {
@@ -405,24 +498,25 @@ impl<const K: usize, const L: usize> Private<K, L> {
             s2,
             s1_hat,
             t0,
+            t1,
             hat,
+            product,
         } = scratch;
-        for ((s, hat), scaled) in s1.iter().zip(s1_hat.iter_mut()).zip(&mut private.s1_hat) {
+        for ((s, hat), scaled) in s1.iter().zip(s1_hat.iter_mut()).zip(&mut secret.s1_hat) {
             ntt(s, hat);
-            scale(&hat.0, scaled);
+            scale(hat, scaled);
         }
-        for (s, scaled) in s2.iter().zip(&mut private.s2_hat) {
+        for (s, scaled) in s2.iter().zip(&mut secret.s2_hat) {
             ntt(s, hat);
-            scale(&hat.0, scaled);
+            scale(hat, scaled);
         }
         // Line 5: t ← NTT^−1(Â ∘ NTT(s1)) + s2, one row at a time.
-        let mut t1 = [const { Poly::ZERO }; K];
-        let rows = private.public.a_hat.iter().zip(s2.iter());
+        let rows = private.public.expanded.a_hat.iter().zip(s2.iter());
         for ((row, s2), (t1, t0)) in rows.zip(t1.iter_mut().zip(t0.iter_mut())) {
-            row_product(row, s1_hat, hat);
-            inverse_ntt(hat);
+            row_product(row, s1_hat, product);
+            let t = inverse_ntt(product);
             let coefficients = t1.0.iter_mut().zip(t0.0.iter_mut());
-            for ((high, low), (&x, &s)) in coefficients.zip(hat.0.iter().zip(&s2.0)) {
+            for ((high, low), (&x, &s)) in coefficients.zip(t.iter().zip(&s2.0)) {
                 // Line 6: (t1, t0) ← Power2Round(t). The inverse NTT left x
                 // below 32q and |s| ≤ η, so x + q + s is positive and below
                 // 34q.
@@ -430,7 +524,7 @@ impl<const K: usize, const L: usize> Private<K, L> {
             }
         }
         // Lines 8 and 9.
-        private.public.set_t1(rho, &t1);
+        private.public.set_t1(rho, t1);
         // Line 10: sk ← skEncode(ρ, K, tr, s1, s2, t0) (Algorithm 24).
         let spec = Shape::<K, L>::SPEC;
         let mut sk = vec![0u8; spec.private_key_len()];
@@ -456,15 +550,15 @@ impl<const K: usize, const L: usize> Private<K, L> {
             pack(poly, Some(1 << (D - 1)), T0_BITS, out);
         }
         store_encoding(&mut private.encoded, sk);
-        for (t0, scaled) in t0.iter().zip(&mut private.t0_hat) {
+        for (t0, scaled) in t0.iter().zip(&mut private.secret.t0_hat) {
             ntt(t0, hat);
-            scale(&hat.0, scaled);
+            scale(hat, scaled);
         }
-        boxed
+        private
     }
 
     pub(super) fn seed(&self) -> Option<&[u8; 32]> {
-        self.seed.as_ref()
+        self.has_seed.then_some(&self.secret.seed)
     }
 
     pub(super) fn encoded(&self) -> &[u8] {
@@ -479,15 +573,20 @@ impl<const K: usize, const L: usize> Private<K, L> {
     /// work for a candidate stops at the first condition it fails: z, which
     /// needs L more inverse NTTs, is computed only for a candidate whose r0
     /// passes, as about one in three does. Those are the only branches on a
-    /// candidate, and section 5.5 of the Dilithium specification shows the
-    /// number of attempts and the condition that rejected to be safe to
-    /// reveal. Checking the two conditions of line 23 in the other order
-    /// accepts the same candidate.
+    /// candidate, so the time shows the number of attempts and the condition
+    /// that rejected each one, and SampleInBall's time shows each
+    /// candidate's challenge. The module documentation ("Side channels")
+    /// sets out why that is allowed (FIPS 204 sections 3.6.3 and 6.2, and
+    /// section 5.5 of the Dilithium specification), and why computing z
+    /// only after r0 passes leaves fewer rejected z values for the attack of
+    /// Zhou, Wang, Sun, and Yu (IACR ePrint 2025/214), which needs a
+    /// rejected candidate's c and z. Checking the two conditions of line 23
+    /// in the other order accepts the same candidate.
     pub(super) fn sign_mu(&self, mu: &[u8; 64], rnd: &[u8; 32]) -> Option<Vec<u8>> {
         // Line 7: ρ″ ← H(K ‖ rnd ‖ μ, 64).
         let mut rho_double_prime = Zeroizing::new([0u8; 64]);
-        shake256(&[&self.key, rnd, mu], &mut *rho_double_prime);
-        let mut attempt = Box::new(Attempt::<K, L>::EMPTY);
+        shake256(&[&self.secret.key, rnd, mu], &mut *rho_double_prime);
+        let mut attempt = Wiped(Box::new(Attempt::<K, L>::EMPTY));
         // Lines 8 to 32. κ wraps like IntegerToBytes(κ + r, 2) reads it.
         let mut kappa: u16 = 0;
         for _ in 0..MAX_ATTEMPTS {
@@ -536,10 +635,10 @@ impl<const K: usize, const L: usize> Private<K, L> {
         // w1Encode(HighBits(w)), λ/4).
         let mut hasher = Shake256::default();
         hasher.update(mu);
-        for (row, w) in self.public.a_hat.iter().zip(r.iter_mut()) {
+        for (row, w) in self.public.expanded.a_hat.iter().zip(r.iter_mut()) {
             row_product(row, y_hat, product);
-            inverse_ntt(product);
-            for ((c, high), &x) in w.0.iter_mut().zip(w1.0.iter_mut()).zip(&product.0) {
+            let product = inverse_ntt(product);
+            for ((c, high), &x) in w.0.iter_mut().zip(w1.0.iter_mut()).zip(product) {
                 *c = mod_q(x);
                 *high = gamma2.high_bits(*c);
             }
@@ -565,15 +664,15 @@ impl<const K: usize, const L: usize> Private<K, L> {
         // and below 33q.
         let bound = gamma2.value() - spec.beta;
         let mut too_long = 0;
-        for (r, s2_hat) in r.iter_mut().zip(&self.s2_hat) {
+        for (r, s2_hat) in r.iter_mut().zip(&self.secret.s2_hat) {
             multiply(product, c_hat, s2_hat);
-            inverse_ntt(product);
-            for (r, &x) in r.0.iter_mut().zip(&product.0) {
+            let cs2 = inverse_ntt(product);
+            for (r, &x) in r.0.iter_mut().zip(cs2) {
                 *r = mod_q(*r as u32 + 32 * QU - x);
                 too_long |= outside(gamma2.low_bits(*r), bound);
             }
         }
-        too_long >= 0
+        within(too_long)
     }
 
     /// Lines 18, 20, and 23 (first condition) of Algorithm 7: the response
@@ -588,15 +687,15 @@ impl<const K: usize, const L: usize> Private<K, L> {
         // within β, so mod± q gives it.
         let bound = spec.gamma1 - spec.beta;
         let mut too_long = 0;
-        for (z, s1_hat) in z.iter_mut().zip(&self.s1_hat) {
+        for (z, s1_hat) in z.iter_mut().zip(&self.secret.s1_hat) {
             multiply(product, c_hat, s1_hat);
-            inverse_ntt(product);
-            for (z, &x) in z.0.iter_mut().zip(&product.0) {
+            let cs1 = inverse_ntt(product);
+            for (z, &x) in z.0.iter_mut().zip(cs1) {
                 *z += mod_pm_q(x);
                 too_long |= outside(*z, bound);
             }
         }
-        too_long >= 0
+        within(too_long)
     }
 
     /// Lines 25 to 28 of Algorithm 7, for a candidate that passed line 23:
@@ -613,10 +712,10 @@ impl<const K: usize, const L: usize> Private<K, L> {
         } = attempt;
         let mut ones = 0;
         let mut ct0_too_long = 0;
-        for ((h, r), t0_hat) in h.iter_mut().zip(r.iter()).zip(&self.t0_hat) {
+        for ((h, r), t0_hat) in h.iter_mut().zip(r.iter()).zip(&self.secret.t0_hat) {
             multiply(product, c_hat, t0_hat);
-            inverse_ntt(product);
-            for ((h, &r), &x) in h.0.iter_mut().zip(&r.0).zip(&product.0) {
+            let ct0 = inverse_ntt(product);
+            for ((h, &r), &x) in h.0.iter_mut().zip(&r.0).zip(ct0) {
                 // Line 25: ⟨⟨ct0⟩⟩, centered from below 32q. Its true value
                 // is within τ·2^12 < q/2, so mod± q gives it.
                 let ct0 = mod_pm_q(x);
@@ -635,7 +734,8 @@ impl<const K: usize, const L: usize> Private<K, L> {
 }
 
 /// The candidate of one pass of the rejection loop. Wiped after a rejection
-/// and on drop, so a rejected y, z, w, or h never outlives its pass.
+/// and, held in [`Wiped`], on drop, so a rejected y, z, w, or h never
+/// outlives its pass.
 struct Attempt<const K: usize, const L: usize> {
     /// y, then z = y + cs1.
     z: [Poly; L],
@@ -648,7 +748,7 @@ struct Attempt<const K: usize, const L: usize> {
     c: Poly,
     c_hat: Ntt,
     /// One product and its inverse NTT.
-    product: Ntt,
+    product: Product,
     ctilde: [u8; 64],
 }
 
@@ -661,7 +761,7 @@ impl<const K: usize, const L: usize> Attempt<K, L> {
         w1: Poly::ZERO,
         c: Poly::ZERO,
         c_hat: Ntt::ZERO,
-        product: Ntt::ZERO,
+        product: Product::ZERO,
         ctilde: [0; 64],
     };
 
@@ -694,11 +794,5 @@ impl<const K: usize, const L: usize> Zeroize for Attempt<K, L> {
         self.c_hat.zeroize();
         self.product.zeroize();
         self.ctilde.zeroize();
-    }
-}
-
-impl<const K: usize, const L: usize> Drop for Attempt<K, L> {
-    fn drop(&mut self) {
-        self.zeroize();
     }
 }

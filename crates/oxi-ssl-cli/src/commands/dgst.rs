@@ -19,8 +19,9 @@ use std::borrow::Cow;
 use std::io::{BufWriter, Read, Write};
 
 use oxi_ssl::hash::{
-    Algorithm, Digest, Hasher, Hmac, Sha1, Sha3_224, Sha3_256, Sha3_384, Sha3_512, Sha224, Sha256,
-    Sha384, Sha512, Sha512_224, Sha512_256, Shake128, Shake256, Xof, XofReader,
+    Algorithm, Blake2b512, Blake2s256, Digest, Hasher, Hmac, Keccak224, Keccak256, Keccak384,
+    Keccak512, Md5, Md5Sha1, Ripemd160, Sha1, Sha3_224, Sha3_256, Sha3_384, Sha3_512, Sha224,
+    Sha256, Sha256_192, Sha384, Sha512, Sha512_224, Sha512_256, Shake128, Shake256, Xof, XofReader,
 };
 use zeroize::Zeroizing;
 
@@ -550,6 +551,16 @@ fn hmac(algorithm: Algorithm) -> Option<NewHmac> {
         Algorithm::Sha3_256 => new::<Sha3_256>,
         Algorithm::Sha3_384 => new::<Sha3_384>,
         Algorithm::Sha3_512 => new::<Sha3_512>,
+        Algorithm::Md5 => new::<Md5>,
+        Algorithm::Md5Sha1 => new::<Md5Sha1>,
+        Algorithm::Ripemd160 => new::<Ripemd160>,
+        Algorithm::Sha256_192 => new::<Sha256_192>,
+        Algorithm::Blake2b512 => new::<Blake2b512>,
+        Algorithm::Blake2s256 => new::<Blake2s256>,
+        Algorithm::Keccak224 => new::<Keccak224>,
+        Algorithm::Keccak256 => new::<Keccak256>,
+        Algorithm::Keccak384 => new::<Keccak384>,
+        Algorithm::Keccak512 => new::<Keccak512>,
         _ => return None,
     })
 }

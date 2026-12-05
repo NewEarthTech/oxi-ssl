@@ -81,6 +81,39 @@ impl<C> Drop for Ctr<C> {
     }
 }
 
+/// XOR into `data` the keystream of the counter blocks `counter`,
+/// `next(counter)`, `next(next(counter))`, and so on, for the modes that run
+/// CTR inside one call: CCM, SIV, and GCM-SIV. The counter blocks and the
+/// keystream stay on the stack of the caller's stack wipe and are zeroized.
+pub(crate) fn xor_counter_keystream(
+    cipher: &dyn BlockCipher,
+    counter: &[u8; BLOCK_SIZE],
+    data: &mut [u8],
+    next: impl Fn(&mut [u8; BLOCK_SIZE]),
+) {
+    let mut blocks = [[0u8; BLOCK_SIZE]; BATCH];
+    let mut block = *counter;
+    for chunk in data.chunks_mut(BATCH * BLOCK_SIZE) {
+        let count = chunk.len().div_ceil(BLOCK_SIZE);
+        for slot in &mut blocks[..count] {
+            *slot = block;
+            next(&mut block);
+        }
+        cipher.encrypt_blocks(&mut blocks[..count]);
+        for (byte, key) in chunk.iter_mut().zip(blocks.as_flattened()) {
+            *byte ^= key;
+        }
+    }
+    blocks.zeroize();
+    block.zeroize();
+}
+
+/// The next counter block of CTR mode: add one to the whole block as a
+/// big-endian integer, as SIV (RFC 5297) and CCM (SP 800-38C) count.
+pub(crate) fn increment_be(block: &mut [u8; BLOCK_SIZE]) {
+    *block = u128::from_be_bytes(*block).wrapping_add(1).to_be_bytes();
+}
+
 #[cfg(test)]
 mod tests {
     use super::Ctr;

@@ -1,0 +1,13 @@
+# The keying of KMAC and of HMAC over the digests added with them: KMAC's
+# bytepad(encode_string(K)) goes into the sponge with no buffer, and HMAC
+# XORs the key with ipad and opad through a small buffer; only the key's
+# length, which is public, decides the encoding and the padding. The scope
+# takes both files (kmac.rs, hmac.rs); the sponge and the compression
+# functions have scans of their own or are keccak.rs's.
+package oxi-ssl-hash
+scope mac.rs
+root kmacNtB5_7Kmac1283new:key.0
+root kmacNtB5_7Kmac2563new:key.0
+root 4kmac14absorb_bytepadKja8_:a.0
+root hmac17absorb_padded_keyNtNtB4_3md53Md5E:key.0
+root hmac17absorb_padded_keyNtNtB4_6blake210Blake2b512E:key.0

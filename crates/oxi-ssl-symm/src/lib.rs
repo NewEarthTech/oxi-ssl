@@ -32,7 +32,12 @@
 //! [`ChaCha20Poly1305`] (RFC 8439) implement the [`Aead`] trait, which has
 //! the shape of the RFC 5116 interface. They are the record ciphers of the
 //! TLS 1.3 suites `TLS_AES_128_GCM_SHA256`, `TLS_AES_256_GCM_SHA384`, and
-//! `TLS_CHACHA20_POLY1305_SHA256`.
+//! `TLS_CHACHA20_POLY1305_SHA256`. AES-CCM ([`AesCcm`], SP 800-38C), AES-OCB
+//! ([`AesOcb`], RFC 7253), and AES-GCM-SIV ([`AesGcmSiv`], RFC 8452)
+//! implement it too, with a 12-byte nonce and a 16-byte tag; CCM and OCB
+//! also take every other nonce and tag length OpenSSL does. AES-SIV
+//! ([`AesSiv`], RFC 5297) takes its associated data as a vector of strings,
+//! the nonce last, and so has its own methods.
 //!
 //! ```
 //! use oxi_ssl_symm::{Aead, ChaCha20Poly1305};
@@ -50,8 +55,13 @@
 //!
 //! [`CbcEncryptor`] and [`CbcDecryptor`] implement CBC (NIST SP 800-38A) with
 //! PKCS#7 padding or none, and [`Ctr`] implements CTR with the full 128-bit
-//! big-endian counter, over any [`BlockCipher`]. Both match `openssl enc`
-//! byte for byte, and both stream.
+//! big-endian counter, over any [`BlockCipher`]. [`Cfb1`], [`Cfb8`],
+//! [`Cfb128`], and [`Ofb`] implement CFB and OFB, and stream too;
+//! [`cbc_cts_encrypt`] and [`cbc_cts_decrypt`] run CBC with ciphertext
+//! stealing (CS1, CS2, CS3) on one message in place; [`AesKw`] and
+//! [`AesKwp`] wrap keys (SP 800-38F, RFC 3394, RFC 5649); [`AesXts`] encrypts
+//! a disk sector's data unit (SP 800-38E); [`Cmac`] is the MAC of SP 800-38B.
+//! Every mode `openssl enc` runs matches it byte for byte.
 //!
 //! ```
 //! use oxi_ssl_symm::{Aes, Padding, cbc_decrypt, cbc_encrypt};
@@ -67,6 +77,9 @@
 //!
 //! Every cipher and MAC here runs in constant time: no branch, loop bound, or
 //! memory index depends on a key, a keystream, a MAC key, or plaintext.
+//! Tags, key wrap integrity checks, and equal XTS key halves are compared
+//! with `subtle`, and the doublings of CMAC, SIV, OCB, and XTS select their
+//! reduction through it.
 //! GHASH builds its multiplication from integer multiplications on
 //! spaced-out bits instead of tables indexed by the hash key (see [`Ghash`]).
 //! Tags are compared with `subtle`. Keys, keystream blocks, and MAC keys are
@@ -74,9 +87,10 @@
 //!
 //! # Secrets in memory
 //!
-//! Every key, hash key, and MAC key lives in one zeroed heap allocation of
-//! the value that owns it, built in place, so moving a cipher copies a
-//! pointer and leaves no key behind. Every operation that computes with one
+//! Every key, hash key, MAC key, and subkey (CMAC's K1 and K2, OCB's L
+//! table) and every buffered keystream or shift register lives in a zeroed
+//! heap allocation of the value that owns it, built in place, so moving a
+//! cipher copies a pointer and leaves no key behind. Every operation that computes with one
 //! runs under a stack wipe, which clears what no named value can reach once
 //! it returns: register spills, moved-from slots, and temporaries.
 
@@ -90,24 +104,45 @@ mod aead;
 mod aes;
 mod block_cipher;
 mod cbc;
+mod ccm;
+mod cfb;
 mod chacha20;
 mod chacha20poly1305;
+mod cmac;
 mod ctr;
+mod cts;
+mod doubling;
 mod gcm;
+mod gcm_siv;
 mod ghash;
+mod kw;
+mod ocb;
+mod ofb;
 mod poly1305;
+mod siv;
 mod stack;
+mod xts;
 
 pub use aead::{Aead, TAG_SIZE, Tag};
 pub use aes::{Aes, Aes128, Aes192, Aes256, BLOCK_SIZE};
 pub use block_cipher::BlockCipher;
 pub use cbc::{CbcDecryptor, CbcEncryptor, Padding, cbc_decrypt, cbc_encrypt};
+pub use ccm::{Aes128Ccm, Aes192Ccm, Aes256Ccm, AesCcm};
+pub use cfb::{Cfb1, Cfb8, Cfb128};
 pub use chacha20::{ChaCha20, chacha20_block};
 pub use chacha20poly1305::ChaCha20Poly1305;
+pub use cmac::Cmac;
 pub use ctr::Ctr;
+pub use cts::{CtsMode, cbc_cts_decrypt, cbc_cts_encrypt};
 pub use gcm::{Aes128Gcm, Aes192Gcm, Aes256Gcm, AesGcm};
+pub use gcm_siv::{Aes128GcmSiv, Aes192GcmSiv, Aes256GcmSiv, AesGcmSiv};
 pub use ghash::Ghash;
+pub use kw::{AesKw, AesKwp, KW_DEFAULT_IV, KWP_DEFAULT_IV};
+pub use ocb::{Aes128Ocb, Aes192Ocb, Aes256Ocb, AesOcb};
+pub use ofb::Ofb;
 pub use poly1305::Poly1305;
+pub use siv::{Aes128Siv, Aes192Siv, Aes256Siv, AesSiv, SIV_MAX_ASSOCIATED_DATA};
+pub use xts::{Aes128Xts, Aes256Xts, AesXts, XTS_MAX_DATA_UNIT};
 
 /// An error from a symmetric cipher.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -132,7 +167,8 @@ pub enum Error {
     /// may protect: the block counter would wrap.
     MessageTooLong,
     /// The tag does not match the key, nonce, associated data, and
-    /// ciphertext. The buffer that held the ciphertext has been zeroed.
+    /// ciphertext, or an unwrapped key's integrity check failed. The buffer
+    /// that held the ciphertext has been zeroed.
     AuthenticationFailed,
     /// Without padding, the input must be a whole number of blocks; with
     /// padding, a ciphertext must be.
@@ -142,6 +178,15 @@ pub enum Error {
     },
     /// The decrypted data does not end in valid PKCS#7 padding.
     InvalidPadding,
+    /// The input is not a length the mode takes: too short for ciphertext
+    /// stealing or XTS, not whole semiblocks for key wrap, or fewer bits
+    /// than asked for.
+    InvalidInputLength {
+        /// The length of the input, in bytes.
+        len: usize,
+    },
+    /// The two halves of an XTS key are equal.
+    EqualKeyHalves,
 }
 
 impl core::fmt::Display for Error {
@@ -161,6 +206,8 @@ impl core::fmt::Display for Error {
                 write!(f, "input length {len} is not a whole number of blocks")
             }
             Self::InvalidPadding => f.write_str("bad decrypt: invalid padding"),
+            Self::InvalidInputLength { len } => write!(f, "invalid input length {len}"),
+            Self::EqualKeyHalves => f.write_str("the two halves of the XTS key are equal"),
         }
     }
 }

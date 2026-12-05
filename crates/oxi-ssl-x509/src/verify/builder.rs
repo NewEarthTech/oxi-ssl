@@ -60,6 +60,13 @@ pub(crate) struct CompletePath<'p, 'a> {
     pub(crate) ledger: &'p mut Ledger,
 }
 
+/// A branch of the search that stopped short of a trust anchor: why, and
+/// the path as far as it went, target first.
+pub(crate) struct DeadEnd {
+    pub(crate) error: VerifyError,
+    pub(crate) path: Vec<usize>,
+}
+
 /// What one verification learns as it goes: each signature verdict, by
 /// certificate and issuer key, and the work left.
 pub(crate) struct Ledger {
@@ -421,17 +428,45 @@ impl<'a> Builder<'a> {
         VerifyError::new(kind, depth)
     }
 
+    /// The path `path` (indices from a search), for validating it again.
+    pub(crate) fn path<'p>(&'p mut self, path: &'p [usize]) -> CompletePath<'p, 'a> {
+        CompletePath {
+            nodes: &self.nodes,
+            key_class: &self.key_class,
+            path,
+            ledger: &mut self.ledger,
+        }
+    }
+
+    /// The certificates of `path` with their origins.
+    pub(crate) fn chain(&self, path: &[usize]) -> Vec<crate::verify::report::ChainCertificate> {
+        use crate::verify::report::{ChainCertificate, Origin};
+        path.iter()
+            .filter_map(|&node| {
+                let facts = self.nodes.get(node)?;
+                let origin = match (facts.trusted, node) {
+                    (true, _) => Origin::TrustStore,
+                    (false, 0) => Origin::Target,
+                    (false, _) => Origin::Untrusted,
+                };
+                Some(ChainCertificate {
+                    certificate: facts.certificate.clone(),
+                    origin,
+                })
+            })
+            .collect()
+    }
+
     /// Runs the search, handing each [`CompletePath`] to `visit` until
     /// `visit` returns `true`, the paths run out, or the budget does.
-    /// Returns why the first branch to stop short of an anchor stopped, if
-    /// one did.
+    /// Returns the first branch to stop short of an anchor, if one did.
     pub(crate) fn search(
         &mut self,
         visit: &mut dyn FnMut(CompletePath<'_, 'a>) -> bool,
-    ) -> Option<VerifyError> {
+    ) -> Option<DeadEnd> {
         let mut paths = 0;
         let max_len = self.options.max_depth.saturating_add(2);
-        let mut first_dead_end: Option<VerifyError> = None;
+        let mut first_dead_end: Option<DeadEnd> = None;
         let mut path: Vec<usize> = vec![0];
         let mut frames: Vec<Frame> = Vec::new();
         loop {
@@ -465,7 +500,10 @@ impl<'a> Builder<'a> {
                     }
                 };
                 if candidates.is_empty() && first_dead_end.is_none() {
-                    first_dead_end = Some(self.dead_end(&path, too_long && !ends_here));
+                    first_dead_end = Some(DeadEnd {
+                        error: self.dead_end(&path, too_long && !ends_here),
+                        path: path.clone(),
+                    });
                 }
                 frames.push(Frame {
                     candidates,
