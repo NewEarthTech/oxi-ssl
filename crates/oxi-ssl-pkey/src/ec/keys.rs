@@ -10,7 +10,6 @@ use zeroize::{Zeroize, Zeroizing};
 
 use super::curves::{P256, P384, P521, Params};
 use super::point::{Affine, Projective};
-use super::residue::Modulus;
 use super::secret::{SecretScalar, wiping_stack};
 use super::{Curve, Error};
 
@@ -143,6 +142,13 @@ impl PrivateKey {
     /// [`Error::Rng`] when the generator fails, and
     /// [`Error::RandomnessRejected`] when it gives no value in range.
     pub fn generate(curve: Curve, rng: &mut impl Rng) -> Result<Self, Error> {
+        Self::generate_dyn(curve, rng)
+    }
+
+    /// [`Self::generate`] through a `dyn` generator: the library then holds
+    /// key generation for each curve whatever generator the caller uses, so
+    /// the constant-time scan and the stack bound see it.
+    fn generate_dyn(curve: Curve, rng: &mut dyn Rng) -> Result<Self, Error> {
         match curve {
             Curve::P256 => Self::new(Secret::P256, Point::P256, |d| random_scalar(rng, d)),
             Curve::P384 => Self::new(Secret::P384, Point::P384, |d| random_scalar(rng, d)),
@@ -290,18 +296,13 @@ impl Drop for SecretBuf {
 /// (FIPS 186-5, appendices A.2.2 and A.3.2). Whether a discarded candidate
 /// was out of range is the only thing the loop's timing shows.
 pub(super) fn random_scalar<C: Params<N>, const N: usize>(
-    rng: &mut impl Rng,
+    rng: &mut dyn Rng,
     k: &mut SecretScalar<C, N>,
 ) -> Result<(), Error> {
-    let len = C::CURVE.order_len();
-    let excess_bits = 8 * len - <C::Order as Modulus<N>>::BITS;
     let mut buf = Zeroizing::new([0u8; MAX_LEN]);
-    let candidate = &mut buf[..len];
+    let candidate = &mut buf[..C::CURVE.order_len()];
     for _ in 0..ATTEMPTS {
         rng.fill_bytes(candidate).map_err(Error::Rng)?;
-        if let Some(top) = candidate.first_mut() {
-            *top &= 0xff >> excess_bits;
-        }
         if k.assign_candidate(candidate) {
             return Ok(());
         }

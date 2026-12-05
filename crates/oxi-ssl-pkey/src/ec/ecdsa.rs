@@ -143,6 +143,12 @@ impl PrivateKey {
     /// [`Error::Rng`] when the generator fails, and
     /// [`Error::RandomnessRejected`] when it gives no usable nonce.
     pub fn sign_digest(&self, digest: &[u8], rng: &mut impl Rng) -> Result<Signature, Error> {
+        self.sign_digest_dyn(digest, rng)
+    }
+
+    /// [`Self::sign_digest`] through a `dyn` generator, as
+    /// `PrivateKey::generate` is.
+    fn sign_digest_dyn(&self, digest: &[u8], rng: &mut dyn Rng) -> Result<Signature, Error> {
         wiping_stack(self.curve(), || match &self.secret {
             Secret::P256(d) => sign_random::<P256, 4>(d, digest, rng),
             Secret::P384(d) => sign_random::<P384, 6>(d, digest, rng),
@@ -265,7 +271,7 @@ fn x_mod_n<C: Params<N>, const N: usize>(point: &Affine<C, N>) -> Scalar<C, N> {
 fn sign_random<C: Params<N>, const N: usize>(
     d: &SecretScalar<C, N>,
     digest: &[u8],
-    rng: &mut impl Rng,
+    rng: &mut dyn Rng,
 ) -> Result<Signature, Error> {
     let e = digest_scalar::<C, N>(digest);
     for _ in 0..ATTEMPTS {

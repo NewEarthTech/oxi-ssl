@@ -6,6 +6,7 @@ use zeroize::Zeroize;
 
 use super::Curve;
 use super::curves::{Params, Scalar};
+use super::residue::Modulus;
 
 /// Runs `f`, which computes with secrets, then zeroes the stack it used
 /// (`crate::stack::wiping_stack`): 8, 9.5, and 13 KiB for P-256, P-384, and
@@ -50,10 +51,18 @@ impl<C: Params<N>, const N: usize> SecretScalar<C, N> {
         bool::from(below & !self.0.is_zero())
     }
 
-    /// Sets `self` to `c + 1` for a big-endian candidate `c`, and says
-    /// whether `c <= n - 2`: the last step of FIPS 186-5's rejection sampling
-    /// (appendices A.2.2 and A.3.2).
-    pub(crate) fn assign_candidate(&mut self, c: &[u8]) -> bool {
+    /// Sets `self` to `c + 1` for the big-endian candidate `c`, random bytes
+    /// at the order's length with the bits above the order's bit length
+    /// cleared here, and says whether `c <= n - 2`: the last steps of
+    /// FIPS 186-5's rejection sampling (appendices A.2.2 and A.3.2). Kept
+    /// out of line so that the constant-time scan
+    /// (`scripts/ct-scans/ec.scan`) can start at it with `c` secret.
+    #[inline(never)]
+    pub(crate) fn assign_candidate(&mut self, c: &mut [u8]) -> bool {
+        let excess_bits = 8 * C::CURVE.order_len() - <C::Order as Modulus<N>>::BITS;
+        if let Some(top) = c.first_mut() {
+            *top &= 0xff >> excess_bits;
+        }
         let below = self.0.assign_be_bytes(c);
         self.0 = self.0.add(&Scalar::<C, N>::ONE);
         bool::from(below & !self.0.is_zero())
