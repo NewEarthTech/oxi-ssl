@@ -283,6 +283,84 @@ const DIFFERENCES: &[(&str, &str, &str, &str)] = &[
         "",
         "RFC 5280 4.2: a certificate MUST NOT include an extension twice; oxi-ssl refuses to read it",
     ),
+    (
+        "*",
+        "nc/ipv4-excluded-int-v4-mapped",
+        "",
+        "RFC 5280 4.2.1.10 and RFC 4291 2.5.5.2: an IPv4-mapped IPv6 address names the IPv4 host, so an excluded IPv4 subtree that holds it excludes it; both oracles compare it as IPv6 only",
+    ),
+    (
+        "*",
+        "nc/ipv4-excluded-root-v4-mapped",
+        "",
+        "RFC 5280 4.2.1.10 and RFC 4291 2.5.5.2: an IPv4-mapped IPv6 address names the IPv4 host, so an excluded IPv4 subtree that holds it excludes it; both oracles compare it as IPv6 only",
+    ),
+    (
+        "*",
+        "review/v4mapped-excluded",
+        "",
+        "RFC 5280 4.2.1.10 and RFC 4291 2.5.5.2: an IPv4-mapped IPv6 address names the IPv4 host, so an excluded IPv4 subtree that holds it excludes it; both oracles compare it as IPv6 only",
+    ),
+    (
+        "*",
+        "review/uri-trailing-dot",
+        "",
+        "RFC 5280 4.2.1.10: a URI constraint applies to the host as a domain name, and a final dot names the same host (RFC 1034 3.1), so evil.example.com. is inside an excluded evil.example.com; both oracles compare the text",
+    ),
+    (
+        "*",
+        "review/uri-ip-literal",
+        "",
+        "RFC 5280 4.2.1.10: a URI constraint applies to a host given as a domain name, so a URI whose host is an IP literal cannot be checked against it (error 53); both oracles report it outside the subtree (47)",
+    ),
+    (
+        "*",
+        "review/pol-anymap",
+        "-attime 1780272000 leaf.pem",
+        "RFC 5280 6.1.1 (c) and 6.1.4: oxi-ssl always processes policies from anyPolicy, so a mapping to anyPolicy (6.1.4 (a)) or a requireExplicitPolicy fails without a policy option; OpenSSL processes policies only under one",
+    ),
+    (
+        "*",
+        "review/explicit-decrement",
+        "-attime 1780272000 leaf.pem",
+        "RFC 5280 6.1.1 (c) and 6.1.4: oxi-ssl always processes policies from anyPolicy, so a mapping to anyPolicy (6.1.4 (a)) or a requireExplicitPolicy fails without a policy option; OpenSSL processes policies only under one",
+    ),
+    (
+        "*",
+        "review/int-eku-any",
+        "",
+        "RFC 5280 4.2.1.12: anyExtendedKeyUsage in a CA's extendedKeyUsage allows every purpose; both oracles refuse a CA whose usages are anyExtendedKeyUsage and others than the purpose's",
+    ),
+    (
+        "*",
+        "review/int-eku-any-codesign",
+        "",
+        "RFC 5280 4.2.1.12: anyExtendedKeyUsage in a CA's extendedKeyUsage allows every purpose; both oracles refuse a CA whose usages are anyExtendedKeyUsage and others than the purpose's",
+    ),
+    (
+        "*",
+        "review/ns-trailing",
+        "",
+        "RFC 5280 4.2 and X.690 10: an extension value is one DER value, so a Netscape certificate type with an octet after its BIT STRING is malformed and the certificate does not chain (error 20, as for any malformed extension in both oracles); both oracles read the BIT STRING and ignore the octet",
+    ),
+    (
+        "*",
+        "hostile/tangle-6",
+        "",
+        "RFC 4158 and RFC 5280 6.1: when the path through one issuer fails, path building tries the others, and a path never repeats a subject and key; OpenSSL keeps the first issuer it finds",
+    ),
+    (
+        "*",
+        "review/email-trailing-dot",
+        "",
+        "RFC 5280 4.2.1.10: an email constraint compares the domain as a host name, and a final dot names the same host (RFC 1034 3.1), so x@evil.example.com. is inside an excluded evil.example.com; both oracles compare the text",
+    ),
+    (
+        "*",
+        "hostile/loop-ab",
+        "",
+        "RFC 4158 loop detection: a path never repeats a subject and key, so the A and B loop ends at the first certificate that would repeat the leaf's; OpenSSL follows distinct certificates of the loop until they or the depth run out",
+    ),
 ];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -557,7 +635,7 @@ fn fixtures_against_both_oracles() {
         stale.is_empty(),
         "differences that no longer occur: {stale:?}"
     );
-    assert_eq!(reference.len(), 865);
+    assert_eq!(reference.len(), 1111);
 }
 
 /// The RSA chains verify: PKCS#1 v1.5, RSASSA-PSS signed by rsaEncryption

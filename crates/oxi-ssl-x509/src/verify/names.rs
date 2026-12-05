@@ -37,6 +37,15 @@ pub(crate) fn canonical(name: &Name) -> Vec<u8> {
     writer.into_vec()
 }
 
+/// The canonical encoding of each RDN of `name` on its own: name
+/// constraints compare directory names RDN by RDN.
+pub(crate) fn canonical_rdns(name: &Name) -> Vec<Vec<u8>> {
+    name.rdns()
+        .iter()
+        .map(|rdn| canonical(&Name::new(alloc::vec![rdn.clone()])))
+        .collect()
+}
+
 fn canonical_value(writer: &mut Writer, value: &AttributeValue) {
     let folded = match value {
         AttributeValue::Numeric(_) => None,

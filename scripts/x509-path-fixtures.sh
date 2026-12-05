@@ -23,15 +23,19 @@
 # RSASSA-PSS included), time, issuer, ca, nc (name constraints), policy,
 # critical, path (cross-signing, loops, -verify_depth, -CApath), purpose, host
 # (RFC 9525 reference identities), level (-auth_level), errors (crafted
-# certificates and other error codes) and pqku (key usage on ML-DSA, SLH-DSA
-# and ML-KEM keys).
+# certificates and other error codes), pqku (key usage on ML-DSA, SLH-DSA
+# and ML-KEM keys), anchor (the CA marks a trust anchor needs), trust (trust
+# settings in TRUSTED CERTIFICATE blocks), order (which of two failures each
+# oracle reports first), review (the chains of the X.509 part 2 reviews,
+# rebuilt with fixed keys) and hostile (the reviews' slow chains and a tangle
+# of cross-signed CAs).
 #
 # Every run passes -attime; the default is 1780272000 (2026-06-01T00:00:00Z)
 # and certificates are valid from 20260101000000Z to 20360101000000Z unless a
 # case says otherwise. Keys and signatures are fixed as in scripts/
 # x509-fixtures.sh, so everything but the RSA certificates (chain/rsa*,
-# and level/rsa-2048) regenerates byte for byte, and both oracle versions write the
-# same bytes. Certificates in errors/ that OpenSSL cannot write are edited as
+# level/rsa-2048, review/rsa-*, and hostile/deep-rsa) regenerates byte for
+# byte, and both oracle versions write the same bytes. Certificates in errors/ that OpenSSL cannot write are edited as
 # DER hex and re-signed with `pkeyutl -sign -rawin` (Ed25519 issuers only).
 # The FAIL lines replace the thread id OpenSSL puts ahead of an error string
 # with <tid>, so a rerun writes the same line. Private keys stay in the
@@ -103,9 +107,11 @@ key() {
     P-384) n=48; curve=secp384r1 ;;
     P-521) n=66; curve=secp521r1 ;;
     SECP112R1) n=14; curve=secp112r1 ;;
-    RSA | RSA+PSS)
-      o genpkey -quiet -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$k"
-      echo "genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 (a new key each run)" > "${k%.pem}.txt"
+    RSA | RSA+PSS | RSA-1024 | RSA-3072)
+      local bits=2048
+      case $alg in RSA-*) bits=${alg#RSA-} ;; esac
+      o genpkey -quiet -algorithm RSA -pkeyopt "rsa_keygen_bits:$bits" -out "$k"
+      echo "genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:$bits (a new key each run)" > "${k%.pem}.txt"
       return ;;
     RSA-PSS)
       o genpkey -quiet -algorithm RSA-PSS -pkeyopt rsa_keygen_bits:2048 -pkeyopt rsa_pss_keygen_md:sha256 \
@@ -150,7 +156,7 @@ signer() {
     ML-DSA-* | SLH-DSA-*) sig=(-sigopt deterministic:1) ;;
     ED*) sig=() ;;
     P-* | SECP*) sig=("-$2" -sigopt nonce-type:1) ;;
-    RSA) sig=("-$2") ;;
+    RSA | RSA-1024 | RSA-3072) sig=("-$2") ;;
     RSA+PSS | RSA-PSS) sig=("-$2" -sigopt rsa_padding_mode:pss -sigopt rsa_pss_saltlen:32 -sigopt rsa_mgf1_md:sha256) ;;
     *) echo "no signer for $1" >&2; exit 1 ;;
   esac
@@ -244,9 +250,15 @@ patch() {
   fi
   if [ "$issuer" != - ]; then
     # An Ed25519 certificate ends in its 7-byte AlgorithmIdentifier and a
-    # 67-byte BIT STRING; the TBSCertificate sits between the 4-byte outer
-    # header and them, and its length does not change.
-    local tbs=${hex:8:$((${#hex} - 8 - 148))}
+    # 67-byte BIT STRING; the TBSCertificate sits between the outer header
+    # (2, 3 or 4 bytes, by the length form after the SEQUENCE tag) and them,
+    # and its length does not change.
+    local hl=8
+    case ${hex:2:2} in
+      81) hl=6 ;;
+      [0-7]?) hl=4 ;;
+    esac
+    local tbs=${hex:$hl:$((${#hex} - hl - 148))}
     xxd -r -p <<< "$tbs" > "$tmp/tbs.der"
     o pkeyutl -sign -rawin -inkey "${keyof[$issuer]}" -in "$tmp/tbs.der" -out "$tmp/sig.bin"
     hex=${hex:0:$((${#hex} - 128))}$(xxd -p "$tmp/sig.bin" | tr -d '\n')
@@ -971,6 +983,600 @@ cert pqku-int-encipher ML-DSA-65:32 pqku-root pqku-ca-encipher
 cert pqku-int-encipher-leaf "$E:48" pqku-int-encipher leaf
 mkcase pqku/ca-encipher pqku-root pqku-int-encipher pqku-int-encipher-leaf
 v pqku/ca-encipher
+
+# flipsig NEW BASE: NEW is BASE with the last byte of its signature flipped.
+flipsig() {
+  local h
+  h=$(o x509 -in "$top/certs/$2.pem" -outform DER | xxd -p | tr -d '\n')
+  patch "$1" "$2" tail "$(printf '%02x' $((0x${h: -2} ^ 1)))"
+}
+
+# --- anchor/ --------------------------------------------------------------------
+# The marks a trust anchor carries: a self-signed root with only the listed
+# extensions signs a leaf whose only extension is basicConstraints CA:FALSE.
+# Sections from here on say subjectKeyIdentifier and authorityKeyIdentifier
+# none where they want neither: 3.5.10 adds both by default and 4.1.1 does not.
+anchors=(
+  "skid-only $skid"
+  "ku-certsign keyUsage=keyCertSign"
+  "ku-sign keyUsage=digitalSignature"
+  "ns-sslca nsCertType=sslCA"
+  "ns-emailca nsCertType=emailCA"
+  "ns-objca nsCertType=objCA"
+  "ns-client nsCertType=client"
+  "bc-false basicConstraints=CA:FALSE"
+  "bc-true-ns-client basicConstraints=critical,CA:TRUE|nsCertType=client"
+  "bc-true-ns-emailca basicConstraints=critical,CA:TRUE|nsCertType=emailCA"
+  "ku-certsign-ns-emailca keyUsage=keyCertSign|nsCertType=emailCA"
+  "eku-only extendedKeyUsage=serverAuth"
+)
+sect anc-leaf "basicConstraints=CA:FALSE" "$noskid" "$noakid"
+for row in "${anchors[@]}"; do
+  read -r c ext <<< "$row"
+  IFS='|' read -r -a lines <<< "$ext"
+  if [ "$c" != skid-only ]; then lines+=("$noskid"); fi
+  sect "anc-$c" "${lines[@]}" "$noakid"
+  cert "anc-$c" "$E:100" - "anc-$c" "subj=$(dn "anchor-$c")"
+  cert "anc-$c-leaf" "$E:101" "anc-$c" anc-leaf
+  mkcase "anchor/$c" "anc-$c" "" "anc-$c-leaf"
+  v "anchor/$c"
+  for p in sslserver smimesign crlsign; do v "anchor/$c" -purpose "$p"; done
+done
+
+# --- trust/ ---------------------------------------------------------------------
+# Trust settings: trusted.pem holds one TRUSTED CERTIFICATE that `x509
+# -trustout` wrote with the options of the case.
+# trustfile CASE CERT [OPTION...]: write CASE/trusted.pem from the BEGIN line
+# on; 4.1.1 writes a warning line above it when the options reject or name a
+# purpose.
+trustfile() {
+  local d=$top/$1 c=$2; shift 2
+  mkdir -p "$d"
+  o x509 -in "$top/certs/$c.pem" -trustout "$@" -out "$tmp/trust.pem"
+  sed -n '/^-----BEGIN/,$p' "$tmp/trust.pem" > "$d/trusted.pem"
+  log "$d/trusted.pem" "openssl x509 -in $top/certs/$c.pem -trustout $* -out FILE, then FILE from its -----BEGIN line on"
+}
+sect tr-leaf "basicConstraints=CA:FALSE" "$noskid" "$noakid"
+sect tr-leaf-client "basicConstraints=CA:FALSE" "extendedKeyUsage=clientAuth" "$noskid" "$noakid"
+cert tr-root "$E:102" - root
+cert tr-int "$E:103" tr-root ca
+cert tr-leaf "$E:104" tr-int tr-leaf
+trroots=(
+  "plain"
+  "alias -setalias x"
+  "rej-server -addreject serverAuth"
+  "rej-client -addreject clientAuth"
+  "rej-any -addreject anyExtendedKeyUsage"
+  "trust-server -addtrust serverAuth"
+  "trust-client -addtrust clientAuth"
+  "trust-any -addtrust anyExtendedKeyUsage"
+  "trust-email -addtrust emailProtection"
+  "trust-server-rej-client -addtrust serverAuth -addreject clientAuth"
+)
+for row in "${trroots[@]}"; do
+  read -r c opts <<< "$row"
+  # shellcheck disable=SC2086 # $opts is a list of x509 options
+  trustfile "trust/root-$c" tr-root $opts
+  mkcase "trust/root-$c" "" tr-int tr-leaf
+  v "trust/root-$c"
+  for p in sslserver sslclient smimesign crlsign any; do v "trust/root-$c" -purpose "$p"; done
+done
+for row in "plain" "trust-server -addtrust serverAuth" "rej-server -addreject serverAuth" \
+  "trust-any -addtrust anyExtendedKeyUsage"; do
+  read -r c opts <<< "$row"
+  # shellcheck disable=SC2086
+  trustfile "trust/int-$c" tr-int $opts
+  mkcase "trust/int-$c" "" "" tr-leaf
+  for p in "" sslserver sslclient crlsign; do
+    a=()
+    if [ -n "$p" ]; then a=(-purpose "$p"); fi
+    v "trust/int-$c" "${a[@]}"
+    v "trust/int-$c" "${a[@]}" -partial_chain
+  done
+done
+for row in "trust-server -addtrust" "rej-server -addreject"; do
+  read -r c opt <<< "$row"
+  trustfile "trust/leaf-$c" tr-leaf "$opt" serverAuth
+  mkcase "trust/leaf-$c" "" "" tr-leaf
+  for p in sslserver sslclient; do
+    v "trust/leaf-$c" -purpose "$p"
+    v "trust/leaf-$c" -purpose "$p" -partial_chain
+  done
+done
+# A leaf that fails the purpose, the date and the level, under a root that
+# rejects serverAuth.
+cert tr-leaf-bad "$E:104" tr-int tr-leaf-client nb=$old na=$expired
+trustfile trust/rej-order tr-root -addreject serverAuth
+mkcase trust/rej-order "" tr-int tr-leaf-bad
+v trust/rej-order -purpose sslserver
+v trust/rej-order -purpose sslserver -auth_level 5
+
+# --- order/ ---------------------------------------------------------------------
+# Which of two faults verify reports first. The base chain is P-384 keys and
+# SHA-384 signatures throughout, run at -auth_level 4 (192 bits), and each case
+# adds two of these faults:
+#   ee66 / ca67 / rootkey67   the leaf / intermediate / root key is P-256
+#   md68 / intmd68            the intermediate signs the leaf / the root signs
+#                             the intermediate with SHA-256
+#   ext34 / int34             an unknown critical extension on the leaf / int
+#   ca79                      the intermediate is basicConstraints CA:FALSE
+#   ku32                      the intermediate's keyUsage is digitalSignature
+#   pur26                     the leaf is clientAuth, run with -purpose sslserver
+#   rootpl0                   the root has pathlen:0
+#   id62                      run with -verify_hostname nomatch.example.com
+#   nc47                      the intermediate permits DNS:example.com only and
+#                             the leaf is DNS:leaf.other.com
+#   sig7 / intsig7            the last signature byte of the leaf / int flipped
+#   time10 / intexp / rootexp the leaf / intermediate / root has expired
+#   pol43                     run with -policy P2 -explicit_policy
+#   pol42                     the intermediate maps P1 to anyPolicy, run with
+#                             -policy_check
+ordpairs=(ee66-ext34 ee66-nc47 ca67-ext34 md68-ca79 md68-id62 ca67-nc47 ca67-intmd68 rootkey67-md68
+  id62-nc47 id62-sig7 pur26-sig7 int34-pur26 int34-ca79 ca79-rootpl0 nc47-sig7 nc47-time10 sig7-intexp
+  intsig7-intexp intsig7-rootexp ku32-intexp time10-pol43 pol42-pol43 nc47-pol42)
+has() { case "-$c-" in *"-$1-"*) return 0 ;; *) return 1 ;; esac; }
+# ordcase: the chain and run of the pair named in $c.
+ordcase() {
+  p=ord-$c
+  rk=P-384 ik=P-384 lk=P-384 imd=SHA384 lmd=SHA384 bc="basicConstraints=critical,CA:TRUE"
+  rdates=() idates=() ldates=() ku="keyUsage=critical,keyCertSign,cRLSign" eku=serverAuth
+  san=DNS:leaf.example.com ilines=() llines=() args=(-auth_level 4)
+  has rootkey67 && rk=P-256
+  has ca67 && ik=P-256
+  has ee66 && lk=P-256
+  has intmd68 && imd=SHA256
+  has md68 && lmd=SHA256
+  has ext34 && llines+=("$unknown=critical,DER:0500")
+  has int34 && ilines+=("$unknown=critical,DER:0500")
+  has ca79 && bc="basicConstraints=critical,CA:FALSE"
+  has ku32 && ku="keyUsage=critical,digitalSignature"
+  has pur26 && eku=clientAuth && args+=(-purpose sslserver)
+  has id62 && args+=(-verify_hostname nomatch.example.com)
+  has nc47 && ilines+=("nameConstraints=critical,permitted;DNS:example.com") && san=DNS:leaf.other.com
+  has time10 && ldates=("nb=$old" "na=$expired")
+  has intexp && idates=("nb=$old" "na=$expired")
+  has rootexp && rdates=("nb=$old" "na=$expired")
+  has pol43 && args+=(-policy "$P2" -explicit_policy)
+  has pol42 && ilines+=("$(cpol "$P1")" "policyMappings=$P1:$ANY") && args+=(-policy_check)
+  if has rootpl0; then
+    sect "$p-root" "basicConstraints=critical,CA:TRUE,pathlen:0" "${root_lines[@]:1}"
+  else
+    sect "$p-root" "${root_lines[@]}"
+  fi
+  sect "$p-int" "$bc" "$ku" "$skid" "$akid" "${ilines[@]}"
+  sect "$p-leaf" "basicConstraints=CA:FALSE" "keyUsage=critical,digitalSignature" "extendedKeyUsage=$eku" \
+    "subjectAltName=$san" "${llines[@]}" "$skid" "$akid"
+  int=$p-int leaf=$p-leaf
+  has intsig7 && int=$p-int-base
+  has sig7 && leaf=$p-leaf-base
+  cert "$p-root" "$rk:112" - "$p-root" md=SHA384 "${rdates[@]}"
+  cert "$int" "$ik:128" "$p-root" "$p-int" "md=$imd" "subj=$(dn "$p-int")" "${idates[@]}"
+  cert "$leaf" "$lk:144" "$int" "$p-leaf" "md=$lmd" "subj=$(dn "$p-leaf")" "${ldates[@]}"
+  has intsig7 && flipsig "$p-int" "$int"
+  has sig7 && flipsig "$p-leaf" "$leaf"
+  mkcase "order/$c" "$p-root" "$p-int" "$p-leaf"
+  v "order/$c" "${args[@]}"
+}
+for c in "${ordpairs[@]}"; do ordcase; done
+# A name constraint on the root that the intermediate's own name breaks.
+sect ord-ncd-root "${root_lines[@]}" "nameConstraints=critical,permitted;DNS:example.com"
+sect ord-ncd-int "${ca_lines[@]}" "subjectAltName=DNS:int.other.com"
+sect ord-ncd-leaf "${leaf_head[@]}" "subjectAltName=DNS:leaf.other.com" "$skid" "$akid"
+cert ord-ncd-root "$E:105" - ord-ncd-root
+cert ord-ncd-int "$E:106" ord-ncd-root ord-ncd-int
+cert ord-ncd-leaf "$E:107" ord-ncd-int ord-ncd-leaf
+mkcase order/nc-depth ord-ncd-root ord-ncd-int ord-ncd-leaf
+v order/nc-depth
+
+# --- review/ --------------------------------------------------------------------
+# Chains from a review of oxi-ssl's path validation, with fixed keys: false
+# accepts, the order of errors, and limits.
+# rv3 CASE INTSEC LEAFSEC [LEAF OPTION...]: rv-CASE-int under rv-root and
+# rv-CASE-leaf under it; the case folder is review/CASE.
+rv3() {
+  local c=$1 isec=$2 lsec=$3; shift 3
+  cert "rv-$c-int" "$E:109" rv-root "$isec"
+  cert "rv-$c-leaf" "$E:112" "rv-$c-int" "$lsec" "$@"
+  mkcase "review/$c" rv-root "rv-$c-int" "rv-$c-leaf"
+}
+# rvleaf NAME LINE...: a leaf section with the usual head and key identifiers.
+rvleaf() {
+  local name=$1; shift
+  sect "$name" "basicConstraints=CA:FALSE" "$@" "$skid" "$akid"
+}
+cert rv-root "$E:108" - root
+# pathlen:1 on the first intermediate under a pathlen:3 root.
+sect rv-plen-root "basicConstraints=critical,CA:TRUE,pathlen:3" "keyUsage=critical,keyCertSign" "$skid" "$noakid"
+sect rv-plen-i1 "basicConstraints=critical,CA:TRUE,pathlen:1" "keyUsage=critical,keyCertSign" "$skid" "authorityKeyIdentifier=keyid"
+sect rv-plen-i "basicConstraints=critical,CA:TRUE" "keyUsage=critical,keyCertSign,cRLSign" "$skid" "authorityKeyIdentifier=keyid"
+sect rv-bare-leaf "basicConstraints=CA:FALSE" "$noskid" "$noakid"
+cert rv-plen2-root "$E:108" - rv-plen-root
+cert rv-plen2-i1 "$E:109" rv-plen2-root rv-plen-i1
+cert rv-plen2-i2 "$E:110" rv-plen2-i1 rv-plen-i
+cert rv-plen2-i3 "$E:111" rv-plen2-i2 rv-plen-i
+cert rv-plen2-leaf "$E:112" rv-plen2-i3 rv-bare-leaf
+mkcase review/plen2 rv-plen2-root "rv-plen2-i1 rv-plen2-i2 rv-plen2-i3" rv-plen2-leaf
+v review/plen2
+# A self-issued leaf (the intermediate's name) outside its name constraint.
+sect rv-nc-int "${ca_lines[@]}" "nameConstraints=critical,permitted;DNS:example.com"
+sect rv-sileaf "basicConstraints=CA:FALSE" "$skid" "authorityKeyIdentifier=keyid" "subjectAltName=DNS:evil.com"
+rv3 sileaf rv-nc-int rv-sileaf "subj=$(dn rv-sileaf-int)"
+v review/sileaf
+# Policies.
+sect rv-pol-ca-p1p2 "${ca_lines[@]}" "$(cpol "$P1,$P2")"
+sect rv-pol-ca-anymap "${ca_lines[@]}" "$(cpol "$P1")" "policyMappings=$P1:$ANY"
+rv3 pol-prune rv-pol-ca-p1p2 pol-leaf
+v review/pol-prune -policy "$P2" -explicit_policy
+rv3 pol-anymap rv-pol-ca-anymap pol-leaf
+v review/pol-anymap -policy_check
+v review/pol-anymap
+# An IPv6 address whose first bytes are 1.2.3.4.
+rvleaf rv-ip6-leaf "subjectAltName=IP:102:304::1"
+cert rv-ip6-prefix-leaf "$E:112" rv-root rv-ip6-leaf
+mkcase review/ip6-prefix rv-root "" rv-ip6-prefix-leaf
+v review/ip6-prefix -verify_ip 1.2.3.4
+# An RSA-2048 trust anchor (112 bits) at level 3.
+cert rv-rsa-root RSA:100 - root
+cert rv-rsa-leaf ED448:100 rv-rsa-root leaf md=SHA384
+mkcase review/rsa-anchor-level rv-rsa-root "" rv-rsa-leaf
+v review/rsa-anchor-level -auth_level 3
+# A bad leaf signature and a wrong purpose.
+rvleaf rv-server-leaf "keyUsage=critical,digitalSignature" "extendedKeyUsage=serverAuth" "subjectAltName=DNS:leaf.example"
+cert rv-pbs-int "$E:109" rv-root ca
+cert rv-pbs-leaf-base "$E:112" rv-pbs-int rv-server-leaf "subj=$(dn rv-pbs-leaf)"
+flipsig rv-pbs-leaf rv-pbs-leaf-base
+mkcase review/purpose-before-signature rv-root rv-pbs-int rv-pbs-leaf
+v review/purpose-before-signature
+v review/purpose-before-signature -purpose sslclient
+rv3 time-before-policy ca leaf nb=$old na=$expired
+v review/time-before-policy -policy 1.2.3 -explicit_policy
+# Server Gated Cryptography EKUs.
+rvleaf rv-sgc-ms "extendedKeyUsage=1.3.6.1.4.1.311.10.3.3" "subjectAltName=DNS:leaf.example"
+rvleaf rv-sgc-ns "extendedKeyUsage=2.16.840.1.113730.4.1" "subjectAltName=DNS:leaf.example"
+for c in ms ns; do
+  rv3 "sgc-$c" ca "rv-sgc-$c"
+  v "review/sgc-$c" -purpose sslserver
+done
+# Malformed extensions: a BOOLEAN as Netscape's cert type, keyUsage and
+# subjectAltName.
+nsbad=2.16.840.1.113730.1.1=DER:0101FF
+nscrit=2.16.840.1.113730.1.1=critical,DER:0101FF
+sect rv-nsbad-root "${root_lines[@]}" "$nsbad"
+sect rv-nsbad-ca "${ca_lines[@]}" "$nsbad"
+rvleaf rv-nsbad-leaf "keyUsage=critical,digitalSignature" "extendedKeyUsage=serverAuth" "$nsbad"
+rvleaf rv-nscrit-leaf "keyUsage=critical,digitalSignature" "extendedKeyUsage=serverAuth" "$nscrit"
+rv3 ns-bad-leaf ca rv-nsbad-leaf
+v review/ns-bad-leaf
+v review/ns-bad-leaf -purpose sslserver
+rv3 ns-bad-leaf-critical ca rv-nscrit-leaf
+v review/ns-bad-leaf-critical
+rv3 ns-bad-int rv-nsbad-ca leaf
+v review/ns-bad-int
+cert rv-ns-bad-root-root "$E:108" - rv-nsbad-root
+cert rv-ns-bad-root-int "$E:109" rv-ns-bad-root-root ca
+cert rv-ns-bad-root-leaf "$E:112" rv-ns-bad-root-int leaf
+mkcase review/ns-bad-root rv-ns-bad-root-root rv-ns-bad-root-int rv-ns-bad-root-leaf
+v review/ns-bad-root
+sect rv-ku-bad-ca "basicConstraints=critical,CA:TRUE" "2.5.29.15=critical,DER:0101FF" "$skid" "$akid"
+rvleaf rv-san-bad-leaf "keyUsage=critical,digitalSignature" "extendedKeyUsage=serverAuth" "2.5.29.17=DER:0101FF"
+rv3 malformed-int-ku rv-ku-bad-ca leaf
+v review/malformed-int-ku
+rv3 malformed-leaf-san ca rv-san-bad-leaf
+v review/malformed-leaf-san
+# Level checks against other leaf faults.
+rvleaf rv-crit-leaf "keyUsage=critical,digitalSignature" "extendedKeyUsage=serverAuth" "1.2.3.4.5=critical,DER:0500"
+rv3 leafcrit-level ca rv-crit-leaf
+v review/leafcrit-level
+v review/leafcrit-level -auth_level 5
+rv3 leafexp-level ca rv-server-leaf nb=$old na=$expired
+v review/leafexp-level -purpose sslclient -auth_level 5
+# Name constraints: permitted DNS:example.com, excluded IP 10/8, URI and email
+# evil.example.com.
+sect rv-nc1-root "basicConstraints=critical,CA:TRUE" "keyUsage=critical,keyCertSign,cRLSign" "$skid" "$noakid"
+sect rv-nc1-int "basicConstraints=critical,CA:TRUE" "keyUsage=critical,keyCertSign,cRLSign" "$skid" "authorityKeyIdentifier=keyid" \
+  "nameConstraints=critical,permitted;DNS:example.com,excluded;IP:10.0.0.0/255.0.0.0,excluded;URI:evil.example.com,excluded;email:evil.example.com"
+cert rv-nc1-root "$E:108" - rv-nc1-root
+cert rv-nc1-int "$E:109" rv-nc1-root rv-nc1-int
+for row in "nc-uri-case DNS:a.example.com,URI:https://EVIL.example.com/x" \
+  "v4mapped-excluded DNS:a.example.com,IP:::ffff:10.0.0.1" \
+  "uri-trailing-dot DNS:a.example.com,URI:https://evil.example.com./x"; do
+  read -r c san <<< "$row"
+  sect "rv-$c" "basicConstraints=CA:FALSE" "keyUsage=critical,digitalSignature" "extendedKeyUsage=serverAuth" "subjectAltName=$san" "$noskid" "$noakid"
+  cert "rv-$c-leaf" "$E:112" rv-nc1-int "rv-$c"
+  mkcase "review/$c" rv-nc1-root rv-nc1-int "rv-$c-leaf"
+done
+v review/nc-uri-case
+v review/nc-uri-case -auth_level 5
+v review/nc-uri-case -verify_hostname zz.example.com
+v review/v4mapped-excluded -verify_ip ::ffff:10.0.0.1
+v review/uri-trailing-dot
+# Ed448 root and leaf under an Ed25519 intermediate (128 bits) at level 4.
+rvleaf rv-dbh-leaf "keyUsage=critical,digitalSignature" "extendedKeyUsage=serverAuth" "subjectAltName=DNS:a.example.com"
+cert rv-dbh-root ED448:100 - root
+cert rv-dbh-int "$E:109" rv-dbh-root ca
+cert rv-dbh-leaf ED448:101 rv-dbh-int rv-dbh-leaf
+mkcase review/digest-before-host rv-dbh-root rv-dbh-int rv-dbh-leaf
+v review/digest-before-host -auth_level 4 -verify_hostname b.example.com
+# The name-constraint work limit: 1024 excluded subtrees against 1023 and
+# 1024 names, plus the one entry of the subject, which counts too.
+ex="" names=""
+for ((i = 1; i <= 1024; i++)); do ex+=",excluded;DNS:x$i.invalid"; names+=",DNS:n$i.example.com"; done
+sect rv-ncwork-ca "${ca_lines[@]}" "nameConstraints=critical,${ex#,}"
+names=${names#,}
+rvleaf rv-ncwork-1024 "subjectAltName=$names"
+rvleaf rv-ncwork-1023 "subjectAltName=${names%,DNS:n1024.example.com}"
+cert rv-nc-work-int "$E:109" rv-root rv-ncwork-ca
+for n in 1023 1024; do
+  cert "rv-nc-work-$n-leaf" "$E:112" rv-nc-work-int "rv-ncwork-$n" "subj=/CN=rv-nc-work-$n-leaf"
+  mkcase "review/nc-work-$n" rv-root rv-nc-work-int "rv-nc-work-$n-leaf"
+  v "review/nc-work-$n"
+done
+# A subject emailAddress (IA5String) under email constraints, and the same
+# address re-encoded as a UTF8String or a T61String.
+sect rv-email-ex-ca "${ca_lines[@]}" "nameConstraints=critical,excluded;email:example.com"
+sect rv-email-dns-ca "${ca_lines[@]}" "nameConstraints=critical,permitted;DNS:example.com"
+rvleaf rv-email-leaf "keyUsage=critical,digitalSignature"
+ia5=2a864886f70d010901160d
+for i in ex dns; do
+  cert "rv-email-$i-int" "$E:109" rv-root "rv-email-$i-ca"
+  cert "rv-email-$i-leaf" "$E:112" "rv-email-$i-int" rv-email-leaf "subj=$(dn "rv-email-$i-leaf")/emailAddress=a@example.com"
+done
+patch rv-email-utf8-ex-leaf rv-email-ex-leaf "$ia5" 2a864886f70d0109010c0d rv-email-ex-int
+patch rv-email-teletex-ex-leaf rv-email-ex-leaf "$ia5" 2a864886f70d010901140d rv-email-ex-int
+patch rv-email-utf8-dns-leaf rv-email-dns-leaf "$ia5" 2a864886f70d0109010c0d rv-email-dns-int
+for row in "email-utf8-excluded ex rv-email-utf8-ex-leaf" "email-utf8-dns-only dns rv-email-utf8-dns-leaf" \
+  "email-teletex-excluded ex rv-email-teletex-ex-leaf" "email-ia5-excluded ex rv-email-ex-leaf"; do
+  read -r c i l <<< "$row"
+  mkcase "review/$c" rv-root "rv-email-$i-int" "$l"
+  v "review/$c"
+done
+# pathlen:1 on the root.
+sect rv-root-pl1 "basicConstraints=critical,CA:TRUE,pathlen:1" "${root_lines[@]:1}"
+cert rv-pl1-root "$E:108" - rv-root-pl1
+cert rv-pl1-int1 "$E:109" rv-pl1-root ca
+cert rv-pl1-int2 "$E:110" rv-pl1-int1 ca
+cert rv-pl1-leaf2 "$E:112" rv-pl1-int2 leaf
+cert rv-pl1-leaf1 "$E:112" rv-pl1-int1 leaf
+mkcase review/pathlen-1-two-ints rv-pl1-root "rv-pl1-int1 rv-pl1-int2" rv-pl1-leaf2
+v review/pathlen-1-two-ints
+mkcase review/pathlen-1-one-int rv-pl1-root rv-pl1-int1 rv-pl1-leaf1
+v review/pathlen-1-one-int
+# A directoryName in subjectAltName under a dirName constraint (OU=permitted).
+sect rv-dirname-ca "${ca_lines[@]}" "nameConstraints=critical,permitted;dirName:nc_dn"
+sect rv_dn_other C=US O=oxi-ssl OU=other CN=other
+sect rv_dn_permitted C=US O=oxi-ssl OU=permitted CN=permitted
+cert rv-dirname-int "$E:109" rv-root rv-dirname-ca
+for ou in other permitted; do
+  rvleaf "rv-dirname-$ou" "keyUsage=critical,digitalSignature" "subjectAltName=dirName:rv_dn_$ou"
+  cert "rv-san-dirname-$ou-leaf" "$E:112" rv-dirname-int "rv-dirname-$ou" "subj=$(ncdn permitted "rv-san-dirname-$ou-leaf")"
+  mkcase "review/san-dirname-$ou" rv-root rv-dirname-int "rv-san-dirname-$ou-leaf"
+  v "review/san-dirname-$ou"
+done
+# Policy processing: the inhibitAnyPolicy and requireExplicitPolicy counters,
+# pruning across two intermediates, and a mapping under anyPolicy.
+sect rv-ca-any-inhibit1 "${ca_lines[@]}" "$(cpol "$ANY")" "inhibitAnyPolicy=1"
+sect rv-ca-require2 "${ca_lines[@]}" "policyConstraints=critical,requireExplicitPolicy:2"
+sect rv-ca-p1 "${ca_lines[@]}" "$(cpol "$P1")"
+sect rv-ca-any-map "${ca_lines[@]}" "$(cpol "$ANY")" "policyMappings=$P1:$P2"
+rvleaf rv-leaf-any "keyUsage=critical,digitalSignature" "$(cpol "$ANY")"
+cert rv-iad-int1 "$E:109" rv-root rv-ca-any-inhibit1
+cert rv-iad-int2 "$E:110" rv-iad-int1 pol-ca-any
+cert rv-iad-leaf "$E:112" rv-iad-int2 rv-leaf-any
+mkcase review/inhibit-any-decrement rv-root "rv-iad-int1 rv-iad-int2" rv-iad-leaf
+v review/inhibit-any-decrement -explicit_policy -policy "$ANY"
+v review/inhibit-any-decrement -explicit_policy -policy "$P1"
+cert rv-ed-int1 "$E:109" rv-root rv-ca-require2
+cert rv-ed-int2 "$E:110" rv-ed-int1 ca
+cert rv-ed-int3 "$E:111" rv-ed-int2 ca
+cert rv-ed-leaf "$E:112" rv-ed-int3 leaf
+mkcase review/explicit-decrement rv-root "rv-ed-int1 rv-ed-int2 rv-ed-int3" rv-ed-leaf
+v review/explicit-decrement
+v review/explicit-decrement -policy_check
+cert rv-p3-int1 "$E:109" rv-root rv-pol-ca-p1p2
+cert rv-p3-int2 "$E:110" rv-p3-int1 rv-ca-p1
+cert rv-p3-leaf "$E:112" rv-p3-int2 pol-leaf
+mkcase review/prune-3 rv-root "rv-p3-int1 rv-p3-int2" rv-p3-leaf
+v review/prune-3 -explicit_policy -policy "$P2"
+rv3 any-mapping-child rv-ca-any-map pol-leaf-p2
+v review/any-mapping-child -explicit_policy -policy "$P1"
+# An RSA-1024 leaf (80 bits) under RSA-2048 CAs.
+cert rv-rsa1024-root RSA:101 - root
+cert rv-rsa1024-int RSA:102 rv-rsa1024-root ca
+cert rv-rsa1024-leaf RSA-1024:100 rv-rsa1024-int leaf
+mkcase review/rsa-1024 rv-rsa1024-root rv-rsa1024-int rv-rsa1024-leaf
+v review/rsa-1024 -auth_level 1
+v review/rsa-1024 -auth_level 2
+# Purposes: cRLSign on a code-signing leaf, an EKU on the root, anyExtendedKeyUsage
+# and objCA on the intermediate.
+rvleaf rv-codesign-crl "keyUsage=critical,digitalSignature,cRLSign" "extendedKeyUsage=codeSigning"
+rv3 codesign-ku-crlsign ca rv-codesign-crl
+v review/codesign-ku-crlsign -purpose codesign
+rvleaf rv-no-eku "keyUsage=critical,digitalSignature" "subjectAltName=DNS:leaf.example"
+sect rv-root-eku-email "${root_lines[@]}" "extendedKeyUsage=emailProtection"
+cert rv-root-eku-email "$E:108" - rv-root-eku-email
+cert rv-root-eku-email-leaf "$E:112" rv-root-eku-email rv-no-eku
+mkcase review/root-eku-email rv-root-eku-email "" rv-root-eku-email-leaf
+v review/root-eku-email -purpose sslserver
+sect rv-ca-eku-any "${ca_lines[@]}" "extendedKeyUsage=anyExtendedKeyUsage"
+sect rv-ca-eku-any-codesign "${ca_lines[@]}" "extendedKeyUsage=anyExtendedKeyUsage,codeSigning"
+sect rv-ca-ns-objca "${ca_lines[@]}" "nsCertType=objCA"
+for c in eku-any eku-any-codesign; do
+  rv3 "int-$c" "rv-ca-$c" rv-no-eku
+  for p in sslserver sslclient smimesign; do v "review/int-$c" -purpose "$p"; done
+done
+rv3 int-ns-objca rv-ca-ns-objca rv-no-eku
+v review/int-ns-objca -purpose sslserver
+# A reference name with one label more than the certificate's.
+rvleaf rv-www "keyUsage=critical,digitalSignature" "extendedKeyUsage=serverAuth" "subjectAltName=DNS:www.example.com"
+rv3 host-label-count ca rv-www
+v review/host-label-count -verify_hostname www.example.com.evil
+# A URI constraint against a URI whose host is an IP address.
+sect rv-uri-ca "${ca_lines[@]}" "nameConstraints=critical,permitted;URI:example.com"
+rvleaf rv-uri-ip "keyUsage=critical,digitalSignature" "subjectAltName=URI:https://192.0.2.1/x"
+rv3 uri-ip-literal rv-uri-ca rv-uri-ip
+v review/uri-ip-literal
+# Netscape cert type: a client-only BIT STRING with a trailing byte, and a
+# UTF8String.
+rvleaf rv-ns-trailing "keyUsage=critical,digitalSignature" "2.16.840.1.113730.1.1=DER:03020780ff"
+rvleaf rv-ns-string "keyUsage=critical,digitalSignature" "2.16.840.1.113730.1.1=DER:0c0161"
+rv3 ns-trailing ca rv-ns-trailing
+v review/ns-trailing -purpose sslserver
+rv3 ns-string ca rv-ns-string
+v review/ns-string
+v review/ns-string -purpose sslserver
+
+# --- hostile/ -------------------------------------------------------------------
+# Pools that make a path builder work: 99 intermediates D1 to D99 above the
+# leaf, each issued under the name of the next, then 16 certificates named D100
+# issued under the trusted root's name. Every one is signed by one key K, so
+# only the 16 top signatures fail, against the real root's key.
+# hcert NAME SUBJ CACERT CAKEY PUBKEY SECTION NOTE: certs/NAME.pem, signed by
+# CAKEY under the name of CACERT (a file), for the public key in PUBKEY.
+hcert() {
+  local f=$top/certs/$1.pem
+  made "$f" "$7" x509 -new -force_pubkey "$5" -set_subject "$2" -CA "$3" -CAkey "$4" -set_serial "$serial" \
+    -not_before "$notbefore" -not_after "$notafter" "${sig[@]}" -extfile "$cnf" -extensions "$6" -out "$f"
+  serial=$((serial + 1))
+}
+pool=()
+# deep-rsa: every intermediate carries a crafted RSA public key, n = 2^3072 - 1
+# and e = 2^3071 + 1, so each failed signature costs a full exponentiation.
+# K is RSA-3072 and signs under throwaway certificates named D2 to D100 and
+# "Real Root" that only exist in the temporary directory.
+sect hos-ca "basicConstraints=critical,CA:TRUE" "keyUsage=critical,keyCertSign" "$noskid" "$noakid"
+sect hos-leaf "basicConstraints=CA:FALSE" "$noskid" "$noakid"
+big=$top/inputs/hostile-rsa-big.cnf
+printf 'asn1=SEQUENCE:spki\n[spki]\nalg=SEQUENCE:alg\nkey=BITWRAP,SEQUENCE:rsa\n[alg]\na=OID:rsaEncryption\np=NULL\n[rsa]\nn=INT:0x%s\ne=INT:0x80%s01\n' \
+  "$(printf 'ff%.0s' {1..384})" "$(printf '00%.0s' {1..382})" > "$big"
+log "$big" "the SubjectPublicKeyInfo of the hostile/deep-rsa intermediates, for asn1parse -genconf, written by the script"
+o asn1parse -genconf "$big" -noout -out "$tmp/big.der"
+{ echo "-----BEGIN PUBLIC KEY-----"; o base64 -in "$tmp/big.der"; echo "-----END PUBLIC KEY-----"; } > "$tmp/big.pub"
+key RSA-3072 100
+hk=$k
+signer RSA-3072 SHA256
+for ((i = 2; i <= 100; i++)); do
+  o x509 -new -key "$hk" -set_subject "$(dn "D$i")" -SHA256 -out "$tmp/dummy-D$i.pem"
+done
+o x509 -new -key "$hk" -set_subject "$(dn "Real Root")" -SHA256 -out "$tmp/dummy-root.pem"
+knote=$(keynote "issuer key K" "$hk")
+bnote="; subject key: the crafted RSA public key of $big"
+cert hos-rsa-root RSA:103 - root "subj=$(dn "Real Root")"
+o x509 -new -key "$hk" -set_subject "$(dn D1)" -SHA256 -out "$tmp/dummy-D1.pem"
+hcert hos-rsa-leaf "$(dn leaf)" "$tmp/dummy-D1.pem" "$hk" "$hk" hos-leaf "; subject key: K$knote, under a throwaway certificate named D1"
+for ((i = 1; i < 100; i++)); do
+  hcert "hos-rsa-d$i" "$(dn "D$i")" "$tmp/dummy-D$((i + 1)).pem" "$hk" "$tmp/big.pub" hos-ca "$bnote$knote, under a throwaway certificate named D$((i + 1))"
+  pool+=("hos-rsa-d$i")
+done
+for ((j = 1; j <= 16; j++)); do
+  hcert "hos-rsa-x$j" "$(dn D100)" "$tmp/dummy-root.pem" "$hk" "$tmp/big.pub" hos-ca "$bnote$knote, under a throwaway certificate named Real Root"
+  pool+=("hos-rsa-x$j")
+done
+mkcase hostile/deep-rsa hos-rsa-root "${pool[*]}" hos-rsa-leaf
+v hostile/deep-rsa
+# deep-nc: the same shape in Ed25519, every intermediate with 100 excluded DNS
+# subtrees and 99 DNS names, the leaf with the 99 names. K is the key of the
+# leaf and of every intermediate, so each signs the next one down.
+ex="" names=""
+for ((i = 1; i <= 100; i++)); do ex+=",excluded;DNS:x$i.invalid"; done
+for ((i = 1; i <= 99; i++)); do names+=",DNS:n$i.example.com"; done
+sect hos-nc-ca "basicConstraints=critical,CA:TRUE" "keyUsage=critical,keyCertSign" "$noskid" "$noakid" \
+  "nameConstraints=critical,${ex#,}" "subjectAltName=${names#,}"
+sect hos-nc-leaf "basicConstraints=CA:FALSE" "$noskid" "$noakid" "subjectAltName=${names#,}"
+key "$E" 120
+nk=$k
+signer "$E" -
+o x509 -new -key "$nk" -set_subject "$(dn "Real Root")" -out "$tmp/dummy-nc-root.pem"
+knote=$(keynote "subject and issuer key K" "$nk")
+cert hos-nc-root "$E:121" - root "subj=$(dn "Real Root")"
+pool=()
+for ((j = 1; j <= 16; j++)); do
+  hcert "hos-nc-x$j" "$(dn D100)" "$tmp/dummy-nc-root.pem" "$nk" "$nk" hos-nc-ca "$knote, under a throwaway certificate named Real Root"
+done
+up=hos-nc-x1
+for ((i = 99; i >= 1; i--)); do
+  hcert "hos-nc-d$i" "$(dn "D$i")" "$top/certs/$up.pem" "$nk" "$nk" hos-nc-ca "$knote"
+  up=hos-nc-d$i
+done
+hcert hos-nc-leaf "$(dn leaf)" "$top/certs/hos-nc-d1.pem" "$nk" "$nk" hos-nc-leaf "$knote"
+for ((i = 1; i < 100; i++)); do pool+=("hos-nc-d$i"); done
+for ((j = 1; j <= 16; j++)); do pool+=("hos-nc-x$j"); done
+mkcase hostile/deep-nc hos-nc-root "${pool[*]}" hos-nc-leaf
+v hostile/deep-nc
+# tangle-6: six CAs T0 to T5, each issued by each of the other five, and T0 by
+# the trusted root last in the pool; the leaf is issued by T5. The seeds are
+# self-signed and only exist to sign.
+pool=()
+for ((i = 0; i < 6; i++)); do cert "hos-tangle-t$i-seed" "$E:$((122 + i))" - ca "subj=$(dn "T$i")"; done
+for ((i = 0; i < 6; i++)); do
+  for ((j = 0; j < 6; j++)); do
+    if [ "$i" -eq "$j" ]; then continue; fi
+    cert "hos-tangle-t$i-by-t$j" "$E:$((122 + i))" "hos-tangle-t$j-seed" ca "subj=$(dn "T$i")"
+    pool+=("hos-tangle-t$i-by-t$j")
+  done
+done
+cert hos-tangle-root "$E:128" - root
+cert hos-tangle-t0-by-root "$E:122" hos-tangle-root ca "subj=$(dn T0)"
+pool+=(hos-tangle-t0-by-root)
+cert hos-tangle-leaf "$E:129" hos-tangle-t5-seed leaf
+mkcase hostile/tangle-6 hos-tangle-root "${pool[*]}" hos-tangle-leaf
+v hostile/tangle-6
+
+# loop-ab: a leaf named A issued under B, and five certificates of each name
+# issued under the other, every one with the same key: the A and B loop of the
+# first review in ten certificates.
+cert hos-loop-a-seed "$E:130" - ca "subj=$(dn hos-loop-a)"
+cert hos-loop-b-seed "$E:130" - ca "subj=$(dn hos-loop-b)"
+pool=()
+for ((i = 1; i <= 5; i++)); do
+  cert "hos-loop-b$i" "$E:130" hos-loop-a-seed ca "subj=$(dn hos-loop-b)"
+  cert "hos-loop-a$i" "$E:130" hos-loop-b-seed ca "subj=$(dn hos-loop-a)"
+  pool+=("hos-loop-b$i" "hos-loop-a$i")
+done
+cert hos-loop-leaf "$E:130" hos-loop-b-seed leaf "subj=$(dn hos-loop-a)"
+cert hos-loop-root "$E:131" - root
+mkcase hostile/loop-ab hos-loop-root "${pool[*]}" hos-loop-leaf
+v hostile/loop-ab
+v hostile/loop-ab -verify_depth 4
+
+# --- review/, continued ---------------------------------------------------------
+# A mailbox with a final dot in its domain under the excluded email
+# evil.example.com.
+sect rv-email-trailing-dot "basicConstraints=CA:FALSE" "keyUsage=critical,digitalSignature" "extendedKeyUsage=serverAuth" \
+  "subjectAltName=DNS:a.example.com,email:x@evil.example.com." "$noskid" "$noakid"
+cert rv-email-trailing-dot-leaf "$E:112" rv-nc1-int rv-email-trailing-dot
+mkcase review/email-trailing-dot rv-nc1-root rv-nc1-int rv-email-trailing-dot-leaf
+v review/email-trailing-dot
+# Key rollover under a pathlen:1 root: A1 under the root, A1 again (self-issued,
+# a new key) under the old A1, then A2, A3 and a leaf.
+sect rv-rollover-root "basicConstraints=critical,CA:TRUE,pathlen:1" "keyUsage=critical,keyCertSign,cRLSign" "$skid" "$noakid"
+cert rv-rollover-root "$E:132" - rv-rollover-root
+cert rv-rollover-a1 "$E:133" rv-rollover-root ca
+cert rv-rollover-a1si "$E:134" rv-rollover-a1 ca "subj=$(dn rv-rollover-a1)"
+cert rv-rollover-a2 "$E:135" rv-rollover-a1si ca
+cert rv-rollover-a3 "$E:136" rv-rollover-a2 ca
+cert rv-rollover-leaf "$E:137" rv-rollover-a3 leaf
+mkcase review/self-issued-rollover rv-rollover-root "rv-rollover-a1 rv-rollover-a1si rv-rollover-a2 rv-rollover-a3" rv-rollover-leaf
+v review/self-issued-rollover
+
+# Runs added after the groups above, here so every earlier serial number stays:
+# the root's path length against a weak intermediate key, and an SGC usage
+# under a client purpose.
+c=ca67-rootpl0
+ordcase
+v review/sgc-ms -purpose sslclient
+# A broken root self-signature against the root's dates, all expired.
+v errors/root-bad-self-signature -check_ss_sig -attime 2200000000
+# The policy graph empties at the first intermediate, which has no policies,
+# above a second that maps P1 to anyPolicy.
+sect ord-ng-int1 "${ca_lines[@]}"
+sect ord-ng-int2 "${ca_lines[@]}" "$(cpol "$P1")" "policyMappings=$P1:$ANY"
+cert ord-ng-root "$E:138" - root
+cert ord-ng-int1 "$E:139" ord-ng-root ord-ng-int1
+cert ord-ng-int2 "$E:140" ord-ng-int1 ord-ng-int2
+cert ord-ng-leaf "$E:141" ord-ng-int2 pol-leaf
+mkcase order/nullgraph-pol42 ord-ng-root "ord-ng-int1 ord-ng-int2" ord-ng-leaf
+v order/nullgraph-pol42 -explicit_policy -policy_check
+v order/nullgraph-pol42 -policy_check
 
 if [ "$failed" -ne 0 ]; then exit 1; fi
 
