@@ -49,6 +49,7 @@ mod keccak;
 pub mod pbkdf2;
 mod sha1;
 mod sha2;
+pub mod sha256;
 mod sha3;
 mod stack;
 
