@@ -330,8 +330,101 @@ impl<C> fmt::Debug for AesCcm<C> {
 
 #[cfg(test)]
 mod tests {
+    use alloc::vec::Vec;
+
     use super::{Aes128Ccm, check_lengths};
-    use crate::Error;
+    use crate::{Aes128, Error};
+
+    /// Generation-encryption as SP 800-38C §6.1 and appendix A define it,
+    /// one block cipher call at a time: the ciphertext and the tag.
+    fn reference(
+        key: &[u8; 16],
+        nonce: &[u8],
+        aad: &[u8],
+        payload: &[u8],
+        tag_len: usize,
+    ) -> (Vec<u8>, Vec<u8>) {
+        let cipher = Aes128::new(key);
+        let q = 15 - nonce.len();
+        let adata = if aad.is_empty() { 0 } else { 0x40 };
+        let mut b = alloc::vec![adata | (((tag_len - 2) / 2) << 3) as u8 | (q - 1) as u8];
+        b.extend_from_slice(nonce);
+        b.extend_from_slice(&(payload.len() as u64).to_be_bytes()[8 - q..]);
+        if !aad.is_empty() {
+            let a = aad.len() as u64;
+            if a < 0xff00 {
+                b.extend_from_slice(&(a as u16).to_be_bytes());
+            } else if a < 1 << 32 {
+                b.extend_from_slice(&[0xff, 0xfe]);
+                b.extend_from_slice(&(a as u32).to_be_bytes());
+            } else {
+                b.extend_from_slice(&[0xff, 0xff]);
+                b.extend_from_slice(&a.to_be_bytes());
+            }
+            b.extend_from_slice(aad);
+            b.resize(b.len().next_multiple_of(16), 0);
+        }
+        b.extend_from_slice(payload);
+        b.resize(b.len().next_multiple_of(16), 0);
+        let mut y = [0u8; 16];
+        for block in b.chunks(16) {
+            for (y, x) in y.iter_mut().zip(block) {
+                *y ^= x;
+            }
+            cipher.encrypt_block(&mut y);
+        }
+        let counter = |i: usize| {
+            let mut block = [0u8; 16];
+            block[0] = (q - 1) as u8;
+            block[1..=nonce.len()].copy_from_slice(nonce);
+            block[16 - q..].copy_from_slice(&(i as u64).to_be_bytes()[8 - q..]);
+            cipher.encrypt_block(&mut block);
+            block
+        };
+        let tag = y[..tag_len]
+            .iter()
+            .zip(counter(0))
+            .map(|(y, s)| y ^ s)
+            .collect();
+        let ciphertext = payload
+            .chunks(16)
+            .enumerate()
+            .flat_map(|(i, chunk)| {
+                chunk
+                    .iter()
+                    .zip(counter(i + 1))
+                    .map(|(p, s)| p ^ s)
+                    .collect::<Vec<u8>>()
+            })
+            .collect();
+        (ciphertext, tag)
+    }
+
+    /// Associated data on both sides of the boundary where its length
+    /// encoding grows from 2 bytes to 6 (2^16 − 2^8 bytes), against the
+    /// definition.
+    #[test]
+    fn associated_data_length_encodings_match_the_definition() {
+        let key = [9u8; 16];
+        let ccm = Aes128Ccm::new(&key);
+        for aad_len in [0, 1, 0xfeff, 0xff00, 0xff01] {
+            let aad = alloc::vec![0x5a; aad_len];
+            for (nonce_len, tag_len, len) in [(7, 4, 0), (11, 12, 33), (13, 16, 16)] {
+                let nonce = alloc::vec![0x3c; nonce_len];
+                let payload = alloc::vec![0x11; len];
+                let mut buffer = payload.clone();
+                let mut tag = alloc::vec![0; tag_len];
+                ccm.encrypt_in_place_detached(&nonce, &aad, &mut buffer, &mut tag)
+                    .unwrap();
+                let expected = reference(&key, &nonce, &aad, &payload, tag_len);
+                assert_eq!(
+                    (buffer, tag),
+                    expected,
+                    "{aad_len}-byte aad, {nonce_len}-byte nonce"
+                );
+            }
+        }
+    }
 
     #[test]
     fn nonce_and_tag_lengths_are_those_of_sp_800_38c() {
