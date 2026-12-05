@@ -104,6 +104,15 @@ impl MasterSecret {
         secret
     }
 
+    /// A master secret as a key log gave it, for tests that reseal a
+    /// session's records.
+    #[cfg(test)]
+    pub(crate) fn from_bytes(suite: Tls12CipherSuite, bytes: &[u8]) -> Self {
+        let mut secret = Self::zeroed(suite);
+        secret.bytes.copy_from_slice(bytes);
+        secret
+    }
+
     fn zeroed(suite: Tls12CipherSuite) -> Self {
         Self {
             hash: suite.prf_hash(),

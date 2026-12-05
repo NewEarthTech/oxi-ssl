@@ -37,10 +37,10 @@ use crate::signature::{Signer, certificate_verify_content};
 use crate::tls12::record::{Opener12, Sealer12};
 use crate::tls12::{self, Traffic12};
 use crate::{
-    Alert, AlertDescription, CipherSuite, ClientConfig, ContentType, Error, ExporterSecret, KeyLog,
-    MAX_PLAINTEXT_LEN, NamedGroup, Opener, ResumptionSecret, SealStatus, Sealer, ServerConfig,
-    SignatureScheme, TrafficKeys, TrafficSecret, Transcript, UnixTime, client, server,
-    write_plaintext,
+    Alert, AlertDescription, AlertLevel, CipherSuite, ClientConfig, ContentType, Error,
+    ExporterSecret, KeyLog, MAX_PLAINTEXT_LEN, NamedGroup, Opener, ResumptionSecret, SealStatus,
+    Sealer, ServerConfig, SignatureScheme, TrafficKeys, TrafficSecret, Transcript, UnixTime,
+    client, server, write_plaintext,
 };
 use crate::{ProtocolVersion, Tls12CipherSuite};
 
@@ -53,6 +53,10 @@ const MAX_HANDSHAKE_MESSAGE_LEN: usize = 1 << 18;
 /// (SSL_read_early_data(3)), or the server's own `max_early_data` and that
 /// overhead when that is larger.
 pub(crate) const EARLY_DATA_SKIP: usize = (1 << 14) + 256 + 5;
+
+/// The most TLS 1.2 warning alerts passed over in a row, as OpenSSL
+/// counts them (inferred from its behavior: five).
+const MAX_WARNINGS: u8 = 5;
 
 /// The last write epoch a sender may reach (§4.7.3): 2^48 − 1. Application
 /// data starts at epoch 3.
@@ -480,6 +484,9 @@ pub struct Connection {
     /// Whether this side sent a KeyUpdate with `update_requested` that the
     /// peer has not answered yet.
     awaiting_key_update: bool,
+    /// The TLS 1.2 warning alerts passed over since the last record of
+    /// another type.
+    warnings: u8,
     write_epoch: u64,
     /// A server's unanswered CertificateRequest after the handshake.
     pending_auth: Option<Box<PendingAuth>>,
@@ -501,6 +508,7 @@ impl Connection {
             peer_closed: false,
             local_closed: false,
             awaiting_key_update: false,
+            warnings: 0,
             write_epoch: 3,
             pending_auth: None,
         }
@@ -983,7 +991,10 @@ impl Connection {
                 Received::ChangeCipherSpec => {
                     self.step(now, |phase, cx| phase.change_cipher_spec(cx))?;
                 }
-                Received::Alert(alert) => self.on_alert(alert)?,
+                Received::Alert(alert) => {
+                    self.on_alert(alert)?;
+                    continue;
+                }
                 Received::ApplicationData(data) => match self.phase {
                     Phase::Connected12(_) => {
                         append_wiping(&mut self.received, &mut self.received_start, data);
@@ -1015,17 +1026,36 @@ impl Connection {
                     _ => return Err(Error::UnexpectedMessage),
                 },
             }
+            self.warnings = 0;
         }
         self.writer.flush()
     }
 
     fn on_alert(&mut self, alert: Alert) -> Result<(), Error> {
+        let tls12 = matches!(
+            self.phase,
+            Phase::Client12(_) | Phase::Server12(_) | Phase::Connected12(_)
+        );
         match alert.description {
             AlertDescription::CloseNotify if self.is_connected() => {
                 self.peer_closed = true;
                 Ok(())
             }
             AlertDescription::UserCanceled => Ok(()),
+            // TLS 1.2 goes on after a warning (RFC 5246 §7.2), such as the
+            // unrecognized_name some servers send; a run of them is refused,
+            // so a peer cannot keep the connection busy with them.
+            description
+                if tls12
+                    && alert.level == AlertLevel::Warning
+                    && description != AlertDescription::CloseNotify =>
+            {
+                self.warnings += 1;
+                if self.warnings > MAX_WARNINGS {
+                    return Err(Error::UnexpectedMessage);
+                }
+                Ok(())
+            }
             description => Err(Error::PeerAlert(description)),
         }
     }

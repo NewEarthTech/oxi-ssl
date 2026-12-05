@@ -98,18 +98,22 @@ impl CertifiedKey {
     /// The TLS 1.2 scheme to sign with: the first of the peer's `offered`
     /// schemes, in its order, that the key signs with in TLS 1.2 and
     /// `allowed` holds, as OpenSSL follows the peer's preference by default
-    /// (SSL_CTX_set_options(3)).
+    /// (SSL_CTX_set_options(3)). Each offered code costs a scan of at most
+    /// the key's own few schemes, however long the peer's list.
     pub(crate) fn choose_scheme_tls12(
         &self,
         allowed: &[SignatureScheme],
         offered: impl IntoIterator<Item = u16>,
     ) -> Option<SignatureScheme> {
-        offered.into_iter().find_map(|code| {
-            self.tls12_schemes
-                .iter()
-                .copied()
-                .find(|scheme| scheme.code() == code && allowed.contains(scheme))
-        })
+        let usable: Vec<SignatureScheme> = self
+            .tls12_schemes
+            .iter()
+            .copied()
+            .filter(|scheme| allowed.contains(scheme))
+            .collect();
+        offered
+            .into_iter()
+            .find_map(|code| usable.iter().copied().find(|scheme| scheme.code() == code))
     }
 
     pub(crate) fn key(&self) -> &PrivateKey {
@@ -281,7 +285,9 @@ fn verify_error(kind: VerifyErrorKind) -> Error {
 /// Receives the secrets of each connection, as `SSL_CTX_set_keylog_callback`
 /// does, so a tool such as Wireshark can open recorded traffic.
 ///
-/// `label` is one of the NSS key log labels (`CLIENT_EARLY_TRAFFIC_SECRET`,
+/// A TLS 1.2 connection logs one line, its master secret under
+/// `CLIENT_RANDOM`. A TLS 1.3 connection logs its traffic secrets under
+/// the NSS key log labels (`CLIENT_EARLY_TRAFFIC_SECRET`,
 /// `EARLY_EXPORTER_SECRET`, `CLIENT_HANDSHAKE_TRAFFIC_SECRET`,
 /// `SERVER_HANDSHAKE_TRAFFIC_SECRET`, `CLIENT_TRAFFIC_SECRET_0`,
 /// `SERVER_TRAFFIC_SECRET_0`, `EXPORTER_SECRET`, and after a KeyUpdate
