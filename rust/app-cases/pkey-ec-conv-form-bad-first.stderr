@@ -1,0 +1,6 @@
+pkey: Value must be one of:
+	uncompressed
+	compressed
+	hybrid
+pkey: Use -help for summary.
+[..]

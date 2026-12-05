@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["pkey", "-in", "keys/ED25519.enc.pem", "-passin", "file:pw.txt"]
+status.code = 0
+fs.sandbox = true
+fs.base = "pkey-passin-nul.in"

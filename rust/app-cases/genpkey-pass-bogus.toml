@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["genpkey", "-algorithm", "ED25519", "-aes256", "-pass", "bogus"]
+status.code = 1
+fs.sandbox = true

@@ -1,0 +1,4 @@
+Warning: The -passout option is ignored without a cipher option
+No environment variable NOPE
+Error getting passwords
+[..]
