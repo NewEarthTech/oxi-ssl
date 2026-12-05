@@ -1,0 +1,4 @@
+pkey: Bad format "p12"; must be one of:  pem der
+pkey: Invalid format "p12" for option -outform
+pkey: Use -help for summary.
+[..]

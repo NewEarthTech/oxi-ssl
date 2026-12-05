@@ -1,0 +1,4 @@
+pkey: Bad format "Pkcs12"
+pkey: Invalid format "Pkcs12" for option -inform
+pkey: Use -help for summary.
+[..]

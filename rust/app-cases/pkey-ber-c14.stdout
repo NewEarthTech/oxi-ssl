@@ -1,0 +1,11 @@
+-----BEGIN PRIVATE KEY-----
+MC4CAQAwBQYDK2VwBCIEIAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcH
+-----END PRIVATE KEY-----
+ED25519 Private-Key:
+priv:
+    07:07:07:07:07:07:07:07:07:07:07:07:07:07:07:07:
+    07:07:07:07:07:07:07:07:07:07:07:07:07:07:07:07
+pub:
+    ea:4a:6c:63:e2:9c:52:0a:be:f5:50:7b:13:2e:c5:f9:
+    95:47:76:ae:be:be:7b:92:42:1e:ea:69:14:46:d2:2c
+[..]

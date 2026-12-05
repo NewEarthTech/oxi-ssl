@@ -1,0 +1,8 @@
+Public-Key: (256 bit field, 128 bit security level)
+pub:
+    02:a5:27:1b:d1:f4:3e:ef:98:9b:28:e0:2c:51:0f:72:
+    59:c2:33:84:79:0f:39:17:13:7f:a2:c4:6a:cf:52:cd:
+    72
+ASN1 OID: prime256v1
+NIST CURVE: P-256
+[..]

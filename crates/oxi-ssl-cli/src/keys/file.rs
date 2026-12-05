@@ -4,19 +4,31 @@
 //! dropped, and grown by copying into a larger wiped buffer, so no copy of
 //! a private key is left in freed memory.
 
-use std::io::{ErrorKind, Read};
+use std::io::{ErrorKind, Read, Write};
 
-use oxi_ssl::pkcs::{KeyAlgorithm, PrivateKey, PrivateKeyInfo, PublicKey};
+use oxi_ssl::asn1::{Tag, ber_to_der};
+use oxi_ssl::pem::Pem;
+use oxi_ssl::pkcs::{
+    DecodeOptions, EncryptedPrivateKeyInfo, Error, KeyAlgorithm, PrivateKey, PrivateKeyInfo,
+    PublicKey,
+};
+use oxi_ssl::pkey::{ml_dsa, ml_kem};
 use oxi_ssl::rand::SystemRng;
 use zeroize::Zeroizing;
 
 use super::codec::KeyCodecs;
+use super::pass::{self, Passphrase};
 use crate::Io;
 use crate::commands::strerror;
-use crate::opts::FileFormat;
+use crate::opts::{self, FileFormat};
+use crate::stream::MIN_READ;
 
 const PRIVATE_KEY_LABEL: &str = "PRIVATE KEY";
+const ENCRYPTED_PRIVATE_KEY_LABEL: &str = "ENCRYPTED PRIVATE KEY";
+const EC_PRIVATE_KEY_LABEL: &str = "EC PRIVATE KEY";
+const RSA_PRIVATE_KEY_LABEL: &str = "RSA PRIVATE KEY";
 const PUBLIC_KEY_LABEL: &str = "PUBLIC KEY";
+const RSA_PUBLIC_KEY_LABEL: &str = "RSA PUBLIC KEY";
 
 /// A failure already reported on stderr in the oracle's words, so the
 /// caller only has to stop.
@@ -27,12 +39,45 @@ pub struct Reported;
 #[derive(Clone, Copy, Debug)]
 pub struct KeySource<'a> {
     /// The file, or `None` for stdin.
-    pub path: Option<&'a str>,
-    /// `-inform` or `-keyform`. `None`, and PKCS#12, read PEM or DER.
+    pub path: Option<&'a [u8]>,
+    /// `-inform` or `-keyform`. `None`, and the formats read as either,
+    /// read PEM or DER.
     pub format: Option<FileFormat>,
     /// What the messages say the key is: `None` gives "private key from
     /// FILE", and `Some("key")` gives "private key of key from FILE".
     pub description: Option<&'static str>,
+    /// The `-passin` passphrase that decrypts an encrypted key. Without
+    /// one, an encrypted key is decrypted with the answer to a prompt.
+    pub passphrase: Option<&'a [u8]>,
+}
+
+/// How an encrypted key in the file gets its passphrase: the one given,
+/// or one prompt, asked when the first encrypted key is met.
+struct Unlock<'a> {
+    given: Option<&'a [u8]>,
+    name: &'a [u8],
+    asked: Option<Option<Passphrase>>,
+}
+
+impl Unlock<'_> {
+    fn passphrase(&mut self, io: &mut Io<'_>) -> Option<&[u8]> {
+        if let Some(given) = self.given {
+            return Some(given);
+        }
+        let name = self.name;
+        self.asked
+            .get_or_insert_with(|| pass::prompt_input(name, io))
+            .as_deref()
+            .map(Vec::as_slice)
+    }
+}
+
+/// What reading a private key needs besides the bytes: the ML-KEM and
+/// ML-DSA settings, the passphrase, and the streams a prompt uses.
+struct Reader<'r, 'a, 'io> {
+    codecs: &'r KeyCodecs,
+    unlock: Unlock<'a>,
+    io: &'r mut Io<'io>,
 }
 
 impl KeySource<'_> {
@@ -40,17 +85,24 @@ impl KeySource<'_> {
     ///
     /// # Errors
     ///
-    /// When the file does not open or holds no private key it can read. A
+    /// When the file does not open or holds no private key it can read,
+    /// an encrypted key included that the passphrase does not decrypt. A
     /// generator that fails while an ML-KEM key is checked counts as a key
     /// it cannot read, as the oracle reports it.
     pub fn private_key(&self, codecs: &KeyCodecs, io: &mut Io<'_>) -> Result<PrivateKey, Reported> {
         let bytes = self.read(io)?;
+        let mut reader = Reader {
+            codecs,
+            unlock: self.unlock(),
+            io: &mut *io,
+        };
         let key = match self.format {
-            Some(FileFormat::Der) => private_from_der(&bytes, codecs),
-            Some(FileFormat::Pem) => private_from_pem(&bytes, codecs),
-            Some(FileFormat::Pkcs12) | None => {
-                private_from_der(&bytes, codecs).or_else(|| private_from_pem(&bytes, codecs))
-            }
+            Some(FileFormat::Der) => reader.private_from_der(&bytes),
+            Some(FileFormat::Pem) => reader.private_from_pem(&bytes),
+            Some(FileFormat::Any) | None => reader
+                .private_from_der(&bytes)
+                .or_else(|| reader.private_from_pem(&bytes)),
+            Some(FileFormat::Microsoft) => None,
         };
         key.ok_or_else(|| self.undecodable(io))
     }
@@ -65,19 +117,33 @@ impl KeySource<'_> {
     /// When the file does not open or holds no key it can read.
     pub fn public_key(&self, codecs: &KeyCodecs, io: &mut Io<'_>) -> Result<PublicKey, Reported> {
         let bytes = self.read(io)?;
-        let codecs = self.path.is_some().then_some(codecs);
+        let mut reader = Reader {
+            codecs,
+            unlock: self.unlock(),
+            io: &mut *io,
+        };
+        let private = self.path.is_some();
         let key = match self.format {
-            Some(FileFormat::Der) => public_from_der(&bytes, codecs),
-            Some(FileFormat::Pem) => public_from_pem(&bytes, codecs),
-            Some(FileFormat::Pkcs12) | None => {
-                public_from_der(&bytes, codecs).or_else(|| public_from_pem(&bytes, codecs))
-            }
+            Some(FileFormat::Der) => reader.public_from_der(&bytes, private),
+            Some(FileFormat::Pem) => reader.public_from_pem(&bytes, private),
+            Some(FileFormat::Any) | None => reader
+                .public_from_der(&bytes, private)
+                .or_else(|| reader.public_from_pem(&bytes, private)),
+            Some(FileFormat::Microsoft) => None,
         };
         key.ok_or_else(|| self.undecodable(io))
     }
 
-    fn name(&self) -> &str {
-        self.path.unwrap_or("<stdin>")
+    fn unlock(&self) -> Unlock<'_> {
+        Unlock {
+            given: self.passphrase,
+            name: self.name(),
+            asked: None,
+        }
+    }
+
+    fn name(&self) -> &[u8] {
+        self.path.unwrap_or(b"<stdin>")
     }
 
     fn what(&self) -> String {
@@ -87,31 +153,47 @@ impl KeySource<'_> {
         }
     }
 
+    /// The whole file, or stdin. The oracle's message for a file that does
+    /// not open names the reason, except that a file it may not read gets
+    /// none and a folder is a file that holds no key.
     fn read(&self, io: &mut Io<'_>) -> Result<Zeroizing<Vec<u8>>, Reported> {
         let read = match self.path {
-            Some(path) => std::fs::File::open(path).and_then(|mut file| {
-                let len = file.metadata().map_or(0, |meta| meta.len());
-                read_secret(&mut file, usize::try_from(len).unwrap_or(0))
+            Some(path) => std::fs::File::open(opts::path(path)).and_then(|mut file| {
+                let meta = file.metadata()?;
+                if meta.is_dir() {
+                    return Err(ErrorKind::IsADirectory.into());
+                }
+                read_secret(&mut file, usize::try_from(meta.len()).unwrap_or(0))
             }),
-            None => read_secret(io.stdin, 0),
+            None => read_secret(&mut io.stdin, 0),
         };
-        read.map_err(|error| {
-            let _ = writeln!(
-                io.stderr,
-                "Could not open file or uri for loading {} from {}: {}",
-                self.what(),
-                self.name(),
-                strerror(&error)
-            );
-            Reported
+        read.map_err(|error| match error.kind() {
+            ErrorKind::IsADirectory => self.undecodable(io),
+            kind => {
+                let reason = if kind == ErrorKind::PermissionDenied {
+                    String::new()
+                } else {
+                    format!(": {}", strerror(&error))
+                };
+                say!(
+                    io.stderr,
+                    "Could not open file or uri for loading ",
+                    self.what(),
+                    " from ",
+                    self.name(),
+                    reason
+                );
+                Reported
+            }
         })
     }
 
     fn undecodable(&self, io: &mut Io<'_>) -> Reported {
-        let _ = writeln!(
+        say!(
             io.stderr,
-            "Could not find or decode {} from {}",
+            "Could not find or decode ",
             self.what(),
+            " from ",
             self.name()
         );
         Reported
@@ -120,18 +202,20 @@ impl KeySource<'_> {
 
 /// Everything `reader` holds, in a buffer wiped on drop. `hint` is the
 /// expected length, so a file whose size is known is read without growing.
+/// Every read asks for at least 8 KiB, the size of std's stdin buffer.
 ///
 /// # Errors
 ///
 /// The first read error other than an interruption.
 pub fn read_secret(reader: &mut dyn Read, hint: usize) -> std::io::Result<Zeroizing<Vec<u8>>> {
-    let mut buf = Zeroizing::new(Vec::with_capacity(hint.saturating_add(1).max(4096)));
+    let mut buf = Zeroizing::new(Vec::with_capacity(hint.saturating_add(1).max(MIN_READ)));
     loop {
-        if buf.len() == buf.capacity() {
+        if buf.capacity() - buf.len() < MIN_READ {
             // Grow by copying into a new wiped buffer; the old one is
             // wiped as it drops, where `Vec`'s own growth would free it
             // unwiped.
-            let mut bigger = Zeroizing::new(Vec::with_capacity(buf.capacity().saturating_mul(2)));
+            let size = buf.capacity().saturating_mul(2).max(buf.len() + MIN_READ);
+            let mut bigger = Zeroizing::new(Vec::with_capacity(size));
             bigger.extend_from_slice(&buf);
             buf = bigger;
         }
@@ -150,55 +234,147 @@ pub fn read_secret(reader: &mut dyn Read, hint: usize) -> std::io::Result<Zeroiz
     }
 }
 
-fn private_from_der(der: &[u8], codecs: &KeyCodecs) -> Option<PrivateKey> {
-    let info = PrivateKeyInfo::from_der(der).ok()?;
+/// A OneAsymmetricKey's `[1]` public key is an IMPLICIT BIT STRING, which
+/// BER may send constructed (RFC 5958).
+const ONE_ASYMMETRIC_KEY: [(u32, Tag); 1] = [(1, Tag::BIT_STRING)];
+
+/// The longest DER a private key file is rewritten to.
+const MAX_KEY_DER: usize = 1 << 20;
+
+impl Reader<'_, '_, '_> {
+    /// A private key in DER: PKCS#8, or in the BER that RFC 5958 asks
+    /// readers to take and both oracles read, which is rewritten as DER
+    /// first; an EC key as a SEC 1 ECPrivateKey, which OpenSSL 3.5 writes
+    /// for EC keys; an RSA key as a PKCS#1 RSAPrivateKey; or an encrypted
+    /// PKCS#8 key.
+    fn private_from_der(&mut self, der: &[u8]) -> Option<PrivateKey> {
+        pkcs8_from_der(der, self.codecs)
+            .or_else(|| PrivateKey::from_sec1_der(der).ok())
+            .or_else(|| PrivateKey::from_pkcs1_der(der).ok())
+            .or_else(|| self.encrypted_from_der(der))
+    }
+
+    /// The private key a PEM block holds: PKCS#8 under `PRIVATE KEY` and,
+    /// encrypted, `ENCRYPTED PRIVATE KEY`; SEC 1 under `EC PRIVATE KEY`;
+    /// PKCS#1 under `RSA PRIVATE KEY`.
+    fn private_from_block(&mut self, block: &Pem) -> Option<PrivateKey> {
+        match block.label() {
+            PRIVATE_KEY_LABEL => pkcs8_from_der(block.contents(), self.codecs),
+            ENCRYPTED_PRIVATE_KEY_LABEL => self.encrypted_from_der(block.contents()),
+            EC_PRIVATE_KEY_LABEL => PrivateKey::from_sec1_der(block.contents()).ok(),
+            RSA_PRIVATE_KEY_LABEL => PrivateKey::from_pkcs1_der(block.contents()).ok(),
+            _ => None,
+        }
+    }
+
+    fn private_from_pem(&mut self, text: &[u8]) -> Option<PrivateKey> {
+        oxi_ssl::pem::decode_all(text)
+            .ok()?
+            .iter()
+            .find_map(|block| self.private_from_block(block))
+    }
+
+    /// An encrypted PKCS#8 key, decrypted with the passphrase, which is
+    /// asked for only when the bytes are an EncryptedPrivateKeyInfo. The
+    /// ML-KEM and ML-DSA settings apply to the key inside, whose algorithm
+    /// is known only once it is decrypted: when the two families' settings
+    /// differ and the first read gives no ML-KEM key, it is read again
+    /// with ML-DSA's.
+    fn encrypted_from_der(&mut self, der: &[u8]) -> Option<PrivateKey> {
+        let canonical = ber_to_der(der, &[], MAX_KEY_DER).ok()?;
+        EncryptedPrivateKeyInfo::from_der(&canonical).ok()?;
+        let codecs = self.codecs;
+        let passphrase = self.unlock.passphrase(self.io)?;
+        let read = |options: DecodeOptions| {
+            PrivateKey::from_encrypted_der_with(der, passphrase, &options, &mut SystemRng)
+        };
+        let kem = codecs.decode_options(ML_KEM);
+        let dsa = codecs.decode_options(ML_DSA);
+        match read(kem.clone()) {
+            Ok(key) if kem == dsa || matches!(key, PrivateKey::MlKem(_)) => Some(key),
+            Err(Error::DecryptionFailed | Error::UnsupportedEncryption) => None,
+            _ if kem == dsa => None,
+            _ => read(dsa).ok(),
+        }
+    }
+
+    /// A public key, or the public half of a private key when `private`
+    /// allows one: SubjectPublicKeyInfo, or an RSA key as a PKCS#1
+    /// RSAPublicKey.
+    fn public_from_der(&mut self, der: &[u8], private: bool) -> Option<PublicKey> {
+        PublicKey::from_der(der)
+            .or_else(|_| PublicKey::from_pkcs1_der(der))
+            .ok()
+            .or_else(|| {
+                private
+                    .then(|| self.private_from_der(der))
+                    .flatten()
+                    .map(|key| key.public_key())
+            })
+    }
+
+    fn public_from_pem(&mut self, text: &[u8], private: bool) -> Option<PublicKey> {
+        oxi_ssl::pem::decode_all(text)
+            .ok()?
+            .iter()
+            .find_map(|block| match block.label() {
+                PUBLIC_KEY_LABEL => PublicKey::from_der(block.contents()).ok(),
+                RSA_PUBLIC_KEY_LABEL => PublicKey::from_pkcs1_der(block.contents()).ok(),
+                _ => private
+                    .then(|| self.private_from_block(block))
+                    .flatten()
+                    .map(|key| key.public_key()),
+            })
+    }
+}
+
+/// A key of each family whose settings an encrypted key is read with.
+const ML_KEM: KeyAlgorithm = KeyAlgorithm::MlKem(ml_kem::ParameterSet::MlKem512);
+const ML_DSA: KeyAlgorithm = KeyAlgorithm::MlDsa(ml_dsa::ParameterSet::MlDsa44);
+
+fn pkcs8_from_der(der: &[u8], codecs: &KeyCodecs) -> Option<PrivateKey> {
+    let der = ber_to_der(der, &ONE_ASYMMETRIC_KEY, MAX_KEY_DER).ok()?;
+    let info = PrivateKeyInfo::from_der(&der).ok()?;
     let algorithm = KeyAlgorithm::from_oid(info.algorithm.oid())?;
     PrivateKey::from_pkcs8_with(&info, &codecs.decode_options(algorithm), &mut SystemRng).ok()
 }
 
-fn private_from_pem(text: &[u8], codecs: &KeyCodecs) -> Option<PrivateKey> {
-    oxi_ssl::pem::decode_all(text)
-        .ok()?
-        .iter()
-        .filter(|block| block.label() == PRIVATE_KEY_LABEL)
-        .find_map(|block| private_from_der(block.contents(), codecs))
+/// What `pkeyutl -in` names: a file, or stdin when the option is absent
+/// or names `-`, as the oracle takes it there.
+pub enum Input {
+    /// Standard input. `name` is how the one-shot error names it: `-`,
+    /// or `(null)` with no `-in`.
+    Stdin {
+        /// The name in the oracle's one-shot message.
+        name: &'static str,
+    },
+    /// An open file.
+    File(std::fs::File),
 }
 
-/// A public key, or the public half of a private key when `private`
-/// gives the settings to read one with.
-fn public_from_der(der: &[u8], private: Option<&KeyCodecs>) -> Option<PublicKey> {
-    PublicKey::from_der(der).ok().or_else(|| {
-        private
-            .and_then(|codecs| private_from_der(der, codecs))
-            .map(|key| key.public_key())
-    })
-}
-
-fn public_from_pem(text: &[u8], private: Option<&KeyCodecs>) -> Option<PublicKey> {
-    oxi_ssl::pem::decode_all(text)
-        .ok()?
-        .iter()
-        .find_map(|block| match block.label() {
-            PUBLIC_KEY_LABEL => PublicKey::from_der(block.contents()).ok(),
-            PRIVATE_KEY_LABEL => private
-                .and_then(|codecs| private_from_der(block.contents(), codecs))
-                .map(|key| key.public_key()),
-            _ => None,
-        })
-}
-
-/// Opens an input file, or says why not as the oracle does:
-/// `Can't open "FILE" for reading, REASON`.
-pub fn open_input(path: &str, io: &mut Io<'_>) -> Option<std::fs::File> {
-    match std::fs::File::open(path) {
-        Ok(file) => Some(file),
+/// Opens `-in`, or says why not as the oracle does:
+/// `Can't open "FILE" for reading, REASON`. `-` and no file are stdin.
+///
+/// # Errors
+///
+/// [`Reported`] when the file does not open.
+pub fn open_input(path: Option<&[u8]>, io: &mut Io<'_>) -> Result<Input, Reported> {
+    let path = match path {
+        None => return Ok(Input::Stdin { name: "(null)" }),
+        Some(b"-") => return Ok(Input::Stdin { name: "-" }),
+        Some(path) => path,
+    };
+    match std::fs::File::open(opts::path(path)) {
+        Ok(file) => Ok(Input::File(file)),
         Err(error) => {
-            let _ = writeln!(
+            say!(
                 io.stderr,
-                "Can't open \"{path}\" for reading, {}",
+                "Can't open \"",
+                path,
+                "\" for reading, ",
                 strerror(&error)
             );
-            None
+            Err(Reported)
         }
     }
 }
@@ -213,57 +389,129 @@ pub enum Access {
     Private,
 }
 
-/// Creates or truncates an output file, or says why not as the oracle
-/// does, `PREFIX: Can't open "FILE" for writing, REASON`, without the
-/// prefix when `command` is `None`, and returns the error.
+/// Where a command writes: stdout, for no output file or the name `-` as
+/// the oracle takes it for every output option but `-writerand`, or a file.
+pub enum Output<'p> {
+    /// Standard output.
+    Stdout,
+    /// A file, and the name it was given.
+    File(std::fs::File, &'p [u8]),
+}
+
+impl Output<'_> {
+    /// Writes all of `bytes`, flushing stdout so that a failure shows here.
+    ///
+    /// # Errors
+    ///
+    /// The error that stopped the write.
+    pub fn write_all(&mut self, bytes: &[u8], stdout: &mut dyn Write) -> std::io::Result<()> {
+        match self {
+            Self::Stdout => stdout.write_all(bytes).and_then(|()| stdout.flush()),
+            Self::File(file, _) => file.write_all(bytes),
+        }
+    }
+
+    /// Says on `stderr` that writing failed, prefixed with `command`, and
+    /// returns the exit code 1: `pkey: Can't write to "FILE", REASON`, or
+    /// `to stdout`. The oracle says nothing and exits 0, losing the output,
+    /// a newly generated private key included; oxi-ssl does not.
+    pub fn failed(&self, command: &str, error: &std::io::Error, stderr: &mut dyn Write) -> u8 {
+        match self {
+            Self::Stdout => say!(
+                stderr,
+                command,
+                ": Can't write to stdout, ",
+                strerror(error)
+            ),
+            Self::File(_, name) => say!(
+                stderr,
+                command,
+                ": Can't write to \"",
+                name,
+                "\", ",
+                strerror(error)
+            ),
+        }
+        1
+    }
+}
+
+/// Opens an output: stdout for no `path` or `-`, else the file, created or
+/// truncated, or says why not as the oracle does, `PREFIX: Can't open
+/// "FILE" for writing, REASON`, without the prefix when `command` is
+/// `None`, and returns the error.
 ///
 /// # Errors
 ///
 /// The error that kept the file from opening.
-pub fn create_output(
-    path: &str,
+pub fn create_output<'p>(
+    path: Option<&'p [u8]>,
     access: Access,
     command: Option<&str>,
     io: &mut Io<'_>,
-) -> std::io::Result<std::fs::File> {
+) -> std::io::Result<Output<'p>> {
+    let path = match path {
+        None | Some(b"-") => return Ok(Output::Stdout),
+        Some(path) => path,
+    };
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create(true).truncate(true);
     #[cfg(unix)]
     if access == Access::Private {
         std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
     }
-    options.open(path).inspect_err(|error| {
-        let prefix = command
-            .map(|command| format!("{command}: "))
-            .unwrap_or_default();
-        let _ = writeln!(
-            io.stderr,
-            "{prefix}Can't open \"{path}\" for writing, {}",
-            strerror(error)
-        );
-    })
+    #[cfg(not(unix))]
+    let _ = access;
+    match options.open(opts::path(path)) {
+        Ok(file) => Ok(Output::File(file, path)),
+        Err(error) => {
+            let prefix = command
+                .map(|command| format!("{command}: "))
+                .unwrap_or_default();
+            say!(
+                io.stderr,
+                prefix,
+                "Can't open \"",
+                path,
+                "\" for writing, ",
+                strerror(&error)
+            );
+            Err(error)
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::read_secret;
 
-    /// A reader that hands out at most three bytes a call.
-    struct Trickle<'a>(&'a [u8]);
+    /// A reader that hands out at most three bytes a call, and keeps the
+    /// smallest read it was asked for.
+    struct Trickle<'a> {
+        data: &'a [u8],
+        smallest: usize,
+    }
 
     impl std::io::Read for Trickle<'_> {
         fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-            let n = buf.len().min(3).min(self.0.len());
-            buf[..n].copy_from_slice(&self.0[..n]);
-            self.0 = &self.0[n..];
+            self.smallest = self.smallest.min(buf.len());
+            let n = buf.len().min(3).min(self.data.len());
+            buf[..n].copy_from_slice(&self.data[..n]);
+            self.data = &self.data[n..];
             Ok(n)
         }
     }
 
+    /// The whole input comes back across growth, and no read asks for less
+    /// than std's stdin buffer holds, which a read that size bypasses.
     #[test]
-    fn secrets_read_whole_across_growth() {
-        let data: Vec<u8> = (0..10_000u32).map(|i| (i % 251) as u8).collect();
-        let read = read_secret(&mut Trickle(&data), 0).map(|buf| buf.to_vec());
-        assert_eq!(read.ok(), Some(data));
+    fn secrets_read_whole_and_never_through_a_small_read() {
+        let data: Vec<u8> = (0..20_000u32).map(|i| (i % 251) as u8).collect();
+        let mut reader = Trickle {
+            data: &data,
+            smallest: usize::MAX,
+        };
+        let read = read_secret(&mut reader, 0).map(|buf| buf.to_vec());
+        assert_eq!((read.ok(), reader.smallest), (Some(data), 8 * 1024));
     }
 }

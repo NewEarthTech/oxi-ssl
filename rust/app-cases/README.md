@@ -11,7 +11,7 @@ cargo build --release -p oxi-ssl-cli
 rust-anything app replay . --build "$PWD/target/release/oxi-ssl"
 ```
 
-Every case must pass. The report lands in `rust/app-cases/replay-report.md`, which git ignores. A plain `cargo test` cannot replay without rust-anything installed, so there is no replay test; the differential tests in `crates/oxi-ssl-conformance/tests/cli_dgst.rs`, `cli_rand.rs`, and `cli_keys.rs` run under `cargo test`.
+Every case must pass. The report lands in `rust/app-cases/replay-report.md`, which git ignores. `cargo test` replays the corpus too, without rust-anything: `crates/oxi-ssl-cli/tests/corpus.rs` runs every case against the binary the package builds and compares the exit code, stdout, stderr, and every file written, after the same normalizers, so CI replays it on every push. A case that cannot hold on one operating system (a device under `/dev/`, a folder opened as a file on Windows) is skipped there by a rule in that test, which prints the skip and its reason. `.gitattributes` keeps every file here byte for byte, so no checkout changes a line ending.
 
 ## Record
 
@@ -19,7 +19,7 @@ Every case must pass. The report lands in `rust/app-cases/replay-report.md`, whi
 scripts/cli-cases.sh [path to openssl 4.1]
 ```
 
-The script refuses an oracle outside the 4.1 line (ADR 0005), records into an empty folder so nothing else in the repository becomes a case, and replaces every recorded file here, keeping `cases.jsonl`, `pending.jsonl`, this README, and `.gitignore`. It runs the oracle with `OPENSSL_CONF=/dev/null`. To add a case, add a line to `cases.jsonl` and run the script: `{"name": ..., "args": [...], "stdin": ..., "env": {...}, "files": {"name": "contents"}}`, every field but `name` and `args` optional. `files` holds text only.
+The script refuses an oracle outside the 4.1 line (ADR 0005), records into an empty folder so nothing else in the repository becomes a case, and replaces every recorded file here, keeping `cases.jsonl`, `pending.jsonl`, this README, `.gitignore`, and `.gitattributes`. It runs the oracle with `OPENSSL_CONF=/dev/null`. To add a case, add a line to `cases.jsonl` and run the script: `{"name": ..., "args": [...], "stdin": ..., "env": {...}, "files": {"name": "contents"}}`, every field but `name` and `args` optional. `files` holds text only.
 
 ## Key fixtures
 
@@ -28,7 +28,11 @@ The `genpkey`, `pkey`, `pkeyutl`, `dgst -sign`, and `list` key cases read `keys/
 - `<set>.pem`, `.der`, `.pub`, and `.pub.der` for every ML-KEM, ML-DSA, and SLH-DSA parameter set, generated from the seed `00 01 02 ...` of the set's length.
 - `ML-KEM-<n>.ct` and `.ss`: a ciphertext and its shared secret, encapsulated with the randomness `40 41 42 ...`.
 - `<set>.sig` and `<set>.ctx.sig` for every ML-DSA and SLH-DSA set: the deterministic signature of `msg.txt`, without and with the context string `oxi-ssl`.
-- X25519, X448, ED25519, and ED448 keys built from fixed private bytes, the X keys with a `-peer`, and fixed EC keys on P-256 (with a peer), P-384, and P-521, each in the same four files; `ED25519.sig` and `ED448.sig`, their signatures of `msg.txt`; `P-256.sig`, an ECDSA signature of `P-256.digest`.
+- X25519, X448, ED25519, and ED448 keys built from fixed private bytes, the X keys with a `-peer`, and fixed EC keys on P-256 (with a peer), P-384, and P-521, each in the same four files; `ED25519.sig` and `ED448.sig`, their signatures of `msg.txt`; `P-256.sig`, an ECDSA signature of `P-256.digest`; `P-256.msg.sig` and `P-384.msg.sig`, deterministic ECDSA signatures (RFC 6979) of `msg.txt` under SHA-256 and SHA-384.
+- `P-256.sec1.pem`, `P-256.sec1.der`, and `P-521.sec1.pem`: those EC keys as SEC 1 ECPrivateKeys, written by the oracle's `ec`.
+- `RSA`, `RSA-PSS`, and `RSA-PSS-SHA256` (restricted to SHA-256, MGF1 with SHA-256, and salts of at least 32 bytes): 2048-bit keys the oracle made once, kept in the script as written, each in the same four files; `RSA.trad.pem` and `.der`, the RSA key as a PKCS#1 RSAPrivateKey; `RSA.pkcs1pub.pem` and `.der`, its PKCS#1 RSAPublicKey, written by the oracle's `rsa`; `msg.sha256`, the SHA-256 digest of `msg.txt`; `RSA.sig`, its PKCS#1 v1.5 signature, and `RSA.raw.sig`, the PKCS#1 v1.5 signature of `msg.txt` itself with no DigestInfo; and four PSS signatures of the digest, kept as made once: `RSA.pss.sig` (32-byte salt), `RSA.pss-max-sha1.sig` (the longest salt, MGF1 over SHA-1), `RSA-PSS.sig`, and `RSA-PSS-SHA256.sig`.
+- `ED25519.enc.pem` (AES-256-CBC), `RSA.enc.pem` (AES-128-CBC), and `P-256.enc.der` (AES-192-CBC, DER): those keys encrypted under the passphrase `secret`, kept as made once; `ED25519.iter600k.pem` and `ED25519.iter-over.pem`, ED25519 encrypted with 600,000 PBKDF2 iterations and, edited by hand, with 2^31, one more than OpenSSL reads; `pass.txt`, the lines `secret` and `next`.
+- `ber-c14.der` to `ber-c25.der` and `ber-c19.pem`: an Ed25519 key in BER that is not DER, one way each (`docs/research/key-formats.md`, "BER key files"), and `ber.sig`, its signature of `msg.txt`.
 - `msg.txt`, `mu.bin` (a 64-byte μ), and two files that hold no key, `truncated.pem` and `garbage.pem`.
 
 ## Normalizers
@@ -41,7 +45,8 @@ Three normalizers in `rust-anything.json` turn text into `[..]` on both sides, a
 
 ## Left out
 
-- `version` prints oxi-ssl's own name and version on purpose, so it has no recorded case; unit tests in `crates/oxi-ssl-cli/src/commands/version.rs` cover it.
+- `version` prints oxi-ssl's own lines on purpose, so only `version -help` and its refusals are recorded; unit tests in `crates/oxi-ssl-cli/src/commands/version.rs` cover the rest.
 - Raw `rand` output and any case whose binary output changes between runs cannot be recorded; `cli_rand.rs` compares their lengths.
-- Random keys, hedged signatures, and encapsulations with fresh randomness cannot be recorded; `crates/oxi-ssl-conformance/tests/cli_keys.rs` passes them between oxi-ssl and each oracle in both directions.
-- `pending.jsonl` holds 58 command lines the oracle answers with output oxi-ssl cannot give yet, each with the reason: the full `help`, `-help`, `dgst -list`, and `list` tables, which name commands, options, and algorithms oxi-ssl does not implement (its own tables list only what it has, in the oracle's layout); MD5 and CMAC; the provider options; encrypted keys and RSA (M3b part 2); DHKEM; ECDSA over raw input, which needs the hash crate; the EC encoding options and SEC 1 EC keys; and the few places oxi-ssl refuses what the oracle accepts. Move a line into `cases.jsonl` and rerun the script when the unit that implements it lands.
+- Random keys, hedged signatures, encapsulations with fresh randomness, encrypted keys (a fresh salt and IV each time), and PSS signatures cannot be recorded; `crates/oxi-ssl-conformance/tests/cli_keys.rs` passes them between oxi-ssl and each oracle in both directions. The corpus records what around them is fixed: refusals, encrypted fixtures read back, `-noout` runs, and signatures verified.
+- `pending.jsonl` holds 86 command lines the oracle answers with output oxi-ssl cannot or will not give, each with the reason: the full `help`, `-help`, `dgst -list`, and `list` tables, which name commands, options, and algorithms oxi-ssl does not implement (its own tables list only what it has, in the oracle's layout); `version` and `-version`, which print oxi-ssl's own lines by design; MD5 and CMAC; the provider options; key-file ciphers other than AES-CBC, and the traditional PEM encryption, whose key MD5 derives; RSA keys of more than two primes, RSA encryption, `-verifyrecover`, and RSA encapsulation; DHKEM; `dgst -sign` with an EC key and deterministic ECDSA through `nonce-type`; explicit EC parameters and curves other than the three NIST ones; the few places oxi-ssl refuses what the oracle accepts; and writes to `/dev/full`, where oxi-ssl exits 1 on purpose (`docs/research/cli-keys.md`, "Write failures"). Move a line into `cases.jsonl` and rerun the script when the unit that implements it lands.
+- A file name that holds a newline, or an argument that is not UTF-8, cannot be a case: Windows cannot check such a file out, and JSON holds no such string. `crates/oxi-ssl-conformance/tests/cli_dgst.rs` checks them against both oracles on Unix, and `crates/oxi-ssl-cli/tests/files.rs` checks file modes and write failures, which the corpus does not compare.

@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["dgst", "-verify", "keys/ED25519.pub", "-signature", "empty.sig", "keys/msg.txt"]
+status.code = 1
+fs.sandbox = true
+fs.base = "dgst-verify-empty-signature.in"

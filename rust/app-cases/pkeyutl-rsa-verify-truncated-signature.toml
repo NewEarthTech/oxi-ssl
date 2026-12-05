@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["pkeyutl", "-verify", "-pubin", "-inkey", "keys/RSA.pub", "-in", "keys/msg.sha256", "-sigfile", "short.sig", "-pkeyopt", "digest:sha256"]
+status.code = 1
+fs.sandbox = true
+fs.base = "pkeyutl-rsa-verify-truncated-signature.in"

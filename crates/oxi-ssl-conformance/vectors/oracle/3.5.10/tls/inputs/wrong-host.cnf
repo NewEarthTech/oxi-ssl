@@ -1,0 +1,7 @@
+[wrong-host]
+basicConstraints=critical,CA:FALSE
+keyUsage=critical,digitalSignature
+extendedKeyUsage=serverAuth,clientAuth
+subjectAltName=DNS:wrong.example
+subjectKeyIdentifier=hash
+authorityKeyIdentifier=keyid:always

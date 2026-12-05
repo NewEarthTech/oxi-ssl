@@ -11,6 +11,9 @@
 
 use oxi_ssl::pkcs::{DecodeOptions, EncodeOptions, KeyAlgorithm, MlKeyFormat};
 
+/// The most PBKDF2 iterations OpenSSL reads in an encrypted key.
+const MAX_ITERATIONS: u32 = (1 << 31) - 1;
+
 /// The parameters of one family.
 #[derive(Clone, Debug, Default)]
 struct Family {
@@ -21,30 +24,42 @@ struct Family {
 impl Family {
     /// Sets the parameter `name` of this family to `value`, ignoring a
     /// name the family does not have.
-    fn set(&mut self, name: &str, value: &str) {
+    fn set(&mut self, name: &[u8], value: &[u8]) {
         match name {
-            "output_formats" => self.encode.output_formats = MlKeyFormat::parse_list(value),
-            "input_formats" => self.decode.input_formats = MlKeyFormat::parse_list(value),
-            "retain_seed" => self.encode.retain_seed = truth(value),
-            "prefer_seed" => self.decode.prefer_seed = truth(value),
+            b"output_formats" => self.encode.output_formats = format_list(value),
+            b"input_formats" => self.decode.input_formats = format_list(value),
+            b"retain_seed" => self.encode.retain_seed = truth(value),
+            b"prefer_seed" => self.decode.prefer_seed = truth(value),
             _ => {}
         }
     }
 }
 
+/// A list of key forms. A name that is not UTF-8 names no form, which the
+/// list skips.
+fn format_list(value: &[u8]) -> Vec<MlKeyFormat> {
+    MlKeyFormat::parse_list(&String::from_utf8_lossy(value))
+}
+
 /// A boolean provider parameter: false for `no`, `false`, `off`, and `0`
 /// in any letter case, true for anything else.
-fn truth(value: &str) -> bool {
-    !["no", "false", "off", "0"]
+fn truth(value: &[u8]) -> bool {
+    ![&b"no"[..], b"false", b"off", b"0"]
         .iter()
         .any(|word| word.eq_ignore_ascii_case(value))
+}
+
+/// `text` split at the first `separator`.
+fn split(text: &[u8], separator: u8) -> Option<(&[u8], &[u8])> {
+    let at = text.iter().position(|&byte| byte == separator)?;
+    Some((&text[..at], &text[at + 1..]))
 }
 
 /// Why `-encopt` stops the key from being written, found when it is.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EncoptError {
     /// A value with no `:`, which the oracle reports on its own line.
-    MissingValue(String),
+    MissingValue(Vec<u8>),
     /// A parameter name the encoder does not have.
     UnknownName,
 }
@@ -67,21 +82,21 @@ impl KeyCodecs {
     ///
     /// The line the oracle prints after the command name: for a value with
     /// no `=` or no name, or a provider other than `default`.
-    pub fn provparam(&mut self, text: &str) -> Result<(), String> {
-        let malformed = || format!("malformed '-provparam' option value: '{text}'");
-        let (key, value) = text.split_once('=').ok_or_else(malformed)?;
-        let (provider, name) = key.split_once(':').unwrap_or(("", key));
-        let name = name.trim();
+    pub fn provparam(&mut self, text: &[u8]) -> Result<(), Vec<u8>> {
+        let malformed = || [b"malformed '-provparam' option value: '", text, b"'"].concat();
+        let (key, value) = split(text, b'=').ok_or_else(malformed)?;
+        let (provider, name) = split(key, b':').unwrap_or((b"", key));
+        let name = name.trim_ascii();
         if name.is_empty() {
             return Err(malformed());
         }
-        if !provider.is_empty() && provider != "default" {
-            return Err(format!("No provider named '{provider}' is loaded"));
+        if !provider.is_empty() && provider != b"default" {
+            return Err([b"No provider named '", provider, b"' is loaded"].concat());
         }
-        let value = value.trim();
-        if let Some(name) = name.strip_prefix("ml-kem.") {
+        let value = value.trim_ascii();
+        if let Some(name) = name.strip_prefix(b"ml-kem.") {
             self.ml_kem.set(name, value);
-        } else if let Some(name) = name.strip_prefix("ml-dsa.") {
+        } else if let Some(name) = name.strip_prefix(b"ml-dsa.") {
             self.ml_dsa.set(name, value);
         }
         Ok(())
@@ -89,15 +104,15 @@ impl KeyCodecs {
 
     /// Applies one `-encopt` value, `name:value`. An error is kept and
     /// reported when the key is written, as the oracle reports it.
-    pub fn encopt(&mut self, text: &str) {
-        let Some((name, value)) = text.split_once(':') else {
-            self.encopt_error = Some(EncoptError::MissingValue(text.to_string()));
+    pub fn encopt(&mut self, text: &[u8]) {
+        let Some((name, value)) = split(text, b':') else {
+            self.encopt_error = Some(EncoptError::MissingValue(text.to_vec()));
             return;
         };
-        if name != "output_formats" {
+        if name != b"output_formats" {
             self.encopt_error = Some(EncoptError::UnknownName);
         } else if !value.is_empty() {
-            self.encopt_formats = Some(MlKeyFormat::parse_list(value));
+            self.encopt_formats = Some(format_list(value));
         }
     }
 
@@ -106,13 +121,17 @@ impl KeyCodecs {
         self.encopt_error.as_ref()
     }
 
-    /// How a key of `algorithm` is read.
+    /// How a key of `algorithm` is read. An encrypted key may ask for as
+    /// many PBKDF2 iterations as OpenSSL reads, 2^31 - 1, rather than the
+    /// library's default limit: the user chose the file.
     pub fn decode_options(&self, algorithm: KeyAlgorithm) -> DecodeOptions {
-        match algorithm {
+        let mut options = match algorithm {
             KeyAlgorithm::MlKem(_) => self.ml_kem.decode.clone(),
             KeyAlgorithm::MlDsa(_) => self.ml_dsa.decode.clone(),
             _ => DecodeOptions::default(),
-        }
+        };
+        options.max_iterations = MAX_ITERATIONS;
+        options
     }
 
     /// How a key of `algorithm` is written.
@@ -141,10 +160,20 @@ mod tests {
     const ML_KEM: KeyAlgorithm = KeyAlgorithm::MlKem(ml_kem::ParameterSet::MlKem512);
 
     #[test]
+    fn encrypted_keys_take_as_many_iterations_as_openssl_reads() {
+        let codecs = KeyCodecs::default();
+        assert_eq!(codecs.decode_options(ML_DSA).max_iterations, (1 << 31) - 1);
+        assert_eq!(
+            codecs.decode_options(KeyAlgorithm::Rsa).max_iterations,
+            (1 << 31) - 1
+        );
+    }
+
+    #[test]
     fn only_four_words_are_false() {
         let falses: Vec<&str> = ["no", "NO", "False", "off", "0", "00", "n", "", "yes", "2"]
             .into_iter()
-            .filter(|word| !truth(word))
+            .filter(|word| !truth(word.as_bytes()))
             .collect();
         assert_eq!(falses, ["no", "NO", "False", "off", "0"]);
     }
@@ -152,9 +181,9 @@ mod tests {
     #[test]
     fn each_family_has_its_own_parameters() {
         let mut codecs = KeyCodecs::default();
-        assert_eq!(codecs.provparam("ml-dsa.retain_seed=no"), Ok(()));
+        assert_eq!(codecs.provparam(b"ml-dsa.retain_seed=no"), Ok(()));
         assert_eq!(
-            codecs.provparam("default:ml-kem.output_formats=seed-only"),
+            codecs.provparam(b"default:ml-kem.output_formats=seed-only"),
             Ok(())
         );
         assert!(!codecs.encode_options(ML_DSA).retain_seed);
@@ -169,27 +198,27 @@ mod tests {
     fn provparam_errors_follow_the_oracle() {
         let mut codecs = KeyCodecs::default();
         assert_eq!(
-            codecs.provparam("bogus"),
-            Err("malformed '-provparam' option value: 'bogus'".to_string())
+            codecs.provparam(b"bogus"),
+            Err(b"malformed '-provparam' option value: 'bogus'".to_vec())
         );
         assert_eq!(
-            codecs.provparam("=x"),
-            Err("malformed '-provparam' option value: '=x'".to_string())
+            codecs.provparam(b"=x"),
+            Err(b"malformed '-provparam' option value: '=x'".to_vec())
         );
         assert_eq!(
-            codecs.provparam("x:a=b"),
-            Err("No provider named 'x' is loaded".to_string())
+            codecs.provparam(b"x:a=b"),
+            Err(b"No provider named 'x' is loaded".to_vec())
         );
-        assert_eq!(codecs.provparam("bogus=1"), Ok(()));
-        assert_eq!(codecs.provparam(":ml-dsa.retain_seed=no"), Ok(()));
+        assert_eq!(codecs.provparam(b"bogus=1"), Ok(()));
+        assert_eq!(codecs.provparam(b":ml-dsa.retain_seed=no"), Ok(()));
         assert!(!codecs.encode_options(ML_DSA).retain_seed);
     }
 
     #[test]
     fn encopt_overrides_retain_seed_and_keeps_its_errors() {
         let mut codecs = KeyCodecs::default();
-        assert_eq!(codecs.provparam("ml-dsa.retain_seed=no"), Ok(()));
-        codecs.encopt("output_formats:seed-only");
+        assert_eq!(codecs.provparam(b"ml-dsa.retain_seed=no"), Ok(()));
+        codecs.encopt(b"output_formats:seed-only");
         let options = codecs.encode_options(ML_DSA);
         assert_eq!(
             (
@@ -199,11 +228,11 @@ mod tests {
             ),
             (&[MlKeyFormat::SeedOnly][..], true, None)
         );
-        codecs.encopt("output_formats=seed-only");
+        codecs.encopt(b"output_formats=seed-only");
         assert_eq!(
             codecs.encopt_error(),
             Some(&EncoptError::MissingValue(
-                "output_formats=seed-only".to_string()
+                b"output_formats=seed-only".to_vec()
             ))
         );
     }

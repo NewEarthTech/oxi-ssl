@@ -356,11 +356,15 @@ impl EarlySecret {
     ///
     /// # Errors
     ///
-    /// None for the suites here; the `Result` carries HKDF's errors.
+    /// [`Error::WrongSecretLength`] for an empty shared secret, which no
+    /// key exchange gives.
     pub fn into_handshake_secret(
         self,
         shared_secret: Option<&[u8]>,
     ) -> Result<HandshakeSecret, Error> {
+        if shared_secret.is_some_and(<[u8]>::is_empty) {
+            return Err(Error::WrongSecretLength);
+        }
         self.0.next_stage(shared_secret).map(HandshakeSecret)
     }
 }
@@ -624,9 +628,11 @@ impl FinishedKey {
         }
     }
 
-    /// HMAC under this key with `transcript` absorbed.
-    fn hmac<D: Digest>(&self, transcript: &TranscriptHash) -> Hmac<D> {
-        let mut mac = Hmac::<D>::default();
+    /// HMAC under this key with `transcript` absorbed, keyed in place in
+    /// its heap allocation, so no keyed state is moved or returned by
+    /// value.
+    fn hmac<D: Digest>(&self, transcript: &TranscriptHash) -> Box<Hmac<D>> {
+        let mut mac = Box::<Hmac<D>>::default();
         mac.set_key(self.0.as_bytes());
         mac.update(transcript.as_bytes());
         mac
@@ -733,7 +739,9 @@ impl fmt::Debug for TrafficKeys {
 
 #[cfg(test)]
 mod tests {
-    use super::{EarlySecret, HkdfLabel, PskKind, TrafficSecret, hkdf_expand_label};
+    use super::{
+        EarlySecret, ExporterSecret, HkdfLabel, PskKind, TrafficSecret, hkdf_expand_label,
+    };
     use crate::{CipherSuite, Error, Transcript};
     use oxi_ssl_hash::Algorithm;
 
@@ -909,6 +917,83 @@ mod tests {
         assert_eq!(
             exporter.export(b"label", b"", &mut long),
             Err(Error::OutputTooLong)
+        );
+    }
+
+    /// RFC 9846 §7.5, checked against Python's hmac module by the record
+    /// layer's review: secret [7; 32], label "EXPERIMENTAL-x", context
+    /// "some context", 40 bytes.
+    #[test]
+    fn exporter_with_a_context_matches_known_answers() {
+        let expected = [
+            (
+                CipherSuite::Aes128GcmSha256,
+                "e5da0aa9a3f71cb64ade57b3afdda3f73e4f5ca5f5d3438c0d8acd1b88a702a13ebe6f5b18f48ed6",
+            ),
+            (
+                CipherSuite::Aes256GcmSha384,
+                "579f42b1c06c49530a595e28b37c0e617a2ff0f37d5b37b31b43fde7965c2fc453e3470aa828ad05",
+            ),
+        ];
+        for (suite, hex) in expected {
+            let secret =
+                ExporterSecret::from_bytes(suite, &vec![7; suite.hash_len()]).expect("length");
+            let mut out = [0u8; 40];
+            secret
+                .export(b"EXPERIMENTAL-x", b"some context", &mut out)
+                .expect("exports");
+            let out: alloc::string::String =
+                out.iter().map(|b| alloc::format!("{b:02x}")).collect();
+            assert_eq!(out, hex, "{suite:?}");
+        }
+    }
+
+    #[test]
+    fn an_empty_verify_data_is_refused() {
+        let key = TrafficSecret::from_bytes(SUITE, &[3; 32])
+            .expect("32 bytes")
+            .finished_key()
+            .expect("derives");
+        let mut transcript = Transcript::new();
+        transcript.select(SUITE).expect("selected");
+        let hash = transcript.hash().expect("selected");
+        assert_eq!(key.verify(&hash, &[]), Err(Error::BadFinished));
+    }
+
+    /// A context of 200 bytes, whose length byte has its top bit set: the
+    /// info is built here by hand, byte for byte.
+    #[test]
+    fn a_context_over_127_bytes_keeps_its_whole_length() {
+        let context = [0xab; 200];
+        let mut info = vec![0x00, 0x20, 6 + 10];
+        info.extend_from_slice(b"tls13 resumption");
+        info.push(200);
+        info.extend_from_slice(&context);
+        let mut expected = [0u8; 32];
+        oxi_ssl_hash::hkdf::expand_dyn(Algorithm::Sha256, &[4; 32], &info, &mut expected)
+            .expect("expands");
+        let mut out = [0u8; 32];
+        hkdf_expand_label(
+            Algorithm::Sha256,
+            &[4; 32],
+            b"resumption",
+            &context,
+            &mut out,
+        )
+        .expect("expands");
+        assert_eq!(out, expected);
+        let resumption =
+            super::ResumptionSecret(super::Secret::from_bytes(SUITE, &[4; 32]).expect("32 bytes"));
+        let psk = resumption.ticket_psk(&context).expect("derives");
+        assert_eq!(psk.as_bytes(), expected);
+    }
+
+    #[test]
+    fn an_empty_shared_secret_is_refused() {
+        let early = EarlySecret::new(SUITE, None);
+        assert_eq!(
+            early.into_handshake_secret(Some(&[])).err(),
+            Some(Error::WrongSecretLength)
         );
     }
 }

@@ -12,7 +12,7 @@ use std::io::Write;
 use oxi_ssl::rand::{Rng, SystemRng};
 
 use crate::Io;
-use crate::opts::{Entry, Value};
+use crate::opts::{self, Entry, Value};
 
 /// The `-rand` option.
 pub const RAND: Entry = Entry::opt(
@@ -34,17 +34,17 @@ const SEED_FILE_LEN: usize = 1024;
 /// What the random-state options asked for so far.
 #[derive(Debug, Default)]
 pub struct RandomState {
-    load: Vec<String>,
-    write: Option<String>,
+    load: Vec<Vec<u8>>,
+    write: Option<Vec<u8>>,
 }
 
 impl RandomState {
     /// Records `-rand` or `-writerand` with its value. Returns false for any
     /// other option.
-    pub fn take(&mut self, opt: &str, value: Option<&str>) -> bool {
+    pub fn take(&mut self, opt: &str, value: Option<&[u8]>) -> bool {
         match (opt, value) {
-            ("rand", Some(files)) => self.load.push(files.to_string()),
-            ("writerand", Some(file)) => self.write = Some(file.to_string()),
+            ("rand", Some(files)) => self.load.push(files.to_vec()),
+            ("writerand", Some(file)) => self.write = Some(file.to_vec()),
             _ => return false,
         }
         true
@@ -59,9 +59,14 @@ impl RandomState {
     /// so on stderr.
     pub fn load(&self, io: &mut Io<'_>) -> Result<(), u8> {
         for files in &self.load {
-            for file in std::env::split_paths(files) {
+            for file in std::env::split_paths(&opts::os_str(files)) {
                 if std::fs::File::open(&file).is_err() {
-                    let _ = writeln!(io.stderr, "Can't load {} into RNG", file.display());
+                    say!(
+                        io.stderr,
+                        "Can't load ",
+                        file.as_os_str().as_encoded_bytes(),
+                        " into RNG"
+                    );
                     return Err(1);
                 }
             }
@@ -90,10 +95,10 @@ impl RandomState {
 }
 
 /// Creates or truncates `path`, readable and writable by its owner only.
-fn owner_only(path: &str) -> std::io::Result<std::fs::File> {
+fn owner_only(path: &[u8]) -> std::io::Result<std::fs::File> {
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create(true).truncate(true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    options.open(path)
+    options.open(opts::path(path))
 }
