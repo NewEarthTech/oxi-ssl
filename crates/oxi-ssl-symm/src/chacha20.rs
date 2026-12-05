@@ -202,8 +202,9 @@ impl ChaCha20 {
             if data.is_empty() {
                 return Ok(());
             }
-            let left = (1 << 32) - self.next_block;
-            if data.len() >= LANES * BLOCK_LEN && left >= LANES as u64 {
+            // `remaining` allowed `data`, and no generated keystream is left,
+            // so a whole batch of data has a whole batch of blocks left.
+            if data.len() >= LANES * BLOCK_LEN {
                 let (batch, rest) = data.split_at_mut(LANES * BLOCK_LEN);
                 let mut keystream = [[0u8; BLOCK_LEN]; LANES];
                 blocks(&self.input, self.next_block as u32, &mut keystream);
@@ -214,7 +215,7 @@ impl ChaCha20 {
             } else {
                 // `remaining` showed that at least one block is left.
                 blocks(&self.input, self.next_block as u32, &mut self.buffer);
-                let valid = left.min(LANES as u64);
+                let valid = ((1 << 32) - self.next_block).min(LANES as u64);
                 self.next_block += valid;
                 self.available = valid as usize * BLOCK_LEN;
                 // Blocks past 2^32 − 1 hold a wrapped counter; move the valid

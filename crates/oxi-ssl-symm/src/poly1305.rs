@@ -109,29 +109,25 @@ impl Poly1305 {
             block.zeroize();
         }
         let [mut h0, mut h1, mut h2] = self.h;
-        // Two carry passes bring each limb into its width, so h < 2^130.
-        for _ in 0..2 {
-            h1 += h0 >> 44;
-            h0 &= MASK44;
-            h2 += h1 >> 44;
-            h1 &= MASK44;
-            h0 += 5 * (h2 >> 42);
-            h2 &= MASK42;
-        }
-        h1 += h0 >> 44;
-        h0 &= MASK44;
-
-        // g = h + 5 − 2^130; h ≥ p exactly when g does not borrow, which is
-        // when bit 42 of g2 is set.
+        // `blocks` leaves h0 < 2^44, h1 < 2^44 + 2^7, and h2 < 2^42, so
+        // h < 2^130 + 2^89 < 2p: one conditional subtraction of p reduces it,
+        // and no carry pass is needed first. g = h + 5 − 2^130, carried
+        // through the limbs: g1 < 2^45, so g2 ≤ 2^42 + 1, and h ≥ p exactly
+        // when g does not borrow, which is when bit 42 of g2 is set.
         let g0 = h0 + 5;
         let g1 = h1 + (g0 >> 44);
         let g2 = h2 + (g1 >> 44);
         let use_g = 0u64.wrapping_sub(g2 >> 42);
         h0 = (h0 & !use_g) | (g0 & MASK44 & use_g);
         h1 = (h1 & !use_g) | (g1 & MASK44 & use_g);
-        h2 = (h2 & !use_g) | (g2 & MASK42 & use_g);
+        h2 = (h2 & !use_g) | (g2 & use_g);
 
-        let h = u128::from(h0) | u128::from(h1) << 44 | u128::from(h2) << 88;
+        // The tag is h mod 2^128, so h2's bits from 40 up, 2^130 among them,
+        // fall out. h1 may still run past 44 bits, so the limbs are added,
+        // not ORed.
+        let h = u128::from(h0)
+            .wrapping_add(u128::from(h1) << 44)
+            .wrapping_add(u128::from(h2) << 88);
         let tag = h.wrapping_add(u128::from_le_bytes(self.s)).to_le_bytes();
         self.h = [h0, h1, h2];
         tag
@@ -258,8 +254,9 @@ mod tests {
 
     /// The final reduction at the bounds `blocks` leaves the limbs in:
     /// h0 < 2^44, h1 < 2^44 + 2^7, h2 < 2^42. All ones in every limb, with
-    /// h1 at its bound, is the one input where folding h2 back makes h0 carry
-    /// once more; around p are the inputs where the result is h − p.
+    /// h1 at its bound, is the largest h; around p are the inputs where the
+    /// result switches to h − p; and h1 past 44 bits under an odd h2, with
+    /// h < p, is where the limbs must be added rather than ORed.
     #[test]
     fn final_reduction_at_the_limb_bounds() {
         let p = [MASK44 - 4, MASK44, MASK42];
@@ -271,6 +268,8 @@ mod tests {
             [p[0] - 1, p[1], p[2]],
             [p[0] + 1, p[1], p[2]],
             [0, MASK44 + (1 << 7), MASK42],
+            [0, MASK44 + (1 << 7), 1],
+            [MASK44, MASK44 + (1 << 7), MASK42 - 1],
         ];
         for h in cases {
             let mut mac = Poly1305::new(&[0; 32]);
