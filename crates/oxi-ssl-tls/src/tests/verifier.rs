@@ -175,3 +175,27 @@ fn a_server_verifier_without_a_server_name_refuses_every_server() {
     assert_eq!(outcome(Some("wrong.example")), Err(Error::BadCertificate));
     assert_eq!(outcome(None), Err(Error::BadCertificate));
 }
+
+#[test]
+fn a_server_verifier_without_an_identity_check_passes_any_name() {
+    let authority = Authority::new(40);
+    let outcome = |name| {
+        server_name_outcome(
+            &authority,
+            PathVerifier::for_servers_without_identity_check(authority.store()),
+            name,
+        )
+    };
+    assert_eq!(outcome(Some("localhost")), Ok(()));
+    assert_eq!(outcome(Some("wrong.example")), Ok(()));
+    assert_eq!(outcome(None), Ok(()));
+    // It still checks the chain.
+    assert_eq!(
+        server_name_outcome(
+            &authority,
+            PathVerifier::for_servers_without_identity_check(Authority::new(42).store()),
+            None,
+        ),
+        Err(Error::UnknownCa)
+    );
+}

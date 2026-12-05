@@ -324,6 +324,12 @@ fn server_config(certified: CertifiedKey) -> ServerConfigBuilder {
     ServerConfig::builder(vec![certified])
 }
 
+/// A client checking the server with `verifier` against the name every
+/// fixture certificate carries, `localhost`.
+fn client_config(verifier: Arc<dyn CertificateVerifier>) -> ClientConfigBuilder {
+    ClientConfig::builder(verifier).server_name("localhost")
+}
+
 #[test]
 fn every_group_and_suite_as_client() {
     let (found, _one_at_a_time) = found_oracles("every_group_and_suite_as_client");
@@ -332,7 +338,7 @@ fn every_group_and_suite_as_client() {
         let mut handshakes = 0;
         for group in groups() {
             for &suite in CipherSuite::ALL {
-                let config = ClientConfig::builder(self_verifier(MATRIX_SCHEME))
+                let config = client_config(self_verifier(MATRIX_SCHEME))
                     .cipher_suites(&[suite])
                     .groups(&[group])
                     .key_shares(&[group]);
@@ -416,7 +422,7 @@ fn every_signature_scheme_both_roles() {
                 skipped += 1;
                 continue;
             }
-            let config = ClientConfig::builder(self_verifier(scheme))
+            let config = client_config(self_verifier(scheme))
                 .groups(&[NamedGroup::X25519MlKem768])
                 .key_shares(&[NamedGroup::X25519MlKem768])
                 .signature_schemes(&[scheme]);
@@ -473,7 +479,7 @@ fn a_three_level_ml_dsa_chain_both_roles() {
             chain("leaf.pem"),
         ]);
         args.extend(["-cert_chain".into(), chain("intermediate.pem")]);
-        let config = ClientConfig::builder(root);
+        let config = client_config(root);
         let run = as_client(oracle, &dir, "chain", args, config, get_page);
         assert_eq!(run.scheme, Some(SignatureScheme::MlDsa44));
 
@@ -502,7 +508,7 @@ fn hello_retry_requests_both_roles() {
         let dir = scratch(oracle, "tls13_handshake_oracle");
         let identity = || server_identity(MATRIX_SCHEME);
         // The oracle asks for a share of the one group it takes.
-        let config = ClientConfig::builder(self_verifier(MATRIX_SCHEME))
+        let config = client_config(self_verifier(MATRIX_SCHEME))
             .groups(&[NamedGroup::X25519, NamedGroup::X25519MlKem768])
             .key_shares(&[NamedGroup::X25519]);
         let run = as_client(
@@ -570,7 +576,7 @@ fn client_authentication_both_roles() {
             path_str(&fixtures().join(format!("self/{}.pem", client_scheme.name()))).into(),
             "-verify_return_error".into(),
         ]);
-        let config = ClientConfig::builder(self_verifier(MATRIX_SCHEME))
+        let config = client_config(self_verifier(MATRIX_SCHEME))
             .client_certificate(self_certified(client_scheme));
         let run = as_client(oracle, &dir, "client-auth", args, config, get_page);
         assert!(
@@ -668,7 +674,7 @@ fn key_updates_both_roles() {
     let (found, _one_at_a_time) = found_oracles("key_updates_both_roles");
     for oracle in &found {
         let dir = scratch(oracle, "tls13_handshake_oracle");
-        let config = ClientConfig::builder(self_verifier(MATRIX_SCHEME));
+        let config = client_config(self_verifier(MATRIX_SCHEME));
         let args = www(None, "X25519MLKEM768", server_identity(MATRIX_SCHEME));
         let run = as_client(
             oracle,
@@ -763,7 +769,7 @@ fn cookie_echo(oracle: &Oracle, identity: Vec<String>) -> usize {
     args.extend(identity);
     let server = start_server(oracle, &args);
     let mut tcp = connect(server.port);
-    let config = ClientConfig::builder(self_verifier(MATRIX_SCHEME))
+    let config = client_config(self_verifier(MATRIX_SCHEME))
         .build()
         .expect("config");
     let mut client =
@@ -827,7 +833,7 @@ fn a_mebibyte_each_way_and_close_notify_both_roles() {
         let expected = reversed_lines(&data);
         let mut args = strings(&["-tls1_3", "-rev", "-groups", "X25519MLKEM768"]);
         args.extend(server_identity(MATRIX_SCHEME));
-        let config = ClientConfig::builder(self_verifier(MATRIX_SCHEME));
+        let config = client_config(self_verifier(MATRIX_SCHEME));
         let sent = data.clone();
         as_client(oracle, &dir, "mebibyte", args, config, move |stream, _| {
             let mut back = vec![0u8; expected.len()];
@@ -1063,7 +1069,7 @@ fn record_probe(oracle: &Oracle, probe: Probe) -> Option<(AlertDescription, bool
     let server = start_server(oracle, &args);
     let mut tcp = connect(server.port);
     let lines = Arc::new(Lines::default());
-    let config = ClientConfig::builder(self_verifier(MATRIX_SCHEME))
+    let config = client_config(self_verifier(MATRIX_SCHEME))
         .cipher_suites(&[suite])
         .groups(&[NamedGroup::X25519])
         .key_shares(&[NamedGroup::X25519])
