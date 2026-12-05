@@ -28,10 +28,19 @@
 //!
 //! # Side channels
 //!
-//! Key generation and signing run in time independent of the private key
-//! and of each candidate signature, with the exceptions that section 5.5 of
-//! the CRYSTALS-Dilithium specification (version 3.1, the round-3
-//! submission FIPS 204 standardizes) shows to be safe:
+//! Key generation and signing run in time independent of the private key,
+//! with the exceptions below.
+//!
+//! Signing is a rejection loop. FIPS 204 section 6.2 calls each rejected
+//! candidate "an invalid signature whose release would leak information
+//! about the private key", and section 3.6.3 requires such intermediate
+//! data to be destroyed as soon as it is no longer needed: a rejected
+//! candidate is wiped before the next attempt. The time a signature takes
+//! still shows three things: the number of attempts, which condition of
+//! Algorithm 7 rejected each candidate, and the challenge c of each
+//! candidate, because SampleInBall branches on c̃. Section 5.5 of the
+//! CRYSTALS-Dilithium specification (version 3.1, the round-3 submission
+//! FIPS 204 standardizes) argues the first two are safe to reveal:
 //!
 //! > When performing rejection sampling, our code reveals which of the
 //! > conditions was the reason for the rejection, and in case of the norm
@@ -42,16 +51,25 @@
 //! > secret key when H is modelled as a random oracle and w1 has high
 //! > min-entropy.
 //!
-//! So the number of attempts a signature takes shows, and so does
-//! SampleInBall's branching on the challenge c̃. Each norm check of
-//! Algorithm 7 scans its whole vector and branches once on the result, so
-//! it reveals which condition rejected, as section 5.5 allows, but not
-//! which coefficient failed. Signing checks line 23's bound on r0 before
-//! its bound on z and computes z only for a candidate whose r0 passes, so
-//! most rejected candidates skip that work; the order shows in the time,
-//! and the accepted candidate is the same in either order. Computing the
-//! challenge of a rejected candidate leaks nothing more than section 5.5
-//! says.
+//! The rate at which each condition rejects does not depend on the key.
+//! For z = y + cs1, whatever the coefficient of cs1, 2β + 1 of the 2γ1
+//! values of a coefficient of y put z outside the bound; measured on
+//! ML-DSA-65 keys with every coefficient of s set to 0, +4, and −4, a
+//! candidate whose r0 passes fails z at rates of 0.381, 0.383, and 0.378.
+//! Each norm check scans its whole vector and branches once on the result,
+//! so it reveals which condition rejected, but not which coefficient.
+//!
+//! The challenges of rejected candidates are not harmless in every setting.
+//! Zhou, Wang, Sun, and Yu, "Rejected Signatures' Challenges Pose New
+//! Challenges" (TCHES 2025(4), IACR ePrint 2025/214), recover the key from
+//! rejected candidates' c together with their rejected z, which they read
+//! from the power drawn by the NTT and the norm check. Timing gives an
+//! observer c but not z, and FIPS 204 sets no order on the two conditions
+//! of line 23, so signing checks r0 before z and computes z only for a
+//! candidate whose r0 passes: a rejected z then exists in about 12% of
+//! attempts rather than 38% (ML-DSA-65, measured), and the accepted
+//! candidate is the same in either order. Nothing here defends against
+//! power or electromagnetic analysis.
 //!
 //! ExpandS (Algorithm 33) samples s1 and s2 by rejection from SHAKE256
 //! output and branches on whether each half-byte is accepted. Which

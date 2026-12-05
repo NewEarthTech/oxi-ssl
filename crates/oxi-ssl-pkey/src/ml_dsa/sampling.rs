@@ -2,8 +2,9 @@
 //!
 //! RejNTTPoly and SampleInBall branch on their XOF output. ExpandA's output
 //! is public. The challenge c of an accepted signature is public, and that
-//! of a rejected one reveals nothing about the key (CRYSTALS-Dilithium
-//! specification 3.1, section 5.5, quoted in the module docs of `ml_dsa`).
+//! of a rejected one shows in SampleInBall's time; the module docs of
+//! `ml_dsa` ("Side channels") explain why that is accepted and what an
+//! attacker who also learns the rejected z can do with it.
 //!
 //! RejBoundedPoly, which ExpandS calls, branches on whether each half-byte
 //! of secret XOF output is accepted. The accepted half-bytes become s1 and

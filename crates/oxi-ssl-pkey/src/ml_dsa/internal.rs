@@ -567,10 +567,15 @@ impl<const K: usize, const L: usize> Private<K, L> {
     /// work for a candidate stops at the first condition it fails: z, which
     /// needs L more inverse NTTs, is computed only for a candidate whose r0
     /// passes, as about one in three does. Those are the only branches on a
-    /// candidate, and section 5.5 of the Dilithium specification shows the
-    /// number of attempts and the condition that rejected to be safe to
-    /// reveal. Checking the two conditions of line 23 in the other order
-    /// accepts the same candidate.
+    /// candidate, so the time shows the number of attempts and the condition
+    /// that rejected each one, and SampleInBall's time shows each
+    /// candidate's challenge. The module documentation ("Side channels")
+    /// sets out why that is allowed (FIPS 204 sections 3.6.3 and 6.2, and
+    /// section 5.5 of the Dilithium specification), and why computing z
+    /// only after r0 passes leaves fewer rejected z values for the attack of
+    /// Zhou, Wang, Sun, and Yu (IACR ePrint 2025/214), which needs a
+    /// rejected candidate's c and z. Checking the two conditions of line 23
+    /// in the other order accepts the same candidate.
     pub(super) fn sign_mu(&self, mu: &[u8; 64], rnd: &[u8; 32]) -> Option<Vec<u8>> {
         // Line 7: ρ″ ← H(K ‖ rnd ‖ μ, 64).
         let mut rho_double_prime = Zeroizing::new([0u8; 64]);
