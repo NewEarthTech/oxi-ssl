@@ -1402,10 +1402,16 @@ fn fixtures_report_like_verify() {
         println!("unexplained: {line}");
     }
     assert!(unexplained.is_empty(), "{} unexplained", unexplained.len());
+    let ran = |version: &str| {
+        version == "*"
+            || oracles
+                .iter()
+                .any(|oracle| oracle.version.contains(version))
+    };
     let stale: Vec<_> = DIFFERENCES
         .iter()
         .zip(&used)
-        .filter(|(_, used)| !**used)
+        .filter(|((version, ..), used)| !**used && ran(version))
         .collect();
     assert!(
         stale.is_empty(),
