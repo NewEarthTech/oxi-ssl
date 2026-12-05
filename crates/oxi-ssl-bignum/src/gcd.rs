@@ -32,7 +32,6 @@ struct Coefficients<'a> {
     next_u: Zeroizing<Vec<u64>>,
     next_v: Zeroizing<Vec<u64>>,
     m: &'a [u64],
-    m0inv: u64,
 }
 
 impl Uint {
@@ -44,10 +43,11 @@ impl Uint {
     /// `(1 + (self - t) m) / self` with `t = m^-1 mod self`, which needs
     /// only an odd-modulus inverse and an exact division.
     pub fn inv_mod(&self, m: &Uint) -> CtOption<Uint> {
-        let (inverse, invertible) = if bool::from(m.is_odd()) {
-            self.inv_mod_odd(m)
+        let mut inverse = Uint::zero(m.nlimbs());
+        let invertible = if bool::from(m.is_odd()) {
+            self.inv_mod_odd(m, &mut inverse)
         } else {
-            self.inv_mod_even(m)
+            self.inv_mod_even(m, &mut inverse)
         };
         CtOption::new(inverse, invertible)
     }
@@ -56,7 +56,8 @@ impl Uint {
     /// `gcd(0, 0) = 0`.
     pub fn gcd(&self, rhs: &Uint) -> Uint {
         // The binary GCD gives gcd(0, y) = y and gcd(x, 0) = x by itself.
-        let (mut g, shift) = gcd_parts(self, rhs);
+        let mut shift = 0;
+        let mut g = gcd_parts(self, rhs, &mut shift);
         limb::shl_secret(&mut g, shift);
         Uint::from_limbs(&g)
     }
@@ -66,7 +67,8 @@ impl Uint {
     pub fn lcm(&self, rhs: &Uint) -> Uint {
         // self / gcd times rhs, which is 0 when either is 0 by itself.
         let width = self.nlimbs().max(rhs.nlimbs());
-        let (odd, shift) = gcd_parts(self, rhs);
+        let mut shift = 0;
+        let odd = gcd_parts(self, rhs, &mut shift);
         let mut a = limb::widened(self.as_limbs(), width);
         limb::shr_secret(&mut a, shift);
         let mut quotient = limb::scratch(width);
@@ -74,9 +76,10 @@ impl Uint {
         Uint::from_limbs(&quotient[..self.nlimbs()]).mul(rhs)
     }
 
-    /// `self^-1 mod m` for odd `m`, and whether it exists; the value is
-    /// meaningless when it does not. The time depends on the widths only.
-    pub(crate) fn inv_mod_odd(&self, m: &Uint) -> (Uint, Choice) {
+    /// Writes `self^-1 mod m`, for odd `m`, into `out` (of `m`'s width), and
+    /// returns whether it exists; the value is meaningless when it does not.
+    /// The time depends on the widths only.
+    pub(crate) fn inv_mod_odd(&self, m: &Uint, out: &mut Uint) -> Choice {
         let width = self.nlimbs().max(m.nlimbs());
         let mut a = limb::widened(self.as_limbs(), width);
         let mut b = limb::widened(m.as_limbs(), width);
@@ -86,28 +89,31 @@ impl Uint {
             next_u: limb::scratch(m.nlimbs()),
             next_v: limb::scratch(m.nlimbs()),
             m: m.as_limbs(),
-            m0inv: limb::neg_inv64(m.as_limbs().first().copied().unwrap_or(1)),
         };
         run(&mut a, &mut b, Some(&mut coefficients));
         let one = Uint::one(width);
-        let invertible = limb::eq(&b, one.as_limbs()) & limb::is_zero(&a) & !m.ct_eq(&Uint::one(1));
-        (Uint::from_limbs(&coefficients.v), invertible)
+        for (o, &v) in out.as_limbs_mut().iter_mut().zip(coefficients.v.iter()) {
+            *o = v;
+        }
+        limb::eq(&b, one.as_limbs()) & limb::is_zero(&a) & !m.ct_eq(&Uint::one(1))
     }
 
-    /// `self^-1 mod m` for even `m`, and whether it exists, as
-    /// [`Uint::inv_mod`] describes.
-    fn inv_mod_even(&self, m: &Uint) -> (Uint, Choice) {
+    /// Writes `self^-1 mod m`, for even `m`, into `out` (of `m`'s width), and
+    /// returns whether it exists, as [`Uint::inv_mod`] describes.
+    fn inv_mod_even(&self, m: &Uint, out: &mut Uint) -> Choice {
         let width = m.nlimbs();
         if !bool::from(self.is_odd()) {
-            return (Uint::zero(width), Choice::from(0));
+            return Choice::from(0);
         }
         let x = self;
         let Ok(x_modulus) = Modulus::new(x) else {
             // x is 1, its own inverse modulo any m > 1.
-            return (Uint::one(width), m.ct_gt(&Uint::one(1)));
+            *out = Uint::one(width);
+            return m.ct_gt(&Uint::one(1));
         };
         let m_mod_x = x_modulus.reduce(m);
-        let (t, invertible) = m_mod_x.inv_mod_odd(x);
+        let mut t = Uint::zero(x.nlimbs());
+        let invertible = m_mod_x.inv_mod_odd(x, &mut t);
         let mut k = x.clone();
         k.sub_assign(&t);
         let mut numerator = k.mul(m);
@@ -115,15 +121,17 @@ impl Uint {
         // The quotient is below m, so its low limbs hold it.
         let mut quotient = limb::scratch(numerator.nlimbs());
         div_exact(&mut quotient, numerator.as_limbs(), x.as_limbs());
-        (
-            Uint::from_limbs(&quotient[..width]),
-            invertible & !m.is_zero(),
-        )
+        for (o, &q) in out.as_limbs_mut().iter_mut().zip(quotient.iter()) {
+            *o = q;
+        }
+        invertible & !m.is_zero()
     }
 }
 
-/// `gcd(x, y)` split as `(g, s)` with `g` odd (or 0) and `gcd = g 2^s`.
-fn gcd_parts(x: &Uint, y: &Uint) -> (Zeroizing<Vec<u64>>, u64) {
+/// `gcd(x, y)` split as `g` odd (or 0) and `shift`, with `gcd = g 2^shift`.
+/// The shift goes out through its own slot, so that no value beside the
+/// buffer's length is secret.
+fn gcd_parts(x: &Uint, y: &Uint, shift_out: &mut u64) -> Zeroizing<Vec<u64>> {
     let width = x.nlimbs().max(y.nlimbs());
     let mut a = limb::widened(x.as_limbs(), width);
     let mut b = limb::widened(y.as_limbs(), width);
@@ -142,7 +150,8 @@ fn gcd_parts(x: &Uint, y: &Uint) -> (Zeroizing<Vec<u64>>, u64) {
     let b_even = !limb::choice(b.first().copied().unwrap_or(0));
     limb::cond_swap(&mut a, &mut b, b_even);
     run(&mut a, &mut b, None);
-    (b, shift)
+    *shift_out = shift;
+    b
 }
 
 /// The binary GCD of `a` and odd `b` (equal widths). Leaves `a = 0` and
@@ -168,8 +177,8 @@ fn run(a: &mut [u64], b: &mut [u64], mut coefficients: Option<&mut Coefficients<
         a.copy_from_slice(&next_a);
         b.copy_from_slice(&next_b);
         if let Some(c) = coefficients.as_deref_mut() {
-            combine_mod(&mut c.next_u, &c.u, &c.v, f0, g0, c.m, c.m0inv);
-            combine_mod(&mut c.next_v, &c.u, &c.v, f1, g1, c.m, c.m0inv);
+            combine_mod(&mut c.next_u, &c.u, &c.v, f0, g0, c.m);
+            combine_mod(&mut c.next_v, &c.u, &c.v, f1, g1, c.m);
             core::mem::swap(&mut c.u, &mut c.next_u);
             core::mem::swap(&mut c.v, &mut c.next_v);
         }
@@ -250,7 +259,10 @@ fn combine_shift(out: &mut [u64], a: &[u64], b: &[u64], f: i64, g: i64) -> Choic
 
 /// `out = (u f + v g) / 2^31 mod m`, for `u, v < m` and `|f| + |g| <=
 /// 2^31`, all of `m`'s width.
-fn combine_mod(out: &mut [u64], u: &[u64], v: &[u64], f: i64, g: i64, m: &[u64], m0inv: u64) {
+fn combine_mod(out: &mut [u64], u: &[u64], v: &[u64], f: i64, g: i64, m: &[u64]) {
+    // Recomputed per call rather than kept beside the buffers' lengths, so
+    // that no length shares a stack slot with a secret.
+    let m0inv = limb::neg_inv64(m.first().copied().unwrap_or(1));
     let low = u
         .first()
         .copied()
