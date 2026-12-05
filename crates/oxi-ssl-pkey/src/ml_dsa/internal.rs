@@ -51,20 +51,26 @@ fn absorb_w1(hasher: &mut Shake256, w1: &Poly, bits: Width) {
     buffer.zeroize();
 }
 
-/// Whether some |x| of `values` is at least `bound`, for values and bound
-/// within ±2^29.
-///
+/// Negative exactly when |x| ≥ `bound`, for x and bound within ±2^29:
 /// bound − 1 − x and bound − 1 + x are both non-negative exactly when
-/// |x| < bound, so their OR over every value is negative exactly when some
-/// |x| reaches the bound. Every value is scanned and none becomes a mask or
-/// a select: only the sign of the OR, the answer, decides anything.
-fn any_at_least(values: impl Iterator<Item = i32>, bound: i32) -> bool {
-    values.fold(0, |acc, x| acc | (bound - 1 - x) | (bound - 1 + x)) < 0
+/// |x| < bound.
+///
+/// A norm check ORs this over every value of its vector, so the OR is
+/// negative exactly when some |x| reaches the bound. Every value is scanned
+/// and none becomes a mask or a select: only the sign of the OR, the
+/// answer, decides anything.
+fn outside(x: i32, bound: i32) -> i32 {
+    (bound - 1 - x) | (bound - 1 + x)
 }
 
-/// Every coefficient of `polys`, in order.
-fn coefficients(polys: &[Poly]) -> impl Iterator<Item = i32> {
-    polys.iter().flat_map(|p| p.0.iter().copied())
+/// Whether some |x| of the coefficients of `polys` is at least `bound`, the
+/// OR of [`outside`] over all of them, one polynomial at a time so that
+/// the compiler vectorizes it.
+fn any_at_least(polys: &[Poly], bound: i32) -> bool {
+    let or = polys.iter().fold(0, |acc, p| {
+        p.0.iter().fold(acc, |acc, &x| acc | outside(x, bound))
+    });
+    or < 0
 }
 
 /// Puts `bytes` in `slot`, the empty encoding of a key built from `EMPTY`.
@@ -202,7 +208,7 @@ impl<const K: usize, const L: usize> Public<K, L> {
             return false;
         }
         // Line 13, first condition, checked early: ‖z‖∞ < γ1 − β.
-        if any_at_least(coefficients(z), spec.gamma1 - spec.beta) {
+        if any_at_least(z, spec.gamma1 - spec.beta) {
             return false;
         }
         // Line 8: c ← SampleInBall(c̃).
@@ -376,10 +382,7 @@ impl<const K: usize, const L: usize> Private<K, L> {
         {
             unpack(bytes, Some(spec.eta), spec.eta_bits, poly);
         }
-        if any_at_least(
-            coefficients(&scratch.s1).chain(coefficients(&scratch.s2)),
-            spec.eta + 1,
-        ) {
+        if any_at_least(&scratch.s1, spec.eta + 1) | any_at_least(&scratch.s2, spec.eta + 1) {
             return None;
         }
         // Re-encoding copies ρ, K, s1, and s2 and derives tr and t0, so it
@@ -560,15 +563,17 @@ impl<const K: usize, const L: usize> Private<K, L> {
         } = attempt;
         // w is in [0, q) and cs2 below 32q, so w + 32q − cs2 is positive
         // and below 33q.
+        let bound = gamma2.value() - spec.beta;
+        let mut too_long = 0;
         for (r, s2_hat) in r.iter_mut().zip(&self.s2_hat) {
             multiply(product, c_hat, s2_hat);
             inverse_ntt(product);
             for (r, &x) in r.0.iter_mut().zip(&product.0) {
                 *r = mod_q(*r as u32 + 32 * QU - x);
+                too_long |= outside(gamma2.low_bits(*r), bound);
             }
         }
-        let r0 = coefficients(r).map(|c| gamma2.low_bits(c));
-        !any_at_least(r0, gamma2.value() - spec.beta)
+        too_long >= 0
     }
 
     /// Lines 18, 20, and 23 (first condition) of Algorithm 7: the response
@@ -581,14 +586,17 @@ impl<const K: usize, const L: usize> Private<K, L> {
         } = attempt;
         // The inverse NTT leaves cs1 below 32q, and its true value is
         // within β, so mod± q gives it.
+        let bound = spec.gamma1 - spec.beta;
+        let mut too_long = 0;
         for (z, s1_hat) in z.iter_mut().zip(&self.s1_hat) {
             multiply(product, c_hat, s1_hat);
             inverse_ntt(product);
             for (z, &x) in z.0.iter_mut().zip(&product.0) {
                 *z += mod_pm_q(x);
+                too_long |= outside(*z, bound);
             }
         }
-        !any_at_least(coefficients(z), spec.gamma1 - spec.beta)
+        too_long >= 0
     }
 
     /// Lines 25 to 28 of Algorithm 7, for a candidate that passed line 23:
@@ -599,34 +607,30 @@ impl<const K: usize, const L: usize> Private<K, L> {
         let Attempt {
             r,
             h,
-            ct0,
             c_hat,
             product,
             ..
         } = attempt;
         let mut ones = 0;
-        let mut ct0_too_long = false;
+        let mut ct0_too_long = 0;
         for ((h, r), t0_hat) in h.iter_mut().zip(r.iter()).zip(&self.t0_hat) {
-            // Line 25: ⟨⟨ct0⟩⟩, centered from below 32q. Its true value is
-            // within τ·2^12 < q/2, so mod± q gives it.
             multiply(product, c_hat, t0_hat);
             inverse_ntt(product);
-            for (c, &x) in ct0.0.iter_mut().zip(&product.0) {
-                *c = mod_pm_q(x);
-            }
-            // Line 26: h ← MakeHint(−⟨⟨ct0⟩⟩, w − ⟨⟨cs2⟩⟩ + ⟨⟨ct0⟩⟩):
-            // whether the high bits of r + ct0 and of r differ. r is in
-            // [0, q) and ct0 within (q − 1)/2, so r + ct0 + q is positive
-            // and below 3q.
-            for ((h, &r), &ct0) in h.0.iter_mut().zip(&r.0).zip(&ct0.0) {
+            for ((h, &r), &x) in h.0.iter_mut().zip(&r.0).zip(&product.0) {
+                // Line 25: ⟨⟨ct0⟩⟩, centered from below 32q. Its true value
+                // is within τ·2^12 < q/2, so mod± q gives it.
+                let ct0 = mod_pm_q(x);
+                // Line 26: h ← MakeHint(−⟨⟨ct0⟩⟩, w − ⟨⟨cs2⟩⟩ +
+                // ⟨⟨ct0⟩⟩): whether the high bits of r + ct0 and of r
+                // differ. r is in [0, q) and ct0 within (q − 1)/2, so
+                // r + ct0 + q is positive and below 3q.
                 *h = gamma2.make_hint(mod_q((r + ct0 + Q) as u32), r);
                 ones += *h;
+                ct0_too_long |= outside(ct0, gamma2.value());
             }
-            // Line 28, first condition, one polynomial at a time.
-            ct0_too_long |= any_at_least(ct0.0.iter().copied(), gamma2.value());
         }
         // Line 28: reject if ‖⟨⟨ct0⟩⟩‖∞ ≥ γ2 or h has more than ω ones.
-        !(ct0_too_long | (ones as usize > spec.omega))
+        !((ct0_too_long < 0) | (ones as usize > spec.omega))
     }
 }
 
@@ -641,8 +645,6 @@ struct Attempt<const K: usize, const L: usize> {
     h: [Poly; K],
     /// HighBits of one polynomial of w.
     w1: Poly,
-    /// ⟨⟨ct0⟩⟩ of one polynomial.
-    ct0: Poly,
     c: Poly,
     c_hat: Ntt,
     /// One product and its inverse NTT.
@@ -657,7 +659,6 @@ impl<const K: usize, const L: usize> Attempt<K, L> {
         r: [const { Poly::ZERO }; K],
         h: [const { Poly::ZERO }; K],
         w1: Poly::ZERO,
-        ct0: Poly::ZERO,
         c: Poly::ZERO,
         c_hat: Ntt::ZERO,
         product: Ntt::ZERO,
@@ -689,7 +690,6 @@ impl<const K: usize, const L: usize> Zeroize for Attempt<K, L> {
         self.r.zeroize();
         self.h.zeroize();
         self.w1.zeroize();
-        self.ct0.zeroize();
         self.c.zeroize();
         self.c_hat.zeroize();
         self.product.zeroize();
