@@ -10,6 +10,7 @@ use oxi_ssl_rand::Rng;
 use subtle::{ConstantTimeGreater, ConstantTimeLess};
 use zeroize::Zeroizing;
 
+use super::primitive::blinding;
 use super::{Error, RsaPrivateKey, RsaPublicKey};
 
 /// Random draws for a secret before giving up. Each draw is cut to the
@@ -123,7 +124,10 @@ impl RsaPrivateKey {
         if !bool::from(c.ct_lt(&n_minus_one(n.modulus()))) {
             return Err(Error::CiphertextOutOfRange);
         }
-        super::wiping_stack(|| self.rsadp(&c, rng))
+        super::wiping_stack(|| {
+            let (r, r_inv) = blinding(n, rng)?;
+            self.rsadp(&c, &r, &r_inv)
+        })
     }
 }
 

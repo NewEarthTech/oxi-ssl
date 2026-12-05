@@ -165,12 +165,17 @@ fn generated(bits: usize) -> RsaPrivateKey {
         .unwrap_or_else(|err| panic!("{err}"))
 }
 
-/// Keys of 11, 12, 16, and 18 bytes, from primes the 4.1.1 oracle drew
+/// Keys of 11, 12, 13, 16, and 18 bytes, from primes the 4.1.1 oracle drew
 /// with `openssl prime -generate`: the shortest that holds PKCS#1 v1.5
-/// padding, one byte more, a 128-bit key, and another size where the
-/// synthetic-length mask has a bit more than the draft's.
+/// padding, one byte more, a size where `k - 9` is a power of two, a
+/// 128-bit key, and another size where the synthetic-length mask has a bit
+/// more than the draft's.
 fn small_key(k: usize) -> RsaPrivateKey {
     let (p, q): (&[u8], &[u8]) = match k {
+        13 => (
+            &[0x0f, 0xc7, 0xa8, 0xf4, 0xea, 0x07, 0x7d],
+            &[0x0f, 0xe0, 0x40, 0xa4, 0xd5, 0xbf, 0xcd],
+        ),
         11 => (
             &[0x0c, 0x85, 0x31, 0x77, 0x49, 0xc5],
             &[0x0e, 0xc6, 0x12, 0xc5, 0x1f, 0x21],
@@ -309,6 +314,69 @@ fn oaep_round_trips_with_the_oracles_under_every_hash_pair() {
         }
         eprintln!(
             "{}: OAEP {checked} hash pairs and labels, each way",
+            oracle.version
+        );
+    }
+}
+
+/// Each fixed-length hash outside [`HASHES`]: MD5, MD5-SHA1, RIPEMD-160,
+/// SHA-256/192, BLAKE2b-512, BLAKE2s-256, and KECCAK-224 to 512. Both
+/// oracles take every one as the label hash and as the MGF1 hash.
+fn other_hashes() -> Vec<Algorithm> {
+    Algorithm::ALL
+        .iter()
+        .copied()
+        .filter(|algorithm| !algorithm.is_xof() && !HASHES.contains(algorithm))
+        .collect()
+}
+
+#[test]
+fn oaep_round_trips_with_the_oracles_under_the_other_hashes() {
+    let keys = draft_keys();
+    let files = files(keys[0].clone());
+    let public = files.key.public_key();
+    let k = public.size();
+    let others = other_hashes();
+    assert_eq!(others.len(), 10);
+    let mut rng = TestRng(9);
+    for oracle in oracles_or_skip("oaep_round_trips_with_the_oracles_under_the_other_hashes") {
+        let mut checked = 0;
+        for &other in &others {
+            for (digest, mgf1) in [
+                (other, Algorithm::Sha256),
+                (Algorithm::Sha256, other),
+                (other, other),
+            ] {
+                let params = OaepParams::new(digest)
+                    .with_mgf1_digest(mgf1)
+                    .with_label(b"label");
+                let options = oaep_options(&params);
+                let longest = k - 2 * digest.output_len() - 2;
+                let message: Vec<u8> = (0..longest).map(|i| (i * 5) as u8).collect();
+                let ciphertext = public
+                    .encrypt_oaep(&params, &message, &mut rng)
+                    .unwrap_or_else(|err| panic!("{err}"));
+                let theirs = oracle_decrypt(&oracle, &files, &ciphertext, &options);
+                assert_eq!(
+                    theirs.as_ref(),
+                    Ok(&message),
+                    "{}: oracle decrypts ours, {options:?}",
+                    oracle.version
+                );
+                let ciphertext = oracle_encrypt(&oracle, &files.public, &message, &options)
+                    .unwrap_or_else(|err| panic!("{}: {err}", oracle.version));
+                let decrypted = files.key.decrypt_oaep(&params, &ciphertext, &mut rng);
+                assert_eq!(
+                    decrypted.as_deref(),
+                    Ok(&message),
+                    "{}: we decrypt the oracle's, {options:?}",
+                    oracle.version
+                );
+                checked += 1;
+            }
+        }
+        eprintln!(
+            "{}: OAEP with the other hashes, {checked} pairs, each way",
             oracle.version
         );
     }
@@ -536,14 +604,18 @@ fn padding_cases(key: &RsaPrivateKey, rng: &mut TestRng) -> Vec<(String, Vec<u8>
 #[test]
 fn implicit_rejection_matches_the_oracles_byte_for_byte() {
     // 12, 18, and 266 bytes are sizes where OpenSSL's synthetic-length
-    // mask is one bit longer than the draft's.
+    // mask is one bit longer than the draft's. At 13 and 137 bytes k - 9 is
+    // a power of two, where a mask one bit longer still than OpenSSL's
+    // would show.
     let mut keys = vec![
         small_key(11),
         small_key(12),
+        small_key(13),
         small_key(16),
         small_key(18),
         generated(512),
         generated(1025),
+        generated(1096),
         generated(2128),
     ];
     keys.extend(draft_keys());
@@ -611,7 +683,21 @@ fn ciphertext_errors_match_the_oracles() {
         ("n - 1", near_n(public, -1)),
     ];
     let oaep = OaepParams::default();
+    // SHA-512 needs a key of 2 * 64 + 2 = 130 bytes, more than this one's
+    // 128, but a bad ciphertext is named before the key's size.
+    let sha512 = OaepParams::new(Algorithm::Sha512);
+    let sha512_cases: [(&str, Vec<u8>); 3] = [
+        ("empty", vec![]),
+        ("k + 1 bytes", [&[0][..], &valid].concat()),
+        ("n", public.n()),
+    ];
     for oracle in oracles_or_skip("ciphertext_errors_match_the_oracles") {
+        for (name, ciphertext) in &sha512_cases {
+            let mine = ours(key.decrypt_oaep(&sha512, ciphertext, &mut rng));
+            let theirs = oracle_decrypt(&oracle, &files, ciphertext, &oaep_options(&sha512));
+            assert_ne!(mine, Err(openssl_reason(Error::OaepDecoding).to_string()));
+            assert_eq!(mine, theirs, "{} oaep sha512: {name}", oracle.version);
+        }
         for (name, ciphertext) in &cases {
             let pairs = [
                 (
