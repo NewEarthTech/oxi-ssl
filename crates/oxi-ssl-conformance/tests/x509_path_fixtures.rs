@@ -24,7 +24,8 @@ use std::path::{Path, PathBuf};
 
 use oxi_ssl::asn1::ObjectIdentifier;
 use oxi_ssl::x509::{
-    Certificate, Purpose, ReferenceIdentity, TrustStore, VerifyOptions, date_time_from_unix, verify,
+    Certificate, Error, Purpose, ReferenceIdentity, TrustStore, VerifyErrorKind, VerifyOptions,
+    date_time_from_unix, verify,
 };
 use oxi_ssl_conformance::kat::vectors_dir;
 
@@ -534,4 +535,22 @@ fn fixtures_against_both_oracles() {
         "differences that no longer occur: {stale:?}"
     );
     assert_eq!(reference.len(), 853);
+}
+
+/// An RSA chain fails on the RSA signature with the typed unsupported-key
+/// error until oxi-ssl reads RSA keys.
+#[test]
+fn rsa_chains_fail_with_the_unsupported_key_error() {
+    let dir = root("4.1.1").join("chain/rsa");
+    let read = |file: &str| read_certificates(&dir.join(file)).unwrap_or_else(|_| panic!("{file}"));
+    let mut store = TrustStore::new();
+    for certificate in read("trusted.pem") {
+        store.add(certificate);
+    }
+    let leaf = read("leaf.pem").into_iter().next().expect("leaf");
+    let options = VerifyOptions::new(date_time_from_unix(1_780_272_000).expect("time"));
+    let error = verify(&leaf, &read("untrusted.pem"), &store, &options).expect_err("RSA");
+    assert_eq!(error.kind(), VerifyErrorKind::UnableToDecodeIssuerPublicKey);
+    assert_eq!(error.cause(), Some(Error::UnsupportedKey));
+    assert_eq!(error.depth(), 1);
 }
