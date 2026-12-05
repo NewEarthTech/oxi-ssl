@@ -18,8 +18,9 @@
 //!    check, made with a key the trust anchor vouches for.
 //! 3. Revocation.
 //! 4. Name constraints from the anchor down.
-//! 5. Policies: an invalid policy extension (42) before no explicit
-//!    policy (43).
+//! 5. Policies from the anchor down: at each certificate, an empty graph
+//!    under an explicit-policy requirement (43), then an invalid policy
+//!    extension or mapping (42); 43 at the end of the path last.
 //!
 //! The trust anchor is a certificate here, and, as OpenSSL does, its trust
 //! settings, its validity period, its CA marks, its pathLenConstraint, its
@@ -395,7 +396,6 @@ fn policies(
     } else {
         start
     };
-    let mut no_explicit_policy = false;
     for depth in (0..n).rev() {
         let Some(&facts) = path.get(depth) else {
             continue;
@@ -412,8 +412,11 @@ fn policies(
             }
             _ => None,
         };
+        // Section 6.1.3 (f): both oracles stop here with 43 when the graph
+        // is empty and an explicit policy is required, before any later
+        // certificate's 42 (`order/nullgraph-pol42`).
         if explicit_policy == 0 && graph.is_none() {
-            no_explicit_policy = true;
+            return Err(VerifyError::new(VerifyErrorKind::NoExplicitPolicy, 0));
         }
         if last {
             // Section 6.1.5, wrap-up.
@@ -428,7 +431,7 @@ fn policies(
                 .as_ref()
                 .map(|graph| graph.user_constrained(&options.initial_policies))
                 .unwrap_or_default();
-            if no_explicit_policy || (explicit_policy == 0 && policies.is_empty()) {
+            if explicit_policy == 0 && policies.is_empty() {
                 return Err(VerifyError::new(VerifyErrorKind::NoExplicitPolicy, 0));
             }
             return Ok(policies);
