@@ -306,12 +306,27 @@ macro_rules! blake2_types {
                 if !(1..=Self::MAX_OUTPUT_LEN).contains(&output_len) {
                     return Err(Error::InvalidOutputLength);
                 }
+                Ok(Self::of_len(output_len))
+            }
+
+            /// A state of `output_len` bytes, which the caller in this crate
+            /// keeps from 1 to [`MAX_OUTPUT_LEN`](Self::MAX_OUTPUT_LEN).
+            pub(crate) fn of_len(output_len: usize) -> Self {
                 let mut state = Self {
                     core: <$core>::zeroed(),
                     out_len: output_len,
                 };
                 state.core.init(output_len, &[], &[], &[]);
-                Ok(state)
+                state
+            }
+
+            /// [`finalize_into`](Self::finalize_into) for a caller in this
+            /// crate that passes an `out` of the output length.
+            pub(crate) fn finish_into(&mut self, out: &mut [u8]) {
+                wiping_stack::<STACK_WORDS, _>(|| {
+                    self.core.finish(out);
+                    self.core.init(self.out_len, &[], &[], &[]);
+                });
             }
 
             /// The output length in bytes.
@@ -336,10 +351,7 @@ macro_rules! blake2_types {
                 if out.len() != self.out_len {
                     return Err(Error::WrongOutputLength);
                 }
-                wiping_stack::<STACK_WORDS, _>(|| {
-                    self.core.finish(out);
-                    self.core.init(self.out_len, &[], &[], &[]);
-                });
+                self.finish_into(out);
                 Ok(())
             }
         }

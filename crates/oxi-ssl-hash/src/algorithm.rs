@@ -27,11 +27,19 @@ pub enum Error {
     /// An output length was asked for that the function does not give: a
     /// BLAKE2 digest or MAC of 0 bytes or over 64 (BLAKE2b) or 32 (BLAKE2s).
     InvalidOutputLength,
-    /// A MAC key is shorter or longer than the MAC takes.
+    /// A MAC key is shorter or longer than the MAC takes, or a key
+    /// derivation's secret is empty where OpenSSL refuses an empty one.
     InvalidKeyLength,
     /// A parameter is outside the range its function takes, such as a BLAKE2
-    /// salt longer than 16 bytes.
+    /// salt longer than 16 bytes or an scrypt cost that is not a power of
+    /// two.
     InvalidParameter,
+    /// A memory-hard key derivation (scrypt or Argon2) would need more
+    /// memory than the caller's limit allows, or than could be allocated.
+    MemoryLimit,
+    /// A memory-hard key derivation would take more work than the caller's
+    /// limit allows.
+    WorkLimit,
 }
 
 impl core::fmt::Display for Error {
@@ -51,6 +59,10 @@ impl core::fmt::Display for Error {
             }
             Self::InvalidKeyLength => f.write_str("the key length is outside the range allowed"),
             Self::InvalidParameter => f.write_str("a parameter is outside the range allowed"),
+            Self::MemoryLimit => {
+                f.write_str("the derivation needs more memory than the limit allows")
+            }
+            Self::WorkLimit => f.write_str("the derivation takes more work than the limit allows"),
         }
     }
 }

@@ -87,12 +87,12 @@ struct States<const RATE: usize> {
 }
 
 /// KMAC over the sponge of rate `RATE`.
-struct Kmac<const RATE: usize> {
+pub(crate) struct Kmac<const RATE: usize> {
     states: Box<States<RATE>>,
 }
 
 impl<const RATE: usize> Kmac<RATE> {
-    fn new(key: &[u8], custom: &[u8]) -> Result<Self, Error> {
+    pub(crate) fn new(key: &[u8], custom: &[u8]) -> Result<Self, Error> {
         if !(MIN_KEY_LEN..=MAX_KEY_LEN).contains(&key.len()) {
             return Err(Error::InvalidKeyLength);
         }
@@ -115,7 +115,20 @@ impl<const RATE: usize> Kmac<RATE> {
     }
 
     fn update(&mut self, data: &[u8]) {
-        wiping_stack::<STACK_WORDS, _>(|| self.states.running.absorb(data));
+        wiping_stack::<STACK_WORDS, _>(|| self.absorb(data));
+    }
+
+    /// [`update`](Self::update) without the stack wipe, for callers in this
+    /// crate that run under their own.
+    pub(crate) fn absorb(&mut self, data: &[u8]) {
+        self.states.running.absorb(data);
+    }
+
+    /// [`finalize_into`](Self::finalize_into) without the stack wipe.
+    pub(crate) fn finish_into(&mut self, out: &mut [u8]) {
+        self.end_input(8 * out.len() as u128);
+        self.states.running.squeeze(out);
+        self.restart();
     }
 
     /// Appends `right_encode(length_bits)` and pads, so the running sponge
@@ -135,11 +148,7 @@ impl<const RATE: usize> Kmac<RATE> {
     }
 
     fn finalize_into(&mut self, out: &mut [u8]) {
-        wiping_stack::<STACK_WORDS, _>(|| {
-            self.end_input(8 * out.len() as u128);
-            self.states.running.squeeze(out);
-            self.restart();
-        });
+        wiping_stack::<STACK_WORDS, _>(|| self.finish_into(out));
     }
 
     fn finalize_xof_into(&mut self, out: &mut [u8]) {
