@@ -41,8 +41,9 @@
 //! - `k G` (key generation, signing) uses the fixed-base comb of Lim and Lee
 //!   ("More flexible exponentiation with precomputation", CRYPTO 1994) over
 //!   signed 5-bit digits and a precomputed affine table, 13, 20, and 27 rows
-//!   of 16 points (13, 30, and 62 KiB), that `scripts/ec-base-tables.py`
-//!   writes: 15 doublings and one mixed addition per digit.
+//!   of 16 points (13,312, 30,720, and 62,208 bytes), that
+//!   `scripts/ec-base-tables.py` writes: 15 doublings and one mixed addition
+//!   per digit.
 //! - `d Q` (ECDH) uses signed 5-bit windows over a table of `1..=16` times
 //!   `Q`: five doublings and one addition per digit.
 //! - `u1 G + u2 Q` (verification) interleaves width-5 NAFs in variable time,
@@ -69,16 +70,26 @@
 //!
 //! # Stack
 //!
-//! Every operation with a secret wipes the stack it used: 8, 9.5, and
-//! 13 KiB below the caller for P-256, P-384, and P-521. The wipe writes all
-//! of that region, so it is the least free stack a caller needs, and on a
-//! small embedded stack it can be more than the computation itself: on
-//! thumbv7em the deepest operation needs about 6.4, 7.3, and 10.4 KiB
-//! (static bound of the compiled frames), deterministic signing for P-256
-//! and P-384 and ECDH for P-521. A task stack of 16 KiB covers every curve;
-//! one of 8 KiB covers P-256 alone, with nothing to spare above the caller's
-//! own frames. A stack that is too small faults on a target with a guard
-//! region and overwrites memory on one without.
+//! Every operation with a secret wipes the stack it used: 8192, 9728, and
+//! 13,312 bytes below the method's own frame for P-256, P-384, and P-521.
+//! The wipe writes all of that region, so it sets the least free stack a
+//! caller needs. On thumbv7em that is 8400, 9936, and 13,520 bytes: the
+//! wipe's frame, 8208, 9744, and 13,328 bytes with the registers it saves,
+//! under the largest method frame, the 192 bytes of `PrivateKey::from_bytes`
+//! and `PrivateKey::generate`. The computation itself takes at most 4980,
+//! 6292, and 10,468 bytes: deterministic signing for P-256 and P-384, ECDH
+//! for P-521. A task stack of 16,384 bytes leaves 2864 bytes for the
+//! caller's own frames on P-521; one of 8192 bytes is too small for any
+//! curve. A stack that is too small faults on a target with a guard region
+//! and overwrites memory on one without.
+//!
+//! These are static bounds of the release build from
+//! `scripts/stack-bound.py`, which adds frame sizes along the call graph of
+//! the compiled code of oxi-ssl-pkey and the crates it uses. They leave out
+//! the compiler's memory-copy helpers, the allocator, and code reached only
+//! by a panic. Key generation and random-nonce signing also call the
+//! generator's `fill_bytes` inside the wiped region, which the bound cannot
+//! see through the `dyn` call, so its stack adds to theirs.
 
 mod base_table;
 mod curves;
