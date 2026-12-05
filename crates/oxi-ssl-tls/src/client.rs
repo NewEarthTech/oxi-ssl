@@ -82,7 +82,7 @@ pub(crate) fn start(config: Arc<ClientConfig>, cx: &mut Context<'_>) -> Result<S
         shares.push(Share { private, public });
     }
     let (hello, extensions) = encode_client_hello(&config, &random, &session_id, &shares, None)?;
-    cx.out.plaintext_handshake(&hello)?;
+    cx.out.first_client_hello(&hello)?;
     let mut transcript = Transcript::new();
     transcript.add(&hello);
     cx.session.client_random = random;
