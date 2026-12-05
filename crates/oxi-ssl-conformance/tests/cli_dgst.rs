@@ -410,16 +410,26 @@ mod byte_arguments {
         (b"f\xff.txt", b"abc"),
         (b"\xfe", b""),
         (b"plain.txt", b"The quick brown fox"),
+        (b"a\nb", b"abc"),
+        (b"a\\b\nc", b"x"),
+        (b"\n", b""),
+        (b"a\rb", b"y"),
+        (b"a\\b", b"z"),
     ];
 
+    /// The folder, made once for every test that runs in it.
     fn folder() -> PathBuf {
-        let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("cli_dgst_byte_arguments");
-        fs::create_dir_all(&dir).unwrap_or_else(|err| panic!("{}: {err}", dir.display()));
-        for (name, body) in FILES {
-            let path = dir.join(OsStr::from_bytes(name));
-            fs::write(&path, body).unwrap_or_else(|err| panic!("{}: {err}", path.display()));
-        }
-        dir
+        static DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+        DIR.get_or_init(|| {
+            let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("cli_dgst_byte_arguments");
+            fs::create_dir_all(&dir).unwrap_or_else(|err| panic!("{}: {err}", dir.display()));
+            for (name, body) in FILES {
+                let path = dir.join(OsStr::from_bytes(name));
+                fs::write(&path, body).unwrap_or_else(|err| panic!("{}: {err}", path.display()));
+            }
+            dir
+        })
+        .clone()
     }
 
     fn run(binary: &Path, dir: &Path, args: &[&[u8]]) -> Output {
@@ -495,6 +505,38 @@ mod byte_arguments {
         &[b"pkey", b"-in", b"f\xff.txt"],
         &[b"rand", b"-hex", b"4\xff"],
     ];
+
+    /// `dgst -r` escapes a newline in a file name as coreutils does, and
+    /// leaves every other byte as it is; the other layouts escape nothing.
+    #[test]
+    fn coreutils_names_are_escaped_as_the_oracle_escapes_them() {
+        let oracles = oxi_ssl_conformance::oracles();
+        if oracles.is_empty() {
+            eprintln!("SKIP: escaped names: no `openssl` oracle");
+            return;
+        }
+        let dir = folder();
+        let key = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../rust/app-cases/files/keys/ED25519.pem");
+        fs::copy(&key, dir.join("ed.pem")).unwrap_or_else(|err| panic!("{}: {err}", key.display()));
+        let lines: &[&[&[u8]]] = &[
+            &[
+                b"dgst", b"-sha256", b"-r", b"a\nb", b"a\\b\nc", b"\n", b"a\rb", b"a\\b",
+            ],
+            &[b"dgst", b"-sha1", b"-c", b"-r", b"a\nb"],
+            &[b"dgst", b"-sha1", b"-r", b"-c", b"a\nb"],
+            &[b"dgst", b"-sha1", b"a\nb", b"a\\b\nc"],
+            &[b"dgst", b"-shake128", b"-xoflen", b"4", b"-r", b"a\nb"],
+            &[b"dgst", b"-sign", b"ed.pem", b"-hex", b"-r", b"a\nb"],
+            &[b"dgst", b"-sign", b"ed.pem", b"-hex", b"a\nb"],
+        ];
+        for oracle in &oracles {
+            for line in lines {
+                compare(oracle, &dir, line);
+            }
+            println!("escaped names: {}: {} lines", oracle.version, lines.len());
+        }
+    }
 
     /// A key or input file its owner may not read. The oracle names no
     /// reason for a key file it cannot read, and does for an input.

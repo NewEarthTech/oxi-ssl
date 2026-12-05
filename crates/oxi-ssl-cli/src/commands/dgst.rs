@@ -12,6 +12,7 @@
 //! Not here yet: `-passin`, `-d` and `-debug`, and the provider options.
 //! Each is refused as an unknown digest.
 
+use std::borrow::Cow;
 use std::io::{BufWriter, Read, Write};
 
 use oxi_ssl::hash::{
@@ -503,6 +504,25 @@ fn read_key_line(stdin: &mut dyn Read) -> Result<Zeroizing<Vec<u8>>, &'static st
     Ok(line)
 }
 
+/// How `-r` prints a file name, and what goes before the line: a name that
+/// holds a newline is printed with `\n` for each newline, and its line
+/// starts with a backslash, as coreutils marks an escaped name. The oracle
+/// escapes nothing else, a backslash included.
+fn coreutils_name(name: &[u8]) -> (&'static [u8], Cow<'_, [u8]>) {
+    if !name.contains(&b'\n') {
+        return (b"", Cow::Borrowed(name));
+    }
+    let mut escaped = Vec::with_capacity(name.len() * 2);
+    for &byte in name {
+        if byte == b'\n' {
+            escaped.extend_from_slice(b"\\n");
+        } else {
+            escaped.push(byte);
+        }
+    }
+    (b"\\", Cow::Owned(escaped))
+}
+
 /// Starts an HMAC with a key.
 type NewHmac = fn(&[u8]) -> Box<dyn State>;
 
@@ -709,7 +729,10 @@ impl Job<'_> {
             return output.each(|piece| out.write_all(piece));
         }
         let style = self.format.style;
-        if style != Style::Coreutils {
+        let (escape, coreutils) = coreutils_name(name);
+        if style == Style::Coreutils {
+            out.write_all(escape)?;
+        } else {
             let prefix = if hmac_file { "HMAC-" } else { "" };
             write!(out, "{prefix}{}(", self.label)?;
             out.write_all(name)?;
@@ -729,7 +752,7 @@ impl Job<'_> {
         })?;
         if style == Style::Coreutils {
             out.write_all(b" *")?;
-            out.write_all(name)?;
+            out.write_all(&coreutils)?;
         }
         writeln!(out)
     }
@@ -739,7 +762,7 @@ impl Job<'_> {
 mod tests {
     use oxi_ssl::hash::{Algorithm, Hasher};
 
-    use super::{LIST, decode_hex, read_key_line};
+    use super::{LIST, coreutils_name, decode_hex, read_key_line};
     use crate::commands::testing::{run, run_bytes};
 
     #[test]
@@ -801,6 +824,26 @@ mod tests {
                 None,
                 None,
                 Some(Vec::new())
+            ]
+        );
+    }
+
+    #[test]
+    fn coreutils_names_escape_newlines_only() {
+        let escaped: Vec<(Vec<u8>, Vec<u8>)> = [&b"a\nb"[..], b"a\\b\nc", b"a\\b", b"a\rb"]
+            .into_iter()
+            .map(|name| {
+                let (escape, name) = coreutils_name(name);
+                (escape.to_vec(), name.into_owned())
+            })
+            .collect();
+        assert_eq!(
+            escaped,
+            [
+                (b"\\".to_vec(), b"a\\nb".to_vec()),
+                (b"\\".to_vec(), b"a\\b\\nc".to_vec()),
+                (Vec::new(), b"a\\b".to_vec()),
+                (Vec::new(), b"a\rb".to_vec()),
             ]
         );
     }

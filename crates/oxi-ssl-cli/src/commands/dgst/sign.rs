@@ -14,7 +14,7 @@ use std::io::Read;
 
 use oxi_ssl::pkcs::{KeyAlgorithm, PrivateKey, PublicKey};
 
-use super::{Format, Options, Style, hex_pair, strerror};
+use super::{Format, Options, Style, coreutils_name, hex_pair, strerror};
 use crate::Io;
 use crate::keys::codec::KeyCodecs;
 use crate::keys::file::{Access, KeySource, create_output};
@@ -209,8 +209,11 @@ fn render(signature: &[u8], format: Format, label: &str, name: &[u8]) -> Vec<u8>
     if format.binary != Some(false) {
         return signature.to_vec();
     }
-    let mut text = Vec::with_capacity(signature.len() * 3 + name.len() + label.len() + 8);
-    if format.style != Style::Coreutils {
+    let mut text = Vec::with_capacity(signature.len() * 3 + name.len() * 2 + label.len() + 8);
+    let (escape, coreutils) = coreutils_name(name);
+    if format.style == Style::Coreutils {
+        text.extend_from_slice(escape);
+    } else {
         text.extend_from_slice(label.as_bytes());
         text.push(b'(');
         text.extend_from_slice(name);
@@ -224,7 +227,7 @@ fn render(signature: &[u8], format: Format, label: &str, name: &[u8]) -> Vec<u8>
     }
     if format.style == Style::Coreutils {
         text.extend_from_slice(b" *");
-        text.extend_from_slice(name);
+        text.extend_from_slice(&coreutils);
     }
     text.push(b'\n');
     text
