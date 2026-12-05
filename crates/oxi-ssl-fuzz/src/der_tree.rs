@@ -1,4 +1,5 @@
-//! A lenient tag-length-value tree that the DER mutators edit.
+//! A lenient tag-length-value tree that the DER mutators and the crash
+//! minimizer edit.
 //!
 //! It reads what DER and BER put in identifier and length octets, without
 //! judging it: a length in more octets than it needs is kept in that form,
@@ -60,6 +61,16 @@ impl<'a> Node<'a> {
             tag: Cow::Owned(tag),
             length: Length::Minimal,
             body: Body::Primitive(Cow::Owned(contents)),
+        }
+    }
+
+    /// Bytes that did not parse as an element, kept as they are: no
+    /// identifier and no length.
+    fn raw(bytes: &'a [u8]) -> Self {
+        Self {
+            tag: Cow::Borrowed(&[]),
+            length: Length::Fixed(Vec::new()),
+            body: Body::Primitive(Cow::Borrowed(bytes)),
         }
     }
 
@@ -239,8 +250,12 @@ fn parse_nodes(mut input: &[u8], depth: usize) -> (Vec<Node<'_>>, &[u8]) {
     {
         let body = if tag[0] & 0x20 != 0 && depth < MAX_DEPTH {
             match parse_nodes(contents, depth + 1) {
+                (children, _) if children.is_empty() => Body::Primitive(Cow::Borrowed(contents)),
                 (children, []) => Body::Constructed(children),
-                _ => Body::Primitive(Cow::Borrowed(contents)),
+                (mut children, rest) => {
+                    children.push(Node::raw(rest));
+                    Body::Constructed(children)
+                }
             }
         } else {
             Body::Primitive(Cow::Borrowed(contents))
@@ -417,6 +432,15 @@ mod tests {
     #[test]
     fn parse_then_encode_gives_back_the_input() {
         assert_eq!(Tree::parse(CERT).encode(), CERT);
+    }
+
+    #[test]
+    fn bytes_after_the_last_child_become_a_node_of_their_own() {
+        let input = [0x30, 0x05, 0x02, 0x01, 0x05, 0xff, 0x80];
+        let mut tree = Tree::parse(&input);
+        assert_eq!(tree.count(), 3);
+        tree.remove(2);
+        assert_eq!(tree.encode(), [0x30, 0x03, 0x02, 0x01, 0x05]);
     }
 
     #[test]

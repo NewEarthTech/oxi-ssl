@@ -6,8 +6,9 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use crate::child::FLUSH_EVERY;
+use crate::der_tree::Tree;
 use crate::dictionary;
-use crate::mutate::Mutator;
+use crate::mutate::{Format, Mutator};
 use crate::profile::Layout;
 use crate::rng::Rng;
 use crate::runner::{Batch, End, Runner};
@@ -142,44 +143,7 @@ pub fn run_with(
     exe: PathBuf,
     coverage: Option<Layout>,
 ) -> Result<Summary, String> {
-    let target = options.target;
-    let counters = coverage.map_or(0, |layout| usize::try_from(layout.counters).unwrap_or(0));
-    let runner = Runner::new(
-        exe,
-        target,
-        options
-            .out
-            .join("work")
-            .join(std::process::id().to_string()),
-        &options.root,
-        coverage,
-        options.timeout,
-        options.memory,
-    )
-    .map_err(|error| error.to_string())?;
-    if !runner.limits_address_space() {
-        eprintln!("warning: prlimit not found; children run without an address-space limit");
-    }
-    let mut engine = Engine {
-        options,
-        runner,
-        mutator: Mutator::new(
-            target.format,
-            dictionary::for_format(target.format),
-            target.max_len,
-        ),
-        rng: Rng::new(options.seed),
-        corpus: Vec::new(),
-        known: HashSet::new(),
-        seen: vec![false; counters],
-        covered: 0,
-        pending: Vec::new(),
-        summary: Summary {
-            counters,
-            ..Summary::default()
-        },
-        started: Instant::now(),
-    };
+    let mut engine = Engine::new(options, exe, coverage)?;
     engine.load_seeds()?;
     engine.fuzz()?;
     let mut summary = engine.summary;
@@ -188,6 +152,72 @@ pub fn run_with(
     summary.corpus = engine.corpus.len();
     summary.covered = engine.covered;
     Ok(summary)
+}
+
+/// Runs `input` alone in a child of `exe` and, when it crashes, shrinks
+/// it the way a run shrinks a new crash. Returns the crash's key and the
+/// smaller input, or `None` when the input does not crash.
+///
+/// # Errors
+///
+/// When a child cannot be spawned.
+pub fn minimize_input(
+    options: &Options,
+    exe: PathBuf,
+    input: &[u8],
+) -> Result<Option<(String, Vec<u8>)>, String> {
+    let mut engine = Engine::new(options, exe, None)?;
+    let batch = engine.runner.run(&[input.to_vec()])?;
+    let found = match (batch.failures.first(), &batch.end) {
+        (Some((_, failure)), _) => key(failure.kind(), &failure.detail()),
+        (None, End::Died { kind, detail }) => key(kind, detail),
+        (None, End::Clean(_)) => return Ok(None),
+    };
+    let smaller = engine.minimize(input, &found)?;
+    Ok(Some((found, smaller)))
+}
+
+impl<'a> Engine<'a> {
+    fn new(options: &'a Options, exe: PathBuf, coverage: Option<Layout>) -> Result<Self, String> {
+        let target = options.target;
+        let counters = coverage.map_or(0, |layout| usize::try_from(layout.counters).unwrap_or(0));
+        let runner = Runner::new(
+            exe,
+            target,
+            options
+                .out
+                .join("work")
+                .join(std::process::id().to_string()),
+            &options.root,
+            coverage,
+            options.timeout,
+            options.memory,
+        )
+        .map_err(|error| error.to_string())?;
+        if !runner.limits_address_space() {
+            eprintln!("warning: prlimit not found; children run without an address-space limit");
+        }
+        Ok(Engine {
+            options,
+            runner,
+            mutator: Mutator::new(
+                target.format,
+                dictionary::for_format(target.format),
+                target.max_len,
+            ),
+            rng: Rng::new(options.seed),
+            corpus: Vec::new(),
+            known: HashSet::new(),
+            seen: vec![false; counters],
+            covered: 0,
+            pending: Vec::new(),
+            summary: Summary {
+                counters,
+                ..Summary::default()
+            },
+            started: Instant::now(),
+        })
+    }
 }
 
 impl Engine<'_> {
@@ -489,8 +519,10 @@ impl Engine<'_> {
         })
     }
 
-    /// Shrinks a crash input by deleting ever smaller chunks while it
-    /// still crashes with the same key. Candidates that cannot kill the
+    /// Shrinks a crash input while it still crashes with the same key: a
+    /// DER input first loses whole elements and wrappers, with every
+    /// enclosing length rewritten, then every input loses ever smaller
+    /// chunks of bytes. Candidates that cannot kill the
     /// child run many to a child; the others one to a child. A hang is
     /// shrunk under a quarter of the deadline, since every candidate that
     /// still hangs costs a whole one.
@@ -507,8 +539,26 @@ impl Engine<'_> {
 
     fn shrink(&mut self, input: &[u8], key: &str) -> Result<Vec<u8>, String> {
         let deadline = Instant::now() + MINIMIZE_FOR;
-        let shared = key.starts_with("panic") || key.starts_with("mismatch");
         let mut best = input.to_vec();
+        if self.options.target.format == Format::Der {
+            while Instant::now() < deadline {
+                let tree = Tree::parse(&best);
+                let candidates: Vec<Vec<u8>> = (0..tree.count())
+                    .flat_map(|index| {
+                        let mut removed = Tree::parse(&best);
+                        removed.remove(index);
+                        let mut unwrapped = Tree::parse(&best);
+                        unwrapped.unwrap(index);
+                        [removed.encode(), unwrapped.encode()]
+                    })
+                    .filter(|candidate| candidate.len() < best.len())
+                    .collect();
+                match self.first_reproducing(&candidates, key, deadline)? {
+                    Some(index) => best = candidates[index].clone(),
+                    None => break,
+                }
+            }
+        }
         let mut chunk = best.len().div_ceil(2);
         while chunk > 0 && Instant::now() < deadline {
             let candidates: Vec<Vec<u8>> = (0..best.len())
@@ -519,32 +569,41 @@ impl Engine<'_> {
                     candidate
                 })
                 .collect();
-            let mut found = None;
-            if shared {
-                found = self.reproduces(&candidates, key)?;
-            } else {
-                for (index, candidate) in candidates.iter().enumerate() {
-                    if Instant::now() >= deadline {
-                        break;
-                    }
-                    if self
-                        .reproduces(std::slice::from_ref(candidate), key)?
-                        .is_some()
-                    {
-                        found = Some(index);
-                        break;
-                    }
-                }
-            }
-            match found.and_then(|index| candidates.into_iter().nth(index)) {
-                Some(smaller) => {
-                    best = smaller;
+            match self.first_reproducing(&candidates, key, deadline)? {
+                Some(index) => {
+                    best = candidates[index].clone();
                     chunk = chunk.min(best.len().div_ceil(2));
                 }
                 None => chunk /= 2,
             }
         }
         Ok(best)
+    }
+
+    /// The index of the first candidate that crashes with `key`: all in one
+    /// child when the crash cannot kill the child, else one to a child
+    /// until `deadline`.
+    fn first_reproducing(
+        &mut self,
+        candidates: &[Vec<u8>],
+        key: &str,
+        deadline: Instant,
+    ) -> Result<Option<usize>, String> {
+        if key.starts_with("panic") || key.starts_with("mismatch") {
+            return self.reproduces(candidates, key);
+        }
+        for (index, candidate) in candidates.iter().enumerate() {
+            if Instant::now() >= deadline {
+                break;
+            }
+            if self
+                .reproduces(std::slice::from_ref(candidate), key)?
+                .is_some()
+            {
+                return Ok(Some(index));
+            }
+        }
+        Ok(None)
     }
 }
 

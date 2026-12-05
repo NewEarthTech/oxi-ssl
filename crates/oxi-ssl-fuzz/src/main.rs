@@ -8,6 +8,7 @@
 //! oxi-ssl-fuzz replay <target> <file>...
 //! oxi-ssl-fuzz seeds <target>
 //! oxi-ssl-fuzz cmin <target> <out-dir> <file or directory>...
+//! oxi-ssl-fuzz tmin <target> <file>
 //! oxi-ssl-fuzz child <target>
 //! ```
 
@@ -20,7 +21,7 @@ use std::time::Duration;
 use oxi_ssl_fuzz::targets::{self, Invariant, Outcome, TARGETS, Target};
 use oxi_ssl_fuzz::{child, engine, seeds};
 
-const USAGE: &str = "usage: oxi-ssl-fuzz list | run <target> [options] | replay <target> <file>... | seeds <target> | cmin <target> <out-dir> <file>... | child <target>";
+const USAGE: &str = "usage: oxi-ssl-fuzz list | run <target> [options] | replay <target> <file>... | seeds <target> | cmin <target> <out-dir> <file>... | tmin <target> <file> | child <target>";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -51,6 +52,7 @@ fn main() -> ExitCode {
         }),
         Some("run") => target_arg(&args).and_then(|target| run(target, &args[2..])),
         Some("cmin") => target_arg(&args).and_then(|target| cmin(target, &args[2..])),
+        Some("tmin") => target_arg(&args).and_then(|target| tmin(target, &args[2..])),
         _ => Err(USAGE.into()),
     };
     result.unwrap_or_else(|error| {
@@ -85,11 +87,11 @@ fn replay(target: &Target, files: &[String]) -> ExitCode {
     code
 }
 
-fn run(target: &'static Target, args: &[String]) -> Result<ExitCode, String> {
+fn options(target: &'static Target) -> Result<engine::Options, String> {
     let root = oxi_ssl_fuzz::repository_root()
         .canonicalize()
         .map_err(|error| error.to_string())?;
-    let mut options = engine::Options {
+    Ok(engine::Options {
         target,
         duration: Duration::from_secs(60),
         seed: 0,
@@ -101,7 +103,11 @@ fn run(target: &'static Target, args: &[String]) -> Result<ExitCode, String> {
         log_every: Duration::from_secs(10),
         batch: None,
         blind: false,
-    };
+    })
+}
+
+fn run(target: &'static Target, args: &[String]) -> Result<ExitCode, String> {
+    let mut options = options(target)?;
     let mut rest = args.iter();
     while let Some(flag) = rest.next() {
         if flag == "--blind" {
@@ -196,6 +202,30 @@ fn cmin(target: &'static Target, args: &[String]) -> Result<ExitCode, String> {
         kept.len(),
         inputs.len(),
         kept.iter().map(Vec::len).sum::<usize>()
+    );
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Shrinks a saved crash input again, as a run shrinks a new one, and
+/// writes the result next to it with `.min` added to its name.
+fn tmin(target: &'static Target, args: &[String]) -> Result<ExitCode, String> {
+    let file = args.first().ok_or(USAGE)?;
+    let input = std::fs::read(file).map_err(|error| format!("{file}: {error}"))?;
+    let mut options = options(target)?;
+    options.out = std::env::temp_dir().join(format!("oxi-ssl-fuzz-tmin-{}", std::process::id()));
+    let exe = std::env::current_exe().map_err(|error| error.to_string())?;
+    let result = engine::minimize_input(&options, exe, &input);
+    let _ = std::fs::remove_dir_all(&options.out);
+    let Some((key, smaller)) = result? else {
+        println!("{file}: does not crash alone");
+        return Ok(ExitCode::FAILURE);
+    };
+    let out = format!("{file}.min");
+    std::fs::write(&out, &smaller).map_err(|error| error.to_string())?;
+    println!(
+        "{key}: {} bytes to {}, saved {out}",
+        input.len(),
+        smaller.len()
     );
     Ok(ExitCode::SUCCESS)
 }
