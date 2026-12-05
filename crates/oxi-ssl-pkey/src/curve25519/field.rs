@@ -104,8 +104,8 @@ impl Fe {
 
     /// The product, schoolbook on the limbs (`mul_limbs`).
     #[inline(always)]
-    pub(crate) fn mul(&self, rhs: &Self) -> Self {
-        Self(mul_limbs(&self.0, &rhs.0))
+    pub(crate) fn mul(&self, rhs: &impl Factor) -> Self {
+        Self(mul_limbs(&self.0, rhs.limbs()))
     }
 
     pub(crate) fn square(&self) -> Self {
@@ -120,6 +120,11 @@ impl Fe {
     /// self - rhs without the carry, for one multiplication or squaring.
     pub(crate) fn sub_loose(&self, rhs: &Self) -> Loose {
         Loose(core::array::from_fn(|i| self.0[i] + FOUR_P[i] - rhs.0[i]))
+    }
+
+    /// The same value as a factor, moved, not copied.
+    pub(crate) fn into_loose(self) -> Loose {
+        Loose(self.0)
     }
 
     /// Squares `k` times.
@@ -200,8 +205,8 @@ impl Loose {
     pub(crate) const ZERO: Self = Self([0; 5]);
 
     #[inline(always)]
-    pub(crate) fn mul(&self, rhs: &Self) -> Fe {
-        Fe(mul_limbs(&self.0, &rhs.0))
+    pub(crate) fn mul(&self, rhs: &impl Factor) -> Fe {
+        Fe(mul_limbs(&self.0, rhs.limbs()))
     }
 
     pub(crate) fn square(&self) -> Fe {
@@ -217,6 +222,30 @@ impl Loose {
 impl Zeroize for Loose {
     fn zeroize(&mut self) {
         self.0.zeroize();
+    }
+}
+
+/// A value a product takes as a factor: an [`Fe`] or a [`Loose`], with
+/// limbs below 2^54.
+pub(crate) trait Factor {
+    fn limbs(&self) -> &[u64; 5];
+}
+
+impl Factor for Fe {
+    fn limbs(&self) -> &[u64; 5] {
+        &self.0
+    }
+}
+
+impl Factor for Loose {
+    fn limbs(&self) -> &[u64; 5] {
+        &self.0
+    }
+}
+
+impl<T: Factor + Zeroize> Factor for Zeroizing<T> {
+    fn limbs(&self) -> &[u64; 5] {
+        (**self).limbs()
     }
 }
 

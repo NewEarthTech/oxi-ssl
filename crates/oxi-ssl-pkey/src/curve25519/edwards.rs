@@ -21,7 +21,7 @@ use subtle::{Choice, ConditionallySelectable, ConstantTimeEq};
 use zeroize::{Zeroize, Zeroizing};
 
 use super::base_table::{COMB, ODD};
-use super::field::Fe;
+use super::field::{Fe, Loose};
 use super::scalar::Scalar;
 
 const D: Fe = Fe::from_bytes(&[
@@ -59,11 +59,12 @@ struct Projective {
 
 /// The four values an addition or a doubling ends with, (E, F, G, H) in the
 /// names of RFC 8032, section 5.1.4: the point is (E F : G H : F G : E H).
+/// Each is only ever a factor, so each is [`Loose`].
 struct Completed {
-    e: Fe,
-    f: Fe,
-    g: Fe,
-    h: Fe,
+    e: Loose,
+    f: Loose,
+    g: Loose,
+    h: Loose,
 }
 
 /// The affine coordinates of a point, the values its encoding holds.
@@ -161,8 +162,8 @@ impl Point {
         } else {
             (&q.y_plus_x, &q.y_minus_x)
         };
-        let a = self.y.sub(&self.x).mul(q_minus);
-        let b = self.y.add(&self.x).mul(q_plus);
+        let a = self.y.sub_loose(&self.x).mul(q_minus);
+        let b = self.y.add_loose(&self.x).mul(q_plus);
         let c = self.t.mul(&q.t2d);
         let zz = self.z.mul(&q.z);
         let d = zz.add(&zz);
@@ -177,8 +178,8 @@ impl Point {
         } else {
             (&q.y_plus_x, &q.y_minus_x)
         };
-        let a = self.y.sub(&self.x).mul(q_minus);
-        let b = self.y.add(&self.x).mul(q_plus);
+        let a = self.y.sub_loose(&self.x).mul(q_minus);
+        let b = self.y.add_loose(&self.x).mul(q_plus);
         let c = self.t.mul(&q.xy2d);
         let d = self.z.add(&self.z);
         Completed::new(&a, &b, &c, &d, subtract)
@@ -305,10 +306,15 @@ impl Projective {
         let zz = self.z.square();
         let c = zz.add(&zz);
         let h = a.add(&b);
-        let e = h.sub(&self.x.add(&self.y).square());
+        let e = h.sub_loose(&self.x.add_loose(&self.y).square());
         let g = a.sub(&b);
-        let f = c.add(&g);
-        Completed { e, f, g, h }
+        let f = c.add_loose(&g);
+        Completed {
+            e,
+            f,
+            g: g.into_loose(),
+            h: h.into_loose(),
+        }
     }
 
     /// (X Z : Y Z : Z^2 : X Y), the same point with T.
@@ -327,15 +333,15 @@ impl Completed {
     /// addition; a subtraction negates C, which swaps F and G.
     fn new(a: &Fe, b: &Fe, c: &Fe, d: &Fe, subtract: bool) -> Self {
         let (f, g) = if subtract {
-            (d.add(c), d.sub(c))
+            (d.add_loose(c), d.sub_loose(c))
         } else {
-            (d.sub(c), d.add(c))
+            (d.sub_loose(c), d.add_loose(c))
         };
         Self {
-            e: b.sub(a),
+            e: b.sub_loose(a),
             f,
             g,
-            h: b.add(a),
+            h: b.add_loose(a),
         }
     }
 
