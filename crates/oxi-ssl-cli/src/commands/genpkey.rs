@@ -299,13 +299,19 @@ fn encode(
 }
 
 /// Whether the oracle writes an RSA-PSS key restricted to `digest`: SHA-1
-/// and SHA-2, not SHA-3 or SHAKE.
+/// and SHA-2 but SHA-256/192. It makes a key restricted to any other, and
+/// then fails to write it.
 fn pss_writable(digest: Algorithm) -> bool {
-    !digest.is_xof()
-        && !matches!(
-            digest,
-            Algorithm::Sha3_224 | Algorithm::Sha3_256 | Algorithm::Sha3_384 | Algorithm::Sha3_512
-        )
+    matches!(
+        digest,
+        Algorithm::Sha1
+            | Algorithm::Sha224
+            | Algorithm::Sha256
+            | Algorithm::Sha384
+            | Algorithm::Sha512
+            | Algorithm::Sha512_224
+            | Algorithm::Sha512_256
+    )
 }
 
 /// An integer parameter as the oracle reads an RSA key size: an optional

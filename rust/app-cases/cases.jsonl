@@ -1931,3 +1931,22 @@
 {"name": "enc-prompt-nul-lines-read-on", "args": ["enc", "-aes-128-cbc", "-S", "0102030405060708", "-p", "-in", "enc/text.txt"], "stdin": "abc\u0000x\nabc\u0000y\nabc\n"}
 {"name": "dgst-prompt-nul-reads-on-in-pieces", "args": ["dgst", "-sign", "keys/ED25519.enc.pem", "-hex"], "stdin": "secret\u0000x\n\u0000y\nmore\nDATA"}
 {"name": "pkey-passin-fd-stdout", "args": ["pkey", "-in", "keys/ED25519.enc.pem", "-noout", "-passin", "fd:1"]}
+{"name": "dgst-md5", "args": ["dgst", "-md5"]}
+{"name": "pkeyutl-ecdsa-digest-md5", "args": ["pkeyutl", "-verify", "-pubin", "-inkey", "keys/P-256.pub", "-digest", "md5", "-in", "keys/msg.txt", "-sigfile", "keys/P-256.msg.sig"]}
+{"name": "genpkey-rsa-pss-md5", "args": ["genpkey", "-algorithm", "RSA-PSS", "-pkeyopt", "rsa_keygen_bits:512", "-pkeyopt", "rsa_pss_keygen_md:md5"]}
+{"name": "enc-md-md5", "args": ["enc", "-aes-128-cbc", "-k", "secret", "-S", "0102030405060708", "-md", "md5", "-P"]}
+{"name": "enc-md-blake2b512", "args": ["enc", "-aes-128-cbc", "-k", "secret", "-S", "0102030405060708", "-md", "blake2b512", "-P"]}
+{"name": "enc-md-md5-pbkdf2", "args": ["enc", "-aes-128-cbc", "-k", "secret", "-S", "0102030405060708", "-md", "md5", "-pbkdf2", "-P"]}
+{"name": "pkeyutl-rsa-sign-pss-mgf1-md5", "args": ["pkeyutl", "-sign", "-inkey", "keys/RSA.pem", "-in", "keys/msg.sha256", "-pkeyopt", "digest:sha256", "-pkeyopt", "rsa_padding_mode:pss", "-pkeyopt", "rsa_pss_saltlen:0", "-pkeyopt", "rsa_mgf1_md:md5"]}
+{"name": "pkeyutl-rsa-sign-digest-blake2b512", "args": ["pkeyutl", "-sign", "-inkey", "keys/RSA.pem", "-in", "keys/msg.txt", "-digest", "blake2b512"]}
+{"name": "pkeyutl-rsa-sign-blake2s256-digest-param", "args": ["pkeyutl", "-sign", "-inkey", "keys/RSA.pem", "-in", "keys/msg.sha256", "-pkeyopt", "digest:blake2s256"]}
+{"name": "pkeyutl-rsa-sign-pss-mgf1-keccak", "args": ["pkeyutl", "-sign", "-inkey", "keys/RSA.pem", "-in", "keys/msg.sha256", "-pkeyopt", "digest:sha256", "-pkeyopt", "rsa_padding_mode:pss", "-pkeyopt", "rsa_mgf1_md:keccak-256"]}
+{"name": "pkeyutl-rsa-sign-pss-mgf1-sha256-192", "args": ["pkeyutl", "-sign", "-inkey", "keys/RSA.pem", "-in", "keys/msg.sha256", "-pkeyopt", "digest:sha256", "-pkeyopt", "rsa_padding_mode:pss", "-pkeyopt", "rsa_mgf1_md:sha256-192"]}
+{"name": "pkeyutl-rsa-sign-pss-ripemd160", "args": ["pkeyutl", "-sign", "-inkey", "keys/RSA.pem", "-in", "keys/msg.txt", "-digest", "ripemd160", "-pkeyopt", "rsa_padding_mode:pss", "-pkeyopt", "rsa_pss_saltlen:0"]}
+{"name": "pkeyutl-rsa-sign-pss-mgf1-ripemd160", "args": ["pkeyutl", "-sign", "-inkey", "keys/RSA.pem", "-in", "keys/msg.sha256", "-pkeyopt", "digest:sha256", "-pkeyopt", "rsa_padding_mode:pss", "-pkeyopt", "rsa_pss_saltlen:0", "-pkeyopt", "rsa_mgf1_md:ripemd160"]}
+{"name": "dgst-sign-rsa-keccak", "args": ["dgst", "-keccak-256", "-sign", "keys/RSA.pem", "keys/msg.txt"]}
+{"name": "dgst-verify-rsa-blake2b512", "args": ["dgst", "-blake2b512", "-verify", "keys/RSA.pub", "-signature", "keys/RSA.sig", "keys/msg.txt"]}
+{"name": "dgst-sign-rsa-pss-md5", "args": ["dgst", "-md5", "-sign", "keys/RSA.pem", "-sigopt", "rsa_padding_mode:pss", "-sigopt", "rsa_pss_saltlen:0", "-hex", "keys/msg.txt"]}
+{"name": "genpkey-rsa-pss-ripemd160", "args": ["genpkey", "-algorithm", "RSA-PSS", "-pkeyopt", "rsa_keygen_bits:512", "-pkeyopt", "rsa_pss_keygen_md:ripemd160"]}
+{"name": "genpkey-rsa-pss-mgf1-blake2b512", "args": ["genpkey", "-algorithm", "RSA-PSS", "-pkeyopt", "rsa_keygen_bits:512", "-pkeyopt", "rsa_pss_keygen_mgf1_md:blake2b512"]}
+{"name": "genpkey-rsa-pss-sha256-192", "args": ["genpkey", "-algorithm", "RSA-PSS", "-pkeyopt", "rsa_keygen_bits:512", "-pkeyopt", "rsa_pss_keygen_md:sha256-192"]}

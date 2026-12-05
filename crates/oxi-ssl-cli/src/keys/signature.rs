@@ -76,6 +76,8 @@ struct RsaParams {
     prehashed: bool,
     salt: Option<SaltLength>,
     mgf1: Option<Algorithm>,
+    /// The key is RSA or RSA-PSS.
+    rsa_key: bool,
     /// The key is RSA-PSS.
     pss_key: bool,
     restrictions: Option<RsaPssParameters>,
@@ -104,6 +106,7 @@ impl SignatureParams {
     pub fn for_key(key: &PublicKey, verifying: bool) -> Self {
         let mut params = Self::default();
         params.rsa.verifying = verifying;
+        params.rsa.rsa_key = matches!(key, PublicKey::Rsa(_) | PublicKey::RsaPss { .. });
         if let PublicKey::RsaPss { parameters, .. } = key {
             params.rsa.padding = Padding::Pss;
             params.rsa.pss_key = true;
@@ -124,11 +127,14 @@ impl SignatureParams {
 
     /// Records that the command hashed the input with `digest`, so an RSA
     /// key signs the digest and the `digest` parameter cannot be set. `None`
-    /// when the key is an RSA-PSS key restricted to another digest, which
-    /// the oracle refuses as it sets up the signature.
+    /// when the key is an RSA key and RSA does not sign `digest`, or an
+    /// RSA-PSS key restricted to another digest, which the oracle refuses
+    /// as it sets up the signature.
     #[must_use]
     pub fn prehashed(&mut self, digest: Algorithm) -> Option<()> {
-        if self.rsa.restrictions.is_some_and(|r| r.digest() != digest) {
+        if (self.rsa.rsa_key && !rsa_signs(digest))
+            || self.rsa.restrictions.is_some_and(|r| r.digest() != digest)
+        {
             return None;
         }
         self.rsa.digest = Some(digest);
@@ -229,7 +235,7 @@ impl RsaParams {
             std::str::from_utf8(value)
                 .ok()
                 .and_then(Algorithm::from_name)
-                .filter(|digest| !digest.is_xof())
+                .filter(|&digest| rsa_signs(digest))
         };
         match name {
             b"digest" => {
@@ -297,6 +303,22 @@ impl RsaParams {
                 .with_salt_length(salt),
         )
     }
+}
+
+/// Whether the oracle signs with RSA over `digest`, or takes it for MGF1:
+/// not over an XOF, BLAKE2, KECCAK, or SHA-256/192.
+pub fn rsa_signs(digest: Algorithm) -> bool {
+    !digest.is_xof()
+        && !matches!(
+            digest,
+            Algorithm::Blake2b512
+                | Algorithm::Blake2s256
+                | Algorithm::Keccak224
+                | Algorithm::Keccak256
+                | Algorithm::Keccak384
+                | Algorithm::Keccak512
+                | Algorithm::Sha256_192
+        )
 }
 
 /// The longest salt `rsa_pss_saltlen` takes: the oracle keeps it in a C

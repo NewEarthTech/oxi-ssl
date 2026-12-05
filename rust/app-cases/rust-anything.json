@@ -230,6 +230,9 @@
     "dgst-sign-missing-key": [
       "stderr"
     ],
+    "dgst-sign-rsa-keccak": [
+      "stderr"
+    ],
     "dgst-sign-two-files": [
       "stderr"
     ],
@@ -282,6 +285,9 @@
       "stderr"
     ],
     "dgst-verify-missing-signature": [
+      "stderr"
+    ],
+    "dgst-verify-rsa-blake2b512": [
       "stderr"
     ],
     "dgst-verify-without-signature": [
@@ -881,6 +887,9 @@
     "pkeyutl-derive-signing-key": [
       "stderr"
     ],
+    "pkeyutl-ecdsa-digest-md5": [
+      "stderr"
+    ],
     "pkeyutl-ecdsa-digest-unknown": [
       "stderr"
     ],
@@ -1067,6 +1076,12 @@
     "pkeyutl-rsa-saltlen-refused-x": [
       "stderr"
     ],
+    "pkeyutl-rsa-sign-blake2s256-digest-param": [
+      "stderr"
+    ],
+    "pkeyutl-rsa-sign-digest-blake2b512": [
+      "stderr"
+    ],
     "pkeyutl-rsa-sign-digest-sha512-short": [
       "stderr"
     ],
@@ -1080,6 +1095,12 @@
       "stderr"
     ],
     "pkeyutl-rsa-sign-none": [
+      "stderr"
+    ],
+    "pkeyutl-rsa-sign-pss-mgf1-keccak": [
+      "stderr"
+    ],
+    "pkeyutl-rsa-sign-pss-mgf1-sha256-192": [
       "stderr"
     ],
     "pkeyutl-rsa-sign-pss-no-digest": [
@@ -3252,6 +3273,25 @@
     "enc-prompt-nul-lines-then-answer",
     "enc-prompt-nul-lines-read-on",
     "dgst-prompt-nul-reads-on-in-pieces",
-    "pkey-passin-fd-stdout"
+    "pkey-passin-fd-stdout",
+    "dgst-md5",
+    "pkeyutl-ecdsa-digest-md5",
+    "genpkey-rsa-pss-md5",
+    "enc-md-md5",
+    "enc-md-blake2b512",
+    "enc-md-md5-pbkdf2",
+    "pkeyutl-rsa-sign-pss-mgf1-md5",
+    "pkeyutl-rsa-sign-digest-blake2b512",
+    "pkeyutl-rsa-sign-blake2s256-digest-param",
+    "pkeyutl-rsa-sign-pss-mgf1-keccak",
+    "pkeyutl-rsa-sign-pss-mgf1-sha256-192",
+    "pkeyutl-rsa-sign-pss-ripemd160",
+    "pkeyutl-rsa-sign-pss-mgf1-ripemd160",
+    "dgst-sign-rsa-keccak",
+    "dgst-verify-rsa-blake2b512",
+    "dgst-sign-rsa-pss-md5",
+    "genpkey-rsa-pss-ripemd160",
+    "genpkey-rsa-pss-mgf1-blake2b512",
+    "genpkey-rsa-pss-sha256-192"
   ]
 }
