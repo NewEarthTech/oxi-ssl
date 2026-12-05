@@ -32,7 +32,12 @@
 //! [`ChaCha20Poly1305`] (RFC 8439) implement the [`Aead`] trait, which has
 //! the shape of the RFC 5116 interface. They are the record ciphers of the
 //! TLS 1.3 suites `TLS_AES_128_GCM_SHA256`, `TLS_AES_256_GCM_SHA384`, and
-//! `TLS_CHACHA20_POLY1305_SHA256`.
+//! `TLS_CHACHA20_POLY1305_SHA256`. AES-CCM ([`AesCcm`], SP 800-38C), AES-OCB
+//! ([`AesOcb`], RFC 7253), and AES-GCM-SIV ([`AesGcmSiv`], RFC 8452)
+//! implement it too, with a 12-byte nonce and a 16-byte tag; CCM and OCB
+//! also take every other nonce and tag length OpenSSL does. AES-SIV
+//! ([`AesSiv`], RFC 5297) takes its associated data as a vector of strings,
+//! the nonce last, and so has its own methods.
 //!
 //! ```
 //! use oxi_ssl_symm::{Aead, ChaCha20Poly1305};
@@ -50,8 +55,13 @@
 //!
 //! [`CbcEncryptor`] and [`CbcDecryptor`] implement CBC (NIST SP 800-38A) with
 //! PKCS#7 padding or none, and [`Ctr`] implements CTR with the full 128-bit
-//! big-endian counter, over any [`BlockCipher`]. Both match `openssl enc`
-//! byte for byte, and both stream.
+//! big-endian counter, over any [`BlockCipher`]. [`Cfb1`], [`Cfb8`],
+//! [`Cfb128`], and [`Ofb`] implement CFB and OFB, and stream too;
+//! [`cbc_cts_encrypt`] and [`cbc_cts_decrypt`] run CBC with ciphertext
+//! stealing (CS1, CS2, CS3) on one message in place; [`AesKw`] and
+//! [`AesKwp`] wrap keys (SP 800-38F, RFC 3394, RFC 5649); [`AesXts`] encrypts
+//! a disk sector's data unit (SP 800-38E); [`Cmac`] is the MAC of SP 800-38B.
+//! Every mode `openssl enc` runs matches it byte for byte.
 //!
 //! ```
 //! use oxi_ssl_symm::{Aes, Padding, cbc_decrypt, cbc_encrypt};
@@ -67,6 +77,9 @@
 //!
 //! Every cipher and MAC here runs in constant time: no branch, loop bound, or
 //! memory index depends on a key, a keystream, a MAC key, or plaintext.
+//! Tags, key wrap integrity checks, and equal XTS key halves are compared
+//! with `subtle`, and the doublings of CMAC, SIV, OCB, and XTS select their
+//! reduction through it.
 //! GHASH builds its multiplication from integer multiplications on
 //! spaced-out bits instead of tables indexed by the hash key (see [`Ghash`]).
 //! Tags are compared with `subtle`. Keys, keystream blocks, and MAC keys are
@@ -74,9 +87,10 @@
 //!
 //! # Secrets in memory
 //!
-//! Every key, hash key, and MAC key lives in one zeroed heap allocation of
-//! the value that owns it, built in place, so moving a cipher copies a
-//! pointer and leaves no key behind. Every operation that computes with one
+//! Every key, hash key, MAC key, and subkey (CMAC's K1 and K2, OCB's L
+//! table) and every buffered keystream or shift register lives in a zeroed
+//! heap allocation of the value that owns it, built in place, so moving a
+//! cipher copies a pointer and leaves no key behind. Every operation that computes with one
 //! runs under a stack wipe, which clears what no named value can reach once
 //! it returns: register spills, moved-from slots, and temporaries.
 
