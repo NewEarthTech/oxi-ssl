@@ -106,6 +106,7 @@ mod ofb;
 mod poly1305;
 mod siv;
 mod stack;
+mod xts;
 
 pub use aead::{Aead, TAG_SIZE, Tag};
 pub use aes::{Aes, Aes128, Aes192, Aes256, BLOCK_SIZE};
@@ -125,6 +126,7 @@ pub use ocb::{Aes128Ocb, Aes192Ocb, Aes256Ocb, AesOcb};
 pub use ofb::Ofb;
 pub use poly1305::Poly1305;
 pub use siv::{Aes128Siv, Aes192Siv, Aes256Siv, AesSiv, SIV_MAX_ASSOCIATED_DATA};
+pub use xts::{Aes128Xts, Aes256Xts, AesXts, XTS_MAX_DATA_UNIT};
 
 /// An error from a symmetric cipher.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

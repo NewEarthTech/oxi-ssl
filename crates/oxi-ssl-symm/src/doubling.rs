@@ -25,9 +25,20 @@ pub(crate) fn double_be(block: &mut [u8; BLOCK_SIZE]) {
         (block[BLOCK_SIZE - 1] << 1) ^ u8::conditional_select(&0, &REDUCTION, carry);
 }
 
+/// Multiply `block` by α, reading it as a little-endian 128-bit integer: the
+/// first byte holds the lowest bits. This is the tweak step of XTS (IEEE
+/// 1619, NIST SP 800-38E).
+pub(crate) fn double_le(block: &mut [u8; BLOCK_SIZE]) {
+    let carry = Choice::from(block[BLOCK_SIZE - 1] >> 7);
+    for i in (1..BLOCK_SIZE).rev() {
+        block[i] = (block[i] << 1) | (block[i - 1] >> 7);
+    }
+    block[0] = (block[0] << 1) ^ u8::conditional_select(&0, &REDUCTION, carry);
+}
+
 #[cfg(test)]
 mod tests {
-    use super::double_be;
+    use super::{double_be, double_le};
     use crate::testing::TestRng;
 
     /// x·a mod (x^128 + x^7 + x^2 + x + 1) on integers.
@@ -37,7 +48,7 @@ mod tests {
     }
 
     #[test]
-    fn doubling_matches_integer_arithmetic() {
+    fn doubling_matches_integer_arithmetic_in_both_byte_orders() {
         let mut rng = TestRng(21);
         let mut cases = alloc::vec![0, 1, 1 << 127, u128::MAX, (1 << 127) | 1];
         cases.extend(
@@ -47,6 +58,9 @@ mod tests {
             let mut be = a.to_be_bytes();
             double_be(&mut be);
             assert_eq!(u128::from_be_bytes(be), reference(a), "{a:#x}");
+            let mut le = a.to_le_bytes();
+            double_le(&mut le);
+            assert_eq!(u128::from_le_bytes(le), reference(a), "{a:#x}");
         }
     }
 
