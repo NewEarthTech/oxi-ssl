@@ -345,6 +345,7 @@ impl WaitClientHello {
             });
 
         let hash = transcript.hash()?;
+        cx.session.client_random = hello.random;
         if early_accepted {
             let exporter = early.early_exporter_secret(&hash)?;
             cx.log("EARLY_EXPORTER_SECRET", exporter.as_bytes());
@@ -387,11 +388,14 @@ impl WaitClientHello {
         }
         let group = exchange.as_ref().map(|_| choice.group);
         record_session(cx.session, hello, &choice, group, resumed.as_ref());
-        cx.session.early_data = match (choice.early_data, early_accepted) {
-            (false, _) => EarlyData::NotOffered,
-            (true, true) => EarlyData::Accepted,
-            (true, false) => EarlyData::Rejected,
-        };
+        // After a HelloRetryRequest the status stays as that set it.
+        if choice.early_data {
+            cx.session.early_data = if early_accepted {
+                EarlyData::Accepted
+            } else {
+                EarlyData::Rejected
+            };
+        }
 
         let handshake =
             early.into_handshake_secret(exchange.as_ref().map(|(_, shared)| shared.as_bytes()))?;

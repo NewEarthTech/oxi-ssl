@@ -2,10 +2,14 @@
 //! memory, and the refusals a broken peer meets.
 
 mod cost;
+mod early_data;
 mod hello_retry;
+mod post_handshake;
+mod record_limit;
 mod records;
 mod refusals;
 mod resumption;
+mod server_name;
 mod signatures;
 mod verifier;
 
