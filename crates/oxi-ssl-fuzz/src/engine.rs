@@ -290,9 +290,7 @@ impl Engine<'_> {
             let End::Clean(counters) = &batch.end else {
                 continue;
             };
-            if self.options.blind {
-                self.absorb(counters);
-            } else if self.has_new(counters) {
+            if !self.options.blind && self.has_new(counters) {
                 let failed: HashSet<usize> =
                     batch.failures.iter().map(|(index, _)| *index).collect();
                 let clean: Vec<Vec<u8>> = inputs
@@ -306,6 +304,9 @@ impl Engine<'_> {
             } else if batch.elapsed < GROW_BELOW {
                 size = (size * 2).min(MAX_BATCH);
             }
+            // Counters no single input reaches alone, such as a cache's
+            // second-use path, would otherwise look new in every batch.
+            self.absorb(counters);
             if let Some(fixed) = self.options.batch {
                 size = fixed;
             }
@@ -486,8 +487,21 @@ impl Engine<'_> {
 
     /// Shrinks a crash input by deleting ever smaller chunks while it
     /// still crashes with the same key. Candidates that cannot kill the
-    /// child run many to a child; the others one to a child.
+    /// child run many to a child; the others one to a child. A hang is
+    /// shrunk under a quarter of the deadline, since every candidate that
+    /// still hangs costs a whole one.
     fn minimize(&mut self, input: &[u8], key: &str) -> Result<Vec<u8>, String> {
+        let timeout = self.runner.timeout();
+        if key == "timeout" {
+            self.runner
+                .set_timeout((timeout / 4).max(Duration::from_millis(200)));
+        }
+        let minimized = self.shrink(input, key);
+        self.runner.set_timeout(timeout);
+        minimized
+    }
+
+    fn shrink(&mut self, input: &[u8], key: &str) -> Result<Vec<u8>, String> {
         let deadline = Instant::now() + MINIMIZE_FOR;
         let shared = key.starts_with("panic") || key.starts_with("mismatch");
         let mut best = input.to_vec();

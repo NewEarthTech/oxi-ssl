@@ -106,6 +106,16 @@ impl Runner {
         })
     }
 
+    /// How long one input may run.
+    pub fn timeout(&self) -> Duration {
+        self.timeout
+    }
+
+    /// Changes how long one input may run.
+    pub fn set_timeout(&mut self, timeout: Duration) {
+        self.timeout = timeout;
+    }
+
     /// Whether children run under an address-space limit.
     pub fn limits_address_space(&self) -> bool {
         self.prlimit
