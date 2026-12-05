@@ -22,9 +22,9 @@
 //!   the pure ML-KEM sets, and the hybrids of RFC 10024, with each group's
 //!   share and secret lengths; key exchange goes through the registry row.
 //! - [`SignatureScheme`]: one registry of signature schemes, with the key,
-//!   digest, and use of each; ECDSA, EdDSA, ML-DSA, and SLH-DSA sign and
-//!   verify CertificateVerify, and the RSA rows refuse with
-//!   [`Error::UnsupportedKey`] until RSA key files land.
+//!   digest, and use of each; ECDSA, EdDSA, RSASSA-PSS, ML-DSA, and SLH-DSA
+//!   sign and verify CertificateVerify, and PKCS #1 v1.5 stays in
+//!   certificates.
 //! - [`CipherSuite`]: the three TLS 1.3 suites with their hashes, AEADs,
 //!   code points, and names.
 //! - The key schedule of §7 as type states. [`EarlySecret`] becomes

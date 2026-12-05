@@ -74,8 +74,9 @@ pub enum Error {
     /// A certificate does not parse, or a chain's signatures do not
     /// verify.
     BadCertificate,
-    /// A certificate's key is of a kind this crate cannot use yet, such as
-    /// RSA.
+    /// A certificate's key, or the signature on a certificate, is of a kind
+    /// this crate cannot check, such as an ML-KEM key in an end-entity
+    /// certificate or, until X.509 part 2, an RSA signature on a chain.
     UnsupportedCertificate,
     /// No chain from the peer's certificate reaches a trust anchor.
     UnknownCa,
@@ -88,8 +89,9 @@ pub enum Error {
     /// after the handshake is not an error; see
     /// [`Connection::peer_closed`](crate::Connection::peer_closed).
     PeerAlert(AlertDescription),
-    /// A key is of a kind this crate cannot sign or agree keys with yet,
-    /// such as an RSA key.
+    /// A key is of a kind no supported signature scheme signs with, such
+    /// as an ML-KEM key, or a scheme that cannot sign a CertificateVerify,
+    /// such as `rsa_pkcs1_sha256`.
     UnsupportedKey,
     /// A configuration cannot be built: an empty list, a certificate whose
     /// key is not its private key's, or a group or scheme that is named but

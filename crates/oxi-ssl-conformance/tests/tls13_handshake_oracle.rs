@@ -38,9 +38,9 @@ use oxi_ssl::tls::{
 use oxi_ssl_conformance::{Oracle, hex, oracles};
 
 use support::{
-    Lines, Server, accept, brief, brief_group, chain_certified, connect, feed, fixtures, listen,
-    now, oracle_has_scheme, oracle_keylog, path_str, same_keylog, scratch, self_certified,
-    self_verifier, start_client, start_server, traced,
+    Lines, Server, accept, brief, brief_group, certificates, chain_certified, connect, feed,
+    fixture_name, fixtures, listen, now, oracle_has_scheme, oracle_keylog, path_str, same_keylog,
+    scratch, self_certified, self_verifier, start_client, start_server, traced,
 };
 
 /// The scheme of the certificate the group and suite matrix uses.
@@ -99,7 +99,7 @@ fn strings(args: &[&str]) -> Vec<String> {
 /// `-key` and `-cert` for the self-signed fixture of `scheme`.
 fn server_identity(scheme: SignatureScheme) -> Vec<String> {
     let dir = fixtures();
-    let name = scheme.name();
+    let name = fixture_name(scheme);
     vec![
         "-key".into(),
         path_str(&dir.join(format!("self/{name}.key"))).into(),
@@ -364,7 +364,7 @@ fn every_group_and_suite_as_server() {
                 let config = server_config(self_certified(MATRIX_SCHEME))
                     .cipher_suites(&[suite])
                     .groups(&[group]);
-                let mut args = verifying(&format!("self/{}.pem", MATRIX_SCHEME.name()));
+                let mut args = verifying(&format!("self/{}.pem", fixture_name(MATRIX_SCHEME)));
                 args.extend([
                     "-ciphersuites".into(),
                     suite.name().into(),
@@ -424,7 +424,7 @@ fn every_signature_scheme_both_roles() {
 
             let config =
                 server_config(self_certified(scheme)).groups(&[NamedGroup::X25519MlKem768]);
-            let mut args = verifying(&format!("self/{}.pem", scheme.name()));
+            let mut args = verifying(&format!("self/{}.pem", fixture_name(scheme)));
             args.extend(strings(&[
                 "-groups",
                 "X25519MLKEM768",
@@ -521,7 +521,7 @@ fn hello_retry_requests_both_roles() {
         // oxi-ssl asks the oracle for a share.
         let config =
             server_config(self_certified(MATRIX_SCHEME)).groups(&[NamedGroup::X25519MlKem768]);
-        let mut args = verifying(&format!("self/{}.pem", MATRIX_SCHEME.name()));
+        let mut args = verifying(&format!("self/{}.pem", fixture_name(MATRIX_SCHEME)));
         args.extend(strings(&["-groups", "x25519:X25519MLKEM768"]));
         let run = as_server(
             oracle,
@@ -535,7 +535,7 @@ fn hello_retry_requests_both_roles() {
         assert!(run.retried);
         // oxi-ssl sends a cookie.
         let config = server_config(self_certified(MATRIX_SCHEME)).hello_retry_cookie(true);
-        let args = verifying(&format!("self/{}.pem", MATRIX_SCHEME.name()));
+        let args = verifying(&format!("self/{}.pem", fixture_name(MATRIX_SCHEME)));
         let run = as_server(
             oracle,
             &dir,
@@ -581,7 +581,7 @@ fn client_authentication_both_roles() {
         let verifier: Arc<dyn CertificateVerifier> = self_verifier(client_scheme);
         let config = server_config(self_certified(MATRIX_SCHEME))
             .client_auth(ClientAuth::Required(verifier));
-        let mut args = verifying(&format!("self/{}.pem", MATRIX_SCHEME.name()));
+        let mut args = verifying(&format!("self/{}.pem", fixture_name(MATRIX_SCHEME)));
         let name = client_scheme.name();
         args.extend([
             "-cert".into(),
@@ -636,7 +636,7 @@ fn alpn_and_sni_both_roles() {
         );
 
         let config = server_config(self_certified(MATRIX_SCHEME)).alpn_protocols(&[b"h2"]);
-        let mut args = verifying(&format!("self/{}.pem", MATRIX_SCHEME.name()));
+        let mut args = verifying(&format!("self/{}.pem", fixture_name(MATRIX_SCHEME)));
         args.extend(strings(&[
             "-alpn",
             "http/1.1,h2",
@@ -686,7 +686,7 @@ fn key_updates_both_roles() {
         assert_eq!(run.keylog_lines, 7, "two new generations logged");
 
         let config = server_config(self_certified(MATRIX_SCHEME));
-        let mut args = verifying(&format!("self/{}.pem", MATRIX_SCHEME.name()));
+        let mut args = verifying(&format!("self/{}.pem", fixture_name(MATRIX_SCHEME)));
         args.push("-adv".into());
         let run = as_server(
             oracle,
@@ -839,7 +839,7 @@ fn a_mebibyte_each_way_and_close_notify_both_roles() {
         });
 
         let config = server_config(self_certified(MATRIX_SCHEME));
-        let args = verifying(&format!("self/{}.pem", MATRIX_SCHEME.name()));
+        let args = verifying(&format!("self/{}.pem", fixture_name(MATRIX_SCHEME)));
         let len = data.len();
         let run = as_server(
             oracle,
@@ -971,7 +971,7 @@ fn s_client_refuses_a_broken_finished_or_certificate_verify() {
                 .build()
                 .expect("config");
             let (listener, port) = listen();
-            let args = verifying(&format!("self/{}.pem", MATRIX_SCHEME.name()));
+            let args = verifying(&format!("self/{}.pem", fixture_name(MATRIX_SCHEME)));
             let client = start_client(oracle, port, &args);
             let mut tcp = accept(&listener);
             let mut server =
@@ -1172,4 +1172,23 @@ fn s_server_answers_broken_records() {
             );
         }
     }
+}
+
+/// X.509 part 1 checks no RSA signature, so the verifier takes an RSA
+/// certificate only as a trust anchor of its own, and refuses one whose
+/// signature it would have to check (X.509 part 2 adds RSA).
+#[test]
+fn rsa_certificates_are_trusted_only_as_anchors_until_x509_part_2() {
+    let rsae = certificates("self/rsa_pss_rsae.pem");
+    let pss = certificates("self/rsa_pss_pss.pem");
+    let now = now();
+    let itself = oxi_ssl::tls::SignatureChainVerifier::new(rsae.clone()).expect("anchor");
+    assert_eq!(itself.verify(&rsae[0], &[], Some("localhost"), now), Ok(()));
+    // Both fixtures name CN=localhost, so the other one looks like the
+    // issuer and its RSA signature would have to be checked.
+    let other = oxi_ssl::tls::SignatureChainVerifier::new(pss).expect("anchor");
+    assert_eq!(
+        other.verify(&rsae[0], &[], Some("localhost"), now),
+        Err(oxi_ssl::tls::Error::UnsupportedCertificate)
+    );
 }

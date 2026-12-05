@@ -24,7 +24,7 @@ pub struct UnixTime(pub u64);
 pub struct CertifiedKey {
     chain: Vec<Certificate>,
     key: PrivateKey,
-    scheme: SignatureScheme,
+    schemes: Vec<SignatureScheme>,
 }
 
 impl CertifiedKey {
@@ -35,16 +35,26 @@ impl CertifiedKey {
     /// [`Error::InvalidConfig`] for an empty chain or a key that is not the
     /// end-entity certificate's, and [`Error::UnsupportedKey`] for a key no
     /// supported signature scheme signs with, such as an ML-KEM key, or an
-    /// end-entity certificate whose key oxi-ssl cannot read yet, such as an
-    /// RSA one.
+    /// end-entity certificate whose key oxi-ssl cannot read.
     pub fn new(chain: Vec<Certificate>, key: PrivateKey) -> Result<Self, Error> {
         let end_entity = chain.first().ok_or(Error::InvalidConfig)?;
         let certified = end_entity.public_key().map_err(|_| Error::UnsupportedKey)?;
         if certified != key.public_key() {
             return Err(Error::InvalidConfig);
         }
-        let scheme = SignatureScheme::for_private_key(&key).ok_or(Error::UnsupportedKey)?;
-        Ok(Self { chain, key, scheme })
+        let schemes: Vec<SignatureScheme> = SignatureScheme::ALL
+            .iter()
+            .copied()
+            .filter(|scheme| scheme.is_supported() && scheme.fits_private(&key))
+            .collect();
+        if schemes.is_empty() {
+            return Err(Error::UnsupportedKey);
+        }
+        Ok(Self {
+            chain,
+            key,
+            schemes,
+        })
     }
 
     /// The chain, end-entity certificate first.
@@ -52,9 +62,23 @@ impl CertifiedKey {
         &self.chain
     }
 
-    /// The signature scheme the key signs CertificateVerify with.
-    pub fn scheme(&self) -> SignatureScheme {
-        self.scheme
+    /// The signature schemes the key signs CertificateVerify with: one for
+    /// most keys, and one per digest for an RSA key.
+    pub fn schemes(&self) -> &[SignatureScheme] {
+        &self.schemes
+    }
+
+    /// The first scheme in `preference` the key signs with that `offered`
+    /// holds.
+    pub(crate) fn choose_scheme(
+        &self,
+        preference: &[SignatureScheme],
+        offered: impl Fn(SignatureScheme) -> bool,
+    ) -> Option<SignatureScheme> {
+        preference
+            .iter()
+            .copied()
+            .find(|scheme| self.schemes.contains(scheme) && offered(*scheme))
     }
 
     pub(crate) fn key(&self) -> &PrivateKey {
@@ -66,7 +90,7 @@ impl fmt::Debug for CertifiedKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("CertifiedKey")
             .field("chain", &self.chain.len())
-            .field("scheme", &self.scheme)
+            .field("schemes", &self.schemes)
             .finish_non_exhaustive()
     }
 }
@@ -101,7 +125,10 @@ pub trait CertificateVerifier: Send + Sync {
 /// It accepts a chain when each certificate, from the end-entity one up,
 /// is signed by the next (an intermediate whose subject is its issuer) and
 /// the last is signed by a configured trust anchor, or is one. It uses
-/// [`Certificate::verify_issued_by`] from X.509 part 1 for every link.
+/// [`Certificate::verify_issued_by`] from X.509 part 1 for every link, which
+/// checks no RSA signature yet: a chain with one fails with
+/// [`Error::UnsupportedCertificate`], while an RSA certificate that is
+/// itself a trust anchor is accepted.
 #[derive(Clone, Debug)]
 pub struct SignatureChainVerifier {
     anchors: Vec<Certificate>,
@@ -226,7 +253,7 @@ const DEFAULT_KEY_SHARES: [NamedGroup; 2] = [NamedGroup::X25519MlKem768, NamedGr
 
 /// Every supported scheme, post-quantum first, in the order the oracle's
 /// client lists them.
-const DEFAULT_SCHEMES: [SignatureScheme; 20] = [
+const DEFAULT_SCHEMES: [SignatureScheme; 26] = [
     SignatureScheme::MlDsa65,
     SignatureScheme::MlDsa87,
     SignatureScheme::MlDsa44,
@@ -235,6 +262,12 @@ const DEFAULT_SCHEMES: [SignatureScheme; 20] = [
     SignatureScheme::EcdsaSecp521r1Sha512,
     SignatureScheme::Ed25519,
     SignatureScheme::Ed448,
+    SignatureScheme::RsaPssPssSha256,
+    SignatureScheme::RsaPssPssSha384,
+    SignatureScheme::RsaPssPssSha512,
+    SignatureScheme::RsaPssRsaeSha256,
+    SignatureScheme::RsaPssRsaeSha384,
+    SignatureScheme::RsaPssRsaeSha512,
     SignatureScheme::SlhDsaSha2_128s,
     SignatureScheme::SlhDsaSha2_128f,
     SignatureScheme::SlhDsaSha2_192s,

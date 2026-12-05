@@ -53,9 +53,20 @@ pub fn private_key(relative: &str) -> PrivateKey {
     PrivateKey::from_pem(&text).expect("private key")
 }
 
+/// The name of the self-signed fixture whose key signs with `scheme`: the
+/// scheme's name, or one RSA key for the three digests of each kind of
+/// RSASSA-PSS scheme.
+pub fn fixture_name(scheme: SignatureScheme) -> &'static str {
+    match scheme.name() {
+        name if name.starts_with("rsa_pss_rsae_") => "rsa_pss_rsae",
+        name if name.starts_with("rsa_pss_pss_") => "rsa_pss_pss",
+        name => name,
+    }
+}
+
 /// The self-signed fixture for `scheme` as a certified key.
 pub fn self_certified(scheme: SignatureScheme) -> CertifiedKey {
-    let name = scheme.name();
+    let name = fixture_name(scheme);
     CertifiedKey::new(
         certificates(&format!("self/{name}.pem")),
         private_key(&format!("self/{name}.key")),
@@ -65,7 +76,7 @@ pub fn self_certified(scheme: SignatureScheme) -> CertifiedKey {
 
 /// A verifier trusting the self-signed fixture for `scheme`.
 pub fn self_verifier(scheme: SignatureScheme) -> Arc<dyn CertificateVerifier> {
-    let anchors = certificates(&format!("self/{}.pem", scheme.name()));
+    let anchors = certificates(&format!("self/{}.pem", fixture_name(scheme)));
     Arc::new(SignatureChainVerifier::new(anchors).expect("anchor"))
 }
 

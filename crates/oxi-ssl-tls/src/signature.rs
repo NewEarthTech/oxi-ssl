@@ -11,7 +11,8 @@ use alloc::vec::Vec;
 use core::fmt;
 
 use oxi_ssl_hash::{Algorithm, Hasher};
-use oxi_ssl_pkcs::{PrivateKey, PublicKey};
+use oxi_ssl_pkcs::{PrivateKey, PublicKey, RsaPssParameters};
+use oxi_ssl_pkey::rsa::{PssParams, SaltLength};
 use oxi_ssl_pkey::{ec, ml_dsa, slh_dsa};
 use oxi_ssl_rand::Rng;
 
@@ -29,7 +30,8 @@ pub enum SchemeKey {
     /// Ed448 (RFC 8032), signing the message itself.
     Ed448,
     /// An RSA key with the rsaEncryption identifier, signing with
-    /// RSASSA-PSS (`rsa_pss_rsae_*`).
+    /// RSASSA-PSS, MGF1 with the same digest, and a salt as long as the
+    /// digest (`rsa_pss_rsae_*`, §4.3.3).
     RsaPssRsae,
     /// An RSA key with the RSASSA-PSS identifier (`rsa_pss_pss_*`).
     RsaPssPss,
@@ -254,8 +256,7 @@ impl SignatureScheme {
     }
 
     /// Whether this crate signs and verifies CertificateVerify messages
-    /// with the scheme. The RSA rows are not supported until RSA key files
-    /// land; the tier 3 and 4 rows never are.
+    /// with the scheme: every `Handshake` row but the tier 3 and 4 ones.
     pub const fn is_supported(self) -> bool {
         matches!(self.usage(), SchemeUse::Handshake)
             && matches!(
@@ -263,14 +264,17 @@ impl SignatureScheme {
                 SchemeKey::Ecdsa(Some(_))
                     | SchemeKey::Ed25519
                     | SchemeKey::Ed448
+                    | SchemeKey::RsaPssRsae
+                    | SchemeKey::RsaPssPss
                     | SchemeKey::MlDsa(_)
                     | SchemeKey::SlhDsa(_)
             )
     }
 
-    /// The CertificateVerify scheme a certificate's public key signs with,
-    /// or `None` for a key no supported scheme uses, such as an RSA or
-    /// ML-KEM key.
+    /// The first CertificateVerify scheme, in code point order, a
+    /// certificate's public key signs with, or `None` for a key no
+    /// supported scheme uses, such as an ML-KEM key. An RSA key signs with
+    /// three, one per digest.
     pub fn for_public_key(key: &PublicKey) -> Option<Self> {
         Self::ALL
             .iter()
@@ -278,7 +282,7 @@ impl SignatureScheme {
             .find(|scheme| scheme.is_supported() && scheme.fits(key))
     }
 
-    /// The CertificateVerify scheme a private key signs with; see
+    /// The first CertificateVerify scheme a private key signs with; see
     /// [`SignatureScheme::for_public_key`].
     pub fn for_private_key(key: &PrivateKey) -> Option<Self> {
         Self::ALL
@@ -289,12 +293,16 @@ impl SignatureScheme {
 
     /// Whether `key` is the private key this scheme signs with, read from
     /// the key without deriving its public half.
-    fn fits_private(self, key: &PrivateKey) -> bool {
+    pub(crate) fn fits_private(self, key: &PrivateKey) -> bool {
         match (self.key(), key) {
             (SchemeKey::Ecdsa(Some(curve)), PrivateKey::Ec { key, .. }) => key.curve() == curve,
             (SchemeKey::Ecdsa(None), PrivateKey::Ec { .. })
             | (SchemeKey::Ed25519, PrivateKey::Ed25519(_))
-            | (SchemeKey::Ed448, PrivateKey::Ed448(_)) => true,
+            | (SchemeKey::Ed448, PrivateKey::Ed448(_))
+            | (SchemeKey::RsaPssRsae, PrivateKey::Rsa(_)) => true,
+            (SchemeKey::RsaPssPss, PrivateKey::RsaPss { parameters, .. }) => {
+                self.pss_parameters_allow(parameters.as_ref())
+            }
             (SchemeKey::MlDsa(set), PrivateKey::MlDsa(key)) => key.parameter_set() == set,
             (SchemeKey::SlhDsa(set), PrivateKey::SlhDsa(key)) => key.parameter_set() == set,
             _ => false,
@@ -302,28 +310,58 @@ impl SignatureScheme {
     }
 
     /// Whether `key` is the key this scheme signs with: the family, the
-    /// curve, and the parameter set all match.
+    /// curve, and the parameter set all match. An `rsa_pss_rsae_*` scheme
+    /// takes a key under `rsaEncryption`, an `rsa_pss_pss_*` one a key
+    /// under RSASSA-PSS whose parameters, if it has any, name the scheme's
+    /// digest for both the message and MGF1 and a salt no longer than the
+    /// digest (§4.3.3, RFC 4055).
     pub fn fits(self, key: &PublicKey) -> bool {
         match (self.key(), key) {
             (SchemeKey::Ecdsa(Some(curve)), PublicKey::Ec { key, .. }) => key.curve() == curve,
             (SchemeKey::Ecdsa(None), PublicKey::Ec { .. })
             | (SchemeKey::Ed25519, PublicKey::Ed25519(_))
-            | (SchemeKey::Ed448, PublicKey::Ed448(_)) => true,
+            | (SchemeKey::Ed448, PublicKey::Ed448(_))
+            | (SchemeKey::RsaPssRsae, PublicKey::Rsa(_)) => true,
+            (SchemeKey::RsaPssPss, PublicKey::RsaPss { parameters, .. }) => {
+                self.pss_parameters_allow(parameters.as_ref())
+            }
             (SchemeKey::MlDsa(set), PublicKey::MlDsa(key)) => key.parameter_set() == set,
             (SchemeKey::SlhDsa(set), PublicKey::SlhDsa(key)) => key.parameter_set() == set,
             _ => false,
         }
     }
 
+    /// Whether an RSASSA-PSS key's parameters allow this scheme.
+    fn pss_parameters_allow(self, parameters: Option<&RsaPssParameters>) -> bool {
+        let Some(digest) = self.digest() else {
+            return false;
+        };
+        parameters.is_none_or(|parameters| {
+            parameters.digest() == digest
+                && parameters.mgf1_digest() == digest
+                && parameters.salt_length() <= digest.output_len() as u64
+        })
+    }
+
+    /// The RSASSA-PSS settings of TLS 1.3 (§4.3.3): MGF1 with the scheme's
+    /// digest, and a salt as long as the digest.
+    fn pss(self) -> Result<PssParams, Error> {
+        let digest = self.digest().ok_or(Error::UnsupportedKey)?;
+        Ok(PssParams::new(digest)
+            .with_mgf1_digest(digest)
+            .with_salt_length(SaltLength::Digest))
+    }
+
     /// Signs `message` with `key` under this scheme: ECDSA over the
-    /// scheme's digest with a fresh nonce, EdDSA over the message, and
-    /// hedged ML-DSA and SLH-DSA over the message with an empty context.
+    /// scheme's digest with a fresh nonce, RSASSA-PSS over the digest with
+    /// a fresh salt as long as it, EdDSA over the message, and hedged
+    /// ML-DSA and SLH-DSA over the message with an empty context.
     ///
     /// # Errors
     ///
     /// [`Error::UnsupportedKey`] for a scheme this crate does not sign with
-    /// (the RSA rows until RSA keys land) and for a key the scheme does not
-    /// use, and [`Error::Random`] when signing fails, which only a failing
+    /// (the certificate-only and tier 3 and 4 rows) and for a key the
+    /// scheme does not use, and [`Error::Random`] when signing fails, which only a failing
     /// generator causes.
     pub(crate) fn sign(
         self,
@@ -344,6 +382,10 @@ impl SignatureScheme {
             }
             PrivateKey::Ed25519(key) => Some(key.sign(message).to_vec()),
             PrivateKey::Ed448(key) => Some(key.sign(message).to_vec()),
+            PrivateKey::Rsa(key) | PrivateKey::RsaPss { key, .. } => {
+                let digest = self.hash(message)?;
+                key.sign_pss(&self.pss()?, &digest, &mut rng).ok()
+            }
             PrivateKey::MlDsa(key) => key.sign(message, &[], &mut rng).ok(),
             PrivateKey::SlhDsa(key) => key.sign(message, &[], &mut rng).ok(),
             _ => return Err(Error::UnsupportedKey),
@@ -384,6 +426,10 @@ impl SignatureScheme {
             PublicKey::Ed448(key) => signature
                 .try_into()
                 .is_ok_and(|signature| key.verify(message, signature).is_ok()),
+            PublicKey::Rsa(key) | PublicKey::RsaPss { key, .. } => {
+                let digest = self.hash(message)?;
+                key.verify_pss(&self.pss()?, &digest, signature).is_ok()
+            }
             PublicKey::MlDsa(key) => key.verify(message, &[], signature).is_ok(),
             PublicKey::SlhDsa(key) => key.verify(message, &[], signature).is_ok(),
             _ => return Err(Error::UnofferedSignatureScheme),
@@ -470,7 +516,7 @@ mod tests {
     }
 
     #[test]
-    fn rsa_schemes_are_named_and_refuse_to_sign() {
+    fn rsa_pss_schemes_refuse_a_key_of_another_family() {
         let key = PrivateKey::from(ed25519::SigningKey::from_seed(&[1; 32]));
         let mut rng = TestRng::new(1);
         for scheme in [
@@ -478,12 +524,106 @@ mod tests {
             SignatureScheme::RsaPssPssSha384,
         ] {
             assert!(scheme.is_pss());
-            assert!(!scheme.is_supported());
+            assert!(scheme.is_supported());
             assert_eq!(
                 scheme.sign(&key, b"m", &mut rng),
                 Err(Error::UnsupportedKey)
             );
         }
+    }
+
+    /// One RSA-2048 key, made once: generating it is slow.
+    fn rsa_key() -> oxi_ssl_pkey::rsa::RsaPrivateKey {
+        use std::sync::OnceLock;
+        static KEY: OnceLock<Vec<Vec<u8>>> = OnceLock::new();
+        let parts = KEY.get_or_init(|| {
+            let key = oxi_ssl_pkey::rsa::RsaPrivateKey::generate(
+                2048,
+                &oxi_ssl_pkey::rsa::F4,
+                &mut TestRng::new(9),
+            )
+            .expect("generates");
+            vec![key.p().to_vec(), key.q().to_vec()]
+        });
+        oxi_ssl_pkey::rsa::RsaPrivateKey::from_primes(&parts[0], &parts[1], &oxi_ssl_pkey::rsa::F4)
+            .expect("primes")
+    }
+
+    #[test]
+    fn rsa_keys_sign_and_verify_every_rsa_pss_scheme() {
+        let mut rng = TestRng::new(10);
+        let rsae = PrivateKey::Rsa(rsa_key());
+        let pss = PrivateKey::RsaPss {
+            key: rsa_key(),
+            parameters: None,
+        };
+        for (key, schemes) in [
+            (
+                &rsae,
+                [
+                    SignatureScheme::RsaPssRsaeSha256,
+                    SignatureScheme::RsaPssRsaeSha384,
+                    SignatureScheme::RsaPssRsaeSha512,
+                ],
+            ),
+            (
+                &pss,
+                [
+                    SignatureScheme::RsaPssPssSha256,
+                    SignatureScheme::RsaPssPssSha384,
+                    SignatureScheme::RsaPssPssSha512,
+                ],
+            ),
+        ] {
+            let public = key.public_key();
+            for scheme in schemes {
+                let signature = scheme.sign(key, b"content", &mut rng).expect("signs");
+                assert_eq!(signature.len(), 256, "{scheme}");
+                assert_eq!(
+                    scheme.verify(&public, b"content", &signature),
+                    Ok(()),
+                    "{scheme}"
+                );
+                assert_eq!(
+                    scheme.verify(&public, b"other", &signature),
+                    Err(Error::BadSignature),
+                    "{scheme}"
+                );
+            }
+        }
+        // rsae and pss keys do not stand in for each other.
+        assert!(!SignatureScheme::RsaPssPssSha256.fits(&rsae.public_key()));
+        assert!(!SignatureScheme::RsaPssRsaeSha256.fits(&pss.public_key()));
+        // PKCS #1 v1.5 stays in certificates.
+        assert!(!SignatureScheme::RsaPkcs1Sha256.is_supported());
+    }
+
+    #[test]
+    fn an_rsa_pss_key_with_parameters_signs_only_with_their_digest() {
+        let parameters = oxi_ssl_pkcs::RsaPssParameters::new(
+            oxi_ssl_hash::Algorithm::Sha384,
+            oxi_ssl_hash::Algorithm::Sha384,
+            48,
+        )
+        .expect("parameters");
+        let key = PrivateKey::RsaPss {
+            key: rsa_key(),
+            parameters: Some(parameters),
+        };
+        assert!(SignatureScheme::RsaPssPssSha384.fits(&key.public_key()));
+        assert!(!SignatureScheme::RsaPssPssSha256.fits(&key.public_key()));
+        assert!(!SignatureScheme::RsaPssPssSha512.fits(&key.public_key()));
+        let long_salt = oxi_ssl_pkcs::RsaPssParameters::new(
+            oxi_ssl_hash::Algorithm::Sha256,
+            oxi_ssl_hash::Algorithm::Sha256,
+            33,
+        )
+        .expect("parameters");
+        let key = PrivateKey::RsaPss {
+            key: rsa_key(),
+            parameters: Some(long_salt),
+        };
+        assert!(!SignatureScheme::RsaPssPssSha256.fits(&key.public_key()));
     }
 
     #[test]

@@ -10,6 +10,11 @@
 #                       registry and `-sigalgs` name it (ecdsa_secp256r1_sha256,
 #                       ed25519, mldsa65, slhdsa_shake_256f, ...)
 #   self/<SCHEME>.key   its private key, PKCS#8 PEM
+#   self/rsa_pss_rsae.{pem,key}, self/rsa_pss_pss.{pem,key}
+#                       RSA-2048 keys under rsaEncryption and under RSASSA-PSS
+#                       (no parameters), for the rsa_pss_rsae_* and
+#                       rsa_pss_pss_* schemes, with self-signed certificates
+#                       (sha256WithRSAEncryption and RSASSA-PSS with SHA-256)
 #   chain/root.pem, chain/intermediate.pem, chain/leaf.pem, chain/leaf.key
 #                       a three-level ML-DSA chain (ML-DSA-87 root, ML-DSA-65
 #                       intermediate, ML-DSA-44 leaf) that must pass
@@ -19,7 +24,9 @@
 # Every certificate names CN=localhost and carries subjectAltName
 # DNS:localhost, IP:127.0.0.1, so `s_client -verify_hostname localhost`
 # accepts it. Keys are fixed and signatures deterministic, so the files
-# regenerate byte for byte, and both oracle versions write the same bytes:
+# regenerate byte for byte, and both oracle versions write the same bytes,
+# except the RSA ones, whose keys are new each run (genpkey has no seed for
+# RSA) and whose RSASSA-PSS signature salts are random:
 # ML-DSA and SLH-DSA keys come from `genpkey -pkeyopt hexseed:` and sign with
 # deterministic:1; Ed25519, Ed448 and EC keys are PKCS#8 built with
 # `asn1parse -genconf` from fixed private key bytes, and ECDSA signs with
@@ -53,7 +60,7 @@ mkdir -p "$tmp" tls/{self,chain,inputs}
 : > manifest.tsv
 
 log() { printf '%s\t%s\n' "$1" "$2" >> "$work/manifest.tsv"; }
-o() { "$oracle" "$@"; }
+o() { "$oracle" "$@" </dev/null; }
 
 # made FILE NOTE ARGS...: run openssl ARGS, which write FILE themselves.
 made() {
@@ -183,6 +190,18 @@ for row in "${self[@]}"; do
     -extfile tls/inputs/ext.cnf -extensions server -out "$f.pem"
   serial=$((serial + 1))
   start=$((start + 1))
+done
+
+# RSA-2048 under rsaEncryption and under RSASSA-PSS with no parameters.
+for row in "rsa_pss_rsae RSA -sha256" "rsa_pss_pss RSA-PSS -sha256"; do
+  read -r name alg digest <<< "$row"
+  f=tls/self/$name
+  o genpkey -quiet -algorithm "$alg" -pkeyopt rsa_keygen_bits:2048 -out "$f.key"
+  log "$f.key" "openssl genpkey -algorithm $alg -pkeyopt rsa_keygen_bits:2048 (a new key each run)"
+  made "$f.pem" "; key: tls/self/$name.key" x509 -new -key "$f.key" -subj /CN=localhost \
+    -set_serial "$serial" -not_before "$notbefore" -not_after "$notafter" "$digest" \
+    -extfile tls/inputs/ext.cnf -extensions server -out "$f.pem"
+  serial=$((serial + 1))
 done
 
 # --- chain/ ------------------------------------------------------------------

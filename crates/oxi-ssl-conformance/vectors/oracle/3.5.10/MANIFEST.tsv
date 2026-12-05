@@ -927,6 +927,10 @@ tls/self/slhdsa_shake_256s.key	openssl genpkey -algorithm SLH-DSA-SHAKE-256s -pk
 tls/self/slhdsa_shake_256s.pem	openssl x509 -new -key tls/self/slhdsa_shake_256s.key -subj /CN=localhost -set_serial 8210 -not_before 20260101000000Z -not_after 20360101000000Z -sigopt deterministic:1 -extfile tls/inputs/ext.cnf -extensions server -out tls/self/slhdsa_shake_256s.pem; key: tls/self/slhdsa_shake_256s.key
 tls/self/slhdsa_shake_256f.key	openssl genpkey -algorithm SLH-DSA-SHAKE-256f -pkeyopt hexseed:<96 bytes counting up from 35>
 tls/self/slhdsa_shake_256f.pem	openssl x509 -new -key tls/self/slhdsa_shake_256f.key -subj /CN=localhost -set_serial 8211 -not_before 20260101000000Z -not_after 20360101000000Z -sigopt deterministic:1 -extfile tls/inputs/ext.cnf -extensions server -out tls/self/slhdsa_shake_256f.pem; key: tls/self/slhdsa_shake_256f.key
+tls/self/rsa_pss_rsae.key	openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 (a new key each run)
+tls/self/rsa_pss_rsae.pem	openssl x509 -new -key tls/self/rsa_pss_rsae.key -subj /CN=localhost -set_serial 8212 -not_before 20260101000000Z -not_after 20360101000000Z -sha256 -extfile tls/inputs/ext.cnf -extensions server -out tls/self/rsa_pss_rsae.pem; key: tls/self/rsa_pss_rsae.key
+tls/self/rsa_pss_pss.key	openssl genpkey -algorithm RSA-PSS -pkeyopt rsa_keygen_bits:2048 (a new key each run)
+tls/self/rsa_pss_pss.pem	openssl x509 -new -key tls/self/rsa_pss_pss.key -subj /CN=localhost -set_serial 8213 -not_before 20260101000000Z -not_after 20360101000000Z -sha256 -extfile tls/inputs/ext.cnf -extensions server -out tls/self/rsa_pss_pss.pem; key: tls/self/rsa_pss_pss.key
 tls/chain/root.pem	root key: openssl genpkey -algorithm ML-DSA-87 -pkeyopt hexseed:<32 bytes counting up from 96> (the key is not kept)
 tls/chain/root.pem	openssl x509 -new -key .tmp/root.key -subj /CN=oxi-ssl-test-root -set_serial 1 -not_before 20260101000000Z -not_after 20360101000000Z -sigopt deterministic:1 -extfile tls/inputs/ext.cnf -extensions root -out tls/chain/root.pem
 tls/chain/intermediate.pem	intermediate key: openssl genpkey -algorithm ML-DSA-65 -pkeyopt hexseed:<32 bytes counting up from 97> (the key is not kept)

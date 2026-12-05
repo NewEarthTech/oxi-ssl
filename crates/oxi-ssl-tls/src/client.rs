@@ -549,15 +549,18 @@ impl WaitFinished {
         cx.read_key = Some(server.traffic_keys()?);
 
         if let Some(schemes) = request {
-            let certified = config
-                .certificate()
-                .filter(|certified| schemes.contains(&certified.scheme().code()));
-            let chain = certified.map_or(&[][..], |certified| certified.chain());
+            let certified = config.certificate().and_then(|certified| {
+                certified
+                    .choose_scheme(config.signature_schemes(), |scheme| {
+                        schemes.contains(&scheme.code())
+                    })
+                    .map(|scheme| (certified, scheme))
+            });
+            let chain = certified.map_or(&[][..], |(certified, _)| certified.chain());
             let message = encode_certificate(chain.iter().map(Certificate::to_der))?;
             cx.out.handshake(&message);
             transcript.add(&message);
-            if let Some(certified) = certified {
-                let scheme = certified.scheme();
+            if let Some((certified, scheme)) = certified {
                 let content =
                     certificate_verify_content(Signer::Client, transcript.hash()?.as_bytes());
                 let signature = scheme.sign(certified.key(), &content, cx.rng)?;

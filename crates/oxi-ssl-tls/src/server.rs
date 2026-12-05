@@ -107,6 +107,8 @@ struct Choice<'h> {
     /// The client's share for `group`, if it sent one.
     share: Option<&'h [u8]>,
     certified: usize,
+    /// The scheme the chosen certificate's CertificateVerify uses.
+    scheme: SignatureScheme,
     alpn: Option<&'h [u8]>,
     server_name: Option<String>,
     early_data: bool,
@@ -300,7 +302,7 @@ impl WaitClientHello {
         let certified: &CertifiedKey = &config.certificates()[choice.certified];
         let message = encode_certificate(certified.chain().iter().map(Certificate::to_der))?;
         send(cx, &mut transcript, &message);
-        let scheme = certified.scheme();
+        let scheme = choice.scheme;
         let content = certificate_verify_content(Signer::Server, transcript.hash()?.as_bytes());
         let signature = scheme.sign(certified.key(), &content, cx.rng)?;
         send(
@@ -402,12 +404,16 @@ fn choose<'h>(
             .or_else(|| mutual.first().copied())
             .ok_or(Error::NoCommonGroup)?,
     };
-    let certified = config
+    let (certified, scheme) = config
         .certificates()
         .iter()
-        .position(|certified| {
-            let scheme = certified.scheme();
-            schemes.contains(scheme.code()) && config.signature_schemes().contains(&scheme)
+        .enumerate()
+        .find_map(|(index, certified)| {
+            certified
+                .choose_scheme(config.signature_schemes(), |scheme| {
+                    schemes.contains(scheme.code())
+                })
+                .map(|scheme| (index, scheme))
         })
         .ok_or(Error::NoCommonSignatureScheme)?;
     let alpn = match extensions.get(ALPN) {
@@ -442,6 +448,7 @@ fn choose<'h>(
         group,
         share: share_for(group),
         certified,
+        scheme,
         alpn,
         server_name,
         early_data: extensions.contains(EARLY_DATA),
