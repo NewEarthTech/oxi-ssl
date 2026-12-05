@@ -104,7 +104,10 @@ impl MacKey {
         }
     }
 
-    /// See [`check_mac_then_encrypt`].
+    /// See [`check_mac_then_encrypt`]. It is not inlined, so
+    /// `scripts/ct-check.sh` scans it and the instance of the hash it
+    /// calls as functions of their own (`scripts/ct-scans/tls-cbc.scan`).
+    #[inline(never)]
     pub(crate) fn check_mac_then_encrypt(
         &mut self,
         header: &mut [u8; 13],
@@ -130,6 +133,7 @@ impl MacKey {
 /// `plain`, the padding length, or the content length: the loops run over
 /// every length the content could have, and the selects go through
 /// `subtle`. It is not inlined, so `scripts/ct-check.sh` scans it
+/// through [`MacKey::check_mac_then_encrypt`]
 /// (`scripts/ct-scans/tls-cbc.scan`).
 #[inline(never)]
 pub(crate) fn check_mac_then_encrypt<D: Digest>(

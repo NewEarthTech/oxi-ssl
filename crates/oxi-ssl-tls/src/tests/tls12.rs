@@ -2,6 +2,7 @@
 //! negotiation and its downgrade checks, the extended master secret and
 //! encrypt-then-MAC, client authentication, and data both ways.
 
+use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
@@ -426,4 +427,48 @@ fn configurations_without_tls_1_2_suites_are_refused() {
         Some(Error::InvalidConfig)
     );
     let _ = (Lines::default(), TestRng::new(0));
+}
+
+#[test]
+fn the_extended_master_secret_changes_the_master_secret() {
+    let lines = |on: bool| {
+        let pair = pair_with(
+            p256_key(56),
+            |c| c.protocol_versions(TLS12).extended_master_secret(on),
+            |s| s.extended_master_secret(on),
+        );
+        let (_, _, pair) = handshake(pair);
+        let line = pair.client_log.sorted().pop().expect("CLIENT_RANDOM");
+        let fields: Vec<String> = line.split(' ').map(String::from).collect();
+        (fields[1].clone(), fields[2].clone())
+    };
+    let (random_on, master_on) = lines(true);
+    let (random_off, master_off) = lines(false);
+    assert_eq!(random_on, random_off, "the same seeds, the same randoms");
+    assert_ne!(master_on, master_off);
+}
+
+#[test]
+fn a_p384_client_key_signs_with_the_servers_first_ecdsa_scheme() {
+    // TLS 1.2 ties no ECDSA scheme to a curve (RFC 5246 §7.4.1.4.1), and
+    // OpenSSL's client takes the server's first one it can sign with.
+    let key = oxi_ssl_pkcs::PrivateKey::from(
+        oxi_ssl_pkey::ec::PrivateKey::generate(
+            oxi_ssl_pkey::ec::Curve::P384,
+            &mut TestRng::new(57),
+        )
+        .expect("key"),
+    );
+    let (certified, trusts) = identity(key, 9);
+    let pair = pair_with(
+        p256_key(58),
+        |c| c.protocol_versions(TLS12).client_certificate(certified),
+        |s| s.client_auth(ClientAuth::Required(trusts)),
+    );
+    let (client, server, _) = handshake(pair);
+    assert_eq!(
+        server.peer_signature_scheme(),
+        Some(crate::SignatureScheme::EcdsaSecp256r1Sha256)
+    );
+    assert_eq!(client.signature_scheme(), server.peer_signature_scheme());
 }

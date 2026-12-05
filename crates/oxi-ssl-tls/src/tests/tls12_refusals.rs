@@ -912,3 +912,79 @@ fn a_record_over_2_14_bytes_of_plaintext_is_record_overflow() {
         Error::RecordOverflow
     );
 }
+
+#[test]
+fn the_signaling_suite_alone_asks_for_secure_renegotiation() {
+    let (mut client, mut server, _) = connect(pair_of(GCM), 123);
+    let hello = super::refusals::rewrite_client_hello_parts(&client.take_output(), |parts| {
+        parts
+            .extensions
+            .retain(|(code, _)| *code != RENEGOTIATION_INFO);
+        parts
+            .suites
+            .push(crate::tls12::EMPTY_RENEGOTIATION_INFO_SCSV);
+    });
+    server.receive(&hello, NOW).expect("served");
+    let flight = records(&server.take_output());
+    let server_hello =
+        crate::message::ServerHello::decode(&flight[0].1[4..]).expect("a ServerHello");
+    let extensions = server_hello.extensions.expect("extensions");
+    assert_eq!(extensions.get(RENEGOTIATION_INFO), Some(&[0u8][..]));
+}
+
+#[test]
+fn a_protected_handshake_record_over_2_14_bytes_is_taken() {
+    // TLS 1.2 protects records of every type, up to 2^14 + 2048 bytes
+    // (RFC 5246 §6.2.3): a long renegotiating ClientHello is read whole
+    // and answered with a warning.
+    let pair = pair_of(GCM);
+    let (mut client, mut server, pair) = connect(pair, 124);
+    let flights = run(&mut client, &mut server);
+    let keys = Keys::of(&pair, &flights.server_first, GCM, false);
+    let mut sealer = keys.sealer(true);
+    sealer
+        .seal(ContentType::Handshake, &[9; 16], &mut Vec::new())
+        .expect("skips sequence number 0");
+    let body = alloc::vec![0u8; 19_996];
+    let mut hello = alloc::vec![kind::CLIENT_HELLO, 0, 0x4e, 0x1c];
+    hello.extend_from_slice(&body);
+    let mut wire = Vec::new();
+    sealer
+        .seal(ContentType::Handshake, &hello[..1 << 14], &mut wire)
+        .expect("seals");
+    sealer
+        .seal(ContentType::Handshake, &hello[1 << 14..], &mut wire)
+        .expect("seals");
+    assert!(u16::from_be_bytes([wire[3], wire[4]]) > 1 << 14);
+    server.receive(&wire, NOW).expect("taken");
+    assert!(server.is_connected());
+}
+
+#[test]
+fn a_warning_alert_still_ends_a_tls_1_3_connection() {
+    use crate::{CipherSuite, Sealer, TrafficSecret};
+    let pair = pair_with(
+        p256_key(125),
+        |c| c.cipher_suites(&[CipherSuite::Aes128GcmSha256]),
+        |s| s.num_tickets(0),
+    );
+    let (mut client, mut server, pair) = connect(pair, 125);
+    pump(&mut client, &mut server).expect("handshake");
+    assert_eq!(
+        client.protocol_version(),
+        Some(crate::ProtocolVersion::Tls13)
+    );
+    let secret = pair.server_log.secret("SERVER_TRAFFIC_SECRET_0");
+    let keys = TrafficSecret::from_bytes(CipherSuite::Aes128GcmSha256, &secret)
+        .expect("secret")
+        .traffic_keys()
+        .expect("keys");
+    let mut out = Vec::new();
+    let _ = Sealer::new(keys)
+        .seal(ContentType::Alert, &[1, 112], 0, &mut out)
+        .expect("seals");
+    assert_eq!(
+        client.receive(&out, NOW).expect_err("ends"),
+        Error::PeerAlert(AlertDescription::UnrecognizedName)
+    );
+}

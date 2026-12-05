@@ -448,3 +448,116 @@ impl fmt::Debug for Opener12 {
             .finish_non_exhaustive()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use alloc::vec::Vec;
+
+    use super::{AES_GCM_RECORD_LIMIT, Opener12, Sealer12};
+    use crate::tls12::prf::MasterSecret;
+    use crate::{ContentType, Error, Tls12CipherSuite};
+
+    fn sealer_and_opener(suite: Tls12CipherSuite, etm: bool) -> (Sealer12, Opener12) {
+        let master = MasterSecret::from_bytes(suite, &[0x21; 48]);
+        let block = master.key_block(suite, &[1; 32], &[2; 32]);
+        (
+            Sealer12::new(suite, block.direction(true), etm, &[3; 16]).expect("sealer"),
+            Opener12::new(suite, block.direction(true), etm).expect("opener"),
+        )
+    }
+
+    #[test]
+    fn every_suite_opens_what_it_seals_and_the_header_is_authenticated() {
+        for &suite in Tls12CipherSuite::ALL {
+            for etm in [false, true] {
+                let (mut sealer, mut opener) = sealer_and_opener(suite, etm);
+                for (content_type, content) in [
+                    (ContentType::Handshake, &b"\x14\x00\x00\x0c012345678901"[..]),
+                    (ContentType::ApplicationData, &[][..]),
+                    (ContentType::Alert, &[1, 0][..]),
+                    (ContentType::ApplicationData, &[0x61; 1 << 14][..]),
+                ] {
+                    let mut wire = Vec::new();
+                    sealer
+                        .seal(content_type, content, &mut wire)
+                        .expect("seals");
+                    assert_eq!(wire[..3], [content_type.code(), 3, 3]);
+                    // The type is in the additional data or the MAC: the
+                    // same record read as another type does not open.
+                    let mut retyped = wire.clone();
+                    let other = if content_type == ContentType::Alert {
+                        ContentType::Handshake
+                    } else {
+                        ContentType::Alert
+                    };
+                    assert!(
+                        opener_at(suite, etm, &opener)
+                            .open(other, &mut retyped[5..])
+                            .is_err(),
+                        "{suite:?} {etm} {content_type:?}"
+                    );
+                    let range = opener.open(content_type, &mut wire[5..]).expect("opens");
+                    assert_eq!(&wire[5..][range], content, "{suite:?} {etm}");
+                }
+            }
+        }
+    }
+
+    /// A fresh opener of the same keys at `opener`'s sequence number.
+    fn opener_at(suite: Tls12CipherSuite, etm: bool, opener: &Opener12) -> Opener12 {
+        let mut fresh = sealer_and_opener(suite, etm).1;
+        fresh.next = opener.next;
+        fresh
+    }
+
+    #[test]
+    fn aes_gcm_stops_at_its_record_limit_and_chacha20_poly1305_does_not() {
+        let (mut sealer, _) = sealer_and_opener(Tls12CipherSuite::EcdheEcdsaAes128GcmSha256, false);
+        sealer.next = Some(AES_GCM_RECORD_LIMIT - 1);
+        let mut out = Vec::new();
+        sealer
+            .seal(ContentType::ApplicationData, b"last", &mut out)
+            .expect("the last record");
+        let before = out.len();
+        assert_eq!(
+            sealer.seal(ContentType::ApplicationData, b"over", &mut out),
+            Err(Error::KeyExhausted)
+        );
+        assert_eq!(out.len(), before, "nothing written");
+        let (mut sealer, _) =
+            sealer_and_opener(Tls12CipherSuite::EcdheEcdsaChaCha20Poly1305, false);
+        sealer.next = Some(AES_GCM_RECORD_LIMIT + 5);
+        sealer
+            .seal(ContentType::ApplicationData, b"more", &mut out)
+            .expect("no limit but the sequence numbers");
+        sealer.next = None;
+        assert_eq!(
+            sealer.seal(ContentType::ApplicationData, b"none", &mut out),
+            Err(Error::KeyExhausted)
+        );
+    }
+
+    #[test]
+    fn sealing_refuses_what_tls_1_2_never_protects() {
+        let (mut sealer, _) = sealer_and_opener(Tls12CipherSuite::EcdheEcdsaAes128CbcSha, true);
+        let mut out = Vec::new();
+        for (content_type, content) in [
+            (ContentType::ChangeCipherSpec, &[1][..]),
+            (ContentType::Handshake, &[][..]),
+            (ContentType::Alert, &[][..]),
+            (ContentType::ApplicationData, &[0; (1 << 14) + 1][..]),
+        ] {
+            assert_eq!(
+                sealer.seal(content_type, content, &mut out),
+                Err(Error::InvalidRecord),
+                "{content_type:?}"
+            );
+        }
+        assert!(out.is_empty());
+        let (_, mut opener) = sealer_and_opener(Tls12CipherSuite::EcdheEcdsaAes128CbcSha, true);
+        assert_eq!(
+            opener.open(ContentType::ChangeCipherSpec, &mut [0; 64]),
+            Err(Error::UnexpectedRecord)
+        );
+    }
+}
