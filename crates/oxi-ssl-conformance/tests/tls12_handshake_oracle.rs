@@ -80,7 +80,9 @@ struct Fixture(&'static str);
 const ECDSA: Fixture = Fixture("ecdsa_secp256r1_sha256");
 const ECDSA_P384: Fixture = Fixture("ecdsa_secp384r1_sha384");
 const ED25519: Fixture = Fixture("ed25519");
+const ED448: Fixture = Fixture("ed448");
 const RSA: Fixture = Fixture("rsa_pss_rsae");
+const RSA_PSS: Fixture = Fixture("rsa_pss_pss");
 
 impl Fixture {
     fn pem(self) -> String {
@@ -119,12 +121,13 @@ impl Fixture {
     }
 }
 
-/// The certificates that authenticate a suite: ECDSA P-256 and Ed25519 for
-/// the ECDSA suites, RSA-2048 for the RSA ones.
+/// The certificates that authenticate a suite: ECDSA P-256, Ed25519, and
+/// Ed448 for the ECDSA suites, RSA-2048 under rsaEncryption and under
+/// RSASSA-PSS for the RSA ones.
 fn fixtures_for(suite: Tls12CipherSuite) -> &'static [Fixture] {
     match suite.authentication() {
-        Tls12Authentication::Ecdsa => &[ECDSA, ED25519],
-        _ => &[RSA],
+        Tls12Authentication::Ecdsa => &[ECDSA, ED25519, ED448],
+        _ => &[RSA, RSA_PSS],
     }
 }
 

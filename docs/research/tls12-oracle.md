@@ -63,13 +63,15 @@ Marks: `[both]` seen on both binaries, `[4.1.1]` on that one only.
 
 | Test | Handshakes per oracle | What it checks |
 |---|---|---|
-| `every_suite_with_each_certificate_both_roles` | 42 | the 14 suites, with ECDSA P-256 and Ed25519 certificates for the ECDSA suites and RSA-2048 for the RSA ones; EMS on, ETM on for CBC |
+| `every_suite_with_each_certificate_both_roles` | 70 | the 14 suites, with ECDSA P-256, Ed25519, and Ed448 certificates for the ECDSA suites and RSA-2048 under rsaEncryption and under RSASSA-PSS for the RSA ones; EMS on, ETM on for CBC |
 | `every_group_both_roles` | 10 | x25519, x448, P-256, P-384, P-521, as `-groups` names them |
 | `extended_master_secret_and_encrypt_then_mac_on_and_off_both_roles` | 12 | EMS and ETM off on either side (`-no_ems`, `-no_etm`, or oxi-ssl's setting), under ECDHE-ECDSA-AES128-SHA256 |
 | `client_authentication_both_roles` | 6 | P-384, Ed25519, and RSA client certificates both ways; a required certificate not sent is `handshake_failure` from oxi-ssl's server |
 | `versions_and_downgrade_protection_both_roles` | 5 | each side of TLS 1.2 alone against one of both, the sentinel set and taken, TLS 1.3 when both offer it, and a ClientHello stripped of `supported_versions` refused by the side that offered TLS 1.3 |
 | `a_mebibyte_each_way_both_roles` | 4 | 1 MiB each way and close_notify, under AES-256-CBC-SHA384 and ChaCha20-Poly1305 |
 | `renegotiation_is_refused_with_no_renegotiation_both_roles` | 2 | `s_client`'s `R` and `s_server`'s `r` |
+
+That is 109 handshakes per oracle, 218 in all, each with its key logs equal line for line.
 
 ## Where oxi-ssl differs
 
