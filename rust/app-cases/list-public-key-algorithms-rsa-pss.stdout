@@ -1,0 +1,6 @@
+Provided:
+ Key Managers:
+  Name: OpenSSL RSA-PSS implementation
+    Type: Provider Algorithm
+    IDs: { 1.2.840.113549.1.1.10, RSA-PSS, RSASSA-PSS, rsassaPss } @ default
+[..]

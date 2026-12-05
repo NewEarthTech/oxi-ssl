@@ -1,0 +1,25 @@
+Public-Key: (2048 bit)
+Modulus:
+    b4:00:c5:b4:e9:bd:12:6d:76:03:d7:79:79:51:d8:f1:
+    23:92:3b:87:a9:12:64:96:23:e5:d0:c2:47:ac:46:ce:
+    56:a2:6d:16:d7:65:ac:54:5a:a0:64:e4:f4:bc:3b:95:
+    9f:b4:19:1e:47:c4:a1:94:dc:87:bd:ab:69:77:52:cd:
+    ea:81:3e:9d:ae:f9:b2:e3:2f:72:9a:10:a7:dd:9a:a9:
+    c0:30:e4:99:95:76:cc:04:70:a4:0e:b6:93:82:d8:00:
+    93:e1:c2:33:da:74:12:94:4e:db:67:f4:f9:be:f0:09:
+    c3:98:e7:54:e3:9b:c3:92:2c:56:56:64:98:e8:b7:7f:
+    48:e1:d3:4d:df:c5:48:0a:c6:c0:7f:c2:f7:5b:78:01:
+    ec:86:ac:2b:43:a8:04:a0:94:a3:8d:71:76:51:0c:3d:
+    ef:4a:ac:3a:74:41:1f:70:8c:f8:6b:43:61:1e:9b:84:
+    e4:cf:ec:9b:49:63:91:7b:89:b2:13:3b:31:c3:b1:9d:
+    94:c3:a6:16:21:e6:ed:ea:6c:97:b9:5f:18:82:d3:b0:
+    3d:73:5b:29:ea:47:2e:b4:af:af:1b:c3:ce:45:f9:0a:
+    f6:fe:6e:71:71:28:d0:44:c8:f7:0d:30:4e:53:4c:4d:
+    f4:91:61:2e:7c:ec:3e:41:71:42:f2:80:00:c4:bd:47
+Exponent: 65537 (0x10001)
+PSS parameter restrictions:
+  Hash Algorithm: SHA2-256
+  Mask Algorithm: MGF1 with SHA2-256
+  Minimum Salt Length: 32
+  Trailer Field: 0x1 (default)
+[..]

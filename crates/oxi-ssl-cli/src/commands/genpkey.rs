@@ -10,12 +10,20 @@
 //! `-out`, and a file that does not open is reported without failing the
 //! command, as the oracle does.
 //!
-//! Not here: encrypted output (`-pass` and the cipher options), parameter
-//! generation (`-genparam`, `-paramfile`), and the provider and random-state
-//! options other than `-provparam`.
+//! A cipher option encrypts the key under the `-pass` passphrase, or one
+//! asked for when the key is written. RSA keys take `rsa_keygen_bits`,
+//! `rsa_keygen_pubexp`, and `rsa_keygen_primes`, two only; RSA-PSS keys
+//! take those and the restrictions `rsa_pss_keygen_md`,
+//! `rsa_pss_keygen_mgf1_md`, and `rsa_pss_keygen_saltlen`.
+//!
+//! Not here: parameter generation (`-genparam`, `-paramfile`), RSA keys of
+//! more than two primes, and the provider and random-state options other
+//! than `-provparam`.
 
-use oxi_ssl::pkcs::{KeyAlgorithm, PrivateKey};
+use oxi_ssl::hash::Algorithm;
+use oxi_ssl::pkcs::{KeyAlgorithm, Pbes2Cipher, PrivateKey, RsaPssParameters};
 use oxi_ssl::pkey::ec;
+use oxi_ssl::pkey::rsa::{F4, RsaPrivateKey};
 use oxi_ssl::pkey::{ed448, ed25519, ml_dsa, ml_kem, slh_dsa, x448, x25519};
 use oxi_ssl::rand::SystemRng;
 use zeroize::Zeroizing;
@@ -24,8 +32,10 @@ use super::usage_error;
 use crate::Io;
 use crate::keys::codec::{EncoptError, KeyCodecs};
 use crate::keys::file::{Access, create_output};
+use crate::keys::pass::{self, PASSWORD_FAILURE};
 use crate::keys::table::KeyType;
-use crate::keys::{split_pkeyopt, text, text_or_hex};
+use crate::keys::write::{self, Encoding};
+use crate::keys::{int_value, split_pkeyopt, text, text_or_hex};
 use crate::opts::{Entry, FileFormat, ParseError, Spec, Token, Value};
 
 const SPEC: Spec = Spec {
@@ -47,7 +57,9 @@ const SPEC: Spec = Spec {
         Entry::opt("outpubkey", Value::OutFile, "Output public key file"),
         Entry::opt("outform", Value::PemDer, "output format (DER or PEM)"),
         Entry::opt("encopt", Value::Str, "Private key encoder parameter"),
+        Entry::opt("pass", Value::Str, "Output file pass phrase source"),
         Entry::flag("text", "Print the private key in text"),
+        Entry::flag("", "Cipher to use to encrypt the key"),
         Entry::Section("Provider options"),
         Entry::opt(
             "provparam",
@@ -70,6 +82,8 @@ struct GenpkeyRequest<'a> {
     text: bool,
     verbose: bool,
     codecs: KeyCodecs,
+    /// `-pass`, the source of the passphrase a cipher encrypts with.
+    pass: Option<&'a [u8]>,
     /// The one option the table does not list, which the oracle tries as a
     /// cipher name once the key's options are set.
     cipher: Option<&'a [u8]>,
@@ -94,6 +108,19 @@ struct KeygenParams {
     /// The last `point-format` named no format. A known one changes
     /// nothing: the oracle writes a new key's point uncompressed anyway.
     unknown_point_format: bool,
+    /// An RSA key's modulus length, 2,048 bits unless set.
+    bits: Option<u32>,
+    /// An RSA key's public exponent, big-endian; 65,537 unless set.
+    exponent: Option<Vec<u8>>,
+    /// An RSA key's number of primes; only two are made.
+    primes: Option<u32>,
+    /// An RSA-PSS key's restrictions, each `None` until set.
+    pss_digest: Option<Algorithm>,
+    pss_mgf1: Option<Algorithm>,
+    pss_salt: Option<i64>,
+    /// A restriction the oracle makes the key under and then fails to
+    /// write: a SHA-3 or SHAKE digest, or a salt below -1.
+    unwritable: bool,
 }
 
 /// Runs `genpkey`.
@@ -129,6 +156,7 @@ fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<GenpkeyRequest<'a>,
             "outpubkey" => request.outpubkey = Some(value),
             "outform" => request.der = FileFormat::parse(value) == Ok(FileFormat::Der),
             "encopt" => request.codecs.encopt(value),
+            "pass" => request.pass = Some(value),
             "text" => request.text = true,
             "verbose" => request.verbose = true,
             "quiet" => request.verbose = false,
@@ -167,9 +195,15 @@ fn generate(request: &GenpkeyRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
         say!(io.stderr, "genpkey: Error setting ", opt, " parameter:");
         1u8
     })?;
-    if let Some(cipher) = request.cipher {
-        return Err(fail(&ParseError::UnknownCipher(cipher.to_vec()), io));
-    }
+    let cipher = match request.cipher {
+        Some(name) => match write::cipher(name) {
+            Some(cipher) => Some(cipher),
+            None => return Err(fail(&ParseError::UnknownCipher(name.to_vec()), io)),
+        },
+        None => None,
+    };
+    let passphrases =
+        pass::fetch("genpkey", None, request.pass, PASSWORD_FAILURE, io).map_err(|_| 1u8)?;
     if request.verbose {
         say!(io.stderr, "Generating ", name, " key");
     }
@@ -177,7 +211,12 @@ fn generate(request: &GenpkeyRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
         say!(io.stderr, "genpkey: Error generating ", name, " key");
         return Err(1);
     };
-    let Some(encoded) = encode_private(&key, request.der, &request.codecs) else {
+    let encoded = if params.unwritable {
+        None
+    } else {
+        encode(&key, request, cipher, passphrases.output, io)
+    };
+    let Some(encoded) = encoded else {
         if let Some(EncoptError::MissingValue(text)) = request.codecs.encopt_error() {
             say!(io.stderr, "Missing encoder option value: ", text);
         }
@@ -236,25 +275,102 @@ fn join(first: &[u8], second: &[u8]) -> Zeroizing<Vec<u8>> {
     joined
 }
 
-/// The private key as PKCS#8, PEM or DER, in a buffer wiped on drop.
-/// `None` when the settings leave no form to write it in.
-pub(super) fn encode_private(
+/// The private key as PKCS#8, PEM or DER, encrypted when a cipher was
+/// named, in a buffer wiped on drop. Without `-pass`, the passphrase is
+/// asked for. `None` when the settings leave no form to write it in or no
+/// passphrase came.
+fn encode(
     key: &PrivateKey,
-    der: bool,
-    codecs: &KeyCodecs,
+    request: &GenpkeyRequest<'_>,
+    cipher: Option<Pbes2Cipher>,
+    pass: Option<pass::Passphrase>,
+    io: &mut Io<'_>,
 ) -> Option<Zeroizing<Vec<u8>>> {
-    if codecs.encopt_error().is_some() {
+    let pass = match (cipher, pass) {
+        (Some(_), None) => Some(pass::prompt_output(io)?),
+        (_, pass) => pass,
+    };
+    let encoding = Encoding {
+        der: request.der,
+        traditional: false,
+        encryption: cipher.zip(pass.as_deref().map(Vec::as_slice)),
+    };
+    write::encode_private(key, &encoding, &request.codecs)
+}
+
+/// Whether the oracle writes an RSA-PSS key restricted to `digest`: SHA-1
+/// and SHA-2, not SHA-3 or SHAKE.
+fn pss_writable(digest: Algorithm) -> bool {
+    !digest.is_xof()
+        && !matches!(
+            digest,
+            Algorithm::Sha3_224 | Algorithm::Sha3_256 | Algorithm::Sha3_384 | Algorithm::Sha3_512
+        )
+}
+
+/// An integer parameter as the oracle reads an RSA key size: an optional
+/// `-`, then `0x` or `0X` and hex digits, or decimal digits, at least one,
+/// and anything after them ignored. The sign and the magnitude.
+fn keygen_integer(text: &[u8]) -> Option<(bool, u64)> {
+    let (negative, rest) = match text.strip_prefix(b"-") {
+        Some(rest) => (true, rest),
+        None => (false, text),
+    };
+    let (radix, digits) = match rest
+        .strip_prefix(b"0x")
+        .or_else(|| rest.strip_prefix(b"0X"))
+    {
+        Some(digits) => (16, digits),
+        None => (10, rest),
+    };
+    let end = digits
+        .iter()
+        .position(|&byte| !char::from(byte).is_digit(radix))
+        .unwrap_or(digits.len());
+    let digits = std::str::from_utf8(digits.get(..end)?).ok()?;
+    Some((negative, u64::from_str_radix(digits, radix).ok()?))
+}
+
+/// An RSA public exponent as the oracle reads it, as a big number: an
+/// optional `-`, then `0x` or `0X` and hex digits, or decimal digits, at
+/// least one, and anything after them ignored. Big-endian bytes, and
+/// whether it is below zero.
+fn exponent_value(text: &[u8]) -> Option<(bool, Vec<u8>)> {
+    let (negative, rest) = match text.strip_prefix(b"-") {
+        Some(rest) => (true, rest),
+        None => (false, text),
+    };
+    let (radix, digits) = match rest
+        .strip_prefix(b"0x")
+        .or_else(|| rest.strip_prefix(b"0X"))
+    {
+        Some(digits) => (16u32, digits),
+        None => (10, rest),
+    };
+    let digits: Vec<u32> = digits
+        .iter()
+        .map_while(|&byte| char::from(byte).to_digit(radix))
+        .collect();
+    if digits.is_empty() {
         return None;
     }
-    let options = codecs.encode_options(key.algorithm());
-    if der {
-        key.to_der_with(&options).ok()
-    } else {
-        // The text moves into the byte buffer, so no copy is left behind.
-        key.to_pem_with(&options)
-            .ok()
-            .map(|mut pem| Zeroizing::new(std::mem::take(&mut *pem).into_bytes()))
+    // Schoolbook: multiply the big-endian bytes by the radix and add each
+    // digit. The exponent is public.
+    let mut bytes = vec![0u8];
+    for digit in digits {
+        let mut carry = digit;
+        for byte in bytes.iter_mut().rev() {
+            let value = u32::from(*byte) * radix + carry;
+            *byte = (value & 0xff) as u8;
+            carry = value >> 8;
+        }
+        while carry > 0 {
+            bytes.insert(0, (carry & 0xff) as u8);
+            carry >>= 8;
+        }
     }
+    let zero = bytes.iter().all(|&byte| byte == 0);
+    Some((negative && !zero, bytes))
 }
 
 /// Applies each `-pkeyopt` in order, as the oracle sets them on the key
@@ -275,6 +391,8 @@ fn keygen_params<'a>(
             algorithm,
             KeyAlgorithm::MlKem(_) | KeyAlgorithm::MlDsa(_) | KeyAlgorithm::SlhDsa(_)
         );
+        let pss = algorithm == KeyAlgorithm::RsaPss;
+        let rsa = pss || algorithm == KeyAlgorithm::Rsa;
         match name {
             b"hexseed" | b"seed" if seeded => {
                 let seed = text_or_hex(name == b"hexseed", value).ok_or(opt)?;
@@ -304,10 +422,94 @@ fn keygen_params<'a>(
                 params.unknown_point_format =
                     !matches!(value, b"uncompressed" | b"compressed" | b"hybrid");
             }
+            b"rsa_keygen_bits" | b"bits" if rsa => {
+                let (negative, bits) = keygen_integer(value).ok_or(opt)?;
+                // The oracle keeps the low 32 bits of the number.
+                let bits = (bits & u64::from(u32::MAX)) as u32;
+                if negative || bits < MIN_RSA_BITS {
+                    return Err(opt);
+                }
+                params.bits = Some(bits);
+            }
+            b"rsa_keygen_primes" | b"primes" if rsa => {
+                let (negative, primes) = keygen_integer(value).ok_or(opt)?;
+                params.primes = Some(if negative {
+                    0
+                } else {
+                    u32::try_from(primes).unwrap_or(u32::MAX)
+                });
+            }
+            b"rsa_keygen_pubexp" | b"e" if rsa => {
+                let (negative, exponent) = exponent_value(value).ok_or(opt)?;
+                if negative {
+                    return Err(opt);
+                }
+                params.exponent = Some(exponent);
+            }
+            b"rsa_pss_keygen_md" | b"digest" if pss => {
+                params.pss_digest = Some(keygen_digest(value).ok_or(opt)?);
+            }
+            b"rsa_pss_keygen_mgf1_md" if pss => {
+                params.pss_mgf1 = Some(keygen_digest(value).ok_or(opt)?);
+            }
+            b"rsa_pss_keygen_saltlen" if pss => {
+                params.pss_salt = Some(i64::from(int_value(value).ok_or(opt)?));
+            }
             _ => return Err(opt),
         }
     }
+    params.unwritable = [params.pss_digest, params.pss_mgf1]
+        .into_iter()
+        .flatten()
+        .any(|digest| !pss_writable(digest))
+        || params.pss_salt.is_some_and(|salt| salt < -1);
     Ok(params)
+}
+
+/// The digest an RSA-PSS restriction names: any name `dgst` takes.
+fn keygen_digest(value: &[u8]) -> Option<Algorithm> {
+    std::str::from_utf8(value)
+        .ok()
+        .and_then(Algorithm::from_name)
+}
+
+/// The smallest RSA key the oracle makes.
+const MIN_RSA_BITS: u32 = 512;
+
+/// The size of an RSA key with no `rsa_keygen_bits`.
+const DEFAULT_RSA_BITS: u32 = 2048;
+
+/// A new RSA key, of two primes only, and an RSA-PSS key's restrictions
+/// when any was set: each one not set takes its default, SHA-1 for the
+/// digests and 20 bytes for the salt, and a salt of -1 is 0.
+fn new_rsa(algorithm: KeyAlgorithm, params: &KeygenParams) -> Option<PrivateKey> {
+    if params.primes.is_some_and(|primes| primes != 2) {
+        return None;
+    }
+    let bits = usize::try_from(params.bits.unwrap_or(DEFAULT_RSA_BITS)).ok()?;
+    let exponent = params.exponent.as_deref().unwrap_or(&F4);
+    let key = RsaPrivateKey::generate(bits, exponent, &mut SystemRng).ok()?;
+    if algorithm == KeyAlgorithm::Rsa {
+        return Some(key.into());
+    }
+    // A restriction the oracle cannot write still lets it make the key,
+    // which `generate` then refuses to write.
+    let restricted = !params.unwritable
+        && (params.pss_digest.is_some() || params.pss_mgf1.is_some() || params.pss_salt.is_some());
+    let parameters = if restricted {
+        let salt = u64::try_from(params.pss_salt.unwrap_or(20).max(0)).ok()?;
+        Some(
+            RsaPssParameters::new(
+                params.pss_digest.unwrap_or(Algorithm::Sha1),
+                params.pss_mgf1.unwrap_or(Algorithm::Sha1),
+                salt,
+            )
+            .ok()?,
+        )
+    } else {
+        None
+    };
+    Some(PrivateKey::RsaPss { key, parameters })
 }
 
 /// A new key of `algorithm`, from the seed when one was given. `None`
@@ -353,6 +555,7 @@ fn new_key(algorithm: KeyAlgorithm, params: &KeygenParams) -> Option<PrivateKey>
         KeyAlgorithm::Ec => ec::PrivateKey::generate(params.curve?, &mut rng)
             .ok()?
             .into(),
+        KeyAlgorithm::Rsa | KeyAlgorithm::RsaPss => return new_rsa(algorithm, params),
         _ => return None,
     };
     Some(key)

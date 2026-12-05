@@ -1,0 +1,4 @@
+Warning: The -passout option is ignored without a cipher option
+Error reading password from BIO
+Error getting passwords
+[..]

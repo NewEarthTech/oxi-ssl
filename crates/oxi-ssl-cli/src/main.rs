@@ -4,10 +4,10 @@
 
 #![forbid(unsafe_code)]
 
-use std::io::Write;
+use std::io::{IsTerminal, Write};
 use std::process::ExitCode;
 
-use oxi_ssl_cli::{Io, commands};
+use oxi_ssl_cli::{Io, Stdin, commands};
 use zeroize::Zeroizing;
 
 fn main() -> ExitCode {
@@ -24,13 +24,18 @@ fn main() -> ExitCode {
         }
         args.push(arg.into_encoded_bytes());
     }
+    let terminal = std::io::stdin().is_terminal();
     let mut stdin = std::io::stdin().lock();
     let mut stdout = std::io::stdout().lock();
     let mut stderr = std::io::stderr().lock();
     let code = commands::dispatch(
         &args,
         &mut Io {
-            stdin: &mut stdin,
+            stdin: if terminal {
+                Stdin::terminal(&mut stdin)
+            } else {
+                Stdin::new(&mut stdin)
+            },
             stdout: &mut stdout,
             stderr: &mut stderr,
         },

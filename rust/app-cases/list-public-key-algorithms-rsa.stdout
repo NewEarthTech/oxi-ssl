@@ -1,0 +1,6 @@
+Provided:
+ Key Managers:
+  Name: OpenSSL RSA implementation
+    Type: Provider Algorithm
+    IDs: { 1.2.840.113549.1.1.1, 2.5.8.1.1, RSA, rsaEncryption } @ default
+[..]
