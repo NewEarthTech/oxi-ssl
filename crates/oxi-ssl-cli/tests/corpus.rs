@@ -9,9 +9,10 @@
 //! it wrote or changed must match the recording: a file that is UTF-8, and
 //! both streams unless the case says its stdout is binary, are compared after
 //! the normalizers of `rust-anything.json` turn the parts that change between
-//! runs into `[..]`, and anything else byte for byte. A case that cannot hold on the operating system the test runs on
-//! is skipped there by a rule in [`skip_reason`], and the skip is printed
-//! with its reason.
+//! runs into `[..]`, and anything else byte for byte. A case whose
+//! behavior is the platform's, such as a folder opened as a file, is listed
+//! in `platforms.jsonl` with the platforms it holds on and why; elsewhere it
+//! is skipped, and the skip is printed with that reason.
 
 #![forbid(unsafe_code)]
 
@@ -219,24 +220,47 @@ fn read_case(path: &Path) -> Case {
     case
 }
 
-/// Why a case cannot hold on this operating system, or `None` when it can.
-fn skip_reason(case: &Case, dir: &Path) -> Option<&'static str> {
-    let names_device = |device: &str| case.args.iter().any(|arg| arg.contains(device));
-    if !cfg!(target_os = "linux") && names_device("/dev/full") {
-        return Some("/dev/full, a device that is always full, exists on Linux only");
+/// The platforms a case holds on, when it does not hold on every one.
+#[derive(Clone, Copy, Debug)]
+enum Only {
+    Unix,
+    Linux,
+}
+
+impl Only {
+    fn here(self) -> bool {
+        match self {
+            Self::Unix => cfg!(unix),
+            Self::Linux => cfg!(target_os = "linux"),
+        }
     }
-    if cfg!(windows) && names_device("/dev/") {
-        return Some("Windows has no /dev");
-    }
-    if cfg!(windows)
-        && case
-            .args
-            .iter()
-            .any(|arg| !arg.is_empty() && dir.join(arg).is_dir())
-    {
-        return Some("Windows cannot open a folder as a file");
-    }
-    None
+}
+
+/// The cases `platforms.jsonl` marks, by name: the platforms each holds on
+/// and why it holds nowhere else.
+fn platforms() -> BTreeMap<String, (Only, String)> {
+    let path = corpus().join("platforms.jsonl");
+    let text = fs::read_to_string(&path).unwrap_or_else(|err| panic!("{}: {err}", path.display()));
+    text.lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| {
+            let row: serde_json::Value = serde_json::from_str(line)
+                .unwrap_or_else(|err| panic!("{}: {line}: {err}", path.display()));
+            let only = match row["only"].as_str() {
+                Some("unix") => Only::Unix,
+                Some("linux") => Only::Linux,
+                other => panic!("{}: {line}: unknown platform {other:?}", path.display()),
+            };
+            let field = |name: &str| {
+                row[name]
+                    .as_str()
+                    .filter(|value| !value.is_empty())
+                    .unwrap_or_else(|| panic!("{}: {line}: no {name}", path.display()))
+                    .to_string()
+            };
+            (field("name"), (only, field("why")))
+        })
+        .collect()
 }
 
 /// Every file under `dir`, by its path relative to `dir` with `/` between
@@ -361,7 +385,7 @@ fn run(case: &Case, dir: &Path, stdin: Vec<u8>, timeout: Duration) -> Run {
 }
 
 /// The differences between the case's run and its recording, one line each.
-fn replay(settings: &Settings, case: &Case, scratch: &Path) -> Result<Vec<String>, &'static str> {
+fn replay(settings: &Settings, case: &Case, scratch: &Path) -> Vec<String> {
     let corpus = corpus();
     let dir = scratch.join(&case.name);
     if dir.exists() {
@@ -373,9 +397,6 @@ fn replay(settings: &Settings, case: &Case, scratch: &Path) -> Result<Vec<String
     }
     if let Some(base) = &case.base {
         copy_tree(&corpus.join(base), &dir);
-    }
-    if let Some(reason) = skip_reason(case, &dir) {
-        return Err(reason);
     }
     let before = snapshot(&dir);
     let stdin = fs::read(corpus.join(format!("{}.stdin", case.name))).unwrap_or_default();
@@ -447,7 +468,7 @@ fn replay(settings: &Settings, case: &Case, scratch: &Path) -> Result<Vec<String
         }
     }
     fs::remove_dir_all(&dir).unwrap_or_else(|err| panic!("{}: {err}", dir.display()));
-    Ok(differences)
+    differences
 }
 
 #[test]
@@ -473,18 +494,32 @@ fn every_recorded_case_replays() {
         "cases.jsonl lists {listed} cases but {} are recorded: run scripts/cli-cases.sh",
         cases.len()
     );
+    let platforms = platforms();
+    for name in platforms.keys() {
+        assert!(
+            cases.iter().any(|case| case.name == *name),
+            "platforms.jsonl marks {name}, which is not recorded"
+        );
+    }
+    let mut skips = Vec::new();
+    let mut runs = Vec::new();
+    for case in &cases {
+        match platforms.get(&case.name) {
+            Some((only, why)) if !only.here() => skips.push(format!("{}: {why}", case.name)),
+            _ => runs.push(case),
+        }
+    }
     let scratch = Path::new(env!("CARGO_TARGET_TMPDIR")).join("corpus");
     let next = AtomicUsize::new(0);
     let failures = Mutex::new(Vec::new());
-    let skips = Mutex::new(Vec::new());
     let workers = std::thread::available_parallelism().map_or(4, |n| n.get().min(8));
     std::thread::scope(|scope| {
         for _ in 0..workers {
             scope.spawn(|| {
-                while let Some(case) = cases.get(next.fetch_add(1, Ordering::Relaxed)) {
-                    match replay(&settings, case, &scratch) {
-                        Ok(differences) if differences.is_empty() => {}
-                        Ok(differences) => failures
+                while let Some(case) = runs.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    let differences = replay(&settings, case, &scratch);
+                    if !differences.is_empty() {
+                        failures
                             .lock()
                             .unwrap_or_else(std::sync::PoisonError::into_inner)
                             .push(format!(
@@ -492,11 +527,7 @@ fn every_recorded_case_replays() {
                                 case.name,
                                 case.args.join(" "),
                                 differences.join("\n    ")
-                            )),
-                        Err(reason) => skips
-                            .lock()
-                            .unwrap_or_else(std::sync::PoisonError::into_inner)
-                            .push(format!("{}: {reason}", case.name)),
+                            ));
                     }
                 }
             });
@@ -505,16 +536,13 @@ fn every_recorded_case_replays() {
     let failures = failures
         .into_inner()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let mut skips = skips
-        .into_inner()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
     skips.sort();
     for skip in &skips {
         eprintln!("SKIP {skip}");
     }
     eprintln!(
         "corpus: {} of {} cases replayed, {} skipped",
-        cases.len() - skips.len() - failures.len(),
+        runs.len() - failures.len(),
         cases.len(),
         skips.len()
     );

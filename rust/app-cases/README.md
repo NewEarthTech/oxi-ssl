@@ -11,7 +11,7 @@ cargo build --release -p oxi-ssl-cli
 rust-anything app replay . --build "$PWD/target/release/oxi-ssl"
 ```
 
-Every case must pass. The report lands in `rust/app-cases/replay-report.md`, which git ignores. `cargo test` replays the corpus too, without rust-anything: `crates/oxi-ssl-cli/tests/corpus.rs` runs every case against the binary the package builds and compares the exit code, stdout, stderr, and every file written, after the same normalizers, so CI replays it on every push. A case that cannot hold on one operating system (a device under `/dev/`, a folder opened as a file on Windows) is skipped there by a rule in that test, which prints the skip and its reason. `.gitattributes` keeps every file here byte for byte, so no checkout changes a line ending.
+Every case must pass. The report lands in `rust/app-cases/replay-report.md`, which git ignores. `cargo test` replays the corpus too, without rust-anything: `crates/oxi-ssl-cli/tests/corpus.rs` runs every case against the binary the package builds and compares the exit code, stdout, stderr, and every file written, after the same normalizers, so CI replays it on every push. A case whose behavior is the platform's is listed in `platforms.jsonl`, one line each, `{"name": ..., "only": "unix" or "linux", "why": ...}`: the test replays it on those platforms only and prints a `SKIP` line with the reason elsewhere, and fails when a line names a case that is not recorded. The cases listed open a folder as a file, which Windows cannot do, and give `-rand` a list of two files, whose separator is `;` on Windows. A case that reads a device under `/dev/`, or a descriptor other than 0 through `fd:`, belongs there too. `.gitattributes` keeps every file here byte for byte, so no checkout changes a line ending.
 
 ## Record
 
@@ -19,7 +19,7 @@ Every case must pass. The report lands in `rust/app-cases/replay-report.md`, whi
 scripts/cli-cases.sh [path to openssl 4.1]
 ```
 
-The script refuses an oracle outside the 4.1 line (ADR 0005), records into an empty folder so nothing else in the repository becomes a case, and replaces every recorded file here, keeping `cases.jsonl`, `pending.jsonl`, this README, `.gitignore`, and `.gitattributes`. It runs the oracle with `OPENSSL_CONF=/dev/null`. To add a case, add a line to `cases.jsonl` and run the script: `{"name": ..., "args": [...], "stdin": ..., "env": {...}, "files": {"name": "contents"}}`, every field but `name` and `args` optional. `files` holds text only.
+The script refuses an oracle outside the 4.1 line (ADR 0005), records into an empty folder so nothing else in the repository becomes a case, and replaces every recorded file here, keeping `cases.jsonl`, `pending.jsonl`, `platforms.jsonl`, this README, `.gitignore`, and `.gitattributes`. It runs the oracle with `OPENSSL_CONF=/dev/null`. To add a case, add a line to `cases.jsonl` and run the script: `{"name": ..., "args": [...], "stdin": ..., "env": {...}, "files": {"name": "contents"}}`, every field but `name` and `args` optional. `files` holds text only.
 
 ## Key fixtures
 

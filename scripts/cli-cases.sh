@@ -489,7 +489,8 @@ rust-anything app record "$work" --no-traps \
   -- "$oracle"
 
 find "$cases" -mindepth 1 -maxdepth 1 \
-  ! -name cases.jsonl ! -name pending.jsonl ! -name README.md ! -name .gitignore ! -name .gitattributes \
+  ! -name cases.jsonl ! -name pending.jsonl ! -name platforms.jsonl ! -name README.md \
+  ! -name .gitignore ! -name .gitattributes \
   -exec rm -rf {} +
 cp -R "$work/$cases/." "$cases/"
 rm -f "$cases/replay-report.md"
