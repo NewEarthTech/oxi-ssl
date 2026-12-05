@@ -362,7 +362,9 @@ fn zero_rtt_with_the_second_identity_is_refused() {
     let flight = rebind(&client.take_output(), &ticket, 2 + 2 * 49, |extensions| {
         let at = super::refusals::find(extensions, crate::extension::PRE_SHARED_KEY);
         let age = ticket.obfuscated_age(NOW);
-        extensions[at].1 = offered(&[(&[7; 64], 0), (&ticket.identity, age)]);
+        // The first identity carries the same age, so only its place, not
+        // a stale age, refuses the 0-RTT data.
+        extensions[at].1 = offered(&[(&[7; 64], age), (&ticket.identity, age)]);
     });
     server.receive(&flight, NOW).expect("answers");
     assert!(server.is_resumed(), "the second identity");
