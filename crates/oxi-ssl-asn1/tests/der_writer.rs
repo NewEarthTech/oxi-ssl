@@ -133,6 +133,17 @@ mod tags {
     }
 
     #[test]
+    fn tag_30_is_the_last_in_the_low_tag_number_form() {
+        assert_eq!(
+            [
+                written(|w| w.write_implicit(30, &Null)),
+                written(|w| w.write_implicit(31, &Null)),
+            ],
+            [vec![0x9e, 0x00], vec![0x9f, 0x1f, 0x00]]
+        );
+    }
+
+    #[test]
     fn implicit_tag_keeps_the_primitive_form() {
         assert_eq!(written(|w| w.write_implicit(1, &true)), [0x81, 0x01, 0xff]);
     }

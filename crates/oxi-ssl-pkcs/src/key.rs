@@ -4,7 +4,7 @@ use alloc::borrow::Cow;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use oxi_ssl_asn1::{BitString, OctetString, Reader, Tag, Writer};
+use oxi_ssl_asn1::{BitString, OctetString, Reader, Tag, Writer, ber_to_der};
 use oxi_ssl_pkey::ec::{self, Curve};
 use oxi_ssl_pkey::{ed448, ed25519, ml_dsa, ml_kem, slh_dsa, x448, x25519};
 use oxi_ssl_rand::Rng;
@@ -21,6 +21,16 @@ use crate::{
 
 const PRIVATE_KEY_LABEL: &str = "PRIVATE KEY";
 const PUBLIC_KEY_LABEL: &str = "PUBLIC KEY";
+
+/// The IMPLICIT component of OneAsymmetricKey that BER can split into
+/// segments: `publicKey [1] BIT STRING` (RFC 5958 section 2). The `[0]`
+/// attributes need no hint: a SET OF is constructed in BER as in DER, and
+/// leaving them unsorted keeps them in the order read.
+const ONE_ASYMMETRIC_KEY_IMPLICIT: [(u32, Tag); 1] = [(1, Tag::BIT_STRING)];
+
+/// The most DER a key file's BER may rewrite to. The largest key oxi-ssl
+/// reads, RSA at 16,384 bits in PKCS#8, takes under 10 KiB.
+const MAX_KEY_DER: usize = 1 << 20;
 
 /// A private key of any algorithm oxi-ssl reads from a key file.
 ///
@@ -202,21 +212,26 @@ impl PrivateKey {
 
     /// Reads PKCS#8 DER, drawing from `rng` for the ML-KEM pairwise test.
     ///
+    /// RFC 5958 section 2 asks readers to accept BER as well, so `der` may
+    /// be in BER: it is rewritten as DER with [`oxi_ssl_asn1::ber_to_der`]
+    /// before it is read.
+    ///
     /// # Errors
     ///
-    /// The errors of [`PrivateKeyInfo::from_der`] and
-    /// [`PrivateKey::from_pkcs8_with`].
+    /// [`Error::Der`] when `der` is not BER, and the errors of
+    /// [`PrivateKeyInfo::from_der`] and [`PrivateKey::from_pkcs8_with`].
     pub fn from_der_with(
         der: &[u8],
         options: &DecodeOptions,
         rng: &mut impl Rng,
     ) -> Result<Self, Error> {
-        Self::from_pkcs8_with(&PrivateKeyInfo::from_der(der)?, options, rng)
+        let der = ber_to_der(der, &ONE_ASYMMETRIC_KEY_IMPLICIT, MAX_KEY_DER)?;
+        Self::from_pkcs8_with(&PrivateKeyInfo::from_der(&der)?, options, rng)
     }
 
-    /// Reads the first `PRIVATE KEY` block of PEM text with the default
-    /// [`DecodeOptions`] and the operating system's generator for the
-    /// ML-KEM pairwise test.
+    /// Reads the first `PRIVATE KEY` block of PEM text that decodes, with
+    /// the default [`DecodeOptions`] and the operating system's generator
+    /// for the ML-KEM pairwise test.
     ///
     /// # Errors
     ///
@@ -226,20 +241,21 @@ impl PrivateKey {
         Self::from_pem_with(text, &DecodeOptions::default(), &mut SystemRng)
     }
 
-    /// Reads the first `PRIVATE KEY` block of PEM text, drawing from `rng`
-    /// for the ML-KEM pairwise test.
+    /// Reads the first `PRIVATE KEY` block of PEM text that decodes,
+    /// drawing from `rng` for the ML-KEM pairwise test. Other blocks before
+    /// it are skipped, as OpenSSL skips them.
     ///
     /// # Errors
     ///
-    /// [`Error::Pem`] when the text does not decode,
-    /// [`Error::MissingPemBlock`] when it has no `PRIVATE KEY` block, and
-    /// the errors of [`PrivateKey::from_der_with`].
+    /// [`Error::MissingPemBlock`] when the text has no `PRIVATE KEY` block,
+    /// [`Error::Pem`] with the first one's error when none decodes, and the
+    /// errors of [`PrivateKey::from_der_with`].
     pub fn from_pem_with(
         text: &[u8],
         options: &DecodeOptions,
         rng: &mut impl Rng,
     ) -> Result<Self, Error> {
-        Self::from_der_with(&pem_block(text, PRIVATE_KEY_LABEL)?.contents, options, rng)
+        Self::from_der_with(pem_block(text, PRIVATE_KEY_LABEL)?.contents(), options, rng)
     }
 
     /// Writes the key as a PrivateKeyInfo, v1 with no attributes, as
@@ -315,8 +331,7 @@ impl PrivateKey {
 
     /// The PKCS#8 DER in a `PRIVATE KEY` PEM block, zeroized on drop.
     pub fn to_pem(&self) -> Zeroizing<String> {
-        // `encode` sizes its string once, so it leaves no copy behind.
-        Zeroizing::new(oxi_ssl_pem::encode(PRIVATE_KEY_LABEL, &self.to_der()))
+        oxi_ssl_pem::encode(PRIVATE_KEY_LABEL, &self.to_der())
     }
 
     /// The PKCS#8 DER written with `options` in a `PRIVATE KEY` PEM block,
@@ -327,7 +342,7 @@ impl PrivateKey {
     /// The errors of [`PrivateKey::encode_with`].
     pub fn to_pem_with(&self, options: &EncodeOptions) -> Result<Zeroizing<String>, Error> {
         let der = self.to_der_with(options)?;
-        Ok(Zeroizing::new(oxi_ssl_pem::encode(PRIVATE_KEY_LABEL, &der)))
+        Ok(oxi_ssl_pem::encode(PRIVATE_KEY_LABEL, &der))
     }
 
     fn curve(&self) -> Option<Curve> {
@@ -495,25 +510,29 @@ impl PublicKey {
         Ok(key)
     }
 
-    /// Reads SubjectPublicKeyInfo DER.
+    /// Reads SubjectPublicKeyInfo DER. BER is accepted as well, as it is
+    /// for a private key: it is rewritten as DER with
+    /// [`oxi_ssl_asn1::ber_to_der`] before it is read.
     ///
     /// # Errors
     ///
-    /// The errors of [`SubjectPublicKeyInfo::from_der`] and
-    /// [`PublicKey::from_spki`].
+    /// [`Error::Der`] when `der` is not BER, and the errors of
+    /// [`SubjectPublicKeyInfo::from_der`] and [`PublicKey::from_spki`].
     pub fn from_der(der: &[u8]) -> Result<Self, Error> {
-        Self::from_spki(&SubjectPublicKeyInfo::from_der(der)?)
+        let der = ber_to_der(der, &[], MAX_KEY_DER)?;
+        Self::from_spki(&SubjectPublicKeyInfo::from_der(&der)?)
     }
 
-    /// Reads the first `PUBLIC KEY` block of PEM text.
+    /// Reads the first `PUBLIC KEY` block of PEM text that decodes. Other
+    /// blocks before it are skipped, as OpenSSL skips them.
     ///
     /// # Errors
     ///
-    /// [`Error::Pem`] when the text does not decode,
-    /// [`Error::MissingPemBlock`] when it has no `PUBLIC KEY` block, and the
+    /// [`Error::MissingPemBlock`] when the text has no `PUBLIC KEY` block,
+    /// [`Error::Pem`] with the first one's error when none decodes, and the
     /// errors of [`PublicKey::from_der`].
     pub fn from_pem(text: &[u8]) -> Result<Self, Error> {
-        Self::from_der(&pem_block(text, PUBLIC_KEY_LABEL)?.contents)
+        Self::from_der(pem_block(text, PUBLIC_KEY_LABEL)?.contents())
     }
 
     /// Writes the key as a SubjectPublicKeyInfo.
@@ -550,7 +569,8 @@ impl PublicKey {
 
     /// The SubjectPublicKeyInfo DER in a `PUBLIC KEY` PEM block.
     pub fn to_pem(&self) -> String {
-        oxi_ssl_pem::encode(PUBLIC_KEY_LABEL, &self.to_der())
+        let mut pem = oxi_ssl_pem::encode(PUBLIC_KEY_LABEL, &self.to_der());
+        core::mem::take(&mut *pem)
     }
 
     fn curve(&self) -> Option<Curve> {
@@ -650,9 +670,11 @@ fn public_bytes<const N: usize>(bytes: &[u8]) -> Result<&[u8; N], Error> {
     bytes.try_into().map_err(|_| Error::InvalidPublicKey)
 }
 
+/// The first block of `text` labeled `label` that decodes, read as OpenSSL
+/// reads a key file.
 fn pem_block(text: &[u8], label: &str) -> Result<oxi_ssl_pem::Pem, Error> {
-    oxi_ssl_pem::decode_all(text)?
-        .into_iter()
-        .find(|block| block.label == label)
-        .ok_or(Error::MissingPemBlock)
+    oxi_ssl_pem::decode_labeled(text, label).map_err(|err| match err {
+        oxi_ssl_pem::Error::NoBlock => Error::MissingPemBlock,
+        err => Error::Pem(err),
+    })
 }

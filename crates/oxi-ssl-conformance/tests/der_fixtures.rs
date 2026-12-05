@@ -5,7 +5,9 @@
 //!   it carries, round-trips through `Reader` and `Writer` byte for byte;
 //! - more than 100,000 mutated fixtures never panic the reader, and every
 //!   mutated input that the reader accepts is canonical DER;
-//! - 10,000 nested SEQUENCEs stop at the nesting limit.
+//! - 10,000 nested SEQUENCEs stop at the nesting limit;
+//! - `ber_to_der` leaves every fixture as it is, turns random BER encodings
+//!   of each fixture back into the fixture, and never panics on mutated BER.
 
 #![forbid(unsafe_code)]
 
@@ -13,7 +15,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use oxi_ssl::asn1::{
     BitString, Error, GeneralizedTime, Ia5String, Integer, Null, ObjectIdentifier, OctetString,
-    PrintableString, Reader, Tag, UtcTime, Utf8String, Writer,
+    PrintableString, Reader, Tag, UtcTime, Utf8String, Writer, ber_to_der,
 };
 use oxi_ssl_conformance::kat::vectors_dir;
 
@@ -295,4 +297,261 @@ fn nested_sequences(levels: usize) -> Vec<u8> {
 fn ten_thousand_nested_sequences_hit_the_nesting_limit() {
     let der = nested_sequences(10_000);
     assert_eq!(rewrite(&der, Sets::Keep).err(), Some(Error::NestingLimit));
+}
+
+const BER_LIMIT: usize = 1 << 20;
+
+/// One element of valid DER, split by a scanner separate from the crate
+/// under test: its identifier octets, its contents, and the input after it.
+fn split_der(der: &[u8]) -> (&[u8], &[u8], &[u8]) {
+    let mut at = 1;
+    if der[0] & 0x1f == 0x1f {
+        while der[at] & 0x80 != 0 {
+            at += 1;
+        }
+        at += 1;
+    }
+    let (len, octets) = match der[at] {
+        short @ 0..0x80 => (usize::from(short), 1),
+        long => {
+            let count = usize::from(long & 0x7f);
+            let len = der[at + 1..at + 1 + count]
+                .iter()
+                .fold(0, |len, &octet| len << 8 | usize::from(octet));
+            (len, 1 + count)
+        }
+    };
+    let start = at + octets;
+    (&der[..at], &der[start..start + len], &der[start + len..])
+}
+
+/// A BER length for `len` bytes of contents: the minimal form, or the long
+/// form padded with zero octets.
+fn ber_length(len: usize, rng: &mut SplitMix64) -> Vec<u8> {
+    let be = len.to_be_bytes();
+    let skip = be.iter().take_while(|&&octet| octet == 0).count();
+    let significant = &be[skip..];
+    match rng.below(3) {
+        0 if len < 0x80 => vec![len as u8],
+        _ => {
+            let zeros = rng.below(3).max(usize::from(significant.is_empty()));
+            let mut out = vec![0x80 | (zeros + significant.len()) as u8];
+            out.resize(1 + zeros, 0);
+            out.extend_from_slice(significant);
+            out
+        }
+    }
+}
+
+/// Wraps `contents` in `identifier` with a random BER length, indefinite
+/// when the element is constructed and the coin says so.
+fn ber_element(identifier: &[u8], contents: &[u8], rng: &mut SplitMix64) -> Vec<u8> {
+    let mut out = identifier.to_vec();
+    if identifier[0] & 0x20 != 0 && rng.below(2) == 0 {
+        out.push(0x80);
+        out.extend_from_slice(contents);
+        out.extend_from_slice(&[0, 0]);
+    } else {
+        out.extend(ber_length(contents.len(), rng));
+        out.extend_from_slice(contents);
+    }
+    out
+}
+
+/// A random BER encoding of the DER elements in `der`, which X.690 section 8
+/// gives the same value: lengths in the long or indefinite form, strings in
+/// segments, TRUE as another nonzero octet, unused bits set, and the
+/// components of each SET OF shuffled.
+fn to_ber(der: &[u8], rng: &mut SplitMix64) -> Vec<u8> {
+    let mut rest = der;
+    let mut elements = Vec::new();
+    while !rest.is_empty() {
+        let (identifier, contents, after) = split_der(rest);
+        rest = after;
+        elements.push(match identifier {
+            [0x01] if contents == [0xff] => {
+                ber_element(identifier, &[1 + rng.below(0xfe) as u8], rng)
+            }
+            [0x03] if rng.below(2) == 0 => bit_string_segments(contents, rng),
+            [tag @ (0x04 | 0x0c | 0x13 | 0x16)] if rng.below(2) == 0 => {
+                let mut segments = Vec::new();
+                let mut data = contents;
+                while !data.is_empty() || segments.is_empty() {
+                    let take = rng.below(data.len() + 1);
+                    segments.extend(ber_element(&[0x04], &data[..take], rng));
+                    data = &data[take..];
+                }
+                ber_element(&[tag | 0x20], &segments, rng)
+            }
+            _ if identifier[0] & 0x20 != 0 => {
+                let inner = to_ber(contents, rng);
+                let inner = if identifier == [0x31] {
+                    shuffle(&inner, rng)
+                } else {
+                    inner
+                };
+                ber_element(identifier, &inner, rng)
+            }
+            _ => ber_element(identifier, contents, rng),
+        });
+    }
+    elements.concat()
+}
+
+/// The elements of BER `components` in a random order, for a SET OF.
+fn shuffle(components: &[u8], rng: &mut SplitMix64) -> Vec<u8> {
+    let mut elements = Vec::new();
+    let mut rest = components;
+    while !rest.is_empty() {
+        let len = ber_len(rest);
+        elements.push(&rest[..len]);
+        rest = &rest[len..];
+    }
+    for i in (1..elements.len()).rev() {
+        elements.swap(i, rng.below(i + 1));
+    }
+    elements.concat()
+}
+
+/// The length in bytes of the first BER element of `input`.
+fn ber_len(input: &[u8]) -> usize {
+    let mut at = 1;
+    if input[0] & 0x1f == 0x1f {
+        while input[at] & 0x80 != 0 {
+            at += 1;
+        }
+        at += 1;
+    }
+    match input[at] {
+        0x80 => {
+            let mut pos = at + 1;
+            while input[pos..pos + 2] != [0, 0] {
+                pos += ber_len(&input[pos..]);
+            }
+            pos + 2
+        }
+        short @ 0..0x80 => at + 1 + usize::from(short),
+        long => {
+            let count = usize::from(long & 0x7f);
+            let len = input[at + 1..at + 1 + count]
+                .iter()
+                .fold(0, |len, &octet| len << 8 | usize::from(octet));
+            at + 1 + count + len
+        }
+    }
+}
+
+/// A constructed BIT STRING whose segments hold the bits of DER `contents`,
+/// with the unused bits of the last octet set to ones.
+fn bit_string_segments(contents: &[u8], rng: &mut SplitMix64) -> Vec<u8> {
+    let unused = contents[0];
+    let mut data = contents[1..].to_vec();
+    if let Some(last) = data.last_mut() {
+        *last |= (1u8 << unused) - 1;
+    }
+    let mut segments = Vec::new();
+    let mut rest = &data[..];
+    loop {
+        let keep_last = usize::from(unused != 0);
+        let take = rng.below(rest.len() - keep_last.min(rest.len()) + 1);
+        let last = take == rest.len();
+        let mut segment = vec![if last { unused } else { 0 }];
+        segment.extend_from_slice(&rest[..take]);
+        segments.extend(ber_element(&[0x03], &segment, rng));
+        rest = &rest[take..];
+        if last {
+            break;
+        }
+    }
+    ber_element(&[0x23], &segments, rng)
+}
+
+/// Whether `der` is a series of DER elements as the reader sees their
+/// identifiers, lengths, and nesting.
+fn structurally_der(der: &[u8]) -> bool {
+    fn walk(reader: &mut Reader<'_>) -> Result<(), Error> {
+        while let Some(tag) = reader.peek_tag()? {
+            if tag.is_constructed() {
+                walk(&mut reader.read_constructed(tag)?)?;
+            } else {
+                reader.read_element()?;
+            }
+        }
+        Ok(())
+    }
+    walk(&mut Reader::new(der)).is_ok()
+}
+
+#[test]
+fn ber_to_der_leaves_every_fixture_as_it_is() {
+    let fixtures = fixtures();
+    let mut failures = Vec::new();
+    let mut values = 0;
+    for (name, der) in &fixtures {
+        let mut pending = vec![der.as_slice()];
+        if let Ok((_, walk)) = rewrite(der, Sets::Keep) {
+            pending.extend(walk.encapsulated);
+        }
+        for value in pending {
+            if !structurally_der(value) || !split_der(value).2.is_empty() {
+                continue;
+            }
+            values += 1;
+            if ber_to_der(value, &[], BER_LIMIT)
+                .as_deref()
+                .map(Vec::as_slice)
+                != Ok(value)
+            {
+                failures.push(format!("{name}: a DER value changed"));
+            }
+        }
+    }
+    println!(
+        "ber_to_der: {} fixtures, {values} DER values unchanged",
+        fixtures.len()
+    );
+    assert_eq!(failures, Vec::<String>::new());
+}
+
+#[test]
+fn ber_encodings_of_every_fixture_turn_back_into_the_fixture() {
+    let fixtures = fixtures();
+    let mut rng = SplitMix64(0x6265_722d_6465_7200);
+    let (mut encodings, mut changed, mut mutated, mut accepted) = (0, 0, 0, 0);
+    let mut failures = Vec::new();
+    for (name, der) in &fixtures {
+        for round in 0..200 {
+            let ber = to_ber(der, &mut rng);
+            encodings += 1;
+            changed += usize::from(ber != *der);
+            match ber_to_der(&ber, &[], BER_LIMIT) {
+                Ok(out) if out.as_slice() == der.as_slice() => {}
+                Ok(_) => failures.push(format!("{name} round {round}: other DER")),
+                Err(err) => failures.push(format!("{name} round {round}: {err}")),
+            }
+            for _ in 0..5 {
+                let mut input = ber.clone();
+                if rng.below(2) == 0 {
+                    let bit = rng.below(input.len() * 8);
+                    input[bit / 8] ^= 1 << (bit % 8);
+                } else {
+                    input.truncate(rng.below(input.len()));
+                }
+                mutated += 1;
+                match catch_unwind(AssertUnwindSafe(|| ber_to_der(&input, &[], BER_LIMIT))) {
+                    Err(_) => failures.push(format!("{name} round {round}: panicked")),
+                    Ok(Ok(out)) if !structurally_der(&out) => {
+                        failures.push(format!("{name} round {round}: output is not DER"))
+                    }
+                    Ok(Ok(_)) => accepted += 1,
+                    Ok(Err(_)) => {}
+                }
+            }
+        }
+    }
+    println!(
+        "ber_to_der: {encodings} BER encodings of {} fixtures ({changed} not DER), {mutated} mutated, {accepted} of those accepted",
+        fixtures.len()
+    );
+    assert_eq!(failures, Vec::<String>::new());
 }
