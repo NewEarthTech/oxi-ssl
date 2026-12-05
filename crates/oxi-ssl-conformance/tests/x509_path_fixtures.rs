@@ -24,8 +24,7 @@ use std::path::{Path, PathBuf};
 
 use oxi_ssl::asn1::ObjectIdentifier;
 use oxi_ssl::x509::{
-    Certificate, Error, Purpose, ReferenceIdentity, TrustStore, VerifyErrorKind, VerifyOptions,
-    date_time_from_unix, verify,
+    Certificate, Purpose, ReferenceIdentity, TrustStore, VerifyOptions, date_time_from_unix, verify,
 };
 use oxi_ssl_conformance::kat::vectors_dir;
 
@@ -40,15 +39,39 @@ const UNSUPPORTED: [&str; 3] = ["-x509_strict", "-crl_check", "-crl_check_all"];
 const DIFFERENCES: &[(&str, &str, &str, &str)] = &[
     (
         "*",
-        "chain/rsa",
+        "pqku/mldsa-encipher",
         "",
-        "RSA: oxi-ssl-pkcs reads no RSA key until M3b part 2, so the issuer's key does not decode (error 6)",
+        "RFC 9881 section 5, RFC 9909 section 6 and RFC 9935 section 5: an ML-DSA or SLH-DSA key only signs, an ML-KEM key only enciphers keys, so this keyUsage is inconsistent (error 41); both oracles accept it",
     ),
     (
         "*",
-        "level/rsa-2048",
+        "pqku/mldsa-sign-agree",
         "",
-        "RSA: oxi-ssl-pkcs reads no RSA key until M3b part 2, so the issuer's key does not decode (error 6)",
+        "RFC 9881 section 5, RFC 9909 section 6 and RFC 9935 section 5: an ML-DSA or SLH-DSA key only signs, an ML-KEM key only enciphers keys, so this keyUsage is inconsistent (error 41); both oracles accept it",
+    ),
+    (
+        "*",
+        "pqku/slhdsa-encipher",
+        "",
+        "RFC 9881 section 5, RFC 9909 section 6 and RFC 9935 section 5: an ML-DSA or SLH-DSA key only signs, an ML-KEM key only enciphers keys, so this keyUsage is inconsistent (error 41); both oracles accept it",
+    ),
+    (
+        "*",
+        "pqku/mlkem-sign",
+        "",
+        "RFC 9881 section 5, RFC 9909 section 6 and RFC 9935 section 5: an ML-DSA or SLH-DSA key only signs, an ML-KEM key only enciphers keys, so this keyUsage is inconsistent (error 41); both oracles accept it",
+    ),
+    (
+        "*",
+        "pqku/mlkem-encipher-sign",
+        "",
+        "RFC 9881 section 5, RFC 9909 section 6 and RFC 9935 section 5: an ML-DSA or SLH-DSA key only signs, an ML-KEM key only enciphers keys, so this keyUsage is inconsistent (error 41); both oracles accept it",
+    ),
+    (
+        "*",
+        "pqku/ca-encipher",
+        "",
+        "RFC 9881 section 5, RFC 9909 section 6 and RFC 9935 section 5: an ML-DSA or SLH-DSA key only signs, an ML-KEM key only enciphers keys, so this keyUsage is inconsistent (error 41); both oracles accept it",
     ),
     (
         "*",
@@ -534,23 +557,27 @@ fn fixtures_against_both_oracles() {
         stale.is_empty(),
         "differences that no longer occur: {stale:?}"
     );
-    assert_eq!(reference.len(), 853);
+    assert_eq!(reference.len(), 865);
 }
 
-/// An RSA chain fails on the RSA signature with the typed unsupported-key
-/// error until oxi-ssl reads RSA keys.
+/// The RSA chains verify: PKCS#1 v1.5, RSASSA-PSS signed by rsaEncryption
+/// keys, and RSASSA-PSS keys whose parameters bind the signatures.
 #[test]
-fn rsa_chains_fail_with_the_unsupported_key_error() {
-    let dir = root("4.1.1").join("chain/rsa");
-    let read = |file: &str| read_certificates(&dir.join(file)).unwrap_or_else(|_| panic!("{file}"));
-    let mut store = TrustStore::new();
-    for certificate in read("trusted.pem") {
-        store.add(certificate);
+fn rsa_chains_verify() {
+    for case in ["chain/rsa", "chain/rsa-pss-padding", "chain/rsa-pss-key"] {
+        let dir = root("4.1.1").join(case);
+        let read = |file: &str| {
+            read_certificates(&dir.join(file)).unwrap_or_else(|_| panic!("{case}: {file}"))
+        };
+        let mut store = TrustStore::new();
+        for certificate in read("trusted.pem") {
+            store.add(certificate);
+        }
+        let leaf = read("leaf.pem").into_iter().next().expect("leaf");
+        let options = VerifyOptions::new(date_time_from_unix(1_780_272_000).expect("time"));
+        assert!(
+            verify(&leaf, &read("untrusted.pem"), &store, &options).is_ok(),
+            "{case}"
+        );
     }
-    let leaf = read("leaf.pem").into_iter().next().expect("leaf");
-    let options = VerifyOptions::new(date_time_from_unix(1_780_272_000).expect("time"));
-    let error = verify(&leaf, &read("untrusted.pem"), &store, &options).expect_err("RSA");
-    assert_eq!(error.kind(), VerifyErrorKind::UnableToDecodeIssuerPublicKey);
-    assert_eq!(error.cause(), Some(Error::UnsupportedKey));
-    assert_eq!(error.depth(), 1);
 }

@@ -19,16 +19,18 @@
 #   certs/           every certificate the case files concatenate
 #   inputs/path.cnf  the extension sections the certificates use
 #
-# Groups: chain (one valid chain per signature family), time, issuer, ca, nc
-# (name constraints), policy, critical, path (cross-signing, loops,
-# -verify_depth, -CApath), purpose, host (RFC 9525 reference identities),
-# level (-auth_level) and errors (crafted certificates and other error codes).
+# Groups: chain (one valid chain per signature family, RSA PKCS#1 v1.5 and
+# RSASSA-PSS included), time, issuer, ca, nc (name constraints), policy,
+# critical, path (cross-signing, loops, -verify_depth, -CApath), purpose, host
+# (RFC 9525 reference identities), level (-auth_level), errors (crafted
+# certificates and other error codes) and pqku (key usage on ML-DSA, SLH-DSA
+# and ML-KEM keys).
 #
 # Every run passes -attime; the default is 1780272000 (2026-06-01T00:00:00Z)
 # and certificates are valid from 20260101000000Z to 20360101000000Z unless a
 # case says otherwise. Keys and signatures are fixed as in scripts/
-# x509-fixtures.sh, so everything but the RSA certificates (chain/rsa and
-# level/rsa-2048) regenerates byte for byte, and both oracle versions write the
+# x509-fixtures.sh, so everything but the RSA certificates (chain/rsa*,
+# and level/rsa-2048) regenerates byte for byte, and both oracle versions write the
 # same bytes. Certificates in errors/ that OpenSSL cannot write are edited as
 # DER hex and re-signed with `pkeyutl -sign -rawin` (Ed25519 issuers only).
 # The FAIL lines replace the thread id OpenSSL puts ahead of an error string
@@ -91,6 +93,7 @@ key() {
   if [ -f "$k" ]; then return; fi
   case $alg in
     ML-DSA-*) n=32 ;;
+    ML-KEM-*) n=64 ;;
     SLH-DSA-*128*) n=48 ;;
     ED25519) n=32; oid=ED25519 ;;
     ED448) n=57; oid=ED448 ;;
@@ -100,9 +103,14 @@ key() {
     P-384) n=48; curve=secp384r1 ;;
     P-521) n=66; curve=secp521r1 ;;
     SECP112R1) n=14; curve=secp112r1 ;;
-    RSA)
+    RSA | RSA+PSS)
       o genpkey -quiet -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$k"
       echo "genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 (a new key each run)" > "${k%.pem}.txt"
+      return ;;
+    RSA-PSS)
+      o genpkey -quiet -algorithm RSA-PSS -pkeyopt rsa_keygen_bits:2048 -pkeyopt rsa_pss_keygen_md:sha256 \
+        -pkeyopt rsa_pss_keygen_mgf1_md:sha256 -pkeyopt rsa_pss_keygen_saltlen:32 -out "$k"
+      echo "genpkey -algorithm RSA-PSS -pkeyopt rsa_keygen_bits:2048 -pkeyopt rsa_pss_keygen_md:sha256 -pkeyopt rsa_pss_keygen_mgf1_md:sha256 -pkeyopt rsa_pss_keygen_saltlen:32 (a new key each run)" > "${k%.pem}.txt"
       return ;;
     *) echo "no key recipe for $alg" >&2; exit 1 ;;
   esac
@@ -132,7 +140,7 @@ defmd() {
   case $1 in
     P-384) echo SHA384 ;;
     P-521) echo SHA512 ;;
-    P-* | SECP* | RSA) echo SHA256 ;;
+    P-* | SECP* | RSA*) echo SHA256 ;;
     *) echo - ;;
   esac
 }
@@ -143,6 +151,7 @@ signer() {
     ED*) sig=() ;;
     P-* | SECP*) sig=("-$2" -sigopt nonce-type:1) ;;
     RSA) sig=("-$2") ;;
+    RSA+PSS | RSA-PSS) sig=("-$2" -sigopt rsa_padding_mode:pss -sigopt rsa_pss_saltlen:32 -sigopt rsa_mgf1_md:sha256) ;;
     *) echo "no signer for $1" >&2; exit 1 ;;
   esac
 }
@@ -469,8 +478,8 @@ for c in root-pathlen0 root-ku-no-certsign root-ca-false root-no-bc; do
   v "ca/$c"
 done
 v ca/root-ku-no-certsign -check_ss_sig
-cert ca-root-pathlen0-leaf "$E:48" ca-root-pathlen0 leaf
-mkcase ca/root-pathlen0-leaf ca-root-pathlen0 "" ca-root-pathlen0-leaf
+cert ca-root-pathlen0-direct-leaf "$E:48" ca-root-pathlen0 leaf
+mkcase ca/root-pathlen0-leaf ca-root-pathlen0 "" ca-root-pathlen0-direct-leaf
 v ca/root-pathlen0-leaf
 cert ca-root-v1 "$E:16" - - v1=1
 # The v1 root has no subjectKeyIdentifier, so the intermediate carries none
@@ -920,6 +929,48 @@ for c in strict-ca-no-skid strict-leaf-no-akid; do
   v "errors/$c"
   v "errors/$c" -x509_strict
 done
+
+# RSASSA-PSS chains, in chain/ but made last so the serial numbers of every
+# certificate above stay as they were: PSS signatures by rsaEncryption keys,
+# and RSASSA-PSS keys whose parameters bind their signatures.
+for row in "rsa-pss-padding RSA+PSS RSA+PSS RSA+PSS" "rsa-pss-key RSA-PSS RSA-PSS RSA-PSS"; do
+  read -r fam r i l <<< "$row"
+  chain3 "chain-$fam" "$r:16" "$i:32" "$l:48"
+  mkcase "chain/$fam" "chain-$fam-root" "chain-$fam-int" "chain-$fam-leaf"
+  v "chain/$fam"; want_ok
+  v "chain/$fam" -purpose sslserver; want_ok
+done
+
+# --- pqku/ ----------------------------------------------------------------------
+# Key usage on post-quantum keys: RFC 9881 section 5 and RFC 9909 section 6
+# keep ML-DSA and SLH-DSA keys to signing bits, RFC 9935 section 5 keeps an
+# ML-KEM key to keyEncipherment alone.
+pqku_tail=("$skid" "$akid")
+sect pqku-encipher "basicConstraints=CA:FALSE" "keyUsage=critical,keyEncipherment" "${pqku_tail[@]}"
+sect pqku-sign-agree "basicConstraints=CA:FALSE" "keyUsage=critical,digitalSignature,keyAgreement" "${pqku_tail[@]}"
+sect pqku-sign "basicConstraints=CA:FALSE" "keyUsage=critical,digitalSignature" "${pqku_tail[@]}"
+sect pqku-encipher-sign "basicConstraints=CA:FALSE" "keyUsage=critical,keyEncipherment,digitalSignature" "${pqku_tail[@]}"
+sect pqku-ca-encipher "basicConstraints=critical,CA:TRUE" "keyUsage=critical,keyCertSign,keyEncipherment" "${pqku_tail[@]}"
+cert pqku-root ML-DSA-65:16 - root
+rows=(
+  "mldsa-sign ML-DSA-44:48 pqku-sign"
+  "mldsa-encipher ML-DSA-44:48 pqku-encipher"
+  "mldsa-sign-agree ML-DSA-44:48 pqku-sign-agree"
+  "slhdsa-encipher SLH-DSA-SHA2-128f:48 pqku-encipher"
+  "mlkem-encipher ML-KEM-768:112 pqku-encipher"
+  "mlkem-sign ML-KEM-768:112 pqku-sign"
+  "mlkem-encipher-sign ML-KEM-768:112 pqku-encipher-sign"
+)
+for row in "${rows[@]}"; do
+  read -r c spec section <<< "$row"
+  cert "pqku-$c" "$spec" pqku-root "$section"
+  mkcase "pqku/$c" pqku-root "" "pqku-$c"
+  v "pqku/$c"
+done
+cert pqku-int-encipher ML-DSA-65:32 pqku-root pqku-ca-encipher
+cert pqku-int-encipher-leaf "$E:48" pqku-int-encipher leaf
+mkcase pqku/ca-encipher pqku-root pqku-int-encipher pqku-int-encipher-leaf
+v pqku/ca-encipher
 
 if [ "$failed" -ne 0 ]; then exit 1; fi
 

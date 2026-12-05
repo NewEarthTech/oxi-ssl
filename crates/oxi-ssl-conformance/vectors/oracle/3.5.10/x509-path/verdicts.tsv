@@ -851,3 +851,15 @@ errors/strict-ca-no-skid	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted u
 errors/strict-ca-no-skid	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -x509_strict leaf.pem	error 85 at 0 depth lookup: Missing Authority Key Identifier	error 85 at 0 depth lookup: Missing Authority Key Identifier | error 86 at 1 depth lookup: Missing Subject Key Identifier
 errors/strict-leaf-no-akid	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
 errors/strict-leaf-no-akid	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -x509_strict leaf.pem	error 85 at 0 depth lookup: Missing Authority Key Identifier	error 85 at 0 depth lookup: Missing Authority Key Identifier
+chain/rsa-pss-padding	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+chain/rsa-pss-padding	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose sslserver leaf.pem	OK	
+chain/rsa-pss-key	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
+chain/rsa-pss-key	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 -purpose sslserver leaf.pem	OK	
+pqku/mldsa-sign	-CAfile trusted.pem -no-CApath -no-CAstore -attime 1780272000 leaf.pem	OK	
+pqku/mldsa-encipher	-CAfile trusted.pem -no-CApath -no-CAstore -attime 1780272000 leaf.pem	OK	
+pqku/mldsa-sign-agree	-CAfile trusted.pem -no-CApath -no-CAstore -attime 1780272000 leaf.pem	OK	
+pqku/slhdsa-encipher	-CAfile trusted.pem -no-CApath -no-CAstore -attime 1780272000 leaf.pem	OK	
+pqku/mlkem-encipher	-CAfile trusted.pem -no-CApath -no-CAstore -attime 1780272000 leaf.pem	OK	
+pqku/mlkem-sign	-CAfile trusted.pem -no-CApath -no-CAstore -attime 1780272000 leaf.pem	OK	
+pqku/mlkem-encipher-sign	-CAfile trusted.pem -no-CApath -no-CAstore -attime 1780272000 leaf.pem	OK	
+pqku/ca-encipher	-CAfile trusted.pem -no-CApath -no-CAstore -untrusted untrusted.pem -attime 1780272000 leaf.pem	OK	
