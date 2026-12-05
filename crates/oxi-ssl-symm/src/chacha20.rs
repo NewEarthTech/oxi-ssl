@@ -5,9 +5,12 @@
 //! Every operation is an addition, XOR, or rotation by a constant: nothing
 //! branches on or indexes by the key or the data.
 
+use alloc::boxed::Box;
+
 use zeroize::Zeroize;
 
 use crate::Error;
+use crate::stack::wiping_stack;
 
 /// The size of a ChaCha20 block in bytes.
 const BLOCK_LEN: usize = 64;
@@ -15,11 +18,17 @@ const BLOCK_LEN: usize = 64;
 /// Blocks per pass of the bulk path.
 const LANES: usize = 4;
 
+/// The counter of the first block past the end of the keystream.
+const END: u64 = 1 << 32;
+
 /// "expand 32-byte k", RFC 8439 §2.3.
 const CONSTANTS: [u32; 4] = [0x6170_7865, 0x3320_646e, 0x7962_2d32, 0x6b20_6574];
 
+/// The stack a ChaCha20 operation may use, in 64-bit words: one and a half
+/// times the deepest a release build on x86-64 reaches (1063 bytes).
+const STACK_WORDS: usize = 200;
+
 /// The key and nonce as little-endian words. Zeroized on drop.
-#[derive(Clone)]
 struct KeyNonce {
     key: [u32; 8],
     nonce: [u32; 3],
@@ -27,9 +36,21 @@ struct KeyNonce {
 
 impl KeyNonce {
     fn new(key: &[u8; 32], nonce: &[u8; 12]) -> Self {
-        Self {
-            key: core::array::from_fn(|i| le_word(key, i)),
-            nonce: core::array::from_fn(|i| le_word(nonce, i)),
+        let mut input = Self {
+            key: [0; 8],
+            nonce: [0; 3],
+        };
+        input.set(key, nonce);
+        input
+    }
+
+    /// Load `key` and `nonce` in place.
+    fn set(&mut self, key: &[u8; 32], nonce: &[u8; 12]) {
+        for (word, bytes) in self.key.iter_mut().zip(key.as_chunks::<4>().0) {
+            *word = u32::from_le_bytes(*bytes);
+        }
+        for (word, bytes) in self.nonce.iter_mut().zip(nonce.as_chunks::<4>().0) {
+            *word = u32::from_le_bytes(*bytes);
         }
     }
 }
@@ -39,12 +60,6 @@ impl Drop for KeyNonce {
         self.key.zeroize();
         self.nonce.zeroize();
     }
-}
-
-fn le_word(bytes: &[u8], i: usize) -> u32 {
-    let mut word = [0u8; 4];
-    word.copy_from_slice(&bytes[4 * i..4 * i + 4]);
-    u32::from_le_bytes(word)
 }
 
 /// One row of the state for `L` blocks: word `i` of each block.
@@ -117,7 +132,7 @@ fn blocks<const L: usize>(input: &KeyNonce, counter: u32, out: &mut [[u8; BLOCK_
 }
 
 /// The ChaCha20 block function of RFC 8439 §2.3: the 64-byte keystream block
-/// for `key`, `counter`, and `nonce`.
+/// for `key`, `counter`, and `nonce`, written to `out`.
 ///
 /// ```
 /// use oxi_ssl_symm::chacha20_block;
@@ -125,13 +140,18 @@ fn blocks<const L: usize>(input: &KeyNonce, counter: u32, out: &mut [[u8; BLOCK_
 /// // RFC 8439 §2.3.2.
 /// let key: [u8; 32] = core::array::from_fn(|i| i as u8);
 /// let nonce = [0, 0, 0, 9, 0, 0, 0, 0x4a, 0, 0, 0, 0];
-/// let block = chacha20_block(&key, 1, &nonce);
+/// let mut block = [0u8; 64];
+/// chacha20_block(&key, 1, &nonce, &mut block);
 /// assert_eq!(block[..4], [0x10, 0xf1, 0xe7, 0xe4]);
 /// ```
-pub fn chacha20_block(key: &[u8; 32], counter: u32, nonce: &[u8; 12]) -> [u8; BLOCK_LEN] {
-    let mut out = [[0u8; BLOCK_LEN]; 1];
-    blocks(&KeyNonce::new(key, nonce), counter, &mut out);
-    out[0]
+pub fn chacha20_block(key: &[u8; 32], counter: u32, nonce: &[u8; 12], out: &mut [u8; BLOCK_LEN]) {
+    wiping_stack::<STACK_WORDS, _>(|| {
+        blocks(
+            &KeyNonce::new(key, nonce),
+            counter,
+            core::array::from_mut(out),
+        );
+    });
 }
 
 fn xor_into(data: &mut [u8], keystream: &[u8]) {
@@ -140,13 +160,28 @@ fn xor_into(data: &mut [u8], keystream: &[u8]) {
     }
 }
 
+/// The key, the nonce, and the keystream generated ahead, in the one heap
+/// allocation a [`ChaCha20`] owns. Zeroized on drop.
+struct Secrets {
+    input: KeyNonce,
+    /// Keystream already generated; its last `available` bytes are unused.
+    buffer: [[u8; BLOCK_LEN]; LANES],
+}
+
+impl Drop for Secrets {
+    fn drop(&mut self) {
+        self.buffer.zeroize();
+    }
+}
+
 /// The ChaCha20 stream cipher of RFC 8439 §2.4, as a keystream that
 /// encryption and decryption both XOR into the data.
 ///
 /// The keystream starts at block `counter` of RFC 8439 and runs to block
 /// 2^32 − 1; asking for more fails with [`Error::MessageTooLong`] instead of
-/// wrapping the counter. Calls may split the data anywhere. The key and any
-/// unused keystream are zeroized on drop.
+/// wrapping the counter. Calls may split the data anywhere. The key and the
+/// keystream generated ahead live in one heap allocation, so moving the
+/// value copies a pointer, and they are zeroized on drop.
 ///
 /// ```
 /// use oxi_ssl_symm::ChaCha20;
@@ -158,28 +193,34 @@ fn xor_into(data: &mut [u8], keystream: &[u8]) {
 /// # Ok::<(), oxi_ssl_symm::Error>(())
 /// ```
 pub struct ChaCha20 {
-    input: KeyNonce,
+    secrets: Box<Secrets>,
     /// The counter of the next block to generate; 2^32 when none is left.
     next_block: u64,
-    /// Keystream already generated; its last `available` bytes are unused.
-    buffer: [[u8; BLOCK_LEN]; LANES],
+    /// How many bytes at the end of the buffer are unused keystream.
     available: usize,
 }
 
 impl ChaCha20 {
     /// A keystream for `key` and `nonce` that starts at block `counter`.
     pub fn new(key: &[u8; 32], nonce: &[u8; 12], counter: u32) -> Self {
-        Self {
-            input: KeyNonce::new(key, nonce),
-            next_block: u64::from(counter),
+        let mut secrets = Box::new(Secrets {
+            input: KeyNonce {
+                key: [0; 8],
+                nonce: [0; 3],
+            },
             buffer: [[0; BLOCK_LEN]; LANES],
+        });
+        secrets.input.set(key, nonce);
+        Self {
+            secrets,
+            next_block: u64::from(counter),
             available: 0,
         }
     }
 
     /// The number of keystream bytes left before the counter would wrap.
     pub fn remaining(&self) -> u64 {
-        ((1 << 32) - self.next_block) * BLOCK_LEN as u64 + self.available as u64
+        (END - self.next_block) * BLOCK_LEN as u64 + self.available as u64
     }
 
     /// XOR the next `data.len()` bytes of keystream into `data`.
@@ -189,14 +230,21 @@ impl ChaCha20 {
     /// [`Error::MessageTooLong`] when fewer than `data.len()` bytes of
     /// keystream remain before block 2^32; then `data` and the position in
     /// the keystream are unchanged.
-    pub fn apply_keystream(&mut self, mut data: &mut [u8]) -> Result<(), Error> {
+    pub fn apply_keystream(&mut self, data: &mut [u8]) -> Result<(), Error> {
+        wiping_stack::<STACK_WORDS, _>(|| self.xor_keystream(data))
+    }
+
+    /// [`ChaCha20::apply_keystream`] without the stack wipe, for callers
+    /// that run under their own.
+    pub(crate) fn xor_keystream(&mut self, mut data: &mut [u8]) -> Result<(), Error> {
         if data.len() as u64 > self.remaining() {
             return Err(Error::MessageTooLong);
         }
+        let Secrets { input, buffer } = &mut *self.secrets;
         loop {
             let used = self.available.min(data.len());
             let start = LANES * BLOCK_LEN - self.available;
-            xor_into(&mut data[..used], &self.buffer.as_flattened()[start..]);
+            xor_into(&mut data[..used], &buffer.as_flattened()[start..]);
             self.available -= used;
             data = &mut data[used..];
             if data.is_empty() {
@@ -206,29 +254,21 @@ impl ChaCha20 {
             // so a whole batch of data has a whole batch of blocks left.
             if data.len() >= LANES * BLOCK_LEN {
                 let (batch, rest) = data.split_at_mut(LANES * BLOCK_LEN);
-                let mut keystream = [[0u8; BLOCK_LEN]; LANES];
-                blocks(&self.input, self.next_block as u32, &mut keystream);
-                xor_into(batch, keystream.as_flattened());
-                keystream.zeroize();
+                blocks(input, self.next_block as u32, buffer);
+                xor_into(batch, buffer.as_flattened());
                 self.next_block += LANES as u64;
                 data = rest;
             } else {
-                // `remaining` showed that at least one block is left.
-                blocks(&self.input, self.next_block as u32, &mut self.buffer);
-                let valid = ((1 << 32) - self.next_block).min(LANES as u64);
-                self.next_block += valid;
-                self.available = valid as usize * BLOCK_LEN;
-                // Blocks past 2^32 − 1 hold a wrapped counter; move the valid
-                // ones to the end so the buffer never serves the others.
-                self.buffer.rotate_right(LANES - valid as usize);
+                // Fewer than LANES blocks may be left. The batch then ends at
+                // block 2^32 − 1, so no counter wraps; the blocks before
+                // `next_block` in it are never served.
+                let first = self.next_block.min(END - LANES as u64);
+                blocks(input, first as u32, buffer);
+                let fresh = first + LANES as u64 - self.next_block;
+                self.next_block = first + LANES as u64;
+                self.available = fresh as usize * BLOCK_LEN;
             }
         }
-    }
-}
-
-impl Drop for ChaCha20 {
-    fn drop(&mut self) {
-        self.buffer.zeroize();
     }
 }
 
@@ -240,6 +280,12 @@ mod tests {
     use crate::Error;
     use crate::testing::TestRng;
 
+    fn one_block(key: &[u8; 32], counter: u32, nonce: &[u8; 12]) -> [u8; BLOCK_LEN] {
+        let mut out = [0; BLOCK_LEN];
+        chacha20_block(key, counter, nonce, &mut out);
+        out
+    }
+
     #[test]
     fn multi_block_function_equals_the_one_block_function() {
         let mut rng = TestRng(3);
@@ -249,7 +295,7 @@ mod tests {
         let mut four = [[0u8; BLOCK_LEN]; 4];
         blocks(&KeyNonce::new(&key, &nonce), counter, &mut four);
         for (lane, block) in four.iter().enumerate() {
-            let one = chacha20_block(&key, counter.wrapping_add(lane as u32), &nonce);
+            let one = one_block(&key, counter.wrapping_add(lane as u32), &nonce);
             assert_eq!(block, &one, "lane {lane}");
         }
     }
@@ -295,7 +341,7 @@ mod tests {
             cipher.apply_keystream(&mut [0u8; 1]),
             Err(Error::MessageTooLong)
         );
-        let last = chacha20_block(&[1; 32], u32::MAX, &[2; 12]);
+        let last = one_block(&[1; 32], u32::MAX, &[2; 12]);
         assert_eq!(data[128..192], last);
     }
 
@@ -314,7 +360,7 @@ mod tests {
         let mut data = vec![0u8; 4 * BLOCK_LEN];
         cipher.apply_keystream(&mut data).unwrap();
         for (i, block) in data.chunks(BLOCK_LEN).enumerate() {
-            let expected = chacha20_block(&[1; 32], start + i as u32, &[2; 12]);
+            let expected = one_block(&[1; 32], start + i as u32, &[2; 12]);
             assert_eq!(block, expected, "block {i}");
         }
         assert_eq!(cipher.remaining(), 0);
@@ -329,7 +375,7 @@ mod tests {
         let mut cipher = ChaCha20::new(&[1; 32], &[2; 12], u32::MAX);
         let mut data = [0u8; 64];
         cipher.apply_keystream(&mut data).unwrap();
-        assert_eq!(data, chacha20_block(&[1; 32], u32::MAX, &[2; 12]));
+        assert_eq!(data, one_block(&[1; 32], u32::MAX, &[2; 12]));
         assert_eq!(
             cipher.apply_keystream(&mut [0u8; 1]),
             Err(Error::MessageTooLong)

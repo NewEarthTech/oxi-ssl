@@ -7,8 +7,12 @@
 //! between h and h − p with `subtle`'s constant-time select. No branch or
 //! index depends on the key or the message.
 
+use alloc::boxed::Box;
+
 use subtle::{Choice, ConditionallySelectable};
 use zeroize::Zeroize;
+
+use crate::stack::wiping_stack;
 
 const MASK44: u64 = (1 << 44) - 1;
 const MASK42: u64 = (1 << 42) - 1;
@@ -16,10 +20,37 @@ const MASK42: u64 = (1 << 42) - 1;
 /// The size of a Poly1305 block in bytes.
 const BLOCK_LEN: usize = 16;
 
+/// The stack a Poly1305 operation may use, in 64-bit words: one and a half
+/// times the deepest a release build on x86-64 reaches (200 bytes).
+const STACK_WORDS: usize = 40;
+
+/// The key, the accumulator, and the buffered message bytes, in the one heap
+/// allocation a [`Poly1305`] owns. Zeroized on drop.
+struct Secrets {
+    /// The clamped `r` in limbs.
+    r: [u64; 3],
+    /// `s`, the second half of the key, added at the end.
+    s: [u8; 16],
+    /// The accumulator in limbs.
+    h: [u64; 3],
+    /// Message bytes waiting for a whole block.
+    pending: [u8; BLOCK_LEN],
+}
+
+impl Drop for Secrets {
+    fn drop(&mut self) {
+        self.r.zeroize();
+        self.s.zeroize();
+        self.h.zeroize();
+        self.pending.zeroize();
+    }
+}
+
 /// The Poly1305 one-time authenticator of RFC 8439 §2.5.
 ///
 /// A key must authenticate one message only. The key, the accumulator, and
-/// any buffered message bytes are zeroized on drop.
+/// any buffered message bytes live in one heap allocation, so moving the MAC
+/// copies a pointer, and they are zeroized on drop.
 ///
 /// ```
 /// use oxi_ssl_symm::Poly1305;
@@ -31,58 +62,65 @@ const BLOCK_LEN: usize = 16;
 /// # let _ = tag;
 /// ```
 pub struct Poly1305 {
-    /// The clamped `r` in limbs.
-    r: [u64; 3],
-    /// `s`, the second half of the key, added at the end.
-    s: [u8; 16],
-    /// The accumulator in limbs.
-    h: [u64; 3],
-    /// Message bytes waiting for a whole block.
-    pending: [u8; BLOCK_LEN],
+    secrets: Box<Secrets>,
+    /// How many bytes of `secrets.pending` hold message bytes.
     pending_len: usize,
 }
 
 impl Poly1305 {
     /// Start a MAC under the 32-byte one-time key `r || s`.
     pub fn new(key: &[u8; 32]) -> Self {
+        wiping_stack::<STACK_WORDS, _>(|| Self::with_key(key))
+    }
+
+    /// [`Poly1305::new`] without the stack wipe, for callers that run under
+    /// their own. Builds `r` and `s` in place in the MAC's allocation.
+    pub(crate) fn with_key(key: &[u8; 32]) -> Self {
+        let mut secrets = Box::new(Secrets {
+            r: [0; 3],
+            s: [0; 16],
+            h: [0; 3],
+            pending: [0; BLOCK_LEN],
+        });
         let mut r = [0u8; 16];
         r.copy_from_slice(&key[..16]);
         let mut clamped = u128::from_le_bytes(r) & 0x0fff_fffc_0fff_fffc_0fff_fffc_0fff_ffff;
         r.zeroize();
-        let limbs = [
+        secrets.r = [
             clamped as u64 & MASK44,
             (clamped >> 44) as u64 & MASK44,
             (clamped >> 88) as u64,
         ];
         clamped.zeroize();
-        let mut s = [0u8; 16];
-        s.copy_from_slice(&key[16..]);
+        secrets.s.copy_from_slice(&key[16..]);
         Self {
-            r: limbs,
-            s,
-            h: [0; 3],
-            pending: [0; BLOCK_LEN],
+            secrets,
             pending_len: 0,
         }
     }
 
     /// Add `data` to the message.
-    pub fn update(&mut self, mut data: &[u8]) {
+    pub fn update(&mut self, data: &[u8]) {
+        wiping_stack::<STACK_WORDS, _>(|| self.absorb(data));
+    }
+
+    /// [`Poly1305::update`] without the stack wipe.
+    pub(crate) fn absorb(&mut self, mut data: &[u8]) {
+        let Secrets { r, h, pending, .. } = &mut *self.secrets;
         if self.pending_len > 0 {
             let take = (BLOCK_LEN - self.pending_len).min(data.len());
-            self.pending[self.pending_len..self.pending_len + take].copy_from_slice(&data[..take]);
+            pending[self.pending_len..self.pending_len + take].copy_from_slice(&data[..take]);
             self.pending_len += take;
             data = &data[take..];
             if self.pending_len < BLOCK_LEN {
                 return;
             }
-            let block = self.pending;
-            self.blocks(&block, 1);
+            blocks(r, h, pending, 1);
             self.pending_len = 0;
         }
-        let (blocks, rest) = data.as_chunks::<BLOCK_LEN>();
-        self.blocks(blocks.as_flattened(), 1);
-        self.pending[..rest.len()].copy_from_slice(rest);
+        let (whole, rest) = data.as_chunks::<BLOCK_LEN>();
+        blocks(r, h, whole.as_flattened(), 1);
+        pending[..rest.len()].copy_from_slice(rest);
         self.pending_len = rest.len();
     }
 
@@ -91,25 +129,35 @@ impl Poly1305 {
     /// ciphertext.
     pub(crate) fn pad_to_block(&mut self) {
         if self.pending_len > 0 {
-            self.pending[self.pending_len..].fill(0);
-            let block = self.pending;
-            self.blocks(&block, 1);
+            let Secrets { r, h, pending, .. } = &mut *self.secrets;
+            pending[self.pending_len..].fill(0);
+            blocks(r, h, pending, 1);
             self.pending_len = 0;
         }
     }
 
     /// The tag of the message.
     pub fn finalize(mut self) -> [u8; 16] {
+        wiping_stack::<STACK_WORDS, _>(|| {
+            let mut tag = [0; 16];
+            self.finish_into(&mut tag);
+            tag
+        })
+    }
+
+    /// Write the tag of the message to `tag`, without the stack wipe. The
+    /// MAC is spent: it must only be dropped after this.
+    pub(crate) fn finish_into(&mut self, tag: &mut [u8; 16]) {
+        let Secrets { r, s, h, pending } = &mut *self.secrets;
         if self.pending_len > 0 {
             // The last partial block gets a 1 byte after the message and
             // zeros after that, and no 2^128 bit.
-            let mut block = [0u8; BLOCK_LEN];
-            block[..self.pending_len].copy_from_slice(&self.pending[..self.pending_len]);
-            block[self.pending_len] = 1;
-            self.blocks(&block, 0);
-            block.zeroize();
+            pending[self.pending_len] = 1;
+            pending[self.pending_len + 1..].fill(0);
+            blocks(r, h, pending, 0);
+            self.pending_len = 0;
         }
-        let [h0, h1, h2] = self.h;
+        let [h0, h1, h2] = *h;
         // `blocks` leaves h0 < 2^44, h1 < 2^44 + 2^7, and h2 < 2^42, so
         // h < 2^130 + 2^89 < 2p: one conditional subtraction of p reduces it,
         // and no carry pass is needed first. g = h + 5 − 2^130, carried
@@ -129,49 +177,39 @@ impl Poly1305 {
         let h = u128::from(h0)
             .wrapping_add(u128::from(h1) << 44)
             .wrapping_add(u128::from(h2) << 88);
-        let tag = h.wrapping_add(u128::from_le_bytes(self.s)).to_le_bytes();
-        self.h = [h0, h1, h2];
-        tag
-    }
-
-    /// Absorb whole blocks, each with `hibit` added at 2^128 (1 for a whole
-    /// block, 0 for a final block that carries its own 1 byte).
-    fn blocks(&mut self, data: &[u8], hibit: u64) {
-        let [r0, r1, r2] = self.r;
-        let s1 = 20 * r1;
-        let s2 = 20 * r2;
-        let [mut h0, mut h1, mut h2] = self.h;
-        for block in data.as_chunks::<BLOCK_LEN>().0 {
-            let m = u128::from_le_bytes(*block);
-            h0 += m as u64 & MASK44;
-            h1 += (m >> 44) as u64 & MASK44;
-            h2 += (m >> 88) as u64 | hibit << 40;
-
-            let wide = |a: u64, b: u64| u128::from(a) * u128::from(b);
-            let d0 = wide(h0, r0) + wide(h1, s2) + wide(h2, s1);
-            let mut d1 = wide(h0, r1) + wide(h1, r0) + wide(h2, s2);
-            let mut d2 = wide(h0, r2) + wide(h1, r1) + wide(h2, r0);
-
-            d1 += d0 >> 44;
-            h0 = d0 as u64 & MASK44;
-            d2 += d1 >> 44;
-            h1 = d1 as u64 & MASK44;
-            h2 = d2 as u64 & MASK42;
-            h0 += 5 * (d2 >> 42) as u64;
-            h1 += h0 >> 44;
-            h0 &= MASK44;
-        }
-        self.h = [h0, h1, h2];
+        *tag = h.wrapping_add(u128::from_le_bytes(*s)).to_le_bytes();
     }
 }
 
-impl Drop for Poly1305 {
-    fn drop(&mut self) {
-        self.r.zeroize();
-        self.s.zeroize();
-        self.h.zeroize();
-        self.pending.zeroize();
+/// Absorb whole blocks of `data` into `h` under `r`, each with `hibit` added
+/// at 2^128 (1 for a whole block, 0 for a final block that carries its own
+/// 1 byte).
+fn blocks(r: &[u64; 3], h: &mut [u64; 3], data: &[u8], hibit: u64) {
+    let [r0, r1, r2] = *r;
+    let s1 = 20 * r1;
+    let s2 = 20 * r2;
+    let [mut h0, mut h1, mut h2] = *h;
+    for block in data.as_chunks::<BLOCK_LEN>().0 {
+        let m = u128::from_le_bytes(*block);
+        h0 += m as u64 & MASK44;
+        h1 += (m >> 44) as u64 & MASK44;
+        h2 += (m >> 88) as u64 | hibit << 40;
+
+        let wide = |a: u64, b: u64| u128::from(a) * u128::from(b);
+        let d0 = wide(h0, r0) + wide(h1, s2) + wide(h2, s1);
+        let mut d1 = wide(h0, r1) + wide(h1, r0) + wide(h2, s2);
+        let mut d2 = wide(h0, r2) + wide(h1, r1) + wide(h2, r0);
+
+        d1 += d0 >> 44;
+        h0 = d0 as u64 & MASK44;
+        d2 += d1 >> 44;
+        h1 = d1 as u64 & MASK44;
+        h2 = d2 as u64 & MASK42;
+        h0 += 5 * (d2 >> 42) as u64;
+        h1 += h0 >> 44;
+        h0 &= MASK44;
     }
+    *h = [h0, h1, h2];
 }
 
 #[cfg(test)]
@@ -274,7 +312,7 @@ mod tests {
         ];
         for h in cases {
             let mut mac = Poly1305::new(&[0; 32]);
-            mac.h = h;
+            mac.secrets.h = h;
             assert_eq!(
                 mac.finalize(),
                 reduce_reference(h).to_le_bytes(),
