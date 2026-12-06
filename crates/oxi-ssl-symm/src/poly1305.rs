@@ -1,11 +1,13 @@
 //! Poly1305 (RFC 8439 §2.5).
 //!
-//! The accumulator and `r` are held in three limbs of 44, 44, and 42 bits, so
-//! each product of limbs fits a `u128` with room to sum three of them. The
-//! reduction uses 2^130 ≡ 5 (mod 2^130 − 5): a limb product that lands at
-//! 2^132 or above folds back multiplied by 20. The final reduction chooses
-//! between h and h − p with `subtle`'s constant-time select. No branch or
-//! index depends on the key or the message.
+//! The accumulator h is held as h0 + h1·2^64 + h2·2^128 in three 64-bit
+//! words, h2 a few bits wide, and `r` as r0 + r1·2^64, so a block costs four
+//! 64 × 64 → 128-bit products and two small ones. Clamping makes r0 and r1
+//! less than 2^60 and r1 a multiple of 4, so a product that lands at 2^128
+//! folds back as r1·2^128 ≡ (5/4)·r1 (mod 2^130 − 5) without leaving 64
+//! bits, and every sum of products fits a `u128`. The final reduction
+//! chooses between h and h − p with `subtle`'s constant-time select. No
+//! branch or index depends on the key or the message.
 
 use alloc::boxed::Box;
 
@@ -14,24 +16,21 @@ use zeroize::Zeroize;
 
 use crate::stack::wiping_stack;
 
-const MASK44: u64 = (1 << 44) - 1;
-const MASK42: u64 = (1 << 42) - 1;
-
 /// The size of a Poly1305 block in bytes.
 const BLOCK_LEN: usize = 16;
 
 /// The stack a Poly1305 operation may use, in 64-bit words: one and a half
-/// times the deepest a release build on x86-64 reaches (200 bytes).
+/// times the deepest a release build on x86-64 reaches (192 bytes).
 const STACK_WORDS: usize = 40;
 
 /// The key, the accumulator, and the buffered message bytes, in the one heap
 /// allocation a [`Poly1305`] owns. Zeroized on drop.
 struct Secrets {
-    /// The clamped `r` in limbs.
-    r: [u64; 3],
+    /// The clamped `r` as r0 + r1·2^64.
+    r: [u64; 2],
     /// `s`, the second half of the key, added at the end.
     s: [u8; 16],
-    /// The accumulator in limbs.
+    /// The accumulator as h0 + h1·2^64 + h2·2^128.
     h: [u64; 3],
     /// Message bytes waiting for a whole block.
     pending: [u8; BLOCK_LEN],
@@ -77,7 +76,7 @@ impl Poly1305 {
     /// their own. Builds `r` and `s` in place in the MAC's allocation.
     pub(crate) fn with_key(key: &[u8; 32]) -> Self {
         let mut secrets = Box::new(Secrets {
-            r: [0; 3],
+            r: [0; 2],
             s: [0; 16],
             h: [0; 3],
             pending: [0; BLOCK_LEN],
@@ -86,11 +85,7 @@ impl Poly1305 {
         r.copy_from_slice(&key[..16]);
         let mut clamped = u128::from_le_bytes(r) & 0x0fff_fffc_0fff_fffc_0fff_fffc_0fff_ffff;
         r.zeroize();
-        secrets.r = [
-            clamped as u64 & MASK44,
-            (clamped >> 44) as u64 & MASK44,
-            (clamped >> 88) as u64,
-        ];
+        secrets.r = [clamped as u64, (clamped >> 64) as u64];
         clamped.zeroize();
         secrets.s.copy_from_slice(&key[16..]);
         Self {
@@ -115,11 +110,11 @@ impl Poly1305 {
             if self.pending_len < BLOCK_LEN {
                 return;
             }
-            blocks(r, h, pending, 1);
+            blocks(r, h, core::slice::from_ref(pending), 1);
             self.pending_len = 0;
         }
         let (whole, rest) = data.as_chunks::<BLOCK_LEN>();
-        blocks(r, h, whole.as_flattened(), 1);
+        blocks(r, h, whole, 1);
         pending[..rest.len()].copy_from_slice(rest);
         self.pending_len = rest.len();
     }
@@ -131,7 +126,7 @@ impl Poly1305 {
         if self.pending_len > 0 {
             let Secrets { r, h, pending, .. } = &mut *self.secrets;
             pending[self.pending_len..].fill(0);
-            blocks(r, h, pending, 1);
+            blocks(r, h, core::slice::from_ref(pending), 1);
             self.pending_len = 0;
         }
     }
@@ -154,67 +149,68 @@ impl Poly1305 {
             // zeros after that, and no 2^128 bit.
             pending[self.pending_len] = 1;
             pending[self.pending_len + 1..].fill(0);
-            blocks(r, h, pending, 0);
+            blocks(r, h, core::slice::from_ref(pending), 0);
             self.pending_len = 0;
         }
         let [h0, h1, h2] = *h;
-        // `blocks` leaves h0 < 2^44, h1 < 2^44 + 2^7, and h2 < 2^42, so
-        // h < 2^130 + 2^89 < 2p: one conditional subtraction of p reduces it,
-        // and no carry pass is needed first. g = h + 5 − 2^130, carried
-        // through the limbs: g1 < 2^45, so g2 ≤ 2^42 + 1, and h ≥ p exactly
-        // when g does not borrow, which is when bit 42 of g2 is set.
-        let g0 = h0 + 5;
-        let g1 = h1 + (g0 >> 44);
-        let g2 = h2 + (g1 >> 44);
-        let use_g = Choice::from((g2 >> 42) as u8);
-        let h0 = u64::conditional_select(&h0, &(g0 & MASK44), use_g);
-        let h1 = u64::conditional_select(&h1, &(g1 & MASK44), use_g);
-        let h2 = u64::conditional_select(&h2, &g2, use_g);
+        // `blocks` leaves h2 ≤ 4, so h < 5·2^128 < 2p: one conditional
+        // subtraction of p reduces it. g = h + 5, which reaches 2^130, bit 2
+        // of g2, exactly when h ≥ p; then h − p is g − 2^130, whose low 128
+        // bits are g0 and g1. g2 ≤ 5, so bit 2 is all of g2 >> 2.
+        let (g0, carry) = h0.overflowing_add(5);
+        let (g1, carry) = h1.carrying_add(0, carry);
+        let g2 = h2 + u64::from(carry);
+        let use_g = Choice::from((g2 >> 2) as u8);
+        let h0 = u64::conditional_select(&h0, &g0, use_g);
+        let h1 = u64::conditional_select(&h1, &g1, use_g);
 
-        // The tag is h mod 2^128, so h2's bits from 40 up, 2^130 among them,
-        // fall out. h1 may still run past 44 bits, so the limbs are added,
-        // not ORed.
-        let h = u128::from(h0)
-            .wrapping_add(u128::from(h1) << 44)
-            .wrapping_add(u128::from(h2) << 88);
+        // The tag is h mod 2^128, plus s.
+        let h = u128::from(h0) | u128::from(h1) << 64;
         *tag = h.wrapping_add(u128::from_le_bytes(*s)).to_le_bytes();
     }
 }
 
-/// Absorb whole blocks of `data` into `h` under `r`, each with `hibit` added
-/// at 2^128 (1 for a whole block, 0 for a final block that carries its own
-/// 1 byte).
-fn blocks(r: &[u64; 3], h: &mut [u64; 3], data: &[u8], hibit: u64) {
-    let [r0, r1, r2] = *r;
-    let s1 = 20 * r1;
-    let s2 = 20 * r2;
+/// Absorb whole blocks into `h` under `r`, each with `hibit` added at 2^128
+/// (1 for a whole block, 0 for a final block that carries its own 1 byte).
+///
+/// Each step is h ← (h + m)·r mod 2^130 − 5, partly reduced. With h2 ≤ 6
+/// after adding the block, the column sums are
+///
+/// - d0 = h0·r0 + h1·s1 < 2^126, where s1 = r1 + r1/4 = (5/4)·r1 stands for
+///   r1·2^128;
+/// - d1 = h0·r1 + h1·r0 + h2·s1 + ⌊d0 / 2^64⌋ < 2^126;
+/// - d2 = h2·r0 + ⌊d1 / 2^64⌋ < 2^63.4, the bits from 2^128 up.
+///
+/// d2's bits from 2^130 up fold back multiplied by 5: d2 + ⌊d2 / 4⌋ still
+/// fits 64 bits, and h2 ends at most 4.
+fn blocks(r: &[u64; 2], h: &mut [u64; 3], data: &[[u8; BLOCK_LEN]], hibit: u64) {
+    let [r0, r1] = *r;
+    let s1 = r1 + (r1 >> 2);
+    let wide = |x: u64, y: u64| u128::from(x) * u128::from(y);
     let [mut h0, mut h1, mut h2] = *h;
-    for block in data.as_chunks::<BLOCK_LEN>().0 {
+    for block in data {
         let m = u128::from_le_bytes(*block);
-        h0 += m as u64 & MASK44;
-        h1 += (m >> 44) as u64 & MASK44;
-        h2 += (m >> 88) as u64 | hibit << 40;
+        let (sum, carry) = h0.overflowing_add(m as u64);
+        let (high, carry) = h1.carrying_add((m >> 64) as u64, carry);
+        h2 += hibit + u64::from(carry);
 
-        let wide = |a: u64, b: u64| u128::from(a) * u128::from(b);
-        let d0 = wide(h0, r0) + wide(h1, s2) + wide(h2, s1);
-        let mut d1 = wide(h0, r1) + wide(h1, r0) + wide(h2, s2);
-        let mut d2 = wide(h0, r2) + wide(h1, r1) + wide(h2, r0);
+        let d0 = wide(sum, r0) + wide(high, s1);
+        let d1 = wide(sum, r1) + wide(high, r0) + u128::from(h2 * s1) + (d0 >> 64);
+        let d2 = h2 * r0 + (d1 >> 64) as u64;
 
-        d1 += d0 >> 44;
-        h0 = d0 as u64 & MASK44;
-        d2 += d1 >> 44;
-        h1 = d1 as u64 & MASK44;
-        h2 = d2 as u64 & MASK42;
-        h0 += 5 * (d2 >> 42) as u64;
-        h1 += h0 >> 44;
-        h0 &= MASK44;
+        // d2·2^128 with d2 = 4q + t is t·2^128 + q·2^130 ≡ t·2^128 + 5q.
+        let (sum, carry) = (d0 as u64).overflowing_add((d2 & !3) + (d2 >> 2));
+        let (high, carry) = (d1 as u64).carrying_add(0, carry);
+        h0 = sum;
+        h1 = high;
+        h2 = (d2 & 3) + u64::from(carry);
     }
     *h = [h0, h1, h2];
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{MASK42, MASK44, Poly1305};
+    use super::Poly1305;
     use crate::testing::TestRng;
 
     fn mac(key: &[u8; 32], message: &[u8]) -> [u8; 16] {
@@ -267,21 +263,11 @@ mod tests {
         }
     }
 
-    /// h mod 2^130 − 5, then mod 2^128, from limbs of 44, 44, and 42 bits that
-    /// may each run past their width, worked out as `high`·2^128 + `low`.
+    /// h mod 2^130 − 5, then mod 2^128, for h = h0 + h1·2^64 + h2·2^128,
+    /// worked out as `high`·2^128 + `low`.
     fn reduce_reference(h: [u64; 3]) -> u128 {
-        // h2·2^88 reaches past 2^128 by h2's bits from 40 up.
-        let mut high = u128::from(h[2] >> 40);
-        let mut low = 0u128;
-        for part in [
-            u128::from(h[0]),
-            u128::from(h[1]) << 44,
-            u128::from(h[2]) << 88,
-        ] {
-            let (sum, carry) = low.overflowing_add(part);
-            low = sum;
-            high += u128::from(carry);
-        }
+        let mut low = u128::from(h[0]) | u128::from(h[1]) << 64;
+        let mut high = u128::from(h[2]);
         let (p_low, p_high) = (u128::MAX - 4, 3u128);
         while high > p_high || (high == p_high && low >= p_low) {
             let (difference, borrow) = low.overflowing_sub(p_low);
@@ -291,24 +277,23 @@ mod tests {
         low
     }
 
-    /// The final reduction at the bounds `blocks` leaves the limbs in:
-    /// h0 < 2^44, h1 < 2^44 + 2^7, h2 < 2^42. All ones in every limb, with
-    /// h1 at its bound, is the largest h; around p are the inputs where the
-    /// result switches to h − p; and h1 past 44 bits under an odd h2, with
-    /// h < p, is where the limbs must be added rather than ORed.
+    /// The final reduction over the values `blocks` can leave h at, h2 up
+    /// to 4: the largest h, 5·2^128 − 1, and the inputs around p and 2^130
+    /// where the result switches to h − p.
     #[test]
-    fn final_reduction_at_the_limb_bounds() {
-        let p = [MASK44 - 4, MASK44, MASK42];
+    fn final_reduction_at_the_bounds() {
+        let max = u64::MAX;
         let cases = [
-            [MASK44, MASK44 + (1 << 7), MASK42],
-            [MASK44, MASK44 + 1, MASK42],
-            [MASK44, MASK44, MASK42],
-            p,
-            [p[0] - 1, p[1], p[2]],
-            [p[0] + 1, p[1], p[2]],
-            [0, MASK44 + (1 << 7), MASK42],
-            [0, MASK44 + (1 << 7), 1],
-            [MASK44, MASK44 + (1 << 7), MASK42 - 1],
+            [max, max, 4],
+            [max - 4, max, 3],
+            [max - 5, max, 3],
+            [max - 3, max, 3],
+            [max, max, 3],
+            [0, 0, 4],
+            [4, 0, 4],
+            [max, max, 2],
+            [0, 0, 0],
+            [1, 0, 0],
         ];
         for h in cases {
             let mut mac = Poly1305::new(&[0; 32]);
@@ -318,6 +303,18 @@ mod tests {
                 reduce_reference(h).to_le_bytes(),
                 "h {h:x?}"
             );
+        }
+    }
+
+    /// The largest clamped r and blocks of all ones push every product to
+    /// its bound; h2 stays at most 4 after every block, as the final
+    /// reduction needs.
+    #[test]
+    fn blocks_leave_h2_at_most_4() {
+        let mut mac = Poly1305::new(&[0xff; 32]);
+        for _ in 0..64 {
+            mac.update(&[0xff; 16]);
+            assert!(mac.secrets.h[2] <= 4, "h2 = {}", mac.secrets.h[2]);
         }
     }
 }
