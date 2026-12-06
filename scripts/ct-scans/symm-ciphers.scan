@@ -17,9 +17,17 @@
 # 16-byte ones in symm-aes-modes.scan do; their secrets are named the same
 # way. release_unpadded branches on the result of CBC's constant-time
 # padding check, which decryption reveals by failing.
+#
+# ARIA-GCM and ARIA-CCM are their own instantiations of the generic AEAD
+# code, so they are rooted here as symm-aes-gcm.scan and
+# symm-aes-modes.scan root the AES ones: seal and open through the Aead
+# impls, with the plaintext behind `buffer` named, and `new` with the key.
+# release_if branches on the result of the constant-time tag comparison,
+# which decryption reveals by failing.
 package oxi-ssl-symm
 scope oxi-ssl-symm/src/
 public release_unpadded
+public release_if
 root NtB5_11Camellia1283new:key
 root NtB5_11Camellia12814encrypt_blocks:blocks.0
 root NtB5_11Camellia12814decrypt_blocks:blocks.0
@@ -49,3 +57,21 @@ root NtB5_7DesEde33new:key
 root NtB5_7DesEde314encrypt_blocks:blocks.0
 root NtB5_7DesEde314decrypt_blocks:blocks.0
 root NtB5_6DesEde3new:key
+root 3gcmINtB5_6AesGcmNtNtB7_4aria7Aria128ENtNtB7_4aead4Aead22seal_in_place_detached:buffer.0
+root 3gcmINtB5_6AesGcmNtNtB7_4aria7Aria128ENtNtB7_4aead4Aead22open_in_place_detached:buffer.0
+root 3gcmINtB5_6AesGcmNtNtB7_4aria7Aria192ENtNtB7_4aead4Aead22seal_in_place_detached:buffer.0
+root 3gcmINtB5_6AesGcmNtNtB7_4aria7Aria192ENtNtB7_4aead4Aead22open_in_place_detached:buffer.0
+root 3gcmINtB5_6AesGcmNtNtB7_4aria7Aria256ENtNtB7_4aead4Aead22seal_in_place_detached:buffer.0
+root 3gcmINtB5_6AesGcmNtNtB7_4aria7Aria256ENtNtB7_4aead4Aead22open_in_place_detached:buffer.0
+root 3ccmINtB5_6AesCcmNtNtB7_4aria7Aria128ENtNtB7_4aead4Aead22seal_in_place_detached:buffer.0
+root 3ccmINtB5_6AesCcmNtNtB7_4aria7Aria128ENtNtB7_4aead4Aead22open_in_place_detached:buffer.0
+root 3ccmINtB5_6AesCcmNtNtB7_4aria7Aria192ENtNtB7_4aead4Aead22seal_in_place_detached:buffer.0
+root 3ccmINtB5_6AesCcmNtNtB7_4aria7Aria192ENtNtB7_4aead4Aead22open_in_place_detached:buffer.0
+root 3ccmINtB5_6AesCcmNtNtB7_4aria7Aria256ENtNtB7_4aead4Aead22seal_in_place_detached:buffer.0
+root 3ccmINtB5_6AesCcmNtNtB7_4aria7Aria256ENtNtB7_4aead4Aead22open_in_place_detached:buffer.0
+root 3gcmINtB5_6AesGcmNtNtB7_4aria7Aria128E3new:key
+root 3ccmINtB5_6AesCcmNtNtB7_4aria7Aria128E3new:key
+root 3gcmINtB5_6AesGcmNtNtB7_4aria7Aria192E3new:key
+root 3ccmINtB5_6AesCcmNtNtB7_4aria7Aria192E3new:key
+root 3gcmINtB5_6AesGcmNtNtB7_4aria7Aria256E3new:key
+root 3ccmINtB5_6AesCcmNtNtB7_4aria7Aria256E3new:key
