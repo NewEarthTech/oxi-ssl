@@ -951,3 +951,40 @@ fn a_client_with_tickets_off_offers_no_ticket_session() {
     });
     assert!(!has_ticket, "no session_ticket with tickets off");
 }
+
+#[test]
+fn a_session_written_as_a_session_file_and_read_back_resumes() {
+    for tickets in [true, false] {
+        let (pair, store) = resumable12(SUITE, tickets, |s| s);
+        handshake(&pair, 900);
+        let session = store.take_tls12(Some("localhost")).expect("a session");
+        assert_eq!(session.ticket.is_some(), tickets);
+        let der = session.to_der().expect("DER");
+        let read = crate::Tls12Session::from_pem(session.to_pem().expect("PEM").as_bytes())
+            .expect("reads");
+        assert_eq!(*read.to_der().expect("DER"), *der, "tickets {tickets}");
+        assert_eq!(
+            read.state.master.as_bytes(),
+            session.state.master.as_bytes()
+        );
+        assert_eq!(
+            (read.id.clone(), read.ticket.clone()),
+            (session.id.clone(), session.ticket.clone())
+        );
+        assert_eq!(
+            (read.suite(), read.lifetime(), read.received()),
+            (session.suite(), session.lifetime(), session.received())
+        );
+        assert_eq!(read.state.server_name.as_deref(), Some("localhost"));
+        assert_eq!(
+            crate::Ticket::from_der(&der).err(),
+            Some(Error::InvalidSession)
+        );
+        store.put_tls12(Some("localhost"), read);
+        let (client, server) = handshake(&pair, 901);
+        assert!(
+            client.is_resumed() && server.is_resumed(),
+            "tickets {tickets}"
+        );
+    }
+}

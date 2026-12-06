@@ -128,6 +128,12 @@ pub(crate) struct Session {
     /// The PSK identity of a TLS 1.2 pre-shared-key suite: the one the
     /// client sent, or the one of the session resumed.
     pub(crate) psk_identity: Option<Vec<u8>>,
+    /// On a client, the signature schemes of the last CertificateRequest
+    /// the server sent, as code points in its order.
+    pub(crate) requested_schemes: Option<Vec<u16>>,
+    /// On a client of TLS 1.2, the certificate types of the server's
+    /// CertificateRequest.
+    pub(crate) requested_certificate_types: Option<Vec<u8>>,
 }
 
 /// The record version of a client's first ClientHello (§5.1). Every other
@@ -888,6 +894,26 @@ impl Connection {
         self.session.peer_scheme
     }
 
+    /// On a client, the signature schemes the server's CertificateRequest
+    /// named (TLS 1.3's `signature_algorithms`, TLS 1.2's
+    /// `supported_signature_algorithms`), as code points in the server's
+    /// order, unknown ones included, as `s_client` prints them under
+    /// "Requested Signature Algorithms"; after a TLS 1.3 request after the
+    /// handshake, that request's. `None` on a server, and on a client the
+    /// server asked for no certificate.
+    pub fn requested_signature_schemes(&self) -> Option<&[u16]> {
+        self.session.requested_schemes.as_deref()
+    }
+
+    /// On a client of TLS 1.2, the certificate types of the server's
+    /// CertificateRequest (RFC 5246 §7.4.4), as `s_client` prints them
+    /// under "Client Certificate Types": 1 `rsa_sign`, 2 `dss_sign`, 64
+    /// `ecdsa_sign`. `None` in TLS 1.3, which has no such field, on a
+    /// server, and on a client the server asked for no certificate.
+    pub fn requested_certificate_types(&self) -> Option<&[u8]> {
+        self.session.requested_certificate_types.as_deref()
+    }
+
     /// The certificates the peer sent, end-entity first, once verified; in
     /// a resumed session, the ones of the session the ticket came from.
     pub fn peer_certificates(&self) -> &[Certificate] {
@@ -1272,14 +1298,14 @@ impl Connection {
         if request.context.is_empty() {
             return Err(Error::IllegalParameter);
         }
-        let schemes: CodeSet = read_scheme_list(
+        let list = read_scheme_list(
             request
                 .extensions
                 .get(SIGNATURE_ALGORITHMS)
                 .ok_or(Error::MissingExtension)?,
-        )?
-        .iter()
-        .collect();
+        )?;
+        let schemes: CodeSet = list.iter().collect();
+        self.session.requested_schemes = Some(list.iter().collect());
         let Phase::Connected(traffic) = &mut self.phase else {
             return Err(Error::UnexpectedMessage);
         };

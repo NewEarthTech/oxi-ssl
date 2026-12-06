@@ -58,6 +58,9 @@ use crate::{
 struct Offer {
     random: [u8; 32],
     session_id: Vec<u8>,
+    /// The TLS 1.3 suites, in the order the first ClientHello listed them,
+    /// which a second one keeps (§4.2.2).
+    suites: Vec<CipherSuite>,
     /// The types of the extensions the ClientHello carried.
     extensions: Vec<u16>,
 }
@@ -111,15 +114,21 @@ pub(crate) fn start(config: Arc<ClientConfig>, cx: &mut Context<'_>) -> Result<S
     let early_data = ticket
         .as_ref()
         .is_some_and(|ticket| early_data_viable(&config, ticket));
+    let mut offer = Offer {
+        random,
+        session_id,
+        suites: tls13_suites(&config, ticket.as_ref()),
+        extensions: Vec::new(),
+    };
     let (mut hello, extensions) = encode_client_hello(
         &config,
-        &random,
-        &session_id,
+        &offer,
         &shares,
         None,
         ticket.as_ref().map(|ticket| (ticket, cx.now, early_data)),
         session12.as_ref(),
     )?;
+    offer.extensions = extensions;
     let resumption = match ticket {
         Some(ticket) => {
             let early = fill_binder(&mut hello, &ticket, None)?;
@@ -137,11 +146,7 @@ pub(crate) fn start(config: Arc<ClientConfig>, cx: &mut Context<'_>) -> Result<S
     }
     Ok(State::ServerHello(Box::new(WaitServerHello {
         config,
-        offer: Offer {
-            random,
-            session_id,
-            extensions,
-        },
+        offer,
         shares,
         transcript,
         retry_suite: None,
@@ -220,8 +225,9 @@ fn start_early_data(
     let hash = transcript.hash()?;
     let early_traffic = resumption.early.client_early_traffic_secret(&hash)?;
     let exporter = resumption.early.early_exporter_secret(&hash)?;
-    cx.log("CLIENT_EARLY_TRAFFIC_SECRET", early_traffic.as_bytes());
+    // In the order OpenSSL's client logs them.
     cx.log("EARLY_EXPORTER_SECRET", exporter.as_bytes());
+    cx.log("CLIENT_EARLY_TRAFFIC_SECRET", early_traffic.as_bytes());
     if config.middlebox_compatibility() {
         cx.out.change_cipher_spec()?;
     }
@@ -284,6 +290,29 @@ fn is_ip_literal(name: &str) -> bool {
         || (name.split('.').count() == 4 && name.bytes().all(|b| b.is_ascii_digit() || b == b'.'))
 }
 
+/// The TLS 1.3 suites a first ClientHello offers: the configured ones in
+/// their order, except that with a ticket its own suite comes first and the
+/// others of its hash next. A server that follows the client's order, as
+/// OpenSSL's does, then picks a suite the ticket's PSK resumes (§4.3.11)
+/// and its 0-RTT data was sent under (§4.3.10), where the configured order
+/// alone, ChaCha20-Poly1305 first by default, would lose both with a ticket
+/// of AES-256-GCM, such as a session file `s_client` wrote.
+fn tls13_suites(config: &ClientConfig, ticket: Option<&Ticket>) -> Vec<CipherSuite> {
+    let mut suites = config.cipher_suites().to_vec();
+    if let Some(ticket) = ticket {
+        suites.sort_by_key(|&suite| {
+            if suite == ticket.suite {
+                0
+            } else if suite.hash() == ticket.suite.hash() {
+                1
+            } else {
+                2
+            }
+        });
+    }
+    suites
+}
+
 /// Writes a ClientHello, and returns it with the types of its extensions.
 /// A ticket goes in `pre_shared_key`, last (§4.3.11), with a binder of
 /// zeros that [`fill_binder`] fills in, and with `early_data` when the
@@ -291,8 +320,7 @@ fn is_ip_literal(name: &str) -> bool {
 /// `session_ticket` (RFC 5077 §3.2).
 fn encode_client_hello(
     config: &ClientConfig,
-    random: &[u8; 32],
-    session_id: &[u8],
+    offer: &Offer,
     shares: &[Share],
     cookie: Option<&[u8]>,
     resumption: Option<(&Ticket, UnixTime, bool)>,
@@ -301,8 +329,8 @@ fn encode_client_hello(
     let mut types = Vec::new();
     let tls13 = config.offers(ProtocolVersion::Tls13);
     let tls12 = config.offers(ProtocolVersion::Tls12);
-    let tls13_suites = config
-        .cipher_suites()
+    let tls13_suites = offer
+        .suites
         .iter()
         .map(|suite| suite.code())
         .filter(|_| tls13);
@@ -333,8 +361,8 @@ fn encode_client_hello(
         .map(|scheme| scheme.code());
     let hello = encode(kind::CLIENT_HELLO, |w| {
         w.u16(LEGACY_HELLO_VERSION);
-        w.bytes(random);
-        w.vec8(|w| w.bytes(session_id));
+        w.bytes(&offer.random);
+        w.vec8(|w| w.bytes(&offer.session_id));
         write_u16_list(w, tls13_suites.chain(tls12_suites));
         w.vec8(|w| w.u8(0));
         w.vec16(|w| {
@@ -471,7 +499,7 @@ impl State {
                 state.handle(body, encoded, cx)
             }
             (Self::CertificateOrRequest(state), kind::CERTIFICATE_REQUEST) => {
-                state.handle_request(body, encoded)
+                state.handle_request(body, encoded, cx)
             }
             (Self::CertificateOrRequest(state), kind::CERTIFICATE) => {
                 certificate(state.shared, None, body, encoded, cx)
@@ -627,8 +655,7 @@ impl WaitServerHello {
         }
         let (mut hello, extensions) = encode_client_hello(
             &self.config,
-            &self.offer.random,
-            &self.offer.session_id,
+            &self.offer,
             &self.shares,
             cookie,
             ticket.as_ref().map(|ticket| (ticket, cx.now, false)),
@@ -725,8 +752,10 @@ impl WaitServerHello {
         let hash = self.transcript.hash()?;
         let server = handshake.server_handshake_traffic_secret(&hash)?;
         let client = handshake.client_handshake_traffic_secret(&hash)?;
+        // The client's handshake secret goes to the key log after the
+        // server's Finished, where OpenSSL's client logs it, so a refused
+        // server flight logs the server's secret alone, as OpenSSL's does.
         cx.log("SERVER_HANDSHAKE_TRAFFIC_SECRET", server.as_bytes());
-        cx.log("CLIENT_HANDSHAKE_TRAFFIC_SECRET", client.as_bytes());
         cx.read_key = Some(server.traffic_keys()?);
         if self.config.middlebox_compatibility() {
             cx.out.change_cipher_spec()?;
@@ -741,12 +770,10 @@ impl WaitServerHello {
         };
         // With 0-RTT data still open, the client's records stay under the
         // 0-RTT key until the server answers it.
-        let client = if cx.session.early_open {
-            Some(client)
-        } else {
+        let early_pending = cx.session.early_open;
+        if !early_pending {
             cx.out.set_keys(&client)?;
-            None
-        };
+        }
         if let Some(ticket) = &ticket {
             cx.session.resumed = true;
             cx.session.origin_group = ticket.group;
@@ -764,6 +791,7 @@ impl WaitServerHello {
                 keys,
                 resumed: ticket.is_some(),
                 client_traffic: client,
+                early_pending,
             },
         }))
     }
@@ -788,9 +816,12 @@ struct Shared {
     keys: Keys,
     /// Whether the server took the ticket.
     resumed: bool,
-    /// The client's handshake traffic secret, held while the client's
-    /// records are still under its 0-RTT key.
-    client_traffic: Option<TrafficSecret>,
+    /// The client's handshake traffic secret, held for the key log until
+    /// the server's Finished, and for the client's records while they are
+    /// still under its 0-RTT key.
+    client_traffic: TrafficSecret,
+    /// Whether the client's records are still under its 0-RTT key.
+    early_pending: bool,
 }
 
 pub(crate) struct WaitEncryptedExtensions {
@@ -851,8 +882,9 @@ impl WaitEncryptedExtensions {
             }
             None => {
                 refuse_early_data(cx);
-                if let Some(client) = self.shared.client_traffic.take() {
-                    cx.out.set_keys(&client)?;
+                if self.shared.early_pending {
+                    self.shared.early_pending = false;
+                    cx.out.set_keys(&self.shared.client_traffic)?;
                 }
             }
         }
@@ -875,7 +907,12 @@ pub(crate) struct WaitCertificateOrRequest {
 }
 
 impl WaitCertificateOrRequest {
-    fn handle_request(mut self, body: &[u8], encoded: &[u8]) -> Result<Phase, Error> {
+    fn handle_request(
+        mut self,
+        body: &[u8],
+        encoded: &[u8],
+        cx: &mut Context<'_>,
+    ) -> Result<Phase, Error> {
         let request = CertificateRequest::decode(body)?;
         if !request.context.is_empty() {
             return Err(Error::IllegalParameter);
@@ -884,7 +921,9 @@ impl WaitCertificateOrRequest {
             .extensions
             .get(SIGNATURE_ALGORITHMS)
             .ok_or(Error::MissingExtension)?;
-        let schemes = read_scheme_list(schemes)?.iter().collect();
+        let list = read_scheme_list(schemes)?;
+        cx.session.requested_schemes = Some(list.iter().collect());
+        let schemes = list.iter().collect();
         self.shared.transcript.add(encoded);
         Ok(client_phase(WaitCertificate {
             shared: self.shared,
@@ -985,6 +1024,7 @@ impl WaitFinished {
                     mut transcript,
                     keys,
                     client_traffic,
+                    early_pending,
                     ..
                 },
             request,
@@ -998,17 +1038,19 @@ impl WaitFinished {
         let exporter = main.exporter_secret(&hash)?;
         cx.log("EXPORTER_SECRET", exporter.as_bytes());
         cx.log("SERVER_TRAFFIC_SECRET_0", server.as_bytes());
+        cx.log("CLIENT_HANDSHAKE_TRAFFIC_SECRET", client_traffic.as_bytes());
         cx.read_key = Some(server.traffic_keys()?);
 
         // The 0-RTT data the server took ends with EndOfEarlyData under the
         // 0-RTT key (§4.6); the client's records then go under its
         // handshake key.
-        if let Some(handshake_traffic) = client_traffic {
+        if early_pending {
             let message = encode_end_of_early_data()?;
             cx.out.handshake(&message);
             transcript.add(&message);
-            cx.out.set_keys(&handshake_traffic)?;
+            cx.out.set_keys(&client_traffic)?;
         }
+        drop(client_traffic);
         cx.session.early_open = false;
 
         if let Some(schemes) = request {

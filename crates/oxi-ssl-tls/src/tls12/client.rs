@@ -295,7 +295,7 @@ impl State {
                         .allows_client_certificate() =>
             {
                 let exchange = state.without_hint()?;
-                WaitRequestOrDone { exchange }.handle_request(body, encoded)
+                WaitRequestOrDone { exchange }.handle_request(body, encoded, cx)
             }
             (Self::RequestOrDone(state), kind::CERTIFICATE_REQUEST)
                 if state
@@ -305,7 +305,7 @@ impl State {
                     .key_exchange()
                     .allows_client_certificate() =>
             {
-                state.handle_request(body, encoded)
+                state.handle_request(body, encoded, cx)
             }
             (Self::RequestOrDone(state), kind::SERVER_HELLO_DONE) => {
                 client_flight(state.exchange, None, body, encoded, cx)
@@ -589,12 +589,19 @@ pub(crate) struct WaitRequestOrDone {
 }
 
 impl WaitRequestOrDone {
-    fn handle_request(mut self, body: &[u8], encoded: &[u8]) -> Result<Phase, Error> {
+    fn handle_request(
+        mut self,
+        body: &[u8],
+        encoded: &[u8],
+        cx: &mut Context<'_>,
+    ) -> Result<Phase, Error> {
         let request = CertificateRequest12::decode(body)?;
         let request = Request {
             certificate_types: request.certificate_types.to_vec(),
             schemes: request.schemes.iter().collect(),
         };
+        cx.session.requested_schemes = Some(request.schemes.clone());
+        cx.session.requested_certificate_types = Some(request.certificate_types.clone());
         self.exchange.shared.messages.extend_from_slice(encoded);
         Ok(client_phase(WaitServerHelloDone {
             exchange: self.exchange,

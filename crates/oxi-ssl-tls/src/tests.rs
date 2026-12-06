@@ -195,6 +195,16 @@ impl KeyLog for Lines {
 }
 
 impl Lines {
+    /// The labels of the lines logged so far, in order.
+    pub(crate) fn labels(&self) -> Vec<String> {
+        self.0
+            .lock()
+            .expect("lock")
+            .iter()
+            .map(|line| line.split(' ').next().expect("label").into())
+            .collect()
+    }
+
     pub(crate) fn secret(&self, label: &str) -> Vec<u8> {
         let lines = self.0.lock().expect("lock");
         let line = lines
@@ -431,6 +441,36 @@ fn client_authentication_succeeds_when_required() {
     assert_eq!(client.signature_scheme(), Some(SignatureScheme::MlDsa44));
     assert_eq!(server.peer_certificates().len(), 1);
     assert_eq!(pair.client_log.sorted(), pair.server_log.sorted());
+}
+
+#[test]
+fn a_client_reports_the_schemes_the_certificate_request_named() {
+    let schemes = [
+        SignatureScheme::Ed25519,
+        SignatureScheme::MlDsa44,
+        SignatureScheme::EcdsaSecp256r1Sha256,
+    ];
+    let codes: Vec<u16> = schemes.iter().map(|scheme| scheme.code()).collect();
+    let (client_certified, client_verifier) = identity(ml_dsa_key(9), 2);
+    let pair = pair_with(
+        p256_key(8),
+        |c| c.client_certificate(client_certified),
+        |s| {
+            s.client_auth(ClientAuth::Optional(client_verifier))
+                .signature_schemes(&schemes)
+        },
+    );
+    let (client, server, _) = handshake(pair);
+    assert_eq!(client.requested_signature_schemes(), Some(&codes[..]));
+    assert_eq!(
+        client.requested_certificate_types(),
+        None,
+        "TLS 1.3 has none"
+    );
+    assert_eq!(server.requested_signature_schemes(), None);
+    // No request, nothing to report.
+    let (client, _, _) = handshake(pair_with(p256_key(8), |c| c, |s| s));
+    assert_eq!(client.requested_signature_schemes(), None);
 }
 
 #[test]
