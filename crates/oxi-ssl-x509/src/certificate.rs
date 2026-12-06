@@ -3,13 +3,13 @@
 
 use alloc::string::String;
 use alloc::vec::Vec;
-use core::ops::Range;
 
-use oxi_ssl_asn1::{BitString, Element, Integer, Reader, Tag, Writer};
+use oxi_ssl_asn1::{BitString, Integer, Reader, Tag, Writer};
 use oxi_ssl_pkcs::{PublicKey, SubjectPublicKeyInfo};
 use oxi_ssl_rand::Rng;
 
 use crate::algorithm::der_error;
+use crate::signed::{Envelope, encode_element, read_sequence_element};
 use crate::{Error, Extensions, Name, SignatureAlgorithm, Validity};
 
 /// The PEM label RFC 7468 gives a certificate.
@@ -177,10 +177,7 @@ impl UniqueIdentifier {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Certificate {
     der: Vec<u8>,
-    tbs: Range<usize>,
-    signature_algorithm_der: Range<usize>,
-    signature_value: Range<usize>,
-    signature_unused_bits: u8,
+    envelope: Envelope,
     version: Version,
     serial_number: SerialNumber,
     tbs_signature_der: Vec<u8>,
@@ -192,7 +189,6 @@ pub struct Certificate {
     issuer_unique_id: Option<UniqueIdentifier>,
     subject_unique_id: Option<UniqueIdentifier>,
     extensions: Extensions,
-    signature_algorithm: SignatureAlgorithm,
 }
 
 impl Certificate {
@@ -291,35 +287,10 @@ impl Certificate {
     }
 
     pub(crate) fn parse(der: Vec<u8>) -> Result<Self, Error> {
-        let mut top = Reader::new(&der);
-        let certificate = read_sequence_element(&mut top)?;
-        let mut fields = top.encapsulated(certificate.contents())?;
-        top.finish()?;
-        let tbs_element = read_sequence_element(&mut fields)?;
-        let algorithm_element = read_sequence_element(&mut fields)?;
-        let signature: BitString = fields.read()?;
-        let tbs = Tbs::parse(fields.encapsulated(tbs_element.contents())?)?;
-        let signature_algorithm = SignatureAlgorithm::decode_whole(
-            fields.encapsulated(&encode_element(&algorithm_element))?,
-        )?;
-        fields.finish()?;
-
-        let place = |slice: &[u8]| {
-            der.subslice_range(slice)
-                .map(|range| range.start..range.end)
-                .ok_or(Error::Der(oxi_ssl_asn1::Error::Truncated))
-        };
-        let body_start = place(certificate.contents())?.start;
-        let tbs_end = place(tbs_element.contents())?.end;
-        let algorithm_end = place(algorithm_element.contents())?.end;
-        let signature_value = place(signature.as_bytes())?;
-        let signature_unused_bits = signature.unused_bits();
-
+        let (envelope, fields) = Envelope::parse(&der)?;
+        let tbs = Tbs::parse(fields)?;
         Ok(Self {
-            tbs: body_start..tbs_end,
-            signature_algorithm_der: tbs_end..algorithm_end,
-            signature_value,
-            signature_unused_bits,
+            envelope,
             version: tbs.version,
             serial_number: tbs.serial_number,
             tbs_signature_der: tbs.signature_der,
@@ -331,7 +302,6 @@ impl Certificate {
             issuer_unique_id: tbs.issuer_unique_id,
             subject_unique_id: tbs.subject_unique_id,
             extensions: tbs.extensions,
-            signature_algorithm,
             der,
         })
     }
@@ -355,7 +325,7 @@ impl Certificate {
 
     /// The TBSCertificate as read: the bytes the signature covers.
     pub fn tbs_der(&self) -> &[u8] {
-        self.der.get(self.tbs.clone()).unwrap_or_default()
+        self.envelope.body(&self.der)
     }
 
     /// The version.
@@ -426,32 +396,39 @@ impl Certificate {
 
     /// The signatureAlgorithm field after the TBSCertificate.
     pub fn signature_algorithm(&self) -> &SignatureAlgorithm {
-        &self.signature_algorithm
-    }
-
-    /// The signatureAlgorithm DER, as read.
-    pub(crate) fn signature_algorithm_der(&self) -> &[u8] {
-        self.der
-            .get(self.signature_algorithm_der.clone())
-            .unwrap_or_default()
-    }
-
-    /// The signature field's DER inside the TBSCertificate, as read.
-    pub(crate) fn tbs_signature_der(&self) -> &[u8] {
-        &self.tbs_signature_der
+        self.envelope.algorithm()
     }
 
     /// The signatureValue's bytes.
     pub fn signature_value(&self) -> &[u8] {
-        self.der
-            .get(self.signature_value.clone())
-            .unwrap_or_default()
+        self.envelope.signature(&self.der)
     }
 
-    /// Whether the signatureValue BIT STRING ends in unused bits, which no
-    /// algorithm here makes.
-    pub(crate) fn signature_has_unused_bits(&self) -> bool {
-        self.signature_unused_bits != 0
+    /// Checks the signature with the issuer's public key, over the
+    /// TBSCertificate as read.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::SignatureAlgorithmMismatch`] when the signatureAlgorithm
+    /// field differs from the TBSCertificate's signature field (RFC 5280
+    /// section 4.1.1.2), [`Error::UnsupportedAlgorithm`] for an algorithm
+    /// outside the registry, [`Error::KeyMismatch`] for a key of another
+    /// algorithm or parameter set, or an RSASSA-PSS key whose parameters
+    /// the signature's break, and [`Error::InvalidSignature`].
+    pub fn verify_signature(&self, issuer_key: &PublicKey) -> Result<(), Error> {
+        self.envelope
+            .verify(&self.der, Some(&self.tbs_signature_der), issuer_key)
+    }
+
+    /// Checks the signature with the public key of `issuer`, which may be
+    /// this certificate when it is self-signed.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`Certificate::verify_signature`], and
+    /// [`Error::PublicKey`] when the issuer's key does not decode.
+    pub fn verify_issued_by(&self, issuer: &Self) -> Result<(), Error> {
+        self.verify_signature(&issuer.public_key()?)
     }
 }
 
@@ -534,27 +511,6 @@ impl Tbs {
             extensions: extensions.unwrap_or_default(),
         })
     }
-}
-
-/// Reads the next element, which must be a SEQUENCE.
-fn read_sequence_element<'a>(reader: &mut Reader<'a>) -> Result<Element<'a>, Error> {
-    let element = reader.read_element()?;
-    if element.tag() == Tag::SEQUENCE {
-        Ok(element)
-    } else {
-        Err(Error::Der(oxi_ssl_asn1::Error::UnexpectedTag {
-            expected: Tag::SEQUENCE,
-            found: element.tag(),
-        }))
-    }
-}
-
-/// The DER of an element read whole. DER fixes the encoding of a tag and a
-/// length, so this is the element's bytes as read.
-fn encode_element(element: &Element<'_>) -> Vec<u8> {
-    let mut writer = Writer::new();
-    writer.element(element.tag(), element.contents());
-    writer.into_vec()
 }
 
 fn pem_label(block: &oxi_ssl_pem::Pem) -> &str {

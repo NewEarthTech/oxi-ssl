@@ -699,14 +699,37 @@ pub(crate) fn check_known(extension: &crate::Extension) -> Result<(), Error> {
     fn check<T: ExtensionValue>(extension: &crate::Extension) -> Result<(), Error> {
         extension.decode_value::<T>().map(|_| ())
     }
-    let checks: [(ObjectIdentifier, Check); 13] = [
+    let checks: [(ObjectIdentifier, Check); 21] = [
+        (crate::CrlNumber::OID, check::<crate::CrlNumber>),
+        (
+            crate::DeltaCrlIndicator::OID,
+            check::<crate::DeltaCrlIndicator>,
+        ),
+        (
+            crate::IssuingDistributionPoint::OID,
+            check::<crate::IssuingDistributionPoint>,
+        ),
+        (crate::FreshestCrl::OID, check::<crate::FreshestCrl>),
+        (
+            crate::CrlDistributionPoints::OID,
+            check::<crate::CrlDistributionPoints>,
+        ),
+        (crate::CrlReason::OID, check::<crate::CrlReason>),
+        (crate::InvalidityDate::OID, check::<crate::InvalidityDate>),
+        (
+            crate::CertificateIssuer::OID,
+            check::<crate::CertificateIssuer>,
+        ),
+        (
+            crate::AuthorityKeyIdentifier::OID,
+            check::<AuthorityKeyIdentifier>,
+        ),
         (BasicConstraints::OID, check::<BasicConstraints>),
         (KeyUsage::OID, check::<KeyUsage>),
         (ExtendedKeyUsage::OID, check::<ExtendedKeyUsage>),
         (SubjectAltName::OID, check::<SubjectAltName>),
         (IssuerAltName::OID, check::<IssuerAltName>),
         (SubjectKeyIdentifier::OID, check::<SubjectKeyIdentifier>),
-        (AuthorityKeyIdentifier::OID, check::<AuthorityKeyIdentifier>),
         (NameConstraints::OID, check::<NameConstraints>),
         (CertificatePolicies::OID, check::<CertificatePolicies>),
         (PolicyMappings::OID, check::<PolicyMappings>),

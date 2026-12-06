@@ -35,10 +35,10 @@ pub enum Continuation {
     /// Stop at the first failure: [`verify`](crate::verify), TLS, and
     /// `s_client` or `s_server` with `-verify_return_error`.
     Stop,
-    /// `openssl verify`: go on past an expired certificate (10), a
-    /// self-signed target (18), a path length (25), a purpose (26), an
-    /// unhandled critical extension (34) or a CA mark (79), and stop at
-    /// any other failure.
+    /// `openssl verify`: go on past an expired certificate (10), a CRL
+    /// not yet valid or expired (11, 12), a self-signed target (18), a
+    /// path length (25), a purpose (26), an unhandled critical extension
+    /// (34) or a CA mark (79), and stop at any other failure.
     Verify,
     /// Go on past every failure, as `s_client -verify` and `s_server
     /// -verify` do without `-verify_return_error`.
@@ -54,6 +54,8 @@ impl Continuation {
             Self::Verify => matches!(
                 kind,
                 VerifyErrorKind::CertHasExpired
+                    | VerifyErrorKind::CrlNotYetValid
+                    | VerifyErrorKind::CrlHasExpired
                     | VerifyErrorKind::DepthZeroSelfSignedCert
                     | VerifyErrorKind::PathLengthExceeded
                     | VerifyErrorKind::InvalidPurpose

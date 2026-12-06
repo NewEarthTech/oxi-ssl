@@ -1,0 +1,1523 @@
+# source: https://csrc.nist.gov/CSRC/media/Projects/PKI-Testing/documents/PKITS_data.zip and https://csrc.nist.gov/CSRC/media/Projects/PKI-Testing/documents/PKITS.pdf
+# sha256: PKITS_data.zip 592f66030d2eff80fced7ad022e197d96b7ee4ccce7da9df9c9b2007b1665665, PKITS.pdf 506913f4b727704ee1b52b17aa472dc6fbcf01e41e7ad88ba505f29c1a74d9ea
+# license: NIST, US government work (public domain in the US)
+# script: scripts/x509-pkits.py
+# cases: 247
+
+id = 4.1.1
+name = Valid Signatures Test1
+expected = valid
+certs = TrustAnchorRootCertificate.crt,GoodCACert.crt,ValidCertificatePathTest1EE.crt
+crls = TrustAnchorRootCRL.crl,GoodCACRL.crl
+
+id = 4.1.2
+name = Invalid CA Signature Test2
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,BadSignedCACert.crt,InvalidCASignatureTest2EE.crt
+crls = TrustAnchorRootCRL.crl,BadSignedCACRL.crl
+
+id = 4.1.3
+name = Invalid EE Signature Test3
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,GoodCACert.crt,InvalidEESignatureTest3EE.crt
+crls = TrustAnchorRootCRL.crl,GoodCACRL.crl
+
+id = 4.1.4
+name = Valid DSA Signatures Test4
+expected = valid
+certs = TrustAnchorRootCertificate.crt,DSACACert.crt,ValidDSASignaturesTest4EE.crt
+crls = TrustAnchorRootCRL.crl,DSACACRL.crl
+
+id = 4.1.5
+name = Valid DSA Parameter Inheritance Test5
+expected = valid
+certs = TrustAnchorRootCertificate.crt,DSACACert.crt,DSAParametersInheritedCACert.crt,ValidDSAParameterInheritanceTest5EE.crt
+crls = TrustAnchorRootCRL.crl,DSACACRL.crl,DSAParametersInheritedCACRL.crl
+
+id = 4.1.6
+name = Invalid DSA Signature Test6
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,DSACACert.crt,InvalidDSASignatureTest6EE.crt
+crls = TrustAnchorRootCRL.crl,DSACACRL.crl
+
+id = 4.2.1
+name = Invalid CA notBefore Date Test1
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,BadnotBeforeDateCACert.crt,InvalidCAnotBeforeDateTest1EE.crt
+crls = TrustAnchorRootCRL.crl,BadnotBeforeDateCACRL.crl
+
+id = 4.2.2
+name = Invalid EE notBefore Date Test2
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,GoodCACert.crt,InvalidEEnotBeforeDateTest2EE.crt
+crls = TrustAnchorRootCRL.crl,GoodCACRL.crl
+
+id = 4.2.3
+name = Valid pre2000 UTC notBefore Date Test3
+expected = valid
+certs = TrustAnchorRootCertificate.crt,GoodCACert.crt,Validpre2000UTCnotBeforeDateTest3EE.crt
+crls = TrustAnchorRootCRL.crl,GoodCACRL.crl
+
+id = 4.2.4
+name = Valid GeneralizedTime notBefore Date Test4
+expected = valid
+certs = TrustAnchorRootCertificate.crt,GoodCACert.crt,ValidGeneralizedTimenotBeforeDateTest4EE.crt
+crls = TrustAnchorRootCRL.crl,GoodCACRL.crl
+
+id = 4.2.5
+name = Invalid CA notAfter Date Test5
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,BadnotAfterDateCACert.crt,InvalidCAnotAfterDateTest5EE.crt
+crls = TrustAnchorRootCRL.crl,BadnotAfterDateCACRL.crl
+
+id = 4.2.6
+name = Invalid EE notAfter Date Test6
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,GoodCACert.crt,InvalidEEnotAfterDateTest6EE.crt
+crls = TrustAnchorRootCRL.crl,GoodCACRL.crl
+
+id = 4.2.7
+name = Invalid pre2000 UTC EE notAfter Date Test7
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,GoodCACert.crt,Invalidpre2000UTCEEnotAfterDateTest7EE.crt
+crls = TrustAnchorRootCRL.crl,GoodCACRL.crl
+
+id = 4.2.8
+name = Valid GeneralizedTime notAfter Date Test8
+expected = valid
+certs = TrustAnchorRootCertificate.crt,GoodCACert.crt,ValidGeneralizedTimenotAfterDateTest8EE.crt
+crls = TrustAnchorRootCRL.crl,GoodCACRL.crl
+
+id = 4.3.1
+name = Invalid Name Chaining EE Test1
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,GoodCACert.crt,InvalidNameChainingTest1EE.crt
+crls = TrustAnchorRootCRL.crl,GoodCACRL.crl
+
+id = 4.3.2
+name = Invalid Name Chaining Order Test2
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,NameOrderingCACert.crt,InvalidNameChainingOrderTest2EE.crt
+crls = TrustAnchorRootCRL.crl,NameOrderCACRL.crl
+
+id = 4.3.3
+name = Valid Name Chaining Whitespace Test3
+expected = valid
+certs = TrustAnchorRootCertificate.crt,GoodCACert.crt,ValidNameChainingWhitespaceTest3EE.crt
+crls = TrustAnchorRootCRL.crl,GoodCACRL.crl
+
+id = 4.3.4
+name = Valid Name Chaining Whitespace Test4
+expected = valid
+certs = TrustAnchorRootCertificate.crt,GoodCACert.crt,ValidNameChainingWhitespaceTest4EE.crt
+crls = TrustAnchorRootCRL.crl,GoodCACRL.crl
+
+id = 4.3.5
+name = Valid Name Chaining Capitalization Test5
+expected = valid
+certs = TrustAnchorRootCertificate.crt,GoodCACert.crt,ValidNameChainingCapitalizationTest5EE.crt
+crls = TrustAnchorRootCRL.crl,GoodCACRL.crl
+
+id = 4.3.6
+name = Valid Name Chaining UIDs Test6
+expected = valid
+certs = TrustAnchorRootCertificate.crt,UIDCACert.crt,ValidNameUIDsTest6EE.crt
+crls = TrustAnchorRootCRL.crl,UIDCACRL.crl
+
+id = 4.3.7
+name = Valid RFC3280 Mandatory Attribute Types Test7
+expected = valid
+certs = TrustAnchorRootCertificate.crt,RFC3280MandatoryAttributeTypesCACert.crt,ValidRFC3280MandatoryAttributeTypesTest7EE.crt
+crls = TrustAnchorRootCRL.crl,RFC3280MandatoryAttributeTypesCACRL.crl
+
+id = 4.3.8
+name = Valid RFC3280 Optional Attribute Types Test8
+expected = valid
+certs = TrustAnchorRootCertificate.crt,RFC3280OptionalAttributeTypesCACert.crt,ValidRFC3280OptionalAttributeTypesTest8EE.crt
+crls = TrustAnchorRootCRL.crl,RFC3280OptionalAttributeTypesCACRL.crl
+
+id = 4.3.9
+name = Valid UTF8String Encoded Names Test9
+expected = valid
+certs = TrustAnchorRootCertificate.crt,UTF8StringEncodedNamesCACert.crt,ValidUTF8StringEncodedNamesTest9EE.crt
+crls = TrustAnchorRootCRL.crl,UTF8StringEncodedNamesCACRL.crl
+
+id = 4.3.10
+name = Valid Rollover from PrintableString to UTF8String Test10
+expected = valid
+certs = TrustAnchorRootCertificate.crt,RolloverfromPrintableStringtoUTF8StringCACert.crt,ValidRolloverfromPrintableStringtoUTF8StringTest10EE.crt
+crls = TrustAnchorRootCRL.crl,RolloverfromPrintableStringtoUTF8StringCACRL.crl
+
+id = 4.3.11
+name = Valid UTF8String Case Insensitive Match Test11
+expected = valid
+certs = TrustAnchorRootCertificate.crt,UTF8StringCaseInsensitiveMatchCACert.crt,ValidUTF8StringCaseInsensitiveMatchTest11EE.crt
+crls = TrustAnchorRootCRL.crl,UTF8StringCaseInsensitiveMatchCACRL.crl
+
+id = 4.4.1
+name = Missing CRL Test1
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,NoCRLCACert.crt,InvalidMissingCRLTest1EE.crt
+crls = TrustAnchorRootCRL.crl
+
+id = 4.4.2
+name = Invalid Revoked CA Test2
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,GoodCACert.crt,RevokedsubCACert.crt,InvalidRevokedCATest2EE.crt
+crls = TrustAnchorRootCRL.crl,GoodCACRL.crl,RevokedsubCACRL.crl
+
+id = 4.4.3
+name = Invalid Revoked EE Test3
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,GoodCACert.crt,InvalidRevokedEETest3EE.crt
+crls = TrustAnchorRootCRL.crl,GoodCACRL.crl
+
+id = 4.4.4
+name = Invalid Bad CRL Signature Test4
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,BadCRLSignatureCACert.crt,InvalidBadCRLSignatureTest4EE.crt
+crls = TrustAnchorRootCRL.crl,BadCRLSignatureCACRL.crl
+
+id = 4.4.5
+name = Invalid Bad CRL Issuer Name Test5
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,BadCRLIssuerNameCACert.crt,InvalidBadCRLIssuerNameTest5EE.crt
+crls = TrustAnchorRootCRL.crl,BadCRLIssuerNameCACRL.crl
+
+id = 4.4.6
+name = Invalid Wrong CRL Test6
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,WrongCRLCACert.crt,InvalidWrongCRLTest6EE.crt
+crls = TrustAnchorRootCRL.crl,WrongCRLCACRL.crl
+
+id = 4.4.7
+name = Valid Two CRLs Test7
+expected = valid
+certs = TrustAnchorRootCertificate.crt,TwoCRLsCACert.crt,ValidTwoCRLsTest7EE.crt
+crls = TrustAnchorRootCRL.crl,TwoCRLsCAGoodCRL.crl,TwoCRLsCABadCRL.crl
+
+id = 4.4.8
+name = Invalid Unknown CRL Entry Extension Test8
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,UnknownCRLEntryExtensionCACert.crt,InvalidUnknownCRLEntryExtensionTest8EE.crt
+crls = TrustAnchorRootCRL.crl,UnknownCRLEntryExtensionCACRL.crl
+
+id = 4.4.9
+name = Invalid Unknown CRL Extension Test9
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,UnknownCRLExtensionCACert.crt,InvalidUnknownCRLExtensionTest9EE.crt
+crls = TrustAnchorRootCRL.crl,UnknownCRLExtensionCACRL.crl
+
+id = 4.4.10
+name = Invalid Unknown CRL Extension Test10
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,UnknownCRLExtensionCACert.crt,InvalidUnknownCRLExtensionTest10EE.crt
+crls = TrustAnchorRootCRL.crl,UnknownCRLExtensionCACRL.crl
+
+id = 4.4.11
+name = Invalid Old CRL nextUpdate Test11
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,OldCRLnextUpdateCACert.crt,InvalidOldCRLnextUpdateTest11EE.crt
+crls = TrustAnchorRootCRL.crl,OldCRLnextUpdateCACRL.crl
+
+id = 4.4.12
+name = Invalid pre2000 CRL nextUpdate Test12
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,pre2000CRLnextUpdateCACert.crt,Invalidpre2000CRLnextUpdateTest12EE.crt
+crls = TrustAnchorRootCRL.crl,pre2000CRLnextUpdateCACRL.crl
+
+id = 4.4.13
+name = Valid GeneralizedTime CRL nextUpdate Test13
+expected = valid
+certs = TrustAnchorRootCertificate.crt,GeneralizedTimeCRLnextUpdateCACert.crt,ValidGeneralizedTimeCRLnextUpdateTest13EE.crt
+crls = TrustAnchorRootCRL.crl,GeneralizedTimeCRLnextUpdateCACRL.crl
+
+id = 4.4.14
+name = Valid Negative Serial Number Test14
+expected = valid
+certs = TrustAnchorRootCertificate.crt,NegativeSerialNumberCACert.crt,ValidNegativeSerialNumberTest14EE.crt
+crls = TrustAnchorRootCRL.crl,NegativeSerialNumberCACRL.crl
+
+id = 4.4.15
+name = Invalid Negative Serial Number Test15
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,NegativeSerialNumberCACert.crt,InvalidNegativeSerialNumberTest15EE.crt
+crls = TrustAnchorRootCRL.crl,NegativeSerialNumberCACRL.crl
+
+id = 4.4.16
+name = Valid Long Serial Number Test16
+expected = valid
+certs = TrustAnchorRootCertificate.crt,LongSerialNumberCACert.crt,ValidLongSerialNumberTest16EE.crt
+crls = TrustAnchorRootCRL.crl,LongSerialNumberCACRL.crl
+
+id = 4.4.17
+name = Valid Long Serial Number Test17
+expected = valid
+certs = TrustAnchorRootCertificate.crt,LongSerialNumberCACert.crt,ValidLongSerialNumberTest17EE.crt
+crls = TrustAnchorRootCRL.crl,LongSerialNumberCACRL.crl
+
+id = 4.4.18
+name = Invalid Long Serial Number Test18
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,LongSerialNumberCACert.crt,InvalidLongSerialNumberTest18EE.crt
+crls = TrustAnchorRootCRL.crl,LongSerialNumberCACRL.crl
+
+id = 4.4.19
+name = Valid Separate Certificate and CRL Keys Test19
+expected = valid
+certs = TrustAnchorRootCertificate.crt,SeparateCertificateandCRLKeysCertificateSigningCACert.crt,SeparateCertificateandCRLKeysCRLSigningCert.crt,ValidSeparateCertificateandCRLKeysTest19EE.crt
+crls = TrustAnchorRootCRL.crl,SeparateCertificateandCRLKeysCRL.crl
+
+id = 4.4.20
+name = Invalid Separate Certificate and CRL Keys Test20
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,SeparateCertificateandCRLKeysCertificateSigningCACert.crt,SeparateCertificateandCRLKeysCRLSigningCert.crt,InvalidSeparateCertificateandCRLKeysTest20EE.crt
+crls = TrustAnchorRootCRL.crl,SeparateCertificateandCRLKeysCRL.crl
+
+id = 4.4.21
+name = Invalid Separate Certificate and CRL Keys Test21
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,SeparateCertificateandCRLKeysCA2CertificateSigningCACert.crt,SeparateCertificateandCRLKeysCA2CRLSigningCert.crt,InvalidSeparateCertificateandCRLKeysTest21EE.crt
+crls = TrustAnchorRootCRL.crl,SeparateCertificateandCRLKeysCA2CRL.crl
+
+id = 4.5.1
+name = Valid Basic Self-Issued Old With New Test1
+expected = valid
+certs = TrustAnchorRootCertificate.crt,BasicSelfIssuedNewKeyCACert.crt,BasicSelfIssuedNewKeyOldWithNewCACert.crt,ValidBasicSelfIssuedOldWithNewTest1EE.crt
+crls = TrustAnchorRootCRL.crl,BasicSelfIssuedNewKeyCACRL.crl
+
+id = 4.5.2
+name = Invalid Basic Self-Issued Old With New Test2
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,BasicSelfIssuedNewKeyCACert.crt,BasicSelfIssuedNewKeyOldWithNewCACert.crt,InvalidBasicSelfIssuedOldWithNewTest2EE.crt
+crls = TrustAnchorRootCRL.crl,BasicSelfIssuedNewKeyCACRL.crl
+
+id = 4.5.3
+name = Valid Basic Self-Issued New With Old Test3
+expected = valid
+certs = TrustAnchorRootCertificate.crt,BasicSelfIssuedOldKeyCACert.crt,BasicSelfIssuedOldKeyNewWithOldCACert.crt,ValidBasicSelfIssuedNewWithOldTest3EE.crt
+crls = TrustAnchorRootCRL.crl,BasicSelfIssuedOldKeySelfIssuedCertCRL.crl,BasicSelfIssuedOldKeyCACRL.crl
+
+id = 4.5.4
+name = Valid Basic Self-Issued New With Old Test4
+expected = valid
+certs = TrustAnchorRootCertificate.crt,BasicSelfIssuedOldKeyCACert.crt,BasicSelfIssuedOldKeyNewWithOldCACert.crt,ValidBasicSelfIssuedNewWithOldTest4EE.crt
+crls = TrustAnchorRootCRL.crl,BasicSelfIssuedOldKeySelfIssuedCertCRL.crl,BasicSelfIssuedOldKeyCACRL.crl
+
+id = 4.5.5
+name = Invalid Basic Self-Issued New With Old Test5
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,BasicSelfIssuedOldKeyCACert.crt,BasicSelfIssuedOldKeyNewWithOldCACert.crt,InvalidBasicSelfIssuedNewWithOldTest5EE.crt
+crls = TrustAnchorRootCRL.crl,BasicSelfIssuedOldKeySelfIssuedCertCRL.crl,BasicSelfIssuedOldKeyCACRL.crl
+
+id = 4.5.6
+name = Valid Basic Self-Issued CRL Signing Key Test6
+expected = valid
+certs = TrustAnchorRootCertificate.crt,BasicSelfIssuedCRLSigningKeyCACert.crt,BasicSelfIssuedCRLSigningKeyCRLCert.crt,ValidBasicSelfIssuedCRLSigningKeyTest6EE.crt
+crls = TrustAnchorRootCRL.crl,BasicSelfIssuedCRLSigningKeyCRLCertCRL.crl,BasicSelfIssuedCRLSigningKeyCACRL.crl
+
+id = 4.5.7
+name = Invalid Basic Self-Issued CRL Signing Key Test7
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,BasicSelfIssuedCRLSigningKeyCACert.crt,BasicSelfIssuedCRLSigningKeyCRLCert.crt,InvalidBasicSelfIssuedCRLSigningKeyTest7EE.crt
+crls = TrustAnchorRootCRL.crl,BasicSelfIssuedCRLSigningKeyCRLCertCRL.crl,BasicSelfIssuedCRLSigningKeyCACRL.crl
+
+id = 4.5.8
+name = Invalid Basic Self-Issued CRL Signing Key Test8
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,BasicSelfIssuedCRLSigningKeyCACert.crt,BasicSelfIssuedCRLSigningKeyCRLCert.crt,InvalidBasicSelfIssuedCRLSigningKeyTest8EE.crt
+crls = TrustAnchorRootCRL.crl,BasicSelfIssuedCRLSigningKeyCRLCertCRL.crl,BasicSelfIssuedCRLSigningKeyCACRL.crl
+
+id = 4.6.1
+name = Invalid Missing basicConstraints Test1
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,MissingbasicConstraintsCACert.crt,InvalidMissingbasicConstraintsTest1EE.crt
+crls = TrustAnchorRootCRL.crl,MissingbasicConstraintsCACRL.crl
+
+id = 4.6.2
+name = Invalid cA False Test2
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,basicConstraintsCriticalcAFalseCACert.crt,InvalidcAFalseTest2EE.crt
+crls = TrustAnchorRootCRL.crl,basicConstraintsCriticalcAFalseCACRL.crl
+
+id = 4.6.3
+name = Invalid cA False Test3
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,basicConstraintsNotCriticalcAFalseCACert.crt,InvalidcAFalseTest3EE.crt
+crls = TrustAnchorRootCRL.crl,basicConstraintsNotCriticalcAFalseCACRL.crl
+
+id = 4.6.4
+name = Valid basicConstraints Not Critical Test4
+expected = valid
+certs = TrustAnchorRootCertificate.crt,basicConstraintsNotCriticalCACert.crt,ValidbasicConstraintsNotCriticalTest4EE.crt
+crls = TrustAnchorRootCRL.crl,basicConstraintsNotCriticalCACRL.crl
+
+id = 4.6.5
+name = Invalid pathLenConstraint Test5
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,pathLenConstraint0CACert.crt,pathLenConstraint0subCACert.crt,InvalidpathLenConstraintTest5EE.crt
+crls = TrustAnchorRootCRL.crl,pathLenConstraint0CACRL.crl,pathLenConstraint0subCACRL.crl
+
+id = 4.6.6
+name = Invalid pathLenConstraint Test6
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,pathLenConstraint0CACert.crt,pathLenConstraint0subCACert.crt,InvalidpathLenConstraintTest6EE.crt
+crls = TrustAnchorRootCRL.crl,pathLenConstraint0CACRL.crl,pathLenConstraint0subCACRL.crl
+
+id = 4.6.7
+name = Valid pathLenConstraint Test7
+expected = valid
+certs = TrustAnchorRootCertificate.crt,pathLenConstraint0CACert.crt,ValidpathLenConstraintTest7EE.crt
+crls = TrustAnchorRootCRL.crl,pathLenConstraint0CACRL.crl
+
+id = 4.6.8
+name = Valid pathLenConstraint Test8
+expected = valid
+certs = TrustAnchorRootCertificate.crt,pathLenConstraint0CACert.crt,ValidpathLenConstraintTest8EE.crt
+crls = TrustAnchorRootCRL.crl,pathLenConstraint0CACRL.crl
+
+id = 4.6.9
+name = Invalid pathLenConstraint Test9
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,pathLenConstraint6CACert.crt,pathLenConstraint6subCA0Cert.crt,pathLenConstraint6subsubCA00Cert.crt,InvalidpathLenConstraintTest9EE.crt
+crls = TrustAnchorRootCRL.crl,pathLenConstraint6CACRL.crl,pathLenConstraint6subCA0CRL.crl,pathLenConstraint6subsubCA00CRL.crl
+
+id = 4.6.10
+name = Invalid pathLenConstraint Test10
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,pathLenConstraint6CACert.crt,pathLenConstraint6subCA0Cert.crt,pathLenConstraint6subsubCA00Cert.crt,InvalidpathLenConstraintTest10EE.crt
+crls = TrustAnchorRootCRL.crl,pathLenConstraint6CACRL.crl,pathLenConstraint6subCA0CRL.crl,pathLenConstraint6subsubCA00CRL.crl
+
+id = 4.6.11
+name = Invalid pathLenConstraint Test11
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,pathLenConstraint6CACert.crt,pathLenConstraint6subCA1Cert.crt,pathLenConstraint6subsubCA11Cert.crt,pathLenConstraint6subsubsubCA11XCert.crt,InvalidpathLenConstraintTest11EE.crt
+crls = TrustAnchorRootCRL.crl,pathLenConstraint6CACRL.crl,pathLenConstraint6subCA1CRL.crl,pathLenConstraint6subsubCA11CRL.crl,pathLenConstraint6subsubsubCA11XCRL.crl
+
+id = 4.6.12
+name = Invalid pathLenConstraint Test12
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,pathLenConstraint6CACert.crt,pathLenConstraint6subCA1Cert.crt,pathLenConstraint6subsubCA11Cert.crt,pathLenConstraint6subsubsubCA11XCert.crt,InvalidpathLenConstraintTest12EE.crt
+crls = TrustAnchorRootCRL.crl,pathLenConstraint6CACRL.crl,pathLenConstraint6subCA1CRL.crl,pathLenConstraint6subsubCA11CRL.crl,pathLenConstraint6subsubsubCA11XCRL.crl
+
+id = 4.6.13
+name = Valid pathLenConstraint Test13
+expected = valid
+certs = TrustAnchorRootCertificate.crt,pathLenConstraint6CACert.crt,pathLenConstraint6subCA4Cert.crt,pathLenConstraint6subsubCA41Cert.crt,pathLenConstraint6subsubsubCA41XCert.crt,ValidpathLenConstraintTest13EE.crt
+crls = TrustAnchorRootCRL.crl,pathLenConstraint6CACRL.crl,pathLenConstraint6subCA4CRL.crl,pathLenConstraint6subsubCA41CRL.crl,pathLenConstraint6subsubsubCA41XCRL.crl
+
+id = 4.6.14
+name = Valid pathLenConstraint Test14
+expected = valid
+certs = TrustAnchorRootCertificate.crt,pathLenConstraint6CACert.crt,pathLenConstraint6subCA4Cert.crt,pathLenConstraint6subsubCA41Cert.crt,pathLenConstraint6subsubsubCA41XCert.crt,ValidpathLenConstraintTest14EE.crt
+crls = TrustAnchorRootCRL.crl,pathLenConstraint6CACRL.crl,pathLenConstraint6subCA4CRL.crl,pathLenConstraint6subsubCA41CRL.crl,pathLenConstraint6subsubsubCA41XCRL.crl
+
+id = 4.6.15
+name = Valid Self-Issued pathLenConstraint Test15
+expected = valid
+certs = TrustAnchorRootCertificate.crt,pathLenConstraint0CACert.crt,pathLenConstraint0SelfIssuedCACert.crt,ValidSelfIssuedpathLenConstraintTest15EE.crt
+crls = TrustAnchorRootCRL.crl,pathLenConstraint0CACRL.crl
+
+id = 4.6.16
+name = Invalid Self-Issued pathLenConstraint Test16
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,pathLenConstraint0CACert.crt,pathLenConstraint0SelfIssuedCACert.crt,pathLenConstraint0subCA2Cert.crt,InvalidSelfIssuedpathLenConstraintTest16EE.crt
+crls = TrustAnchorRootCRL.crl,pathLenConstraint0CACRL.crl,pathLenConstraint0subCA2CRL.crl
+
+id = 4.6.17
+name = Valid Self-Issued pathLenConstraint Test17
+expected = valid
+certs = TrustAnchorRootCertificate.crt,pathLenConstraint1CACert.crt,pathLenConstraint1SelfIssuedCACert.crt,pathLenConstraint1subCACert.crt,pathLenConstraint1SelfIssuedsubCACert.crt,ValidSelfIssuedpathLenConstraintTest17EE.crt
+crls = TrustAnchorRootCRL.crl,pathLenConstraint1CACRL.crl,pathLenConstraint1subCACRL.crl
+
+id = 4.7.1
+name = Invalid keyUsage Critical keyCertSign False Test1
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,keyUsageCriticalkeyCertSignFalseCACert.crt,InvalidkeyUsageCriticalkeyCertSignFalseTest1EE.crt
+crls = TrustAnchorRootCRL.crl,keyUsageCriticalkeyCertSignFalseCACRL.crl
+
+id = 4.7.2
+name = Invalid keyUsage Not Critical keyCertSign False Test2
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,keyUsageNotCriticalkeyCertSignFalseCACert.crt,InvalidkeyUsageNotCriticalkeyCertSignFalseTest2EE.crt
+crls = TrustAnchorRootCRL.crl,keyUsageNotCriticalkeyCertSignFalseCACRL.crl
+
+id = 4.7.3
+name = Valid keyUsage Not Critical Test3
+expected = valid
+certs = TrustAnchorRootCertificate.crt,keyUsageNotCriticalCACert.crt,ValidkeyUsageNotCriticalTest3EE.crt
+crls = TrustAnchorRootCRL.crl,keyUsageNotCriticalCACRL.crl
+
+id = 4.7.4
+name = Invalid keyUsage Critical cRLSign False Test4
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,keyUsageCriticalcRLSignFalseCACert.crt,InvalidkeyUsageCriticalcRLSignFalseTest4EE.crt
+crls = TrustAnchorRootCRL.crl,keyUsageCriticalcRLSignFalseCACRL.crl
+
+id = 4.7.5
+name = Invalid keyUsage Not Critical cRLSign False Test5
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,keyUsageNotCriticalcRLSignFalseCACert.crt,InvalidkeyUsageNotCriticalcRLSignFalseTest5EE.crt
+crls = TrustAnchorRootCRL.crl,keyUsageNotCriticalcRLSignFalseCACRL.crl
+
+id = 4.8.1-1
+name = All Certificates Same Policy Test1
+expected = valid
+explicit_policy = true
+certs = TrustAnchorRootCertificate.crt,GoodCACert.crt,ValidCertificatePathTest1EE.crt
+crls = TrustAnchorRootCRL.crl,GoodCACRL.crl
+
+id = 4.8.1-2
+name = All Certificates Same Policy Test1
+expected = valid
+explicit_policy = true
+policies = 2.16.840.1.101.3.2.1.48.1
+certs = TrustAnchorRootCertificate.crt,GoodCACert.crt,ValidCertificatePathTest1EE.crt
+crls = TrustAnchorRootCRL.crl,GoodCACRL.crl
+
+id = 4.8.1-3
+name = All Certificates Same Policy Test1
+expected = invalid
+explicit_policy = true
+policies = 2.16.840.1.101.3.2.1.48.2
+certs = TrustAnchorRootCertificate.crt,GoodCACert.crt,ValidCertificatePathTest1EE.crt
+crls = TrustAnchorRootCRL.crl,GoodCACRL.crl
+
+id = 4.8.1-4
+name = All Certificates Same Policy Test1
+expected = valid
+explicit_policy = true
+policies = 2.16.840.1.101.3.2.1.48.1,2.16.840.1.101.3.2.1.48.2
+certs = TrustAnchorRootCertificate.crt,GoodCACert.crt,ValidCertificatePathTest1EE.crt
+crls = TrustAnchorRootCRL.crl,GoodCACRL.crl
+
+id = 4.8.2-1
+name = All Certificates No Policies Test2
+expected = valid
+certs = TrustAnchorRootCertificate.crt,NoPoliciesCACert.crt,AllCertificatesNoPoliciesTest2EE.crt
+crls = TrustAnchorRootCRL.crl,NoPoliciesCACRL.crl
+
+id = 4.8.2-2
+name = All Certificates No Policies Test2
+expected = invalid
+explicit_policy = true
+certs = TrustAnchorRootCertificate.crt,NoPoliciesCACert.crt,AllCertificatesNoPoliciesTest2EE.crt
+crls = TrustAnchorRootCRL.crl,NoPoliciesCACRL.crl
+
+id = 4.8.3-1
+name = Different Policies Test3
+expected = valid
+certs = TrustAnchorRootCertificate.crt,GoodCACert.crt,PoliciesP2subCACert.crt,DifferentPoliciesTest3EE.crt
+crls = TrustAnchorRootCRL.crl,GoodCACRL.crl,PoliciesP2subCACRL.crl
+
+id = 4.8.3-2
+name = Different Policies Test3
+expected = invalid
+explicit_policy = true
+certs = TrustAnchorRootCertificate.crt,GoodCACert.crt,PoliciesP2subCACert.crt,DifferentPoliciesTest3EE.crt
+crls = TrustAnchorRootCRL.crl,GoodCACRL.crl,PoliciesP2subCACRL.crl
+
+id = 4.8.3-3
+name = Different Policies Test3
+expected = invalid
+explicit_policy = true
+policies = 2.16.840.1.101.3.2.1.48.1,2.16.840.1.101.3.2.1.48.2
+certs = TrustAnchorRootCertificate.crt,GoodCACert.crt,PoliciesP2subCACert.crt,DifferentPoliciesTest3EE.crt
+crls = TrustAnchorRootCRL.crl,GoodCACRL.crl,PoliciesP2subCACRL.crl
+
+id = 4.8.4
+name = Different Policies Test4
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,GoodCACert.crt,GoodsubCACert.crt,DifferentPoliciesTest4EE.crt
+crls = TrustAnchorRootCRL.crl,GoodCACRL.crl,GoodsubCACRL.crl
+
+id = 4.8.5
+name = Different Policies Test5
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,GoodCACert.crt,PoliciesP2subCA2Cert.crt,DifferentPoliciesTest5EE.crt
+crls = TrustAnchorRootCRL.crl,GoodCACRL.crl,PoliciesP2subCA2CRL.crl
+
+id = 4.8.6-1
+name = Overlapping Policies Test6
+expected = valid
+certs = TrustAnchorRootCertificate.crt,PoliciesP1234CACert.crt,PoliciesP1234subCAP123Cert.crt,PoliciesP1234subsubCAP123P12Cert.crt,OverlappingPoliciesTest6EE.crt
+crls = TrustAnchorRootCRL.crl,PoliciesP1234CACRL.crl,PoliciesP1234subCAP123CRL.crl,PoliciesP1234subsubCAP123P12CRL.crl
+
+id = 4.8.6-2
+name = Overlapping Policies Test6
+expected = valid
+policies = 2.16.840.1.101.3.2.1.48.1
+certs = TrustAnchorRootCertificate.crt,PoliciesP1234CACert.crt,PoliciesP1234subCAP123Cert.crt,PoliciesP1234subsubCAP123P12Cert.crt,OverlappingPoliciesTest6EE.crt
+crls = TrustAnchorRootCRL.crl,PoliciesP1234CACRL.crl,PoliciesP1234subCAP123CRL.crl,PoliciesP1234subsubCAP123P12CRL.crl
+
+id = 4.8.6-3
+name = Overlapping Policies Test6
+expected = invalid
+policies = 2.16.840.1.101.3.2.1.48.2
+certs = TrustAnchorRootCertificate.crt,PoliciesP1234CACert.crt,PoliciesP1234subCAP123Cert.crt,PoliciesP1234subsubCAP123P12Cert.crt,OverlappingPoliciesTest6EE.crt
+crls = TrustAnchorRootCRL.crl,PoliciesP1234CACRL.crl,PoliciesP1234subCAP123CRL.crl,PoliciesP1234subsubCAP123P12CRL.crl
+
+id = 4.8.7
+name = Different Policies Test7
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,PoliciesP123CACert.crt,PoliciesP123subCAP12Cert.crt,PoliciesP123subsubCAP12P1Cert.crt,DifferentPoliciesTest7EE.crt
+crls = TrustAnchorRootCRL.crl,PoliciesP123CACRL.crl,PoliciesP123subCAP12CRL.crl,PoliciesP123subsubCAP12P1CRL.crl
+
+id = 4.8.8
+name = Different Policies Test8
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,PoliciesP12CACert.crt,PoliciesP12subCAP1Cert.crt,PoliciesP12subsubCAP1P2Cert.crt,DifferentPoliciesTest8EE.crt
+crls = TrustAnchorRootCRL.crl,PoliciesP12CACRL.crl,PoliciesP12subCAP1CRL.crl,PoliciesP12subsubCAP1P2CRL.crl
+
+id = 4.8.9
+name = Different Policies Test9
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,PoliciesP123CACert.crt,PoliciesP123subCAP12Cert.crt,PoliciesP123subsubCAP12P2Cert.crt,PoliciesP123subsubsubCAP12P2P1Cert.crt,DifferentPoliciesTest9EE.crt
+crls = TrustAnchorRootCRL.crl,PoliciesP123CACRL.crl,PoliciesP123subCAP12CRL.crl,PoliciesP123subsubCAP2P2CRL.crl,PoliciesP123subsubsubCAP12P2P1CRL.crl
+
+id = 4.8.10-1
+name = All Certificates Same Policies Test10
+expected = valid
+certs = TrustAnchorRootCertificate.crt,PoliciesP12CACert.crt,AllCertificatesSamePoliciesTest10EE.crt
+crls = TrustAnchorRootCRL.crl,PoliciesP12CACRL.crl
+
+id = 4.8.10-2
+name = All Certificates Same Policies Test10
+expected = valid
+policies = 2.16.840.1.101.3.2.1.48.1
+certs = TrustAnchorRootCertificate.crt,PoliciesP12CACert.crt,AllCertificatesSamePoliciesTest10EE.crt
+crls = TrustAnchorRootCRL.crl,PoliciesP12CACRL.crl
+
+id = 4.8.10-3
+name = All Certificates Same Policies Test10
+expected = valid
+policies = 2.16.840.1.101.3.2.1.48.2
+certs = TrustAnchorRootCertificate.crt,PoliciesP12CACert.crt,AllCertificatesSamePoliciesTest10EE.crt
+crls = TrustAnchorRootCRL.crl,PoliciesP12CACRL.crl
+
+id = 4.8.11-1
+name = All Certificates AnyPolicy Test11
+expected = valid
+certs = TrustAnchorRootCertificate.crt,anyPolicyCACert.crt,AllCertificatesanyPolicyTest11EE.crt
+crls = TrustAnchorRootCRL.crl,anyPolicyCACRL.crl
+
+id = 4.8.11-2
+name = All Certificates AnyPolicy Test11
+expected = valid
+policies = 2.16.840.1.101.3.2.1.48.1
+certs = TrustAnchorRootCertificate.crt,anyPolicyCACert.crt,AllCertificatesanyPolicyTest11EE.crt
+crls = TrustAnchorRootCRL.crl,anyPolicyCACRL.crl
+
+id = 4.8.12
+name = Different Policies Test12
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,PoliciesP3CACert.crt,DifferentPoliciesTest12EE.crt
+crls = TrustAnchorRootCRL.crl,PoliciesP3CACRL.crl
+
+id = 4.8.13-1
+name = All Certificates Same Policies Test13
+expected = valid
+policies = 2.16.840.1.101.3.2.1.48.1
+certs = TrustAnchorRootCertificate.crt,PoliciesP123CACert.crt,AllCertificatesSamePoliciesTest13EE.crt
+crls = TrustAnchorRootCRL.crl,PoliciesP123CACRL.crl
+
+id = 4.8.13-2
+name = All Certificates Same Policies Test13
+expected = valid
+policies = 2.16.840.1.101.3.2.1.48.2
+certs = TrustAnchorRootCertificate.crt,PoliciesP123CACert.crt,AllCertificatesSamePoliciesTest13EE.crt
+crls = TrustAnchorRootCRL.crl,PoliciesP123CACRL.crl
+
+id = 4.8.13-3
+name = All Certificates Same Policies Test13
+expected = valid
+policies = 2.16.840.1.101.3.2.1.48.3
+certs = TrustAnchorRootCertificate.crt,PoliciesP123CACert.crt,AllCertificatesSamePoliciesTest13EE.crt
+crls = TrustAnchorRootCRL.crl,PoliciesP123CACRL.crl
+
+id = 4.8.14-1
+name = AnyPolicy Test14
+expected = valid
+policies = 2.16.840.1.101.3.2.1.48.1
+certs = TrustAnchorRootCertificate.crt,anyPolicyCACert.crt,AnyPolicyTest14EE.crt
+crls = TrustAnchorRootCRL.crl,anyPolicyCACRL.crl
+
+id = 4.8.14-2
+name = AnyPolicy Test14
+expected = invalid
+policies = 2.16.840.1.101.3.2.1.48.2
+certs = TrustAnchorRootCertificate.crt,anyPolicyCACert.crt,AnyPolicyTest14EE.crt
+crls = TrustAnchorRootCRL.crl,anyPolicyCACRL.crl
+
+id = 4.8.15
+name = User Notice Qualifier Test15
+expected = valid
+certs = TrustAnchorRootCertificate.crt,UserNoticeQualifierTest15EE.crt
+crls = TrustAnchorRootCRL.crl
+
+id = 4.8.16
+name = User Notice Qualifier Test16
+expected = valid
+certs = TrustAnchorRootCertificate.crt,GoodCACert.crt,UserNoticeQualifierTest16EE.crt
+crls = TrustAnchorRootCRL.crl,GoodCACRL.crl
+
+id = 4.8.17
+name = User Notice Qualifier Test17
+expected = valid
+certs = TrustAnchorRootCertificate.crt,GoodCACert.crt,UserNoticeQualifierTest17EE.crt
+crls = TrustAnchorRootCRL.crl,GoodCACRL.crl
+
+id = 4.8.18-1
+name = User Notice Qualifier Test18
+expected = valid
+policies = 2.16.840.1.101.3.2.1.48.1
+certs = TrustAnchorRootCertificate.crt,PoliciesP12CACert.crt,UserNoticeQualifierTest18EE.crt
+crls = TrustAnchorRootCRL.crl,PoliciesP12CACRL.crl
+
+id = 4.8.18-2
+name = User Notice Qualifier Test18
+expected = valid
+policies = 2.16.840.1.101.3.2.1.48.2
+certs = TrustAnchorRootCertificate.crt,PoliciesP12CACert.crt,UserNoticeQualifierTest18EE.crt
+crls = TrustAnchorRootCRL.crl,PoliciesP12CACRL.crl
+
+id = 4.8.19
+name = User Notice Qualifier Test19
+expected = valid
+certs = TrustAnchorRootCertificate.crt,UserNoticeQualifierTest19EE.crt
+crls = TrustAnchorRootCRL.crl
+
+id = 4.8.20
+name = CPS Pointer Qualifier Test20
+expected = valid
+certs = TrustAnchorRootCertificate.crt,GoodCACert.crt,CPSPointerQualifierTest20EE.crt
+crls = TrustAnchorRootCRL.crl,GoodCACRL.crl
+
+id = 4.9.1
+name = Valid RequireExplicitPolicy Test1
+expected = valid
+certs = TrustAnchorRootCertificate.crt,requireExplicitPolicy10CACert.crt,requireExplicitPolicy10subCACert.crt,requireExplicitPolicy10subsubCACert.crt,requireExplicitPolicy10subsubsubCACert.crt,ValidrequireExplicitPolicyTest1EE.crt
+crls = TrustAnchorRootCRL.crl,requireExplicitPolicy10CACRL.crl,requireExplicitPolicy10subCACRL.crl,requireExplicitPolicy10subsubCACRL.crl,requireExplicitPolicy10subsubsubCACRL.crl
+
+id = 4.9.2
+name = Valid RequireExplicitPolicy Test2
+expected = valid
+certs = TrustAnchorRootCertificate.crt,requireExplicitPolicy5CACert.crt,requireExplicitPolicy5subCACert.crt,requireExplicitPolicy5subsubCACert.crt,requireExplicitPolicy5subsubsubCACert.crt,ValidrequireExplicitPolicyTest2EE.crt
+crls = TrustAnchorRootCRL.crl,requireExplicitPolicy5CACRL.crl,requireExplicitPolicy5subCACRL.crl,requireExplicitPolicy5subsubCACRL.crl,requireExplicitPolicy5subsubsubCACRL.crl
+
+id = 4.9.3
+name = Invalid RequireExplicitPolicy Test3
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,requireExplicitPolicy4CACert.crt,requireExplicitPolicy4subCACert.crt,requireExplicitPolicy4subsubCACert.crt,requireExplicitPolicy4subsubsubCACert.crt,InvalidrequireExplicitPolicyTest3EE.crt
+crls = TrustAnchorRootCRL.crl,requireExplicitPolicy4CACRL.crl,requireExplicitPolicy4subCACRL.crl,requireExplicitPolicy4subsubCACRL.crl,requireExplicitPolicy4subsubsubCACRL.crl
+
+id = 4.9.4
+name = Valid RequireExplicitPolicy Test4
+expected = valid
+certs = TrustAnchorRootCertificate.crt,requireExplicitPolicy0CACert.crt,requireExplicitPolicy0subCACert.crt,requireExplicitPolicy0subsubCACert.crt,requireExplicitPolicy0subsubsubCACert.crt,ValidrequireExplicitPolicyTest4EE.crt
+crls = TrustAnchorRootCRL.crl,requireExplicitPolicy0CACRL.crl,requireExplicitPolicy0subCACRL.crl,requireExplicitPolicy0subsubCACRL.crl,requireExplicitPolicy0subsubsubCACRL.crl
+
+id = 4.9.5
+name = Invalid RequireExplicitPolicy Test5
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,requireExplicitPolicy7CACert.crt,requireExplicitPolicy7subCARE2Cert.crt,requireExplicitPolicy7subsubCARE2RE4Cert.crt,requireExplicitPolicy7subsubsubCARE2RE4Cert.crt,InvalidrequireExplicitPolicyTest5EE.crt
+crls = TrustAnchorRootCRL.crl,requireExplicitPolicy7CACRL.crl,requireExplicitPolicy7subCARE2CRL.crl,requireExplicitPolicy7subsubCARE2RE4CRL.crl,requireExplicitPolicy7subsubsubCARE2RE4CRL.crl
+
+id = 4.9.6
+name = Valid Self-Issued requireExplicitPolicy Test6
+expected = valid
+certs = TrustAnchorRootCertificate.crt,requireExplicitPolicy2CACert.crt,requireExplicitPolicy2SelfIssuedCACert.crt,ValidSelfIssuedrequireExplicitPolicyTest6EE.crt
+crls = TrustAnchorRootCRL.crl,requireExplicitPolicy2CACRL.crl
+
+id = 4.9.7
+name = Invalid Self-Issued requireExplicitPolicy Test7
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,requireExplicitPolicy2CACert.crt,requireExplicitPolicy2SelfIssuedCACert.crt,requireExplicitPolicy2subCACert.crt,InvalidSelfIssuedrequireExplicitPolicyTest7EE.crt
+crls = TrustAnchorRootCRL.crl,requireExplicitPolicy2CACRL.crl,requireExplicitPolicy2subCACRL.crl
+
+id = 4.9.8
+name = Invalid Self-Issued requireExplicitPolicy Test8
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,requireExplicitPolicy2CACert.crt,requireExplicitPolicy2SelfIssuedCACert.crt,requireExplicitPolicy2subCACert.crt,requireExplicitPolicy2SelfIssuedsubCACert.crt,InvalidSelfIssuedrequireExplicitPolicyTest8EE.crt
+crls = TrustAnchorRootCRL.crl,requireExplicitPolicy2CACRL.crl,requireExplicitPolicy2subCACRL.crl
+
+id = 4.10.1-1
+name = Valid Policy Mapping Test1
+expected = valid
+policies = 2.16.840.1.101.3.2.1.48.1
+certs = TrustAnchorRootCertificate.crt,Mapping1to2CACert.crt,ValidPolicyMappingTest1EE.crt
+crls = TrustAnchorRootCRL.crl,Mapping1to2CACRL.crl
+
+id = 4.10.1-2
+name = Valid Policy Mapping Test1
+expected = invalid
+policies = 2.16.840.1.101.3.2.1.48.2
+certs = TrustAnchorRootCertificate.crt,Mapping1to2CACert.crt,ValidPolicyMappingTest1EE.crt
+crls = TrustAnchorRootCRL.crl,Mapping1to2CACRL.crl
+
+id = 4.10.1-3
+name = Valid Policy Mapping Test1
+expected = invalid
+inhibit_mapping = true
+certs = TrustAnchorRootCertificate.crt,Mapping1to2CACert.crt,ValidPolicyMappingTest1EE.crt
+crls = TrustAnchorRootCRL.crl,Mapping1to2CACRL.crl
+
+id = 4.10.2-1
+name = Invalid Policy Mapping Test2
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,Mapping1to2CACert.crt,InvalidPolicyMappingTest2EE.crt
+crls = TrustAnchorRootCRL.crl,Mapping1to2CACRL.crl
+
+id = 4.10.2-2
+name = Invalid Policy Mapping Test2
+expected = invalid
+inhibit_mapping = true
+certs = TrustAnchorRootCertificate.crt,Mapping1to2CACert.crt,InvalidPolicyMappingTest2EE.crt
+crls = TrustAnchorRootCRL.crl,Mapping1to2CACRL.crl
+
+id = 4.10.3-1
+name = Valid Policy Mapping Test3
+expected = invalid
+policies = 2.16.840.1.101.3.2.1.48.1
+certs = TrustAnchorRootCertificate.crt,P12Mapping1to3CACert.crt,P12Mapping1to3subCACert.crt,P12Mapping1to3subsubCACert.crt,ValidPolicyMappingTest3EE.crt
+crls = TrustAnchorRootCRL.crl,P12Mapping1to3CACRL.crl,P12Mapping1to3subCACRL.crl,P12Mapping1to3subsubCACRL.crl
+
+id = 4.10.3-2
+name = Valid Policy Mapping Test3
+expected = valid
+policies = 2.16.840.1.101.3.2.1.48.2
+certs = TrustAnchorRootCertificate.crt,P12Mapping1to3CACert.crt,P12Mapping1to3subCACert.crt,P12Mapping1to3subsubCACert.crt,ValidPolicyMappingTest3EE.crt
+crls = TrustAnchorRootCRL.crl,P12Mapping1to3CACRL.crl,P12Mapping1to3subCACRL.crl,P12Mapping1to3subsubCACRL.crl
+
+id = 4.10.4
+name = Invalid Policy Mapping Test4
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,P12Mapping1to3CACert.crt,P12Mapping1to3subCACert.crt,P12Mapping1to3subsubCACert.crt,InvalidPolicyMappingTest4EE.crt
+crls = TrustAnchorRootCRL.crl,P12Mapping1to3CACRL.crl,P12Mapping1to3subCACRL.crl,P12Mapping1to3subsubCACRL.crl
+
+id = 4.10.5-1
+name = Valid Policy Mapping Test5
+expected = valid
+policies = 2.16.840.1.101.3.2.1.48.1
+certs = TrustAnchorRootCertificate.crt,P1Mapping1to234CACert.crt,P1Mapping1to234subCACert.crt,ValidPolicyMappingTest5EE.crt
+crls = TrustAnchorRootCRL.crl,P1Mapping1to234CACRL.crl,P1Mapping1to234subCACRL.crl
+
+id = 4.10.5-2
+name = Valid Policy Mapping Test5
+expected = invalid
+policies = 2.16.840.1.101.3.2.1.48.6
+certs = TrustAnchorRootCertificate.crt,P1Mapping1to234CACert.crt,P1Mapping1to234subCACert.crt,ValidPolicyMappingTest5EE.crt
+crls = TrustAnchorRootCRL.crl,P1Mapping1to234CACRL.crl,P1Mapping1to234subCACRL.crl
+
+id = 4.10.6-1
+name = Valid Policy Mapping Test6
+expected = valid
+policies = 2.16.840.1.101.3.2.1.48.1
+certs = TrustAnchorRootCertificate.crt,P1Mapping1to234CACert.crt,P1Mapping1to234subCACert.crt,ValidPolicyMappingTest6EE.crt
+crls = TrustAnchorRootCRL.crl,P1Mapping1to234CACRL.crl,P1Mapping1to234subCACRL.crl
+
+id = 4.10.6-2
+name = Valid Policy Mapping Test6
+expected = invalid
+policies = 2.16.840.1.101.3.2.1.48.6
+certs = TrustAnchorRootCertificate.crt,P1Mapping1to234CACert.crt,P1Mapping1to234subCACert.crt,ValidPolicyMappingTest6EE.crt
+crls = TrustAnchorRootCRL.crl,P1Mapping1to234CACRL.crl,P1Mapping1to234subCACRL.crl
+
+id = 4.10.7
+name = Invalid Mapping From anyPolicy Test7
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,MappingFromanyPolicyCACert.crt,InvalidMappingFromanyPolicyTest7EE.crt
+crls = TrustAnchorRootCRL.crl,MappingFromanyPolicyCACRL.crl
+
+id = 4.10.8
+name = Invalid Mapping To anyPolicy Test8
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,MappingToanyPolicyCACert.crt,InvalidMappingToanyPolicyTest8EE.crt
+crls = TrustAnchorRootCRL.crl,MappingToanyPolicyCACRL.crl
+
+id = 4.10.9
+name = Valid Policy Mapping Test9
+expected = valid
+certs = TrustAnchorRootCertificate.crt,PanyPolicyMapping1to2CACert.crt,ValidPolicyMappingTest9EE.crt
+crls = TrustAnchorRootCRL.crl,PanyPolicyMapping1to2CACRL.crl
+
+id = 4.10.10
+name = Invalid Policy Mapping Test10
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,GoodCACert.crt,GoodsubCAPanyPolicyMapping1to2CACert.crt,InvalidPolicyMappingTest10EE.crt
+crls = TrustAnchorRootCRL.crl,GoodCACRL.crl,GoodsubCAPanyPolicyMapping1to2CACRL.crl
+
+id = 4.10.11
+name = Valid Policy Mapping Test11
+expected = valid
+certs = TrustAnchorRootCertificate.crt,GoodCACert.crt,GoodsubCAPanyPolicyMapping1to2CACert.crt,ValidPolicyMappingTest11EE.crt
+crls = TrustAnchorRootCRL.crl,GoodCACRL.crl,GoodsubCAPanyPolicyMapping1to2CACRL.crl
+
+id = 4.10.12-1
+name = Valid Policy Mapping Test12
+expected = valid
+policies = 2.16.840.1.101.3.2.1.48.1
+certs = TrustAnchorRootCertificate.crt,P12Mapping1to3CACert.crt,ValidPolicyMappingTest12EE.crt
+crls = TrustAnchorRootCRL.crl,P12Mapping1to3CACRL.crl
+
+id = 4.10.12-2
+name = Valid Policy Mapping Test12
+expected = valid
+policies = 2.16.840.1.101.3.2.1.48.2
+certs = TrustAnchorRootCertificate.crt,P12Mapping1to3CACert.crt,ValidPolicyMappingTest12EE.crt
+crls = TrustAnchorRootCRL.crl,P12Mapping1to3CACRL.crl
+
+id = 4.10.13
+name = Valid Policy Mapping Test13
+expected = valid
+certs = TrustAnchorRootCertificate.crt,P1anyPolicyMapping1to2CACert.crt,ValidPolicyMappingTest13EE.crt
+crls = TrustAnchorRootCRL.crl,P1anyPolicyMapping1to2CACRL.crl
+
+id = 4.10.14
+name = Valid Policy Mapping Test14
+expected = valid
+certs = TrustAnchorRootCertificate.crt,P1anyPolicyMapping1to2CACert.crt,ValidPolicyMappingTest14EE.crt
+crls = TrustAnchorRootCRL.crl,P1anyPolicyMapping1to2CACRL.crl
+
+id = 4.11.1
+name = Invalid inhibitPolicyMapping Test1
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,inhibitPolicyMapping0CACert.crt,inhibitPolicyMapping0subCACert.crt,InvalidinhibitPolicyMappingTest1EE.crt
+crls = TrustAnchorRootCRL.crl,inhibitPolicyMapping0CACRL.crl,inhibitPolicyMapping0subCACRL.crl
+
+id = 4.11.2
+name = Valid inhibitPolicyMapping Test2
+expected = valid
+certs = TrustAnchorRootCertificate.crt,inhibitPolicyMapping1P12CACert.crt,inhibitPolicyMapping1P12subCACert.crt,ValidinhibitPolicyMappingTest2EE.crt
+crls = TrustAnchorRootCRL.crl,inhibitPolicyMapping1P12CACRL.crl,inhibitPolicyMapping1P12subCACRL.crl
+
+id = 4.11.3
+name = Invalid inhibitPolicyMapping Test3
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,inhibitPolicyMapping1P12CACert.crt,inhibitPolicyMapping1P12subCACert.crt,inhibitPolicyMapping1P12subsubCACert.crt,InvalidinhibitPolicyMappingTest3EE.crt
+crls = TrustAnchorRootCRL.crl,inhibitPolicyMapping1P12CACRL.crl,inhibitPolicyMapping1P12subCACRL.crl,inhibitPolicyMapping1P12subsubCACRL.crl
+
+id = 4.11.4
+name = Valid inhibitPolicyMapping Test4
+expected = valid
+certs = TrustAnchorRootCertificate.crt,inhibitPolicyMapping1P12CACert.crt,inhibitPolicyMapping1P12subCACert.crt,inhibitPolicyMapping1P12subsubCACert.crt,ValidinhibitPolicyMappingTest4EE.crt
+crls = TrustAnchorRootCRL.crl,inhibitPolicyMapping1P12CACRL.crl,inhibitPolicyMapping1P12subCACRL.crl,inhibitPolicyMapping1P12subsubCACRL.crl
+
+id = 4.11.5
+name = Invalid inhibitPolicyMapping Test5
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,inhibitPolicyMapping5CACert.crt,inhibitPolicyMapping5subCACert.crt,inhibitPolicyMapping5subsubCACert.crt,inhibitPolicyMapping5subsubsubCACert.crt,InvalidinhibitPolicyMappingTest5EE.crt
+crls = TrustAnchorRootCRL.crl,inhibitPolicyMapping5CACRL.crl,inhibitPolicyMapping5subCACRL.crl,inhibitPolicyMapping5subsubCACRL.crl,inhibitPolicyMapping5subsubsubCACRL.crl
+
+id = 4.11.6
+name = Invalid inhibitPolicyMapping Test6
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,inhibitPolicyMapping1P12CACert.crt,inhibitPolicyMapping1P12subCAIPM5Cert.crt,inhibitPolicyMapping1P12subsubCAIPM5Cert.crt,InvalidinhibitPolicyMappingTest6EE.crt
+crls = TrustAnchorRootCRL.crl,inhibitPolicyMapping1P12CACRL.crl,inhibitPolicyMapping1P12subCAIPM5CRL.crl,inhibitPolicyMapping1P12subsubCAIPM5CRL.crl
+
+id = 4.11.7
+name = Valid Self-Issued inhibitPolicyMapping Test7
+expected = valid
+certs = TrustAnchorRootCertificate.crt,inhibitPolicyMapping1P1CACert.crt,inhibitPolicyMapping1P1SelfIssuedCACert.crt,inhibitPolicyMapping1P1subCACert.crt,ValidSelfIssuedinhibitPolicyMappingTest7EE.crt
+crls = TrustAnchorRootCRL.crl,inhibitPolicyMapping1P1CACRL.crl,inhibitPolicyMapping1P1subCACRL.crl
+
+id = 4.11.8
+name = Invalid Self-Issued inhibitPolicyMapping Test8
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,inhibitPolicyMapping1P1CACert.crt,inhibitPolicyMapping1P1SelfIssuedCACert.crt,inhibitPolicyMapping1P1subCACert.crt,inhibitPolicyMapping1P1subsubCACert.crt,InvalidSelfIssuedinhibitPolicyMappingTest8EE.crt
+crls = TrustAnchorRootCRL.crl,inhibitPolicyMapping1P1CACRL.crl,inhibitPolicyMapping1P1subCACRL.crl,inhibitPolicyMapping1P1subsubCACRL.crl
+
+id = 4.11.9
+name = Invalid Self-Issued inhibitPolicyMapping Test9
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,inhibitPolicyMapping1P1CACert.crt,inhibitPolicyMapping1P1SelfIssuedCACert.crt,inhibitPolicyMapping1P1subCACert.crt,inhibitPolicyMapping1P1subsubCACert.crt,InvalidSelfIssuedinhibitPolicyMappingTest9EE.crt
+crls = TrustAnchorRootCRL.crl,inhibitPolicyMapping1P1CACRL.crl,inhibitPolicyMapping1P1subCACRL.crl,inhibitPolicyMapping1P1subsubCACRL.crl
+
+id = 4.11.10
+name = Invalid Self-Issued inhibitPolicyMapping Test10
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,inhibitPolicyMapping1P1CACert.crt,inhibitPolicyMapping1P1SelfIssuedCACert.crt,inhibitPolicyMapping1P1subCACert.crt,inhibitPolicyMapping1P1SelfIssuedsubCACert.crt,InvalidSelfIssuedinhibitPolicyMappingTest10EE.crt
+crls = TrustAnchorRootCRL.crl,inhibitPolicyMapping1P1CACRL.crl,inhibitPolicyMapping1P1subCACRL.crl
+
+id = 4.11.11
+name = Invalid Self-Issued inhibitPolicyMapping Test11
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,inhibitPolicyMapping1P1CACert.crt,inhibitPolicyMapping1P1SelfIssuedCACert.crt,inhibitPolicyMapping1P1subCACert.crt,inhibitPolicyMapping1P1SelfIssuedsubCACert.crt,InvalidSelfIssuedinhibitPolicyMappingTest11EE.crt
+crls = TrustAnchorRootCRL.crl,inhibitPolicyMapping1P1CACRL.crl,inhibitPolicyMapping1P1subCACRL.crl
+
+id = 4.12.1
+name = Invalid inhibitAnyPolicy Test1
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,inhibitAnyPolicy0CACert.crt,InvalidinhibitAnyPolicyTest1EE.crt
+crls = TrustAnchorRootCRL.crl,inhibitAnyPolicy0CACRL.crl
+
+id = 4.12.2
+name = Valid inhibitAnyPolicy Test2
+expected = valid
+certs = TrustAnchorRootCertificate.crt,inhibitAnyPolicy0CACert.crt,ValidinhibitAnyPolicyTest2EE.crt
+crls = TrustAnchorRootCRL.crl,inhibitAnyPolicy0CACRL.crl
+
+id = 4.12.3-1
+name = inhibitAnyPolicy Test3
+expected = valid
+certs = TrustAnchorRootCertificate.crt,inhibitAnyPolicy1CACert.crt,inhibitAnyPolicy1subCA1Cert.crt,inhibitAnyPolicyTest3EE.crt
+crls = TrustAnchorRootCRL.crl,inhibitAnyPolicy1CACRL.crl,inhibitAnyPolicy1subCA1CRL.crl
+
+id = 4.12.3-2
+name = inhibitAnyPolicy Test3
+expected = invalid
+inhibit_any = true
+certs = TrustAnchorRootCertificate.crt,inhibitAnyPolicy1CACert.crt,inhibitAnyPolicy1subCA1Cert.crt,inhibitAnyPolicyTest3EE.crt
+crls = TrustAnchorRootCRL.crl,inhibitAnyPolicy1CACRL.crl,inhibitAnyPolicy1subCA1CRL.crl
+
+id = 4.12.4
+name = Invalid inhibitAnyPolicy Test4
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,inhibitAnyPolicy1CACert.crt,inhibitAnyPolicy1subCA1Cert.crt,InvalidinhibitAnyPolicyTest4EE.crt
+crls = TrustAnchorRootCRL.crl,inhibitAnyPolicy1CACRL.crl,inhibitAnyPolicy1subCA1CRL.crl
+
+id = 4.12.5
+name = Invalid inhibitAnyPolicy Test5
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,inhibitAnyPolicy5CACert.crt,inhibitAnyPolicy5subCACert.crt,inhibitAnyPolicy5subsubCACert.crt,InvalidinhibitAnyPolicyTest5EE.crt
+crls = TrustAnchorRootCRL.crl,inhibitAnyPolicy5CACRL.crl,inhibitAnyPolicy5subCACRL.crl,inhibitAnyPolicy5subsubCACRL.crl
+
+id = 4.12.6
+name = Invalid inhibitAnyPolicy Test6
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,inhibitAnyPolicy1CACert.crt,inhibitAnyPolicy1subCAIAP5Cert.crt,InvalidinhibitAnyPolicyTest6EE.crt
+crls = TrustAnchorRootCRL.crl,inhibitAnyPolicy1CACRL.crl,inhibitAnyPolicy1subCAIAP5CRL.crl
+
+id = 4.12.7
+name = Valid Self-Issued inhibitAnyPolicy Test7
+expected = valid
+certs = TrustAnchorRootCertificate.crt,inhibitAnyPolicy1CACert.crt,inhibitAnyPolicy1SelfIssuedCACert.crt,inhibitAnyPolicy1subCA2Cert.crt,ValidSelfIssuedinhibitAnyPolicyTest7EE.crt
+crls = TrustAnchorRootCRL.crl,inhibitAnyPolicy1CACRL.crl,inhibitAnyPolicy1subCA2CRL.crl
+
+id = 4.12.8
+name = Invalid Self-Issued inhibitAnyPolicy Test8
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,inhibitAnyPolicy1CACert.crt,inhibitAnyPolicy1SelfIssuedCACert.crt,inhibitAnyPolicy1subCA2Cert.crt,inhibitAnyPolicy1subsubCA2Cert.crt,InvalidSelfIssuedinhibitAnyPolicyTest8EE.crt
+crls = TrustAnchorRootCRL.crl,inhibitAnyPolicy1CACRL.crl,inhibitAnyPolicy1subCA2CRL.crl,inhibitAnyPolicy1subsubCA2CRL.crl
+
+id = 4.12.9
+name = Valid Self-Issued inhibitAnyPolicy Test9
+expected = valid
+certs = TrustAnchorRootCertificate.crt,inhibitAnyPolicy1CACert.crt,inhibitAnyPolicy1SelfIssuedCACert.crt,inhibitAnyPolicy1subCA2Cert.crt,inhibitAnyPolicy1SelfIssuedsubCA2Cert.crt,ValidSelfIssuedinhibitAnyPolicyTest9EE.crt
+crls = TrustAnchorRootCRL.crl,inhibitAnyPolicy1CACRL.crl,inhibitAnyPolicy1subCA2CRL.crl
+
+id = 4.12.10
+name = Invalid Self-Issued inhibitAnyPolicy Test10
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,inhibitAnyPolicy1CACert.crt,inhibitAnyPolicy1SelfIssuedCACert.crt,inhibitAnyPolicy1subCA2Cert.crt,InvalidSelfIssuedinhibitAnyPolicyTest10EE.crt
+crls = TrustAnchorRootCRL.crl,inhibitAnyPolicy1CACRL.crl,inhibitAnyPolicy1subCA2CRL.crl
+
+id = 4.13.1
+name = Valid DN nameConstraints Test1
+expected = valid
+certs = TrustAnchorRootCertificate.crt,nameConstraintsDN1CACert.crt,ValidDNnameConstraintsTest1EE.crt
+crls = TrustAnchorRootCRL.crl,nameConstraintsDN1CACRL.crl
+
+id = 4.13.2
+name = Invalid DN nameConstraints Test2
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,nameConstraintsDN1CACert.crt,InvalidDNnameConstraintsTest2EE.crt
+crls = TrustAnchorRootCRL.crl,nameConstraintsDN1CACRL.crl
+
+id = 4.13.3
+name = Invalid DN nameConstraints Test3
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,nameConstraintsDN1CACert.crt,InvalidDNnameConstraintsTest3EE.crt
+crls = TrustAnchorRootCRL.crl,nameConstraintsDN1CACRL.crl
+
+id = 4.13.4
+name = Valid DN nameConstraints Test4
+expected = valid
+certs = TrustAnchorRootCertificate.crt,nameConstraintsDN1CACert.crt,ValidDNnameConstraintsTest4EE.crt
+crls = TrustAnchorRootCRL.crl,nameConstraintsDN1CACRL.crl
+
+id = 4.13.5
+name = Valid DN nameConstraints Test5
+expected = valid
+certs = TrustAnchorRootCertificate.crt,nameConstraintsDN2CACert.crt,ValidDNnameConstraintsTest5EE.crt
+crls = TrustAnchorRootCRL.crl,nameConstraintsDN2CACRL.crl
+
+id = 4.13.6
+name = Valid DN nameConstraints Test6
+expected = valid
+certs = TrustAnchorRootCertificate.crt,nameConstraintsDN3CACert.crt,ValidDNnameConstraintsTest6EE.crt
+crls = TrustAnchorRootCRL.crl,nameConstraintsDN3CACRL.crl
+
+id = 4.13.7
+name = Invalid DN nameConstraints Test7
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,nameConstraintsDN3CACert.crt,InvalidDNnameConstraintsTest7EE.crt
+crls = TrustAnchorRootCRL.crl,nameConstraintsDN3CACRL.crl
+
+id = 4.13.8
+name = Invalid DN nameConstraints Test8
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,nameConstraintsDN4CACert.crt,InvalidDNnameConstraintsTest8EE.crt
+crls = TrustAnchorRootCRL.crl,nameConstraintsDN4CACRL.crl
+
+id = 4.13.9
+name = Invalid DN nameConstraints Test9
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,nameConstraintsDN4CACert.crt,InvalidDNnameConstraintsTest9EE.crt
+crls = TrustAnchorRootCRL.crl,nameConstraintsDN4CACRL.crl
+
+id = 4.13.10
+name = Invalid DN nameConstraints Test10
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,nameConstraintsDN5CACert.crt,InvalidDNnameConstraintsTest10EE.crt
+crls = TrustAnchorRootCRL.crl,nameConstraintsDN5CACRL.crl
+
+id = 4.13.11
+name = Valid DN nameConstraints Test11
+expected = valid
+certs = TrustAnchorRootCertificate.crt,nameConstraintsDN5CACert.crt,ValidDNnameConstraintsTest11EE.crt
+crls = TrustAnchorRootCRL.crl,nameConstraintsDN5CACRL.crl
+
+id = 4.13.12
+name = Invalid DN nameConstraints Test12
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,nameConstraintsDN1CACert.crt,nameConstraintsDN1subCA1Cert.crt,InvalidDNnameConstraintsTest12EE.crt
+crls = TrustAnchorRootCRL.crl,nameConstraintsDN1CACRL.crl,nameConstraintsDN1subCA1CRL.crl
+
+id = 4.13.13
+name = Invalid DN nameConstraints Test13
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,nameConstraintsDN1CACert.crt,nameConstraintsDN1subCA2Cert.crt,InvalidDNnameConstraintsTest13EE.crt
+crls = TrustAnchorRootCRL.crl,nameConstraintsDN1CACRL.crl,nameConstraintsDN1subCA2CRL.crl
+
+id = 4.13.14
+name = Valid DN nameConstraints Test14
+expected = valid
+certs = TrustAnchorRootCertificate.crt,nameConstraintsDN1CACert.crt,nameConstraintsDN1subCA2Cert.crt,ValidDNnameConstraintsTest14EE.crt
+crls = TrustAnchorRootCRL.crl,nameConstraintsDN1CACRL.crl,nameConstraintsDN1subCA2CRL.crl
+
+id = 4.13.15
+name = Invalid DN nameConstraints Test15
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,nameConstraintsDN3CACert.crt,nameConstraintsDN3subCA1Cert.crt,InvalidDNnameConstraintsTest15EE.crt
+crls = TrustAnchorRootCRL.crl,nameConstraintsDN3CACRL.crl,nameConstraintsDN3subCA1CRL.crl
+
+id = 4.13.16
+name = Invalid DN nameConstraints Test16
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,nameConstraintsDN3CACert.crt,nameConstraintsDN3subCA1Cert.crt,InvalidDNnameConstraintsTest16EE.crt
+crls = TrustAnchorRootCRL.crl,nameConstraintsDN3CACRL.crl,nameConstraintsDN3subCA1CRL.crl
+
+id = 4.13.17
+name = Invalid DN nameConstraints Test17
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,nameConstraintsDN3CACert.crt,nameConstraintsDN3subCA2Cert.crt,InvalidDNnameConstraintsTest17EE.crt
+crls = TrustAnchorRootCRL.crl,nameConstraintsDN3CACRL.crl,nameConstraintsDN3subCA2CRL.crl
+
+id = 4.13.18
+name = Valid DN nameConstraints Test18
+expected = valid
+certs = TrustAnchorRootCertificate.crt,nameConstraintsDN3CACert.crt,nameConstraintsDN3subCA2Cert.crt,ValidDNnameConstraintsTest18EE.crt
+crls = TrustAnchorRootCRL.crl,nameConstraintsDN3CACRL.crl,nameConstraintsDN3subCA2CRL.crl
+
+id = 4.13.19
+name = Valid Self-Issued DN nameConstraints Test19
+expected = valid
+certs = TrustAnchorRootCertificate.crt,nameConstraintsDN1CACert.crt,nameConstraintsDN1SelfIssuedCACert.crt,ValidDNnameConstraintsTest19EE.crt
+crls = TrustAnchorRootCRL.crl,nameConstraintsDN1CACRL.crl
+
+id = 4.13.20
+name = Invalid Self-Issued DN nameConstraints Test20
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,nameConstraintsDN1CACert.crt,InvalidDNnameConstraintsTest20EE.crt
+crls = TrustAnchorRootCRL.crl,nameConstraintsDN1CACRL.crl
+
+id = 4.13.21
+name = Valid RFC822 nameConstraints Test21 �
+expected = valid
+certs = TrustAnchorRootCertificate.crt,nameConstraintsRFC822CA1Cert.crt,ValidRFC822nameConstraintsTest21EE.crt
+crls = TrustAnchorRootCRL.crl,nameConstraintsRFC822CA1CRL.crl
+
+id = 4.13.22
+name = Invalid RFC822 nameConstraints Test22
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,nameConstraintsRFC822CA1Cert.crt,InvalidRFC822nameConstraintsTest22EE.crt
+crls = TrustAnchorRootCRL.crl,nameConstraintsRFC822CA1CRL.crl
+
+id = 4.13.23
+name = Valid RFC822 nameConstraints Test23
+expected = valid
+certs = TrustAnchorRootCertificate.crt,nameConstraintsRFC822CA2Cert.crt,ValidRFC822nameConstraintsTest23EE.crt
+crls = TrustAnchorRootCRL.crl,nameConstraintsRFC822CA2CRL.crl
+
+id = 4.13.24
+name = Invalid RFC822 nameConstraints Test24 �
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,nameConstraintsRFC822CA2Cert.crt,InvalidRFC822nameConstraintsTest24EE.crt
+crls = TrustAnchorRootCRL.crl,nameConstraintsRFC822CA2CRL.crl
+
+id = 4.13.25
+name = Valid RFC822 nameConstraints Test25
+expected = valid
+certs = TrustAnchorRootCertificate.crt,nameConstraintsRFC822CA3Cert.crt,ValidRFC822nameConstraintsTest25EE.crt
+crls = TrustAnchorRootCRL.crl,nameConstraintsRFC822CA3CRL.crl
+
+id = 4.13.26
+name = Invalid RFC822 nameConstraints Test26
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,nameConstraintsRFC822CA3Cert.crt,InvalidRFC822nameConstraintsTest26EE.crt
+crls = TrustAnchorRootCRL.crl,nameConstraintsRFC822CA3CRL.crl
+
+id = 4.13.27
+name = Valid DN and RFC822 nameConstraints Test27
+expected = valid
+certs = TrustAnchorRootCertificate.crt,nameConstraintsDN1CACert.crt,nameConstraintsDN1subCA3Cert.crt,ValidDNandRFC822nameConstraintsTest27EE.crt
+crls = TrustAnchorRootCRL.crl,nameConstraintsDN1CACRL.crl,nameConstraintsDN1subCA3CRL.crl
+
+id = 4.13.28
+name = Invalid DN and RFC822 nameConstraints Test28
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,nameConstraintsDN1CACert.crt,nameConstraintsDN1subCA3Cert.crt,InvalidDNandRFC822nameConstraintsTest28EE.crt
+crls = TrustAnchorRootCRL.crl,nameConstraintsDN1CACRL.crl,nameConstraintsDN1subCA3CRL.crl
+
+id = 4.13.29
+name = Invalid DN and RFC822 nameConstraints Test29
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,nameConstraintsDN1CACert.crt,nameConstraintsDN1subCA3Cert.crt,InvalidDNandRFC822nameConstraintsTest29EE.crt
+crls = TrustAnchorRootCRL.crl,nameConstraintsDN1CACRL.crl,nameConstraintsDN1subCA3CRL.crl
+
+id = 4.13.30
+name = Valid DNS nameConstraints Test30
+expected = valid
+certs = TrustAnchorRootCertificate.crt,nameConstraintsDNS1CACert.crt,ValidDNSnameConstraintsTest30EE.crt
+crls = TrustAnchorRootCRL.crl,nameConstraintsDNS1CACRL.crl
+
+id = 4.13.31
+name = Invalid DNS nameConstraints Test31
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,nameConstraintsDNS1CACert.crt,InvalidDNSnameConstraintsTest31EE.crt
+crls = TrustAnchorRootCRL.crl,nameConstraintsDNS1CACRL.crl
+
+id = 4.13.32
+name = Valid DNS nameConstraints Test32
+expected = valid
+certs = TrustAnchorRootCertificate.crt,nameConstraintsDNS2CACert.crt,ValidDNSnameConstraintsTest32EE.crt
+crls = TrustAnchorRootCRL.crl,nameConstraintsDNS2CACRL.crl
+
+id = 4.13.33
+name = Invalid DNS nameConstraints Test33
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,nameConstraintsDNS2CACert.crt,InvalidDNSnameConstraintsTest33EE.crt
+crls = TrustAnchorRootCRL.crl,nameConstraintsDNS2CACRL.crl
+
+id = 4.13.34
+name = Valid URI nameConstraints Test34
+expected = valid
+certs = TrustAnchorRootCertificate.crt,nameConstraintsURI1CACert.crt,ValidURInameConstraintsTest34EE.crt
+crls = TrustAnchorRootCRL.crl,nameConstraintsURI1CACRL.crl
+
+id = 4.13.35
+name = Invalid URI nameConstraints Test35
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,nameConstraintsURI1CACert.crt,InvalidURInameConstraintsTest35EE.crt
+crls = TrustAnchorRootCRL.crl,nameConstraintsURI1CACRL.crl
+
+id = 4.13.36
+name = Valid URI nameConstraints Test36 �
+expected = valid
+certs = TrustAnchorRootCertificate.crt,nameConstraintsURI2CACert.crt,ValidURInameConstraintsTest36EE.crt
+crls = TrustAnchorRootCRL.crl,nameConstraintsURI2CACRL.crl
+
+id = 4.13.37
+name = Invalid URI nameConstraints Test37
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,nameConstraintsURI2CACert.crt,InvalidURInameConstraintsTest37EE.crt
+crls = TrustAnchorRootCRL.crl,nameConstraintsURI2CACRL.crl
+
+id = 4.13.38
+name = Invalid DNS nameConstraints Test38
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,nameConstraintsDNS1CACert.crt,InvalidDNSnameConstraintsTest38EE.crt
+crls = TrustAnchorRootCRL.crl,nameConstraintsDNS1CACRL.crl
+
+id = 4.14.1
+name = Valid distributionPoint Test1
+expected = valid
+certs = TrustAnchorRootCertificate.crt,distributionPoint1CACert.crt,ValiddistributionPointTest1EE.crt
+crls = TrustAnchorRootCRL.crl,distributionPoint1CACRL.crl
+
+id = 4.14.2
+name = Invalid distributionPoint Test2
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,distributionPoint1CACert.crt,InvaliddistributionPointTest2EE.crt
+crls = TrustAnchorRootCRL.crl,distributionPoint1CACRL.crl
+
+id = 4.14.3
+name = Invalid distributionPoint Test3
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,distributionPoint1CACert.crt,InvaliddistributionPointTest3EE.crt
+crls = TrustAnchorRootCRL.crl,distributionPoint1CACRL.crl
+
+id = 4.14.4
+name = Valid distributionPoint Test4
+expected = valid
+certs = TrustAnchorRootCertificate.crt,distributionPoint1CACert.crt,ValiddistributionPointTest4EE.crt
+crls = TrustAnchorRootCRL.crl,distributionPoint1CACRL.crl
+
+id = 4.14.5
+name = Valid distributionPoint Test5
+expected = valid
+certs = TrustAnchorRootCertificate.crt,distributionPoint2CACert.crt,ValiddistributionPointTest5EE.crt
+crls = TrustAnchorRootCRL.crl,distributionPoint2CACRL.crl
+
+id = 4.14.6
+name = Invalid distributionPoint Test6
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,distributionPoint2CACert.crt,InvaliddistributionPointTest6EE.crt
+crls = TrustAnchorRootCRL.crl,distributionPoint2CACRL.crl
+
+id = 4.14.7
+name = Valid distributionPoint Test7
+expected = valid
+certs = TrustAnchorRootCertificate.crt,distributionPoint2CACert.crt,ValiddistributionPointTest7EE.crt
+crls = TrustAnchorRootCRL.crl,distributionPoint2CACRL.crl
+
+id = 4.14.8
+name = Invalid distributionPoint Test8
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,distributionPoint2CACert.crt,InvaliddistributionPointTest8EE.crt
+crls = TrustAnchorRootCRL.crl,distributionPoint2CACRL.crl
+
+id = 4.14.9
+name = Invalid distributionPoint Test9
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,distributionPoint2CACert.crt,InvaliddistributionPointTest9EE.crt
+crls = TrustAnchorRootCRL.crl,distributionPoint2CACRL.crl
+
+id = 4.14.10
+name = Valid No issuingDistributionPoint Test10
+expected = valid
+certs = TrustAnchorRootCertificate.crt,NoissuingDistributionPointCACert.crt,ValidNoissuingDistributionPointTest10EE.crt
+crls = TrustAnchorRootCRL.crl,NoissuingDistributionPointCACRL.crl
+
+id = 4.14.11
+name = Invalid onlyContainsUserCerts CRL Test11
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,onlyContainsUserCertsCACert.crt,InvalidonlyContainsUserCertsTest11EE.crt
+crls = TrustAnchorRootCRL.crl,onlyContainsUserCertsCACRL.crl
+
+id = 4.14.12
+name = Invalid onlyContainsCACerts CRL Test12
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,onlyContainsCACertsCACert.crt,InvalidonlyContainsCACertsTest12EE.crt
+crls = TrustAnchorRootCRL.crl,onlyContainsCACertsCACRL.crl
+
+id = 4.14.13
+name = Valid onlyContainsCACerts CRL Test13
+expected = valid
+certs = TrustAnchorRootCertificate.crt,onlyContainsCACertsCACert.crt,ValidonlyContainsCACertsTest13EE.crt
+crls = TrustAnchorRootCRL.crl,onlyContainsCACertsCACRL.crl
+
+id = 4.14.14
+name = Invalid onlyContainsAttributeCerts Test14
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,onlyContainsAttributeCertsCACert.crt,InvalidonlyContainsAttributeCertsTest14EE.crt
+crls = TrustAnchorRootCRL.crl,onlyContainsAttributeCertsCACRL.crl
+
+id = 4.14.15
+name = Invalid onlySomeReasons Test15
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,onlySomeReasonsCA1Cert.crt,InvalidonlySomeReasonsTest15EE.crt
+crls = TrustAnchorRootCRL.crl,onlySomeReasonsCA1compromiseCRL.crl,onlySomeReasonsCA1otherreasonsCRL.crl
+
+id = 4.14.16
+name = Invalid onlySomeReasons Test16
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,onlySomeReasonsCA1Cert.crt,InvalidonlySomeReasonsTest16EE.crt
+crls = TrustAnchorRootCRL.crl,onlySomeReasonsCA1compromiseCRL.crl,onlySomeReasonsCA1otherreasonsCRL.crl
+
+id = 4.14.17
+name = Invalid onlySomeReasons Test17
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,onlySomeReasonsCA2Cert.crt,InvalidonlySomeReasonsTest17EE.crt
+crls = TrustAnchorRootCRL.crl,onlySomeReasonsCA2CRL1.crl,onlySomeReasonsCA2CRL2.crl
+
+id = 4.14.18
+name = Valid onlySomeReasons Test18
+expected = valid
+certs = TrustAnchorRootCertificate.crt,onlySomeReasonsCA3Cert.crt,ValidonlySomeReasonsTest18EE.crt
+crls = TrustAnchorRootCRL.crl,onlySomeReasonsCA3compromiseCRL.crl,onlySomeReasonsCA3otherreasonsCRL.crl
+
+id = 4.14.19
+name = Valid onlySomeReasons Test19
+expected = valid
+certs = TrustAnchorRootCertificate.crt,onlySomeReasonsCA4Cert.crt,ValidonlySomeReasonsTest19EE.crt
+crls = TrustAnchorRootCRL.crl,onlySomeReasonsCA4compromiseCRL.crl,onlySomeReasonsCA4otherreasonsCRL.crl
+
+id = 4.14.20
+name = Invalid onlySomeReasons Test20
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,onlySomeReasonsCA4Cert.crt,InvalidonlySomeReasonsTest20EE.crt
+crls = TrustAnchorRootCRL.crl,onlySomeReasonsCA4compromiseCRL.crl,onlySomeReasonsCA4otherreasonsCRL.crl
+
+id = 4.14.21
+name = Invalid onlySomeReasons Test21
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,onlySomeReasonsCA4Cert.crt,InvalidonlySomeReasonsTest21EE.crt
+crls = TrustAnchorRootCRL.crl,onlySomeReasonsCA4compromiseCRL.crl,onlySomeReasonsCA4otherreasonsCRL.crl
+
+id = 4.14.22
+name = Valid IDP with indirectCRL Test22
+expected = valid
+certs = TrustAnchorRootCertificate.crt,indirectCRLCA1Cert.crt,ValidIDPwithindirectCRLTest22EE.crt
+crls = TrustAnchorRootCRL.crl,indirectCRLCA1CRL.crl
+
+id = 4.14.23
+name = Invalid IDP with indirectCRL Test23
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,indirectCRLCA1Cert.crt,InvalidIDPwithindirectCRLTest23EE.crt
+crls = TrustAnchorRootCRL.crl,indirectCRLCA1CRL.crl
+
+id = 4.14.24
+name = Valid IDP with indirectCRL Test24
+expected = valid
+certs = TrustAnchorRootCertificate.crt,indirectCRLCA2Cert.crt,indirectCRLCA1Cert.crt,ValidIDPwithindirectCRLTest24EE.crt
+crls = TrustAnchorRootCRL.crl,indirectCRLCA1CRL.crl
+
+id = 4.14.25
+name = Valid IDP with indirectCRL Test25
+expected = valid
+certs = TrustAnchorRootCertificate.crt,indirectCRLCA2Cert.crt,indirectCRLCA1Cert.crt,ValidIDPwithindirectCRLTest25EE.crt
+crls = TrustAnchorRootCRL.crl,indirectCRLCA1CRL.crl
+
+id = 4.14.26
+name = Invalid IDP with indirectCRL Test26
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,indirectCRLCA2Cert.crt,indirectCRLCA1Cert.crt,InvalidIDPwithindirectCRLTest26EE.crt
+crls = TrustAnchorRootCRL.crl,indirectCRLCA1CRL.crl
+
+id = 4.14.27
+name = Invalid cRLIssuer Test27
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,indirectCRLCA2Cert.crt,GoodCACert.crt,InvalidcRLIssuerTest27EE.crt
+crls = TrustAnchorRootCRL.crl,GoodCACRL.crl
+
+id = 4.14.28
+name = Valid cRLIssuer Test28
+expected = valid
+certs = TrustAnchorRootCertificate.crt,indirectCRLCA3Cert.crt,indirectCRLCA3cRLIssuerCert.crt,ValidcRLIssuerTest28EE.crt
+crls = TrustAnchorRootCRL.crl,indirectCRLCA3CRL.crl,indirectCRLCA3cRLIssuerCRL.crl
+
+id = 4.14.29
+name = Valid cRLIssuer Test29
+expected = valid
+certs = TrustAnchorRootCertificate.crt,indirectCRLCA3Cert.crt,indirectCRLCA3cRLIssuerCert.crt,ValidcRLIssuerTest29EE.crt
+crls = TrustAnchorRootCRL.crl,indirectCRLCA3CRL.crl,indirectCRLCA3cRLIssuerCRL.crl
+
+id = 4.14.30
+name = Valid cRLIssuer Test30
+expected = valid
+certs = TrustAnchorRootCertificate.crt,indirectCRLCA4Cert.crt,indirectCRLCA4cRLIssuerCert.crt,ValidcRLIssuerTest30EE.crt
+crls = TrustAnchorRootCRL.crl,indirectCRLCA4cRLIssuerCRL.crl
+
+id = 4.14.31
+name = Invalid cRLIssuer Test31
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,indirectCRLCA5Cert.crt,indirectCRLCA6Cert.crt,InvalidcRLIssuerTest31EE.crt
+crls = TrustAnchorRootCRL.crl,indirectCRLCA5CRL.crl
+
+id = 4.14.32
+name = Invalid cRLIssuer Test32
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,indirectCRLCA5Cert.crt,indirectCRLCA6Cert.crt,InvalidcRLIssuerTest32EE.crt
+crls = TrustAnchorRootCRL.crl,indirectCRLCA5CRL.crl
+
+id = 4.14.33
+name = Valid cRLIssuer Test33
+expected = valid
+certs = TrustAnchorRootCertificate.crt,indirectCRLCA5Cert.crt,indirectCRLCA6Cert.crt,ValidcRLIssuerTest33EE.crt
+crls = TrustAnchorRootCRL.crl,indirectCRLCA5CRL.crl
+
+id = 4.14.34
+name = Invalid cRLIssuer Test34
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,indirectCRLCA5Cert.crt,InvalidcRLIssuerTest34EE.crt
+crls = TrustAnchorRootCRL.crl,indirectCRLCA5CRL.crl
+
+id = 4.14.35
+name = Invalid cRLIssuer Test35
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,indirectCRLCA5Cert.crt,InvalidcRLIssuerTest35EE.crt
+crls = TrustAnchorRootCRL.crl,indirectCRLCA5CRL.crl
+
+id = 4.15.1
+name = Invalid deltaCRLIndicator No Base Test1
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,deltaCRLIndicatorNoBaseCACert.crt,InvaliddeltaCRLIndicatorNoBaseTest1EE.crt
+crls = TrustAnchorRootCRL.crl,deltaCRLIndicatorNoBaseCACRL.crl
+
+id = 4.15.2
+name = Valid delta-CRL Test2
+expected = valid
+certs = TrustAnchorRootCertificate.crt,deltaCRLCA1Cert.crt,ValiddeltaCRLTest2EE.crt
+crls = TrustAnchorRootCRL.crl,deltaCRLCA1CRL.crl,deltaCRLCA1deltaCRL.crl
+
+id = 4.15.3
+name = Invalid delta-CRL Test3
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,deltaCRLCA1Cert.crt,InvaliddeltaCRLTest3EE.crt
+crls = TrustAnchorRootCRL.crl,deltaCRLCA1CRL.crl,deltaCRLCA1deltaCRL.crl
+
+id = 4.15.4
+name = Invalid delta-CRL Test4
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,deltaCRLCA1Cert.crt,InvaliddeltaCRLTest4EE.crt
+crls = TrustAnchorRootCRL.crl,deltaCRLCA1CRL.crl,deltaCRLCA1deltaCRL.crl
+
+id = 4.15.5
+name = Valid delta-CRL Test5
+expected = valid
+certs = TrustAnchorRootCertificate.crt,deltaCRLCA1Cert.crt,ValiddeltaCRLTest5EE.crt
+crls = TrustAnchorRootCRL.crl,deltaCRLCA1CRL.crl,deltaCRLCA1deltaCRL.crl
+
+id = 4.15.6
+name = Invalid delta-CRL Test6
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,deltaCRLCA1Cert.crt,InvaliddeltaCRLTest6EE.crt
+crls = TrustAnchorRootCRL.crl,deltaCRLCA1CRL.crl,deltaCRLCA1deltaCRL.crl
+
+id = 4.15.7
+name = Valid delta-CRL Test7
+expected = valid
+certs = TrustAnchorRootCertificate.crt,deltaCRLCA1Cert.crt,ValiddeltaCRLTest7EE.crt
+crls = TrustAnchorRootCRL.crl,deltaCRLCA1CRL.crl,deltaCRLCA1deltaCRL.crl
+
+id = 4.15.8
+name = Valid delta-CRL Test8
+expected = valid
+certs = TrustAnchorRootCertificate.crt,deltaCRLCA2Cert.crt,ValiddeltaCRLTest8EE.crt
+crls = TrustAnchorRootCRL.crl,deltaCRLCA2CRL.crl,deltaCRLCA2deltaCRL.crl
+
+id = 4.15.9
+name = Invalid delta-CRL Test9
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,deltaCRLCA2Cert.crt,InvaliddeltaCRLTest9EE.crt
+crls = TrustAnchorRootCRL.crl,deltaCRLCA2CRL.crl,deltaCRLCA2deltaCRL.crl
+
+id = 4.15.10
+name = Invalid delta-CRL Test10
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,deltaCRLCA3Cert.crt,InvaliddeltaCRLTest10EE.crt
+crls = TrustAnchorRootCRL.crl,deltaCRLCA3CRL.crl,deltaCRLCA3deltaCRL.crl
+
+id = 4.16.1
+name = Valid Unknown Not Critical Certificate Extension Test1
+expected = valid
+certs = TrustAnchorRootCertificate.crt,ValidUnknownNotCriticalCertificateExtensionTest1EE.crt
+crls = TrustAnchorRootCRL.crl
+
+id = 4.16.2
+name = Invalid Unknown Critical Certificate Extension Test2
+expected = invalid
+certs = TrustAnchorRootCertificate.crt,InvalidUnknownCriticalCertificateExtensionTest2EE.crt
+crls = TrustAnchorRootCRL.crl

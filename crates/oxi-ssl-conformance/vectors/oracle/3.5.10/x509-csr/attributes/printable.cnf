@@ -1,0 +1,10 @@
+[req]
+distinguished_name=dn
+attributes=attrs
+prompt=no
+string_mask=default
+[dn]
+CN=attr
+[attrs]
+challengePassword=correct horse
+unstructuredName=Example Unit 7

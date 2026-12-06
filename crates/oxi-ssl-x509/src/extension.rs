@@ -208,6 +208,50 @@ impl Extensions {
         Self::new(list)
     }
 
+    /// Reads `Extensions` as [`Extensions::decode`] does, refusing the same
+    /// input, and calls `visit` with each extension's identifier and
+    /// criticality without keeping them: a CRL checks each entry's
+    /// extensions this way without an allocation per entry. Duplicates are
+    /// found among the first few in place and past them with a set.
+    pub(crate) fn visit(
+        reader: &mut Reader<'_>,
+        mut visit: impl FnMut(&ObjectIdentifier, bool),
+    ) -> Result<(), Error> {
+        const FEW: usize = 4;
+        let mut sequence = reader.read_sequence()?;
+        let mut few: [ObjectIdentifier; FEW] =
+            core::array::from_fn(|_| ObjectIdentifier::from_dotted("0.0"));
+        let mut count = 0usize;
+        let mut more: BTreeSet<Vec<u8>> = BTreeSet::new();
+        while !sequence.is_empty() {
+            let mut fields = sequence.read_sequence()?;
+            let oid: ObjectIdentifier = fields.read()?;
+            let critical = match fields.read_optional::<bool>()? {
+                Some(true) => true,
+                Some(false) => return Err(Error::ExplicitDefault),
+                None => false,
+            };
+            fields.read::<OctetString>()?;
+            fields.finish()?;
+            let known = few.get(..count.min(FEW)).unwrap_or_default();
+            if known.contains(&oid) || more.contains(oid.as_bytes()) {
+                return Err(Error::DuplicateExtension);
+            }
+            visit(&oid, critical);
+            match few.get_mut(count) {
+                Some(slot) => *slot = oid,
+                None => {
+                    more.insert(oid.as_bytes().to_vec());
+                }
+            }
+            count += 1;
+        }
+        if count == 0 {
+            return Err(Error::InvalidValue);
+        }
+        Ok(())
+    }
+
     pub(crate) fn encode(&self, writer: &mut Writer) {
         writer.sequence(|w| {
             for extension in &self.list {
