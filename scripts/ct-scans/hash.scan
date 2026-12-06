@@ -14,11 +14,15 @@
 # entry point reads its counter once through public_counter, which only
 # the lengths of the inputs decide, and the scan takes what it returns as
 # public. The compression functions and Keccak-f have scans of their own
-# (hash-cores.scan), which this one reaches too.
+# (hash-cores.scan), which this one reaches too. public_counter is rooted
+# as well, with the state it reads from secret: the sponge's reader is
+# generic, so other crates hold their own copy of it, which calls
+# public_counter out of their module.
 package oxi-ssl-hash
 scope oxi-ssl-hash/src/
 strict-calls
 declassify public_counter
+root 7counter14public_counter:#0
 root 4sha1NtB5_4Sha1NtB7_6Digest6update:#0,#1
 root 4sha2NtB5_6Sha224NtB7_6Digest6update:#0,#1
 root 4sha2NtB5_6Sha256NtB7_6Digest6update:#0,#1
