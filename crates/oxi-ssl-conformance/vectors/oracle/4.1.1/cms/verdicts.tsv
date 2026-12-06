@@ -1,0 +1,1434 @@
+sign/ED25519/attached.der	-CAfile certs/ca.pem -attime 1780272000	OK
+sign/ED25519/attached.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/ED25519/attached.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	OK
+sign/ED25519/attached.der	-noverify	OK
+sign/ED25519/attached.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/ED25519/attached.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/ED25519/attached.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/ED25519/attached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/ED25519/attached.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/ED25519/cades.der	-CAfile certs/ca.pem -attime 1780272000	OK
+sign/ED25519/cades.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/ED25519/cades.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	OK
+sign/ED25519/cades.der	-noverify	OK
+sign/ED25519/cades.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/ED25519/cades.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/ED25519/cades.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/ED25519/cades.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/ED25519/cades.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/ED25519/detached-noattr.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/msg.txt	OK
+sign/ED25519/detached-noattr.der	-CAfile certs/other.pem -attime 1780272000 -content inputs/msg.txt	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/ED25519/detached-noattr.der	-CAfile certs/int.pem -partial_chain -attime 1780272000 -content inputs/msg.txt	OK
+sign/ED25519/detached-noattr.der	-noverify -content inputs/msg.txt	OK
+sign/ED25519/detached-noattr.der	-CAfile certs/ca.pem -attime 1735689600 -content inputs/msg.txt	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/ED25519/detached-noattr.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver -content inputs/msg.txt	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/ED25519/detached-noattr.der	-noverify -nointern -certfile certs/other.pem -content inputs/msg.txt	FAIL	signer certificate not found
+sign/ED25519/detached-noattr.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	provider signature failure: ED25519 verify: | verification failure | content verify error
+sign/ED25519/detached-noattr.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/ED25519/detached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/msg.txt	OK
+sign/ED25519/detached.der	-CAfile certs/other.pem -attime 1780272000 -content inputs/msg.txt	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/ED25519/detached.der	-CAfile certs/int.pem -partial_chain -attime 1780272000 -content inputs/msg.txt	OK
+sign/ED25519/detached.der	-noverify -content inputs/msg.txt	OK
+sign/ED25519/detached.der	-CAfile certs/ca.pem -attime 1735689600 -content inputs/msg.txt	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/ED25519/detached.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver -content inputs/msg.txt	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/ED25519/detached.der	-noverify -nointern -certfile certs/other.pem -content inputs/msg.txt	FAIL	signer certificate not found
+sign/ED25519/detached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/ED25519/detached.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/ED25519/econtent-type.der	-CAfile certs/ca.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/ED25519/econtent-type.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/ED25519/econtent-type.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	OK
+sign/ED25519/econtent-type.der	-noverify	OK
+sign/ED25519/econtent-type.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/ED25519/econtent-type.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/ED25519/econtent-type.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/ED25519/econtent-type.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/ED25519/econtent-type.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/ED25519/keyid.der	-CAfile certs/ca.pem -attime 1780272000	OK
+sign/ED25519/keyid.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/ED25519/keyid.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	OK
+sign/ED25519/keyid.der	-noverify	OK
+sign/ED25519/keyid.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/ED25519/keyid.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/ED25519/keyid.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/ED25519/keyid.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/ED25519/keyid.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/ED25519/noattr.der	-CAfile certs/ca.pem -attime 1780272000	FAIL	no content | content verify error
+sign/ED25519/noattr.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/ED25519/noattr.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	FAIL	no content | content verify error
+sign/ED25519/noattr.der	-noverify	FAIL	no content | content verify error
+sign/ED25519/noattr.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/ED25519/noattr.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/ED25519/noattr.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/ED25519/noattr.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	provider signature failure: ED25519 verify: | verification failure | content verify error
+sign/ED25519/noattr.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/ED25519/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -certfile certs/ED25519.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/ED25519/nocerts.der	-CAfile certs/other.pem -attime 1780272000 -certfile certs/ED25519.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/ED25519/nocerts.der	-CAfile certs/int.pem -partial_chain -attime 1780272000 -certfile certs/ED25519.pem	OK
+sign/ED25519/nocerts.der	-noverify -certfile certs/ED25519.pem	OK
+sign/ED25519/nocerts.der	-CAfile certs/ca.pem -attime 1735689600 -certfile certs/ED25519.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/ED25519/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver -certfile certs/ED25519.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/ED25519/nocerts.der	-noverify -nointern -certfile certs/other.pem -certfile certs/ED25519.pem	OK
+sign/ED25519/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt -certfile certs/ED25519.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/ED25519/nocerts.der	-noverify -nosigs -content inputs/bad.txt -certfile certs/ED25519.pem	OK
+sign/ED25519/plain.der	-CAfile certs/ca.pem -attime 1780272000	OK
+sign/ED25519/plain.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/ED25519/plain.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	OK
+sign/ED25519/plain.der	-noverify	OK
+sign/ED25519/plain.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/ED25519/plain.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/ED25519/plain.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/ED25519/plain.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/ED25519/plain.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/ED25519/stream.der	-CAfile certs/ca.pem -attime 1780272000	OK
+sign/ED25519/stream.der	-noverify -content inputs/msg.txt	FAIL	verification failure | content verify error
+sign/ED448/noattr.der	-CAfile certs/ca.pem -attime 1780272000	FAIL	no content | content verify error
+sign/ED448/noattr.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/ED448/noattr.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	FAIL	no content | content verify error
+sign/ED448/noattr.der	-noverify	FAIL	no content | content verify error
+sign/ED448/noattr.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/ED448/noattr.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/ED448/noattr.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/ED448/noattr.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	provider signature failure: ED448 verify: | verification failure | content verify error
+sign/ED448/noattr.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/ML-DSA-44/attached.der	-CAfile certs/ca.pem -attime 1780272000	OK
+sign/ML-DSA-44/attached.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/ML-DSA-44/attached.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	OK
+sign/ML-DSA-44/attached.der	-noverify	OK
+sign/ML-DSA-44/attached.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/ML-DSA-44/attached.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/ML-DSA-44/attached.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/ML-DSA-44/attached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/ML-DSA-44/attached.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/ML-DSA-44/detached-noattr.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/msg.txt	OK
+sign/ML-DSA-44/detached-noattr.der	-CAfile certs/other.pem -attime 1780272000 -content inputs/msg.txt	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/ML-DSA-44/detached-noattr.der	-CAfile certs/int.pem -partial_chain -attime 1780272000 -content inputs/msg.txt	OK
+sign/ML-DSA-44/detached-noattr.der	-noverify -content inputs/msg.txt	OK
+sign/ML-DSA-44/detached-noattr.der	-CAfile certs/ca.pem -attime 1735689600 -content inputs/msg.txt	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/ML-DSA-44/detached-noattr.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver -content inputs/msg.txt	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/ML-DSA-44/detached-noattr.der	-noverify -nointern -certfile certs/other.pem -content inputs/msg.txt	FAIL	signer certificate not found
+sign/ML-DSA-44/detached-noattr.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	provider signature failure: ML-DSA-44 verify_message_final: | verification failure | content verify error
+sign/ML-DSA-44/detached-noattr.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/ML-DSA-44/detached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/msg.txt	OK
+sign/ML-DSA-44/detached.der	-CAfile certs/other.pem -attime 1780272000 -content inputs/msg.txt	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/ML-DSA-44/detached.der	-CAfile certs/int.pem -partial_chain -attime 1780272000 -content inputs/msg.txt	OK
+sign/ML-DSA-44/detached.der	-noverify -content inputs/msg.txt	OK
+sign/ML-DSA-44/detached.der	-CAfile certs/ca.pem -attime 1735689600 -content inputs/msg.txt	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/ML-DSA-44/detached.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver -content inputs/msg.txt	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/ML-DSA-44/detached.der	-noverify -nointern -certfile certs/other.pem -content inputs/msg.txt	FAIL	signer certificate not found
+sign/ML-DSA-44/detached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/ML-DSA-44/detached.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/ML-DSA-44/keyid.der	-CAfile certs/ca.pem -attime 1780272000	OK
+sign/ML-DSA-44/keyid.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/ML-DSA-44/keyid.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	OK
+sign/ML-DSA-44/keyid.der	-noverify	OK
+sign/ML-DSA-44/keyid.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/ML-DSA-44/keyid.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/ML-DSA-44/keyid.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/ML-DSA-44/keyid.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/ML-DSA-44/keyid.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/ML-DSA-44/noattr.der	-CAfile certs/ca.pem -attime 1780272000	FAIL	no content | content verify error
+sign/ML-DSA-44/noattr.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/ML-DSA-44/noattr.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	FAIL	no content | content verify error
+sign/ML-DSA-44/noattr.der	-noverify	FAIL	no content | content verify error
+sign/ML-DSA-44/noattr.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/ML-DSA-44/noattr.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/ML-DSA-44/noattr.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/ML-DSA-44/noattr.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	provider signature failure: ML-DSA-44 verify_message_final: | verification failure | content verify error
+sign/ML-DSA-44/noattr.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/ML-DSA-44/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -certfile certs/ML-DSA-44.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/ML-DSA-44/nocerts.der	-CAfile certs/other.pem -attime 1780272000 -certfile certs/ML-DSA-44.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/ML-DSA-44/nocerts.der	-CAfile certs/int.pem -partial_chain -attime 1780272000 -certfile certs/ML-DSA-44.pem	OK
+sign/ML-DSA-44/nocerts.der	-noverify -certfile certs/ML-DSA-44.pem	OK
+sign/ML-DSA-44/nocerts.der	-CAfile certs/ca.pem -attime 1735689600 -certfile certs/ML-DSA-44.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/ML-DSA-44/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver -certfile certs/ML-DSA-44.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/ML-DSA-44/nocerts.der	-noverify -nointern -certfile certs/other.pem -certfile certs/ML-DSA-44.pem	OK
+sign/ML-DSA-44/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt -certfile certs/ML-DSA-44.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/ML-DSA-44/nocerts.der	-noverify -nosigs -content inputs/bad.txt -certfile certs/ML-DSA-44.pem	OK
+sign/ML-DSA-44/plain.der	-CAfile certs/ca.pem -attime 1780272000	OK
+sign/ML-DSA-44/plain.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/ML-DSA-44/plain.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	OK
+sign/ML-DSA-44/plain.der	-noverify	OK
+sign/ML-DSA-44/plain.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/ML-DSA-44/plain.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/ML-DSA-44/plain.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/ML-DSA-44/plain.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/ML-DSA-44/plain.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/ML-DSA-44/sha384.der	-CAfile certs/ca.pem -attime 1780272000	OK
+sign/ML-DSA-44/sha384.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/ML-DSA-44/sha384.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	OK
+sign/ML-DSA-44/sha384.der	-noverify	OK
+sign/ML-DSA-44/sha384.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/ML-DSA-44/sha384.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/ML-DSA-44/sha384.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/ML-DSA-44/sha384.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/ML-DSA-44/sha384.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/ML-DSA-44/stream.der	-CAfile certs/ca.pem -attime 1780272000	OK
+sign/ML-DSA-44/stream.der	-noverify -content inputs/msg.txt	FAIL	verification failure | content verify error
+sign/ML-DSA-65/attached.der	-CAfile certs/ca.pem -attime 1780272000	OK
+sign/ML-DSA-65/attached.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/ML-DSA-65/attached.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	OK
+sign/ML-DSA-65/attached.der	-noverify	OK
+sign/ML-DSA-65/attached.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/ML-DSA-65/attached.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/ML-DSA-65/attached.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/ML-DSA-65/attached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/ML-DSA-65/attached.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/ML-DSA-65/detached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/msg.txt	OK
+sign/ML-DSA-65/detached.der	-CAfile certs/other.pem -attime 1780272000 -content inputs/msg.txt	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/ML-DSA-65/detached.der	-CAfile certs/int.pem -partial_chain -attime 1780272000 -content inputs/msg.txt	OK
+sign/ML-DSA-65/detached.der	-noverify -content inputs/msg.txt	OK
+sign/ML-DSA-65/detached.der	-CAfile certs/ca.pem -attime 1735689600 -content inputs/msg.txt	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/ML-DSA-65/detached.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver -content inputs/msg.txt	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/ML-DSA-65/detached.der	-noverify -nointern -certfile certs/other.pem -content inputs/msg.txt	FAIL	signer certificate not found
+sign/ML-DSA-65/detached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/ML-DSA-65/detached.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/ML-DSA-65/noattr.der	-CAfile certs/ca.pem -attime 1780272000	FAIL	no content | content verify error
+sign/ML-DSA-65/noattr.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/ML-DSA-65/noattr.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	FAIL	no content | content verify error
+sign/ML-DSA-65/noattr.der	-noverify	FAIL	no content | content verify error
+sign/ML-DSA-65/noattr.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/ML-DSA-65/noattr.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/ML-DSA-65/noattr.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/ML-DSA-65/noattr.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	provider signature failure: ML-DSA-65 verify_message_final: | verification failure | content verify error
+sign/ML-DSA-65/noattr.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/ML-DSA-65/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -certfile certs/ML-DSA-65.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/ML-DSA-65/nocerts.der	-CAfile certs/other.pem -attime 1780272000 -certfile certs/ML-DSA-65.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/ML-DSA-65/nocerts.der	-CAfile certs/int.pem -partial_chain -attime 1780272000 -certfile certs/ML-DSA-65.pem	OK
+sign/ML-DSA-65/nocerts.der	-noverify -certfile certs/ML-DSA-65.pem	OK
+sign/ML-DSA-65/nocerts.der	-CAfile certs/ca.pem -attime 1735689600 -certfile certs/ML-DSA-65.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/ML-DSA-65/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver -certfile certs/ML-DSA-65.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/ML-DSA-65/nocerts.der	-noverify -nointern -certfile certs/other.pem -certfile certs/ML-DSA-65.pem	OK
+sign/ML-DSA-65/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt -certfile certs/ML-DSA-65.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/ML-DSA-65/nocerts.der	-noverify -nosigs -content inputs/bad.txt -certfile certs/ML-DSA-65.pem	OK
+sign/ML-DSA-65/plain.der	-CAfile certs/ca.pem -attime 1780272000	OK
+sign/ML-DSA-65/plain.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/ML-DSA-65/plain.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	OK
+sign/ML-DSA-65/plain.der	-noverify	OK
+sign/ML-DSA-65/plain.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/ML-DSA-65/plain.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/ML-DSA-65/plain.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/ML-DSA-65/plain.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/ML-DSA-65/plain.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/ML-DSA-87/attached.der	-CAfile certs/ca.pem -attime 1780272000	OK
+sign/ML-DSA-87/attached.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/ML-DSA-87/attached.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	OK
+sign/ML-DSA-87/attached.der	-noverify	OK
+sign/ML-DSA-87/attached.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/ML-DSA-87/attached.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/ML-DSA-87/attached.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/ML-DSA-87/attached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/ML-DSA-87/attached.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/ML-DSA-87/detached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/msg.txt	OK
+sign/ML-DSA-87/detached.der	-CAfile certs/other.pem -attime 1780272000 -content inputs/msg.txt	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/ML-DSA-87/detached.der	-CAfile certs/int.pem -partial_chain -attime 1780272000 -content inputs/msg.txt	OK
+sign/ML-DSA-87/detached.der	-noverify -content inputs/msg.txt	OK
+sign/ML-DSA-87/detached.der	-CAfile certs/ca.pem -attime 1735689600 -content inputs/msg.txt	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/ML-DSA-87/detached.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver -content inputs/msg.txt	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/ML-DSA-87/detached.der	-noverify -nointern -certfile certs/other.pem -content inputs/msg.txt	FAIL	signer certificate not found
+sign/ML-DSA-87/detached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/ML-DSA-87/detached.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/ML-DSA-87/noattr.der	-CAfile certs/ca.pem -attime 1780272000	FAIL	no content | content verify error
+sign/ML-DSA-87/noattr.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/ML-DSA-87/noattr.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	FAIL	no content | content verify error
+sign/ML-DSA-87/noattr.der	-noverify	FAIL	no content | content verify error
+sign/ML-DSA-87/noattr.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/ML-DSA-87/noattr.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/ML-DSA-87/noattr.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/ML-DSA-87/noattr.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	provider signature failure: ML-DSA-87 verify_message_final: | verification failure | content verify error
+sign/ML-DSA-87/noattr.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/ML-DSA-87/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -certfile certs/ML-DSA-87.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/ML-DSA-87/nocerts.der	-CAfile certs/other.pem -attime 1780272000 -certfile certs/ML-DSA-87.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/ML-DSA-87/nocerts.der	-CAfile certs/int.pem -partial_chain -attime 1780272000 -certfile certs/ML-DSA-87.pem	OK
+sign/ML-DSA-87/nocerts.der	-noverify -certfile certs/ML-DSA-87.pem	OK
+sign/ML-DSA-87/nocerts.der	-CAfile certs/ca.pem -attime 1735689600 -certfile certs/ML-DSA-87.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/ML-DSA-87/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver -certfile certs/ML-DSA-87.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/ML-DSA-87/nocerts.der	-noverify -nointern -certfile certs/other.pem -certfile certs/ML-DSA-87.pem	OK
+sign/ML-DSA-87/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt -certfile certs/ML-DSA-87.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/ML-DSA-87/nocerts.der	-noverify -nosigs -content inputs/bad.txt -certfile certs/ML-DSA-87.pem	OK
+sign/ML-DSA-87/plain.der	-CAfile certs/ca.pem -attime 1780272000	OK
+sign/ML-DSA-87/plain.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/ML-DSA-87/plain.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	OK
+sign/ML-DSA-87/plain.der	-noverify	OK
+sign/ML-DSA-87/plain.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/ML-DSA-87/plain.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/ML-DSA-87/plain.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/ML-DSA-87/plain.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/ML-DSA-87/plain.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/P-256/attached.der	-CAfile certs/ca.pem -attime 1780272000	OK
+sign/P-256/attached.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/P-256/attached.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	OK
+sign/P-256/attached.der	-noverify	OK
+sign/P-256/attached.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/P-256/attached.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/P-256/attached.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/P-256/attached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/P-256/attached.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/P-256/cades-sha512.der	-CAfile certs/ca.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/P-256/cades-sha512.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/P-256/cades-sha512.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	OK
+sign/P-256/cades-sha512.der	-noverify	OK
+sign/P-256/cades-sha512.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/P-256/cades-sha512.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/P-256/cades-sha512.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/P-256/cades-sha512.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/P-256/cades-sha512.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/P-256/cades.der	-CAfile certs/ca.pem -attime 1780272000	OK
+sign/P-256/cades.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/P-256/cades.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	OK
+sign/P-256/cades.der	-noverify	OK
+sign/P-256/cades.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/P-256/cades.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/P-256/cades.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/P-256/cades.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/P-256/cades.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/P-256/detached-noattr.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/msg.txt	OK
+sign/P-256/detached-noattr.der	-CAfile certs/other.pem -attime 1780272000 -content inputs/msg.txt	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/P-256/detached-noattr.der	-CAfile certs/int.pem -partial_chain -attime 1780272000 -content inputs/msg.txt	OK
+sign/P-256/detached-noattr.der	-noverify -content inputs/msg.txt	OK
+sign/P-256/detached-noattr.der	-CAfile certs/ca.pem -attime 1735689600 -content inputs/msg.txt	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/P-256/detached-noattr.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver -content inputs/msg.txt	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/P-256/detached-noattr.der	-noverify -nointern -certfile certs/other.pem -content inputs/msg.txt	FAIL	signer certificate not found
+sign/P-256/detached-noattr.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	provider signature failure: ECDSA verify: | verification failure | content verify error
+sign/P-256/detached-noattr.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/P-256/detached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/msg.txt	OK
+sign/P-256/detached.der	-CAfile certs/other.pem -attime 1780272000 -content inputs/msg.txt	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/P-256/detached.der	-CAfile certs/int.pem -partial_chain -attime 1780272000 -content inputs/msg.txt	OK
+sign/P-256/detached.der	-noverify -content inputs/msg.txt	OK
+sign/P-256/detached.der	-CAfile certs/ca.pem -attime 1735689600 -content inputs/msg.txt	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/P-256/detached.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver -content inputs/msg.txt	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/P-256/detached.der	-noverify -nointern -certfile certs/other.pem -content inputs/msg.txt	FAIL	signer certificate not found
+sign/P-256/detached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/P-256/detached.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/P-256/keyid.der	-CAfile certs/ca.pem -attime 1780272000	OK
+sign/P-256/keyid.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/P-256/keyid.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	OK
+sign/P-256/keyid.der	-noverify	OK
+sign/P-256/keyid.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/P-256/keyid.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/P-256/keyid.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/P-256/keyid.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/P-256/keyid.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/P-256/noattr.der	-CAfile certs/ca.pem -attime 1780272000	OK
+sign/P-256/noattr.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/P-256/noattr.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	OK
+sign/P-256/noattr.der	-noverify	OK
+sign/P-256/noattr.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/P-256/noattr.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/P-256/noattr.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/P-256/noattr.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	provider signature failure: ECDSA verify: | verification failure | content verify error
+sign/P-256/noattr.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/P-256/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -certfile certs/P-256.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/P-256/nocerts.der	-CAfile certs/other.pem -attime 1780272000 -certfile certs/P-256.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/P-256/nocerts.der	-CAfile certs/int.pem -partial_chain -attime 1780272000 -certfile certs/P-256.pem	OK
+sign/P-256/nocerts.der	-noverify -certfile certs/P-256.pem	OK
+sign/P-256/nocerts.der	-CAfile certs/ca.pem -attime 1735689600 -certfile certs/P-256.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/P-256/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver -certfile certs/P-256.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/P-256/nocerts.der	-noverify -nointern -certfile certs/other.pem -certfile certs/P-256.pem	OK
+sign/P-256/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt -certfile certs/P-256.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/P-256/nocerts.der	-noverify -nosigs -content inputs/bad.txt -certfile certs/P-256.pem	OK
+sign/P-256/plain.der	-CAfile certs/ca.pem -attime 1780272000	OK
+sign/P-256/plain.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/P-256/plain.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	OK
+sign/P-256/plain.der	-noverify	OK
+sign/P-256/plain.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/P-256/plain.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/P-256/plain.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/P-256/plain.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/P-256/plain.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/P-256/sha384.der	-CAfile certs/ca.pem -attime 1780272000	OK
+sign/P-256/sha384.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/P-256/sha384.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	OK
+sign/P-256/sha384.der	-noverify	OK
+sign/P-256/sha384.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/P-256/sha384.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/P-256/sha384.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/P-256/sha384.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/P-256/sha384.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/P-256/stream.der	-CAfile certs/ca.pem -attime 1780272000	OK
+sign/P-256/stream.der	-noverify -content inputs/msg.txt	FAIL	verification failure | content verify error
+sign/P-256/tls.der	-CAfile certs/ca.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/P-256/tls.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/P-256/tls.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/P-256/tls.der	-noverify	OK
+sign/P-256/tls.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/P-256/tls.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	OK
+sign/P-256/tls.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/P-256/tls.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/P-256/tls.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/P-384/attached.der	-CAfile certs/ca.pem -attime 1780272000	OK
+sign/P-384/attached.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/P-384/attached.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	OK
+sign/P-384/attached.der	-noverify	OK
+sign/P-384/attached.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/P-384/attached.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/P-384/attached.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/P-384/attached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/P-384/attached.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/P-384/detached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/msg.txt	OK
+sign/P-384/detached.der	-CAfile certs/other.pem -attime 1780272000 -content inputs/msg.txt	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/P-384/detached.der	-CAfile certs/int.pem -partial_chain -attime 1780272000 -content inputs/msg.txt	OK
+sign/P-384/detached.der	-noverify -content inputs/msg.txt	OK
+sign/P-384/detached.der	-CAfile certs/ca.pem -attime 1735689600 -content inputs/msg.txt	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/P-384/detached.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver -content inputs/msg.txt	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/P-384/detached.der	-noverify -nointern -certfile certs/other.pem -content inputs/msg.txt	FAIL	signer certificate not found
+sign/P-384/detached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/P-384/detached.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/P-384/noattr.der	-CAfile certs/ca.pem -attime 1780272000	OK
+sign/P-384/noattr.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/P-384/noattr.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	OK
+sign/P-384/noattr.der	-noverify	OK
+sign/P-384/noattr.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/P-384/noattr.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/P-384/noattr.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/P-384/noattr.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	provider signature failure: ECDSA verify: | verification failure | content verify error
+sign/P-384/noattr.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/P-384/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -certfile certs/P-384.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/P-384/nocerts.der	-CAfile certs/other.pem -attime 1780272000 -certfile certs/P-384.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/P-384/nocerts.der	-CAfile certs/int.pem -partial_chain -attime 1780272000 -certfile certs/P-384.pem	OK
+sign/P-384/nocerts.der	-noverify -certfile certs/P-384.pem	OK
+sign/P-384/nocerts.der	-CAfile certs/ca.pem -attime 1735689600 -certfile certs/P-384.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/P-384/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver -certfile certs/P-384.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/P-384/nocerts.der	-noverify -nointern -certfile certs/other.pem -certfile certs/P-384.pem	OK
+sign/P-384/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt -certfile certs/P-384.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/P-384/nocerts.der	-noverify -nosigs -content inputs/bad.txt -certfile certs/P-384.pem	OK
+sign/P-384/plain.der	-CAfile certs/ca.pem -attime 1780272000	OK
+sign/P-384/plain.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/P-384/plain.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	OK
+sign/P-384/plain.der	-noverify	OK
+sign/P-384/plain.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/P-384/plain.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/P-384/plain.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/P-384/plain.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/P-384/plain.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/P-521/attached.der	-CAfile certs/ca.pem -attime 1780272000	OK
+sign/P-521/attached.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/P-521/attached.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	OK
+sign/P-521/attached.der	-noverify	OK
+sign/P-521/attached.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/P-521/attached.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/P-521/attached.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/P-521/attached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/P-521/attached.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/P-521/detached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/msg.txt	OK
+sign/P-521/detached.der	-CAfile certs/other.pem -attime 1780272000 -content inputs/msg.txt	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/P-521/detached.der	-CAfile certs/int.pem -partial_chain -attime 1780272000 -content inputs/msg.txt	OK
+sign/P-521/detached.der	-noverify -content inputs/msg.txt	OK
+sign/P-521/detached.der	-CAfile certs/ca.pem -attime 1735689600 -content inputs/msg.txt	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/P-521/detached.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver -content inputs/msg.txt	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/P-521/detached.der	-noverify -nointern -certfile certs/other.pem -content inputs/msg.txt	FAIL	signer certificate not found
+sign/P-521/detached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/P-521/detached.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/P-521/noattr.der	-CAfile certs/ca.pem -attime 1780272000	OK
+sign/P-521/noattr.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/P-521/noattr.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	OK
+sign/P-521/noattr.der	-noverify	OK
+sign/P-521/noattr.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/P-521/noattr.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/P-521/noattr.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/P-521/noattr.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	provider signature failure: ECDSA verify: | verification failure | content verify error
+sign/P-521/noattr.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/P-521/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -certfile certs/P-521.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/P-521/nocerts.der	-CAfile certs/other.pem -attime 1780272000 -certfile certs/P-521.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/P-521/nocerts.der	-CAfile certs/int.pem -partial_chain -attime 1780272000 -certfile certs/P-521.pem	OK
+sign/P-521/nocerts.der	-noverify -certfile certs/P-521.pem	OK
+sign/P-521/nocerts.der	-CAfile certs/ca.pem -attime 1735689600 -certfile certs/P-521.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/P-521/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver -certfile certs/P-521.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/P-521/nocerts.der	-noverify -nointern -certfile certs/other.pem -certfile certs/P-521.pem	OK
+sign/P-521/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt -certfile certs/P-521.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/P-521/nocerts.der	-noverify -nosigs -content inputs/bad.txt -certfile certs/P-521.pem	OK
+sign/P-521/plain.der	-CAfile certs/ca.pem -attime 1780272000	OK
+sign/P-521/plain.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/P-521/plain.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	OK
+sign/P-521/plain.der	-noverify	OK
+sign/P-521/plain.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/P-521/plain.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/P-521/plain.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/P-521/plain.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/P-521/plain.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/RSA+PSS/attached.der	-CAfile certs/ca.pem -attime 1780272000	OK
+sign/RSA+PSS/attached.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/RSA+PSS/attached.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	OK
+sign/RSA+PSS/attached.der	-noverify	OK
+sign/RSA+PSS/attached.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/RSA+PSS/attached.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/RSA+PSS/attached.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/RSA+PSS/attached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/RSA+PSS/attached.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/RSA+PSS/detached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/msg.txt	OK
+sign/RSA+PSS/detached.der	-CAfile certs/other.pem -attime 1780272000 -content inputs/msg.txt	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/RSA+PSS/detached.der	-CAfile certs/int.pem -partial_chain -attime 1780272000 -content inputs/msg.txt	OK
+sign/RSA+PSS/detached.der	-noverify -content inputs/msg.txt	OK
+sign/RSA+PSS/detached.der	-CAfile certs/ca.pem -attime 1735689600 -content inputs/msg.txt	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/RSA+PSS/detached.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver -content inputs/msg.txt	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/RSA+PSS/detached.der	-noverify -nointern -certfile certs/other.pem -content inputs/msg.txt	FAIL	signer certificate not found
+sign/RSA+PSS/detached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/RSA+PSS/detached.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/RSA+PSS/noattr.der	-CAfile certs/ca.pem -attime 1780272000	OK
+sign/RSA+PSS/noattr.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/RSA+PSS/noattr.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	OK
+sign/RSA+PSS/noattr.der	-noverify	OK
+sign/RSA+PSS/noattr.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/RSA+PSS/noattr.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/RSA+PSS/noattr.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/RSA+PSS/noattr.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	bad signature | RSA lib | provider signature failure: RSA verify: | verification failure | content verify error
+sign/RSA+PSS/noattr.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/RSA+PSS/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -certfile certs/RSA.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/RSA+PSS/nocerts.der	-CAfile certs/other.pem -attime 1780272000 -certfile certs/RSA.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/RSA+PSS/nocerts.der	-CAfile certs/int.pem -partial_chain -attime 1780272000 -certfile certs/RSA.pem	OK
+sign/RSA+PSS/nocerts.der	-noverify -certfile certs/RSA.pem	OK
+sign/RSA+PSS/nocerts.der	-CAfile certs/ca.pem -attime 1735689600 -certfile certs/RSA.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/RSA+PSS/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver -certfile certs/RSA.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/RSA+PSS/nocerts.der	-noverify -nointern -certfile certs/other.pem -certfile certs/RSA.pem	OK
+sign/RSA+PSS/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt -certfile certs/RSA.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/RSA+PSS/nocerts.der	-noverify -nosigs -content inputs/bad.txt -certfile certs/RSA.pem	OK
+sign/RSA+PSS/plain.der	-CAfile certs/ca.pem -attime 1780272000	OK
+sign/RSA+PSS/plain.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/RSA+PSS/plain.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	OK
+sign/RSA+PSS/plain.der	-noverify	OK
+sign/RSA+PSS/plain.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/RSA+PSS/plain.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/RSA+PSS/plain.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/RSA+PSS/plain.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/RSA+PSS/plain.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/RSA-PSS/attached.der	-CAfile certs/ca.pem -attime 1780272000	FAIL	illegal or unsupported padding mode
+sign/RSA-PSS/attached.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/RSA-PSS/attached.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	FAIL	illegal or unsupported padding mode
+sign/RSA-PSS/attached.der	-noverify	FAIL	illegal or unsupported padding mode
+sign/RSA-PSS/attached.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/RSA-PSS/attached.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/RSA-PSS/attached.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/RSA-PSS/attached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	illegal or unsupported padding mode
+sign/RSA-PSS/attached.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/RSA-PSS/detached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/msg.txt	FAIL	illegal or unsupported padding mode
+sign/RSA-PSS/detached.der	-CAfile certs/other.pem -attime 1780272000 -content inputs/msg.txt	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/RSA-PSS/detached.der	-CAfile certs/int.pem -partial_chain -attime 1780272000 -content inputs/msg.txt	FAIL	illegal or unsupported padding mode
+sign/RSA-PSS/detached.der	-noverify -content inputs/msg.txt	FAIL	illegal or unsupported padding mode
+sign/RSA-PSS/detached.der	-CAfile certs/ca.pem -attime 1735689600 -content inputs/msg.txt	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/RSA-PSS/detached.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver -content inputs/msg.txt	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/RSA-PSS/detached.der	-noverify -nointern -certfile certs/other.pem -content inputs/msg.txt	FAIL	signer certificate not found
+sign/RSA-PSS/detached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	illegal or unsupported padding mode
+sign/RSA-PSS/detached.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/RSA-PSS/noattr.der	-CAfile certs/ca.pem -attime 1780272000	FAIL	illegal or unsupported padding mode | content verify error
+sign/RSA-PSS/noattr.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/RSA-PSS/noattr.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	FAIL	illegal or unsupported padding mode | content verify error
+sign/RSA-PSS/noattr.der	-noverify	FAIL	illegal or unsupported padding mode | content verify error
+sign/RSA-PSS/noattr.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/RSA-PSS/noattr.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/RSA-PSS/noattr.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/RSA-PSS/noattr.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	illegal or unsupported padding mode | content verify error
+sign/RSA-PSS/noattr.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/RSA-PSS/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -certfile certs/RSA-PSS.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/RSA-PSS/nocerts.der	-CAfile certs/other.pem -attime 1780272000 -certfile certs/RSA-PSS.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/RSA-PSS/nocerts.der	-CAfile certs/int.pem -partial_chain -attime 1780272000 -certfile certs/RSA-PSS.pem	FAIL	illegal or unsupported padding mode
+sign/RSA-PSS/nocerts.der	-noverify -certfile certs/RSA-PSS.pem	FAIL	illegal or unsupported padding mode
+sign/RSA-PSS/nocerts.der	-CAfile certs/ca.pem -attime 1735689600 -certfile certs/RSA-PSS.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/RSA-PSS/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver -certfile certs/RSA-PSS.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/RSA-PSS/nocerts.der	-noverify -nointern -certfile certs/other.pem -certfile certs/RSA-PSS.pem	FAIL	illegal or unsupported padding mode
+sign/RSA-PSS/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt -certfile certs/RSA-PSS.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/RSA-PSS/nocerts.der	-noverify -nosigs -content inputs/bad.txt -certfile certs/RSA-PSS.pem	OK
+sign/RSA-PSS/plain.der	-CAfile certs/ca.pem -attime 1780272000	FAIL	illegal or unsupported padding mode
+sign/RSA-PSS/plain.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/RSA-PSS/plain.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	FAIL	illegal or unsupported padding mode
+sign/RSA-PSS/plain.der	-noverify	FAIL	illegal or unsupported padding mode
+sign/RSA-PSS/plain.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/RSA-PSS/plain.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/RSA-PSS/plain.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/RSA-PSS/plain.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	illegal or unsupported padding mode
+sign/RSA-PSS/plain.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/RSA/attached.der	-CAfile certs/ca.pem -attime 1780272000	OK
+sign/RSA/attached.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/RSA/attached.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	OK
+sign/RSA/attached.der	-noverify	OK
+sign/RSA/attached.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/RSA/attached.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/RSA/attached.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/RSA/attached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/RSA/attached.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/RSA/cades.der	-CAfile certs/ca.pem -attime 1780272000	OK
+sign/RSA/cades.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/RSA/cades.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	OK
+sign/RSA/cades.der	-noverify	OK
+sign/RSA/cades.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/RSA/cades.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/RSA/cades.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/RSA/cades.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/RSA/cades.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/RSA/detached-noattr.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/msg.txt	OK
+sign/RSA/detached-noattr.der	-CAfile certs/other.pem -attime 1780272000 -content inputs/msg.txt	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/RSA/detached-noattr.der	-CAfile certs/int.pem -partial_chain -attime 1780272000 -content inputs/msg.txt	OK
+sign/RSA/detached-noattr.der	-noverify -content inputs/msg.txt	OK
+sign/RSA/detached-noattr.der	-CAfile certs/ca.pem -attime 1735689600 -content inputs/msg.txt	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/RSA/detached-noattr.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver -content inputs/msg.txt	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/RSA/detached-noattr.der	-noverify -nointern -certfile certs/other.pem -content inputs/msg.txt	FAIL	signer certificate not found
+sign/RSA/detached-noattr.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	bad signature | RSA lib | provider signature failure: RSA verify: | verification failure | content verify error
+sign/RSA/detached-noattr.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/RSA/detached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/msg.txt	OK
+sign/RSA/detached.der	-CAfile certs/other.pem -attime 1780272000 -content inputs/msg.txt	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/RSA/detached.der	-CAfile certs/int.pem -partial_chain -attime 1780272000 -content inputs/msg.txt	OK
+sign/RSA/detached.der	-noverify -content inputs/msg.txt	OK
+sign/RSA/detached.der	-CAfile certs/ca.pem -attime 1735689600 -content inputs/msg.txt	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/RSA/detached.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver -content inputs/msg.txt	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/RSA/detached.der	-noverify -nointern -certfile certs/other.pem -content inputs/msg.txt	FAIL	signer certificate not found
+sign/RSA/detached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/RSA/detached.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/RSA/keyid.der	-CAfile certs/ca.pem -attime 1780272000	OK
+sign/RSA/keyid.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/RSA/keyid.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	OK
+sign/RSA/keyid.der	-noverify	OK
+sign/RSA/keyid.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/RSA/keyid.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/RSA/keyid.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/RSA/keyid.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/RSA/keyid.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/RSA/noattr.der	-CAfile certs/ca.pem -attime 1780272000	OK
+sign/RSA/noattr.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/RSA/noattr.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	OK
+sign/RSA/noattr.der	-noverify	OK
+sign/RSA/noattr.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/RSA/noattr.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/RSA/noattr.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/RSA/noattr.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	bad signature | RSA lib | provider signature failure: RSA verify: | verification failure | content verify error
+sign/RSA/noattr.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/RSA/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -certfile certs/RSA.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/RSA/nocerts.der	-CAfile certs/other.pem -attime 1780272000 -certfile certs/RSA.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/RSA/nocerts.der	-CAfile certs/int.pem -partial_chain -attime 1780272000 -certfile certs/RSA.pem	OK
+sign/RSA/nocerts.der	-noverify -certfile certs/RSA.pem	OK
+sign/RSA/nocerts.der	-CAfile certs/ca.pem -attime 1735689600 -certfile certs/RSA.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/RSA/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver -certfile certs/RSA.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/RSA/nocerts.der	-noverify -nointern -certfile certs/other.pem -certfile certs/RSA.pem	OK
+sign/RSA/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt -certfile certs/RSA.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/RSA/nocerts.der	-noverify -nosigs -content inputs/bad.txt -certfile certs/RSA.pem	OK
+sign/RSA/plain.der	-CAfile certs/ca.pem -attime 1780272000	OK
+sign/RSA/plain.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/RSA/plain.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	OK
+sign/RSA/plain.der	-noverify	OK
+sign/RSA/plain.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/RSA/plain.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/RSA/plain.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/RSA/plain.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/RSA/plain.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/RSA/sha384.der	-CAfile certs/ca.pem -attime 1780272000	OK
+sign/RSA/sha384.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/RSA/sha384.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	OK
+sign/RSA/sha384.der	-noverify	OK
+sign/RSA/sha384.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/RSA/sha384.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/RSA/sha384.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/RSA/sha384.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/RSA/sha384.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/RSA/stream.der	-CAfile certs/ca.pem -attime 1780272000	OK
+sign/RSA/stream.der	-noverify -content inputs/msg.txt	FAIL	verification failure | content verify error
+sign/SLH-DSA-SHA2-128f/attached.der	-CAfile certs/ca.pem -attime 1780272000	OK
+sign/SLH-DSA-SHA2-128f/attached.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHA2-128f/attached.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	OK
+sign/SLH-DSA-SHA2-128f/attached.der	-noverify	OK
+sign/SLH-DSA-SHA2-128f/attached.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/SLH-DSA-SHA2-128f/attached.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/SLH-DSA-SHA2-128f/attached.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/SLH-DSA-SHA2-128f/attached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/SLH-DSA-SHA2-128f/attached.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/SLH-DSA-SHA2-128f/detached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/msg.txt	OK
+sign/SLH-DSA-SHA2-128f/detached.der	-CAfile certs/other.pem -attime 1780272000 -content inputs/msg.txt	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHA2-128f/detached.der	-CAfile certs/int.pem -partial_chain -attime 1780272000 -content inputs/msg.txt	OK
+sign/SLH-DSA-SHA2-128f/detached.der	-noverify -content inputs/msg.txt	OK
+sign/SLH-DSA-SHA2-128f/detached.der	-CAfile certs/ca.pem -attime 1735689600 -content inputs/msg.txt	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/SLH-DSA-SHA2-128f/detached.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver -content inputs/msg.txt	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/SLH-DSA-SHA2-128f/detached.der	-noverify -nointern -certfile certs/other.pem -content inputs/msg.txt	FAIL	signer certificate not found
+sign/SLH-DSA-SHA2-128f/detached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/SLH-DSA-SHA2-128f/detached.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/SLH-DSA-SHA2-128f/noattr.der	-CAfile certs/ca.pem -attime 1780272000	FAIL	no content | content verify error
+sign/SLH-DSA-SHA2-128f/noattr.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHA2-128f/noattr.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	FAIL	no content | content verify error
+sign/SLH-DSA-SHA2-128f/noattr.der	-noverify	FAIL	no content | content verify error
+sign/SLH-DSA-SHA2-128f/noattr.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/SLH-DSA-SHA2-128f/noattr.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/SLH-DSA-SHA2-128f/noattr.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/SLH-DSA-SHA2-128f/noattr.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	provider signature failure: SLH-DSA-SHA2-128f verify:OpenSSL SLH-DSA-SHA2-128f implementation | verification failure | content verify error
+sign/SLH-DSA-SHA2-128f/noattr.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/SLH-DSA-SHA2-128f/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -certfile certs/SLH-DSA-SHA2-128f.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHA2-128f/nocerts.der	-CAfile certs/other.pem -attime 1780272000 -certfile certs/SLH-DSA-SHA2-128f.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHA2-128f/nocerts.der	-CAfile certs/int.pem -partial_chain -attime 1780272000 -certfile certs/SLH-DSA-SHA2-128f.pem	OK
+sign/SLH-DSA-SHA2-128f/nocerts.der	-noverify -certfile certs/SLH-DSA-SHA2-128f.pem	OK
+sign/SLH-DSA-SHA2-128f/nocerts.der	-CAfile certs/ca.pem -attime 1735689600 -certfile certs/SLH-DSA-SHA2-128f.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHA2-128f/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver -certfile certs/SLH-DSA-SHA2-128f.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHA2-128f/nocerts.der	-noverify -nointern -certfile certs/other.pem -certfile certs/SLH-DSA-SHA2-128f.pem	OK
+sign/SLH-DSA-SHA2-128f/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt -certfile certs/SLH-DSA-SHA2-128f.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHA2-128f/nocerts.der	-noverify -nosigs -content inputs/bad.txt -certfile certs/SLH-DSA-SHA2-128f.pem	OK
+sign/SLH-DSA-SHA2-128f/plain.der	-CAfile certs/ca.pem -attime 1780272000	OK
+sign/SLH-DSA-SHA2-128f/plain.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHA2-128f/plain.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	OK
+sign/SLH-DSA-SHA2-128f/plain.der	-noverify	OK
+sign/SLH-DSA-SHA2-128f/plain.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/SLH-DSA-SHA2-128f/plain.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/SLH-DSA-SHA2-128f/plain.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/SLH-DSA-SHA2-128f/plain.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/SLH-DSA-SHA2-128f/plain.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/SLH-DSA-SHA2-128s/attached.der	-CAfile certs/ca.pem -attime 1780272000	OK
+sign/SLH-DSA-SHA2-128s/attached.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHA2-128s/attached.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	OK
+sign/SLH-DSA-SHA2-128s/attached.der	-noverify	OK
+sign/SLH-DSA-SHA2-128s/attached.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/SLH-DSA-SHA2-128s/attached.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/SLH-DSA-SHA2-128s/attached.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/SLH-DSA-SHA2-128s/attached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/SLH-DSA-SHA2-128s/attached.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/SLH-DSA-SHA2-128s/cades.der	-CAfile certs/ca.pem -attime 1780272000	OK
+sign/SLH-DSA-SHA2-128s/cades.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHA2-128s/cades.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	OK
+sign/SLH-DSA-SHA2-128s/cades.der	-noverify	OK
+sign/SLH-DSA-SHA2-128s/cades.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/SLH-DSA-SHA2-128s/cades.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/SLH-DSA-SHA2-128s/cades.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/SLH-DSA-SHA2-128s/cades.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/SLH-DSA-SHA2-128s/cades.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/SLH-DSA-SHA2-128s/detached-noattr.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/msg.txt	OK
+sign/SLH-DSA-SHA2-128s/detached-noattr.der	-CAfile certs/other.pem -attime 1780272000 -content inputs/msg.txt	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHA2-128s/detached-noattr.der	-CAfile certs/int.pem -partial_chain -attime 1780272000 -content inputs/msg.txt	OK
+sign/SLH-DSA-SHA2-128s/detached-noattr.der	-noverify -content inputs/msg.txt	OK
+sign/SLH-DSA-SHA2-128s/detached-noattr.der	-CAfile certs/ca.pem -attime 1735689600 -content inputs/msg.txt	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/SLH-DSA-SHA2-128s/detached-noattr.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver -content inputs/msg.txt	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/SLH-DSA-SHA2-128s/detached-noattr.der	-noverify -nointern -certfile certs/other.pem -content inputs/msg.txt	FAIL	signer certificate not found
+sign/SLH-DSA-SHA2-128s/detached-noattr.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	provider signature failure: SLH-DSA-SHA2-128s verify:OpenSSL SLH-DSA-SHA2-128s implementation | verification failure | content verify error
+sign/SLH-DSA-SHA2-128s/detached-noattr.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/SLH-DSA-SHA2-128s/detached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/msg.txt	OK
+sign/SLH-DSA-SHA2-128s/detached.der	-CAfile certs/other.pem -attime 1780272000 -content inputs/msg.txt	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHA2-128s/detached.der	-CAfile certs/int.pem -partial_chain -attime 1780272000 -content inputs/msg.txt	OK
+sign/SLH-DSA-SHA2-128s/detached.der	-noverify -content inputs/msg.txt	OK
+sign/SLH-DSA-SHA2-128s/detached.der	-CAfile certs/ca.pem -attime 1735689600 -content inputs/msg.txt	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/SLH-DSA-SHA2-128s/detached.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver -content inputs/msg.txt	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/SLH-DSA-SHA2-128s/detached.der	-noverify -nointern -certfile certs/other.pem -content inputs/msg.txt	FAIL	signer certificate not found
+sign/SLH-DSA-SHA2-128s/detached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/SLH-DSA-SHA2-128s/detached.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/SLH-DSA-SHA2-128s/keyid.der	-CAfile certs/ca.pem -attime 1780272000	OK
+sign/SLH-DSA-SHA2-128s/keyid.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHA2-128s/keyid.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	OK
+sign/SLH-DSA-SHA2-128s/keyid.der	-noverify	OK
+sign/SLH-DSA-SHA2-128s/keyid.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/SLH-DSA-SHA2-128s/keyid.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/SLH-DSA-SHA2-128s/keyid.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/SLH-DSA-SHA2-128s/keyid.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/SLH-DSA-SHA2-128s/keyid.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/SLH-DSA-SHA2-128s/noattr.der	-CAfile certs/ca.pem -attime 1780272000	FAIL	no content | content verify error
+sign/SLH-DSA-SHA2-128s/noattr.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHA2-128s/noattr.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	FAIL	no content | content verify error
+sign/SLH-DSA-SHA2-128s/noattr.der	-noverify	FAIL	no content | content verify error
+sign/SLH-DSA-SHA2-128s/noattr.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/SLH-DSA-SHA2-128s/noattr.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/SLH-DSA-SHA2-128s/noattr.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/SLH-DSA-SHA2-128s/noattr.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	provider signature failure: SLH-DSA-SHA2-128s verify:OpenSSL SLH-DSA-SHA2-128s implementation | verification failure | content verify error
+sign/SLH-DSA-SHA2-128s/noattr.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/SLH-DSA-SHA2-128s/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -certfile certs/SLH-DSA-SHA2-128s.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHA2-128s/nocerts.der	-CAfile certs/other.pem -attime 1780272000 -certfile certs/SLH-DSA-SHA2-128s.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHA2-128s/nocerts.der	-CAfile certs/int.pem -partial_chain -attime 1780272000 -certfile certs/SLH-DSA-SHA2-128s.pem	OK
+sign/SLH-DSA-SHA2-128s/nocerts.der	-noverify -certfile certs/SLH-DSA-SHA2-128s.pem	OK
+sign/SLH-DSA-SHA2-128s/nocerts.der	-CAfile certs/ca.pem -attime 1735689600 -certfile certs/SLH-DSA-SHA2-128s.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHA2-128s/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver -certfile certs/SLH-DSA-SHA2-128s.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHA2-128s/nocerts.der	-noverify -nointern -certfile certs/other.pem -certfile certs/SLH-DSA-SHA2-128s.pem	OK
+sign/SLH-DSA-SHA2-128s/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt -certfile certs/SLH-DSA-SHA2-128s.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHA2-128s/nocerts.der	-noverify -nosigs -content inputs/bad.txt -certfile certs/SLH-DSA-SHA2-128s.pem	OK
+sign/SLH-DSA-SHA2-128s/plain.der	-CAfile certs/ca.pem -attime 1780272000	OK
+sign/SLH-DSA-SHA2-128s/plain.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHA2-128s/plain.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	OK
+sign/SLH-DSA-SHA2-128s/plain.der	-noverify	OK
+sign/SLH-DSA-SHA2-128s/plain.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/SLH-DSA-SHA2-128s/plain.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/SLH-DSA-SHA2-128s/plain.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/SLH-DSA-SHA2-128s/plain.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/SLH-DSA-SHA2-128s/plain.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/SLH-DSA-SHA2-128s/sha384.der	-CAfile certs/ca.pem -attime 1780272000	OK
+sign/SLH-DSA-SHA2-128s/sha384.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHA2-128s/sha384.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	OK
+sign/SLH-DSA-SHA2-128s/sha384.der	-noverify	OK
+sign/SLH-DSA-SHA2-128s/sha384.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/SLH-DSA-SHA2-128s/sha384.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/SLH-DSA-SHA2-128s/sha384.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/SLH-DSA-SHA2-128s/sha384.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/SLH-DSA-SHA2-128s/sha384.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/SLH-DSA-SHA2-128s/stream.der	-CAfile certs/ca.pem -attime 1780272000	OK
+sign/SLH-DSA-SHA2-128s/stream.der	-noverify -content inputs/msg.txt	FAIL	verification failure | content verify error
+sign/SLH-DSA-SHA2-192f/attached.der	-CAfile certs/ca.pem -attime 1780272000	OK
+sign/SLH-DSA-SHA2-192f/attached.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHA2-192f/attached.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	OK
+sign/SLH-DSA-SHA2-192f/attached.der	-noverify	OK
+sign/SLH-DSA-SHA2-192f/attached.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/SLH-DSA-SHA2-192f/attached.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/SLH-DSA-SHA2-192f/attached.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/SLH-DSA-SHA2-192f/attached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/SLH-DSA-SHA2-192f/attached.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/SLH-DSA-SHA2-192f/detached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/msg.txt	OK
+sign/SLH-DSA-SHA2-192f/detached.der	-CAfile certs/other.pem -attime 1780272000 -content inputs/msg.txt	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHA2-192f/detached.der	-CAfile certs/int.pem -partial_chain -attime 1780272000 -content inputs/msg.txt	OK
+sign/SLH-DSA-SHA2-192f/detached.der	-noverify -content inputs/msg.txt	OK
+sign/SLH-DSA-SHA2-192f/detached.der	-CAfile certs/ca.pem -attime 1735689600 -content inputs/msg.txt	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/SLH-DSA-SHA2-192f/detached.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver -content inputs/msg.txt	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/SLH-DSA-SHA2-192f/detached.der	-noverify -nointern -certfile certs/other.pem -content inputs/msg.txt	FAIL	signer certificate not found
+sign/SLH-DSA-SHA2-192f/detached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/SLH-DSA-SHA2-192f/detached.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/SLH-DSA-SHA2-192f/noattr.der	-CAfile certs/ca.pem -attime 1780272000	FAIL	no content | content verify error
+sign/SLH-DSA-SHA2-192f/noattr.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHA2-192f/noattr.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	FAIL	no content | content verify error
+sign/SLH-DSA-SHA2-192f/noattr.der	-noverify	FAIL	no content | content verify error
+sign/SLH-DSA-SHA2-192f/noattr.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/SLH-DSA-SHA2-192f/noattr.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/SLH-DSA-SHA2-192f/noattr.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/SLH-DSA-SHA2-192f/noattr.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	provider signature failure: SLH-DSA-SHA2-192f verify:OpenSSL SLH-DSA-SHA2-192f implementation | verification failure | content verify error
+sign/SLH-DSA-SHA2-192f/noattr.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/SLH-DSA-SHA2-192f/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -certfile certs/SLH-DSA-SHA2-192f.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHA2-192f/nocerts.der	-CAfile certs/other.pem -attime 1780272000 -certfile certs/SLH-DSA-SHA2-192f.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHA2-192f/nocerts.der	-CAfile certs/int.pem -partial_chain -attime 1780272000 -certfile certs/SLH-DSA-SHA2-192f.pem	OK
+sign/SLH-DSA-SHA2-192f/nocerts.der	-noverify -certfile certs/SLH-DSA-SHA2-192f.pem	OK
+sign/SLH-DSA-SHA2-192f/nocerts.der	-CAfile certs/ca.pem -attime 1735689600 -certfile certs/SLH-DSA-SHA2-192f.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHA2-192f/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver -certfile certs/SLH-DSA-SHA2-192f.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHA2-192f/nocerts.der	-noverify -nointern -certfile certs/other.pem -certfile certs/SLH-DSA-SHA2-192f.pem	OK
+sign/SLH-DSA-SHA2-192f/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt -certfile certs/SLH-DSA-SHA2-192f.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHA2-192f/nocerts.der	-noverify -nosigs -content inputs/bad.txt -certfile certs/SLH-DSA-SHA2-192f.pem	OK
+sign/SLH-DSA-SHA2-192f/plain.der	-CAfile certs/ca.pem -attime 1780272000	OK
+sign/SLH-DSA-SHA2-192f/plain.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHA2-192f/plain.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	OK
+sign/SLH-DSA-SHA2-192f/plain.der	-noverify	OK
+sign/SLH-DSA-SHA2-192f/plain.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/SLH-DSA-SHA2-192f/plain.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/SLH-DSA-SHA2-192f/plain.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/SLH-DSA-SHA2-192f/plain.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/SLH-DSA-SHA2-192f/plain.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/SLH-DSA-SHA2-192s/attached.der	-CAfile certs/ca.pem -attime 1780272000	OK
+sign/SLH-DSA-SHA2-192s/attached.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHA2-192s/attached.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	OK
+sign/SLH-DSA-SHA2-192s/attached.der	-noverify	OK
+sign/SLH-DSA-SHA2-192s/attached.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/SLH-DSA-SHA2-192s/attached.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/SLH-DSA-SHA2-192s/attached.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/SLH-DSA-SHA2-192s/attached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/SLH-DSA-SHA2-192s/attached.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/SLH-DSA-SHA2-192s/detached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/msg.txt	OK
+sign/SLH-DSA-SHA2-192s/detached.der	-CAfile certs/other.pem -attime 1780272000 -content inputs/msg.txt	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHA2-192s/detached.der	-CAfile certs/int.pem -partial_chain -attime 1780272000 -content inputs/msg.txt	OK
+sign/SLH-DSA-SHA2-192s/detached.der	-noverify -content inputs/msg.txt	OK
+sign/SLH-DSA-SHA2-192s/detached.der	-CAfile certs/ca.pem -attime 1735689600 -content inputs/msg.txt	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/SLH-DSA-SHA2-192s/detached.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver -content inputs/msg.txt	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/SLH-DSA-SHA2-192s/detached.der	-noverify -nointern -certfile certs/other.pem -content inputs/msg.txt	FAIL	signer certificate not found
+sign/SLH-DSA-SHA2-192s/detached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/SLH-DSA-SHA2-192s/detached.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/SLH-DSA-SHA2-192s/noattr.der	-CAfile certs/ca.pem -attime 1780272000	FAIL	no content | content verify error
+sign/SLH-DSA-SHA2-192s/noattr.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHA2-192s/noattr.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	FAIL	no content | content verify error
+sign/SLH-DSA-SHA2-192s/noattr.der	-noverify	FAIL	no content | content verify error
+sign/SLH-DSA-SHA2-192s/noattr.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/SLH-DSA-SHA2-192s/noattr.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/SLH-DSA-SHA2-192s/noattr.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/SLH-DSA-SHA2-192s/noattr.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	provider signature failure: SLH-DSA-SHA2-192s verify:OpenSSL SLH-DSA-SHA2-192s implementation | verification failure | content verify error
+sign/SLH-DSA-SHA2-192s/noattr.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/SLH-DSA-SHA2-192s/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -certfile certs/SLH-DSA-SHA2-192s.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHA2-192s/nocerts.der	-CAfile certs/other.pem -attime 1780272000 -certfile certs/SLH-DSA-SHA2-192s.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHA2-192s/nocerts.der	-CAfile certs/int.pem -partial_chain -attime 1780272000 -certfile certs/SLH-DSA-SHA2-192s.pem	OK
+sign/SLH-DSA-SHA2-192s/nocerts.der	-noverify -certfile certs/SLH-DSA-SHA2-192s.pem	OK
+sign/SLH-DSA-SHA2-192s/nocerts.der	-CAfile certs/ca.pem -attime 1735689600 -certfile certs/SLH-DSA-SHA2-192s.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHA2-192s/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver -certfile certs/SLH-DSA-SHA2-192s.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHA2-192s/nocerts.der	-noverify -nointern -certfile certs/other.pem -certfile certs/SLH-DSA-SHA2-192s.pem	OK
+sign/SLH-DSA-SHA2-192s/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt -certfile certs/SLH-DSA-SHA2-192s.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHA2-192s/nocerts.der	-noverify -nosigs -content inputs/bad.txt -certfile certs/SLH-DSA-SHA2-192s.pem	OK
+sign/SLH-DSA-SHA2-192s/plain.der	-CAfile certs/ca.pem -attime 1780272000	OK
+sign/SLH-DSA-SHA2-192s/plain.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHA2-192s/plain.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	OK
+sign/SLH-DSA-SHA2-192s/plain.der	-noverify	OK
+sign/SLH-DSA-SHA2-192s/plain.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/SLH-DSA-SHA2-192s/plain.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/SLH-DSA-SHA2-192s/plain.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/SLH-DSA-SHA2-192s/plain.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/SLH-DSA-SHA2-192s/plain.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/SLH-DSA-SHA2-256f/attached.der	-CAfile certs/ca.pem -attime 1780272000	OK
+sign/SLH-DSA-SHA2-256f/attached.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHA2-256f/attached.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	OK
+sign/SLH-DSA-SHA2-256f/attached.der	-noverify	OK
+sign/SLH-DSA-SHA2-256f/attached.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/SLH-DSA-SHA2-256f/attached.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/SLH-DSA-SHA2-256f/attached.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/SLH-DSA-SHA2-256f/attached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/SLH-DSA-SHA2-256f/attached.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/SLH-DSA-SHA2-256f/detached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/msg.txt	OK
+sign/SLH-DSA-SHA2-256f/detached.der	-CAfile certs/other.pem -attime 1780272000 -content inputs/msg.txt	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHA2-256f/detached.der	-CAfile certs/int.pem -partial_chain -attime 1780272000 -content inputs/msg.txt	OK
+sign/SLH-DSA-SHA2-256f/detached.der	-noverify -content inputs/msg.txt	OK
+sign/SLH-DSA-SHA2-256f/detached.der	-CAfile certs/ca.pem -attime 1735689600 -content inputs/msg.txt	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/SLH-DSA-SHA2-256f/detached.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver -content inputs/msg.txt	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/SLH-DSA-SHA2-256f/detached.der	-noverify -nointern -certfile certs/other.pem -content inputs/msg.txt	FAIL	signer certificate not found
+sign/SLH-DSA-SHA2-256f/detached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/SLH-DSA-SHA2-256f/detached.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/SLH-DSA-SHA2-256f/noattr.der	-CAfile certs/ca.pem -attime 1780272000	FAIL	no content | content verify error
+sign/SLH-DSA-SHA2-256f/noattr.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHA2-256f/noattr.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	FAIL	no content | content verify error
+sign/SLH-DSA-SHA2-256f/noattr.der	-noverify	FAIL	no content | content verify error
+sign/SLH-DSA-SHA2-256f/noattr.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/SLH-DSA-SHA2-256f/noattr.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/SLH-DSA-SHA2-256f/noattr.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/SLH-DSA-SHA2-256f/noattr.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	provider signature failure: SLH-DSA-SHA2-256f verify:OpenSSL SLH-DSA-SHA2-256f implementation | verification failure | content verify error
+sign/SLH-DSA-SHA2-256f/noattr.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/SLH-DSA-SHA2-256f/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -certfile certs/SLH-DSA-SHA2-256f.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHA2-256f/nocerts.der	-CAfile certs/other.pem -attime 1780272000 -certfile certs/SLH-DSA-SHA2-256f.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHA2-256f/nocerts.der	-CAfile certs/int.pem -partial_chain -attime 1780272000 -certfile certs/SLH-DSA-SHA2-256f.pem	OK
+sign/SLH-DSA-SHA2-256f/nocerts.der	-noverify -certfile certs/SLH-DSA-SHA2-256f.pem	OK
+sign/SLH-DSA-SHA2-256f/nocerts.der	-CAfile certs/ca.pem -attime 1735689600 -certfile certs/SLH-DSA-SHA2-256f.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHA2-256f/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver -certfile certs/SLH-DSA-SHA2-256f.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHA2-256f/nocerts.der	-noverify -nointern -certfile certs/other.pem -certfile certs/SLH-DSA-SHA2-256f.pem	OK
+sign/SLH-DSA-SHA2-256f/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt -certfile certs/SLH-DSA-SHA2-256f.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHA2-256f/nocerts.der	-noverify -nosigs -content inputs/bad.txt -certfile certs/SLH-DSA-SHA2-256f.pem	OK
+sign/SLH-DSA-SHA2-256f/plain.der	-CAfile certs/ca.pem -attime 1780272000	OK
+sign/SLH-DSA-SHA2-256f/plain.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHA2-256f/plain.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	OK
+sign/SLH-DSA-SHA2-256f/plain.der	-noverify	OK
+sign/SLH-DSA-SHA2-256f/plain.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/SLH-DSA-SHA2-256f/plain.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/SLH-DSA-SHA2-256f/plain.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/SLH-DSA-SHA2-256f/plain.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/SLH-DSA-SHA2-256f/plain.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/SLH-DSA-SHA2-256s/attached.der	-CAfile certs/ca.pem -attime 1780272000	OK
+sign/SLH-DSA-SHA2-256s/attached.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHA2-256s/attached.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	OK
+sign/SLH-DSA-SHA2-256s/attached.der	-noverify	OK
+sign/SLH-DSA-SHA2-256s/attached.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/SLH-DSA-SHA2-256s/attached.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/SLH-DSA-SHA2-256s/attached.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/SLH-DSA-SHA2-256s/attached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/SLH-DSA-SHA2-256s/attached.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/SLH-DSA-SHA2-256s/detached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/msg.txt	OK
+sign/SLH-DSA-SHA2-256s/detached.der	-CAfile certs/other.pem -attime 1780272000 -content inputs/msg.txt	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHA2-256s/detached.der	-CAfile certs/int.pem -partial_chain -attime 1780272000 -content inputs/msg.txt	OK
+sign/SLH-DSA-SHA2-256s/detached.der	-noverify -content inputs/msg.txt	OK
+sign/SLH-DSA-SHA2-256s/detached.der	-CAfile certs/ca.pem -attime 1735689600 -content inputs/msg.txt	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/SLH-DSA-SHA2-256s/detached.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver -content inputs/msg.txt	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/SLH-DSA-SHA2-256s/detached.der	-noverify -nointern -certfile certs/other.pem -content inputs/msg.txt	FAIL	signer certificate not found
+sign/SLH-DSA-SHA2-256s/detached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/SLH-DSA-SHA2-256s/detached.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/SLH-DSA-SHA2-256s/noattr.der	-CAfile certs/ca.pem -attime 1780272000	FAIL	no content | content verify error
+sign/SLH-DSA-SHA2-256s/noattr.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHA2-256s/noattr.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	FAIL	no content | content verify error
+sign/SLH-DSA-SHA2-256s/noattr.der	-noverify	FAIL	no content | content verify error
+sign/SLH-DSA-SHA2-256s/noattr.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/SLH-DSA-SHA2-256s/noattr.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/SLH-DSA-SHA2-256s/noattr.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/SLH-DSA-SHA2-256s/noattr.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	provider signature failure: SLH-DSA-SHA2-256s verify:OpenSSL SLH-DSA-SHA2-256s implementation | verification failure | content verify error
+sign/SLH-DSA-SHA2-256s/noattr.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/SLH-DSA-SHA2-256s/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -certfile certs/SLH-DSA-SHA2-256s.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHA2-256s/nocerts.der	-CAfile certs/other.pem -attime 1780272000 -certfile certs/SLH-DSA-SHA2-256s.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHA2-256s/nocerts.der	-CAfile certs/int.pem -partial_chain -attime 1780272000 -certfile certs/SLH-DSA-SHA2-256s.pem	OK
+sign/SLH-DSA-SHA2-256s/nocerts.der	-noverify -certfile certs/SLH-DSA-SHA2-256s.pem	OK
+sign/SLH-DSA-SHA2-256s/nocerts.der	-CAfile certs/ca.pem -attime 1735689600 -certfile certs/SLH-DSA-SHA2-256s.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHA2-256s/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver -certfile certs/SLH-DSA-SHA2-256s.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHA2-256s/nocerts.der	-noverify -nointern -certfile certs/other.pem -certfile certs/SLH-DSA-SHA2-256s.pem	OK
+sign/SLH-DSA-SHA2-256s/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt -certfile certs/SLH-DSA-SHA2-256s.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHA2-256s/nocerts.der	-noverify -nosigs -content inputs/bad.txt -certfile certs/SLH-DSA-SHA2-256s.pem	OK
+sign/SLH-DSA-SHA2-256s/plain.der	-CAfile certs/ca.pem -attime 1780272000	OK
+sign/SLH-DSA-SHA2-256s/plain.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHA2-256s/plain.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	OK
+sign/SLH-DSA-SHA2-256s/plain.der	-noverify	OK
+sign/SLH-DSA-SHA2-256s/plain.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/SLH-DSA-SHA2-256s/plain.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/SLH-DSA-SHA2-256s/plain.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/SLH-DSA-SHA2-256s/plain.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/SLH-DSA-SHA2-256s/plain.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/SLH-DSA-SHAKE-128f/attached.der	-CAfile certs/ca.pem -attime 1780272000	OK
+sign/SLH-DSA-SHAKE-128f/attached.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHAKE-128f/attached.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	OK
+sign/SLH-DSA-SHAKE-128f/attached.der	-noverify	OK
+sign/SLH-DSA-SHAKE-128f/attached.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/SLH-DSA-SHAKE-128f/attached.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/SLH-DSA-SHAKE-128f/attached.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/SLH-DSA-SHAKE-128f/attached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/SLH-DSA-SHAKE-128f/attached.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/SLH-DSA-SHAKE-128f/detached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/msg.txt	OK
+sign/SLH-DSA-SHAKE-128f/detached.der	-CAfile certs/other.pem -attime 1780272000 -content inputs/msg.txt	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHAKE-128f/detached.der	-CAfile certs/int.pem -partial_chain -attime 1780272000 -content inputs/msg.txt	OK
+sign/SLH-DSA-SHAKE-128f/detached.der	-noverify -content inputs/msg.txt	OK
+sign/SLH-DSA-SHAKE-128f/detached.der	-CAfile certs/ca.pem -attime 1735689600 -content inputs/msg.txt	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/SLH-DSA-SHAKE-128f/detached.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver -content inputs/msg.txt	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/SLH-DSA-SHAKE-128f/detached.der	-noverify -nointern -certfile certs/other.pem -content inputs/msg.txt	FAIL	signer certificate not found
+sign/SLH-DSA-SHAKE-128f/detached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/SLH-DSA-SHAKE-128f/detached.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/SLH-DSA-SHAKE-128f/noattr.der	-CAfile certs/ca.pem -attime 1780272000	FAIL	no content | content verify error
+sign/SLH-DSA-SHAKE-128f/noattr.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHAKE-128f/noattr.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	FAIL	no content | content verify error
+sign/SLH-DSA-SHAKE-128f/noattr.der	-noverify	FAIL	no content | content verify error
+sign/SLH-DSA-SHAKE-128f/noattr.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/SLH-DSA-SHAKE-128f/noattr.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/SLH-DSA-SHAKE-128f/noattr.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/SLH-DSA-SHAKE-128f/noattr.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	provider signature failure: SLH-DSA-SHAKE-128f verify:OpenSSL SLH-DSA-SHAKE-128f implementation | verification failure | content verify error
+sign/SLH-DSA-SHAKE-128f/noattr.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/SLH-DSA-SHAKE-128f/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -certfile certs/SLH-DSA-SHAKE-128f.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHAKE-128f/nocerts.der	-CAfile certs/other.pem -attime 1780272000 -certfile certs/SLH-DSA-SHAKE-128f.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHAKE-128f/nocerts.der	-CAfile certs/int.pem -partial_chain -attime 1780272000 -certfile certs/SLH-DSA-SHAKE-128f.pem	OK
+sign/SLH-DSA-SHAKE-128f/nocerts.der	-noverify -certfile certs/SLH-DSA-SHAKE-128f.pem	OK
+sign/SLH-DSA-SHAKE-128f/nocerts.der	-CAfile certs/ca.pem -attime 1735689600 -certfile certs/SLH-DSA-SHAKE-128f.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHAKE-128f/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver -certfile certs/SLH-DSA-SHAKE-128f.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHAKE-128f/nocerts.der	-noverify -nointern -certfile certs/other.pem -certfile certs/SLH-DSA-SHAKE-128f.pem	OK
+sign/SLH-DSA-SHAKE-128f/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt -certfile certs/SLH-DSA-SHAKE-128f.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHAKE-128f/nocerts.der	-noverify -nosigs -content inputs/bad.txt -certfile certs/SLH-DSA-SHAKE-128f.pem	OK
+sign/SLH-DSA-SHAKE-128f/plain.der	-CAfile certs/ca.pem -attime 1780272000	OK
+sign/SLH-DSA-SHAKE-128f/plain.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHAKE-128f/plain.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	OK
+sign/SLH-DSA-SHAKE-128f/plain.der	-noverify	OK
+sign/SLH-DSA-SHAKE-128f/plain.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/SLH-DSA-SHAKE-128f/plain.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/SLH-DSA-SHAKE-128f/plain.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/SLH-DSA-SHAKE-128f/plain.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/SLH-DSA-SHAKE-128f/plain.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/SLH-DSA-SHAKE-128s/attached.der	-CAfile certs/ca.pem -attime 1780272000	OK
+sign/SLH-DSA-SHAKE-128s/attached.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHAKE-128s/attached.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	OK
+sign/SLH-DSA-SHAKE-128s/attached.der	-noverify	OK
+sign/SLH-DSA-SHAKE-128s/attached.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/SLH-DSA-SHAKE-128s/attached.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/SLH-DSA-SHAKE-128s/attached.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/SLH-DSA-SHAKE-128s/attached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/SLH-DSA-SHAKE-128s/attached.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/SLH-DSA-SHAKE-128s/detached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/msg.txt	OK
+sign/SLH-DSA-SHAKE-128s/detached.der	-CAfile certs/other.pem -attime 1780272000 -content inputs/msg.txt	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHAKE-128s/detached.der	-CAfile certs/int.pem -partial_chain -attime 1780272000 -content inputs/msg.txt	OK
+sign/SLH-DSA-SHAKE-128s/detached.der	-noverify -content inputs/msg.txt	OK
+sign/SLH-DSA-SHAKE-128s/detached.der	-CAfile certs/ca.pem -attime 1735689600 -content inputs/msg.txt	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/SLH-DSA-SHAKE-128s/detached.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver -content inputs/msg.txt	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/SLH-DSA-SHAKE-128s/detached.der	-noverify -nointern -certfile certs/other.pem -content inputs/msg.txt	FAIL	signer certificate not found
+sign/SLH-DSA-SHAKE-128s/detached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/SLH-DSA-SHAKE-128s/detached.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/SLH-DSA-SHAKE-128s/noattr.der	-CAfile certs/ca.pem -attime 1780272000	FAIL	no content | content verify error
+sign/SLH-DSA-SHAKE-128s/noattr.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHAKE-128s/noattr.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	FAIL	no content | content verify error
+sign/SLH-DSA-SHAKE-128s/noattr.der	-noverify	FAIL	no content | content verify error
+sign/SLH-DSA-SHAKE-128s/noattr.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/SLH-DSA-SHAKE-128s/noattr.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/SLH-DSA-SHAKE-128s/noattr.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/SLH-DSA-SHAKE-128s/noattr.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	provider signature failure: SLH-DSA-SHAKE-128s verify:OpenSSL SLH-DSA-SHAKE-128s implementation | verification failure | content verify error
+sign/SLH-DSA-SHAKE-128s/noattr.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/SLH-DSA-SHAKE-128s/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -certfile certs/SLH-DSA-SHAKE-128s.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHAKE-128s/nocerts.der	-CAfile certs/other.pem -attime 1780272000 -certfile certs/SLH-DSA-SHAKE-128s.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHAKE-128s/nocerts.der	-CAfile certs/int.pem -partial_chain -attime 1780272000 -certfile certs/SLH-DSA-SHAKE-128s.pem	OK
+sign/SLH-DSA-SHAKE-128s/nocerts.der	-noverify -certfile certs/SLH-DSA-SHAKE-128s.pem	OK
+sign/SLH-DSA-SHAKE-128s/nocerts.der	-CAfile certs/ca.pem -attime 1735689600 -certfile certs/SLH-DSA-SHAKE-128s.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHAKE-128s/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver -certfile certs/SLH-DSA-SHAKE-128s.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHAKE-128s/nocerts.der	-noverify -nointern -certfile certs/other.pem -certfile certs/SLH-DSA-SHAKE-128s.pem	OK
+sign/SLH-DSA-SHAKE-128s/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt -certfile certs/SLH-DSA-SHAKE-128s.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHAKE-128s/nocerts.der	-noverify -nosigs -content inputs/bad.txt -certfile certs/SLH-DSA-SHAKE-128s.pem	OK
+sign/SLH-DSA-SHAKE-128s/plain.der	-CAfile certs/ca.pem -attime 1780272000	OK
+sign/SLH-DSA-SHAKE-128s/plain.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHAKE-128s/plain.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	OK
+sign/SLH-DSA-SHAKE-128s/plain.der	-noverify	OK
+sign/SLH-DSA-SHAKE-128s/plain.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/SLH-DSA-SHAKE-128s/plain.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/SLH-DSA-SHAKE-128s/plain.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/SLH-DSA-SHAKE-128s/plain.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/SLH-DSA-SHAKE-128s/plain.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/SLH-DSA-SHAKE-192f/attached.der	-CAfile certs/ca.pem -attime 1780272000	OK
+sign/SLH-DSA-SHAKE-192f/attached.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHAKE-192f/attached.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	OK
+sign/SLH-DSA-SHAKE-192f/attached.der	-noverify	OK
+sign/SLH-DSA-SHAKE-192f/attached.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/SLH-DSA-SHAKE-192f/attached.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/SLH-DSA-SHAKE-192f/attached.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/SLH-DSA-SHAKE-192f/attached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/SLH-DSA-SHAKE-192f/attached.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/SLH-DSA-SHAKE-192f/detached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/msg.txt	OK
+sign/SLH-DSA-SHAKE-192f/detached.der	-CAfile certs/other.pem -attime 1780272000 -content inputs/msg.txt	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHAKE-192f/detached.der	-CAfile certs/int.pem -partial_chain -attime 1780272000 -content inputs/msg.txt	OK
+sign/SLH-DSA-SHAKE-192f/detached.der	-noverify -content inputs/msg.txt	OK
+sign/SLH-DSA-SHAKE-192f/detached.der	-CAfile certs/ca.pem -attime 1735689600 -content inputs/msg.txt	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/SLH-DSA-SHAKE-192f/detached.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver -content inputs/msg.txt	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/SLH-DSA-SHAKE-192f/detached.der	-noverify -nointern -certfile certs/other.pem -content inputs/msg.txt	FAIL	signer certificate not found
+sign/SLH-DSA-SHAKE-192f/detached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/SLH-DSA-SHAKE-192f/detached.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/SLH-DSA-SHAKE-192f/noattr.der	-CAfile certs/ca.pem -attime 1780272000	FAIL	no content | content verify error
+sign/SLH-DSA-SHAKE-192f/noattr.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHAKE-192f/noattr.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	FAIL	no content | content verify error
+sign/SLH-DSA-SHAKE-192f/noattr.der	-noverify	FAIL	no content | content verify error
+sign/SLH-DSA-SHAKE-192f/noattr.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/SLH-DSA-SHAKE-192f/noattr.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/SLH-DSA-SHAKE-192f/noattr.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/SLH-DSA-SHAKE-192f/noattr.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	provider signature failure: SLH-DSA-SHAKE-192f verify:OpenSSL SLH-DSA-SHAKE-192f implementation | verification failure | content verify error
+sign/SLH-DSA-SHAKE-192f/noattr.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/SLH-DSA-SHAKE-192f/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -certfile certs/SLH-DSA-SHAKE-192f.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHAKE-192f/nocerts.der	-CAfile certs/other.pem -attime 1780272000 -certfile certs/SLH-DSA-SHAKE-192f.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHAKE-192f/nocerts.der	-CAfile certs/int.pem -partial_chain -attime 1780272000 -certfile certs/SLH-DSA-SHAKE-192f.pem	OK
+sign/SLH-DSA-SHAKE-192f/nocerts.der	-noverify -certfile certs/SLH-DSA-SHAKE-192f.pem	OK
+sign/SLH-DSA-SHAKE-192f/nocerts.der	-CAfile certs/ca.pem -attime 1735689600 -certfile certs/SLH-DSA-SHAKE-192f.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHAKE-192f/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver -certfile certs/SLH-DSA-SHAKE-192f.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHAKE-192f/nocerts.der	-noverify -nointern -certfile certs/other.pem -certfile certs/SLH-DSA-SHAKE-192f.pem	OK
+sign/SLH-DSA-SHAKE-192f/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt -certfile certs/SLH-DSA-SHAKE-192f.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHAKE-192f/nocerts.der	-noverify -nosigs -content inputs/bad.txt -certfile certs/SLH-DSA-SHAKE-192f.pem	OK
+sign/SLH-DSA-SHAKE-192f/plain.der	-CAfile certs/ca.pem -attime 1780272000	OK
+sign/SLH-DSA-SHAKE-192f/plain.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHAKE-192f/plain.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	OK
+sign/SLH-DSA-SHAKE-192f/plain.der	-noverify	OK
+sign/SLH-DSA-SHAKE-192f/plain.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/SLH-DSA-SHAKE-192f/plain.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/SLH-DSA-SHAKE-192f/plain.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/SLH-DSA-SHAKE-192f/plain.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/SLH-DSA-SHAKE-192f/plain.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/SLH-DSA-SHAKE-192s/attached.der	-CAfile certs/ca.pem -attime 1780272000	OK
+sign/SLH-DSA-SHAKE-192s/attached.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHAKE-192s/attached.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	OK
+sign/SLH-DSA-SHAKE-192s/attached.der	-noverify	OK
+sign/SLH-DSA-SHAKE-192s/attached.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/SLH-DSA-SHAKE-192s/attached.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/SLH-DSA-SHAKE-192s/attached.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/SLH-DSA-SHAKE-192s/attached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/SLH-DSA-SHAKE-192s/attached.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/SLH-DSA-SHAKE-192s/detached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/msg.txt	OK
+sign/SLH-DSA-SHAKE-192s/detached.der	-CAfile certs/other.pem -attime 1780272000 -content inputs/msg.txt	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHAKE-192s/detached.der	-CAfile certs/int.pem -partial_chain -attime 1780272000 -content inputs/msg.txt	OK
+sign/SLH-DSA-SHAKE-192s/detached.der	-noverify -content inputs/msg.txt	OK
+sign/SLH-DSA-SHAKE-192s/detached.der	-CAfile certs/ca.pem -attime 1735689600 -content inputs/msg.txt	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/SLH-DSA-SHAKE-192s/detached.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver -content inputs/msg.txt	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/SLH-DSA-SHAKE-192s/detached.der	-noverify -nointern -certfile certs/other.pem -content inputs/msg.txt	FAIL	signer certificate not found
+sign/SLH-DSA-SHAKE-192s/detached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/SLH-DSA-SHAKE-192s/detached.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/SLH-DSA-SHAKE-192s/noattr.der	-CAfile certs/ca.pem -attime 1780272000	FAIL	no content | content verify error
+sign/SLH-DSA-SHAKE-192s/noattr.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHAKE-192s/noattr.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	FAIL	no content | content verify error
+sign/SLH-DSA-SHAKE-192s/noattr.der	-noverify	FAIL	no content | content verify error
+sign/SLH-DSA-SHAKE-192s/noattr.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/SLH-DSA-SHAKE-192s/noattr.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/SLH-DSA-SHAKE-192s/noattr.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/SLH-DSA-SHAKE-192s/noattr.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	provider signature failure: SLH-DSA-SHAKE-192s verify:OpenSSL SLH-DSA-SHAKE-192s implementation | verification failure | content verify error
+sign/SLH-DSA-SHAKE-192s/noattr.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/SLH-DSA-SHAKE-192s/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -certfile certs/SLH-DSA-SHAKE-192s.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHAKE-192s/nocerts.der	-CAfile certs/other.pem -attime 1780272000 -certfile certs/SLH-DSA-SHAKE-192s.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHAKE-192s/nocerts.der	-CAfile certs/int.pem -partial_chain -attime 1780272000 -certfile certs/SLH-DSA-SHAKE-192s.pem	OK
+sign/SLH-DSA-SHAKE-192s/nocerts.der	-noverify -certfile certs/SLH-DSA-SHAKE-192s.pem	OK
+sign/SLH-DSA-SHAKE-192s/nocerts.der	-CAfile certs/ca.pem -attime 1735689600 -certfile certs/SLH-DSA-SHAKE-192s.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHAKE-192s/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver -certfile certs/SLH-DSA-SHAKE-192s.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHAKE-192s/nocerts.der	-noverify -nointern -certfile certs/other.pem -certfile certs/SLH-DSA-SHAKE-192s.pem	OK
+sign/SLH-DSA-SHAKE-192s/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt -certfile certs/SLH-DSA-SHAKE-192s.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHAKE-192s/nocerts.der	-noverify -nosigs -content inputs/bad.txt -certfile certs/SLH-DSA-SHAKE-192s.pem	OK
+sign/SLH-DSA-SHAKE-192s/plain.der	-CAfile certs/ca.pem -attime 1780272000	OK
+sign/SLH-DSA-SHAKE-192s/plain.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHAKE-192s/plain.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	OK
+sign/SLH-DSA-SHAKE-192s/plain.der	-noverify	OK
+sign/SLH-DSA-SHAKE-192s/plain.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/SLH-DSA-SHAKE-192s/plain.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/SLH-DSA-SHAKE-192s/plain.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/SLH-DSA-SHAKE-192s/plain.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/SLH-DSA-SHAKE-192s/plain.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/SLH-DSA-SHAKE-256f/attached.der	-CAfile certs/ca.pem -attime 1780272000	OK
+sign/SLH-DSA-SHAKE-256f/attached.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHAKE-256f/attached.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	OK
+sign/SLH-DSA-SHAKE-256f/attached.der	-noverify	OK
+sign/SLH-DSA-SHAKE-256f/attached.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/SLH-DSA-SHAKE-256f/attached.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/SLH-DSA-SHAKE-256f/attached.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/SLH-DSA-SHAKE-256f/attached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/SLH-DSA-SHAKE-256f/attached.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/SLH-DSA-SHAKE-256f/detached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/msg.txt	OK
+sign/SLH-DSA-SHAKE-256f/detached.der	-CAfile certs/other.pem -attime 1780272000 -content inputs/msg.txt	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHAKE-256f/detached.der	-CAfile certs/int.pem -partial_chain -attime 1780272000 -content inputs/msg.txt	OK
+sign/SLH-DSA-SHAKE-256f/detached.der	-noverify -content inputs/msg.txt	OK
+sign/SLH-DSA-SHAKE-256f/detached.der	-CAfile certs/ca.pem -attime 1735689600 -content inputs/msg.txt	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/SLH-DSA-SHAKE-256f/detached.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver -content inputs/msg.txt	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/SLH-DSA-SHAKE-256f/detached.der	-noverify -nointern -certfile certs/other.pem -content inputs/msg.txt	FAIL	signer certificate not found
+sign/SLH-DSA-SHAKE-256f/detached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/SLH-DSA-SHAKE-256f/detached.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/SLH-DSA-SHAKE-256f/noattr.der	-CAfile certs/ca.pem -attime 1780272000	FAIL	no content | content verify error
+sign/SLH-DSA-SHAKE-256f/noattr.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHAKE-256f/noattr.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	FAIL	no content | content verify error
+sign/SLH-DSA-SHAKE-256f/noattr.der	-noverify	FAIL	no content | content verify error
+sign/SLH-DSA-SHAKE-256f/noattr.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/SLH-DSA-SHAKE-256f/noattr.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/SLH-DSA-SHAKE-256f/noattr.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/SLH-DSA-SHAKE-256f/noattr.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	provider signature failure: SLH-DSA-SHAKE-256f verify:OpenSSL SLH-DSA-SHAKE-256f implementation | verification failure | content verify error
+sign/SLH-DSA-SHAKE-256f/noattr.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/SLH-DSA-SHAKE-256f/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -certfile certs/SLH-DSA-SHAKE-256f.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHAKE-256f/nocerts.der	-CAfile certs/other.pem -attime 1780272000 -certfile certs/SLH-DSA-SHAKE-256f.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHAKE-256f/nocerts.der	-CAfile certs/int.pem -partial_chain -attime 1780272000 -certfile certs/SLH-DSA-SHAKE-256f.pem	OK
+sign/SLH-DSA-SHAKE-256f/nocerts.der	-noverify -certfile certs/SLH-DSA-SHAKE-256f.pem	OK
+sign/SLH-DSA-SHAKE-256f/nocerts.der	-CAfile certs/ca.pem -attime 1735689600 -certfile certs/SLH-DSA-SHAKE-256f.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHAKE-256f/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver -certfile certs/SLH-DSA-SHAKE-256f.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHAKE-256f/nocerts.der	-noverify -nointern -certfile certs/other.pem -certfile certs/SLH-DSA-SHAKE-256f.pem	OK
+sign/SLH-DSA-SHAKE-256f/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt -certfile certs/SLH-DSA-SHAKE-256f.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHAKE-256f/nocerts.der	-noverify -nosigs -content inputs/bad.txt -certfile certs/SLH-DSA-SHAKE-256f.pem	OK
+sign/SLH-DSA-SHAKE-256f/plain.der	-CAfile certs/ca.pem -attime 1780272000	OK
+sign/SLH-DSA-SHAKE-256f/plain.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHAKE-256f/plain.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	OK
+sign/SLH-DSA-SHAKE-256f/plain.der	-noverify	OK
+sign/SLH-DSA-SHAKE-256f/plain.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/SLH-DSA-SHAKE-256f/plain.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/SLH-DSA-SHAKE-256f/plain.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/SLH-DSA-SHAKE-256f/plain.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/SLH-DSA-SHAKE-256f/plain.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/SLH-DSA-SHAKE-256s/attached.der	-CAfile certs/ca.pem -attime 1780272000	OK
+sign/SLH-DSA-SHAKE-256s/attached.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHAKE-256s/attached.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	OK
+sign/SLH-DSA-SHAKE-256s/attached.der	-noverify	OK
+sign/SLH-DSA-SHAKE-256s/attached.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/SLH-DSA-SHAKE-256s/attached.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/SLH-DSA-SHAKE-256s/attached.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/SLH-DSA-SHAKE-256s/attached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/SLH-DSA-SHAKE-256s/attached.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/SLH-DSA-SHAKE-256s/detached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/msg.txt	OK
+sign/SLH-DSA-SHAKE-256s/detached.der	-CAfile certs/other.pem -attime 1780272000 -content inputs/msg.txt	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHAKE-256s/detached.der	-CAfile certs/int.pem -partial_chain -attime 1780272000 -content inputs/msg.txt	OK
+sign/SLH-DSA-SHAKE-256s/detached.der	-noverify -content inputs/msg.txt	OK
+sign/SLH-DSA-SHAKE-256s/detached.der	-CAfile certs/ca.pem -attime 1735689600 -content inputs/msg.txt	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/SLH-DSA-SHAKE-256s/detached.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver -content inputs/msg.txt	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/SLH-DSA-SHAKE-256s/detached.der	-noverify -nointern -certfile certs/other.pem -content inputs/msg.txt	FAIL	signer certificate not found
+sign/SLH-DSA-SHAKE-256s/detached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/SLH-DSA-SHAKE-256s/detached.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/SLH-DSA-SHAKE-256s/noattr.der	-CAfile certs/ca.pem -attime 1780272000	FAIL	no content | content verify error
+sign/SLH-DSA-SHAKE-256s/noattr.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHAKE-256s/noattr.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	FAIL	no content | content verify error
+sign/SLH-DSA-SHAKE-256s/noattr.der	-noverify	FAIL	no content | content verify error
+sign/SLH-DSA-SHAKE-256s/noattr.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/SLH-DSA-SHAKE-256s/noattr.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/SLH-DSA-SHAKE-256s/noattr.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/SLH-DSA-SHAKE-256s/noattr.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	provider signature failure: SLH-DSA-SHAKE-256s verify:OpenSSL SLH-DSA-SHAKE-256s implementation | verification failure | content verify error
+sign/SLH-DSA-SHAKE-256s/noattr.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/SLH-DSA-SHAKE-256s/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -certfile certs/SLH-DSA-SHAKE-256s.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHAKE-256s/nocerts.der	-CAfile certs/other.pem -attime 1780272000 -certfile certs/SLH-DSA-SHAKE-256s.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHAKE-256s/nocerts.der	-CAfile certs/int.pem -partial_chain -attime 1780272000 -certfile certs/SLH-DSA-SHAKE-256s.pem	OK
+sign/SLH-DSA-SHAKE-256s/nocerts.der	-noverify -certfile certs/SLH-DSA-SHAKE-256s.pem	OK
+sign/SLH-DSA-SHAKE-256s/nocerts.der	-CAfile certs/ca.pem -attime 1735689600 -certfile certs/SLH-DSA-SHAKE-256s.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHAKE-256s/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver -certfile certs/SLH-DSA-SHAKE-256s.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHAKE-256s/nocerts.der	-noverify -nointern -certfile certs/other.pem -certfile certs/SLH-DSA-SHAKE-256s.pem	OK
+sign/SLH-DSA-SHAKE-256s/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt -certfile certs/SLH-DSA-SHAKE-256s.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHAKE-256s/nocerts.der	-noverify -nosigs -content inputs/bad.txt -certfile certs/SLH-DSA-SHAKE-256s.pem	OK
+sign/SLH-DSA-SHAKE-256s/plain.der	-CAfile certs/ca.pem -attime 1780272000	OK
+sign/SLH-DSA-SHAKE-256s/plain.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/SLH-DSA-SHAKE-256s/plain.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	OK
+sign/SLH-DSA-SHAKE-256s/plain.der	-noverify	OK
+sign/SLH-DSA-SHAKE-256s/plain.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/SLH-DSA-SHAKE-256s/plain.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/SLH-DSA-SHAKE-256s/plain.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/SLH-DSA-SHAKE-256s/plain.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/SLH-DSA-SHAKE-256s/plain.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/multi/attached.der	-CAfile certs/ca.pem -attime 1780272000	OK
+sign/multi/attached.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/multi/attached.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	OK
+sign/multi/attached.der	-noverify	OK
+sign/multi/attached.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/multi/attached.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/multi/attached.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+sign/multi/attached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/multi/attached.der	-noverify -nosigs -content inputs/bad.txt	OK
+sign/multi/detached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/msg.txt	OK
+sign/multi/detached.der	-CAfile certs/other.pem -attime 1780272000 -content inputs/msg.txt	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/multi/detached.der	-CAfile certs/int.pem -partial_chain -attime 1780272000 -content inputs/msg.txt	OK
+sign/multi/detached.der	-noverify -content inputs/msg.txt	OK
+sign/multi/detached.der	-CAfile certs/ca.pem -attime 1735689600 -content inputs/msg.txt	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+sign/multi/detached.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver -content inputs/msg.txt	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+sign/multi/detached.der	-noverify -nointern -certfile certs/other.pem -content inputs/msg.txt	FAIL	signer certificate not found
+sign/multi/detached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/multi/detached.der	-noverify -nosigs -content inputs/bad.txt	OK
+smime/P-256/attached.der	-CAfile certs/ca.pem -attime 1780272000	OK
+smime/P-256/attached.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+smime/P-256/attached.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	OK
+smime/P-256/attached.der	-noverify	OK
+smime/P-256/attached.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+smime/P-256/attached.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+smime/P-256/attached.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+smime/P-256/attached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+smime/P-256/attached.der	-noverify -nosigs -content inputs/bad.txt	OK
+smime/P-256/detached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/msg.txt	OK
+smime/P-256/detached.der	-CAfile certs/other.pem -attime 1780272000 -content inputs/msg.txt	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+smime/P-256/detached.der	-CAfile certs/int.pem -partial_chain -attime 1780272000 -content inputs/msg.txt	OK
+smime/P-256/detached.der	-noverify -content inputs/msg.txt	OK
+smime/P-256/detached.der	-CAfile certs/ca.pem -attime 1735689600 -content inputs/msg.txt	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+smime/P-256/detached.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver -content inputs/msg.txt	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+smime/P-256/detached.der	-noverify -nointern -certfile certs/other.pem -content inputs/msg.txt	FAIL	signer certificate not found
+smime/P-256/detached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+smime/P-256/detached.der	-noverify -nosigs -content inputs/bad.txt	OK
+smime/P-256/noattr.der	-CAfile certs/ca.pem -attime 1780272000	OK
+smime/P-256/noattr.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+smime/P-256/noattr.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	OK
+smime/P-256/noattr.der	-noverify	OK
+smime/P-256/noattr.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+smime/P-256/noattr.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+smime/P-256/noattr.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+smime/P-256/noattr.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	provider signature failure: ECDSA verify: | verification failure | content verify error
+smime/P-256/noattr.der	-noverify -nosigs -content inputs/bad.txt	OK
+smime/P-256/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -certfile certs/P-256.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+smime/P-256/nocerts.der	-CAfile certs/other.pem -attime 1780272000 -certfile certs/P-256.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+smime/P-256/nocerts.der	-CAfile certs/int.pem -partial_chain -attime 1780272000 -certfile certs/P-256.pem	OK
+smime/P-256/nocerts.der	-noverify -certfile certs/P-256.pem	OK
+smime/P-256/nocerts.der	-CAfile certs/ca.pem -attime 1735689600 -certfile certs/P-256.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+smime/P-256/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver -certfile certs/P-256.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+smime/P-256/nocerts.der	-noverify -nointern -certfile certs/other.pem -certfile certs/P-256.pem	OK
+smime/P-256/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt -certfile certs/P-256.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+smime/P-256/nocerts.der	-noverify -nosigs -content inputs/bad.txt -certfile certs/P-256.pem	OK
+smime/P-384/attached.der	-CAfile certs/ca.pem -attime 1780272000	OK
+smime/P-384/attached.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+smime/P-384/attached.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	OK
+smime/P-384/attached.der	-noverify	OK
+smime/P-384/attached.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+smime/P-384/attached.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+smime/P-384/attached.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+smime/P-384/attached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+smime/P-384/attached.der	-noverify -nosigs -content inputs/bad.txt	OK
+smime/P-384/detached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/msg.txt	OK
+smime/P-384/detached.der	-CAfile certs/other.pem -attime 1780272000 -content inputs/msg.txt	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+smime/P-384/detached.der	-CAfile certs/int.pem -partial_chain -attime 1780272000 -content inputs/msg.txt	OK
+smime/P-384/detached.der	-noverify -content inputs/msg.txt	OK
+smime/P-384/detached.der	-CAfile certs/ca.pem -attime 1735689600 -content inputs/msg.txt	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+smime/P-384/detached.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver -content inputs/msg.txt	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+smime/P-384/detached.der	-noverify -nointern -certfile certs/other.pem -content inputs/msg.txt	FAIL	signer certificate not found
+smime/P-384/detached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+smime/P-384/detached.der	-noverify -nosigs -content inputs/bad.txt	OK
+smime/P-384/noattr.der	-CAfile certs/ca.pem -attime 1780272000	OK
+smime/P-384/noattr.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+smime/P-384/noattr.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	OK
+smime/P-384/noattr.der	-noverify	OK
+smime/P-384/noattr.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+smime/P-384/noattr.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+smime/P-384/noattr.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+smime/P-384/noattr.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	provider signature failure: ECDSA verify: | verification failure | content verify error
+smime/P-384/noattr.der	-noverify -nosigs -content inputs/bad.txt	OK
+smime/P-384/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -certfile certs/P-384.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+smime/P-384/nocerts.der	-CAfile certs/other.pem -attime 1780272000 -certfile certs/P-384.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+smime/P-384/nocerts.der	-CAfile certs/int.pem -partial_chain -attime 1780272000 -certfile certs/P-384.pem	OK
+smime/P-384/nocerts.der	-noverify -certfile certs/P-384.pem	OK
+smime/P-384/nocerts.der	-CAfile certs/ca.pem -attime 1735689600 -certfile certs/P-384.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+smime/P-384/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver -certfile certs/P-384.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+smime/P-384/nocerts.der	-noverify -nointern -certfile certs/other.pem -certfile certs/P-384.pem	OK
+smime/P-384/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt -certfile certs/P-384.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+smime/P-384/nocerts.der	-noverify -nosigs -content inputs/bad.txt -certfile certs/P-384.pem	OK
+smime/P-521/attached.der	-CAfile certs/ca.pem -attime 1780272000	OK
+smime/P-521/attached.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+smime/P-521/attached.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	OK
+smime/P-521/attached.der	-noverify	OK
+smime/P-521/attached.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+smime/P-521/attached.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+smime/P-521/attached.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+smime/P-521/attached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+smime/P-521/attached.der	-noverify -nosigs -content inputs/bad.txt	OK
+smime/P-521/detached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/msg.txt	OK
+smime/P-521/detached.der	-CAfile certs/other.pem -attime 1780272000 -content inputs/msg.txt	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+smime/P-521/detached.der	-CAfile certs/int.pem -partial_chain -attime 1780272000 -content inputs/msg.txt	OK
+smime/P-521/detached.der	-noverify -content inputs/msg.txt	OK
+smime/P-521/detached.der	-CAfile certs/ca.pem -attime 1735689600 -content inputs/msg.txt	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+smime/P-521/detached.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver -content inputs/msg.txt	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+smime/P-521/detached.der	-noverify -nointern -certfile certs/other.pem -content inputs/msg.txt	FAIL	signer certificate not found
+smime/P-521/detached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+smime/P-521/detached.der	-noverify -nosigs -content inputs/bad.txt	OK
+smime/P-521/noattr.der	-CAfile certs/ca.pem -attime 1780272000	OK
+smime/P-521/noattr.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+smime/P-521/noattr.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	OK
+smime/P-521/noattr.der	-noverify	OK
+smime/P-521/noattr.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+smime/P-521/noattr.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+smime/P-521/noattr.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+smime/P-521/noattr.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	provider signature failure: ECDSA verify: | verification failure | content verify error
+smime/P-521/noattr.der	-noverify -nosigs -content inputs/bad.txt	OK
+smime/P-521/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -certfile certs/P-521.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+smime/P-521/nocerts.der	-CAfile certs/other.pem -attime 1780272000 -certfile certs/P-521.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+smime/P-521/nocerts.der	-CAfile certs/int.pem -partial_chain -attime 1780272000 -certfile certs/P-521.pem	OK
+smime/P-521/nocerts.der	-noverify -certfile certs/P-521.pem	OK
+smime/P-521/nocerts.der	-CAfile certs/ca.pem -attime 1735689600 -certfile certs/P-521.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+smime/P-521/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver -certfile certs/P-521.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+smime/P-521/nocerts.der	-noverify -nointern -certfile certs/other.pem -certfile certs/P-521.pem	OK
+smime/P-521/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt -certfile certs/P-521.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+smime/P-521/nocerts.der	-noverify -nosigs -content inputs/bad.txt -certfile certs/P-521.pem	OK
+smime/RSA/attached.der	-CAfile certs/ca.pem -attime 1780272000	OK
+smime/RSA/attached.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+smime/RSA/attached.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	OK
+smime/RSA/attached.der	-noverify	OK
+smime/RSA/attached.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+smime/RSA/attached.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+smime/RSA/attached.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+smime/RSA/attached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+smime/RSA/attached.der	-noverify -nosigs -content inputs/bad.txt	OK
+smime/RSA/detached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/msg.txt	OK
+smime/RSA/detached.der	-CAfile certs/other.pem -attime 1780272000 -content inputs/msg.txt	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+smime/RSA/detached.der	-CAfile certs/int.pem -partial_chain -attime 1780272000 -content inputs/msg.txt	OK
+smime/RSA/detached.der	-noverify -content inputs/msg.txt	OK
+smime/RSA/detached.der	-CAfile certs/ca.pem -attime 1735689600 -content inputs/msg.txt	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+smime/RSA/detached.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver -content inputs/msg.txt	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+smime/RSA/detached.der	-noverify -nointern -certfile certs/other.pem -content inputs/msg.txt	FAIL	signer certificate not found
+smime/RSA/detached.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	verification failure | content verify error
+smime/RSA/detached.der	-noverify -nosigs -content inputs/bad.txt	OK
+smime/RSA/noattr.der	-CAfile certs/ca.pem -attime 1780272000	OK
+smime/RSA/noattr.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+smime/RSA/noattr.der	-CAfile certs/int.pem -partial_chain -attime 1780272000	OK
+smime/RSA/noattr.der	-noverify	OK
+smime/RSA/noattr.der	-CAfile certs/ca.pem -attime 1735689600	FAIL	certificate verify error: Verify error: certificate is not yet valid or the system clock is incorrect
+smime/RSA/noattr.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver	FAIL	certificate verify error: Verify error: unsuitable certificate purpose
+smime/RSA/noattr.der	-noverify -nointern -certfile certs/other.pem	FAIL	signer certificate not found
+smime/RSA/noattr.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt	FAIL	bad signature | RSA lib | provider signature failure: RSA verify: | verification failure | content verify error
+smime/RSA/noattr.der	-noverify -nosigs -content inputs/bad.txt	OK
+smime/RSA/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -certfile certs/RSA.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+smime/RSA/nocerts.der	-CAfile certs/other.pem -attime 1780272000 -certfile certs/RSA.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+smime/RSA/nocerts.der	-CAfile certs/int.pem -partial_chain -attime 1780272000 -certfile certs/RSA.pem	OK
+smime/RSA/nocerts.der	-noverify -certfile certs/RSA.pem	OK
+smime/RSA/nocerts.der	-CAfile certs/ca.pem -attime 1735689600 -certfile certs/RSA.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+smime/RSA/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -purpose sslserver -certfile certs/RSA.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+smime/RSA/nocerts.der	-noverify -nointern -certfile certs/other.pem -certfile certs/RSA.pem	OK
+smime/RSA/nocerts.der	-CAfile certs/ca.pem -attime 1780272000 -content inputs/bad.txt -certfile certs/RSA.pem	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+smime/RSA/nocerts.der	-noverify -nosigs -content inputs/bad.txt -certfile certs/RSA.pem	OK
+sign/ED25519/detached.pem	-CAfile certs/ca.pem -attime 1780272000 -content inputs/msg.txt	OK
+sign/ML-DSA-44/detached.pem	-CAfile certs/ca.pem -attime 1780272000 -content inputs/msg.txt	OK
+sign/P-256/detached.pem	-CAfile certs/ca.pem -attime 1780272000 -content inputs/msg.txt	OK
+sign/RSA/detached.pem	-CAfile certs/ca.pem -attime 1780272000 -content inputs/msg.txt	OK
+sign/SLH-DSA-SHA2-128s/detached.pem	-CAfile certs/ca.pem -attime 1780272000 -content inputs/msg.txt	OK
+sign/ED25519/attached.der	-CAfile certs/ca.pem -attime 1780272000 -no_attr_verify -content inputs/bad.txt	FAIL	verification failure | content verify error
+sign/ED25519/attached.der	-CAfile certs/ca.pem -attime 1780272000 -no_content_verify -content inputs/bad.txt	OK
+sign/ED25519/cades.der	-CAfile certs/ca.pem -attime 1780272000 -cades	OK
+crafted/cades-wrong-hash.der	-CAfile certs/ca.pem -attime 1780272000 -cades	FAIL	ess cert id not found
+sign/ED25519/attached.der	-CAfile certs/ca.pem -attime 1780272000 -cades	FAIL	missing signing certificate attribute
+sign/P-256/cades-sha512.der	-CAfile certs/ca.pem -attime 1780272000 -cades	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/ED25519/detached.der	-CAfile certs/ca.pem -attime 1780272000	FAIL	no content
+sign/ED25519/attached.der	-CAfile certs/ca.pem	OK
+sign/ED25519/attached.der	-CAfile certs/ca.pem -attime 2000000000	OK
+sign/multi/attached.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
+sign/multi/attached.der	-noverify -nointern -certfile certs/ED25519.pem	FAIL	signer certificate not found
+crafted/attributes-indefinite.der	-CAfile certs/ca.pem -attime 1780272000	OK
+crafted/attributes-indefinite.der	-noverify -no_attr_verify	OK
+crafted/attributes-indefinite.der	-noverify -nosigs	OK
+crafted/attributes-unsorted.der	-CAfile certs/ca.pem -attime 1780272000	OK
+crafted/attributes-unsorted.der	-noverify -no_attr_verify	OK
+crafted/attributes-unsorted.der	-noverify -nosigs	OK
+crafted/bad-content.der	-CAfile certs/ca.pem -attime 1780272000	FAIL	verification failure | content verify error
+crafted/bad-content.der	-noverify -no_attr_verify	FAIL	verification failure | content verify error
+crafted/bad-content.der	-noverify -nosigs	OK
+crafted/bad-signature.der	-CAfile certs/ca.pem -attime 1780272000	FAIL	provider signature failure: ED25519 digest_verify: | EVP lib | verification failure
+crafted/bad-signature.der	-noverify -no_attr_verify	OK
+crafted/bad-signature.der	-noverify -nosigs	OK
+crafted/cades-wrong-hash.der	-CAfile certs/ca.pem -attime 1780272000	OK
+crafted/cades-wrong-hash.der	-noverify -no_attr_verify	OK
+crafted/cades-wrong-hash.der	-noverify -nosigs	OK
+crafted/content-type-other.der	-CAfile certs/ca.pem -attime 1780272000	OK
+crafted/content-type-other.der	-noverify -no_attr_verify	OK
+crafted/content-type-other.der	-noverify -nosigs	OK
+crafted/content-type-unsigned.der	-CAfile certs/ca.pem -attime 1780272000	FAIL	attribute error
+crafted/content-type-unsigned.der	-noverify -no_attr_verify	OK
+crafted/content-type-unsigned.der	-noverify -nosigs	OK
+crafted/countersignature-signed.der	-CAfile certs/ca.pem -attime 1780272000	FAIL	attribute error
+crafted/countersignature-signed.der	-noverify -no_attr_verify	OK
+crafted/countersignature-signed.der	-noverify -nosigs	OK
+crafted/countersignature-unsigned.der	-CAfile certs/ca.pem -attime 1780272000	OK
+crafted/countersignature-unsigned.der	-noverify -no_attr_verify	OK
+crafted/countersignature-unsigned.der	-noverify -nosigs	OK
+crafted/message-digest-short.der	-CAfile certs/ca.pem -attime 1780272000	FAIL	messagedigest attribute wrong length | content verify error
+crafted/message-digest-short.der	-noverify -no_attr_verify	FAIL	messagedigest attribute wrong length | content verify error
+crafted/message-digest-short.der	-noverify -nosigs	OK
+crafted/message-digest-twice.der	-CAfile certs/ca.pem -attime 1780272000	FAIL	attribute error
+crafted/message-digest-twice.der	-noverify -no_attr_verify	FAIL	error reading messagedigest attribute | content verify error
+crafted/message-digest-twice.der	-noverify -nosigs	OK
+crafted/message-digest-two-values.der	-CAfile certs/ca.pem -attime 1780272000	FAIL	attribute error
+crafted/message-digest-two-values.der	-noverify -no_attr_verify	FAIL	error reading messagedigest attribute | content verify error
+crafted/message-digest-two-values.der	-noverify -nosigs	OK
+crafted/message-digest-utf8.der	-CAfile certs/ca.pem -attime 1780272000	FAIL	wrong type | error reading messagedigest attribute | content verify error
+crafted/message-digest-utf8.der	-noverify -no_attr_verify	FAIL	wrong type | error reading messagedigest attribute | content verify error
+crafted/message-digest-utf8.der	-noverify -nosigs	OK
+crafted/no-content-type.der	-CAfile certs/ca.pem -attime 1780272000	FAIL	attribute error
+crafted/no-content-type.der	-noverify -no_attr_verify	OK
+crafted/no-content-type.der	-noverify -nosigs	OK
+crafted/no-message-digest.der	-CAfile certs/ca.pem -attime 1780272000	FAIL	attribute error
+crafted/no-message-digest.der	-noverify -no_attr_verify	FAIL	error reading messagedigest attribute | content verify error
+crafted/no-message-digest.der	-noverify -nosigs	OK
+crafted/signing-time-generalized.der	-CAfile certs/ca.pem -attime 1780272000	OK
+crafted/signing-time-generalized.der	-noverify -no_attr_verify	OK
+crafted/signing-time-generalized.der	-noverify -nosigs	OK
+crafted/signing-time-twice.der	-CAfile certs/ca.pem -attime 1780272000	FAIL	attribute error
+crafted/signing-time-twice.der	-noverify -no_attr_verify	OK
+crafted/signing-time-twice.der	-noverify -nosigs	OK
+crafted/signing-time-two-values.der	-CAfile certs/ca.pem -attime 1780272000	FAIL	attribute error
+crafted/signing-time-two-values.der	-noverify -no_attr_verify	OK
+crafted/signing-time-two-values.der	-noverify -nosigs	OK
+crafted/unknown-twice.der	-CAfile certs/ca.pem -attime 1780272000	OK
+crafted/unknown-twice.der	-noverify -no_attr_verify	OK
+crafted/unknown-twice.der	-noverify -nosigs	OK
+pkcs7/certs.der	-noverify	FAIL	no content

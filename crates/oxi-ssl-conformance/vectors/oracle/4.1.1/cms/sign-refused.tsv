@@ -1,0 +1,7 @@
+sign/ED448/detached.der	cms -sign -outform DER -signer certs/ED448.pem -inkey keys/ED448.pem -md shake256 -certfile certs/int.pem	
+sign/ED448/attached.der	cms -sign -outform DER -nodetach -signer certs/ED448.pem -inkey keys/ED448.pem -md shake256 -certfile certs/int.pem	
+sign/ED448/nocerts.der	cms -sign -outform DER -nodetach -nocerts -signer certs/ED448.pem -inkey keys/ED448.pem -md shake256	
+sign/ED448/plain.der	cms -sign -outform DER -nodetach -no_signing_time -nosmimecap -signer certs/ED448.pem -inkey keys/ED448.pem -md shake256 -certfile certs/int.pem	
+sign/ML-DSA-44/cades.der	cms -sign -outform DER -nodetach -cades -signer certs/ML-DSA-44.pem -inkey keys/ML-DSA-44.pem -certfile certs/int.pem	X509 lib
+smime/ED25519/attached.der	smime -sign -outform DER -nodetach -signer certs/ED25519.pem -inkey keys/ED25519.pem -md sha512	signing not supported for this key type
+smime/ML-DSA-44/attached.der	smime -sign -outform DER -nodetach -signer certs/ML-DSA-44.pem -inkey keys/ML-DSA-44.pem	pkcs7 add signature error
