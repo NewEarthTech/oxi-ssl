@@ -25,6 +25,8 @@
 
 #[path = "tls13_handshake_oracle/schemes.rs"]
 mod schemes;
+#[path = "tls13_handshake_oracle/session_files.rs"]
+mod session_files;
 #[path = "tls13_handshake_oracle/sessions.rs"]
 mod sessions;
 #[path = "tls13_handshake_oracle/support.rs"]

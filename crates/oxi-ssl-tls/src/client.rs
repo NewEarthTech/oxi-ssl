@@ -58,6 +58,9 @@ use crate::{
 struct Offer {
     random: [u8; 32],
     session_id: Vec<u8>,
+    /// The TLS 1.3 suites, in the order the first ClientHello listed them,
+    /// which a second one keeps (§4.2.2).
+    suites: Vec<CipherSuite>,
     /// The types of the extensions the ClientHello carried.
     extensions: Vec<u16>,
 }
@@ -111,15 +114,21 @@ pub(crate) fn start(config: Arc<ClientConfig>, cx: &mut Context<'_>) -> Result<S
     let early_data = ticket
         .as_ref()
         .is_some_and(|ticket| early_data_viable(&config, ticket));
+    let mut offer = Offer {
+        random,
+        session_id,
+        suites: tls13_suites(&config, ticket.as_ref()),
+        extensions: Vec::new(),
+    };
     let (mut hello, extensions) = encode_client_hello(
         &config,
-        &random,
-        &session_id,
+        &offer,
         &shares,
         None,
         ticket.as_ref().map(|ticket| (ticket, cx.now, early_data)),
         session12.as_ref(),
     )?;
+    offer.extensions = extensions;
     let resumption = match ticket {
         Some(ticket) => {
             let early = fill_binder(&mut hello, &ticket, None)?;
@@ -137,11 +146,7 @@ pub(crate) fn start(config: Arc<ClientConfig>, cx: &mut Context<'_>) -> Result<S
     }
     Ok(State::ServerHello(Box::new(WaitServerHello {
         config,
-        offer: Offer {
-            random,
-            session_id,
-            extensions,
-        },
+        offer,
         shares,
         transcript,
         retry_suite: None,
@@ -285,6 +290,29 @@ fn is_ip_literal(name: &str) -> bool {
         || (name.split('.').count() == 4 && name.bytes().all(|b| b.is_ascii_digit() || b == b'.'))
 }
 
+/// The TLS 1.3 suites a first ClientHello offers: the configured ones in
+/// their order, except that with a ticket its own suite comes first and the
+/// others of its hash next. A server that follows the client's order, as
+/// OpenSSL's does, then picks a suite the ticket's PSK resumes (§4.3.11)
+/// and its 0-RTT data was sent under (§4.3.10), where the configured order
+/// alone, ChaCha20-Poly1305 first by default, would lose both with a ticket
+/// of AES-256-GCM, such as a session file `s_client` wrote.
+fn tls13_suites(config: &ClientConfig, ticket: Option<&Ticket>) -> Vec<CipherSuite> {
+    let mut suites = config.cipher_suites().to_vec();
+    if let Some(ticket) = ticket {
+        suites.sort_by_key(|&suite| {
+            if suite == ticket.suite {
+                0
+            } else if suite.hash() == ticket.suite.hash() {
+                1
+            } else {
+                2
+            }
+        });
+    }
+    suites
+}
+
 /// Writes a ClientHello, and returns it with the types of its extensions.
 /// A ticket goes in `pre_shared_key`, last (§4.3.11), with a binder of
 /// zeros that [`fill_binder`] fills in, and with `early_data` when the
@@ -292,8 +320,7 @@ fn is_ip_literal(name: &str) -> bool {
 /// `session_ticket` (RFC 5077 §3.2).
 fn encode_client_hello(
     config: &ClientConfig,
-    random: &[u8; 32],
-    session_id: &[u8],
+    offer: &Offer,
     shares: &[Share],
     cookie: Option<&[u8]>,
     resumption: Option<(&Ticket, UnixTime, bool)>,
@@ -302,8 +329,8 @@ fn encode_client_hello(
     let mut types = Vec::new();
     let tls13 = config.offers(ProtocolVersion::Tls13);
     let tls12 = config.offers(ProtocolVersion::Tls12);
-    let tls13_suites = config
-        .cipher_suites()
+    let tls13_suites = offer
+        .suites
         .iter()
         .map(|suite| suite.code())
         .filter(|_| tls13);
@@ -334,8 +361,8 @@ fn encode_client_hello(
         .map(|scheme| scheme.code());
     let hello = encode(kind::CLIENT_HELLO, |w| {
         w.u16(LEGACY_HELLO_VERSION);
-        w.bytes(random);
-        w.vec8(|w| w.bytes(session_id));
+        w.bytes(&offer.random);
+        w.vec8(|w| w.bytes(&offer.session_id));
         write_u16_list(w, tls13_suites.chain(tls12_suites));
         w.vec8(|w| w.u8(0));
         w.vec16(|w| {
@@ -628,8 +655,7 @@ impl WaitServerHello {
         }
         let (mut hello, extensions) = encode_client_hello(
             &self.config,
-            &self.offer.random,
-            &self.offer.session_id,
+            &self.offer,
             &self.shares,
             cookie,
             ticket.as_ref().map(|ticket| (ticket, cx.now, false)),

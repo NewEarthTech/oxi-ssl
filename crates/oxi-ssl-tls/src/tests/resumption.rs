@@ -575,3 +575,103 @@ fn a_server_tries_the_first_eight_identities_only() {
         assert_eq!(server.is_resumed(), resumed, "the ticket at place {place}");
     }
 }
+
+#[test]
+fn a_ticket_written_as_a_session_file_and_read_back_resumes_with_0_rtt() {
+    let (pair, store) = resumable(
+        |c| c.early_data(true).alpn_protocols(&[b"h2"]),
+        |s| s.max_early_data(16_384).alpn_protocols(&[b"h2"]),
+    );
+    run(&pair, 800);
+    let ticket = store.take(None).expect("a ticket");
+    while store.take(None).is_some() {}
+    let der = ticket.to_der().expect("DER");
+    let pem = ticket.to_pem().expect("PEM");
+    assert!(pem.starts_with("-----BEGIN SSL SESSION PARAMETERS-----\n"));
+    let read = crate::Ticket::from_pem(pem.as_bytes()).expect("reads");
+    assert_eq!(*read.to_der().expect("DER"), *der);
+    assert_eq!(read.psk.as_bytes(), ticket.psk.as_bytes());
+    assert_eq!(read.identity, ticket.identity);
+    assert_eq!(
+        (read.suite(), read.lifetime(), read.received(), read.age_add),
+        (
+            ticket.suite(),
+            ticket.lifetime(),
+            ticket.received(),
+            ticket.age_add
+        )
+    );
+    assert_eq!(read.max_early_data(), 16_384);
+    assert_eq!(
+        (read.group, read.alpn.as_deref()),
+        (ticket.group, Some(&b"h2"[..]))
+    );
+    assert_eq!(
+        read.server_certificates()[0].to_der(),
+        ticket.server_certificates()[0].to_der()
+    );
+    assert!(matches!(
+        crate::SavedSession::from_der(&der),
+        Ok(crate::SavedSession::Tls13(_))
+    ));
+    assert_eq!(
+        crate::Tls12Session::from_der(&der).err(),
+        Some(Error::InvalidSession)
+    );
+
+    store.put(None, read);
+    let (mut client, mut server) = session(&pair, 801);
+    assert_eq!(client.send_early_data(b"early"), Ok(5));
+    pump(&mut client, &mut server).expect("handshake");
+    assert!(client.is_resumed() && server.is_resumed());
+    assert_eq!(server.early_data(), crate::EarlyData::Accepted);
+}
+
+#[test]
+fn a_client_offers_the_tickets_suite_first_and_the_others_of_its_hash_next() {
+    // A ticket of AES-256-GCM from a server that takes only that suite;
+    // the client's own order is ChaCha20-Poly1305, AES-256-GCM, AES-128-GCM.
+    let (pair, store) = resumable(|c| c, |s| s.cipher_suites(&[CipherSuite::Aes256GcmSha384]));
+    run(&pair, 810);
+    let suites = |pair: &Pair, seed: u64| -> Vec<u16> {
+        let (mut client, _) = session(pair, seed);
+        let hello = client.take_output();
+        crate::message::ClientHello::decode(&records(&hello)[0].1[4..])
+            .expect("a ClientHello")
+            .cipher_suites
+            .iter()
+            .filter(|code| *code >> 8 == 0x13)
+            .collect()
+    };
+    let code = |suite: CipherSuite| suite.code();
+    assert_eq!(
+        suites(&pair, 811),
+        [
+            code(CipherSuite::Aes256GcmSha384),
+            code(CipherSuite::ChaCha20Poly1305Sha256),
+            code(CipherSuite::Aes128GcmSha256),
+        ]
+    );
+    // A ticket of AES-128-GCM: ChaCha20-Poly1305 shares its hash.
+    while store.take(None).is_some() {}
+    let (pair, store) = resumable(|c| c, |s| s.cipher_suites(&[CipherSuite::Aes128GcmSha256]));
+    run(&pair, 812);
+    assert_eq!(
+        suites(&pair, 813),
+        [
+            code(CipherSuite::Aes128GcmSha256),
+            code(CipherSuite::ChaCha20Poly1305Sha256),
+            code(CipherSuite::Aes256GcmSha384),
+        ]
+    );
+    // Without a ticket, the configured order.
+    while store.take(None).is_some() {}
+    assert_eq!(
+        suites(&pair, 814),
+        [
+            code(CipherSuite::ChaCha20Poly1305Sha256),
+            code(CipherSuite::Aes256GcmSha384),
+            code(CipherSuite::Aes128GcmSha256),
+        ]
+    );
+}

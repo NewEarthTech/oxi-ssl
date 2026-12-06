@@ -250,9 +250,26 @@ A default `s_client` offers TLS_AES_256_GCM_SHA384, TLS_CHACHA20_POLY1305_SHA256
 | Behavior | Oracles | oxi-ssl | Why |
 |---|---|---|---|
 | Default suites | AES-256-GCM, ChaCha20-Poly1305, AES-128-GCM | ChaCha20-Poly1305, AES-256-GCM, AES-128-GCM, for a client's offer and a server's choice | oxi-ssl has no AES-NI, which needs `unsafe`, so its AES-256-GCM protects 16 KiB records 36.4 times slower than OpenSSL's sending and 48.8 times receiving (`docs/PERFORMANCE.md`), while ChaCha20-Poly1305 gives up nothing in security; ADR 0011 rule 3 names this way around the gap |
+| A client's order with a ticket | its configured order | the ticket's suite first, the others of its hash next, then the rest in the configured order; a HelloRetryRequest's second ClientHello keeps the first's list | a server that follows the client's order then picks a suite the ticket's PSK resumes and its 0-RTT data was sent under; with ChaCha20-Poly1305 first, a ticket of AES-256-GCM, such as one in a file `s_client` wrote, would otherwise be passed over and its 0-RTT data refused |
 | A server's choice of suite | the client's first that it supports | its own first that the client offers | so a server takes ChaCha20-Poly1305 from a client that lists AES-256-GCM first; `cipher_suites` sets the order on either side |
 
 `default_suites_put_chacha20_poly1305_first_both_roles` checks both roles against both oracles: oxi-ssl's client gets TLS_CHACHA20_POLY1305_SHA256 from either `s_server`, and a default `s_client` gets it from oxi-ssl's server. Every other interop test names its suites or follows whichever suite was negotiated, so none assumed AES-256-GCM; the unit tests that rewrote protected flights under AES-256-GCM now take the default suite and the binder length of its hash.
+
+## Session files
+
+`s_client -sess_out` writes a session as PEM under `SSL SESSION PARAMETERS`, and `-sess_in` and `sess_id` read it. The DER inside is not documented; OpenSSL 4.1.1's and 3.5.10's own files, read with `asn1parse` and `sess_id -text`, show the same form `[both]`: a SEQUENCE of a format version (1), the protocol version, the suite's two code bytes, the session ID, and the master secret (in TLS 1.3 the resumption PSK, which `sess_id` prints as `Resumption PSK`), then fields under explicit context tags, each left out without a value. `crates/oxi-ssl-tls/src/session_file.rs` lists them: [1] start time in seconds, [2] timeout, [3] the server's certificate without its chain, [4] the session ID context (empty), [5] the verification result when not 0, [6] the server name the server acknowledged, [7] the PSK identity hint, [8] the PSK identity, [9] the ticket lifetime hint, [10] the ticket, [13] flags (1 for the extended master secret), [14] `ticket_age_add`, [15] `max_early_data`, [16] the ALPN protocol, and [19] the group's code point (0 for none). The session ID of a TLS 1.3 session, and of a TLS 1.2 ticket session, is 32 random bytes.
+
+oxi-ssl writes and reads that form: `Ticket::to_der`, `to_pem`, `from_der`, and `from_pem`, the same on `Tls12Session`, and `SavedSession::from_der` and `from_pem` for a file of either version. The DER and PEM written come back in buffers wiped on drop, and the secrets read go straight into the zeroed homes a `Ticket` and a `Tls12Session` keep them in. Where it differs:
+
+| Behavior | Oracles | oxi-ssl | Why |
+|---|---|---|---|
+| Session ID written | 32 random bytes | the SHA-256 of the ticket (RFC 5077 §3.4 leaves it to the client) | the session keeps no session ID of its own and writing needs no random source |
+| Certificate chain | the server's end-entity certificate alone | the same: written so, and read as a chain of one | the form has no field for the rest |
+| A session whose certificate failed verification (`[5]` not 0) | resumed by `-sess_in` | refused (`InvalidSession`) | a resumption would trust a server no one checked |
+| A TLS 1.2 session without the extended master secret | resumed | refused (`InvalidSession`) | RFC 7627 §5.3; such a session is never offered here |
+| Fields read | all | the ones above; [7] and unknown tags are passed over | they change nothing a resumption does |
+
+Checks: `session_files.rs` in `tls13_handshake_oracle/` runs both ways against both oracles, TLS 1.3 and TLS 1.2 by ticket and by session ID. oxi-ssl's client writes the session of a handshake with oxi-ssl's server; `sess_id -text` reads it and prints its protocol, suite, master secret or PSK, `Verify return code: 0 (ok)`, and the extended master secret flag or `Max Early Data: 16384`; `s_client -sess_in` then resumes against the same server, with its 0-RTT data taken in TLS 1.3 (6 handshakes). The other way, `s_client -sess_out` writes a session from `s_server -www -early_data`, and oxi-ssl's client reads the file and resumes against the same server, sending its request as 0-RTT data that the server answers in TLS 1.3 (12). A known answer reads a TLS 1.2 PSK session 4.1.1 wrote field by field, as `sess_id -text` printed it; unit tests round-trip both versions and resume with what they read, 0-RTT included, and refuse a session with a certificate that failed verification, an unknown suite or group, a PSK of the wrong length, no ticket, no extended master secret, tags out of order or repeated, trailing data, or another PEM label.
 
 ## Since TLS 1.2
 
