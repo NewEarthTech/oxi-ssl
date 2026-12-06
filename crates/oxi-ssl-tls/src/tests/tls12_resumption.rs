@@ -491,3 +491,29 @@ fn a_server_without_a_cache_or_tickets_keeps_no_session() {
     handshake(&pair, 141);
     assert!(store.is_empty());
 }
+
+#[test]
+fn a_ticket_whose_clear_header_was_changed_is_passed_over() {
+    // The kind and suite travel in the clear but under the tag: a ticket
+    // with another suite written in does not open.
+    let suites = [SUITE, Tls12CipherSuite::EcdheEcdsaAes256GcmSha384];
+    let store = Arc::new(MemorySessionStore::new(8));
+    let client_store = Arc::clone(&store);
+    let pair = pair_with(
+        key_for(SUITE),
+        |c| {
+            c.protocol_versions(TLS12)
+                .tls12_cipher_suites(&suites)
+                .session_store(client_store)
+        },
+        |s| s.protocol_versions(TLS12),
+    );
+    handshake(&pair, 150);
+    let mut session = store.take_tls12(None).expect("a session");
+    let ticket = session.ticket.as_mut().expect("a ticket");
+    // name 16, nonce 12, kind 1, then the suite.
+    ticket[29..31].copy_from_slice(&suites[1].code().to_be_bytes());
+    store.put_tls12(None, session);
+    let (client, server) = handshake(&pair, 151);
+    assert!(!client.is_resumed() && !server.is_resumed());
+}

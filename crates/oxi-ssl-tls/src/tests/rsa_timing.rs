@@ -181,7 +181,8 @@ fn rsa_timing_does_not_depend_on_the_padding_the_length_or_the_version() {
                 extra.update(&[0u8; 512]);
             }
             let took = start.elapsed().as_nanos() as f64;
-            let kept = premaster.as_bytes()[2] == 0x11;
+            let kept = premaster.as_bytes()[..2] == [3, 3]
+                && premaster.as_bytes()[2..].iter().all(|&byte| byte == 0x11);
             assert_eq!(
                 kept,
                 matches!(CLASSES[index], Class::WellFormed | Class::Control),

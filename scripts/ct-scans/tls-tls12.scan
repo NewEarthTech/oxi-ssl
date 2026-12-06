@@ -1,0 +1,18 @@
+# TLS 1.2's secrets outside the record layer: the PRF over a pre-master
+# or master secret, with the secret named; the key block cut from the
+# master secret; the choice RFC 5246 §7.4.7.1 makes between a decrypted
+# RSA pre-master secret and random bytes, with the decrypted block and the
+# random bytes named and its length read where the scan counts it secret;
+# and a pre-shared-key suite's
+# pre-master secret, with both of its parts named. The master secret
+# lives in a heap allocation, which the scan counts as secret wherever it
+# is read. Labels, seeds, and lengths of keys are public. Nothing here may
+# branch on, index by, or divide a secret byte, the decrypted length
+# included. The scope takes in TLS 1.2's own code and the TLS1-PRF of
+# oxi-ssl-hash wherever the TLS crate's IR holds an instance of it.
+package oxi-ssl-tls
+scope src/tls
+root 5tls123prf3prf:secret.0
+root 12MasterSecret9key_block
+root 12key_exchange16select_premaster:block.0,random
+root 12key_exchange13psk_premaster:other_secret.0,psk.0

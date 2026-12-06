@@ -6,7 +6,8 @@
 # and a new ticket key. Every secret lives in a heap allocation, which the
 # scan counts as secret wherever it is read, so only the shared secret
 # handed to next_stage needs naming. Nothing here may branch on, index
-# by, or divide a secret byte.
+# by, or divide a secret byte. A TLS 1.2 session's master secret enters
+# its ticket the same way, in Session12::write_body.
 #
 # What the key exchange returns from oxi-ssl-pkey is opaque here: the scan
 # sees an ECDHE public key, or the ML-KEM ciphertext beside its shared
@@ -25,3 +26,4 @@ root 8KeyShare8complete
 root 5group12respond_with
 root 9TicketKey8generate
 root 12SessionState10write_body
+root 9Session1210write_body

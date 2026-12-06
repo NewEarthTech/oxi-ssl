@@ -137,8 +137,11 @@ pub(crate) fn decrypt_premaster(
 /// `*length` bytes long, 48, and starts with `client_version`, and `random`
 /// otherwise. The length and the bytes are secret, so this compares and
 /// selects with `subtle` only; it is not inlined, and
-/// `scripts/ct-check.sh` scans it as a root with `block`, `length`, and
-/// `random` named (`scripts/ct-scans/tls-tls12.scan`).
+/// `scripts/ct-check.sh` scans it as a root with `block` and `random`
+/// named (`scripts/ct-scans/tls-tls12.scan`). The length is read through
+/// [`core::hint::black_box`], which keeps it a load from memory the
+/// compiler cannot see into: passed by value, as the compiler would pass
+/// it, the scan could not count it secret.
 #[inline(never)]
 pub(crate) fn select_premaster(
     block: &[u8],
@@ -148,6 +151,7 @@ pub(crate) fn select_premaster(
     out: &mut [u8; RSA_PREMASTER_LEN],
 ) {
     let [high, low] = client_version.to_be_bytes();
+    let length = *core::hint::black_box(length);
     let mut good: Choice = length.ct_eq(&(RSA_PREMASTER_LEN as u32));
     good &= block[0].ct_eq(&high) & block[1].ct_eq(&low);
     for ((slot, decrypted), fallback) in out.iter_mut().zip(block).zip(random) {

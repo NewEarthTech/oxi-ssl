@@ -11,3 +11,4 @@ package oxi-ssl-tls
 scope oxi-ssl-tls/src/resumption.rs
 public assemble
 root 12SessionState6decode:body.0
+root 9Session126decode:body.0

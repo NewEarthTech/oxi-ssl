@@ -418,3 +418,114 @@ fn a_session_ticket_extension_not_asked_for_or_not_empty_is_refused() {
     });
     assert_eq!(client.receive(&forged, NOW), Err(Error::DecodeError));
 }
+
+#[test]
+fn a_server_asks_for_no_client_certificate_in_a_psk_suite() {
+    // A pre-shared key authenticates the client (RFC 4279 §2): a server
+    // set to require a certificate sends no CertificateRequest in the PSK
+    // suites, and the handshake completes without one.
+    let (_, verifier) = super::identity(p256_key(300), 4);
+    for suite in [
+        Tls12CipherSuite::PskAes128GcmSha256,
+        Tls12CipherSuite::EcdhePskAes128CbcSha,
+        Tls12CipherSuite::RsaPskAes128CbcSha,
+    ] {
+        let pair = pair_with(
+            key_for(suite),
+            |c| {
+                c.protocol_versions(TLS12)
+                    .tls12_cipher_suites(&[suite])
+                    .psk(test_psk())
+            },
+            |s| {
+                s.protocol_versions(TLS12)
+                    .tls12_cipher_suites(&[suite])
+                    .psk(test_psk())
+                    .client_auth(crate::ClientAuth::Required(alloc::sync::Arc::clone(
+                        &verifier,
+                    )))
+            },
+        );
+        let (mut client, mut server, _) = connect(pair, 301);
+        server.receive(&client.take_output(), NOW).expect("hello");
+        let flight = server.take_output();
+        assert!(
+            !kinds(&flight).contains(&kind::CERTIFICATE_REQUEST),
+            "{suite:?}"
+        );
+        client.receive(&flight, NOW).expect("the server's flight");
+        pump(&mut client, &mut server).expect("handshake");
+        assert!(server.is_connected() && server.peer_certificates().is_empty());
+    }
+}
+
+#[test]
+fn a_client_without_a_pre_shared_key_offers_no_psk_suite() {
+    let (mut client, _, _) = connect(
+        pair_with(
+            key_for(Tls12CipherSuite::RsaAes128CbcSha),
+            |c| c.protocol_versions(TLS12),
+            |s| s.protocol_versions(TLS12),
+        ),
+        310,
+    );
+    let hello = client.take_output();
+    let offered: Vec<u16> = crate::message::ClientHello::decode(&records(&hello)[0].1[4..])
+        .expect("a hello")
+        .cipher_suites
+        .iter()
+        .collect();
+    let expected: Vec<u16> = Tls12CipherSuite::DEFAULT
+        .iter()
+        .filter(|suite| !suite.key_exchange().uses_psk())
+        .map(|suite| suite.code())
+        .collect();
+    assert_eq!(offered, expected);
+    // A server's identities must differ.
+    let twice = crate::ServerConfig::builder(alloc::vec![super::identity(p256_key(311), 5).0])
+        .psk(test_psk())
+        .psk(test_psk())
+        .build();
+    assert_eq!(twice.err(), Some(Error::InvalidConfig));
+    assert!(ExternalPsk::new(b"id", &[]).is_err());
+    assert!(ExternalPsk::new(&[0; 0x10000], &[1]).is_err());
+}
+
+#[test]
+fn a_rsa_key_exchange_client_logs_its_pre_master_secret() {
+    // The NSS key log's RSA line: the first eight bytes of the encryption
+    // in the ClientKeyExchange, and the pre-master secret, which starts
+    // with the client's version.
+    struct Rsa(std::sync::Mutex<Vec<(Vec<u8>, Vec<u8>)>>);
+    impl crate::KeyLog for Rsa {
+        fn log(&self, _: &str, _: &[u8; 32], _: &[u8]) {}
+        fn log_rsa(&self, prefix: &[u8; 8], premaster: &[u8]) {
+            self.0
+                .lock()
+                .expect("lock")
+                .push((prefix.to_vec(), premaster.to_vec()));
+        }
+    }
+    let logged = alloc::sync::Arc::new(Rsa(std::sync::Mutex::new(Vec::new())));
+    let suite = Tls12CipherSuite::RsaAes128CbcSha256;
+    let client_log = alloc::sync::Arc::clone(&logged);
+    let pair = pair_with(
+        key_for(suite),
+        |c| {
+            c.protocol_versions(TLS12)
+                .tls12_cipher_suites(&[suite])
+                .key_log(client_log)
+        },
+        |s| s.protocol_versions(TLS12),
+    );
+    let (mut client, mut server, _) = connect(pair, 320);
+    server.receive(&client.take_output(), NOW).expect("hello");
+    client.receive(&server.take_output(), NOW).expect("flight");
+    let flight = client.take_output();
+    let exchange = &records(&flight)[0].1;
+    let lines = logged.0.lock().expect("lock").clone();
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0].0, exchange[6..14]);
+    assert_eq!(lines[0].1.len(), 48);
+    assert_eq!(lines[0].1[..2], [3, 3]);
+}
