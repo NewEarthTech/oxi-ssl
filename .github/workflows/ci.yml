@@ -13,12 +13,14 @@ env:
 jobs:
   fmt:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - run: cargo fmt --all --check
 
   clippy:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - run: cargo clippy --workspace --all-targets -- -D warnings
@@ -30,6 +32,7 @@ jobs:
         os: [ubuntu-latest, macos-latest, windows-latest]
         rust: [stable, "1.98"]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
     env:
       # The oracle comparisons run in the differential job against the
       # pinned releases; the runner's own `openssl` is not an oracle.
@@ -41,6 +44,7 @@ jobs:
 
   differential:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - name: install OpenSSL 4 and 3 as oracles
@@ -60,6 +64,7 @@ jobs:
   # oxi-ssl-examples.
   i686:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     env:
       CARGO_TARGET_I686_UNKNOWN_LINUX_MUSL_LINKER: rust-lld
       OXI_SSL_ORACLES: none
@@ -90,6 +95,7 @@ jobs:
   # 128-bit arithmetic, must pass the same tests as the default build.
   performance:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     env:
       OXI_SSL_ORACLES: none
     steps:
@@ -110,6 +116,7 @@ jobs:
 
   no-std:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - run: rustup target add thumbv7em-none-eabi
@@ -122,6 +129,7 @@ jobs:
 
   policy:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - run: ./scripts/policy-gates.sh
@@ -129,6 +137,7 @@ jobs:
 
   constant-time:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - run: rustup target add riscv64gc-unknown-linux-gnu
@@ -136,6 +145,7 @@ jobs:
 
   docs:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - run: cargo doc --workspace --no-deps
@@ -145,6 +155,7 @@ jobs:
   # and 11 only.
   fuzz:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     env:
       RUSTUP_TOOLCHAIN: "1.100"
     steps:
