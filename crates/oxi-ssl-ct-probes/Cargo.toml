@@ -1,0 +1,16 @@
+[package]
+name = "oxi-ssl-ct-probes"
+description = "Probes for the constant-time scanner's self-test (scripts/ct-selftest.py)"
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+oxi-ssl-ct-outside = { path = "../oxi-ssl-ct-outside", default-features = false }
+subtle.workspace = true
+
+[lints]
+workspace = true

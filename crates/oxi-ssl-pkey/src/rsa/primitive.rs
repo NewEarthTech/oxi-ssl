@@ -184,7 +184,7 @@ impl RsaPrivateKey {
 
         let s = n.to_uint(&n.mul(&n.to_residue(&s), r_inv));
         let check = n.pow_uint_vartime(&s, e);
-        if !bool::from(check.ct_eq(m)) {
+        if !crate::reveal::reveal(check.ct_eq(m)) {
             return Err(Error::FaultDetected);
         }
         Ok(s)

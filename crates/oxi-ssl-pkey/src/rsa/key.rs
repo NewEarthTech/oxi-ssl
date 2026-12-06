@@ -5,7 +5,9 @@ use alloc::vec::Vec;
 
 use oxi_ssl_bignum::{Modulus, Residue, Uint, prime};
 use oxi_ssl_rand::Rng;
-use subtle::{ConstantTimeEq, ConstantTimeGreater, ConstantTimeLess};
+use subtle::{
+    ConditionallySelectable, ConstantTimeEq, ConstantTimeGreater, ConstantTimeLess, CtOption,
+};
 use zeroize::Zeroizing;
 
 use super::{Error, KeyProblem, MAX_MODULUS_BITS, MIN_GENERATE_BITS};
@@ -337,7 +339,7 @@ impl RsaPrivateKey {
             .map_err(|_| Error::KeyGenerationFailed)?;
         let key = Self::derive(&p, &q, e)?;
         let half = power_of_two(key.public.bits / 2);
-        Ok(bool::from(key.d.ct_gt(&half)).then_some(key))
+        Ok(crate::reveal::reveal(key.d.ct_gt(&half)).then_some(key))
     }
 
     /// Tests `p` and `q` for primality with 64 rounds of Miller-Rabin each,
@@ -430,7 +432,7 @@ impl RsaPrivateKey {
         } else {
             p1.mul(&q1)
         };
-        let d = Option::<Uint>::from(public.e.inv_mod(&totient))
+        let d = revealed(public.e.inv_mod(&totient))
             .ok_or(Error::ExponentNotInvertible)?
             .resize(public.n.nlimbs())
             .map_err(|_| Error::ExponentNotInvertible)?;
@@ -441,7 +443,7 @@ impl RsaPrivateKey {
     fn assemble(public: RsaPublicKey, d: Uint, p: Modulus, q: Modulus) -> Result<Self, Error> {
         let dp = d.rem(&minus_one(p.modulus()));
         let dq = d.rem(&minus_one(q.modulus()));
-        let qinv = Option::<Uint>::from(q.modulus().inv_mod(p.modulus()))
+        let qinv = revealed(q.modulus().inv_mod(p.modulus()))
             .ok_or(Error::InvalidPrivateKey(KeyProblem::QinvNotInverse))?;
         Ok(Self::with_crt(public, d, p, q, dp, dq, qinv))
     }
@@ -458,7 +460,10 @@ impl RsaPrivateKey {
         qinv: Uint,
     ) -> Self {
         let qinv_p = p.to_residue(&qinv);
-        let prime_len = p.modulus().bits().max(q.modulus().bits()).div_ceil(8);
+        // The longer prime's length, chosen without a branch on which.
+        let (p_bits, q_bits) = (p.modulus().bits() as u64, q.modulus().bits() as u64);
+        let longer = u64::conditional_select(&q_bits, &p_bits, p_bits.ct_gt(&q_bits));
+        let prime_len = (longer as usize).div_ceil(8);
         Self {
             public,
             d,
@@ -520,13 +525,25 @@ fn secret_uint(bytes: &[u8]) -> Uint {
 
 /// `bytes` without its leading zero bytes. Their number shows in the
 /// timing, which says how many bytes the value has, as the length of its
-/// encoding already does.
+/// encoding already does. Out of line, so that the constant-time scan
+/// (`scripts/ct-scans/rsa.scan`), which names it with `declassify`, takes
+/// the length it returns as public.
+#[inline(never)]
 fn significant(bytes: &[u8]) -> &[u8] {
     let start = bytes
         .iter()
         .position(|&byte| byte != 0)
         .unwrap_or(bytes.len());
     bytes.get(start..).unwrap_or_default()
+}
+
+/// `x`'s value, if it has one. Whether it has one is an outcome the caller
+/// reports: an exponent or a `q` with no inverse refuses the key. Out of
+/// line, so that the constant-time scan (`scripts/ct-scans/rsa.scan`), which
+/// names it with `declassify`, releases that outcome here and nowhere else.
+#[inline(never)]
+fn revealed(x: CtOption<Uint>) -> Option<Uint> {
+    Option::from(x)
 }
 
 /// `x - 1` at `x`'s width, for `x >= 1`.

@@ -10,11 +10,16 @@
 # slh_dsa/, and the SHA-256 compression function, whose message words PRF and
 # F fill with secrets in every SHA2 set. The tree walk above the seams only
 # passes SK.seed on and hashes public nodes; slh-dsa-keys.scan covers the
-# entry points.
+# entry points. Two values that sit beside a secret state and that only the
+# calls made on it decide are named declassify (scripts/ct-scans/hash.scan):
+# public_counter, where a SHAKE sponge absorbs or squeezes next, and
+# public_flag, whether PRF_msg's HMAC has taken a key.
 package oxi-ssl-pkey
 scope oxi-ssl-pkey/src/slh_dsa/
 scope oxi-ssl-hash/src/sha256.rs
 strict-calls
+declassify public_counter
+declassify public_flag
 root 7slh_dsa5suite*4Sha2*4sha26Sha256E*Kj10_E3prf:sk_seed
 root 7slh_dsa5suite*4Sha2*4sha26Sha512E*Kj18_E3prf:sk_seed
 root 7slh_dsa5suite*4Sha2*4sha26Sha512E*Kj20_E3prf:sk_seed
