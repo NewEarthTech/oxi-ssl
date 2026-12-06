@@ -195,6 +195,16 @@ impl KeyLog for Lines {
 }
 
 impl Lines {
+    /// The labels of the lines logged so far, in order.
+    pub(crate) fn labels(&self) -> Vec<String> {
+        self.0
+            .lock()
+            .expect("lock")
+            .iter()
+            .map(|line| line.split(' ').next().expect("label").into())
+            .collect()
+    }
+
     pub(crate) fn secret(&self, label: &str) -> Vec<u8> {
         let lines = self.0.lock().expect("lock");
         let line = lines

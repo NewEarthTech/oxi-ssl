@@ -301,7 +301,7 @@ pub(crate) fn client_refuses(
     let output = client.take_output();
     let suite = client.cipher_suite().unwrap_or(crate::tests::DEFAULT_SUITE);
     let alert = if records(&output).last().is_some_and(|(t, _)| *t == 23) {
-        let secret = pair.client_log.secret("CLIENT_HANDSHAKE_TRAFFIC_SECRET");
+        let secret = pair.server_log.secret("CLIENT_HANDSHAKE_TRAFFIC_SECRET");
         alert(&output, Some((suite, &secret)))
     } else {
         alert(&output, None)

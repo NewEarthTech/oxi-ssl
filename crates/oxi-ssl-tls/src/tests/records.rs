@@ -67,7 +67,7 @@ fn application_data_before_the_handshake_ends_is_unexpected_message_both_ways() 
         &[(ContentType::ApplicationData, b"early")],
     ));
     let error = client.receive(&flight, NOW).expect_err("refused");
-    let client_secret = pair.client_log.secret("CLIENT_HANDSHAKE_TRAFFIC_SECRET");
+    let client_secret = pair.server_log.secret("CLIENT_HANDSHAKE_TRAFFIC_SECRET");
     assert_eq!(
         (
             error,

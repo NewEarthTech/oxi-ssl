@@ -50,7 +50,8 @@ use schemes::{
 };
 use support::{
     Lines, Server, accept, brief, certificates, connect, feed, fixtures, listen, now,
-    oracle_keylog, path_str, same_keylog, scratch, start_client, start_server, store,
+    oracle_keylog, path_str, same_keylog, scratch, start_client, start_server, start_server_for,
+    store,
 };
 
 /// The scheme of the certificate the group and suite matrix uses.
@@ -1478,20 +1479,49 @@ fn path_validation_failures_both_roles() {
             let leaf = |extension: &str| {
                 path_str(&fixtures().join(format!("bad/{name}.{extension}"))).to_string()
             };
-            // oxi-ssl's client against the oracle's server.
+            // oxi-ssl's client against the oracle's server, then the
+            // oracle's own client against the same server: both refuse the
+            // chain, and both log the server's handshake secret alone.
             let mut args = strings(&["-tls1_3", "-www", "-groups", "X25519MLKEM768"]);
             args.extend(["-key".into(), leaf("key"), "-cert".into(), leaf("pem")]);
-            let server = start_server(oracle, &args);
+            let server = start_server_for(oracle, 2, &args);
+            let lines = Arc::new(Lines::default());
             let config =
                 ClientConfig::builder(Arc::new(PathVerifier::for_servers(store("chain/root.pem"))))
                     .server_name("localhost")
+                    .key_log(lines.clone())
                     .build()
                     .expect("config");
             let refused = Stream::connect(Arc::new(config), connect(server.port))
                 .err()
                 .as_ref()
                 .and_then(tls_error);
+            let dir = scratch(oracle, "tls13_handshake_oracle");
+            let keylog = dir.join(format!("refused-{name}.keylog"));
+            let _ = std::fs::remove_file(&keylog);
+            let mut client_args = verifying("chain/root.pem");
+            client_args.extend(strings(&["-verify_hostname", "localhost", "-keylogfile"]));
+            client_args.push(path_str(&keylog).into());
+            let _ = start_client(oracle, server.port, &client_args).finish();
             let trace = server.finish();
+            let labels = |lines: &[String]| -> Vec<String> {
+                lines
+                    .iter()
+                    .map(|line| line.split(' ').next().unwrap_or("").to_string())
+                    .collect()
+            };
+            assert_eq!(
+                labels(&lines.lines()),
+                labels(&oracle_keylog(&keylog)),
+                "{}: {name}: the key log of a refused chain",
+                oracle.version
+            );
+            assert_eq!(
+                labels(&lines.lines()),
+                ["SERVER_HANDSHAKE_TRAFFIC_SECRET"],
+                "{}: {name}",
+                oracle.version
+            );
             let description = error.alert();
             assert_eq!(refused, Some(error), "{}: {name}", oracle.version);
             let seen = format!("({})", description.code());

@@ -220,8 +220,9 @@ fn start_early_data(
     let hash = transcript.hash()?;
     let early_traffic = resumption.early.client_early_traffic_secret(&hash)?;
     let exporter = resumption.early.early_exporter_secret(&hash)?;
-    cx.log("CLIENT_EARLY_TRAFFIC_SECRET", early_traffic.as_bytes());
+    // In the order OpenSSL's client logs them.
     cx.log("EARLY_EXPORTER_SECRET", exporter.as_bytes());
+    cx.log("CLIENT_EARLY_TRAFFIC_SECRET", early_traffic.as_bytes());
     if config.middlebox_compatibility() {
         cx.out.change_cipher_spec()?;
     }
@@ -725,8 +726,10 @@ impl WaitServerHello {
         let hash = self.transcript.hash()?;
         let server = handshake.server_handshake_traffic_secret(&hash)?;
         let client = handshake.client_handshake_traffic_secret(&hash)?;
+        // The client's handshake secret goes to the key log after the
+        // server's Finished, where OpenSSL's client logs it, so a refused
+        // server flight logs the server's secret alone, as OpenSSL's does.
         cx.log("SERVER_HANDSHAKE_TRAFFIC_SECRET", server.as_bytes());
-        cx.log("CLIENT_HANDSHAKE_TRAFFIC_SECRET", client.as_bytes());
         cx.read_key = Some(server.traffic_keys()?);
         if self.config.middlebox_compatibility() {
             cx.out.change_cipher_spec()?;
@@ -741,12 +744,10 @@ impl WaitServerHello {
         };
         // With 0-RTT data still open, the client's records stay under the
         // 0-RTT key until the server answers it.
-        let client = if cx.session.early_open {
-            Some(client)
-        } else {
+        let early_pending = cx.session.early_open;
+        if !early_pending {
             cx.out.set_keys(&client)?;
-            None
-        };
+        }
         if let Some(ticket) = &ticket {
             cx.session.resumed = true;
             cx.session.origin_group = ticket.group;
@@ -764,6 +765,7 @@ impl WaitServerHello {
                 keys,
                 resumed: ticket.is_some(),
                 client_traffic: client,
+                early_pending,
             },
         }))
     }
@@ -788,9 +790,12 @@ struct Shared {
     keys: Keys,
     /// Whether the server took the ticket.
     resumed: bool,
-    /// The client's handshake traffic secret, held while the client's
-    /// records are still under its 0-RTT key.
-    client_traffic: Option<TrafficSecret>,
+    /// The client's handshake traffic secret, held for the key log until
+    /// the server's Finished, and for the client's records while they are
+    /// still under its 0-RTT key.
+    client_traffic: TrafficSecret,
+    /// Whether the client's records are still under its 0-RTT key.
+    early_pending: bool,
 }
 
 pub(crate) struct WaitEncryptedExtensions {
@@ -851,8 +856,9 @@ impl WaitEncryptedExtensions {
             }
             None => {
                 refuse_early_data(cx);
-                if let Some(client) = self.shared.client_traffic.take() {
-                    cx.out.set_keys(&client)?;
+                if self.shared.early_pending {
+                    self.shared.early_pending = false;
+                    cx.out.set_keys(&self.shared.client_traffic)?;
                 }
             }
         }
@@ -985,6 +991,7 @@ impl WaitFinished {
                     mut transcript,
                     keys,
                     client_traffic,
+                    early_pending,
                     ..
                 },
             request,
@@ -998,17 +1005,19 @@ impl WaitFinished {
         let exporter = main.exporter_secret(&hash)?;
         cx.log("EXPORTER_SECRET", exporter.as_bytes());
         cx.log("SERVER_TRAFFIC_SECRET_0", server.as_bytes());
+        cx.log("CLIENT_HANDSHAKE_TRAFFIC_SECRET", client_traffic.as_bytes());
         cx.read_key = Some(server.traffic_keys()?);
 
         // The 0-RTT data the server took ends with EndOfEarlyData under the
         // 0-RTT key (§4.6); the client's records then go under its
         // handshake key.
-        if let Some(handshake_traffic) = client_traffic {
+        if early_pending {
             let message = encode_end_of_early_data()?;
             cx.out.handshake(&message);
             transcript.add(&message);
-            cx.out.set_keys(&handshake_traffic)?;
+            cx.out.set_keys(&client_traffic)?;
         }
+        drop(client_traffic);
         cx.session.early_open = false;
 
         if let Some(schemes) = request {
