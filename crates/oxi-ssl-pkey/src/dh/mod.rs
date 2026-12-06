@@ -67,11 +67,11 @@
 
 mod constants;
 mod group;
-mod keys;
+mod key;
 mod params;
 
 pub use group::Group;
-pub use keys::{PrivateKey, PublicKey, SecretBytes, SharedSecret};
+pub use key::{PrivateKey, PublicKey, SecretBytes, SharedSecret};
 pub use params::Params;
 
 /// The shortest `p`, in bits, that parameters may have: OpenSSL refuses a

@@ -18,9 +18,9 @@
 # channels").
 package oxi-ssl-pkey
 scope oxi-ssl-pkey/src/dh/
-root 2dh4keys16assign_candidate:c.0
-root 2dh4keys13parse_private:bytes.0
-root 2dh4keys12public_value
-root 2dh4keys13shared_secret
-root 2dh4keysNtB5_10PrivateKey8to_bytes
-root 2dh4keys19strip_leading_zeros:buf.0
+root 2dh3key16assign_candidate:c.0
+root 2dh3key13parse_private:bytes.0
+root 2dh3key12public_value
+root 2dh3key13shared_secret
+root 2dh3keyNtB5_10PrivateKey8to_bytes
+root 2dh3key19strip_leading_zeros:buf.0
