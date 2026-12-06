@@ -62,26 +62,28 @@ impl RsaPublicKey {
     }
 
     /// RSAEP for the encryption schemes: `em^e mod n` for an encoded
-    /// message `em` below `n`, as [`size`](Self::size) bytes. The time
-    /// depends on the lengths and on `e` only.
+    /// message `em` of [`size`](Self::size) bytes below `n`, as as many
+    /// bytes. The time depends on the lengths and on `e` only.
+    ///
+    /// Every caller's `em` is below `n`, which is not checked again here: a
+    /// check would branch on the secret message. The encodings start with
+    /// a zero byte, so they are below `256^(k - 1)`, and RSASVE checks its
+    /// secret's range before it calls this.
     ///
     /// # Errors
     ///
     /// [`Error::BadExponent`] as [`RsaPublicKey::verify_raw`] gives it, and
-    /// [`Error::MessageOutOfRange`] when `em` is not below `n`, which no
-    /// encoding of this module produces.
+    /// [`Error::MessageOutOfRange`] when `em` is not [`size`](Self::size)
+    /// bytes, which no caller in this module produces.
     pub(super) fn rsaep(&self, em: &[u8]) -> Result<Vec<u8>, Error> {
         self.check_exponent()?;
-        let n = self.modulus();
-        let m =
-            Uint::from_be_bytes_with_limbs(em, n.nlimbs()).map_err(|_| Error::MessageOutOfRange)?;
-        if !bool::from(m.ct_lt(n.modulus())) {
+        if em.len() != self.size() {
             return Err(Error::MessageOutOfRange);
         }
-        let c = n.pow_uint_vartime(&m, self.exponent());
-        let mut out = vec![0u8; self.size()];
-        super::ct::write_be(&c, &mut out);
-        Ok(out)
+        let m = Uint::from_be_bytes(em);
+        let c = self.modulus().pow_uint_vartime(&m, self.exponent());
+        c.to_be_bytes(self.size())
+            .map_err(|_| Error::MessageOutOfRange)
     }
 
     /// A ciphertext of the decryption schemes as an integer below `n`, with
@@ -110,16 +112,25 @@ impl RsaPublicKey {
 impl RsaPrivateKey {
     /// RSADP for the decryption schemes: `I2OSP(c^d mod n, k)` for a `c`
     /// below `n` at `n`'s width, through the blinded CRT path of
-    /// [`RsaPrivateKey::sign_raw`]. The caller runs it under the stack wipe.
+    /// [`RsaPrivateKey::sign_raw`], with the blinding value `r` and its
+    /// inverse that [`blinding`] drew. The caller runs it under the stack
+    /// wipe.
+    ///
+    /// Not generic and kept out of line, so that the constant-time scan
+    /// (`scripts/ct-scans/rsa.scan`) sees it from each decryption that calls
+    /// it: everything after the blinding draw.
     ///
     /// # Errors
     ///
-    /// [`Error::FaultDetected`], [`Error::RandomnessRejected`], and
-    /// [`Error::Rng`], as [`RsaPrivateKey::sign_raw`] gives them.
-    pub(super) fn rsadp(&self, c: &Uint, rng: &mut impl Rng) -> Result<Zeroizing<Vec<u8>>, Error> {
-        let n = self.public_key().modulus();
-        let (r, r_inv) = blinding(n, rng)?;
-        let m = self.private_op(c, &r, &r_inv)?;
+    /// [`Error::FaultDetected`], as [`RsaPrivateKey::sign_raw`] gives it.
+    #[inline(never)]
+    pub(super) fn rsadp(
+        &self,
+        c: &Uint,
+        r: &Residue,
+        r_inv: &Residue,
+    ) -> Result<Zeroizing<Vec<u8>>, Error> {
+        let m = self.private_op(c, r, r_inv)?;
         let mut em = Zeroizing::new(vec![0u8; self.public_key().size()]);
         super::ct::write_be(&m, &mut em);
         Ok(em)
@@ -180,11 +191,17 @@ impl RsaPrivateKey {
     }
 }
 
-/// A random `r` modulo `n` and its inverse, both in Montgomery form.
+/// A random `r` modulo `n` and its inverse, both in Montgomery form: the
+/// blinding draw of every private operation.
 ///
 /// Whether a draw has an inverse shows in the timing, as one more draw. A
 /// draw without one shares a factor with `n` and is discarded.
-fn blinding(n: &Modulus, rng: &mut impl Rng) -> Result<(Residue, Residue), Error> {
+///
+/// # Errors
+///
+/// [`Error::RandomnessRejected`] when no usable value came from `rng`, and
+/// [`Error::Rng`] when the generator fails.
+pub(super) fn blinding(n: &Modulus, rng: &mut impl Rng) -> Result<(Residue, Residue), Error> {
     let mut bytes = Zeroizing::new(vec![0u8; 8 * n.nlimbs() + BLINDING_EXTRA_BYTES]);
     for _ in 0..BLINDING_ATTEMPTS {
         rng.fill_bytes(&mut bytes)?;
