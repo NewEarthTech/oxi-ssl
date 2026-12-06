@@ -4553,3 +4553,267 @@ x509-crl/revocation/family/RSA+PSS/leaf.pem	cat of the certificates f-RSA+PSS-le
 x509-crl/revocation/family/RSA+PSS/int.crl.pem	openssl ca -gencrl -cert <f-RSA+PSS-int> -keyfile <f-RSA+PSS-int's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z -crlexts with: crlNumber=1 authorityKeyIdentifier=keyid:always; index entries: 4; issuer key .tmp/keys/RSA+PSS-353.pem: genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 (a new key each run)
 x509-crl/revocation/family/RSA+PSS/root.crl.pem	openssl ca -gencrl -cert <f-RSA+PSS-root> -keyfile <f-RSA+PSS-root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z -crlexts with: crlNumber=1 authorityKeyIdentifier=keyid:always; index entries: none; issuer key .tmp/keys/RSA+PSS-352.pem: genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 (a new key each run)
 x509-crl/verdicts.tsv	openssl verify ARGS in each revocation/ case folder, one line per run: the case folder, ARGS (the target last), the verdict (OK, the first 'error N at D depth lookup: TEXT' line, or FAIL and the first stderr line with OpenSSL's thread id replaced by <tid>), and every such error line joined by ' | '
+cms/inputs/msg.txt	the content every message signs, written by the script
+cms/inputs/bad.txt	msg.txt with one byte changed, written by the script
+cms/inputs/big.txt	10,000 bytes of 'b', written by the script
+cms/inputs/cms.cnf	extension sections and the openssl ca section for crl.pem, written by the script
+cms/certs/ca.pem	openssl x509 -new -set_subject /CN=ca -set_serial 1 -not_before 20260101000000Z -not_after 20360101000000Z -extensions root (self-signed); key: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 1
+cms/certs/int.pem	openssl x509 -new -set_subject /CN=int -set_serial 2 -not_before 20260101000000Z -not_after 20360101000000Z -extensions ca -CA certs/ca.pem; key: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 2
+cms/certs/other.pem	openssl x509 -new -set_subject /CN=other -set_serial 3 -not_before 20260101000000Z -not_after 20360101000000Z -extensions root (self-signed); key: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 3
+cms/certs/RSA.pem	openssl x509 -new -set_subject /CN=RSA -set_serial 16 -not_before 20260101000000Z -not_after 20360101000000Z -extensions leaf-rsa -CA certs/int.pem; key: genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 (a new key each run)
+cms/keys/RSA.pem	the private key of certs/RSA.pem: genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 (a new key each run)
+cms/certs/RSA-PSS.pem	openssl x509 -new -set_subject /CN=RSA-PSS -set_serial 17 -not_before 20260101000000Z -not_after 20360101000000Z -extensions leaf -CA certs/int.pem; key: genpkey -algorithm RSA-PSS -pkeyopt rsa_keygen_bits:2048 (a new key each run)
+cms/keys/RSA-PSS.pem	the private key of certs/RSA-PSS.pem: genpkey -algorithm RSA-PSS -pkeyopt rsa_keygen_bits:2048 (a new key each run)
+cms/certs/P-256.pem	openssl x509 -new -set_subject /CN=P-256 -set_serial 18 -not_before 20260101000000Z -not_after 20360101000000Z -extensions leaf -CA certs/int.pem; key: PKCS#8 from asn1parse -genconf, prime256v1 private key 00 then 31 bytes counting up from 54
+cms/keys/P-256.pem	the private key of certs/P-256.pem: PKCS#8 from asn1parse -genconf, prime256v1 private key 00 then 31 bytes counting up from 54
+cms/certs/P-384.pem	openssl x509 -new -set_subject /CN=P-384 -set_serial 19 -not_before 20260101000000Z -not_after 20360101000000Z -extensions leaf -CA certs/int.pem; key: PKCS#8 from asn1parse -genconf, secp384r1 private key 00 then 47 bytes counting up from 57
+cms/keys/P-384.pem	the private key of certs/P-384.pem: PKCS#8 from asn1parse -genconf, secp384r1 private key 00 then 47 bytes counting up from 57
+cms/certs/P-521.pem	openssl x509 -new -set_subject /CN=P-521 -set_serial 20 -not_before 20260101000000Z -not_after 20360101000000Z -extensions leaf -CA certs/int.pem; key: PKCS#8 from asn1parse -genconf, secp521r1 private key 00 then 65 bytes counting up from 60
+cms/keys/P-521.pem	the private key of certs/P-521.pem: PKCS#8 from asn1parse -genconf, secp521r1 private key 00 then 65 bytes counting up from 60
+cms/certs/ED25519.pem	openssl x509 -new -set_subject /CN=ED25519 -set_serial 21 -not_before 20260101000000Z -not_after 20360101000000Z -extensions leaf -CA certs/int.pem; key: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 63
+cms/keys/ED25519.pem	the private key of certs/ED25519.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 63
+cms/certs/ED448.pem	openssl x509 -new -set_subject /CN=ED448 -set_serial 22 -not_before 20260101000000Z -not_after 20360101000000Z -extensions leaf -CA certs/int.pem; key: PKCS#8 from asn1parse -genconf, private key 57 bytes counting up from 66
+cms/keys/ED448.pem	the private key of certs/ED448.pem: PKCS#8 from asn1parse -genconf, private key 57 bytes counting up from 66
+cms/certs/ML-DSA-44.pem	openssl x509 -new -set_subject /CN=ML-DSA-44 -set_serial 23 -not_before 20260101000000Z -not_after 20360101000000Z -extensions leaf -CA certs/int.pem; key: genpkey -algorithm ML-DSA-44 -pkeyopt hexseed:<32 bytes counting up from 69>
+cms/keys/ML-DSA-44.pem	the private key of certs/ML-DSA-44.pem: genpkey -algorithm ML-DSA-44 -pkeyopt hexseed:<32 bytes counting up from 69>
+cms/certs/ML-DSA-65.pem	openssl x509 -new -set_subject /CN=ML-DSA-65 -set_serial 24 -not_before 20260101000000Z -not_after 20360101000000Z -extensions leaf -CA certs/int.pem; key: genpkey -algorithm ML-DSA-65 -pkeyopt hexseed:<32 bytes counting up from 72>
+cms/keys/ML-DSA-65.pem	the private key of certs/ML-DSA-65.pem: genpkey -algorithm ML-DSA-65 -pkeyopt hexseed:<32 bytes counting up from 72>
+cms/certs/ML-DSA-87.pem	openssl x509 -new -set_subject /CN=ML-DSA-87 -set_serial 25 -not_before 20260101000000Z -not_after 20360101000000Z -extensions leaf -CA certs/int.pem; key: genpkey -algorithm ML-DSA-87 -pkeyopt hexseed:<32 bytes counting up from 75>
+cms/keys/ML-DSA-87.pem	the private key of certs/ML-DSA-87.pem: genpkey -algorithm ML-DSA-87 -pkeyopt hexseed:<32 bytes counting up from 75>
+cms/certs/SLH-DSA-SHA2-128s.pem	openssl x509 -new -set_subject /CN=SLH-DSA-SHA2-128s -set_serial 26 -not_before 20260101000000Z -not_after 20360101000000Z -extensions leaf -CA certs/int.pem; key: genpkey -algorithm SLH-DSA-SHA2-128s -pkeyopt hexseed:<48 bytes counting up from 78>
+cms/keys/SLH-DSA-SHA2-128s.pem	the private key of certs/SLH-DSA-SHA2-128s.pem: genpkey -algorithm SLH-DSA-SHA2-128s -pkeyopt hexseed:<48 bytes counting up from 78>
+cms/certs/SLH-DSA-SHA2-128f.pem	openssl x509 -new -set_subject /CN=SLH-DSA-SHA2-128f -set_serial 27 -not_before 20260101000000Z -not_after 20360101000000Z -extensions leaf -CA certs/int.pem; key: genpkey -algorithm SLH-DSA-SHA2-128f -pkeyopt hexseed:<48 bytes counting up from 81>
+cms/keys/SLH-DSA-SHA2-128f.pem	the private key of certs/SLH-DSA-SHA2-128f.pem: genpkey -algorithm SLH-DSA-SHA2-128f -pkeyopt hexseed:<48 bytes counting up from 81>
+cms/certs/SLH-DSA-SHA2-192s.pem	openssl x509 -new -set_subject /CN=SLH-DSA-SHA2-192s -set_serial 28 -not_before 20260101000000Z -not_after 20360101000000Z -extensions leaf -CA certs/int.pem; key: genpkey -algorithm SLH-DSA-SHA2-192s -pkeyopt hexseed:<72 bytes counting up from 84>
+cms/keys/SLH-DSA-SHA2-192s.pem	the private key of certs/SLH-DSA-SHA2-192s.pem: genpkey -algorithm SLH-DSA-SHA2-192s -pkeyopt hexseed:<72 bytes counting up from 84>
+cms/certs/SLH-DSA-SHA2-192f.pem	openssl x509 -new -set_subject /CN=SLH-DSA-SHA2-192f -set_serial 29 -not_before 20260101000000Z -not_after 20360101000000Z -extensions leaf -CA certs/int.pem; key: genpkey -algorithm SLH-DSA-SHA2-192f -pkeyopt hexseed:<72 bytes counting up from 87>
+cms/keys/SLH-DSA-SHA2-192f.pem	the private key of certs/SLH-DSA-SHA2-192f.pem: genpkey -algorithm SLH-DSA-SHA2-192f -pkeyopt hexseed:<72 bytes counting up from 87>
+cms/certs/SLH-DSA-SHA2-256s.pem	openssl x509 -new -set_subject /CN=SLH-DSA-SHA2-256s -set_serial 30 -not_before 20260101000000Z -not_after 20360101000000Z -extensions leaf -CA certs/int.pem; key: genpkey -algorithm SLH-DSA-SHA2-256s -pkeyopt hexseed:<96 bytes counting up from 90>
+cms/keys/SLH-DSA-SHA2-256s.pem	the private key of certs/SLH-DSA-SHA2-256s.pem: genpkey -algorithm SLH-DSA-SHA2-256s -pkeyopt hexseed:<96 bytes counting up from 90>
+cms/certs/SLH-DSA-SHA2-256f.pem	openssl x509 -new -set_subject /CN=SLH-DSA-SHA2-256f -set_serial 31 -not_before 20260101000000Z -not_after 20360101000000Z -extensions leaf -CA certs/int.pem; key: genpkey -algorithm SLH-DSA-SHA2-256f -pkeyopt hexseed:<96 bytes counting up from 93>
+cms/keys/SLH-DSA-SHA2-256f.pem	the private key of certs/SLH-DSA-SHA2-256f.pem: genpkey -algorithm SLH-DSA-SHA2-256f -pkeyopt hexseed:<96 bytes counting up from 93>
+cms/certs/SLH-DSA-SHAKE-128s.pem	openssl x509 -new -set_subject /CN=SLH-DSA-SHAKE-128s -set_serial 32 -not_before 20260101000000Z -not_after 20360101000000Z -extensions leaf -CA certs/int.pem; key: genpkey -algorithm SLH-DSA-SHAKE-128s -pkeyopt hexseed:<48 bytes counting up from 96>
+cms/keys/SLH-DSA-SHAKE-128s.pem	the private key of certs/SLH-DSA-SHAKE-128s.pem: genpkey -algorithm SLH-DSA-SHAKE-128s -pkeyopt hexseed:<48 bytes counting up from 96>
+cms/certs/SLH-DSA-SHAKE-128f.pem	openssl x509 -new -set_subject /CN=SLH-DSA-SHAKE-128f -set_serial 33 -not_before 20260101000000Z -not_after 20360101000000Z -extensions leaf -CA certs/int.pem; key: genpkey -algorithm SLH-DSA-SHAKE-128f -pkeyopt hexseed:<48 bytes counting up from 99>
+cms/keys/SLH-DSA-SHAKE-128f.pem	the private key of certs/SLH-DSA-SHAKE-128f.pem: genpkey -algorithm SLH-DSA-SHAKE-128f -pkeyopt hexseed:<48 bytes counting up from 99>
+cms/certs/SLH-DSA-SHAKE-192s.pem	openssl x509 -new -set_subject /CN=SLH-DSA-SHAKE-192s -set_serial 34 -not_before 20260101000000Z -not_after 20360101000000Z -extensions leaf -CA certs/int.pem; key: genpkey -algorithm SLH-DSA-SHAKE-192s -pkeyopt hexseed:<72 bytes counting up from 102>
+cms/keys/SLH-DSA-SHAKE-192s.pem	the private key of certs/SLH-DSA-SHAKE-192s.pem: genpkey -algorithm SLH-DSA-SHAKE-192s -pkeyopt hexseed:<72 bytes counting up from 102>
+cms/certs/SLH-DSA-SHAKE-192f.pem	openssl x509 -new -set_subject /CN=SLH-DSA-SHAKE-192f -set_serial 35 -not_before 20260101000000Z -not_after 20360101000000Z -extensions leaf -CA certs/int.pem; key: genpkey -algorithm SLH-DSA-SHAKE-192f -pkeyopt hexseed:<72 bytes counting up from 105>
+cms/keys/SLH-DSA-SHAKE-192f.pem	the private key of certs/SLH-DSA-SHAKE-192f.pem: genpkey -algorithm SLH-DSA-SHAKE-192f -pkeyopt hexseed:<72 bytes counting up from 105>
+cms/certs/SLH-DSA-SHAKE-256s.pem	openssl x509 -new -set_subject /CN=SLH-DSA-SHAKE-256s -set_serial 36 -not_before 20260101000000Z -not_after 20360101000000Z -extensions leaf -CA certs/int.pem; key: genpkey -algorithm SLH-DSA-SHAKE-256s -pkeyopt hexseed:<96 bytes counting up from 108>
+cms/keys/SLH-DSA-SHAKE-256s.pem	the private key of certs/SLH-DSA-SHAKE-256s.pem: genpkey -algorithm SLH-DSA-SHAKE-256s -pkeyopt hexseed:<96 bytes counting up from 108>
+cms/certs/SLH-DSA-SHAKE-256f.pem	openssl x509 -new -set_subject /CN=SLH-DSA-SHAKE-256f -set_serial 37 -not_before 20260101000000Z -not_after 20360101000000Z -extensions leaf -CA certs/int.pem; key: genpkey -algorithm SLH-DSA-SHAKE-256f -pkeyopt hexseed:<96 bytes counting up from 111>
+cms/keys/SLH-DSA-SHAKE-256f.pem	the private key of certs/SLH-DSA-SHAKE-256f.pem: genpkey -algorithm SLH-DSA-SHAKE-256f -pkeyopt hexseed:<96 bytes counting up from 111>
+cms/certs/tls.pem	openssl x509 -new -set_subject /CN=tls -set_serial 200 -not_before 20260101000000Z -not_after 20360101000000Z -extensions leaf-tls -CA certs/int.pem; key: PKCS#8 from asn1parse -genconf, prime256v1 private key 00 then 31 bytes counting up from 200
+cms/keys/tls.pem	the private key of certs/tls.pem: PKCS#8 from asn1parse -genconf, prime256v1 private key 00 then 31 bytes counting up from 200
+cms/certs/kem.pem	openssl x509 -new -set_subject /CN=kem -set_serial 210 -not_before 20260101000000Z -not_after 20360101000000Z -extensions leaf-ka -CA certs/int.pem; key: genpkey -algorithm ML-KEM-768 -pkeyopt hexseed:<64 bytes counting up from 210>
+cms/certs/ecdh.pem	openssl x509 -new -set_subject /CN=ecdh -set_serial 220 -not_before 20260101000000Z -not_after 20360101000000Z -extensions leaf-ka -CA certs/int.pem; key: PKCS#8 from asn1parse -genconf, prime256v1 private key 00 then 31 bytes counting up from 220
+cms/certs/crl.pem	openssl ca -gencrl -cert certs/int.pem -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z (no revoked certificates)
+cms/sign/RSA/detached.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -signer certs/RSA.pem -inkey keys/RSA.pem -certfile certs/int.pem
+cms/sign/RSA/attached.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -signer certs/RSA.pem -inkey keys/RSA.pem -certfile certs/int.pem
+cms/sign/RSA/noattr.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -noattr -signer certs/RSA.pem -inkey keys/RSA.pem -certfile certs/int.pem
+cms/sign/RSA/nocerts.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -nocerts -signer certs/RSA.pem -inkey keys/RSA.pem
+cms/sign/RSA/plain.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -no_signing_time -nosmimecap -signer certs/RSA.pem -inkey keys/RSA.pem -certfile certs/int.pem
+cms/sign/RSA-PSS/detached.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -signer certs/RSA-PSS.pem -inkey keys/RSA-PSS.pem -certfile certs/int.pem
+cms/sign/RSA-PSS/attached.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -signer certs/RSA-PSS.pem -inkey keys/RSA-PSS.pem -certfile certs/int.pem
+cms/sign/RSA-PSS/noattr.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -noattr -signer certs/RSA-PSS.pem -inkey keys/RSA-PSS.pem -certfile certs/int.pem
+cms/sign/RSA-PSS/nocerts.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -nocerts -signer certs/RSA-PSS.pem -inkey keys/RSA-PSS.pem
+cms/sign/RSA-PSS/plain.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -no_signing_time -nosmimecap -signer certs/RSA-PSS.pem -inkey keys/RSA-PSS.pem -certfile certs/int.pem
+cms/sign/P-256/detached.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -signer certs/P-256.pem -inkey keys/P-256.pem -keyopt nonce-type:1 -certfile certs/int.pem
+cms/sign/P-256/attached.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -signer certs/P-256.pem -inkey keys/P-256.pem -keyopt nonce-type:1 -certfile certs/int.pem
+cms/sign/P-256/noattr.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -noattr -signer certs/P-256.pem -inkey keys/P-256.pem -keyopt nonce-type:1 -certfile certs/int.pem
+cms/sign/P-256/nocerts.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -nocerts -signer certs/P-256.pem -inkey keys/P-256.pem -keyopt nonce-type:1
+cms/sign/P-256/plain.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -no_signing_time -nosmimecap -signer certs/P-256.pem -inkey keys/P-256.pem -keyopt nonce-type:1 -certfile certs/int.pem
+cms/sign/P-384/detached.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -signer certs/P-384.pem -inkey keys/P-384.pem -keyopt nonce-type:1 -certfile certs/int.pem
+cms/sign/P-384/attached.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -signer certs/P-384.pem -inkey keys/P-384.pem -keyopt nonce-type:1 -certfile certs/int.pem
+cms/sign/P-384/noattr.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -noattr -signer certs/P-384.pem -inkey keys/P-384.pem -keyopt nonce-type:1 -certfile certs/int.pem
+cms/sign/P-384/nocerts.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -nocerts -signer certs/P-384.pem -inkey keys/P-384.pem -keyopt nonce-type:1
+cms/sign/P-384/plain.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -no_signing_time -nosmimecap -signer certs/P-384.pem -inkey keys/P-384.pem -keyopt nonce-type:1 -certfile certs/int.pem
+cms/sign/P-521/detached.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -signer certs/P-521.pem -inkey keys/P-521.pem -keyopt nonce-type:1 -certfile certs/int.pem
+cms/sign/P-521/attached.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -signer certs/P-521.pem -inkey keys/P-521.pem -keyopt nonce-type:1 -certfile certs/int.pem
+cms/sign/P-521/noattr.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -noattr -signer certs/P-521.pem -inkey keys/P-521.pem -keyopt nonce-type:1 -certfile certs/int.pem
+cms/sign/P-521/nocerts.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -nocerts -signer certs/P-521.pem -inkey keys/P-521.pem -keyopt nonce-type:1
+cms/sign/P-521/plain.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -no_signing_time -nosmimecap -signer certs/P-521.pem -inkey keys/P-521.pem -keyopt nonce-type:1 -certfile certs/int.pem
+cms/sign/ED25519/detached.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -signer certs/ED25519.pem -inkey keys/ED25519.pem -md sha512 -certfile certs/int.pem
+cms/sign/ED25519/attached.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -signer certs/ED25519.pem -inkey keys/ED25519.pem -md sha512 -certfile certs/int.pem
+cms/sign/ED25519/noattr.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -noattr -signer certs/ED25519.pem -inkey keys/ED25519.pem -md sha512 -certfile certs/int.pem
+cms/sign/ED25519/nocerts.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -nocerts -signer certs/ED25519.pem -inkey keys/ED25519.pem -md sha512
+cms/sign/ED25519/plain.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -no_signing_time -nosmimecap -signer certs/ED25519.pem -inkey keys/ED25519.pem -md sha512 -certfile certs/int.pem
+cms/sign/ED448/noattr.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -noattr -signer certs/ED448.pem -inkey keys/ED448.pem -md shake256 -certfile certs/int.pem
+cms/sign/ML-DSA-44/detached.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -signer certs/ML-DSA-44.pem -inkey keys/ML-DSA-44.pem -certfile certs/int.pem
+cms/sign/ML-DSA-44/attached.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -signer certs/ML-DSA-44.pem -inkey keys/ML-DSA-44.pem -certfile certs/int.pem
+cms/sign/ML-DSA-44/noattr.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -noattr -signer certs/ML-DSA-44.pem -inkey keys/ML-DSA-44.pem -certfile certs/int.pem
+cms/sign/ML-DSA-44/nocerts.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -nocerts -signer certs/ML-DSA-44.pem -inkey keys/ML-DSA-44.pem
+cms/sign/ML-DSA-44/plain.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -no_signing_time -nosmimecap -signer certs/ML-DSA-44.pem -inkey keys/ML-DSA-44.pem -certfile certs/int.pem
+cms/sign/ML-DSA-65/detached.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -signer certs/ML-DSA-65.pem -inkey keys/ML-DSA-65.pem -certfile certs/int.pem
+cms/sign/ML-DSA-65/attached.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -signer certs/ML-DSA-65.pem -inkey keys/ML-DSA-65.pem -certfile certs/int.pem
+cms/sign/ML-DSA-65/noattr.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -noattr -signer certs/ML-DSA-65.pem -inkey keys/ML-DSA-65.pem -certfile certs/int.pem
+cms/sign/ML-DSA-65/nocerts.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -nocerts -signer certs/ML-DSA-65.pem -inkey keys/ML-DSA-65.pem
+cms/sign/ML-DSA-65/plain.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -no_signing_time -nosmimecap -signer certs/ML-DSA-65.pem -inkey keys/ML-DSA-65.pem -certfile certs/int.pem
+cms/sign/ML-DSA-87/detached.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -signer certs/ML-DSA-87.pem -inkey keys/ML-DSA-87.pem -certfile certs/int.pem
+cms/sign/ML-DSA-87/attached.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -signer certs/ML-DSA-87.pem -inkey keys/ML-DSA-87.pem -certfile certs/int.pem
+cms/sign/ML-DSA-87/noattr.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -noattr -signer certs/ML-DSA-87.pem -inkey keys/ML-DSA-87.pem -certfile certs/int.pem
+cms/sign/ML-DSA-87/nocerts.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -nocerts -signer certs/ML-DSA-87.pem -inkey keys/ML-DSA-87.pem
+cms/sign/ML-DSA-87/plain.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -no_signing_time -nosmimecap -signer certs/ML-DSA-87.pem -inkey keys/ML-DSA-87.pem -certfile certs/int.pem
+cms/sign/SLH-DSA-SHA2-128s/detached.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -signer certs/SLH-DSA-SHA2-128s.pem -inkey keys/SLH-DSA-SHA2-128s.pem -certfile certs/int.pem
+cms/sign/SLH-DSA-SHA2-128s/attached.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -signer certs/SLH-DSA-SHA2-128s.pem -inkey keys/SLH-DSA-SHA2-128s.pem -certfile certs/int.pem
+cms/sign/SLH-DSA-SHA2-128s/noattr.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -noattr -signer certs/SLH-DSA-SHA2-128s.pem -inkey keys/SLH-DSA-SHA2-128s.pem -certfile certs/int.pem
+cms/sign/SLH-DSA-SHA2-128s/nocerts.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -nocerts -signer certs/SLH-DSA-SHA2-128s.pem -inkey keys/SLH-DSA-SHA2-128s.pem
+cms/sign/SLH-DSA-SHA2-128s/plain.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -no_signing_time -nosmimecap -signer certs/SLH-DSA-SHA2-128s.pem -inkey keys/SLH-DSA-SHA2-128s.pem -certfile certs/int.pem
+cms/sign/SLH-DSA-SHA2-128f/detached.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -signer certs/SLH-DSA-SHA2-128f.pem -inkey keys/SLH-DSA-SHA2-128f.pem -certfile certs/int.pem
+cms/sign/SLH-DSA-SHA2-128f/attached.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -signer certs/SLH-DSA-SHA2-128f.pem -inkey keys/SLH-DSA-SHA2-128f.pem -certfile certs/int.pem
+cms/sign/SLH-DSA-SHA2-128f/noattr.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -noattr -signer certs/SLH-DSA-SHA2-128f.pem -inkey keys/SLH-DSA-SHA2-128f.pem -certfile certs/int.pem
+cms/sign/SLH-DSA-SHA2-128f/nocerts.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -nocerts -signer certs/SLH-DSA-SHA2-128f.pem -inkey keys/SLH-DSA-SHA2-128f.pem
+cms/sign/SLH-DSA-SHA2-128f/plain.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -no_signing_time -nosmimecap -signer certs/SLH-DSA-SHA2-128f.pem -inkey keys/SLH-DSA-SHA2-128f.pem -certfile certs/int.pem
+cms/sign/SLH-DSA-SHA2-192s/detached.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -signer certs/SLH-DSA-SHA2-192s.pem -inkey keys/SLH-DSA-SHA2-192s.pem -certfile certs/int.pem
+cms/sign/SLH-DSA-SHA2-192s/attached.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -signer certs/SLH-DSA-SHA2-192s.pem -inkey keys/SLH-DSA-SHA2-192s.pem -certfile certs/int.pem
+cms/sign/SLH-DSA-SHA2-192s/noattr.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -noattr -signer certs/SLH-DSA-SHA2-192s.pem -inkey keys/SLH-DSA-SHA2-192s.pem -certfile certs/int.pem
+cms/sign/SLH-DSA-SHA2-192s/nocerts.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -nocerts -signer certs/SLH-DSA-SHA2-192s.pem -inkey keys/SLH-DSA-SHA2-192s.pem
+cms/sign/SLH-DSA-SHA2-192s/plain.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -no_signing_time -nosmimecap -signer certs/SLH-DSA-SHA2-192s.pem -inkey keys/SLH-DSA-SHA2-192s.pem -certfile certs/int.pem
+cms/sign/SLH-DSA-SHA2-192f/detached.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -signer certs/SLH-DSA-SHA2-192f.pem -inkey keys/SLH-DSA-SHA2-192f.pem -certfile certs/int.pem
+cms/sign/SLH-DSA-SHA2-192f/attached.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -signer certs/SLH-DSA-SHA2-192f.pem -inkey keys/SLH-DSA-SHA2-192f.pem -certfile certs/int.pem
+cms/sign/SLH-DSA-SHA2-192f/noattr.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -noattr -signer certs/SLH-DSA-SHA2-192f.pem -inkey keys/SLH-DSA-SHA2-192f.pem -certfile certs/int.pem
+cms/sign/SLH-DSA-SHA2-192f/nocerts.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -nocerts -signer certs/SLH-DSA-SHA2-192f.pem -inkey keys/SLH-DSA-SHA2-192f.pem
+cms/sign/SLH-DSA-SHA2-192f/plain.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -no_signing_time -nosmimecap -signer certs/SLH-DSA-SHA2-192f.pem -inkey keys/SLH-DSA-SHA2-192f.pem -certfile certs/int.pem
+cms/sign/SLH-DSA-SHA2-256s/detached.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -signer certs/SLH-DSA-SHA2-256s.pem -inkey keys/SLH-DSA-SHA2-256s.pem -certfile certs/int.pem
+cms/sign/SLH-DSA-SHA2-256s/attached.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -signer certs/SLH-DSA-SHA2-256s.pem -inkey keys/SLH-DSA-SHA2-256s.pem -certfile certs/int.pem
+cms/sign/SLH-DSA-SHA2-256s/noattr.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -noattr -signer certs/SLH-DSA-SHA2-256s.pem -inkey keys/SLH-DSA-SHA2-256s.pem -certfile certs/int.pem
+cms/sign/SLH-DSA-SHA2-256s/nocerts.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -nocerts -signer certs/SLH-DSA-SHA2-256s.pem -inkey keys/SLH-DSA-SHA2-256s.pem
+cms/sign/SLH-DSA-SHA2-256s/plain.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -no_signing_time -nosmimecap -signer certs/SLH-DSA-SHA2-256s.pem -inkey keys/SLH-DSA-SHA2-256s.pem -certfile certs/int.pem
+cms/sign/SLH-DSA-SHA2-256f/detached.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -signer certs/SLH-DSA-SHA2-256f.pem -inkey keys/SLH-DSA-SHA2-256f.pem -certfile certs/int.pem
+cms/sign/SLH-DSA-SHA2-256f/attached.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -signer certs/SLH-DSA-SHA2-256f.pem -inkey keys/SLH-DSA-SHA2-256f.pem -certfile certs/int.pem
+cms/sign/SLH-DSA-SHA2-256f/noattr.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -noattr -signer certs/SLH-DSA-SHA2-256f.pem -inkey keys/SLH-DSA-SHA2-256f.pem -certfile certs/int.pem
+cms/sign/SLH-DSA-SHA2-256f/nocerts.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -nocerts -signer certs/SLH-DSA-SHA2-256f.pem -inkey keys/SLH-DSA-SHA2-256f.pem
+cms/sign/SLH-DSA-SHA2-256f/plain.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -no_signing_time -nosmimecap -signer certs/SLH-DSA-SHA2-256f.pem -inkey keys/SLH-DSA-SHA2-256f.pem -certfile certs/int.pem
+cms/sign/SLH-DSA-SHAKE-128s/detached.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -signer certs/SLH-DSA-SHAKE-128s.pem -inkey keys/SLH-DSA-SHAKE-128s.pem -certfile certs/int.pem
+cms/sign/SLH-DSA-SHAKE-128s/attached.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -signer certs/SLH-DSA-SHAKE-128s.pem -inkey keys/SLH-DSA-SHAKE-128s.pem -certfile certs/int.pem
+cms/sign/SLH-DSA-SHAKE-128s/noattr.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -noattr -signer certs/SLH-DSA-SHAKE-128s.pem -inkey keys/SLH-DSA-SHAKE-128s.pem -certfile certs/int.pem
+cms/sign/SLH-DSA-SHAKE-128s/nocerts.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -nocerts -signer certs/SLH-DSA-SHAKE-128s.pem -inkey keys/SLH-DSA-SHAKE-128s.pem
+cms/sign/SLH-DSA-SHAKE-128s/plain.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -no_signing_time -nosmimecap -signer certs/SLH-DSA-SHAKE-128s.pem -inkey keys/SLH-DSA-SHAKE-128s.pem -certfile certs/int.pem
+cms/sign/SLH-DSA-SHAKE-128f/detached.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -signer certs/SLH-DSA-SHAKE-128f.pem -inkey keys/SLH-DSA-SHAKE-128f.pem -certfile certs/int.pem
+cms/sign/SLH-DSA-SHAKE-128f/attached.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -signer certs/SLH-DSA-SHAKE-128f.pem -inkey keys/SLH-DSA-SHAKE-128f.pem -certfile certs/int.pem
+cms/sign/SLH-DSA-SHAKE-128f/noattr.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -noattr -signer certs/SLH-DSA-SHAKE-128f.pem -inkey keys/SLH-DSA-SHAKE-128f.pem -certfile certs/int.pem
+cms/sign/SLH-DSA-SHAKE-128f/nocerts.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -nocerts -signer certs/SLH-DSA-SHAKE-128f.pem -inkey keys/SLH-DSA-SHAKE-128f.pem
+cms/sign/SLH-DSA-SHAKE-128f/plain.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -no_signing_time -nosmimecap -signer certs/SLH-DSA-SHAKE-128f.pem -inkey keys/SLH-DSA-SHAKE-128f.pem -certfile certs/int.pem
+cms/sign/SLH-DSA-SHAKE-192s/detached.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -signer certs/SLH-DSA-SHAKE-192s.pem -inkey keys/SLH-DSA-SHAKE-192s.pem -certfile certs/int.pem
+cms/sign/SLH-DSA-SHAKE-192s/attached.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -signer certs/SLH-DSA-SHAKE-192s.pem -inkey keys/SLH-DSA-SHAKE-192s.pem -certfile certs/int.pem
+cms/sign/SLH-DSA-SHAKE-192s/noattr.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -noattr -signer certs/SLH-DSA-SHAKE-192s.pem -inkey keys/SLH-DSA-SHAKE-192s.pem -certfile certs/int.pem
+cms/sign/SLH-DSA-SHAKE-192s/nocerts.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -nocerts -signer certs/SLH-DSA-SHAKE-192s.pem -inkey keys/SLH-DSA-SHAKE-192s.pem
+cms/sign/SLH-DSA-SHAKE-192s/plain.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -no_signing_time -nosmimecap -signer certs/SLH-DSA-SHAKE-192s.pem -inkey keys/SLH-DSA-SHAKE-192s.pem -certfile certs/int.pem
+cms/sign/SLH-DSA-SHAKE-192f/detached.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -signer certs/SLH-DSA-SHAKE-192f.pem -inkey keys/SLH-DSA-SHAKE-192f.pem -certfile certs/int.pem
+cms/sign/SLH-DSA-SHAKE-192f/attached.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -signer certs/SLH-DSA-SHAKE-192f.pem -inkey keys/SLH-DSA-SHAKE-192f.pem -certfile certs/int.pem
+cms/sign/SLH-DSA-SHAKE-192f/noattr.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -noattr -signer certs/SLH-DSA-SHAKE-192f.pem -inkey keys/SLH-DSA-SHAKE-192f.pem -certfile certs/int.pem
+cms/sign/SLH-DSA-SHAKE-192f/nocerts.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -nocerts -signer certs/SLH-DSA-SHAKE-192f.pem -inkey keys/SLH-DSA-SHAKE-192f.pem
+cms/sign/SLH-DSA-SHAKE-192f/plain.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -no_signing_time -nosmimecap -signer certs/SLH-DSA-SHAKE-192f.pem -inkey keys/SLH-DSA-SHAKE-192f.pem -certfile certs/int.pem
+cms/sign/SLH-DSA-SHAKE-256s/detached.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -signer certs/SLH-DSA-SHAKE-256s.pem -inkey keys/SLH-DSA-SHAKE-256s.pem -certfile certs/int.pem
+cms/sign/SLH-DSA-SHAKE-256s/attached.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -signer certs/SLH-DSA-SHAKE-256s.pem -inkey keys/SLH-DSA-SHAKE-256s.pem -certfile certs/int.pem
+cms/sign/SLH-DSA-SHAKE-256s/noattr.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -noattr -signer certs/SLH-DSA-SHAKE-256s.pem -inkey keys/SLH-DSA-SHAKE-256s.pem -certfile certs/int.pem
+cms/sign/SLH-DSA-SHAKE-256s/nocerts.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -nocerts -signer certs/SLH-DSA-SHAKE-256s.pem -inkey keys/SLH-DSA-SHAKE-256s.pem
+cms/sign/SLH-DSA-SHAKE-256s/plain.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -no_signing_time -nosmimecap -signer certs/SLH-DSA-SHAKE-256s.pem -inkey keys/SLH-DSA-SHAKE-256s.pem -certfile certs/int.pem
+cms/sign/SLH-DSA-SHAKE-256f/detached.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -signer certs/SLH-DSA-SHAKE-256f.pem -inkey keys/SLH-DSA-SHAKE-256f.pem -certfile certs/int.pem
+cms/sign/SLH-DSA-SHAKE-256f/attached.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -signer certs/SLH-DSA-SHAKE-256f.pem -inkey keys/SLH-DSA-SHAKE-256f.pem -certfile certs/int.pem
+cms/sign/SLH-DSA-SHAKE-256f/noattr.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -noattr -signer certs/SLH-DSA-SHAKE-256f.pem -inkey keys/SLH-DSA-SHAKE-256f.pem -certfile certs/int.pem
+cms/sign/SLH-DSA-SHAKE-256f/nocerts.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -nocerts -signer certs/SLH-DSA-SHAKE-256f.pem -inkey keys/SLH-DSA-SHAKE-256f.pem
+cms/sign/SLH-DSA-SHAKE-256f/plain.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -no_signing_time -nosmimecap -signer certs/SLH-DSA-SHAKE-256f.pem -inkey keys/SLH-DSA-SHAKE-256f.pem -certfile certs/int.pem
+cms/sign/RSA+PSS/detached.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -signer certs/RSA.pem -inkey keys/RSA.pem -keyopt rsa_padding_mode:pss -certfile certs/int.pem
+cms/sign/RSA+PSS/attached.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -signer certs/RSA.pem -inkey keys/RSA.pem -keyopt rsa_padding_mode:pss -certfile certs/int.pem
+cms/sign/RSA+PSS/noattr.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -noattr -signer certs/RSA.pem -inkey keys/RSA.pem -keyopt rsa_padding_mode:pss -certfile certs/int.pem
+cms/sign/RSA+PSS/nocerts.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -nocerts -signer certs/RSA.pem -inkey keys/RSA.pem -keyopt rsa_padding_mode:pss
+cms/sign/RSA+PSS/plain.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -no_signing_time -nosmimecap -signer certs/RSA.pem -inkey keys/RSA.pem -keyopt rsa_padding_mode:pss -certfile certs/int.pem
+cms/sign/RSA/keyid.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -keyid -signer certs/RSA.pem -inkey keys/RSA.pem -certfile certs/int.pem
+cms/sign/RSA/cades.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -cades -signer certs/RSA.pem -inkey keys/RSA.pem -certfile certs/int.pem
+cms/sign/RSA/detached.pem	openssl cms -sign -binary -in inputs/msg.txt -outform PEM -signer certs/RSA.pem -inkey keys/RSA.pem -certfile certs/int.pem
+cms/sign/RSA/detached-noattr.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -noattr -signer certs/RSA.pem -inkey keys/RSA.pem -certfile certs/int.pem
+cms/sign/RSA/sha384.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -md sha384 -signer certs/RSA.pem -inkey keys/RSA.pem -certfile certs/int.pem
+cms/sign/RSA/stream.der	openssl cms -sign -binary -in inputs/big.txt -outform DER -nodetach -stream -signer certs/RSA.pem -inkey keys/RSA.pem -certfile certs/int.pem
+cms/sign/P-256/keyid.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -keyid -signer certs/P-256.pem -inkey keys/P-256.pem -keyopt nonce-type:1 -certfile certs/int.pem
+cms/sign/P-256/cades.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -cades -signer certs/P-256.pem -inkey keys/P-256.pem -keyopt nonce-type:1 -certfile certs/int.pem
+cms/sign/P-256/detached.pem	openssl cms -sign -binary -in inputs/msg.txt -outform PEM -signer certs/P-256.pem -inkey keys/P-256.pem -keyopt nonce-type:1 -certfile certs/int.pem
+cms/sign/P-256/detached-noattr.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -noattr -signer certs/P-256.pem -inkey keys/P-256.pem -keyopt nonce-type:1 -certfile certs/int.pem
+cms/sign/P-256/sha384.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -md sha384 -signer certs/P-256.pem -inkey keys/P-256.pem -keyopt nonce-type:1 -certfile certs/int.pem
+cms/sign/P-256/stream.der	openssl cms -sign -binary -in inputs/big.txt -outform DER -nodetach -stream -signer certs/P-256.pem -inkey keys/P-256.pem -certfile certs/int.pem
+cms/sign/ED25519/keyid.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -keyid -signer certs/ED25519.pem -inkey keys/ED25519.pem -md sha512 -certfile certs/int.pem
+cms/sign/ED25519/cades.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -cades -signer certs/ED25519.pem -inkey keys/ED25519.pem -md sha512 -certfile certs/int.pem
+cms/sign/ED25519/detached.pem	openssl cms -sign -binary -in inputs/msg.txt -outform PEM -signer certs/ED25519.pem -inkey keys/ED25519.pem -md sha512 -certfile certs/int.pem
+cms/sign/ED25519/detached-noattr.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -noattr -signer certs/ED25519.pem -inkey keys/ED25519.pem -md sha512 -certfile certs/int.pem
+cms/sign/ED25519/stream.der	openssl cms -sign -binary -in inputs/big.txt -outform DER -nodetach -stream -signer certs/ED25519.pem -inkey keys/ED25519.pem -md sha512 -certfile certs/int.pem
+cms/sign/ML-DSA-44/keyid.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -keyid -signer certs/ML-DSA-44.pem -inkey keys/ML-DSA-44.pem -certfile certs/int.pem
+cms/sign/ML-DSA-44/detached.pem	openssl cms -sign -binary -in inputs/msg.txt -outform PEM -signer certs/ML-DSA-44.pem -inkey keys/ML-DSA-44.pem -certfile certs/int.pem
+cms/sign/ML-DSA-44/detached-noattr.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -noattr -signer certs/ML-DSA-44.pem -inkey keys/ML-DSA-44.pem -certfile certs/int.pem
+cms/sign/ML-DSA-44/sha384.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -md sha384 -signer certs/ML-DSA-44.pem -inkey keys/ML-DSA-44.pem -certfile certs/int.pem
+cms/sign/ML-DSA-44/stream.der	openssl cms -sign -binary -in inputs/big.txt -outform DER -nodetach -stream -signer certs/ML-DSA-44.pem -inkey keys/ML-DSA-44.pem -certfile certs/int.pem
+cms/sign/SLH-DSA-SHA2-128s/keyid.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -keyid -signer certs/SLH-DSA-SHA2-128s.pem -inkey keys/SLH-DSA-SHA2-128s.pem -certfile certs/int.pem
+cms/sign/SLH-DSA-SHA2-128s/cades.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -cades -signer certs/SLH-DSA-SHA2-128s.pem -inkey keys/SLH-DSA-SHA2-128s.pem -certfile certs/int.pem
+cms/sign/SLH-DSA-SHA2-128s/detached.pem	openssl cms -sign -binary -in inputs/msg.txt -outform PEM -signer certs/SLH-DSA-SHA2-128s.pem -inkey keys/SLH-DSA-SHA2-128s.pem -certfile certs/int.pem
+cms/sign/SLH-DSA-SHA2-128s/detached-noattr.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -noattr -signer certs/SLH-DSA-SHA2-128s.pem -inkey keys/SLH-DSA-SHA2-128s.pem -certfile certs/int.pem
+cms/sign/SLH-DSA-SHA2-128s/sha384.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -md sha384 -signer certs/SLH-DSA-SHA2-128s.pem -inkey keys/SLH-DSA-SHA2-128s.pem -certfile certs/int.pem
+cms/sign/SLH-DSA-SHA2-128s/stream.der	openssl cms -sign -binary -in inputs/big.txt -outform DER -nodetach -stream -signer certs/SLH-DSA-SHA2-128s.pem -inkey keys/SLH-DSA-SHA2-128s.pem -certfile certs/int.pem
+cms/sign/ED25519/econtent-type.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -econtent_type 1.2.3.4 -md sha512 -signer certs/ED25519.pem -inkey keys/ED25519.pem
+cms/sign/P-256/cades-sha512.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -cades -md sha512 -signer certs/P-256.pem -inkey keys/P-256.pem -keyopt nonce-type:1
+cms/sign/P-256/tls.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -signer certs/tls.pem -inkey keys/tls.pem -keyopt nonce-type:1 -certfile certs/int.pem
+cms/sign/multi/attached.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -certfile certs/int.pem -md sha512 -signer certs/RSA.pem -inkey keys/RSA.pem -signer certs/P-256.pem -inkey keys/P-256.pem -keyopt nonce-type:1 -signer certs/ED25519.pem -inkey keys/ED25519.pem -signer certs/ML-DSA-44.pem -inkey keys/ML-DSA-44.pem
+cms/sign/multi/detached.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -certfile certs/int.pem -md sha512 -signer certs/RSA.pem -inkey keys/RSA.pem -signer certs/P-256.pem -inkey keys/P-256.pem -keyopt nonce-type:1 -signer certs/ED25519.pem -inkey keys/ED25519.pem -signer certs/ML-DSA-44.pem -inkey keys/ML-DSA-44.pem
+cms/smime/RSA/detached.der	openssl smime -sign -binary -in inputs/msg.txt -outform DER -signer certs/RSA.pem -inkey keys/RSA.pem -certfile certs/int.pem
+cms/smime/RSA/attached.der	openssl smime -sign -binary -in inputs/msg.txt -outform DER -nodetach -signer certs/RSA.pem -inkey keys/RSA.pem -certfile certs/int.pem
+cms/smime/RSA/noattr.der	openssl smime -sign -binary -in inputs/msg.txt -outform DER -nodetach -noattr -signer certs/RSA.pem -inkey keys/RSA.pem -certfile certs/int.pem
+cms/smime/RSA/nocerts.der	openssl smime -sign -binary -in inputs/msg.txt -outform DER -nodetach -nocerts -signer certs/RSA.pem -inkey keys/RSA.pem
+cms/smime/RSA/attached.pem	openssl smime -sign -binary -in inputs/msg.txt -outform PEM -nodetach -signer certs/RSA.pem -inkey keys/RSA.pem -certfile certs/int.pem
+cms/smime/P-256/detached.der	openssl smime -sign -binary -in inputs/msg.txt -outform DER -signer certs/P-256.pem -inkey keys/P-256.pem -certfile certs/int.pem
+cms/smime/P-256/attached.der	openssl smime -sign -binary -in inputs/msg.txt -outform DER -nodetach -signer certs/P-256.pem -inkey keys/P-256.pem -certfile certs/int.pem
+cms/smime/P-256/noattr.der	openssl smime -sign -binary -in inputs/msg.txt -outform DER -nodetach -noattr -signer certs/P-256.pem -inkey keys/P-256.pem -certfile certs/int.pem
+cms/smime/P-256/nocerts.der	openssl smime -sign -binary -in inputs/msg.txt -outform DER -nodetach -nocerts -signer certs/P-256.pem -inkey keys/P-256.pem
+cms/smime/P-256/attached.pem	openssl smime -sign -binary -in inputs/msg.txt -outform PEM -nodetach -signer certs/P-256.pem -inkey keys/P-256.pem -certfile certs/int.pem
+cms/smime/P-384/detached.der	openssl smime -sign -binary -in inputs/msg.txt -outform DER -signer certs/P-384.pem -inkey keys/P-384.pem -certfile certs/int.pem
+cms/smime/P-384/attached.der	openssl smime -sign -binary -in inputs/msg.txt -outform DER -nodetach -signer certs/P-384.pem -inkey keys/P-384.pem -certfile certs/int.pem
+cms/smime/P-384/noattr.der	openssl smime -sign -binary -in inputs/msg.txt -outform DER -nodetach -noattr -signer certs/P-384.pem -inkey keys/P-384.pem -certfile certs/int.pem
+cms/smime/P-384/nocerts.der	openssl smime -sign -binary -in inputs/msg.txt -outform DER -nodetach -nocerts -signer certs/P-384.pem -inkey keys/P-384.pem
+cms/smime/P-384/attached.pem	openssl smime -sign -binary -in inputs/msg.txt -outform PEM -nodetach -signer certs/P-384.pem -inkey keys/P-384.pem -certfile certs/int.pem
+cms/smime/P-521/detached.der	openssl smime -sign -binary -in inputs/msg.txt -outform DER -signer certs/P-521.pem -inkey keys/P-521.pem -certfile certs/int.pem
+cms/smime/P-521/attached.der	openssl smime -sign -binary -in inputs/msg.txt -outform DER -nodetach -signer certs/P-521.pem -inkey keys/P-521.pem -certfile certs/int.pem
+cms/smime/P-521/noattr.der	openssl smime -sign -binary -in inputs/msg.txt -outform DER -nodetach -noattr -signer certs/P-521.pem -inkey keys/P-521.pem -certfile certs/int.pem
+cms/smime/P-521/nocerts.der	openssl smime -sign -binary -in inputs/msg.txt -outform DER -nodetach -nocerts -signer certs/P-521.pem -inkey keys/P-521.pem
+cms/smime/P-521/attached.pem	openssl smime -sign -binary -in inputs/msg.txt -outform PEM -nodetach -signer certs/P-521.pem -inkey keys/P-521.pem -certfile certs/int.pem
+cms/pkcs7/certs.der	openssl crl2pkcs7 -nocrl -certfile certs/ca.pem -certfile certs/int.pem -outform DER
+cms/pkcs7/certs-crl.der	openssl crl2pkcs7 -in certs/crl.pem -certfile certs/ca.pem -outform DER
+cms/pkcs7/crl.der	openssl crl2pkcs7 -in certs/crl.pem -outform DER
+cms/pkcs7/empty.der	openssl crl2pkcs7 -nocrl -outform DER
+cms/pkcs7/certs3.pem	openssl crl2pkcs7 -nocrl -certfile certs/RSA.pem -certfile certs/ML-DSA-44.pem -certfile certs/ca.pem
+cms/pkcs7/certs3.der	openssl pkcs7 -in pkcs7/certs3.pem -outform DER
+cms/pkcs7/smime-rsa.pem	openssl pkcs7 -inform DER -in smime/RSA/attached.der
+cms/pkcs7/certs.print_certs.txt	openssl pkcs7 -inform DER -in pkcs7/certs.der -print_certs
+cms/pkcs7/certs-crl.print_certs.txt	openssl pkcs7 -inform DER -in pkcs7/certs-crl.der -print_certs
+cms/pkcs7/certs3.print_certs.txt	openssl pkcs7 -inform DER -in pkcs7/certs3.der -print_certs
+cms/pkcs7/stream-cmsout.der	openssl cms -cmsout -inform DER -in sign/ED25519/stream.der -outform DER
+cms/other/data.der	openssl cms -data_create -binary -in inputs/msg.txt -outform DER
+cms/other/digested.der	openssl cms -digest_create -binary -in inputs/msg.txt -outform DER
+cms/other/digested-sha512.der	openssl cms -digest_create -binary -md sha512 -in inputs/msg.txt -outform DER
+cms/other/encrypted.der	openssl cms -EncryptedData_encrypt -binary -in inputs/msg.txt -aes-128-cbc -secretkey 000102030405060708090a0b0c0d0e0f -outform DER
+cms/other/enveloped-ktri.der	openssl cms -encrypt -binary -in inputs/msg.txt -recip certs/RSA.pem -outform DER
+cms/other/enveloped-ktri-keyid.der	openssl cms -encrypt -binary -in inputs/msg.txt -keyid -recip certs/RSA.pem -outform DER
+cms/other/enveloped-kari.der	openssl cms -encrypt -binary -in inputs/msg.txt -recip certs/ecdh.pem -outform DER
+cms/other/enveloped-kekri.der	openssl cms -encrypt -binary -in inputs/msg.txt -secretkey 000102030405060708090a0b0c0d0e0f -secretkeyid 01 -outform DER
+cms/other/enveloped-pwri.der	openssl cms -encrypt -binary -in inputs/msg.txt -pwri_password fixture -outform DER
+cms/other/enveloped-kem.der	openssl cms -encrypt -binary -in inputs/msg.txt -recip certs/kem.pem -outform DER
+cms/other/enveloped-stream.der	openssl cms -encrypt -binary -stream -in inputs/big.txt -recip certs/RSA.pem -outform DER
+cms/other/pkcs7-enveloped.der	openssl smime -encrypt -binary -in inputs/msg.txt -outform DER certs/RSA.pem
+cms/crafted/no-message-digest.der	sign/ED25519/attached.der with no messageDigest attribute, signed again with openssl pkeyutl -sign -rawin
+cms/crafted/no-content-type.der	sign/ED25519/attached.der with no contentType attribute, signed again with openssl pkeyutl -sign -rawin
+cms/crafted/message-digest-short.der	sign/ED25519/attached.der with a 32-byte messageDigest, signed again with openssl pkeyutl -sign -rawin
+cms/crafted/message-digest-two-values.der	sign/ED25519/attached.der with a messageDigest with two values, signed again with openssl pkeyutl -sign -rawin
+cms/crafted/message-digest-twice.der	sign/ED25519/attached.der with the messageDigest attribute twice, signed again with openssl pkeyutl -sign -rawin
+cms/crafted/message-digest-utf8.der	sign/ED25519/attached.der with a messageDigest that is a UTF8String, signed again with openssl pkeyutl -sign -rawin
+cms/crafted/content-type-other.der	sign/ED25519/attached.der with a contentType of signedData, signed again with openssl pkeyutl -sign -rawin
+cms/crafted/signing-time-twice.der	sign/ED25519/attached.der with the signingTime attribute twice, signed again with openssl pkeyutl -sign -rawin
+cms/crafted/signing-time-two-values.der	sign/ED25519/attached.der with a signingTime with two values, signed again with openssl pkeyutl -sign -rawin
+cms/crafted/signing-time-generalized.der	sign/ED25519/attached.der with a GeneralizedTime signingTime in 2026, signed again with openssl pkeyutl -sign -rawin
+cms/crafted/countersignature-signed.der	sign/ED25519/attached.der with a countersignature among the signed attributes, signed again with openssl pkeyutl -sign -rawin
+cms/crafted/content-type-unsigned.der	sign/ED25519/attached.der with a contentType among unsigned attributes, signed again with openssl pkeyutl -sign -rawin
+cms/crafted/countersignature-unsigned.der	sign/ED25519/attached.der with an empty countersignature among unsigned attributes, signed again with openssl pkeyutl -sign -rawin
+cms/crafted/unknown-twice.der	sign/ED25519/attached.der with an unknown attribute twice, signed again with openssl pkeyutl -sign -rawin
+cms/crafted/attributes-unsorted.der	sign/ED25519/attached.der with the signed attributes sent in reverse DER order, signed in DER order, signed again with openssl pkeyutl -sign -rawin
+cms/crafted/attributes-indefinite.der	sign/ED25519/attached.der with the signed attributes sent with an indefinite length, signed again with openssl pkeyutl -sign -rawin
+cms/crafted/cades-wrong-hash.der	sign/ED25519/cades.der with the first byte of the signingCertificateV2 certificate hash changed, signed again with openssl pkeyutl -sign -rawin
+cms/crafted/bad-signature.der	sign/ED25519/attached.der with the last signature byte changed
+cms/crafted/bad-content.der	sign/ED25519/attached.der with one byte of the eContent changed
+cms/verdicts.tsv	openssl cms -verify on every message, one line per run (format in scripts/cms-fixtures.sh)
+cms/sign-refused.tsv	each openssl cms -sign and smime -sign run the oracle 4.1.1 refuses

@@ -1,0 +1,204 @@
+use core::fmt;
+
+use oxi_ssl_x509::VerifyError;
+
+/// A way a message can fail to parse, build, or verify.
+///
+/// The verification failures name the signer they concern, by its place
+/// among the SignerInfos as read, and [`Error::reason`] gives the reason
+/// OpenSSL 4.1.1 reports for the same failure.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Error {
+    /// The input is not the BER or DER the structure needs.
+    Der(oxi_ssl_asn1::Error),
+    /// A certificate, CRL, or name inside the message failed.
+    X509(oxi_ssl_x509::Error),
+    /// A key failed to decode or encode.
+    Key(oxi_ssl_pkcs::Error),
+    /// The PEM text failed.
+    Pem(oxi_ssl_pem::Error),
+    /// The input is longer than [`Limits::max_len`](crate::Limits).
+    TooLarge,
+    /// More SignerInfos or digest algorithms than
+    /// [`Limits::max_signers`](crate::Limits).
+    TooManySigners,
+    /// More attributes, or attribute values, than
+    /// [`Limits::max_attributes`](crate::Limits).
+    TooManyAttributes,
+    /// More certificates, or CRLs, than
+    /// [`Limits::max_certificates`](crate::Limits).
+    TooManyCertificates,
+    /// The message is not of the content type the operation needs.
+    WrongContentType,
+    /// A digest or signature algorithm oxi-ssl does not sign or verify
+    /// with in CMS.
+    UnsupportedAlgorithm,
+    /// The operation needs randomness or a key this API was not given, as
+    /// RSA does to sign deterministically.
+    UnsupportedKey,
+    /// An RSA-PSS key's signature labeled rsaEncryption, which OpenSSL
+    /// writes and refuses ("illegal or unsupported padding mode").
+    UnsupportedPadding,
+    /// The key does not fit the algorithm or the certificate.
+    KeyMismatch,
+    /// A signer asked to be named by subject key identifier has a
+    /// certificate without one.
+    NoSubjectKeyIdentifier,
+    /// The random generator failed while signing.
+    Signing,
+    /// A signature did not verify.
+    InvalidSignature,
+    /// Neither the message nor the caller holds the signed content.
+    NoContent,
+    /// No certificate matches a signer's identifier.
+    SignerCertificateNotFound {
+        /// The signer.
+        signer: usize,
+    },
+    /// The signer's certificate failed path validation.
+    CertificateVerify {
+        /// The signer.
+        signer: usize,
+        /// Why, as `openssl verify` says it.
+        error: VerifyError,
+    },
+    /// The signed attributes break RFC 5652 section 11's rules: a
+    /// content-type or message-digest attribute missing, repeated, or
+    /// with other than one value, a signing time repeated or with other
+    /// than one value, or a countersignature among them.
+    AttributeError {
+        /// The signer.
+        signer: usize,
+    },
+    /// `-cades` asked for an ESS signing-certificate attribute the signer
+    /// lacks.
+    MissingSigningCertificate {
+        /// The signer.
+        signer: usize,
+    },
+    /// The signer's ESS signing-certificate attribute does not name its
+    /// certificate.
+    EssCertIdNotFound {
+        /// The signer.
+        signer: usize,
+    },
+    /// The signature over the signed attributes did not verify.
+    SignatureFailure {
+        /// The signer.
+        signer: usize,
+    },
+    /// The content did not verify against the signer.
+    ContentVerify {
+        /// The signer.
+        signer: usize,
+        /// How.
+        cause: ContentFailure,
+    },
+    /// A DigestedData's digest does not match its content.
+    DigestMismatch,
+}
+
+/// How a content check failed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ContentFailure {
+    /// The message-digest attribute is missing or not an OCTET STRING.
+    MessageDigestUnreadable,
+    /// The message-digest attribute is not the digest's length.
+    MessageDigestWrongLength,
+    /// The digest or the signature over the content does not match.
+    Mismatch,
+}
+
+impl Error {
+    /// The reason OpenSSL 4.1.1 reports for this failure, the last error
+    /// line `openssl cms -verify` prints.
+    pub fn reason(&self) -> &'static str {
+        match self {
+            Self::Der(_) | Self::X509(_) | Self::Key(_) | Self::Pem(_) => "nested asn1 error",
+            Self::TooLarge => "too large",
+            Self::TooManySigners | Self::TooManyAttributes | Self::TooManyCertificates => {
+                "too many elements"
+            }
+            Self::WrongContentType => "content type not signed data",
+            Self::UnsupportedAlgorithm => "unknown digest algorithm",
+            Self::UnsupportedKey => "unsupported key type",
+            Self::UnsupportedPadding => "illegal or unsupported padding mode",
+            Self::KeyMismatch => "private key does not match certificate",
+            Self::NoSubjectKeyIdentifier => "certificate has no keyid",
+            Self::Signing => "signing failure",
+            Self::InvalidSignature | Self::SignatureFailure { .. } => "verification failure",
+            Self::NoContent => "no content",
+            Self::SignerCertificateNotFound { .. } => "signer certificate not found",
+            Self::CertificateVerify { .. } => "certificate verify error",
+            Self::AttributeError { .. } => "attribute error",
+            Self::MissingSigningCertificate { .. } => "missing signing certificate attribute",
+            Self::EssCertIdNotFound { .. } => "ess cert id not found",
+            Self::ContentVerify { .. } => "content verify error",
+            Self::DigestMismatch => "verification failure",
+        }
+    }
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Der(error) => write!(f, "malformed message: {error}"),
+            Self::X509(error) => write!(f, "certificate or CRL in the message: {error}"),
+            Self::Key(error) => write!(f, "key: {error}"),
+            Self::Pem(error) => write!(f, "PEM: {error}"),
+            Self::CertificateVerify { signer, error } => write!(
+                f,
+                "signer {signer}: certificate verify error: Verify error: {}",
+                error.text()
+            ),
+            Self::ContentVerify { signer, cause } => {
+                let detail = match cause {
+                    ContentFailure::MessageDigestUnreadable => {
+                        "error reading messagedigest attribute"
+                    }
+                    ContentFailure::MessageDigestWrongLength => {
+                        "messagedigest attribute wrong length"
+                    }
+                    ContentFailure::Mismatch => "verification failure",
+                };
+                write!(f, "signer {signer}: {detail}: content verify error")
+            }
+            Self::SignerCertificateNotFound { signer }
+            | Self::AttributeError { signer }
+            | Self::MissingSigningCertificate { signer }
+            | Self::EssCertIdNotFound { signer }
+            | Self::SignatureFailure { signer } => {
+                write!(f, "signer {signer}: {}", self.reason())
+            }
+            _ => f.write_str(self.reason()),
+        }
+    }
+}
+
+impl core::error::Error for Error {}
+
+impl From<oxi_ssl_asn1::Error> for Error {
+    fn from(error: oxi_ssl_asn1::Error) -> Self {
+        Self::Der(error)
+    }
+}
+
+impl From<oxi_ssl_x509::Error> for Error {
+    fn from(error: oxi_ssl_x509::Error) -> Self {
+        Self::X509(error)
+    }
+}
+
+impl From<oxi_ssl_pkcs::Error> for Error {
+    fn from(error: oxi_ssl_pkcs::Error) -> Self {
+        Self::Key(error)
+    }
+}
+
+impl From<oxi_ssl_pem::Error> for Error {
+    fn from(error: oxi_ssl_pem::Error) -> Self {
+        Self::Pem(error)
+    }
+}
