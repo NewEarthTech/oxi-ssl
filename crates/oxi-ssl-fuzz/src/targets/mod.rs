@@ -6,6 +6,7 @@ mod crl;
 mod der;
 mod dh;
 mod handshake;
+mod handshake12;
 mod keys;
 mod pem;
 mod request;
@@ -203,6 +204,32 @@ pub const TARGETS: &[Target] = &[
         memory_mb: 512,
         timeout_ms: 10_000,
         run: handshake::client_role,
+    },
+    Target {
+        name: "tls12-server",
+        about: "a TLS 1.2 server fed client flights in 10 suites: ClientHellos, second flights, sealed post-handshake records, and resumptions by ticket and session ID",
+        format: Format::Tls,
+        seeds: &["crates/oxi-ssl-fuzz/corpus/tls12-server/*"],
+        generate: handshake12::server_seeds,
+        invariant: Invariant::NoPanic,
+        max_len: 1 << 16,
+        files: &[],
+        memory_mb: 512,
+        timeout_ms: 10_000,
+        run: handshake12::server_role,
+    },
+    Target {
+        name: "tls12-client",
+        about: "a TLS 1.2 client fed server flights in 10 suites: first and last flights, sealed post-handshake records, and resumed flights by ticket and session ID",
+        format: Format::Tls,
+        seeds: &["crates/oxi-ssl-fuzz/corpus/tls12-client/*"],
+        generate: handshake12::client_seeds,
+        invariant: Invariant::NoPanic,
+        max_len: 1 << 16,
+        files: &[],
+        memory_mb: 512,
+        timeout_ms: 10_000,
+        run: handshake12::client_role,
     },
     Target {
         name: "key-wrap",
