@@ -611,8 +611,33 @@ fn parse_hashed_name(name: &str) -> Option<(u32, bool, u32)> {
 
 #[cfg(test)]
 mod tests {
-    use super::{TrustSettings, parse_hashed_name};
+    use super::{CrlInteger, TrustSettings, parse_hashed_name};
     use crate::ExtendedKeyUsage;
+
+    #[test]
+    fn crl_numbers_order_as_signed_integers_of_any_length() {
+        // Minimal two's-complement encodings, in numeric order.
+        let ordered: [&[u8]; 9] = [
+            &[0x80, 0x00],
+            &[0xff, 0x7f],
+            &[0x80],
+            &[0xff],
+            &[0x00],
+            &[0x02],
+            &[0x7f],
+            &[0x00, 0x80],
+            &[0x01, 0x00],
+        ];
+        for (i, low) in ordered.iter().enumerate() {
+            for (j, high) in ordered.iter().enumerate() {
+                assert_eq!(
+                    CrlInteger(low.to_vec()).cmp(&CrlInteger(high.to_vec())),
+                    i.cmp(&j),
+                    "{low:02x?} against {high:02x?}"
+                );
+            }
+        }
+    }
 
     #[test]
     fn trust_settings_read_as_the_oracle_writes_them() {

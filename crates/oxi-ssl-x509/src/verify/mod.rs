@@ -141,12 +141,15 @@ impl VerifyOptions {
 }
 
 /// A revocation check of another source, such as OCSP, for each
-/// certificate of a path below its top. It runs in the revocation stage,
-/// after the CRL checks [`VerifyOptions::crl_check`] turns on with the
-/// trust store's CRLs. The default, [`NoRevocation`], checks nothing.
+/// certificate of a path below its trust anchor: none when
+/// [`VerifyOptions::partial_chain`] makes the target the anchor, whatever
+/// is built on above it. It runs in the revocation stage, after the CRL
+/// checks [`VerifyOptions::crl_check`] turns on with the trust store's
+/// CRLs. The default, [`NoRevocation`], checks nothing.
 pub trait Revocation {
     /// Checks the certificate at `depth` of `path` (the target at depth 0,
-    /// each certificate's issuer at the next depth, the trust anchor last).
+    /// each certificate's issuer at the next depth, the trust anchor last,
+    /// or first when it is the target).
     ///
     /// # Errors
     ///

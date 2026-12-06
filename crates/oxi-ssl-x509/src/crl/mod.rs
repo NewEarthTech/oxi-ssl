@@ -220,8 +220,10 @@ impl CertificateRevocationList {
     /// the TBSCertList as read, and [`CertificateRevocationList::to_der`]
     /// gives back the bytes read. A signature algorithm whose parameters
     /// break its rule (NULL with Ed25519) reads as
-    /// [`SignatureAlgorithm::Unknown`], so the signature never verifies, as
-    /// both oracles fail it (8) rather than refuse the CRL.
+    /// [`SignatureAlgorithm::Unknown`], so the CRL loads, as in both
+    /// oracles, and its signature never verifies: both fail it (8) when the
+    /// identifiers in and outside the TBSCertList differ and verify it when
+    /// they match, where oxi-ssl is the stricter.
     ///
     /// # Errors
     ///

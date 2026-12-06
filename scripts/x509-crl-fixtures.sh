@@ -1134,19 +1134,20 @@ for c in int-anchor-int-revoked-by-root int-anchor-plus-root-stored-int-revoked;
   log "$d/root.crl.pem" "${crlnote[$tmp/root-rev.pem]}"
   v "trust/$c" -crl_check -purpose sslserver $(crls a)
   run1 "trust/$c" -crl_check_all -purpose sslserver -partial_chain $(crls a root)
+  run1 "trust/$c" -crl_check_all -purpose sslserver -extended_crl $(crls a root)
 done
 # One int key certified by two roots; root A has revoked its certificate,
 # listed first: both oracles build through it and stop at 23.
-cert root-a ED25519:120 - root serial=1 subj=/CN=rootA
-cert root-b ED25519:121 - root serial=1 subj=/CN=rootB
-cert int-a ED25519:20 root-a ca serial=11 subj=/CN=int
-cert int-b ED25519:20 root-b ca serial=12 subj=/CN=int
-gencrl "$tmp/root-a-rev.pem" root-a "B"
-gencrl "$tmp/root-b.pem" root-b ""
-mkcase path/revoked-first "root-a root-b" "int-a int-b" leaf a="$tmp/int.pem" b="$tmp/root-a-rev.pem" c="$tmp/root-b.pem"
+cert alt-root-a ED25519:120 - root serial=1 subj=/CN=rootA
+cert alt-root-b ED25519:121 - root serial=1 subj=/CN=rootB
+cert alt-int-a ED25519:20 alt-root-a ca serial=11 subj=/CN=int
+cert alt-int-b ED25519:20 alt-root-b ca serial=12 subj=/CN=int
+gencrl "$tmp/alt-root-a-rev.pem" alt-root-a "B"
+gencrl "$tmp/alt-root-b.pem" alt-root-b ""
+mkcase path/revoked-first "alt-root-a alt-root-b" "alt-int-a alt-int-b" leaf a="$tmp/int.pem" b="$tmp/alt-root-a-rev.pem" c="$tmp/alt-root-b.pem"
 run1 path/revoked-first -crl_check_all $(crls a b c)
 run1 path/revoked-first -crl_check $(crls a b c)
-mkcase path/revoked-second "root-a root-b" "int-b int-a" leaf a="$tmp/int.pem" b="$tmp/root-a-rev.pem" c="$tmp/root-b.pem"
+mkcase path/revoked-second "alt-root-a alt-root-b" "alt-int-b alt-int-a" leaf a="$tmp/int.pem" b="$tmp/alt-root-a-rev.pem" c="$tmp/alt-root-b.pem"
 run1 path/revoked-second -crl_check_all $(crls a b c)
 # A stored leaf under -partial_chain with a namesake copying int's key
 # identifier listed before the real int: both oracles take the namesake.
@@ -1155,9 +1156,18 @@ v anchor/key-id-copy-and-real -crl_check -partial_chain $(crls a b)
 run1 anchor/key-id-copy-and-real -partial_chain
 mkcase anchor/real-and-key-id-copy leaf "int int-copy" leaf a="$tmp/r-copy.pem" b="$tmp/int-rev.pem"
 v anchor/real-and-key-id-copy -crl_check -partial_chain $(crls a b)
+# A stored self-signed target is the whole path under -partial_chain too,
+# though a namesake with another key could stand above it.
+cert root-namesake ED25519:122 - root serial=9 subj=/CN=root
+mkcase anchor/self-signed-target-namesake root root-namesake root
+run1 anchor/self-signed-target-namesake -partial_chain
+run1 anchor/self-signed-target-namesake
+v anchor/self-signed-target-namesake -crl_check -partial_chain
 sgn r-sgn-mixed-negative-lengths 0201ff 0202ff7f 020100
 sgn r-sgn-mixed-negative-lengths-above 0202ff7f 0201ff 020100
-for c in mixed-negative-lengths mixed-negative-lengths-above; do
+sgn r-sgn-positive-lengths 020102 020101 02020100
+sgn r-sgn-positive-lengths-base 02020100 020102 02020101
+for c in mixed-negative-lengths mixed-negative-lengths-above positive-lengths positive-lengths-base; do
   mkcase "delta/signed-$c" root int leaf a="$tmp/r-sgn-$c-complete.pem" b="$tmp/r-sgn-$c-delta.pem"
   v "delta/signed-$c" -crl_check -use_deltas $(crls a b)
 done

@@ -758,3 +758,71 @@ fn a_capath_crl_file_that_does_not_read_is_never_skipped() {
     assert_eq!(verdict(Some(("X", true)), false), (unreadable, Ok(())));
     assert_eq!(verdict(Some(("X", true)), true), (unreadable, no_crl));
 }
+
+#[test]
+fn a_revocation_hook_checks_the_certificates_below_the_trust_anchor() {
+    use std::cell::RefCell;
+
+    use oxi_ssl::asn1::DateTime;
+    use oxi_ssl::pkcs::PrivateKey;
+    use oxi_ssl::pkey::ed25519::SigningKey;
+    use oxi_ssl::x509::name::attribute;
+    use oxi_ssl::x509::{
+        Algorithm, AttributeValue, BasicConstraints, CertificateBuilder, Extension, Name,
+        Revocation, Validity, VerifyError, verify_with,
+    };
+    /// Records the depths it is asked to check.
+    struct Recorder(RefCell<Vec<usize>>);
+    impl Revocation for Recorder {
+        fn check(&self, _: &[&Certificate], depth: usize, _: DateTime) -> Result<(), VerifyError> {
+            self.0.borrow_mut().push(depth);
+            Ok(())
+        }
+    }
+    let name = |text: &str| {
+        Name::from_attributes([(attribute::COMMON_NAME, AttributeValue::Utf8(text.into()))])
+    };
+    let date = |year| DateTime::new(year, 1, 1, 0, 0, 0).expect("date");
+    let key = |seed: u8| PrivateKey::from(SigningKey::from_seed(&[seed; 32]));
+    let (root_key, int_key, leaf_key) = (key(1), key(2), key(4));
+    let algorithm = Algorithm::for_key(root_key.algorithm(), None).expect("Ed25519");
+    let issue =
+        |serial: u64, issuer: &str, signer: &PrivateKey, subject: &str, key: &PrivateKey| {
+            let mut builder = CertificateBuilder::new(
+                serial.into(),
+                name(issuer),
+                Validity::new(date(2026), date(2036)),
+                name(subject),
+                &key.public_key(),
+            );
+            if subject != "leaf" {
+                builder = builder.extension(Extension::from_value(
+                    true,
+                    &BasicConstraints {
+                        ca: true,
+                        path_len_constraint: None,
+                    },
+                ));
+            }
+            builder
+                .sign_deterministic(signer, algorithm)
+                .expect("certificate")
+        };
+    let root = issue(1, "root", &root_key, "root", &root_key);
+    let int = issue(2, "root", &root_key, "int", &int_key);
+    let leaf = issue(4, "int", &int_key, "leaf", &leaf_key);
+    let depths = |stored: &Certificate, partial_chain: bool| {
+        let mut store = TrustStore::new();
+        store.add(stored.clone());
+        let mut options = VerifyOptions::new(DateTime::new(2026, 6, 1, 0, 0, 0).expect("date"));
+        options.partial_chain = partial_chain;
+        let hook = Recorder(RefCell::new(Vec::new()));
+        let path = verify_with(&leaf, std::slice::from_ref(&int), &store, &options, &hook)
+            .expect("verifies");
+        (path.certificates().len(), hook.0.into_inner())
+    };
+    assert_eq!(depths(&root, false), (3, vec![0, 1]));
+    // The stored leaf anchors the path under -partial_chain; its issuer is
+    // built on above it, and nothing is below the anchor.
+    assert_eq!(depths(&leaf, true), (2, vec![]));
+}
