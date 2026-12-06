@@ -16,7 +16,8 @@
 //! before it, implicit rejection, the same way
 //! (`rsaes_pkcs1v15::tests::decoding_time_does_not_depend_on_the_padding`).
 //! Each class's block comes from the real decryption, once, before the
-//! timing; each sample is 32 calls on it.
+//! timing, and is copied into one buffer before each sample, so that the
+//! classes differ in their data alone; each sample is 32 calls on it.
 //!
 //! The classes are a well-formed pre-master secret with the right version,
 //! another drawn, an older version, either version byte wrong (02 03 and
@@ -30,6 +31,7 @@
 //! other class may, at |z| = 5, which a class with no difference exceeds
 //! with probability about 10^-6.
 
+use alloc::boxed::Box;
 use alloc::vec::Vec;
 use std::time::Instant;
 
@@ -175,6 +177,11 @@ fn rsa_premaster_choice_time_does_not_depend_on_the_padding_the_length_or_the_ve
         })
         .collect();
     let random = [0x99u8; RSA_PREMASTER_LEN];
+    // One buffer each for the block and its length, which every sample's
+    // input is copied into before the timer starts, so that no class
+    // differs from another in where its data lives.
+    let mut buffer = Zeroizing::new(alloc::vec![0u8; k]);
+    let mut buffer_length = Box::new(0u32);
     let mut samples: Vec<Vec<f64>> = alloc::vec![Vec::with_capacity(rounds); classes.len()];
     let mut order: Vec<usize> = (0..classes.len()).collect();
     let mut shuffle = Shuffle(0x5eed);
@@ -186,12 +193,14 @@ fn rsa_premaster_choice_time_does_not_depend_on_the_padding_the_length_or_the_ve
         }
         for &index in &order {
             let (block, length) = &decrypted[index];
+            buffer.copy_from_slice(block);
+            *buffer_length = *length;
             let compressions = classes[index].2;
             let start = Instant::now();
             for _ in 0..CALLS {
                 take_premaster(
-                    core::hint::black_box(block),
-                    core::hint::black_box(length),
+                    core::hint::black_box(&buffer),
+                    core::hint::black_box(&buffer_length),
                     &random,
                     0x0303,
                     &mut out,
