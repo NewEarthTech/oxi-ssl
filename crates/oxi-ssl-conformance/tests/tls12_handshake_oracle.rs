@@ -1006,7 +1006,16 @@ fn client_authentication_both_roles() {
         // RSA, RSA_PSK, and DHE key exchange ask for a certificate too, as
         // OpenSSL's server does; PSK, ECDHE_PSK, and DHE_PSK do not.
         for suite in CERTIFIED_CLIENT_SUITES {
-            let client = ECDSA_P384;
+            // A client that offers DHE suites alone lists its FFDHE groups
+            // and no ECDHE group (RFC 8422 §4), and OpenSSL's server then
+            // refuses an ECDSA client certificate with illegal_parameter,
+            // its curve not listed; OpenSSL's own client fails the same
+            // way. The DHE suite's client presents an RSA certificate.
+            let client = if suite.key_exchange().uses_dhe() {
+                RSA
+            } else {
+                ECDSA_P384
+            };
             let tag = format!("client-auth-{}", suite.openssl_name());
             let uses_psk = suite.key_exchange().uses_psk();
             let mut args = www12(suite, RSA);
