@@ -62,6 +62,7 @@ The order of the steps: options, each checked where it stands (`-inform` takes P
 | `x509` corpus cases, live | 729 | 729 | 272 |
 | `-text`, and every other printing option, on every certificate of `x509/`, `x509-path/`, `x509-crl/` and one limbo certificate in 25 | 8,102 | 8,088, and 14 listed differences | 4,028 |
 | requests of every family signed with each extension section, as DER | 414 | 414 | 92 |
+| all 30,343 x509-limbo certificates, `-text` and the printing run (ignored test) | 60,686 | 60,655, and 31 listed differences | |
 | config(5) constructs and x509v3_config(5) lines studied, as DER (corpus cases) | 528 | 506 (157 config, 349 extension lines), and 22 refusals below | |
 
 3.5.10 differs by design: it prints signatures 18 octets to a line, adds key identifiers when it signs, and prints AKID serials in hex.
@@ -69,6 +70,16 @@ The order of the steps: options, each checked where it stands (`-inform` takes P
 ## Differences
 
 - RFC 5280 limits on what the library signs: a pathLenConstraint without cA, a negative or oversized INTEGER, a non-ASCII IA5String, an empty GeneralNames (`email:copy` with no address), a distribution point of reasons alone or with no name, duplicate policies, a zero or negative serial number, an empty issuer, and an extnValue that is not one DER element (`DER:01:02`). The oracle writes them; oxi-ssl refuses with `x509: Error signing certificate` (23 corpus lines in `pending.jsonl`).
+- Not printed: the CT precertificate SCT list (RFC 6962), which prints as its octets (16 limbo runs); DSA keys and signatures, which oxi-ssl does not have (5 runs); EC keys with explicit parameters, which RFC 5480 forbids and the key decoder refuses (4 runs).
+- An empty extendedKeyUsage or keyUsage, and a non-ASCII IA5String name, which the library refuses as RFC 5280 does, change `-purpose` (4 limbo runs).
 - Certificates the library refuses to read: duplicate extensions (RFC 5280 section 4.2). A Netscape certificate type with octets after its BIT STRING makes `-purpose` answer `-1`, where the oracle ignores the octets. A CA whose extendedKeyUsage lists only anyExtendedKeyUsage passes the CA purposes, as path validation passes it, where 4.1.1's `-purpose` says no.
 - The oracle prints its error stack in the middle of some messages, which the corpus cannot normalize; those five lines are compared live by `cli_x509.rs`.
 - Not implemented, each pending with its reason: `-certopt ext_parse`, the request text form of `-x509toreq -text`, `-vfyopt`, `-rand`, `-writerand` and the provider options, SM3, and keys oxi-ssl does not decode beyond named EC curves, which it prints from their octets.
+
+## Fuzzing and bounds
+
+The `config` fuzz target (`crates/oxi-ssl-fuzz/src/targets/config.rs`) reads each input as a configuration file with a fixed environment and checks every section as an extension section. It ran 600 CPU seconds (886 wall) and 60,982,492 inputs with no panic, hang or memory failure. The bounds have their own tests in `config.rs`: expansion stops at 65,535 bytes as the oracle's does, a doubling chain fails, and a file that includes itself stops at 64 nested includes.
+
+## Mutations
+
+119 one-line mutants, applied one at a time with `cargo test -p oxi-ssl-cli` run on each: 69 for the options, at least one for every option of the table the command acts on (the seven that change nothing here, `-vfyopt`, `-rand`, `-writerand` and the four provider options, have none), 30 for the extension kinds and forms (every builder, `critical`, `DER:`, `ASN1:`, otherName, dirName, IP, RID, `email:copy`, the key identifier swap, the name constraint printer), and 20 for the config(5) constructs (section and name characters, the four variable forms, `ENV::`, `.include` of files and folders, the three pragmas, comments, quotes, escapes, continuation, the default section, repeated names, `missing equal sign`, and both bounds). All 119 are killed: 108 by the corpus replay or the unit tests as they stood, and 11 after unit tests were added for what the corpus cannot see (its `rand` normalizer takes a stream of eight or two hex digits for random output, so hashes and a small next serial pass whatever they are; a CA whose subject and issuer differ; the date messages, which the signing-only check hides in the corpus; `issuer:copy` and `email:copy`; and the include bound's literal depth).
