@@ -722,7 +722,10 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("oxi-ssl-config-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
         let file = dir.join("self.cnf");
-        let text = format!(".include {}\n[e]\ncount=$count+\n", file.display());
+        // Forward slashes: the parser reads a backslash as an escape, and
+        // Windows takes either separator.
+        let path = file.display().to_string().replace('\\', "/");
+        let text = format!(".include {path}\n[e]\ncount=$count+\n");
         let written = std::fs::write(&file, format!("count=\n{text}"));
         assert!(written.is_ok(), "{written:?}");
         let loaded = Config::load_with(&file, &NoEnvironment);
