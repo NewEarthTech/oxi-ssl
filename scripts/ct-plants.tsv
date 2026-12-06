@@ -70,6 +70,9 @@ B2	rsa-bignum	bignum	oxi-ssl-bignum/src/uint.rs	after	1	pub fn write_be_bytes(&s
 B3	rsa-bignum	bignum	oxi-ssl-bignum/src/monty.rs	after	1	let window = window_for(64 * exp.nlimbs());	exp.as_limbs()[0] as u8
 B4	rsa-bignum	bignum	oxi-ssl-bignum/src/gcd.rs	after	1	pub fn gcd(&self, rhs: &Uint) -> Uint {	self.as_limbs()[0] as u8
 B5	rsa-bignum	bignum	oxi-ssl-bignum/src/prime.rs	after	1	let mut base = Uint::from_be_bytes(random).rem(&self.w_minus_3);	base.as_limbs()[0] as u8
+B6	rsa-bignum	bignum	oxi-ssl-bignum/src/kernel.rs	after	1	let first = (K + 1).saturating_sub(N);	x.a[0] as u8
+B7	rsa-bignum	bignum	oxi-ssl-bignum/src/monty.rs	after	1	let masks = entry_masks::<E>(digit);	(digit as u8) ^ 0x50
+B8	rsa-bignum	bignum	oxi-ssl-bignum/src/gcd.rs	after	1	let top = limb::word_bits(a_high | b_high);	a_high as u8
 H1	kdfs	hash	oxi-ssl-hash/src/hkdf.rs	after	1	mac.rekey(salt);	ikm.first().copied().unwrap_or(0)
 H2	kdfs	hash	oxi-ssl-hash/src/hkdf.rs	after	1	mac.rekey(prk);	prk.first().copied().unwrap_or(0)
 H3	kdfs	hash	oxi-ssl-hash/src/pbkdf2.rs	after	1	mac.rekey(password);	password.first().copied().unwrap_or(0)

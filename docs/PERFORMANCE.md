@@ -6,9 +6,9 @@ A gap is noticeable (ADR 0011) when OpenSSL is more than 1.5 times as fast at so
 
 ## The answer in brief
 
-- **Handshakes.** oxi-ssl spends less CPU per handshake than OpenSSL's `s_server` and `s_time` in 9 of the 12 role and configuration rows, post-quantum and classical, TLS 1.3 and 1.2, and the same (1.03 times) as a client with X25519MLKEM768 and an ML-DSA-65 certificate. The exception is a server with an RSA-2048 certificate, at 1.5 to 2.0 times OpenSSL's CPU per handshake, which a service would notice. RSA-2048 signing is 90% of that server's work.
+- **Handshakes.** oxi-ssl spends less CPU per handshake than OpenSSL's `s_server` and `s_time` in 9 of the 12 role and configuration rows, post-quantum and classical, TLS 1.3 and 1.2, and the same (1.03 times) as a client with X25519MLKEM768 and an ML-DSA-65 certificate. A server with an RSA-2048 certificate, the one noticeable gap, took 1.52 and 1.98 times OpenSSL's CPU per handshake (TLS 1.3 and 1.2); after the RSA kernel work (rank 1, landed) it takes 1.34 and 1.42 over TCP at load 41 to 48, about 1.2 and 1.4 by the in-process speedup, so no handshake row is noticeably slower now. RSA-2048 signing is still 88 to 90% of that server's instructions, and TLS 1.2's figure sits close to the line.
 - **Bulk transfer.** This is the gap users feel most. Without AES-NI, which needs `unsafe`, AES-GCM records go 18 to 49 times slower than OpenSSL's; a 64 MiB download over TLS 1.3 with AES-256-GCM costs our client 20.7 CPU seconds per GiB where `openssl s_client` spends 2.2. ChaCha20-Poly1305, whose gap safe code can close, runs 8 to 23 times slower today. The two bulk prototypes below cut the download's CPU 3.9 times.
-- **Keys and signatures.** ML-KEM, ML-DSA, Ed25519, P-384, P-521, and scrypt are faster than OpenSSL. RSA (2 to 3 times), finite-field DH (2.2 to 2.5), P-256 (2.4 to 2.7), Ed448 (2.0 to 2.3), SLH-DSA's SHA2 sets (1.6 to 2.7, from SHA-NI), and X25519 agreement (1.6) are noticeably slower.
+- **Keys and signatures.** ML-KEM, ML-DSA, Ed25519, P-384, P-521, and scrypt are faster than OpenSSL. RSA (1.5 to 2.3 times since the kernel work, key generation aside), finite-field DH (2.2 to 2.5), P-256 (2.4 to 2.7), Ed448 (2.0 to 2.3), SLH-DSA's SHA2 sets (1.6 to 2.7, from SHA-NI), and X25519 agreement (1.6) are noticeably slower.
 - **Command lines.** Short commands run faster, because our startup costs half of OpenSSL's. Four are noticeably slower: `enc -aes-256-cbc` of 64 MiB (2.9 s against 0.11 s), `dgst -sha256` of 64 MiB (0.72 s against 0.11 s), `enc -chacha20` of 64 MiB (0.26 s against 0.06 s), and signing with SLH-DSA-SHA2-128s (0.58 s against 0.26 s).
 - **The x86-64-v3 build** is faster almost everywhere, by up to 1.5 times (SLH-DSA's SHA2 sets by 1.4 to 1.5, ML-KEM encapsulation by 1.4, SHA-256 by 1.2), and passes every test.
 
@@ -24,12 +24,12 @@ CPU time per handshake in one role, over loopback TCP, minimum of three runs of 
 | tls13-X25519MLKEM768-P-256 | client | 719 µs | 709 µs | 1,152 µs | 0.62 | no | 20.0–42.2 |
 | tls13-X25519-P-256 | server | 426 µs | 402 µs | 751 µs | 0.57 | no | 21.4–40.3 |
 | tls13-X25519-P-256 | client | 757 µs | 694 µs | 1,217 µs | 0.62 | no | 21.4–40.3 |
-| tls13-X25519-RSA-2048 | server | 2,458 µs | 2,377 µs | 1,615 µs | 1.52 | yes | 24.5–37.2 |
-| tls13-X25519-RSA-2048 | client | 718 µs | 631 µs | 956 µs | 0.75 | no | 24.5–37.2 |
+| tls13-X25519-RSA-2048 | server | 2,000 µs | 1,715 µs | 1,495 µs | 1.34 | no | 41.4–47.5 |
+| tls13-X25519-RSA-2048 | client | 710 µs | 629 µs | 1,186 µs | 0.60 | no | 41.4–47.5 |
 | tls12-ECDHE-ECDSA-AES128-GCM-SHA256 | server | 459 µs | 381 µs | 604 µs | 0.76 | no | 25.9–37.4 |
 | tls12-ECDHE-ECDSA-AES128-GCM-SHA256 | client | 690 µs | 671 µs | 928 µs | 0.74 | no | 25.9–37.4 |
-| tls12-ECDHE-RSA-AES128-GCM-SHA256 | server | 2,476 µs | 2,192 µs | 1,248 µs | 1.98 | yes | 25.9–39.6 |
-| tls12-ECDHE-RSA-AES128-GCM-SHA256 | client | 644 µs | 628 µs | 940 µs | 0.69 | no | 25.9–39.6 |
+| tls12-ECDHE-RSA-AES128-GCM-SHA256 | server | 2,011 µs | 1,797 µs | 1,418 µs | 1.42 | no | 43.5–47.0 |
+| tls12-ECDHE-RSA-AES128-GCM-SHA256 | client | 673 µs | 652 µs | 1,049 µs | 0.64 | no | 43.5–47.0 |
 
 An earlier sweep at load 33 to 41 gave the same picture: the two RSA server rows at 1.64 and 1.69, and every other row between 0.50 and 1.00. One run's CPU per handshake differed from another's by up to 2.4 times for the same server at this load (the spread is in `target/perf/tls.tsv`), so the minimum is the figure to read.
 
@@ -58,9 +58,9 @@ Time on a CPU per operation, minimum of three runs, against `openssl speed` with
 
 | Operation | Default | x86-64-v3 | OpenSSL 4.1.1 | Ours / OpenSSL | Load |
 |---|---|---|---|---|---|
-| RSA-2048 sign | 2.06 ms | 1.81 ms | 688 µs | 3.00 | 23.0–32.5 |
-| RSA-2048 verify | 40.2 µs | 38.2 µs | 20.2 µs | 1.99 | 23.0–32.5 |
-| RSA-2048 decrypt | 1.94 ms | 1.84 ms | 712 µs | 2.73 | 23.0–32.5 |
+| RSA-2048 sign | 1.56 ms | 1.29 ms | 729 µs | 2.15 | 42.3–45.0 |
+| RSA-2048 verify | 32.6 µs | 27.7 µs | 21.3 µs | 1.54 | 42.3–45.0 |
+| RSA-2048 decrypt | 1.49 ms | 1.31 ms | 762 µs | 1.95 | 42.3–45.0 |
 | ECDSA P-256 sign | 60.0 µs | 52.9 µs | 25.0 µs | 2.40 | 21.6–32.5 |
 | ECDSA P-256 verify | 173 µs | 161 µs | 73.3 µs | 2.36 | 21.6–32.5 |
 | ECDH P-256 | 149 µs | 135 µs | 54.5 µs | 2.73 | 20.5–32.2 |
@@ -78,7 +78,7 @@ Time on a CPU per operation, minimum of three runs, against `openssl speed` with
 | SLH-DSA-SHA2-128f sign | 17.4 ms | 12.0 ms | 7.75 ms | 2.25 | 24.8–30.8 |
 | SLH-DSA-SHAKE-128f sign | 68.8 ms | 50.6 ms | 50.0 ms | 1.38 | 23.8–27.0 |
 
-RSA key generation runs from a seeded generator, so every run of those rows makes the same few keys, and the RSA-4096 row's 9 times is one unlucky key. Over eight `genpkey` runs of fresh 4096-bit keys at load 25, ours took 1.52 s of CPU on average and OpenSSL 0.53 s (medians 1.13 and 0.38 s): the same 3 times as the private-key operations that dominate key generation.
+RSA key generation runs from a seeded generator, so every run of those rows makes the same few keys, and the RSA-4096 row's 4.8 times (9 times before the kernel work) is one unlucky key. Over eight `genpkey` runs of fresh 4096-bit keys at load 25, ours took 1.52 s of CPU on average and OpenSSL 0.53 s (medians 1.13 and 0.38 s): the same 3 times as the private-key operations that dominate key generation.
 
 ## Command lines
 
@@ -111,7 +111,7 @@ Each label in the table's Limit column names what was measured. Instruction coun
 | SHA-512 | `rounds512` is 97% of a SHA-512 digest, at 36 instructions per byte. OpenSSL runs 693 MB/s, 508 with AVX2, BMI2, and ADX masked, and 474 with only SSE2. | Partly, through the same schedule vectorization. |
 | AES-NI | The bitsliced AES computes four blocks per pass: 70 of AES-128-GCM's 119 instructions per byte, and 298 per byte in CBC encryption, which chains one block at a time. GHASH, from integer multiplications, is the other 42. OpenSSL's AES-128-GCM runs 3,048 MB/s, 577 with AES-NI and VAES masked, 280 with PCLMULQDQ masked too, and 264 with only SSE2; its CBC encryption runs 1,400 MB/s, and 376 without AES-NI. | AES-NI and PCLMULQDQ are not. The 280 MB/s path uses byte shuffles (SSSE3 `pshufb`), which safe Rust cannot ask for either. Wider bitslicing (8 or 16 blocks a pass, which LLVM can vectorize) and an aggregated GHASH are reachable. |
 | ChaCha20 | ChaCha20 is 82% of ChaCha20-Poly1305 at 30 instructions per byte. Its four-block rows compile to scalar code in both builds: one `rol` or `rorx` per lane and 574 register moves a call. The rotations are what stop LLVM (inferred): a toy quarter round on the same rows stays scalar with `rotate_left` and vectorizes in the x86-64-v3 build once each rotation is a 64-bit shift folded back to 32 bits. OpenSSL's ChaCha20-Poly1305 runs 2,391 MB/s, 1,216 with AVX2 masked, and 1,180 with only SSE2. | Yes, in the x86-64-v3 build at least: the toy compiles to AVX2 code with `vpshufb` for the rotations by 16 and 8. The same change in the library's rows left them scalar, so they need restructuring too (work item 4). |
-| bignum | The Montgomery square and product are 84% of an RSA-2048 signature (15.4 million instructions, about 12 per 64-bit product) and 96% of an ffdhe2048 agreement. OpenSSL signs with RSA-2048 1,349 times a second, and 995 times with AVX2, BMI2, and ADX masked. | Yes: OpenSSL's path with only SSE2, plain `mulq`, still signs twice as fast as ours, so the kernel, not an instruction, is most of the gap. |
+| bignum | After the kernel work below, the 16-word Montgomery square and product are 77% of an RSA-2048 signature (12.3 million instructions): 3,521 instructions a square and 4,413 a product, 9.0 and 8.6 per 64-bit product. The blinding value's inverse modulo n is 10%, the 32-word blinding power and fault check 6%, the window table's selects 2%. OpenSSL signs with RSA-2048 1,349 times a second, and 995 times with AVX2, BMI2, and ADX masked. | Partly. Without `mulx`, every 64-bit product lands in `rdx:rax`, and LLVM copies both words out before adding them, so a product costs about 7.5 instructions at best where hand-scheduled `mulq` code needs 4 to 5 (measured on a column of products in every formulation of the carry chain tried). OpenSSL's SSE2 path still signs about 1.6 times as fast as ours. |
 | P-256 | Jacobian doubling is 54% of an ECDSA-P-256 verification (1.30 million instructions), additions most of the rest; the comb's mixed additions are 47% of signing, and two Fermat inversions 32%. OpenSSL verifies 13,966 times a second, 11,720 with only SSE2. | Mostly: masking AVX2, BMI2, and ADX costs OpenSSL 16%. |
 | X25519 | The Montgomery ladder is the whole agreement, 535,256 instructions. OpenSSL agrees 25,548 times a second, 19,318 with BMI2 and ADX masked. | Mostly: `mulx` and `adcx` are worth 1.3 times to OpenSSL, and LLVM emits `mulx` itself in the x86-64-v3 build. |
 | curve448 | Field squaring and multiplication are 91% of an Ed448 signature (4.65 million instructions) and 90% of an X448 agreement. OpenSSL's Ed448 and X448 run as fast with only SSE2 as with every feature (3,554 against 3,475 signatures a second), so its code there is portable. | Yes, all of it. |
@@ -131,7 +131,7 @@ Every gap users would notice that safe code can close, ranked by what users feel
 
 | Rank | Change | Expected gain, and how it was estimated | Crate | Outputs |
 |---|---|---|---|---|
-| 1 | RSA private-key operations: Montgomery products and squares by product scanning, each column unrolled at a constant width, for every RSA width (16 to 64 words); then cut the register pressure the prototype shows (1,446 moves in the 16-word square, 3.7 per product). This is the only noticeable handshake gap: a TLS server with an RSA-2048 certificate. | Prototype: 12.9% fewer instructions for RSA-2048 signing and decryption, 11.6% for an RSA server handshake, 1.13 to 1.16 times less CPU time by median. That takes the RSA server handshake from 1.5 to 2.0 to about 1.35 to 1.75 times OpenSSL's CPU. OpenSSL's own path with only SSE2 and `mulq` signs twice as fast as ours, so a scalar kernel has up to twice to gain (bound from that measurement). Lifts RSA-3072 and 4096, RSA key generation, and DH with the same kernel. | oxi-ssl-bignum | speed only |
+| 1 | RSA private-key operations. Done on `pqc-slice-perf-rsa` (see below): Montgomery products and squares by product scanning at 16, 24, and 32 words, the window table read as fixed-size arrays, and the binary GCD's approximations in one pass. What is left in safe code: the blinding inverse (10% of signing), which half-width inversions modulo p and q would halve, and the 32-word blinding power and fault check (6%), which the CRT halves could take at half width; both change `oxi-ssl-pkey`'s private operation, not the exponentiation. | Measured: RSA-2048 signing 15.44M to 12.32M instructions (−20.2%), the TLS 1.3 and 1.2 RSA server handshakes −18.3% and −18.8%. Over TCP at load 40 to 48 the RSA server handshake took 1.29 to 1.42 times OpenSSL's CPU in four runs, against 1.37 to 2.09 for the base in the same session. | oxi-ssl-bignum | speed only |
 | 2 | TLS 1.3 records: find the inner content type eight bytes at a time, still in constant time. The byte-at-a-time scan with a `subtle` select per byte was half of receiving a ChaCha20-Poly1305 record. | Prototype: receiving a 16 KiB record takes 45% fewer instructions with ChaCha20-Poly1305 and 20% fewer with AES-GCM; a 64 MiB download over TCP takes 1.33 times less CPU. | oxi-ssl-tls | speed only |
 | 3 | Prefer ChaCha20-Poly1305 in TLS 1.3, first in a client's offer and first in a server's choice. Without AES-NI it protects records three times as fast as AES-GCM here. | Prototype, with rank 2: a 64 MiB download from `openssl s_server` takes 3.9 times less CPU (20.7 to 5.4 s per GiB) and an upload to `openssl s_client` 3.5 times less (15.0 to 4.3). | oxi-ssl-tls | changes the negotiated suite: a server picks ChaCha20-Poly1305 where OpenSSL 4.1.1 would pick AES-256-GCM, and `s_client` prints another cipher. Interoperability is unchanged, since every TLS 1.3 peer has both. The decision is the owner's; the prototype makes it the default. |
 | 4 | ChaCha20: restructure the four-block rows so LLVM vectorizes them (rotations written as folded 64-bit shifts, rows kept as whole vectors through the double round), and eight blocks per pass where the build has AVX2. | OpenSSL's SSE2-only ChaCha20-Poly1305 runs 3.9 times as fast as ours; a toy quarter round written this way compiles to AVX2 vector code. Estimate: 2 to 4 times on ChaCha20, which is 82% of ChaCha20-Poly1305. | oxi-ssl-symm | speed only |
@@ -148,15 +148,15 @@ Two cheap wins that close no noticeable gap today: a TLS client decodes the serv
 
 ## Prototypes
 
-The top two items are prototyped on branches beside this one, not merged, with the harness commands they were measured with.
+Rank 1 has landed. Ranks 2 and 3 are prototyped on branches beside this one, not merged, with the harness commands they were measured with.
 
-**Rank 1, RSA (`pqc-slice-perf-proto-rsa`, cca60c5).** The 16-word Montgomery product and square by finely integrated product scanning (Koç, Acar, and Kaliski 1996): each column's products summed in three words with `carrying_mul` and `carrying_add` (stable on the MSRV), and each column a function of a constant width and index, so every loop unrolls with no bounds check. The bignum tests, which compare every width with the reference loop, pass.
+**Rank 1, RSA, landed (`pqc-slice-perf-rsa`).** Started from the prototype (`pqc-slice-perf-proto-rsa`, cca60c5), which took RSA-2048 signing from 15.44 to 13.45 million instructions. Every change keeps outputs byte for byte; the counts are the gate's, for RSA-2048 signing.
 
-- Instructions, against the baseline: RSA-2048 signing 15,442,893 to 13,450,634 (−12.9%), decryption −12.7%, key generation −12.8%, a TLS 1.3 RSA server handshake 17,175,308 to 15,183,044 (−11.6%), a TLS 1.2 ECDHE-RSA server handshake −11.9%.
-- CPU time (`scripts/perf.py ab`, seven alternating runs, core 9, load 22 to 29): RSA-2048 signing 2.30 to 1.98 ms by median (1.16 times), decryption 1.14 times, the TLS 1.3 RSA server handshake in memory 2.43 to 2.09 ms (1.16 times); in the x86-64-v3 build, signing 1.13 times and decryption 1.14. The control, ffdhe2048, whose code did not change, read 0.99 times in the default build and 1.26 times in the x86-64-v3 one, so a single pair of CPU-time medians carries that much noise here; the instruction counts carry the claim.
-- Estimated effect: the RSA server handshake from 1.5 to 2.0 to about 1.35 to 1.75 times OpenSSL's CPU, from the 11.6% fewer instructions.
-- Two variants did worse and were dropped: the same columns with variable bounds, which LLVM left as loops with bounds checks (+42% instructions, which the gate flagged), and two sums per column to split the carry chains (14.9 million instructions, no faster).
-- What is left: the 16-word square still moves values between registers and the stack 1,446 times (3.7 per product), and the other widths (24 to 64 words: RSA-3072 and 4096, DH) still use the old loops.
+- Kept: product scanning at 16 words, each column summed in three words with 128-bit additions and the columns dispatched through a trait so they inline: 12.98M (the prototype's `carrying_mul` and `carrying_add` form let LLVM's vectorizer turn the carries into byte shuffles: 13.45M). The same at 24 and 32 words: RSA-3072 and 4096 signing 12% and 9% fewer instructions, ffdhe2048 10%, and 0.07M off RSA-2048's 32-word blinding and fault check. The window table read as arrays of fixed-size entries, each entry's mask made from one `subtle` mask per digit bit, and the accumulator swapped between two buffers instead of copied: −0.41M. The binary GCD's approximations in one pass instead of three: −0.17M. Total 12.32M (−20.2%).
+- Dropped, measured: product scanning at 48 and 64 words (4 to 8% fewer instructions for RSA-3072 and 4096 public operations and ffdhe3072 and 4096, for 134 KB more code); a 5-bit window at 1024 bits (+0.2%, even with the cheaper table read); the GCD's updates through one unsigned multiply per term (no change, LLVM already emitted that) and its inner loop on masks instead of `subtle`'s selects (−0.1%); three other squares (each cross product added twice, the carry halved before the cross sum, and the cross sum doubled outside the column), all more instructions than doubling each column's cross sum; and a column loop with run-time bounds, 8,000 instructions a product against 4,413 unrolled.
+- CPU time, in process (`scripts/perf.py ab`, nine alternating runs, core 13, load 43 to 48, base against this branch): RSA-2048 signing 1.27 times faster by minimum and 1.34 by median, the TLS 1.3 RSA server handshake 1.30 and 1.29, the TLS 1.2 one 1.44 and 1.38; the control, a TLS 1.3 P-256 server handshake, 1.02 and 0.96.
+- CPU time over TCP against `s_server` and `s_time` (`scripts/perf.py tls`, two rounds of two runs per tree, alternating, load 34 to 48): the RSA server handshake took 1.29 and 1.34 times OpenSSL's CPU in TLS 1.3 and 1.38 and 1.42 in TLS 1.2, against 2.09 and 1.62, and 1.37 and 1.79, for the base in the same session; the P-256 control rows read 0.48 to 0.63 on both trees. OpenSSL's own figure moved from 1,157 to 1,661 µs between runs at this load, so the in-process ratios carry the claim: they take the table's 1.52 and 1.98 to about 1.2 and 1.4.
+- What limits it now: the bignum row of the limits table.
 
 **Rank 2, the content-type scan (`pqc-slice-perf-proto-ctype`, 87008a5), measured with rank 3, ChaCha20-Poly1305 first (`pqc-slice-perf-proto-chacha`, 77f30d4; both together on `pqc-slice-perf-proto-ctype-chacha`, 520e3a0).** The scan keeps the last eight-byte word that holds a nonzero byte, with two `subtle` selects per word, then finds the byte within that word; a new test checks it against a backward search at every length to 40 and every padding position, and the record tests pass. The suite change puts `TLS_CHACHA20_POLY1305_SHA256` first in the default list, which a client offers in that order and a server chooses by.
 
@@ -318,30 +318,30 @@ Generated by `python3 -I scripts/perf.py table` from the runs above: time on a C
 | pkey/ECDH-P-521/derive | 814.0 µs | 839.5 µs | 2.43 ms | 0.33 | no |  | 20.5–33.8 |
 | sig/ECDSA-P-521/sign | 373.2 µs | 326.3 µs | 2.52 ms | 0.15 | no |  | 21.0–33.8 |
 | sig/ECDSA-P-521/verify | 1.06 ms | 1.00 ms | 2.04 ms | 0.52 | no |  | 21.0–33.8 |
-| pkey/RSA-2048/keygen | 108.75 ms | 99.97 ms | 53.33 ms | 2.04 | yes | bignum | 23.0–32.5 |
-| sig/RSA-2048/sign | 2.06 ms | 1.81 ms | 687.9 µs | 3.00 | yes | bignum | 23.0–32.5 |
-| sig/RSA-2048/sign-pss | 1.91 ms | 1.86 ms | - | - | - | bignum | 23.9–32.5 |
-| sig/RSA-2048/verify | 40.2 µs | 38.2 µs | 20.2 µs | 1.99 | yes | bignum | 23.0–32.5 |
-| pkey/RSA-2048/encrypt | 40.0 µs | 38.7 µs | 22.6 µs | 1.77 | yes | bignum | 23.0–32.5 |
-| pkey/RSA-2048/decrypt | 1.94 ms | 1.84 ms | 711.5 µs | 2.73 | yes | bignum | 23.0–32.5 |
-| pkey/RSA-2048/encrypt-oaep | 43.8 µs | 41.7 µs | - | - | - | bignum | 23.9–32.5 |
-| pkey/RSA-2048/decrypt-oaep | 1.96 ms | 1.82 ms | - | - | - | bignum | 25.1–32.5 |
-| pkey/RSA-3072/keygen | 176.27 ms | 145.36 ms | 161.67 ms | 1.09 | no |  | 27.7–35.0 |
-| sig/RSA-3072/sign | 5.40 ms | 5.04 ms | 2.18 ms | 2.48 | yes | bignum | 27.7–35.0 |
-| sig/RSA-3072/sign-pss | 5.49 ms | 5.26 ms | - | - | - | bignum | 28.3–35.0 |
-| sig/RSA-3072/verify | 82.6 µs | 81.7 µs | 42.4 µs | 1.95 | yes | bignum | 27.7–35.0 |
-| pkey/RSA-3072/encrypt | 81.2 µs | 81.4 µs | 45.0 µs | 1.80 | yes | bignum | 27.7–35.0 |
-| pkey/RSA-3072/decrypt | 5.40 ms | 5.16 ms | 2.23 ms | 2.43 | yes | bignum | 27.7–35.0 |
-| pkey/RSA-3072/encrypt-oaep | 91.5 µs | 91.4 µs | - | - | - | bignum | 28.3–35.8 |
-| pkey/RSA-3072/decrypt-oaep | 5.83 ms | 5.56 ms | - | - | - | bignum | 28.1–35.8 |
-| pkey/RSA-4096/keygen | 2.58 s | 2.36 s | 280.00 ms | 9.21 | yes | bignum | 27.1–36.9 |
-| sig/RSA-4096/sign | 12.46 ms | 11.56 ms | 4.80 ms | 2.60 | yes | bignum | 27.1–36.9 |
-| sig/RSA-4096/sign-pss | 11.75 ms | 11.49 ms | - | - | - | bignum | 27.1–36.9 |
-| sig/RSA-4096/verify | 162.0 µs | 152.5 µs | 72.3 µs | 2.24 | yes | bignum | 27.1–36.9 |
-| pkey/RSA-4096/encrypt | 162.9 µs | 148.8 µs | 74.4 µs | 2.19 | yes | bignum | 27.1–36.9 |
-| pkey/RSA-4096/decrypt | 13.01 ms | 12.36 ms | 4.82 ms | 2.70 | yes | bignum | 27.1–36.9 |
-| pkey/RSA-4096/encrypt-oaep | 145.2 µs | 145.4 µs | - | - | - | bignum | 26.4–36.9 |
-| pkey/RSA-4096/decrypt-oaep | 11.42 ms | 11.27 ms | - | - | - | bignum | 26.4–36.9 |
+| pkey/RSA-2048/keygen | 105.75 ms | 76.04 ms | 40.00 ms | 2.64 | yes | bignum | 42.3–45.0 |
+| sig/RSA-2048/sign | 1.56 ms | 1.29 ms | 728.9 µs | 2.15 | yes | bignum | 42.3–45.0 |
+| sig/RSA-2048/sign-pss | 1.49 ms | 1.16 ms | - | - | - | bignum | 41.2–45.5 |
+| sig/RSA-2048/verify | 32.6 µs | 27.7 µs | 21.3 µs | 1.54 | yes | bignum | 42.3–45.0 |
+| pkey/RSA-2048/encrypt | 35.6 µs | 28.4 µs | 23.3 µs | 1.53 | yes | bignum | 42.3–45.0 |
+| pkey/RSA-2048/decrypt | 1.49 ms | 1.31 ms | 762.3 µs | 1.95 | yes | bignum | 42.3–45.0 |
+| pkey/RSA-2048/encrypt-oaep | 37.6 µs | 31.4 µs | - | - | - | bignum | 41.2–45.5 |
+| pkey/RSA-2048/decrypt-oaep | 1.51 ms | 1.30 ms | - | - | - | bignum | 41.2–44.9 |
+| pkey/RSA-3072/keygen | 196.76 ms | 103.59 ms | 166.00 ms | 1.19 | no | bignum | 38.9–43.8 |
+| sig/RSA-3072/sign | 4.49 ms | 3.61 ms | 2.26 ms | 1.98 | yes | bignum | 38.9–43.8 |
+| sig/RSA-3072/sign-pss | 4.54 ms | 3.83 ms | - | - | - | bignum | 38.9–44.5 |
+| sig/RSA-3072/verify | 81.8 µs | 84.0 µs | 42.8 µs | 1.91 | yes | bignum | 38.9–43.8 |
+| pkey/RSA-3072/encrypt | 76.8 µs | 84.5 µs | 44.3 µs | 1.73 | yes | bignum | 38.9–43.8 |
+| pkey/RSA-3072/decrypt | 4.43 ms | 4.00 ms | 2.17 ms | 2.04 | yes | bignum | 38.9–43.8 |
+| pkey/RSA-3072/encrypt-oaep | 92.8 µs | 91.4 µs | - | - | - | bignum | 39.0–44.5 |
+| pkey/RSA-3072/decrypt-oaep | 4.64 ms | 3.89 ms | - | - | - | bignum | 39.0–44.5 |
+| pkey/RSA-4096/keygen | 2.07 s | 1.77 s | 430.00 ms | 4.81 | yes | bignum | 40.3–52.3 |
+| sig/RSA-4096/sign | 10.60 ms | 8.65 ms | 4.66 ms | 2.27 | yes | bignum | 40.3–52.3 |
+| sig/RSA-4096/sign-pss | 10.78 ms | 8.83 ms | - | - | - | bignum | 40.3–52.0 |
+| sig/RSA-4096/verify | 162.4 µs | 158.4 µs | 76.0 µs | 2.14 | yes | bignum | 40.3–52.3 |
+| pkey/RSA-4096/encrypt | 161.6 µs | 152.9 µs | 77.7 µs | 2.08 | yes | bignum | 40.3–52.3 |
+| pkey/RSA-4096/decrypt | 10.25 ms | 8.74 ms | 5.00 ms | 2.05 | yes | bignum | 40.3–52.3 |
+| pkey/RSA-4096/encrypt-oaep | 172.6 µs | 168.8 µs | - | - | - | bignum | 41.2–52.0 |
+| pkey/RSA-4096/decrypt-oaep | 10.42 ms | 9.06 ms | - | - | - | bignum | 41.2–52.1 |
 | pkey/DH-ffdhe2048/keygen | 748.2 µs | 688.5 µs | - | - | - | bignum | 26.1–36.6 |
 | pkey/DH-ffdhe2048/derive | 705.9 µs | 671.4 µs | 327.1 µs | 2.16 | yes | bignum | 26.1–36.1 |
 | pkey/DH-ffdhe3072/keygen | 1.84 ms | 1.90 ms | - | - | - | bignum | 26.4–36.1 |
@@ -427,12 +427,12 @@ Generated by `python3 -I scripts/perf.py table` from the runs above: time on a C
 | tls/tls13-X25519MLKEM768-P-256/client | 718.6 µs | 708.9 µs | 1.15 ms | 0.62 | no |  | 20.0–42.2 |
 | tls/tls13-X25519-P-256/server | 426.2 µs | 402.3 µs | 751.4 µs | 0.57 | no |  | 21.4–40.3 |
 | tls/tls13-X25519-P-256/client | 757.3 µs | 694.1 µs | 1.22 ms | 0.62 | no |  | 21.4–40.3 |
-| tls/tls13-X25519-RSA-2048/server | 2.46 ms | 2.38 ms | 1.61 ms | 1.52 | yes | bignum | 24.5–37.2 |
-| tls/tls13-X25519-RSA-2048/client | 717.6 µs | 631.3 µs | 956.4 µs | 0.75 | no |  | 24.5–37.2 |
+| tls/tls13-X25519-RSA-2048/server | 2.00 ms | 1.72 ms | 1.50 ms | 1.34 | no |  | 41.4–47.5 |
+| tls/tls13-X25519-RSA-2048/client | 710.0 µs | 629.0 µs | 1.19 ms | 0.60 | no |  | 41.4–47.5 |
 | tls/tls12-ECDHE-ECDSA-AES128-GCM-SHA256/server | 458.6 µs | 380.7 µs | 604.0 µs | 0.76 | no |  | 25.9–37.4 |
 | tls/tls12-ECDHE-ECDSA-AES128-GCM-SHA256/client | 689.5 µs | 670.8 µs | 927.8 µs | 0.74 | no |  | 25.9–37.4 |
-| tls/tls12-ECDHE-RSA-AES128-GCM-SHA256/server | 2.48 ms | 2.19 ms | 1.25 ms | 1.98 | yes | bignum | 25.9–39.6 |
-| tls/tls12-ECDHE-RSA-AES128-GCM-SHA256/client | 644.1 µs | 628.2 µs | 939.8 µs | 0.69 | no |  | 25.9–39.6 |
+| tls/tls12-ECDHE-RSA-AES128-GCM-SHA256/server | 2.01 ms | 1.80 ms | 1.42 ms | 1.42 | no |  | 43.5–47.0 |
+| tls/tls12-ECDHE-RSA-AES128-GCM-SHA256/client | 673.0 µs | 652.0 µs | 1.05 ms | 0.64 | no |  | 43.5–47.0 |
 | cli/rand -hex 32 | 7.21 ms | 6.72 ms | 14.99 ms | 0.48 | no |  | 26.0–29.2 |
 | cli/dgst -sha256, 64 bytes | 6.81 ms | 10.99 ms | 26.05 ms | 0.26 | no |  | 26.0–29.2 |
 | cli/dgst -sha256, 64 MiB | 718.62 ms | 476.47 ms | 112.29 ms | 6.40 | yes | SHA-NI | 26.0–28.7 |

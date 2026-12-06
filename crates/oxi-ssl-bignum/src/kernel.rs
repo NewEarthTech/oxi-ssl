@@ -1,21 +1,30 @@
 //! Montgomery products and squares, the inner loops of every modular
 //! exponentiation.
 //!
-//! Both follow the separated operand scanning (SOS) method of Koç, Acar,
-//! and Kaliski, "Analyzing and Comparing Montgomery Multiplication
-//! Algorithms" (IEEE Micro, 1996): the double-width product first, then a
-//! word-by-word Montgomery reduction (Montgomery, "Modular Multiplication
-//! Without Trial Division", Mathematics of Computation, 1985). A square
-//! computes each cross product `a_i a_j` with `i < j` once, doubles their
-//! sum with one shift, and adds the squares `a_i^2` (Menezes, van Oorschot,
-//! and Vanstone, Handbook of Applied Cryptography, Algorithm 14.16), so it
-//! takes about three quarters of a product's multiplications.
+//! At 16, 24, and 32 words, the widths of the primes of RSA-2048, 3072, and
+//! 4096 and of a 2048-bit modulus, both follow the finely integrated
+//! product scanning (FIPS) method of Koç, Acar, and Kaliski, "Analyzing and
+//! Comparing Montgomery Multiplication Algorithms" (IEEE Micro, 1996): the
+//! result is built a column at a time, low first, and each column sums its
+//! products `a_i b_j` and `m_i n_j` in three words, where the Montgomery
+//! multiplier `m_k` is found as column `k` comes (Montgomery, "Modular
+//! Multiplication Without Trial Division", Mathematics of Computation,
+//! 1985). A square sums each column's cross products `a_i a_j` with `i <
+//! j` once and doubles them (Menezes, van Oorschot, and Vanstone, Handbook
+//! of Applied Cryptography, Algorithm 14.16). Every column is a function of
+//! a constant width and index, so its loops have fixed trip counts and no
+//! bounds checks, and the words it sums stay in registers.
 //!
-//! Every loop runs a number of times set by the width alone. Each row is
-//! a run of multiply-accumulates in fixed blocks of [`BLOCK`] words, which
-//! the compiler unrolls without bounds checks, and the widths of RSA moduli
-//! and primes (16, 24, 32, 48, and 64 words) get their own copies of the
-//! loops, in which every length is a constant.
+//! Other widths follow the separated operand scanning (SOS) method of the
+//! same paper: the double-width product first, then a word-by-word
+//! Montgomery reduction, with the same dedicated square. Each row is a run
+//! of multiply-accumulates in fixed blocks of [`BLOCK`] words, which the
+//! compiler unrolls without bounds checks, and the widths of 3072- and
+//! 4096-bit moduli (48 and 64 words) get their own copies of the loops, in
+//! which every length is a constant. Product scanning took 4 to 8% fewer
+//! instructions there too, for twice the code of the three widths above.
+//!
+//! Every loop runs a number of times set by the width alone.
 
 use crate::limb;
 
@@ -42,9 +51,9 @@ pub(crate) fn mont_mul(
     ) else {
         return;
     };
-    let fixed = mul_fixed::<16>(n, n0inv, out, a, b, t)
-        || mul_fixed::<24>(n, n0inv, out, a, b, t)
-        || mul_fixed::<32>(n, n0inv, out, a, b, t)
+    let fixed = scanned::<16, false, Words16>(n, n0inv, out, a, b, t)
+        || scanned::<24, false, Words24>(n, n0inv, out, a, b, t)
+        || scanned::<32, false, Words32>(n, n0inv, out, a, b, t)
         || mul_fixed::<48>(n, n0inv, out, a, b, t)
         || mul_fixed::<64>(n, n0inv, out, a, b, t);
     if !fixed {
@@ -59,13 +68,236 @@ pub(crate) fn mont_sqr(n: &[u64], n0inv: u64, out: &mut [u64], a: &[u64], t: &mu
     else {
         return;
     };
-    let fixed = sqr_fixed::<16>(n, n0inv, out, a, t)
-        || sqr_fixed::<24>(n, n0inv, out, a, t)
-        || sqr_fixed::<32>(n, n0inv, out, a, t)
+    let fixed = scanned::<16, true, Words16>(n, n0inv, out, a, a, t)
+        || scanned::<24, true, Words24>(n, n0inv, out, a, a, t)
+        || scanned::<32, true, Words32>(n, n0inv, out, a, a, t)
         || sqr_fixed::<48>(n, n0inv, out, a, t)
         || sqr_fixed::<64>(n, n0inv, out, a, t);
     if !fixed {
         sqr_any(n, n0inv, out, a, t);
+    }
+}
+
+/// [`mont_mul`], or [`mont_sqr`] when `SQUARE` (with `b` = `a`), at the
+/// width `N` of `W` by product scanning; false when the width is another.
+/// `t` holds the multipliers `m_k` and the result less `n`.
+fn scanned<const N: usize, const SQUARE: bool, W: Columns<N>>(
+    n: &[u64],
+    n0inv: u64,
+    out: &mut [u64],
+    a: &[u64],
+    b: &[u64],
+    t: &mut [u64],
+) -> bool {
+    let (Ok(n), Ok(out), Ok(a), Ok(b), ([m, spare, ..], _)) = (
+        <&[u64; N]>::try_from(n),
+        <&mut [u64; N]>::try_from(out),
+        <&[u64; N]>::try_from(a),
+        <&[u64; N]>::try_from(b),
+        t.as_chunks_mut::<N>(),
+    ) else {
+        return false;
+    };
+    #[cfg(test)]
+    tally::record(SQUARE, Some(N));
+    let mut scan = Scan {
+        sum: Column::ZERO,
+        m,
+        out,
+    };
+    W::columns::<SQUARE>(&mut scan, &Operands { n, n0inv, a, b });
+    let Scan { mut sum, out, .. } = scan;
+    // Column 2 N - 1 is the top word of the result, and what is left above
+    // it the carry: the result is below 2 n.
+    if let Some(word) = out.last_mut() {
+        *word = sum.shift();
+    }
+    let top = sum.shift();
+    spare.copy_from_slice(out);
+    let borrow = limb::sub_assign(spare, n);
+    // Subtract n unless that borrowed past the carry.
+    limb::cond_assign(out, spare, !limb::choice((1 ^ top) & borrow));
+    true
+}
+
+/// The inputs of a product scanning product or square of `N` words: `a b /
+/// R mod n` with `n0inv = -n^-1 mod 2^64`.
+struct Operands<'a, const N: usize> {
+    n: &'a [u64; N],
+    n0inv: u64,
+    a: &'a [u64; N],
+    b: &'a [u64; N],
+}
+
+/// What a product scanning product or square of `N` words keeps as it
+/// goes: the sum of the current column, the multipliers `m_k` found so far,
+/// and the result's words.
+struct Scan<'a, const N: usize> {
+    sum: Column,
+    m: &'a mut [u64; N],
+    out: &'a mut [u64; N],
+}
+
+/// A column sum of products: three words, low first. A column of a product
+/// of `L` words sums at most `2 L` products below `2^128` and a carry, so
+/// for every width here the top word stays far below `2^64`.
+#[derive(Clone, Copy)]
+struct Column {
+    w0: u64,
+    w1: u64,
+    w2: u64,
+}
+
+impl Column {
+    const ZERO: Self = Self {
+        w0: 0,
+        w1: 0,
+        w2: 0,
+    };
+
+    /// Adds `x y`.
+    #[inline(always)]
+    fn mac(&mut self, x: u64, y: u64) {
+        let product = u128::from(x) * u128::from(y);
+        let low = u128::from(self.w0) + u128::from(product as u64);
+        self.w0 = low as u64;
+        let high = u128::from(self.w1) + (product >> 64) + (low >> 64);
+        self.w1 = high as u64;
+        self.w2 = self.w2.wrapping_add((high >> 64) as u64);
+    }
+
+    /// Adds twice `other`.
+    #[inline(always)]
+    fn add_twice(&mut self, other: Self) {
+        let low = u128::from(self.w0) + u128::from(other.w0 << 1);
+        self.w0 = low as u64;
+        let high = u128::from(self.w1) + u128::from(other.w1 << 1 | other.w0 >> 63) + (low >> 64);
+        self.w1 = high as u64;
+        self.w2 = self
+            .w2
+            .wrapping_add(other.w2 << 1 | other.w1 >> 63)
+            .wrapping_add((high >> 64) as u64);
+    }
+
+    /// Takes the low word out and moves the rest down a word.
+    #[inline(always)]
+    fn shift(&mut self) -> u64 {
+        let word = self.w0;
+        self.w0 = self.w1;
+        self.w1 = self.w2;
+        self.w2 = 0;
+        word
+    }
+}
+
+/// Column `K` of a product scanning Montgomery product of `N` words, or
+/// square when `square`: adds the column's products `a_i b_(K-i)` and
+/// `m_j n_(K-j)` to the sum; below column `N`, finds `m_K`, the multiplier
+/// that clears the column's low word, and adds `m_K n_0`; then takes the
+/// low word out, into word `K - N` of the result from column `N` on. `K`,
+/// `N`, and `square` are constants after inlining, so every loop has a
+/// fixed trip count, unrolls, and needs no bounds check.
+///
+/// Builds with debug assertions leave each column a call of its own.
+/// Unoptimized, the inlined columns gave every temporary its own stack
+/// slot: 77 KiB below an RSA key generation and 64 KiB below a DH
+/// agreement, past the stack wipes that follow them.
+#[cfg_attr(not(debug_assertions), inline(always))]
+fn column<const N: usize, const K: usize>(
+    square: bool,
+    scan: &mut Scan<'_, N>,
+    x: &Operands<'_, N>,
+) {
+    let Scan { sum, m, out } = scan;
+    let first = (K + 1).saturating_sub(N);
+    if square {
+        let mut cross = Column::ZERO;
+        let mut i = first;
+        while 2 * i < K {
+            cross.mac(x.a[i], x.a[K - i]);
+            i += 1;
+        }
+        sum.add_twice(cross);
+        if K.is_multiple_of(2) {
+            sum.mac(x.a[K / 2], x.a[K / 2]);
+        }
+    } else {
+        let mut i = first;
+        while i <= K && i < N {
+            sum.mac(x.a[i], x.b[K - i]);
+            i += 1;
+        }
+    }
+    let mut j = first;
+    while j < K && j < N {
+        sum.mac(m[j], x.n[K - j]);
+        j += 1;
+    }
+    if K < N {
+        m[K] = sum.w0.wrapping_mul(x.n0inv);
+        sum.mac(m[K], x.n[0]);
+    }
+    let word = sum.shift();
+    if K >= N {
+        out[K - N] = word;
+    }
+}
+
+/// A width with a product scanning kernel: the work of every column of a
+/// product of `N` words, or a square when `SQUARE`, in order.
+trait Columns<const N: usize> {
+    fn columns<const SQUARE: bool>(scan: &mut Scan<'_, N>, x: &Operands<'_, N>);
+}
+
+/// 16 words: columns 0 to 30.
+struct Words16;
+
+impl Columns<16> for Words16 {
+    #[inline(always)]
+    fn columns<const SQUARE: bool>(scan: &mut Scan<'_, 16>, x: &Operands<'_, 16>) {
+        macro_rules! each {
+            ($($k:literal)*) => {
+                $(column::<16, $k>(SQUARE, scan, x);)*
+            };
+        }
+        each!(0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30);
+    }
+}
+
+/// 24 words: columns 0 to 46.
+struct Words24;
+
+impl Columns<24> for Words24 {
+    #[inline(always)]
+    fn columns<const SQUARE: bool>(scan: &mut Scan<'_, 24>, x: &Operands<'_, 24>) {
+        macro_rules! each {
+            ($($k:literal)*) => {
+                $(column::<24, $k>(SQUARE, scan, x);)*
+            };
+        }
+        each!(
+            0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30
+            31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46
+        );
+    }
+}
+
+/// 32 words: columns 0 to 62.
+struct Words32;
+
+impl Columns<32> for Words32 {
+    #[inline(always)]
+    fn columns<const SQUARE: bool>(scan: &mut Scan<'_, 32>, x: &Operands<'_, 32>) {
+        macro_rules! each {
+            ($($k:literal)*) => {
+                $(column::<32, $k>(SQUARE, scan, x);)*
+            };
+        }
+        each!(
+            0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30
+            31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58
+            59 60 61 62
+        );
     }
 }
 
