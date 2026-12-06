@@ -31,6 +31,7 @@ use super::poly::{
 };
 use super::rounding::power2round;
 use super::sampling::{expand_a, expand_mask, expand_s, sample_in_ball};
+use crate::reveal::reveal;
 
 /// The most candidates Sign_internal tries before it fails: the least
 /// bound FIPS 204 Appendix C (Table 3) allows, which a correct
@@ -78,14 +79,14 @@ fn outside(x: i32, bound: i32) -> i32 {
 /// directly, the compiler rewrites a vectorized OR followed by a sign test
 /// into the unsigned maximum of the vector's lanes, which a target with no
 /// vector maximum computes with a compare and select per lane.
-fn within(or: i32) -> bool {
-    !bool::from(Choice::from((or as u32 >> 31) as u8))
+fn within(or: i32) -> Choice {
+    !Choice::from((or as u32 >> 31) as u8)
 }
 
 /// Whether some |x| of the coefficients of `polys` is at least `bound`, the
 /// OR of [`outside`] over all of them, one polynomial at a time so that
 /// the compiler vectorizes it.
-fn any_at_least(polys: &[Poly], bound: i32) -> bool {
+fn any_at_least(polys: &[Poly], bound: i32) -> Choice {
     let or = polys.iter().fold(0, |acc, p| {
         p.0.iter().fold(acc, |acc, &x| acc | outside(x, bound))
     });
@@ -135,20 +136,24 @@ struct Expanded<const K: usize, const L: usize> {
     a_hat: [[Scaled; L]; K],
     /// NTT(t1·2^d).
     t1_hat: [Scaled; K],
+    /// tr = H(pk, 64). It is public, but it is made from the key, so it is
+    /// kept here, apart from the key's lengths and pointers, which the
+    /// constant-time scan then reads as public.
+    tr: [u8; 64],
 }
 
 impl<const K: usize, const L: usize> Expanded<K, L> {
     const EMPTY: Self = Self {
         a_hat: [const { [const { Scaled::ZERO }; L] }; K],
         t1_hat: [const { Scaled::ZERO }; K],
+        tr: [0; 64],
     };
 }
 
-/// A public key: pkEncode's bytes, tr, and what verification derives from
-/// them.
+/// A public key: pkEncode's bytes, and on the heap tr and what verification
+/// derives from them.
 pub(super) struct Public<const K: usize, const L: usize> {
     encoded: Vec<u8>,
-    tr: [u8; 64],
     expanded: Box<Expanded<K, L>>,
 }
 
@@ -156,7 +161,6 @@ impl<const K: usize, const L: usize> Public<K, L> {
     fn empty() -> Self {
         Self {
             encoded: Vec::new(),
-            tr: [0; 64],
             expanded: Box::new(Expanded::EMPTY),
         }
     }
@@ -198,7 +202,7 @@ impl<const K: usize, const L: usize> Public<K, L> {
         {
             pack(poly, None, T1_BITS, out);
         }
-        shake256(&[&pk], &mut self.tr);
+        shake256(&[&pk], &mut self.expanded.tr);
         let mut hat = Ntt::ZERO;
         for (scaled, t1) in self.expanded.t1_hat.iter_mut().zip(t1) {
             // t1·2^d is below q: t1 < 2^10 and (2^10 − 1)·2^13 = q − 1.
@@ -220,7 +224,7 @@ impl<const K: usize, const L: usize> Public<K, L> {
     pub(super) fn mu(&self, pieces: &[&[u8]]) -> [u8; 64] {
         let mut mu = [0u8; 64];
         let mut xof = Shake256::default();
-        xof.update(&self.tr);
+        xof.update(&self.expanded.tr);
         for piece in pieces {
             xof.update(piece);
         }
@@ -259,7 +263,7 @@ impl<const K: usize, const L: usize> Public<K, L> {
             return false;
         }
         // Line 13, first condition, checked early: ‖z‖∞ < γ1 − β.
-        if any_at_least(z, spec.gamma1 - spec.beta) {
+        if bool::from(any_at_least(z, spec.gamma1 - spec.beta)) {
             return false;
         }
         // Line 8: c ← SampleInBall(c̃).
@@ -271,7 +275,7 @@ impl<const K: usize, const L: usize> Public<K, L> {
         let mut hasher = Shake256::default();
         hasher.update(mu);
         let gamma2 = spec.gamma2;
-        let Expanded { a_hat, t1_hat } = &*self.expanded;
+        let Expanded { a_hat, t1_hat, .. } = &*self.expanded;
         for ((row, t1_hat), h) in a_hat.iter().zip(t1_hat).zip(h.iter()) {
             // Line 9: w′approx ← NTT^−1(Â ∘ NTT(z) − NTT(c) ∘ NTT(t1·2^d)),
             // one row at a time, below 2ℓq + 2q ≤ 16q before the inverse
@@ -300,8 +304,8 @@ impl<const K: usize, const L: usize> Clone for Public<K, L> {
     fn clone(&self) -> Self {
         let mut copy = Self::empty();
         copy.encoded.clone_from(&self.encoded);
-        copy.tr = self.tr;
-        let Expanded { a_hat, t1_hat } = &mut *copy.expanded;
+        let Expanded { a_hat, t1_hat, tr } = &mut *copy.expanded;
+        *tr = self.expanded.tr;
         for (row, source) in a_hat.iter_mut().zip(&self.expanded.a_hat) {
             row.clone_from_slice(source);
         }
@@ -448,10 +452,8 @@ impl<const K: usize, const L: usize> Private<K, L> {
     /// holds only while every coefficient of s1 and s2 is within η.
     ///
     /// A valid key is handed to `wrap`. Whether the key is valid is the
-    /// only branch here on a secret, and the caller learns it anyway; the
-    /// constant-time scan names this function as public, so the branch that
-    /// builds the caller's value from the key must be here, not in the
-    /// caller.
+    /// only branch here on a secret, and the caller learns it anyway
+    /// ([`reveal`]).
     pub(super) fn from_expanded<T>(sk: &[u8], wrap: impl FnOnce(Self) -> T) -> Option<T> {
         let spec = Shape::<K, L>::SPEC;
         if sk.len() != spec.private_key_len() {
@@ -470,13 +472,15 @@ impl<const K: usize, const L: usize> Private<K, L> {
         {
             unpack(bytes, Some(spec.eta), spec.eta_bits, poly);
         }
-        if any_at_least(&scratch.s1, spec.eta + 1) | any_at_least(&scratch.s2, spec.eta + 1) {
+        let in_range =
+            !(any_at_least(&scratch.s1, spec.eta + 1) | any_at_least(&scratch.s2, spec.eta + 1));
+        if !reveal(in_range) {
             return None;
         }
         // Re-encoding copies ρ, K, s1, and s2 and derives tr and t0, so it
         // reproduces `sk` exactly when the given tr and t0 are consistent.
         let private = Self::assemble(rho, key, &mut scratch);
-        bool::from(private.encoded.as_slice().ct_eq(sk)).then(|| wrap(private))
+        reveal(private.encoded.as_slice().ct_eq(sk)).then(|| wrap(private))
     }
 
     /// Algorithm 6 from line 3 on, given ρ, K, and s1 and s2 in `scratch`:
@@ -533,7 +537,7 @@ impl<const K: usize, const L: usize> Private<K, L> {
         let (head_key, head_tr) = head_rest.split_at_mut(32);
         head_rho.copy_from_slice(rho);
         head_key.copy_from_slice(key);
-        head_tr.copy_from_slice(&private.public.tr);
+        head_tr.copy_from_slice(&private.public.expanded.tr);
         let eta_len = spec.eta_bits.packed_len();
         let (packed_s, packed_t0) = packed.split_at_mut((L + K) * eta_len);
         for (poly, out) in s1
@@ -672,7 +676,7 @@ impl<const K: usize, const L: usize> Private<K, L> {
                 too_long |= outside(gamma2.low_bits(*r), bound);
             }
         }
-        within(too_long)
+        !reveal(!within(too_long))
     }
 
     /// Lines 18, 20, and 23 (first condition) of Algorithm 7: the response
@@ -695,7 +699,7 @@ impl<const K: usize, const L: usize> Private<K, L> {
                 too_long |= outside(*z, bound);
             }
         }
-        within(too_long)
+        !reveal(!within(too_long))
     }
 
     /// Lines 25 to 28 of Algorithm 7, for a candidate that passed line 23:
@@ -729,7 +733,9 @@ impl<const K: usize, const L: usize> Private<K, L> {
             }
         }
         // Line 28: reject if ‖⟨⟨ct0⟩⟩‖∞ ≥ γ2 or h has more than ω ones.
-        !((ct0_too_long < 0) | (ones as usize > spec.omega))
+        !reveal(Choice::from(
+            ((ct0_too_long < 0) | (ones as usize > spec.omega)) as u8,
+        ))
     }
 }
 

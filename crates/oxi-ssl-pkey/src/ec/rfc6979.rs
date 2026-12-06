@@ -1,6 +1,8 @@
 //! Deterministic ECDSA nonces (RFC 6979, section 3.2; FIPS 186-5, section
 //! 6.3.2), generated with HMAC over the hash that made the digest.
 
+use alloc::boxed::Box;
+
 use oxi_ssl_hash::{
     Algorithm, Blake2b512, Blake2s256, Digest, Hmac, Keccak224, Keccak256, Keccak384, Keccak512,
     Md5, Md5Sha1, Ripemd160, Sha1, Sha3_224, Sha3_256, Sha3_384, Sha3_512, Sha224, Sha256,
@@ -141,11 +143,13 @@ fn sign_with_hash<C: Params<N>, const N: usize, D: Digest>(
     let mut h1 = [0u8; MAX_LEN];
     d.write_be_bytes(&mut x[..len]);
     e.write_be_bytes(&mut h1[..len]);
-    let mut generator = Generator::<D>::new();
+    // K and V on the heap, where the constant-time scan counts them secret:
+    // HMAC writes them through pointers it cannot follow to a stack slot.
+    let mut generator = Box::new(Generator::<D>::new());
     generator.seed(&x[..len], &h1[..len]);
     x.zeroize();
     h1.zeroize();
-    sign_with_candidates::<C, N>(d, &e, &mut generator)
+    sign_with_candidates::<C, N>(d, &e, &mut *generator)
 }
 
 /// Step h: signs `e` with the first candidate from `source` that is in
@@ -158,14 +162,14 @@ fn sign_with_candidates<C: Params<N>, const N: usize>(
     let len = C::CURVE.order_len();
     let mut t = Zeroizing::new([0u8; MAX_LEN]);
     let mut candidate = Zeroizing::new([0u8; MAX_LEN]);
+    let mut signature = Signature::empty(C::CURVE);
     loop {
         // T needs qlen bits; bits2int reads only the leftmost qlen, so the
         // first order-length bytes of the RFC's whole-block T suffice.
         source.fill(&mut t[..len]);
         bits2int::<C, N>(&t[..len], &mut candidate[..len]);
-        let signature = SecretScalar::<C, N>::from_be_bytes(&candidate[..len])
-            .and_then(|k| sign_with::<C, N>(d, e, &k));
-        if let Some(signature) = signature {
+        let mut k = SecretScalar::<C, N>::ZERO;
+        if k.assign_be_bytes(&candidate[..len]) && sign_with::<C, N>(d, e, &k, &mut signature) {
             return signature;
         }
         source.reseed();

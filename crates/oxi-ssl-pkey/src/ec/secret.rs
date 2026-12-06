@@ -7,6 +7,7 @@ use zeroize::Zeroize;
 use super::Curve;
 use super::curves::{Params, Scalar};
 use super::residue::Modulus;
+use crate::reveal::reveal;
 
 /// Runs `f`, which computes with secrets, then zeroes the stack it used
 /// (`crate::stack::wiping_stack`): 8192, 9728, and 13,312 bytes for P-256,
@@ -35,6 +36,7 @@ impl<C: Params<N>, const N: usize> SecretScalar<C, N> {
 
     /// Parses a big-endian value of exactly the order's length, or None
     /// when the length is wrong or the value is outside `[1, n - 1]`.
+    #[cfg(test)]
     pub(crate) fn from_be_bytes(bytes: &[u8]) -> Option<Self> {
         let mut secret = Self::ZERO;
         secret.assign_be_bytes(bytes).then_some(secret)
@@ -42,19 +44,20 @@ impl<C: Params<N>, const N: usize> SecretScalar<C, N> {
 
     /// Parses a big-endian value of exactly the order's length into `self`,
     /// and says whether the length was right and the value is in
-    /// `[1, n - 1]`.
+    /// `[1, n - 1]`, which the caller reports ([`reveal`]).
     pub(crate) fn assign_be_bytes(&mut self, bytes: &[u8]) -> bool {
         if bytes.len() != C::CURVE.order_len() {
             return false;
         }
         let below = self.0.assign_be_bytes(bytes);
-        bool::from(below & !self.0.is_zero())
+        reveal(below & !self.0.is_zero())
     }
 
     /// Sets `self` to `c + 1` for the big-endian candidate `c`, random bytes
     /// at the order's length with the bits above the order's bit length
     /// cleared here, and says whether `c <= n - 2`: the last steps of
-    /// FIPS 186-5's rejection sampling (appendices A.2.2 and A.3.2). Kept
+    /// FIPS 186-5's rejection sampling (appendices A.2.2 and A.3.2), whose
+    /// rejections show ([`reveal`]). Kept
     /// out of line so that the constant-time scan
     /// (`scripts/ct-scans/ec.scan`) can start at it with `c` secret.
     #[inline(never)]
@@ -65,7 +68,7 @@ impl<C: Params<N>, const N: usize> SecretScalar<C, N> {
         }
         let below = self.0.assign_be_bytes(c);
         self.0 = self.0.add(&Scalar::<C, N>::ONE);
-        bool::from(below & !self.0.is_zero())
+        !reveal(!(below & !self.0.is_zero()))
     }
 
     pub(crate) fn invert(&self) -> Self {

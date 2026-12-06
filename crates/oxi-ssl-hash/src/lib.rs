@@ -50,6 +50,7 @@ pub mod argon2;
 mod blake2;
 mod block;
 pub mod bytes_to_key;
+mod counter;
 pub mod hkdf;
 mod hmac;
 pub mod kbkdf;
