@@ -15,7 +15,10 @@
 //!   changed, which oxi-ssl refuses too.
 //! - `every_extension_prints_in_the_oracle`: a CRL with every CRL and entry
 //!   extension oxi-ssl writes, printed by `crl -text`.
-//! - `a_million_entries_parse_and_search_in_linear_time`: timed.
+//! - `a_million_entries_parse_and_search_in_linear_time`: the two sizes
+//!   timed in interleaved rounds, the fastest of each compared;
+//!   `a_million_entries_parse_within_seconds` holds the million to an
+//!   absolute bound under `--ignored`.
 
 #![forbid(unsafe_code)]
 

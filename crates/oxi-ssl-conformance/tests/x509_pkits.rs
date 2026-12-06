@@ -37,15 +37,15 @@ const THREADS: usize = 4;
 const DIFFERENCES: &[(&str, &str)] = &[
     (
         "4.1.4",
-        "DSA: oxi-ssl verifies no DSA signature (the brief's key types are ML-DSA, SLH-DSA, EdDSA, ECDSA and RSA), so the path fails with error 7",
+        "DSA: oxi-ssl verifies no DSA signature (the brief's key types are ML-DSA, SLH-DSA, EdDSA, ECDSA and RSA); revocation runs before the signatures, so the path fails first on the DSA CA's CRL, whose signature cannot be checked (8)",
     ),
     (
         "4.1.5",
-        "DSA, as 4.1.4; DSA parameter inheritance is not implemented",
+        "DSA, as 4.1.4: error 8 on the DSA CA's CRL; DSA parameter inheritance is not implemented",
     ),
     (
         "4.14.30",
-        "the indirect CRL's issuer is itself covered only by the indirect CRL it signs; RFC 5280 section 6.3.3 (f) has the CRL issuer's path validated, and oxi-ssl validates it without indirect CRLs, so that a CRL never vouches for its own signer, which leaves the issuer's certificate with no CRL (3) and the CRL path invalid (54), as both oracles answer",
+        "the indirect CRL's issuer is covered only by the indirect CRL it signs itself; RFC 5280 section 6.3.3 (f) has the CRL issuer's path validated but does not forbid that CRL from covering it, and PKITS calls the case valid; oxi-ssl validates the issuer's path without indirect CRLs to match both oracles, which leave the issuer's certificate with no CRL (3) and the CRL path invalid (54), and refusing fails closed",
     ),
 ];
 
