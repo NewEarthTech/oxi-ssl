@@ -402,7 +402,70 @@ const NS_OBJECT_CA: u8 = 0x01;
 
 #[cfg(test)]
 mod tests {
-    use super::{Purpose, TABLE};
+    use oxi_ssl_asn1::DateTime;
+    use oxi_ssl_pkcs::PrivateKey;
+    use oxi_ssl_pkey::ed25519::SigningKey;
+
+    use super::{PossibleCa, Purpose, PurposeFit, TABLE};
+    use crate::name::attribute;
+    use crate::{
+        Algorithm, AttributeValue, BasicConstraints, Certificate, CertificateBuilder, Extension,
+        KeyUsage, Name, SerialNumber, Validity,
+    };
+
+    /// A certificate signed by a fixed Ed25519 key with `extensions`.
+    fn certificate(extensions: &[Extension]) -> Certificate {
+        let key = PrivateKey::from(SigningKey::from_seed(&[7; 32]));
+        let name =
+            Name::from_attributes([(attribute::COMMON_NAME, AttributeValue::Utf8("c".into()))]);
+        let date = |year| DateTime::new(year, 1, 1, 0, 0, 0).expect("date");
+        let validity = Validity::new(date(2026), date(2036));
+        let mut builder = CertificateBuilder::new(
+            SerialNumber::from(1),
+            name.clone(),
+            validity,
+            name,
+            &key.public_key(),
+        );
+        for extension in extensions {
+            builder = builder.extension(extension.clone());
+        }
+        let algorithm = Algorithm::for_key(key.algorithm(), None).expect("Ed25519");
+        builder.sign_deterministic(&key, algorithm).expect("signs")
+    }
+
+    fn key_usage(bits: u16) -> Extension {
+        Extension::from_value(true, &KeyUsage::new(bits).expect("key usage"))
+    }
+
+    #[test]
+    fn a_ca_suits_as_a_ca_and_a_leaf_as_a_leaf() {
+        let ca = certificate(&[
+            Extension::from_value(
+                true,
+                &BasicConstraints {
+                    ca: true,
+                    path_len_constraint: None,
+                },
+            ),
+            key_usage(KeyUsage::KEY_CERT_SIGN),
+        ]);
+        let leaf = certificate(&[key_usage(KeyUsage::DIGITAL_SIGNATURE)]);
+        assert_eq!(Purpose::SslServer.check(&ca, true), PurposeFit::Yes);
+        assert_eq!(Purpose::SslServer.check(&ca, false), PurposeFit::No);
+        assert_eq!(Purpose::SslServer.check(&leaf, true), PurposeFit::No);
+        assert_eq!(Purpose::SslServer.check(&leaf, false), PurposeFit::Yes);
+    }
+
+    #[test]
+    fn a_key_usage_alone_makes_a_possible_ca_with_a_warning() {
+        let possible = certificate(&[key_usage(KeyUsage::KEY_CERT_SIGN)]);
+        let fit = Purpose::CodeSign.check(&possible, true);
+        assert_eq!(fit, PurposeFit::PossibleCa(PossibleCa::KeyCertSign));
+        assert_eq!(fit.code(), 4);
+        assert_eq!(Purpose::SslServer.check(&possible, true), PurposeFit::Yes);
+        assert_eq!(Purpose::Any.check(&possible, true), PurposeFit::Yes);
+    }
 
     #[test]
     fn purpose_rows_follow_declaration_order() {
