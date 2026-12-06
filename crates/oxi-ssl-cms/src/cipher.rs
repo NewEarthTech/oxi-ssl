@@ -17,8 +17,8 @@ use oxi_ssl_asn1::{ObjectIdentifier, Tag, Writer};
 use oxi_ssl_hash::{Digest, Sha1};
 use oxi_ssl_rand::Rng;
 use oxi_ssl_symm::{
-    Aead, Aes, AesCcm, AesGcm, AesKw, AesKwp, ChaCha20Poly1305, DesEde3, Padding, cbc_decrypt,
-    cbc_encrypt,
+    Aead, Aes, Aes128, Aes192, Aes256, AesCcm, AesGcm, AesKw, AesKwp, ChaCha20Poly1305, DesEde3,
+    Padding, cbc_decrypt, cbc_encrypt,
 };
 use subtle::{Choice, ConstantTimeEq};
 use zeroize::{Zeroize, Zeroizing};
@@ -374,35 +374,19 @@ impl ContentCipher {
         ciphertext: &[u8],
         tag: &[u8],
     ) -> Result<Zeroizing<Vec<u8>>, Error> {
-        let iv = parameters.iv.as_slice();
-        let mut buffer = Zeroizing::new(ciphertext.to_vec());
-        match self.row().mode {
-            Mode::Cbc(16) => {
-                let iv: &[u8; 16] = iv.try_into().map_err(|_| Error::InvalidParameters)?;
-                let cipher = Aes::new(key).map_err(|_| Error::InvalidKeyLength)?;
-                return cbc_decrypt(cipher, iv, ciphertext, Padding::Pkcs7)
-                    .map(Zeroizing::new)
-                    .map_err(|_| Error::BadDecrypt);
-            }
-            Mode::Cbc(_) => {
-                let iv: &[u8; 8] = iv.try_into().map_err(|_| Error::InvalidParameters)?;
-                let cipher = DesEde3::new(key.try_into().map_err(|_| Error::InvalidKeyLength)?);
-                return cbc_decrypt(cipher, iv, ciphertext, Padding::Pkcs7)
-                    .map(Zeroizing::new)
-                    .map_err(|_| Error::BadDecrypt);
-            }
-            Mode::Gcm => AesGcm::with_cipher(Aes::new(key).map_err(|_| Error::InvalidKeyLength)?)
-                .decrypt_in_place_detached(iv, aad, &mut buffer, tag),
-            Mode::Ccm => AesCcm::with_cipher(Aes::new(key).map_err(|_| Error::InvalidKeyLength)?)
-                .decrypt_in_place_detached(iv, aad, &mut buffer, tag),
-            Mode::ChaChaPoly => {
-                let tag: [u8; TAG_LEN] = tag.try_into().map_err(|_| Error::BadDecrypt)?;
-                ChaCha20Poly1305::new(key.try_into().map_err(|_| Error::InvalidKeyLength)?)
-                    .open_in_place_detached(iv, aad, &mut buffer, &tag.into())
-            }
+        if key.len() != self.key_len() {
+            return Err(Error::InvalidKeyLength);
         }
-        .map_err(|_| Error::BadDecrypt)?;
-        Ok(buffer)
+        let iv = parameters.iv.as_slice();
+        let opened = match self.row().mode {
+            Mode::Cbc(16) => cbc_open(key, iv, ciphertext).map(Zeroizing::new),
+            Mode::Cbc(_) => des_cbc_open(key, iv, ciphertext).map(Zeroizing::new),
+            mode => {
+                let mut buffer = Zeroizing::new(ciphertext.to_vec());
+                aead_open(mode, key, iv, aad, &mut buffer, tag).map(|()| buffer)
+            }
+        };
+        opened.map_err(|_| Error::BadDecrypt)
     }
 
     /// The block size of a CBC cipher, for the password recipient's key
@@ -413,6 +397,89 @@ impl ContentCipher {
             Mode::Cbc(block) => Some(block),
             _ => None,
         }
+    }
+}
+
+/// AES-CBC with the key size `key`'s length picks, run over `ciphertext`
+/// and its padding checked. The key's bytes go to oxi-ssl-symm and nowhere
+/// else, and its result comes back unread, so this is the content's one
+/// step in this crate that holds the key. Not generic and kept out of
+/// line, so that `scripts/ct-scans/cms.scan` roots it.
+#[inline(never)]
+fn cbc_open(key: &[u8], iv: &[u8], ciphertext: &[u8]) -> Result<Vec<u8>, oxi_ssl_symm::Error> {
+    let invalid = oxi_ssl_symm::Error::InvalidKeyLength { len: key.len() };
+    let Ok(iv) = <&[u8; 16]>::try_from(iv) else {
+        return Err(invalid);
+    };
+    if let Ok(key) = <&[u8; 16]>::try_from(key) {
+        cbc_decrypt(Aes128::new(key), iv, ciphertext, Padding::Pkcs7)
+    } else if let Ok(key) = <&[u8; 24]>::try_from(key) {
+        cbc_decrypt(Aes192::new(key), iv, ciphertext, Padding::Pkcs7)
+    } else if let Ok(key) = <&[u8; 32]>::try_from(key) {
+        cbc_decrypt(Aes256::new(key), iv, ciphertext, Padding::Pkcs7)
+    } else {
+        Err(invalid)
+    }
+}
+
+/// Triple-DES CBC, as [`cbc_open`]. Not rooted in `cms.scan`: the scanner
+/// misreads the symbol of oxi-ssl-symm's 8-byte CBC core in the riscv64
+/// build (a crate hash that reads as a crate root), so the scan cannot
+/// reach it; the core is symm-ciphers' root.
+fn des_cbc_open(key: &[u8], iv: &[u8], ciphertext: &[u8]) -> Result<Vec<u8>, oxi_ssl_symm::Error> {
+    let (Ok(key), Ok(iv)) = (<&[u8; 24]>::try_from(key), <&[u8; 8]>::try_from(iv)) else {
+        return Err(oxi_ssl_symm::Error::InvalidKeyLength { len: key.len() });
+    };
+    cbc_decrypt(DesEde3::new(key), iv, ciphertext, Padding::Pkcs7)
+}
+
+/// The authenticated content cipher of `mode` under `key`: checks `tag`
+/// over `aad` and `buffer`, then decrypts `buffer` in place. As
+/// [`cbc_open`], it hands the key to oxi-ssl-symm and returns what comes
+/// back unread. Not generic and kept out of line, so that
+/// `scripts/ct-scans/cms.scan` roots it.
+#[inline(never)]
+fn aead_open(
+    mode: Mode,
+    key: &[u8],
+    iv: &[u8],
+    aad: &[u8],
+    buffer: &mut [u8],
+    tag: &[u8],
+) -> Result<(), oxi_ssl_symm::Error> {
+    let invalid = oxi_ssl_symm::Error::InvalidKeyLength { len: key.len() };
+    if mode == Mode::ChaChaPoly {
+        let (Ok(key), Ok(tag)) = (<&[u8; 32]>::try_from(key), <[u8; TAG_LEN]>::try_from(tag))
+        else {
+            return Err(invalid);
+        };
+        return ChaCha20Poly1305::new(key).open_in_place_detached(iv, aad, buffer, &tag.into());
+    }
+    let ccm = mode == Mode::Ccm;
+    if let Ok(key) = <&[u8; 16]>::try_from(key) {
+        authenticated_open(ccm, Aes128::new(key), iv, aad, buffer, tag)
+    } else if let Ok(key) = <&[u8; 24]>::try_from(key) {
+        authenticated_open(ccm, Aes192::new(key), iv, aad, buffer, tag)
+    } else if let Ok(key) = <&[u8; 32]>::try_from(key) {
+        authenticated_open(ccm, Aes256::new(key), iv, aad, buffer, tag)
+    } else {
+        Err(invalid)
+    }
+}
+
+/// AES-CCM or AES-GCM over `cipher`.
+fn authenticated_open<C: oxi_ssl_symm::BlockCipher>(
+    ccm: bool,
+    cipher: C,
+    iv: &[u8],
+    aad: &[u8],
+    buffer: &mut [u8],
+    tag: &[u8],
+) -> Result<(), oxi_ssl_symm::Error> {
+    if ccm {
+        AesCcm::with_cipher(cipher).decrypt_in_place_detached(iv, aad, buffer, tag)
+    } else {
+        AesGcm::with_cipher(cipher).decrypt_in_place_detached(iv, aad, buffer, tag)
     }
 }
 
@@ -609,16 +676,42 @@ impl KeyWrap {
             return Err(Error::InvalidKeyLength);
         }
         match self.entry().4 {
-            WrapMode::Kw => AesKw::new(Aes::new(kek).map_err(|_| Error::InvalidKeyLength)?)
-                .unwrap(wrapped)
-                .map(Zeroizing::new)
-                .map_err(|_| Error::KeyUnwrap),
-            WrapMode::Kwp => AesKwp::new(Aes::new(kek).map_err(|_| Error::InvalidKeyLength)?)
-                .unwrap(wrapped)
-                .map(Zeroizing::new)
-                .map_err(|_| Error::KeyUnwrap),
-            WrapMode::DesEde3 => des_unwrap(kek, wrapped),
+            WrapMode::Kw => aes_unwrap(false, kek, wrapped),
+            WrapMode::Kwp => aes_unwrap(true, kek, wrapped),
+            WrapMode::DesEde3 => return des_unwrap(kek, wrapped),
         }
+        .map(Zeroizing::new)
+        .map_err(|_| Error::KeyUnwrap)
+    }
+}
+
+/// AES key wrap's unwrap, with padding when `padded` is set, under `kek`,
+/// whose length picks AES-128, -192, or -256; its integrity check runs in
+/// oxi-ssl-symm. The key-encryption key goes there and nowhere else, and
+/// the result comes back unread. Not generic and kept out of line, so that
+/// `scripts/ct-scans/cms.scan` roots it.
+#[inline(never)]
+fn aes_unwrap(padded: bool, kek: &[u8], wrapped: &[u8]) -> Result<Vec<u8>, oxi_ssl_symm::Error> {
+    if let Ok(kek) = <&[u8; 16]>::try_from(kek) {
+        unwrap_under(padded, Aes128::new(kek), wrapped)
+    } else if let Ok(kek) = <&[u8; 24]>::try_from(kek) {
+        unwrap_under(padded, Aes192::new(kek), wrapped)
+    } else if let Ok(kek) = <&[u8; 32]>::try_from(kek) {
+        unwrap_under(padded, Aes256::new(kek), wrapped)
+    } else {
+        Err(oxi_ssl_symm::Error::InvalidKeyLength { len: kek.len() })
+    }
+}
+
+fn unwrap_under<C: oxi_ssl_symm::BlockCipher>(
+    padded: bool,
+    cipher: C,
+    wrapped: &[u8],
+) -> Result<Vec<u8>, oxi_ssl_symm::Error> {
+    if padded {
+        AesKwp::new(cipher).unwrap(wrapped)
+    } else {
+        AesKw::new(cipher).unwrap(wrapped)
     }
 }
 

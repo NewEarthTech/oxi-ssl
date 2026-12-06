@@ -73,8 +73,9 @@ pub struct DecryptOptions<'a> {
     /// decrypting with a random key. Use with caution: the failures it
     /// reports are an oracle on RSA PKCS #1 v1.5.
     pub debug: bool,
-    /// The most PBKDF2 iterations a password recipient may ask for:
-    /// 10,000,000, about 4 s of SHA-1 HMAC. OpenSSL writes 2,048.
+    /// The most PBKDF2 iterations one decryption spends, over all the
+    /// password recipients it tries: 10,000,000 (`cms_robustness.rs` times
+    /// it). OpenSSL writes 2,048 and bounds none.
     pub max_iterations: u32,
 }
 
@@ -188,11 +189,12 @@ fn recover(
         }
         DecryptionKey::Password(password) => {
             let mut last = Error::NoMatchingRecipient;
+            let mut budget = options.max_iterations;
             for info in recipients {
                 let RecipientInfo::Password(pwri) = info else {
                     continue;
                 };
-                match self::password(pwri, password, key_len, options.max_iterations) {
+                match self::password(pwri, password, key_len, &mut budget) {
                     Attempt::Key(cek) => return Ok(Recovered::Key(cek)),
                     Attempt::Failed(error) => last = error,
                 }
@@ -494,17 +496,17 @@ fn password(
     pwri: &PasswordRecipientInfo,
     password: &[u8],
     key_len: usize,
-    max_iterations: u32,
+    budget: &mut u32,
 ) -> Attempt {
-    let run = || -> Result<Zeroizing<Vec<u8>>, Error> {
+    let mut run = || -> Result<Zeroizing<Vec<u8>>, Error> {
         let kdf = Pbkdf2::of(
             pwri.key_derivation_algorithm
                 .as_ref()
                 .ok_or(Error::UnsupportedAlgorithm)?,
         )?;
-        if kdf.iterations > max_iterations {
-            return Err(Error::InvalidParameters);
-        }
+        *budget = budget
+            .checked_sub(kdf.iterations)
+            .ok_or(Error::InvalidParameters)?;
         let (cipher, iv) = pwri_cipher(&pwri.key_encryption_algorithm)?;
         let kek = kdf.derive(password, cipher.key_len())?;
         pwri_unwrap(cipher, &kek, &iv, &pwri.encrypted_key, key_len)

@@ -1,0 +1,33 @@
+# CMS (oxi-ssl-cms): every decryption path of EnvelopedData and
+# AuthEnvelopedData, at the steps in this crate that hold a secret.
+#
+# select_key keeps an RSA PKCS #1 v1.5 key transport recipient's message,
+# or the random key of OpenSSL's countermeasure to the million message
+# attack when the message's length is not the cipher's; the block, its
+# length, and the random key are secret. pwri_check reads a password
+# recipient's unwrapped key block, des_check a Triple-DES key wrap's key and
+# checksum; both fold their checks into one Choice that the caller
+# releases, as the unwrap shows its failure. The other steps hold a secret
+# only to hand it to another crate's scanned code and return what comes
+# back unread: agreement_kdf a key agreement's shared secret (X9.63 or HKDF,
+# the kdfs scan), kem_hkdf a KEM recipient's (HKDF), password_kdf a
+# password (PBKDF2), aes_unwrap a key-encryption key (AES key wrap,
+# symm-aes-modes), and cbc_open and aead_open the content-encryption key
+# (symm-aes-modes, symm-ciphers, symm-aes-gcm, symm-chacha20-poly1305). The
+# RSA, ECDH, X25519, X448, and ML-KEM steps before them are pkey's scans'.
+#
+# The public functions that draw from a generator are listed in
+# scripts/ct-draws.tsv: what they draw reaches select_key and the other
+# crates' roots, but rooting their whole bodies with the generator secret
+# makes every heap read in them secret.
+package oxi-ssl-cms
+scope oxi-ssl-cms/src/
+root 7decrypt10select_key:block.0,len,random.0
+root 6cipher10pwri_check:formatted.0
+root 6cipher9des_check:cek_icv.0
+root 3kek13agreement_kdf:secret.0
+root 3kek8kem_hkdf:secret.0
+root 3kek12password_kdf:password.0
+root 6cipher10aes_unwrap:kek.0
+root 6cipher8cbc_open:key.0
+root 6cipher9aead_open:key.0

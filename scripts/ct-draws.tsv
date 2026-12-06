@@ -34,3 +34,8 @@ oxi-ssl-pkey/src/rsa/sve.rs	decapsulate	pkey/rsa	RSA key generation, signing and
 oxi-ssl-pkey/src/rsa/sve.rs	encapsulate	pkey/rsa	RSA key generation, signing and decryption draw in generic bodies
 oxi-ssl-pkey/src/rsa/x931.rs	sign_x931	pkey/rsa	RSA key generation, signing and decryption draw in generic bodies
 oxi-ssl-tls/src/resumption.rs	generate	tls	the session ticket key is drawn in an unrooted body
+oxi-ssl-cms/src/content_info.rs	decrypt	cms	the random key and RSA blinding it draws reach select_key (cms.scan) and pkey's roots; rooting the whole decryption with the generator secret makes every heap read in it secret
+oxi-ssl-cms/src/enveloped.rs	decrypt	cms	the random key and RSA blinding it draws reach select_key (cms.scan) and pkey's roots; rooting the whole decryption with the generator secret makes every heap read in it secret
+oxi-ssl-cms/src/encrypt.rs	build	cms	the content-encryption key, IVs, salts, padding, and ephemeral keys it draws reach symm's, hash's, and pkey's roots; rooting the whole builder with the generator secret makes every heap read in it secret
+oxi-ssl-cms/src/encrypt.rs	build_detached	cms	as build
+oxi-ssl-cms/src/sign.rs	sign	cms	the signing randomness it draws reaches pkey's signers through x509; rooting the whole builder with the generator secret makes every heap read in it secret

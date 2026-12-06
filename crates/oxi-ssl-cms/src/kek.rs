@@ -266,20 +266,30 @@ impl AgreementKdf {
         });
         let info = info.into_vec();
         let mut kek = Zeroizing::new(vec![0; kek_len]);
-        match self {
-            Self::X963(digest) => {
-                oxi_ssl_hash::x963kdf::derive_dyn(digest, secret, &info, &mut kek)
-            }
-            Self::Hkdf(digest) => oxi_ssl_hash::hkdf::derive_dyn(
-                digest,
-                ukm.unwrap_or_default(),
-                secret,
-                &info,
-                &mut kek,
-            ),
-        }
-        .map_err(|_| Error::UnsupportedAlgorithm)?;
+        agreement_kdf(self, secret, ukm.unwrap_or_default(), &info, &mut kek)
+            .map_err(|_| Error::UnsupportedAlgorithm)?;
         Ok(kek)
+    }
+}
+
+/// The KDF of a key agreement over the shared secret: X9.63's, or HKDF's
+/// with `salt` (RFC 8418 section 2), into `kek`. The secret goes to
+/// oxi-ssl-hash and nowhere else, and the result comes back unread. Not
+/// generic and kept out of line, so that `scripts/ct-scans/cms.scan` roots
+/// it.
+#[inline(never)]
+fn agreement_kdf(
+    kdf: AgreementKdf,
+    secret: &[u8],
+    salt: &[u8],
+    info: &[u8],
+    kek: &mut [u8],
+) -> Result<(), oxi_ssl_hash::Error> {
+    match kdf {
+        AgreementKdf::X963(digest) => oxi_ssl_hash::x963kdf::derive_dyn(digest, secret, info, kek),
+        AgreementKdf::Hkdf(digest) => {
+            oxi_ssl_hash::hkdf::derive_dyn(digest, salt, secret, info, kek)
+        }
     }
 }
 
@@ -322,9 +332,22 @@ pub(crate) fn kem_kek(
     len: usize,
 ) -> Result<Zeroizing<Vec<u8>>, Error> {
     let mut kek = Zeroizing::new(vec![0; len]);
-    oxi_ssl_hash::hkdf::derive_dyn(digest, &[], secret, info, &mut kek)
-        .map_err(|_| Error::InvalidParameters)?;
+    kem_hkdf(digest, secret, info, &mut kek).map_err(|_| Error::InvalidParameters)?;
     Ok(kek)
+}
+
+/// HKDF with an empty salt over a KEM's shared secret, into `kek`. The
+/// secret goes to oxi-ssl-hash and nowhere else, and the result comes back
+/// unread. Not generic and kept out of line, so that
+/// `scripts/ct-scans/cms.scan` roots it.
+#[inline(never)]
+fn kem_hkdf(
+    digest: Digest,
+    secret: &[u8],
+    info: &[u8],
+    kek: &mut [u8],
+) -> Result<(), oxi_ssl_hash::Error> {
+    oxi_ssl_hash::hkdf::derive_dyn(digest, &[], secret, info, kek)
 }
 
 /// The PRFs PBKDF2 names (RFC 8018 appendix B.1).
@@ -417,8 +440,22 @@ impl Pbkdf2 {
             return Err(Error::InvalidKeyLength);
         }
         let mut kek = Zeroizing::new(vec![0; len]);
-        oxi_ssl_hash::pbkdf2::derive_dyn(self.prf, password, &self.salt, self.iterations, &mut kek)
+        password_kdf(self.prf, password, &self.salt, self.iterations, &mut kek)
             .map_err(|_| Error::InvalidParameters)?;
         Ok(kek)
     }
+}
+
+/// PBKDF2 over the password, into `kek`. The password goes to oxi-ssl-hash
+/// and nowhere else, and the result comes back unread. Not generic and
+/// kept out of line, so that `scripts/ct-scans/cms.scan` roots it.
+#[inline(never)]
+fn password_kdf(
+    prf: Digest,
+    password: &[u8],
+    salt: &[u8],
+    iterations: u32,
+    kek: &mut [u8],
+) -> Result<(), oxi_ssl_hash::Error> {
+    oxi_ssl_hash::pbkdf2::derive_dyn(prf, password, salt, iterations, kek)
 }
