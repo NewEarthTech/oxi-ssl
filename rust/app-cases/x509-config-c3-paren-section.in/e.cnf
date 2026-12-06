@@ -1,0 +1,4 @@
+[s]
+v=7
+[e]
+nsComment = $(s::v)

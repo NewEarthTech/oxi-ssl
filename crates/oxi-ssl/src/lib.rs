@@ -12,6 +12,7 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 pub use oxi_ssl_asn1 as asn1;
 pub use oxi_ssl_bignum as bignum;
+pub use oxi_ssl_cms as cms;
 pub use oxi_ssl_hash as hash;
 pub use oxi_ssl_pem as pem;
 pub use oxi_ssl_pkcs as pkcs;

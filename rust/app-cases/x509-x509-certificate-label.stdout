@@ -1,0 +1,4 @@
+subject=C=US, O=oxi-ssl, CN=root
+Certificate may not verify: error certificate rejected
+Ignoring certificate rejection error
+[..]

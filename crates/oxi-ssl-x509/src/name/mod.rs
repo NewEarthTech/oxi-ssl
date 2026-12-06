@@ -12,7 +12,8 @@ mod objects;
 mod print;
 
 pub use print::{
-    FieldName, NameContext, NameFlags, NameOptionError, NameOptions, Separator, object_name,
+    FieldName, NameContext, NameFlags, NameOptionError, NameOptions, Separator, object_by_name,
+    object_name,
 };
 
 /// Attribute types from X.520, RFC 4519, and PKCS #9 that certificates

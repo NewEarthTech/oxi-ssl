@@ -1,0 +1,2 @@
+.pragma includedir:x509/inc
+.include a.cnf

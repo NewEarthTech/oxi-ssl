@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["x509", "-not_after", "2026"]
+status.code = 1
+fs.sandbox = true

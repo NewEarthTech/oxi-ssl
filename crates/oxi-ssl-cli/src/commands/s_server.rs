@@ -1517,6 +1517,8 @@ mod tests {
     /// with `client` against it, in this process, the client fed `stdin`.
     /// A client that finds the port not yet open is run again, for up to
     /// 30 seconds: the server's readiness is a connection that succeeds.
+    /// The refusal is matched by any errno, since ECONNREFUSED is 111 on
+    /// Linux, 61 on macOS, and 10061 on Windows.
     fn session(server: &[String], client: &[String], stdin: &[u8]) -> Session {
         session_at(server, "127.0.0.1", client, stdin)
     }
@@ -1571,8 +1573,6 @@ mod tests {
             let start = std::time::Instant::now();
             ran_clients.push(loop {
                 let ran = dispatch(&client_args, stdin);
-                // The refusal's number is the system's: 111 on Linux, 61
-                // on macOS, 10061 on Windows.
                 if ran.2.contains("connect:errno=") && start.elapsed().as_secs() < 30 {
                     std::thread::sleep(std::time::Duration::from_millis(50));
                     continue;

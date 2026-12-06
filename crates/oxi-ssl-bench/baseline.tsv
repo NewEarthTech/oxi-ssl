@@ -15,18 +15,19 @@ aead/AES-256-GCM/open/64	18384
 aead/AES-256-GCM/seal/1024	157284
 aead/AES-256-GCM/seal/16384	2382564
 aead/AES-256-GCM/seal/64	18113
-aead/ChaCha20-Poly1305/open/1024	46921
-aead/ChaCha20-Poly1305/open/16384	614372
-aead/ChaCha20-Poly1305/open/64	10418
-aead/ChaCha20-Poly1305/seal/1024	47319
-aead/ChaCha20-Poly1305/seal/16384	598777
-aead/ChaCha20-Poly1305/seal/64	10925
+aead/ChaCha20-Poly1305/open/1024	14558	ChaCha20 vectorized across blocks, Poly1305 in radix 2^64, one pass (rank 4)
+aead/ChaCha20-Poly1305/open/16384	204894	ChaCha20 vectorized across blocks, Poly1305 in radix 2^64, one pass (rank 4)
+aead/ChaCha20-Poly1305/open/64	4206	ChaCha20 vectorized across blocks, Poly1305 in radix 2^64, one pass (rank 4)
+aead/ChaCha20-Poly1305/seal/1024	14231	ChaCha20 vectorized across blocks, Poly1305 in radix 2^64, one pass (rank 4)
+aead/ChaCha20-Poly1305/seal/16384	188324	ChaCha20 vectorized across blocks, Poly1305 in radix 2^64, one pass (rank 4)
+aead/ChaCha20-Poly1305/seal/64	3992	ChaCha20 vectorized across blocks, Poly1305 in radix 2^64, one pass (rank 4)
 cipher/AES-128-CBC/decrypt/16384	1394267
 cipher/AES-128-CBC/encrypt/16384	4884596
 cipher/AES-128-CTR/16384	1214107
 cipher/AES-256-CBC/decrypt/16384	1884763
 cipher/AES-256-CBC/encrypt/16384	6614132
 cipher/AES-256-CTR/16384	1646491
+cipher/ChaCha20/16384	143569	new row; ChaCha20 vectorized across blocks (rank 4)
 digest/BLAKE2B-512/16384	277013
 digest/BLAKE2B-512/64	3106
 digest/BLAKE2S-256/16384	462072
@@ -115,8 +116,8 @@ mac/KMAC128/16384	631254
 mac/KMAC128/64	7236
 mac/KMAC256/16384	778000
 mac/KMAC256/64	7238
-mac/POLY1305/16384	94822
-mac/POLY1305/64	982
+mac/POLY1305/16384	44579	Poly1305 in radix 2^64 (rank 4)
+mac/POLY1305/64	719	Poly1305 in radix 2^64 (rank 4)
 mac/SIPHASH/16384	82483
 mac/SIPHASH/64	883
 pkey/DH-ffdhe2048/derive	4961148
@@ -214,10 +215,10 @@ tls-record/AES-256-GCM/receive/1024	163971
 tls-record/AES-256-GCM/receive/16384	2475476
 tls-record/AES-256-GCM/send/1024	159072
 tls-record/AES-256-GCM/send/16384	2400498
-tls-record/ChaCha20-Poly1305/receive/1024	52669
-tls-record/ChaCha20-Poly1305/receive/16384	689984
-tls-record/ChaCha20-Poly1305/send/1024	47752
-tls-record/ChaCha20-Poly1305/send/16384	615804
+tls-record/ChaCha20-Poly1305/receive/1024	63377	ChaCha20 vectorized across blocks, Poly1305 in radix 2^64 (rank 4)
+tls-record/ChaCha20-Poly1305/receive/16384	967682	ChaCha20 vectorized across blocks, Poly1305 in radix 2^64 (rank 4)
+tls-record/ChaCha20-Poly1305/send/1024	16463	ChaCha20 vectorized across blocks, Poly1305 in radix 2^64 (rank 4)
+tls-record/ChaCha20-Poly1305/send/16384	206885	ChaCha20 vectorized across blocks, Poly1305 in radix 2^64 (rank 4)
 tls/tls12-ECDHE-ECDSA-AES128-GCM-SHA256/client	2520382
 tls/tls12-ECDHE-ECDSA-AES128-GCM-SHA256/server	1670787
 tls/tls12-ECDHE-RSA-AES128-GCM-SHA256/client	1950596

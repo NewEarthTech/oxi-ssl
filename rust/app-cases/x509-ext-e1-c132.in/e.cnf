@@ -1,0 +1,6 @@
+[e]
+crlDistributionPoints=crldp1,crldp2
+[crldp1]
+fullname=URI:x
+[crldp2]
+fullname=URI:y

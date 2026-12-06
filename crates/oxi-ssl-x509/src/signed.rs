@@ -27,6 +27,13 @@ impl Envelope {
     /// Reads the envelope of `der`, which holds it and nothing after it,
     /// and gives a reader over the body's contents.
     pub(crate) fn parse(der: &[u8]) -> Result<(Self, Reader<'_>), Error> {
+        Self::parse_with(der, false)
+    }
+
+    /// [`Envelope::parse`], the outer algorithm read as
+    /// [`SignatureAlgorithm::decode_whole_lenient`] reads it when
+    /// `lenient`.
+    pub(crate) fn parse_with(der: &[u8], lenient: bool) -> Result<(Self, Reader<'_>), Error> {
         let mut top = Reader::new(der);
         let outer = read_sequence_element(&mut top)?;
         let mut fields = top.encapsulated(outer.contents())?;
@@ -34,9 +41,13 @@ impl Envelope {
         let body = read_sequence_element(&mut fields)?;
         let algorithm_element = read_sequence_element(&mut fields)?;
         let signature: BitString = fields.read()?;
-        let algorithm = SignatureAlgorithm::decode_whole(
-            fields.encapsulated(&encode_element(&algorithm_element))?,
-        )?;
+        let algorithm_der = encode_element(&algorithm_element);
+        let algorithm_reader = fields.encapsulated(&algorithm_der)?;
+        let algorithm = if lenient {
+            SignatureAlgorithm::decode_whole_lenient(algorithm_reader)?
+        } else {
+            SignatureAlgorithm::decode_whole(algorithm_reader)?
+        };
         let body_reader = fields.encapsulated(body.contents())?;
         fields.finish()?;
         let place = |slice: &[u8]| {
@@ -87,13 +98,25 @@ impl Envelope {
         inner: Option<&[u8]>,
         key: &PublicKey,
     ) -> Result<(), Error> {
+        self.verify_over(self.body(der), der, inner, key)
+    }
+
+    /// [`Envelope::verify`], the signature checked over `body`: the body
+    /// as it was read when that was BER, which `der` holds as DER.
+    pub(crate) fn verify_over(
+        &self,
+        body: &[u8],
+        der: &[u8],
+        inner: Option<&[u8]>,
+        key: &PublicKey,
+    ) -> Result<(), Error> {
         if inner.is_some_and(|inner| inner != self.algorithm_der(der)) {
             return Err(Error::SignatureAlgorithmMismatch);
         }
         if self.unused_bits != 0 {
             return Err(Error::InvalidSignature);
         }
-        crate::sign::verify(&self.algorithm, key, self.body(der), self.signature(der))
+        crate::sign::verify(&self.algorithm, key, body, self.signature(der))
     }
 }
 

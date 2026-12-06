@@ -36,9 +36,10 @@
 # oracle makes here from fixed seeds (key_fixtures below), so every recording
 # makes the same files. It is snapshotted into rust/app-cases/files/keys/ and
 # copied into each case's folder before the case runs. The enc cases read
-# enc/ and the verify cases verify/, made the same way (enc_fixtures and
-# verify_fixtures below), and the sess_id cases sessions/, which holds files
-# kept as the oracles wrote them (session_fixtures below).
+# enc/, the verify cases verify/, and the x509 cases x509/, made the same
+# way (enc_fixtures, verify_fixtures and x509_fixtures below), and the
+# sess_id cases sessions/, which holds files kept as the oracles wrote them
+# (session_fixtures below).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 fixtures=
@@ -899,6 +900,88 @@ PEM
   cd - >/dev/null
 }
 
+# x509_fixtures DIR KEYS: the files the x509 cases read, made by the oracle
+# from the keys in KEYS. Every certificate is signed by a deterministic key
+# over fixed fields, so recording again makes the same files.
+# - ca.pem: a self-signed Ed25519 CA (KEYS/ED25519.pem) with a subject key
+#   identifier and an alternative name; ca.srl: the serial file that names
+#   02 as its last serial number.
+# - leaf.csr and leaf.csr.der: a request by ED448.pem with an email address
+#   in the subject, a subjectAltName and a keyUsage; mldsa.csr: one by
+#   ML-DSA-44.pem signed deterministically; bad.csr.der: leaf.csr.der with
+#   its last signature octet changed.
+# - mldsa.pem, slhdsa.pem, p256.pem, rsa.pem: self-signed certificates of
+#   those families with every common extension, for the text form.
+# - ext.cnf: extension sections, one per kind; inc/: files and a folder
+#   for the .include cases.
+x509_fixtures() {
+  local dir=$1 keys=$2 key
+  mkdir -p "$dir/inc/dir"
+  cd "$dir"
+  cat >ca.cnf <<'CNF'
+[ca]
+basicConstraints = critical, CA:TRUE
+keyUsage = critical, keyCertSign, cRLSign
+subjectKeyIdentifier = hash
+subjectAltName = DNS:ca.example
+[full]
+basicConstraints = critical, CA:TRUE, pathlen:1
+keyUsage = critical, digitalSignature, keyCertSign, cRLSign
+extendedKeyUsage = serverAuth, clientAuth, 1.2.3.4
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid, issuer:always
+subjectAltName = DNS:www.example, IP:192.0.2.1, IP:2001:db8::1, email:a@x.example, URI:https://x.example/, RID:1.2.3.4, otherName:1.3.6.1.4.1.311.20.2.3;UTF8:upn@x.example, dirName:dn
+issuerAltName = DNS:issuer.example
+authorityInfoAccess = OCSP;URI:http://ocsp.example/, caIssuers;URI:http://ca.example/ca.der
+crlDistributionPoints = URI:http://crl.example/a.crl, dp
+certificatePolicies = 2.5.29.32.0, @policy
+policyConstraints = requireExplicitPolicy:1
+inhibitAnyPolicy = 0
+nameConstraints = permitted;DNS:example, permitted;IP:192.0.2.0/255.255.255.0, excluded;email:bad.example
+nsComment = "a comment"
+tlsfeature = status_request
+[dn]
+C = US
+O = oxi-ssl
+CN = dirname
+[dp]
+fullname = URI:http://crl.example/b.crl
+reasons = keyCompromise, CACompromise
+CRLissuer = DNS:crl-issuer.example
+[policy]
+policyIdentifier = 1.2.3.4.5
+CPS.1 = https://cps.example/
+userNotice.1 = @notice
+[notice]
+explicitText = "Explicit text"
+organization = "oxi-ssl"
+noticeNumbers = 1, 2
+CNF
+  "$oracle" x509 -new -key "$keys/ED25519.pem" -subj '/C=US/O=oxi-ssl/CN=ca' -set_serial 1 \
+    -not_before 20260101000000Z -not_after 20360101000000Z -extfile ca.cnf -extensions ca -out ca.pem
+  printf '02\n' >ca.srl
+  "$oracle" req -new -key "$keys/ED448.pem" -subj '/C=US/O=oxi-ssl/CN=leaf/emailAddress=leaf@x.example' \
+    -addext 'subjectAltName=DNS:leaf.example' -addext 'keyUsage=critical,digitalSignature' -out leaf.csr
+  "$oracle" req -in leaf.csr -outform DER -out leaf.csr.der
+  "$oracle" req -new -key "$keys/ML-DSA-44.pem" -subj '/CN=mldsa' -sigopt deterministic:1 -out mldsa.csr
+  python3 -I -c 'import sys; d = bytearray(open(sys.argv[1], "rb").read()); d[-1] ^= 1; open(sys.argv[2], "wb").write(d)' \
+    leaf.csr.der bad.csr.der
+  for key in ML-DSA-65:mldsa SLH-DSA-SHA2-128f:slhdsa P-256:p256 RSA:rsa; do
+    local sigopt=()
+    case ${key%%:*} in
+      ML-DSA-* | SLH-DSA-*) sigopt=(-sigopt deterministic:1) ;;
+      P-*) sigopt=(-sigopt nonce-type:1) ;;
+    esac
+    "$oracle" x509 -new -key "$keys/${key%%:*}.pem" -subj "/C=US/O=oxi-ssl/CN=${key##*:}" -set_serial 2 \
+      -not_before 20260101000000Z -not_after 20360101000000Z "${sigopt[@]}" \
+      -extfile ca.cnf -extensions full -out "${key##*:}.pem"
+  done
+  printf '[e]\nnsComment = from-include\n' >inc/a.cnf
+  printf 'basicConstraints = CA:TRUE\n' >inc/dir/b.cnf
+  printf 'nsComment = skipped\n' >inc/dir/c.txt
+  cd - >/dev/null
+}
+
 # issue NAME KEY SUBJECT ISSUER SIGNER EXTENSIONS NOT_BEFORE NOT_AFTER: the
 # certificate NAME.pem for KEY.key, with the extensions given as config
 # lines (`\n` between them), serial 1 when ISSUER is `self` and it signs
@@ -1133,6 +1216,7 @@ if [ -n "$fixtures" ]; then
   key_fixtures "$fixtures/keys" </dev/null
   enc_fixtures "$fixtures/enc" </dev/null
   verify_fixtures "$fixtures/verify" </dev/null
+  x509_fixtures "$fixtures/x509" "$fixtures/keys" </dev/null
   session_fixtures "$fixtures/sessions"
   exit 0
 fi
@@ -1143,6 +1227,7 @@ export OPENSSL_CONF=/dev/null
 key_fixtures "$work/keys" </dev/null
 enc_fixtures "$work/enc" </dev/null
 verify_fixtures "$work/verify" </dev/null
+x509_fixtures "$work/x509" "$work/keys" </dev/null
 session_fixtures "$work/sessions"
 "$oracle" pkeyutl -verify -inkey "$work/keys/P-256.pub" -pubin -in "$work/keys/P-256.digest" \
   -sigfile "$work/keys/P-256.sig" >/dev/null
@@ -1151,6 +1236,7 @@ rust-anything app record "$work" --no-traps \
   --fresh keys \
   --fresh enc \
   --fresh verify \
+  --fresh x509 \
   --fresh sessions \
   --normalize "rand=$rand_regex" \
   --normalize "stack=$stack_regex" \

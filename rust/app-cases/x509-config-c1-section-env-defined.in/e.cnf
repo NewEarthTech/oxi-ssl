@@ -1,0 +1,4 @@
+[ENV]
+FOO=bar
+[e]
+nsComment = $ENV::FOO

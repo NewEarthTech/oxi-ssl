@@ -1,0 +1,4 @@
+subject=C=US, O=oxi-ssl, CN=leaf
+serial=02
+issuer=C=US, O=oxi-ssl, CN=int
+[..]

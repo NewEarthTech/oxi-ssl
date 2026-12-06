@@ -13,7 +13,9 @@
 //!   root last: a path never holds the same subject and key twice, so the
 //!   search reaches the honest link before its limits.
 //! - Thirty thousand distinct intermediates: the pool is deduplicated in
-//!   O(n log n).
+//!   O(n log n), so four times the pool takes well under eight times as
+//!   long, the fastest of interleaved rounds compared; the absolute bound
+//!   [`LARGE_POOL_BOUND`] is an ignored test, for an idle machine.
 //! - The review's two slow chains, `hostile/deep-rsa` (RSA-3072 keys with
 //!   a 3071-bit public exponent, 22 s before this round) and
 //!   `hostile/deep-nc` (100 excluded subtrees and 99 names in each of 100
@@ -40,7 +42,7 @@ use oxi_ssl_conformance::kat::vectors_dir;
 const HOSTILE_BOUND: Duration = Duration::from_secs(2);
 
 /// The longest verifying against the large pool may take, in a debug
-/// build at a load average of 20.
+/// build at a load average of 20 (an ignored test: at 61 it took 1.8 s).
 const LARGE_POOL_BOUND: Duration = Duration::from_secs(1);
 
 fn options() -> VerifyOptions {
@@ -198,33 +200,67 @@ fn a_tangle_with_the_honest_link_last_verifies() {
     assert!(result.is_ok(), "{result:?}");
 }
 
-#[test]
-fn a_large_pool_is_deduplicated_quickly() {
-    const POOL: u64 = 30_000;
+/// The leaf, a store holding its root, and for each of `sizes` a pool of
+/// that many distinct certificates and the leaf's issuer. The decoys are
+/// made without signing each: the serial number is the only field that
+/// changes, and their signatures no longer verify.
+fn large_pools<const N: usize>(
+    sizes: [u32; N],
+) -> (Certificate, TrustStore, [Vec<Certificate>; N]) {
     let (root_name, int_name) = (name("root"), name("intermediate"));
     let (root_key, int_key) = (key(1), key(5));
     let root = issue(1, &root_name, &root_key, &root_name, &root_key, true);
     let intermediate = issue(2, &root_name, &root_key, &int_name, &int_key, true);
     let leaf = issue(3, &int_name, &int_key, &name("leaf"), &key(4), false);
-    // Distinct certificates without signing each: the serial number is
-    // the only field that changes, and the signatures no longer verify.
     let template = issue(0x0100_0000, &name("x"), &key(7), &name("y"), &key(8), true);
     let der = template.to_der();
     let at = der
         .windows(4)
         .position(|window| window == [0x02, 0x04, 0x01, 0x00])
         .expect("serial");
-    let mut pool: Vec<Certificate> = (0..POOL)
-        .map(|index| {
-            let mut copy = der.to_vec();
-            let [_, a, b, c] = u32::try_from(index).expect("index").to_be_bytes();
-            copy[at + 3..at + 6].copy_from_slice(&[a, b, c]);
-            Certificate::from_der(&copy).expect("reads")
-        })
-        .collect();
-    pool.push(intermediate);
+    let pools = sizes.map(|size| {
+        let mut pool: Vec<Certificate> = (0..size)
+            .map(|index| {
+                let mut copy = der.to_vec();
+                let [_, a, b, c] = index.to_be_bytes();
+                copy[at + 3..at + 6].copy_from_slice(&[a, b, c]);
+                Certificate::from_der(&copy).expect("reads")
+            })
+            .collect();
+        pool.push(intermediate.clone());
+        pool
+    });
+    (leaf, store(&[&root]), pools)
+}
+
+#[test]
+fn a_large_pool_is_deduplicated_in_near_linear_time() {
+    // Timed in seven interleaved rounds, the fastest of each size compared,
+    // so load on the machine falls on both sizes alike.
+    let (leaf, trust, pools) = large_pools([7_500, 30_000]);
+    let mut best = [f64::MAX; 2];
+    for _ in 0..7 {
+        for (best, pool) in best.iter_mut().zip(&pools) {
+            let start = Instant::now();
+            let result = verify(&leaf, pool, &trust, &options());
+            *best = best.min(start.elapsed().as_secs_f64());
+            assert!(result.is_ok(), "{result:?}");
+        }
+    }
+    let [small, big] = best;
+    eprintln!("pools of 7,501 and 30,001 certificates: {small:.3} s and {big:.3} s (fastest of 7)");
+    // Four times the pool: O(n log n) work takes a little over four times
+    // as long; comparing each certificate with those before it takes
+    // sixteen.
+    assert!(big < small * 8.0 + 0.05, "{small:.3} s -> {big:.3} s");
+}
+
+#[test]
+#[ignore = "an absolute time bound, for an idle machine: run with --ignored"]
+fn a_large_pool_verifies_within_its_bound() {
+    let (leaf, trust, [pool]) = large_pools([30_000]);
     let start = Instant::now();
-    let result = verify(&leaf, &pool, &store(&[&root]), &options());
+    let result = verify(&leaf, &pool, &trust, &options());
     let elapsed = start.elapsed();
     eprintln!("a pool of {} certificates: {elapsed:?}", pool.len());
     assert!(result.is_ok(), "{result:?}");

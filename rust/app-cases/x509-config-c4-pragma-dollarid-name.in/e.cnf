@@ -1,0 +1,4 @@
+.pragma dollarid:true
+a$b=7
+[e]
+nsComment=${a$b}

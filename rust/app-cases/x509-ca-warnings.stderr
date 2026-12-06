@@ -1,0 +1,5 @@
+Warning: ignoring -CAkey option since -CA option is not given
+Warning: ignoring -CAkeyform option since -CA option is not given
+Warning: ignoring -CAserial option since -CA option is not given
+Warning: ignoring -CAcreateserial option since -CA option is not given
+[..]

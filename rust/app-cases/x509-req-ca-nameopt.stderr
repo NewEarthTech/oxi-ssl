@@ -1,0 +1,7 @@
+Certificate request self-signature ok
+subject=
+    countryName               = US
+    organizationName          = oxi-ssl
+    commonName                = leaf
+    emailAddress              = leaf@x.example
+[..]

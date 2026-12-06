@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["x509", "-new", "-key", "keys/ED25519.pem", "-subj", '/C=US/ST=s/L=l/O=o/OU=a+OU=b/CN=c\/d/emailAddress=e@x.example/DC=dc/serialNumber=7', "-set_serial", "1", "-noout", "-subject", "-nameopt", "RFC2253", "-not_before", "20260101000000Z", "-not_after", "20360101000000Z"]
+status.code = 0
+fs.sandbox = true

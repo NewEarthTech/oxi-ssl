@@ -1,0 +1,8 @@
+[e]
+certificatePolicies=@pol
+[pol]
+policyIdentifier=1.3.5.8
+CPS=x
+userNotice=@n
+[n]
+explicitText=t

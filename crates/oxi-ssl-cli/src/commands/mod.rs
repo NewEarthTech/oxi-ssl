@@ -15,6 +15,7 @@ mod s_server;
 mod sess_id;
 mod verify;
 mod version;
+mod x509;
 
 use oxi_ssl::hash::Algorithm;
 
@@ -88,6 +89,10 @@ pub const STANDARD: &[Command] = &[
     Command {
         name: "version",
         run: version::run,
+    },
+    Command {
+        name: "x509",
+        run: x509::run,
     },
 ];
 

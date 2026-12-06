@@ -1,0 +1,4 @@
+[e]
+keyUsage=critical,@ku
+[ku]
+a=digitalSignature

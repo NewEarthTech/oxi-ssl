@@ -1,0 +1,23 @@
+Certificate:
+    Data:
+        Version: 3 (0x2)
+        Serial Number: 1 (0x1)
+        Signature Algorithm: ED25519
+        Issuer: C=US, O=oxi-ssl, CN=root
+        Validity
+            Not Before: Jan  1 00:00:00 2026 GMT
+            Not After : Jan  1 00:00:00 2036 GMT
+        Subject: C=US, O=oxi-ssl, CN=root
+        X509v3 extensions:
+            X509v3 Basic Constraints: critical
+                CA:TRUE
+            X509v3 Key Usage: critical
+                Certificate Sign, CRL Sign
+            X509v3 Subject Key Identifier: 
+                90:7B:3F:2C:DA:F3:3D:47:9A:34:B5:FE:AA:92:64:AA:B5:F5:85:2C
+Trusted Uses:
+  TLS Web Server Authentication
+No Rejected Uses.
+Certificate may not verify: error certificate rejected
+Ignoring certificate rejection error
+[..]
