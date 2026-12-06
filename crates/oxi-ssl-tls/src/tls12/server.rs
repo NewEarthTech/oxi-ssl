@@ -14,9 +14,11 @@
 //!   WaitChangeCipherSpec ─ChangeCipherSpec→ WaitFinished ─Finished→ connected
 //! ```
 //!
-//! The server follows the client's preferences for the suite, the group,
-//! and the signature scheme, as OpenSSL does unless told otherwise
-//! (SSL_CTX_set_options(3), `SSL_OP_SERVER_PREFERENCE`), and takes only
+//! The server picks the suite in its own order of preference, which puts
+//! ChaCha20-Poly1305 first by default, where OpenSSL's follows the
+//! client's order unless told otherwise (SSL_CTX_set_options(3),
+//! `SSL_OP_CIPHER_SERVER_PREFERENCE`). It follows the client's preferences
+//! for the group and the signature scheme, as OpenSSL does, and takes only
 //! what its configuration allows. It resumes a session from a ticket it
 //! sealed (RFC 5077) or from its session cache (RFC 5246 §7.4.1.2), and
 //! only a session with the extended master secret (RFC 7627 §5.3); after a
@@ -30,7 +32,9 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 
 use oxi_ssl_pkcs::{PrivateKey, PublicKey};
+use oxi_ssl_pkey::dh;
 use oxi_ssl_pkey::rsa::RsaPrivateKey;
+use oxi_ssl_rand::Rng;
 use oxi_ssl_x509::Certificate;
 use zeroize::{Zeroize, Zeroizing};
 
@@ -47,9 +51,10 @@ use crate::group::KeyShare;
 use crate::message::{CertificateVerify, ClientHello, encode, encode_finished, kind};
 use crate::resumption::{SESSION_ID_LEN, Session12};
 use crate::tls12::client::{is_tls12_group, keys_for, master_secret_of};
+use crate::tls12::dhe;
 use crate::tls12::key_exchange::{Premaster, decrypt_premaster, psk_premaster};
 use crate::tls12::message::{
-    ClientKeyExchange, ECDSA_SIGN, NewSessionTicket12, PskServerKeyExchange, RSA_SIGN,
+    ClientKeyExchange, DhParams, ECDSA_SIGN, NewSessionTicket12, PskServerKeyExchange, RSA_SIGN,
     decode_certificate, encode_certificate, encode_certificate_request, encode_ecdh_params,
     encode_server_hello_done, encode_server_key_exchange, offers_uncompressed,
     read_renegotiation_info,
@@ -66,10 +71,6 @@ use crate::{
 /// The certificate the server signs with for one kind of suite, and the
 /// scheme.
 type Signing<'c> = (&'c CertifiedKey, SignatureScheme);
-
-/// The length of the key a server uses in place of a pre-shared key it
-/// does not have, so the handshake goes on and fails at Finished.
-const UNKNOWN_PSK_LEN: usize = 32;
 
 /// What a ClientHello offers that the server's TLS 1.2 answer is made
 /// from.
@@ -334,12 +335,16 @@ enum Plan<'c> {
     Psk,
     EcdhePsk(NamedGroup),
     RsaPsk(usize),
+    /// Sign the DH parameters of `group` and a new public value with this
+    /// certificate and scheme.
+    Dhe(Signing<'c>, dh::Group),
+    DhePsk(dh::Group),
 }
 
 /// The full handshake: ServerHello, the server's certificate unless the
-/// suite is PSK or ECDHE_PSK, its ServerKeyExchange as the key exchange
-/// needs one, a CertificateRequest when it asks for a client certificate,
-/// and ServerHelloDone.
+/// suite is PSK, ECDHE_PSK, or DHE_PSK, its ServerKeyExchange as the key
+/// exchange needs one, a CertificateRequest when it asks for a client
+/// certificate, and ServerHelloDone.
 fn full_handshake(
     config: Arc<ServerConfig>,
     hello: &ClientHello<'_>,
@@ -357,6 +362,18 @@ fn full_handshake(
             .find(|group| is_tls12_group(*group) && config.groups().contains(group)),
         None => config.groups().iter().copied().find(|g| is_tls12_group(*g)),
     };
+    // The group of a DHE suite (RFC 7919 §4): for a client that lists
+    // FFDHE groups, its first that the server takes, and none, so no DHE
+    // suite, when the server takes none of them; for one that lists none,
+    // the server's first.
+    let dhe_group = match offer.groups {
+        Some(list) if list.iter().any(dhe::is_ffdhe_code) => list
+            .iter()
+            .filter_map(NamedGroup::from_code)
+            .find(|group| config.dhe_groups().contains(group)),
+        _ => config.dhe_groups().first().copied(),
+    }
+    .and_then(dhe::ffdhe);
     let client_groups: Option<CodeSet> = offer.groups.map(|list| list.iter().collect());
     let chosen = config.certificates_for(offer.server_name.as_deref())?;
     let signing = |kind: Tls12Authentication| {
@@ -382,11 +399,13 @@ fn full_handshake(
     // Whether a suite the server could otherwise run wanted a group, so a
     // ClientHello with no group in common is told so.
     let mut wanted_group = false;
-    let (suite, plan) = hello
-        .cipher_suites
+    // The server's order, which puts ChaCha20-Poly1305 first by default,
+    // not the client's (ServerConfigBuilder::tls12_cipher_suites).
+    let (suite, plan) = config
+        .tls12_cipher_suites()
         .iter()
-        .filter_map(Tls12CipherSuite::from_code)
-        .filter(|suite| config.tls12_cipher_suites().contains(suite))
+        .copied()
+        .filter(|suite| offer.suites.contains(suite.code()))
         .find_map(|suite| {
             let kx = suite.key_exchange();
             let signing = match suite.authentication() {
@@ -394,10 +413,12 @@ fn full_handshake(
                 _ => usable[1],
             };
             let ready = match kx {
-                Tls12KeyExchange::Ecdhe => signing.is_some(),
+                Tls12KeyExchange::Ecdhe | Tls12KeyExchange::Dhe => signing.is_some(),
                 _ => !kx.uses_psk() || has_psk,
             };
-            if ready && kx.uses_ecdhe() && group.is_none() {
+            if ready
+                && ((kx.uses_ecdhe() && group.is_none()) || (kx.uses_dhe() && dhe_group.is_none()))
+            {
                 wanted_group = true;
             }
             let plan = match kx {
@@ -406,6 +427,8 @@ fn full_handshake(
                 Tls12KeyExchange::Psk => has_psk.then_some(Plan::Psk)?,
                 Tls12KeyExchange::EcdhePsk => Plan::EcdhePsk(group.filter(|_| has_psk)?),
                 Tls12KeyExchange::RsaPsk => Plan::RsaPsk(decrypting.filter(|_| has_psk)?),
+                Tls12KeyExchange::Dhe => Plan::Dhe(signing?, dhe_group?),
+                Tls12KeyExchange::DhePsk => Plan::DhePsk(dhe_group.filter(|_| has_psk)?),
             };
             Some((suite, plan))
         })
@@ -476,9 +499,9 @@ fn full_handshake(
     };
     core.send(&server_hello, cx)?;
     let certified = match plan {
-        Plan::Ecdhe((certified, _), _) => Some(certified),
+        Plan::Ecdhe((certified, _), _) | Plan::Dhe((certified, _), _) => Some(certified),
         Plan::Rsa(index) | Plan::RsaPsk(index) => chosen.candidates.get(index),
-        Plan::Psk | Plan::EcdhePsk(_) => None,
+        Plan::Psk | Plan::EcdhePsk(_) | Plan::DhePsk(_) => None,
     };
     if let Some(certified) = certified {
         let certificate = encode_certificate(certified.chain().iter().map(Certificate::to_der))?;
@@ -505,14 +528,55 @@ fn full_handshake(
             let message = PskServerKeyExchange {
                 hint: hint.unwrap_or_default(),
                 ecdhe: Some((group.code(), &public)),
+                dhe: None,
             };
             core.send(&message.encode()?, cx)?;
             (ServerKx::EcdhePsk(share), None, Some(group))
         }
+        // A key pair made for this handshake alone (RFC 7919 §5.2's short
+        // exponent, as OpenSSL draws it), which the ClientKeyExchange
+        // consumes.
+        Plan::Dhe((certified, scheme), group) => {
+            let (ephemeral, public) = dhe::Ephemeral::generate(group, cx.rng)?;
+            let params = DhParams {
+                p: group.p(),
+                g: group.g(),
+                ys: &public,
+            }
+            .encode()?;
+            let mut signed = Vec::with_capacity(64 + params.len());
+            signed.extend_from_slice(&core.client_random);
+            signed.extend_from_slice(&core.server_random);
+            signed.extend_from_slice(&params);
+            let signature = scheme.sign_tls12(certified.key(), &signed, cx.rng)?;
+            core.send(
+                &encode_server_key_exchange(&params, scheme.code(), &signature)?,
+                cx,
+            )?;
+            (ServerKx::Dhe(ephemeral), Some(scheme), dhe::named(group))
+        }
+        Plan::DhePsk(group) => {
+            let (ephemeral, public) = dhe::Ephemeral::generate(group, cx.rng)?;
+            let message = PskServerKeyExchange {
+                hint: hint.unwrap_or_default(),
+                ecdhe: None,
+                dhe: Some(DhParams {
+                    p: group.p(),
+                    g: group.g(),
+                    ys: &public,
+                }),
+            };
+            core.send(&message.encode()?, cx)?;
+            (ServerKx::DhePsk(ephemeral), None, dhe::named(group))
+        }
         Plan::Rsa(index) => (ServerKx::Rsa(index), None, None),
         Plan::Psk | Plan::RsaPsk(_) => {
             if let Some(hint) = hint {
-                let message = PskServerKeyExchange { hint, ecdhe: None };
+                let message = PskServerKeyExchange {
+                    hint,
+                    ecdhe: None,
+                    dhe: None,
+                };
                 core.send(&message.encode()?, cx)?;
             }
             match plan {
@@ -841,6 +905,10 @@ enum ServerKx {
     Psk,
     EcdhePsk(KeyShare),
     RsaPsk(usize),
+    /// The key pair made for this handshake, which the client's value
+    /// consumes.
+    Dhe(dhe::Ephemeral),
+    DhePsk(dhe::Ephemeral),
 }
 
 pub(crate) struct WaitClientKeyExchange {
@@ -888,6 +956,12 @@ impl WaitClientKeyExchange {
                 )?;
                 Premaster::Psk(psk_premaster(rsa.as_bytes(), &psk)?)
             }
+            ServerKx::Dhe(ephemeral) => Premaster::Dh(agree(ephemeral, message.exchange)?),
+            ServerKx::DhePsk(ephemeral) => {
+                let psk = pre_shared_key(&core, message.psk_identity, cx)?;
+                let z = agree(ephemeral, message.exchange)?;
+                Premaster::Psk(psk_premaster(z.as_bytes(), &psk)?)
+            }
         };
         core.messages.extend_from_slice(encoded);
         let master = master_secret_of(
@@ -914,24 +988,52 @@ impl WaitClientKeyExchange {
     }
 }
 
+/// `Z` of the server's key pair, which it consumes, with the client's
+/// value `yc`, checked in full first (RFC 7919 §4).
+fn agree(ephemeral: dhe::Ephemeral, yc: &[u8]) -> Result<dh::SharedSecret, Error> {
+    let group = ephemeral.group().ok_or(Error::KeyExchange)?;
+    let peer = dhe::peer_key(group, yc)?;
+    ephemeral.agree(&peer)
+}
+
 /// The key under the client's PSK identity, which the connection records;
 /// for an identity the server does not have, a random one, so the
 /// handshake goes on as with a wrong key and the client's Finished fails
-/// (RFC 4279 §2). The random key is drawn either way.
+/// (RFC 4279 §2).
 fn pre_shared_key(
     core: &Core,
     identity: Option<&[u8]>,
     cx: &mut Context<'_>,
 ) -> Result<Zeroizing<Vec<u8>>, Error> {
     let identity = identity.ok_or(Error::DecodeError)?;
-    let mut key = Zeroizing::new(alloc::vec![0u8; UNKNOWN_PSK_LEN]);
-    cx.rng.fill_bytes(&mut key).map_err(|_| Error::Random)?;
-    if let Some(psk) = core.config.psk_for(identity) {
+    let key = psk_or_stand_in(&core.config, identity, cx.rng)?;
+    cx.session.psk_identity = Some(identity.to_vec());
+    Ok(key)
+}
+
+/// The configured key under `identity`, or a random stand-in for an
+/// identity the server does not have, drawn either way and as long as the
+/// first configured key. The pre-master secret is then as long whether the
+/// identity exists or not, and so is the PRF's work over it: a stand-in of
+/// another length changes the blocks HMAC hashes, and with them the time
+/// the server takes to answer. Several configured keys of different
+/// lengths still show which length an identity's key has.
+///
+/// # Errors
+///
+/// [`Error::Random`] when `rng` fails.
+pub(crate) fn psk_or_stand_in(
+    config: &ServerConfig,
+    identity: &[u8],
+    rng: &mut dyn Rng,
+) -> Result<Zeroizing<Vec<u8>>, Error> {
+    let mut key = Zeroizing::new(alloc::vec![0u8; config.stand_in_psk_len()]);
+    rng.fill_bytes(&mut key).map_err(|_| Error::Random)?;
+    if let Some(psk) = config.psk_for(identity) {
         key.zeroize();
         key.clear();
         key.extend_from_slice(psk.key());
     }
-    cx.session.psk_identity = Some(identity.to_vec());
     Ok(key)
 }
 

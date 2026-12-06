@@ -110,9 +110,17 @@ impl CipherSuite {
         }
     }
 
-    /// The suite with IANA code point `code`, if it is one of these.
-    pub fn from_code(code: u16) -> Option<Self> {
-        Self::ALL.iter().copied().find(|suite| suite.code() == code)
+    /// The suite with IANA code point `code`, if it is one of these. A
+    /// match, not a walk of [`ALL`](Self::ALL): the constant-time scan
+    /// counts a table read through a pointer as secret, and a ticket's
+    /// suite is read where the scan follows its plaintext.
+    pub const fn from_code(code: u16) -> Option<Self> {
+        match code {
+            0x1301 => Some(Self::Aes128GcmSha256),
+            0x1302 => Some(Self::Aes256GcmSha384),
+            0x1303 => Some(Self::ChaCha20Poly1305Sha256),
+            _ => None,
+        }
     }
 
     /// The IANA name, which is also the name the oracle prints and accepts

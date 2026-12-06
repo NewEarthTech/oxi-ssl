@@ -1,6 +1,6 @@
-//! The pre-master secrets TLS 1.2 agrees on outside ECDHE: RSA's, which
-//! the client encrypts to the server's key (RFC 5246 §7.4.7.1), and the
-//! pre-shared-key forms (RFC 4279 §2 and §4, RFC 5489 §2).
+//! The pre-master secrets TLS 1.2 agrees on outside ECDHE and DHE: RSA's,
+//! which the client encrypts to the server's key (RFC 5246 §7.4.7.1), and
+//! the pre-shared-key forms (RFC 4279 §2, §3, and §4, RFC 5489 §2).
 //!
 //! The server reads an RSA-encrypted pre-master secret without an oracle:
 //! the decryption rejects a bad padding implicitly
@@ -44,6 +44,9 @@ impl Drop for RsaPremaster {
 /// wiped on drop.
 pub(crate) enum Premaster {
     Shared(SharedSecret),
+    /// A DHE agreement's `Z`, its leading zero bytes stripped (RFC 5246
+    /// §8.1.2).
+    Dh(oxi_ssl_pkey::dh::SharedSecret),
     Rsa(RsaPremaster),
     Psk(Zeroizing<Vec<u8>>),
 }
@@ -52,6 +55,7 @@ impl Premaster {
     pub(crate) fn as_bytes(&self) -> &[u8] {
         match self {
             Self::Shared(secret) => secret.as_bytes(),
+            Self::Dh(secret) => secret.as_bytes(),
             Self::Rsa(secret) => secret.as_bytes(),
             Self::Psk(secret) => secret,
         }
@@ -114,22 +118,43 @@ pub(crate) fn decrypt_premaster(
     rng.fill_bytes(&mut *random).map_err(|_| Error::Random)?;
     let mut rng = rng;
     let decrypted = key.decrypt_pkcs1v15_block(encrypted, &mut rng);
-    let mut premaster = RsaPremaster(Box::new([0; RSA_PREMASTER_LEN]));
-    match decrypted {
-        // A key shorter than the pre-master secret's padding decrypts
-        // nothing usable; its block is public in length.
-        Ok((block, length)) if block.len() >= RSA_PREMASTER_LEN => {
-            select_premaster(&block, &length, client_version, &random, &mut premaster.0);
-        }
-        Ok(_) | Err(oxi_ssl_pkey::rsa::Error::CiphertextOutOfRange) => {
-            premaster.0.copy_from_slice(&*random);
-        }
+    // What the decryption's outcome shows anyone: whether it ran, which the
+    // ciphertext and the public key decide, and its errors, which come from
+    // the generator or a fault. A ciphertext not below the modulus gives no
+    // block, and the random bytes stand in.
+    let (block, length): (&[u8], &u32) = match &decrypted {
+        Ok((block, length)) => (block, length),
+        Err(oxi_ssl_pkey::rsa::Error::CiphertextOutOfRange) => (&[], &0),
         Err(oxi_ssl_pkey::rsa::Error::Rng(_) | oxi_ssl_pkey::rsa::Error::RandomnessRejected) => {
             return Err(Error::Random);
         }
         Err(_) => return Err(Error::KeyExchange),
-    }
+    };
+    let mut premaster = RsaPremaster(Box::new([0; RSA_PREMASTER_LEN]));
+    take_premaster(block, length, &random, client_version, &mut premaster.0);
     Ok(premaster)
+}
+
+/// The pre-master secret from what the decryption gave: `block`, the
+/// decrypted block with its message's `length` beside it, or nothing, and
+/// the 48 `random` bytes drawn before it. Every one of the three is
+/// secret, so this is not inlined, and `scripts/ct-check.sh` scans it as a
+/// root with all three named (`scripts/ct-scans/tls-tls12.scan`); its one
+/// branch is on the block's length, the modulus's, which is public. A key
+/// shorter than the pre-master secret's padding decrypts nothing usable.
+#[inline(never)]
+pub(crate) fn take_premaster(
+    block: &[u8],
+    length: &u32,
+    random: &[u8; RSA_PREMASTER_LEN],
+    client_version: u16,
+    out: &mut [u8; RSA_PREMASTER_LEN],
+) {
+    if block.len() >= RSA_PREMASTER_LEN {
+        select_premaster(block, length, client_version, random, out);
+    } else {
+        out.copy_from_slice(random);
+    }
 }
 
 /// RFC 5246 §7.4.7.1's choice, in constant time: `out` is the first 48
@@ -186,7 +211,7 @@ pub(crate) fn psk_premaster(other_secret: &[u8], psk: &[u8]) -> Result<Zeroizing
 
 #[cfg(test)]
 mod tests {
-    use super::{RSA_PREMASTER_LEN, psk_premaster, select_premaster};
+    use super::{RSA_PREMASTER_LEN, psk_premaster, select_premaster, take_premaster};
 
     #[test]
     fn psk_premasters_are_rfc_4279s() {
@@ -211,8 +236,19 @@ mod tests {
             select_premaster(&block, &length, version, &random, &mut out);
             assert_eq!(out, random, "{length} {version:#06x}");
         }
-        block[1] = 1;
-        select_premaster(&block, &48, 0x0303, &random, &mut out);
-        assert_eq!(out, random);
+        // Either byte of the version wrong: 03 01, then 02 03 and 00 03.
+        for version in [[3, 1], [2, 3], [0, 3]] {
+            block[..2].copy_from_slice(&version);
+            select_premaster(&block, &48, 0x0303, &random, &mut out);
+            assert_eq!(out, random, "{version:?}");
+        }
+        // No block, or one too short to hold the secret: the random bytes.
+        block[..2].copy_from_slice(&[3, 3]);
+        take_premaster(&block, &48, &random, 0x0303, &mut out);
+        assert_eq!(out[..], block[..48]);
+        for short in [&[][..], &block[..47]] {
+            take_premaster(short, &48, &random, 0x0303, &mut out);
+            assert_eq!(out, random);
+        }
     }
 }

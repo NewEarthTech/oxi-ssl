@@ -12,7 +12,6 @@
 //! for as long as the freshness check of §8.3 would still pass a replay of
 //! it, and holds at most a fixed number of them.
 
-use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
@@ -47,6 +46,7 @@ const HEADER_LEN: usize = 3;
 /// What a sealed ticket adds to its plaintext: the key's name, the nonce,
 /// the header, and the tag.
 const SEAL_OVERHEAD: usize = NAME_LEN + NONCE_LEN + HEADER_LEN + TAG_LEN;
+
 /// The kind of a TLS 1.3 ticket, the version of its plaintext layout.
 const TLS13_TICKET: u8 = 1;
 /// The kind of a TLS 1.2 ticket (RFC 5077).
@@ -76,27 +76,30 @@ impl TicketKey {
 
     /// A key and name drawn from `rng`.
     ///
-    /// The draw lands in a buffer on the stack that is wiped once the key
-    /// is in its heap home, so whether the generator worked is known
-    /// before any secret is; the key is then expanded from the heap. It is
-    /// not inlined, so `scripts/ct-check.sh` scans it as a root
-    /// (`scripts/ct-scans/tls-key-schedule.scan`).
+    /// The draw lands in a buffer wiped on return, and whether the
+    /// generator worked is known before any secret is read; the name and
+    /// the key are then taken from it by `TicketKey::from_drawn`.
     ///
     /// # Errors
     ///
     /// [`Error::Random`] when `rng` fails.
-    #[inline(never)]
     pub fn generate(rng: &mut dyn Rng) -> Result<Self, Error> {
-        let mut drawn = [0u8; NAME_LEN + 32];
-        let filled = rng.fill_bytes(&mut drawn);
-        let mut key = Box::new([0u8; 32]);
-        key.copy_from_slice(&drawn[NAME_LEN..]);
-        drawn[NAME_LEN..].zeroize();
-        let mut name = [0u8; NAME_LEN];
-        name.copy_from_slice(&drawn[..NAME_LEN]);
-        let made = filled.map(|()| Self::new(name, &key));
-        key.zeroize();
-        made.map_err(|_| Error::Random)
+        let mut drawn = Zeroizing::new([0u8; NAME_LEN + 32]);
+        rng.fill_bytes(&mut *drawn).map_err(|_| Error::Random)?;
+        Ok(Self::from_drawn(&drawn))
+    }
+
+    /// The name, then the key, from `drawn`, and the key expanded. It is not
+    /// inlined, so `scripts/ct-check.sh` scans it as a root with `drawn`
+    /// named (`scripts/ct-scans/tls-key-schedule.scan`).
+    #[inline(never)]
+    fn from_drawn(drawn: &[u8; NAME_LEN + 32]) -> Self {
+        let (name, key) = drawn.split_at(NAME_LEN);
+        let mut owned_name = [0u8; NAME_LEN];
+        owned_name.copy_from_slice(name);
+        let mut owned_key = Zeroizing::new([0u8; 32]);
+        owned_key.copy_from_slice(key);
+        Self::new(owned_name, &owned_key)
     }
 
     /// The key's name.
@@ -138,11 +141,14 @@ impl TicketKeys {
         }
     }
 
+    /// The key named `name`.
     fn find(&self, name: &[u8]) -> Option<&TicketKey> {
-        core::iter::once(&self.current)
-            .chain(&self.previous)
-            .map(|key| &**key)
-            .find(|key| key.name[..] == *name)
+        for key in core::iter::once(&self.current).chain(&self.previous) {
+            if key.name[..] == *name {
+                return Some(key);
+            }
+        }
+        None
     }
 
     /// A ticket: the current key's name, a nonce from `rng`, `header` in
@@ -188,11 +194,20 @@ impl TicketKeys {
     }
 
     /// Opens a ticket sealed under one of these keys whose header is of
-    /// `kind`: the suite code point of its header and its plaintext, or
-    /// `None` for a ticket of another kind, one no key of the server
-    /// sealed, or one that fails its tag. A ticket the server cannot open
-    /// is passed over (§4.3.11).
-    fn open(&self, kind: u8, ticket: &[u8]) -> Option<(u16, Zeroizing<Vec<u8>>)> {
+    /// `kind`, and gives `read` the suite code point of its header and its
+    /// plaintext; `None` for a ticket of another kind, one no key of the
+    /// server sealed, or one that fails its tag. A ticket the server cannot
+    /// open is passed over (§4.3.11).
+    ///
+    /// The plaintext is read only in `read`, each `decode` below, which the
+    /// constant-time scan roots with the plaintext named
+    /// (`scripts/ct-scans/tls-ticket.scan`); the callers never hold it.
+    fn open_ticket<T>(
+        &self,
+        kind: u8,
+        ticket: &[u8],
+        read: impl FnOnce(u16, &[u8]) -> Option<T>,
+    ) -> Option<T> {
         if ticket.len() < SEAL_OVERHEAD {
             return None;
         }
@@ -202,6 +217,7 @@ impl TicketKeys {
         if header[0] != kind {
             return None;
         }
+        let code = u16::from_be_bytes([header[1], header[2]]);
         let key = self.find(name)?;
         let (sealed, tag) = rest.split_at(rest.len() - TAG_LEN);
         let tag = Tag::from(<[u8; TAG_LEN]>::try_from(tag).ok()?);
@@ -209,14 +225,14 @@ impl TicketKeys {
         aad[..NAME_LEN].copy_from_slice(name);
         aad[NAME_LEN + NONCE_LEN..].copy_from_slice(header);
         let aad = additional_data(&aad);
-        let mut body = Zeroizing::new(Vec::with_capacity(sealed.len()));
-        body.extend_from_slice(sealed);
+        let mut body = Zeroizing::new(alloc::vec![0u8; sealed.len()]);
+        body.copy_from_slice(sealed);
         #[cfg(test)]
         opened::count(sealed.len());
         if !bool::from(open_sealed(&key.aead, nonce, &aad, &mut body, &tag)) {
             return None;
         }
-        Some((u16::from_be_bytes([header[1], header[2]]), body))
+        read(code, &body)
     }
 }
 
@@ -337,19 +353,20 @@ impl SessionState {
     /// fails its tag: a ticket the server cannot open is passed over
     /// (§4.3.11).
     pub(crate) fn open(keys: &TicketKeys, ticket: &[u8]) -> Option<Self> {
-        let (code, body) = keys.open(TLS13_TICKET, ticket)?;
-        Self::decode(CipherSuite::from_code(code)?, &body)
+        keys.open_ticket(TLS13_TICKET, ticket, Self::decode)
     }
 
-    /// The state in an opened ticket's plaintext `body`, for `suite`: the
-    /// PSK, whose length the suite gives, at the front, the fixed fields
-    /// after it, and the public parameters, which
-    /// [`SessionState::assemble`] reads. Only lengths that `suite` and
+    /// The state in an opened ticket's plaintext `body`, for the suite of
+    /// code point `code`: the PSK, whose length the suite gives, at the
+    /// front, the fixed fields after it, and the public parameters, which
+    /// [`SessionState::assemble`] reads. Only lengths that the suite and
     /// `body.len()` give decide anything here, so it is not inlined, and
     /// `scripts/ct-check.sh` scans it as a root with `body` named
-    /// (`scripts/ct-scans/tls-ticket.scan`).
+    /// (`scripts/ct-scans/tls-ticket.scan`). The plaintext goes from
+    /// [`TicketKeys::open_ticket`] straight here, and nothing else reads it.
     #[inline(never)]
-    fn decode(suite: CipherSuite, body: &[u8]) -> Option<Self> {
+    fn decode(code: u16, body: &[u8]) -> Option<Self> {
+        let suite = CipherSuite::from_code(code)?;
         let psk_len = suite.hash_len();
         if body.len() < psk_len + FIXED_LEN {
             return None;
@@ -530,18 +547,19 @@ impl Session12 {
     /// one that fails its tag: a server that cannot open a ticket runs a
     /// full handshake (RFC 5077 §3.4).
     pub(crate) fn open(keys: &TicketKeys, ticket: &[u8]) -> Option<Self> {
-        let (code, body) = keys.open(TLS12_TICKET, ticket)?;
-        Self::decode(Tls12CipherSuite::from_code(code)?, &body)
+        keys.open_ticket(TLS12_TICKET, ticket, Self::decode)
     }
 
-    /// The session in an opened ticket's plaintext `body`, for `suite`:
-    /// the master secret at the front, the fixed fields after it, and the
-    /// public parameters, which [`Session12::assemble`] reads. Only the
-    /// length of `body` decides anything here, so it is not inlined, and
-    /// `scripts/ct-check.sh` scans it as a root with `body` named
-    /// (`scripts/ct-scans/tls-ticket.scan`).
+    /// The session in an opened ticket's plaintext `body`, for the suite of
+    /// code point `code`: the master secret at the front, the fixed fields
+    /// after it, and the public parameters, which [`Session12::assemble`]
+    /// reads. Only the length of `body` decides anything here, so it is not
+    /// inlined, and `scripts/ct-check.sh` scans it as a root with `body`
+    /// named (`scripts/ct-scans/tls-ticket.scan`). The plaintext goes from
+    /// [`TicketKeys::open_ticket`] straight here, and nothing else reads it.
     #[inline(never)]
-    fn decode(suite: Tls12CipherSuite, body: &[u8]) -> Option<Self> {
+    fn decode(code: u16, body: &[u8]) -> Option<Self> {
+        let suite = Tls12CipherSuite::from_code(code)?;
         if body.len() < MASTER_SECRET_LEN + FIXED12_LEN {
             return None;
         }

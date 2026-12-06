@@ -299,9 +299,7 @@ pub(crate) fn client_refuses(
     let flight = change(&server.take_output(), &pair);
     let error = client.receive(&flight, NOW).expect_err("refused");
     let output = client.take_output();
-    let suite = client
-        .cipher_suite()
-        .unwrap_or(CipherSuite::Aes256GcmSha384);
+    let suite = client.cipher_suite().unwrap_or(crate::tests::DEFAULT_SUITE);
     let alert = if records(&output).last().is_some_and(|(t, _)| *t == 23) {
         let secret = pair.client_log.secret("CLIENT_HANDSHAKE_TRAFFIC_SECRET");
         alert(&output, Some((suite, &secret)))
@@ -320,7 +318,7 @@ fn a_flipped_finished_byte_is_decrypt_error() {
     let refused = client_refuses(single_group(NamedGroup::X25519), |flight, pair| {
         rewrite_flight(
             flight,
-            CipherSuite::Aes256GcmSha384,
+            crate::tests::DEFAULT_SUITE,
             &server_handshake_secret(pair),
             |messages| {
                 let finished = messages.last_mut().expect("Finished");
@@ -340,7 +338,7 @@ fn a_missing_certificate_verify_is_unexpected_message() {
     let refused = client_refuses(single_group(NamedGroup::X25519), |flight, pair| {
         rewrite_flight(
             flight,
-            CipherSuite::Aes256GcmSha384,
+            crate::tests::DEFAULT_SUITE,
             &server_handshake_secret(pair),
             |messages| {
                 messages.retain(|message| message[0] != kind::CERTIFICATE_VERIFY);
@@ -361,7 +359,7 @@ fn a_certificate_verify_over_the_wrong_transcript_is_decrypt_error() {
     let refused = client_refuses(single_group(NamedGroup::X25519), |flight, pair| {
         rewrite_flight(
             flight,
-            CipherSuite::Aes256GcmSha384,
+            crate::tests::DEFAULT_SUITE,
             &server_handshake_secret(pair),
             |messages| {
                 let index = messages
@@ -370,9 +368,7 @@ fn a_certificate_verify_over_the_wrong_transcript_is_decrypt_error() {
                     .expect("CertificateVerify");
                 let mut wrong = Transcript::new();
                 wrong.add(b"another handshake");
-                wrong
-                    .select(CipherSuite::Aes256GcmSha384)
-                    .expect("selected");
+                wrong.select(crate::tests::DEFAULT_SUITE).expect("selected");
                 let content = certificate_verify_content(
                     Signer::Server,
                     wrong.hash().expect("hash").as_bytes(),
@@ -585,7 +581,7 @@ fn an_unoffered_server_extension_is_unsupported_extension() {
     let refused = client_refuses(single_group(NamedGroup::X25519), |flight, pair| {
         rewrite_flight(
             flight,
-            CipherSuite::Aes256GcmSha384,
+            crate::tests::DEFAULT_SUITE,
             &server_handshake_secret(pair),
             |messages| {
                 let mut w = Writer::new();
@@ -718,7 +714,7 @@ fn a_flipped_client_finished_byte_is_decrypt_error() {
     let secret = pair.client_log.secret("CLIENT_HANDSHAKE_TRAFFIC_SECRET");
     let flight = rewrite_flight(
         &client.take_output(),
-        CipherSuite::Aes256GcmSha384,
+        crate::tests::DEFAULT_SUITE,
         &secret,
         |messages| {
             let last = messages[0].len() - 1;
@@ -732,7 +728,7 @@ fn a_flipped_client_finished_byte_is_decrypt_error() {
             error,
             alert(
                 &server.take_output(),
-                Some((CipherSuite::Aes256GcmSha384, &secret))
+                Some((crate::tests::DEFAULT_SUITE, &secret))
             )
         ),
         (Error::BadFinished, AlertDescription::DecryptError)
@@ -829,7 +825,7 @@ fn a_known_extension_in_the_wrong_message_is_illegal_parameter() {
     let refused = client_refuses(single_group(NamedGroup::X25519), |flight, pair| {
         rewrite_flight(
             flight,
-            CipherSuite::Aes256GcmSha384,
+            crate::tests::DEFAULT_SUITE,
             &server_handshake_secret(pair),
             |messages| {
                 let mut w = Writer::new();
@@ -947,7 +943,7 @@ fn server_flight_refused(
     client_refuses(pair, |flight, pair| {
         rewrite_flight(
             flight,
-            CipherSuite::Aes256GcmSha384,
+            crate::tests::DEFAULT_SUITE,
             &server_handshake_secret(pair),
             change,
         )
@@ -1088,7 +1084,7 @@ fn a_client_certificate_with_a_context_is_illegal_parameter() {
     let secret = pair.client_log.secret("CLIENT_HANDSHAKE_TRAFFIC_SECRET");
     let flight = rewrite_flight(
         &client.take_output(),
-        CipherSuite::Aes256GcmSha384,
+        crate::tests::DEFAULT_SUITE,
         &secret,
         |messages| {
             let mut body = alloc::vec![1, 7];
@@ -1103,7 +1099,7 @@ fn a_client_certificate_with_a_context_is_illegal_parameter() {
             error,
             alert(
                 &server.take_output(),
-                Some((CipherSuite::Aes256GcmSha384, &secret))
+                Some((crate::tests::DEFAULT_SUITE, &secret))
             )
         ),
         (Error::IllegalParameter, AlertDescription::IllegalParameter)

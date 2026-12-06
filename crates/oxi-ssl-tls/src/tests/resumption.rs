@@ -190,7 +190,7 @@ fn hello_with_modes(client: &mut Connection, store: &MemorySessionStore, modes: 
             w.vec16(|w| w.bytes(&ticket.identity));
             w.u32(ticket.obfuscated_age(NOW));
         });
-        w.vec16(|w| w.vec8(|w| w.bytes(&[0; 48])));
+        w.vec16(|w| w.vec8(|w| w.bytes(&alloc::vec![0; ticket.suite.hash_len()])));
         let at = find(extensions, PRE_SHARED_KEY);
         extensions[at].1 = w.finish().expect("fits");
     });
@@ -253,7 +253,7 @@ fn a_binder_count_unlike_the_identity_count_is_illegal_parameter() {
         let at = find(extensions, PRE_SHARED_KEY);
         let data = &mut extensions[at].1;
         // Append a second binder of 32 bytes to the binders list.
-        let binders_at = data.len() - (2 + 1 + 48);
+        let binders_at = data.len() - (2 + 1 + crate::tests::DEFAULT_SUITE.hash_len());
         let len = u16::from_be_bytes([data[binders_at], data[binders_at + 1]]) + 33;
         data[binders_at..binders_at + 2].copy_from_slice(&len.to_be_bytes());
         data.push(32);
@@ -289,17 +289,15 @@ fn a_client_drops_a_ticket_past_its_lifetime() {
 
 #[test]
 fn a_ticket_of_another_hash_is_passed_over() {
-    // The ticket comes from an AES-256-GCM-SHA384 session; a server that
-    // now chooses a SHA-256 suite cannot use it (§4.3.11).
+    // The ticket comes from a session of the default suite; a server that
+    // now chooses a suite of another hash cannot use it (§4.3.11).
+    let other = super::of_another_hash(crate::tests::DEFAULT_SUITE);
     let (pair, _) = resumable(|c| c, |s| s);
     run(&pair, 310);
     let sha256 = pair_with(
         ml_dsa_key(40),
         |c| c,
-        |s| {
-            s.ticket_key(ticket_key(7))
-                .cipher_suites(&[CipherSuite::Aes128GcmSha256])
-        },
+        |s| s.ticket_key(ticket_key(7)).cipher_suites(&[other]),
     );
     let pair = Pair {
         server: Arc::clone(&sha256.server),
@@ -406,7 +404,7 @@ fn a_server_hello_selecting_a_second_identity_or_another_hash_is_illegal_paramet
                 let at = find(&hello.extensions, PRE_SHARED_KEY);
                 hello.extensions[at].1 = alloc::vec![0, 1];
             } else {
-                hello.suite = CipherSuite::Aes128GcmSha256.code();
+                hello.suite = super::of_another_hash(crate::tests::DEFAULT_SUITE).code();
             }
         });
         assert_eq!(
@@ -445,7 +443,7 @@ fn ticket_record(pair: &Pair, after: usize, lifetime: u32) -> Vec<u8> {
     .expect("encodes");
     let secret = pair.server_log.secret("SERVER_TRAFFIC_SECRET_0");
     let mut sealer = crate::Sealer::new(
-        crate::TrafficSecret::from_bytes(CipherSuite::Aes256GcmSha384, &secret)
+        crate::TrafficSecret::from_bytes(crate::tests::DEFAULT_SUITE, &secret)
             .expect("secret")
             .traffic_keys()
             .expect("keys"),
@@ -540,7 +538,8 @@ fn a_server_tries_the_first_eight_identities_only() {
         let decoy = [7u8; 64];
         let mut identities: Vec<(&[u8], u32)> = alloc::vec![(&decoy[..], age); place - 1];
         identities.push((&ticket.identity, age));
-        let binders_len = 2 + identities.len() * 49;
+        let hash_len = ticket.suite.hash_len();
+        let binders_len = 2 + identities.len() * (1 + hash_len);
         let record = rewrite_client_hello(&client.take_output(), |extensions| {
             let at = find(extensions, PRE_SHARED_KEY);
             let mut w = crate::codec::Writer::new();
@@ -552,7 +551,7 @@ fn a_server_tries_the_first_eight_identities_only() {
             });
             w.vec16(|w| {
                 for _ in &identities {
-                    w.vec8(|w| w.bytes(&[0; 48]));
+                    w.vec8(|w| w.bytes(&alloc::vec![0; hash_len]));
                 }
             });
             extensions[at].1 = w.finish().expect("fits");
@@ -568,7 +567,7 @@ fn a_server_tries_the_first_eight_identities_only() {
             .expect("finished key")
             .verify_data(&transcript.hash_with(&message[..cut]).expect("hash"))
             .expect("binder");
-        let at = message.len() - 48;
+        let at = message.len() - hash_len;
         message[at..].copy_from_slice(binder.as_bytes());
         server
             .receive(&super::refusals::record(22, &message), NOW)
