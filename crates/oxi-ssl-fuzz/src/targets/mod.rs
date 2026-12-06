@@ -9,6 +9,7 @@ mod handshake;
 mod handshake12;
 mod keys;
 mod pem;
+mod pkcs12;
 mod request;
 mod revocation;
 mod selftest;
@@ -371,6 +372,24 @@ pub const TARGETS: &[Target] = &[
         memory_mb: 512,
         timeout_ms: 2_000,
         run: tls::run,
+    },
+    Target {
+        name: "pkcs12",
+        about: "PKCS #12 files read, the MAC checked, every safe and shrouded key decrypted under a 64-iteration cap, and written back",
+        format: Format::Der,
+        seeds: &[
+            "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/pkcs12/files/*.p12",
+            "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/pkcs12/legacy/*.p12",
+            "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/pkcs12/unsupported/*.p12",
+            "crates/oxi-ssl-fuzz/corpus/pkcs12/*",
+        ],
+        generate: pkcs12::seeds,
+        invariant: Invariant::RoundTrip,
+        max_len: 1 << 16,
+        files: &[],
+        memory_mb: 512,
+        timeout_ms: 10_000,
+        run: pkcs12::run,
     },
 ];
 
