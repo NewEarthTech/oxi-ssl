@@ -152,9 +152,17 @@ impl Test {
     fn random_base(&self, rng: &mut impl Rng) -> Result<Residue, Error> {
         let mut random = Zeroizing::new(vec![0u8; 8 * self.w_minus_3.nlimbs() + 8]);
         rng.fill_bytes(&mut random)?;
-        let mut base = Uint::from_be_bytes(&random).rem(&self.w_minus_3);
+        Ok(self.base(&random))
+    }
+
+    /// The base [`Test::random_base`] makes of the random bytes it draws.
+    /// Not generic and out of line, so the constant-time scan
+    /// (scripts/ct-scans/rsa-bignum.scan) roots it.
+    #[inline(never)]
+    fn base(&self, random: &[u8]) -> Residue {
+        let mut base = Uint::from_be_bytes(random).rem(&self.w_minus_3);
         base.add_assign(&Uint::from_u64(2, 1));
-        Ok(self.modulus.to_residue(&base))
+        self.modulus.to_residue(&base)
     }
 
     /// One round, steps 4.3 to 4.6: whether `z = base^m` is 1, or one of

@@ -1,6 +1,7 @@
 //! CTR_DRBG with AES-256 and the derivation function (NIST SP 800-90A Rev. 1,
 //! §10.2.1 and §10.3.2), the DRBG OpenSSL uses by default.
 
+use alloc::boxed::Box;
 use core::fmt;
 
 use oxi_ssl_symm::{Aes256, BLOCK_SIZE};
@@ -132,7 +133,6 @@ impl<E: EntropySource> CtrDrbg<E> {
         check_len(entropy_input, ENTROPY_LEN)?;
         check_len(nonce, NONCE_LEN)?;
         check_len(personalization, 0)?;
-        let mut seed_material = block_cipher_df(&[entropy_input, nonce, personalization])?;
         let mut drbg = Self {
             source,
             key: Aes256::new(&[0; KEY_LEN]),
@@ -140,8 +140,11 @@ impl<E: EntropySource> CtrDrbg<E> {
             reseed_counter: 1,
             prediction_resistance: false,
         };
-        drbg.update(&seed_material);
-        seed_material.zeroize();
+        seed(
+            &mut drbg.key,
+            &mut drbg.v,
+            &[entropy_input, nonce, personalization],
+        )?;
         Ok(drbg)
     }
 
@@ -183,9 +186,7 @@ impl<E: EntropySource> CtrDrbg<E> {
     ) -> Result<(), Error> {
         check_len(entropy_input, ENTROPY_LEN)?;
         check_len(additional, 0)?;
-        let mut seed_material = block_cipher_df(&[entropy_input, additional])?;
-        self.update(&seed_material);
-        seed_material.zeroize();
+        seed(&mut self.key, &mut self.v, &[entropy_input, additional])?;
         self.reseed_counter = 1;
         Ok(())
     }
@@ -229,49 +230,9 @@ impl<E> CtrDrbg<E> {
     /// CTR_DRBG_Generate_algorithm (SP 800-90A §10.2.1.5.2) without the
     /// reseed check, for a request of at most [`MAX_REQUEST`] bytes.
     fn generate_algorithm(&mut self, out: &mut [u8], additional: &[u8]) -> Result<(), Error> {
-        let mut additional_input = [0u8; SEED_LEN];
-        if !additional.is_empty() {
-            additional_input = block_cipher_df(&[additional])?;
-            self.update(&additional_input);
-        }
-        let mut blocks = [[0u8; BLOCK_SIZE]; 4];
-        for chunk in out.chunks_mut(blocks.len() * BLOCK_SIZE) {
-            let used = &mut blocks[..chunk.len().div_ceil(BLOCK_SIZE)];
-            for block in used.iter_mut() {
-                *block = self.next_counter_block();
-            }
-            self.key.encrypt_blocks(used);
-            chunk.copy_from_slice(&used.as_flattened()[..chunk.len()]);
-        }
-        blocks.zeroize();
-        self.update(&additional_input);
-        additional_input.zeroize();
+        generate(&mut self.key, &mut self.v, out, additional)?;
         self.reseed_counter += 1;
         Ok(())
-    }
-
-    /// Increment V modulo 2^128 and return it as a block.
-    fn next_counter_block(&mut self) -> [u8; BLOCK_SIZE] {
-        self.v = self.v.wrapping_add(1);
-        self.v.to_be_bytes()
-    }
-
-    /// CTR_DRBG_Update (SP 800-90A §10.2.1.2).
-    fn update(&mut self, provided_data: &[u8; SEED_LEN]) {
-        let mut temp = [[0u8; BLOCK_SIZE]; SEED_LEN / BLOCK_SIZE];
-        for block in &mut temp {
-            *block = self.next_counter_block();
-        }
-        self.key.encrypt_blocks(&mut temp);
-        for (byte, provided) in temp.as_flattened_mut().iter_mut().zip(provided_data) {
-            *byte ^= provided;
-        }
-        let [key_left, key_right, v] = &temp;
-        let mut key = join_key(key_left, key_right);
-        self.key = Aes256::new(&key);
-        self.v = u128::from_be_bytes(*v);
-        key.zeroize();
-        temp.zeroize();
     }
 }
 
@@ -296,6 +257,79 @@ impl<E> Drop for CtrDrbg<E> {
     }
 }
 
+// The working state, the key and V, is handled only by the functions below,
+// which take it as parameters and are neither generic nor inlined: the
+// constant-time scan (scripts/ct-scans/rand.scan) roots them in the
+// library's IR, where no instance of the generic `CtrDrbg<E>` exists.
+
+/// Block_Cipher_df on `parts`, then CTR_DRBG_Update with the seed material
+/// it gives: the work on the inputs of CTR_DRBG_Instantiate_algorithm
+/// (SP 800-90A §10.2.1.3.2) and CTR_DRBG_Reseed_algorithm (§10.2.1.4.2).
+/// On error the key and V are unchanged.
+#[inline(never)]
+fn seed(key: &mut Aes256, v: &mut u128, parts: &[&[u8]]) -> Result<(), Error> {
+    let mut seed_material = [0u8; SEED_LEN];
+    block_cipher_df(parts, &mut seed_material)?;
+    update(key, v, &seed_material);
+    seed_material.zeroize();
+    Ok(())
+}
+
+/// CTR_DRBG_Generate_algorithm (SP 800-90A §10.2.1.5.2) on the key and V,
+/// without the reseed check and the reseed counter, for a request of at
+/// most [`MAX_REQUEST`] bytes.
+#[inline(never)]
+fn generate(
+    key: &mut Aes256,
+    v: &mut u128,
+    out: &mut [u8],
+    additional: &[u8],
+) -> Result<(), Error> {
+    let mut additional_input = [0u8; SEED_LEN];
+    if !additional.is_empty() {
+        block_cipher_df(&[additional], &mut additional_input)?;
+        update(key, v, &additional_input);
+    }
+    let mut blocks = [[0u8; BLOCK_SIZE]; 4];
+    for chunk in out.chunks_mut(blocks.len() * BLOCK_SIZE) {
+        let used = &mut blocks[..chunk.len().div_ceil(BLOCK_SIZE)];
+        for block in used.iter_mut() {
+            *block = next_counter_block(v);
+        }
+        key.encrypt_blocks(used);
+        chunk.copy_from_slice(&used.as_flattened()[..chunk.len()]);
+    }
+    blocks.zeroize();
+    update(key, v, &additional_input);
+    additional_input.zeroize();
+    Ok(())
+}
+
+/// Increment V modulo 2^128 and return it as a block.
+fn next_counter_block(v: &mut u128) -> [u8; BLOCK_SIZE] {
+    *v = v.wrapping_add(1);
+    v.to_be_bytes()
+}
+
+/// CTR_DRBG_Update (SP 800-90A §10.2.1.2) on the key and V.
+#[inline(never)]
+fn update(key: &mut Aes256, v: &mut u128, provided_data: &[u8; SEED_LEN]) {
+    let mut temp = [[0u8; BLOCK_SIZE]; SEED_LEN / BLOCK_SIZE];
+    for block in &mut temp {
+        *block = next_counter_block(v);
+    }
+    key.encrypt_blocks(&mut temp);
+    for (byte, provided) in temp.as_flattened_mut().iter_mut().zip(provided_data) {
+        *byte ^= provided;
+    }
+    let [key_left, key_right, new_v] = &temp;
+    let mut new_key = join_key(key_left, key_right);
+    *key = Aes256::new(&new_key);
+    *v = u128::from_be_bytes(*new_v);
+    new_key.zeroize();
+    temp.zeroize();
+}
+
 /// The keylen bits `leftmost(temp, keylen)` that span two blocks of `temp`.
 fn join_key(left: &[u8; BLOCK_SIZE], right: &[u8; BLOCK_SIZE]) -> [u8; KEY_LEN] {
     let mut key = [0u8; KEY_LEN];
@@ -314,8 +348,9 @@ fn check_len(input: &[u8], min: usize) -> Result<(), Error> {
 }
 
 /// Block_Cipher_df (SP 800-90A §10.3.2) on the concatenation of `parts`,
-/// returning seedlen bits.
-fn block_cipher_df(parts: &[&[u8]]) -> Result<[u8; SEED_LEN], Error> {
+/// writing seedlen bits into `requested_bits`, which is unchanged on error.
+#[inline(never)]
+fn block_cipher_df(parts: &[&[u8]], requested_bits: &mut [u8; SEED_LEN]) -> Result<(), Error> {
     let input_len = parts
         .iter()
         .try_fold(0usize, |total, part| total.checked_add(part.len()))
@@ -335,47 +370,54 @@ fn block_cipher_df(parts: &[&[u8]]) -> Result<[u8; SEED_LEN], Error> {
     let mut key = join_key(key_left, key_right);
     let cipher = Aes256::new(&key);
     key.zeroize();
-    let mut requested_bits = [0u8; SEED_LEN];
     for chunk in requested_bits.as_chunks_mut::<BLOCK_SIZE>().0 {
-        cipher.encrypt_block(&mut x);
+        cipher.encrypt_blocks(core::slice::from_mut(&mut x));
         *chunk = x;
     }
     x.zeroize();
     temp.zeroize();
-    Ok(requested_bits)
+    Ok(())
 }
 
 /// The three BCC chains of Block_Cipher_df steps 9 to 11 (SP 800-90A
 /// §10.3.3), run side by side over `S = L || N || input_string || 0x80`, each
 /// chain starting with its own IV block `i || 0^96`. S streams through a
-/// one-block buffer, so the input is never copied whole.
+/// one-block buffer, so the input is never copied whole. The cipher, the
+/// chains and the buffer live in one heap allocation, apart from the count
+/// of buffered bytes, which is public: the constant-time scan
+/// (scripts/ct-scans/rand.scan) counts heap memory as secret, and a count
+/// beside them would read as secret too.
 struct Bcc {
+    state: Box<BccState>,
+    filled: usize,
+}
+
+/// The secret part of a [`Bcc`].
+struct BccState {
     cipher: Aes256,
     chains: [[u8; BLOCK_SIZE]; SEED_LEN / BLOCK_SIZE],
     block: [u8; BLOCK_SIZE],
-    filled: usize,
 }
 
 impl Bcc {
     fn new() -> Self {
-        let cipher = Aes256::new(&DF_KEY);
-        let mut chains = [[0u8; BLOCK_SIZE]; SEED_LEN / BLOCK_SIZE];
-        for (i, chain) in (0u32..).zip(chains.iter_mut()) {
+        let mut state = Box::new(BccState {
+            cipher: Aes256::new(&DF_KEY),
+            chains: [[0u8; BLOCK_SIZE]; SEED_LEN / BLOCK_SIZE],
+            block: [0; BLOCK_SIZE],
+        });
+        for (i, chain) in (0u32..).zip(state.chains.iter_mut()) {
             chain[..4].copy_from_slice(&i.to_be_bytes());
         }
-        cipher.encrypt_blocks(&mut chains);
-        Self {
-            cipher,
-            chains,
-            block: [0; BLOCK_SIZE],
-            filled: 0,
-        }
+        let BccState { cipher, chains, .. } = &mut *state;
+        cipher.encrypt_blocks(chains);
+        Self { state, filled: 0 }
     }
 
     fn absorb(&mut self, mut data: &[u8]) {
         while !data.is_empty() {
             let (head, rest) = data.split_at(data.len().min(BLOCK_SIZE - self.filled));
-            self.block[self.filled..self.filled + head.len()].copy_from_slice(head);
+            self.state.block[self.filled..self.filled + head.len()].copy_from_slice(head);
             self.filled += head.len();
             data = rest;
             if self.filled == BLOCK_SIZE {
@@ -385,12 +427,13 @@ impl Bcc {
     }
 
     fn chain_block(&mut self) {
-        for chain in &mut self.chains {
-            for (byte, input) in chain.iter_mut().zip(&self.block) {
+        let state = &mut *self.state;
+        for chain in &mut state.chains {
+            for (byte, input) in chain.iter_mut().zip(&state.block) {
                 *byte ^= input;
             }
         }
-        self.cipher.encrypt_blocks(&mut self.chains);
+        state.cipher.encrypt_blocks(&mut state.chains);
         self.filled = 0;
     }
 
@@ -398,12 +441,12 @@ impl Bcc {
     /// `temp`, keylen + outlen bits.
     fn finish(mut self) -> [[u8; BLOCK_SIZE]; SEED_LEN / BLOCK_SIZE] {
         if self.filled > 0 {
-            self.block[self.filled..].fill(0);
+            self.state.block[self.filled..].fill(0);
             self.chain_block();
         }
-        let chains = self.chains;
-        self.chains.zeroize();
-        self.block.zeroize();
+        let chains = self.state.chains;
+        self.state.chains.zeroize();
+        self.state.block.zeroize();
         chains
     }
 }

@@ -3,6 +3,7 @@
 # indexed by the round number only.
 package oxi-ssl-hash
 scope oxi-ssl-hash/src/blake2.rs
+strict-calls
 root 6blake21b8compress:h,block
 root 6blake21s8compress:h,block
 root blake2NtB5_10Blake2bMac3new:key.0

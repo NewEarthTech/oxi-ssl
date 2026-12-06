@@ -1,13 +1,30 @@
 # The keying of KMAC and of HMAC over the digests added with them: KMAC's
 # bytepad(encode_string(K)) goes into the sponge with no buffer, and HMAC
 # XORs the key with ipad and opad through a small buffer; only the key's
-# length, which is public, decides the encoding and the padding. The scope
-# takes both files (kmac.rs, hmac.rs); the sponge and the compression
-# functions have scans of their own or are keccak.rs's.
+# length, which is public, decides the encoding and the padding. HMAC's
+# rekey, which hashes a long key and keys the two states, and finish_into,
+# which runs the inner and outer hashes, are rooted for SHA-1, SHA-256,
+# SHA-384 and SHA-512, the hashes HKDF, PBKDF2, the TLS PRF and TLS 1.3's
+# Finished use; the states live behind a heap pointer, which the scan counts
+# as secret wherever it is read. The keys of rekey and absorb_padded_key
+# are named by index (#1, the second parameter): rekey's has no name in
+# the IR, and absorb_padded_key's loses its name when the code around it
+# changes. The sponge and the compression functions have scans of their
+# own (hash-cores.scan).
 package oxi-ssl-hash
-scope mac.rs
+scope oxi-ssl-hash/src/kmac.rs
+scope oxi-ssl-hash/src/hmac.rs
+strict-calls
 root kmacNtB5_7Kmac1283new:key.0
 root kmacNtB5_7Kmac2563new:key.0
 root 4kmac14absorb_bytepadKja8_:a.0
-root hmac17absorb_padded_keyNtNtB4_3md53Md5E:key.0
-root hmac17absorb_padded_keyNtNtB4_6blake210Blake2b512E:key.0
+root hmac17absorb_padded_keyNtNtB4_3md53Md5E:#1
+root hmac17absorb_padded_keyNtNtB4_6blake210Blake2b512E:#1
+root 4hmacINtB5_4HmacNtNtB7_4sha14Sha1E5rekey:#1
+root 4hmacINtB5_4HmacNtNtB7_4sha26Sha256E5rekey:#1
+root 4hmacINtB5_4HmacNtNtB7_4sha26Sha384E5rekey:#1
+root 4hmacINtB5_4HmacNtNtB7_4sha26Sha512E5rekey:#1
+root 4hmacINtB5_4HmacNtNtB7_4sha14Sha1E11finish_into:out
+root 4hmacINtB5_4HmacNtNtB7_4sha26Sha256E11finish_into:out
+root 4hmacINtB5_4HmacNtNtB7_4sha26Sha384E11finish_into:out
+root 4hmacINtB5_4HmacNtNtB7_4sha26Sha512E11finish_into:out

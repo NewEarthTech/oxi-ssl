@@ -75,6 +75,9 @@ pub fn derive_dyn(
 }
 
 /// `P_hash(secret, seed)` into `out`, or XORed into it when `xor` is set.
+/// Out of line, so the constant-time scan (scripts/ct-scans/tls1-prf.scan)
+/// roots it for each hash.
+#[inline(never)]
 fn p_hash<D: Digest>(secret: &[u8], seed: &[u8], out: &mut [u8], xor: bool) {
     let mut mac = Hmac::<D>::default();
     mac.rekey(secret);

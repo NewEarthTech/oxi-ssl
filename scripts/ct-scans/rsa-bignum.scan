@@ -1,23 +1,29 @@
-# The big-integer arithmetic under RSA's private operation, key loading, and
-# key generation, rooted at every function those call with secret numbers.
-# Every number lives on the heap, which the scan counts as secret wherever it
-# is read. The functions named public branch only on values the documentation
-# lets show, which the scan cannot tell from secrets:
-# odd_and_at_least_three is Modulus::new's check of its modulus, which RSA's
-# moduli and primes pass or the key is refused; by_top_word is whether a
-# modulus's top limb is zero, which never varies for RSA's moduli and primes,
-# read at their fewest limbs; inv_mod branches on the parity of its modulus,
-# which is fixed for each of RSA's (p, e, and lcm(p - 1, q - 1)), and
-# inv_mod_even on the parity of its operand and whether it is 1, and RSA's
-# operand there is e; pow_vartime, pow_uint_vartime, bits_vartime and
-# bit_vartime read the public exponent e; resize branches on whether a value
-# fits its new width, which RSA's always do or the key is refused.
+# The big-integer arithmetic under RSA's private operation, key loading, key
+# export, and key generation, rooted at every function those call with
+# secret numbers. Every number lives on the heap, which the scan counts as
+# secret wherever it is read. The functions named public branch only on
+# values the documentation lets show, which the scan cannot tell from
+# secrets: odd_and_at_least_three is Modulus::new's check of its modulus,
+# which RSA's moduli and primes pass or the key is refused; by_top_word is
+# whether a modulus's top limb is zero, which never varies for RSA's moduli
+# and primes, read at their fewest limbs; inv_mod_by_parity is inv_mod's
+# choice by the parity of its modulus, which is fixed for each of RSA's (p,
+# e, and lcm(p - 1, q - 1)), and inv_mod_even branches on the parity of its
+# operand and whether it is 1, and RSA's operand there is e; pow_vartime,
+# pow_uint_vartime, bits_vartime and bit_vartime read the public exponent e;
+# resize branches on whether a value fits its new width, which RSA's always
+# do or the key is refused, and fit_outcome is write_be_bytes's report of
+# whether a value fits its output, which d, p and q always do.
+# Test::base reduces the random bytes Miller-Rabin draws to a base, past the
+# generic draw. gcd and write_be_bytes, which exports d, p and q, are rooted.
 package oxi-ssl-bignum
 scope oxi-ssl-bignum/src/
+strict-calls
 public odd_and_at_least_three
 public by_top_word
-public inv_mod
+public inv_mod_by_parity
 public inv_mod_even
+public fit_outcome
 public pow_vartime
 public pow_uint_vartime
 public bits_vartime
@@ -39,3 +45,6 @@ root 4Uint3mul
 root 4Test3new
 root NtB2_4Test5round
 root 5Sieve16has_small_factor
+root 4Uint14write_be_bytes
+root 4Uint3gcd
+root 4Test4base

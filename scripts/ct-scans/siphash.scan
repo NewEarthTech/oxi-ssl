@@ -5,6 +5,7 @@
 # out of line so the scan reaches them with the MAC as a parameter.
 package oxi-ssl-hash
 scope oxi-ssl-hash/src/siphash.rs
+strict-calls
 root hash7siphashNtB2_7SipHash3new:key.0
 root 7SipHash6absorb:0
 root 7SipHash6finish

@@ -44,12 +44,22 @@ impl Uint {
     /// only an odd-modulus inverse and an exact division.
     pub fn inv_mod(&self, m: &Uint) -> CtOption<Uint> {
         let mut inverse = Uint::zero(m.nlimbs());
-        let invertible = if bool::from(m.is_odd()) {
-            self.inv_mod_odd(m, &mut inverse)
-        } else {
-            self.inv_mod_even(m, &mut inverse)
-        };
+        let invertible = self.inv_mod_by_parity(m, &mut inverse);
         CtOption::new(inverse, invertible)
+    }
+
+    /// Writes `self^-1 mod m` into `out` by the algorithm the parity of `m`
+    /// picks, the one branch of [`Uint::inv_mod`] whose outcome shows.
+    /// Out of line, so the constant-time scan
+    /// (scripts/ct-scans/rsa-bignum.scan) can name it public and still scan
+    /// the rest of [`Uint::inv_mod`].
+    #[inline(never)]
+    fn inv_mod_by_parity(&self, m: &Uint, out: &mut Uint) -> Choice {
+        if bool::from(m.is_odd()) {
+            self.inv_mod_odd(m, out)
+        } else {
+            self.inv_mod_even(m, out)
+        }
     }
 
     /// The greatest common divisor, at the wider operand's width;
