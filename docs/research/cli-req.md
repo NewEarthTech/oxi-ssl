@@ -60,7 +60,7 @@ The serial is `-set_serial` or random, the dates `-not_before` or now and `-not_
 | a request, a self-signed certificate and a CA-signed certificate of 13 key families made by each side and read, printed and verified by the other | 39 files each way | all checks pass | all checks pass |
 | the same files where the signature is deterministic (all but RSA-PSS), byte for byte | 36 | 36 | 36 |
 | keys `-newkey` makes at random (RSA, RSA-PSS, Ed25519, Ed448, ML-DSA-65, SLH-DSA-SHA2-128f, P-256), plain and under `-passout`, read by the other side with the requests they sign | 56 | all read | all read |
-| corpus replay (`corpus.rs` and `rust-anything app replay`), every command | 3,952 | all pass | |
+| corpus replay (`corpus.rs` and `rust-anything app replay`), every command | 4,087 | all pass | |
 
 3.5.10 differs by design: it dumps keys 15 octets to a line and signatures 18, and prints `-verbose`'s and some refusals' lines its own way.
 
