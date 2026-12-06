@@ -250,6 +250,7 @@ MUTANTS = (
                     continue""", """                if False:
                     fn.param_refs[i] = True
                     continue"""),
+    ('path-end', False, '    end = path_end(symbol)\n', '    end = None\n'),
 )
 
 

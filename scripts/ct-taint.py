@@ -164,12 +164,17 @@ def path_of(symbol):
     if not symbol.startswith('_R'):
         return [symbol]
     symbol = symbol.split('.', 1)[0]
-    # A crate root at the end is the crate that instantiated a generic.
-    for at in range(len(symbol) - 1, 2, -1):
+    # A crate root after the path is the crate that instantiated a generic.
+    # V0 tells where the path ends, though a crate's hash may hold what reads
+    # as a crate root, such as `C48`; a symbol V0 cannot read is cut at the
+    # last crate root whose name runs to its end.
+    end = path_end(symbol)
+    for at in range(len(symbol) - 1, 2, -1) if end is None else ():
         tail = CRATE_ROOT.fullmatch(symbol, at) if symbol[at] == 'C' else None
         if tail and len(tail.group(2)) == int(tail.group(1)):
-            symbol = symbol[:at]
+            end = at
             break
+    symbol = symbol[:end]
     out, i, n = [], 2, len(symbol)
     while i < n:
         ch = symbol[i]
@@ -386,6 +391,19 @@ def v0_parts(symbol):
         if i < len(text):
             crate, i = parser.path(i)
         return (path, crate) if i == len(text) else None
+    except (IndexError, ValueError):
+        return None
+
+
+def path_end(symbol):
+    """Where the path of a v0 symbol ends, before the crate root that
+    instantiated it if it names one, or None when V0 cannot read it."""
+    text = symbol[2:]
+    try:
+        parser, i = V0(text), 0
+        while text[i].isdigit():
+            i += 1
+        return parser.path(i)[1] + 2
     except (IndexError, ValueError):
         return None
 
