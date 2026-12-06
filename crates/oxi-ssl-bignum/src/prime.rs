@@ -8,6 +8,10 @@
 //! intermediate value is compared with 1 and `-1` under a mask that says
 //! whether it belongs to the sequence.
 //!
+//! [`is_probable_prime_vartime`] tests a public value, such as a
+//! Diffie-Hellman modulus read from a file, and stops at the first sign that
+//! it is composite.
+//!
 //! [`generate_rsa_prime`] is one prime of Appendix A.1.3. Trial division
 //! reduces each candidate by multiplication: per small prime `s`, the sum of
 //! the candidate's 32-bit halves times `2^(32 j) mod s`, then one Barrett
@@ -70,6 +74,69 @@ pub fn is_probable_prime(w: &Uint, rng: &mut impl Rng) -> Result<Choice, Error> 
     let sieve = Sieve::new(w.nlimbs());
     let composite = sieve.has_small_factor(w);
     Ok(!composite & miller_rabin(w, ADVERSARIAL_ROUNDS, rng)?)
+}
+
+/// Whether the public value `w` is probably prime, for values a file or a
+/// peer supplies, such as Diffie-Hellman parameters: trial division by the
+/// odd primes below 4096, then [`ADVERSARIAL_ROUNDS`] rounds of Miller-Rabin
+/// (FIPS 186-5, Appendix B.3.1) with bases drawn as [`miller_rabin`] draws
+/// them, stopping at the first round `w` fails.
+///
+/// The time depends on `w`: a composite with a small factor is refused
+/// after the trial division, and any other composite at its first witness.
+/// Each random base is a witness for a composite with probability at least
+/// 3/4 (Rabin, 1980), so a composite passes all 64 rounds with probability
+/// at most 4^-64 = 2^-128, whoever chose it. A prime runs every round. A
+/// secret value takes [`is_probable_prime`].
+///
+/// # Errors
+///
+/// [`Error::Rng`] when the generator fails.
+pub fn is_probable_prime_vartime(w: &Uint, rng: &mut impl Rng) -> Result<bool, Error> {
+    if w.bits_vartime() <= 16 {
+        return Ok(is_small_prime(w.as_limbs().first().copied().unwrap_or(0)));
+    }
+    if !bool::from(w.is_odd()) || bool::from(Sieve::new(w.nlimbs()).has_small_factor(w)) {
+        return Ok(false);
+    }
+    let modulus = Modulus::new(w)?;
+    let mut w_minus_1 = w.clone();
+    w_minus_1.sub_assign(&Uint::one(1));
+    let limbs = w_minus_1.as_limbs();
+    let a = limbs
+        .iter()
+        .position(|&limb| limb != 0)
+        .and_then(|index| Some(64 * index + limbs.get(index)?.trailing_zeros() as usize))
+        .unwrap_or(0);
+    let mut m = limb::scratch(w.nlimbs());
+    limb::shr_public(&mut m, limbs, a);
+    let m = Uint::from_limbs(&m);
+    let mut w_minus_3 = w.clone();
+    w_minus_3.sub_assign(&Uint::from_u64(3, 1));
+    let (one, minus_one) = (modulus.one(), modulus.minus_one());
+    let mut random = vec![0u8; 8 * w.nlimbs() + 8];
+    'rounds: for _ in 0..ADVERSARIAL_ROUNDS {
+        rng.fill_bytes(&mut random)?;
+        let mut base = Uint::from_be_bytes(&random).rem(&w_minus_3);
+        base.add_assign(&Uint::from_u64(2, 1));
+        // Steps 4.3 to 4.6: z = base^m is 1 or -1, or one of z^2, ...,
+        // z^(2^(a-1)) is -1; a 1 first shows a nontrivial root of 1.
+        let mut z = modulus.pow(&modulus.to_residue(&base), &m);
+        if bool::from(z.ct_eq(&one) | z.ct_eq(&minus_one)) {
+            continue;
+        }
+        for _ in 1..a {
+            z = modulus.square(&z);
+            if bool::from(z.ct_eq(&minus_one)) {
+                continue 'rounds;
+            }
+            if bool::from(z.ct_eq(&one)) {
+                break;
+            }
+        }
+        return Ok(false);
+    }
+    Ok(true)
 }
 
 /// FIPS 186-5 Appendix B.3.1: `rounds` rounds of Miller-Rabin on `w` with
@@ -489,6 +556,48 @@ mod tests {
     #[test]
     fn fermat_prime_65537_with_a_wide_representation_is_prime() {
         assert!(probable(&Uint::from_u64(65_537, 3)));
+    }
+
+    /// The variable-time test agrees with the constant-time one on primes,
+    /// on composites with and without a small factor (3825123056546413051 =
+    /// 149491 * 747451 * 34233211 passes Miller-Rabin to every prime base up
+    /// to 23; 527519713969 = 4447 * 8893 * 13339 is a Carmichael number
+    /// whose factors less 1 hold fewer factors of 2 than it does less 1, so
+    /// that every base prime to it reaches 1 before the last squaring, and
+    /// a base shows it composite only by reaching 1 without -1), on every
+    /// value below 2^12, and on random odd values of one to three limbs.
+    #[test]
+    fn the_variable_time_test_agrees_with_the_constant_time_one() -> Result<(), Error> {
+        let vartime = |w: &Uint| is_probable_prime_vartime(w, &mut TestRng(11));
+        let mut values = vec![
+            Uint::from_limbs(&[u64::MAX, u64::MAX >> 1]),
+            Uint::from_u64(3_215_031_751, 1),
+            Uint::from_u64(7_340_033, 1),
+            Uint::from_u64(65_537, 3),
+            Uint::from_u64(3_825_123_056_546_413_051, 1),
+            Uint::from_u64(527_519_713_969, 1),
+            Uint::from_u64(4099 * 4111, 1),
+        ];
+        values.extend((0..1 << 12).map(|w| Uint::from_u64(w, 1)));
+        let mut rng = TestRng(13);
+        for width in 1..=3 {
+            for _ in 0..200 {
+                let mut bytes = vec![0u8; 8 * width];
+                rng.fill_bytes(&mut bytes)?;
+                if let Some(low) = bytes.last_mut() {
+                    *low |= 1;
+                }
+                values.push(Uint::from_be_bytes(&bytes));
+            }
+        }
+        let mut primes = 0;
+        for w in &values {
+            let expected = probable(w);
+            assert_eq!(vartime(w)?, expected, "{:?}", w.as_limbs());
+            primes += usize::from(expected);
+        }
+        assert_eq!((values.len(), primes), (4703, 579));
+        Ok(())
     }
 
     #[test]
