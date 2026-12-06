@@ -9,12 +9,12 @@ OCSP Request Data:
           Serial Number: 10
     Request Extensions:
         OCSP Nonce: 
-            041069CBA9019DCFC4344F5E4729AFFD71C9
+            0410AC7EC17E55B201098D0CA40E58FEA8B5
     Signature Algorithm: ED25519
     Signature Value:
-        08:f6:da:cb:d4:79:f3:86:33:45:0b:ce:b9:a0:69:e9:94:b5:61:c5:92:3e:99:a6:
-        88:24:72:42:97:ef:57:8d:ce:1d:aa:97:bf:97:f9:2d:74:a5:d0:b8:c1:21:21:aa:
-        5d:62:02:4c:6c:7b:a8:f4:ad:a0:15:17:ab:a4:75:0d
+        4d:85:65:08:b3:1d:5c:e1:0e:af:40:0d:e7:0d:20:f2:29:7e:26:29:17:d3:25:5d:
+        eb:83:f3:3d:03:c2:28:08:e1:2c:7d:bb:27:cc:d1:af:b5:0a:e1:78:d2:20:da:b9:
+        11:d3:3e:99:3e:c6:ab:56:1a:4f:4e:58:89:16:92:0b
 Certificate:
     Data:
         Version: 3 (0x2)

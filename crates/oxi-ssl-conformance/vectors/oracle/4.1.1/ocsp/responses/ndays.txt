@@ -3,7 +3,7 @@ OCSP Response Data:
     Response Type: Basic OCSP Response
     Version: 1 (0x0)
     Responder Id: CN = ca
-    Produced At: Dec  6 23:29:37 2026 GMT
+    Produced At: Dec  6 23:41:28 2026 GMT
     Responses:
     Certificate ID:
       Hash Algorithm: sha1
@@ -11,8 +11,8 @@ OCSP Response Data:
       Issuer Key Hash: 4E1CF1BB1520CD0D9A99EE1F4AE7521647DD6A53
       Serial Number: 10
     Cert Status: good
-    This Update: Dec  6 23:29:37 2026 GMT
-    Next Update: Dec  3 23:29:37 2036 GMT
+    This Update: Dec  6 23:41:28 2026 GMT
+    Next Update: Dec  3 23:41:28 2036 GMT
 
     Certificate ID:
       Hash Algorithm: sha1
@@ -22,8 +22,8 @@ OCSP Response Data:
     Cert Status: revoked
     Revocation Time: Mar  1 00:00:00 2026 GMT
     Revocation Reason: keyCompromise (0x1)
-    This Update: Dec  6 23:29:37 2026 GMT
-    Next Update: Dec  3 23:29:37 2036 GMT
+    This Update: Dec  6 23:41:28 2026 GMT
+    Next Update: Dec  3 23:41:28 2036 GMT
 
     Certificate ID:
       Hash Algorithm: sha1
@@ -31,17 +31,17 @@ OCSP Response Data:
       Issuer Key Hash: 4E1CF1BB1520CD0D9A99EE1F4AE7521647DD6A53
       Serial Number: 12
     Cert Status: unknown
-    This Update: Dec  6 23:29:37 2026 GMT
-    Next Update: Dec  3 23:29:37 2036 GMT
+    This Update: Dec  6 23:41:28 2026 GMT
+    Next Update: Dec  3 23:41:28 2036 GMT
 
     Response Extensions:
         OCSP Nonce: 
-            04102AEB5AE181D5CFFE2913D88BC6EA8DFA
+            0410BE2BB5CF77190B20F9220C5BBD1D10A3
     Signature Algorithm: ED25519
     Signature Value:
-        1a:f8:a7:75:66:c9:d0:7b:a1:4e:9e:ac:fe:da:96:94:2d:50:e7:08:a1:28:03:28:
-        3c:c6:8a:aa:d6:c6:d6:2f:59:c1:b8:b8:8f:36:5b:53:fa:d3:1b:c6:64:21:05:c2:
-        9f:cc:95:f2:e4:d1:52:47:9f:f2:c3:18:15:37:91:0c
+        66:d5:f5:67:a0:8a:cf:72:7e:13:04:10:89:f4:17:28:20:9f:9c:45:e4:13:f9:e5:
+        af:25:06:13:6b:e2:27:c7:57:81:30:06:f4:32:72:27:e3:12:99:4d:71:b9:15:b3:
+        d6:fc:8b:d0:e5:05:c9:5d:23:32:1c:de:f2:ef:88:0d
 Certificate:
     Data:
         Version: 3 (0x2)

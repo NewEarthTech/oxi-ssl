@@ -3,7 +3,7 @@ OCSP Response Data:
     Response Type: Basic OCSP Response
     Version: 1 (0x0)
     Responder Id: CN = ca
-    Produced At: Dec  6 23:29:46 2026 GMT
+    Produced At: Dec  6 23:41:41 2026 GMT
     Responses:
     Certificate ID:
       Hash Algorithm: sha1
@@ -11,7 +11,7 @@ OCSP Response Data:
       Issuer Key Hash: 4E1CF1BB1520CD0D9A99EE1F4AE7521647DD6A53
       Serial Number: 10
     Cert Status: good
-    This Update: Dec  6 23:29:46 2026 GMT
+    This Update: Dec  6 23:41:41 2026 GMT
 
     Certificate ID:
       Hash Algorithm: sha1
@@ -21,7 +21,7 @@ OCSP Response Data:
     Cert Status: revoked
     Revocation Time: Mar  1 00:00:00 2026 GMT
     Revocation Reason: keyCompromise (0x1)
-    This Update: Dec  6 23:29:46 2026 GMT
+    This Update: Dec  6 23:41:41 2026 GMT
 
     Certificate ID:
       Hash Algorithm: sha1
@@ -29,17 +29,17 @@ OCSP Response Data:
       Issuer Key Hash: 4E1CF1BB1520CD0D9A99EE1F4AE7521647DD6A53
       Serial Number: 12
     Cert Status: unknown
-    This Update: Dec  6 23:29:46 2026 GMT
+    This Update: Dec  6 23:41:41 2026 GMT
 
     Response Extensions:
         1.2.3.4: critical
             ..
     Signature Algorithm: ED25519
     Signature Value:
-        bc:9d:a9:1a:73:e6:6d:44:6f:6d:4f:44:93:65:bf:97:ba:d2:
-        23:80:28:13:57:34:1c:4d:08:68:49:e0:bf:94:7d:01:61:fe:
-        4c:28:1a:c9:fd:e4:e8:e7:11:71:ff:e2:61:3e:ec:49:94:ee:
-        b0:24:f3:57:56:28:03:bd:0c:0c
+        39:dc:33:a9:19:dc:05:6a:01:d3:04:d1:3a:ce:20:cb:a9:2b:
+        09:74:48:22:03:50:a8:9d:39:76:c0:0b:ab:8a:5a:5c:3a:f9:
+        eb:4e:e4:3a:33:2d:45:af:34:03:64:6b:27:42:c4:e0:33:1c:
+        3a:69:7c:58:cb:7d:54:97:b8:02
 Certificate:
     Data:
         Version: 3 (0x2)

@@ -21,7 +21,8 @@
 #                    only), nocheck.pem (OCSPSigning and
 #                    id-pkix-ocsp-nocheck), other.pem (OCSPSigning, issued
 #                    by ca2.pem), int-resp.pem (OCSPSigning, issued by
-#                    int.pem), ca2-trusted.pem and ca2-any.pem (ca2.pem as
+#                    int.pem), twin.pem (ca.pem's key under another
+#                    name, issued by ca.pem), ca2-trusted.pem and ca2-any.pem (ca2.pem as
 #                    a TRUSTED CERTIFICATE trusted for OCSPSigning, and for
 #                    anyExtendedKeyUsage), int-nocheck.pem (OCSPSigning and
 #                    nocheck, issued by int.pem), ca-crl.pem and
@@ -242,6 +243,7 @@ cert nocheck ED25519 5 ca nocheck 0x62
 cert other ED25519 5 ca2 ocsp 0x63
 cert int-resp ED25519 5 int ocsp 0x64
 cert int-nocheck ED25519 5 int nocheck 0x65
+cert twin ED25519 1 ca leaf 0x66
 
 families=(RSA RSA-PSS P-256 P-384 P-521 ED25519 ED448 ML-DSA-44 ML-DSA-65 ML-DSA-87
   SLH-DSA-SHA2-128s SLH-DSA-SHA2-128f SLH-DSA-SHA2-192s SLH-DSA-SHA2-192f SLH-DSA-SHA2-256s SLH-DSA-SHA2-256f
@@ -342,6 +344,7 @@ respond deleg-rother three resp-ED25519 -rother "$c/int.pem"
 respond noeku three noeku
 respond anyeku three anyeku
 respond nocheck three nocheck
+respond twin three twin
 respond other three other
 respond rcid256 three ca -rcid sha256
 respond sha256 sha256 ca
@@ -471,6 +474,10 @@ resigned('long', [single(0, '20260101000000Z', '20990101000000Z')] + rest, 'leaf
 cid = kids(body(singles[0]))[0]
 c = kids(body(cid))
 resigned('wrong-serial', [single(0, cid=tlv(0x30, b''.join(c[:3]) + tlv(0x02, b'\x13')))] + rest, 'leaf16 answered as serial 0x13')
+def flip_byte(el):
+    return el[:-1] + bytes([el[-1] ^ 1])
+resigned('wrong-name-hash', [single(0, cid=tlv(0x30, c[0] + flip_byte(c[1]) + c[2] + c[3]))] + rest, 'leaf16 with the last byte of issuerNameHash changed')
+resigned('wrong-key-hash', [single(0, cid=tlv(0x30, c[0] + c[1] + flip_byte(c[2]) + c[3]))] + rest, 'leaf16 with the last byte of issuerKeyHash changed')
 alg_kids = kids(body(c[0]))
 resigned('certid-no-params', [single(0, cid=tlv(0x30, tlv(0x30, alg_kids[0]) + b''.join(c[1:])))] + rest, 'leaf16 under SHA-1 without NULL parameters')
 resigned('revoked-reason-7', [single(0, status=tlv(0xa1, gt('20260301000000Z') + tlv(0xa0, b'\x0a\x01\x07')))] + rest, 'leaf16 revoked with reason code 7, which RFC 5280 does not name')
@@ -508,6 +515,18 @@ write('critical-false-signed-der', response(crit(0), signed=plain_ext), 'extensi
 write('critical-false-signed-ber', response(crit(0)), 'extension 1.2.3.4 with critical FALSE written out, signed as sent')
 write('critical-01-signed-der', response(crit(1), signed=ff_ext), 'extension 1.2.3.4 with critical TRUE as 01, signed with FF')
 write('critical-01-signed-ber', response(crit(1)), 'extension 1.2.3.4 with critical TRUE as 01, signed as sent')
+# A signature BIT STRING with one unused bit: producedAt moves a second
+# at a time until the Ed25519 signature's last octet is even, so the
+# encoding stays DER.
+for second in range(60):
+    moved = tlv(0x18, produced[2:-3] + b'%02dZ' % second)
+    tu = tlv(0x30, rid + moved + tlv(0x30, b''.join(singles)))
+    s_u = sign(tu)
+    if s_u[-1] % 2 == 0:
+        b = tlv(0x30, tu + alg + tlv(0x03, b'\x01' + s_u) + certs)
+        write('signature-unused-bits', tlv(0x30, status + tlv(0xa0, tlv(0x30, oid + tlv(0x04, b)))),
+              'the signature BIT STRING declaring one unused bit')
+        break
 seg = b'\x24\x80' + b''.join(tlv(0x04, basic[i:i + 100]) for i in range(0, len(basic), 100)) + b'\x00\x00'
 with open(f'{outdir}/ber-segments.der', 'wb') as f:
     f.write(b'\x30\x80' + status + b'\xa0\x80\x30\x80' + oid + seg + b'\x00\x00\x00\x00\x00\x00')
@@ -550,7 +569,7 @@ runs() {
   verify "$r" -CAfile certs/ca.pem -no_intern "${ids[@]}" "$@"
   verify "$r" -CAfile certs/ca.pem -purpose sslserver "${ids[@]}" "$@"
 }
-for r in ca ca-key ca-nonce ca-no-nonce deleg deleg-key deleg-nocerts deleg-rother noeku anyeku nocheck other \
+for r in ca ca-key ca-nonce ca-no-nonce deleg deleg-key deleg-nocerts deleg-rother noeku anyeku nocheck other twin \
   rcid256 ndays signed; do
   runs "responses/$r.der"
 done
