@@ -38,8 +38,8 @@
 # and the cut to the length is cut's, which truncates without reading a
 # byte. Those two are public: the scan follows a secret through a public
 # function's result, so the branch and every use of the length it decides
-# must sit inside them. The implicit-rejection body calls release with a
-# check that always passes, so there the answer depends on the length alone.
+# must sit inside them. decrypt_pkcs1v15 calls release with a check that
+# always passes, so there the answer depends on the length alone.
 package oxi-ssl-pkey
 scope oxi-ssl-pkey/src/rsa/
 public import
