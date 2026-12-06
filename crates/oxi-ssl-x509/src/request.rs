@@ -713,6 +713,12 @@ mod tests {
         assert_eq!(read(1, Some(&one)), Err(Error::UnsupportedVersion));
         assert!(read(0, None).is_err(), "attributes absent");
         assert_eq!(read(0, Some(&attribute(cp, &[]))), Err(Error::InvalidValue));
+        assert_eq!(read(0, Some(&attribute(un, &[]))), Err(Error::InvalidValue));
+        let other = ObjectIdentifier::from_dotted("1.2.3.4");
+        assert_eq!(
+            read(0, Some(&attribute(&other, &[]))),
+            Err(Error::InvalidValue)
+        );
         assert_eq!(
             read(0, Some(&attribute(cp, &[PW, PX]))),
             Err(Error::InvalidValue)

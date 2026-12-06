@@ -807,6 +807,70 @@ mod tests {
         );
     }
 
+    /// A TBSCertList for `crl` with its CRL extensions replaced by
+    /// `extensions` (the `[0]` contents) and its entries by `entries` (the
+    /// revokedCertificates contents), signed again.
+    fn resigned(entries: &[u8], extensions: &[u8]) -> Vec<u8> {
+        let key = key();
+        let algorithm: crate::SignatureAlgorithm = Algorithm::for_key(key.algorithm(), None)
+            .expect("alg")
+            .into();
+        let mut writer = oxi_ssl_asn1::Writer::new();
+        writer.sequence(|w| {
+            w.write(&1u64);
+            algorithm.encode(w);
+            name("ca").encode(w);
+            crate::Time::new(date(2026, 6)).encode(w);
+            if !entries.is_empty() {
+                w.element(oxi_ssl_asn1::Tag::SEQUENCE, entries);
+            }
+            if !extensions.is_empty() {
+                w.explicit(0, |w| w.element(oxi_ssl_asn1::Tag::SEQUENCE, extensions));
+            }
+        });
+        let tbs = writer.into_vec();
+        let signature = crate::sign::sign(
+            &algorithm,
+            &key,
+            &tbs,
+            crate::sign::Randomness::Deterministic,
+        )
+        .expect("sign");
+        crate::signed::assemble(&tbs, &algorithm, &signature).expect("der")
+    }
+
+    #[test]
+    fn a_crl_whose_known_extensions_break_their_rules_does_not_read() {
+        let number = hex("300a 0603551d14 0403 020107");
+        assert!(CertificateRevocationList::from_der(&resigned(&[], &number)).is_ok());
+        // An IDP that is a BOOLEAN, not a SEQUENCE: DER of the wrong type,
+        // which both oracles refuse to load.
+        let idp_boolean = hex("300d 0603551d1c 0101ff 0403 0101ff");
+        assert!(matches!(
+            CertificateRevocationList::from_der(&resigned(&[], &idp_boolean)),
+            Err(Error::Der(_))
+        ));
+        // A certificateIssuer entry needs an indirect CRL.
+        let entry = RevokedCertificate::new(5.into(), date(2026, 3))
+            .with_extensions(vec![Extension::from_value(
+                true,
+                &CertificateIssuer(vec![GeneralName::DirectoryName(name("other"))]),
+            )])
+            .expect("entry");
+        let direct = CrlBuilder::new(name("ca"), date(2026, 6)).revoke(entry.clone());
+        assert_eq!(sign(&direct).map(|_| ()), Err(Error::InvalidValue));
+        let indirect = direct.extension(Extension::from_value(
+            true,
+            &IssuingDistributionPoint {
+                distribution_point: None,
+                scope: CrlScope::All,
+                only_some_reasons: None,
+                indirect_crl: true,
+            },
+        ));
+        assert!(sign(&indirect).is_ok());
+    }
+
     #[test]
     fn version_rules_follow_rfc_5280() {
         let v2 = sign(
@@ -879,7 +943,7 @@ mod tests {
             Err(Error::InvalidValue)
         );
         assert_eq!(
-            decode::<IssuingDistributionPoint>("3006 8101ff 8201ff"),
+            decode::<IssuingDistributionPoint>("3009 8101ff 8201ff 8401ff"),
             Err(Error::InvalidValue),
             "two only* flags"
         );
