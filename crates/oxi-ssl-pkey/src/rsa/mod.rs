@@ -110,10 +110,15 @@ pub const MAX_LARGE_KEY_EXPONENT_BITS: usize = 64;
 pub const F4: [u8; 3] = [0x01, 0x00, 0x01];
 
 /// The stack an operation on a private key may use, in 64-bit words: one
-/// and a half times the deepest a release build on x86-64 reaches (2.9 KiB,
-/// for key generation, within 8 bytes the same at 2048 and 4096 bits, since
-/// every number lives on the heap).
-const STACK_WORDS: usize = 552;
+/// and a half times the deepest an x86-64 build reaches with the wipe off,
+/// measured from the caller of every operation on a private key. With
+/// optimization that is 3.75 KiB, for key generation; with debug assertions,
+/// whose builds are unoptimized by default and keep every temporary in its
+/// own slot, 37.3 KiB, for PKCS#1 v1.5 decryption with implicit rejection.
+/// Both are the same at 2048 and 4096 bits, since every number lives on the
+/// heap. A debug-assertions build with optimization on, such as this
+/// repository's test profile, wipes more than it needs.
+const STACK_WORDS: usize = if cfg!(debug_assertions) { 7168 } else { 720 };
 
 /// Runs `f`, which computes with a private key, then zeroes the stack it
 /// used (`crate::stack::wiping_stack`).
