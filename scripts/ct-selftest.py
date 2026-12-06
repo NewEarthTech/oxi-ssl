@@ -7,9 +7,10 @@
     ct-selftest.py --list-mutants [--gate]
 
 Builds the optimized LLVM IR of crates/oxi-ssl-ct-probes for riscv64 and
-x86_64, as scripts/ct-check.sh builds a scanned crate, and scans each probe
-on its own, plain and with --strict-calls, with scope src/lib.rs of that
-crate. Each probe's `ct-selftest:` line, described in the crate's
+x86_64, as scripts/ct-check.sh builds a scanned crate, beside that of
+crates/oxi-ssl-ct-outside, which the probes call into, and scans each probe
+on its own, plain and with --strict-calls, with scope src/lib.rs of the
+probe crate. Each probe's `ct-selftest:` line, described in the crate's
 documentation, says what the scan must report; the fixtures in
 scripts/ct-selftest/ are hand-written IR for what Rust code cannot produce,
 each with the same line in a comment. Prints one row per probe and the runs
@@ -31,6 +32,7 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CRATE = 'oxi-ssl-ct-probes'
+OUTSIDE = 'oxi-ssl-ct-outside'
 SCOPE = CRATE + '/src/lib.rs'
 SOURCE = os.path.join(ROOT, 'crates', CRATE, 'src', 'lib.rs')
 FIXTURES = os.path.join(ROOT, 'scripts', 'ct-selftest')
@@ -53,16 +55,14 @@ MUTANTS = (
     ('intrinsic', True, "ops.flag(inst, '%s of a secret' % name.rsplit('.', 1)[0])", 'pass'),
     ('load-address', True, "flag(inst, 'load from a secret address')", 'pass'),
     ('store-address', True, """                    flag(inst, 'store to a secret address')
-                store(inst, secret(value), regions(value), regions(address))
-            elif kind == 'exchange':""", """                    pass
-                store(inst, secret(value), regions(value), regions(address))
-            elif kind == 'exchange':"""),
+                store(inst, secret(value), regions(value), regions(address),""", """                    pass
+                store(inst, secret(value), regions(value), regions(address),"""),
     ('memory-length', True, "ops.flag(inst, '%s with a secret address or length' % base)", 'pass'),
     ('param-secret', True, 'if secret(rs) and not target.param_secret[i]:', 'if False:'),
-    ('return-secret', True, 'ops.define(res, target.ret_secret, frozenset(pointed))',
+    ('return-secret', True, 'ops.define(res, target.ret_secret and not released, frozenset(pointed))',
      'ops.define(res, False, frozenset(pointed))'),
-    ('outside-return', True, 'ops.define(res, bool(carriers) and not returns_ptr, frozenset(pointed))',
-     'ops.define(res, False, frozenset(pointed))'),
+    ('outside-return', True, 'ops.define(res, bool(carriers) and not returns_ptr and not released,',
+     'ops.define(res, False,'),
     ('heap', True, """            if r == HEAP:
                 return True
             if r == GLOBAL:
@@ -79,8 +79,8 @@ MUTANTS = (
     ('slots', True, 'fn.slots[key] = changed = True', 'pass'),
     ('strict', True, "flag(inst, 'call to %s, which no scan roots, with a secret' % shown)", 'pass'),
     ('variable-time', True, "flag(inst, 'variable-time %s on a secret' % shown)", 'pass'),
-    ('writes', True, """            if target.writes[i]:
-                ops.mark(regions(rs), inst)""", """            if False:
+    ('writes', True, """            elif target.writes[i]:
+                ops.mark(regions(rs), inst)""", """            elif False:
                 ops.mark(regions(rs), inst)"""),
     ('inline-chain', False, """                return frame, frames[: i + 1]
             if self.m.crate""", """                return frame, frames[: i + 1]
@@ -100,7 +100,13 @@ MUTANTS = (
     ('loaded-pointer', False, """                if target.writes_deref[i]:
                     ops.mark(near)""", """                if False:
                     ops.mark(near)"""),
-    ('returned-pointer', False, 'pointed |= regions(args[r[1]][1])', 'pass'),
+    ('returned-pointer', False, """                    pointed |= regions(args[r[1]][1])
+                elif r[1] < len(args):
+                    pointed |= ops.targets(regions(args[r[1]][1]))
+            ops.define(res, target.ret_secret""", """                    pass
+                elif r[1] < len(args):
+                    pointed |= ops.targets(regions(args[r[1]][1]))
+            ops.define(res, target.ret_secret"""),
     ('escaped', False, 'return bool(fn.slots.get(key)) or key in fn.escaped', 'return bool(fn.slots.get(key))'),
     ('drop-glue', False, "if name in DROP_GLUE and f[1].startswith('/rustc/'):", 'if False:'),
     ('declassify', False, 'released = self.m.source_name(target) in self.declassify', 'released = False'),
@@ -108,6 +114,26 @@ MUTANTS = (
     ('rooted-params', False, 'scans = sorted({scan for scan, taint in roots if carriers <= taint})',
      'scans = sorted({scan for scan, taint in roots})'),
     ('alias', False, 'self.funcs.setdefault(alias, self.funcs[target])', 'pass'),
+    ('outside-summary', False, 'summary = self.outside_summary(name, given)', 'summary = None'),
+    ('summary-writes', False, """            elif writes[i]:
+                ops.mark(regions(rs), inst)""", """            elif False:
+                ops.mark(regions(rs), inst)"""),
+    ('declassify-memory', False, "if target.writes[i] and released and 'sret' in attrs[i]:", 'if False:'),
+    ('shared-reference', False, "if kind == 'param' and not fn.writes[key] and not fn.param_fixed[key]:",
+     "if kind == 'param' and not fn.writes[key]:"),
+    ('shared-escape', False, '(fn.escapes[key] and not fn.param_fixed[key])', 'fn.escapes[key]'),
+    ('canonical-names', False, 'own = self.canonical.get(canonical(name))', 'own = None'),
+    ('field-offsets', False, "out.add(('field', (place[1], place[2])))", "out.add(('deref', place[1]))"),
+    ('given-nothing', False, 'if carriers and name and not (allowed(path) or variable_time(path)):',
+     'if name and not (allowed(path) or variable_time(path)):'),
+    ('far-writes', False, """                if target.writes_deref2[i]:
+                    ops.mark(far)""", """                if False:
+                    ops.mark(far)"""),
+    ('far-escape', False, """                    ops.escape(far)
+                ops.escape(ops.targets(far, False))
+        if target.name""", """                    ops.escape(far)
+                ops.escape(far)
+        if target.name"""),
 )
 
 
@@ -149,17 +175,20 @@ def clauses(text):
 
 
 def build():
-    """The IR of the probe crate per target, built as ct-check.sh builds."""
+    """The IR of the probe crate per target, built and named as ct-check.sh
+    builds and names a scanned crate's, beside the IR of the crate its probes
+    call into, which the scanner reads for what those calls do."""
     out = os.path.join(ROOT, 'target', 'ct-selftest')
     os.makedirs(out, exist_ok=True)
     env = dict(os.environ, CARGO_BUILD_JOBS=os.environ.get('CARGO_BUILD_JOBS', '4'))
     irs = {}
     for target in TARGETS:
-        ir = os.path.join(out, target + '.ll')
-        subprocess.run(['cargo', 'rustc', '-q', '-p', CRATE, '--release', '--lib',
-                        '--target', target, '--target-dir', out, '--',
-                        '--emit', 'llvm-ir=' + ir, '-C', 'debuginfo=line-tables-only'],
-                       cwd=ROOT, env=env, check=True)
+        for crate in (OUTSIDE, CRATE):
+            ir = os.path.join(out, '%s-%s.ll' % (target, crate))
+            subprocess.run(['cargo', 'rustc', '-q', '-p', crate, '--release', '--lib',
+                            '--target', target, '--target-dir', out, '--',
+                            '--emit', 'llvm-ir=' + ir, '-C', 'debuginfo=line-tables-only'],
+                           cwd=ROOT, env=env, check=True)
         irs[target] = ir
     return irs
 

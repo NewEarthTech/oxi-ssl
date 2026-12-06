@@ -33,6 +33,8 @@ extern crate alloc;
 
 pub mod neighbor;
 
+use alloc::boxed::Box;
+
 use core::hint::black_box;
 use core::sync::atomic::{AtomicU8, Ordering};
 use subtle::{ConditionallySelectable, ConstantTimeEq, CtOption};
@@ -693,6 +695,30 @@ pub fn pk_declassified_outside(s: &[u8; 32]) -> u8 {
     }
 }
 
+/// Three words of `s` when its first byte is odd, an outcome that a scan
+/// naming this function with `--declassify` releases; the value comes back
+/// in memory.
+#[inline(never)]
+pub fn released_words(s: &[u8; 32]) -> Option<[u64; 3]> {
+    if s[0] & 1 == 1 {
+        Some([u64::from(s[1]), u64::from(s[2]), u64::from(s[3])])
+    } else {
+        None
+    }
+}
+
+/// A branch on whether a declassified function returned a value, which it
+/// returns in memory.
+///
+/// ct-selftest: s --declassify released_words => clean
+#[inline(never)]
+pub fn pk_released_in_memory(s: &[u8; 32]) -> u64 {
+    match released_words(s) {
+        Some(w) => black_box(w[0]),
+        None => 0,
+    }
+}
+
 /// A secret given to a function of another crate that another scan roots
 /// with that parameter public: a strict scan refuses the call.
 ///
@@ -734,6 +760,163 @@ pub fn pk_twin_a(s: &[u8; 32]) -> u8 {
 #[inline(never)]
 pub fn pk_twin_b(s: &[u8; 32]) -> u8 {
     if s[5] == 0x3c { black_box(7) } else { 0 }
+}
+
+/// Two heap buffers swapped in place by a function of another crate, given a
+/// secret choice, then a branch on the length of one, which stays public:
+/// the scanner reads in that crate's IR that the function writes only the
+/// bytes on the heap. A strict scan still refuses the call, which no scan
+/// roots.
+///
+/// ct-selftest: s => no br on a secret condition; plain clean; strict call to oxi_ssl_ct_outside::swap_bytes
+#[inline(never)]
+pub fn pm_swapped(s: &[u8; 32], n: usize) -> u8 {
+    use oxi_ssl_ct_outside::Boxed;
+    let mut a = Boxed(alloc::vec![0u8; n].into_boxed_slice());
+    let mut b = Boxed(alloc::vec![1u8; n].into_boxed_slice());
+    oxi_ssl_ct_outside::swap_bytes(&mut a, &mut b, s[0]);
+    if a.0.len() > 8 { black_box(a.0[0]) } else { 0 }
+}
+
+/// A secret a function of another crate writes into a stack slot, then a
+/// branch on the slot.
+///
+/// ct-selftest: s => br on a secret condition
+#[inline(never)]
+pub fn pm_stored(s: &[u8; 32]) -> u8 {
+    let mut x = 0u8;
+    oxi_ssl_ct_outside::store_first(&mut x, s);
+    if x == 0x5a { black_box(1) } else { 0 }
+}
+
+/// A key's kind beside its secret bytes, which live on the heap.
+pub struct Held {
+    /// Public.
+    pub kind: u8,
+    /// Secret.
+    pub key: Box<[u8; 32]>,
+}
+
+/// Runs `f`, out of line, so that its captures reach it in memory.
+#[inline(never)]
+fn run_env<F: FnOnce()>(f: F) {
+    f();
+}
+
+/// A closure that writes a secret through one of two pointers it picks at
+/// run time, which the scanner cannot tell apart, beside a key it only
+/// reads, then an index chosen by the key's kind: the memory behind a
+/// shared reference is never written, so the kind stays public.
+///
+/// ct-selftest: s => clean
+#[inline(never)]
+pub fn pn_shared(s: &[u8; 32], h: &Held, out: &mut [u8; 32], n: usize) -> u8 {
+    let mut spare = [0u8; 32];
+    let targets = [out, &mut spare];
+    run_env(move || targets[n % 2][0] = s[0] ^ h.key[0]);
+    let picked = if h.kind == 1 { s[0] } else { s[1] };
+    black_box(picked)
+}
+
+/// A closure that writes a secret through one of two pointers it picks at
+/// run time, then a branch on the second: either may hold the secret.
+///
+/// ct-selftest: s => br on a secret condition
+#[inline(never)]
+pub fn pn_deref(s: &[u8; 32], out: &mut [u8; 32], n: usize) -> u8 {
+    let mut spare = [0u8; 32];
+    let targets = [out, &mut spare];
+    run_env(move || targets[n % 2][0] = s[0]);
+    if spare[0] == 0x5a { black_box(1) } else { 0 }
+}
+
+/// A key whose address escapes into the heap, then a branch on its kind:
+/// nothing can write the memory behind a shared reference through the
+/// escaped pointer either.
+///
+/// ct-selftest: s => clean
+#[inline(never)]
+pub fn pn_escaped(s: &[u8; 32], h: &Held) -> u8 {
+    let kept = Box::new(h);
+    black_box(&kept);
+    let picked = if h.kind == 1 { s[0] } else { s[1] };
+    black_box(picked)
+}
+
+/// A closure given a label on the stack, the output and the secret, which
+/// writes the secret through the output's pointer and a public byte through
+/// the label's, then a branch on the label: the closure's captures stay
+/// apart, so the label stays public.
+///
+/// ct-selftest: s => clean
+#[inline(never)]
+pub fn pn_fields(s: &[u8; 32], out: &mut [u8; 32], n: u8) -> u8 {
+    let mut label = [n; 16];
+    let label_mut = &mut label;
+    let i = usize::from(n & 7);
+    run_env(move || {
+        out[0] = s[0];
+        label_mut[i] = n;
+    });
+    if label[2] == 7 { black_box(1) } else { 0 }
+}
+
+/// A closure that writes a secret two pointers away from what it is given,
+/// then a branch on what it wrote.
+///
+/// ct-selftest: s => br on a secret condition
+#[inline(never)]
+pub fn pn_far_write(s: &[u8; 32], n: usize) -> u8 {
+    let mut cell = [0u8; 8];
+    let mut holder = [&mut cell];
+    let holder_mut = &mut holder;
+    let k = n % 8;
+    run_env(move || holder_mut[0][k] = s[n % 32]);
+    if cell[0] == 0x5a { black_box(1) } else { 0 }
+}
+
+/// A closure that writes a public byte two pointers away from what it is
+/// given, then an index chosen by that memory: nothing secret went there,
+/// and nothing escaped from there.
+///
+/// ct-selftest: s => clean
+#[inline(never)]
+pub fn pn_far_public(s: &[u8; 32], n: u8) -> u8 {
+    let mut cell = [n; 8];
+    let mut holder = [&mut cell];
+    let holder_mut = &mut holder;
+    let k = usize::from(n & 7);
+    run_env(move || holder_mut[0][k] = n);
+    let picked = if cell[2] == 7 { s[0] } else { s[1] };
+    black_box(picked)
+}
+
+/// The byte it is given.
+fn echo_byte(x: u8) -> u8 {
+    x
+}
+
+/// A secret given to a function through a pointer, which the scanner cannot
+/// read, then a branch on what it returns.
+///
+/// ct-selftest: s => br on a secret condition
+#[inline(never)]
+pub fn pn_through_pointer(s: &[u8; 32]) -> u8 {
+    let f: fn(u8) -> u8 = black_box(echo_byte);
+    if f(s[0]) == 0x33 { black_box(1) } else { 0 }
+}
+
+/// A call given nothing secret to a function of another crate that reads
+/// a buffer it allocates, then a branch on what it wrote: given no secret,
+/// it wrote none.
+///
+/// ct-selftest: s => clean
+#[inline(never)]
+pub fn pn_given_nothing(s: &[u8; 32], n: usize) -> u8 {
+    let mut x = 0u8;
+    oxi_ssl_ct_outside::heap_byte(&mut x, n);
+    let picked = if x == 3 { s[0] } else { s[1] };
+    black_box(picked)
 }
 
 /// An XOR fold of secrets.

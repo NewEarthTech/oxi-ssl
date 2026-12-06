@@ -9,7 +9,8 @@
 # the arms of a branch. CT9 and CT10 call a function they define, which
 # tests that a secret reaches a callee's parameter and comes back as its
 # result. CT11 and CT12 are constant-time: a select through subtle and an
-# XOR fold.
+# XOR fold. CT13 branches on what a function reached through a pointer
+# returns, which the scanner cannot read.
 #
 # The columns, the optional ones included, are those of
 # scripts/ct-plants.tsv.
@@ -27,3 +28,4 @@ CT9	kdfs	scanner	oxi-ssl-hash/src/hkdf.rs	rawafter	1	mac.absorb(ikm);	{ #[inline
 CT10	kdfs	scanner	oxi-ssl-hash/src/hkdf.rs	rawafter	1	mac.absorb(ikm);	{ #[inline(never)] fn plant_first(x: &[u8]) -> u8 { x.first().copied().unwrap_or(0) } if plant_first(ikm) == 0x5a { core::hint::black_box(()); } }	check: br on a secret condition
 CT11	clean	scanner	oxi-ssl-hash/src/hkdf.rs	rawafter	1	mac.absorb(ikm);	core::hint::black_box(<u64 as subtle::ConditionallySelectable>::conditional_select(&core::hint::black_box(1u64), &core::hint::black_box(2u64), subtle::ConstantTimeEq::ct_eq(&ikm.first().copied().unwrap_or(0), &0x5a)));
 CT12	clean	scanner	oxi-ssl-hash/src/hkdf.rs	rawafter	1	mac.absorb(ikm);	core::hint::black_box(ikm.iter().fold(0u8, |a, b| a ^ b));
+CT13	kdfs	scanner	oxi-ssl-hash/src/hkdf.rs	rawafter	1	mac.absorb(ikm);	{ let f: fn(u8) -> u8 = core::hint::black_box(|x: u8| x); if f(ikm.first().copied().unwrap_or(0)) == 0x33 { core::hint::black_box(()); } }	check: br on a secret condition

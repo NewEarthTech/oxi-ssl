@@ -9,7 +9,7 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
-oxi-ssl-ct-outside = { path = "../oxi-ssl-ct-outside" }
+oxi-ssl-ct-outside = { path = "../oxi-ssl-ct-outside", default-features = false }
 subtle.workspace = true
 
 [lints]
