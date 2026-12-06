@@ -1,0 +1,5 @@
+[copy]
+basicConstraints=critical,CA:TRUE
+keyUsage=critical,keyCertSign,cRLSign
+subjectKeyIdentifier=469807D647B932CD2C7B79B46A076F4447DE5AD0
+authorityKeyIdentifier=none

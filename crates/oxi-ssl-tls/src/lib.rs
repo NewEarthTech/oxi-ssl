@@ -28,9 +28,11 @@
 //!   certificates.
 //! - [`CipherSuite`]: the three TLS 1.3 suites with their hashes, AEADs,
 //!   code points, and names; [`Tls12CipherSuite`]: the suites of OpenSSL's
-//!   DEFAULT list but DHE and SRP, with ECDHE, RSA ([`Tls12KeyExchange`]),
-//!   and pre-shared-key ([`ExternalPsk`]) key exchange, and the AES-CCM
-//!   suites; their records are AES-GCM, AES-CCM, ChaCha20-Poly1305, or
+//!   DEFAULT list but SRP, with ECDHE, DHE, RSA ([`Tls12KeyExchange`]), and
+//!   pre-shared-key ([`ExternalPsk`]) key exchange, and the AES-CCM suites.
+//!   By default both versions offer ChaCha20-Poly1305 first and a server
+//!   prefers it when the client offers it, since AES-GCM without AES-NI is
+//!   slow; records are AES-GCM, AES-CCM, ChaCha20-Poly1305, or
 //!   AES-CBC with HMAC, whose MAC-then-encrypt records are checked in
 //!   constant time (Lucky Thirteen), and encrypt-then-MAC (RFC 7366). An
 //!   RSA-encrypted pre-master secret is read without a Bleichenbacher

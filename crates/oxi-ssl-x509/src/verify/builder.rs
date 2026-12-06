@@ -21,7 +21,12 @@
 //! through cross-certificates of the same CAs. A path ends at a store
 //! certificate that is a trust anchor for the purpose (see
 //! [`Builder::is_anchor`]); an untrusted apparently self-signed certificate
-//! ends the branch without one. The search stops after [`MAX_EXPANSIONS`]
+//! ends the branch without one. Under `partial_chain` a target the store
+//! holds that is not apparently self-signed is the trust anchor, but, as
+//! both oracles do, the search still builds on from it as far as it can:
+//! the path ends at a store certificate above it, or, when the issuers run
+//! out, wherever they do, with the target as the trust anchor and the
+//! certificates above it validated too. The search stops after [`MAX_EXPANSIONS`]
 //! certificates have been expanded or [`MAX_PATHS`] complete paths
 //! validated, or when the verification's budget runs out.
 //!
@@ -62,6 +67,9 @@ pub(crate) struct CompletePath<'p, 'a> {
     pub(crate) store: &'a TrustStore,
     /// The intermediates given, where a CRL issuer's path may run.
     pub(crate) intermediates: &'a [Certificate],
+    /// Where in `path` the trust anchor is: its top, or 0 when the path
+    /// goes on above a target the store holds under `partial_chain`.
+    pub(crate) anchor: usize,
 }
 
 /// A branch of the search that stopped short of a trust anchor: why, and
@@ -83,6 +91,10 @@ pub(crate) struct Ledger {
     /// Whether a CRL issuer off the path validates to the trust anchor, by
     /// the issuer's and the anchor's DER.
     crl_paths: BTreeMap<(Vec<u8>, Vec<u8>), bool>,
+    /// Whether a certificate's signature verifies with the key of one off
+    /// the path that stands in for its issuer, by the certificate's DER and
+    /// the other's SubjectPublicKeyInfo.
+    vouchers: BTreeMap<(Vec<u8>, Vec<u8>), bool>,
 }
 
 impl Ledger {
@@ -93,6 +105,7 @@ impl Ledger {
             costs: BTreeMap::new(),
             crl_links: BTreeMap::new(),
             crl_paths: BTreeMap::new(),
+            vouchers: BTreeMap::new(),
         }
     }
 
@@ -179,6 +192,31 @@ impl Ledger {
             .public_key()
             .and_then(|public_key| crl.verify_signature(public_key));
         self.crl_links.insert(key, verdict);
+        Ok(verdict)
+    }
+
+    /// Whether `certificate`'s signature verifies with the key of `issuer`,
+    /// a certificate off the path; once per pair, and paid from the budget.
+    pub(crate) fn vouches(
+        &mut self,
+        certificate: &Facts<'_>,
+        issuer: &Facts<'_>,
+    ) -> Result<bool, ()> {
+        let spki = issuer.certificate.subject_public_key_info();
+        let key = (certificate.certificate.to_der().to_vec(), spki.to_vec());
+        if let Some(&verdict) = self.vouchers.get(&key) {
+            return Ok(verdict);
+        }
+        let mut cost = signature_cost(spki);
+        if !issuer.key_decoded() {
+            cost = cost.saturating_add(decode_cost(spki));
+        }
+        self.budget.spend(cost).map_err(|_| ())?;
+        let verdict = issuer
+            .public_key()
+            .and_then(|public_key| certificate.certificate.verify_signature(public_key))
+            .is_ok();
+        self.vouchers.insert(key, verdict);
         Ok(verdict)
     }
 
@@ -461,12 +499,16 @@ impl<'a> Builder<'a> {
     }
 
     /// Whether the path ends at `node`, at `depth`. A store certificate
-    /// does when it is apparently self-signed, or with `partial_chain`;
+    /// does when it is apparently self-signed, or with `partial_chain`,
+    /// but for a target the search builds on from ([`Builder::extends`]);
     /// above the target it also does when its trust settings speak for the
     /// purpose's usage, trusting it (whatever it is) or rejecting it (to
     /// fail with error 28), as both oracles end a path there
     /// (docs/research/x509-oracle.md).
     fn is_anchor(&self, node: usize, depth: usize) -> bool {
+        if depth == 0 && self.extends() {
+            return false;
+        }
         let Some(facts) = self.nodes.get(node).filter(|facts| facts.trusted) else {
             return false;
         };
@@ -477,6 +519,30 @@ impl<'a> Builder<'a> {
                 .zip(self.trust_usage.as_ref())
                 .is_some_and(|(settings, usage)| settings.verdict(usage).is_some());
         compatible || speaks
+    }
+
+    /// Whether the target is a trust anchor the search builds on from: one
+    /// the store holds, under `partial_chain`, that is not apparently
+    /// self-signed. A branch above it that runs out of issuers is then a
+    /// complete path with the target as its trust anchor.
+    fn extends(&self) -> bool {
+        self.options.partial_chain
+            && self
+                .nodes
+                .first()
+                .is_some_and(|target| target.trusted && !target.apparently_self_signed())
+    }
+
+    /// Where in `path` the trust anchor is: its top, or the target when
+    /// the search built on from it and the top is no anchor.
+    fn anchor_index(&self, path: &[usize]) -> usize {
+        let n = path.len().saturating_sub(1);
+        let top = path.last().copied().unwrap_or(0);
+        if self.extends() && !self.is_anchor(top, n) {
+            0
+        } else {
+            n
+        }
     }
 
     /// Why the branch `path` stopped short of an anchor.
@@ -500,6 +566,7 @@ impl<'a> Builder<'a> {
 
     /// The path `path` (indices from a search), for validating it again.
     pub(crate) fn path<'p>(&'p mut self, path: &'p [usize]) -> CompletePath<'p, 'a> {
+        let anchor = self.anchor_index(path);
         CompletePath {
             nodes: &self.nodes,
             key_class: &self.key_class,
@@ -507,14 +574,33 @@ impl<'a> Builder<'a> {
             ledger: &mut self.ledger,
             store: self.store,
             intermediates: self.intermediates,
+            anchor,
         }
     }
 
-    /// The certificates of `path` with their origins.
-    pub(crate) fn chain(&self, path: &[usize]) -> Vec<crate::verify::report::ChainCertificate> {
+    /// The certificates of `path` with their origins, and the trust
+    /// anchor's place among them. `openssl verify -show_chain` marks
+    /// `(untrusted)` each certificate below the first one above the target
+    /// taken from the store, the target included, unless the target is the
+    /// trust anchor, when it marks none.
+    pub(crate) fn chain(
+        &self,
+        path: &[usize],
+    ) -> (Vec<crate::verify::report::ChainCertificate>, usize) {
         use crate::verify::report::{ChainCertificate, Origin};
-        path.iter()
-            .filter_map(|&node| {
+        let anchor = self.anchor_index(path);
+        let trusted_from = if anchor == 0 {
+            0
+        } else {
+            path.iter()
+                .skip(1)
+                .position(|&node| self.nodes.get(node).is_some_and(|facts| facts.trusted))
+                .map_or(path.len(), |index| index + 1)
+        };
+        let chain = path
+            .iter()
+            .enumerate()
+            .filter_map(|(depth, &node)| {
                 let facts = self.nodes.get(node)?;
                 let origin = match (facts.trusted, node) {
                     (true, _) => Origin::TrustStore,
@@ -524,9 +610,11 @@ impl<'a> Builder<'a> {
                 Some(ChainCertificate {
                     certificate: facts.certificate.clone(),
                     origin,
+                    untrusted: depth < trusted_from,
                 })
             })
-            .collect()
+            .collect();
+        (chain, anchor)
     }
 
     /// Runs the search, handing each [`CompletePath`] to `visit` until
@@ -538,6 +626,7 @@ impl<'a> Builder<'a> {
     ) -> Option<DeadEnd> {
         let mut paths = 0;
         let max_len = self.options.max_depth.saturating_add(2);
+        let extends = self.extends();
         let mut first_dead_end: Option<DeadEnd> = None;
         let mut path: Vec<usize> = vec![0];
         let mut frames: Vec<Frame> = Vec::new();
@@ -545,6 +634,7 @@ impl<'a> Builder<'a> {
             let top = path.last().copied().unwrap_or(0);
             if self.is_anchor(top, path.len() - 1) {
                 paths += 1;
+                let anchor = path.len() - 1;
                 let complete = CompletePath {
                     nodes: &self.nodes,
                     key_class: &self.key_class,
@@ -552,6 +642,7 @@ impl<'a> Builder<'a> {
                     ledger: &mut self.ledger,
                     store: self.store,
                     intermediates: self.intermediates,
+                    anchor,
                 };
                 if visit(complete) || paths >= MAX_PATHS || self.ledger.budget.exhausted() {
                     return first_dead_end;
@@ -573,7 +664,21 @@ impl<'a> Builder<'a> {
                         Err(Exhausted) => return first_dead_end,
                     }
                 };
-                if candidates.is_empty() && first_dead_end.is_none() {
+                if candidates.is_empty() && extends {
+                    paths += 1;
+                    let complete = CompletePath {
+                        nodes: &self.nodes,
+                        key_class: &self.key_class,
+                        path: &path,
+                        ledger: &mut self.ledger,
+                        store: self.store,
+                        intermediates: self.intermediates,
+                        anchor: 0,
+                    };
+                    if visit(complete) || paths >= MAX_PATHS || self.ledger.budget.exhausted() {
+                        return first_dead_end;
+                    }
+                } else if candidates.is_empty() && first_dead_end.is_none() {
                     first_dead_end = Some(DeadEnd {
                         error: self.dead_end(&path, too_long && !ends_here),
                         path: path.clone(),
