@@ -6,7 +6,7 @@
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
-use super::refusals::{find, records, rewrite_client_hello, rewrite_server_hello};
+use super::refusals::{find, record, records, rewrite_client_hello, rewrite_server_hello};
 use super::tls12::{TLS12, key_for, test_psk};
 use super::{NOW, Pair, connect, pair_with, pump, pump_at};
 use crate::extension::{EXTENDED_MASTER_SECRET, SESSION_TICKET};
@@ -437,9 +437,15 @@ fn a_ticket_of_the_other_version_is_passed_over() {
         let at = find(extensions, SESSION_TICKET);
         extensions[at].1.clone_from(&ticket.identity);
     });
+    crate::resumption::opened::take();
     server
         .receive(&hello, NOW)
         .expect("a full TLS 1.2 handshake");
+    assert_eq!(
+        crate::resumption::opened::take(),
+        (0, 0),
+        "a ticket of the other kind is not even opened"
+    );
     let flight = records(&server.take_output());
     assert_eq!(
         flight[1].1[0],
@@ -516,4 +522,324 @@ fn a_ticket_whose_clear_header_was_changed_is_passed_over() {
     store.put_tls12(None, session);
     let (client, server) = handshake(&pair, 151);
     assert!(!client.is_resumed() && !server.is_resumed());
+}
+
+/// The server's `change_cipher_spec` and Finished after the handshake
+/// messages `transcript`, sealed under the keys of `master` (RFC 5246
+/// §7.4.9): what a server that had sent a changed flight would send.
+fn server_finished(
+    master: &[u8],
+    client_random: &[u8],
+    server_random: &[u8],
+    transcript: &[u8],
+) -> Vec<u8> {
+    use crate::ContentType;
+    use crate::tls12::prf::FinishedLabel;
+    let master = MasterSecret::from_bytes(SUITE, master);
+    let hash = crate::transcript::TranscriptHash::of(SUITE.prf_hash(), transcript);
+    let verify_data = master
+        .verify_data(FinishedLabel::Server, hash.as_bytes())
+        .expect("verify_data");
+    let block = master
+        .key_block(
+            SUITE,
+            client_random.try_into().expect("32 bytes"),
+            server_random.try_into().expect("32 bytes"),
+        )
+        .expect("a key block");
+    let mut sealer =
+        crate::tls12::record::Sealer12::new(SUITE, block.direction(false), false, &[5; 16])
+            .expect("a sealer");
+    let mut out = record(20, &[1]);
+    let mut finished = alloc::vec![kind::FINISHED, 0, 0, 12];
+    finished.extend_from_slice(&verify_data);
+    sealer
+        .seal(ContentType::Handshake, &finished, &mut out)
+        .expect("seals");
+    out
+}
+
+fn unhex(text: &str) -> Vec<u8> {
+    (0..text.len())
+        .step_by(2)
+        .map(|at| u8::from_str_radix(&text[at..at + 2], 16).expect("hex"))
+        .collect()
+}
+
+/// The handshake messages the records of `bytes` carry, up to the first
+/// record that is not a handshake record.
+fn clear_messages(bytes: &[u8]) -> Vec<u8> {
+    records(bytes)
+        .into_iter()
+        .take_while(|(content_type, _)| *content_type == 22)
+        .flat_map(|(_, fragment)| fragment)
+        .collect()
+}
+
+#[test]
+fn a_client_keeps_no_session_from_a_server_that_issued_one_without_the_extended_master_secret() {
+    // A server that gives a session ID to a handshake without the extended
+    // master secret, as OpenSSL does: the ServerHello of one that offers
+    // it, stripped of it, and the server's Finished made again over that.
+    let (pair, store) = resumable12(SUITE, false, |s| s);
+    let (mut client, mut server, pair) = connect(pair, 160);
+    let hello = client.take_output();
+    server.receive(&hello, NOW).expect("hello");
+    let first = rewrite_server_hello(&server.take_output(), |hello| {
+        assert_eq!(hello.session_id.len(), 32, "a session ID");
+        let at = find(&hello.extensions, EXTENDED_MASTER_SECRET);
+        hello.extensions.remove(at);
+    });
+    client.receive(&first, NOW).expect("the server's flight");
+    assert!(!client.extended_master_secret());
+    let second = client.take_output();
+    let line = pair
+        .client_log
+        .sorted()
+        .into_iter()
+        .find(|line| line.starts_with("CLIENT_RANDOM "))
+        .expect("a CLIENT_RANDOM line");
+    let master = unhex(masters(&[line])[0]);
+    let client_random = &records(&hello)[0].1[6..38];
+    let server_random = &records(&first)[0].1[6..38];
+    let mut client_finished = records(&second).pop().expect("Finished").1;
+    let block = MasterSecret::from_bytes(SUITE, &master)
+        .key_block(
+            SUITE,
+            client_random.try_into().expect("32 bytes"),
+            server_random.try_into().expect("32 bytes"),
+        )
+        .expect("a key block");
+    let range = crate::tls12::record::Opener12::new(SUITE, block.direction(true), false)
+        .expect("an opener")
+        .open(crate::ContentType::Handshake, &mut client_finished)
+        .expect("opens");
+    let transcript = [
+        clear_messages(&hello),
+        clear_messages(&first),
+        clear_messages(&second),
+        client_finished[range].to_vec(),
+    ]
+    .concat();
+    let reply = server_finished(&master, client_random, server_random, &transcript);
+    client.receive(&reply, NOW).expect("the server's Finished");
+    assert!(client.is_connected());
+    assert!(
+        store.is_empty(),
+        "no session without the extended master secret"
+    );
+}
+
+#[test]
+fn a_ticket_renewed_on_resumption_replaces_the_one_offered() {
+    // A server that renews the ticket it resumes (RFC 5077 §3.1):
+    // session_ticket in its ServerHello and a NewSessionTicket before its
+    // change_cipher_spec, both covered by its Finished. Neither oxi-ssl's
+    // server nor OpenSSL's renews one, so the flight is made here.
+    let (pair, store) = resumable12(SUITE, true, |s| s);
+    handshake(&pair, 170);
+    let session = store.take_tls12(Some("localhost")).expect("a session");
+    let master = session.state.master.as_bytes().to_vec();
+    store.put_tls12(Some("localhost"), session);
+    let (mut client, mut server, _) = connect(clone_pair(&pair), 171);
+    let hello = client.take_output();
+    server.receive(&hello, NOW).expect("resumes");
+    assert!(server.is_resumed());
+    let renewed = rewrite_server_hello(&server.take_output(), |hello| {
+        hello.extensions.push((SESSION_TICKET, Vec::new()));
+    });
+    let server_hello = records(&renewed).swap_remove(0).1;
+    let new_ticket = [0x7e; 40];
+    let ticket = crate::tls12::message::NewSessionTicket12 {
+        lifetime_hint: 600,
+        ticket: &new_ticket,
+    }
+    .encode()
+    .expect("encodes");
+    let transcript = [clear_messages(&hello), server_hello.clone(), ticket.clone()].concat();
+    let mut flight = record(22, &server_hello);
+    flight.extend(record(22, &ticket));
+    flight.extend(server_finished(
+        &master,
+        &records(&hello)[0].1[6..38],
+        &server_hello[6..38],
+        &transcript,
+    ));
+    client.receive(&flight, NOW).expect("the renewed flight");
+    assert!(client.is_connected() && client.is_resumed());
+    let kept = store
+        .take_tls12(Some("localhost"))
+        .expect("the session, put back");
+    assert_eq!(kept.ticket.as_deref(), Some(&new_ticket[..]));
+    assert_eq!(kept.lifetime(), 600);
+}
+
+#[test]
+fn a_new_session_ticket_with_bytes_after_its_ticket_is_decode_error() {
+    let (pair, _) = resumable12(SUITE, true, |s| s);
+    let (mut client, mut server, _) = connect(pair, 180);
+    server.receive(&client.take_output(), NOW).expect("hello");
+    client
+        .receive(&server.take_output(), NOW)
+        .expect("the server's flight");
+    server
+        .receive(&client.take_output(), NOW)
+        .expect("the client's flight");
+    let mut reply = records(&server.take_output());
+    let ticket = &mut reply[0].1;
+    assert_eq!(ticket[0], kind::NEW_SESSION_TICKET);
+    ticket.push(0);
+    let len = u32::try_from(ticket.len() - 4).expect("fits");
+    ticket[1..4].copy_from_slice(&len.to_be_bytes()[1..]);
+    let reply: Vec<u8> = reply
+        .into_iter()
+        .flat_map(|(content_type, fragment)| record(content_type, &fragment))
+        .collect();
+    assert_eq!(client.receive(&reply, NOW), Err(Error::DecodeError));
+}
+
+#[test]
+fn a_server_issues_no_session_without_the_extended_master_secret() {
+    for (client_ems, server_ems) in [(false, true), (true, false)] {
+        for tickets in [true, false] {
+            let store = Arc::new(MemorySessionStore::new(8));
+            let client_store = Arc::clone(&store);
+            let pair = pair_with(
+                key_for(SUITE),
+                |c| {
+                    c.protocol_versions(TLS12)
+                        .tls12_cipher_suites(&[SUITE])
+                        .session_store(client_store)
+                        .tls12_session_tickets(tickets)
+                        .extended_master_secret(client_ems)
+                },
+                |s| {
+                    s.protocol_versions(TLS12)
+                        .ticket_key(TicketKey::new([3; 16], &[4; 32]))
+                        .extended_master_secret(server_ems)
+                },
+            );
+            let (mut client, mut server, _) = connect(pair, 190);
+            server.receive(&client.take_output(), NOW).expect("hello");
+            let first = server.take_output();
+            let mut answered = None;
+            rewrite_server_hello(&first, |hello| {
+                answered = Some((
+                    hello.session_id.clone(),
+                    hello
+                        .extensions
+                        .iter()
+                        .any(|(code, _)| *code == SESSION_TICKET),
+                ));
+            });
+            let (session_id, ticket) = answered.expect("a ServerHello");
+            let case = (client_ems, server_ems, tickets);
+            assert!(session_id.is_empty(), "{case:?}: no session ID");
+            assert!(!ticket, "{case:?}: no ticket announced");
+            client.receive(&first, NOW).expect("the server's flight");
+            server
+                .receive(&client.take_output(), NOW)
+                .expect("the client's flight");
+            let reply = records(&server.take_output());
+            assert_eq!(reply[0].0, 20, "{case:?}: no NewSessionTicket");
+        }
+    }
+}
+
+#[test]
+fn a_session_resumes_only_in_a_suite_both_sides_still_take() {
+    let other = Tls12CipherSuite::EcdheEcdsaAes256GcmSha384;
+    // The client leaves the session's suite out of its ClientHello.
+    let store = Arc::new(MemorySessionStore::new(8));
+    let client_store = Arc::clone(&store);
+    let pair = pair_with(
+        key_for(SUITE),
+        |c| {
+            c.protocol_versions(TLS12)
+                .tls12_cipher_suites(&[SUITE, other])
+                .session_store(client_store)
+        },
+        |s| {
+            s.protocol_versions(TLS12)
+                .tls12_cipher_suites(&[SUITE, other])
+                .ticket_key(TicketKey::new([3; 16], &[4; 32]))
+        },
+    );
+    let (client, _) = handshake(&pair, 200);
+    assert_eq!(client.tls12_cipher_suite(), Some(SUITE));
+    let (mut client, mut server, _) = connect(clone_pair(&pair), 201);
+    let hello = super::refusals::rewrite_client_hello_parts(&client.take_output(), |parts| {
+        parts.suites.retain(|&code| code != SUITE.code());
+    });
+    let _ = &mut client;
+    server.receive(&hello, NOW).expect("a full handshake");
+    let flight = records(&server.take_output());
+    assert_eq!(flight[1].1[0], kind::CERTIFICATE, "a full handshake");
+    assert!(!server.is_resumed());
+
+    // The server no longer takes the session's suite.
+    let store = Arc::new(MemorySessionStore::new(8));
+    let pair = sharing(&store, "localhost", SUITE, true, |s| s);
+    handshake(&pair, 202);
+    let client_store = Arc::clone(&store);
+    let narrower = pair_with(
+        key_for(SUITE),
+        |c| {
+            c.protocol_versions(TLS12)
+                .tls12_cipher_suites(&[SUITE, other])
+                .server_name("localhost")
+                .session_store(client_store)
+        },
+        |s| {
+            s.protocol_versions(TLS12)
+                .tls12_cipher_suites(&[other])
+                .ticket_key(TicketKey::new([3; 16], &[4; 32]))
+        },
+    );
+    let (client, server) = handshake(&narrower, 203);
+    assert!(!client.is_resumed() && !server.is_resumed());
+    assert_eq!(client.tls12_cipher_suite(), Some(other));
+}
+
+#[test]
+fn a_server_without_the_extended_master_secret_resumes_no_session() {
+    // A session made with the extended master secret, offered to a server
+    // with the same ticket key that has it turned off: a full handshake,
+    // not a resumption the client would refuse.
+    let (pair, store) = resumable12(SUITE, true, |s| s);
+    handshake(&pair, 210);
+    let plain = sharing(&store, "localhost", SUITE, true, |s| {
+        s.extended_master_secret(false)
+    });
+    let (client, server) = handshake(&plain, 211);
+    assert!(!client.is_resumed() && !server.is_resumed());
+    assert!(!client.extended_master_secret());
+}
+
+#[test]
+fn a_client_offers_no_session_past_its_lifetime() {
+    // The client's clock alone: the server's lifetime is longer, so only
+    // the client keeps the session from being offered.
+    let (pair, store) = resumable12(SUITE, true, |s| s);
+    handshake(&pair, 220);
+    let mut session = store.take_tls12(Some("localhost")).expect("a session");
+    session.state.lifetime = 100;
+    store.put_tls12(Some("localhost"), session);
+    let client = Connection::client(
+        Arc::clone(&pair.client),
+        alloc::boxed::Box::new(crate::test_support::TestRng::new(221)),
+        UnixTime(NOW.0 + 101),
+    )
+    .expect("client starts");
+    let mut client = client;
+    let hello = client.take_output();
+    let mut offered = None;
+    rewrite_client_hello(&hello, |extensions| {
+        offered = Some(extensions[find(extensions, SESSION_TICKET)].1.clone());
+    });
+    assert_eq!(
+        offered,
+        Some(Vec::new()),
+        "an empty session_ticket: no ticket offered"
+    );
 }

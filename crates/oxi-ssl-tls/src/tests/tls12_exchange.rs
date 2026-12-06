@@ -184,11 +184,13 @@ fn a_malformed_rsa_premaster_fails_only_at_the_clients_finished() {
     bad_second_byte[1] = 1;
     let mut no_separator = encoded(&version_ok);
     no_separator[256 - 49] = 0x5a;
-    let cases: [(&str, Vec<u8>); 7] = [
+    let cases: [(&str, Vec<u8>); 8] = [
         (
             "well formed, not the client's",
             raw_encrypt(&encoded(&version_ok)),
         ),
+        // Not below the modulus: no RSA ciphertext, yet as long as one.
+        ("all ones", alloc::vec![0xff; 256]),
         ("an older version", raw_encrypt(&encoded(&old_version))),
         ("47 bytes", raw_encrypt(&encoded(&version_ok[..47]))),
         (
@@ -315,6 +317,29 @@ fn an_ecdhe_psk_server_key_exchange_is_required_and_checked() {
     exchange[6] = 1;
     let forged = replace_record(&flight, 1, &exchange);
     assert_eq!(client.receive(&forged, NOW), Err(Error::IllegalParameter));
+
+    // A group the client supports but did not offer: P-256 to a client
+    // that offered x25519 alone.
+    let pair = pair_with(
+        key_for(suite),
+        |c| {
+            c.protocol_versions(TLS12)
+                .tls12_cipher_suites(&[suite])
+                .psk(test_psk())
+                .groups(&[crate::NamedGroup::X25519])
+        },
+        |s| {
+            s.protocol_versions(TLS12)
+                .tls12_cipher_suites(&[suite])
+                .psk(test_psk())
+        },
+    );
+    let (mut client, flight) = first_flight(pair, 263);
+    let mut exchange = records(&flight).swap_remove(1).1;
+    assert_eq!(exchange[7..9], 0x001du16.to_be_bytes());
+    exchange[7..9].copy_from_slice(&0x0017u16.to_be_bytes());
+    let forged = replace_record(&flight, 1, &exchange);
+    assert_eq!(client.receive(&forged, NOW), Err(Error::UnofferedGroup));
 }
 
 #[test]
@@ -540,4 +565,75 @@ fn a_rsa_key_exchange_client_logs_its_pre_master_secret() {
     assert_eq!(lines[0].0, exchange[6..14]);
     assert_eq!(lines[0].1.len(), 48);
     assert_eq!(lines[0].1[..2], [3, 3]);
+}
+
+#[test]
+fn a_key_under_rsassa_pss_serves_no_rsa_key_exchange() {
+    // The certificate's key may sign but not decrypt: a client offering
+    // RSA key exchange alone finds no suite, as with OpenSSL's server.
+    for suite in [
+        Tls12CipherSuite::RsaAes128GcmSha256,
+        Tls12CipherSuite::RsaPskAes128CbcSha,
+    ] {
+        let PrivateKey::Rsa(rsa) = rsa_key(2048) else {
+            unreachable!("an rsaEncryption key")
+        };
+        let pss = PrivateKey::RsaPss {
+            key: rsa,
+            parameters: None,
+        };
+        let (mut client, mut server, _) = connect(pair_for(suite, pss, true), 320);
+        assert_eq!(
+            server.receive(&client.take_output(), NOW),
+            Err(Error::NoCommonCipherSuite),
+            "{suite:?}"
+        );
+    }
+}
+
+#[test]
+fn a_server_hello_of_a_suite_without_ecc_carries_no_point_formats() {
+    // OpenSSL's server sends ec_point_formats only for an ECC suite.
+    for (suite, ecc) in [
+        (Tls12CipherSuite::RsaAes128GcmSha256, false),
+        (Tls12CipherSuite::PskAes128GcmSha256, false),
+        (Tls12CipherSuite::RsaPskAes128GcmSha256, false),
+        (Tls12CipherSuite::EcdhePskAes128CbcSha256, true),
+        (Tls12CipherSuite::EcdheRsaAes128GcmSha256, true),
+    ] {
+        let (_, flight) = first_flight(pair_for(suite, key_for(suite), true), 330);
+        let mut formats = None;
+        rewrite_server_hello(&flight, |hello| {
+            formats = Some(
+                hello
+                    .extensions
+                    .iter()
+                    .any(|(code, _)| *code == crate::extension::EC_POINT_FORMATS),
+            );
+        });
+        assert_eq!(formats, Some(ecc), "{suite:?}");
+    }
+}
+
+#[test]
+fn a_psk_server_without_a_hint_sends_no_server_key_exchange() {
+    // RFC 4279 §2: the ServerKeyExchange of PSK and RSA_PSK carries only
+    // the hint, and a server with none omits it, as OpenSSL's does.
+    for (suite, expected) in [
+        (
+            Tls12CipherSuite::PskAes128GcmSha256,
+            alloc::vec![kind::SERVER_HELLO, kind::SERVER_HELLO_DONE],
+        ),
+        (
+            Tls12CipherSuite::RsaPskAes128GcmSha256,
+            alloc::vec![
+                kind::SERVER_HELLO,
+                kind::CERTIFICATE,
+                kind::SERVER_HELLO_DONE
+            ],
+        ),
+    ] {
+        let (_, flight) = first_flight(pair_for(suite, key_for(suite), true), 340);
+        assert_eq!(kinds(&flight), expected, "{suite:?}");
+    }
 }

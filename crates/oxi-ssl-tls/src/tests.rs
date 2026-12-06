@@ -49,7 +49,7 @@ pub(crate) fn self_signed(key: &PrivateKey, serial: u64) -> Certificate {
     );
     let rsa_issuer;
     let signer = match key {
-        PrivateKey::Rsa(_) => {
+        PrivateKey::Rsa(_) | PrivateKey::RsaPss { .. } => {
             rsa_issuer = ed25519_key(250);
             &rsa_issuer
         }
