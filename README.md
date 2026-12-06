@@ -22,10 +22,10 @@ Crate versions are our own semver (starting 0.x); the OpenSSL line each release 
 ## Layout
 
 - `crates/oxi-ssl` — the facade. Start here.
-- `crates/oxi-ssl-*` — bignum, asn1, pem, hash, symm, pkey, rand, x509, pkcs, tls, cli. Core crates are `no_std` + `alloc`.
+- `crates/oxi-ssl-*` — bignum, asn1, pem, hash, symm, pkey, rand, x509, pkcs, cms, tls, cli. Core crates are `no_std` + `alloc`.
 - `crates/oxi-ssl-conformance` — the test-vector and oracle suite.
 - `docs/adr/` — why things are the way they are.
 
 ## Status
 
-Scaffold. The guarantees are enforced; the crypto is not written yet. Watch this space.
+Pre-release, 0.1.0-alpha.1. The guarantees are enforced and the crypto is written, checked against known-answer vectors and real `openssl` binaries: ML-KEM, ML-DSA, and SLH-DSA; RSA, the NIST curves, Ed25519, and Ed448; AES and ChaCha20-Poly1305; X.509, PKCS #8, and CMS; TLS 1.3 and 1.2; and the `oxi-ssl` command line. The API will change before 0.1.0. It is not ready for production use yet.
