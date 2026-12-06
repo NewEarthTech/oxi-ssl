@@ -68,6 +68,10 @@ impl DhValue for dh::PrivateKey {
 /// keeps it when it rewrites a file, and leaves out a value of 0. It reads
 /// no other meaning into it here: a key made from such parameters takes
 /// OpenSSL's default length.
+///
+/// The form has no `q`, so it holds only parameters that need none written:
+/// those without `q`, and the named groups', whose `q` a reader finds from
+/// `p` and `g`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Pkcs3<T> {
     inner: T,
@@ -76,11 +80,21 @@ pub struct Pkcs3<T> {
 
 impl<T: DhValue> Pkcs3<T> {
     /// `inner` with no privateValueLength.
-    pub fn new(inner: T) -> Self {
-        Self {
+    ///
+    /// # Errors
+    ///
+    /// [`Error::InvalidParameters`] when the parameters carry a `q` that is
+    /// no named group's, which this form would drop: a key read back would
+    /// lose its subgroup check, and a peer's key of small order would then
+    /// pass (Lim and Lee, 1997). Such parameters take [`X942`].
+    pub fn new(inner: T) -> Result<Self, Error> {
+        if needs_q_written(inner.dh_params()) {
+            return Err(Error::InvalidParameters);
+        }
+        Ok(Self {
             inner,
             private_value_length: None,
-        }
+        })
     }
 
     /// The same value written with privateValueLength `bits`, or without
@@ -189,7 +203,7 @@ impl<T: DhValue> X942<T> {
 /// use oxi_ssl_pkcs::{DhParameters, Pkcs3};
 /// use oxi_ssl_pkey::dh::Group;
 ///
-/// let parameters = DhParameters::Pkcs3(Pkcs3::new(Group::Ffdhe2048.params()));
+/// let parameters = DhParameters::Pkcs3(Pkcs3::new(Group::Ffdhe2048.params())?);
 /// let pem = parameters.to_pem();
 /// assert!(pem.starts_with("-----BEGIN DH PARAMETERS-----\n"));
 /// let read = DhParameters::from_pem(pem.as_bytes())?;
@@ -356,7 +370,7 @@ pub(crate) fn decode(
             };
             fields.finish()?;
             let params = dh::Params::new(p, g, None).map_err(Error::Dh)?;
-            Pkcs3::new(params)
+            Pkcs3::new(params)?
                 .with_private_value_length(length.unwrap_or(0))
                 .map(DhParameters::Pkcs3)
         }
@@ -421,11 +435,34 @@ fn private_value_length(length: Integer<'_>) -> Result<u32, Error> {
         .fold(0u32, |acc, &byte| (acc << 8) | u32::from(byte)))
 }
 
-/// A DH or DHX private key as a PKCS#8 file holds it.
-#[derive(Debug)]
-pub(crate) enum DhPrivate {
-    Pkcs3(Pkcs3<dh::PrivateKey>),
-    X942(X942<dh::PrivateKey>),
+/// Whether `params` carry a `q` that is no named group's, which only the
+/// X9.42 form writes.
+fn needs_q_written(params: &dh::Params) -> bool {
+    params.group().is_none() && params.q().is_some()
+}
+
+/// A DH or DHX key as a key file holds it.
+pub(crate) enum DhForm<T> {
+    Pkcs3(Pkcs3<T>),
+    X942(X942<T>),
+}
+
+impl<T: DhValue> DhForm<T> {
+    /// `value` in the form that writes all of its parameters: X9.42 when
+    /// they carry a `q` that is no named group's, PKCS #3 otherwise.
+    pub(crate) fn of(value: T) -> Self {
+        if needs_q_written(value.dh_params()) {
+            Self::X942(X942 {
+                inner: value,
+                extras: Vec::new(),
+            })
+        } else {
+            Self::Pkcs3(Pkcs3 {
+                inner: value,
+                private_value_length: None,
+            })
+        }
+    }
 }
 
 /// Reads the private value, `INTEGER` inside the privateKey OCTET STRING,
@@ -434,7 +471,7 @@ pub(crate) fn decode_private_key(
     parameters: DhParameters,
     private_key: &[u8],
     depth: &Reader<'_>,
-) -> Result<DhPrivate, Error> {
+) -> Result<DhForm<dh::PrivateKey>, Error> {
     let mut reader = depth.encapsulated(private_key)?;
     let x = reader.read::<Integer>()?;
     reader.finish()?;
@@ -447,11 +484,11 @@ pub(crate) fn decode_private_key(
         dh::PrivateKey::from_bytes(params, bytes).map_err(|_| Error::InvalidPrivateKey)
     };
     Ok(match parameters {
-        DhParameters::Pkcs3(parameters) => DhPrivate::Pkcs3(Pkcs3 {
+        DhParameters::Pkcs3(parameters) => DhForm::Pkcs3(Pkcs3 {
             inner: key(parameters.get())?,
             private_value_length: parameters.private_value_length,
         }),
-        DhParameters::X942(parameters) => DhPrivate::X942(X942 {
+        DhParameters::X942(parameters) => DhForm::X942(X942 {
             inner: key(parameters.get())?,
             extras: parameters.extras,
         }),
@@ -464,7 +501,7 @@ pub(crate) fn decode_public_key(
     parameters: DhParameters,
     bytes: &[u8],
     depth: &Reader<'_>,
-) -> Result<DhPublic, Error> {
+) -> Result<DhForm<dh::PublicKey>, Error> {
     let mut reader = depth.encapsulated(bytes)?;
     let y = reader.read::<Integer>()?;
     reader.finish()?;
@@ -475,21 +512,15 @@ pub(crate) fn decode_public_key(
     }
     let key = |params: &dh::Params| dh::PublicKey::new(params, y.as_bytes()).map_err(Error::Dh);
     Ok(match parameters {
-        DhParameters::Pkcs3(parameters) => DhPublic::Pkcs3(Pkcs3 {
+        DhParameters::Pkcs3(parameters) => DhForm::Pkcs3(Pkcs3 {
             inner: key(parameters.get())?,
             private_value_length: parameters.private_value_length,
         }),
-        DhParameters::X942(parameters) => DhPublic::X942(X942 {
+        DhParameters::X942(parameters) => DhForm::X942(X942 {
             inner: key(parameters.get())?,
             extras: parameters.extras,
         }),
     })
-}
-
-/// A DH or DHX public key as a SubjectPublicKeyInfo holds it.
-pub(crate) enum DhPublic {
-    Pkcs3(Pkcs3<dh::PublicKey>),
-    X942(X942<dh::PublicKey>),
 }
 
 /// The public key of a private key, in the same form.
@@ -537,7 +568,7 @@ mod tests {
     use oxi_ssl_asn1::{BitString, Writer};
     use oxi_ssl_pkey::dh::{self, Group};
 
-    use super::{DhParameters, Pkcs3};
+    use super::{DhParameters, Pkcs3, X942};
     use crate::{DecodeOptions, Error, KeyAlgorithm};
 
     fn pkcs3(p: &[u8], length: Option<u64>) -> alloc::vec::Vec<u8> {
@@ -584,7 +615,7 @@ mod tests {
         }
         assert_eq!(
             Pkcs3::new(Group::Ffdhe2048.params())
-                .with_private_value_length(1 << 31)
+                .and_then(|form| form.with_private_value_length(1 << 31))
                 .err(),
             Some(Error::InvalidParameters)
         );
@@ -637,5 +668,31 @@ mod tests {
             DhParameters::from_x942_der(&x942(&[9], &[])).err(),
             trailing
         );
+    }
+
+    /// Parameters with `q` take only the X9.42 form, which writes it, and
+    /// parameters without `q` only PKCS #3; `ffdhe2048`'s `p` with `g = 4`
+    /// is no named group.
+    #[test]
+    fn each_form_takes_the_parameters_it_can_write() {
+        let p = Group::Ffdhe2048.params().p();
+        let q = Group::Ffdhe2048.params().q().unwrap_or_default();
+        let without_q = dh::Params::new(&p, &[4], None).expect("g = 4");
+        let with_q = dh::Params::new(&p, &[4], Some(&q)).expect("g = 4 has order q");
+        assert_eq!(
+            (without_q.group(), without_q.q(), with_q.group()),
+            (None, None, None)
+        );
+        assert_eq!(
+            X942::new(without_q.clone()).err(),
+            Some(Error::InvalidParameters)
+        );
+        assert!(Pkcs3::new(without_q).is_ok());
+        assert_eq!(
+            Pkcs3::new(with_q.clone()).err(),
+            Some(Error::InvalidParameters)
+        );
+        assert!(X942::new(with_q).is_ok());
+        assert!(Pkcs3::new(Group::Dh2048_224.params()).is_ok());
     }
 }

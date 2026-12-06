@@ -23,7 +23,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use oxi_ssl::asn1::{BitString, ObjectIdentifier, Writer};
 use oxi_ssl::bignum::{Uint, prime};
-use oxi_ssl::pkcs::{DecodeOptions, DhParameters, Error, Pkcs3, PrivateKey, PublicKey, X942};
+use oxi_ssl::pkcs::{
+    DecodeOptions, DhParameters, Error, KeyAlgorithm, Pkcs3, PrivateKey, PublicKey, X942,
+};
 use oxi_ssl::pkey::dh::{self, Group, PublicKeyProblem};
 use oxi_ssl::rand::{self, Rng};
 use oxi_ssl_conformance::{Oracle, oracles};
@@ -295,7 +297,8 @@ fn refused_public_keys_are_refused_by_both() {
             let key_pem = oracle_key(&oracle, "DH", group, &[]);
             let key_path = scratch("key.pem", &key_pem);
             let params = group.params();
-            let parameters = DhParameters::Pkcs3(Pkcs3::new(params.clone())).to_der();
+            let parameters =
+                DhParameters::Pkcs3(Pkcs3::new(params.clone()).expect("no q to drop")).to_der();
             let p = params.p();
             let mut cases = vec![
                 ("0", vec![0u8], PublicKeyProblem::TooSmall),
@@ -603,7 +606,7 @@ fn private_lengths_are_bounded_and_written_as_the_oracle_writes_them() {
             assert!(bit_length(ours.to_bytes().as_bytes()) <= bits);
             let ours = PrivateKey::Dh(
                 Pkcs3::new(ours)
-                    .with_private_value_length(bits as u32)
+                    .and_then(|form| form.with_private_value_length(bits as u32))
                     .expect("fits"),
             );
             let path = scratch("ours.pem", ours.to_pem().as_bytes());
@@ -652,7 +655,7 @@ fn explicit_parameters_work_both_ways() {
             assert_eq!(params.group(), None);
             let parameters = match algorithm {
                 "DHX" => DhParameters::X942(X942::new(params.clone()).expect("has q")),
-                _ => DhParameters::Pkcs3(Pkcs3::new(params.clone())),
+                _ => DhParameters::Pkcs3(Pkcs3::new(params.clone()).expect("no q")),
             };
             let path = scratch("params.pem", parameters.to_pem().as_bytes());
             let rewritten = output(&oracle, &["pkeyparam", "-in", path_str(&path)]).expect("reads");
@@ -1189,6 +1192,59 @@ fn a_key_on_a_composite_p_of_safe_prime_shape_is_refused_by_both() {
     }
 }
 
+/// A key on parameters whose q is no named group's keeps q through a key
+/// file: the conversion picks DHX, and PKCS #3 refuses the parameters.
+/// Dropping q would let a peer's key of order 61 through, and its shared
+/// secret would show the private value mod 61 (Lim and Lee, 1997). A named
+/// group's key stays DH, since a reader finds q from `p` and `g`.
+#[test]
+fn keys_on_parameters_with_an_unnamed_q_keep_it_in_their_files() {
+    let (p, g, q) = fb_parameters();
+    let params = dh::Params::new(&p, &g, Some(&q)).expect("FB parameters");
+    let order_61 = oxi_ssl_conformance::hex(ORDER_61).expect("hex");
+    let not_in_subgroup = Some(dh::Error::InvalidPublicKey(PublicKeyProblem::NotInSubgroup));
+    assert_eq!(
+        dh::PublicKey::new(&params, &order_61).err(),
+        not_in_subgroup
+    );
+    assert_eq!(
+        Pkcs3::new(params.clone()).err(),
+        Some(Error::InvalidParameters)
+    );
+    let mut rng = TestRng(0x0d5c_0d5c);
+    let key = dh::PrivateKey::generate(&params, &mut rng).expect("generates");
+    let public = PublicKey::from(key.public_key().clone());
+    let file = PrivateKey::from(key);
+    assert_eq!(
+        (file.algorithm(), public.algorithm()),
+        (KeyAlgorithm::Dhx, KeyAlgorithm::Dhx)
+    );
+    let read = PrivateKey::from_der_with(&file.to_der(), &DecodeOptions::default(), &mut rng)
+        .expect("reads");
+    let read_public = PublicKey::from_der(&public.to_der()).expect("reads");
+    for read_params in [dh_private(&read).params(), dh_public(&read_public).params()] {
+        assert_eq!(read_params, &params);
+        assert_eq!(
+            dh::PublicKey::new(read_params, &order_61).err(),
+            not_in_subgroup
+        );
+    }
+    let named = PrivateKey::from(
+        dh::PrivateKey::generate(&Group::Dh2048_224.params(), &mut rng).expect("generates"),
+    );
+    assert_eq!(named.algorithm(), KeyAlgorithm::Dh);
+    let path = scratch("fb-dhx.pem", file.to_pem().as_bytes());
+    for oracle in oracles_or_skip("keys_on_parameters_with_an_unnamed_q_keep_it_in_their_files") {
+        output(
+            &oracle,
+            &["pkey", "-in", path_str(&path), "-check", "-noout"],
+        )
+        .unwrap_or_else(|err| panic!("{} checks the key: {err}", oracle.version));
+        let rewritten = output(&oracle, &["pkey", "-in", path_str(&path)]).expect("pkey");
+        assert_eq!(rewritten, file.to_pem().as_bytes(), "{}", oracle.version);
+    }
+}
+
 #[test]
 fn a_private_value_length_of_zero_is_dropped_as_the_oracle_drops_it() {
     let p = Group::Ffdhe2048.params().p();
@@ -1210,7 +1266,8 @@ fn a_private_value_length_of_zero_is_dropped_as_the_oracle_drops_it() {
 
 /// A DER PKCS#8 DH key with private value `x` in `group`, as PKCS #3.
 fn pkcs8_with_x(group: Group, x: &[u8]) -> Vec<u8> {
-    let parameters = DhParameters::Pkcs3(Pkcs3::new(group.params())).to_der();
+    let parameters =
+        DhParameters::Pkcs3(Pkcs3::new(group.params()).expect("a named group")).to_der();
     let mut inner = Writer::new();
     inner.unsigned_integer(x);
     let x = inner.into_vec();
@@ -1281,7 +1338,8 @@ fn keys_outside_the_subgroup_of_a_safe_prime_group_are_refused_here_only() {
     {
         for group in [Group::Ffdhe2048, Group::Modp2048] {
             let params = group.params();
-            let parameters = DhParameters::Pkcs3(Pkcs3::new(params.clone())).to_der();
+            let parameters =
+                DhParameters::Pkcs3(Pkcs3::new(params.clone()).expect("no q to drop")).to_der();
             let y = sub_small(&params.p(), 2);
             let der = spki("DH", &parameters, &y);
             assert_eq!(
