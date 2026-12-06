@@ -149,7 +149,7 @@ impl Ephemeral {
 
 #[cfg(test)]
 mod tests {
-    use super::{Ephemeral, TAKEN, ffdhe, is_ffdhe_code, named, peer_key, server_group};
+    use super::{Ephemeral, ffdhe, is_ffdhe_code, named, peer_key, server_group};
     use crate::test_support::TestRng;
     use crate::{Error, NamedGroup};
     use oxi_ssl_pkey::dh;
@@ -170,6 +170,32 @@ mod tests {
         let theirs = server.agree(&to_server).expect("agrees");
         assert_eq!(ours.as_bytes(), theirs.as_bytes());
         assert_ne!(ours.as_bytes().first(), Some(&0), "leading zeros stripped");
+    }
+
+    #[test]
+    fn the_premaster_secret_is_z_without_its_leading_zero_bytes() {
+        // Draw pairs until Z, padded to the length of p, starts with a zero
+        // byte (one pair in 256): the agreement gives it without that byte
+        // (RFC 5246 §8.1.2), as OpenSSL's TLS 1.2 does.
+        let group = dh::Group::Ffdhe2048;
+        let mut rng = TestRng::new(6);
+        for _ in 0..4096 {
+            let (ours, _) = Ephemeral::generate(group, &mut rng).expect("generates");
+            let theirs = dh::PrivateKey::generate(&group.params(), &mut rng).expect("generates");
+            let padded = theirs.diffie_hellman(ours.0.public_key()).expect("agrees");
+            if padded.as_bytes()[0] != 0 {
+                continue;
+            }
+            let stripped = ours.agree(theirs.public_key()).expect("agrees");
+            let zeros = padded
+                .as_bytes()
+                .iter()
+                .take_while(|&&byte| byte == 0)
+                .count();
+            assert_eq!(stripped.as_bytes(), &padded.as_bytes()[zeros..]);
+            return;
+        }
+        panic!("no Z with a leading zero byte in 4096 pairs");
     }
 
     #[test]
@@ -203,7 +229,18 @@ mod tests {
 
     #[test]
     fn a_client_takes_the_named_safe_prime_groups_of_2048_bits_or_more() {
-        for group in TAKEN {
+        for group in [
+            dh::Group::Ffdhe2048,
+            dh::Group::Ffdhe3072,
+            dh::Group::Ffdhe4096,
+            dh::Group::Ffdhe6144,
+            dh::Group::Ffdhe8192,
+            dh::Group::Modp2048,
+            dh::Group::Modp3072,
+            dh::Group::Modp4096,
+            dh::Group::Modp6144,
+            dh::Group::Modp8192,
+        ] {
             assert_eq!(server_group(group.p(), group.g(), None), Ok(group));
         }
         for group in [

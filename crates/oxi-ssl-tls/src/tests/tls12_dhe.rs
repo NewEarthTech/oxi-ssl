@@ -218,6 +218,32 @@ fn a_server_picks_the_clients_first_ffdhe_group_it_takes_or_its_own_first() {
     let (mut client, mut server, _) = connect(pair, 413);
     pump(&mut client, &mut server).expect("handshake");
     assert_eq!(client.tls12_cipher_suite(), Some(suites[1]));
+
+    // A code point of the FFDHE range counts though the server does not
+    // know it (RFC 7919 §4).
+    let (mut client, mut server, _) = connect(default_pair(DHE_RSA), 414);
+    let hello = rewrite_client_hello(&client.take_output(), |extensions| {
+        let at = find(extensions, SUPPORTED_GROUPS);
+        extensions[at].1 = alloc::vec![0, 4, 0, 0x1d, 0x01, 0xfc];
+    });
+    assert_eq!(server.receive(&hello, NOW), Err(Error::NoCommonGroup));
+    let _ = client;
+
+    // DHE_PSK needs a pre-shared key on the server as well as a group.
+    let pair = pair_with(
+        key_for(DHE_PSK),
+        |c| {
+            c.protocol_versions(TLS12)
+                .tls12_cipher_suites(&[DHE_PSK])
+                .psk(test_psk())
+        },
+        |s| s.protocol_versions(TLS12).tls12_cipher_suites(&[DHE_PSK]),
+    );
+    let (mut client, mut server, _) = connect(pair, 415);
+    assert_eq!(
+        pump(&mut client, &mut server),
+        Err(Error::NoCommonCipherSuite)
+    );
 }
 
 #[test]
