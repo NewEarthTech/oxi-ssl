@@ -1,0 +1,4 @@
+C=US, O=oxi-ssl, CN=leaf
+error 47 at 0 depth lookup: permitted subtree violation
+error verify/leaf-nc.pem: verification failed
+[..]

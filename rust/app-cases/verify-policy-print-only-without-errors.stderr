@@ -1,0 +1,7 @@
+C=US, O=oxi-ssl, CN=leaf
+error 10 at 0 depth lookup: certificate has expired
+error verify/leaf-old.pem: verification failed
+Require explicit Policy: False
+Authority Policies: <empty>
+User Policies: <empty>
+[..]

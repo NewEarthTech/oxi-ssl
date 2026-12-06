@@ -1,0 +1,6 @@
+verify/xp/chain/mixed/leaf.pem: OK
+Chain:
+depth=0: C=US, O=oxi-ssl, CN=chain-mixed-leaf (untrusted)
+depth=1: C=US, O=oxi-ssl, CN=chain-mixed-int (untrusted)
+depth=2: C=US, O=oxi-ssl, CN=chain-mixed-root
+[..]

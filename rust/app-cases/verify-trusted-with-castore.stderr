@@ -1,0 +1,2 @@
+verify: Cannot use -trusted with -CAfile, -CApath or -CAstore
+[..]

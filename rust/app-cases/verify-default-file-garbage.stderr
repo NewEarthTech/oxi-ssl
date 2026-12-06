@@ -1,0 +1,4 @@
+C=US, O=oxi-ssl, CN=int
+error 20 at 1 depth lookup: unable to get local issuer certificate
+error verify/leaf.pem: verification failed
+[..]

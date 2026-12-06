@@ -1,0 +1,16 @@
+Require explicit Policy: False
+Authority Policies:
+  Policy: 1.2.3.4.5
+    Non Critical
+    No Qualifiers
+  Policy: 1.2.3.4.6
+    Non Critical
+    No Qualifiers
+User Policies:
+  Policy: 1.2.3.4.5
+    Non Critical
+    No Qualifiers
+  Policy: 1.2.3.4.6
+    Non Critical
+    No Qualifiers
+[..]
