@@ -540,6 +540,7 @@ mod tests {
 
     use super::{AES_CCM_RECORD_LIMIT, AES_GCM_RECORD_LIMIT, Opener12, Sealer12};
     use crate::tls12::prf::MasterSecret;
+    use crate::tls12::suite::RecordCipher;
     use crate::{ContentType, Error, Tls12CipherSuite};
 
     fn sealer_and_opener(suite: Tls12CipherSuite, etm: bool) -> (Sealer12, Opener12) {
@@ -569,6 +570,24 @@ mod tests {
                         .seal(content_type, content, &mut wire)
                         .expect("seals");
                     assert_eq!(wire[..3], [content_type.code(), 3, 3]);
+                    // An AEAD record is the explicit nonce, the content,
+                    // and the tag: 8 bytes for the CCM_8 suites (RFC 6655
+                    // §4), as their names say, 16 for the rest;
+                    // ChaCha20-Poly1305 has no explicit nonce (RFC 7905 §2).
+                    let ccm_tag = if suite.name().ends_with("_8") { 8 } else { 16 };
+                    let overhead = match suite.record_cipher() {
+                        RecordCipher::AesCcm { .. } => Some(8 + ccm_tag),
+                        RecordCipher::AesGcm { .. } => Some(8 + 16),
+                        RecordCipher::ChaCha20Poly1305 => Some(16),
+                        RecordCipher::AesCbc { .. } => None,
+                    };
+                    if let Some(overhead) = overhead {
+                        assert_eq!(
+                            wire.len(),
+                            5 + content.len() + overhead,
+                            "{suite:?} {content_type:?}"
+                        );
+                    }
                     // The type is in the additional data or the MAC: the
                     // same record read as another type does not open.
                     let mut retyped = wire.clone();

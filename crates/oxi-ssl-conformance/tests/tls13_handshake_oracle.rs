@@ -218,6 +218,7 @@ fn www(suite: Option<CipherSuite>, groups: &str, identity: Vec<String>) -> Vec<S
 
 /// What one session with `s_client` found.
 struct AsServer {
+    suite: Option<CipherSuite>,
     stdout: Vec<u8>,
     peer_scheme: Option<SignatureScheme>,
     retried: bool,
@@ -295,6 +296,7 @@ fn as_server(
     );
     same_keylog(&lines.lines(), &oracle_keylog(&keylog), &what);
     AsServer {
+        suite,
         stdout,
         peer_scheme,
         retried,
@@ -621,6 +623,39 @@ fn client_authentication_both_roles() {
         );
     }
     completed(&found, 2, "client_authentication_both_roles");
+}
+
+/// With no suites set, oxi-ssl's client offers ChaCha20-Poly1305 first,
+/// which the oracle's server takes, as it follows the client's order; and
+/// oxi-ssl's server picks ChaCha20-Poly1305 over the AES-256-GCM a default
+/// `s_client` lists first, as it follows its own order
+/// (`tls13-oracle.md`, suite order).
+#[test]
+fn default_suites_put_chacha20_poly1305_first_both_roles() {
+    let test = "default_suites_put_chacha20_poly1305_first_both_roles";
+    let (found, _one_at_a_time) = found_oracles(test);
+    let chacha = CipherSuite::ChaCha20Poly1305Sha256;
+    for oracle in &found {
+        let dir = scratch(oracle, "tls13_handshake_oracle");
+        let args = www(None, "X25519MLKEM768", server_identity(MATRIX_SCHEME));
+        let config = client_config(self_verifier(MATRIX_SCHEME));
+        let run = as_client(oracle, &dir, "default-suites", args, config, get_page);
+        assert_eq!(run.connection_suite, Some(chacha), "{}", oracle.version);
+
+        let args = verifying(&format!("self/{}.pem", fixture_name(MATRIX_SCHEME)));
+        let config = server_config(self_certified(MATRIX_SCHEME));
+        let run = as_server(
+            oracle,
+            &dir,
+            "default-suites",
+            args,
+            config,
+            b"ping\n".to_vec(),
+            ping_pong,
+        );
+        assert_eq!(run.suite, Some(chacha), "{}", oracle.version);
+    }
+    completed(&found, 2, test);
 }
 
 #[test]

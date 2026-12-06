@@ -234,7 +234,7 @@ fn zero_rtt_ends_with_a_hello_retry_request() {
 /// sealed under the client's early traffic secret.
 fn early_flight(pair: &Pair, flight: &[u8], parts: &[(ContentType, &[u8])]) -> Vec<u8> {
     let secret = pair.client_log.secret("CLIENT_EARLY_TRAFFIC_SECRET");
-    let suite = crate::CipherSuite::Aes256GcmSha384;
+    let suite = crate::tests::DEFAULT_SUITE;
     let mut sealer = Sealer::new(
         TrafficSecret::from_bytes(suite, &secret)
             .expect("secret")
@@ -272,8 +272,9 @@ fn a_handshake_message_other_than_end_of_early_data_is_unexpected_message() {
     let (mut client, mut server) = session(&pair, 620);
     client.send_early_data(b"bytes").expect("sends");
     let flight = client.take_output();
-    let mut finished = alloc::vec![20, 0, 0, 48];
-    finished.extend([0u8; 48]);
+    let hash_len = crate::tests::DEFAULT_SUITE.hash_len();
+    let mut finished = alloc::vec![20, 0, 0, hash_len as u8];
+    finished.resize(4 + hash_len, 0);
     let forged = early_flight(&pair, &flight, &[(ContentType::Handshake, &finished)]);
     assert_eq!(server.receive(&forged, NOW), Err(Error::UnexpectedMessage));
     // EndOfEarlyData with a body is a decode error.
@@ -334,8 +335,8 @@ fn rebind(
 }
 
 /// The `pre_shared_key` data offering `identities`, each with a binder of
-/// 48 zero bytes.
-fn offered(identities: &[(&[u8], u32)]) -> Vec<u8> {
+/// `hash_len` zero bytes.
+fn offered(identities: &[(&[u8], u32)], hash_len: usize) -> Vec<u8> {
     let mut w = crate::codec::Writer::new();
     w.vec16(|w| {
         for (identity, age) in identities {
@@ -345,7 +346,7 @@ fn offered(identities: &[(&[u8], u32)]) -> Vec<u8> {
     });
     w.vec16(|w| {
         for _ in identities {
-            w.vec8(|w| w.bytes(&[0; 48]));
+            w.vec8(|w| w.bytes(&alloc::vec![0; hash_len]));
         }
     });
     w.finish().expect("fits")
@@ -359,13 +360,19 @@ fn zero_rtt_with_the_second_identity_is_refused() {
     store.put(None, super::resumption::clone_ticket(&ticket));
     let (mut client, mut server) = session(&pair, 660);
     client.send_early_data(b"early").expect("sends");
-    let flight = rebind(&client.take_output(), &ticket, 2 + 2 * 49, |extensions| {
-        let at = super::refusals::find(extensions, crate::extension::PRE_SHARED_KEY);
-        let age = ticket.obfuscated_age(NOW);
-        // The first identity carries the same age, so only its place, not
-        // a stale age, refuses the 0-RTT data.
-        extensions[at].1 = offered(&[(&[7; 64], age), (&ticket.identity, age)]);
-    });
+    let hash_len = ticket.suite.hash_len();
+    let flight = rebind(
+        &client.take_output(),
+        &ticket,
+        2 + 2 * (1 + hash_len),
+        |extensions| {
+            let at = super::refusals::find(extensions, crate::extension::PRE_SHARED_KEY);
+            let age = ticket.obfuscated_age(NOW);
+            // The first identity carries the same age, so only its place, not
+            // a stale age, refuses the 0-RTT data.
+            extensions[at].1 = offered(&[(&[7; 64], age), (&ticket.identity, age)], hash_len);
+        },
+    );
     server.receive(&flight, NOW).expect("answers");
     assert!(server.is_resumed(), "the second identity");
     assert_eq!(server.early_data(), EarlyData::Rejected);
@@ -380,7 +387,8 @@ fn zero_rtt_under_a_ticket_that_allows_none_is_refused() {
     assert_eq!(ticket.max_early_data(), 0);
     store.put(None, super::resumption::clone_ticket(&ticket));
     let (mut client, mut server) = session(&pair, 680);
-    let flight = rebind(&client.take_output(), &ticket, 2 + 49, |extensions| {
+    let binders_len = 2 + 1 + ticket.suite.hash_len();
+    let flight = rebind(&client.take_output(), &ticket, binders_len, |extensions| {
         let at = super::refusals::find(extensions, crate::extension::PRE_SHARED_KEY);
         extensions.insert(at, (crate::extension::EARLY_DATA, Vec::new()));
     });
@@ -443,7 +451,7 @@ fn early_data_in_encrypted_extensions_without_a_resumption_is_illegal_parameter(
     let secret = pair.server_log.secret("SERVER_HANDSHAKE_TRAFFIC_SECRET");
     let flight = super::refusals::rewrite_flight(
         &server.take_output(),
-        crate::CipherSuite::Aes256GcmSha384,
+        crate::tests::DEFAULT_SUITE,
         &secret,
         |messages| {
             let ee = &mut messages[0];

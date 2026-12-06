@@ -1060,10 +1060,16 @@ impl Connection {
     }
 
     fn on_alert(&mut self, alert: Alert) -> Result<(), Error> {
-        let tls12 = matches!(
-            self.phase,
-            Phase::Client12(_) | Phase::Server12(_) | Phase::Connected12(_)
-        );
+        // Before its ServerHello, a client that offered TLS 1.2 does not
+        // know the version yet, and reads an alert as TLS 1.2 does: a
+        // server of TLS 1.2 may warn with unrecognized_name before its
+        // ServerHello (RFC 6066 §3), as OpenSSL 4.1.1's does for a name it
+        // does not know, and OpenSSL's client goes on.
+        let tls12 = match &self.phase {
+            Phase::Client12(_) | Phase::Server12(_) | Phase::Connected12(_) => true,
+            Phase::Client(state) => state.may_be_tls12(),
+            _ => false,
+        };
         match alert.description {
             AlertDescription::CloseNotify if self.is_connected() => {
                 self.peer_closed = true;

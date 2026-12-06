@@ -154,7 +154,7 @@ fn encrypted_extensions(name: Option<&str>, named_sets: bool) -> Vec<u16> {
     let mut found = Vec::new();
     rewrite_flight(
         &server.take_output(),
-        crate::CipherSuite::Aes256GcmSha384,
+        crate::tests::DEFAULT_SUITE,
         &secret,
         |messages| {
             assert_eq!(messages[0][0], kind::ENCRYPTED_EXTENSIONS);
