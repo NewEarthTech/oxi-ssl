@@ -15,6 +15,8 @@
 
 use std::io::Read;
 
+use zeroize::Zeroizing;
+
 use oxi_ssl::hash::Algorithm as Digest;
 use oxi_ssl::pkcs::{PrivateKey, PublicKey};
 use oxi_ssl::rand::SystemRng;
@@ -32,7 +34,7 @@ use crate::config::{Config, ConfigError};
 use crate::dn::{self, Note, StringMask, Strings};
 use crate::keys::codec::KeyCodecs;
 use crate::keys::file::{self, Access, KeySource};
-use crate::keys::pass;
+use crate::keys::pass::{self, Passphrase};
 use crate::opts::{self, FileFormat, ParseError, Token};
 use crate::x509v3::{self, Build, ExtError};
 
@@ -158,16 +160,14 @@ fn run_checked(args: &[Vec<u8>], io: &mut Io<'_>) -> Result<u8, Stop> {
     )
     .map_err(|_| Stop(1))?;
     let settings = settings(&request, io)?;
-    let passin = passphrases
-        .input
-        .as_deref()
-        .map(|p| p.to_vec())
-        .or_else(|| config_value(&settings, b"input_password").map(<[u8]>::to_vec));
-    let passout = passphrases
+    let from_config =
+        |name: &[u8]| config_value(&settings, name).map(|value| Zeroizing::new(value.to_vec()));
+    let passin: Option<Passphrase> = passphrases.input.or_else(|| from_config(b"input_password"));
+    let passout: Option<Passphrase> = passphrases
         .output
-        .as_deref()
-        .map(|p| p.to_vec())
-        .or_else(|| config_value(&settings, b"output_password").map(<[u8]>::to_vec));
+        .or_else(|| from_config(b"output_password"));
+    let passin = passin.as_deref().map(Vec::as_slice);
+    let passout = passout.as_deref().map(Vec::as_slice);
     let digest = match request.digest {
         Some(name) => Chosen::named(name),
         None => match config_value(&settings, b"default_md") {
@@ -175,24 +175,12 @@ fn run_checked(args: &[Vec<u8>], io: &mut Io<'_>) -> Result<u8, Stop> {
             _ => Chosen::Default,
         },
     };
-    if request.input.is_some() && (request.new || request.newkey.is_some() || request.precert) {
-        say!(
-            io.stderr,
-            "Warning: Ignoring -in option since -new or -newkey or -precert is given"
-        );
-    }
-    if request.ca_key.is_some() && request.ca.is_none() {
-        say!(
-            io.stderr,
-            "Warning: Ignoring -CAkey option since no -CA option is given"
-        );
-    }
     let codecs = KeyCodecs::default();
     let mut key = match request.key {
         Some(path) => Some(load_private(
             path,
             request.keyform,
-            passin.as_deref(),
+            passin,
             None,
             &codecs,
             io,
@@ -205,40 +193,36 @@ fn run_checked(args: &[Vec<u8>], io: &mut Io<'_>) -> Result<u8, Stop> {
             "Warning: Not generating key via given -newkey option since -key is given"
         );
     }
-    if key.is_some() && !request.makes_request() {
-        say!(
-            io.stderr,
-            "Warning: Not placing -key in cert or request since request is used"
-        );
-    }
     let encrypt = !request.noenc
         && config_value(&settings, b"encrypt_key")
             .or_else(|| config_value(&settings, b"encrypt_rsa_key"))
             != Some(b"no");
     if request.makes_request() && key.is_none() {
         let made = newkey::generate(&request, &settings, &codecs, io)?;
-        newkey::write(
-            &request,
-            &settings,
-            &made,
-            encrypt,
-            passout.as_deref(),
-            &codecs,
-            io,
-        )?;
+        newkey::write(&request, &settings, &made, encrypt, passout, &codecs, io)?;
         key = Some(made);
     } else if let Some(key) = key.as_ref()
         && request.keyout.is_some()
     {
-        newkey::write(
-            &request,
-            &settings,
-            key,
-            encrypt,
-            passout.as_deref(),
-            &codecs,
-            io,
-        )?;
+        newkey::write(&request, &settings, key, encrypt, passout, &codecs, io)?;
+    }
+    if key.is_some() && !request.makes_request() {
+        say!(
+            io.stderr,
+            "Warning: Not placing -key in cert or request since request is used"
+        );
+    }
+    if request.input.is_some() && (request.new || request.newkey.is_some() || request.precert) {
+        say!(
+            io.stderr,
+            "Warning: Ignoring -in option since -new or -newkey or -precert is given"
+        );
+    }
+    if request.ca_key.is_some() && request.ca.is_none() {
+        say!(
+            io.stderr,
+            "Warning: Ignoring -CAkey option since no -CA option is given"
+        );
     }
     if request.precert && !request.makes_certificate() {
         say!(
@@ -284,7 +268,7 @@ fn run_checked(args: &[Vec<u8>], io: &mut Io<'_>) -> Result<u8, Stop> {
                     csr: None,
                     digest,
                 },
-                &passin,
+                passin,
                 &codecs,
                 io,
             )?);
@@ -306,7 +290,7 @@ fn run_checked(args: &[Vec<u8>], io: &mut Io<'_>) -> Result<u8, Stop> {
                 Some(key) => key,
                 None if request.ca.is_some() => {
                     // The CA's key signs; the request's goes in.
-                    &load_ca_key(&request, passin.as_deref(), &codecs, io)?
+                    &load_ca_key(&request, passin, &codecs, io)?
                 }
                 None => return Err(Stop(1)),
             };
@@ -322,7 +306,7 @@ fn run_checked(args: &[Vec<u8>], io: &mut Io<'_>) -> Result<u8, Stop> {
                     csr: Some(read),
                     digest,
                 },
-                &passin,
+                passin,
                 &codecs,
                 io,
             )?);
@@ -346,16 +330,41 @@ fn run_checked(args: &[Vec<u8>], io: &mut Io<'_>) -> Result<u8, Stop> {
             Verified::Error => return Err(Stop(1)),
         }
     }
+    let made = match (&certificate, &csr) {
+        (Some(certificate), _) => Made::Certificate(certificate),
+        (None, Some(csr)) => Made::Request(csr),
+        (None, None) => return Err(Stop(1)),
+    };
+    write_out(&request, &made, &made_order, io)
+}
+
+/// What the command made or read, to print and write.
+enum Made<'a> {
+    Request(&'a CertificateRequest),
+    Certificate(&'a Certificate),
+}
+
+/// Opens the output, which a failure before leaves unmade, then prints
+/// `-pubkey`, `-text`, `-subject` and `-modulus` in that order, and the
+/// request or certificate unless `-noout`. Attributes of a request just
+/// made print in the order they were made in.
+fn write_out(
+    request: &Request<'_>,
+    made: &Made<'_>,
+    made_order: &[oxi_ssl::asn1::ObjectIdentifier],
+    io: &mut Io<'_>,
+) -> Result<u8, Stop> {
     let mut output =
         file::create_output(request.out, Access::Public, None, io).map_err(|_| Stop(1))?;
     let mut out = Vec::new();
-    let spki = match (&certificate, &csr) {
-        (Some(certificate), _) => certificate.subject_public_key_info().to_vec(),
-        (None, Some(csr)) => csr.subject_public_key_info().to_vec(),
-        (None, None) => return Err(Stop(1)),
+    let (spki, subject) = match made {
+        Made::Certificate(certificate) => {
+            (certificate.subject_public_key_info(), certificate.subject())
+        }
+        Made::Request(csr) => (csr.subject_public_key_info(), csr.subject()),
     };
     if request.pubkey {
-        out.extend_from_slice(oxi_ssl::pem::encode("PUBLIC KEY", &spki).as_bytes());
+        out.extend_from_slice(oxi_ssl::pem::encode("PUBLIC KEY", spki).as_bytes());
     }
     let flags = request
         .names
@@ -368,10 +377,11 @@ fn run_checked(args: &[Vec<u8>], io: &mut Io<'_>) -> Result<u8, Stop> {
             certopt: request.reqopt,
             aux: None,
         };
-        match (&certificate, &csr) {
-            (Some(certificate), _) => out.extend(certtext::certificate(certificate, &options)),
-            (None, Some(csr)) => {
-                // Attributes print in the order they were made in.
+        match made {
+            Made::Certificate(certificate) => {
+                out.extend(certtext::certificate(certificate, &options));
+            }
+            Made::Request(csr) => {
                 let mut listed = csr.attributes().to_vec();
                 listed.sort_by_key(|attribute| {
                     made_order
@@ -381,15 +391,9 @@ fn run_checked(args: &[Vec<u8>], io: &mut Io<'_>) -> Result<u8, Stop> {
                 });
                 out.extend(certtext::request_listing(csr, &listed, &options));
             }
-            (None, None) => {}
         }
     }
     if request.subject {
-        let subject = match (&certificate, &csr) {
-            (Some(certificate), _) => certificate.subject(),
-            (None, Some(csr)) => csr.subject(),
-            (None, None) => return Err(Stop(1)),
-        };
         out.extend_from_slice(b"subject=");
         if flags.is_multiline() {
             out.push(b'\n');
@@ -399,14 +403,9 @@ fn run_checked(args: &[Vec<u8>], io: &mut Io<'_>) -> Result<u8, Stop> {
     }
     if request.modulus {
         out.extend_from_slice(b"Modulus=");
-        match PublicKey::from_der(&spki) {
+        match PublicKey::from_der(spki) {
             Ok(PublicKey::Rsa(key) | PublicKey::RsaPss { key, .. }) => {
-                let modulus = key.n();
-                let start = modulus.iter().position(|&b| b != 0).unwrap_or(0);
-                let hex: String = modulus[start..]
-                    .iter()
-                    .map(|byte| format!("{byte:02X}"))
-                    .collect();
+                let hex: String = key.n().iter().map(|byte| format!("{byte:02X}")).collect();
                 out.extend_from_slice(hex.trim_start_matches('0').as_bytes());
             }
             _ => out.extend_from_slice(b"Wrong Algorithm type"),
@@ -414,11 +413,10 @@ fn run_checked(args: &[Vec<u8>], io: &mut Io<'_>) -> Result<u8, Stop> {
         out.push(b'\n');
     }
     if !request.noout {
-        let (der, label) = match (&certificate, &csr) {
-            (Some(certificate), _) => (certificate.to_der(), "CERTIFICATE"),
-            (None, Some(csr)) if request.newhdr => (csr.to_der(), "NEW CERTIFICATE REQUEST"),
-            (None, Some(csr)) => (csr.to_der(), "CERTIFICATE REQUEST"),
-            (None, None) => return Err(Stop(1)),
+        let (der, label) = match made {
+            Made::Certificate(certificate) => (certificate.to_der(), "CERTIFICATE"),
+            Made::Request(csr) if request.newhdr => (csr.to_der(), "NEW CERTIFICATE REQUEST"),
+            Made::Request(csr) => (csr.to_der(), "CERTIFICATE REQUEST"),
         };
         if request.outform_der {
             out.extend_from_slice(der);
@@ -1052,13 +1050,13 @@ fn issue(
     request: &Request<'_>,
     settings: &Settings,
     issue: Issue<'_>,
-    passin: &Option<Vec<u8>>,
+    passin: Option<&[u8]>,
     codecs: &KeyCodecs,
     io: &mut Io<'_>,
 ) -> Result<Certificate, Stop> {
     let (ca, ca_key) = match request.ca {
         Some(path) => {
-            let key = load_ca_key(request, passin.as_deref(), codecs, io)?;
+            let key = load_ca_key(request, passin, codecs, io)?;
             let ca = load_ca(path, io)?;
             if ca.public_key().ok() != Some(key.public_key()) {
                 say!(io.stderr, "Issuer CA certificate and key do not match");
@@ -1241,6 +1239,147 @@ mod tests {
                 assert!((before..=after).contains(&unix(&validity.not_before)));
             }
         }
+    }
+
+    /// A fresh folder for a test's files.
+    fn scratch(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("oxi-ssl-req-{name}-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        dir
+    }
+
+    // The oracle prints its error stack before these lines, so the corpus
+    // holds them only as pending lines, which cli_req.rs runs live.
+    #[test]
+    fn an_input_format_changes_the_load_message() {
+        let der = file("x509/leaf.csr.der");
+        let key = file("keys/RSA.pem");
+        assert_eq!(
+            run(&["req", "-in", &der, "-inform", "PEM", "-noout"], b""),
+            (1, String::new(), "Unable to load X509 request\n".into())
+        );
+        assert_eq!(
+            run(&["req", "-in", &key, "-noout"], b""),
+            (
+                1,
+                String::new(),
+                format!("error: unable to load X509 request from file '{key}'\n")
+            )
+        );
+    }
+
+    #[test]
+    fn ignored_options_are_warned_of_after_the_key_is_written() {
+        let dir = scratch("ignored");
+        let key = dir.join("k.pem").display().to_string();
+        let csr = file("x509/leaf.csr");
+        let printed = run(
+            &[
+                "req", "-in", &csr, "-newkey", "ED25519", "-noenc", "-keyout", &key, "-subj",
+                "/CN=n", "-noout", "-subject", "-CAkey", "x",
+            ],
+            b"",
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(
+            printed,
+            (
+                0,
+                "subject=CN=n\n".into(),
+                "-----\nWarning: Ignoring -in option since -new or -newkey or -precert is given\n\
+                 Warning: Ignoring -CAkey option since no -CA option is given\n"
+                    .into()
+            )
+        );
+    }
+
+    #[test]
+    fn an_empty_attribute_is_refused_without_prompts() {
+        let dir = scratch("empty-attribute");
+        let config = dir.join("e.cnf");
+        let _ = std::fs::write(
+            &config,
+            "[req]\nprompt=no\ndistinguished_name=dn\nattributes=at\n[dn]\nCN=a\n[at]\nchallengePassword=\n",
+        );
+        let key = file("keys/ED25519.pem");
+        let config = config.display().to_string();
+        let printed = run(
+            &["req", "-new", "-key", &key, "-config", &config, "-noout"],
+            b"",
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(
+            printed,
+            (
+                1,
+                String::new(),
+                "Error making certificate request\n".into()
+            )
+        );
+    }
+
+    #[test]
+    fn default_bits_sizes_a_new_rsa_key() {
+        let dir = scratch("default-bits");
+        let config = dir.join("d.cnf");
+        let _ = std::fs::write(&config, "[req]\ndefault_bits=1024\n");
+        let key = dir.join("k.pem").display().to_string();
+        let config = config.display().to_string();
+        let (code, _, err) = run(
+            &[
+                "req", "-newkey", "rsa", "-noenc", "-keyout", &key, "-subj", "/CN=b", "-config",
+                &config, "-verbose", "-noout",
+            ],
+            b"",
+        );
+        let (_, text, _) = run(&["pkey", "-in", &key, "-noout", "-text"], b"");
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(code, 0, "{err}");
+        assert!(err.contains("Generating rsa key with 1024 bits\n"), "{err}");
+        assert!(
+            text.starts_with("Private-Key: (1024 bit, 2 primes)"),
+            "{text}"
+        );
+    }
+
+    /// A request signed by keys/ED25519.pem with no attributes field at
+    /// all, which RFC 2986 requires but readers take.
+    const NO_ATTRIBUTES: &str = "30818f304302010030123110300e06035504030c0763726166746564302a300506032b6570032100dde3bccec7f3a66a1115f45d720f4dc135c3ae7c4e22dca38fdb1efd6a495ff8300506032b6570034100651823d23ce428fca1b411a49ca44fe23014f8bcbbdb1426b77cd0237046c03f825599194047e7b8ab78c7e6817bb2ff431fc6d82939ec61abf01355a1eebb02";
+
+    #[test]
+    fn a_missing_attributes_field_prints_no_none() {
+        let dir = scratch("no-attributes");
+        let path = dir.join("r.der");
+        let der = crate::keys::hex_bytes(NO_ATTRIBUTES.as_bytes()).map(|bytes| bytes.to_vec());
+        let _ = std::fs::write(&path, der.unwrap_or_default());
+        let path = path.display().to_string();
+        let printed = run(
+            &[
+                "req",
+                "-in",
+                &path,
+                "-inform",
+                "DER",
+                "-text",
+                "-noout",
+                "-reqopt",
+                "no_pubkey,no_sigdump",
+                "-verify",
+            ],
+            b"",
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(
+            printed,
+            (
+                0,
+                "Certificate request self-signature verify OK\nCertificate Request:\n    Data:\n        \
+                 Version: 1 (0x0)\n        Subject: CN=crafted\n        Attributes:\n            \
+                 Requested Extensions:\n"
+                    .into(),
+                String::new()
+            )
+        );
     }
 
     #[test]
