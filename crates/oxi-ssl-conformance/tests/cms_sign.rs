@@ -569,6 +569,63 @@ fn a_wrong_algorithm_protection_passes_the_oracle_and_fails_here() {
     );
 }
 
+/// RFC 6211 section 2: the signed attributes hold one algorithm protection
+/// attribute. Both oracles pass a message that holds two of the right one,
+/// and oxi-ssl refuses it as it verifies a message with one.
+#[test]
+fn a_second_algorithm_protection_passes_the_oracles_and_fails_here() {
+    let dir = cms_dir("4.1.1");
+    let content = read(&dir.join("inputs/msg.txt"));
+    let work = workdir("cms_sign_protection_twice");
+    let keys = keys(&dir, "ED25519");
+    let sign = |signer: Signer<'_>| {
+        SignedDataBuilder::new(&content)
+            .attached()
+            .signer(signer)
+            .certificate(keys.intermediate.clone())
+            .sign_deterministic()
+            .expect("signed")
+    };
+    let signer = || {
+        Signer::new(&keys.certificate, &keys.key)
+            .expect("signer")
+            .algorithm_protection()
+    };
+    let mut store = oxi_ssl::x509::TrustStore::new();
+    store.add_pem(&read(&dir.join("certs/ca.pem"))).expect("ca");
+    let options =
+        oxi_ssl::cms::VerifyOptions::new(DateTime::new(2026, 6, 1, 0, 0, 0).expect("time"));
+    let once = sign(signer());
+    let signed = once.signed_data().expect("signed");
+    assert!(signed.verify(&store, &options).is_ok());
+    let protection = signed.signer_infos()[0]
+        .signed_attributes()
+        .expect("attributes")
+        .algorithm_protection()
+        .expect("reads")
+        .expect("present");
+    let twice = sign(signer().signed_attribute(Attribute::single(
+        oid::CMS_ALGORITHM_PROTECTION,
+        protection.to_der(),
+    )));
+    assert_eq!(
+        twice
+            .signed_data()
+            .expect("signed")
+            .verify(&store, &options)
+            .err(),
+        Some(oxi_ssl::cms::Error::AttributeError { signer: 0 })
+    );
+    for oracle in oracles() {
+        assert_eq!(
+            oracle_verify(&oracle, &work, &dir, &twice, false, &content, None),
+            None,
+            "{} passes it",
+            oracle.version
+        );
+    }
+}
+
 /// Signs `msg.txt` with `oracle`'s `cms -sign -nodetach` and `args`, whose
 /// paths are relative to `dir`.
 fn oracle_sign(oracle: &Oracle, work: &Path, dir: &Path, args: &[&str]) -> Vec<u8> {
