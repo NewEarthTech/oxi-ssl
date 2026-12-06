@@ -730,8 +730,9 @@ mod tests {
         let count = loaded
             .ok()
             .and_then(|config| config.value(b"e", b"count").map(<[u8]>::len));
-        // The top file and MAX_INCLUDE_DEPTH nested copies each add one.
-        assert_eq!(count, Some(MAX_INCLUDE_DEPTH + 1));
+        // The top file and 64 nested copies each add one.
+        assert_eq!(MAX_INCLUDE_DEPTH, 64);
+        assert_eq!(count, Some(65));
     }
 
     #[test]

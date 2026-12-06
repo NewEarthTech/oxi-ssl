@@ -1978,4 +1978,167 @@ mod tests {
             .collect();
         assert!(expected.contains(&out), "{out} not in {expected:?}");
     }
+
+    /// What `x509 ARGS` prints, with the fixture folder's paths in place
+    /// of `@` prefixes.
+    fn x509(args: &[&str]) -> (u8, String, String) {
+        let owned: Vec<String> = args
+            .iter()
+            .map(|arg| match arg.strip_prefix('@') {
+                Some(path) => file(path),
+                None => (*arg).to_string(),
+            })
+            .collect();
+        let mut all = vec!["x509"];
+        all.extend(owned.iter().map(String::as_str));
+        run(&all, b"")
+    }
+
+    // The corpus's rand normalizer takes a stream of eight or two hex
+    // digits for random output, so these values, the oracle's, are checked
+    // here.
+    #[test]
+    fn hashes_and_the_next_serial_are_the_oracles() {
+        let (code, out, err) = x509(&[
+            "-in",
+            "@verify/leaf.pem",
+            "-noout",
+            "-subject_hash",
+            "-issuer_hash",
+            "-subject_hash_old",
+            "-issuer_hash_old",
+            "-next_serial",
+        ]);
+        assert_eq!(code, 0, "{err}");
+        assert_eq!(out, "a7fa75d5\ne999ac23\n28a5c615\nb6d83937\n03\n");
+        assert_eq!(
+            x509(&["-in", "@verify/leaf.pem", "-noout", "-hash"]).1,
+            "a7fa75d5\n"
+        );
+    }
+
+    #[test]
+    fn a_ca_names_itself_as_the_issuer_and_lends_its_alternative_names() {
+        let dir = std::env::temp_dir().join(format!("oxi-ssl-x509-ca-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let ca = dir.join("ca.pem").display().to_string();
+        let ext = dir.join("e.cnf");
+        let written = std::fs::write(
+            &ext,
+            "[ca]\nbasicConstraints = CA:TRUE\nsubjectAltName = DNS:ca.example\n[e]\nissuerAltName = issuer:copy\n",
+        );
+        assert!(written.is_ok(), "{written:?}");
+        let ext = ext.display().to_string();
+        let (code, _, err) = x509(&[
+            "-new",
+            "-key",
+            "@keys/ED25519.pem",
+            "-subj",
+            "/CN=sub",
+            "-set_issuer",
+            "/CN=above",
+            "-extfile",
+            &ext,
+            "-extensions",
+            "ca",
+            "-out",
+            &ca,
+        ]);
+        assert_eq!(code, 0, "{err}");
+        let (code, out, err) = x509(&[
+            "-req",
+            "-in",
+            "@x509/leaf.csr",
+            "-CA",
+            &ca,
+            "-CAkey",
+            "@keys/ED25519.pem",
+            "-set_serial",
+            "7",
+            "-extfile",
+            &ext,
+            "-extensions",
+            "e",
+            "-noout",
+            "-issuer",
+            "-ext",
+            "issuerAltName",
+        ]);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(code, 0, "{err}");
+        assert_eq!(
+            out,
+            "issuer=CN=sub\nX509v3 Issuer Alternative Name: \n    DNS:ca.example\n"
+        );
+    }
+
+    #[test]
+    fn a_bad_date_is_named_when_signing() {
+        let (code, _, err) = x509(&[
+            "-new",
+            "-key",
+            "@keys/ED25519.pem",
+            "-subj",
+            "/CN=d",
+            "-not_before",
+            "bad",
+        ]);
+        assert_eq!(
+            (code, err.as_str()),
+            (
+                1,
+                "start date is invalid, it should be \"today\" or have format [CC]YYMMDDHHMMSSZ\n"
+            )
+        );
+        let (code, _, err) = x509(&[
+            "-new",
+            "-key",
+            "@keys/ED25519.pem",
+            "-subj",
+            "/CN=d",
+            "-not_after",
+            "2026",
+        ]);
+        assert_eq!(
+            (code, err.as_str()),
+            (
+                1,
+                "end date is invalid, it should be \"today\" or have format [CC]YYMMDDHHMMSSZ\n"
+            )
+        );
+    }
+
+    #[test]
+    fn email_copy_takes_the_subjects_address() {
+        let dir = std::env::temp_dir().join(format!("oxi-ssl-x509-copy-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let ext = dir.join("e.cnf");
+        let written = std::fs::write(&ext, "[e]\nsubjectAltName = email:copy, DNS:x.example\n");
+        assert!(written.is_ok(), "{written:?}");
+        let ext = ext.display().to_string();
+        let (code, out, err) = x509(&[
+            "-req",
+            "-in",
+            "@x509/leaf.csr",
+            "-CA",
+            "@x509/ca.pem",
+            "-CAkey",
+            "@keys/ED25519.pem",
+            "-set_serial",
+            "7",
+            "-extfile",
+            &ext,
+            "-extensions",
+            "e",
+            "-noout",
+            "-ext",
+            "subjectAltName",
+        ]);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(code, 0, "{err}");
+        assert_eq!(
+            out,
+            "X509v3 Subject Alternative Name: \n    email:leaf@x.example, DNS:x.example\n"
+        );
+    }
 }
