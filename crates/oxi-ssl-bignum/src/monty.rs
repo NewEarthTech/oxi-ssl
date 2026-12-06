@@ -29,6 +29,9 @@ use crate::{Error, Uint};
 /// from, which Miller-Rabin's exponent shift is built around.
 const OBSERVED_WINDOW: usize = 4;
 
+/// The widest window any exponentiation takes.
+const MAX_WINDOW: usize = 6;
+
 /// The window width for a secret exponent of `bits` bits: the width that
 /// took the fewest instructions for RSA's CRT exponents, 4 at 1024 bits and
 /// 5 at 1536 and 2048, trading the products a wider window saves against
@@ -380,8 +383,9 @@ impl Modulus {
             }
         }
 
-        let mut acc = Uint::from_limbs(self.one_limbs());
-        let mut square = limb::scratch(len);
+        // Each product goes from `acc` into `next`, and the two swap.
+        let mut acc = limb::widened(self.one_limbs(), len);
+        let mut next = limb::scratch(len);
         let mut factor = limb::scratch(len);
         let windows = (64 * exp.len()).div_ceil(window);
         for index in (0..windows).rev() {
@@ -389,24 +393,27 @@ impl Modulus {
             let top = index + 1 == windows;
             if !top {
                 for step in 1..=window {
-                    square.copy_from_slice(acc.as_limbs());
-                    self.mont_sqr(acc.as_limbs_mut(), &square, &mut t);
+                    self.mont_sqr(&mut next, &acc, &mut t);
+                    core::mem::swap(&mut acc, &mut next);
                     if step < window {
-                        observe(bit + window - step, acc.as_limbs());
+                        observe(bit + window - step, &acc);
                     }
                 }
             }
-            select(&mut factor, &table, digit(exp, bit, window));
             if top {
-                // The accumulator is 1 here, so the product is the entry.
-                acc.as_limbs_mut().copy_from_slice(&factor);
+                // The accumulator would be 1 here, so the product is the
+                // entry.
+                select(&mut acc, &table, digit(exp, bit, window));
             } else {
-                square.copy_from_slice(acc.as_limbs());
-                self.mont_mul(acc.as_limbs_mut(), &square, &factor, &mut t);
+                select(&mut factor, &table, digit(exp, bit, window));
+                self.mont_mul(&mut next, &acc, &factor, &mut t);
+                core::mem::swap(&mut acc, &mut next);
             }
-            observe(bit, acc.as_limbs());
+            observe(bit, &acc);
         }
-        Residue { value: acc }
+        Residue {
+            value: Uint::from_limbs(&acc),
+        }
     }
 
     /// `R mod n`.
@@ -501,15 +508,68 @@ fn digit(exp: &[u64], bit: usize, window: usize) -> u64 {
 
 /// `out = table entry `digit``, where the table holds entries of
 /// `out.len()` limbs: every entry is read, and each is kept or dropped by
-/// a mask that `subtle` makes from whether its index equals `digit`.
+/// a mask that is all ones for the entry `digit` names and zero for every
+/// other. The widths of RSA's primes with the table sizes of their windows
+/// get their own copies, in which the table is an array of arrays that the
+/// compiler reads a vector at a time.
 fn select(out: &mut [u64], table: &[u64], digit: u64) {
+    let fixed = select_fixed::<16, 16>(out, table, digit)
+        || select_fixed::<16, 32>(out, table, digit)
+        || select_fixed::<24, 16>(out, table, digit)
+        || select_fixed::<24, 32>(out, table, digit)
+        || select_fixed::<32, 16>(out, table, digit)
+        || select_fixed::<32, 32>(out, table, digit);
+    if !fixed {
+        out.fill(0);
+        for (index, entry) in (0u64..).zip(table.chunks_exact(out.len().max(1))) {
+            let mask = u64::conditional_select(&0, &u64::MAX, index.ct_eq(&digit));
+            for (o, &e) in out.iter_mut().zip(entry) {
+                *o |= e & mask;
+            }
+        }
+    }
+}
+
+/// [`select`] from a table of `E` entries of `N` limbs; false when the
+/// table is another size.
+fn select_fixed<const N: usize, const E: usize>(
+    out: &mut [u64],
+    table: &[u64],
+    digit: u64,
+) -> bool {
+    let (Ok(out), Ok(entries)) = (
+        <&mut [u64; N]>::try_from(out),
+        <&[[u64; N]; E]>::try_from(table.as_chunks::<N>().0),
+    ) else {
+        return false;
+    };
+    let masks = entry_masks::<E>(digit);
     out.fill(0);
-    for (index, entry) in (0u64..).zip(table.chunks_exact(out.len().max(1))) {
-        let mask = u64::conditional_select(&0, &u64::MAX, index.ct_eq(&digit));
+    for (entry, &mask) in entries.iter().zip(&masks) {
         for (o, &e) in out.iter_mut().zip(entry) {
             *o |= e & mask;
         }
     }
+    true
+}
+
+/// The mask of each of `E` table entries, all ones for entry `digit` and
+/// zero for the others. `subtle` makes one mask from each bit of the
+/// digit, and an entry's mask is the AND, over the bits of its index, of
+/// that bit's mask where the index's bit is 1 and its complement where it
+/// is 0. The index is public, so its bits may make masks by arithmetic.
+fn entry_masks<const E: usize>(digit: u64) -> [u64; E] {
+    let mut ones = [0u64; MAX_WINDOW];
+    for (bit, mask) in (0..).zip(ones.iter_mut()) {
+        *mask = u64::conditional_select(&0, &u64::MAX, limb::choice(digit >> bit));
+    }
+    let mut masks = [0u64; E];
+    for (index, mask) in (0u64..).zip(masks.iter_mut()) {
+        *mask = (0..).zip(ones).fold(u64::MAX, |mask, (bit, one)| {
+            mask & (one ^ ((index >> bit) & 1).wrapping_sub(1))
+        });
+    }
+    masks
 }
 
 /// `out = R mod n`, with `out` of `n`'s width.
