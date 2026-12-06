@@ -1,0 +1,4 @@
+[e]
+subjectAltName=DNS:x
+authorityKeyIdentifier=keyid,issuer:always
+nsComment=x

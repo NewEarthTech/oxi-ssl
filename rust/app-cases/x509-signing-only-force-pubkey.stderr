@@ -1,0 +1,2 @@
+The set_serial, not_before, not_after, days, preserve_dates, set_issuer, set_subject, subj, force_pubkey, clrext, extfile, extensions and sigopt options are only valid when signing a new certificate
+[..]

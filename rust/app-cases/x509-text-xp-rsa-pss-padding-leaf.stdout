@@ -1,0 +1,66 @@
+Certificate:
+    Data:
+        Version: 3 (0x2)
+        Serial Number: 511 (0x1ff)
+        Signature Algorithm: rsassaPss        
+        Hash Algorithm: sha256
+        Mask Algorithm: mgf1 with sha256
+         Salt Length: 0x20
+        Trailer Field: 0x01 (default)
+        Issuer: C=US, O=oxi-ssl, CN=chain-rsa-pss-padding-int
+        Validity
+            Not Before: Jan  1 00:00:00 2026 GMT
+            Not After : Jan  1 00:00:00 2036 GMT
+        Subject: C=US, O=oxi-ssl, CN=chain-rsa-pss-padding-leaf
+        Subject Public Key Info:
+            Public Key Algorithm: rsaEncryption
+                Public-Key: (2048 bit)
+                Modulus:
+                    9d:6c:70:bc:45:9f:f1:3c:49:9b:36:1f:95:a1:15:c1:
+                    4d:1e:61:d4:d9:a5:76:9a:a6:9b:7c:96:5c:94:11:96:
+                    d4:14:40:10:3f:8c:d0:69:66:09:6d:93:43:ee:a5:f1:
+                    d2:ab:62:e2:55:66:09:1e:e9:4c:90:74:b0:64:93:d4:
+                    67:a0:50:b9:45:d6:0a:b9:d1:b7:c0:46:5d:11:48:95:
+                    fb:95:38:5e:f0:ed:fc:02:14:83:fe:c7:3b:5a:46:de:
+                    85:a5:cf:ce:80:8a:bc:00:09:5b:9d:e9:de:0e:48:db:
+                    4c:fc:34:64:1b:25:94:47:05:7e:68:63:54:f9:72:ca:
+                    2a:a6:0e:ec:6e:10:cd:64:71:21:b8:2d:d7:37:f7:51:
+                    0a:fa:e6:82:e7:41:9b:42:5b:61:e9:f6:9d:3c:f9:46:
+                    7b:6d:b9:a9:c2:42:f3:0c:ea:a7:a7:10:38:01:9a:25:
+                    25:1b:f3:64:ca:7a:d7:85:8b:3d:74:b1:43:ce:1c:63:
+                    bb:1d:5a:0f:8c:de:8d:57:4f:a5:7f:1b:47:61:73:aa:
+                    59:2e:eb:25:6d:e3:4a:66:d0:93:a4:70:fa:19:14:0f:
+                    38:00:2a:73:a3:2d:64:8c:b3:23:4f:be:48:c4:a9:11:
+                    18:94:af:0c:cc:48:15:cc:c5:ab:88:21:92:d0:f1:a3
+                Exponent: 65537 (0x10001)
+        X509v3 extensions:
+            X509v3 Basic Constraints: 
+                CA:FALSE
+            X509v3 Key Usage: critical
+                Digital Signature
+            X509v3 Extended Key Usage: 
+                TLS Web Server Authentication, TLS Web Client Authentication
+            X509v3 Subject Alternative Name: 
+                DNS:leaf.example, IP Address:127.0.0.1
+            X509v3 Subject Key Identifier: 
+                AE:FB:16:86:B1:19:03:FC:B2:FC:97:6F:FB:1A:43:09:C9:9A:23:F5
+            X509v3 Authority Key Identifier: 
+                B9:19:1F:1C:B2:E2:10:90:D8:84:3A:6B:03:EA:C4:8E:03:F2:9B:4F
+    Signature Algorithm: rsassaPss
+    Signature Value:        
+        Hash Algorithm: sha256
+        Mask Algorithm: mgf1 with sha256
+         Salt Length: 0x20
+        Trailer Field: 0x01 (default)
+        46:1a:ac:d4:99:61:e2:20:c0:0f:cd:47:f7:4f:f3:cb:f5:6d:c4:30:85:ce:98:50:
+        66:c7:f4:a2:c7:7a:ec:df:67:85:a8:5e:49:b9:ff:ff:a9:da:b7:32:ad:2c:00:ac:
+        67:66:1f:9a:9d:d7:0a:ad:be:80:de:ee:47:c1:05:13:b7:d0:5b:75:a2:50:a1:78:
+        31:ff:1b:d6:d6:de:48:99:9c:e8:24:38:98:f0:a7:7e:2f:75:21:46:dd:0e:58:3e:
+        29:85:af:3f:3c:78:8b:10:29:96:2d:65:43:7d:cf:20:19:5f:e0:35:4a:f0:44:88:
+        63:62:9c:41:99:76:b7:96:e9:9c:3e:58:aa:63:9f:d5:2d:a7:c6:9b:cb:fe:96:96:
+        df:3d:a9:4b:56:d4:46:51:c5:9a:62:ec:a4:dc:56:49:b7:9d:52:57:bc:bc:00:eb:
+        bf:be:2b:f0:f6:bb:d4:fb:ea:87:20:3a:0d:5c:ca:2a:08:a3:cf:0b:a6:76:94:78:
+        6b:c6:68:0f:e9:0c:8b:c6:16:11:f4:a8:e9:3b:0e:87:ee:15:2f:f4:f8:67:4a:c5:
+        2f:f0:11:a0:1c:77:e4:ad:74:1d:d9:fd:e8:81:d8:88:7a:5b:ab:f3:f3:c9:3c:05:
+        a3:e5:3d:d5:82:ad:db:9b:91:a1:3e:2a:5b:62:4b:f6
+[..]

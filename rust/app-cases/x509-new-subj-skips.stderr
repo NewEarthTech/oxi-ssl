@@ -1,0 +1,4 @@
+x509 warning: Skipping unknown subject name attribute "cn"
+x509 warning: No value provided for subject name attribute "CN", skipped
+x509 warning: Skipping unknown subject name attribute "1.2.3.4"
+[..]

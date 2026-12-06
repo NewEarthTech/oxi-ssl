@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["x509", "-in", "verify/leaf.pem", "-CA", "x509/ca.pem", "-CAkey", "keys/ED25519.pem", "-preserve_dates", "-set_serial", "6"]
+status.code = 0
+fs.sandbox = true

@@ -1391,12 +1391,625 @@
     ],
     "verify-xp-issuer-wrong-key": [
       "stderr"
+    ],
+    "x509-checkemail": [
+      "stderr"
+    ],
+    "x509-config-c1-brace-unclosed": [
+      "stderr"
+    ],
+    "x509-config-c1-dollar-alone": [
+      "stderr"
+    ],
+    "x509-config-c1-dollar-space": [
+      "stderr"
+    ],
+    "x509-config-c1-env-missing": [
+      "stderr"
+    ],
+    "x509-config-c1-name-chars": [
+      "stderr"
+    ],
+    "x509-config-c1-name-space": [
+      "stderr"
+    ],
+    "x509-config-c1-no-equals": [
+      "stderr"
+    ],
+    "x509-config-c1-paren-mismatch": [
+      "stderr"
+    ],
+    "x509-config-c1-section-unclosed": [
+      "stderr"
+    ],
+    "x509-config-c1-var-later": [
+      "stderr"
+    ],
+    "x509-config-c1-var-section-own": [
+      "stderr"
+    ],
+    "x509-config-c2-directive-unknown": [
+      "stderr"
+    ],
+    "x509-config-c2-include-relative": [
+      "stderr"
+    ],
+    "x509-config-c2-name-colon": [
+      "stderr"
+    ],
+    "x509-config-c2-name-dash": [
+      "stderr"
+    ],
+    "x509-config-c2-name-punct": [
+      "stderr"
+    ],
+    "x509-config-c2-pragma-abspath": [
+      "stderr"
+    ],
+    "x509-config-c2-pragma-bad": [
+      "stderr"
+    ],
+    "x509-config-c2-pragma-bad-value": [
+      "stderr"
+    ],
+    "x509-config-c2-section-dollar-use": [
+      "stderr"
+    ],
+    "x509-config-c2-self-ref": [
+      "stderr"
+    ],
+    "x509-config-c3-brace-empty": [
+      "stderr"
+    ],
+    "x509-config-c3-comment-hash-in-name": [
+      "stderr"
+    ],
+    "x509-config-c3-dollar-dollar": [
+      "stderr"
+    ],
+    "x509-config-c3-name-dollar": [
+      "stderr"
+    ],
+    "x509-config-c3-section-colon-colon-missing": [
+      "stderr"
+    ],
+    "x509-config-c3-section-dollar-expand": [
+      "stderr"
+    ],
+    "x509-config-c3-section-quote": [
+      "stderr"
+    ],
+    "x509-config-c3-value-doubling": [
+      "stderr"
+    ],
+    "x509-config-c3-value-limit-ok": [
+      "stderr"
+    ],
+    "x509-config-c3-value-limit-over": [
+      "stderr"
+    ],
+    "x509-config-c3-var-semicolon-name": [
+      "stderr"
+    ],
+    "x509-config-c4-env-section-in-env": [
+      "stderr"
+    ],
+    "x509-config-c4-escaped-backslash-eol-cont": [
+      "stderr"
+    ],
+    "x509-config-c4-pragma-1": [
+      "stderr"
+    ],
+    "x509-config-c4-pragma-caps": [
+      "stderr"
+    ],
+    "x509-config-c4-pragma-dollarid-name2": [
+      "stderr"
+    ],
+    "x509-config-c4-pragma-yes": [
+      "stderr"
+    ],
+    "x509-config-c5-bool-empty": [
+      "stderr"
+    ],
+    "x509-config-c5-include-empty": [
+      "stderr"
+    ],
+    "x509-config-c5-include-env": [
+      "stderr"
+    ],
+    "x509-config-c5-pragma-abspath-bad": [
+      "stderr"
+    ],
+    "x509-config-c5-pragma-expanded": [
+      "stderr"
+    ],
+    "x509-config-c5-pragma-includedir-rel": [
+      "stderr"
+    ],
+    "x509-config-c5-pragma-no-value-space": [
+      "stderr"
+    ],
+    "x509-config-c7-d": [
+      "stderr"
+    ],
+    "x509-config-c7-dot-name": [
+      "stderr"
+    ],
+    "x509-config-c7-dot-name-x": [
+      "stderr"
+    ],
+    "x509-config-c7-include-ws-only": [
+      "stderr"
+    ],
+    "x509-config-c7-pragma-eol": [
+      "stderr"
+    ],
+    "x509-config-c7-pragma-eq-eol": [
+      "stderr"
+    ],
+    "x509-config-include-abspath": [
+      "stderr"
+    ],
+    "x509-config-include-missing": [
+      "stderr"
+    ],
+    "x509-config-include-self": [
+      "stderr"
+    ],
+    "x509-ext-e1-c006": [
+      "stderr"
+    ],
+    "x509-ext-e1-c011": [
+      "stderr"
+    ],
+    "x509-ext-e1-c012": [
+      "stderr"
+    ],
+    "x509-ext-e1-c013": [
+      "stderr"
+    ],
+    "x509-ext-e1-c014": [
+      "stderr"
+    ],
+    "x509-ext-e1-c015": [
+      "stderr"
+    ],
+    "x509-ext-e1-c016": [
+      "stderr"
+    ],
+    "x509-ext-e1-c017": [
+      "stderr"
+    ],
+    "x509-ext-e1-c018": [
+      "stderr"
+    ],
+    "x509-ext-e1-c020": [
+      "stderr"
+    ],
+    "x509-ext-e1-c021": [
+      "stderr"
+    ],
+    "x509-ext-e1-c023": [
+      "stderr"
+    ],
+    "x509-ext-e1-c025": [
+      "stderr"
+    ],
+    "x509-ext-e1-c026": [
+      "stderr"
+    ],
+    "x509-ext-e1-c027": [
+      "stderr"
+    ],
+    "x509-ext-e1-c033": [
+      "stderr"
+    ],
+    "x509-ext-e1-c035": [
+      "stderr"
+    ],
+    "x509-ext-e1-c036": [
+      "stderr"
+    ],
+    "x509-ext-e1-c039": [
+      "stderr"
+    ],
+    "x509-ext-e1-c045": [
+      "stderr"
+    ],
+    "x509-ext-e1-c046": [
+      "stderr"
+    ],
+    "x509-ext-e1-c048": [
+      "stderr"
+    ],
+    "x509-ext-e1-c054": [
+      "stderr"
+    ],
+    "x509-ext-e1-c055": [
+      "stderr"
+    ],
+    "x509-ext-e1-c056": [
+      "stderr"
+    ],
+    "x509-ext-e1-c058": [
+      "stderr"
+    ],
+    "x509-ext-e1-c059": [
+      "stderr"
+    ],
+    "x509-ext-e1-c061": [
+      "stderr"
+    ],
+    "x509-ext-e1-c067": [
+      "stderr"
+    ],
+    "x509-ext-e1-c068": [
+      "stderr"
+    ],
+    "x509-ext-e1-c082": [
+      "stderr"
+    ],
+    "x509-ext-e1-c084": [
+      "stderr"
+    ],
+    "x509-ext-e1-c090": [
+      "stderr"
+    ],
+    "x509-ext-e1-c096": [
+      "stderr"
+    ],
+    "x509-ext-e1-c097": [
+      "stderr"
+    ],
+    "x509-ext-e1-c098": [
+      "stderr"
+    ],
+    "x509-ext-e1-c101": [
+      "stderr"
+    ],
+    "x509-ext-e1-c102": [
+      "stderr"
+    ],
+    "x509-ext-e1-c103": [
+      "stderr"
+    ],
+    "x509-ext-e1-c104": [
+      "stderr"
+    ],
+    "x509-ext-e1-c109": [
+      "stderr"
+    ],
+    "x509-ext-e1-c117": [
+      "stderr"
+    ],
+    "x509-ext-e1-c118": [
+      "stderr"
+    ],
+    "x509-ext-e1-c126": [
+      "stderr"
+    ],
+    "x509-ext-e1-c127": [
+      "stderr"
+    ],
+    "x509-ext-e1-c128": [
+      "stderr"
+    ],
+    "x509-ext-e1-c130": [
+      "stderr"
+    ],
+    "x509-ext-e1-c131": [
+      "stderr"
+    ],
+    "x509-ext-e1-c134": [
+      "stderr"
+    ],
+    "x509-ext-e1-c147": [
+      "stderr"
+    ],
+    "x509-ext-e1-c148": [
+      "stderr"
+    ],
+    "x509-ext-e1-c149": [
+      "stderr"
+    ],
+    "x509-ext-e1-c156": [
+      "stderr"
+    ],
+    "x509-ext-e1-c157": [
+      "stderr"
+    ],
+    "x509-ext-e1-c162": [
+      "stderr"
+    ],
+    "x509-ext-e1-c163": [
+      "stderr"
+    ],
+    "x509-ext-e1-c169": [
+      "stderr"
+    ],
+    "x509-ext-e1-c170": [
+      "stderr"
+    ],
+    "x509-ext-e1-c171": [
+      "stderr"
+    ],
+    "x509-ext-e1-c172": [
+      "stderr"
+    ],
+    "x509-ext-e1-c177": [
+      "stderr"
+    ],
+    "x509-ext-e1-c189": [
+      "stderr"
+    ],
+    "x509-ext-e1-c190": [
+      "stderr"
+    ],
+    "x509-ext-e1-c207": [
+      "stderr"
+    ],
+    "x509-ext-e1-c208": [
+      "stderr"
+    ],
+    "x509-ext-e1-c209": [
+      "stderr"
+    ],
+    "x509-ext-e1-c210": [
+      "stderr"
+    ],
+    "x509-ext-e1-c211": [
+      "stderr"
+    ],
+    "x509-ext-e1-c215": [
+      "stderr"
+    ],
+    "x509-ext-e2-c001": [
+      "stderr"
+    ],
+    "x509-ext-e2-c002": [
+      "stderr"
+    ],
+    "x509-ext-e2-c004": [
+      "stderr"
+    ],
+    "x509-ext-e2-c009": [
+      "stderr"
+    ],
+    "x509-ext-e2-c010": [
+      "stderr"
+    ],
+    "x509-ext-e2-c011": [
+      "stderr"
+    ],
+    "x509-ext-e2-c014": [
+      "stderr"
+    ],
+    "x509-ext-e2-c015": [
+      "stderr"
+    ],
+    "x509-ext-e2-c016": [
+      "stderr"
+    ],
+    "x509-ext-e2-c017": [
+      "stderr"
+    ],
+    "x509-ext-e2-c020": [
+      "stderr"
+    ],
+    "x509-ext-e2-c021": [
+      "stderr"
+    ],
+    "x509-ext-e2-c023": [
+      "stderr"
+    ],
+    "x509-ext-e2-c026": [
+      "stderr"
+    ],
+    "x509-ext-e2-c027": [
+      "stderr"
+    ],
+    "x509-ext-e2-c029": [
+      "stderr"
+    ],
+    "x509-ext-e2-c030": [
+      "stderr"
+    ],
+    "x509-ext-e2-c031": [
+      "stderr"
+    ],
+    "x509-ext-e2-c032": [
+      "stderr"
+    ],
+    "x509-ext-e2-c034": [
+      "stderr"
+    ],
+    "x509-ext-e2-c036": [
+      "stderr"
+    ],
+    "x509-ext-e2-c040": [
+      "stderr"
+    ],
+    "x509-ext-e2-c042": [
+      "stderr"
+    ],
+    "x509-ext-e2-c043": [
+      "stderr"
+    ],
+    "x509-ext-e2-c044": [
+      "stderr"
+    ],
+    "x509-ext-e2-c045": [
+      "stderr"
+    ],
+    "x509-ext-e2-c046": [
+      "stderr"
+    ],
+    "x509-ext-e2-c047": [
+      "stderr"
+    ],
+    "x509-ext-e2-c049": [
+      "stderr"
+    ],
+    "x509-ext-e2-c053": [
+      "stderr"
+    ],
+    "x509-ext-e2-c057": [
+      "stderr"
+    ],
+    "x509-ext-e2-c060": [
+      "stderr"
+    ],
+    "x509-ext-e2-c061": [
+      "stderr"
+    ],
+    "x509-ext-e2-c068": [
+      "stderr"
+    ],
+    "x509-ext-e2-c069": [
+      "stderr"
+    ],
+    "x509-ext-e2-c071": [
+      "stderr"
+    ],
+    "x509-ext-e2-c073": [
+      "stderr"
+    ],
+    "x509-ext-e2-c076": [
+      "stderr"
+    ],
+    "x509-ext-e2-c081": [
+      "stderr"
+    ],
+    "x509-ext-e2-c082": [
+      "stderr"
+    ],
+    "x509-ext-e2-c083": [
+      "stderr"
+    ],
+    "x509-ext-e2-c085": [
+      "stderr"
+    ],
+    "x509-ext-e2-c086": [
+      "stderr"
+    ],
+    "x509-ext-e2-c087": [
+      "stderr"
+    ],
+    "x509-ext-e2-c089": [
+      "stderr"
+    ],
+    "x509-ext-e2-c092": [
+      "stderr"
+    ],
+    "x509-ext-e2-c097": [
+      "stderr"
+    ],
+    "x509-ext-e2-c098": [
+      "stderr"
+    ],
+    "x509-ext-e2-c100": [
+      "stderr"
+    ],
+    "x509-ext-e2-c105": [
+      "stderr"
+    ],
+    "x509-ext-e2-c107": [
+      "stderr"
+    ],
+    "x509-ext-e2-c113": [
+      "stderr"
+    ],
+    "x509-ext-e2-c114": [
+      "stderr"
+    ],
+    "x509-ext-e2-c115": [
+      "stderr"
+    ],
+    "x509-ext-e2-c116": [
+      "stderr"
+    ],
+    "x509-ext-e2-c117": [
+      "stderr"
+    ],
+    "x509-ext-e2-c118": [
+      "stderr"
+    ],
+    "x509-ext-e2-c119": [
+      "stderr"
+    ],
+    "x509-ext-e2-c123": [
+      "stderr"
+    ],
+    "x509-ext-e2-c124": [
+      "stderr"
+    ],
+    "x509-ext-e2-c128": [
+      "stderr"
+    ],
+    "x509-ext-oid-cn-lower": [
+      "stderr"
+    ],
+    "x509-ext-oid-commonname": [
+      "stderr"
+    ],
+    "x509-ext-oid-mail-3": [
+      "stderr"
+    ],
+    "x509-ext-oid-userid-lower": [
+      "stderr"
+    ],
+    "x509-in-key": [
+      "stderr"
+    ],
+    "x509-in-pem-inform-der": [
+      "stderr"
+    ],
+    "x509-new-sigopt-bad": [
+      "stderr"
+    ],
+    "x509-out-folder": [
+      "stderr"
+    ],
+    "x509-print-hash": [
+      "stdout"
+    ],
+    "x509-print-issuer-hash": [
+      "stdout"
+    ],
+    "x509-print-issuer-hash-old": [
+      "stdout"
+    ],
+    "x509-print-next-serial": [
+      "stdout"
+    ],
+    "x509-print-subject-hash": [
+      "stdout"
+    ],
+    "x509-print-subject-hash-old": [
+      "stdout"
+    ],
+    "x509-req-bad-signature": [
+      "stderr"
+    ],
+    "x509-req-caserial": [
+      "file x509/ca.srl"
+    ],
+    "x509-req-caserial-default": [
+      "file x509/ca.srl"
+    ],
+    "x509-req-caserial-missing": [
+      "stderr"
+    ],
+    "x509-x509toreq-extfile": [
+      "stderr"
     ]
   },
   "fresh": [
     "keys",
     "enc",
-    "verify"
+    "verify",
+    "x509"
   ],
   "recorded": [
     "dgst-sha1",
@@ -3647,6 +4260,740 @@
     "verify-limbo-cve-cve-2024-0567",
     "verify-limbo-rfc5280-nc-permitted-dns-mismatch",
     "verify-limbo-rfc5280-nc-excluded-ipv4-match",
-    "verify-limbo-rfc5280-validity-expired-intermediate"
+    "verify-limbo-rfc5280-validity-expired-intermediate",
+    "x509-help",
+    "x509-unknown-option",
+    "x509-two-digests",
+    "x509-digest-and-unknown",
+    "x509-extra-parameter",
+    "x509-days-zero",
+    "x509-days-negative",
+    "x509-checkend-bad",
+    "x509-inform-bad",
+    "x509-caform-p12",
+    "x509-certopt-bad",
+    "x509-dateopt-bad",
+    "x509-nameopt-bad",
+    "x509-addtrust-bad",
+    "x509-copy-extensions-bad",
+    "x509-set-serial-bad",
+    "x509-not-before-bad",
+    "x509-not-after-bad",
+    "x509-shake-fingerprint",
+    "x509-new-without-subj",
+    "x509-new-with-in",
+    "x509-new-with-req",
+    "x509-key-and-ca",
+    "x509-cakey-without-ca",
+    "x509-caserial-without-ca",
+    "x509-signing-only-set-serial",
+    "x509-signing-only-days",
+    "x509-signing-only-subj",
+    "x509-signing-only-set-issuer",
+    "x509-signing-only-preserve-dates",
+    "x509-signing-only-clrext",
+    "x509-signing-only-extfile",
+    "x509-signing-only-extensions",
+    "x509-signing-only-sigopt",
+    "x509-signing-only-force-pubkey",
+    "x509-signing-only-not-before",
+    "x509-signing-only-not-after",
+    "x509-x509toreq-without-key",
+    "x509-in-missing",
+    "x509-in-garbage",
+    "x509-in-empty",
+    "x509-in-key",
+    "x509-in-der",
+    "x509-in-der-inform",
+    "x509-in-pem-inform-der",
+    "x509-in-der-inform-pem",
+    "x509-in-key-first",
+    "x509-in-two",
+    "x509-in-two-multi",
+    "x509-stdin",
+    "x509-stdin-empty",
+    "x509-req-missing",
+    "x509-req-certificate",
+    "x509-ca-missing",
+    "x509-key-missing",
+    "x509-pem-out",
+    "x509-der-to-pem",
+    "x509-pem-to-der",
+    "x509-out-file",
+    "x509-out-folder",
+    "x509-noout",
+    "x509-nocert",
+    "x509-x509-certificate-label",
+    "x509-text-leaf",
+    "x509-purpose-leaf",
+    "x509-text-leaf-ids",
+    "x509-purpose-leaf-ids",
+    "x509-text-leaf-names",
+    "x509-purpose-leaf-names",
+    "x509-text-leaf-q",
+    "x509-purpose-leaf-q",
+    "x509-text-leaf-uq",
+    "x509-purpose-leaf-uq",
+    "x509-text-leaf-crit",
+    "x509-purpose-leaf-crit",
+    "x509-text-int-nc",
+    "x509-purpose-int-nc",
+    "x509-text-leaf-weak",
+    "x509-purpose-leaf-weak",
+    "x509-text-root-trust",
+    "x509-purpose-root-trust",
+    "x509-text-root-reject",
+    "x509-purpose-root-reject",
+    "x509-text-f-ca",
+    "x509-purpose-f-ca",
+    "x509-text-f-mldsa",
+    "x509-purpose-f-mldsa",
+    "x509-text-f-slhdsa",
+    "x509-purpose-f-slhdsa",
+    "x509-text-f-p256",
+    "x509-purpose-f-p256",
+    "x509-text-f-rsa",
+    "x509-purpose-f-rsa",
+    "x509-text-xp-ml-dsa-87-leaf",
+    "x509-purpose-xp-ml-dsa-87-leaf",
+    "x509-text-xp-slh-dsa-shake-128f-trusted",
+    "x509-purpose-xp-slh-dsa-shake-128f-trusted",
+    "x509-text-xp-ed448-leaf",
+    "x509-purpose-xp-ed448-leaf",
+    "x509-text-xp-rsa-pss-padding-leaf",
+    "x509-purpose-xp-rsa-pss-padding-leaf",
+    "x509-text-xp-ecdsa-p384-leaf",
+    "x509-purpose-xp-ecdsa-p384-leaf",
+    "x509-print-subject",
+    "x509-print-issuer",
+    "x509-print-serial",
+    "x509-print-dates",
+    "x509-print-startdate",
+    "x509-print-enddate",
+    "x509-print-fingerprint",
+    "x509-print-hash",
+    "x509-print-subject-hash",
+    "x509-print-issuer-hash",
+    "x509-print-subject-hash-old",
+    "x509-print-issuer-hash-old",
+    "x509-print-email",
+    "x509-print-pubkey",
+    "x509-print-modulus",
+    "x509-print-ocspid",
+    "x509-print-ocsp-uri",
+    "x509-print-alias",
+    "x509-print-next-serial",
+    "x509-fingerprint-sha256",
+    "x509-fingerprint-sha384",
+    "x509-fingerprint-sha3-512",
+    "x509-fingerprint-sha512-256",
+    "x509-fingerprint-md5",
+    "x509-print-order",
+    "x509-email-ids",
+    "x509-modulus-ec",
+    "x509-ocsp-uri",
+    "x509-ext-list",
+    "x509-ext-none",
+    "x509-ext-unknown-name",
+    "x509-certopt-no-header",
+    "x509-certopt-no-version",
+    "x509-certopt-no-serial",
+    "x509-certopt-no-signame",
+    "x509-certopt-no-validity",
+    "x509-certopt-no-subject",
+    "x509-certopt-no-issuer",
+    "x509-certopt-no-pubkey",
+    "x509-certopt-no-sigdump",
+    "x509-certopt-no-aux",
+    "x509-certopt-no-extensions",
+    "x509-certopt-ext-error",
+    "x509-certopt-ext-dump",
+    "x509-certopt-ca-default",
+    "x509-certopt-compatible",
+    "x509-certopt-no-header-no-version-no-sigdump",
+    "x509-certopt-twice",
+    "x509-nameopt-oneline",
+    "x509-nameopt-multiline",
+    "x509-nameopt-rfc2253",
+    "x509-nameopt-compat",
+    "x509-nameopt-sep-multiline-lname",
+    "x509-nameopt-oneline-esc-msb",
+    "x509-nameopt-utf8-show-type",
+    "x509-dateopt-iso",
+    "x509-checkend-expired",
+    "x509-checkend-far",
+    "x509-checkhost-match",
+    "x509-checkhost-mismatch",
+    "x509-checkemail",
+    "x509-checkip-mismatch",
+    "x509-checkip-bad",
+    "x509-trustout",
+    "x509-trusted-in-plain-out",
+    "x509-trusted-der",
+    "x509-addtrust",
+    "x509-addtrust-text",
+    "x509-clrtrust",
+    "x509-clrreject-text",
+    "x509-alias-none",
+    "x509-setalias-alias",
+    "x509-new-ed25519",
+    "x509-new-text",
+    "x509-new-ed448",
+    "x509-new-ml-dsa",
+    "x509-new-slh-dsa",
+    "x509-new-ecdsa",
+    "x509-new-ecdsa-sha384",
+    "x509-new-ecdsa-sha3",
+    "x509-new-rsa",
+    "x509-new-sigopt-bad",
+    "x509-new-force-pubkey",
+    "x509-new-set-issuer",
+    "x509-new-subj-rdns",
+    "x509-new-subj-skips",
+    "x509-new-subj-hint",
+    "x509-new-subj-not-slash",
+    "x509-new-subj-no-equals",
+    "x509-new-subj-escape-end",
+    "x509-new-subj-too-long",
+    "x509-new-subj-illegal",
+    "x509-new-issuer-bad",
+    "x509-new-dates-2049-2050",
+    "x509-new-dates-1949-9999",
+    "x509-new-dates-reversed",
+    "x509-new-badsig",
+    "x509-new-serial-hex",
+    "x509-req-ca",
+    "x509-req-ca-text",
+    "x509-req-ca-der",
+    "x509-req-ca-nameopt",
+    "x509-req-bad-signature",
+    "x509-req-key",
+    "x509-req-key-subj",
+    "x509-req-copy",
+    "x509-req-copyall-extfile",
+    "x509-req-copy-extfile",
+    "x509-req-copy-none",
+    "x509-req-full-extfile",
+    "x509-req-caserial",
+    "x509-req-caserial-default",
+    "x509-req-caserial-missing",
+    "x509-resign-key",
+    "x509-resign-preserve",
+    "x509-resign-clrext",
+    "x509-resign-ca",
+    "x509-x509toreq",
+    "x509-x509toreq-copy",
+    "x509-x509toreq-extfile",
+    "x509-extfile-missing",
+    "x509-extfile-folder",
+    "x509-extensions-without-extfile",
+    "x509-extensions-missing-section",
+    "x509-extfile-default-section",
+    "x509-config-c1-backslash-n",
+    "x509-config-c1-backslash-quote",
+    "x509-config-c1-continuation",
+    "x509-config-c1-continuation-twice",
+    "x509-config-c1-comment-mid",
+    "x509-config-c1-comment-escaped",
+    "x509-config-c1-comment-in-quotes",
+    "x509-config-c1-single-in-double",
+    "x509-config-c1-double-escape-in-double",
+    "x509-config-c1-backslash-n-in-double",
+    "x509-config-c1-quote-unterminated",
+    "x509-config-c1-dollar-in-single",
+    "x509-config-c1-dollar-in-double",
+    "x509-config-c1-dollar-escaped",
+    "x509-config-c1-dollar-alone",
+    "x509-config-c1-dollar-space",
+    "x509-config-c1-name-chars",
+    "x509-config-c1-var-section-fallback",
+    "x509-config-c1-var-section-own",
+    "x509-config-c1-var-later",
+    "x509-config-c1-brace-unclosed",
+    "x509-config-c1-paren-mismatch",
+    "x509-config-c1-env-missing",
+    "x509-config-c1-env-braced",
+    "x509-config-c1-section-env-defined",
+    "x509-config-c1-value-trailing-space",
+    "x509-config-c1-name-space",
+    "x509-config-c1-no-equals",
+    "x509-config-c1-empty-value",
+    "x509-config-c1-section-spaces",
+    "x509-config-c1-section-bad-char",
+    "x509-config-c1-section-unclosed",
+    "x509-config-c1-section-trailing",
+    "x509-config-c1-section-empty-name",
+    "x509-config-c1-repeated-name",
+    "x509-config-c1-section-twice",
+    "x509-config-c1-crlf",
+    "x509-config-c1-tab-sep",
+    "x509-config-c1-leading-space-section",
+    "x509-config-c2-missing-section",
+    "x509-config-c2-section-dot",
+    "x509-config-c2-section-dot-use",
+    "x509-config-c2-section-dash-use",
+    "x509-config-c2-section-dollar-use",
+    "x509-config-c2-name-punct",
+    "x509-config-c2-name-dash",
+    "x509-config-c2-name-colon",
+    "x509-config-c2-include-relative",
+    "x509-config-c2-pragma-dollarid",
+    "x509-config-c2-pragma-dollarid-on",
+    "x509-config-c2-pragma-abspath",
+    "x509-config-c2-pragma-unknown",
+    "x509-config-c2-pragma-bad",
+    "x509-config-c2-pragma-bad-value",
+    "x509-config-c2-directive-unknown",
+    "x509-config-c2-env-override",
+    "x509-config-c2-default-section-explicit",
+    "x509-config-c2-default-section-explicit2",
+    "x509-config-c2-dollar-section-default",
+    "x509-config-c2-nested-expansion",
+    "x509-config-c2-self-ref",
+    "x509-config-c3-var-dot",
+    "x509-config-c3-var-underscore",
+    "x509-config-c3-var-digit",
+    "x509-config-c3-var-semicolon-name",
+    "x509-config-c3-section-space-inside",
+    "x509-config-c3-section-space-inside-use",
+    "x509-config-c3-section-underscore",
+    "x509-config-c3-section-semicolon",
+    "x509-config-c3-section-comma",
+    "x509-config-c3-section-quote",
+    "x509-config-c3-section-dollar-expand",
+    "x509-config-c3-value-limit-ok",
+    "x509-config-c3-value-limit-over",
+    "x509-config-c3-value-doubling",
+    "x509-config-c3-value-backslash-eof",
+    "x509-config-c3-value-only-quotes",
+    "x509-config-c3-value-quote-mid",
+    "x509-config-c3-value-quote-then-space",
+    "x509-config-c3-value-inner-spaces",
+    "x509-config-c3-comment-line-indented",
+    "x509-config-c3-comment-hash-in-name",
+    "x509-config-c3-name-leading-space",
+    "x509-config-c3-name-dollar",
+    "x509-config-c3-equals-in-value",
+    "x509-config-c3-high-bytes",
+    "x509-config-c3-dollar-dollar",
+    "x509-config-c3-brace-empty",
+    "x509-config-c3-paren-section",
+    "x509-config-c3-section-colon-colon-missing",
+    "x509-config-c3-section-colon-colon-defaultfallback",
+    "x509-config-c3-colon-single",
+    "x509-config-c4-section-prefix-name",
+    "x509-config-c4-section-prefix-name2",
+    "x509-config-c4-section-prefix-name3",
+    "x509-config-c4-pragma-caps",
+    "x509-config-c4-pragma-space-colon",
+    "x509-config-c4-pragma-eq",
+    "x509-config-c4-pragma-dollarid-braced",
+    "x509-config-c4-pragma-dollarid-name",
+    "x509-config-c4-pragma-dollarid-name2",
+    "x509-config-c4-pragma-yes",
+    "x509-config-c4-pragma-false",
+    "x509-config-c4-pragma-off",
+    "x509-config-c4-pragma-true",
+    "x509-config-c4-pragma-1",
+    "x509-config-c4-pragma-later-scope",
+    "x509-config-c4-single-quote-escape",
+    "x509-config-c4-single-quote-backslash-n",
+    "x509-config-c4-escaped-trailing-space",
+    "x509-config-c4-escaped-backslash-eol",
+    "x509-config-c4-escaped-backslash-eol-cont",
+    "x509-config-c4-cont-in-comment",
+    "x509-config-c4-cont-blank-next",
+    "x509-config-c4-cont-in-name",
+    "x509-config-c4-cont-in-section",
+    "x509-config-c4-repeat-order",
+    "x509-config-c4-tab-in-value",
+    "x509-config-c4-quote-dollar-mixed",
+    "x509-config-c4-ws-before-eq-tab",
+    "x509-config-c4-value-leading-quote-space",
+    "x509-config-c4-env-default-fallback",
+    "x509-config-c4-env-section-in-env",
+    "x509-config-c4-env-assign-plain",
+    "x509-config-c4-default-overrides-env",
+    "x509-config-c4-default-var-from-env",
+    "x509-config-c5-include-env",
+    "x509-config-c5-bool-true",
+    "x509-config-c5-bool-on",
+    "x509-config-c5-bool-off",
+    "x509-config-c5-bool-empty",
+    "x509-config-c5-pragma-no-value-space",
+    "x509-config-c5-pragma-abspath-bad",
+    "x509-config-c5-pragma-includedir-rel",
+    "x509-config-c5-pragma-value-trailing",
+    "x509-config-c5-pragma-value-comment",
+    "x509-config-c5-pragma-quoted",
+    "x509-config-c5-pragma-expanded",
+    "x509-config-c5-cont-backslash-space",
+    "x509-config-c5-include-empty",
+    "x509-config-c7-b",
+    "x509-config-c7-c",
+    "x509-config-c7-d",
+    "x509-config-c7-pragma-eol",
+    "x509-config-c7-pragma-eq-eol",
+    "x509-config-c7-include-ws-only",
+    "x509-config-c7-section-cont-mid",
+    "x509-config-c7-section-trailing-hash",
+    "x509-config-c7-dot-name",
+    "x509-config-c7-dot-name-x",
+    "x509-ext-e1-c000",
+    "x509-ext-e1-c001",
+    "x509-ext-e1-c002",
+    "x509-ext-e1-c003",
+    "x509-ext-e1-c004",
+    "x509-ext-e1-c005",
+    "x509-ext-e1-c006",
+    "x509-ext-e1-c010",
+    "x509-ext-e1-c011",
+    "x509-ext-e1-c012",
+    "x509-ext-e1-c013",
+    "x509-ext-e1-c014",
+    "x509-ext-e1-c015",
+    "x509-ext-e1-c016",
+    "x509-ext-e1-c017",
+    "x509-ext-e1-c018",
+    "x509-ext-e1-c019",
+    "x509-ext-e1-c020",
+    "x509-ext-e1-c021",
+    "x509-ext-e1-c023",
+    "x509-ext-e1-c024",
+    "x509-ext-e1-c025",
+    "x509-ext-e1-c026",
+    "x509-ext-e1-c027",
+    "x509-ext-e1-c028",
+    "x509-ext-e1-c029",
+    "x509-ext-e1-c030",
+    "x509-ext-e1-c031",
+    "x509-ext-e1-c032",
+    "x509-ext-e1-c033",
+    "x509-ext-e1-c034",
+    "x509-ext-e1-c035",
+    "x509-ext-e1-c036",
+    "x509-ext-e1-c037",
+    "x509-ext-e1-c038",
+    "x509-ext-e1-c039",
+    "x509-ext-e1-c040",
+    "x509-ext-e1-c041",
+    "x509-ext-e1-c042",
+    "x509-ext-e1-c043",
+    "x509-ext-e1-c044",
+    "x509-ext-e1-c045",
+    "x509-ext-e1-c046",
+    "x509-ext-e1-c047",
+    "x509-ext-e1-c048",
+    "x509-ext-e1-c049",
+    "x509-ext-e1-c050",
+    "x509-ext-e1-c051",
+    "x509-ext-e1-c052",
+    "x509-ext-e1-c053",
+    "x509-ext-e1-c054",
+    "x509-ext-e1-c055",
+    "x509-ext-e1-c056",
+    "x509-ext-e1-c057",
+    "x509-ext-e1-c058",
+    "x509-ext-e1-c059",
+    "x509-ext-e1-c060",
+    "x509-ext-e1-c061",
+    "x509-ext-e1-c062",
+    "x509-ext-e1-c063",
+    "x509-ext-e1-c064",
+    "x509-ext-e1-c065",
+    "x509-ext-e1-c066",
+    "x509-ext-e1-c067",
+    "x509-ext-e1-c068",
+    "x509-ext-e1-c069",
+    "x509-ext-e1-c070",
+    "x509-ext-e1-c071",
+    "x509-ext-e1-c072",
+    "x509-ext-e1-c073",
+    "x509-ext-e1-c074",
+    "x509-ext-e1-c075",
+    "x509-ext-e1-c076",
+    "x509-ext-e1-c077",
+    "x509-ext-e1-c078",
+    "x509-ext-e1-c079",
+    "x509-ext-e1-c080",
+    "x509-ext-e1-c081",
+    "x509-ext-e1-c082",
+    "x509-ext-e1-c083",
+    "x509-ext-e1-c084",
+    "x509-ext-e1-c085",
+    "x509-ext-e1-c086",
+    "x509-ext-e1-c087",
+    "x509-ext-e1-c088",
+    "x509-ext-e1-c089",
+    "x509-ext-e1-c090",
+    "x509-ext-e1-c091",
+    "x509-ext-e1-c092",
+    "x509-ext-e1-c095",
+    "x509-ext-e1-c096",
+    "x509-ext-e1-c097",
+    "x509-ext-e1-c098",
+    "x509-ext-e1-c099",
+    "x509-ext-e1-c101",
+    "x509-ext-e1-c102",
+    "x509-ext-e1-c103",
+    "x509-ext-e1-c104",
+    "x509-ext-e1-c105",
+    "x509-ext-e1-c107",
+    "x509-ext-e1-c108",
+    "x509-ext-e1-c109",
+    "x509-ext-e1-c110",
+    "x509-ext-e1-c111",
+    "x509-ext-e1-c112",
+    "x509-ext-e1-c113",
+    "x509-ext-e1-c114",
+    "x509-ext-e1-c115",
+    "x509-ext-e1-c116",
+    "x509-ext-e1-c117",
+    "x509-ext-e1-c118",
+    "x509-ext-e1-c119",
+    "x509-ext-e1-c120",
+    "x509-ext-e1-c121",
+    "x509-ext-e1-c122",
+    "x509-ext-e1-c123",
+    "x509-ext-e1-c124",
+    "x509-ext-e1-c125",
+    "x509-ext-e1-c126",
+    "x509-ext-e1-c127",
+    "x509-ext-e1-c128",
+    "x509-ext-e1-c130",
+    "x509-ext-e1-c131",
+    "x509-ext-e1-c132",
+    "x509-ext-e1-c134",
+    "x509-ext-e1-c135",
+    "x509-ext-e1-c136",
+    "x509-ext-e1-c137",
+    "x509-ext-e1-c138",
+    "x509-ext-e1-c139",
+    "x509-ext-e1-c140",
+    "x509-ext-e1-c141",
+    "x509-ext-e1-c142",
+    "x509-ext-e1-c143",
+    "x509-ext-e1-c144",
+    "x509-ext-e1-c145",
+    "x509-ext-e1-c146",
+    "x509-ext-e1-c147",
+    "x509-ext-e1-c148",
+    "x509-ext-e1-c149",
+    "x509-ext-e1-c151",
+    "x509-ext-e1-c152",
+    "x509-ext-e1-c153",
+    "x509-ext-e1-c154",
+    "x509-ext-e1-c155",
+    "x509-ext-e1-c156",
+    "x509-ext-e1-c157",
+    "x509-ext-e1-c159",
+    "x509-ext-e1-c160",
+    "x509-ext-e1-c162",
+    "x509-ext-e1-c163",
+    "x509-ext-e1-c164",
+    "x509-ext-e1-c165",
+    "x509-ext-e1-c166",
+    "x509-ext-e1-c167",
+    "x509-ext-e1-c168",
+    "x509-ext-e1-c169",
+    "x509-ext-e1-c170",
+    "x509-ext-e1-c171",
+    "x509-ext-e1-c172",
+    "x509-ext-e1-c173",
+    "x509-ext-e1-c174",
+    "x509-ext-e1-c175",
+    "x509-ext-e1-c176",
+    "x509-ext-e1-c177",
+    "x509-ext-e1-c178",
+    "x509-ext-e1-c179",
+    "x509-ext-e1-c180",
+    "x509-ext-e1-c181",
+    "x509-ext-e1-c182",
+    "x509-ext-e1-c183",
+    "x509-ext-e1-c184",
+    "x509-ext-e1-c185",
+    "x509-ext-e1-c186",
+    "x509-ext-e1-c187",
+    "x509-ext-e1-c188",
+    "x509-ext-e1-c189",
+    "x509-ext-e1-c190",
+    "x509-ext-e1-c191",
+    "x509-ext-e1-c192",
+    "x509-ext-e1-c193",
+    "x509-ext-e1-c194",
+    "x509-ext-e1-c195",
+    "x509-ext-e1-c196",
+    "x509-ext-e1-c198",
+    "x509-ext-e1-c199",
+    "x509-ext-e1-c200",
+    "x509-ext-e1-c201",
+    "x509-ext-e1-c202",
+    "x509-ext-e1-c203",
+    "x509-ext-e1-c204",
+    "x509-ext-e1-c205",
+    "x509-ext-e1-c206",
+    "x509-ext-e1-c207",
+    "x509-ext-e1-c208",
+    "x509-ext-e1-c209",
+    "x509-ext-e1-c210",
+    "x509-ext-e1-c211",
+    "x509-ext-e1-c212",
+    "x509-ext-e1-c215",
+    "x509-ext-e2-c000",
+    "x509-ext-e2-c001",
+    "x509-ext-e2-c002",
+    "x509-ext-e2-c003",
+    "x509-ext-e2-c004",
+    "x509-ext-e2-c005",
+    "x509-ext-e2-c006",
+    "x509-ext-e2-c007",
+    "x509-ext-e2-c008",
+    "x509-ext-e2-c009",
+    "x509-ext-e2-c010",
+    "x509-ext-e2-c011",
+    "x509-ext-e2-c012",
+    "x509-ext-e2-c013",
+    "x509-ext-e2-c014",
+    "x509-ext-e2-c015",
+    "x509-ext-e2-c016",
+    "x509-ext-e2-c017",
+    "x509-ext-e2-c018",
+    "x509-ext-e2-c019",
+    "x509-ext-e2-c020",
+    "x509-ext-e2-c021",
+    "x509-ext-e2-c022",
+    "x509-ext-e2-c023",
+    "x509-ext-e2-c024",
+    "x509-ext-e2-c025",
+    "x509-ext-e2-c026",
+    "x509-ext-e2-c027",
+    "x509-ext-e2-c028",
+    "x509-ext-e2-c029",
+    "x509-ext-e2-c030",
+    "x509-ext-e2-c031",
+    "x509-ext-e2-c032",
+    "x509-ext-e2-c033",
+    "x509-ext-e2-c034",
+    "x509-ext-e2-c035",
+    "x509-ext-e2-c036",
+    "x509-ext-e2-c037",
+    "x509-ext-e2-c038",
+    "x509-ext-e2-c039",
+    "x509-ext-e2-c040",
+    "x509-ext-e2-c041",
+    "x509-ext-e2-c042",
+    "x509-ext-e2-c043",
+    "x509-ext-e2-c044",
+    "x509-ext-e2-c045",
+    "x509-ext-e2-c046",
+    "x509-ext-e2-c047",
+    "x509-ext-e2-c048",
+    "x509-ext-e2-c049",
+    "x509-ext-e2-c050",
+    "x509-ext-e2-c051",
+    "x509-ext-e2-c052",
+    "x509-ext-e2-c053",
+    "x509-ext-e2-c054",
+    "x509-ext-e2-c055",
+    "x509-ext-e2-c056",
+    "x509-ext-e2-c057",
+    "x509-ext-e2-c058",
+    "x509-ext-e2-c059",
+    "x509-ext-e2-c060",
+    "x509-ext-e2-c061",
+    "x509-ext-e2-c062",
+    "x509-ext-e2-c063",
+    "x509-ext-e2-c064",
+    "x509-ext-e2-c065",
+    "x509-ext-e2-c066",
+    "x509-ext-e2-c067",
+    "x509-ext-e2-c068",
+    "x509-ext-e2-c069",
+    "x509-ext-e2-c070",
+    "x509-ext-e2-c071",
+    "x509-ext-e2-c073",
+    "x509-ext-e2-c075",
+    "x509-ext-e2-c076",
+    "x509-ext-e2-c078",
+    "x509-ext-e2-c079",
+    "x509-ext-e2-c080",
+    "x509-ext-e2-c081",
+    "x509-ext-e2-c082",
+    "x509-ext-e2-c083",
+    "x509-ext-e2-c084",
+    "x509-ext-e2-c085",
+    "x509-ext-e2-c086",
+    "x509-ext-e2-c087",
+    "x509-ext-e2-c088",
+    "x509-ext-e2-c089",
+    "x509-ext-e2-c091",
+    "x509-ext-e2-c092",
+    "x509-ext-e2-c093",
+    "x509-ext-e2-c094",
+    "x509-ext-e2-c095",
+    "x509-ext-e2-c097",
+    "x509-ext-e2-c098",
+    "x509-ext-e2-c099",
+    "x509-ext-e2-c100",
+    "x509-ext-e2-c101",
+    "x509-ext-e2-c102",
+    "x509-ext-e2-c103",
+    "x509-ext-e2-c104",
+    "x509-ext-e2-c105",
+    "x509-ext-e2-c106",
+    "x509-ext-e2-c107",
+    "x509-ext-e2-c108",
+    "x509-ext-e2-c109",
+    "x509-ext-e2-c110",
+    "x509-ext-e2-c111",
+    "x509-ext-e2-c112",
+    "x509-ext-e2-c113",
+    "x509-ext-e2-c114",
+    "x509-ext-e2-c115",
+    "x509-ext-e2-c116",
+    "x509-ext-e2-c117",
+    "x509-ext-e2-c118",
+    "x509-ext-e2-c119",
+    "x509-ext-e2-c120",
+    "x509-ext-e2-c121",
+    "x509-ext-e2-c122",
+    "x509-ext-e2-c123",
+    "x509-ext-e2-c124",
+    "x509-ext-e2-c125",
+    "x509-ext-e2-c126",
+    "x509-ext-e2-c127",
+    "x509-ext-e2-c128",
+    "x509-ext-e2-c129",
+    "x509-ext-e2-c130",
+    "x509-ext-e2-c131",
+    "x509-ext-e2-c132",
+    "x509-ext-e2-c133",
+    "x509-ext-ord-a",
+    "x509-ext-ord-b",
+    "x509-ext-ord-c",
+    "x509-ext-ord-d",
+    "x509-ext-ord-e",
+    "x509-ext-ord-f",
+    "x509-ext-oid-uid-short",
+    "x509-ext-oid-uid-lower",
+    "x509-ext-oid-userid-long",
+    "x509-ext-oid-userid-lower",
+    "x509-ext-oid-mail",
+    "x509-ext-oid-mail-2",
+    "x509-ext-oid-mail-3",
+    "x509-ext-oid-cn-lower",
+    "x509-ext-oid-cn",
+    "x509-ext-oid-commonname",
+    "x509-ext-oid-rfc822mailbox",
+    "x509-config-include-relative",
+    "x509-config-include-folder",
+    "x509-config-include-missing",
+    "x509-config-include-self",
+    "x509-config-include-abspath",
+    "x509-config-include-includedir",
+    "x509-config-crlf",
+    "x509-in-p12",
+    "x509-ca-warnings",
+    "x509-inform-before-unknown"
   ]
 }
