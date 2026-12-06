@@ -76,6 +76,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup target add riscv64gc-unknown-linux-gnu
+      - run: ./scripts/ct-selftest.py
       - run: ./scripts/ct-check.sh
 
   docs:
