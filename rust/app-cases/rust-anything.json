@@ -287,6 +287,9 @@
     "dgst-sign-bad-sigopt": [
       "stderr"
     ],
+    "dgst-sign-dh-key": [
+      "stderr"
+    ],
     "dgst-sign-encrypted-wrong": [
       "stderr"
     ],
@@ -830,6 +833,72 @@
     "genpkey-cipher-unknown": [
       "stderr"
     ],
+    "genpkey-dh-cipher-unknown": [
+      "stderr"
+    ],
+    "genpkey-dh-group-empty": [
+      "stderr"
+    ],
+    "genpkey-dh-group-modp1536": [
+      "stderr"
+    ],
+    "genpkey-dh-group-then-unknown": [
+      "stderr"
+    ],
+    "genpkey-dh-group-unknown": [
+      "stderr"
+    ],
+    "genpkey-dh-no-group": [
+      "stderr"
+    ],
+    "genpkey-dh-priv-len-refused-1x": [
+      "stderr"
+    ],
+    "genpkey-dh-priv-len-refused-2048": [
+      "stderr"
+    ],
+    "genpkey-dh-priv-len-refused-223": [
+      "stderr"
+    ],
+    "genpkey-dh-priv-len-refused-99999999999": [
+      "stderr"
+    ],
+    "genpkey-dh-refuses-bogus": [
+      "stderr"
+    ],
+    "genpkey-dh-refuses-dh-nid": [
+      "stderr"
+    ],
+    "genpkey-dh-refuses-dh-pad": [
+      "stderr"
+    ],
+    "genpkey-dh-refuses-dh-paramgen-prime-len": [
+      "stderr"
+    ],
+    "genpkey-dh-refuses-ec-paramgen-curve": [
+      "stderr"
+    ],
+    "genpkey-dh-refuses-pad": [
+      "stderr"
+    ],
+    "genpkey-dh-refuses-rsa-keygen-bits": [
+      "stderr"
+    ],
+    "genpkey-dh-rfc5114-refused-0": [
+      "stderr"
+    ],
+    "genpkey-dh-rfc5114-refused-4": [
+      "stderr"
+    ],
+    "genpkey-dh-rfc5114-refused-x": [
+      "stderr"
+    ],
+    "genpkey-dhx-no-group-verbose": [
+      "stderr"
+    ],
+    "genpkey-dhx-priv-len-161": [
+      "stderr"
+    ],
     "genpkey-ec-bad-encoding": [
       "stderr"
     ],
@@ -1010,6 +1079,12 @@
     "pkey-der-as-pem": [
       "stderr"
     ],
+    "pkey-dh-params-file": [
+      "stderr"
+    ],
+    "pkey-dh-traditional": [
+      "stderr"
+    ],
     "pkey-ec-sec1-pem-as-der": [
       "stderr"
     ],
@@ -1109,6 +1184,27 @@
     "pkey-unknown-option": [
       "stderr"
     ],
+    "pkeyparam-check-invalid": [
+      "stderr"
+    ],
+    "pkeyparam-garbage": [
+      "stderr"
+    ],
+    "pkeyparam-key-file": [
+      "stderr"
+    ],
+    "pkeyparam-missing": [
+      "stderr"
+    ],
+    "pkeyparam-missing-out-dir": [
+      "stderr"
+    ],
+    "pkeyparam-public-key-file": [
+      "stderr"
+    ],
+    "pkeyparam-unreadable-then-out": [
+      "stderr"
+    ],
     "pkeyutl-context-too-long": [
       "stderr"
     ],
@@ -1122,6 +1218,24 @@
       "stderr"
     ],
     "pkeyutl-derive-signing-key": [
+      "stderr"
+    ],
+    "pkeyutl-dh-derive-bogus-param": [
+      "stderr"
+    ],
+    "pkeyutl-dh-derive-other-parameters": [
+      "stderr"
+    ],
+    "pkeyutl-dh-derive-pubin": [
+      "stderr"
+    ],
+    "pkeyutl-dh-encap": [
+      "stderr"
+    ],
+    "pkeyutl-dh-sign": [
+      "stderr"
+    ],
+    "pkeyutl-dhx-derive-other-group": [
       "stderr"
     ],
     "pkeyutl-ec-digest-wrong-length": [
@@ -4392,6 +4506,161 @@
     "enc-d-aes-128-ecb-block-and-a-byte",
     "enc-d-des-ede3-ecb-block-and-bytes",
     "enc-d-camellia-256-ecb-block-and-a-byte",
-    "enc-d-des-ede-cbc-block-and-bytes"
+    "enc-d-des-ede-cbc-block-and-bytes",
+    "genpkey-dh-ffdhe2048",
+    "genpkey-dh-ffdhe3072",
+    "genpkey-dh-ffdhe4096",
+    "genpkey-dh-ffdhe6144",
+    "genpkey-dh-ffdhe8192",
+    "genpkey-dh-modp-1536",
+    "genpkey-dh-modp-2048",
+    "genpkey-dh-modp-3072",
+    "genpkey-dh-modp-4096",
+    "genpkey-dh-modp-6144",
+    "genpkey-dh-modp-8192",
+    "genpkey-dh-dh-1024-160",
+    "genpkey-dh-dh-2048-224",
+    "genpkey-dh-dh-2048-256",
+    "genpkey-dhx-ffdhe2048",
+    "genpkey-dhx-modp-1536",
+    "genpkey-dhx-dh-1024-160",
+    "genpkey-dhx-dh-2048-256",
+    "genpkey-dh-group-any-case",
+    "genpkey-dh-by-oid",
+    "genpkey-dhx-by-name",
+    "genpkey-dhx-dhpublicnumber",
+    "genpkey-dh-no-group",
+    "genpkey-dhx-no-group-verbose",
+    "genpkey-dh-group-unknown",
+    "genpkey-dh-group-empty",
+    "genpkey-dh-group-modp1536",
+    "genpkey-dh-group-then-unknown",
+    "genpkey-dh-param-no-value",
+    "genpkey-dh-priv-len-224",
+    "genpkey-dh-priv-len-2047",
+    "genpkey-dh-priv-len-300",
+    "genpkey-dh-priv-len-0",
+    "genpkey-dh-priv-len-minus-1",
+    "genpkey-dh-priv-len-0x12c",
+    "genpkey-dh-priv-len-refused-223",
+    "genpkey-dh-priv-len-refused-2048",
+    "genpkey-dh-priv-len-refused-1x",
+    "genpkey-dh-priv-len-refused-x",
+    "genpkey-dh-priv-len-refused-99999999999",
+    "genpkey-dh-priv-len-refused-empty",
+    "genpkey-dhx-priv-len-160",
+    "genpkey-dhx-priv-len-161",
+    "genpkey-dh-priv-len-before-group",
+    "genpkey-dh-rfc5114-1",
+    "genpkey-dh-rfc5114-2",
+    "genpkey-dh-rfc5114-3",
+    "genpkey-dh-rfc5114-refused-0",
+    "genpkey-dh-rfc5114-refused-4",
+    "genpkey-dh-rfc5114-refused-x",
+    "genpkey-dhx-rfc5114-then-group",
+    "genpkey-dh-refuses-pad",
+    "genpkey-dh-refuses-dh-pad",
+    "genpkey-dh-refuses-bogus",
+    "genpkey-dh-refuses-dh-paramgen-prime-len",
+    "genpkey-dh-refuses-dh-nid",
+    "genpkey-dh-refuses-ec-paramgen-curve",
+    "genpkey-dh-refuses-rsa-keygen-bits",
+    "genpkey-dh-cipher-unknown",
+    "pkey-dh",
+    "pkey-dhx",
+    "pkey-dh-der",
+    "pkey-dh-outform-der",
+    "pkey-dh-pubout",
+    "pkey-dhx-pubout-der",
+    "pkey-dh-pubin",
+    "pkey-dhx-pubin-der",
+    "pkey-dh-text",
+    "pkey-dh-text-pub",
+    "pkey-dhx-text",
+    "pkey-dhx-text-pub",
+    "pkey-dhx-5114-text",
+    "pkey-dhx-5114-text-pub",
+    "pkey-dh-privlen-text",
+    "pkey-dh-privlen-text-pub",
+    "pkey-dhx-explicit-text",
+    "pkey-dhx-explicit-text-pub",
+    "pkey-dhx-seed-text",
+    "pkey-dhx-seed-text-pub",
+    "pkey-dh-explicit-text",
+    "pkey-dh-explicit-text-pub",
+    "pkey-dh-pubin-text",
+    "pkey-dh-text-with-key",
+    "pkey-dhx-seed",
+    "pkey-dh-privlen",
+    "pkey-dh-explicit",
+    "pkey-dh-check",
+    "pkey-dhx-pubcheck",
+    "pkey-dh-pubin-check",
+    "pkey-dh-traditional",
+    "pkey-dh-traditional-der",
+    "pkey-dh-ec-conv-form",
+    "pkey-dh-params-file",
+    "pkeyparam-dh",
+    "pkeyparam-dhx",
+    "pkeyparam-dh-text",
+    "pkeyparam-dhx-text",
+    "pkeyparam-dhx-explicit-text",
+    "pkeyparam-dhx-seed-text",
+    "pkeyparam-dh-explicit-text",
+    "pkeyparam-dh-text-with-params",
+    "pkeyparam-dh-check",
+    "pkeyparam-dhx-check-text",
+    "pkeyparam-dh-explicit-check",
+    "pkeyparam-out",
+    "pkeyparam-check-out",
+    "pkeyparam-out-dash",
+    "pkeyparam-key-file",
+    "pkeyparam-public-key-file",
+    "pkeyparam-garbage",
+    "pkeyparam-missing",
+    "pkeyparam-missing-out-dir",
+    "pkeyparam-unreadable-then-out",
+    "pkeyparam-bogus",
+    "pkeyparam-extra",
+    "pkeyparam-provparam-malformed",
+    "pkeyparam-no-value",
+    "pkeyparam-stdin",
+    "pkeyparam-stdin-dash",
+    "pkeyparam-first-block-x942",
+    "pkeyparam-first-block-dh",
+    "pkeyparam-check-invalid",
+    "pkeyutl-dh-derive",
+    "pkeyutl-dh-derive-out",
+    "pkeyutl-dh-derive-short",
+    "pkeyutl-dh-derive-pad-1",
+    "pkeyutl-dh-derive-pad-0",
+    "pkeyutl-dh-derive-pad-minus-1",
+    "pkeyutl-dh-derive-pad-2",
+    "pkeyutl-dh-derive-pad-0x1",
+    "pkeyutl-dh-derive-dh-pad",
+    "pkeyutl-dh-derive-pad-refused",
+    "pkeyutl-dh-derive-bogus-param",
+    "pkeyutl-dhx-derive",
+    "pkeyutl-dhx-5114-derive",
+    "pkeyutl-dhx-explicit-derive",
+    "pkeyutl-dhx-seed-derive",
+    "pkeyutl-dh-derive-peer-private",
+    "pkeyutl-dh-derive-dhx-peer",
+    "pkeyutl-dhx-derive-dh-peer",
+    "pkeyutl-dh-derive-other-parameters",
+    "pkeyutl-dhx-derive-other-group",
+    "pkeyutl-dh-derive-x25519-peer",
+    "pkeyutl-dh-derive-pubin",
+    "pkeyutl-dh-sign",
+    "pkeyutl-dh-encap",
+    "dgst-sign-dh-key",
+    "list-public-key-algorithms-select-dh",
+    "list-public-key-algorithms-select-dhkeyagreement",
+    "list-public-key-algorithms-select-1-2-840-113549-1-3-1",
+    "list-public-key-algorithms-select-dhx",
+    "list-public-key-algorithms-select-x9-42-dh",
+    "list-public-key-algorithms-select-dhpublicnumber",
+    "list-kem-algorithms-select-dh",
+    "list-signature-algorithms-select-dh"
   ]
 }

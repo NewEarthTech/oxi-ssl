@@ -65,9 +65,19 @@ pub const KEY_TYPES: &[KeyType] = &[
         SIGN,
     ),
     row(
+        KeyAlgorithm::Dh,
+        "1.2.840.113549.1.3.1, DH, dhKeyAgreement",
+        DERIVE,
+    ),
+    row(
         KeyAlgorithm::Ec,
         "1.2.840.10045.2.1, EC, id-ecPublicKey",
         SIGN_AND_DERIVE,
+    ),
+    row(
+        KeyAlgorithm::Dhx,
+        "1.2.840.10046.2.1, dhpublicnumber, DHX, X9.42 DH",
+        DERIVE,
     ),
     row(KeyAlgorithm::X25519, "1.3.101.110, X25519", DERIVE),
     row(KeyAlgorithm::X448, "1.3.101.111, X448", DERIVE),
@@ -186,6 +196,16 @@ impl KeyType {
     pub fn name(&self) -> &'static str {
         self.algorithm.name()
     }
+
+    /// What `list` calls its key manager, `OpenSSL ... implementation`:
+    /// the name, but `PKCS#3 DH` and `X9.42 DH` for DH and DHX.
+    pub fn manager(&self) -> &'static str {
+        match self.algorithm {
+            KeyAlgorithm::Dh => "PKCS#3 DH",
+            KeyAlgorithm::Dhx => "X9.42 DH",
+            _ => self.name(),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -194,15 +214,9 @@ mod tests {
 
     use super::{KEY_TYPES, KeyType};
 
-    /// The algorithms the library reads and writes that have no row yet.
-    /// A row added for one of them fails the count below until it leaves
-    /// this list.
-    const WITHOUT_ROWS: [KeyAlgorithm; 2] = [KeyAlgorithm::Dh, KeyAlgorithm::Dhx];
-
     #[test]
     fn every_registered_algorithm_has_one_row() {
         let missing: Vec<KeyAlgorithm> = KeyAlgorithm::all()
-            .filter(|algorithm| !WITHOUT_ROWS.contains(algorithm))
             .filter(|algorithm| {
                 KEY_TYPES
                     .iter()
@@ -213,7 +227,7 @@ mod tests {
             .collect();
         assert_eq!(
             (missing.as_slice(), KEY_TYPES.len()),
-            (&[][..], KeyAlgorithm::all().count() - WITHOUT_ROWS.len())
+            (&[][..], KeyAlgorithm::all().count())
         );
     }
 
@@ -231,7 +245,7 @@ mod tests {
                 checked += 1;
             }
         }
-        assert_eq!(checked, 79);
+        assert_eq!(checked, 86);
     }
 
     /// The names after the identifier are in the oracle's order, which

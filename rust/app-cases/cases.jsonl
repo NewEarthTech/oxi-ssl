@@ -2713,3 +2713,158 @@
 {"name": "enc-d-des-ede3-ecb-block-and-bytes", "args": ["enc", "-d", "-des-ede3", "-K", "000102030405060708090a0b0c0d0e0f1011121314151617", "-in", "enc/17.bin", "-out", "out.bin"]}
 {"name": "enc-d-camellia-256-ecb-block-and-a-byte", "args": ["enc", "-d", "-camellia-256-ecb", "-K", "000102030405060708090a0b0c0d0e0f10111213141516171819", "-in", "enc/17.bin", "-out", "out.bin"]}
 {"name": "enc-d-des-ede-cbc-block-and-bytes", "args": ["enc", "-d", "-des-ede-cbc", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7", "-in", "enc/17.bin", "-out", "out.bin"]}
+{"name": "genpkey-dh-ffdhe2048", "args": ["genpkey", "-algorithm", "DH", "-pkeyopt", "group:ffdhe2048", "-out", "/dev/null"]}
+{"name": "genpkey-dh-ffdhe3072", "args": ["genpkey", "-algorithm", "DH", "-pkeyopt", "group:ffdhe3072", "-out", "/dev/null"]}
+{"name": "genpkey-dh-ffdhe4096", "args": ["genpkey", "-algorithm", "DH", "-pkeyopt", "group:ffdhe4096", "-out", "/dev/null"]}
+{"name": "genpkey-dh-ffdhe6144", "args": ["genpkey", "-algorithm", "DH", "-pkeyopt", "group:ffdhe6144", "-out", "/dev/null"]}
+{"name": "genpkey-dh-ffdhe8192", "args": ["genpkey", "-algorithm", "DH", "-pkeyopt", "group:ffdhe8192", "-out", "/dev/null"]}
+{"name": "genpkey-dh-modp-1536", "args": ["genpkey", "-algorithm", "DH", "-pkeyopt", "group:modp_1536", "-out", "/dev/null"]}
+{"name": "genpkey-dh-modp-2048", "args": ["genpkey", "-algorithm", "DH", "-pkeyopt", "group:modp_2048", "-out", "/dev/null"]}
+{"name": "genpkey-dh-modp-3072", "args": ["genpkey", "-algorithm", "DH", "-pkeyopt", "group:modp_3072", "-out", "/dev/null"]}
+{"name": "genpkey-dh-modp-4096", "args": ["genpkey", "-algorithm", "DH", "-pkeyopt", "group:modp_4096", "-out", "/dev/null"]}
+{"name": "genpkey-dh-modp-6144", "args": ["genpkey", "-algorithm", "DH", "-pkeyopt", "group:modp_6144", "-out", "/dev/null"]}
+{"name": "genpkey-dh-modp-8192", "args": ["genpkey", "-algorithm", "DH", "-pkeyopt", "group:modp_8192", "-out", "/dev/null"]}
+{"name": "genpkey-dh-dh-1024-160", "args": ["genpkey", "-algorithm", "DH", "-pkeyopt", "group:dh_1024_160", "-out", "/dev/null"]}
+{"name": "genpkey-dh-dh-2048-224", "args": ["genpkey", "-algorithm", "DH", "-pkeyopt", "group:dh_2048_224", "-out", "/dev/null"]}
+{"name": "genpkey-dh-dh-2048-256", "args": ["genpkey", "-algorithm", "DH", "-pkeyopt", "group:dh_2048_256", "-out", "/dev/null"]}
+{"name": "genpkey-dhx-ffdhe2048", "args": ["genpkey", "-algorithm", "DHX", "-pkeyopt", "group:ffdhe2048", "-out", "/dev/null"]}
+{"name": "genpkey-dhx-modp-1536", "args": ["genpkey", "-algorithm", "DHX", "-pkeyopt", "group:modp_1536", "-out", "/dev/null"]}
+{"name": "genpkey-dhx-dh-1024-160", "args": ["genpkey", "-algorithm", "DHX", "-pkeyopt", "group:dh_1024_160", "-out", "/dev/null"]}
+{"name": "genpkey-dhx-dh-2048-256", "args": ["genpkey", "-algorithm", "DHX", "-pkeyopt", "group:dh_2048_256", "-out", "/dev/null"]}
+{"name": "genpkey-dh-group-any-case", "args": ["genpkey", "-algorithm", "dh", "-pkeyopt", "group:FFDHE2048", "-verbose", "-out", "/dev/null"]}
+{"name": "genpkey-dh-by-oid", "args": ["genpkey", "-algorithm", "1.2.840.113549.1.3.1", "-pkeyopt", "group:ffdhe2048", "-out", "/dev/null"]}
+{"name": "genpkey-dhx-by-name", "args": ["genpkey", "-algorithm", "X9.42 DH", "-pkeyopt", "group:ffdhe2048", "-out", "/dev/null"]}
+{"name": "genpkey-dhx-dhpublicnumber", "args": ["genpkey", "-algorithm", "dhpublicnumber", "-pkeyopt", "dh_param:ffdhe2048", "-out", "/dev/null"]}
+{"name": "genpkey-dh-no-group", "args": ["genpkey", "-algorithm", "DH"]}
+{"name": "genpkey-dhx-no-group-verbose", "args": ["genpkey", "-algorithm", "DHX", "-verbose"]}
+{"name": "genpkey-dh-group-unknown", "args": ["genpkey", "-algorithm", "DH", "-pkeyopt", "group:bogus", "-out", "key.pem"]}
+{"name": "genpkey-dh-group-empty", "args": ["genpkey", "-algorithm", "DH", "-pkeyopt", "group:"]}
+{"name": "genpkey-dh-group-modp1536", "args": ["genpkey", "-algorithm", "DH", "-pkeyopt", "group:modp1536"]}
+{"name": "genpkey-dh-group-then-unknown", "args": ["genpkey", "-algorithm", "DH", "-pkeyopt", "group:ffdhe2048", "-pkeyopt", "group:bogus"]}
+{"name": "genpkey-dh-param-no-value", "args": ["genpkey", "-algorithm", "DH", "-pkeyopt", "group"]}
+{"name": "genpkey-dh-priv-len-224", "args": ["genpkey", "-algorithm", "DH", "-pkeyopt", "group:ffdhe2048", "-pkeyopt", "priv_len:224", "-out", "/dev/null"]}
+{"name": "genpkey-dh-priv-len-2047", "args": ["genpkey", "-algorithm", "DH", "-pkeyopt", "group:ffdhe2048", "-pkeyopt", "priv_len:2047", "-out", "/dev/null"]}
+{"name": "genpkey-dh-priv-len-300", "args": ["genpkey", "-algorithm", "DH", "-pkeyopt", "group:ffdhe2048", "-pkeyopt", "priv_len:300", "-out", "/dev/null"]}
+{"name": "genpkey-dh-priv-len-0", "args": ["genpkey", "-algorithm", "DH", "-pkeyopt", "group:ffdhe2048", "-pkeyopt", "priv_len:0", "-out", "/dev/null"]}
+{"name": "genpkey-dh-priv-len-minus-1", "args": ["genpkey", "-algorithm", "DH", "-pkeyopt", "group:ffdhe2048", "-pkeyopt", "priv_len:-1", "-out", "/dev/null"]}
+{"name": "genpkey-dh-priv-len-0x12c", "args": ["genpkey", "-algorithm", "DH", "-pkeyopt", "group:ffdhe2048", "-pkeyopt", "priv_len:0x12c", "-out", "/dev/null"]}
+{"name": "genpkey-dh-priv-len-refused-223", "args": ["genpkey", "-algorithm", "DH", "-pkeyopt", "group:ffdhe2048", "-pkeyopt", "priv_len:223", "-out", "key.pem"]}
+{"name": "genpkey-dh-priv-len-refused-2048", "args": ["genpkey", "-algorithm", "DH", "-pkeyopt", "group:ffdhe2048", "-pkeyopt", "priv_len:2048", "-out", "key.pem"]}
+{"name": "genpkey-dh-priv-len-refused-1x", "args": ["genpkey", "-algorithm", "DH", "-pkeyopt", "group:ffdhe2048", "-pkeyopt", "priv_len:1x", "-out", "key.pem"]}
+{"name": "genpkey-dh-priv-len-refused-x", "args": ["genpkey", "-algorithm", "DH", "-pkeyopt", "group:ffdhe2048", "-pkeyopt", "priv_len:x", "-out", "key.pem"]}
+{"name": "genpkey-dh-priv-len-refused-99999999999", "args": ["genpkey", "-algorithm", "DH", "-pkeyopt", "group:ffdhe2048", "-pkeyopt", "priv_len:99999999999", "-out", "key.pem"]}
+{"name": "genpkey-dh-priv-len-refused-empty", "args": ["genpkey", "-algorithm", "DH", "-pkeyopt", "group:ffdhe2048", "-pkeyopt", "priv_len:", "-out", "key.pem"]}
+{"name": "genpkey-dhx-priv-len-160", "args": ["genpkey", "-algorithm", "DHX", "-pkeyopt", "group:dh_1024_160", "-pkeyopt", "priv_len:160", "-out", "/dev/null"]}
+{"name": "genpkey-dhx-priv-len-161", "args": ["genpkey", "-algorithm", "DHX", "-pkeyopt", "group:dh_1024_160", "-pkeyopt", "priv_len:161", "-out", "key.pem"]}
+{"name": "genpkey-dh-priv-len-before-group", "args": ["genpkey", "-algorithm", "DH", "-pkeyopt", "priv_len:300", "-pkeyopt", "group:ffdhe2048", "-out", "/dev/null"]}
+{"name": "genpkey-dh-rfc5114-1", "args": ["genpkey", "-algorithm", "DH", "-pkeyopt", "dh_rfc5114:1", "-out", "/dev/null"]}
+{"name": "genpkey-dh-rfc5114-2", "args": ["genpkey", "-algorithm", "DH", "-pkeyopt", "dh_rfc5114:2", "-out", "/dev/null"]}
+{"name": "genpkey-dh-rfc5114-3", "args": ["genpkey", "-algorithm", "DH", "-pkeyopt", "dh_rfc5114:3", "-out", "/dev/null"]}
+{"name": "genpkey-dh-rfc5114-refused-0", "args": ["genpkey", "-algorithm", "DH", "-pkeyopt", "dh_rfc5114:0"]}
+{"name": "genpkey-dh-rfc5114-refused-4", "args": ["genpkey", "-algorithm", "DH", "-pkeyopt", "dh_rfc5114:4"]}
+{"name": "genpkey-dh-rfc5114-refused-x", "args": ["genpkey", "-algorithm", "DH", "-pkeyopt", "dh_rfc5114:x"]}
+{"name": "genpkey-dhx-rfc5114-then-group", "args": ["genpkey", "-algorithm", "DHX", "-pkeyopt", "dh_rfc5114:2", "-pkeyopt", "group:ffdhe3072", "-out", "/dev/null"]}
+{"name": "genpkey-dh-refuses-pad", "args": ["genpkey", "-algorithm", "DH", "-pkeyopt", "group:ffdhe2048", "-pkeyopt", "pad:1"]}
+{"name": "genpkey-dh-refuses-dh-pad", "args": ["genpkey", "-algorithm", "DH", "-pkeyopt", "group:ffdhe2048", "-pkeyopt", "dh_pad:1"]}
+{"name": "genpkey-dh-refuses-bogus", "args": ["genpkey", "-algorithm", "DH", "-pkeyopt", "group:ffdhe2048", "-pkeyopt", "bogus:1"]}
+{"name": "genpkey-dh-refuses-dh-paramgen-prime-len", "args": ["genpkey", "-algorithm", "DH", "-pkeyopt", "group:ffdhe2048", "-pkeyopt", "dh_paramgen_prime_len:2048"]}
+{"name": "genpkey-dh-refuses-dh-nid", "args": ["genpkey", "-algorithm", "DH", "-pkeyopt", "group:ffdhe2048", "-pkeyopt", "dh_nid:ffdhe2048"]}
+{"name": "genpkey-dh-refuses-ec-paramgen-curve", "args": ["genpkey", "-algorithm", "DH", "-pkeyopt", "group:ffdhe2048", "-pkeyopt", "ec_paramgen_curve:P-256"]}
+{"name": "genpkey-dh-refuses-rsa-keygen-bits", "args": ["genpkey", "-algorithm", "DH", "-pkeyopt", "group:ffdhe2048", "-pkeyopt", "rsa_keygen_bits:2048"]}
+{"name": "genpkey-dh-cipher-unknown", "args": ["genpkey", "-algorithm", "DH", "-pkeyopt", "group:ffdhe2048", "-bogus"]}
+{"name": "pkey-dh", "args": ["pkey", "-in", "keys/DH.pem"]}
+{"name": "pkey-dhx", "args": ["pkey", "-in", "keys/DHX.pem"]}
+{"name": "pkey-dh-der", "args": ["pkey", "-in", "keys/DH.der", "-inform", "DER"]}
+{"name": "pkey-dh-outform-der", "args": ["pkey", "-in", "keys/DH.pem", "-outform", "DER", "-out", "key.der"]}
+{"name": "pkey-dh-pubout", "args": ["pkey", "-in", "keys/DH.pem", "-pubout"]}
+{"name": "pkey-dhx-pubout-der", "args": ["pkey", "-in", "keys/DHX.pem", "-pubout", "-outform", "DER", "-out", "pub.der"]}
+{"name": "pkey-dh-pubin", "args": ["pkey", "-pubin", "-in", "keys/DH.pub"]}
+{"name": "pkey-dhx-pubin-der", "args": ["pkey", "-pubin", "-in", "keys/DHX.pub.der"]}
+{"name": "pkey-dh-text", "args": ["pkey", "-in", "keys/DH.pem", "-text", "-noout"]}
+{"name": "pkey-dh-text-pub", "args": ["pkey", "-in", "keys/DH.pem", "-text_pub", "-noout"]}
+{"name": "pkey-dhx-text", "args": ["pkey", "-in", "keys/DHX.pem", "-text", "-noout"]}
+{"name": "pkey-dhx-text-pub", "args": ["pkey", "-in", "keys/DHX.pem", "-text_pub", "-noout"]}
+{"name": "pkey-dhx-5114-text", "args": ["pkey", "-in", "keys/DHX-5114.pem", "-text", "-noout"]}
+{"name": "pkey-dhx-5114-text-pub", "args": ["pkey", "-in", "keys/DHX-5114.pem", "-text_pub", "-noout"]}
+{"name": "pkey-dh-privlen-text", "args": ["pkey", "-in", "keys/DH-privlen.pem", "-text", "-noout"]}
+{"name": "pkey-dh-privlen-text-pub", "args": ["pkey", "-in", "keys/DH-privlen.pem", "-text_pub", "-noout"]}
+{"name": "pkey-dhx-explicit-text", "args": ["pkey", "-in", "keys/DHX-explicit.pem", "-text", "-noout"]}
+{"name": "pkey-dhx-explicit-text-pub", "args": ["pkey", "-in", "keys/DHX-explicit.pem", "-text_pub", "-noout"]}
+{"name": "pkey-dhx-seed-text", "args": ["pkey", "-in", "keys/DHX-seed.pem", "-text", "-noout"]}
+{"name": "pkey-dhx-seed-text-pub", "args": ["pkey", "-in", "keys/DHX-seed.pem", "-text_pub", "-noout"]}
+{"name": "pkey-dh-explicit-text", "args": ["pkey", "-in", "keys/DH-explicit.pem", "-text", "-noout"]}
+{"name": "pkey-dh-explicit-text-pub", "args": ["pkey", "-in", "keys/DH-explicit.pem", "-text_pub", "-noout"]}
+{"name": "pkey-dh-pubin-text", "args": ["pkey", "-pubin", "-in", "keys/DH.pub", "-text", "-noout"]}
+{"name": "pkey-dh-text-with-key", "args": ["pkey", "-in", "keys/DHX-5114.pem", "-text"]}
+{"name": "pkey-dhx-seed", "args": ["pkey", "-in", "keys/DHX-seed.pem"]}
+{"name": "pkey-dh-privlen", "args": ["pkey", "-in", "keys/DH-privlen.pem", "-pubout"]}
+{"name": "pkey-dh-explicit", "args": ["pkey", "-in", "keys/DH-explicit.pem"]}
+{"name": "pkey-dh-check", "args": ["pkey", "-in", "keys/DH.pem", "-check", "-noout"]}
+{"name": "pkey-dhx-pubcheck", "args": ["pkey", "-in", "keys/DHX.pem", "-pubcheck", "-noout"]}
+{"name": "pkey-dh-pubin-check", "args": ["pkey", "-pubin", "-in", "keys/DH.pub", "-check", "-noout"]}
+{"name": "pkey-dh-traditional", "args": ["pkey", "-in", "keys/DH.pem", "-traditional"]}
+{"name": "pkey-dh-traditional-der", "args": ["pkey", "-in", "keys/DH.pem", "-traditional", "-outform", "DER", "-out", "key.der"]}
+{"name": "pkey-dh-ec-conv-form", "args": ["pkey", "-in", "keys/DH.pem", "-ec_conv_form", "compressed"]}
+{"name": "pkey-dh-params-file", "args": ["pkey", "-in", "keys/DH.params.pem"]}
+{"name": "pkeyparam-dh", "args": ["pkeyparam", "-in", "keys/DH.params.pem"]}
+{"name": "pkeyparam-dhx", "args": ["pkeyparam", "-in", "keys/DHX.params.pem"]}
+{"name": "pkeyparam-dh-text", "args": ["pkeyparam", "-in", "keys/DH.params.pem", "-text", "-noout"]}
+{"name": "pkeyparam-dhx-text", "args": ["pkeyparam", "-in", "keys/DHX.params.pem", "-text", "-noout"]}
+{"name": "pkeyparam-dhx-explicit-text", "args": ["pkeyparam", "-in", "keys/DHX-explicit.params.pem", "-text", "-noout"]}
+{"name": "pkeyparam-dhx-seed-text", "args": ["pkeyparam", "-in", "keys/DHX-seed.params.pem", "-text", "-noout"]}
+{"name": "pkeyparam-dh-explicit-text", "args": ["pkeyparam", "-in", "keys/DH-explicit.params.pem", "-text", "-noout"]}
+{"name": "pkeyparam-dh-text-with-params", "args": ["pkeyparam", "-in", "keys/DH-explicit.params.pem", "-text"]}
+{"name": "pkeyparam-dh-check", "args": ["pkeyparam", "-in", "keys/DH.params.pem", "-check"]}
+{"name": "pkeyparam-dhx-check-text", "args": ["pkeyparam", "-in", "keys/DHX-explicit.params.pem", "-check", "-text", "-noout"]}
+{"name": "pkeyparam-dh-explicit-check", "args": ["pkeyparam", "-in", "keys/DH-explicit.params.pem", "-check", "-noout"]}
+{"name": "pkeyparam-out", "args": ["pkeyparam", "-in", "keys/DHX-seed.params.pem", "-text", "-out", "p.pem"]}
+{"name": "pkeyparam-check-out", "args": ["pkeyparam", "-in", "keys/DH.params.pem", "-check", "-out", "p.pem"]}
+{"name": "pkeyparam-out-dash", "args": ["pkeyparam", "-in", "keys/DH.params.pem", "-out", "-"]}
+{"name": "pkeyparam-key-file", "args": ["pkeyparam", "-in", "keys/DH.pem"]}
+{"name": "pkeyparam-public-key-file", "args": ["pkeyparam", "-in", "keys/DH.pub"]}
+{"name": "pkeyparam-garbage", "args": ["pkeyparam", "-in", "keys/garbage.pem"]}
+{"name": "pkeyparam-missing", "args": ["pkeyparam", "-in", "missing.pem"]}
+{"name": "pkeyparam-missing-out-dir", "args": ["pkeyparam", "-in", "keys/DH.params.pem", "-out", "missing/p.pem"]}
+{"name": "pkeyparam-unreadable-then-out", "args": ["pkeyparam", "-in", "keys/garbage.pem", "-out", "missing/p.pem"]}
+{"name": "pkeyparam-bogus", "args": ["pkeyparam", "-bogus"]}
+{"name": "pkeyparam-extra", "args": ["pkeyparam", "extra"]}
+{"name": "pkeyparam-provparam-malformed", "args": ["pkeyparam", "-provparam", "x"]}
+{"name": "pkeyparam-no-value", "args": ["pkeyparam", "-in"]}
+{"name": "pkeyparam-stdin", "args": ["pkeyparam", "-noout", "-text"], "stdin": "-----BEGIN DH PARAMETERS-----\nMIIBCAKCAQEA//////////+t+FRYortKmq/cViAnPTzx2LnFg84tNpWp4TZBFGQz\n+8yTnc4kmz75fS/jY2MMddj2gbICrsRhetPfHtXV/WVhJDP1H18GbtCFY2VVPe0a\n87VXE15/V8k1mE8McODmi3fipona8+/och3xWKE2rec1MKzKT0g6eXq8CrGCsyT7\nYdEIqUuyyOP7uWrat2DX9GgdT0Kj3jlN9K5W7edjcrsZCwenyO4KbXCeAvzhzffi\n7MA0BM0oNC9hkXL+nOmFg/+OTxIy7vKBg8P+OxtMb61zO7X8vC7CIAXFjvGDfRaD\nssbzSibBsu/6iGtCOGEoXJf//////////wIBAg==\n-----END DH PARAMETERS-----\n"}
+{"name": "pkeyparam-stdin-dash", "args": ["pkeyparam", "-in", "-", "-noout", "-text"], "stdin": "-----BEGIN X9.42 DH PARAMETERS-----\nMIIBqwKBgQDafSum8rchnLmVsYP8yv9yxjfUmg7blaxBh0S5GLWh3roZULCybNY+\nuL/1DwC6MV5MSwU4qS63uc7pHTM4bY9g8aUjaqccMdXoioInBQdk9Vu2bK8uQnQ3\nT+pSPjacdJ440U/rtdFGTmD0eA5mmJbCWcsbHC6nf9D2E7vzDUCa/QKBgQCVtPmp\noTZcfLwkkq2TiNQc/6RdMutuFWQlAP6wYjUJWJdvwgRj6P5IsPs5yvX0GBNLD8MA\nBt4lq7Gg6YA9bDLV+L3cLvKnhndhj1DuNfOeQnTe0mSlDyGiuLpyOC1FxwyGTSf3\ngwbDGY3oiDKYw40cuFru3EhaUJcMPOO1HQ6x4wIVAI+EKwjfeCqH8NzKdBIasNER\noELTAm0BhbvlmQzN7YHd50OelSFVJAWYXX+Pw9/NpGRb5rIerAKDbnfyek8WRZfq\nHS5zE8RRTR348QV2jjwJuA4P5Cq5qahzEA1tz30/b5NWFB1a6s++EAaxcGjDmHUX\n7zLGvxgmGW6WPpdXb3Wq+IOUMBsDFQAAAQIDBAUGBwgJCgsMDQ4PEBESEwICAVQ=\n-----END X9.42 DH PARAMETERS-----\n"}
+{"name": "pkeyparam-first-block-x942", "args": ["pkeyparam", "-in", "two.pem", "-noout", "-text"], "files": {"two.pem": "-----BEGIN X9.42 DH PARAMETERS-----\nMIIBqwKBgQDafSum8rchnLmVsYP8yv9yxjfUmg7blaxBh0S5GLWh3roZULCybNY+\nuL/1DwC6MV5MSwU4qS63uc7pHTM4bY9g8aUjaqccMdXoioInBQdk9Vu2bK8uQnQ3\nT+pSPjacdJ440U/rtdFGTmD0eA5mmJbCWcsbHC6nf9D2E7vzDUCa/QKBgQCVtPmp\noTZcfLwkkq2TiNQc/6RdMutuFWQlAP6wYjUJWJdvwgRj6P5IsPs5yvX0GBNLD8MA\nBt4lq7Gg6YA9bDLV+L3cLvKnhndhj1DuNfOeQnTe0mSlDyGiuLpyOC1FxwyGTSf3\ngwbDGY3oiDKYw40cuFru3EhaUJcMPOO1HQ6x4wIVAI+EKwjfeCqH8NzKdBIasNER\noELTAm0BhbvlmQzN7YHd50OelSFVJAWYXX+Pw9/NpGRb5rIerAKDbnfyek8WRZfq\nHS5zE8RRTR348QV2jjwJuA4P5Cq5qahzEA1tz30/b5NWFB1a6s++EAaxcGjDmHUX\n7zLGvxgmGW6WPpdXb3Wq+IOUMBsDFQAAAQIDBAUGBwgJCgsMDQ4PEBESEwICAVQ=\n-----END X9.42 DH PARAMETERS-----\n-----BEGIN DH PARAMETERS-----\nMIIBCAKCAQEA//////////+t+FRYortKmq/cViAnPTzx2LnFg84tNpWp4TZBFGQz\n+8yTnc4kmz75fS/jY2MMddj2gbICrsRhetPfHtXV/WVhJDP1H18GbtCFY2VVPe0a\n87VXE15/V8k1mE8McODmi3fipona8+/och3xWKE2rec1MKzKT0g6eXq8CrGCsyT7\nYdEIqUuyyOP7uWrat2DX9GgdT0Kj3jlN9K5W7edjcrsZCwenyO4KbXCeAvzhzffi\n7MA0BM0oNC9hkXL+nOmFg/+OTxIy7vKBg8P+OxtMb61zO7X8vC7CIAXFjvGDfRaD\nssbzSibBsu/6iGtCOGEoXJf//////////wIBAg==\n-----END DH PARAMETERS-----\n"}}
+{"name": "pkeyparam-first-block-dh", "args": ["pkeyparam", "-in", "two.pem", "-noout", "-text"], "files": {"two.pem": "-----BEGIN DH PARAMETERS-----\nMIIBCAKCAQEA//////////+t+FRYortKmq/cViAnPTzx2LnFg84tNpWp4TZBFGQz\n+8yTnc4kmz75fS/jY2MMddj2gbICrsRhetPfHtXV/WVhJDP1H18GbtCFY2VVPe0a\n87VXE15/V8k1mE8McODmi3fipona8+/och3xWKE2rec1MKzKT0g6eXq8CrGCsyT7\nYdEIqUuyyOP7uWrat2DX9GgdT0Kj3jlN9K5W7edjcrsZCwenyO4KbXCeAvzhzffi\n7MA0BM0oNC9hkXL+nOmFg/+OTxIy7vKBg8P+OxtMb61zO7X8vC7CIAXFjvGDfRaD\nssbzSibBsu/6iGtCOGEoXJf//////////wIBAg==\n-----END DH PARAMETERS-----\n-----BEGIN X9.42 DH PARAMETERS-----\nMIIBqwKBgQDafSum8rchnLmVsYP8yv9yxjfUmg7blaxBh0S5GLWh3roZULCybNY+\nuL/1DwC6MV5MSwU4qS63uc7pHTM4bY9g8aUjaqccMdXoioInBQdk9Vu2bK8uQnQ3\nT+pSPjacdJ440U/rtdFGTmD0eA5mmJbCWcsbHC6nf9D2E7vzDUCa/QKBgQCVtPmp\noTZcfLwkkq2TiNQc/6RdMutuFWQlAP6wYjUJWJdvwgRj6P5IsPs5yvX0GBNLD8MA\nBt4lq7Gg6YA9bDLV+L3cLvKnhndhj1DuNfOeQnTe0mSlDyGiuLpyOC1FxwyGTSf3\ngwbDGY3oiDKYw40cuFru3EhaUJcMPOO1HQ6x4wIVAI+EKwjfeCqH8NzKdBIasNER\noELTAm0BhbvlmQzN7YHd50OelSFVJAWYXX+Pw9/NpGRb5rIerAKDbnfyek8WRZfq\nHS5zE8RRTR348QV2jjwJuA4P5Cq5qahzEA1tz30/b5NWFB1a6s++EAaxcGjDmHUX\n7zLGvxgmGW6WPpdXb3Wq+IOUMBsDFQAAAQIDBAUGBwgJCgsMDQ4PEBESEwICAVQ=\n-----END X9.42 DH PARAMETERS-----\n"}}
+{"name": "pkeyparam-check-invalid", "args": ["pkeyparam", "-in", "nosafe.pem", "-check", "-text"], "files": {"nosafe.pem": "-----BEGIN DH PARAMETERS-----\nMIIBCAKBgQDafSum8rchnLmVsYP8yv9yxjfUmg7blaxBh0S5GLWh3roZULCybNY+\nuL/1DwC6MV5MSwU4qS63uc7pHTM4bY9g8aUjaqccMdXoioInBQdk9Vu2bK8uQnQ3\nT+pSPjacdJ440U/rtdFGTmD0eA5mmJbCWcsbHC6nf9D2E7vzDUCa/QKBgQCVtPmp\noTZcfLwkkq2TiNQc/6RdMutuFWQlAP6wYjUJWJdvwgRj6P5IsPs5yvX0GBNLD8MA\nBt4lq7Gg6YA9bDLV+L3cLvKnhndhj1DuNfOeQnTe0mSlDyGiuLpyOC1FxwyGTSf3\ngwbDGY3oiDKYw40cuFru3EhaUJcMPOO1HQ6x4w==\n-----END DH PARAMETERS-----\n"}}
+{"name": "pkeyutl-dh-derive", "args": ["pkeyutl", "-derive", "-inkey", "keys/DH.pem", "-peerkey", "keys/DH-peer.pub", "-hexdump"]}
+{"name": "pkeyutl-dh-derive-out", "args": ["pkeyutl", "-derive", "-inkey", "keys/DH-peer.pem", "-peerkey", "keys/DH.pub", "-out", "ss.bin"]}
+{"name": "pkeyutl-dh-derive-short", "args": ["pkeyutl", "-derive", "-inkey", "keys/DH-short.pem", "-peerkey", "keys/DH-peer.pub", "-hexdump"]}
+{"name": "pkeyutl-dh-derive-pad-1", "args": ["pkeyutl", "-derive", "-inkey", "keys/DH-short.pem", "-peerkey", "keys/DH-peer.pub", "-pkeyopt", "pad:1", "-hexdump"]}
+{"name": "pkeyutl-dh-derive-pad-0", "args": ["pkeyutl", "-derive", "-inkey", "keys/DH-short.pem", "-peerkey", "keys/DH-peer.pub", "-pkeyopt", "pad:0", "-hexdump"]}
+{"name": "pkeyutl-dh-derive-pad-minus-1", "args": ["pkeyutl", "-derive", "-inkey", "keys/DH-short.pem", "-peerkey", "keys/DH-peer.pub", "-pkeyopt", "pad:-1", "-hexdump"]}
+{"name": "pkeyutl-dh-derive-pad-2", "args": ["pkeyutl", "-derive", "-inkey", "keys/DH-short.pem", "-peerkey", "keys/DH-peer.pub", "-pkeyopt", "pad:2", "-hexdump"]}
+{"name": "pkeyutl-dh-derive-pad-0x1", "args": ["pkeyutl", "-derive", "-inkey", "keys/DH-short.pem", "-peerkey", "keys/DH-peer.pub", "-pkeyopt", "pad:0x1", "-hexdump"]}
+{"name": "pkeyutl-dh-derive-dh-pad", "args": ["pkeyutl", "-derive", "-inkey", "keys/DH-short.pem", "-peerkey", "keys/DH-peer.pub", "-pkeyopt", "dh_pad:1", "-hexdump"]}
+{"name": "pkeyutl-dh-derive-pad-refused", "args": ["pkeyutl", "-derive", "-inkey", "keys/DH.pem", "-peerkey", "keys/DH-peer.pub", "-pkeyopt", "pad:x"]}
+{"name": "pkeyutl-dh-derive-bogus-param", "args": ["pkeyutl", "-derive", "-inkey", "keys/DH.pem", "-peerkey", "keys/DH-peer.pub", "-pkeyopt", "bogus:1"]}
+{"name": "pkeyutl-dhx-derive", "args": ["pkeyutl", "-derive", "-inkey", "keys/DHX.pem", "-peerkey", "keys/DHX-peer.pub", "-hexdump"]}
+{"name": "pkeyutl-dhx-5114-derive", "args": ["pkeyutl", "-derive", "-inkey", "keys/DHX-5114.pem", "-peerkey", "keys/DHX-5114-peer.pub", "-hexdump"]}
+{"name": "pkeyutl-dhx-explicit-derive", "args": ["pkeyutl", "-derive", "-inkey", "keys/DHX-explicit.pem", "-peerkey", "keys/DHX-explicit-peer.pub", "-hexdump"]}
+{"name": "pkeyutl-dhx-seed-derive", "args": ["pkeyutl", "-derive", "-inkey", "keys/DHX-seed.pem", "-peerkey", "keys/DHX-explicit-peer.pem", "-hexdump"]}
+{"name": "pkeyutl-dh-derive-peer-private", "args": ["pkeyutl", "-derive", "-inkey", "keys/DH.pem", "-peerkey", "keys/DH-peer.pem", "-hexdump"]}
+{"name": "pkeyutl-dh-derive-dhx-peer", "args": ["pkeyutl", "-derive", "-inkey", "keys/DH.pem", "-peerkey", "keys/DHX-peer.pub"]}
+{"name": "pkeyutl-dhx-derive-dh-peer", "args": ["pkeyutl", "-derive", "-inkey", "keys/DHX.pem", "-peerkey", "keys/DH-peer.pub"]}
+{"name": "pkeyutl-dh-derive-other-parameters", "args": ["pkeyutl", "-derive", "-inkey", "keys/DH-explicit.pem", "-peerkey", "keys/DH-peer.pub"]}
+{"name": "pkeyutl-dhx-derive-other-group", "args": ["pkeyutl", "-derive", "-inkey", "keys/DHX-5114.pem", "-peerkey", "keys/DHX-peer.pub"]}
+{"name": "pkeyutl-dh-derive-x25519-peer", "args": ["pkeyutl", "-derive", "-inkey", "keys/DH.pem", "-peerkey", "keys/X25519-peer.pub"]}
+{"name": "pkeyutl-dh-derive-pubin", "args": ["pkeyutl", "-derive", "-inkey", "keys/DH.pub", "-pubin", "-peerkey", "keys/DH-peer.pub"]}
+{"name": "pkeyutl-dh-sign", "args": ["pkeyutl", "-sign", "-inkey", "keys/DH.pem", "-in", "keys/msg.txt"]}
+{"name": "pkeyutl-dh-encap", "args": ["pkeyutl", "-encap", "-pubin", "-inkey", "keys/DH.pub", "-secret", "ss.bin"]}
+{"name": "dgst-sign-dh-key", "args": ["dgst", "-sign", "keys/DH.pem", "keys/msg.txt"]}
+{"name": "list-public-key-algorithms-select-dh", "args": ["list", "-public-key-algorithms", "-select", "DH"]}
+{"name": "list-public-key-algorithms-select-dhkeyagreement", "args": ["list", "-public-key-algorithms", "-select", "dhKeyAgreement"]}
+{"name": "list-public-key-algorithms-select-1-2-840-113549-1-3-1", "args": ["list", "-public-key-algorithms", "-select", "1.2.840.113549.1.3.1"]}
+{"name": "list-public-key-algorithms-select-dhx", "args": ["list", "-public-key-algorithms", "-select", "DHX"]}
+{"name": "list-public-key-algorithms-select-x9-42-dh", "args": ["list", "-public-key-algorithms", "-select", "X9.42 DH"]}
+{"name": "list-public-key-algorithms-select-dhpublicnumber", "args": ["list", "-public-key-algorithms", "-select", "dhpublicnumber"]}
+{"name": "list-kem-algorithms-select-dh", "args": ["list", "-kem-algorithms", "-select", "DH"]}
+{"name": "list-signature-algorithms-select-dh", "args": ["list", "-signature-algorithms", "-select", "DHX"]}

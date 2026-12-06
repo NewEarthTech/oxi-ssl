@@ -13,13 +13,14 @@
 //! input is that digest, at most 64 bytes, or with `-rawin` or `-digest`
 //! the message, which streams through SHA-256 or the digest named first.
 //! An RSA key signs with PKCS#1 v1.5 or PSS as `-pkeyopt` sets it
-//! ([`crate::keys::signature`]). `-passin` decrypts an encrypted private
-//! key.
+//! ([`crate::keys::signature`]). `-derive` agrees a secret with X25519,
+//! X448, EC, DH, and DHX keys; a DH secret drops its leading zero bytes
+//! unless `pad` is set. `-passin` decrypts an encrypted private key.
 //!
 //! Not here: `-encrypt`, `-decrypt`, `-verifyrecover`, `-rev`,
-//! `-asn1parse`, `-kdf`, `-kdflen`, `-kemop`, `-certin`,
-//! `-pkeyopt_passin`, and the provider and random-state options other than
-//! `-provparam`.
+//! `-asn1parse`, `-kdf`, `-kdflen`, DH's X9.42 key derivation, `-kemop`,
+//! `-certin`, `-pkeyopt_passin`, and the provider and random-state options
+//! other than `-provparam`.
 
 use std::io::Read;
 
@@ -35,7 +36,7 @@ use crate::keys::file::{Access, Input, KeySource, Output, create_output, open_in
 use crate::keys::pass::{self, PASSWORD_FAILURE};
 use crate::keys::signature::{self, SignatureParams};
 use crate::keys::table::{KeyType, Operation};
-use crate::keys::{split_pkeyopt, text_or_hex};
+use crate::keys::{int_value, split_pkeyopt, switch, text_or_hex};
 use crate::opts::{Entry, FileFormat, ParseError, Spec, Token, Value};
 
 const SPEC: Spec = Spec {
@@ -169,6 +170,10 @@ enum Params {
     /// The ML-KEM encapsulation message m, for tests: 32 bytes, kept in
     /// the wiped buffer they were decoded into.
     Kem(Option<Zeroizing<Vec<u8>>>),
+    /// Whether a DH secret keeps its leading zero bytes, `pad`.
+    Derive {
+        pad: bool,
+    },
     None,
 }
 
@@ -367,8 +372,9 @@ fn operate(request: &PkeyutlRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
         }
         Op::Derive => {
             let mut sink = open_sink(request.out, Access::Public, None, io)?;
+            let pad = matches!(params, Params::Derive { pad: true });
             let shared = match (&key, &peer) {
-                (Key::Private(key), Some(peer)) => derive(key, peer),
+                (Key::Private(key), Some(peer)) => derive(key, peer, pad),
                 _ => None,
             };
             let Some(shared) = shared else {
@@ -445,11 +451,19 @@ fn load_peer(
     {
         return Err(setup_failed(io));
     }
+    // DH keys on other parameters: another group, or the same `p` with
+    // another `g`.
+    if let (Some(peer), Some(own)) = (peer.dh_key(), own.dh_key())
+        && (peer.params().p() != own.params().p() || peer.params().g() != own.params().g())
+    {
+        return Err(setup_failed(io));
+    }
     Ok(peer)
 }
 
-/// The shared secret of `key` and `peer`, in a buffer wiped on drop.
-fn derive(key: &PrivateKey, peer: &PublicKey) -> Option<Zeroizing<Vec<u8>>> {
+/// The shared secret of `key` and `peer`, in a buffer wiped on drop. A DH
+/// secret loses its leading zero bytes unless `pad`, as the oracle's does.
+fn derive(key: &PrivateKey, peer: &PublicKey, pad: bool) -> Option<Zeroizing<Vec<u8>>> {
     let secret = match (key, peer) {
         (PrivateKey::X25519(key), PublicKey::X25519(peer)) => {
             Zeroizing::new(key.diffie_hellman(peer).ok()?.as_bytes().to_vec())
@@ -459,6 +473,15 @@ fn derive(key: &PrivateKey, peer: &PublicKey) -> Option<Zeroizing<Vec<u8>>> {
         }
         (PrivateKey::Ec { key, .. }, PublicKey::Ec { key: peer, .. }) => {
             Zeroizing::new(key.diffie_hellman(peer).ok()?.as_bytes().to_vec())
+        }
+        (PrivateKey::Dh(_) | PrivateKey::Dhx(_), PublicKey::Dh(_) | PublicKey::Dhx(_)) => {
+            let (key, peer) = (key.dh_key()?, peer.dh_key()?);
+            let secret = if pad {
+                key.diffie_hellman(peer)
+            } else {
+                key.diffie_hellman_unpadded(peer)
+            };
+            Zeroizing::new(secret.ok()?.as_bytes().to_vec())
         }
         _ => return None,
     };
@@ -516,7 +539,8 @@ fn pkeyopt_params<'a>(
     let mut params = match op {
         Op::Sign | Op::Verify => Params::Signature(signature),
         Op::Encap => Params::Kem(None),
-        Op::Decap | Op::Derive => Params::None,
+        Op::Derive => Params::Derive { pad: false },
+        Op::Decap => Params::None,
     };
     for &opt in pkeyopts {
         let (name, value) = split_pkeyopt(opt);
@@ -527,6 +551,12 @@ fn pkeyopt_params<'a>(
                 b"hexikme" | b"ikme" => text_or_hex(name == b"hexikme", value)
                     .filter(|m| m.len() == 32)
                     .map(|m| *ikme = Some(m)),
+                _ => None,
+            },
+            // DH takes `pad` and its old name `dh_pad`, an integer that is
+            // on for every value but 0 and -1.
+            (Params::Derive { pad }, KeyAlgorithm::Dh | KeyAlgorithm::Dhx) => match name {
+                b"pad" | b"dh_pad" => int_value(value).map(|value| *pad = switch(value)),
                 _ => None,
             },
             // Decapsulation takes the encapsulation entropy and ignores it.

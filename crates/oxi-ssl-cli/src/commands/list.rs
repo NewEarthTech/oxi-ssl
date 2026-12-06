@@ -400,7 +400,7 @@ fn key_managers(select: Option<&str>) -> String {
     for row in KEY_TYPES.iter().filter(|row| selected(row, select)) {
         out.push_str(&format!(
             "  Name: OpenSSL {} implementation\n    Type: Provider Algorithm\n    IDs: {{ {} }} @ default\n",
-            row.name(),
+            row.manager(),
             row.ids
         ));
     }
@@ -463,7 +463,7 @@ mod tests {
         let (_, out, _) = run(&["list", "-1", "-digest-commands", "-commands"], b"");
         assert!(
             out.starts_with(
-                "dgst\nenc\ngenpkey\nhelp\nlist\npkey\npkeyutl\nrand\nverify\nversion\n\nsha1\n"
+                "dgst\nenc\ngenpkey\nhelp\nlist\npkey\npkeyparam\npkeyutl\nrand\nverify\nversion\n\nsha1\n"
             ),
             "{out}"
         );
