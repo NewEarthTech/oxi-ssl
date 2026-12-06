@@ -1053,32 +1053,38 @@ const ORDER_61: &str = concat!(
     "c1e1d3247183ee9d64612e635aeb59efd312b251958902cf58e2f9396e6674ce",
 );
 
+/// SP 800-56A Rev. 3, section 5.7.1.1, step 2 refuses `Z <= 1` and `Z =
+/// p - 1`. Parameters without q check a peer's key for its range only, so
+/// with a private value of 61 the element of order 61 gives `Z = 1`, and its
+/// negation, of order 122, gives `Z = (-1)^61 = p - 1`.
 #[test]
-fn a_shared_secret_of_one_is_refused_by_both() {
+fn degenerate_shared_secrets_are_refused_by_both() {
     let (p, g, _) = fb_parameters();
     let params = dh::Params::new(&p, &g, None).expect("FB parameters without q");
-    let y = oxi_ssl_conformance::hex(ORDER_61).expect("hex");
-    let peer = dh::PublicKey::new(&params, &y).expect("in range, and no q to test it against");
-    let key = dh::PrivateKey::from_bytes(&params, &[61]).expect("in range");
-    assert_eq!(
-        key.diffie_hellman(&peer).err(),
-        Some(dh::Error::InvalidSharedSecret)
-    );
-    assert_eq!(
-        key.diffie_hellman_unpadded(&peer).err(),
-        Some(dh::Error::InvalidSharedSecret)
-    );
-    for oracle in oracles_or_skip("a_shared_secret_of_one_is_refused_by_both") {
-        let key_path = scratch(
-            "x61.pem",
-            PrivateKey::from(dh::PrivateKey::from_bytes(&params, &[61]).expect("in range"))
-                .to_pem()
-                .as_bytes(),
+    let order_61 = oxi_ssl_conformance::hex(ORDER_61).expect("hex");
+    let mut order_122 = Uint::from_be_bytes(&p);
+    order_122.sub_assign(&Uint::from_be_bytes(&order_61));
+    let oracles = oracles_or_skip("degenerate_shared_secrets_are_refused_by_both");
+    for (name, y) in [("Z = 1", order_61), ("Z = p - 1", be(&order_122, p.len()))] {
+        let peer = dh::PublicKey::new(&params, &y).expect("in range, and no q to test it against");
+        let key = dh::PrivateKey::from_bytes(&params, &[61]).expect("in range");
+        assert_eq!(
+            key.diffie_hellman(&peer).err(),
+            Some(dh::Error::InvalidSharedSecret),
+            "{name}"
         );
-        let peer_path = scratch("y61.pem", PublicKey::from(peer.clone()).to_pem().as_bytes());
-        for pad in [false, true] {
-            let refused = oracle_derive(&oracle, &key_path, &peer_path, pad).expect_err("Z = 1");
-            assert!(refused.contains("invalid secret"), "{refused}");
+        assert_eq!(
+            key.diffie_hellman_unpadded(&peer).err(),
+            Some(dh::Error::InvalidSharedSecret),
+            "{name}"
+        );
+        let key_path = scratch("x61.pem", PrivateKey::from(key).to_pem().as_bytes());
+        let peer_path = scratch("peer.pem", PublicKey::from(peer).to_pem().as_bytes());
+        for oracle in &oracles {
+            for pad in [false, true] {
+                let refused = oracle_derive(oracle, &key_path, &peer_path, pad).expect_err(name);
+                assert!(refused.contains("invalid secret"), "{name}: {refused}");
+            }
         }
     }
 }

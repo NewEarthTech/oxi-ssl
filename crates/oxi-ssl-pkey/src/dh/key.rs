@@ -232,8 +232,10 @@ impl PrivateKey {
     /// # Errors
     ///
     /// [`Error::ParameterMismatch`] when `peer` is on other parameters, and
-    /// [`Error::InvalidSharedSecret`] when `Z <= 1`, which a validated key
-    /// on parameters with `q` cannot give (OpenSSL's "invalid secret").
+    /// [`Error::InvalidSharedSecret`] when `Z <= 1` or `Z = p - 1`
+    /// (SP 800-56A Rev. 3, section 5.7.1.1, step 2; OpenSSL's "invalid
+    /// secret"), which a validated key on parameters with `q` cannot give:
+    /// only parameters without `q` let a peer's key of small order through.
     pub fn diffie_hellman(&self, peer: &PublicKey) -> Result<SharedSecret, Error> {
         self.agree(peer, true)
     }
@@ -364,12 +366,14 @@ fn public_value(p: &Modulus, g: &Uint, x: &Uint) -> Uint {
 }
 
 /// Writes `Z = y^x mod p` into `out`, big-endian at the length of `p`, and
-/// says whether `Z > 1`.
+/// says whether `1 < Z < p - 1`.
 #[inline(never)]
 fn shared_secret(p: &Modulus, x: &Uint, y: &Residue, out: &mut [u8]) -> bool {
     let z = p.to_uint(&p.pow(y, x));
     write_be(&z, out);
-    bool::from(Uint::one(1).ct_lt(&z))
+    let mut p_minus_1 = p.modulus().clone();
+    p_minus_1.sub_assign(&Uint::one(1));
+    bool::from(Uint::one(1).ct_lt(&z) & z.ct_lt(&p_minus_1))
 }
 
 /// Moves `buf` past its leading zero bytes to the front, fills the rest

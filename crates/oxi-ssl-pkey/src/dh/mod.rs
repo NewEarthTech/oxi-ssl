@@ -59,8 +59,9 @@
 //! x86_64 from each non-generic function that holds them. The branches that
 //! remain decide what the caller sees: whether a drawn candidate is out of
 //! range (a new draw), whether a value read is out of range, and whether
-//! the shared secret is 0 or 1 (both errors). The unpadded secret's length
-//! shows its leading zero bytes, as its use in TLS 1.2 requires.
+//! the shared secret is 0, 1, or `p - 1` (all errors). The unpadded
+//! secret's length shows its leading zero bytes, as its use in TLS 1.2
+//! requires.
 //!
 //! Every operation with a private value wipes the stack it used,
 //! [`STACK_WORDS`] 64-bit words below the method's frame.
@@ -143,7 +144,8 @@ pub enum Error {
     /// The two keys of an agreement have different parameters (OpenSSL's
     /// "mismatching domain parameters").
     ParameterMismatch,
-    /// The shared secret is 0 or 1 (OpenSSL's "invalid secret").
+    /// The shared secret is 0, 1, or `p - 1` (SP 800-56A Rev. 3, section
+    /// 5.7.1.1; OpenSSL's "invalid secret").
     InvalidSharedSecret,
     /// The random generator gave no candidate in range after many draws,
     /// which a working generator does with negligible probability.
