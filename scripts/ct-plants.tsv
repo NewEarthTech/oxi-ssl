@@ -76,7 +76,7 @@ H5	kmac-hmac	hash	oxi-ssl-hash/src/hmac.rs	after	1	let states = &mut *self.state
 H6	kmac-hmac	hash	oxi-ssl-hash/src/hmac.rs	after	1	states.running.finalize_into(out);	out.as_ref()[0]
 H7	kmac-hmac	hash	oxi-ssl-hash/src/hmac.rs	after	1	*state = D::default();	key.first().copied().unwrap_or(0)
 H8	hash-cores	hash	oxi-ssl-hash/src/sha2.rs	after	1	fn compress256(h: &mut [[u32; 1]; 8], block: &[u8; 64]) {	block[0]
-H9	hash-cores	hash	oxi-ssl-hash/src/sha2.rs	after	1	fn compress512(h: &mut [u64; 8], block: &[u8; 128]) {	block[0]
+H9	hash-cores	hash	oxi-ssl-hash/src/sha2.rs	after	1	fn rounds512(h: &mut [u64; 8], w: &mut [u64; 16]) {	w[0] as u8
 H10	hash-cores	hash	oxi-ssl-hash/src/sha1.rs	after	1	fn compress(h: &mut [u32; 5], block: &[u8; 64]) {	block[0]
 H11	hash-cores	hash	oxi-ssl-hash/src/keccak.rs	after	1	pub fn keccak_f1600(state: &mut [u64; 25]) {	state[0] as u8
 H12	hash-cores	hash	oxi-ssl-hash/src/sha256.rs	after	1	pub fn compress<const L: usize>(state: &mut [[u32; L]; 8], block: &mut [[u32; L]; 16]) {	block[0][0] as u8

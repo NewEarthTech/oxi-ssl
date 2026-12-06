@@ -256,7 +256,12 @@ impl State512 {
 /// words: one and a half times the 348 bytes a release build on x86-64
 /// reaches (return address, saved registers, frame, and the red zone below
 /// it).
-const COMPRESS_STACK_WORDS: usize = 66;
+const COMPRESS256_STACK_WORDS: usize = 66;
+
+/// The stack [`rounds512`] uses below [`compress512`], in 64-bit words: one
+/// and a half times the 424 bytes a release build on x86-64 reaches (return
+/// address, saved registers, frame, and the red zone below it).
+const COMPRESS512_STACK_WORDS: usize = 80;
 
 /// One SHA-256 block, through the one-lane compression of [`sha256`],
 /// whose message schedule runs in place in the 16 block words. The words
@@ -270,47 +275,97 @@ fn compress256(h: &mut [[u32; 1]; 8], block: &[u8; 64]) {
     for (word, bytes) in words.iter_mut().zip(block.as_chunks::<4>().0) {
         *word = [u32::from_be_bytes(*bytes)];
     }
-    wiping_stack::<COMPRESS_STACK_WORDS, _>(|| sha256::compress(h, &mut words));
+    wiping_stack::<COMPRESS256_STACK_WORDS, _>(|| sha256::compress(h, &mut words));
 }
 
-/// One SHA-512 block. The message schedule `w` is wiped when it goes out of
-/// scope, so no word of the block stays behind on the stack. Out of line,
-/// so the constant-time scan (scripts/ct-scans/hash-cores.scan) roots it.
+/// One SHA-512 block, through [`rounds512`] under a stack wipe. The
+/// compression spills its working variables, among them the chaining value
+/// it starts from, which in HMAC and HKDF is a keyed state, and keeps the
+/// block's words in its frame; the wipe clears both, so no word of the block
+/// or the state stays behind on the stack. Out of line, so the constant-time
+/// scan (scripts/ct-scans/hash-cores.scan) roots it.
 #[inline(never)]
 fn compress512(h: &mut [u64; 8], block: &[u8; 128]) {
-    let mut w = Zeroizing::new([0u64; 80]);
-    for (word, bytes) in w.iter_mut().zip(block.as_chunks::<8>().0) {
-        *word = u64::from_be_bytes(*bytes);
-    }
-    for t in 16..80 {
-        let s0 = w[t - 15].rotate_right(1) ^ w[t - 15].rotate_right(8) ^ (w[t - 15] >> 7);
-        let s1 = w[t - 2].rotate_right(19) ^ w[t - 2].rotate_right(61) ^ (w[t - 2] >> 6);
-        w[t] = s1
-            .wrapping_add(w[t - 7])
-            .wrapping_add(s0)
-            .wrapping_add(w[t - 16]);
-    }
+    wiping_stack::<COMPRESS512_STACK_WORDS, _>(|| {
+        let mut words = [0u64; 16];
+        for (word, bytes) in words.iter_mut().zip(block.as_chunks::<8>().0) {
+            *word = u64::from_be_bytes(*bytes);
+        }
+        rounds512(h, &mut words);
+    });
+}
+
+/// The SHA-512 compression (FIPS 180-4 section 6.4.2) of the block whose
+/// 16 big-endian words are `w`, for [`compress512`] to run under its stack
+/// wipe. The message schedule runs in place in `w`, as [`sha256::compress`]
+/// runs SHA-256's, which keeps the frame, and so the wipe, small: word W_t
+/// replaces W_{t-16}, which no later round reads, so `w` is overwritten.
+fn rounds512(h: &mut [u64; 8], w: &mut [u64; 16]) {
     let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut hh] = *h;
-    for (&k, &word) in K512.iter().zip(w.iter()) {
-        let big_s1 = e.rotate_right(14) ^ e.rotate_right(18) ^ e.rotate_right(41);
-        let ch = (e & f) ^ (!e & g);
-        let t1 = hh
-            .wrapping_add(big_s1)
-            .wrapping_add(ch)
-            .wrapping_add(k)
-            .wrapping_add(word);
-        let big_s0 = a.rotate_right(28) ^ a.rotate_right(34) ^ a.rotate_right(39);
-        let maj = (a & b) ^ (a & c) ^ (b & c);
-        let t2 = big_s0.wrapping_add(maj);
-        hh = g;
-        g = f;
-        f = e;
-        e = d.wrapping_add(t1);
-        d = c;
-        c = b;
-        b = a;
-        a = t1.wrapping_add(t2);
+    // Round t of section 6.4.2 step 3, with the variables named in their
+    // roles for that round: the eight rotate through the roles instead of
+    // moving, so eight rounds bring them back.
+    macro_rules! round {
+        ($t:expr, $w:expr, $a:ident $b:ident $c:ident $d:ident $e:ident $f:ident $g:ident $h:ident) => {{
+            let big_s1 = $e.rotate_right(14) ^ $e.rotate_right(18) ^ $e.rotate_right(41);
+            let ch = ($e & $f) ^ (!$e & $g);
+            let t1 = $h
+                .wrapping_add(big_s1)
+                .wrapping_add(ch)
+                .wrapping_add(K512[$t])
+                .wrapping_add($w);
+            let big_s0 = $a.rotate_right(28) ^ $a.rotate_right(34) ^ $a.rotate_right(39);
+            let maj = ($a & $b) ^ ($a & $c) ^ ($b & $c);
+            $d = $d.wrapping_add(t1);
+            $h = t1.wrapping_add(big_s0).wrapping_add(maj);
+        }};
     }
+    // W_t for t < 16: the block word itself.
+    macro_rules! word {
+        ($j:literal) => {
+            w[$j]
+        };
+    }
+    // W_t for t >= 16 (step 1), written over W_{t-16} at index t mod 16.
+    macro_rules! schedule {
+        ($j:literal) => {{
+            let w15 = w[($j + 1) % 16];
+            let w2 = w[($j + 14) % 16];
+            let s0 = w15.rotate_right(1) ^ w15.rotate_right(8) ^ (w15 >> 7);
+            let s1 = w2.rotate_right(19) ^ w2.rotate_right(61) ^ (w2 >> 6);
+            let next = w[$j]
+                .wrapping_add(s0)
+                .wrapping_add(w[($j + 9) % 16])
+                .wrapping_add(s1);
+            w[$j] = next;
+            next
+        }};
+    }
+    macro_rules! sixteen_rounds {
+        ($first:expr, $w:ident) => {
+            round!($first, $w!(0), a b c d e f g hh);
+            round!($first + 1, $w!(1), hh a b c d e f g);
+            round!($first + 2, $w!(2), g hh a b c d e f);
+            round!($first + 3, $w!(3), f g hh a b c d e);
+            round!($first + 4, $w!(4), e f g hh a b c d);
+            round!($first + 5, $w!(5), d e f g hh a b c);
+            round!($first + 6, $w!(6), c d e f g hh a b);
+            round!($first + 7, $w!(7), b c d e f g hh a);
+            round!($first + 8, $w!(8), a b c d e f g hh);
+            round!($first + 9, $w!(9), hh a b c d e f g);
+            round!($first + 10, $w!(10), g hh a b c d e f);
+            round!($first + 11, $w!(11), f g hh a b c d e);
+            round!($first + 12, $w!(12), e f g hh a b c d);
+            round!($first + 13, $w!(13), d e f g hh a b c);
+            round!($first + 14, $w!(14), c d e f g hh a b);
+            round!($first + 15, $w!(15), b c d e f g hh a);
+        };
+    }
+    sixteen_rounds!(0, word);
+    sixteen_rounds!(16, schedule);
+    sixteen_rounds!(32, schedule);
+    sixteen_rounds!(48, schedule);
+    sixteen_rounds!(64, schedule);
     for (word, value) in h.iter_mut().zip([a, b, c, d, e, f, g, hh]) {
         *word = word.wrapping_add(value);
     }
