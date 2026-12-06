@@ -18,8 +18,8 @@ step test;      cargo test --workspace
 step "test $msrv"; cargo "+$msrv" test --workspace
 for crate in $core; do
   step "no_std $crate"
-  cargo check -q -p "$crate" --no-default-features
-  cargo check -q -p "$crate" --no-default-features --target thumbv7em-none-eabi
+  RUSTFLAGS="-D warnings" cargo check -q -p "$crate" --no-default-features
+  RUSTFLAGS="-D warnings" cargo check -q -p "$crate" --no-default-features --target thumbv7em-none-eabi
 done
 step policy;    ./scripts/policy-gates.sh
 step ct;        ./scripts/ct-check.sh

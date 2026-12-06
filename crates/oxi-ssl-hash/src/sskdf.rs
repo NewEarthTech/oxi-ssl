@@ -337,7 +337,11 @@ mod tests {
     /// The counter is 32 bits: 2^32 − 1 blocks are the most.
     #[test]
     fn the_longest_output_is_2_pow_32_minus_1_blocks() {
-        let max = ((1usize << 32) - 1) * 32;
+        let Ok(max) = usize::try_from(((1u64 << 32) - 1) * 32) else {
+            // No length a 32-bit usize holds reaches the cap.
+            assert_eq!(check(b"Z", usize::MAX, 32), Ok(()));
+            return;
+        };
         assert_eq!(check(b"Z", max, 32), Ok(()));
         assert_eq!(check(b"Z", max + 1, 32), Err(Error::OutputTooLong));
     }
