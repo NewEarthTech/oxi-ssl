@@ -14,6 +14,7 @@ mod server_name;
 mod signatures;
 mod tls12;
 mod tls12_refusals;
+mod tls12_resumption;
 mod verifier;
 
 use alloc::boxed::Box;

@@ -112,6 +112,25 @@ impl MasterSecret {
         secret
     }
 
+    /// A master secret from its bytes, as a ticket holds them: `None`
+    /// unless `bytes` is 48 bytes long.
+    pub(crate) fn from_slice(suite: Tls12CipherSuite, bytes: &[u8]) -> Option<Self> {
+        let bytes: &[u8; MASTER_SECRET_LEN] = bytes.try_into().ok()?;
+        let mut secret = Self::zeroed(suite);
+        secret.bytes.copy_from_slice(bytes);
+        Some(secret)
+    }
+
+    /// A copy in a new home of its own, for a session kept to be resumed.
+    pub(crate) fn duplicate(&self) -> Self {
+        let mut copy = Self {
+            hash: self.hash,
+            bytes: Box::new([0; MASTER_SECRET_LEN]),
+        };
+        copy.bytes.copy_from_slice(&self.bytes[..]);
+        copy
+    }
+
     fn zeroed(suite: Tls12CipherSuite) -> Self {
         Self {
             hash: suite.prf_hash(),

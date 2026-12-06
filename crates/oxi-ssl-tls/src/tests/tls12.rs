@@ -9,29 +9,42 @@ use alloc::vec::Vec;
 use super::{Lines, NOW, Pair, connect, ed25519_key, identity, p256_key, pair_with, pump, rsa_key};
 use crate::test_support::TestRng;
 use crate::{
-    ClientAuth, ClientConfig, Connection, Error, NamedGroup, ProtocolVersion, ServerConfig,
-    Tls12Authentication, Tls12CipherSuite,
+    ClientAuth, ClientConfig, Connection, Error, ExternalPsk, NamedGroup, ProtocolVersion,
+    ServerConfig, Tls12Authentication, Tls12CipherSuite,
 };
 
 pub(crate) const TLS12: &[ProtocolVersion] = &[ProtocolVersion::Tls12];
 pub(crate) const BOTH: &[ProtocolVersion] = &[ProtocolVersion::Tls13, ProtocolVersion::Tls12];
 
-/// A server key for `suite`: P-256 for the ECDSA suites, RSA-2048 for the
-/// RSA ones.
+/// A server key for `suite`: P-256 for the ECDSA suites and the PSK ones,
+/// which present none, RSA-2048 under rsaEncryption for the RSA ones.
 pub(crate) fn key_for(suite: Tls12CipherSuite) -> oxi_ssl_pkcs::PrivateKey {
     match suite.authentication() {
-        Tls12Authentication::Ecdsa => p256_key(40),
-        _ => rsa_key(2048),
+        Tls12Authentication::Rsa => rsa_key(2048),
+        _ => p256_key(40),
     }
 }
 
+/// The pre-shared key the PSK suites' tests share.
+pub(crate) fn test_psk() -> ExternalPsk {
+    ExternalPsk::new(b"Client_identity", &[0x5c; 16]).expect("a key")
+}
+
 /// A client of `client` versions and a server of TLS 1.2 alone, both
-/// offering only `suite`.
+/// offering only `suite`, and both holding [`test_psk`].
 pub(crate) fn pair12(suite: Tls12CipherSuite, client: &[ProtocolVersion]) -> Pair {
     pair_with(
         key_for(suite),
-        |c| c.protocol_versions(client).tls12_cipher_suites(&[suite]),
-        |s| s.protocol_versions(TLS12).tls12_cipher_suites(&[suite]),
+        |c| {
+            c.protocol_versions(client)
+                .tls12_cipher_suites(&[suite])
+                .psk(test_psk())
+        },
+        |s| {
+            s.protocol_versions(TLS12)
+                .tls12_cipher_suites(&[suite])
+                .psk(test_psk())
+        },
     )
 }
 

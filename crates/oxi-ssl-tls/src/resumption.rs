@@ -13,6 +13,7 @@
 //! it, and holds at most a fixed number of them.
 
 use alloc::boxed::Box;
+use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::fmt;
@@ -24,7 +25,8 @@ use subtle::Choice;
 use zeroize::{Zeroize, Zeroizing};
 
 use crate::codec::{Reader, Writer};
-use crate::{CipherSuite, Error, NamedGroup, ResumptionPsk, UnixTime};
+use crate::tls12::prf::{MASTER_SECRET_LEN, MasterSecret};
+use crate::{CipherSuite, Error, NamedGroup, ResumptionPsk, Tls12CipherSuite, UnixTime};
 
 /// The longest a ticket may be used, from its issue (§4.7.1): seven days.
 pub(crate) const MAX_TICKET_LIFETIME: u32 = 604_800;
@@ -47,6 +49,8 @@ const HEADER_LEN: usize = 3;
 const SEAL_OVERHEAD: usize = NAME_LEN + NONCE_LEN + HEADER_LEN + TAG_LEN;
 /// The kind of a TLS 1.3 ticket, the version of its plaintext layout.
 const TLS13_TICKET: u8 = 1;
+/// The kind of a TLS 1.2 ticket (RFC 5077).
+const TLS12_TICKET: u8 = 2;
 
 /// A key that seals and opens a server's session tickets: an AES-256-GCM
 /// key and a 16-byte name that each ticket carries in the clear, so the
@@ -416,6 +420,262 @@ struct Fixed {
     max_early_data: u32,
 }
 
+/// What a TLS 1.2 session keeps to be resumed (RFC 5246 §7.3): the master
+/// secret and what the full handshake agreed. A server seals it in a
+/// ticket (RFC 5077 §4) or keeps it under a session ID; a client keeps it
+/// in a [`Tls12Session`]. Only a session with the extended master secret
+/// is ever made (RFC 7627 §5.3), so none here lacks it.
+pub(crate) struct Session12 {
+    pub(crate) suite: Tls12CipherSuite,
+    pub(crate) master: MasterSecret,
+    /// When the session was made, by the clock of the side keeping it.
+    pub(crate) issued: UnixTime,
+    /// How long it may be resumed, in seconds.
+    pub(crate) lifetime: u32,
+    /// The name the client sent in `server_name`, which a resumption must
+    /// send again (RFC 6066 §3).
+    pub(crate) server_name: Option<String>,
+    /// The PSK identity of a pre-shared-key suite's session.
+    pub(crate) psk_identity: Option<Vec<u8>>,
+    /// The peer's certificate chain: the client's on a server, if it sent
+    /// one; the server's on a client.
+    pub(crate) peer_chain: Vec<Certificate>,
+}
+
+/// The fixed fields after a TLS 1.2 ticket's master secret: when it was
+/// issued and its lifetime.
+const FIXED12_LEN: usize = 8 + 4;
+
+impl Session12 {
+    /// A copy, with the master secret in a new home of its own.
+    pub(crate) fn duplicate(&self) -> Self {
+        Self {
+            suite: self.suite,
+            master: self.master.duplicate(),
+            issued: self.issued,
+            lifetime: self.lifetime,
+            server_name: self.server_name.clone(),
+            psk_identity: self.psk_identity.clone(),
+            peer_chain: self.peer_chain.clone(),
+        }
+    }
+
+    /// Whether the session may still be resumed at `now`, allowing for a
+    /// clock that runs behind the one that made it by up to
+    /// [`TICKET_AGE_TOLERANCE`].
+    pub(crate) fn is_valid_at(&self, now: UnixTime) -> bool {
+        let issued = self.issued.0;
+        issued <= now.0.saturating_add(TICKET_AGE_TOLERANCE)
+            && now.0.saturating_sub(issued) <= u64::from(self.lifetime)
+    }
+
+    /// The ticket (RFC 5077 §4): this session sealed under `keys`' current
+    /// key, its plaintext the master secret, the fixed fields, and the
+    /// session's public parameters.
+    ///
+    /// # Errors
+    ///
+    /// As for [`SessionState::seal`].
+    pub(crate) fn seal(&self, keys: &TicketKeys, rng: &mut dyn Rng) -> Result<Vec<u8>, Error> {
+        let parameters = self.public_parameters()?;
+        let [high, low] = self.suite.code().to_be_bytes();
+        let body_len = MASTER_SECRET_LEN + FIXED12_LEN + parameters.len();
+        keys.seal([TLS12_TICKET, high, low], body_len, rng, |out| {
+            self.write_body(&parameters, out);
+        })
+    }
+
+    /// The server name, the PSK identity, and the peer's chain, as the
+    /// ticket carries them.
+    fn public_parameters(&self) -> Result<Vec<u8>, Error> {
+        let mut w = Writer::new();
+        w.vec16(|w| w.bytes(self.server_name.as_deref().unwrap_or_default().as_bytes()));
+        match &self.psk_identity {
+            Some(identity) => {
+                w.u8(1);
+                w.vec16(|w| w.bytes(identity));
+            }
+            None => w.u8(0),
+        }
+        w.vec24(|w| {
+            for certificate in &self.peer_chain {
+                w.vec24(|w| w.bytes(certificate.to_der()));
+            }
+        });
+        w.finish().map_err(|_| Error::InvalidConfig)
+    }
+
+    /// Writes the ticket's plaintext into `out`, which is exactly its
+    /// length: the master secret, the fixed fields, and `parameters`. This
+    /// is where the master secret enters the ticket, so it is not inlined,
+    /// and `scripts/ct-check.sh` scans it as a root
+    /// (`scripts/ct-scans/tls-key-schedule.scan`).
+    #[inline(never)]
+    fn write_body(&self, parameters: &[u8], out: &mut [u8]) {
+        let master = self.master.as_bytes();
+        if out.len() != master.len() + FIXED12_LEN + parameters.len() {
+            return;
+        }
+        let (secret, rest) = out.split_at_mut(master.len());
+        secret.copy_from_slice(master);
+        let (fixed, rest) = rest.split_at_mut(FIXED12_LEN);
+        fixed[..8].copy_from_slice(&self.issued.0.to_be_bytes());
+        fixed[8..].copy_from_slice(&self.lifetime.to_be_bytes());
+        rest.copy_from_slice(parameters);
+    }
+
+    /// Opens a TLS 1.2 ticket sealed under one of `keys`, or `None` for a
+    /// ticket of another kind or suite, one no key of the server sealed, or
+    /// one that fails its tag: a server that cannot open a ticket runs a
+    /// full handshake (RFC 5077 §3.4).
+    pub(crate) fn open(keys: &TicketKeys, ticket: &[u8]) -> Option<Self> {
+        let (code, body) = keys.open(TLS12_TICKET, ticket)?;
+        Self::decode(Tls12CipherSuite::from_code(code)?, &body)
+    }
+
+    /// The session in an opened ticket's plaintext `body`, for `suite`:
+    /// the master secret at the front, the fixed fields after it, and the
+    /// public parameters, which [`Session12::assemble`] reads. Only the
+    /// length of `body` decides anything here, so it is not inlined, and
+    /// `scripts/ct-check.sh` scans it as a root with `body` named
+    /// (`scripts/ct-scans/tls-ticket.scan`).
+    #[inline(never)]
+    fn decode(suite: Tls12CipherSuite, body: &[u8]) -> Option<Self> {
+        if body.len() < MASTER_SECRET_LEN + FIXED12_LEN {
+            return None;
+        }
+        let (master, rest) = body.split_at(MASTER_SECRET_LEN);
+        let master = MasterSecret::from_slice(suite, master)?;
+        let (fixed, parameters) = rest.split_at(FIXED12_LEN);
+        let (issued, lifetime) = fixed.split_at(8);
+        let issued = UnixTime(u64::from_be_bytes(issued.try_into().ok()?));
+        let lifetime = u32::from_be_bytes(lifetime.try_into().ok()?);
+        Self::assemble(suite, master, issued, lifetime, parameters)
+    }
+
+    /// The session from its master secret, its fixed fields, and its
+    /// encoded public parameters, which this reads: the server name, the
+    /// PSK identity, and the peer's chain. They are what the session
+    /// agreed in the open, or the client sent in the clear, so the scan
+    /// names this function public; the master secret only moves through it
+    /// (`scripts/ct-scans/tls-ticket.scan`).
+    #[inline(never)]
+    fn assemble(
+        suite: Tls12CipherSuite,
+        master: MasterSecret,
+        issued: UnixTime,
+        lifetime: u32,
+        parameters: &[u8],
+    ) -> Option<Self> {
+        let mut reader = Reader::new(parameters);
+        let name = reader.vec16(0, 0xffff).ok()?;
+        let psk_identity = match reader.u8().ok()? {
+            0 => None,
+            1 => Some(reader.vec16(0, 0xffff).ok()?.to_vec()),
+            _ => return None,
+        };
+        let mut chain = Reader::new(reader.vec24(0, 0xff_ffff).ok()?);
+        reader.finish().ok()?;
+        let mut peer_chain = Vec::new();
+        while !chain.is_empty() {
+            peer_chain.push(Certificate::from_der(chain.vec24(1, 0xff_ffff).ok()?).ok()?);
+        }
+        let server_name = if name.is_empty() {
+            None
+        } else {
+            Some(String::from(core::str::from_utf8(name).ok()?))
+        };
+        Some(Self {
+            suite,
+            master,
+            issued,
+            lifetime,
+            server_name,
+            psk_identity,
+            peer_chain,
+        })
+    }
+}
+
+/// Where a server keeps the TLS 1.2 sessions it resumes by session ID
+/// (RFC 5246 §7.4.1.2).
+pub(crate) trait SessionCache: Send + Sync {
+    /// Keeps `session` under `id`.
+    fn put(&self, id: [u8; SESSION_ID_LEN], session: Session12);
+
+    /// A copy of the session under `id`, if it is kept and still valid at
+    /// `now`.
+    fn get(&self, id: &[u8], now: UnixTime) -> Option<Session12>;
+}
+
+/// The length of the session IDs a server makes.
+pub(crate) const SESSION_ID_LEN: usize = 32;
+
+/// A [`SessionCache`] in memory of at most `capacity` sessions: a new
+/// session pushes out the oldest when it is full, and a session found
+/// after its lifetime is dropped.
+#[cfg(feature = "std")]
+pub(crate) struct MemorySessionCache {
+    capacity: usize,
+    inner: std::sync::Mutex<Sessions>,
+}
+
+#[cfg(feature = "std")]
+#[derive(Default)]
+struct Sessions {
+    by_id: std::collections::HashMap<[u8; SESSION_ID_LEN], Session12>,
+    /// The IDs in the order their sessions came, oldest first.
+    order: alloc::collections::VecDeque<[u8; SESSION_ID_LEN]>,
+}
+
+#[cfg(feature = "std")]
+impl MemorySessionCache {
+    pub(crate) fn new(capacity: usize) -> Self {
+        Self {
+            capacity,
+            inner: std::sync::Mutex::new(Sessions::default()),
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn len(&self) -> usize {
+        self.inner.lock().map_or(0, |sessions| sessions.by_id.len())
+    }
+}
+
+#[cfg(feature = "std")]
+impl SessionCache for MemorySessionCache {
+    fn put(&self, id: [u8; SESSION_ID_LEN], session: Session12) {
+        let Ok(mut sessions) = self.inner.lock() else {
+            return;
+        };
+        while sessions.by_id.len() >= self.capacity {
+            let Some(oldest) = sessions.order.pop_front() else {
+                break;
+            };
+            sessions.by_id.remove(&oldest);
+        }
+        if self.capacity == 0 {
+            return;
+        }
+        if sessions.by_id.insert(id, session).is_none() {
+            sessions.order.push_back(id);
+        }
+    }
+
+    fn get(&self, id: &[u8], now: UnixTime) -> Option<Session12> {
+        let id: [u8; SESSION_ID_LEN] = id.try_into().ok()?;
+        let mut sessions = self.inner.lock().ok()?;
+        let valid = sessions.by_id.get(&id)?.is_valid_at(now);
+        if !valid {
+            sessions.by_id.remove(&id);
+            sessions.order.retain(|kept| *kept != id);
+            return None;
+        }
+        sessions.by_id.get(&id).map(Session12::duplicate)
+    }
+}
+
 /// Opens `body` in place under `aead` and reports whether the tag
 /// matched. The tag is checked in constant time inside the cipher; this
 /// function only turns its result into a [`Choice`], without a branch, and
@@ -502,6 +762,62 @@ impl fmt::Debug for Ticket {
     }
 }
 
+/// A TLS 1.2 session a client keeps to resume (RFC 5246 §7.4.1.2, RFC
+/// 5077 §3.4): the session ID the server gave it or the ticket it sent, and
+/// the session's master secret and suite.
+///
+/// The master secret lives in a zeroed heap allocation and is wiped when
+/// the session is dropped. Only a session with the extended master secret
+/// is kept (RFC 7627 §5.3).
+pub struct Tls12Session {
+    /// The server's session ID, or empty for a session the server gave a
+    /// ticket for.
+    pub(crate) id: Vec<u8>,
+    pub(crate) ticket: Option<Vec<u8>>,
+    pub(crate) state: Session12,
+}
+
+impl Tls12Session {
+    /// The session's cipher suite, which a resumption runs again.
+    pub fn suite(&self) -> Tls12CipherSuite {
+        self.state.suite
+    }
+
+    /// How many seconds after it was made the session may be resumed: the
+    /// ticket's lifetime hint, or two hours, at most seven days.
+    pub fn lifetime(&self) -> u32 {
+        self.state.lifetime
+    }
+
+    /// When the client made the session, by the caller's clock.
+    pub fn received(&self) -> UnixTime {
+        self.state.issued
+    }
+
+    /// The certificates the server presented, end-entity first.
+    pub fn server_certificates(&self) -> &[Certificate] {
+        &self.state.peer_chain
+    }
+
+    /// Whether the session may still be resumed at `now`.
+    pub fn is_valid_at(&self, now: UnixTime) -> bool {
+        now.0 >= self.state.issued.0
+            && now.0 - self.state.issued.0 <= u64::from(self.state.lifetime)
+    }
+}
+
+impl fmt::Debug for Tls12Session {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Tls12Session")
+            .field("suite", &self.state.suite)
+            .field("id", &self.id.len())
+            .field("ticket", &self.ticket.as_ref().map(Vec::len))
+            .field("lifetime", &self.state.lifetime)
+            .field("received", &self.state.issued)
+            .finish_non_exhaustive()
+    }
+}
+
 /// Where a client keeps its tickets, by the server name it sent: the
 /// caller's store, which it can read and fill itself.
 ///
@@ -517,59 +833,107 @@ pub trait SessionStore: Send + Sync {
     /// Takes a ticket for `server_name` out of the store, the newest
     /// first.
     fn take(&self, server_name: Option<&str>) -> Option<Ticket>;
+
+    /// Keeps a TLS 1.2 `session` made with the server the client named
+    /// `server_name`. A store that does not keep TLS 1.2 sessions, as this
+    /// default does not, leaves TLS 1.2 to full handshakes.
+    fn put_tls12(&self, server_name: Option<&str>, session: Tls12Session) {
+        let _ = (server_name, session);
+    }
+
+    /// Takes a TLS 1.2 session for `server_name` out of the store, the
+    /// newest first. A client that resumes it puts it back, with the
+    /// server's new ticket if it sent one, as a TLS 1.2 session may be
+    /// resumed again.
+    fn take_tls12(&self, server_name: Option<&str>) -> Option<Tls12Session> {
+        let _ = server_name;
+        None
+    }
 }
 
-/// A [`SessionStore`] in memory that keeps the `capacity` newest tickets
-/// and drops the oldest.
+/// A [`SessionStore`] in memory that keeps the `capacity` newest TLS 1.3
+/// tickets and TLS 1.2 sessions, together, and drops the oldest.
 #[cfg(feature = "std")]
 pub struct MemorySessionStore {
     capacity: usize,
-    tickets:
-        std::sync::Mutex<alloc::collections::VecDeque<(Option<alloc::string::String>, Ticket)>>,
+    entries: std::sync::Mutex<alloc::collections::VecDeque<(Option<String>, Kept)>>,
+}
+
+/// What a [`MemorySessionStore`] keeps.
+#[cfg(feature = "std")]
+enum Kept {
+    Ticket(Ticket),
+    Tls12(Tls12Session),
 }
 
 #[cfg(feature = "std")]
 impl MemorySessionStore {
-    /// A store that keeps at most `capacity` tickets.
+    /// A store that keeps at most `capacity` tickets and sessions.
     pub fn new(capacity: usize) -> Self {
         Self {
             capacity,
-            tickets: std::sync::Mutex::new(alloc::collections::VecDeque::new()),
+            entries: std::sync::Mutex::new(alloc::collections::VecDeque::new()),
         }
     }
 
-    /// How many tickets the store holds.
+    /// How many tickets and sessions the store holds.
     pub fn len(&self) -> usize {
-        self.tickets.lock().map_or(0, |tickets| tickets.len())
+        self.entries.lock().map_or(0, |entries| entries.len())
     }
 
-    /// Whether the store holds no ticket.
+    /// Whether the store holds nothing.
     pub fn is_empty(&self) -> bool {
         self.len() == 0
+    }
+
+    fn keep(&self, server_name: Option<&str>, kept: Kept) {
+        if self.capacity == 0 {
+            return;
+        }
+        let Ok(mut entries) = self.entries.lock() else {
+            return;
+        };
+        if entries.len() >= self.capacity {
+            entries.pop_front();
+        }
+        entries.push_back((server_name.map(String::from), kept));
+    }
+
+    fn take_where(
+        &self,
+        server_name: Option<&str>,
+        wanted: impl Fn(&Kept) -> bool,
+    ) -> Option<Kept> {
+        let mut entries = self.entries.lock().ok()?;
+        let index = entries
+            .iter()
+            .rposition(|(name, kept)| name.as_deref() == server_name && wanted(kept))?;
+        entries.remove(index).map(|(_, kept)| kept)
     }
 }
 
 #[cfg(feature = "std")]
 impl SessionStore for MemorySessionStore {
     fn put(&self, server_name: Option<&str>, ticket: Ticket) {
-        if self.capacity == 0 {
-            return;
-        }
-        let Ok(mut tickets) = self.tickets.lock() else {
-            return;
-        };
-        if tickets.len() >= self.capacity {
-            tickets.pop_front();
-        }
-        tickets.push_back((server_name.map(alloc::string::String::from), ticket));
+        self.keep(server_name, Kept::Ticket(ticket));
     }
 
     fn take(&self, server_name: Option<&str>) -> Option<Ticket> {
-        let mut tickets = self.tickets.lock().ok()?;
-        let index = tickets
-            .iter()
-            .rposition(|(name, _)| name.as_deref() == server_name)?;
-        tickets.remove(index).map(|(_, ticket)| ticket)
+        match self.take_where(server_name, |kept| matches!(kept, Kept::Ticket(_)))? {
+            Kept::Ticket(ticket) => Some(ticket),
+            Kept::Tls12(_) => None,
+        }
+    }
+
+    fn put_tls12(&self, server_name: Option<&str>, session: Tls12Session) {
+        self.keep(server_name, Kept::Tls12(session));
+    }
+
+    fn take_tls12(&self, server_name: Option<&str>) -> Option<Tls12Session> {
+        match self.take_where(server_name, |kept| matches!(kept, Kept::Tls12(_)))? {
+            Kept::Tls12(session) => Some(session),
+            Kept::Ticket(_) => None,
+        }
     }
 }
 
