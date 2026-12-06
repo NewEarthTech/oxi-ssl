@@ -246,6 +246,19 @@ fn sub_small(value: &[u8], small: u8) -> Vec<u8> {
     out
 }
 
+/// `a + b` for big-endian values of one length, one byte longer.
+fn add_big(a: &[u8], b: &[u8]) -> Vec<u8> {
+    let mut out = vec![0u8; a.len() + 1];
+    let mut carry = 0u16;
+    for i in (0..a.len()).rev() {
+        let sum = u16::from(a[i]) + u16::from(b[i]) + carry;
+        out[i + 1] = sum as u8;
+        carry = sum >> 8;
+    }
+    out[0] = carry as u8;
+    out
+}
+
 fn add_small(value: &[u8], small: u8) -> Vec<u8> {
     let mut out = value.to_vec();
     let mut carry = small;
@@ -695,7 +708,8 @@ fn parameters_are_checked_on_load_where_the_oracle_checks_them_later() {
     odd_10001[1250] = 1;
     let small_prime = [0x7f; 16];
     let fb_q_plus_2 = add_small(&fb_q, 2);
-    let fb_q_plus_1 = add_small(&fb_q, 1);
+    // 2 q is even, divides p - 1, and g^(2 q) = 1: only its parity is wrong.
+    let fb_2q = add_big(&fb_q, &fb_q);
     let p_minus_1 = sub_small(&p, 1);
     let p_plus_1 = add_small(&p, 1);
     use dh::Error as D;
@@ -767,9 +781,9 @@ fn parameters_are_checked_on_load_where_the_oracle_checks_them_later() {
             Error::Dh(D::InvalidSubgroupOrder),
         ),
         (
-            "q even",
+            "q even (2 q)",
             "DHX",
-            parameters_der(&[&fb_p, &fb_g, &fb_q_plus_1], &[]),
+            parameters_der(&[&fb_p, &fb_g, &fb_2q], &[]),
             Error::Dh(D::InvalidSubgroupOrder),
         ),
         (
@@ -858,36 +872,51 @@ fn parameters_are_checked_on_load_where_the_oracle_checks_them_later() {
 
 #[test]
 fn x942_extras_come_back_as_read() {
-    let (p, g, q) = fb_parameters();
+    let (fb_p, fb_g, fb_q) = fb_parameters();
+    let ffdhe = Group::Ffdhe2048.params();
+    let (p2, g2, q2) = (ffdhe.p(), ffdhe.g(), ffdhe.q().expect("q"));
+    // FB parameters with validationParms; ffdhe2048 with j = (p - 1) / q = 2
+    // and validationParms.
+    let cases = [
+        (fb_p.as_slice(), fb_g.as_slice(), fb_q.as_slice(), None),
+        (p2.as_slice(), g2.as_slice(), q2.as_slice(), Some(2u64)),
+    ];
     for oracle in oracles_or_skip("x942_extras_come_back_as_read") {
-        let seed = [0x5eu8; 28];
-        let mut writer = Writer::new();
-        writer.sequence(|w| {
-            w.unsigned_integer(&p);
-            w.unsigned_integer(&g);
-            w.unsigned_integer(&q);
-            w.sequence(|w| {
-                w.write(&BitString::new(0, &seed).expect("seed"));
-                w.write(&7u64);
+        for (p, g, q, j) in cases {
+            let seed = [0x5eu8; 28];
+            let mut writer = Writer::new();
+            writer.sequence(|w| {
+                w.unsigned_integer(p);
+                w.unsigned_integer(g);
+                w.unsigned_integer(q);
+                if let Some(j) = j {
+                    w.write(&j);
+                }
+                w.sequence(|w| {
+                    w.write(&BitString::new(0, &seed).expect("seed"));
+                    w.write(&7u64);
+                });
             });
-        });
-        let der = writer.into_vec();
-        let parameters = DhParameters::from_x942_der(&der).expect("reads validationParms");
-        assert_eq!(parameters.to_der(), der);
-        let ours = oxi_ssl::pem::encode("X9.42 DH PARAMETERS", &der);
-        let path = scratch("params.pem", ours.as_bytes());
-        let pem =
-            output(&oracle, &["pkeyparam", "-in", path_str(&path)]).expect("the oracle reads it");
-        assert_eq!(parameters.to_pem().into_bytes(), pem);
-        let path = scratch("params.pem", &pem);
-        let key_pem = output(&oracle, &["genpkey", "-paramfile", path_str(&path)]).expect("keygen");
-        let key = read_private(&key_pem);
-        assert_eq!(key.to_pem().as_bytes(), key_pem.as_slice());
-        let key_path = scratch("key.pem", &key_pem);
-        assert_eq!(
-            oracle_pubout(&oracle, &key_path),
-            key.public_key().to_pem().into_bytes()
-        );
+            let der = writer.into_vec();
+            let parameters =
+                DhParameters::from_x942_der(&der).expect("reads j and validationParms");
+            assert_eq!(parameters.to_der(), der);
+            let ours = oxi_ssl::pem::encode("X9.42 DH PARAMETERS", &der);
+            let path = scratch("params.pem", ours.as_bytes());
+            let pem = output(&oracle, &["pkeyparam", "-in", path_str(&path)])
+                .expect("the oracle reads it");
+            assert_eq!(parameters.to_pem().into_bytes(), pem);
+            let path = scratch("params.pem", &pem);
+            let key_pem =
+                output(&oracle, &["genpkey", "-paramfile", path_str(&path)]).expect("keygen");
+            let key = read_private(&key_pem);
+            assert_eq!(key.to_pem().as_bytes(), key_pem.as_slice());
+            let key_path = scratch("key.pem", &key_pem);
+            assert_eq!(
+                oracle_pubout(&oracle, &key_path),
+                key.public_key().to_pem().into_bytes()
+            );
+        }
     }
 }
 
@@ -951,5 +980,102 @@ fn a_private_value_length_of_zero_is_dropped_as_the_oracle_drops_it() {
         );
         let rewritten = output(&oracle, &["pkeyparam", "-in", path_str(&path)]).expect("reads");
         assert_eq!(rewritten, read.to_pem().into_bytes());
+    }
+}
+
+/// A DER PKCS#8 DH key with private value `x` in `group`, as PKCS #3.
+fn pkcs8_with_x(group: Group, x: &[u8]) -> Vec<u8> {
+    let parameters = DhParameters::Pkcs3(Pkcs3::new(group.params())).to_der();
+    let mut inner = Writer::new();
+    inner.unsigned_integer(x);
+    let x = inner.into_vec();
+    let mut writer = Writer::new();
+    writer.sequence(|w| {
+        w.write(&0u64);
+        w.sequence(|w| {
+            w.write(&ObjectIdentifier::from_dotted("1.2.840.113549.1.3.1"));
+            let mut reader = oxi_ssl::asn1::Reader::new(&parameters);
+            let element = reader.read_element().expect("parameters element");
+            w.element(element.tag(), element.contents());
+        });
+        w.element(oxi_ssl::asn1::Tag::OCTET_STRING, &x);
+    });
+    writer.into_vec()
+}
+
+#[test]
+fn private_values_out_of_range_are_refused_here_and_loaded_by_the_oracle() {
+    let params = Group::Ffdhe2048.params();
+    let q = params.q().expect("q");
+    let p = params.p();
+    let cases = [
+        ("0", vec![0u8]),
+        ("q", q.clone()),
+        ("p - 1", sub_small(&p, 1)),
+        ("p", p.clone()),
+    ];
+    let oracles =
+        oracles_or_skip("private_values_out_of_range_are_refused_here_and_loaded_by_the_oracle");
+    for (name, x) in cases {
+        let der = pkcs8_with_x(Group::Ffdhe2048, &x);
+        assert_eq!(
+            PrivateKey::from_der_with(&der, &DecodeOptions::default(), &mut TestRng(1)).err(),
+            Some(Error::InvalidPrivateKey),
+            "x = {name}"
+        );
+        for oracle in &oracles {
+            let path = scratch(
+                "x.pem",
+                oxi_ssl::pem::encode("PRIVATE KEY", &der).as_bytes(),
+            );
+            assert!(
+                output(oracle, &["pkey", "-in", path_str(&path), "-noout"]).is_ok(),
+                "{} loads x = {name}",
+                oracle.version
+            );
+            assert!(
+                output(
+                    oracle,
+                    &["pkey", "-in", path_str(&path), "-check", "-noout"]
+                )
+                .is_err(),
+                "{} checks x = {name}",
+                oracle.version
+            );
+        }
+    }
+}
+
+/// The recorded difference: in a named safe-prime group OpenSSL checks only
+/// the range of a peer's key and derives with one outside the subgroup of
+/// order q; oxi-ssl refuses it.
+#[test]
+fn keys_outside_the_subgroup_of_a_safe_prime_group_are_refused_here_only() {
+    for oracle in
+        oracles_or_skip("keys_outside_the_subgroup_of_a_safe_prime_group_are_refused_here_only")
+    {
+        for group in [Group::Ffdhe2048, Group::Modp2048] {
+            let params = group.params();
+            let parameters = DhParameters::Pkcs3(Pkcs3::new(params.clone())).to_der();
+            let y = sub_small(&params.p(), 2);
+            let der = spki("DH", &parameters, &y);
+            assert_eq!(
+                PublicKey::from_der(&der).err(),
+                Some(Error::Dh(dh::Error::InvalidPublicKey(
+                    PublicKeyProblem::NotInSubgroup
+                ))),
+                "{group}"
+            );
+            let key_path = scratch("key.pem", &oracle_key(&oracle, "DH", group, &[]));
+            let peer = scratch(
+                "peer.pem",
+                oxi_ssl::pem::encode("PUBLIC KEY", &der).as_bytes(),
+            );
+            assert!(
+                oracle_derive(&oracle, &key_path, &peer, true).is_ok(),
+                "{} {group}",
+                oracle.version
+            );
+        }
     }
 }

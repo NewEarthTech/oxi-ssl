@@ -409,19 +409,16 @@ fn j_fits(p: &[u8], q: &[u8], j: &[u8]) -> bool {
     }
 }
 
-/// A privateValueLength from 0 to 2^31 − 1.
+/// A privateValueLength of at most four octets; [`Pkcs3::with_private_value_length`]
+/// refuses one above 2^31 − 1.
 fn private_value_length(length: Integer<'_>) -> Result<u32, Error> {
     let bytes = magnitude(length)?;
     if bytes.len() > 4 {
         return Err(Error::InvalidParameters);
     }
-    let value = bytes
+    Ok(bytes
         .iter()
-        .fold(0u64, |acc, &byte| (acc << 8) | u64::from(byte));
-    if value > MAX_PRIVATE_VALUE_LENGTH {
-        return Err(Error::InvalidParameters);
-    }
-    u32::try_from(value).map_err(|_| Error::InvalidParameters)
+        .fold(0u32, |acc, &byte| (acc << 8) | u32::from(byte)))
 }
 
 /// A DH or DHX private key as a PKCS#8 file holds it.
@@ -533,4 +530,59 @@ pub(crate) fn public_key_bytes(key: &dh::PublicKey) -> Vec<u8> {
     let mut writer = Writer::new();
     writer.unsigned_integer(&key.to_bytes());
     writer.into_vec()
+}
+
+#[cfg(test)]
+mod tests {
+    use oxi_ssl_asn1::Writer;
+    use oxi_ssl_pkey::dh::{self, Group};
+
+    use super::{DhParameters, Pkcs3};
+    use crate::{DecodeOptions, Error, KeyAlgorithm};
+
+    fn pkcs3(p: &[u8], length: Option<u64>) -> alloc::vec::Vec<u8> {
+        let mut writer = Writer::new();
+        writer.sequence(|w| {
+            w.unsigned_integer(p);
+            w.unsigned_integer(&[2]);
+            if let Some(length) = length {
+                w.write(&length);
+            }
+        });
+        writer.into_vec()
+    }
+
+    #[test]
+    fn the_options_bound_the_modulus() {
+        let der = pkcs3(&Group::Ffdhe3072.params().p(), None);
+        let read = |bits| {
+            let options = DecodeOptions {
+                max_dh_modulus_bits: bits,
+                ..DecodeOptions::default()
+            };
+            DhParameters::from_der_with(KeyAlgorithm::Dh, &der, &options).err()
+        };
+        assert_eq!(read(3071), Some(Error::Dh(dh::Error::ModulusTooLarge)));
+        assert_eq!(read(3072), None);
+    }
+
+    #[test]
+    fn private_value_lengths_stop_at_2_to_the_31_minus_1() {
+        let p = Group::Ffdhe2048.params().p();
+        let longest = DhParameters::from_pkcs3_der(&pkcs3(&p, Some((1 << 31) - 1)));
+        let Ok(DhParameters::Pkcs3(parameters)) = longest else {
+            panic!("reads 2^31 - 1");
+        };
+        assert_eq!(parameters.private_value_length(), Some((1 << 31) - 1));
+        assert_eq!(
+            DhParameters::from_pkcs3_der(&pkcs3(&p, Some(1 << 31))).err(),
+            Some(Error::InvalidParameters)
+        );
+        assert_eq!(
+            Pkcs3::new(Group::Ffdhe2048.params())
+                .with_private_value_length(1 << 31)
+                .err(),
+            Some(Error::InvalidParameters)
+        );
+    }
 }

@@ -414,7 +414,59 @@ fn write_be(x: &Uint, out: &mut [u8]) {
 
 #[cfg(test)]
 mod tests {
+    use super::super::Group;
     use super::*;
+
+    /// `value - small`, big-endian at the same length.
+    fn minus(value: &[u8], small: u8) -> Vec<u8> {
+        let mut out = value.to_vec();
+        let mut borrow = small;
+        for byte in out.iter_mut().rev() {
+            let (next, under) = byte.overflowing_sub(borrow);
+            *byte = next;
+            borrow = u8::from(under);
+        }
+        out
+    }
+
+    #[test]
+    fn private_values_must_lie_from_1_to_q_minus_1() {
+        for group in [Group::Ffdhe2048, Group::Dh2048_224] {
+            let params = group.params();
+            let q = params.q().unwrap_or_default();
+            let p = params.p();
+            for (x, valid) in [
+                (vec![0u8], false),
+                (vec![1u8], true),
+                (minus(&q, 1), true),
+                (q.clone(), false),
+                (minus(&p, 1), false),
+                (p.clone(), false),
+            ] {
+                let refused = PrivateKey::from_bytes(&params, &x).err();
+                let expected = (!valid).then_some(Error::InvalidPrivateKey);
+                assert_eq!(refused, expected, "{group}");
+            }
+        }
+    }
+
+    /// In a safe-prime group a quadratic non-residue, such as `p - 2` when
+    /// `p = 7 mod 8`, lies outside the subgroup of order `q`, and 2, the
+    /// generator, inside it.
+    #[test]
+    fn safe_prime_groups_refuse_keys_outside_the_subgroup() {
+        for group in [Group::Ffdhe2048, Group::Modp1536, Group::Ffdhe8192] {
+            let params = group.params();
+            let p = params.p();
+            assert_eq!(
+                PublicKey::new(&params, &minus(&p, 2)).err(),
+                Some(Error::InvalidPublicKey(PublicKeyProblem::NotInSubgroup)),
+                "{group}"
+            );
+            assert!(PublicKey::new(&params, &[2]).is_ok(), "{group}");
+            assert!(PublicKey::new(&params, &[4]).is_ok(), "{group}");
+        }
+    }
 
     #[test]
     fn strip_leading_zeros_matches_a_plain_strip() {
