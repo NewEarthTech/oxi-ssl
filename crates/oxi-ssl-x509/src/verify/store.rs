@@ -51,38 +51,47 @@ pub(crate) struct StoredCrl {
 }
 
 /// Where the store found a CRL, which says when revocation checking may use
-/// it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Found {
-    /// Given as a CRL, a `-CRLfile` or in a `-CAfile`: always.
-    Given,
-    /// Only in a hashed directory's CRL files whose names carry these
-    /// hashes: once the issuer of a certificate checked has one of them.
-    /// Both oracles open `H.rN` only when they look up the CRLs of an issuer
-    /// whose name hashes to H, then keep every CRL it holds, whatever its
-    /// issuer (docs/research/x509-oracle.md).
-    Filed(BTreeSet<u32>),
+/// it. Both oracles look in two places: first among the CRLs given to check
+/// against (`-CRLfile`), and in the store (a `-CAfile`'s CRLs, and the
+/// hashed directory's files they open) only when none of those is a
+/// candidate in scope; a delta CRL comes from the place its complete CRL
+/// came from (docs/research/x509-oracle.md).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Found {
+    /// Given to check against: [`TrustStore::add_crl`] or a `-CRLfile`.
+    pub(crate) listed: bool,
+    /// In the store from a `-CAfile`.
+    stored: bool,
+    /// In the store from the hashed directory's CRL files of these name
+    /// hashes, once a lookup has opened one: both oracles open `H.rN` only
+    /// when they look in the store for the CRLs of an issuer whose name
+    /// hashes to H, then keep every CRL it holds, whatever its issuer.
+    filed: BTreeSet<u32>,
+}
+
+/// Where a CRL was added from.
+#[derive(Clone, Copy)]
+enum Place {
+    Listed,
+    Stored,
+    Filed(u32),
 }
 
 impl Found {
-    /// Whether a lookup of these name hashes has opened a file holding the
-    /// CRL.
-    pub(crate) fn opened(&self, looked_up: &[u32]) -> bool {
-        match self {
-            Self::Given => true,
-            Self::Filed(hashes) => looked_up.iter().any(|hash| hashes.contains(hash)),
-        }
+    /// Whether the store holds the CRL once lookups of these name hashes
+    /// have opened their files.
+    pub(crate) fn in_store(&self, looked_up: &[u32]) -> bool {
+        self.stored || looked_up.iter().any(|hash| self.filed.contains(hash))
     }
 
-    /// Takes in that the same CRL was also found in the file of `hash`, or
-    /// given when `hash` is `None`.
-    fn widen(&mut self, hash: Option<u32>) {
-        match (self, hash) {
-            (Self::Filed(hashes), Some(hash)) => {
-                hashes.insert(hash);
+    /// Takes in that the CRL was also added from `place`.
+    fn add(&mut self, place: Place) {
+        match place {
+            Place::Listed => self.listed = true,
+            Place::Stored => self.stored = true,
+            Place::Filed(hash) => {
+                self.filed.insert(hash);
             }
-            (found @ Self::Filed(_), None) => *found = Self::Given,
-            (Self::Given, _) => {}
         }
     }
 }
@@ -253,7 +262,7 @@ impl StoredCrl {
             entry_issuers,
             issuer,
             crl,
-            found: Found::Given,
+            found: Found::default(),
         }
     }
 }
@@ -396,7 +405,8 @@ impl TrustStore {
 
     /// Adds every certificate of PEM text, as `-CAfile` reads a bundle,
     /// with the trust settings of each `TRUSTED CERTIFICATE` block, and
-    /// every `X509 CRL` block, which `-CAfile` reads too. A CRL block that
+    /// every `X509 CRL` block, which `-CAfile` reads too, to the store's own
+    /// CRLs ([`TrustStore::add_crl`] says when they are searched). A CRL block that
     /// does not read keeps the whole text from loading, as both oracles
     /// refuse a `-CAfile` holding one: skipping it could hide a revocation
     /// it lists.
@@ -410,7 +420,7 @@ impl TrustStore {
         let blocks = trusted_blocks(text)?;
         let crls = CertificateRevocationList::from_pem_all(text)?;
         crls.into_iter().for_each(|crl| {
-            self.add_crl(crl);
+            self.add_found(crl, Place::Stored);
         });
         Ok(blocks
             .into_iter()
@@ -418,34 +428,35 @@ impl TrustStore {
             .sum())
     }
 
-    /// Adds a CRL for revocation checking. A CRL already in the store, byte
-    /// for byte, is not added twice. Returns whether it was added.
+    /// Adds a CRL to check against, as `-CRLfile` gives one. A CRL already
+    /// in the store, byte for byte, is not added twice. Returns whether it
+    /// was added.
     ///
-    /// CRLs are searched in the order added, and of two that rank the same
-    /// the first added is used, so to rank them as `openssl verify` does,
-    /// add the `-CRLfile` CRLs before reading `-CAfile` and `-CApath`.
+    /// For each certificate checked, the CRLs added here are searched first,
+    /// in the order added, and of two that rank the same the first added is
+    /// used; the CRLs [`TrustStore::add_pem`] and
+    /// [`TrustStore::add_hashed_files`] read are searched beside them only
+    /// when none of these is a candidate in scope, as `openssl verify` does.
     pub fn add_crl(&mut self, crl: CertificateRevocationList) -> bool {
-        self.add_found(crl, None)
+        self.add_found(crl, Place::Listed)
     }
 
-    /// Adds a CRL given, or found in the hashed directory's file of `hash`.
-    /// A CRL already in the store is not added twice, and is from then on
-    /// used wherever either copy would be.
-    fn add_found(&mut self, crl: CertificateRevocationList, hash: Option<u32>) -> bool {
+    /// Adds a CRL found in `place`. A CRL already in the store, byte for
+    /// byte, is not added twice, and is from then on used wherever either
+    /// copy would be.
+    fn add_found(&mut self, crl: CertificateRevocationList, place: Place) -> bool {
         let digest = held_digest(crl.to_der());
+        self.filed_crls |= matches!(place, Place::Filed(_));
         if let Some(stored) = self
             .crl_places
             .get(&digest)
             .and_then(|&place| self.crls.get_mut(place))
         {
-            stored.found.widen(hash);
+            stored.found.add(place);
             return false;
         }
         let mut stored = StoredCrl::new(crl);
-        if let Some(hash) = hash {
-            stored.found = Found::Filed(BTreeSet::from([hash]));
-            self.filed_crls = true;
-        }
+        stored.found.add(place);
         self.crl_places.insert(digest, self.crls.len());
         self.crls.push(stored);
         true
@@ -484,18 +495,11 @@ impl TrustStore {
         &self.crls
     }
 
-    /// The name hashes whose hashed-directory CRL files both oracles have
-    /// opened by the time they check the certificate at the end of `path`
-    /// (target first): those of the issuers of it and of every certificate
-    /// below it, which they check first. Empty when no CRL came from such a
+    /// The name hash a lookup of `issuer`'s CRLs in the store opens the
+    /// hashed directory's files of, or `None` when no CRL came from such a
     /// file.
-    pub(crate) fn looked_up(&self, path: &[&crate::verify::Facts<'_>]) -> Vec<u32> {
-        if !self.filed_crls {
-            return Vec::new();
-        }
-        path.iter()
-            .map(|facts| subject_hash(facts.certificate.issuer()))
-            .collect()
+    pub(crate) fn lookup_hash(&self, issuer: &crate::Name) -> Option<u32> {
+        self.filed_crls.then(|| subject_hash(issuer))
     }
 
     /// Reads a `-CAfile`: PEM text holding certificates, or one DER
@@ -525,13 +529,15 @@ impl TrustStore {
     /// files that do not read, are skipped.
     ///
     /// Every CRL of a CRL file is kept, whatever its issuer, but it is used
-    /// only once the file would be opened: when the issuer of the
-    /// certificate checked, or of one checked below it, has the hash
-    /// `HHHHHHHH`, as both oracles open those files only when they look up
-    /// such an issuer's CRLs, from the target up, and never for a
-    /// distribution point's cRLIssuer. A CRL file that does not read is
-    /// never skipped: no CRL is then used for an issuer with its hash,
-    /// whose certificates' revocation checks fail with
+    /// only once the file would be opened: when the store is searched for
+    /// the CRLs of a certificate whose issuer has the hash `HHHHHHHH`, or of
+    /// one checked below it, as both oracles open those files only when
+    /// they look in the store for such an issuer's CRLs (the CRLs
+    /// [`TrustStore::add_crl`] gives having none in scope), from the target
+    /// up, and never for a distribution point's cRLIssuer. A CRL file that
+    /// does not read is never skipped: when the store is searched for an
+    /// issuer with its hash, no CRL is used, and the certificate's
+    /// revocation check fails with
     /// [`VerifyErrorKind::UnableToGetCrl`](crate::VerifyErrorKind::UnableToGetCrl),
     /// since that file's CRL might be the one that revokes. Returns how
     /// many certificates were added.
@@ -561,7 +567,7 @@ impl TrustStore {
                 match CertificateRevocationList::from_pem_all(contents) {
                     Ok(lists) => {
                         for list in lists {
-                            self.add_found(list, Some(hash));
+                            self.add_found(list, Place::Filed(hash));
                         }
                     }
                     Err(_) => {

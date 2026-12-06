@@ -49,7 +49,8 @@ const UNSUPPORTED: [(&str, &str); 1] = [("-x509_strict", "no strict mode in the 
 /// arguments hold (empty for any); and the rule. A run is labelled
 /// `CASE` for its first variant, so `CASE*` takes all three.
 ///
-/// All but [`CRL_PATH_LINES`] are the library's: in each, `verify_report`
+/// All but [`CRL_PATH_LINES`] and `leaf-anchor-issuer-clean`'s
+/// `(untrusted)` mark are the library's: in each, `verify_report`
 /// gives another verdict, another sequence of errors, or other policy sets
 /// than OpenSSL, and the command prints what the report says, as it does
 /// wherever the two agree.
@@ -137,7 +138,7 @@ const DIFFERENCES: &[(&str, &str, &str)] = &[
     (
         "revocation/issuer/leaf-anchor-issuer-clean",
         "-partial_chain",
-        "with -partial_chain a target the trust store holds is a trust anchor and ends the path, so -show_chain prints it alone; both oracles build on to its issuer in the store and print both, with the same verdict",
+        "with -partial_chain a target the trust store holds is the trust anchor and the chain built on above it is marked (untrusted) nowhere, as both oracles print it and ChainCertificate::untrusted says; the command marks its issuer from -untrusted by origin instead, the command's own difference",
     ),
     (
         "revocation/capath/revoking-then-undecodable-block-in-one-file",

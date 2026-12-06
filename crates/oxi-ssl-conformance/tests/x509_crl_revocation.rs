@@ -706,7 +706,7 @@ fn a_capath_crl_file_that_does_not_read_is_never_skipped() {
     let root = issue(1, "root", &root_key, "root", &root_key, vec![ca.clone()]);
     let int = issue(2, "root", &root_key, "int", &int_key, vec![ca]);
     // The leaf names X as the cRLIssuer of one point; int's own CRL, clean,
-    // comes as a -CRLfile would.
+    // comes from the store, as a -CAfile's would, or as a -CRLfile would.
     let points = CrlDistributionPoints(vec![DistributionPoint {
         distribution_point: Some(DistributionPointName::FullName(vec![GeneralName::Uri(
             "http://crl.example/a".into(),
@@ -729,7 +729,7 @@ fn a_capath_crl_file_that_does_not_read_is_never_skipped() {
     let hash = |text: &str| format!("{:08x}", subject_hash(&name(text)));
     let garbage = b"-----BEGIN X509 CRL-----\nMAMCAQU=\n-----END X509 CRL-----\n";
     let mut run = 0;
-    let mut verdict = |file: Option<(&str, bool)>, extended: bool| {
+    let mut verdict = |file: Option<(&str, bool)>, extended: bool, listed: bool| {
         run += 1;
         let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("capath-unreadable-{run}"));
         let _ = fs::remove_dir_all(&dir);
@@ -745,7 +745,11 @@ fn a_capath_crl_file_that_does_not_read_is_never_skipped() {
         }
         let mut store = TrustStore::new();
         let loaded = store.add_ca_path(&dir).map_err(|err| err.kind());
-        store.add_crl(clean.clone());
+        if listed {
+            store.add_crl(clean.clone());
+        } else {
+            store.add_pem(clean.to_pem().as_bytes()).expect("CRL");
+        }
         let mut options = VerifyOptions::new(DateTime::new(2026, 6, 1, 0, 0, 0).expect("date"));
         options.crl_check = CrlCheck::Target;
         options.extended_crl = extended;
@@ -757,15 +761,34 @@ fn a_capath_crl_file_that_does_not_read_is_never_skipped() {
     };
     let unreadable = Err(std::io::ErrorKind::InvalidData);
     let no_crl = Err((VerifyErrorKind::UnableToGetCrl, 0));
-    assert_eq!(verdict(None, true), (Ok(1), Ok(())));
-    // Both oracles skip such a file and pass the leaf on the clean CRL;
-    // oxi-ssl takes the file for one that might revoke.
-    assert_eq!(verdict(Some(("int", true)), false), (unreadable, no_crl));
-    assert_eq!(verdict(Some(("int", false)), false), (unreadable, no_crl));
+    assert_eq!(verdict(None, true, false), (Ok(1), Ok(())));
+    // Searching the store opens int's file: both oracles skip it and pass
+    // the leaf on the clean CRL; oxi-ssl takes the file for one that
+    // might revoke.
+    assert_eq!(
+        verdict(Some(("int", true)), false, false),
+        (unreadable, no_crl)
+    );
+    assert_eq!(
+        verdict(Some(("int", false)), false, false),
+        (unreadable, no_crl)
+    );
+    // A clean CRL given to check against serves the leaf, so the store is
+    // not searched and int's file never opened, as in both oracles.
+    assert_eq!(
+        verdict(Some(("int", true)), false, true),
+        (unreadable, Ok(()))
+    );
     // Both oracles never open the files of a cRLIssuer's hash, so one
     // that does not read hides nothing, with -extended_crl or without.
-    assert_eq!(verdict(Some(("X", true)), false), (unreadable, Ok(())));
-    assert_eq!(verdict(Some(("X", true)), true), (unreadable, Ok(())));
+    assert_eq!(
+        verdict(Some(("X", true)), false, false),
+        (unreadable, Ok(()))
+    );
+    assert_eq!(
+        verdict(Some(("X", true)), true, false),
+        (unreadable, Ok(()))
+    );
 }
 
 /// The runs `DIFFERENCES` lists accept any answer, so the stricter one is
