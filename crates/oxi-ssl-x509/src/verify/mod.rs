@@ -44,7 +44,7 @@ mod work;
 pub use error::{VerifyError, VerifyErrorKind};
 pub use identity::{IpAddress, ReferenceIdentity};
 pub use names::subject_hash;
-pub use purpose::Purpose;
+pub use purpose::{PossibleCa, Purpose, PurposeFit};
 pub use report::{
     ChainCertificate, Continuation, Origin, PolicySets, ValidPolicy, VerifyEvent, VerifyReport,
 };
