@@ -200,6 +200,11 @@ pub enum Error {
     /// none; TLS 1.2 has no `certificate_required` alert, so this sends
     /// `handshake_failure`, as OpenSSL does (RFC 5246 §7.4.6).
     NoCertificate,
+    /// A TLS 1.2 resumption without the extended master secret of the
+    /// session it resumes: a ClientHello that offers a session but not the
+    /// extension, or a ServerHello that resumes one without it (RFC 7627
+    /// §5.3). Sends `handshake_failure`, as OpenSSL does.
+    ExtendedMasterSecretRequired,
 }
 
 impl Error {
@@ -266,7 +271,9 @@ impl Error {
             Self::TooMuchEarlyData => AlertDescription::UnexpectedMessage,
             Self::KeyUpdateUnavailable => AlertDescription::InternalError,
             Self::InappropriateFallback => AlertDescription::InappropriateFallback,
-            Self::InsecureRenegotiation | Self::NoCertificate => AlertDescription::HandshakeFailure,
+            Self::InsecureRenegotiation
+            | Self::NoCertificate
+            | Self::ExtendedMasterSecretRequired => AlertDescription::HandshakeFailure,
         }
     }
 }
@@ -338,6 +345,9 @@ impl core::fmt::Display for Error {
             Self::InappropriateFallback => "client fell back to a lower version than the server's",
             Self::InsecureRenegotiation => "secure renegotiation not offered or not empty",
             Self::NoCertificate => "client certificate required",
+            Self::ExtendedMasterSecretRequired => {
+                "resumption without the session's extended master secret"
+            }
         })
     }
 }
@@ -419,10 +429,11 @@ mod tests {
             (Error::InappropriateFallback, A::InappropriateFallback),
             (Error::InsecureRenegotiation, A::HandshakeFailure),
             (Error::NoCertificate, A::HandshakeFailure),
+            (Error::ExtendedMasterSecretRequired, A::HandshakeFailure),
         ];
         for (error, alert) in table {
             assert_eq!(error.alert(), alert, "{error:?}");
         }
-        assert_eq!(table.len(), 62, "a row per variant");
+        assert_eq!(table.len(), 63, "a row per variant");
     }
 }

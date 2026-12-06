@@ -10,10 +10,13 @@ mod record_limit;
 mod records;
 mod refusals;
 mod resumption;
+mod rsa_timing;
 mod server_name;
 mod signatures;
 mod tls12;
+mod tls12_exchange;
 mod tls12_refusals;
+mod tls12_resumption;
 mod verifier;
 
 use alloc::boxed::Box;
@@ -46,7 +49,7 @@ pub(crate) fn self_signed(key: &PrivateKey, serial: u64) -> Certificate {
     );
     let rsa_issuer;
     let signer = match key {
-        PrivateKey::Rsa(_) => {
+        PrivateKey::Rsa(_) | PrivateKey::RsaPss { .. } => {
             rsa_issuer = ed25519_key(250);
             &rsa_issuer
         }
