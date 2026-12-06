@@ -522,8 +522,12 @@ fn both_oracles_verify_what_oxi_ssl_signs() {
     eprintln!("{verified} oxi-ssl messages verified by the oracles");
 }
 
+/// RFC 6211 section 3.1 makes a mismatched algorithm protection attribute
+/// fail; 4.1.1 does not check the attribute and passes the message, which
+/// oxi-ssl refuses with the reason 4.1.1 gives the attribute rules it
+/// does check.
 #[test]
-fn the_oracle_checks_cms_algorithm_protection() {
+fn a_wrong_algorithm_protection_passes_the_oracle_and_fails_here() {
     let Some(oracle) = oracles().into_iter().find(|oracle| oracle.at_least(4, 0)) else {
         eprintln!("SKIP: no 4.x oracle");
         return;
@@ -558,11 +562,11 @@ fn the_oracle_checks_cms_algorithm_protection() {
         .signed_data()
         .expect("signed")
         .verify(&store, &options);
-    eprintln!(
-        "oracle on a wrong algorithm protection: {refused:?}; oxi-ssl: {:?}",
-        ours.as_ref().err()
+    assert_eq!(refused, None, "4.1.1 passes it");
+    assert_eq!(
+        ours.err(),
+        Some(oxi_ssl::cms::Error::AttributeError { signer: 0 })
     );
-    assert_eq!(refused.is_some(), ours.is_err());
 }
 
 /// Signs `msg.txt` with `oracle`'s `cms -sign -nodetach` and `args`, whose

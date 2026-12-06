@@ -66,7 +66,10 @@ pub enum Error {
     /// The signed attributes break RFC 5652 section 11's rules: a
     /// content-type or message-digest attribute missing, repeated, or
     /// with other than one value, a signing time repeated or with other
-    /// than one value, or a countersignature among them.
+    /// than one value, or a countersignature among them; or a content type
+    /// other than the eContentType, or a CMS algorithm protection attribute
+    /// that does not name the SignerInfo's algorithms (RFC 6211), which
+    /// OpenSSL does not check.
     AttributeError {
         /// The signer.
         signer: usize,

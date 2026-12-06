@@ -69,6 +69,31 @@ impl AlgorithmIdentifier {
             .map(|(_, oid)| Self::new(oid.clone()))
     }
 
+    /// Whether `other` is the same algorithm modulo encoding (RFC 6211
+    /// section 3): the same identifier with the same parameters, NULL and
+    /// absent parameters counting as the same (RFC 3370 section 2.1), and
+    /// RSASSA-PSS parameters compared as values, a default written out
+    /// equal to one left out.
+    pub fn same_as(&self, other: &Self) -> bool {
+        if self.oid != other.oid {
+            return false;
+        }
+        let null_or_absent =
+            |parameters: Option<&[u8]>| matches!(parameters, None | Some([0x05, 0x00]));
+        if self.parameters == other.parameters
+            || (null_or_absent(self.parameters()) && null_or_absent(other.parameters()))
+        {
+            return true;
+        }
+        match (
+            SignatureAlgorithm::from_der(&self.to_der()),
+            SignatureAlgorithm::from_der(&other.to_der()),
+        ) {
+            (Ok(SignatureAlgorithm::RsaPss(a)), Ok(SignatureAlgorithm::RsaPss(b))) => a == b,
+            _ => false,
+        }
+    }
+
     /// Writes the SEQUENCE.
     pub fn encode(&self, writer: &mut Writer) {
         writer.sequence(|w| {

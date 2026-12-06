@@ -232,17 +232,19 @@ impl Attributes {
     }
 
     /// Whether the attributes keep RFC 5652 section 11's rules as OpenSSL
-    /// 4.1.1 checks them, as signed attributes when `signed` is set and
-    /// unsigned ones otherwise. Signed attributes carry exactly one
-    /// content type and one message digest, each with one value, and at
-    /// most one signing time with one value, and no countersignature;
-    /// unsigned ones carry none of those three.
+    /// 4.1.1 checks them, and RFC 6211 section 2's, which it does not
+    /// check, as signed attributes when `signed` is set and unsigned ones
+    /// otherwise. Signed attributes carry exactly one content type and one
+    /// message digest, each with one value, at most one signing time and
+    /// one CMS algorithm protection, each with one value, and no
+    /// countersignature; unsigned ones carry none of those four.
     pub(crate) fn follows_rules(&self, signed: bool) -> bool {
-        let rules: [(&ObjectIdentifier, Occurs); 4] = if signed {
+        let rules: [(&ObjectIdentifier, Occurs); 5] = if signed {
             [
                 (&oid::CONTENT_TYPE, Occurs::Once),
                 (&oid::MESSAGE_DIGEST, Occurs::Once),
                 (&oid::SIGNING_TIME, Occurs::AtMostOnce),
+                (&oid::CMS_ALGORITHM_PROTECTION, Occurs::AtMostOnce),
                 (&oid::COUNTERSIGNATURE, Occurs::Never),
             ]
         } else {
@@ -250,6 +252,7 @@ impl Attributes {
                 (&oid::CONTENT_TYPE, Occurs::Never),
                 (&oid::MESSAGE_DIGEST, Occurs::Never),
                 (&oid::SIGNING_TIME, Occurs::Never),
+                (&oid::CMS_ALGORITHM_PROTECTION, Occurs::Never),
                 (&oid::COUNTERSIGNATURE, Occurs::Any),
             ]
         };
@@ -326,6 +329,22 @@ pub struct AlgorithmProtection {
 }
 
 impl AlgorithmProtection {
+    /// Whether the attribute protects a SignerInfo's `digest_algorithm`
+    /// and `signature_algorithm` (RFC 6211 section 3.1): it names the same
+    /// two, modulo encoding, and no MAC algorithm.
+    pub fn protects(
+        &self,
+        digest_algorithm: &AlgorithmIdentifier,
+        signature_algorithm: &AlgorithmIdentifier,
+    ) -> bool {
+        self.mac_algorithm.is_none()
+            && self.digest_algorithm.same_as(digest_algorithm)
+            && self
+                .signature_algorithm
+                .as_ref()
+                .is_some_and(|protected| protected.same_as(signature_algorithm))
+    }
+
     /// Parses the attribute's value.
     ///
     /// # Errors

@@ -2,8 +2,8 @@
 //! every message `scripts/cms-fixtures.sh` wrote (`cms/verdicts.tsv`):
 //! each run's arguments become [`VerifyOptions`], and oxi-ssl must pass
 //! the runs the oracle passes and fail the others with the oracle's
-//! outcome, but for the runs `DIFFERENCES` lists with the rule behind
-//! oxi-ssl's answer.
+//! outcome, but for the runs `DIFFERENCES` and `REFUSED` list with the
+//! rule behind oxi-ssl's answer.
 
 #![forbid(unsafe_code)]
 
@@ -26,6 +26,42 @@ const DIFFERENCES: &[(&str, &str, &str, &str)] = &[(
     "no content | content verify error",
     "RFC 5652 section 5.4, RFC 8419 section 3, RFC 9882 section 3.3 and RFC 9814 section 4: without signed attributes an EdDSA, ML-DSA or SLH-DSA signature covers the eContent, which the message carries; 4.1.1 verifies the same signature over detached content but loses attached content when the scheme signs the message itself",
 )];
+
+/// Messages both oracles pass and oxi-ssl refuses, with the reason it
+/// gives and the rule: RFC checks OpenSSL leaves out, which an honest
+/// signer never fails.
+const REFUSED: &[(&str, &str, &str)] = &[
+    (
+        "crafted/content-type-other.der",
+        "attribute error",
+        "RFC 5652 section 11.1: the content-type attribute value MUST match the eContentType",
+    ),
+    (
+        "crafted/algorithm-protection-digest.der",
+        "attribute error",
+        "RFC 6211 section 3.1: the attribute's digestAlgorithm MUST be the SignerInfo's",
+    ),
+    (
+        "crafted/algorithm-protection-signature.der",
+        "attribute error",
+        "RFC 6211 section 3.1: the attribute's signatureAlgorithm MUST be the SignerInfo's",
+    ),
+    (
+        "crafted/algorithm-protection-mac.der",
+        "attribute error",
+        "RFC 6211 section 2: in a SignerInfo the attribute names a signatureAlgorithm and no macAlgorithm",
+    ),
+    (
+        "crafted/algorithm-protection-two-values.der",
+        "attribute error",
+        "RFC 6211 section 2: the attribute MUST have a single value",
+    ),
+    (
+        "crafted/algorithm-protection-unsigned.der",
+        "attribute error",
+        "RFC 6211 section 2: the attribute MUST NOT be an unsigned attribute",
+    ),
+];
 
 fn cms_dir(version: &str) -> PathBuf {
     vectors_dir().join("oracle").join(version).join("cms")
@@ -165,6 +201,14 @@ fn verification_matches_both_oracles() {
                     true
                 }
                 (Err(error), "FAIL") => same_outcome(error, chain, version),
+                (Err(error), "OK")
+                    if REFUSED
+                        .iter()
+                        .any(|(file, reason, _)| *file == name && error.reason() == *reason) =>
+                {
+                    differences += 1;
+                    true
+                }
                 _ => false,
             };
             if !agrees {

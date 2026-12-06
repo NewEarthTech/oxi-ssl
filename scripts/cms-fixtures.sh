@@ -520,6 +520,21 @@ resign('unknown-twice', attrs + [attr(oid('06032a0304'), tlv(0x05, b''))] * 2, n
 resign('attributes-unsorted', list(reversed(sorted(attrs))), sort=False, note='the signed attributes sent in reverse DER order, signed in DER order')
 resign('attributes-indefinite', attrs, form='indefinite', note='the signed attributes sent with an indefinite length')
 
+AP = oid('06092a864886f70d010934')
+SHA512, SHA256 = (oid('060960864801650304020' + x) for x in ('3', '1'))
+ED25519_ID, ED448_ID = oid('06032b6570'), oid('06032b6571')
+
+def protection(digest, signature=ED25519_ID, tag=0xa1, digest_params=b''):
+    return tlv(0x30, tlv(0x30, digest + digest_params) + (tlv(tag, signature) if signature else b''))
+
+resign('algorithm-protection', attrs + [attr(AP, protection(SHA512))], note='a CMS algorithm protection attribute naming the signer\'s algorithms')
+resign('algorithm-protection-null', attrs + [attr(AP, protection(SHA512, digest_params=b'\x05\x00'))], note='a CMS algorithm protection attribute naming the signer\'s digest with NULL parameters')
+resign('algorithm-protection-digest', attrs + [attr(AP, protection(SHA256))], note='a CMS algorithm protection attribute naming SHA-256, not SHA-512')
+resign('algorithm-protection-signature', attrs + [attr(AP, protection(SHA512, ED448_ID))], note='a CMS algorithm protection attribute naming Ed448, not Ed25519')
+resign('algorithm-protection-mac', attrs + [attr(AP, protection(SHA512, oid('06082b06010505080102'), 0xa2))], note='a CMS algorithm protection attribute naming a MAC algorithm, not the signature algorithm')
+resign('algorithm-protection-two-values', attrs + [attr(AP, protection(SHA512), protection(SHA512))], note='a CMS algorithm protection attribute with two values')
+resign('algorithm-protection-unsigned', attrs, unsigned=[attr(AP, protection(SHA512))], note='a CMS algorithm protection attribute among unsigned attributes')
+
 cades_base, cades_attrs = load(cades)
 SC = oid('060b2a864886f70d010910022f')
 
