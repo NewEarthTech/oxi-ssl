@@ -142,7 +142,6 @@ mod poly;
 mod rounding;
 mod sampling;
 
-use alloc::vec;
 use alloc::vec::Vec;
 
 use oxi_ssl_hash::{Algorithm, Hasher};
@@ -151,6 +150,8 @@ use zeroize::Zeroizing;
 
 use internal::{Private, Public};
 pub use params::ParameterSet;
+
+use crate::reveal::draw_secret;
 
 /// The longest context string FIPS 204 allows (Algorithm 2, line 1).
 const MAX_CONTEXT_LEN: usize = 255;
@@ -221,12 +222,13 @@ const fn hash_oid(arc: u8) -> [u8; 11] {
     ]
 }
 
-/// HashML-DSA's OID and PH(M) for `hash` (Algorithm 4, lines 10 to 22).
+/// HashML-DSA's OID and PH(M) for `hash` (Algorithm 4, lines 10 to 22),
+/// PH(M) in the first bytes of the array, as many as the length says.
 /// FIPS 204 section 5.4 allows any approved hash function or XOF whose
 /// strength matches the parameter set's; Algorithm 4 spells out SHA-256,
 /// SHA-512, and SHAKE128 with a 256-bit output. SHAKE256 gives 512 bits.
 /// SHA-1 is not approved for signatures, so it is refused.
-fn prehash(hash: Algorithm, message: &[u8]) -> Result<([u8; 11], Vec<u8>), Error> {
+fn prehash(hash: Algorithm, message: &[u8]) -> Result<([u8; 11], [u8; 64], usize), Error> {
     let (arc, len) = match hash {
         Algorithm::Sha256 => (1, 32),
         Algorithm::Sha384 => (2, 48),
@@ -244,20 +246,14 @@ fn prehash(hash: Algorithm, message: &[u8]) -> Result<([u8; 11], Vec<u8>), Error
     };
     let mut hasher = Hasher::new(hash);
     hasher.update(message);
-    let mut digest = vec![0u8; len];
+    let mut digest = [0u8; 64];
     let finished = if hash.is_xof() {
-        hasher.finalize_xof_into(&mut digest)
+        hasher.finalize_xof_into(&mut digest[..len])
     } else {
-        hasher.finalize_into(&mut digest)
+        hasher.finalize_into(&mut digest[..len])
     };
     finished.map_err(|_| Error::UnsupportedHash)?;
-    Ok((hash_oid(arc), digest))
-}
-
-/// Writes the deterministic variant's rnd, all zero (Algorithm 2, line 5).
-fn deterministic(rnd: &mut [u8; 32]) -> Result<(), Error> {
-    *rnd = [0; 32];
-    Ok(())
+    Ok((hash_oid(arc), digest, len))
 }
 
 /// What a stack wipe follows: building a private key (key generation or
@@ -408,10 +404,19 @@ impl SigningKey {
     ///
     /// [`Error::Random`] when `rng` fails.
     pub fn generate(set: ParameterSet, rng: &mut impl Rng) -> Result<Self, Error> {
+        Self::generate_dyn(set, rng)
+    }
+
+    /// [`Self::generate`] through a `dyn` generator: the library then holds
+    /// one body whatever generator the caller uses, so the constant-time
+    /// scan (`scripts/ct-scans/ml-dsa.scan`) starts at it with the
+    /// generator's state secret and sees ξ from the draw on.
+    #[inline(never)]
+    fn generate_dyn(set: ParameterSet, rng: &mut dyn Rng) -> Result<Self, Error> {
         // ξ is drawn inside the stack wipe, so no frame outside it holds ξ.
         let key = building!(set, wrap => {
             let mut seed = Zeroizing::new([0u8; 32]);
-            rng.fill_bytes(&mut *seed).map_err(Error::Random)?;
+            draw_secret(rng, &mut *seed).map_err(Error::Random)?;
             Ok(wrap(Private::from_seed(&seed)))
         });
         key.map(Self)
@@ -471,10 +476,7 @@ impl SigningKey {
     ///
     /// [`Error::AttemptLimit`] when 814 candidates in a row are rejected.
     pub fn sign_internal(&self, message: &[u8], rnd: &[u8; 32]) -> Result<Vec<u8>, Error> {
-        self.sign_pieces(&[message], |out| {
-            *out = *rnd;
-            Ok(())
-        })
+        self.sign_pieces(&[message], None, rnd)
     }
 
     /// ML-DSA.Sign (FIPS 204 Algorithm 2): the hedged signature of
@@ -491,10 +493,19 @@ impl SigningKey {
         context: &[u8],
         rng: &mut impl Rng,
     ) -> Result<Vec<u8>, Error> {
+        self.sign_dyn(message, context, rng)
+    }
+
+    /// [`Self::sign`] through a `dyn` generator, as [`Self::generate`] is.
+    #[inline(never)]
+    fn sign_dyn(
+        &self,
+        message: &[u8],
+        context: &[u8],
+        rng: &mut dyn Rng,
+    ) -> Result<Vec<u8>, Error> {
         let prefix = domain_prefix(0, context)?;
-        self.sign_pieces(&[&prefix, context, message], |out| {
-            rng.fill_bytes(out).map_err(Error::Random)
-        })
+        self.sign_pieces(&[&prefix, context, message], Some(rng), &[0; 32])
     }
 
     /// The deterministic variant of [`sign`](Self::sign): rnd is all zero,
@@ -507,7 +518,7 @@ impl SigningKey {
     /// [`Error::AttemptLimit`] when 814 candidates in a row are rejected.
     pub fn sign_deterministic(&self, message: &[u8], context: &[u8]) -> Result<Vec<u8>, Error> {
         let prefix = domain_prefix(0, context)?;
-        self.sign_pieces(&[&prefix, context, message], deterministic)
+        self.sign_pieces(&[&prefix, context, message], None, &[0; 32])
     }
 
     /// HashML-DSA.Sign (FIPS 204 Algorithm 4): the hedged signature of the
@@ -526,11 +537,26 @@ impl SigningKey {
         hash: Algorithm,
         rng: &mut impl Rng,
     ) -> Result<Vec<u8>, Error> {
+        self.sign_prehash_dyn(message, context, hash, rng)
+    }
+
+    /// [`Self::sign_prehash`] through a `dyn` generator, as
+    /// [`Self::generate`] is.
+    #[inline(never)]
+    fn sign_prehash_dyn(
+        &self,
+        message: &[u8],
+        context: &[u8],
+        hash: Algorithm,
+        rng: &mut dyn Rng,
+    ) -> Result<Vec<u8>, Error> {
         let prefix = domain_prefix(1, context)?;
-        let (oid, digest) = prehash(hash, message)?;
-        self.sign_pieces(&[&prefix, context, &oid, &digest], |out| {
-            rng.fill_bytes(out).map_err(Error::Random)
-        })
+        let (oid, digest, len) = prehash(hash, message)?;
+        self.sign_pieces(
+            &[&prefix, context, &oid, &digest[..len]],
+            Some(rng),
+            &[0; 32],
+        )
     }
 
     /// The deterministic variant of [`sign_prehash`](Self::sign_prehash).
@@ -548,8 +574,8 @@ impl SigningKey {
         hash: Algorithm,
     ) -> Result<Vec<u8>, Error> {
         let prefix = domain_prefix(1, context)?;
-        let (oid, digest) = prehash(hash, message)?;
-        self.sign_pieces(&[&prefix, context, &oid, &digest], deterministic)
+        let (oid, digest, len) = prehash(hash, message)?;
+        self.sign_pieces(&[&prefix, context, &oid, &digest[..len]], None, &[0; 32])
     }
 
     /// Sign_internal (FIPS 204 Algorithm 7) given μ, which the caller
@@ -568,19 +594,27 @@ impl SigningKey {
     }
 
     /// Sign_internal of the message string M′ given as consecutive pieces,
-    /// with rnd written by `fill_rnd` inside the stack wipe, so no frame
-    /// outside it holds rnd.
+    /// with rnd drawn from `rng` inside the stack wipe, so no frame outside
+    /// it holds rnd, or without one, `given` (all zero for the deterministic
+    /// variant). μ, which is public, is computed before the wipe. Out of line and not generic, so that the constant-time scan
+    /// (`scripts/ct-scans/ml-dsa.scan`) reaches it whatever the generator.
+    #[inline(never)]
     fn sign_pieces(
         &self,
         message: &[&[u8]],
-        fill_rnd: impl FnOnce(&mut [u8; 32]) -> Result<(), Error>,
+        rng: Option<&mut dyn Rng>,
+        given: &[u8; 32],
     ) -> Result<Vec<u8>, Error> {
         let set = self.parameter_set();
         with_key!(&self.0, PrivateKey, key => {
+            let mu = key.public.mu(message);
             wiping_stack(set, Operation::Sign, move || {
                 let mut rnd = Zeroizing::new([0u8; 32]);
-                fill_rnd(&mut rnd)?;
-                let signature = key.sign_mu(&key.public.mu(message), &rnd);
+                match rng {
+                    Some(rng) => draw_secret(rng, &mut *rnd).map_err(Error::Random)?,
+                    None => *rnd = *given,
+                }
+                let signature = key.sign_mu(&mu, &rnd);
                 signature.ok_or(Error::AttemptLimit)
             })
         })
@@ -676,8 +710,11 @@ impl VerifyingKey {
         signature: &[u8],
     ) -> Result<(), Error> {
         let prefix = domain_prefix(1, context)?;
-        let (oid, digest) = prehash(hash, message)?;
-        self.verify_mu(&self.mu(&[&prefix, context, &oid, &digest]), signature)
+        let (oid, digest, len) = prehash(hash, message)?;
+        self.verify_mu(
+            &self.mu(&[&prefix, context, &oid, &digest[..len]]),
+            signature,
+        )
     }
 
     /// Verify_internal (FIPS 204 Algorithm 8) given μ, from line 8 on.
