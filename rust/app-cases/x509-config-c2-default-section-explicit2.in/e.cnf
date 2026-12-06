@@ -1,0 +1,5 @@
+x=2
+[ default ]
+y=3
+[e]
+nsComment=$x$y

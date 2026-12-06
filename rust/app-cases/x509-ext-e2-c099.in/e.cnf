@@ -1,0 +1,4 @@
+[e]
+policyConstraints=@p
+[p]
+requireExplicitPolicy=3

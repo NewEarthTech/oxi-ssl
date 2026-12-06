@@ -1,0 +1,4 @@
+x509: Bad format "P12"; must be one of:  pem der
+x509: Invalid format "P12" for option -CAform
+x509: Use -help for summary.
+[..]

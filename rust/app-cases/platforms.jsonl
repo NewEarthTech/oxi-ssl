@@ -11,3 +11,37 @@
 {"name": "pkeyutl-inkey-directory", "only": "unix", "why": "Windows cannot open a folder as a file"}
 {"name": "rand-rand-two-files", "only": "unix", "why": "the -rand list separator is ';' on Windows, so a.bin:b.bin names one file there"}
 {"name": "pkey-passin-fd-stdout", "only": "linux", "why": "fd:1 is the write end of the pipe stdout is recorded into, which oxi-ssl tells from /proc/self/fdinfo; Windows reads no descriptor but 0"}
+{"name": "genpkey-dh-ffdhe2048", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "genpkey-dh-ffdhe3072", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "genpkey-dh-ffdhe4096", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "genpkey-dh-ffdhe6144", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "genpkey-dh-ffdhe8192", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "genpkey-dh-modp-1536", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "genpkey-dh-modp-2048", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "genpkey-dh-modp-3072", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "genpkey-dh-modp-4096", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "genpkey-dh-modp-6144", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "genpkey-dh-modp-8192", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "genpkey-dh-dh-1024-160", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "genpkey-dh-dh-2048-224", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "genpkey-dh-dh-2048-256", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "genpkey-dhx-ffdhe2048", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "genpkey-dhx-modp-1536", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "genpkey-dhx-dh-1024-160", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "genpkey-dhx-dh-2048-256", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "genpkey-dh-group-any-case", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "genpkey-dh-by-oid", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "genpkey-dhx-by-name", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "genpkey-dhx-dhpublicnumber", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "genpkey-dh-priv-len-224", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "genpkey-dh-priv-len-2047", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "genpkey-dh-priv-len-300", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "genpkey-dh-priv-len-0", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "genpkey-dh-priv-len-minus-1", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "genpkey-dh-priv-len-0x12c", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "genpkey-dhx-priv-len-160", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "genpkey-dh-priv-len-before-group", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "genpkey-dh-rfc5114-1", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "genpkey-dh-rfc5114-2", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "genpkey-dh-rfc5114-3", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "genpkey-dhx-rfc5114-then-group", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}

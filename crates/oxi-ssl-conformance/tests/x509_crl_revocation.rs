@@ -77,6 +77,42 @@ const DIFFERENCES: &[(&str, &str, &str, &str)] = &[
         "RFC 5280 section 5.3: a CRL with a critical entry extension that cannot be processed must not be used, so a certificateIssuer that does not decode makes the CRL unusable (36); both oracles let that entry belong to no issuer and use the CRL",
     ),
     (
+        "*",
+        "revocation/capath/der-clean-then-null-params-both-clean",
+        "-crl_check",
+        "an Ed25519 identifier with NULL parameters, which RFC 8410 forbids, in and outside the TBSCertList: both oracles verify the signature whatever the parameters when the two identifiers match, and pass the leaf on that clean CRL; oxi-ssl reads the CRL and fails its signature (8)",
+    ),
+    (
+        "*",
+        "revocation/capath/revoking-then-undecodable-block-in-one-file",
+        "-crl_check",
+        UNREADABLE_CAPATH_CRL,
+    ),
+    (
+        "*",
+        "revocation/capath/clean-then-undecodable",
+        "-crl_check",
+        UNREADABLE_CAPATH_CRL,
+    ),
+    (
+        "*",
+        "revocation/capath/undecodable-then-revoking",
+        "-crl_check",
+        UNREADABLE_CAPATH_CRL,
+    ),
+    (
+        "3.5.10",
+        "revocation/trust/int-anchor-int-revoked-by-root",
+        "-crl_check_all",
+        TRUST_SETTINGS_ANCHOR_3510,
+    ),
+    (
+        "3.5.10",
+        "revocation/trust/int-anchor-plus-root-stored-int-revoked",
+        "-crl_check_all",
+        TRUST_SETTINGS_ANCHOR_3510,
+    ),
+    (
         "3.5.10",
         "revocation/anchor/namesake",
         "-partial_chain",
@@ -100,7 +136,16 @@ const DIFFERENCES: &[(&str, &str, &str, &str)] = &[
         "-crl_check_all",
         "4.1.1 checks no trust anchor under -crl_check_all, the target anchored by -partial_chain included; 3.5.10 checks the anchored target and finds it revoked (23)",
     ),
+    (
+        "3.5.10",
+        "revocation/anchor/real-and-key-id-copy",
+        "-crl_check_all",
+        "4.1.1 checks no trust anchor under -crl_check_all, the target anchored by -partial_chain included; 3.5.10 checks the anchored target, whose only CRL the namesake signed, and the real issuer's key does not verify it (8), the answer both oracles give under -crl_check",
+    ),
 ];
+
+const UNREADABLE_CAPATH_CRL: &str = "a -CApath CRL file that does not read is never skipped, since the CRL it holds might revoke: its issuer gets no CRL (3); both oracles use the blocks of the file before the one that does not decode, and go on to the next file";
+const TRUST_SETTINGS_ANCHOR_3510: &str = "a trust anchor that only its trust settings make one is checked under -crl_check_all, and its issuer is not on the path, so no CRL can be used (3), as 4.1.1 says, which with -partial_chain checks no anchor; 3.5.10 checks the root's CRL with the anchor's own key (8), under -partial_chain too";
 
 /// One error line: the number, the depth and the text.
 type ErrorLine = (u32, u32, String);
@@ -234,7 +279,9 @@ fn inputs(
         if option == "-CAfile" {
             store.add_ca_file(dir.join(&value)).ok()?;
         } else {
-            store.add_ca_path(dir.join(&value)).expect("CA path");
+            // A CRL file that does not read leaves its issuer with no CRL;
+            // the rest loads, as both oracles go on past it.
+            let _ = store.add_ca_path(dir.join(&value));
         }
     }
     let target = certificates(&target.expect("target")).remove(0);
@@ -601,4 +648,181 @@ fn an_indirect_crl_serves_only_the_points_that_name_its_issuer() {
         verdict("http://crl.example/b"),
         Err((VerifyErrorKind::DifferentCrlScope, 0))
     );
+}
+
+#[test]
+fn a_capath_crl_file_that_does_not_read_is_never_skipped() {
+    use oxi_ssl::asn1::DateTime;
+    use oxi_ssl::pkcs::PrivateKey;
+    use oxi_ssl::pkey::ed25519::SigningKey;
+    use oxi_ssl::x509::name::attribute;
+    use oxi_ssl::x509::{
+        Algorithm, AttributeValue, BasicConstraints, CertificateBuilder, CrlBuilder,
+        CrlDistributionPoints, DistributionPoint, DistributionPointName, Extension, GeneralName,
+        Name, Validity, VerifyErrorKind, subject_hash,
+    };
+    let name = |text: &str| {
+        Name::from_attributes([(attribute::COMMON_NAME, AttributeValue::Utf8(text.into()))])
+    };
+    let date = |year| DateTime::new(year, 1, 1, 0, 0, 0).expect("date");
+    let key = |seed: u8| PrivateKey::from(SigningKey::from_seed(&[seed; 32]));
+    let (root_key, int_key, leaf_key) = (key(1), key(2), key(4));
+    let algorithm = Algorithm::for_key(root_key.algorithm(), None).expect("Ed25519");
+    let validity = Validity::new(date(2026), date(2036));
+    let ca = Extension::from_value(
+        true,
+        &BasicConstraints {
+            ca: true,
+            path_len_constraint: None,
+        },
+    );
+    let issue = |serial: u64,
+                 issuer: &str,
+                 signer: &PrivateKey,
+                 subject: &str,
+                 key: &PrivateKey,
+                 extensions: Vec<Extension>| {
+        let mut builder = CertificateBuilder::new(
+            serial.into(),
+            name(issuer),
+            validity,
+            name(subject),
+            &key.public_key(),
+        );
+        for extension in extensions {
+            builder = builder.extension(extension);
+        }
+        builder
+            .sign_deterministic(signer, algorithm)
+            .expect("certificate")
+    };
+    let root = issue(1, "root", &root_key, "root", &root_key, vec![ca.clone()]);
+    let int = issue(2, "root", &root_key, "int", &int_key, vec![ca]);
+    // The leaf names X as the cRLIssuer of one point; int's own CRL, clean,
+    // comes as a -CRLfile would.
+    let points = CrlDistributionPoints(vec![DistributionPoint {
+        distribution_point: Some(DistributionPointName::FullName(vec![GeneralName::Uri(
+            "http://crl.example/a".into(),
+        )])),
+        reasons: None,
+        crl_issuer: Some(vec![GeneralName::DirectoryName(name("X"))]),
+    }]);
+    let leaf = issue(
+        4,
+        "int",
+        &int_key,
+        "leaf",
+        &leaf_key,
+        vec![Extension::from_value(false, &points)],
+    );
+    let clean = CrlBuilder::new(name("int"), date(2026))
+        .next_update(date(2036))
+        .sign_deterministic(&int_key, algorithm)
+        .expect("crl");
+    let hash = |text: &str| format!("{:08x}", subject_hash(&name(text)));
+    let garbage = b"-----BEGIN X509 CRL-----\nMAMCAQU=\n-----END X509 CRL-----\n";
+    let mut run = 0;
+    let mut verdict = |file: Option<(&str, bool)>, extended: bool| {
+        run += 1;
+        let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("capath-unreadable-{run}"));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("dir");
+        fs::write(dir.join(format!("{}.0", hash("root"))), root.to_pem()).expect("root");
+        if let Some((issuer, opens)) = file {
+            let path = dir.join(format!("{}.r0", hash(issuer)));
+            if opens {
+                fs::write(path, garbage).expect("crl");
+            } else {
+                fs::create_dir(path).expect("a directory, which does not open as a file");
+            }
+        }
+        let mut store = TrustStore::new();
+        let loaded = store.add_ca_path(&dir).map_err(|err| err.kind());
+        store.add_crl(clean.clone());
+        let mut options = VerifyOptions::new(DateTime::new(2026, 6, 1, 0, 0, 0).expect("date"));
+        options.crl_check = CrlCheck::Target;
+        options.extended_crl = extended;
+        let verdict = verify(&leaf, std::slice::from_ref(&int), &store, &options)
+            .map(|_| ())
+            .map_err(|err| (err.kind(), err.depth()));
+        fs::remove_dir_all(&dir).expect("clean up");
+        (loaded, verdict)
+    };
+    let unreadable = Err(std::io::ErrorKind::InvalidData);
+    let no_crl = Err((VerifyErrorKind::UnableToGetCrl, 0));
+    assert_eq!(verdict(None, true), (Ok(1), Ok(())));
+    // Both oracles skip such a file and pass the leaf on the clean CRL;
+    // oxi-ssl takes the file for one that might revoke.
+    assert_eq!(verdict(Some(("int", true)), false), (unreadable, no_crl));
+    assert_eq!(verdict(Some(("int", false)), false), (unreadable, no_crl));
+    assert_eq!(verdict(Some(("X", true)), false), (unreadable, Ok(())));
+    assert_eq!(verdict(Some(("X", true)), true), (unreadable, no_crl));
+}
+
+#[test]
+fn a_revocation_hook_checks_the_certificates_below_the_trust_anchor() {
+    use std::cell::RefCell;
+
+    use oxi_ssl::asn1::DateTime;
+    use oxi_ssl::pkcs::PrivateKey;
+    use oxi_ssl::pkey::ed25519::SigningKey;
+    use oxi_ssl::x509::name::attribute;
+    use oxi_ssl::x509::{
+        Algorithm, AttributeValue, BasicConstraints, CertificateBuilder, Extension, Name,
+        Revocation, Validity, VerifyError, verify_with,
+    };
+    /// Records the depths it is asked to check.
+    struct Recorder(RefCell<Vec<usize>>);
+    impl Revocation for Recorder {
+        fn check(&self, _: &[&Certificate], depth: usize, _: DateTime) -> Result<(), VerifyError> {
+            self.0.borrow_mut().push(depth);
+            Ok(())
+        }
+    }
+    let name = |text: &str| {
+        Name::from_attributes([(attribute::COMMON_NAME, AttributeValue::Utf8(text.into()))])
+    };
+    let date = |year| DateTime::new(year, 1, 1, 0, 0, 0).expect("date");
+    let key = |seed: u8| PrivateKey::from(SigningKey::from_seed(&[seed; 32]));
+    let (root_key, int_key, leaf_key) = (key(1), key(2), key(4));
+    let algorithm = Algorithm::for_key(root_key.algorithm(), None).expect("Ed25519");
+    let issue =
+        |serial: u64, issuer: &str, signer: &PrivateKey, subject: &str, key: &PrivateKey| {
+            let mut builder = CertificateBuilder::new(
+                serial.into(),
+                name(issuer),
+                Validity::new(date(2026), date(2036)),
+                name(subject),
+                &key.public_key(),
+            );
+            if subject != "leaf" {
+                builder = builder.extension(Extension::from_value(
+                    true,
+                    &BasicConstraints {
+                        ca: true,
+                        path_len_constraint: None,
+                    },
+                ));
+            }
+            builder
+                .sign_deterministic(signer, algorithm)
+                .expect("certificate")
+        };
+    let root = issue(1, "root", &root_key, "root", &root_key);
+    let int = issue(2, "root", &root_key, "int", &int_key);
+    let leaf = issue(4, "int", &int_key, "leaf", &leaf_key);
+    let depths = |stored: &Certificate, partial_chain: bool| {
+        let mut store = TrustStore::new();
+        store.add(stored.clone());
+        let mut options = VerifyOptions::new(DateTime::new(2026, 6, 1, 0, 0, 0).expect("date"));
+        options.partial_chain = partial_chain;
+        let hook = Recorder(RefCell::new(Vec::new()));
+        let path = verify_with(&leaf, std::slice::from_ref(&int), &store, &options, &hook)
+            .expect("verifies");
+        (path.certificates().len(), hook.0.into_inner())
+    };
+    assert_eq!(depths(&root, false), (3, vec![0, 1]));
+    // The stored leaf anchors the path under -partial_chain; its issuer is
+    // built on above it, and nothing is below the anchor.
+    assert_eq!(depths(&leaf, true), (2, vec![]));
 }

@@ -396,6 +396,28 @@ pub fn object_name(oid: &ObjectIdentifier) -> Option<(&'static str, &'static str
         .map(|&(_, short, long)| (short, long))
 }
 
+/// The object identifier a short or long name names, as OpenSSL looks one
+/// up for `-subj`, configuration files and `ASN1:OID:`: a short name
+/// first, then a long name, matched with case significant, so `CN` and
+/// `commonName` name 2.5.4.3 and `cn` names nothing. No name in 4.1.1's
+/// table is one object's short name and another's long name.
+///
+/// ```
+/// use oxi_ssl_x509::name::{attribute, object_by_name};
+///
+/// assert_eq!(object_by_name("CN"), Some(attribute::COMMON_NAME));
+/// assert_eq!(object_by_name("commonName"), Some(attribute::COMMON_NAME));
+/// assert_eq!(object_by_name("cn"), None);
+/// ```
+pub fn object_by_name(name: &str) -> Option<ObjectIdentifier> {
+    let contents = objects::OBJECTS
+        .iter()
+        .find(|(_, short, _)| *short == name)
+        .or_else(|| objects::OBJECTS.iter().find(|(_, _, long)| *long == name))
+        .map(|&(contents, _, _)| contents)?;
+    <ObjectIdentifier as oxi_ssl_asn1::Primitive>::decode(contents).ok()
+}
+
 impl Name {
     /// The name as `openssl` prints it under `flags` in `context`, as
     /// octets: without `utf8`, characters up to 0xff print as one octet

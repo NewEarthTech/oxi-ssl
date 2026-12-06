@@ -1,0 +1,254 @@
+//! One TLS connection over a socket: the sans-I/O [`Connection`] fed the
+//! socket's bytes and stdin's from the event channel, with the byte
+//! counts `s_client` prints.
+
+use std::collections::VecDeque;
+use std::io::Write;
+use std::net::{Shutdown, TcpStream};
+use std::sync::mpsc::Receiver;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use oxi_ssl::tls::{Connection, Error, UnixTime};
+
+use super::hello::{Capture, Offer};
+use super::input::Event;
+
+/// The record header: type, version, and length (RFC 9846 §5.1).
+const HEADER: usize = 5;
+
+/// The system clock as the connection takes it.
+pub fn now() -> UnixTime {
+    UnixTime(
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |elapsed| elapsed.as_secs()),
+    )
+}
+
+/// Why a handshake did not finish.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Failure {
+    /// The connection failed; the alert it sent is on the wire.
+    Tls(Error),
+    /// The socket failed.
+    Socket,
+}
+
+/// A connection's socket and the events it waits on.
+pub struct Link<'e> {
+    /// Which connection the socket's events belong to.
+    id: u64,
+    socket: TcpStream,
+    events: &'e Receiver<Event>,
+    /// Stdin events that came while the connection was not reading stdin.
+    pending: VecDeque<Event>,
+    /// Bytes from the socket that do not yet make a whole record.
+    partial: Vec<u8>,
+    /// The bytes read and written up to the end of the handshake.
+    pub handshake_read: usize,
+    /// See [`Link::handshake_read`].
+    pub handshake_written: usize,
+    written: usize,
+    /// Whether the peer closed the socket.
+    pub net_ended: bool,
+    /// The client's first ClientHello, on a server that asked for it.
+    capture: Option<Capture>,
+}
+
+impl<'e> Link<'e> {
+    /// A link for connection `id` over `socket`; the socket's bytes come
+    /// to `events` from [`super::input::pump_socket`].
+    pub fn new(
+        id: u64,
+        socket: TcpStream,
+        events: &'e Receiver<Event>,
+        pending: VecDeque<Event>,
+    ) -> Self {
+        Self {
+            id,
+            socket,
+            events,
+            pending,
+            partial: Vec::new(),
+            handshake_read: 0,
+            handshake_written: 0,
+            written: 0,
+            net_ended: false,
+            capture: None,
+        }
+    }
+
+    /// Keeps the ClientHello the handshake reads, for [`Link::offer`].
+    pub fn capture_hello(&mut self) {
+        self.capture = Some(Capture::default());
+    }
+
+    /// What the client's ClientHello offered, once it has come.
+    pub fn offer(&self) -> Option<Offer> {
+        self.capture.as_ref().and_then(Capture::offer)
+    }
+
+    /// The stdin events this link has not handed out, for the next one.
+    pub fn into_pending(self) -> VecDeque<Event> {
+        let _ = self.socket.shutdown(Shutdown::Both);
+        self.pending
+    }
+
+    /// The socket.
+    pub fn socket(&self) -> &TcpStream {
+        &self.socket
+    }
+
+    /// Sends what the connection has written.
+    ///
+    /// # Errors
+    ///
+    /// When the socket fails.
+    pub fn flush(&mut self, connection: &mut Connection) -> Result<(), Failure> {
+        let output = connection.take_output();
+        if output.is_empty() {
+            return Ok(());
+        }
+        self.written += output.len();
+        self.socket
+            .write_all(&output)
+            .and_then(|()| self.socket.flush())
+            .map_err(|_| Failure::Socket)
+    }
+
+    /// Writes `bytes` to the socket as they are, outside TLS.
+    pub fn write_raw(&mut self, bytes: &[u8]) {
+        let _ = self.socket.write_all(bytes);
+    }
+
+    /// Runs the handshake to its end, a record at a time, so the bytes it
+    /// read are counted as the oracle counts them.
+    ///
+    /// # Errors
+    ///
+    /// The error that ended the connection, whose alert has been sent.
+    pub fn handshake(&mut self, connection: &mut Connection) -> Result<(), Failure> {
+        let result = self.run_handshake(connection);
+        self.handshake_written = self.written;
+        result
+    }
+
+    fn run_handshake(&mut self, connection: &mut Connection) -> Result<(), Failure> {
+        self.flush(connection)?;
+        while connection.is_handshaking() {
+            let Some(bytes) = self.wait_net() else {
+                let result = connection.end_of_input();
+                self.flush(connection)?;
+                return Err(Failure::Tls(
+                    result.err().unwrap_or(Error::ConnectionClosed),
+                ));
+            };
+            self.partial.extend_from_slice(&bytes);
+            while connection.is_handshaking() {
+                let Some(len) = record_len(&self.partial) else {
+                    break;
+                };
+                let record: Vec<u8> = self.partial.drain(..len).collect();
+                if let Some(capture) = &mut self.capture {
+                    capture.record(&record);
+                }
+                self.handshake_read += len;
+                let result = connection.receive(&record, now());
+                self.flush(connection)?;
+                result.map_err(Failure::Tls)?;
+            }
+        }
+        let rest = std::mem::take(&mut self.partial);
+        if !rest.is_empty() {
+            let result = connection.receive(&rest, now());
+            self.flush(connection)?;
+            result.map_err(Failure::Tls)?;
+        }
+        Ok(())
+    }
+
+    /// The next bytes from the socket, keeping stdin events for later;
+    /// `None` once the socket has ended.
+    fn wait_net(&mut self) -> Option<Vec<u8>> {
+        if self.net_ended {
+            return None;
+        }
+        loop {
+            match self.events.recv() {
+                Ok(Event::Net(id, bytes)) if id == self.id => return Some(bytes),
+                Ok(Event::NetEnd(id)) if id == self.id => {
+                    self.net_ended = true;
+                    return None;
+                }
+                Ok(Event::Net(..) | Event::NetEnd(_)) => {}
+                Ok(event) => self.pending.push_back(event),
+                Err(_) => {
+                    self.net_ended = true;
+                    return None;
+                }
+            }
+        }
+    }
+
+    /// The next event for this connection: a stdin event kept earlier,
+    /// then whatever comes. Events of earlier connections are dropped.
+    /// With `stdin` false, stdin events are kept for later and only the
+    /// socket's are handed out.
+    pub fn next(&mut self, stdin: bool) -> Event {
+        // The socket goes first, as in the oracle's loop: what has come
+        // from the peer is handled before the next chunk of stdin.
+        while let Ok(event) = self.events.try_recv() {
+            match event {
+                Event::Net(id, bytes) if id == self.id => return Event::Net(id, bytes),
+                Event::NetEnd(id) if id == self.id => {
+                    self.net_ended = true;
+                    return Event::NetEnd(id);
+                }
+                Event::Net(..) | Event::NetEnd(_) => {}
+                event => self.pending.push_back(event),
+            }
+        }
+        if stdin && let Some(event) = self.pending.pop_front() {
+            return event;
+        }
+        if !stdin {
+            return match self.wait_net() {
+                Some(bytes) => Event::Net(self.id, bytes),
+                None => Event::NetEnd(self.id),
+            };
+        }
+        loop {
+            match self.events.recv() {
+                Ok(Event::Net(id, bytes)) if id == self.id => return Event::Net(id, bytes),
+                Ok(Event::NetEnd(id)) if id == self.id => {
+                    self.net_ended = true;
+                    return Event::NetEnd(id);
+                }
+                Ok(Event::Net(..) | Event::NetEnd(_)) => {}
+                Ok(event) => return event,
+                Err(_) => return Event::InputEnd,
+            }
+        }
+    }
+}
+
+/// The length of the whole record at the start of `bytes`, header
+/// included, once all of it has arrived.
+fn record_len(bytes: &[u8]) -> Option<usize> {
+    let header = bytes.get(..HEADER)?;
+    let len = HEADER + usize::from(u16::from_be_bytes([header[3], header[4]]));
+    (bytes.len() >= len).then_some(len)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::record_len;
+
+    #[test]
+    fn records_are_whole_once_their_length_has_arrived() {
+        assert_eq!(record_len(&[22, 3, 3, 0]), None);
+        assert_eq!(record_len(&[22, 3, 3, 0, 2, 1]), None);
+        assert_eq!(record_len(&[22, 3, 3, 0, 2, 1, 2, 9]), Some(7));
+        assert_eq!(record_len(&[21, 3, 3, 0, 0]), Some(5));
+    }
+}

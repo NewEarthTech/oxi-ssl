@@ -1,0 +1,3 @@
+Certificate may not verify: error hostname mismatch
+Hostname other.example does NOT match certificate
+[..]

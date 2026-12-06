@@ -1,0 +1,6 @@
+[e]
+subjectAltName=@alt
+[alt]
+DNS.1=a.example
+DNS.2=b.example
+IP=10.0.0.1

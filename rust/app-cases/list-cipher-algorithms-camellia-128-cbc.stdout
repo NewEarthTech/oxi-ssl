@@ -1,0 +1,5 @@
+Legacy:
+  CAMELLIA-128-CBC
+Provided:
+  { 1.2.392.200011.61.1.1.1.2, CAMELLIA-128-CBC, CAMELLIA128 } @ default
+[..]

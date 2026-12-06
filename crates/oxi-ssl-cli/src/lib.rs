@@ -20,10 +20,16 @@ macro_rules! say {
     }};
 }
 
+pub mod certtext;
 pub mod commands;
+pub mod config;
+pub mod dn;
 pub mod keys;
+pub mod net;
 pub mod opts;
 pub mod stream;
+pub mod verification;
+pub mod x509v3;
 
 use std::io::Write;
 

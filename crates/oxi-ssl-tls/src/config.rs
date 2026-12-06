@@ -399,7 +399,7 @@ const DEFAULT_DHE_GROUPS: [NamedGroup; 2] = [NamedGroup::Ffdhe2048, NamedGroup::
 /// Every supported scheme, post-quantum first, in the order the oracle's
 /// client lists them: the TLS 1.3 CertificateVerify schemes, and the
 /// `rsa_pkcs1` ones TLS 1.2 signs with too.
-const DEFAULT_SCHEMES: [SignatureScheme; 29] = [
+pub(crate) const DEFAULT_SCHEMES: [SignatureScheme; 29] = [
     SignatureScheme::MlDsa65,
     SignatureScheme::MlDsa87,
     SignatureScheme::MlDsa44,
@@ -1021,6 +1021,16 @@ impl ServerConfig {
     /// authentication, no cookie, two tickets after each full handshake
     /// and one after each resumption, each valid for two hours, and no
     /// 0-RTT data.
+    ///
+    /// With no certificate, in `certificates` or by name, the server
+    /// needs a pre-shared key ([`psk`](ServerConfigBuilder::psk)) and
+    /// serves the TLS 1.2 PSK, ECDHE_PSK, and DHE_PSK suites alone, as
+    /// `s_server -nocert` does; a client that offers none of them gets
+    /// `handshake_failure`, as from OpenSSL's server. Such a server runs
+    /// TLS 1.2 only, as if `protocol_versions` named it alone, since TLS
+    /// 1.3 here takes no external pre-shared key and a full TLS 1.3
+    /// handshake needs a certificate; a configuration of TLS 1.3 alone
+    /// without a certificate is [`Error::InvalidConfig`].
     pub fn builder(certificates: Vec<CertifiedKey>) -> ServerConfigBuilder {
         ServerConfigBuilder {
             config: Self {
@@ -1122,7 +1132,9 @@ impl ServerConfig {
                 by_name: true,
             });
         }
-        if !self.certificates.default.is_empty() {
+        // The default set, which is empty, so no suite that needs a
+        // certificate runs, on a server of pre-shared keys alone.
+        if !self.certificates.default.is_empty() || self.certificates.by_name.is_empty() {
             return Ok(CertificateChoice {
                 candidates: &self.certificates.default,
                 by_name: false,
@@ -1494,6 +1506,7 @@ impl ServerConfigBuilder {
                 .iter()
                 .any(|other| other.identity() == psk.identity())
         });
+        let has_psk = !psks.is_empty();
         if !psks_ok
             || config
                 .psk_identity_hint
@@ -1516,8 +1529,19 @@ impl ServerConfigBuilder {
                         .iter()
                         .any(|(other, _)| other.eq_ignore_ascii_case(name))
             });
-        let any = !certificates.default.is_empty() || !certificates.by_name.is_empty();
-        if !names_ok || !any || config.ticket_lifetime > MAX_TICKET_LIFETIME {
+        let certified = !certificates.default.is_empty() || !certificates.by_name.is_empty();
+        if !certified {
+            // A server of pre-shared keys alone, which TLS 1.2 serves.
+            config
+                .common
+                .versions
+                .retain(|version| *version == ProtocolVersion::Tls12);
+        }
+        if !names_ok
+            || !(certified || has_psk)
+            || config.common.versions.is_empty()
+            || config.ticket_lifetime > MAX_TICKET_LIFETIME
+        {
             return Err(Error::InvalidConfig);
         }
         config.certificates = Arc::new(certificates);

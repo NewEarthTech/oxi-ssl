@@ -6,12 +6,14 @@
 //! has the measurements):
 //!
 //! 1. A complete CRL is a candidate when its issuer's name is the
-//!    certificate's issuer's and a certificate with that name whose key its
-//!    authority key identifier allows can be found: the certificate's
-//!    issuer on the path, or, for a certificate the path does not hold the
-//!    issuer of, one in the pool or the store that the certificate's own
-//!    authority key identifier allows and whose key verifies its
-//!    signature. A CRL carrying a deltaCRLIndicator is never a candidate,
+//!    certificate's issuer's and its authority key identifier allows the
+//!    certificate's issuer on the path; a certificate whose issuer the path
+//!    does not hold (the trust anchor) has none, as in both oracles, which
+//!    look for no other signer then, `-extended_crl` or not. With
+//!    `-extended_crl` a CRL whose authority key identifier names another
+//!    key, or an indirect CRL, may be signed by a certificate off the path
+//!    that validates to the same anchor. A CRL carrying a deltaCRLIndicator
+//!    is never a candidate,
 //!    whatever its value, and without `extended_crl` neither is a CRL with
 //!    onlySomeReasons, whatever reasons it lists, nor an indirect CRL.
 //! 2. Candidates rank by: no critical extension left unprocessed, then in
@@ -100,6 +102,15 @@ pub(crate) fn check(
         return Ok(());
     };
     let certificate = CertificateFacts::new(facts);
+    // A hashed directory's CRL file that did not read might hold the CRL
+    // that revokes, so no CRL is used for its issuer, nor, under
+    // `extended_crl`, for a certificate that names it as its cRLIssuer.
+    let unreadable = |name| sources.store.crls_unreadable_for(name);
+    if unreadable(facts.certificate.issuer())
+        || (options.extended_crl && certificate.crl_issuer_names().any(unreadable))
+    {
+        return fail(sink, VerifyErrorKind::UnableToGetCrl, depth);
+    }
     let all_reasons = if options.extended_crl {
         ReasonFlags::ALL
     } else {
@@ -133,14 +144,8 @@ pub(crate) fn check(
                 Ok(true) => {}
                 Ok(false) => {
                     if let Some(continuation) = sink.crl_path_continuation() {
-                        let report = crate::verify::crl_issuer_report(
-                            issuer.certificate,
-                            sources.intermediates,
-                            sources.store,
-                            options,
-                            continuation,
-                            ledger.budget.left(),
-                        );
+                        let report =
+                            ledger.crl_report(issuer.certificate, sources, options, continuation);
                         sink.crl_path(report);
                     }
                     fail(sink, VerifyErrorKind::CrlPathValidationError, depth)?;
@@ -252,46 +257,35 @@ struct Context<'c, 'p, 's, 'a> {
 enum CrlIssuer<'a> {
     /// On the path, at this depth: the path validates it.
     Path(usize),
-    /// Off the path. With `validate`, its own path must reach the same
-    /// trust anchor (RFC 5280 section 6.3.3 (f)), as `-extended_crl`
-    /// checks one; without, it is the certificate's own issuer, which the
-    /// path does not hold, and whose key verifies the certificate.
-    Other {
-        facts: alloc::boxed::Box<Facts<'a>>,
-        validate: bool,
-    },
+    /// Off the path, found with `-extended_crl`: its own path must reach
+    /// the same trust anchor (RFC 5280 section 6.3.3 (f)).
+    Other(alloc::boxed::Box<Facts<'a>>),
 }
 
 impl<'a> CrlIssuer<'a> {
     fn facts<'f>(&'f self, path: &'f [&'f Facts<'a>]) -> Option<&'f Facts<'a>> {
         match self {
             Self::Path(depth) => path.get(*depth).copied(),
-            Self::Other { facts, .. } => Some(facts),
+            Self::Other(facts) => Some(facts),
         }
     }
 
     fn validated(&self) -> bool {
-        matches!(self, Self::Other { validate: true, .. })
+        matches!(self, Self::Other(_))
     }
 }
 
 /// The certificate named `name` (canonical) whose key `akid` allows, on
 /// the path above `depth`, or else among the certificates met and the
-/// store's. With `signed`, the certificate must stand in for the issuer of
-/// `signed`, which the path does not hold: `signed`'s authority key
-/// identifier must allow it and its key must verify `signed`'s signature,
-/// a check paid from the budget and made once per pair.
+/// store's.
 fn find_issuer<'a>(
     context: &Context<'_, '_, '_, 'a>,
     name: &[u8],
     akid: Option<&crate::AuthorityKeyIdentifier>,
-    signed: Option<&Facts<'_>>,
     ledger: &mut Ledger,
 ) -> Result<Option<(Option<usize>, Facts<'a>)>, ()> {
     let allows = |candidate: &Facts<'_>| {
-        candidate.subject == name
-            && akid.is_none_or(|akid| akid_allows(akid, candidate))
-            && signed.is_none_or(|signed| signed.authority_key_id_names(candidate))
+        candidate.subject == name && akid.is_none_or(|akid| akid_allows(akid, candidate))
     };
     let count = context
         .path
@@ -328,16 +322,7 @@ fn find_issuer<'a>(
         .filter(|anchor| anchor.subject == name)
         .map(|anchor| Facts::new(&anchor.certificate, true, anchor.subject.clone()))
         .filter(|candidate| allows(candidate));
-    for candidate in met.chain(stored) {
-        let vouches = match signed {
-            Some(signed) => ledger.vouches(signed, &candidate)?,
-            None => true,
-        };
-        if vouches {
-            return Ok(Some((None, candidate)));
-        }
-    }
-    Ok(None)
+    Ok(met.chain(stored).next().map(|candidate| (None, candidate)))
 }
 
 /// What the scope checks read from the certificate being checked.
@@ -357,6 +342,19 @@ impl<'f, 'a> CertificateFacts<'f, 'a> {
             points: extensions.find().ok().flatten(),
             freshest: extensions.get(&FreshestCrl::OID).is_some(),
         }
+    }
+
+    /// The names the certificate's distribution points give as cRLIssuer.
+    fn crl_issuer_names(&self) -> impl Iterator<Item = &crate::Name> {
+        self.points
+            .iter()
+            .flat_map(|points| &points.0)
+            .filter_map(|point| point.crl_issuer.as_ref())
+            .flatten()
+            .filter_map(|name| match name {
+                GeneralName::DirectoryName(name) => Some(name),
+                _ => None,
+            })
     }
 
     /// Whether a distribution point of the certificate names `issuer`
@@ -430,28 +428,11 @@ fn choose<'c, 'a>(
             {
                 CrlIssuer::Path(context.depth + 1)
             }
-            None if direct => {
-                match find_issuer(
-                    context,
-                    &crl.issuer,
-                    crl.akid.as_ref(),
-                    Some(certificate.facts),
-                    ledger,
-                )? {
-                    Some((_, facts)) => CrlIssuer::Other {
-                        facts: alloc::boxed::Box::new(facts),
-                        validate: false,
-                    },
-                    None => continue,
-                }
-            }
+            None if direct => continue,
             _ if options.extended_crl => {
-                match find_issuer(context, &crl.issuer, crl.akid.as_ref(), None, ledger)? {
+                match find_issuer(context, &crl.issuer, crl.akid.as_ref(), ledger)? {
                     Some((Some(depth), _)) => CrlIssuer::Path(depth),
-                    Some((None, facts)) => CrlIssuer::Other {
-                        facts: alloc::boxed::Box::new(facts),
-                        validate: true,
-                    },
+                    Some((None, facts)) => CrlIssuer::Other(alloc::boxed::Box::new(facts)),
                     None => continue,
                 }
             }

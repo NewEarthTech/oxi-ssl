@@ -112,6 +112,7 @@ mod message;
 mod record;
 mod resumption;
 mod server;
+mod session_file;
 mod signature;
 #[cfg(feature = "std")]
 mod stream;
@@ -142,6 +143,7 @@ pub use record::{
 pub use resumption::{AntiReplay, SessionStore, Ticket, TicketKey, Tls12Session};
 #[cfg(feature = "std")]
 pub use resumption::{MemorySessionStore, StrikeRegister};
+pub use session_file::{SESSION_PEM_LABEL, SavedSession};
 pub use signature::{SchemeKey, SchemeUse, SignatureScheme};
 #[cfg(feature = "std")]
 pub use stream::Stream;

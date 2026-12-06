@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["dgst", "-ripemd160", "-verify", "keys/P-256.pub", "-signature", "keys/P-256.ripemd160.sig", "keys/msg.txt"]
+status.code = 0
+fs.sandbox = true

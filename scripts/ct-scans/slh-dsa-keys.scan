@@ -8,10 +8,15 @@
 # walk and the seams below it are scanned from their own roots, with only
 # the secrets named, by slh-dsa.scan. reveal releases whether a key read in
 # holds the PK.root its seeds give, which the caller is told; draw_secret
-# whether the generator succeeded.
+# whether the generator succeeded. Prehashed::pieces, named public, slices
+# the digest at its length, which the hash algorithm alone decides: the
+# Prehashed's address goes, among the pieces of M', into the signing that
+# follows, which passes them on further than the scan follows pointers, so
+# the scan takes the whole Prehashed for secret.
 package oxi-ssl-pkey
 scope oxi-ssl-pkey/src/slh_dsa/mod.rs
 strict-calls
+public pieces
 declassify reveal
 declassify draw_secret
 root 7slh_dsaNtB5_10SigningKey12generate_dyn:rng.0

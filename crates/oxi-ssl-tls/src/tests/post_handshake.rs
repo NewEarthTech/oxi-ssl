@@ -52,8 +52,14 @@ fn a_server_asks_for_a_certificate_after_the_handshake_and_gets_one() {
     let pair = pha_pair(true, true, 60);
     let (mut client, mut server) = connected(&pair, 700);
     assert!(server.peer_certificates().is_empty());
+    assert_eq!(client.requested_signature_schemes(), None);
     server.request_client_certificate().expect("asks");
     pump(&mut client, &mut server).expect("answers");
+    let codes: Vec<u16> = crate::config::DEFAULT_SCHEMES
+        .iter()
+        .map(|scheme| scheme.code())
+        .collect();
+    assert_eq!(client.requested_signature_schemes(), Some(&codes[..]));
     assert_eq!(server.peer_certificates().len(), 1);
     assert_eq!(
         server.peer_signature_scheme(),

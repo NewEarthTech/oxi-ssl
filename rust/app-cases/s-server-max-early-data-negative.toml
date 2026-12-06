@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["s_server", "-max_early_data", "-1"]
+status.code = 1
+fs.sandbox = true

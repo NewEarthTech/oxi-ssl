@@ -1,0 +1,6 @@
+[e]
+crlDistributionPoints=cr
+[cr]
+relativename=rn
+[rn]
+CN=foo

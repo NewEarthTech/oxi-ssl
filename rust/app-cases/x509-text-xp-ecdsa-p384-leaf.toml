@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["x509", "-in", "verify/xp/chain/ecdsa-p384/leaf.pem", "-noout", "-text"]
+status.code = 0
+fs.sandbox = true

@@ -1,4 +1,4 @@
-//! The CLI option parser.
+//! The CLI option parser, the commands it runs, and the `verify` command.
 
 use oxi_ssl_cli::Io;
 use oxi_ssl_cli::opts::{self, Entry, Spec, Token, Value};
@@ -139,12 +139,218 @@ pub(crate) fn run(input: &[u8]) -> Outcome {
     Outcome::Accepted
 }
 
+/// Where the fixture trees live, under the repository root.
+const ORACLE: &str = "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/";
+
+/// The fixture cases `cli-verify` copies into its sandbox, each under its
+/// folder's name, from trees whose `verdicts.tsv` gives their command
+/// lines: chains with CRLs, deltas, critical extensions, CRL scopes and
+/// reasons, competing CRLs, and CRL times; and chains with policies,
+/// identities, name constraints, purposes, an ML-DSA key, and a hashed
+/// directory.
+pub(crate) const VERIFY_FILES: [(&str, &str); 19] = [
+    (
+        "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/x509-crl/revocation/basic/good",
+        "*",
+    ),
+    (
+        "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/x509-crl/revocation/basic/leaf-revoked",
+        "*",
+    ),
+    (
+        "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/x509-crl/revocation/delta/base-and-delta",
+        "*",
+    ),
+    (
+        "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/x509-crl/revocation/crit/ignore-critical",
+        "*",
+    ),
+    (
+        "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/x509-crl/revocation/scope/dp-match",
+        "*",
+    ),
+    (
+        "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/x509-crl/revocation/reasons/some",
+        "*",
+    ),
+    (
+        "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/x509-crl/revocation/select/newer-wins",
+        "*",
+    ),
+    (
+        "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/x509-crl/revocation/time/at-next-update",
+        "*",
+    ),
+    (
+        "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/x509-path/policy/mapping",
+        "*",
+    ),
+    (
+        "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/x509-path/policy/require-explicit",
+        "*",
+    ),
+    (
+        "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/x509-path/host/wildcard-leftmost",
+        "*",
+    ),
+    (
+        "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/x509-path/host/ipv4",
+        "*",
+    ),
+    (
+        "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/x509-path/host/email-san",
+        "*",
+    ),
+    (
+        "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/x509-path/nc/dirname-permitted-int-in",
+        "*",
+    ),
+    (
+        "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/x509-path/purpose/codesign",
+        "*",
+    ),
+    (
+        "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/x509-path/purpose/any-eku",
+        "*",
+    ),
+    (
+        "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/x509-path/level/ml-dsa-44",
+        "*",
+    ),
+    (
+        "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/x509-path/path/capath-root-a",
+        "*",
+    ),
+    (
+        "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/x509-path/path/capath-root-a/capath",
+        "*",
+    ),
+];
+
+/// The arguments the target puts before the input's: the command, and
+/// the flags that keep it off the system's certificate file and folder,
+/// which lie outside the sandbox and differ from machine to machine.
+const VERIFY_PREFIX: [&str; 3] = ["verify", "-no-CAfile", "-no-CApath"];
+
+/// `verify` with NUL-separated arguments after [`VERIFY_PREFIX`], run in a
+/// sandbox stocked with [`VERIFY_CASES`]' files, and only when no argument
+/// reaches outside it.
+pub(crate) fn verify(input: &[u8]) -> Outcome {
+    let mut args: Vec<Vec<u8>> = VERIFY_PREFIX
+        .iter()
+        .map(|arg| arg.as_bytes().to_vec())
+        .collect();
+    args.extend(input.split(|&byte| byte == 0).map(<[u8]>::to_vec));
+    let inside = args
+        .iter()
+        .all(|arg| !escapes(&String::from_utf8_lossy(arg)));
+    if inside && crate::sandbox::inside() {
+        let _ = oxi_ssl_cli::commands::dispatch(
+            &args,
+            &mut Io {
+                stdin: oxi_ssl_cli::Stdin::new(&mut &[][..]),
+                stdout: &mut std::io::sink(),
+                stderr: &mut std::io::sink(),
+            },
+        );
+    }
+    Outcome::Accepted
+}
+
+/// Command lines for `verify` that the fixtures' own do not hold.
+const VERIFY_EXTRAS: [&str; 8] = [
+    "-help",
+    "",
+    "-trusted good/trusted.pem -untrusted good/untrusted.pem -show_chain good/leaf.pem",
+    "-trusted good/trusted.pem -CAfile good/trusted.pem good/leaf.pem",
+    "-CAstore file:good/trusted.pem -untrusted good/untrusted.pem -attime 1780272000 good/leaf.pem",
+    "-CAfile good/trusted.pem -untrusted good/untrusted.pem -attime 1780272000 -nameopt RFC2253 -show_chain -verify_name ssl_server -verify_depth 0 good/leaf.pem good/untrusted.pem",
+    "-CAfile mapping/trusted.pem -untrusted mapping/untrusted.pem -attime 1780272000 -policy_print -explicit_policy -policy 1.3.6.1.4.1.99999.1 mapping/leaf.pem",
+    "-CApath capath -attime 1780272000 -crl_check -auth_level 2 -no_check_time capath-root-a/leaf.pem",
+];
+
+/// Each fixture command line of [`VERIFY_FILES`]' cases from its tree's
+/// `verdicts.tsv`, its files named where the sandbox holds them, and
+/// [`VERIFY_EXTRAS`].
+pub(crate) fn verify_seeds() -> Vec<Vec<u8>> {
+    let root = crate::repository_root();
+    let mut seeds = Vec::new();
+    for (dir, _) in VERIFY_FILES {
+        let Some((tree, case)) = dir
+            .strip_prefix(ORACLE)
+            .and_then(|rest| rest.split_once('/'))
+        else {
+            continue;
+        };
+        let Ok(verdicts) =
+            std::fs::read_to_string(root.join(ORACLE).join(tree).join("verdicts.tsv"))
+        else {
+            continue;
+        };
+        let folder = case.rsplit('/').next().unwrap_or(case);
+        for line in verdicts.lines() {
+            let mut fields = line.split('\t');
+            if fields.next() != Some(case) {
+                continue;
+            }
+            let Some(args) = fields.next() else {
+                continue;
+            };
+            let args: Vec<String> = args
+                .split(' ')
+                .map(|arg| {
+                    if root.join(dir).join(arg).is_file() {
+                        format!("{folder}/{arg}")
+                    } else {
+                        arg.to_string()
+                    }
+                })
+                .collect();
+            seeds.push(args.join("\0").into_bytes());
+        }
+    }
+    seeds.extend(
+        VERIFY_EXTRAS
+            .iter()
+            .map(|line| line.replace(' ', "\0").into_bytes()),
+    );
+    seeds
+}
+
 #[cfg(test)]
 mod tests {
-    use super::runs;
+    use super::{VERIFY_FILES, runs, verify_seeds};
 
     fn args(text: &str) -> Vec<Vec<u8>> {
         text.split(' ').map(|arg| arg.as_bytes().to_vec()).collect()
+    }
+
+    /// Every file a `verify` seed names is one the sandbox holds: a file
+    /// of the case folder it names, or a case folder itself.
+    #[test]
+    fn verify_seeds_name_files_the_sandbox_holds() {
+        let root = crate::repository_root();
+        let held: Vec<std::path::PathBuf> =
+            VERIFY_FILES.iter().map(|(dir, _)| root.join(dir)).collect();
+        let seeds = verify_seeds();
+        assert!(seeds.len() > 80, "{} seeds", seeds.len());
+        let mut files = 0;
+        for seed in &seeds {
+            for arg in seed.split(|&byte| byte == 0) {
+                let arg = String::from_utf8_lossy(arg);
+                let Some((folder, file)) = arg.split_once('/') else {
+                    continue;
+                };
+                let folder = folder.strip_prefix("file:").unwrap_or(folder);
+                assert!(
+                    held.iter()
+                        .any(|dir| dir.ends_with(folder) && dir.join(file).is_file()),
+                    "{arg}"
+                );
+                files += 1;
+            }
+        }
+        assert!(files > 200, "{files} files named");
     }
 
     #[test]

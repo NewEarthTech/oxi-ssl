@@ -1,0 +1,4 @@
+[e]
+crlDistributionPoints=cr
+[cr]
+reasons=keyCompromise,bogus

@@ -3,10 +3,10 @@
 //!
 //! ML-DSA, SLH-DSA, Ed25519, and Ed448 keys sign the message itself, so no
 //! digest may be named; the oracle then refuses the key with `Error
-//! setting context`. An RSA or RSA-PSS key signs the input's digest, under
-//! SHA-256 or an RSA-PSS key's restriction unless a digest is named, with
-//! PKCS#1 v1.5 or PSS as `-sigopt` sets it. ECDSA signs a digest too, which
-//! oxi-ssl does not compute here yet, so an EC key is refused. The checks
+//! setting context`. An RSA, RSA-PSS, or EC key signs the input's digest,
+//! under SHA-256 or an RSA-PSS key's restriction unless a digest is named:
+//! RSA with PKCS#1 v1.5, PSS, or X9.31 as `-sigopt` sets it, ECDSA with a
+//! random nonce or RFC 6979's (`nonce-type:1`). The checks
 //! run in the oracle's order: the missing `-signature`, the `-out` file, a
 //! MAC given too, the key, the digest, each `-sigopt`, `-xoflen`, the
 //! signature file, and the input, which must be stdin or a regular file.
@@ -21,7 +21,7 @@ use super::{Format, Options, Style, coreutils_name, hex_pair, strerror};
 use crate::Io;
 use crate::keys::codec::KeyCodecs;
 use crate::keys::file::{Access, KeySource, create_output};
-use crate::keys::signature::{self, SignatureParams, rsa_signs};
+use crate::keys::signature::{self, SignatureParams};
 use crate::keys::split_pkeyopt;
 use crate::keys::table::{KeyType, Operation};
 use crate::opts::{self, FileFormat};
@@ -102,18 +102,21 @@ pub(super) fn run(request: &SignRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> 
     };
     let algorithm = public.algorithm();
     let mut params = SignatureParams::for_key(&public, request.verify);
-    let rsa = matches!(algorithm, KeyAlgorithm::Rsa | KeyAlgorithm::RsaPss);
-    // ECDSA signs a digest, which this command does not compute yet.
-    let signs = KeyType::of(algorithm).is_some_and(|row| row.can(Operation::Sign))
-        && algorithm != KeyAlgorithm::Ec;
+    // RSA and ECDSA sign the digest this command makes; the others sign
+    // the message.
+    let signs_digest = matches!(
+        algorithm,
+        KeyAlgorithm::Rsa | KeyAlgorithm::RsaPss | KeyAlgorithm::Ec
+    );
+    let signs = KeyType::of(algorithm).is_some_and(|row| row.can(Operation::Sign));
     let digest = match request.digest {
         _ if !signs => None,
-        Some(digest) if rsa && rsa_signs(digest) => Some(digest),
-        None if rsa => Some(params.default_digest()),
+        Some(digest) if signs_digest => Some(digest),
+        None if signs_digest => Some(params.default_digest()),
         None => None,
         Some(_) => return Err(fail(io, "Error setting context")),
     };
-    if !signs || (rsa && digest.is_none()) {
+    if !signs {
         return Err(fail(io, "Error setting context"));
     }
     if let Some(digest) = digest

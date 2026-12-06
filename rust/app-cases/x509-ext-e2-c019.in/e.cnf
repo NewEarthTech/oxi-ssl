@@ -1,0 +1,9 @@
+[e]
+subjectAltName=dirName:dn
+[dn]
+CN=a
+emailAddress=x@y
+DC=com
+serialNumber=12
+C=US
+UID=u

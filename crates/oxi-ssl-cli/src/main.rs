@@ -31,11 +31,7 @@ fn main() -> ExitCode {
     let code = commands::dispatch(
         &args,
         &mut Io {
-            stdin: if terminal {
-                Stdin::terminal(&mut stdin)
-            } else {
-                Stdin::new(&mut stdin)
-            },
+            stdin: Stdin::process(&mut stdin, terminal),
             stdout: &mut stdout,
             stderr: &mut stderr,
         },

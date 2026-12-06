@@ -1,0 +1,79 @@
+Certificate:
+    Data:
+        Version: 3 (0x2)
+        Serial Number: 2 (0x2)
+        Signature Algorithm: ecdsa-with-SHA256
+        Issuer: C=US, O=oxi-ssl, CN=p256
+        Validity
+            Not Before: Jan  1 00:00:00 2026 GMT
+            Not After : Jan  1 00:00:00 2036 GMT
+        Subject: C=US, O=oxi-ssl, CN=p256
+        Subject Public Key Info:
+            Public Key Algorithm: id-ecPublicKey
+                Public-Key: (256 bit field, 128 bit security level)
+                pub:
+                    04:a5:27:1b:d1:f4:3e:ef:98:9b:28:e0:2c:51:0f:72:
+                    59:c2:33:84:79:0f:39:17:13:7f:a2:c4:6a:cf:52:cd:
+                    72:a9:20:fa:06:37:ea:e7:74:8b:ec:c0:0f:ef:74:32:
+                    19:73:9b:54:e8:2f:27:24:4e:13:9c:10:7c:65:79:4c:
+                    9e
+                ASN1 OID: prime256v1
+                NIST CURVE: P-256
+        X509v3 extensions:
+            X509v3 Basic Constraints: critical
+                CA:TRUE, pathlen:1
+            X509v3 Key Usage: critical
+                Digital Signature, Certificate Sign, CRL Sign
+            X509v3 Extended Key Usage: 
+                TLS Web Server Authentication, TLS Web Client Authentication, 1.2.3.4
+            X509v3 Subject Key Identifier: 
+                50:A9:6B:AB:EA:43:55:54:21:29:5F:70:78:A0:A2:BE:98:BA:B4:68
+            X509v3 Authority Key Identifier: 
+                keyid:50:A9:6B:AB:EA:43:55:54:21:29:5F:70:78:A0:A2:BE:98:BA:B4:68
+                DirName:/C=US/O=oxi-ssl/CN=p256
+                serial:2
+            X509v3 Subject Alternative Name: 
+                DNS:www.example, IP Address:192.0.2.1, IP Address:2001:DB8:0:0:0:0:0:1, email:a@x.example, URI:https://x.example/, Registered ID:1.2.3.4, othername: UPN:upn@x.example, DirName:/C=US/O=oxi-ssl/CN=dirname
+            X509v3 Issuer Alternative Name: 
+                DNS:issuer.example
+            Authority Information Access: 
+                OCSP - URI:http://ocsp.example/
+                CA Issuers - URI:http://ca.example/ca.der
+            X509v3 CRL Distribution Points: 
+                Full Name:
+                  URI:http://crl.example/a.crl
+
+                Full Name:
+                  URI:http://crl.example/b.crl
+                Reasons:
+                  Key Compromise, CA Compromise
+                CRL Issuer:
+                  DNS:crl-issuer.example
+            X509v3 Certificate Policies: 
+                Policy: X509v3 Any Policy
+                Policy: 1.2.3.4.5
+                  CPS: https://cps.example/
+                  User Notice:
+                    Organization: oxi-ssl
+                    Numbers: 1, 2
+                    Explicit Text: Explicit text
+            X509v3 Policy Constraints: 
+                Require Explicit Policy:1
+            X509v3 Inhibit Any Policy: 
+                0
+            X509v3 Name Constraints: 
+                Permitted:
+                  DNS:example
+                  IP:192.0.2.0/255.255.255.0
+                Excluded:
+                  email:bad.example
+            Netscape Comment: 
+                a comment
+            TLS Feature: 
+                status_request
+    Signature Algorithm: ecdsa-with-SHA256
+    Signature Value:
+        30:45:02:21:00:b8:f0:44:42:19:e1:b7:4e:39:0d:87:37:0a:80:a9:a0:0d:85:c2:
+        27:cc:75:ce:4f:c4:34:ee:d2:49:f9:27:dd:02:20:17:54:8b:08:26:f1:f9:2f:4f:
+        f2:67:1d:d6:27:60:5c:f0:3d:64:e5:9c:8b:13:87:ec:98:bf:35:5c:68:2e:04
+[..]

@@ -10,7 +10,7 @@ use super::{Lines, NOW, Pair, connect, ed25519_key, identity, p256_key, pair_wit
 use crate::test_support::TestRng;
 use crate::{
     ClientAuth, ClientConfig, Connection, Error, ExternalPsk, NamedGroup, ProtocolVersion,
-    ServerConfig, Tls12Authentication, Tls12CipherSuite,
+    ServerConfig, SignatureScheme, Tls12Authentication, Tls12CipherSuite,
 };
 
 pub(crate) const TLS12: &[ProtocolVersion] = &[ProtocolVersion::Tls12];
@@ -308,6 +308,35 @@ fn client_authentication_with_each_key_and_without_a_certificate() {
         assert_eq!(client.signature_scheme().is_some(), expect_certificate);
         assert_eq!(server.peer_signature_scheme(), client.signature_scheme());
     }
+}
+
+#[test]
+fn a_client_reports_the_schemes_and_types_the_certificate_request_named() {
+    // The TLS 1.2 server names the configured schemes TLS 1.2 can use, and
+    // the rsa_sign and ecdsa_sign types.
+    let schemes = [
+        SignatureScheme::MlDsa44,
+        SignatureScheme::EcdsaSecp256r1Sha256,
+        SignatureScheme::RsaPssRsaeSha256,
+    ];
+    let (certified, verifier) = identity(p256_key(46), 7);
+    let pair = pair_with(
+        p256_key(49),
+        |c| c.protocol_versions(TLS12).client_certificate(certified),
+        |s| {
+            s.client_auth(ClientAuth::Required(verifier))
+                .signature_schemes(&schemes)
+        },
+    );
+    let (client, server, _) = handshake(pair);
+    let codes = [
+        SignatureScheme::EcdsaSecp256r1Sha256.code(),
+        SignatureScheme::RsaPssRsaeSha256.code(),
+    ];
+    assert_eq!(client.requested_signature_schemes(), Some(&codes[..]));
+    assert_eq!(client.requested_certificate_types(), Some(&[1u8, 64][..]));
+    assert_eq!(server.requested_signature_schemes(), None);
+    assert_eq!(server.requested_certificate_types(), None);
 }
 
 #[test]

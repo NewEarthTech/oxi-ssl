@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["dgst", "-sign", "keys/P-256.enc.der", "-keyform", "DER", "-passin", "pass:secret", "-sigopt", "nonce-type:1", "-hex", "keys/msg.txt"]
+status.code = 0
+fs.sandbox = true

@@ -1,0 +1,3 @@
+HOME=dflt
+[e]
+nsComment=$ENV::HOME
