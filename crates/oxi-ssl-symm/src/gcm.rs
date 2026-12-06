@@ -302,15 +302,22 @@ mod tests {
     /// are checked at their boundaries through the lengths alone.
     #[test]
     fn plaintext_limit_is_two_to_the_39_minus_256_bits() {
-        let max = usize::try_from(MAX_PLAINTEXT_LEN).unwrap();
         assert_eq!(MAX_PLAINTEXT_LEN * 8, (1 << 39) - 256);
+        let Ok(max) = usize::try_from(MAX_PLAINTEXT_LEN) else {
+            // No length a 32-bit usize holds reaches the cap.
+            assert_eq!(check_lengths(12, 0, usize::MAX), Ok(()));
+            return;
+        };
         assert_eq!(check_lengths(12, 0, max), Ok(()));
         assert_eq!(check_lengths(12, 0, max + 1), Err(Error::MessageTooLong));
     }
 
     #[test]
     fn aad_limit_is_two_to_the_64_minus_1_bits() {
-        let max = usize::try_from(MAX_AAD_LEN).unwrap();
+        let Ok(max) = usize::try_from(MAX_AAD_LEN) else {
+            assert_eq!(check_lengths(12, usize::MAX, 0), Ok(()));
+            return;
+        };
         assert_eq!(check_lengths(12, max, 0), Ok(()));
         assert_eq!(check_lengths(12, max + 1, 0), Err(Error::MessageTooLong));
     }
