@@ -448,6 +448,7 @@ const FIXED12_LEN: usize = 8 + 4;
 
 impl Session12 {
     /// A copy, with the master secret in a new home of its own.
+    #[cfg(feature = "std")]
     pub(crate) fn duplicate(&self) -> Self {
         Self {
             suite: self.suite,
