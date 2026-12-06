@@ -11,8 +11,8 @@ use super::resumption::{run, ticket_key};
 use super::{NOW, Pair, identity, ml_dsa_key, pair_with, pump};
 use crate::test_support::TestRng;
 use crate::{
-    ClientConfig, ClientConfigBuilder, Connection, EarlyData, ExternalPsk, MemorySessionStore,
-    NamedGroup, ProtocolVersion, ServerConfig, ServerConfigBuilder,
+    CipherSuite, ClientConfig, ClientConfigBuilder, Connection, EarlyData, ExternalPsk,
+    MemorySessionStore, NamedGroup, ProtocolVersion, ServerConfig, ServerConfigBuilder,
 };
 
 const IDENTITY: &[u8] = b"Client_identity";
@@ -214,4 +214,45 @@ fn no_0rtt_data_is_offered_under_an_external_psk() {
     let mut server = Connection::server(Arc::clone(&pair.server), Box::new(TestRng::new(431)));
     pump(&mut client, &mut server).expect("handshake");
     assert!(server.is_resumed());
+}
+
+#[test]
+fn a_server_that_chose_a_suite_of_another_hash_passes_the_key_over() {
+    let suites = [
+        CipherSuite::Aes256GcmSha384,
+        CipherSuite::ChaCha20Poly1305Sha256,
+    ];
+    let pair = psk_pair(true, |c| c, |s| s.cipher_suites(&suites));
+    let (client, server) = run(&pair, 440);
+    assert_eq!(client.cipher_suite(), Some(CipherSuite::Aes256GcmSha384));
+    assert!(!client.is_resumed() && !server.is_resumed());
+    assert_eq!(client.peer_certificates().len(), 1, "a full handshake");
+}
+
+#[test]
+fn a_server_without_a_certificate_chooses_among_the_sha_256_suites() {
+    let suites = [CipherSuite::Aes256GcmSha384, CipherSuite::Aes128GcmSha256];
+    let pair = psk_pair(false, |c| c, |s| s.cipher_suites(&suites));
+    let (client, server) = run(&pair, 450);
+    assert_eq!(client.cipher_suite(), Some(CipherSuite::Aes128GcmSha256));
+    assert!(client.is_resumed() && server.is_resumed());
+}
+
+#[test]
+fn a_client_without_a_sha_256_suite_offers_no_external_key() {
+    let pair = psk_pair(
+        true,
+        |c| c.cipher_suites(&[CipherSuite::Aes256GcmSha384]),
+        |s| s,
+    );
+    let client = Connection::client(Arc::clone(&pair.client), Box::new(TestRng::new(460)), NOW);
+    let hello = client.expect("starts").take_output();
+    assert!(
+        !hello
+            .windows(IDENTITY.len())
+            .any(|window| window == IDENTITY),
+        "no identity offered"
+    );
+    let (client, _) = run(&pair, 470);
+    assert!(!client.is_resumed());
 }
