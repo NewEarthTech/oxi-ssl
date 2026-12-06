@@ -117,3 +117,10 @@ H19	hash	hash	oxi-ssl-hash/src/keccak.rs	after	1	let mut offset = public_counter
 H20	hash	hash	oxi-ssl-hash/src/blake2.rs	after	1	let filled = crate::counter::public_counter(&self.filled);	data.first().copied().unwrap_or(0)
 C5	clean	hash	oxi-ssl-hash/src/block.rs	rawafter	1	let filled = public_counter(&self.filled);	if filled == 0x5a { core::hint::black_box(()); }
 D1	draws	pkey	oxi-ssl-pkey/src/ed25519.rs	rawafter	1	const DOM2_PREFIX: &[u8; 32] = b"SigEd25519 no Ed25519 collisions";	pub fn planted_draw(rng: &mut impl Rng) -> u8 { let mut byte = [0u8; 1]; let _ = rng.fill_bytes(&mut byte); byte[0] }
+Q1	symm-chacha20-poly1305	symm	oxi-ssl-symm/src/chacha20.rs	after	1	rounds(&mut x);	x[0]
+Q2	symm-cores	symm	oxi-ssl-symm/src/chacha20.rs	after	1	blocks(input, counter, keystream);	keystream[0][0]
+Q3	symm-chacha20-poly1305	symm	oxi-ssl-symm/src/chacha20.rs	after	1	let counter = xor_batches(input, counter, batches, &mut keystream);	keystream[1][0]
+Q4	symm-cores	symm	oxi-ssl-symm/src/chacha20.rs	after	1	xor_batches(input, self.next_block as u32, batches, buffer);	buffer[0][0]
+Q5	symm-cores	symm	oxi-ssl-symm/src/poly1305.rs	after	1	let d2 = h2 * r0 + (d1 >> 64) as u64;	d2
+Q6	symm-chacha20-poly1305	symm	oxi-ssl-symm/src/poly1305.rs	after	1	let g2 = h2 + u64::from(carry);	g2
+Q7	symm-chacha20-poly1305	symm	oxi-ssl-symm/src/chacha20poly1305.rs	after	1	xor_keystream_at(input, 0, &mut key);	key[0]
