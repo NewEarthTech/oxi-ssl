@@ -1,0 +1,2 @@
+Call to SSL_CONF_cmd(-groups, x25519:bogus) failed
+[..]

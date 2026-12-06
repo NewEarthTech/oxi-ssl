@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["s_client", "-alpn", "", "-cipher", "BOGUS", "-connect", "127.0.0.1:1"]
+status.code = 1
+fs.sandbox = true
