@@ -33,26 +33,25 @@
 //! it returns (`crate::stack::wiping_stack`), one size for all twelve
 //! parameter sets. Verification uses only public values and wipes nothing.
 //!
-//! The size covers the larger of two needs. In a release build on x86-64,
-//! measured by painting the stack, the deepest operation is signing with
-//! SLH-DSA-SHA2-256s at 15,632 bytes; key generation takes at most 14,992,
-//! and the SHAKE sets at most 12,920. One and a half times that is 23,448
-//! bytes. The static bound on thumbv7em is 26,816 bytes for signing and
-//! 23,688 for key generation, both with SHA2 category 5, and one and a
-//! quarter times 26,816 is 33,520 bytes. The bound comes from
+//! The size covers both needs with room to spare. In a release build on
+//! x86-64, measured by painting the stack, the deepest operation is signing
+//! with SLH-DSA-SHA2-256s at 15,856 bytes; key generation takes at most
+//! 14,944, and the SHAKE sets at most 12,584. One and a half times that is
+//! 23,784 bytes. The static bound on thumbv7em is 17,212 bytes for signing
+//! and 16,732 for key generation, both with SHA2 category 5, and one and a
+//! quarter times 17,212 is 21,515 bytes. The bound comes from
 //! `scripts/stack-bound.py` run with `--recursion 9xmss_node=8 --recursion
-//! 9fors_node=12 --recursion 9quicksort=17 --recursion 11median3_rec=2`:
-//! the XMSS and FORS nodes recurse once for each tree level above the leaf
-//! groups, and the sort of run lengths in the SHA2 lane engine recurses at
-//! most 17 times on its at most 268 runs. That sort alone accounts for 7968
-//! bytes of the signing bound.
+//! 9fors_node=12`: the XMSS and FORS nodes recurse once for each tree level
+//! above the leaf groups. The size was set when the SHA2 lane engine sorted
+//! its run lengths with the standard library's sort, whose recursion put
+//! the signing bound at 26,816 bytes; it sorts them by insertion now.
 //!
 //! The wipe writes all of its region, so it sets the least free stack a
-//! caller needs. On thumbv7em that is 33,680 bytes: the wipe's frame of
-//! 33,552 bytes under the largest method frame, the 128 bytes of
-//! `sign_prehash_deterministic`. `generate`, `sign` and `sign_prehash` are
-//! generic over the random generator and add their own frame, and they call
-//! the generator before the wiped region, not inside it.
+//! caller needs. On thumbv7em that is 33,896 bytes: the wipe's frame of
+//! 33,552 bytes under the frames of `sign_prehash`'s body and the functions
+//! it calls on the way to the wipe. `generate`, `sign` and `sign_prehash`
+//! hand the random generator to a body that is not generic, which calls it
+//! before the wiped region, not inside it.
 //!
 //! A debug build uses much more stack, so there the wipe is partial.
 //! Measured on x86-64, SLH-DSA-SHA2-128f to SLH-DSA-SHA2-256f take 45,368

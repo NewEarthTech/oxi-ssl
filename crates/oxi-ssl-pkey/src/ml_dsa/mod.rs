@@ -110,15 +110,16 @@
 //! zeroed allocations the compiler writes in place, so the stack an
 //! operation needs does not grow with the parameter set. In a release build
 //! on x86-64, measured by painting the stack below the caller's frame,
-//! building a key takes at most 3752 bytes (`generate` with ML-DSA-87) and
-//! signing at most 3032; one and a half times 3752 is 5628 bytes. The
-//! static bound on thumbv7em from `scripts/stack-bound.py` is 2848 bytes to
-//! build a key and 2336 to sign.
+//! building a key takes at most 3240 bytes (`generate` with ML-DSA-87) and
+//! signing at most 3240; one and a half times 3240 is 4860 bytes, within
+//! the wipe's 5632. The static bound on thumbv7em from
+//! `scripts/stack-bound.py` is 2704 bytes to build a key and 2512 to sign.
 //!
 //! The wipe writes all of its region, so it sets the least free stack a
-//! caller needs, which [`SigningKey`] lists for each method: at most 6376
-//! bytes on x86-64, measured, and 5768 on thumbv7em, the wipe's frame of
-//! 5648 bytes under the method's own frame. Every operation runs on a
+//! caller needs, which [`SigningKey`] lists for each method: at most 6472
+//! bytes on x86-64, measured, and 6008 on thumbv7em, the wipe's frame of
+//! 5648 bytes under the frames of the method and of the functions it calls
+//! on the way to the wipe. Every operation runs on a
 //! thread with an 8 KiB stack. `generate`, `sign`, and `sign_prehash` call
 //! the random generator inside the wiped region, so its stack adds to
 //! theirs.
@@ -383,11 +384,13 @@ macro_rules! with_key {
 ///
 /// | Method | x86-64 | thumbv7em |
 /// |---|---|---|
-/// | [`from_seed`](Self::from_seed) | 6360 | 5768 |
-/// | [`generate`](Self::generate) | 6376 | 5768 and the generator's |
-/// | [`from_expanded`](Self::from_expanded) | 6360 | 5768 |
-/// | [`sign`](Self::sign), [`sign_prehash`](Self::sign_prehash) | 6200 | 5768 and the generator's |
-/// | [`sign_deterministic`](Self::sign_deterministic), [`sign_prehash_deterministic`](Self::sign_prehash_deterministic), [`sign_internal`](Self::sign_internal) | 6184 | 5768 |
+/// | [`from_seed`](Self::from_seed) | 6168 | 5712 |
+/// | [`generate`](Self::generate) | 6104 | 5712 and the generator's |
+/// | [`from_expanded`](Self::from_expanded) | 6104 | 5712 |
+/// | [`sign`](Self::sign) | 6328 | 5824 and the generator's |
+/// | [`sign_prehash`](Self::sign_prehash) | 6472 | 6008 and the generator's |
+/// | [`sign_deterministic`](Self::sign_deterministic), [`sign_internal`](Self::sign_internal) | 6312 | 5816 |
+/// | [`sign_prehash_deterministic`](Self::sign_prehash_deterministic) | 6456 | 6008 |
 /// | [`sign_mu`](Self::sign_mu) | 6152 | 5688 |
 pub struct SigningKey(PrivateKey);
 
