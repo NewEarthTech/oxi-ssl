@@ -58,7 +58,9 @@ fn key(dir: &Path, name: &str) -> PrivateKey {
 fn oracle_text(version: &str, text: &str) -> String {
     let mut kept = String::new();
     for line in text.lines() {
-        if line == "Certificate:" || (version != "4.1.1" && line.starts_with("    Signature Value:")) {
+        if line == "Certificate:"
+            || (version != "4.1.1" && line.starts_with("    Signature Value:"))
+        {
             break;
         }
         kept.push_str(line);
