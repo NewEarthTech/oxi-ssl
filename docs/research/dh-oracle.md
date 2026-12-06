@@ -57,4 +57,14 @@ OpenSSL loads parameters with almost no checks and refuses them later. oxi-ssl r
 
 ## Speed
 
-`O speed -elapsed -seconds 3 ffdh2048 ... ffdh8192` times one derivation from a key pair and a peer key. See the unit's report for the table measured against `dh_speed.rs`.
+`O speed -elapsed -seconds 3 ffdh2048 ... ffdh8192` times one derivation from a key pair and a peer's public key, the peer's range check included; it has no key generation figure. `crates/oxi-ssl-conformance/tests/dh_speed.rs` times ours, and the closest figure to OpenSSL's is validation and agreement together. Measured on 5 Dec 2026, both pinned to one core of a machine under a load of 29 to 37, medians of five one-second runs:
+
+| Group | OpenSSL 4.1.1 derive | oxi-ssl validation and agreement | agreement | validation | key generation |
+|---|---|---|---|---|---|
+| ffdhe2048 | 466 us | 932 us | 782 us | 249 us | 1004 us |
+| ffdhe3072 | 1157 us | 3190 us | 2278 us | 462 us | 2006 us |
+| ffdhe4096 | 2212 us | 5203 us | 4954 us | 1222 us | 5194 us |
+| ffdhe6144 | 5669 us | 12199 us | 13267 us | 2056 us | 9318 us |
+| ffdhe8192 | 9833 us | 29415 us | 23913 us | 3802 us | 19100 us |
+
+Both sides raise the peer's key to a private value of the same length (225 to 400 bits). Under callgrind an ffdhe2048 agreement takes 5.58 million instructions and validation 1.66 million, and 4096 bits 30.5 and 6.2 million; over 80% of an agreement is `oxi_ssl_bignum`'s Montgomery multiplication and squaring kernels, portable Rust without the `mulx` and `adx` assembly OpenSSL's x86-64 build uses, which would need `unsafe`. That kernel is the gap of two to three times; oxi-ssl's full validation, which OpenSSL skips in these groups, adds a quarter.
