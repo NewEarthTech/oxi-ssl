@@ -69,6 +69,8 @@ fn low(words: &[u64]) -> u64 {
 
 #[cfg(test)]
 mod tests {
+    use subtle::ConstantTimeEq;
+
     use crate::Uint;
 
     /// The Jacobi symbol by factoring `n` and taking Euler's criterion for
@@ -100,6 +102,99 @@ mod tests {
                 assert_eq!(got, Some(reference(a, n)), "({a} / {n})");
             }
         }
+    }
+
+    /// `2^bits` in the limbs it needs.
+    fn power_of_two(bits: usize) -> Uint {
+        let mut limbs = alloc::vec![0u64; bits / 64 + 1];
+        limbs[bits / 64] = 1 << (bits % 64);
+        Uint::from_limbs(&limbs)
+    }
+
+    /// `2^bits - 2^middle - small` at the width of `2^bits - 1`.
+    fn below_power_of_two(bits: usize, middle: Option<usize>, small: i64) -> Uint {
+        let mut p = power_of_two(bits);
+        if let Some(middle) = middle {
+            p.sub_assign(&power_of_two(middle));
+        }
+        if small >= 0 {
+            p.sub_assign(&Uint::from_u64(small.unsigned_abs(), 1));
+        } else {
+            p.add_assign(&Uint::from_u64(small.unsigned_abs(), 1));
+        }
+        p.resize(bits.div_ceil(64)).expect("below 2^bits")
+    }
+
+    /// Runs `f` on its own thread and returns its result, or fails once
+    /// `seconds` have passed, so that a loop that never ends fails the test
+    /// rather than hanging it.
+    fn within<T: Send + 'static>(seconds: u64, f: impl FnOnce() -> T + Send + 'static) -> T {
+        let (send, receive) = std::sync::mpsc::channel();
+        std::thread::spawn(move || send.send(f()));
+        receive
+            .recv_timeout(std::time::Duration::from_secs(seconds))
+            .expect("finishes before the deadline")
+    }
+
+    /// Values with whole zero limbs at the bottom, such as 2^64, 3 2^64,
+    /// 2^65, p - 2^64, and 2^128 + 2^64, which a peer may send as a public
+    /// key, against Euler's criterion. The primes have 3 to 20 limbs and
+    /// cover each odd residue modulo 8: 2^130 - 5 is 3, 2^255 - 19 is 5,
+    /// 2^224 - 2^96 + 1 is 1, and 2^521 - 1 and 2^1279 - 1 are 7.
+    #[test]
+    fn values_with_zero_low_limbs_match_euler() {
+        let primes = [
+            below_power_of_two(130, None, 5),
+            below_power_of_two(255, None, 19),
+            below_power_of_two(224, Some(96), -1),
+            below_power_of_two(521, None, 1),
+            below_power_of_two(1279, None, 1),
+        ];
+        let mut cases = alloc::vec::Vec::new();
+        for p in &primes {
+            let n = p.nlimbs();
+            let mut values = alloc::vec::Vec::new();
+            for k in 0..n {
+                for low in [1u64, 3, 5, 7, 0x8000_0000_0000_0001] {
+                    let mut limbs = alloc::vec![0u64; n];
+                    limbs[k] = low;
+                    values.push(Uint::from_limbs(&limbs));
+                }
+                for bit in [0, 1, 2, 63].map(|j| 64 * k + j) {
+                    values.push(power_of_two(bit));
+                }
+            }
+            let mut sum = power_of_two(128);
+            sum.add_assign(&power_of_two(64));
+            let mut below = p.clone();
+            below.sub_assign(&power_of_two(64));
+            values.extend([sum, below]);
+            let mut half = p.clone();
+            half.sub_assign(&Uint::one(1));
+            let mut shifted = alloc::vec![0u64; n];
+            crate::limb::shr_public(&mut shifted, half.as_limbs(), 1);
+            let half = Uint::from_limbs(&shifted);
+            let modulus = crate::Modulus::new(p).expect("odd");
+            for value in values {
+                let power = modulus.pow_vartime(&modulus.to_residue(&value.rem(p)), &half);
+                let euler = if bool::from(power.ct_eq(&modulus.one())) {
+                    1
+                } else if bool::from(power.ct_eq(&modulus.zero())) {
+                    0
+                } else {
+                    -1
+                };
+                cases.push((value, p.clone(), euler));
+            }
+        }
+        let count = cases.len();
+        let wrong = within(60, move || {
+            cases
+                .into_iter()
+                .filter(|(value, p, euler)| value.jacobi_vartime(p) != Some(*euler))
+                .count()
+        });
+        assert_eq!((wrong, count), (0, 370));
     }
 
     #[test]

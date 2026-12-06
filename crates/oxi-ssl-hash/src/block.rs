@@ -4,6 +4,8 @@
 
 use zeroize::{Zeroize, Zeroizing};
 
+use crate::counter::public_counter;
+
 /// Collects input into `B`-byte blocks for a compression function.
 ///
 /// `filled` bytes of `block` hold input that has not been compressed yet, and
@@ -40,12 +42,13 @@ impl<const B: usize> BlockBuffer<B> {
 
     /// Feeds `data`, calling `compress` on each block as it completes.
     pub(crate) fn update(&mut self, mut data: &[u8], mut compress: impl FnMut(&[u8; B])) {
-        if self.filled > 0 {
-            let take = data.len().min(B - self.filled);
-            self.block[self.filled..self.filled + take].copy_from_slice(&data[..take]);
-            self.filled += take;
+        let filled = public_counter(&self.filled);
+        if filled > 0 {
+            let take = data.len().min(B - filled);
+            self.block[filled..filled + take].copy_from_slice(&data[..take]);
             data = &data[take..];
-            if self.filled < B {
+            if filled + take < B {
+                self.filled = filled + take;
                 return;
             }
             self.compress_and_wipe(&mut compress);
@@ -63,9 +66,10 @@ impl<const B: usize> BlockBuffer<B> {
     /// and SHA-2 and little-endian for MD5 and RIPEMD-160. The buffer is
     /// empty afterwards.
     pub(crate) fn finish(&mut self, length: &[u8], mut compress: impl FnMut(&[u8; B])) {
-        self.block[self.filled] = 0x80;
+        let filled = public_counter(&self.filled);
+        self.block[filled] = 0x80;
         let length_at = B - length.len();
-        if self.filled >= length_at {
+        if filled >= length_at {
             self.compress_and_wipe(&mut compress);
         }
         self.block[length_at..].copy_from_slice(length);

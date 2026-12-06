@@ -10,6 +10,7 @@ use zeroize::Zeroize;
 use super::curves::{Fe, Params, Scalar, field_constant};
 use super::residue::{Modulus, sqrt_exponent};
 use super::secret::SecretScalar;
+use crate::reveal::reveal;
 
 /// A point `(X : Y : Z)` standing for the affine point `(X/Z, Y/Z)`, or the
 /// identity when `Z = 0`.
@@ -379,15 +380,25 @@ impl<C: Params<N>, const N: usize> Projective<C, N> {
         bool::from(!self.is_identity() & self.x.ct_eq(&x.mul(&self.z)))
     }
 
-    /// The affine form, or None for the identity. Wipes `1 / Z`.
-    pub(crate) fn affine(&self) -> Option<Affine<C, N>> {
+    /// Writes the affine form into `out` and says whether there is one: the
+    /// identity has none, and `out` is then zero. Wipes `1 / Z`. Whether the
+    /// point is the identity is the one outcome that shows
+    /// ([`reveal`]): no valid key or nonce makes it, and every
+    /// caller reports it as an error. It comes back apart from the
+    /// coordinates, so that a caller branches on it alone.
+    pub(crate) fn affine_into(&self, out: &mut Affine<C, N>) -> bool {
         let mut z_inverse = self.z.invert();
-        let affine = Affine {
-            x: self.x.mul(&z_inverse),
-            y: self.y.mul(&z_inverse),
-        };
+        out.x = self.x.mul(&z_inverse);
+        out.y = self.y.mul(&z_inverse);
         z_inverse.zeroize();
-        (!bool::from(self.is_identity())).then_some(affine)
+        !reveal(self.is_identity())
+    }
+
+    /// The affine form, or None for the point at infinity.
+    #[cfg(test)]
+    pub(crate) fn affine(&self) -> Option<Affine<C, N>> {
+        let mut affine = Affine::ZERO;
+        self.affine_into(&mut affine).then_some(affine)
     }
 }
 
@@ -581,6 +592,13 @@ fn width5_naf<const N: usize>(mut k: [u64; N], digits: &mut [i8; MAX_NAF]) -> us
 }
 
 impl<C: Params<N>, const N: usize> Affine<C, N> {
+    /// Zero coordinates, which no point on the curve has, for
+    /// [`Projective::affine_into`] to write into.
+    pub(crate) const ZERO: Self = Self {
+        x: Fe::<C, N>::ZERO,
+        y: Fe::<C, N>::ZERO,
+    };
+
     const SQRT_EXPONENT: [u64; N] = sqrt_exponent(&<C::Field as Modulus<N>>::M);
 
     /// Sets `out` to `|digit|` times a row's point, reading all 16 entries,

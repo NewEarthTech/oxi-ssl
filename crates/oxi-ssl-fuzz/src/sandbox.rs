@@ -26,7 +26,12 @@ impl Sandbox {
     ///
     /// # Errors
     ///
-    /// When the directory cannot be made or a file cannot be copied.
+    /// When the directory cannot be made or a file cannot be copied, and
+    /// [`io::ErrorKind::Unsupported`] when the directory still takes a new
+    /// file once read-only, as on Windows, which does not enforce the
+    /// read-only attribute on directories, or for a process running as root.
+    /// The directory is then removed, so no sandbox that a target could
+    /// write into is ever handed out.
     pub fn create(path: &Path, root: &Path, files: &[(&str, &str)]) -> io::Result<Self> {
         if path.exists() {
             set_writable(path)?;
@@ -43,7 +48,14 @@ impl Sandbox {
             }
         }
         set_read_only(&path)?;
-        Ok(Self { path })
+        let sandbox = Self { path };
+        if std::fs::write(sandbox.path.join(".write-probe"), b"").is_ok() {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "a read-only directory still takes new files here, so a sandbox cannot keep a target from writing",
+            ));
+        }
+        Ok(sandbox)
     }
 
     /// The directory, canonical.
@@ -106,10 +118,35 @@ mod tests {
     fn a_sandbox_is_read_only_and_goes_when_dropped() {
         let path =
             std::env::temp_dir().join(format!("oxi-ssl-fuzz-sandbox-{}", std::process::id()));
-        let sandbox = Sandbox::create(&path, &crate::repository_root(), &[]).expect("sandbox");
-        assert!(std::fs::write(sandbox.path().join("x"), b"x").is_err());
-        drop(sandbox);
+        match Sandbox::create(&path, &crate::repository_root(), &[]) {
+            Ok(sandbox) => {
+                assert!(std::fs::write(sandbox.path().join("x"), b"x").is_err());
+                drop(sandbox);
+            }
+            Err(error) => assert_eq!(error.kind(), std::io::ErrorKind::Unsupported),
+        }
         assert!(!path.exists());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_sandbox_is_made_where_directory_permissions_hold() {
+        let path =
+            std::env::temp_dir().join(format!("oxi-ssl-fuzz-sandbox-held-{}", std::process::id()));
+        let probe = std::env::temp_dir().join(format!("oxi-ssl-fuzz-probe-{}", std::process::id()));
+        std::fs::create_dir_all(&probe).expect("probe directory");
+        let mut permissions = std::fs::metadata(&probe)
+            .expect("probe metadata")
+            .permissions();
+        permissions.set_readonly(true);
+        std::fs::set_permissions(&probe, permissions).expect("probe read-only");
+        let held = std::fs::write(probe.join("x"), b"x").is_err();
+        super::set_writable(&probe).expect("probe writable");
+        std::fs::remove_dir_all(&probe).expect("probe removed");
+        if held {
+            let sandbox = Sandbox::create(&path, &crate::repository_root(), &[]);
+            assert!(sandbox.is_ok(), "{sandbox:?}");
+        }
     }
 
     #[test]
