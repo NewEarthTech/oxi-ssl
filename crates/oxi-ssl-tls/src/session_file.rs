@@ -468,15 +468,13 @@ impl<'a> Fields<'a> {
             .ticket
             .filter(|ticket| !ticket.is_empty())
             .ok_or(Error::InvalidSession)?;
-        if self.master.len() != suite.hash_len() {
-            return Err(Error::InvalidSession);
-        }
         let group = match self.group {
             None | Some(0) => None,
             Some(code) => Some(NamedGroup::from_code(code).ok_or(Error::InvalidSession)?),
         };
         Ok(Ticket {
             suite,
+            // A PSK not as long as the suite's hash does not convert.
             psk: ResumptionPsk::from_bytes(suite, self.master)
                 .map_err(|_| Error::InvalidSession)?,
             identity: identity.to_vec(),
@@ -581,6 +579,26 @@ UGylVAAtz9K/zfWda2jBXYf0M80HHQ9c/xZssxQXwT9HTDitAwIBAbMDAgEA\n\
         assert!(
             session.server_certificates().is_empty(),
             "no certificate in PSK"
+        );
+        // The same tags as OpenSSL's file, less the PSK identity hint [7]
+        // and the group [19], which a session here does not keep.
+        let tags = |der: &[u8]| -> Vec<u32> {
+            let mut outer = oxi_ssl_asn1::Reader::new(der);
+            let mut fields = outer.read_sequence().expect("a SEQUENCE");
+            let mut tags = Vec::new();
+            while let Some(tag) = fields.peek_tag().expect("a tag") {
+                if tag.class() == oxi_ssl_asn1::Class::ContextSpecific {
+                    tags.push(tag.number());
+                }
+                fields.read_element().expect("an element");
+            }
+            tags
+        };
+        let theirs = oxi_ssl_pem::decode(OPENSSL_PSK12.as_bytes()).expect("PEM");
+        assert_eq!(tags(theirs.contents()), [1, 2, 4, 7, 8, 9, 10, 13, 19]);
+        assert_eq!(
+            tags(&session.to_der().expect("DER")),
+            [1, 2, 4, 8, 9, 10, 13]
         );
         // Written again, it reads the same; the session ID is then the
         // ticket's SHA-256 rather than the one OpenSSL drew.
