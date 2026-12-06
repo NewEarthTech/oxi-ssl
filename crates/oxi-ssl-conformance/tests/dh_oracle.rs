@@ -1192,6 +1192,60 @@ fn a_key_on_a_composite_p_of_safe_prime_shape_is_refused_by_both() {
     }
 }
 
+/// [`dh::Params::check`] against `openssl pkeyparam -check`: the FB
+/// parameters pass; with `q' = 61 q`, which divides `p - 1` with `g^q' =
+/// 1` but is composite, and without q, when `p` is not a safe prime, they
+/// fail; so does the composite `p` of safe-prime shape.
+#[test]
+fn parameter_checks_agree_with_the_oracle() {
+    let (fb_p, fb_g, fb_q) = fb_parameters();
+    let times_61 = Uint::from_be_bytes(&fb_q).mul(&Uint::from_u64(61, 1));
+    let fb_q61 = be(&times_61, times_61.bits_vartime().div_ceil(8));
+    let (comp_p, comp_g, comp_q, _) = composite_parameters();
+    use dh::Error as D;
+    let cases = [
+        ("FB", Some(&fb_q), &fb_p, &fb_g, Ok(())),
+        (
+            "FB, q' = 61 q",
+            Some(&fb_q61),
+            &fb_p,
+            &fb_g,
+            Err(D::InvalidSubgroupOrder),
+        ),
+        ("FB without q", None, &fb_p, &fb_g, Err(D::InvalidModulus)),
+        (
+            "composite p",
+            Some(&comp_q),
+            &comp_p,
+            &comp_g,
+            Err(D::InvalidModulus),
+        ),
+    ];
+    let oracles = oracles_or_skip("parameter_checks_agree_with_the_oracle");
+    let mut rng = TestRng(0xc4ec_c4ec);
+    for (name, q, p, g, expected) in cases {
+        let params = dh::Params::new(p, g, q.map(Vec::as_slice)).expect("loads");
+        assert_eq!(params.check(&mut rng), expected, "{name}");
+        let parameters = match q {
+            Some(_) => DhParameters::X942(X942::new(params).expect("q")),
+            None => DhParameters::Pkcs3(Pkcs3::new(params).expect("no q")),
+        };
+        let path = scratch("check.pem", parameters.to_pem().as_bytes());
+        for oracle in &oracles {
+            let verdict = output(
+                oracle,
+                &["pkeyparam", "-in", path_str(&path), "-check", "-noout"],
+            );
+            eprintln!(
+                "{} {name}: {}",
+                oracle.version,
+                verdict.as_ref().map_or_else(Clone::clone, |_| "ok".into())
+            );
+            assert_eq!(verdict.is_ok(), expected.is_ok(), "{}", oracle.version);
+        }
+    }
+}
+
 /// A key on parameters whose q is no named group's keeps q through a key
 /// file: the conversion picks DHX, and PKCS #3 refuses the parameters.
 /// Dropping q would let a peer's key of order 61 through, and its shared

@@ -162,10 +162,17 @@ impl Params {
             .map(|q| to_bytes(q, q.bits_vartime().div_ceil(8)))
     }
 
-    /// Tests `p` and `q` for primality, 64 rounds of Miller-Rabin each, and
-    /// for parameters without `q` that `p` is a safe prime, the checks
-    /// `openssl pkeyparam -check` adds to those [`Params::new`] makes. A
-    /// named group passes without a test.
+    /// Tests `p` and `q` for primality, and for parameters without `q` that
+    /// `p` is a safe prime, the checks `openssl pkeyparam -check` adds to
+    /// those [`Params::new`] makes. A named group passes without a test.
+    ///
+    /// Every value here is public, so the test is variable time
+    /// ([`oxi_ssl_bignum::prime::is_probable_prime_vartime`]): trial division
+    /// by the odd primes below 4096, then up to 64 rounds of Miller-Rabin
+    /// with random bases, stopping at the first that shows a value
+    /// composite. A composite `p` or `q` passes with probability at most
+    /// 2^-128 each, whoever chose it; a prime runs all 64 rounds, which for
+    /// a 10000-bit `p` takes tens of seconds.
     ///
     /// # Errors
     ///
@@ -177,12 +184,12 @@ impl Params {
             return Ok(());
         }
         let mut prime = |value: &Uint| {
-            oxi_ssl_bignum::prime::is_probable_prime(value, &mut *rng)
-                .map(bool::from)
-                .map_err(|err| match err {
+            oxi_ssl_bignum::prime::is_probable_prime_vartime(value, &mut *rng).map_err(|err| {
+                match err {
                     oxi_ssl_bignum::Error::Rng(err) => Error::Rng(err),
                     _ => Error::InvalidModulus,
-                })
+                }
+            })
         };
         if !prime(self.p.modulus())? {
             return Err(Error::InvalidModulus);
