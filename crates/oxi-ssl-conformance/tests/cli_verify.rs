@@ -66,12 +66,6 @@ const DIFFERENCES: &[(&str, &str, &str)] = &[
     ("policy/require-explicit-leaf-none*", "", POLICY_ALWAYS),
     ("review/pol-anymap*", "", POLICY_ALWAYS),
     ("review/explicit-decrement*", "", POLICY_ALWAYS),
-    ("issuer/leaf-trusted#policy", "", ANCHOR_ONLY),
-    ("issuer/self-signed-leaf-trusted#policy", "", ANCHOR_ONLY),
-    ("trust/leaf-trust-server#policy", "", ANCHOR_ONLY),
-    ("trust/leaf-rej-server#policy", "", ANCHOR_ONLY),
-    ("trust/int-trust-any#expired", "", TRUSTED_ANCHOR_DATES),
-    ("trust/int-trust-server#expired", "", TRUSTED_ANCHOR_DATES),
     ("path/cross-one-expired", "", BACKTRACKING),
     ("hostile/tangle-6*", "", BACKTRACKING),
     ("bettertls::pathbuilding::*", "", BACKTRACKING),
@@ -149,8 +143,6 @@ const PQ_KEY_USAGE: &str = "RFC 9881 section 5, RFC 9909 section 6 and RFC 9935 
 const P224: &str = "P-224 and P-192: oxi-ssl-pkey has P-256, P-384 and P-521 only, so a CA key on another curve does not decode (6)";
 const POLICY_START: &str = "RFC 5280 6.1.1 (c): the user-initial-policy-set is anyPolicy unless -policy names others; OpenSSL starts from an empty set";
 const POLICY_ALWAYS: &str = "RFC 5280 6.1.1 (c) and 6.1.4: oxi-ssl always processes policies from anyPolicy, so a mapping to anyPolicy (42) or a requireExplicitPolicy (43) fails without a policy option; OpenSSL processes policies only under one";
-const ANCHOR_ONLY: &str = "RFC 5280 6.1: a path of the trust anchor alone has no certificate to process, so the valid_policy_tree stays the initial anyPolicy node and -explicit_policy finds it; the authority set is anyPolicy and the user set the -policy given, with Require explicit Policy true; both oracles print an empty processing (False, both sets empty)";
-const TRUSTED_ANCHOR_DATES: &str = "the X.509 library checks the validity period of every trust anchor, as both oracles do for a self-signed one; both oracles skip it for a certificate that trust settings make an anchor without its being self-signed, so they print only the leaf's 10";
 const BACKTRACKING: &str = "RFC 4158 and RFC 5280 6.1: when the path through one issuer fails, path building tries the others; OpenSSL keeps the first issuer it finds";
 const V4_MAPPED: &str = "RFC 5280 4.2.1.10 and RFC 4291 2.5.5.2: an IPv4-mapped IPv6 address names the IPv4 host, so an excluded IPv4 subtree that holds it excludes it (48); both oracles compare it as IPv6 only";
 
