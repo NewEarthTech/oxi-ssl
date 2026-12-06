@@ -131,7 +131,20 @@ pub(crate) fn check(
             ) {
                 Err(()) => return Err(out_of_work(sink, depth)),
                 Ok(true) => {}
-                Ok(false) => fail(sink, VerifyErrorKind::CrlPathValidationError, depth)?,
+                Ok(false) => {
+                    if let Some(continuation) = sink.crl_path_continuation() {
+                        let report = crate::verify::crl_issuer_report(
+                            issuer.certificate,
+                            sources.intermediates,
+                            sources.store,
+                            options,
+                            continuation,
+                            ledger.budget.left(),
+                        );
+                        sink.crl_path(report);
+                    }
+                    fail(sink, VerifyErrorKind::CrlPathValidationError, depth)?;
+                }
             }
         }
         let delta = if options.use_deltas

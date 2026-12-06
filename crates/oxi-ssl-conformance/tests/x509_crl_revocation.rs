@@ -89,18 +89,6 @@ const DIFFERENCES: &[(&str, &str, &str, &str)] = &[
         "RFC 5280 section 5.3: a CRL with a critical entry extension that cannot be processed must not be used, so a certificateIssuer that does not decode makes the CRL unusable (36); both oracles let that entry belong to no issuer and use the CRL",
     ),
     (
-        "*",
-        "revocation/anchor/key-id-copy",
-        "-partial_chain",
-        "the target is the trust anchor under -partial_chain, and RFC 5280 section 6.1 starts below the anchor, so nothing above it is read; the namesake's key does not verify the target, so its CRL is not used and the real issuer is absent (3 under -crl_check, and no check under -crl_check_all); both oracles build past the trusted target to the namesake and fail the target's signature (7), with or without CRL options",
-    ),
-    (
-        "*",
-        "revocation/anchor/key-id-copy-akid",
-        "-partial_chain",
-        "as anchor/key-id-copy: the CRL names the real issuer's key identifier, which the namesake copies, but its key does not verify the target (3); both oracles fail the target's signature with the namesake (7)",
-    ),
-    (
         "3.5.10",
         "revocation/anchor/namesake",
         "-partial_chain",
@@ -204,9 +192,12 @@ fn certificates(path: &Path) -> Vec<Certificate> {
     Certificate::from_pem_all(&bytes).unwrap_or_else(|err| panic!("{}: {err}", path.display()))
 }
 
-/// oxi-ssl's errors on one run, in the case folder `dir`, under
-/// `continuation`, and whether `verify` accepts.
-fn oxi(dir: &Path, args: &[String], continuation: Continuation) -> (Vec<ErrorLine>, bool) {
+/// What one run verifies, from `openssl verify` arguments run in the case
+/// folder `dir`: the target, the intermediates, the store and the options.
+fn inputs(
+    dir: &Path,
+    args: &[String],
+) -> (Certificate, Vec<Certificate>, TrustStore, VerifyOptions) {
     let mut store = TrustStore::new();
     let mut intermediates = Vec::new();
     let mut options = VerifyOptions::new(date_time_from_unix(0).expect("epoch"));
@@ -257,6 +248,13 @@ fn oxi(dir: &Path, args: &[String], continuation: Continuation) -> (Vec<ErrorLin
         }
     }
     let target = certificates(&target.expect("target")).remove(0);
+    (target, intermediates, store, options)
+}
+
+/// oxi-ssl's errors on one run, in the case folder `dir`, under
+/// `continuation`, and whether `verify` accepts.
+fn oxi(dir: &Path, args: &[String], continuation: Continuation) -> (Vec<ErrorLine>, bool) {
+    let (target, intermediates, store, options) = inputs(dir, args);
     let report = verify_report(&target, &intermediates, &store, &options, continuation);
     let errors = report
         .events()
@@ -388,6 +386,104 @@ fn verify_is_the_first_reported_failure() {
         assert!(stop.len() <= 1, "{}: {stop:?}", run.case);
         assert_eq!(stop.first(), all.first(), "{}", run.case);
         assert_eq!(ok, stop.is_empty(), "{}", run.case);
+    }
+}
+
+/// One error `openssl verify` prints, `(code, depth)`, with the errors of
+/// the CRL path it follows, printed before it under `[CRL path] `.
+type Reported = (Vec<(u32, usize)>, (u32, usize));
+
+/// What `openssl verify` prints for a CRL issuer's own path that fails:
+/// each `[CRL path] error N at D` line, in order, before the error 54 it
+/// ends in, as live oracle runs print them, against
+/// [`VerifyReport::crl_paths`](oxi_ssl::x509::VerifyReport::crl_paths)
+/// under [`Continuation::Verify`]: the CRL issuer of
+/// `issuer/alternate-key-unvalidated` is self-signed and untrusted (18),
+/// and expired too in 2100 (10).
+#[test]
+fn a_crl_issuer_s_failed_path_reports_its_own_errors() {
+    let all = oxi_ssl_conformance::oracles();
+    if all.is_empty() {
+        eprintln!("SKIP a_crl_issuer_s_failed_path_reports_its_own_errors: no oracle");
+        return;
+    }
+    let case = "revocation/issuer/alternate-key-unvalidated";
+    for oracle in &all {
+        let version = if oracle.release.0 >= 4 {
+            "4.1.1"
+        } else {
+            "3.5.10"
+        };
+        let dir = case_dir(version, case);
+        for run in runs(version).iter().filter(|run| run.case == case) {
+            for time in ["1780272000", "4102444800"] {
+                let mut args = run.args.clone();
+                if let Some(at) = args.iter().position(|arg| arg == "-attime") {
+                    args[at + 1] = time.into();
+                }
+                let output = oracle
+                    .command()
+                    .arg("verify")
+                    .args(&args)
+                    .current_dir(&dir)
+                    .env("OPENSSL_CONF", "/dev/null")
+                    .stdin(std::process::Stdio::null())
+                    .output()
+                    .expect("verify");
+                let text =
+                    String::from_utf8_lossy(&[output.stdout, output.stderr].concat()).into_owned();
+                let parse = |line: &str| {
+                    let rest = line.strip_prefix("error ")?;
+                    let (code, rest) = rest.split_once(" at ")?;
+                    let (depth, _) = rest.split_once(" depth lookup")?;
+                    Some((code.parse::<u32>().ok()?, depth.parse::<usize>().ok()?))
+                };
+                let mut theirs: Vec<Reported> = Vec::new();
+                let mut pending = Vec::new();
+                for line in text.lines() {
+                    if let Some(error) = line.strip_prefix("[CRL path] ").and_then(parse) {
+                        pending.push(error);
+                    } else if let Some(error) = parse(line) {
+                        theirs.push((std::mem::take(&mut pending), error));
+                    }
+                }
+                let (target, intermediates, store, options) = inputs(&dir, &args);
+                let report = verify_report(
+                    &target,
+                    &intermediates,
+                    &store,
+                    &options,
+                    Continuation::Verify,
+                );
+                let mut paths = report.crl_paths().iter().peekable();
+                let ours: Vec<Reported> = report
+                    .events()
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(index, event)| {
+                        let VerifyEvent::Failed(error) = event else {
+                            return None;
+                        };
+                        let nested = paths
+                            .next_if(|(before, _)| *before == index)
+                            .map(|(_, nested)| {
+                                nested
+                                    .errors()
+                                    .map(|error| (error.code(), error.depth()))
+                                    .collect()
+                            })
+                            .unwrap_or_default();
+                        Some((nested, (error.code(), error.depth())))
+                    })
+                    .collect();
+                let label = format!("{} {} {}", oracle.version, run.case, args.join(" "));
+                assert_eq!(ours, theirs, "{label}");
+                assert!(
+                    theirs.iter().any(|(nested, _)| !nested.is_empty()),
+                    "{label}: the oracle printed no CRL path"
+                );
+            }
+        }
     }
 }
 

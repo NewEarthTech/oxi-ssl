@@ -44,7 +44,7 @@ use oxi_ssl::x509::name::{NameContext, NameFlags, attribute, object_name};
 use oxi_ssl::x509::{
     Algorithm, Any, AttributeValue, AuthorityKeyIdentifier, BasicConstraints, Certificate,
     CertificateBuilder, CertificatePolicies, Continuation, ExtendedKeyUsage, Extension,
-    GeneralName, GeneralSubtree, KeyUsage, Name, NameConstraints, Origin, PolicyInformation,
+    GeneralName, GeneralSubtree, KeyUsage, Name, NameConstraints, PolicyInformation,
     PolicyQualifier, Purpose, ReferenceIdentity, SubjectAltName, SubjectKeyIdentifier, TrustStore,
     ValidPolicy, Validity, VerifyEvent, VerifyOptions, VerifyReport, date_time_from_unix, verify,
     verify_report,
@@ -1538,10 +1538,10 @@ fn report_printed(report: &VerifyReport, with_policies: bool) -> Printed {
                     .certificate()
                     .subject()
                     .print(NameFlags::DEFAULT, NameContext::Indented(0));
-                let untrusted = if entry.origin() == Origin::TrustStore {
-                    ""
-                } else {
+                let untrusted = if entry.untrusted() {
                     " (untrusted)"
+                } else {
+                    ""
                 };
                 format!(
                     "depth={depth}: {}{untrusted}",
@@ -1690,6 +1690,116 @@ fn show_chain_and_policy_print_match() {
         stale.is_empty(),
         "differences that no longer occur: {stale:?}"
     );
+}
+
+/// The verify unit's findings against the library, each run through both
+/// oracles with `-show_chain -policy_print` and compared in its errors, its
+/// chain with the `(untrusted)` marks, and its policy sets:
+///
+/// - under `-partial_chain`, a target the store holds is the trust anchor,
+///   and the path still goes on above it as far as its issuers go: to a
+///   store certificate, which then anchors it, or to where the issuers run
+///   out, every certificate above checked for its signature and dates;
+/// - a trust anchor that only its trust settings make one keeps its
+///   validity period unchecked, which `-partial_chain` checks;
+/// - a path of the trust anchor alone prints no explicit-policy
+///   requirement and two empty sets.
+#[test]
+fn partial_chains_trusted_intermediates_and_lone_anchors_match_the_oracles() {
+    let oracles = oracles();
+    if oracles.is_empty() {
+        eprintln!("SKIP x509_report: no oracle");
+        return;
+    }
+    const NOW: &str = "-attime 1780272000";
+    const LATER: &str = "-attime 4102444800";
+    let mut compared = 0;
+    for oracle in &oracles {
+        let fixtures = fixture_root(version_dir(oracle));
+        let chain = fixtures.join("chain/ed25519");
+        let read = |name: &str| {
+            fs::read_to_string(chain.join(name)).unwrap_or_else(|err| panic!("{name}: {err}"))
+        };
+        let (root, int, leaf) = (read("trusted.pem"), read("untrusted.pem"), read("leaf.pem"));
+        let dir = scratch(oracle, "partial-chain");
+        // (folder, store, intermediates, target)
+        let scenarios: [(&str, Vec<&str>, Vec<&str>, &str); 7] = [
+            ("leaf-alone", vec![&leaf], vec![], &leaf),
+            ("leaf-int", vec![&leaf], vec![&int], &leaf),
+            ("leaf-int-root", vec![&leaf], vec![&int, &root], &leaf),
+            ("leaf-root-int", vec![&leaf, &root], vec![&int], &leaf),
+            ("leaf-and-int", vec![&leaf, &int], vec![], &leaf),
+            ("int-and-root-target-int", vec![&int, &root], vec![], &int),
+            ("int-root-target-leaf", vec![&int, &root], vec![], &leaf),
+        ];
+        let mut runs: Vec<(PathBuf, String)> = Vec::new();
+        for (name, trusted, untrusted, target) in &scenarios {
+            let case = dir.join(name);
+            fs::create_dir_all(&case).expect("dir");
+            fs::write(case.join("trusted.pem"), trusted.concat()).expect("trusted");
+            fs::write(case.join("target.pem"), target).expect("target");
+            let mut args = String::from("-CAfile trusted.pem -no-CApath -no-CAstore");
+            if !untrusted.is_empty() {
+                fs::write(case.join("untrusted.pem"), untrusted.concat()).expect("untrusted");
+                args.push_str(" -untrusted untrusted.pem");
+            }
+            for time in [NOW, LATER] {
+                for partial in ["", " -partial_chain"] {
+                    runs.push((case.clone(), format!("{args} {time}{partial} target.pem")));
+                }
+            }
+        }
+        for case in ["trust/int-trust-any", "trust/int-trust-server"] {
+            for extra in ["", " -purpose sslserver", " -partial_chain"] {
+                runs.push((
+                    fixtures.join(case),
+                    format!("-CAfile trusted.pem -no-CApath -no-CAstore {LATER}{extra} leaf.pem"),
+                ));
+            }
+        }
+        for (case, partial) in [
+            ("issuer/self-signed-leaf-trusted", ""),
+            ("issuer/leaf-trusted", " -partial_chain"),
+        ] {
+            for policy in [
+                " -explicit_policy -policy 1.2.3.999",
+                " -policy_check",
+                " -policy 1.2.3.4",
+            ] {
+                runs.push((
+                    fixtures.join(case),
+                    format!(
+                        "-CAfile trusted.pem -no-CApath -no-CAstore {NOW}{partial}{policy} leaf.pem"
+                    ),
+                ));
+            }
+        }
+        for (dir, args) in &runs {
+            let args: Vec<&str> = args.split(' ').collect();
+            let target = *targets(&args).last().expect("target");
+            let Ok(inputs) = inputs(dir, &args, target) else {
+                panic!("{}: inputs", dir.display());
+            };
+            let report = verify_report(
+                &inputs.target,
+                &inputs.intermediates,
+                &inputs.store,
+                &inputs.options,
+                Continuation::Verify,
+            );
+            let label = format!("{} {} {}", oracle.version, dir.display(), args.join(" "));
+            assert_eq!(
+                oracle_errors(oracle, dir, &args, target),
+                Some(report_errors(&report)),
+                "{label}"
+            );
+            let theirs = oracle_printed(oracle, dir, &args, target);
+            let ours = report_printed(&report, theirs.policies.is_some());
+            assert_eq!(theirs, ours, "{label}");
+            compared += 1;
+        }
+    }
+    eprintln!("{compared} runs agree in errors, chain and policy sets");
 }
 
 // ---------------------------------------------------------------------

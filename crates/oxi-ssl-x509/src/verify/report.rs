@@ -66,8 +66,10 @@ impl Continuation {
     }
 }
 
-/// Where a certificate of the reported chain came from: `openssl verify
-/// -show_chain` marks those of `-untrusted` and the target `(untrusted)`.
+/// Where a certificate of the reported chain came from. `openssl verify
+/// -show_chain` marks those of `-untrusted` and the target `(untrusted)`
+/// below the first store certificate, which
+/// [`ChainCertificate::untrusted`] says.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Origin {
     /// The certificate being verified, when the trust store does not hold
@@ -79,11 +81,13 @@ pub enum Origin {
     TrustStore,
 }
 
-/// A certificate of the reported chain and its origin.
+/// A certificate of the reported chain, its origin, and whether
+/// `openssl verify -show_chain` marks it `(untrusted)`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ChainCertificate {
     pub(crate) certificate: Certificate,
     pub(crate) origin: Origin,
+    pub(crate) untrusted: bool,
 }
 
 impl ChainCertificate {
@@ -95,6 +99,15 @@ impl ChainCertificate {
     /// Where it came from.
     pub fn origin(&self) -> Origin {
         self.origin
+    }
+
+    /// Whether `openssl verify -show_chain` marks it `(untrusted)`: it
+    /// lies below the first certificate above the target that came from
+    /// the trust store, the target included even when the store holds it,
+    /// unless the target is the trust anchor (under `partial_chain`), when
+    /// no certificate is marked, those built on above it included.
+    pub fn untrusted(&self) -> bool {
+        self.untrusted
     }
 }
 
@@ -168,6 +181,9 @@ impl PolicySets {
 pub struct VerifyReport {
     pub(crate) chain: Vec<ChainCertificate>,
     pub(crate) events: Vec<VerifyEvent>,
+    /// The reports of CRL issuers' own paths that failed, each with the
+    /// place in `events` of the event it comes before.
+    pub(crate) crl_paths: Vec<(usize, VerifyReport)>,
     pub(crate) policies: Option<PolicySets>,
     pub(crate) result: Result<VerifiedPath, VerifyError>,
 }
@@ -207,6 +223,19 @@ impl VerifyReport {
     /// The policy sets, when policy processing ran.
     pub fn policies(&self) -> Option<&PolicySets> {
         self.policies.as_ref()
+    }
+
+    /// The reports on CRL issuers' own paths that failed, each with the
+    /// index in [`VerifyReport::events`] of the event it comes before: the
+    /// error 54 its failure gives. OpenSSL validates such a path through
+    /// the same verify callback, so `openssl verify` prints that report's
+    /// errors, each error line prefixed `[CRL path] `, before the 54. The
+    /// report is made under the same [`Continuation`] when it is not
+    /// [`Continuation::Stop`], from the options the CRL path is validated
+    /// with (`extended_crl`, the purpose and the reference identities
+    /// left out).
+    pub fn crl_paths(&self) -> &[(usize, VerifyReport)] {
+        &self.crl_paths
     }
 
     /// What [`verify`](crate::verify) returns for the same input.
