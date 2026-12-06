@@ -926,3 +926,411 @@ pub fn pn_given_nothing(s: &[u8; 32], n: usize) -> u8 {
 pub fn pk_clean(s: &[u8; 32]) -> u8 {
     s.iter().fold(0u8, |a, b| a ^ b)
 }
+
+/// Review probe R1.
+///
+/// ct-selftest: s => br on a secret condition
+#[inline(never)]
+pub fn rv_sret_ref(s: &[u8; 32]) -> u8 {
+    let r = oxi_ssl_ct_outside::KeyRef { key: s };
+    let out = oxi_ssl_ct_outside::copy_key(&r);
+    if out[0] == 0x5a { black_box(1) } else { 0 }
+}
+
+/// Review probe R2.
+///
+/// ct-selftest: s => br on a secret condition
+#[inline(never)]
+pub fn rv_sret_boxed(s: &[u8; 32]) -> u8 {
+    let b = oxi_ssl_ct_outside::Boxed(Box::new(*s));
+    let out = oxi_ssl_ct_outside::copy_boxed(&b);
+    if out[0] == 0x5a { black_box(1) } else { 0 }
+}
+
+/// Review probe R3.
+///
+/// ct-selftest: s => br on a secret condition
+#[inline(never)]
+pub fn rv_drop_outside(s: &[u8; 32]) {
+    let l = oxi_ssl_ct_outside::Leaky(s[0]);
+    black_box(&l);
+}
+
+static FAR: AtomicU8 = AtomicU8::new(0);
+
+/// Stores `v` in the atomic `p` points to, in this crate.
+#[inline(never)]
+fn put_far_here(p: &&AtomicU8, v: u8) {
+    p.store(v, Ordering::Relaxed);
+}
+
+/// Review probe R4.
+///
+/// ct-selftest: s => a secret stored to a static
+#[inline(never)]
+pub fn rv_static_far(s: &[u8; 32]) {
+    let r: &AtomicU8 = &FAR;
+    put_far_here(black_box(&r), s[0]);
+}
+
+/// Review probe R5.
+///
+/// ct-selftest: s => a secret stored to a static
+#[inline(never)]
+pub fn rv_static_far_outside(s: &[u8; 32]) {
+    let r: &AtomicU8 = &FAR;
+    oxi_ssl_ct_outside::put_far(&r, s[0]);
+}
+
+/// Review probe R6: a secret carried through a loop's phi, then a branch.
+///
+/// ct-selftest: s => br on a secret condition
+#[inline(never)]
+pub fn rv_phi_loop(s: &[u8; 32], n: usize) -> u8 {
+    let mut a = 0u8;
+    for b in s.iter().take(n) {
+        a = a.rotate_left(1) ^ *b;
+    }
+    if a == 0x5a { black_box(1) } else { 0 }
+}
+
+/// Writes `v` where `to` points.
+fn put_byte(to: &mut u8, v: u8) {
+    *to = v;
+}
+
+/// A secret given to a function the scanner cannot read, beside a stack
+/// slot the function may write the secret into, then a branch on the slot.
+///
+/// ct-selftest: s => br on a secret condition
+#[inline(never)]
+pub fn pp_written(s: &[u8; 32]) -> u8 {
+    let f: fn(&mut u8, u8) = black_box(put_byte);
+    let mut x = 0u8;
+    f(&mut x, s[0]);
+    if x == 0x5a { black_box(1) } else { 0 }
+}
+
+/// Writes `v` where the pointer `to` points to points.
+fn put_through(to: &mut &mut u8, v: u8) {
+    **to = v;
+}
+
+/// A secret given to a function the scanner cannot read, beside a stack
+/// slot that holds a pointer to another, then a branch on the other: the
+/// function may write the secret through the pointer it finds.
+///
+/// ct-selftest: s => br on a secret condition
+#[inline(never)]
+pub fn pp_near(s: &[u8; 32]) -> u8 {
+    let f: fn(&mut &mut u8, u8) = black_box(put_through);
+    let mut x = 0u8;
+    let mut p = &mut x;
+    f(&mut p, s[0]);
+    if x == 0x5a { black_box(1) } else { 0 }
+}
+
+/// Writes `v` two pointers away from `to`.
+fn put_far_through(to: &mut &mut &mut u8, v: u8) {
+    ***to = v;
+}
+
+/// A secret given to a function the scanner cannot read, beside a stack
+/// slot two pointers away from what it is given, whose address escapes
+/// there, then a branch on that slot.
+///
+/// ct-selftest: s => br on a secret condition
+#[inline(never)]
+pub fn pp_far(s: &[u8; 32]) -> u8 {
+    let f: fn(&mut &mut &mut u8, u8) = black_box(put_far_through);
+    let mut x = 0u8;
+    let mut p = &mut x;
+    let mut q = &mut p;
+    f(&mut q, s[0]);
+    if x == 0x5a { black_box(1) } else { 0 }
+}
+
+/// A secret's address given to a function the scanner cannot read, then a
+/// branch on what it returns.
+///
+/// ct-selftest: s => br on a secret condition
+#[inline(never)]
+pub fn pp_returned(s: &[u8; 32]) -> u8 {
+    let f: fn(&[u8; 32]) -> u8 = black_box(first);
+    if f(s) == 0x33 { black_box(1) } else { 0 }
+}
+
+static SHARED: AtomicU8 = AtomicU8::new(0);
+
+/// A static and a secret given to a function the scanner cannot read,
+/// which may store the secret in the static.
+///
+/// ct-selftest: s => a secret stored to a static
+#[inline(never)]
+pub fn pp_static(s: &[u8; 32]) {
+    let f: fn(&AtomicU8, u8) = black_box(put);
+    f(&SHARED, s[0]);
+}
+
+/// `a` or `b`, chosen by the low bit of `x`: a select, which a scan that
+/// names this function public does not report, though what it returns
+/// still carries the secret.
+#[inline(never)]
+pub fn choose(x: u8, a: u8, b: u8) -> u8 {
+    if x & 1 == 1 { a } else { b }
+}
+
+/// A branch on what a public function chose by a secret.
+///
+/// ct-selftest: s --public choose => br on a secret condition
+#[inline(never)]
+pub fn pq_chosen(s: &[u8; 32], a: u8, b: u8) -> u8 {
+    if choose(s[0], a, b) == 0x5a {
+        black_box(1)
+    } else {
+        0
+    }
+}
+
+static ZEROS: [u8; 32] = [0; 32];
+
+/// Points `r` at `k`.
+#[inline(never)]
+pub fn point_at<'a>(r: &mut oxi_ssl_ct_outside::KeyRef<'a>, k: &'a [u8; 32]) {
+    r.key = k;
+}
+
+/// A stack structure that a callee points at a secret, then given to a
+/// function of another crate, and a branch on what it returns.
+///
+/// ct-selftest: s => br on a secret condition
+#[inline(never)]
+pub fn pq_pointed(s: &[u8; 32]) -> u8 {
+    let mut r = oxi_ssl_ct_outside::KeyRef { key: &ZEROS };
+    point_at(&mut r, s);
+    if oxi_ssl_ct_outside::key_byte(&r) == 0x5a {
+        black_box(1)
+    } else {
+        0
+    }
+}
+
+/// A buffer, if any, kept on the heap.
+pub struct Kept<'a>(pub Box<Option<&'a mut [u8; 8]>>);
+
+/// Takes one of the two buffers `ps` holds, picked by `n`, and keeps it on
+/// the heap.
+#[inline(never)]
+pub fn keep_picked<'a>(ps: &mut [Option<&'a mut [u8; 8]>; 2], n: usize) -> Kept<'a> {
+    Kept(Box::new(ps[n % 2].take()))
+}
+
+/// Takes the first of the two buffers `ps` holds and keeps it on the heap.
+#[inline(never)]
+pub fn keep_first<'a>(ps: &mut [Option<&'a mut [u8; 8]>; 2]) -> Kept<'a> {
+    Kept(Box::new(ps[0].take()))
+}
+
+/// Writes `v` into the buffer `kept` holds, if any.
+#[inline(never)]
+pub fn fill_held(kept: Kept<'_>, v: u8) {
+    if let Some(b) = *kept.0 {
+        b[0] = v;
+    }
+}
+
+/// Two stack buffers, one of which a callee takes at an offset picked at
+/// run time and keeps on the heap, where another callee writes a secret
+/// into it, then a branch on the first.
+///
+/// ct-selftest: s => br on a secret condition
+#[inline(never)]
+pub fn pq_kept_picked(s: &[u8; 32], n: usize) -> u8 {
+    let mut a = [0u8; 8];
+    let mut b = [0u8; 8];
+    let mut ps = [Some(&mut a), Some(&mut b)];
+    let kept = keep_picked(&mut ps, n);
+    fill_held(kept, s[0]);
+    if a[0] == 0x5a { black_box(1) } else { 0 }
+}
+
+/// Two stack buffers, the first of which a callee takes and keeps on the
+/// heap, where another callee writes a secret into it, then a branch on it.
+///
+/// ct-selftest: s => br on a secret condition
+#[inline(never)]
+pub fn pq_kept_first(s: &[u8; 32]) -> u8 {
+    let mut a = [0u8; 8];
+    let mut b = [0u8; 8];
+    let mut ps = [Some(&mut a), Some(&mut b)];
+    let kept = keep_first(&mut ps);
+    fill_held(kept, s[0]);
+    if a[0] == 0x5a { black_box(1) } else { 0 }
+}
+
+/// The first key byte `r` points to, read by a function of another crate.
+#[inline(never)]
+pub fn relay(r: &oxi_ssl_ct_outside::KeyRef<'_>) -> u8 {
+    oxi_ssl_ct_outside::key_byte(r)
+}
+
+/// A stack structure that holds a pointer to a secret, given to a callee
+/// that hands it to a function of another crate, then a branch on what
+/// comes back.
+///
+/// ct-selftest: s => br on a secret condition
+#[inline(never)]
+pub fn pq_relayed(s: &[u8; 32]) -> u8 {
+    let r = oxi_ssl_ct_outside::KeyRef { key: s };
+    if relay(&r) == 0x5a { black_box(1) } else { 0 }
+}
+
+/// Two stack buffers given to a function of another crate that writes a
+/// secret into one it picks at run time, then a branch on the first.
+///
+/// ct-selftest: s => br on a secret condition
+#[inline(never)]
+pub fn pr_picked(s: &[u8; 32], n: usize) -> u8 {
+    let mut a = [0u8; 8];
+    let mut b = [0u8; 8];
+    let mut ps = [&mut a, &mut b];
+    oxi_ssl_ct_outside::fill_picked(&mut ps, n, s);
+    if a[0] == 0x5a { black_box(1) } else { 0 }
+}
+
+/// A stack buffer that a function of another crate keeps on the heap with
+/// a secret, and another writes the secret into, then a branch on it.
+///
+/// ct-selftest: s => br on a secret condition
+#[inline(never)]
+pub fn pr_kept(s: &[u8; 32]) -> u8 {
+    let mut a = [0u8; 8];
+    let kept = oxi_ssl_ct_outside::keep_for(&mut a, s);
+    oxi_ssl_ct_outside::write_kept(kept);
+    if a[0] == 0x5a { black_box(1) } else { 0 }
+}
+
+/// A stack buffer two pointers away from what a function of another crate
+/// is given, which it writes a secret into, then a branch on the buffer.
+///
+/// ct-selftest: s => br on a secret condition
+#[inline(never)]
+pub fn pr_far(s: &[u8; 32]) -> u8 {
+    let mut a = [0u8; 8];
+    let mut p = &mut a;
+    let mut q = &mut p;
+    oxi_ssl_ct_outside::fill_far(&mut q, s);
+    if a[0] == 0x5a { black_box(1) } else { 0 }
+}
+
+/// A branch on a byte of a secret that a function of a third crate returns
+/// in memory to a function of another, which returns the byte.
+///
+/// ct-selftest: #0 => br on a secret condition
+#[inline(never)]
+pub fn pr_farther(s: &[u8; 32]) -> u8 {
+    if oxi_ssl_ct_outside::first_far(&s) == 0x5a {
+        black_box(1)
+    } else {
+        0
+    }
+}
+
+/// Pointers to stack buffers stored at an offset picked at run time, one
+/// loaded back at a fixed offset and a secret written through it, then a
+/// branch on a buffer it may point to.
+///
+/// ct-selftest: s => br on a secret condition
+#[inline(never)]
+pub fn ps_loose_loaded(s: &[u8; 32], n: usize) -> u8 {
+    let mut a = [0u8; 8];
+    let mut b = [0u8; 8];
+    let mut c = [0u8; 8];
+    let mut ps = [&mut a, &mut b];
+    ps[n % 2] = &mut c;
+    ps[0][0] = s[0];
+    if c[0] == 0x5a { black_box(1) } else { 0 }
+}
+
+/// Structures that hold pointers to stack buffers, one stored at an offset
+/// picked at run time, then the first given to a callee that copies a
+/// secret through its pointer, and a branch on a buffer it may point to.
+///
+/// ct-selftest: s => br on a secret condition
+#[inline(never)]
+pub fn ps_loose_fields(s: &[u8; 32], n: usize) -> u8 {
+    let mut a = [0u8; 32];
+    let mut b = [0u8; 32];
+    let mut c = [0u8; 32];
+    let mut outs = [
+        Out {
+            buf: &mut a,
+            count: 0,
+        },
+        Out {
+            buf: &mut b,
+            count: 0,
+        },
+    ];
+    outs[n % 2] = Out {
+        buf: &mut c,
+        count: 0,
+    };
+    fill_out(&mut outs[0], s);
+    if c[7] == 0x5a { black_box(1) } else { 0 }
+}
+
+/// A stack buffer filled with a secret byte, then a branch on one of its
+/// bytes.
+///
+/// ct-selftest: s => br on a secret condition
+#[inline(never)]
+pub fn ps_filled(s: &[u8; 32]) -> u8 {
+    let mut buf = [0u8; 32];
+    buf.fill(s[0]);
+    black_box(&mut buf);
+    if buf[5] == 0x5a { black_box(1) } else { 0 }
+}
+
+/// A secret mixed into a stack atomic, then swapped out of it, and a branch
+/// on what comes out.
+///
+/// ct-selftest: s => br on a secret condition
+#[inline(never)]
+pub fn ps_swapped(s: &[u8; 32]) -> u8 {
+    let a = AtomicU8::new(0);
+    black_box(a.fetch_xor(s[0], Ordering::Relaxed));
+    black_box(&a);
+    if a.swap(0, Ordering::Relaxed) == 0x5a {
+        black_box(1)
+    } else {
+        0
+    }
+}
+
+/// A stack buffer that a function of another crate keeps on the heap,
+/// given no secret, then a secret written into it through the kept
+/// pointer, and a branch on the buffer.
+///
+/// ct-selftest: s => br on a secret condition
+#[inline(never)]
+pub fn pt_kept_quietly(s: &[u8; 32]) -> u8 {
+    let mut a = [0u8; 8];
+    let kept = oxi_ssl_ct_outside::keep(&mut a);
+    oxi_ssl_ct_outside::fill_kept(kept, s);
+    if a[0] == 0x5a { black_box(1) } else { 0 }
+}
+
+/// A cursor over a stack buffer that a function of another crate returns
+/// in memory, given no secret, then a secret written through the cursor,
+/// and a branch on the buffer.
+///
+/// ct-selftest: s => br on a secret condition
+#[inline(never)]
+pub fn pt_cursor(s: &[u8; 32]) -> u8 {
+    let mut a = [0u8; 8];
+    let mut c = oxi_ssl_ct_outside::cursor(&mut a);
+    oxi_ssl_ct_outside::put_at(&mut c, s);
+    black_box(c.written);
+    if a[0] == 0x5a { black_box(1) } else { 0 }
+}

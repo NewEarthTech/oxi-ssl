@@ -127,8 +127,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxi-ssl-ct-farther"
+version = "0.1.0"
+
+[[package]]
 name = "oxi-ssl-ct-outside"
 version = "0.1.0"
+dependencies = [
+ "oxi-ssl-ct-farther",
+]
 
 [[package]]
 name = "oxi-ssl-ct-probes"

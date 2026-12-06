@@ -523,11 +523,17 @@ fn secret_uint(bytes: &[u8]) -> Uint {
     Uint::from_be_bytes(significant(bytes))
 }
 
-/// `bytes` without its leading zero bytes. Their number shows in the
-/// timing, which says how many bytes the value has, as the length of its
-/// encoding already does. Out of line, so that the constant-time scan
-/// (`scripts/ct-scans/rsa.scan`), which names it with `declassify`, takes
-/// the length it returns as public.
+/// `bytes` without its leading zero bytes. Their number shows in the timing
+/// here and in the length this returns, which every number read from the
+/// bytes takes in its limbs and in the loops that read it, so counting them
+/// in constant time would hide nothing. What shows is the value's length in
+/// bytes. A DER INTEGER has at most one leading zero byte, the sign byte
+/// before a first byte of 0x80 or more, so for a part read from DER, `p`,
+/// `q`, `d` or `qInv`, this shows one bit beyond the encoding's length:
+/// whether the value's length in bits is a multiple of 8. Input padded with
+/// more zero bytes shows how many. Out of line, so that the constant-time
+/// scan (`scripts/ct-scans/rsa.scan`), which names it with `declassify`,
+/// takes the length it returns as public.
 #[inline(never)]
 fn significant(bytes: &[u8]) -> &[u8] {
     let start = bytes

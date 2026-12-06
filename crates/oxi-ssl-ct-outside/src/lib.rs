@@ -73,3 +73,129 @@ pub fn heap_byte(out: &mut u8, n: usize) {
     let buffer = alloc::vec![3u8; n.max(1)];
     *out = black_box(&buffer).first().copied().unwrap_or(0);
 }
+
+/// Review probe: a view holding a pointer to secret bytes.
+pub struct KeyRef<'a> {
+    /// The key.
+    pub key: &'a [u8; 32],
+}
+
+/// Review probe: returns a copy of the key the view points to, in memory.
+#[inline(never)]
+pub fn copy_key(r: &KeyRef<'_>) -> [u8; 32] {
+    *r.key
+}
+
+/// Review probe: returns a copy of the first 32 heap bytes, in memory.
+#[inline(never)]
+pub fn copy_boxed(b: &Boxed) -> [u8; 32] {
+    let mut o = [0u8; 32];
+    for (x, y) in o.iter_mut().zip(b.0.iter()) {
+        *x = *y;
+    }
+    o
+}
+
+/// Review probe: a generic value whose Drop impl branches on it.
+pub struct Leaky<T: Copy + Into<u8>>(pub T);
+
+impl<T: Copy + Into<u8>> Drop for Leaky<T> {
+    fn drop(&mut self) {
+        if self.0.into() == 0x42 {
+            black_box(7u8);
+        }
+    }
+}
+
+/// Review probe: stores `v` in the atomic `p` points to.
+#[inline(never)]
+pub fn put_far(p: &&core::sync::atomic::AtomicU8, v: u8) {
+    p.store(v, core::sync::atomic::Ordering::Relaxed);
+}
+
+/// The first byte of the key `r` points to.
+#[inline(never)]
+pub fn key_byte(r: &KeyRef<'_>) -> u8 {
+    r.key[0]
+}
+
+/// Writes the first byte of `s` into one of the buffers `ps` points to,
+/// picked by `n`.
+#[inline(never)]
+pub fn fill_picked(ps: &mut [&mut [u8; 8]; 2], n: usize, s: &[u8; 32]) {
+    ps[n % 2][0] = s[0];
+}
+
+/// A buffer's address kept on the heap, with a byte to write into it.
+pub struct Kept<'a>(pub Box<(&'a mut [u8; 8], u8)>);
+
+/// Keeps `b` on the heap, with the first byte of `s` to write into it.
+#[inline(never)]
+pub fn keep_for<'a>(b: &'a mut [u8; 8], s: &[u8; 32]) -> Kept<'a> {
+    Kept(Box::new((b, s[0])))
+}
+
+/// Writes the byte `kept` holds into the buffer it holds.
+#[inline(never)]
+pub fn write_kept(kept: Kept<'_>) {
+    let (b, v) = *kept.0;
+    b[0] = v;
+}
+
+/// Writes the first byte of `s` into the buffer two pointers away from `p`.
+#[inline(never)]
+pub fn fill_far(p: &mut &mut &mut [u8; 8], s: &[u8; 32]) {
+    p[0] = s[0];
+}
+
+/// A buffer's address kept on the heap.
+pub struct Held<'a>(pub Box<&'a mut [u8; 8]>);
+
+/// Keeps `b` on the heap.
+#[inline(never)]
+pub fn keep(b: &mut [u8; 8]) -> Held<'_> {
+    Held(Box::new(b))
+}
+
+/// Writes the first byte of `s` into the buffer `kept` holds.
+#[inline(never)]
+pub fn fill_kept(kept: Held<'_>, s: &[u8; 32]) {
+    let b = *kept.0;
+    b[0] = s[0];
+}
+
+/// A cursor over a buffer, larger than two words, so that it is returned
+/// in memory.
+pub struct Cursor<'a> {
+    /// The buffer.
+    pub buf: &'a mut [u8; 8],
+    /// Where the next byte goes.
+    pub at: usize,
+    /// Bytes written.
+    pub written: usize,
+}
+
+/// A cursor at the start of `buf`.
+#[inline(never)]
+pub fn cursor(buf: &mut [u8; 8]) -> Cursor<'_> {
+    Cursor {
+        buf,
+        at: 0,
+        written: 0,
+    }
+}
+
+/// Writes the first byte of `s` where `c` is.
+#[inline(never)]
+pub fn put_at(c: &mut Cursor<'_>, s: &[u8; 32]) {
+    c.buf[c.at % 8] = s[0];
+    c.at += 1;
+    c.written += 1;
+}
+
+/// The first byte of the copy that [`oxi_ssl_ct_farther::copy_far`]
+/// returns in memory of the bytes `key` points to.
+#[inline(never)]
+pub fn first_far(key: &&[u8; 32]) -> u8 {
+    oxi_ssl_ct_farther::copy_far(key)[0]
+}

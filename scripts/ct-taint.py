@@ -30,12 +30,13 @@ data that this scan cannot tell from a secret, and is not reported, nor is
 code it inlines from outside the scope; a name without generic arguments
 covers every instantiation of a generic function. Neither is the standard
 library's drop glue, which frees and wipes memory whose size is public, as
-the allowlist takes allocation to be; a Drop impl written in scope is. A
-function named by --declassify is public too, and its callers, in the
-module or out of it, take the value it returns as public, in a register or
-in memory: it is where the code releases an outcome its specification lets
-show, such as a rejected candidate or a refused key, or a counter that only
-the length of the input decides.
+the allowlist takes allocation to be, when all the code inside the frame in
+scope is the standard library's; a Drop impl written in scope, in another
+crate or in a dependency is reported. A function named by --declassify is
+public too, and its callers, in the module or out of it, take the value it
+returns as public, in a register or in memory: it is where the code releases
+an outcome its specification lets show, such as a rejected candidate or a
+refused key, or a counter that only the length of the input decides.
 
 A call to a function the module does not define, or through a pointer, that
 is given a secret, as an argument or in memory an argument reaches through
@@ -56,8 +57,9 @@ counted from 0, which is the form --rooted takes.
 
 What counts as secret:
 - the memory behind a root's named parameters;
-- all memory reached through a pointer loaded from memory or returned by a
-  call: the heap, where every secret of the scoped code lives;
+- all memory reached through a pointer loaded from memory, returned by a
+  call, or made from an integer: the heap, where every secret of the scoped
+  code lives;
 - a stack slot, or a caller's memory, once a secret is stored or copied into
   it, or written into it by a callee, directly or through a pointer the
   callee loads from it; but not the memory behind a shared reference, which
@@ -70,16 +72,19 @@ What counts as secret:
   scan cannot follow;
 - every value computed from a secret, and what a function the module does
   not define returns or writes when it is given a secret; given none, it
-  writes and returns none, and given a secret only behind pointers, it
-  returns no secret by value in memory (CONTRIBUTING.md, rule 2: secrets
-  are built in place behind a pointer). When that function is another
-  workspace crate's and that crate's IR sits beside IR, compiled for the
-  same target (TARGET-PACKAGE.ll, as scripts/ct-check.sh names it), the
-  scan reads what it does there, with the secrets this call gives it,
-  finding it by its symbol without the crates' hashes, which differ from
-  build to build. Otherwise it may write a secret into an argument's memory
-  when the secret comes from another argument, except through a pointer
-  that it or the call marks readonly or readnone.
+  writes and returns none. When that function is another workspace crate's
+  and that crate's IR sits beside IR, compiled for the same target
+  (TARGET-PACKAGE.ll, as scripts/ct-check.sh names it), the scan reads what
+  it does there, with the secrets this call gives it, finding it by its
+  symbol without the crates' hashes, which differ from build to build; what
+  it lets escape escapes, whether or not it is given a secret. Otherwise
+  the scan assumes what it cannot check: that the function may write a
+  secret into an argument's memory when the secret comes from another
+  argument, except through a pointer that it or the call marks readonly or
+  readnone; that given a secret only behind pointers, it returns no secret
+  by value in memory (CONTRIBUTING.md, rule 2: secrets are built in place
+  behind a pointer); and that given no secret, it keeps no pointer it is
+  given but in the pointer it returns.
 A pointer stored in a stack slot is remembered there, by the byte offset it
 was stored at when that is a constant, and a pointer loaded back from the
 slot points where the ones stored at that offset did, as well as to the
@@ -97,7 +102,8 @@ division or remainder; the operand of llvm.umin, umax, smin, smax, abs, ctlz
 or cttz, and of the vector reductions llvm.vector.reduce.umin, umax, smin
 and smax, which targets without those instructions lower to branches or
 table lookups; a secret argument of a variable-time routine; a secret
-stored to a static, where no secret belongs; a secret given to the standard
+stored to a static, where no secret belongs, by the code or by a callee
+through any number of pointers; a secret given to the standard
 library or its runtime outside the allowlist; and, with --strict-calls, a
 secret given to any call nothing covers.
 """
@@ -617,8 +623,10 @@ def compile_inst(text):
         value, address = split_top(re.sub(r'^store\s+(?:atomic\s+)?(?:volatile\s+)?', '', rest))[:2]
         return ('store', res, dbg, refs(value), refs(address), value.split()[0] == 'ptr')
     if op in ('atomicrmw', 'cmpxchg'):
-        # Reads and writes memory: the address, then the value written last.
+        # Reads and writes memory: the address, then the value written last,
+        # before the alignment LLVM prints after it.
         parts = split_top(re.sub(r'^\w+\s+(?:weak\s+)?(?:volatile\s+)?(?:\w+\s+(?=ptr))?', '', rest))
+        parts = [part for part in parts if not part.startswith('align ')]
         return ('exchange', res, dbg, refs(parts[0]), refs(parts[-1]))
     if op == 'phi':
         incoming = re.findall(r'\[([^\[\]]*)\]', rest)
@@ -1132,17 +1140,20 @@ class Analysis:
             released = bool(path) and path[-1] in self.declassify
             if carriers and callee:
                 self.extern_call(fn, inst, name, ops.flag, set(carriers))
-            # A call given no secret gives none back, whatever it reads
-            # behind its pointers; the rest is read in the callee's crate.
-            if carriers and name and not (allowed(path) or variable_time(path)):
+            # What the callee does is read in its own crate's IR. Given no
+            # secret, it writes and returns none, whatever it reads behind
+            # its pointers, but what it lets escape still escapes.
+            if name and not (allowed(path) or variable_time(path)):
                 given = tuple((secret(rs), is_ptr and ops.pointee(regions(rs)),
                                is_ptr and ops.reaches(regions(rs))) for is_ptr, rs in args)
                 summary = self.outside_summary(name, given)
                 if summary:
-                    self.apply(inst, args, attrs, returns_ptr, summary, ops, released)
+                    self.apply(inst, args, attrs, returns_ptr, summary, ops, released,
+                               bool(carriers))
                     return
             declared = self.m.readonly.get(name, []) if name else []
-            # The callee may write a secret it is given through the pointers
+            # The scan cannot read the callee, and assumes what it cannot
+            # check. It may write a secret it is given through the pointers
             # it finds behind its arguments, and into an argument's memory
             # when the secret comes from another argument. A secret given
             # only behind pointers goes into a value returned in memory
@@ -1159,7 +1170,7 @@ class Analysis:
                 ops.escape(ops.targets(near, False))
                 if not writes:
                     continue
-                ops.mark(near)
+                ops.mark(near, inst)
                 if 'readonly' in attr or (i < len(declared) and declared[i]):
                     continue
                 from_values = any(v for j, v in enumerate(values) if j != i)
@@ -1167,7 +1178,7 @@ class Analysis:
                 if 'sret' in attr and released:
                     ops.mark_refs(regions(rs))
                 elif from_values or (from_refs and 'sret' not in attr):
-                    ops.mark(regions(rs))
+                    ops.mark(regions(rs), inst)
                 elif from_refs or i in carriers:
                     ops.mark_refs(regions(rs))
             if res:
@@ -1203,9 +1214,9 @@ class Analysis:
             if is_ptr:
                 near = ops.targets(regions(rs), False)
                 if target.writes_deref[i]:
-                    ops.mark(near)
+                    ops.mark(near, inst)
                 elif target.writes_field[i]:
-                    ops.mark(ops.fields(rs, target.writes_field[i]))
+                    ops.mark(ops.fields(rs, target.writes_field[i]), inst)
                 if target.escapes_deref[i]:
                     ops.escape(near)
                 elif target.escapes_field[i]:
@@ -1214,7 +1225,7 @@ class Analysis:
                 # escape as it says; anything further away escapes.
                 far = ops.targets(near, False)
                 if target.writes_deref2[i]:
-                    ops.mark(far)
+                    ops.mark(far, inst)
                 if target.escapes_deref2[i]:
                     ops.escape(far)
                 ops.escape(ops.targets(far, False))
@@ -1233,18 +1244,17 @@ class Analysis:
                     pointed |= ops.targets(regions(args[r[1]][1]))
             ops.define(res, target.ret_secret and not released, frozenset(pointed))
 
-    def apply(self, inst, args, attrs, returns_ptr, summary, ops, released):
-        """Applies to a call what the callee does, from its summary."""
+    def apply(self, inst, args, attrs, returns_ptr, summary, ops, released, carried):
+        """Applies to a call what the callee does, from its summary; to a call
+        given no secret (not `carried`), only what the callee lets escape."""
         (writes, writes_refs, escapes, writes_deref, escapes_deref, writes_field, escapes_field,
          writes_deref2, escapes_deref2, ret_secret, ret_regions, n) = summary
+        if not carried:
+            writes = writes_refs = writes_deref = writes_deref2 = [False] * n
+            writes_field, ret_secret = [EMPTY] * n, False
         regions = ops.regions
-        values = [ops.secret(rs) or (is_ptr and ops.pointee(regions(rs))) for is_ptr, rs in args]
         for i, (is_ptr, rs) in enumerate(args[:n]):
-            # As for a function the scan cannot read (CONTRIBUTING.md, rule
-            # 2): given secrets only behind pointers, a value returned in
-            # memory holds pointers to them, not secrets.
-            in_place = not any(v for j, v in enumerate(values) if j != i)
-            if writes[i] and (released or in_place) and 'sret' in attrs[i]:
+            if writes[i] and released and 'sret' in attrs[i]:
                 ops.mark_refs(regions(rs))
             elif writes[i]:
                 ops.mark(regions(rs), inst)
@@ -1255,16 +1265,16 @@ class Analysis:
             if is_ptr:
                 near = ops.targets(regions(rs), False)
                 if writes_deref[i]:
-                    ops.mark(near)
+                    ops.mark(near, inst)
                 elif writes_field[i]:
-                    ops.mark(ops.fields(rs, writes_field[i]))
+                    ops.mark(ops.fields(rs, writes_field[i]), inst)
                 if escapes_deref[i]:
                     ops.escape(near)
                 elif escapes_field[i]:
                     ops.escape(ops.fields(rs, escapes_field[i]))
                 far = ops.targets(near, False)
                 if writes_deref2[i]:
-                    ops.mark(far)
+                    ops.mark(far, inst)
                 if escapes_deref2[i]:
                     ops.escape(far)
                 ops.escape(ops.targets(far, False))
@@ -1339,12 +1349,16 @@ class Analysis:
         """Whether the code of these frames, from an instruction out to the
         frame it counts as, is a --public function's, or the standard
         library's drop glue: freeing and wiping memory, whose size is public,
-        as the allowlist takes allocation to be."""
+        as the allowlist takes allocation to be. Glue is exempt only when
+        every frame inside the one the code counts as is the standard
+        library's, so a Drop impl of another crate or a dependency that the
+        glue runs is reported."""
+        standard_only = all(f[1].startswith('/rustc/') for f in frames[:-1])
         for f in frames:
             name = f[3].split('<', 1)[0]
             if f[3] in self.public or name in self.public:
                 return True
-            if name in DROP_GLUE and f[1].startswith('/rustc/'):
+            if standard_only and name in DROP_GLUE and f[1].startswith('/rustc/'):
                 return True
         return False
 

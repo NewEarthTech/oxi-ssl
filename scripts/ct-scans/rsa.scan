@@ -31,7 +31,9 @@
 # and on how many bytes each part has, which the encoding's length shows;
 # significant strips a part's leading zero bytes, at most one in DER, and
 # is named declassify, so that the length it returns, which every number
-# read from those bytes takes, is public.
+# read from those bytes takes, is public. That length shows one bit of p,
+# q, d or qInv beyond a DER encoding's length: whether the value's length
+# in bits is a multiple of 8 (key.rs says so where it is defined).
 # A decryption's answer may depend on whether the padding checked, after
 # every byte is decoded, and on the message's length, which are what the
 # caller is told, and on nothing else. release makes the answer and is
@@ -49,7 +51,11 @@
 # returns the public key, derive's n = p q among them; check_e and
 # check_exponent, OpenSSL's refusals of an e; and uses_lambda, OpenSSL's
 # choice of totient from the key's size and e. minimal, which trims a
-# public n or e to its significant limbs, is public. The other values named
+# public n or e to its significant limbs, is public. RSAEP's result c is
+# the ciphertext every caller sends, and the scan counts it as secret,
+# since the encoded message decides it: public_ciphertext, which writes it
+# as bytes, is named declassify, which releases its one outcome, whether c
+# fits in the key's length, which it always does. The other values named
 # declassify are outcomes the specifications let show
 # (crates/oxi-ssl-pkey/src/reveal.rs): reveal, whether a key from new
 # primes has d above 2^(nlen / 2) and whether a private operation's result
@@ -70,6 +76,7 @@ declassify from_uints
 declassify check_e
 declassify check_exponent
 declassify uses_lambda
+declassify public_ciphertext
 root 13RsaPrivateKey10private_op
 root 13RsaPrivateKey15from_components:d.0
 root 13RsaPrivateKey11from_primes:p.0,q.0
