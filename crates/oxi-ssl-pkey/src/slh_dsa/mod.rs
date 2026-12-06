@@ -67,7 +67,6 @@ mod scheme;
 mod suite;
 
 use alloc::boxed::Box;
-use alloc::vec;
 use alloc::vec::Vec;
 
 use oxi_ssl_hash::{Algorithm, Hasher, Sha256, Sha512};
@@ -80,6 +79,8 @@ pub use params::ParameterSet;
 use params::{Category, Family, MAX_N, Params};
 use scheme::{Public, Secret};
 use suite::{Sha2, Shake, Suite};
+
+use crate::reveal::{draw_secret, reveal};
 
 /// An error from SLH-DSA.
 #[non_exhaustive]
@@ -173,14 +174,19 @@ fn parts<const N: usize>(key: &[u8; 4 * MAX_N]) -> Result<&[[u8; N]; 4], Error> 
 }
 
 /// Algorithm 18 lines 1 to 3: PK.root of the SK.seed and PK.seed in `key`,
-/// in the first n bytes.
+/// into the first n bytes of `out`, computed under [`wiping_stack`]. The
+/// parameter set is matched by the caller, and the wiped closure takes what
+/// it uses by value, so the constant-time scan reads the parameters as
+/// public; PK.root comes back apart from the outcome.
 fn root_of<S: Suite<N>, const N: usize>(
-    params: &Params,
+    params: &'static Params,
     key: &[u8; 4 * MAX_N],
-) -> Result<[u8; MAX_N], Error> {
+    out: &mut [u8; MAX_N],
+) -> Result<(), Error> {
     let [sk_seed, _, pk_seed, _] = parts::<N>(key)?;
-    let root = Secret::<S, N>::new(params, sk_seed, pk_seed).root();
-    Ok(node(&root))
+    let root = wiping_stack(move || Secret::<S, N>::new(params, sk_seed, pk_seed).root());
+    out[..N].copy_from_slice(&root);
+    Ok(())
 }
 
 fn sign_with<S: Suite<N>, const N: usize>(
@@ -191,8 +197,9 @@ fn sign_with<S: Suite<N>, const N: usize>(
 ) -> Result<Vec<u8>, Error> {
     let [sk_seed, sk_prf, pk_seed, pk_root] = parts::<N>(key)?;
     let opt_rand = opt_rand.first_chunk::<N>().ok_or(Error::InvalidLength)?;
-    let secret = Secret::<S, N>::new(params, sk_seed, pk_seed);
-    Ok(secret.sign(sk_prf, pk_root, message, opt_rand))
+    Ok(wiping_stack(move || {
+        Secret::<S, N>::new(params, sk_seed, pk_seed).sign(sk_prf, pk_root, message, opt_rand)
+    }))
 }
 
 fn verify_with<S: Suite<N>, const N: usize>(
@@ -255,10 +262,19 @@ impl SigningKey {
     ///
     /// [`Error::Random`] when `rng` fails.
     pub fn generate(set: ParameterSet, rng: &mut impl Rng) -> Result<Self, Error> {
+        Self::generate_dyn(set, rng)
+    }
+
+    /// [`Self::generate`] through a `dyn` generator: the library then holds
+    /// one body whatever generator the caller uses, so the constant-time
+    /// scan (`scripts/ct-scans/slh-dsa-keys.scan`) starts at it with the
+    /// generator's state secret and sees the seeds from the draw on.
+    #[inline(never)]
+    fn generate_dyn(set: ParameterSet, rng: &mut dyn Rng) -> Result<Self, Error> {
         let n = set.n();
         let mut key = Self::empty(set);
         for seed in key.bytes[..3 * n].chunks_exact_mut(n) {
-            rng.fill_bytes(seed).map_err(Error::Random)?;
+            draw_secret(rng, seed).map_err(Error::Random)?;
         }
         key.set_root()?;
         Ok(key)
@@ -285,7 +301,7 @@ impl SigningKey {
         let mut key = Self::empty(set);
         key.bytes[..PK_ROOT * n].copy_from_slice(seeds);
         key.set_root()?;
-        if !bool::from(key.part(PK_ROOT).ct_eq(root)) {
+        if !reveal(key.part(PK_ROOT).ct_eq(root)) {
             return Err(Error::RootMismatch);
         }
         Ok(key)
@@ -303,7 +319,8 @@ impl SigningKey {
     /// writes it after them (Algorithm 18), then wipes the stack.
     fn set_root(&mut self) -> Result<(), Error> {
         let n = self.set.n();
-        let root = wiping_stack(|| dispatch!(self.set, root_of(&self.bytes)))?;
+        let mut root = [0u8; MAX_N];
+        dispatch!(self.set, root_of(&self.bytes, &mut root))?;
         self.bytes[PK_ROOT * n..(PK_ROOT + 1) * n].copy_from_slice(&root[..n]);
         Ok(())
     }
@@ -363,6 +380,17 @@ impl SigningKey {
         context: &[u8],
         rng: &mut impl Rng,
     ) -> Result<Vec<u8>, Error> {
+        self.sign_dyn(message, context, rng)
+    }
+
+    /// [`Self::sign`] through a `dyn` generator, as [`Self::generate`] is.
+    #[inline(never)]
+    fn sign_dyn(
+        &self,
+        message: &[u8],
+        context: &[u8],
+        rng: &mut dyn Rng,
+    ) -> Result<Vec<u8>, Error> {
         let header = header(0, context)?;
         let mut addrnd = Zeroizing::new([0u8; MAX_N]);
         let addrnd = self.draw(rng, &mut addrnd)?;
@@ -397,6 +425,19 @@ impl SigningKey {
         hash: Algorithm,
         rng: &mut impl Rng,
     ) -> Result<Vec<u8>, Error> {
+        self.sign_prehash_dyn(message, context, hash, rng)
+    }
+
+    /// [`Self::sign_prehash`] through a `dyn` generator, as
+    /// [`Self::generate`] is.
+    #[inline(never)]
+    fn sign_prehash_dyn(
+        &self,
+        message: &[u8],
+        context: &[u8],
+        hash: Algorithm,
+        rng: &mut dyn Rng,
+    ) -> Result<Vec<u8>, Error> {
         let prehashed = Prehashed::new(message, context, hash)?;
         let mut addrnd = Zeroizing::new([0u8; MAX_N]);
         let addrnd = self.draw(rng, &mut addrnd)?;
@@ -420,15 +461,15 @@ impl SigningKey {
     }
 
     /// n bytes of addrnd from `rng`, drawn into the start of `buffer`.
-    fn draw<'b>(&self, rng: &mut impl Rng, buffer: &'b mut [u8; MAX_N]) -> Result<&'b [u8], Error> {
+    fn draw<'b>(&self, rng: &mut dyn Rng, buffer: &'b mut [u8; MAX_N]) -> Result<&'b [u8], Error> {
         let addrnd = &mut buffer[..self.set.n()];
-        rng.fill_bytes(addrnd).map_err(Error::Random)?;
+        draw_secret(rng, addrnd).map_err(Error::Random)?;
         Ok(addrnd)
     }
 
     /// Signs, then wipes the stack.
     fn sign_pieces(&self, message: &[&[u8]], opt_rand: &[u8]) -> Result<Vec<u8>, Error> {
-        wiping_stack(|| dispatch!(self.set, sign_with(&self.bytes, message, opt_rand)))
+        dispatch!(self.set, sign_with(&self.bytes, message, opt_rand))
     }
 }
 
@@ -535,7 +576,8 @@ fn header(domain: u8, context: &[u8]) -> Result<[u8; 2], Error> {
 struct Prehashed {
     header: [u8; 2],
     oid: [u8; 11],
-    digest: Vec<u8>,
+    digest: [u8; 64],
+    len: usize,
 }
 
 impl Prehashed {
@@ -544,11 +586,11 @@ impl Prehashed {
         let (arc, len) = prehash_spec(hash).ok_or(Error::UnsupportedHash)?;
         let mut hasher = Hasher::new(hash);
         hasher.update(message);
-        let mut digest = vec![0u8; len];
+        let mut digest = [0u8; 64];
         let finished = if hash.is_xof() {
-            hasher.finalize_xof_into(&mut digest)
+            hasher.finalize_xof_into(&mut digest[..len])
         } else {
-            hasher.finalize_into(&mut digest)
+            hasher.finalize_into(&mut digest[..len])
         };
         finished.map_err(|_| Error::UnsupportedHash)?;
         let oid = [
@@ -558,11 +600,12 @@ impl Prehashed {
             header,
             oid,
             digest,
+            len,
         })
     }
 
     fn pieces<'a>(&'a self, context: &'a [u8]) -> [&'a [u8]; 4] {
-        [&self.header, context, &self.oid, &self.digest]
+        [&self.header, context, &self.oid, &self.digest[..self.len]]
     }
 }
 

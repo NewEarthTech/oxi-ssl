@@ -62,6 +62,7 @@ pub(super) trait Suite<const N: usize>: Sized {
     /// no `sk_seed` it starts from the value given. The runs are
     /// independent, so an instantiation may interleave them, and a secret
     /// value reaches `values` only when its run has ended.
+    #[inline(never)]
     fn runs(&self, sk_seed: Option<&[u8; N]>, values: &mut [[u8; N]], run: impl Fn(usize) -> Run) {
         one_by_one(self, sk_seed, values, run);
     }
@@ -303,6 +304,7 @@ impl<L: Digest, const N: usize> Suite<N> for Sha2<L> {
         }
     }
 
+    #[inline(never)]
     fn prf(&self, adrs: Address, sk_seed: &[u8; N], out: &mut [u8; N]) {
         let mut state = Zeroizing::new([[0u32; 1]; 8]);
         self.one_block(adrs, words(sk_seed), &mut state);
@@ -346,6 +348,7 @@ impl<L: Digest, const N: usize> Suite<N> for Sha2<L> {
         out
     }
 
+    #[inline(never)]
     fn prf_msg(sk_prf: &[u8; N], opt_rand: &[u8; N], message: &[&[u8]]) -> [u8; N] {
         let mut mac = Hmac::<L>::default();
         mac.set_key(sk_prf);
@@ -428,6 +431,7 @@ impl<L: Digest, const N: usize> Suite<N> for Sha2<L> {
     /// first, so that the lanes run out of work together. Run lengths are
     /// public, digits of a message the signature carries. Secret values
     /// stay in `state` and `block`, which are wiped on return.
+    #[inline(never)]
     fn runs(&self, sk_seed: Option<&[u8; N]>, values: &mut [[u8; N]], run: impl Fn(usize) -> Run) {
         if values.len() < 2 {
             return one_by_one(self, sk_seed, values, run);
@@ -439,7 +443,7 @@ impl<L: Digest, const N: usize> Suite<N> for Sha2<L> {
             *slot = (u32::MAX - run(index).steps, index as u16);
         }
         if order.windows(2).any(|pair| pair[0].0 != pair[1].0) {
-            order.sort_unstable();
+            sort_order(order);
         }
         let mut pending = order
             .iter()
@@ -490,6 +494,25 @@ impl<L: Digest, const N: usize> Suite<N> for Sha2<L> {
 
 /// A `D` state that has absorbed `PK.seed ‖ toByte(0, block − n)`, one full
 /// block.
+/// Sorts the lane order of [`Sha2::runs`] ascending, by insertion: its keys
+/// are distinct, so any sort gives the same order, and there are at most
+/// [`MAX_ORDERED`] of them, few enough. The keys are the chains' lengths,
+/// which are public, but the standard library's sort moves them through
+/// pointers it keeps in memory, which the constant-time scan
+/// (`scripts/ct-scans/slh-dsa.scan`) counts as secret; this one moves them
+/// by index, which the scan follows.
+fn sort_order(order: &mut [(u32, u16)]) {
+    for next in 1..order.len() {
+        let entry = order[next];
+        let mut at = next;
+        while at > 0 && order[at - 1] > entry {
+            order[at] = order[at - 1];
+            at -= 1;
+        }
+        order[at] = entry;
+    }
+}
+
 fn seeded<D: Digest, const N: usize>(pk_seed: &[u8; N]) -> D {
     const ZEROS: [u8; 128] = [0; 128];
     let mut state = D::default();
@@ -579,6 +602,7 @@ impl<const N: usize> Suite<N> for Shake<N> {
         Self { pk_seed: *pk_seed }
     }
 
+    #[inline(never)]
     fn prf(&self, adrs: Address, sk_seed: &[u8; N], out: &mut [u8; N]) {
         let mut state = Zeroizing::new([0u64; 25]);
         self.one_block(adrs, [sk_seed], &mut state);
@@ -603,6 +627,7 @@ impl<const N: usize> Suite<N> for Shake<N> {
         self.sponge(adrs, &[nodes.as_flattened()])
     }
 
+    #[inline(never)]
     fn prf_msg(sk_prf: &[u8; N], opt_rand: &[u8; N], message: &[&[u8]]) -> [u8; N] {
         let mut state = Shake256::default();
         state.update(sk_prf);
