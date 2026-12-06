@@ -6,7 +6,7 @@ What `openssl ocsp` writes as a client and as an `-index` responder, what it acc
 
 Clean room: behavior comes from openssl-ocsp(1), openssl-verification-options(1), and running the binaries with `OPENSSL_CONF=/dev/null`, `LC_ALL=C` and `</dev/null`. No OpenSSL source was read. The rules cited are RFC 6960 (OCSP), RFC 8954 (the nonce), RFC 5280 (CRL reasons, extensions) and X.690 (BER and DER).
 
-- Fixtures: `scripts/ocsp-fixtures.sh ORACLE OUTDIR` writes `vectors/oracle/<version>/ocsp/` (its header lists every file): an Ed25519 root and a second root, an intermediate, leaves, one delegated responder per signing family (22: RSA, RSA-PSS, ECDSA on P-256, P-384 and P-521, Ed25519, Ed448, ML-DSA-44/65/87, the twelve SLH-DSA sets), responders without OCSPSigning, with anyExtendedKeyUsage only, with nocheck, of the other root, and under the intermediate; 14 requests; 79 responses (`-index`, the family set, statuses alone, and 25 crafted ones re-signed with `pkeyutl -rawin`); CRLs; and `verdicts.tsv`, the oracle's standard output and error on 240 `ocsp -respin` runs.
+- Fixtures: `scripts/ocsp-fixtures.sh ORACLE OUTDIR` writes `vectors/oracle/<version>/ocsp/` (its header lists every file): an Ed25519 root and a second root, an intermediate, leaves, one delegated responder per signing family (22: RSA, RSA-PSS, ECDSA on P-256, P-384 and P-521, Ed25519, Ed448, ML-DSA-44/65/87, the twelve SLH-DSA sets), responders without OCSPSigning, with anyExtendedKeyUsage only, with nocheck, of the other root, under the intermediate, and with the root's key under another name; 14 requests; 85 responses (54 from `-index`, the family set, and statuses alone, and 31 crafted ones re-signed with `pkeyutl -rawin`); CRLs; and `verdicts.tsv`, the oracle's standard output and error on 254 `ocsp -respin` runs.
 - Tests in `crates/oxi-ssl-conformance/tests/`: `ocsp_fixtures.rs` (every request and response read, written back byte for byte, and printed; CertIDs; requests built and signed to the oracle's bytes), `ocsp_verify.rs` (every verdict replayed, the command's flow included), `ocsp_sign.rs` (every `-index` response answered again by `Responder`, and oxi-ssl's responses verified by both oracles), `ocsp_robustness.rs` (truncations, random changes, the limits and their timings).
 - Marks: `[both]` was seen on both binaries, `[4.1.1]` or `[3.5.10]` on that one only.
 
@@ -68,7 +68,11 @@ A status is found by the first SingleResponse with the same hash algorithm (its 
 | `-rcid` CertIDs | serial number 0 in each `[both]` | the request's serial number | RFC 6960 section 4.1.1: serialNumber is the certificate's |
 | a successful response without responseBytes | reads it, then "Error parsing response", "no response data" | reads it; `basic()` fails `NoResponseData` | same outcome, at a different step |
 
-Verification verdicts: 240 runs per oracle, every one agreeing, no false accept (`ocsp_verify.rs`).
+Verification verdicts: 254 runs per oracle, every one agreeing in verdict, reasons and status lines, no false accept (`ocsp_verify.rs`).
+
+## Mutations
+
+47 mutants, each a one-line change run against the crate's unit tests and the four `ocsp_*.rs` tests with both oracles after a control run of the unchanged tree passed: 28 on verification (the signer's lookup, the signature and its padding bits, each of `-no_intern`, `-trust_other`, `-no_cert_verify`, `-no_chain`, `-no_cert_checks`, `-no_explicit`, nocheck, the intermediates, each authorization rule, the purpose, the nonce, and each validity check and its period), 4 on the limits, 5 on CertID matching, 4 on the re-encoding the signature covers, 3 on the responder, 2 on the default signature algorithms and 1 on printing. All 47 are killed. A first run left two alive, which the tests then gained: a missing response nonce taken for a match (the replay now checks the oracle's warning both ways) and a CertID compared without its hash algorithm (`crafted/certid-other-algorithm.der`, SHA-1 hashes labeled SHA-256).
 
 ## Bounds
 
