@@ -2,7 +2,7 @@
 //! and its extensions as `-ext` prints them.
 //!
 //! Each known extension decodes with its own reader here and prints in one
-//! of the oracle's three shapes ([`Shape`]): one line, a list of lines, or
+//! of the oracle's three shapes (`Shape`): one line, a list of lines, or
 //! lines the printer lays out itself. An extension that is not known, or
 //! that does not decode, prints its extnValue octets as text, each octet
 //! outside space to tilde but a newline or carriage return as a dot

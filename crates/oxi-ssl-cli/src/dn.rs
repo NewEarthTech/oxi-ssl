@@ -4,7 +4,7 @@
 //!
 //! Each value is read as Latin-1, one character per byte, as the oracle
 //! reads it, and takes the string type and size bounds of its attribute
-//! ([`RULES`]): country codes are PrintableStrings of two characters,
+//! (`RULES`): country codes are PrintableStrings of two characters,
 //! email addresses and domain components IA5Strings, and the rest
 //! UTF8Strings (docs/research/cli-x509.md, "Names from text").
 
