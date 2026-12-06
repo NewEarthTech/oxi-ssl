@@ -62,7 +62,7 @@ The order of the steps: options, each checked where it stands (`-inform` takes P
 | `x509` corpus cases, live | 746 | 746 | 282 |
 | `-text`, and every other printing option, on every certificate of `x509/`, `x509-path/`, `x509-crl/` and one limbo certificate in 25 | 8,306 | 8,292, and 14 listed differences | 4,135 |
 | requests of every family signed with each extension section, as DER | 414 | 414 | 92 |
-| GeneralNames of every form, valid and not, in each of the five printers holding them, with `-text`, `-purpose` and `-ext` | 915 | 861, and 54 listed differences | 557 |
+| GeneralNames of every form, valid and not, in each of the five printers holding them, with `-text`, `-purpose` and `-ext` | 930 | 872, and 58 listed differences | 563 |
 | all 30,343 x509-limbo certificates, `-text` and the printing run (ignored test) | 60,686 | 60,655, and 31 listed differences | |
 | config(5) constructs and x509v3_config(5) lines studied, as DER (corpus cases) | 528 | 506 (157 config, 349 extension lines), and 22 refusals below | |
 
@@ -73,7 +73,7 @@ The order of the steps: options, each checked where it stands (`-inform` takes P
 - RFC 5280 limits on what the library signs: a pathLenConstraint without cA, a negative or oversized INTEGER, a non-ASCII IA5String, an empty GeneralNames (`email:copy` with no address), a distribution point of reasons alone or with no name, duplicate policies, a zero or negative serial number, an empty issuer, and an extnValue that is not one DER element (`DER:01:02`). The oracle writes them; oxi-ssl refuses with `x509: Error signing certificate` (23 corpus lines in `pending.jsonl`).
 - Not printed: the CT precertificate SCT list (RFC 6962), which prints as its octets (16 limbo runs); DSA keys and signatures, which oxi-ssl does not have (5 runs); EC keys with explicit parameters, which RFC 5480 forbids and the key decoder refuses (4 runs).
 - An empty extendedKeyUsage or keyUsage, and a non-ASCII IA5String name, which the library refuses as RFC 5280 does, change `-purpose` (4 limbo runs).
-- `-purpose` on GeneralNames the library reads but 4.1.1 refuses at load: an EdiPartyName that does not decode, since the library does not decode an EdiPartyName's octets (48 runs), and an SmtpUTF8Mailbox otherName in a name constraint (1 run). Their text forms agree.
+- `-purpose` on GeneralNames the library reads but 4.1.1 refuses at load: an EdiPartyName that does not decode, since the library does not decode an EdiPartyName's octets (52 runs), and an SmtpUTF8Mailbox otherName in a name constraint (1 run). Their text forms agree.
 - Certificates the library refuses to read: duplicate extensions (RFC 5280 section 4.2). A Netscape certificate type with octets after its BIT STRING makes `-purpose` answer `-1`, where the oracle ignores the octets. A CA whose extendedKeyUsage lists only anyExtendedKeyUsage passes the CA purposes, as path validation passes it, where 4.1.1's `-purpose` says no.
 - The oracle prints its error stack in the middle of some messages, which the corpus cannot normalize; those five lines are compared live by `cli_x509.rs`.
 - Not implemented, each pending with its reason: `-certopt ext_parse`, the request text form of `-x509toreq -text`, `-vfyopt`, `-rand`, `-writerand` and the provider options, SM3, and keys oxi-ssl does not decode beyond named EC curves, which it prints from their octets.
