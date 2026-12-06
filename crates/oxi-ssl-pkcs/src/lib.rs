@@ -1,7 +1,8 @@
 //! Key files: PKCS#8 private keys, plain and encrypted, and
 //! SubjectPublicKeyInfo public keys, in DER and PEM, read and written byte
-//! for byte the way OpenSSL 4.1 does, and the traditional forms of EC and
-//! RSA keys, SEC1 and PKCS#1.
+//! for byte the way OpenSSL 4.1 does, the traditional forms of EC and RSA
+//! keys, SEC1 and PKCS#1, and Diffie-Hellman parameters, PKCS #3's and
+//! X9.42's ([`DhParameters`]).
 //!
 //! Two layers:
 //!
@@ -39,6 +40,7 @@
 extern crate alloc;
 
 mod algorithm;
+mod dh_der;
 mod ec_der;
 mod encrypted;
 mod error;
@@ -49,6 +51,7 @@ mod rsa_der;
 mod spki;
 
 pub use algorithm::{AlgorithmIdentifier, KeyAlgorithm};
+pub use dh_der::{DhParameters, DhValue, Pkcs3, X942};
 pub use ec_der::PointFormat;
 pub use encrypted::{
     EncryptOptions, EncryptedPrivateKeyInfo, Pbes2Cipher, Pbes2Parameters, Pbkdf2Prf,

@@ -38,6 +38,7 @@ extern crate alloc;
 extern crate std;
 
 mod gcd;
+mod jacobi;
 mod kernel;
 mod limb;
 mod monty;

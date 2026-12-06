@@ -1,5 +1,5 @@
 //! Public-key algorithms: the post-quantum ML-KEM, ML-DSA, and SLH-DSA, and
-//! RSA, the NIST curves, Ed25519, Ed448, X25519, X448, and (to come) DH.
+//! RSA, the NIST curves, Ed25519, Ed448, X25519, X448, and finite-field DH.
 //!
 //! Part of the oxi-ssl workspace. Core crates are `no_std` + `alloc`;
 //! the default `std` feature enables std-only conveniences.
@@ -12,6 +12,7 @@ extern crate alloc;
 
 mod curve25519;
 mod curve448;
+pub mod dh;
 pub mod ec;
 pub mod ed25519;
 pub mod ed448;

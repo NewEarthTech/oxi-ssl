@@ -1,0 +1,26 @@
+# Finite-field Diffie-Hellman: key generation, key loading and export, and
+# agreement, at the non-generic functions that hold the private value x and
+# the shared secret Z. assign_candidate turns the random bytes drawn for x
+# into x (the generic generate draws them through a dyn generator first);
+# parse_private reads x from its bytes; public_value computes g^x and
+# shared_secret y^x, writing Z out; PrivateKey::to_bytes writes x out,
+# which sits behind the key's heap pointer and so needs no parameter named;
+# and strip_leading_zeros moves an unpadded Z to the front of its buffer. Every
+# number lives on the heap, which the scan counts as secret wherever it is
+# read; the bytes of x and Z are named where they come in. The arithmetic
+# itself is oxi-ssl-bignum's fixed-window exponentiation, which
+# rsa-bignum.scan covers; this scan sees the calls into it only.
+#
+# Public-key validation reads only public values and has no root. The
+# branches left to the callers are on the outcomes they report: whether a
+# candidate is kept (a new draw), whether a value read is in range, and
+# whether Z is above 1 (crates/oxi-ssl-pkey/src/dh/mod.rs, "Side
+# channels").
+package oxi-ssl-pkey
+scope oxi-ssl-pkey/src/dh/
+root 2dh3key16assign_candidate:c.0
+root 2dh3key13parse_private:bytes.0
+root 2dh3key12public_value
+root 2dh3key13shared_secret
+root 2dh3keyNtB5_10PrivateKey8to_bytes
+root 2dh3key19strip_leading_zeros:buf.0
