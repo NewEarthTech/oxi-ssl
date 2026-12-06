@@ -1854,6 +1854,33 @@ mod tests {
                 .unwrap_or(0)
         };
         assert!(read(&["-stateless"]) > read(&[]));
+        let cbc = |server_args: &[&str]| {
+            let ran = session(
+                &server(EC, server_args),
+                &strings(&["-tls1_2", "-cipher", "ECDHE-ECDSA-AES128-SHA"]),
+                b"",
+            );
+            ran.client_out
+                .lines()
+                .find_map(|line| {
+                    line.strip_prefix("SSL handshake has read ")?
+                        .split(' ')
+                        .next()?
+                        .parse::<usize>()
+                        .ok()
+                })
+                .unwrap_or(0)
+        };
+        assert!(cbc(&["-no_etm"]) < cbc(&[]));
+        let ran = session(
+            &server(EC, &["-brief"]),
+            &client(EC, &["-ciphersuites", "TLS_AES_128_GCM_SHA256"]),
+            b"",
+        );
+        assert_eq!(
+            line(&ran.client_err, "Ciphersuite"),
+            Some("TLS_AES_128_GCM_SHA256")
+        );
     }
 
     #[test]
