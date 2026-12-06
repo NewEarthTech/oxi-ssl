@@ -569,7 +569,24 @@ fn new_key(algorithm: KeyAlgorithm, params: &KeygenParams) -> Option<PrivateKey>
 
 #[cfg(test)]
 mod tests {
+    use oxi_ssl::hash::Algorithm;
+
+    use super::pss_writable;
     use crate::commands::testing::run;
+
+    /// 4.1.1 writes an RSA-PSS key restricted to SHA-1 or SHA-2, the
+    /// truncated SHA-512s included, and no other (its key is random, so the
+    /// corpus records only the refusals).
+    #[test]
+    fn pss_restrictions_are_written_for_sha1_and_sha2_alone() {
+        use Algorithm::{Md5, Ripemd160, Sha1, Sha3_256, Sha256_192, Sha512_224, Sha512_256};
+        for digest in [Sha1, Algorithm::Sha256, Sha512_224, Sha512_256] {
+            assert!(pss_writable(digest), "{digest:?}");
+        }
+        for digest in [Md5, Ripemd160, Sha3_256, Sha256_192] {
+            assert!(!pss_writable(digest), "{digest:?}");
+        }
+    }
 
     const ML_DSA_44_SEED: &str =
         "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f";
