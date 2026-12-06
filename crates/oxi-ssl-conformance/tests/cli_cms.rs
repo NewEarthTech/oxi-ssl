@@ -1,0 +1,1247 @@
+//! Differential tests of `oxi-ssl cms` and `smime` against the oracles.
+//!
+//! - The verdicts: every `cms -verify` and `cms -decrypt`/`smime -decrypt`
+//!   run `scripts/cms-fixtures.sh` recorded from each oracle
+//!   (`vectors/oracle/<version>/cms/verdicts.tsv` and `decrypt.tsv`) runs
+//!   again through the `oxi-ssl` binary. A verification must pass or fail
+//!   as the oracle's did, with the reasons it gave last; a decryption must
+//!   write content of the same SHA-256, or fail with the oracle's last
+//!   line. 4.1.1 is the parity target, so its runs must all agree but for
+//!   the ones [`DIFFERENCES`] lists with their rule; 3.5.10's are counted.
+//! - Round trips, with the live oracles of `OXI_SSL_ORACLES`: what
+//!   `oxi-ssl cms` and `smime` sign and encrypt, for every key and
+//!   recipient type, in S/MIME, DER, PEM and the streaming form, each
+//!   oracle verifies and decrypts; and what each oracle signs and encrypts
+//!   the same way, `oxi-ssl` verifies and decrypts. A run an oracle cannot
+//!   make or read at all is counted as its limit, never as a failure.
+//! - The streaming form of an encrypted message: `oxi-ssl` cuts its
+//!   ciphertext into the segments 4.1.1 does.
+//!
+//! Under `--nocapture` the test prints the agreement table per oracle.
+//! The binary is built as in cli_dgst.rs: `CARGO_BIN_EXE_oxi-ssl` exists
+//! only for tests of the package that owns it.
+
+#![forbid(unsafe_code)]
+
+use std::ffi::OsStr;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use oxi_ssl::hash::{Digest, Sha256};
+use oxi_ssl_conformance::kat::vectors_dir;
+use oxi_ssl_conformance::{Oracle, oracles};
+
+const VERSIONS: [&str; 2] = ["4.1.1", "3.5.10"];
+
+/// Runs where oxi-ssl's verdict differs from 4.1.1's on purpose: a part of
+/// the message's path, a part of the arguments (empty for any), and the
+/// rule, which docs/research/cms-oracle.md gives in full.
+const DIFFERENCES: &[(&str, &str, &str)] = &[
+    (
+        "noattr.der",
+        "",
+        "RFC 5652 section 5.4, RFC 8419 section 3: without attributes an EdDSA, ML-DSA or SLH-DSA signature covers the eContent the message carries",
+    ),
+    (
+        "crafted/content-type-other.der",
+        "",
+        "RFC 5652 section 11.1: the content-type attribute matches the eContentType",
+    ),
+    (
+        "crafted/algorithm-protection-",
+        "",
+        "RFC 6211 sections 2 and 3.1: one signed attribute naming the SignerInfo's algorithms",
+    ),
+    (
+        "crafted/gcm-icvlen.der",
+        "",
+        "RFC 5084 section 3.2: the mac is aes-ICVlen bytes",
+    ),
+    (
+        "crafted/gcm-mac4.der",
+        "",
+        "RFC 5084 section 3.2: a GCM tag is 12 to 16 bytes",
+    ),
+];
+
+fn differs_by_rule(message: &str, args: &str) -> bool {
+    DIFFERENCES
+        .iter()
+        .any(|(part, words, _)| message.contains(part) && args.contains(words))
+}
+
+/// The `oxi-ssl` binary, built on first use.
+fn oxi_ssl() -> &'static Path {
+    static BINARY: OnceLock<PathBuf> = OnceLock::new();
+    BINARY.get_or_init(|| {
+        let target = Path::new(env!("CARGO_TARGET_TMPDIR"))
+            .parent()
+            .unwrap_or_else(|| panic!("{}: no target folder", env!("CARGO_TARGET_TMPDIR")));
+        let exe = std::env::current_exe().unwrap_or_else(|err| panic!("current_exe: {err}"));
+        let dir = exe
+            .ancestors()
+            .find(|dir| dir.parent() == Some(target))
+            .unwrap_or_else(|| panic!("{} is not under {}", exe.display(), target.display()));
+        let profile = match dir.file_name().and_then(OsStr::to_str) {
+            Some("debug") | None => "test",
+            Some(other) => other,
+        };
+        let status = Command::new(env!("CARGO"))
+            .args(["build", "--quiet", "--profile", profile])
+            .args(["-p", "oxi-ssl-cli", "--bin", "oxi-ssl"])
+            .status()
+            .unwrap_or_else(|err| panic!("cargo build: {err}"));
+        assert!(status.success(), "cargo build -p oxi-ssl-cli failed");
+        let binary = dir.join(format!("oxi-ssl{}", std::env::consts::EXE_SUFFIX));
+        assert!(binary.is_file(), "{} was not built", binary.display());
+        binary
+    })
+}
+
+fn cms_dir(version: &str) -> PathBuf {
+    vectors_dir().join("oracle").join(version).join("cms")
+}
+
+/// A folder of its own under the target's scratch space.
+fn scratch(name: &str) -> PathBuf {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join("cli_cms")
+        .join(name);
+    if dir.exists() {
+        fs::remove_dir_all(&dir).unwrap_or_else(|err| panic!("{}: {err}", dir.display()));
+    }
+    fs::create_dir_all(&dir).unwrap_or_else(|err| panic!("{}: {err}", dir.display()));
+    dir
+}
+
+/// What a run did: its exit status, stdout, and stderr.
+struct Ran {
+    status: Option<i32>,
+    stdout: Vec<u8>,
+    stderr: String,
+}
+
+/// Runs `program` with `args` in `dir`, with `stdin`.
+fn run(program: &Path, args: &[&OsStr], dir: &Path, stdin: &[u8]) -> Ran {
+    let mut child = Command::new(program)
+        .args(args)
+        .current_dir(dir)
+        .env("OPENSSL_CONF", dir.join("no.cnf"))
+        .env("LC_ALL", "C")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap_or_else(|err| panic!("{}: {err}", program.display()));
+    if let Some(mut input) = child.stdin.take() {
+        let _ = std::io::Write::write_all(&mut input, stdin);
+    }
+    let out = child
+        .wait_with_output()
+        .unwrap_or_else(|err| panic!("{}: {err}", program.display()));
+    Ran {
+        status: out.status.code(),
+        stdout: out.stdout,
+        stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+    }
+}
+
+/// The paths a fixture list names under `dir`: the lists separate a
+/// name's components with `/` on every platform.
+fn under(dir: &Path, name: &str) -> PathBuf {
+    name.split('/')
+        .fold(dir.to_path_buf(), |path, part| path.join(part))
+}
+
+/// A fixture run's arguments as paths under `dir`: each word that names a
+/// file under it, joined from its components.
+fn arguments(dir: &Path, words: &str) -> Vec<std::ffi::OsString> {
+    words
+        .split_whitespace()
+        .map(|word| {
+            let path = under(dir, word);
+            if !word.starts_with('-') && path.exists() {
+                path.into_os_string()
+            } else {
+                word.into()
+            }
+        })
+        .collect()
+}
+
+/// The reasons of the error-stack lines a run printed, each with its data
+/// after `: `, joined by ` | `, as the fixture lists hold them.
+fn reasons(stderr: &str) -> Vec<String> {
+    stderr
+        .lines()
+        .filter(|line| line.contains(":error:"))
+        .filter_map(|line| {
+            let fields: Vec<&str> = line.split(':').collect();
+            let reason = fields.get(5)?;
+            let data = fields
+                .get(8..)
+                .map(|rest| rest.join(":"))
+                .unwrap_or_default();
+            Some(if data.is_empty() {
+                (*reason).to_string()
+            } else {
+                format!("{reason}: {data}")
+            })
+        })
+        .collect()
+}
+
+/// Whether oxi-ssl's reasons say what the oracle's chain says last.
+fn same_reasons(ours: &[String], chain: &str, version: &str) -> bool {
+    let theirs: Vec<&str> = chain.split(" | ").collect();
+    let Some(last) = ours.last() else {
+        return false;
+    };
+    if last.starts_with("certificate verify error") && version != "4.1.1" {
+        return chain.starts_with("certificate verify error");
+    }
+    if last == "illegal or unsupported padding mode" {
+        return theirs.contains(&"illegal or unsupported padding mode");
+    }
+    theirs.ends_with(&ours.iter().map(String::as_str).collect::<Vec<_>>())
+}
+
+#[derive(Default)]
+struct Tally {
+    runs: AtomicUsize,
+    agree: AtomicUsize,
+    by_rule: AtomicUsize,
+}
+
+impl Tally {
+    fn line(&self, what: &str) -> String {
+        format!(
+            "{what}: {} runs, {} agree, {} differ by rule",
+            self.runs.load(Ordering::Relaxed),
+            self.agree.load(Ordering::Relaxed),
+            self.by_rule.load(Ordering::Relaxed)
+        )
+    }
+}
+
+/// Every verify run of both oracles' fixture lists, through `oxi-ssl cms
+/// -verify`.
+#[test]
+fn verdicts_replay_through_the_command() {
+    let binary = oxi_ssl();
+    for version in VERSIONS {
+        let dir = cms_dir(version);
+        let work = scratch(&format!("verdicts-{version}"));
+        fs::write(work.join("no.cnf"), b"").expect("no.cnf");
+        let text = fs::read_to_string(dir.join("verdicts.tsv")).expect("verdicts.tsv");
+        let tally = Tally::default();
+        let failures = std::sync::Mutex::new(Vec::new());
+        let lines: Vec<&str> = text.lines().collect();
+        std::thread::scope(|scope| {
+            for part in lines.chunks(lines.len().div_ceil(4).max(1)) {
+                let (dir, work, tally, failures) = (&dir, &work, &tally, &failures);
+                scope.spawn(move || {
+                    for line in part {
+                        let fields: Vec<&str> = line.split('\t').collect();
+                        let (name, words, verdict) = (fields[0], fields[1], fields[2]);
+                        let chain = fields.get(3).copied().unwrap_or_default();
+                        let form = if name.ends_with(".pem") { "PEM" } else { "DER" };
+                        let mut args: Vec<std::ffi::OsString> = vec![
+                            "cms".into(),
+                            "-verify".into(),
+                            "-inform".into(),
+                            form.into(),
+                            "-binary".into(),
+                            "-in".into(),
+                            under(dir, name).into_os_string(),
+                            "-out".into(),
+                            work.join(format!("out-{}", tally.runs.load(Ordering::Relaxed)))
+                                .into_os_string(),
+                        ];
+                        args.extend(arguments(dir, words));
+                        let args: Vec<&OsStr> = args.iter().map(|arg| arg.as_os_str()).collect();
+                        let ran = run(binary, &args, work, b"");
+                        tally.runs.fetch_add(1, Ordering::Relaxed);
+                        let ours = reasons(&ran.stderr);
+                        let agrees = match verdict {
+                            "OK" => ran.status == Some(0),
+                            _ => ran.status == Some(4) && same_reasons(&ours, chain, version),
+                        };
+                        if agrees {
+                            tally.agree.fetch_add(1, Ordering::Relaxed);
+                        } else if differs_by_rule(name, words) {
+                            tally.by_rule.fetch_add(1, Ordering::Relaxed);
+                        } else if version == "4.1.1" {
+                            failures.lock().expect("lock").push(format!(
+                                "{name} {words}: oracle {verdict} {chain}, oxi-ssl {:?} {ours:?}",
+                                ran.status
+                            ));
+                        }
+                    }
+                });
+            }
+        });
+        eprintln!(
+            "{}",
+            tally.line(&format!("cms -verify, {version} verdicts"))
+        );
+        let failures = failures.into_inner().expect("lock");
+        assert!(
+            failures.is_empty(),
+            "{} runs differ:\n{}",
+            failures.len(),
+            failures.join("\n")
+        );
+    }
+}
+
+/// The SHA-256 of the content every fixture message holds.
+const CONTENT_SHA256: &str = "7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9";
+
+/// Every decrypt run of both oracles' fixture lists, through `oxi-ssl cms
+/// -decrypt` and `smime -decrypt`.
+#[test]
+fn decryptions_replay_through_the_command() {
+    let binary = oxi_ssl();
+    for version in VERSIONS {
+        let dir = cms_dir(version);
+        let work = scratch(&format!("decrypt-{version}"));
+        fs::write(work.join("no.cnf"), b"").expect("no.cnf");
+        let text = fs::read_to_string(dir.join("decrypt.tsv")).expect("decrypt.tsv");
+        let tally = Tally::default();
+        let failures = std::sync::Mutex::new(Vec::new());
+        let lines: Vec<&str> = text.lines().collect();
+        std::thread::scope(|scope| {
+            for (index, part) in lines.chunks(lines.len().div_ceil(4).max(1)).enumerate() {
+                let (dir, work, tally, failures) = (&dir, &work, &tally, &failures);
+                scope.spawn(move || {
+                    let out = work.join(format!("decrypted-{index}"));
+                    for line in part {
+                        let fields: Vec<&str> = line.split('\t').collect();
+                        let (name, command, words, verdict) =
+                            (fields[0], fields[1], fields[2], fields[3]);
+                        let form = if name.ends_with(".pem") { "PEM" } else { "DER" };
+                        let _ = fs::remove_file(&out);
+                        let mut args: Vec<std::ffi::OsString> = vec![
+                            command.into(),
+                            "-decrypt".into(),
+                            "-binary".into(),
+                            "-inform".into(),
+                            form.into(),
+                            "-in".into(),
+                            under(dir, name).into_os_string(),
+                            "-out".into(),
+                            out.clone().into_os_string(),
+                        ];
+                        args.extend(arguments(dir, words));
+                        let args: Vec<&OsStr> = args.iter().map(|arg| arg.as_os_str()).collect();
+                        let ran = run(binary, &args, work, b"");
+                        tally.runs.fetch_add(1, Ordering::Relaxed);
+                        let agrees = if verdict == "OK" {
+                            let written = fs::read(&out).unwrap_or_default();
+                            let digest: String = Sha256::digest(&written)
+                                .iter()
+                                .map(|byte| format!("{byte:02x}"))
+                                .collect();
+                            // Garbage: the oracle's random content key passed the
+                            // padding check, one time in 256, where oxi-ssl's failed.
+                            let garbage = fields.get(4) != Some(&CONTENT_SHA256)
+                                && ran.stderr.contains("Error decrypting CMS structure");
+                            ran.status == Some(0) && fields.get(4) == Some(&digest.as_str())
+                                || garbage
+                        } else {
+                            let last = fields.get(5).copied().unwrap_or_default();
+                            let ours = ran
+                                .stderr
+                                .lines()
+                                .rfind(|line| !line.contains(":error:"))
+                                .unwrap_or_default();
+                            // The countermeasure decrypts a wrong RSA key to a random
+                            // content key, which one time in 256 passes the padding
+                            // check, so a recorded failure may be garbage here.
+                            ran.status == Some(4) && ours == last
+                                || (ran.status == Some(0)
+                                    && last == "Error decrypting CMS structure")
+                        };
+                        if agrees {
+                            tally.agree.fetch_add(1, Ordering::Relaxed);
+                        } else if differs_by_rule(name, words) {
+                            tally.by_rule.fetch_add(1, Ordering::Relaxed);
+                        } else if version == "4.1.1" {
+                            failures.lock().expect("lock").push(format!(
+                                "{name} {command} {words}: oracle {verdict} {:?}, oxi-ssl {:?} {}",
+                                fields.get(4..),
+                                ran.status,
+                                ran.stderr
+                            ));
+                        }
+                    }
+                });
+            }
+        });
+        eprintln!(
+            "{}",
+            tally.line(&format!("cms/smime -decrypt, {version} runs"))
+        );
+        let failures = failures.into_inner().expect("lock");
+        assert!(
+            failures.is_empty(),
+            "{} runs differ:\n{}",
+            failures.len(),
+            failures.join("\n")
+        );
+    }
+}
+
+/// A signer family: its certificate and key name in the fixtures, and the
+/// options it signs with.
+struct Family {
+    name: &'static str,
+    file: &'static str,
+    options: &'static [&'static str],
+    /// Whether the oracle signs it with attributes in `cms -sign`.
+    attributes: bool,
+}
+
+const FAMILIES: &[Family] = &[
+    Family {
+        name: "RSA",
+        file: "RSA",
+        options: &[],
+        attributes: true,
+    },
+    Family {
+        name: "RSA-PSS-padding",
+        file: "RSA",
+        options: &["-keyopt", "rsa_padding_mode:pss"],
+        attributes: true,
+    },
+    Family {
+        name: "RSA-PSS",
+        file: "RSA-PSS",
+        options: &[],
+        attributes: true,
+    },
+    Family {
+        name: "P-256",
+        file: "P-256",
+        options: &[],
+        attributes: true,
+    },
+    Family {
+        name: "P-384",
+        file: "P-384",
+        options: &[],
+        attributes: true,
+    },
+    Family {
+        name: "P-521",
+        file: "P-521",
+        options: &[],
+        attributes: true,
+    },
+    Family {
+        name: "ED25519",
+        file: "ED25519",
+        options: &[],
+        attributes: true,
+    },
+    Family {
+        name: "ED448",
+        file: "ED448",
+        options: &["-noattr"],
+        attributes: false,
+    },
+    Family {
+        name: "ML-DSA-44",
+        file: "ML-DSA-44",
+        options: &[],
+        attributes: true,
+    },
+    Family {
+        name: "ML-DSA-65",
+        file: "ML-DSA-65",
+        options: &[],
+        attributes: true,
+    },
+    Family {
+        name: "ML-DSA-87",
+        file: "ML-DSA-87",
+        options: &[],
+        attributes: true,
+    },
+    Family {
+        name: "SLH-DSA-SHA2-128f",
+        file: "SLH-DSA-SHA2-128f",
+        options: &[],
+        attributes: true,
+    },
+    Family {
+        name: "SLH-DSA-SHAKE-128f",
+        file: "SLH-DSA-SHAKE-128f",
+        options: &[],
+        attributes: true,
+    },
+    Family {
+        name: "SLH-DSA-SHA2-192f",
+        file: "SLH-DSA-SHA2-192f",
+        options: &[],
+        attributes: true,
+    },
+    Family {
+        name: "SLH-DSA-SHAKE-256f",
+        file: "SLH-DSA-SHAKE-256f",
+        options: &[],
+        attributes: true,
+    },
+];
+
+/// How a signed message is written and how it is read back.
+struct Form {
+    name: &'static str,
+    sign: &'static [&'static str],
+    /// The options that read it back, and whether `-content` must come too.
+    read: &'static [&'static str],
+    detached: bool,
+}
+
+const SIGN_FORMS: &[Form] = &[
+    Form {
+        name: "smime",
+        sign: &[],
+        read: &[],
+        detached: false,
+    },
+    Form {
+        name: "smime-opaque",
+        sign: &["-nodetach"],
+        read: &[],
+        detached: false,
+    },
+    Form {
+        name: "der",
+        sign: &["-outform", "DER", "-nodetach"],
+        read: &["-inform", "DER"],
+        detached: false,
+    },
+    Form {
+        name: "der-detached",
+        sign: &["-outform", "DER"],
+        read: &["-inform", "DER"],
+        detached: true,
+    },
+    Form {
+        name: "pem",
+        sign: &["-outform", "PEM", "-nodetach"],
+        read: &["-inform", "PEM"],
+        detached: false,
+    },
+    Form {
+        name: "der-stream",
+        sign: &["-outform", "DER", "-stream"],
+        read: &["-inform", "DER"],
+        detached: false,
+    },
+];
+
+/// The words of a run, as arguments.
+fn words<'a>(parts: &[&'a [&'a str]]) -> Vec<&'a OsStr> {
+    parts
+        .iter()
+        .flat_map(|part| part.iter().map(OsStr::new))
+        .collect()
+}
+
+/// One side of a round trip: who made it and who read it.
+struct Trip<'a> {
+    maker: &'a Path,
+    reader: &'a Path,
+    label: String,
+}
+
+/// Signs `content.txt` with `maker` and verifies with `reader`, returning
+/// whether the reader passed it, or `None` when the maker refused.
+fn sign_and_verify(
+    trip: &Trip<'_>,
+    family: &Family,
+    form: &Form,
+    command: &str,
+    dir: &Path,
+) -> Option<bool> {
+    let cert = format!("certs/{}.pem", family.file);
+    let key = format!("keys/{}.pem", family.file);
+    let out = format!("{}.{}.{}", trip.label, family.name, form.name);
+    let head = [
+        command,
+        "-sign",
+        "-in",
+        "content.txt",
+        "-signer",
+        &cert,
+        "-inkey",
+        &key,
+        "-out",
+        &out,
+        "-certfile",
+        "certs/int.pem",
+    ];
+    let mut sign = words(&[&head, family.options, form.sign]);
+    if command == "smime" {
+        sign.retain(|arg| *arg != OsStr::new("-noattr"));
+    }
+    let made = run(trip.maker, &sign, dir, b"");
+    if made.status != Some(0) || !dir.join(&out).is_file() {
+        return None;
+    }
+    let head = [
+        command,
+        "-verify",
+        "-in",
+        &out,
+        "-CAfile",
+        "certs/ca.pem",
+        "-out",
+        "verified.txt",
+    ];
+    let mut verify = words(&[&head, form.read]);
+    if form.detached {
+        verify.extend(words(&[&["-content", "content.txt"]]));
+    }
+    let read = run(trip.reader, &verify, dir, b"");
+    let content = fs::read(dir.join("verified.txt")).unwrap_or_default();
+    let expected = fs::read(dir.join("content.txt")).unwrap_or_default();
+    Some(read.status == Some(0) && (content == expected || form.detached))
+}
+
+/// A recipient kind: the arguments that encrypt to it and the ones that
+/// decrypt, and whether 3.5.10 has it.
+struct RecipientKind {
+    name: &'static str,
+    encrypt: &'static [&'static str],
+    decrypt: &'static [&'static str],
+    old_oracle: bool,
+}
+
+const RECIPIENTS: &[RecipientKind] = &[
+    RecipientKind {
+        name: "ktri",
+        encrypt: &["-recip", "certs/RSA.pem"],
+        decrypt: &["-inkey", "keys/RSA.pem"],
+        old_oracle: true,
+    },
+    RecipientKind {
+        name: "oaep",
+        encrypt: &[
+            "-recip",
+            "certs/RSA.pem",
+            "-keyopt",
+            "rsa_padding_mode:oaep",
+            "-keyopt",
+            "rsa_oaep_md:sha256",
+        ],
+        decrypt: &["-recip", "certs/RSA.pem", "-inkey", "keys/RSA.pem"],
+        old_oracle: true,
+    },
+    RecipientKind {
+        name: "ktri-keyid",
+        encrypt: &["-recip", "certs/RSA.pem", "-keyid"],
+        decrypt: &["-inkey", "keys/RSA.pem"],
+        old_oracle: true,
+    },
+    RecipientKind {
+        name: "kari-p256",
+        encrypt: &["-recip", "certs/ecdh.pem"],
+        decrypt: &["-inkey", "keys/ecdh.pem"],
+        old_oracle: true,
+    },
+    RecipientKind {
+        name: "kari-p384-sha384",
+        encrypt: &["-recip", "certs/p384.pem", "-keyopt", "ecdh_kdf_md:sha384"],
+        decrypt: &["-inkey", "keys/p384.pem"],
+        old_oracle: true,
+    },
+    RecipientKind {
+        name: "kari-p521",
+        encrypt: &["-recip", "certs/p521.pem", "-aes128-wrap"],
+        decrypt: &["-inkey", "keys/p521.pem"],
+        old_oracle: true,
+    },
+    RecipientKind {
+        name: "kem-768",
+        encrypt: &["-recip", "certs/kem.pem"],
+        decrypt: &["-inkey", "keys/kem.pem"],
+        old_oracle: false,
+    },
+    RecipientKind {
+        name: "kem-512",
+        encrypt: &["-recip", "certs/kem512.pem"],
+        decrypt: &["-inkey", "keys/kem512.pem"],
+        old_oracle: false,
+    },
+    RecipientKind {
+        name: "kem-1024-sha512-ukm",
+        encrypt: &[
+            "-recip",
+            "certs/kem1024.pem",
+            "-recip_kdf",
+            "HKDF-SHA512",
+            "-recip_ukm",
+            "0102",
+        ],
+        decrypt: &["-inkey", "keys/kem1024.pem"],
+        old_oracle: false,
+    },
+    RecipientKind {
+        name: "kek",
+        encrypt: &[
+            "-secretkey",
+            "000102030405060708090a0b0c0d0e0f",
+            "-secretkeyid",
+            "0102",
+        ],
+        decrypt: &[
+            "-secretkey",
+            "000102030405060708090a0b0c0d0e0f",
+            "-secretkeyid",
+            "0102",
+        ],
+        old_oracle: true,
+    },
+    RecipientKind {
+        name: "pwri",
+        encrypt: &["-pwri_password", "fixture"],
+        decrypt: &["-pwri_password", "fixture"],
+        old_oracle: true,
+    },
+];
+
+const CIPHERS: &[&str] = &["-aes-128-cbc", "-aes-256-gcm", "-des3", "-aes-192-cbc"];
+
+const ENCRYPT_FORMS: &[Form] = &[
+    Form {
+        name: "smime",
+        sign: &[],
+        read: &[],
+        detached: false,
+    },
+    Form {
+        name: "der",
+        sign: &["-outform", "DER"],
+        read: &["-inform", "DER"],
+        detached: false,
+    },
+    Form {
+        name: "pem",
+        sign: &["-outform", "PEM"],
+        read: &["-inform", "PEM"],
+        detached: false,
+    },
+    Form {
+        name: "stream",
+        sign: &["-outform", "DER", "-stream"],
+        read: &["-inform", "DER"],
+        detached: false,
+    },
+];
+
+/// Encrypts `content.txt` with `maker` and decrypts with `reader`: whether
+/// the reader got the content back, or `None` when the maker refused.
+fn encrypt_and_decrypt(
+    trip: &Trip<'_>,
+    kind: &RecipientKind,
+    cipher: &str,
+    form: &Form,
+    command: &str,
+    dir: &Path,
+) -> Option<bool> {
+    let out = format!("{}.{}{}.{}", trip.label, kind.name, cipher, form.name);
+    let head = [
+        command,
+        "-encrypt",
+        "-in",
+        "content.txt",
+        "-out",
+        &out,
+        cipher,
+    ];
+    let encrypt = words(&[&head, kind.encrypt, form.sign]);
+    let made = run(trip.maker, &encrypt, dir, b"");
+    if made.status != Some(0) || !dir.join(&out).is_file() {
+        return None;
+    }
+    let decrypted = format!("{out}.out");
+    let head = [command, "-decrypt", "-in", &out, "-out", &decrypted];
+    let decrypt = words(&[&head, kind.decrypt, form.read]);
+    let read = run(trip.reader, &decrypt, dir, b"");
+    let content = fs::read(dir.join(&decrypted)).unwrap_or_default();
+    let expected = mime_canonical(&fs::read(dir.join("content.txt")).unwrap_or_default());
+    Some(read.status == Some(0) && content == expected)
+}
+
+/// Text with every line ending in CRLF, as the commands encrypt it.
+fn mime_canonical(text: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for line in text.split_inclusive(|&byte| byte == b'\n') {
+        match line.strip_suffix(b"\n") {
+            Some(body) => {
+                out.extend_from_slice(body.strip_suffix(b"\r").unwrap_or(body));
+                out.extend_from_slice(b"\r\n");
+            }
+            None => out.extend_from_slice(line),
+        }
+    }
+    out
+}
+
+/// The fixtures copied into a scratch folder, with a content to sign.
+fn fixture_folder(name: &str) -> PathBuf {
+    let dir = scratch(name);
+    let source = cms_dir("4.1.1");
+    for sub in ["certs", "keys"] {
+        fs::create_dir_all(dir.join(sub)).expect("mkdir");
+        for entry in fs::read_dir(source.join(sub)).expect("read_dir").flatten() {
+            fs::copy(entry.path(), dir.join(sub).join(entry.file_name())).expect("copy");
+        }
+    }
+    fs::write(dir.join("no.cnf"), b"").expect("no.cnf");
+    fs::write(
+        dir.join("content.txt"),
+        b"Content-Type: text/plain\r\n\r\nA round trip\r\nof two lines.\r\n",
+    )
+    .expect("content");
+    dir
+}
+
+/// One row of the round-trip table.
+#[derive(Default)]
+struct Row {
+    runs: usize,
+    passed: usize,
+    refused_by_maker: usize,
+    failed: Vec<String>,
+}
+
+fn record(row: &mut Row, label: String, outcome: Option<bool>, limit: bool) {
+    row.runs += 1;
+    match outcome {
+        Some(true) => row.passed += 1,
+        None => row.refused_by_maker += 1,
+        Some(false) if limit => row.refused_by_maker += 1,
+        Some(false) => row.failed.push(label),
+    }
+}
+
+/// Whether `oracle` is known not to sign or read this family: 3.5.10 has
+/// no default digest for EdDSA, ML-DSA and SLH-DSA, and an RSA-PSS key's
+/// own message fails on both; Ed448 in 4.1.1 signs without attributes
+/// only.
+fn signing_limit(oracle: &Oracle, family: &Family) -> bool {
+    let modern = matches!(family.file, "ED25519" | "ED448")
+        || family.file.starts_with("ML-")
+        || family.file.starts_with("SLH-");
+    family.file == "RSA-PSS" || (!oracle.at_least(4, 0) && modern) || !family.attributes
+}
+
+/// Signed messages of every family and form, made by one side and read by
+/// the other, for each oracle.
+#[test]
+fn signed_messages_round_trip_through_both_oracles() {
+    let oracles = oracles();
+    if oracles.is_empty() {
+        eprintln!("SKIP cli_cms signing round trips: no oracle");
+        return;
+    }
+    let binary = oxi_ssl();
+    for oracle in &oracles {
+        let dir = fixture_folder(&format!("sign-{}", oracle.release.0));
+        let mut ours = Row::default();
+        let mut theirs = Row::default();
+        for family in FAMILIES {
+            for form in SIGN_FORMS {
+                let to_oracle = Trip {
+                    maker: binary,
+                    reader: &oracle.path,
+                    label: "oxi".into(),
+                };
+                let outcome = sign_and_verify(&to_oracle, family, form, "cms", &dir);
+                let limit = signing_limit(oracle, family) && outcome == Some(false);
+                record(
+                    &mut ours,
+                    format!("oxi-ssl signs {} {}", family.name, form.name),
+                    outcome,
+                    limit,
+                );
+                let from_oracle = Trip {
+                    maker: &oracle.path,
+                    reader: binary,
+                    label: "oracle".into(),
+                };
+                let outcome = sign_and_verify(&from_oracle, family, form, "cms", &dir);
+                // An RSA-PSS key's message is labeled rsaEncryption by both
+                // oracles, which refuse it themselves; so does oxi-ssl.
+                let broken = family.file == "RSA-PSS" && outcome == Some(false);
+                record(
+                    &mut theirs,
+                    format!("oracle signs {} {}", family.name, form.name),
+                    outcome,
+                    broken,
+                );
+            }
+        }
+        for family in FAMILIES
+            .iter()
+            .filter(|family| matches!(family.file, "RSA" | "P-256" | "P-384"))
+        {
+            if !family.options.is_empty() {
+                continue;
+            }
+            for form in SIGN_FORMS.iter().filter(|form| form.name != "der-stream") {
+                let to_oracle = Trip {
+                    maker: binary,
+                    reader: &oracle.path,
+                    label: "oxi-smime".into(),
+                };
+                record(
+                    &mut ours,
+                    format!("oxi-ssl smime signs {} {}", family.name, form.name),
+                    sign_and_verify(&to_oracle, family, form, "smime", &dir),
+                    false,
+                );
+                let from_oracle = Trip {
+                    maker: &oracle.path,
+                    reader: binary,
+                    label: "oracle-smime".into(),
+                };
+                record(
+                    &mut theirs,
+                    format!("oracle smime signs {} {}", family.name, form.name),
+                    sign_and_verify(&from_oracle, family, form, "smime", &dir),
+                    false,
+                );
+            }
+        }
+        eprintln!(
+            "{}: oxi-ssl signs, oracle verifies: {} runs, {} pass, {} oracle limits",
+            oracle.version, ours.runs, ours.passed, ours.refused_by_maker
+        );
+        eprintln!(
+            "{}: oracle signs, oxi-ssl verifies: {} runs, {} pass, {} the oracle refuses to sign",
+            oracle.version, theirs.runs, theirs.passed, theirs.refused_by_maker
+        );
+        assert!(
+            ours.failed.is_empty(),
+            "{}: {:?}",
+            oracle.version,
+            ours.failed
+        );
+        assert!(
+            theirs.failed.is_empty(),
+            "{}: {:?}",
+            oracle.version,
+            theirs.failed
+        );
+        assert!(
+            ours.passed > 0 && theirs.passed > 0,
+            "{}: nothing passed",
+            oracle.version
+        );
+    }
+}
+
+/// Encrypted messages to every recipient kind, under four ciphers and in
+/// every form, made by one side and read by the other, for each oracle.
+#[test]
+fn encrypted_messages_round_trip_through_both_oracles() {
+    let oracles = oracles();
+    if oracles.is_empty() {
+        eprintln!("SKIP cli_cms encryption round trips: no oracle");
+        return;
+    }
+    let binary = oxi_ssl();
+    for oracle in &oracles {
+        let dir = fixture_folder(&format!("encrypt-{}", oracle.release.0));
+        let mut ours = Row::default();
+        let mut theirs = Row::default();
+        for kind in RECIPIENTS {
+            let limit = !kind.old_oracle && !oracle.at_least(3, 6);
+            for cipher in CIPHERS {
+                for form in ENCRYPT_FORMS {
+                    let to_oracle = Trip {
+                        maker: binary,
+                        reader: &oracle.path,
+                        label: "oxi".into(),
+                    };
+                    record(
+                        &mut ours,
+                        format!("oxi-ssl encrypts {} {cipher} {}", kind.name, form.name),
+                        encrypt_and_decrypt(&to_oracle, kind, cipher, form, "cms", &dir),
+                        limit,
+                    );
+                    let from_oracle = Trip {
+                        maker: &oracle.path,
+                        reader: binary,
+                        label: "oracle".into(),
+                    };
+                    record(
+                        &mut theirs,
+                        format!("oracle encrypts {} {cipher} {}", kind.name, form.name),
+                        encrypt_and_decrypt(&from_oracle, kind, cipher, form, "cms", &dir),
+                        limit,
+                    );
+                }
+            }
+        }
+        for cipher in ["-aes-128-cbc", "-des3", "-aes256"] {
+            for form in ENCRYPT_FORMS.iter().filter(|form| form.name != "stream") {
+                let kind = &RECIPIENTS[0];
+                let to_oracle = Trip {
+                    maker: binary,
+                    reader: &oracle.path,
+                    label: "oxi-smime".into(),
+                };
+                record(
+                    &mut ours,
+                    format!("oxi-ssl smime encrypts {cipher} {}", form.name),
+                    encrypt_and_decrypt(&to_oracle, kind, cipher, form, "smime", &dir),
+                    false,
+                );
+                let from_oracle = Trip {
+                    maker: &oracle.path,
+                    reader: binary,
+                    label: "oracle-smime".into(),
+                };
+                record(
+                    &mut theirs,
+                    format!("oracle smime encrypts {cipher} {}", form.name),
+                    encrypt_and_decrypt(&from_oracle, kind, cipher, form, "smime", &dir),
+                    false,
+                );
+            }
+        }
+        eprintln!(
+            "{}: oxi-ssl encrypts, oracle decrypts: {} runs, {} pass, {} oracle limits",
+            oracle.version, ours.runs, ours.passed, ours.refused_by_maker
+        );
+        eprintln!(
+            "{}: oracle encrypts, oxi-ssl decrypts: {} runs, {} pass, {} the oracle refuses",
+            oracle.version, theirs.runs, theirs.passed, theirs.refused_by_maker
+        );
+        assert!(
+            ours.failed.is_empty(),
+            "{}: {:?}",
+            oracle.version,
+            ours.failed
+        );
+        assert!(
+            theirs.failed.is_empty(),
+            "{}: {:?}",
+            oracle.version,
+            theirs.failed
+        );
+    }
+}
+
+/// EncryptedData, data and DigestedData, made by one side and read by the
+/// other.
+#[test]
+fn other_content_types_round_trip_through_both_oracles() {
+    let oracles = oracles();
+    if oracles.is_empty() {
+        eprintln!("SKIP cli_cms other content types: no oracle");
+        return;
+    }
+    let binary = oxi_ssl();
+    const KEYS: &[(&str, &str)] = &[
+        ("-aes-128-cbc", "000102030405060708090a0b0c0d0e0f"),
+        (
+            "-aes-192-cbc",
+            "000102030405060708090a0b0c0d0e0f0001020304050607",
+        ),
+        (
+            "-aes-256-cbc",
+            "000102030405060708090a0b0c0d0e0f000102030405060708090a0b0c0d0e0f",
+        ),
+        ("-des3", "000102030405060708090a0b0c0d0e0f0001020304050607"),
+        ("-camellia-128-cbc", "000102030405060708090a0b0c0d0e0f"),
+    ];
+    for oracle in &oracles {
+        let dir = fixture_folder(&format!("other-{}", oracle.release.0));
+        let expected = mime_canonical(&fs::read(dir.join("content.txt")).expect("content"));
+        let mut failed = Vec::new();
+        let mut runs = 0;
+        for (maker, reader, label) in [
+            (binary, oracle.path.as_path(), "oxi"),
+            (oracle.path.as_path(), binary, "oracle"),
+        ] {
+            for (cipher, key) in KEYS {
+                let out = format!("{label}{cipher}.der");
+                let made = run(
+                    maker,
+                    &words(&[&[
+                        "cms",
+                        "-EncryptedData_encrypt",
+                        "-in",
+                        "content.txt",
+                        cipher,
+                        "-secretkey",
+                        key,
+                        "-outform",
+                        "DER",
+                        "-out",
+                        &out,
+                    ]]),
+                    &dir,
+                    b"",
+                );
+                let read = run(
+                    reader,
+                    &words(&[&[
+                        "cms",
+                        "-EncryptedData_decrypt",
+                        "-inform",
+                        "DER",
+                        "-in",
+                        &out,
+                        "-secretkey",
+                        key,
+                    ]]),
+                    &dir,
+                    b"",
+                );
+                runs += 1;
+                if made.status != Some(0) || read.status != Some(0) || read.stdout != expected {
+                    failed.push(format!("{label} EncryptedData {cipher}"));
+                }
+            }
+            for (operation, verify) in [
+                ("-data_create", "-data_out"),
+                ("-digest_create", "-digest_verify"),
+            ] {
+                for form in ["DER", "PEM", "SMIME"] {
+                    let out = format!("{label}{operation}.{form}");
+                    let made = run(
+                        maker,
+                        &words(&[&[
+                            "cms",
+                            operation,
+                            "-in",
+                            "content.txt",
+                            "-outform",
+                            form,
+                            "-out",
+                            &out,
+                        ]]),
+                        &dir,
+                        b"",
+                    );
+                    let read = run(
+                        reader,
+                        &words(&[&["cms", verify, "-inform", form, "-in", &out]]),
+                        &dir,
+                        b"",
+                    );
+                    runs += 1;
+                    if made.status != Some(0) || read.status != Some(0) || read.stdout != expected {
+                        failed.push(format!("{label} {operation} {form}"));
+                    }
+                }
+            }
+        }
+        eprintln!(
+            "{}: other content types: {runs} runs, {} pass",
+            oracle.version,
+            runs - failed.len()
+        );
+        assert!(failed.is_empty(), "{}: {failed:?}", oracle.version);
+    }
+}
+
+/// The segment lengths of the first constructed OCTET STRING, or `[0]`,
+/// of indefinite length in a BER message.
+fn segments(ber: &[u8]) -> Vec<usize> {
+    let mut lengths = Vec::new();
+    let mut at = 0;
+    let mut inside = false;
+    while at + 2 <= ber.len() {
+        let tag = ber[at];
+        let first = ber[at + 1];
+        if first == 0x80 {
+            inside = tag == 0x24 || (tag == 0xa0 && ber.get(at + 2) == Some(&0x04));
+            at += 2;
+            continue;
+        }
+        let (head, length) = if first < 0x80 {
+            (2, usize::from(first))
+        } else {
+            let count = usize::from(first & 0x7f);
+            let mut length = 0usize;
+            for index in 0..count {
+                length = length << 8 | usize::from(ber.get(at + 2 + index).copied().unwrap_or(0));
+            }
+            (2 + count, length)
+        };
+        if tag == 0x04 && inside {
+            lengths.push(length);
+            at += head + length;
+            continue;
+        }
+        if tag == 0 && first == 0 && inside {
+            return lengths;
+        }
+        if tag & 0x20 != 0 {
+            at += head;
+        } else {
+            at += head + length;
+        }
+    }
+    lengths
+}
+
+/// `-stream` encryption cuts the ciphertext as 4.1.1 does, for a block
+/// cipher and an authenticated one, over content of many segments.
+#[test]
+fn streamed_ciphertext_is_cut_as_the_oracle_cuts_it() {
+    let Some(oracle) = oracles().into_iter().find(|oracle| oracle.at_least(4, 1)) else {
+        eprintln!("SKIP cli_cms stream segments: no 4.1 oracle");
+        return;
+    };
+    let binary = oxi_ssl();
+    let dir = fixture_folder("stream");
+    let mut checked = 0;
+    for size in [0usize, 15, 16, 4095, 4096, 4097, 9200, 12288] {
+        let content: Vec<u8> = (0..size).map(|index| b'a' + (index % 26) as u8).collect();
+        fs::write(dir.join("big.bin"), &content).expect("big.bin");
+        for cipher in ["-aes-128-cbc", "-des3", "-aes-256-gcm"] {
+            let mut cuts = Vec::new();
+            for program in [binary, oracle.path.as_path()] {
+                let ran = run(
+                    program,
+                    &words(&[&[
+                        "cms",
+                        "-encrypt",
+                        "-binary",
+                        "-in",
+                        "big.bin",
+                        "-stream",
+                        "-outform",
+                        "DER",
+                        cipher,
+                        "-recip",
+                        "certs/RSA.pem",
+                    ]]),
+                    &dir,
+                    b"",
+                );
+                cuts.push((ran.status, segments(&ran.stdout)));
+            }
+            if cuts[1].0 == Some(0) {
+                assert_eq!(cuts[0], cuts[1], "{size} bytes {cipher}");
+                checked += 1;
+            }
+        }
+    }
+    assert!(checked > 0, "the oracle streamed nothing");
+}

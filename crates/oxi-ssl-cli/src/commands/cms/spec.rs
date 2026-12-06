@@ -179,7 +179,7 @@ pub const CMS: Spec = Spec {
         Entry::opt(
             "certfile",
             Value::InFile,
-            "Extra signer and intermediate CA certificates to include when signing\nor to use as preferred signer certs and for chain building when verifying",
+            "Extra signer and intermediate CA certificates to include when signing\n                            or to use as preferred signer certs and for chain building when verifying",
         ),
         Entry::flag("cades", "Include signingCertificate attribute (CAdES-BES)"),
         Entry::flag("nodetach", "Use opaque signing"),
@@ -416,7 +416,7 @@ pub const SMIME: Spec = Spec {
         Entry::opt(
             "certfile",
             Value::InFile,
-            "Extra signer and intermediate CA certificates to include when signing\nor to use as preferred signer certs and for chain building when verifying",
+            "Extra signer and intermediate CA certificates to include when signing\n                       or to use as preferred signer certs and for chain building when verifying",
         ),
         Entry::opt(
             "CAfile",

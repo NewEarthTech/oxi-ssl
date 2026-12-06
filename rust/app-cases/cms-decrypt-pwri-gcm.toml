@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["cms", "-decrypt", "-inform", "DER", "-in", "cms/enc/aes-256-gcm/pwri.der", "-pwri_password", "fixture"]
+status.code = 0
+fs.sandbox = true

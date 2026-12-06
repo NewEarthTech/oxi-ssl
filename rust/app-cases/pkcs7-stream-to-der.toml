@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["pkcs7", "-inform", "DER", "-in", "cms/sign/ED25519/stream.der", "-outform", "DER"]
+status.code = 0
+fs.sandbox = true
+binary = true

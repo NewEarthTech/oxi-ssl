@@ -1,0 +1,4 @@
+cms: Bad format "pkcs12"; must be one of:  pem der smime
+cms: Invalid format "pkcs12" for option -inform
+cms: Use -help for summary.
+[..]

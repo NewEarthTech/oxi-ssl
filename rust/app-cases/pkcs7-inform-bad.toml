@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["pkcs7", "-inform", "smime"]
+status.code = 1
+fs.sandbox = true

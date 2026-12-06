@@ -26,6 +26,8 @@
 #   `connect:errno=N`. The stack and that line's head become one
 #   placeholder on both sides, so oxi-ssl must still print the line and its
 #   number.
+# - boundary: the random boundary of a multipart/signed message cms and
+#   smime write, `----` and 32 hex digits, becomes a placeholder.
 # - rand: a stream made only of lines that are hex or base64 of a length the
 #   rand cases ask for becomes one placeholder. A rand case must ask for a
 #   length listed here; a body of any other length stays literal and fails
@@ -66,6 +68,7 @@ rand_regex="\\A(?:$line\\n)*$line\\n?(?:\\[\\.\\.\\])?\\z"
 stack_regex='(?m)(?:^[0-9A-F]+:error:[^\n]*\n)*(?:\[\.\.\])?\z'
 stack_inner_regex='\n(?:[0-9A-F]+:error:[^\n]*\n)*[a-z]+: Error loading key'
 stack_connect_regex='(?m)^(?:[0-9A-F]+:error:[^\n]*\n)*connect:errno='
+boundary_regex='----[0-9A-F]{32}'
 
 # The digests dgst signs with an RSA key (PKCS#1 v1.5 has a DigestInfo for
 # each) and with an EC key (every digest but an XOF).
@@ -1038,6 +1041,8 @@ limbo_case() {
 #   multipart/signed message smime writes, x-pkcs7 types and all;
 #   smime-opaque.eml, enc.eml, enc-gcm.eml, enc-kem.eml and smime-enc.eml:
 #   messages of those folders as S/MIME parts.
+# - capath/: the root under its subject hash; ca-crl.pem: the root and
+#   int's CRL in one file.
 cms_fixtures() {
   local dir=$1 src=crates/oxi-ssl-conformance/vectors/oracle/4.1.1/cms file
   mkdir -p "$dir"
@@ -1093,6 +1098,9 @@ cms_fixtures() {
   "$oracle" cms -cmsout -inform DER -in enc/aes-128-cbc/ktri.der -out enc.eml
   "$oracle" cms -cmsout -inform DER -in enc/aes-256-gcm/ktri.der -out enc-gcm.eml
   "$oracle" cms -cmsout -inform DER -in enc/aes-128-cbc/kem.der -out enc-kem.eml
+  mkdir capath
+  cp certs/ca.pem "capath/$("$oracle" x509 -in certs/ca.pem -noout -subject_hash).0"
+  cat certs/ca.pem certs/crl.pem >ca-crl.pem
   "$oracle" cms -cmsout -inform DER -in enc/smime/default.der -out smime-enc.tmp
   sed 's|application/pkcs7-mime|application/x-pkcs7-mime|' smime-enc.tmp >smime-enc.eml
   rm -f -- *.tmp
@@ -1326,6 +1334,7 @@ rust-anything app record "$work" --no-traps \
   --normalize "stack=$stack_regex" \
   --normalize "stack-inner=$stack_inner_regex" \
   --normalize "stack-connect=$stack_connect_regex" \
+  --normalize "boundary=$boundary_regex" \
   -- "$oracle"
 
 find "$cases" -mindepth 1 -maxdepth 1 \

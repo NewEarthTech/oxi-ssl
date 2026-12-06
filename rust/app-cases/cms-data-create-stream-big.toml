@@ -1,0 +1,6 @@
+bin.name = "openssl"
+args = ["cms", "-data_create", "-stream", "-outform", "DER", "-in", "big.txt"]
+status.code = 0
+fs.sandbox = true
+fs.base = "cms-data-create-stream-big.in"
+binary = true

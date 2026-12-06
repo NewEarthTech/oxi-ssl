@@ -1,0 +1,17 @@
+MIME-Version: 1.0
+Content-Disposition: attachment; filename="smime.p7m"
+Content-Type: application/pkcs7-mime; smime-type=authEnveloped-data; name="smime.p7m"
+Content-Transfer-Encoding: base64
+
+MIIB0AYLKoZIhvcNAQkQARegggG/MIIBuwIBADGCAS8wggErAgEAMBMwDjEMMAoG
+A1UEAwwDaW50AgEQMA0GCSqGSIb3DQEBAQUABIIBAKZeiK5fQmZ+XJ2CVskXW/Wc
+ej1VwxzfiHMcwhXQ9sjPL54HYWw/HRNbQ04cei3xkaNpf0yhDQnDJwSDFJUQSLMi
+0tYFTnqCtV6j18Jdufjx5xd0hBQ349LZVuzlrmyxGIcFkJSDX98C8ZvFt3nAfEbe
+0NQDk4cLX6Si4ukldz2HppDLuMpxa/43zSZ9xFXBYPywSIpZdGiwdZgOFcN+zttd
+e73shCX/QpPw/SiXam0oUWugSvkqL9ZdmlbcweTMRHOxjsX3HoqNbNLJ1R3iuv1m
+nfEm7wmBq4LJeuGs9povSqWIddn0czRS5KBGlLd6qYDtlNbsMVOCYkSCX+z58ZAw
+cQYJKoZIhvcNAQcBMB4GCWCGSAFlAwQBLjARBAxrUfVQKjSt9wiq7s0CARCARI2r
+zX85ECP4YOozv5qcV0eY3ULz0CawZ8BVQCsyAteVcwB9jdODZadXVnPkomuykLdp
+ZG9TaH/K6px1UOOzxNL3tp6DBBDlzF7T7yK+zwcr75Os4xDj
+
+[..]

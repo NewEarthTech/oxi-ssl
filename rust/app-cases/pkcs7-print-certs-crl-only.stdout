@@ -1,0 +1,23 @@
+Certificate Revocation List (CRL):
+    Version 2 (0x1)
+    Signature Algorithm: ED25519
+    Issuer: CN=int
+    Last Update: Jan  1 00:00:00 2026 GMT
+    Next Update: Jan  1 00:00:00 2036 GMT
+    CRL extensions:
+        X509v3 CRL Number: 
+            1
+No Revoked Certificates.
+    Signature Algorithm: ED25519
+    Signature Value:
+        3c:d8:5b:1a:11:e9:e6:38:e3:fa:39:bb:ac:7b:47:ba:08:90:bf:5a:4f:e4:34:ff:
+        91:5a:df:90:31:b9:35:c4:ea:ad:5d:6e:9e:cf:0d:b7:a3:cf:2e:59:40:8e:7b:72:
+        86:33:ad:e7:e4:a6:69:b1:6d:c4:eb:b2:22:3f:bc:0f
+-----BEGIN X509 CRL-----
+MIGUMEgCAQEwBQYDK2VwMA4xDDAKBgNVBAMMA2ludBcNMjYwMTAxMDAwMDAwWhcN
+MzYwMTAxMDAwMDAwWqAOMAwwCgYDVR0UBAMCAQEwBQYDK2VwA0EAPNhbGhHp5jjj
++jm7rHtHugiQv1pP5DT/kVrfkDG5NcTqrV1uns8Nt6PPLllAjntyhjOt5+SmabFt
+xOuyIj+8Dw==
+-----END X509 CRL-----
+
+[..]

@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["cms", "-cmsout", "-in", "t.eml"]
+status.code = 2
+fs.sandbox = true
+fs.base = "cms-cmsout-mime-text.in"

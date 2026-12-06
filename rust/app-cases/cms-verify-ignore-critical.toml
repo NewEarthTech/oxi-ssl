@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["cms", "-verify", "-in", "cms/opaque.eml", "-CAfile", "cms/certs/ca.pem", "-ignore_critical", "-check_ss_sig", "-trusted_first", "-no_alt_chains", "-issuer_checks", "-use_deltas", "-extended_crl"]
+status.code = 0
+fs.sandbox = true

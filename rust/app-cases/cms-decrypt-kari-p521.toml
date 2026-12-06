@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["cms", "-decrypt", "-inform", "DER", "-in", "cms/enc/forms/kari-p521.der", "-inkey", "cms/keys/p521.pem"]
+status.code = 0
+fs.sandbox = true

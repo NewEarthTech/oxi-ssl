@@ -39,9 +39,9 @@ mod symmetric;
 
 use oxi_ssl::asn1::{DateTime, ObjectIdentifier};
 use oxi_ssl::cms::{
-    AgreementKdf, Content, ContentCipher, ContentInfo, DecryptOptions, DecryptionKey, DigestedData,
-    EnvelopedDataBuilder, Error as CmsError, KeyTransportPadding, KeyWrap, Recipient,
-    SignedDataBuilder, Signer, VerifyOptions,
+    AgreementKdf, Content, ContentCipher, ContentFailure, ContentInfo, DecryptOptions,
+    DecryptionKey, DigestedData, EnvelopedDataBuilder, Error as CmsError, KeyTransportPadding,
+    KeyWrap, Recipient, SignedDataBuilder, Signer, VerifyOptions,
 };
 use oxi_ssl::hash::Algorithm as Digest;
 use oxi_ssl::pkcs::{KeyAlgorithm, PrivateKey};
@@ -297,9 +297,20 @@ fn reason(io: &mut Io<'_>, library: &str, reason: &str, data: &str) {
     );
 }
 
+/// The reason lines for a library failure: a content check that failed
+/// says how first, as the oracle's stack does.
 fn cms_reason(io: &mut Io<'_>, error: &CmsError) {
     let data = match error {
         CmsError::CertificateVerify { error, .. } => format!("Verify error: {}", error.text()),
+        CmsError::ContentVerify { cause, .. } => {
+            let detail = match cause {
+                ContentFailure::MessageDigestUnreadable => "error reading messagedigest attribute",
+                ContentFailure::MessageDigestWrongLength => "messagedigest attribute wrong length",
+                _ => "verification failure",
+            };
+            reason(io, "CMS", detail, "");
+            String::new()
+        }
         _ => String::new(),
     };
     reason(io, "CMS", error.reason(), &data);
@@ -1501,11 +1512,13 @@ fn verify(
     let failed = |io: &mut Io<'_>, error: &CmsError| {
         say!(io.stderr, verification, " failure");
         cms_reason(io, error);
+        // -verify_retcode: 32, plus the path validation error's number.
         let code = match error {
-            CmsError::CertificateVerify { error, .. } if request.verify_retcode => {
+            _ if !request.verify_retcode => 4,
+            CmsError::CertificateVerify { error, .. } => {
                 32u8.saturating_add(u8::try_from(error.code()).unwrap_or(0))
             }
-            _ => 4,
+            _ => 32,
         };
         Stop(code)
     };
@@ -1655,13 +1668,6 @@ fn decrypt(
         decrypt_failed(request.flavor, None, io);
         return Err(Stop(4));
     };
-    if let (Some(certificate), DecryptionKey::PrivateKey { key, .. }) = (&inputs.recip, &key)
-        && certificate.public_key().ok().as_ref() != Some(&key.public_key())
-    {
-        decrypt_failed(request.flavor, Some(using), io);
-        reason(io, "CMS", "private key does not match certificate", "");
-        return Err(Stop(4));
-    }
     let content = message
         .decrypt(&key, &options, &mut SystemRng)
         .map_err(|error| {

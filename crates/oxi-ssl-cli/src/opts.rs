@@ -504,10 +504,8 @@ impl Spec {
         for entry in self.entries {
             match entry {
                 Entry::Section(title) => out.push_str(&format!("\n{title}:\n")),
-                // A description of two lines continues under the first.
                 Entry::Opt(opt) => {
-                    let help = opt.help.replace('\n', &format!("\n{:width$}", ""));
-                    out.push_str(&format!("{:<width$}{help}\n", label(opt)));
+                    out.push_str(&format!("{:<width$}{}\n", label(opt), opt.help));
                 }
                 Entry::Param(name, help) => {
                     if !params_started {
