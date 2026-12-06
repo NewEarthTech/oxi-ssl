@@ -46,7 +46,7 @@ Order `[both]`: the content must be present, the message's or `-content`'s, and 
 | the message digest has another length | content verify error, messagedigest attribute wrong length | `ContentVerify` / `MessageDigestWrongLength` |
 | the digest or a signature over the content differs | content verify error, verification failure | `ContentVerify` / `Mismatch` |
 
-Attribute rules `[both]`, read from crafted messages: signed attributes need exactly one content type and one message digest, each with one value; at most one signing time, with one value (a GeneralizedTime in 2026 passes); and no countersignature. Unsigned attributes may hold no content type, message digest or signing time. Unknown attributes, repeated or empty, and a repeated S/MIME capabilities attribute pass. A content type that differs from eContentType passes, against RFC 5652 section 11.1; `oxi-ssl-cms` passes it too. `-cades` checks the attribute only when given. RFC 6211's algorithm protection is not checked: a message whose attribute names another digest verifies `[4.1.1]`, and `oxi-ssl-cms` verifies it too.
+Attribute rules `[both]`, read from crafted messages: signed attributes need exactly one content type and one message digest, each with one value; at most one signing time, with one value (a GeneralizedTime in 2026 passes); and no countersignature. Unsigned attributes may hold no content type, and may hold an empty countersignature; `oxi-ssl-cms` also refuses a message digest or signing time among them, which RFC 5652 sections 11.2 and 11.3 make signed attributes, and which no fixture tries. Both oracles give every crafted message the same verdict. Unknown attributes, repeated or empty, and a repeated S/MIME capabilities attribute pass. A content type that differs from eContentType passes, against RFC 5652 section 11.1; `oxi-ssl-cms` passes it too. `-cades` checks the attribute only when given. RFC 6211's algorithm protection is not checked: a message whose attribute names another digest verifies `[4.1.1]`, and `oxi-ssl-cms` verifies it too.
 
 The content type, message digest and signing time are read only from a single attribute with a single value: with `-no_attr_verify`, a message digest attribute sent twice fails "error reading messagedigest attribute" `[both]`, as a missing one does.
 
@@ -60,3 +60,19 @@ The signature over the attributes is checked against their DER re-encoding, not 
 | the same signed detached or attached | "invalid eddsa instance for attempted operation" or "provider signature not supported" `[3.5.10]` | verifies | as above |
 | bytes after the message in a DER file | ignored | `Error::Der(TrailingData)` | X.690 section 8.1.1: one element; the commands read the first element of a file |
 | an RSA-PSS key's message | signs PSS under rsaEncryption and refuses it | signs rsassaPss with parameters, which both oracles verify | RFC 4056 section 3 |
+
+## Bounds
+
+`Limits` caps what a parser reads, and `cms_robustness.rs` shows each cap refusing the input one step past it. Times are the fastest of three parses, measured on 2026-12-06 on the 16-thread development machine under other load, release-optimized test profile:
+
+| Bound (default) | Largest input inside it | Time |
+| --- | --- | --- |
+| `max_len`, 64 MiB | 64 MiB of one-byte OCTET STRING segments, one level deep | 1.0 s |
+| `max_depth`, 16 | the same segments under 14 nested indefinite lengths | 5.4 s |
+| `max_depth`, 16 | 200,000 nested indefinite lengths | refused in 4 µs |
+| `max_signers`, 64 | 64 SignerInfos of 125 attributes each | 4 ms |
+| `max_attributes`, 128 | (the row above) | |
+| `max_certificates`, 1,024 | 1,024 certificates | 8 ms |
+| `max_len` + 1 | 64 MiB + 1 byte | refused in 0.3 µs |
+
+An indefinite length is found by walking the elements it holds, so input nested that way costs up to the depth times its length: the 5.4 s row against the 1.0 s one. Verifying costs what the signatures cost: one SLH-DSA-SHAKE-256s signer takes 2.7 ms, so 64 take about 0.17 s.
