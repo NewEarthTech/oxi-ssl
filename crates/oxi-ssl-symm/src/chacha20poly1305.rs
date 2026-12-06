@@ -7,8 +7,9 @@ use subtle::ConstantTimeEq;
 use zeroize::Zeroize;
 
 use crate::aead::{Aead, TAG_SIZE, Tag, fixed_nonce, release_if};
+use crate::chacha20::{KeyNonce, xor_keystream_at};
 use crate::stack::wiping_stack;
-use crate::{ChaCha20, Error, Poly1305};
+use crate::{Error, Poly1305};
 
 /// The longest plaintext for one nonce: the keystream from block 1 to block
 /// 2^32 − 1 (RFC 8439 §2.8).
@@ -38,14 +39,28 @@ impl ChaCha20Poly1305 {
     }
 }
 
-/// The Poly1305 key for the nonce of `stream`, which is at block 0: the
-/// first 32 bytes of the block (RFC 8439 §2.6). Leaves `stream` at block 1.
-fn one_time_mac(stream: &mut ChaCha20) -> Result<Poly1305, Error> {
-    let mut block = [[0u8; 32]; 2];
-    stream.xor_keystream(block.as_flattened_mut())?;
-    let mac = Poly1305::with_key(&block[0]);
-    block.zeroize();
-    Ok(mac)
+/// The bytes encrypted and authenticated together, while they are in the
+/// first-level cache: a whole number of ChaCha20 and Poly1305 blocks.
+const CHUNK_LEN: usize = 4096;
+
+/// The Poly1305 key for `input`: the first 32 bytes of ChaCha20 block 0
+/// (RFC 8439 §2.6).
+fn one_time_mac(input: &KeyNonce) -> Poly1305 {
+    let mut key = [0u8; 32];
+    xor_keystream_at(input, 0, &mut key);
+    let mac = Poly1305::with_key(&key);
+    key.zeroize();
+    mac
+}
+
+/// Run `chunk_op` on each chunk of `buffer` with the counter of the
+/// ChaCha20 block the chunk starts at. The ciphertext starts at block 1.
+fn for_each_chunk(buffer: &mut [u8], mut chunk_op: impl FnMut(&mut [u8], u32)) {
+    let mut counter = 1u32;
+    for chunk in buffer.chunks_mut(CHUNK_LEN) {
+        chunk_op(chunk, counter);
+        counter = counter.wrapping_add((CHUNK_LEN / 64) as u32);
+    }
 }
 
 fn mac_aad(mac: &mut Poly1305, aad: &[u8]) {
@@ -84,14 +99,14 @@ impl Aead for ChaCha20Poly1305 {
         let nonce = fixed_nonce(nonce)?;
         check_length(buffer.len())?;
         wiping_stack::<STACK_WORDS, _>(|| {
-            let mut stream = ChaCha20::new(&self.key, nonce, 0);
-            let mut mac = one_time_mac(&mut stream)?;
+            let mut input = KeyNonce::zeroed();
+            input.set(&self.key, nonce);
+            let mut mac = one_time_mac(&input);
             mac_aad(&mut mac, aad);
-            // Encrypt and authenticate a chunk at a time while it is in cache.
-            for chunk in buffer.chunks_mut(4096) {
-                stream.xor_keystream(chunk)?;
+            for_each_chunk(buffer, |chunk, counter| {
+                xor_keystream_at(&input, counter, chunk);
                 mac.absorb(chunk);
-            }
+            });
             let mut tag = [0u8; TAG_SIZE];
             finish_mac(&mut mac, aad.len(), buffer.len(), &mut tag);
             Ok(Tag::from(tag))
@@ -108,18 +123,24 @@ impl Aead for ChaCha20Poly1305 {
         let nonce = fixed_nonce(nonce)?;
         check_length(buffer.len())?;
         wiping_stack::<STACK_WORDS, _>(|| {
-            let mut stream = ChaCha20::new(&self.key, nonce, 0);
-            let mut mac = one_time_mac(&mut stream)?;
+            let mut input = KeyNonce::zeroed();
+            input.set(&self.key, nonce);
+            let mut mac = one_time_mac(&input);
             mac_aad(&mut mac, aad);
-            mac.absorb(buffer);
+            // One pass: each chunk is authenticated, then decrypted while it
+            // is in cache. A forgery's plaintext is zeroed below before the
+            // buffer goes back to the caller, as GCM's is.
+            for_each_chunk(buffer, |chunk, counter| {
+                mac.absorb(chunk);
+                xor_keystream_at(&input, counter, chunk);
+            });
             // The tag of a forged ciphertext is a forgery, so it is wiped
             // after the comparison.
             let mut expected = [0u8; TAG_SIZE];
             finish_mac(&mut mac, aad.len(), buffer.len(), &mut expected);
             let valid = expected.ct_eq(tag.as_bytes());
             expected.zeroize();
-            release_if(valid, buffer)?;
-            stream.xor_keystream(buffer)
+            release_if(valid, buffer)
         })
     }
 }
