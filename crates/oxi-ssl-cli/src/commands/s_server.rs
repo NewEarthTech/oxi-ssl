@@ -1491,6 +1491,16 @@ mod tests {
     /// A client that finds the port not yet open is run again, for up to
     /// 30 seconds: the server's readiness is a connection that succeeds.
     fn session(server: &[String], client: &[String], stdin: &[u8]) -> Session {
+        session_at(server, "127.0.0.1", client, stdin)
+    }
+
+    /// As [`session`], with the client connecting to `host`, which names
+    /// the server's loopback address.
+    fn session_to(server: &[String], host: &str, client: &[String]) -> Session {
+        session_at(server, host, client, b"")
+    }
+
+    fn session_at(server: &[String], host: &str, client: &[String], stdin: &[u8]) -> Session {
         let port = std::net::TcpListener::bind("127.0.0.1:0")
             .and_then(|listener| listener.local_addr())
             .map(|address| address.port())
@@ -1507,7 +1517,7 @@ mod tests {
         let mut client_args = vec![
             "s_client".to_string(),
             "-connect".into(),
-            format!("127.0.0.1:{port}"),
+            format!("{host}:{port}"),
         ];
         client_args.extend_from_slice(client);
         let start = std::time::Instant::now();
@@ -1818,6 +1828,48 @@ mod tests {
         assert!(
             written(&["-groups", "*x25519:*secp256r1"])
                 < written(&["-groups", "*x25519:*SecP384r1MLKEM1024"])
+        );
+    }
+
+    #[test]
+    fn server_switches_reach_the_handshake() {
+        let ran = session(&server(EC, &["-no_ems"]), &strings(&["-tls1_2"]), b"");
+        assert!(
+            ran.client_out
+                .contains("\n    Extended master secret: no\n"),
+            "{}",
+            ran.client_out
+        );
+        let read = |server_args: &[&str]| {
+            let ran = session(&server(EC, server_args), &[], b"");
+            ran.client_out
+                .lines()
+                .find_map(|line| {
+                    line.strip_prefix("SSL handshake has read ")?
+                        .split(' ')
+                        .next()?
+                        .parse::<usize>()
+                        .ok()
+                })
+                .unwrap_or(0)
+        };
+        assert!(read(&["-stateless"]) > read(&[]));
+    }
+
+    #[test]
+    fn names_reach_the_handshake() {
+        let mut sni = server(EC, &["-brief", "-servername", "localhost", "-cert2"]);
+        sni.extend([
+            fixture("self/ed25519.pem"),
+            "-key2".into(),
+            fixture("self/ed25519.key"),
+        ]);
+        let by_name = session_to(&sni, "localhost", &strings(&["-brief"]));
+        assert_eq!(line(&by_name.client_err, "Signature type"), Some("ed25519"));
+        let without = session_to(&sni, "localhost", &strings(&["-brief", "-noservername"]));
+        assert_eq!(
+            line(&without.client_err, "Signature type"),
+            Some("ecdsa_secp256r1_sha256")
         );
     }
 
