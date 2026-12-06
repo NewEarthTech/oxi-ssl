@@ -15,18 +15,19 @@ aead/AES-256-GCM/open/64	18384
 aead/AES-256-GCM/seal/1024	157284
 aead/AES-256-GCM/seal/16384	2382564
 aead/AES-256-GCM/seal/64	18113
-aead/ChaCha20-Poly1305/open/1024	46921
-aead/ChaCha20-Poly1305/open/16384	614372
-aead/ChaCha20-Poly1305/open/64	10418
-aead/ChaCha20-Poly1305/seal/1024	47319
-aead/ChaCha20-Poly1305/seal/16384	598777
-aead/ChaCha20-Poly1305/seal/64	10925
+aead/ChaCha20-Poly1305/open/1024	14558	ChaCha20 vectorized across blocks, Poly1305 in radix 2^64, one pass (rank 4)
+aead/ChaCha20-Poly1305/open/16384	204894	ChaCha20 vectorized across blocks, Poly1305 in radix 2^64, one pass (rank 4)
+aead/ChaCha20-Poly1305/open/64	4206	ChaCha20 vectorized across blocks, Poly1305 in radix 2^64, one pass (rank 4)
+aead/ChaCha20-Poly1305/seal/1024	14231	ChaCha20 vectorized across blocks, Poly1305 in radix 2^64, one pass (rank 4)
+aead/ChaCha20-Poly1305/seal/16384	188324	ChaCha20 vectorized across blocks, Poly1305 in radix 2^64, one pass (rank 4)
+aead/ChaCha20-Poly1305/seal/64	3992	ChaCha20 vectorized across blocks, Poly1305 in radix 2^64, one pass (rank 4)
 cipher/AES-128-CBC/decrypt/16384	1394267
 cipher/AES-128-CBC/encrypt/16384	4884596
 cipher/AES-128-CTR/16384	1214107
 cipher/AES-256-CBC/decrypt/16384	1884763
 cipher/AES-256-CBC/encrypt/16384	6614132
 cipher/AES-256-CTR/16384	1646491
+cipher/ChaCha20/16384	143569	new row; ChaCha20 vectorized across blocks (rank 4)
 digest/BLAKE2B-512/16384	277013
 digest/BLAKE2B-512/64	3106
 digest/BLAKE2S-256/16384	462072
@@ -115,39 +116,39 @@ mac/KMAC128/16384	631254
 mac/KMAC128/64	7236
 mac/KMAC256/16384	778000
 mac/KMAC256/64	7238
-mac/POLY1305/16384	94822
-mac/POLY1305/64	982
+mac/POLY1305/16384	44579	Poly1305 in radix 2^64 (rank 4)
+mac/POLY1305/64	719	Poly1305 in radix 2^64 (rank 4)
 mac/SIPHASH/16384	82483
 mac/SIPHASH/64	883
-pkey/DH-ffdhe2048/derive	5587413
-pkey/DH-ffdhe2048/keygen	5587341
-pkey/DH-ffdhe3072/derive	15029994
-pkey/DH-ffdhe3072/keygen	15034151
-pkey/DH-ffdhe4096/derive	30470640
-pkey/DH-ffdhe4096/keygen	30467597
-pkey/DH-ffdhe6144/derive	67858284
-pkey/DH-ffdhe6144/keygen	67856936
-pkey/DH-ffdhe8192/derive	136536704
-pkey/DH-ffdhe8192/keygen	136535029
+pkey/DH-ffdhe2048/derive	4961148
+pkey/DH-ffdhe2048/keygen	4962405
+pkey/DH-ffdhe3072/derive	14966013
+pkey/DH-ffdhe3072/keygen	14968116
+pkey/DH-ffdhe4096/derive	30444014
+pkey/DH-ffdhe4096/keygen	30438522
+pkey/DH-ffdhe6144/derive	67858775
+pkey/DH-ffdhe6144/keygen	67853654
+pkey/DH-ffdhe8192/derive	136524248
+pkey/DH-ffdhe8192/keygen	136516563
 pkey/ECDH-P-256/derive	1165803
 pkey/ECDH-P-256/keygen	397371
 pkey/ECDH-P-384/derive	4031471
 pkey/ECDH-P-384/keygen	1318992
 pkey/ECDH-P-521/derive	7034786
 pkey/ECDH-P-521/keygen	2406747
-pkey/RSA-2048/decrypt	15752837
-pkey/RSA-2048/decrypt-oaep	15542455
-pkey/RSA-2048/encrypt	303637
-pkey/RSA-2048/encrypt-oaep	348980
-pkey/RSA-2048/keygen	1076435916
-pkey/RSA-3072/decrypt	44052833
-pkey/RSA-3072/decrypt-oaep	43840630
-pkey/RSA-3072/encrypt	654170
-pkey/RSA-3072/encrypt-oaep	719591
-pkey/RSA-4096/decrypt	93615619
-pkey/RSA-4096/decrypt-oaep	93332018
-pkey/RSA-4096/encrypt	1104052
-pkey/RSA-4096/encrypt-oaep	1189753
+pkey/RSA-2048/decrypt	12605212
+pkey/RSA-2048/decrypt-oaep	12406534
+pkey/RSA-2048/encrypt	270224
+pkey/RSA-2048/encrypt-oaep	315655
+pkey/RSA-2048/keygen	880518634
+pkey/RSA-3072/decrypt	37121236
+pkey/RSA-3072/decrypt-oaep	36881919
+pkey/RSA-3072/encrypt	652949
+pkey/RSA-3072/encrypt-oaep	717986
+pkey/RSA-4096/decrypt	83155134
+pkey/RSA-4096/decrypt-oaep	82870414
+pkey/RSA-4096/encrypt	1104485
+pkey/RSA-4096/encrypt-oaep	1190186
 pkey/X25519/derive	535256
 pkey/X25519/keygen	206886
 pkey/X448/derive	4311149
@@ -173,15 +174,15 @@ sig/ML-DSA-65/verify	302661
 sig/ML-DSA-87/keygen	3141498
 sig/ML-DSA-87/sign	2359817
 sig/ML-DSA-87/verify	419681
-sig/RSA-2048/sign	15442893
-sig/RSA-2048/sign-pss	15502072
-sig/RSA-2048/verify	300917
-sig/RSA-3072/sign	43708377
-sig/RSA-3072/sign-pss	43757406
-sig/RSA-3072/verify	650508
-sig/RSA-4096/sign	93147587
-sig/RSA-4096/sign-pss	93211767
-sig/RSA-4096/verify	1099862
+sig/RSA-2048/sign	12319586
+sig/RSA-2048/sign-pss	12354197
+sig/RSA-2048/verify	267240
+sig/RSA-3072/sign	36749544
+sig/RSA-3072/sign-pss	36798589
+sig/RSA-3072/verify	648750
+sig/RSA-4096/sign	82686006
+sig/RSA-4096/sign-pss	82750147
+sig/RSA-4096/verify	1100069
 sig/SLH-DSA-SHA2-128f/keygen	6538135
 sig/SLH-DSA-SHA2-128f/sign	161192398
 sig/SLH-DSA-SHA2-128f/verify	10124482
@@ -214,18 +215,18 @@ tls-record/AES-256-GCM/receive/1024	205929
 tls-record/AES-256-GCM/receive/16384	3161362
 tls-record/AES-256-GCM/send/1024	159072
 tls-record/AES-256-GCM/send/16384	2400498
-tls-record/ChaCha20-Poly1305/receive/1024	94651
-tls-record/ChaCha20-Poly1305/receive/16384	1375870
-tls-record/ChaCha20-Poly1305/send/1024	47752
-tls-record/ChaCha20-Poly1305/send/16384	615804
+tls-record/ChaCha20-Poly1305/receive/1024	63377	ChaCha20 vectorized across blocks, Poly1305 in radix 2^64 (rank 4)
+tls-record/ChaCha20-Poly1305/receive/16384	967682	ChaCha20 vectorized across blocks, Poly1305 in radix 2^64 (rank 4)
+tls-record/ChaCha20-Poly1305/send/1024	16463	ChaCha20 vectorized across blocks, Poly1305 in radix 2^64 (rank 4)
+tls-record/ChaCha20-Poly1305/send/16384	206885	ChaCha20 vectorized across blocks, Poly1305 in radix 2^64 (rank 4)
 tls/tls12-ECDHE-ECDSA-AES128-GCM-SHA256/client	2520382
 tls/tls12-ECDHE-ECDSA-AES128-GCM-SHA256/server	1670787
-tls/tls12-ECDHE-RSA-AES128-GCM-SHA256/client	2016277
-tls/tls12-ECDHE-RSA-AES128-GCM-SHA256/server	16779033
+tls/tls12-ECDHE-RSA-AES128-GCM-SHA256/client	1950596
+tls/tls12-ECDHE-RSA-AES128-GCM-SHA256/server	13619690
 tls/tls13-X25519-P-256/client	2910232
 tls/tls13-X25519-P-256/server	2059807
-tls/tls13-X25519-RSA-2048/client	2460094
-tls/tls13-X25519-RSA-2048/server	17175308
+tls/tls13-X25519-RSA-2048/client	2399473
+tls/tls13-X25519-RSA-2048/server	14024962
 tls/tls13-X25519MLKEM768-ML-DSA-65/client	7629256
 tls/tls13-X25519MLKEM768-ML-DSA-65/server	6459975
 tls/tls13-X25519MLKEM768-P-256/client	3938881

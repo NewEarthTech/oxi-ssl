@@ -141,12 +141,15 @@ impl VerifyOptions {
 }
 
 /// A revocation check of another source, such as OCSP, for each
-/// certificate of a path below its top. It runs in the revocation stage,
-/// after the CRL checks [`VerifyOptions::crl_check`] turns on with the
-/// trust store's CRLs. The default, [`NoRevocation`], checks nothing.
+/// certificate of a path below its trust anchor: none when
+/// [`VerifyOptions::partial_chain`] makes the target the anchor, whatever
+/// is built on above it. It runs in the revocation stage, after the CRL
+/// checks [`VerifyOptions::crl_check`] turns on with the trust store's
+/// CRLs. The default, [`NoRevocation`], checks nothing.
 pub trait Revocation {
     /// Checks the certificate at `depth` of `path` (the target at depth 0,
-    /// each certificate's issuer at the next depth, the trust anchor last).
+    /// each certificate's issuer at the next depth, the trust anchor last,
+    /// or first when it is the target).
     ///
     /// # Errors
     ///
@@ -314,8 +317,10 @@ fn crl_path_options(options: &VerifyOptions) -> VerifyOptions {
 
 /// The report on a CRL issuer's own path, validated as
 /// [`crl_issuer_path`] validates it, under `continuation` and within
-/// `budget`: the work left, which the report does not charge, so a report
-/// reaches the failures the verification it is part of found.
+/// `budget`, and the work its search spent. The verification charges
+/// reports to an allowance of their own, so a report reaches the failures
+/// the verification found, and the verdict and its events do not depend
+/// on whether reports are made.
 pub(crate) fn crl_issuer_report(
     issuer: &Certificate,
     intermediates: &[Certificate],
@@ -323,20 +328,22 @@ pub(crate) fn crl_issuer_report(
     options: &VerifyOptions,
     continuation: Continuation,
     budget: u64,
-) -> VerifyReport {
+) -> (VerifyReport, u64) {
     let nested = crl_path_options(options);
     let mut builder = builder::Builder::new(issuer, intermediates, store, &nested);
     builder.ledger.budget = work::Budget::with_limit(budget);
     let search = Search::run(&mut builder, &nested, &NoRevocation);
+    let spent = budget.saturating_sub(builder.ledger.budget.left());
     let result = search.result(&builder);
     let replayed = search.replay(&mut builder, &nested, &NoRevocation, continuation);
-    VerifyReport {
+    let report = VerifyReport {
         chain: builder.chain(&replayed.path).0,
         events: replayed.events,
         crl_paths: replayed.crl_paths,
         policies: replayed.policies,
         result,
-    }
+    };
+    (report, spent)
 }
 
 /// The trust anchor a CRL issuer's own path reaches, validated as `verify`
@@ -425,7 +432,7 @@ impl Search {
                     if first_failure.is_none() {
                         first_failure = Some(attempt());
                     }
-                    false
+                    revocation_failure(error.kind())
                 }
             }
         });
@@ -547,6 +554,25 @@ struct Replayed {
     events: Vec<VerifyEvent>,
     crl_paths: Vec<(usize, VerifyReport)>,
     policies: Option<PolicySets>,
+}
+
+/// Whether a failure is revocation's, which ends the search: both oracles
+/// try no other path when the one they built fails revocation, so a
+/// certificate revoked on the first path is not passed by another path
+/// through another certificate of the same key (`alt/A-first-revoked`).
+fn revocation_failure(kind: VerifyErrorKind) -> bool {
+    matches!(
+        kind,
+        VerifyErrorKind::UnableToGetCrl
+            | VerifyErrorKind::CrlSignatureFailure
+            | VerifyErrorKind::CrlNotYetValid
+            | VerifyErrorKind::CrlHasExpired
+            | VerifyErrorKind::CertRevoked
+            | VerifyErrorKind::KeyUsageNoCrlSign
+            | VerifyErrorKind::UnhandledCriticalCrlExtension
+            | VerifyErrorKind::DifferentCrlScope
+            | VerifyErrorKind::CrlPathValidationError
+    )
 }
 
 /// The extensions oxi-ssl processes when they are critical. Others marked

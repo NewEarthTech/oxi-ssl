@@ -25,6 +25,8 @@
 
 #[path = "tls13_handshake_oracle/schemes.rs"]
 mod schemes;
+#[path = "tls13_handshake_oracle/session_files.rs"]
+mod session_files;
 #[path = "tls13_handshake_oracle/sessions.rs"]
 mod sessions;
 #[path = "tls13_handshake_oracle/support.rs"]
@@ -50,7 +52,8 @@ use schemes::{
 };
 use support::{
     Lines, Server, accept, brief, certificates, connect, feed, fixtures, listen, now,
-    oracle_keylog, path_str, same_keylog, scratch, start_client, start_server, store,
+    oracle_keylog, path_str, same_keylog, scratch, start_client, start_server, start_server_for,
+    store,
 };
 
 /// The scheme of the certificate the group and suite matrix uses.
@@ -121,6 +124,7 @@ fn server_identity(scheme: SignatureScheme) -> Vec<String> {
 /// What one session with `s_server` found.
 struct AsClient {
     connection_suite: Option<CipherSuite>,
+    requested: Option<Vec<u16>>,
     group: Option<NamedGroup>,
     scheme: Option<SignatureScheme>,
     retried: bool,
@@ -159,6 +163,9 @@ fn as_client(
     let connection = stream.connection();
     let result = AsClient {
         connection_suite: connection.cipher_suite(),
+        requested: connection
+            .requested_signature_schemes()
+            .map(<[u16]>::to_vec),
         group: connection.group(),
         scheme: connection.peer_signature_scheme(),
         retried: connection.hello_retried(),
@@ -192,6 +199,24 @@ fn as_client(
         keylog_lines,
         ..result
     }
+}
+
+/// The signature schemes of the CertificateRequest `s_server -trace`
+/// printed, in its order: the code points after its
+/// `signature_algorithms` line (TLS 1.3's extension, TLS 1.2's field).
+fn traced_request_schemes(trace: &str) -> Vec<u16> {
+    let mut lines = trace
+        .lines()
+        .skip_while(|line| !line.contains("CertificateRequest, Length"));
+    let _ = lines
+        .by_ref()
+        .find(|line| line.contains("signature_algorithms"));
+    lines
+        .map_while(|line| {
+            let (_, hex) = line.trim().strip_suffix(')')?.rsplit_once("(0x")?;
+            u16::from_str_radix(hex, 16).ok()
+        })
+        .collect()
 }
 
 /// The request a `-www` server answers, and how its answer starts.
@@ -592,6 +617,14 @@ fn client_authentication_both_roles() {
         assert!(
             run.output.contains("Signature Algorithm: mldsa44 (0x0904)"),
             "{}: the oracle traced the client's CertificateVerify",
+            oracle.version
+        );
+        let traced = traced_request_schemes(&run.output);
+        assert!(traced.len() > 10, "{}: {traced:?}", oracle.version);
+        assert_eq!(
+            run.requested,
+            Some(traced),
+            "{}: the CertificateRequest's schemes",
             oracle.version
         );
 
@@ -1478,20 +1511,49 @@ fn path_validation_failures_both_roles() {
             let leaf = |extension: &str| {
                 path_str(&fixtures().join(format!("bad/{name}.{extension}"))).to_string()
             };
-            // oxi-ssl's client against the oracle's server.
+            // oxi-ssl's client against the oracle's server, then the
+            // oracle's own client against the same server: both refuse the
+            // chain, and both log the server's handshake secret alone.
             let mut args = strings(&["-tls1_3", "-www", "-groups", "X25519MLKEM768"]);
             args.extend(["-key".into(), leaf("key"), "-cert".into(), leaf("pem")]);
-            let server = start_server(oracle, &args);
+            let server = start_server_for(oracle, 2, &args);
+            let lines = Arc::new(Lines::default());
             let config =
                 ClientConfig::builder(Arc::new(PathVerifier::for_servers(store("chain/root.pem"))))
                     .server_name("localhost")
+                    .key_log(lines.clone())
                     .build()
                     .expect("config");
             let refused = Stream::connect(Arc::new(config), connect(server.port))
                 .err()
                 .as_ref()
                 .and_then(tls_error);
+            let dir = scratch(oracle, "tls13_handshake_oracle");
+            let keylog = dir.join(format!("refused-{name}.keylog"));
+            let _ = std::fs::remove_file(&keylog);
+            let mut client_args = verifying("chain/root.pem");
+            client_args.extend(strings(&["-verify_hostname", "localhost", "-keylogfile"]));
+            client_args.push(path_str(&keylog).into());
+            let _ = start_client(oracle, server.port, &client_args).finish();
             let trace = server.finish();
+            let labels = |lines: &[String]| -> Vec<String> {
+                lines
+                    .iter()
+                    .map(|line| line.split(' ').next().unwrap_or("").to_string())
+                    .collect()
+            };
+            assert_eq!(
+                labels(&lines.lines()),
+                labels(&oracle_keylog(&keylog)),
+                "{}: {name}: the key log of a refused chain",
+                oracle.version
+            );
+            assert_eq!(
+                labels(&lines.lines()),
+                ["SERVER_HANDSHAKE_TRAFFIC_SECRET"],
+                "{}: {name}",
+                oracle.version
+            );
             let description = error.alert();
             assert_eq!(refused, Some(error), "{}: {name}", oracle.version);
             let seen = format!("({})", description.code());

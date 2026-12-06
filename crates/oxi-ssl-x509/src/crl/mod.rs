@@ -189,7 +189,12 @@ impl RevokedCertificate {
 /// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CertificateRevocationList {
+    /// The CRL as DER: as read, or, for a CRL read from BER, its DER
+    /// rewriting, which the fields are read from.
     der: Vec<u8>,
+    /// A CRL read from BER: the bytes as read, and the place of the
+    /// TBSCertList in them, which the signature covers.
+    ber: Option<(Vec<u8>, Range<usize>)>,
     envelope: Envelope,
     version: CrlVersion,
     tbs_signature_der: Vec<u8>,
@@ -209,20 +214,52 @@ pub struct CertificateRevocationList {
 impl CertificateRevocationList {
     /// Parses DER that holds one CRL and nothing after it.
     ///
+    /// BER is read too, as both oracles read it: long-form and indefinite
+    /// lengths and the other encodings X.690 lets BER choose. The fields
+    /// are read from the CRL's DER rewriting, the signature is checked over
+    /// the TBSCertList as read, and [`CertificateRevocationList::to_der`]
+    /// gives back the bytes read. A signature algorithm whose parameters
+    /// break its rule (NULL with Ed25519) reads as
+    /// [`SignatureAlgorithm::Unknown`], so the CRL loads, as in both
+    /// oracles, and its signature never verifies: both fail it (8) when the
+    /// identifiers in and outside the TBSCertList differ and verify it when
+    /// they match, where oxi-ssl is the stricter.
+    ///
     /// # Errors
     ///
-    /// [`Error::Der`] when the DER breaks X.690 or RFC 5280's structure,
-    /// the issuingDistributionPoint, cRLNumber or deltaCRLIndicator
-    /// included, as both oracles refuse to load such a CRL;
-    /// [`Error::InvalidValue`] for a certificateIssuer entry in a CRL that
-    /// is not indirect (RFC 5280 section 5.3.3), which both oracles refuse
-    /// to load; and the errors of [`Extensions`]. The version field is read
-    /// as [`CrlVersion`] says, whatever it holds.
+    /// [`Error::Der`] when the input is no BER element, or breaks RFC
+    /// 5280's structure, the issuingDistributionPoint, cRLNumber or
+    /// deltaCRLIndicator included, as both oracles refuse to load such a
+    /// CRL; [`Error::InvalidValue`] for a certificateIssuer entry in a CRL
+    /// that is not indirect (RFC 5280 section 5.3.3), which both oracles
+    /// refuse to load; and the errors of [`Extensions`]. The version field
+    /// is read as [`CrlVersion`] says, whatever it holds.
     pub fn from_der(der: &[u8]) -> Result<Self, Error> {
         let mut whole = Reader::new(der);
-        whole.read_element()?;
-        whole.finish()?;
-        Self::parse(der.to_vec())
+        let strict = whole
+            .read_element()
+            .and_then(|_| whole.finish())
+            .map_err(Error::Der)
+            .and_then(|()| Self::parse(der.to_vec()));
+        match strict {
+            Err(Error::Der(err)) => Self::from_ber(der).ok_or(Error::Der(err)),
+            result => result,
+        }
+    }
+
+    /// The CRL `ber` holds when it is BER but not DER, read from its DER
+    /// rewriting with the TBSCertList kept as read; `None` when it is not.
+    fn from_ber(ber: &[u8]) -> Option<Self> {
+        let limit = ber.len().saturating_mul(2).saturating_add(64);
+        let der = oxi_ssl_asn1::ber_to_der(ber, &[], limit).ok()?;
+        if der.as_slice() == ber {
+            return None;
+        }
+        let (header, _) = ber_extent(ber, 0)?;
+        let (_, tbs_len) = ber_extent(ber.get(header..)?, 0)?;
+        let mut crl = Self::parse(der.to_vec()).ok()?;
+        crl.ber = Some((ber.to_vec(), header..header.checked_add(tbs_len)?));
+        Some(crl)
     }
 
     /// Reads the first CRL in PEM text: the first `X509 CRL` block,
@@ -254,7 +291,7 @@ impl CertificateRevocationList {
     }
 
     fn parse(der: Vec<u8>) -> Result<Self, Error> {
-        let (envelope, mut fields) = Envelope::parse(&der)?;
+        let (envelope, mut fields) = Envelope::parse_with(&der, true)?;
         let version = match fields.peek_tag()? {
             Some(Tag::INTEGER) => match fields.read::<Integer<'_>>()?.as_bytes() {
                 [0] => CrlVersion::V1,
@@ -264,7 +301,7 @@ impl CertificateRevocationList {
         };
         let tbs_signature_der = encode_element(&read_sequence_element(&mut fields)?);
         let tbs_signature =
-            SignatureAlgorithm::decode_whole(fields.encapsulated(&tbs_signature_der)?)?;
+            SignatureAlgorithm::decode_whole_lenient(fields.encapsulated(&tbs_signature_der)?)?;
         let issuer = Name::decode(&mut fields)?;
         let this_update = Time::decode(&mut fields)?;
         let next_update = match fields.peek_tag()? {
@@ -329,28 +366,32 @@ impl CertificateRevocationList {
             unhandled_critical_entry,
             extensions,
             der,
+            ber: None,
         })
     }
 
-    /// The DER, exactly as read or as signed.
+    /// The encoding, exactly as read or as signed: DER, or the BER read.
     pub fn to_der(&self) -> &[u8] {
-        &self.der
+        self.ber.as_ref().map_or(&self.der, |(ber, _)| ber)
     }
 
-    /// The DER, given up.
+    /// The encoding, given up.
     pub fn into_der(self) -> Vec<u8> {
-        self.der
+        self.ber.map_or(self.der, |(ber, _)| ber)
     }
 
-    /// The DER in an `X509 CRL` PEM block, as `openssl crl` writes it.
+    /// The encoding in an `X509 CRL` PEM block, as `openssl crl` writes it.
     pub fn to_pem(&self) -> String {
-        let mut pem = oxi_ssl_pem::encode(CRL_PEM_LABEL, &self.der);
+        let mut pem = oxi_ssl_pem::encode(CRL_PEM_LABEL, self.to_der());
         core::mem::take(&mut *pem)
     }
 
     /// The TBSCertList as read: the bytes the signature covers.
     pub fn tbs_der(&self) -> &[u8] {
-        self.envelope.body(&self.der)
+        match &self.ber {
+            Some((ber, tbs)) => ber.get(tbs.clone()).unwrap_or_default(),
+            None => self.envelope.body(&self.der),
+        }
     }
 
     /// The version.
@@ -499,8 +540,12 @@ impl CertificateRevocationList {
     ///
     /// The errors of [`Certificate::verify_signature`].
     pub fn verify_signature(&self, issuer_key: &PublicKey) -> Result<(), Error> {
-        self.envelope
-            .verify(&self.der, Some(&self.tbs_signature_der), issuer_key)
+        self.envelope.verify_over(
+            self.tbs_der(),
+            &self.der,
+            Some(&self.tbs_signature_der),
+            issuer_key,
+        )
     }
 
     /// Checks the signature with the public key of `issuer`.
@@ -512,6 +557,57 @@ impl CertificateRevocationList {
     pub fn verify_issued_by(&self, issuer: &Certificate) -> Result<(), Error> {
         self.verify_signature(&issuer.public_key()?)
     }
+}
+
+/// The length of the header and of the whole of the BER element `input`
+/// starts with, indefinite lengths included, nesting at most 64 deep.
+fn ber_extent(input: &[u8], depth: usize) -> Option<(usize, usize)> {
+    if depth > 64 {
+        return None;
+    }
+    let first = *input.first()?;
+    let mut at = 1;
+    if first & 0x1f == 0x1f {
+        loop {
+            let octet = *input.get(at)?;
+            at += 1;
+            if octet & 0x80 == 0 {
+                break;
+            }
+            if at > 6 {
+                return None;
+            }
+        }
+    }
+    let length = *input.get(at)?;
+    at += 1;
+    let contents = match length {
+        0x80 if first & 0x20 != 0 => None,
+        0..0x80 => Some(usize::from(length)),
+        0x81..=0x88 => {
+            let mut value = 0usize;
+            for _ in 0..usize::from(length & 0x7f) {
+                value = value
+                    .checked_mul(256)?
+                    .checked_add(usize::from(*input.get(at)?))?;
+                at += 1;
+            }
+            Some(value)
+        }
+        _ => return None,
+    };
+    let header = at;
+    let total = match contents {
+        Some(contents) => at.checked_add(contents)?,
+        None => loop {
+            let rest = input.get(at..)?;
+            if rest.starts_with(&[0, 0]) {
+                break at.checked_add(2)?;
+            }
+            at = at.checked_add(ber_extent(rest, depth + 1)?.1)?;
+        },
+    };
+    (total <= input.len()).then_some((header, total))
 }
 
 /// Refuses an extension of kind `T` whose DER is not `T`'s structure, as
@@ -929,6 +1025,149 @@ mod tests {
         let read = CertificateRevocationList::from_der(&signed(&v1)).expect("reads");
         assert_eq!(read.version(), CrlVersion::V1);
         assert_eq!(read.crl_number(), Ok(Some(CrlNumber::from(3))));
+    }
+
+    /// A TLV with a definite length, short or long form.
+    fn tlv(tag: u8, contents: &[u8]) -> Vec<u8> {
+        let mut out = vec![tag];
+        match u8::try_from(contents.len()) {
+            Ok(len) if len < 0x80 => out.push(len),
+            Ok(len) => out.extend([0x81, len]),
+            Err(_) => {
+                out.push(0x82);
+                out.extend(u16::try_from(contents.len()).expect("short").to_be_bytes());
+            }
+        }
+        out.extend_from_slice(contents);
+        out
+    }
+
+    #[test]
+    fn a_ber_crl_reads_and_verifies_over_its_bytes_as_read() {
+        let crl = sign(
+            &CrlBuilder::new(name("ca"), date(2026, 6))
+                .revoke(RevokedCertificate::new(7u64.into(), date(2026, 5)))
+                .extension(Extension::from_value(false, &CrlNumber::from(3))),
+        )
+        .expect("sign");
+        let tbs = crl.tbs_der();
+        let header = if tbs[1] < 0x80 {
+            2
+        } else {
+            2 + usize::from(tbs[1] & 0x7f)
+        };
+        let body = &tbs[header..];
+        assert_eq!(body[..3], [0x02, 0x01, 0x01], "version 2");
+        let algorithm = crl.tbs_signature_der.clone();
+        let signature = |tbs: &[u8]| {
+            let key = key();
+            let algorithm = Algorithm::for_key(key.algorithm(), None)
+                .expect("alg")
+                .into();
+            crate::sign::sign(
+                &algorithm,
+                &key,
+                tbs,
+                crate::sign::Randomness::Deterministic,
+            )
+            .expect("sign")
+        };
+        let bits = |signature: &[u8]| {
+            let mut bits = vec![0];
+            bits.extend_from_slice(signature);
+            tlv(0x03, &bits)
+        };
+        // The version with a long-form length, in a definite TBSCertList,
+        // and the TBSCertList and CertificateList with indefinite lengths:
+        // both oracles read each, and verify the signature over the bytes
+        // as read.
+        let mut long_version = vec![0x02, 0x82, 0x00, 0x01, 0x01];
+        long_version.extend_from_slice(&body[3..]);
+        let definite = tlv(0x30, &long_version);
+        let mut indefinite = vec![0x30, 0x80];
+        indefinite.extend_from_slice(body);
+        indefinite.extend([0, 0]);
+        for (ber_tbs, outer_indefinite) in [(definite, false), (indefinite, true)] {
+            let mut contents = ber_tbs.clone();
+            contents.extend_from_slice(&algorithm);
+            let wrap = |contents: &[u8]| {
+                if outer_indefinite {
+                    let mut out = vec![0x30, 0x80];
+                    out.extend_from_slice(contents);
+                    out.extend([0, 0]);
+                    out
+                } else {
+                    tlv(0x30, contents)
+                }
+            };
+            let mut signed_as_read = contents.clone();
+            signed_as_read.extend(bits(&signature(&ber_tbs)));
+            let ber = wrap(&signed_as_read);
+            let read = CertificateRevocationList::from_der(&ber).expect("reads");
+            assert_eq!(read.version(), CrlVersion::V2);
+            assert_eq!(read.to_der(), ber, "written back as read");
+            assert_eq!(read.tbs_der(), ber_tbs);
+            assert_eq!(read.crl_number(), Ok(Some(CrlNumber::from(3))));
+            assert_eq!(read.revoked_count(), 1);
+            assert_eq!(read.verify_signature(&key().public_key()), Ok(()));
+            // Signed over the DER the BER rewrites to: the bytes as read
+            // are not what was signed.
+            let mut signed_as_der = contents;
+            signed_as_der.extend(bits(&signature(tbs)));
+            let read = CertificateRevocationList::from_der(&wrap(&signed_as_der)).expect("reads");
+            assert!(read.verify_signature(&key().public_key()).is_err());
+        }
+        assert!(CertificateRevocationList::from_der(&[0x30, 0x03, 0x02, 0x01, 0x05]).is_err());
+    }
+
+    #[test]
+    fn an_algorithm_with_parameters_its_rule_forbids_reads_and_never_verifies() {
+        let crl = sign(
+            &CrlBuilder::new(name("ca"), date(2026, 6))
+                .extension(Extension::from_value(false, &CrlNumber::from(3))),
+        )
+        .expect("sign");
+        let ed25519 = crl.tbs_signature_der.clone();
+        assert_eq!(ed25519, hex("300506032b6570"));
+        let with_null = hex("300706032b65700500");
+        let tbs = crl.tbs_der();
+        let at = tbs
+            .windows(ed25519.len())
+            .position(|window| window == ed25519)
+            .expect("inner");
+        let key = key();
+        let algorithm = Algorithm::for_key(key.algorithm(), None)
+            .expect("alg")
+            .into();
+        // Ed25519 with NULL parameters outside, inside, and in both: both
+        // oracles read each; they fail the first two (8) and verify the
+        // third, which oxi-ssl fails too.
+        for (inner, outer) in [(false, true), (true, false), (true, true)] {
+            let mut body = tbs.to_vec();
+            if inner {
+                body.splice(at..at + ed25519.len(), with_null.iter().copied());
+                body[1] += 2;
+            }
+            let signature = crate::sign::sign(
+                &algorithm,
+                &key,
+                &body,
+                crate::sign::Randomness::Deterministic,
+            )
+            .expect("sign");
+            let mut contents = body;
+            contents.extend(if outer { &with_null } else { &ed25519 });
+            let mut bits = vec![0];
+            bits.extend_from_slice(&signature);
+            contents.extend(tlv(0x03, &bits));
+            let der = tlv(0x30, &contents);
+            let read = CertificateRevocationList::from_der(&der).expect("reads");
+            assert_eq!(read.crl_number(), Ok(Some(CrlNumber::from(3))));
+            assert!(
+                read.verify_signature(&key.public_key()).is_err(),
+                "inner {inner}, outer {outer}"
+            );
+        }
     }
 
     #[test]

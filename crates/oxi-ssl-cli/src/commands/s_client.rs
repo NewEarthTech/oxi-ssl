@@ -1,0 +1,1106 @@
+//! `s_client`: a TLS client over TCP (openssl-s_client(1)).
+//!
+//! The command reads its options as the oracle does, then sets the
+//! connection up in the oracle's order, each step reporting its own
+//! failure: the protocol flags, the pre-shared key, the passphrase, the
+//! client's key, certificate and chain, the CRLs, the `SSL_CONF` lists in
+//! command-line order, ALPN, the server name, the trust store, and the key
+//! log. It connects, runs the handshake, prints the summary `-brief` or
+//! the full one asks for, and then passes stdin to the server and the
+//! server's data to stdout until stdin ends (unless `-ign_eof`), the
+//! server closes, or `Q` starts a line. `-reconnect` makes five more
+//! connections first, which resume when the protocol allows it.
+//!
+//! What the TLS library does not expose is left out and listed in
+//! docs/research/cli-s-client-server.md: the session file options, 0-RTT
+//! data (which needs one), `-msg`, renegotiation, the server's CA names,
+//! and the random fields of the session block.
+
+use std::collections::VecDeque;
+use std::sync::Arc;
+use std::sync::mpsc;
+
+use oxi_ssl::rand::SystemRng;
+use oxi_ssl::tls::{
+    CertifiedKey, ClientConfig, Connection, EarlyData, MemorySessionStore, ProtocolVersion,
+};
+use oxi_ssl::x509::name::NameOptions;
+use oxi_ssl::x509::{Certificate, Purpose};
+
+use super::usage_error;
+use crate::Io;
+use crate::keys::codec::KeyCodecs;
+use crate::keys::file::KeySource;
+use crate::keys::pass;
+use crate::net::address::{self, HostPort};
+use crate::net::input::{self, Event};
+use crate::net::keylog::KeyLogFile;
+use crate::net::link::{self, Link};
+use crate::net::names;
+use crate::net::options::{self, Tls};
+use crate::net::summary;
+use crate::net::verifier::{Checker, Detail, Verdict};
+use crate::opts::{Entry, FileFormat, ParseError, Spec, Token, Value};
+use crate::verification::{
+    Stop, Trust, VALIDATION, Validation, certificates, join, load_certificates, load_crls,
+    read_file, store_path,
+};
+
+const SPEC: Spec = Spec {
+    command: "s_client",
+    usage: "[options] [host:port]",
+    entries: &ENTRIES,
+};
+
+const HEAD: [Entry; 62] = [
+    Entry::Section("General options"),
+    Entry::flag("help", "Display this summary"),
+    Entry::Section("Network options"),
+    Entry::opt("host", Value::Str, "Use -connect instead"),
+    Entry::opt("port", Value::Positive, "Use -connect instead"),
+    Entry::opt(
+        "connect",
+        Value::Str,
+        "TCP/IP where to connect; default: 4433)",
+    ),
+    Entry::Section("Identity options"),
+    Entry::opt("cert", Value::InFile, "Client certificate file to use"),
+    Entry::opt(
+        "certform",
+        Value::PemDer,
+        "Client certificate file format (PEM/DER/P12); has no effect",
+    ),
+    Entry::opt(
+        "cert_chain",
+        Value::InFile,
+        "Client certificate chain file (in PEM format)",
+    ),
+    Entry::opt(
+        "key",
+        Value::Str,
+        "Private key file to use; default: -cert file",
+    ),
+    Entry::opt("keyform", Value::Format, "Key format (DER/PEM)"),
+    Entry::opt(
+        "pass",
+        Value::Str,
+        "Private key and cert file pass phrase source",
+    ),
+    Entry::opt(
+        "verify",
+        Value::Positive,
+        "Turn on peer certificate verification, set depth",
+    ),
+    Entry::opt(
+        "nameopt",
+        Value::Str,
+        "Certificate subject/issuer name printing options",
+    ),
+    Entry::opt(
+        "CAfile",
+        Value::InFile,
+        "File in PEM format with trusted CA certs",
+    ),
+    Entry::opt(
+        "CApath",
+        Value::Dir,
+        "Dir with trusted CA cert files in PEM format",
+    ),
+    Entry::opt("CAstore", Value::Uri, "URI of store with trusted CA certs"),
+    Entry::flag("no-CAfile", "Do not load the default certificates file"),
+    Entry::flag(
+        "no-CApath",
+        "Do not load certificates from the default certificates directory",
+    ),
+    Entry::flag(
+        "no-CAstore",
+        "Do not load certificates from the default certificates store",
+    ),
+    Entry::opt("psk_identity", Value::Str, "PSK identity"),
+    Entry::opt("psk", Value::Str, "PSK in hex (without 0x)"),
+    Entry::Section("Session options"),
+    Entry::flag(
+        "reconnect",
+        "Drop and re-make the connection with the same Session-ID",
+    ),
+    Entry::Section("Input/Output options"),
+    Entry::flag("crlf", "Convert LF from terminal into CRLF"),
+    Entry::flag("quiet", "No s_client output"),
+    Entry::flag("ign_eof", "Ignore input eof (default when -quiet)"),
+    Entry::flag("no_ign_eof", "Don't ignore input eof"),
+    Entry::flag(
+        "brief",
+        "Restrict output to brief summary of connection parameters",
+    ),
+    Entry::Section("Debug options"),
+    Entry::flag("showcerts", "Show all certificates sent by the server"),
+    Entry::opt("keylogfile", Value::OutFile, "Write TLS secrets to file"),
+    Entry::flag("nocommands", "Do not use interactive command letters"),
+    Entry::opt(
+        "servername",
+        Value::Str,
+        "Set TLS extension servername (SNI) in ClientHello (default)",
+    ),
+    Entry::flag(
+        "noservername",
+        "Do not send the server name (SNI) extension in the ClientHello",
+    ),
+    Entry::opt(
+        "alpn",
+        Value::Str,
+        "Enable ALPN extension, considering named protocols supported (comma-separated list)",
+    ),
+    Entry::Section("Protocol and version options"),
+    Entry::flag("tls1", "Just use TLSv1"),
+    Entry::flag("tls1_1", "Just use TLSv1.1"),
+    Entry::flag("tls1_2", "Just use TLSv1.2"),
+    Entry::flag("tls1_3", "Just use TLSv1.3"),
+    Entry::flag("enable_pha", "Enable post-handshake-authentication"),
+    Entry::Section("TLS/SSL options"),
+    Entry::flag("no_ssl3", "Just disable SSLv3"),
+    Entry::flag("no_tls1", "Just disable TLSv1"),
+    Entry::flag("no_tls1_1", "Just disable TLSv1.1"),
+    Entry::flag("no_tls1_2", "Just disable TLSv1.2"),
+    Entry::flag("no_tls1_3", "Just disable TLSv1.3"),
+    Entry::flag("no_ticket", "Disable use of TLS session tickets"),
+    Entry::opt(
+        "sigalgs",
+        Value::Str,
+        "Signature algorithms to support (colon-separated list)",
+    ),
+    Entry::opt(
+        "groups",
+        Value::Str,
+        "Groups to advertise (colon-separated list)",
+    ),
+    Entry::opt(
+        "curves",
+        Value::Str,
+        "Groups to advertise (colon-separated list)",
+    ),
+    Entry::opt(
+        "cipher",
+        Value::Str,
+        "Specify (D)TLSv1.2 and below cipher list to be used",
+    ),
+    Entry::opt(
+        "ciphersuites",
+        Value::Str,
+        "Specify (D)TLSv1.3 ciphersuites to be used",
+    ),
+    Entry::opt(
+        "min_protocol",
+        Value::Str,
+        "Specify the minimum protocol version to be used",
+    ),
+    Entry::opt(
+        "max_protocol",
+        Value::Str,
+        "Specify the maximum protocol version to be used",
+    ),
+    Entry::flag("no_middlebox", "Disable TLSv1.3 middlebox compat mode"),
+    Entry::flag("no_etm", "Disable Encrypt-then-Mac extension"),
+    Entry::flag("no_ems", "Disable Extended master secret extension"),
+    Entry::Section("Validation options"),
+];
+
+const TAIL: [Entry; 5] = [
+    Entry::opt("CRL", Value::InFile, "CRL file to use"),
+    Entry::opt(
+        "CRLform",
+        Value::PemDer,
+        "CRL format (PEM or DER); default PEM",
+    ),
+    Entry::flag(
+        "verify_return_error",
+        "Close connection on verification error",
+    ),
+    Entry::flag("verify_quiet", "Restrict verify output to errors"),
+    Entry::Param("host:port", "Where to connect; same as -connect option"),
+];
+
+const ENTRIES: [Entry; 92] = join(&[&HEAD, &VALIDATION, &TAIL]);
+
+/// How much the command prints.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Output {
+    /// The full summary on stdout and every verify step on stderr.
+    Full,
+    /// `-brief`: the short summary on stderr.
+    Brief,
+    /// `-quiet`: verify errors alone.
+    Quiet,
+}
+
+/// An `s_client` command line.
+struct Request<'a> {
+    target: HostPort,
+    servername: Option<&'a [u8]>,
+    noservername: bool,
+    cert: Option<&'a [u8]>,
+    cert_chain: Option<&'a [u8]>,
+    key: Option<&'a [u8]>,
+    keyform: Option<FileFormat>,
+    pass: Option<&'a [u8]>,
+    names: NameOptions,
+    trust: Trust<'a>,
+    validation: Validation,
+    crls: Vec<&'a [u8]>,
+    return_error: bool,
+    verify_quiet: bool,
+    tls: Tls<'a>,
+    reconnect: bool,
+    crlf: bool,
+    brief: bool,
+    quiet: bool,
+    ign_eof: Option<bool>,
+    showcerts: bool,
+    nocommands: bool,
+    enable_pha: bool,
+}
+
+impl Request<'_> {
+    fn output(&self) -> Output {
+        if self.quiet {
+            Output::Quiet
+        } else if self.brief {
+            Output::Brief
+        } else {
+            Output::Full
+        }
+    }
+
+    fn ign_eof(&self) -> bool {
+        self.ign_eof.unwrap_or(self.quiet)
+    }
+
+    /// Whether a line's first letter is a command: in the basic mode, as
+    /// the oracle's, which `-ign_eof`, `-quiet` and `-nocommands` leave.
+    fn commands(&self) -> bool {
+        !self.ign_eof() && !self.quiet && !self.nocommands
+    }
+}
+
+/// Runs `s_client`.
+pub fn run(args: &[Vec<u8>], io: &mut Io<'_>) -> u8 {
+    let request = match parse(args, io) {
+        Ok(request) => request,
+        Err(Stop(code)) => return code,
+    };
+    let setup = match prepare(&request, io) {
+        Ok(setup) => setup,
+        Err(Stop(code)) => return code,
+    };
+    session(&request, &setup, io)
+}
+
+fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<Request<'a>, Stop> {
+    let mut request = Request {
+        target: HostPort {
+            host: "localhost".to_string(),
+            port: address::DEFAULT_PORT.to_string(),
+        },
+        servername: None,
+        noservername: false,
+        cert: None,
+        cert_chain: None,
+        key: None,
+        keyform: None,
+        pass: None,
+        names: NameOptions::new(),
+        trust: Trust::default(),
+        validation: Validation::new()?,
+        crls: Vec::new(),
+        return_error: false,
+        verify_quiet: false,
+        tls: Tls::default(),
+        reconnect: false,
+        crlf: false,
+        brief: false,
+        quiet: false,
+        ign_eof: None,
+        showcerts: false,
+        nocommands: false,
+        enable_pha: false,
+    };
+    let usage =
+        |error: &ParseError, io: &mut Io<'_>| Stop(usage_error("s_client", &SPEC, error, io));
+    let mut parser = SPEC.parser(args);
+    for token in parser.by_ref() {
+        let (name, value) = match token {
+            Ok(Token::Opt(opt, value)) => (opt.name, value.unwrap_or_default()),
+            Ok(Token::Unlisted(name)) => {
+                return Err(usage(&ParseError::Unknown(name.to_vec()), io));
+            }
+            Err(error) => return Err(usage(&error, io)),
+        };
+        option(&mut request, name, value, io)?;
+    }
+    let params = parser.params();
+    match params.as_slice() {
+        [] => {}
+        [target] => request.target = target_of(target, &request.target),
+        [first, ..] => return Err(usage(&ParseError::Extra(first.to_vec()), io)),
+    }
+    Ok(request)
+}
+
+/// The host and port `value` names, with `current`'s port when it names
+/// none.
+fn target_of(value: &[u8], current: &HostPort) -> HostPort {
+    HostPort::parse(value).unwrap_or_else(|| current.clone())
+}
+
+fn option<'a>(
+    request: &mut Request<'a>,
+    name: &'static str,
+    value: &'a [u8],
+    io: &mut Io<'_>,
+) -> Result<(), Stop> {
+    if request.validation.option("s_client", name, value, io)?
+        || request.trust.option(name, value)
+        || request.tls.option(name, value)
+    {
+        return Ok(());
+    }
+    match name {
+        "connect" => request.target = target_of(value, &request.target),
+        "host" => request.target.host = String::from_utf8_lossy(value).into_owned(),
+        "port" => request.target.port = String::from_utf8_lossy(value).into_owned(),
+        "cert" => request.cert = Some(value),
+        "cert_chain" => request.cert_chain = Some(value),
+        "key" => request.key = Some(value),
+        "keyform" => request.keyform = FileFormat::parse(value).ok(),
+        "pass" => request.pass = Some(value),
+        "verify" => {
+            request.validation.options.max_depth =
+                usize::try_from(crate::verification::number(value)).unwrap_or(0);
+        }
+        "nameopt" => {
+            std::str::from_utf8(value)
+                .ok()
+                .and_then(|text| request.names.push(text).ok())
+                .ok_or(Stop(1))?;
+        }
+        "CRL" => request.crls.push(value),
+        "verify_return_error" => request.return_error = true,
+        "verify_quiet" => request.verify_quiet = true,
+        "servername" => request.servername = Some(value),
+        "noservername" => request.noservername = true,
+        "reconnect" => request.reconnect = true,
+        "crlf" => request.crlf = true,
+        "quiet" => request.quiet = true,
+        "brief" => request.brief = true,
+        "ign_eof" => request.ign_eof = Some(true),
+        "no_ign_eof" => request.ign_eof = Some(false),
+        "showcerts" => request.showcerts = true,
+        "nocommands" => request.nocommands = true,
+        "enable_pha" => request.enable_pha = true,
+        // `-certform` and `-CRLform` change nothing: both read PEM or DER.
+        _ => {}
+    }
+    Ok(())
+}
+
+/// What the connections share once the command line is set up.
+struct Setup {
+    /// `None` when the flags leave no version oxi-ssl speaks: the oracle
+    /// fails such a handshake with "no protocols available", once it has
+    /// connected, and so does `s_client`.
+    config: Option<Arc<ClientConfig>>,
+    checker: Arc<Checker>,
+    sni: Option<String>,
+}
+
+/// Sets up what the connections need, reporting the first failure as
+/// the oracle does, in its order.
+fn prepare(request: &Request<'_>, io: &mut Io<'_>) -> Result<Setup, Stop> {
+    if let Some(line) = request.tls.conflict() {
+        say!(io.stderr, line);
+        return Err(Stop(1));
+    }
+    if request.servername.is_some() && request.noservername {
+        say!(
+            io.stderr,
+            "s_client: Can't use -servername and -noservername together"
+        );
+        say!(io.stderr, "s_client: Use -help for summary.");
+        return Err(Stop(1));
+    }
+    let psk = request.tls.psk_key(b"Client_identity").map_err(|line| {
+        if let Some(line) = line {
+            say!(io.stderr, line);
+        }
+        Stop(1)
+    })?;
+    let passphrase = match request.pass {
+        Some(source) => {
+            let fetched = pass::fetch(
+                "s_client",
+                Some(source),
+                None,
+                "Error getting private key password",
+                io,
+            )
+            .map_err(|_| Stop(1))?;
+            fetched.input
+        }
+        None => None,
+    };
+    let client_key = match request.key.or(request.cert) {
+        Some(path) => {
+            let source = KeySource {
+                path: Some(path),
+                format: request.keyform,
+                description: None,
+                passphrase: passphrase.as_deref().map(Vec::as_slice),
+            };
+            Some(
+                source
+                    .private_key_as("client certificate private key", &KeyCodecs::default(), io)
+                    .map_err(|_| Stop(1))?,
+            )
+        }
+        None => None,
+    };
+    drop(passphrase);
+    let client_certificate = match request.cert {
+        Some(name) => Some(load_certificate(name, "client certificate", io)?),
+        None => None,
+    };
+    let mut chain: Vec<Certificate> = client_certificate.into_iter().collect();
+    if let Some(name) = request.cert_chain {
+        chain.extend(load_certificates(
+            name,
+            "certificates of client certificate chain",
+            io,
+        )?);
+    }
+    let mut trust_crls = Vec::new();
+    for name in &request.crls {
+        trust_crls.push(load_crls(name, "CRL", io)?);
+    }
+    let settings = request.tls.settings().map_err(|line| {
+        say!(io.stderr, line);
+        Stop(1)
+    })?;
+    let alpn = match request.tls.alpn {
+        Some(value) => Some(names::alpn(value).ok_or_else(|| {
+            say!(io.stderr, "Error parsing -alpn argument");
+            Stop(1)
+        })?),
+        None => None,
+    };
+    let sni = match request.servername {
+        Some(name) => match std::str::from_utf8(name) {
+            Ok(text) if !text.is_empty() && text.is_ascii() => Some(text.to_string()),
+            _ => {
+                say!(io.stderr, "Unable to set TLS servername extension.");
+                return Err(Stop(1));
+            }
+        },
+        None if request.noservername => None,
+        None => request.target.sni().map(String::from),
+    };
+    let mut trust = Trust {
+        ca_file: request.trust.ca_file,
+        ca_path: request.trust.ca_path,
+        ca_store: request.trust.ca_store,
+        no_ca_file: request.trust.no_ca_file,
+        no_ca_path: request.trust.no_ca_path,
+        trusted: None,
+        crls: trust_crls,
+    };
+    trust.crls.shrink_to_fit();
+    let store = trust.load().map_err(|_| {
+        say!(
+            io.stderr,
+            "Error setting default locations for trusted certificates"
+        );
+        Stop(1)
+    })?;
+    let keylog = match request.tls.keylog {
+        Some(name) => Some(Arc::new(
+            KeyLogFile::open(&crate::opts::path(name)).map_err(|_| {
+                say!(io.stderr, "Error writing keylog file ", name);
+                Stop(1)
+            })?,
+        )),
+        None => None,
+    };
+    let detail = match request.output() {
+        Output::Full if !request.verify_quiet => Detail::Full,
+        _ => Detail::Errors,
+    };
+    let checker = Arc::new(Checker::new(
+        store,
+        request.validation.clone(),
+        Purpose::SslServer,
+        request.return_error,
+        detail,
+        request.names.flags(),
+    ));
+    let mut builder = ClientConfig::builder(checker.clone())
+        .session_store(Arc::new(MemorySessionStore::new(16)))
+        .tls12_session_tickets(!request.tls.no_ticket)
+        .post_handshake_auth(request.enable_pha);
+    builder = options::client(&settings, &request.tls, builder);
+    if let Some(alpn) = &alpn {
+        let protocols: Vec<&[u8]> = alpn.iter().map(Vec::as_slice).collect();
+        builder = builder.alpn_protocols(&protocols);
+    }
+    if let Some(name) = &sni {
+        builder = builder.server_name(name);
+    }
+    if let Some(keylog) = keylog {
+        builder = builder.key_log(keylog);
+    }
+    if let Some(psk) = psk {
+        builder = builder.psk(psk);
+    }
+    if let (Some(key), false) = (client_key, chain.is_empty()) {
+        let certified = CertifiedKey::new(chain, key).map_err(|_| {
+            say!(io.stderr, "error setting certificate");
+            Stop(1)
+        })?;
+        builder = builder.client_certificate(certified);
+    }
+    let config = if settings.versions.is_empty() {
+        None
+    } else {
+        Some(Arc::new(builder.build().map_err(|_| {
+            say!(io.stderr, "Error setting up the TLS client");
+            Stop(1)
+        })?))
+    };
+    Ok(Setup {
+        config,
+        checker,
+        sni,
+    })
+}
+
+/// The first certificate of a file, named `what` in the messages.
+fn load_certificate(name: &[u8], what: &str, io: &mut Io<'_>) -> Result<Certificate, Stop> {
+    let bytes = read_file(&store_path(name), name, what, io)?;
+    certificates(&bytes).into_iter().next().ok_or_else(|| {
+        say!(io.stderr, "Could not find or decode ", what, " from ", name);
+        Stop(1)
+    })
+}
+
+/// How one connection ended.
+enum Ended {
+    /// Go on with the next connection of `-reconnect`.
+    Reconnect,
+    /// The command is done, with this exit code.
+    Done(u8),
+}
+
+fn session(request: &Request<'_>, setup: &Setup, io: &mut Io<'_>) -> u8 {
+    let (events, received) = mpsc::channel();
+    let mut pumping = false;
+    let mut pending = VecDeque::new();
+    let connections = if request.reconnect { 6 } else { 1 };
+    for id in 0..connections {
+        if id > 0 && request.output() == Output::Full {
+            say!(io.stdout, "drop connection and then reconnect");
+        }
+        let socket = match address::connect(&request.target) {
+            Ok(socket) => socket,
+            Err(error) => {
+                say!(io.stderr, format!("connect:errno={}", error.errno));
+                return 1;
+            }
+        };
+        // Stdin is read from a descriptor of its own, opened once the
+        // first socket has the descriptor the oracle's gets.
+        if !pumping {
+            input::pump_stdin(io, &events);
+            pumping = true;
+        }
+        if request.output() == Output::Full {
+            if let Ok(peer) = socket.peer_addr() {
+                say!(io.stderr, format!("Connecting to {}", peer.ip()));
+            }
+            say!(io.stdout, format!("CONNECTED({:08X})", descriptor(&socket)));
+        }
+        let Ok(reader) = socket.try_clone() else {
+            return 1;
+        };
+        let last = id + 1 == connections;
+        let ended = std::thread::scope(|scope| {
+            input::pump_socket(scope, id, reader, events.clone());
+            let mut link = Link::new(id, socket, &received, std::mem::take(&mut pending));
+            let ended = connection(request, setup, &mut link, id, last, io);
+            pending = link.into_pending();
+            ended
+        });
+        match ended {
+            Ended::Reconnect => {}
+            Ended::Done(code) => return code,
+        }
+    }
+    0
+}
+
+/// The socket's descriptor, as `CONNECTED(...)` prints it.
+#[cfg(unix)]
+fn descriptor(socket: &std::net::TcpStream) -> u64 {
+    use std::os::fd::AsRawFd;
+    u64::try_from(socket.as_raw_fd()).unwrap_or(0)
+}
+
+#[cfg(windows)]
+fn descriptor(socket: &std::net::TcpStream) -> u64 {
+    use std::os::windows::io::AsRawSocket;
+    socket.as_raw_socket()
+}
+
+#[cfg(not(any(unix, windows)))]
+fn descriptor(_socket: &std::net::TcpStream) -> u64 {
+    0
+}
+
+/// One connection: the handshake, its summary, and the data that
+/// follows.
+fn connection(
+    request: &Request<'_>,
+    setup: &Setup,
+    link: &mut Link<'_>,
+    id: u64,
+    last: bool,
+    io: &mut Io<'_>,
+) -> Ended {
+    let output = request.output();
+    let Some(config) = &setup.config else {
+        return Ended::Done(1);
+    };
+    let Ok(mut connection) = Connection::client(config.clone(), Box::new(SystemRng), link::now())
+    else {
+        return Ended::Done(1);
+    };
+    let result = link.handshake(&mut connection);
+    let verdict = setup.checker.take();
+    if connection.protocol_version().is_some() && setup.sni.is_none() {
+        say!(io.stderr, "Can't use SSL_get_servername");
+    }
+    for line in &verdict.lines {
+        say!(io.stderr, line);
+    }
+    if result.is_err() {
+        if output == Output::Full {
+            full_summary(request, &connection, link, &verdict, id == 0, io);
+        }
+        return Ended::Done(1);
+    }
+    match output {
+        Output::Full => full_summary(request, &connection, link, &verdict, id == 0, io),
+        Output::Brief => brief_summary(request, &connection, &verdict, io),
+        Output::Quiet => {}
+    }
+    if !last {
+        let _ = connection.close();
+        let _ = link.flush(&mut connection);
+        return Ended::Reconnect;
+    }
+    Ended::Done(data(request, &mut connection, link, io))
+}
+
+/// `-brief`'s summary, on stderr.
+fn brief_summary(
+    request: &Request<'_>,
+    connection: &Connection,
+    verdict: &Verdict,
+    io: &mut Io<'_>,
+) {
+    let flags = request.names.flags();
+    say!(io.stderr, "CONNECTION ESTABLISHED");
+    let version = connection
+        .protocol_version()
+        .unwrap_or(ProtocolVersion::Tls13);
+    say!(
+        io.stderr,
+        "Protocol version: ",
+        names::version_name(version)
+    );
+    say!(io.stderr, "Ciphersuite: ", suite_name(connection));
+    if let Some(scheme) = connection.signature_scheme() {
+        say!(io.stderr, "Own signature type: ", scheme.name());
+    }
+    let resumed = connection.is_resumed();
+    match connection.peer_certificates().first() {
+        Some(leaf) => {
+            say!(
+                io.stderr,
+                "Peer certificate: ",
+                summary::name(leaf.subject(), flags)
+            );
+            if let Some(scheme) = connection.peer_signature_scheme().filter(|_| !resumed) {
+                say!(io.stderr, "Hash used: ", names::digest_name(scheme));
+                say!(io.stderr, "Signature type: ", scheme.name());
+            }
+            verification_line(verdict, io);
+            if verdict.failure.is_none()
+                && verdict.checked
+                && let Some(host) = &request.validation.hostname
+            {
+                say!(io.stderr, "Verified peername: ", host);
+            }
+        }
+        None => say!(io.stderr, "No peer certificate or raw public key"),
+    }
+    if version == ProtocolVersion::Tls12
+        && !resumed
+        && connection
+            .tls12_cipher_suite()
+            .is_some_and(names::uses_curves)
+    {
+        say!(
+            io.stderr,
+            "Supported Elliptic Curve Point Formats: uncompressed"
+        );
+    }
+    if let Some(group) = connection.group() {
+        say!(io.stderr, names::key_exchange_line(group));
+    }
+}
+
+fn verification_line(verdict: &Verdict, io: &mut Io<'_>) {
+    match verdict.failure {
+        Some(failure) => say!(io.stderr, "Verification error: ", failure.text),
+        None => say!(io.stderr, "Verification: OK"),
+    }
+}
+
+/// The suite's name as the oracle prints it: TLS 1.3's IANA name, TLS
+/// 1.2's OpenSSL name, or `(NONE)`.
+fn suite_name(connection: &Connection) -> &'static str {
+    connection
+        .cipher_suite()
+        .map(|suite| suite.name())
+        .or_else(|| {
+            connection
+                .tls12_cipher_suite()
+                .map(|suite| suite.openssl_name())
+        })
+        .unwrap_or("(NONE)")
+}
+
+/// The full summary, on stdout; after `-reconnect`'s first connection, the
+/// short form the oracle prints for the others.
+fn full_summary(
+    request: &Request<'_>,
+    connection: &Connection,
+    link: &Link<'_>,
+    verdict: &Verdict,
+    first: bool,
+    io: &mut Io<'_>,
+) {
+    let flags = request.names.flags();
+    let peer = connection.peer_certificates();
+    let connected = connection.is_connected();
+    let version = connection.protocol_version().unwrap_or(
+        if request
+            .tls
+            .settings()
+            .is_ok_and(|s| s.versions.first() == Some(&ProtocolVersion::Tls12))
+        {
+            ProtocolVersion::Tls12
+        } else {
+            ProtocolVersion::Tls13
+        },
+    );
+    if first {
+        say!(io.stdout, "---");
+        match peer.first() {
+            Some(leaf) if connected => {
+                say!(io.stdout, "Certificate chain");
+                for line in summary::chain(peer, flags, request.showcerts) {
+                    say!(io.stdout, line);
+                }
+                say!(io.stdout, "---");
+                if !request.showcerts {
+                    say!(io.stdout, "Server certificate");
+                    for line in summary::pem_lines(leaf) {
+                        say!(io.stdout, line);
+                    }
+                }
+                say!(io.stdout, "subject=", summary::name(leaf.subject(), flags));
+                say!(io.stdout, "issuer=", summary::name(leaf.issuer(), flags));
+                say!(io.stdout, "---");
+            }
+            _ => {
+                say!(io.stdout, "no peer certificate available");
+                say!(io.stdout, "---");
+            }
+        }
+        say!(io.stdout, "No client certificate CA names sent");
+        if let Some(scheme) = connection.peer_signature_scheme() {
+            if scheme.digest().is_some() {
+                say!(
+                    io.stdout,
+                    "Peer signing digest: ",
+                    names::digest_name(scheme)
+                );
+            }
+            say!(io.stdout, "Peer signature type: ", scheme.name());
+        }
+        match connection.group() {
+            Some(group) => say!(io.stdout, names::key_exchange_line(group)),
+            None if version == ProtocolVersion::Tls13 && !connected => {
+                say!(io.stdout, "Negotiated TLS1.3 group NID: 0");
+            }
+            None => {}
+        }
+        say!(io.stdout, "---");
+        say!(
+            io.stdout,
+            format!(
+                "SSL handshake has read {} bytes and written {} bytes",
+                link.handshake_read, link.handshake_written
+            )
+        );
+    }
+    match verdict.failure {
+        Some(failure) => say!(io.stdout, "Verification error: ", failure.text),
+        None => say!(io.stdout, "Verification: OK"),
+    }
+    say!(io.stdout, "---");
+    let new = if connection.is_resumed() {
+        "Reused"
+    } else {
+        "New"
+    };
+    let version_name = if connected || connection.protocol_version().is_some() {
+        names::version_name(version)
+    } else {
+        "(NONE)"
+    };
+    say!(
+        io.stdout,
+        format!(
+            "{new}, {version_name}, Cipher is {}",
+            suite_name(connection)
+        )
+    );
+    say!(io.stdout, "Protocol: ", names::version_name(version));
+    if connected
+        && first
+        && let Some(Ok(key)) = peer.first().map(Certificate::public_key)
+    {
+        say!(
+            io.stdout,
+            format!("Server public key is {} bit", summary::key_bits(&key))
+        );
+    }
+    if version == ProtocolVersion::Tls13 {
+        say!(io.stdout, "This TLS version forbids renegotiation.");
+    } else {
+        say!(io.stdout, "Secure Renegotiation IS supported");
+    }
+    say!(io.stdout, "Compression: NONE");
+    say!(io.stdout, "Expansion: NONE");
+    match connection.alpn_protocol() {
+        Some(protocol) => say!(io.stdout, "ALPN protocol: ", protocol),
+        None => say!(io.stdout, "No ALPN negotiated"),
+    }
+    let code = verdict.failure.map_or(0, |failure| failure.code);
+    let text = verdict.failure.map_or("ok", |failure| failure.text);
+    if version == ProtocolVersion::Tls12 && connected {
+        say!(io.stdout, "SSL-Session:");
+        say!(io.stdout, "    Protocol  : TLSv1.2");
+        say!(io.stdout, "    Cipher    : ", suite_name(connection));
+        say!(io.stdout, "    Session-ID: ");
+        say!(io.stdout, "    Session-ID-ctx: ");
+        match connection.psk_identity() {
+            Some(identity) => say!(io.stdout, "    PSK identity: ", identity),
+            None => say!(io.stdout, "    PSK identity: None"),
+        }
+        say!(io.stdout, "    PSK identity hint: None");
+        say!(io.stdout, "    SRP username: None");
+        say!(
+            io.stdout,
+            format!("    Start Time: {}", crate::verification::now())
+        );
+        say!(io.stdout, "    Timeout   : 7200 (sec)");
+        say!(
+            io.stdout,
+            format!("    Verify return code: {code} ({text})")
+        );
+        let ems = if connection.extended_master_secret() {
+            "yes"
+        } else {
+            "no"
+        };
+        say!(io.stdout, "    Extended master secret: ", ems);
+    }
+    if version == ProtocolVersion::Tls13 {
+        let early = match connection.early_data() {
+            EarlyData::Accepted => "Early data was accepted",
+            EarlyData::Rejected => "Early data was rejected",
+            _ => "Early data was not sent",
+        };
+        say!(io.stdout, early);
+        say!(io.stdout, format!("Verify return code: {code} ({text})"));
+    }
+    say!(io.stdout, "---");
+    say!(io.stdout, "ECH: NOT CONFIGURED: -103");
+    say!(io.stdout, "---");
+}
+
+/// What happened to the data phase.
+#[derive(PartialEq, Eq)]
+enum Next {
+    Go,
+    Stop(u8),
+}
+
+/// Passes stdin to the server and the server's data to stdout until one
+/// of them ends, and returns the exit code.
+fn data(
+    request: &Request<'_>,
+    connection: &mut Connection,
+    link: &mut Link<'_>,
+    io: &mut Io<'_>,
+) -> u8 {
+    let mut stdin_open = true;
+    deliver(connection, io);
+    loop {
+        let event = link.next(stdin_open);
+        let next = match event {
+            Event::Net(_, bytes) => {
+                let result = connection.receive(&bytes, link::now());
+                if link.flush(connection).is_err() {
+                    return 1;
+                }
+                deliver(connection, io);
+                match result {
+                    Err(_) => Next::Stop(1),
+                    Ok(()) if connection.peer_closed() => {
+                        let _ = connection.close();
+                        let _ = link.flush(connection);
+                        server_closed(request, io)
+                    }
+                    Ok(()) => Next::Go,
+                }
+            }
+            Event::NetEnd(_) => {
+                let _ = connection.end_of_input();
+                server_closed(request, io)
+            }
+            Event::Input(bytes) => input_chunk(request, connection, link, &bytes, io),
+            Event::InputEnd => {
+                stdin_open = false;
+                if request.ign_eof() {
+                    Next::Go
+                } else {
+                    let _ = connection.close();
+                    let _ = link.flush(connection);
+                    say!(io.stderr, "DONE");
+                    Next::Stop(0)
+                }
+            }
+        };
+        if let Next::Stop(code) = next {
+            let _ = io.stdout.flush();
+            return code;
+        }
+    }
+}
+
+/// Prints the data the server sent.
+fn deliver(connection: &mut Connection, io: &mut Io<'_>) {
+    let mut buffer = vec![0u8; input::CHUNK];
+    loop {
+        let read = connection.read(&mut buffer);
+        if read == 0 {
+            break;
+        }
+        let _ = io.stdout.write_all(buffer.get(..read).unwrap_or_default());
+    }
+    let _ = io.stdout.flush();
+}
+
+/// The server closed the connection: the full output says `closed`.
+fn server_closed(request: &Request<'_>, io: &mut Io<'_>) -> Next {
+    if request.output() == Output::Full {
+        say!(io.stdout, "closed");
+    }
+    Next::Stop(0)
+}
+
+/// A chunk of stdin: a command when it starts with one, or data.
+fn input_chunk(
+    request: &Request<'_>,
+    connection: &mut Connection,
+    link: &mut Link<'_>,
+    bytes: &[u8],
+    io: &mut Io<'_>,
+) -> Next {
+    if request.commands() {
+        match bytes.first() {
+            Some(b'Q') => {
+                let _ = connection.close();
+                let _ = link.flush(connection);
+                say!(io.stderr, "DONE");
+                return Next::Stop(0);
+            }
+            Some(&letter @ (b'k' | b'K')) => {
+                say!(io.stderr, "KEYUPDATE");
+                if connection.update_keys(letter == b'K').is_ok() {
+                    let _ = link.flush(connection);
+                }
+                return Next::Go;
+            }
+            _ => {}
+        }
+    }
+    let data: Vec<u8> = if request.crlf {
+        bytes
+            .iter()
+            .flat_map(|&byte| {
+                if byte == b'\n' {
+                    vec![b'\r', b'\n']
+                } else {
+                    vec![byte]
+                }
+            })
+            .collect()
+    } else {
+        bytes.to_vec()
+    };
+    if connection.send(&data).is_err() || link.flush(connection).is_err() {
+        return Next::Stop(1);
+    }
+    Next::Go
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::commands::testing::run;
+
+    #[test]
+    fn options_are_refused_as_the_oracle_refuses_them() {
+        let (code, _, err) = run(&["s_client", "-bogus"], b"");
+        assert_eq!(
+            (code, err.as_str()),
+            (
+                1,
+                "s_client: Unknown option: -bogus\ns_client: Use -help for summary.\n"
+            )
+        );
+        let (code, _, err) = run(&["s_client", "-tls1_2", "-tls1_3"], b"");
+        assert_eq!(
+            (code, err.as_str()),
+            (1, "Cannot supply multiple protocol flags\n")
+        );
+        let (code, _, err) = run(&["s_client", "-psk", "zz"], b"");
+        assert_eq!((code, err.as_str()), (1, "Not a hex number 'zz'\n"));
+        let (code, _, err) = run(&["s_client", "-cipher", "BOGUS"], b"");
+        assert_eq!(
+            (code, err.as_str()),
+            (1, "Call to SSL_CONF_cmd(-cipher, BOGUS) failed\n")
+        );
+    }
+}

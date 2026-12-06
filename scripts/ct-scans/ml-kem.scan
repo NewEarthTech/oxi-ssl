@@ -7,13 +7,16 @@
 # their value, but it reads only rho, which is public: it is half of the
 # encapsulation key. reveal releases whether an expanded key's ŝ is
 # reduced, which the caller is told; draw_secret whether the generator
-# succeeded.
+# succeeded; and public_counter where a SHA-3 or SHAKE sponge absorbs or
+# squeezes next, which only the lengths of its inputs and outputs decide
+# (scripts/ct-scans/hash.scan).
 package oxi-ssl-pkey
 scope oxi-ssl-pkey/src/ml_kem/
 strict-calls
 public sample_ntt
 declassify reveal
 declassify draw_secret
+declassify public_counter
 root DecapsulationKey11decapsulate
 root EncapsulationKey20encapsulate_internal:m
 root 6ml_kemNtB5_16EncapsulationKey15encapsulate_dyn:rng.0

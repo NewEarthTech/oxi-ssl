@@ -21,7 +21,7 @@ use oxi_ssl::hash::{
 use oxi_ssl::pkcs::PrivateKey;
 use oxi_ssl::pkey::{dh, ec, ed448, ed25519, ml_dsa, ml_kem, rsa, slh_dsa, x448, x25519};
 use oxi_ssl::symm::{
-    Aead, Aes128, Aes128Gcm, Aes256, Aes256Gcm, BlockCipher, CbcDecryptor, CbcEncryptor,
+    Aead, Aes128, Aes128Gcm, Aes256, Aes256Gcm, BlockCipher, CbcDecryptor, CbcEncryptor, ChaCha20,
     ChaCha20Poly1305, Cmac, Ctr, Padding, Poly1305,
 };
 
@@ -526,6 +526,22 @@ fn ciphers(ops: &mut Vec<Op>) {
     });
     block_modes(ops, "AES-128", "aes-128", || Aes128::new(&[0x0b; 16]));
     block_modes(ops, "AES-256", "aes-256", || Aes256::new(&[0x0b; 32]));
+    let size = 16384;
+    ops.push(op(
+        format!("cipher/ChaCha20/{size}"),
+        size,
+        1,
+        format!("speed -evp chacha20 -bytes {size} => F:0"),
+        move || {
+            let mut buffer = data(size);
+            Box::new(move || {
+                ChaCha20::new(&[0x0b; 32], &[0x24; 12], 1)
+                    .apply_keystream(black_box(&mut buffer))
+                    .expect("16 KiB is within the ChaCha20 counter");
+                black_box(&buffer);
+            })
+        },
+    ));
 }
 
 /// A public-key row: `setup` runs once, outside the measurement, and

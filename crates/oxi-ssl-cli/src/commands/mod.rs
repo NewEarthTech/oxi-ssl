@@ -6,10 +6,13 @@ mod genpkey;
 mod help;
 mod list;
 mod pkey;
+mod pkeyparam;
 mod pkeyutl;
 mod rand;
 mod random;
 mod req;
+mod s_client;
+mod s_server;
 mod verify;
 mod version;
 mod x509;
@@ -54,6 +57,10 @@ pub const STANDARD: &[Command] = &[
         run: pkey::run,
     },
     Command {
+        name: "pkeyparam",
+        run: pkeyparam::run,
+    },
+    Command {
         name: "pkeyutl",
         run: pkeyutl::run,
     },
@@ -64,6 +71,14 @@ pub const STANDARD: &[Command] = &[
     Command {
         name: "req",
         run: req::run,
+    },
+    Command {
+        name: "s_client",
+        run: s_client::run,
+    },
+    Command {
+        name: "s_server",
+        run: s_server::run,
     },
     Command {
         name: "verify",

@@ -747,3 +747,107 @@ fn a_client_of_tls_1_2_sends_the_ecc_extensions_only_with_an_ecc_suite() {
         assert_eq!(seen, (groups, formats), "{suites:?}");
     }
 }
+
+/// A pair whose server has `psk` and no certificate, as `s_server -nocert
+/// -psk` runs, and whose client is set up by `client`.
+fn certificateless_pair(
+    client: impl FnOnce(crate::ClientConfigBuilder) -> crate::ClientConfigBuilder,
+) -> Pair {
+    let pair = pair_with(p256_key(160), client, |s| s);
+    let server = crate::ServerConfig::builder(Vec::new())
+        .psk(test_psk())
+        .build()
+        .expect("a server of pre-shared keys alone");
+    Pair {
+        server: alloc::sync::Arc::new(server),
+        ..pair
+    }
+}
+
+#[test]
+fn a_server_with_a_pre_shared_key_and_no_certificate_serves_the_psk_suites_alone() {
+    // Its own first PSK suite the client offers: DHE_PSK with
+    // ChaCha20-Poly1305 for a default client, RSA_PSK needing an RSA key.
+    let pair = certificateless_pair(|c| c.psk(test_psk()));
+    let (mut client, mut server, _) = connect(pair, 161);
+    pump(&mut client, &mut server).expect("handshake");
+    assert_eq!(
+        client.protocol_version(),
+        Some(crate::ProtocolVersion::Tls12)
+    );
+    assert_eq!(
+        client.tls12_cipher_suite(),
+        Some(Tls12CipherSuite::DhePskChaCha20Poly1305)
+    );
+    assert!(client.peer_certificates().is_empty());
+    // Each of the other key exchanges it can run.
+    for suite in [
+        Tls12CipherSuite::PskAes128GcmSha256,
+        Tls12CipherSuite::EcdhePskAes128CbcSha256,
+        Tls12CipherSuite::DhePskAes128Ccm8,
+    ] {
+        let pair = certificateless_pair(|c| {
+            c.protocol_versions(TLS12)
+                .tls12_cipher_suites(&[suite])
+                .psk(test_psk())
+        });
+        let pair = Pair {
+            server: alloc::sync::Arc::new(
+                crate::ServerConfig::builder(Vec::new())
+                    .psk(test_psk())
+                    .tls12_cipher_suites(Tls12CipherSuite::ALL)
+                    .build()
+                    .expect("config"),
+            ),
+            ..pair
+        };
+        let (mut client, mut server, _) = connect(pair, 162);
+        pump(&mut client, &mut server).expect("handshake");
+        assert_eq!(client.tls12_cipher_suite(), Some(suite));
+    }
+    // RSA_PSK, and any suite with a certificate, cannot run:
+    // handshake_failure, as from `s_server -nocert`.
+    for suites in [
+        &[Tls12CipherSuite::RsaPskAes128GcmSha256][..],
+        &[Tls12CipherSuite::EcdheRsaAes128GcmSha256][..],
+    ] {
+        let pair = certificateless_pair(|c| {
+            c.protocol_versions(TLS12)
+                .tls12_cipher_suites(suites)
+                .psk(test_psk())
+        });
+        let (mut client, mut server, _) = connect(pair, 163);
+        assert_eq!(
+            pump(&mut client, &mut server),
+            Err(Error::NoCommonCipherSuite)
+        );
+    }
+    // A client without the key offers no PSK suite.
+    let pair = certificateless_pair(|c| c);
+    let (mut client, mut server, _) = connect(pair, 164);
+    assert_eq!(
+        pump(&mut client, &mut server),
+        Err(Error::NoCommonCipherSuite)
+    );
+    // TLS 1.3 needs a certificate here, so the server runs TLS 1.2 alone.
+    let tls13 = [crate::ProtocolVersion::Tls13];
+    let pair = certificateless_pair(|c| c.protocol_versions(&tls13).psk(test_psk()));
+    let (mut client, mut server, _) = connect(pair, 165);
+    assert_eq!(pump(&mut client, &mut server), Err(Error::NoCommonVersion));
+}
+
+#[test]
+fn a_server_without_a_certificate_needs_a_pre_shared_key_and_tls_1_2() {
+    assert_eq!(
+        crate::ServerConfig::builder(Vec::new()).build().err(),
+        Some(Error::InvalidConfig)
+    );
+    assert_eq!(
+        crate::ServerConfig::builder(Vec::new())
+            .psk(test_psk())
+            .protocol_versions(&[crate::ProtocolVersion::Tls13])
+            .build()
+            .err(),
+        Some(Error::InvalidConfig)
+    );
+}

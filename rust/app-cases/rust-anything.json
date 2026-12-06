@@ -23,6 +23,48 @@
     "dgst-double-dash-ends-options": [
       "stderr"
     ],
+    "dgst-ec-nonce-type-empty": [
+      "stderr"
+    ],
+    "dgst-ec-nonce-type-negative": [
+      "stderr"
+    ],
+    "dgst-ec-nonce-type-plus": [
+      "stderr"
+    ],
+    "dgst-ec-nonce-type-space": [
+      "stderr"
+    ],
+    "dgst-ec-nonce-type-too-large": [
+      "stderr"
+    ],
+    "dgst-ec-nonce-type-word": [
+      "stderr"
+    ],
+    "dgst-ec-sign-shake128-refused": [
+      "stderr"
+    ],
+    "dgst-ec-sign-shake256-refused": [
+      "stderr"
+    ],
+    "dgst-ec-sigopt-bogus": [
+      "stderr"
+    ],
+    "dgst-ec-sigopt-other-digest": [
+      "stderr"
+    ],
+    "dgst-ec-verify-other-curve": [
+      "stderr"
+    ],
+    "dgst-ec-verify-shake128-refused": [
+      "stderr"
+    ],
+    "dgst-ec-verify-shake256-refused": [
+      "stderr"
+    ],
+    "dgst-ec-verify-wrong-digest": [
+      "stderr"
+    ],
     "dgst-empty-file-name": [
       "stderr"
     ],
@@ -170,7 +212,19 @@
     "dgst-rsa-saltlen-refused-2147483648": [
       "stderr"
     ],
+    "dgst-rsa-sign-blake2b512-refused": [
+      "stderr"
+    ],
+    "dgst-rsa-sign-blake2s256-refused": [
+      "stderr"
+    ],
+    "dgst-rsa-sign-sha256-192-refused": [
+      "stderr"
+    ],
     "dgst-rsa-sign-shake": [
+      "stderr"
+    ],
+    "dgst-rsa-sign-shake256-refused": [
       "stderr"
     ],
     "dgst-rsa-sigopt-bogus": [
@@ -179,7 +233,19 @@
     "dgst-rsa-sigopt-digest": [
       "stderr"
     ],
+    "dgst-rsa-sigopt-none": [
+      "stderr"
+    ],
+    "dgst-rsa-sigopt-pss-then-none": [
+      "stderr"
+    ],
     "dgst-rsa-sigopt-saltlen-before-pss": [
+      "stderr"
+    ],
+    "dgst-rsa-verify-blake2s256-refused": [
+      "stderr"
+    ],
+    "dgst-rsa-verify-keccak-256-refused": [
       "stderr"
     ],
     "dgst-rsa-verify-other-message": [
@@ -189,6 +255,12 @@
       "stderr"
     ],
     "dgst-rsa-verify-sha1": [
+      "stderr"
+    ],
+    "dgst-rsa-verify-sha256-192-refused": [
+      "stderr"
+    ],
+    "dgst-rsa-verify-shake256-refused": [
       "stderr"
     ],
     "dgst-same-digest-twice": [
@@ -213,6 +285,9 @@
       "stderr"
     ],
     "dgst-sign-bad-sigopt": [
+      "stderr"
+    ],
+    "dgst-sign-dh-key": [
       "stderr"
     ],
     "dgst-sign-encrypted-wrong": [
@@ -440,6 +515,87 @@
     "enc-aes-256-ecb-raw-nopad-17": [
       "stderr"
     ],
+    "enc-aria-128-cbc-legacy-s": [
+      "stdout"
+    ],
+    "enc-aria-128-cbc-raw-a": [
+      "stdout"
+    ],
+    "enc-aria-128-ecb-legacy-s": [
+      "stdout"
+    ],
+    "enc-aria-128-ecb-raw-a": [
+      "stdout"
+    ],
+    "enc-aria-128-ofb-bytes": [
+      "stdout"
+    ],
+    "enc-aria-192-cbc-legacy-s": [
+      "stdout"
+    ],
+    "enc-aria-192-cbc-raw-a": [
+      "stdout"
+    ],
+    "enc-aria-192-ecb-legacy-s": [
+      "stdout"
+    ],
+    "enc-aria-192-ecb-raw-a": [
+      "stdout"
+    ],
+    "enc-aria-256-cbc-legacy-s": [
+      "stdout"
+    ],
+    "enc-aria-256-cbc-raw-a": [
+      "stdout"
+    ],
+    "enc-aria-256-ctr-big": [
+      "file out.b64"
+    ],
+    "enc-aria-256-ecb-legacy-s": [
+      "stdout"
+    ],
+    "enc-aria-256-ecb-raw-a": [
+      "stdout"
+    ],
+    "enc-camellia-128-cbc-legacy-s": [
+      "stdout"
+    ],
+    "enc-camellia-128-cbc-raw-a": [
+      "stdout"
+    ],
+    "enc-camellia-128-ecb-legacy-s": [
+      "stdout"
+    ],
+    "enc-camellia-128-ecb-raw-a": [
+      "stdout"
+    ],
+    "enc-camellia-192-cbc-legacy-s": [
+      "stdout"
+    ],
+    "enc-camellia-192-cbc-raw-a": [
+      "stdout"
+    ],
+    "enc-camellia-192-cfb1-bytes": [
+      "stdout"
+    ],
+    "enc-camellia-192-ecb-legacy-s": [
+      "stdout"
+    ],
+    "enc-camellia-192-ecb-raw-a": [
+      "stdout"
+    ],
+    "enc-camellia-256-cbc-legacy-s": [
+      "stdout"
+    ],
+    "enc-camellia-256-cbc-raw-a": [
+      "stdout"
+    ],
+    "enc-camellia-256-ecb-legacy-s": [
+      "stdout"
+    ],
+    "enc-camellia-256-ecb-raw-a": [
+      "stdout"
+    ],
     "enc-cmd-2-16-840-1-101-3-4-1-2-k-00010203-iv": [
       "stderr"
     ],
@@ -470,7 +626,22 @@
     "enc-cmd-chacha20-k-00010203-iv": [
       "stderr"
     ],
+    "enc-cmd-des-ede3-cfb8-p": [
+      "stderr"
+    ],
+    "enc-d-aes-128-ecb-block-and-a-byte": [
+      "stderr"
+    ],
     "enc-d-badpad": [
+      "stderr"
+    ],
+    "enc-d-camellia-256-ecb-block-and-a-byte": [
+      "stderr"
+    ],
+    "enc-d-des-ede-cbc-block-and-bytes": [
+      "stderr"
+    ],
+    "enc-d-des-ede3-ecb-block-and-bytes": [
       "stderr"
     ],
     "enc-d-empty-key": [
@@ -487,6 +658,60 @@
     ],
     "enc-d-partial-nopad": [
       "stderr"
+    ],
+    "enc-des-ede-cbc-legacy-s": [
+      "stdout"
+    ],
+    "enc-des-ede-cbc-raw-a": [
+      "stdout"
+    ],
+    "enc-des-ede-cfb8-unknown": [
+      "stderr"
+    ],
+    "enc-des-ede-legacy-s": [
+      "stdout"
+    ],
+    "enc-des-ede-raw-a": [
+      "stdout"
+    ],
+    "enc-des-ede3-cbc-bad-decrypt": [
+      "stderr"
+    ],
+    "enc-des-ede3-cbc-iv-too-long": [
+      "stdout"
+    ],
+    "enc-des-ede3-cbc-key-too-short": [
+      "stdout"
+    ],
+    "enc-des-ede3-cbc-legacy-s": [
+      "stdout"
+    ],
+    "enc-des-ede3-cbc-nopad-16": [
+      "stdout"
+    ],
+    "enc-des-ede3-cbc-nopad-17": [
+      "stderr"
+    ],
+    "enc-des-ede3-cbc-raw-a": [
+      "stdout"
+    ],
+    "enc-des-ede3-cbc-short-decrypt": [
+      "stderr"
+    ],
+    "enc-des-ede3-cfb1-bytes": [
+      "stdout"
+    ],
+    "enc-des-ede3-ctr-unknown": [
+      "stderr"
+    ],
+    "enc-des-ede3-ecb-iv-unused": [
+      "stdout"
+    ],
+    "enc-des-ede3-legacy-s": [
+      "stdout"
+    ],
+    "enc-des-ede3-raw-a": [
+      "stdout"
     ],
     "enc-in-folder": [
       "stderr"
@@ -517,6 +742,21 @@
     ],
     "enc-out-nodir": [
       "stderr"
+    ],
+    "enc-prompt-1-3-14-3-2-17": [
+      "stdout"
+    ],
+    "enc-prompt-camellia128": [
+      "stdout"
+    ],
+    "enc-prompt-des-ede": [
+      "stdout"
+    ],
+    "enc-prompt-des-ede3": [
+      "stdout"
+    ],
+    "enc-prompt-des3": [
+      "stdout"
     ],
     "enc-prompt-nul-lines-read-on": [
       "stderr"
@@ -591,6 +831,72 @@
       "stderr"
     ],
     "genpkey-cipher-unknown": [
+      "stderr"
+    ],
+    "genpkey-dh-cipher-unknown": [
+      "stderr"
+    ],
+    "genpkey-dh-group-empty": [
+      "stderr"
+    ],
+    "genpkey-dh-group-modp1536": [
+      "stderr"
+    ],
+    "genpkey-dh-group-then-unknown": [
+      "stderr"
+    ],
+    "genpkey-dh-group-unknown": [
+      "stderr"
+    ],
+    "genpkey-dh-no-group": [
+      "stderr"
+    ],
+    "genpkey-dh-priv-len-refused-1x": [
+      "stderr"
+    ],
+    "genpkey-dh-priv-len-refused-2048": [
+      "stderr"
+    ],
+    "genpkey-dh-priv-len-refused-223": [
+      "stderr"
+    ],
+    "genpkey-dh-priv-len-refused-99999999999": [
+      "stderr"
+    ],
+    "genpkey-dh-refuses-bogus": [
+      "stderr"
+    ],
+    "genpkey-dh-refuses-dh-nid": [
+      "stderr"
+    ],
+    "genpkey-dh-refuses-dh-pad": [
+      "stderr"
+    ],
+    "genpkey-dh-refuses-dh-paramgen-prime-len": [
+      "stderr"
+    ],
+    "genpkey-dh-refuses-ec-paramgen-curve": [
+      "stderr"
+    ],
+    "genpkey-dh-refuses-pad": [
+      "stderr"
+    ],
+    "genpkey-dh-refuses-rsa-keygen-bits": [
+      "stderr"
+    ],
+    "genpkey-dh-rfc5114-refused-0": [
+      "stderr"
+    ],
+    "genpkey-dh-rfc5114-refused-4": [
+      "stderr"
+    ],
+    "genpkey-dh-rfc5114-refused-x": [
+      "stderr"
+    ],
+    "genpkey-dhx-no-group-verbose": [
+      "stderr"
+    ],
+    "genpkey-dhx-priv-len-161": [
       "stderr"
     ],
     "genpkey-ec-bad-encoding": [
@@ -773,6 +1079,12 @@
     "pkey-der-as-pem": [
       "stderr"
     ],
+    "pkey-dh-params-file": [
+      "stderr"
+    ],
+    "pkey-dh-traditional": [
+      "stderr"
+    ],
     "pkey-ec-sec1-pem-as-der": [
       "stderr"
     ],
@@ -872,6 +1184,27 @@
     "pkey-unknown-option": [
       "stderr"
     ],
+    "pkeyparam-check-invalid": [
+      "stderr"
+    ],
+    "pkeyparam-garbage": [
+      "stderr"
+    ],
+    "pkeyparam-key-file": [
+      "stderr"
+    ],
+    "pkeyparam-missing": [
+      "stderr"
+    ],
+    "pkeyparam-missing-out-dir": [
+      "stderr"
+    ],
+    "pkeyparam-public-key-file": [
+      "stderr"
+    ],
+    "pkeyparam-unreadable-then-out": [
+      "stderr"
+    ],
     "pkeyutl-context-too-long": [
       "stderr"
     ],
@@ -885,6 +1218,39 @@
       "stderr"
     ],
     "pkeyutl-derive-signing-key": [
+      "stderr"
+    ],
+    "pkeyutl-dh-derive-bogus-param": [
+      "stderr"
+    ],
+    "pkeyutl-dh-derive-other-parameters": [
+      "stderr"
+    ],
+    "pkeyutl-dh-derive-pubin": [
+      "stderr"
+    ],
+    "pkeyutl-dh-encap": [
+      "stderr"
+    ],
+    "pkeyutl-dh-sign": [
+      "stderr"
+    ],
+    "pkeyutl-dhx-derive-other-group": [
+      "stderr"
+    ],
+    "pkeyutl-ec-digest-wrong-length": [
+      "stderr"
+    ],
+    "pkeyutl-ec-digest-xof-refused": [
+      "stderr"
+    ],
+    "pkeyutl-ec-nonce-type-without-digest": [
+      "stderr"
+    ],
+    "pkeyutl-ec-rawin-other-digest-refused": [
+      "stderr"
+    ],
+    "pkeyutl-ec-verify-digest-wrong-length": [
       "stderr"
     ],
     "pkeyutl-ecdsa-digest-md5": [
@@ -995,6 +1361,9 @@
     "pkeyutl-rsa-derive": [
       "stderr"
     ],
+    "pkeyutl-rsa-digest-after-none": [
+      "stderr"
+    ],
     "pkeyutl-rsa-digest-ed25519-mismatch": [
       "stderr"
     ],
@@ -1011,6 +1380,21 @@
       "stderr"
     ],
     "pkeyutl-rsa-mgf1-refused-shake256": [
+      "stderr"
+    ],
+    "pkeyutl-rsa-none-after-digest": [
+      "stderr"
+    ],
+    "pkeyutl-rsa-none-after-pss": [
+      "stderr"
+    ],
+    "pkeyutl-rsa-none-after-pss-then-pkcs1": [
+      "stderr"
+    ],
+    "pkeyutl-rsa-none-after-rawin": [
+      "stderr"
+    ],
+    "pkeyutl-rsa-none-after-x931": [
       "stderr"
     ],
     "pkeyutl-rsa-pss-key-none-refused": [
@@ -1139,10 +1523,16 @@
     "pkeyutl-rsa-sign-x931-then-sha512": [
       "stderr"
     ],
+    "pkeyutl-rsa-verify-digest-after-none": [
+      "stderr"
+    ],
     "pkeyutl-rsa-verify-digest-as-raw": [
       "stderr"
     ],
     "pkeyutl-rsa-verify-digest-sha1": [
+      "stderr"
+    ],
+    "pkeyutl-rsa-verify-none-after-digest": [
       "stderr"
     ],
     "pkeyutl-rsa-verify-pss-as-pkcs1": [
@@ -1179,6 +1569,9 @@
       "stderr"
     ],
     "pkeyutl-rsa-verify-x931-pkcs1-signature": [
+      "stderr"
+    ],
+    "pkeyutl-rsa-x931-after-none": [
       "stderr"
     ],
     "pkeyutl-sigfile-dash": [
@@ -1459,6 +1852,48 @@
       "stderr"
     ],
     "req-x509-verify": [
+      "stderr"
+    ],
+    "s-client-cafile-before-keylog": [
+      "stderr"
+    ],
+    "s-client-cafile-missing": [
+      "stderr"
+    ],
+    "s-client-cafile-not-certificates": [
+      "stderr"
+    ],
+    "s-client-cipher-bad": [
+      "stderr"
+    ],
+    "s-client-cipher-before-alpn": [
+      "stderr"
+    ],
+    "s-client-cipher-before-groups": [
+      "stderr"
+    ],
+    "s-client-cipher-empty": [
+      "stderr"
+    ],
+    "s-client-ciphersuites-bad": [
+      "stderr"
+    ],
+    "s-client-keylogfile-unwritable": [
+      "stderr"
+    ],
+    "s-client-policy-bad": [
+      "stderr"
+    ],
+    "s-client-servername-empty": [
+      "stderr"
+    ],
+    "s-server-cafile-missing": [
+      "stderr"
+    ],
+    "s-server-cipher-bad": [
+      "stderr"
+    ],
+    "s-server-ciphersuites-bad": [
       "stderr"
     ],
     "verify-bad-signature": [
@@ -4408,6 +4843,707 @@
     "verify-limbo-rfc5280-nc-permitted-dns-mismatch",
     "verify-limbo-rfc5280-nc-excluded-ipv4-match",
     "verify-limbo-rfc5280-validity-expired-intermediate",
+    "pkeyutl-ecdsa-nonce-type",
+    "pkeyutl-rsa-sign-digest-md5",
+    "pkeyutl-rsa-sign-digest-ripemd160",
+    "pkeyutl-rsa-sign-digest-md5-sha1",
+    "dgst-rsa-verify-x931-short",
+    "pkeyutl-rsa-verify-x931-short",
+    "dgst-rsa-sign-x931-leading-zero",
+    "dgst-sign-x931-sha1",
+    "dgst-sign-x931-sha384",
+    "pkeyutl-rsa-none-after-digest",
+    "pkeyutl-rsa-none-after-pss",
+    "pkeyutl-rsa-none-after-pss-then-pkcs1",
+    "pkeyutl-rsa-none-after-x931",
+    "pkeyutl-rsa-none-after-rawin",
+    "pkeyutl-rsa-digest-after-none",
+    "pkeyutl-rsa-x931-after-none",
+    "pkeyutl-rsa-none-then-pkcs1-then-digest",
+    "pkeyutl-rsa-verify-none-after-digest",
+    "pkeyutl-rsa-verify-digest-after-none",
+    "pkeyutl-rsa-pss-sets-sha1",
+    "pkeyutl-rsa-pkcs1-after-pss-keeps-sha1",
+    "pkeyutl-rsa-x931-after-pss",
+    "pkeyutl-rsa-pss-key-pss-sets-sha1",
+    "dgst-rsa-sigopt-none",
+    "dgst-rsa-sigopt-pss-then-none",
+    "dgst-ec-sign-md5",
+    "dgst-ec-verify-md5",
+    "dgst-ec-sign-md5-sha1",
+    "dgst-ec-verify-md5-sha1",
+    "dgst-ec-sign-sha1",
+    "dgst-ec-verify-sha1",
+    "dgst-ec-sign-sha224",
+    "dgst-ec-verify-sha224",
+    "dgst-ec-sign-sha256",
+    "dgst-ec-verify-sha256",
+    "dgst-ec-sign-sha384",
+    "dgst-ec-verify-sha384",
+    "dgst-ec-sign-sha512",
+    "dgst-ec-verify-sha512",
+    "dgst-ec-sign-sha512-224",
+    "dgst-ec-verify-sha512-224",
+    "dgst-ec-sign-sha512-256",
+    "dgst-ec-verify-sha512-256",
+    "dgst-ec-sign-sha3-224",
+    "dgst-ec-verify-sha3-224",
+    "dgst-ec-sign-sha3-256",
+    "dgst-ec-verify-sha3-256",
+    "dgst-ec-sign-sha3-384",
+    "dgst-ec-verify-sha3-384",
+    "dgst-ec-sign-sha3-512",
+    "dgst-ec-verify-sha3-512",
+    "dgst-ec-sign-ripemd160",
+    "dgst-ec-verify-ripemd160",
+    "dgst-ec-sign-sha256-192",
+    "dgst-ec-verify-sha256-192",
+    "dgst-ec-sign-blake2b512",
+    "dgst-ec-verify-blake2b512",
+    "dgst-ec-sign-blake2s256",
+    "dgst-ec-verify-blake2s256",
+    "dgst-ec-sign-keccak-224",
+    "dgst-ec-verify-keccak-224",
+    "dgst-ec-sign-keccak-256",
+    "dgst-ec-verify-keccak-256",
+    "dgst-ec-sign-keccak-384",
+    "dgst-ec-verify-keccak-384",
+    "dgst-ec-sign-keccak-512",
+    "dgst-ec-verify-keccak-512",
+    "dgst-ec-sign-shake128-refused",
+    "dgst-ec-verify-shake128-refused",
+    "dgst-ec-sign-shake256-refused",
+    "dgst-ec-verify-shake256-refused",
+    "dgst-ec-sign-default-digest",
+    "dgst-ec-sign-stdin",
+    "dgst-ec-sign-colons",
+    "dgst-ec-sign-coreutils",
+    "dgst-ec-sign-binary",
+    "dgst-ec-sign-sec1-key",
+    "dgst-ec-sign-encrypted-key",
+    "dgst-ec-verify-p384",
+    "dgst-ec-verify-p521",
+    "dgst-ec-prverify",
+    "dgst-ec-verify-wrong-digest",
+    "dgst-ec-verify-other-curve",
+    "dgst-ec-sigopt-same-digest",
+    "dgst-ec-sigopt-other-digest",
+    "dgst-ec-nonce-type-hex",
+    "dgst-ec-nonce-type-trailing",
+    "dgst-ec-nonce-type-leading-zero",
+    "dgst-ec-nonce-type-negative",
+    "dgst-ec-nonce-type-plus",
+    "dgst-ec-nonce-type-space",
+    "dgst-ec-nonce-type-too-large",
+    "dgst-ec-nonce-type-word",
+    "dgst-ec-nonce-type-empty",
+    "dgst-ec-sigopt-bogus",
+    "dgst-rsa-sign-by-md5",
+    "dgst-rsa-verify-by-md5",
+    "dgst-rsa-sign-by-md5-sha1",
+    "dgst-rsa-verify-by-md5-sha1",
+    "dgst-rsa-verify-by-sha1",
+    "dgst-rsa-sign-by-sha224",
+    "dgst-rsa-verify-by-sha224",
+    "dgst-rsa-sign-by-sha256",
+    "dgst-rsa-verify-by-sha256",
+    "dgst-rsa-sign-by-sha384",
+    "dgst-rsa-verify-by-sha384",
+    "dgst-rsa-sign-by-sha512",
+    "dgst-rsa-verify-by-sha512",
+    "dgst-rsa-sign-by-sha512-224",
+    "dgst-rsa-verify-by-sha512-224",
+    "dgst-rsa-sign-by-sha512-256",
+    "dgst-rsa-verify-by-sha512-256",
+    "dgst-rsa-sign-by-sha3-224",
+    "dgst-rsa-verify-by-sha3-224",
+    "dgst-rsa-sign-by-sha3-256",
+    "dgst-rsa-verify-by-sha3-256",
+    "dgst-rsa-sign-by-sha3-384",
+    "dgst-rsa-verify-by-sha3-384",
+    "dgst-rsa-sign-by-sha3-512",
+    "dgst-rsa-verify-by-sha3-512",
+    "dgst-rsa-sign-by-ripemd160",
+    "dgst-rsa-verify-by-ripemd160",
+    "dgst-rsa-sign-sha256-192-refused",
+    "dgst-rsa-verify-sha256-192-refused",
+    "dgst-rsa-sign-blake2b512-refused",
+    "dgst-rsa-sign-blake2s256-refused",
+    "dgst-rsa-verify-blake2s256-refused",
+    "dgst-rsa-verify-keccak-256-refused",
+    "dgst-rsa-sign-shake256-refused",
+    "dgst-rsa-verify-shake256-refused",
+    "dgst-rsa-pss-key-sign-saltlen-0",
+    "dgst-rsa-pss-mgf1-verify",
+    "dgst-verify-ml-dsa-44",
+    "dgst-sign-ml-dsa-65",
+    "dgst-verify-ml-dsa-65",
+    "dgst-sign-ml-dsa-87",
+    "dgst-verify-slh-dsa-sha2-128s",
+    "dgst-sign-slh-dsa-sha2-128f",
+    "dgst-verify-slh-dsa-sha2-128f",
+    "dgst-verify-slh-dsa-sha2-192s",
+    "dgst-sign-slh-dsa-sha2-192f",
+    "dgst-verify-slh-dsa-sha2-192f",
+    "dgst-verify-slh-dsa-sha2-256s",
+    "dgst-sign-slh-dsa-sha2-256f",
+    "dgst-verify-slh-dsa-sha2-256f",
+    "dgst-sign-slh-dsa-shake-128f",
+    "dgst-verify-slh-dsa-shake-128f",
+    "dgst-verify-slh-dsa-shake-192s",
+    "dgst-sign-slh-dsa-shake-192f",
+    "dgst-verify-slh-dsa-shake-192f",
+    "dgst-verify-slh-dsa-shake-256s",
+    "dgst-sign-slh-dsa-shake-256f",
+    "dgst-verify-slh-dsa-shake-256f",
+    "dgst-verify-ed448",
+    "pkeyutl-ec-nonce-type-without-digest",
+    "pkeyutl-ec-digest-nonce-type",
+    "pkeyutl-ec-digest-wrong-length",
+    "pkeyutl-ec-digest-xof-refused",
+    "pkeyutl-ec-rawin-other-digest-refused",
+    "pkeyutl-ec-digest-same-digest",
+    "pkeyutl-ec-blake2-digest",
+    "pkeyutl-ec-verify-digest",
+    "pkeyutl-ec-verify-digest-wrong-length",
+    "pkeyutl-ec-nonce-type-refused",
+    "enc-tier3-aria-128-cbc",
+    "enc-tier3-camellia-256-ctr",
+    "enc-tier3-des-ede3-cbc",
+    "enc-tier3-des3",
+    "enc-aria-128-cbc-raw-a",
+    "enc-aria-128-cbc-raw-d",
+    "enc-aria-128-cbc-legacy-s",
+    "enc-aria-128-cbc-pbkdf2-p",
+    "enc-aria-128-ecb-raw-a",
+    "enc-aria-128-ecb-raw-d",
+    "enc-aria-128-ecb-legacy-s",
+    "enc-aria-128-ecb-pbkdf2-p",
+    "enc-aria-128-ctr-raw-a",
+    "enc-aria-128-ctr-raw-d",
+    "enc-aria-128-ctr-legacy-s",
+    "enc-aria-128-ctr-pbkdf2-p",
+    "enc-aria-128-cfb-raw-a",
+    "enc-aria-128-cfb-raw-d",
+    "enc-aria-128-cfb-legacy-s",
+    "enc-aria-128-cfb-pbkdf2-p",
+    "enc-aria-128-cfb1-raw-a",
+    "enc-aria-128-cfb1-raw-d",
+    "enc-aria-128-cfb1-legacy-s",
+    "enc-aria-128-cfb1-pbkdf2-p",
+    "enc-aria-128-cfb8-raw-a",
+    "enc-aria-128-cfb8-raw-d",
+    "enc-aria-128-cfb8-legacy-s",
+    "enc-aria-128-cfb8-pbkdf2-p",
+    "enc-aria-128-ofb-raw-a",
+    "enc-aria-128-ofb-raw-d",
+    "enc-aria-128-ofb-legacy-s",
+    "enc-aria-128-ofb-pbkdf2-p",
+    "enc-aria-192-cbc-raw-a",
+    "enc-aria-192-cbc-raw-d",
+    "enc-aria-192-cbc-legacy-s",
+    "enc-aria-192-cbc-pbkdf2-p",
+    "enc-aria-192-ecb-raw-a",
+    "enc-aria-192-ecb-raw-d",
+    "enc-aria-192-ecb-legacy-s",
+    "enc-aria-192-ecb-pbkdf2-p",
+    "enc-aria-192-ctr-raw-a",
+    "enc-aria-192-ctr-raw-d",
+    "enc-aria-192-ctr-legacy-s",
+    "enc-aria-192-ctr-pbkdf2-p",
+    "enc-aria-192-cfb-raw-a",
+    "enc-aria-192-cfb-raw-d",
+    "enc-aria-192-cfb-legacy-s",
+    "enc-aria-192-cfb-pbkdf2-p",
+    "enc-aria-192-cfb1-raw-a",
+    "enc-aria-192-cfb1-raw-d",
+    "enc-aria-192-cfb1-legacy-s",
+    "enc-aria-192-cfb1-pbkdf2-p",
+    "enc-aria-192-cfb8-raw-a",
+    "enc-aria-192-cfb8-raw-d",
+    "enc-aria-192-cfb8-legacy-s",
+    "enc-aria-192-cfb8-pbkdf2-p",
+    "enc-aria-192-ofb-raw-a",
+    "enc-aria-192-ofb-raw-d",
+    "enc-aria-192-ofb-legacy-s",
+    "enc-aria-192-ofb-pbkdf2-p",
+    "enc-aria-256-cbc-raw-a",
+    "enc-aria-256-cbc-raw-d",
+    "enc-aria-256-cbc-legacy-s",
+    "enc-aria-256-cbc-pbkdf2-p",
+    "enc-aria-256-ecb-raw-a",
+    "enc-aria-256-ecb-raw-d",
+    "enc-aria-256-ecb-legacy-s",
+    "enc-aria-256-ecb-pbkdf2-p",
+    "enc-aria-256-ctr-raw-a",
+    "enc-aria-256-ctr-raw-d",
+    "enc-aria-256-ctr-legacy-s",
+    "enc-aria-256-ctr-pbkdf2-p",
+    "enc-aria-256-cfb-raw-a",
+    "enc-aria-256-cfb-raw-d",
+    "enc-aria-256-cfb-legacy-s",
+    "enc-aria-256-cfb-pbkdf2-p",
+    "enc-aria-256-cfb1-raw-a",
+    "enc-aria-256-cfb1-raw-d",
+    "enc-aria-256-cfb1-legacy-s",
+    "enc-aria-256-cfb1-pbkdf2-p",
+    "enc-aria-256-cfb8-raw-a",
+    "enc-aria-256-cfb8-raw-d",
+    "enc-aria-256-cfb8-legacy-s",
+    "enc-aria-256-cfb8-pbkdf2-p",
+    "enc-aria-256-ofb-raw-a",
+    "enc-aria-256-ofb-raw-d",
+    "enc-aria-256-ofb-legacy-s",
+    "enc-aria-256-ofb-pbkdf2-p",
+    "enc-camellia-128-cbc-raw-a",
+    "enc-camellia-128-cbc-raw-d",
+    "enc-camellia-128-cbc-legacy-s",
+    "enc-camellia-128-cbc-pbkdf2-p",
+    "enc-camellia-128-ecb-raw-a",
+    "enc-camellia-128-ecb-raw-d",
+    "enc-camellia-128-ecb-legacy-s",
+    "enc-camellia-128-ecb-pbkdf2-p",
+    "enc-camellia-128-ctr-raw-a",
+    "enc-camellia-128-ctr-raw-d",
+    "enc-camellia-128-ctr-legacy-s",
+    "enc-camellia-128-ctr-pbkdf2-p",
+    "enc-camellia-128-cfb-raw-a",
+    "enc-camellia-128-cfb-raw-d",
+    "enc-camellia-128-cfb-legacy-s",
+    "enc-camellia-128-cfb-pbkdf2-p",
+    "enc-camellia-128-cfb1-raw-a",
+    "enc-camellia-128-cfb1-raw-d",
+    "enc-camellia-128-cfb1-legacy-s",
+    "enc-camellia-128-cfb1-pbkdf2-p",
+    "enc-camellia-128-cfb8-raw-a",
+    "enc-camellia-128-cfb8-raw-d",
+    "enc-camellia-128-cfb8-legacy-s",
+    "enc-camellia-128-cfb8-pbkdf2-p",
+    "enc-camellia-128-ofb-raw-a",
+    "enc-camellia-128-ofb-raw-d",
+    "enc-camellia-128-ofb-legacy-s",
+    "enc-camellia-128-ofb-pbkdf2-p",
+    "enc-camellia-192-cbc-raw-a",
+    "enc-camellia-192-cbc-raw-d",
+    "enc-camellia-192-cbc-legacy-s",
+    "enc-camellia-192-cbc-pbkdf2-p",
+    "enc-camellia-192-ecb-raw-a",
+    "enc-camellia-192-ecb-raw-d",
+    "enc-camellia-192-ecb-legacy-s",
+    "enc-camellia-192-ecb-pbkdf2-p",
+    "enc-camellia-192-ctr-raw-a",
+    "enc-camellia-192-ctr-raw-d",
+    "enc-camellia-192-ctr-legacy-s",
+    "enc-camellia-192-ctr-pbkdf2-p",
+    "enc-camellia-192-cfb-raw-a",
+    "enc-camellia-192-cfb-raw-d",
+    "enc-camellia-192-cfb-legacy-s",
+    "enc-camellia-192-cfb-pbkdf2-p",
+    "enc-camellia-192-cfb1-raw-a",
+    "enc-camellia-192-cfb1-raw-d",
+    "enc-camellia-192-cfb1-legacy-s",
+    "enc-camellia-192-cfb1-pbkdf2-p",
+    "enc-camellia-192-cfb8-raw-a",
+    "enc-camellia-192-cfb8-raw-d",
+    "enc-camellia-192-cfb8-legacy-s",
+    "enc-camellia-192-cfb8-pbkdf2-p",
+    "enc-camellia-192-ofb-raw-a",
+    "enc-camellia-192-ofb-raw-d",
+    "enc-camellia-192-ofb-legacy-s",
+    "enc-camellia-192-ofb-pbkdf2-p",
+    "enc-camellia-256-cbc-raw-a",
+    "enc-camellia-256-cbc-raw-d",
+    "enc-camellia-256-cbc-legacy-s",
+    "enc-camellia-256-cbc-pbkdf2-p",
+    "enc-camellia-256-ecb-raw-a",
+    "enc-camellia-256-ecb-raw-d",
+    "enc-camellia-256-ecb-legacy-s",
+    "enc-camellia-256-ecb-pbkdf2-p",
+    "enc-camellia-256-ctr-raw-a",
+    "enc-camellia-256-ctr-raw-d",
+    "enc-camellia-256-ctr-legacy-s",
+    "enc-camellia-256-ctr-pbkdf2-p",
+    "enc-camellia-256-cfb-raw-a",
+    "enc-camellia-256-cfb-raw-d",
+    "enc-camellia-256-cfb-legacy-s",
+    "enc-camellia-256-cfb-pbkdf2-p",
+    "enc-camellia-256-cfb1-raw-a",
+    "enc-camellia-256-cfb1-raw-d",
+    "enc-camellia-256-cfb1-legacy-s",
+    "enc-camellia-256-cfb1-pbkdf2-p",
+    "enc-camellia-256-cfb8-raw-a",
+    "enc-camellia-256-cfb8-raw-d",
+    "enc-camellia-256-cfb8-legacy-s",
+    "enc-camellia-256-cfb8-pbkdf2-p",
+    "enc-camellia-256-ofb-raw-a",
+    "enc-camellia-256-ofb-raw-d",
+    "enc-camellia-256-ofb-legacy-s",
+    "enc-camellia-256-ofb-pbkdf2-p",
+    "enc-des-ede3-cbc-raw-a",
+    "enc-des-ede3-cbc-raw-d",
+    "enc-des-ede3-cbc-legacy-s",
+    "enc-des-ede3-cbc-pbkdf2-p",
+    "enc-des-ede3-raw-a",
+    "enc-des-ede3-raw-d",
+    "enc-des-ede3-legacy-s",
+    "enc-des-ede3-pbkdf2-p",
+    "enc-des-ede3-cfb-raw-a",
+    "enc-des-ede3-cfb-raw-d",
+    "enc-des-ede3-cfb-legacy-s",
+    "enc-des-ede3-cfb-pbkdf2-p",
+    "enc-des-ede3-cfb1-raw-a",
+    "enc-des-ede3-cfb1-raw-d",
+    "enc-des-ede3-cfb1-legacy-s",
+    "enc-des-ede3-cfb1-pbkdf2-p",
+    "enc-des-ede3-cfb8-raw-a",
+    "enc-des-ede3-cfb8-raw-d",
+    "enc-des-ede3-cfb8-legacy-s",
+    "enc-des-ede3-cfb8-pbkdf2-p",
+    "enc-des-ede3-ofb-raw-a",
+    "enc-des-ede3-ofb-raw-d",
+    "enc-des-ede3-ofb-legacy-s",
+    "enc-des-ede3-ofb-pbkdf2-p",
+    "enc-des-ede-cbc-raw-a",
+    "enc-des-ede-cbc-raw-d",
+    "enc-des-ede-cbc-legacy-s",
+    "enc-des-ede-cbc-pbkdf2-p",
+    "enc-des-ede-raw-a",
+    "enc-des-ede-raw-d",
+    "enc-des-ede-legacy-s",
+    "enc-des-ede-pbkdf2-p",
+    "enc-des-ede-cfb-raw-a",
+    "enc-des-ede-cfb-raw-d",
+    "enc-des-ede-cfb-legacy-s",
+    "enc-des-ede-cfb-pbkdf2-p",
+    "enc-des-ede-ofb-raw-a",
+    "enc-des-ede-ofb-raw-d",
+    "enc-des-ede-ofb-legacy-s",
+    "enc-des-ede-ofb-pbkdf2-p",
+    "enc-name-aria128",
+    "enc-name-1-2-410-200046-1-1-2",
+    "enc-name-1-2-410-200046-1-1-1",
+    "enc-name-1-2-410-200046-1-1-5",
+    "enc-name-1-2-410-200046-1-1-3",
+    "enc-name-1-2-410-200046-1-1-4",
+    "enc-name-aria192",
+    "enc-name-1-2-410-200046-1-1-7",
+    "enc-name-1-2-410-200046-1-1-6",
+    "enc-name-1-2-410-200046-1-1-10",
+    "enc-name-1-2-410-200046-1-1-8",
+    "enc-name-1-2-410-200046-1-1-9",
+    "enc-name-aria256",
+    "enc-name-1-2-410-200046-1-1-12",
+    "enc-name-1-2-410-200046-1-1-11",
+    "enc-name-1-2-410-200046-1-1-15",
+    "enc-name-1-2-410-200046-1-1-13",
+    "enc-name-1-2-410-200046-1-1-14",
+    "enc-name-camellia128",
+    "enc-name-1-2-392-200011-61-1-1-1-2",
+    "enc-name-0-3-4401-5-3-1-9-1",
+    "enc-name-0-3-4401-5-3-1-9-9",
+    "enc-name-0-3-4401-5-3-1-9-4",
+    "enc-name-0-3-4401-5-3-1-9-3",
+    "enc-name-camellia192",
+    "enc-name-1-2-392-200011-61-1-1-1-3",
+    "enc-name-0-3-4401-5-3-1-9-21",
+    "enc-name-0-3-4401-5-3-1-9-29",
+    "enc-name-0-3-4401-5-3-1-9-24",
+    "enc-name-0-3-4401-5-3-1-9-23",
+    "enc-name-camellia256",
+    "enc-name-1-2-392-200011-61-1-1-1-4",
+    "enc-name-0-3-4401-5-3-1-9-41",
+    "enc-name-0-3-4401-5-3-1-9-49",
+    "enc-name-0-3-4401-5-3-1-9-44",
+    "enc-name-0-3-4401-5-3-1-9-43",
+    "enc-name-des3",
+    "enc-name-1-2-840-113549-3-7",
+    "enc-name-des-ede3-ecb",
+    "enc-name-des-ede-ecb",
+    "enc-name-1-3-14-3-2-17",
+    "enc-cmd-des3-p",
+    "enc-cmd-des-ede-p",
+    "enc-cmd-aria-128-cfb1-p",
+    "enc-cmd-camellia-256-ecb-p",
+    "enc-cmd-des-ede3-cfb8-p",
+    "enc-prompt-des-ede",
+    "enc-prompt-des-ede3",
+    "enc-prompt-des3",
+    "enc-prompt-camellia128",
+    "enc-prompt-aria-192-ofb",
+    "enc-prompt-1-3-14-3-2-17",
+    "enc-des-ede3-cbc-nopad-16",
+    "enc-des-ede3-cbc-nopad-17",
+    "enc-des-ede3-ecb-empty",
+    "enc-des-ede3-cbc-iv-too-long",
+    "enc-des-ede3-cbc-key-too-short",
+    "enc-des-ede3-cbc-no-iv",
+    "enc-des-ede3-ecb-iv-unused",
+    "enc-des-ede3-cbc-bad-decrypt",
+    "enc-des-ede3-cbc-short-decrypt",
+    "enc-des-ede-cfb-nopad-ignored",
+    "enc-aria-128-ofb-bytes",
+    "enc-camellia-192-cfb1-bytes",
+    "enc-des-ede3-cfb1-bytes",
+    "enc-aria-256-ctr-big",
+    "enc-camellia-128-cbc-big",
+    "enc-des-ede3-ofb-big",
+    "enc-des-ede-cbc-legacy-sha1-p",
+    "enc-aria-128-ccm-aead",
+    "enc-des-ede-cfb8-unknown",
+    "enc-des-ede3-ctr-unknown",
+    "list-cipher-algorithms-camellia-128-cbc",
+    "list-cipher-algorithms-camellia128",
+    "list-cipher-algorithms-des-ede3",
+    "list-cipher-algorithms-des-ede3-ecb",
+    "list-cipher-algorithms-des3",
+    "list-cipher-algorithms-1-2-410-200046-1-1-3",
+    "list-cipher-algorithms-aria-256-cfb8",
+    "list-cipher-algorithms-aes-128-cbc",
+    "list-cipher-algorithms-aes128",
+    "list-cipher-algorithms-chacha20",
+    "list-cipher-algorithms-des-ede",
+    "list-cipher-algorithms-bogus",
+    "list-cipher-algorithms-one-column",
+    "list-cipher-and-digest-algorithms",
+    "enc-d-aes-128-ecb-block-and-a-byte",
+    "enc-d-des-ede3-ecb-block-and-bytes",
+    "enc-d-camellia-256-ecb-block-and-a-byte",
+    "enc-d-des-ede-cbc-block-and-bytes",
+    "genpkey-dh-ffdhe2048",
+    "genpkey-dh-ffdhe3072",
+    "genpkey-dh-ffdhe4096",
+    "genpkey-dh-ffdhe6144",
+    "genpkey-dh-ffdhe8192",
+    "genpkey-dh-modp-1536",
+    "genpkey-dh-modp-2048",
+    "genpkey-dh-modp-3072",
+    "genpkey-dh-modp-4096",
+    "genpkey-dh-modp-6144",
+    "genpkey-dh-modp-8192",
+    "genpkey-dh-dh-1024-160",
+    "genpkey-dh-dh-2048-224",
+    "genpkey-dh-dh-2048-256",
+    "genpkey-dhx-ffdhe2048",
+    "genpkey-dhx-modp-1536",
+    "genpkey-dhx-dh-1024-160",
+    "genpkey-dhx-dh-2048-256",
+    "genpkey-dh-group-any-case",
+    "genpkey-dh-by-oid",
+    "genpkey-dhx-by-name",
+    "genpkey-dhx-dhpublicnumber",
+    "genpkey-dh-no-group",
+    "genpkey-dhx-no-group-verbose",
+    "genpkey-dh-group-unknown",
+    "genpkey-dh-group-empty",
+    "genpkey-dh-group-modp1536",
+    "genpkey-dh-group-then-unknown",
+    "genpkey-dh-param-no-value",
+    "genpkey-dh-priv-len-224",
+    "genpkey-dh-priv-len-2047",
+    "genpkey-dh-priv-len-300",
+    "genpkey-dh-priv-len-0",
+    "genpkey-dh-priv-len-minus-1",
+    "genpkey-dh-priv-len-0x12c",
+    "genpkey-dh-priv-len-refused-223",
+    "genpkey-dh-priv-len-refused-2048",
+    "genpkey-dh-priv-len-refused-1x",
+    "genpkey-dh-priv-len-refused-x",
+    "genpkey-dh-priv-len-refused-99999999999",
+    "genpkey-dh-priv-len-refused-empty",
+    "genpkey-dhx-priv-len-160",
+    "genpkey-dhx-priv-len-161",
+    "genpkey-dh-priv-len-before-group",
+    "genpkey-dh-rfc5114-1",
+    "genpkey-dh-rfc5114-2",
+    "genpkey-dh-rfc5114-3",
+    "genpkey-dh-rfc5114-refused-0",
+    "genpkey-dh-rfc5114-refused-4",
+    "genpkey-dh-rfc5114-refused-x",
+    "genpkey-dhx-rfc5114-then-group",
+    "genpkey-dh-refuses-pad",
+    "genpkey-dh-refuses-dh-pad",
+    "genpkey-dh-refuses-bogus",
+    "genpkey-dh-refuses-dh-paramgen-prime-len",
+    "genpkey-dh-refuses-dh-nid",
+    "genpkey-dh-refuses-ec-paramgen-curve",
+    "genpkey-dh-refuses-rsa-keygen-bits",
+    "genpkey-dh-cipher-unknown",
+    "pkey-dh",
+    "pkey-dhx",
+    "pkey-dh-der",
+    "pkey-dh-outform-der",
+    "pkey-dh-pubout",
+    "pkey-dhx-pubout-der",
+    "pkey-dh-pubin",
+    "pkey-dhx-pubin-der",
+    "pkey-dh-text",
+    "pkey-dh-text-pub",
+    "pkey-dhx-text",
+    "pkey-dhx-text-pub",
+    "pkey-dhx-5114-text",
+    "pkey-dhx-5114-text-pub",
+    "pkey-dh-privlen-text",
+    "pkey-dh-privlen-text-pub",
+    "pkey-dhx-explicit-text",
+    "pkey-dhx-explicit-text-pub",
+    "pkey-dhx-seed-text",
+    "pkey-dhx-seed-text-pub",
+    "pkey-dh-explicit-text",
+    "pkey-dh-explicit-text-pub",
+    "pkey-dh-pubin-text",
+    "pkey-dh-text-with-key",
+    "pkey-dhx-seed",
+    "pkey-dh-privlen",
+    "pkey-dh-explicit",
+    "pkey-dh-check",
+    "pkey-dhx-pubcheck",
+    "pkey-dh-pubin-check",
+    "pkey-dh-traditional",
+    "pkey-dh-traditional-der",
+    "pkey-dh-ec-conv-form",
+    "pkey-dh-params-file",
+    "pkeyparam-dh",
+    "pkeyparam-dhx",
+    "pkeyparam-dh-text",
+    "pkeyparam-dhx-text",
+    "pkeyparam-dhx-explicit-text",
+    "pkeyparam-dhx-seed-text",
+    "pkeyparam-dh-explicit-text",
+    "pkeyparam-dh-text-with-params",
+    "pkeyparam-dh-check",
+    "pkeyparam-dhx-check-text",
+    "pkeyparam-dh-explicit-check",
+    "pkeyparam-out",
+    "pkeyparam-check-out",
+    "pkeyparam-out-dash",
+    "pkeyparam-key-file",
+    "pkeyparam-public-key-file",
+    "pkeyparam-garbage",
+    "pkeyparam-missing",
+    "pkeyparam-missing-out-dir",
+    "pkeyparam-unreadable-then-out",
+    "pkeyparam-bogus",
+    "pkeyparam-extra",
+    "pkeyparam-provparam-malformed",
+    "pkeyparam-no-value",
+    "pkeyparam-stdin",
+    "pkeyparam-stdin-dash",
+    "pkeyparam-first-block-x942",
+    "pkeyparam-first-block-dh",
+    "pkeyparam-check-invalid",
+    "pkeyutl-dh-derive",
+    "pkeyutl-dh-derive-out",
+    "pkeyutl-dh-derive-short",
+    "pkeyutl-dh-derive-pad-1",
+    "pkeyutl-dh-derive-pad-0",
+    "pkeyutl-dh-derive-pad-minus-1",
+    "pkeyutl-dh-derive-pad-2",
+    "pkeyutl-dh-derive-pad-0x1",
+    "pkeyutl-dh-derive-dh-pad",
+    "pkeyutl-dh-derive-pad-refused",
+    "pkeyutl-dh-derive-bogus-param",
+    "pkeyutl-dhx-derive",
+    "pkeyutl-dhx-5114-derive",
+    "pkeyutl-dhx-explicit-derive",
+    "pkeyutl-dhx-seed-derive",
+    "pkeyutl-dh-derive-peer-private",
+    "pkeyutl-dh-derive-dhx-peer",
+    "pkeyutl-dhx-derive-dh-peer",
+    "pkeyutl-dh-derive-other-parameters",
+    "pkeyutl-dhx-derive-other-group",
+    "pkeyutl-dh-derive-x25519-peer",
+    "pkeyutl-dh-derive-pubin",
+    "pkeyutl-dh-sign",
+    "pkeyutl-dh-encap",
+    "dgst-sign-dh-key",
+    "list-public-key-algorithms-select-dh",
+    "list-public-key-algorithms-select-dhkeyagreement",
+    "list-public-key-algorithms-select-1-2-840-113549-1-3-1",
+    "list-public-key-algorithms-select-dhx",
+    "list-public-key-algorithms-select-x9-42-dh",
+    "list-public-key-algorithms-select-dhpublicnumber",
+    "list-kem-algorithms-select-dh",
+    "list-signature-algorithms-select-dh",
+    "s-client-unknown-option",
+    "s-client-extra-parameter",
+    "s-client-port-zero",
+    "s-client-port-not-a-number",
+    "s-client-connect-needs-value",
+    "s-client-verify-zero",
+    "s-client-verify-depth-negative",
+    "s-client-attime-bad",
+    "s-client-purpose-bad",
+    "s-client-policy-bad",
+    "s-client-verify-name-bad",
+    "s-client-capath-not-a-directory",
+    "s-client-keyform-bad",
+    "s-client-certform-bad",
+    "s-client-nameopt-bad",
+    "s-client-brief-takes-no-value",
+    "s-client-two-protocols",
+    "s-client-protocol-and-no",
+    "s-client-servername-and-noservername",
+    "s-client-protocols-before-servername",
+    "s-client-psk-not-hex",
+    "s-client-psk-before-cipher",
+    "s-client-pass-bad",
+    "s-client-cert-missing",
+    "s-client-key-missing",
+    "s-client-key-not-a-key",
+    "s-client-cert-not-a-certificate",
+    "s-client-cert-missing-with-key",
+    "s-client-key-before-cipher",
+    "s-client-cert-chain-missing",
+    "s-client-cert-chain-not-certificates",
+    "s-client-crl-missing",
+    "s-client-crl-not-a-crl",
+    "s-client-crl-before-cipher",
+    "s-client-cipher-bad",
+    "s-client-cipher-empty",
+    "s-client-ciphersuites-bad",
+    "s-client-groups-bad",
+    "s-client-curves-bad",
+    "s-client-sigalgs-bad",
+    "s-client-sigalgs-empty",
+    "s-client-min-protocol-bad",
+    "s-client-max-protocol-bad",
+    "s-client-groups-before-cipher",
+    "s-client-cipher-before-groups",
+    "s-client-alpn-empty",
+    "s-client-cipher-before-alpn",
+    "s-client-alpn-before-cafile",
+    "s-client-servername-empty",
+    "s-client-cafile-missing",
+    "s-client-cafile-not-certificates",
+    "s-client-cafile-before-keylog",
+    "s-client-keylogfile-unwritable",
+    "s-server-unknown-option",
+    "s-server-extra-parameter",
+    "s-server-port-zero",
+    "s-server-naccept-zero",
+    "s-server-verify-zero",
+    "s-server-verify-negative",
+    "s-server-max-early-data-negative",
+    "s-server-num-tickets-bad",
+    "s-server-purpose-bad",
+    "s-server-capath-not-a-directory",
+    "s-server-two-protocols",
+    "s-server-psk-not-hex",
+    "s-server-pass-bad",
+    "s-server-default-cert-missing",
+    "s-server-cert-missing",
+    "s-server-key-missing",
+    "s-server-key-not-a-key",
+    "s-server-cert-not-a-certificate",
+    "s-server-crl-missing",
+    "s-server-cipher-bad",
+    "s-server-groups-bad",
+    "s-server-sigalgs-bad",
+    "s-server-ciphersuites-bad",
+    "s-server-cafile-missing",
+    "s-server-alpn-empty",
+    "s-server-keylogfile-unwritable",
+    "s-server-early-data-with-rev",
     "x509-help",
     "x509-unknown-option",
     "x509-two-digests",

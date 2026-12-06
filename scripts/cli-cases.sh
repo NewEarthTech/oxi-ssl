@@ -60,6 +60,13 @@ rand_regex="\\A(?:$line\\n)*$line\\n?(?:\\[\\.\\.\\])?\\z"
 stack_regex='(?m)(?:^[0-9A-F]+:error:[^\n]*\n)*(?:\[\.\.\])?\z'
 stack_inner_regex='\n(?:[0-9A-F]+:error:[^\n]*\n)*[a-z]+: Error loading key'
 
+# The digests dgst signs with an RSA key (PKCS#1 v1.5 has a DigestInfo for
+# each) and with an EC key (every digest but an XOF).
+rsa_digests=(md5 md5-sha1 sha1 sha224 sha256 sha384 sha512 sha512-224 sha512-256 sha3-224 sha3-256
+  sha3-384 sha3-512 ripemd160)
+ec_digests=("${rsa_digests[@]}" sha256-192 blake2b512 blake2s256 keccak-224 keccak-256 keccak-384
+  keccak-512)
+
 # hexseq N [FIRST]: N bytes counting up from FIRST (default 0), as hex.
 hexseq() {
   local i out=
@@ -82,9 +89,11 @@ unhex() {
 # - X25519, X448, ED25519, ED448: keys made from fixed private bytes, the X
 #   keys with a peer; P-256 (with a peer), P-384, P-521: fixed EC keys.
 # - ED25519.sig, ED448.sig: their signatures of msg.txt; P-256.sig: an
-#   ECDSA signature of the digest P-256.digest; P-256.msg.sig and
-#   P-384.msg.sig: deterministic ECDSA signatures (RFC 6979) of msg.txt
-#   under SHA-256 and SHA-384.
+#   ECDSA signature of the digest P-256.digest; P-256.msg.sig,
+#   P-384.msg.sig, and P-521.msg.sig: deterministic ECDSA signatures (RFC
+#   6979) of msg.txt under SHA-256, SHA-384, and SHA-256; P-256.<digest>.sig:
+#   P-256's deterministic signature of msg.txt under each digest dgst signs
+#   with an EC key.
 # - P-256.sec1.pem, P-256.sec1.der, P-521.sec1.pem: those EC keys as SEC 1
 #   ECPrivateKeys, the form `ec` writes and OpenSSL 3.5's pkey -outform DER.
 # - ber-c14.der to ber-c25.der, and ber-c19.pem: an Ed25519 key with the
@@ -94,8 +103,10 @@ unhex() {
 # - RSA, RSA-PSS, RSA-PSS-SHA256 (restricted to SHA-256 and a 32-byte
 #   salt): 2048-bit keys kept as the oracle made them once, in the same four
 #   files; RSA.trad.pem and .der, its PKCS#1 RSAPrivateKey; RSA.pkcs1pub.pem
-#   and .der, its PKCS#1 RSAPublicKey; msg.sha256, the SHA-256 digest of
-#   msg.txt; RSA.sig, its PKCS#1 v1.5 signature, and RSA.raw.sig, the raw
+#   and .der, its PKCS#1 RSAPublicKey; msg.sha256 and msg.sha1, the SHA-256
+#   and SHA-1 digests of msg.txt; RSA.sig, its PKCS#1 v1.5 signature,
+#   RSA.<digest>.sig, its PKCS#1 v1.5 signature of msg.txt under each
+#   digest dgst signs with an RSA key, and RSA.raw.sig, the raw
 #   PKCS#1 v1.5 signature of msg.txt itself; RSA.pss.sig,
 #   RSA.pss-max-sha1.sig, RSA-PSS.sig, RSA-PSS-SHA256.sig: PSS signatures of
 #   the digest, kept as made once.
@@ -106,11 +117,22 @@ unhex() {
 #   digest, kept as made once; RSA-PSS-MGF1-SHA384.sig and RSA.pss0.sig, the
 #   PSS signatures of the digest with no salt, and RSA.x931.sig, the RSA
 #   key's ANSI X9.31 signature of it, which the oracle makes here since they
-#   carry no randomness.
+#   carry no randomness; x931.txt and RSA.x931short.sig, the RSA key's X9.31
+#   signature of it under SHA-256, which starts with a zero byte, with that
+#   byte dropped.
 # - ED25519.enc.pem, RSA.enc.pem, P-256.enc.der: those keys encrypted under
 #   the passphrase `secret`, kept as made once; ED25519.iter600k.pem and
 #   ED25519.iter-over.pem: ED25519 encrypted with 600,000 and 2^31 PBKDF2
 #   iterations; pass.txt: `secret`, then `next`.
+# - DH, DH-peer, DH-short (its secret with DH-peer starts with 00),
+#   DH-privlen (priv_len:300), DHX, DHX-peer: ffdhe2048 keys;
+#   DHX-5114 and DHX-5114-peer: dh_1024_160 DHX keys; DHX-explicit.params.pem
+#   (explicit X9.42 parameters with a seed and counter), DHX-explicit and
+#   DHX-explicit-peer on them; DHX-seed.params.pem (with j and a seed too)
+#   and DHX-seed, a key that carries both; DH-explicit.params.pem (explicit
+#   PKCS #3 parameters with a privateValueLength) and DH-explicit: all kept
+#   as made once, with a .pub each; DH.der, DHX.der, and their .pub.der;
+#   DH.params.pem and DHX.params.pem, ffdhe2048's parameters of each kind.
 # - mu.bin: a 64-byte mu; truncated.pem and garbage.pem: files that hold no
 #   key.
 key_fixtures() {
@@ -410,13 +432,25 @@ PEM
   "$oracle" rsa -in RSA.pem -RSAPublicKey_out -out RSA.pkcs1pub.pem 2>/dev/null
   "$oracle" rsa -in RSA.pem -RSAPublicKey_out -outform DER -out RSA.pkcs1pub.der 2>/dev/null
   "$oracle" dgst -sha256 -binary -out msg.sha256 msg.txt
+  "$oracle" dgst -sha1 -binary -out msg.sha1 msg.txt
   "$oracle" dgst -sha256 -sign RSA.pem -out RSA.sig msg.txt
+  for digest in "${rsa_digests[@]}"; do
+    "$oracle" dgst "-$digest" -sign RSA.pem -out "RSA.$digest.sig" msg.txt
+  done
   "$oracle" pkeyutl -sign -inkey RSA.pem -in msg.txt -out RSA.raw.sig
   "$oracle" pkeyutl -sign -inkey RSA.pem -in msg.sha256 -pkeyopt digest:sha256 \
     -pkeyopt rsa_padding_mode:pss -pkeyopt rsa_pss_saltlen:0 -out RSA.pss0.sig
   "$oracle" pkeyutl -sign -inkey RSA-PSS-MGF1-SHA384.pem -in msg.sha256 -out RSA-PSS-MGF1-SHA384.sig
   "$oracle" pkeyutl -sign -inkey RSA.pem -in msg.sha256 -pkeyopt digest:sha256 \
     -pkeyopt rsa_padding_mode:x931 -out RSA.x931.sig
+  printf 'X9.31 1\n' >x931.txt
+  "$oracle" dgst -sha256 -sign RSA.pem -sigopt rsa_padding_mode:x931 -out x931.sig x931.txt
+  if [ "$(head -c 1 x931.sig | od -An -tx1 | tr -d ' ')" != 00 ]; then
+    echo "cli-cases: the X9.31 signature of x931.txt does not start with 00" >&2
+    exit 1
+  fi
+  tail -c +2 x931.sig >RSA.x931short.sig
+  rm x931.sig
   printf 'secret\nnext\n' >pass.txt
   for set in P-256 P-256-peer P-384 P-521; do
     "$oracle" pkey -in "$set.pem" -outform DER -out "$set.der"
@@ -433,10 +467,205 @@ PEM
     -pkeyopt nonce-type:1 -out P-256.msg.sig
   "$oracle" pkeyutl -sign -inkey P-384.pem -digest sha384 -in msg.txt \
     -pkeyopt nonce-type:1 -out P-384.msg.sig
+  "$oracle" pkeyutl -sign -inkey P-521.pem -rawin -in msg.txt \
+    -pkeyopt nonce-type:1 -out P-521.msg.sig
+  for digest in "${ec_digests[@]}"; do
+    "$oracle" dgst "-$digest" -sign P-256.pem -sigopt nonce-type:1 -out "P-256.$digest.sig" msg.txt
+  done
   "$oracle" ec -in P-256.pem -out P-256.sec1.pem 2>/dev/null
   "$oracle" ec -in P-256.pem -outform DER -out P-256.sec1.der 2>/dev/null
   "$oracle" ec -in P-521.pem -out P-521.sec1.pem 2>/dev/null
   ber_fixtures
+  # DH and DHX keys and parameters, made once by the oracle and kept as
+  # written: ffdhe2048 keys of each kind with a peer, a DH one whose secret
+  # with DH-peer starts with a zero byte, and a DH one made with
+  # priv_len:300; DHX keys of dh_1024_160 with a peer; explicit 1024-bit
+  # X9.42 parameters with a 160-bit q, a seed, and a counter, a key on them
+  # with a peer, and the same parameters with j and a seed of their own,
+  # with a key that carries both; and explicit 512-bit PKCS #3 parameters
+  # with a privateValueLength, with a key made with priv_len:200.
+  cat >DH.pem <<'PEM'
+-----BEGIN PRIVATE KEY-----
+MIIBPwIBADCCARcGCSqGSIb3DQEDATCCAQgCggEBAP//////////rfhUWKK7Spqv
+3FYgJz088di5xYPOLTaVqeE2QRRkM/vMk53OJJs++X0v42NjDHXY9oGyAq7EYXrT
+3x7V1f1lYSQz9R9fBm7QhWNlVT3tGvO1VxNef1fJNZhPDHDg5ot34qaJ2vPv6HId
+8VihNq3nNTCsyk9IOnl6vAqxgrMk+2HRCKlLssjj+7lq2rdg1/RoHU9Co945TfSu
+Vu3nY3K7GQsHp8juCm1wngL84c334uzANATNKDQvYZFy/pzphYP/jk8SMu7ygYPD
+/jsbTG+tczu1/LwuwiAFxY7xg30Wg7LG80omwbLv+ohrQjhhKFyX//////////8C
+AQIEHwIdANwujcoBP5Ly0zcR1+NkpP7+NchPTyxVegHsBJU=
+-----END PRIVATE KEY-----
+PEM
+  cat >DH-peer.pem <<'PEM'
+-----BEGIN PRIVATE KEY-----
+MIIBPwIBADCCARcGCSqGSIb3DQEDATCCAQgCggEBAP//////////rfhUWKK7Spqv
+3FYgJz088di5xYPOLTaVqeE2QRRkM/vMk53OJJs++X0v42NjDHXY9oGyAq7EYXrT
+3x7V1f1lYSQz9R9fBm7QhWNlVT3tGvO1VxNef1fJNZhPDHDg5ot34qaJ2vPv6HId
+8VihNq3nNTCsyk9IOnl6vAqxgrMk+2HRCKlLssjj+7lq2rdg1/RoHU9Co945TfSu
+Vu3nY3K7GQsHp8juCm1wngL84c334uzANATNKDQvYZFy/pzphYP/jk8SMu7ygYPD
+/jsbTG+tczu1/LwuwiAFxY7xg30Wg7LG80omwbLv+ohrQjhhKFyX//////////8C
+AQIEHwIdAIDWIlaL10l4cGASQ1pVbtR8GaEKFfDlXFuRNh8=
+-----END PRIVATE KEY-----
+PEM
+  cat >DH-short.pem <<'PEM'
+-----BEGIN PRIVATE KEY-----
+MIIBPgIBADCCARcGCSqGSIb3DQEDATCCAQgCggEBAP//////////rfhUWKK7Spqv
+3FYgJz088di5xYPOLTaVqeE2QRRkM/vMk53OJJs++X0v42NjDHXY9oGyAq7EYXrT
+3x7V1f1lYSQz9R9fBm7QhWNlVT3tGvO1VxNef1fJNZhPDHDg5ot34qaJ2vPv6HId
+8VihNq3nNTCsyk9IOnl6vAqxgrMk+2HRCKlLssjj+7lq2rdg1/RoHU9Co945TfSu
+Vu3nY3K7GQsHp8juCm1wngL84c334uzANATNKDQvYZFy/pzphYP/jk8SMu7ygYPD
+/jsbTG+tczu1/LwuwiAFxY7xg30Wg7LG80omwbLv+ohrQjhhKFyX//////////8C
+AQIEHgIcQIpaxUwgDyRGrAcknT+C8WGuWpLn36GmMLswaQ==
+-----END PRIVATE KEY-----
+PEM
+  cat >DH-privlen.pem <<'PEM'
+-----BEGIN PRIVATE KEY-----
+MIIBTAIBADCCARsGCSqGSIb3DQEDATCCAQwCggEBAP//////////rfhUWKK7Spqv
+3FYgJz088di5xYPOLTaVqeE2QRRkM/vMk53OJJs++X0v42NjDHXY9oGyAq7EYXrT
+3x7V1f1lYSQz9R9fBm7QhWNlVT3tGvO1VxNef1fJNZhPDHDg5ot34qaJ2vPv6HId
+8VihNq3nNTCsyk9IOnl6vAqxgrMk+2HRCKlLssjj+7lq2rdg1/RoHU9Co945TfSu
+Vu3nY3K7GQsHp8juCm1wngL84c334uzANATNKDQvYZFy/pzphYP/jk8SMu7ygYPD
+/jsbTG+tczu1/LwuwiAFxY7xg30Wg7LG80omwbLv+ohrQjhhKFyX//////////8C
+AQICAgEsBCgCJgjAYU/A7aR5vTROz8i3hvxNSTp6Maz/Ol6pong1p1PSCd3htC55
+-----END PRIVATE KEY-----
+PEM
+  cat >DHX.pem <<'PEM'
+-----BEGIN PRIVATE KEY-----
+MIICQAIBADCCAhkGByqGSM4+AgEwggIMAoIBAQD//////////634VFiiu0qar9xW
+ICc9PPHYucWDzi02lanhNkEUZDP7zJOdziSbPvl9L+NjYwx12PaBsgKuxGF6098e
+1dX9ZWEkM/UfXwZu0IVjZVU97RrztVcTXn9XyTWYTwxw4OaLd+Kmidrz7+hyHfFY
+oTat5zUwrMpPSDp5erwKsYKzJPth0QipS7LI4/u5atq3YNf0aB1PQqPeOU30rlbt
+52NyuxkLB6fI7gptcJ4C/OHN9+LswDQEzSg0L2GRcv6c6YWD/45PEjLu8oGDw/47
+G0xvrXM7tfy8LsIgBcWO8YN9FoOyxvNKJsGy7/qIa0I4YShcl///////////AgEC
+AoIBAH//////////1vwqLFFdpU1X7isQE56eeOxc4sHnFptK1PCbIIoyGf3mSc7n
+Ek2ffL6X8bGxhjrse0DZAVdiML1p749q6v6ysJIZ+o+vgzdoQrGyqp72jXnaq4mv
+P6vkmswnhjhwc0W78VNE7Xn39DkO+KxQm1bzmphWZSekHTy9XgVYwVmSfbDohFSl
+2WRx/dy1bVuwa/o0DqehUe8cpvpXK3bzsbldjIWD0+R3BTa4TwF+cOb78XZgGgJm
+lBoXsMi5f050wsH/xyeJGXd5QMHh/x2NpjfWuZ3a/l4XYRAC4sd4wb6LQdljeaUT
+YNl3/UQ1oRwwlC5L//////////8EHgIcZymAP5jtFoTihDrRFGZScswLT6ynF/2u
+OxLaTQ==
+-----END PRIVATE KEY-----
+PEM
+  cat >DHX-peer.pem <<'PEM'
+-----BEGIN PRIVATE KEY-----
+MIICQQIBADCCAhkGByqGSM4+AgEwggIMAoIBAQD//////////634VFiiu0qar9xW
+ICc9PPHYucWDzi02lanhNkEUZDP7zJOdziSbPvl9L+NjYwx12PaBsgKuxGF6098e
+1dX9ZWEkM/UfXwZu0IVjZVU97RrztVcTXn9XyTWYTwxw4OaLd+Kmidrz7+hyHfFY
+oTat5zUwrMpPSDp5erwKsYKzJPth0QipS7LI4/u5atq3YNf0aB1PQqPeOU30rlbt
+52NyuxkLB6fI7gptcJ4C/OHN9+LswDQEzSg0L2GRcv6c6YWD/45PEjLu8oGDw/47
+G0xvrXM7tfy8LsIgBcWO8YN9FoOyxvNKJsGy7/qIa0I4YShcl///////////AgEC
+AoIBAH//////////1vwqLFFdpU1X7isQE56eeOxc4sHnFptK1PCbIIoyGf3mSc7n
+Ek2ffL6X8bGxhjrse0DZAVdiML1p749q6v6ysJIZ+o+vgzdoQrGyqp72jXnaq4mv
+P6vkmswnhjhwc0W78VNE7Xn39DkO+KxQm1bzmphWZSekHTy9XgVYwVmSfbDohFSl
+2WRx/dy1bVuwa/o0DqehUe8cpvpXK3bzsbldjIWD0+R3BTa4TwF+cOb78XZgGgJm
+lBoXsMi5f050wsH/xyeJGXd5QMHh/x2NpjfWuZ3a/l4XYRAC4sd4wb6LQdljeaUT
+YNl3/UQ1oRwwlC5L//////////8EHwIdAcI0QyWWAvocDddeXgs9zZP1olRnSb+b
+AxGkWQE=
+-----END PRIVATE KEY-----
+PEM
+  cat >DHX-5114.pem <<'PEM'
+-----BEGIN PRIVATE KEY-----
+MIIBTAIBADCCASwGByqGSM4+AgEwggEfAoGBALELj5aggOAd3pLeXq5dVOxSyZ+8
++wajxppqncpS0jthYHPihnWiPRiYOO8eLuZSwBPstK6pBhEjJJdcPNSbg7+sy919
+kMS9cJhIjpwhmnNyTv/W+uVkRzj6oxpP9VvMwKFRr18NyLS9Rb833zZcGmXmjP2n
+bU2nCN8fsrwuSkNxAoGBAKTRy9XD/TQSZ2WkQu+5mQX4EE3SWKxQf9ZAbP8UJm0x
+Jm/qHlxBVkt3fmkPVQTyExYCF7SwG4hqXpFUf54nSfTX+9fTuaku4ZCdDSJj+Ap2
+pqJMCHoJH1MdvwoBabaiitZipNGOc6+jLXedWRjQi8iFj03O+XwqJIVebusis7Ll
+AhUA9Riqh4Go3yeKuk59ZLfLnUlGI1MEFwIVAPCtVIJKoEHujxcTzNRI8xufGPGT
+-----END PRIVATE KEY-----
+PEM
+  cat >DHX-5114-peer.pem <<'PEM'
+-----BEGIN PRIVATE KEY-----
+MIIBTAIBADCCASwGByqGSM4+AgEwggEfAoGBALELj5aggOAd3pLeXq5dVOxSyZ+8
++wajxppqncpS0jthYHPihnWiPRiYOO8eLuZSwBPstK6pBhEjJJdcPNSbg7+sy919
+kMS9cJhIjpwhmnNyTv/W+uVkRzj6oxpP9VvMwKFRr18NyLS9Rb833zZcGmXmjP2n
+bU2nCN8fsrwuSkNxAoGBAKTRy9XD/TQSZ2WkQu+5mQX4EE3SWKxQf9ZAbP8UJm0x
+Jm/qHlxBVkt3fmkPVQTyExYCF7SwG4hqXpFUf54nSfTX+9fTuaku4ZCdDSJj+Ap2
+pqJMCHoJH1MdvwoBabaiitZipNGOc6+jLXedWRjQi8iFj03O+XwqJIVebusis7Ll
+AhUA9Riqh4Go3yeKuk59ZLfLnUlGI1MEFwIVAOWNmOupg2QkipqC9PmaE94b2MUz
+-----END PRIVATE KEY-----
+PEM
+  cat >DHX-explicit.params.pem <<'PEM'
+-----BEGIN X9.42 DH PARAMETERS-----
+MIIBPAKBgQDafSum8rchnLmVsYP8yv9yxjfUmg7blaxBh0S5GLWh3roZULCybNY+
+uL/1DwC6MV5MSwU4qS63uc7pHTM4bY9g8aUjaqccMdXoioInBQdk9Vu2bK8uQnQ3
+T+pSPjacdJ440U/rtdFGTmD0eA5mmJbCWcsbHC6nf9D2E7vzDUCa/QKBgQCVtPmp
+oTZcfLwkkq2TiNQc/6RdMutuFWQlAP6wYjUJWJdvwgRj6P5IsPs5yvX0GBNLD8MA
+Bt4lq7Gg6YA9bDLV+L3cLvKnhndhj1DuNfOeQnTe0mSlDyGiuLpyOC1FxwyGTSf3
+gwbDGY3oiDKYw40cuFru3EhaUJcMPOO1HQ6x4wIVAI+EKwjfeCqH8NzKdBIasNER
+oELTMBsDFQAq2qfW3RbtBjtfOOS942Ep38JNWgICAVQ=
+-----END X9.42 DH PARAMETERS-----
+PEM
+  cat >DHX-explicit.pem <<'PEM'
+-----BEGIN PRIVATE KEY-----
+MIIBTAIBADCCASwGByqGSM4+AgEwggEfAoGBANp9K6bytyGcuZWxg/zK/3LGN9Sa
+DtuVrEGHRLkYtaHeuhlQsLJs1j64v/UPALoxXkxLBTipLre5zukdMzhtj2DxpSNq
+pxwx1eiKgicFB2T1W7Zsry5CdDdP6lI+Npx0njjRT+u10UZOYPR4DmaYlsJZyxsc
+Lqd/0PYTu/MNQJr9AoGBAJW0+amhNlx8vCSSrZOI1Bz/pF0y624VZCUA/rBiNQlY
+l2/CBGPo/kiw+znK9fQYE0sPwwAG3iWrsaDpgD1sMtX4vdwu8qeGd2GPUO41855C
+dN7SZKUPIaK4unI4LUXHDIZNJ/eDBsMZjeiIMpjDjRy4Wu7cSFpQlww847UdDrHj
+AhUAj4QrCN94Kofw3Mp0Ehqw0RGgQtMEFwIVAIi7UzUrMzuhm4cfDlo4DhdxRNxX
+-----END PRIVATE KEY-----
+PEM
+  cat >DHX-explicit-peer.pem <<'PEM'
+-----BEGIN PRIVATE KEY-----
+MIIBSwIBADCCASwGByqGSM4+AgEwggEfAoGBANp9K6bytyGcuZWxg/zK/3LGN9Sa
+DtuVrEGHRLkYtaHeuhlQsLJs1j64v/UPALoxXkxLBTipLre5zukdMzhtj2DxpSNq
+pxwx1eiKgicFB2T1W7Zsry5CdDdP6lI+Npx0njjRT+u10UZOYPR4DmaYlsJZyxsc
+Lqd/0PYTu/MNQJr9AoGBAJW0+amhNlx8vCSSrZOI1Bz/pF0y624VZCUA/rBiNQlY
+l2/CBGPo/kiw+znK9fQYE0sPwwAG3iWrsaDpgD1sMtX4vdwu8qeGd2GPUO41855C
+dN7SZKUPIaK4unI4LUXHDIZNJ/eDBsMZjeiIMpjDjRy4Wu7cSFpQlww847UdDrHj
+AhUAj4QrCN94Kofw3Mp0Ehqw0RGgQtMEFgIUURcP3ZS9PBp+6wa8wagqOIxk2B8=
+-----END PRIVATE KEY-----
+PEM
+  cat >DHX-seed.params.pem <<'PEM'
+-----BEGIN X9.42 DH PARAMETERS-----
+MIIBqwKBgQDafSum8rchnLmVsYP8yv9yxjfUmg7blaxBh0S5GLWh3roZULCybNY+
+uL/1DwC6MV5MSwU4qS63uc7pHTM4bY9g8aUjaqccMdXoioInBQdk9Vu2bK8uQnQ3
+T+pSPjacdJ440U/rtdFGTmD0eA5mmJbCWcsbHC6nf9D2E7vzDUCa/QKBgQCVtPmp
+oTZcfLwkkq2TiNQc/6RdMutuFWQlAP6wYjUJWJdvwgRj6P5IsPs5yvX0GBNLD8MA
+Bt4lq7Gg6YA9bDLV+L3cLvKnhndhj1DuNfOeQnTe0mSlDyGiuLpyOC1FxwyGTSf3
+gwbDGY3oiDKYw40cuFru3EhaUJcMPOO1HQ6x4wIVAI+EKwjfeCqH8NzKdBIasNER
+oELTAm0BhbvlmQzN7YHd50OelSFVJAWYXX+Pw9/NpGRb5rIerAKDbnfyek8WRZfq
+HS5zE8RRTR348QV2jjwJuA4P5Cq5qahzEA1tz30/b5NWFB1a6s++EAaxcGjDmHUX
+7zLGvxgmGW6WPpdXb3Wq+IOUMBsDFQAAAQIDBAUGBwgJCgsMDQ4PEBESEwICAVQ=
+-----END X9.42 DH PARAMETERS-----
+PEM
+  cat >DHX-seed.pem <<'PEM'
+-----BEGIN PRIVATE KEY-----
+MIIB1wIBADCCAbgGByqGSM4+AgEwggGrAoGBANp9K6bytyGcuZWxg/zK/3LGN9Sa
+DtuVrEGHRLkYtaHeuhlQsLJs1j64v/UPALoxXkxLBTipLre5zukdMzhtj2DxpSNq
+pxwx1eiKgicFB2T1W7Zsry5CdDdP6lI+Npx0njjRT+u10UZOYPR4DmaYlsJZyxsc
+Lqd/0PYTu/MNQJr9AoGBAJW0+amhNlx8vCSSrZOI1Bz/pF0y624VZCUA/rBiNQlY
+l2/CBGPo/kiw+znK9fQYE0sPwwAG3iWrsaDpgD1sMtX4vdwu8qeGd2GPUO41855C
+dN7SZKUPIaK4unI4LUXHDIZNJ/eDBsMZjeiIMpjDjRy4Wu7cSFpQlww847UdDrHj
+AhUAj4QrCN94Kofw3Mp0Ehqw0RGgQtMCbQGFu+WZDM3tgd3nQ56VIVUkBZhdf4/D
+382kZFvmsh6sAoNud/J6TxZFl+odLnMTxFFNHfjxBXaOPAm4Dg/kKrmpqHMQDW3P
+fT9vk1YUHVrqz74QBrFwaMOYdRfvMsa/GCYZbpY+l1dvdar4g5QwGwMVAAABAgME
+BQYHCAkKCwwNDg8QERITAgIBVAQWAhR5/eLjBrhh1DQJAUYiHzuul4FYOA==
+-----END PRIVATE KEY-----
+PEM
+  cat >DH-explicit.params.pem <<'PEM'
+-----BEGIN DH PARAMETERS-----
+MEkCQQDU6uThmzF+mjD5Sk3hM3ZEnbmwdRuLhQSetNYxWptdm4wnMkjsEVyI661F
+ysX7UTAJ055sjiX5YmoJQdKRHyRfAgECAgF9
+-----END DH PARAMETERS-----
+PEM
+  cat >DH-explicit.pem <<'PEM'
+-----BEGIN PRIVATE KEY-----
+MHoCAQAwVwYJKoZIhvcNAQMBMEoCQQDU6uThmzF+mjD5Sk3hM3ZEnbmwdRuLhQSe
+tNYxWptdm4wnMkjsEVyI661FysX7UTAJ055sjiX5YmoJQdKRHyRfAgECAgIAyAQc
+AhoAn49odsMSA+byTItp8ar3mFqJycwZqhB32g==
+-----END PRIVATE KEY-----
+PEM
+  for set in DH DH-peer DH-short DH-privlen DHX DHX-peer DHX-5114 DHX-5114-peer DHX-explicit \
+    DHX-explicit-peer DHX-seed DH-explicit; do
+    "$oracle" pkey -in "$set.pem" -pubout -out "$set.pub"
+  done
+  for set in DH DHX; do
+    "$oracle" pkey -in "$set.pem" -outform DER -out "$set.der"
+    "$oracle" pkey -in "$set.pem" -pubout -outform DER -out "$set.pub.der"
+    "$oracle" genpkey -genparam -algorithm "$set" -pkeyopt group:ffdhe2048 -out "$set.params.pem"
+  done
   unhex 3046022100fa235e8a5670ec410c0c6535102bce92c5d90e3cb3dc32bef5654cf93c70d239022100d8bacf9640c6948db2457124af6e4a1fe7dc3d611376579c13e469109a951b44 P-256.sig
   head -n 3 ML-DSA-44.pem >truncated.pem
   printf 'not a key\n' >garbage.pem

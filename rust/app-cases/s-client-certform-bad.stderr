@@ -1,0 +1,4 @@
+s_client: Bad format "pkcs12"; must be one of:  pem der
+s_client: Invalid format "pkcs12" for option -certform
+s_client: Use -help for summary.
+[..]

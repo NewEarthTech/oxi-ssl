@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["enc", "-aria-256-ctr", "-K", "05", "-iv", "ffffffffffffffffffffffffffffffff", "-a", "-in", "enc/big.bin", "-out", "out.b64"]
+status.code = 0
+fs.sandbox = true

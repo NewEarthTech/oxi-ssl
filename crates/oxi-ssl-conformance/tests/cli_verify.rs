@@ -133,12 +133,33 @@ const DIFFERENCES: &[(&str, &str, &str)] = &[
         "with -partial_chain a target the trust store holds is a trust anchor and ends the path, so -show_chain prints it alone; both oracles build on to its issuer in the store and print both, with the same verdict",
     ),
     (
+        "revocation/capath/revoking-then-undecodable-block-in-one-file",
+        "",
+        UNREADABLE_CAPATH_CRL,
+    ),
+    (
+        "revocation/capath/clean-then-undecodable",
+        "",
+        UNREADABLE_CAPATH_CRL,
+    ),
+    (
+        "revocation/capath/undecodable-then-revoking",
+        "",
+        UNREADABLE_CAPATH_CRL,
+    ),
+    (
+        "revocation/capath/der-clean-then-null-params-both-clean",
+        "",
+        "RFC 8410 section 3: an Ed25519 AlgorithmIdentifier has no parameters, so the X.509 library reads one with NULL parameters as an unknown algorithm and fails the CRL's signature (8); both oracles verify it whatever its parameters when the identifiers in and outside the TBSCertList match",
+    ),
+    (
         "bettertls::nameconstraints::*",
         "",
         "RFC 5280 4.2.1.6: an iPAddress in a subjectAltName is 4 or 16 octets, so a 23-octet one breaks the profile (41) before the host name is compared; both oracles skip it and report the host mismatch (62)",
     ),
 ];
 
+const UNREADABLE_CAPATH_CRL: &str = "a -CApath CRL file that does not read might hold the CRL that revokes, so the X.509 library uses no CRL for its issuer (3); both oracles use the blocks before the one that does not decode and go on to the next file";
 const PQ_KEY_USAGE: &str = "RFC 9881 section 5, RFC 9909 section 6 and RFC 9935 section 5: an ML-DSA or SLH-DSA key only signs and an ML-KEM key only enciphers keys, so this keyUsage is inconsistent (41); both oracles accept it";
 const P224: &str = "P-224 and P-192: oxi-ssl-pkey has P-256, P-384 and P-521 only, so a CA key on another curve does not decode (6)";
 const POLICY_START: &str = "RFC 5280 6.1.1 (c): the user-initial-policy-set is anyPolicy unless -policy names others; OpenSSL starts from an empty set";

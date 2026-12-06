@@ -1,0 +1,4 @@
+s_client: Bad format "XYZ"
+s_client: Invalid format "XYZ" for option -keyform
+s_client: Use -help for summary.
+[..]

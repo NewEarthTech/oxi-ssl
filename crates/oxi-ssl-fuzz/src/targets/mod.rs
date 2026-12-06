@@ -2,11 +2,17 @@
 
 mod ber;
 mod cli;
+mod cms;
 mod config;
+mod crl;
 mod der;
+mod dh;
 mod handshake;
+mod handshake12;
 mod keys;
 mod pem;
+mod request;
+mod revocation;
 mod selftest;
 mod symm;
 mod tls;
@@ -177,7 +183,7 @@ pub const TARGETS: &[Target] = &[
     },
     Target {
         name: "tls-server",
-        about: "a TLS 1.3 server fed client flights: ClientHellos, sealed client flights, 0-RTT data on a resumption, and sealed post-handshake records",
+        about: "a TLS 1.3 server fed client flights: ClientHellos, sealed client flights, 0-RTT data on a resumption, and sealed post-handshake records; s_server's ClientHello reader reads the ClientHellos too",
         format: Format::Tls,
         seeds: &["crates/oxi-ssl-fuzz/corpus/tls-server/*"],
         generate: handshake::server_seeds,
@@ -200,6 +206,32 @@ pub const TARGETS: &[Target] = &[
         memory_mb: 512,
         timeout_ms: 10_000,
         run: handshake::client_role,
+    },
+    Target {
+        name: "tls12-server",
+        about: "a TLS 1.2 server fed client flights in 10 suites: ClientHellos, second flights, sealed post-handshake records, and resumptions by ticket and session ID",
+        format: Format::Tls,
+        seeds: &["crates/oxi-ssl-fuzz/corpus/tls12-server/*"],
+        generate: handshake12::server_seeds,
+        invariant: Invariant::NoPanic,
+        max_len: 1 << 16,
+        files: &[],
+        memory_mb: 512,
+        timeout_ms: 10_000,
+        run: handshake12::server_role,
+    },
+    Target {
+        name: "tls12-client",
+        about: "a TLS 1.2 client fed server flights in 10 suites: first and last flights, sealed post-handshake records, and resumed flights by ticket and session ID",
+        format: Format::Tls,
+        seeds: &["crates/oxi-ssl-fuzz/corpus/tls12-client/*"],
+        generate: handshake12::client_seeds,
+        invariant: Invariant::NoPanic,
+        max_len: 1 << 16,
+        files: &[],
+        memory_mb: 512,
+        timeout_ms: 10_000,
+        run: handshake12::client_role,
     },
     Target {
         name: "key-wrap",
@@ -236,6 +268,19 @@ pub const TARGETS: &[Target] = &[
         run: cli::run,
     },
     Target {
+        name: "cli-verify",
+        about: "the CLI's verify over NUL-separated arguments, with the 4.1.1 path and CRL fixtures to read",
+        format: Format::Args,
+        seeds: &["crates/oxi-ssl-fuzz/corpus/cli-verify/*"],
+        generate: cli::verify_seeds,
+        invariant: Invariant::NoPanic,
+        max_len: 4096,
+        files: &cli::VERIFY_FILES,
+        memory_mb: 512,
+        timeout_ms: 10_000,
+        run: cli::verify,
+    },
+    Target {
         name: "config",
         about: "configuration files: sections, quoting, escapes, expansion, .include and .pragma, every section built as extensions",
         format: Format::Pem,
@@ -270,6 +315,89 @@ pub const TARGETS: &[Target] = &[
         memory_mb: 512,
         timeout_ms: 10_000,
         run: x509::run,
+    },
+    Target {
+        name: "cms",
+        about: "CMS and PKCS #7 messages from BER and PEM, written back; their DER rewrite read again; every signer's attributes and signatures checked",
+        format: Format::Der,
+        seeds: &[
+            "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/cms/sign/*/*.der",
+            "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/cms/smime/*/*.der",
+            "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/cms/pkcs7/*.der",
+            "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/cms/other/*.der",
+            "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/cms/crafted/*.der",
+            "crates/oxi-ssl-fuzz/corpus/cms/*",
+        ],
+        generate: no_seeds,
+        invariant: Invariant::RoundTrip,
+        max_len: 1 << 17,
+        files: &[],
+        memory_mb: 512,
+        timeout_ms: 10_000,
+        run: cms::run,
+    },
+    Target {
+        name: "request",
+        about: "CertificateRequest from DER and PEM with every attribute and extension view, its self-signature, and the request built again",
+        format: Format::Der,
+        seeds: &[
+            "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/x509-csr/*/*.csr.der",
+            "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/x509-csr/*/*.csr.pem",
+            "crates/oxi-ssl-conformance/vectors/oracle-der/csr.*",
+            "crates/oxi-ssl-fuzz/corpus/request/*",
+        ],
+        generate: no_seeds,
+        invariant: Invariant::RoundTrip,
+        max_len: 1 << 17,
+        files: &[],
+        memory_mb: 512,
+        timeout_ms: 10_000,
+        run: request::run,
+    },
+    Target {
+        name: "crl",
+        about: "CertificateRevocationList from DER and PEM with every entry and extension view, find, the signature, and the CRL built again",
+        format: Format::Der,
+        seeds: &[
+            "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/x509-crl/crl/*/*.crl.der",
+            "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/x509-crl/crl/*/*.crl.pem",
+            "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/x509-crl/revocation/*/*/*.crl.pem",
+            "crates/oxi-ssl-conformance/vectors/oracle-der/crl.*",
+            "crates/oxi-ssl-fuzz/corpus/crl/*",
+        ],
+        generate: no_seeds,
+        invariant: Invariant::RoundTrip,
+        max_len: 1 << 17,
+        files: &[],
+        memory_mb: 512,
+        timeout_ms: 10_000,
+        run: crl::run,
+    },
+    Target {
+        name: "revocation",
+        about: "verify with CRL checks on the 4.1.1 revocation fixtures' chain, over fuzzed CRLs signed with its keys",
+        format: Format::Der,
+        seeds: &["crates/oxi-ssl-fuzz/corpus/revocation/*"],
+        generate: revocation::seeds,
+        invariant: Invariant::NoPanic,
+        max_len: 1 << 16,
+        files: &[],
+        memory_mb: 512,
+        timeout_ms: 10_000,
+        run: revocation::run,
+    },
+    Target {
+        name: "dh-params",
+        about: "DhParameters, PKCS #3 and X9.42, from DER and PEM, written back",
+        format: Format::Der,
+        seeds: &["crates/oxi-ssl-fuzz/corpus/dh-params/*"],
+        generate: dh::seeds,
+        invariant: Invariant::RoundTrip,
+        max_len: 1 << 14,
+        files: &[],
+        memory_mb: 512,
+        timeout_ms: 30_000,
+        run: dh::run,
     },
     Target {
         name: "tls-records",

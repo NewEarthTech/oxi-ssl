@@ -1,0 +1,20 @@
+[package]
+name = "oxi-ssl-ct-outside"
+description = "Code outside the crate that the constant-time scanner's self-test scans (crates/oxi-ssl-ct-probes)"
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# On when the crate is built on its own, off when the probes take it, as the
+# library crates take each other without `std`: the two builds the
+# self-test makes then give the crate's symbols different hashes, as the
+# workspace's builds do, which the scanner reads past.
+[features]
+default = ["standalone"]
+standalone = []
+
+[lints]
+workspace = true

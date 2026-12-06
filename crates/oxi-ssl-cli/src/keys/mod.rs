@@ -61,8 +61,9 @@ pub fn text_or_hex(hex: bool, value: &[u8]) -> Option<Zeroizing<Vec<u8>>> {
 
 /// An integer parameter as the oracle reads it: an optional `-`, then
 /// `0x` or `0X` and hex digits, or decimal digits, at least one, and
-/// anything after the digits ignored. The number must fit in 32 bits.
-pub fn int_value(text: &[u8]) -> Option<i32> {
+/// anything after the digits ignored. Its sign, and its magnitude, which
+/// must fit in 64 bits.
+pub fn signed_magnitude(text: &[u8]) -> Option<(bool, u64)> {
     let (negative, rest) = match text.strip_prefix(b"-") {
         Some(rest) => (true, rest),
         None => (false, text),
@@ -79,8 +80,24 @@ pub fn int_value(text: &[u8]) -> Option<i32> {
         .position(|&byte| !char::from(byte).is_digit(radix))
         .unwrap_or(digits.len());
     let digits = std::str::from_utf8(digits.get(..end)?).ok()?;
-    let magnitude = i64::from_str_radix(digits, radix).ok()?;
+    Some((negative, u64::from_str_radix(digits, radix).ok()?))
+}
+
+/// An integer parameter as [`signed_magnitude`] reads it, which must fit
+/// in 32 bits.
+pub fn int_value(text: &[u8]) -> Option<i32> {
+    let (negative, magnitude) = signed_magnitude(text)?;
+    let magnitude = i64::try_from(magnitude).ok()?;
     i32::try_from(if negative { -magnitude } else { magnitude }).ok()
+}
+
+/// An unsigned integer parameter as [`signed_magnitude`] reads it, with no
+/// sign, which must fit in 32 bits.
+pub fn uint_value(text: &[u8]) -> Option<u32> {
+    match signed_magnitude(text)? {
+        (false, magnitude) => u32::try_from(magnitude).ok(),
+        (true, _) => None,
+    }
 }
 
 /// A switch the signature parameters take as an integer: on for every
@@ -91,7 +108,7 @@ pub fn switch(value: i32) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{hex_bytes, int_value, split_pkeyopt, switch};
+    use super::{hex_bytes, int_value, split_pkeyopt, switch, uint_value};
 
     #[test]
     fn hex_takes_pairs_of_digits_only() {
@@ -144,6 +161,40 @@ mod tests {
                 Some(i32::MAX),
                 None,
                 Some(i32::MIN),
+            ]
+        );
+    }
+
+    #[test]
+    fn unsigned_integers_take_no_sign_and_all_32_bits() {
+        let parsed: Vec<Option<u32>> = [
+            "1",
+            "0x1",
+            "1x",
+            "01",
+            "4294967295",
+            "4294967296",
+            "-1",
+            "+1",
+            " 1",
+            "",
+        ]
+        .into_iter()
+        .map(|text| uint_value(text.as_bytes()))
+        .collect();
+        assert_eq!(
+            parsed,
+            [
+                Some(1),
+                Some(1),
+                Some(1),
+                Some(1),
+                Some(u32::MAX),
+                None,
+                None,
+                None,
+                None,
+                None
             ]
         );
     }

@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["enc", "-camellia-192-cfb1", "-K", "01", "-iv", "02", "-a", "-in", "enc/bytes.bin"]
+status.code = 0
+fs.sandbox = true

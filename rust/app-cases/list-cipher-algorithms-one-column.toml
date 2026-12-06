@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["list", "-1", "-cipher-algorithms", "-select", "aria-128-ecb"]
+status.code = 0
+fs.sandbox = true

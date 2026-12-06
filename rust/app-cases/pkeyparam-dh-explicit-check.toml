@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["pkeyparam", "-in", "keys/DH-explicit.params.pem", "-check", "-noout"]
+status.code = 0
+fs.sandbox = true

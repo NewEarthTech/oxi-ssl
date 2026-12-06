@@ -162,10 +162,15 @@ impl PrivateKey {
         let bits = draw.bits();
         let mut x = Uint::zero(bits.div_ceil(64));
         let mut candidate = Zeroizing::new(vec![0u8; bits.div_ceil(8)]);
-        wiping_stack(|| {
+        // The closure holds the buffer itself, its length included, rather
+        // than a pointer to the vector, so the constant-time scan
+        // (scripts/ct-scans/dh.scan) reads the length where the closure
+        // keeps it and not behind a pointer, which it takes for the heap.
+        let (key, buffer, draw) = (&mut x, &mut candidate[..], &draw);
+        wiping_stack(move || {
             for _ in 0..ATTEMPTS {
-                rng.fill_bytes(&mut candidate)?;
-                if assign_candidate(&mut x, &mut candidate, &draw) {
+                crate::reveal::draw_secret(rng, buffer)?;
+                if assign_candidate(key, buffer, draw) {
                     return Ok(());
                 }
             }
@@ -348,7 +353,7 @@ fn assign_candidate(x: &mut Uint, c: &mut [u8], draw: &Draw) -> bool {
         Draw::Below { limit, .. } => {
             let keep = !x.ct_gt(limit);
             x.add_assign(&Uint::one(1));
-            bool::from(keep)
+            crate::reveal::reveal(keep)
         }
     }
 }

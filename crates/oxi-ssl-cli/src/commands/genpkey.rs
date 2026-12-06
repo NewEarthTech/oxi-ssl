@@ -14,16 +14,18 @@
 //! asked for when the key is written. RSA keys take `rsa_keygen_bits`,
 //! `rsa_keygen_pubexp`, and `rsa_keygen_primes`, two only; RSA-PSS keys
 //! take those and the restrictions `rsa_pss_keygen_md`,
-//! `rsa_pss_keygen_mgf1_md`, and `rsa_pss_keygen_saltlen`.
+//! `rsa_pss_keygen_mgf1_md`, and `rsa_pss_keygen_saltlen`. DH and DHX keys
+//! take a named group, by `group`, `dh_param`, or `dh_rfc5114` (1 to 3 for
+//! RFC 5114's groups), and `priv_len`, which a DH key's file records.
 //!
-//! Not here: parameter generation (`-genparam`, `-paramfile`), RSA keys of
-//! more than two primes, and the provider and random-state options other
-//! than `-provparam`.
+//! Not here: parameter generation (`-genparam`, `-paramfile`, and DH's
+//! settings for it), RSA keys of more than two primes, and the provider and
+//! random-state options other than `-provparam`.
 
 use oxi_ssl::hash::Algorithm;
-use oxi_ssl::pkcs::{KeyAlgorithm, Pbes2Cipher, PrivateKey, RsaPssParameters};
-use oxi_ssl::pkey::ec;
+use oxi_ssl::pkcs::{KeyAlgorithm, Pbes2Cipher, Pkcs3, PrivateKey, RsaPssParameters, X942};
 use oxi_ssl::pkey::rsa::{F4, RsaPrivateKey};
+use oxi_ssl::pkey::{dh, ec};
 use oxi_ssl::pkey::{ed448, ed25519, ml_dsa, ml_kem, slh_dsa, x448, x25519};
 use oxi_ssl::rand::SystemRng;
 use zeroize::Zeroizing;
@@ -35,7 +37,7 @@ use crate::keys::file::{Access, create_output};
 use crate::keys::pass::{self, PASSWORD_FAILURE};
 use crate::keys::table::KeyType;
 use crate::keys::write::{self, Encoding};
-use crate::keys::{int_value, split_pkeyopt, text, text_or_hex};
+use crate::keys::{int_value, signed_magnitude, split_pkeyopt, text, text_or_hex};
 use crate::opts::{Entry, FileFormat, ParseError, Spec, Token, Value};
 
 const SPEC: Spec = Spec {
@@ -121,6 +123,10 @@ pub(super) struct KeygenParams {
     /// A restriction the oracle makes the key under and then fails to
     /// write: a SHA-3 or SHAKE digest, or a salt below -1.
     unwritable: bool,
+    /// A DH or DHX key's group.
+    group: Option<dh::Group>,
+    /// A DH or DHX key's `priv_len`; 0 and below ask for the default.
+    priv_len: Option<i32>,
 }
 
 /// Runs `genpkey`.
@@ -314,29 +320,6 @@ fn pss_writable(digest: Algorithm) -> bool {
     )
 }
 
-/// An integer parameter as the oracle reads an RSA key size: an optional
-/// `-`, then `0x` or `0X` and hex digits, or decimal digits, at least one,
-/// and anything after them ignored. The sign and the magnitude.
-fn keygen_integer(text: &[u8]) -> Option<(bool, u64)> {
-    let (negative, rest) = match text.strip_prefix(b"-") {
-        Some(rest) => (true, rest),
-        None => (false, text),
-    };
-    let (radix, digits) = match rest
-        .strip_prefix(b"0x")
-        .or_else(|| rest.strip_prefix(b"0X"))
-    {
-        Some(digits) => (16, digits),
-        None => (10, rest),
-    };
-    let end = digits
-        .iter()
-        .position(|&byte| !char::from(byte).is_digit(radix))
-        .unwrap_or(digits.len());
-    let digits = std::str::from_utf8(digits.get(..end)?).ok()?;
-    Some((negative, u64::from_str_radix(digits, radix).ok()?))
-}
-
 /// An RSA public exponent as the oracle reads it, as a big number: an
 /// optional `-`, then `0x` or `0X` and hex digits, or decimal digits, at
 /// least one, and anything after them ignored. Big-endian bytes, and
@@ -399,6 +382,7 @@ pub(super) fn keygen_params<'a>(
         );
         let pss = algorithm == KeyAlgorithm::RsaPss;
         let rsa = pss || algorithm == KeyAlgorithm::Rsa;
+        let dh = matches!(algorithm, KeyAlgorithm::Dh | KeyAlgorithm::Dhx);
         match name {
             b"hexseed" | b"seed" if seeded => {
                 let seed = text_or_hex(name == b"hexseed", value).ok_or(opt)?;
@@ -429,7 +413,7 @@ pub(super) fn keygen_params<'a>(
                     !matches!(value, b"uncompressed" | b"compressed" | b"hybrid");
             }
             b"rsa_keygen_bits" | b"bits" if rsa => {
-                let (negative, bits) = keygen_integer(value).ok_or(opt)?;
+                let (negative, bits) = signed_magnitude(value).ok_or(opt)?;
                 // The oracle keeps the low 32 bits of the number.
                 let bits = (bits & u64::from(u32::MAX)) as u32;
                 if negative || bits < MIN_RSA_BITS {
@@ -438,7 +422,7 @@ pub(super) fn keygen_params<'a>(
                 params.bits = Some(bits);
             }
             b"rsa_keygen_primes" | b"primes" if rsa => {
-                let (negative, primes) = keygen_integer(value).ok_or(opt)?;
+                let (negative, primes) = signed_magnitude(value).ok_or(opt)?;
                 params.primes = Some(if negative {
                     0
                 } else {
@@ -461,6 +445,21 @@ pub(super) fn keygen_params<'a>(
             b"rsa_pss_keygen_saltlen" if pss => {
                 params.pss_salt = Some(i64::from(int_value(value).ok_or(opt)?));
             }
+            b"group" | b"dh_param" if dh => {
+                let group = std::str::from_utf8(value)
+                    .ok()
+                    .and_then(dh::Group::from_name);
+                params.group = Some(group.ok_or(opt)?);
+            }
+            b"dh_rfc5114" if dh => {
+                params.group = Some(match int_value(value) {
+                    Some(1) => dh::Group::Dh1024_160,
+                    Some(2) => dh::Group::Dh2048_224,
+                    Some(3) => dh::Group::Dh2048_256,
+                    _ => return Err(opt),
+                });
+            }
+            b"priv_len" if dh => params.priv_len = Some(int_value(value).ok_or(opt)?),
             _ => return Err(opt),
         }
     }
@@ -518,6 +517,33 @@ fn new_rsa(algorithm: KeyAlgorithm, params: &KeygenParams) -> Option<PrivateKey>
     Some(PrivateKey::RsaPss { key, parameters })
 }
 
+/// A new DH or DHX key in the group set, of `priv_len` bits at most when
+/// that is above 0, as OpenSSL makes one. A DH key's file records the
+/// length as its privateValueLength; a DHX key's has no room for it.
+fn new_dh(algorithm: KeyAlgorithm, params: &KeygenParams) -> Option<PrivateKey> {
+    let domain = params.group?.params();
+    let bits = params.priv_len.filter(|&bits| bits > 0);
+    let key = match bits {
+        Some(bits) => dh::PrivateKey::generate_with_private_bits(
+            &domain,
+            usize::try_from(bits).ok()?,
+            &mut SystemRng,
+        ),
+        None => dh::PrivateKey::generate(&domain, &mut SystemRng),
+    }
+    .ok()?;
+    if algorithm == KeyAlgorithm::Dhx {
+        return Some(PrivateKey::Dhx(X942::new(key).ok()?));
+    }
+    let key = Pkcs3::new(key).ok()?;
+    Some(PrivateKey::Dh(match bits {
+        Some(bits) => key
+            .with_private_value_length(u32::try_from(bits).ok()?)
+            .ok()?,
+        None => key,
+    }))
+}
+
 /// A new key of `algorithm`, from the seed when one was given. `None`
 /// when the seed has the wrong length, an EC key has no known curve or an
 /// encoding or point format oxi-ssl does not make, or the system's
@@ -562,6 +588,7 @@ pub(super) fn new_key(algorithm: KeyAlgorithm, params: &KeygenParams) -> Option<
             .ok()?
             .into(),
         KeyAlgorithm::Rsa | KeyAlgorithm::RsaPss => return new_rsa(algorithm, params),
+        KeyAlgorithm::Dh | KeyAlgorithm::Dhx => return new_dh(algorithm, params),
         _ => return None,
     };
     Some(key)

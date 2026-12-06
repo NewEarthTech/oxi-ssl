@@ -152,7 +152,7 @@ impl<D: Digest> Hmac<D> {
 
     /// Keys a default MAC with the empty key before its first message.
     fn key_if_default(&mut self) {
-        if !self.keyed {
+        if !crate::counter::public_flag(&self.keyed) {
             self.rekey(&[]);
         }
     }
