@@ -1568,6 +1568,16 @@ mod tests {
                 break ran;
             });
         }
+        // A client that never connected, such as one whose session file is
+        // missing, leaves the server waiting: bare connections, which fail
+        // their handshakes, end its count, for up to 30 seconds.
+        let start = std::time::Instant::now();
+        while !server_thread.is_finished() && start.elapsed().as_secs() < 30 {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            if !server_thread.is_finished() {
+                drop(std::net::TcpStream::connect(("127.0.0.1", port)));
+            }
+        }
         let (_, server_out, server_err) = server_thread.join().unwrap_or_default();
         (ran_clients, server_out, server_err)
     }

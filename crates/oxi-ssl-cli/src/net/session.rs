@@ -239,8 +239,14 @@ impl Session {
     /// The `SSL-Session:` block `sess_id -text` and `s_client` print.
     pub fn text(&self) -> Zeroizing<Vec<u8>> {
         let ticket = self.ticket.as_deref().map(|ticket| hexdump(ticket, 4));
+        // Sized for every line, so the buffer that holds the master secret
+        // never grows and frees a copy unwiped.
+        let named = |value: &Option<Vec<u8>>| value.as_ref().map_or(0, Vec::len);
         let mut out = Zeroizing::new(Vec::with_capacity(
-            1024 + 2 * self.master.len() + ticket.as_ref().map_or(0, |dump| dump.len()),
+            1024 + 2 * (self.master.len() + self.id.len() + self.context.len())
+                + named(&self.psk_identity)
+                + named(&self.psk_hint)
+                + ticket.as_ref().map_or(0, |dump| dump.len()),
         ));
         let mut line = |parts: &[&[u8]]| {
             for part in parts {
