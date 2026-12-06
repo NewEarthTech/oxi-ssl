@@ -13,6 +13,7 @@ use crate::test_support::TestRng;
 use crate::{
     CipherSuite, ClientConfig, ClientConfigBuilder, Connection, EarlyData, ExternalPsk,
     MemorySessionStore, NamedGroup, ProtocolVersion, ServerConfig, ServerConfigBuilder,
+    SessionStore,
 };
 
 const IDENTITY: &[u8] = b"Client_identity";
@@ -255,4 +256,103 @@ fn a_client_without_a_sha_256_suite_offers_no_external_key() {
     );
     let (client, _) = run(&pair, 470);
     assert!(!client.is_resumed());
+}
+
+/// 0-RTT data goes only under the first identity (§4.3.10): a server that
+/// took the external key, the second, and accepts the data is refused.
+#[test]
+fn early_data_accepted_under_the_second_identity_is_illegal_parameter() {
+    let store = Arc::new(MemorySessionStore::new(16));
+    let client_store = Arc::clone(&store);
+    let pair = psk_pair(
+        true,
+        |c| c.session_store(client_store).early_data(true),
+        |s| s.ticket_key(ticket_key(9)).max_early_data(1024),
+    );
+    run(&pair, 480);
+    let other = psk_pair(true, |c| c, |s| s.ticket_key(ticket_key(10)));
+    let pair = Pair {
+        server: other.server,
+        server_log: other.server_log,
+        ..pair
+    };
+    let mut client = Connection::client(Arc::clone(&pair.client), Box::new(TestRng::new(490)), NOW)
+        .expect("starts");
+    client.send_early_data(b"x").expect("sends");
+    let mut server = Connection::server(Arc::clone(&pair.server), Box::new(TestRng::new(491)));
+    server.receive(&client.take_output(), NOW).expect("answers");
+    assert_eq!(server.psk_identity(), Some(IDENTITY), "the second identity");
+    let secret = pair.server_log.secret("SERVER_HANDSHAKE_TRAFFIC_SECRET");
+    let suite = server.cipher_suite().expect("a suite");
+    let flight =
+        super::refusals::rewrite_flight(&server.take_output(), suite, &secret, |messages| {
+            let ee = &mut messages[0];
+            ee.extend([0, 42, 0, 0]);
+            let block = u16::from_be_bytes([ee[4], ee[5]]) + 4;
+            ee[4..6].copy_from_slice(&block.to_be_bytes());
+            let len = (ee.len() - 4) as u32;
+            ee[1..4].copy_from_slice(&len.to_be_bytes()[1..]);
+        });
+    assert_eq!(
+        client.receive(&flight, NOW),
+        Err(crate::Error::IllegalParameter)
+    );
+}
+
+/// After a HelloRetryRequest for a suite of another hash, the second
+/// ClientHello drops the PSK that hash cannot use (§4.1.4): a SHA-384
+/// ticket offered beside the SHA-256 external key.
+#[test]
+fn a_retry_drops_the_psk_of_another_hash() {
+    let store = Arc::new(MemorySessionStore::new(16));
+    let client_store = Arc::clone(&store);
+    let suites = [
+        CipherSuite::Aes256GcmSha384,
+        CipherSuite::ChaCha20Poly1305Sha256,
+    ];
+    let groups = [NamedGroup::X25519, NamedGroup::X25519MlKem768];
+    let pair = psk_pair(
+        true,
+        |c| {
+            c.session_store(client_store)
+                .cipher_suites(&suites)
+                .groups(&groups)
+                .key_shares(&[NamedGroup::X25519])
+        },
+        |s| s.ticket_key(ticket_key(11)).cipher_suites(&suites),
+    );
+    let (first, _) = run(&pair, 500);
+    assert_eq!(first.cipher_suite(), Some(CipherSuite::Aes256GcmSha384));
+    let ticket = store.take(None).expect("a SHA-384 ticket");
+    let ticket_identity = ticket.identity.clone();
+    store.put(None, super::resumption::clone_ticket(&ticket));
+    // A server that takes ChaCha20-Poly1305 and asks for another group.
+    let other = psk_pair(
+        true,
+        |c| c,
+        |s| {
+            s.ticket_key(ticket_key(11))
+                .cipher_suites(&[CipherSuite::ChaCha20Poly1305Sha256])
+                .groups(&[NamedGroup::X25519MlKem768])
+        },
+    );
+    let pair = Pair {
+        server: other.server,
+        ..pair
+    };
+    let holds = |bytes: &[u8], needle: &[u8]| bytes.windows(needle.len()).any(|w| w == needle);
+    let client = Connection::client(Arc::clone(&pair.client), Box::new(TestRng::new(510)), NOW);
+    let mut client = client.expect("starts");
+    let mut server = Connection::server(Arc::clone(&pair.server), Box::new(TestRng::new(511)));
+    let hello = client.take_output();
+    assert!(holds(&hello, &ticket_identity) && holds(&hello, IDENTITY));
+    server.receive(&hello, NOW).expect("a HelloRetryRequest");
+    client.receive(&server.take_output(), NOW).expect("retries");
+    let second = client.take_output();
+    assert!(!holds(&second, &ticket_identity), "the ticket is dropped");
+    assert!(holds(&second, IDENTITY), "the external key stays");
+    server.receive(&second, NOW).expect("answers");
+    pump(&mut client, &mut server).expect("handshake");
+    assert!(client.hello_retried());
+    assert_eq!(server.psk_identity(), Some(IDENTITY));
 }
