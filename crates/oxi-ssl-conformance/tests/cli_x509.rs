@@ -14,6 +14,10 @@
 //! - Each request fixture of `x509-csr/` is signed by a CA with each
 //!   extension section of [`SECTIONS`], and the certificates compared as
 //!   DER.
+//! - GeneralNames of every form, valid and not, go through each printer
+//!   that holds them (distribution points, their CRL issuers, name
+//!   constraints, alternative names, access descriptions) in certificates
+//!   the 4.1 oracle signs, printed with `-text`, `-purpose` and `-ext`.
 //!
 //! A run compares the exit status, stdout, stderr without the oracle's
 //! error-stack lines, and every file the run wrote. Against a 4.1 oracle,
@@ -94,6 +98,16 @@ const DIFFERENCES: &[(&str, &str)] = &[
     ("limbo/881#*", DSA),
     ("limbo/882#*", DSA),
     ("limbo/884#*", DSA),
+    ("general-name#purpose/dp/edi-refused-*", EDI_PARTY),
+    ("general-name#purpose/issuer/edi-refused-*", EDI_PARTY),
+    ("general-name#purpose/nc/edi-refused-*", EDI_PARTY),
+    ("general-name#purpose/san/edi-refused-*", EDI_PARTY),
+    ("general-name#purpose/dp/dns-high", PROFILE_PURPOSE),
+    ("general-name#purpose/issuer/dns-high", PROFILE_PURPOSE),
+    ("general-name#purpose/nc/dns-high", PROFILE_PURPOSE),
+    ("general-name#purpose/san/dns-high", PROFILE_PURPOSE),
+    ("general-name#purpose/aia/dns-high", PROFILE_PURPOSE),
+    ("general-name#purpose/nc/othername-smtp", SMTP_CONSTRAINT),
 ];
 
 const SCT_LIST: &str = "the text form of a CT precertificate SCT list (RFC 6962) is not implemented; oxi-ssl prints the extension's octets, as for an extension it has no printer for";
@@ -102,6 +116,8 @@ const EXPLICIT_EC: &str = "the key decoder takes named curves only (RFC 5480 sec
 const DSA: &str = "oxi-ssl has no DSA: a DSA key does not load and a DSA signature prints as an unknown algorithm's";
 const DUPLICATE: &str = "RFC 5280 section 4.2: a certificate MUST NOT include more than one instance of an extension, and the X.509 library refuses to read one that does; the oracle reads it";
 const TRAILING: &str = "RFC 5280 section 4.1: extnValue holds the DER encoding of the value, and the library refuses a Netscape certificate type with octets after it, so -purpose judges it undecodable; the oracle ignores the octets";
+const EDI_PARTY: &str = "the X.509 library reads an EDIPartyName's octets without decoding them, so one the oracle cannot decode (a party name of another string type, missing, or followed by octets, a BMPString of odd length, a name assigner alone) does not make -purpose answer -1 for the extension holding it; the text form decodes it as the oracle does";
+const SMTP_CONSTRAINT: &str = "4.1.1 marks a certificate invalid when its name constraints hold an SmtpUTF8Mailbox otherName, so every purpose answers -1; the library reads the constraint, and its text prints alike";
 const ANY_EKU_CA: &str = "4.1.1's -purpose refuses a CA whose extendedKeyUsage lists anyExtendedKeyUsage and not the purpose's usage, which its verify accepts (openssl-verification-options(1), \"Extended Key Usage\"); oxi-ssl answers as its path validation does";
 
 /// The `oxi-ssl` binary, built on first use, as cli_verify.rs builds it.
@@ -613,6 +629,348 @@ fn every_limbo_certificate_prints_alike() {
         .flat_map(|(index, der)| printing_runs(&format!("limbo/{index}"), "cert.der", der))
         .collect();
     compare("x509-limbo, -text and every printing option", &runs);
+}
+
+/// One DER element.
+fn tlv(tag: u8, body: &[u8]) -> Vec<u8> {
+    let mut out = vec![tag];
+    match u8::try_from(body.len()) {
+        Ok(short) if short < 0x80 => out.push(short),
+        Ok(long) => out.extend([0x81, long]),
+        Err(_) => {
+            let [high, low] = u16::try_from(body.len()).unwrap_or(0).to_be_bytes();
+            out.extend([0x82, high, low]);
+        }
+    }
+    out.extend_from_slice(body);
+    out
+}
+
+fn other_name(oid: &[u8], value: &[u8]) -> Vec<u8> {
+    tlv(0xa0, &[&tlv(0x06, oid)[..], &tlv(0xa0, value)].concat())
+}
+
+const UPN: &[u8] = &[0x2b, 0x06, 0x01, 0x04, 0x01, 0x82, 0x37, 0x14, 0x02, 0x03];
+const SMTP: &[u8] = &[0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x08, 0x09];
+const XMPP: &[u8] = &[0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x08, 0x05];
+const SRV: &[u8] = &[0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x08, 0x07];
+const NAI: &[u8] = &[0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x08, 0x08];
+const PERMANENT: &[u8] = &[0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x08, 0x03];
+const HARDWARE: &[u8] = &[0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x08, 0x04];
+const UNKNOWN: &[u8] = &[0x2a, 0x03, 0x04];
+
+/// GeneralNames of every form, valid and not, by label. The EdiPartyNames
+/// the oracle cannot decode are labeled `edi-refused-`.
+fn general_names() -> Vec<(String, Vec<u8>)> {
+    let party = |string: Vec<u8>| tlv(0xa5, &tlv(0xa1, &string));
+    let name = |rdns: &[(&[u8], u8, &[u8])]| {
+        let mut sequence = Vec::new();
+        for (oid, tag, value) in rdns {
+            sequence.extend(tlv(
+                0x31,
+                &tlv(0x30, &[tlv(0x06, oid), tlv(*tag, value)].concat()),
+            ));
+        }
+        tlv(0xa4, &tlv(0x30, &sequence))
+    };
+    let mut names: Vec<(&str, Vec<u8>)> = vec![
+        ("email", tlv(0x81, b"a@b")),
+        ("email-nul", tlv(0x81, b"a\0b")),
+        ("email-control", tlv(0x81, b"a\nb\rc\td\x7fe\x1ff~")),
+        ("dns", tlv(0x82, b"d.example")),
+        ("dns-nul", tlv(0x82, b"d\0x")),
+        ("dns-high", tlv(0x82, b"\xe9x")),
+        ("uri", tlv(0x86, b"http://x/")),
+        ("uri-nul", tlv(0x86, b"u\0x")),
+        ("x400", tlv(0xa3, &tlv(0x30, b""))),
+        ("ip4", tlv(0x87, &[192, 0, 2, 1])),
+        (
+            "ip6",
+            tlv(
+                0x87,
+                &[0x20, 1, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
+            ),
+        ),
+        ("ip-odd", tlv(0x87, &[1, 2, 3])),
+        ("ip-empty", tlv(0x87, b"")),
+        ("ip-mask", tlv(0x87, &[10, 0, 0, 0, 255, 0, 0, 0])),
+        ("rid", tlv(0x88, &[0x2a, 0x03, 0x04])),
+        ("dir-empty", tlv(0xa4, &tlv(0x30, b""))),
+        (
+            "dir",
+            name(&[
+                (&[0x55, 0x04, 0x03], 0x0c, b"A, \"q\""),
+                (&[0x55, 0x04, 0x0a], 0x13, b"B"),
+            ]),
+        ),
+        (
+            "dir-multi",
+            tlv(
+                0xa4,
+                &tlv(
+                    0x30,
+                    &tlv(
+                        0x31,
+                        &[
+                            tlv(
+                                0x30,
+                                &[tlv(0x06, &[0x55, 0x04, 0x03]), tlv(0x0c, b"A")].concat(),
+                            ),
+                            tlv(
+                                0x30,
+                                &[tlv(0x06, &[0x55, 0x04, 0x0a]), tlv(0x0c, b"B")].concat(),
+                            ),
+                        ]
+                        .concat(),
+                    ),
+                ),
+            ),
+        ),
+        ("othername-upn", other_name(UPN, &tlv(0x0c, b"u@x"))),
+        (
+            "othername-upn-nul",
+            other_name(UPN, &tlv(0x0c, b"u\xe9\0\nx")),
+        ),
+        ("othername-upn-high", other_name(UPN, &tlv(0x0c, b"u\xe9x"))),
+        ("othername-upn-empty", other_name(UPN, &tlv(0x0c, b""))),
+        ("othername-upn-ia5", other_name(UPN, &tlv(0x16, b"u@x"))),
+        ("othername-smtp", other_name(SMTP, &tlv(0x0c, b"s@x"))),
+        ("othername-xmpp", other_name(XMPP, &tlv(0x0c, b"j@x"))),
+        ("othername-srv", other_name(SRV, &tlv(0x16, b"_s.x"))),
+        (
+            "othername-srv-nul",
+            other_name(SRV, &tlv(0x16, b"_s\xe9\0x")),
+        ),
+        ("othername-srv-utf8", other_name(SRV, &tlv(0x0c, b"_s.x"))),
+        ("othername-nai", other_name(NAI, &tlv(0x0c, b"r"))),
+        (
+            "othername-permanent",
+            other_name(
+                PERMANENT,
+                &tlv(0x30, &[tlv(0x0c, b"id"), tlv(0x06, &[0x2a, 0x03])].concat()),
+            ),
+        ),
+        (
+            "othername-permanent-empty",
+            other_name(PERMANENT, &tlv(0x30, b"")),
+        ),
+        (
+            "othername-hardware",
+            other_name(
+                HARDWARE,
+                &tlv(
+                    0x30,
+                    &[tlv(0x06, &[0x2a, 0x03]), tlv(0x04, &[1, 2])].concat(),
+                ),
+            ),
+        ),
+        ("othername-unknown", other_name(UNKNOWN, &tlv(0x0c, b"v"))),
+        (
+            "othername-unknown-nul",
+            other_name(UNKNOWN, &tlv(0x0c, b"v\0w")),
+        ),
+        (
+            "othername-unknown-high",
+            other_name(UNKNOWN, &tlv(0x0c, b"v\xe9w")),
+        ),
+        (
+            "othername-unknown-int",
+            other_name(UNKNOWN, &tlv(0x02, &[5])),
+        ),
+        ("edi", party(tlv(0x0c, b"x"))),
+        (
+            "edi-assigner",
+            tlv(
+                0xa5,
+                &[tlv(0xa0, &tlv(0x0c, b"n")), tlv(0xa1, &tlv(0x0c, b"x"))].concat(),
+            ),
+        ),
+        ("edi-teletex", party(tlv(0x14, b"x"))),
+        ("edi-printable", party(tlv(0x13, b"x"))),
+        ("edi-universal", party(tlv(0x1c, b"\0\0\0x"))),
+        ("edi-bmp", party(tlv(0x1e, b"\0x"))),
+        ("edi-utf8-invalid", party(tlv(0x0c, b"\xff"))),
+        ("edi-constructed", party(tlv(0x2c, &tlv(0x0c, b"x")))),
+        ("edi-constructed-octets", party(tlv(0x2c, &tlv(0x04, b"x")))),
+        ("edi-constructed-empty", party(tlv(0x2c, b""))),
+        (
+            "edi-constructed-split",
+            party(tlv(0x3e, &[tlv(0x1e, b"x"), tlv(0x1e, b"y")].concat())),
+        ),
+        ("edi-refused-ia5", party(tlv(0x16, b"x"))),
+        ("edi-refused-context-class", party(tlv(0x8c, b"x"))),
+        ("edi-refused-none", tlv(0xa5, b"")),
+        (
+            "edi-refused-assigner-only",
+            tlv(0xa5, &tlv(0xa0, &tlv(0x0c, b"n"))),
+        ),
+        (
+            "edi-refused-trailing",
+            tlv(
+                0xa5,
+                &[tlv(0xa1, &tlv(0x0c, b"x")), tlv(0x05, b"")].concat(),
+            ),
+        ),
+        (
+            "edi-refused-inner-trailing",
+            tlv(
+                0xa5,
+                &tlv(0xa1, &[tlv(0x0c, b"x"), tlv(0x05, b"")].concat()),
+            ),
+        ),
+        (
+            "edi-refused-assigner-ia5",
+            tlv(
+                0xa5,
+                &[tlv(0xa0, &tlv(0x16, b"n")), tlv(0xa1, &tlv(0x0c, b"x"))].concat(),
+            ),
+        ),
+        ("edi-refused-bmp-odd", party(tlv(0x1e, b"x"))),
+        ("edi-refused-universal-odd", party(tlv(0x1c, b"\0\0x"))),
+        ("edi-refused-primitive-party", tlv(0xa5, &tlv(0x81, b"x"))),
+        (
+            "edi-refused-constructed-bmp-odd",
+            party(tlv(0x3e, &tlv(0x1e, b"x"))),
+        ),
+        (
+            "edi-refused-constructed-ia5",
+            party(tlv(0x36, &tlv(0x16, b"x"))),
+        ),
+    ];
+    let mut nested = tlv(0x0c, b"x");
+    let mut deep = Vec::new();
+    for layers in 1..=7 {
+        nested = tlv(0x2c, &nested);
+        deep.push((layers, party(nested.clone())));
+    }
+    let mut out: Vec<(String, Vec<u8>)> = names
+        .drain(..)
+        .map(|(label, der)| (label.to_string(), der))
+        .collect();
+    for (layers, der) in deep.into_iter().skip(4) {
+        let label = if layers <= 6 {
+            format!("edi-constructed-{layers}-layers")
+        } else {
+            format!("edi-refused-constructed-{layers}-layers")
+        };
+        out.push((label, der));
+    }
+    out
+}
+
+/// The printers a GeneralName goes through: its extension, and the
+/// extension's value around one name.
+const PRINTERS: &[(&str, &str)] = &[
+    ("dp", "crlDistributionPoints"),
+    ("issuer", "crlDistributionPoints"),
+    ("nc", "nameConstraints"),
+    ("san", "subjectAltName"),
+    ("aia", "authorityInfoAccess"),
+];
+
+fn printer_value(printer: &str, name: &[u8]) -> Vec<u8> {
+    match printer {
+        "dp" => tlv(0x30, &tlv(0x30, &tlv(0xa0, &tlv(0xa0, name)))),
+        "issuer" => tlv(
+            0x30,
+            &tlv(
+                0x30,
+                &[
+                    tlv(0xa0, &tlv(0xa0, &tlv(0x86, b"http://x"))),
+                    tlv(0xa2, name),
+                ]
+                .concat(),
+            ),
+        ),
+        "nc" => tlv(0x30, &tlv(0xa0, &tlv(0x30, name))),
+        "san" => tlv(0x30, name),
+        _ => tlv(
+            0x30,
+            &tlv(
+                0x30,
+                &[
+                    &tlv(0x06, &[0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x30, 0x02])[..],
+                    name,
+                ]
+                .concat(),
+            ),
+        ),
+    }
+}
+
+#[test]
+fn general_names_of_every_form_print_alike() {
+    let Some(maker) = oracles().into_iter().find(|oracle| oracle.at_least(4, 1)) else {
+        eprintln!("SKIP general names: no 4.1 oracle to sign them (set OXI_SSL_ORACLES)");
+        return;
+    };
+    let key = corpus().join("files/keys/ED25519.pem");
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("cli_x509_names");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap_or_else(|err| panic!("{}: {err}", dir.display()));
+    let names = general_names();
+    let mut jobs = Vec::new();
+    for (printer, extension) in PRINTERS {
+        for (label, der) in &names {
+            let hex: String = printer_value(printer, der)
+                .iter()
+                .map(|octet| format!("{octet:02x}"))
+                .collect();
+            jobs.push((
+                format!("{printer}/{label}"),
+                *extension,
+                format!("[e]\n{extension} = DER:{hex}\n"),
+            ));
+        }
+    }
+    let certificates = parallel(jobs.len(), |job| {
+        let (label, _, section) = &jobs[job];
+        let stem = dir.join(label.replace('/', "-"));
+        let config = stem.with_extension("cnf");
+        let certificate = stem.with_extension("der");
+        fs::write(&config, section).unwrap_or_else(|err| panic!("{}: {err}", config.display()));
+        let status = Command::new(&maker.path)
+            .args([
+                "x509", "-new", "-subj", "/CN=t", "-days", "1", "-outform", "DER", "-key",
+            ])
+            .arg(&key)
+            .arg("-extfile")
+            .arg(&config)
+            .args(["-extensions", "e", "-out"])
+            .arg(&certificate)
+            .env("OPENSSL_CONF", "/dev/null")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+        assert!(
+            status.is_ok_and(|status| status.success()),
+            "{label}: the oracle did not sign it"
+        );
+        fs::read(&certificate).unwrap_or_default()
+    });
+    let mut runs = Vec::new();
+    for ((label, extension, _), certificate) in jobs.iter().zip(certificates) {
+        for (option, args) in [
+            ("text", vec!["-text"]),
+            ("purpose", vec!["-purpose"]),
+            ("ext", vec!["-ext", extension]),
+        ] {
+            let mut all: Vec<String> = ["-in", "cert.der", "-inform", "DER", "-noout"]
+                .iter()
+                .map(|arg| (*arg).to_string())
+                .collect();
+            all.extend(args.iter().map(|arg| (*arg).to_string()));
+            runs.push(Run {
+                label: format!("general-name#{option}/{label}"),
+                args: all,
+                stdin: Vec::new(),
+                files: vec![("cert.der".into(), certificate.clone())],
+                fixtures: false,
+            });
+        }
+    }
+    compare("general names of every form in every printer", &runs);
 }
 
 /// Extension sections for the signing runs, one per kind.

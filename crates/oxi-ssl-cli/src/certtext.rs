@@ -1053,7 +1053,17 @@ const OTHER_NAMES: [(&str, &str, Option<Tag>); 7] = [
     ("1.3.6.1.5.5.7.8.4", "Hardware Module Name", None),
 ];
 
-fn other_name(contents: &[u8]) -> Option<Vec<u8>> {
+/// The two ways the oracle prints a GeneralName. Alternative names, key
+/// identifier issuers and access locations print each name as an item of a
+/// list; distribution points and name constraints print each on a line of
+/// its own, with other rules for strings, directory names and otherNames.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Form {
+    Item,
+    Line,
+}
+
+fn other_name(contents: &[u8], form: Form) -> Option<Vec<u8>> {
     let mut fields = Reader::new(contents);
     let type_id: ObjectIdentifier = fields.read().ok()?;
     let mut explicit = fields.read_explicit(0).ok()?;
@@ -1061,10 +1071,29 @@ fn other_name(contents: &[u8]) -> Option<Vec<u8>> {
     explicit.finish().ok()?;
     fields.finish().ok()?;
     let dotted = type_id.to_string();
+    let known = OTHER_NAMES.iter().find(|(id, _, _)| *id == dotted);
+    if form == Form::Line {
+        // A line prints a known type's value up to its first NUL, and
+        // anything else as unsupported.
+        let mut text = b"othername:".to_vec();
+        match known {
+            Some((_, name, Some(tag))) if value.tag() == *tag => {
+                push_str(&mut text, name);
+                text.push(b':');
+                let octets = value.contents();
+                let end = octets.iter().position(|&octet| octet == 0);
+                text.extend_from_slice(&octets[..end.unwrap_or(octets.len())]);
+            }
+            _ => push_str(&mut text, "<unsupported>"),
+        }
+        return Some(text);
+    }
     let mut text = b"othername: ".to_vec();
-    match OTHER_NAMES.iter().find(|(id, _, _)| *id == dotted) {
+    match known {
         Some((_, name, Some(tag))) => {
-            if value.tag() != *tag {
+            // A known type's value of another string type, or holding a NUL,
+            // stops the whole extension from printing.
+            if value.tag() != *tag || value.contents().contains(&0) {
                 return None;
             }
             push_str(&mut text, name);
@@ -1078,7 +1107,7 @@ fn other_name(contents: &[u8]) -> Option<Vec<u8>> {
         None => {
             push_str(&mut text, &dotted);
             text.push(b':');
-            if value.tag() == Tag::UTF8_STRING {
+            if value.tag() == Tag::UTF8_STRING && !value.contents().contains(&0) {
                 text.extend_from_slice(value.contents());
             } else {
                 push_str(&mut text, "<unsupported>");
@@ -1088,25 +1117,120 @@ fn other_name(contents: &[u8]) -> Option<Vec<u8>> {
     Some(text)
 }
 
+/// Whether an EDIPartyName decodes: an optional `[0]` name assigner and a
+/// `[1]` party name, each an explicitly tagged DirectoryString. The oracle
+/// reads these strings in BER's constructed form too, which the DER reader
+/// refuses, so the octets are split here.
+fn edi_party_name(contents: &[u8]) -> Option<()> {
+    let (mut tag, mut inner, mut rest) = ber_element(contents)?;
+    if tag == 0xa0 {
+        directory_string(inner)?;
+        (tag, inner, rest) = ber_element(rest)?;
+    }
+    (tag == 0xa1 && rest.is_empty()).then_some(())?;
+    directory_string(inner)
+}
+
+/// One DirectoryString filling an explicit tag's contents: a TeletexString
+/// (20), PrintableString (19), UniversalString (28), UTF8String (12) or
+/// BMPString (30), the last two whole characters long, in either form.
+fn directory_string(contents: &[u8]) -> Option<()> {
+    let (tag, inner, rest) = ber_element(contents)?;
+    if !rest.is_empty() || tag & 0xc0 != 0 {
+        return None;
+    }
+    let width = match tag & 0x1f {
+        20 | 19 | 12 => 1,
+        28 => 4,
+        30 => 2,
+        _ => return None,
+    };
+    let length = if tag & 0x20 == 0 {
+        inner.len()
+    } else {
+        segments_length(inner, STRING_LAYERS - 1)?
+    };
+    length.is_multiple_of(width).then_some(())
+}
+
+/// How many constructed layers a string may have, as 4.1.1 reads them.
+const STRING_LAYERS: usize = 6;
+
+/// The octets of a constructed string's segments joined, whatever their
+/// tags, or `None` past `layers` more constructed layers.
+fn segments_length(mut segments: &[u8], layers: usize) -> Option<usize> {
+    let mut length = 0;
+    while !segments.is_empty() {
+        let (tag, inner, rest) = ber_element(segments)?;
+        length += if tag & 0x20 == 0 {
+            inner.len()
+        } else {
+            segments_length(inner, layers.checked_sub(1)?)?
+        };
+        segments = rest;
+    }
+    Some(length)
+}
+
+/// The first element of `input` with a one-octet identifier and a definite
+/// length: its identifier octet, its contents and what follows it.
+fn ber_element(input: &[u8]) -> Option<(u8, &[u8], &[u8])> {
+    let (&tag, rest) = input.split_first()?;
+    if tag & 0x1f == 0x1f {
+        return None;
+    }
+    let (&first, rest) = rest.split_first()?;
+    let (length, rest) = match first {
+        0..=0x7f => (usize::from(first), rest),
+        0x81..=0x84 => {
+            let (octets, rest) = rest.split_at_checked(usize::from(first & 0x7f))?;
+            let length = octets
+                .iter()
+                .fold(0_usize, |length, &octet| length << 8 | usize::from(octet));
+            (length, rest)
+        }
+        _ => return None,
+    };
+    let (contents, rest) = rest.split_at_checked(length)?;
+    Some((tag, contents, rest))
+}
+
+/// An IA5String as a line prints it: printable ASCII, newline and carriage
+/// return as they are, any other octet as a dot.
+fn line_string(octets: &[u8]) -> Vec<u8> {
+    octets
+        .iter()
+        .map(|&octet| match octet {
+            b' '..=b'~' | b'\n' | b'\r' => octet,
+            _ => b'.',
+        })
+        .collect()
+}
+
 /// A GeneralName as an alternative name list prints it.
 fn alt_name(name: &GeneralName<'_>) -> Option<Vec<u8>> {
+    general_name_text(name, Form::Item)
+}
+
+/// A GeneralName in one of the oracle's two forms.
+fn general_name_text(name: &GeneralName<'_>, form: Form) -> Option<Vec<u8>> {
     let mut text = Vec::new();
     match name.tag.number() {
-        0 => return other_name(name.contents),
-        // A name holding a NUL does not print, and neither does its
-        // extension, as with the oracle.
-        1 | 2 | 6 if name.contents.contains(&0) => return None,
+        0 => return other_name(name.contents, form),
         1 => text.extend_from_slice(b"email:"),
         2 => text.extend_from_slice(b"DNS:"),
         3 => return Some(b"X400Name:<unsupported>".to_vec()),
         4 => {
             let directory = directory_name(name.contents)?;
             text.extend_from_slice(b"DirName:");
-            text.extend(directory.print(NameFlags::COMPAT, NameContext::Field));
+            text.extend(match form {
+                Form::Item => directory.print(NameFlags::COMPAT, NameContext::Field),
+                Form::Line => directory.print(NameFlags::ONELINE, NameContext::Indented(0)),
+            });
             return Some(text);
         }
         5 => {
-            Reader::new(name.contents).read_explicit(0).ok()?;
+            edi_party_name(name.contents)?;
             return Some(b"EdiPartyName:<unsupported>".to_vec());
         }
         6 => text.extend_from_slice(b"URI:"),
@@ -1123,39 +1247,36 @@ fn alt_name(name: &GeneralName<'_>) -> Option<Vec<u8>> {
             return Some(text);
         }
     }
-    text.extend_from_slice(name.contents);
+    match form {
+        // An item holding a NUL does not print, and neither does its
+        // extension, as with the oracle.
+        Form::Item if name.contents.contains(&0) => return None,
+        Form::Item => text.extend_from_slice(name.contents),
+        Form::Line => text.extend(line_string(name.contents)),
+    }
     Some(text)
 }
 
 /// A GeneralName as a name constraint prints it: an address with its mask,
-/// and a directory name on one line.
+/// anything else as a line.
 fn constraint_name(name: &GeneralName<'_>) -> Option<Vec<u8>> {
-    match name.tag.number() {
-        0 => Some(b"othername:<unsupported>".to_vec()),
-        4 => {
-            let directory = directory_name(name.contents)?;
-            let mut text = b"DirName:".to_vec();
-            text.extend(directory.print(NameFlags::ONELINE, NameContext::Indented(0)));
-            Some(text)
-        }
-        7 => {
-            // An address and its mask, halves of eight or 32 octets; any
-            // other length prints whole, with an empty mask.
-            let octets = name.contents;
-            let split = if octets.len() == 8 || octets.len() == 32 {
-                octets.len() / 2
-            } else {
-                octets.len()
-            };
-            let text = format!(
-                "IP:{}/{}",
-                ip_text(&octets[..split]),
-                ip_text(&octets[split..])
-            );
-            Some(text.into_bytes())
-        }
-        _ => alt_name(name),
+    if name.tag.number() != 7 {
+        return general_name_text(name, Form::Line);
     }
+    // An address and its mask, halves of eight or 32 octets; any other
+    // length prints whole, with an empty mask.
+    let octets = name.contents;
+    let split = if octets.len() == 8 || octets.len() == 32 {
+        octets.len() / 2
+    } else {
+        octets.len()
+    };
+    let text = format!(
+        "IP:{}/{}",
+        ip_text(&octets[..split]),
+        ip_text(&octets[split..])
+    );
+    Some(text.into_bytes())
 }
 
 fn name_constraints(bytes: &[u8], width: usize) -> Option<Shape> {
@@ -1397,7 +1518,7 @@ fn distribution_points(bytes: &[u8], width: usize) -> Option<Shape> {
                     push_str(&mut out, "Full Name:\n");
                     for general in general_names(&mut Reader::new(element.contents()))? {
                         indent(&mut out, width + 2);
-                        out.extend(alt_name(&general)?);
+                        out.extend(general_name_text(&general, Form::Line)?);
                         out.push(b'\n');
                     }
                 }
@@ -1433,7 +1554,7 @@ fn distribution_points(bytes: &[u8], width: usize) -> Option<Shape> {
                     out.push(b'\n');
                 }
                 indent(&mut out, width + 2);
-                out.extend(alt_name(name)?);
+                out.extend(general_name_text(name, Form::Line)?);
             }
         }
         point.finish().ok()?;
@@ -1473,7 +1594,11 @@ pub fn time_text(time: &Time, format: DateFormat) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{integer_decimal, ip_text};
+    use super::{
+        Form, GeneralName, Shape, distribution_points, edi_party_name, general_name_text,
+        integer_decimal, ip_text, name_constraints,
+    };
+    use oxi_ssl::asn1::Tag;
 
     #[test]
     fn integers_print_in_decimal_at_any_size() {
@@ -1496,5 +1621,184 @@ mod tests {
         v6[15] = 1;
         assert_eq!(ip_text(&v6), "2001:0:0:0:0:0:0:1");
         assert_eq!(ip_text(&[1, 2]), "<invalid length=2>");
+    }
+
+    /// One DER element, its length in one or two octets.
+    fn tlv(tag: u8, body: &[u8]) -> Vec<u8> {
+        let length = u8::try_from(body.len()).unwrap_or(0);
+        let mut out = if length < 0x80 {
+            vec![tag, length]
+        } else {
+            vec![tag, 0x81, length]
+        };
+        out.extend_from_slice(body);
+        out
+    }
+
+    fn both(number: u32, contents: &[u8]) -> (Option<String>, Option<String>) {
+        let constructed = matches!(number, 0 | 3 | 4 | 5);
+        let tag = if constructed {
+            Tag::context_constructed(number)
+        } else {
+            Tag::context(number)
+        };
+        let name = GeneralName { tag, contents };
+        let text = |form| {
+            general_name_text(&name, form).map(|text| String::from_utf8_lossy(&text).into_owned())
+        };
+        (text(Form::Item), text(Form::Line))
+    }
+
+    #[test]
+    fn a_line_prints_names_as_distribution_points_do() {
+        let common_name = [0x06, 0x03, 0x55, 0x04, 0x03];
+        let organization = [0x06, 0x03, 0x55, 0x04, 0x0a];
+        let mut rdns = tlv(
+            0x31,
+            &tlv(0x30, &[&common_name[..], &tlv(0x0c, b"A")].concat()),
+        );
+        rdns.extend(tlv(
+            0x31,
+            &tlv(0x30, &[&organization[..], &tlv(0x0c, b"B, C")].concat()),
+        ));
+        assert_eq!(
+            both(4, &tlv(0x30, &rdns)),
+            (
+                Some("DirName:/CN=A/O=B, C".into()),
+                Some("DirName:CN = A, O = \"B, C\"".into())
+            )
+        );
+        assert_eq!(
+            both(6, b"u\0x\t\r~\x7f"),
+            (None, Some("URI:u.x.\r~.".into()))
+        );
+        assert_eq!(
+            both(2, b"d\xe9"),
+            (Some("DNS:d\u{fffd}".into()), Some("DNS:d.".into()))
+        );
+        let upn = [
+            0x06, 0x0a, 0x2b, 0x06, 0x01, 0x04, 0x01, 0x82, 0x37, 0x14, 0x02, 0x03,
+        ];
+        let named = |value: &[u8]| [&upn[..], &tlv(0xa0, value)].concat();
+        assert_eq!(
+            both(0, &named(&tlv(0x0c, b"u@x\0y"))),
+            (None, Some("othername:UPN:u@x".into()))
+        );
+        assert_eq!(
+            both(0, &named(&tlv(0x0c, b"u@x"))),
+            (
+                Some("othername: UPN:u@x".into()),
+                Some("othername:UPN:u@x".into())
+            )
+        );
+        assert_eq!(
+            both(0, &named(&tlv(0x16, b"u@x"))),
+            (None, Some("othername:<unsupported>".into()))
+        );
+        let unknown =
+            |value: &[u8]| [&[0x06, 0x03, 0x2a, 0x03, 0x04][..], &tlv(0xa0, value)].concat();
+        assert_eq!(
+            both(0, &unknown(&tlv(0x0c, b"v"))),
+            (
+                Some("othername: 1.2.3.4:v".into()),
+                Some("othername:<unsupported>".into())
+            )
+        );
+        assert_eq!(
+            both(0, &unknown(&tlv(0x0c, b"v\0"))).0,
+            Some("othername: 1.2.3.4:<unsupported>".into())
+        );
+        let edi = tlv(0xa1, &tlv(0x0c, b"x"));
+        assert_eq!(
+            both(5, &edi),
+            (
+                Some("EdiPartyName:<unsupported>".into()),
+                Some("EdiPartyName:<unsupported>".into())
+            )
+        );
+    }
+
+    #[test]
+    fn edi_party_names_decode_as_the_oracle_reads_them() {
+        let party = |string: Vec<u8>| tlv(0xa1, &string);
+        let assigner = tlv(0xa0, &tlv(0x13, b"n"));
+        assert!(edi_party_name(&party(tlv(0x0c, b"x"))).is_some());
+        assert!(edi_party_name(&party(tlv(0x0c, &[b'x'; 200]))).is_some());
+        assert!(edi_party_name(&party(tlv(0x3e, &tlv(0x1e, &[0; 200])))).is_some());
+        assert!(edi_party_name(&[assigner.clone(), party(tlv(0x14, b"x"))].concat()).is_some());
+        assert!(edi_party_name(&assigner).is_none());
+        assert!(edi_party_name(&[party(tlv(0x0c, b"x")), assigner.clone()].concat()).is_none());
+        assert!(
+            edi_party_name(&[tlv(0xa0, &tlv(0x16, b"n")), party(tlv(0x0c, b"x"))].concat())
+                .is_none()
+        );
+        assert!(edi_party_name(&party(tlv(0x16, b"x"))).is_none());
+        assert!(edi_party_name(&party(tlv(0x8c, b"x"))).is_none());
+        assert!(edi_party_name(&party(tlv(0x4c, b"x"))).is_none());
+        assert_eq!(both(5, &party(tlv(0x16, b"x"))), (None, None));
+        assert!(edi_party_name(&tlv(0x81, &tlv(0x0c, b"x"))).is_none());
+        assert!(edi_party_name(&party(tlv(0x1e, b"\0x"))).is_some());
+        assert!(edi_party_name(&party(tlv(0x1e, b"x"))).is_none());
+        assert!(edi_party_name(&party(tlv(0x1c, b"\0\0\0x"))).is_some());
+        assert!(edi_party_name(&party(tlv(0x1c, b"\0\0x"))).is_none());
+        assert!(edi_party_name(&party([tlv(0x0c, b"x"), tlv(0x05, b"")].concat())).is_none());
+        // BER's constructed form, segments of any tag, to six layers.
+        let split = tlv(0x3e, &[tlv(0x1e, b"x"), tlv(0x04, b"y")].concat());
+        assert!(edi_party_name(&party(split)).is_some());
+        assert!(edi_party_name(&party(tlv(0x3e, &tlv(0x1e, b"x")))).is_none());
+        let mut nested = tlv(0x0c, b"x");
+        for layers in 1..=7 {
+            nested = tlv(0x2c, &nested);
+            assert_eq!(
+                edi_party_name(&party(nested.clone())).is_some(),
+                layers <= 6,
+                "{layers}"
+            );
+        }
+    }
+
+    fn raw(shape: Option<Shape>) -> String {
+        match shape {
+            Some(Shape::Raw(text)) => String::from_utf8_lossy(&text).into_owned(),
+            _ => String::new(),
+        }
+    }
+
+    #[test]
+    fn distribution_points_and_constraints_print_names_as_lines() {
+        let name = tlv(
+            0x30,
+            &tlv(
+                0x31,
+                &tlv(
+                    0x30,
+                    &[&[0x06, 0x03, 0x55, 0x04, 0x03][..], &tlv(0x0c, b"X")].concat(),
+                ),
+            ),
+        );
+        let upn = [
+            0x06, 0x0a, 0x2b, 0x06, 0x01, 0x04, 0x01, 0x82, 0x37, 0x14, 0x02, 0x03,
+        ];
+        let other = tlv(0xa0, &[&upn[..], &tlv(0xa0, &tlv(0x0c, b"u@x"))].concat());
+        let point = [
+            tlv(
+                0xa0,
+                &tlv(0xa0, &[tlv(0xa4, &name), tlv(0x86, b"u\tx")].concat()),
+            ),
+            tlv(0xa2, &other),
+        ]
+        .concat();
+        assert_eq!(
+            raw(distribution_points(&tlv(0x30, &tlv(0x30, &point)), 4)),
+            "    Full Name:\n      DirName:CN = X\n      URI:u.x\n    CRL Issuer:\n      othername:UPN:u@x"
+        );
+        let trees = tlv(
+            0xa0,
+            &[tlv(0x30, &other), tlv(0x30, &tlv(0x81, b"a\0b"))].concat(),
+        );
+        assert_eq!(
+            raw(name_constraints(&tlv(0x30, &trees), 4)),
+            "    Permitted:\n      othername:UPN:u@x\n      email:a.b"
+        );
     }
 }
