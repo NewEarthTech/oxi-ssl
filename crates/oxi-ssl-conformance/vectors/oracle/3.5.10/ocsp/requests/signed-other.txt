@@ -1,0 +1,97 @@
+OCSP Request Data:
+    Version: 1 (0x0)
+    Requestor Name: DirName:CN = leaf17
+    Requestor List:
+        Certificate ID:
+          Hash Algorithm: sha1
+          Issuer Name Hash: 11048CD20CB3592307D019FD0889562B62D36492
+          Issuer Key Hash: 4E1CF1BB1520CD0D9A99EE1F4AE7521647DD6A53
+          Serial Number: 10
+    Request Extensions:
+        OCSP Nonce: 
+            0410432379BD3F8BF33ED08A05920BEDD0C0
+    Signature Algorithm: ED25519
+    Signature Value:
+        4a:37:94:6a:c5:0d:3f:10:8d:e3:17:ea:82:f7:9b:24:b8:50:
+        a6:32:d5:9d:85:5c:d4:bc:ea:da:ea:f1:47:f8:e8:70:db:13:
+        29:35:cf:6f:16:41:df:3e:38:cd:8d:8b:1a:b1:37:63:70:d6:
+        d9:9d:84:40:02:31:99:60:9b:03
+Certificate:
+    Data:
+        Version: 3 (0x2)
+        Serial Number: 17 (0x11)
+        Signature Algorithm: ED25519
+        Issuer: CN=ca
+        Validity
+            Not Before: Jan  1 00:00:00 2026 GMT
+            Not After : Jan  1 00:00:00 2036 GMT
+        Subject: CN=leaf17
+        Subject Public Key Info:
+            Public Key Algorithm: ED25519
+                ED25519 Public-Key:
+                pub:
+                    51:99:8c:cf:df:ff:d8:3d:97:24:49:08:18:ca:22:
+                    a9:7a:03:0d:18:bb:2a:9d:74:66:8f:72:b8:1c:3f:
+                    a5:88
+        X509v3 extensions:
+            X509v3 Basic Constraints: 
+                CA:FALSE
+            X509v3 Key Usage: critical
+                Digital Signature
+            X509v3 Subject Key Identifier: 
+                B8:24:DC:B8:79:79:CA:71:A2:2A:F4:F6:6D:5F:6F:B5:35:78:70:D1
+            X509v3 Authority Key Identifier: 
+                4E:1C:F1:BB:15:20:CD:0D:9A:99:EE:1F:4A:E7:52:16:47:DD:6A:53
+    Signature Algorithm: ED25519
+    Signature Value:
+        4d:40:b7:68:2d:e2:4d:5e:00:46:b0:d4:88:b3:8a:22:24:a9:
+        ca:27:bb:4f:b1:5e:24:f8:ac:36:8c:dd:1e:5b:eb:38:ce:12:
+        c3:e6:dc:a1:54:76:1d:8f:22:56:29:b2:56:08:27:ef:ba:c1:
+        3b:b0:57:80:af:6f:aa:25:55:02
+-----BEGIN CERTIFICATE-----
+MIIBKTCB3KADAgECAgERMAUGAytlcDANMQswCQYDVQQDDAJjYTAeFw0yNjAxMDEw
+MDAwMDBaFw0zNjAxMDEwMDAwMDBaMBExDzANBgNVBAMMBmxlYWYxNzAqMAUGAytl
+cAMhAFGZjM/f/9g9lyRJCBjKIql6Aw0YuyqddGaPcrgcP6WIo10wWzAJBgNVHRME
+AjAAMA4GA1UdDwEB/wQEAwIHgDAdBgNVHQ4EFgQUuCTcuHl5ynGiKvT2bV9vtTV4
+cNEwHwYDVR0jBBgwFoAUThzxuxUgzQ2ame4fSudSFkfdalMwBQYDK2VwA0EATUC3
+aC3iTV4ARrDUiLOKIiSpyie7T7FeJPisNozdHlvrOM4Sw+bcoVR2HY8iVimyVggn
+77rBO7BXgK9vqiVVAg==
+-----END CERTIFICATE-----
+Certificate:
+    Data:
+        Version: 3 (0x2)
+        Serial Number: 1 (0x1)
+        Signature Algorithm: ED25519
+        Issuer: CN=ca
+        Validity
+            Not Before: Jan  1 00:00:00 2026 GMT
+            Not After : Jan  1 00:00:00 2036 GMT
+        Subject: CN=ca
+        Subject Public Key Info:
+            Public Key Algorithm: ED25519
+                ED25519 Public-Key:
+                pub:
+                    79:b5:56:2e:8f:e6:54:f9:40:78:b1:12:e8:a9:8b:
+                    a7:90:1f:85:3a:e6:95:be:d7:e0:e3:91:0b:ad:04:
+                    96:64
+        X509v3 extensions:
+            X509v3 Basic Constraints: critical
+                CA:TRUE
+            X509v3 Key Usage: critical
+                Certificate Sign, CRL Sign
+            X509v3 Subject Key Identifier: 
+                4E:1C:F1:BB:15:20:CD:0D:9A:99:EE:1F:4A:E7:52:16:47:DD:6A:53
+    Signature Algorithm: ED25519
+    Signature Value:
+        df:67:f6:7a:31:e8:af:bc:89:9f:a0:a3:85:88:a5:f4:ac:ed:
+        ec:9a:eb:9f:2c:f6:47:c6:03:39:0e:2e:69:74:3f:40:7f:e9:
+        40:20:3f:2b:cf:f7:fe:c6:2e:bc:82:f1:1b:22:3c:23:00:8f:
+        76:68:0d:1f:8b:3e:fd:fd:d6:0a
+-----BEGIN CERTIFICATE-----
+MIIBCjCBvaADAgECAgEBMAUGAytlcDANMQswCQYDVQQDDAJjYTAeFw0yNjAxMDEw
+MDAwMDBaFw0zNjAxMDEwMDAwMDBaMA0xCzAJBgNVBAMMAmNhMCowBQYDK2VwAyEA
+ebVWLo/mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmSjQjBAMA8GA1UdEwEB/wQF
+MAMBAf8wDgYDVR0PAQH/BAQDAgEGMB0GA1UdDgQWBBROHPG7FSDNDZqZ7h9K51IW
+R91qUzAFBgMrZXADQQDfZ/Z6MeivvImfoKOFiKX0rO3smuufLPZHxgM5Di5pdD9A
+f+lAID8rz/f+xi68gvEbIjwjAI92aA0fiz79/dYK
+-----END CERTIFICATE-----

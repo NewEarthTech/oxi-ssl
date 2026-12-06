@@ -1,0 +1,85 @@
+OCSP Response Data:
+    OCSP Response Status: successful (0x0)
+    Response Type: Basic OCSP Response
+    Version: 1 (0x0)
+    Responder Id: CN = other
+    Produced At: Dec  6 23:24:34 2026 GMT
+    Responses:
+    Certificate ID:
+      Hash Algorithm: sha1
+      Issuer Name Hash: 11048CD20CB3592307D019FD0889562B62D36492
+      Issuer Key Hash: 4E1CF1BB1520CD0D9A99EE1F4AE7521647DD6A53
+      Serial Number: 10
+    Cert Status: good
+    This Update: Dec  6 23:24:34 2026 GMT
+
+    Certificate ID:
+      Hash Algorithm: sha1
+      Issuer Name Hash: 11048CD20CB3592307D019FD0889562B62D36492
+      Issuer Key Hash: 4E1CF1BB1520CD0D9A99EE1F4AE7521647DD6A53
+      Serial Number: 11
+    Cert Status: revoked
+    Revocation Time: Mar  1 00:00:00 2026 GMT
+    Revocation Reason: keyCompromise (0x1)
+    This Update: Dec  6 23:24:34 2026 GMT
+
+    Certificate ID:
+      Hash Algorithm: sha1
+      Issuer Name Hash: 11048CD20CB3592307D019FD0889562B62D36492
+      Issuer Key Hash: 4E1CF1BB1520CD0D9A99EE1F4AE7521647DD6A53
+      Serial Number: 12
+    Cert Status: unknown
+    This Update: Dec  6 23:24:34 2026 GMT
+
+    Response Extensions:
+        OCSP Nonce: 
+            0410DABE070BCCFB7523FF902F38BB5F5F51
+    Signature Algorithm: ED25519
+    Signature Value:
+        41:f1:c2:96:12:96:cd:6a:37:b8:44:f5:ff:32:6d:86:20:f2:
+        ff:16:31:db:01:7a:d2:b6:90:f3:2f:61:ae:ca:b7:77:4e:51:
+        f9:6c:14:cc:a5:e0:33:37:6e:08:ea:91:8f:e3:f6:7a:07:e2:
+        e6:1a:ad:91:d4:76:41:bf:bf:0f
+Certificate:
+    Data:
+        Version: 3 (0x2)
+        Serial Number: 99 (0x63)
+        Signature Algorithm: ED25519
+        Issuer: CN=ca2
+        Validity
+            Not Before: Jan  1 00:00:00 2026 GMT
+            Not After : Jan  1 00:00:00 2036 GMT
+        Subject: CN=other
+        Subject Public Key Info:
+            Public Key Algorithm: ED25519
+                ED25519 Public-Key:
+                pub:
+                    c9:9e:2b:37:de:93:00:2d:f6:83:26:a7:85:49:3c:
+                    d4:aa:48:7d:1a:45:fa:21:17:aa:10:50:48:92:3b:
+                    f7:81
+        X509v3 extensions:
+            X509v3 Basic Constraints: 
+                CA:FALSE
+            X509v3 Key Usage: critical
+                Digital Signature
+            X509v3 Extended Key Usage: 
+                OCSP Signing
+            X509v3 Subject Key Identifier: 
+                F4:01:A7:B5:0B:A2:52:7F:5A:F6:5E:08:3D:22:BE:87:71:04:42:D0
+            X509v3 Authority Key Identifier: 
+                F9:B2:09:C0:79:77:68:57:19:AB:FC:8F:0D:22:56:7D:6B:A3:0C:0A
+    Signature Algorithm: ED25519
+    Signature Value:
+        5a:9c:c7:13:65:02:82:8c:d4:f3:1a:25:db:d8:e5:78:7c:2f:
+        ac:6e:79:42:a8:ee:c0:3e:39:1a:fc:65:f2:01:83:7e:98:79:
+        a8:83:ad:c1:01:49:9f:fc:17:00:1e:80:cd:d4:8a:de:8e:6b:
+        a7:b2:65:7f:2d:b3:43:54:15:0f
+-----BEGIN CERTIFICATE-----
+MIIBPjCB8aADAgECAgFjMAUGAytlcDAOMQwwCgYDVQQDDANjYTIwHhcNMjYwMTAx
+MDAwMDAwWhcNMzYwMTAxMDAwMDAwWjAQMQ4wDAYDVQQDDAVvdGhlcjAqMAUGAytl
+cAMhAMmeKzfekwAt9oMmp4VJPNSqSH0aRfohF6oQUEiSO/eBo3IwcDAJBgNVHRME
+AjAAMA4GA1UdDwEB/wQEAwIHgDATBgNVHSUEDDAKBggrBgEFBQcDCTAdBgNVHQ4E
+FgQU9AGntQuiUn9a9l4IPSK+h3EEQtAwHwYDVR0jBBgwFoAU+bIJwHl3aFcZq/yP
+DSJWfWujDAowBQYDK2VwA0EAWpzHE2UCgozU8xol29jleHwvrG55QqjuwD45Gvxl
+8gGDfph5qIOtwQFJn/wXAB6AzdSK3o5rp7Jlfy2zQ1QVDw==
+-----END CERTIFICATE-----

@@ -1,0 +1,67 @@
+OCSP Response Data:
+    OCSP Response Status: successful (0x0)
+    Response Type: Basic OCSP Response
+    Version: 1 (0x0)
+    Responder Id: CN = resp-P-256
+    Produced At: Dec  6 23:24:24 2026 GMT
+    Responses:
+    Certificate ID:
+      Hash Algorithm: sha1
+      Issuer Name Hash: 11048CD20CB3592307D019FD0889562B62D36492
+      Issuer Key Hash: 4E1CF1BB1520CD0D9A99EE1F4AE7521647DD6A53
+      Serial Number: 10
+    Cert Status: good
+    This Update: Dec  6 23:24:24 2026 GMT
+
+    Signature Algorithm: ecdsa-with-SHA256
+    Signature Value:
+        30:45:02:21:00:96:5e:8f:fb:98:c9:6e:e0:09:93:52:d2:ce:59:63:31:78:81:9e:
+        15:2d:f2:2c:63:50:57:2a:1f:22:4c:82:69:02:20:4d:23:40:73:8b:28:e2:6c:7f:
+        d5:e4:ad:a6:fb:51:72:f6:aa:66:b5:0c:67:f5:6b:e8:4f:60:b0:01:d0:5a:c9
+Certificate:
+    Data:
+        Version: 3 (0x2)
+        Serial Number: 258 (0x102)
+        Signature Algorithm: ED25519
+        Issuer: CN=ca
+        Validity
+            Not Before: Jan  1 00:00:00 2026 GMT
+            Not After : Jan  1 00:00:00 2036 GMT
+        Subject: CN=resp-P-256
+        Subject Public Key Info:
+            Public Key Algorithm: id-ecPublicKey
+                Public-Key: (256 bit field, 128 bit security level)
+                pub:
+                    04:72:ad:5e:6f:9e:13:91:91:b8:31:89:5e:ee:10:35:
+                    5f:4d:9c:aa:e2:82:a2:e6:40:b3:3c:c0:3f:d0:7a:e8:
+                    6f:2c:fc:65:11:c1:70:03:56:59:1c:c8:45:e2:cc:ec:
+                    38:38:b6:61:2e:98:fb:1d:8f:20:d2:1f:26:a3:aa:29:
+                    71
+                ASN1 OID: prime256v1
+                NIST CURVE: P-256
+        X509v3 extensions:
+            X509v3 Basic Constraints: 
+                CA:FALSE
+            X509v3 Key Usage: critical
+                Digital Signature
+            X509v3 Extended Key Usage: 
+                OCSP Signing
+            X509v3 Subject Key Identifier: 
+                19:CB:8E:B7:C9:E4:C4:F0:0D:54:D5:C6:46:80:92:75:B5:59:ED:4F
+            X509v3 Authority Key Identifier: 
+                4E:1C:F1:BB:15:20:CD:0D:9A:99:EE:1F:4A:E7:52:16:47:DD:6A:53
+    Signature Algorithm: ED25519
+    Signature Value:
+        83:e1:ad:d6:ec:50:cb:4e:57:54:e4:82:4c:09:2f:2c:51:de:55:c1:3e:ce:ce:73:
+        7d:c9:c8:03:48:ae:be:37:e4:31:44:f5:51:c9:21:f3:fd:e5:0d:37:01:f0:7c:06:
+        65:db:77:86:4e:d3:33:40:6a:63:d0:7e:f0:42:87:06
+-----BEGIN CERTIFICATE-----
+MIIBczCCASWgAwIBAgICAQIwBQYDK2VwMA0xCzAJBgNVBAMMAmNhMB4XDTI2MDEw
+MTAwMDAwMFoXDTM2MDEwMTAwMDAwMFowFTETMBEGA1UEAwwKcmVzcC1QLTI1NjBZ
+MBMGByqGSM49AgEGCCqGSM49AwEHA0IABHKtXm+eE5GRuDGJXu4QNV9NnKrigqLm
+QLM8wD/QeuhvLPxlEcFwA1ZZHMhF4szsODi2YS6Y+x2PINIfJqOqKXGjcjBwMAkG
+A1UdEwQCMAAwDgYDVR0PAQH/BAQDAgeAMBMGA1UdJQQMMAoGCCsGAQUFBwMJMB0G
+A1UdDgQWBBQZy463yeTE8A1U1cZGgJJ1tVntTzAfBgNVHSMEGDAWgBROHPG7FSDN
+DZqZ7h9K51IWR91qUzAFBgMrZXADQQCD4a3W7FDLTldU5IJMCS8sUd5VwT7OznN9
+ycgDSK6+N+QxRPVRySHz/eUNNwHwfAZl23eGTtMzQGpj0H7wQocG
+-----END CERTIFICATE-----

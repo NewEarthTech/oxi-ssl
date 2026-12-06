@@ -1,0 +1,59 @@
+OCSP Request Data:
+    Version: 1 (0x0)
+    Requestor Name: DirName:CN = leaf17
+    Requestor List:
+        Certificate ID:
+          Hash Algorithm: sha1
+          Issuer Name Hash: 11048CD20CB3592307D019FD0889562B62D36492
+          Issuer Key Hash: 4E1CF1BB1520CD0D9A99EE1F4AE7521647DD6A53
+          Serial Number: 10
+    Request Extensions:
+        OCSP Nonce: 
+            0410167EECC55F13C9C923D723398890AF35
+    Signature Algorithm: ED25519
+    Signature Value:
+        87:35:04:15:89:f2:64:32:77:2b:79:36:b7:09:cb:fa:87:eb:
+        32:29:e5:3b:16:e7:28:07:60:d9:7e:da:a5:6b:6b:20:03:a6:
+        5d:ec:59:a9:be:73:b3:f4:13:02:6a:6c:45:d7:a7:b7:c2:42:
+        bb:44:9f:5f:5b:b8:dc:40:7a:01
+Certificate:
+    Data:
+        Version: 3 (0x2)
+        Serial Number: 17 (0x11)
+        Signature Algorithm: ED25519
+        Issuer: CN=ca
+        Validity
+            Not Before: Jan  1 00:00:00 2026 GMT
+            Not After : Jan  1 00:00:00 2036 GMT
+        Subject: CN=leaf17
+        Subject Public Key Info:
+            Public Key Algorithm: ED25519
+                ED25519 Public-Key:
+                pub:
+                    51:99:8c:cf:df:ff:d8:3d:97:24:49:08:18:ca:22:
+                    a9:7a:03:0d:18:bb:2a:9d:74:66:8f:72:b8:1c:3f:
+                    a5:88
+        X509v3 extensions:
+            X509v3 Basic Constraints: 
+                CA:FALSE
+            X509v3 Key Usage: critical
+                Digital Signature
+            X509v3 Subject Key Identifier: 
+                B8:24:DC:B8:79:79:CA:71:A2:2A:F4:F6:6D:5F:6F:B5:35:78:70:D1
+            X509v3 Authority Key Identifier: 
+                4E:1C:F1:BB:15:20:CD:0D:9A:99:EE:1F:4A:E7:52:16:47:DD:6A:53
+    Signature Algorithm: ED25519
+    Signature Value:
+        4d:40:b7:68:2d:e2:4d:5e:00:46:b0:d4:88:b3:8a:22:24:a9:
+        ca:27:bb:4f:b1:5e:24:f8:ac:36:8c:dd:1e:5b:eb:38:ce:12:
+        c3:e6:dc:a1:54:76:1d:8f:22:56:29:b2:56:08:27:ef:ba:c1:
+        3b:b0:57:80:af:6f:aa:25:55:02
+-----BEGIN CERTIFICATE-----
+MIIBKTCB3KADAgECAgERMAUGAytlcDANMQswCQYDVQQDDAJjYTAeFw0yNjAxMDEw
+MDAwMDBaFw0zNjAxMDEwMDAwMDBaMBExDzANBgNVBAMMBmxlYWYxNzAqMAUGAytl
+cAMhAFGZjM/f/9g9lyRJCBjKIql6Aw0YuyqddGaPcrgcP6WIo10wWzAJBgNVHRME
+AjAAMA4GA1UdDwEB/wQEAwIHgDAdBgNVHQ4EFgQUuCTcuHl5ynGiKvT2bV9vtTV4
+cNEwHwYDVR0jBBgwFoAUThzxuxUgzQ2ame4fSudSFkfdalMwBQYDK2VwA0EATUC3
+aC3iTV4ARrDUiLOKIiSpyie7T7FeJPisNozdHlvrOM4Sw+bcoVR2HY8iVimyVggn
+77rBO7BXgK9vqiVVAg==
+-----END CERTIFICATE-----

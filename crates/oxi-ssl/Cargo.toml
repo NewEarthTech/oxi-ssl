@@ -20,6 +20,7 @@ std = [
   "oxi-ssl-pkcs/std",
   "oxi-ssl-rand/std",
   "oxi-ssl-cms/std",
+  "oxi-ssl-ocsp/std",
   "dep:oxi-ssl-tls",
 ]
 
@@ -34,6 +35,7 @@ oxi-ssl-x509 = { path = "../oxi-ssl-x509", default-features = false }
 oxi-ssl-pkcs = { path = "../oxi-ssl-pkcs", default-features = false }
 oxi-ssl-rand = { path = "../oxi-ssl-rand", default-features = false }
 oxi-ssl-cms = { path = "../oxi-ssl-cms", default-features = false }
+oxi-ssl-ocsp = { path = "../oxi-ssl-ocsp", default-features = false }
 oxi-ssl-tls = { path = "../oxi-ssl-tls", optional = true }
 
 [lints]
