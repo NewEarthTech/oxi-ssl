@@ -47,7 +47,7 @@
 #                    parameters, and the ciphertext left out
 #   print/           the text `cms -cmsout -print` writes for messages of
 #                    every content type and recipient kind, named after
-#                    each message's path
+#                    each message's path with / as _
 #   enc-refused.tsv  each encryption run the oracle refuses, as
 #                    sign-refused.tsv
 #   decrypt.tsv      one line per `openssl cms -decrypt` or `smime -decrypt`
@@ -649,6 +649,12 @@ write('kari-point', replace(m, RIS + (0, 1, 0), 1, tlv(0x03, flip(point, 20))), 
 if os.path.exists(f'{top}/aes-256-cbc/kem.der'):
     m = load('aes-256-cbc/kem.der')
     write('kem-length', replace(m, RIS + (0, 1), 5, tlv(0x02, b'\x10')), 'enc/aes-256-cbc/kem.der with a kekLength of 16 for AES-256 key wrap')
+# The recipient's issuer as a PrintableString in capitals: names compare
+# after case folding (RFC 5280 section 7.1), as X509_NAME_cmp does.
+m = load('aes-256-cbc/ktri.der')
+rid = element(m, RIS + (0, 1))
+write('ktri-issuer-case', replace(m, RIS + (0,), 1, rid.replace(bytes.fromhex('0c03696e74'), bytes.fromhex('1303494e54'))),
+      'enc/aes-256-cbc/ktri.der with the recipient\'s issuer CN=int written as the PrintableString INT')
 # AES-GCM: the tag and the ciphertext, and an ICV length of 12 for a
 # 16-byte tag.
 AENV = (0, 1, 0)
@@ -810,6 +816,13 @@ def flip(name, index, note):
         f.write(bytes(b))
     print(f'{outdir}/{name}.der\tsign/ED25519/attached.der with {note}')
 
+signer = at(base, SIGNER)
+sid = children(base, signer[1], signer[2])[1]
+recased = base[sid[0]:sid[2]].replace(bytes.fromhex('0c03696e74'), bytes.fromhex('1303494e54'))
+with open(f'{outdir}/sid-issuer-case.der', 'wb') as f:
+    f.write(replace(base, SIGNER, 1, recased))
+print(f'{outdir}/sid-issuer-case.der\tsign/ED25519/attached.der with the signer\'s issuer CN=int written as the PrintableString INT')
+
 flip('bad-signature', len(base) - 1, 'the last signature byte changed')
 flip('bad-content', base.index(content) + 40, 'one byte of the eContent changed')
 PY
@@ -882,7 +895,7 @@ mkdir -p "$top/print"
 printed() {
   local m=$1 form=DER name
   case $m in *.pem) form=PEM ;; esac
-  name=$(printf '%s' "${m%.*}" | tr / _)
+  name=$(printf '%s' "$m" | tr / _)
   if (cd "$top" && o cms -cmsout -print -inform "$form" -in "$m" -out "print/$name.txt" 2>/dev/null); then
     log "$top/print/$name.txt" "openssl cms -cmsout -print -inform $form -in $m"
   else

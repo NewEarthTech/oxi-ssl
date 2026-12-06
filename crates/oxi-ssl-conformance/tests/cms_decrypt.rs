@@ -334,3 +334,128 @@ fn rfc9936_example_decrypts() {
         .expect("decrypts");
     assert_eq!(*content, b"Hello, world!");
 }
+
+fn fixture(name: &str) -> (ContentInfo, Vec<u8>) {
+    let path = cms_dir("4.1.1").join(name);
+    let bytes = read(&path);
+    (ContentInfo::from_ber(&bytes).expect("parses"), bytes)
+}
+
+fn holder(name: &str) -> (Certificate, PrivateKey) {
+    let dir = cms_dir("4.1.1");
+    (
+        Certificate::from_pem(&read(&dir.join(format!("certs/{name}.pem")))).expect("cert"),
+        PrivateKey::from_pem(&read(&dir.join(format!("keys/{name}.pem")))).expect("key"),
+    )
+}
+
+fn decrypt_with(message: &ContentInfo, key: &PrivateKey, debug: bool) -> Result<Vec<u8>, Error> {
+    let mut options = DecryptOptions::default();
+    options.debug = debug;
+    message
+        .decrypt(
+            &DecryptionKey::PrivateKey {
+                key,
+                certificate: None,
+            },
+            &options,
+            &mut Counter(0),
+        )
+        .map(|content| content.to_vec())
+}
+
+/// `bytes` with the one occurrence of `from` replaced by `to`, as long.
+fn patched(bytes: &[u8], from: &[u8], to: &[u8]) -> ContentInfo {
+    let at = bytes
+        .windows(from.len())
+        .position(|window| window == from)
+        .expect("found");
+    let mut out = bytes.to_vec();
+    out[at..at + to.len()].copy_from_slice(to);
+    ContentInfo::from_ber(&out).expect("parses")
+}
+
+/// A key transport message one byte longer than the key, its first bytes
+/// the key: the countermeasure must still give way to a random key, as
+/// OpenSSL does, and -debug_decrypt reports the length.
+#[test]
+fn a_transported_message_of_the_wrong_length_is_not_the_key() {
+    let (certificate, key) = holder("RSA");
+    let content = read(&cms_dir("4.1.1").join("inputs/msg.txt"));
+    let message = oxi_ssl::cms::EnvelopedDataBuilder::new(&content)
+        .recipient(oxi_ssl::cms::Recipient::certificate(&certificate))
+        .build(&mut Counter(100))
+        .expect("built");
+    // The builder's first draw is the content-encryption key; decryption
+    // draws from Counter(0), so its random key differs.
+    let mut cek = [0u8; 32];
+    Counter(100).fill_bytes(&mut cek).expect("draw");
+    let Content::EnvelopedData(enveloped) = message.content() else {
+        panic!("not EnvelopedData");
+    };
+    let [RecipientInfo::KeyTransport(ktri)] = enveloped.recipient_infos() else {
+        panic!("one key transport recipient");
+    };
+    let public = certificate.public_key().expect("key");
+    let rsa = public.rsa_encryption_key().expect("rsa");
+    let mut longer = cek.to_vec();
+    longer.push(0);
+    let wrong = rsa
+        .encrypt_pkcs1v15(&longer, &mut Counter(9))
+        .expect("encrypts");
+    let crafted = patched(message.to_ber(), ktri.encrypted_key(), &wrong);
+    assert_eq!(decrypt_with(&message, &key, false), Ok(content.clone()));
+    assert_ne!(decrypt_with(&crafted, &key, false), Ok(content.clone()));
+    assert_eq!(
+        decrypt_with(&crafted, &key, true),
+        Err(Error::KeyTransportLength)
+    );
+}
+
+/// An authenticated cipher in EnvelopedData, which has no tag, is no
+/// cipher the content can use.
+#[test]
+fn enveloped_data_refuses_an_authenticated_cipher() {
+    let (message, bytes) = fixture("enc/aes-256-cbc/ktri.der");
+    let _ = message;
+    let aes256_cbc = [0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x01, 0x2a];
+    let aes256_gcm = [0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x01, 0x2e];
+    let crafted = patched(&bytes, &aes256_cbc, &aes256_gcm);
+    let (_, key) = holder("RSA");
+    assert_eq!(
+        decrypt_with(&crafted, &key, false),
+        Err(Error::UnknownCipher)
+    );
+}
+
+/// A KEM recipient names its KEM, and a key of another parameter set does
+/// not decapsulate for it even when the ciphertext would fit.
+#[test]
+fn a_kem_recipient_must_name_the_keys_parameter_set() {
+    let (message, bytes) = fixture("enc/aes-256-cbc/kem.der");
+    let (_, key) = holder("kem");
+    assert!(decrypt_with(&message, &key, false).is_ok());
+    let ml_kem_768 = [0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x04, 0x02];
+    let ml_kem_1024 = [0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x04, 0x03];
+    let crafted = patched(&bytes, &ml_kem_768, &ml_kem_1024);
+    assert_eq!(
+        decrypt_with(&crafted, &key, false),
+        Err(Error::KeyAgreement)
+    );
+}
+
+/// A key agreement's originator key must be on the recipient's kind of
+/// key: an EC point under id-X25519 is refused.
+#[test]
+fn a_key_agreement_originator_must_be_the_recipients_kind() {
+    let (message, bytes) = fixture("enc/aes-256-cbc/kari.der");
+    let (_, key) = holder("ecdh");
+    assert!(decrypt_with(&message, &key, false).is_ok());
+    let ec_public_key = [0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01];
+    let other = [0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x02];
+    let crafted = patched(&bytes, &ec_public_key, &other);
+    assert_eq!(
+        decrypt_with(&crafted, &key, false),
+        Err(Error::KeyAgreement)
+    );
+}

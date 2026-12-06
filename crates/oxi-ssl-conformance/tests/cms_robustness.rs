@@ -1,7 +1,9 @@
-//! Robustness: no CMS fixture of either oracle makes the parser panic when
-//! cut short or changed at random, and the [`Limits`] bound what hostile
-//! input costs. Each bound is shown refusing the input one step past it,
-//! and the time the largest input inside it takes is printed.
+//! Robustness: no CMS fixture of either oracle makes the parser, or the
+//! decryption of an enveloped one, panic when cut short or changed at
+//! random, and the [`Limits`] and [`DecryptOptions::max_iterations`] bound
+//! what hostile input costs. Each bound is shown refusing the input one
+//! step past it, and the time the largest input inside it takes is
+//! printed.
 
 #![forbid(unsafe_code)]
 
@@ -10,7 +12,11 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use oxi_ssl::asn1::DateTime;
-use oxi_ssl::cms::{ContentInfo, Error, Limits, VerifyOptions};
+use oxi_ssl::cms::{
+    Content, ContentInfo, DecryptOptions, DecryptionKey, Error, Limits, VerifyOptions,
+};
+use oxi_ssl::pkcs::PrivateKey;
+use oxi_ssl::rand::SystemRng;
 use oxi_ssl::x509::TrustStore;
 use oxi_ssl_conformance::kat::vectors_dir;
 
@@ -21,7 +27,7 @@ fn fixtures() -> Vec<(String, Vec<u8>)> {
     let mut found = Vec::new();
     for version in VERSIONS {
         let dir = vectors_dir().join("oracle").join(version).join("cms");
-        for top in ["sign", "smime", "pkcs7", "other", "crafted"] {
+        for top in ["sign", "smime", "pkcs7", "other", "crafted", "enc"] {
             walk(&dir.join(top), &mut found);
         }
     }
@@ -118,8 +124,41 @@ impl Changes {
     }
 }
 
+/// Decrypts `message` with each key the fixtures use, and says how many
+/// decryptions gave the fixtures' content.
+fn decrypt_every_way(message: &ContentInfo, rsa: &PrivateKey, content: &[u8]) -> usize {
+    let keys = [
+        DecryptionKey::PrivateKey {
+            key: rsa,
+            certificate: None,
+        },
+        DecryptionKey::Secret {
+            key: &[
+                0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d,
+                0x0e, 0x0f,
+            ],
+            id: None,
+        },
+        DecryptionKey::Password(b"fixture"),
+    ];
+    let mut options = DecryptOptions::default();
+    options.max_iterations = 4096;
+    keys.iter()
+        .filter(|key| {
+            message
+                .decrypt(key, &options, &mut SystemRng)
+                .is_ok_and(|out| *out == *content)
+        })
+        .count()
+}
+
 #[test]
 fn random_changes_never_panic() {
+    let rsa_key = PrivateKey::from_pem(
+        &fs::read(vectors_dir().join("oracle/4.1.1/cms/keys/RSA.pem")).expect("key"),
+    )
+    .expect("key");
+    let (mut enveloped, mut decrypted) = (0, 0);
     let mut changes = Changes(0x9e37_79b9_7f4a_7c15);
     let store = TrustStore::new();
     let mut options = VerifyOptions::new(DateTime::new(2026, 6, 1, 0, 0, 0).expect("time"));
@@ -136,6 +175,15 @@ fn random_changes_never_panic() {
             };
             accepted += 1;
             let _ = message.to_der();
+            let _ = message.print();
+            if matches!(
+                message.content(),
+                Content::EnvelopedData(_) | Content::AuthEnvelopedData(_)
+            ) && changed.len() < 20_000
+            {
+                enveloped += 1;
+                decrypted += decrypt_every_way(&message, &rsa_key, content);
+            }
             if let Some(signed) = message.signed_data()
                 && changed.len() < 20_000
                 && signed.verify(&store, &options).is_ok()
@@ -145,6 +193,9 @@ fn random_changes_never_panic() {
         }
     }
     eprintln!("{runs} changed fixtures: {accepted} still parse, {verified} of those still verify");
+    eprintln!(
+        "{enveloped} changed enveloped messages decrypted three ways: {decrypted} decryptions still give the content"
+    );
 }
 
 fn length(n: usize) -> Vec<u8> {
@@ -388,4 +439,156 @@ fn the_costliest_signers_inside_the_limits_verify_in_bounded_time() {
         Limits::default().max_signers,
         one * u32::try_from(Limits::default().max_signers).expect("u32")
     );
+}
+
+/// `message`, an EnvelopedData of one recipient, with that recipient
+/// repeated `count` times.
+fn many_recipients(message: &ContentInfo, count: usize) -> Vec<u8> {
+    let Content::EnvelopedData(enveloped) = message.content() else {
+        panic!("not EnvelopedData");
+    };
+    let recipient = enveloped.recipient_infos()[0].to_der();
+    let der = message.to_der().expect("der");
+    let at = der
+        .windows(recipient.len())
+        .position(|window| window == recipient.as_slice())
+        .expect("recipient");
+    let after = at + recipient.len();
+    let rest = der[after..].to_vec();
+    let mut set = Vec::new();
+    for _ in 0..count {
+        set.extend_from_slice(&recipient);
+    }
+    let mut enveloped_body = vec![0x02, 0x01, 0x00];
+    enveloped_body.extend(tlv(0x31, &set));
+    enveloped_body.extend(rest);
+    let mut body = vec![
+        0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x07, 0x03,
+    ];
+    body.extend(tlv(0xa0, &tlv(0x30, &enveloped_body)));
+    tlv(0x30, &body)
+}
+
+/// An EnvelopedData whose `count` password recipients each ask for
+/// `iterations` of PBKDF2, with a wrapped key that never unwraps.
+fn password_recipients(count: usize, iterations: u32) -> Vec<u8> {
+    let pbkdf2 = [
+        0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x05, 0x0c,
+    ];
+    let pwri_kek = [
+        0x06, 0x0b, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x09, 0x10, 0x03, 0x09,
+    ];
+    let aes256_cbc = [
+        0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x01, 0x2a,
+    ];
+    let mut params = tlv(0x04, &[0x5a; 16]);
+    let count_bytes: Vec<u8> = iterations.to_be_bytes().to_vec();
+    params.extend(tlv(0x02, &[&[0u8][..], &count_bytes].concat()));
+    let mut kdf = pbkdf2.to_vec();
+    kdf.extend(tlv(0x30, &params));
+    let mut cipher = aes256_cbc.to_vec();
+    cipher.extend(tlv(0x04, &[0x11; 16]));
+    let mut kek = pwri_kek.to_vec();
+    kek.extend(tlv(0x30, &cipher));
+    let mut pwri = vec![0x02, 0x01, 0x00];
+    pwri.extend(tlv(0xa0, &kdf));
+    pwri.extend(tlv(0x30, &kek));
+    pwri.extend(tlv(0x04, &[0x22; 48]));
+    let recipient = tlv(0xa3, &pwri);
+    let mut set = Vec::new();
+    for _ in 0..count {
+        set.extend_from_slice(&recipient);
+    }
+    let mut content_info = DATA.to_vec();
+    let mut algorithm = aes256_cbc.to_vec();
+    algorithm.extend(tlv(0x04, &[0x33; 16]));
+    content_info.extend(tlv(0x30, &algorithm));
+    content_info.extend(tlv(0x80, &[0x44; 32]));
+    let mut enveloped = vec![0x02, 0x01, 0x03];
+    enveloped.extend(tlv(0x31, &set));
+    enveloped.extend(tlv(0x30, &content_info));
+    let mut body = vec![
+        0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x07, 0x03,
+    ];
+    body.extend(tlv(0xa0, &tlv(0x30, &enveloped)));
+    tlv(0x30, &body)
+}
+
+#[test]
+fn recipients_and_password_iterations_are_bounded() {
+    let dir = vectors_dir().join("oracle/4.1.1/cms");
+    let key = PrivateKey::from_pem(&fs::read(dir.join("keys/RSA.pem")).expect("key")).expect("key");
+    let one =
+        ContentInfo::from_ber(&fs::read(dir.join("enc/aes-256-cbc/ktri.der")).expect("fixture"))
+            .expect("parse");
+    let limits = Limits::default();
+    let (inside, took) = timed(&many_recipients(&one, limits.max_signers));
+    let inside = inside.expect("parses");
+    eprintln!("{} recipients: parsed in {took:?}", limits.max_signers);
+    assert_eq!(
+        timed(&many_recipients(&one, limits.max_signers + 1))
+            .0
+            .err(),
+        Some(Error::TooManySigners)
+    );
+    // Without the recipient's certificate every key transport recipient is
+    // tried, as OpenSSL's countermeasure has it: one RSA decryption each.
+    let start = Instant::now();
+    let decrypted = inside.decrypt(
+        &DecryptionKey::PrivateKey {
+            key: &key,
+            certificate: None,
+        },
+        &DecryptOptions::default(),
+        &mut SystemRng,
+    );
+    assert!(decrypted.is_ok());
+    eprintln!(
+        "{} key transport recipients tried for one key: decrypted in {:?}",
+        limits.max_signers,
+        start.elapsed()
+    );
+
+    let options = DecryptOptions::default();
+    let budget = options.max_iterations;
+    let password = DecryptionKey::Password(b"fixture");
+    let message = ContentInfo::from_ber(&password_recipients(1, 1_000_000)).expect("parse");
+    let start = Instant::now();
+    assert_eq!(
+        message.decrypt(&password, &options, &mut SystemRng).err(),
+        Some(Error::PasswordUnwrap)
+    );
+    let million = start.elapsed();
+    eprintln!(
+        "1,000,000 PBKDF2 iterations: {million:?}; the budget of {budget} would take about {:?}",
+        million * (budget / 1_000_000)
+    );
+    // One recipient past the budget, and many whose sum passes it, are
+    // refused before any work past it.
+    let start = Instant::now();
+    let message = ContentInfo::from_ber(&password_recipients(1, budget + 1)).expect("parse");
+    assert_eq!(
+        message.decrypt(&password, &options, &mut SystemRng).err(),
+        Some(Error::InvalidParameters)
+    );
+    eprintln!(
+        "{} iterations: refused in {:?}",
+        budget + 1,
+        start.elapsed()
+    );
+    let mut small = options;
+    small.max_iterations = 2_000_000;
+    let message =
+        ContentInfo::from_ber(&password_recipients(limits.max_signers, 1_000_000)).expect("parse");
+    let start = Instant::now();
+    assert_eq!(
+        message.decrypt(&password, &small, &mut SystemRng).err(),
+        Some(Error::InvalidParameters)
+    );
+    let spent = start.elapsed();
+    eprintln!(
+        "{} password recipients of 1,000,000 iterations under a budget of 2,000,000: two run, refused in {spent:?}",
+        limits.max_signers
+    );
+    assert!(spent < million * 4, "the budget bounds the work: {spent:?}");
 }

@@ -57,7 +57,7 @@ enc/aes-128-cbc/oaep.der	cms	-recip certs/RSA.pem -inkey keys/RSA.pem	OK	7a6c131
 enc/aes-128-cbc/oaep.der	cms	-inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
 enc/aes-128-cbc/oaep.der	cms	-recip certs/RSA.pem -inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
 enc/aes-128-cbc/oaep.der	cms	-inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
-enc/aes-128-cbc/oaep.der	cms	-inkey keys/rsa2.pem -debug_decrypt	FAIL	oaep decoding error | EVP lib	Error decrypting CMS using private key
+enc/aes-128-cbc/oaep.der	cms	-inkey keys/rsa2.pem -debug_decrypt	FAIL	data too large for modulus | failed to decrypt | EVP lib	Error decrypting CMS using private key
 enc/aes-128-cbc/oaep.der	cms	-recip certs/other.pem -inkey keys/RSA.pem	FAIL		Error decrypting CMS using private key
 enc/aes-128-cbc/oaep.der	cms	-inkey keys/ecdh.pem	FAIL	no matching recipient	Error decrypting CMS using private key
 enc/aes-128-cbc/pwri.der	cms	-pwri_password fixture	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
@@ -223,7 +223,7 @@ enc/aes-192-gcm/multi.der	cms	-recip certs/RSA.pem -inkey keys/RSA.pem	OK	7a6c13
 enc/aes-192-gcm/multi.der	cms	-inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
 enc/aes-192-gcm/multi.der	cms	-recip certs/RSA.pem -inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
 enc/aes-192-gcm/multi.der	cms	-inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
-enc/aes-192-gcm/multi.der	cms	-inkey keys/rsa2.pem -debug_decrypt	FAIL	data too large for modulus | EVP lib	Error decrypting CMS using private key
+enc/aes-192-gcm/multi.der	cms	-inkey keys/rsa2.pem -debug_decrypt	FAIL	invalid key length | invalid key length	Error decrypting CMS structure
 enc/aes-192-gcm/multi.der	cms	-recip certs/other.pem -inkey keys/RSA.pem	FAIL		Error decrypting CMS using private key
 enc/aes-192-gcm/multi.der	cms	-inkey keys/ecdh.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
 enc/aes-192-gcm/multi.der	cms	-recip certs/ecdh.pem -inkey keys/ecdh.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
@@ -490,6 +490,13 @@ enc/crafted/kem-length.der	cms	-inkey keys/kem2.pem	FAIL	invalid key length	Erro
 enc/crafted/kem-length.der	cms	-inkey keys/kem2.pem -debug_decrypt	FAIL	invalid key length	Error decrypting CMS using private key
 enc/crafted/kem-length.der	cms	-recip certs/other.pem -inkey keys/kem.pem	FAIL		Error decrypting CMS using private key
 enc/crafted/kem-length.der	cms	-inkey keys/kem512.pem	FAIL	invalid key length	Error decrypting CMS using private key
+enc/crafted/ktri-issuer-case.der	cms	-recip certs/RSA.pem -inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/crafted/ktri-issuer-case.der	cms	-inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/crafted/ktri-issuer-case.der	cms	-recip certs/RSA.pem -inkey keys/rsa2.pem	OK	8b4a98f561cc1a1b3bab94fa226cc8284cb432a72301a121b288643f48a1cbfe
+enc/crafted/ktri-issuer-case.der	cms	-inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/crafted/ktri-issuer-case.der	cms	-inkey keys/rsa2.pem -debug_decrypt	FAIL	invalid key length | invalid key length	Error decrypting CMS structure
+enc/crafted/ktri-issuer-case.der	cms	-recip certs/other.pem -inkey keys/RSA.pem	FAIL		Error decrypting CMS using private key
+enc/crafted/ktri-issuer-case.der	cms	-inkey keys/ecdh.pem	FAIL	no matching recipient	Error decrypting CMS using private key
 enc/crafted/ktri-key.der	cms	-recip certs/RSA.pem -inkey keys/RSA.pem	FAIL	bad decrypt	Error decrypting CMS structure
 enc/crafted/ktri-key.der	cms	-inkey keys/RSA.pem	FAIL	bad decrypt	Error decrypting CMS structure
 enc/crafted/ktri-key.der	cms	-recip certs/RSA.pem -inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
@@ -530,14 +537,14 @@ enc/des-ede3-cbc/ktri.der	cms	-recip certs/RSA.pem -inkey keys/RSA.pem	OK	7a6c13
 enc/des-ede3-cbc/ktri.der	cms	-inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
 enc/des-ede3-cbc/ktri.der	cms	-recip certs/RSA.pem -inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
 enc/des-ede3-cbc/ktri.der	cms	-inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
-enc/des-ede3-cbc/ktri.der	cms	-inkey keys/rsa2.pem -debug_decrypt	FAIL	data too large for modulus | EVP lib	Error decrypting CMS using private key
+enc/des-ede3-cbc/ktri.der	cms	-inkey keys/rsa2.pem -debug_decrypt	FAIL	invalid key length | invalid key length	Error decrypting CMS structure
 enc/des-ede3-cbc/ktri.der	cms	-recip certs/other.pem -inkey keys/RSA.pem	FAIL		Error decrypting CMS using private key
 enc/des-ede3-cbc/ktri.der	cms	-inkey keys/ecdh.pem	FAIL	no matching recipient	Error decrypting CMS using private key
 enc/des-ede3-cbc/multi.der	cms	-recip certs/RSA.pem -inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
 enc/des-ede3-cbc/multi.der	cms	-inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
 enc/des-ede3-cbc/multi.der	cms	-recip certs/RSA.pem -inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
 enc/des-ede3-cbc/multi.der	cms	-inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
-enc/des-ede3-cbc/multi.der	cms	-inkey keys/rsa2.pem -debug_decrypt	FAIL	data too large for modulus | EVP lib	Error decrypting CMS using private key
+enc/des-ede3-cbc/multi.der	cms	-inkey keys/rsa2.pem -debug_decrypt	FAIL	invalid key length | invalid key length	Error decrypting CMS structure
 enc/des-ede3-cbc/multi.der	cms	-recip certs/other.pem -inkey keys/RSA.pem	FAIL		Error decrypting CMS using private key
 enc/des-ede3-cbc/multi.der	cms	-inkey keys/ecdh.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
 enc/des-ede3-cbc/multi.der	cms	-recip certs/ecdh.pem -inkey keys/ecdh.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
@@ -734,7 +741,7 @@ enc/forms/ktri-stream.der	cms	-recip certs/RSA.pem -inkey keys/RSA.pem	OK	9f39cd
 enc/forms/ktri-stream.der	cms	-inkey keys/RSA.pem	OK	9f39cd6e02434a8ba44460db3537e714408ce12fb9e14301c0a01fd0fab9906e
 enc/forms/ktri-stream.der	cms	-recip certs/RSA.pem -inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
 enc/forms/ktri-stream.der	cms	-inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
-enc/forms/ktri-stream.der	cms	-inkey keys/rsa2.pem -debug_decrypt	FAIL	data too large for modulus | EVP lib	Error decrypting CMS using private key
+enc/forms/ktri-stream.der	cms	-inkey keys/rsa2.pem -debug_decrypt	FAIL	invalid key length | invalid key length	Error decrypting CMS structure
 enc/forms/ktri-stream.der	cms	-recip certs/other.pem -inkey keys/RSA.pem	FAIL		Error decrypting CMS using private key
 enc/forms/ktri-stream.der	cms	-inkey keys/ecdh.pem	FAIL	no matching recipient	Error decrypting CMS using private key
 enc/forms/ktri-two.der	cms	-recip certs/RSA.pem -inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
@@ -777,7 +784,7 @@ enc/forms/oaep-keyid.der	cms	-recip certs/RSA.pem -inkey keys/RSA.pem	OK	7a6c131
 enc/forms/oaep-keyid.der	cms	-inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
 enc/forms/oaep-keyid.der	cms	-recip certs/RSA.pem -inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
 enc/forms/oaep-keyid.der	cms	-inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
-enc/forms/oaep-keyid.der	cms	-inkey keys/rsa2.pem -debug_decrypt	FAIL	data too large for modulus | failed to decrypt | EVP lib	Error decrypting CMS using private key
+enc/forms/oaep-keyid.der	cms	-inkey keys/rsa2.pem -debug_decrypt	FAIL	oaep decoding error | EVP lib	Error decrypting CMS using private key
 enc/forms/oaep-keyid.der	cms	-recip certs/other.pem -inkey keys/RSA.pem	FAIL		Error decrypting CMS using private key
 enc/forms/oaep-keyid.der	cms	-inkey keys/ecdh.pem	FAIL	no matching recipient	Error decrypting CMS using private key
 enc/forms/oaep-params.der	cms	-recip certs/RSA.pem -inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
@@ -802,7 +809,7 @@ enc/smime/aes128.der	cms	-recip certs/RSA.pem -inkey keys/RSA.pem	OK	7a6c13188ec
 enc/smime/aes128.der	cms	-inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
 enc/smime/aes128.der	cms	-recip certs/RSA.pem -inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
 enc/smime/aes128.der	cms	-inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
-enc/smime/aes128.der	cms	-inkey keys/rsa2.pem -debug_decrypt	FAIL	data too large for modulus | EVP lib	Error decrypting CMS using private key
+enc/smime/aes128.der	cms	-inkey keys/rsa2.pem -debug_decrypt	FAIL	invalid key length | invalid key length	Error decrypting CMS structure
 enc/smime/aes128.der	cms	-recip certs/other.pem -inkey keys/RSA.pem	FAIL		Error decrypting CMS using private key
 enc/smime/aes128.der	cms	-inkey keys/ecdh.pem	FAIL	no matching recipient	Error decrypting CMS using private key
 enc/smime/default.der	smime	-recip certs/RSA.pem -inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
@@ -862,7 +869,7 @@ other/enveloped-ktri-keyid.der	cms	-recip certs/RSA.pem -inkey keys/RSA.pem	OK	7
 other/enveloped-ktri-keyid.der	cms	-inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
 other/enveloped-ktri-keyid.der	cms	-recip certs/RSA.pem -inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
 other/enveloped-ktri-keyid.der	cms	-inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
-other/enveloped-ktri-keyid.der	cms	-inkey keys/rsa2.pem -debug_decrypt	FAIL	invalid key length | invalid key length	Error decrypting CMS structure
+other/enveloped-ktri-keyid.der	cms	-inkey keys/rsa2.pem -debug_decrypt	FAIL	data too large for modulus | EVP lib	Error decrypting CMS using private key
 other/enveloped-ktri-keyid.der	cms	-recip certs/other.pem -inkey keys/RSA.pem	FAIL		Error decrypting CMS using private key
 other/enveloped-ktri.der	cms	-recip certs/RSA.pem -inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
 other/enveloped-ktri.der	cms	-inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
@@ -875,12 +882,12 @@ other/enveloped-stream.der	cms	-recip certs/RSA.pem -inkey keys/RSA.pem	OK	9f39c
 other/enveloped-stream.der	cms	-inkey keys/RSA.pem	OK	9f39cd6e02434a8ba44460db3537e714408ce12fb9e14301c0a01fd0fab9906e
 other/enveloped-stream.der	cms	-recip certs/RSA.pem -inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
 other/enveloped-stream.der	cms	-inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
-other/enveloped-stream.der	cms	-inkey keys/rsa2.pem -debug_decrypt	FAIL	data too large for modulus | EVP lib	Error decrypting CMS using private key
+other/enveloped-stream.der	cms	-inkey keys/rsa2.pem -debug_decrypt	FAIL	invalid key length | invalid key length	Error decrypting CMS structure
 other/enveloped-stream.der	cms	-recip certs/other.pem -inkey keys/RSA.pem	FAIL		Error decrypting CMS using private key
 other/pkcs7-enveloped.der	cms	-recip certs/RSA.pem -inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
 other/pkcs7-enveloped.der	cms	-inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
 other/pkcs7-enveloped.der	cms	-recip certs/RSA.pem -inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
 other/pkcs7-enveloped.der	cms	-inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
-other/pkcs7-enveloped.der	cms	-inkey keys/rsa2.pem -debug_decrypt	FAIL	data too large for modulus | EVP lib	Error decrypting CMS using private key
+other/pkcs7-enveloped.der	cms	-inkey keys/rsa2.pem -debug_decrypt	FAIL	invalid key length | invalid key length	Error decrypting CMS structure
 other/pkcs7-enveloped.der	cms	-recip certs/other.pem -inkey keys/RSA.pem	FAIL		Error decrypting CMS using private key
 enc/crafted/cbc-no-content.der	cms	-recip certs/RSA.pem -inkey keys/RSA.pem -content enc/crafted/cbc-no-content.bin	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9

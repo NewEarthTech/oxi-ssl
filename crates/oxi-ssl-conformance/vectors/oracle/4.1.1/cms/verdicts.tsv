@@ -1440,6 +1440,9 @@ crafted/no-content-type.der	-noverify -nosigs	OK
 crafted/no-message-digest.der	-CAfile certs/ca.pem -attime 1780272000	FAIL	attribute error
 crafted/no-message-digest.der	-noverify -no_attr_verify	FAIL	error reading messagedigest attribute | content verify error
 crafted/no-message-digest.der	-noverify -nosigs	OK
+crafted/sid-issuer-case.der	-CAfile certs/ca.pem -attime 1780272000	OK
+crafted/sid-issuer-case.der	-noverify -no_attr_verify	OK
+crafted/sid-issuer-case.der	-noverify -nosigs	OK
 crafted/signing-time-generalized.der	-CAfile certs/ca.pem -attime 1780272000	OK
 crafted/signing-time-generalized.der	-noverify -no_attr_verify	OK
 crafted/signing-time-generalized.der	-noverify -nosigs	OK

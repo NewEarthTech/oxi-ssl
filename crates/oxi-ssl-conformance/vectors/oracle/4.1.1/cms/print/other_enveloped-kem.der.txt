@@ -1,0 +1,123 @@
+CMS_ContentInfo: 
+  contentType: pkcs7-envelopedData (1.2.840.113549.1.7.3)
+  d.envelopedData: 
+    version: 3
+    originatorInfo: <ABSENT>
+    recipientInfos:
+      d.ori: 
+        oriType: id-smime-ori-kem (1.2.840.113549.1.9.16.13.3)
+        d.kemri: 
+          version: 0
+          d.issuerAndSerialNumber: 
+            issuer:             CN=int
+            serialNumber: 210
+          kem: 
+            algorithm: ML-KEM-768 (2.16.840.1.101.3.4.4.2)
+            parameter: <ABSENT>
+          kemct: 
+            0000 - d5 1c 6a 4b 6e 50 dc ac-12 53 ee d7 ad f7   ..jKnP...S....
+            000e - c1 3d 2b 67 92 7b bb 49-be af a9 fc e6 7b   .=+g.{.I.....{
+            001c - 90 e4 67 67 57 13 d9 5c-41 d6 03 f1 a2 1f   ..ggW..\A.....
+            002a - c6 86 1b 51 92 42 c9 70-c4 08 87 be 94 6c   ...Q.B.p.....l
+            0038 - 42 17 5d 2d ce 39 7c 84-99 c7 a3 fb 8d 29   B.]-.9|......)
+            0046 - 61 3e bf 9b dc ca 1b 8e-b2 e4 b4 2c be da   a>.........,..
+            0054 - ab cd 2a 26 68 6f cf 82-e3 47 44 4e 70 6c   ..*&ho...GDNpl
+            0062 - a7 72 64 7c a0 a1 ce 9b-71 38 17 2f 8f 3e   .rd|....q8./.>
+            0070 - f4 aa c1 92 c6 53 5c 2f-79 b3 99 68 3e 4a   .....S\/y..h>J
+            007e - 08 3e 8b 62 e2 39 df 69-b4 62 06 22 22 a4   .>.b.9.i.b."".
+            008c - 5f 18 97 02 af 66 56 a3-7b fa cb b2 72 f0   _....fV.{...r.
+            009a - d5 26 6d 51 d9 55 b2 79-21 3c a7 cc 24 99   .&mQ.U.y!<..$.
+            00a8 - 41 fd b8 92 12 f4 6a d2-d2 a3 43 2e 83 22   A.....j...C.."
+            00b6 - 0a 99 17 31 f4 16 08 0b-ee 0b ce 96 3b e8   ...1........;.
+            00c4 - 6e a1 d0 f4 42 84 0f 2b-4b ac 55 2c ae 5c   n...B..+K.U,.\
+            00d2 - dd cf 09 9c 17 c9 9c b7-2b 70 f9 3c fb e6   ........+p.<..
+            00e0 - b0 d3 ad 1d d9 45 04 86-07 eb 3e a2 2a e4   .....E....>.*.
+            00ee - 65 4a b9 f5 97 af dc 0e-67 65 fe 3d 76 7e   eJ......ge.=v~
+            00fc - d0 a1 2b da c5 43 70 9d-e2 19 55 25 74 a3   ..+..Cp...U%t.
+            010a - ad 13 a7 af 68 75 07 5d-3f 20 d2 35 42 8f   ....hu.]? .5B.
+            0118 - d6 8e 6a 73 bb 79 b7 e5-c4 e2 2b b1 c8 ce   ..js.y....+...
+            0126 - 64 82 cc d1 81 8e 2a 72-e7 20 13 89 7e e1   d.....*r. ..~.
+            0134 - e8 92 d4 42 62 4d 2d 9a-9b 04 72 8d 05 bf   ...BbM-...r...
+            0142 - c7 f2 f3 2d be 6a d1 5c-50 2e 6c fc 93 8f   ...-.j.\P.l...
+            0150 - 36 65 9f 7d ee df cb 3d-94 08 71 95 2b 61   6e.}...=..q.+a
+            015e - b2 74 1c 69 53 d1 25 54-ef d2 24 03 9c a8   .t.iS.%T..$...
+            016c - 93 a1 52 ed bc 3d f0 cb-72 0d 04 9a 75 c6   ..R..=..r...u.
+            017a - 78 35 37 d3 e4 6b 5a 0e-ee 6e 48 b5 b4 55   x57..kZ..nH..U
+            0188 - 35 2b 6a b8 74 dc 89 ee-bf 13 97 d8 45 29   5+j.t.......E)
+            0196 - eb a1 07 0e be 4a aa 5d-3b 56 e9 5b 4d 7d   .....J.];V.[M}
+            01a4 - 09 75 ad ec 51 44 1f c0-26 df ad d2 87 ad   .u..QD..&.....
+            01b2 - 4a b2 3d 4b ca fd 46 1b-60 47 af 16 51 43   J.=K..F.`G..QC
+            01c0 - 8d df 52 c7 90 60 b0 5c-ff 44 a5 08 94 12   ..R..`.\.D....
+            01ce - 9f 6a c6 7f 5d 20 bb 03-91 e9 85 e6 f9 8b   .j..] ........
+            01dc - 73 11 73 de 99 f5 37 ef-56 13 bd a8 db 30   s.s...7.V....0
+            01ea - b2 5a 1b d0 06 4c a6 dc-7a 0a fc 45 96 97   .Z...L..z..E..
+            01f8 - 69 44 03 5e 79 57 c6 d2-e5 bc b3 72 7e 96   iD.^yW.....r~.
+            0206 - 68 6f cc 55 9f 0a ee 58-49 72 a5 21 87 ff   ho.U...XIr.!..
+            0214 - 6b 89 b8 71 7f ea ee 40-cf 0a 8d 31 a8 99   k..q...@...1..
+            0222 - 38 64 85 69 d9 82 76 ee-f7 88 4d 89 68 01   8d.i..v...M.h.
+            0230 - 95 8e 32 71 27 1c b1 4f-f6 b0 85 37 68 27   ..2q'..O...7h'
+            023e - 77 3a 82 95 cf a4 1a fd-2e 8e 63 8f ac 6b   w:........c..k
+            024c - 4d b1 c8 4c 19 22 2e 17-66 7a 2b dd 88 e1   M..L."..fz+...
+            025a - b6 da 50 34 fc ac 2a cc-dd 3c 2a fe e3 c8   ..P4..*..<*...
+            0268 - 3a 45 15 5c 65 18 88 8b-d9 a7 71 6c c3 46   :E.\e.....ql.F
+            0276 - 53 f2 6a 09 da 15 ff 6c-4e 7f 09 20 66 31   S.j....lN.. f1
+            0284 - 36 ea 6e 44 7e cf 51 12-02 b3 f1 3b 0f 10   6.nD~.Q....;..
+            0292 - 0c 72 bc f4 94 8f 48 50-ca f9 4c 31 f6 b4   .r....HP..L1..
+            02a0 - 38 48 de 95 e2 1d d9 c3-00 29 4b df ca d7   8H.......)K...
+            02ae - 33 58 70 0b 5f 9c cd 5c-b6 cf 02 90 b4 4a   3Xp._..\.....J
+            02bc - 53 9e 4e 9d 64 58 00 59-88 c8 e9 74 37 66   S.N.dX.Y...t7f
+            02ca - 7c 02 54 cc e4 ae 5f 20-b5 75 fb 7a 3c 07   |.T..._ .u.z<.
+            02d8 - 09 21 dc 59 86 e9 97 36-34 35 4e c3 4a f5   .!.Y...645N.J.
+            02e6 - 09 5f 28 96 83 41 e1 0a-26 07 1d 61 d9 28   ._(..A..&..a.(
+            02f4 - c2 2e 71 2c fe 78 84 60-94 b2 d8 db dc 12   ..q,.x.`......
+            0302 - d9 27 f3 c7 54 f0 c5 2e-f5 46 b2 1e 52 e7   .'..T....F..R.
+            0310 - 24 70 63 3b 1d 55 59 f4-7b be 0f 7f b0 9c   $pc;.UY.{.....
+            031e - 50 ff 47 4b e2 be f7 b4-92 b5 ed 28 04 54   P.GK.......(.T
+            032c - a3 34 24 5f 9e 53 7f e2-22 1d 0c f5 d4 2a   .4$_.S.."....*
+            033a - dd dc 06 34 06 cc b2 15-2c b2 ca 22 38 59   ...4....,.."8Y
+            0348 - 15 8d 8e 9b 71 88 c5 13-8d 46 97 fc e6 ef   ....q....F....
+            0356 - 3b 0b 6f c2 22 2c 57 77-34 65 41 ea 1c 7a   ;.o.",Ww4eA..z
+            0364 - 9d 30 c3 8e 22 0e 4e 85-00 e7 6e 4d 89 fb   .0..".N...nM..
+            0372 - 3f ea 3f 87 db 09 dd 60-c6 c7 6f 7a ac 91   ?.?....`..oz..
+            0380 - ca 2b 41 fd 93 de e6 f2-92 2d 96 c6 76 a1   .+A......-..v.
+            038e - ae ad e6 3c 6c 0d 7e 71-09 f9 50 0d 36 f7   ...<l.~q..P.6.
+            039c - f5 f2 dd 24 42 cc c1 78-31 2b 1a c3 2a a2   ...$B..x1+..*.
+            03aa - 69 a1 c2 e6 d3 ae f7 84-d6 b6 02 fe 10 c8   i.............
+            03b8 - 0f f0 e6 17 a1 9f ee be-76 54 73 ec cb 86   ........vTs...
+            03c6 - 65 22 f8 0c 2f c1 89 d9-23 7a e8 ca 6c 97   e"../...#z..l.
+            03d4 - b2 07 24 b3 aa 50 69 d8-c0 5a 13 e3 6e cc   ..$..Pi..Z..n.
+            03e2 - d1 0f d5 19 ea 67 a3 6c-3f dc 28 68 f9 14   .....g.l?.(h..
+            03f0 - f7 fe 12 b4 56 b2 a9 76-5b 3b 86 fb 64 d9   ....V..v[;..d.
+            03fe - 57 11 fe a8 e3 33 d5 36-73 35 d9 85 7c 5d   W....3.6s5..|]
+            040c - 07 b4 c4 df a7 a0 47 a6-ed ef 0e a8 6b 8e   ......G.....k.
+            041a - 72 22 98 4f 12 7d 3d 41-2d 7b 4c b9 37 52   r".O.}=A-{L.7R
+            0428 - 6c 41 60 17 1d 71 b6 21-cc 35 92 b9 11 df   lA`..q.!.5....
+            0436 - 82 93 66 41 20 ee cb 90-b1 20               ..fA .... 
+          kdf: 
+            algorithm: HKDF-SHA256 (1.2.840.113549.1.9.16.3.28)
+            parameter: <ABSENT>
+          kekLength: 32
+          ukm: <ABSENT>
+          wrap: 
+            algorithm: id-aes256-wrap (2.16.840.1.101.3.4.1.45)
+            parameter: <ABSENT>
+          encryptedKey: 
+            0000 - d5 db 0b 35 b1 50 df 72-a4 d6 df 77 2e 23   ...5.P.r...w.#
+            000e - cf 22 e2 08 1c 92 b0 7a-06 99 00 3b 15 5f   .".....z...;._
+            001c - 5b d9 90 8c 25 7a b7 57-26 64 c2 c9         [...%z.W&d..
+    encryptedContentInfo: 
+      contentType: pkcs7-data (1.2.840.113549.1.7.1)
+      contentEncryptionAlgorithm: 
+        algorithm: aes-256-cbc (2.16.840.1.101.3.4.1.42)
+        parameter: OCTET STRING:
+          0000 - b6 82 a0 73 12 bd b2 48-d1 72 3e bb 07 2b 02   ...s...H.r>..+.
+          000f - 41                                             A
+      encryptedContent: 
+        0000 - 8e c9 e4 0c 4e 0a 30 5b-64 1c c9 d8 94 cb ed   ....N.0[d......
+        000f - cd 0b 46 d1 62 7f 93 fe-d3 92 f0 62 a8 bb ac   ..F.b......b...
+        001e - fc 37 a0 1e da a9 f5 ad-97 3b ec 90 ea b6 46   .7.......;....F
+        002d - ac 8a b8 79 d5 59 df 89-30 64 04 68 e2 c0 be   ...y.Y..0d.h...
+        003c - 2e 43 75 ef b7 8b 39 94-29 2d 50 9a 60 12 d5   .Cu...9.)-P.`..
+        004b - a8 92 a7 d7 b9                                 .....
+    unprotectedAttrs:
+      <ABSENT>
