@@ -342,7 +342,9 @@ fn wipe_stack() {
 
 impl Pkcs12PbeParameters {
     /// Decrypts `ciphertext`, a whole number of blocks, as
-    /// [`EncryptionScheme::decrypt`] does.
+    /// [`EncryptionScheme::decrypt`] does. Kept out of line so that a
+    /// constant-time scan can start at it.
+    #[inline(never)]
     fn decrypt(
         &self,
         ciphertext: &[u8],
@@ -366,7 +368,9 @@ impl Pkcs12PbeParameters {
     }
 
     /// Encrypts `plaintext` with the padding of RFC 8018, appendix B.2.5,
-    /// built in a wiped block.
+    /// built in a wiped block. Kept out of line so that a constant-time scan
+    /// can start at it.
+    #[inline(never)]
     fn encrypt(&self, plaintext: &[u8], password: Option<&[u8]>) -> Result<Vec<u8>, Error> {
         let (key, iv) = self.derive(password);
         let (whole, tail) = plaintext.as_chunks::<DES_BLOCK>();
@@ -394,7 +398,9 @@ impl Pkcs12PbeParameters {
     }
 
     /// The key and IV of appendix B, with SHA-1, from the BMPString form of
-    /// `password`. Both live in wiped buffers.
+    /// `password`. Both live in wiped buffers. Kept out of line so that a
+    /// constant-time scan can start at it.
+    #[inline(never)]
     fn derive(&self, password: Option<&[u8]>) -> (Zeroizing<Vec<u8>>, [u8; DES_BLOCK]) {
         let password = password::bmp(password);
         let mut key = Zeroizing::new(vec![0u8; self.cipher.key_len()]);
@@ -524,6 +530,32 @@ mod tests {
             }
         }
         assert!(!bool::from(unpadded_len(&[1; 7]).1));
+    }
+
+    /// A Triple DES ciphertext that is not a whole number of blocks is
+    /// refused before anything is derived.
+    #[test]
+    fn a_ciphertext_of_part_of_a_block_is_refused() {
+        for cipher in Pkcs12PbeCipher::ALL {
+            let scheme = EncryptionScheme::Pkcs12Pbe(Pkcs12PbeParameters {
+                cipher,
+                salt: alloc::vec![7; 8],
+                iterations: NonZeroU32::new(3).expect("nonzero"),
+            });
+            let mut ciphertext = scheme
+                .encrypt(b"sixteen bytes!!!", Some(b"pw"))
+                .expect("encrypts");
+            assert!(scheme.decrypt(&ciphertext, Some(b"pw"), 10).is_ok());
+            ciphertext.push(0);
+            assert_eq!(
+                scheme.decrypt(&ciphertext, Some(b"pw"), 10).err(),
+                Some(super::Error::DecryptionFailed)
+            );
+            assert_eq!(
+                scheme.decrypt(&[], Some(b"pw"), 10).err(),
+                Some(super::Error::DecryptionFailed)
+            );
+        }
     }
 
     #[test]

@@ -186,6 +186,9 @@ impl MacParameters {
     /// The MAC of `data` under `password`: appendix B's key from the
     /// BMPString password, or PBKDF2's from the password's bytes, an absent
     /// password giving the empty string. The key lives in a wiped buffer.
+    /// Kept out of line so that a constant-time scan can start at it; the
+    /// hashes run through their generic code, which the scan follows.
+    #[inline(never)]
     pub(crate) fn compute(&self, password: Option<&[u8]>, data: &[u8]) -> Result<Vec<u8>, Error> {
         let mut out = vec![0u8; self.mac_len()];
         match &self.algorithm {
@@ -205,14 +208,13 @@ impl MacParameters {
             }
             MacAlgorithm::Pbmac1(parameters) => {
                 let mut key = Zeroizing::new(vec![0u8; parameters.key_len]);
-                pbkdf2::derive_dyn(
-                    parameters.prf.digest(),
+                with_mac_digest!(parameters.prf.digest(), D => pbkdf2::derive::<D>(
                     password.unwrap_or_default(),
                     &parameters.salt,
                     parameters.iterations.get(),
                     &mut key,
                 )
-                .map_err(|_| Error::UnsupportedMac)?;
+                .map_err(|_| Error::UnsupportedMac))?;
                 with_mac_digest!(parameters.hmac.digest(), D => hmac::<D>(&key, data, &mut out))?;
             }
         }

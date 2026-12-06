@@ -5,7 +5,7 @@ use alloc::boxed::Box;
 use alloc::vec;
 use alloc::vec::Vec;
 
-use oxi_ssl_hash::{Algorithm, Hasher};
+use oxi_ssl_hash::{Algorithm, Digest};
 use zeroize::Zeroizing;
 
 /// The purpose byte of appendix B.3: key material for a cipher.
@@ -14,6 +14,41 @@ pub(crate) const ID_KEY: u8 = 1;
 pub(crate) const ID_IV: u8 = 2;
 /// The purpose byte for a MAC key.
 pub(crate) const ID_MAC: u8 = 3;
+
+/// Runs `$body` with `$d` the [`Digest`] type of a fixed-output hash, or
+/// gives `None` for SHAKE.
+macro_rules! with_digest {
+    ($digest:expr, $d:ident => $body:expr) => {
+        match $digest {
+            Algorithm::Sha1 => with_digest!(@run oxi_ssl_hash::Sha1, $d, $body),
+            Algorithm::Sha224 => with_digest!(@run oxi_ssl_hash::Sha224, $d, $body),
+            Algorithm::Sha256 => with_digest!(@run oxi_ssl_hash::Sha256, $d, $body),
+            Algorithm::Sha384 => with_digest!(@run oxi_ssl_hash::Sha384, $d, $body),
+            Algorithm::Sha512 => with_digest!(@run oxi_ssl_hash::Sha512, $d, $body),
+            Algorithm::Sha512_224 => with_digest!(@run oxi_ssl_hash::Sha512_224, $d, $body),
+            Algorithm::Sha512_256 => with_digest!(@run oxi_ssl_hash::Sha512_256, $d, $body),
+            Algorithm::Sha3_224 => with_digest!(@run oxi_ssl_hash::Sha3_224, $d, $body),
+            Algorithm::Sha3_256 => with_digest!(@run oxi_ssl_hash::Sha3_256, $d, $body),
+            Algorithm::Sha3_384 => with_digest!(@run oxi_ssl_hash::Sha3_384, $d, $body),
+            Algorithm::Sha3_512 => with_digest!(@run oxi_ssl_hash::Sha3_512, $d, $body),
+            Algorithm::Md5 => with_digest!(@run oxi_ssl_hash::Md5, $d, $body),
+            Algorithm::Md5Sha1 => with_digest!(@run oxi_ssl_hash::Md5Sha1, $d, $body),
+            Algorithm::Ripemd160 => with_digest!(@run oxi_ssl_hash::Ripemd160, $d, $body),
+            Algorithm::Sha256_192 => with_digest!(@run oxi_ssl_hash::Sha256_192, $d, $body),
+            Algorithm::Blake2b512 => with_digest!(@run oxi_ssl_hash::Blake2b512, $d, $body),
+            Algorithm::Blake2s256 => with_digest!(@run oxi_ssl_hash::Blake2s256, $d, $body),
+            Algorithm::Keccak224 => with_digest!(@run oxi_ssl_hash::Keccak224, $d, $body),
+            Algorithm::Keccak256 => with_digest!(@run oxi_ssl_hash::Keccak256, $d, $body),
+            Algorithm::Keccak384 => with_digest!(@run oxi_ssl_hash::Keccak384, $d, $body),
+            Algorithm::Keccak512 => with_digest!(@run oxi_ssl_hash::Keccak512, $d, $body),
+            _ => None,
+        }
+    };
+    (@run $digest:ty, $d:ident, $body:expr) => {{
+        type $d = $digest;
+        $body
+    }};
+}
 
 /// Fills `out` with appendix B.2's derivation under hash `digest`: `id`
 /// repeated over a block (D), then the salt and the BMPString password each
@@ -24,11 +59,13 @@ pub(crate) const ID_MAC: u8 = 3;
 ///
 /// `password` is the BMPString form, already terminated ([`super::password::bmp`]).
 /// Every buffer that holds the password or a block of output is wiped on
-/// drop, the hash state lives on the heap, and no branch, loop bound, or
-/// index depends on a secret byte: the hash's result is not looked at,
-/// since its length is the hash's own.
+/// drop, the hash state and the chaining value live on the heap, and no
+/// branch, loop bound, or index depends on a secret byte.
 ///
 /// Returns `None` for an extendable-output hash, which has no fixed output.
+/// Kept out of line, and not generic, so that a constant-time scan can start
+/// at it.
+#[inline(never)]
 pub(crate) fn derive(
     digest: Algorithm,
     id: u8,
@@ -37,31 +74,42 @@ pub(crate) fn derive(
     iterations: u32,
     out: &mut [u8],
 ) -> Option<()> {
-    if digest.is_xof() {
-        return None;
-    }
-    let block = digest.block_len();
-    let mut chain = Zeroizing::new(vec![0u8; digest.output_len()]);
+    with_digest!(digest, D => {
+        blocks::<D>(digest.block_len(), id, password, salt, iterations, out);
+        Some(())
+    })
+}
+
+/// The derivation of [`derive`] with the hash `D`, whose input block is
+/// `block` bytes.
+fn blocks<D: Digest>(
+    block: usize,
+    id: u8,
+    password: &[u8],
+    salt: &[u8],
+    iterations: u32,
+    out: &mut [u8],
+) {
+    let mut chain = Box::new(Zeroizing::new(D::ZEROED_OUTPUT));
     let mut input = salted_input(block, password, salt);
     let diversifier = vec![id; block];
-    let mut hasher = Box::new(Hasher::new(digest));
-    let mut blocks = out.chunks_mut(chain.len()).peekable();
+    let mut hash = Box::new(D::default());
+    let mut blocks = out.chunks_mut(D::OUTPUT_LEN).peekable();
     while let Some(out_block) = blocks.next() {
-        hasher.update(&diversifier);
-        hasher.update(&input);
-        let _ = hasher.finalize_into(&mut chain);
+        hash.update(&diversifier);
+        hash.update(&input);
+        hash.finalize_into(&mut chain);
         for _ in 1..iterations {
-            hasher.update(&chain);
-            let _ = hasher.finalize_into(&mut chain);
+            hash.update((**chain).as_ref());
+            hash.finalize_into(&mut chain);
         }
-        out_block.copy_from_slice(&chain[..out_block.len()]);
+        out_block.copy_from_slice(&(**chain).as_ref()[..out_block.len()]);
         if blocks.peek().is_some() {
             for input_block in input.chunks_exact_mut(block) {
-                add_one_plus(input_block, &chain);
+                add_one_plus(input_block, (**chain).as_ref());
             }
         }
     }
-    Some(())
 }
 
 /// I = S || P of appendix B.2, steps 2 to 4: the salt and the password each
@@ -141,6 +189,14 @@ mod tests {
         assert_eq!(
             derive(Algorithm::Shake128, ID_KEY, &password, &salt, 1, &mut mac),
             None
+        );
+        assert_eq!(
+            crate::pkcs12::derive_key(Algorithm::Sha1, ID_KEY, &password, &salt, 0, &mut mac),
+            Err(crate::pkcs12::Error::InvalidParameters)
+        );
+        assert_eq!(
+            crate::pkcs12::derive_key(Algorithm::Shake256, ID_KEY, &password, &salt, 1, &mut mac),
+            Err(crate::pkcs12::Error::UnsupportedMac)
         );
     }
 }
