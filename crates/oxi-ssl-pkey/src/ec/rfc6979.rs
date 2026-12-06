@@ -1,6 +1,8 @@
 //! Deterministic ECDSA nonces (RFC 6979, section 3.2; FIPS 186-5, section
 //! 6.3.2), generated with HMAC over the hash that made the digest.
 
+use alloc::boxed::Box;
+
 use oxi_ssl_hash::{
     Algorithm, Blake2b512, Blake2s256, Digest, Hmac, Keccak224, Keccak256, Keccak384, Keccak512,
     Md5, Md5Sha1, Ripemd160, Sha1, Sha3_224, Sha3_256, Sha3_384, Sha3_512, Sha224, Sha256,
@@ -141,11 +143,13 @@ fn sign_with_hash<C: Params<N>, const N: usize, D: Digest>(
     let mut h1 = [0u8; MAX_LEN];
     d.write_be_bytes(&mut x[..len]);
     e.write_be_bytes(&mut h1[..len]);
-    let mut generator = Generator::<D>::new();
+    // K and V on the heap, where the constant-time scan counts them secret:
+    // HMAC writes them through pointers it cannot follow to a stack slot.
+    let mut generator = Box::new(Generator::<D>::new());
     generator.seed(&x[..len], &h1[..len]);
     x.zeroize();
     h1.zeroize();
-    sign_with_candidates::<C, N>(d, &e, &mut generator)
+    sign_with_candidates::<C, N>(d, &e, &mut *generator)
 }
 
 /// Step h: signs `e` with the first candidate from `source` that is in

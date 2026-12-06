@@ -12,6 +12,8 @@
 //! implementations use (Bernstein, Hülsing, Kölbl, Niederhagen, Rijneveld
 //! and Schwabe, "The SPHINCS+ Signature Framework", ACM CCS 2019).
 
+use alloc::boxed::Box;
+
 use oxi_ssl_hash::{Digest, Hmac, Shake256, Xof, XofReader, keccak_f1600, sha256};
 use zeroize::Zeroizing;
 
@@ -356,10 +358,10 @@ impl<L: Digest, const N: usize> Suite<N> for Sha2<L> {
         for piece in message {
             mac.update(piece);
         }
-        let mut tag = Zeroizing::new(L::ZEROED_OUTPUT);
+        let mut tag = Box::new(Zeroizing::new(L::ZEROED_OUTPUT));
         mac.finalize_into(&mut tag);
         let mut r = [0u8; N];
-        truncate_into((*tag).as_ref(), &mut r);
+        truncate_into((**tag).as_ref(), &mut r);
         r
     }
 
