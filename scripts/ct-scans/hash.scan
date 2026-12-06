@@ -23,14 +23,23 @@
 # keyed states, whether it has taken a key yet, which only the calls made
 # on it decide; key_if_default reads it once through public_flag, which is
 # named declassify and rooted the same way, since HMAC's update and
-# finalize_into are generic and run in the callers' crates.
+# finalize_into are generic and run in the callers' crates. Hasher, which
+# picks the algorithm at run time, has its update, finalize_into and
+# finalize_xof_into rooted with the state and the message or the output;
+# each reads the tag that names its state's algorithm once, through
+# public_variant, named declassify: the caller chose the algorithm when it
+# made the state.
 package oxi-ssl-hash
 scope oxi-ssl-hash/src/
 strict-calls
 declassify public_counter
 declassify public_flag
+declassify public_variant
 root 7counter14public_counter:#0
 root 7counter11public_flag:#0
+root 9algorithmNtB5_6Hasher6update:#0,#1
+root 9algorithmNtB5_6Hasher13finalize_into:#0,#1
+root 9algorithmNtB5_6Hasher17finalize_xof_into:#0,#1
 root 4sha1NtB5_4Sha1NtB7_6Digest6update:#0,#1
 root 4sha2NtB5_6Sha224NtB7_6Digest6update:#0,#1
 root 4sha2NtB5_6Sha256NtB7_6Digest6update:#0,#1
