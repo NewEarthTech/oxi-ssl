@@ -1252,6 +1252,44 @@ hcase unlooked-delta-releases R.0="$RC" I.r0="$tmp/base1f-rev.pem" R.r0="$tmp/ro
 run1 capath-hash/unlooked-delta-releases -crl_check -use_deltas
 hcase looked-up-delta-releases R.0="$RC" I.r0="$tmp/base1f-rev.pem+$tmp/d2-remove.pem" R.r0="$tmp/root.pem"
 run1 capath-hash/looked-up-delta-releases -crl_check -use_deltas
+# Both oracles search the -CRLfile CRLs first and the store (-CAfile CRLs
+# and the hashed files the search opens) only when none of those is a
+# candidate in scope; a delta comes from where its complete CRL came from.
+gencrl "$tmp/int-newer-rev.pem" int "4" 20260201000000Z "$na"
+# tcase NAME LISTED STORED...: int's CRL LISTED as -CRLfile, the root and the
+# STORED CRLs in -CAfile, under -crl_check, with -use_deltas for delta/.
+tcase() {
+  local name=$1 listed=$2 d f note; shift 2
+  d=$top/revocation/$name
+  mkcase "$name" "" int leaf a="$listed"
+  cat "$tmp/certs/root.pem" "$@" > "$d/trusted.pem"
+  note="cat of the certificate root"
+  for f; do note+="; then ${crlnote[$f]}"; done
+  log "$d/trusted.pem" "$note"
+  case $name in delta/*) run1 "$name" -crl_check -use_deltas $(crls a) ;; *) run1 "$name" -crl_check $(crls a) ;; esac
+}
+tcase sources/crlfile-older-revoking-cafile-newer-clean "$tmp/int-rev.pem" "$tmp/int-newer-clean.pem"
+tcase sources/crlfile-older-clean-cafile-newer-revoking "$tmp/int.pem" "$tmp/int-newer-rev.pem"
+tcase sources/crlfile-expired-revoking-cafile-clean "$tmp/int-exp-rev.pem" "$tmp/int.pem"
+tcase sources/crlfile-critical-cafile-newer-clean "$tmp/int-crit0.pem" "$tmp/int-newer-clean.pem"
+tcase sources/crlfile-out-of-scope-cafile-revoking "$tmp/int-idp-ca.pem" "$tmp/int-rev.pem"
+tcase sources/crlfile-other-key-cafile-revoking "$tmp/int-other-key-akid.pem" "$tmp/int-rev.pem"
+tcase delta/crlfile-complete-cafile-delta-releases "$tmp/base1f-rev.pem" "$tmp/d2-remove.pem"
+tcase delta/cafile-complete-crlfile-delta-releases "$tmp/d2-remove.pem" "$tmp/base1f-rev.pem"
+tcase delta/crlfile-complete-cafile-delta-revokes "$tmp/base1f.pem" "$tmp/d2.pem"
+tcase delta/cafile-complete-crlfile-delta-revokes "$tmp/d2.pem" "$tmp/base1f.pem"
+mkcase capath-hash/crlfile-serves-int-file-root-newer-clean "" int leaf a="$tmp/int.pem"
+capfiles capath-hash/crlfile-serves-int-file-root-newer-clean R.0="$RC" I.r0="$tmp/root-newer-clean.pem" R.r0="$tmp/root-rev.pem"
+run1 capath-hash/crlfile-serves-int-file-root-newer-clean -crl_check_all $(crls a)
+mkcase capath-hash/crlfile-serves-int-file-newer-revoking "" int leaf a="$tmp/int.pem"
+capfiles capath-hash/crlfile-serves-int-file-newer-revoking R.0="$RC" I.r0="$tmp/int-newer-rev.pem" R.r0="$tmp/root.pem"
+run1 capath-hash/crlfile-serves-int-file-newer-revoking -crl_check $(crls a)
+mkcase capath-hash/crlfile-expired-int-file-revoking "" int leaf a="$tmp/int-exp.pem"
+capfiles capath-hash/crlfile-expired-int-file-revoking R.0="$RC" I.r0="$tmp/int-rev.pem" R.r0="$tmp/root.pem"
+run1 capath-hash/crlfile-expired-int-file-revoking -crl_check $(crls a)
+mkcase capath-hash/crlfile-out-of-scope-int-file-revoking "" int leaf a="$tmp/int-idp-ca.pem"
+capfiles capath-hash/crlfile-out-of-scope-int-file-revoking R.0="$RC" I.r0="$tmp/int-rev.pem" R.r0="$tmp/root.pem"
+run1 capath-hash/crlfile-out-of-scope-int-file-revoking -crl_check $(crls a)
 rc r-x-older-clean x $T1 "" "('$N',False,'020101'),('$P',True,'30038401ff')"
 rc r-x-newer-clean x $T2 "" "('$N',False,'020102'),('$P',True,'30038401ff')"
 mkcase capath-hash/crl-issuer-hash-only "" "int x" leaf-x
