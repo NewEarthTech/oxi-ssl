@@ -1007,8 +1007,14 @@ fn parse_value(tlv: &Tlv<'_>) -> String {
             format!(":{name}")
         }
         2 => {
+            // The magnitude: a positive value's leading zero octet is left
+            // out, as 3.5.10 prints 128 (`00 80`) as `80`.
+            let magnitude = match tlv.contents {
+                [0, rest @ ..] if !rest.is_empty() => rest,
+                all => all,
+            };
             let mut out = String::from(":");
-            for byte in tlv.contents {
+            for byte in magnitude {
                 let _ = write!(out, "{byte:02X}");
             }
             out
