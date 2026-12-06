@@ -8,11 +8,8 @@ use alloc::vec::Vec;
 use oxi_ssl_asn1::{Null, ObjectIdentifier, Writer};
 use oxi_ssl_hash::{Algorithm as Digest, Hasher};
 use oxi_ssl_pkcs::{KeyAlgorithm, PrivateKey, PublicKey};
-use oxi_ssl_pkey::ec;
-use oxi_ssl_pkey::rsa::{PssParams, SaltLength};
 use oxi_ssl_pkey::slh_dsa::ParameterSet as SlhSet;
-use oxi_ssl_rand::Rng;
-use oxi_ssl_x509::{Algorithm, RsaPssParameters, SignatureAlgorithm, SignatureLayout};
+use oxi_ssl_x509::{Algorithm, Randomness, RsaPssParameters, SignatureAlgorithm, SignatureLayout};
 
 use crate::ber::{BerReader, Tlv};
 use crate::{Error, oid};
@@ -300,18 +297,8 @@ fn from_x509(algorithm: &SignatureAlgorithm) -> Result<AlgorithmIdentifier, Erro
     AlgorithmIdentifier::decode(&mut reader, der.len())
 }
 
-/// How a signature's randomness is chosen.
-pub(crate) enum Randomness<'r> {
-    /// Hedged ML-DSA and SLH-DSA, a random ECDSA nonce, an RSASSA-PSS salt,
-    /// and RSA blinding.
-    Drawn(&'r mut dyn Rng),
-    /// ML-DSA's and SLH-DSA's deterministic variants and the RFC 6979 ECDSA
-    /// nonce. RSA has none: its private operation is blinded.
-    Deterministic,
-}
-
 /// What the signer signs: the DER of the signed attributes, or the content
-/// itself when there are none.
+/// itself when there are none, through oxi-ssl-x509's signature dispatch.
 pub(crate) fn sign(
     key: &PrivateKey,
     signature_algorithm: &AlgorithmIdentifier,
@@ -319,52 +306,13 @@ pub(crate) fn sign(
     message: &[u8],
     randomness: Randomness<'_>,
 ) -> Result<Vec<u8>, Error> {
-    let scheme = Scheme::of(signature_algorithm, digest_algorithm)?;
-    let signed = match (scheme, key, randomness) {
-        (Scheme::Pure, PrivateKey::Ed25519(key), _) => Some(key.sign(message).to_vec()),
-        (Scheme::Pure, PrivateKey::Ed448(key), _) => Some(key.sign(message).to_vec()),
-        (Scheme::Pure, PrivateKey::MlDsa(key), Randomness::Drawn(mut rng)) => {
-            key.sign(message, &[], &mut rng).ok()
-        }
-        (Scheme::Pure, PrivateKey::MlDsa(key), Randomness::Deterministic) => {
-            key.sign_deterministic(message, &[]).ok()
-        }
-        (Scheme::Pure, PrivateKey::SlhDsa(key), Randomness::Drawn(mut rng)) => {
-            key.sign(message, &[], &mut rng).ok()
-        }
-        (Scheme::Pure, PrivateKey::SlhDsa(key), Randomness::Deterministic) => {
-            key.sign_deterministic(message, &[]).ok()
-        }
-        (Scheme::Ecdsa(hash), PrivateKey::Ec { key, .. }, randomness) => {
-            let digest = digest(hash, message);
-            match randomness {
-                Randomness::Drawn(mut rng) => key.sign_digest(&digest, &mut rng),
-                Randomness::Deterministic => key.sign_digest_deterministic(&digest, hash),
-            }
-            .ok()
-            .map(|signature| signature.to_der())
-        }
-        (Scheme::Pkcs1(hash), PrivateKey::Rsa(key), Randomness::Drawn(mut rng)) => key
-            .sign_pkcs1v15(hash, &digest(hash, message), &mut rng)
-            .ok(),
-        (
-            Scheme::Pss(parameters),
-            PrivateKey::Rsa(key) | PrivateKey::RsaPss { key, .. },
-            Randomness::Drawn(mut rng),
-        ) => {
-            let params = pss_params(&parameters);
-            key.sign_pss(&params, &digest(parameters.digest, message), &mut rng)
-                .ok()
-        }
-        (Scheme::Pkcs1(_) | Scheme::Pss(_), PrivateKey::Rsa(_) | PrivateKey::RsaPss { .. }, _) => {
-            return Err(Error::UnsupportedKey);
-        }
-        _ => return Err(Error::KeyMismatch),
-    };
-    signed.ok_or(Error::Signing)
+    x509_algorithm(signature_algorithm, digest_algorithm)?
+        .sign(key, message, randomness)
+        .map_err(signing_error)
 }
 
-/// Checks `signature` over `message` with `key`.
+/// Checks `signature` over `message` with `key`. An rsaEncryption
+/// signature by an RSA-PSS key fails as OpenSSL fails it.
 pub(crate) fn verify(
     key: &PublicKey,
     signature_algorithm: &AlgorithmIdentifier,
@@ -372,107 +320,51 @@ pub(crate) fn verify(
     message: &[u8],
     signature: &[u8],
 ) -> Result<(), Error> {
-    let scheme = Scheme::of(signature_algorithm, digest_algorithm)?;
-    let valid = match (scheme, key) {
-        (Scheme::Pure, PublicKey::Ed25519(key)) => signature
-            .try_into()
-            .is_ok_and(|signature| key.verify(message, signature).is_ok()),
-        (Scheme::Pure, PublicKey::Ed448(key)) => signature
-            .try_into()
-            .is_ok_and(|signature| key.verify(message, signature).is_ok()),
-        (Scheme::Pure, PublicKey::MlDsa(key)) => key.verify(message, &[], signature).is_ok(),
-        (Scheme::Pure, PublicKey::SlhDsa(key)) => key.verify(message, &[], signature).is_ok(),
-        (Scheme::Ecdsa(hash), PublicKey::Ec { key, .. }) => {
-            ec::Signature::from_der(key.curve(), signature)
-                .and_then(|signature| key.verify_digest(&digest(hash, message), &signature))
-                .is_ok()
-        }
-        (Scheme::Pkcs1(hash), PublicKey::Rsa(key)) => key
-            .verify_pkcs1v15(hash, &digest(hash, message), signature)
-            .is_ok(),
-        (Scheme::Pkcs1(_), PublicKey::RsaPss { .. }) => return Err(Error::UnsupportedPadding),
-        (Scheme::Pss(parameters), PublicKey::Rsa(rsa)) => rsa
-            .verify_pss(
-                &pss_params(&parameters),
-                &digest(parameters.digest, message),
-                signature,
-            )
-            .is_ok(),
-        (
-            Scheme::Pss(parameters),
-            PublicKey::RsaPss {
-                key: rsa,
-                parameters: restriction,
-            },
-        ) => {
-            if let Some(restriction) = restriction
-                && (restriction.digest() != parameters.digest
-                    || restriction.mgf1_digest() != parameters.mgf1_digest
-                    || restriction.salt_length() > parameters.salt_length)
-            {
-                return Err(Error::KeyMismatch);
-            }
-            rsa.verify_pss(
-                &pss_params(&parameters),
-                &digest(parameters.digest, message),
-                signature,
-            )
-            .is_ok()
-        }
-        _ => return Err(Error::KeyMismatch),
-    };
-    valid.then_some(()).ok_or(Error::InvalidSignature)
-}
-
-fn pss_params(parameters: &RsaPssParameters) -> PssParams {
-    PssParams {
-        digest: parameters.digest,
-        mgf1_digest: parameters.mgf1_digest,
-        salt_length: usize::try_from(parameters.salt_length)
-            .map_or(SaltLength::Max, SaltLength::Exact),
+    let algorithm = x509_algorithm(signature_algorithm, digest_algorithm)?;
+    let layout = algorithm.algorithm().map(Algorithm::layout);
+    if matches!(key, PublicKey::RsaPss { .. }) && layout == Some(SignatureLayout::RsaPkcs1v15) {
+        return Err(Error::UnsupportedPadding);
     }
+    algorithm
+        .verify(key, message, signature)
+        .map_err(signing_error)
 }
 
-/// What a signatureAlgorithm, with the SignerInfo's digestAlgorithm, asks
-/// of the key.
-#[derive(Clone, Copy, Debug)]
-enum Scheme {
-    /// EdDSA, ML-DSA, and SLH-DSA over the message itself, with an empty
-    /// context (RFC 8419, RFC 9882, RFC 9814).
-    Pure,
-    /// ECDSA over the digest (RFC 5753 section 2.1.1).
-    Ecdsa(Digest),
-    /// RSASSA-PKCS1-v1_5 over the digest (RFC 3370 section 3.2).
-    Pkcs1(Digest),
-    /// RSASSA-PSS (RFC 4056).
-    Pss(RsaPssParameters),
+/// The x509 signature algorithm a SignerInfo's signatureAlgorithm names,
+/// with its digestAlgorithm: rsaEncryption takes its digest from the
+/// digestAlgorithm (RFC 3370 section 3.2), every other identifier is a
+/// row of the x509 registry or RSASSA-PSS with its parameters.
+fn x509_algorithm(
+    signature_algorithm: &AlgorithmIdentifier,
+    digest_algorithm: Digest,
+) -> Result<SignatureAlgorithm, Error> {
+    if signature_algorithm.oid == oid::RSA_ENCRYPTION {
+        return match signature_algorithm.parameters.as_deref() {
+            None | Some([0x05, 0x00]) => {
+                Algorithm::for_key(KeyAlgorithm::Rsa, Some(digest_algorithm))
+                    .map(SignatureAlgorithm::Known)
+                    .ok_or(Error::UnsupportedAlgorithm)
+            }
+            Some(_) => Err(Error::UnsupportedAlgorithm),
+        };
+    }
+    let parsed = SignatureAlgorithm::from_der(&signature_algorithm.to_der())
+        .map_err(|_| Error::UnsupportedAlgorithm)?;
+    parsed
+        .algorithm()
+        .map(|_| parsed.clone())
+        .ok_or(Error::UnsupportedAlgorithm)
 }
 
-impl Scheme {
-    /// The scheme of `signature_algorithm`: rsaEncryption takes its digest
-    /// from the digestAlgorithm, a row of the x509 registry its own.
-    fn of(
-        signature_algorithm: &AlgorithmIdentifier,
-        digest_algorithm: Digest,
-    ) -> Result<Self, Error> {
-        if signature_algorithm.oid == oid::RSA_ENCRYPTION {
-            return match signature_algorithm.parameters.as_deref() {
-                None | Some([0x05, 0x00]) => Ok(Self::Pkcs1(digest_algorithm)),
-                Some(_) => Err(Error::UnsupportedAlgorithm),
-            };
-        }
-        let parsed = SignatureAlgorithm::from_der(&signature_algorithm.to_der())
-            .map_err(|_| Error::UnsupportedAlgorithm)?;
-        if let SignatureAlgorithm::RsaPss(parameters) = parsed {
-            return Ok(Self::Pss(parameters));
-        }
-        let row = parsed.algorithm().ok_or(Error::UnsupportedAlgorithm)?;
-        match (row.layout(), row.digest()) {
-            (SignatureLayout::Raw, _) => Ok(Self::Pure),
-            (SignatureLayout::EcdsaDer, Some(hash)) => Ok(Self::Ecdsa(hash)),
-            (SignatureLayout::RsaPkcs1v15, Some(hash)) => Ok(Self::Pkcs1(hash)),
-            _ => Err(Error::UnsupportedAlgorithm),
-        }
+/// The CMS error for a failure of x509's signature dispatch.
+fn signing_error(error: oxi_ssl_x509::Error) -> Error {
+    match error {
+        oxi_ssl_x509::Error::UnsupportedAlgorithm => Error::UnsupportedAlgorithm,
+        oxi_ssl_x509::Error::UnsupportedKey => Error::UnsupportedKey,
+        oxi_ssl_x509::Error::KeyMismatch => Error::KeyMismatch,
+        oxi_ssl_x509::Error::InvalidSignature => Error::InvalidSignature,
+        oxi_ssl_x509::Error::Signing => Error::Signing,
+        other => Error::X509(other),
     }
 }
 
