@@ -699,3 +699,51 @@ fn an_unknown_identity_gets_a_stand_in_as_long_as_a_known_key() {
         assert_eq!(premaster(&known), premaster(&unknown), "{key_len}");
     }
 }
+
+#[test]
+fn a_client_of_tls_1_2_sends_the_ecc_extensions_only_with_an_ecc_suite() {
+    // RFC 8422 §4: a client that proposes no ECC suite sends neither
+    // supported_groups nor ec_point_formats; RFC 7919 §3 brings
+    // supported_groups back, with the FFDHE groups alone, for DHE.
+    use crate::extension::{EC_POINT_FORMATS, SUPPORTED_GROUPS};
+    for (suites, groups, formats) in [
+        (&[Tls12CipherSuite::PskAes128GcmSha256][..], None, false),
+        (&[Tls12CipherSuite::RsaAes128GcmSha256][..], None, false),
+        (
+            &[Tls12CipherSuite::DheRsaAes128GcmSha256][..],
+            Some(alloc::vec![0x0100u16, 0x0101]),
+            false,
+        ),
+        (
+            &[Tls12CipherSuite::EcdhePskChaCha20Poly1305][..],
+            Some(alloc::vec![0x001d, 0x0017, 0x001e, 0x0018, 0x0019]),
+            true,
+        ),
+    ] {
+        let pair = pair_with(
+            key_for(suites[0]),
+            |c| {
+                c.protocol_versions(TLS12)
+                    .tls12_cipher_suites(suites)
+                    .psk(test_psk())
+            },
+            |s| s,
+        );
+        let (mut client, _, _) = connect(pair, 360);
+        let hello = client.take_output();
+        let mut seen = (None, false);
+        super::refusals::rewrite_client_hello(&hello, |extensions| {
+            seen.0 = extensions
+                .iter()
+                .find(|(code, _)| *code == SUPPORTED_GROUPS)
+                .map(|(_, data)| {
+                    data[2..]
+                        .chunks(2)
+                        .map(|pair| u16::from_be_bytes([pair[0], pair[1]]))
+                        .collect::<Vec<u16>>()
+                });
+            seen.1 = extensions.iter().any(|(code, _)| *code == EC_POINT_FORMATS);
+        });
+        assert_eq!(seen, (groups, formats), "{suites:?}");
+    }
+}

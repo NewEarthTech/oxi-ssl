@@ -310,21 +310,22 @@ fn encode_client_hello(
         .tls12_cipher_suites()
         .map(|suite| suite.code())
         .filter(|_| tls12);
-    // A client of TLS 1.2 alone offers what TLS 1.2 runs: its groups and
-    // its signature schemes, as OpenSSL's `-tls1_2` client does.
-    // It also lists its FFDHE groups when it offers a DHE suite.
+    // A client of TLS 1.2 alone offers what TLS 1.2 runs: its ECDHE
+    // groups and the point formats only with an ECC suite (RFC 8422 §4),
+    // its FFDHE groups only with a DHE suite (RFC 7919 §3), and its TLS 1.2
+    // signature schemes, as OpenSSL's `-tls1_2` client does.
+    let ecc = tls13
+        || config.tls12_cipher_suites().any(|suite| {
+            suite.key_exchange().uses_ecdhe()
+                || suite.authentication() == crate::Tls12Authentication::Ecdsa
+        });
+    let ffdhe = config.offered_dhe_groups().unwrap_or_default();
     let groups = config
         .groups()
         .iter()
         .copied()
-        .filter(|&group| tls13 || tls12::client::is_tls12_group(group))
-        .chain(
-            config
-                .offered_dhe_groups()
-                .unwrap_or_default()
-                .iter()
-                .copied(),
-        );
+        .filter(|&group| tls13 || (ecc && tls12::client::is_tls12_group(group)))
+        .chain(ffdhe.iter().copied());
     let schemes = config
         .signature_schemes()
         .iter()
@@ -345,13 +346,18 @@ fn encode_client_hello(
                 // An empty renegotiation_info (RFC 5746 §3.4), and the one
                 // point format left (RFC 8422 §5.1.2).
                 extension::write(w, RENEGOTIATION_INFO, |w| w.u8(0));
-                extension::write(w, EC_POINT_FORMATS, |w| w.vec8(|w| w.u8(0)));
-                types.extend([RENEGOTIATION_INFO, EC_POINT_FORMATS]);
+                types.push(RENEGOTIATION_INFO);
+                if ecc {
+                    extension::write(w, EC_POINT_FORMATS, |w| w.vec8(|w| w.u8(0)));
+                    types.push(EC_POINT_FORMATS);
+                }
             }
-            extension::write(w, SUPPORTED_GROUPS, |w| {
-                write_u16_list(w, groups.map(|group| group.code()));
-            });
-            types.push(SUPPORTED_GROUPS);
+            if ecc || !ffdhe.is_empty() {
+                extension::write(w, SUPPORTED_GROUPS, |w| {
+                    write_u16_list(w, groups.map(|group| group.code()));
+                });
+                types.push(SUPPORTED_GROUPS);
+            }
             if tls12 && config.tls12_session_tickets() {
                 let ticket = session12.and_then(|session| session.ticket.as_deref());
                 extension::write(w, SESSION_TICKET, |w| w.bytes(ticket.unwrap_or_default()));
