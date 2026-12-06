@@ -150,3 +150,48 @@ fn a_client_certificate_verify_in_a_scheme_the_server_did_not_offer_is_refused()
     assert_eq!(resigned(OFFERED), Err(Error::BadFinished));
     assert_eq!(resigned(UNOFFERED), Err(Error::UnofferedSignatureScheme));
 }
+
+/// `rsa_pkcs1_sha256` in a client's `signature_algorithms` stands for
+/// certificate signatures in TLS 1.3 (§4.3.3): a CertificateVerify in it
+/// is `illegal_parameter`, even though the client offered it.
+#[test]
+fn a_certificate_verify_in_a_certificate_only_scheme_is_refused() {
+    let authority = Authority::new(92);
+    let leaf = authority.issue(
+        &rsa_key(2048),
+        4,
+        &[ExtendedKeyUsage::SERVER_AUTH],
+        Digest::Sha256,
+    );
+    let server_log = Arc::new(Lines::default());
+    let client = Arc::new(
+        ClientConfig::builder(Arc::new(TrustExactly(leaf.clone())))
+            .signature_schemes(&[OFFERED, SignatureScheme::RsaPkcs1Sha256])
+            .protocol_versions(&[crate::ProtocolVersion::Tls13])
+            .build()
+            .expect("client config"),
+    );
+    let server = Arc::new(
+        ServerConfig::builder(alloc::vec![
+            CertifiedKey::new(alloc::vec![leaf], rsa_key(2048)).expect("pair")
+        ])
+        .key_log(server_log.clone())
+        .build()
+        .expect("server config"),
+    );
+    let mut client = Connection::client(Arc::clone(&client), Box::new(TestRng::new(302)), NOW)
+        .expect("client starts");
+    let mut server = Connection::server(Arc::clone(&server), Box::new(TestRng::new(303)));
+    server.receive(&client.take_output(), NOW).expect("flight");
+    let flight = server.take_output();
+    let suite = server.cipher_suite().expect("suite");
+    let secret = server_log.secret("SERVER_HANDSHAKE_TRAFFIC_SECRET");
+    let flight = rewrite_flight(&flight, suite, &secret, |messages| {
+        let code = SignatureScheme::RsaPkcs1Sha256.code();
+        messages[2] = encode_certificate_verify(code, &[7; 256]).expect("encodes");
+    });
+    assert_eq!(
+        client.receive(&flight, NOW),
+        Err(Error::UnofferedSignatureScheme)
+    );
+}

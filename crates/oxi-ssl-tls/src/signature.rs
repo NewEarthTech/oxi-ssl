@@ -271,6 +271,106 @@ impl SignatureScheme {
             )
     }
 
+    /// Whether this crate signs and verifies TLS 1.2 handshake signatures
+    /// (ServerKeyExchange and CertificateVerify) with the scheme: ECDSA
+    /// with SHA-256, SHA-384, or SHA-512, which TLS 1.2 ties to no curve
+    /// (RFC 5246 §7.4.1.4.1); Ed25519 and Ed448 (RFC 8422 §5.1.3); the six
+    /// RSASSA-PSS schemes (RFC 9846 §4.3.3); and `rsa_pkcs1_sha256`,
+    /// `_sha384`, and `_sha512`. The SHA-1 schemes are refused, as OpenSSL
+    /// 4.1.1's default security level 2 refuses them
+    /// (SSL_CTX_set_security_level(3)); ML-DSA and SLH-DSA are TLS 1.3
+    /// only.
+    pub const fn is_supported_tls12(self) -> bool {
+        match self.key() {
+            SchemeKey::Ecdsa(Some(_))
+            | SchemeKey::Ed25519
+            | SchemeKey::Ed448
+            | SchemeKey::RsaPssRsae
+            | SchemeKey::RsaPssPss => true,
+            SchemeKey::RsaPkcs1 => !matches!(self.digest(), Some(Sha1)),
+            _ => false,
+        }
+    }
+
+    /// Whether `key` signs with this scheme in TLS 1.2: an ECDSA scheme
+    /// takes an EC key on any curve, `rsa_pkcs1_*` an RSA key under
+    /// rsaEncryption, and every other scheme the key it takes in TLS 1.3.
+    pub(crate) fn fits_tls12(self, key: &PublicKey) -> bool {
+        match (self.key(), key) {
+            (SchemeKey::Ecdsa(Some(_)), PublicKey::Ec { .. })
+            | (SchemeKey::RsaPkcs1, PublicKey::Rsa(_)) => true,
+            (SchemeKey::Ecdsa(_) | SchemeKey::RsaPkcs1, _) => false,
+            _ => self.fits(key),
+        }
+    }
+
+    /// [`fits_tls12`](SignatureScheme::fits_tls12) for a private key.
+    pub(crate) fn fits_private_tls12(self, key: &PrivateKey) -> bool {
+        match (self.key(), key) {
+            (SchemeKey::Ecdsa(Some(_)), PrivateKey::Ec { .. })
+            | (SchemeKey::RsaPkcs1, PrivateKey::Rsa(_)) => true,
+            (SchemeKey::Ecdsa(_) | SchemeKey::RsaPkcs1, _) => false,
+            _ => self.fits_private(key),
+        }
+    }
+
+    /// Signs `message` with `key` under this scheme as TLS 1.2 does: as
+    /// [`sign`](SignatureScheme::sign), with ECDSA on any curve and
+    /// RSASSA-PKCS1-v1_5 over the scheme's digest.
+    ///
+    /// # Errors
+    ///
+    /// As for [`sign`](SignatureScheme::sign), for the TLS 1.2 schemes.
+    pub(crate) fn sign_tls12(
+        self,
+        key: &PrivateKey,
+        message: &[u8],
+        rng: &mut dyn Rng,
+    ) -> Result<Vec<u8>, Error> {
+        if !self.is_supported_tls12() || !self.fits_private_tls12(key) {
+            return Err(Error::UnsupportedKey);
+        }
+        let mut rng = rng;
+        match key {
+            PrivateKey::Rsa(rsa) if self.key() == SchemeKey::RsaPkcs1 => {
+                let digest = self.hash(message)?;
+                let algorithm = self.digest().ok_or(Error::UnsupportedKey)?;
+                rsa.sign_pkcs1v15(algorithm, &digest, &mut rng)
+                    .map_err(|_| Error::Random)
+            }
+            _ => self.sign_unchecked(key, message, rng),
+        }
+    }
+
+    /// Checks a TLS 1.2 signature, as [`sign_tls12`](SignatureScheme::sign_tls12)
+    /// makes it.
+    ///
+    /// # Errors
+    ///
+    /// As for [`verify`](SignatureScheme::verify).
+    pub(crate) fn verify_tls12(
+        self,
+        key: &PublicKey,
+        message: &[u8],
+        signature: &[u8],
+    ) -> Result<(), Error> {
+        if !self.is_supported_tls12() {
+            return Err(Error::UnsupportedCertificate);
+        }
+        if !self.fits_tls12(key) {
+            return Err(Error::UnofferedSignatureScheme);
+        }
+        match key {
+            PublicKey::Rsa(rsa) if self.key() == SchemeKey::RsaPkcs1 => {
+                let digest = self.hash(message)?;
+                let algorithm = self.digest().ok_or(Error::UnsupportedKey)?;
+                rsa.verify_pkcs1v15(algorithm, &digest, signature)
+                    .map_err(|_| Error::BadSignature)
+            }
+            _ => self.verify_unchecked(key, message, signature),
+        }
+    }
+
     /// The first CertificateVerify scheme, in code point order, a
     /// certificate's public key signs with, or `None` for a key no
     /// supported scheme uses, such as an ML-KEM key. An RSA key signs with
@@ -372,6 +472,16 @@ impl SignatureScheme {
         if !self.is_supported() || !self.fits_private(key) {
             return Err(Error::UnsupportedKey);
         }
+        self.sign_unchecked(key, message, rng)
+    }
+
+    /// Signs with a key whose fit the caller checked.
+    fn sign_unchecked(
+        self,
+        key: &PrivateKey,
+        message: &[u8],
+        rng: &mut dyn Rng,
+    ) -> Result<Vec<u8>, Error> {
         let mut rng = rng;
         let signed = match key {
             PrivateKey::Ec { key, .. } => {
@@ -413,6 +523,16 @@ impl SignatureScheme {
         if !self.fits(key) {
             return Err(Error::UnofferedSignatureScheme);
         }
+        self.verify_unchecked(key, message, signature)
+    }
+
+    /// Verifies with a key whose fit the caller checked.
+    fn verify_unchecked(
+        self,
+        key: &PublicKey,
+        message: &[u8],
+        signature: &[u8],
+    ) -> Result<(), Error> {
         let valid = match key {
             PublicKey::Ec { key, .. } => {
                 let digest = self.hash(message)?;

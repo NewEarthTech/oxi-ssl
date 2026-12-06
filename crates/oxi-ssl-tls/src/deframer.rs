@@ -9,6 +9,7 @@ use zeroize::Zeroize;
 
 use crate::record::{HEADER_LEN, MAX_CIPHERTEXT_LEN, MAX_INNER_PLAINTEXT_LEN, MAX_PLAINTEXT_LEN};
 use crate::suite::TAG_LEN;
+use crate::tls12::record::{MAX_CIPHERTEXT_LEN as MAX_CIPHERTEXT_LEN_12, Opener12};
 use crate::{
     Alert, ContentType, Error, HandshakeMessage, HandshakeReassembler, Opener, Plaintext, Record,
 };
@@ -91,7 +92,7 @@ impl Deframer {
     /// [`Error::UnexpectedRecord`] for an unknown content type, and
     /// [`Error::RecordOverflow`] for a length over the limit of the type.
     pub fn next_record(&mut self) -> Result<Option<Record<'_>>, Error> {
-        let Some(framed) = self.next_framed(MAX_CIPHERTEXT_LEN)? else {
+        let Some(framed) = self.next_framed(MAX_CIPHERTEXT_LEN, MAX_PLAINTEXT_LEN)? else {
             return Ok(None);
         };
         Ok(Some(Record {
@@ -117,8 +118,12 @@ impl Deframer {
 
     /// The next whole record, refused at its header if it is longer than
     /// its type allows: `application_data_limit` for `application_data`,
-    /// and 2^14 bytes for the others.
-    fn next_framed(&mut self, application_data_limit: usize) -> Result<Option<Framed>, Error> {
+    /// and `other_limit` for the others.
+    fn next_framed(
+        &mut self,
+        application_data_limit: usize,
+        other_limit: usize,
+    ) -> Result<Option<Framed>, Error> {
         let available = &self.buffer[self.start..];
         let Some(&header) = available.first_chunk::<HEADER_LEN>() else {
             return Ok(None);
@@ -128,7 +133,7 @@ impl Deframer {
         let limit = match content_type {
             ContentType::ApplicationData => application_data_limit,
             ContentType::ChangeCipherSpec | ContentType::Alert | ContentType::Handshake => {
-                MAX_PLAINTEXT_LEN
+                other_limit
             }
         };
         if length > limit {
@@ -182,12 +187,21 @@ impl fmt::Debug for Deframer {
 /// `change_cipher_spec` record, and every one while it is off, is
 /// `unexpected_message`.
 ///
+/// In a TLS 1.2 handshake `change_cipher_spec` is a message of its own,
+/// which the reader returns once it arrives in the clear on a handshake
+/// message boundary; from it on, every record of every type is protected
+/// under the TLS 1.2 opener the handshake installs, and may hold up to
+/// 2^14 + 2048 bytes (RFC 5246 §6.2.3).
+///
 /// After an error the connection ends; the reader cannot go on.
 #[derive(Default)]
 pub struct RecordReader {
     deframer: Deframer,
-    opener: Option<Opener>,
+    opener: Option<RecordOpener>,
     change_cipher_spec: bool,
+    /// Whether a `change_cipher_spec` record is a TLS 1.2 handshake
+    /// event: returned to the caller rather than dropped or refused.
+    deliver_change_cipher_spec: bool,
     /// How many `change_cipher_spec` records were dropped since the last
     /// record of another type.
     change_cipher_specs_dropped: u8,
@@ -233,7 +247,18 @@ impl RecordReader {
     /// any opener before it: at the start of record protection, and at
     /// each key change.
     pub fn set_opener(&mut self, opener: Opener) {
-        self.opener = Some(opener);
+        self.opener = Some(RecordOpener::Tls13(opener));
+    }
+
+    /// Opens every record from now on as TLS 1.2 protects it.
+    pub(crate) fn set_opener12(&mut self, opener: Opener12) {
+        self.opener = Some(RecordOpener::Tls12(opener));
+    }
+
+    /// Whether `change_cipher_spec` is a TLS 1.2 handshake message, which
+    /// [`MessageReader::next_received`] returns.
+    pub(crate) fn deliver_change_cipher_spec(&mut self, on: bool) {
+        self.deliver_change_cipher_spec = on;
     }
 
     /// Whether the handshake is in progress: a compatibility
@@ -297,17 +322,23 @@ impl RecordReader {
             // 2^14 bytes; both oracles answer a longer one at its header
             // with record_overflow.
             let protected = self.opener.is_some() || self.early_data_skip > 0;
-            let limit = if protected {
-                MAX_CIPHERTEXT_LEN
-            } else {
-                MAX_PLAINTEXT_LEN
+            let (limit, other_limit) = match &self.opener {
+                Some(RecordOpener::Tls12(_)) => (MAX_CIPHERTEXT_LEN_12, MAX_CIPHERTEXT_LEN_12),
+                _ if protected => (MAX_CIPHERTEXT_LEN, MAX_PLAINTEXT_LEN),
+                _ => (MAX_PLAINTEXT_LEN, MAX_PLAINTEXT_LEN),
             };
-            let Some(framed) = self.deframer.next_framed(limit)? else {
+            let Some(framed) = self.deframer.next_framed(limit, other_limit)? else {
                 return Ok(None);
             };
             if framed.content_type == ContentType::ChangeCipherSpec {
                 if self.message_pending {
                     return Err(Error::IncompleteHandshakeMessage);
+                }
+                if self.deliver_change_cipher_spec && self.opener.is_none() {
+                    if self.deframer.buffer[framed.fragment.clone()] != [1] {
+                        return Err(Error::InvalidChangeCipherSpec);
+                    }
+                    return Ok(Some((ContentType::ChangeCipherSpec, framed.fragment)));
                 }
                 if self.change_cipher_spec
                     && self.deframer.buffer[framed.fragment] == [1]
@@ -320,8 +351,16 @@ impl RecordReader {
             }
             self.change_cipher_specs_dropped = 0;
             let fragment = framed.fragment;
+            if let Some(RecordOpener::Tls12(opener)) = &mut self.opener {
+                let content = opener.open(
+                    framed.content_type,
+                    &mut self.deframer.buffer[fragment.clone()],
+                )?;
+                let start = fragment.start + content.start;
+                return Ok(Some((framed.content_type, start..start + content.len())));
+            }
             if framed.content_type == ContentType::ApplicationData {
-                let Some(opener) = &mut self.opener else {
+                let Some(RecordOpener::Tls13(opener)) = &mut self.opener else {
                     if fragment.len() <= self.early_data_skip {
                         self.early_data_skip -= fragment.len();
                         continue;
@@ -361,6 +400,12 @@ impl RecordReader {
     }
 }
 
+/// The opener of a [`RecordReader`]: a TLS 1.3 one, or a TLS 1.2 one.
+pub(crate) enum RecordOpener {
+    Tls13(Opener),
+    Tls12(Opener12),
+}
+
 /// What a [`MessageReader`] read.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Received<'a> {
@@ -370,6 +415,9 @@ pub enum Received<'a> {
     Alert(Alert),
     /// The content of one application data record, which may be empty.
     ApplicationData(&'a [u8]),
+    /// A TLS 1.2 `change_cipher_spec` (RFC 5246 §7.1), returned only while
+    /// the connection asks for it.
+    ChangeCipherSpec,
 }
 
 /// The read side of a connection: a [`RecordReader`] and a
@@ -430,6 +478,23 @@ impl MessageReader {
         self.records.allow_change_cipher_spec(allowed);
     }
 
+    /// Opens every record from now on as TLS 1.2 protects it.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::IncompleteHandshakeMessage`] as for
+    /// [`set_opener`](MessageReader::set_opener).
+    pub(crate) fn set_opener12(&mut self, opener: Opener12) -> Result<(), Error> {
+        self.messages.check_boundary()?;
+        self.records.set_opener12(opener);
+        Ok(())
+    }
+
+    /// See [`RecordReader::deliver_change_cipher_spec`].
+    pub(crate) fn deliver_change_cipher_spec(&mut self, on: bool) {
+        self.records.deliver_change_cipher_spec(on);
+    }
+
     /// See [`RecordReader::skip_early_data`].
     pub fn skip_early_data(&mut self, budget: usize) {
         self.records.skip_early_data(budget);
@@ -479,7 +544,10 @@ impl MessageReader {
                     let content = &self.records.deframer.buffer[content];
                     return Ok(Some(Received::ApplicationData(content)));
                 }
-                ContentType::ChangeCipherSpec => return Err(Error::UnexpectedRecord),
+                ContentType::ChangeCipherSpec => {
+                    self.messages.check_boundary()?;
+                    return Ok(Some(Received::ChangeCipherSpec));
+                }
             }
         }
     }

@@ -254,3 +254,63 @@ fn a_client_hello_full_of_psk_identities_costs_about_a_normal_handshake() {
     let (fastest_normal, fastest) = fastest_times(&pair.server, &normal, &hostile);
     check_bound(&normal, fastest_normal, &hostile, &fastest);
 }
+
+/// A TLS 1.2 ClientHello whose lists a server walks in the client's order,
+/// at their longest: 30,000 suites (every one unknown, or every one a
+/// known suite the server has no certificate for), 30,000 signature
+/// schemes, and 30,000 groups, each with the client's own last. The
+/// server reads each list once, with constant work per entry.
+#[test]
+fn a_tls_1_2_client_hello_with_its_lists_at_their_longest_costs_about_a_normal_one() {
+    use super::refusals::rewrite_client_hello_parts;
+    use crate::extension::SIGNATURE_ALGORITHMS;
+    use crate::{ProtocolVersion, Tls12CipherSuite};
+    let pair = pair_with(
+        super::p256_key(32),
+        |c| c.protocol_versions(&[ProtocolVersion::Tls12]),
+        |s| s.protocol_versions(&[ProtocolVersion::Tls12]),
+    );
+    let (mut client, _, pair) = connect(pair, 3);
+    let normal = client.take_output();
+    let suites = |filler: u16| {
+        rewrite_client_hello_parts(&normal, |parts| {
+            let own = core::mem::take(&mut parts.suites);
+            parts.suites = alloc::vec![filler; 30_000];
+            parts.suites.extend(own);
+        })
+    };
+    let long_list = |code: u16| {
+        rewrite_client_hello(&normal, |extensions| {
+            let list = data(extensions, code);
+            let mut items: Vec<u8> = (0..30_000u16)
+                .flat_map(|i| (0x7000 + i).to_be_bytes())
+                .collect();
+            items.extend_from_slice(&list[2..]);
+            set_list(list, &items);
+        })
+    };
+    let hostile = [
+        (
+            String::from("30,000 unknown suites"),
+            reframe(&suites(0x7777)),
+            BOUND,
+        ),
+        (
+            String::from("30,000 suites without a certificate"),
+            reframe(&suites(Tls12CipherSuite::EcdheRsaAes128GcmSha256.code())),
+            BOUND,
+        ),
+        (
+            String::from("30,000 signature schemes"),
+            reframe(&long_list(SIGNATURE_ALGORITHMS)),
+            BOUND,
+        ),
+        (
+            String::from("30,000 groups"),
+            reframe(&long_list(SUPPORTED_GROUPS)),
+            BOUND,
+        ),
+    ];
+    let (fastest_normal, fastest) = fastest_times(&pair.server, &normal, &hostile);
+    check_bound(&normal, fastest_normal, &hostile, &fastest);
+}

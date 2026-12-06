@@ -119,6 +119,8 @@ alert_descriptions! {
     /// `user_canceled(90)`: the handshake is being canceled; a
     /// `close_notify` follows.
     UserCanceled = 90,
+    /// `no_renegotiation` (RFC 5246 §7.2.2), a warning in TLS 1.2.
+    NoRenegotiation = 100,
     /// `missing_extension(109)`.
     MissingExtension = 109,
     /// `unsupported_extension(110)`.
@@ -156,6 +158,15 @@ pub struct Alert {
 }
 
 impl Alert {
+    /// A warning-level alert, such as TLS 1.2's `no_renegotiation` (RFC
+    /// 5246 §7.2).
+    pub fn warning(description: AlertDescription) -> Self {
+        Self {
+            level: AlertLevel::Warning,
+            description,
+        }
+    }
+
     /// The alert TLS 1.3 sends for `description`: warning level for the
     /// closure alerts and fatal for every other (§6).
     pub fn new(description: AlertDescription) -> Self {
@@ -208,8 +219,8 @@ mod tests {
     #[test]
     fn named_codes_are_the_rfc_9846_codes() {
         let named = [
-            0, 10, 20, 22, 40, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 70, 71, 80, 86, 90, 109,
-            110, 112, 113, 115, 116, 117, 120,
+            0, 10, 20, 22, 40, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 70, 71, 80, 86, 90, 100,
+            109, 110, 112, 113, 115, 116, 117, 120,
         ];
         let codes: Vec<u8> = (0..=u8::MAX)
             .filter(|&code| {
