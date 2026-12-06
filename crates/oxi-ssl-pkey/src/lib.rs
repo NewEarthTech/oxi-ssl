@@ -17,6 +17,7 @@ pub mod ed25519;
 pub mod ed448;
 pub mod ml_dsa;
 pub mod ml_kem;
+mod reveal;
 pub mod rsa;
 pub mod slh_dsa;
 mod stack;

@@ -1,0 +1,17 @@
+# X448 key generation and key agreement (RFC 7748). public_key and
+# diffie_hellman run the ladder on the private key, which lives behind a
+# heap pointer that the scan counts as secret wherever it is read; x448's
+# scalar is named, and generate_dyn draws the key, past the generic
+# generate, with the generator named.
+#
+# diffie_hellman refuses an all-zero shared secret (a peer key of small
+# order), the one outcome it lets show, through reveal.
+package oxi-ssl-pkey
+scope oxi-ssl-pkey/src/
+strict-calls
+declassify draw_secret
+declassify reveal
+root 4x448NtB2_10PrivateKey10public_key
+root 4x448NtB2_10PrivateKey14diffie_hellman
+root 4x448NtB2_10PrivateKey12generate_dyn:rng.0
+root 12oxi_ssl_pkey4x4484x448:scalar
