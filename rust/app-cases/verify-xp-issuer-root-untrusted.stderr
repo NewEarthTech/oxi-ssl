@@ -1,0 +1,4 @@
+C=US, O=oxi-ssl, CN=iss-root
+error 19 at 2 depth lookup: self-signed certificate in certificate chain
+error verify/xp/issuer/root-untrusted/leaf.pem: verification failed
+[..]

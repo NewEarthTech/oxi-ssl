@@ -1,0 +1,4 @@
+CN=leaf
+error 36 at 0 depth lookup: unhandled critical CRL extension
+error verify/crl/crit/ignore-critical/leaf.pem: verification failed
+[..]

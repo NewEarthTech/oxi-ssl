@@ -15,7 +15,10 @@
 # do or the key is refused, and fit_outcome is write_be_bytes's report of
 # whether a value fits its output, which d, p and q always do.
 # Test::base reduces the random bytes Miller-Rabin draws to a base, past the
-# generic draw. gcd and write_be_bytes, which exports d, p and q, are rooted.
+# generic draw. gcd and write_be_bytes, which exports d, p and q, are rooted,
+# and so is from_be_bytes with its bytes secret, which reads DH's private
+# value x from the bytes drawn or loaded for it (dh.scan's assign_candidate
+# and parse_private); a branch planted there reached neither scan before.
 package oxi-ssl-bignum
 scope oxi-ssl-bignum/src/
 strict-calls
@@ -48,3 +51,4 @@ root 5Sieve16has_small_factor
 root 4Uint14write_be_bytes
 root 4Uint3gcd
 root 4Test4base
+root 4Uint13from_be_bytes:bytes.0

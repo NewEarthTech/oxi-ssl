@@ -1,0 +1,6 @@
+C=US, O=oxi-ssl, CN=ca-root-ku-no-certsign
+error 79 at 2 depth lookup: invalid CA certificate
+C=US, O=oxi-ssl, CN=ca-root-ku-no-certsign
+error 32 at 2 depth lookup: key usage does not include certificate signing
+error verify/xp/ca/root-ku-no-certsign/leaf.pem: verification failed
+[..]

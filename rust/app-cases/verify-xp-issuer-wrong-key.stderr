@@ -1,0 +1,4 @@
+C=US, O=oxi-ssl, CN=iss-leaf-wrong-key
+error 7 at 0 depth lookup: certificate signature failure
+error verify/xp/issuer/wrong-key/leaf.pem: verification failed
+[..]

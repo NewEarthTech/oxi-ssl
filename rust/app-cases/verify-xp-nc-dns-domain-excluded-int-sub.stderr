@@ -1,0 +1,4 @@
+C=US, O=oxi-ssl, OU=permitted, CN=nc-dns-domain-excluded-int-sub
+error 48 at 0 depth lookup: excluded subtree violation
+error verify/xp/nc/dns-domain-excluded-int-sub/leaf.pem: verification failed
+[..]

@@ -1,0 +1,4 @@
+C=US, O=oxi-ssl, CN=leaf
+error 66 at 0 depth lookup: EE certificate key too weak
+error verify/leaf-weak.pem: verification failed
+[..]

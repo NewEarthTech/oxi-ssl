@@ -1,0 +1,4 @@
+CN=example.com
+error 62 at 0 depth lookup: hostname mismatch
+error verify/limbo/rfc5280-nc-permitted-dns-mismatch/peer.pem: verification failed
+[..]

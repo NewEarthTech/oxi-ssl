@@ -10,8 +10,9 @@
 # and strip_leading_zeros moves an unpadded Z to the front of its buffer. Every
 # number lives on the heap, which the scan counts as secret wherever it is
 # read; the bytes of x and Z are named where they come in. The arithmetic
-# itself is oxi-ssl-bignum's fixed-window exponentiation, which
-# rsa-bignum.scan covers; this scan sees the calls into it only.
+# itself is oxi-ssl-bignum's fixed-window exponentiation, and the bytes of x
+# become a number in Uint::from_be_bytes, both of which rsa-bignum.scan
+# roots; this scan sees the calls into them only.
 #
 # Public-key validation reads only public values and has no root. The
 # branches left to the callers are on the outcomes they report: whether a

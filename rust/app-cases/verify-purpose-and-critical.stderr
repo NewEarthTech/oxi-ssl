@@ -1,0 +1,7 @@
+C=US, O=oxi-ssl, CN=leaf
+error 34 at 0 depth lookup: unhandled critical extension
+error verify/leaf-crit.pem: verification failed
+C=US, O=oxi-ssl, CN=leaf
+error 26 at 0 depth lookup: unsuitable certificate purpose
+error verify/leaf-client.pem: verification failed
+[..]

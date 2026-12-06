@@ -1,0 +1,6 @@
+C=US, O=oxi-ssl, CN=leaf
+error 34 at 0 depth lookup: unhandled critical extension
+C=US, O=oxi-ssl, CN=leaf
+error 10 at 0 depth lookup: certificate has expired
+error verify/leaf-crit-old.pem: verification failed
+[..]

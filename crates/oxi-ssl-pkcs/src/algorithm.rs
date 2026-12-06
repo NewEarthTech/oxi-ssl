@@ -220,14 +220,9 @@ struct Row {
 }
 
 impl KeyAlgorithm {
-    /// Every key algorithm but DH and DHX: the five with no parameter set,
-    /// every set of ML-KEM, ML-DSA, and SLH-DSA in the order their modules
-    /// list them, then RSA and RSA-PSS.
-    ///
-    /// DH and DHX keys and parameters are read and written, and
-    /// [`KeyAlgorithm::from_oid`] and [`KeyAlgorithm::from_name`] find them,
-    /// but this list leaves them out until the command-line tool, whose
-    /// tests require a row for every algorithm listed here, has theirs.
+    /// Every key algorithm: the five with no parameter set, every set of
+    /// ML-KEM, ML-DSA, and SLH-DSA in the order their modules list them,
+    /// then RSA and RSA-PSS, then DH and DHX.
     pub fn all() -> impl Iterator<Item = Self> + Clone {
         CLASSICAL
             .into_iter()
@@ -235,6 +230,7 @@ impl KeyAlgorithm {
             .chain(ml_dsa::ParameterSet::ALL.iter().copied().map(Self::MlDsa))
             .chain(slh_dsa::ParameterSet::ALL.iter().copied().map(Self::SlhDsa))
             .chain(RSA_FAMILY)
+            .chain(DH_FAMILY)
     }
 
     /// The registry: the name, aliases, and object identifier of each
@@ -358,12 +354,7 @@ impl KeyAlgorithm {
 
     /// Looks up an algorithm by the object identifier of its keys.
     pub fn from_oid(oid: &ObjectIdentifier) -> Option<Self> {
-        Self::registered().find(|algorithm| algorithm.oid() == *oid)
-    }
-
-    /// Every registry row: [`KeyAlgorithm::all`], then DH and DHX.
-    fn registered() -> impl Iterator<Item = Self> {
-        Self::all().chain(DH_FAMILY)
+        Self::all().find(|algorithm| algorithm.oid() == *oid)
     }
 }
 
@@ -384,26 +375,19 @@ mod tests {
 
     #[test]
     fn names_and_identifiers_are_unique() {
-        let names: BTreeSet<_> = KeyAlgorithm::registered()
+        let names: BTreeSet<_> = KeyAlgorithm::all()
             .map(|a| a.name().to_ascii_lowercase())
             .collect();
-        let oids: BTreeSet<_> = KeyAlgorithm::registered()
-            .map(|a| a.oid().to_string())
-            .collect();
+        let oids: BTreeSet<_> = KeyAlgorithm::all().map(|a| a.oid().to_string()).collect();
         assert_eq!(
-            (
-                KeyAlgorithm::all().count(),
-                KeyAlgorithm::registered().count(),
-                names.len(),
-                oids.len()
-            ),
-            (25, 27, 27, 27)
+            (KeyAlgorithm::all().count(), names.len(), oids.len()),
+            (27, 27, 27)
         );
     }
 
     #[test]
     fn every_algorithm_is_found_by_its_name_and_identifier() {
-        for algorithm in KeyAlgorithm::registered() {
+        for algorithm in KeyAlgorithm::all() {
             assert_eq!(KeyAlgorithm::from_name(algorithm.name()), Some(algorithm));
             assert_eq!(KeyAlgorithm::from_oid(&algorithm.oid()), Some(algorithm));
             let dotted = algorithm.oid().to_string();

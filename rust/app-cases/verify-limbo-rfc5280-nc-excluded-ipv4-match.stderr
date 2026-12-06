@@ -1,0 +1,4 @@
+CN=example.com
+error 48 at 0 depth lookup: excluded subtree violation
+error verify/limbo/rfc5280-nc-excluded-ipv4-match/peer.pem: verification failed
+[..]
