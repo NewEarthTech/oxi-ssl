@@ -52,6 +52,31 @@ jobs:
           echo "OXI_SSL_ORACLES=$oracles" >> "$GITHUB_ENV"
       - run: cargo test -p oxi-ssl-conformance
 
+  # Performance (docs/adr/0011). The gate counts each benchmarked operation's
+  # instructions with callgrind, on the toolchain the baseline was recorded
+  # with, and fails when one rises by more than 10%. The x86-64-v3 build
+  # (AVX2, BMI2, FMA), where LLVM vectorizes wider and emits mulx from
+  # 128-bit arithmetic, must pass the same tests as the default build.
+  performance:
+    runs-on: ubuntu-latest
+    env:
+      OXI_SSL_ORACLES: none
+    steps:
+      - uses: actions/checkout@v4
+      - name: install the baseline's toolchain and valgrind
+        run: |
+          toolchain=$(sed -n 's/^# rustc \([0-9.]*\) .*/\1/p' crates/oxi-ssl-bench/baseline.tsv)
+          rustup toolchain install "$toolchain" --profile minimal
+          echo "RUSTUP_TOOLCHAIN=$toolchain" >> "$GITHUB_ENV"
+          sudo apt-get update -q && sudo apt-get install -yq valgrind
+      - run: python3 -I scripts/perf.py gate
+      - name: build and test for x86-64-v3
+        env:
+          RUSTFLAGS: -D warnings -C target-cpu=x86-64-v3
+        run: |
+          grep -qw avx2 /proc/cpuinfo && grep -qw bmi2 /proc/cpuinfo && grep -qw fma /proc/cpuinfo
+          cargo test --workspace --no-fail-fast
+
   no-std:
     runs-on: ubuntu-latest
     steps:
