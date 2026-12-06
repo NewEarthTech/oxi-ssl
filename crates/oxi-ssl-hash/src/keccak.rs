@@ -8,6 +8,7 @@
 use zeroize::{Zeroize, Zeroizing};
 
 use crate::XofReader;
+use crate::counter::public_counter;
 
 const ROUNDS: usize = 24;
 
@@ -180,28 +181,30 @@ impl<const RATE: usize> Sponge<RATE> {
     }
 
     pub(crate) fn absorb(&mut self, mut data: &[u8]) {
-        if self.offset > 0 {
-            let (head, rest) = data.split_at(data.len().min(RATE - self.offset));
-            self.xor_in(head);
+        let offset = public_counter(&self.offset);
+        if offset > 0 {
+            let (head, rest) = data.split_at(data.len().min(RATE - offset));
+            let offset = self.xor_in(offset, head);
             data = rest;
-            if self.offset < RATE {
+            if offset < RATE {
+                self.offset = offset;
                 return;
             }
             self.permute();
         }
         let (blocks, rest) = data.as_chunks::<RATE>();
         for block in blocks {
-            self.xor_in(block);
+            self.xor_in(0, block);
             self.permute();
         }
-        self.xor_in(rest);
+        self.offset = self.xor_in(0, rest);
     }
 
-    /// XORs `bytes` into the rate at `offset` a lane at a time, and moves
-    /// `offset` past them. They must fit: `offset + bytes.len() <= RATE`.
-    fn xor_in(&mut self, bytes: &[u8]) {
-        let start = self.offset % 8;
-        let mut lane = self.offset / 8;
+    /// XORs `bytes` into the rate at `offset` a lane at a time, and returns
+    /// the offset past them. They must fit: `offset + bytes.len() <= RATE`.
+    fn xor_in(&mut self, offset: usize, bytes: &[u8]) -> usize {
+        let start = offset % 8;
+        let mut lane = offset / 8;
         let (head, rest) = bytes.split_at(bytes.len().min((8 - start) % 8));
         if !head.is_empty() {
             self.state[lane] ^= little_endian(head) << (8 * start);
@@ -215,15 +218,15 @@ impl<const RATE: usize> Sponge<RATE> {
         if !tail.is_empty() {
             self.state[lane] ^= little_endian(tail);
         }
-        self.offset += bytes.len();
+        offset + bytes.len()
     }
 
-    /// Copies the rate from `offset` into `out` a lane at a time, and moves
-    /// `offset` past it. It must fit: `offset + out.len() <= RATE`.
-    fn copy_out(&mut self, out: &mut [u8]) {
+    /// Copies the rate from `offset` into `out` a lane at a time, and returns
+    /// the offset past it. It must fit: `offset + out.len() <= RATE`.
+    fn copy_out(&self, offset: usize, out: &mut [u8]) -> usize {
         let len = out.len();
-        let start = self.offset % 8;
-        let mut lane = self.offset / 8;
+        let start = offset % 8;
+        let mut lane = offset / 8;
         let (head, rest) = out.split_at_mut(len.min((8 - start) % 8));
         if !head.is_empty() {
             head.copy_from_slice(&self.state[lane].to_le_bytes()[start..start + head.len()]);
@@ -237,7 +240,7 @@ impl<const RATE: usize> Sponge<RATE> {
         if !tail.is_empty() {
             tail.copy_from_slice(&self.state[lane].to_le_bytes()[..tail.len()]);
         }
-        self.offset += len;
+        offset + len
     }
 
     fn permute(&mut self) {
@@ -253,7 +256,8 @@ impl<const RATE: usize> Sponge<RATE> {
     /// `0x1f` for SHAKE (`1111` then `1`). The last padding bit is the top
     /// bit of the rate's last byte.
     pub(crate) fn pad(&mut self, suffix: u8) {
-        self.state[self.offset / 8] ^= u64::from(suffix) << (8 * (self.offset % 8));
+        let offset = public_counter(&self.offset);
+        self.state[offset / 8] ^= u64::from(suffix) << (8 * (offset % 8));
         self.state[(RATE - 1) / 8] ^= 0x80 << (8 * ((RATE - 1) % 8));
         self.permute();
     }
@@ -261,14 +265,17 @@ impl<const RATE: usize> Sponge<RATE> {
     /// Writes the next `out.len()` bytes of output. Call only after
     /// [`Sponge::pad`].
     pub(crate) fn squeeze(&mut self, mut out: &mut [u8]) {
+        let mut offset = public_counter(&self.offset);
         while !out.is_empty() {
-            if self.offset == RATE {
-                self.permute();
+            if offset == RATE {
+                keccak_f1600(&mut self.state);
+                offset = 0;
             }
-            let (head, rest) = out.split_at_mut(out.len().min(RATE - self.offset));
-            self.copy_out(head);
+            let (head, rest) = out.split_at_mut(out.len().min(RATE - offset));
+            offset = self.copy_out(offset, head);
             out = rest;
         }
+        self.offset = offset;
     }
 
     /// Pads and returns a reader that squeezes this sponge in place.

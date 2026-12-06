@@ -2,14 +2,17 @@
 # fixed-base multiplication on edwards25519 and maps the result to the
 # Montgomery u-coordinate; diffie_hellman and x25519 run the ladder. The
 # private key lives behind a heap pointer, which the scan counts as secret
-# wherever it is read; x25519's scalar is named.
+# wherever it is read; x25519's scalar is named, and generate_dyn draws the
+# key, past the generic generate, with the generator named.
 #
-# diffie_hellman branches, in its own lines, on whether the shared secret is
-# all zeros, which it reports as an error (a peer key of small order). Code
-# it calls is still scanned.
+# diffie_hellman refuses an all-zero shared secret (a peer key of small
+# order), the one outcome it lets show, through reveal.
 package oxi-ssl-pkey
 scope oxi-ssl-pkey/src/
-public diffie_hellman
+strict-calls
+declassify draw_secret
+declassify reveal
 root 6x25519NtB2_10PrivateKey10public_key
 root 6x25519NtB2_10PrivateKey14diffie_hellman
+root 6x25519NtB2_10PrivateKey12generate_dyn:rng.0
 root 12oxi_ssl_pkey6x255196x25519:scalar

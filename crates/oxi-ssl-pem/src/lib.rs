@@ -148,10 +148,14 @@ pub fn decode_all(text: &[u8]) -> Result<Vec<Pem>, Error> {
 ///
 /// `label` is written as given, so pass an RFC 7468 label such as
 /// `PRIVATE KEY` or `CERTIFICATE`.
+///
+/// # Panics
+///
+/// When the text would be longer than `isize::MAX` bytes, as any
+/// allocation that large does. On a 32-bit target, a label and contents
+/// that fit in memory can together ask for that much.
 pub fn encode(label: &str, der: &[u8]) -> Zeroizing<String> {
-    let symbols = der.len().div_ceil(3) * 4;
-    let capacity = 32 + 2 * label.len() + symbols + symbols.div_ceil(64);
-    let mut out = Zeroizing::new(String::with_capacity(capacity));
+    let mut out = Zeroizing::new(String::with_capacity(encoded_len(label.len(), der.len())));
     out.push_str("-----BEGIN ");
     out.push_str(label);
     out.push_str("-----\n");
@@ -163,6 +167,19 @@ pub fn encode(label: &str, der: &[u8]) -> Zeroizing<String> {
     out.push_str(label);
     out.push_str("-----\n");
     out
+}
+
+/// The length of the text [`encode`] writes for a label of `label_len`
+/// bytes and `der_len` bytes of contents, or `usize::MAX` when that length
+/// does not fit in a `usize`, so that the string it sizes cannot be too
+/// small.
+fn encoded_len(label_len: usize, der_len: usize) -> usize {
+    let symbols = der_len.div_ceil(3).saturating_mul(4);
+    "-----BEGIN -----\n-----END -----\n"
+        .len()
+        .saturating_add(label_len.saturating_mul(2))
+        .saturating_add(symbols)
+        .saturating_add(symbols.div_ceil(64))
 }
 
 /// The blocks of a text, found by reading only BEGIN and END lines.
@@ -303,4 +320,84 @@ fn strict_layout<'a>(lines: impl Iterator<Item = &'a [u8]>) -> bool {
         seen = true;
     }
     seen
+}
+
+#[cfg(test)]
+mod tests {
+    use alloc::vec::Vec;
+
+    use super::{encode, encoded_len};
+
+    /// The length of the text, computed in a type wide enough for any
+    /// `usize` inputs.
+    fn exact_len(label_len: usize, der_len: usize) -> u128 {
+        let symbols = (der_len as u128).div_ceil(3) * 4;
+        32 + 2 * label_len as u128 + symbols + symbols.div_ceil(64)
+    }
+
+    /// The longest contents whose text, under an empty label, fits in a
+    /// `usize`.
+    fn longest_fitting_der() -> usize {
+        let (mut fits, mut wraps) = (0, usize::MAX);
+        while wraps - fits > 1 {
+            let mid = fits + (wraps - fits) / 2;
+            if exact_len(0, mid) <= usize::MAX as u128 {
+                fits = mid;
+            } else {
+                wraps = mid;
+            }
+        }
+        fits
+    }
+
+    #[test]
+    fn encoded_len_is_the_length_encode_writes() {
+        for label in ["", "DATA", "PRIVATE KEY"] {
+            for der_len in 0..=200 {
+                let der: Vec<u8> = (0..der_len).map(|i| i as u8).collect();
+                assert_eq!(
+                    encoded_len(label.len(), der_len),
+                    encode(label, &der).len(),
+                    "label {label:?}, {der_len} bytes"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn encoded_len_saturates_exactly_where_the_length_passes_usize_max() {
+        let max = usize::MAX;
+        let longest_label = (max - 32) / 2;
+        let longest_der = longest_fitting_der();
+        assert_eq!(encoded_len(longest_label, 0), max - 1);
+        assert_eq!(encoded_len(longest_label + 1, 0), max);
+        assert_eq!(encoded_len(0, longest_der + 1), max);
+        let lengths = [
+            0,
+            1,
+            3,
+            48,
+            49,
+            max / 4,
+            max / 3,
+            longest_label,
+            longest_label + 1,
+            longest_der - 1,
+            longest_der,
+            longest_der + 1,
+            max / 2,
+            max - 1,
+            max,
+        ];
+        for label_len in lengths {
+            for der_len in lengths {
+                let expected = usize::try_from(exact_len(label_len, der_len)).unwrap_or(max);
+                assert_eq!(
+                    encoded_len(label_len, der_len),
+                    expected,
+                    "label {label_len} bytes, {der_len} bytes"
+                );
+            }
+        }
+    }
 }

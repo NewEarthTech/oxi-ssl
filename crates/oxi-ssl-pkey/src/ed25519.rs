@@ -25,6 +25,7 @@ use zeroize::{Zeroize, ZeroizeOnDrop};
 
 use crate::curve25519::edwards::{Point, mul_base};
 use crate::curve25519::scalar::Scalar;
+use crate::reveal::draw_secret;
 
 /// The prefix of dom2 (RFC 8032, section 5.1).
 const DOM2_PREFIX: &[u8; 32] = b"SigEd25519 no Ed25519 collisions";
@@ -134,8 +135,17 @@ impl SigningKey {
     ///
     /// Returns [`Error::Random`] when `rng` fails.
     pub fn generate(rng: &mut impl Rng) -> Result<Self, Error> {
+        Self::generate_dyn(rng)
+    }
+
+    /// [`Self::generate`] through a `dyn` generator: the library then holds
+    /// one body whatever generator the caller uses, so the constant-time
+    /// scan (`scripts/ct-scans/ed25519.scan`) starts at it with the generator's
+    /// state secret and sees the seed from the draw on.
+    #[inline(never)]
+    fn generate_dyn(rng: &mut dyn Rng) -> Result<Self, Error> {
         let mut secret = Secret::boxed();
-        rng.fill_bytes(&mut secret.seed).map_err(Error::Random)?;
+        draw_secret(rng, &mut secret.seed).map_err(Error::Random)?;
         Ok(Self::expand(secret))
     }
 
@@ -211,7 +221,7 @@ impl SigningKey {
     /// zeroizes on drop, the hash it comes from is zeroized, and the stack
     /// signing used is zeroed.
     fn sign_with(&self, dom: Option<Dom<'_>>, msg: &[u8]) -> [u8; 64] {
-        crate::curve25519::wiping_stack(|| {
+        crate::curve25519::wiping_stack(move || {
             let mut hash = hasher(dom);
             hash.update(&self.secret.prefix);
             hash.update(msg);

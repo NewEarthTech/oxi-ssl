@@ -33,26 +33,25 @@
 //! it returns (`crate::stack::wiping_stack`), one size for all twelve
 //! parameter sets. Verification uses only public values and wipes nothing.
 //!
-//! The size covers the larger of two needs. In a release build on x86-64,
-//! measured by painting the stack, the deepest operation is signing with
-//! SLH-DSA-SHA2-256s at 15,632 bytes; key generation takes at most 14,992,
-//! and the SHAKE sets at most 12,920. One and a half times that is 23,448
-//! bytes. The static bound on thumbv7em is 26,816 bytes for signing and
-//! 23,688 for key generation, both with SHA2 category 5, and one and a
-//! quarter times 26,816 is 33,520 bytes. The bound comes from
+//! The size covers both needs with room to spare. In a release build on
+//! x86-64, measured by painting the stack, the deepest operation is signing
+//! with SLH-DSA-SHA2-256s at 15,856 bytes; key generation takes at most
+//! 14,944, and the SHAKE sets at most 12,584. One and a half times that is
+//! 23,784 bytes. The static bound on thumbv7em is 17,212 bytes for signing
+//! and 16,732 for key generation, both with SHA2 category 5, and one and a
+//! quarter times 17,212 is 21,515 bytes. The bound comes from
 //! `scripts/stack-bound.py` run with `--recursion 9xmss_node=8 --recursion
-//! 9fors_node=12 --recursion 9quicksort=17 --recursion 11median3_rec=2`:
-//! the XMSS and FORS nodes recurse once for each tree level above the leaf
-//! groups, and the sort of run lengths in the SHA2 lane engine recurses at
-//! most 17 times on its at most 268 runs. That sort alone accounts for 7968
-//! bytes of the signing bound.
+//! 9fors_node=12`: the XMSS and FORS nodes recurse once for each tree level
+//! above the leaf groups. The size was set when the SHA2 lane engine sorted
+//! its run lengths with the standard library's sort, whose recursion put
+//! the signing bound at 26,816 bytes; it sorts them by insertion now.
 //!
 //! The wipe writes all of its region, so it sets the least free stack a
-//! caller needs. On thumbv7em that is 33,680 bytes: the wipe's frame of
-//! 33,552 bytes under the largest method frame, the 128 bytes of
-//! `sign_prehash_deterministic`. `generate`, `sign` and `sign_prehash` are
-//! generic over the random generator and add their own frame, and they call
-//! the generator before the wiped region, not inside it.
+//! caller needs. On thumbv7em that is 33,896 bytes: the wipe's frame of
+//! 33,552 bytes under the frames of `sign_prehash`'s body and the functions
+//! it calls on the way to the wipe. `generate`, `sign` and `sign_prehash`
+//! hand the random generator to a body that is not generic, which calls it
+//! before the wiped region, not inside it.
 //!
 //! A debug build uses much more stack, so there the wipe is partial.
 //! Measured on x86-64, SLH-DSA-SHA2-128f to SLH-DSA-SHA2-256f take 45,368
@@ -67,7 +66,6 @@ mod scheme;
 mod suite;
 
 use alloc::boxed::Box;
-use alloc::vec;
 use alloc::vec::Vec;
 
 use oxi_ssl_hash::{Algorithm, Hasher, Sha256, Sha512};
@@ -80,6 +78,8 @@ pub use params::ParameterSet;
 use params::{Category, Family, MAX_N, Params};
 use scheme::{Public, Secret};
 use suite::{Sha2, Shake, Suite};
+
+use crate::reveal::{draw_secret, reveal};
 
 /// An error from SLH-DSA.
 #[non_exhaustive]
@@ -173,14 +173,19 @@ fn parts<const N: usize>(key: &[u8; 4 * MAX_N]) -> Result<&[[u8; N]; 4], Error> 
 }
 
 /// Algorithm 18 lines 1 to 3: PK.root of the SK.seed and PK.seed in `key`,
-/// in the first n bytes.
+/// into the first n bytes of `out`, computed under [`wiping_stack`]. The
+/// parameter set is matched by the caller, and the wiped closure takes what
+/// it uses by value, so the constant-time scan reads the parameters as
+/// public; PK.root comes back apart from the outcome.
 fn root_of<S: Suite<N>, const N: usize>(
-    params: &Params,
+    params: &'static Params,
     key: &[u8; 4 * MAX_N],
-) -> Result<[u8; MAX_N], Error> {
+    out: &mut [u8; MAX_N],
+) -> Result<(), Error> {
     let [sk_seed, _, pk_seed, _] = parts::<N>(key)?;
-    let root = Secret::<S, N>::new(params, sk_seed, pk_seed).root();
-    Ok(node(&root))
+    let root = wiping_stack(move || Secret::<S, N>::new(params, sk_seed, pk_seed).root());
+    out[..N].copy_from_slice(&root);
+    Ok(())
 }
 
 fn sign_with<S: Suite<N>, const N: usize>(
@@ -191,8 +196,9 @@ fn sign_with<S: Suite<N>, const N: usize>(
 ) -> Result<Vec<u8>, Error> {
     let [sk_seed, sk_prf, pk_seed, pk_root] = parts::<N>(key)?;
     let opt_rand = opt_rand.first_chunk::<N>().ok_or(Error::InvalidLength)?;
-    let secret = Secret::<S, N>::new(params, sk_seed, pk_seed);
-    Ok(secret.sign(sk_prf, pk_root, message, opt_rand))
+    Ok(wiping_stack(move || {
+        Secret::<S, N>::new(params, sk_seed, pk_seed).sign(sk_prf, pk_root, message, opt_rand)
+    }))
 }
 
 fn verify_with<S: Suite<N>, const N: usize>(
@@ -255,10 +261,19 @@ impl SigningKey {
     ///
     /// [`Error::Random`] when `rng` fails.
     pub fn generate(set: ParameterSet, rng: &mut impl Rng) -> Result<Self, Error> {
+        Self::generate_dyn(set, rng)
+    }
+
+    /// [`Self::generate`] through a `dyn` generator: the library then holds
+    /// one body whatever generator the caller uses, so the constant-time
+    /// scan (`scripts/ct-scans/slh-dsa-keys.scan`) starts at it with the
+    /// generator's state secret and sees the seeds from the draw on.
+    #[inline(never)]
+    fn generate_dyn(set: ParameterSet, rng: &mut dyn Rng) -> Result<Self, Error> {
         let n = set.n();
         let mut key = Self::empty(set);
         for seed in key.bytes[..3 * n].chunks_exact_mut(n) {
-            rng.fill_bytes(seed).map_err(Error::Random)?;
+            draw_secret(rng, seed).map_err(Error::Random)?;
         }
         key.set_root()?;
         Ok(key)
@@ -285,7 +300,7 @@ impl SigningKey {
         let mut key = Self::empty(set);
         key.bytes[..PK_ROOT * n].copy_from_slice(seeds);
         key.set_root()?;
-        if !bool::from(key.part(PK_ROOT).ct_eq(root)) {
+        if !reveal(key.part(PK_ROOT).ct_eq(root)) {
             return Err(Error::RootMismatch);
         }
         Ok(key)
@@ -303,7 +318,8 @@ impl SigningKey {
     /// writes it after them (Algorithm 18), then wipes the stack.
     fn set_root(&mut self) -> Result<(), Error> {
         let n = self.set.n();
-        let root = wiping_stack(|| dispatch!(self.set, root_of(&self.bytes)))?;
+        let mut root = [0u8; MAX_N];
+        dispatch!(self.set, root_of(&self.bytes, &mut root))?;
         self.bytes[PK_ROOT * n..(PK_ROOT + 1) * n].copy_from_slice(&root[..n]);
         Ok(())
     }
@@ -363,6 +379,17 @@ impl SigningKey {
         context: &[u8],
         rng: &mut impl Rng,
     ) -> Result<Vec<u8>, Error> {
+        self.sign_dyn(message, context, rng)
+    }
+
+    /// [`Self::sign`] through a `dyn` generator, as [`Self::generate`] is.
+    #[inline(never)]
+    fn sign_dyn(
+        &self,
+        message: &[u8],
+        context: &[u8],
+        rng: &mut dyn Rng,
+    ) -> Result<Vec<u8>, Error> {
         let header = header(0, context)?;
         let mut addrnd = Zeroizing::new([0u8; MAX_N]);
         let addrnd = self.draw(rng, &mut addrnd)?;
@@ -397,6 +424,19 @@ impl SigningKey {
         hash: Algorithm,
         rng: &mut impl Rng,
     ) -> Result<Vec<u8>, Error> {
+        self.sign_prehash_dyn(message, context, hash, rng)
+    }
+
+    /// [`Self::sign_prehash`] through a `dyn` generator, as
+    /// [`Self::generate`] is.
+    #[inline(never)]
+    fn sign_prehash_dyn(
+        &self,
+        message: &[u8],
+        context: &[u8],
+        hash: Algorithm,
+        rng: &mut dyn Rng,
+    ) -> Result<Vec<u8>, Error> {
         let prehashed = Prehashed::new(message, context, hash)?;
         let mut addrnd = Zeroizing::new([0u8; MAX_N]);
         let addrnd = self.draw(rng, &mut addrnd)?;
@@ -420,15 +460,15 @@ impl SigningKey {
     }
 
     /// n bytes of addrnd from `rng`, drawn into the start of `buffer`.
-    fn draw<'b>(&self, rng: &mut impl Rng, buffer: &'b mut [u8; MAX_N]) -> Result<&'b [u8], Error> {
+    fn draw<'b>(&self, rng: &mut dyn Rng, buffer: &'b mut [u8; MAX_N]) -> Result<&'b [u8], Error> {
         let addrnd = &mut buffer[..self.set.n()];
-        rng.fill_bytes(addrnd).map_err(Error::Random)?;
+        draw_secret(rng, addrnd).map_err(Error::Random)?;
         Ok(addrnd)
     }
 
     /// Signs, then wipes the stack.
     fn sign_pieces(&self, message: &[&[u8]], opt_rand: &[u8]) -> Result<Vec<u8>, Error> {
-        wiping_stack(|| dispatch!(self.set, sign_with(&self.bytes, message, opt_rand)))
+        dispatch!(self.set, sign_with(&self.bytes, message, opt_rand))
     }
 }
 
@@ -535,7 +575,8 @@ fn header(domain: u8, context: &[u8]) -> Result<[u8; 2], Error> {
 struct Prehashed {
     header: [u8; 2],
     oid: [u8; 11],
-    digest: Vec<u8>,
+    digest: [u8; 64],
+    len: usize,
 }
 
 impl Prehashed {
@@ -544,11 +585,11 @@ impl Prehashed {
         let (arc, len) = prehash_spec(hash).ok_or(Error::UnsupportedHash)?;
         let mut hasher = Hasher::new(hash);
         hasher.update(message);
-        let mut digest = vec![0u8; len];
+        let mut digest = [0u8; 64];
         let finished = if hash.is_xof() {
-            hasher.finalize_xof_into(&mut digest)
+            hasher.finalize_xof_into(&mut digest[..len])
         } else {
-            hasher.finalize_into(&mut digest)
+            hasher.finalize_into(&mut digest[..len])
         };
         finished.map_err(|_| Error::UnsupportedHash)?;
         let oid = [
@@ -558,11 +599,12 @@ impl Prehashed {
             header,
             oid,
             digest,
+            len,
         })
     }
 
     fn pieces<'a>(&'a self, context: &'a [u8]) -> [&'a [u8]; 4] {
-        [&self.header, context, &self.oid, &self.digest]
+        [&self.header, context, &self.oid, &self.digest[..self.len]]
     }
 }
 

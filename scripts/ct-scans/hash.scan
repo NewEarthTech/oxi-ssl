@@ -1,0 +1,93 @@
+# The entry points of the hash crate that the other crates' scans give a
+# secret, rooted with every parameter that can carry one: Digest's update
+# and finalize_into for all 21 digests, the state and the message or the
+# output; SHAKE's update and reader; Sha256's Default, which SLH-DSA calls
+# to write a fresh state into secret memory; and HMAC's rekey for all 21
+# digests, which RFC 6979's HMAC_DRBG calls with the key it derives. A
+# strict scan of another crate counts a call as covered only when the root
+# here holds secret every parameter the call gives a secret (ct-taint.py),
+# so these roots hold the state secret too, not only the input.
+#
+# Each state keeps a public counter beside its secret words: the bytes a
+# block buffer holds, or where a sponge absorbs or squeezes next. With the
+# state secret the scan cannot tell the counter from the rest, so each
+# entry point reads its counter once through public_counter, which only
+# the lengths of the inputs decide, and the scan takes what it returns as
+# public. The compression functions and Keccak-f have scans of their own
+# (hash-cores.scan), which this one reaches too. public_counter is rooted
+# as well, with the state it reads from secret: the sponge's reader is
+# generic, so other crates hold their own copy of it, which calls
+# public_counter out of their module.
+package oxi-ssl-hash
+scope oxi-ssl-hash/src/
+strict-calls
+declassify public_counter
+root 7counter14public_counter:#0
+root 4sha1NtB5_4Sha1NtB7_6Digest6update:#0,#1
+root 4sha2NtB5_6Sha224NtB7_6Digest6update:#0,#1
+root 4sha2NtB5_6Sha256NtB7_6Digest6update:#0,#1
+root 4sha2NtB5_10Sha256_192NtB7_6Digest6update:#0,#1
+root 4sha2NtB5_6Sha384NtB7_6Digest6update:#0,#1
+root 4sha2NtB5_6Sha512NtB7_6Digest6update:#0,#1
+root 4sha2NtB5_10Sha512_224NtB7_6Digest6update:#0,#1
+root 4sha2NtB5_10Sha512_256NtB7_6Digest6update:#0,#1
+root 3md5NtB5_3Md5NtB7_6Digest6update:#0,#1
+root 3md5NtB5_7Md5Sha1NtB7_6Digest6update:#0,#1
+root 9ripemd160NtB5_9Ripemd160NtB7_6Digest6update:#0,#1
+root 6blake2NtB5_10Blake2b512NtB7_6Digest6update:#0,#1
+root 6blake2NtB5_10Blake2s256NtB7_6Digest6update:#0,#1
+root 4sha3NtB5_8Sha3_224NtB7_6Digest6update:#0,#1
+root 4sha3NtB5_8Sha3_256NtB7_6Digest6update:#0,#1
+root 4sha3NtB5_8Sha3_384NtB7_6Digest6update:#0,#1
+root 4sha3NtB5_8Sha3_512NtB7_6Digest6update:#0,#1
+root 4sha3NtB5_9Keccak224NtB7_6Digest6update:#0,#1
+root 4sha3NtB5_9Keccak256NtB7_6Digest6update:#0,#1
+root 4sha3NtB5_9Keccak384NtB7_6Digest6update:#0,#1
+root 4sha3NtB5_9Keccak512NtB7_6Digest6update:#0,#1
+root 4sha1NtB5_4Sha1NtB7_6Digest13finalize_into:#0,#1
+root 4sha2NtB5_6Sha224NtB7_6Digest13finalize_into:#0,#1
+root 4sha2NtB5_6Sha256NtB7_6Digest13finalize_into:#0,#1
+root 4sha2NtB5_10Sha256_192NtB7_6Digest13finalize_into:#0,#1
+root 4sha2NtB5_6Sha384NtB7_6Digest13finalize_into:#0,#1
+root 4sha2NtB5_6Sha512NtB7_6Digest13finalize_into:#0,#1
+root 4sha2NtB5_10Sha512_224NtB7_6Digest13finalize_into:#0,#1
+root 4sha2NtB5_10Sha512_256NtB7_6Digest13finalize_into:#0,#1
+root 3md5NtB5_3Md5NtB7_6Digest13finalize_into:#0,#1
+root 3md5NtB5_7Md5Sha1NtB7_6Digest13finalize_into:#0,#1
+root 9ripemd160NtB5_9Ripemd160NtB7_6Digest13finalize_into:#0,#1
+root 6blake2NtB5_10Blake2b512NtB7_6Digest13finalize_into:#0,#1
+root 6blake2NtB5_10Blake2s256NtB7_6Digest13finalize_into:#0,#1
+root 4sha3NtB5_8Sha3_224NtB7_6Digest13finalize_into:#0,#1
+root 4sha3NtB5_8Sha3_256NtB7_6Digest13finalize_into:#0,#1
+root 4sha3NtB5_8Sha3_384NtB7_6Digest13finalize_into:#0,#1
+root 4sha3NtB5_8Sha3_512NtB7_6Digest13finalize_into:#0,#1
+root 4sha3NtB5_9Keccak224NtB7_6Digest13finalize_into:#0,#1
+root 4sha3NtB5_9Keccak256NtB7_6Digest13finalize_into:#0,#1
+root 4sha3NtB5_9Keccak384NtB7_6Digest13finalize_into:#0,#1
+root 4sha3NtB5_9Keccak512NtB7_6Digest13finalize_into:#0,#1
+root 4sha3NtB5_8Shake128NtB7_3Xof6update:#0,#1
+root 4sha3NtB5_8Shake128NtB7_3Xof6reader:#0
+root 4sha3NtB5_8Shake256NtB7_3Xof6update:#0,#1
+root 4sha3NtB5_8Shake256NtB7_3Xof6reader:#0
+root 4sha2NtB5_6Sha256NtNtCs*_4core7default7Default7default:#0
+root 4hmacINtB5_4HmacNtNtB7_4sha14Sha1E5rekey:#0,#1
+root 4hmacINtB5_4HmacNtNtB7_4sha26Sha224E5rekey:#0,#1
+root 4hmacINtB5_4HmacNtNtB7_4sha26Sha256E5rekey:#0,#1
+root 4hmacINtB5_4HmacNtNtB7_4sha210Sha256_192E5rekey:#0,#1
+root 4hmacINtB5_4HmacNtNtB7_4sha26Sha384E5rekey:#0,#1
+root 4hmacINtB5_4HmacNtNtB7_4sha26Sha512E5rekey:#0,#1
+root 4hmacINtB5_4HmacNtNtB7_4sha210Sha512_224E5rekey:#0,#1
+root 4hmacINtB5_4HmacNtNtB7_4sha210Sha512_256E5rekey:#0,#1
+root 4hmacINtB5_4HmacNtNtB7_3md53Md5E5rekey:#0,#1
+root 4hmacINtB5_4HmacNtNtB7_3md57Md5Sha1E5rekey:#0,#1
+root 4hmacINtB5_4HmacNtNtB7_9ripemd1609Ripemd160E5rekey:#0,#1
+root 4hmacINtB5_4HmacNtNtB7_6blake210Blake2b512E5rekey:#0,#1
+root 4hmacINtB5_4HmacNtNtB7_6blake210Blake2s256E5rekey:#0,#1
+root 4hmacINtB5_4HmacNtNtB7_4sha38Sha3_224E5rekey:#0,#1
+root 4hmacINtB5_4HmacNtNtB7_4sha38Sha3_256E5rekey:#0,#1
+root 4hmacINtB5_4HmacNtNtB7_4sha38Sha3_384E5rekey:#0,#1
+root 4hmacINtB5_4HmacNtNtB7_4sha38Sha3_512E5rekey:#0,#1
+root 4hmacINtB5_4HmacNtNtB7_4sha39Keccak224E5rekey:#0,#1
+root 4hmacINtB5_4HmacNtNtB7_4sha39Keccak256E5rekey:#0,#1
+root 4hmacINtB5_4HmacNtNtB7_4sha39Keccak384E5rekey:#0,#1
+root 4hmacINtB5_4HmacNtNtB7_4sha39Keccak512E5rekey:#0,#1

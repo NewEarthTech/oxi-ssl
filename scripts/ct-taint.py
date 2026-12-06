@@ -3,11 +3,14 @@
 the optimized LLVM IR of one crate.
 
     ct-taint.py IR SCOPE [--scope SCOPE]... [--public FUNCTION]...
-                [--strict-calls] [--rooted SCAN:CRATE:SYMBOL]...
-                ROOT[:PARAM,...]...
+                [--declassify FUNCTION]... [--strict-calls]
+                [--rooted SCAN:CRATE:SYMBOL:INDEXES]... ROOT[:PARAM,...]...
+    ct-taint.py --resolve IR ROOT[:PARAM,...]...
 
-Each ROOT is a substring of the symbol of a function in IR; the memory behind
-each named PARAM of a root holds secrets. A PARAM is the parameter's name in
+Each ROOT is a substring of the symbol of a function in IR, in which a `*`
+stands for any run of characters; the memory behind
+each named PARAM of a root holds secrets, or for a PARAM that is not a
+pointer, its value is secret. A PARAM is the parameter's name in
 the IR, such as `key.0` for the pointer of a slice `key`, or `#N` for the
 N-th parameter counted from 0, which survives a rename. The scan starts at
 the roots and follows every call to a function the module defines. It
@@ -15,16 +18,26 @@ reports each instruction whose code is written in a file whose path contains
 a SCOPE, or in the standard library called from such a file, and exits 1 if
 there is any. Code of a function named by --public reads only public data
 that this scan cannot tell from a secret, and is not reported; a name without
-generic arguments covers every instantiation of a generic function.
+generic arguments covers every instantiation of a generic function. A
+function named by --declassify is public too, and its caller takes the value
+it returns as public: it is where the code releases an outcome its
+specification lets show, such as a rejected candidate or a refused key, or a
+counter that only the length of the input decides.
 
 A call to a function the module does not define, or through a pointer, that
 is given a secret is listed after the summary with what covers it: a root of
-another scan (each --rooted names one, with its crate), the allowlist
-(allocation, black_box, the panic functions, memcpy, memmove, memset), or
-nothing. With --strict-calls, a call that nothing covers is a finding. A call
-to bcmp, memcmp, strcmp, strncmp, strlen, strnlen, memchr or memrchr, or to
-core's own memchr and memrchr, whose time depends on the bytes it reads, is a
+another scan (each --rooted names one, with its crate and the indexes of the
+parameters that root holds secret), the allowlist (allocation, black_box,
+the panic functions, memcpy, memmove, memset), or nothing. A root covers a
+call only if it holds secret every parameter the call gives a secret, so a
+scan cannot pass a secret where the callee's scan assumed public data. With
+--strict-calls, a call that nothing covers is a finding. A call to bcmp,
+memcmp, strcmp, strncmp, strlen, strnlen, memchr or memrchr, or to core's
+own memchr and memrchr, whose time depends on the bytes it reads, is a
 finding in every scan when any argument or the memory behind one is secret.
+
+--resolve prints each ROOT as SYMBOL:INDEXES, its parameters as indexes
+counted from 0, which is the form --rooted takes.
 
 What counts as secret:
 - the memory behind a root's named parameters;
@@ -33,7 +46,9 @@ What counts as secret:
 - a stack slot, once a secret is stored or copied into it, or a call that
   sees a secret writes through it;
 - every value computed from a secret, and everything a function the module
-  does not define returns or writes when it is given a secret.
+  does not define returns or writes when it is given a secret: what is
+  behind each pointer it is given, except a pointer that it or the call
+  marks readonly or readnone, which it does not write through.
 
 What is reported, when the operand named is secret: the condition of a br,
 switch or select; the address of a load or store; the address or length of
@@ -53,6 +68,7 @@ REF = re.compile(r'(?<![-\w.$])([%@]' + NAME + ')')
 LABEL = re.compile(r'label\s+%' + NAME)
 ATTACHMENT = re.compile(r',\s*![A-Za-z_.]+\s')
 CALLEE = re.compile(r'([@%]' + NAME + r')\(')
+ALIAS = re.compile(r'^@(' + NAME + r') = .*\balias\b.*, ptr @(' + NAME + r')\s*$')
 ASM = re.compile(r'\basm\b[^"]*"(?:[^"\\]|\\.)*",\s*"(?:[^"\\]|\\.)*"\(')
 META = re.compile(
     r'^!(\d+) = (?:distinct )?!(DILocation|DISubprogram|DILexicalBlockFile'
@@ -169,6 +185,12 @@ def has_ptr(type_text):
     return re.search(r'\bptr\b', type_text) is not None
 
 
+def read_only(param_text):
+    """Whether a parameter or argument carries LLVM's readonly or readnone:
+    the function does not write through the pointer."""
+    return re.search(r'\b(?:readonly|readnone)\b', param_text) is not None
+
+
 class Function:
     def __init__(self, header, body):
         open_at = CALLEE.search(header).end() - 1
@@ -222,11 +244,12 @@ def compile_inst(text):
         else:
             m = CALLEE.search(rest)
             callee, open_at, prefix = m.group(1), m.end() - 1, rest[: m.start()]
-        args = split_top(rest[open_at + 1 : closing(rest, open_at)])
-        args = [(a.split()[0] == 'ptr', refs(a)) for a in args if a]
+        args = [a for a in split_top(rest[open_at + 1 : closing(rest, open_at)]) if a]
+        readonly = [read_only(a) for a in args]
+        args = [(a.split()[0] == 'ptr', refs(a)) for a in args]
         ret_type = prefix.rstrip()
         ret_type = ret_type[ret_type.rfind('{') :] if ret_type.endswith('}') else ret_type.split()[-1]
-        return ('call', res, dbg, callee, args, res is not None and has_ptr(ret_type))
+        return ('call', res, dbg, callee, args, res is not None and has_ptr(ret_type), readonly)
     if op == 'alloca':
         return ('alloca', res, dbg)
     if op == 'load':
@@ -257,7 +280,7 @@ def compile_inst(text):
 
 class Module:
     def __init__(self, path):
-        self.funcs, self.meta = {}, {}
+        self.funcs, self.meta, self.readonly, aliases = {}, {}, {}, {}
         with open(path) as f:
             lines = f.read().split('\n')
         i = 0
@@ -273,7 +296,33 @@ class Module:
                 m = META.match(line)
                 if m:
                     self.meta[int(m.group(1))] = (m.group(2), dict(FIELD.findall(m.group(3))))
+            elif line.startswith('@'):
+                m = ALIAS.match(line)
+                if m:
+                    aliases[m.group(1)] = m.group(2)
+            elif line.startswith('declare '):
+                m = CALLEE.search(line)
+                if m:
+                    open_at = m.end() - 1
+                    params = [p for p in split_top(line[open_at + 1 : closing(line, open_at)]) if p]
+                    self.readonly[m.group(1)[1:]] = [read_only(p) for p in params]
             i += 1
+        # LLVM merges functions with the same body and keeps each other
+        # name as an alias of the one it kept, which a call or a root may
+        # name: each alias stands for that function.
+        for alias, target in aliases.items():
+            while target in aliases and aliases[target] != target:
+                target = aliases[target]
+            if target in self.funcs:
+                self.funcs.setdefault(alias, self.funcs[target])
+
+    def source_name(self, fn):
+        """The name the debug information gives `fn`, such as `release_if`
+        or `absorb<136>`, without generic arguments; None without it."""
+        kind, fields = self.meta.get(fn.dbg, (None, {}))
+        if kind != 'DISubprogram' or 'name' not in fields:
+            return None
+        return fields['name'].strip('"').split('<', 1)[0]
 
     def frames(self, dbg):
         """(file, directory, line, function) per frame, innermost first."""
@@ -298,8 +347,9 @@ class Module:
 
 
 class Analysis:
-    def __init__(self, module, scopes, public, strict=False, rooted=()):
-        self.m, self.public = module, public
+    def __init__(self, module, scopes, public, strict=False, rooted=(), declassify=()):
+        self.m, self.declassify = module, set(declassify)
+        self.public = set(public) | self.declassify
         self.scopes = (scopes,) if isinstance(scopes, str) else tuple(scopes)
         self.strict, self.rooted = strict, list(rooted)
         self.queue, self.reached = [], set()
@@ -315,6 +365,7 @@ class Analysis:
         for fn, secret_params in roots:
             for i in secret_params:
                 fn.param_pointee[i] = True
+                fn.param_secret[i] = fn.param_secret[i] or not fn.param_is_ptr[i]
             self.enqueue(fn)
         while self.queue:
             fn = self.queue.pop(0)
@@ -430,7 +481,7 @@ class Analysis:
         return changed
 
     def call(self, fn, inst, secret, regions, pointee, mark, define, flag):
-        _, res, _, callee, args, returns_ptr = inst
+        _, res, _, callee, args, returns_ptr, readonly = inst
         name = callee[1:] if callee and callee[0] == '@' else None
         if name and name.startswith('llvm.'):
             base = name.split('.')[1]
@@ -453,14 +504,17 @@ class Analysis:
             return
         target = self.m.funcs.get(name) if name else None
         if target is None:
-            any_secret = any(secret(rs) or (is_ptr and pointee(regions(rs))) for is_ptr, rs in args)
+            carriers = {i for i, (is_ptr, rs) in enumerate(args)
+                        if secret(rs) or (is_ptr and pointee(regions(rs)))}
+            any_secret = bool(carriers)
             if callee and callee[0] == '%' and secret([callee]):
                 flag(inst, 'call through a secret pointer')
             if any_secret and callee:
-                self.extern_call(fn, inst, name, flag)
+                self.extern_call(fn, inst, name, flag, carriers)
             if any_secret:
-                for is_ptr, rs in args:
-                    if is_ptr:
+                declared = self.m.readonly.get(name, []) if name else []
+                for i, (is_ptr, rs) in enumerate(args):
+                    if is_ptr and not readonly[i] and not (i < len(declared) and declared[i]):
                         mark(regions(rs))
             if res:
                 define(res, any_secret and not returns_ptr, frozenset([HEAP]) if returns_ptr else EMPTY)
@@ -478,11 +532,14 @@ class Analysis:
         if target.name not in self.reached:
             self.enqueue(target)
         if res:
-            define(res, target.ret_secret, frozenset([HEAP]) if returns_ptr else EMPTY)
+            released = self.m.source_name(target) in self.declassify
+            define(res, target.ret_secret and not released,
+                   frozenset([HEAP]) if returns_ptr else EMPTY)
 
-    def extern_call(self, fn, inst, name, flag):
+    def extern_call(self, fn, inst, name, flag, carriers):
         """Records a secret given to a function the module does not define,
-        or through a pointer (name None), and flags it if it must be."""
+        or through a pointer (name None), in the parameters `carriers`, and
+        flags it if it must be."""
         path = path_of(name) if name else ['(through a pointer)']
         shown = '::'.join(path)
         if variable_time(path):
@@ -491,11 +548,24 @@ class Analysis:
         elif name and allowed(path):
             cover = 'allowed'
         else:
-            scans = sorted({scan for scan, crate, symbol in self.rooted
-                            if crate == path[0] and symbol in name})
-            cover = 'root of ' + ', '.join(scans) if scans else 'not scanned'
+            roots = [(scan, taint) for scan, crate, symbol, taint in self.rooted
+                     if crate == path[0] and names(symbol, name)]
+            scans = sorted({scan for scan, taint in roots if carriers <= taint})
+            missing = sorted(min((carriers - taint for _, taint in roots), key=len)) if roots else []
+            if scans:
+                cover = 'root of ' + ', '.join(scans)
+            elif roots:
+                cover = 'root of %s, which holds %s public' % (
+                    ', '.join(sorted({scan for scan, _ in roots})),
+                    ', '.join('#%d' % i for i in missing))
+            else:
+                cover = 'not scanned'
             if self.strict and not scans:
-                flag(inst, 'call to %s, which no scan roots, with a secret' % shown)
+                if roots:
+                    flag(inst, 'call to %s with a secret in %s, which its root holds public'
+                         % (shown, ', '.join('#%d' % i for i in missing)))
+                else:
+                    flag(inst, 'call to %s, which no scan roots, with a secret' % shown)
         if self.reporting:
             key = (shown, cover)
             self.calls[key] = self.calls.get(key, 0) + 1
@@ -527,34 +597,59 @@ def parameter(fn, symbol, name):
     sys.exit('ct-taint: %s has no parameter %s (it has %s)' % (symbol, name, ', '.join(fn.params)))
 
 
+def names(symbol, name):
+    """Whether the root symbol `symbol` names the function `name`: it is a
+    substring of it, where each `*` stands for any run of characters, such as
+    the disambiguator of another crate, which differs between targets."""
+    if '*' not in symbol:
+        return symbol in name
+    return re.search('.*'.join(map(re.escape, symbol.split('*'))), name) is not None
+
+
+def resolve(module, path, specs):
+    """Each root spec's function and the indexes of its secret parameters."""
+    roots = []
+    for spec in specs:
+        symbol, _, names_ = spec.partition(':')
+        matches = list({id(fn): fn for name, fn in module.funcs.items() if names(symbol, name)}.values())
+        if len(matches) != 1:
+            sys.exit('ct-taint: %d functions match %s in %s' % (len(matches), symbol, path))
+        fn = matches[0]
+        roots.append((symbol, fn, [parameter(fn, symbol, n) for n in names_.split(',') if n]))
+    return roots
+
+
 def main():
+    if len(sys.argv) >= 3 and sys.argv[1] == '--resolve':
+        path = sys.argv[2]
+        for symbol, _, indexes in resolve(Module(path), path, sys.argv[3:]):
+            print('%s:%s' % (symbol, ','.join(str(i) for i in indexes)))
+        return
     if len(sys.argv) < 4:
         sys.exit(__doc__)
     path, args = sys.argv[1], sys.argv[3:]
     scopes, public, rooted, root_specs, strict = [sys.argv[2]], set(), [], [], False
+    declassify = set()
     while args:
-        if args[0] in ('--public', '--scope', '--rooted'):
+        if args[0] in ('--public', '--scope', '--rooted', '--declassify'):
             option, value, args = args[0], args[1], args[2:]
             if option == '--public':
                 public.add(value)
+            elif option == '--declassify':
+                declassify.add(value)
             elif option == '--scope':
                 scopes.append(value)
             else:
-                rooted.append(tuple(value.split(':', 2)))
+                scan, crate, symbol, indexes = value.split(':', 3)
+                rooted.append((scan, crate, symbol,
+                               frozenset(int(i) for i in indexes.split(',') if i)))
         elif args[0] == '--strict-calls':
             strict, args = True, args[1:]
         else:
             root_specs.append(args.pop(0))
     module = Module(path)
-    roots = []
-    for spec in root_specs:
-        symbol, _, names = spec.partition(':')
-        matches = [fn for name, fn in module.funcs.items() if symbol in name]
-        if len(matches) != 1:
-            sys.exit('ct-taint: %d functions match %s in %s' % (len(matches), symbol, path))
-        fn = matches[0]
-        roots.append((fn, [parameter(fn, symbol, n) for n in names.split(',') if n]))
-    analysis = Analysis(module, scopes, public, strict, rooted)
+    roots = [(fn, indexes) for _, fn, indexes in resolve(module, path, root_specs)]
+    analysis = Analysis(module, scopes, public, strict, rooted, declassify)
     analysis.run(roots)
     findings = sorted(set(analysis.findings))
     shown = ', '.join(scopes)
