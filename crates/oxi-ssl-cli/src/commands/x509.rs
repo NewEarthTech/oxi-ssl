@@ -1644,11 +1644,33 @@ fn ocsp_uris(certificate: &Certificate) -> Vec<Vec<u8>> {
     found
 }
 
-/// `-purpose`: whether the certificate may be used for each purpose, as an
-/// end entity and as a CA.
+/// `-purpose`: how the certificate suits each purpose, as an end entity
+/// and as a CA, in the oracle's order and words.
 fn purposes(certificate: &Certificate, out: &mut Vec<u8>) {
-    let _ = certificate;
+    use oxi_ssl::x509::{Purpose, PurposeFit};
+    const PURPOSES: [(Purpose, &str); 10] = [
+        (Purpose::SslClient, "SSL client"),
+        (Purpose::SslServer, "SSL server"),
+        (Purpose::NsSslServer, "Netscape SSL server"),
+        (Purpose::SmimeSign, "S/MIME signing"),
+        (Purpose::SmimeEncrypt, "S/MIME encryption"),
+        (Purpose::CrlSign, "CRL signing"),
+        (Purpose::Any, "Any Purpose"),
+        (Purpose::OcspHelper, "OCSP helper"),
+        (Purpose::TimestampSign, "Time Stamp signing"),
+        (Purpose::CodeSign, "Code signing"),
+    ];
     out.extend_from_slice(b"Certificate purposes:\n");
+    for (purpose, name) in PURPOSES {
+        for (as_ca, suffix) in [(false, ""), (true, " CA")] {
+            let answer = match purpose.check(certificate, as_ca) {
+                PurposeFit::Yes => "Yes".to_string(),
+                PurposeFit::No => "No".to_string(),
+                other => format!("Yes (WARNING code={})", other.code()),
+            };
+            out.extend(format!("{name}{suffix} : {answer}\n").into_bytes());
+        }
+    }
 }
 
 /// One identity check: the option's value, the word its result line
