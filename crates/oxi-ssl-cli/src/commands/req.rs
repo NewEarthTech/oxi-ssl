@@ -1383,6 +1383,93 @@ mod tests {
     }
 
     #[test]
+    fn a_value_may_be_empty_where_its_attribute_allows() {
+        let dir = scratch("empty-title");
+        let config = dir.join("e.cnf");
+        let _ = std::fs::write(
+            &config,
+            "[req]\nprompt=no\ndistinguished_name=dn\n[dn]\nCN=a\ntitle=\n",
+        );
+        let key = file("keys/ED25519.pem");
+        let config = config.display().to_string();
+        let printed = run(
+            &[
+                "req", "-new", "-key", &key, "-config", &config, "-noout", "-subject",
+            ],
+            b"",
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(printed, (0, "subject=CN=a, title=\n".into(), String::new()));
+    }
+
+    /// A request whose attribute 1.2.3.4 holds a PrintableString and an
+    /// INTEGER, and 1.2.3.6 a NumericString, signed by keys/ED25519.pem.
+    const ODD_ATTRIBUTES: &str = "3081af306302010030123110300e06035504030c0763726166746564302a300506032b6570032100dde3bccec7f3a66a1115f45d720f4dc135c3ae7c4e22dca38fdb1efd6a495ff8a01e300e06032a0304310713027072020101300c06032a030631051203313233300506032b657003410031a6a46c4e4888d020acc41c053372475f2507b8748e0a56cee5489cbce91280595edb45e1e20a81601601f3244b7d568cc952052ce0535c1a3dc3a622bf1502";
+
+    // The oracle's text form of that request: each later value on a line
+    // of its own, a value of a type it does not print said so.
+    #[test]
+    fn attribute_values_print_one_to_a_line() {
+        let dir = scratch("odd-attributes");
+        let path = dir.join("r.der");
+        let der = crate::keys::hex_bytes(ODD_ATTRIBUTES.as_bytes()).map(|bytes| bytes.to_vec());
+        let _ = std::fs::write(&path, der.unwrap_or_default());
+        let path = path.display().to_string();
+        let printed = run(
+            &[
+                "req",
+                "-in",
+                &path,
+                "-inform",
+                "DER",
+                "-text",
+                "-noout",
+                "-reqopt",
+                "no_pubkey,no_sigdump,no_header,no_version,no_subject",
+            ],
+            b"",
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+        let pad = " ".repeat(25);
+        assert_eq!(
+            printed.1,
+            format!(
+                "        Attributes:\n            1.2.3.4                  :pr\n{pad}:unable to print \
+                 attribute\n            1.2.3.6                  :123\n            Requested \
+                 Extensions:\n"
+            )
+        );
+    }
+
+    // -precert's poison is pending against the oracle, which leaves it
+    // empty; the oracle prints the DER of NULL RFC 6962 gives it as NULL.
+    #[test]
+    fn the_poison_prints_null() {
+        let key = file("keys/ED25519.pem");
+        let (code, out, err) = run(
+            &[
+                "req",
+                "-precert",
+                "-x509",
+                "-key",
+                &key,
+                "-subj",
+                "/CN=p",
+                "-set_serial",
+                "1",
+                "-noout",
+                "-text",
+            ],
+            b"",
+        );
+        assert_eq!(code, 0, "{err}");
+        assert!(
+            out.contains("            CT Precertificate Poison: critical\n                NULL\n"),
+            "{out}"
+        );
+    }
+
+    #[test]
     fn today_is_now() {
         let before = now();
         let validity = *certificate(&["-set_serial", "1", "-not_before", "today"]).validity();

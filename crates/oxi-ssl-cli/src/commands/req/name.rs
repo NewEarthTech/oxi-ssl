@@ -2,7 +2,9 @@
 //! `distinguished_name` and `attributes` sections the `req` section names,
 //! asked for on stdin unless it says `prompt = no`.
 //!
-//! With `prompt = no` each line of a section is a field and its value. Else
+//! With `prompt = no` each line of a section is a field and its value,
+//! which may be empty where the field's row of the string table allows
+//! it. Else
 //! each line is a field and the prompt for it, and `FIELD_default`,
 //! `FIELD_min`, `FIELD_max` and `FIELD_value` give its default, its length
 //! bounds and a value that is not asked for. A field's name loses any text
@@ -118,9 +120,6 @@ fn from_config(
         for (name, value) in section.values() {
             let (field, joined) = field_name(name);
             let oid = dn::field(field).ok_or(Failed::Making)?;
-            if value.is_empty() {
-                return Err(Failed::Making);
-            }
             let entry =
                 dn::entry_with(&oid, value, settings.strings).map_err(|_| Failed::Making)?;
             push(&mut rdns, joined, AttributeTypeAndValue::new(oid, entry));
@@ -128,9 +127,6 @@ fn from_config(
         for (name, value) in attribute_section.map(Section::values).unwrap_or_default() {
             let (field, _) = field_name(name);
             let oid = dn::field(field).ok_or(Failed::Making)?;
-            if value.is_empty() {
-                return Err(Failed::Making);
-            }
             attributes.push(attribute(&oid, value, settings)?);
         }
     }

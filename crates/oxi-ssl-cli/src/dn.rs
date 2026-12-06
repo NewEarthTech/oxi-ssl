@@ -81,7 +81,7 @@ pub struct Strings {
 /// The attributes OpenSSL's string table lists: dotted identifier, the
 /// types allowed, least and most characters, and whether the string mask
 /// leaves the types alone.
-const RULES: [(&str, u32, usize, usize, bool); 19] = [
+const RULES: [(&str, u32, usize, usize, bool); 20] = [
     ("2.5.4.6", PRINTABLE, 2, 2, true),
     ("2.5.4.3", DIRECTORY, 1, 64, false),
     ("2.5.4.10", DIRECTORY, 1, 64, false),
@@ -101,8 +101,9 @@ const RULES: [(&str, u32, usize, usize, bool); 19] = [
     ("2.5.4.99", PRINTABLE, 3, 3, true),
     // challengePassword: RFC 2985 section 5.4.1 makes it a
     // DirectoryString, where the oracle's table also allows an IA5String.
-    ("1.2.840.113549.1.9.7", DIRECTORY, 0, usize::MAX, false),
-    ("1.2.840.113549.1.9.2", PKCS9, 0, usize::MAX, false),
+    ("1.2.840.113549.1.9.7", DIRECTORY, 1, usize::MAX, false),
+    ("1.2.840.113549.1.9.2", PKCS9, 1, usize::MAX, false),
+    ("1.2.840.113549.1.9.8", DIRECTORY, 1, usize::MAX, false),
 ];
 
 /// Why a value does not fit its attribute.
