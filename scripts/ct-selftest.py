@@ -37,7 +37,7 @@ FIXTURES = os.path.join(ROOT, 'scripts', 'ct-selftest')
 TARGETS = ('riscv64gc-unknown-linux-gnu', 'x86_64-unknown-linux-gnu')
 MODES = ('plain', 'strict')
 QUALIFIERS = {'plain', 'strict', 'riscv64', 'x86_64'}
-SPEC = re.compile(r'ct-selftest:\s*(\S+)\s*=>\s*(.*)$')
+SPEC = re.compile(r'ct-selftest:\s*(\S+)((?:\s+--[\w-]+\s+\S+)*)\s*=>\s*(.*)$')
 FINDING = re.compile(r'^  \S+:\d+ in .*?: (.*)$')
 LISTED = re.compile(r'^    (.*) x\d+: (.*)$')
 
@@ -106,9 +106,9 @@ MUTANTS = (
 
 
 def probes():
-    """(name, parameters, clauses, ir) for each probe in the crate's source,
-    whose IR is the crate's (None), and in each fixture, whose IR is its
-    own file."""
+    """(name, parameters, scanner options, clauses, ir) for each probe in the
+    crate's source, whose IR is the crate's (None), and in each fixture,
+    whose IR is its own file."""
     out, spec = [], None
     for line in open(SOURCE):
         m = SPEC.search(line) if line.lstrip().startswith('///') else None
@@ -117,7 +117,7 @@ def probes():
             continue
         fn = re.match(r'\s*pub fn (\w+)', line)
         if fn and spec:
-            out.append((fn.group(1), spec[0], clauses(spec[1]), None))
+            out.append((fn.group(1), spec[0], spec[1].split(), clauses(spec[2]), None))
         if not line.lstrip().startswith(('///', '#')):
             spec = None
     for name in sorted(os.listdir(FIXTURES)) if os.path.isdir(FIXTURES) else []:
@@ -127,7 +127,7 @@ def probes():
             if m:
                 symbol, rest = m.groups()
                 m = SPEC.search('ct-selftest: ' + rest)
-                out.append((symbol, m.group(1), clauses(m.group(2)), path))
+                out.append((symbol, m.group(1), m.group(2).split(), clauses(m.group(3)), path))
     return out
 
 
@@ -158,13 +158,13 @@ def build():
     return irs
 
 
-def scan(scanner, ir, name, params, strict, fixture):
+def scan(scanner, ir, name, params, options, strict, fixture):
     """The findings and the listed calls of one probe's scan, or the
     scanner's error."""
     root = name if fixture else '%d%s%d%s' % (len(CRATE.replace('-', '_')),
                                               CRATE.replace('-', '_'), len(name), name)
     scope = 'ct-selftest/' if fixture else SCOPE
-    command = [sys.executable, scanner, ir, scope] + (['--strict-calls'] if strict else [])
+    command = [sys.executable, scanner, ir, scope] + options + (['--strict-calls'] if strict else [])
     command.append('%s:%s' % (root, params))
     run = subprocess.run(command, capture_output=True, text=True)
     findings, listed = [], []
@@ -254,11 +254,11 @@ def main():
     runs = [(probe, target, mode) for probe in selected for target in TARGETS for mode in MODES]
     with concurrent.futures.ThreadPoolExecutor(max_workers=min(8, os.cpu_count() or 1)) as pool:
         results = list(pool.map(
-            lambda run: scan(scanner, run[0][3] or irs[run[1]], run[0][0], run[0][1],
-                             run[2] == 'strict', run[0][3]), runs))
+            lambda run: scan(scanner, run[0][4] or irs[run[1]], run[0][0], run[0][1], run[0][2],
+                             run[2] == 'strict', run[0][4]), runs))
     failures, rows = [], {}
     for (probe, target, mode), (findings, listed, error) in zip(runs, results):
-        broken = check(probe[2], target, mode, findings, listed, error)
+        broken = check(probe[3], target, mode, findings, listed, error)
         rows.setdefault(probe[0], []).append('ok' if not broken else 'FAIL')
         if broken:
             got = sorted(set(findings)) or ['no finding']

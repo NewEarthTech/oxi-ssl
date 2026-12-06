@@ -9,9 +9,10 @@
 //! or code outside the scanned file. The rest are constant-time and must stay
 //! clean.
 //!
-//! The line `ct-selftest: PARAMS => CLAUSE; CLAUSE...` in each probe's
-//! documentation is its expectation. PARAMS are the probe's secret
-//! parameters, named as the scanner names them. A CLAUSE may start with
+//! The line `ct-selftest: PARAMS [OPTION VALUE]... => CLAUSE; CLAUSE...` in
+//! each probe's documentation is its expectation. PARAMS are the probe's
+//! secret parameters, named as the scanner names them; each OPTION, such as
+//! `--declassify`, goes to the scanner with its VALUE. A CLAUSE may start with
 //! `plain` or `strict`, for a scan without or with `--strict-calls`, and with
 //! `riscv64` or `x86_64`; the rest of it is `clean` (no finding), `lists
 //! NAME` (a call to NAME is listed among the calls given a secret), or text

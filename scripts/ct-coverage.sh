@@ -57,7 +57,7 @@ for name in $(python3 scripts/ct-selftest.py --list-mutants --gate); do
   python3 scripts/ct-plants.py match "$work/lines.tsv" "$work/scan-$name.log" "$@" \
     >"$work/match-$name.txt" || true
   caught=$(failures "$work/match-$name.txt" | comm -13 "$work/failures.txt" - |
-    sed -E 's/^scan error: ([^,]+),.*/\1 (scan error)/; s/^(\S+) .*/\1/' | sort -u | tr '\n' ' ')
+    sed -E 's/^scan error: ([^,]+),.*/\1:scan-error/; s/^(\S+) .*/\1/' | sort -u | tr '\n' ' ')
   if [ -n "$caught" ]; then
     echo "mutant $name: killed by $caught"
   else
