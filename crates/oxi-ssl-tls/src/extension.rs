@@ -490,27 +490,29 @@ pub(crate) fn read_offered_psks(data: &[u8]) -> Result<OfferedPsks<'_>, Error> {
     })
 }
 
-/// Writes a ClientHello's `pre_shared_key` with one identity and a binder
-/// of `binder_len` zero bytes, which the caller fills in once the
-/// ClientHello is whole.
-pub(crate) fn write_offered_psk(
-    writer: &mut Writer,
-    identity: &[u8],
-    obfuscated_ticket_age: u32,
-    binder_len: usize,
-) {
+/// Writes a ClientHello's `pre_shared_key` with each of `offered`'s
+/// identities, its obfuscated ticket age, and a binder of its length in
+/// zero bytes, which the caller fills in once the ClientHello is whole.
+pub(crate) fn write_offered_psks(writer: &mut Writer, offered: &[(&[u8], u32, usize)]) {
     write(writer, PRE_SHARED_KEY, |w| {
         w.vec16(|w| {
-            w.vec16(|w| w.bytes(identity));
-            w.u32(obfuscated_ticket_age);
+            for &(identity, obfuscated_ticket_age, _) in offered {
+                w.vec16(|w| w.bytes(identity));
+                w.u32(obfuscated_ticket_age);
+            }
         });
-        w.vec16(|w| w.vec8(|w| w.bytes(&[0; 255][..binder_len])));
+        w.vec16(|w| {
+            for &(_, _, binder_len) in offered {
+                w.vec8(|w| w.bytes(&[0; 255][..binder_len.min(255)]));
+            }
+        });
     });
 }
 
-/// The length of the binders list `write_offered_psk` writes.
-pub(crate) const fn offered_psk_binders_len(binder_len: usize) -> usize {
-    2 + 1 + binder_len
+/// The length of the binders list [`write_offered_psks`] writes for
+/// binders of these lengths.
+pub(crate) fn offered_psk_binders_len(binder_lens: impl IntoIterator<Item = usize>) -> usize {
+    2 + binder_lens.into_iter().map(|len| 1 + len).sum::<usize>()
 }
 
 /// Reads a ServerHello's `pre_shared_key`: the selected identity.

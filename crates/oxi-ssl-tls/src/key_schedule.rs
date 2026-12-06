@@ -701,6 +701,8 @@ pub(crate) enum RecordKey {
     Aes128Gcm([u8; 16]),
     Aes256Gcm([u8; 32]),
     ChaCha20Poly1305([u8; 32]),
+    Aes128Ccm([u8; 16]),
+    Aes128Ccm8([u8; 16]),
 }
 
 impl RecordKey {
@@ -709,19 +711,21 @@ impl RecordKey {
             AeadAlgorithm::Aes128Gcm => Self::Aes128Gcm([0; 16]),
             AeadAlgorithm::Aes256Gcm => Self::Aes256Gcm([0; 32]),
             AeadAlgorithm::ChaCha20Poly1305 => Self::ChaCha20Poly1305([0; 32]),
+            AeadAlgorithm::Aes128Ccm => Self::Aes128Ccm([0; 16]),
+            AeadAlgorithm::Aes128Ccm8 => Self::Aes128Ccm8([0; 16]),
         }
     }
 
     fn as_bytes(&self) -> &[u8] {
         match self {
-            Self::Aes128Gcm(key) => key,
+            Self::Aes128Gcm(key) | Self::Aes128Ccm(key) | Self::Aes128Ccm8(key) => key,
             Self::Aes256Gcm(key) | Self::ChaCha20Poly1305(key) => key,
         }
     }
 
     fn as_mut_bytes(&mut self) -> &mut [u8] {
         match self {
-            Self::Aes128Gcm(key) => key,
+            Self::Aes128Gcm(key) | Self::Aes128Ccm(key) | Self::Aes128Ccm8(key) => key,
             Self::Aes256Gcm(key) | Self::ChaCha20Poly1305(key) => key,
         }
     }

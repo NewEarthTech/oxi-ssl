@@ -15,10 +15,13 @@
 //!
 //! Each state takes only its own message: any other is
 //! `unexpected_message`. A ClientHello that offers a ticket the server
-//! sealed, still within its lifetime and of the chosen suite's hash, is
-//! resumed once its binder verifies (§4.3.11): the server then sends no
-//! certificate and asks for none. A ticket the server cannot open or use
-//! is passed over, and the handshake is a full one. 0-RTT data is taken
+//! sealed, still within its lifetime and of the chosen suite's hash, or
+//! the identity of an external pre-shared key the server holds, with a
+//! SHA-256 suite chosen, is resumed once its binder verifies (§4.3.11): the
+//! server then sends no certificate and asks for none. A ticket the server
+//! cannot open or use, or an identity it holds no key for, is passed over,
+//! and the handshake is a full one; a server without a certificate takes
+//! the first identity as a wrong key instead. 0-RTT data is taken
 //! only with the first identity, the ticket's suite and ALPN protocol, a
 //! fresh ticket age, and a ClientHello the anti-replay record has not
 //! seen (§4.3.10, §8); otherwise the server skips it.
@@ -31,9 +34,10 @@ use alloc::vec::Vec;
 use oxi_ssl_pkcs::PublicKey;
 use oxi_ssl_rand::Rng;
 use oxi_ssl_x509::Certificate;
+use zeroize::Zeroizing;
 
 use crate::codec::CodeSet;
-use crate::config::{CertifiedKey, ClientAuth, MAX_RECORD_SIZE_LIMIT};
+use crate::config::{CertifiedKey, ClientAuth, EXTERNAL_PSK_SUITE, MAX_RECORD_SIZE_LIMIT};
 use crate::connection::{
     Context, EARLY_DATA_SKIP, EarlyData, EarlySkip, Phase, RecordWriter, Session, Traffic,
 };
@@ -53,6 +57,7 @@ use crate::message::{
 };
 use crate::resumption::{SessionState, TICKET_AGE_TOLERANCE};
 use crate::signature::{Signer, certificate_verify_content};
+use crate::tls12::server::psk_or_stand_in;
 use crate::tls12::{self, FALLBACK_SCSV};
 use crate::{
     CipherSuite, EarlySecret, Error, ExporterSecret, FinishedKey, MainSecret, NamedGroup,
@@ -137,14 +142,50 @@ struct Choice<'h> {
     record_size_limit: Option<u16>,
 }
 
-/// A ticket the client offered that the server opened and can resume.
+/// The pre-shared key the server took from a ClientHello's offer.
+enum ChosenPsk {
+    /// A ticket the server sealed and opened.
+    Ticket(SessionState),
+    /// An external pre-shared key under `identity`, or the stand-in for an
+    /// identity a server without a certificate holds no key for.
+    External {
+        key: Zeroizing<Vec<u8>>,
+        identity: Vec<u8>,
+    },
+}
+
+/// The pre-shared key the server resumes with, its binder not yet checked.
 struct Resumed {
     /// Its place among the client's identities.
     index: usize,
-    state: SessionState,
+    psk: ChosenPsk,
     /// Whether the handshake runs a key exchange (`psk_dhe_ke`) rather than
     /// none (`psk_ke`).
     dhe: bool,
+}
+
+impl Resumed {
+    fn secret(&self) -> &[u8] {
+        match &self.psk {
+            ChosenPsk::Ticket(state) => state.psk.as_bytes(),
+            ChosenPsk::External { key, .. } => key,
+        }
+    }
+
+    /// Whose binder label the PSK takes (§7.1).
+    fn kind(&self) -> PskKind {
+        match &self.psk {
+            ChosenPsk::Ticket(_) => PskKind::Resumption,
+            ChosenPsk::External { .. } => PskKind::External,
+        }
+    }
+
+    fn ticket(&self) -> Option<&SessionState> {
+        match &self.psk {
+            ChosenPsk::Ticket(state) => Some(state),
+            ChosenPsk::External { .. } => None,
+        }
+    }
 }
 
 pub(crate) struct WaitClientHello {
@@ -190,9 +231,10 @@ impl WaitClientHello {
             None => None,
         };
         let choice = choose(&self.config, &hello, extensions, self.retry.as_ref())?;
-        let resumed = offered
-            .as_ref()
-            .and_then(|offered| find_ticket(&self.config, offered, &choice, cx.now));
+        let resumed = match &offered {
+            Some(offered) => find_psk(&self.config, offered, &choice, cx.now, cx.rng)?,
+            None => None,
+        };
         let needs_share = resumed.as_ref().is_none_or(|resumed| resumed.dhe);
         match &self.retry {
             Some(retry) => {
@@ -298,8 +340,8 @@ impl WaitClientHello {
             .retry
             .map_or_else(Transcript::new, |retry| retry.transcript);
         transcript.select(choice.suite)?;
-        // The binder of the one ticket chosen (§4.3.11), over the
-        // ClientHello cut before its binders (§4.3.11.2).
+        // The binder of the one PSK chosen (§4.3.11), over the ClientHello
+        // cut before its binders (§4.3.11.2).
         let early = match (&resumed, offered) {
             (Some(resumed), Some(offered)) => {
                 let cut = encoded
@@ -307,13 +349,13 @@ impl WaitClientHello {
                     .checked_sub(offered.binders_len)
                     .ok_or(Error::DecodeError)?;
                 let partial = transcript.hash_with(&encoded[..cut])?;
-                let early = EarlySecret::new(choice.suite, Some(resumed.state.psk.as_bytes()));
+                let early = EarlySecret::new(choice.suite, Some(resumed.secret()));
                 let binder = offered
                     .binders
                     .get(resumed.index)
                     .ok_or(Error::IllegalParameter)?;
                 early
-                    .binder_key(PskKind::Resumption)?
+                    .binder_key(resumed.kind())?
                     .finished_key()?
                     .verify(&partial, binder)?;
                 early
@@ -490,7 +532,10 @@ impl WaitClientHello {
         let read_limit = own_limit.map(usize::from);
         if let Some(early_traffic) = early_traffic {
             cx.read_key = Some(early_traffic.traffic_keys()?);
-            let allowed = resumed.map_or(0, |resumed| resumed.state.max_early_data);
+            let allowed = resumed
+                .as_ref()
+                .and_then(Resumed::ticket)
+                .map_or(0, |state| state.max_early_data);
             let allowed = allowed.min(config.max_early_data());
             cx.session.early_open = true;
             cx.session.early_data_left = usize::try_from(allowed).unwrap_or(usize::MAX);
@@ -578,13 +623,15 @@ fn record_session(
     session.server_name.clone_from(&choice.server_name);
     session.psk_modes = choice.modes;
     session.post_handshake_auth = choice.post_handshake_auth;
-    match resumed {
-        Some(resumed) => {
-            session.resumed = true;
-            session.origin_group = resumed.state.group;
-            session
-                .peer_certificates
-                .clone_from(&resumed.state.client_chain);
+    session.resumed = resumed.is_some();
+    match resumed.map(|resumed| &resumed.psk) {
+        Some(ChosenPsk::Ticket(state)) => {
+            session.origin_group = state.group;
+            session.peer_certificates.clone_from(&state.client_chain);
+        }
+        Some(ChosenPsk::External { identity, .. }) => {
+            session.origin_group = group;
+            session.psk_identity = Some(identity.clone());
         }
         None => session.origin_group = group,
     }
@@ -625,43 +672,82 @@ fn send_certificate(
 /// ticket.
 const MAX_IDENTITIES_TRIED: usize = 8;
 
-/// The first ticket among the client's identities that the server can
-/// resume with: one it sealed, within its lifetime, of the chosen suite's
-/// hash, in a mode both sides take, with a post-quantum group when the
-/// session it came from had one, and with a client certificate when the
-/// server requires one. Unknown and unusable identities are passed over
-/// (§4.3.11), and so is every one after the first
-/// [`MAX_IDENTITIES_TRIED`]; no binder is checked here.
-fn find_ticket(
+/// The first pre-shared key among the client's identities that the server
+/// can resume with, in a mode both sides take: an external key it holds,
+/// when the chosen suite has its hash, SHA-256; or a ticket it sealed,
+/// within its lifetime, of the chosen suite's hash, with a post-quantum
+/// group when the session it came from had one, and with a client
+/// certificate when the server requires one. Unknown and unusable
+/// identities are passed over (§4.3.11), and so is every one after the
+/// first [`MAX_IDENTITIES_TRIED`]; no binder is checked here.
+///
+/// A server without a certificate has no full handshake to fall back on,
+/// so when nothing answers it takes the first identity as an external key
+/// it holds and draws a stand-in for it, as TLS 1.2 does for an unknown
+/// identity (RFC 4279 §2): its binder fails as a wrong key's does. An
+/// external key is drawn through the same [`psk_or_stand_in`], so that a
+/// known and an unknown identity cost the same.
+///
+/// # Errors
+///
+/// [`Error::Random`] when `rng` fails.
+fn find_psk(
     config: &ServerConfig,
     offered: &OfferedPsks<'_>,
     choice: &Choice<'_>,
     now: UnixTime,
-) -> Option<Resumed> {
-    let keys = config.ticket_openers()?;
-    let dhe = match (choice.modes.dhe, choice.modes.ke && config.psk_ke()) {
-        (true, _) => true,
+    rng: &mut dyn Rng,
+) -> Result<Option<Resumed>, Error> {
+    let ke = choice.modes.ke && config.psk_ke();
+    let dhe = match (choice.modes.dhe, ke) {
+        (true, true) => !config.prefer_psk_ke(),
+        (true, false) => true,
         (false, true) => false,
-        (false, false) => return None,
+        (false, false) => return Ok(None),
     };
+    let external_ok = choice.suite.hash() == EXTERNAL_PSK_SUITE.hash();
     let requires_client = matches!(config.client_auth(), ClientAuth::Required(_));
-    offered
+    let external = |index: usize, identity: &[u8], rng: &mut dyn Rng| -> Result<_, Error> {
+        let key = psk_or_stand_in(config, identity, rng)?;
+        let identity = identity.to_vec();
+        let psk = ChosenPsk::External { key, identity };
+        Ok(Some(Resumed { index, psk, dhe }))
+    };
+    for (index, identity) in offered
         .identities
         .iter()
         .take(MAX_IDENTITIES_TRIED)
         .enumerate()
-        .find_map(|(index, identity)| {
-            let state = SessionState::open(keys, identity.identity)?;
-            let issued = state.issued.0;
-            let alive = issued <= now.0.saturating_add(TICKET_AGE_TOLERANCE)
-                && now.0.saturating_sub(issued) <= u64::from(state.lifetime);
-            let hash_ok = state.suite.hash() == choice.suite.hash();
-            let group_ok = !dhe
-                || !state.group.is_some_and(NamedGroup::is_post_quantum)
-                || choice.group.is_post_quantum();
-            let client_ok = !requires_client || !state.client_chain.is_empty();
-            (alive && hash_ok && group_ok && client_ok).then_some(Resumed { index, state, dhe })
-        })
+    {
+        if config.psk_for(identity.identity).is_some() {
+            if external_ok {
+                return external(index, identity.identity, rng);
+            }
+            continue;
+        }
+        let Some(state) = config
+            .ticket_openers()
+            .and_then(|keys| SessionState::open(keys, identity.identity))
+        else {
+            continue;
+        };
+        let issued = state.issued.0;
+        let alive = issued <= now.0.saturating_add(TICKET_AGE_TOLERANCE)
+            && now.0.saturating_sub(issued) <= u64::from(state.lifetime);
+        let hash_ok = state.suite.hash() == choice.suite.hash();
+        let group_ok = !dhe
+            || !state.group.is_some_and(NamedGroup::is_post_quantum)
+            || choice.group.is_post_quantum();
+        let client_ok = !requires_client || !state.client_chain.is_empty();
+        if alive && hash_ok && group_ok && client_ok {
+            let psk = ChosenPsk::Ticket(state);
+            return Ok(Some(Resumed { index, psk, dhe }));
+        }
+    }
+    match offered.identities.first() {
+        Some(first) if !config.certified() && external_ok => external(0, first.identity, rng),
+        _ => Ok(None),
+    }
 }
 
 /// Whether the server takes the 0-RTT data of a resumed ClientHello
@@ -678,7 +764,9 @@ fn takes_early_data(
     hello: &ClientHello<'_>,
     now: UnixTime,
 ) -> bool {
-    let state = &resumed.state;
+    let Some(state) = resumed.ticket() else {
+        return false;
+    };
     let Some(identity) = offered.and_then(|offered| offered.identities.first()) else {
         return false;
     };
@@ -718,10 +806,13 @@ fn choose<'h>(
     let suite = match retry {
         Some(retry) if suites.contains(retry.suite.code()) => retry.suite,
         Some(_) => return Err(Error::IllegalParameter),
+        // A server without a certificate runs on its external keys, whose
+        // hash is SHA-256.
         None => config
             .cipher_suites()
             .iter()
             .copied()
+            .filter(|suite| config.certified() || suite.hash() == EXTERNAL_PSK_SUITE.hash())
             .find(|suite| suites.contains(suite.code()))
             .ok_or(Error::NoCommonCipherSuite)?,
     };

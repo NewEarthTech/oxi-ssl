@@ -285,9 +285,13 @@ fn verify_error(kind: VerifyErrorKind) -> Error {
 }
 
 /// A pre-shared key provisioned outside TLS, for the TLS 1.2 PSK, ECDHE_PSK,
-/// and RSA_PSK suites (RFC 4279, RFC 5489): an identity, which the client
-/// sends in the clear, and a key, as `s_client -psk_identity ID -psk KEY`
-/// and `s_server -psk KEY` give them (openssl-s_client(1)).
+/// and RSA_PSK suites (RFC 4279, RFC 5489) and for TLS 1.3 (RFC 9846
+/// §4.3.11): an identity, which the client sends in the clear, and a key,
+/// as `s_client -psk_identity ID -psk KEY` and `s_server -psk KEY` give
+/// them (openssl-s_client(1)). In TLS 1.3 its hash is SHA-256, the default
+/// RFC 9846 §4.3.11 names for an external PSK and the one OpenSSL gives a
+/// key from `-psk` (SSL_CTX_set_psk_client_callback(3)), so it runs only
+/// with the SHA-256 suites, and it carries no 0-RTT data.
 ///
 /// The key lives in a heap allocation of exactly its length, wiped when
 /// the value is dropped.
@@ -324,6 +328,10 @@ impl ExternalPsk {
         &self.key
     }
 }
+
+/// A suite of the hash a TLS 1.3 external pre-shared key has, SHA-256: its
+/// binder and early secret are computed under it (RFC 9846 §4.3.11).
+pub(crate) const EXTERNAL_PSK_SUITE: CipherSuite = CipherSuite::Aes128GcmSha256;
 
 impl Drop for ExternalPsk {
     fn drop(&mut self) {
@@ -618,6 +626,19 @@ impl ClientConfig {
         self.psk.as_deref()
     }
 
+    /// The external pre-shared key a TLS 1.3 ClientHello offers: the
+    /// configured one, when the client offers TLS 1.3 and a suite of its
+    /// hash.
+    pub(crate) fn tls13_psk(&self) -> Option<&Arc<ExternalPsk>> {
+        self.psk.as_ref().filter(|_| {
+            self.offers(ProtocolVersion::Tls13)
+                && self
+                    .cipher_suites()
+                    .iter()
+                    .any(|suite| suite.hash() == EXTERNAL_PSK_SUITE.hash())
+        })
+    }
+
     /// Whether the client asks for and resumes with TLS 1.2 session
     /// tickets: it has a session store and the setting is on.
     pub(crate) fn tls12_session_tickets(&self) -> bool {
@@ -891,6 +912,14 @@ impl ClientConfigBuilder {
     /// suites, which the client offers only with one (RFC 4279). The
     /// server's identity hint, if it sends one, is passed over, as
     /// `s_client -psk` does.
+    ///
+    /// A client of TLS 1.3 also offers it in `pre_shared_key` (§4.3.11),
+    /// with an `obfuscated_ticket_age` of 0, when it offers a SHA-256 suite;
+    /// after a ticket from the session store, if it has one, as `s_client
+    /// -psk -sess_in` does. A server that takes it sends no certificate.
+    /// `psk_dhe_ke` is offered, and `psk_ke` too with
+    /// [`psk_ke`](ClientConfigBuilder::psk_ke), as `s_client
+    /// -allow_no_dhe_kex` does.
     pub fn psk(mut self, psk: ExternalPsk) -> Self {
         self.config.psk = Some(Arc::new(psk));
         self
@@ -1010,6 +1039,7 @@ pub struct ServerConfig {
     psks: Arc<[ExternalPsk]>,
     psk_identity_hint: Option<Vec<u8>>,
     session_cache: Option<Arc<dyn SessionCache>>,
+    prefer_psk_ke: bool,
 }
 
 impl ServerConfig {
@@ -1023,14 +1053,11 @@ impl ServerConfig {
     /// 0-RTT data.
     ///
     /// With no certificate, in `certificates` or by name, the server
-    /// needs a pre-shared key ([`psk`](ServerConfigBuilder::psk)) and
-    /// serves the TLS 1.2 PSK, ECDHE_PSK, and DHE_PSK suites alone, as
-    /// `s_server -nocert` does; a client that offers none of them gets
-    /// `handshake_failure`, as from OpenSSL's server. Such a server runs
-    /// TLS 1.2 only, as if `protocol_versions` named it alone, since TLS
-    /// 1.3 here takes no external pre-shared key and a full TLS 1.3
-    /// handshake needs a certificate; a configuration of TLS 1.3 alone
-    /// without a certificate is [`Error::InvalidConfig`].
+    /// needs a pre-shared key ([`psk`](ServerConfigBuilder::psk)), as
+    /// `s_server -nocert` does. It serves TLS 1.3 with that key, choosing
+    /// among the SHA-256 suites, its hash, and in TLS 1.2 the PSK,
+    /// ECDHE_PSK, and DHE_PSK suites alone; a client that offers neither
+    /// gets `handshake_failure`, as from OpenSSL's server.
     pub fn builder(certificates: Vec<CertifiedKey>) -> ServerConfigBuilder {
         ServerConfigBuilder {
             config: Self {
@@ -1047,6 +1074,7 @@ impl ServerConfig {
                 psks: Arc::new([]),
                 psk_identity_hint: None,
                 session_cache: None,
+                prefer_psk_ke: false,
             },
             certificates: Certificates {
                 default: certificates,
@@ -1165,6 +1193,16 @@ impl ServerConfig {
 
     pub(crate) fn psk_ke(&self) -> bool {
         self.common.psk_ke
+    }
+
+    /// Whether the server takes `psk_ke` over `psk_dhe_ke`.
+    pub(crate) fn prefer_psk_ke(&self) -> bool {
+        self.common.psk_ke && self.prefer_psk_ke
+    }
+
+    /// Whether the server holds a certificate, by default or by name.
+    pub(crate) fn certified(&self) -> bool {
+        !self.certificates.default.is_empty() || !self.certificates.by_name.is_empty()
     }
 
     pub(crate) fn record_size_limit(&self) -> Option<u16> {
@@ -1430,13 +1468,24 @@ impl ServerConfigBuilder {
     }
 
     /// Whether to resume a client that offers `psk_ke` without a fresh
-    /// key exchange (§4.3.9), when it does not also offer `psk_dhe_ke`.
+    /// key exchange (§4.3.9), when it does not also offer `psk_dhe_ke`, as
+    /// `s_server -allow_no_dhe_kex` does; with a ticket or an external
+    /// pre-shared key.
     ///
     /// This gives up forward secrecy for such sessions, as
     /// [`ClientConfigBuilder::psk_ke`] says, and the post-quantum key
     /// exchange of the session the ticket came from. Off unless set.
     pub fn psk_ke(mut self, on: bool) -> Self {
         self.config.common.psk_ke = on;
+        self
+    }
+
+    /// Whether to take `psk_ke` over `psk_dhe_ke` from a client that
+    /// offers both, as `s_server -prefer_no_dhe_kex` does; only with
+    /// [`psk_ke`](ServerConfigBuilder::psk_ke) on, else it does nothing.
+    /// Off unless set.
+    pub fn prefer_psk_ke(mut self, on: bool) -> Self {
+        self.config.prefer_psk_ke = on;
         self
     }
 
@@ -1457,6 +1506,15 @@ impl ServerConfigBuilder {
     /// Finished fails (RFC 4279 §2), so whether an identity exists does not
     /// show. `s_server -psk KEY` takes any identity, warning when it is not
     /// `-psk_identity`'s; give that identity here.
+    ///
+    /// In TLS 1.3 the server takes the first identity among the client's
+    /// that it holds a key or a ticket for, when the suite it chose has
+    /// the key's hash, SHA-256, and checks its binder (§4.3.11): a wrong
+    /// key is `decrypt_error`. An identity it holds no key for is passed
+    /// over, and a server with a certificate goes on with a full
+    /// handshake, as from a ticket it cannot open; a server without one
+    /// treats the first identity as a wrong key, so that it too answers
+    /// `decrypt_error`, as OpenSSL 4.1.1's does.
     pub fn psk(mut self, psk: ExternalPsk) -> Self {
         self.psks.push(psk);
         self
@@ -1530,13 +1588,6 @@ impl ServerConfigBuilder {
                         .any(|(other, _)| other.eq_ignore_ascii_case(name))
             });
         let certified = !certificates.default.is_empty() || !certificates.by_name.is_empty();
-        if !certified {
-            // A server of pre-shared keys alone, which TLS 1.2 serves.
-            config
-                .common
-                .versions
-                .retain(|version| *version == ProtocolVersion::Tls12);
-        }
         if !names_ok
             || !(certified || has_psk)
             || config.common.versions.is_empty()
