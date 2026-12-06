@@ -3,7 +3,7 @@ OCSP Response Data:
     Response Type: Basic OCSP Response
     Version: 1 (0x0)
     Responder Id: CN = ca
-    Produced At: Dec  6 23:41:41 2026 GMT
+    Produced At: Dec  6 23:55:36 2026 GMT
     Responses:
     Certificate ID:
       Hash Algorithm: sha1
@@ -11,17 +11,17 @@ OCSP Response Data:
       Issuer Key Hash: 4E1CF1BB1520CD0D9A99EE1F4AE7521647DD6A53
       Serial Number: 10
     Cert Status: good
-    This Update: Dec  6 23:41:41 2026 GMT
+    This Update: Dec  6 23:55:36 2026 GMT
 
     Response Extensions:
         OCSP Nonce: 
-            0410911FF40D6078E08712BCB3797971FA32
+            04103AB1A15BB6570EA259E8FE964F14115E
     Signature Algorithm: ED25519
     Signature Value:
-        dd:1c:29:f9:1b:67:5d:b6:90:86:7a:65:eb:df:af:9c:84:20:
-        40:7f:6f:c3:ae:84:2d:8f:c8:e8:a4:0b:48:1b:43:bd:ef:f5:
-        52:a0:46:95:2b:ba:64:8e:82:20:c3:70:81:31:86:56:35:92:
-        15:ff:45:7f:39:ef:f2:79:5e:02
+        23:b5:b1:c1:58:97:40:91:99:b3:80:05:3b:04:4a:b7:cc:38:
+        e8:44:01:ff:55:b3:53:d5:53:46:5a:cf:51:5d:16:83:79:f3:
+        a2:cc:90:3f:c5:54:79:b0:93:c2:24:16:d9:2a:83:d9:a2:5f:
+        0d:3a:97:19:a0:9d:6c:79:b8:00
 Certificate:
     Data:
         Version: 3 (0x2)

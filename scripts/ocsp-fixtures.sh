@@ -478,6 +478,8 @@ def flip_byte(el):
     return el[:-1] + bytes([el[-1] ^ 1])
 resigned('wrong-name-hash', [single(0, cid=tlv(0x30, c[0] + flip_byte(c[1]) + c[2] + c[3]))] + rest, 'leaf16 with the last byte of issuerNameHash changed')
 resigned('wrong-key-hash', [single(0, cid=tlv(0x30, c[0] + c[1] + flip_byte(c[2]) + c[3]))] + rest, 'leaf16 with the last byte of issuerKeyHash changed')
+resigned('certid-other-algorithm', [single(0, cid=tlv(0x30, tlv(0x30, b'\x06\x09\x60\x86\x48\x01\x65\x03\x04\x02\x01\x05\x00') + b''.join(c[1:])))] + rest,
+         'leaf16 labeled SHA-256 with its SHA-1 hashes')
 alg_kids = kids(body(c[0]))
 resigned('certid-no-params', [single(0, cid=tlv(0x30, tlv(0x30, alg_kids[0]) + b''.join(c[1:])))] + rest, 'leaf16 under SHA-1 without NULL parameters')
 resigned('revoked-reason-7', [single(0, status=tlv(0xa1, gt('20260301000000Z') + tlv(0xa0, b'\x0a\x01\x07')))] + rest, 'leaf16 revoked with reason code 7, which RFC 5280 does not name')

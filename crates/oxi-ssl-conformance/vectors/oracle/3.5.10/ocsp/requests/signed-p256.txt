@@ -9,10 +9,10 @@ OCSP Request Data:
           Serial Number: 10
     Signature Algorithm: ecdsa-with-SHA256
     Signature Value:
-        30:45:02:21:00:a3:dd:d4:93:70:9e:f4:ba:75:b3:e9:75:aa:
-        55:88:93:bf:5f:40:63:5a:04:6e:06:c5:18:8e:8e:20:8e:82:
-        d7:02:20:39:b7:57:4c:38:69:41:17:71:23:fd:21:4b:ce:de:
-        19:c5:aa:7d:ca:12:0d:c4:18:9a:c7:ba:e9:8e:1f:19:71
+        30:45:02:20:7b:b0:bf:30:18:3a:5e:da:a1:be:26:8c:b2:86:
+        98:78:8c:e4:b3:a8:5a:19:02:6c:6d:65:e1:4a:63:32:84:c8:
+        02:21:00:f8:e2:55:84:ff:32:8d:47:56:67:68:61:ef:10:3b:
+        07:c4:88:a5:0e:0f:21:b9:3b:27:6e:de:c7:18:cd:6f:8e
 Certificate:
     Data:
         Version: 3 (0x2)

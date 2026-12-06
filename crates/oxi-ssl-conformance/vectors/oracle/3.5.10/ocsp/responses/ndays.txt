@@ -3,7 +3,7 @@ OCSP Response Data:
     Response Type: Basic OCSP Response
     Version: 1 (0x0)
     Responder Id: CN = ca
-    Produced At: Dec  6 23:41:42 2026 GMT
+    Produced At: Dec  6 23:55:36 2026 GMT
     Responses:
     Certificate ID:
       Hash Algorithm: sha1
@@ -11,8 +11,8 @@ OCSP Response Data:
       Issuer Key Hash: 4E1CF1BB1520CD0D9A99EE1F4AE7521647DD6A53
       Serial Number: 10
     Cert Status: good
-    This Update: Dec  6 23:41:42 2026 GMT
-    Next Update: Dec  3 23:41:42 2036 GMT
+    This Update: Dec  6 23:55:36 2026 GMT
+    Next Update: Dec  3 23:55:36 2036 GMT
 
     Certificate ID:
       Hash Algorithm: sha1
@@ -22,8 +22,8 @@ OCSP Response Data:
     Cert Status: revoked
     Revocation Time: Mar  1 00:00:00 2026 GMT
     Revocation Reason: keyCompromise (0x1)
-    This Update: Dec  6 23:41:42 2026 GMT
-    Next Update: Dec  3 23:41:42 2036 GMT
+    This Update: Dec  6 23:55:36 2026 GMT
+    Next Update: Dec  3 23:55:36 2036 GMT
 
     Certificate ID:
       Hash Algorithm: sha1
@@ -31,18 +31,18 @@ OCSP Response Data:
       Issuer Key Hash: 4E1CF1BB1520CD0D9A99EE1F4AE7521647DD6A53
       Serial Number: 12
     Cert Status: unknown
-    This Update: Dec  6 23:41:42 2026 GMT
-    Next Update: Dec  3 23:41:42 2036 GMT
+    This Update: Dec  6 23:55:36 2026 GMT
+    Next Update: Dec  3 23:55:36 2036 GMT
 
     Response Extensions:
         OCSP Nonce: 
-            041032EE5EC79CC7869A742F54341642EC87
+            0410B75FC5C903A83A8434C14B4B22288309
     Signature Algorithm: ED25519
     Signature Value:
-        ce:ef:e4:3b:da:e8:44:16:5e:31:bd:00:e7:d7:d1:82:33:cb:
-        bf:ed:cf:1a:8c:10:4d:2d:aa:27:58:e9:c9:42:eb:5f:39:3b:
-        6d:31:0c:50:20:9f:25:9a:14:12:ce:83:52:60:5d:78:5c:13:
-        56:46:3f:4a:f1:aa:d0:0d:3c:02
+        08:2f:de:8e:dc:cd:3a:43:f6:7d:34:20:a4:ac:7e:57:bd:6d:
+        73:0f:da:7f:91:8a:d3:c0:21:ae:b5:93:d5:8f:59:9f:c8:a8:
+        05:ce:a1:44:bc:85:15:10:09:6c:0d:8a:01:12:fa:54:2b:01:
+        15:28:e3:23:5e:4b:15:56:a0:0c
 Certificate:
     Data:
         Version: 3 (0x2)

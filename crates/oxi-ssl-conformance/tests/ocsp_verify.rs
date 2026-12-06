@@ -311,6 +311,7 @@ fn replay(version: &str, dir: &Path, line: &str, tally: &mut Tally) {
     };
     let noverify = run.has("-noverify");
     if let (Some(request), false) = (&run.request, noverify) {
+        let warned = stderr.first().map(String::as_str) == Some("WARNING: no nonce in response");
         match check_nonce(request, basic) {
             Err(Error::NonceMismatch) => {
                 if stderr != ["Nonce Verify error"] {
@@ -318,12 +319,11 @@ fn replay(version: &str, dir: &Path, line: &str, tally: &mut Tally) {
                 }
                 return;
             }
-            Ok(NonceCheck::RequestOnly) => {
-                if stderr.first().map(String::as_str) != Some("WARNING: no nonce in response") {
-                    fail(tally, format!("no nonce in response, oracle {stderr:?}"));
+            Ok(check) => {
+                if warned != (check == NonceCheck::RequestOnly) {
+                    fail(tally, format!("nonce {check:?}, oracle {stderr:?}"));
                 }
             }
-            Ok(_) => {}
             Err(error) => return fail(tally, format!("nonce {error}")),
         }
     }

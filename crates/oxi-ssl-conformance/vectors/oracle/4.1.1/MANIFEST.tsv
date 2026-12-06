@@ -5036,6 +5036,7 @@ ocsp/crafted/long.der	responses/ca.der (leaf16 good, leaf17 revoked, leaf18 unkn
 ocsp/crafted/wrong-serial.der	responses/ca.der (leaf16 good, leaf17 revoked, leaf18 unknown) with leaf16 answered as serial 0x13, signed again with openssl pkeyutl -sign -rawin
 ocsp/crafted/wrong-name-hash.der	responses/ca.der (leaf16 good, leaf17 revoked, leaf18 unknown) with leaf16 with the last byte of issuerNameHash changed, signed again with openssl pkeyutl -sign -rawin
 ocsp/crafted/wrong-key-hash.der	responses/ca.der (leaf16 good, leaf17 revoked, leaf18 unknown) with leaf16 with the last byte of issuerKeyHash changed, signed again with openssl pkeyutl -sign -rawin
+ocsp/crafted/certid-other-algorithm.der	responses/ca.der (leaf16 good, leaf17 revoked, leaf18 unknown) with leaf16 labeled SHA-256 with its SHA-1 hashes, signed again with openssl pkeyutl -sign -rawin
 ocsp/crafted/certid-no-params.der	responses/ca.der (leaf16 good, leaf17 revoked, leaf18 unknown) with leaf16 under SHA-1 without NULL parameters, signed again with openssl pkeyutl -sign -rawin
 ocsp/crafted/revoked-reason-7.der	responses/ca.der (leaf16 good, leaf17 revoked, leaf18 unknown) with leaf16 revoked with reason code 7, which RFC 5280 does not name, signed again with openssl pkeyutl -sign -rawin
 ocsp/crafted/unknown-critical.der	responses/ca.der (leaf16 good, leaf17 revoked, leaf18 unknown) with a critical response extension 1.2.3.4, signed again with openssl pkeyutl -sign -rawin
@@ -5069,6 +5070,7 @@ ocsp/crafted/ber-outer-signed-ber.txt	openssl ocsp -respin crafted/ber-outer-sig
 ocsp/crafted/ber-outer-signed-der.txt	openssl ocsp -respin crafted/ber-outer-signed-der.der -resp_text -noverify
 ocsp/crafted/ber-segments.txt	openssl ocsp -respin crafted/ber-segments.der -resp_text -noverify
 ocsp/crafted/certid-no-params.txt	openssl ocsp -respin crafted/certid-no-params.der -resp_text -noverify
+ocsp/crafted/certid-other-algorithm.txt	openssl ocsp -respin crafted/certid-other-algorithm.der -resp_text -noverify
 ocsp/crafted/critical-01-signed-ber.txt	openssl ocsp -respin crafted/critical-01-signed-ber.der -resp_text -noverify
 ocsp/crafted/critical-01-signed-der.txt	openssl ocsp -respin crafted/critical-01-signed-der.der -resp_text -noverify
 ocsp/crafted/critical-false-signed-ber.txt	openssl ocsp -respin crafted/critical-false-signed-ber.der -resp_text -noverify
