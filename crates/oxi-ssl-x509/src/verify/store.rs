@@ -2,16 +2,16 @@
 //! revocation checking reads, from a PEM bundle (`-CAfile`), a hashed
 //! directory (`-CApath`) or CRL files (`-CRLfile`).
 
-use alloc::collections::BTreeSet;
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::vec::Vec;
 
 use oxi_ssl_asn1::{ObjectIdentifier, Reader, Tag};
 use oxi_ssl_hash::{Digest, Sha256};
 
-use crate::Certificate;
 use crate::verify::names::{canonical, subject_hash};
 use crate::{
-    AuthorityKeyIdentifier, CertificateRevocationList, CrlNumber, Error, IssuingDistributionPoint,
+    AuthorityKeyIdentifier, CRL_PEM_LABEL, Certificate, CertificateRevocationList, CrlNumber,
+    DeltaCrlIndicator, Error, ExtensionValue, GeneralName, IssuingDistributionPoint,
 };
 
 /// A CRL in the store, with what revocation checking reads from it decoded
@@ -21,9 +21,10 @@ pub(crate) struct StoredCrl {
     pub(crate) crl: CertificateRevocationList,
     /// The issuer's canonical name.
     pub(crate) issuer: Vec<u8>,
-    pub(crate) number: Option<CrlNumber>,
-    /// The base CRL number of a delta CRL; `None` for a complete CRL.
-    pub(crate) delta_base: Option<CrlNumber>,
+    /// The cRLNumber; `Err` when it is there but breaks RFC 5280's profile
+    /// (a negative number), so no delta can be matched to it.
+    pub(crate) number: Result<Option<CrlNumber>, ()>,
+    pub(crate) kind: CrlKind,
     /// The issuing distribution point; `Err` when it breaks RFC 5280's
     /// profile, which makes the CRL unusable.
     pub(crate) idp: Result<Option<IssuingDistributionPoint>, ()>,
@@ -32,25 +33,134 @@ pub(crate) struct StoredCrl {
     pub(crate) akid: Option<AuthorityKeyIdentifier>,
     /// Whether the CRL names where its delta CRLs are.
     pub(crate) freshest: bool,
-    /// A critical CRL or entry extension oxi-ssl does not process.
+    /// A critical CRL or entry extension oxi-ssl does not process, or a
+    /// certificateIssuer that does not decode (RFC 5280 section 5.3).
     pub(crate) unhandled_critical: bool,
+    /// For an indirect CRL, which issuers its entries belong to; `None`
+    /// for a CRL whose entries are all its issuer's.
+    pub(crate) entry_issuers: Option<EntryIssuers>,
+}
+
+/// Whether a CRL is complete or a delta.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum CrlKind {
+    Complete,
+    /// A CRL carrying a deltaCRLIndicator, whatever its value, with the
+    /// base CRL number it gives; `None` when the indicator does not decode,
+    /// so the delta is never applied.
+    Delta(Option<CrlNumber>),
+}
+
+/// The issuers of an indirect CRL's entries, worked out once when the CRL
+/// is stored, so a lookup compares serial numbers only. Each entry belongs
+/// to the DirectoryNames of the last certificateIssuer at or before it,
+/// and the entries before the first to the CRL's issuer (RFC 5280 section
+/// 5.3.3). A certificateIssuer with no DirectoryName, or one that does not
+/// decode, gives an empty set, which matches no certificate.
+#[derive(Clone, Debug)]
+pub(crate) struct EntryIssuers {
+    /// Each distinct set of issuers, as sorted canonical names.
+    sets: Vec<Vec<Vec<u8>>>,
+    /// Where each set takes over: the index of its first entry and the
+    /// set's index, in entry order, starting at entry 0.
+    runs: Vec<(usize, usize)>,
+}
+
+impl EntryIssuers {
+    /// The issuers of `crl`'s entries, and whether every certificateIssuer
+    /// decoded.
+    fn new(crl: &CertificateRevocationList, issuer: &[u8]) -> (Self, bool) {
+        let mut index_of: BTreeMap<Vec<Vec<u8>>, usize> = BTreeMap::new();
+        let mut issuers = Self {
+            sets: Vec::new(),
+            runs: Vec::new(),
+        };
+        let mut decoded = true;
+        let mut intern = |issuers: &mut Self, set: Vec<Vec<u8>>, start: usize| {
+            let next = issuers.sets.len();
+            let index = *index_of.entry(set.clone()).or_insert(next);
+            if index == next {
+                issuers.sets.push(set);
+            }
+            if issuers.runs.last().is_none_or(|&(_, last)| last != index) {
+                issuers.runs.push((start, index));
+            }
+        };
+        intern(&mut issuers, alloc::vec![issuer.to_vec()], 0);
+        for (index, entry) in crl.entries().enumerate() {
+            if !entry.has_extensions() {
+                continue;
+            }
+            let names = match entry.decode().map(|entry| entry.certificate_issuer()) {
+                Some(Ok(None)) => continue,
+                Some(Ok(Some(names))) => names.0,
+                Some(Err(_)) | None => {
+                    decoded = false;
+                    Vec::new()
+                }
+            };
+            let mut set: Vec<Vec<u8>> = names
+                .iter()
+                .filter_map(|name| match name {
+                    GeneralName::DirectoryName(name) => Some(canonical(name)),
+                    _ => None,
+                })
+                .collect();
+            set.sort();
+            set.dedup();
+            intern(&mut issuers, set, index);
+        }
+        (issuers, decoded)
+    }
+
+    /// Whether the entry at `index` belongs to the issuer `issuer`
+    /// (canonical).
+    pub(crate) fn lists(&self, index: usize, issuer: &[u8]) -> bool {
+        let run = self.runs.partition_point(|&(start, _)| start <= index);
+        run.checked_sub(1)
+            .and_then(|run| self.runs.get(run))
+            .and_then(|&(_, set)| self.sets.get(set))
+            .is_some_and(|set| {
+                set.binary_search_by(|name| name.as_slice().cmp(issuer))
+                    .is_ok()
+            })
+    }
 }
 
 impl StoredCrl {
     fn new(crl: CertificateRevocationList) -> Self {
+        let issuer = canonical(crl.issuer());
+        let idp = crl.issuing_distribution_point().map_err(|_| ());
+        let kind = if crl.extensions().get(&DeltaCrlIndicator::OID).is_some() {
+            CrlKind::Delta(
+                crl.delta_crl_indicator()
+                    .ok()
+                    .flatten()
+                    .map(|delta| delta.0),
+            )
+        } else {
+            CrlKind::Complete
+        };
+        let indirect = idp
+            .as_ref()
+            .is_ok_and(|idp| idp.as_ref().is_some_and(|idp| idp.indirect_crl));
+        let (entry_issuers, issuers_decoded) = if indirect {
+            let (issuers, decoded) = EntryIssuers::new(&crl, &issuer);
+            (Some(issuers), decoded)
+        } else {
+            (None, true)
+        };
         Self {
-            issuer: canonical(crl.issuer()),
-            number: crl.crl_number().ok().flatten(),
-            delta_base: crl
-                .delta_crl_indicator()
-                .ok()
-                .flatten()
-                .map(|delta| delta.0),
-            idp: crl.issuing_distribution_point().map_err(|_| ()),
+            number: crl.crl_number().map_err(|_| ()),
+            kind,
+            idp,
             akid: crl.authority_key_identifier().ok().flatten(),
             freshest: crl.freshest_crl().is_ok_and(|freshest| freshest.is_some()),
             unhandled_critical: crl.has_unhandled_critical_extension()
-                || crl.has_unhandled_critical_entry_extension(),
+                || crl.has_unhandled_critical_entry_extension()
+                || !issuers_decoded,
+            entry_issuers,
+            issuer,
             crl,
         }
     }
@@ -186,17 +296,22 @@ impl TrustStore {
 
     /// Adds every certificate of PEM text, as `-CAfile` reads a bundle,
     /// with the trust settings of each `TRUSTED CERTIFICATE` block, and
-    /// every `X509 CRL` block, which `-CAfile` reads too. Returns how many
-    /// certificates were added.
+    /// every `X509 CRL` block, which `-CAfile` reads too. A CRL block that
+    /// does not read as a CRL is skipped, as [`TrustStore::add_hashed_files`]
+    /// skips one, so it never keeps the certificates from loading. Returns
+    /// how many certificates were added.
     ///
     /// # Errors
     ///
-    /// The errors of [`Certificate::from_pem_all`] and
-    /// [`CertificateRevocationList::from_pem_all`], and [`Error::Der`] for
+    /// The errors of [`Certificate::from_pem_all`], and [`Error::Der`] for
     /// trust settings that do not decode; nothing is added then.
     pub fn add_pem(&mut self, text: &[u8]) -> Result<usize, Error> {
         let blocks = trusted_blocks(text)?;
-        let crls = CertificateRevocationList::from_pem_all(text)?;
+        let crls: Vec<CertificateRevocationList> = oxi_ssl_pem::decode_all(text)?
+            .iter()
+            .filter(|block| block.label() == CRL_PEM_LABEL)
+            .filter_map(|block| CertificateRevocationList::from_der(block.contents()).ok())
+            .collect();
         crls.into_iter().for_each(|crl| {
             self.add_crl(crl);
         });

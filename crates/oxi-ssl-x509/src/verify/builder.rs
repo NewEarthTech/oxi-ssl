@@ -83,6 +83,10 @@ pub(crate) struct Ledger {
     /// Whether a CRL issuer off the path validates to the trust anchor, by
     /// the issuer's and the anchor's DER.
     crl_paths: BTreeMap<(Vec<u8>, Vec<u8>), bool>,
+    /// Whether a certificate's signature verifies with the key of one off
+    /// the path that stands in for its issuer, by the certificate's DER and
+    /// the other's SubjectPublicKeyInfo.
+    vouchers: BTreeMap<(Vec<u8>, Vec<u8>), bool>,
 }
 
 impl Ledger {
@@ -93,6 +97,7 @@ impl Ledger {
             costs: BTreeMap::new(),
             crl_links: BTreeMap::new(),
             crl_paths: BTreeMap::new(),
+            vouchers: BTreeMap::new(),
         }
     }
 
@@ -179,6 +184,31 @@ impl Ledger {
             .public_key()
             .and_then(|public_key| crl.verify_signature(public_key));
         self.crl_links.insert(key, verdict);
+        Ok(verdict)
+    }
+
+    /// Whether `certificate`'s signature verifies with the key of `issuer`,
+    /// a certificate off the path; once per pair, and paid from the budget.
+    pub(crate) fn vouches(
+        &mut self,
+        certificate: &Facts<'_>,
+        issuer: &Facts<'_>,
+    ) -> Result<bool, ()> {
+        let spki = issuer.certificate.subject_public_key_info();
+        let key = (certificate.certificate.to_der().to_vec(), spki.to_vec());
+        if let Some(&verdict) = self.vouchers.get(&key) {
+            return Ok(verdict);
+        }
+        let mut cost = signature_cost(spki);
+        if !issuer.key_decoded() {
+            cost = cost.saturating_add(decode_cost(spki));
+        }
+        self.budget.spend(cost).map_err(|_| ())?;
+        let verdict = issuer
+            .public_key()
+            .and_then(|public_key| certificate.certificate.verify_signature(public_key))
+            .is_ok();
+        self.vouchers.insert(key, verdict);
         Ok(verdict)
     }
 

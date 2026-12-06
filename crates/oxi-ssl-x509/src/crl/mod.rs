@@ -533,6 +533,13 @@ pub(crate) struct EntryRef<'c> {
 }
 
 impl EntryRef<'_> {
+    /// Whether the entry carries extensions: whether anything follows its
+    /// serial number and revocation date.
+    pub(crate) fn has_extensions(&self) -> bool {
+        let mut fields = Reader::new(self.contents);
+        fields.read_element().is_ok() && fields.read_element().is_ok() && !fields.is_empty()
+    }
+
     /// The whole entry, decoded.
     pub(crate) fn decode(&self) -> Option<RevokedCertificate> {
         let mut writer = Writer::new();

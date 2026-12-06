@@ -8,16 +8,21 @@
 //! 1. A complete CRL is a candidate when its issuer's name is the
 //!    certificate's issuer's and a certificate with that name whose key its
 //!    authority key identifier allows can be found: the certificate's
-//!    issuer on the path, or else one in the pool or the store. Delta CRLs
-//!    are never candidates, and without `extended_crl` neither is a CRL
-//!    with onlySomeReasons, whatever reasons it lists, nor an indirect CRL.
+//!    issuer on the path, or, for a certificate the path does not hold the
+//!    issuer of, one in the pool or the store that the certificate's own
+//!    authority key identifier allows and whose key verifies its
+//!    signature. A CRL carrying a deltaCRLIndicator is never a candidate,
+//!    whatever its value, and without `extended_crl` neither is a CRL with
+//!    onlySomeReasons, whatever reasons it lists, nor an indirect CRL.
 //! 2. Candidates rank by: no critical extension left unprocessed, then in
 //!    scope, then current at the validation time, then the later
 //!    thisUpdate, then the order added.
 //! 3. With `use_deltas`, when the complete CRL or the certificate names a
-//!    freshest CRL, the first delta CRL of the same issuer and scope whose
-//!    base number is at most the complete CRL's number and whose own number
-//!    is above it updates the complete CRL.
+//!    freshest CRL, the first delta CRL of the same issuer, authority key
+//!    identifier and scope whose base number decodes and is at most the
+//!    complete CRL's number and whose own number is above it updates the
+//!    complete CRL. A complete CRL whose cRLNumber does not decode cannot be
+//!    matched with its deltas, so it is no candidate then.
 //!
 //! The chosen CRL is then checked, each failure reported in this order: no
 //! candidate (3); the issuer's keyUsage without cRLSign (35); out of scope
@@ -36,7 +41,7 @@ use oxi_ssl_asn1::DateTime;
 use crate::verify::builder::Ledger;
 use crate::verify::error::{VerifyError, VerifyErrorKind};
 use crate::verify::names::canonical;
-use crate::verify::store::StoredCrl;
+use crate::verify::store::{CrlKind, StoredCrl};
 use crate::verify::validate::Sink;
 use crate::verify::{Facts, TrustStore, VerifyOptions, akid_allows};
 use crate::{
@@ -131,7 +136,7 @@ pub(crate) fn check(
         }
         let delta = if options.use_deltas
             && (chosen.crl.freshest || certificate.freshest)
-            && let Some(base) = &chosen.crl.number
+            && let Ok(Some(base)) = &chosen.crl.number
         {
             match find_delta(&chosen, base, crls, ledger) {
                 Ok(delta) => delta,
@@ -186,10 +191,11 @@ pub(crate) fn check(
 }
 
 /// The entry of `crl` for the certificate `facts`, by serial number and,
-/// in an indirect CRL, by the certificate issuer each entry inherits from
-/// the last certificateIssuer before it (RFC 5280 section 5.3.3), and its
-/// reason: `Some(Unspecified)` for an entry without a reason or with one
-/// that does not decode, as both oracles revoke on it.
+/// in an indirect CRL, by the issuers each entry belongs to, which the
+/// store worked out when it took the CRL, and its reason:
+/// `Some(Unspecified)` for an entry without a reason or with one that does
+/// not decode, as both oracles revoke on it. A lookup compares serial
+/// numbers only, so its cost is the entries' count, which it pays first.
 fn lookup(
     crl: &StoredCrl,
     facts: &Facts<'_>,
@@ -200,45 +206,25 @@ fn lookup(
         .spend(LOOK.saturating_mul(u64::try_from(crl.crl.revoked_count()).unwrap_or(u64::MAX)))
         .map_err(|_| ())?;
     let serial = facts.certificate.serial_number().as_bytes();
-    let indirect = crl
-        .idp
-        .as_ref()
-        .is_ok_and(|idp| idp.as_ref().is_some_and(|idp| idp.indirect_crl));
-    let reason = |entry: &crate::RevokedCertificate| {
-        Some(
+    Ok(crl
+        .crl
+        .entries()
+        .enumerate()
+        .find(|(index, entry)| {
+            entry.serial == serial
+                && crl
+                    .entry_issuers
+                    .as_ref()
+                    .is_none_or(|issuers| issuers.lists(*index, &facts.issuer))
+        })
+        .and_then(|(_, entry)| entry.decode())
+        .map(|entry| {
             entry
                 .reason()
                 .ok()
                 .flatten()
-                .unwrap_or(CrlReason::Unspecified),
-        )
-    };
-    if !indirect {
-        return Ok(crl
-            .crl
-            .entries()
-            .find(|entry| entry.serial == serial)
-            .and_then(|entry| entry.decode())
-            .and_then(|entry| reason(&entry)));
-    }
-    let mut issuer = crl.issuer.clone();
-    for entry in crl.crl.entries() {
-        let Some(decoded) = entry.decode() else {
-            continue;
-        };
-        if let Ok(Some(names)) = decoded.certificate_issuer()
-            && let Some(GeneralName::DirectoryName(name)) = names
-                .0
-                .iter()
-                .find(|name| matches!(name, GeneralName::DirectoryName(_)))
-        {
-            issuer = canonical(name);
-        }
-        if entry.serial == serial && issuer == facts.issuer {
-            return Ok(reason(&decoded));
-        }
-    }
-    Ok(None)
+                .unwrap_or(CrlReason::Unspecified)
+        }))
 }
 
 /// What one revocation check reads.
@@ -256,7 +242,7 @@ enum CrlIssuer<'a> {
     /// Off the path. With `validate`, its own path must reach the same
     /// trust anchor (RFC 5280 section 6.3.3 (f)), as `-extended_crl`
     /// checks one; without, it is the certificate's own issuer, which the
-    /// path does not hold.
+    /// path does not hold, and whose key verifies the certificate.
     Other {
         facts: alloc::boxed::Box<Facts<'a>>,
         validate: bool,
@@ -278,15 +264,21 @@ impl<'a> CrlIssuer<'a> {
 
 /// The certificate named `name` (canonical) whose key `akid` allows, on
 /// the path above `depth`, or else among the certificates met and the
-/// store's.
+/// store's. With `signed`, the certificate must stand in for the issuer of
+/// `signed`, which the path does not hold: `signed`'s authority key
+/// identifier must allow it and its key must verify `signed`'s signature,
+/// a check paid from the budget and made once per pair.
 fn find_issuer<'a>(
     context: &Context<'_, '_, '_, 'a>,
     name: &[u8],
     akid: Option<&crate::AuthorityKeyIdentifier>,
+    signed: Option<&Facts<'_>>,
     ledger: &mut Ledger,
 ) -> Result<Option<(Option<usize>, Facts<'a>)>, ()> {
     let allows = |candidate: &Facts<'_>| {
-        candidate.subject == name && akid.is_none_or(|akid| akid_allows(akid, candidate))
+        candidate.subject == name
+            && akid.is_none_or(|akid| akid_allows(akid, candidate))
+            && signed.is_none_or(|signed| signed.authority_key_id_names(candidate))
     };
     let count = context
         .path
@@ -313,19 +305,26 @@ fn find_issuer<'a>(
         .sources
         .nodes
         .iter()
-        .find(|node| allows(node))
+        .filter(|node| allows(node))
         .map(|node| Facts::new(node.certificate, node.trusted, node.subject.clone()));
-    Ok(met
-        .or_else(|| {
-            context
-                .sources
-                .store
-                .anchors()
-                .iter()
-                .map(|anchor| Facts::new(&anchor.certificate, true, anchor.subject.clone()))
-                .find(|candidate| allows(candidate))
-        })
-        .map(|facts| (None, facts)))
+    let stored = context
+        .sources
+        .store
+        .anchors()
+        .iter()
+        .filter(|anchor| anchor.subject == name)
+        .map(|anchor| Facts::new(&anchor.certificate, true, anchor.subject.clone()))
+        .filter(|candidate| allows(candidate));
+    for candidate in met.chain(stored) {
+        let vouches = match signed {
+            Some(signed) => ledger.vouches(signed, &candidate)?,
+            None => true,
+        };
+        if vouches {
+            return Ok(Some((None, candidate)));
+        }
+    }
+    Ok(None)
 }
 
 /// What the scope checks read from the certificate being checked.
@@ -388,7 +387,7 @@ fn choose<'c, 'a>(
         .map_err(|_| ())?;
     let mut best: Option<Ranked<'c, 'a>> = None;
     for (index, crl) in crls.iter().enumerate() {
-        if crl.delta_base.is_some() {
+        if crl.kind != CrlKind::Complete {
             continue;
         }
         let Ok(idp) = &crl.idp else {
@@ -401,6 +400,9 @@ fn choose<'c, 'a>(
         }
         let reasons = some_reasons.map_or(ReasonFlags::ALL, ReasonFlags::bits) & ReasonFlags::ALL;
         if reasons & !covered == 0 {
+            continue;
+        }
+        if options.use_deltas && (crl.freshest || certificate.freshest) && crl.number.is_err() {
             continue;
         }
         let direct = crl.issuer == certificate.facts.issuer;
@@ -418,15 +420,23 @@ fn choose<'c, 'a>(
             {
                 CrlIssuer::Path(context.depth + 1)
             }
-            None if direct => match find_issuer(context, &crl.issuer, crl.akid.as_ref(), ledger)? {
-                Some((_, facts)) => CrlIssuer::Other {
-                    facts: alloc::boxed::Box::new(facts),
-                    validate: false,
-                },
-                None => continue,
-            },
+            None if direct => {
+                match find_issuer(
+                    context,
+                    &crl.issuer,
+                    crl.akid.as_ref(),
+                    Some(certificate.facts),
+                    ledger,
+                )? {
+                    Some((_, facts)) => CrlIssuer::Other {
+                        facts: alloc::boxed::Box::new(facts),
+                        validate: false,
+                    },
+                    None => continue,
+                }
+            }
             _ if options.extended_crl => {
-                match find_issuer(context, &crl.issuer, crl.akid.as_ref(), ledger)? {
+                match find_issuer(context, &crl.issuer, crl.akid.as_ref(), None, ledger)? {
                     Some((Some(depth), _)) => CrlIssuer::Path(depth),
                     Some((None, facts)) => CrlIssuer::Other {
                         facts: alloc::boxed::Box::new(facts),
@@ -602,7 +612,8 @@ fn current(crl: &StoredCrl, options: &VerifyOptions) -> Option<VerifyErrorKind> 
 }
 
 /// The first delta CRL that updates `chosen`, whose number is `base`, and
-/// its place in the store.
+/// its place in the store. A delta whose base number does not decode never
+/// does.
 fn find_delta<'c>(
     chosen: &Chosen<'c, '_>,
     base: &crate::CrlNumber,
@@ -617,10 +628,11 @@ fn find_delta<'c>(
         delta.issuer == chosen.crl.issuer
             && delta.akid == chosen.crl.akid
             && delta.idp == chosen.crl.idp
-            && delta
-                .delta_base
-                .as_ref()
-                .zip(delta.number.as_ref())
-                .is_some_and(|(delta_base, number)| delta_base <= base && number > base)
+            && match (&delta.kind, &delta.number) {
+                (CrlKind::Delta(Some(delta_base)), Ok(Some(number))) => {
+                    delta_base <= base && number > base
+                }
+                _ => false,
+            }
     }))
 }
