@@ -60,6 +60,7 @@ mod tests {
     fn help_lists_commands_on_stderr() {
         let (code, out, err) = run(&["help"], b"");
         let names = [
+            "ciphers",
             "crl",
             "dgst",
             "dhparam",
