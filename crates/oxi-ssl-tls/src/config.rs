@@ -368,10 +368,14 @@ pub trait KeyLog: Send + Sync {
 /// The versions offered by default, as OpenSSL 4.1.1 offers them.
 const DEFAULT_VERSIONS: [ProtocolVersion; 2] = [ProtocolVersion::Tls13, ProtocolVersion::Tls12];
 
-/// The suites in the order OpenSSL offers them by default.
-const DEFAULT_SUITES: [CipherSuite; 3] = [
-    CipherSuite::Aes256GcmSha384,
+/// The suites OpenSSL offers by default, ChaCha20-Poly1305 first where
+/// OpenSSL puts AES-256-GCM: this crate has no AES-NI, which would need
+/// `unsafe`, so its AES-256-GCM protects 16 KiB records 36 to 49 times
+/// slower than OpenSSL's, and ChaCha20-Poly1305 gives up nothing in
+/// security (ADR 0011).
+pub(crate) const DEFAULT_SUITES: [CipherSuite; 3] = [
     CipherSuite::ChaCha20Poly1305Sha256,
+    CipherSuite::Aes256GcmSha384,
     CipherSuite::Aes128GcmSha256,
 ];
 
@@ -387,6 +391,10 @@ const DEFAULT_GROUPS: [NamedGroup; 8] = [
 ];
 
 const DEFAULT_KEY_SHARES: [NamedGroup; 2] = [NamedGroup::X25519MlKem768, NamedGroup::X25519];
+
+/// The FFDHE groups of TLS 1.2's DHE suites, those OpenSSL 4.1.1 offers
+/// and takes by default.
+const DEFAULT_DHE_GROUPS: [NamedGroup; 2] = [NamedGroup::Ffdhe2048, NamedGroup::Ffdhe3072];
 
 /// Every supported scheme, post-quantum first, in the order the oracle's
 /// client lists them: the TLS 1.3 CertificateVerify schemes, and the
@@ -432,6 +440,8 @@ struct Common {
     encrypt_then_mac: bool,
     cipher_suites: Vec<CipherSuite>,
     groups: Vec<NamedGroup>,
+    /// The FFDHE groups of TLS 1.2's DHE and DHE_PSK suites (RFC 7919).
+    dhe_groups: Vec<NamedGroup>,
     signature_schemes: Vec<SignatureScheme>,
     alpn_protocols: Vec<Vec<u8>>,
     key_log: Option<Arc<dyn KeyLog>>,
@@ -448,6 +458,7 @@ impl Default for Common {
             encrypt_then_mac: true,
             cipher_suites: DEFAULT_SUITES.to_vec(),
             groups: DEFAULT_GROUPS.to_vec(),
+            dhe_groups: DEFAULT_DHE_GROUPS.to_vec(),
             signature_schemes: DEFAULT_SCHEMES.to_vec(),
             alpn_protocols: Vec::new(),
             key_log: None,
@@ -469,7 +480,12 @@ impl Common {
         let suites_ok = !self.cipher_suites.is_empty() && !has_duplicates(&self.cipher_suites);
         let groups_ok = !self.groups.is_empty()
             && !has_duplicates(&self.groups)
-            && self.groups.iter().all(|group| group.is_supported());
+            && self.groups.iter().all(|group| group.is_supported())
+            && !has_duplicates(&self.dhe_groups)
+            && self
+                .dhe_groups
+                .iter()
+                .all(|group| crate::tls12::dhe::ffdhe(*group).is_some());
         let schemes_ok = !self.signature_schemes.is_empty()
             && !has_duplicates(&self.signature_schemes)
             && self
@@ -574,13 +590,15 @@ impl ClientConfig {
     }
 
     /// The TLS 1.2 suites the client offers: those configured, without
-    /// the pre-shared-key ones when it has no pre-shared key.
+    /// the pre-shared-key ones when it has no pre-shared key, and without
+    /// the DHE ones when it has no FFDHE group.
     pub(crate) fn tls12_cipher_suites(&self) -> impl Iterator<Item = Tls12CipherSuite> + '_ {
         self.common
             .tls12_cipher_suites
             .iter()
             .copied()
             .filter(|suite| self.psk.is_some() || !suite.key_exchange().uses_psk())
+            .filter(|suite| !self.common.dhe_groups.is_empty() || !suite.key_exchange().uses_dhe())
     }
 
     /// Whether the client offers `suite`.
@@ -612,6 +630,18 @@ impl ClientConfig {
 
     pub(crate) fn groups(&self) -> &[NamedGroup] {
         &self.common.groups
+    }
+
+    /// The FFDHE groups the ClientHello lists (RFC 7919 §3): those set,
+    /// when the client offers TLS 1.2 alone and a DHE suite. A client that
+    /// offers TLS 1.3 too leaves them out, as its TLS 1.3 runs no FFDHE
+    /// group, and a TLS 1.3 server may pick any group listed.
+    pub(crate) fn offered_dhe_groups(&self) -> Option<&[NamedGroup]> {
+        let dhe = !self.offers(ProtocolVersion::Tls13)
+            && self
+                .tls12_cipher_suites()
+                .any(|suite| suite.key_exchange().uses_dhe());
+        dhe.then_some(&self.common.dhe_groups[..])
     }
 
     pub(crate) fn key_shares(&self) -> &[NamedGroup] {
@@ -700,8 +730,9 @@ impl ClientConfigBuilder {
         self
     }
 
-    /// The TLS 1.2 cipher suites, in preference order: every
-    /// [`Tls12CipherSuite`] in OpenSSL 4.1.1's DEFAULT order unless set.
+    /// The TLS 1.2 cipher suites to offer, in preference order:
+    /// [`Tls12CipherSuite::DEFAULT`] unless set, OpenSSL 4.1.1's DEFAULT
+    /// list with the ChaCha20-Poly1305 suites first.
     pub fn tls12_cipher_suites(mut self, suites: &[Tls12CipherSuite]) -> Self {
         self.config.common.tls12_cipher_suites = suites.to_vec();
         self
@@ -723,7 +754,9 @@ impl ClientConfigBuilder {
         self
     }
 
-    /// The TLS 1.3 cipher suites to offer, in preference order.
+    /// The TLS 1.3 cipher suites to offer, in preference order:
+    /// ChaCha20-Poly1305, AES-256-GCM, and AES-128-GCM unless set, OpenSSL
+    /// 4.1.1's three with ChaCha20-Poly1305 first.
     pub fn cipher_suites(mut self, suites: &[CipherSuite]) -> Self {
         self.config.common.cipher_suites = suites.to_vec();
         self
@@ -732,6 +765,21 @@ impl ClientConfigBuilder {
     /// The groups to offer in `supported_groups`, in preference order.
     pub fn groups(mut self, groups: &[NamedGroup]) -> Self {
         self.config.common.groups = groups.to_vec();
+        self
+    }
+
+    /// The FFDHE groups (RFC 7919) of TLS 1.2's DHE and DHE_PSK suites, in
+    /// preference order: by default ffdhe2048 and ffdhe3072, as OpenSSL
+    /// offers. A ClientHello of TLS 1.2 alone that offers a DHE suite lists
+    /// them in `supported_groups` after the groups above; one that offers
+    /// TLS 1.3 too leaves them out, as TLS 1.3 here runs no FFDHE group.
+    /// From a server, the client takes these and the MODP groups of RFC
+    /// 3526 of 2048 bits or more, which a server that does not know RFC
+    /// 7919 picks, and no other group. An empty list offers no DHE suite;
+    /// any other group than the five FFDHE ones fails
+    /// [`build`](Self::build).
+    pub fn dhe_groups(mut self, groups: &[NamedGroup]) -> Self {
+        self.config.common.dhe_groups = groups.to_vec();
         self
     }
 
@@ -1037,6 +1085,10 @@ impl ServerConfig {
         &self.common.groups
     }
 
+    pub(crate) fn dhe_groups(&self) -> &[NamedGroup] {
+        &self.common.dhe_groups
+    }
+
     pub(crate) fn signature_schemes(&self) -> &[SignatureScheme] {
         &self.common.signature_schemes
     }
@@ -1139,6 +1191,13 @@ impl ServerConfig {
         !self.psks.is_empty()
     }
 
+    /// The length of the random key that stands in for an identity the
+    /// server does not have: its first key's (32 with none, when no PSK
+    /// suite runs anyway).
+    pub(crate) fn stand_in_psk_len(&self) -> usize {
+        self.psks.first().map_or(32, |psk| psk.key().len())
+    }
+
     /// The pre-shared key under `identity`, if the server has one.
     pub(crate) fn psk_for(&self, identity: &[u8]) -> Option<&ExternalPsk> {
         self.psks.iter().find(|psk| psk.identity() == identity)
@@ -1194,8 +1253,12 @@ impl ServerConfigBuilder {
         self
     }
 
-    /// The TLS 1.2 cipher suites, in preference order: every
-    /// [`Tls12CipherSuite`] in OpenSSL 4.1.1's DEFAULT order unless set.
+    /// The TLS 1.2 cipher suites to accept, in preference order:
+    /// [`Tls12CipherSuite::DEFAULT`] unless set, OpenSSL 4.1.1's DEFAULT
+    /// list with the ChaCha20-Poly1305 suites first. The server picks the
+    /// first of these that the client offers and the server can run, where
+    /// OpenSSL's follows the client's order unless told otherwise
+    /// (SSL_CTX_set_options(3), `SSL_OP_CIPHER_SERVER_PREFERENCE`).
     pub fn tls12_cipher_suites(mut self, suites: &[Tls12CipherSuite]) -> Self {
         self.config.common.tls12_cipher_suites = suites.to_vec();
         self
@@ -1217,7 +1280,10 @@ impl ServerConfigBuilder {
         self
     }
 
-    /// The TLS 1.3 cipher suites to accept, in preference order.
+    /// The TLS 1.3 cipher suites to accept, in preference order:
+    /// ChaCha20-Poly1305, AES-256-GCM, and AES-128-GCM unless set. The
+    /// server picks the first of these that the client offers, where
+    /// OpenSSL's follows the client's order unless told otherwise.
     pub fn cipher_suites(mut self, suites: &[CipherSuite]) -> Self {
         self.config.common.cipher_suites = suites.to_vec();
         self
@@ -1229,6 +1295,18 @@ impl ServerConfigBuilder {
     /// HelloRetryRequest.
     pub fn groups(mut self, groups: &[NamedGroup]) -> Self {
         self.config.common.groups = groups.to_vec();
+        self
+    }
+
+    /// The FFDHE groups (RFC 7919) of TLS 1.2's DHE and DHE_PSK suites, in
+    /// preference order: by default ffdhe2048 and ffdhe3072, as OpenSSL
+    /// takes. A client that lists FFDHE groups gets the first of its own
+    /// that is here, or no DHE suite when none is (RFC 7919 §4); a client
+    /// that lists none gets the first here. An empty list takes no DHE
+    /// suite; any other group than the five FFDHE ones fails
+    /// [`build`](Self::build).
+    pub fn dhe_groups(mut self, groups: &[NamedGroup]) -> Self {
+        self.config.common.dhe_groups = groups.to_vec();
         self
     }
 

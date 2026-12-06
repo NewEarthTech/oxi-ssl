@@ -15,5 +15,6 @@ package oxi-ssl-tls
 scope src/tls
 root 5tls123prf3prf:secret.0
 root 12MasterSecret9key_block:self.0.val
+root 12key_exchange14take_premaster:block.0,length,random
 root 12key_exchange16select_premaster:block.0,random
 root 12key_exchange13psk_premaster:other_secret.0,psk.0

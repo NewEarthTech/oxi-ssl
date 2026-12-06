@@ -1079,6 +1079,85 @@ fn a_protected_handshake_record_over_2_14_bytes_is_taken() {
 }
 
 #[test]
+fn a_warning_before_the_server_hello_is_passed_over_by_a_client_that_offered_tls_1_2() {
+    // OpenSSL 4.1.1's server warns with unrecognized_name before its
+    // ServerHello when it does not know the client's server name, and
+    // OpenSSL's client goes on (RFC 6066 §3). A client that offered TLS 1.2
+    // reads an alert by TLS 1.2's rules until the ServerHello settles the
+    // version; one of TLS 1.3 alone, or after a HelloRetryRequest, by TLS
+    // 1.3's, where every alert but close_notify and user_canceled ends the
+    // connection (RFC 9846 §6).
+    let warning = record(21, &[1, 112]);
+    for (client_versions, server_versions, version) in [
+        (TLS12, TLS12, crate::ProtocolVersion::Tls12),
+        (BOTH, TLS12, crate::ProtocolVersion::Tls12),
+        (BOTH, BOTH, crate::ProtocolVersion::Tls13),
+    ] {
+        let pair = pair_with(
+            p256_key(126),
+            |c| c.protocol_versions(client_versions),
+            |s| s.protocol_versions(server_versions),
+        );
+        let (mut client, mut server, _) = connect(pair, 126);
+        server
+            .receive(&client.take_output(), NOW)
+            .expect("server answers");
+        let mut flight = warning.clone();
+        flight.extend(server.take_output());
+        client
+            .receive(&flight, NOW)
+            .expect("the warning passed over");
+        pump(&mut client, &mut server).expect("handshake");
+        assert_eq!(client.protocol_version(), Some(version));
+    }
+
+    // Five in a row pass, the sixth does not.
+    let pair = pair_with(p256_key(127), |c| c.protocol_versions(BOTH), |s| s);
+    let (mut client, _, _) = connect(pair, 127);
+    let _ = client.take_output();
+    let five: Vec<u8> = (0..5).flat_map(|_| warning.clone()).collect();
+    client.receive(&five, NOW).expect("five passed over");
+    assert_eq!(
+        client
+            .receive(&warning, NOW)
+            .expect_err("the sixth refused"),
+        Error::UnexpectedMessage
+    );
+
+    // A client of TLS 1.3 alone takes it as the end.
+    let tls13 = [crate::ProtocolVersion::Tls13];
+    let pair = pair_with(p256_key(128), |c| c.protocol_versions(&tls13), |s| s);
+    let (mut client, _, _) = connect(pair, 128);
+    let _ = client.take_output();
+    assert_eq!(
+        client.receive(&warning, NOW).expect_err("ends"),
+        Error::PeerAlert(AlertDescription::UnrecognizedName)
+    );
+
+    // After a HelloRetryRequest the version is TLS 1.3.
+    let pair = pair_with(
+        p256_key(129),
+        |c| {
+            c.protocol_versions(BOTH)
+                .key_shares(&[crate::NamedGroup::X25519])
+        },
+        |s| s.groups(&[crate::NamedGroup::Secp256r1]),
+    );
+    let (mut client, mut server, _) = connect(pair, 129);
+    server
+        .receive(&client.take_output(), NOW)
+        .expect("a HelloRetryRequest");
+    client
+        .receive(&server.take_output(), NOW)
+        .expect("a second ClientHello");
+    assert!(client.hello_retried());
+    assert_eq!(
+        client.receive(&warning, NOW).expect_err("ends"),
+        Error::PeerAlert(AlertDescription::UnrecognizedName)
+    );
+}
+
+#[test]
 fn a_warning_alert_still_ends_a_tls_1_3_connection() {
     use crate::{CipherSuite, Sealer, TrafficSecret};
     let pair = pair_with(
