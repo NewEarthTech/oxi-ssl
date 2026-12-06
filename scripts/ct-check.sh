@@ -130,16 +130,32 @@ for target in riscv64gc-unknown-linux-gnu x86_64-unknown-linux-gnu; do
       rooted+=(--rooted "$name:${package//-/_}:$spec")
     done <<<"$resolved"
   done
+  # The scans run CARGO_BUILD_JOBS at a time, each into its own file, and
+  # print in order.
+  results=$(mktemp -d)
+  ran=()
   for scan in "${scans[@]}"; do
     name=$(basename "$scan" .scan)
     [ "$#" -eq 0 ] || [[ " $* " == *" $name "* ]] || continue
     package=${packages[$name]}
     eval "args=(${arguments[$name]})"
     eval "specs=(${roots[$name]})"
-    echo "$name, $target:"
-    python3 scripts/ct-taint.py "$out/$target-$package.ll" "${args[@]}" "${specs[@]}" \
-      "${rooted[@]}" || status=1
+    while [ "$(jobs -rp | wc -l)" -ge "$CARGO_BUILD_JOBS" ]; do wait -n || true; done
+    (
+      code=0
+      python3 scripts/ct-taint.py "$out/$target-$package.ll" "${args[@]}" "${specs[@]}" \
+        "${rooted[@]}" >"$results/$name" 2>&1 || code=$?
+      echo "$code" >"$results/$name.status"
+    ) &
+    ran+=("$name")
   done
+  wait
+  for name in "${ran[@]}"; do
+    echo "$name, $target:"
+    cat "$results/$name"
+    [ "$(cat "$results/$name.status")" = 0 ] || status=1
+  done
+  rm -rf "$results"
   [ "$draws" = no ] || python3 scripts/ct-draws.py "$target" || status=1
 done
 exit "$status"
