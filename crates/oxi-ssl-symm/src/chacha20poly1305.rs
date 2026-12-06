@@ -15,8 +15,10 @@ use crate::{Error, Poly1305};
 /// 2^32 − 1 (RFC 8439 §2.8).
 const MAX_PLAINTEXT_LEN: u64 = ((1 << 32) - 1) * 64;
 
-/// The stack a seal or open may use, in 64-bit words: one and a half times
-/// the deepest a release build on x86-64 reaches (1607 bytes).
+/// The stack a seal or open may use, in 64-bit words: at least one and a
+/// half times the deepest a release build on x86-64 reaches (928 bytes, and
+/// 1456 in an x86-64-v3 build, whose eight-block pass spills 32-byte
+/// registers).
 const STACK_WORDS: usize = 304;
 
 /// The ChaCha20-Poly1305 AEAD of RFC 8439 §2.8, the record cipher of the

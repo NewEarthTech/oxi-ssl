@@ -20,7 +20,7 @@ use crate::stack::wiping_stack;
 const BLOCK_LEN: usize = 16;
 
 /// The stack a Poly1305 operation may use, in 64-bit words: one and a half
-/// times the deepest a release build on x86-64 reaches (200 bytes).
+/// times the deepest a release build on x86-64 reaches (192 bytes).
 const STACK_WORDS: usize = 40;
 
 /// The key, the accumulator, and the buffered message bytes, in the one heap

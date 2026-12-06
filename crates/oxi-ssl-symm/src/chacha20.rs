@@ -28,8 +28,9 @@ const END: u64 = 1 << 32;
 /// "expand 32-byte k", RFC 8439 §2.3.
 const CONSTANTS: [u32; 4] = [0x6170_7865, 0x3320_646e, 0x7962_2d32, 0x6b20_6574];
 
-/// The stack a ChaCha20 operation may use, in 64-bit words: one and a half
-/// times the deepest a release build on x86-64 reaches (1063 bytes).
+/// The stack a ChaCha20 operation may use, in 64-bit words: at least one
+/// and a half times the deepest a release build on x86-64 reaches (656
+/// bytes, and 912 in an x86-64-v3 build).
 const STACK_WORDS: usize = 200;
 
 /// The key and nonce as little-endian words. Zeroized on drop.
@@ -127,8 +128,7 @@ fn rounds(x: &mut [u32; 16]) {
 /// of dependent operations, so the code is shaped for the loop vectorizer.
 ///
 /// The state lives in registers and in the spills the compiler makes, which
-/// the stack wipe around every caller clears. Zeroizing it here would write
-/// it to memory with volatile stores, which the vectorizer refuses.
+/// the stack wipe around every caller clears.
 fn blocks<const L: usize>(input: &KeyNonce, counter: u32, out: &mut [[u8; BLOCK_LEN]; L]) {
     for (lane, block) in out.iter_mut().enumerate() {
         let mut initial = [0u32; 16];
@@ -138,8 +138,22 @@ fn blocks<const L: usize>(input: &KeyNonce, counter: u32, out: &mut [[u8; BLOCK_
         initial[13..].copy_from_slice(&input.nonce);
         let mut x = initial;
         rounds(&mut x);
-        for ((bytes, word), start) in block.as_chunks_mut::<4>().0.iter_mut().zip(x).zip(initial) {
-            *bytes = word.wrapping_add(start).to_le_bytes();
+        for ((bytes, word), start) in block
+            .as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+            .zip(&x)
+            .zip(&initial)
+        {
+            *bytes = word.wrapping_add(*start).to_le_bytes();
+        }
+        // An unoptimized build keeps both arrays in stack slots deeper than
+        // the stack wipe reaches, so it clears them here. An optimized build
+        // keeps them in registers and the wipe's region, and must not take
+        // their address, which would stop the vectorizer.
+        if cfg!(debug_assertions) {
+            x.zeroize();
+            initial.zeroize();
         }
     }
 }
