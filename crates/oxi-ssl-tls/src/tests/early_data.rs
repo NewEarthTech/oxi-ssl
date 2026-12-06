@@ -7,7 +7,7 @@ use alloc::vec::Vec;
 
 use super::refusals::{record, records};
 use super::resumption::{resumable, run, session, session_at, ticket_key};
-use super::{NOW, Pair, ml_dsa_key, pair_with, pump};
+use super::{NOW, Pair, connect, ml_dsa_key, pair_with, pump};
 use crate::{
     ClientConfigBuilder, ContentType, EarlyData, Error, NamedGroup, Sealer, ServerConfigBuilder,
     SessionStore, TrafficSecret, UnixTime,
@@ -43,6 +43,46 @@ fn with_server(
         server: Arc::clone(&other.server),
         ..pair
     }
+}
+
+#[test]
+fn a_client_logs_its_secrets_when_and_in_the_order_openssls_does() {
+    // OpenSSL 4.1.1's client logs the server's handshake secret at the
+    // ServerHello and its own after the server's Finished, so a refused
+    // server flight leaves the server's alone (`tls13-oracle.md`).
+    const FULL: [&str; 5] = [
+        "SERVER_HANDSHAKE_TRAFFIC_SECRET",
+        "EXPORTER_SECRET",
+        "SERVER_TRAFFIC_SECRET_0",
+        "CLIENT_HANDSHAKE_TRAFFIC_SECRET",
+        "CLIENT_TRAFFIC_SECRET_0",
+    ];
+    let pair = pair_with(ml_dsa_key(40), |c| c, |s| s);
+    let (mut client, mut server, pair) = connect(pair, 505);
+    pump(&mut client, &mut server).expect("handshake");
+    assert_eq!(pair.client_log.labels(), FULL);
+
+    let pair = pair_with(ml_dsa_key(40), |c| c, |s| s);
+    let (mut client, mut server, pair) = connect(pair, 506);
+    server
+        .receive(&client.take_output(), NOW)
+        .expect("server answers");
+    let mut flight = server.take_output();
+    let last = flight.len() - 1;
+    flight[last] ^= 1;
+    assert!(client.receive(&flight, NOW).is_err());
+    assert_eq!(pair.client_log.labels(), FULL[..1]);
+
+    // With 0-RTT data, the two early secrets come first.
+    let pair = early_pair(16_384, |c| c, |s| s);
+    let before = pair.client_log.labels().len();
+    let (mut client, mut server) = session(&pair, 507);
+    client.send_early_data(b"early").expect("sends");
+    pump(&mut client, &mut server).expect("handshake");
+    assert_eq!(client.early_data(), EarlyData::Accepted);
+    let early = ["EARLY_EXPORTER_SECRET", "CLIENT_EARLY_TRAFFIC_SECRET"];
+    let expected: Vec<&str> = early.iter().chain(FULL.iter()).copied().collect();
+    assert_eq!(pair.client_log.labels()[before..], expected);
 }
 
 #[test]
