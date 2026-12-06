@@ -280,6 +280,8 @@ struct ConnectionFacts {
     peer_scheme: Option<SignatureScheme>,
     extended_master_secret: bool,
     encrypt_then_mac: bool,
+    requested_schemes: Option<Vec<u16>>,
+    requested_types: Option<Vec<u8>>,
 }
 
 fn facts(connection: &Connection) -> ConnectionFacts {
@@ -291,7 +293,36 @@ fn facts(connection: &Connection) -> ConnectionFacts {
         peer_scheme: connection.peer_signature_scheme(),
         extended_master_secret: connection.extended_master_secret(),
         encrypt_then_mac: connection.encrypt_then_mac(),
+        requested_schemes: connection
+            .requested_signature_schemes()
+            .map(<[u16]>::to_vec),
+        requested_types: connection.requested_certificate_types().map(<[u8]>::to_vec),
     }
+}
+
+/// The signature schemes of the CertificateRequest `s_server -trace`
+/// printed, in its order, and its certificate types.
+fn traced_request(trace: &str) -> (Vec<u16>, Vec<u8>) {
+    let mut lines = trace
+        .lines()
+        .skip_while(|line| !line.contains("CertificateRequest, Length"));
+    let _ = lines
+        .by_ref()
+        .find(|line| line.contains("certificate_types"));
+    let types = lines
+        .by_ref()
+        .map_while(|line| {
+            let (_, code) = line.trim().strip_suffix(')')?.rsplit_once('(')?;
+            code.parse().ok()
+        })
+        .collect();
+    let schemes = lines
+        .map_while(|line| {
+            let (_, hex) = line.trim().strip_suffix(')')?.rsplit_once("(0x")?;
+            u16::from_str_radix(hex, 16).ok()
+        })
+        .collect();
+    (schemes, types)
 }
 
 /// Runs `s_server` with `args`, `-trace`, and `-keylogfile`, connects an
@@ -987,6 +1018,11 @@ fn client_authentication_both_roles() {
             let run = as_client(oracle, &dir, &tag, args, config, get_page);
             assert!(run.connection.local_scheme.is_some(), "{tag}");
             assert!(run.output.contains("CertificateVerify"), "{tag}");
+            let (schemes, types) = traced_request(&run.output);
+            assert!(schemes.len() > 10, "{tag}: {schemes:?}");
+            assert_eq!(types, [1, 2, 64], "{tag}: rsa_sign, dss_sign, ecdsa_sign");
+            assert_eq!(run.connection.requested_schemes, Some(schemes), "{tag}");
+            assert_eq!(run.connection.requested_types, Some(types), "{tag}");
 
             let mut args = verifying12(ECDSA);
             args.extend(client.args());

@@ -444,6 +444,36 @@ fn client_authentication_succeeds_when_required() {
 }
 
 #[test]
+fn a_client_reports_the_schemes_the_certificate_request_named() {
+    let schemes = [
+        SignatureScheme::Ed25519,
+        SignatureScheme::MlDsa44,
+        SignatureScheme::EcdsaSecp256r1Sha256,
+    ];
+    let codes: Vec<u16> = schemes.iter().map(|scheme| scheme.code()).collect();
+    let (client_certified, client_verifier) = identity(ml_dsa_key(9), 2);
+    let pair = pair_with(
+        p256_key(8),
+        |c| c.client_certificate(client_certified),
+        |s| {
+            s.client_auth(ClientAuth::Optional(client_verifier))
+                .signature_schemes(&schemes)
+        },
+    );
+    let (client, server, _) = handshake(pair);
+    assert_eq!(client.requested_signature_schemes(), Some(&codes[..]));
+    assert_eq!(
+        client.requested_certificate_types(),
+        None,
+        "TLS 1.3 has none"
+    );
+    assert_eq!(server.requested_signature_schemes(), None);
+    // No request, nothing to report.
+    let (client, _, _) = handshake(pair_with(p256_key(8), |c| c, |s| s));
+    assert_eq!(client.requested_signature_schemes(), None);
+}
+
+#[test]
 fn a_client_without_a_certificate_is_refused_when_one_is_required() {
     let (_, client_verifier) = identity(ml_dsa_key(10), 2);
     let pair = pair_with(

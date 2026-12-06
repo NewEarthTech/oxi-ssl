@@ -399,7 +399,7 @@ const DEFAULT_DHE_GROUPS: [NamedGroup; 2] = [NamedGroup::Ffdhe2048, NamedGroup::
 /// Every supported scheme, post-quantum first, in the order the oracle's
 /// client lists them: the TLS 1.3 CertificateVerify schemes, and the
 /// `rsa_pkcs1` ones TLS 1.2 signs with too.
-const DEFAULT_SCHEMES: [SignatureScheme; 29] = [
+pub(crate) const DEFAULT_SCHEMES: [SignatureScheme; 29] = [
     SignatureScheme::MlDsa65,
     SignatureScheme::MlDsa87,
     SignatureScheme::MlDsa44,

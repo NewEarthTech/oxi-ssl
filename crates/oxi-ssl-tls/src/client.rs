@@ -472,7 +472,7 @@ impl State {
                 state.handle(body, encoded, cx)
             }
             (Self::CertificateOrRequest(state), kind::CERTIFICATE_REQUEST) => {
-                state.handle_request(body, encoded)
+                state.handle_request(body, encoded, cx)
             }
             (Self::CertificateOrRequest(state), kind::CERTIFICATE) => {
                 certificate(state.shared, None, body, encoded, cx)
@@ -881,7 +881,12 @@ pub(crate) struct WaitCertificateOrRequest {
 }
 
 impl WaitCertificateOrRequest {
-    fn handle_request(mut self, body: &[u8], encoded: &[u8]) -> Result<Phase, Error> {
+    fn handle_request(
+        mut self,
+        body: &[u8],
+        encoded: &[u8],
+        cx: &mut Context<'_>,
+    ) -> Result<Phase, Error> {
         let request = CertificateRequest::decode(body)?;
         if !request.context.is_empty() {
             return Err(Error::IllegalParameter);
@@ -890,7 +895,9 @@ impl WaitCertificateOrRequest {
             .extensions
             .get(SIGNATURE_ALGORITHMS)
             .ok_or(Error::MissingExtension)?;
-        let schemes = read_scheme_list(schemes)?.iter().collect();
+        let list = read_scheme_list(schemes)?;
+        cx.session.requested_schemes = Some(list.iter().collect());
+        let schemes = list.iter().collect();
         self.shared.transcript.add(encoded);
         Ok(client_phase(WaitCertificate {
             shared: self.shared,
