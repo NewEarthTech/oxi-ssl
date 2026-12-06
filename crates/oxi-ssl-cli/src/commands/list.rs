@@ -463,7 +463,7 @@ mod tests {
         let (_, out, _) = run(&["list", "-1", "-digest-commands", "-commands"], b"");
         assert!(
             out.starts_with(
-                "dgst\nenc\ngenpkey\nhelp\nlist\npkey\npkeyparam\npkeyutl\nrand\ns_client\ns_server\nsess_id\nverify\nversion\nx509\n\nsha1\n"
+                "cms\ncrl2pkcs7\ndgst\nenc\ngenpkey\nhelp\nlist\npkcs7\npkey\npkeyparam\npkeyutl\nrand\ns_client\ns_server\nsess_id\nsmime\nverify\nversion\nx509\n\nsha1\n"
             ),
             "{out}"
         );

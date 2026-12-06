@@ -175,7 +175,7 @@ fn colon_hex(bytes: &[u8], upper: bool) -> String {
 
 /// A hex dump of `bytes`, `per_line` octets to a line indented by
 /// `width`, every line but the last ending in `:`.
-fn dump(out: &mut Vec<u8>, bytes: &[u8], width: usize, per_line: usize) {
+pub(crate) fn dump(out: &mut Vec<u8>, bytes: &[u8], width: usize, per_line: usize) {
     let lines = bytes.chunks(per_line).count();
     for (index, line) in bytes.chunks(per_line).enumerate() {
         indent(out, width);
@@ -288,7 +288,7 @@ fn magnitude(bytes: &[u8]) -> Vec<u8> {
 }
 
 /// The name of a signature algorithm as `-text` prints it.
-fn signature_name(algorithm: &SignatureAlgorithm) -> String {
+pub(crate) fn signature_name(algorithm: &SignatureAlgorithm) -> String {
     match algorithm {
         SignatureAlgorithm::RsaPss(_) => "rsassaPss".to_string(),
         _ => match algorithm.algorithm() {
@@ -300,7 +300,7 @@ fn signature_name(algorithm: &SignatureAlgorithm) -> String {
 
 /// The RSASSA-PSS parameter lines a signature algorithm prints after its
 /// name, at `width`.
-fn pss_lines(out: &mut Vec<u8>, algorithm: &SignatureAlgorithm, width: usize) {
+pub(crate) fn pss_lines(out: &mut Vec<u8>, algorithm: &SignatureAlgorithm, width: usize) {
     let SignatureAlgorithm::RsaPss(parameters) = algorithm else {
         return;
     };
