@@ -4,7 +4,10 @@ mod dgst;
 mod enc;
 mod genpkey;
 mod help;
+mod kdf;
 mod list;
+mod mac;
+mod params;
 mod pkey;
 mod pkeyparam;
 mod pkeyutl;
@@ -52,8 +55,16 @@ pub const STANDARD: &[Command] = &[
         run: help::run,
     },
     Command {
+        name: "kdf",
+        run: kdf::run,
+    },
+    Command {
         name: "list",
         run: list::run,
+    },
+    Command {
+        name: "mac",
+        run: mac::run,
     },
     Command {
         name: "pkey",
