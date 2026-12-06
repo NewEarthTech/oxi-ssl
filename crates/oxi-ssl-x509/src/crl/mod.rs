@@ -131,6 +131,19 @@ impl RevokedCertificate {
         self.extensions.find()
     }
 
+    /// The certificateIssuer as both oracles read it, or `None` without
+    /// one: the first BER element of its value ([`value_as_read`]); `Err`
+    /// when there is none or it is no GeneralNames.
+    pub(crate) fn certificate_issuer_as_read(&self) -> Result<Option<CertificateIssuer>, ()> {
+        match self.extensions.get(&CertificateIssuer::OID) {
+            None => Ok(None),
+            Some(extension) => match value_as_read(extension, GENERAL_NAMES_IMPLICIT) {
+                Some(Ok(issuer)) => Ok(Some(issuer)),
+                Some(Err(())) | None => Err(()),
+            },
+        }
+    }
+
     fn decode(reader: &mut Reader<'_>) -> Result<Self, Error> {
         let mut fields = reader.read_sequence()?;
         let serial_number = SerialNumber::from_integer(fields.read::<Integer<'_>>()?);
@@ -215,10 +228,12 @@ impl CertificateRevocationList {
     /// Parses DER that holds one CRL and nothing after it.
     ///
     /// BER is read too, as both oracles read it: long-form and indefinite
-    /// lengths and the other encodings X.690 lets BER choose. The fields
-    /// are read from the CRL's DER rewriting, the signature is checked over
-    /// the TBSCertList as read, and [`CertificateRevocationList::to_der`]
-    /// gives back the bytes read. A signature algorithm whose parameters
+    /// lengths and the other encodings X.690 lets BER choose, with
+    /// constructed strings at most six deep, and a signatureValue in
+    /// segments read as the octets of its segments joined, each segment's
+    /// unused-bits octet included. The fields are read from the CRL's DER
+    /// rewriting, the signature is checked over the TBSCertList as read,
+    /// and [`CertificateRevocationList::to_der`] gives back the bytes read. A signature algorithm whose parameters
     /// break its rule (NULL with Ed25519) reads as
     /// [`SignatureAlgorithm::Unknown`], so the CRL loads, as in both
     /// oracles, and its signature never verifies: both fail it (8) when the
@@ -232,7 +247,10 @@ impl CertificateRevocationList {
     /// deltaCRLIndicator included, as both oracles refuse to load such a
     /// CRL; [`Error::InvalidValue`] for a certificateIssuer entry in a CRL
     /// that is not indirect (RFC 5280 section 5.3.3), which both oracles
-    /// refuse to load; and the errors of [`Extensions`]. The version field
+    /// refuse to load, and for an authorityKeyIdentifier whose value starts
+    /// with a BER element that is no AuthorityKeyIdentifier, which both
+    /// oracles read as naming a key or as none, depending on the encoding;
+    /// and the errors of [`Extensions`]. The version field
     /// is read as [`CrlVersion`] says, whatever it holds.
     pub fn from_der(der: &[u8]) -> Result<Self, Error> {
         let mut whole = Reader::new(der);
@@ -249,16 +267,51 @@ impl CertificateRevocationList {
 
     /// The CRL `ber` holds when it is BER but not DER, read from its DER
     /// rewriting with the TBSCertList kept as read; `None` when it is not.
+    ///
+    /// It is read as both oracles read it. Constructed strings nest at most
+    /// [`MAX_STRING_NESTING`] deep, past which neither oracle loads the
+    /// CRL. A signatureValue in segments is the octets of its segments
+    /// joined, each segment's unused-bits octet included, then read as one
+    /// BIT STRING: both oracles verify one segment, or two whose second
+    /// lacks that octet, and fail two whole segments (8). A constructed BIT
+    /// STRING anywhere else, which only a name could hold, is refused.
     fn from_ber(ber: &[u8]) -> Option<Self> {
-        let limit = ber.len().saturating_mul(2).saturating_add(64);
-        let der = oxi_ssl_asn1::ber_to_der(ber, &[], limit).ok()?;
+        let outer = ber_extent(ber, 0).ok()?;
+        if ber.first() != Some(&0x30) || outer.total != ber.len() {
+            return None;
+        }
+        let body = ber.get(outer.header..outer.end)?;
+        let tbs_len = ber_extent(body, 0).ok()?.total;
+        let signed = tbs_len.checked_add(ber_extent(body.get(tbs_len..)?, 0).ok()?.total)?;
+        let signed_part = body.get(..signed)?;
+        strings_nest_within(signed_part, 0, 0)?;
+        let rest = body.get(signed..)?;
+        let signature_len = ber_extent(rest, 0).ok()?.total;
+        let signature = rest.get(..signature_len)?;
+        let mut rewritten = Vec::with_capacity(ber.len().saturating_add(4));
+        rewritten.extend_from_slice(&[0x30, 0x80]);
+        rewritten.extend_from_slice(signed_part);
+        if signature.first() == Some(&0x23) {
+            let mut joined = Vec::with_capacity(signature.len());
+            join_bit_string(signature, 1, &mut joined)?;
+            let mut writer = Writer::new();
+            writer.element(Tag::BIT_STRING, &joined);
+            rewritten.extend_from_slice(&writer.into_vec());
+        } else {
+            rewritten.extend_from_slice(signature);
+        }
+        rewritten.extend_from_slice(rest.get(signature_len..)?);
+        rewritten.extend_from_slice(&[0, 0]);
+        let limit = rewritten.len().saturating_mul(2).saturating_add(64);
+        let der = oxi_ssl_asn1::ber_to_der(&rewritten, &[], limit).ok()?;
         if der.as_slice() == ber {
             return None;
         }
-        let (header, _) = ber_extent(ber, 0)?;
-        let (_, tbs_len) = ber_extent(ber.get(header..)?, 0)?;
         let mut crl = Self::parse(der.to_vec()).ok()?;
-        crl.ber = Some((ber.to_vec(), header..header.checked_add(tbs_len)?));
+        crl.ber = Some((
+            ber.to_vec(),
+            outer.header..outer.header.checked_add(tbs_len)?,
+        ));
         Some(crl)
     }
 
@@ -347,6 +400,11 @@ impl CertificateRevocationList {
         der_structure::<IssuingDistributionPoint>(&extensions)?;
         der_structure::<CrlNumber>(&extensions)?;
         der_structure::<DeltaCrlIndicator>(&extensions)?;
+        if let Some(extension) = extensions.get(&AuthorityKeyIdentifier::OID)
+            && let Some(Err(())) = value_as_read::<AuthorityKeyIdentifier>(extension, AKID_IMPLICIT)
+        {
+            return Err(Error::InvalidValue);
+        }
         let indirect = extensions
             .find::<IssuingDistributionPoint>()
             .is_ok_and(|idp| idp.is_some_and(|idp| idp.indirect_crl));
@@ -514,6 +572,19 @@ impl CertificateRevocationList {
         self.extensions.find()
     }
 
+    /// The authorityKeyIdentifier as both oracles read it: the first BER
+    /// element of its value ([`value_as_read`]), or `None` without one or
+    /// when the value is empty or cut short, which both oracles take for
+    /// none. A CRL whose value holds an element that is no
+    /// AuthorityKeyIdentifier does not read
+    /// ([`CertificateRevocationList::from_der`]).
+    pub(crate) fn authority_key_identifier_as_read(&self) -> Option<AuthorityKeyIdentifier> {
+        self.extensions
+            .get(&AuthorityKeyIdentifier::OID)
+            .and_then(|extension| value_as_read(extension, AKID_IMPLICIT))
+            .and_then(Result::ok)
+    }
+
     /// The freshestCRL, or `None` without one.
     ///
     /// # Errors
@@ -559,27 +630,48 @@ impl CertificateRevocationList {
     }
 }
 
-/// The length of the header and of the whole of the BER element `input`
-/// starts with, indefinite lengths included, nesting at most 64 deep.
-fn ber_extent(input: &[u8], depth: usize) -> Option<(usize, usize)> {
+/// Where a BER element lies at the start of some input: its contents
+/// start at `header` and end at `end`, and the whole element at `total`,
+/// after the end-of-contents octets of an indefinite length.
+struct Extent {
+    header: usize,
+    end: usize,
+    total: usize,
+}
+
+/// Why no BER element was found at the start of some input.
+#[derive(Debug, PartialEq, Eq)]
+enum NoElement {
+    /// The input ends before the element does: none is there to read.
+    CutShort,
+    /// The octets are not BER this reader takes: an identifier of more than
+    /// five octets, more than eight length octets, an indefinite length on
+    /// a primitive element, or nesting past 64.
+    Refused,
+}
+
+/// Where the BER element `input` starts with lies, indefinite lengths
+/// included, nesting at most 64 deep.
+fn ber_extent(input: &[u8], depth: usize) -> Result<Extent, NoElement> {
+    let octet = |at: usize| input.get(at).copied().ok_or(NoElement::CutShort);
     if depth > 64 {
-        return None;
+        return Err(NoElement::Refused);
     }
-    let first = *input.first()?;
+    let first = octet(0)?;
     let mut at = 1;
     if first & 0x1f == 0x1f {
         loop {
-            let octet = *input.get(at)?;
+            let next = octet(at)?;
             at += 1;
-            if octet & 0x80 == 0 {
+            if next & 0x80 == 0 {
                 break;
             }
             if at > 6 {
-                return None;
+                return Err(NoElement::Refused);
             }
         }
     }
-    let length = *input.get(at)?;
+    let length = octet(at)?;
     at += 1;
     let contents = match length {
         0x80 if first & 0x20 != 0 => None,
@@ -588,26 +680,140 @@ fn ber_extent(input: &[u8], depth: usize) -> Option<(usize, usize)> {
             let mut value = 0usize;
             for _ in 0..usize::from(length & 0x7f) {
                 value = value
-                    .checked_mul(256)?
-                    .checked_add(usize::from(*input.get(at)?))?;
+                    .checked_mul(256)
+                    .and_then(|value| value.checked_add(usize::from(*input.get(at)?)))
+                    .ok_or(NoElement::CutShort)?;
                 at += 1;
             }
             Some(value)
         }
-        _ => return None,
+        _ => return Err(NoElement::Refused),
     };
     let header = at;
-    let total = match contents {
-        Some(contents) => at.checked_add(contents)?,
+    let (end, total) = match contents {
+        Some(contents) => {
+            let total = at.checked_add(contents).ok_or(NoElement::CutShort)?;
+            (total, total)
+        }
         None => loop {
-            let rest = input.get(at..)?;
+            let rest = input.get(at..).ok_or(NoElement::CutShort)?;
             if rest.starts_with(&[0, 0]) {
-                break at.checked_add(2)?;
+                break (at, at.checked_add(2).ok_or(NoElement::CutShort)?);
             }
-            at = at.checked_add(ber_extent(rest, depth + 1)?.1)?;
+            at = at
+                .checked_add(ber_extent(rest, depth + 1)?.total)
+                .ok_or(NoElement::CutShort)?;
         },
     };
-    (total <= input.len()).then_some((header, total))
+    if total > input.len() {
+        return Err(NoElement::CutShort);
+    }
+    Ok(Extent { header, end, total })
+}
+
+/// How deep constructed strings nest in a CRL that both oracles load: at
+/// seven segments within segments neither does.
+const MAX_STRING_NESTING: usize = 6;
+
+/// Whether the BER elements `input` holds, inside `strings` constructed
+/// strings and `depth` constructed elements, nest constructed strings at
+/// most [`MAX_STRING_NESTING`] deep and hold no constructed BIT STRING.
+fn strings_nest_within(input: &[u8], strings: usize, depth: usize) -> Option<()> {
+    if depth > 64 {
+        return None;
+    }
+    let mut rest = input;
+    while !rest.is_empty() {
+        let extent = ber_extent(rest, 0).ok()?;
+        let tag = *rest.first()?;
+        if tag & 0x20 != 0 {
+            let string = tag & 0xc0 == 0 && is_string(tag & 0x1f);
+            if tag == 0x23 || (string && strings >= MAX_STRING_NESTING) {
+                return None;
+            }
+            strings_nest_within(
+                rest.get(extent.header..extent.end)?,
+                if string { strings + 1 } else { 0 },
+                depth + 1,
+            )?;
+        }
+        rest = rest.get(extent.total..)?;
+    }
+    Some(())
+}
+
+/// Whether a universal tag number is that of a type whose BER encoding may
+/// be in segments: OCTET STRING, ObjectDescriptor, the character strings,
+/// UTCTime and GeneralizedTime (X.690 8.7 and 8.23).
+const fn is_string(number: u8) -> bool {
+    matches!(number, 4 | 7 | 12 | 18..=28 | 30)
+}
+
+/// Appends to `joined` the octets of the BIT STRING `input` starts with,
+/// the `layer`th constructed string from the outside, as both oracles read
+/// one in segments: the contents of every primitive segment, its
+/// unused-bits octet included, in order. `None` for a segment that is not
+/// a BIT STRING, or nesting past [`MAX_STRING_NESTING`].
+fn join_bit_string(input: &[u8], layer: usize, joined: &mut Vec<u8>) -> Option<()> {
+    let extent = ber_extent(input, 0).ok()?;
+    let contents = input.get(extent.header..extent.end)?;
+    match input.first()? {
+        0x03 => joined.extend_from_slice(contents),
+        0x23 if layer <= MAX_STRING_NESTING => {
+            let mut rest = contents;
+            while !rest.is_empty() {
+                let segment = ber_extent(rest, 0).ok()?.total;
+                join_bit_string(rest.get(..segment)?, layer + 1, joined)?;
+                rest = rest.get(segment..)?;
+            }
+        }
+        _ => return None,
+    }
+    Some(())
+}
+
+/// The context-specific tags of an AuthorityKeyIdentifier's components that
+/// stand for a string type: `keyIdentifier [0] IMPLICIT OCTET STRING`.
+const AKID_IMPLICIT: &[(u32, Tag)] = &[(0, Tag::OCTET_STRING)];
+
+/// The context-specific tags of a GeneralName that stand for a string type
+/// (RFC 5280 section 4.2.1.6): rfc822Name, dNSName and
+/// uniformResourceIdentifier (IA5String) and iPAddress (OCTET STRING).
+const GENERAL_NAMES_IMPLICIT: &[(u32, Tag)] = &[
+    (1, Tag::IA5_STRING),
+    (2, Tag::IA5_STRING),
+    (6, Tag::IA5_STRING),
+    (7, Tag::OCTET_STRING),
+];
+
+/// The value of `extension`, of kind `T`, as both oracles read it: the
+/// first BER element of its extnValue, rewritten as DER
+/// ([`oxi_ssl_asn1::ber_to_der`], with `implicit` its context-specific
+/// string tags), whatever follows it. `None` when the value starts with no
+/// whole element, being empty or cut short, which both oracles take for no
+/// value; `Some(Err)` when that element does not read as `T`, which both
+/// oracles may read otherwise.
+pub(crate) fn value_as_read<T: ExtensionValue>(
+    extension: &Extension,
+    implicit: &[(u32, Tag)],
+) -> Option<Result<T, ()>> {
+    let value = extension.value();
+    let first = match ber_extent(value, 0) {
+        Ok(extent) => value.get(..extent.total)?,
+        Err(NoElement::CutShort) => return None,
+        Err(NoElement::Refused) => return Some(Err(())),
+    };
+    let limit = first.len().saturating_mul(2).saturating_add(64);
+    Some(
+        oxi_ssl_asn1::ber_to_der(first, implicit, limit)
+            .map_err(|_| ())
+            .and_then(|der| {
+                let mut reader = Reader::new(&der);
+                let read = T::decode(&mut reader).map_err(|_| ())?;
+                reader.finish().map_err(|_| ())?;
+                Ok(read)
+            }),
+    )
 }
 
 /// Refuses an extension of kind `T` whose DER is not `T`'s structure, as
@@ -1118,6 +1324,211 @@ mod tests {
             assert!(read.verify_signature(&key().public_key()).is_err());
         }
         assert!(CertificateRevocationList::from_der(&[0x30, 0x03, 0x02, 0x01, 0x05]).is_err());
+    }
+
+    /// An Extension element: the identifier's DER in hex and the extnValue's
+    /// octets.
+    fn extension(oid: &str, value: &[u8]) -> Vec<u8> {
+        let mut contents = hex(oid);
+        contents.extend(tlv(0x04, value));
+        tlv(0x30, &contents)
+    }
+
+    #[test]
+    fn an_authority_key_identifier_reads_as_both_oracles_read_it() {
+        let key_id = [0x5a; 20];
+        let mut keyed = vec![0x80, 20];
+        keyed.extend(key_id);
+        let named = Some(key_id.to_vec());
+        let read = |value: &[u8]| {
+            let mut extensions = extension("0603551d14", &hex("020101"));
+            extensions.extend(extension("0603551d23", value));
+            CertificateRevocationList::from_der(&resigned(&[], &extensions)).map(|crl| {
+                crl.authority_key_identifier_as_read()
+                    .and_then(|akid| akid.key_identifier)
+            })
+        };
+        let segmented = {
+            let mut segments = tlv(0x04, &key_id[..10]);
+            segments.extend(tlv(0x04, &key_id[10..]));
+            tlv(0x30, &tlv(0xa0, &segments))
+        };
+        let mut indefinite = vec![0x30, 0x80];
+        indefinite.extend(&keyed);
+        indefinite.extend([0, 0]);
+        let mut long_form = vec![0x30, 0x81, 22];
+        long_form.extend(&keyed);
+        let mut trailing = tlv(0x30, &keyed);
+        trailing.extend([0x05, 0x00]);
+        // The first element of the value, in DER or BER, whatever follows.
+        for value in [
+            tlv(0x30, &keyed),
+            long_form,
+            indefinite,
+            segmented,
+            trailing,
+        ] {
+            assert_eq!(read(&value), Ok(named.clone()), "{value:02x?}");
+        }
+        // Empty or cut short: no element, which both oracles take for none.
+        assert_eq!(read(&[]), Ok(None));
+        assert_eq!(read(&[0x30, 0x05, 0x80]), Ok(None));
+        // An element that is no AuthorityKeyIdentifier, or one written in
+        // BER this reader does not take, such as tag [0] in high-tag-number
+        // form, which both oracles read as naming a key: the CRL does not
+        // load, so no other CRL stands in for one they would use.
+        let mut high_tag = vec![0x9f, 0x00, 20];
+        high_tag.extend(key_id);
+        // Nine length octets, which both oracles read too.
+        let mut nine = vec![0x30, 0x89, 0, 0, 0, 0, 0, 0, 0, 0, 22];
+        nine.extend(&keyed);
+        for value in [hex("0500"), tlv(0x30, &high_tag), hex("3003 020105"), nine] {
+            assert_eq!(read(&value), Err(Error::InvalidValue), "{value:02x?}");
+        }
+    }
+
+    #[test]
+    fn a_signature_in_segments_reads_as_both_oracles_join_them() {
+        let crl = sign(
+            &CrlBuilder::new(name("ca"), date(2026, 6))
+                .extension(Extension::from_value(false, &CrlNumber::from(3))),
+        )
+        .expect("sign");
+        let signature = crl.signature_value().to_vec();
+        assert_eq!(signature.len(), 64);
+        let with = |bits: &[u8]| {
+            let mut ber = vec![0x30, 0x80];
+            ber.extend_from_slice(crl.tbs_der());
+            ber.extend_from_slice(&crl.tbs_signature_der);
+            ber.extend_from_slice(bits);
+            ber.extend([0, 0]);
+            CertificateRevocationList::from_der(&ber)
+                .map(|read| read.verify_signature(&key().public_key()).is_ok())
+        };
+        let segment = |octets: &[u8]| tlv(0x03, octets);
+        let whole = [&[0][..], &signature].concat();
+        let first = [&[0][..], &signature[..32]].concat();
+        let second = [&[0][..], &signature[32..]].concat();
+        assert_eq!(with(&segment(&whole)), Ok(true));
+        // One segment, or one inside another: the same octets.
+        assert_eq!(with(&tlv(0x23, &segment(&whole))), Ok(true));
+        assert_eq!(with(&tlv(0x23, &tlv(0x23, &segment(&whole)))), Ok(true));
+        // Two whole segments join with the second's unused-bits octet in
+        // the signature, which then fails (8); without that octet the two
+        // join to the signature.
+        let two = [segment(&first), segment(&second)].concat();
+        assert_eq!(with(&tlv(0x23, &two)), Ok(false));
+        let raw = [segment(&first), segment(&signature[32..])].concat();
+        assert_eq!(with(&tlv(0x23, &raw)), Ok(true));
+        // A segment of another type does not read.
+        assert!(with(&tlv(0x23, &tlv(0x04, &whole))).is_err());
+        // Seven constructed layers are past what both oracles load.
+        let mut deep = segment(&whole);
+        for layers in 1..=7 {
+            deep = tlv(0x23, &deep);
+            assert_eq!(with(&deep).is_ok(), layers <= 6, "{layers} layers");
+        }
+    }
+
+    #[test]
+    fn constructed_strings_nest_at_most_six_deep_and_bits_only_in_the_signature() {
+        // An unknown extension whose value is NULL inside n constructed
+        // OCTET STRINGs: both oracles load the CRL at six and not at seven.
+        let nested = |n: usize| {
+            let mut value = tlv(0x04, &[0x05, 0x00]);
+            for _ in 0..n {
+                value = tlv(0x24, &value);
+            }
+            let mut contents = hex("06042a030405");
+            contents.extend(value);
+            let mut extensions = extension("0603551d14", &hex("020101"));
+            extensions.extend(tlv(0x30, &contents));
+            CertificateRevocationList::from_der(&resigned(&[], &extensions))
+        };
+        for n in 1..=6 {
+            assert!(nested(n).is_ok(), "{n}");
+        }
+        assert!(nested(7).is_err());
+        // An issuer whose attribute is a BIT STRING (x500UniqueIdentifier),
+        // in one primitive segment or in a constructed one, which both
+        // oracles would join otherwise than the DER rewriting does.
+        let algorithm = hex("300506032b6570");
+        let with_issuer = |bits: &[u8]| {
+            let mut attribute = hex("0603 55042d");
+            attribute.extend_from_slice(bits);
+            let mut tbs = hex("020101");
+            tbs.extend(&algorithm);
+            tbs.extend(tlv(0x30, &tlv(0x31, &tlv(0x30, &attribute))));
+            tbs.extend(tlv(0x17, b"260601000000Z"));
+            let mut ber = vec![0x30, 0x80];
+            ber.extend(tlv(0x30, &tbs));
+            ber.extend(&algorithm);
+            ber.extend(tlv(0x03, &[0; 65]));
+            ber.extend([0, 0]);
+            CertificateRevocationList::from_der(&ber)
+        };
+        assert!(with_issuer(&tlv(0x03, &[0x00, 0xaa])).is_ok());
+        assert!(with_issuer(&tlv(0x23, &tlv(0x03, &[0x00, 0xaa]))).is_err());
+    }
+
+    #[test]
+    fn a_ber_crl_is_one_sequence_and_nothing_after_it() {
+        let crl = sign(&CrlBuilder::new(name("ca"), date(2026, 6))).expect("sign");
+        let body = |outer: u8| {
+            let mut ber = vec![outer, 0x80];
+            ber.extend_from_slice(crl.tbs_der());
+            ber.extend_from_slice(&crl.tbs_signature_der);
+            ber.extend(tlv(0x03, &[&[0][..], crl.signature_value()].concat()));
+            ber.extend([0, 0]);
+            ber
+        };
+        assert!(CertificateRevocationList::from_der(&body(0x30)).is_ok());
+        assert!(CertificateRevocationList::from_der(&body(0x31)).is_err());
+        let mut trailing = body(0x30);
+        trailing.push(0);
+        assert!(CertificateRevocationList::from_der(&trailing).is_err());
+    }
+
+    #[test]
+    fn a_certificate_issuer_reads_as_both_oracles_read_it() {
+        let directory = {
+            let mut name_der = oxi_ssl_asn1::Writer::new();
+            name("int").encode(&mut name_der);
+            tlv(0xa4, &name_der.into_vec())
+        };
+        let issuer = |value: Vec<u8>| {
+            let mut fields = hex("020105");
+            fields.extend(tlv(0x17, b"260301000000Z"));
+            fields.extend(tlv(0x30, &extension("0603551d1d", &value)));
+            let der = tlv(0x30, &fields);
+            RevokedCertificate::decode(&mut oxi_ssl_asn1::Reader::new(&der))
+                .expect("entry")
+                .certificate_issuer_as_read()
+        };
+        let directory_only = Ok(Some(CertificateIssuer(vec![GeneralName::DirectoryName(
+            name("int"),
+        )])));
+        assert_eq!(issuer(tlv(0x30, &directory)), directory_only);
+        let mut long_form = vec![0x30, 0x81, u8::try_from(directory.len()).expect("short")];
+        long_form.extend(&directory);
+        assert_eq!(issuer(long_form), directory_only);
+        let mut trailing = tlv(0x30, &directory);
+        trailing.extend([0x05, 0x00]);
+        assert_eq!(issuer(trailing), directory_only);
+        // A URI in two segments, as `[6] IMPLICIT IA5String` lets BER write
+        // it, then the directory name.
+        let mut names = tlv(0xa6, &[tlv(0x04, b"http://a"), tlv(0x04, b"/b")].concat());
+        names.extend(&directory);
+        assert_eq!(
+            issuer(tlv(0x30, &names)),
+            Ok(Some(CertificateIssuer(vec![
+                GeneralName::Uri("http://a/b".into()),
+                GeneralName::DirectoryName(name("int")),
+            ])))
+        );
+        // Cut short, or no GeneralNames: no issuer this reader can name.
+        assert_eq!(issuer(vec![0x30, 0x81, 0x40]), Err(()));
+        assert_eq!(issuer(hex("3003 020105")), Err(()));
     }
 
     #[test]
