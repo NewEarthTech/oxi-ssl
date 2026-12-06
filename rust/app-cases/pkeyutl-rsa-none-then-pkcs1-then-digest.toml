@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["pkeyutl", "-sign", "-inkey", "keys/RSA.pem", "-in", "keys/msg.sha256", "-pkeyopt", "rsa_padding_mode:none", "-pkeyopt", "rsa_padding_mode:pkcs1", "-pkeyopt", "digest:sha256", "-hexdump"]
+status.code = 0
+fs.sandbox = true

@@ -60,6 +60,13 @@ rand_regex="\\A(?:$line\\n)*$line\\n?(?:\\[\\.\\.\\])?\\z"
 stack_regex='(?m)(?:^[0-9A-F]+:error:[^\n]*\n)*(?:\[\.\.\])?\z'
 stack_inner_regex='\n(?:[0-9A-F]+:error:[^\n]*\n)*[a-z]+: Error loading key'
 
+# The digests dgst signs with an RSA key (PKCS#1 v1.5 has a DigestInfo for
+# each) and with an EC key (every digest but an XOF).
+rsa_digests=(md5 md5-sha1 sha1 sha224 sha256 sha384 sha512 sha512-224 sha512-256 sha3-224 sha3-256
+  sha3-384 sha3-512 ripemd160)
+ec_digests=("${rsa_digests[@]}" sha256-192 blake2b512 blake2s256 keccak-224 keccak-256 keccak-384
+  keccak-512)
+
 # hexseq N [FIRST]: N bytes counting up from FIRST (default 0), as hex.
 hexseq() {
   local i out=
@@ -82,9 +89,11 @@ unhex() {
 # - X25519, X448, ED25519, ED448: keys made from fixed private bytes, the X
 #   keys with a peer; P-256 (with a peer), P-384, P-521: fixed EC keys.
 # - ED25519.sig, ED448.sig: their signatures of msg.txt; P-256.sig: an
-#   ECDSA signature of the digest P-256.digest; P-256.msg.sig and
-#   P-384.msg.sig: deterministic ECDSA signatures (RFC 6979) of msg.txt
-#   under SHA-256 and SHA-384.
+#   ECDSA signature of the digest P-256.digest; P-256.msg.sig,
+#   P-384.msg.sig, and P-521.msg.sig: deterministic ECDSA signatures (RFC
+#   6979) of msg.txt under SHA-256, SHA-384, and SHA-256; P-256.<digest>.sig:
+#   P-256's deterministic signature of msg.txt under each digest dgst signs
+#   with an EC key.
 # - P-256.sec1.pem, P-256.sec1.der, P-521.sec1.pem: those EC keys as SEC 1
 #   ECPrivateKeys, the form `ec` writes and OpenSSL 3.5's pkey -outform DER.
 # - ber-c14.der to ber-c25.der, and ber-c19.pem: an Ed25519 key with the
@@ -94,8 +103,10 @@ unhex() {
 # - RSA, RSA-PSS, RSA-PSS-SHA256 (restricted to SHA-256 and a 32-byte
 #   salt): 2048-bit keys kept as the oracle made them once, in the same four
 #   files; RSA.trad.pem and .der, its PKCS#1 RSAPrivateKey; RSA.pkcs1pub.pem
-#   and .der, its PKCS#1 RSAPublicKey; msg.sha256, the SHA-256 digest of
-#   msg.txt; RSA.sig, its PKCS#1 v1.5 signature, and RSA.raw.sig, the raw
+#   and .der, its PKCS#1 RSAPublicKey; msg.sha256 and msg.sha1, the SHA-256
+#   and SHA-1 digests of msg.txt; RSA.sig, its PKCS#1 v1.5 signature,
+#   RSA.<digest>.sig, its PKCS#1 v1.5 signature of msg.txt under each
+#   digest dgst signs with an RSA key, and RSA.raw.sig, the raw
 #   PKCS#1 v1.5 signature of msg.txt itself; RSA.pss.sig,
 #   RSA.pss-max-sha1.sig, RSA-PSS.sig, RSA-PSS-SHA256.sig: PSS signatures of
 #   the digest, kept as made once.
@@ -106,7 +117,9 @@ unhex() {
 #   digest, kept as made once; RSA-PSS-MGF1-SHA384.sig and RSA.pss0.sig, the
 #   PSS signatures of the digest with no salt, and RSA.x931.sig, the RSA
 #   key's ANSI X9.31 signature of it, which the oracle makes here since they
-#   carry no randomness.
+#   carry no randomness; x931.txt and RSA.x931short.sig, the RSA key's X9.31
+#   signature of it under SHA-256, which starts with a zero byte, with that
+#   byte dropped.
 # - ED25519.enc.pem, RSA.enc.pem, P-256.enc.der: those keys encrypted under
 #   the passphrase `secret`, kept as made once; ED25519.iter600k.pem and
 #   ED25519.iter-over.pem: ED25519 encrypted with 600,000 and 2^31 PBKDF2
@@ -410,13 +423,25 @@ PEM
   "$oracle" rsa -in RSA.pem -RSAPublicKey_out -out RSA.pkcs1pub.pem 2>/dev/null
   "$oracle" rsa -in RSA.pem -RSAPublicKey_out -outform DER -out RSA.pkcs1pub.der 2>/dev/null
   "$oracle" dgst -sha256 -binary -out msg.sha256 msg.txt
+  "$oracle" dgst -sha1 -binary -out msg.sha1 msg.txt
   "$oracle" dgst -sha256 -sign RSA.pem -out RSA.sig msg.txt
+  for digest in "${rsa_digests[@]}"; do
+    "$oracle" dgst "-$digest" -sign RSA.pem -out "RSA.$digest.sig" msg.txt
+  done
   "$oracle" pkeyutl -sign -inkey RSA.pem -in msg.txt -out RSA.raw.sig
   "$oracle" pkeyutl -sign -inkey RSA.pem -in msg.sha256 -pkeyopt digest:sha256 \
     -pkeyopt rsa_padding_mode:pss -pkeyopt rsa_pss_saltlen:0 -out RSA.pss0.sig
   "$oracle" pkeyutl -sign -inkey RSA-PSS-MGF1-SHA384.pem -in msg.sha256 -out RSA-PSS-MGF1-SHA384.sig
   "$oracle" pkeyutl -sign -inkey RSA.pem -in msg.sha256 -pkeyopt digest:sha256 \
     -pkeyopt rsa_padding_mode:x931 -out RSA.x931.sig
+  printf 'X9.31 1\n' >x931.txt
+  "$oracle" dgst -sha256 -sign RSA.pem -sigopt rsa_padding_mode:x931 -out x931.sig x931.txt
+  if [ "$(head -c 1 x931.sig | od -An -tx1 | tr -d ' ')" != 00 ]; then
+    echo "cli-cases: the X9.31 signature of x931.txt does not start with 00" >&2
+    exit 1
+  fi
+  tail -c +2 x931.sig >RSA.x931short.sig
+  rm x931.sig
   printf 'secret\nnext\n' >pass.txt
   for set in P-256 P-256-peer P-384 P-521; do
     "$oracle" pkey -in "$set.pem" -outform DER -out "$set.der"
@@ -433,6 +458,11 @@ PEM
     -pkeyopt nonce-type:1 -out P-256.msg.sig
   "$oracle" pkeyutl -sign -inkey P-384.pem -digest sha384 -in msg.txt \
     -pkeyopt nonce-type:1 -out P-384.msg.sig
+  "$oracle" pkeyutl -sign -inkey P-521.pem -rawin -in msg.txt \
+    -pkeyopt nonce-type:1 -out P-521.msg.sig
+  for digest in "${ec_digests[@]}"; do
+    "$oracle" dgst "-$digest" -sign P-256.pem -sigopt nonce-type:1 -out "P-256.$digest.sig" msg.txt
+  done
   "$oracle" ec -in P-256.pem -out P-256.sec1.pem 2>/dev/null
   "$oracle" ec -in P-256.pem -outform DER -out P-256.sec1.der 2>/dev/null
   "$oracle" ec -in P-521.pem -out P-521.sec1.pem 2>/dev/null

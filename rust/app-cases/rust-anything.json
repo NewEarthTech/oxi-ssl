@@ -23,6 +23,48 @@
     "dgst-double-dash-ends-options": [
       "stderr"
     ],
+    "dgst-ec-nonce-type-empty": [
+      "stderr"
+    ],
+    "dgst-ec-nonce-type-negative": [
+      "stderr"
+    ],
+    "dgst-ec-nonce-type-plus": [
+      "stderr"
+    ],
+    "dgst-ec-nonce-type-space": [
+      "stderr"
+    ],
+    "dgst-ec-nonce-type-too-large": [
+      "stderr"
+    ],
+    "dgst-ec-nonce-type-word": [
+      "stderr"
+    ],
+    "dgst-ec-sign-shake128-refused": [
+      "stderr"
+    ],
+    "dgst-ec-sign-shake256-refused": [
+      "stderr"
+    ],
+    "dgst-ec-sigopt-bogus": [
+      "stderr"
+    ],
+    "dgst-ec-sigopt-other-digest": [
+      "stderr"
+    ],
+    "dgst-ec-verify-other-curve": [
+      "stderr"
+    ],
+    "dgst-ec-verify-shake128-refused": [
+      "stderr"
+    ],
+    "dgst-ec-verify-shake256-refused": [
+      "stderr"
+    ],
+    "dgst-ec-verify-wrong-digest": [
+      "stderr"
+    ],
     "dgst-empty-file-name": [
       "stderr"
     ],
@@ -170,7 +212,19 @@
     "dgst-rsa-saltlen-refused-2147483648": [
       "stderr"
     ],
+    "dgst-rsa-sign-blake2b512-refused": [
+      "stderr"
+    ],
+    "dgst-rsa-sign-blake2s256-refused": [
+      "stderr"
+    ],
+    "dgst-rsa-sign-sha256-192-refused": [
+      "stderr"
+    ],
     "dgst-rsa-sign-shake": [
+      "stderr"
+    ],
+    "dgst-rsa-sign-shake256-refused": [
       "stderr"
     ],
     "dgst-rsa-sigopt-bogus": [
@@ -179,7 +233,19 @@
     "dgst-rsa-sigopt-digest": [
       "stderr"
     ],
+    "dgst-rsa-sigopt-none": [
+      "stderr"
+    ],
+    "dgst-rsa-sigopt-pss-then-none": [
+      "stderr"
+    ],
     "dgst-rsa-sigopt-saltlen-before-pss": [
+      "stderr"
+    ],
+    "dgst-rsa-verify-blake2s256-refused": [
+      "stderr"
+    ],
+    "dgst-rsa-verify-keccak-256-refused": [
       "stderr"
     ],
     "dgst-rsa-verify-other-message": [
@@ -189,6 +255,12 @@
       "stderr"
     ],
     "dgst-rsa-verify-sha1": [
+      "stderr"
+    ],
+    "dgst-rsa-verify-sha256-192-refused": [
+      "stderr"
+    ],
+    "dgst-rsa-verify-shake256-refused": [
       "stderr"
     ],
     "dgst-same-digest-twice": [
@@ -887,6 +959,21 @@
     "pkeyutl-derive-signing-key": [
       "stderr"
     ],
+    "pkeyutl-ec-digest-wrong-length": [
+      "stderr"
+    ],
+    "pkeyutl-ec-digest-xof-refused": [
+      "stderr"
+    ],
+    "pkeyutl-ec-nonce-type-without-digest": [
+      "stderr"
+    ],
+    "pkeyutl-ec-rawin-other-digest-refused": [
+      "stderr"
+    ],
+    "pkeyutl-ec-verify-digest-wrong-length": [
+      "stderr"
+    ],
     "pkeyutl-ecdsa-digest-md5": [
       "stderr"
     ],
@@ -995,6 +1082,9 @@
     "pkeyutl-rsa-derive": [
       "stderr"
     ],
+    "pkeyutl-rsa-digest-after-none": [
+      "stderr"
+    ],
     "pkeyutl-rsa-digest-ed25519-mismatch": [
       "stderr"
     ],
@@ -1011,6 +1101,21 @@
       "stderr"
     ],
     "pkeyutl-rsa-mgf1-refused-shake256": [
+      "stderr"
+    ],
+    "pkeyutl-rsa-none-after-digest": [
+      "stderr"
+    ],
+    "pkeyutl-rsa-none-after-pss": [
+      "stderr"
+    ],
+    "pkeyutl-rsa-none-after-pss-then-pkcs1": [
+      "stderr"
+    ],
+    "pkeyutl-rsa-none-after-rawin": [
+      "stderr"
+    ],
+    "pkeyutl-rsa-none-after-x931": [
       "stderr"
     ],
     "pkeyutl-rsa-pss-key-none-refused": [
@@ -1139,10 +1244,16 @@
     "pkeyutl-rsa-sign-x931-then-sha512": [
       "stderr"
     ],
+    "pkeyutl-rsa-verify-digest-after-none": [
+      "stderr"
+    ],
     "pkeyutl-rsa-verify-digest-as-raw": [
       "stderr"
     ],
     "pkeyutl-rsa-verify-digest-sha1": [
+      "stderr"
+    ],
+    "pkeyutl-rsa-verify-none-after-digest": [
       "stderr"
     ],
     "pkeyutl-rsa-verify-pss-as-pkcs1": [
@@ -1179,6 +1290,9 @@
       "stderr"
     ],
     "pkeyutl-rsa-verify-x931-pkcs1-signature": [
+      "stderr"
+    ],
+    "pkeyutl-rsa-x931-after-none": [
       "stderr"
     ],
     "pkeyutl-sigfile-dash": [
@@ -3647,6 +3761,170 @@
     "verify-limbo-cve-cve-2024-0567",
     "verify-limbo-rfc5280-nc-permitted-dns-mismatch",
     "verify-limbo-rfc5280-nc-excluded-ipv4-match",
-    "verify-limbo-rfc5280-validity-expired-intermediate"
+    "verify-limbo-rfc5280-validity-expired-intermediate",
+    "pkeyutl-ecdsa-nonce-type",
+    "pkeyutl-rsa-sign-digest-md5",
+    "pkeyutl-rsa-sign-digest-ripemd160",
+    "pkeyutl-rsa-sign-digest-md5-sha1",
+    "dgst-rsa-verify-x931-short",
+    "pkeyutl-rsa-verify-x931-short",
+    "dgst-rsa-sign-x931-leading-zero",
+    "dgst-sign-x931-sha1",
+    "dgst-sign-x931-sha384",
+    "pkeyutl-rsa-none-after-digest",
+    "pkeyutl-rsa-none-after-pss",
+    "pkeyutl-rsa-none-after-pss-then-pkcs1",
+    "pkeyutl-rsa-none-after-x931",
+    "pkeyutl-rsa-none-after-rawin",
+    "pkeyutl-rsa-digest-after-none",
+    "pkeyutl-rsa-x931-after-none",
+    "pkeyutl-rsa-none-then-pkcs1-then-digest",
+    "pkeyutl-rsa-verify-none-after-digest",
+    "pkeyutl-rsa-verify-digest-after-none",
+    "pkeyutl-rsa-pss-sets-sha1",
+    "pkeyutl-rsa-pkcs1-after-pss-keeps-sha1",
+    "pkeyutl-rsa-x931-after-pss",
+    "pkeyutl-rsa-pss-key-pss-sets-sha1",
+    "dgst-rsa-sigopt-none",
+    "dgst-rsa-sigopt-pss-then-none",
+    "dgst-ec-sign-md5",
+    "dgst-ec-verify-md5",
+    "dgst-ec-sign-md5-sha1",
+    "dgst-ec-verify-md5-sha1",
+    "dgst-ec-sign-sha1",
+    "dgst-ec-verify-sha1",
+    "dgst-ec-sign-sha224",
+    "dgst-ec-verify-sha224",
+    "dgst-ec-sign-sha256",
+    "dgst-ec-verify-sha256",
+    "dgst-ec-sign-sha384",
+    "dgst-ec-verify-sha384",
+    "dgst-ec-sign-sha512",
+    "dgst-ec-verify-sha512",
+    "dgst-ec-sign-sha512-224",
+    "dgst-ec-verify-sha512-224",
+    "dgst-ec-sign-sha512-256",
+    "dgst-ec-verify-sha512-256",
+    "dgst-ec-sign-sha3-224",
+    "dgst-ec-verify-sha3-224",
+    "dgst-ec-sign-sha3-256",
+    "dgst-ec-verify-sha3-256",
+    "dgst-ec-sign-sha3-384",
+    "dgst-ec-verify-sha3-384",
+    "dgst-ec-sign-sha3-512",
+    "dgst-ec-verify-sha3-512",
+    "dgst-ec-sign-ripemd160",
+    "dgst-ec-verify-ripemd160",
+    "dgst-ec-sign-sha256-192",
+    "dgst-ec-verify-sha256-192",
+    "dgst-ec-sign-blake2b512",
+    "dgst-ec-verify-blake2b512",
+    "dgst-ec-sign-blake2s256",
+    "dgst-ec-verify-blake2s256",
+    "dgst-ec-sign-keccak-224",
+    "dgst-ec-verify-keccak-224",
+    "dgst-ec-sign-keccak-256",
+    "dgst-ec-verify-keccak-256",
+    "dgst-ec-sign-keccak-384",
+    "dgst-ec-verify-keccak-384",
+    "dgst-ec-sign-keccak-512",
+    "dgst-ec-verify-keccak-512",
+    "dgst-ec-sign-shake128-refused",
+    "dgst-ec-verify-shake128-refused",
+    "dgst-ec-sign-shake256-refused",
+    "dgst-ec-verify-shake256-refused",
+    "dgst-ec-sign-default-digest",
+    "dgst-ec-sign-stdin",
+    "dgst-ec-sign-colons",
+    "dgst-ec-sign-coreutils",
+    "dgst-ec-sign-binary",
+    "dgst-ec-sign-sec1-key",
+    "dgst-ec-sign-encrypted-key",
+    "dgst-ec-verify-p384",
+    "dgst-ec-verify-p521",
+    "dgst-ec-prverify",
+    "dgst-ec-verify-wrong-digest",
+    "dgst-ec-verify-other-curve",
+    "dgst-ec-sigopt-same-digest",
+    "dgst-ec-sigopt-other-digest",
+    "dgst-ec-nonce-type-hex",
+    "dgst-ec-nonce-type-trailing",
+    "dgst-ec-nonce-type-leading-zero",
+    "dgst-ec-nonce-type-negative",
+    "dgst-ec-nonce-type-plus",
+    "dgst-ec-nonce-type-space",
+    "dgst-ec-nonce-type-too-large",
+    "dgst-ec-nonce-type-word",
+    "dgst-ec-nonce-type-empty",
+    "dgst-ec-sigopt-bogus",
+    "dgst-rsa-sign-by-md5",
+    "dgst-rsa-verify-by-md5",
+    "dgst-rsa-sign-by-md5-sha1",
+    "dgst-rsa-verify-by-md5-sha1",
+    "dgst-rsa-verify-by-sha1",
+    "dgst-rsa-sign-by-sha224",
+    "dgst-rsa-verify-by-sha224",
+    "dgst-rsa-sign-by-sha256",
+    "dgst-rsa-verify-by-sha256",
+    "dgst-rsa-sign-by-sha384",
+    "dgst-rsa-verify-by-sha384",
+    "dgst-rsa-sign-by-sha512",
+    "dgst-rsa-verify-by-sha512",
+    "dgst-rsa-sign-by-sha512-224",
+    "dgst-rsa-verify-by-sha512-224",
+    "dgst-rsa-sign-by-sha512-256",
+    "dgst-rsa-verify-by-sha512-256",
+    "dgst-rsa-sign-by-sha3-224",
+    "dgst-rsa-verify-by-sha3-224",
+    "dgst-rsa-sign-by-sha3-256",
+    "dgst-rsa-verify-by-sha3-256",
+    "dgst-rsa-sign-by-sha3-384",
+    "dgst-rsa-verify-by-sha3-384",
+    "dgst-rsa-sign-by-sha3-512",
+    "dgst-rsa-verify-by-sha3-512",
+    "dgst-rsa-sign-by-ripemd160",
+    "dgst-rsa-verify-by-ripemd160",
+    "dgst-rsa-sign-sha256-192-refused",
+    "dgst-rsa-verify-sha256-192-refused",
+    "dgst-rsa-sign-blake2b512-refused",
+    "dgst-rsa-sign-blake2s256-refused",
+    "dgst-rsa-verify-blake2s256-refused",
+    "dgst-rsa-verify-keccak-256-refused",
+    "dgst-rsa-sign-shake256-refused",
+    "dgst-rsa-verify-shake256-refused",
+    "dgst-rsa-pss-key-sign-saltlen-0",
+    "dgst-rsa-pss-mgf1-verify",
+    "dgst-verify-ml-dsa-44",
+    "dgst-sign-ml-dsa-65",
+    "dgst-verify-ml-dsa-65",
+    "dgst-sign-ml-dsa-87",
+    "dgst-verify-slh-dsa-sha2-128s",
+    "dgst-sign-slh-dsa-sha2-128f",
+    "dgst-verify-slh-dsa-sha2-128f",
+    "dgst-verify-slh-dsa-sha2-192s",
+    "dgst-sign-slh-dsa-sha2-192f",
+    "dgst-verify-slh-dsa-sha2-192f",
+    "dgst-verify-slh-dsa-sha2-256s",
+    "dgst-sign-slh-dsa-sha2-256f",
+    "dgst-verify-slh-dsa-sha2-256f",
+    "dgst-sign-slh-dsa-shake-128f",
+    "dgst-verify-slh-dsa-shake-128f",
+    "dgst-verify-slh-dsa-shake-192s",
+    "dgst-sign-slh-dsa-shake-192f",
+    "dgst-verify-slh-dsa-shake-192f",
+    "dgst-verify-slh-dsa-shake-256s",
+    "dgst-sign-slh-dsa-shake-256f",
+    "dgst-verify-slh-dsa-shake-256f",
+    "dgst-verify-ed448",
+    "pkeyutl-ec-nonce-type-without-digest",
+    "pkeyutl-ec-digest-nonce-type",
+    "pkeyutl-ec-digest-wrong-length",
+    "pkeyutl-ec-digest-xof-refused",
+    "pkeyutl-ec-rawin-other-digest-refused",
+    "pkeyutl-ec-digest-same-digest",
+    "pkeyutl-ec-blake2-digest",
+    "pkeyutl-ec-verify-digest",
+    "pkeyutl-ec-verify-digest-wrong-length",
+    "pkeyutl-ec-nonce-type-refused"
   ]
 }

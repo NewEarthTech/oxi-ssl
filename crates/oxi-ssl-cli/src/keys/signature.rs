@@ -7,7 +7,7 @@
 //! computed. Ed25519 and Ed448 sign the message as pure EdDSA, or as the
 //! `instance` the caller names, with a context string where the instance
 //! takes one (RFC 8032). ECDSA signs its input as a digest the caller
-//! computed, and the signature is DER. RSA signs its input as a digest
+//! computed, with a random nonce or RFC 6979's, and the signature is DER. RSA signs its input as a digest
 //! under PKCS#1 v1.5, PSS, or ANSI X9.31 (EVP_SIGNATURE-RSA(7)), or under
 //! PKCS#1 v1.5 as raw data when no digest is set, as `RsaParams`
 //! describes.
@@ -15,11 +15,13 @@
 use oxi_ssl::hash::Algorithm;
 use oxi_ssl::pkcs::{KeyAlgorithm, PrivateKey, PublicKey, RsaPssParameters};
 use oxi_ssl::pkey::ec;
-use oxi_ssl::pkey::rsa::{PssParams, RsaPrivateKey, RsaPublicKey, SaltLength};
+use oxi_ssl::pkey::rsa::{
+    PssParams, RsaPrivateKey, RsaPublicKey, SaltLength, digest_info_prefix, x931_hash_id,
+};
 use oxi_ssl::rand::{Rng, SystemRng};
 use zeroize::Zeroizing;
 
-use super::{int_value, switch, text_or_hex};
+use super::{int_value, switch, text_or_hex, uint_value};
 
 /// ML-DSA's signing randomness, in bytes.
 const ML_DSA_RND_LEN: usize = 32;
@@ -44,6 +46,22 @@ pub struct SignatureParams {
     instance: EdInstance,
     /// RSA and RSA-PSS only.
     rsa: RsaParams,
+    /// EC only.
+    ec: EcParams,
+}
+
+/// How an EC key signs: its input is a digest, made by the command
+/// (`-rawin`, `-digest`, `dgst`) or by the caller, of `digest`'s length
+/// when one is set; the nonce is random, or RFC 6979's, which is derived
+/// with the digest and so needs one set.
+#[derive(Clone, Copy, Debug, Default)]
+struct EcParams {
+    digest: Option<Algorithm>,
+    /// The command hashed the input with `digest`, so `digest` may only be
+    /// set to the same one.
+    prehashed: bool,
+    /// `nonce-type:1`.
+    deterministic: bool,
 }
 
 /// The padding an RSA signature uses, `rsa_padding_mode`.
@@ -126,19 +144,25 @@ impl SignatureParams {
     }
 
     /// Records that the command hashed the input with `digest`, so an RSA
-    /// key signs the digest and the `digest` parameter cannot be set. `None`
-    /// when the key is an RSA key and RSA does not sign `digest`, or an
-    /// RSA-PSS key restricted to another digest, which the oracle refuses
-    /// as it sets up the signature.
+    /// or EC key signs the digest and the `digest` parameter cannot name
+    /// another. `None` for an XOF, when the key is an RSA key and RSA does
+    /// not sign `digest`, or an RSA-PSS key restricted to another digest,
+    /// which the oracle refuses as it sets up the signature.
     #[must_use]
     pub fn prehashed(&mut self, digest: Algorithm) -> Option<()> {
-        if (self.rsa.rsa_key && !rsa_signs(digest))
+        if digest.is_xof()
+            || (self.rsa.rsa_key && !rsa_signs(digest))
             || self.rsa.restrictions.is_some_and(|r| r.digest() != digest)
         {
             return None;
         }
-        self.rsa.digest = Some(digest);
-        self.rsa.prehashed = true;
+        if self.rsa.rsa_key {
+            self.rsa.digest = Some(digest);
+            self.rsa.prehashed = true;
+        } else {
+            self.ec.digest = Some(digest);
+            self.ec.prehashed = true;
+        }
         Some(())
     }
 
@@ -148,6 +172,7 @@ impl SignatureParams {
     pub fn set(&mut self, algorithm: KeyAlgorithm, name: &[u8], value: &[u8]) -> Option<()> {
         let (entropy_len, ml_dsa) = match algorithm {
             KeyAlgorithm::Rsa | KeyAlgorithm::RsaPss => return self.rsa.set(name, value),
+            KeyAlgorithm::Ec => return self.ec.set(name, value),
             KeyAlgorithm::MlDsa(_) => (ML_DSA_RND_LEN, true),
             KeyAlgorithm::SlhDsa(set) => (set.n(), false),
             KeyAlgorithm::Ed25519 | KeyAlgorithm::Ed448 => {
@@ -225,11 +250,43 @@ impl SignatureParams {
     }
 }
 
+impl EcParams {
+    /// Sets an ECDSA signature parameter: `digest`, any digest but an XOF,
+    /// the same one again when the command hashed the input, or
+    /// `nonce-type`, an unsigned integer, 1 for RFC 6979's nonce and any
+    /// other value for a random one.
+    fn set(&mut self, name: &[u8], value: &[u8]) -> Option<()> {
+        match name {
+            b"digest" => {
+                let digest = std::str::from_utf8(value)
+                    .ok()
+                    .and_then(Algorithm::from_name)
+                    .filter(|digest| !digest.is_xof())?;
+                if self.prehashed && self.digest != Some(digest) {
+                    return None;
+                }
+                self.digest = Some(digest);
+            }
+            b"nonce-type" => self.deterministic = uint_value(value)? == 1,
+            _ => return None,
+        }
+        Some(())
+    }
+
+    /// Whether `input` fits the digest set, if any.
+    fn fits(&self, input: &[u8]) -> bool {
+        self.digest
+            .is_none_or(|digest| digest.output_len() == input.len())
+    }
+}
+
 impl RsaParams {
     /// Sets an RSA signature parameter, by the oracle's rules. The PSS
     /// parameters need PSS padding set first, `x931` a digest it signs,
     /// which stays one it signs, and a padding the oracle does not sign
-    /// with is taken and ignored.
+    /// with is taken and ignored. PSS sets SHA-1 as the digest when none is
+    /// set, and no padding (`none`) takes no digest, so `none` is refused
+    /// once a digest is set or PSS was, and `digest` once `none` is.
     fn set(&mut self, name: &[u8], value: &[u8]) -> Option<()> {
         let digest = || {
             std::str::from_utf8(value)
@@ -242,18 +299,22 @@ impl RsaParams {
                 let digest = digest()?;
                 let restricted = self.restrictions.map(|r| r.digest());
                 if self.prehashed
+                    || self.padding == Padding::None
                     || restricted.is_some_and(|r| r != digest)
-                    || (self.padding == Padding::X931 && x931_trailer(digest).is_none())
+                    || (self.padding == Padding::X931 && x931_hash_id(digest).is_none())
                 {
                     return None;
                 }
                 self.digest = Some(digest);
             }
             b"rsa_padding_mode" => match value {
-                b"pss" => self.padding = Padding::Pss,
+                b"pss" => {
+                    self.padding = Padding::Pss;
+                    self.digest.get_or_insert(Algorithm::Sha1);
+                }
                 b"pkcs1" if !self.pss_key => self.padding = Padding::Pkcs1,
-                b"none" if !self.pss_key => self.padding = Padding::None,
-                b"x931" if !self.pss_key && self.digest.and_then(x931_trailer).is_some() => {
+                b"none" if !self.pss_key && self.digest.is_none() => self.padding = Padding::None,
+                b"x931" if !self.pss_key && self.digest.and_then(x931_hash_id).is_some() => {
                     self.padding = Padding::X931;
                 }
                 b"pkcs1" | b"none" | b"x931" => return None,
@@ -306,19 +367,10 @@ impl RsaParams {
 }
 
 /// Whether the oracle signs with RSA over `digest`, or takes it for MGF1:
-/// not over an XOF, BLAKE2, KECCAK, or SHA-256/192.
+/// every digest PKCS#1 v1.5 has a DigestInfo for, so not an XOF, BLAKE2,
+/// KECCAK, or SHA-256/192.
 pub fn rsa_signs(digest: Algorithm) -> bool {
-    !digest.is_xof()
-        && !matches!(
-            digest,
-            Algorithm::Blake2b512
-                | Algorithm::Blake2s256
-                | Algorithm::Keccak224
-                | Algorithm::Keccak256
-                | Algorithm::Keccak384
-                | Algorithm::Keccak512
-                | Algorithm::Sha256_192
-        )
+    digest_info_prefix(digest).is_some()
 }
 
 /// The longest salt `rsa_pss_saltlen` takes: the oracle keeps it in a C
@@ -376,13 +428,7 @@ fn rsa_sign(key: &RsaPrivateKey, params: &RsaParams, input: &[u8]) -> Option<Vec
             key.sign_raw(input, &mut rng).ok()
         }
         Padding::None => None,
-        Padding::X931 => {
-            let public = key.public_key();
-            let block = x931_block(params.digest?, input, public.size())?;
-            let signature = key.sign_raw(&block, &mut rng).ok()?;
-            let other = minus(&public.n(), &signature);
-            Some(if other < signature { other } else { signature })
-        }
+        Padding::X931 => key.sign_x931(params.digest?, input, &mut rng).ok(),
     }
 }
 
@@ -399,76 +445,10 @@ fn rsa_verify(key: &RsaPublicKey, params: &RsaParams, input: &[u8], signature: &
             .pss()
             .is_some_and(|pss| key.verify_pss(&pss, input, signature).is_ok()),
         Padding::None => key.verify_raw(signature).is_ok_and(|block| block == input),
-        Padding::X931 => {
-            // The oracle signs a block whose header is `6b ba` alone, but
-            // does not verify one.
-            let expected = params
-                .digest
-                .and_then(|digest| x931_block(digest, input, key.size()))
-                .filter(|block| block.get(..2) != Some(&[0x6b, 0xba]));
-            let recovered = key.verify_raw(signature).ok().map(|block| {
-                if block.last().is_some_and(|last| last & 0x0f == 0x0c) {
-                    block
-                } else {
-                    minus(&key.n(), &block)
-                }
-            });
-            expected.is_some_and(|expected| recovered == Some(expected))
-        }
+        Padding::X931 => params
+            .digest
+            .is_some_and(|digest| key.verify_x931(digest, input, signature).is_ok()),
     }
-}
-
-/// The byte ANSI X9.31 puts before `cc` to name the digest of a signature
-/// block, its ISO/IEC 10118-3 identifier, for the digests the oracle signs
-/// with.
-fn x931_trailer(digest: Algorithm) -> Option<u8> {
-    match digest {
-        Algorithm::Sha1 => Some(0x33),
-        Algorithm::Sha256 => Some(0x34),
-        Algorithm::Sha384 => Some(0x36),
-        Algorithm::Sha512 => Some(0x35),
-        _ => None,
-    }
-}
-
-/// The ANSI X9.31 signature block of `hash`, a `digest` output, `len`
-/// bytes in all: `6b bb .. bb ba`, or `6a` alone where only one byte is
-/// left, then the hash and its trailer. `None` for a hash of the wrong
-/// length or a block with no room for the header.
-fn x931_block(digest: Algorithm, hash: &[u8], len: usize) -> Option<Vec<u8>> {
-    let trailer = x931_trailer(digest)?;
-    if hash.len() != digest.output_len() {
-        return None;
-    }
-    let header = len
-        .checked_sub(hash.len() + 2)
-        .filter(|&header| header > 0)?;
-    let mut block = Vec::with_capacity(len);
-    if header == 1 {
-        block.push(0x6a);
-    } else {
-        block.push(0x6b);
-        block.resize(header - 1, 0xbb);
-        block.push(0xba);
-    }
-    block.extend_from_slice(hash);
-    block.extend_from_slice(&[trailer, 0xcc]);
-    Some(block)
-}
-
-/// `n - x` for big-endian numbers of the same length with `x < n`, as an
-/// X9.31 signature and its recovered block are taken from the modulus.
-/// Both are public.
-fn minus(n: &[u8], x: &[u8]) -> Vec<u8> {
-    let mut difference = vec![0; n.len()];
-    let mut borrow = 0;
-    for ((out, &a), &b) in difference.iter_mut().zip(n).zip(x).rev() {
-        let (low, under) = a.overflowing_sub(b);
-        let (low, under_borrow) = low.overflowing_sub(borrow);
-        *out = low;
-        borrow = u8::from(under || under_borrow);
-    }
-    difference
 }
 
 /// The PKCS#1 v1.5 signature block of raw data, with no DigestInfo, as the
@@ -537,10 +517,18 @@ pub fn sign(key: &PrivateKey, params: &SignatureParams, message: &[u8]) -> Optio
         }
         .ok()
         .map(Vec::from),
-        PrivateKey::Ec { key, .. } => key
-            .sign_digest(message, &mut SystemRng)
-            .ok()
-            .map(|signature| signature.to_der()),
+        PrivateKey::Ec { key, .. } => {
+            let ec = &params.ec;
+            if !ec.fits(message) {
+                return None;
+            }
+            let signature = if ec.deterministic {
+                key.sign_digest_deterministic(message, ec.digest?)
+            } else {
+                key.sign_digest(message, &mut SystemRng)
+            };
+            signature.ok().map(|signature| signature.to_der())
+        }
         PrivateKey::Rsa(key) | PrivateKey::RsaPss { key, .. } => {
             rsa_sign(key, &params.rsa, message)
         }
@@ -577,8 +565,11 @@ pub fn verify(key: &PublicKey, params: &SignatureParams, message: &[u8], signatu
             }
             .is_ok()
         }),
-        PublicKey::Ec { key, .. } => ec::Signature::from_der(key.curve(), signature)
-            .is_ok_and(|signature| key.verify_digest(message, &signature).is_ok()),
+        PublicKey::Ec { key, .. } => {
+            params.ec.fits(message)
+                && ec::Signature::from_der(key.curve(), signature)
+                    .is_ok_and(|signature| key.verify_digest(message, &signature).is_ok())
+        }
         PublicKey::Rsa(key) | PublicKey::RsaPss { key, .. } => {
             rsa_verify(key, &params.rsa, message, signature)
         }
@@ -589,12 +580,12 @@ pub fn verify(key: &PublicKey, params: &SignatureParams, message: &[u8], signatu
 #[cfg(test)]
 mod tests {
     use oxi_ssl::pkcs::{KeyAlgorithm, PrivateKey};
-    use oxi_ssl::pkey::{ml_dsa, slh_dsa};
+    use oxi_ssl::pkey::{ec, ml_dsa, slh_dsa};
 
     use oxi_ssl::hash::{Algorithm, Hasher};
     use oxi_ssl::pkey::rsa::RsaPublicKey;
 
-    use super::{Padding, RsaParams, SignatureParams, minus, rsa_verify, sign, verify, x931_block};
+    use super::{Padding, RsaParams, SignatureParams, rsa_verify, sign, verify};
     use crate::keys::hex_bytes;
 
     /// CAVP's X9.31 moduli (186-2rsatestvectors.zip, SigGenRSA_186-2.rsp,
@@ -755,9 +746,93 @@ mod tests {
         ));
     }
 
-    /// CAVP's X9.31 signatures verify, as given and as their complement to
-    /// the modulus, which X9.31 takes as the same signature, and fail over
-    /// another message.
+    /// The settings each list of parameters leaves an RSA key with, by
+    /// whether each was taken.
+    fn rsa_takes(opts: &[(&str, &str)]) -> Vec<bool> {
+        let mut params = SignatureParams::default();
+        opts.iter()
+            .map(|(name, value)| {
+                params
+                    .set(KeyAlgorithm::Rsa, name.as_bytes(), value.as_bytes())
+                    .is_some()
+            })
+            .collect()
+    }
+
+    /// 4.1.1 refuses no padding once a digest is set, PSS's SHA-1 included,
+    /// and a digest once no padding is; X9.31 takes PSS's SHA-1.
+    #[test]
+    fn no_padding_takes_no_digest() {
+        let none = ("rsa_padding_mode", "none");
+        let pss = ("rsa_padding_mode", "pss");
+        let pkcs1 = ("rsa_padding_mode", "pkcs1");
+        let sha256 = ("digest", "sha256");
+        assert_eq!(rsa_takes(&[sha256, none]), [true, false]);
+        assert_eq!(rsa_takes(&[pss, pkcs1, none]), [true, true, false]);
+        assert_eq!(
+            rsa_takes(&[none, sha256, pkcs1, sha256]),
+            [true, false, true, true]
+        );
+        assert_eq!(rsa_takes(&[none, none, pkcs1]), [true, true, true]);
+        assert_eq!(
+            rsa_takes(&[pss, ("rsa_padding_mode", "x931")]),
+            [true, true]
+        );
+        let mut params = SignatureParams::default();
+        params.rsa.rsa_key = true;
+        assert_eq!(params.prehashed(Algorithm::Sha256), Some(()));
+        assert_eq!(
+            params.set(KeyAlgorithm::Rsa, b"rsa_padding_mode", b"none"),
+            None
+        );
+    }
+
+    /// ECDSA takes any digest but an XOF, the command's own again when it
+    /// hashed the input, and signs with RFC 6979's nonce for `nonce-type:1`
+    /// alone, which needs the digest.
+    #[test]
+    fn ecdsa_takes_a_digest_and_a_nonce_type() {
+        let ec = KeyAlgorithm::Ec;
+        let mut params = SignatureParams::default();
+        assert_eq!(params.set(ec, b"digest", b"shake128"), None);
+        assert_eq!(params.set(ec, b"nonce-type", b"-1"), None);
+        assert_eq!(params.set(ec, b"bogus", b"1"), None);
+        assert_eq!(params.prehashed(Algorithm::Sha256), Some(()));
+        assert_eq!(params.set(ec, b"digest", b"sha1"), None);
+        assert_eq!(params.set(ec, b"digest", b"SHA2-256"), Some(()));
+        assert_eq!(params.prehashed(Algorithm::Shake128), None);
+
+        let key = ec::PrivateKey::from_bytes(ec::Curve::P256, &[7; 32])
+            .map(PrivateKey::from)
+            .unwrap_or_else(|err| panic!("{err}"));
+        let digest = [0x5a; 32];
+        let mut deterministic = SignatureParams::default();
+        assert_eq!(deterministic.set(ec, b"nonce-type", b"1"), Some(()));
+        assert_eq!(sign(&key, &deterministic, &digest), None);
+        assert_eq!(deterministic.set(ec, b"digest", b"sha256"), Some(()));
+        let first = sign(&key, &deterministic, &digest);
+        assert!(first.is_some());
+        assert_eq!(sign(&key, &deterministic, &digest), first);
+        assert_eq!(sign(&key, &deterministic, &digest[1..]), None);
+        let mut random = SignatureParams::default();
+        assert_eq!(random.set(ec, b"nonce-type", b"2"), Some(()));
+        let signature = sign(&key, &random, &digest).unwrap_or_default();
+        assert_ne!(Some(&signature), first.as_ref());
+        assert!(verify(
+            &key.public_key(),
+            &deterministic,
+            &digest,
+            &signature
+        ));
+        assert!(!verify(
+            &key.public_key(),
+            &deterministic,
+            &digest[1..],
+            &signature
+        ));
+    }
+
+    /// CAVP's X9.31 signatures verify, and fail over another message.
     #[test]
     fn x931_signatures_verify_by_cavp() {
         let hex = |text: &str| hex_bytes(text.as_bytes()).map(|bytes| bytes.to_vec());
@@ -778,39 +853,42 @@ mod tests {
             hasher
                 .finalize_into(&mut hash)
                 .unwrap_or_else(|err| panic!("{err}"));
-            let complement = minus(&n, &signature);
             assert!(rsa_verify(&key, &params, &hash, &signature), "{digest:?}");
-            assert!(rsa_verify(&key, &params, &hash, &complement), "{digest:?}");
             hash[0] ^= 1;
             assert!(!rsa_verify(&key, &params, &hash, &signature), "{digest:?}");
         }
     }
 
-    /// The X9.31 block has a header of `6b`, `bb`s, and `ba`, or `6a` alone
-    /// when one byte is left, and no room for it is refused.
+    /// 4.1.1's X9.31 signature over SHA-256 of `m11` by a 768-bit key,
+    /// which starts with a zero byte: both oracles verify it with that byte
+    /// dropped, as a number, and so does oxi-ssl.
     #[test]
-    fn x931_blocks_shrink_their_header_to_one_byte() {
-        let hash = [0x11; 20];
-        let block = |len| x931_block(Algorithm::Sha1, &hash, len);
-        assert_eq!(block(22), None);
-        assert_eq!(
-            block(23).as_deref().and_then(|b| b.get(..2)),
-            Some(&[0x6a, 0x11][..])
-        );
-        assert_eq!(
-            block(24).as_deref().and_then(|b| b.get(..3)),
-            Some(&[0x6b, 0xba, 0x11][..])
-        );
-        assert_eq!(
-            block(26).as_deref().and_then(|b| b.get(..5)),
-            Some(&[0x6b, 0xbb, 0xbb, 0xba, 0x11][..])
-        );
-        assert_eq!(
-            block(26).as_deref().and_then(|b| b.get(24..)),
-            Some(&[0x33, 0xcc][..])
-        );
-        assert_eq!(x931_block(Algorithm::Sha224, &[0; 28], 64), None);
-        assert_eq!(x931_block(Algorithm::Sha256, &hash, 64), None);
+    fn an_x931_signature_one_byte_short_verifies() {
+        let hex = |text: &str| hex_bytes(text.as_bytes()).map(|bytes| bytes.to_vec());
+        let (Some(n), Some(hash), Some(signature)) = (
+            hex(concat!(
+                "c61c86b6e25b8e6d4ca52c698aa61ad402d72b62ea2b7b705a57a9f196e724db",
+                "ccbfbb5b2302f7a145bc6f410cfcd5a3356609d7dabfca7cfb6808f5412b5a16",
+                "2430470123e2ccd78d05f3e7f5b8dfe9b48d008b0f018172ab05275e9ffc0431",
+            )),
+            hex("bb85e451e092b31aedb250d1883a6dd8f7f8de1e302fa7167ab7f9044b0f8040"),
+            hex(concat!(
+                "00807a965d25769a91e40878f2304edb2133c6e3f89d649e96502842950854fd",
+                "3d22365ddd270e4cfd3a84d6b021322e520b6a589c0597c53a4f271aae84c8bd",
+                "e5b597d4abbdb74944d78151f4327dbdaf024d82ff254ec0215d7d731b724a10",
+            )),
+        ) else {
+            panic!("a vector is not hex");
+        };
+        let key = RsaPublicKey::new(&n, &[1, 0, 1]).unwrap_or_else(|err| panic!("{err}"));
+        let params = RsaParams {
+            padding: Padding::X931,
+            digest: Some(Algorithm::Sha256),
+            ..RsaParams::default()
+        };
+        assert!(rsa_verify(&key, &params, &hash, &signature));
+        assert!(rsa_verify(&key, &params, &hash, &signature[1..]));
+        assert!(!rsa_verify(&key, &params, &hash, &signature[2..]));
     }
 
     /// 4.1.1's X9.31 signatures over SHA-512, by a 536-bit key, whose

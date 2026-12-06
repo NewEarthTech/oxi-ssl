@@ -468,9 +468,10 @@ fn kem_secrets_agree_both_ways() {
 /// The `-pkeyopt` sets a signer is checked under: none, and a context
 /// string where the algorithm takes one. ECDSA is checked over a digest
 /// made already, and over the message itself with `-rawin` and `-digest`,
-/// which digest it first. RSA is checked under PKCS#1 v1.5 over the raw
-/// message and over a digest, and under PSS with each salt setting and
-/// another MGF1 hash; RSA-PSS with its defaults and a salt length.
+/// which digest it first, with a random nonce and with RFC 6979's. RSA is
+/// checked under PKCS#1 v1.5 over the raw message and over a digest, under
+/// PSS with each salt setting and another MGF1 hash, and under X9.31 over
+/// SHA-1 and SHA-2; RSA-PSS with its defaults and a salt length.
 fn signature_options(algorithm: &str) -> Vec<Vec<&'static str>> {
     let context = ["-pkeyopt", "context-string:oxi-ssl"];
     let pss = ["-pkeyopt", "rsa_padding_mode:pss"];
@@ -503,6 +504,8 @@ fn signature_options(algorithm: &str) -> Vec<Vec<&'static str>> {
             vec!["-rawin", pss[0], pss[1], "-pkeyopt", "rsa_pss_saltlen:0"],
             vec!["-rawin", "-pkeyopt", "rsa_padding_mode:x931"],
             vec!["-digest", "sha512", "-pkeyopt", "rsa_padding_mode:x931"],
+            vec!["-digest", "sha1", "-pkeyopt", "rsa_padding_mode:x931"],
+            vec!["-digest", "sha384", "-pkeyopt", "rsa_padding_mode:x931"],
         ],
         "RSA-PSS" => vec![
             vec!["-rawin"],
@@ -532,6 +535,8 @@ fn signature_options(algorithm: &str) -> Vec<Vec<&'static str>> {
             vec!["-digest", "SHA2-384"],
             vec!["-digest", "sha3-512"],
             vec!["-digest", "sha1"],
+            vec!["-rawin", "-pkeyopt", "nonce-type:1"],
+            vec!["-pkeyopt", "digest:sha256", "-pkeyopt", "nonce-type:1"],
         ],
         _ => vec![vec![], context.to_vec()],
     }
@@ -642,7 +647,8 @@ fn derived_secrets_agree_both_ways() {
     );
 }
 
-/// `dgst -sign` on one side and `dgst -verify` on the other.
+/// `dgst -sign` on one side and `dgst -verify` on the other. ECDSA's
+/// nonce is random here, so these signatures cannot be recorded.
 #[test]
 fn dgst_signatures_verify_both_ways() {
     let algorithms = [
@@ -650,6 +656,9 @@ fn dgst_signatures_verify_both_ways() {
         "SLH-DSA-SHAKE-128f",
         "ED25519",
         "ED448",
+        "P-256",
+        "P-384",
+        "P-521",
         "RSA",
         "RSA-PSS",
         RSA_PSS_SHA256,

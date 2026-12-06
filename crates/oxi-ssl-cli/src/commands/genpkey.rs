@@ -35,7 +35,7 @@ use crate::keys::file::{Access, create_output};
 use crate::keys::pass::{self, PASSWORD_FAILURE};
 use crate::keys::table::KeyType;
 use crate::keys::write::{self, Encoding};
-use crate::keys::{int_value, split_pkeyopt, text, text_or_hex};
+use crate::keys::{int_value, signed_magnitude, split_pkeyopt, text, text_or_hex};
 use crate::opts::{Entry, FileFormat, ParseError, Spec, Token, Value};
 
 const SPEC: Spec = Spec {
@@ -314,29 +314,6 @@ fn pss_writable(digest: Algorithm) -> bool {
     )
 }
 
-/// An integer parameter as the oracle reads an RSA key size: an optional
-/// `-`, then `0x` or `0X` and hex digits, or decimal digits, at least one,
-/// and anything after them ignored. The sign and the magnitude.
-fn keygen_integer(text: &[u8]) -> Option<(bool, u64)> {
-    let (negative, rest) = match text.strip_prefix(b"-") {
-        Some(rest) => (true, rest),
-        None => (false, text),
-    };
-    let (radix, digits) = match rest
-        .strip_prefix(b"0x")
-        .or_else(|| rest.strip_prefix(b"0X"))
-    {
-        Some(digits) => (16, digits),
-        None => (10, rest),
-    };
-    let end = digits
-        .iter()
-        .position(|&byte| !char::from(byte).is_digit(radix))
-        .unwrap_or(digits.len());
-    let digits = std::str::from_utf8(digits.get(..end)?).ok()?;
-    Some((negative, u64::from_str_radix(digits, radix).ok()?))
-}
-
 /// An RSA public exponent as the oracle reads it, as a big number: an
 /// optional `-`, then `0x` or `0X` and hex digits, or decimal digits, at
 /// least one, and anything after them ignored. Big-endian bytes, and
@@ -429,7 +406,7 @@ fn keygen_params<'a>(
                     !matches!(value, b"uncompressed" | b"compressed" | b"hybrid");
             }
             b"rsa_keygen_bits" | b"bits" if rsa => {
-                let (negative, bits) = keygen_integer(value).ok_or(opt)?;
+                let (negative, bits) = signed_magnitude(value).ok_or(opt)?;
                 // The oracle keeps the low 32 bits of the number.
                 let bits = (bits & u64::from(u32::MAX)) as u32;
                 if negative || bits < MIN_RSA_BITS {
@@ -438,7 +415,7 @@ fn keygen_params<'a>(
                 params.bits = Some(bits);
             }
             b"rsa_keygen_primes" | b"primes" if rsa => {
-                let (negative, primes) = keygen_integer(value).ok_or(opt)?;
+                let (negative, primes) = signed_magnitude(value).ok_or(opt)?;
                 params.primes = Some(if negative {
                     0
                 } else {
