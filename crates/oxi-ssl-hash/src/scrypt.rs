@@ -134,6 +134,10 @@ pub fn derive(
     if params.work() > u128::from(limits.max_work) {
         return Err(Error::WorkLimit);
     }
+    // Each buffer below is part of the memory, so its length fits a usize too.
+    if usize::try_from(params.memory()).is_err() {
+        return Err(Error::MemoryLimit);
+    }
     let words = 32 * params.r as usize;
     let n = usize::try_from(params.n).map_err(|_| Error::MemoryLimit)?;
     let p = params.p as usize;
@@ -511,5 +515,27 @@ mod tests {
             derive(b"p", b"s", &huge, &Limits::default(), &mut refused),
             Err(Error::MemoryLimit)
         );
+    }
+
+    /// r = 2^27 makes a block 2^32 words, which wraps a 32-bit usize, and
+    /// with N = 2^29 the memory is over 2^63 bytes, more than either target
+    /// can allocate. Both refuse it before allocating anything.
+    #[test]
+    fn memory_past_the_address_space_is_refused() {
+        let params = Params {
+            n: 1 << 29,
+            r: 1 << 27,
+            p: 1,
+        };
+        let unlimited = Limits {
+            max_memory: u64::MAX,
+            max_work: u64::MAX,
+        };
+        let mut out = [5u8; 32];
+        assert_eq!(
+            derive(b"p", b"s", &params, &unlimited, &mut out),
+            Err(Error::MemoryLimit)
+        );
+        assert_eq!(out, [5; 32]);
     }
 }
