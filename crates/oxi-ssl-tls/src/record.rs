@@ -1044,8 +1044,8 @@ mod tests {
 
     /// At every length to 200, three blocks and some whole words and
     /// bytes past them, with the type at every position and the bytes
-    /// before it nonzero, zero, or mixed, the block scan finds the byte
-    /// scan's type and position.
+    /// before it nonzero, zero, or mixed, or the type alone, the block scan
+    /// finds the byte scan's type and position.
     #[test]
     fn the_block_scan_finds_what_the_byte_scan_found_at_every_position() {
         for len in 0..=200usize {
@@ -1063,6 +1063,11 @@ mod tests {
                     );
                     assert_eq!(block_scan(&inner), Some((0x17, type_at as u64)));
                 }
+                // The type alone, so that no other byte of its word or
+                // block is nonzero.
+                let mut lone = vec![0u8; len];
+                lone[type_at] = 0x17;
+                assert_eq!(block_scan(&lone), Some((0x17, type_at as u64)), "{len} {type_at}");
             }
         }
     }
