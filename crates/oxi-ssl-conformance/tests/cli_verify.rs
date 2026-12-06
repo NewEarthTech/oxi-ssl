@@ -129,6 +129,11 @@ const DIFFERENCES: &[(&str, &str, &str)] = &[
         "OpenSSL validates a CRL issuer's own path through the verify callback, so verify prints that path's errors, each error line prefixed [CRL path], before the 54; the X.509 library's report gives the CRL path's failure as the 54 alone, with no events for the CRL path",
     ),
     (
+        "revocation/indirect/malformed",
+        "",
+        "RFC 5280 5.3: a certificateIssuer entry extension that does not decode leaves the entry's issuer unknown, so the indirect CRL is unusable and the X.509 library refuses it (36); both oracles skip the extension and accept",
+    ),
+    (
         "revocation/issuer/leaf-anchor-issuer-clean",
         "-partial_chain",
         "with -partial_chain a target the trust store holds is a trust anchor and ends the path, so -show_chain prints it alone; both oracles build on to its issuer in the store and print both, with the same verdict",
