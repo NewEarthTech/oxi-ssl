@@ -1284,6 +1284,49 @@ fn versions_and_downgrade_protection_both_roles() {
     completed(&found, 5, test);
 }
 
+/// Both oracles' servers, given `-servername` and a client name they do
+/// not know, warn with unrecognized_name before the ServerHello of a TLS
+/// 1.2 handshake (none in TLS 1.3), and OpenSSL's client goes on (RFC 6066
+/// §3). oxi-ssl's client goes on too, whether it offered TLS 1.2 alone or
+/// both versions.
+#[test]
+fn an_unknown_server_name_warning_is_passed_over() {
+    let test = "an_unknown_server_name_warning_is_passed_over";
+    let (found, _one_at_a_time) = found_oracles(test);
+    for oracle in &found {
+        let dir = scratch(oracle, "tls12_handshake_oracle");
+        for (tag, versions, server_version) in [
+            ("unknown-name-tls12", TLS12, None),
+            ("unknown-name-both", BOTH, Some("-tls1_2")),
+        ] {
+            let mut args = strings(&["-www", "-servername", "localhost"]);
+            args.extend(server_version.map(String::from));
+            args.extend(RSA.args());
+            args.extend(["-cert2".into(), ECDSA.pem(), "-key2".into(), ECDSA.key()]);
+            let verifier = PathVerifier::for_servers_without_identity_check(store(&format!(
+                "self/{}.pem",
+                RSA.0
+            )));
+            let config = ClientConfig::builder(Arc::new(verifier))
+                .server_name("unknown.example")
+                .protocol_versions(versions);
+            let run = as_client(oracle, &dir, tag, args, config, get_page);
+            assert_eq!(
+                run.connection.version,
+                Some(ProtocolVersion::Tls12),
+                "{tag}"
+            );
+            assert!(
+                run.output
+                    .contains("Level=warning(1), description=unrecognized name(112)"),
+                "{} {tag}: the oracle warned",
+                oracle.version
+            );
+        }
+    }
+    completed(&found, 2, test);
+}
+
 /// With no suites set, oxi-ssl's client offers ChaCha20-Poly1305 first,
 /// which the oracle's server takes, as it follows the client's order; and
 /// oxi-ssl's server picks ChaCha20-Poly1305 over the AES-256-GCM a default

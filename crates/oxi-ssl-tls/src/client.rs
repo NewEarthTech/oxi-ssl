@@ -445,6 +445,18 @@ pub(crate) enum State {
 }
 
 impl State {
+    /// Whether the handshake may still turn out to be TLS 1.2: the client
+    /// offered it and waits for its first ServerHello. A HelloRetryRequest
+    /// settles TLS 1.3.
+    pub(crate) fn may_be_tls12(&self) -> bool {
+        match self {
+            Self::ServerHello(state) => {
+                state.retry_suite.is_none() && state.config.offers(ProtocolVersion::Tls12)
+            }
+            _ => false,
+        }
+    }
+
     /// Hands one handshake message to the state that takes it.
     pub(crate) fn handle(
         self,
