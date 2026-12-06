@@ -1,0 +1,24 @@
+-----BEGIN PRIVATE KEY-----
+MIIBTAIBADCCASwGByqGSM4+AgEwggEfAoGBALELj5aggOAd3pLeXq5dVOxSyZ+8
++wajxppqncpS0jthYHPihnWiPRiYOO8eLuZSwBPstK6pBhEjJJdcPNSbg7+sy919
+kMS9cJhIjpwhmnNyTv/W+uVkRzj6oxpP9VvMwKFRr18NyLS9Rb833zZcGmXmjP2n
+bU2nCN8fsrwuSkNxAoGBAKTRy9XD/TQSZ2WkQu+5mQX4EE3SWKxQf9ZAbP8UJm0x
+Jm/qHlxBVkt3fmkPVQTyExYCF7SwG4hqXpFUf54nSfTX+9fTuaku4ZCdDSJj+Ap2
+pqJMCHoJH1MdvwoBabaiitZipNGOc6+jLXedWRjQi8iFj03O+XwqJIVebusis7Ll
+AhUA9Riqh4Go3yeKuk59ZLfLnUlGI1MEFwIVAPCtVIJKoEHujxcTzNRI8xufGPGT
+-----END PRIVATE KEY-----
+DH Private-Key: (1024 bit)
+private-key:
+    f0:ad:54:82:4a:a0:41:ee:8f:17:13:cc:d4:48:f3:1b:
+    9f:18:f1:93
+public-key:
+    52:d7:56:b5:c1:cb:e8:6d:10:3f:3a:14:32:a0:e0:fc:
+    fd:70:60:9d:8c:ac:93:78:95:f0:89:16:5d:a8:01:c0:
+    db:53:5a:6a:33:b8:c0:7e:61:d9:7d:f9:f8:eb:12:95:
+    46:b8:30:0e:d7:e8:cd:bf:d1:1e:ed:b2:22:ea:c2:80:
+    dd:21:f0:57:41:6f:45:72:e1:d9:d4:66:31:e4:f6:06:
+    c3:a5:56:f7:4b:96:b4:20:48:ff:d8:15:c8:57:ca:80:
+    02:75:3a:62:46:b8:29:0e:64:43:aa:c8:79:61:8e:d1:
+    48:f8:81:d8:ea:22:34:c0:11:8f:8c:e8:5c:85:a3:a8
+GROUP: dh_1024_160
+[..]

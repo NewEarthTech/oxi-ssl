@@ -83,7 +83,27 @@ fn restrictions(algorithm: &str) -> Option<&'static [&'static str]> {
     }
 }
 
-const DERIVERS: &[&str] = &["X25519", "X448", "P-256", "P-384", "P-521"];
+/// The key types `pkeyutl -derive` takes; a DH or DHX key is named with its
+/// group, which [`Bench::keygen`] makes it in.
+const DERIVERS: &[&str] = &[
+    "X25519",
+    "X448",
+    "P-256",
+    "P-384",
+    "P-521",
+    "DH-ffdhe2048",
+    "DH-modp_1536",
+    "DH-dh_2048_224",
+    "DHX-ffdhe2048",
+    "DHX-dh_1024_160",
+];
+
+/// The algorithm and group of a DH or DHX key named as in [`DERIVERS`].
+fn dh_group(algorithm: &str) -> Option<(&str, &str)> {
+    algorithm
+        .split_once('-')
+        .filter(|(kind, _)| matches!(*kind, "DH" | "DHX"))
+}
 
 /// The message every signature covers, and one it does not.
 const MESSAGE: &[u8] = b"The quick brown fox jumps over the lazy dog";
@@ -276,8 +296,12 @@ impl Bench {
         let public = format!("{prefix}.pub");
         let group = format!("group:{algorithm}");
         let mut args = vec!["genpkey", "-out", &key];
+        let dh_group_option;
         if algorithm.starts_with("P-") {
             args.extend(["-algorithm", "EC", "-pkeyopt", &group]);
+        } else if let Some((kind, name)) = dh_group(algorithm) {
+            dh_group_option = format!("group:{name}");
+            args.extend(["-algorithm", kind, "-pkeyopt", &dh_group_option]);
         } else if let Some(restrictions) = restrictions(algorithm) {
             args.extend(["-algorithm", "RSA-PSS"]);
             for restriction in restrictions {
@@ -301,6 +325,8 @@ impl Drop for Bench {
 fn lists(oracle: &Oracle, algorithm: &str) -> bool {
     let name = if algorithm.starts_with("P-") {
         "EC"
+    } else if let Some((kind, _)) = dh_group(algorithm) {
+        kind
     } else if restrictions(algorithm).is_some() {
         "RSA-PSS"
     } else {
@@ -381,7 +407,7 @@ fn public_der(bench: &Bench, side: Side<'_>, key: &str, inform: &str) -> Vec<u8>
 fn keys_pass_both_ways() {
     let mut algorithms: Vec<&str> = KEMS.to_vec();
     algorithms.extend(SIGNERS);
-    algorithms.extend(["X25519", "X448"]);
+    algorithms.extend(["X25519", "X448", "DH-ffdhe2048", "DHX-dh_1024_160"]);
     for_each_oracle(
         "keys",
         &algorithms,
@@ -468,9 +494,10 @@ fn kem_secrets_agree_both_ways() {
 /// The `-pkeyopt` sets a signer is checked under: none, and a context
 /// string where the algorithm takes one. ECDSA is checked over a digest
 /// made already, and over the message itself with `-rawin` and `-digest`,
-/// which digest it first. RSA is checked under PKCS#1 v1.5 over the raw
-/// message and over a digest, and under PSS with each salt setting and
-/// another MGF1 hash; RSA-PSS with its defaults and a salt length.
+/// which digest it first, with a random nonce and with RFC 6979's. RSA is
+/// checked under PKCS#1 v1.5 over the raw message and over a digest, under
+/// PSS with each salt setting and another MGF1 hash, and under X9.31 over
+/// SHA-1 and SHA-2; RSA-PSS with its defaults and a salt length.
 fn signature_options(algorithm: &str) -> Vec<Vec<&'static str>> {
     let context = ["-pkeyopt", "context-string:oxi-ssl"];
     let pss = ["-pkeyopt", "rsa_padding_mode:pss"];
@@ -503,6 +530,8 @@ fn signature_options(algorithm: &str) -> Vec<Vec<&'static str>> {
             vec!["-rawin", pss[0], pss[1], "-pkeyopt", "rsa_pss_saltlen:0"],
             vec!["-rawin", "-pkeyopt", "rsa_padding_mode:x931"],
             vec!["-digest", "sha512", "-pkeyopt", "rsa_padding_mode:x931"],
+            vec!["-digest", "sha1", "-pkeyopt", "rsa_padding_mode:x931"],
+            vec!["-digest", "sha384", "-pkeyopt", "rsa_padding_mode:x931"],
         ],
         "RSA-PSS" => vec![
             vec!["-rawin"],
@@ -532,6 +561,8 @@ fn signature_options(algorithm: &str) -> Vec<Vec<&'static str>> {
             vec!["-digest", "SHA2-384"],
             vec!["-digest", "sha3-512"],
             vec!["-digest", "sha1"],
+            vec!["-rawin", "-pkeyopt", "nonce-type:1"],
+            vec!["-pkeyopt", "digest:sha256", "-pkeyopt", "nonce-type:1"],
         ],
         _ => vec![vec![], context.to_vec()],
     }
@@ -596,45 +627,135 @@ fn signatures_verify_both_ways() {
     );
 }
 
+/// The `-pkeyopt` sets a derivation is checked under: none, and for DH and
+/// DHX also `pad:1`, which keeps the secret's leading zero bytes.
+fn derive_options(algorithm: &str) -> &'static [&'static [&'static str]] {
+    if dh_group(algorithm).is_some() {
+        &[&[], &["-pkeyopt", "pad:1"]]
+    } else {
+        &[&[]]
+    }
+}
+
 /// A shared secret derived from one side's key and the other's public key
-/// is the one the other side derives from the reverse pair.
+/// is the one the other side derives from the reverse pair, under each set
+/// of options.
 #[test]
 fn derived_secrets_agree_both_ways() {
     for_each_oracle(
         "derive",
         DERIVERS,
-        |_, _| 2,
+        |algorithm, _| 2 * derive_options(algorithm).len(),
         |bench, oracle, algorithm| {
+            let mut round_trips = 0;
             for (first, second) in both_ways(oracle) {
                 bench.keygen(first, algorithm, "a");
                 bench.keygen(second, algorithm, "b");
-                let derive = |side, key: &str, peer: &str| {
-                    bench
-                        .ok(
-                            side,
-                            &["pkeyutl", "-derive", "-inkey", key, "-peerkey", peer],
-                        )
-                        .stdout
+                for options in derive_options(algorithm) {
+                    let derive = |side, key: &str, peer: &str| {
+                        let mut args = vec!["pkeyutl", "-derive", "-inkey", key, "-peerkey", peer];
+                        args.extend_from_slice(options);
+                        bench.ok(side, &args).stdout
+                    };
+                    let ours = derive(first, "a.pem", "b.pub");
+                    assert!(
+                        !ours.is_empty(),
+                        "{algorithm} {options:?}: {} derived nothing",
+                        first.name()
+                    );
+                    assert_eq!(
+                        to_hex(&derive(second, "b.pem", "a.pub")),
+                        to_hex(&ours),
+                        "{algorithm} {options:?}: {} and {} derive different secrets",
+                        first.name(),
+                        second.name()
+                    );
+                    assert_eq!(
+                        to_hex(&derive(second, "a.pem", "b.pub")),
+                        to_hex(&ours),
+                        "{algorithm} {options:?}: {} and {} derive different secrets from one pair",
+                        first.name(),
+                        second.name()
+                    );
+                    round_trips += 1;
+                }
+            }
+            round_trips
+        },
+    );
+}
+
+/// A DH or DHX key one side makes with `priv_len:300` has a private value
+/// of at most 300 bits, and both sides dump it alike: a DH key's file
+/// records the length, which the dump shows, and a DHX key's does not.
+#[test]
+fn dh_private_lengths_pass_both_ways() {
+    for_each_oracle(
+        "dh-priv-len",
+        &["DH-ffdhe2048", "DHX-ffdhe2048"],
+        |_, _| 2,
+        |bench, oracle, algorithm| {
+            let Some((kind, group)) = dh_group(algorithm) else {
+                return 0;
+            };
+            let group = format!("group:{group}");
+            for (maker, reader) in both_ways(oracle) {
+                bench.ok(
+                    maker,
+                    &[
+                        "genpkey",
+                        "-algorithm",
+                        kind,
+                        "-pkeyopt",
+                        &group,
+                        "-pkeyopt",
+                        "priv_len:300",
+                        "-out",
+                        "key.pem",
+                    ],
+                );
+                let dump = |side| {
+                    String::from_utf8_lossy(
+                        &bench
+                            .ok(side, &["pkey", "-in", "key.pem", "-text", "-noout"])
+                            .stdout,
+                    )
+                    .into_owned()
                 };
-                let ours = derive(first, "a.pem", "b.pub");
+                // OpenSSL 3.5 prints 15 bytes a line and a 00 before a
+                // number whose top bit is set, so against it only the lines
+                // that are not bytes are compared.
+                let lines = |text: &str| -> Vec<String> {
+                    text.lines()
+                        .filter(|line| oracle.at_least(4, 1) || !line.starts_with("    "))
+                        .map(str::to_string)
+                        .collect()
+                };
+                let text = dump(maker);
+                assert_eq!(
+                    lines(&dump(reader)),
+                    lines(&text),
+                    "{algorithm}: {}",
+                    reader.name()
+                );
+                let private: usize = text
+                    .split("public-key:")
+                    .next()
+                    .unwrap_or_default()
+                    .lines()
+                    .skip(2)
+                    .map(|line| line.trim().trim_end_matches(':').split(':').count())
+                    .sum();
                 assert!(
-                    !ours.is_empty(),
-                    "{algorithm}: {} derived nothing",
-                    first.name()
+                    (1..=38).contains(&private),
+                    "{algorithm}: {} made a {private}-byte private value",
+                    maker.name()
                 );
                 assert_eq!(
-                    to_hex(&derive(second, "b.pem", "a.pub")),
-                    to_hex(&ours),
-                    "{algorithm}: {} and {} derive different secrets",
-                    first.name(),
-                    second.name()
-                );
-                assert_eq!(
-                    to_hex(&derive(second, "a.pem", "b.pub")),
-                    to_hex(&ours),
-                    "{algorithm}: {} and {} derive different secrets from one pair",
-                    first.name(),
-                    second.name()
+                    text.contains("recommended-private-length: 300 bits"),
+                    kind == "DH",
+                    "{algorithm}: {}",
+                    maker.name()
                 );
             }
             2
@@ -642,7 +763,8 @@ fn derived_secrets_agree_both_ways() {
     );
 }
 
-/// `dgst -sign` on one side and `dgst -verify` on the other.
+/// `dgst -sign` on one side and `dgst -verify` on the other. ECDSA's
+/// nonce is random here, so these signatures cannot be recorded.
 #[test]
 fn dgst_signatures_verify_both_ways() {
     let algorithms = [
@@ -650,6 +772,9 @@ fn dgst_signatures_verify_both_ways() {
         "SLH-DSA-SHAKE-128f",
         "ED25519",
         "ED448",
+        "P-256",
+        "P-384",
+        "P-521",
         "RSA",
         "RSA-PSS",
         RSA_PSS_SHA256,
@@ -849,6 +974,7 @@ fn encrypted_key_types_pass_both_ways() {
         "P-384",
         "RSA",
         "RSA-PSS",
+        "DHX-ffdhe2048",
     ];
     let outforms = |oracle: &Oracle| {
         if oracle.at_least(4, 0) {

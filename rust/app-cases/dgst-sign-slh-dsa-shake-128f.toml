@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["dgst", "-sign", "keys/SLH-DSA-SHAKE-128f.pem", "-sigopt", "deterministic:1", "-hex", "keys/msg.txt"]
+status.code = 0
+fs.sandbox = true

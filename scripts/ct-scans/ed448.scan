@@ -1,0 +1,22 @@
+# Ed448 key generation and signing (RFC 8032), plain, ctx and ph:
+# from_seed hashes the seed with SHAKE256 and multiplies the base point by
+# the secret scalar; signing hashes the nonce prefix with the message,
+# multiplies the base point by the nonce, and computes s = r + k a.
+# generate_dyn draws the seed, past the generic generate, with the
+# generator named: draw_secret hands it the seed's home and the generator
+# fills it. The secret scalar and the prefix live behind a heap pointer,
+# which the scan counts as secret wherever it is read; the seed is named.
+# Verification reads only public data and has no root. public_counter,
+# named declassify, releases where SHAKE256's sponge squeezes next, which
+# only the lengths of its inputs and outputs decide
+# (scripts/ct-scans/hash.scan).
+package oxi-ssl-pkey
+scope oxi-ssl-pkey/src/
+strict-calls
+declassify draw_secret
+declassify public_counter
+root 5ed448NtB5_10SigningKey9from_seed:seed
+root 5ed448NtB5_10SigningKey12generate_dyn:rng.0
+root 5ed448NtB5_10SigningKey4sign
+root 5ed448NtB5_10SigningKey8sign_ctx
+root 5ed448NtB5_10SigningKey12sign_prehash

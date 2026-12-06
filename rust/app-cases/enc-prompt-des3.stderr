@@ -1,0 +1,5 @@
+enter DES-EDE3-CBC encryption password:
+Verifying - enter DES-EDE3-CBC encryption password:
+*** WARNING : deprecated key derivation used.
+Using -iter or -pbkdf2 would be better.
+[..]

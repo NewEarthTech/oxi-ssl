@@ -1,17 +1,58 @@
-# SLH-DSA key generation, key loading and signing on all twelve parameter
-# sets: set_root computes PK.root from SK.seed (from_seeds, generate and
-# from_bytes all call it), and sign_pieces signs with SK.seed and SK.prf for
-# every signing function. Both run under the stack wipe. No parameter is
-# named: the key lives behind a heap pointer, which the scan counts as
-# secret wherever it is read.
-#
-# The scope is the SHA-256 compression function, which takes the secret
-# blocks of PRF and F in every SHA2 set, so that it stays free of branches
-# and indexes on its message words. The SLH-DSA code itself is left out of
-# scope: it branches on parameter-set fields and indexes by tree and chain
-# positions, all public, which the scan cannot tell from secrets once it
-# loads them through the key's pointer.
+# SLH-DSA's secret work on all twelve parameter sets, rooted at the seams
+# that take a secret: prf, PRF(PK.seed, SK.seed, ADRS); fors_sk_gen, a FORS
+# secret value; prf_msg, the randomizer R from SK.prf and opt_rand; and runs,
+# which runs the WOTS+ chains and the FORS leaves of signing and of key
+# generation from their PRF values. Each is out of line, with SK.seed,
+# SK.prf, opt_rand and the chain values its named parameters, and takes
+# everything else, the suite's PK.seed state, the addresses, and the chains'
+# lengths, as public values: the closures of runs take their inputs by value.
+# So the scan sees the secret values alone as secret and covers all of
+# slh_dsa/, and the SHA-256 compression function, whose message words PRF and
+# F fill with secrets in every SHA2 set. The tree walk above the seams only
+# passes SK.seed on and hashes public nodes; slh-dsa-keys.scan covers the
+# entry points. Two values that sit beside a secret state and that only the
+# calls made on it decide are named declassify (scripts/ct-scans/hash.scan):
+# public_counter, where a SHAKE sponge absorbs or squeezes next, and
+# public_flag, whether PRF_msg's HMAC has taken a key.
 package oxi-ssl-pkey
+scope oxi-ssl-pkey/src/slh_dsa/
 scope oxi-ssl-hash/src/sha256.rs
-root 7slh_dsaNtB5_10SigningKey11sign_pieces
-root 7slh_dsaNtB5_10SigningKey8set_root
+strict-calls
+declassify public_counter
+declassify public_flag
+root 7slh_dsa5suite*4Sha2*4sha26Sha256E*Kj10_E3prf:sk_seed
+root 7slh_dsa5suite*4Sha2*4sha26Sha512E*Kj18_E3prf:sk_seed
+root 7slh_dsa5suite*4Sha2*4sha26Sha512E*Kj20_E3prf:sk_seed
+root 7slh_dsa5suite*5ShakeKj10_*E3prf:sk_seed
+root 7slh_dsa5suite*5ShakeKj18_*E3prf:sk_seed
+root 7slh_dsa5suite*5ShakeKj20_*E3prf:sk_seed
+root 7slh_dsa5suite*4Sha2*4sha26Sha256E*Kj10_E7prf_msg:sk_prf,opt_rand
+root 7slh_dsa5suite*4Sha2*4sha26Sha512E*Kj18_E7prf_msg:sk_prf,opt_rand
+root 7slh_dsa5suite*4Sha2*4sha26Sha512E*Kj20_E7prf_msg:sk_prf,opt_rand
+root 7slh_dsa5suite*5ShakeKj10_*E7prf_msg:sk_prf,opt_rand
+root 7slh_dsa5suite*5ShakeKj18_*E7prf_msg:sk_prf,opt_rand
+root 7slh_dsa5suite*5ShakeKj20_*E7prf_msg:sk_prf,opt_rand
+root 6scheme11fors_sk_gen*4Sha2*4sha26Sha256EKj10_E:sk_seed
+root 6scheme11fors_sk_gen*4Sha2*4sha26Sha512EKj18_E:sk_seed
+root 6scheme11fors_sk_gen*4Sha2*4sha26Sha512EKj20_E:sk_seed
+root 6scheme11fors_sk_gen*5ShakeKj10_E:sk_seed
+root 6scheme11fors_sk_gen*5ShakeKj18_E:sk_seed
+root 6scheme11fors_sk_gen*5ShakeKj20_E:sk_seed
+root 7slh_dsa5suite*4Sha2*4sha26Sha256E*Kj10_E4runs*9wots_sign0:#1,values.0
+root 7slh_dsa5suite*4Sha2*4sha26Sha512E*Kj18_E4runs*9wots_sign0:#1,values.0
+root 7slh_dsa5suite*4Sha2*4sha26Sha512E*Kj20_E4runs*9wots_sign0:#1,values.0
+root 7slh_dsa5suite*5ShakeKj10_*E4runs*9wots_sign0:#1,values.0
+root 7slh_dsa5suite*5ShakeKj18_*E4runs*9wots_sign0:#1,values.0
+root 7slh_dsa5suite*5ShakeKj20_*E4runs*9wots_sign0:#1,values.0
+root 7slh_dsa5suite*4Sha2*4sha26Sha256E*Kj10_E4runs*12xmss_subtrees_0:#1,values.0
+root 7slh_dsa5suite*4Sha2*4sha26Sha512E*Kj18_E4runs*12xmss_subtrees_0:#1,values.0
+root 7slh_dsa5suite*4Sha2*4sha26Sha512E*Kj20_E4runs*12xmss_subtrees_0:#1,values.0
+root 7slh_dsa5suite*5ShakeKj10_*E4runs*12xmss_subtrees_0:#1,values.0
+root 7slh_dsa5suite*5ShakeKj18_*E4runs*12xmss_subtrees_0:#1,values.0
+root 7slh_dsa5suite*5ShakeKj20_*E4runs*12xmss_subtrees_0:#1,values.0
+root 7slh_dsa5suite*4Sha2*4sha26Sha256E*Kj10_E4runs*12fors_subtree0:#1,values.0
+root 7slh_dsa5suite*4Sha2*4sha26Sha512E*Kj18_E4runs*12fors_subtree0:#1,values.0
+root 7slh_dsa5suite*4Sha2*4sha26Sha512E*Kj20_E4runs*12fors_subtree0:#1,values.0
+root 7slh_dsa5suite*5ShakeKj10_*E4runs*12fors_subtree0:#1,values.0
+root 7slh_dsa5suite*5ShakeKj18_*E4runs*12fors_subtree0:#1,values.0
+root 7slh_dsa5suite*5ShakeKj20_*E4runs*12fors_subtree0:#1,values.0

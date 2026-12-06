@@ -1,0 +1,455 @@
+# Performance
+
+oxi-ssl aims to be a memory-safe, Rust-performant, post-quantum replacement for OpenSSL. ADR 0011 sets the bar: no change makes an operation noticeably slower, and nothing a person or a service feels is noticeably slower than OpenSSL 4.1.1 on the same machine, except where only `unsafe` code could close the gap. This file is the measurement behind that bar: what users feel today, what limits each gap, and the ranked work that closes the gaps safe code can close.
+
+A gap is noticeable (ADR 0011) when OpenSSL is more than 1.5 times as fast at something a person or a service feels: a handshake in one role, bulk protection at 1 KiB or 16 KiB, a key generation, signature, verification, or agreement, a digest or MAC over 16 KiB, or a password KDF; or when a command line takes 1.5 times OpenSSL's wall time and at least 0.1 s longer. A short digest or a single HKDF call counts only through the handshake it is part of.
+
+## The answer in brief
+
+- **Handshakes.** oxi-ssl spends less CPU per handshake than OpenSSL's `s_server` and `s_time` in 9 of the 12 role and configuration rows, post-quantum and classical, TLS 1.3 and 1.2, and the same (1.03 times) as a client with X25519MLKEM768 and an ML-DSA-65 certificate. A server with an RSA-2048 certificate, the one noticeable gap, took 1.52 and 1.98 times OpenSSL's CPU per handshake (TLS 1.3 and 1.2); after the RSA kernel work (rank 1, landed) it takes 1.34 and 1.42 over TCP at load 41 to 48, about 1.2 and 1.4 by the in-process speedup, so no handshake row is noticeably slower now. RSA-2048 signing is still 88 to 90% of that server's instructions, and TLS 1.2's figure sits close to the line.
+- **Bulk transfer.** This is the gap users feel most. Without AES-NI, which needs `unsafe`, AES-GCM records go 18 to 49 times slower than OpenSSL's; a 64 MiB download over TLS 1.3 with AES-256-GCM costs our client 20.7 CPU seconds per GiB where `openssl s_client` spends 2.2. ChaCha20-Poly1305, whose gap safe code can close, runs 8 to 23 times slower today. The two bulk prototypes below cut the download's CPU 3.9 times.
+- **Keys and signatures.** ML-KEM, ML-DSA, Ed25519, P-384, P-521, and scrypt are faster than OpenSSL. RSA (1.5 to 2.3 times since the kernel work, key generation aside), finite-field DH (2.2 to 2.5), P-256 (2.4 to 2.7), Ed448 (2.0 to 2.3), SLH-DSA's SHA2 sets (1.6 to 2.7, from SHA-NI), and X25519 agreement (1.6) are noticeably slower.
+- **Command lines.** Short commands run faster, because our startup costs half of OpenSSL's. Four are noticeably slower: `enc -aes-256-cbc` of 64 MiB (2.9 s against 0.11 s), `dgst -sha256` of 64 MiB (0.72 s against 0.11 s), `enc -chacha20` of 64 MiB (0.26 s against 0.06 s), and signing with SLH-DSA-SHA2-128s (0.58 s against 0.26 s).
+- **The x86-64-v3 build** is faster almost everywhere, by up to 1.5 times (SLH-DSA's SHA2 sets by 1.4 to 1.5, ML-KEM encapsulation by 1.4, SHA-256 by 1.2), and passes every test.
+
+## Handshakes
+
+CPU time per handshake in one role, over loopback TCP, minimum of three runs of 3 seconds. Ours is `oxi-ssl-bench tls-server` or `tls-client`; OpenSSL is `s_server -quiet` or `s_time -new`.
+
+| Configuration | Role | Default | x86-64-v3 | OpenSSL 4.1.1 | Ours / OpenSSL | Noticeable | Load |
+|---|---|---|---|---|---|---|---|
+| tls13-X25519MLKEM768-ML-DSA-65 | server | 893 µs | 742 µs | 1,250 µs | 0.71 | no | 20.5–35.9 |
+| tls13-X25519MLKEM768-ML-DSA-65 | client | 1,088 µs | 1,044 µs | 1,059 µs | 1.03 | no | 20.5–35.9 |
+| tls13-X25519MLKEM768-P-256 | server | 256 µs | 265 µs | 614 µs | 0.42 | no | 20.0–42.2 |
+| tls13-X25519MLKEM768-P-256 | client | 719 µs | 709 µs | 1,152 µs | 0.62 | no | 20.0–42.2 |
+| tls13-X25519-P-256 | server | 426 µs | 402 µs | 751 µs | 0.57 | no | 21.4–40.3 |
+| tls13-X25519-P-256 | client | 757 µs | 694 µs | 1,217 µs | 0.62 | no | 21.4–40.3 |
+| tls13-X25519-RSA-2048 | server | 2,000 µs | 1,715 µs | 1,495 µs | 1.34 | no | 41.4–47.5 |
+| tls13-X25519-RSA-2048 | client | 710 µs | 629 µs | 1,186 µs | 0.60 | no | 41.4–47.5 |
+| tls12-ECDHE-ECDSA-AES128-GCM-SHA256 | server | 459 µs | 381 µs | 604 µs | 0.76 | no | 25.9–37.4 |
+| tls12-ECDHE-ECDSA-AES128-GCM-SHA256 | client | 690 µs | 671 µs | 928 µs | 0.74 | no | 25.9–37.4 |
+| tls12-ECDHE-RSA-AES128-GCM-SHA256 | server | 2,011 µs | 1,797 µs | 1,418 µs | 1.42 | no | 43.5–47.0 |
+| tls12-ECDHE-RSA-AES128-GCM-SHA256 | client | 673 µs | 652 µs | 1,049 µs | 0.64 | no | 43.5–47.0 |
+
+An earlier sweep at load 33 to 41 gave the same picture: the two RSA server rows at 1.64 and 1.69, and every other row between 0.50 and 1.00. One run's CPU per handshake differed from another's by up to 2.4 times for the same server at this load (the spread is in `target/perf/tls.tsv`), so the minimum is the figure to read.
+
+What limits ours, from callgrind over the same handshakes in memory (the gate's `tls/*` rows, with the peer's work excluded): an X25519 and P-256 server spends 26% in X25519, 24% in the ECDSA signature, and 23% in SHA-384 for the transcript and HKDF; the client spends 44% verifying the ECDSA signature and 18% in X25519. With X25519MLKEM768 and an ML-DSA-65 certificate, the server spends 46% signing and 19% sealing 9 KB of handshake with AES-256-GCM; the client spends 36% decoding the server's ML-DSA public key, twice (once in the TLS client and once in path validation), and 17% opening the AES-256-GCM records. With an RSA-2048 certificate the server spends 90% in the RSA signature. OpenSSL's figure includes its per-connection costs, which is why it trails on every row but RSA.
+
+## Bulk transfer
+
+Record protection in memory, the `tls-record/*` rows: one record sealed (`send`) or opened and read (`receive`) by a TLS 1.3 connection, against `openssl speed -aead` for the same cipher and size, by time on a CPU.
+
+| Operation | Default | x86-64-v3 | OpenSSL 4.1.1 | Ours / OpenSSL | Load |
+|---|---|---|---|---|---|
+| AES-256-GCM send, 16 KiB | 78 MB/s | 81 MB/s | 2,829 MB/s | 36.4 | 19.5–26.3 |
+| AES-256-GCM receive, 16 KiB | 54 MB/s | 54 MB/s | 2,650 MB/s | 48.8 | 19.6–28.2 |
+| ChaCha20-Poly1305 send, 16 KiB | 282 MB/s | 288 MB/s | 2,374 MB/s | 8.4 | 20.8–29.2 |
+| ChaCha20-Poly1305 receive, 16 KiB | 106 MB/s | 103 MB/s | 2,395 MB/s | 22.7 | 20.8–29.0 |
+| AES-128-GCM send, 1 KiB | 83 MB/s | 87 MB/s | 1,526 MB/s | 18.5 | 20.7–28.3 |
+| ChaCha20-Poly1305 send, 1 KiB | 207 MB/s | 222 MB/s | 2,252 MB/s | 10.9 | 19.7–29.3 |
+
+Receiving costs more than sending because the scan for a record's content type reads every byte with a constant-time select per byte: 704,000 instructions for a 16 KiB record, more than ChaCha20-Poly1305 itself. Work item 2 removes most of that.
+
+End to end, over loopback TCP with a P-256 certificate, in CPU seconds per GiB of the oxi-ssl process (`oxi-ssl-bench tls-get` downloading from `openssl s_server -WWW`, and `tls-send` uploading to `openssl s_client`), minimum of five alternating runs at load 24 to 31: a download costs our client 20.7 s per GiB and an upload costs our server 15.0, both with AES-256-GCM, which both sides list first. `openssl s_client` downloading the same file spends 2.2 s per GiB with either suite, writing it to a pipe included.
+
+## Keys, signatures, and agreement
+
+Time on a CPU per operation, minimum of three runs, against `openssl speed` without `-elapsed`.
+
+| Operation | Default | x86-64-v3 | OpenSSL 4.1.1 | Ours / OpenSSL | Load |
+|---|---|---|---|---|---|
+| RSA-2048 sign | 1.56 ms | 1.29 ms | 729 µs | 2.15 | 42.3–45.0 |
+| RSA-2048 verify | 32.6 µs | 27.7 µs | 21.3 µs | 1.54 | 42.3–45.0 |
+| RSA-2048 decrypt | 1.49 ms | 1.31 ms | 762 µs | 1.95 | 42.3–45.0 |
+| ECDSA P-256 sign | 60.0 µs | 52.9 µs | 25.0 µs | 2.40 | 21.6–32.5 |
+| ECDSA P-256 verify | 173 µs | 161 µs | 73.3 µs | 2.36 | 21.6–32.5 |
+| ECDH P-256 | 149 µs | 135 µs | 54.5 µs | 2.73 | 20.5–32.2 |
+| X25519 agreement | 59.5 µs | 54.1 µs | 37.0 µs | 1.61 | 22.3–30.2 |
+| Ed25519 sign | 23.9 µs | 20.7 µs | 59.2 µs | 0.40 | 20.5–31.4 |
+| Ed25519 verify | 57.7 µs | 53.9 µs | 141 µs | 0.41 | 20.5–31.4 |
+| Ed448 sign | 530 µs | 499 µs | 265 µs | 2.00 | 20.7–31.5 |
+| X448 agreement | 395 µs | 391 µs | 280 µs | 1.41 | 21.1–31.3 |
+| ffdhe2048 agreement | 706 µs | 671 µs | 327 µs | 2.16 | 26.1–36.1 |
+| ML-KEM-768 encapsulate | 26.5 µs | 19.4 µs | 44.7 µs | 0.59 | 26.0–33.0 |
+| ML-KEM-768 decapsulate | 43.6 µs | 33.7 µs | 66.3 µs | 0.66 | 26.0–33.0 |
+| X25519MLKEM768 encapsulate | 114 µs | 101 µs | 156 µs | 0.73 | 25.9–31.7 |
+| ML-DSA-65 sign | 270 µs | 237 µs | 417 µs | 0.65 | 24.6–31.5 |
+| ML-DSA-65 verify | 25.1 µs | 19.3 µs | 116 µs | 0.22 | 24.6–31.5 |
+| SLH-DSA-SHA2-128f sign | 17.4 ms | 12.0 ms | 7.75 ms | 2.25 | 24.8–30.8 |
+| SLH-DSA-SHAKE-128f sign | 68.8 ms | 50.6 ms | 50.0 ms | 1.38 | 23.8–27.0 |
+
+RSA key generation runs from a seeded generator, so every run of those rows makes the same few keys, and the RSA-4096 row's 4.8 times (9 times before the kernel work) is one unlucky key. Over eight `genpkey` runs of fresh 4096-bit keys at load 25, ours took 1.52 s of CPU on average and OpenSSL 0.53 s (medians 1.13 and 0.38 s): the same 3 times as the private-key operations that dominate key generation.
+
+## Command lines
+
+Wall time, minimum of seven alternating runs, at load 26 to 30. A command's slowest run reached several times its fastest at this load, so only the minimum is read here.
+
+| Command | Default | x86-64-v3 | OpenSSL 4.1.1 | Ours / OpenSSL | Noticeable |
+|---|---|---|---|---|---|
+| `rand -hex 32` | 7.2 ms | 6.7 ms | 15.0 ms | 0.48 | no |
+| `dgst -sha256`, 64 bytes | 6.8 ms | 11.0 ms | 26.0 ms | 0.26 | no |
+| `dgst -sha256`, 64 MiB | 0.72 s | 0.48 s | 0.11 s | 6.40 | yes |
+| `dgst -sha3-256`, 64 MiB | 0.29 s | 0.28 s | 0.34 s | 0.83 | no |
+| `enc -aes-256-cbc -pbkdf2`, 64 MiB | 2.94 s | 2.61 s | 0.11 s | 27.0 | yes |
+| `enc -chacha20 -pbkdf2`, 64 MiB | 0.26 s | 0.30 s | 0.06 s | 4.23 | yes |
+| `genpkey` Ed25519, P-256, ML-DSA-65, ML-KEM-768, SLH-DSA-SHA2-128f | 3.1 to 4.0 ms | 2.8 to 3.4 ms | 7.1 to 8.2 ms | 0.41 to 0.49 | no |
+| `genpkey` RSA-2048 | 153 ms | 124 ms | 93 ms | 1.65 | no, 0.06 s longer |
+| `pkey -pubout` ML-DSA-65 | 10.3 ms | 4.1 ms | 18.8 ms | 0.55 | no |
+| `pkeyutl -sign` Ed25519, ML-DSA-65, P-256 | 7.6 to 10.8 ms | 9.1 to 11.0 ms | 16.1 to 20.9 ms | 0.48 to 0.52 | no |
+| `pkeyutl -sign` SLH-DSA-SHA2-128s | 0.58 s | 0.38 s | 0.26 s | 2.26 | yes |
+| `dgst -sha256 -sign` RSA-2048 | 6.1 ms | 6.1 ms | 15.9 ms | 0.38 | no |
+
+`oxi-ssl dgst -sha256 -sign` with a P-256 key fails ("Error setting context") where OpenSSL signs, so that row uses `pkeyutl -sign -rawin -digest sha256`. That is a CLI bug, not a speed gap.
+
+## What limits each gap
+
+Each label in the table's Limit column names what was measured. Instruction counts are callgrind's, per byte or per call; the OpenSSL figures with features masked come from `OPENSSL_ia32cap` (documented in `OPENSSL_ia32cap(3)`), at load 20 to 31, user CPU time, best of three.
+
+| Limit | What was measured | Reachable without `unsafe` |
+|---|---|---|
+| SHA-NI | SHA-256 compression is 96% of a SHA-256 digest at 54.8 instructions per byte, and 92% of SLH-DSA-SHA2-128f signing. OpenSSL hashes 16 KiB with SHA-256 at 1,874 MB/s, at 566 MB/s with the SHA extensions masked, and at 527 MB/s with only SSE2. | The SHA extensions are not. OpenSSL's path without them still runs three times our 186 MB/s, so a message schedule that LLVM vectorizes has room to gain; the x86-64-v3 build already gains 1.2 times on a 16 KiB digest and 1.5 times on `dgst -sha256` of 64 MiB, from `rorx` and `andn`. |
+| SHA-512 | `rounds512` is 97% of a SHA-512 digest, at 36 instructions per byte. OpenSSL runs 693 MB/s, 508 with AVX2, BMI2, and ADX masked, and 474 with only SSE2. | Partly, through the same schedule vectorization. |
+| AES-NI | The bitsliced AES computes four blocks per pass: 70 of AES-128-GCM's 119 instructions per byte, and 298 per byte in CBC encryption, which chains one block at a time. GHASH, from integer multiplications, is the other 42. OpenSSL's AES-128-GCM runs 3,048 MB/s, 577 with AES-NI and VAES masked, 280 with PCLMULQDQ masked too, and 264 with only SSE2; its CBC encryption runs 1,400 MB/s, and 376 without AES-NI. | AES-NI and PCLMULQDQ are not. The 280 MB/s path uses byte shuffles (SSSE3 `pshufb`), which safe Rust cannot ask for either. Wider bitslicing (8 or 16 blocks a pass, which LLVM can vectorize) and an aggregated GHASH are reachable. |
+| ChaCha20 | ChaCha20 is 82% of ChaCha20-Poly1305 at 30 instructions per byte. Its four-block rows compile to scalar code in both builds: one `rol` or `rorx` per lane and 574 register moves a call. The rotations are what stop LLVM (inferred): a toy quarter round on the same rows stays scalar with `rotate_left` and vectorizes in the x86-64-v3 build once each rotation is a 64-bit shift folded back to 32 bits. OpenSSL's ChaCha20-Poly1305 runs 2,391 MB/s, 1,216 with AVX2 masked, and 1,180 with only SSE2. | Yes, in the x86-64-v3 build at least: the toy compiles to AVX2 code with `vpshufb` for the rotations by 16 and 8. The same change in the library's rows left them scalar, so they need restructuring too (work item 4). |
+| bignum | After the kernel work below, the 16-word Montgomery square and product are 77% of an RSA-2048 signature (12.3 million instructions): 3,521 instructions a square and 4,413 a product, 9.0 and 8.6 per 64-bit product. The blinding value's inverse modulo n is 10%, the 32-word blinding power and fault check 6%, the window table's selects 2%. OpenSSL signs with RSA-2048 1,349 times a second, and 995 times with AVX2, BMI2, and ADX masked. | Partly. Without `mulx`, every 64-bit product lands in `rdx:rax`, and LLVM copies both words out before adding them, so a product costs about 7.5 instructions at best where hand-scheduled `mulq` code needs 4 to 5 (measured on a column of products in every formulation of the carry chain tried). OpenSSL's SSE2 path still signs about 1.6 times as fast as ours. |
+| P-256 | Jacobian doubling is 54% of an ECDSA-P-256 verification (1.30 million instructions), additions most of the rest; the comb's mixed additions are 47% of signing, and two Fermat inversions 32%. OpenSSL verifies 13,966 times a second, 11,720 with only SSE2. | Mostly: masking AVX2, BMI2, and ADX costs OpenSSL 16%. |
+| X25519 | The Montgomery ladder is the whole agreement, 535,256 instructions. OpenSSL agrees 25,548 times a second, 19,318 with BMI2 and ADX masked. | Mostly: `mulx` and `adcx` are worth 1.3 times to OpenSSL, and LLVM emits `mulx` itself in the x86-64-v3 build. |
+| curve448 | Field squaring and multiplication are 91% of an Ed448 signature (4.65 million instructions) and 90% of an X448 agreement. OpenSSL's Ed448 and X448 run as fast with only SSE2 as with every feature (3,554 against 3,475 signatures a second), so its code there is portable. | Yes, all of it. |
+| RIPEMD-160 | The compression is 99.9% of a digest, at 77.6 instructions per byte. | Yes: neither side has an instruction for it. |
+| Keccak | SHA-3, SHAKE, and Keccak take 1.1 to 1.5 times OpenSSL's time at 16 KiB, and 0.9 to 1.15 in the x86-64-v3 build. OpenSSL's SHA3-256 runs as fast with only SSE2 (310 MB/s against 295), so its Keccak is portable too. | Yes; the gap is small and below the line except HMAC-SHA3-256 (1.57), whose key setup costs at 16 KiB. |
+| scan | Receiving a 16 KiB TLS 1.3 record scans it for the content type with one constant-time select per byte: 704,000 instructions, 43 a byte, more than ChaCha20-Poly1305's own 37. | Yes: work item 2 takes 45% off a ChaCha20-Poly1305 record. |
+
+## Gaps that need `unsafe`, and the safe way around each
+
+- **AES without AES-NI.** AES-GCM stays 18 to 37 times slower than OpenSSL from 1 KiB to 16 KiB, CBC encryption 37 to 41 times, and CBC decryption and CTR, which OpenSSL runs through VAES, 61 to 85 times. Safe ways around: ChaCha20-Poly1305 for TLS (work item 3), and `enc -chacha20` in scripts. Preferring ChaCha20-Poly1305 changes the suite a connection negotiates, which is visible on the wire and in `s_client`'s output, so it is a parity decision, recorded in work item 3.
+- **SHA-256 and SHA-1 without SHA-NI.** `dgst -sha256` of 64 MiB takes 0.72 s where OpenSSL takes 0.11 s, and SLH-DSA's SHA2 sets sign 1.7 to 2.4 times slower. Safe ways around: the x86-64-v3 build (0.48 s), SHA-512/256 or SHA3-256 where the caller chooses the digest (`dgst -sha3-256` already beats OpenSSL), and the SHAKE sets of SLH-DSA.
+- **GHASH without PCLMULQDQ, and AES rounds without `pshufb`.** Reachable only as far as wider bitslicing and an aggregated GHASH take them (work item 5).
+
+## Ranked work
+
+Every gap users would notice that safe code can close, ranked by what users feel: handshakes, then bulk transfer, then the rest. "Speed only" means outputs stay byte for byte the same.
+
+| Rank | Change | Expected gain, and how it was estimated | Crate | Outputs |
+|---|---|---|---|---|
+| 1 | RSA private-key operations. Done on `pqc-slice-perf-rsa` (see below): Montgomery products and squares by product scanning at 16, 24, and 32 words, the window table read as fixed-size arrays, and the binary GCD's approximations in one pass. What is left in safe code: the blinding inverse (10% of signing), which half-width inversions modulo p and q would halve, and the 32-word blinding power and fault check (6%), which the CRT halves could take at half width; both change `oxi-ssl-pkey`'s private operation, not the exponentiation. | Measured: RSA-2048 signing 15.44M to 12.32M instructions (−20.2%), the TLS 1.3 and 1.2 RSA server handshakes −18.3% and −18.8%. Over TCP at load 40 to 48 the RSA server handshake took 1.29 to 1.42 times OpenSSL's CPU in four runs, against 1.37 to 2.09 for the base in the same session. | oxi-ssl-bignum | speed only |
+| 2 | TLS 1.3 records: find the inner content type eight bytes at a time, still in constant time. The byte-at-a-time scan with a `subtle` select per byte was half of receiving a ChaCha20-Poly1305 record. | Prototype: receiving a 16 KiB record takes 45% fewer instructions with ChaCha20-Poly1305 and 20% fewer with AES-GCM; a 64 MiB download over TCP takes 1.33 times less CPU. | oxi-ssl-tls | speed only |
+| 3 | Prefer ChaCha20-Poly1305 in TLS 1.3, first in a client's offer and first in a server's choice. Without AES-NI it protects records three times as fast as AES-GCM here. | Prototype, with rank 2: a 64 MiB download from `openssl s_server` takes 3.9 times less CPU (20.7 to 5.4 s per GiB) and an upload to `openssl s_client` 3.5 times less (15.0 to 4.3). | oxi-ssl-tls | changes the negotiated suite: a server picks ChaCha20-Poly1305 where OpenSSL 4.1.1 would pick AES-256-GCM, and `s_client` prints another cipher. Interoperability is unchanged, since every TLS 1.3 peer has both. The decision is the owner's; the prototype makes it the default. |
+| 4 | ChaCha20: restructure the four-block rows so LLVM vectorizes them (rotations written as folded 64-bit shifts, rows kept as whole vectors through the double round), and eight blocks per pass where the build has AVX2. | OpenSSL's SSE2-only ChaCha20-Poly1305 runs 3.9 times as fast as ours; a toy quarter round written this way compiles to AVX2 vector code. Estimate: 2 to 4 times on ChaCha20, which is 82% of ChaCha20-Poly1305. | oxi-ssl-symm | speed only |
+| 5 | AES-GCM: bitslice eight blocks a pass in 128-bit lanes (sixteen with AVX2), which LLVM vectorizes, and aggregate GHASH's reductions over four blocks. | OpenSSL without AES-NI and PCLMULQDQ runs AES-128-GCM at 280 MB/s, about three times ours; the AES half (60% of the instructions) could halve. Estimate: 1.5 to 2 times. | oxi-ssl-symm | speed only |
+| 6 | AES-CBC encryption and other one-block chains (CFB, OFB, CMAC): a one-block path that does not pay for four lanes. `enc -aes-256-cbc` of 64 MiB takes 2.9 s where OpenSSL takes 0.11 s. | 298 instructions per byte today, 75 in the four-lane modes; a one-block bitsliced round is about a quarter of a four-block one. Estimate: up to 3 times. AES-NI's share stays. | oxi-ssl-symm | speed only |
+| 7 | SHA-256: a message schedule LLVM vectorizes. Felt in `dgst -sha256` of large files and SLH-DSA's SHA2 sets. | OpenSSL with SHA-NI masked runs 566 MB/s, three times our 186; the x86-64-v3 build already gains 1.2 times. Estimate: 1.5 to 2 times. SHA-NI's share stays. | oxi-ssl-hash | speed only |
+| 8 | P-256: signing, verification, and agreement are 2.4 to 2.7 times OpenSSL's. Field arithmetic first (doubling is 54% of verification), then the comb's mixed additions and the two Fermat inversions in signing (47% and 32%). | OpenSSL with only SSE2 signs 34,775 and verifies 11,720 times a second, about twice our 16,700 and 5,780, so most of the gap is code, not instructions. Estimate: 1.5 to 2 times. | oxi-ssl-pkey | speed only |
+| 9 | Curve448: Ed448 at 2.0 to 2.3 times and X448 at 1.4 to 1.8 times OpenSSL's, whose curve448 code is portable. Field multiplication and squaring in fewer, wider limb products. | Field operations are 90% of both; OpenSSL's portable field is about twice ours. Estimate: 1.5 to 2 times. | oxi-ssl-pkey | speed only |
+| 10 | SHA-512 and SHA-384 (2.1 to 2.2 times, and 1.7 to 1.9 in the x86-64-v3 build), RIPEMD-160 (2.2), and MD5-SHA1 (3.4, its SHA-1 half from SHA-NI): message schedules LLVM vectorizes, and the compression functions' instruction counts. | OpenSSL's SHA-512 with only SSE2 runs 474 MB/s against our 286. Estimate: up to 1.6 times. | oxi-ssl-hash | speed only |
+| 11 | X25519 agreement at 1.6 times (1.46 in the x86-64-v3 build). | `mulx` and `adcx` are worth 1.3 times to OpenSSL, which LLVM gives us only partly; the rest is the ladder's field code. Estimate: 1.2 times. | oxi-ssl-pkey | speed only |
+
+Two cheap wins that close no noticeable gap today: a TLS client decodes the server's public key twice, once itself and once in path validation, which for an ML-DSA-65 certificate is 18% of the client's handshake instructions (ExpandA runs twice); and HKDF-Expand-Label keys a fresh HMAC for every label, so SHA-384 key setup is 11% of a classical server's handshake.
+
+
+## Prototypes
+
+Rank 1 has landed. Ranks 2 and 3 are prototyped on branches beside this one, not merged, with the harness commands they were measured with.
+
+**Rank 1, RSA, landed (`pqc-slice-perf-rsa`).** Started from the prototype (`pqc-slice-perf-proto-rsa`, cca60c5), which took RSA-2048 signing from 15.44 to 13.45 million instructions. Every change keeps outputs byte for byte; the counts are the gate's, for RSA-2048 signing.
+
+- Kept: product scanning at 16 words, each column summed in three words with 128-bit additions and the columns dispatched through a trait so they inline: 12.98M (the prototype's `carrying_mul` and `carrying_add` form let LLVM's vectorizer turn the carries into byte shuffles: 13.45M). The same at 24 and 32 words: RSA-3072 and 4096 signing 12% and 9% fewer instructions, ffdhe2048 10%, and 0.07M off RSA-2048's 32-word blinding and fault check. The window table read as arrays of fixed-size entries, each entry's mask made from one `subtle` mask per digit bit, and the accumulator swapped between two buffers instead of copied: −0.41M. The binary GCD's approximations in one pass instead of three: −0.17M. Total 12.32M (−20.2%).
+- Dropped, measured: product scanning at 48 and 64 words (4 to 8% fewer instructions for RSA-3072 and 4096 public operations and ffdhe3072 and 4096, for 134 KB more code); a 5-bit window at 1024 bits (+0.2%, even with the cheaper table read); the GCD's updates through one unsigned multiply per term (no change, LLVM already emitted that) and its inner loop on masks instead of `subtle`'s selects (−0.1%); three other squares (each cross product added twice, the carry halved before the cross sum, and the cross sum doubled outside the column), all more instructions than doubling each column's cross sum; and a column loop with run-time bounds, 8,000 instructions a product against 4,413 unrolled.
+- CPU time, in process (`scripts/perf.py ab`, nine alternating runs, core 13, load 43 to 48, base against this branch): RSA-2048 signing 1.27 times faster by minimum and 1.34 by median, the TLS 1.3 RSA server handshake 1.30 and 1.29, the TLS 1.2 one 1.44 and 1.38; the control, a TLS 1.3 P-256 server handshake, 1.02 and 0.96.
+- CPU time over TCP against `s_server` and `s_time` (`scripts/perf.py tls`, two rounds of two runs per tree, alternating, load 34 to 48): the RSA server handshake took 1.29 and 1.34 times OpenSSL's CPU in TLS 1.3 and 1.38 and 1.42 in TLS 1.2, against 2.09 and 1.62, and 1.37 and 1.79, for the base in the same session; the P-256 control rows read 0.48 to 0.63 on both trees. OpenSSL's own figure moved from 1,157 to 1,661 µs between runs at this load, so the in-process ratios carry the claim: they take the table's 1.52 and 1.98 to about 1.2 and 1.4.
+- What limits it now: the bignum row of the limits table.
+
+**Rank 2, the content-type scan (`pqc-slice-perf-proto-ctype`, 87008a5), measured with rank 3, ChaCha20-Poly1305 first (`pqc-slice-perf-proto-chacha`, 77f30d4; both together on `pqc-slice-perf-proto-ctype-chacha`, 520e3a0).** The scan keeps the last eight-byte word that holds a nonzero byte, with two `subtle` selects per word, then finds the byte within that word; a new test checks it against a backward search at every length to 40 and every padding position, and the record tests pass. The suite change puts `TLS_CHACHA20_POLY1305_SHA256` first in the default list, which a client offers in that order and a server chooses by.
+
+- Instructions per 16 KiB record received: ChaCha20-Poly1305 1,375,870 to 749,708 (−45.5%), AES-256-GCM 3,161,362 to 2,535,200 (−19.8%), AES-128-GCM 2,727,297 to 2,101,135 (−23.0%).
+- Over TCP, CPU seconds per GiB of the oxi-ssl process, minimum of five alternating runs, at load 24 to 31:
+
+| Change | Download: our client, `openssl s_server -WWW` | Upload: our server, `openssl s_client` |
+|---|---|---|
+| Base, AES-256-GCM | 20.7 to 21.1 | 14.9 to 15.0 |
+| Scan alone, AES-256-GCM | 15.5 to 15.8 (1.33 times) | 14.3 to 15.2 (unchanged, as expected) |
+| ChaCha20-Poly1305 first alone | 10.6 (1.95 times) | 4.5 (3.3 times) |
+| Both | 5.4 (3.9 times) | 4.3 (3.5 times) |
+
+OpenSSL's `s_client` spends 2.2 s per GiB on the same download, so after both changes our client spends about 2.4 times OpenSSL's CPU, down from 9.3.
+
+## How the numbers were taken
+
+- **Machine.** AMD Ryzen 7 6800H (Zen 3+, 8 cores and 16 threads, with AVX2, BMI2, ADX, AES-NI, VAES, PCLMULQDQ, VPCLMULQDQ, and SHA-NI, and no AVX-512), Linux 7.0, glibc 2.43. Other agents' builds ran throughout, at load averages of 20 to 40 on the 16 threads; every row carries the load seen while it ran.
+- **oxi-ssl.** Rust 1.100.1, release profile, in two builds: the default x86-64 target (SSE2) and `-C target-cpu=x86-64-v3` (AVX2, BMI2, FMA). No `unsafe` anywhere, so no intrinsics: what a build gains is what LLVM does with portable code.
+- **OpenSSL.** 4.1.1 from Homebrew (`gcc -O3`), which picks its own assembly at run time from the CPU's features.
+- **Primitives** (`python3 -I scripts/perf.py compare`). Each operation in `crates/oxi-ssl-bench` runs for one second in the default build, then one second in the x86-64-v3 build, then `openssl speed -mr -seconds 1` for the same work (with `-evp`, `-aead`, `-hmac`, or `-cmac` where it applies), all pinned to core 13; the three alternate per operation, three times over, and each column keeps its minimum. The table gives time on a CPU for both sides: the harness reads the thread's time from the scheduler (`/proc/thread-self/schedstat`) and `openssl speed` without `-elapsed` divides by its user CPU time. At this load a pinned process waits for its core about half the time, which wall-clock figures count: X25519 agreement measured 141.8 µs by the wall clock and 70.9 µs on the CPU in the same run. The same sweep times both sides by the wall clock too (`target/perf/compare-wall.tsv`, with `openssl speed -elapsed`). MACs and KDFs that `openssl speed` lacks are timed through `openssl mac` and `openssl kdf` on large inputs, less the same command on a tiny one.
+- **Handshakes** (`scripts/perf.py tls`). One server pinned to core 13 and one client pinned to core 11, over loopback TCP, each process's CPU time divided by the handshakes completed in 3 seconds. Server role: `openssl s_time -new` drives `oxi-ssl-bench tls-server` and `openssl s_server -quiet` in turn. Client role: `oxi-ssl-bench tls-client` and `openssl s_time -new -CAfile -verify 1` connect in turn to `openssl s_server`. Both sides send two session tickets, validate the self-signed certificate, and pay the same kernel cost for TCP. Minimum of three runs.
+- **Command lines** (`scripts/perf.py cli`). Wall time of each command line from `oxi-ssl` (both builds) and `openssl`, pinned to core 13, alternating, minimum of seven runs. Startup is part of a command line's cost, so these are wall times.
+- **Instruction counts** (`scripts/perf.py gate`). Callgrind counts the instructions of each operation's calls and nothing else (`--toggle-collect` on the harness's `bench_measured`, with the peer's half of a handshake excluded through `bench_excluded`), with a seeded generator, so a count repeats: after the harness's own timing code changed, 188 of 227 counts came back identical and the other 39 moved by at most 0.003%, which we take to be memory layout reaching glibc's copies (inferred).
+
+To rerun everything: `python3 -I scripts/perf.py compare && python3 -I scripts/perf.py tls && python3 -I scripts/perf.py cli && python3 -I scripts/perf.py table`. Results land in `target/perf/`.
+
+
+## Every operation
+
+Generated by `python3 -I scripts/perf.py table` from the runs above: time on a CPU, minimum of three runs, except command lines (wall time, minimum of seven). "part" marks a row users feel only through the handshake or command it is part of. Limit is set where OpenSSL is more than 1.1 times as fast; "What limits each gap" says what each label measured. A "-" under OpenSSL means `openssl speed` has no such figure. Spreads and the wall-clock figures are in `target/perf/*.tsv` after a run.
+
+| Operation | Default | x86-64-v3 | OpenSSL 4.1.1 | Ours / OpenSSL | Noticeable | Limit | Load |
+|---|---|---|---|---|---|---|---|
+| digest/SHA1/64 | 109 MB/s | 123 MB/s | 318 MB/s | 2.92 | part | SHA-NI | 26.1–34.5 |
+| digest/SHA1/16384 | 240 MB/s | 260 MB/s | 2,008 MB/s | 8.35 | yes | SHA-NI | 25.5–34.5 |
+| digest/SHA2-224/64 | 88 MB/s | 96 MB/s | 297 MB/s | 3.40 | part | SHA-NI | 25.1–34.9 |
+| digest/SHA2-224/16384 | 200 MB/s | 223 MB/s | 1,857 MB/s | 9.26 | yes | SHA-NI | 24.9–35.5 |
+| digest/SHA2-256/64 | 97 MB/s | 105 MB/s | 307 MB/s | 3.16 | part | SHA-NI | 24.6–36.0 |
+| digest/SHA2-256/16384 | 186 MB/s | 220 MB/s | 1,858 MB/s | 9.97 | yes | SHA-NI | 24.6–36.0 |
+| digest/SHA2-384/64 | 138 MB/s | 156 MB/s | 160 MB/s | 1.16 | part | SHA-512 | 25.2–35.6 |
+| digest/SHA2-384/16384 | 294 MB/s | 356 MB/s | 609 MB/s | 2.07 | yes | SHA-512 | 25.4–35.2 |
+| digest/SHA2-512/64 | 135 MB/s | 161 MB/s | 164 MB/s | 1.22 | part | SHA-512 | 25.4–34.5 |
+| digest/SHA2-512/16384 | 286 MB/s | 357 MB/s | 636 MB/s | 2.22 | yes | SHA-512 | 25.0–34.0 |
+| digest/SHA2-512-224/64 | 134 MB/s | 146 MB/s | 166 MB/s | 1.23 | part | SHA-512 | 24.6–33.6 |
+| digest/SHA2-512-224/16384 | 293 MB/s | 362 MB/s | 640 MB/s | 2.19 | yes | SHA-512 | 24.2–33.3 |
+| digest/SHA2-512-256/64 | 127 MB/s | 138 MB/s | 168 MB/s | 1.32 | part | SHA-512 | 24.2–33.3 |
+| digest/SHA2-512-256/16384 | 292 MB/s | 340 MB/s | 646 MB/s | 2.21 | yes | SHA-512 | 23.7–34.0 |
+| digest/SHA3-224/64 | 103 MB/s | 126 MB/s | 108 MB/s | 1.05 | part |  | 23.7–34.1 |
+| digest/SHA3-224/16384 | 286 MB/s | 330 MB/s | 374 MB/s | 1.31 | no | Keccak | 23.2–33.9 |
+| digest/SHA3-256/64 | 119 MB/s | 127 MB/s | 103 MB/s | 0.86 | part |  | 23.3–33.8 |
+| digest/SHA3-256/16384 | 252 MB/s | 293 MB/s | 334 MB/s | 1.33 | no | Keccak | 23.4–33.8 |
+| digest/SHA3-384/64 | 112 MB/s | 119 MB/s | 101 MB/s | 0.90 | part |  | 23.9–34.8 |
+| digest/SHA3-384/16384 | 193 MB/s | 229 MB/s | 260 MB/s | 1.34 | no | Keccak | 23.8–34.8 |
+| digest/SHA3-512/64 | 112 MB/s | 127 MB/s | 108 MB/s | 0.96 | part |  | 23.6–34.8 |
+| digest/SHA3-512/16384 | 130 MB/s | 194 MB/s | 167 MB/s | 1.28 | no | Keccak | 23.8–33.9 |
+| digest/SHAKE-128/64 | 105 MB/s | 127 MB/s | 126 MB/s | 1.20 | part | Keccak | 24.2–33.1 |
+| digest/SHAKE-128/16384 | 336 MB/s | 366 MB/s | 388 MB/s | 1.16 | no | Keccak | 24.2–32.4 |
+| digest/SHAKE-256/64 | 114 MB/s | 128 MB/s | 130 MB/s | 1.14 | part | Keccak | 23.9–31.7 |
+| digest/SHAKE-256/16384 | 265 MB/s | 301 MB/s | 331 MB/s | 1.25 | no | Keccak | 23.5–31.6 |
+| digest/MD5/64 | 210 MB/s | 212 MB/s | 216 MB/s | 1.03 | part |  | 22.9–31.6 |
+| digest/MD5/16384 | 625 MB/s | 636 MB/s | 824 MB/s | 1.32 | no |  | 22.1–31.2 |
+| digest/MD5-SHA1/64 | 78 MB/s | 106 MB/s | 165 MB/s | 2.11 | part | SHA-NI | 21.5–30.9 |
+| digest/MD5-SHA1/16384 | 176 MB/s | 193 MB/s | 601 MB/s | 3.42 | yes | SHA-NI | 21.5–30.8 |
+| digest/RIPEMD-160/64 | 69 MB/s | 69 MB/s | 113 MB/s | 1.63 | part | RIPEMD-160 | 23.1–31.1 |
+| digest/RIPEMD-160/16384 | 143 MB/s | 149 MB/s | 311 MB/s | 2.18 | yes | RIPEMD-160 | 25.3–31.6 |
+| digest/SHA2-256-192/64 | 84 MB/s | 103 MB/s | 312 MB/s | 3.71 | part | SHA-NI | 26.0–31.9 |
+| digest/SHA2-256-192/16384 | 204 MB/s | 254 MB/s | 1,866 MB/s | 9.14 | yes | SHA-NI | 26.0–31.9 |
+| digest/BLAKE2B-512/64 | 151 MB/s | 155 MB/s | 155 MB/s | 1.02 | part |  | 25.6–32.0 |
+| digest/BLAKE2B-512/16384 | 590 MB/s | 590 MB/s | 692 MB/s | 1.17 | no |  | 24.9–32.5 |
+| digest/BLAKE2S-256/64 | 167 MB/s | 162 MB/s | 174 MB/s | 1.04 | part |  | 25.7–31.6 |
+| digest/BLAKE2S-256/16384 | 370 MB/s | 380 MB/s | 432 MB/s | 1.17 | no |  | 25.1–31.1 |
+| digest/KECCAK-224/64 | 102 MB/s | 118 MB/s | 97 MB/s | 0.95 | part |  | 24.6–31.2 |
+| digest/KECCAK-224/16384 | 287 MB/s | 329 MB/s | 357 MB/s | 1.24 | no | Keccak | 25.2–31.1 |
+| digest/KECCAK-256/64 | 121 MB/s | 150 MB/s | 142 MB/s | 1.17 | part | Keccak | 25.2–31.1 |
+| digest/KECCAK-256/16384 | 340 MB/s | 398 MB/s | 401 MB/s | 1.18 | no | Keccak | 24.3–30.8 |
+| digest/KECCAK-384/64 | 146 MB/s | 175 MB/s | 146 MB/s | 1.01 | part |  | 23.4–30.7 |
+| digest/KECCAK-384/16384 | 263 MB/s | 249 MB/s | 281 MB/s | 1.07 | no |  | 22.8–31.6 |
+| digest/KECCAK-512/64 | 132 MB/s | 131 MB/s | 113 MB/s | 0.85 | part |  | 21.8–31.6 |
+| digest/KECCAK-512/16384 | 168 MB/s | 216 MB/s | 249 MB/s | 1.48 | no | Keccak | 21.6–31.2 |
+| mac/HMAC-SHA1/64 | 63 MB/s | 69 MB/s | 226 MB/s | 3.58 | part | SHA-NI | 21.6–30.5 |
+| mac/HMAC-SHA1/16384 | 229 MB/s | 260 MB/s | 1,962 MB/s | 8.56 | yes | SHA-NI | 21.9–29.8 |
+| mac/HMAC-SHA2-256/64 | 55 MB/s | 58 MB/s | 211 MB/s | 3.84 | part | SHA-NI | 21.9–29.0 |
+| mac/HMAC-SHA2-256/16384 | 206 MB/s | 245 MB/s | 1,849 MB/s | 9.00 | yes | SHA-NI | 22.0–28.2 |
+| mac/HMAC-SHA2-384/64 | 66 MB/s | 71 MB/s | 95 MB/s | 1.44 | part | SHA-512 | 21.7–28.9 |
+| mac/HMAC-SHA2-384/16384 | 422 MB/s | 518 MB/s | 631 MB/s | 1.49 | no | SHA-512 | 21.4–28.8 |
+| mac/HMAC-SHA2-512/64 | 58 MB/s | 84 MB/s | 121 MB/s | 2.09 | part | SHA-512 | 20.8–28.8 |
+| mac/HMAC-SHA2-512/16384 | 294 MB/s | 367 MB/s | 618 MB/s | 2.10 | yes | SHA-512 | 20.8–28.8 |
+| mac/HMAC-SHA3-256/64 | 54 MB/s | 58 MB/s | 68 MB/s | 1.26 | part | Keccak | 20.5–28.9 |
+| mac/HMAC-SHA3-256/16384 | 256 MB/s | 358 MB/s | 402 MB/s | 1.57 | yes | Keccak | 20.1–28.3 |
+| mac/KMAC128/64 | 91 MB/s | 126 MB/s | - | - | - | Keccak | 19.5–27.9 |
+| mac/KMAC128/16384 | 337 MB/s | 388 MB/s | 334 MB/s | 0.99 | no |  | 19.5–27.9 |
+| mac/KMAC256/64 | 95 MB/s | 107 MB/s | - | - | - | Keccak | 19.5–27.3 |
+| mac/KMAC256/16384 | 320 MB/s | 308 MB/s | 194 MB/s | 0.61 | no |  | 19.6–27.3 |
+| mac/BLAKE2BMAC/64 | 87 MB/s | 94 MB/s | - | - | - |  | 19.6–27.0 |
+| mac/BLAKE2BMAC/16384 | 630 MB/s | 671 MB/s | 384 MB/s | 0.61 | no |  | 19.6–27.0 |
+| mac/BLAKE2SMAC/64 | 106 MB/s | 113 MB/s | - | - | - |  | 19.6–27.0 |
+| mac/BLAKE2SMAC/16384 | 352 MB/s | 386 MB/s | 325 MB/s | 0.92 | no |  | 19.6–26.8 |
+| mac/SIPHASH/64 | 435 MB/s | 422 MB/s | - | - | - |  | 19.6–26.8 |
+| mac/SIPHASH/16384 | 2,141 MB/s | 1,983 MB/s | 822 MB/s | 0.38 | no |  | 19.7–26.1 |
+| mac/CMAC-AES-128/64 | 32 MB/s | 34 MB/s | 304 MB/s | 9.62 | part | AES-NI | 20.6–25.6 |
+| mac/CMAC-AES-128/16384 | 37 MB/s | 38 MB/s | 1,376 MB/s | 36.95 | yes | AES-NI | 21.2–25.1 |
+| mac/POLY1305/64 | 355 MB/s | 366 MB/s | - | - | - | ChaCha20 | 21.2–25.1 |
+| mac/POLY1305/16384 | 1,591 MB/s | 1,804 MB/s | 1,559 MB/s | 0.98 | no |  | 21.2–25.0 |
+| kdf/HKDF-SHA2-256 | 3.7 µs | 3.2 µs | - | - | - | SHA-NI | 21.9–25.0 |
+| kdf/PBKDF2-SHA2-256/10000 | 6.87 ms | 6.79 ms | 2.90 ms | 2.37 | yes | SHA-NI | 21.9–25.2 |
+| kdf/SCRYPT/N16384-r8-p1 | 45.08 ms | 40.99 ms | 94.91 ms | 0.47 | no |  | 21.8–25.2 |
+| kdf/ARGON2ID/m65536-t3-p4 | 268.49 ms | 247.32 ms | 223.83 ms | 1.20 | no |  | 21.5–24.8 |
+| kdf/ARGON2ID/m4096-t3-p4 | 12.84 ms | 12.26 ms | - | - | - |  | 21.5–24.8 |
+| kdf/SSKDF-SHA2-256 | 504 ns | 453 ns | - | - | - | SHA-NI | 21.5–25.2 |
+| kdf/X963KDF-SHA2-256 | 515 ns | 474 ns | - | - | - | SHA-NI | 21.3–25.2 |
+| kdf/X942KDF-ASN1-SHA2-256 | 1.1 µs | 861 ns | - | - | - | SHA-NI | 21.3–25.6 |
+| kdf/TLS1-PRF-SHA2-256 | 5.4 µs | 5.0 µs | - | - | - | SHA-NI | 20.7–25.6 |
+| kdf/KBKDF-HMAC-SHA2-256 | 1.7 µs | 1.6 µs | - | - | - | SHA-NI | 20.7–26.4 |
+| kdf/SSHKDF-SHA2-256 | 852 ns | 791 ns | - | - | - | SHA-NI | 20.3–26.4 |
+| aead/AES-128-GCM/seal/64 | 42 MB/s | 46 MB/s | 178 MB/s | 4.22 | part | AES-NI | 20.8–26.5 |
+| aead/AES-128-GCM/open/64 | 36 MB/s | 41 MB/s | 131 MB/s | 3.60 | part | AES-NI | 20.8–27.3 |
+| aead/AES-128-GCM/seal/1024 | 84 MB/s | 90 MB/s | 1,526 MB/s | 18.10 | yes | AES-NI | 20.7–28.3 |
+| aead/AES-128-GCM/open/1024 | 79 MB/s | 91 MB/s | 1,372 MB/s | 17.38 | yes | AES-NI | 20.5–28.1 |
+| aead/AES-128-GCM/seal/16384 | 95 MB/s | 98 MB/s | 3,371 MB/s | 35.34 | yes | AES-NI | 20.2–27.6 |
+| aead/AES-128-GCM/open/16384 | 92 MB/s | 99 MB/s | 3,256 MB/s | 35.29 | yes | AES-NI | 20.2–27.5 |
+| aead/AES-256-GCM/seal/64 | 36 MB/s | 38 MB/s | 179 MB/s | 4.94 | part | AES-NI | 20.2–26.9 |
+| aead/AES-256-GCM/open/64 | 36 MB/s | 37 MB/s | 136 MB/s | 3.78 | part | AES-NI | 20.4–27.0 |
+| aead/AES-256-GCM/seal/1024 | 68 MB/s | 79 MB/s | 1,522 MB/s | 22.31 | yes | AES-NI | 19.9–26.3 |
+| aead/AES-256-GCM/open/1024 | 72 MB/s | 77 MB/s | 1,258 MB/s | 17.44 | yes | AES-NI | 19.6–26.4 |
+| aead/AES-256-GCM/seal/16384 | 76 MB/s | 83 MB/s | 2,829 MB/s | 37.05 | yes | AES-NI | 19.5–26.3 |
+| aead/AES-256-GCM/open/16384 | 72 MB/s | 80 MB/s | 2,650 MB/s | 36.57 | yes | AES-NI | 19.6–28.2 |
+| aead/ChaCha20-Poly1305/seal/64 | 52 MB/s | 50 MB/s | 479 MB/s | 9.15 | part | ChaCha20 | 19.8–29.0 |
+| aead/ChaCha20-Poly1305/open/64 | 53 MB/s | 49 MB/s | 471 MB/s | 8.88 | part | ChaCha20 | 19.6–29.0 |
+| aead/ChaCha20-Poly1305/seal/1024 | 212 MB/s | 222 MB/s | 2,252 MB/s | 10.60 | yes | ChaCha20 | 19.7–29.3 |
+| aead/ChaCha20-Poly1305/open/1024 | 209 MB/s | 224 MB/s | 2,163 MB/s | 10.36 | yes | ChaCha20 | 20.4–28.6 |
+| aead/ChaCha20-Poly1305/seal/16384 | 303 MB/s | 294 MB/s | 2,374 MB/s | 7.84 | yes | ChaCha20 | 20.8–29.2 |
+| aead/ChaCha20-Poly1305/open/16384 | 275 MB/s | 270 MB/s | 2,395 MB/s | 8.69 | yes | ChaCha20 | 20.8–29.0 |
+| cipher/AES-128-CBC/encrypt/16384 | 34 MB/s | 36 MB/s | 1,400 MB/s | 40.88 | yes | AES-NI | 20.3–29.5 |
+| cipher/AES-128-CBC/decrypt/16384 | 119 MB/s | 134 MB/s | 10,158 MB/s | 85.46 | yes | AES-NI | 20.6–28.9 |
+| cipher/AES-128-CTR/16384 | 143 MB/s | 152 MB/s | 8,778 MB/s | 61.49 | yes | AES-NI | 20.1–28.9 |
+| cipher/AES-256-CBC/encrypt/16384 | 28 MB/s | 28 MB/s | 1,029 MB/s | 36.64 | yes | AES-NI | 20.8–28.8 |
+| cipher/AES-256-CBC/decrypt/16384 | 101 MB/s | 104 MB/s | 8,077 MB/s | 79.95 | yes | AES-NI | 21.6–28.8 |
+| cipher/AES-256-CTR/16384 | 116 MB/s | 125 MB/s | 7,874 MB/s | 67.80 | yes | AES-NI | 21.6–28.4 |
+| pkey/X25519/keygen | 22.8 µs | 19.2 µs | 57.2 µs | 0.40 | no |  | 22.4–30.2 |
+| pkey/X25519/derive | 59.5 µs | 54.1 µs | 37.0 µs | 1.61 | yes | X25519 | 22.3–30.2 |
+| pkey/X448/keygen | 445.0 µs | 462.2 µs | 248.4 µs | 1.79 | yes | curve448 | 21.7–30.9 |
+| pkey/X448/derive | 395.3 µs | 391.2 µs | 279.8 µs | 1.41 | no | curve448 | 21.1–31.3 |
+| sig/Ed25519/keygen | 21.2 µs | 20.5 µs | - | - | - |  | 21.1–31.3 |
+| sig/Ed25519/sign | 23.9 µs | 20.7 µs | 59.2 µs | 0.40 | no |  | 20.5–31.4 |
+| sig/Ed25519/verify | 57.7 µs | 53.9 µs | 140.8 µs | 0.41 | no |  | 20.5–31.4 |
+| sig/Ed448/keygen | 510.1 µs | 477.1 µs | - | - | - | curve448 | 20.5–31.3 |
+| sig/Ed448/sign | 530.0 µs | 498.9 µs | 265.3 µs | 2.00 | yes | curve448 | 20.7–31.5 |
+| sig/Ed448/verify | 645.1 µs | 588.8 µs | 285.9 µs | 2.26 | yes | curve448 | 20.7–31.5 |
+| pkey/ECDH-P-256/keygen | 47.1 µs | 41.3 µs | - | - | - | P-256 | 20.7–32.4 |
+| pkey/ECDH-P-256/derive | 148.7 µs | 134.7 µs | 54.5 µs | 2.73 | yes | P-256 | 20.5–32.2 |
+| sig/ECDSA-P-256/sign | 60.0 µs | 52.9 µs | 25.0 µs | 2.40 | yes | P-256 | 21.6–32.5 |
+| sig/ECDSA-P-256/verify | 173.1 µs | 160.7 µs | 73.3 µs | 2.36 | yes | P-256 | 21.6–32.5 |
+| pkey/ECDH-P-384/keygen | 170.0 µs | 156.5 µs | - | - | - |  | 21.6–33.1 |
+| pkey/ECDH-P-384/derive | 479.0 µs | 419.7 µs | 1.06 ms | 0.45 | no |  | 21.1–33.4 |
+| sig/ECDSA-P-384/sign | 178.5 µs | 183.6 µs | 1.15 ms | 0.16 | no |  | 20.4–34.1 |
+| sig/ECDSA-P-384/verify | 504.5 µs | 553.5 µs | 987.4 µs | 0.51 | no |  | 20.4–34.1 |
+| pkey/ECDH-P-521/keygen | 297.4 µs | 269.3 µs | - | - | - |  | 20.4–33.9 |
+| pkey/ECDH-P-521/derive | 814.0 µs | 839.5 µs | 2.43 ms | 0.33 | no |  | 20.5–33.8 |
+| sig/ECDSA-P-521/sign | 373.2 µs | 326.3 µs | 2.52 ms | 0.15 | no |  | 21.0–33.8 |
+| sig/ECDSA-P-521/verify | 1.06 ms | 1.00 ms | 2.04 ms | 0.52 | no |  | 21.0–33.8 |
+| pkey/RSA-2048/keygen | 105.75 ms | 76.04 ms | 40.00 ms | 2.64 | yes | bignum | 42.3–45.0 |
+| sig/RSA-2048/sign | 1.56 ms | 1.29 ms | 728.9 µs | 2.15 | yes | bignum | 42.3–45.0 |
+| sig/RSA-2048/sign-pss | 1.49 ms | 1.16 ms | - | - | - | bignum | 41.2–45.5 |
+| sig/RSA-2048/verify | 32.6 µs | 27.7 µs | 21.3 µs | 1.54 | yes | bignum | 42.3–45.0 |
+| pkey/RSA-2048/encrypt | 35.6 µs | 28.4 µs | 23.3 µs | 1.53 | yes | bignum | 42.3–45.0 |
+| pkey/RSA-2048/decrypt | 1.49 ms | 1.31 ms | 762.3 µs | 1.95 | yes | bignum | 42.3–45.0 |
+| pkey/RSA-2048/encrypt-oaep | 37.6 µs | 31.4 µs | - | - | - | bignum | 41.2–45.5 |
+| pkey/RSA-2048/decrypt-oaep | 1.51 ms | 1.30 ms | - | - | - | bignum | 41.2–44.9 |
+| pkey/RSA-3072/keygen | 196.76 ms | 103.59 ms | 166.00 ms | 1.19 | no | bignum | 38.9–43.8 |
+| sig/RSA-3072/sign | 4.49 ms | 3.61 ms | 2.26 ms | 1.98 | yes | bignum | 38.9–43.8 |
+| sig/RSA-3072/sign-pss | 4.54 ms | 3.83 ms | - | - | - | bignum | 38.9–44.5 |
+| sig/RSA-3072/verify | 81.8 µs | 84.0 µs | 42.8 µs | 1.91 | yes | bignum | 38.9–43.8 |
+| pkey/RSA-3072/encrypt | 76.8 µs | 84.5 µs | 44.3 µs | 1.73 | yes | bignum | 38.9–43.8 |
+| pkey/RSA-3072/decrypt | 4.43 ms | 4.00 ms | 2.17 ms | 2.04 | yes | bignum | 38.9–43.8 |
+| pkey/RSA-3072/encrypt-oaep | 92.8 µs | 91.4 µs | - | - | - | bignum | 39.0–44.5 |
+| pkey/RSA-3072/decrypt-oaep | 4.64 ms | 3.89 ms | - | - | - | bignum | 39.0–44.5 |
+| pkey/RSA-4096/keygen | 2.07 s | 1.77 s | 430.00 ms | 4.81 | yes | bignum | 40.3–52.3 |
+| sig/RSA-4096/sign | 10.60 ms | 8.65 ms | 4.66 ms | 2.27 | yes | bignum | 40.3–52.3 |
+| sig/RSA-4096/sign-pss | 10.78 ms | 8.83 ms | - | - | - | bignum | 40.3–52.0 |
+| sig/RSA-4096/verify | 162.4 µs | 158.4 µs | 76.0 µs | 2.14 | yes | bignum | 40.3–52.3 |
+| pkey/RSA-4096/encrypt | 161.6 µs | 152.9 µs | 77.7 µs | 2.08 | yes | bignum | 40.3–52.3 |
+| pkey/RSA-4096/decrypt | 10.25 ms | 8.74 ms | 5.00 ms | 2.05 | yes | bignum | 40.3–52.3 |
+| pkey/RSA-4096/encrypt-oaep | 172.6 µs | 168.8 µs | - | - | - | bignum | 41.2–52.0 |
+| pkey/RSA-4096/decrypt-oaep | 10.42 ms | 9.06 ms | - | - | - | bignum | 41.2–52.1 |
+| pkey/DH-ffdhe2048/keygen | 748.2 µs | 688.5 µs | - | - | - | bignum | 26.1–36.6 |
+| pkey/DH-ffdhe2048/derive | 705.9 µs | 671.4 µs | 327.1 µs | 2.16 | yes | bignum | 26.1–36.1 |
+| pkey/DH-ffdhe3072/keygen | 1.84 ms | 1.90 ms | - | - | - | bignum | 26.4–36.1 |
+| pkey/DH-ffdhe3072/derive | 2.00 ms | 1.85 ms | 802.1 µs | 2.50 | yes | bignum | 27.0–35.5 |
+| pkey/DH-ffdhe4096/keygen | 3.93 ms | 3.77 ms | - | - | - | bignum | 27.0–35.5 |
+| pkey/DH-ffdhe4096/derive | 4.02 ms | 3.83 ms | 1.73 ms | 2.32 | yes | bignum | 27.3–35.1 |
+| pkey/DH-ffdhe6144/keygen | 9.27 ms | 8.44 ms | - | - | - | bignum | 27.6–34.5 |
+| pkey/DH-ffdhe6144/derive | 8.87 ms | 8.99 ms | 4.09 ms | 2.17 | yes | bignum | 27.6–34.3 |
+| pkey/DH-ffdhe8192/keygen | 17.55 ms | 17.61 ms | - | - | - | bignum | 27.5–34.3 |
+| pkey/DH-ffdhe8192/derive | 17.76 ms | 18.48 ms | 7.44 ms | 2.39 | yes | bignum | 27.1–34.3 |
+| kem/ML-KEM-512/keygen | 31.5 µs | 24.7 µs | 37.7 µs | 0.84 | no |  | 26.2–34.0 |
+| kem/ML-KEM-512/encaps | 21.0 µs | 15.2 µs | 30.8 µs | 0.68 | no |  | 26.2–34.0 |
+| kem/ML-KEM-512/decaps | 31.7 µs | 25.5 µs | 46.5 µs | 0.68 | no |  | 26.2–34.0 |
+| kem/ML-KEM-768/keygen | 49.6 µs | 43.6 µs | 60.8 µs | 0.82 | no |  | 26.0–33.0 |
+| kem/ML-KEM-768/encaps | 26.5 µs | 19.4 µs | 44.7 µs | 0.59 | no |  | 26.0–33.0 |
+| kem/ML-KEM-768/decaps | 43.6 µs | 33.7 µs | 66.3 µs | 0.66 | no |  | 26.0–33.0 |
+| kem/ML-KEM-1024/keygen | 79.0 µs | 63.6 µs | 90.7 µs | 0.87 | no |  | 26.1–32.5 |
+| kem/ML-KEM-1024/encaps | 35.0 µs | 25.2 µs | 59.0 µs | 0.59 | no |  | 26.1–32.5 |
+| kem/ML-KEM-1024/decaps | 56.6 µs | 44.4 µs | 89.4 µs | 0.63 | no |  | 26.1–32.5 |
+| kem/X25519MLKEM768/keygen | 75.4 µs | 64.1 µs | 126.2 µs | 0.60 | no |  | 25.9–31.7 |
+| kem/X25519MLKEM768/encaps | 114.1 µs | 100.8 µs | 156.0 µs | 0.73 | no |  | 25.9–31.7 |
+| kem/X25519MLKEM768/decaps | 110.7 µs | 89.3 µs | 115.7 µs | 0.96 | no |  | 25.9–31.7 |
+| sig/ML-DSA-44/keygen | 92.8 µs | 77.5 µs | 79.4 µs | 1.17 | no |  | 25.1–31.2 |
+| sig/ML-DSA-44/sign | 177.6 µs | 131.7 µs | 240.0 µs | 0.74 | no |  | 25.1–31.2 |
+| sig/ML-DSA-44/verify | 21.1 µs | 14.2 µs | 63.6 µs | 0.33 | no |  | 25.1–31.2 |
+| sig/ML-DSA-65/keygen | 162.9 µs | 149.6 µs | 162.6 µs | 1.00 | no |  | 24.6–31.5 |
+| sig/ML-DSA-65/sign | 270.3 µs | 237.2 µs | 417.1 µs | 0.65 | no |  | 24.6–31.5 |
+| sig/ML-DSA-65/verify | 25.1 µs | 19.3 µs | 115.9 µs | 0.22 | no |  | 24.6–31.5 |
+| sig/ML-DSA-87/keygen | 254.3 µs | 225.9 µs | 234.8 µs | 1.08 | no |  | 23.7–31.3 |
+| sig/ML-DSA-87/sign | 320.7 µs | 241.3 µs | 482.8 µs | 0.66 | no |  | 23.7–31.3 |
+| sig/ML-DSA-87/verify | 37.7 µs | 26.4 µs | 191.7 µs | 0.20 | no |  | 23.7–31.3 |
+| sig/SLH-DSA-SHA2-128s/keygen | 47.85 ms | 31.02 ms | 20.97 ms | 2.28 | yes | SHA-NI | 25.5–31.4 |
+| sig/SLH-DSA-SHA2-128s/sign | 369.22 ms | 246.30 ms | 153.33 ms | 2.41 | yes | SHA-NI | 25.5–31.4 |
+| sig/SLH-DSA-SHA2-128s/verify | 431.4 µs | 294.4 µs | 158.2 µs | 2.73 | yes | SHA-NI | 25.5–31.4 |
+| sig/SLH-DSA-SHA2-128f/keygen | 706.8 µs | 503.3 µs | 338.5 µs | 2.09 | yes | SHA-NI | 24.8–30.8 |
+| sig/SLH-DSA-SHA2-128f/sign | 17.41 ms | 11.98 ms | 7.75 ms | 2.25 | yes | SHA-NI | 24.8–30.8 |
+| sig/SLH-DSA-SHA2-128f/verify | 1.11 ms | 805.0 µs | 499.3 µs | 2.22 | yes | SHA-NI | 24.8–30.8 |
+| sig/SLH-DSA-SHA2-192s/keygen | 71.60 ms | 48.75 ms | 31.33 ms | 2.29 | yes | SHA-NI | 23.6–30.9 |
+| sig/SLH-DSA-SHA2-192s/sign | 732.82 ms | 598.21 ms | 400.00 ms | 1.83 | yes | SHA-NI | 23.6–30.9 |
+| sig/SLH-DSA-SHA2-192s/verify | 639.2 µs | 486.7 µs | 390.1 µs | 1.64 | yes | SHA-NI | 23.6–30.9 |
+| sig/SLH-DSA-SHA2-192f/keygen | 1.07 ms | 811.1 µs | 490.5 µs | 2.18 | yes | SHA-NI | 25.3–29.2 |
+| sig/SLH-DSA-SHA2-192f/sign | 32.72 ms | 22.66 ms | 16.05 ms | 2.04 | yes | SHA-NI | 25.3–29.2 |
+| sig/SLH-DSA-SHA2-192f/verify | 1.61 ms | 1.19 ms | 901.7 µs | 1.79 | yes | SHA-NI | 25.3–29.2 |
+| sig/SLH-DSA-SHA2-256s/keygen | 47.27 ms | 32.26 ms | 19.73 ms | 2.40 | yes | SHA-NI | 23.9–28.8 |
+| sig/SLH-DSA-SHA2-256s/sign | 713.47 ms | 551.04 ms | 420.00 ms | 1.70 | yes | SHA-NI | 23.9–28.8 |
+| sig/SLH-DSA-SHA2-256s/verify | 873.8 µs | 728.9 µs | 510.0 µs | 1.71 | yes | SHA-NI | 23.9–28.8 |
+| sig/SLH-DSA-SHA2-256f/keygen | 2.71 ms | 1.91 ms | 1.27 ms | 2.14 | yes | SHA-NI | 25.0–29.4 |
+| sig/SLH-DSA-SHA2-256f/sign | 68.95 ms | 49.90 ms | 34.62 ms | 1.99 | yes | SHA-NI | 25.0–29.4 |
+| sig/SLH-DSA-SHA2-256f/verify | 1.75 ms | 1.33 ms | 893.5 µs | 1.96 | yes | SHA-NI | 25.0–29.4 |
+| sig/SLH-DSA-SHAKE-128s/keygen | 150.43 ms | 134.48 ms | 141.43 ms | 1.06 | no |  | 25.3–27.4 |
+| sig/SLH-DSA-SHAKE-128s/sign | 1.14 s | 1.06 s | 1.04 s | 1.10 | no |  | 25.3–27.4 |
+| sig/SLH-DSA-SHAKE-128s/verify | 1.11 ms | 1.01 ms | 1.00 ms | 1.10 | no | Keccak | 25.3–27.4 |
+| sig/SLH-DSA-SHAKE-128f/keygen | 2.49 ms | 2.24 ms | 2.18 ms | 1.14 | no | Keccak | 23.8–27.0 |
+| sig/SLH-DSA-SHAKE-128f/sign | 68.75 ms | 50.64 ms | 50.00 ms | 1.38 | no | Keccak | 23.8–27.0 |
+| sig/SLH-DSA-SHAKE-128f/verify | 3.32 ms | 3.29 ms | 3.01 ms | 1.10 | no | Keccak | 23.8–27.0 |
+| sig/SLH-DSA-SHAKE-192s/keygen | 218.10 ms | 206.71 ms | 200.00 ms | 1.09 | no |  | 22.1–28.8 |
+| sig/SLH-DSA-SHAKE-192s/sign | 2.19 s | 1.63 s | 1.64 s | 1.33 | no | Keccak | 22.1–28.8 |
+| sig/SLH-DSA-SHAKE-192s/verify | 1.73 ms | 1.38 ms | 1.28 ms | 1.35 | no | Keccak | 22.1–28.8 |
+| sig/SLH-DSA-SHAKE-192f/keygen | 3.40 ms | 3.00 ms | 3.06 ms | 1.11 | no | Keccak | 22.1–29.8 |
+| sig/SLH-DSA-SHAKE-192f/sign | 87.64 ms | 78.17 ms | 76.67 ms | 1.14 | no | Keccak | 22.1–29.8 |
+| sig/SLH-DSA-SHAKE-192f/verify | 4.76 ms | 4.36 ms | 4.24 ms | 1.12 | no | Keccak | 22.1–29.8 |
+| sig/SLH-DSA-SHAKE-256s/keygen | 151.72 ms | 127.20 ms | 130.00 ms | 1.17 | no | Keccak | 19.9–32.1 |
+| sig/SLH-DSA-SHAKE-256s/sign | 1.72 s | 1.58 s | 1.54 s | 1.12 | no | Keccak | 19.9–32.1 |
+| sig/SLH-DSA-SHAKE-256s/verify | 2.51 ms | 2.16 ms | 2.16 ms | 1.16 | no | Keccak | 19.9–32.1 |
+| sig/SLH-DSA-SHAKE-256f/keygen | 9.80 ms | 8.14 ms | 7.90 ms | 1.24 | no | Keccak | 19.8–34.7 |
+| sig/SLH-DSA-SHAKE-256f/sign | 202.42 ms | 172.87 ms | 166.67 ms | 1.21 | no | Keccak | 19.8–34.7 |
+| sig/SLH-DSA-SHAKE-256f/verify | 5.23 ms | 5.00 ms | 4.21 ms | 1.24 | no | Keccak | 19.8–34.7 |
+| tls-record/AES-128-GCM/send/1024 | 83 MB/s | 87 MB/s | 1,526 MB/s | 18.48 | yes | AES-NI | 20.7–28.3 |
+| tls-record/AES-128-GCM/receive/1024 | 59 MB/s | 58 MB/s | 1,372 MB/s | 23.36 | yes | AES-NI, scan | 20.5–28.1 |
+| tls-record/AES-128-GCM/send/16384 | 95 MB/s | 101 MB/s | 3,371 MB/s | 35.49 | yes | AES-NI | 20.2–27.6 |
+| tls-record/AES-128-GCM/receive/16384 | 63 MB/s | 63 MB/s | 3,256 MB/s | 51.38 | yes | AES-NI, scan | 20.2–27.5 |
+| tls-record/AES-256-GCM/send/1024 | 75 MB/s | 78 MB/s | 1,522 MB/s | 20.38 | yes | AES-NI | 19.9–26.3 |
+| tls-record/AES-256-GCM/receive/1024 | 55 MB/s | 52 MB/s | 1,258 MB/s | 22.73 | yes | AES-NI, scan | 19.6–26.4 |
+| tls-record/AES-256-GCM/send/16384 | 78 MB/s | 81 MB/s | 2,829 MB/s | 36.41 | yes | AES-NI | 19.5–26.3 |
+| tls-record/AES-256-GCM/receive/16384 | 54 MB/s | 54 MB/s | 2,650 MB/s | 48.77 | yes | AES-NI, scan | 19.6–28.2 |
+| tls-record/ChaCha20-Poly1305/send/1024 | 207 MB/s | 222 MB/s | 2,252 MB/s | 10.90 | yes | ChaCha20 | 19.7–29.3 |
+| tls-record/ChaCha20-Poly1305/receive/1024 | 99 MB/s | 93 MB/s | 2,163 MB/s | 21.82 | yes | ChaCha20, scan | 20.4–28.6 |
+| tls-record/ChaCha20-Poly1305/send/16384 | 282 MB/s | 288 MB/s | 2,374 MB/s | 8.43 | yes | ChaCha20 | 20.8–29.2 |
+| tls-record/ChaCha20-Poly1305/receive/16384 | 106 MB/s | 103 MB/s | 2,395 MB/s | 22.68 | yes | ChaCha20, scan | 20.8–29.0 |
+| tls/tls13-X25519MLKEM768-ML-DSA-65/server | 893.1 µs | 742.5 µs | 1.25 ms | 0.71 | no |  | 20.5–35.9 |
+| tls/tls13-X25519MLKEM768-ML-DSA-65/client | 1.09 ms | 1.04 ms | 1.06 ms | 1.03 | no |  | 20.5–35.9 |
+| tls/tls13-X25519MLKEM768-P-256/server | 256.2 µs | 265.2 µs | 613.8 µs | 0.42 | no |  | 20.0–42.2 |
+| tls/tls13-X25519MLKEM768-P-256/client | 718.6 µs | 708.9 µs | 1.15 ms | 0.62 | no |  | 20.0–42.2 |
+| tls/tls13-X25519-P-256/server | 426.2 µs | 402.3 µs | 751.4 µs | 0.57 | no |  | 21.4–40.3 |
+| tls/tls13-X25519-P-256/client | 757.3 µs | 694.1 µs | 1.22 ms | 0.62 | no |  | 21.4–40.3 |
+| tls/tls13-X25519-RSA-2048/server | 2.00 ms | 1.72 ms | 1.50 ms | 1.34 | no |  | 41.4–47.5 |
+| tls/tls13-X25519-RSA-2048/client | 710.0 µs | 629.0 µs | 1.19 ms | 0.60 | no |  | 41.4–47.5 |
+| tls/tls12-ECDHE-ECDSA-AES128-GCM-SHA256/server | 458.6 µs | 380.7 µs | 604.0 µs | 0.76 | no |  | 25.9–37.4 |
+| tls/tls12-ECDHE-ECDSA-AES128-GCM-SHA256/client | 689.5 µs | 670.8 µs | 927.8 µs | 0.74 | no |  | 25.9–37.4 |
+| tls/tls12-ECDHE-RSA-AES128-GCM-SHA256/server | 2.01 ms | 1.80 ms | 1.42 ms | 1.42 | no |  | 43.5–47.0 |
+| tls/tls12-ECDHE-RSA-AES128-GCM-SHA256/client | 673.0 µs | 652.0 µs | 1.05 ms | 0.64 | no |  | 43.5–47.0 |
+| cli/rand -hex 32 | 7.21 ms | 6.72 ms | 14.99 ms | 0.48 | no |  | 26.0–29.2 |
+| cli/dgst -sha256, 64 bytes | 6.81 ms | 10.99 ms | 26.05 ms | 0.26 | no |  | 26.0–29.2 |
+| cli/dgst -sha256, 64 MiB | 718.62 ms | 476.47 ms | 112.29 ms | 6.40 | yes | SHA-NI | 26.0–28.7 |
+| cli/dgst -sha3-256, 64 MiB | 287.10 ms | 281.73 ms | 344.89 ms | 0.83 | no |  | 25.9–30.2 |
+| cli/enc -aes-256-cbc -pbkdf2, 64 MiB | 2.94 s | 2.61 s | 108.96 ms | 27.02 | yes | AES-NI | 26.0–29.7 |
+| cli/enc -chacha20 -pbkdf2, 64 MiB | 262.09 ms | 296.65 ms | 61.91 ms | 4.23 | yes | ChaCha20 | 25.8–29.5 |
+| cli/genpkey Ed25519 | 3.30 ms | 2.91 ms | 7.51 ms | 0.44 | no |  | 25.8–29.5 |
+| cli/genpkey EC P-256 | 3.40 ms | 3.05 ms | 7.13 ms | 0.48 | no |  | 25.8–29.5 |
+| cli/genpkey ML-DSA-65 | 3.57 ms | 3.18 ms | 7.82 ms | 0.46 | no |  | 25.8–29.5 |
+| cli/genpkey ML-KEM-768 | 3.09 ms | 2.76 ms | 7.51 ms | 0.41 | no |  | 25.8–29.5 |
+| cli/genpkey SLH-DSA-SHA2-128f | 4.02 ms | 3.41 ms | 8.18 ms | 0.49 | no |  | 25.8–29.5 |
+| cli/genpkey RSA-2048 | 153.16 ms | 123.92 ms | 92.96 ms | 1.65 | no | bignum | 25.8–29.5 |
+| cli/genpkey RSA-3072 | 134.28 ms | 198.09 ms | 104.51 ms | 1.28 | no | bignum | 25.8–29.5 |
+| cli/pkey -pubout ML-DSA-65 | 10.31 ms | 4.15 ms | 18.85 ms | 0.55 | no |  | 25.8–29.5 |
+| cli/pkeyutl -sign Ed25519 | 7.65 ms | 9.08 ms | 16.09 ms | 0.48 | no |  | 25.8–29.5 |
+| cli/pkeyutl -sign ML-DSA-65 | 9.91 ms | 10.77 ms | 19.02 ms | 0.52 | no |  | 25.8–29.5 |
+| cli/pkeyutl -sign SLH-DSA-SHA2-128s | 581.19 ms | 378.23 ms | 256.97 ms | 2.26 | yes | SHA-NI | 26.0–29.2 |
+| cli/dgst -sha256 -sign RSA-2048 | 6.07 ms | 6.14 ms | 15.86 ms | 0.38 | no |  | 26.0–29.2 |
+| cli/pkeyutl -sign P-256 | 10.82 ms | 11.03 ms | 20.90 ms | 0.52 | no |  | 26.0–29.2 |
+

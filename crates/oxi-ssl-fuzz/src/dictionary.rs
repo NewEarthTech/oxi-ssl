@@ -1,12 +1,21 @@
 //! Tokens the mutators splice in, built from the registries the parsers
-//! read: the key algorithms' and curves' object identifiers, the PEM
-//! labels of RFC 7468, and the CLI's option names.
+//! read: the key algorithms', curves', extensions', and request
+//! attributes' object identifiers, the PEM labels of RFC 7468, and the
+//! CLI's option names.
 
+use oxi_ssl_asn1::ObjectIdentifier;
 use oxi_ssl_asn1::Writer;
 use oxi_ssl_cli::Io;
 use oxi_ssl_hash::Algorithm;
 use oxi_ssl_pkcs::KeyAlgorithm;
 use oxi_ssl_pkey::ec::Curve;
+use oxi_ssl_x509::{
+    AuthorityInfoAccess, AuthorityKeyIdentifier, BasicConstraints, CertificateIssuer,
+    CertificatePolicies, CrlDistributionPoints, CrlNumber, CrlReason, DeltaCrlIndicator,
+    ExtendedKeyUsage, ExtensionValue, FreshestCrl, InhibitAnyPolicy, InvalidityDate, IssuerAltName,
+    IssuingDistributionPoint, KeyUsage, NameConstraints, PolicyConstraints, PolicyMappings,
+    RequestAttribute, SubjectAltName, SubjectKeyIdentifier,
+};
 
 use crate::mutate::Format;
 
@@ -51,15 +60,51 @@ const DER_FRAGMENTS: [&[u8]; 16] = [
 
 /// The commands whose `-help` names the options the CLI reads. None of
 /// them touches a file.
-const HELP_COMMANDS: [&str; 5] = ["dgst", "rand", "list", "version", "help"];
+const HELP_COMMANDS: [&str; 6] = ["dgst", "rand", "list", "version", "help", "verify"];
+
+/// The identifiers of every extension oxi-ssl reads, CRL and entry ones
+/// included, the request attributes PKCS #9 types, and DH's and DHX's
+/// key algorithms, which [`KeyAlgorithm::all`] leaves out.
+fn more_oids() -> [ObjectIdentifier; 26] {
+    [
+        BasicConstraints::OID,
+        KeyUsage::OID,
+        ExtendedKeyUsage::OID,
+        SubjectAltName::OID,
+        IssuerAltName::OID,
+        SubjectKeyIdentifier::OID,
+        AuthorityKeyIdentifier::OID,
+        NameConstraints::OID,
+        CertificatePolicies::OID,
+        PolicyMappings::OID,
+        PolicyConstraints::OID,
+        InhibitAnyPolicy::OID,
+        AuthorityInfoAccess::OID,
+        CrlDistributionPoints::OID,
+        CrlNumber::OID,
+        DeltaCrlIndicator::OID,
+        IssuingDistributionPoint::OID,
+        FreshestCrl::OID,
+        CrlReason::OID,
+        InvalidityDate::OID,
+        CertificateIssuer::OID,
+        RequestAttribute::EXTENSION_REQUEST,
+        RequestAttribute::CHALLENGE_PASSWORD,
+        RequestAttribute::UNSTRUCTURED_NAME,
+        KeyAlgorithm::Dh.oid(),
+        KeyAlgorithm::Dhx.oid(),
+    ]
+}
 
 fn der_tokens() -> Vec<Vec<u8>> {
     let mut tokens: Vec<Vec<u8>> = DER_FRAGMENTS
         .iter()
         .map(|fragment| fragment.to_vec())
         .collect();
-    for algorithm in KeyAlgorithm::all() {
-        let oid = algorithm.oid();
+    for oid in KeyAlgorithm::all()
+        .map(|algorithm| algorithm.oid())
+        .chain(more_oids())
+    {
         tokens.push(oid.as_bytes().to_vec());
         let mut writer = Writer::new();
         writer.write(&oid);
@@ -168,6 +213,14 @@ mod tests {
     fn der_dictionary_holds_the_ml_kem_768_identifier() {
         let oid = [0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x04, 0x02];
         assert!(for_format(Format::Der).iter().any(|token| token == &oid));
+    }
+
+    #[test]
+    fn der_dictionary_holds_the_crl_number_and_dhx_identifiers() {
+        let tokens = for_format(Format::Der);
+        assert!(tokens.iter().any(|token| token == &[0x55, 0x1d, 0x14]));
+        let dhx = [0x2a, 0x86, 0x48, 0xce, 0x3e, 0x02, 0x01];
+        assert!(tokens.iter().any(|token| token == &dhx));
     }
 
     #[test]

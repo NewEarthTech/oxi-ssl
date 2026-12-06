@@ -1,0 +1,6 @@
+Provided:
+ Key Managers:
+  Name: OpenSSL X9.42 DH implementation
+    Type: Provider Algorithm
+    IDs: { 1.2.840.10046.2.1, dhpublicnumber, DHX, X9.42 DH } @ default
+[..]

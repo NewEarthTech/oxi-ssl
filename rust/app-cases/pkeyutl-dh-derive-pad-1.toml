@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["pkeyutl", "-derive", "-inkey", "keys/DH-short.pem", "-peerkey", "keys/DH-peer.pub", "-pkeyopt", "pad:1", "-hexdump"]
+status.code = 0
+fs.sandbox = true

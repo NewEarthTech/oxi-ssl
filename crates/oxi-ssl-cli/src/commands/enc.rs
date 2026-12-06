@@ -21,13 +21,13 @@
 //! plaintext live in zeroizing buffers sized before they are filled, so no
 //! copy of them is left in freed memory.
 //!
-//! Not here: the ciphers oxi-ssl does not implement (CFB, OFB, ARIA,
-//! Camellia, SM4, triple DES, key wrap, CTS), the `NULL` cipher, `-debug`,
-//! the opaque-key options (`-skeyopt`, `-skeymgmt`, `-skeyuri`,
-//! `-storepass`), and the provider options.
+//! Not here: the ciphers oxi-ssl does not implement (AES in CFB and OFB,
+//! SM4, key wrap, CTS), the `NULL` cipher, `-debug`, the opaque-key options
+//! (`-skeyopt`, `-skeymgmt`, `-skeyuri`, `-storepass`), and the provider
+//! options.
 
 mod base64;
-mod cipher;
+pub(super) mod cipher;
 
 use std::io::{ErrorKind, Read, Write};
 
@@ -228,7 +228,43 @@ pub const COMMANDS: &[&str] = &[
     "aes-192-ecb",
     "aes-256-cbc",
     "aes-256-ecb",
+    "aria-128-cbc",
+    "aria-128-cfb",
+    "aria-128-cfb1",
+    "aria-128-cfb8",
+    "aria-128-ctr",
+    "aria-128-ecb",
+    "aria-128-ofb",
+    "aria-192-cbc",
+    "aria-192-cfb",
+    "aria-192-cfb1",
+    "aria-192-cfb8",
+    "aria-192-ctr",
+    "aria-192-ecb",
+    "aria-192-ofb",
+    "aria-256-cbc",
+    "aria-256-cfb",
+    "aria-256-cfb1",
+    "aria-256-cfb8",
+    "aria-256-ctr",
+    "aria-256-ecb",
+    "aria-256-ofb",
     "base64",
+    "camellia-128-cbc",
+    "camellia-128-ecb",
+    "camellia-192-cbc",
+    "camellia-192-ecb",
+    "camellia-256-cbc",
+    "camellia-256-ecb",
+    "des-ede",
+    "des-ede-cbc",
+    "des-ede-cfb",
+    "des-ede-ofb",
+    "des-ede3",
+    "des-ede3-cbc",
+    "des-ede3-cfb",
+    "des-ede3-ofb",
+    "des3",
 ];
 
 /// Runs `enc` under the name `command`, which prefixes its usage errors,

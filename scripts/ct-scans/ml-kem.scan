@@ -1,9 +1,26 @@
-# ML-KEM decapsulation, encapsulation and key generation. sample_ntt rejects
-# samples by their value, but it reads only rho, which is public: it is half
-# of the encapsulation key.
+# ML-KEM decapsulation, encapsulation, key generation, and the expanded
+# key's import and export. generate_dyn and encapsulate_dyn draw the seed
+# and m, past the generic generate and encapsulate, with the generator
+# named; decode_s_hat reads ŝ from an expanded key, the only secret part
+# from_expanded parses besides z, which it copies; to_expanded writes ŝ and
+# z out from behind the key's heap pointers. sample_ntt rejects samples by
+# their value, but it reads only rho, which is public: it is half of the
+# encapsulation key. reveal releases whether an expanded key's ŝ is
+# reduced, which the caller is told; draw_secret whether the generator
+# succeeded; and public_counter where a SHA-3 or SHAKE sponge absorbs or
+# squeezes next, which only the lengths of its inputs and outputs decide
+# (scripts/ct-scans/hash.scan).
 package oxi-ssl-pkey
 scope oxi-ssl-pkey/src/ml_kem/
+strict-calls
 public sample_ntt
+declassify reveal
+declassify draw_secret
+declassify public_counter
 root DecapsulationKey11decapsulate
 root EncapsulationKey20encapsulate_internal:m
+root 6ml_kemNtB5_16EncapsulationKey15encapsulate_dyn:rng.0
 root DecapsulationKey9from_seed:seed
+root 6ml_kemNtB5_16DecapsulationKey12generate_dyn:rng.0
+root 6ml_kemNtB5_16DecapsulationKey11to_expanded
+root 6ml_kem12decode_s_hat:s_bytes.0

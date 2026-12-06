@@ -6,6 +6,7 @@ mod genpkey;
 mod help;
 mod list;
 mod pkey;
+mod pkeyparam;
 mod pkeyutl;
 mod rand;
 mod random;
@@ -52,6 +53,10 @@ pub const STANDARD: &[Command] = &[
     Command {
         name: "pkey",
         run: pkey::run,
+    },
+    Command {
+        name: "pkeyparam",
+        run: pkeyparam::run,
     },
     Command {
         name: "pkeyutl",

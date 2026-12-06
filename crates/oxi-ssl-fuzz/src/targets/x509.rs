@@ -2,10 +2,13 @@
 //! the Name and AlgorithmIdentifier readers on their own; every name is
 //! also printed the ways `-nameopt` prints it.
 
+use oxi_ssl_asn1::{BitString, Reader, Writer};
 use oxi_ssl_x509::{
-    AuthorityInfoAccess, AuthorityKeyIdentifier, BasicConstraints, Certificate,
-    CertificatePolicies, ExtendedKeyUsage, Extension, ExtensionValue, Extensions, IssuerAltName,
-    KeyUsage, Name, NameConstraints, SignatureAlgorithm, SubjectAltName, SubjectKeyIdentifier,
+    AuthorityInfoAccess, AuthorityKeyIdentifier, BasicConstraints, Certificate, CertificateIssuer,
+    CertificatePolicies, CrlDistributionPoints, CrlNumber, CrlReason, DeltaCrlIndicator,
+    ExtendedKeyUsage, Extension, ExtensionValue, Extensions, FreshestCrl, InhibitAnyPolicy,
+    InvalidityDate, IssuerAltName, IssuingDistributionPoint, KeyUsage, Name, NameConstraints,
+    PolicyConstraints, PolicyMappings, SignatureAlgorithm, SubjectAltName, SubjectKeyIdentifier,
 };
 
 use oxi_ssl_x509::name::{NameContext, NameFlags, object_name};
@@ -80,7 +83,7 @@ const PRINTINGS: [NameFlags; 5] = [
 ];
 
 /// A Name writes back the bytes it was read from, and prints every way.
-fn name(der: &[u8]) -> Outcome {
+pub(crate) fn name(der: &[u8]) -> Outcome {
     match Name::from_der(der) {
         Ok(name) => {
             for flags in PRINTINGS {
@@ -103,7 +106,7 @@ fn name(der: &[u8]) -> Outcome {
 /// An AlgorithmIdentifier writes DER that reads back and writes the same
 /// DER. It need not be the input: an absent parameter that the registry
 /// writes as NULL comes back as NULL.
-fn signature_algorithm(der: &[u8]) -> Outcome {
+pub(crate) fn signature_algorithm(der: &[u8]) -> Outcome {
     let Ok(algorithm) = SignatureAlgorithm::from_der(der) else {
         return Outcome::Rejected;
     };
@@ -116,8 +119,9 @@ fn signature_algorithm(der: &[u8]) -> Outcome {
     }
 }
 
-/// The view for an extension's identifier writes back its value.
-fn views(extension: &Extension) -> Outcome {
+/// The view for an extension's identifier, of every one oxi-ssl reads,
+/// writes back its value.
+pub(crate) fn views(extension: &Extension) -> Outcome {
     combine([
         view::<BasicConstraints>(extension, "BasicConstraints"),
         view::<KeyUsage>(extension, "KeyUsage"),
@@ -128,7 +132,18 @@ fn views(extension: &Extension) -> Outcome {
         view::<AuthorityKeyIdentifier>(extension, "AuthorityKeyIdentifier"),
         view::<NameConstraints>(extension, "NameConstraints"),
         view::<CertificatePolicies>(extension, "CertificatePolicies"),
+        view::<PolicyMappings>(extension, "PolicyMappings"),
+        view::<PolicyConstraints>(extension, "PolicyConstraints"),
+        view::<InhibitAnyPolicy>(extension, "InhibitAnyPolicy"),
         view::<AuthorityInfoAccess>(extension, "AuthorityInfoAccess"),
+        view::<CrlDistributionPoints>(extension, "CrlDistributionPoints"),
+        view::<CrlNumber>(extension, "CrlNumber"),
+        view::<DeltaCrlIndicator>(extension, "DeltaCrlIndicator"),
+        view::<IssuingDistributionPoint>(extension, "IssuingDistributionPoint"),
+        view::<FreshestCrl>(extension, "FreshestCrl"),
+        view::<CrlReason>(extension, "CrlReason"),
+        view::<InvalidityDate>(extension, "InvalidityDate"),
+        view::<CertificateIssuer>(extension, "CertificateIssuer"),
     ])
 }
 
@@ -146,7 +161,7 @@ fn view<T: ExtensionValue>(extension: &Extension, what: &str) -> Outcome {
     }
 }
 
-fn find_all(extensions: &Extensions) {
+pub(crate) fn find_all(extensions: &Extensions) {
     let _ = extensions.find::<BasicConstraints>();
     let _ = extensions.find::<KeyUsage>();
     let _ = extensions.find::<ExtendedKeyUsage>();
@@ -156,5 +171,31 @@ fn find_all(extensions: &Extensions) {
     let _ = extensions.find::<AuthorityKeyIdentifier>();
     let _ = extensions.find::<NameConstraints>();
     let _ = extensions.find::<CertificatePolicies>();
+    let _ = extensions.find::<PolicyMappings>();
+    let _ = extensions.find::<PolicyConstraints>();
+    let _ = extensions.find::<InhibitAnyPolicy>();
     let _ = extensions.find::<AuthorityInfoAccess>();
+    let _ = extensions.find::<CrlDistributionPoints>();
+    let _ = extensions.find::<FreshestCrl>();
+}
+
+/// The DER of a signed object, as certificates, requests, and CRLs wrap
+/// one: `body`, a whole element, then `algorithm` and `signature` as a BIT
+/// STRING with no unused bits; `None` when `body` is not one element.
+pub(crate) fn signed(
+    body: &[u8],
+    algorithm: &SignatureAlgorithm,
+    signature: &[u8],
+) -> Option<Vec<u8>> {
+    let mut reader = Reader::new(body);
+    let element = reader.read_element().ok()?;
+    reader.finish().ok()?;
+    let bits = BitString::new(0, signature).ok()?;
+    let mut writer = Writer::new();
+    writer.sequence(|w| {
+        w.element(element.tag(), element.contents());
+        algorithm.encode(w);
+        w.write(&bits);
+    });
+    Some(writer.into_vec())
 }

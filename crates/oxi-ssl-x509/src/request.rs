@@ -26,7 +26,8 @@ const REQUEST_PEM_LABELS: [&str; 2] = [REQUEST_PEM_LABEL, "NEW CERTIFICATE REQUE
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RequestAttribute {
     /// extensionRequest (1.2.840.113549.1.9.14): the extensions the subject
-    /// asks to have in its certificate. Single-valued.
+    /// asks to have in its certificate, none when read from an empty
+    /// SEQUENCE. Single-valued.
     ExtensionRequest(Extensions),
     /// challengePassword (1.2.840.113549.1.9.7): a DirectoryString.
     /// Single-valued.
@@ -34,7 +35,10 @@ pub enum RequestAttribute {
     /// unstructuredName (1.2.840.113549.1.9.2): one or more IA5Strings or
     /// DirectoryStrings.
     UnstructuredName(Vec<AttributeValue>),
-    /// Any other attribute, its values kept as read.
+    /// Any other attribute, its values kept as read; also a
+    /// challengePassword or unstructuredName read with a value of a type
+    /// PKCS #9 does not give it, such as the SEQUENCE Go's deprecated
+    /// `CertificateRequest.Attributes` writes or an IA5String password.
     Other {
         /// The attribute type.
         oid: ObjectIdentifier,
@@ -65,11 +69,12 @@ impl RequestAttribute {
     }
 
     /// Reads one `Attribute ::= SEQUENCE { type, values SET SIZE (1..MAX)
-    /// OF ANY }`, its values in DER order.
+    /// OF ANY }`, its values in any order: the signature covers the bytes
+    /// as read, so their order changes nothing.
     fn decode(reader: &mut Reader<'_>) -> Result<Self, Error> {
         let mut fields = reader.read_sequence()?;
         let oid: ObjectIdentifier = fields.read()?;
-        let mut set = fields.read_set_of()?;
+        let mut set = fields.read_set()?;
         fields.finish()?;
         let mut values = Vec::new();
         while !set.is_empty() {
@@ -82,32 +87,37 @@ impl RequestAttribute {
             [value] => Ok(*value),
             _ => Err(Error::InvalidValue),
         };
-        let attribute = match oid {
-            oid if oid == Self::EXTENSION_REQUEST => {
-                let der = encode_element(&single?);
-                let mut value = set.encapsulated(&der)?;
-                let extensions = Extensions::decode(&mut value)?;
-                value.finish()?;
-                Self::ExtensionRequest(extensions)
+        let typed = match &oid {
+            oid if *oid == Self::EXTENSION_REQUEST => {
+                let single = single?;
+                let extensions = if single.tag() == Tag::SEQUENCE && single.contents().is_empty() {
+                    Extensions::default()
+                } else {
+                    let der = encode_element(&single);
+                    let mut value = set.encapsulated(&der)?;
+                    let extensions = Extensions::decode(&mut value)?;
+                    value.finish()?;
+                    extensions
+                };
+                Some(Self::ExtensionRequest(extensions))
             }
-            oid if oid == Self::CHALLENGE_PASSWORD => {
-                Self::ChallengePassword(directory_string(&set, &single?, false)?)
+            oid if *oid == Self::CHALLENGE_PASSWORD => {
+                directory_string(&set, &single?, false).map(Self::ChallengePassword)
             }
-            oid if oid == Self::UNSTRUCTURED_NAME => Self::UnstructuredName(
-                values
-                    .iter()
-                    .map(|value| directory_string(&set, value, true))
-                    .collect::<Result<_, _>>()?,
-            ),
-            oid => Self::Other {
-                oid,
-                values: values
-                    .iter()
-                    .map(|value| Any::new(value.tag(), value.contents()))
-                    .collect(),
-            },
+            oid if *oid == Self::UNSTRUCTURED_NAME => values
+                .iter()
+                .map(|value| directory_string(&set, value, true))
+                .collect::<Option<_>>()
+                .map(Self::UnstructuredName),
+            _ => None,
         };
-        Ok(attribute)
+        Ok(typed.unwrap_or_else(|| Self::Other {
+            oid,
+            values: values
+                .iter()
+                .map(|value| Any::new(value.tag(), value.contents()))
+                .collect(),
+        }))
     }
 
     fn encode(&self, writer: &mut Writer) -> Result<(), Error> {
@@ -150,18 +160,19 @@ impl RequestAttribute {
 
 /// A DirectoryString (PrintableString, TeletexString, UniversalString,
 /// UTF8String or BMPString), or with `ia5` also an IA5String, as PKCS #9's
-/// PKCS9String allows (RFC 2985 section 5.2.1).
+/// PKCS9String allows (RFC 2985 section 5.2.1); `None` for a value of
+/// another type or one that does not decode as its type.
 fn directory_string(
     outer: &Reader<'_>,
     element: &oxi_ssl_asn1::Element<'_>,
     ia5: bool,
-) -> Result<AttributeValue, Error> {
+) -> Option<AttributeValue> {
     let der = encode_element(element);
-    let mut reader = outer.encapsulated(&der)?;
-    let value = AttributeValue::decode(&mut reader)?;
-    reader.finish()?;
-    check_directory_string(&value, ia5)?;
-    Ok(value)
+    let mut reader = outer.encapsulated(&der).ok()?;
+    let value = AttributeValue::decode(&mut reader).ok()?;
+    reader.finish().ok()?;
+    check_directory_string(&value, ia5).ok()?;
+    Some(value)
 }
 
 fn check_directory_string(value: &AttributeValue, ia5: bool) -> Result<(), Error> {
@@ -211,17 +222,21 @@ pub struct CertificateRequest {
 impl CertificateRequest {
     /// Parses DER that holds one request and nothing after it.
     ///
+    /// What the self-signature covers is read as written, as `openssl req
+    /// -verify` and `openssl x509 -req` read it: attributes and values in
+    /// any order, no attributes field at all, an empty extensionRequest,
+    /// and a challengePassword or unstructuredName of a type PKCS #9 does
+    /// not give it, which reads as [`RequestAttribute::Other`].
+    ///
     /// # Errors
     ///
-    /// [`Error::Der`] when the DER breaks X.690 or RFC 2986's structure, an
-    /// attribute's values or the attributes are not in DER order;
-    /// [`Error::UnsupportedVersion`]
-    /// for a version other than v1 (0); [`Error::InvalidValue`] for an
-    /// attribute with no value, a single-valued attribute
-    /// (challengePassword, extensionRequest) with more than one, an
-    /// attribute type given twice, a value of a type its attribute does
-    /// not allow, or an empty extensionRequest; and the
-    /// errors of [`Extensions`] for the requested extensions.
+    /// [`Error::Der`] when the DER breaks X.690 or RFC 2986's structure;
+    /// [`Error::UnsupportedVersion`] for a version other than v1 (0);
+    /// [`Error::InvalidValue`] for an attribute with no value, a
+    /// single-valued attribute (challengePassword, extensionRequest) with
+    /// more than one, or an attribute type given twice, so a CA never has
+    /// to choose which set of extensions to copy; and the errors of
+    /// [`Extensions`] for the requested extensions.
     pub fn from_der(der: &[u8]) -> Result<Self, Error> {
         let mut whole = Reader::new(der);
         whole.read_element()?;
@@ -355,27 +370,20 @@ impl CertificateRequest {
     }
 }
 
-/// Reads `[0] IMPLICIT SET OF Attribute`: each attribute in DER order, no
-/// type twice.
+/// Reads `[0] IMPLICIT SET OF Attribute`, when the field is there: each
+/// attribute in the order written, no type twice.
 fn decode_attributes(fields: &mut Reader<'_>) -> Result<Vec<RequestAttribute>, Error> {
-    let mut set = fields.read_constructed(Tag::context_constructed(0))?;
-    let mut previous: Vec<u8> = Vec::new();
     let mut attributes: Vec<RequestAttribute> = Vec::new();
+    let Some(mut set) = fields.read_optional_constructed(Tag::context_constructed(0))? else {
+        return Ok(attributes);
+    };
     let mut types = alloc::collections::BTreeSet::new();
     while !set.is_empty() {
-        let element = set.read_element()?;
-        let encoding = encode_element(&element);
-        if encoding < previous {
-            return Err(Error::Der(oxi_ssl_asn1::Error::UnsortedSetOf));
-        }
-        let mut reader = set.encapsulated(&encoding)?;
-        let attribute = RequestAttribute::decode(&mut reader)?;
-        reader.finish()?;
+        let attribute = RequestAttribute::decode(&mut set)?;
         if !types.insert(attribute.oid().as_bytes().to_vec()) {
             return Err(Error::InvalidValue);
         }
         attributes.push(attribute);
-        previous = encoding;
     }
     Ok(attributes)
 }
@@ -427,12 +435,23 @@ impl CertificateRequestBuilder {
     ///
     /// [`Error::InvalidValue`] for an attribute type added twice, an
     /// attribute with no value, a string type its attribute does not allow,
-    /// or an empty extensionRequest, and the error of the extension's view
+    /// an empty extensionRequest, or a [`RequestAttribute::Other`] of one of
+    /// the three typed attributes, and the error of the extension's view
     /// for a known extension whose value its reader refuses.
     pub fn info_der(&self, key: &PublicKey) -> Result<Vec<u8>, Error> {
         let mut types = alloc::collections::BTreeSet::new();
         for attribute in &self.attributes {
             if !types.insert(attribute.oid().as_bytes().to_vec()) {
+                return Err(Error::InvalidValue);
+            }
+            if let RequestAttribute::Other { oid, .. } = attribute
+                && [
+                    RequestAttribute::EXTENSION_REQUEST,
+                    RequestAttribute::CHALLENGE_PASSWORD,
+                    RequestAttribute::UNSTRUCTURED_NAME,
+                ]
+                .contains(oid)
+            {
                 return Err(Error::InvalidValue);
             }
             if let RequestAttribute::ExtensionRequest(extensions) = attribute {
@@ -528,6 +547,7 @@ fn split(der: &[u8]) -> Result<Vec<(&[u8], oxi_ssl_asn1::Element<'_>)>, Error> {
 
 #[cfg(test)]
 mod tests {
+    use alloc::string::String;
     use alloc::vec;
     use alloc::vec::Vec;
 
@@ -690,6 +710,20 @@ mod tests {
             }),
             Err(Error::InvalidValue)
         );
+        for oid in [
+            RequestAttribute::CHALLENGE_PASSWORD,
+            RequestAttribute::UNSTRUCTURED_NAME,
+            RequestAttribute::EXTENSION_REQUEST,
+        ] {
+            assert_eq!(
+                builder(RequestAttribute::Other {
+                    oid,
+                    values: vec![Any::new(Tag::IA5_STRING, b"pw")]
+                }),
+                Err(Error::InvalidValue),
+                "the reader's Other for a typed attribute is not written"
+            );
+        }
         let twice = CertificateRequestBuilder::new(name("x"))
             .attribute(RequestAttribute::ChallengePassword(AttributeValue::Utf8(
                 "a".into(),
@@ -701,17 +735,23 @@ mod tests {
     }
 
     #[test]
-    fn the_reader_refuses_what_rfc_2986_and_pkcs_9_forbid() {
+    fn the_reader_takes_what_the_signature_covers_and_refuses_what_a_ca_cannot_copy() {
         let cp = &RequestAttribute::CHALLENGE_PASSWORD;
         let un = &RequestAttribute::UNSTRUCTURED_NAME;
         let er = &RequestAttribute::EXTENSION_REQUEST;
         let read = |version, attributes: Option<&[u8]>| {
-            CertificateRequest::from_der(&crafted(version, attributes)).map(|_| ())
+            CertificateRequest::from_der(&crafted(version, attributes))
+                .map(|request| request.attributes().to_vec())
         };
         let one = attribute(cp, &[PW]);
-        assert_eq!(read(0, Some(&one)), Ok(()));
+        assert_eq!(
+            read(0, Some(&one)),
+            Ok(vec![RequestAttribute::ChallengePassword(
+                AttributeValue::Utf8("pw".into())
+            )])
+        );
         assert_eq!(read(1, Some(&one)), Err(Error::UnsupportedVersion));
-        assert!(read(0, None).is_err(), "attributes absent");
+        assert_eq!(read(0, None), Ok(vec![]), "attributes absent");
         assert_eq!(read(0, Some(&attribute(cp, &[]))), Err(Error::InvalidValue));
         assert_eq!(read(0, Some(&attribute(un, &[]))), Err(Error::InvalidValue));
         let other = ObjectIdentifier::from_dotted("1.2.3.4");
@@ -723,34 +763,66 @@ mod tests {
             read(0, Some(&attribute(cp, &[PW, PX]))),
             Err(Error::InvalidValue)
         );
-        assert_eq!(read(0, Some(&attribute(un, &[PW, PX]))), Ok(()));
+        let names = |values: &[&[u8]]| {
+            vec![RequestAttribute::UnstructuredName(
+                values
+                    .iter()
+                    .map(|value| AttributeValue::Utf8(String::from_utf8_lossy(&value[2..]).into()))
+                    .collect(),
+            )]
+        };
+        assert_eq!(
+            read(0, Some(&attribute(un, &[PW, PX]))),
+            Ok(names(&[PW, PX]))
+        );
         assert_eq!(
             read(0, Some(&attribute(un, &[PX, PW]))),
-            Err(Error::Der(oxi_ssl_asn1::Error::UnsortedSetOf))
+            Ok(names(&[PX, PW])),
+            "values out of DER order, in the order written"
         );
         let mut twice = one.clone();
         twice.extend(&one);
         assert_eq!(read(0, Some(&twice)), Err(Error::InvalidValue));
-        let mut unsorted = attribute(cp, &[PW]);
-        unsorted.splice(0..0, attribute(un, &[PW]));
+        let mut out_of_order = attribute(cp, &[PW]);
+        out_of_order.extend(attribute(un, &[PW]));
         assert_eq!(
-            read(0, Some(&unsorted)),
-            Ok(()),
-            "unstructuredName sorts first"
+            read(0, Some(&out_of_order)).map(|attributes| attributes
+                .iter()
+                .map(|attribute| attribute.oid().clone())
+                .collect::<Vec<_>>()),
+            Ok(vec![cp.clone(), un.clone()]),
+            "attributes out of DER order, in the order written"
         );
-        let mut wrong = attribute(cp, &[PW]);
-        wrong.extend(attribute(un, &[PW]));
-        assert_eq!(
-            read(0, Some(&wrong)),
-            Err(Error::Der(oxi_ssl_asn1::Error::UnsortedSetOf))
-        );
-        assert_eq!(
-            read(0, Some(&attribute(cp, &[&[2, 1, 1]]))),
-            Err(Error::InvalidValue)
-        );
+        // A password of a type PKCS #9 does not give it reads as Other, as
+        // written: an INTEGER, an IA5String (Python's _tag), and the
+        // SEQUENCE { SEQUENCE { type, PrintableString } } Go's deprecated
+        // Attributes field writes.
+        let go = [
+            0x30, 0x13, 0x30, 0x11, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x09,
+            0x07, 0x13, 0x04, b's', b'e', b'c', b'r',
+        ];
+        for value in [&[2, 1, 1][..], &[0x16, 0x02, b'p', b'w'], &go[..]] {
+            let mut reader = oxi_ssl_asn1::Reader::new(value);
+            let element = reader.read_element().expect("value");
+            assert_eq!(
+                read(0, Some(&attribute(cp, &[value]))),
+                Ok(vec![RequestAttribute::Other {
+                    oid: cp.clone(),
+                    values: vec![Any::new(element.tag(), element.contents())]
+                }]),
+                "{value:02x?}"
+            );
+        }
+        assert!(matches!(
+            read(0, Some(&attribute(un, &[PW, &[2, 1, 1]]))).as_deref(),
+            Ok([RequestAttribute::Other { .. }])
+        ));
         assert_eq!(
             read(0, Some(&attribute(er, &[&[0x30, 0]]))),
-            Err(Error::InvalidValue)
+            Ok(vec![RequestAttribute::ExtensionRequest(
+                crate::Extensions::default()
+            )]),
+            "an empty extensionRequest"
         );
         let ku = Extension::from_value(
             true,
@@ -765,11 +837,15 @@ mod tests {
             });
         });
         let extensions = extensions.into_vec();
-        assert_eq!(read(0, Some(&attribute(er, &[&extensions]))), Ok(()));
+        assert!(read(0, Some(&attribute(er, &[&extensions]))).is_ok());
         assert_eq!(
             read(0, Some(&attribute(er, &[&extensions, &extensions]))),
-            Err(Error::InvalidValue)
+            Err(Error::InvalidValue),
+            "a CA cannot tell which set to copy"
         );
+        let mut two_requests = attribute(er, &[&extensions]);
+        two_requests.extend(attribute(er, &[&[0x30, 0]]));
+        assert_eq!(read(0, Some(&two_requests)), Err(Error::InvalidValue));
         let other = attribute(&ObjectIdentifier::from_dotted("1.2.3.4"), &[&[2, 1, 1]]);
         let request = CertificateRequest::from_der(&crafted(0, Some(&other))).expect("reads");
         assert_eq!(
@@ -779,6 +855,12 @@ mod tests {
                 values: vec![Any::new(Tag::INTEGER, &[1])]
             }]
         );
+        for attributes in [None, Some(&out_of_order[..]), Some(&attribute(cp, &[&go]))] {
+            let der = crafted(0, attributes);
+            let request = CertificateRequest::from_der(&der).expect("reads");
+            assert_eq!(request.to_der(), der, "written back as read");
+            assert_eq!(request.verify_self_signature(), Ok(()));
+        }
     }
 
     #[test]

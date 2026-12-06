@@ -198,32 +198,31 @@ fn run(a: &mut [u64], b: &mut [u64], mut coefficients: Option<&mut Coefficients<
 /// 64-bit stand-ins for `a` and `b`: the low 31 bits of each, below the 33
 /// bits of each that start 33 bits under the top of the longer one (or
 /// under bit 64, if both are shorter).
+///
+/// One pass finds the top word where either is nonzero, keeping that word
+/// of each and the word below it, chosen by `subtle` at every word; both
+/// below `2^64` keep an empty top word over word 0. The two words of each
+/// then shift up until the top bit of the longer is bit 127 of the pair,
+/// by amounts that are secret but below 64, so every shift is a plain one.
 fn approximations(a: &[u64], b: &[u64]) -> (u64, u64) {
-    let length = limb::bits(a.iter().zip(b).map(|(&x, &y)| x | y));
-    let short = limb::choice(limb::sbb(length, 64, 0).1);
-    let length = u64::conditional_select(&length, &64, short);
-    let shift = length - 33;
-    let top_a = extract(a, shift);
-    let top_b = extract(b, shift);
-    let low = |words: &[u64]| words.first().copied().unwrap_or(0) & LOW_MASK;
-    ((top_a << INNER) | low(a), (top_b << INNER) | low(b))
-}
-
-/// The 64 bits of `words` starting at a secret bit position: every word is
-/// read, the two that hold those bits are kept by selects, and the shifts
-/// take the position apart with shifts and masks.
-fn extract(words: &[u64], shift: u64) -> u64 {
-    let index = shift >> 6;
-    let bit = (shift & 63) as u32;
-    let (mut low, mut high) = (0u64, 0u64);
-    let mut previous = Choice::from(0);
-    for (i, &word) in (0u64..).zip(words) {
-        let here = i.ct_eq(&index);
-        low.conditional_assign(&word, here);
-        high.conditional_assign(&word, previous);
-        previous = here;
+    let first = |words: &[u64]| words.first().copied().unwrap_or(0);
+    let (mut a_high, mut a_low, mut b_high, mut b_low) = (0u64, first(a), 0u64, first(b));
+    for ((x, y), (x_below, y_below)) in a.iter().zip(b).skip(1).zip(a.iter().zip(b)) {
+        let nonzero = !(x | y).ct_eq(&0);
+        a_high.conditional_assign(x, nonzero);
+        a_low.conditional_assign(x_below, nonzero);
+        b_high.conditional_assign(y, nonzero);
+        b_low.conditional_assign(y_below, nonzero);
     }
-    low.wrapping_shr(bit) | (high << 1).wrapping_shl(63 - bit)
+    let top = limb::word_bits(a_high | b_high);
+    let up = 64 - top;
+    // `x << n` and `x >> n` for n up to 64, each as two shifts below 64.
+    let shl = |x: u64, n: u64| (x << (n / 2)) << (n - n / 2);
+    let shr = |x: u64, n: u64| (x >> (n / 2)) >> (n - n / 2);
+    let approximate = |high: u64, low: u64, words: &[u64]| {
+        ((shl(high, up) | shr(low, top)) & !LOW_MASK) | (first(words) & LOW_MASK)
+    };
+    (approximate(a_high, a_low, a), approximate(b_high, b_low, b))
 }
 
 /// 31 iterations of the binary GCD on the approximations; returns the
@@ -379,6 +378,96 @@ mod tests {
         for &m in &moduli {
             for &x in &values {
                 assert_eq!(inverse(x, m), reference_inverse(x, m), "{x} mod {m}");
+            }
+        }
+    }
+
+    /// A deterministic test generator (xorshift64).
+    struct Xorshift(u64);
+
+    impl Xorshift {
+        fn uint(&mut self, len: usize) -> Uint {
+            let limbs: Vec<u64> = (0..len)
+                .map(|_| {
+                    self.0 ^= self.0 << 13;
+                    self.0 ^= self.0 >> 7;
+                    self.0 ^= self.0 << 17;
+                    self.0
+                })
+                .collect();
+            Uint::from_limbs(&limbs)
+        }
+    }
+
+    /// Every update the outer steps apply, at every width to 64 limbs: the
+    /// inverse modulo an odd modulus, times the value, is 1, for a value
+    /// below the modulus, one of all ones, and one wider than the modulus.
+    #[test]
+    fn inv_mod_odd_inverts_at_every_width_to_64() {
+        let mut rng = Xorshift(0x1a2b_3c4d_5e6f_7081);
+        for len in 1..=64 {
+            let mut m = rng.uint(len);
+            m.as_limbs_mut()[0] |= 1;
+            m.as_limbs_mut()[len - 1] |= 1 << 63;
+            let values = [
+                rng.uint(len).rem(&m),
+                Uint::from_limbs(&alloc::vec![u64::MAX; len]),
+                rng.uint(len + 1),
+            ];
+            for x in &values {
+                let mut inverse = Uint::zero(len);
+                let exists = bool::from(x.inv_mod_odd(&m, &mut inverse));
+                assert_eq!(exists, x.gcd(&m) == Uint::one(1), "{len} limbs");
+                if exists {
+                    let product = x.rem(&m).mul(&inverse).rem(&m);
+                    assert!(product == Uint::one(1), "{len} limbs");
+                }
+            }
+        }
+    }
+
+    /// The approximations as Pornin defines them, by shifting the whole
+    /// values: the 33 bits below the top of the longer (or below bit 64),
+    /// over the low 31 bits.
+    fn reference_approximations(a: &[u64], b: &[u64]) -> (u64, u64) {
+        let length = |words: &[u64]| {
+            (0..words.len())
+                .rev()
+                .find(|&i| words[i] != 0)
+                .map_or(0, |i| 64 * i + 64 - words[i].leading_zeros() as usize)
+        };
+        let shift = length(a).max(length(b)).max(64) - 33;
+        let approximate = |words: &[u64]| {
+            let mut top = alloc::vec![0u64; words.len()];
+            limb::shr_public(&mut top, words, shift);
+            (top[0] << INNER) | (words[0] & LOW_MASK)
+        };
+        (approximate(a), approximate(b))
+    }
+
+    #[test]
+    fn approximations_take_the_top_33_and_low_31_bits() {
+        let mut rng = Xorshift(0x0a99_0c5e_0000_0001);
+        for len in 1..=9 {
+            for trial in 0..200 {
+                let mut a = rng.uint(len).as_limbs().to_vec();
+                let mut b = rng.uint(len).as_limbs().to_vec();
+                // Shorten either or both to a random word and bit.
+                let (top_a, top_b) = (trial % len, (trial / 3) % len);
+                for (words, top) in [(&mut a, top_a), (&mut b, top_b)] {
+                    for word in &mut words[top + 1..] {
+                        *word = 0;
+                    }
+                    words[top] >>= (trial * 7) % 64;
+                }
+                if trial % 11 == 0 {
+                    b.fill(0);
+                }
+                assert_eq!(
+                    approximations(&a, &b),
+                    reference_approximations(&a, &b),
+                    "{len} limbs, trial {trial}"
+                );
             }
         }
     }
