@@ -2,6 +2,8 @@
 
 mod ber;
 mod cli;
+mod cms;
+mod config;
 mod crl;
 mod der;
 mod dh;
@@ -280,6 +282,23 @@ pub const TARGETS: &[Target] = &[
         run: cli::verify,
     },
     Target {
+        name: "config",
+        about: "configuration files: sections, quoting, escapes, expansion, .include and .pragma, every section built as extensions",
+        format: Format::Pem,
+        seeds: &[
+            "rust/app-cases/x509-config-*.in/e.cnf",
+            "rust/app-cases/x509-ext-*.in/e.cnf",
+            "rust/app-cases/files/x509/ca.cnf",
+        ],
+        generate: no_seeds,
+        invariant: Invariant::NoPanic,
+        max_len: 1 << 16,
+        files: &[("rust/app-cases/files/x509", "*.cnf")],
+        memory_mb: 512,
+        timeout_ms: 10_000,
+        run: config::run,
+    },
+    Target {
         name: "certificate",
         about: "Certificate from DER and PEM with every extension view, and Name and SignatureAlgorithm on each element",
         format: Format::Der,
@@ -296,6 +315,26 @@ pub const TARGETS: &[Target] = &[
         memory_mb: 512,
         timeout_ms: 10_000,
         run: x509::run,
+    },
+    Target {
+        name: "cms",
+        about: "CMS and PKCS #7 messages from BER and PEM, written back; their DER rewrite read again; every signer's attributes and signatures checked",
+        format: Format::Der,
+        seeds: &[
+            "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/cms/sign/*/*.der",
+            "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/cms/smime/*/*.der",
+            "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/cms/pkcs7/*.der",
+            "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/cms/other/*.der",
+            "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/cms/crafted/*.der",
+            "crates/oxi-ssl-fuzz/corpus/cms/*",
+        ],
+        generate: no_seeds,
+        invariant: Invariant::RoundTrip,
+        max_len: 1 << 17,
+        files: &[],
+        memory_mb: 512,
+        timeout_ms: 10_000,
+        run: cms::run,
     },
     Target {
         name: "request",

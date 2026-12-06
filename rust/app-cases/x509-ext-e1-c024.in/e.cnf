@@ -1,0 +1,5 @@
+[e]
+basicConstraints=critical,@bc
+[bc]
+CA=true
+pathlen=1

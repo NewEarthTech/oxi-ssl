@@ -1,0 +1,44 @@
+Certificate:
+    Data:
+        Version: 3 (0x2)
+        Serial Number: 21 (0x15)
+        Signature Algorithm: ecdsa-with-SHA384
+        Issuer: C=US, O=oxi-ssl, CN=chain-ecdsa-p384-int
+        Validity
+            Not Before: Jan  1 00:00:00 2026 GMT
+            Not After : Jan  1 00:00:00 2036 GMT
+        Subject: C=US, O=oxi-ssl, CN=chain-ecdsa-p384-leaf
+        Subject Public Key Info:
+            Public Key Algorithm: id-ecPublicKey
+                Public-Key: (384 bit field, 192 bit security level)
+                pub:
+                    04:03:f6:f2:51:dd:0c:c7:02:30:45:c2:2b:20:02:7a:
+                    bc:46:2e:74:81:98:98:2d:42:99:aa:b5:0e:c4:47:95:
+                    30:e9:9d:41:d3:7f:03:f4:a6:cc:92:7e:09:20:8e:b0:
+                    94:6f:ac:51:06:b9:d3:2c:98:6e:ab:50:46:d9:4f:f1:
+                    74:fb:dc:12:54:34:53:42:d8:77:98:72:23:05:38:94:
+                    b2:ec:c4:17:a0:f1:89:e9:29:6e:a9:22:fd:21:26:62:
+                    74
+                ASN1 OID: secp384r1
+                NIST CURVE: P-384
+        X509v3 extensions:
+            X509v3 Basic Constraints: 
+                CA:FALSE
+            X509v3 Key Usage: critical
+                Digital Signature
+            X509v3 Extended Key Usage: 
+                TLS Web Server Authentication, TLS Web Client Authentication
+            X509v3 Subject Alternative Name: 
+                DNS:leaf.example, IP Address:127.0.0.1
+            X509v3 Subject Key Identifier: 
+                5B:B1:F5:24:E9:A0:5F:12:0B:61:BE:34:4E:F5:23:A3:CE:2E:78:8E
+            X509v3 Authority Key Identifier: 
+                FA:E1:E3:91:2D:82:BD:FA:C1:03:84:03:C8:65:1A:F4:8E:59:F0:C7
+    Signature Algorithm: ecdsa-with-SHA384
+    Signature Value:
+        30:66:02:31:00:ff:c2:1c:ad:7a:6a:af:26:8d:e3:78:cf:95:20:7c:6d:2a:1f:17:
+        4a:96:29:8b:78:27:7f:79:4e:1f:1e:3b:74:b5:c3:d4:77:3f:31:1b:ef:5a:37:03:
+        5a:d7:63:5f:59:02:31:00:82:5f:e4:a9:6f:92:2e:09:d8:ee:f2:fa:91:d9:ac:d5:
+        42:f0:19:1b:3f:7b:1b:75:43:84:fb:9f:b7:4a:cb:9b:ba:57:14:c1:2c:cb:eb:69:
+        6c:79:6b:c7:fa:39:7b:d2
+[..]

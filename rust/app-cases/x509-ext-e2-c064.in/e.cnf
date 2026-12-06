@@ -1,0 +1,7 @@
+[e]
+crlDistributionPoints=cr
+[cr]
+fullname=@f
+[f]
+URI.1=x
+URI.2=y

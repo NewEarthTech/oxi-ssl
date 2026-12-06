@@ -1,0 +1,11 @@
+[e]
+certificatePolicies=ia5org,1.2.3.4,@pol
+[pol]
+policyIdentifier=1.3.5.8
+CPS.1="http://a/"
+CPS.2="http://b/"
+userNotice.1=@notice
+[notice]
+explicitText="Explicit Text Here"
+organization="Org Name"
+noticeNumbers=1, 2, 3, 4

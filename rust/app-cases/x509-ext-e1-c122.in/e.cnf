@@ -1,0 +1,5 @@
+[e]
+authorityInfoAccess=@aia
+[aia]
+OCSP;URI.1=http://a/
+caIssuers;URI.2=http://b/

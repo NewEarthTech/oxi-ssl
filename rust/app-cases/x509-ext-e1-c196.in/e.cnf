@@ -1,0 +1,5 @@
+[e]
+1.2.3.4=ASN1:SEQUENCE:seq
+[seq]
+f1=UTF8:a
+f2=INT:5

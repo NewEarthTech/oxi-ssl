@@ -1,0 +1,3 @@
+x509: Bad format "P12"; must be one of:  pem der
+x509: Use -help for summary.
+[..]

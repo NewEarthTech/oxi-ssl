@@ -1,0 +1,3 @@
+a.b,c;d_e=1
+[e]
+nsComment = ${a.b,c;d_e}

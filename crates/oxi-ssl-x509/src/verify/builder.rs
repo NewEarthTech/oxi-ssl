@@ -91,10 +91,12 @@ pub(crate) struct Ledger {
     /// Whether a CRL issuer off the path validates to the trust anchor, by
     /// the issuer's and the anchor's DER.
     crl_paths: BTreeMap<(Vec<u8>, Vec<u8>), bool>,
-    /// Whether a certificate's signature verifies with the key of one off
-    /// the path that stands in for its issuer, by the certificate's DER and
-    /// the other's SubjectPublicKeyInfo.
-    vouchers: BTreeMap<(Vec<u8>, Vec<u8>), bool>,
+    /// The report on a CRL issuer's own path that failed, by the issuer's
+    /// DER, made once for every certificate whose CRL it signs.
+    crl_reports: BTreeMap<Vec<u8>, crate::VerifyReport>,
+    /// The work CRL issuer reports may still spend: one budget for all of
+    /// them, apart from the verification's.
+    reports_left: u64,
 }
 
 impl Ledger {
@@ -105,7 +107,8 @@ impl Ledger {
             costs: BTreeMap::new(),
             crl_links: BTreeMap::new(),
             crl_paths: BTreeMap::new(),
-            vouchers: BTreeMap::new(),
+            crl_reports: BTreeMap::new(),
+            reports_left: super::work::WORK_LIMIT,
         }
     }
 
@@ -195,29 +198,34 @@ impl Ledger {
         Ok(verdict)
     }
 
-    /// Whether `certificate`'s signature verifies with the key of `issuer`,
-    /// a certificate off the path; once per pair, and paid from the budget.
-    pub(crate) fn vouches(
+    /// The report on the path of the CRL issuer `issuer`, off the path,
+    /// under `continuation` ([`crate::verify::crl_issuer_report`]): made
+    /// once per issuer and given again to every certificate whose CRL that
+    /// issuer signs, within the work left to the verification and to the
+    /// reports, and charged to the reports, so all of a verification's
+    /// reports together cost at most one budget more.
+    pub(crate) fn crl_report(
         &mut self,
-        certificate: &Facts<'_>,
-        issuer: &Facts<'_>,
-    ) -> Result<bool, ()> {
-        let spki = issuer.certificate.subject_public_key_info();
-        let key = (certificate.certificate.to_der().to_vec(), spki.to_vec());
-        if let Some(&verdict) = self.vouchers.get(&key) {
-            return Ok(verdict);
+        issuer: &Certificate,
+        sources: &crate::verify::revocation::Sources<'_, '_>,
+        options: &VerifyOptions,
+        continuation: crate::Continuation,
+    ) -> crate::VerifyReport {
+        if let Some(report) = self.crl_reports.get(issuer.to_der()) {
+            return report.clone();
         }
-        let mut cost = signature_cost(spki);
-        if !issuer.key_decoded() {
-            cost = cost.saturating_add(decode_cost(spki));
-        }
-        self.budget.spend(cost).map_err(|_| ())?;
-        let verdict = issuer
-            .public_key()
-            .and_then(|public_key| certificate.certificate.verify_signature(public_key))
-            .is_ok();
-        self.vouchers.insert(key, verdict);
-        Ok(verdict)
+        let (report, spent) = crate::verify::crl_issuer_report(
+            issuer,
+            sources.intermediates,
+            sources.store,
+            options,
+            continuation,
+            self.budget.left().min(self.reports_left),
+        );
+        self.reports_left = self.reports_left.saturating_sub(spent);
+        self.crl_reports
+            .insert(issuer.to_der().to_vec(), report.clone());
+        report
     }
 
     /// Whether the CRL issuer `issuer`, off the path, has a path of its own
@@ -301,6 +309,18 @@ fn key_fits(child: &Facts<'_>, issuer: &Facts<'_>) -> bool {
             Err(_) => false,
         }
 }
+
+/// A candidate issuer's rank, lowest first: not trusted, its key not
+/// verifying the child's signature, not valid at the validation time, the
+/// later notAfter (left out for a valid one when the search builds on from
+/// the target), and the order found.
+type Rank = (
+    bool,
+    bool,
+    bool,
+    Option<core::cmp::Reverse<oxi_ssl_asn1::DateTime>>,
+    usize,
+);
 
 /// The search state: every certificate it has met, the target at index 0,
 /// then the intermediates, then store certificates as they are looked up.
@@ -465,15 +485,10 @@ impl<'a> Builder<'a> {
                     _ => false,
                 }
         });
-        let rank_signatures = found.len() > 1;
+        let extends = self.extends();
+        let rank_signatures = found.len() > 1 && !extends;
         let time = self.options.time;
-        let mut ranked: Vec<(
-            bool,
-            bool,
-            bool,
-            core::cmp::Reverse<oxi_ssl_asn1::DateTime>,
-            usize,
-        )> = Vec::with_capacity(found.len());
+        let mut ranked: Vec<Rank> = Vec::with_capacity(found.len());
         for candidate in found {
             let (Some(child_facts), Some(facts), Some(&class)) = (
                 self.nodes.get(child),
@@ -486,11 +501,13 @@ impl<'a> Builder<'a> {
                 && self
                     .ledger
                     .ranks_first((child, child_facts), (class, facts));
+            let valid = facts.valid_at(time, self.options.no_check_time);
+            let not_after = core::cmp::Reverse(facts.certificate.validity().not_after.date_time());
             ranked.push((
                 !facts.trusted,
                 !verifies,
-                !facts.valid_at(time, self.options.no_check_time),
-                core::cmp::Reverse(facts.certificate.validity().not_after.date_time()),
+                !valid,
+                (!(extends && valid)).then_some(not_after),
                 candidate,
             ));
         }
@@ -524,7 +541,12 @@ impl<'a> Builder<'a> {
     /// Whether the target is a trust anchor the search builds on from: one
     /// the store holds, under `partial_chain`, that is not apparently
     /// self-signed. A branch above it that runs out of issuers is then a
-    /// complete path with the target as its trust anchor.
+    /// complete path with the target as its trust anchor. The search then
+    /// builds as both oracles do: store certificates first, then the first
+    /// valid at the validation time in the order given, or the latest to
+    /// expire, without trying signatures, and the first complete path is
+    /// the only one, so a namesake listed before the real issuer fails the
+    /// target's signature (7) as in both oracles.
     fn extends(&self) -> bool {
         self.options.partial_chain
             && self
@@ -644,7 +666,11 @@ impl<'a> Builder<'a> {
                     intermediates: self.intermediates,
                     anchor,
                 };
-                if visit(complete) || paths >= MAX_PATHS || self.ledger.budget.exhausted() {
+                if visit(complete)
+                    || extends
+                    || paths >= MAX_PATHS
+                    || self.ledger.budget.exhausted()
+                {
                     return first_dead_end;
                 }
             } else if self.expansions >= MAX_EXPANSIONS {
@@ -675,7 +701,11 @@ impl<'a> Builder<'a> {
                         intermediates: self.intermediates,
                         anchor: 0,
                     };
-                    if visit(complete) || paths >= MAX_PATHS || self.ledger.budget.exhausted() {
+                    if visit(complete)
+                        || extends
+                        || paths >= MAX_PATHS
+                        || self.ledger.budget.exhausted()
+                    {
                         return first_dead_end;
                     }
                 } else if candidates.is_empty() && first_dead_end.is_none() {

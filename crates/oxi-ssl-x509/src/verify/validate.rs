@@ -309,12 +309,16 @@ pub(crate) fn validate(
 /// Stage 2: revocation, from the target up, before any signature, as
 /// both oracles check it. [`CrlCheck::All`] checks every certificate below
 /// the trust anchor (`anchor` in `path`, the top but for a target the
-/// store holds under `partial_chain`, which nothing is below);
-/// [`CrlCheck::Target`] checks the target, even when it is the anchor,
-/// unless it is apparently self-signed, as OpenSSL 4.1.1 does: it never
-/// checks a trust anchor under `-crl_check_all`, where 3.5.10 checks one
-/// that is not self-signed. The hook runs for every certificate below the
-/// anchor, after the CRLs.
+/// store holds under `partial_chain`, which nothing is below), and the
+/// anchor too when its trust settings alone make it one (not apparently
+/// self-signed, without `partial_chain`), as both oracles check it; its
+/// issuer is not on the path, so no CRL can be used for it (3 in 4.1.1;
+/// 3.5.10 checks the root's CRL with the anchor's own key, 8). 4.1.1
+/// checks no other trust anchor under `-crl_check_all`, where 3.5.10
+/// checks one that is not self-signed. [`CrlCheck::Target`] checks the
+/// target, even when it is the anchor, unless it is apparently
+/// self-signed. The hook runs for every certificate below the anchor,
+/// after the CRLs.
 fn revocations(
     path: &[&Facts<'_>],
     anchor: usize,
@@ -336,7 +340,13 @@ fn revocations(
                             .first()
                             .is_some_and(|target| !target.apparently_self_signed()))
             }
-            CrlCheck::All => depth < anchor,
+            CrlCheck::All => {
+                depth < anchor
+                    || (depth == n
+                        && path
+                            .get(n)
+                            .is_some_and(|top| anchored_by_trust_settings(top, n, options)))
+            }
         };
         if checked {
             revocation::check(path, depth, sources, options, ledger, sink)?;

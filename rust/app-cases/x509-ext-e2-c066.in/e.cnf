@@ -1,0 +1,5 @@
+[e]
+crlDistributionPoints=cr
+[cr]
+reasons=keyCompromise
+fullname=URI:x

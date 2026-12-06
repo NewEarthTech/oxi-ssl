@@ -7,9 +7,9 @@ A gap is noticeable (ADR 0011) when OpenSSL is more than 1.5 times as fast at so
 ## The answer in brief
 
 - **Handshakes.** oxi-ssl spends less CPU per handshake than OpenSSL's `s_server` and `s_time` in 9 of the 12 role and configuration rows, post-quantum and classical, TLS 1.3 and 1.2, and the same (1.03 times) as a client with X25519MLKEM768 and an ML-DSA-65 certificate. A server with an RSA-2048 certificate, the one noticeable gap, took 1.52 and 1.98 times OpenSSL's CPU per handshake (TLS 1.3 and 1.2); after the RSA kernel work (rank 1, landed) it takes 1.34 and 1.42 over TCP at load 41 to 48, about 1.2 and 1.4 by the in-process speedup, so no handshake row is noticeably slower now. RSA-2048 signing is still 88 to 90% of that server's instructions, and TLS 1.2's figure sits close to the line.
-- **Bulk transfer.** This is the gap users feel most. Without AES-NI, which needs `unsafe`, AES-GCM records go 18 to 49 times slower than OpenSSL's; a 64 MiB download over TLS 1.3 with AES-256-GCM costs our client 20.7 CPU seconds per GiB where `openssl s_client` spends 2.2. ChaCha20-Poly1305, whose gap safe code can close, runs 8 to 23 times slower today. The two bulk prototypes below cut the download's CPU 3.9 times.
+- **Bulk transfer.** This is the gap users feel most. Without AES-NI, which needs `unsafe`, AES-GCM records go 18 to 49 times slower than OpenSSL's; a 64 MiB download over TLS 1.3 with AES-256-GCM costs our client 20.7 CPU seconds per GiB where `openssl s_client` spends 2.2. ChaCha20-Poly1305, whose gap safe code can close, ran 8 to 23 times slower; since work item 4 it seals a 16 KiB record 2.7 to 3.5 times slower than OpenSSL in the default build and 1.5 to 1.8 times in the x86-64-v3 build (load 15 to 50), and sending 64 MiB over TLS costs our server 1.84 CPU seconds per GiB (1.26 in the x86-64-v3 build) against `openssl s_server`'s 1.48. The default build is limited to SSE2, and OpenSSL limited to SSE2 seals slower than it does (487 MB/s against 684). The two bulk prototypes below cut the download's CPU 3.9 times.
 - **Keys and signatures.** ML-KEM, ML-DSA, Ed25519, P-384, P-521, and scrypt are faster than OpenSSL. RSA (1.5 to 2.3 times since the kernel work, key generation aside), finite-field DH (2.2 to 2.5), P-256 (2.4 to 2.7), Ed448 (2.0 to 2.3), SLH-DSA's SHA2 sets (1.6 to 2.7, from SHA-NI), and X25519 agreement (1.6) are noticeably slower.
-- **Command lines.** Short commands run faster, because our startup costs half of OpenSSL's. Four are noticeably slower: `enc -aes-256-cbc` of 64 MiB (2.9 s against 0.11 s), `dgst -sha256` of 64 MiB (0.72 s against 0.11 s), `enc -chacha20` of 64 MiB (0.26 s against 0.06 s), and signing with SLH-DSA-SHA2-128s (0.58 s against 0.26 s).
+- **Command lines.** Short commands run faster, because our startup costs half of OpenSSL's. Three are noticeably slower: `enc -aes-256-cbc` of 64 MiB (2.9 s against 0.11 s), `dgst -sha256` of 64 MiB (0.72 s against 0.11 s), and signing with SLH-DSA-SHA2-128s (0.58 s against 0.26 s). `enc -chacha20` of 64 MiB was a fourth (0.26 s against 0.06 s) until work item 4 took it to 0.11 s.
 - **The x86-64-v3 build** is faster almost everywhere, by up to 1.5 times (SLH-DSA's SHA2 sets by 1.4 to 1.5, ML-KEM encapsulation by 1.4, SHA-256 by 1.2), and passes every test.
 
 ## Handshakes
@@ -43,12 +43,12 @@ Record protection in memory, the `tls-record/*` rows: one record sealed (`send`)
 |---|---|---|---|---|---|
 | AES-256-GCM send, 16 KiB | 78 MB/s | 81 MB/s | 2,829 MB/s | 36.4 | 19.5–26.3 |
 | AES-256-GCM receive, 16 KiB | 54 MB/s | 54 MB/s | 2,650 MB/s | 48.8 | 19.6–28.2 |
-| ChaCha20-Poly1305 send, 16 KiB | 282 MB/s | 288 MB/s | 2,374 MB/s | 8.4 | 20.8–29.2 |
-| ChaCha20-Poly1305 receive, 16 KiB | 106 MB/s | 103 MB/s | 2,395 MB/s | 22.7 | 20.8–29.0 |
+| ChaCha20-Poly1305 send, 16 KiB | 696 MB/s | 1,255 MB/s | 2,416 MB/s | 3.5 | 46.1–48.9 |
+| ChaCha20-Poly1305 receive, 16 KiB | 138 MB/s | 152 MB/s | 2,367 MB/s | 17.2 | 45.5–49.8 |
 | AES-128-GCM send, 1 KiB | 83 MB/s | 87 MB/s | 1,526 MB/s | 18.5 | 20.7–28.3 |
-| ChaCha20-Poly1305 send, 1 KiB | 207 MB/s | 222 MB/s | 2,252 MB/s | 10.9 | 19.7–29.3 |
+| ChaCha20-Poly1305 send, 1 KiB | 453 MB/s | 698 MB/s | 2,119 MB/s | 4.7 | 47.5–48.4 |
 
-Receiving costs more than sending because the scan for a record's content type reads every byte with a constant-time select per byte: 704,000 instructions for a 16 KiB record, more than ChaCha20-Poly1305 itself. Work item 2 removes most of that.
+Receiving costs more than sending because the scan for a record's content type reads every byte with a constant-time select per byte: 704,000 instructions for a 16 KiB record, more than ChaCha20-Poly1305 itself. Work item 2 removes most of that. Since work item 4 (below), the scan is 73% of a 16 KiB ChaCha20-Poly1305 record received (967,682 instructions), and opening it is 205,000. The ChaCha20-Poly1305 rows were taken later than the AES-GCM rows, at load 46 to 50, where a pinned core shares its other thread with another busy process for more of the time.
 
 End to end, over loopback TCP with a P-256 certificate, in CPU seconds per GiB of the oxi-ssl process (`oxi-ssl-bench tls-get` downloading from `openssl s_server -WWW`, and `tls-send` uploading to `openssl s_client`), minimum of five alternating runs at load 24 to 31: a download costs our client 20.7 s per GiB and an upload costs our server 15.0, both with AES-256-GCM, which both sides list first. `openssl s_client` downloading the same file spends 2.2 s per GiB with either suite, writing it to a pipe included.
 
@@ -91,7 +91,7 @@ Wall time, minimum of seven alternating runs, at load 26 to 30. A command's slow
 | `dgst -sha256`, 64 MiB | 0.72 s | 0.48 s | 0.11 s | 6.40 | yes |
 | `dgst -sha3-256`, 64 MiB | 0.29 s | 0.28 s | 0.34 s | 0.83 | no |
 | `enc -aes-256-cbc -pbkdf2`, 64 MiB | 2.94 s | 2.61 s | 0.11 s | 27.0 | yes |
-| `enc -chacha20 -pbkdf2`, 64 MiB | 0.26 s | 0.30 s | 0.06 s | 4.23 | yes |
+| `enc -chacha20 -pbkdf2`, 64 MiB | 0.11 s | 0.10 s | 0.07 s | 1.65 | no, 0.04 s longer |
 | `genpkey` Ed25519, P-256, ML-DSA-65, ML-KEM-768, SLH-DSA-SHA2-128f | 3.1 to 4.0 ms | 2.8 to 3.4 ms | 7.1 to 8.2 ms | 0.41 to 0.49 | no |
 | `genpkey` RSA-2048 | 153 ms | 124 ms | 93 ms | 1.65 | no, 0.06 s longer |
 | `pkey -pubout` ML-DSA-65 | 10.3 ms | 4.1 ms | 18.8 ms | 0.55 | no |
@@ -110,7 +110,7 @@ Each label in the table's Limit column names what was measured. Instruction coun
 | SHA-NI | SHA-256 compression is 96% of a SHA-256 digest at 54.8 instructions per byte, and 92% of SLH-DSA-SHA2-128f signing. OpenSSL hashes 16 KiB with SHA-256 at 1,874 MB/s, at 566 MB/s with the SHA extensions masked, and at 527 MB/s with only SSE2. | The SHA extensions are not. OpenSSL's path without them still runs three times our 186 MB/s, so a message schedule that LLVM vectorizes has room to gain; the x86-64-v3 build already gains 1.2 times on a 16 KiB digest and 1.5 times on `dgst -sha256` of 64 MiB, from `rorx` and `andn`. |
 | SHA-512 | `rounds512` is 97% of a SHA-512 digest, at 36 instructions per byte. OpenSSL runs 693 MB/s, 508 with AVX2, BMI2, and ADX masked, and 474 with only SSE2. | Partly, through the same schedule vectorization. |
 | AES-NI | The bitsliced AES computes four blocks per pass: 70 of AES-128-GCM's 119 instructions per byte, and 298 per byte in CBC encryption, which chains one block at a time. GHASH, from integer multiplications, is the other 42. OpenSSL's AES-128-GCM runs 3,048 MB/s, 577 with AES-NI and VAES masked, 280 with PCLMULQDQ masked too, and 264 with only SSE2; its CBC encryption runs 1,400 MB/s, and 376 without AES-NI. | AES-NI and PCLMULQDQ are not. The 280 MB/s path uses byte shuffles (SSSE3 `pshufb`), which safe Rust cannot ask for either. Wider bitslicing (8 or 16 blocks a pass, which LLVM can vectorize) and an aggregated GHASH are reachable. |
-| ChaCha20 | ChaCha20 is 82% of ChaCha20-Poly1305 at 30 instructions per byte. Its four-block rows compile to scalar code in both builds: one `rol` or `rorx` per lane and 574 register moves a call. The rotations are what stop LLVM (inferred): a toy quarter round on the same rows stays scalar with `rotate_left` and vectorizes in the x86-64-v3 build once each rotation is a 64-bit shift folded back to 32 bits. OpenSSL's ChaCha20-Poly1305 runs 2,391 MB/s, 1,216 with AVX2 masked, and 1,180 with only SSE2. | Yes, in the x86-64-v3 build at least: the toy compiles to AVX2 code with `vpshufb` for the rotations by 16 and 8. The same change in the library's rows left them scalar, so they need restructuring too (work item 4). |
+| ChaCha20 | Since work item 4, ChaCha20 is three quarters of sealing a 16 KiB record, at 8.8 instructions per byte in the default build, where four blocks share each SSE2 register and every rotation costs a copy, two shifts, and an OR, and 61% at 3.8 in the x86-64-v3 build, where eight blocks share each AVX2 register and `vpshufb` rotates by 16 and 8. Poly1305 is nearly all the rest, at 2.7 instructions per byte. OpenSSL's ChaCha20-Poly1305 runs 2,339 MB/s, 1,149 with AVX2 masked, and 487 with SSSE3, SSE4.1, and AVX masked too, the SSE2 our default build has (load 36 to 38); our default build seals at 684 MB/s. | The default build's gap is OpenSSL picking AVX2 code at run time, which in Rust takes `unsafe`; the safe way around is the x86-64-v3 build (1.5 to 1.8 times OpenSSL on a 16 KiB record and 1.3 to 1.5 on ChaCha20 alone, at load 15 to 50). |
 | bignum | After the kernel work below, the 16-word Montgomery square and product are 77% of an RSA-2048 signature (12.3 million instructions): 3,521 instructions a square and 4,413 a product, 9.0 and 8.6 per 64-bit product. The blinding value's inverse modulo n is 10%, the 32-word blinding power and fault check 6%, the window table's selects 2%. OpenSSL signs with RSA-2048 1,349 times a second, and 995 times with AVX2, BMI2, and ADX masked. | Partly. Without `mulx`, every 64-bit product lands in `rdx:rax`, and LLVM copies both words out before adding them, so a product costs about 7.5 instructions at best where hand-scheduled `mulq` code needs 4 to 5 (measured on a column of products in every formulation of the carry chain tried). OpenSSL's SSE2 path still signs about 1.6 times as fast as ours. |
 | P-256 | Jacobian doubling is 54% of an ECDSA-P-256 verification (1.30 million instructions), additions most of the rest; the comb's mixed additions are 47% of signing, and two Fermat inversions 32%. OpenSSL verifies 13,966 times a second, 11,720 with only SSE2. | Mostly: masking AVX2, BMI2, and ADX costs OpenSSL 16%. |
 | X25519 | The Montgomery ladder is the whole agreement, 535,256 instructions. OpenSSL agrees 25,548 times a second, 19,318 with BMI2 and ADX masked. | Mostly: `mulx` and `adcx` are worth 1.3 times to OpenSSL, and LLVM emits `mulx` itself in the x86-64-v3 build. |
@@ -134,7 +134,7 @@ Every gap users would notice that safe code can close, ranked by what users feel
 | 1 | RSA private-key operations. Done on `pqc-slice-perf-rsa` (see below): Montgomery products and squares by product scanning at 16, 24, and 32 words, the window table read as fixed-size arrays, and the binary GCD's approximations in one pass. What is left in safe code: the blinding inverse (10% of signing), which half-width inversions modulo p and q would halve, and the 32-word blinding power and fault check (6%), which the CRT halves could take at half width; both change `oxi-ssl-pkey`'s private operation, not the exponentiation. | Measured: RSA-2048 signing 15.44M to 12.32M instructions (−20.2%), the TLS 1.3 and 1.2 RSA server handshakes −18.3% and −18.8%. Over TCP at load 40 to 48 the RSA server handshake took 1.29 to 1.42 times OpenSSL's CPU in four runs, against 1.37 to 2.09 for the base in the same session. | oxi-ssl-bignum | speed only |
 | 2 | TLS 1.3 records: find the inner content type eight bytes at a time, still in constant time. The byte-at-a-time scan with a `subtle` select per byte was half of receiving a ChaCha20-Poly1305 record. | Prototype: receiving a 16 KiB record takes 45% fewer instructions with ChaCha20-Poly1305 and 20% fewer with AES-GCM; a 64 MiB download over TCP takes 1.33 times less CPU. | oxi-ssl-tls | speed only |
 | 3 | Prefer ChaCha20-Poly1305 in TLS 1.3, first in a client's offer and first in a server's choice. Without AES-NI it protects records three times as fast as AES-GCM here. | Prototype, with rank 2: a 64 MiB download from `openssl s_server` takes 3.9 times less CPU (20.7 to 5.4 s per GiB) and an upload to `openssl s_client` 3.5 times less (15.0 to 4.3). | oxi-ssl-tls | changes the negotiated suite: a server picks ChaCha20-Poly1305 where OpenSSL 4.1.1 would pick AES-256-GCM, and `s_client` prints another cipher. Interoperability is unchanged, since every TLS 1.3 peer has both. The decision is the owner's; the prototype makes it the default. |
-| 4 | ChaCha20: restructure the four-block rows so LLVM vectorizes them (rotations written as folded 64-bit shifts, rows kept as whole vectors through the double round), and eight blocks per pass where the build has AVX2. | OpenSSL's SSE2-only ChaCha20-Poly1305 runs 3.9 times as fast as ours; a toy quarter round written this way compiles to AVX2 vector code. Estimate: 2 to 4 times on ChaCha20, which is 82% of ChaCha20-Poly1305. | oxi-ssl-symm | speed only |
+| 4 | Done on `pqc-slice-perf-chacha` (results below): ChaCha20 vectorized across four blocks, or eight where the build has AVX2; Poly1305 in radix 2^64; ChaCha20-Poly1305 in one pass. | Measured: sealing a 16 KiB record takes 2.5 to 2.8 times less CPU in the default build and 4.0 to 5.0 times less in the x86-64-v3 build. | oxi-ssl-symm | speed only |
 | 5 | AES-GCM: bitslice eight blocks a pass in 128-bit lanes (sixteen with AVX2), which LLVM vectorizes, and aggregate GHASH's reductions over four blocks. | OpenSSL without AES-NI and PCLMULQDQ runs AES-128-GCM at 280 MB/s, about three times ours; the AES half (60% of the instructions) could halve. Estimate: 1.5 to 2 times. | oxi-ssl-symm | speed only |
 | 6 | AES-CBC encryption and other one-block chains (CFB, OFB, CMAC): a one-block path that does not pay for four lanes. `enc -aes-256-cbc` of 64 MiB takes 2.9 s where OpenSSL takes 0.11 s. | 298 instructions per byte today, 75 in the four-lane modes; a one-block bitsliced round is about a quarter of a four-block one. Estimate: up to 3 times. AES-NI's share stays. | oxi-ssl-symm | speed only |
 | 7 | SHA-256: a message schedule LLVM vectorizes. Felt in `dgst -sha256` of large files and SLH-DSA's SHA2 sets. | OpenSSL with SHA-NI masked runs 566 MB/s, three times our 186; the x86-64-v3 build already gains 1.2 times. Estimate: 1.5 to 2 times. SHA-NI's share stays. | oxi-ssl-hash | speed only |
@@ -171,6 +171,16 @@ Rank 1 has landed. Ranks 2 and 3 are prototyped on branches beside this one, not
 | Both | 5.4 (3.9 times) | 4.3 (3.5 times) |
 
 OpenSSL's `s_client` spends 2.2 s per GiB on the same download, so after both changes our client spends about 2.4 times OpenSSL's CPU, down from 9.3.
+
+**Rank 4, ChaCha20 and Poly1305 (`pqc-slice-perf-chacha`), done.** Outputs are byte for byte the base's: RFC 8439 and Wycheproof pass, and 18,000 random messages from 0 to 2 MiB seal, open, MAC, and stream to the base's bytes in both builds.
+
+- ChaCha20: the block function loops over the blocks of a batch, each turn one block's state as sixteen scalars with all twenty rounds written out, and LLVM's loop vectorizer turns that loop into SSE2 code for four blocks, or AVX2 code for eight in the x86-64-v3 build. The old rows of lanes stayed scalar because the SLP vectorizer gives up on the rounds' long dependency chains, and writing the rotations as folded 64-bit shifts does not help in the library, since LLVM turns them back into rotations. 16 KiB of keystream takes 143,569 instructions in the default build and 61,762 in the x86-64-v3 build, about 490,000 before.
+- Poly1305: h in three 64-bit words and r in two, four 64 × 64-bit products a block where 44-bit limbs took nine; 16 KiB takes 44,579 instructions, 94,822 before, and 4.8 µs instead of 12.0. Two variants were dropped: four blocks a step with precomputed powers of r in the old limbs, 21% fewer instructions and little faster, and a loop-vectorized radix-2^26 kernel, 40 instructions a block in AVX2, no fewer than the scalar one, and scalar again in SSE2.
+- ChaCha20-Poly1305 derives the Poly1305 key from one block and then seals or opens each 4 KiB chunk while it is in cache, so opening reads the ciphertext once; a forgery's plaintext is zeroed before the buffer returns, as GCM's is. Sealing 16 KiB takes 188,324 instructions (598,777 before) in the default build and 101,153 (575,867) in the x86-64-v3 build.
+- CPU time, base against this branch, seven alternating runs, medians, control SHA-256 at 1.03 and 1.00: a 16 KiB seal 65.9 to 23.5 µs (2.8 times) in the default build and 65.1 to 13.0 µs (5.0 times) in the x86-64-v3 build; 1 KiB 2.7 and 4.3 times; 64 bytes 2.3 and 2.2 times. A second run at load 18 to 20 gave 2.5 and 4.0 times for the 16 KiB seal, with the x86-64-v3 control at 0.89, so that figure is rough.
+- Against OpenSSL at load 15 to 17 (`perf.py compare`, three runs): a 16 KiB seal 995 MB/s in the default build and 1,733 in the x86-64-v3 build against 2,633 (2.65 and 1.52 times), ChaCha20 alone 1,376 and 2,976 against 3,920 (2.85 and 1.32), and the AES-128-GCM control at 36 times, as before. The table's rows are from the run at load 46 to 50, where every ratio is larger.
+- Over TCP, 64 MiB with `TLS_CHACHA20_POLY1305_SHA256` forced on OpenSSL's side (the measured base still preferred AES-256-GCM; pqc-slice prefers ChaCha20-Poly1305 since 265fca8), CPU seconds per GiB, minimum of five alternating runs at load 50 to 54: upload, our server to `openssl s_client`, 4.51 to 1.84, and 4.64 to 1.26 in the x86-64-v3 build, against `openssl s_server`'s 1.48; download, our client from `openssl s_server -WWW`, 11.2 to 8.8 (8.3), against `s_client`'s 2.2, where the content-type scan of work item 2 is most of what is left.
+- Dropped as not reaching the gap: the one-block AES path of work item 6. In CBC encryption the bitsliced rounds are 85% of the instructions (SubBytes 44%, ShiftRows 24%), and a circuit costs the same whether its words carry one block or four, so one block a pass would save only the 11% spent packing and unpacking.
 
 ## How the numbers were taken
 
@@ -259,8 +269,8 @@ Generated by `python3 -I scripts/perf.py table` from the runs above: time on a C
 | mac/SIPHASH/16384 | 2,141 MB/s | 1,983 MB/s | 822 MB/s | 0.38 | no |  | 19.7–26.1 |
 | mac/CMAC-AES-128/64 | 32 MB/s | 34 MB/s | 304 MB/s | 9.62 | part | AES-NI | 20.6–25.6 |
 | mac/CMAC-AES-128/16384 | 37 MB/s | 38 MB/s | 1,376 MB/s | 36.95 | yes | AES-NI | 21.2–25.1 |
-| mac/POLY1305/64 | 355 MB/s | 366 MB/s | - | - | - | ChaCha20 | 21.2–25.1 |
-| mac/POLY1305/16384 | 1,591 MB/s | 1,804 MB/s | 1,559 MB/s | 0.98 | no |  | 21.2–25.0 |
+| mac/POLY1305/64 | 448 MB/s | 451 MB/s | - | - | - | ChaCha20 | 47.3–50.5 |
+| mac/POLY1305/16384 | 3,538 MB/s | 3,504 MB/s | 1,119 MB/s | 0.32 | no |  | 48.0–50.5 |
 | kdf/HKDF-SHA2-256 | 3.7 µs | 3.2 µs | - | - | - | SHA-NI | 21.9–25.0 |
 | kdf/PBKDF2-SHA2-256/10000 | 6.87 ms | 6.79 ms | 2.90 ms | 2.37 | yes | SHA-NI | 21.9–25.2 |
 | kdf/SCRYPT/N16384-r8-p1 | 45.08 ms | 40.99 ms | 94.91 ms | 0.47 | no |  | 21.8–25.2 |
@@ -284,18 +294,19 @@ Generated by `python3 -I scripts/perf.py table` from the runs above: time on a C
 | aead/AES-256-GCM/open/1024 | 72 MB/s | 77 MB/s | 1,258 MB/s | 17.44 | yes | AES-NI | 19.6–26.4 |
 | aead/AES-256-GCM/seal/16384 | 76 MB/s | 83 MB/s | 2,829 MB/s | 37.05 | yes | AES-NI | 19.5–26.3 |
 | aead/AES-256-GCM/open/16384 | 72 MB/s | 80 MB/s | 2,650 MB/s | 36.57 | yes | AES-NI | 19.6–28.2 |
-| aead/ChaCha20-Poly1305/seal/64 | 52 MB/s | 50 MB/s | 479 MB/s | 9.15 | part | ChaCha20 | 19.8–29.0 |
-| aead/ChaCha20-Poly1305/open/64 | 53 MB/s | 49 MB/s | 471 MB/s | 8.88 | part | ChaCha20 | 19.6–29.0 |
-| aead/ChaCha20-Poly1305/seal/1024 | 212 MB/s | 222 MB/s | 2,252 MB/s | 10.60 | yes | ChaCha20 | 19.7–29.3 |
-| aead/ChaCha20-Poly1305/open/1024 | 209 MB/s | 224 MB/s | 2,163 MB/s | 10.36 | yes | ChaCha20 | 20.4–28.6 |
-| aead/ChaCha20-Poly1305/seal/16384 | 303 MB/s | 294 MB/s | 2,374 MB/s | 7.84 | yes | ChaCha20 | 20.8–29.2 |
-| aead/ChaCha20-Poly1305/open/16384 | 275 MB/s | 270 MB/s | 2,395 MB/s | 8.69 | yes | ChaCha20 | 20.8–29.0 |
+| aead/ChaCha20-Poly1305/seal/64 | 118 MB/s | 118 MB/s | 480 MB/s | 4.05 | part | ChaCha20 | 48.5–49.7 |
+| aead/ChaCha20-Poly1305/open/64 | 104 MB/s | 100 MB/s | 463 MB/s | 4.43 | part | ChaCha20 | 47.8–49.2 |
+| aead/ChaCha20-Poly1305/seal/1024 | 525 MB/s | 913 MB/s | 2,119 MB/s | 4.04 | yes | ChaCha20 | 47.5–48.4 |
+| aead/ChaCha20-Poly1305/open/1024 | 524 MB/s | 800 MB/s | 2,069 MB/s | 3.95 | yes | ChaCha20 | 46.9–47.7 |
+| aead/ChaCha20-Poly1305/seal/16384 | 684 MB/s | 1,313 MB/s | 2,416 MB/s | 3.53 | yes | ChaCha20 | 46.1–48.9 |
+| aead/ChaCha20-Poly1305/open/16384 | 653 MB/s | 1,315 MB/s | 2,367 MB/s | 3.63 | yes | ChaCha20 | 45.5–49.8 |
 | cipher/AES-128-CBC/encrypt/16384 | 34 MB/s | 36 MB/s | 1,400 MB/s | 40.88 | yes | AES-NI | 20.3–29.5 |
 | cipher/AES-128-CBC/decrypt/16384 | 119 MB/s | 134 MB/s | 10,158 MB/s | 85.46 | yes | AES-NI | 20.6–28.9 |
 | cipher/AES-128-CTR/16384 | 143 MB/s | 152 MB/s | 8,778 MB/s | 61.49 | yes | AES-NI | 20.1–28.9 |
 | cipher/AES-256-CBC/encrypt/16384 | 28 MB/s | 28 MB/s | 1,029 MB/s | 36.64 | yes | AES-NI | 20.8–28.8 |
 | cipher/AES-256-CBC/decrypt/16384 | 101 MB/s | 104 MB/s | 8,077 MB/s | 79.95 | yes | AES-NI | 21.6–28.8 |
 | cipher/AES-256-CTR/16384 | 116 MB/s | 125 MB/s | 7,874 MB/s | 67.80 | yes | AES-NI | 21.6–28.4 |
+| cipher/ChaCha20/16384 | 921 MB/s | 2,325 MB/s | 3,559 MB/s | 3.86 | yes |  | 45.6–50.2 |
 | pkey/X25519/keygen | 22.8 µs | 19.2 µs | 57.2 µs | 0.40 | no |  | 22.4–30.2 |
 | pkey/X25519/derive | 59.5 µs | 54.1 µs | 37.0 µs | 1.61 | yes | X25519 | 22.3–30.2 |
 | pkey/X448/keygen | 445.0 µs | 462.2 µs | 248.4 µs | 1.79 | yes | curve448 | 21.7–30.9 |
@@ -417,10 +428,10 @@ Generated by `python3 -I scripts/perf.py table` from the runs above: time on a C
 | tls-record/AES-256-GCM/receive/1024 | 55 MB/s | 52 MB/s | 1,258 MB/s | 22.73 | yes | AES-NI, scan | 19.6–26.4 |
 | tls-record/AES-256-GCM/send/16384 | 78 MB/s | 81 MB/s | 2,829 MB/s | 36.41 | yes | AES-NI | 19.5–26.3 |
 | tls-record/AES-256-GCM/receive/16384 | 54 MB/s | 54 MB/s | 2,650 MB/s | 48.77 | yes | AES-NI, scan | 19.6–28.2 |
-| tls-record/ChaCha20-Poly1305/send/1024 | 207 MB/s | 222 MB/s | 2,252 MB/s | 10.90 | yes | ChaCha20 | 19.7–29.3 |
-| tls-record/ChaCha20-Poly1305/receive/1024 | 99 MB/s | 93 MB/s | 2,163 MB/s | 21.82 | yes | ChaCha20, scan | 20.4–28.6 |
-| tls-record/ChaCha20-Poly1305/send/16384 | 282 MB/s | 288 MB/s | 2,374 MB/s | 8.43 | yes | ChaCha20 | 20.8–29.2 |
-| tls-record/ChaCha20-Poly1305/receive/16384 | 106 MB/s | 103 MB/s | 2,395 MB/s | 22.68 | yes | ChaCha20, scan | 20.8–29.0 |
+| tls-record/ChaCha20-Poly1305/send/1024 | 453 MB/s | 698 MB/s | 2,119 MB/s | 4.68 | yes | ChaCha20 | 47.5–48.4 |
+| tls-record/ChaCha20-Poly1305/receive/1024 | 121 MB/s | 137 MB/s | 2,069 MB/s | 17.10 | yes | ChaCha20, scan | 46.9–47.7 |
+| tls-record/ChaCha20-Poly1305/send/16384 | 696 MB/s | 1,255 MB/s | 2,416 MB/s | 3.47 | yes | ChaCha20 | 46.1–48.9 |
+| tls-record/ChaCha20-Poly1305/receive/16384 | 138 MB/s | 152 MB/s | 2,367 MB/s | 17.19 | yes | ChaCha20, scan | 45.5–49.8 |
 | tls/tls13-X25519MLKEM768-ML-DSA-65/server | 893.1 µs | 742.5 µs | 1.25 ms | 0.71 | no |  | 20.5–35.9 |
 | tls/tls13-X25519MLKEM768-ML-DSA-65/client | 1.09 ms | 1.04 ms | 1.06 ms | 1.03 | no |  | 20.5–35.9 |
 | tls/tls13-X25519MLKEM768-P-256/server | 256.2 µs | 265.2 µs | 613.8 µs | 0.42 | no |  | 20.0–42.2 |
@@ -438,7 +449,7 @@ Generated by `python3 -I scripts/perf.py table` from the runs above: time on a C
 | cli/dgst -sha256, 64 MiB | 718.62 ms | 476.47 ms | 112.29 ms | 6.40 | yes | SHA-NI | 26.0–28.7 |
 | cli/dgst -sha3-256, 64 MiB | 287.10 ms | 281.73 ms | 344.89 ms | 0.83 | no |  | 25.9–30.2 |
 | cli/enc -aes-256-cbc -pbkdf2, 64 MiB | 2.94 s | 2.61 s | 108.96 ms | 27.02 | yes | AES-NI | 26.0–29.7 |
-| cli/enc -chacha20 -pbkdf2, 64 MiB | 262.09 ms | 296.65 ms | 61.91 ms | 4.23 | yes | ChaCha20 | 25.8–29.5 |
+| cli/enc -chacha20 -pbkdf2, 64 MiB | 109.20 ms | 97.10 ms | 66.00 ms | 1.65 | no | ChaCha20 | 35.2–35.5 |
 | cli/genpkey Ed25519 | 3.30 ms | 2.91 ms | 7.51 ms | 0.44 | no |  | 25.8–29.5 |
 | cli/genpkey EC P-256 | 3.40 ms | 3.05 ms | 7.13 ms | 0.48 | no |  | 25.8–29.5 |
 | cli/genpkey ML-DSA-65 | 3.57 ms | 3.18 ms | 7.82 ms | 0.46 | no |  | 25.8–29.5 |

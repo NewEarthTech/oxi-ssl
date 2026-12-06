@@ -1,0 +1,2 @@
+[e]
+authorityInfoAccess=OCSP;URI:http://a/,caIssuers;URI:http://b/

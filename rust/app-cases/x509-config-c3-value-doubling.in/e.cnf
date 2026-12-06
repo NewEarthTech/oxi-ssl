@@ -1,0 +1,17 @@
+a=xxxxxxxx
+b0=$a$a
+b1=$b0$b0
+b2=$b1$b1
+b3=$b2$b2
+b4=$b3$b3
+b5=$b4$b4
+b6=$b5$b5
+b7=$b6$b6
+b8=$b7$b7
+b9=$b8$b8
+b10=$b9$b9
+b11=$b10$b10
+b12=$b11$b11
+b13=$b12$b12
+[e]
+nsComment=ok

@@ -1,0 +1,22 @@
+Certificate:
+    Data:
+        Version: 3 (0x2)
+        Serial Number: 1 (0x1)
+        Signature Algorithm: ED25519
+        Issuer: CN=new
+        Validity
+            Not Before: Jan  1 00:00:00 2026 GMT
+            Not After : Jan  1 00:00:00 2036 GMT
+        Subject: CN=new
+        Subject Public Key Info:
+            Public Key Algorithm: ED25519
+                ED25519 Public-Key:
+                pub:
+                    dd:e3:bc:ce:c7:f3:a6:6a:11:15:f4:5d:72:0f:4d:c1:
+                    35:c3:ae:7c:4e:22:dc:a3:8f:db:1e:fd:6a:49:5f:f8
+    Signature Algorithm: ED25519
+    Signature Value:
+        f6:18:86:ce:5f:00:45:44:c2:a0:46:61:47:e5:95:c4:d2:c8:dc:01:87:e3:2d:93:
+        c0:74:b1:bb:14:61:8a:15:2e:27:45:ad:32:94:e6:37:f1:f6:5b:7d:9d:95:34:6c:
+        33:8d:ec:3b:3d:4e:6b:37:f2:40:41:cf:ca:2b:d8:01
+[..]

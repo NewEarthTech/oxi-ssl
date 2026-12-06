@@ -1,0 +1,35 @@
+subject=C = DE, OU = "a+b" + O = "Zürich, Straße", serialNumber = 42 + CN = "日本 \"x\" <y>;\\z"
+issuer=C = US, O = oxi-ssl, CN = int
+Certificate:
+    Data:
+        Version: 3 (0x2)
+        Serial Number: 2 (0x2)
+        Signature Algorithm: ED25519
+        Issuer: C = US, O = oxi-ssl, CN = int
+        Validity
+            Not Before: Jan  1 00:00:00 2026 GMT
+            Not After : Jan  1 00:00:00 2036 GMT
+        Subject: C = DE, OU = "a+b" + O = "Zürich, Straße", serialNumber = 42 + CN = "日本 \"x\" <y>;\\z"
+        Subject Public Key Info:
+            Public Key Algorithm: ED25519
+                ED25519 Public-Key:
+                pub:
+                    3f:77:08:d5:f5:cc:2b:c6:33:b5:9d:2b:3a:2e:d9:2e:
+                    74:79:22:0c:6f:08:ad:e2:08:be:bc:d8:58:0a:b9:3b
+        X509v3 extensions:
+            X509v3 Basic Constraints: critical
+                CA:FALSE
+            X509v3 Key Usage: critical
+                Digital Signature
+            X509v3 Subject Key Identifier: 
+                AB:39:0A:F2:2A:70:72:19:E2:FF:89:DF:F1:6C:40:55:9A:C3:78:FC
+            X509v3 Authority Key Identifier: 
+                DB:9C:D2:81:78:13:08:0F:E3:00:6F:21:71:8F:EC:B1:9A:92:C4:6F
+            X509v3 Subject Alternative Name: 
+                DNS:leaf.example
+    Signature Algorithm: ED25519
+    Signature Value:
+        cd:b7:3d:af:8e:f0:cc:46:b1:c8:99:9d:b4:c5:ef:8e:31:a9:ac:07:bd:93:e9:8a:
+        5b:2c:6c:21:fb:8d:79:49:9a:40:e6:bc:a2:f6:5a:21:65:7d:de:30:41:ed:d0:82:
+        af:dc:5d:5d:fe:41:22:f1:64:84:5a:95:d2:c5:56:0b
+[..]

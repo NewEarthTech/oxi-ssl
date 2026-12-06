@@ -1,0 +1,7 @@
+[e]
+certificatePolicies=@pol
+[pol]
+policyIdentifier=1.3.5.8
+userNotice.1=@notice
+[notice]
+noticeNumbers=1

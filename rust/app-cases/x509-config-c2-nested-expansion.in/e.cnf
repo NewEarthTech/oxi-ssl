@@ -1,0 +1,5 @@
+a=1
+b=$a$a
+c=$b$b
+[e]
+nsComment=$c

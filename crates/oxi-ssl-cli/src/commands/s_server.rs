@@ -1495,6 +1495,8 @@ mod tests {
     /// with `client` against it, in this process, the client fed `stdin`.
     /// A client that finds the port not yet open is run again, for up to
     /// 30 seconds: the server's readiness is a connection that succeeds.
+    /// The refusal is matched by any errno, since ECONNREFUSED is 111 on
+    /// Linux, 61 on macOS, and 10061 on Windows.
     fn session(server: &[String], client: &[String], stdin: &[u8]) -> Session {
         session_at(server, "127.0.0.1", client, stdin)
     }
@@ -1528,12 +1530,17 @@ mod tests {
         let start = std::time::Instant::now();
         let (client_code, client_out, client_err) = loop {
             let ran = dispatch(&client_args, stdin);
-            if ran.2.contains("connect:errno=111") && start.elapsed().as_secs() < 30 {
+            if ran.2.contains("connect:errno=") && start.elapsed().as_secs() < 30 {
                 std::thread::sleep(std::time::Duration::from_millis(50));
                 continue;
             }
             break ran;
         };
+        // A client that never connected leaves the server waiting in accept:
+        // one bare connection releases it, so the test fails instead of hanging.
+        if client_err.contains("connect:errno=") {
+            let _ = std::net::TcpStream::connect(("127.0.0.1", port));
+        }
         let (_, server_out, server_err) = server_thread.join().unwrap_or_default();
         Session {
             client_code,

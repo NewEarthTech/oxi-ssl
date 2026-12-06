@@ -1,0 +1,2 @@
+.pragma abspath:true
+.include inc/a.cnf

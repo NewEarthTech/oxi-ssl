@@ -1,0 +1,5 @@
+[e]
+authorityKeyIdentifier=keyid
+basicConstraints=CA:TRUE
+subjectKeyIdentifier=hash
+keyUsage=digitalSignature

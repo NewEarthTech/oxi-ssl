@@ -1,0 +1,391 @@
+//! Robustness: no CMS fixture of either oracle makes the parser panic when
+//! cut short or changed at random, and the [`Limits`] bound what hostile
+//! input costs. Each bound is shown refusing the input one step past it,
+//! and the time the largest input inside it takes is printed.
+
+#![forbid(unsafe_code)]
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use oxi_ssl::asn1::DateTime;
+use oxi_ssl::cms::{ContentInfo, Error, Limits, VerifyOptions};
+use oxi_ssl::x509::TrustStore;
+use oxi_ssl_conformance::kat::vectors_dir;
+
+const VERSIONS: [&str; 2] = ["4.1.1", "3.5.10"];
+
+/// Every DER message under both oracles' `cms/` folders.
+fn fixtures() -> Vec<(String, Vec<u8>)> {
+    let mut found = Vec::new();
+    for version in VERSIONS {
+        let dir = vectors_dir().join("oracle").join(version).join("cms");
+        for top in ["sign", "smime", "pkcs7", "other", "crafted"] {
+            walk(&dir.join(top), &mut found);
+        }
+    }
+    found.sort();
+    found
+        .into_iter()
+        .filter(|path| path.extension().is_some_and(|e| e == "der"))
+        .map(|path| {
+            let bytes = fs::read(&path).expect("fixture");
+            (path.to_string_lossy().into_owned(), bytes)
+        })
+        .collect()
+}
+
+fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            walk(&path, out);
+        } else {
+            out.push(path);
+        }
+    }
+}
+
+/// Where a fixture is cut: every length for a small one, and for a large
+/// one its first and last 2,048 lengths and 512 more spread between.
+fn cuts(len: usize) -> Vec<usize> {
+    if len <= 4096 {
+        return (0..len).collect();
+    }
+    let mut cuts: Vec<usize> = (0..2048).chain(len - 2048..len).collect();
+    cuts.extend((1..512).map(|i| i * len / 512));
+    cuts.sort_unstable();
+    cuts.dedup();
+    cuts
+}
+
+#[test]
+fn truncations_are_refused_without_panicking() {
+    let (mut files, mut runs) = (0, 0);
+    for (name, bytes) in fixtures() {
+        for cut in cuts(bytes.len()) {
+            let prefix = bytes.get(..cut).expect("cut");
+            assert!(
+                ContentInfo::from_ber(prefix).is_err(),
+                "{name} cut at {cut}"
+            );
+            runs += 1;
+        }
+        files += 1;
+    }
+    assert!(files > 300, "{files} fixtures");
+    eprintln!("{runs} truncations of {files} fixtures refused");
+}
+
+/// A xorshift generator, so every run makes the same changes.
+struct Changes(u64);
+
+impl Changes {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0
+    }
+
+    fn below(&mut self, bound: usize) -> usize {
+        usize::try_from(self.next() % u64::try_from(bound.max(1)).expect("u64")).expect("usize")
+    }
+
+    /// `bytes` changed once: a bit flipped, a byte set, inserted, or
+    /// removed, or a run of bytes repeated.
+    fn change(&mut self, bytes: &[u8]) -> Vec<u8> {
+        let mut out = bytes.to_vec();
+        let at = self.below(out.len());
+        match self.below(5) {
+            0 => out[at] ^= 1 << self.below(8),
+            1 => out[at] = u8::try_from(self.below(256)).expect("byte"),
+            2 => out.insert(at, u8::try_from(self.below(256)).expect("byte")),
+            3 => {
+                out.remove(at);
+            }
+            _ => {
+                let len = self.below(16).min(out.len() - at);
+                let run: Vec<u8> = out[at..at + len].to_vec();
+                out.splice(at..at, run);
+            }
+        }
+        out
+    }
+}
+
+#[test]
+fn random_changes_never_panic() {
+    let mut changes = Changes(0x9e37_79b9_7f4a_7c15);
+    let store = TrustStore::new();
+    let mut options = VerifyOptions::new(DateTime::new(2026, 6, 1, 0, 0, 0).expect("time"));
+    options.no_verify = true;
+    let content = b"Content-Type: text/plain\r\n\r\nA message signed for the CMS fixtures.\r\n";
+    options.content = Some(content);
+    let (mut runs, mut accepted, mut verified) = (0, 0, 0);
+    for (_, bytes) in fixtures() {
+        for _ in 0..48 {
+            let changed = changes.change(&bytes);
+            runs += 1;
+            let Ok(message) = ContentInfo::from_ber(&changed) else {
+                continue;
+            };
+            accepted += 1;
+            let _ = message.to_der();
+            if let Some(signed) = message.signed_data()
+                && changed.len() < 20_000
+                && signed.verify(&store, &options).is_ok()
+            {
+                verified += 1;
+            }
+        }
+    }
+    eprintln!("{runs} changed fixtures: {accepted} still parse, {verified} of those still verify");
+}
+
+fn length(n: usize) -> Vec<u8> {
+    if n < 0x80 {
+        return vec![u8::try_from(n).expect("short")];
+    }
+    let bytes: Vec<u8> = n
+        .to_be_bytes()
+        .into_iter()
+        .skip_while(|&b| b == 0)
+        .collect();
+    let mut out = vec![0x80 | u8::try_from(bytes.len()).expect("len")];
+    out.extend(bytes);
+    out
+}
+
+fn tlv(tag: u8, body: &[u8]) -> Vec<u8> {
+    let mut out = vec![tag];
+    out.extend(length(body.len()));
+    out.extend_from_slice(body);
+    out
+}
+
+const DATA: [u8; 11] = [
+    0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x07, 0x01,
+];
+const SIGNED: [u8; 11] = [
+    0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x07, 0x02,
+];
+
+/// A data message whose content is `segments` one-byte segments, nested
+/// `depth` constructed OCTET STRINGs deep with indefinite lengths.
+fn nested_segments(depth: usize, segments: usize) -> Vec<u8> {
+    let mut inner = Vec::with_capacity(segments * 3);
+    for _ in 0..segments {
+        inner.extend_from_slice(&[0x04, 0x01, 0x61]);
+    }
+    let mut content = Vec::with_capacity(inner.len() + depth * 4);
+    for _ in 0..depth {
+        content.extend_from_slice(&[0x24, 0x80]);
+    }
+    content.extend(inner);
+    for _ in 0..depth {
+        content.extend_from_slice(&[0x00, 0x00]);
+    }
+    let mut body = DATA.to_vec();
+    body.extend(tlv(0xa0, &content));
+    tlv(0x30, &body)
+}
+
+/// A SignedData whose signerInfos hold `signers` copies of a SignerInfo
+/// with `attributes` unknown signed attributes.
+fn many_signers(signers: usize, attributes: usize) -> Vec<u8> {
+    let attribute = tlv(
+        0x30,
+        &[
+            &[0x06, 0x03, 0x2a, 0x03, 0x04][..],
+            &tlv(0x31, &[0x05, 0x00]),
+        ]
+        .concat(),
+    );
+    let attrs = tlv(0xa0, &attribute.repeat(attributes));
+    let name = tlv(
+        0x30,
+        &tlv(
+            0x31,
+            &tlv(
+                0x30,
+                &[&[0x06, 0x03, 0x55, 0x04, 0x03][..], &tlv(0x0c, b"x")].concat(),
+            ),
+        ),
+    );
+    let sid = tlv(0x30, &[name, tlv(0x02, &[0x01])].concat());
+    let sha256 = tlv(
+        0x30,
+        &[
+            0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x01,
+        ],
+    );
+    let ed25519 = tlv(0x30, &[0x06, 0x03, 0x2b, 0x65, 0x70]);
+    let signer = tlv(
+        0x30,
+        &[
+            tlv(0x02, &[0x01]),
+            sid,
+            sha256.clone(),
+            attrs,
+            ed25519,
+            tlv(0x04, &[0; 64]),
+        ]
+        .concat(),
+    );
+    let signed = tlv(
+        0x30,
+        &[
+            tlv(0x02, &[0x01]),
+            tlv(0x31, &sha256),
+            tlv(0x30, &DATA),
+            tlv(0x31, &signer.repeat(signers)),
+        ]
+        .concat(),
+    );
+    tlv(0x30, &[SIGNED.to_vec(), tlv(0xa0, &signed)].concat())
+}
+
+/// A certs-only message carrying `count` copies of the fixtures' CA.
+fn many_certificates(count: usize) -> Vec<u8> {
+    let dir = vectors_dir().join("oracle/4.1.1/cms");
+    let ca = oxi_ssl::x509::Certificate::from_pem(&fs::read(dir.join("certs/ca.pem")).expect("ca"))
+        .expect("ca");
+    let signed = tlv(
+        0x30,
+        &[
+            tlv(0x02, &[0x01]),
+            tlv(0x31, &[]),
+            tlv(0x30, &DATA),
+            tlv(0xa0, &ca.to_der().repeat(count)),
+            tlv(0x31, &[]),
+        ]
+        .concat(),
+    );
+    tlv(0x30, &[SIGNED.to_vec(), tlv(0xa0, &signed)].concat())
+}
+
+/// The fastest of three parses of `input`.
+fn timed(input: &[u8]) -> (Result<ContentInfo, Error>, Duration) {
+    let mut best = Duration::MAX;
+    let mut result = Err(Error::TooLarge);
+    for _ in 0..3 {
+        let start = Instant::now();
+        result = ContentInfo::from_ber(input);
+        best = best.min(start.elapsed());
+    }
+    (result, best)
+}
+
+#[test]
+fn limits_refuse_one_step_past_each_bound() {
+    let limits = Limits::default();
+    let depth = limits.max_depth;
+
+    let (inside, took) = timed(&nested_segments(depth - 2, 1000));
+    assert!(inside.is_ok(), "{depth} deep: {:?}", inside.err());
+    eprintln!("nesting {}: parsed in {took:?}", depth - 2);
+    let (past, _) = timed(&nested_segments(depth - 1, 1000));
+    assert_eq!(
+        past.err(),
+        Some(Error::Der(oxi_ssl::asn1::Error::NestingLimit))
+    );
+
+    let (inside, took) = timed(&many_signers(limits.max_signers, limits.max_attributes - 3));
+    assert!(inside.is_ok(), "signers: {:?}", inside.err());
+    eprintln!(
+        "{} signers of {} attributes each: parsed in {took:?}",
+        limits.max_signers,
+        limits.max_attributes - 3
+    );
+    assert_eq!(
+        timed(&many_signers(limits.max_signers + 1, 1)).0.err(),
+        Some(Error::TooManySigners)
+    );
+    assert_eq!(
+        timed(&many_signers(1, limits.max_attributes + 1)).0.err(),
+        Some(Error::TooManyAttributes)
+    );
+
+    let (inside, took) = timed(&many_certificates(limits.max_certificates));
+    assert!(inside.is_ok(), "certificates: {:?}", inside.err());
+    eprintln!(
+        "{} certificates: parsed in {took:?}",
+        limits.max_certificates
+    );
+    assert_eq!(
+        timed(&many_certificates(limits.max_certificates + 1))
+            .0
+            .err(),
+        Some(Error::TooManyCertificates)
+    );
+
+    let over = vec![0u8; limits.max_len + 1];
+    let start = Instant::now();
+    assert_eq!(ContentInfo::from_ber(&over).err(), Some(Error::TooLarge));
+    eprintln!("{} bytes: refused in {:?}", over.len(), start.elapsed());
+}
+
+#[test]
+fn deep_nesting_is_refused_before_the_stack_runs_out() {
+    for depth in [Limits::default().max_depth * 2, 200_000] {
+        let input = nested_segments(depth, 1);
+        let start = Instant::now();
+        let result = ContentInfo::from_ber(&input);
+        assert_eq!(
+            result.err(),
+            Some(Error::Der(oxi_ssl::asn1::Error::NestingLimit)),
+            "{depth}"
+        );
+        eprintln!(
+            "{depth} nested indefinite lengths: refused in {:?}",
+            start.elapsed()
+        );
+    }
+}
+
+#[test]
+fn the_largest_inputs_inside_the_limits_parse_in_bounded_time() {
+    let limits = Limits::default();
+    let segments = (limits.max_len - 1024) / 3;
+    let flat = nested_segments(1, segments);
+    let (result, took) = timed(&flat);
+    assert!(result.is_ok(), "{:?}", result.err());
+    eprintln!(
+        "{} bytes of one-byte segments, 1 deep: parsed in {took:?}",
+        flat.len()
+    );
+    let deep = nested_segments(limits.max_depth - 2, segments);
+    let (result, took) = timed(&deep);
+    assert!(result.is_ok(), "{:?}", result.err());
+    eprintln!(
+        "{} bytes of one-byte segments, {} deep: parsed in {took:?}",
+        deep.len(),
+        limits.max_depth - 2
+    );
+}
+
+#[test]
+fn the_costliest_signers_inside_the_limits_verify_in_bounded_time() {
+    let dir = vectors_dir().join("oracle/4.1.1/cms");
+    let base = fs::read(dir.join("sign/SLH-DSA-SHAKE-256s/attached.der")).expect("fixture");
+    let message = ContentInfo::from_ber(&base).expect("parse");
+    let signed = message.signed_data().expect("signed");
+    let signer = &signed.signer_infos()[0];
+    let mut options = VerifyOptions::new(DateTime::new(2026, 6, 1, 0, 0, 0).expect("time"));
+    options.no_verify = true;
+    let store = TrustStore::new();
+    let start = Instant::now();
+    signed.verify(&store, &options).expect("verifies");
+    let one = start.elapsed();
+    eprintln!(
+        "one SLH-DSA-SHAKE-256s signer ({} signature bytes): verified in {one:?}; {} such signers would take about {:?}",
+        signer.signature().len(),
+        Limits::default().max_signers,
+        one * u32::try_from(Limits::default().max_signers).expect("u32")
+    );
+}
