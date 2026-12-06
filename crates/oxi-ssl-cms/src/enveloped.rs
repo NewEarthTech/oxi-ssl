@@ -1,22 +1,25 @@
-//! DigestedData, EncryptedData, and EnvelopedData (RFC 5652 sections 6 to
-//! 8, RFC 2315 sections 10 to 13). DigestedData builds and verifies here;
-//! the other two are read and built as structure, and their decryption
-//! comes with the recipient kinds.
+//! DigestedData, EncryptedData, EnvelopedData, and AuthEnvelopedData (RFC
+//! 5652 sections 6 to 8, RFC 5083, RFC 2315 sections 10 to 13).
+//! DigestedData builds and verifies here, EncryptedData is read and built
+//! as structure, and the enveloped types decrypt through
+//! [`crate::decrypt`].
 
-use alloc::boxed::Box;
 use alloc::vec::Vec;
 
 use oxi_ssl_asn1::{ObjectIdentifier, Tag, Writer};
 use oxi_ssl_hash::Algorithm as Digest;
+use oxi_ssl_rand::Rng;
+use zeroize::Zeroizing;
 
 use crate::algorithm::{self, AlgorithmIdentifier};
 use crate::attribute::Attributes;
 use crate::ber::BerReader;
+use crate::decrypt::{DecryptOptions, DecryptionKey, Envelope};
 use crate::signed_data::{
-    CertificateChoice, CertificateIdentifier, EncapsulatedContentInfo, RevocationInfoChoice,
-    decode_certificates, decode_crls,
+    CertificateChoice, EncapsulatedContentInfo, RevocationInfoChoice, decode_certificates,
+    decode_crls,
 };
-use crate::{ContentInfo, Error, Limits, oid};
+use crate::{ContentInfo, Error, Limits, RecipientInfo, oid};
 
 /// DigestedData (RFC 5652 section 7): content and its digest.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -264,92 +267,6 @@ fn decode_attributes(
     }
 }
 
-/// KeyTransRecipientInfo (RFC 5652 section 6.2.1, RFC 2315 section 10.2):
-/// the content-encryption key encrypted to a recipient's public key.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct KeyTransRecipientInfo {
-    version: u64,
-    rid: CertificateIdentifier,
-    key_encryption_algorithm: AlgorithmIdentifier,
-    encrypted_key: Vec<u8>,
-}
-
-impl KeyTransRecipientInfo {
-    /// The version: 0 with an issuer and serial number, 2 with a subject
-    /// key identifier.
-    pub fn version(&self) -> u64 {
-        self.version
-    }
-
-    /// The recipient's certificate.
-    pub fn rid(&self) -> &CertificateIdentifier {
-        &self.rid
-    }
-
-    /// The keyEncryptionAlgorithm.
-    pub fn key_encryption_algorithm(&self) -> &AlgorithmIdentifier {
-        &self.key_encryption_algorithm
-    }
-
-    /// The encrypted content-encryption key.
-    pub fn encrypted_key(&self) -> &[u8] {
-        &self.encrypted_key
-    }
-}
-
-/// A RecipientInfo (RFC 5652 section 6.2): how one recipient recovers the
-/// content-encryption key. Key transport reads into its fields; key
-/// agreement, KEK, password, and other recipients (KEMRecipientInfo for
-/// ML-KEM among them, RFC 9629) keep their encoding as read until their
-/// types come.
-#[derive(Clone, Debug, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum RecipientInfo {
-    /// `ktri`.
-    KeyTransport(Box<KeyTransRecipientInfo>),
-    /// `kari [1]`, `kekri [2]`, `pwri [3]`, or `ori [4]`: its tag number
-    /// and its encoding as read.
-    Other {
-        /// The CHOICE's tag number.
-        tag_number: u32,
-        /// The element as read.
-        encoding: Vec<u8>,
-    },
-}
-
-impl RecipientInfo {
-    fn decode(reader: &mut BerReader<'_>, limits: &Limits) -> Result<Self, Error> {
-        let tlv = reader.read_any()?;
-        if tlv.tag() != Tag::SEQUENCE {
-            if tlv.tag().class() != oxi_ssl_asn1::Class::ContextSpecific
-                || !tlv.tag().is_constructed()
-                || !(1..=4).contains(&tlv.tag().number())
-            {
-                return Err(Error::Der(oxi_ssl_asn1::Error::UnexpectedTag {
-                    expected: Tag::SEQUENCE,
-                    found: tlv.tag(),
-                }));
-            }
-            return Ok(Self::Other {
-                tag_number: tlv.tag().number(),
-                encoding: tlv.encoding().to_vec(),
-            });
-        }
-        let mut fields = reader.enter(&tlv)?;
-        let version = fields.small_integer()?;
-        let rid = CertificateIdentifier::decode(&mut fields, limits)?;
-        let key_encryption_algorithm = AlgorithmIdentifier::decode(&mut fields, limits.max_len)?;
-        let encrypted_key = fields.octets(None)?;
-        fields.finish()?;
-        Ok(Self::KeyTransport(Box::new(KeyTransRecipientInfo {
-            version,
-            rid,
-            key_encryption_algorithm,
-            encrypted_key,
-        })))
-    }
-}
-
 /// OriginatorInfo (RFC 5652 section 6.1): certificates and CRLs the
 /// originator sends along.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -360,19 +277,20 @@ pub struct OriginatorInfo {
     pub crls: Option<Vec<RevocationInfoChoice>>,
 }
 
-/// EnvelopedData (RFC 5652 section 6.1, RFC 2315 section 10.1), read as
-/// structure.
+/// EnvelopedData (RFC 5652 section 6.1, RFC 2315 section 10.1): content
+/// encrypted under a content-encryption key, and that key for each
+/// recipient.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EnvelopedData {
-    version: u64,
-    originator_info: Option<OriginatorInfo>,
-    recipient_infos: Vec<RecipientInfo>,
-    encrypted_content_info: EncryptedContentInfo,
-    unprotected_attributes: Option<Attributes>,
+    pub(crate) version: u64,
+    pub(crate) originator_info: Option<OriginatorInfo>,
+    pub(crate) recipient_infos: Vec<RecipientInfo>,
+    pub(crate) encrypted_content_info: EncryptedContentInfo,
+    pub(crate) unprotected_attributes: Option<Attributes>,
 }
 
 impl EnvelopedData {
-    /// The version.
+    /// The version (RFC 5652 section 6.1): 0, 2, 3, or 4.
     pub fn version(&self) -> u64 {
         self.version
     }
@@ -397,27 +315,51 @@ impl EnvelopedData {
         self.unprotected_attributes.as_ref()
     }
 
+    /// Decrypts the content with `key`, as `openssl cms -decrypt` and
+    /// `smime -decrypt` do (see [`DecryptionKey`] for how the recipient is
+    /// found). `rng` blinds the RSA private operation and draws the random
+    /// key of OpenSSL's countermeasure to the million message attack. The
+    /// content comes back in a buffer wiped when it is dropped.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::UnsupportedAlgorithm`] and [`Error::InvalidParameters`] for
+    /// a content cipher oxi-ssl does not decrypt or parameters it does not
+    /// take, [`Error::NoContent`] for detached content not given,
+    /// [`Error::NoMatchingRecipient`] when no recipient fits the key, the
+    /// recipient's failure when none opens (or, with
+    /// [`DecryptOptions::debug`], when a key transport recipient fails),
+    /// and [`Error::BadDecrypt`] when the content's padding does not check.
+    pub fn decrypt(
+        &self,
+        key: &DecryptionKey<'_>,
+        options: &DecryptOptions<'_>,
+        rng: &mut dyn Rng,
+    ) -> Result<Zeroizing<Vec<u8>>, Error> {
+        Envelope {
+            recipients: &self.recipient_infos,
+            content: &self.encrypted_content_info,
+            authenticated: None,
+        }
+        .decrypt(key, options, rng)
+    }
+
+    pub(crate) fn encode(&self, writer: &mut Writer) {
+        writer.sequence(|w| {
+            w.write(&self.version);
+            encode_recipients(w, &self.recipient_infos);
+            self.encrypted_content_info.encode(w);
+            if let Some(attributes) = &self.unprotected_attributes {
+                attributes.encode_tagged(w, Tag::context_constructed(1));
+            }
+        });
+    }
+
     pub(crate) fn decode(reader: &mut BerReader<'_>, limits: &Limits) -> Result<Self, Error> {
         let mut fields = reader.sequence()?;
         let version = fields.small_integer()?;
-        let originator_info = match fields.read_optional(Tag::context_constructed(0))? {
-            Some(tlv) => {
-                let mut inner = fields.enter(&tlv)?;
-                let certificates = decode_certificates(&mut inner, 0, limits)?;
-                let crls = decode_crls(&mut inner, 1, limits)?;
-                inner.finish()?;
-                Some(OriginatorInfo { certificates, crls })
-            }
-            None => None,
-        };
-        let mut set = fields.set()?;
-        let mut recipient_infos = Vec::new();
-        while !set.is_empty() {
-            if recipient_infos.len() >= limits.max_signers {
-                return Err(Error::TooManySigners);
-            }
-            recipient_infos.push(RecipientInfo::decode(&mut set, limits)?);
-        }
+        let originator_info = decode_originator_info(&mut fields, limits)?;
+        let recipient_infos = decode_recipients(&mut fields, limits)?;
         let encrypted_content_info = EncryptedContentInfo::decode(&mut fields, limits)?;
         let unprotected_attributes = decode_attributes(&mut fields, 1, limits)?;
         fields.finish()?;
@@ -429,6 +371,164 @@ impl EnvelopedData {
             unprotected_attributes,
         })
     }
+}
+
+/// AuthEnvelopedData (RFC 5083): EnvelopedData whose content an
+/// authenticated cipher encrypts, with the associated data and the tag.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AuthEnvelopedData {
+    pub(crate) version: u64,
+    pub(crate) originator_info: Option<OriginatorInfo>,
+    pub(crate) recipient_infos: Vec<RecipientInfo>,
+    pub(crate) auth_encrypted_content_info: EncryptedContentInfo,
+    pub(crate) auth_attributes: Option<Attributes>,
+    pub(crate) mac: Vec<u8>,
+    pub(crate) unauth_attributes: Option<Attributes>,
+}
+
+impl AuthEnvelopedData {
+    /// The version: always 0.
+    pub fn version(&self) -> u64 {
+        self.version
+    }
+
+    /// The originatorInfo, if any.
+    pub fn originator_info(&self) -> Option<&OriginatorInfo> {
+        self.originator_info.as_ref()
+    }
+
+    /// The recipients.
+    pub fn recipient_infos(&self) -> &[RecipientInfo] {
+        &self.recipient_infos
+    }
+
+    /// The encrypted content.
+    pub fn auth_encrypted_content_info(&self) -> &EncryptedContentInfo {
+        &self.auth_encrypted_content_info
+    }
+
+    /// The authAttrs, which the tag covers, if any.
+    pub fn auth_attributes(&self) -> Option<&Attributes> {
+        self.auth_attributes.as_ref()
+    }
+
+    /// The tag.
+    pub fn mac(&self) -> &[u8] {
+        &self.mac
+    }
+
+    /// The unauthAttrs, if any.
+    pub fn unauth_attributes(&self) -> Option<&Attributes> {
+        self.unauth_attributes.as_ref()
+    }
+
+    /// Decrypts the content with `key` and checks its tag, over the DER of
+    /// the authAttrs when there are any (RFC 5083 section 2.2), as
+    /// [`EnvelopedData::decrypt`] does; a tag that does not check is
+    /// [`Error::BadDecrypt`].
+    ///
+    /// # Errors
+    ///
+    /// Those of [`EnvelopedData::decrypt`].
+    pub fn decrypt(
+        &self,
+        key: &DecryptionKey<'_>,
+        options: &DecryptOptions<'_>,
+        rng: &mut dyn Rng,
+    ) -> Result<Zeroizing<Vec<u8>>, Error> {
+        Envelope {
+            recipients: &self.recipient_infos,
+            content: &self.auth_encrypted_content_info,
+            authenticated: Some((self.aad(), &self.mac)),
+        }
+        .decrypt(key, options, rng)
+    }
+
+    /// The associated data: the DER of the authAttrs as a SET OF, or none.
+    pub(crate) fn aad(&self) -> Vec<u8> {
+        self.auth_attributes
+            .as_ref()
+            .map(Attributes::to_der)
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn encode(&self, writer: &mut Writer) {
+        writer.sequence(|w| {
+            w.write(&self.version);
+            encode_recipients(w, &self.recipient_infos);
+            self.auth_encrypted_content_info.encode(w);
+            if let Some(attributes) = &self.auth_attributes {
+                attributes.encode_tagged(w, Tag::context_constructed(1));
+            }
+            w.element(Tag::OCTET_STRING, &self.mac);
+            if let Some(attributes) = &self.unauth_attributes {
+                attributes.encode_tagged(w, Tag::context_constructed(2));
+            }
+        });
+    }
+
+    pub(crate) fn decode(reader: &mut BerReader<'_>, limits: &Limits) -> Result<Self, Error> {
+        let mut fields = reader.sequence()?;
+        let version = fields.small_integer()?;
+        let originator_info = decode_originator_info(&mut fields, limits)?;
+        let recipient_infos = decode_recipients(&mut fields, limits)?;
+        let auth_encrypted_content_info = EncryptedContentInfo::decode(&mut fields, limits)?;
+        let auth_attributes = decode_attributes(&mut fields, 1, limits)?;
+        let mac = fields.octets(None)?;
+        let unauth_attributes = decode_attributes(&mut fields, 2, limits)?;
+        fields.finish()?;
+        Ok(Self {
+            version,
+            originator_info,
+            recipient_infos,
+            auth_encrypted_content_info,
+            auth_attributes,
+            mac,
+            unauth_attributes,
+        })
+    }
+}
+
+fn decode_originator_info(
+    fields: &mut BerReader<'_>,
+    limits: &Limits,
+) -> Result<Option<OriginatorInfo>, Error> {
+    match fields.read_optional(Tag::context_constructed(0))? {
+        Some(tlv) => {
+            let mut inner = fields.enter(&tlv)?;
+            let certificates = decode_certificates(&mut inner, 0, limits)?;
+            let crls = decode_crls(&mut inner, 1, limits)?;
+            inner.finish()?;
+            Ok(Some(OriginatorInfo { certificates, crls }))
+        }
+        None => Ok(None),
+    }
+}
+
+fn decode_recipients(
+    fields: &mut BerReader<'_>,
+    limits: &Limits,
+) -> Result<Vec<RecipientInfo>, Error> {
+    let mut set = fields.set()?;
+    let mut recipient_infos = Vec::new();
+    while !set.is_empty() {
+        if recipient_infos.len() >= limits.max_signers {
+            return Err(Error::TooManySigners);
+        }
+        recipient_infos.push(RecipientInfo::decode(&mut set, limits)?);
+    }
+    Ok(recipient_infos)
+}
+
+/// Writes the RecipientInfos as DER sorts a SET OF.
+fn encode_recipients(writer: &mut Writer, recipient_infos: &[RecipientInfo]) {
+    let mut encodings: Vec<Vec<u8>> = recipient_infos.iter().map(RecipientInfo::to_der).collect();
+    encodings.sort();
+    writer.set_of(|w| {
+        for encoding in &encodings {
+            crate::ber::write_der(w, encoding);
+        }
+    });
 }
 
 #[cfg(test)]

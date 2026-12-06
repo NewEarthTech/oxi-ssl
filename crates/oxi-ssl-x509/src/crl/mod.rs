@@ -14,7 +14,7 @@ use oxi_ssl_asn1::{DateTime, Integer, Reader, Tag, Writer};
 use oxi_ssl_pkcs::{PrivateKey, PublicKey};
 use oxi_ssl_rand::Rng;
 
-use crate::sign::{Randomness, sign};
+use crate::Randomness;
 use crate::signed::{Envelope, assemble, encode_element, first_pem_block, read_sequence_element};
 use crate::{
     AuthorityKeyIdentifier, Certificate, Error, Extension, ExtensionValue, Extensions, Name,
@@ -984,7 +984,7 @@ impl CrlBuilder {
         randomness: Randomness<'_>,
     ) -> Result<CertificateRevocationList, Error> {
         let tbs = self.tbs_der(algorithm)?;
-        let signature = sign(algorithm, issuer_key, &tbs, randomness)?;
+        let signature = algorithm.sign(issuer_key, &tbs, randomness)?;
         CertificateRevocationList::parse(assemble(&tbs, algorithm, &signature)?)
     }
 }
@@ -1138,13 +1138,9 @@ mod tests {
             }
         });
         let tbs = writer.into_vec();
-        let signature = crate::sign::sign(
-            &algorithm,
-            &key,
-            &tbs,
-            crate::sign::Randomness::Deterministic,
-        )
-        .expect("sign");
+        let signature = algorithm
+            .sign(&key, &tbs, crate::Randomness::Deterministic)
+            .expect("sign");
         crate::signed::assemble(&tbs, &algorithm, &signature).expect("der")
     }
 
@@ -1194,16 +1190,12 @@ mod tests {
             .expect("version");
         let signed = |tbs: &[u8]| {
             let key = key();
-            let algorithm = Algorithm::for_key(key.algorithm(), None)
+            let algorithm: crate::SignatureAlgorithm = Algorithm::for_key(key.algorithm(), None)
                 .expect("alg")
                 .into();
-            let signature = crate::sign::sign(
-                &algorithm,
-                &key,
-                tbs,
-                crate::sign::Randomness::Deterministic,
-            )
-            .expect("sign");
+            let signature = algorithm
+                .sign(&key, tbs, crate::Randomness::Deterministic)
+                .expect("sign");
             crate::signed::assemble(tbs, &algorithm, &signature).expect("der")
         };
         // The version INTEGER 1 written as 0, 2, -1 and 0x0100; each CRL
@@ -1267,16 +1259,12 @@ mod tests {
         let algorithm = crl.tbs_signature_der.clone();
         let signature = |tbs: &[u8]| {
             let key = key();
-            let algorithm = Algorithm::for_key(key.algorithm(), None)
+            let algorithm: crate::SignatureAlgorithm = Algorithm::for_key(key.algorithm(), None)
                 .expect("alg")
                 .into();
-            crate::sign::sign(
-                &algorithm,
-                &key,
-                tbs,
-                crate::sign::Randomness::Deterministic,
-            )
-            .expect("sign")
+            algorithm
+                .sign(&key, tbs, crate::Randomness::Deterministic)
+                .expect("sign")
         };
         let bits = |signature: &[u8]| {
             let mut bits = vec![0];
@@ -1547,7 +1535,7 @@ mod tests {
             .position(|window| window == ed25519)
             .expect("inner");
         let key = key();
-        let algorithm = Algorithm::for_key(key.algorithm(), None)
+        let algorithm: crate::SignatureAlgorithm = Algorithm::for_key(key.algorithm(), None)
             .expect("alg")
             .into();
         // Ed25519 with NULL parameters outside, inside, and in both: both
@@ -1559,13 +1547,9 @@ mod tests {
                 body.splice(at..at + ed25519.len(), with_null.iter().copied());
                 body[1] += 2;
             }
-            let signature = crate::sign::sign(
-                &algorithm,
-                &key,
-                &body,
-                crate::sign::Randomness::Deterministic,
-            )
-            .expect("sign");
+            let signature = algorithm
+                .sign(&key, &body, crate::Randomness::Deterministic)
+                .expect("sign");
             let mut contents = body;
             contents.extend(if outer { &with_null } else { &ed25519 });
             let mut bits = vec![0];

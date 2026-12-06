@@ -9,8 +9,8 @@ use oxi_ssl_asn1::{ObjectIdentifier, Reader, Tag, Writer};
 use oxi_ssl_pkcs::{PrivateKey, PublicKey, SubjectPublicKeyInfo};
 use oxi_ssl_rand::Rng;
 
+use crate::Randomness;
 use crate::algorithm::der_error;
-use crate::sign::{Randomness, sign};
 use crate::signed::{Envelope, assemble, encode_element, first_pem_block, read_sequence_element};
 use crate::{Any, AttributeValue, Error, Extension, Extensions, Name, SignatureAlgorithm};
 
@@ -524,7 +524,7 @@ impl CertificateRequestBuilder {
         randomness: Randomness<'_>,
     ) -> Result<CertificateRequest, Error> {
         let info = self.info_der(&key.public_key())?;
-        let signature = sign(algorithm, key, &info, randomness)?;
+        let signature = algorithm.sign(key, &info, randomness)?;
         CertificateRequest::parse(assemble(&info, algorithm, &signature)?)
     }
 }
@@ -596,13 +596,9 @@ mod tests {
         });
         let info = info.into_vec();
         let algorithm = Algorithm::for_key(key.algorithm(), None).expect("Ed25519");
-        let signature = crate::sign::sign(
-            &algorithm.into(),
-            &key,
-            &info,
-            crate::sign::Randomness::Deterministic,
-        )
-        .expect("sign");
+        let signature = crate::SignatureAlgorithm::from(algorithm)
+            .sign(&key, &info, crate::Randomness::Deterministic)
+            .expect("sign");
         crate::signed::assemble(&info, &algorithm.into(), &signature).expect("assemble")
     }
 

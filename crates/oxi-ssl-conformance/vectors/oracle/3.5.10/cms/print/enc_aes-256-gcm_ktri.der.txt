@@ -1,0 +1,53 @@
+CMS_ContentInfo: 
+  contentType: id-smime-ct-authEnvelopedData (1.2.840.113549.1.9.16.1.23)
+  d.authEnvelopedData: 
+    version: 0
+    originatorInfo: <ABSENT>
+    recipientInfos:
+      d.ktri: 
+        version: 0
+        d.issuerAndSerialNumber: 
+          issuer:           CN=int
+          serialNumber: 16
+        keyEncryptionAlgorithm: 
+          algorithm: rsaEncryption (1.2.840.113549.1.1.1)
+          parameter: NULL
+        encryptedKey: 
+          0000 - 6c cb c2 3c 24 3d 4c e6-f7 33 c2 32 1d aa 39   l..<$=L..3.2..9
+          000f - 20 60 c3 6b d4 64 b3 25-f0 65 e0 ce 8d 2f 13    `.k.d.%.e.../.
+          001e - 9d a5 0d 93 26 87 bf d4-c8 46 e5 cc ff a1 7f   ....&....F.....
+          002d - 74 fd 4f 5d 98 0b 6e 4b-84 37 58 35 d7 20 61   t.O]..nK.7X5. a
+          003c - b1 cd c9 c5 c1 ca ad f6-39 a4 6b b0 b5 e2 2c   ........9.k...,
+          004b - 12 47 82 55 5a f9 93 3a-1a 1f 6c c4 48 43 61   .G.UZ..:..l.HCa
+          005a - 19 43 0b 5a 9d bc e6 7d-df 83 eb 90 e2 08 07   .C.Z...}.......
+          0069 - a1 80 f7 2a bb d8 02 13-de 13 76 2f 96 63 a0   ...*......v/.c.
+          0078 - 3b c8 4a 12 93 fd 89 50-39 e9 b9 43 6f 2e a6   ;.J....P9..Co..
+          0087 - c1 e3 1f 94 19 48 a4 54-4d ce 20 53 46 36 be   .....H.TM. SF6.
+          0096 - 97 2e a9 0d 13 44 22 dc-67 c0 bf 11 b3 6e bf   .....D".g....n.
+          00a5 - 16 fb 89 22 4b 63 77 cb-fe 23 d7 19 79 d3 5b   ..."Kcw..#..y.[
+          00b4 - 52 2d 65 89 c7 b6 36 4d-38 ac 11 91 c3 ce 6f   R-e...6M8.....o
+          00c3 - 23 d2 2b 72 6a 75 9c ae-8f 30 9b 49 0a 19 0f   #.+rju...0.I...
+          00d2 - ca fb 25 16 fb 01 88 4d-8f ca 45 cd 34 77 1d   ..%....M..E.4w.
+          00e1 - 6e f5 36 6c 59 a7 7d f6-65 b9 85 84 aa 58 3d   n.6lY.}.e....X=
+          00f0 - fa 56 31 61 a1 06 f8 fe-51 ef b8 87 31 9d 8e   .V1a....Q...1..
+          00ff - a1                                             .
+    authEncryptedContentInfo: 
+      contentType: pkcs7-data (1.2.840.113549.1.7.1)
+      contentEncryptionAlgorithm: 
+        algorithm: aes-256-gcm (2.16.840.1.101.3.4.1.46)
+        parameter: SEQUENCE:
+    0:d=0  hl=2 l=  17 cons: SEQUENCE          
+    2:d=1  hl=2 l=  12 prim:  OCTET STRING      [HEX DUMP]:A131D9FDBFC1C99ABED60AB4
+   16:d=1  hl=2 l=   1 prim:  INTEGER           :10
+      encryptedContent: 
+        0000 - 96 87 b4 b2 2f 5f eb 89-58 6b ae fa 72 9d b5   ..../_..Xk..r..
+        000f - f7 e9 0f 74 20 d6 c7 30-3a 0b ed a7 9f d3 0a   ...t ..0:......
+        001e - dd 5a 8c 4a 83 e6 fc f9-05 11 d6 e6 74 4f 54   .Z.J........tOT
+        002d - ce be 75 eb c2 01 9d b3-3d 39 67 a2 8d 35 c6   ..u.....=9g..5.
+        003c - 5e af a8 fc 90 19 9f d1-                       ^.......
+    authAttrs:
+      <ABSENT>
+    mac: 
+      0000 - b5 16 69 3f dc d6 64 80-2a 4e b8 bc a5 35 d1 83   ..i?..d.*N...5..
+    unauthAttrs:
+      <ABSENT>

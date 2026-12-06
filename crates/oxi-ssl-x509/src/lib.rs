@@ -88,7 +88,7 @@ pub use name::{
 pub use request::{
     CertificateRequest, CertificateRequestBuilder, REQUEST_PEM_LABEL, RequestAttribute,
 };
-pub use sign::{CertificateBuilder, CopyExtensions};
+pub use sign::{CertificateBuilder, CopyExtensions, Randomness};
 pub use time::{Time, Validity};
 pub use verify::{
     ChainCertificate, Continuation, CrlCheck, DEFAULT_MAX_DEPTH, IpAddress, NoRevocation, Origin,

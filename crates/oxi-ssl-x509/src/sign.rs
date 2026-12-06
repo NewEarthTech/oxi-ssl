@@ -71,63 +71,8 @@ fn digest(algorithm: Digest, message: &[u8]) -> Result<Vec<u8>, Error> {
     Ok(out)
 }
 
-/// Checks `signature` over `message` under `signature_algorithm` with
-/// `key`.
-pub(crate) fn verify(
-    signature_algorithm: &SignatureAlgorithm,
-    key: &PublicKey,
-    message: &[u8],
-    signature: &[u8],
-) -> Result<(), Error> {
-    let algorithm = signature_algorithm
-        .algorithm()
-        .ok_or(Error::UnsupportedAlgorithm)?;
-    key_fits(algorithm, key.algorithm())?;
-    let valid = match (algorithm.layout(), key) {
-        (SignatureLayout::Raw, PublicKey::MlDsa(key)) => {
-            key.verify(message, &[], signature).is_ok()
-        }
-        (SignatureLayout::Raw, PublicKey::SlhDsa(key)) => {
-            key.verify(message, &[], signature).is_ok()
-        }
-        (SignatureLayout::Raw, PublicKey::Ed25519(key)) => signature
-            .try_into()
-            .is_ok_and(|signature| key.verify(message, signature).is_ok()),
-        (SignatureLayout::Raw, PublicKey::Ed448(key)) => signature
-            .try_into()
-            .is_ok_and(|signature| key.verify(message, signature).is_ok()),
-        (SignatureLayout::EcdsaDer, PublicKey::Ec { key, .. }) => {
-            let hash = algorithm.digest().ok_or(Error::UnsupportedAlgorithm)?;
-            let digest = digest(hash, message)?;
-            ec::Signature::from_der(key.curve(), signature)
-                .and_then(|signature| key.verify_digest(&digest, &signature))
-                .is_ok()
-        }
-        (SignatureLayout::RsaPkcs1v15, PublicKey::Rsa(key)) => {
-            let hash = algorithm.digest().ok_or(Error::UnsupportedAlgorithm)?;
-            let digest = digest(hash, message)?;
-            key.verify_pkcs1v15(hash, &digest, signature).is_ok()
-        }
-        (SignatureLayout::RsaPss, PublicKey::Rsa(_) | PublicKey::RsaPss { .. }) => {
-            let SignatureAlgorithm::RsaPss(parameters) = signature_algorithm else {
-                return Err(Error::InvalidAlgorithmParameters);
-            };
-            let (rsa, restriction) = match key {
-                PublicKey::RsaPss { key, parameters } => (key, parameters.as_ref()),
-                PublicKey::Rsa(key) => (key, None),
-                _ => return Err(Error::KeyMismatch),
-            };
-            let parameters = pss_parameters(parameters, restriction)?;
-            let digest = digest(parameters.digest, message)?;
-            rsa.verify_pss(&parameters, &digest, signature).is_ok()
-        }
-        _ => return Err(Error::KeyMismatch),
-    };
-    valid.then_some(()).ok_or(Error::InvalidSignature)
-}
-
 /// How a signature's randomness is chosen.
-pub(crate) enum Randomness<'r> {
+pub enum Randomness<'r> {
     /// Hedged ML-DSA and SLH-DSA, an ECDSA nonce drawn at random, an
     /// RSASSA-PSS salt, and RSA blinding.
     Drawn(&'r mut dyn Rng),
@@ -137,74 +82,137 @@ pub(crate) enum Randomness<'r> {
     /// its private operation is blinded with fresh randomness.
     Deterministic,
 }
-
-/// Signs `message` under `signature_algorithm`, a registry row or
-/// RSASSA-PSS with its parameters, with `key`.
-pub(crate) fn sign(
-    signature_algorithm: &SignatureAlgorithm,
-    key: &PrivateKey,
-    message: &[u8],
-    randomness: Randomness<'_>,
-) -> Result<Vec<u8>, Error> {
-    let algorithm = signature_algorithm
-        .algorithm()
-        .ok_or(Error::UnsupportedAlgorithm)?;
-    key_fits(algorithm, key.algorithm())?;
-    let signed = match (algorithm.layout(), key, randomness) {
-        (SignatureLayout::Raw, PrivateKey::MlDsa(key), Randomness::Drawn(mut rng)) => {
-            key.sign(message, &[], &mut rng).ok()
-        }
-        (SignatureLayout::Raw, PrivateKey::MlDsa(key), Randomness::Deterministic) => {
-            key.sign_deterministic(message, &[]).ok()
-        }
-        (SignatureLayout::Raw, PrivateKey::SlhDsa(key), Randomness::Drawn(mut rng)) => {
-            key.sign(message, &[], &mut rng).ok()
-        }
-        (SignatureLayout::Raw, PrivateKey::SlhDsa(key), Randomness::Deterministic) => {
-            key.sign_deterministic(message, &[]).ok()
-        }
-        (SignatureLayout::Raw, PrivateKey::Ed25519(key), _) => Some(key.sign(message).to_vec()),
-        (SignatureLayout::Raw, PrivateKey::Ed448(key), _) => Some(key.sign(message).to_vec()),
-        (SignatureLayout::EcdsaDer, PrivateKey::Ec { key, .. }, randomness) => {
-            let hash = algorithm.digest().ok_or(Error::UnsupportedAlgorithm)?;
-            let digest = digest(hash, message)?;
-            match randomness {
-                Randomness::Drawn(mut rng) => key.sign_digest(&digest, &mut rng),
-                Randomness::Deterministic => key.sign_digest_deterministic(&digest, hash),
+impl SignatureAlgorithm {
+    /// Checks `signature` over `message` under this algorithm with `key`:
+    /// the one dispatch from a signature algorithm to oxi-ssl-pkey's
+    /// verifiers, which certificates, CRLs, requests, and CMS share.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::UnsupportedAlgorithm`] for an algorithm outside the
+    /// registry, [`Error::KeyMismatch`] for a key the algorithm does not
+    /// take or an RSASSA-PSS key whose restrictions the parameters break,
+    /// and [`Error::InvalidSignature`] when the signature does not verify.
+    pub fn verify(&self, key: &PublicKey, message: &[u8], signature: &[u8]) -> Result<(), Error> {
+        let algorithm = self.algorithm().ok_or(Error::UnsupportedAlgorithm)?;
+        key_fits(algorithm, key.algorithm())?;
+        let valid = match (algorithm.layout(), key) {
+            (SignatureLayout::Raw, PublicKey::MlDsa(key)) => {
+                key.verify(message, &[], signature).is_ok()
             }
-            .ok()
-            .map(|signature| signature.to_der())
-        }
-        (SignatureLayout::RsaPkcs1v15, PrivateKey::Rsa(key), Randomness::Drawn(mut rng)) => {
-            let hash = algorithm.digest().ok_or(Error::UnsupportedAlgorithm)?;
-            let digest = digest(hash, message)?;
-            key.sign_pkcs1v15(hash, &digest, &mut rng).ok()
-        }
-        (
-            SignatureLayout::RsaPss,
-            PrivateKey::Rsa(_) | PrivateKey::RsaPss { .. },
-            Randomness::Drawn(mut rng),
-        ) => {
-            let SignatureAlgorithm::RsaPss(parameters) = signature_algorithm else {
-                return Err(Error::InvalidAlgorithmParameters);
-            };
-            let (rsa, restriction) = match key {
-                PrivateKey::RsaPss { key, parameters } => (key, parameters.as_ref()),
-                PrivateKey::Rsa(key) => (key, None),
-                _ => return Err(Error::KeyMismatch),
-            };
-            let parameters = pss_parameters(parameters, restriction)?;
-            let digest = digest(parameters.digest, message)?;
-            rsa.sign_pss(&parameters, &digest, &mut rng).ok()
-        }
-        (
-            SignatureLayout::RsaPkcs1v15 | SignatureLayout::RsaPss,
-            PrivateKey::Rsa(_) | PrivateKey::RsaPss { .. },
-            Randomness::Deterministic,
-        ) => return Err(Error::UnsupportedKey),
-        _ => return Err(Error::KeyMismatch),
-    };
-    signed.ok_or(Error::Signing)
+            (SignatureLayout::Raw, PublicKey::SlhDsa(key)) => {
+                key.verify(message, &[], signature).is_ok()
+            }
+            (SignatureLayout::Raw, PublicKey::Ed25519(key)) => signature
+                .try_into()
+                .is_ok_and(|signature| key.verify(message, signature).is_ok()),
+            (SignatureLayout::Raw, PublicKey::Ed448(key)) => signature
+                .try_into()
+                .is_ok_and(|signature| key.verify(message, signature).is_ok()),
+            (SignatureLayout::EcdsaDer, PublicKey::Ec { key, .. }) => {
+                let hash = algorithm.digest().ok_or(Error::UnsupportedAlgorithm)?;
+                let digest = digest(hash, message)?;
+                ec::Signature::from_der(key.curve(), signature)
+                    .and_then(|signature| key.verify_digest(&digest, &signature))
+                    .is_ok()
+            }
+            (SignatureLayout::RsaPkcs1v15, PublicKey::Rsa(key)) => {
+                let hash = algorithm.digest().ok_or(Error::UnsupportedAlgorithm)?;
+                let digest = digest(hash, message)?;
+                key.verify_pkcs1v15(hash, &digest, signature).is_ok()
+            }
+            (SignatureLayout::RsaPss, PublicKey::Rsa(_) | PublicKey::RsaPss { .. }) => {
+                let SignatureAlgorithm::RsaPss(parameters) = self else {
+                    return Err(Error::InvalidAlgorithmParameters);
+                };
+                let (rsa, restriction) = match key {
+                    PublicKey::RsaPss { key, parameters } => (key, parameters.as_ref()),
+                    PublicKey::Rsa(key) => (key, None),
+                    _ => return Err(Error::KeyMismatch),
+                };
+                let parameters = pss_parameters(parameters, restriction)?;
+                let digest = digest(parameters.digest, message)?;
+                rsa.verify_pss(&parameters, &digest, signature).is_ok()
+            }
+            _ => return Err(Error::KeyMismatch),
+        };
+        valid.then_some(()).ok_or(Error::InvalidSignature)
+    }
+
+    /// Signs `message` under this algorithm with `key`, its randomness
+    /// chosen by `randomness`: the one dispatch from a signature algorithm
+    /// to oxi-ssl-pkey's signers.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::UnsupportedAlgorithm`] and [`Error::KeyMismatch`] as for
+    /// [`SignatureAlgorithm::verify`], [`Error::UnsupportedKey`] for RSA
+    /// with [`Randomness::Deterministic`], and [`Error::Signing`] when
+    /// the signer or its generator fails.
+    pub fn sign(
+        &self,
+        key: &PrivateKey,
+        message: &[u8],
+        randomness: Randomness<'_>,
+    ) -> Result<Vec<u8>, Error> {
+        let algorithm = self.algorithm().ok_or(Error::UnsupportedAlgorithm)?;
+        key_fits(algorithm, key.algorithm())?;
+        let signed = match (algorithm.layout(), key, randomness) {
+            (SignatureLayout::Raw, PrivateKey::MlDsa(key), Randomness::Drawn(mut rng)) => {
+                key.sign(message, &[], &mut rng).ok()
+            }
+            (SignatureLayout::Raw, PrivateKey::MlDsa(key), Randomness::Deterministic) => {
+                key.sign_deterministic(message, &[]).ok()
+            }
+            (SignatureLayout::Raw, PrivateKey::SlhDsa(key), Randomness::Drawn(mut rng)) => {
+                key.sign(message, &[], &mut rng).ok()
+            }
+            (SignatureLayout::Raw, PrivateKey::SlhDsa(key), Randomness::Deterministic) => {
+                key.sign_deterministic(message, &[]).ok()
+            }
+            (SignatureLayout::Raw, PrivateKey::Ed25519(key), _) => Some(key.sign(message).to_vec()),
+            (SignatureLayout::Raw, PrivateKey::Ed448(key), _) => Some(key.sign(message).to_vec()),
+            (SignatureLayout::EcdsaDer, PrivateKey::Ec { key, .. }, randomness) => {
+                let hash = algorithm.digest().ok_or(Error::UnsupportedAlgorithm)?;
+                let digest = digest(hash, message)?;
+                match randomness {
+                    Randomness::Drawn(mut rng) => key.sign_digest(&digest, &mut rng),
+                    Randomness::Deterministic => key.sign_digest_deterministic(&digest, hash),
+                }
+                .ok()
+                .map(|signature| signature.to_der())
+            }
+            (SignatureLayout::RsaPkcs1v15, PrivateKey::Rsa(key), Randomness::Drawn(mut rng)) => {
+                let hash = algorithm.digest().ok_or(Error::UnsupportedAlgorithm)?;
+                let digest = digest(hash, message)?;
+                key.sign_pkcs1v15(hash, &digest, &mut rng).ok()
+            }
+            (
+                SignatureLayout::RsaPss,
+                PrivateKey::Rsa(_) | PrivateKey::RsaPss { .. },
+                Randomness::Drawn(mut rng),
+            ) => {
+                let SignatureAlgorithm::RsaPss(parameters) = self else {
+                    return Err(Error::InvalidAlgorithmParameters);
+                };
+                let (rsa, restriction) = match key {
+                    PrivateKey::RsaPss { key, parameters } => (key, parameters.as_ref()),
+                    PrivateKey::Rsa(key) => (key, None),
+                    _ => return Err(Error::KeyMismatch),
+                };
+                let parameters = pss_parameters(parameters, restriction)?;
+                let digest = digest(parameters.digest, message)?;
+                rsa.sign_pss(&parameters, &digest, &mut rng).ok()
+            }
+            (
+                SignatureLayout::RsaPkcs1v15 | SignatureLayout::RsaPss,
+                PrivateKey::Rsa(_) | PrivateKey::RsaPss { .. },
+                Randomness::Deterministic,
+            ) => return Err(Error::UnsupportedKey),
+            _ => return Err(Error::KeyMismatch),
+        };
+        signed.ok_or(Error::Signing)
+    }
 }
 
 /// Builds the TBSCertificate of a version 3 certificate and signs it with
@@ -401,7 +409,7 @@ impl CertificateBuilder {
         randomness: Randomness<'_>,
     ) -> Result<Certificate, Error> {
         let tbs = self.tbs_der(algorithm)?;
-        let signature = sign(algorithm, issuer_key, &tbs, randomness)?;
+        let signature = algorithm.sign(issuer_key, &tbs, randomness)?;
         Certificate::parse(crate::signed::assemble(&tbs, algorithm, &signature)?)
     }
 }

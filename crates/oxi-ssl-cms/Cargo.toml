@@ -1,6 +1,6 @@
 [package]
 name = "oxi-ssl-cms"
-description = "CMS (RFC 5652) and PKCS #7 messages for oxi-ssl: SignedData for every key type, post-quantum included"
+description = "CMS (RFC 5652) and PKCS #7 (RFC 2315) messages: SignedData for every key type, EnvelopedData and AuthEnvelopedData for every recipient kind"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -23,7 +23,13 @@ oxi-ssl-pem = { path = "../oxi-ssl-pem", version = "=0.1.0-alpha.1", default-fea
 oxi-ssl-pkcs = { path = "../oxi-ssl-pkcs", version = "=0.1.0-alpha.1", default-features = false }
 oxi-ssl-pkey = { path = "../oxi-ssl-pkey", version = "=0.1.0-alpha.1", default-features = false }
 oxi-ssl-rand = { path = "../oxi-ssl-rand", version = "=0.1.0-alpha.1", default-features = false }
+oxi-ssl-symm = { path = "../oxi-ssl-symm", version = "=0.1.0-alpha.1", default-features = false }
 oxi-ssl-x509 = { path = "../oxi-ssl-x509", version = "=0.1.0-alpha.1", default-features = false }
+subtle.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+oxi-ssl-rand = { path = "../oxi-ssl-rand", version = "=0.1.0-alpha.1" }
 
 [lints]
 workspace = true

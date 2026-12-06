@@ -1,0 +1,49 @@
+CMS_ContentInfo: 
+  contentType: pkcs7-envelopedData (1.2.840.113549.1.7.3)
+  d.envelopedData: 
+    version: 0
+    originatorInfo: <ABSENT>
+    recipientInfos:
+      d.ktri: 
+        version: 0
+        d.issuerAndSerialNumber: 
+          issuer:           CN=int
+          serialNumber: 16
+        keyEncryptionAlgorithm: 
+          algorithm: rsaEncryption (1.2.840.113549.1.1.1)
+          parameter: NULL
+        encryptedKey: 
+          0000 - 53 b4 bf ad 0b 18 09 50-c8 51 34 68 fa 46 ad   S......P.Q4h.F.
+          000f - 02 ac 28 09 83 64 fd 18-ff 5a d5 99 ff fe 54   ..(..d...Z....T
+          001e - 44 c5 21 25 9e e3 0e 50-66 ab bd 2b 68 d7 86   D.!%...Pf..+h..
+          002d - 23 27 48 25 6e 6e 25 7d-a8 5f 3d 2e e5 5e 23   #'H%nn%}._=..^#
+          003c - 41 2b e9 5f 21 0f ae ab-40 37 07 be b2 b7 aa   A+._!...@7.....
+          004b - 81 48 0a 64 99 fd 7a 35-ff 99 e2 5b 95 6e 4e   .H.d..z5...[.nN
+          005a - 49 cd 92 59 5f 6e 8d 94-61 ab b5 7d 1b 91 bd   I..Y_n..a..}...
+          0069 - ed 4a 18 5a a9 54 15 96-57 8e e7 66 76 8f 44   .J.Z.T..W..fv.D
+          0078 - bf 7f 2f 63 28 28 dc 6e-d1 7e 2b 04 53 da f6   ../c((.n.~+.S..
+          0087 - 43 10 03 a0 54 ac 4f 1c-f5 9a 32 b2 70 1d ea   C...T.O...2.p..
+          0096 - 93 bb 2c 88 67 10 80 18-96 9e 11 c9 fb a5 43   ..,.g.........C
+          00a5 - a4 b5 d6 f9 36 f6 66 42-a6 d2 46 f0 76 26 23   ....6.fB..F.v&#
+          00b4 - 36 d8 da 52 fc d0 a8 df-f4 22 84 cf 95 75 db   6..R....."...u.
+          00c3 - 7c 69 c1 1e 9f 02 3b 5d-8f 59 5c 9a 25 20 91   |i....;].Y\.% .
+          00d2 - 9a 13 5b df 63 4f e6 cf-91 8c 55 e8 13 9e df   ..[.cO....U....
+          00e1 - 95 4f 16 ee 43 2c b2 e3-44 b7 ee 07 71 89 59   .O..C,..D...q.Y
+          00f0 - 8e 53 a7 0c 46 e5 ae 34-d5 0b 29 2a 0b af 5f   .S..F..4..)*.._
+          00ff - 13                                             .
+    encryptedContentInfo: 
+      contentType: pkcs7-data (1.2.840.113549.1.7.1)
+      contentEncryptionAlgorithm: 
+        algorithm: undefined (1.2.3.4)
+        parameter: OCTET STRING:
+          0000 - 03 1b d0 63 3d 78 a1 96-1e fe af ce 5a 2c 4d   ...c=x......Z,M
+          000f - db                                             .
+      encryptedContent: 
+        0000 - b1 fc 46 d8 2d e6 3f b7-e4 aa f2 59 d8 30 a6   ..F.-.?....Y.0.
+        000f - 52 e9 61 8a f3 a8 eb 97-f9 4b bc 55 a5 26 4c   R.a......K.U.&L
+        001e - a4 0f 6d 5d dc 24 dc 33-bf 3f 21 84 7d 68 a3   ..m].$.3.?!.}h.
+        002d - c0 b9 14 52 80 2e 2b 23-df ca 7e 19 e5 9b 08   ...R..+#..~....
+        003c - 38 b6 a5 de 79 13 be eb-b2 72 e3 e8 79 3d 80   8...y....r..y=.
+        004b - ab cb d3 71 45                                 ...qE
+    unprotectedAttrs:
+      <ABSENT>

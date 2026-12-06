@@ -1,0 +1,20 @@
+CMS_ContentInfo: 
+  contentType: pkcs7-encryptedData (1.2.840.113549.1.7.6)
+  d.encryptedData: 
+    version: 0
+    encryptedContentInfo: 
+      contentType: pkcs7-data (1.2.840.113549.1.7.1)
+      contentEncryptionAlgorithm: 
+        algorithm: aes-128-cbc (2.16.840.1.101.3.4.1.2)
+        parameter: OCTET STRING:
+          0000 - ae 51 7e 1c 6e 1c 03 ef-61 d0 15 e0 e2 a6 3c   .Q~.n...a.....<
+          000f - bb                                             .
+      encryptedContent: 
+        0000 - c4 c9 ea cd f2 67 18 1e-7c 95 a3 8e 3c 26 69   .....g..|...<&i
+        000f - 8c 1a ee 19 40 00 74 df-d3 d9 95 e4 35 64 1b   ....@.t.....5d.
+        001e - 6f 63 00 d2 a6 f0 05 59-98 f5 b7 14 4c 8f bd   oc.....Y....L..
+        002d - 40 e0 f7 4c 94 37 93 dc-10 81 ba a2 15 58 e9   @..L.7.......X.
+        003c - bf 03 03 3e 27 64 cd 0d-37 79 3b 66 f5 3a 06   ...>'d..7y;f.:.
+        004b - 65 5a b0 6d 01                                 eZ.m.
+    unprotectedAttrs:
+      <ABSENT>

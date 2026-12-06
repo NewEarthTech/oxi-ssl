@@ -1,0 +1,47 @@
+CMS_ContentInfo: 
+  contentType: pkcs7-envelopedData (1.2.840.113549.1.7.3)
+  d.envelopedData: 
+    version: 2
+    originatorInfo: <ABSENT>
+    recipientInfos:
+      d.kari: 
+        version: 3
+        d.originatorKey: 
+          algorithm: 
+            algorithm: id-ecPublicKey (1.2.840.10045.2.1)
+            parameter: <ABSENT>
+          publicKey:  (0 unused bits)
+            0000 - 04 e7 53 8c 3b b2 eb e8-37 ed 9f ef 30 9a   ..S.;...7...0.
+            000e - ab e2 05 39 e5 db 83 47-ed 52 a7 dd a1 eb   ...9...G.R....
+            001c - b8 d4 36 e2 f9 a6 1c f9-78 02 4d a0 d4 2a   ..6.....x.M..*
+            002a - 9f 8c 75 85 ba 5f b1 df-aa 2c 0e 40 23 71   ..u.._...,.@#q
+            0038 - d9 af 5c 75 56 1d 68 dd-6a                  ..\uV.h.j
+        ukm: <ABSENT>
+        keyEncryptionAlgorithm: 
+          algorithm: dhSinglePass-stdDH-sha1kdf-scheme (1.3.133.16.840.63.0.2)
+          parameter: SEQUENCE:
+    0:d=0  hl=2 l=  15 cons: SEQUENCE          
+    2:d=1  hl=2 l=  11 prim:  OBJECT            :id-smime-alg-CMS3DESwrap
+   15:d=1  hl=2 l=   0 prim:  NULL              
+        recipientEncryptedKeys:
+            d.issuerAndSerialNumber: 
+              issuer:               CN=int
+              serialNumber: 220
+            encryptedKey: 
+              0000 - 0b be f0 da 45 4c 3b 06-bc 3c 22 36 ca 9d   ....EL;..<"6..
+              000e - e5 5a ad fe bc 97 64 9e-50 a0 44 73 10 de   .Z....d.P.Ds..
+              001c - 91 40 e6 b6 7e f7 d8 a0-72 0c 0d 35         .@..~...r..5
+    encryptedContentInfo: 
+      contentType: pkcs7-data (1.2.840.113549.1.7.1)
+      contentEncryptionAlgorithm: 
+        algorithm: des-ede3-cbc (1.2.840.113549.3.7)
+        parameter: OCTET STRING:
+          0000 - b6 16 f8 af 55 79 0d dd-                       ....Uy..
+      encryptedContent: 
+        0000 - d5 2b be ac bc 2f c5 f8-ad b6 2e 89 fa 21 92   .+.../.......!.
+        000f - 5b 13 d1 b1 97 c1 4a 51-b8 8c 92 e7 17 37 1c   [.....JQ.....7.
+        001e - 12 3a 8f 75 bc 2c 93 f8-c8 49 a2 31 cf 4e d6   .:.u.,...I.1.N.
+        002d - bc aa 49 ce 1e 39 05 0b-62 e9 13 92 78 fa eb   ..I..9..b...x..
+        003c - 5f e7 9c 3e b8 6d 49 a5-0e 5b 1d 8c            _..>.mI..[..
+    unprotectedAttrs:
+      <ABSENT>
