@@ -12,3 +12,10 @@
 pub fn copy_far(key: &&[u8; 32]) -> [u8; 32] {
     **key
 }
+
+/// `x` times three: generic, so that each crate that calls it compiles its
+/// own copy, which a crate that depends on that one then calls.
+#[inline(never)]
+pub fn tripled<T: Into<u8>>(x: T) -> u8 {
+    x.into().wrapping_mul(3)
+}

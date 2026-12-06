@@ -12,13 +12,16 @@ stands for any run of characters; the memory behind each named PARAM of a
 root holds secrets, or for a PARAM that is not a pointer, its value is
 secret. A PARAM is the parameter's name in the IR, such as `key.0` for the
 pointer of a slice `key`, or `#N` for the N-th parameter counted from 0,
-which survives a rename. The scan starts at the roots and follows every call
-to a function the module defines; LLVM keeps a function it merged into
-another as an alias, which stands for that function.
+which survives a rename. Written `&PARAM`, a pointer parameter points to
+memory that holds pointers to secrets and no secret of its own, such as a
+closure that captures a secret's address beside public lengths. The scan
+starts at the roots and follows every call to a function the module defines;
+LLVM keeps a function it merged into another as an alias, which stands for
+that function.
 
 It reports what code written in a file whose path contains a SCOPE does with
-a secret, and exits 1 if there is anything. An instruction counts as the code
-of the innermost function of its inline chain written in scope, so code
+a secret, and exits 1 if there is anything. An instruction counts as the
+code of the innermost function of its inline chain written in scope, so code
 inlined into scoped code from the standard library, a dependency or another
 crate is reported at the scoped line that runs it; code of another file of
 the IR's own crate is left to the scans whose scope holds that file. A call
@@ -31,21 +34,26 @@ code it inlines from outside the scope; a name without generic arguments
 covers every instantiation of a generic function. Neither is the standard
 library's drop glue, which frees and wipes memory whose size is public, as
 the allowlist takes allocation to be, when all the code inside the frame in
-scope is the standard library's; a Drop impl written in scope, in another
-crate or in a dependency is reported. A function named by --declassify is
-public too, and its callers, in the module or out of it, take the value it
-returns as public, in a register or in memory: it is where the code releases
-an outcome its specification lets show, such as a rejected candidate or a
-refused key, or a counter that only the length of the input decides.
+scope is the standard library's or zeroize's, the crate that wipes secrets;
+a Drop impl written in scope, in another crate or in another dependency is
+reported. A function named by --declassify is public too, and its callers,
+in the module or out of it, take the value it returns as public, in a
+register or in memory: it is where the code releases an outcome its
+specification lets show, such as a rejected candidate or a refused key, or a
+counter that only the length of the input decides.
 
 A call to a function the module does not define, or through a pointer, that
 is given a secret, as an argument or in memory an argument reaches through
 any number of pointers, is listed after the summary with what covers it: a
-root of another scan (each --rooted names one, with its crate and the
-indexes of the parameters that root holds secret), the allowlist
-(allocation, black_box, the panic functions), or nothing. A root covers a
-call only if it holds secret every parameter the call gives a secret, so a
-scan cannot pass a secret where the callee's scan assumed public data. A call
+root of another scan of the crate that defines the function, or of the
+crate that compiled it when it is generic, whose IR holds that copy (each
+--rooted names one, with its crate and the indexes of the parameters that
+root holds secret, an index written &N for a parameter named &PARAM), the
+allowlist (allocation, black_box, the panic functions), or nothing. A root
+covers a call only if it holds secret every parameter the call gives a
+secret, so a scan cannot pass a secret where the callee's scan assumed
+public data, and names it as PARAM, not &PARAM, when the call gives it
+secret memory or a secret value, not only pointers to secrets. A call
 into the standard library or its runtime that nothing covers is a finding in
 every scan; with --strict-calls, so is any other call that nothing covers. A
 call to bcmp, memcmp, strcmp, strncmp, strlen, strnlen, memchr or memrchr, or
@@ -136,6 +144,9 @@ VARIABLE_TIME = ('bcmp', 'memcmp', 'strcmp', 'strncmp', 'strlen', 'strnlen', 'me
 CORE_VARIABLE_TIME = (('core', 'slice', 'memchr'), ('memchr', 'memchr_aligned', 'memrchr'))
 STANDARD = ('core', 'alloc', 'std')
 DROP_GLUE = ('drop_glue', 'drop_in_place')
+# The folder of zeroize's source in cargo's registry, the crate that wipes
+# secrets (CONTRIBUTING.md, rule 2).
+WIPING = re.compile(r'/zeroize-\d[^/]*$')
 ALLOWED_ALLOC = ('__rust_alloc', '__rust_dealloc', '__rust_realloc', '__rust_alloc_zeroed',
                  '__rust_no_alloc_shim_is_unstable_v2', 'handle_alloc_error')
 BASE62 = re.compile(r'[0-9A-Za-z]*_')
@@ -785,7 +796,10 @@ class Analysis:
 
     def run(self, roots):
         for fn, secret_params in roots:
-            for i in secret_params:
+            for i, pointers in secret_params:
+                if pointers:
+                    fn.param_refs[i] = True
+                    continue
                 fn.param_pointee[i] = True
                 fn.param_secret[i] = fn.param_secret[i] or not fn.param_is_ptr[i]
             self.enqueue(fn)
@@ -1139,7 +1153,9 @@ class Analysis:
             path = path_of(name) if name else None
             released = bool(path) and path[-1] in self.declassify
             if carriers and callee:
-                self.extern_call(fn, inst, name, ops.flag, set(carriers))
+                strong = {i for i, (is_ptr, rs) in enumerate(args)
+                          if secret(rs) or (is_ptr and ops.pointee(regions(rs)))}
+                self.extern_call(fn, inst, name, ops.flag, set(carriers), strong)
             # What the callee does is read in its own crate's IR. Given no
             # secret, it writes and returns none, whatever it reads behind
             # its pointers, but what it lets escape still escapes.
@@ -1290,10 +1306,11 @@ class Analysis:
                     pointed |= ops.targets(regions(args[r[1]][1]))
             ops.define(res, ret_secret and not released, frozenset(pointed))
 
-    def extern_call(self, fn, inst, name, flag, carriers):
+    def extern_call(self, fn, inst, name, flag, carriers, strong):
         """Records a secret given to a function the module does not define,
-        or through a pointer (name None), in the parameters `carriers`, and
-        flags it if it must be."""
+        or through a pointer (name None), in the parameters `carriers`, of
+        which `strong` get a secret value or secret memory rather than only
+        pointers to secrets, and flags it if it must be."""
         path = path_of(name) if name else ['(through a pointer)']
         shown = '::'.join(path)
         if variable_time(path):
@@ -1302,23 +1319,29 @@ class Analysis:
         elif name and allowed(path):
             cover = 'allowed'
         else:
-            roots = [(scan, taint) for scan, crate, symbol, taint in self.rooted
-                     if name and crate == path[0] and names(symbol, name)]
-            scans = sorted({scan for scan, taint in roots if carriers <= taint})
-            missing = sorted(min((carriers - taint for _, taint in roots), key=len)) if roots else []
+            roots = [(scan, held, pointers) for scan, crate, symbol, held, pointers in self.rooted
+                     if name and crate in (path[0], instantiator(name)) and names(symbol, name)]
+            # What each root leaves uncovered: parameters it holds public,
+            # and parameters given secret memory that it holds as pointers.
+            holes = [(scan, carriers - held - pointers, (strong - held) & pointers)
+                     for scan, held, pointers in roots]
+            scans = sorted({scan for scan, public, as_pointers in holes if not public | as_pointers})
+            public, as_pointers = min(((p, a) for _, p, a in holes), key=lambda h: len(h[0] | h[1])) \
+                if holes else (EMPTY, EMPTY)
+            missing = ', '.join('#%d' % i for i in sorted(public or as_pointers))
+            held_as = 'public' if public else 'as pointers to secrets only'
             if scans:
                 cover = 'root of ' + ', '.join(scans)
             elif roots:
-                cover = 'root of %s, which holds %s public' % (
-                    ', '.join(sorted({scan for scan, _ in roots})),
-                    ', '.join('#%d' % i for i in missing))
+                cover = 'root of %s, which holds %s %s' % (
+                    ', '.join(sorted({scan for scan, _, _ in holes})), missing, held_as)
             else:
                 cover = 'not scanned'
             if not scans and name and standard(path):
                 flag(inst, 'call to %s, which the allowlist does not name, with a secret' % shown)
             elif self.strict and roots and not scans:
-                flag(inst, 'call to %s with a secret in %s, which its root holds public'
-                     % (shown, ', '.join('#%d' % i for i in missing)))
+                flag(inst, 'call to %s with a secret in %s, which its root holds %s'
+                     % (shown, missing, held_as))
             elif self.strict and not scans:
                 flag(inst, 'call to %s, which no scan roots, with a secret' % shown)
         if self.reporting:
@@ -1351,9 +1374,10 @@ class Analysis:
         library's drop glue: freeing and wiping memory, whose size is public,
         as the allowlist takes allocation to be. Glue is exempt only when
         every frame inside the one the code counts as is the standard
-        library's, so a Drop impl of another crate or a dependency that the
-        glue runs is reported."""
-        standard_only = all(f[1].startswith('/rustc/') for f in frames[:-1])
+        library's or zeroize's, which wipes memory of the size it is given,
+        so a Drop impl of another crate or dependency that the glue runs is
+        reported."""
+        standard_only = all(f[1].startswith('/rustc/') or WIPING.search(f[1]) for f in frames[:-1])
         for f in frames:
             name = f[3].split('<', 1)[0]
             if f[3] in self.public or name in self.public:
@@ -1418,7 +1442,8 @@ def names(symbol, name):
 
 
 def resolve(module, path, specs):
-    """Each root spec's function and the indexes of its secret parameters."""
+    """Each root spec's function, and the index of each of its secret
+    parameters with whether it holds only pointers to secrets (&PARAM)."""
     roots = []
     for spec in specs:
         symbol, _, names_ = spec.partition(':')
@@ -1426,16 +1451,23 @@ def resolve(module, path, specs):
                         if names(symbol, name)}.values())
         if len(matches) != 1:
             sys.exit('ct-taint: %d functions match %s in %s' % (len(matches), symbol, path))
-        fn = matches[0]
-        roots.append((symbol, fn, [parameter(fn, symbol, n) for n in names_.split(',') if n]))
+        fn, params = matches[0], []
+        for name in names_.split(','):
+            if name:
+                index = parameter(fn, symbol, name.lstrip('&'))
+                if name.startswith('&') and not fn.param_is_ptr[index]:
+                    sys.exit('ct-taint: %s: %s is not a pointer' % (symbol, name))
+                params.append((index, name.startswith('&')))
+        roots.append((symbol, fn, params))
     return roots
 
 
 def main():
     if len(sys.argv) >= 3 and sys.argv[1] == '--resolve':
         path = sys.argv[2]
-        for symbol, _, indexes in resolve(Module(path), path, sys.argv[3:]):
-            print('%s:%s' % (symbol, ','.join(str(i) for i in indexes)))
+        for symbol, _, params in resolve(Module(path), path, sys.argv[3:]):
+            print('%s:%s' % (symbol, ','.join('&%d' % i if pointers else str(i)
+                                              for i, pointers in params)))
         return
     if len(sys.argv) < 4:
         sys.exit(__doc__)
@@ -1453,8 +1485,10 @@ def main():
                 scopes.append(value)
             else:
                 scan, crate, symbol, indexes = value.split(':', 3)
+                indexes = [i for i in indexes.split(',') if i]
                 rooted.append((scan, crate, symbol,
-                               frozenset(int(i) for i in indexes.split(',') if i)))
+                               frozenset(int(i) for i in indexes if not i.startswith('&')),
+                               frozenset(int(i[1:]) for i in indexes if i.startswith('&'))))
         elif args[0] == '--strict-calls':
             strict, args = True, args[1:]
         else:

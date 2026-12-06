@@ -14,9 +14,9 @@
 # bodies out of line, its root matches no function and the scan stops with
 # an error rather than passing.
 #
-# The AES-128 and AES-256 roots hold the cipher itself (#0) secret too:
-# rand's CTR_DRBG passes a cipher it holds secret, and a strict scan counts
-# a call as covered only when the callee's root holds secret every
+# The AES roots hold the cipher itself (#0) secret too: rand's CTR_DRBG
+# and PKCS #12's PBES2 pass a cipher they hold secret, and a strict scan
+# counts a call as covered only when the callee's root holds secret every
 # parameter the call gives a secret.
 package oxi-ssl-symm
 scope oxi-ssl-symm/src/
@@ -32,8 +32,8 @@ root 6Aes1283new:#0,key
 root 6Aes12814encrypt_blocks:#0,blocks.0
 root 6Aes12814decrypt_blocks:#0,blocks.0
 root 6Aes1923new:key
-root 6Aes19214encrypt_blocks:blocks.0
-root 6Aes19214decrypt_blocks:blocks.0
+root 6Aes19214encrypt_blocks:#0,blocks.0
+root 6Aes19214decrypt_blocks:#0,blocks.0
 root 6Aes2563new:#0,key
 root 6Aes25614encrypt_blocks:#0,blocks.0
 root 6Aes25614decrypt_blocks:#0,blocks.0

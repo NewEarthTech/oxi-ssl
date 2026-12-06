@@ -1,0 +1,65 @@
+# HMAC's public methods, set_key, update and finalize_into, as
+# oxi-ssl-pkey compiles them. Each runs its body under the stack wipe
+# through run_below, a generic function of oxi-ssl-hash kept out of line,
+# so each instance lives in the crate that compiles it: pkey compiles them
+# for RFC 6979, SLH-DSA and RSA's implicit rejection, and oxi-ssl-pkcs
+# calls pkey's copies for PKCS #12's MAC rather than compiling its own. A
+# strict scan of pkcs counts such a call as covered by a root of the crate
+# that compiled the callee (ct-taint.py), so they are rooted here, in
+# pkey's IR, for each of the 15 digests PKCS #12 takes. Each closure is
+# named &#0: it holds the addresses of the state and of the key or message
+# beside their lengths, which are public. finalize_into's output is held
+# secret too. The scope is the hash crate's code as pkey's IR holds it.
+# The closures call rekey and finish_into, which hash.scan roots, and read
+# the counters and the flag beside the states through public_counter and
+# public_flag, as there.
+package oxi-ssl-pkey
+scope oxi-ssl-hash/src/
+strict-calls
+declassify public_counter
+declassify public_flag
+root 9run_below*4HmacNtNtB4_4sha14Sha1E7set_key0E:&#0
+root 9run_below*4HmacNtNtB4_4sha26Sha224E7set_key0E:&#0
+root 9run_below*4HmacNtNtB4_4sha26Sha256E7set_key0E:&#0
+root 9run_below*4HmacNtNtB4_4sha26Sha384E7set_key0E:&#0
+root 9run_below*4HmacNtNtB4_4sha26Sha512E7set_key0E:&#0
+root 9run_below*4HmacNtNtB4_4sha210Sha512_224E7set_key0E:&#0
+root 9run_below*4HmacNtNtB4_4sha210Sha512_256E7set_key0E:&#0
+root 9run_below*4HmacNtNtB4_3md53Md5E7set_key0E:&#0
+root 9run_below*4HmacNtNtB4_9ripemd1609Ripemd160E7set_key0E:&#0
+root 9run_below*4HmacNtNtB4_6blake210Blake2b512E7set_key0E:&#0
+root 9run_below*4HmacNtNtB4_6blake210Blake2s256E7set_key0E:&#0
+root 9run_below*4HmacNtNtB4_4sha38Sha3_224E7set_key0E:&#0
+root 9run_below*4HmacNtNtB4_4sha38Sha3_256E7set_key0E:&#0
+root 9run_below*4HmacNtNtB4_4sha38Sha3_384E7set_key0E:&#0
+root 9run_below*4HmacNtNtB4_4sha38Sha3_512E7set_key0E:&#0
+root 9run_below*4HmacNtNtB4_4sha14Sha1E6update0E:&#0
+root 9run_below*4HmacNtNtB4_4sha26Sha224E6update0E:&#0
+root 9run_below*4HmacNtNtB4_4sha26Sha256E6update0E:&#0
+root 9run_below*4HmacNtNtB4_4sha26Sha384E6update0E:&#0
+root 9run_below*4HmacNtNtB4_4sha26Sha512E6update0E:&#0
+root 9run_below*4HmacNtNtB4_4sha210Sha512_224E6update0E:&#0
+root 9run_below*4HmacNtNtB4_4sha210Sha512_256E6update0E:&#0
+root 9run_below*4HmacNtNtB4_3md53Md5E6update0E:&#0
+root 9run_below*4HmacNtNtB4_9ripemd1609Ripemd160E6update0E:&#0
+root 9run_below*4HmacNtNtB4_6blake210Blake2b512E6update0E:&#0
+root 9run_below*4HmacNtNtB4_6blake210Blake2s256E6update0E:&#0
+root 9run_below*4HmacNtNtB4_4sha38Sha3_224E6update0E:&#0
+root 9run_below*4HmacNtNtB4_4sha38Sha3_256E6update0E:&#0
+root 9run_below*4HmacNtNtB4_4sha38Sha3_384E6update0E:&#0
+root 9run_below*4HmacNtNtB4_4sha38Sha3_512E6update0E:&#0
+root 9run_below*4HmacNtNtB4_4sha14Sha1E13finalize_into0E:&#0,#1
+root 9run_below*4HmacNtNtB4_4sha26Sha224E13finalize_into0E:&#0,#1
+root 9run_below*4HmacNtNtB4_4sha26Sha256E13finalize_into0E:&#0,#1
+root 9run_below*4HmacNtNtB4_4sha26Sha384E13finalize_into0E:&#0,#1
+root 9run_below*4HmacNtNtB4_4sha26Sha512E13finalize_into0E:&#0,#1
+root 9run_below*4HmacNtNtB4_4sha210Sha512_224E13finalize_into0E:&#0,#1
+root 9run_below*4HmacNtNtB4_4sha210Sha512_256E13finalize_into0E:&#0,#1
+root 9run_below*4HmacNtNtB4_3md53Md5E13finalize_into0E:&#0,#1
+root 9run_below*4HmacNtNtB4_9ripemd1609Ripemd160E13finalize_into0E:&#0,#1
+root 9run_below*4HmacNtNtB4_6blake210Blake2b512E13finalize_into0E:&#0,#1
+root 9run_below*4HmacNtNtB4_6blake210Blake2s256E13finalize_into0E:&#0,#1
+root 9run_below*4HmacNtNtB4_4sha38Sha3_224E13finalize_into0E:&#0,#1
+root 9run_below*4HmacNtNtB4_4sha38Sha3_256E13finalize_into0E:&#0,#1
+root 9run_below*4HmacNtNtB4_4sha38Sha3_384E13finalize_into0E:&#0,#1
+root 9run_below*4HmacNtNtB4_4sha38Sha3_512E13finalize_into0E:&#0,#1

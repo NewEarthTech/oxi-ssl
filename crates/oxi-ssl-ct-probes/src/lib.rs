@@ -665,6 +665,30 @@ pub fn pl_freed(s: &[u8; 32], n: usize) -> u8 {
     h.k ^ 1
 }
 
+/// A wiped heap buffer beside a secret byte.
+pub struct WipedBeside {
+    /// The buffer, whose length and capacity are public.
+    pub v: zeroize::Zeroizing<alloc::vec::Vec<u8>>,
+    /// The secret.
+    pub k: u8,
+}
+
+/// A wiped heap buffer stored beside a secret, so that the scan counts its
+/// length as secret too, wiped by zeroize when it is dropped, which loops
+/// over the length and fills the spare capacity: zeroize wipes memory of
+/// public size.
+///
+/// ct-selftest: s => clean
+#[inline(never)]
+pub fn pl_wiped(s: &[u8; 32], n: usize) -> u8 {
+    let h = WipedBeside {
+        v: zeroize::Zeroizing::new(alloc::vec![0u8; n]),
+        k: s[0],
+    };
+    black_box(&h);
+    h.k ^ 1
+}
+
 /// Whether `x` is odd, released as public by a scan that names this function
 /// with `--declassify`.
 #[inline(never)]
@@ -743,6 +767,55 @@ pub fn pk_rooted_secret(s: &[u8; 32]) -> u8 {
     } else {
         0
     }
+}
+
+/// A secret given to a generic function of a third crate that another crate
+/// compiled for the same type, whose copy this crate calls: a root of a scan
+/// of the crate that compiled it covers the call, so a strict scan takes it.
+///
+/// ct-selftest: s --rooted other:oxi_ssl_ct_outside:7tripled:0 => strict no call to oxi_ssl_ct_farther::tripled; br on a secret condition
+#[inline(never)]
+pub fn pk_rooted_compiled(s: &[u8; 32]) -> u8 {
+    if oxi_ssl_ct_farther::tripled(s[4]) == 0x5d {
+        black_box(6)
+    } else {
+        0
+    }
+}
+
+/// A secret's address given in a stack structure to a function of another
+/// crate that another scan roots with that structure holding pointers to
+/// secrets: covered, so a strict scan takes the call.
+///
+/// ct-selftest: s --rooted other:oxi_ssl_ct_outside:key_byte:&0 => strict no call to oxi_ssl_ct_outside::key_byte; br on a secret condition
+#[inline(never)]
+pub fn pk_rooted_pointers(s: &[u8; 32]) -> u8 {
+    let r = oxi_ssl_ct_outside::KeyRef { key: s };
+    if oxi_ssl_ct_outside::key_byte(&r) == 0xb3 {
+        black_box(5)
+    } else {
+        0
+    }
+}
+
+/// A secret given to a function of another crate that another scan roots
+/// with only pointers to secrets there: a strict scan refuses the call.
+///
+/// ct-selftest: s --rooted other:oxi_ssl_ct_outside:store_first:0,&1 => strict which its root holds as pointers to secrets only; plain lists oxi_ssl_ct_outside::store_first
+#[inline(never)]
+pub fn pk_rooted_pointers_short(s: &[u8; 32]) -> u8 {
+    let mut x = 0u8;
+    oxi_ssl_ct_outside::store_first(&mut x, s);
+    black_box(x)
+}
+
+/// A structure that holds a secret's address beside a public length, rooted
+/// as holding pointers to secrets, then a branch on the length.
+///
+/// ct-selftest: &#0 => clean
+#[inline(never)]
+pub fn pk_root_pointers(v: &View<'_>) -> u8 {
+    if v.len > 16 { black_box(v.data[0]) } else { 0 }
 }
 
 /// One of two functions with the same body, which the compiler merges,

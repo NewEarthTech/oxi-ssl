@@ -141,8 +141,10 @@ dependencies = [
 name = "oxi-ssl-ct-probes"
 version = "0.1.0"
 dependencies = [
+ "oxi-ssl-ct-farther",
  "oxi-ssl-ct-outside",
  "subtle",
+ "zeroize",
 ]
 
 [[package]]

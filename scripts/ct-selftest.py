@@ -113,8 +113,9 @@ MUTANTS = (
      'if False:'),
     ('declassify', False, 'released = self.m.source_name(target) in self.declassify', 'released = False'),
     ('declassify-outside', False, 'released = bool(path) and path[-1] in self.declassify', 'released = False'),
-    ('rooted-params', False, 'scans = sorted({scan for scan, taint in roots if carriers <= taint})',
-     'scans = sorted({scan for scan, taint in roots})'),
+    ('rooted-params', False,
+     'scans = sorted({scan for scan, public, as_pointers in holes if not public | as_pointers})',
+     'scans = sorted({scan for scan, _, _ in holes})'),
     ('alias', False, 'self.funcs.setdefault(alias, self.funcs[target])', 'pass'),
     ('outside-summary', False, 'summary = self.outside_summary(name, given)', 'summary = None'),
     ('summary-writes', False, """            elif writes[i]:
@@ -224,8 +225,11 @@ MUTANTS = (
     ('drop-any-frame', False, "if standard_only and name in DROP_GLUE and f[1].startswith('/rustc/'):",
      "if name in DROP_GLUE or f[1].startswith('/rustc/'):"),
     # One per fix of the same round.
-    ('standard-only', False, "standard_only = all(f[1].startswith('/rustc/') for f in frames[:-1])",
+    ('standard-only', False,
+     "standard_only = all(f[1].startswith('/rustc/') or WIPING.search(f[1]) for f in frames[:-1])",
      'standard_only = True'),
+    ('wiping', False, "standard_only = all(f[1].startswith('/rustc/') or WIPING.search(f[1]) for f in",
+     "standard_only = all(f[1].startswith('/rustc/') for f in"),
     ('static-module', False, 'ops.mark(ops.fields(rs, target.writes_field[i]), inst)',
      'ops.mark(ops.fields(rs, target.writes_field[i]))'),
     ('static-outside', False, 'ops.mark(ops.fields(rs, writes_field[i]), inst)',
@@ -236,6 +240,16 @@ MUTANTS = (
     ('exchange-align', False, "        parts = [part for part in parts if not part.startswith('align ')]\n", ''),
     ('escape-given-nothing', False, '            if name and not (allowed(path) or variable_time(path)):',
      '            if carriers and name and not (allowed(path) or variable_time(path)):'),
+    ('rooted-compiled', False, 'if name and crate in (path[0], instantiator(name)) and names(symbol, name)]',
+     'if name and crate == path[0] and names(symbol, name)]'),
+    ('rooted-pointers', False, 'holes = [(scan, carriers - held - pointers, (strong - held) & pointers)',
+     'holes = [(scan, carriers - held, (strong - held) & pointers)'),
+    ('rooted-pointers-strong', False, '(strong - held) & pointers)', 'EMPTY)'),
+    ('root-pointers', False, """                if pointers:
+                    fn.param_refs[i] = True
+                    continue""", """                if False:
+                    fn.param_refs[i] = True
+                    continue"""),
 )
 
 

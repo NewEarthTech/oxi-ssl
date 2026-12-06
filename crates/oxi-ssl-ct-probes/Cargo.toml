@@ -9,8 +9,10 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+oxi-ssl-ct-farther = { path = "../oxi-ssl-ct-farther", default-features = false }
 oxi-ssl-ct-outside = { path = "../oxi-ssl-ct-outside", default-features = false }
 subtle.workspace = true
+zeroize = { workspace = true, features = ["alloc"] }
 
 [lints]
 workspace = true

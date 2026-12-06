@@ -199,3 +199,10 @@ pub fn put_at(c: &mut Cursor<'_>, s: &[u8; 32]) {
 pub fn first_far(key: &&[u8; 32]) -> u8 {
     oxi_ssl_ct_farther::copy_far(key)[0]
 }
+
+/// [`oxi_ssl_ct_farther::tripled`] of `x`, which compiles that generic
+/// function into this crate for a `u8`.
+#[inline(never)]
+pub fn tripled_here(x: u8) -> u8 {
+    oxi_ssl_ct_farther::tripled(x)
+}
