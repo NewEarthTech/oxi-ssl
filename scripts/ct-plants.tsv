@@ -60,9 +60,9 @@ P50	-	pkey	oxi-ssl-pkey/src/slh_dsa/scheme.rs	after	1	self.prf(sk_adrs, out);	ou
 P51	-	pkey	oxi-ssl-pkey/src/slh_dsa/suite.rs	after	1	self.one_block(adrs, words(sk_seed), &mut state);	state[0][0] as u8
 P52	-	pkey	oxi-ssl-pkey/src/slh_dsa/suite.rs	after	1	mac.finalize_into(&mut tag);	tag.as_ref()[0]
 P53	-	pkey	oxi-ssl-pkey/src/slh_dsa/mod.rs	after	1	let addrnd = self.draw(rng, &mut addrnd)?;	self.bytes[0]
-RSA1	-	pkey/rsa	oxi-ssl-pkey/src/rsa/oaep.rs	after	1	let mut em = self.rsadp(&c, rng)?;	em[0]
+RSA1	rsa	pkey/rsa	oxi-ssl-pkey/src/rsa/oaep.rs	after	1	let mut em = self.rsadp(c, r, r_inv)?;	em[0]
 RSA2	-	pkey/rsa	oxi-ssl-pkey/src/rsa/primitive.rs	after	1	let r = n.to_residue(&Uint::from_be_bytes(&bytes));	bytes[0]
-RSA3	-	pkey/rsa	oxi-ssl-pkey/src/rsa/rsaes_pkcs1v15.rs	after	1	let len = implicit_rejection(self, &padded, &mut em);	em[0]
+RSA3	rsa	pkey/rsa	oxi-ssl-pkey/src/rsa/rsaes_pkcs1v15.rs	after	1	let len = implicit_rejection(self, padded, &mut em);	em[0]
 B1	rsa-bignum	bignum	oxi-ssl-bignum/src/gcd.rs	after	1	let mut inverse = Uint::zero(m.nlimbs());	self.as_limbs()[0] as u8
 B2	rsa-bignum	bignum	oxi-ssl-bignum/src/uint.rs	after	1	pub fn write_be_bytes(&self, out: &mut [u8]) -> Result<(), Error> {	self.as_limbs()[0] as u8
 B3	rsa-bignum	bignum	oxi-ssl-bignum/src/monty.rs	after	1	let window = window_for(64 * exp.nlimbs());	exp.as_limbs()[0] as u8
