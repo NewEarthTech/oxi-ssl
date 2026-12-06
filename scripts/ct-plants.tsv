@@ -20,46 +20,46 @@ R2	rand	rand	oxi-ssl-rand/src/ctr_drbg.rs	after	1	update(key, v, &seed_material)
 R3	rand	rand	oxi-ssl-rand/src/ctr_drbg.rs	after	1	chunk.copy_from_slice(&used.as_flattened()[..chunk.len()]);	used[0][0]
 R4	rand	rand	oxi-ssl-rand/src/ctr_drbg.rs	after	1	let mut temp = bcc.finish();	temp[0][0]
 R5	rand	rand	oxi-ssl-rand/src/ctr_drbg.rs	after	1	*key = Aes256::new(&new_key);	new_key[0]
-P1	-	pkey	oxi-ssl-pkey/src/ed448.rs	after	1	clamped[55] |= 128;	clamped[1]
-P2	-	pkey	oxi-ssl-pkey/src/ed448.rs	after	1	r.assign_bytes_mod_order_wide(&digest);	digest[1]
-P3	-	pkey	oxi-ssl-pkey/src/ed448.rs	after	1	rng.fill_bytes(&mut secret.seed).map_err(Error::Random)?;	secret.seed[0]
-P4	-	pkey	oxi-ssl-pkey/src/x448.rs	after	1	crate::curve448::montgomery::x448(&self.0, &peer.0, &mut secret.0);	secret.0[0]
-P5	-	pkey	oxi-ssl-pkey/src/x448.rs	after	1	crate::curve448::montgomery::x448(&self.0, &BASE_POINT, &mut key.0);	self.0[0]
-P6	-	pkey	oxi-ssl-pkey/src/x448.rs	after	1	crate::curve448::montgomery::x448(scalar, u, &mut out);	scalar[0]
-P7	-	pkey	oxi-ssl-pkey/src/curve448/montgomery.rs	after	1	s.k[55] |= 128;	s.k[1]
-P8	-	pkey	oxi-ssl-pkey/src/x448.rs	after	1	rng.fill_bytes(&mut *key.0).map_err(Error::Random)?;	key.0[0]
+P1	ed448	pkey	oxi-ssl-pkey/src/ed448.rs	after	1	clamped[55] |= 128;	clamped[1]
+P2	ed448	pkey	oxi-ssl-pkey/src/ed448.rs	after	1	r.assign_bytes_mod_order_wide(&digest);	digest[1]
+P3	ed448	pkey	oxi-ssl-pkey/src/ed448.rs	after	1	draw_secret(rng, &mut secret.seed).map_err(Error::Random)?;	secret.seed[0]
+P4	x448	pkey	oxi-ssl-pkey/src/x448.rs	after	1	crate::curve448::montgomery::x448(&self.0, &peer.0, &mut secret.0);	secret.0[0]
+P5	x448	pkey	oxi-ssl-pkey/src/x448.rs	after	1	crate::curve448::montgomery::x448(&self.0, &BASE_POINT, &mut key.0);	self.0[0]
+P6	x448	pkey	oxi-ssl-pkey/src/x448.rs	after	1	crate::curve448::montgomery::x448(scalar, u, out);	scalar[0]
+P7	x448	pkey	oxi-ssl-pkey/src/curve448/montgomery.rs	after	1	s.k[55] |= 128;	s.k[1]
+P8	x448	pkey	oxi-ssl-pkey/src/x448.rs	after	1	draw_secret(rng, &mut *key.0).map_err(Error::Random)?;	key.0[0]
 P10	ed25519	pkey	oxi-ssl-pkey/src/ed25519.rs	after	1	clamped[31] |= 64;	clamped[1]
 P11	ed25519	pkey	oxi-ssl-pkey/src/ed25519.rs	after	1	r.assign_bytes_mod_order_wide(&digest);	digest[1]
-P12	-	pkey	oxi-ssl-pkey/src/ed25519.rs	after	1	rng.fill_bytes(&mut secret.seed).map_err(Error::Random)?;	secret.seed[0]
-P13	-	pkey	oxi-ssl-pkey/src/x25519.rs	after	1	crate::curve25519::montgomery::x25519(&self.0, &peer.0, &mut secret.0);	secret.0[0]
-P14	-	pkey	oxi-ssl-pkey/src/x25519.rs	after	1	rng.fill_bytes(&mut *key.0).map_err(Error::Random)?;	key.0[0]
+P12	ed25519	pkey	oxi-ssl-pkey/src/ed25519.rs	after	1	draw_secret(rng, &mut secret.seed).map_err(Error::Random)?;	secret.seed[0]
+P13	x25519	pkey	oxi-ssl-pkey/src/x25519.rs	after	1	crate::curve25519::montgomery::x25519(&self.0, &peer.0, &mut secret.0);	secret.0[0]
+P14	x25519	pkey	oxi-ssl-pkey/src/x25519.rs	after	1	draw_secret(rng, &mut *key.0).map_err(Error::Random)?;	key.0[0]
 P15	x25519	pkey	oxi-ssl-pkey/src/curve25519/montgomery.rs	after	1	clamp(&mut clamped);	clamped[1]
-P20	-	pkey	oxi-ssl-pkey/src/ec/keys.rs	before	1	d.assign_be_bytes(bytes)	bytes.first().copied().unwrap_or(0)
-P21	-	pkey	oxi-ssl-pkey/src/ec/keys.rs	after	1	rng.fill_bytes(candidate).map_err(Error::Rng)?;	candidate[0]
+P20	ec	pkey	oxi-ssl-pkey/src/ec/keys.rs	before	1	d.assign_be_bytes(bytes)	bytes.first().copied().unwrap_or(0)
+P21	ec	pkey	oxi-ssl-pkey/src/ec/keys.rs	after	1	draw_secret(rng, candidate).map_err(Error::Rng)?;	candidate[0]
 P22	ec	pkey	oxi-ssl-pkey/src/ec/keys.rs	before	1	SecretBytes(out)	out.as_ref()[0]
-P23	-	pkey	oxi-ssl-pkey/src/ec/keys.rs	before	1	Ok(SharedSecret(buf))	buf.as_ref()[0]
-P24	-	pkey	oxi-ssl-pkey/src/ec/ecdsa.rs	after	1	random_scalar(rng, &mut k)?;	{ let mut pb = [0u8; MAX_LEN]; k.write_be_bytes(&mut pb[..C::CURVE.order_len()]); pb[0] }
-P25	-	pkey	oxi-ssl-pkey/src/ec/ecdsa.rs	after	1	let k = SecretScalar::<C, N>::from_be_bytes(k).ok_or(Error::InvalidNonce)?;	{ let mut pb = [0u8; MAX_LEN]; k.write_be_bytes(&mut pb[..C::CURVE.order_len()]); pb[0] }
-P26	-	pkey	oxi-ssl-pkey/src/ec/ecdsa.rs	after	1	let k_inverse = k.invert();	{ let mut pb = [0u8; MAX_LEN]; k_inverse.write_be_bytes(&mut pb[..C::CURVE.order_len()]); pb[0] }
+P23	ec	pkey	oxi-ssl-pkey/src/ec/keys.rs	before	1	Ok(SharedSecret(buf))	buf.as_ref()[0]
+P24	ec	pkey	oxi-ssl-pkey/src/ec/ecdsa.rs	after	1	random_scalar(rng, &mut k)?;	{ let mut pb = [0u8; MAX_LEN]; k.write_be_bytes(&mut pb[..C::CURVE.order_len()]); pb[0] }
+P25	ec	pkey	oxi-ssl-pkey/src/ec/ecdsa.rs	before	1	if nonce.assign_be_bytes(k)	k.first().copied().unwrap_or(0)
+P26	ec	pkey	oxi-ssl-pkey/src/ec/ecdsa.rs	after	1	let k_inverse = k.invert();	{ let mut pb = [0u8; MAX_LEN]; k_inverse.write_be_bytes(&mut pb[..C::CURVE.order_len()]); pb[0] }
 P27	ec	pkey	oxi-ssl-pkey/src/ec/rfc6979.rs	after	1	d.write_be_bytes(&mut x[..len]);	x[0]
-P28	-	pkey	oxi-ssl-pkey/src/ec/rfc6979.rs	after	1	bits2int::<C, N>(&t[..len], &mut candidate[..len]);	candidate[0]
+P28	ec	pkey	oxi-ssl-pkey/src/ec/rfc6979.rs	after	1	bits2int::<C, N>(&t[..len], &mut candidate[..len]);	candidate[0]
 P30	ml-kem	pkey	oxi-ssl-pkey/src/ml_kem/mod.rs	after	1	kpke::g(&[&**m, &self.ek.h], &mut k_r);	m[0]
 P31	ml-kem	pkey	oxi-ssl-pkey/src/ml_kem/mod.rs	after	1	self.encrypt(m, r, &mut c);	k[0]
-P32	-	pkey	oxi-ssl-pkey/src/ml_kem/mod.rs	after	1	rng.fill_bytes(&mut **m).map_err(Error::Rng)?;	m[0]
+P32	ml-kem	pkey	oxi-ssl-pkey/src/ml_kem/mod.rs	after	1	draw_secret(rng, &mut **m).map_err(Error::Rng)?;	m[0]
 P33	ml-kem	pkey	oxi-ssl-pkey/src/ml_kem/mod.rs	after	1	let (d, z) = seed.split_at(32);	d[0]
-P34	-	pkey	oxi-ssl-pkey/src/ml_kem/mod.rs	after	1	rng.fill_bytes(&mut **seed).map_err(Error::Rng)?;	seed[0]
-P35	-	pkey	oxi-ssl-pkey/src/ml_kem/mod.rs	after	1	kpke::encode12_into(&s_hat, &mut reencoded);	reencoded[0]
-P36	-	pkey	oxi-ssl-pkey/src/ml_kem/mod.rs	after	1	kpke::encode12_into(&self.s_hat, &mut dk);	dk[0]
+P34	ml-kem	pkey	oxi-ssl-pkey/src/ml_kem/mod.rs	after	1	draw_secret(rng, &mut **seed).map_err(Error::Rng)?;	seed[0]
+P35	ml-kem	pkey	oxi-ssl-pkey/src/ml_kem/mod.rs	after	1	kpke::encode12_into(&s_hat, &mut reencoded);	reencoded[0]
+P36	ml-kem	pkey	oxi-ssl-pkey/src/ml_kem/mod.rs	after	1	kpke::encode12_into(&self.s_hat, &mut dk);	dk[0]
 P40	ml-dsa	pkey	oxi-ssl-pkey/src/ml_dsa/internal.rs	after	1	reader.read(&mut *key);	key[0]
-P41	-	pkey	oxi-ssl-pkey/src/ml_dsa/mod.rs	after	1	rng.fill_bytes(&mut *seed).map_err(Error::Random)?;	seed[0]
-P42	-	pkey	oxi-ssl-pkey/src/ml_dsa/internal.rs	after	1	let (key, rest) = rest.split_first_chunk::<32>()?;	key[0]
-P43	-	pkey	oxi-ssl-pkey/src/ml_dsa/internal.rs	after	1	shake256(&[&self.secret.key, rnd, mu], &mut *rho_double_prime);	rho_double_prime[0]
-P44	-	pkey	oxi-ssl-pkey/src/ml_dsa/mod.rs	after	1	fill_rnd(&mut rnd)?;	rnd[0]
+P41	ml-dsa	pkey	oxi-ssl-pkey/src/ml_dsa/mod.rs	after	1	draw_secret(rng, &mut *seed).map_err(Error::Random)?;	seed[0]
+P42	ml-dsa	pkey	oxi-ssl-pkey/src/ml_dsa/internal.rs	after	1	let (key, rest) = rest.split_first_chunk::<32>()?;	key[0]
+P43	ml-dsa	pkey	oxi-ssl-pkey/src/ml_dsa/internal.rs	after	1	shake256(&[&self.secret.key, rnd, mu], &mut *rho_double_prime);	rho_double_prime[0]
+P44	ml-dsa	pkey	oxi-ssl-pkey/src/ml_dsa/mod.rs	before	1	let signature = key.sign_mu(&mu, &rnd);	rnd[0]
 P45	ml-dsa	pkey	oxi-ssl-pkey/src/ml_dsa/internal.rs	after	1	let cs2 = inverse_ntt(product);	cs2[0] as u8
-P50	-	pkey	oxi-ssl-pkey/src/slh_dsa/scheme.rs	after	1	self.prf(sk_adrs, out);	out[0]
-P51	-	pkey	oxi-ssl-pkey/src/slh_dsa/suite.rs	after	1	self.one_block(adrs, words(sk_seed), &mut state);	state[0][0] as u8
-P52	-	pkey	oxi-ssl-pkey/src/slh_dsa/suite.rs	after	1	mac.finalize_into(&mut tag);	tag.as_ref()[0]
-P53	-	pkey	oxi-ssl-pkey/src/slh_dsa/mod.rs	after	1	let addrnd = self.draw(rng, &mut addrnd)?;	self.bytes[0]
+P50	slh-dsa	pkey	oxi-ssl-pkey/src/slh_dsa/scheme.rs	after	1	suite.prf(sk_adrs, sk_seed, out);	out[0]
+P51	slh-dsa	pkey	oxi-ssl-pkey/src/slh_dsa/suite.rs	after	1	self.one_block(adrs, words(sk_seed), &mut state);	state[0][0] as u8
+P52	slh-dsa	pkey	oxi-ssl-pkey/src/slh_dsa/suite.rs	after	1	mac.finalize_into(&mut tag);	(**tag).as_ref()[0]
+P53	slh-dsa-keys	pkey	oxi-ssl-pkey/src/slh_dsa/mod.rs	after	1	let addrnd = self.draw(rng, &mut addrnd)?;	self.bytes[0]
 RSA1	rsa	pkey/rsa	oxi-ssl-pkey/src/rsa/oaep.rs	after	1	let mut em = self.rsadp(c, r, r_inv)?;	em[0]
 RSA2	-	pkey/rsa	oxi-ssl-pkey/src/rsa/primitive.rs	after	1	let r = n.to_residue(&Uint::from_be_bytes(&bytes));	bytes[0]
 RSA3	rsa	pkey/rsa	oxi-ssl-pkey/src/rsa/rsaes_pkcs1v15.rs	after	1	let len = implicit_rejection(self, padded, &mut em);	em[0]
@@ -83,10 +83,10 @@ H12	hash-cores	hash	oxi-ssl-hash/src/sha256.rs	after	1	pub fn compress<const L: 
 H13	tls1-prf	hash	oxi-ssl-hash/src/tls1_prf.rs	after	1	mac.rekey(secret);	secret.first().copied().unwrap_or(0)
 H14	kdfs	hash	oxi-ssl-hash/src/sshkdf.rs	after	1	first.finalize_into(&mut block);	(*block).as_ref()[0]
 H15	argon2	hash	oxi-ssl-hash/src/argon2.rs	after	1	let mut hash = Blake2b::of_len(64);	password.first().copied().unwrap_or(0)
-S1	-	symm	oxi-ssl-symm/src/cbc.rs	after	1	self.cipher.decrypt_blocks(&mut plain[..count]);	plain[0][0]
-S2	-	symm	oxi-ssl-symm/src/cbc.rs	after	1	let (valid, pad) = padding_length(&self.held);	self.held[15]
-S3	-	symm	oxi-ssl-symm/src/cbc.rs	after	1	let pad = block[BLOCK_SIZE - 1];	pad
-S5	-	symm	oxi-ssl-symm/src/ctr.rs	after	1	self.cipher.encrypt_blocks(blocks);	blocks[0][0]
+S1	symm-aes-modes	symm	oxi-ssl-symm/src/cbc.rs	after	1	cipher.decrypt_blocks(&mut plain[..count]);	plain[0][0]
+S2	-	symm	oxi-ssl-symm/src/cbc.rs	after	1	let (valid, pad) = padding_length(&*self.held);	self.held[15]
+S3	symm-aes-modes	symm	oxi-ssl-symm/src/cbc.rs	after	1	let len = block.len() as u8;	pad
+S5	symm-aes-modes	symm	oxi-ssl-symm/src/ctr.rs	after	1	cipher.encrypt_blocks(blocks);	blocks[0][0]
 S6	symm-cores	symm	oxi-ssl-symm/src/aes.rs	after	1	expand_key(key, &mut words[..4 * N]);	words[0][0]
 K1	-	pkcs	oxi-ssl-pkcs/src/encrypted.rs	before	1	Aes::new(&key).map_err(|_| Error::UnsupportedEncryption)	key[0]
 K2	-	pkcs	oxi-ssl-pkcs/src/encrypted.rs	after	1	.update(ciphertext, &mut plaintext);	plaintext.first().copied().unwrap_or(0)
@@ -106,3 +106,10 @@ C2	clean	pkcs	oxi-ssl-pkcs/src/encrypted.rs	rawafter	1	let pad = last[BLOCK_SIZE
 C3	tls-resumption	tls	oxi-ssl-tls/src/key_schedule.rs	rawbefore	1	computed.ct_eq(received)	if computed == received { core::hint::black_box(()); }
 C4	kdfs	hash	oxi-ssl-hash/src/hkdf.rs	rawafter	1	mac.absorb(ikm);	core::hint::black_box(ikm == salt);
 X1	rand	rand	oxi-ssl-rand/src/ctr_drbg.rs	rawafter	1	key.encrypt_blocks(&mut temp);	key.encrypt_block(&mut temp[0]);
+H16	hash	hash	oxi-ssl-hash/src/block.rs	after	1	let filled = public_counter(&self.filled);	data.first().copied().unwrap_or(0)
+H17	hash	hash	oxi-ssl-hash/src/block.rs	after	2	let filled = public_counter(&self.filled);	self.block[0]
+H18	hash	hash	oxi-ssl-hash/src/keccak.rs	after	1	let offset = public_counter(&self.offset);	data.first().copied().unwrap_or(0)
+H19	hash	hash	oxi-ssl-hash/src/keccak.rs	after	1	let mut offset = public_counter(&self.offset);	self.state[0] as u8
+H20	hash	hash	oxi-ssl-hash/src/blake2.rs	after	1	let filled = crate::counter::public_counter(&self.filled);	data.first().copied().unwrap_or(0)
+C5	clean	hash	oxi-ssl-hash/src/block.rs	rawafter	1	let filled = public_counter(&self.filled);	if filled == 0x5a { core::hint::black_box(()); }
+D1	draws	pkey	oxi-ssl-pkey/src/ed25519.rs	rawafter	1	const DOM2_PREFIX: &[u8; 32] = b"SigEd25519 no Ed25519 collisions";	pub fn planted_draw(rng: &mut impl Rng) -> u8 { let mut byte = [0u8; 1]; let _ = rng.fill_bytes(&mut byte); byte[0] }
