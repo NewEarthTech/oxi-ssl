@@ -194,6 +194,49 @@ mod tests {
     }
 
     #[test]
+    fn the_secret_is_the_generators_draw() {
+        // Each secret must be the generator's next k bytes with the bits
+        // above n's top bit cleared, drawn again while out of range, so a
+        // secret that is not drawn, or not the draw kept, shows here, and
+        // two encapsulations must differ. At 1025 bits a cleared draw is out
+        // of range almost half the time, and the seed puts one such draw
+        // before the first secret.
+        let key = key(1025);
+        let public = key.public_key();
+        let k = public.size();
+        let mut rng = TestRng(0x5ec7);
+        let mut expected = TestRng(0x5ec7);
+        let mut redrawn = 0;
+        let mut seen = Vec::new();
+        for _ in 0..2 {
+            let (ciphertext, secret) = public
+                .encapsulate(&mut rng)
+                .unwrap_or_else(|err| panic!("{err}"));
+            let mut drawn = vec![0u8; k];
+            loop {
+                expected
+                    .fill_bytes(&mut drawn)
+                    .unwrap_or_else(|err| panic!("{err}"));
+                drawn[0] &= 0x01;
+                if public.secret_in_range(&drawn) {
+                    break;
+                }
+                redrawn += 1;
+            }
+            assert_eq!(secret.as_slice(), drawn.as_slice());
+            assert_eq!(
+                public.encapsulate_with_secret(&drawn).as_ref(),
+                Ok(&ciphertext)
+            );
+            assert_eq!(key.decapsulate(&ciphertext, &mut TestRng(3)), Ok(secret));
+            seen.push((ciphertext, drawn));
+        }
+        assert!(redrawn > 0, "the seed draws nothing out of range");
+        assert_ne!(seen[0].0, seen[1].0);
+        assert_ne!(seen[0].1, seen[1].1);
+    }
+
+    #[test]
     fn the_ciphertext_range_is_two_to_n_minus_two() {
         let key = key(512);
         let mut rng = TestRng(2);

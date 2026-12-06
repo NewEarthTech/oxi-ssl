@@ -9,10 +9,10 @@
 # through sign_raw, and check hands its primes to oxi-ssl-bignum's
 # primality test. Decryption roots everything after the blinding
 # draw: rsadp, the private operation and the encoded message's bytes, which
-# decapsulate returns as they are; and each padding scheme's body, which
-# runs rsadp, its decoder, and its answer: decrypt_oaep_blinded,
+# decapsulate returns as they are; each padding scheme's body, which runs
+# rsadp, its decoder, and its answer: decrypt_oaep_blinded,
 # decrypt_pkcs1v15_explicit_rejection_blinded, and decrypt_pkcs1v15_blinded
-# with implicit rejection. Encryption roots the bodies that build the
+# with implicit rejection; and release, the answer, on its own as well. Encryption roots the bodies that build the
 # encoded message, with the message and the seed or padding named secret:
 # encrypt_oaep_checked and encrypt_pkcs1v15_checked. RSAEP itself, which
 # those bodies and encapsulation call, only hands the message to
@@ -30,16 +30,22 @@
 # on whether the key it reads is valid, each outcome a refusal it returns,
 # and on how many bytes each part has, which the encoding's length shows;
 # significant strips a part's leading zero bytes, at most one in DER.
-# release is a decryption's answer: it branches on whether the padding
-# checked, after every byte is decoded, and cuts the message to its length,
-# which are what the caller is told. It is the one intended branch on the
-# decoders' result; the implicit-rejection body calls it with a check that
-# always passes, so there the answer depends on the length alone.
+# A decryption's answer may depend on whether the padding checked, after
+# every byte is decoded, and on the message's length, which are what the
+# caller is told, and on nothing else. release makes the answer and is
+# rooted, so a branch it took on a decoded byte would show; the branch on
+# the check is either's, which sees the check and nothing of the message,
+# and the cut to the length is cut's, which truncates without reading a
+# byte. Those two are public: the scan follows a secret through a public
+# function's result, so the branch and every use of the length it decides
+# must sit inside them. The implicit-rejection body calls release with a
+# check that always passes, so there the answer depends on the length alone.
 package oxi-ssl-pkey
 scope oxi-ssl-pkey/src/rsa/
 public import
 public significant
-public release
+public either
+public cut
 root 13RsaPrivateKey10private_op
 root 13RsaPrivateKey15from_components:d.0
 root 13RsaPrivateKey11from_primes:p.0,q.0
@@ -47,6 +53,7 @@ root 13RsaPrivateKey21from_generated_primes
 root 4oaep6decode:em.0
 root 14rsaes_pkcs1v156decode:em.0
 root 14rsaes_pkcs1v1518implicit_rejection:em.0
+root 2ct7release
 root 13RsaPrivateKey5rsadp
 root 13RsaPrivateKey20decrypt_oaep_blinded
 root 13RsaPrivateKey24decrypt_pkcs1v15_blinded
