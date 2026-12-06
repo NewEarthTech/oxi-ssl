@@ -9,6 +9,7 @@ mod pkey;
 mod pkeyutl;
 mod rand;
 mod random;
+mod req;
 mod verify;
 mod version;
 mod x509;
@@ -59,6 +60,10 @@ pub const STANDARD: &[Command] = &[
     Command {
         name: "rand",
         run: rand::run,
+    },
+    Command {
+        name: "req",
+        run: req::run,
     },
     Command {
         name: "verify",

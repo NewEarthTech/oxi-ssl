@@ -95,7 +95,7 @@ const SLH_DSA_SEED_ROOM: usize = 96;
 
 /// What the `-pkeyopt` values ask of key generation.
 #[derive(Debug, Default)]
-struct KeygenParams {
+pub(super) struct KeygenParams {
     /// The FIPS keygen seed of an ML-KEM, ML-DSA, or SLH-DSA key, wiped on
     /// drop. Empty asks for a random key, except for ML-KEM.
     seed: Option<Zeroizing<Vec<u8>>>,
@@ -385,7 +385,7 @@ fn exponent_value(text: &[u8]) -> Option<(bool, Vec<u8>)> {
 /// # Errors
 ///
 /// The first value the algorithm does not take, as typed.
-fn keygen_params<'a>(
+pub(super) fn keygen_params<'a>(
     algorithm: KeyAlgorithm,
     pkeyopts: &[&'a [u8]],
 ) -> Result<KeygenParams, &'a [u8]> {
@@ -522,7 +522,7 @@ fn new_rsa(algorithm: KeyAlgorithm, params: &KeygenParams) -> Option<PrivateKey>
 /// when the seed has the wrong length, an EC key has no known curve or an
 /// encoding or point format oxi-ssl does not make, or the system's
 /// generator fails.
-fn new_key(algorithm: KeyAlgorithm, params: &KeygenParams) -> Option<PrivateKey> {
+pub(super) fn new_key(algorithm: KeyAlgorithm, params: &KeygenParams) -> Option<PrivateKey> {
     let seed = params
         .seed
         .as_ref()

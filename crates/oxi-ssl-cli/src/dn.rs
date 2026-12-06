@@ -12,34 +12,97 @@ use oxi_ssl::asn1::ObjectIdentifier;
 use oxi_ssl::x509::name::object_by_name;
 use oxi_ssl::x509::{AttributeTypeAndValue, AttributeValue, Name, RelativeDistinguishedName};
 
-/// The string type an attribute takes.
+/// The string types a value may take, as bits of OpenSSL's `B_ASN1_*`
+/// masks: what `string_mask` in a `req` section allows, and what each
+/// attribute's row of the string table allows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Kind {
-    Printable,
-    Ia5,
-    Utf8,
+pub struct StringMask(u32);
+
+const PRINTABLE: u32 = 0x0002;
+const T61: u32 = 0x0004;
+const IA5: u32 = 0x0010;
+const UNIVERSAL: u32 = 0x0100;
+const BMP: u32 = 0x0800;
+const UTF8: u32 = 0x2000;
+/// A DirectoryString: what an attribute the table does not list takes.
+const DIRECTORY: u32 = PRINTABLE | T61 | BMP | UTF8;
+/// A PKCS #9 string: a DirectoryString or an IA5String (RFC 2985 5.2.1).
+const PKCS9: u32 = DIRECTORY | IA5;
+
+impl StringMask {
+    /// `utf8only`, the default: UTF8String wherever the table lets an
+    /// attribute choose.
+    pub const UTF8_ONLY: Self = Self(UTF8);
+    /// `default`: any type.
+    pub const ANY: Self = Self(u32::MAX);
+
+    /// A `string_mask` value: `default`, `pkix` (no TeletexString),
+    /// `nombstr` (no BMPString or UTF8String), `utf8only`, or `MASK:` and a
+    /// number in C's notation (`0x` hex, `0` octal, or decimal).
+    pub fn parse(text: &[u8]) -> Option<Self> {
+        if let Some(number) = text.strip_prefix(b"MASK:") {
+            let text = std::str::from_utf8(number).ok()?;
+            let value =
+                if let Some(hex) = text.strip_prefix("0x").or_else(|| text.strip_prefix("0X")) {
+                    u32::from_str_radix(hex, 16).ok()?
+                } else if text.len() > 1 && text.starts_with('0') {
+                    u32::from_str_radix(&text[1..], 8).ok()?
+                } else {
+                    text.parse().ok()?
+                };
+            return Some(Self(value));
+        }
+        match text {
+            b"default" => Some(Self::ANY),
+            b"pkix" => Some(Self(!T61)),
+            b"nombstr" => Some(Self(!(BMP | UTF8))),
+            b"utf8only" => Some(Self::UTF8_ONLY),
+            _ => None,
+        }
+    }
 }
 
-/// The attributes whose type or size OpenSSL's string table fixes: dotted
-/// identifier, type, least and most characters.
-const RULES: [(&str, Kind, usize, usize); 17] = [
-    ("2.5.4.6", Kind::Printable, 2, 2),
-    ("2.5.4.3", Kind::Utf8, 1, 64),
-    ("2.5.4.10", Kind::Utf8, 1, 64),
-    ("2.5.4.11", Kind::Utf8, 1, 64),
-    ("2.5.4.7", Kind::Utf8, 1, 128),
-    ("2.5.4.8", Kind::Utf8, 1, 128),
-    ("1.2.840.113549.1.9.1", Kind::Ia5, 1, 128),
-    ("2.5.4.5", Kind::Printable, 1, 64),
-    ("0.9.2342.19200300.100.1.25", Kind::Ia5, 0, usize::MAX),
-    ("2.5.4.46", Kind::Printable, 0, usize::MAX),
-    ("1.3.6.1.4.1.311.60.2.1.3", Kind::Printable, 2, 2),
-    ("2.5.4.42", Kind::Utf8, 1, 32_768),
-    ("2.5.4.4", Kind::Utf8, 1, 32_768),
-    ("2.5.4.43", Kind::Utf8, 1, 32_768),
-    ("2.5.4.41", Kind::Utf8, 1, 32_768),
-    ("2.5.4.98", Kind::Printable, 3, 3),
-    ("2.5.4.99", Kind::Printable, 3, 3),
+impl Default for StringMask {
+    fn default() -> Self {
+        Self::UTF8_ONLY
+    }
+}
+
+/// How values are read and typed: the string mask, and whether their
+/// bytes are UTF-8 (`-utf8`) or Latin-1, one character a byte.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Strings {
+    /// The `string_mask`.
+    pub mask: StringMask,
+    /// UTF-8 input rather than Latin-1.
+    pub utf8: bool,
+}
+
+/// The attributes OpenSSL's string table lists: dotted identifier, the
+/// types allowed, least and most characters, and whether the string mask
+/// leaves the types alone.
+const RULES: [(&str, u32, usize, usize, bool); 19] = [
+    ("2.5.4.6", PRINTABLE, 2, 2, true),
+    ("2.5.4.3", DIRECTORY, 1, 64, false),
+    ("2.5.4.10", DIRECTORY, 1, 64, false),
+    ("2.5.4.11", DIRECTORY, 1, 64, false),
+    ("2.5.4.7", DIRECTORY, 1, 128, false),
+    ("2.5.4.8", DIRECTORY, 1, 128, false),
+    ("1.2.840.113549.1.9.1", IA5, 1, 128, true),
+    ("2.5.4.5", PRINTABLE, 1, 64, true),
+    ("0.9.2342.19200300.100.1.25", IA5, 0, usize::MAX, true),
+    ("2.5.4.46", PRINTABLE, 0, usize::MAX, true),
+    ("1.3.6.1.4.1.311.60.2.1.3", PRINTABLE, 2, 2, true),
+    ("2.5.4.42", DIRECTORY, 1, 32_768, false),
+    ("2.5.4.4", DIRECTORY, 1, 32_768, false),
+    ("2.5.4.43", DIRECTORY, 1, 32_768, false),
+    ("2.5.4.41", DIRECTORY, 1, 32_768, false),
+    ("2.5.4.98", PRINTABLE, 3, 3, true),
+    ("2.5.4.99", PRINTABLE, 3, 3, true),
+    // challengePassword: RFC 2985 section 5.4.1 makes it a
+    // DirectoryString, where the oracle's table also allows an IA5String.
+    ("1.2.840.113549.1.9.7", DIRECTORY, 0, usize::MAX, false),
+    ("1.2.840.113549.1.9.2", PKCS9, 0, usize::MAX, false),
 ];
 
 /// Why a value does not fit its attribute.
@@ -49,47 +112,83 @@ pub enum EntryError {
     TooShort,
     /// More characters than the attribute takes.
     TooLong,
-    /// A character the string type cannot hold.
+    /// A character the string type cannot hold, or, with UTF-8 input,
+    /// bytes that are not UTF-8.
     IllegalCharacters,
 }
 
-fn printable(byte: u8) -> bool {
-    byte.is_ascii_alphanumeric() || b" '()+,-./:=?".contains(&byte)
+fn printable(c: char) -> bool {
+    c.is_ascii_alphanumeric() || " '()+,-./:=?".contains(c)
 }
 
-/// The value `bytes`, read as Latin-1, gives attribute `oid`.
+/// The value `bytes`, read as Latin-1, gives attribute `oid` under the
+/// default string mask, `utf8only`.
 ///
 /// # Errors
 ///
 /// [`EntryError`] when the value does not fit the attribute's string type
 /// or size.
 pub fn entry(oid: &ObjectIdentifier, bytes: &[u8]) -> Result<AttributeValue, EntryError> {
+    entry_with(oid, bytes, Strings::default())
+}
+
+/// The value `bytes` gives attribute `oid`, read and typed as `strings`
+/// says. The types allowed are the attribute's row of the string table
+/// within the mask, a row the mask leaves alone, or a DirectoryString for
+/// an attribute the table does not list; with none left, any
+/// DirectoryString. The first type that holds every character wins, in the
+/// order PrintableString, IA5String, TeletexString (Latin-1), BMPString,
+/// UTF8String, UniversalString.
+///
+/// # Errors
+///
+/// [`EntryError`] when the value does not fit the attribute's string type
+/// or size.
+pub fn entry_with(
+    oid: &ObjectIdentifier,
+    bytes: &[u8],
+    strings: Strings,
+) -> Result<AttributeValue, EntryError> {
     let dotted = oid.to_string();
-    let (kind, least, most) = RULES
-        .iter()
-        .find(|(id, ..)| *id == dotted)
-        .map_or((Kind::Utf8, 0, usize::MAX), |&(_, kind, least, most)| {
-            (kind, least, most)
-        });
-    if bytes.len() < least {
+    let (types, least, most, fixed) = RULES.iter().find(|(id, ..)| *id == dotted).map_or(
+        (DIRECTORY, 0, usize::MAX, false),
+        |&(_, types, least, most, fixed)| (types, least, most, fixed),
+    );
+    let mut allowed = if fixed { types } else { types & strings.mask.0 };
+    if allowed == 0 {
+        allowed = DIRECTORY;
+    }
+    let text: String = if strings.utf8 {
+        std::str::from_utf8(bytes)
+            .map_err(|_| EntryError::IllegalCharacters)?
+            .to_string()
+    } else {
+        bytes.iter().map(|&byte| char::from(byte)).collect()
+    };
+    let count = text.chars().count();
+    if count < least {
         return Err(EntryError::TooShort);
     }
-    if bytes.len() > most {
+    if count > most {
         return Err(EntryError::TooLong);
     }
-    let latin1 = || {
-        bytes
-            .iter()
-            .map(|&byte| char::from(byte))
-            .collect::<String>()
-    };
-    match kind {
-        Kind::Printable if bytes.iter().all(|&byte| printable(byte)) => {
-            Ok(AttributeValue::Printable(latin1()))
-        }
-        Kind::Ia5 if bytes.is_ascii() => Ok(AttributeValue::Ia5(latin1())),
-        Kind::Utf8 => Ok(AttributeValue::Utf8(latin1())),
-        _ => Err(EntryError::IllegalCharacters),
+    let fits = |limit: u32| text.chars().all(|c| u32::from(c) <= limit);
+    if allowed & PRINTABLE != 0 && text.chars().all(printable) {
+        Ok(AttributeValue::Printable(text))
+    } else if allowed & IA5 != 0 && fits(0x7f) {
+        Ok(AttributeValue::Ia5(text))
+    } else if allowed & T61 != 0 && fits(0xff) {
+        Ok(AttributeValue::Teletex(
+            text.chars().map(|c| u32::from(c) as u8).collect(),
+        ))
+    } else if allowed & BMP != 0 && fits(0xffff) {
+        Ok(AttributeValue::Bmp(text))
+    } else if allowed & UTF8 != 0 {
+        Ok(AttributeValue::Utf8(text))
+    } else if allowed & UNIVERSAL != 0 {
+        Ok(AttributeValue::Universal(text))
+    } else {
+        Err(EntryError::IllegalCharacters)
     }
 }
 
@@ -121,6 +220,20 @@ pub enum Note {
 ///
 /// The message, without the command's prefix.
 pub fn parse_name(text: &[u8], role: &str) -> Result<(Name, Vec<Note>), Vec<u8>> {
+    parse_name_with(text, role, Strings::default())
+}
+
+/// [`parse_name`] with values read and typed as `strings` says, as `req`
+/// reads `-subj` under its `string_mask` and `-utf8`.
+///
+/// # Errors
+///
+/// The message, without the command's prefix.
+pub fn parse_name_with(
+    text: &[u8],
+    role: &str,
+    strings: Strings,
+) -> Result<(Name, Vec<Note>), Vec<u8>> {
     let Some(mut rest) = text.strip_prefix(b"/") else {
         let mut message = format!(
             "{role} name is expected to be in the format /type0=value0/type1=value1/type2=... \
@@ -199,7 +312,7 @@ pub fn parse_name(text: &[u8], role: &str) -> Result<(Name, Vec<Note>), Vec<u8>>
                 notes.push(Note::Warning(warning));
             }
             Some(oid) => {
-                let Ok(attribute) = entry(&oid, &value) else {
+                let Ok(attribute) = entry_with(&oid, &value, strings) else {
                     let mut message = format!("Error adding {role} name attribute \"").into_bytes();
                     message.extend(component(separator));
                     message.push(b'"');
@@ -247,6 +360,18 @@ pub enum SectionError {
 pub fn from_section(
     values: &[(Vec<u8>, Vec<u8>)],
 ) -> Result<Vec<Vec<AttributeTypeAndValue>>, SectionError> {
+    from_section_with(values, Strings::default())
+}
+
+/// [`from_section`] with values read and typed as `strings` says.
+///
+/// # Errors
+///
+/// [`SectionError`] for an unknown field or a value that does not fit.
+pub fn from_section_with(
+    values: &[(Vec<u8>, Vec<u8>)],
+    strings: Strings,
+) -> Result<Vec<Vec<AttributeTypeAndValue>>, SectionError> {
     let mut rdns: Vec<Vec<AttributeTypeAndValue>> = Vec::new();
     for (name, value) in values {
         let mut field_name = name.as_slice();
@@ -263,7 +388,7 @@ pub fn from_section(
         }
         let oid =
             field(field_name).ok_or_else(|| SectionError::UnknownField(field_name.to_vec()))?;
-        let attribute = entry(&oid, value).map_err(SectionError::Entry)?;
+        let attribute = entry_with(&oid, value, strings).map_err(SectionError::Entry)?;
         let pair = AttributeTypeAndValue::new(oid, attribute);
         match rdns.last_mut() {
             Some(last) if joined => last.push(pair),
