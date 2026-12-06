@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["verify", "-CAfile", "verify/xp/host/exact-match/trusted.pem", "-no-CApath", "-no-CAstore", "-untrusted", "verify/xp/host/exact-match/untrusted.pem", "-attime", "1780272000", "-purpose", "sslserver", "-verify_hostname", "www.example.com", "-show_chain", "verify/xp/host/exact-match/leaf.pem"]
+status.code = 0
+fs.sandbox = true

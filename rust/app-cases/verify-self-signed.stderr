@@ -1,0 +1,4 @@
+C=US, O=oxi-ssl, CN=self
+error 18 at 0 depth lookup: self-signed certificate
+error verify/self.pem: verification failed
+[..]

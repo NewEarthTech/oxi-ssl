@@ -1,0 +1,18 @@
+Require explicit Policy: False
+Authority Policies:
+  Policy: 1.2.3.4.5
+    Non Critical
+    User Notice:
+      Organization: Org
+      Number: 7
+      Explicit Text: 
+      Unknown Qualifier: 1.2.3.4.9
+User Policies:
+  Policy: 1.2.3.4.5
+    Non Critical
+    User Notice:
+      Organization: Org
+      Number: 7
+      Explicit Text: 
+      Unknown Qualifier: 1.2.3.4.9
+[..]

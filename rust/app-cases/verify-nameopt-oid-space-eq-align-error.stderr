@@ -1,0 +1,4 @@
+2.5.4.6 = US, 2.5.4.10 = oxi-ssl, 2.5.4.3 = leaf
+error 10 at 0 depth lookup: certificate has expired
+error verify/leaf-old.pem: verification failed
+[..]

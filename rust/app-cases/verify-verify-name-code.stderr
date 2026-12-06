@@ -1,0 +1,4 @@
+C=US, O=oxi-ssl, CN=leaf
+error 26 at 0 depth lookup: unsuitable certificate purpose
+error verify/leaf.pem: verification failed
+[..]

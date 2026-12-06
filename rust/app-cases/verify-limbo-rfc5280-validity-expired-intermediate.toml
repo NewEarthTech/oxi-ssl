@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["verify", "-trusted", "verify/limbo/rfc5280-validity-expired-intermediate/trusted.pem", "-untrusted", "verify/limbo/rfc5280-validity-expired-intermediate/untrusted.pem", "-attime", "1640995200", "-purpose", "sslserver", "-verify_hostname", "example.com", "-show_chain", "--", "verify/limbo/rfc5280-validity-expired-intermediate/peer.pem"]
+status.code = 2
+fs.sandbox = true

@@ -1,0 +1,6 @@
+verify/crl/basic/good/leaf.pem: OK
+Chain:
+depth=0: CN=leaf (untrusted)
+depth=1: CN=int (untrusted)
+depth=2: CN=root
+[..]

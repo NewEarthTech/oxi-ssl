@@ -1,0 +1,4 @@
+C=US, O=oxi-ssl, CN=int
+error 22 at 1 depth lookup: certificate chain too long
+error verify/leaf.pem: verification failed
+[..]

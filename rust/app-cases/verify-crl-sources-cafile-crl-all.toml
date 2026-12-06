@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["verify", "-CAfile", "verify/crl/sources/cafile-crl/trusted.pem", "-no-CApath", "-no-CAstore", "-untrusted", "verify/crl/sources/cafile-crl/untrusted.pem", "-attime", "1780272000", "-crl_check_all", "-CRLfile", "verify/crl/sources/cafile-crl/root.crl.pem", "-show_chain", "verify/crl/sources/cafile-crl/leaf.pem"]
+status.code = 2
+fs.sandbox = true

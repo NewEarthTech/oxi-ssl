@@ -1,0 +1,4 @@
+C=US, O=oxi-ssl, CN=root
+error 28 at 2 depth lookup: certificate rejected
+error verify/leaf.pem: verification failed
+[..]

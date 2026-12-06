@@ -1,0 +1,4 @@
+CN=int
+error 23 at 1 depth lookup: certificate revoked
+error verify/crl/basic/int-revoked/leaf.pem: verification failed
+[..]
