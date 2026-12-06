@@ -1,6 +1,6 @@
-//! The pre-master secrets TLS 1.2 agrees on outside ECDHE: RSA's, which
-//! the client encrypts to the server's key (RFC 5246 §7.4.7.1), and the
-//! pre-shared-key forms (RFC 4279 §2 and §4, RFC 5489 §2).
+//! The pre-master secrets TLS 1.2 agrees on outside ECDHE and DHE: RSA's,
+//! which the client encrypts to the server's key (RFC 5246 §7.4.7.1), and
+//! the pre-shared-key forms (RFC 4279 §2, §3, and §4, RFC 5489 §2).
 //!
 //! The server reads an RSA-encrypted pre-master secret without an oracle:
 //! the decryption rejects a bad padding implicitly
@@ -44,6 +44,9 @@ impl Drop for RsaPremaster {
 /// wiped on drop.
 pub(crate) enum Premaster {
     Shared(SharedSecret),
+    /// A DHE agreement's `Z`, its leading zero bytes stripped (RFC 5246
+    /// §8.1.2).
+    Dh(oxi_ssl_pkey::dh::SharedSecret),
     Rsa(RsaPremaster),
     Psk(Zeroizing<Vec<u8>>),
 }
@@ -52,6 +55,7 @@ impl Premaster {
     pub(crate) fn as_bytes(&self) -> &[u8] {
         match self {
             Self::Shared(secret) => secret.as_bytes(),
+            Self::Dh(secret) => secret.as_bytes(),
             Self::Rsa(secret) => secret.as_bytes(),
             Self::Psk(secret) => secret,
         }

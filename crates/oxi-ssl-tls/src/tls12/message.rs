@@ -82,6 +82,71 @@ impl<'a> ServerKeyExchange<'a> {
     }
 }
 
+/// `ServerDHParams` (RFC 5246 §7.4.3): the prime, the generator, and the
+/// server's public value, each big-endian with a two-byte length.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct DhParams<'a> {
+    pub(crate) p: &'a [u8],
+    pub(crate) g: &'a [u8],
+    pub(crate) ys: &'a [u8],
+}
+
+impl<'a> DhParams<'a> {
+    fn read(reader: &mut Reader<'a>) -> Result<Self, Error> {
+        Ok(Self {
+            p: reader.vec16(1, 0xffff)?,
+            g: reader.vec16(1, 0xffff)?,
+            ys: reader.vec16(1, 0xffff)?,
+        })
+    }
+
+    fn write(&self, writer: &mut Writer) {
+        writer.vec16(|w| w.bytes(self.p));
+        writer.vec16(|w| w.bytes(self.g));
+        writer.vec16(|w| w.bytes(self.ys));
+    }
+
+    /// The encoded `ServerDHParams`, which the server signs.
+    pub(crate) fn encode(&self) -> Result<Vec<u8>, Error> {
+        let mut writer = Writer::new();
+        self.write(&mut writer);
+        writer.finish()
+    }
+}
+
+/// The ServerKeyExchange of DHE_RSA (RFC 5246 §7.4.3): `ServerDHParams`,
+/// then the scheme and the signature over both randoms and the params.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct DheServerKeyExchange<'a> {
+    pub(crate) dh: DhParams<'a>,
+    /// `ServerDHParams` as it arrived, which the signature covers.
+    pub(crate) params: &'a [u8],
+    pub(crate) scheme: u16,
+    pub(crate) signature: &'a [u8],
+}
+
+impl<'a> DheServerKeyExchange<'a> {
+    /// Reads a DHE_RSA ServerKeyExchange.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::DecodeError`] when it does not parse.
+    pub(crate) fn decode(body: &'a [u8]) -> Result<Self, Error> {
+        let mut reader = Reader::new(body);
+        let dh = DhParams::read(&mut reader)?;
+        let params = &body[..6 + dh.p.len() + dh.g.len() + dh.ys.len()];
+        let scheme = reader.u16()?;
+        let signature = reader.vec16(0, 0xffff)?;
+        reader.finish()?;
+        Ok(Self {
+            dh,
+            params,
+            scheme,
+            signature,
+        })
+    }
+}
+
 /// `ServerECDHParams` for `group` and `public`.
 pub(crate) fn encode_ecdh_params(group: u16, public: &[u8]) -> Result<Vec<u8>, Error> {
     let mut writer = Writer::new();
@@ -142,12 +207,14 @@ pub(crate) fn encode_certificate_request(
 
 /// A ClientKeyExchange of any of the key exchanges here: the PSK identity
 /// of a pre-shared-key suite (RFC 4279 §2), then the client's ECDHE share
-/// (RFC 8422 §5.7, RFC 5489 §2) or its encrypted pre-master secret (RFC
-/// 5246 §7.4.7.1, RFC 4279 §4), or nothing more for PSK.
+/// (RFC 8422 §5.7, RFC 5489 §2), its DH public value (RFC 5246 §7.4.7.2,
+/// RFC 4279 §3), or its encrypted pre-master secret (RFC 5246 §7.4.7.1,
+/// RFC 4279 §4), or nothing more for PSK.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct ClientKeyExchange<'a> {
     pub(crate) psk_identity: Option<&'a [u8]>,
-    /// The ECDHE share or the encrypted pre-master secret; empty for PSK.
+    /// The ECDHE share, the DH public value, or the encrypted pre-master
+    /// secret; empty for PSK.
     pub(crate) exchange: &'a [u8],
 }
 
@@ -166,6 +233,8 @@ impl<'a> ClientKeyExchange<'a> {
         };
         let exchange = if kx.uses_ecdhe() {
             reader.vec8(1, 0xff)?
+        } else if kx.uses_dhe() {
+            reader.vec16(1, 0xffff)?
         } else if kx.uses_rsa_encryption() {
             reader.vec16(0, 0xffff)?
         } else {
@@ -185,7 +254,7 @@ impl<'a> ClientKeyExchange<'a> {
             }
             if kx.uses_ecdhe() {
                 w.vec8(|w| w.bytes(self.exchange));
-            } else if kx.uses_rsa_encryption() {
+            } else if kx.uses_dhe() || kx.uses_rsa_encryption() {
                 w.vec16(|w| w.bytes(self.exchange));
             }
         })
@@ -193,13 +262,15 @@ impl<'a> ClientKeyExchange<'a> {
 }
 
 /// The ServerKeyExchange of a pre-shared-key suite: the PSK identity hint
-/// (RFC 4279 §2), and for ECDHE_PSK the unsigned `ServerECDHParams` after
-/// it (RFC 5489 §2).
+/// (RFC 4279 §2), and after it, unsigned, `ServerECDHParams` for ECDHE_PSK
+/// (RFC 5489 §2) or `ServerDHParams` for DHE_PSK (RFC 4279 §3).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct PskServerKeyExchange<'a> {
     pub(crate) hint: &'a [u8],
     /// The group and the server's share, for ECDHE_PSK.
     pub(crate) ecdhe: Option<(u16, &'a [u8])>,
+    /// The server's DH parameters and public value, for DHE_PSK.
+    pub(crate) dhe: Option<DhParams<'a>>,
 }
 
 impl<'a> PskServerKeyExchange<'a> {
@@ -223,8 +294,13 @@ impl<'a> PskServerKeyExchange<'a> {
         } else {
             None
         };
+        let dhe = if kx.uses_dhe() {
+            Some(DhParams::read(&mut reader)?)
+        } else {
+            None
+        };
         reader.finish()?;
-        Ok(Self { hint, ecdhe })
+        Ok(Self { hint, ecdhe, dhe })
     }
 
     pub(crate) fn encode(&self) -> Result<Vec<u8>, Error> {
@@ -234,6 +310,9 @@ impl<'a> PskServerKeyExchange<'a> {
                 w.u8(NAMED_CURVE);
                 w.u16(group);
                 w.vec8(|w| w.bytes(public));
+            }
+            if let Some(dh) = &self.dhe {
+                dh.write(w);
             }
         })
     }
@@ -292,10 +371,10 @@ pub(crate) fn offers_uncompressed(data: &[u8]) -> Result<bool, Error> {
 #[cfg(test)]
 mod tests {
     use super::{
-        CertificateRequest12, ClientKeyExchange, NewSessionTicket12, PskServerKeyExchange,
-        ServerKeyExchange, decode_certificate, encode_certificate, encode_certificate_request,
-        encode_ecdh_params, encode_server_key_exchange, offers_uncompressed,
-        read_renegotiation_info,
+        CertificateRequest12, ClientKeyExchange, DhParams, DheServerKeyExchange,
+        NewSessionTicket12, PskServerKeyExchange, ServerKeyExchange, decode_certificate,
+        encode_certificate, encode_certificate_request, encode_ecdh_params,
+        encode_server_key_exchange, offers_uncompressed, read_renegotiation_info,
     };
     use crate::{Error, Tls12KeyExchange};
 
@@ -382,6 +461,8 @@ mod tests {
             (Kx::Psk, Some(&b"Client_identity"[..]), &[][..]),
             (Kx::EcdhePsk, Some(&b"id"[..]), &[7; 32][..]),
             (Kx::RsaPsk, Some(&b""[..]), &[1; 128][..]),
+            (Kx::Dhe, None, &[3; 256][..]),
+            (Kx::DhePsk, Some(&b"id"[..]), &[4; 384][..]),
         ] {
             let message = ClientKeyExchange {
                 psk_identity: identity,
@@ -401,8 +482,10 @@ mod tests {
                 "{kx:?}"
             );
         }
-        // An empty ECDHE share, and a PSK suite's identity cut short.
+        // An empty ECDHE share or DH value, and a PSK suite's identity cut
+        // short.
         assert!(ClientKeyExchange::decode(Kx::EcdhePsk, &[0, 0, 0]).is_err());
+        assert!(ClientKeyExchange::decode(Kx::Dhe, &[0, 0]).is_err());
         assert!(ClientKeyExchange::decode(Kx::Psk, &[0, 5, 1]).is_err());
     }
 
@@ -411,6 +494,7 @@ mod tests {
         let hint_only = PskServerKeyExchange {
             hint: b"hint",
             ecdhe: None,
+            dhe: None,
         };
         let encoded = hint_only.encode().expect("encodes");
         assert_eq!(
@@ -420,6 +504,7 @@ mod tests {
         let with_share = PskServerKeyExchange {
             hint: b"",
             ecdhe: Some((29, &[5; 32][..])),
+            dhe: None,
         };
         let encoded = with_share.encode().expect("encodes");
         assert_eq!(
@@ -431,6 +516,41 @@ mod tests {
         assert_eq!(
             PskServerKeyExchange::decode(Tls12KeyExchange::EcdhePsk, &explicit).err(),
             Some(Error::IllegalParameter)
+        );
+        let dh = DhParams {
+            p: &[0xff; 256],
+            g: &[2],
+            ys: &[7; 255],
+        };
+        let with_params = PskServerKeyExchange {
+            hint: b"hint",
+            ecdhe: None,
+            dhe: Some(dh),
+        };
+        let encoded = with_params.encode().expect("encodes");
+        assert_eq!(encoded.len(), 4 + 2 + 4 + 2 + 256 + 2 + 1 + 2 + 255);
+        assert_eq!(
+            PskServerKeyExchange::decode(Tls12KeyExchange::DhePsk, &encoded[4..]),
+            Ok(with_params)
+        );
+        // An empty prime, generator, or public value does not parse.
+        for at in [10, 10 + 2 + 256, 10 + 2 + 256 + 2 + 1] {
+            let mut empty = encoded[4..].to_vec();
+            empty[at - 4..at - 2].copy_from_slice(&[0, 0]);
+            assert!(
+                PskServerKeyExchange::decode(Tls12KeyExchange::DhePsk, &empty).is_err(),
+                "{at}"
+            );
+        }
+        let mut signed = dh.encode().expect("encodes");
+        let params_len = signed.len();
+        signed.extend_from_slice(&[0x08, 0x04, 0, 3, 1, 2, 3]);
+        let decoded = DheServerKeyExchange::decode(&signed).expect("decodes");
+        assert_eq!(decoded.dh, dh);
+        assert_eq!(decoded.params.len(), params_len);
+        assert_eq!(
+            (decoded.scheme, decoded.signature),
+            (0x0804, &[1, 2, 3][..])
         );
         let ticket = NewSessionTicket12 {
             lifetime_hint: 7200,

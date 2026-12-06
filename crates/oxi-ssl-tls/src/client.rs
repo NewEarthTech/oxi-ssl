@@ -312,11 +312,19 @@ fn encode_client_hello(
         .filter(|_| tls12);
     // A client of TLS 1.2 alone offers what TLS 1.2 runs: its groups and
     // its signature schemes, as OpenSSL's `-tls1_2` client does.
+    // It also lists its FFDHE groups when it offers a DHE suite.
     let groups = config
         .groups()
         .iter()
         .copied()
-        .filter(|&group| tls13 || tls12::client::is_tls12_group(group));
+        .filter(|&group| tls13 || tls12::client::is_tls12_group(group))
+        .chain(
+            config
+                .offered_dhe_groups()
+                .unwrap_or_default()
+                .iter()
+                .copied(),
+        );
     let schemes = config
         .signature_schemes()
         .iter()

@@ -32,6 +32,7 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 
 use oxi_ssl_pkcs::PublicKey;
+use oxi_ssl_pkey::dh;
 use oxi_ssl_pkey::rsa::RsaPublicKey;
 use oxi_ssl_x509::Certificate;
 use zeroize::{Zeroize, Zeroizing};
@@ -49,11 +50,12 @@ use crate::message::{
 };
 use crate::resumption::{MAX_TICKET_LIFETIME, Session12, Tls12Session};
 use crate::tls12::Traffic12;
+use crate::tls12::dhe;
 use crate::tls12::key_exchange::{Premaster, encrypt_premaster, psk_premaster};
 use crate::tls12::message::{
-    CertificateRequest12, ClientKeyExchange, NewSessionTicket12, PskServerKeyExchange,
-    ServerKeyExchange, decode_certificate, encode_certificate, offers_uncompressed,
-    read_renegotiation_info,
+    CertificateRequest12, ClientKeyExchange, DhParams, DheServerKeyExchange, NewSessionTicket12,
+    PskServerKeyExchange, ServerKeyExchange, decode_certificate, encode_certificate,
+    offers_uncompressed, read_renegotiation_info,
 };
 use crate::tls12::prf::{FinishedLabel, MasterSecret};
 use crate::tls12::record::{Opener12, Sealer12};
@@ -438,42 +440,41 @@ pub(crate) struct WaitServerKeyExchange {
 impl WaitServerKeyExchange {
     /// The server's ServerKeyExchange: an ECDHE share in a group the client
     /// offered, signed in a scheme it offered over both randoms and the
-    /// share (RFC 8422 §5.4); for ECDHE_PSK the share unsigned after an
-    /// identity hint (RFC 5489 §2); for PSK and RSA_PSK the hint alone. The
-    /// hint is passed over.
+    /// share (RFC 8422 §5.4); for DHE, the server's DH parameters and
+    /// public value, signed the same way, in a group the client takes and
+    /// with the value checked in full (RFC 7919 §3); for ECDHE_PSK and
+    /// DHE_PSK the share unsigned after an identity hint (RFC 5489 §2, RFC
+    /// 4279 §3); for PSK and RSA_PSK the hint alone. The hint is passed
+    /// over.
     fn handle(mut self, body: &[u8], encoded: &[u8], cx: &mut Context<'_>) -> Result<Phase, Error> {
         let kx = self.shared.suite.key_exchange();
         let server = match kx {
             Tls12KeyExchange::Ecdhe => {
                 let exchange = ServerKeyExchange::decode(body)?;
-                let config = &self.shared.config;
-                let group = offered_group(config, exchange.group)?;
-                let scheme = SignatureScheme::from_code(exchange.scheme)
-                    .filter(|scheme| {
-                        scheme.is_supported_tls12() && config.signature_schemes().contains(scheme)
-                    })
-                    .ok_or(Error::UnofferedSignatureScheme)?;
-                let key = self.key.as_ref().ok_or(Error::UnexpectedMessage)?;
-                let mut signed = Vec::with_capacity(64 + exchange.params.len());
-                signed.extend_from_slice(&self.shared.client_random);
-                signed.extend_from_slice(&self.shared.server_random);
-                signed.extend_from_slice(exchange.params);
-                scheme.verify_tls12(key, &signed, exchange.signature)?;
+                let group = offered_group(&self.shared.config, exchange.group)?;
+                let scheme = self.verify(exchange.params, exchange.scheme, exchange.signature)?;
                 cx.session.peer_scheme = Some(scheme);
                 cx.session.group = Some(group);
                 cx.session.origin_group = Some(group);
                 ServerShare::Ecdhe(group, exchange.public.to_vec())
             }
+            Tls12KeyExchange::Dhe => {
+                let exchange = DheServerKeyExchange::decode(body)?;
+                let scheme = self.verify(exchange.params, exchange.scheme, exchange.signature)?;
+                cx.session.peer_scheme = Some(scheme);
+                ServerShare::Dhe(self.dh_share(&exchange.dh, cx)?)
+            }
             _ => {
                 let exchange = PskServerKeyExchange::decode(kx, body)?;
-                match exchange.ecdhe {
-                    Some((code, public)) => {
+                match (exchange.ecdhe, exchange.dhe) {
+                    (Some((code, public)), _) => {
                         let group = offered_group(&self.shared.config, code)?;
                         cx.session.group = Some(group);
                         cx.session.origin_group = Some(group);
                         ServerShare::EcdhePsk(group, public.to_vec())
                     }
-                    None => self.hintless_share()?,
+                    (None, Some(dh)) => ServerShare::DhePsk(self.dh_share(&dh, cx)?),
+                    (None, None) => self.hintless_share()?,
                 }
             }
         };
@@ -484,6 +485,42 @@ impl WaitServerKeyExchange {
                 server,
             },
         }))
+    }
+
+    /// Checks the server's signature over both randoms and `params`, in
+    /// `scheme`, which must be one the client offered, with the key of its
+    /// certificate (RFC 5246 §7.4.3), and returns the scheme.
+    fn verify(
+        &self,
+        params: &[u8],
+        scheme: u16,
+        signature: &[u8],
+    ) -> Result<SignatureScheme, Error> {
+        let config = &self.shared.config;
+        let scheme = SignatureScheme::from_code(scheme)
+            .filter(|scheme| {
+                scheme.is_supported_tls12() && config.signature_schemes().contains(scheme)
+            })
+            .ok_or(Error::UnofferedSignatureScheme)?;
+        let key = self.key.as_ref().ok_or(Error::UnexpectedMessage)?;
+        let mut signed = Vec::with_capacity(64 + params.len());
+        signed.extend_from_slice(&self.shared.client_random);
+        signed.extend_from_slice(&self.shared.server_random);
+        signed.extend_from_slice(params);
+        scheme.verify_tls12(key, &signed, signature)?;
+        Ok(scheme)
+    }
+
+    /// The server's DH public value in its group, both checked (RFC 7919
+    /// §3): a group the client takes, and a value in range and in the
+    /// subgroup. The session records an FFDHE group by name.
+    fn dh_share(&self, dh: &DhParams<'_>, cx: &mut Context<'_>) -> Result<dh::PublicKey, Error> {
+        let offered = self.shared.config.offered_dhe_groups();
+        let group = dhe::server_group(dh.p, dh.g, offered)?;
+        let peer = dhe::peer_key(group, dh.ys)?;
+        cx.session.group = dhe::named(group);
+        cx.session.origin_group = dhe::named(group);
+        Ok(peer)
     }
 
     /// The exchange when no ServerKeyExchange came, as PSK and RSA_PSK
@@ -530,6 +567,9 @@ enum ServerShare {
     Psk,
     EcdhePsk(NamedGroup, Vec<u8>),
     RsaPsk(RsaPublicKey),
+    /// Its DH public value, checked, in the group it chose.
+    Dhe(dh::PublicKey),
+    DhePsk(dh::PublicKey),
 }
 
 /// The transcript and the server's part of the key exchange.
@@ -631,6 +671,15 @@ fn client_flight(
             let premaster = psk_premaster(secret.as_bytes(), shared.psk()?.key())?;
             (encrypted, Premaster::Psk(premaster))
         }
+        ServerShare::Dhe(peer) => {
+            let (public, z) = dh_agree(&peer, cx)?;
+            (public, Premaster::Dh(z))
+        }
+        ServerShare::DhePsk(peer) => {
+            let (public, z) = dh_agree(&peer, cx)?;
+            let premaster = psk_premaster(z.as_bytes(), shared.psk()?.key())?;
+            (public, Premaster::Psk(premaster))
+        }
     };
     let identity = if kx.uses_psk() {
         Some(shared.psk()?.identity().to_vec())
@@ -670,6 +719,18 @@ fn client_flight(
     } else {
         client_phase(wait)
     })
+}
+
+/// The client's half of a DHE exchange with the server's `peer` value: a
+/// key pair made for it alone, its public value, and `Z`, the key pair
+/// consumed by the agreement.
+fn dh_agree(
+    peer: &dh::PublicKey,
+    cx: &mut Context<'_>,
+) -> Result<(Vec<u8>, dh::SharedSecret), Error> {
+    let group = peer.params().group().ok_or(Error::InsufficientSecurity)?;
+    let (ephemeral, public) = dhe::Ephemeral::generate(group, cx.rng)?;
+    Ok((public, ephemeral.agree(peer)?))
 }
 
 /// The master secret of `shared`'s handshake, extended over the
