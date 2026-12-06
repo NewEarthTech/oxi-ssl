@@ -158,14 +158,14 @@ fn sign_with_candidates<C: Params<N>, const N: usize>(
     let len = C::CURVE.order_len();
     let mut t = Zeroizing::new([0u8; MAX_LEN]);
     let mut candidate = Zeroizing::new([0u8; MAX_LEN]);
+    let mut signature = Signature::empty(C::CURVE);
     loop {
         // T needs qlen bits; bits2int reads only the leftmost qlen, so the
         // first order-length bytes of the RFC's whole-block T suffice.
         source.fill(&mut t[..len]);
         bits2int::<C, N>(&t[..len], &mut candidate[..len]);
-        let signature = SecretScalar::<C, N>::from_be_bytes(&candidate[..len])
-            .and_then(|k| sign_with::<C, N>(d, e, &k));
-        if let Some(signature) = signature {
+        let mut k = SecretScalar::<C, N>::ZERO;
+        if k.assign_be_bytes(&candidate[..len]) && sign_with::<C, N>(d, e, &k, &mut signature) {
             return signature;
         }
         source.reseed();
