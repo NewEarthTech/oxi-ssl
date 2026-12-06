@@ -26,6 +26,38 @@
 //! # Ok::<(), oxi_ssl_symm::Error>(())
 //! ```
 //!
+//! # Camellia, ARIA, and Triple DES
+//!
+//! [`Camellia128`], [`Camellia192`], and [`Camellia256`] (RFC 3713) and
+//! [`Aria128`], [`Aria192`], and [`Aria256`] (RFC 5794) are 128-bit block
+//! ciphers with AES's interface; [`Camellia`] and [`Aria`] pick the key size
+//! from the key's length. [`DesEde3`] and [`DesEde`] are Triple DES (FIPS
+//! 46-3, SP 800-67 Rev. 2) with three keys and with two, on 8-byte blocks;
+//! as OpenSSL does, they ignore the key's parity bits and accept weak keys.
+//! All three are bitsliced and run in constant time: Camellia's and ARIA's
+//! S-boxes are the AES module's Boyar–Peralta circuits between affine maps,
+//! and Triple DES runs 64 blocks at a time through S-box circuits derived
+//! from FIPS 46-3's tables. `scripts/symm-sbox-circuits.py` derives the maps
+//! and circuits, and the private modules' docs name the papers. The modes
+//! below run over each of them as `openssl enc` does.
+//!
+//! ```
+//! use oxi_ssl_symm::{Camellia, DesEde3};
+//!
+//! // RFC 3713, Appendix A.
+//! let key = 0x0123_4567_89ab_cdef_fedc_ba98_7654_3210_u128.to_be_bytes();
+//! let mut block = key;
+//! Camellia::new(&key)?.encrypt_block(&mut block);
+//! assert_eq!(block[..4], [0x67, 0x67, 0x31, 0x38]);
+//!
+//! let des = DesEde3::new(&[0x01; 24]);
+//! let mut block = 0x8000_0000_0000_0000_u64.to_be_bytes();
+//! des.encrypt_block(&mut block);
+//! // NIST CAVP TECBvartext, the first record.
+//! assert_eq!(block, 0x95f8_a5e5_dd31_d900_u64.to_be_bytes());
+//! # Ok::<(), oxi_ssl_symm::Error>(())
+//! ```
+//!
 //! # AEADs
 //!
 //! [`Aes128Gcm`], [`Aes192Gcm`], [`Aes256Gcm`] (NIST SP 800-38D), and
@@ -37,7 +69,8 @@
 //! implement it too, with a 12-byte nonce and a 16-byte tag; CCM and OCB
 //! also take every other nonce and tag length OpenSSL does. AES-SIV
 //! ([`AesSiv`], RFC 5297) takes its associated data as a vector of strings,
-//! the nonce last, and so has its own methods.
+//! the nonce last, and so has its own methods. The same GCM and CCM types run
+//! over ARIA as [`Aria128Gcm`] and [`Aria128Ccm`] and their kin.
 //!
 //! ```
 //! use oxi_ssl_symm::{Aead, ChaCha20Poly1305};
@@ -56,7 +89,9 @@
 //! [`CbcEncryptor`] and [`CbcDecryptor`] implement CBC (NIST SP 800-38A) with
 //! PKCS#7 padding or none, and [`Ctr`] implements CTR with the full 128-bit
 //! big-endian counter, over any [`BlockCipher`]. [`Cfb1`], [`Cfb8`],
-//! [`Cfb128`], and [`Ofb`] implement CFB and OFB, and stream too;
+//! [`Cfb128`], and [`Ofb`] implement CFB and OFB, and stream too; CBC, CFB1,
+//! CFB8, and OFB also run over Triple DES's 8-byte blocks, with [`Cfb64`] its
+//! full-block CFB;
 //! [`cbc_cts_encrypt`] and [`cbc_cts_decrypt`] run CBC with ciphertext
 //! stealing (CS1, CS2, CS3) on one message in place; [`AesKw`] and
 //! [`AesKwp`] wrap keys (SP 800-38F, RFC 3394, RFC 5649); [`AesXts`] encrypts
@@ -102,7 +137,9 @@ extern crate alloc;
 
 mod aead;
 mod aes;
+mod aria;
 mod block_cipher;
+mod camellia;
 mod cbc;
 mod ccm;
 mod cfb;
@@ -111,6 +148,7 @@ mod chacha20poly1305;
 mod cmac;
 mod ctr;
 mod cts;
+mod des;
 mod doubling;
 mod gcm;
 mod gcm_siv;
@@ -125,16 +163,19 @@ mod xts;
 
 pub use aead::{Aead, TAG_SIZE, Tag};
 pub use aes::{Aes, Aes128, Aes192, Aes256, BLOCK_SIZE};
+pub use aria::{Aria, Aria128, Aria192, Aria256};
 pub use block_cipher::BlockCipher;
+pub use camellia::{Camellia, Camellia128, Camellia192, Camellia256};
 pub use cbc::{CbcDecryptor, CbcEncryptor, Padding, cbc_decrypt, cbc_encrypt};
-pub use ccm::{Aes128Ccm, Aes192Ccm, Aes256Ccm, AesCcm};
-pub use cfb::{Cfb1, Cfb8, Cfb128};
+pub use ccm::{Aes128Ccm, Aes192Ccm, Aes256Ccm, AesCcm, Aria128Ccm, Aria192Ccm, Aria256Ccm};
+pub use cfb::{Cfb, Cfb1, Cfb8, Cfb64, Cfb128};
 pub use chacha20::{ChaCha20, chacha20_block};
 pub use chacha20poly1305::ChaCha20Poly1305;
 pub use cmac::Cmac;
 pub use ctr::Ctr;
 pub use cts::{CtsMode, cbc_cts_decrypt, cbc_cts_encrypt};
-pub use gcm::{Aes128Gcm, Aes192Gcm, Aes256Gcm, AesGcm};
+pub use des::{DesEde, DesEde3};
+pub use gcm::{Aes128Gcm, Aes192Gcm, Aes256Gcm, AesGcm, Aria128Gcm, Aria192Gcm, Aria256Gcm};
 pub use gcm_siv::{Aes128GcmSiv, Aes192GcmSiv, Aes256GcmSiv, AesGcmSiv};
 pub use ghash::Ghash;
 pub use kw::{AesKw, AesKwp, KW_DEFAULT_IV, KWP_DEFAULT_IV};
@@ -148,7 +189,8 @@ pub use xts::{Aes128Xts, Aes256Xts, AesXts, XTS_MAX_DATA_UNIT};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Error {
-    /// The key is not a length the cipher accepts.
+    /// The key is not a length the cipher accepts: AES, Camellia, and ARIA
+    /// take 16, 24, or 32 bytes.
     InvalidKeyLength {
         /// The length of the key that was given, in bytes.
         len: usize,
@@ -193,10 +235,7 @@ impl core::fmt::Display for Error {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             Self::InvalidKeyLength { len } => {
-                write!(
-                    f,
-                    "invalid AES key length {len}; expected 16, 24, or 32 bytes"
-                )
+                write!(f, "invalid key length {len}; expected 16, 24, or 32 bytes")
             }
             Self::InvalidNonceLength { len } => write!(f, "invalid nonce length {len}"),
             Self::InvalidTagLength { len } => write!(f, "invalid tag length {len}"),
