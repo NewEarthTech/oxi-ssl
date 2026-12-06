@@ -105,7 +105,7 @@ fn every_suite_and_post_quantum_group_resumes() {
                         .groups(&[group])
                         .key_shares(&[group])
                 },
-                |s| s.groups(&[group]),
+                |s| s.groups(&[group]).cipher_suites(CipherSuite::ALL),
             );
             run(&pair, 120);
             let (client, server) = run(&pair, 130);
@@ -195,7 +195,7 @@ fn hello_with_modes(client: &mut Connection, store: &MemorySessionStore, modes: 
         extensions[at].1 = w.finish().expect("fits");
     });
     let mut message = record[5..].to_vec();
-    crate::client::fill_binder(&mut message, &ticket, None).expect("binder");
+    crate::client::fill_ticket_binder(&mut message, ticket).expect("binder");
     super::refusals::record(22, &message)
 }
 

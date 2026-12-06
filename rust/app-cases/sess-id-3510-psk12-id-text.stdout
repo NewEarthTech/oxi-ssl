@@ -1,0 +1,14 @@
+SSL-Session:
+    Protocol  : TLSv1.2
+    Cipher    : DHE-PSK-AES256-GCM-SHA384
+    Session-ID: 44B390ABB9FCE5B5EF92B42E36B33060903489211148BC97446C724832EF6914
+    Session-ID-ctx: 
+    Master-Key: BDB79D6469993D4FD3F04D9BFB70B903857766F6A288D5645157DB02AFCCEBDA3744795234206F0A6DD7F2433203406C
+    PSK identity: Client_identity
+    PSK identity hint: hint
+    SRP username: None
+    Start Time: 1796565007
+    Timeout   : 7200 (sec)
+    Verify return code: 0 (ok)
+    Extended master secret: yes
+[..]

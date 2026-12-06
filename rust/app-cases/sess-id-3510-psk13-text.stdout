@@ -1,0 +1,30 @@
+SSL-Session:
+    Protocol  : TLSv1.3
+    Cipher    : TLS_CHACHA20_POLY1305_SHA256
+    Session-ID: D05F114A3A39EE3635D3FD057B9D11FD1C6B97E5E96CD4E38FA138257B854B37
+    Session-ID-ctx: 
+    Resumption PSK: 12747CDDCC0F3F8C479B82CC132EADCFD01087641C100174749CBFBD9ED5979D
+    PSK identity: None
+    PSK identity hint: None
+    SRP username: None
+    TLS session ticket lifetime hint: 304 (seconds)
+    TLS session ticket:
+    0000 - 41 c2 c0 a8 41 12 50 c3-7c 36 59 81 26 c7 f5 f3   A...A.P.|6Y.&...
+    0010 - d3 79 13 d0 f0 e2 c9 8f-85 d3 c1 c7 02 58 7a f6   .y...........Xz.
+    0020 - cb 65 f1 70 f2 1a b5 94-b4 4d c5 05 51 a1 62 8d   .e.p.....M..Q.b.
+    0030 - 07 19 b4 96 bf 18 64 64-61 92 c8 af 73 3e c8 a7   ......dda...s>..
+    0040 - 5f c3 ec 5b be ce c9 c4-ea 65 6f a8 3f 21 50 9a   _..[.....eo.?!P.
+    0050 - b5 52 3f 49 46 7c 66 03-09 53 0f fc c0 97 4e bf   .R?IF|f..S....N.
+    0060 - 3d 39 25 92 80 bf d6 3f-4d 35 6f 25 1b 4d 69 69   =9%....?M5o%.Mii
+    0070 - 4d e1 36 24 39 1c 27 f3-7b 71 14 b8 67 11 a9 d5   M.6$9.'.{q..g...
+    0080 - 0b 6a 46 f8 13 60 8c b6-73 6d 22 01 80 95 bb 66   .jF..`..sm"....f
+    0090 - 8e 44 dc b1 f9 73 18 36-b7 44 84 a2 92 1b 9d 92   .D...s.6.D......
+    00a0 - 47 18 1d 2b b9 ac 33 fe-62 95 d9 b5 ff 1a 16 b9   G..+..3.b.......
+    00b0 - 87 87 54 54 b9 c6 15 b1-f2 bb 1f cd 50 0f b3 9d   ..TT........P...
+
+    Start Time: 1796565009
+    Timeout   : 304 (sec)
+    Verify return code: 1 (unspecified certificate verification error)
+    Extended master secret: no
+    Max Early Data: 0
+[..]

@@ -658,7 +658,7 @@ UGylVAAtz9K/zfWda2jBXYf0M80HHQ9c/xZssxQXwT9HTDitAwIBAbMDAgEA\n\
         push("a certificate that failed verification", |f| {
             f.verify_result = 18
         });
-        push("an unknown suite", |f| f.suite = 0x1305);
+        push("an unknown suite", |f| f.suite = 0x1306);
         push("TLS 1.1", |f| f.version = 0x0302);
         push("a PSK of another length than the hash", |f| {
             f.master = &[1; 48]

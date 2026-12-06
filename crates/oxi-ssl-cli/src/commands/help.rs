@@ -60,7 +60,7 @@ mod tests {
     fn help_lists_commands_on_stderr() {
         let (code, out, err) = run(&["help"], b"");
         let expected = format!(
-            "help:\n\nStandard commands\n{:<18}{:<18}{:<18}{:<18}\n{:<18}{:<18}{:<18}{:<18}\n{:<18}{:<18}{:<18}{:<18}\n{:<18}{:<18}{:<18}\n\n\
+            "help:\n\nStandard commands\n{:<18}{:<18}{:<18}{:<18}\n{:<18}{:<18}{:<18}{:<18}\n{:<18}{:<18}{:<18}{:<18}\n{:<18}{:<18}{:<18}{:<18}\n\n\
              Message Digest commands (see the `dgst' command for more details)\n",
             "dgst",
             "enc",
@@ -74,6 +74,7 @@ mod tests {
             "req",
             "s_client",
             "s_server",
+            "sess_id",
             "verify",
             "version",
             "x509"

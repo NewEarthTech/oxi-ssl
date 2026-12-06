@@ -207,27 +207,27 @@ sig/SLH-DSA-SHAKE-256f/keygen	116100146
 sig/SLH-DSA-SHAKE-256f/sign	2331218304
 sig/SLH-DSA-SHAKE-256f/verify	62234458
 sig/SLH-DSA-SHAKE-256s/verify	30578866
-tls-record/AES-128-GCM/receive/1024	177200
-tls-record/AES-128-GCM/receive/16384	2727297
+tls-record/AES-128-GCM/receive/1024	135244
+tls-record/AES-128-GCM/receive/16384	2041411
 tls-record/AES-128-GCM/send/1024	130358
 tls-record/AES-128-GCM/send/16384	1966456
-tls-record/AES-256-GCM/receive/1024	205929
-tls-record/AES-256-GCM/receive/16384	3161362
+tls-record/AES-256-GCM/receive/1024	163971
+tls-record/AES-256-GCM/receive/16384	2475476
 tls-record/AES-256-GCM/send/1024	159072
 tls-record/AES-256-GCM/send/16384	2400498
-tls-record/ChaCha20-Poly1305/receive/1024	63377	ChaCha20 vectorized across blocks, Poly1305 in radix 2^64 (rank 4)
-tls-record/ChaCha20-Poly1305/receive/16384	967682	ChaCha20 vectorized across blocks, Poly1305 in radix 2^64 (rank 4)
-tls-record/ChaCha20-Poly1305/send/1024	16463	ChaCha20 vectorized across blocks, Poly1305 in radix 2^64 (rank 4)
-tls-record/ChaCha20-Poly1305/send/16384	206885	ChaCha20 vectorized across blocks, Poly1305 in radix 2^64 (rank 4)
+tls-record/ChaCha20-Poly1305/receive/1024	21421	ChaCha20 vectorized across blocks, Poly1305 in radix 2^64 (rank 4), and the content type found 64 bytes at a time (rank 2)
+tls-record/ChaCha20-Poly1305/receive/16384	281842	ChaCha20 vectorized across blocks, Poly1305 in radix 2^64 (rank 4), and the content type found 64 bytes at a time (rank 2)
+tls-record/ChaCha20-Poly1305/send/1024	16510	ChaCha20 vectorized across blocks, Poly1305 in radix 2^64 (rank 4)
+tls-record/ChaCha20-Poly1305/send/16384	206882	ChaCha20 vectorized across blocks, Poly1305 in radix 2^64 (rank 4)
 tls/tls12-ECDHE-ECDSA-AES128-GCM-SHA256/client	2520382
 tls/tls12-ECDHE-ECDSA-AES128-GCM-SHA256/server	1670787
 tls/tls12-ECDHE-RSA-AES128-GCM-SHA256/client	1950596
 tls/tls12-ECDHE-RSA-AES128-GCM-SHA256/server	13619690
-tls/tls13-X25519-P-256/client	2910232
-tls/tls13-X25519-P-256/server	2059807
-tls/tls13-X25519-RSA-2048/client	2399473
+tls/tls13-X25519-P-256/client	2614922
+tls/tls13-X25519-P-256/server	1774802
+tls/tls13-X25519-RSA-2048/client	2010708
 tls/tls13-X25519-RSA-2048/server	14024962
-tls/tls13-X25519MLKEM768-ML-DSA-65/client	7629256
+tls/tls13-X25519MLKEM768-ML-DSA-65/client	6060929
 tls/tls13-X25519MLKEM768-ML-DSA-65/server	6459975
 tls/tls13-X25519MLKEM768-P-256/client	3938881
 tls/tls13-X25519MLKEM768-P-256/server	2712251

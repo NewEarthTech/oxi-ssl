@@ -26,7 +26,7 @@ use super::support::{
 };
 use super::{
     MATRIX_SCHEME, REQUEST, client_config, completed, found_oracles, handshake_done, ping_pong,
-    server_config, server_identity, strings, verifying,
+    security_level, server_config, server_identity, strings, verifying,
 };
 
 /// The hybrid groups of RFC 10024.
@@ -148,12 +148,12 @@ fn resumption_with_default_tickets_both_roles() {
         eprintln!(
             "{}: {} resumptions in each role",
             oracle.version,
-            HYBRIDS.len() * 3
+            HYBRIDS.len() * CipherSuite::ALL.len()
         );
     }
     completed(
         &found,
-        4 * HYBRIDS.len() * 3,
+        4 * HYBRIDS.len() * CipherSuite::ALL.len(),
         "resumption_with_default_tickets_both_roles",
     );
 }
@@ -164,6 +164,7 @@ fn resume_as_client(oracle: &Oracle, dir: &Path, tag: &str, group: NamedGroup, s
     let keylog = dir.join(format!("{tag}.client.keylog"));
     let mut args = strings(&["-tls1_3", "-www", "-groups", group.name()]);
     args.extend(["-ciphersuites".into(), suite.name().into()]);
+    args.extend(security_level(suite));
     args.extend(server_identity(MATRIX_SCHEME));
     args.extend(keylog_args(&keylog));
     let server = start_server_for(oracle, 2, &args);
@@ -237,6 +238,7 @@ fn resume_as_server(oracle: &Oracle, dir: &Path, tag: &str, group: NamedGroup, s
             "-ciphersuites",
             suite.name(),
         ]));
+        args.extend(security_level(suite));
         args.extend(keylog_args(&keylog));
         let flag = if resumed { "-sess_in" } else { "-sess_out" };
         args.extend([flag.into(), path_str(&session).into()]);

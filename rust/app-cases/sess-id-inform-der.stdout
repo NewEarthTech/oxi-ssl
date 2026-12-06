@@ -1,0 +1,20 @@
+SSL-Session:
+    Protocol  : TLSv1.3
+    Cipher    : TLS_AES_256_GCM_SHA384
+    Session-ID: FA2FDC616CB419B5C6F747FCF3CA04E08360B1468D608250609E4950D2BB090F
+    Session-ID-ctx: 
+    Resumption PSK: 2347CC96D62B9E3F8F22148F55E3619B3AE6BE993783ED2EA722AFC97E1C41516023998E46444242394B5545D4F2C4CE
+    PSK identity: None
+    PSK identity hint: None
+    SRP username: None
+    TLS session ticket lifetime hint: 7200 (seconds)
+    TLS session ticket:
+    0000 - 3b f7 22 86 63 28 0b a9-55 38 18 4e a7 4f b8 21   ;.".c(..U8.N.O.!
+    0010 - b3 82 90 8b 30 76 8d 09-29 a4 d5 88 95 c8 3e 02   ....0v..).....>.
+
+    Start Time: 1796564994
+    Timeout   : 7200 (sec)
+    Verify return code: 0 (ok)
+    Extended master secret: no
+    Max Early Data: 16384
+[..]

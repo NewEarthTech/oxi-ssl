@@ -29,7 +29,8 @@ fn read(path: &Path) -> Vec<u8> {
     fs::read(path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
 }
 
-/// Every message file under `dir`, relative to it, sorted.
+/// Every message file under `dir`, relative to it with `/` between its
+/// parts on every platform, sorted.
 fn messages(dir: &Path) -> Vec<String> {
     let mut found = Vec::new();
     for top in ["sign", "smime", "pkcs7", "other", "crafted"] {
@@ -46,8 +47,10 @@ fn messages(dir: &Path) -> Vec<String> {
         .map(|path| {
             path.strip_prefix(dir)
                 .expect("under dir")
-                .to_string_lossy()
-                .into_owned()
+                .components()
+                .map(|part| part.as_os_str().to_string_lossy())
+                .collect::<Vec<_>>()
+                .join("/")
         })
         .collect();
     names.sort();

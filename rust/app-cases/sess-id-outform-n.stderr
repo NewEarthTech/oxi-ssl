@@ -1,0 +1,4 @@
+sess_id: Bad format "n"; must be one of:  pem der b64 pkcs12 smime msblob nss text http pvk
+sess_id: Invalid format "n" for option -outform
+sess_id: Use -help for summary.
+[..]

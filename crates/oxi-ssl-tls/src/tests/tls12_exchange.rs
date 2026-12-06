@@ -766,9 +766,18 @@ fn certificateless_pair(
 
 #[test]
 fn a_server_with_a_pre_shared_key_and_no_certificate_serves_the_psk_suites_alone() {
-    // Its own first PSK suite the client offers: DHE_PSK with
-    // ChaCha20-Poly1305 for a default client, RSA_PSK needing an RSA key.
+    // A default client runs TLS 1.3 with the key (psk13.rs); one of TLS
+    // 1.2 gets the server's first PSK suite it offers: DHE_PSK with
+    // ChaCha20-Poly1305, RSA_PSK needing an RSA key.
     let pair = certificateless_pair(|c| c.psk(test_psk()));
+    let (mut client, mut server, _) = connect(pair, 161);
+    pump(&mut client, &mut server).expect("handshake");
+    assert_eq!(
+        client.protocol_version(),
+        Some(crate::ProtocolVersion::Tls13)
+    );
+    assert_eq!(server.psk_identity(), Some(test_psk().identity()));
+    let pair = certificateless_pair(|c| c.protocol_versions(TLS12).psk(test_psk()));
     let (mut client, mut server, _) = connect(pair, 161);
     pump(&mut client, &mut server).expect("handshake");
     assert_eq!(
@@ -822,32 +831,35 @@ fn a_server_with_a_pre_shared_key_and_no_certificate_serves_the_psk_suites_alone
             Err(Error::NoCommonCipherSuite)
         );
     }
-    // A client without the key offers no PSK suite.
-    let pair = certificateless_pair(|c| c);
+    // A client without the key offers no PSK suite in TLS 1.2, and a TLS
+    // 1.3 handshake without a PSK needs a certificate: handshake_failure
+    // either way.
+    let pair = certificateless_pair(|c| c.protocol_versions(TLS12));
     let (mut client, mut server, _) = connect(pair, 164);
     assert_eq!(
         pump(&mut client, &mut server),
         Err(Error::NoCommonCipherSuite)
     );
-    // TLS 1.3 needs a certificate here, so the server runs TLS 1.2 alone.
-    let tls13 = [crate::ProtocolVersion::Tls13];
-    let pair = certificateless_pair(|c| c.protocol_versions(&tls13).psk(test_psk()));
+    let pair = certificateless_pair(|c| c);
     let (mut client, mut server, _) = connect(pair, 165);
-    assert_eq!(pump(&mut client, &mut server), Err(Error::NoCommonVersion));
+    assert_eq!(
+        pump(&mut client, &mut server),
+        Err(Error::NoCommonSignatureScheme)
+    );
+    assert_eq!(Error::NoCommonSignatureScheme.alert().code(), 40);
 }
 
 #[test]
-fn a_server_without_a_certificate_needs_a_pre_shared_key_and_tls_1_2() {
+fn a_server_without_a_certificate_needs_a_pre_shared_key() {
     assert_eq!(
         crate::ServerConfig::builder(Vec::new()).build().err(),
         Some(Error::InvalidConfig)
     );
-    assert_eq!(
+    assert!(
         crate::ServerConfig::builder(Vec::new())
             .psk(test_psk())
             .protocol_versions(&[crate::ProtocolVersion::Tls13])
             .build()
-            .err(),
-        Some(Error::InvalidConfig)
+            .is_ok()
     );
 }
