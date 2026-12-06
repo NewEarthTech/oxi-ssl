@@ -161,8 +161,70 @@ impl fmt::Debug for ChaCha20Poly1305 {
 
 #[cfg(test)]
 mod tests {
-    use super::{MAX_PLAINTEXT_LEN, check_length};
-    use crate::Error;
+    use alloc::vec::Vec;
+
+    use super::{CHUNK_LEN, ChaCha20Poly1305, MAX_PLAINTEXT_LEN, check_length};
+    use crate::testing::TestRng;
+    use crate::{Aead, ChaCha20, Error, Poly1305, chacha20_block};
+
+    /// RFC 8439 §2.8 put together from the parts' public APIs, with the
+    /// keystream taken in one call: the ciphertext and tag a seal must give.
+    fn compose(
+        key: &[u8; 32],
+        nonce: &[u8; 12],
+        aad: &[u8],
+        plaintext: &[u8],
+    ) -> (Vec<u8>, [u8; 16]) {
+        let mut block = [0u8; 64];
+        chacha20_block(key, 0, nonce, &mut block);
+        let mut ciphertext = plaintext.to_vec();
+        ChaCha20::new(key, nonce, 1)
+            .apply_keystream(&mut ciphertext)
+            .unwrap();
+        let mut mac = Poly1305::new(block[..32].try_into().unwrap());
+        let padding = |len: usize| [0u8; 16][..(16 - len % 16) % 16].to_vec();
+        mac.update(aad);
+        mac.update(&padding(aad.len()));
+        mac.update(&ciphertext);
+        mac.update(&padding(ciphertext.len()));
+        mac.update(&(aad.len() as u64).to_le_bytes());
+        mac.update(&(ciphertext.len() as u64).to_le_bytes());
+        (ciphertext, mac.finalize())
+    }
+
+    /// Messages that span several chunks, and lengths around the chunk and
+    /// block edges, seal to what the parts give and open back.
+    #[test]
+    fn seal_spans_chunks_as_the_parts_compose() {
+        let mut rng = TestRng(7);
+        let key: [u8; 32] = rng.bytes(32).try_into().unwrap();
+        let nonce: [u8; 12] = rng.bytes(12).try_into().unwrap();
+        let aad = rng.bytes(21);
+        let aead = ChaCha20Poly1305::new(&key);
+        for len in [
+            0,
+            1,
+            63,
+            64,
+            65,
+            CHUNK_LEN - 1,
+            CHUNK_LEN,
+            CHUNK_LEN + 1,
+            3 * CHUNK_LEN + 100,
+        ] {
+            let plaintext = rng.bytes(len);
+            let (ciphertext, tag) = compose(&key, &nonce, &aad, &plaintext);
+            let mut buffer = plaintext.clone();
+            let sealed = aead
+                .seal_in_place_detached(&nonce, &aad, &mut buffer)
+                .unwrap();
+            assert_eq!(buffer, ciphertext, "{len} bytes");
+            assert_eq!(sealed.as_bytes(), &tag, "{len} bytes");
+            aead.open_in_place_detached(&nonce, &aad, &mut buffer, &sealed)
+                .unwrap();
+            assert_eq!(buffer, plaintext, "{len} bytes");
+        }
+    }
 
     /// A 256 GB buffer cannot be allocated in a test, so the limit is checked
     /// at its boundary through the length alone. The keystream behind it
