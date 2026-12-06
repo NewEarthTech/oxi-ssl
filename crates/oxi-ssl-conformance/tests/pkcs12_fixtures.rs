@@ -304,7 +304,9 @@ fn rfc_9579_vectors() {
 /// iterations with a 16-byte salt, and PBES2 with AES-256-CBC, HMAC-SHA-256,
 /// 2,048 iterations, and a 16-byte salt for certificates and key alike;
 /// `-descert` draws an 8-byte salt, and `-pbmac1_pbkdf2` a 16-byte salt for
-/// a 32-byte HMAC-SHA-256 key that the MacData repeats.
+/// a 32-byte HMAC-SHA-256 key that the MacData repeats. The key and its
+/// certificate carry the same localKeyID as 4.1.1's, the SHA-1 of the
+/// certificate's DER.
 #[test]
 fn export_defaults_are_4_1_1s() {
     use oxi_ssl::pkcs::Pbkdf2Prf;
@@ -314,8 +316,8 @@ fn export_defaults_are_4_1_1s() {
     };
 
     /// The MAC parameters and every scheme of a file, salts and IVs
-    /// replaced by their lengths.
-    fn shape(der: &[u8], password: &[u8]) -> (String, Vec<String>) {
+    /// replaced by their lengths, and every bag's localKeyID.
+    fn shape(der: &[u8], password: &[u8]) -> (String, Vec<String>, Vec<Option<Vec<u8>>>) {
         let pfx = Pfx::from_der(der, &Limits::default()).expect("reads");
         let mac = pfx.mac_data().expect("a MAC");
         let mac_shape = match &mac.parameters.algorithm {
@@ -337,6 +339,7 @@ fn export_defaults_are_4_1_1s() {
             other => format!("{other:?}"),
         };
         let mut schemes = Vec::new();
+        let mut ids = Vec::new();
         let scheme_shape = |scheme: EncryptionScheme| match scheme {
             EncryptionScheme::Pbes2(p) => {
                 format!(
@@ -357,12 +360,13 @@ fn export_defaults_are_4_1_1s() {
                 schemes.push(scheme_shape(scheme.expect("a scheme")));
             }
             for bag in safe.contents(Some(password)).expect("decrypts").bags {
+                ids.push(bag.attributes.local_key_id().map(<[u8]>::to_vec));
                 if let BagValue::ShroudedKey(key) = bag.value {
                     schemes.push(scheme_shape(key.scheme().expect("a scheme")));
                 }
             }
         }
-        (mac_shape, schemes)
+        (mac_shape, schemes, ids)
     }
 
     let dir = root("4.1.1");

@@ -738,3 +738,29 @@ fn decode_value(bag_id: &ObjectIdentifier, element: &Element<'_>) -> Result<BagV
         })
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::Attributes;
+    use crate::pkcs12::Error as Pkcs12Error;
+
+    /// A friendly name outside the Basic Multilingual Plane is refused, as
+    /// OpenSSL refuses `-name` with one ("illegal characters"); one inside
+    /// it is written as a BMPString.
+    #[test]
+    fn friendly_names_must_fit_a_bmp_string() {
+        let mut attributes = Attributes::default();
+        assert_eq!(
+            attributes.push_friendly_name("key \u{1f511}"),
+            Err(Pkcs12Error::InvalidName)
+        );
+        assert!(!attributes.is_present());
+        attributes
+            .push_friendly_name("cl\u{e9} \u{2713}")
+            .expect("a BMP name");
+        assert_eq!(
+            attributes.friendly_name().as_deref(),
+            Some("cl\u{e9} \u{2713}")
+        );
+    }
+}

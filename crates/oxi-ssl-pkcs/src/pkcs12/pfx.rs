@@ -614,3 +614,74 @@ pub fn write_twopass(
     });
     Ok(writer.into_vec())
 }
+
+#[cfg(test)]
+mod tests {
+    use alloc::vec;
+    use core::num::NonZeroU32;
+
+    use oxi_ssl_asn1::{ObjectIdentifier, Writer};
+
+    use super::{Pfx, Safe, SafeContent, SafeContents, write};
+    use crate::pkcs12::bag::{BagValue, OtherBag, SafeBag, encode_safe_contents};
+    use crate::pkcs12::{EncryptionScheme, Error, Limits};
+    use crate::{Pbes2Cipher, Pbes2Parameters, Pbkdf2Prf};
+
+    /// A safe whose decrypted bytes are a whole SafeContents but end in
+    /// padding that does not check is refused, as a wrong password is: the
+    /// ciphertext of the SafeContents and one more block, cut back to the
+    /// SafeContents' own blocks, which end in a zero byte.
+    #[test]
+    fn a_safe_with_bad_padding_is_refused_whatever_it_holds() {
+        let scheme = EncryptionScheme::Pbes2(Pbes2Parameters {
+            salt: vec![1; 16],
+            iterations: NonZeroU32::MIN,
+            prf: Pbkdf2Prf::HMAC_SHA256,
+            cipher: Pbes2Cipher::Aes128Cbc,
+            iv: [2; 16],
+        });
+        let mut bags = vec![];
+        // Other bags of a NULL value until the encoding fills whole blocks.
+        let der = loop {
+            bags.push(SafeBag::new(BagValue::Other(OtherBag {
+                bag_id: ObjectIdentifier::from_dotted("1.2.3"),
+                value: vec![0x05, 0x00],
+            })));
+            let mut contents = Writer::new();
+            encode_safe_contents(&bags, &mut contents);
+            let der = contents.into_vec();
+            if der.len().is_multiple_of(16) {
+                break der;
+            }
+        };
+        assert_eq!(der.last(), Some(&0));
+        let mut extended = der.clone();
+        extended.extend_from_slice(&[0; 16]);
+        let ciphertext = scheme.encrypt(&extended, Some(b"pw")).expect("encrypts");
+        let cut = ciphertext[..der.len()].to_vec();
+        let (plaintext, valid) = scheme.decrypt(&cut, Some(b"pw"), 1).expect("decrypts");
+        assert_eq!(plaintext.as_slice(), der);
+        assert!(!bool::from(valid));
+        let file = write(
+            &[SafeContents {
+                encryption: None,
+                bags: vec![],
+            }],
+            None,
+            None,
+        )
+        .expect("writes");
+        let pfx = Pfx::from_der(&file, &Limits::default()).expect("reads");
+        let safe = Safe {
+            pfx: &pfx,
+            content: SafeContent::Encrypted {
+                algorithm: scheme.to_der(),
+                ciphertext: cut,
+            },
+        };
+        assert_eq!(
+            safe.contents(Some(b"pw")).err(),
+            Some(Error::DecryptionFailed)
+        );
+    }
+}
