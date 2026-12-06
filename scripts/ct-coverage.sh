@@ -48,17 +48,18 @@ python3 scripts/ct-plants.py match "$work/lines.tsv" "$work/scan.log" "$@" | tee
 [ -n "$mutants" ] || exit "$status"
 
 # What fails: each plant that is not as the tables want, and each scan error.
-failures() { grep -E '^(\S+ .*(MISSED|FLAGGED|ANCHOR)|scan error:)' "$1" | sort -u || true; }
+# Sorted bytewise, as comm compares them.
+failures() { grep -E '^(\S+ .*(MISSED|FLAGGED|ANCHOR)|scan error:)' "$1" | LC_ALL=C sort -u || true; }
 failures "$work/match.txt" >"$work/failures.txt"
 cp "$copy/scripts/ct-taint.py" "$work/ct-taint.py"
 named=("$@")
-[ "$#" -gt 0 ] || named=($(basename -s .scan scripts/ct-scans/*.scan))
+[ "$#" -gt 0 ] || mapfile -t named < <(basename -s .scan scripts/ct-scans/*.scan)
 for name in $(python3 scripts/ct-selftest.py --list-mutants --gate); do
   python3 scripts/ct-selftest.py --mutant "$name" "$copy/scripts/ct-taint.py"
   (cd "$copy" && ./scripts/ct-check.sh "${named[@]}") >"$work/scan-$name.log" 2>&1 || true
   python3 scripts/ct-plants.py match "$work/lines.tsv" "$work/scan-$name.log" "$@" \
     >"$work/match-$name.txt" || true
-  caught=$(failures "$work/match-$name.txt" | comm -13 "$work/failures.txt" - |
+  caught=$(failures "$work/match-$name.txt" | LC_ALL=C comm -13 "$work/failures.txt" - |
     sed -E 's/^scan error: ([^,]+),.*/\1:scan-error/; s/^(\S+) .*/\1/' | sort -u | tr '\n' ' ')
   if [ -n "$caught" ]; then
     echo "mutant $name: killed by $caught"

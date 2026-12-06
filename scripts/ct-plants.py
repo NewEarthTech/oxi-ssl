@@ -155,6 +155,12 @@ def match(lines_path, log_path, scans):
         if finding and scan:
             path, number = finding.group(1), int(finding.group(2))
             hit = [pid for (file, n), pid in where.items() if n == number and path.endswith(file)]
+            # A plant in code that a scan reaches outside its scope shows at
+            # the scoped call, with the plant's own line at the end.
+            away = re.search(r' at (\S+):(\d+)$', finding.group(4))
+            if not hit and away:
+                hit = [pid for (file, n), pid in where.items()
+                       if n == int(away.group(2)) and away.group(1).endswith(file)]
             for pid in hit:
                 caught[pid][(scan, target)].append(finding.group(4))
             if not hit:
