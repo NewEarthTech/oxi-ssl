@@ -13,7 +13,7 @@ Every behavior below was found by running the two oracle binaries, and both rele
 - **DH** keys use `dhKeyAgreement` (1.2.840.113549.1.3.1) with PKCS #3's `DHParameter { prime, base, privateValueLength OPTIONAL }`; **DHX** keys use `dhpublicnumber` (1.2.840.10046.2.1) with X9.42's `DomainParameters { p, g, q, j OPTIONAL, validationParms OPTIONAL }`. `O list -public-key-algorithms` names them `DH`/`dhKeyAgreement` and `DHX`/`X9.42 DH`/`dhpublicnumber`.
 - The private key is an INTEGER in the PKCS#8 OCTET STRING, the public key an INTEGER in the SPKI BIT STRING, both in their fewest octets; PKCS#8 is version 0 without a public key. A DHX key of a named group carries the group's `q`; a DH key never does.
 - Parameters files are labeled `DH PARAMETERS` (PKCS #3) and `X9.42 DH PARAMETERS`. `O pkeyparam` reads either; it has no `-inform`.
-- `j` and `validationParms` are kept as read: a file with them round-trips through `O pkeyparam`, and a key generated from it carries them into its PKCS#8 and SPKI. A `j` that is not `(p - 1) / q` loads and fails only `O pkeyparam -check` ("check invalid j value").
+- `j` and `validationParms` are kept as read: a file with them round-trips through `O pkeyparam`, and a key generated from it carries them into its PKCS#8 and SPKI. That holds for a named group too: ffdhe2048's X9.42 parameters with `j = 2` and a seed come back with both. A `j` that is not `(p - 1) / q` loads and fails only `O pkeyparam -check` ("check invalid j value").
 - **privateValueLength.** `-pkeyopt priv_len:N` writes it into the key's parameters, private and public; `O pkey` keeps it when it rewrites a key. A key generated from parameters that carry one does not (`O genpkey -paramfile`), and does not use it either. Values from -2^31 + 1 to 2^31 − 1 load and round-trip, −1 included; 0 loads and is dropped when written; 2^31 and −2^31 fail ("unsupported"). oxi-ssl keeps 1 to 2^31 − 1, drops 0, and refuses negative values.
 
 ## Private keys
@@ -47,7 +47,8 @@ OpenSSL loads parameters with almost no checks and refuses them later. oxi-ssl r
 | `p` of 10001 bits | yes | modulus too large | modulus too large |
 | `g` of 0, 1, `p - 1`, `p`, `p + 1` | yes | not suitable generator | ok |
 | `g` negative | 4.1.1 no ("unsupported"), 3.5.10 yes | 3.5.10: ok | 3.5.10: ok |
-| `q` not dividing `p - 1`, even, or 1 | yes | not suitable generator, check q not prime, check invalid q value | not suitable generator or BN lib |
+| `q` not dividing `p - 1`, or 1 | yes | not suitable generator, check q not prime, check invalid q value | not suitable generator or BN lib |
+| `q` even: `2 q`, which divides `p - 1` and has `g^(2 q) = 1` | yes | check q not prime | BN lib |
 | `q > p` | yes | check invalid q value | BN lib |
 | `g` not of order `q` | yes | not suitable generator | not suitable generator |
 | `j` not `(p - 1) / q` | yes | check invalid j value | ok |
