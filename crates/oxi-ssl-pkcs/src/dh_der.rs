@@ -534,7 +534,7 @@ pub(crate) fn public_key_bytes(key: &dh::PublicKey) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
-    use oxi_ssl_asn1::Writer;
+    use oxi_ssl_asn1::{BitString, Writer};
     use oxi_ssl_pkey::dh::{self, Group};
 
     use super::{DhParameters, Pkcs3};
@@ -574,15 +574,68 @@ mod tests {
             panic!("reads 2^31 - 1");
         };
         assert_eq!(parameters.private_value_length(), Some((1 << 31) - 1));
-        assert_eq!(
-            DhParameters::from_pkcs3_der(&pkcs3(&p, Some(1 << 31))).err(),
-            Some(Error::InvalidParameters)
-        );
+        // 2^32 takes five octets, which a 32-bit read would wrap to 0.
+        for length in [1 << 31, 1 << 32, (1 << 32) + 7, 1 << 40] {
+            assert_eq!(
+                DhParameters::from_pkcs3_der(&pkcs3(&p, Some(length))).err(),
+                Some(Error::InvalidParameters),
+                "{length}"
+            );
+        }
         assert_eq!(
             Pkcs3::new(Group::Ffdhe2048.params())
                 .with_private_value_length(1 << 31)
                 .err(),
             Some(Error::InvalidParameters)
+        );
+    }
+
+    /// A DomainParameters of `dh_2048_224`'s values, with the INTEGERs
+    /// `inside` added to validationParms and `after` after it.
+    fn x942(inside: &[u8], after: &[u8]) -> alloc::vec::Vec<u8> {
+        let params = Group::Dh2048_224.params();
+        let mut writer = Writer::new();
+        writer.sequence(|w| {
+            w.unsigned_integer(&params.p());
+            w.unsigned_integer(&params.g());
+            w.unsigned_integer(&params.q().unwrap_or_default());
+            w.sequence(|w| {
+                w.write(&BitString::new(0, &[0x5e; 28]).expect("a seed"));
+                w.unsigned_integer(&[7]);
+                for value in inside {
+                    w.unsigned_integer(&[*value]);
+                }
+            });
+            for value in after {
+                w.unsigned_integer(&[*value]);
+            }
+        });
+        writer.into_vec()
+    }
+
+    #[test]
+    fn fields_past_the_last_are_refused() {
+        let trailing = Some(Error::Der(oxi_ssl_asn1::Error::TrailingData));
+        let p = Group::Ffdhe2048.params().p();
+        let mut pkcs3_trailing = Writer::new();
+        pkcs3_trailing.sequence(|w| {
+            w.unsigned_integer(&p);
+            w.unsigned_integer(&[2]);
+            w.unsigned_integer(&[1, 0]);
+            w.unsigned_integer(&[7]);
+        });
+        assert_eq!(
+            DhParameters::from_pkcs3_der(&pkcs3_trailing.into_vec()).err(),
+            trailing
+        );
+        assert!(DhParameters::from_x942_der(&x942(&[], &[])).is_ok());
+        assert_eq!(
+            DhParameters::from_x942_der(&x942(&[], &[9])).err(),
+            trailing
+        );
+        assert_eq!(
+            DhParameters::from_x942_der(&x942(&[9], &[])).err(),
+            trailing
         );
     }
 }

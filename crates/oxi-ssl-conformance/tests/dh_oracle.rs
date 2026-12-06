@@ -22,6 +22,7 @@ use std::process::Stdio;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use oxi_ssl::asn1::{BitString, ObjectIdentifier, Writer};
+use oxi_ssl::bignum::Uint;
 use oxi_ssl::pkcs::{DecodeOptions, DhParameters, Error, Pkcs3, PrivateKey, PublicKey, X942};
 use oxi_ssl::pkey::dh::{self, Group, PublicKeyProblem};
 use oxi_ssl::rand::{self, Rng};
@@ -39,6 +40,18 @@ impl Rng for TestRng {
             z ^= z >> 31;
             chunk.copy_from_slice(&z.to_be_bytes()[..chunk.len()]);
         }
+        Ok(())
+    }
+}
+
+/// A generator that hands out the same bytes for every draw, so that key
+/// generation draws a chosen candidate.
+struct Fixed(Vec<u8>);
+
+impl Rng for Fixed {
+    fn fill_bytes(&mut self, dest: &mut [u8]) -> Result<(), rand::Error> {
+        assert_eq!(dest.len(), self.0.len(), "a draw of the candidate's length");
+        dest.copy_from_slice(&self.0);
         Ok(())
     }
 }
@@ -409,21 +422,116 @@ fn our_keys_pass_the_oracle_check_and_come_back_unchanged() {
     eprintln!("dh keys the oracle checks: {checked}");
 }
 
-/// Our keys' private values never exceed the default length, and reach it,
-/// as the oracle's do; a group whose q is shorter than that length, RFC
-/// 5114's 224-bit one, draws below q, which seldom leaves its top bit set.
+/// The parameters a private value is drawn for in each case below: every
+/// named group at its default length, and the FB parameters with q, which
+/// draw below q whatever the length.
+fn draw_cases() -> Vec<(String, dh::Params, usize)> {
+    let (p, g, q) = fb_parameters();
+    let mut cases: Vec<_> = Group::ALL
+        .into_iter()
+        .map(|group| {
+            (
+                group.name().to_string(),
+                group.params(),
+                group.default_private_bits(),
+            )
+        })
+        .collect();
+    let fb = dh::Params::new(&p, &g, Some(&q)).expect("FB parameters");
+    cases.push(("FB".into(), fb, bit_length(&q)));
+    cases
+}
+
+/// `M = min(2^bits, q)`, below which SP 800-56A Rev. 3, section 5.6.1.1.4,
+/// draws a private value of `bits` bits.
+fn draw_bound(params: &dh::Params, bits: usize) -> Uint {
+    let q = Uint::from_be_bytes(&params.q().expect("q"));
+    if bits >= q.bits_vartime() {
+        return q;
+    }
+    let mut bytes = vec![0u8; bits / 8 + 1];
+    bytes[0] = 1 << (bits % 8);
+    Uint::from_be_bytes(&bytes)
+}
+
+/// `value` big-endian at `len` bytes.
+fn be(value: &Uint, len: usize) -> Vec<u8> {
+    value.to_be_bytes(len).expect("fits")
+}
+
+/// The largest candidate the draw keeps, `M - 2`, gives the largest private
+/// value, `M - 1`, and the next, `M - 1`, is never kept: in every named
+/// group that value has exactly the default length, and with the FB
+/// parameters it is q - 1.
+#[test]
+fn the_largest_candidate_gives_the_largest_private_value() {
+    for (name, params, bits) in draw_cases() {
+        let bound = draw_bound(&params, bits);
+        let candidate = |less: u64| {
+            let mut c = bound.clone();
+            c.sub_assign(&Uint::from_u64(less, 1));
+            Fixed(be(&c, bits.div_ceil(8)))
+        };
+        let key = dh::PrivateKey::generate(&params, &mut candidate(2)).expect("kept");
+        let mut largest = bound.clone();
+        largest.sub_assign(&Uint::one(1));
+        assert_eq!(
+            key.to_bytes().as_bytes(),
+            be(&largest, params.size()),
+            "{name}"
+        );
+        assert_eq!(
+            dh::PrivateKey::generate(&params, &mut candidate(1)).err(),
+            Some(dh::Error::RandomnessRejected),
+            "{name}"
+        );
+    }
+}
+
+/// Of our private values, the share whose length is that of `M - 1` is
+/// close to what a uniform draw from `[1, M - 1]` gives, `(M - 2^(L - 1)) /
+/// (M - 1)` for that length `L`: about a half in every named group but
+/// `dh_2048_224`, whose q lies just above 2^223, and about a fifth with the
+/// FB parameters. A draw one bit short never reaches that length.
+#[test]
+fn private_value_lengths_follow_the_draw() {
+    let mut rng = TestRng(0x1e57_17e5);
+    for (name, params, bits) in draw_cases() {
+        let draws = if name == "FB" { 256 } else { 64 };
+        let bound = draw_bound(&params, bits);
+        let mut largest = bound.clone();
+        largest.sub_assign(&Uint::one(1));
+        let top = largest.bits_vartime();
+        let fraction = top_fraction(&bound, top);
+        let mut at_top = 0usize;
+        for _ in 0..draws {
+            let key = dh::PrivateKey::generate(&params, &mut rng).expect("generates");
+            let length = bit_length(key.to_bytes().as_bytes());
+            assert!(length <= top, "{name}: {length}");
+            at_top += usize::from(length == top);
+        }
+        let mean = draws as f64 * fraction;
+        let spread = 4.0 * (mean * (1.0 - fraction)).sqrt() + 1.0;
+        assert!(
+            (at_top as f64 - mean).abs() <= spread,
+            "{name}: {at_top} of {draws} at {top} bits, {mean:.1} expected"
+        );
+    }
+}
+
+/// `(M - 2^(top - 1)) / (M - 1)`, the share of `[1, M - 1]` whose length
+/// is `top`, the length of `M - 1`, to within a double's precision.
+fn top_fraction(bound: &Uint, top: usize) -> f64 {
+    let bytes = be(bound, (top + 1).div_ceil(8) + 1);
+    let scaled = bytes
+        .iter()
+        .fold(0f64, |acc, &byte| acc * 256.0 + f64::from(byte))
+        / 2f64.powi(top as i32);
+    (scaled - 0.5) / scaled
+}
+
 #[test]
 fn generated_lengths_match_the_oracle() {
-    let mut rng = TestRng(0x1e57_17e5);
-    for group in Group::ALL {
-        let params = group.params();
-        let mut longest = 0;
-        for _ in 0..48 {
-            let key = dh::PrivateKey::generate(&params, &mut rng).expect("generates");
-            longest = longest.max(bit_length(key.to_bytes().as_bytes()));
-        }
-        assert!(within_one_of_longest(longest, group), "{group}: {longest}");
-    }
     for oracle in oracles_or_skip("generated_lengths_match_the_oracle") {
         for group in [Group::Ffdhe2048, Group::Modp1536, Group::Dh2048_256] {
             let mut longest = 0;
@@ -431,21 +539,14 @@ fn generated_lengths_match_the_oracle() {
                 let key = read_private(&oracle_key(&oracle, "DH", group, &[]));
                 longest = longest.max(bit_length(dh_private(&key).to_bytes().as_bytes()));
             }
-            assert!(
-                within_one_of_longest(longest, group),
-                "{} {group}: {longest}",
+            assert_eq!(
+                longest,
+                group.default_private_bits(),
+                "{} {group}",
                 oracle.version
             );
         }
     }
-}
-
-/// Whether `longest` is the longest a private value in `group` can be, or
-/// one bit less.
-fn within_one_of_longest(longest: usize, group: Group) -> bool {
-    let q = group.params().q().expect("q");
-    let most = group.default_private_bits().min(bit_length(&q));
-    longest == most || longest + 1 == most
 }
 
 #[test]
@@ -708,6 +809,12 @@ fn parameters_are_checked_on_load_where_the_oracle_checks_them_later() {
     odd_10001[1250] = 1;
     let small_prime = [0x7f; 16];
     let fb_q_plus_2 = add_small(&fb_q, 2);
+    // A named group's p and g with a q that is not its own are no named
+    // group, and that q does not divide p - 1.
+    let dh224 = Group::Dh2048_224.params();
+    let (dh224_p, dh224_g) = (dh224.p(), dh224.g());
+    let dh224_q_plus_2 = add_small(&dh224.q().expect("q"), 2);
+    let ffdhe_q_plus_2 = add_small(&ffdhe.q().expect("q"), 2);
     // 2 q is even, divides p - 1, and g^(2 q) = 1: only its parity is wrong.
     let fb_2q = add_big(&fb_q, &fb_q);
     let p_minus_1 = sub_small(&p, 1);
@@ -778,6 +885,18 @@ fn parameters_are_checked_on_load_where_the_oracle_checks_them_later() {
             "q not dividing p - 1",
             "DHX",
             parameters_der(&[&fb_p, &fb_g, &fb_q_plus_2], &[]),
+            Error::Dh(D::InvalidSubgroupOrder),
+        ),
+        (
+            "ffdhe2048 with q + 2",
+            "DHX",
+            parameters_der(&[&p, &[2], &ffdhe_q_plus_2], &[]),
+            Error::Dh(D::InvalidSubgroupOrder),
+        ),
+        (
+            "dh_2048_224 with q + 2",
+            "DHX",
+            parameters_der(&[&dh224_p, &dh224_g, &dh224_q_plus_2], &[]),
             Error::Dh(D::InvalidSubgroupOrder),
         ),
         (
@@ -962,6 +1081,22 @@ fn a_shared_secret_of_one_is_refused_by_both() {
             assert!(refused.contains("invalid secret"), "{refused}");
         }
     }
+}
+
+/// Private values for parameters without q have 160 bits at least, twice
+/// `dh_1024_160`'s 80-bit strength; OpenSSL allows down to 1 bit
+/// (docs/research/dh-oracle.md).
+#[test]
+fn private_values_without_q_have_160_bits_at_least() {
+    let (p, g, _) = fb_parameters();
+    let params = dh::Params::new(&p, &g, None).expect("FB parameters without q");
+    let mut rng = TestRng(0x0160_0160);
+    assert_eq!(
+        dh::PrivateKey::generate_with_private_bits(&params, 159, &mut rng).err(),
+        Some(dh::Error::InvalidPrivateLength)
+    );
+    let key = dh::PrivateKey::generate_with_private_bits(&params, 160, &mut rng).expect("160");
+    assert_eq!(bit_length(key.to_bytes().as_bytes()), 160);
 }
 
 #[test]
