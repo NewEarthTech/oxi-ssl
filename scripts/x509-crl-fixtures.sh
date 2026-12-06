@@ -194,24 +194,38 @@ keyUsage=critical,keyCertSign,cRLSign
 subjectKeyIdentifier=hash
 authorityKeyIdentifier=keyid:always
 nameConstraints=critical,permitted;DNS:other.example
+[leaf-x]
+basicConstraints=CA:FALSE
+keyUsage=critical,digitalSignature
+extendedKeyUsage=serverAuth
+subjectAltName=DNS:leaf.example
+authorityKeyIdentifier=keyid:always
+crlDistributionPoints=dp-x
+[dp-x]
+fullname=URI:http://crl.example/x.crl
+CRLissuer=dirName:dir-x
+[dir-x]
+CN=X
 EOF
 mkdir -p "$top/inputs"
 cp "$cnf" "$top/inputs/crl.cnf"
 log "$top/inputs/crl.cnf" "extension sections for every certificate, written by the script"
 
-# cert NAME ALG:START ISSUER SECTION [subj=DN] [nb=TIME] [na=TIME] [serial=N]: a
-# certificate for the key ALG-START, signed by certificate ISSUER (- for
-# self-signed) with extensions from SECTION. Serial numbers are given.
+# cert NAME ALG:START ISSUER SECTION [subj=DN] [nb=TIME] [na=TIME] [serial=N]
+# [cnf=FILE]: a certificate for the key ALG-START, signed by certificate
+# ISSUER (- for self-signed) with extensions from SECTION of FILE (the
+# script's sections by default). Serial numbers are given.
 declare -A keyof algof
 cert() {
   local name=$1 spec=$2 issuer=$3 section=$4; shift 4
-  local cnb=$nb cna=$na serial=1 subj=/CN=${name//+/-} kv
+  local cnb=$nb cna=$na serial=1 subj=/CN=${name//+/-} ccnf=$cnf kv
   for kv; do
     case $kv in
       subj=*) subj=${kv#subj=} ;;
       nb=*) cnb=${kv#nb=} ;;
       na=*) cna=${kv#na=} ;;
       serial=*) serial=${kv#serial=} ;;
+      cnf=*) ccnf=${kv#cnf=} ;;
       *) echo "cert $name: unknown option $kv" >&2; exit 1 ;;
     esac
   done
@@ -220,7 +234,7 @@ cert() {
   local sk=$k f=$tmp/certs/$name.pem salg
   if [ "$issuer" = - ]; then salg=$alg; else salg=${algof[$issuer]}; fi
   signer "$salg"
-  local common=(-set_serial "$serial" -set_subject "$subj" -not_before "$cnb" -not_after "$cna" "${sig[@]}" -extfile "$cnf" -extensions "$section" -out "$f")
+  local common=(-set_serial "$serial" -set_subject "$subj" -not_before "$cnb" -not_after "$cna" "${sig[@]}" -extfile "$ccnf" -extensions "$section" -out "$f")
   if [ "$issuer" = - ]; then
     o x509 -new -key "$sk" "${common[@]}"
   else
@@ -898,6 +912,118 @@ for c in capath capath-two; do
   done
   v "sources/$c" -crl_check
 done
+# review: the fix round's cases. Deltas whose deltaCRLIndicator or complete
+# CRL's number is negative (02 01 C8 is 200 written without its leading
+# zero), deltas with another AKID or IDP or the same number, IDPs that break
+# the profile, indirect CRLs' certificateIssuer, CRLs signed off the path by
+# a CA that only shares the issuer's name, and a -CAfile CRL block oxi-ssl
+# does not read (an explicit version 0).
+skid() { o x509 -in "$tmp/certs/$1.pem" -noout -ext subjectKeyIdentifier | tail -1 | tr -d ' :\n'; }
+# gns ITEM...: GeneralNames DER in hex; ITEM is dir:CN for a directoryName
+# CN=CN (UTF8String) or uri:TEXT.
+gns() {
+  python3 -I -c '
+import sys
+def t(tag, body):
+    n = len(body)
+    return bytes([tag]) + (bytes([n]) if n < 128 else bytes([0x81, n])) + body
+out = b""
+for item in sys.argv[1:]:
+    kind, _, text = item.partition(":")
+    if kind == "dir":
+        name = t(0x30, t(0x31, t(0x30, bytes.fromhex("0603550403") + t(0x0C, text.encode()))))
+        out += t(0xA4, name)
+    else:
+        out += t(0x86, text.encode())
+print(t(0x30, out).hex())' "$@"
+}
+A=0603551d23; I=0603551d1d; P=0603551d1c; R=0603551d15
+akid() { printf '30168014%s' "$(skid "$1")"; }
+cert int-namesake ED25519:90 - root serial=7 subj=/CN=int
+printf '[copy]\nbasicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign,cRLSign\nsubjectKeyIdentifier=%s\nauthorityKeyIdentifier=none\n' "$(skid int)" > "$tmp/copy.cnf"
+cp "$tmp/copy.cnf" "$top/inputs/copy.cnf"
+log "$top/inputs/copy.cnf" "the extension section of int-copy, a self-signed CN=int whose subjectKeyIdentifier is int's, written by the script"
+cert int-copy ED25519:90 - copy serial=8 subj=/CN=int cnf="$tmp/copy.cnf"
+cert root-b ED25519:95 - root serial=1 subj=/CN=rootB
+cert int-b ED25519:96 root-b ca serial=21 subj=/CN=int
+cert x ED25519:110 root ca serial=3 subj=/CN=X
+cert leaf-x ED25519:30 int leaf-x serial=4
+cert root-y ED25519:115 - root serial=1 subj=/CN=rootY
+cert x-y ED25519:110 root-y ca serial=42 subj=/CN=X
+T1=260101000000Z; T2=260201000000Z; T3=260301000000Z; NA=360101000000Z
+rc() { craft "$tmp/$1.pem" "$2" "{'version':1,'this':'$3','next':'$NA','entries':[$4],'exts':[$5]}"; }
+rc r-base200 int $T1 "(4,'$T3',None)" "('$N',False,'020200c8'),('$F',False,'$FV')"
+rc r-delta-neg int $T3 "" "('$N',False,'020200c9'),('$D',True,'0201c8')"
+rc r-base1 int $T1 "(4,'$T3',None)" "('$N',False,'020101')"
+rc r-delta-ff int $T3 "" "('$N',False,'020102'),('$D',True,'0201ff')"
+rc r-hold1f int $T1 "(4,'$T3',[('$R',False,'0a0106')])" "('$N',False,'020101'),('$F',False,'$FV')"
+rc r-kc2f int $T1 "(4,'$T3',[('$R',False,'0a0101')])" "('$N',False,'020102'),('$F',False,'$FV')"
+rc r-d2-remove-akid int $T2 "(4,'$T3',[('$R',False,'0a0108')])" "('$N',False,'020102'),('$D',True,'020101'),('$A',False,'$(akid int)')"
+rc r-d2-remove-idp int $T2 "(4,'$T3',[('$R',False,'0a0108')])" "('$N',False,'020102'),('$D',True,'020101'),('$P',True,'30038101ff')"
+rc r-d2-remove-same int $T2 "(4,'$T3',[('$R',False,'0a0108')])" "('$N',False,'020102'),('$D',True,'020101')"
+rc r-neg-complete int $T1 "" "('$N',False,'0201c8'),('$F',False,'$FV')"
+rc r-neg-delta int $T2 "(4,'$T3',None)" "('$N',False,'020200c9'),('$D',True,'0201c8')"
+rc r-neg-delta-proper int $T2 "(4,'$T3',None)" "('$N',False,'020200c9'),('$D',True,'020101')"
+rc r-idp-two-flags int $T1 "" "('$N',False,'020101'),('$P',True,'30068101ff8201ff')"
+rc r-idp-empty int $T1 "" "('$N',False,'020101'),('$P',True,'3000')"
+ind() { rc "$1" x $T1 "$2" "('$P',True,'30038401ff')"; }
+ind r-x-second-dn "(4,'$T3',[('$I',True,'$(gns dir:other dir:int)')])"
+ind r-x-uri-only "(17,'$T3',[('$I',True,'$(gns dir:int)')]),(4,'$T3',[('$I',True,'$(gns uri:http://other.example/)')])"
+ind r-x-malformed "(17,'$T3',[('$I',True,'$(gns dir:int)')]),(4,'$T3',[('$I',True,'3003020105')])"
+ind r-x-inherits-int "(17,'$T3',[('$I',True,'$(gns dir:int)')]),(4,'$T3',None)"
+ind r-x-uri-ends-run "(17,'$T3',[('$I',True,'$(gns dir:int)')]),(18,'$T3',[('$I',True,'$(gns uri:http://other.example/)')]),(4,'$T3',None)"
+rc r-xy x-y $T1 "" "('$P',True,'30038401ff')"
+rc r-namesake int-namesake $T3 "" "('$N',False,'020101')"
+rc r-namesake-akid int-namesake $T3 "" "('$N',False,'020102'),('$A',False,'$(akid int-namesake)')"
+rc r-copy int-copy $T3 "" "('$N',False,'020101')"
+rc r-copy-akid int-copy $T3 "" "('$N',False,'020101'),('$A',False,'$(akid int)')"
+rc r-int-akid int $T1 "(4,'$T3',None)" "('$N',False,'020101'),('$A',False,'$(akid int)')"
+rc r-intb-akid int-b $T3 "" "('$N',False,'020109'),('$A',False,'$(akid int-b)')"
+craft "$tmp/r-v0.pem" int "{'version':0,'this':'$T1','next':'$NA','entries':[(4,'$T3',None)],'exts':None}"
+mkcase delta/negative-base-alone root int leaf a="$tmp/r-delta-neg.pem"
+v delta/negative-base-alone -crl_check $(crls a)
+mkcase delta/negative-base-after-base root int leaf a="$tmp/r-base200.pem" b="$tmp/r-delta-neg.pem"
+v delta/negative-base-after-base -crl_check $(crls a b)
+v delta/negative-base-after-base -crl_check -use_deltas $(crls a b)
+mkcase delta/negative-base-minus-one root int leaf a="$tmp/r-base1.pem" b="$tmp/r-delta-ff.pem"
+v delta/negative-base-minus-one -crl_check $(crls a b)
+for c in other-akid:r-hold1f:akid other-idp:r-hold1f:idp same-number:r-kc2f:same; do
+  IFS=: read -r name first delta <<< "$c"
+  mkcase "delta/remove-$name" root int leaf a="$tmp/$first.pem" b="$tmp/r-d2-remove-$delta.pem"
+  v "delta/remove-$name" -crl_check -use_deltas $(crls a b)
+done
+mkcase delta/negative-complete-number root int leaf a="$tmp/r-neg-complete.pem" b="$tmp/r-neg-delta.pem"
+v delta/negative-complete-number -crl_check -use_deltas $(crls a b)
+mkcase delta/negative-complete-number-proper-delta root int leaf a="$tmp/r-neg-complete.pem" b="$tmp/r-neg-delta-proper.pem"
+v delta/negative-complete-number-proper-delta -crl_check -use_deltas $(crls a b)
+for c in two-flags empty; do
+  mkcase "scope/idp-$c" root int leaf a="$tmp/r-idp-$c.pem"
+  v "scope/idp-$c" -crl_check $(crls a)
+done
+for c in second-dn uri-only malformed inherits-int uri-ends-run; do
+  mkcase "indirect/$c" root "int x" leaf-x a="$tmp/r-x-$c.pem"
+  v "indirect/$c" -crl_check -extended_crl $(crls a)
+done
+mkcase indirect/x-under-other-anchor "root root-y" "int x-y" leaf-x a="$tmp/r-xy.pem"
+run1 indirect/x-under-other-anchor -crl_check -extended_crl $(crls a)
+mkcase anchor/namesake leaf int-namesake leaf a="$tmp/r-namesake.pem" b="$tmp/int-rev.pem"
+v anchor/namesake -crl_check -partial_chain $(crls a b)
+mkcase anchor/namesake-alone leaf int-namesake leaf a="$tmp/r-namesake.pem"
+v anchor/namesake-alone -crl_check -partial_chain $(crls a)
+mkcase anchor/key-id-copy leaf int-copy leaf a="$tmp/r-copy.pem" b="$tmp/int-rev.pem"
+v anchor/key-id-copy -crl_check -partial_chain $(crls a b)
+mkcase anchor/key-id-copy-akid leaf int-copy leaf a="$tmp/r-copy-akid.pem" b="$tmp/int-rev.pem"
+v anchor/key-id-copy-akid -crl_check -partial_chain $(crls a b)
+mkcase anchor/name-collision leaf int-b leaf a="$tmp/r-int-akid.pem" b="$tmp/r-intb-akid.pem"
+v anchor/name-collision -crl_check -partial_chain $(crls a b)
+mkcase anchor/name-collision-both leaf "int int-b" leaf a="$tmp/r-int-akid.pem" b="$tmp/r-intb-akid.pem"
+v anchor/name-collision-both -crl_check -partial_chain $(crls a b)
+mkcase issuer/namesake-akid-signs-clean root "int int-namesake" leaf a="$tmp/int-rev.pem" b="$tmp/r-namesake-akid.pem"
+v issuer/namesake-akid-signs-clean -crl_check $(crls a b)
+v issuer/namesake-akid-signs-clean -crl_check -extended_crl $(crls a b)
+mkcase sources/cafile-unreadable-crl root int leaf
+cat "$tmp/r-v0.pem" >> "$top/revocation/sources/cafile-unreadable-crl/trusted.pem"
+run1 sources/cafile-unreadable-crl
 # family: a revoked leaf under every signing family's CRL
 fseed=300
 for f in ML-DSA-44 ML-DSA-65 ML-DSA-87 SLH-DSA-SHA2-128f SLH-DSA-SHAKE-128f ED25519 ED448 P-256 P-384 P-521 RSA RSA-PSS RSA+PSS; do

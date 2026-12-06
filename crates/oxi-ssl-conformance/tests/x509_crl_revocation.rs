@@ -70,6 +70,60 @@ const DIFFERENCES: &[(&str, &str, &str, &str)] = &[
         "-no_check_time",
         "openssl-verification-options(1): -no_check_time suppresses the certificates' validity checks too, as 4.1.1 does; 3.5.10 reports the expired leaf (10)",
     ),
+    (
+        "*",
+        "revocation/delta/negative-complete-number",
+        "-use_deltas",
+        "RFC 5280 section 5.2.3: a CRL number is an INTEGER (0..MAX), so a complete CRL whose number is negative cannot be matched with its deltas and is not used when deltas are (3), and a delta whose base is negative is never applied; both oracles compare the numbers as signed integers and apply the delta, which revokes (23)",
+    ),
+    (
+        "*",
+        "revocation/delta/negative-complete-number-proper-delta",
+        "-use_deltas",
+        "RFC 5280 section 5.2.3, as above: the complete CRL's negative number cannot be matched with a delta, so the CRL is not used when deltas are (3); both oracles compare it as a signed integer, find the delta's base above it, and use the complete CRL alone",
+    ),
+    (
+        "*",
+        "revocation/indirect/malformed",
+        "-extended_crl",
+        "RFC 5280 section 5.3: a CRL with a critical entry extension that cannot be processed must not be used, so a certificateIssuer that does not decode makes the CRL unusable (36); both oracles let that entry belong to no issuer and use the CRL",
+    ),
+    (
+        "*",
+        "revocation/anchor/key-id-copy",
+        "-partial_chain",
+        "the target is the trust anchor under -partial_chain, and RFC 5280 section 6.1 starts below the anchor, so nothing above it is read; the namesake's key does not verify the target, so its CRL is not used and the real issuer is absent (3 under -crl_check, and no check under -crl_check_all); both oracles build past the trusted target to the namesake and fail the target's signature (7), with or without CRL options",
+    ),
+    (
+        "*",
+        "revocation/anchor/key-id-copy-akid",
+        "-partial_chain",
+        "as anchor/key-id-copy: the CRL names the real issuer's key identifier, which the namesake copies, but its key does not verify the target (3); both oracles fail the target's signature with the namesake (7)",
+    ),
+    (
+        "3.5.10",
+        "revocation/anchor/namesake",
+        "-partial_chain",
+        "the namesake's key does not verify the target and the real issuer is absent, so no CRL can be used (3), as 4.1.1 says, and 4.1.1 checks no trust anchor under -crl_check_all; 3.5.10 takes the target itself for the CRL's issuer and finds its keyUsage without cRLSign (35), under both options",
+    ),
+    (
+        "3.5.10",
+        "revocation/anchor/namesake-alone",
+        "-partial_chain",
+        "as anchor/namesake: 3, and no check under -crl_check_all, as 4.1.1 says; 3.5.10 answers 35 under both options",
+    ),
+    (
+        "3.5.10",
+        "revocation/anchor/name-collision",
+        "-partial_chain",
+        "the other CA named int has another key identifier than the target's authority key identifier, and the target's issuer is absent, so no CRL can be used (3), as 4.1.1 says, and no check under -crl_check_all; 3.5.10 answers 35 under both options, as for anchor/namesake",
+    ),
+    (
+        "3.5.10",
+        "revocation/anchor/name-collision-both",
+        "-crl_check_all",
+        "4.1.1 checks no trust anchor under -crl_check_all, the target anchored by -partial_chain included; 3.5.10 checks the anchored target and finds it revoked (23)",
+    ),
 ];
 
 /// One error line: the number, the depth and the text.
