@@ -14,9 +14,11 @@
 //!   WaitChangeCipherSpec ─ChangeCipherSpec→ WaitFinished ─Finished→ connected
 //! ```
 //!
-//! The server follows the client's preferences for the suite, the group,
-//! and the signature scheme, as OpenSSL does unless told otherwise
-//! (SSL_CTX_set_options(3), `SSL_OP_SERVER_PREFERENCE`), and takes only
+//! The server picks the suite in its own order of preference, which puts
+//! ChaCha20-Poly1305 first by default, where OpenSSL's follows the
+//! client's order unless told otherwise (SSL_CTX_set_options(3),
+//! `SSL_OP_CIPHER_SERVER_PREFERENCE`). It follows the client's preferences
+//! for the group and the signature scheme, as OpenSSL does, and takes only
 //! what its configuration allows. It resumes a session from a ticket it
 //! sealed (RFC 5077) or from its session cache (RFC 5246 §7.4.1.2), and
 //! only a session with the extended master secret (RFC 7627 §5.3); after a
@@ -397,11 +399,13 @@ fn full_handshake(
     // Whether a suite the server could otherwise run wanted a group, so a
     // ClientHello with no group in common is told so.
     let mut wanted_group = false;
-    let (suite, plan) = hello
-        .cipher_suites
+    // The server's order, which puts ChaCha20-Poly1305 first by default,
+    // not the client's (ServerConfigBuilder::tls12_cipher_suites).
+    let (suite, plan) = config
+        .tls12_cipher_suites()
         .iter()
-        .filter_map(Tls12CipherSuite::from_code)
-        .filter(|suite| config.tls12_cipher_suites().contains(suite))
+        .copied()
+        .filter(|suite| offer.suites.contains(suite.code()))
         .find_map(|suite| {
             let kx = suite.key_exchange();
             let signing = match suite.authentication() {

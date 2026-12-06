@@ -196,9 +196,14 @@ macro_rules! tls12_suites {
         /// the server, its record protection, and its PRF's hash.
         ///
         /// These are the suites of OpenSSL 4.1.1's DEFAULT list without the
-        /// DHE and SRP ones, in its order, then the AES-CCM suites its ALL
-        /// list adds, in that list's order. The PSK suites run only with a
-        /// pre-shared key configured. The type is non-exhaustive.
+        /// SRP ones, then the AES-CCM suites its ALL list adds, in that
+        /// list's order. They keep OpenSSL's order except that the
+        /// ChaCha20-Poly1305 suites come first: this crate has no AES-NI,
+        /// which would need `unsafe`, so its AES-256-GCM protects 16 KiB
+        /// records 36 to 49 times slower than OpenSSL's, and
+        /// ChaCha20-Poly1305 gives up nothing in security (ADR 0011). The
+        /// PSK suites run only
+        /// with a pre-shared key configured. The type is non-exhaustive.
         #[non_exhaustive]
         #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
         pub enum Tls12CipherSuite {
@@ -206,8 +211,9 @@ macro_rules! tls12_suites {
         }
 
         impl Tls12CipherSuite {
-            /// Every suite, those of OpenSSL 4.1.1's DEFAULT list in its
-            /// order, then the AES-CCM ones.
+            /// Every suite: those of OpenSSL 4.1.1's DEFAULT list, the
+            /// ChaCha20-Poly1305 ones first and the rest in its order, then
+            /// the AES-CCM ones.
             pub const ALL: &'static [Self] = &[$(Self::$variant,)*];
 
             /// The IANA code point.
@@ -286,18 +292,26 @@ const fn ccm(key_len: usize, tag_len: usize) -> RecordCipher {
 }
 
 tls12_suites! {
-    /// `TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384` (0xC02C, RFC 5289).
-    EcdheEcdsaAes256GcmSha384 = 0xc02c, "TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384", "ECDHE-ECDSA-AES256-GCM-SHA384", Ecdhe, Ecdsa, AES256_GCM, Sha384;
-    /// `TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384` (0xC030, RFC 5289).
-    EcdheRsaAes256GcmSha384 = 0xc030, "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384", "ECDHE-RSA-AES256-GCM-SHA384", Ecdhe, Rsa, AES256_GCM, Sha384;
-    /// `TLS_DHE_RSA_WITH_AES_256_GCM_SHA384` (0x009F, RFC 5288).
-    DheRsaAes256GcmSha384 = 0x009f, "TLS_DHE_RSA_WITH_AES_256_GCM_SHA384", "DHE-RSA-AES256-GCM-SHA384", Dhe, Rsa, AES256_GCM, Sha384;
     /// `TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256` (0xCCA9, RFC 7905).
     EcdheEcdsaChaCha20Poly1305 = 0xcca9, "TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256", "ECDHE-ECDSA-CHACHA20-POLY1305", Ecdhe, Ecdsa, CHACHA, Sha256;
     /// `TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256` (0xCCA8, RFC 7905).
     EcdheRsaChaCha20Poly1305 = 0xcca8, "TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256", "ECDHE-RSA-CHACHA20-POLY1305", Ecdhe, Rsa, CHACHA, Sha256;
     /// `TLS_DHE_RSA_WITH_CHACHA20_POLY1305_SHA256` (0xCCAA, RFC 7905).
     DheRsaChaCha20Poly1305 = 0xccaa, "TLS_DHE_RSA_WITH_CHACHA20_POLY1305_SHA256", "DHE-RSA-CHACHA20-POLY1305", Dhe, Rsa, CHACHA, Sha256;
+    /// `TLS_RSA_PSK_WITH_CHACHA20_POLY1305_SHA256` (0xCCAE, RFC 7905).
+    RsaPskChaCha20Poly1305 = 0xccae, "TLS_RSA_PSK_WITH_CHACHA20_POLY1305_SHA256", "RSA-PSK-CHACHA20-POLY1305", RsaPsk, Rsa, CHACHA, Sha256;
+    /// `TLS_DHE_PSK_WITH_CHACHA20_POLY1305_SHA256` (0xCCAD, RFC 7905).
+    DhePskChaCha20Poly1305 = 0xccad, "TLS_DHE_PSK_WITH_CHACHA20_POLY1305_SHA256", "DHE-PSK-CHACHA20-POLY1305", DhePsk, Psk, CHACHA, Sha256;
+    /// `TLS_ECDHE_PSK_WITH_CHACHA20_POLY1305_SHA256` (0xCCAC, RFC 7905).
+    EcdhePskChaCha20Poly1305 = 0xccac, "TLS_ECDHE_PSK_WITH_CHACHA20_POLY1305_SHA256", "ECDHE-PSK-CHACHA20-POLY1305", EcdhePsk, Psk, CHACHA, Sha256;
+    /// `TLS_PSK_WITH_CHACHA20_POLY1305_SHA256` (0xCCAB, RFC 7905).
+    PskChaCha20Poly1305 = 0xccab, "TLS_PSK_WITH_CHACHA20_POLY1305_SHA256", "PSK-CHACHA20-POLY1305", Psk, Psk, CHACHA, Sha256;
+    /// `TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384` (0xC02C, RFC 5289).
+    EcdheEcdsaAes256GcmSha384 = 0xc02c, "TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384", "ECDHE-ECDSA-AES256-GCM-SHA384", Ecdhe, Ecdsa, AES256_GCM, Sha384;
+    /// `TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384` (0xC030, RFC 5289).
+    EcdheRsaAes256GcmSha384 = 0xc030, "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384", "ECDHE-RSA-AES256-GCM-SHA384", Ecdhe, Rsa, AES256_GCM, Sha384;
+    /// `TLS_DHE_RSA_WITH_AES_256_GCM_SHA384` (0x009F, RFC 5288).
+    DheRsaAes256GcmSha384 = 0x009f, "TLS_DHE_RSA_WITH_AES_256_GCM_SHA384", "DHE-RSA-AES256-GCM-SHA384", Dhe, Rsa, AES256_GCM, Sha384;
     /// `TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256` (0xC02B, RFC 5289).
     EcdheEcdsaAes128GcmSha256 = 0xc02b, "TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256", "ECDHE-ECDSA-AES128-GCM-SHA256", Ecdhe, Ecdsa, AES128_GCM, Sha256;
     /// `TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256` (0xC02F, RFC 5289).
@@ -332,18 +346,10 @@ tls12_suites! {
     RsaPskAes256GcmSha384 = 0x00ad, "TLS_RSA_PSK_WITH_AES_256_GCM_SHA384", "RSA-PSK-AES256-GCM-SHA384", RsaPsk, Rsa, AES256_GCM, Sha384;
     /// `TLS_DHE_PSK_WITH_AES_256_GCM_SHA384` (0x00AB, RFC 5487).
     DhePskAes256GcmSha384 = 0x00ab, "TLS_DHE_PSK_WITH_AES_256_GCM_SHA384", "DHE-PSK-AES256-GCM-SHA384", DhePsk, Psk, AES256_GCM, Sha384;
-    /// `TLS_RSA_PSK_WITH_CHACHA20_POLY1305_SHA256` (0xCCAE, RFC 7905).
-    RsaPskChaCha20Poly1305 = 0xccae, "TLS_RSA_PSK_WITH_CHACHA20_POLY1305_SHA256", "RSA-PSK-CHACHA20-POLY1305", RsaPsk, Rsa, CHACHA, Sha256;
-    /// `TLS_DHE_PSK_WITH_CHACHA20_POLY1305_SHA256` (0xCCAD, RFC 7905).
-    DhePskChaCha20Poly1305 = 0xccad, "TLS_DHE_PSK_WITH_CHACHA20_POLY1305_SHA256", "DHE-PSK-CHACHA20-POLY1305", DhePsk, Psk, CHACHA, Sha256;
-    /// `TLS_ECDHE_PSK_WITH_CHACHA20_POLY1305_SHA256` (0xCCAC, RFC 7905).
-    EcdhePskChaCha20Poly1305 = 0xccac, "TLS_ECDHE_PSK_WITH_CHACHA20_POLY1305_SHA256", "ECDHE-PSK-CHACHA20-POLY1305", EcdhePsk, Psk, CHACHA, Sha256;
     /// `TLS_RSA_WITH_AES_256_GCM_SHA384` (0x009D, RFC 5288).
     RsaAes256GcmSha384 = 0x009d, "TLS_RSA_WITH_AES_256_GCM_SHA384", "AES256-GCM-SHA384", Rsa, Rsa, AES256_GCM, Sha384;
     /// `TLS_PSK_WITH_AES_256_GCM_SHA384` (0x00A9, RFC 5487).
     PskAes256GcmSha384 = 0x00a9, "TLS_PSK_WITH_AES_256_GCM_SHA384", "PSK-AES256-GCM-SHA384", Psk, Psk, AES256_GCM, Sha384;
-    /// `TLS_PSK_WITH_CHACHA20_POLY1305_SHA256` (0xCCAB, RFC 7905).
-    PskChaCha20Poly1305 = 0xccab, "TLS_PSK_WITH_CHACHA20_POLY1305_SHA256", "PSK-CHACHA20-POLY1305", Psk, Psk, CHACHA, Sha256;
     /// `TLS_RSA_PSK_WITH_AES_128_GCM_SHA256` (0x00AC, RFC 5487).
     RsaPskAes128GcmSha256 = 0x00ac, "TLS_RSA_PSK_WITH_AES_128_GCM_SHA256", "RSA-PSK-AES128-GCM-SHA256", RsaPsk, Rsa, AES128_GCM, Sha256;
     /// `TLS_DHE_PSK_WITH_AES_128_GCM_SHA256` (0x00AA, RFC 5487).
@@ -435,9 +441,11 @@ tls12_suites! {
 }
 
 impl Tls12CipherSuite {
-    /// The suites of OpenSSL 4.1.1's DEFAULT list that this crate runs, in
-    /// its order: [`ALL`](Self::ALL) without the AES-CCM suites, which that
-    /// list leaves out. A configuration offers these unless told otherwise.
+    /// The suites of OpenSSL 4.1.1's DEFAULT list that this crate runs,
+    /// the ChaCha20-Poly1305 ones first and the rest in its order:
+    /// [`ALL`](Self::ALL) without the AES-CCM suites, which that list leaves
+    /// out. A configuration offers these unless told otherwise, and a
+    /// server picks from them in this order.
     pub const DEFAULT: &'static [Self] = Self::ALL.split_at(53).0;
 
     /// The suite named `name`, as [`name`](Self::name) or
@@ -583,11 +591,16 @@ mod tests {
     ];
 
     #[test]
-    fn the_suites_are_openssl_4_1_1s_in_its_order() {
+    fn the_suites_are_openssl_4_1_1s_with_chacha20_poly1305_first() {
         let names = |suites: &[Tls12CipherSuite]| -> Vec<&str> {
             suites.iter().map(|suite| suite.openssl_name()).collect()
         };
-        assert_eq!(names(Tls12CipherSuite::DEFAULT), OPENSSL_DEFAULT);
+        let chacha = |name: &&str| name.contains("CHACHA20-POLY1305");
+        let first: Vec<&str> = OPENSSL_DEFAULT.iter().copied().filter(chacha).collect();
+        assert_eq!(first.len(), 7);
+        let then = OPENSSL_DEFAULT.iter().copied().filter(|name| !chacha(name));
+        let expected: Vec<&str> = first.iter().copied().chain(then).collect();
+        assert_eq!(names(Tls12CipherSuite::DEFAULT), expected);
         assert_eq!(
             names(&Tls12CipherSuite::ALL[Tls12CipherSuite::DEFAULT.len()..]),
             OPENSSL_CCM

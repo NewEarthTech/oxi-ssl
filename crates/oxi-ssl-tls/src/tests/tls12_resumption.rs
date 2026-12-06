@@ -318,7 +318,7 @@ fn a_resumption_in_another_suite_or_an_unoffered_echo_is_illegal_parameter() {
                 .tls12_cipher_suites(&suites)
                 .session_store(client_store)
         },
-        |s| s.protocol_versions(TLS12),
+        |s| s.protocol_versions(TLS12).tls12_cipher_suites(&suites),
     );
     let (mut client, mut server, hello) = resuming_hello(&pair, 110);
     server.receive(&hello, NOW).expect("resumes");
@@ -512,7 +512,7 @@ fn a_ticket_whose_clear_header_was_changed_is_passed_over() {
                 .tls12_cipher_suites(&suites)
                 .session_store(client_store)
         },
-        |s| s.protocol_versions(TLS12),
+        |s| s.protocol_versions(TLS12).tls12_cipher_suites(&suites),
     );
     handshake(&pair, 150);
     let mut session = store.take_tls12(None).expect("a session");

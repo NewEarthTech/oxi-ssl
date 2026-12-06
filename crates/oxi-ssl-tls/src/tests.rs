@@ -39,6 +39,19 @@ use crate::{
 
 pub(crate) const NOW: UnixTime = UnixTime(1_796_400_000);
 
+/// The TLS 1.3 suite two default configurations agree on: the server's
+/// first that the client offers.
+pub(crate) const DEFAULT_SUITE: CipherSuite = crate::config::DEFAULT_SUITES[0];
+
+/// A TLS 1.3 suite whose hash is not `suite`'s.
+pub(crate) fn of_another_hash(suite: CipherSuite) -> CipherSuite {
+    CipherSuite::ALL
+        .iter()
+        .copied()
+        .find(|other| other.hash_len() != suite.hash_len())
+        .expect("suites of two hashes")
+}
+
 /// A certificate for `key`, self-signed; an RSA key's is signed by a fixed
 /// Ed25519 key instead, since the certificate builder signs no RSA. The
 /// state machines' tests trust certificates byte for byte, so the issuer
@@ -303,6 +316,41 @@ fn every_suite_completes_a_handshake() {
         let (client, server, _) = handshake(pair);
         assert_eq!(client.cipher_suite(), Some(suite));
         assert_eq!(server.cipher_suite(), Some(suite));
+    }
+}
+
+#[test]
+fn the_server_picks_the_suite_in_its_order_chacha20_poly1305_first_by_default() {
+    // Where OpenSSL's server follows the client's order (ADR 0011: no
+    // AES-NI makes AES-GCM slow here).
+    let chacha = CipherSuite::ChaCha20Poly1305Sha256;
+    let aes256 = CipherSuite::Aes256GcmSha384;
+    let aes128 = CipherSuite::Aes128GcmSha256;
+    assert_eq!(DEFAULT_SUITE, chacha);
+    for (offered, server, chosen) in [
+        (None, None, chacha),
+        (Some(&[aes256, aes128, chacha][..]), None, chacha),
+        (Some(&[aes128, aes256][..]), None, aes256),
+        (
+            Some(&[chacha, aes128][..]),
+            Some(&[aes128, chacha][..]),
+            aes128,
+        ),
+    ] {
+        let pair = pair_with(
+            ml_dsa_key(1),
+            |c| match offered {
+                Some(suites) => c.cipher_suites(suites),
+                None => c,
+            },
+            |s| match server {
+                Some(suites) => s.cipher_suites(suites),
+                None => s,
+            },
+        );
+        let (client, server, _) = handshake(pair);
+        assert_eq!(client.cipher_suite(), Some(chosen), "{offered:?}");
+        assert_eq!(server.cipher_suite(), Some(chosen));
     }
 }
 

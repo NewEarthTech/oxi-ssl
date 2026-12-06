@@ -1284,6 +1284,45 @@ fn versions_and_downgrade_protection_both_roles() {
     completed(&found, 5, test);
 }
 
+/// With no suites set, oxi-ssl's client offers ChaCha20-Poly1305 first,
+/// which the oracle's server takes, as it follows the client's order; and
+/// oxi-ssl's server picks ChaCha20-Poly1305 over the AES-256-GCM a default
+/// `s_client` lists first, as it follows its own order
+/// (`tls12-oracle.md`, where oxi-ssl differs).
+#[test]
+fn default_suites_put_chacha20_poly1305_first_both_roles() {
+    let test = "default_suites_put_chacha20_poly1305_first_both_roles";
+    let (found, _one_at_a_time) = found_oracles(test);
+    let cases = [
+        (RSA, Tls12CipherSuite::EcdheRsaChaCha20Poly1305),
+        (ECDSA, Tls12CipherSuite::EcdheEcdsaChaCha20Poly1305),
+    ];
+    for oracle in &found {
+        let dir = scratch(oracle, "tls12_handshake_oracle");
+        for (fixture, chacha) in cases {
+            let tag = format!("default-suites-{}", fixture.0);
+            let mut args = strings(&["-tls1_2", "-www"]);
+            args.extend(fixture.args());
+            let config = client_config(fixture).protocol_versions(TLS12);
+            let run = as_client(oracle, &dir, &tag, args, config, get_page);
+            assert_eq!(run.connection.suite, Some(chacha), "{tag}");
+            assert_eq!(run.traced.suite, chacha.name(), "{tag}");
+
+            let served = as_server(
+                oracle,
+                &dir,
+                &tag,
+                verifying12(fixture),
+                server_config(fixture),
+                b"ping\n".to_vec(),
+                ping_pong,
+            );
+            assert_eq!(served.connection.suite, Some(chacha), "{tag}");
+        }
+    }
+    completed(&found, 2 * cases.len(), test);
+}
+
 /// A mebibyte of text lines, which `s_server -rev` echoes reversed.
 fn mebibyte() -> Vec<u8> {
     let mut data = Vec::with_capacity(1 << 20);

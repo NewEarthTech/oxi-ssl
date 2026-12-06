@@ -368,10 +368,14 @@ pub trait KeyLog: Send + Sync {
 /// The versions offered by default, as OpenSSL 4.1.1 offers them.
 const DEFAULT_VERSIONS: [ProtocolVersion; 2] = [ProtocolVersion::Tls13, ProtocolVersion::Tls12];
 
-/// The suites in the order OpenSSL offers them by default.
-const DEFAULT_SUITES: [CipherSuite; 3] = [
-    CipherSuite::Aes256GcmSha384,
+/// The suites OpenSSL offers by default, ChaCha20-Poly1305 first where
+/// OpenSSL puts AES-256-GCM: this crate has no AES-NI, which would need
+/// `unsafe`, so its AES-256-GCM protects 16 KiB records 36 to 49 times
+/// slower than OpenSSL's, and ChaCha20-Poly1305 gives up nothing in
+/// security (ADR 0011).
+pub(crate) const DEFAULT_SUITES: [CipherSuite; 3] = [
     CipherSuite::ChaCha20Poly1305Sha256,
+    CipherSuite::Aes256GcmSha384,
     CipherSuite::Aes128GcmSha256,
 ];
 
@@ -726,8 +730,9 @@ impl ClientConfigBuilder {
         self
     }
 
-    /// The TLS 1.2 cipher suites, in preference order: every
-    /// [`Tls12CipherSuite`] in OpenSSL 4.1.1's DEFAULT order unless set.
+    /// The TLS 1.2 cipher suites to offer, in preference order:
+    /// [`Tls12CipherSuite::DEFAULT`] unless set, OpenSSL 4.1.1's DEFAULT
+    /// list with the ChaCha20-Poly1305 suites first.
     pub fn tls12_cipher_suites(mut self, suites: &[Tls12CipherSuite]) -> Self {
         self.config.common.tls12_cipher_suites = suites.to_vec();
         self
@@ -749,7 +754,9 @@ impl ClientConfigBuilder {
         self
     }
 
-    /// The TLS 1.3 cipher suites to offer, in preference order.
+    /// The TLS 1.3 cipher suites to offer, in preference order:
+    /// ChaCha20-Poly1305, AES-256-GCM, and AES-128-GCM unless set, OpenSSL
+    /// 4.1.1's three with ChaCha20-Poly1305 first.
     pub fn cipher_suites(mut self, suites: &[CipherSuite]) -> Self {
         self.config.common.cipher_suites = suites.to_vec();
         self
@@ -1246,8 +1253,12 @@ impl ServerConfigBuilder {
         self
     }
 
-    /// The TLS 1.2 cipher suites, in preference order: every
-    /// [`Tls12CipherSuite`] in OpenSSL 4.1.1's DEFAULT order unless set.
+    /// The TLS 1.2 cipher suites to accept, in preference order:
+    /// [`Tls12CipherSuite::DEFAULT`] unless set, OpenSSL 4.1.1's DEFAULT
+    /// list with the ChaCha20-Poly1305 suites first. The server picks the
+    /// first of these that the client offers and the server can run, where
+    /// OpenSSL's follows the client's order unless told otherwise
+    /// (SSL_CTX_set_options(3), `SSL_OP_CIPHER_SERVER_PREFERENCE`).
     pub fn tls12_cipher_suites(mut self, suites: &[Tls12CipherSuite]) -> Self {
         self.config.common.tls12_cipher_suites = suites.to_vec();
         self
@@ -1269,7 +1280,10 @@ impl ServerConfigBuilder {
         self
     }
 
-    /// The TLS 1.3 cipher suites to accept, in preference order.
+    /// The TLS 1.3 cipher suites to accept, in preference order:
+    /// ChaCha20-Poly1305, AES-256-GCM, and AES-128-GCM unless set. The
+    /// server picks the first of these that the client offers, where
+    /// OpenSSL's follows the client's order unless told otherwise.
     pub fn cipher_suites(mut self, suites: &[CipherSuite]) -> Self {
         self.config.common.cipher_suites = suites.to_vec();
         self

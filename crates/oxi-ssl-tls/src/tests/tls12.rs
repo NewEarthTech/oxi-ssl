@@ -392,27 +392,39 @@ fn a_certificate_of_the_wrong_kind_for_the_suite_is_never_chosen() {
 }
 
 #[test]
-fn the_server_follows_the_clients_preference_as_openssl_does() {
-    let preferred = [
-        Tls12CipherSuite::EcdheEcdsaAes128CbcSha,
-        Tls12CipherSuite::EcdheEcdsaAes256GcmSha384,
-    ];
-    let pair = pair_with(
-        p256_key(54),
-        |c| {
-            c.protocol_versions(TLS12)
-                .tls12_cipher_suites(&preferred)
-                .groups(&[
-                    NamedGroup::Secp384r1,
-                    NamedGroup::X25519,
-                    NamedGroup::Secp256r1,
-                ])
-        },
-        |s| s,
-    );
-    let (client, _, _) = handshake(pair);
-    assert_eq!(client.tls12_cipher_suite(), Some(preferred[0]));
-    assert_eq!(client.group(), Some(NamedGroup::Secp384r1));
+fn the_server_picks_the_suite_in_its_order_and_the_group_in_the_clients() {
+    // Where OpenSSL's server follows the client's order: by default the
+    // server's puts ChaCha20-Poly1305 first, and a configuration may set
+    // another.
+    let cbc = Tls12CipherSuite::EcdheEcdsaAes128CbcSha;
+    let gcm = Tls12CipherSuite::EcdheEcdsaAes256GcmSha384;
+    let chacha = Tls12CipherSuite::EcdheEcdsaChaCha20Poly1305;
+    for (offered, server, chosen) in [
+        (&[cbc, gcm][..], None, gcm),
+        (&[gcm, cbc, chacha][..], None, chacha),
+        (&[gcm, chacha][..], Some(&[gcm, cbc, chacha][..]), gcm),
+        (&[chacha, gcm, cbc][..], Some(&[cbc, gcm][..]), cbc),
+    ] {
+        let pair = pair_with(
+            p256_key(54),
+            |c| {
+                c.protocol_versions(TLS12)
+                    .tls12_cipher_suites(offered)
+                    .groups(&[
+                        NamedGroup::Secp384r1,
+                        NamedGroup::X25519,
+                        NamedGroup::Secp256r1,
+                    ])
+            },
+            |s| match server {
+                Some(suites) => s.tls12_cipher_suites(suites),
+                None => s,
+            },
+        );
+        let (client, _, _) = handshake(pair);
+        assert_eq!(client.tls12_cipher_suite(), Some(chosen), "{offered:?}");
+        assert_eq!(client.group(), Some(NamedGroup::Secp384r1));
+    }
 }
 
 #[test]
