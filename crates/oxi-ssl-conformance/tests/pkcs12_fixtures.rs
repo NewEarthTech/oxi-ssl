@@ -110,15 +110,27 @@ fn as_printed(name: &str) -> Vec<u8> {
     name.encode_utf16().map(|unit| unit as u8).collect()
 }
 
+/// Every bag of a file: through the MAC when it has one, and with the
+/// password as given, as `-nomacver` reads, when it has none, which
+/// `decrypt_all` refuses.
+fn open(pfx: &Pfx, password: &[u8]) -> Result<Vec<SafeBag>, Error> {
+    if pfx.mac_data().is_none() {
+        assert_eq!(pfx.decrypt_all(password).err(), Some(Error::MissingMac));
+        return pfx.decrypt_with(Some(password));
+    }
+    pfx.decrypt_all(password).map(|(resolved, bags)| {
+        assert!(!resolved.is_legacy());
+        bags
+    })
+}
+
 fn read_ok(version: &str, case: &Case) {
     let path = root(version).join(&case.file);
     let der = read(&path);
     let pfx = Pfx::from_der(&der, &Limits::default())
         .unwrap_or_else(|err| panic!("{}: {err:?}", path.display()));
-    let (resolved, bags) = pfx
-        .decrypt_all(&case.password)
-        .unwrap_or_else(|err| panic!("{}: {err:?}", path.display()));
-    assert!(!resolved.is_legacy(), "{}", path.display());
+    let bags =
+        open(&pfx, &case.password).unwrap_or_else(|err| panic!("{}: {err:?}", path.display()));
     let expected = printed(&read(&path.with_extension("p12.nodes.pem")));
     assert_eq!(bags.len(), expected.len(), "{}: bag count", path.display());
     let mut certificates = Vec::new();
@@ -186,8 +198,12 @@ fn read_ok(version: &str, case: &Case) {
 /// shrouded key with its own, and the MAC with its salt.
 fn rewrite(der: &[u8], password: &[u8]) -> Vec<u8> {
     let pfx = Pfx::from_der(der, &Limits::default()).expect("reads");
-    let resolved = pfx.resolve_password(password).expect("resolves");
-    let password = resolved.password();
+    let resolved = pfx
+        .mac_data()
+        .map(|_| pfx.resolve_password(password).expect("resolves"));
+    let password = resolved
+        .as_ref()
+        .map_or(Some(password), |resolved| resolved.password());
     let safes: Vec<SafeContents> = pfx
         .safes()
         .expect("safes")
@@ -236,7 +252,7 @@ fn every_fixture_reads_as_the_oracle_read_it() {
                 }
                 expect => {
                     let error = Pfx::from_der(&der, &Limits::default())
-                        .and_then(|pfx| pfx.decrypt_all(&case.password).map(|_| ()))
+                        .and_then(|pfx| open(&pfx, &case.password).map(|_| ()))
                         .expect_err(&case.file);
                     let refused_as_named = match expect {
                         "unsupported-mac" => error == Error::UnsupportedMac,
@@ -402,5 +418,117 @@ fn export_defaults_are_4_1_1s() {
             .expect("writes");
         let theirs = read(&dir.join(format!("files/{file}.p12")));
         assert_eq!(shape(&ours, &password), shape(&theirs, &password), "{file}");
+    }
+}
+
+/// The default options are 4.1.1's: a file written with them has a MAC and
+/// its key shrouded, never in the clear.
+#[test]
+fn the_default_options_encrypt_and_protect() {
+    use oxi_ssl::pkcs::pkcs12::{Export, ExportOptions, KeyBag};
+    assert_eq!(ExportOptions::default(), ExportOptions::openssl());
+    let key = PrivateKey::from(oxi_ssl::pkey::ed25519::SigningKey::from_seed(&[3; 32]));
+    let mut export = Export::default();
+    export.key = Some(KeyBag::from_key(&key));
+    let der = export
+        .to_der(Some(b"pw"), &ExportOptions::default(), &mut SystemRng)
+        .expect("writes");
+    let pfx = Pfx::from_der(&der, &Limits::default()).expect("reads");
+    assert!(pfx.mac_data().is_some());
+    let safes = pfx.safes().expect("safes");
+    assert_eq!(safes.len(), 1);
+    let bags = safes[0].contents(Some(b"pw")).expect("bags").bags;
+    assert_eq!(bags.len(), 1);
+    assert!(
+        matches!(bags[0].value, BagValue::ShroudedKey(_)),
+        "{:?}",
+        bags[0].value
+    );
+}
+
+/// A generator that hands out one byte and counts how many it gave.
+struct Fixed(u8, usize);
+
+impl oxi_ssl::rand::Rng for Fixed {
+    fn fill_bytes(&mut self, dest: &mut [u8]) -> Result<(), oxi_ssl::rand::Error> {
+        dest.fill(self.0);
+        self.1 += dest.len();
+        Ok(())
+    }
+}
+
+/// Every salt and IV a written file holds is the generator's, and every
+/// byte the generator gave is one of them: for PBES2 and Triple DES, each
+/// for the certificates and the key, under an HMAC MAC and under PBMAC1,
+/// whose MacData repeats its salt.
+#[test]
+fn every_salt_and_iv_comes_from_the_generator() {
+    use oxi_ssl::pkcs::pkcs12::{
+        Encryption, EncryptionScheme, Export, ExportOptions, KeyBag, MacAlgorithm, MacOptions,
+        Pkcs12PbeCipher,
+    };
+    use oxi_ssl::pkcs::{EncryptOptions, Pbkdf2Prf};
+    use std::num::NonZeroU32;
+
+    fn salts_and_ivs(scheme: &EncryptionScheme) -> Vec<Vec<u8>> {
+        match scheme {
+            EncryptionScheme::Pbes2(p) => vec![p.salt.clone(), p.iv.to_vec()],
+            EncryptionScheme::Pkcs12Pbe(p) => vec![p.salt.clone()],
+            other => panic!("{other:?}"),
+        }
+    }
+
+    let key = PrivateKey::from(oxi_ssl::pkey::ed25519::SigningKey::from_seed(&[1; 32]));
+    let mut export = Export::default();
+    export.key = Some(KeyBag::from_key(&key));
+    export.certificate = Some(vec![0x30, 0x03, 0x02, 0x01, 0x00]);
+    export.ca_certificates = vec![vec![0x30, 0x03, 0x02, 0x01, 0x01]];
+    let three = NonZeroU32::new(3).expect("nonzero");
+    let des = Encryption::Pkcs12Pbe {
+        cipher: Pkcs12PbeCipher::DesEde3Cbc,
+        iterations: three,
+    };
+    let aes = Encryption::Pbes2(EncryptOptions::default());
+    let pbmac1 = MacOptions::Pbmac1 {
+        prf: Pbkdf2Prf::HMAC_SHA256,
+        hmac: Pbkdf2Prf::HMAC_SHA256,
+        iterations: three,
+        salt_len: 16,
+    };
+    for (key_encryption, cert_encryption, mac) in [
+        (aes, aes, MacOptions::default()),
+        (des, des, MacOptions::default()),
+        (aes, des, pbmac1),
+        (des, aes, pbmac1),
+    ] {
+        let mut options = ExportOptions::openssl();
+        options.key_encryption = Some(key_encryption);
+        options.cert_encryption = Some(cert_encryption);
+        options.mac = Some(mac);
+        for byte in [0x00u8, 0xa5] {
+            let mut rng = Fixed(byte, 0);
+            let der = export
+                .to_der(Some(b"pw"), &options, &mut rng)
+                .expect("writes");
+            let pfx = Pfx::from_der(&der, &Limits::default()).expect("reads");
+            let mac_data = pfx.mac_data().expect("a MAC");
+            let mut drawn = vec![mac_data.parameters.salt.clone()];
+            if let MacAlgorithm::Pbmac1(parameters) = &mac_data.parameters.algorithm {
+                assert_eq!(parameters.salt, mac_data.parameters.salt);
+            }
+            for safe in pfx.safes().expect("safes") {
+                if let Some(scheme) = safe.encryption() {
+                    drawn.extend(salts_and_ivs(&scheme.expect("a scheme")));
+                }
+                for bag in safe.contents(Some(b"pw")).expect("decrypts").bags {
+                    if let BagValue::ShroudedKey(shrouded) = bag.value {
+                        drawn.extend(salts_and_ivs(&shrouded.scheme().expect("a scheme")));
+                    }
+                }
+            }
+            assert!(drawn.iter().flatten().all(|&b| b == byte), "{drawn:?}");
+            let total: usize = drawn.iter().map(Vec::len).sum();
+            assert_eq!(total, rng.1, "every drawn byte is a salt or an IV");
+        }
     }
 }

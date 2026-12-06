@@ -106,6 +106,20 @@ fn oracle_reads(
     (out.status.success(), info, printed(&out.stdout))
 }
 
+/// Every bag of a file: through the MAC when it has one, and with the
+/// password as given, as `-nomacver` reads, when it has none, which
+/// `decrypt_all` refuses.
+fn open(pfx: &Pfx, password: &[u8]) -> Result<Vec<SafeBag>, Error> {
+    if pfx.mac_data().is_none() {
+        assert_eq!(pfx.decrypt_all(password).err(), Some(Error::MissingMac));
+        return pfx.decrypt_with(Some(password));
+    }
+    pfx.decrypt_all(password).map(|(resolved, bags)| {
+        assert!(!resolved.is_legacy());
+        bags
+    })
+}
+
 /// One bag as `pkcs12 -nodes` printed it.
 #[derive(Debug, Default)]
 struct Printed {
@@ -593,9 +607,7 @@ fn the_oracles_read_what_oxi_ssl_writes() {
         let path = dir.join(format!("{}.p12", case.name));
         fs::write(&path, &der).expect("writes");
         let pfx = Pfx::from_der(&der, &Limits::default()).expect("reads back");
-        let (_, bags) = pfx
-            .decrypt_all(password.unwrap_or_default())
-            .expect("decrypts");
+        let bags = open(&pfx, password.unwrap_or_default()).expect("decrypts");
         let expected_info = info_lines(&der, password);
         for oracle in &oracles {
             let context = format!("{} {}", oracle.version, case.name);
@@ -841,6 +853,12 @@ fn refusals_match_the_oracles() {
             Error::MacMismatch,
         ),
         (
+            "MAC's last byte changed",
+            flipped(&with_mac, mac_at + mac.mac.len() - 1),
+            PASSWORD,
+            Error::MacMismatch,
+        ),
+        (
             "MAC salt changed",
             flipped(&with_mac, salt_at),
             PASSWORD,
@@ -908,10 +926,10 @@ fn refusals_match_the_oracles() {
         ),
     ];
     for (name, der, password, expected) in &cases {
-        let ours = Pfx::from_der(der, &Limits::default())
-            .and_then(|pfx| pfx.decrypt_all(password).map(|_| ()));
+        let ours =
+            Pfx::from_der(der, &Limits::default()).and_then(|pfx| open(&pfx, password).map(|_| ()));
         assert_eq!(ours, Err(*expected), "{name}");
-        let path = dir.join(format!("{}.p12", name.replace([' ', ','], "-")));
+        let path = dir.join(format!("{}.p12", name.replace([' ', ',', '\''], "-")));
         fs::write(&path, der).expect("writes");
         for oracle in &oracles {
             let out = run(
@@ -1061,13 +1079,11 @@ fn ber_reads_as_its_der() {
         let ber = to_ber(&der, depth);
         assert_ne!(ber, der, "{name}");
         let expected = Pfx::from_der(&der, &Limits::default())
-            .and_then(|pfx| pfx.decrypt_all(PASSWORD))
-            .expect("DER reads")
-            .1;
+            .and_then(|pfx| open(&pfx, PASSWORD))
+            .expect("DER reads");
         let read = Pfx::from_der(&ber, &Limits::default())
-            .and_then(|pfx| pfx.decrypt_all(PASSWORD))
-            .unwrap_or_else(|err| panic!("{name}: {err:?}"))
-            .1;
+            .and_then(|pfx| open(&pfx, PASSWORD))
+            .unwrap_or_else(|err| panic!("{name}: {err:?}"));
         assert_eq!(read, expected, "{name}");
         let path = dir.join(format!("{name}.p12"));
         fs::write(&path, &ber).expect("writes");
