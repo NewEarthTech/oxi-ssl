@@ -23,6 +23,8 @@
 
 #![forbid(unsafe_code)]
 
+#[path = "tls13_handshake_oracle/psk.rs"]
+mod psk;
 #[path = "tls13_handshake_oracle/schemes.rs"]
 mod schemes;
 #[path = "tls13_handshake_oracle/session_files.rs"]
@@ -232,10 +234,23 @@ fn get_page(stream: &mut Stream<TcpStream>, _: &mut Server) {
     stream.close().expect("close_notify");
 }
 
+/// `-cipher` at security level 0 for TLS_AES_128_CCM_8_SHA256, whose 64-bit
+/// tag OpenSSL takes at no higher level (openssl-ciphers(1)); nothing for
+/// any other suite.
+fn security_level(suite: CipherSuite) -> Vec<String> {
+    match suite {
+        CipherSuite::Aes128Ccm8Sha256 => {
+            vec!["-cipher".into(), "DEFAULT:@SECLEVEL=0".into()]
+        }
+        _ => Vec::new(),
+    }
+}
+
 fn www(suite: Option<CipherSuite>, groups: &str, identity: Vec<String>) -> Vec<String> {
     let mut args = strings(&["-tls1_3", "-www", "-groups", groups]);
     if let Some(suite) = suite {
         args.extend(["-ciphersuites".into(), suite.name().into()]);
+        args.extend(security_level(suite));
     }
     args.extend(identity);
     args
@@ -387,11 +402,11 @@ fn every_group_and_suite_as_client() {
             }
         }
         eprintln!("{}: {handshakes} handshakes as client", oracle.version);
-        assert_eq!(handshakes, groups().len() * 3);
+        assert_eq!(handshakes, groups().len() * CipherSuite::ALL.len());
     }
     completed(
         &found,
-        3 * groups().len(),
+        CipherSuite::ALL.len() * groups().len(),
         "every_group_and_suite_as_client",
     );
 }
@@ -414,6 +429,7 @@ fn every_group_and_suite_as_server() {
                     "-groups".into(),
                     group.name().into(),
                 ]);
+                args.extend(security_level(suite));
                 let tag = format!("{}-{}", group.name(), suite.name());
                 let run = as_server(
                     oracle,
@@ -430,11 +446,11 @@ fn every_group_and_suite_as_server() {
             }
         }
         eprintln!("{}: {handshakes} handshakes as server", oracle.version);
-        assert_eq!(handshakes, groups().len() * 3);
+        assert_eq!(handshakes, groups().len() * CipherSuite::ALL.len());
     }
     completed(
         &found,
-        3 * groups().len(),
+        CipherSuite::ALL.len() * groups().len(),
         "every_group_and_suite_as_server",
     );
 }
@@ -589,12 +605,40 @@ fn hello_retry_requests_both_roles() {
             ping_pong,
         );
         assert!(run.retried);
+        // Each AES-CCM suite through a HelloRetryRequest, both roles.
+        for suite in [CipherSuite::Aes128CcmSha256, CipherSuite::Aes128Ccm8Sha256] {
+            let tag = format!("hrr-{}", suite.name());
+            let config = client_config(self_verifier(MATRIX_SCHEME))
+                .cipher_suites(&[suite])
+                .groups(&[NamedGroup::X25519, NamedGroup::X25519MlKem768])
+                .key_shares(&[NamedGroup::X25519]);
+            let args = www(Some(suite), "X25519MLKEM768", identity());
+            let run = as_client(oracle, &dir, &tag, args, config, get_page);
+            assert!(run.retried && run.connection_suite == Some(suite), "{tag}");
+            let config = server_config(self_certified(MATRIX_SCHEME))
+                .cipher_suites(&[suite])
+                .groups(&[NamedGroup::X25519MlKem768]);
+            let mut args = verifying(&format!("self/{}.pem", fixture_name(MATRIX_SCHEME)));
+            args.extend(strings(&["-groups", "x25519:X25519MLKEM768"]));
+            args.extend(["-ciphersuites".into(), suite.name().into()]);
+            args.extend(security_level(suite));
+            let run = as_server(
+                oracle,
+                &dir,
+                &tag,
+                args,
+                config,
+                b"ping\n".to_vec(),
+                ping_pong,
+            );
+            assert!(run.retried && run.suite == Some(suite), "{tag}");
+        }
         eprintln!(
-            "{}: 3 handshakes with a HelloRetryRequest, and the oracle's {echoed}-byte cookie echoed",
+            "{}: 7 handshakes with a HelloRetryRequest, and the oracle's {echoed}-byte cookie echoed",
             oracle.version
         );
     }
-    completed(&found, 3, "hello_retry_requests_both_roles");
+    completed(&found, 7, "hello_retry_requests_both_roles");
 }
 
 #[test]

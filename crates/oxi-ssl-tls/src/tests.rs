@@ -6,6 +6,7 @@ mod cost;
 mod early_data;
 mod hello_retry;
 mod post_handshake;
+mod psk13;
 mod record_limit;
 mod records;
 mod refusals;
@@ -322,7 +323,11 @@ fn every_group_completes_a_handshake_with_matching_secrets() {
 #[test]
 fn every_suite_completes_a_handshake() {
     for &suite in CipherSuite::ALL {
-        let pair = pair_with(ml_dsa_key(2), |c| c.cipher_suites(&[suite]), |s| s);
+        let pair = pair_with(
+            ml_dsa_key(2),
+            |c| c.cipher_suites(&[suite]),
+            |s| s.cipher_suites(CipherSuite::ALL),
+        );
         let (client, server, _) = handshake(pair);
         assert_eq!(client.cipher_suite(), Some(suite));
         assert_eq!(server.cipher_suite(), Some(suite));
