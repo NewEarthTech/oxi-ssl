@@ -1,5 +1,5 @@
-//! TLS 1.3 (RFC 9846, which obsoletes RFC 8446), with libssl parity as the
-//! goal.
+//! TLS 1.3 (RFC 9846, which obsoletes RFC 8446) and TLS 1.2 (RFC 5246)
+//! with ECDHE (RFC 8422), with libssl parity as the goal.
 //!
 //! The protocol core is sans-I/O (ADR 0009): it takes the bytes a peer sent
 //! and gives back the bytes to send, and never touches a socket or a clock.
@@ -7,10 +7,11 @@
 //!
 //! The core, from the top down:
 //!
-//! - [`Connection`]: one client or server connection. A client and a
-//!   server are each a state machine whose states are types, so a peer
-//!   cannot skip or reorder a message; each error names the alert it ends
-//!   the connection with. [`Stream`], behind the `std` feature, drives a
+//! - [`Connection`]: one client or server connection, of TLS 1.3 or TLS
+//!   1.2 as the two sides' [`ProtocolVersion`]s allow, with RFC 9846's
+//!   downgrade protection. Each version's client and server is a state
+//!   machine whose states are types, so a peer cannot skip or reorder a
+//!   message; each error names the alert it ends the connection with. [`Stream`], behind the `std` feature, drives a
 //!   connection over any `Read + Write` transport.
 //! - [`ClientConfig`] and [`ServerConfig`]: suites, groups and the groups
 //!   that get key shares, signature schemes, ALPN, the server name,
@@ -26,7 +27,10 @@
 //!   sign and verify CertificateVerify, and PKCS #1 v1.5 stays in
 //!   certificates.
 //! - [`CipherSuite`]: the three TLS 1.3 suites with their hashes, AEADs,
-//!   code points, and names.
+//!   code points, and names; [`Tls12CipherSuite`]: the 14 ECDHE suites of
+//!   OpenSSL's DEFAULT list, with AES-GCM, ChaCha20-Poly1305, and AES-CBC
+//!   with HMAC, whose MAC-then-encrypt records are checked in constant time
+//!   (Lucky Thirteen), and encrypt-then-MAC (RFC 7366).
 //! - The key schedule of §7 as type states. [`EarlySecret`] becomes
 //!   [`HandshakeSecret`] and then [`MainSecret`], and each stage derives
 //!   the traffic, exporter, resumption, and binder secrets §7.1 gives it.
@@ -104,6 +108,7 @@ mod stream;
 mod suite;
 #[cfg(test)]
 mod tests;
+mod tls12;
 mod transcript;
 
 pub use alert::{Alert, AlertDescription, AlertLevel};
@@ -131,6 +136,7 @@ pub use signature::{SchemeKey, SchemeUse, SignatureScheme};
 #[cfg(feature = "std")]
 pub use stream::Stream;
 pub use suite::{AeadAlgorithm, CipherSuite};
+pub use tls12::suite::{ProtocolVersion, Tls12Authentication, Tls12CipherSuite};
 pub use transcript::{Transcript, TranscriptHash};
 
 #[cfg(test)]

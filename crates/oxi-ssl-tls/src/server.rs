@@ -40,10 +40,10 @@ use crate::connection::{
 use crate::extension::{
     self, ALPN, COOKIE, EARLY_DATA, Extensions, KEY_SHARE, KeyShareEntry, OfferedPsks,
     POST_HANDSHAKE_AUTH, PRE_SHARED_KEY, PSK_KEY_EXCHANGE_MODES, PskModes, RECORD_SIZE_LIMIT,
-    SERVER_NAME, SIGNATURE_ALGORITHMS, SUPPORTED_GROUPS, SUPPORTED_VERSIONS, TLS13, offers_tls13,
-    read_client_shares, read_cookie, read_empty, read_group_list, read_offered_psks,
+    SERVER_NAME, SIGNATURE_ALGORITHMS, SUPPORTED_GROUPS, SUPPORTED_VERSIONS, TLS12, TLS13,
+    offers_tls13, read_client_shares, read_cookie, read_empty, read_group_list, read_offered_psks,
     read_protocols, read_psk_modes, read_record_size_limit, read_scheme_list, read_server_name,
-    write_protocols,
+    read_supported_versions, write_protocols,
 };
 use crate::group;
 use crate::message::{
@@ -53,9 +53,10 @@ use crate::message::{
 };
 use crate::resumption::{SessionState, TICKET_AGE_TOLERANCE};
 use crate::signature::{Signer, certificate_verify_content};
+use crate::tls12::{self, FALLBACK_SCSV};
 use crate::{
-    CipherSuite, EarlySecret, Error, ExporterSecret, FinishedKey, MainSecret, NamedGroup, PskKind,
-    ServerConfig, SignatureScheme, TrafficSecret, Transcript, UnixTime,
+    CipherSuite, EarlySecret, Error, ExporterSecret, FinishedKey, MainSecret, NamedGroup,
+    ProtocolVersion, PskKind, ServerConfig, SignatureScheme, TrafficSecret, Transcript, UnixTime,
 };
 
 /// The server's handshake states, each named for the client message it
@@ -154,6 +155,14 @@ pub(crate) struct WaitClientHello {
 impl WaitClientHello {
     fn handle(self, body: &[u8], encoded: &[u8], cx: &mut Context<'_>) -> Result<Phase, Error> {
         let hello = ClientHello::decode(body)?;
+        if negotiate_version(&self.config, &hello)? == ProtocolVersion::Tls12 {
+            // A second ClientHello answers a HelloRetryRequest, which only
+            // TLS 1.3 sends.
+            if self.retry.is_some() {
+                return Err(Error::IllegalParameter);
+            }
+            return tls12::server::respond(self.config, &hello, encoded, cx);
+        }
         let extensions = hello.extensions.as_ref().ok_or(Error::NoCommonVersion)?;
         let versions = extensions
             .get(SUPPORTED_VERSIONS)
@@ -512,6 +521,47 @@ impl WaitClientHello {
     }
 }
 
+/// The version for a ClientHello: the highest both sides take. A
+/// ClientHello with `supported_versions` offers what it lists, and one
+/// without offers TLS 1.2 when its `legacy_version` is 0x0303 or more
+/// (§4.3.1, RFC 5246 Appendix E.1).
+///
+/// # Errors
+///
+/// [`Error::NoCommonVersion`] when the sides share none, and
+/// [`Error::InappropriateFallback`] for a client that offers
+/// `TLS_FALLBACK_SCSV` and less than the server's highest version (RFC
+/// 7507 §3).
+fn negotiate_version(
+    config: &ServerConfig,
+    hello: &ClientHello<'_>,
+) -> Result<ProtocolVersion, Error> {
+    let listed = hello
+        .extensions
+        .as_ref()
+        .and_then(|extensions| extensions.get(SUPPORTED_VERSIONS))
+        .map(read_supported_versions)
+        .transpose()?;
+    let (tls13, tls12) = match listed {
+        Some(versions) => (
+            versions.iter().any(|version| version == TLS13),
+            versions.iter().any(|version| version == TLS12),
+        ),
+        None => (false, hello.legacy_version >= TLS12),
+    };
+    if tls13 && config.offers(ProtocolVersion::Tls13) {
+        return Ok(ProtocolVersion::Tls13);
+    }
+    if !(tls12 && config.offers(ProtocolVersion::Tls12)) {
+        return Err(Error::NoCommonVersion);
+    }
+    let fallback = hello.cipher_suites.iter().any(|code| code == FALLBACK_SCSV);
+    if fallback && !tls13 && config.offers(ProtocolVersion::Tls13) {
+        return Err(Error::InappropriateFallback);
+    }
+    Ok(ProtocolVersion::Tls12)
+}
+
 /// Records what the ServerHello settled in the connection's session.
 fn record_session(
     session: &mut Session,
@@ -522,6 +572,7 @@ fn record_session(
 ) {
     session.client_random = hello.random;
     session.suite = Some(choice.suite);
+    session.version = Some(ProtocolVersion::Tls13);
     session.group = group;
     session.alpn = choice.alpn.map(<[u8]>::to_vec);
     session.server_name.clone_from(&choice.server_name);
@@ -929,7 +980,7 @@ pub(crate) fn check_client_signature(
 ) -> Result<SignatureScheme, Error> {
     let verify = CertificateVerify::decode(body)?;
     let scheme = SignatureScheme::from_code(verify.scheme)
-        .filter(|scheme| requested.contains(scheme))
+        .filter(|scheme| scheme.is_supported() && requested.contains(scheme))
         .ok_or(Error::UnofferedSignatureScheme)?;
     let content = certificate_verify_content(Signer::Client, transcript.hash()?.as_bytes());
     scheme.verify(key, &content, verify.signature)?;

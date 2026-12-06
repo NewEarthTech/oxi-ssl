@@ -1,0 +1,12 @@
+# The MAC-then-encrypt check of a TLS 1.2 CBC record (Lucky Thirteen): the
+# decrypted plaintext is secret, and so is where its content ends, which
+# its last byte gives. The check must not branch on, index by, or stop at
+# the padding length, a padding byte, the content length, or a MAC byte;
+# the plaintext's own length is public. MacKey::check_record_mac picks
+# the hash and calls the generic check, and both are kept out of line so
+# that this root matches one function (the closure that wipes the stack
+# around it is named after MacKey::check_mac_then_encrypt, so a root on
+# that name matches two).
+package oxi-ssl-tls
+scope oxi-ssl-tls/src/
+root 6MacKey16check_record_mac:self.8.val,plain.0

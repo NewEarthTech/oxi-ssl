@@ -168,6 +168,15 @@ impl Transcript {
         self.messages += 1;
     }
 
+    /// The messages added so far, while no suite is selected: the
+    /// ClientHello a TLS 1.2 handshake's transcript starts with.
+    pub(crate) fn into_buffered(self) -> Option<alloc::vec::Vec<u8>> {
+        match self.state {
+            State::Buffered(buffer) => Some(buffer),
+            State::Hashing(_) => None,
+        }
+    }
+
     /// Chooses the hash of `suite` and hashes the messages added so far.
     /// Choosing a suite with the same hash again does nothing.
     ///

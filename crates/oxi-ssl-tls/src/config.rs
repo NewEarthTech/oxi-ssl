@@ -15,7 +15,10 @@ use oxi_ssl_x509::{
 };
 
 use crate::resumption::{MAX_TICKET_LIFETIME, TicketKeys};
-use crate::{AntiReplay, CipherSuite, Error, NamedGroup, SessionStore, SignatureScheme, TicketKey};
+use crate::{
+    AntiReplay, CipherSuite, Error, NamedGroup, ProtocolVersion, SessionStore, SignatureScheme,
+    TicketKey, Tls12CipherSuite,
+};
 
 /// A point in time: seconds since the Unix epoch, as the caller's clock
 /// gives them. The protocol core never reads a clock (ADR 0009); the
@@ -29,6 +32,7 @@ pub struct CertifiedKey {
     chain: Vec<Certificate>,
     key: PrivateKey,
     schemes: Vec<SignatureScheme>,
+    tls12_schemes: Vec<SignatureScheme>,
 }
 
 impl CertifiedKey {
@@ -54,10 +58,16 @@ impl CertifiedKey {
         if schemes.is_empty() {
             return Err(Error::UnsupportedKey);
         }
+        let tls12_schemes = SignatureScheme::ALL
+            .iter()
+            .copied()
+            .filter(|scheme| scheme.is_supported_tls12() && scheme.fits_private_tls12(&key))
+            .collect();
         Ok(Self {
             chain,
             key,
             schemes,
+            tls12_schemes,
         })
     }
 
@@ -83,6 +93,27 @@ impl CertifiedKey {
             .iter()
             .copied()
             .find(|scheme| self.schemes.contains(scheme) && offered(*scheme))
+    }
+
+    /// The TLS 1.2 scheme to sign with: the first of the peer's `offered`
+    /// schemes, in its order, that the key signs with in TLS 1.2 and
+    /// `allowed` holds, as OpenSSL follows the peer's preference by default
+    /// (SSL_CTX_set_options(3)). Each offered code costs a scan of at most
+    /// the key's own few schemes, however long the peer's list.
+    pub(crate) fn choose_scheme_tls12(
+        &self,
+        allowed: &[SignatureScheme],
+        offered: impl IntoIterator<Item = u16>,
+    ) -> Option<SignatureScheme> {
+        let usable: Vec<SignatureScheme> = self
+            .tls12_schemes
+            .iter()
+            .copied()
+            .filter(|scheme| allowed.contains(scheme))
+            .collect();
+        offered
+            .into_iter()
+            .find_map(|code| usable.iter().copied().find(|scheme| scheme.code() == code))
     }
 
     pub(crate) fn key(&self) -> &PrivateKey {
@@ -254,7 +285,9 @@ fn verify_error(kind: VerifyErrorKind) -> Error {
 /// Receives the secrets of each connection, as `SSL_CTX_set_keylog_callback`
 /// does, so a tool such as Wireshark can open recorded traffic.
 ///
-/// `label` is one of the NSS key log labels (`CLIENT_EARLY_TRAFFIC_SECRET`,
+/// A TLS 1.2 connection logs one line, its master secret under
+/// `CLIENT_RANDOM`. A TLS 1.3 connection logs its traffic secrets under
+/// the NSS key log labels (`CLIENT_EARLY_TRAFFIC_SECRET`,
 /// `EARLY_EXPORTER_SECRET`, `CLIENT_HANDSHAKE_TRAFFIC_SECRET`,
 /// `SERVER_HANDSHAKE_TRAFFIC_SECRET`, `CLIENT_TRAFFIC_SECRET_0`,
 /// `SERVER_TRAFFIC_SECRET_0`, `EXPORTER_SECRET`, and after a KeyUpdate
@@ -265,6 +298,9 @@ pub trait KeyLog: Send + Sync {
     /// `client_random`.
     fn log(&self, label: &str, client_random: &[u8; 32], secret: &[u8]);
 }
+
+/// The versions offered by default, as OpenSSL 4.1.1 offers them.
+const DEFAULT_VERSIONS: [ProtocolVersion; 2] = [ProtocolVersion::Tls13, ProtocolVersion::Tls12];
 
 /// The suites in the order OpenSSL offers them by default.
 const DEFAULT_SUITES: [CipherSuite; 3] = [
@@ -287,8 +323,9 @@ const DEFAULT_GROUPS: [NamedGroup; 8] = [
 const DEFAULT_KEY_SHARES: [NamedGroup; 2] = [NamedGroup::X25519MlKem768, NamedGroup::X25519];
 
 /// Every supported scheme, post-quantum first, in the order the oracle's
-/// client lists them.
-const DEFAULT_SCHEMES: [SignatureScheme; 26] = [
+/// client lists them: the TLS 1.3 CertificateVerify schemes, and the
+/// `rsa_pkcs1` ones TLS 1.2 signs with too.
+const DEFAULT_SCHEMES: [SignatureScheme; 29] = [
     SignatureScheme::MlDsa65,
     SignatureScheme::MlDsa87,
     SignatureScheme::MlDsa44,
@@ -303,6 +340,9 @@ const DEFAULT_SCHEMES: [SignatureScheme; 26] = [
     SignatureScheme::RsaPssRsaeSha256,
     SignatureScheme::RsaPssRsaeSha384,
     SignatureScheme::RsaPssRsaeSha512,
+    SignatureScheme::RsaPkcs1Sha256,
+    SignatureScheme::RsaPkcs1Sha384,
+    SignatureScheme::RsaPkcs1Sha512,
     SignatureScheme::SlhDsaSha2_128s,
     SignatureScheme::SlhDsaSha2_128f,
     SignatureScheme::SlhDsaSha2_192s,
@@ -320,6 +360,10 @@ const DEFAULT_SCHEMES: [SignatureScheme; 26] = [
 /// The settings both roles share.
 #[derive(Clone)]
 struct Common {
+    versions: Vec<ProtocolVersion>,
+    tls12_cipher_suites: Vec<Tls12CipherSuite>,
+    extended_master_secret: bool,
+    encrypt_then_mac: bool,
     cipher_suites: Vec<CipherSuite>,
     groups: Vec<NamedGroup>,
     signature_schemes: Vec<SignatureScheme>,
@@ -332,6 +376,10 @@ struct Common {
 impl Default for Common {
     fn default() -> Self {
         Self {
+            versions: DEFAULT_VERSIONS.to_vec(),
+            tls12_cipher_suites: Tls12CipherSuite::ALL.to_vec(),
+            extended_master_secret: true,
+            encrypt_then_mac: true,
             cipher_suites: DEFAULT_SUITES.to_vec(),
             groups: DEFAULT_GROUPS.to_vec(),
             signature_schemes: DEFAULT_SCHEMES.to_vec(),
@@ -349,6 +397,9 @@ pub(crate) const MAX_RECORD_SIZE_LIMIT: u16 = (1 << 14) + 1;
 
 impl Common {
     fn check(&self) -> Result<(), Error> {
+        let versions_ok = !self.versions.is_empty() && !has_duplicates(&self.versions);
+        let tls12_ok = !self.offers(ProtocolVersion::Tls12)
+            || (!self.tls12_cipher_suites.is_empty() && !has_duplicates(&self.tls12_cipher_suites));
         let suites_ok = !self.cipher_suites.is_empty() && !has_duplicates(&self.cipher_suites);
         let groups_ok = !self.groups.is_empty()
             && !has_duplicates(&self.groups)
@@ -358,7 +409,7 @@ impl Common {
             && self
                 .signature_schemes
                 .iter()
-                .all(|scheme| scheme.is_supported());
+                .all(|scheme| scheme.is_supported() || scheme.is_supported_tls12());
         let alpn_ok = self
             .alpn_protocols
             .iter()
@@ -366,11 +417,17 @@ impl Common {
         let limit_ok = self.record_size_limit.is_none_or(|limit| {
             (crate::extension::MIN_RECORD_SIZE_LIMIT..=MAX_RECORD_SIZE_LIMIT).contains(&limit)
         });
-        if suites_ok && groups_ok && schemes_ok && alpn_ok && limit_ok {
+        if versions_ok && tls12_ok && suites_ok && groups_ok && schemes_ok && alpn_ok && limit_ok {
             Ok(())
         } else {
             Err(Error::InvalidConfig)
         }
+    }
+}
+
+impl Common {
+    pub(crate) fn offers(&self, version: ProtocolVersion) -> bool {
+        self.versions.contains(&version)
     }
 }
 
@@ -384,6 +441,10 @@ fn has_duplicates<T: PartialEq>(items: &[T]) -> bool {
 impl fmt::Debug for Common {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Common")
+            .field("versions", &self.versions)
+            .field("tls12_cipher_suites", &self.tls12_cipher_suites)
+            .field("extended_master_secret", &self.extended_master_secret)
+            .field("encrypt_then_mac", &self.encrypt_then_mac)
             .field("cipher_suites", &self.cipher_suites)
             .field("groups", &self.groups)
             .field("signature_schemes", &self.signature_schemes)
@@ -398,7 +459,9 @@ impl fmt::Debug for Common {
 /// How a client is set up. Build one with [`ClientConfig::builder`],
 /// which needs the verifier that checks the server's certificates.
 ///
-/// TLS 1.3 is the only version.
+/// The client offers TLS 1.3 and TLS 1.2 unless
+/// [`protocol_versions`](ClientConfigBuilder::protocol_versions) says
+/// otherwise.
 pub struct ClientConfig {
     common: Common,
     key_shares: Vec<NamedGroup>,
@@ -434,6 +497,22 @@ impl ClientConfig {
                 post_handshake_auth: false,
             },
         }
+    }
+
+    pub(crate) fn offers(&self, version: ProtocolVersion) -> bool {
+        self.common.offers(version)
+    }
+
+    pub(crate) fn tls12_cipher_suites(&self) -> &[Tls12CipherSuite] {
+        &self.common.tls12_cipher_suites
+    }
+
+    pub(crate) fn extended_master_secret(&self) -> bool {
+        self.common.extended_master_secret
+    }
+
+    pub(crate) fn encrypt_then_mac(&self) -> bool {
+        self.common.encrypt_then_mac
     }
 
     pub(crate) fn cipher_suites(&self) -> &[CipherSuite] {
@@ -519,7 +598,39 @@ pub struct ClientConfigBuilder {
 }
 
 impl ClientConfigBuilder {
-    /// The cipher suites to offer, in preference order.
+    /// The versions to offer (client) or take (server), as OpenSSL's
+    /// minimum and maximum protocol versions allow them: TLS 1.3 and TLS
+    /// 1.2 unless set. A server takes the highest the client offers too
+    /// (RFC 9846 §4.3.1).
+    pub fn protocol_versions(mut self, versions: &[ProtocolVersion]) -> Self {
+        self.config.common.versions = versions.to_vec();
+        self
+    }
+
+    /// The TLS 1.2 cipher suites, in preference order: every
+    /// [`Tls12CipherSuite`] in OpenSSL 4.1.1's DEFAULT order unless set.
+    pub fn tls12_cipher_suites(mut self, suites: &[Tls12CipherSuite]) -> Self {
+        self.config.common.tls12_cipher_suites = suites.to_vec();
+        self
+    }
+
+    /// Whether to offer (client) or answer (server) the extended master
+    /// secret of TLS 1.2 (RFC 7627); on unless set. A handshake whose peer
+    /// does not offer it goes on with the standard master secret, as
+    /// OpenSSL's does (RFC 7627 §5.2).
+    pub fn extended_master_secret(mut self, on: bool) -> Self {
+        self.config.common.extended_master_secret = on;
+        self
+    }
+
+    /// Whether to offer (client) or answer (server) encrypt-then-MAC for
+    /// TLS 1.2's CBC suites (RFC 7366); on unless set.
+    pub fn encrypt_then_mac(mut self, on: bool) -> Self {
+        self.config.common.encrypt_then_mac = on;
+        self
+    }
+
+    /// The TLS 1.3 cipher suites to offer, in preference order.
     pub fn cipher_suites(mut self, suites: &[CipherSuite]) -> Self {
         self.config.common.cipher_suites = suites.to_vec();
         self
@@ -647,11 +758,13 @@ impl ClientConfigBuilder {
     pub fn build(self) -> Result<ClientConfig, Error> {
         let config = self.config;
         config.common.check()?;
-        let shares_ok = !has_duplicates(&config.key_shares)
-            && config
-                .key_shares
-                .iter()
-                .all(|group| config.common.groups.contains(group));
+        // Key shares are TLS 1.3's: a client of TLS 1.2 alone sends none.
+        let shares_ok = !config.common.offers(ProtocolVersion::Tls13)
+            || (!has_duplicates(&config.key_shares)
+                && config
+                    .key_shares
+                    .iter()
+                    .all(|group| config.common.groups.contains(group)));
         let name_ok = config
             .server_name
             .as_deref()
@@ -776,6 +889,22 @@ impl ServerConfig {
             None => TicketKeys::new(key),
         });
         config
+    }
+
+    pub(crate) fn offers(&self, version: ProtocolVersion) -> bool {
+        self.common.offers(version)
+    }
+
+    pub(crate) fn tls12_cipher_suites(&self) -> &[Tls12CipherSuite] {
+        &self.common.tls12_cipher_suites
+    }
+
+    pub(crate) fn extended_master_secret(&self) -> bool {
+        self.common.extended_master_secret
+    }
+
+    pub(crate) fn encrypt_then_mac(&self) -> bool {
+        self.common.encrypt_then_mac
     }
 
     pub(crate) fn cipher_suites(&self) -> &[CipherSuite] {
@@ -910,7 +1039,39 @@ pub struct ServerConfigBuilder {
 }
 
 impl ServerConfigBuilder {
-    /// The cipher suites to accept, in preference order.
+    /// The versions to offer (client) or take (server), as OpenSSL's
+    /// minimum and maximum protocol versions allow them: TLS 1.3 and TLS
+    /// 1.2 unless set. A server takes the highest the client offers too
+    /// (RFC 9846 §4.3.1).
+    pub fn protocol_versions(mut self, versions: &[ProtocolVersion]) -> Self {
+        self.config.common.versions = versions.to_vec();
+        self
+    }
+
+    /// The TLS 1.2 cipher suites, in preference order: every
+    /// [`Tls12CipherSuite`] in OpenSSL 4.1.1's DEFAULT order unless set.
+    pub fn tls12_cipher_suites(mut self, suites: &[Tls12CipherSuite]) -> Self {
+        self.config.common.tls12_cipher_suites = suites.to_vec();
+        self
+    }
+
+    /// Whether to offer (client) or answer (server) the extended master
+    /// secret of TLS 1.2 (RFC 7627); on unless set. A handshake whose peer
+    /// does not offer it goes on with the standard master secret, as
+    /// OpenSSL's does (RFC 7627 §5.2).
+    pub fn extended_master_secret(mut self, on: bool) -> Self {
+        self.config.common.extended_master_secret = on;
+        self
+    }
+
+    /// Whether to offer (client) or answer (server) encrypt-then-MAC for
+    /// TLS 1.2's CBC suites (RFC 7366); on unless set.
+    pub fn encrypt_then_mac(mut self, on: bool) -> Self {
+        self.config.common.encrypt_then_mac = on;
+        self
+    }
+
+    /// The TLS 1.3 cipher suites to accept, in preference order.
     pub fn cipher_suites(mut self, suites: &[CipherSuite]) -> Self {
         self.config.common.cipher_suites = suites.to_vec();
         self

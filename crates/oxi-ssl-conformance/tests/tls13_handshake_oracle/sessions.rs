@@ -19,10 +19,10 @@ use oxi_ssl::tls::{
 };
 use oxi_ssl_conformance::Oracle;
 
+use super::schemes::{self_certified, self_client_verifier, self_verifier};
 use super::support::{
     Lines, accept, certificates, connect, feed, fixtures, listen, now, oracle_keylog, path_str,
-    private_key, same_keylog, scratch, self_certified, self_client_verifier, self_verifier,
-    start_client, start_server_for, store,
+    private_key, same_keylog, scratch, start_client, start_server_for, store,
 };
 use super::{
     MATRIX_SCHEME, REQUEST, client_config, completed, found_oracles, handshake_done, ping_pong,

@@ -102,8 +102,9 @@ unhex() {
 #   SHA-384, and salts of any length): 1024-bit keys kept as made once, in
 #   the same four files; RSA-PSS-MD-SHA256.sig, its PSS signature of the
 #   digest, kept as made once; RSA-PSS-MGF1-SHA384.sig and RSA.pss0.sig, the
-#   PSS signatures of the digest with no salt, which the oracle makes here
-#   since they carry no randomness.
+#   PSS signatures of the digest with no salt, and RSA.x931.sig, the RSA
+#   key's ANSI X9.31 signature of it, which the oracle makes here since they
+#   carry no randomness.
 # - ED25519.enc.pem, RSA.enc.pem, P-256.enc.der: those keys encrypted under
 #   the passphrase `secret`, kept as made once; ED25519.iter600k.pem and
 #   ED25519.iter-over.pem: ED25519 encrypted with 600,000 and 2^31 PBKDF2
@@ -412,6 +413,8 @@ PEM
   "$oracle" pkeyutl -sign -inkey RSA.pem -in msg.sha256 -pkeyopt digest:sha256 \
     -pkeyopt rsa_padding_mode:pss -pkeyopt rsa_pss_saltlen:0 -out RSA.pss0.sig
   "$oracle" pkeyutl -sign -inkey RSA-PSS-MGF1-SHA384.pem -in msg.sha256 -out RSA-PSS-MGF1-SHA384.sig
+  "$oracle" pkeyutl -sign -inkey RSA.pem -in msg.sha256 -pkeyopt digest:sha256 \
+    -pkeyopt rsa_padding_mode:x931 -out RSA.x931.sig
   printf 'secret\nnext\n' >pass.txt
   for set in P-256 P-256-peer P-384 P-521; do
     "$oracle" pkey -in "$set.pem" -outform DER -out "$set.der"
