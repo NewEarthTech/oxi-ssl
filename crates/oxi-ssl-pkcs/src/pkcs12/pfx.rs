@@ -534,12 +534,12 @@ pub fn write(
     write_twopass(safes, mac, password, password)
 }
 
-/// [`write`] with the MAC computed under `mac_password` and the safes
+/// [`write()`] with the MAC computed under `mac_password` and the safes
 /// encrypted under `password`, as `-twopass` writes.
 ///
 /// # Errors
 ///
-/// The errors of [`write`].
+/// The errors of [`write()`].
 pub fn write_twopass(
     safes: &[SafeContents],
     mac: Option<&MacParameters>,

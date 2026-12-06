@@ -15,7 +15,7 @@
 //!   the password that opens the file as OpenSSL does
 //!   ([`Pfx::resolve_password`]), and returns every bag, keys decrypted.
 //!
-//! Writing has two layers too. [`write`] writes [`SafeContents`] and
+//! Writing has two layers too. [`write()`] writes [`SafeContents`] and
 //! [`MacParameters`] whose salts and IVs are given, so its output is
 //! determined by its arguments; [`Export`] lays out a key and its
 //! certificates as `pkcs12 -export` does and draws the salts and IVs.
