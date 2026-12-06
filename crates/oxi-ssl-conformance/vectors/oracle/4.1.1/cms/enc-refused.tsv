@@ -1,0 +1,2 @@
+enc/forms/kari-x25519.der	cms -encrypt -outform DER -recip certs/x25519.pem	illegal zero content
+enc/forms/kari-x448.der	cms -encrypt -outform DER -recip certs/x448.pem	output buffer too small

@@ -1,0 +1,38 @@
+CMS_ContentInfo: 
+  contentType: pkcs7-envelopedData (1.2.840.113549.1.7.3)
+  d.envelopedData: 
+    version: 3
+    originatorInfo: <ABSENT>
+    recipientInfos:
+      d.pwri: 
+        version: 0
+        keyDerivationAlgorithm: 
+          algorithm: PBKDF2 (1.2.840.113549.1.5.12)
+          parameter: SEQUENCE:
+    0:d=0  hl=2 l=  22 cons: SEQUENCE          
+    2:d=1  hl=2 l=  16 prim:  OCTET STRING      [HEX DUMP]:7F3F4AF7AB8AE5AFEFAB4CA08C54B0CF
+   20:d=1  hl=2 l=   2 prim:  INTEGER           :0800
+        keyEncryptionAlgorithm: 
+          algorithm: id-alg-PWRI-KEK (1.2.840.113549.1.9.16.3.9)
+          parameter: SEQUENCE:
+    0:d=0  hl=2 l=  20 cons: SEQUENCE          
+    2:d=1  hl=2 l=   8 prim:  OBJECT            :des-ede3-cbc
+   12:d=1  hl=2 l=   8 prim:  OCTET STRING      [HEX DUMP]:4497E0780E6BD0E0
+        encryptedKey: 
+          0000 - 8c 07 5f 8e 31 80 86 dd-6a 4d 27 8d c5 ef 2a   .._.1...jM'...*
+          000f - cd aa da 63 d8 b5 c0 75-98 8f bf 03 ee 20 26   ...c...u..... &
+          001e - 3d 43                                          =C
+    encryptedContentInfo: 
+      contentType: pkcs7-data (1.2.840.113549.1.7.1)
+      contentEncryptionAlgorithm: 
+        algorithm: des-ede3-cbc (1.2.840.113549.3.7)
+        parameter: OCTET STRING:
+          0000 - 23 8d dd f4 eb b3 28 f5-                       #.....(.
+      encryptedContent: 
+        0000 - b9 8b 55 a4 b5 14 9c 07-fe c3 f8 89 31 ab c5   ..U.........1..
+        000f - 2b 4f a4 ed 7b bc 1f 3f-07 77 75 06 de 61 56   +O..{..?.wu..aV
+        001e - 00 57 7a ac e8 69 12 7e-c5 fa 5f c1 f0 08 a3   .Wz..i.~.._....
+        002d - 01 1e b0 72 31 2c 04 91-3c 4f 8c 65 d2 b7 dc   ...r1,..<O.e...
+        003c - a7 30 a0 87 e5 71 72 bb-59 8e c8 b5            .0...qr.Y...
+    unprotectedAttrs:
+      <ABSENT>

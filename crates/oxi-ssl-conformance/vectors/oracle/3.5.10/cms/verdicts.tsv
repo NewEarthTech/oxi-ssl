@@ -1230,6 +1230,27 @@ sign/ED25519/attached.der	-CAfile certs/ca.pem	OK
 sign/ED25519/attached.der	-CAfile certs/ca.pem -attime 2000000000	OK
 sign/multi/attached.der	-CAfile certs/other.pem -attime 1780272000	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
 sign/multi/attached.der	-noverify -nointern -certfile certs/ED25519.pem	FAIL	signer certificate not found
+crafted/algorithm-protection-digest.der	-CAfile certs/ca.pem -attime 1780272000	OK
+crafted/algorithm-protection-digest.der	-noverify -no_attr_verify	OK
+crafted/algorithm-protection-digest.der	-noverify -nosigs	OK
+crafted/algorithm-protection-mac.der	-CAfile certs/ca.pem -attime 1780272000	OK
+crafted/algorithm-protection-mac.der	-noverify -no_attr_verify	OK
+crafted/algorithm-protection-mac.der	-noverify -nosigs	OK
+crafted/algorithm-protection-null.der	-CAfile certs/ca.pem -attime 1780272000	OK
+crafted/algorithm-protection-null.der	-noverify -no_attr_verify	OK
+crafted/algorithm-protection-null.der	-noverify -nosigs	OK
+crafted/algorithm-protection-signature.der	-CAfile certs/ca.pem -attime 1780272000	OK
+crafted/algorithm-protection-signature.der	-noverify -no_attr_verify	OK
+crafted/algorithm-protection-signature.der	-noverify -nosigs	OK
+crafted/algorithm-protection-two-values.der	-CAfile certs/ca.pem -attime 1780272000	OK
+crafted/algorithm-protection-two-values.der	-noverify -no_attr_verify	OK
+crafted/algorithm-protection-two-values.der	-noverify -nosigs	OK
+crafted/algorithm-protection-unsigned.der	-CAfile certs/ca.pem -attime 1780272000	OK
+crafted/algorithm-protection-unsigned.der	-noverify -no_attr_verify	OK
+crafted/algorithm-protection-unsigned.der	-noverify -nosigs	OK
+crafted/algorithm-protection.der	-CAfile certs/ca.pem -attime 1780272000	OK
+crafted/algorithm-protection.der	-noverify -no_attr_verify	OK
+crafted/algorithm-protection.der	-noverify -nosigs	OK
 crafted/attributes-indefinite.der	-CAfile certs/ca.pem -attime 1780272000	OK
 crafted/attributes-indefinite.der	-noverify -no_attr_verify	OK
 crafted/attributes-indefinite.der	-noverify -nosigs	OK

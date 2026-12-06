@@ -1,0 +1,886 @@
+enc/aes-128-cbc/kari.der	cms	-recip certs/ecdh.pem -inkey keys/ecdh.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-128-cbc/kari.der	cms	-inkey keys/ecdh.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-128-cbc/kari.der	cms	-recip certs/ecdh.pem -inkey keys/ecdh2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/aes-128-cbc/kari.der	cms	-inkey keys/ecdh2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/aes-128-cbc/kari.der	cms	-inkey keys/ecdh2.pem -debug_decrypt	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/aes-128-cbc/kari.der	cms	-recip certs/other.pem -inkey keys/ecdh.pem	FAIL		Error decrypting CMS using private key
+enc/aes-128-cbc/kek.der	cms	-secretkey 000102030405060708090a0b0c0d0e0f -secretkeyid 0102	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-128-cbc/kek.der	cms	-secretkey 000102030405060708090a0b0c0d0e0f	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-128-cbc/kek.der	cms	-secretkey 000102030405060708090a0b0c0d0e0e -secretkeyid 0102	FAIL	cipher operation failed | unwrap error | decrypt error	Error decrypting CMS using secret key
+enc/aes-128-cbc/kek.der	cms	-secretkey 000102030405060708090a0b0c0d0e0e	FAIL		Error decrypting CMS using secret key
+enc/aes-128-cbc/kek.der	cms	-secretkey 000102030405060708090a0b0c0d0e0f -secretkeyid 0103	FAIL	no matching recipient	Error decrypting CMS using secret key
+enc/aes-128-cbc/kek.der	cms	-secretkey 000102030405060708090a0b0c0d0e0f00010203 -secretkeyid 0102	FAIL	invalid key length | decrypt error	Error decrypting CMS using secret key
+enc/aes-128-cbc/kem.der	cms	-recip certs/kem.pem -inkey keys/kem.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-128-cbc/kem.der	cms	-inkey keys/kem.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-128-cbc/kem.der	cms	-recip certs/kem.pem -inkey keys/kem2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/aes-128-cbc/kem.der	cms	-inkey keys/kem2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/aes-128-cbc/kem.der	cms	-inkey keys/kem2.pem -debug_decrypt	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/aes-128-cbc/kem.der	cms	-recip certs/other.pem -inkey keys/kem.pem	FAIL		Error decrypting CMS using private key
+enc/aes-128-cbc/kem.der	cms	-inkey keys/kem512.pem	FAIL		Error decrypting CMS using private key
+enc/aes-128-cbc/ktri.der	cms	-recip certs/RSA.pem -inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-128-cbc/ktri.der	cms	-inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-128-cbc/ktri.der	cms	-recip certs/RSA.pem -inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/aes-128-cbc/ktri.der	cms	-inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/aes-128-cbc/ktri.der	cms	-inkey keys/rsa2.pem -debug_decrypt	FAIL	invalid key length | invalid key length	Error decrypting CMS structure
+enc/aes-128-cbc/ktri.der	cms	-recip certs/other.pem -inkey keys/RSA.pem	FAIL		Error decrypting CMS using private key
+enc/aes-128-cbc/ktri.der	cms	-inkey keys/ecdh.pem	FAIL	no matching recipient	Error decrypting CMS using private key
+enc/aes-128-cbc/multi.der	cms	-recip certs/RSA.pem -inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-128-cbc/multi.der	cms	-inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-128-cbc/multi.der	cms	-recip certs/RSA.pem -inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/aes-128-cbc/multi.der	cms	-inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/aes-128-cbc/multi.der	cms	-inkey keys/rsa2.pem -debug_decrypt	FAIL	invalid key length | invalid key length	Error decrypting CMS structure
+enc/aes-128-cbc/multi.der	cms	-recip certs/other.pem -inkey keys/RSA.pem	FAIL		Error decrypting CMS using private key
+enc/aes-128-cbc/multi.der	cms	-inkey keys/ecdh.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-128-cbc/multi.der	cms	-recip certs/ecdh.pem -inkey keys/ecdh.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-128-cbc/multi.der	cms	-inkey keys/ecdh.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-128-cbc/multi.der	cms	-recip certs/ecdh.pem -inkey keys/ecdh2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/aes-128-cbc/multi.der	cms	-inkey keys/ecdh2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/aes-128-cbc/multi.der	cms	-inkey keys/ecdh2.pem -debug_decrypt	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/aes-128-cbc/multi.der	cms	-recip certs/other.pem -inkey keys/ecdh.pem	FAIL		Error decrypting CMS using private key
+enc/aes-128-cbc/multi.der	cms	-recip certs/kem.pem -inkey keys/kem.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-128-cbc/multi.der	cms	-inkey keys/kem.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-128-cbc/multi.der	cms	-recip certs/kem.pem -inkey keys/kem2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/aes-128-cbc/multi.der	cms	-inkey keys/kem2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/aes-128-cbc/multi.der	cms	-inkey keys/kem2.pem -debug_decrypt	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/aes-128-cbc/multi.der	cms	-recip certs/other.pem -inkey keys/kem.pem	FAIL		Error decrypting CMS using private key
+enc/aes-128-cbc/multi.der	cms	-inkey keys/kem512.pem	FAIL		Error decrypting CMS using private key
+enc/aes-128-cbc/multi.der	cms	-secretkey 000102030405060708090a0b0c0d0e0f -secretkeyid 0102	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-128-cbc/multi.der	cms	-secretkey 000102030405060708090a0b0c0d0e0f	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-128-cbc/multi.der	cms	-secretkey 000102030405060708090a0b0c0d0e0e -secretkeyid 0102	FAIL	cipher operation failed | unwrap error | decrypt error	Error decrypting CMS using secret key
+enc/aes-128-cbc/multi.der	cms	-secretkey 000102030405060708090a0b0c0d0e0e	FAIL		Error decrypting CMS using secret key
+enc/aes-128-cbc/multi.der	cms	-secretkey 000102030405060708090a0b0c0d0e0f -secretkeyid 0103	FAIL	no matching recipient	Error decrypting CMS using secret key
+enc/aes-128-cbc/multi.der	cms	-secretkey 000102030405060708090a0b0c0d0e0f00010203 -secretkeyid 0102	FAIL	invalid key length | decrypt error	Error decrypting CMS using secret key
+enc/aes-128-cbc/multi.der	cms	-pwri_password fixture	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-128-cbc/multi.der	cms	-pwri_password Fixture	FAIL	unwrap failure	Error decrypting CMS using password
+enc/aes-128-cbc/multi.der	cms	-pwri_password Fixture -debug_decrypt	FAIL	unwrap failure	Error decrypting CMS using password
+enc/aes-128-cbc/oaep.der	cms	-recip certs/RSA.pem -inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-128-cbc/oaep.der	cms	-inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-128-cbc/oaep.der	cms	-recip certs/RSA.pem -inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/aes-128-cbc/oaep.der	cms	-inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/aes-128-cbc/oaep.der	cms	-inkey keys/rsa2.pem -debug_decrypt	FAIL	oaep decoding error | EVP lib	Error decrypting CMS using private key
+enc/aes-128-cbc/oaep.der	cms	-recip certs/other.pem -inkey keys/RSA.pem	FAIL		Error decrypting CMS using private key
+enc/aes-128-cbc/oaep.der	cms	-inkey keys/ecdh.pem	FAIL	no matching recipient	Error decrypting CMS using private key
+enc/aes-128-cbc/pwri.der	cms	-pwri_password fixture	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-128-cbc/pwri.der	cms	-pwri_password Fixture	FAIL	unwrap failure	Error decrypting CMS using password
+enc/aes-128-cbc/pwri.der	cms	-pwri_password Fixture -debug_decrypt	FAIL	unwrap failure	Error decrypting CMS using password
+enc/aes-128-gcm/kari.der	cms	-recip certs/ecdh.pem -inkey keys/ecdh.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-128-gcm/kari.der	cms	-inkey keys/ecdh.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-128-gcm/kari.der	cms	-recip certs/ecdh.pem -inkey keys/ecdh2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/aes-128-gcm/kari.der	cms	-inkey keys/ecdh2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/aes-128-gcm/kari.der	cms	-inkey keys/ecdh2.pem -debug_decrypt	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/aes-128-gcm/kari.der	cms	-recip certs/other.pem -inkey keys/ecdh.pem	FAIL		Error decrypting CMS using private key
+enc/aes-128-gcm/kek.der	cms	-secretkey 000102030405060708090a0b0c0d0e0f -secretkeyid 0102	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-128-gcm/kek.der	cms	-secretkey 000102030405060708090a0b0c0d0e0f	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-128-gcm/kek.der	cms	-secretkey 000102030405060708090a0b0c0d0e0e -secretkeyid 0102	FAIL	cipher operation failed | unwrap error | decrypt error	Error decrypting CMS using secret key
+enc/aes-128-gcm/kek.der	cms	-secretkey 000102030405060708090a0b0c0d0e0e	FAIL		Error decrypting CMS using secret key
+enc/aes-128-gcm/kek.der	cms	-secretkey 000102030405060708090a0b0c0d0e0f -secretkeyid 0103	FAIL	no matching recipient	Error decrypting CMS using secret key
+enc/aes-128-gcm/kek.der	cms	-secretkey 000102030405060708090a0b0c0d0e0f00010203 -secretkeyid 0102	FAIL	invalid key length | decrypt error	Error decrypting CMS using secret key
+enc/aes-128-gcm/kem.der	cms	-recip certs/kem.pem -inkey keys/kem.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-128-gcm/kem.der	cms	-inkey keys/kem.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-128-gcm/kem.der	cms	-recip certs/kem.pem -inkey keys/kem2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/aes-128-gcm/kem.der	cms	-inkey keys/kem2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/aes-128-gcm/kem.der	cms	-inkey keys/kem2.pem -debug_decrypt	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/aes-128-gcm/kem.der	cms	-recip certs/other.pem -inkey keys/kem.pem	FAIL		Error decrypting CMS using private key
+enc/aes-128-gcm/kem.der	cms	-inkey keys/kem512.pem	FAIL		Error decrypting CMS using private key
+enc/aes-128-gcm/ktri.der	cms	-recip certs/RSA.pem -inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-128-gcm/ktri.der	cms	-inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-128-gcm/ktri.der	cms	-recip certs/RSA.pem -inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/aes-128-gcm/ktri.der	cms	-inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/aes-128-gcm/ktri.der	cms	-inkey keys/rsa2.pem -debug_decrypt	FAIL	invalid key length | invalid key length	Error decrypting CMS structure
+enc/aes-128-gcm/ktri.der	cms	-recip certs/other.pem -inkey keys/RSA.pem	FAIL		Error decrypting CMS using private key
+enc/aes-128-gcm/ktri.der	cms	-inkey keys/ecdh.pem	FAIL	no matching recipient	Error decrypting CMS using private key
+enc/aes-128-gcm/multi.der	cms	-recip certs/RSA.pem -inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-128-gcm/multi.der	cms	-inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-128-gcm/multi.der	cms	-recip certs/RSA.pem -inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/aes-128-gcm/multi.der	cms	-inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/aes-128-gcm/multi.der	cms	-inkey keys/rsa2.pem -debug_decrypt	FAIL	invalid key length | invalid key length	Error decrypting CMS structure
+enc/aes-128-gcm/multi.der	cms	-recip certs/other.pem -inkey keys/RSA.pem	FAIL		Error decrypting CMS using private key
+enc/aes-128-gcm/multi.der	cms	-inkey keys/ecdh.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-128-gcm/multi.der	cms	-recip certs/ecdh.pem -inkey keys/ecdh.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-128-gcm/multi.der	cms	-inkey keys/ecdh.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-128-gcm/multi.der	cms	-recip certs/ecdh.pem -inkey keys/ecdh2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/aes-128-gcm/multi.der	cms	-inkey keys/ecdh2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/aes-128-gcm/multi.der	cms	-inkey keys/ecdh2.pem -debug_decrypt	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/aes-128-gcm/multi.der	cms	-recip certs/other.pem -inkey keys/ecdh.pem	FAIL		Error decrypting CMS using private key
+enc/aes-128-gcm/multi.der	cms	-recip certs/kem.pem -inkey keys/kem.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-128-gcm/multi.der	cms	-inkey keys/kem.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-128-gcm/multi.der	cms	-recip certs/kem.pem -inkey keys/kem2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/aes-128-gcm/multi.der	cms	-inkey keys/kem2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/aes-128-gcm/multi.der	cms	-inkey keys/kem2.pem -debug_decrypt	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/aes-128-gcm/multi.der	cms	-recip certs/other.pem -inkey keys/kem.pem	FAIL		Error decrypting CMS using private key
+enc/aes-128-gcm/multi.der	cms	-inkey keys/kem512.pem	FAIL		Error decrypting CMS using private key
+enc/aes-128-gcm/multi.der	cms	-secretkey 000102030405060708090a0b0c0d0e0f -secretkeyid 0102	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-128-gcm/multi.der	cms	-secretkey 000102030405060708090a0b0c0d0e0f	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-128-gcm/multi.der	cms	-secretkey 000102030405060708090a0b0c0d0e0e -secretkeyid 0102	FAIL	cipher operation failed | unwrap error | decrypt error	Error decrypting CMS using secret key
+enc/aes-128-gcm/multi.der	cms	-secretkey 000102030405060708090a0b0c0d0e0e	FAIL		Error decrypting CMS using secret key
+enc/aes-128-gcm/multi.der	cms	-secretkey 000102030405060708090a0b0c0d0e0f -secretkeyid 0103	FAIL	no matching recipient	Error decrypting CMS using secret key
+enc/aes-128-gcm/multi.der	cms	-secretkey 000102030405060708090a0b0c0d0e0f00010203 -secretkeyid 0102	FAIL	invalid key length | decrypt error	Error decrypting CMS using secret key
+enc/aes-128-gcm/multi.der	cms	-pwri_password fixture	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-128-gcm/multi.der	cms	-pwri_password Fixture	FAIL	unwrap failure	Error decrypting CMS using password
+enc/aes-128-gcm/multi.der	cms	-pwri_password Fixture -debug_decrypt	FAIL	unwrap failure	Error decrypting CMS using password
+enc/aes-128-gcm/oaep.der	cms	-recip certs/RSA.pem -inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-128-gcm/oaep.der	cms	-inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-128-gcm/oaep.der	cms	-recip certs/RSA.pem -inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/aes-128-gcm/oaep.der	cms	-inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/aes-128-gcm/oaep.der	cms	-inkey keys/rsa2.pem -debug_decrypt	FAIL	oaep decoding error | EVP lib	Error decrypting CMS using private key
+enc/aes-128-gcm/oaep.der	cms	-recip certs/other.pem -inkey keys/RSA.pem	FAIL		Error decrypting CMS using private key
+enc/aes-128-gcm/oaep.der	cms	-inkey keys/ecdh.pem	FAIL	no matching recipient	Error decrypting CMS using private key
+enc/aes-128-gcm/pwri.der	cms	-pwri_password fixture	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-128-gcm/pwri.der	cms	-pwri_password Fixture	FAIL	unwrap failure	Error decrypting CMS using password
+enc/aes-128-gcm/pwri.der	cms	-pwri_password Fixture -debug_decrypt	FAIL	unwrap failure	Error decrypting CMS using password
+enc/aes-192-cbc/kari.der	cms	-recip certs/ecdh.pem -inkey keys/ecdh.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-192-cbc/kari.der	cms	-inkey keys/ecdh.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-192-cbc/kari.der	cms	-recip certs/ecdh.pem -inkey keys/ecdh2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/aes-192-cbc/kari.der	cms	-inkey keys/ecdh2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/aes-192-cbc/kari.der	cms	-inkey keys/ecdh2.pem -debug_decrypt	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/aes-192-cbc/kari.der	cms	-recip certs/other.pem -inkey keys/ecdh.pem	FAIL		Error decrypting CMS using private key
+enc/aes-192-cbc/kek.der	cms	-secretkey 000102030405060708090a0b0c0d0e0f -secretkeyid 0102	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-192-cbc/kek.der	cms	-secretkey 000102030405060708090a0b0c0d0e0f	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-192-cbc/kek.der	cms	-secretkey 000102030405060708090a0b0c0d0e0e -secretkeyid 0102	FAIL	cipher operation failed | unwrap error | decrypt error	Error decrypting CMS using secret key
+enc/aes-192-cbc/kek.der	cms	-secretkey 000102030405060708090a0b0c0d0e0e	FAIL		Error decrypting CMS using secret key
+enc/aes-192-cbc/kek.der	cms	-secretkey 000102030405060708090a0b0c0d0e0f -secretkeyid 0103	FAIL	no matching recipient	Error decrypting CMS using secret key
+enc/aes-192-cbc/kek.der	cms	-secretkey 000102030405060708090a0b0c0d0e0f00010203 -secretkeyid 0102	FAIL	invalid key length | decrypt error	Error decrypting CMS using secret key
+enc/aes-192-cbc/kem.der	cms	-recip certs/kem.pem -inkey keys/kem.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-192-cbc/kem.der	cms	-inkey keys/kem.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-192-cbc/kem.der	cms	-recip certs/kem.pem -inkey keys/kem2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/aes-192-cbc/kem.der	cms	-inkey keys/kem2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/aes-192-cbc/kem.der	cms	-inkey keys/kem2.pem -debug_decrypt	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/aes-192-cbc/kem.der	cms	-recip certs/other.pem -inkey keys/kem.pem	FAIL		Error decrypting CMS using private key
+enc/aes-192-cbc/kem.der	cms	-inkey keys/kem512.pem	FAIL		Error decrypting CMS using private key
+enc/aes-192-cbc/ktri.der	cms	-recip certs/RSA.pem -inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-192-cbc/ktri.der	cms	-inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-192-cbc/ktri.der	cms	-recip certs/RSA.pem -inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/aes-192-cbc/ktri.der	cms	-inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/aes-192-cbc/ktri.der	cms	-inkey keys/rsa2.pem -debug_decrypt	FAIL	invalid key length | invalid key length	Error decrypting CMS structure
+enc/aes-192-cbc/ktri.der	cms	-recip certs/other.pem -inkey keys/RSA.pem	FAIL		Error decrypting CMS using private key
+enc/aes-192-cbc/ktri.der	cms	-inkey keys/ecdh.pem	FAIL	no matching recipient	Error decrypting CMS using private key
+enc/aes-192-cbc/multi.der	cms	-recip certs/RSA.pem -inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-192-cbc/multi.der	cms	-inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-192-cbc/multi.der	cms	-recip certs/RSA.pem -inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/aes-192-cbc/multi.der	cms	-inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/aes-192-cbc/multi.der	cms	-inkey keys/rsa2.pem -debug_decrypt	FAIL	invalid key length | invalid key length	Error decrypting CMS structure
+enc/aes-192-cbc/multi.der	cms	-recip certs/other.pem -inkey keys/RSA.pem	FAIL		Error decrypting CMS using private key
+enc/aes-192-cbc/multi.der	cms	-inkey keys/ecdh.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-192-cbc/multi.der	cms	-recip certs/ecdh.pem -inkey keys/ecdh.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-192-cbc/multi.der	cms	-inkey keys/ecdh.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-192-cbc/multi.der	cms	-recip certs/ecdh.pem -inkey keys/ecdh2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/aes-192-cbc/multi.der	cms	-inkey keys/ecdh2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/aes-192-cbc/multi.der	cms	-inkey keys/ecdh2.pem -debug_decrypt	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/aes-192-cbc/multi.der	cms	-recip certs/other.pem -inkey keys/ecdh.pem	FAIL		Error decrypting CMS using private key
+enc/aes-192-cbc/multi.der	cms	-recip certs/kem.pem -inkey keys/kem.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-192-cbc/multi.der	cms	-inkey keys/kem.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-192-cbc/multi.der	cms	-recip certs/kem.pem -inkey keys/kem2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/aes-192-cbc/multi.der	cms	-inkey keys/kem2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/aes-192-cbc/multi.der	cms	-inkey keys/kem2.pem -debug_decrypt	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/aes-192-cbc/multi.der	cms	-recip certs/other.pem -inkey keys/kem.pem	FAIL		Error decrypting CMS using private key
+enc/aes-192-cbc/multi.der	cms	-inkey keys/kem512.pem	FAIL		Error decrypting CMS using private key
+enc/aes-192-cbc/multi.der	cms	-secretkey 000102030405060708090a0b0c0d0e0f -secretkeyid 0102	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-192-cbc/multi.der	cms	-secretkey 000102030405060708090a0b0c0d0e0f	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-192-cbc/multi.der	cms	-secretkey 000102030405060708090a0b0c0d0e0e -secretkeyid 0102	FAIL	cipher operation failed | unwrap error | decrypt error	Error decrypting CMS using secret key
+enc/aes-192-cbc/multi.der	cms	-secretkey 000102030405060708090a0b0c0d0e0e	FAIL		Error decrypting CMS using secret key
+enc/aes-192-cbc/multi.der	cms	-secretkey 000102030405060708090a0b0c0d0e0f -secretkeyid 0103	FAIL	no matching recipient	Error decrypting CMS using secret key
+enc/aes-192-cbc/multi.der	cms	-secretkey 000102030405060708090a0b0c0d0e0f00010203 -secretkeyid 0102	FAIL	invalid key length | decrypt error	Error decrypting CMS using secret key
+enc/aes-192-cbc/multi.der	cms	-pwri_password fixture	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-192-cbc/multi.der	cms	-pwri_password Fixture	FAIL	unwrap failure	Error decrypting CMS using password
+enc/aes-192-cbc/multi.der	cms	-pwri_password Fixture -debug_decrypt	FAIL	unwrap failure	Error decrypting CMS using password
+enc/aes-192-cbc/oaep.der	cms	-recip certs/RSA.pem -inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-192-cbc/oaep.der	cms	-inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-192-cbc/oaep.der	cms	-recip certs/RSA.pem -inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/aes-192-cbc/oaep.der	cms	-inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/aes-192-cbc/oaep.der	cms	-inkey keys/rsa2.pem -debug_decrypt	FAIL	oaep decoding error | EVP lib	Error decrypting CMS using private key
+enc/aes-192-cbc/oaep.der	cms	-recip certs/other.pem -inkey keys/RSA.pem	FAIL		Error decrypting CMS using private key
+enc/aes-192-cbc/oaep.der	cms	-inkey keys/ecdh.pem	FAIL	no matching recipient	Error decrypting CMS using private key
+enc/aes-192-cbc/pwri.der	cms	-pwri_password fixture	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-192-cbc/pwri.der	cms	-pwri_password Fixture	FAIL	unwrap failure	Error decrypting CMS using password
+enc/aes-192-cbc/pwri.der	cms	-pwri_password Fixture -debug_decrypt	FAIL	unwrap failure	Error decrypting CMS using password
+enc/aes-192-gcm/kari.der	cms	-recip certs/ecdh.pem -inkey keys/ecdh.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-192-gcm/kari.der	cms	-inkey keys/ecdh.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-192-gcm/kari.der	cms	-recip certs/ecdh.pem -inkey keys/ecdh2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/aes-192-gcm/kari.der	cms	-inkey keys/ecdh2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/aes-192-gcm/kari.der	cms	-inkey keys/ecdh2.pem -debug_decrypt	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/aes-192-gcm/kari.der	cms	-recip certs/other.pem -inkey keys/ecdh.pem	FAIL		Error decrypting CMS using private key
+enc/aes-192-gcm/kek.der	cms	-secretkey 000102030405060708090a0b0c0d0e0f -secretkeyid 0102	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-192-gcm/kek.der	cms	-secretkey 000102030405060708090a0b0c0d0e0f	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-192-gcm/kek.der	cms	-secretkey 000102030405060708090a0b0c0d0e0e -secretkeyid 0102	FAIL	cipher operation failed | unwrap error | decrypt error	Error decrypting CMS using secret key
+enc/aes-192-gcm/kek.der	cms	-secretkey 000102030405060708090a0b0c0d0e0e	FAIL		Error decrypting CMS using secret key
+enc/aes-192-gcm/kek.der	cms	-secretkey 000102030405060708090a0b0c0d0e0f -secretkeyid 0103	FAIL	no matching recipient	Error decrypting CMS using secret key
+enc/aes-192-gcm/kek.der	cms	-secretkey 000102030405060708090a0b0c0d0e0f00010203 -secretkeyid 0102	FAIL	invalid key length | decrypt error	Error decrypting CMS using secret key
+enc/aes-192-gcm/kem.der	cms	-recip certs/kem.pem -inkey keys/kem.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-192-gcm/kem.der	cms	-inkey keys/kem.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-192-gcm/kem.der	cms	-recip certs/kem.pem -inkey keys/kem2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/aes-192-gcm/kem.der	cms	-inkey keys/kem2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/aes-192-gcm/kem.der	cms	-inkey keys/kem2.pem -debug_decrypt	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/aes-192-gcm/kem.der	cms	-recip certs/other.pem -inkey keys/kem.pem	FAIL		Error decrypting CMS using private key
+enc/aes-192-gcm/kem.der	cms	-inkey keys/kem512.pem	FAIL		Error decrypting CMS using private key
+enc/aes-192-gcm/ktri.der	cms	-recip certs/RSA.pem -inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-192-gcm/ktri.der	cms	-inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-192-gcm/ktri.der	cms	-recip certs/RSA.pem -inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/aes-192-gcm/ktri.der	cms	-inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/aes-192-gcm/ktri.der	cms	-inkey keys/rsa2.pem -debug_decrypt	FAIL	invalid key length | invalid key length	Error decrypting CMS structure
+enc/aes-192-gcm/ktri.der	cms	-recip certs/other.pem -inkey keys/RSA.pem	FAIL		Error decrypting CMS using private key
+enc/aes-192-gcm/ktri.der	cms	-inkey keys/ecdh.pem	FAIL	no matching recipient	Error decrypting CMS using private key
+enc/aes-192-gcm/multi.der	cms	-recip certs/RSA.pem -inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-192-gcm/multi.der	cms	-inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-192-gcm/multi.der	cms	-recip certs/RSA.pem -inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/aes-192-gcm/multi.der	cms	-inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/aes-192-gcm/multi.der	cms	-inkey keys/rsa2.pem -debug_decrypt	FAIL	data too large for modulus | EVP lib	Error decrypting CMS using private key
+enc/aes-192-gcm/multi.der	cms	-recip certs/other.pem -inkey keys/RSA.pem	FAIL		Error decrypting CMS using private key
+enc/aes-192-gcm/multi.der	cms	-inkey keys/ecdh.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-192-gcm/multi.der	cms	-recip certs/ecdh.pem -inkey keys/ecdh.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-192-gcm/multi.der	cms	-inkey keys/ecdh.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-192-gcm/multi.der	cms	-recip certs/ecdh.pem -inkey keys/ecdh2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/aes-192-gcm/multi.der	cms	-inkey keys/ecdh2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/aes-192-gcm/multi.der	cms	-inkey keys/ecdh2.pem -debug_decrypt	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/aes-192-gcm/multi.der	cms	-recip certs/other.pem -inkey keys/ecdh.pem	FAIL		Error decrypting CMS using private key
+enc/aes-192-gcm/multi.der	cms	-recip certs/kem.pem -inkey keys/kem.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-192-gcm/multi.der	cms	-inkey keys/kem.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-192-gcm/multi.der	cms	-recip certs/kem.pem -inkey keys/kem2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/aes-192-gcm/multi.der	cms	-inkey keys/kem2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/aes-192-gcm/multi.der	cms	-inkey keys/kem2.pem -debug_decrypt	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/aes-192-gcm/multi.der	cms	-recip certs/other.pem -inkey keys/kem.pem	FAIL		Error decrypting CMS using private key
+enc/aes-192-gcm/multi.der	cms	-inkey keys/kem512.pem	FAIL		Error decrypting CMS using private key
+enc/aes-192-gcm/multi.der	cms	-secretkey 000102030405060708090a0b0c0d0e0f -secretkeyid 0102	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-192-gcm/multi.der	cms	-secretkey 000102030405060708090a0b0c0d0e0f	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-192-gcm/multi.der	cms	-secretkey 000102030405060708090a0b0c0d0e0e -secretkeyid 0102	FAIL	cipher operation failed | unwrap error | decrypt error	Error decrypting CMS using secret key
+enc/aes-192-gcm/multi.der	cms	-secretkey 000102030405060708090a0b0c0d0e0e	FAIL		Error decrypting CMS using secret key
+enc/aes-192-gcm/multi.der	cms	-secretkey 000102030405060708090a0b0c0d0e0f -secretkeyid 0103	FAIL	no matching recipient	Error decrypting CMS using secret key
+enc/aes-192-gcm/multi.der	cms	-secretkey 000102030405060708090a0b0c0d0e0f00010203 -secretkeyid 0102	FAIL	invalid key length | decrypt error	Error decrypting CMS using secret key
+enc/aes-192-gcm/multi.der	cms	-pwri_password fixture	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-192-gcm/multi.der	cms	-pwri_password Fixture	FAIL	unwrap failure	Error decrypting CMS using password
+enc/aes-192-gcm/multi.der	cms	-pwri_password Fixture -debug_decrypt	FAIL	unwrap failure	Error decrypting CMS using password
+enc/aes-192-gcm/oaep.der	cms	-recip certs/RSA.pem -inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-192-gcm/oaep.der	cms	-inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-192-gcm/oaep.der	cms	-recip certs/RSA.pem -inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/aes-192-gcm/oaep.der	cms	-inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/aes-192-gcm/oaep.der	cms	-inkey keys/rsa2.pem -debug_decrypt	FAIL	oaep decoding error | EVP lib	Error decrypting CMS using private key
+enc/aes-192-gcm/oaep.der	cms	-recip certs/other.pem -inkey keys/RSA.pem	FAIL		Error decrypting CMS using private key
+enc/aes-192-gcm/oaep.der	cms	-inkey keys/ecdh.pem	FAIL	no matching recipient	Error decrypting CMS using private key
+enc/aes-192-gcm/pwri.der	cms	-pwri_password fixture	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-192-gcm/pwri.der	cms	-pwri_password Fixture	FAIL	unwrap failure	Error decrypting CMS using password
+enc/aes-192-gcm/pwri.der	cms	-pwri_password Fixture -debug_decrypt	FAIL	unwrap failure	Error decrypting CMS using password
+enc/aes-256-cbc/kari.der	cms	-recip certs/ecdh.pem -inkey keys/ecdh.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-256-cbc/kari.der	cms	-inkey keys/ecdh.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-256-cbc/kari.der	cms	-recip certs/ecdh.pem -inkey keys/ecdh2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/aes-256-cbc/kari.der	cms	-inkey keys/ecdh2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/aes-256-cbc/kari.der	cms	-inkey keys/ecdh2.pem -debug_decrypt	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/aes-256-cbc/kari.der	cms	-recip certs/other.pem -inkey keys/ecdh.pem	FAIL		Error decrypting CMS using private key
+enc/aes-256-cbc/kek.der	cms	-secretkey 000102030405060708090a0b0c0d0e0f -secretkeyid 0102	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-256-cbc/kek.der	cms	-secretkey 000102030405060708090a0b0c0d0e0f	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-256-cbc/kek.der	cms	-secretkey 000102030405060708090a0b0c0d0e0e -secretkeyid 0102	FAIL	cipher operation failed | unwrap error | decrypt error	Error decrypting CMS using secret key
+enc/aes-256-cbc/kek.der	cms	-secretkey 000102030405060708090a0b0c0d0e0e	FAIL		Error decrypting CMS using secret key
+enc/aes-256-cbc/kek.der	cms	-secretkey 000102030405060708090a0b0c0d0e0f -secretkeyid 0103	FAIL	no matching recipient	Error decrypting CMS using secret key
+enc/aes-256-cbc/kek.der	cms	-secretkey 000102030405060708090a0b0c0d0e0f00010203 -secretkeyid 0102	FAIL	invalid key length | decrypt error	Error decrypting CMS using secret key
+enc/aes-256-cbc/kem.der	cms	-recip certs/kem.pem -inkey keys/kem.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-256-cbc/kem.der	cms	-inkey keys/kem.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-256-cbc/kem.der	cms	-recip certs/kem.pem -inkey keys/kem2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/aes-256-cbc/kem.der	cms	-inkey keys/kem2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/aes-256-cbc/kem.der	cms	-inkey keys/kem2.pem -debug_decrypt	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/aes-256-cbc/kem.der	cms	-recip certs/other.pem -inkey keys/kem.pem	FAIL		Error decrypting CMS using private key
+enc/aes-256-cbc/kem.der	cms	-inkey keys/kem512.pem	FAIL		Error decrypting CMS using private key
+enc/aes-256-cbc/ktri.der	cms	-recip certs/RSA.pem -inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-256-cbc/ktri.der	cms	-inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-256-cbc/ktri.der	cms	-recip certs/RSA.pem -inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/aes-256-cbc/ktri.der	cms	-inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/aes-256-cbc/ktri.der	cms	-inkey keys/rsa2.pem -debug_decrypt	FAIL	invalid key length | invalid key length	Error decrypting CMS structure
+enc/aes-256-cbc/ktri.der	cms	-recip certs/other.pem -inkey keys/RSA.pem	FAIL		Error decrypting CMS using private key
+enc/aes-256-cbc/ktri.der	cms	-inkey keys/ecdh.pem	FAIL	no matching recipient	Error decrypting CMS using private key
+enc/aes-256-cbc/multi.der	cms	-recip certs/RSA.pem -inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-256-cbc/multi.der	cms	-inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-256-cbc/multi.der	cms	-recip certs/RSA.pem -inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/aes-256-cbc/multi.der	cms	-inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/aes-256-cbc/multi.der	cms	-inkey keys/rsa2.pem -debug_decrypt	FAIL	invalid key length | invalid key length	Error decrypting CMS structure
+enc/aes-256-cbc/multi.der	cms	-recip certs/other.pem -inkey keys/RSA.pem	FAIL		Error decrypting CMS using private key
+enc/aes-256-cbc/multi.der	cms	-inkey keys/ecdh.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-256-cbc/multi.der	cms	-recip certs/ecdh.pem -inkey keys/ecdh.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-256-cbc/multi.der	cms	-inkey keys/ecdh.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-256-cbc/multi.der	cms	-recip certs/ecdh.pem -inkey keys/ecdh2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/aes-256-cbc/multi.der	cms	-inkey keys/ecdh2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/aes-256-cbc/multi.der	cms	-inkey keys/ecdh2.pem -debug_decrypt	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/aes-256-cbc/multi.der	cms	-recip certs/other.pem -inkey keys/ecdh.pem	FAIL		Error decrypting CMS using private key
+enc/aes-256-cbc/multi.der	cms	-recip certs/kem.pem -inkey keys/kem.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-256-cbc/multi.der	cms	-inkey keys/kem.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-256-cbc/multi.der	cms	-recip certs/kem.pem -inkey keys/kem2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/aes-256-cbc/multi.der	cms	-inkey keys/kem2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/aes-256-cbc/multi.der	cms	-inkey keys/kem2.pem -debug_decrypt	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/aes-256-cbc/multi.der	cms	-recip certs/other.pem -inkey keys/kem.pem	FAIL		Error decrypting CMS using private key
+enc/aes-256-cbc/multi.der	cms	-inkey keys/kem512.pem	FAIL		Error decrypting CMS using private key
+enc/aes-256-cbc/multi.der	cms	-secretkey 000102030405060708090a0b0c0d0e0f -secretkeyid 0102	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-256-cbc/multi.der	cms	-secretkey 000102030405060708090a0b0c0d0e0f	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-256-cbc/multi.der	cms	-secretkey 000102030405060708090a0b0c0d0e0e -secretkeyid 0102	FAIL	cipher operation failed | unwrap error | decrypt error	Error decrypting CMS using secret key
+enc/aes-256-cbc/multi.der	cms	-secretkey 000102030405060708090a0b0c0d0e0e	FAIL		Error decrypting CMS using secret key
+enc/aes-256-cbc/multi.der	cms	-secretkey 000102030405060708090a0b0c0d0e0f -secretkeyid 0103	FAIL	no matching recipient	Error decrypting CMS using secret key
+enc/aes-256-cbc/multi.der	cms	-secretkey 000102030405060708090a0b0c0d0e0f00010203 -secretkeyid 0102	FAIL	invalid key length | decrypt error	Error decrypting CMS using secret key
+enc/aes-256-cbc/multi.der	cms	-pwri_password fixture	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-256-cbc/multi.der	cms	-pwri_password Fixture	FAIL	unwrap failure	Error decrypting CMS using password
+enc/aes-256-cbc/multi.der	cms	-pwri_password Fixture -debug_decrypt	FAIL	unwrap failure	Error decrypting CMS using password
+enc/aes-256-cbc/oaep.der	cms	-recip certs/RSA.pem -inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-256-cbc/oaep.der	cms	-inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-256-cbc/oaep.der	cms	-recip certs/RSA.pem -inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/aes-256-cbc/oaep.der	cms	-inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/aes-256-cbc/oaep.der	cms	-inkey keys/rsa2.pem -debug_decrypt	FAIL	oaep decoding error | EVP lib	Error decrypting CMS using private key
+enc/aes-256-cbc/oaep.der	cms	-recip certs/other.pem -inkey keys/RSA.pem	FAIL		Error decrypting CMS using private key
+enc/aes-256-cbc/oaep.der	cms	-inkey keys/ecdh.pem	FAIL	no matching recipient	Error decrypting CMS using private key
+enc/aes-256-cbc/pwri.der	cms	-pwri_password fixture	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-256-cbc/pwri.der	cms	-pwri_password Fixture	FAIL	unwrap failure	Error decrypting CMS using password
+enc/aes-256-cbc/pwri.der	cms	-pwri_password Fixture -debug_decrypt	FAIL	unwrap failure	Error decrypting CMS using password
+enc/aes-256-gcm/kari.der	cms	-recip certs/ecdh.pem -inkey keys/ecdh.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-256-gcm/kari.der	cms	-inkey keys/ecdh.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-256-gcm/kari.der	cms	-recip certs/ecdh.pem -inkey keys/ecdh2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/aes-256-gcm/kari.der	cms	-inkey keys/ecdh2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/aes-256-gcm/kari.der	cms	-inkey keys/ecdh2.pem -debug_decrypt	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/aes-256-gcm/kari.der	cms	-recip certs/other.pem -inkey keys/ecdh.pem	FAIL		Error decrypting CMS using private key
+enc/aes-256-gcm/kek.der	cms	-secretkey 000102030405060708090a0b0c0d0e0f -secretkeyid 0102	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-256-gcm/kek.der	cms	-secretkey 000102030405060708090a0b0c0d0e0f	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-256-gcm/kek.der	cms	-secretkey 000102030405060708090a0b0c0d0e0e -secretkeyid 0102	FAIL	cipher operation failed | unwrap error | decrypt error	Error decrypting CMS using secret key
+enc/aes-256-gcm/kek.der	cms	-secretkey 000102030405060708090a0b0c0d0e0e	FAIL		Error decrypting CMS using secret key
+enc/aes-256-gcm/kek.der	cms	-secretkey 000102030405060708090a0b0c0d0e0f -secretkeyid 0103	FAIL	no matching recipient	Error decrypting CMS using secret key
+enc/aes-256-gcm/kek.der	cms	-secretkey 000102030405060708090a0b0c0d0e0f00010203 -secretkeyid 0102	FAIL	invalid key length | decrypt error	Error decrypting CMS using secret key
+enc/aes-256-gcm/kem.der	cms	-recip certs/kem.pem -inkey keys/kem.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-256-gcm/kem.der	cms	-inkey keys/kem.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-256-gcm/kem.der	cms	-recip certs/kem.pem -inkey keys/kem2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/aes-256-gcm/kem.der	cms	-inkey keys/kem2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/aes-256-gcm/kem.der	cms	-inkey keys/kem2.pem -debug_decrypt	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/aes-256-gcm/kem.der	cms	-recip certs/other.pem -inkey keys/kem.pem	FAIL		Error decrypting CMS using private key
+enc/aes-256-gcm/kem.der	cms	-inkey keys/kem512.pem	FAIL		Error decrypting CMS using private key
+enc/aes-256-gcm/ktri.der	cms	-recip certs/RSA.pem -inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-256-gcm/ktri.der	cms	-inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-256-gcm/ktri.der	cms	-recip certs/RSA.pem -inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/aes-256-gcm/ktri.der	cms	-inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/aes-256-gcm/ktri.der	cms	-inkey keys/rsa2.pem -debug_decrypt	FAIL	invalid key length | invalid key length	Error decrypting CMS structure
+enc/aes-256-gcm/ktri.der	cms	-recip certs/other.pem -inkey keys/RSA.pem	FAIL		Error decrypting CMS using private key
+enc/aes-256-gcm/ktri.der	cms	-inkey keys/ecdh.pem	FAIL	no matching recipient	Error decrypting CMS using private key
+enc/aes-256-gcm/multi.der	cms	-recip certs/RSA.pem -inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-256-gcm/multi.der	cms	-inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-256-gcm/multi.der	cms	-recip certs/RSA.pem -inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/aes-256-gcm/multi.der	cms	-inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/aes-256-gcm/multi.der	cms	-inkey keys/rsa2.pem -debug_decrypt	FAIL	invalid key length | invalid key length	Error decrypting CMS structure
+enc/aes-256-gcm/multi.der	cms	-recip certs/other.pem -inkey keys/RSA.pem	FAIL		Error decrypting CMS using private key
+enc/aes-256-gcm/multi.der	cms	-inkey keys/ecdh.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-256-gcm/multi.der	cms	-recip certs/ecdh.pem -inkey keys/ecdh.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-256-gcm/multi.der	cms	-inkey keys/ecdh.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-256-gcm/multi.der	cms	-recip certs/ecdh.pem -inkey keys/ecdh2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/aes-256-gcm/multi.der	cms	-inkey keys/ecdh2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/aes-256-gcm/multi.der	cms	-inkey keys/ecdh2.pem -debug_decrypt	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/aes-256-gcm/multi.der	cms	-recip certs/other.pem -inkey keys/ecdh.pem	FAIL		Error decrypting CMS using private key
+enc/aes-256-gcm/multi.der	cms	-recip certs/kem.pem -inkey keys/kem.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-256-gcm/multi.der	cms	-inkey keys/kem.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-256-gcm/multi.der	cms	-recip certs/kem.pem -inkey keys/kem2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/aes-256-gcm/multi.der	cms	-inkey keys/kem2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/aes-256-gcm/multi.der	cms	-inkey keys/kem2.pem -debug_decrypt	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/aes-256-gcm/multi.der	cms	-recip certs/other.pem -inkey keys/kem.pem	FAIL		Error decrypting CMS using private key
+enc/aes-256-gcm/multi.der	cms	-inkey keys/kem512.pem	FAIL		Error decrypting CMS using private key
+enc/aes-256-gcm/multi.der	cms	-secretkey 000102030405060708090a0b0c0d0e0f -secretkeyid 0102	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-256-gcm/multi.der	cms	-secretkey 000102030405060708090a0b0c0d0e0f	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-256-gcm/multi.der	cms	-secretkey 000102030405060708090a0b0c0d0e0e -secretkeyid 0102	FAIL	cipher operation failed | unwrap error | decrypt error	Error decrypting CMS using secret key
+enc/aes-256-gcm/multi.der	cms	-secretkey 000102030405060708090a0b0c0d0e0e	FAIL		Error decrypting CMS using secret key
+enc/aes-256-gcm/multi.der	cms	-secretkey 000102030405060708090a0b0c0d0e0f -secretkeyid 0103	FAIL	no matching recipient	Error decrypting CMS using secret key
+enc/aes-256-gcm/multi.der	cms	-secretkey 000102030405060708090a0b0c0d0e0f00010203 -secretkeyid 0102	FAIL	invalid key length | decrypt error	Error decrypting CMS using secret key
+enc/aes-256-gcm/multi.der	cms	-pwri_password fixture	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-256-gcm/multi.der	cms	-pwri_password Fixture	FAIL	unwrap failure	Error decrypting CMS using password
+enc/aes-256-gcm/multi.der	cms	-pwri_password Fixture -debug_decrypt	FAIL	unwrap failure	Error decrypting CMS using password
+enc/aes-256-gcm/oaep.der	cms	-recip certs/RSA.pem -inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-256-gcm/oaep.der	cms	-inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-256-gcm/oaep.der	cms	-recip certs/RSA.pem -inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/aes-256-gcm/oaep.der	cms	-inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/aes-256-gcm/oaep.der	cms	-inkey keys/rsa2.pem -debug_decrypt	FAIL	oaep decoding error | EVP lib	Error decrypting CMS using private key
+enc/aes-256-gcm/oaep.der	cms	-recip certs/other.pem -inkey keys/RSA.pem	FAIL		Error decrypting CMS using private key
+enc/aes-256-gcm/oaep.der	cms	-inkey keys/ecdh.pem	FAIL	no matching recipient	Error decrypting CMS using private key
+enc/aes-256-gcm/pwri.der	cms	-pwri_password fixture	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/aes-256-gcm/pwri.der	cms	-pwri_password Fixture	FAIL	unwrap failure	Error decrypting CMS using password
+enc/aes-256-gcm/pwri.der	cms	-pwri_password Fixture -debug_decrypt	FAIL	unwrap failure	Error decrypting CMS using password
+enc/crafted/cbc-iv-short.der	cms	-recip certs/RSA.pem -inkey keys/RSA.pem	FAIL	cipher parameter error | cipher parameter initialisation error	Error decrypting CMS structure
+enc/crafted/cbc-iv-short.der	cms	-inkey keys/RSA.pem	FAIL	cipher parameter error | cipher parameter initialisation error	Error decrypting CMS structure
+enc/crafted/cbc-iv-short.der	cms	-recip certs/RSA.pem -inkey keys/rsa2.pem	FAIL	cipher parameter error | cipher parameter initialisation error	Error decrypting CMS structure
+enc/crafted/cbc-iv-short.der	cms	-inkey keys/rsa2.pem	FAIL	cipher parameter error | cipher parameter initialisation error	Error decrypting CMS structure
+enc/crafted/cbc-iv-short.der	cms	-inkey keys/rsa2.pem -debug_decrypt	FAIL	cipher parameter error | cipher parameter initialisation error	Error decrypting CMS structure
+enc/crafted/cbc-iv-short.der	cms	-recip certs/other.pem -inkey keys/RSA.pem	FAIL		Error decrypting CMS using private key
+enc/crafted/cbc-iv-short.der	cms	-inkey keys/ecdh.pem	FAIL	no matching recipient	Error decrypting CMS using private key
+enc/crafted/cbc-last-byte.der	cms	-recip certs/RSA.pem -inkey keys/RSA.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/crafted/cbc-last-byte.der	cms	-inkey keys/RSA.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/crafted/cbc-last-byte.der	cms	-recip certs/RSA.pem -inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/crafted/cbc-last-byte.der	cms	-inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/crafted/cbc-last-byte.der	cms	-inkey keys/rsa2.pem -debug_decrypt	FAIL	invalid key length | invalid key length	Error decrypting CMS structure
+enc/crafted/cbc-last-byte.der	cms	-recip certs/other.pem -inkey keys/RSA.pem	FAIL		Error decrypting CMS using private key
+enc/crafted/cbc-last-byte.der	cms	-inkey keys/ecdh.pem	FAIL	no matching recipient	Error decrypting CMS using private key
+enc/crafted/cbc-no-content.der	cms	-recip certs/RSA.pem -inkey keys/RSA.pem	FAIL	no content	Error decrypting CMS structure
+enc/crafted/cbc-no-content.der	cms	-inkey keys/RSA.pem	FAIL	no content	Error decrypting CMS structure
+enc/crafted/cbc-no-content.der	cms	-recip certs/RSA.pem -inkey keys/rsa2.pem	FAIL	no content	Error decrypting CMS structure
+enc/crafted/cbc-no-content.der	cms	-inkey keys/rsa2.pem	FAIL	no content	Error decrypting CMS structure
+enc/crafted/cbc-no-content.der	cms	-inkey keys/rsa2.pem -debug_decrypt	FAIL	no content	Error decrypting CMS structure
+enc/crafted/cbc-no-content.der	cms	-recip certs/other.pem -inkey keys/RSA.pem	FAIL		Error decrypting CMS using private key
+enc/crafted/cbc-no-content.der	cms	-inkey keys/ecdh.pem	FAIL	no matching recipient	Error decrypting CMS using private key
+enc/crafted/cbc-padding.der	cms	-recip certs/RSA.pem -inkey keys/RSA.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/crafted/cbc-padding.der	cms	-inkey keys/RSA.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/crafted/cbc-padding.der	cms	-recip certs/RSA.pem -inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/crafted/cbc-padding.der	cms	-inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/crafted/cbc-padding.der	cms	-inkey keys/rsa2.pem -debug_decrypt	FAIL	invalid key length | invalid key length	Error decrypting CMS structure
+enc/crafted/cbc-padding.der	cms	-recip certs/other.pem -inkey keys/RSA.pem	FAIL		Error decrypting CMS using private key
+enc/crafted/cbc-padding.der	cms	-inkey keys/ecdh.pem	FAIL	no matching recipient	Error decrypting CMS using private key
+enc/crafted/cipher-unknown.der	cms	-recip certs/RSA.pem -inkey keys/RSA.pem	FAIL	unsupported | unknown cipher	Error decrypting CMS structure
+enc/crafted/cipher-unknown.der	cms	-inkey keys/RSA.pem	FAIL	unsupported | unknown cipher	Error decrypting CMS structure
+enc/crafted/cipher-unknown.der	cms	-recip certs/RSA.pem -inkey keys/rsa2.pem	FAIL	unsupported | unknown cipher	Error decrypting CMS structure
+enc/crafted/cipher-unknown.der	cms	-inkey keys/rsa2.pem	FAIL	unsupported | unknown cipher	Error decrypting CMS structure
+enc/crafted/cipher-unknown.der	cms	-inkey keys/rsa2.pem -debug_decrypt	FAIL	unsupported | unknown cipher	Error decrypting CMS structure
+enc/crafted/cipher-unknown.der	cms	-recip certs/other.pem -inkey keys/RSA.pem	FAIL		Error decrypting CMS using private key
+enc/crafted/cipher-unknown.der	cms	-inkey keys/ecdh.pem	FAIL	no matching recipient	Error decrypting CMS using private key
+enc/crafted/gcm-ciphertext.der	cms	-recip certs/RSA.pem -inkey keys/RSA.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/crafted/gcm-ciphertext.der	cms	-inkey keys/RSA.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/crafted/gcm-ciphertext.der	cms	-recip certs/RSA.pem -inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/crafted/gcm-ciphertext.der	cms	-inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/crafted/gcm-ciphertext.der	cms	-inkey keys/rsa2.pem -debug_decrypt	FAIL	invalid key length | invalid key length	Error decrypting CMS structure
+enc/crafted/gcm-ciphertext.der	cms	-recip certs/other.pem -inkey keys/RSA.pem	FAIL		Error decrypting CMS using private key
+enc/crafted/gcm-ciphertext.der	cms	-inkey keys/ecdh.pem	FAIL	no matching recipient	Error decrypting CMS using private key
+enc/crafted/gcm-icvlen.der	cms	-recip certs/RSA.pem -inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/crafted/gcm-icvlen.der	cms	-inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/crafted/gcm-icvlen.der	cms	-recip certs/RSA.pem -inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/crafted/gcm-icvlen.der	cms	-inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/crafted/gcm-icvlen.der	cms	-inkey keys/rsa2.pem -debug_decrypt	FAIL	invalid key length | invalid key length	Error decrypting CMS structure
+enc/crafted/gcm-icvlen.der	cms	-recip certs/other.pem -inkey keys/RSA.pem	FAIL		Error decrypting CMS using private key
+enc/crafted/gcm-icvlen.der	cms	-inkey keys/ecdh.pem	FAIL	no matching recipient	Error decrypting CMS using private key
+enc/crafted/gcm-mac4.der	cms	-recip certs/RSA.pem -inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/crafted/gcm-mac4.der	cms	-inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/crafted/gcm-mac4.der	cms	-recip certs/RSA.pem -inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/crafted/gcm-mac4.der	cms	-inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/crafted/gcm-mac4.der	cms	-inkey keys/rsa2.pem -debug_decrypt	FAIL	invalid key length | invalid key length	Error decrypting CMS structure
+enc/crafted/gcm-mac4.der	cms	-recip certs/other.pem -inkey keys/RSA.pem	FAIL		Error decrypting CMS using private key
+enc/crafted/gcm-mac4.der	cms	-inkey keys/ecdh.pem	FAIL	no matching recipient	Error decrypting CMS using private key
+enc/crafted/gcm-tag.der	cms	-recip certs/RSA.pem -inkey keys/RSA.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/crafted/gcm-tag.der	cms	-inkey keys/RSA.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/crafted/gcm-tag.der	cms	-recip certs/RSA.pem -inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/crafted/gcm-tag.der	cms	-inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/crafted/gcm-tag.der	cms	-inkey keys/rsa2.pem -debug_decrypt	FAIL	invalid key length | invalid key length	Error decrypting CMS structure
+enc/crafted/gcm-tag.der	cms	-recip certs/other.pem -inkey keys/RSA.pem	FAIL		Error decrypting CMS using private key
+enc/crafted/gcm-tag.der	cms	-inkey keys/ecdh.pem	FAIL	no matching recipient	Error decrypting CMS using private key
+enc/crafted/kari-key.der	cms	-recip certs/ecdh.pem -inkey keys/ecdh.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/crafted/kari-key.der	cms	-inkey keys/ecdh.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/crafted/kari-key.der	cms	-recip certs/ecdh.pem -inkey keys/ecdh2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/crafted/kari-key.der	cms	-inkey keys/ecdh2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/crafted/kari-key.der	cms	-inkey keys/ecdh2.pem -debug_decrypt	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/crafted/kari-key.der	cms	-recip certs/other.pem -inkey keys/ecdh.pem	FAIL		Error decrypting CMS using private key
+enc/crafted/kari-point.der	cms	-recip certs/ecdh.pem -inkey keys/ecdh.pem	FAIL	point is not on curve | peer key error	Error decrypting CMS using private key
+enc/crafted/kari-point.der	cms	-inkey keys/ecdh.pem	FAIL	point is not on curve | peer key error	Error decrypting CMS using private key
+enc/crafted/kari-point.der	cms	-recip certs/ecdh.pem -inkey keys/ecdh2.pem	FAIL	point is not on curve | peer key error	Error decrypting CMS using private key
+enc/crafted/kari-point.der	cms	-inkey keys/ecdh2.pem	FAIL	point is not on curve | peer key error	Error decrypting CMS using private key
+enc/crafted/kari-point.der	cms	-inkey keys/ecdh2.pem -debug_decrypt	FAIL	point is not on curve | peer key error	Error decrypting CMS using private key
+enc/crafted/kari-point.der	cms	-recip certs/other.pem -inkey keys/ecdh.pem	FAIL		Error decrypting CMS using private key
+enc/crafted/kek-key.der	cms	-secretkey 000102030405060708090a0b0c0d0e0f -secretkeyid 0102	FAIL	cipher operation failed | unwrap error | decrypt error	Error decrypting CMS using secret key
+enc/crafted/kek-key.der	cms	-secretkey 000102030405060708090a0b0c0d0e0f	FAIL		Error decrypting CMS using secret key
+enc/crafted/kek-key.der	cms	-secretkey 000102030405060708090a0b0c0d0e0e -secretkeyid 0102	FAIL	cipher operation failed | unwrap error | decrypt error	Error decrypting CMS using secret key
+enc/crafted/kek-key.der	cms	-secretkey 000102030405060708090a0b0c0d0e0e	FAIL		Error decrypting CMS using secret key
+enc/crafted/kek-key.der	cms	-secretkey 000102030405060708090a0b0c0d0e0f -secretkeyid 0103	FAIL	no matching recipient	Error decrypting CMS using secret key
+enc/crafted/kek-key.der	cms	-secretkey 000102030405060708090a0b0c0d0e0f00010203 -secretkeyid 0102	FAIL	invalid key length | decrypt error	Error decrypting CMS using secret key
+enc/crafted/kem-ciphertext.der	cms	-recip certs/kem.pem -inkey keys/kem.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/crafted/kem-ciphertext.der	cms	-inkey keys/kem.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/crafted/kem-ciphertext.der	cms	-recip certs/kem.pem -inkey keys/kem2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/crafted/kem-ciphertext.der	cms	-inkey keys/kem2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/crafted/kem-ciphertext.der	cms	-inkey keys/kem2.pem -debug_decrypt	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/crafted/kem-ciphertext.der	cms	-recip certs/other.pem -inkey keys/kem.pem	FAIL		Error decrypting CMS using private key
+enc/crafted/kem-ciphertext.der	cms	-inkey keys/kem512.pem	FAIL		Error decrypting CMS using private key
+enc/crafted/kem-key.der	cms	-recip certs/kem.pem -inkey keys/kem.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/crafted/kem-key.der	cms	-inkey keys/kem.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/crafted/kem-key.der	cms	-recip certs/kem.pem -inkey keys/kem2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/crafted/kem-key.der	cms	-inkey keys/kem2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/crafted/kem-key.der	cms	-inkey keys/kem2.pem -debug_decrypt	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/crafted/kem-key.der	cms	-recip certs/other.pem -inkey keys/kem.pem	FAIL		Error decrypting CMS using private key
+enc/crafted/kem-key.der	cms	-inkey keys/kem512.pem	FAIL		Error decrypting CMS using private key
+enc/crafted/kem-length.der	cms	-recip certs/kem.pem -inkey keys/kem.pem	FAIL	invalid key length	Error decrypting CMS using private key
+enc/crafted/kem-length.der	cms	-inkey keys/kem.pem	FAIL	invalid key length	Error decrypting CMS using private key
+enc/crafted/kem-length.der	cms	-recip certs/kem.pem -inkey keys/kem2.pem	FAIL	invalid key length	Error decrypting CMS using private key
+enc/crafted/kem-length.der	cms	-inkey keys/kem2.pem	FAIL	invalid key length	Error decrypting CMS using private key
+enc/crafted/kem-length.der	cms	-inkey keys/kem2.pem -debug_decrypt	FAIL	invalid key length	Error decrypting CMS using private key
+enc/crafted/kem-length.der	cms	-recip certs/other.pem -inkey keys/kem.pem	FAIL		Error decrypting CMS using private key
+enc/crafted/kem-length.der	cms	-inkey keys/kem512.pem	FAIL	invalid key length	Error decrypting CMS using private key
+enc/crafted/ktri-key.der	cms	-recip certs/RSA.pem -inkey keys/RSA.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/crafted/ktri-key.der	cms	-inkey keys/RSA.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/crafted/ktri-key.der	cms	-recip certs/RSA.pem -inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/crafted/ktri-key.der	cms	-inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/crafted/ktri-key.der	cms	-inkey keys/rsa2.pem -debug_decrypt	FAIL	invalid key length | invalid key length	Error decrypting CMS structure
+enc/crafted/ktri-key.der	cms	-recip certs/other.pem -inkey keys/RSA.pem	FAIL		Error decrypting CMS using private key
+enc/crafted/ktri-key.der	cms	-inkey keys/ecdh.pem	FAIL	no matching recipient	Error decrypting CMS using private key
+enc/crafted/oaep-key.der	cms	-recip certs/RSA.pem -inkey keys/RSA.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/crafted/oaep-key.der	cms	-inkey keys/RSA.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/crafted/oaep-key.der	cms	-recip certs/RSA.pem -inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/crafted/oaep-key.der	cms	-inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/crafted/oaep-key.der	cms	-inkey keys/rsa2.pem -debug_decrypt	FAIL	oaep decoding error | EVP lib	Error decrypting CMS using private key
+enc/crafted/oaep-key.der	cms	-recip certs/other.pem -inkey keys/RSA.pem	FAIL		Error decrypting CMS using private key
+enc/crafted/oaep-key.der	cms	-inkey keys/ecdh.pem	FAIL	no matching recipient	Error decrypting CMS using private key
+enc/crafted/pwri-key.der	cms	-pwri_password fixture	FAIL	unwrap failure	Error decrypting CMS using password
+enc/crafted/pwri-key.der	cms	-pwri_password Fixture	FAIL	unwrap failure	Error decrypting CMS using password
+enc/crafted/pwri-key.der	cms	-pwri_password Fixture -debug_decrypt	FAIL	unwrap failure	Error decrypting CMS using password
+enc/des-ede3-cbc/kari.der	cms	-recip certs/ecdh.pem -inkey keys/ecdh.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/des-ede3-cbc/kari.der	cms	-inkey keys/ecdh.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/des-ede3-cbc/kari.der	cms	-recip certs/ecdh.pem -inkey keys/ecdh2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/des-ede3-cbc/kari.der	cms	-inkey keys/ecdh2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/des-ede3-cbc/kari.der	cms	-inkey keys/ecdh2.pem -debug_decrypt	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/des-ede3-cbc/kari.der	cms	-recip certs/other.pem -inkey keys/ecdh.pem	FAIL		Error decrypting CMS using private key
+enc/des-ede3-cbc/kek.der	cms	-secretkey 000102030405060708090a0b0c0d0e0f -secretkeyid 0102	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/des-ede3-cbc/kek.der	cms	-secretkey 000102030405060708090a0b0c0d0e0f	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/des-ede3-cbc/kek.der	cms	-secretkey 000102030405060708090a0b0c0d0e0e -secretkeyid 0102	FAIL	cipher operation failed | unwrap error | decrypt error	Error decrypting CMS using secret key
+enc/des-ede3-cbc/kek.der	cms	-secretkey 000102030405060708090a0b0c0d0e0e	FAIL		Error decrypting CMS using secret key
+enc/des-ede3-cbc/kek.der	cms	-secretkey 000102030405060708090a0b0c0d0e0f -secretkeyid 0103	FAIL	no matching recipient	Error decrypting CMS using secret key
+enc/des-ede3-cbc/kek.der	cms	-secretkey 000102030405060708090a0b0c0d0e0f00010203 -secretkeyid 0102	FAIL	invalid key length | decrypt error	Error decrypting CMS using secret key
+enc/des-ede3-cbc/kem.der	cms	-recip certs/kem.pem -inkey keys/kem.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/des-ede3-cbc/kem.der	cms	-inkey keys/kem.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/des-ede3-cbc/kem.der	cms	-recip certs/kem.pem -inkey keys/kem2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/des-ede3-cbc/kem.der	cms	-inkey keys/kem2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/des-ede3-cbc/kem.der	cms	-inkey keys/kem2.pem -debug_decrypt	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/des-ede3-cbc/kem.der	cms	-recip certs/other.pem -inkey keys/kem.pem	FAIL		Error decrypting CMS using private key
+enc/des-ede3-cbc/kem.der	cms	-inkey keys/kem512.pem	FAIL		Error decrypting CMS using private key
+enc/des-ede3-cbc/ktri.der	cms	-recip certs/RSA.pem -inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/des-ede3-cbc/ktri.der	cms	-inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/des-ede3-cbc/ktri.der	cms	-recip certs/RSA.pem -inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/des-ede3-cbc/ktri.der	cms	-inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/des-ede3-cbc/ktri.der	cms	-inkey keys/rsa2.pem -debug_decrypt	FAIL	data too large for modulus | EVP lib	Error decrypting CMS using private key
+enc/des-ede3-cbc/ktri.der	cms	-recip certs/other.pem -inkey keys/RSA.pem	FAIL		Error decrypting CMS using private key
+enc/des-ede3-cbc/ktri.der	cms	-inkey keys/ecdh.pem	FAIL	no matching recipient	Error decrypting CMS using private key
+enc/des-ede3-cbc/multi.der	cms	-recip certs/RSA.pem -inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/des-ede3-cbc/multi.der	cms	-inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/des-ede3-cbc/multi.der	cms	-recip certs/RSA.pem -inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/des-ede3-cbc/multi.der	cms	-inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/des-ede3-cbc/multi.der	cms	-inkey keys/rsa2.pem -debug_decrypt	FAIL	data too large for modulus | EVP lib	Error decrypting CMS using private key
+enc/des-ede3-cbc/multi.der	cms	-recip certs/other.pem -inkey keys/RSA.pem	FAIL		Error decrypting CMS using private key
+enc/des-ede3-cbc/multi.der	cms	-inkey keys/ecdh.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/des-ede3-cbc/multi.der	cms	-recip certs/ecdh.pem -inkey keys/ecdh.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/des-ede3-cbc/multi.der	cms	-inkey keys/ecdh.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/des-ede3-cbc/multi.der	cms	-recip certs/ecdh.pem -inkey keys/ecdh2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/des-ede3-cbc/multi.der	cms	-inkey keys/ecdh2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/des-ede3-cbc/multi.der	cms	-inkey keys/ecdh2.pem -debug_decrypt	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/des-ede3-cbc/multi.der	cms	-recip certs/other.pem -inkey keys/ecdh.pem	FAIL		Error decrypting CMS using private key
+enc/des-ede3-cbc/multi.der	cms	-recip certs/kem.pem -inkey keys/kem.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/des-ede3-cbc/multi.der	cms	-inkey keys/kem.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/des-ede3-cbc/multi.der	cms	-recip certs/kem.pem -inkey keys/kem2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/des-ede3-cbc/multi.der	cms	-inkey keys/kem2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/des-ede3-cbc/multi.der	cms	-inkey keys/kem2.pem -debug_decrypt	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/des-ede3-cbc/multi.der	cms	-recip certs/other.pem -inkey keys/kem.pem	FAIL		Error decrypting CMS using private key
+enc/des-ede3-cbc/multi.der	cms	-inkey keys/kem512.pem	FAIL		Error decrypting CMS using private key
+enc/des-ede3-cbc/multi.der	cms	-secretkey 000102030405060708090a0b0c0d0e0f -secretkeyid 0102	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/des-ede3-cbc/multi.der	cms	-secretkey 000102030405060708090a0b0c0d0e0f	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/des-ede3-cbc/multi.der	cms	-secretkey 000102030405060708090a0b0c0d0e0e -secretkeyid 0102	FAIL	cipher operation failed | unwrap error | decrypt error	Error decrypting CMS using secret key
+enc/des-ede3-cbc/multi.der	cms	-secretkey 000102030405060708090a0b0c0d0e0e	FAIL		Error decrypting CMS using secret key
+enc/des-ede3-cbc/multi.der	cms	-secretkey 000102030405060708090a0b0c0d0e0f -secretkeyid 0103	FAIL	no matching recipient	Error decrypting CMS using secret key
+enc/des-ede3-cbc/multi.der	cms	-secretkey 000102030405060708090a0b0c0d0e0f00010203 -secretkeyid 0102	FAIL	invalid key length | decrypt error	Error decrypting CMS using secret key
+enc/des-ede3-cbc/multi.der	cms	-pwri_password fixture	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/des-ede3-cbc/multi.der	cms	-pwri_password Fixture	FAIL	unwrap failure	Error decrypting CMS using password
+enc/des-ede3-cbc/multi.der	cms	-pwri_password Fixture -debug_decrypt	FAIL	unwrap failure	Error decrypting CMS using password
+enc/des-ede3-cbc/oaep.der	cms	-recip certs/RSA.pem -inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/des-ede3-cbc/oaep.der	cms	-inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/des-ede3-cbc/oaep.der	cms	-recip certs/RSA.pem -inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/des-ede3-cbc/oaep.der	cms	-inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/des-ede3-cbc/oaep.der	cms	-inkey keys/rsa2.pem -debug_decrypt	FAIL	oaep decoding error | EVP lib	Error decrypting CMS using private key
+enc/des-ede3-cbc/oaep.der	cms	-recip certs/other.pem -inkey keys/RSA.pem	FAIL		Error decrypting CMS using private key
+enc/des-ede3-cbc/oaep.der	cms	-inkey keys/ecdh.pem	FAIL	no matching recipient	Error decrypting CMS using private key
+enc/des-ede3-cbc/pwri.der	cms	-pwri_password fixture	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/des-ede3-cbc/pwri.der	cms	-pwri_password Fixture	FAIL	unwrap failure	Error decrypting CMS using password
+enc/des-ede3-cbc/pwri.der	cms	-pwri_password Fixture -debug_decrypt	FAIL	unwrap failure	Error decrypting CMS using password
+enc/forms/gcm-stream.der	cms	-recip certs/RSA.pem -inkey keys/RSA.pem	OK	9f39cd6e02434a8ba44460db3537e714408ce12fb9e14301c0a01fd0fab9906e
+enc/forms/gcm-stream.der	cms	-inkey keys/RSA.pem	OK	9f39cd6e02434a8ba44460db3537e714408ce12fb9e14301c0a01fd0fab9906e
+enc/forms/gcm-stream.der	cms	-recip certs/RSA.pem -inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/forms/gcm-stream.der	cms	-inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/forms/gcm-stream.der	cms	-inkey keys/rsa2.pem -debug_decrypt	FAIL	data too large for modulus | EVP lib	Error decrypting CMS using private key
+enc/forms/gcm-stream.der	cms	-recip certs/other.pem -inkey keys/RSA.pem	FAIL		Error decrypting CMS using private key
+enc/forms/gcm-stream.der	cms	-inkey keys/ecdh.pem	FAIL	no matching recipient	Error decrypting CMS using private key
+enc/forms/kari-aes128-wrap.der	cms	-recip certs/ecdh.pem -inkey keys/ecdh.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/forms/kari-aes128-wrap.der	cms	-inkey keys/ecdh.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/forms/kari-aes128-wrap.der	cms	-recip certs/ecdh.pem -inkey keys/ecdh2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/forms/kari-aes128-wrap.der	cms	-inkey keys/ecdh2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/forms/kari-aes128-wrap.der	cms	-inkey keys/ecdh2.pem -debug_decrypt	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/forms/kari-aes128-wrap.der	cms	-recip certs/other.pem -inkey keys/ecdh.pem	FAIL		Error decrypting CMS using private key
+enc/forms/kari-aes192-wrap.der	cms	-recip certs/ecdh.pem -inkey keys/ecdh.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/forms/kari-aes192-wrap.der	cms	-inkey keys/ecdh.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/forms/kari-aes192-wrap.der	cms	-recip certs/ecdh.pem -inkey keys/ecdh2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/forms/kari-aes192-wrap.der	cms	-inkey keys/ecdh2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/forms/kari-aes192-wrap.der	cms	-inkey keys/ecdh2.pem -debug_decrypt	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/forms/kari-aes192-wrap.der	cms	-recip certs/other.pem -inkey keys/ecdh.pem	FAIL		Error decrypting CMS using private key
+enc/forms/kari-cofactor.der	cms	-recip certs/ecdh.pem -inkey keys/ecdh.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/forms/kari-cofactor.der	cms	-inkey keys/ecdh.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/forms/kari-cofactor.der	cms	-recip certs/ecdh.pem -inkey keys/ecdh2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/forms/kari-cofactor.der	cms	-inkey keys/ecdh2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/forms/kari-cofactor.der	cms	-inkey keys/ecdh2.pem -debug_decrypt	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/forms/kari-cofactor.der	cms	-recip certs/other.pem -inkey keys/ecdh.pem	FAIL		Error decrypting CMS using private key
+enc/forms/kari-keyid.der	cms	-recip certs/ecdh.pem -inkey keys/ecdh.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/forms/kari-keyid.der	cms	-inkey keys/ecdh.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/forms/kari-keyid.der	cms	-recip certs/ecdh.pem -inkey keys/ecdh2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/forms/kari-keyid.der	cms	-inkey keys/ecdh2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/forms/kari-keyid.der	cms	-inkey keys/ecdh2.pem -debug_decrypt	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/forms/kari-keyid.der	cms	-recip certs/other.pem -inkey keys/ecdh.pem	FAIL		Error decrypting CMS using private key
+enc/forms/kari-p384.der	cms	-recip certs/p384.pem -inkey keys/p384.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/forms/kari-p384.der	cms	-inkey keys/p384.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/forms/kari-p384.der	cms	-recip certs/p384.pem -inkey keys/ecdh.pem	FAIL	invalid encoding | peer key error	Error decrypting CMS using private key
+enc/forms/kari-p384.der	cms	-inkey keys/ecdh.pem	FAIL	invalid encoding | peer key error	Error decrypting CMS using private key
+enc/forms/kari-p384.der	cms	-inkey keys/ecdh.pem -debug_decrypt	FAIL	invalid encoding | peer key error	Error decrypting CMS using private key
+enc/forms/kari-p384.der	cms	-recip certs/other.pem -inkey keys/p384.pem	FAIL		Error decrypting CMS using private key
+enc/forms/kari-p521.der	cms	-recip certs/p521.pem -inkey keys/p521.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/forms/kari-p521.der	cms	-inkey keys/p521.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/forms/kari-p521.der	cms	-recip certs/p521.pem -inkey keys/ecdh.pem	FAIL	invalid encoding | peer key error	Error decrypting CMS using private key
+enc/forms/kari-p521.der	cms	-inkey keys/ecdh.pem	FAIL	invalid encoding | peer key error	Error decrypting CMS using private key
+enc/forms/kari-p521.der	cms	-inkey keys/ecdh.pem -debug_decrypt	FAIL	invalid encoding | peer key error	Error decrypting CMS using private key
+enc/forms/kari-p521.der	cms	-recip certs/other.pem -inkey keys/p521.pem	FAIL		Error decrypting CMS using private key
+enc/forms/kari-sha224.der	cms	-recip certs/ecdh.pem -inkey keys/ecdh.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/forms/kari-sha224.der	cms	-inkey keys/ecdh.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/forms/kari-sha224.der	cms	-recip certs/ecdh.pem -inkey keys/ecdh2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/forms/kari-sha224.der	cms	-inkey keys/ecdh2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/forms/kari-sha224.der	cms	-inkey keys/ecdh2.pem -debug_decrypt	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/forms/kari-sha224.der	cms	-recip certs/other.pem -inkey keys/ecdh.pem	FAIL		Error decrypting CMS using private key
+enc/forms/kari-sha256.der	cms	-recip certs/ecdh.pem -inkey keys/ecdh.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/forms/kari-sha256.der	cms	-inkey keys/ecdh.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/forms/kari-sha256.der	cms	-recip certs/ecdh.pem -inkey keys/ecdh2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/forms/kari-sha256.der	cms	-inkey keys/ecdh2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/forms/kari-sha256.der	cms	-inkey keys/ecdh2.pem -debug_decrypt	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/forms/kari-sha256.der	cms	-recip certs/other.pem -inkey keys/ecdh.pem	FAIL		Error decrypting CMS using private key
+enc/forms/kari-sha384.der	cms	-recip certs/ecdh.pem -inkey keys/ecdh.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/forms/kari-sha384.der	cms	-inkey keys/ecdh.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/forms/kari-sha384.der	cms	-recip certs/ecdh.pem -inkey keys/ecdh2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/forms/kari-sha384.der	cms	-inkey keys/ecdh2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/forms/kari-sha384.der	cms	-inkey keys/ecdh2.pem -debug_decrypt	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/forms/kari-sha384.der	cms	-recip certs/other.pem -inkey keys/ecdh.pem	FAIL		Error decrypting CMS using private key
+enc/forms/kari-sha512.der	cms	-recip certs/ecdh.pem -inkey keys/ecdh.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/forms/kari-sha512.der	cms	-inkey keys/ecdh.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/forms/kari-sha512.der	cms	-recip certs/ecdh.pem -inkey keys/ecdh2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/forms/kari-sha512.der	cms	-inkey keys/ecdh2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/forms/kari-sha512.der	cms	-inkey keys/ecdh2.pem -debug_decrypt	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/forms/kari-sha512.der	cms	-recip certs/other.pem -inkey keys/ecdh.pem	FAIL		Error decrypting CMS using private key
+enc/forms/kari-stream.der	cms	-recip certs/ecdh.pem -inkey keys/ecdh.pem	OK	9f39cd6e02434a8ba44460db3537e714408ce12fb9e14301c0a01fd0fab9906e
+enc/forms/kari-stream.der	cms	-inkey keys/ecdh.pem	OK	9f39cd6e02434a8ba44460db3537e714408ce12fb9e14301c0a01fd0fab9906e
+enc/forms/kari-stream.der	cms	-recip certs/ecdh.pem -inkey keys/ecdh2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/forms/kari-stream.der	cms	-inkey keys/ecdh2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/forms/kari-stream.der	cms	-inkey keys/ecdh2.pem -debug_decrypt	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/forms/kari-stream.der	cms	-recip certs/other.pem -inkey keys/ecdh.pem	FAIL		Error decrypting CMS using private key
+enc/forms/kari-two.der	cms	-recip certs/ecdh.pem -inkey keys/ecdh.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/forms/kari-two.der	cms	-inkey keys/ecdh.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/forms/kari-two.der	cms	-recip certs/ecdh.pem -inkey keys/ecdh2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/forms/kari-two.der	cms	-inkey keys/ecdh2.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/forms/kari-two.der	cms	-inkey keys/ecdh2.pem -debug_decrypt	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/forms/kari-two.der	cms	-recip certs/other.pem -inkey keys/ecdh.pem	FAIL		Error decrypting CMS using private key
+enc/forms/kari-wrap-pad.der	cms	-recip certs/ecdh.pem -inkey keys/ecdh.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/forms/kari-wrap-pad.der	cms	-inkey keys/ecdh.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/forms/kari-wrap-pad.der	cms	-recip certs/ecdh.pem -inkey keys/ecdh2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/forms/kari-wrap-pad.der	cms	-inkey keys/ecdh2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/forms/kari-wrap-pad.der	cms	-inkey keys/ecdh2.pem -debug_decrypt	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/forms/kari-wrap-pad.der	cms	-recip certs/other.pem -inkey keys/ecdh.pem	FAIL		Error decrypting CMS using private key
+enc/forms/kek-192.der	cms	-secretkey 000102030405060708090a0b0c0d0e0f1011121314151617 -secretkeyid 0102	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/forms/kek-192.der	cms	-secretkey 000102030405060708090a0b0c0d0e0f1011121314151617	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/forms/kek-192.der	cms	-secretkey 000102030405060708090a0b0c0d0e0f101112131415161e -secretkeyid 0102	FAIL	cipher operation failed | unwrap error | decrypt error	Error decrypting CMS using secret key
+enc/forms/kek-192.der	cms	-secretkey 000102030405060708090a0b0c0d0e0f101112131415161e	FAIL		Error decrypting CMS using secret key
+enc/forms/kek-192.der	cms	-secretkey 000102030405060708090a0b0c0d0e0f1011121314151617 -secretkeyid 0103	FAIL	no matching recipient	Error decrypting CMS using secret key
+enc/forms/kek-192.der	cms	-secretkey 000102030405060708090a0b0c0d0e0f101112131415161700010203 -secretkeyid 0102	FAIL	invalid key length | decrypt error	Error decrypting CMS using secret key
+enc/forms/kek-256.der	cms	-secretkey 000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f -secretkeyid 0102	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/forms/kek-256.der	cms	-secretkey 000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/forms/kek-256.der	cms	-secretkey 000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1e -secretkeyid 0102	FAIL	cipher operation failed | unwrap error | decrypt error	Error decrypting CMS using secret key
+enc/forms/kek-256.der	cms	-secretkey 000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1e	FAIL		Error decrypting CMS using secret key
+enc/forms/kek-256.der	cms	-secretkey 000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f -secretkeyid 0103	FAIL	no matching recipient	Error decrypting CMS using secret key
+enc/forms/kek-256.der	cms	-secretkey 000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00010203 -secretkeyid 0102	FAIL	invalid key length | decrypt error	Error decrypting CMS using secret key
+enc/forms/kem-1024.der	cms	-recip certs/kem1024.pem -inkey keys/kem1024.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/forms/kem-1024.der	cms	-inkey keys/kem1024.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/forms/kem-1024.der	cms	-recip certs/kem1024.pem -inkey keys/kem.pem	FAIL		Error decrypting CMS using private key
+enc/forms/kem-1024.der	cms	-inkey keys/kem.pem	FAIL		Error decrypting CMS using private key
+enc/forms/kem-1024.der	cms	-inkey keys/kem.pem -debug_decrypt	FAIL		Error decrypting CMS using private key
+enc/forms/kem-1024.der	cms	-recip certs/other.pem -inkey keys/kem1024.pem	FAIL		Error decrypting CMS using private key
+enc/forms/kem-512.der	cms	-recip certs/kem512.pem -inkey keys/kem512.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/forms/kem-512.der	cms	-inkey keys/kem512.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/forms/kem-512.der	cms	-recip certs/kem512.pem -inkey keys/kem.pem	FAIL		Error decrypting CMS using private key
+enc/forms/kem-512.der	cms	-inkey keys/kem.pem	FAIL		Error decrypting CMS using private key
+enc/forms/kem-512.der	cms	-inkey keys/kem.pem -debug_decrypt	FAIL		Error decrypting CMS using private key
+enc/forms/kem-512.der	cms	-recip certs/other.pem -inkey keys/kem512.pem	FAIL		Error decrypting CMS using private key
+enc/forms/kem-aes128-wrap.der	cms	-recip certs/kem.pem -inkey keys/kem.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/forms/kem-aes128-wrap.der	cms	-inkey keys/kem.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/forms/kem-aes128-wrap.der	cms	-recip certs/kem.pem -inkey keys/kem2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/forms/kem-aes128-wrap.der	cms	-inkey keys/kem2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/forms/kem-aes128-wrap.der	cms	-inkey keys/kem2.pem -debug_decrypt	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/forms/kem-aes128-wrap.der	cms	-recip certs/other.pem -inkey keys/kem.pem	FAIL		Error decrypting CMS using private key
+enc/forms/kem-aes128-wrap.der	cms	-inkey keys/kem512.pem	FAIL		Error decrypting CMS using private key
+enc/forms/kem-keyid.der	cms	-recip certs/kem.pem -inkey keys/kem.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/forms/kem-keyid.der	cms	-inkey keys/kem.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/forms/kem-keyid.der	cms	-recip certs/kem.pem -inkey keys/kem2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/forms/kem-keyid.der	cms	-inkey keys/kem2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/forms/kem-keyid.der	cms	-inkey keys/kem2.pem -debug_decrypt	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/forms/kem-keyid.der	cms	-recip certs/other.pem -inkey keys/kem.pem	FAIL		Error decrypting CMS using private key
+enc/forms/kem-keyid.der	cms	-inkey keys/kem512.pem	FAIL		Error decrypting CMS using private key
+enc/forms/kem-sha384.der	cms	-recip certs/kem.pem -inkey keys/kem.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/forms/kem-sha384.der	cms	-inkey keys/kem.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/forms/kem-sha384.der	cms	-recip certs/kem.pem -inkey keys/kem2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/forms/kem-sha384.der	cms	-inkey keys/kem2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/forms/kem-sha384.der	cms	-inkey keys/kem2.pem -debug_decrypt	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/forms/kem-sha384.der	cms	-recip certs/other.pem -inkey keys/kem.pem	FAIL		Error decrypting CMS using private key
+enc/forms/kem-sha384.der	cms	-inkey keys/kem512.pem	FAIL		Error decrypting CMS using private key
+enc/forms/kem-sha512-ukm.der	cms	-recip certs/kem.pem -inkey keys/kem.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/forms/kem-sha512-ukm.der	cms	-inkey keys/kem.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/forms/kem-sha512-ukm.der	cms	-recip certs/kem.pem -inkey keys/kem2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/forms/kem-sha512-ukm.der	cms	-inkey keys/kem2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/forms/kem-sha512-ukm.der	cms	-inkey keys/kem2.pem -debug_decrypt	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/forms/kem-sha512-ukm.der	cms	-recip certs/other.pem -inkey keys/kem.pem	FAIL		Error decrypting CMS using private key
+enc/forms/kem-sha512-ukm.der	cms	-inkey keys/kem512.pem	FAIL		Error decrypting CMS using private key
+enc/forms/kem-stream.der	cms	-recip certs/kem.pem -inkey keys/kem.pem	OK	9f39cd6e02434a8ba44460db3537e714408ce12fb9e14301c0a01fd0fab9906e
+enc/forms/kem-stream.der	cms	-inkey keys/kem.pem	OK	9f39cd6e02434a8ba44460db3537e714408ce12fb9e14301c0a01fd0fab9906e
+enc/forms/kem-stream.der	cms	-recip certs/kem.pem -inkey keys/kem2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/forms/kem-stream.der	cms	-inkey keys/kem2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/forms/kem-stream.der	cms	-inkey keys/kem2.pem -debug_decrypt	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/forms/kem-stream.der	cms	-recip certs/other.pem -inkey keys/kem.pem	FAIL		Error decrypting CMS using private key
+enc/forms/kem-stream.der	cms	-inkey keys/kem512.pem	FAIL		Error decrypting CMS using private key
+enc/forms/kem-two.der	cms	-recip certs/kem.pem -inkey keys/kem.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/forms/kem-two.der	cms	-inkey keys/kem.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/forms/kem-two.der	cms	-recip certs/kem.pem -inkey keys/kem2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/forms/kem-two.der	cms	-inkey keys/kem2.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/forms/kem-two.der	cms	-inkey keys/kem2.pem -debug_decrypt	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/forms/kem-two.der	cms	-recip certs/other.pem -inkey keys/kem.pem	FAIL		Error decrypting CMS using private key
+enc/forms/kem-two.der	cms	-inkey keys/kem512.pem	FAIL		Error decrypting CMS using private key
+enc/forms/ktri-keyid.der	cms	-recip certs/RSA.pem -inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/forms/ktri-keyid.der	cms	-inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/forms/ktri-keyid.der	cms	-recip certs/RSA.pem -inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/forms/ktri-keyid.der	cms	-inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/forms/ktri-keyid.der	cms	-inkey keys/rsa2.pem -debug_decrypt	FAIL	invalid key length | invalid key length	Error decrypting CMS structure
+enc/forms/ktri-keyid.der	cms	-recip certs/other.pem -inkey keys/RSA.pem	FAIL		Error decrypting CMS using private key
+enc/forms/ktri-keyid.der	cms	-inkey keys/ecdh.pem	FAIL	no matching recipient	Error decrypting CMS using private key
+enc/forms/ktri-stream.der	cms	-recip certs/RSA.pem -inkey keys/RSA.pem	OK	9f39cd6e02434a8ba44460db3537e714408ce12fb9e14301c0a01fd0fab9906e
+enc/forms/ktri-stream.der	cms	-inkey keys/RSA.pem	OK	9f39cd6e02434a8ba44460db3537e714408ce12fb9e14301c0a01fd0fab9906e
+enc/forms/ktri-stream.der	cms	-recip certs/RSA.pem -inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/forms/ktri-stream.der	cms	-inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/forms/ktri-stream.der	cms	-inkey keys/rsa2.pem -debug_decrypt	FAIL	data too large for modulus | EVP lib	Error decrypting CMS using private key
+enc/forms/ktri-stream.der	cms	-recip certs/other.pem -inkey keys/RSA.pem	FAIL		Error decrypting CMS using private key
+enc/forms/ktri-stream.der	cms	-inkey keys/ecdh.pem	FAIL	no matching recipient	Error decrypting CMS using private key
+enc/forms/ktri-two.der	cms	-recip certs/RSA.pem -inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/forms/ktri-two.der	cms	-inkey keys/RSA.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/forms/ktri-two.der	cms	-recip certs/RSA.pem -inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/forms/ktri-two.der	cms	-inkey keys/rsa2.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/forms/ktri-two.der	cms	-inkey keys/rsa2.pem -debug_decrypt	FAIL	invalid key length | invalid key length	Error decrypting CMS structure
+enc/forms/ktri-two.der	cms	-recip certs/other.pem -inkey keys/RSA.pem	FAIL		Error decrypting CMS using private key
+enc/forms/ktri-two.der	cms	-inkey keys/ecdh.pem	FAIL	no matching recipient	Error decrypting CMS using private key
+enc/forms/multi-pem.pem	cms	-recip certs/RSA.pem -inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/forms/multi-pem.pem	cms	-inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/forms/multi-pem.pem	cms	-recip certs/RSA.pem -inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/forms/multi-pem.pem	cms	-inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/forms/multi-pem.pem	cms	-inkey keys/rsa2.pem -debug_decrypt	FAIL	invalid key length | invalid key length	Error decrypting CMS structure
+enc/forms/multi-pem.pem	cms	-recip certs/other.pem -inkey keys/RSA.pem	FAIL		Error decrypting CMS using private key
+enc/forms/multi-pem.pem	cms	-inkey keys/ecdh.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/forms/multi-pem.pem	cms	-recip certs/ecdh.pem -inkey keys/ecdh.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/forms/multi-pem.pem	cms	-inkey keys/ecdh.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/forms/multi-pem.pem	cms	-recip certs/ecdh.pem -inkey keys/ecdh2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/forms/multi-pem.pem	cms	-inkey keys/ecdh2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/forms/multi-pem.pem	cms	-inkey keys/ecdh2.pem -debug_decrypt	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/forms/multi-pem.pem	cms	-recip certs/other.pem -inkey keys/ecdh.pem	FAIL		Error decrypting CMS using private key
+enc/forms/multi-pem.pem	cms	-recip certs/kem.pem -inkey keys/kem.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/forms/multi-pem.pem	cms	-inkey keys/kem.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/forms/multi-pem.pem	cms	-recip certs/kem.pem -inkey keys/kem2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/forms/multi-pem.pem	cms	-inkey keys/kem2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/forms/multi-pem.pem	cms	-inkey keys/kem2.pem -debug_decrypt	FAIL	cipher operation failed	Error decrypting CMS using private key
+enc/forms/multi-pem.pem	cms	-recip certs/other.pem -inkey keys/kem.pem	FAIL		Error decrypting CMS using private key
+enc/forms/multi-pem.pem	cms	-inkey keys/kem512.pem	FAIL		Error decrypting CMS using private key
+enc/forms/multi-pem.pem	cms	-secretkey 000102030405060708090a0b0c0d0e0f -secretkeyid 0102	FAIL	no matching recipient	Error decrypting CMS using secret key
+enc/forms/multi-pem.pem	cms	-secretkey 000102030405060708090a0b0c0d0e0f	FAIL	no matching recipient	Error decrypting CMS using secret key
+enc/forms/multi-pem.pem	cms	-secretkey 000102030405060708090a0b0c0d0e0e -secretkeyid 0102	FAIL	no matching recipient	Error decrypting CMS using secret key
+enc/forms/multi-pem.pem	cms	-secretkey 000102030405060708090a0b0c0d0e0e	FAIL	no matching recipient	Error decrypting CMS using secret key
+enc/forms/multi-pem.pem	cms	-secretkey 000102030405060708090a0b0c0d0e0f -secretkeyid 0103	FAIL	no matching recipient	Error decrypting CMS using secret key
+enc/forms/multi-pem.pem	cms	-secretkey 000102030405060708090a0b0c0d0e0f00010203 -secretkeyid 0102	FAIL	no matching recipient	Error decrypting CMS using secret key
+enc/forms/multi-pem.pem	cms	-pwri_password fixture	FAIL	no matching recipient	Error decrypting CMS using password
+enc/forms/multi-pem.pem	cms	-pwri_password Fixture	FAIL	no matching recipient	Error decrypting CMS using password
+enc/forms/multi-pem.pem	cms	-pwri_password Fixture -debug_decrypt	FAIL	no matching recipient	Error decrypting CMS using password
+enc/forms/oaep-keyid.der	cms	-recip certs/RSA.pem -inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/forms/oaep-keyid.der	cms	-inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/forms/oaep-keyid.der	cms	-recip certs/RSA.pem -inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/forms/oaep-keyid.der	cms	-inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/forms/oaep-keyid.der	cms	-inkey keys/rsa2.pem -debug_decrypt	FAIL	data too large for modulus | failed to decrypt | EVP lib	Error decrypting CMS using private key
+enc/forms/oaep-keyid.der	cms	-recip certs/other.pem -inkey keys/RSA.pem	FAIL		Error decrypting CMS using private key
+enc/forms/oaep-keyid.der	cms	-inkey keys/ecdh.pem	FAIL	no matching recipient	Error decrypting CMS using private key
+enc/forms/oaep-params.der	cms	-recip certs/RSA.pem -inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/forms/oaep-params.der	cms	-inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/forms/oaep-params.der	cms	-recip certs/RSA.pem -inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/forms/oaep-params.der	cms	-inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/forms/oaep-params.der	cms	-inkey keys/rsa2.pem -debug_decrypt	FAIL	oaep decoding error | EVP lib	Error decrypting CMS using private key
+enc/forms/oaep-params.der	cms	-recip certs/other.pem -inkey keys/RSA.pem	FAIL		Error decrypting CMS using private key
+enc/forms/oaep-params.der	cms	-inkey keys/ecdh.pem	FAIL	no matching recipient	Error decrypting CMS using private key
+enc/forms/oaep-two.der	cms	-recip certs/RSA.pem -inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/forms/oaep-two.der	cms	-inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/forms/oaep-two.der	cms	-recip certs/RSA.pem -inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/forms/oaep-two.der	cms	-inkey keys/rsa2.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/forms/oaep-two.der	cms	-inkey keys/rsa2.pem -debug_decrypt	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/forms/oaep-two.der	cms	-recip certs/other.pem -inkey keys/RSA.pem	FAIL		Error decrypting CMS using private key
+enc/forms/oaep-two.der	cms	-inkey keys/ecdh.pem	FAIL	no matching recipient	Error decrypting CMS using private key
+enc/forms/pwri-stream.der	cms	-pwri_password fixture	OK	9f39cd6e02434a8ba44460db3537e714408ce12fb9e14301c0a01fd0fab9906e
+enc/forms/pwri-stream.der	cms	-pwri_password Fixture	FAIL	unwrap failure	Error decrypting CMS using password
+enc/forms/pwri-stream.der	cms	-pwri_password Fixture -debug_decrypt	FAIL	unwrap failure	Error decrypting CMS using password
+enc/smime/aes128.der	smime	-recip certs/RSA.pem -inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/smime/aes128.der	cms	-recip certs/RSA.pem -inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/smime/aes128.der	cms	-inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/smime/aes128.der	cms	-recip certs/RSA.pem -inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/smime/aes128.der	cms	-inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/smime/aes128.der	cms	-inkey keys/rsa2.pem -debug_decrypt	FAIL	data too large for modulus | EVP lib	Error decrypting CMS using private key
+enc/smime/aes128.der	cms	-recip certs/other.pem -inkey keys/RSA.pem	FAIL		Error decrypting CMS using private key
+enc/smime/aes128.der	cms	-inkey keys/ecdh.pem	FAIL	no matching recipient	Error decrypting CMS using private key
+enc/smime/default.der	smime	-recip certs/RSA.pem -inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/smime/default.der	cms	-recip certs/RSA.pem -inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/smime/default.der	cms	-inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/smime/default.der	cms	-recip certs/RSA.pem -inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/smime/default.der	cms	-inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/smime/default.der	cms	-inkey keys/rsa2.pem -debug_decrypt	FAIL	invalid key length | invalid key length	Error decrypting CMS structure
+enc/smime/default.der	cms	-recip certs/other.pem -inkey keys/RSA.pem	FAIL		Error decrypting CMS using private key
+enc/smime/default.der	cms	-inkey keys/ecdh.pem	FAIL	no matching recipient	Error decrypting CMS using private key
+enc/smime/default.pem	smime	-recip certs/RSA.pem -inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/smime/default.pem	cms	-recip certs/RSA.pem -inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/smime/default.pem	cms	-inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/smime/default.pem	cms	-recip certs/RSA.pem -inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/smime/default.pem	cms	-inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/smime/default.pem	cms	-inkey keys/rsa2.pem -debug_decrypt	FAIL	invalid key length | invalid key length	Error decrypting CMS structure
+enc/smime/default.pem	cms	-recip certs/other.pem -inkey keys/RSA.pem	FAIL		Error decrypting CMS using private key
+enc/smime/default.pem	cms	-inkey keys/ecdh.pem	FAIL	no matching recipient	Error decrypting CMS using private key
+enc/smime/des3.der	smime	-recip certs/RSA.pem -inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/smime/des3.der	cms	-recip certs/RSA.pem -inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/smime/des3.der	cms	-inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/smime/des3.der	cms	-recip certs/RSA.pem -inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/smime/des3.der	cms	-inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/smime/des3.der	cms	-inkey keys/rsa2.pem -debug_decrypt	FAIL	invalid key length | invalid key length	Error decrypting CMS structure
+enc/smime/des3.der	cms	-recip certs/other.pem -inkey keys/RSA.pem	FAIL		Error decrypting CMS using private key
+enc/smime/des3.der	cms	-inkey keys/ecdh.pem	FAIL	no matching recipient	Error decrypting CMS using private key
+enc/smime/stream.der	smime	-recip certs/RSA.pem -inkey keys/RSA.pem	OK	9f39cd6e02434a8ba44460db3537e714408ce12fb9e14301c0a01fd0fab9906e
+enc/smime/stream.der	cms	-recip certs/RSA.pem -inkey keys/RSA.pem	OK	9f39cd6e02434a8ba44460db3537e714408ce12fb9e14301c0a01fd0fab9906e
+enc/smime/stream.der	cms	-inkey keys/RSA.pem	OK	9f39cd6e02434a8ba44460db3537e714408ce12fb9e14301c0a01fd0fab9906e
+enc/smime/stream.der	cms	-recip certs/RSA.pem -inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/smime/stream.der	cms	-inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/smime/stream.der	cms	-inkey keys/rsa2.pem -debug_decrypt	FAIL	invalid key length | invalid key length	Error decrypting CMS structure
+enc/smime/stream.der	cms	-recip certs/other.pem -inkey keys/RSA.pem	FAIL		Error decrypting CMS using private key
+enc/smime/stream.der	cms	-inkey keys/ecdh.pem	FAIL	no matching recipient	Error decrypting CMS using private key
+enc/smime/two.der	smime	-recip certs/RSA.pem -inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/smime/two.der	cms	-recip certs/RSA.pem -inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/smime/two.der	cms	-inkey keys/RSA.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/smime/two.der	cms	-recip certs/RSA.pem -inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/smime/two.der	cms	-inkey keys/rsa2.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+enc/smime/two.der	cms	-inkey keys/rsa2.pem -debug_decrypt	FAIL	invalid key length | invalid key length	Error decrypting CMS structure
+enc/smime/two.der	cms	-recip certs/other.pem -inkey keys/RSA.pem	FAIL		Error decrypting CMS using private key
+enc/smime/two.der	cms	-inkey keys/ecdh.pem	FAIL	no matching recipient	Error decrypting CMS using private key
+other/enveloped-kari.der	cms	-recip certs/ecdh.pem -inkey keys/ecdh.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+other/enveloped-kari.der	cms	-inkey keys/ecdh.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+other/enveloped-kari.der	cms	-recip certs/ecdh.pem -inkey keys/ecdh2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+other/enveloped-kari.der	cms	-inkey keys/ecdh2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+other/enveloped-kari.der	cms	-inkey keys/ecdh2.pem -debug_decrypt	FAIL	cipher operation failed	Error decrypting CMS using private key
+other/enveloped-kari.der	cms	-recip certs/other.pem -inkey keys/ecdh.pem	FAIL		Error decrypting CMS using private key
+other/enveloped-kekri.der	cms	-secretkey 000102030405060708090a0b0c0d0e0f -secretkeyid 01	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+other/enveloped-kem.der	cms	-recip certs/kem.pem -inkey keys/kem.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+other/enveloped-kem.der	cms	-inkey keys/kem.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+other/enveloped-kem.der	cms	-recip certs/kem.pem -inkey keys/kem2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+other/enveloped-kem.der	cms	-inkey keys/kem2.pem	FAIL	cipher operation failed	Error decrypting CMS using private key
+other/enveloped-kem.der	cms	-inkey keys/kem2.pem -debug_decrypt	FAIL	cipher operation failed	Error decrypting CMS using private key
+other/enveloped-kem.der	cms	-recip certs/other.pem -inkey keys/kem.pem	FAIL		Error decrypting CMS using private key
+other/enveloped-ktri-keyid.der	cms	-recip certs/RSA.pem -inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+other/enveloped-ktri-keyid.der	cms	-inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+other/enveloped-ktri-keyid.der	cms	-recip certs/RSA.pem -inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+other/enveloped-ktri-keyid.der	cms	-inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+other/enveloped-ktri-keyid.der	cms	-inkey keys/rsa2.pem -debug_decrypt	FAIL	invalid key length | invalid key length	Error decrypting CMS structure
+other/enveloped-ktri-keyid.der	cms	-recip certs/other.pem -inkey keys/RSA.pem	FAIL		Error decrypting CMS using private key
+other/enveloped-ktri.der	cms	-recip certs/RSA.pem -inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+other/enveloped-ktri.der	cms	-inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+other/enveloped-ktri.der	cms	-recip certs/RSA.pem -inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+other/enveloped-ktri.der	cms	-inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+other/enveloped-ktri.der	cms	-inkey keys/rsa2.pem -debug_decrypt	FAIL	invalid key length | invalid key length	Error decrypting CMS structure
+other/enveloped-ktri.der	cms	-recip certs/other.pem -inkey keys/RSA.pem	FAIL		Error decrypting CMS using private key
+other/enveloped-pwri.der	cms	-pwri_password fixture	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+other/enveloped-stream.der	cms	-recip certs/RSA.pem -inkey keys/RSA.pem	OK	9f39cd6e02434a8ba44460db3537e714408ce12fb9e14301c0a01fd0fab9906e
+other/enveloped-stream.der	cms	-inkey keys/RSA.pem	OK	9f39cd6e02434a8ba44460db3537e714408ce12fb9e14301c0a01fd0fab9906e
+other/enveloped-stream.der	cms	-recip certs/RSA.pem -inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+other/enveloped-stream.der	cms	-inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+other/enveloped-stream.der	cms	-inkey keys/rsa2.pem -debug_decrypt	FAIL	data too large for modulus | EVP lib	Error decrypting CMS using private key
+other/enveloped-stream.der	cms	-recip certs/other.pem -inkey keys/RSA.pem	FAIL		Error decrypting CMS using private key
+other/pkcs7-enveloped.der	cms	-recip certs/RSA.pem -inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+other/pkcs7-enveloped.der	cms	-inkey keys/RSA.pem	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9
+other/pkcs7-enveloped.der	cms	-recip certs/RSA.pem -inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+other/pkcs7-enveloped.der	cms	-inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+other/pkcs7-enveloped.der	cms	-inkey keys/rsa2.pem -debug_decrypt	FAIL	data too large for modulus | EVP lib	Error decrypting CMS using private key
+other/pkcs7-enveloped.der	cms	-recip certs/other.pem -inkey keys/RSA.pem	FAIL		Error decrypting CMS using private key
+enc/crafted/cbc-no-content.der	cms	-recip certs/RSA.pem -inkey keys/RSA.pem -content enc/crafted/cbc-no-content.bin	OK	7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9

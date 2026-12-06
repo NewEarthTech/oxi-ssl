@@ -1,0 +1,213 @@
+CMS_ContentInfo: 
+  contentType: pkcs7-envelopedData (1.2.840.113549.1.7.3)
+  d.envelopedData: 
+    version: 3
+    originatorInfo: <ABSENT>
+    recipientInfos:
+      d.ktri: 
+        version: 0
+        d.issuerAndSerialNumber: 
+          issuer:           CN=int
+          serialNumber: 16
+        keyEncryptionAlgorithm: 
+          algorithm: rsaEncryption (1.2.840.113549.1.1.1)
+          parameter: NULL
+        encryptedKey: 
+          0000 - 4f c2 a0 7e c6 93 7f 79-9a 41 58 6b 8f 04 8d   O..~...y.AXk...
+          000f - da fe c0 1d 1b 3b 8a 24-48 1b a3 6a 2b 21 88   .....;.$H..j+!.
+          001e - 8f 45 26 0e 9c 30 33 60-66 3a 85 54 f9 09 cc   .E&..03`f:.T...
+          002d - da cb 35 d6 e7 cb 8c 6f-7c a4 5f ea 93 23 4d   ..5....o|._..#M
+          003c - 56 c0 af 26 a0 08 9f 3f-47 cd e7 21 1e df b8   V..&...?G..!...
+          004b - 61 ff 72 f3 81 cf aa 2c-fa 76 6f b1 46 1e db   a.r....,.vo.F..
+          005a - fd 1d 23 54 9a 3e c8 b1-d8 4e 9c df b2 89 81   ..#T.>...N.....
+          0069 - 09 9b 96 39 db 1c 40 6d-a9 5a bc 03 56 0a 67   ...9..@m.Z..V.g
+          0078 - 07 2c 24 d1 5b 4b b0 86-1d 88 f3 2f 73 09 c7   .,$.[K...../s..
+          0087 - fe d4 8a 37 17 11 29 52-6d 24 eb 58 09 5b cc   ...7..)Rm$.X.[.
+          0096 - 2f 75 69 3b 1e 3d 5f a6-0c 1d 2e dd af 86 99   /ui;.=_........
+          00a5 - 66 ef 84 76 61 47 92 52-de 41 8b f2 76 b2 ad   f..vaG.R.A..v..
+          00b4 - 3b c1 f8 6e 61 e2 bd b2-69 24 ff 06 31 c6 39   ;..na...i$..1.9
+          00c3 - b8 00 52 a5 96 a1 78 8c-6c 87 66 5e d3 c2 2b   ..R...x.l.f^..+
+          00d2 - 59 3e 1c 8e 77 d0 a8 6a-b6 6f cc b5 21 1f 62   Y>..w..j.o..!.b
+          00e1 - 81 73 79 81 d9 ce 3e 5a-11 72 70 ad 95 fd ee   .sy...>Z.rp....
+          00f0 - c8 dc 7d 18 ae 6a 60 43-6c d1 25 e0 d0 fe 8b   ..}..j`Cl.%....
+          00ff - 77                                             w
+
+      d.kari: 
+        version: 3
+        d.originatorKey: 
+          algorithm: 
+            algorithm: id-ecPublicKey (1.2.840.10045.2.1)
+            parameter: <ABSENT>
+          publicKey:  (0 unused bits)
+            0000 - 04 a7 d5 50 f0 fc 43 d8-f8 36 24 9c 7f 2e   ...P..C..6$...
+            000e - a5 94 60 01 24 99 72 e2-90 84 8b 5b 7b db   ..`.$.r....[{.
+            001c - 28 06 34 d3 e8 82 2d 2c-a9 e1 ee 27 7c 8a   (.4...-,...'|.
+            002a - 5f ab 51 76 39 2c 86 76-cd fd ac 41 8d da   _.Qv9,.v...A..
+            0038 - 11 dc 65 c8 46 72 90 12-a6                  ..e.Fr...
+        ukm: <ABSENT>
+        keyEncryptionAlgorithm: 
+          algorithm: dhSinglePass-stdDH-sha1kdf-scheme (1.3.133.16.840.63.0.2)
+          parameter: SEQUENCE:
+    0:d=0  hl=2 l=  11 cons: SEQUENCE          
+    2:d=1  hl=2 l=   9 prim:  OBJECT            :id-aes256-wrap
+        recipientEncryptedKeys:
+            d.issuerAndSerialNumber: 
+              issuer:               CN=int
+              serialNumber: 220
+            encryptedKey: 
+              0000 - e5 0d 0e 30 07 52 54 1c-f1 c3 25 db 7a c6   ...0.RT...%.z.
+              000e - d0 ae a0 e1 6d 4a e7 ea-c7 a6 d4 3a 2f 2d   ....mJ.....:/-
+              001c - a4 2c 36 4b a2 41 8b e1-03 b1 b3 d0         .,6K.A......
+
+      d.kekri: 
+        version: 4
+        kekid: 
+          keyIdentifier: 
+            0000 - 01 02                                       ..
+          date: <ABSENT>
+          other: <ABSENT>
+        keyEncryptionAlgorithm: 
+          algorithm: id-aes128-wrap (2.16.840.1.101.3.4.1.5)
+          parameter: <ABSENT>
+        encryptedKey: 
+          0000 - ea 65 f1 51 17 00 41 0a-0b 88 d7 66 db 34 e6   .e.Q..A....f.4.
+          000f - 11 cb fd 5c df 49 7b 9b-1c 57 06 54 dc 94 91   ...\.I{..W.T...
+          001e - 31 98 9b 14 fc 4a 05 69-38 f6                  1....J.i8.
+
+      d.pwri: 
+        version: 0
+        keyDerivationAlgorithm: 
+          algorithm: PBKDF2 (1.2.840.113549.1.5.12)
+          parameter: SEQUENCE:
+    0:d=0  hl=2 l=  22 cons: SEQUENCE          
+    2:d=1  hl=2 l=  16 prim:  OCTET STRING      [HEX DUMP]:12DD66932E1A7FF101D093EC97D493DC
+   20:d=1  hl=2 l=   2 prim:  INTEGER           :0800
+        keyEncryptionAlgorithm: 
+          algorithm: id-alg-PWRI-KEK (1.2.840.113549.1.9.16.3.9)
+          parameter: SEQUENCE:
+    0:d=0  hl=2 l=  29 cons: SEQUENCE          
+    2:d=1  hl=2 l=   9 prim:  OBJECT            :aes-256-cbc
+   13:d=1  hl=2 l=  16 prim:  OCTET STRING      [HEX DUMP]:0DD757D389BB30D4F41B9685F011F056
+        encryptedKey: 
+          0000 - 77 10 c9 29 e9 2a c6 9b-91 c5 7b 09 f3 7f e4   w..).*....{....
+          000f - 7c fc 25 72 1a 0a 2d 0f-71 22 c5 b1 32 c6 d2   |.%r..-.q"..2..
+          001e - 73 e2 3a 8c 4d 01 29 60-58 f9 0e 22 c0 6e 59   s.:.M.)`X..".nY
+          002d - 40 51 3c                                       @Q<
+
+      d.ori: 
+        oriType: id-smime-ori-kem (1.2.840.113549.1.9.16.13.3)
+        d.kemri: 
+          version: 0
+          d.issuerAndSerialNumber: 
+            issuer:             CN=int
+            serialNumber: 210
+          kem: 
+            algorithm: ML-KEM-768 (2.16.840.1.101.3.4.4.2)
+            parameter: <ABSENT>
+          kemct: 
+            0000 - dc 54 87 c6 f8 9c 59 cd-21 95 e3 dd ea f9   .T....Y.!.....
+            000e - e4 0b 7e c2 32 08 92 52-57 41 d0 f2 8d 0c   ..~.2..RWA....
+            001c - a0 7d 3e 34 f3 b7 b3 b0-28 5e 57 3f 7e bf   .}>4....(^W?~.
+            002a - 1c 48 48 6c e5 7c 39 99-c4 eb 9a e0 c2 d0   .HHl.|9.......
+            0038 - c5 28 3f 76 69 fd 7c 4e-50 66 fd 8d 24 5a   .(?vi.|NPf..$Z
+            0046 - 32 ee cd d9 da ad fe bd-f4 3c 84 6a c0 8f   2........<.j..
+            0054 - 26 b8 9a fa d6 e0 3d 31-2b 1a 38 1c cb de   &.....=1+.8...
+            0062 - 23 5f 44 74 2a f7 c1 a0-8b 67 a7 af 0e 00   #_Dt*....g....
+            0070 - 3b ab 48 f8 d7 a9 78 bc-82 1d 96 a4 7a c4   ;.H...x.....z.
+            007e - 9e fd ac 23 a2 ed bf ce-6a bd b7 34 53 19   ...#....j..4S.
+            008c - 21 ce 67 d3 46 d3 63 8b-72 bf 1a a8 81 ba   !.g.F.c.r.....
+            009a - 45 d8 8d 8c 02 ad 01 ba-87 60 d5 b7 7e 58   E........`..~X
+            00a8 - 06 2c 41 4d ab 03 93 f8-af b0 f9 25 f3 d2   .,AM.......%..
+            00b6 - 43 11 0c bc 42 32 3e 75-32 15 19 0a 92 81   C...B2>u2.....
+            00c4 - fe f2 b4 d9 ef e7 de 77-db 5c 91 2c 47 55   .......w.\.,GU
+            00d2 - 17 69 64 d4 6e fd 7c bd-67 fa d7 e7 84 a3   .id.n.|.g.....
+            00e0 - 12 70 6e 9e 32 33 49 60-c2 bc d0 d6 cf 6a   .pn.23I`.....j
+            00ee - 5b 0d eb ac 58 b2 3d b6-9f c0 bd 9f a8 77   [...X.=......w
+            00fc - 0d ce a6 a8 0b 7c da 9f-2f 5d 71 fa 29 eb   .....|../]q.).
+            010a - ca 80 97 fc 3c 64 7d ed-47 cd a7 34 1c f6   ....<d}.G..4..
+            0118 - 79 c5 f5 fc 80 a6 bb 90-e4 f9 84 c2 10 48   y............H
+            0126 - 51 e6 56 90 e8 00 7b 2d-72 7c 06 eb 13 d9   Q.V...{-r|....
+            0134 - 1f b7 e0 4e 09 4b 96 7c-da a3 45 29 1c c3   ...N.K.|..E)..
+            0142 - 90 15 42 fe 1d 37 1c 88-8a d0 54 c2 af 34   ..B..7....T..4
+            0150 - 44 02 14 ae c8 3c 40 3e-fa d6 a0 86 1a 62   D....<@>.....b
+            015e - 10 d4 df 5b 10 41 a7 24-0d 1f ca 03 c4 0f   ...[.A.$......
+            016c - 6b 24 1f 97 47 33 ff 45-39 b9 e6 da ee fc   k$..G3.E9.....
+            017a - 7c 26 a3 59 34 b0 78 9f-d8 d6 76 de 68 4a   |&.Y4.x...v.hJ
+            0188 - 1c fd 0e 10 c3 a0 76 75-db 70 b8 eb ff 1c   ......vu.p....
+            0196 - 12 52 f0 15 72 d9 44 58-05 ea 47 d5 c4 11   .R..r.DX..G...
+            01a4 - 66 42 8b 6f 1c 42 94 00-25 e3 46 7b 5f 24   fB.o.B..%.F{_$
+            01b2 - c2 06 ac 23 ae 19 f3 d3-a9 95 f8 c9 49 07   ...#........I.
+            01c0 - 5f 52 d4 9a 08 3b ef e4-7a c0 f3 a4 f2 40   _R...;..z....@
+            01ce - c1 93 48 3a 29 06 05 62-a9 65 ba e9 e2 04   ..H:)..b.e....
+            01dc - 2e 70 0e cf 42 9b bf 9a-39 52 0a 64 f3 b1   .p..B...9R.d..
+            01ea - 14 0f e9 f8 62 6f 77 17-6b d4 4b 4d 3d ad   ....bow.k.KM=.
+            01f8 - 94 dc c6 ff 6f fd 42 92-36 bd 83 cf da 9f   ....o.B.6.....
+            0206 - d8 a4 a6 e4 c0 97 71 67-7a dc 44 2c 14 fe   ......qgz.D,..
+            0214 - da f0 08 fd c8 f7 af ce-5e d4 b1 1f cd 0e   ........^.....
+            0222 - bf b8 db dd 91 0d 84 6a-1d 7c ee 50 1e 3d   .......j.|.P.=
+            0230 - 87 fb db 7f 79 ee 49 50-bf e8 58 89 0d 4e   ....y.IP..X..N
+            023e - 15 cf 6d 76 a8 a2 38 e3-69 b4 41 d9 67 79   ..mv..8.i.A.gy
+            024c - 3a 57 a5 a6 93 a2 1c 56-ae 13 b2 d6 a8 4f   :W.....V.....O
+            025a - 27 9c f5 2d b4 17 65 4a-cc de eb ed e9 cb   '..-..eJ......
+            0268 - 43 9d 0d da dd b3 8b 1a-66 9f 12 e8 79 26   C.......f...y&
+            0276 - 61 64 b0 c1 3a 20 bd 3b-54 30 ee eb a5 20   ad..: .;T0... 
+            0284 - ad 34 de 05 1b dd 8e 4b-38 f1 9e 3a 93 a0   .4.....K8..:..
+            0292 - e3 26 b8 26 40 7e 88 b1-5b 40 44 5f e6 03   .&.&@~..[@D_..
+            02a0 - 28 88 01 83 77 93 59 e3-6e 70 fc 09 fc 38   (...w.Y.np...8
+            02ae - 0a 7a 2d 22 61 f9 3f 77-c7 83 79 17 46 27   .z-"a.?w..y.F'
+            02bc - 2e 70 c1 2e 49 d2 f8 c6-9d b1 a3 2e 18 dd   .p..I.........
+            02ca - 20 75 9a c7 aa ab 23 db-9e 49 39 54 a1 e0    u....#..I9T..
+            02d8 - 1a 08 e4 ed 5c 74 d6 53-d7 8b 2d 9b c5 7f   ....\t.S..-...
+            02e6 - 31 e8 aa 90 20 46 38 2f-01 69 38 41 de 76   1... F8/.i8A.v
+            02f4 - 54 04 d4 a7 ff 95 6c 29-da b8 bd 13 91 d0   T.....l)......
+            0302 - f6 85 f4 98 fc 16 e7 81-ef 9f 23 df 0d 62   ..........#..b
+            0310 - 5c 8f dc 7d 4c 5b a6 6d-cc 97 f3 7d 05 18   \..}L[.m...}..
+            031e - b0 95 0d 56 12 c3 9f 6e-f2 ef 77 70 1d 7b   ...V...n..wp.{
+            032c - 61 17 31 c7 b4 d5 53 5e-74 79 bb 41 9e b3   a.1...S^ty.A..
+            033a - 86 0b 24 f5 77 cf c9 a1-d4 de 04 83 05 59   ..$.w........Y
+            0348 - 54 ff 8e dd ce 71 65 16-e3 7b 5f 64 f1 ce   T....qe..{_d..
+            0356 - 69 da d4 88 68 11 cd b8-3a 36 d4 52 b9 a4   i...h...:6.R..
+            0364 - 70 5f c9 06 9d ad 8a a7-a7 45 fa e6 60 69   p_.......E..`i
+            0372 - 32 d7 88 b9 62 25 e1 1d-b2 25 59 5d 4a 40   2...b%...%Y]J@
+            0380 - 08 44 ec 6b 91 29 48 18-ed a9 25 5c 1e 6f   .D.k.)H...%\.o
+            038e - 08 ed c8 83 6c ca 99 d1-6b 43 68 eb 14 41   ....l...kCh..A
+            039c - af be 92 d3 fc b1 5e 2c-fe 75 3a c9 ff 5d   ......^,.u:..]
+            03aa - 46 2f 1f 74 3d 79 74 09-5b c6 0f a7 95 6e   F/.t=yt.[....n
+            03b8 - 99 13 01 60 05 d5 77 16-e5 d3 ac 8b b8 30   ...`..w......0
+            03c6 - 32 b4 4b 06 8f ba ea 2b-55 6e bb db 57 c3   2.K....+Un..W.
+            03d4 - 17 ff 00 6d 28 33 6f 1f-ca 3f 61 41 fa 86   ...m(3o..?aA..
+            03e2 - 79 85 4c 39 11 e2 0b 78-d6 0a 29 6d ad df   y.L9...x..)m..
+            03f0 - 06 d7 91 8b 93 3a 57 c1-ff 75 3e e0 f2 de   .....:W..u>...
+            03fe - f5 28 c8 30 45 bb a4 67-85 07 50 7d 3f 47   .(.0E..g..P}?G
+            040c - 19 cd 6d c2 95 9f 4a 96-55 47 2a 8f 03 58   ..m...J.UG*..X
+            041a - 0c 09 09 85 8f ba 83 f7-8e 40 0c df 94 18   .........@....
+            0428 - 9f 7b 88 a4 61 9a 25 6c-47 a5 2b 50 a1 62   .{..a.%lG.+P.b
+            0436 - 25 9b f7 91 bf f2 88 ef-33 2b               %.......3+
+          kdf: 
+            algorithm: HKDF-SHA256 (1.2.840.113549.1.9.16.3.28)
+            parameter: <ABSENT>
+          kekLength: 32
+          ukm: <ABSENT>
+          wrap: 
+            algorithm: id-aes256-wrap (2.16.840.1.101.3.4.1.45)
+            parameter: <ABSENT>
+          encryptedKey: 
+            0000 - 47 3e a4 1f 89 7d b8 5b-51 15 2e 4f 73 5d   G>...}.[Q..Os]
+            000e - bc e7 1a b5 2e 0a 37 b7-3e 8f 9d 7b 9a fe   ......7.>..{..
+            001c - 26 56 e6 26 6f 84 5f 83-5c 46 3e e0         &V.&o._.\F>.
+    encryptedContentInfo: 
+      contentType: pkcs7-data (1.2.840.113549.1.7.1)
+      contentEncryptionAlgorithm: 
+        algorithm: aes-256-cbc (2.16.840.1.101.3.4.1.42)
+        parameter: OCTET STRING:
+          0000 - 72 07 03 8c 7f 54 91 fd-b3 00 88 0b 28 51 75   r....T......(Qu
+          000f - 39                                             9
+      encryptedContent: 
+        0000 - 63 9d 38 d6 09 26 8c b7-a6 b2 63 90 83 c1 7b   c.8..&....c...{
+        000f - 1e f3 97 03 d4 56 5a d9-3e a7 16 fb 15 49 de   .....VZ.>....I.
+        001e - 84 11 4b b4 fc 4b 4e 02-0e 57 3f 0e ef 14 20   ..K..KN..W?... 
+        002d - f5 7b 08 63 a4 1b 95 d6-b8 84 16 dd cd 9a 03   .{.c...........
+        003c - 42 06 b1 50 4d 74 ba 2a-c4 31 7e 73 44 a4 69   B..PMt.*.1~sD.i
+        004b - b5 79 61 b9 9c                                 .ya..
+    unprotectedAttrs:
+      <ABSENT>

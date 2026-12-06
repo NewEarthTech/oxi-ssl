@@ -1,0 +1,975 @@
+//! The algorithms that encrypt content and wrap keys in EnvelopedData and
+//! AuthEnvelopedData: AES-CBC and Triple-DES CBC (RFC 3565, RFC 3370),
+//! AES-GCM and AES-CCM (RFC 5084), ChaCha20-Poly1305 (RFC 8103), AES key
+//! wrap with and without padding (RFC 3394, RFC 5649, RFC 3565), and the
+//! password recipient's key wrap (RFC 3211). Each algorithm is one row of a
+//! table; the code around it reads the row.
+//!
+//! Every key comes and goes in a buffer that is wiped when it is dropped,
+//! and every check of secret data, a padding, a tag, a key wrap's integrity
+//! value, runs in constant time in oxi-ssl-symm or in [`pwri_check`] here,
+//! so a failure shows only that the check failed.
+
+use alloc::vec;
+use alloc::vec::Vec;
+
+use oxi_ssl_asn1::{ObjectIdentifier, Tag, Writer};
+use oxi_ssl_hash::{Digest, Sha1};
+use oxi_ssl_rand::Rng;
+use oxi_ssl_symm::{
+    Aead, Aes, AesCcm, AesGcm, AesKw, AesKwp, ChaCha20Poly1305, DesEde3, Padding, cbc_decrypt,
+    cbc_encrypt,
+};
+use subtle::{Choice, ConstantTimeEq};
+use zeroize::{Zeroize, Zeroizing};
+
+use crate::ber::BerReader;
+use crate::{AlgorithmIdentifier, Error};
+
+/// A content-encryption algorithm (RFC 5652 section 6.1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ContentCipher {
+    /// AES-128 in CBC mode (RFC 3565).
+    Aes128Cbc,
+    /// AES-192 in CBC mode.
+    Aes192Cbc,
+    /// AES-256 in CBC mode, OpenSSL's default.
+    Aes256Cbc,
+    /// Triple-DES in CBC mode (RFC 3370 section 5.1), for old messages.
+    DesEde3Cbc,
+    /// AES-128 in GCM mode (RFC 5084), for AuthEnvelopedData.
+    Aes128Gcm,
+    /// AES-192 in GCM mode.
+    Aes192Gcm,
+    /// AES-256 in GCM mode.
+    Aes256Gcm,
+    /// AES-128 in CCM mode (RFC 5084), for AuthEnvelopedData.
+    Aes128Ccm,
+    /// AES-192 in CCM mode.
+    Aes192Ccm,
+    /// AES-256 in CCM mode.
+    Aes256Ccm,
+    /// ChaCha20-Poly1305 (RFC 8103), for AuthEnvelopedData.
+    ChaCha20Poly1305,
+}
+
+/// How a content cipher runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Mode {
+    /// CBC with PKCS #7 padding over a block of this many bytes; the
+    /// parameters are the IV.
+    Cbc(usize),
+    /// GCM; the parameters are GCMParameters.
+    Gcm,
+    /// CCM; the parameters are CCMParameters.
+    Ccm,
+    /// ChaCha20-Poly1305; the parameters are the nonce.
+    ChaChaPoly,
+}
+
+/// One content cipher: its identifier, key length, and mode.
+struct Row {
+    cipher: ContentCipher,
+    name: &'static str,
+    oid: ObjectIdentifier,
+    key_len: usize,
+    mode: Mode,
+}
+
+const fn row(
+    cipher: ContentCipher,
+    name: &'static str,
+    oid: &str,
+    key_len: usize,
+    mode: Mode,
+) -> Row {
+    Row {
+        cipher,
+        name,
+        oid: ObjectIdentifier::from_dotted(oid),
+        key_len,
+        mode,
+    }
+}
+
+const ROWS: [Row; 11] = [
+    row(
+        ContentCipher::Aes128Cbc,
+        "aes-128-cbc",
+        "2.16.840.1.101.3.4.1.2",
+        16,
+        Mode::Cbc(16),
+    ),
+    row(
+        ContentCipher::Aes192Cbc,
+        "aes-192-cbc",
+        "2.16.840.1.101.3.4.1.22",
+        24,
+        Mode::Cbc(16),
+    ),
+    row(
+        ContentCipher::Aes256Cbc,
+        "aes-256-cbc",
+        "2.16.840.1.101.3.4.1.42",
+        32,
+        Mode::Cbc(16),
+    ),
+    row(
+        ContentCipher::DesEde3Cbc,
+        "des-ede3-cbc",
+        "1.2.840.113549.3.7",
+        24,
+        Mode::Cbc(8),
+    ),
+    row(
+        ContentCipher::Aes128Gcm,
+        "aes-128-gcm",
+        "2.16.840.1.101.3.4.1.6",
+        16,
+        Mode::Gcm,
+    ),
+    row(
+        ContentCipher::Aes192Gcm,
+        "aes-192-gcm",
+        "2.16.840.1.101.3.4.1.26",
+        24,
+        Mode::Gcm,
+    ),
+    row(
+        ContentCipher::Aes256Gcm,
+        "aes-256-gcm",
+        "2.16.840.1.101.3.4.1.46",
+        32,
+        Mode::Gcm,
+    ),
+    row(
+        ContentCipher::Aes128Ccm,
+        "aes-128-ccm",
+        "2.16.840.1.101.3.4.1.7",
+        16,
+        Mode::Ccm,
+    ),
+    row(
+        ContentCipher::Aes192Ccm,
+        "aes-192-ccm",
+        "2.16.840.1.101.3.4.1.27",
+        24,
+        Mode::Ccm,
+    ),
+    row(
+        ContentCipher::Aes256Ccm,
+        "aes-256-ccm",
+        "2.16.840.1.101.3.4.1.47",
+        32,
+        Mode::Ccm,
+    ),
+    row(
+        ContentCipher::ChaCha20Poly1305,
+        "chacha20-poly1305",
+        "1.2.840.113549.1.9.16.3.18",
+        32,
+        Mode::ChaChaPoly,
+    ),
+];
+
+/// The AEAD nonce oxi-ssl writes: 12 bytes, as RFC 5084 recommends for GCM
+/// and CCM and RFC 8103 requires.
+const NONCE_LEN: usize = 12;
+/// The tag length oxi-ssl writes, and OpenSSL: 16 bytes.
+const TAG_LEN: usize = 16;
+/// The aes-ICVlen when the parameters leave it out (RFC 5084 section 3).
+const DEFAULT_ICV_LEN: u64 = 12;
+
+/// A content cipher's parameters as read: the IV or nonce, and the tag
+/// length of an authenticated cipher.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Parameters {
+    pub(crate) iv: Vec<u8>,
+    pub(crate) tag_len: usize,
+}
+
+impl ContentCipher {
+    fn row(self) -> &'static Row {
+        ROWS.iter()
+            .find(|row| row.cipher == self)
+            .unwrap_or(&ROWS[2])
+    }
+
+    /// The cipher `oid` names, or `None`.
+    pub fn from_oid(oid: &ObjectIdentifier) -> Option<Self> {
+        ROWS.iter()
+            .find(|row| row.oid == *oid)
+            .map(|row| row.cipher)
+    }
+
+    /// The cipher OpenSSL names `name`, as `-cipher` takes it (`aes-256-cbc`,
+    /// `aes-128-gcm`, `des-ede3-cbc`, `chacha20-poly1305`), or `None`.
+    pub fn from_name(name: &str) -> Option<Self> {
+        ROWS.iter()
+            .find(|row| row.name.eq_ignore_ascii_case(name))
+            .map(|row| row.cipher)
+    }
+
+    /// OpenSSL's name for the cipher.
+    pub fn name(self) -> &'static str {
+        self.row().name
+    }
+
+    /// The object identifier.
+    pub fn oid(self) -> ObjectIdentifier {
+        self.row().oid.clone()
+    }
+
+    /// The key length in bytes.
+    pub fn key_len(self) -> usize {
+        self.row().key_len
+    }
+
+    /// Whether the cipher authenticates, which puts it in AuthEnvelopedData
+    /// (RFC 5083) rather than EnvelopedData.
+    pub fn is_authenticated(self) -> bool {
+        !matches!(self.row().mode, Mode::Cbc(_))
+    }
+
+    /// The length of the IV or nonce oxi-ssl draws.
+    pub(crate) fn iv_len(self) -> usize {
+        match self.row().mode {
+            Mode::Cbc(block) => block,
+            Mode::Gcm | Mode::Ccm | Mode::ChaChaPoly => NONCE_LEN,
+        }
+    }
+
+    /// The contentEncryptionAlgorithm for `iv`, with the tag length
+    /// oxi-ssl writes.
+    pub(crate) fn identifier(self, iv: &[u8]) -> AlgorithmIdentifier {
+        let mut writer = Writer::new();
+        match self.row().mode {
+            Mode::Cbc(_) | Mode::ChaChaPoly => writer.element(Tag::OCTET_STRING, iv),
+            Mode::Gcm | Mode::Ccm => writer.sequence(|w| {
+                w.element(Tag::OCTET_STRING, iv);
+                w.write(&(TAG_LEN as u64));
+            }),
+        }
+        AlgorithmIdentifier::with_parameters(self.oid(), writer.into_vec())
+    }
+
+    /// Reads the parameters of `identifier`, this cipher's.
+    pub(crate) fn parameters(self, identifier: &AlgorithmIdentifier) -> Result<Parameters, Error> {
+        let der = identifier.parameters().ok_or(Error::InvalidParameters)?;
+        let mut reader = BerReader::new(der, 4);
+        let parameters = match self.row().mode {
+            Mode::Cbc(block) => {
+                let iv = reader.octets(None)?;
+                if iv.len() != block {
+                    return Err(Error::InvalidParameters);
+                }
+                Parameters { iv, tag_len: 0 }
+            }
+            Mode::ChaChaPoly => {
+                let iv = reader.octets(None)?;
+                if iv.len() != NONCE_LEN {
+                    return Err(Error::InvalidParameters);
+                }
+                Parameters {
+                    iv,
+                    tag_len: TAG_LEN,
+                }
+            }
+            Mode::Gcm | Mode::Ccm => {
+                let mut fields = reader.sequence()?;
+                let iv = fields.octets(None)?;
+                let tag_len = if fields.is_empty() {
+                    DEFAULT_ICV_LEN
+                } else {
+                    fields.small_integer()?
+                };
+                fields.finish()?;
+                let tag_len = usize::try_from(tag_len).map_err(|_| Error::InvalidParameters)?;
+                let valid = if self.row().mode == Mode::Gcm {
+                    // RFC 5084 section 3.2: a 12-byte nonce and a 12- to
+                    // 16-byte tag; oxi-ssl-symm takes any nonce length.
+                    !iv.is_empty() && (12..=16).contains(&tag_len)
+                } else {
+                    // Section 3.1: a 7- to 13-byte nonce and an even tag of
+                    // 4 to 16 bytes.
+                    (7..=13).contains(&iv.len()) && (4..=16).contains(&tag_len) && tag_len % 2 == 0
+                };
+                if !valid {
+                    return Err(Error::InvalidParameters);
+                }
+                Parameters { iv, tag_len }
+            }
+        };
+        reader.finish()?;
+        Ok(parameters)
+    }
+
+    /// Encrypts `plaintext` under `key` and `parameters`, with `aad` for an
+    /// authenticated cipher, and returns the ciphertext and the tag, which
+    /// is empty for CBC.
+    pub(crate) fn encrypt(
+        self,
+        key: &[u8],
+        parameters: &Parameters,
+        aad: &[u8],
+        plaintext: &[u8],
+    ) -> Result<(Vec<u8>, Vec<u8>), Error> {
+        let iv = parameters.iv.as_slice();
+        match self.row().mode {
+            Mode::Cbc(16) => {
+                let iv: &[u8; 16] = iv.try_into().map_err(|_| Error::InvalidParameters)?;
+                let cipher = Aes::new(key).map_err(|_| Error::InvalidKeyLength)?;
+                let ciphertext =
+                    cbc_encrypt(cipher, iv, plaintext, Padding::Pkcs7).map_err(Error::Symm)?;
+                Ok((ciphertext, Vec::new()))
+            }
+            Mode::Cbc(_) => {
+                let iv: &[u8; 8] = iv.try_into().map_err(|_| Error::InvalidParameters)?;
+                let cipher = DesEde3::new(key.try_into().map_err(|_| Error::InvalidKeyLength)?);
+                let ciphertext =
+                    cbc_encrypt(cipher, iv, plaintext, Padding::Pkcs7).map_err(Error::Symm)?;
+                Ok((ciphertext, Vec::new()))
+            }
+            Mode::Gcm => {
+                let cipher =
+                    AesGcm::with_cipher(Aes::new(key).map_err(|_| Error::InvalidKeyLength)?);
+                let mut buffer = plaintext.to_vec();
+                let tag = cipher
+                    .encrypt_in_place_detached(iv, aad, &mut buffer)
+                    .map_err(Error::Symm)?;
+                Ok((buffer, tag.as_bytes()[..parameters.tag_len].to_vec()))
+            }
+            Mode::Ccm => {
+                let cipher =
+                    AesCcm::with_cipher(Aes::new(key).map_err(|_| Error::InvalidKeyLength)?);
+                let mut buffer = plaintext.to_vec();
+                let mut tag = vec![0; parameters.tag_len];
+                cipher
+                    .encrypt_in_place_detached(iv, aad, &mut buffer, &mut tag)
+                    .map_err(Error::Symm)?;
+                Ok((buffer, tag))
+            }
+            Mode::ChaChaPoly => {
+                let cipher =
+                    ChaCha20Poly1305::new(key.try_into().map_err(|_| Error::InvalidKeyLength)?);
+                let mut buffer = plaintext.to_vec();
+                let tag = cipher
+                    .seal_in_place_detached(iv, aad, &mut buffer)
+                    .map_err(Error::Symm)?;
+                Ok((buffer, tag.as_bytes().to_vec()))
+            }
+        }
+    }
+
+    /// Decrypts `ciphertext` under `key` and `parameters`, checking `tag`
+    /// over `aad` for an authenticated cipher. The padding and the tag are
+    /// checked in constant time in oxi-ssl-symm; a failure of either is
+    /// [`Error::BadDecrypt`], and no plaintext leaves.
+    pub(crate) fn decrypt(
+        self,
+        key: &[u8],
+        parameters: &Parameters,
+        aad: &[u8],
+        ciphertext: &[u8],
+        tag: &[u8],
+    ) -> Result<Zeroizing<Vec<u8>>, Error> {
+        let iv = parameters.iv.as_slice();
+        let mut buffer = Zeroizing::new(ciphertext.to_vec());
+        match self.row().mode {
+            Mode::Cbc(16) => {
+                let iv: &[u8; 16] = iv.try_into().map_err(|_| Error::InvalidParameters)?;
+                let cipher = Aes::new(key).map_err(|_| Error::InvalidKeyLength)?;
+                return cbc_decrypt(cipher, iv, ciphertext, Padding::Pkcs7)
+                    .map(Zeroizing::new)
+                    .map_err(|_| Error::BadDecrypt);
+            }
+            Mode::Cbc(_) => {
+                let iv: &[u8; 8] = iv.try_into().map_err(|_| Error::InvalidParameters)?;
+                let cipher = DesEde3::new(key.try_into().map_err(|_| Error::InvalidKeyLength)?);
+                return cbc_decrypt(cipher, iv, ciphertext, Padding::Pkcs7)
+                    .map(Zeroizing::new)
+                    .map_err(|_| Error::BadDecrypt);
+            }
+            Mode::Gcm => AesGcm::with_cipher(Aes::new(key).map_err(|_| Error::InvalidKeyLength)?)
+                .decrypt_in_place_detached(iv, aad, &mut buffer, tag),
+            Mode::Ccm => AesCcm::with_cipher(Aes::new(key).map_err(|_| Error::InvalidKeyLength)?)
+                .decrypt_in_place_detached(iv, aad, &mut buffer, tag),
+            Mode::ChaChaPoly => {
+                let tag: [u8; TAG_LEN] = tag.try_into().map_err(|_| Error::BadDecrypt)?;
+                ChaCha20Poly1305::new(key.try_into().map_err(|_| Error::InvalidKeyLength)?)
+                    .open_in_place_detached(iv, aad, &mut buffer, &tag.into())
+            }
+        }
+        .map_err(|_| Error::BadDecrypt)?;
+        Ok(buffer)
+    }
+
+    /// The block size of a CBC cipher, for the password recipient's key
+    /// wrap, or `None` for an authenticated cipher, which RFC 3211 cannot
+    /// wrap with.
+    fn cbc_block(self) -> Option<usize> {
+        match self.row().mode {
+            Mode::Cbc(block) => Some(block),
+            _ => None,
+        }
+    }
+}
+
+/// A key-wrap algorithm (RFC 3565 section 2.3.2, RFC 5649 section 3, RFC
+/// 3217 section 3).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum KeyWrap {
+    /// `id-aes128-wrap`.
+    Aes128,
+    /// `id-aes192-wrap`.
+    Aes192,
+    /// `id-aes256-wrap`.
+    Aes256,
+    /// `id-aes128-wrap-pad`.
+    Aes128Pad,
+    /// `id-aes192-wrap-pad`.
+    Aes192Pad,
+    /// `id-aes256-wrap-pad`.
+    Aes256Pad,
+    /// `id-alg-CMS3DESwrap`, which OpenSSL wraps a Triple-DES key with.
+    DesEde3,
+}
+
+/// How a key wrap runs.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum WrapMode {
+    /// AES key wrap, RFC 3394; parameters absent.
+    Kw,
+    /// AES key wrap with padding, RFC 5649; parameters absent.
+    Kwp,
+    /// RFC 3217's Triple-DES key wrap; parameters NULL.
+    DesEde3,
+}
+
+const WRAPS: [(KeyWrap, &str, &str, usize, WrapMode); 7] = [
+    (
+        KeyWrap::Aes128,
+        "id-aes128-wrap",
+        "2.16.840.1.101.3.4.1.5",
+        16,
+        WrapMode::Kw,
+    ),
+    (
+        KeyWrap::Aes192,
+        "id-aes192-wrap",
+        "2.16.840.1.101.3.4.1.25",
+        24,
+        WrapMode::Kw,
+    ),
+    (
+        KeyWrap::Aes256,
+        "id-aes256-wrap",
+        "2.16.840.1.101.3.4.1.45",
+        32,
+        WrapMode::Kw,
+    ),
+    (
+        KeyWrap::Aes128Pad,
+        "id-aes128-wrap-pad",
+        "2.16.840.1.101.3.4.1.8",
+        16,
+        WrapMode::Kwp,
+    ),
+    (
+        KeyWrap::Aes192Pad,
+        "id-aes192-wrap-pad",
+        "2.16.840.1.101.3.4.1.28",
+        24,
+        WrapMode::Kwp,
+    ),
+    (
+        KeyWrap::Aes256Pad,
+        "id-aes256-wrap-pad",
+        "2.16.840.1.101.3.4.1.48",
+        32,
+        WrapMode::Kwp,
+    ),
+    (
+        KeyWrap::DesEde3,
+        "id-alg-CMS3DESwrap",
+        "1.2.840.113549.1.9.16.3.6",
+        24,
+        WrapMode::DesEde3,
+    ),
+];
+
+/// RFC 3217 section 3.2's IV for the outer pass.
+const DES_WRAP_IV: [u8; 8] = [0x4a, 0xdd, 0xa2, 0x2c, 0x79, 0xe8, 0x21, 0x05];
+
+impl KeyWrap {
+    /// The wrap `oid` names, or `None`.
+    pub fn from_oid(oid: &ObjectIdentifier) -> Option<Self> {
+        WRAPS
+            .iter()
+            .find(|(_, _, dotted, ..)| ObjectIdentifier::from_dotted(dotted) == *oid)
+            .map(|(wrap, ..)| *wrap)
+    }
+
+    /// The wrap OpenSSL names `name` (`id-aes128-wrap`, `aes128-wrap`,
+    /// `id-aes256-wrap-pad`), or `None`.
+    pub fn from_name(name: &str) -> Option<Self> {
+        let name = name.to_ascii_lowercase();
+        WRAPS
+            .iter()
+            .find(|(_, own, ..)| {
+                own.eq_ignore_ascii_case(&name) || own.strip_prefix("id-") == Some(name.as_str())
+            })
+            .map(|(wrap, ..)| *wrap)
+    }
+
+    /// OpenSSL's wrap for a content-encryption key of `cipher`: the
+    /// Triple-DES wrap for Triple-DES, else AES key wrap with a key as
+    /// strong as the content's, AES-256 past 24 bytes.
+    pub fn for_cipher(cipher: ContentCipher) -> Self {
+        if cipher == ContentCipher::DesEde3Cbc {
+            return Self::DesEde3;
+        }
+        Self::for_key_len(cipher.key_len())
+    }
+
+    /// AES key wrap with a key of `len` bytes, or the next longer one.
+    pub fn for_key_len(len: usize) -> Self {
+        match len {
+            ..=16 => Self::Aes128,
+            17..=24 => Self::Aes192,
+            _ => Self::Aes256,
+        }
+    }
+
+    fn entry(self) -> &'static (KeyWrap, &'static str, &'static str, usize, WrapMode) {
+        WRAPS
+            .iter()
+            .find(|(wrap, ..)| *wrap == self)
+            .unwrap_or(&WRAPS[2])
+    }
+
+    /// The object identifier.
+    pub fn oid(self) -> ObjectIdentifier {
+        ObjectIdentifier::from_dotted(self.entry().2)
+    }
+
+    /// The length of the key-encryption key in bytes.
+    pub fn kek_len(self) -> usize {
+        self.entry().3
+    }
+
+    /// The identifier: parameters absent for AES key wrap (RFC 3565 section
+    /// 2.3.2, RFC 5649 section 3), NULL for the Triple-DES wrap (RFC 3217
+    /// section 3.3).
+    pub fn identifier(self) -> AlgorithmIdentifier {
+        if self.entry().4 == WrapMode::DesEde3 {
+            AlgorithmIdentifier::with_parameters(self.oid(), alloc::vec![0x05, 0x00])
+        } else {
+            AlgorithmIdentifier::new(self.oid())
+        }
+    }
+
+    /// The wrap `identifier` names, with the parameters it takes, or
+    /// `None`.
+    pub(crate) fn of(identifier: &AlgorithmIdentifier) -> Option<Self> {
+        let wrap = Self::from_oid(identifier.oid())?;
+        let parameters_fit = match identifier.parameters() {
+            None => true,
+            Some([0x05, 0x00]) => wrap.entry().4 == WrapMode::DesEde3,
+            Some(_) => false,
+        };
+        parameters_fit.then_some(wrap)
+    }
+
+    /// Wraps `key` under `kek`; the Triple-DES wrap draws its IV from
+    /// `rng`.
+    pub(crate) fn wrap(self, kek: &[u8], key: &[u8], rng: &mut dyn Rng) -> Result<Vec<u8>, Error> {
+        match self.entry().4 {
+            WrapMode::Kw => AesKw::new(Aes::new(kek).map_err(|_| Error::InvalidKeyLength)?)
+                .wrap(key)
+                .map_err(Error::Symm),
+            WrapMode::Kwp => AesKwp::new(Aes::new(kek).map_err(|_| Error::InvalidKeyLength)?)
+                .wrap(key)
+                .map_err(Error::Symm),
+            WrapMode::DesEde3 => des_wrap(kek, key, rng),
+        }
+    }
+
+    /// Unwraps `wrapped` under `kek`, its integrity checked in constant
+    /// time.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::InvalidKeyLength`] for a key-encryption key of the wrong
+    /// length and [`Error::KeyUnwrap`] when the integrity check fails.
+    pub(crate) fn unwrap(self, kek: &[u8], wrapped: &[u8]) -> Result<Zeroizing<Vec<u8>>, Error> {
+        if kek.len() != self.kek_len() {
+            return Err(Error::InvalidKeyLength);
+        }
+        match self.entry().4 {
+            WrapMode::Kw => AesKw::new(Aes::new(kek).map_err(|_| Error::InvalidKeyLength)?)
+                .unwrap(wrapped)
+                .map(Zeroizing::new)
+                .map_err(|_| Error::KeyUnwrap),
+            WrapMode::Kwp => AesKwp::new(Aes::new(kek).map_err(|_| Error::InvalidKeyLength)?)
+                .unwrap(wrapped)
+                .map(Zeroizing::new)
+                .map_err(|_| Error::KeyUnwrap),
+            WrapMode::DesEde3 => des_unwrap(kek, wrapped),
+        }
+    }
+}
+
+/// RFC 3217 section 3.1: a Triple-DES key wrapped under a Triple-DES KEK,
+/// with odd parity set, an 8-byte SHA-1 checksum, a random IV, and a
+/// second CBC pass over the reversed result.
+fn des_wrap(kek: &[u8], key: &[u8], rng: &mut dyn Rng) -> Result<Vec<u8>, Error> {
+    if key.len() != 24 {
+        return Err(Error::InvalidKeyLength);
+    }
+    let mut cek_icv = Zeroizing::new(Vec::with_capacity(32));
+    cek_icv.extend(key.iter().map(|&byte| odd_parity(byte)));
+    let checksum = Sha1::digest(&cek_icv[..24]);
+    cek_icv.extend_from_slice(&checksum[..8]);
+    let mut iv = [0u8; 8];
+    rng.fill_bytes(&mut iv).map_err(|_| Error::Random)?;
+    let temp1 = cbc_raw(ContentCipher::DesEde3Cbc, kek, &iv, &cek_icv, false)?;
+    let mut temp3: Vec<u8> = iv.iter().chain(temp1.iter()).copied().collect();
+    temp3.reverse();
+    Ok(cbc_raw(ContentCipher::DesEde3Cbc, kek, &DES_WRAP_IV, &temp3, false)?.to_vec())
+}
+
+/// `byte` with its low bit set so it has an odd number of set bits, as a
+/// DES key byte's parity is: a function of its other bits only, so the
+/// key is as secret after as before, and no branch reads it.
+fn odd_parity(byte: u8) -> u8 {
+    let mut ones = byte >> 1;
+    ones ^= ones >> 4;
+    ones ^= ones >> 2;
+    ones ^= ones >> 1;
+    (byte & 0xfe) | (!ones & 1)
+}
+
+/// RFC 3217 section 3.2: undoes [`des_wrap`] and checks the checksum and
+/// the parity in constant time ([`des_check`]).
+fn des_unwrap(kek: &[u8], wrapped: &[u8]) -> Result<Zeroizing<Vec<u8>>, Error> {
+    if wrapped.len() != 40 {
+        return Err(Error::KeyUnwrap);
+    }
+    let mut temp2 = cbc_raw(ContentCipher::DesEde3Cbc, kek, &DES_WRAP_IV, wrapped, true)?;
+    temp2.reverse();
+    let cek_icv = cbc_raw(
+        ContentCipher::DesEde3Cbc,
+        kek,
+        &temp2[..8],
+        &temp2[8..],
+        true,
+    )?;
+    if bool::from(des_check(&cek_icv)) {
+        Ok(Zeroizing::new(cek_icv[..24].to_vec()))
+    } else {
+        Err(Error::KeyUnwrap)
+    }
+}
+
+/// Whether `cek_icv`, a 24-byte Triple-DES key and its 8-byte checksum,
+/// checks: the checksum is SHA-1's first 8 bytes of the key, and every key
+/// byte has odd parity. Every byte is secret, so the comparisons are
+/// constant time and fold into one [`Choice`], which the caller releases
+/// as the outcome the unwrap shows anyway. Not generic and kept out of
+/// line, so that `scripts/ct-scans/cms.scan` roots it.
+#[inline(never)]
+fn des_check(cek_icv: &[u8]) -> Choice {
+    let (cek, icv) = cek_icv.split_at(24);
+    let mut checksum = Sha1::digest(cek);
+    let mut valid = checksum[..8].ct_eq(icv);
+    checksum.zeroize();
+    for &byte in cek {
+        let mut ones = byte;
+        ones ^= ones >> 4;
+        ones ^= ones >> 2;
+        ones ^= ones >> 1;
+        valid &= Choice::from(ones & 1);
+    }
+    valid
+}
+
+/// CBC without padding under `cipher`, a CBC content cipher, for the
+/// password recipient's key wrap: encrypts, or decrypts when `decrypt` is
+/// set, into a buffer wiped on drop.
+fn cbc_raw(
+    cipher: ContentCipher,
+    key: &[u8],
+    iv: &[u8],
+    data: &[u8],
+    decrypt: bool,
+) -> Result<Zeroizing<Vec<u8>>, Error> {
+    let out = if cipher.cbc_block() == Some(8) {
+        let iv: &[u8; 8] = iv.try_into().map_err(|_| Error::InvalidParameters)?;
+        let des = DesEde3::new(key.try_into().map_err(|_| Error::InvalidKeyLength)?);
+        if decrypt {
+            cbc_decrypt(des, iv, data, Padding::None)
+        } else {
+            cbc_encrypt(des, iv, data, Padding::None)
+        }
+    } else {
+        let iv: &[u8; 16] = iv.try_into().map_err(|_| Error::InvalidParameters)?;
+        let aes = Aes::new(key).map_err(|_| Error::InvalidKeyLength)?;
+        if decrypt {
+            cbc_decrypt(aes, iv, data, Padding::None)
+        } else {
+            cbc_encrypt(aes, iv, data, Padding::None)
+        }
+    };
+    out.map(Zeroizing::new).map_err(Error::Symm)
+}
+
+/// RFC 3211 section 2.3.1: formats `key` (its length, the complement of its
+/// first three bytes, the key, random padding to at least two blocks of
+/// `cipher`) and encrypts it twice in CBC mode under `kek`, the second pass
+/// chained from the first's last block.
+pub(crate) fn pwri_wrap(
+    cipher: ContentCipher,
+    kek: &[u8],
+    iv: &[u8],
+    key: &[u8],
+    rng: &mut dyn Rng,
+) -> Result<Vec<u8>, Error> {
+    let block = cipher.cbc_block().ok_or(Error::UnsupportedAlgorithm)?;
+    let (&[k0, k1, k2], len) = (
+        key.first_chunk::<3>().ok_or(Error::InvalidKeyLength)?,
+        u8::try_from(key.len()).map_err(|_| Error::InvalidKeyLength)?,
+    );
+    let total = (4 + key.len()).next_multiple_of(block).max(2 * block);
+    let mut formatted = Zeroizing::new(Vec::with_capacity(total));
+    formatted.extend_from_slice(&[len, !k0, !k1, !k2]);
+    formatted.extend_from_slice(key);
+    let mut padding = vec![0; total - formatted.len()];
+    rng.fill_bytes(&mut padding).map_err(|_| Error::Random)?;
+    formatted.extend_from_slice(&padding);
+    let inner = cbc_raw(cipher, kek, iv, &formatted, false)?;
+    let chain = &inner[inner.len() - block..];
+    Ok(cbc_raw(cipher, kek, chain, &inner, false)?.to_vec())
+}
+
+/// RFC 3211 section 2.3.2: strips the two layers of `wrapped` under `kek`
+/// and `iv` and checks the format for a key of `key_len` bytes, in constant
+/// time, giving the key or [`Error::PasswordUnwrap`].
+pub(crate) fn pwri_unwrap(
+    cipher: ContentCipher,
+    kek: &[u8],
+    iv: &[u8],
+    wrapped: &[u8],
+    key_len: usize,
+) -> Result<Zeroizing<Vec<u8>>, Error> {
+    let block = cipher.cbc_block().ok_or(Error::UnsupportedAlgorithm)?;
+    let len = wrapped.len();
+    if len < 2 * block || !len.is_multiple_of(block) || 4 + key_len > len || key_len < 3 {
+        return Err(Error::PasswordUnwrap);
+    }
+    // Step 1: the last block's inner ciphertext, with the block before it
+    // as the IV. Step 2: the whole outer layer with that block as the IV.
+    // Step 3: the inner layer under the message's IV.
+    let last = cbc_raw(
+        cipher,
+        kek,
+        &wrapped[len - 2 * block..len - block],
+        &wrapped[len - block..],
+        true,
+    )?;
+    let inner = cbc_raw(cipher, kek, &last, wrapped, true)?;
+    let formatted = cbc_raw(cipher, kek, iv, &inner, true)?;
+    if bool::from(pwri_check(&formatted, key_len)) {
+        Ok(Zeroizing::new(formatted[4..4 + key_len].to_vec()))
+    } else {
+        Err(Error::PasswordUnwrap)
+    }
+}
+
+/// Whether `formatted`, an unwrapped RFC 3211 key block of at least
+/// `4 + key_len` bytes, holds a key of `key_len` bytes: its first byte is
+/// the length and the next three the complement of the key's first three.
+/// Every byte compared is secret, so each comparison is constant time and
+/// the result is one [`Choice`], which the caller releases as the outcome
+/// the operation shows anyway. Not generic and kept out of line, so that
+/// `scripts/ct-scans/cms.scan` roots it.
+#[inline(never)]
+fn pwri_check(formatted: &[u8], key_len: usize) -> Choice {
+    let mut valid = formatted[0].ct_eq(&(key_len as u8)) & Choice::from(u8::from(key_len < 256));
+    for i in 1..4 {
+        valid &= (formatted[i] ^ formatted[i + 3]).ct_eq(&0xff);
+    }
+    valid
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn hex(text: &str) -> Vec<u8> {
+        let digits: Vec<u8> = text.bytes().filter(u8::is_ascii_hexdigit).collect();
+        digits
+            .chunks(2)
+            .map(|pair| {
+                u8::from_str_radix(core::str::from_utf8(pair).expect("ascii"), 16).expect("hex")
+            })
+            .collect()
+    }
+
+    /// Gives back the bytes it was made with, as the padding RFC 3211's
+    /// example drew.
+    struct Fixed(Vec<u8>);
+
+    impl Rng for Fixed {
+        fn fill_bytes(&mut self, dest: &mut [u8]) -> Result<(), oxi_ssl_rand::Error> {
+            let (head, rest) = self.0.split_at(dest.len());
+            dest.copy_from_slice(head);
+            self.0 = rest.to_vec();
+            Ok(())
+        }
+    }
+
+    const KEK: &str = "6A 89 70 BF 68 C9 2C AE A8 4A 8D F2 85 10 85 86 07 12 63 80 CC 47 AB 2D";
+    const IV: &str = "BA F1 CA 79 31 21 3C 4E";
+    const CEK: &str = "8C 63 7D 88 72 23 A2 F9 65 B5 66 EB 01 4B 0F A5
+                       D5 23 00 A3 F7 EA 40 FF FC 57 72 03 C7 1B AF 3B";
+    const WRAPPED: &str = "C0 3C 51 4A BD B9 E2 C5 AA C0 38 57 2B 5E 24 55
+                           38 76 B3 77 AA FB 82 EC A5 A9 D7 3F 8A B1 43 D9
+                           EC 74 E6 CA D7 DB 26 0C";
+
+    /// RFC 3211 section 3: a 256-bit key wrapped under Triple-DES, with the
+    /// padding the example drew.
+    #[test]
+    fn rfc3211_wraps_and_unwraps_its_triple_des_example() {
+        let mut padding = Fixed(hex("FA 06 0A 45"));
+        let wrapped = pwri_wrap(
+            ContentCipher::DesEde3Cbc,
+            &hex(KEK),
+            &hex(IV),
+            &hex(CEK),
+            &mut padding,
+        )
+        .expect("wraps");
+        assert_eq!(wrapped, hex(WRAPPED));
+        let key = pwri_unwrap(
+            ContentCipher::DesEde3Cbc,
+            &hex(KEK),
+            &hex(IV),
+            &hex(WRAPPED),
+            32,
+        )
+        .expect("unwraps");
+        assert_eq!(*key, hex(CEK));
+    }
+
+    #[test]
+    fn a_wrong_password_key_or_length_fails_the_check() {
+        // DES ignores each key byte's low bit, its parity.
+        let mut kek = hex(KEK);
+        kek[0] ^= 2;
+        for (kek, len) in [(kek, 32), (hex(KEK), 24), (hex(KEK), 16)] {
+            assert_eq!(
+                pwri_unwrap(
+                    ContentCipher::DesEde3Cbc,
+                    &kek,
+                    &hex(IV),
+                    &hex(WRAPPED),
+                    len
+                ),
+                Err(Error::PasswordUnwrap)
+            );
+        }
+    }
+
+    #[test]
+    fn the_check_needs_the_length_and_every_check_byte() {
+        let mut block = vec![32, 0x73, 0x9c, 0x82, 0x8c, 0x63, 0x7d, 0x88];
+        block.resize(40, 0);
+        assert!(bool::from(pwri_check(&block, 32)));
+        assert!(!bool::from(pwri_check(&block, 24)));
+        for at in 1..7 {
+            let mut changed = block.clone();
+            changed[at] ^= 0x10;
+            assert!(!bool::from(pwri_check(&changed, 32)), "byte {at}");
+        }
+    }
+
+    #[test]
+    fn every_cipher_round_trips_and_refuses_a_changed_byte() {
+        for row in &ROWS {
+            let cipher = row.cipher;
+            let key = vec![7; cipher.key_len()];
+            let identifier = cipher.identifier(&vec![9; cipher.iv_len()]);
+            let parameters = cipher.parameters(&identifier).expect("parameters");
+            let (mut ciphertext, tag) = cipher
+                .encrypt(&key, &parameters, b"aad", b"some content")
+                .expect("encrypts");
+            let plain = cipher
+                .decrypt(&key, &parameters, b"aad", &ciphertext, &tag)
+                .expect("decrypts");
+            assert_eq!(*plain, b"some content", "{}", cipher.name());
+            if cipher.is_authenticated() {
+                assert_eq!(
+                    cipher.decrypt(&key, &parameters, b"aaD", &ciphertext, &tag),
+                    Err(Error::BadDecrypt)
+                );
+            }
+            let last = ciphertext.len() - 1;
+            ciphertext[last] ^= 0x80;
+            if cipher.is_authenticated() {
+                assert_eq!(
+                    cipher.decrypt(&key, &parameters, b"aad", &ciphertext, &tag),
+                    Err(Error::BadDecrypt),
+                    "{}",
+                    cipher.name()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn every_key_wrap_round_trips_and_refuses_a_changed_byte() {
+        for (wrap, ..) in WRAPS {
+            let kek = vec![3; wrap.kek_len()];
+            let key = [0x15; 24];
+            let mut wrapped = wrap
+                .wrap(&kek, &key, &mut Fixed(vec![1; 8]))
+                .expect("wraps");
+            assert_eq!(*wrap.unwrap(&kek, &wrapped).expect("unwraps"), key);
+            wrapped[0] ^= 1;
+            assert_eq!(wrap.unwrap(&kek, &wrapped), Err(Error::KeyUnwrap));
+        }
+    }
+
+    /// RFC 3217 section 3.4.
+    #[test]
+    fn rfc3217_wraps_and_unwraps_its_example() {
+        let cek = hex("2923 bf85 e06d d6ae 5291 49f1 f1ba e9ea b3a7 da3d 860d 3e98");
+        let kek = hex("255e 0d1c 07b6 46df b313 4cc8 43ba 8aa7 1f02 5b7c 0838 251f");
+        let result = hex("6901 0761 8ef0 92b3 b48c a179 6b23 4ae9 fa33 ebb4 1596 0403
+                          7db5 d6a8 4eb3 aac2 768c 6327 75a4 67d4");
+        let wrapped = KeyWrap::DesEde3
+            .wrap(&kek, &cek, &mut Fixed(hex("5dd4 cbfc 96f5 453b")))
+            .expect("wraps");
+        assert_eq!(wrapped, result);
+        assert_eq!(
+            *KeyWrap::DesEde3.unwrap(&kek, &result).expect("unwraps"),
+            cek
+        );
+    }
+
+    #[test]
+    fn the_triple_des_check_needs_the_checksum_and_every_parity_bit() {
+        let mut cek_icv: Vec<u8> = (0..24u8).map(odd_parity).collect();
+        let checksum = Sha1::digest(&cek_icv);
+        cek_icv.extend_from_slice(&checksum[..8]);
+        assert!(bool::from(des_check(&cek_icv)));
+        for at in [0, 23, 24, 31] {
+            let mut changed = cek_icv.clone();
+            changed[at] ^= 1;
+            assert!(!bool::from(des_check(&changed)), "byte {at}");
+        }
+    }
+}

@@ -359,16 +359,16 @@ fn other_content_types_read_and_build_as_the_oracle_writes_them() {
 
 fn check_recipients(dir: &Path, version: &str) {
     let rsa = certificate(dir, "RSA");
-    let expected: [(&str, &str, u32); 7] = [
-        ("enveloped-ktri", "ktri", 0),
-        ("enveloped-ktri-keyid", "ktri-keyid", 0),
-        ("enveloped-kari", "other", 1),
-        ("enveloped-kekri", "other", 2),
-        ("enveloped-pwri", "other", 3),
-        ("enveloped-stream", "ktri", 0),
-        ("pkcs7-enveloped", "ktri", 0),
+    let expected: [(&str, &str); 7] = [
+        ("enveloped-ktri", "ktri"),
+        ("enveloped-ktri-keyid", "ktri-keyid"),
+        ("enveloped-kari", "kari"),
+        ("enveloped-kekri", "kekri"),
+        ("enveloped-pwri", "pwri"),
+        ("enveloped-stream", "ktri"),
+        ("pkcs7-enveloped", "ktri"),
     ];
-    for (name, kind, tag) in expected {
+    for (name, kind) in expected {
         let message = parse(dir, &format!("other/{name}.der"));
         let Content::EnvelopedData(enveloped) = message.content() else {
             panic!("{name}: not EnvelopedData");
@@ -394,8 +394,17 @@ fn check_recipients(dir: &Path, version: &str) {
                 assert!(ktri.rid().matches(&rsa), "{version} {name}");
                 assert_eq!(ktri.version(), 2, "{name}");
             }
-            (RecipientInfo::Other { tag_number, .. }, "other") => {
-                assert_eq!(*tag_number, tag, "{version} {name}");
+            (RecipientInfo::KeyAgreement(kari), "kari") => {
+                assert_eq!(kari.version(), 3, "{name}");
+                assert_eq!(kari.recipient_encrypted_keys().len(), 1, "{name}");
+            }
+            (RecipientInfo::Kek(kekri), "kekri") => {
+                assert_eq!(kekri.version(), 4, "{name}");
+                assert_eq!(kekri.key_identifier(), [1], "{name}");
+            }
+            (RecipientInfo::Password(pwri), "pwri") => {
+                assert_eq!(pwri.version(), 0, "{name}");
+                assert!(pwri.key_derivation_algorithm().is_some(), "{name}");
             }
             (other, _) => panic!("{version} {name}: {other:?}"),
         }
@@ -415,7 +424,7 @@ fn check_recipients(dir: &Path, version: &str) {
         };
         assert!(matches!(
             enveloped.recipient_infos(),
-            [RecipientInfo::Other { tag_number: 4, .. }]
+            [RecipientInfo::Kem(_)]
         ));
     }
 }

@@ -1,0 +1,196 @@
+CMS_ContentInfo: 
+  contentType: pkcs7-signedData (1.2.840.113549.1.7.2)
+  d.signedData: 
+    version: 3
+    digestAlgorithms:
+        algorithm: sha256 (2.16.840.1.101.3.4.2.1)
+        parameter: <ABSENT>
+    encapContentInfo: 
+      eContentType: pkcs7-data (1.2.840.113549.1.7.1)
+      eContent: 
+        0000 - 43 6f 6e 74 65 6e 74 2d-54 79 70 65 3a 20 74   Content-Type: t
+        000f - 65 78 74 2f 70 6c 61 69-6e 0d 0a 0d 0a 41 20   ext/plain....A 
+        001e - 6d 65 73 73 61 67 65 20-73 69 67 6e 65 64 20   message signed 
+        002d - 66 6f 72 20 74 68 65 20-43 4d 53 20 66 69 78   for the CMS fix
+        003c - 74 75 72 65 73 2e 0d 0a-                       tures...
+    certificates:
+      d.certificate: 
+        cert_info: 
+          version: 2
+          serialNumber: 2
+          signature: 
+            algorithm: ED25519 (1.3.101.112)
+            parameter: <ABSENT>
+          issuer:           CN=ca
+          validity: 
+            notBefore: Jan  1 00:00:00 2026 GMT
+            notAfter: Jan  1 00:00:00 2036 GMT
+          subject:           CN=int
+          key:           X509_PUBKEY: 
+            algor: 
+              algorithm: ED25519 (1.3.101.112)
+              parameter: <ABSENT>
+            public_key:  (0 unused bits)
+              0000 - 43 cd c0 23 d2 2d 5f 9e-10 7d 1a 06 93 45   C..#.-_..}...E
+              000e - 7d 35 d1 d1 0e b7 d2 1c-72 11 92 f5 6f 5d   }5......r...o]
+              001c - e4 06 65 d3                                 ..e.
+          issuerUID: <ABSENT>
+          subjectUID: <ABSENT>
+          extensions:
+              object: X509v3 Basic Constraints (2.5.29.19)
+              critical: TRUE
+              value: 
+                0000 - 30 03 01 01 ff                           0....
+
+              object: X509v3 Key Usage (2.5.29.15)
+              critical: TRUE
+              value: 
+                0000 - 03 02 01 06                              ....
+
+              object: X509v3 Subject Key Identifier (2.5.29.14)
+              critical: FALSE
+              value: 
+                0000 - 04 14 f9 b2 09 c0 79 77-68 57 19 ab fc   ......ywhW...
+                000d - 8f 0d 22 56 7d 6b a3 0c-0a               .."V}k...
+
+              object: X509v3 Authority Key Identifier (2.5.29.35)
+              critical: FALSE
+              value: 
+                0000 - 30 16 80 14 4e 1c f1 bb-15 20 cd 0d 9a   0...N.... ...
+                000d - 99 ee 1f 4a e7 52 16 47-dd 6a 53         ...J.R.G.jS
+        sig_alg: 
+          algorithm: ED25519 (1.3.101.112)
+          parameter: <ABSENT>
+        signature:  (0 unused bits)
+          0000 - c7 c4 26 dd d8 9e 1b 8e-d7 c7 30 cb 83 04 1c   ..&.......0....
+          000f - 63 5c 1e c2 1e af f9 b1-12 11 f7 02 e6 10 13   c\.............
+          001e - 2f d6 25 48 02 49 ae 96-49 0f 8c 94 d3 82 e5   /.%H.I..I......
+          002d - 43 ef 85 21 8c 1c 0c d5-71 9c 04 e6 68 b3 66   C..!....q...h.f
+          003c - fb 5b fd 06                                    .[..
+
+      d.certificate: 
+        cert_info: 
+          version: 2
+          serialNumber: 18
+          signature: 
+            algorithm: ED25519 (1.3.101.112)
+            parameter: <ABSENT>
+          issuer:           CN=int
+          validity: 
+            notBefore: Jan  1 00:00:00 2026 GMT
+            notAfter: Jan  1 00:00:00 2036 GMT
+          subject:           CN=P-256
+          key:           X509_PUBKEY: 
+            algor: 
+              algorithm: id-ecPublicKey (1.2.840.10045.2.1)
+              parameter: OBJECT:prime256v1 (1.2.840.10045.3.1.7)
+            public_key:  (0 unused bits)
+              0000 - 04 35 8b a4 eb 92 b4 47-eb be 17 ee e6 a4   .5.....G......
+              000e - 3e 2a f7 2e a5 d2 9a 4a-00 c3 9c d4 17 cc   >*.....J......
+              001c - 63 08 0f ee 6f de a4 c4-98 10 ce 12 64 44   c...o.......dD
+              002a - cf 61 64 d8 82 8a cd 54-66 97 27 33 18 50   .ad....Tf.'3.P
+              0038 - 55 4a 6c a6 4b ca cc c6-8c                  UJl.K....
+          issuerUID: <ABSENT>
+          subjectUID: <ABSENT>
+          extensions:
+              object: X509v3 Basic Constraints (2.5.29.19)
+              critical: FALSE
+              value: 
+                0000 - 30 00                                    0.
+
+              object: X509v3 Key Usage (2.5.29.15)
+              critical: TRUE
+              value: 
+                0000 - 03 02 06 c0                              ....
+
+              object: X509v3 Extended Key Usage (2.5.29.37)
+              critical: FALSE
+              value: 
+                0000 - 30 0a 06 08 2b 06 01 05-05 07 03 04      0...+.......
+
+              object: X509v3 Subject Alternative Name (2.5.29.17)
+              critical: FALSE
+              value: 
+                0000 - 30 14 81 12 73 69 67 6e-65 72 40 65 78   0...signer@ex
+                000d - 61 6d 70 6c 65 2e 63 6f-6d               ample.com
+
+              object: X509v3 Subject Key Identifier (2.5.29.14)
+              critical: FALSE
+              value: 
+                0000 - 04 14 67 f4 22 16 3f da-6a 9f 3e f3 90   ..g.".?.j.>..
+                000d - d4 19 5c b4 90 6b 0d 9f-21               ..\..k..!
+
+              object: X509v3 Authority Key Identifier (2.5.29.35)
+              critical: FALSE
+              value: 
+                0000 - 30 16 80 14 f9 b2 09 c0-79 77 68 57 19   0.......ywhW.
+                000d - ab fc 8f 0d 22 56 7d 6b-a3 0c 0a         ...."V}k...
+        sig_alg: 
+          algorithm: ED25519 (1.3.101.112)
+          parameter: <ABSENT>
+        signature:  (0 unused bits)
+          0000 - 36 cd 88 8d fe 3f b9 3c-2a 9a a3 28 b3 f6 00   6....?.<*..(...
+          000f - 0b 5e b3 7d 51 52 5a 36-b0 b8 b1 b8 bb de e1   .^.}QRZ6.......
+          001e - b0 0b 86 5a 27 ae 63 41-37 b4 cc c3 8b f1 5d   ...Z'.cA7.....]
+          002d - b6 4e 45 65 61 91 25 a5-a4 4a 03 8e 26 7b a3   .NEea.%..J..&{.
+          003c - 89 0a 85 06                                    ....
+    crls:
+      <ABSENT>
+    signerInfos:
+        version: 3
+        d.subjectKeyIdentifier: 
+          0000 - 67 f4 22 16 3f da 6a 9f-3e f3 90 d4 19 5c b4   g.".?.j.>....\.
+          000f - 90 6b 0d 9f 21                                 .k..!
+        digestAlgorithm: 
+          algorithm: sha256 (2.16.840.1.101.3.4.2.1)
+          parameter: <ABSENT>
+        signedAttrs:
+            object: contentType (1.2.840.113549.1.9.3)
+            set:
+              OBJECT:pkcs7-data (1.2.840.113549.1.7.1)
+
+            object: signingTime (1.2.840.113549.1.9.5)
+            set:
+              UTCTIME:Dec  6 17:58:33 2026 GMT
+
+            object: messageDigest (1.2.840.113549.1.9.4)
+            set:
+              OCTET STRING:
+                0000 - 7a 6c 13 18 8e c6 91 61-49 4d 0b 1c 7e   zl.....aIM..~
+                000d - d4 53 7b 51 84 b4 e1 12-f3 d8 c2 9a d3   .S{Q.........
+                001a - e5 fe 55 59 ba c9                        ..UY..
+
+            object: S/MIME Capabilities (1.2.840.113549.1.9.15)
+            set:
+              SEQUENCE:
+    0:d=0  hl=2 l= 106 cons: SEQUENCE          
+    2:d=1  hl=2 l=  11 cons:  SEQUENCE          
+    4:d=2  hl=2 l=   9 prim:   OBJECT            :aes-256-cbc
+   15:d=1  hl=2 l=  11 cons:  SEQUENCE          
+   17:d=2  hl=2 l=   9 prim:   OBJECT            :aes-192-cbc
+   28:d=1  hl=2 l=  11 cons:  SEQUENCE          
+   30:d=2  hl=2 l=   9 prim:   OBJECT            :aes-128-cbc
+   41:d=1  hl=2 l=  10 cons:  SEQUENCE          
+   43:d=2  hl=2 l=   8 prim:   OBJECT            :des-ede3-cbc
+   53:d=1  hl=2 l=  14 cons:  SEQUENCE          
+   55:d=2  hl=2 l=   8 prim:   OBJECT            :rc2-cbc
+   65:d=2  hl=2 l=   2 prim:   INTEGER           :80
+   69:d=1  hl=2 l=  13 cons:  SEQUENCE          
+   71:d=2  hl=2 l=   8 prim:   OBJECT            :rc2-cbc
+   81:d=2  hl=2 l=   1 prim:   INTEGER           :40
+   84:d=1  hl=2 l=   7 cons:  SEQUENCE          
+   86:d=2  hl=2 l=   5 prim:   OBJECT            :des-cbc
+   93:d=1  hl=2 l=  13 cons:  SEQUENCE          
+   95:d=2  hl=2 l=   8 prim:   OBJECT            :rc2-cbc
+  105:d=2  hl=2 l=   1 prim:   INTEGER           :28
+        signatureAlgorithm: 
+          algorithm: ecdsa-with-SHA256 (1.2.840.10045.4.3.2)
+          parameter: <ABSENT>
+        signature: 
+          0000 - 30 44 02 20 3f f6 b3 ec-2f 7d 53 2d 60 80 97   0D. ?.../}S-`..
+          000f - f2 e6 a3 21 af 96 6b 2b-97 43 5b f8 28 f0 69   ...!..k+.C[.(.i
+          001e - e1 b2 c9 8e eb 60 02 20-3d 87 c6 87 0b 8d d6   .....`. =......
+          002d - 57 07 84 86 d4 9f d1 8a-f6 37 3b 5e f8 b3 e5   W........7;^...
+          003c - c1 4e 5d 99 d4 ea 86 f3-4a b2                  .N].....J.
+        unsignedAttrs:
+          <ABSENT>

@@ -130,7 +130,10 @@ dependencies = [
  "oxi-ssl-pkcs",
  "oxi-ssl-pkey",
  "oxi-ssl-rand",
+ "oxi-ssl-symm",
  "oxi-ssl-x509",
+ "subtle",
+ "zeroize",
 ]
 
 [[package]]

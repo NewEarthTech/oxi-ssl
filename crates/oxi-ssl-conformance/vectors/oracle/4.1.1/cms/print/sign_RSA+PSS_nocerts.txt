@@ -1,0 +1,92 @@
+CMS_ContentInfo: 
+  contentType: pkcs7-signedData (1.2.840.113549.1.7.2)
+  d.signedData: 
+    version: 1
+    digestAlgorithms:
+        algorithm: sha256 (2.16.840.1.101.3.4.2.1)
+        parameter: <ABSENT>
+    encapContentInfo: 
+      eContentType: pkcs7-data (1.2.840.113549.1.7.1)
+      eContent: 
+        0000 - 43 6f 6e 74 65 6e 74 2d-54 79 70 65 3a 20 74   Content-Type: t
+        000f - 65 78 74 2f 70 6c 61 69-6e 0d 0a 0d 0a 41 20   ext/plain....A 
+        001e - 6d 65 73 73 61 67 65 20-73 69 67 6e 65 64 20   message signed 
+        002d - 66 6f 72 20 74 68 65 20-43 4d 53 20 66 69 78   for the CMS fix
+        003c - 74 75 72 65 73 2e 0d 0a-                       tures...
+    certificates:
+      <ABSENT>
+    crls:
+      <ABSENT>
+    signerInfos:
+        version: 1
+        d.issuerAndSerialNumber: 
+          issuer:           CN=int
+          serialNumber: 16
+        digestAlgorithm: 
+          algorithm: sha256 (2.16.840.1.101.3.4.2.1)
+          parameter: <ABSENT>
+        signedAttrs:
+            object: contentType (1.2.840.113549.1.9.3)
+            set:
+              OBJECT:pkcs7-data (1.2.840.113549.1.7.1)
+
+            object: signingTime (1.2.840.113549.1.9.5)
+            set:
+              UTCTIME:Dec  6 17:55:58 2026 GMT
+
+            object: messageDigest (1.2.840.113549.1.9.4)
+            set:
+              OCTET STRING:
+                0000 - 7a 6c 13 18 8e c6 91 61-49 4d 0b 1c 7e   zl.....aIM..~
+                000d - d4 53 7b 51 84 b4 e1 12-f3 d8 c2 9a d3   .S{Q.........
+                001a - e5 fe 55 59 ba c9                        ..UY..
+
+            object: S/MIME Capabilities (1.2.840.113549.1.9.15)
+            set:
+              SEQUENCE:
+    0:d=0  hl=2 l=  51 cons: SEQUENCE          
+    2:d=1  hl=2 l=  11 cons:  SEQUENCE          
+    4:d=2  hl=2 l=   9 prim:   OBJECT            :aes-256-cbc
+   15:d=1  hl=2 l=  11 cons:  SEQUENCE          
+   17:d=2  hl=2 l=   9 prim:   OBJECT            :aes-192-cbc
+   28:d=1  hl=2 l=  11 cons:  SEQUENCE          
+   30:d=2  hl=2 l=   9 prim:   OBJECT            :aes-128-cbc
+   41:d=1  hl=2 l=  10 cons:  SEQUENCE          
+   43:d=2  hl=2 l=   8 prim:   OBJECT            :des-ede3-cbc
+        signatureAlgorithm: 
+          algorithm: rsassaPss (1.2.840.113549.1.1.10)
+          parameter: SEQUENCE:
+    0:d=0  hl=2 l=  52 cons: SEQUENCE          
+    2:d=1  hl=2 l=  15 cons:  cont [ 0 ]        
+    4:d=2  hl=2 l=  13 cons:   SEQUENCE          
+    6:d=3  hl=2 l=   9 prim:    OBJECT            :sha256
+   17:d=3  hl=2 l=   0 prim:    NULL              
+   19:d=1  hl=2 l=  28 cons:  cont [ 1 ]        
+   21:d=2  hl=2 l=  26 cons:   SEQUENCE          
+   23:d=3  hl=2 l=   9 prim:    OBJECT            :mgf1
+   34:d=3  hl=2 l=  13 cons:    SEQUENCE          
+   36:d=4  hl=2 l=   9 prim:     OBJECT            :sha256
+   47:d=4  hl=2 l=   0 prim:     NULL              
+   49:d=1  hl=2 l=   3 cons:  cont [ 2 ]        
+   51:d=2  hl=2 l=   1 prim:   INTEGER           :20
+        signature: 
+          0000 - 7e 3a c8 91 df 00 96 14-1c b8 a7 38 2e 13 f7   ~:.........8...
+          000f - 11 78 1d 94 53 d6 ac 5c-f8 51 23 eb 5d de 85   .x..S..\.Q#.]..
+          001e - 60 1b 27 bf 0c aa d6 97-92 5d eb 06 f5 b5 cd   `.'......].....
+          002d - 47 23 d8 bc ca df fd f8-1d 56 77 16 44 b5 4d   G#.......Vw.D.M
+          003c - 3d 19 c6 27 6a 8f 15 f3-05 81 eb 57 18 88 af   =..'j......W...
+          004b - 80 35 ac 9f 42 33 ff e9-50 c7 9d a8 ab ee c3   .5..B3..P......
+          005a - 37 0a a2 bf 87 53 5d 1a-42 23 41 32 2f 9b ab   7....S].B#A2/..
+          0069 - e3 95 11 94 f4 81 a5 5f-2d ff c1 93 3d 21 4b   ......._-...=!K
+          0078 - b0 ba de d0 d8 4c fc fe-92 73 0b d8 02 58 39   .....L...s...X9
+          0087 - bb cc 59 66 08 90 19 7b-93 8a 8b 22 67 4e bb   ..Yf...{..."gN.
+          0096 - 0a e8 be e4 8c 6f 48 a6-5b e8 63 3b 49 1e 59   .....oH.[.c;I.Y
+          00a5 - 57 93 b3 7c f8 88 ec 29-c2 56 39 28 ff 6d 0a   W..|...).V9(.m.
+          00b4 - 32 61 17 f4 3d 86 b4 92-c9 9b 8a c5 fd b6 dd   2a..=..........
+          00c3 - c7 75 a1 a1 6a db bc b9-06 e7 cd f2 be 93 1a   .u..j..........
+          00d2 - aa d2 eb 88 a4 07 f9 d4-2b dd 07 bb 91 a3 05   ........+......
+          00e1 - ba ec cc a7 3f 19 b9 e1-e9 5b 11 bb 6d db 68   ....?....[..m.h
+          00f0 - a3 5a 9d d3 de 12 9c 8b-40 00 c2 61 7b 65 56   .Z......@..a{eV
+          00ff - 79                                             y
+        unsignedAttrs:
+          <ABSENT>

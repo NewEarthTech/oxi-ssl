@@ -1,0 +1,51 @@
+CMS_ContentInfo: 
+  contentType: pkcs7-envelopedData (1.2.840.113549.1.7.3)
+  d.envelopedData: 
+    version: 2
+    originatorInfo: <ABSENT>
+    recipientInfos:
+      d.kari: 
+        version: 3
+        d.originatorKey: 
+          algorithm: 
+            algorithm: id-ecPublicKey (1.2.840.10045.2.1)
+            parameter: <ABSENT>
+          publicKey:  (0 unused bits)
+            0000 - 04 c3 61 a8 42 58 64 67-6b c7 90 5e 4d 5d   ..a.BXdgk..^M]
+            000e - 76 b7 9c 84 20 11 1c 5e-9d 76 60 0a f4 be   v... ..^.v`...
+            001c - c6 7c 92 e2 76 68 01 dd-f1 ee f8 7e 25 85   .|..vh.....~%.
+            002a - 15 9d 0c 47 13 03 dc 44-85 a8 93 87 50 ed   ...G...D....P.
+            0038 - d8 5f e1 18 62 36 bb c9-dc                  ._..b6...
+        ukm: <ABSENT>
+        keyEncryptionAlgorithm: 
+          algorithm: dhSinglePass-stdDH-sha1kdf-scheme (1.3.133.16.840.63.0.2)
+          parameter: SEQUENCE:
+    0:d=0  hl=2 l=  11 cons: SEQUENCE          
+    2:d=1  hl=2 l=   9 prim:  OBJECT            :id-aes256-wrap
+        recipientEncryptedKeys:
+            d.rKeyId: 
+              subjectKeyIdentifier: 
+                0000 - 56 02 88 db cf 21 8f 6c-cb 5e 96 cb 50   V....!.l.^..P
+                000d - 2c 94 f8 7a a0 e2 e9                     ,..z...
+              date: <ABSENT>
+              other: <ABSENT>
+            encryptedKey: 
+              0000 - a7 68 ae 7c e8 dc 8d 4d-9c 1b df a0 50 71   .h.|...M....Pq
+              000e - 0e ff 62 c0 98 1f 6a 06-47 90 05 9b c7 66   ..b...j.G....f
+              001c - fd 4c 37 90 a1 f1 50 56-d0 63 81 ee         .L7...PV.c..
+    encryptedContentInfo: 
+      contentType: pkcs7-data (1.2.840.113549.1.7.1)
+      contentEncryptionAlgorithm: 
+        algorithm: aes-256-cbc (2.16.840.1.101.3.4.1.42)
+        parameter: OCTET STRING:
+          0000 - 4f ef 5a 1a 17 51 97 97-d6 31 0b 44 df 1e fd   O.Z..Q...1.D...
+          000f - 05                                             .
+      encryptedContent: 
+        0000 - fc 13 ce f6 22 21 c5 a3-55 c2 1f 81 6f 7a be   ...."!..U...oz.
+        000f - 9e 6d 5e e5 a6 85 ea 77-d1 ec e6 6d 15 a7 09   .m^....w...m...
+        001e - 12 6e 0d 55 02 61 91 38-80 fb 45 f8 2a 39 af   .n.U.a.8..E.*9.
+        002d - 56 45 50 32 d2 71 03 ee-68 fc a7 8a db 47 bc   VEP2.q..h....G.
+        003c - 48 04 ed c2 36 ff c0 30-11 00 20 30 00 bf 52   H...6..0.. 0..R
+        004b - d4 4c 67 34 c8                                 .Lg4.
+    unprotectedAttrs:
+      <ABSENT>

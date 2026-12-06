@@ -1,0 +1,20 @@
+CMS_ContentInfo: 
+  contentType: pkcs7-digestData (1.2.840.113549.1.7.5)
+  d.digestedData: 
+    version: 0
+    digestAlgorithm: 
+      algorithm: sha512 (2.16.840.1.101.3.4.2.3)
+      parameter: <ABSENT>
+    encapContentInfo: 
+      eContentType: pkcs7-data (1.2.840.113549.1.7.1)
+      eContent: 
+        0000 - 43 6f 6e 74 65 6e 74 2d-54 79 70 65 3a 20 74   Content-Type: t
+        000f - 65 78 74 2f 70 6c 61 69-6e 0d 0a 0d 0a 41 20   ext/plain....A 
+        001e - 6d 65 73 73 61 67 65 20-73 69 67 6e 65 64 20   message signed 
+        002d - 66 6f 72 20 74 68 65 20-43 4d 53 20 66 69 78   for the CMS fix
+        003c - 74 75 72 65 73 2e 0d 0a-                       tures...
+    digest: 
+      0000 - 33 6d b7 46 8d ee 09 55-fe 35 fd ff c9 1b 59 f9   3m.F...U.5....Y.
+      0010 - 14 72 f9 fa 6b a7 54 9a-9a 7f aa 48 87 5c d8 de   .r..k.T....H.\..
+      0020 - 0c 59 60 e2 e7 27 4a ea-c1 57 4a 4f a0 8a 9f 4b   .Y`..'J..WJO...K
+      0030 - 24 d9 ef 0e d4 2a 13 1b-d3 13 b5 e6 27 7a 16 86   $....*......'z..

@@ -18,7 +18,8 @@
 #                    extendedKeyUsage emailProtection),
 #                    tls.pem (a P-256 signer for serverAuth only), kem.pem
 #                    (an ML-KEM-768 recipient) and crl.pem (int.pem's CRL)
-#   keys/            the signers' PKCS #8 keys, test keys only
+#   keys/            the signers' and recipients' PKCS #8 keys, test keys
+#                    only
 #   sign/<family>/   `openssl cms -sign` messages, DER unless named .pem:
 #                    detached, attached (-nodetach), noattr, nocerts and
 #                    plain (-no_signing_time -nosmimecap); for five core
@@ -31,6 +32,28 @@
 #                    the text `pkcs7 -print_certs` and `cms -cmsout` write
 #   other/           data, DigestedData, EncryptedData, and EnvelopedData
 #                    for each recipient kind, CMS and PKCS #7
+#   enc/<cipher>/    `openssl cms -encrypt` messages under each content
+#                    cipher, one per recipient form: ktri (RSA PKCS #1
+#                    v1.5), oaep, kari (ECDH P-256), kek, pwri, kem
+#                    (ML-KEM-768) and multi (all five)
+#   enc/forms/       the other recipient forms under AES-256-CBC: -keyid,
+#                    OAEP parameters, P-384, P-521, the X9.63 KDF hashes,
+#                    cofactor ECDH, the key wraps, KEK key sizes, ML-KEM-512
+#                    and -1024, the HKDF hashes and ukm, X25519 and X448,
+#                    two RSA recipients, -stream and PEM
+#   enc/smime/       `openssl smime -encrypt` (PKCS #7) messages
+#   enc/crafted/     messages the Python below edits from enc/: changed
+#                    ciphertext, tags, wrapped keys and KEM ciphertexts,
+#                    parameters, and the ciphertext left out
+#   print/           the text `cms -cmsout -print` writes for messages of
+#                    every content type and recipient kind, named after
+#                    each message's path
+#   enc-refused.tsv  each encryption run the oracle refuses, as
+#                    sign-refused.tsv
+#   decrypt.tsv      one line per `openssl cms -decrypt` or `smime -decrypt`
+#                    run: the message, the arguments, the verdict (OK and
+#                    the SHA-256 of what it wrote, or FAIL, the error
+#                    reasons joined by " | ", and the command's last line)
 #   crafted/         messages the Python below edits from
 #                    sign/ED25519/attached.der and signs again with
 #                    `pkeyutl -rawin`: attributes against RFC 5652 section
@@ -132,6 +155,12 @@ keyUsage=critical,digitalSignature
 extendedKeyUsage=serverAuth
 subjectKeyIdentifier=hash
 authorityKeyIdentifier=keyid:always
+[leaf-kem]
+basicConstraints=CA:FALSE
+keyUsage=critical,keyEncipherment
+extendedKeyUsage=emailProtection
+subjectKeyIdentifier=hash
+authorityKeyIdentifier=keyid:always
 [leaf-ka]
 basicConstraints=CA:FALSE
 keyUsage=critical,digitalSignature,keyAgreement
@@ -159,6 +188,8 @@ key() {
     SLH-DSA-*192*) n=72 ;;
     SLH-DSA-*256*) n=96 ;;
     ED25519) n=32; oid=ED25519 ;;
+    X25519) n=32; oid=X25519 ;;
+    X448) n=56; oid=X448 ;;
     ED448) n=57; oid=ED448 ;;
     P-256) n=32; curve=prime256v1 ;;
     P-384) n=48; curve=secp384r1 ;;
@@ -233,8 +264,23 @@ done
 cert tls P-256 200 int leaf-tls 200
 cp "${keyof[tls]}" "$top/keys/tls.pem"
 log "$top/keys/tls.pem" "the private key of certs/tls.pem: $(cat "${keyof[tls]%.pem}.txt")"
-cert kem ML-KEM-768 210 int leaf-ka 210
+cert kem ML-KEM-768 210 int leaf-kem 210
 cert ecdh P-256 220 int leaf-ka 220
+# Recipients for encryption: a second key of each kind for the wrong-key
+# runs, the other curves, and the other ML-KEM sets.
+cert rsa2 RSA 0 int leaf-rsa 221
+cert ecdh2 P-256 222 int leaf-ka 222
+cert p384 P-384 223 int leaf-ka 223
+cert p521 P-521 224 int leaf-ka 224
+cert x25519 X25519 225 int leaf-ka 225
+cert x448 X448 226 int leaf-ka 226
+cert kem512 ML-KEM-512 227 int leaf-kem 227
+cert kem1024 ML-KEM-1024 228 int leaf-kem 228
+cert kem2 ML-KEM-768 229 int leaf-kem 229
+for r in kem ecdh rsa2 ecdh2 p384 p521 x25519 x448 kem512 kem1024 kem2; do
+  cp "${keyof[$r]}" "$top/keys/$r.pem"
+  log "$top/keys/$r.pem" "the private key of certs/$r.pem: $(cat "${keyof[$r]%.pem}.txt")"
+done
 
 mkdir -p "$tmp/ca"
 : > "$tmp/ca/index.txt"
@@ -405,6 +451,216 @@ other "$x/enveloped-pwri.der" cms -encrypt -binary -in "$msg" -pwri_password fix
 other "$x/enveloped-kem.der" cms -encrypt -binary -in "$msg" -recip "$top/certs/kem.pem" -outform DER
 other "$x/enveloped-stream.der" cms -encrypt -binary -stream -in "$top/inputs/big.txt" -recip "$top/certs/RSA.pem" -outform DER
 other "$x/pkcs7-enveloped.der" smime -encrypt -binary -in "$msg" -outform DER "$top/certs/RSA.pem"
+
+# --- Encryption ----------------------------------------------------------------
+# enc FILE ARGS...: `cms -encrypt` (or `smime -encrypt` when CMD=smime) of
+# msg.txt, or of INPUT; a refusal goes to enc-refused.tsv. smime reads its
+# recipient certificates last, so ARGS end with them there.
+: > "$top/enc-refused.tsv"
+enc() {
+  local file=$1 cmd=${CMD:-cms} input=${INPUT:-$top/inputs/msg.txt}; shift
+  local err
+  mkdir -p "$(dirname "$file")"
+  if err=$(o "$cmd" -encrypt -binary -in "$input" -out "$file" "$@" 2>&1) && [ -s "$file" ]; then
+    log "$file" "openssl $cmd -encrypt -binary -in ${input#"$top"/} ${*//$top\//}"
+    return 0
+  fi
+  rm -f "$file"
+  printf '%s\t%s\t%s\n' "${file#"$top"/}" "$cmd -encrypt ${*//$top\//}" \
+    "$(printf '%s\n' "$err" | awk -F: '/:error:/ {print $6; exit} /Unknown option/ {print; exit}')" >> "$top/enc-refused.tsv"
+  return 1
+}
+n=$top/enc
+c=$top/certs
+kek16=000102030405060708090a0b0c0d0e0f
+kek24=${kek16}1011121314151617
+kek32=${kek16}101112131415161718191a1b1c1d1e1f
+for cipher in aes-128-cbc aes-192-cbc aes-256-cbc des-ede3-cbc aes-128-gcm aes-192-gcm aes-256-gcm; do
+  d=$n/$cipher
+  pw=(-pwri_password fixture)
+  case $cipher in *gcm) pw+=(-kekcipher aes-128-cbc) ;; esac
+  enc "$d/ktri.der" -outform DER "-$cipher" -recip "$c/RSA.pem" || true
+  enc "$d/oaep.der" -outform DER "-$cipher" -recip "$c/RSA.pem" -keyopt rsa_padding_mode:oaep || true
+  enc "$d/kari.der" -outform DER "-$cipher" -recip "$c/ecdh.pem" || true
+  enc "$d/kek.der" -outform DER "-$cipher" -secretkey "$kek16" -secretkeyid 0102 || true
+  enc "$d/pwri.der" -outform DER "-$cipher" "${pw[@]}" || true
+  enc "$d/kem.der" -outform DER "-$cipher" -recip "$c/kem.pem" || true
+  enc "$d/multi.der" -outform DER "-$cipher" -recip "$c/RSA.pem" -recip "$c/ecdh.pem" -recip "$c/kem.pem" \
+    -secretkey "$kek16" -secretkeyid 0102 "${pw[@]}" || true
+done
+d=$n/forms
+enc "$d/ktri-keyid.der" -outform DER -keyid -recip "$c/RSA.pem" || true
+enc "$d/oaep-params.der" -outform DER -recip "$c/RSA.pem" -keyopt rsa_padding_mode:oaep \
+  -keyopt rsa_oaep_md:sha256 -keyopt rsa_mgf1_md:sha384 -keyopt rsa_oaep_label:0102030405 || true
+enc "$d/oaep-keyid.der" -outform DER -keyid -recip "$c/RSA.pem" -keyopt rsa_padding_mode:oaep -keyopt rsa_oaep_md:sha512 || true
+enc "$d/ktri-two.der" -outform DER -recip "$c/rsa2.pem" -recip "$c/RSA.pem" || true
+enc "$d/oaep-two.der" -outform DER -recip "$c/rsa2.pem" -keyopt rsa_padding_mode:oaep \
+  -recip "$c/RSA.pem" -keyopt rsa_padding_mode:oaep || true
+enc "$d/kari-keyid.der" -outform DER -keyid -recip "$c/ecdh.pem" || true
+enc "$d/kari-p384.der" -outform DER -recip "$c/p384.pem" || true
+enc "$d/kari-p521.der" -outform DER -recip "$c/p521.pem" || true
+for md in sha224 sha256 sha384 sha512; do
+  enc "$d/kari-$md.der" -outform DER -recip "$c/ecdh.pem" -keyopt "ecdh_kdf_md:$md" || true
+done
+enc "$d/kari-cofactor.der" -outform DER -recip "$c/ecdh.pem" -keyopt ecdh_cofactor_mode:1 || true
+enc "$d/kari-aes128-wrap.der" -outform DER -recip "$c/ecdh.pem" -aes128-wrap || true
+enc "$d/kari-aes192-wrap.der" -outform DER -recip "$c/ecdh.pem" -aes192-wrap || true
+enc "$d/kari-wrap-pad.der" -outform DER -recip "$c/ecdh.pem" -wrap id-aes256-wrap-pad || true
+enc "$d/kari-two.der" -outform DER -recip "$c/ecdh2.pem" -recip "$c/ecdh.pem" || true
+enc "$d/kari-x25519.der" -outform DER -recip "$c/x25519.pem" || true
+enc "$d/kari-x448.der" -outform DER -recip "$c/x448.pem" || true
+enc "$d/kek-192.der" -outform DER -secretkey "$kek24" -secretkeyid 0102 || true
+enc "$d/kek-256.der" -outform DER -secretkey "$kek32" -secretkeyid 0102 || true
+enc "$d/kem-512.der" -outform DER -recip "$c/kem512.pem" || true
+enc "$d/kem-1024.der" -outform DER -recip "$c/kem1024.pem" || true
+enc "$d/kem-keyid.der" -outform DER -keyid -recip "$c/kem.pem" || true
+enc "$d/kem-sha384.der" -outform DER -recip "$c/kem.pem" -recip_kdf HKDF-SHA384 || true
+enc "$d/kem-sha512-ukm.der" -outform DER -recip "$c/kem.pem" -recip_kdf HKDF-SHA512 -recip_ukm 0102030405 || true
+enc "$d/kem-aes128-wrap.der" -outform DER -recip "$c/kem.pem" -aes128-wrap || true
+enc "$d/kem-two.der" -outform DER -recip "$c/kem2.pem" -recip "$c/kem.pem" || true
+enc "$d/multi-pem.pem" -outform PEM -recip "$c/RSA.pem" -recip "$c/ecdh.pem" -recip "$c/kem.pem" || true
+for r in ktri:RSA kari:ecdh kem:kem; do
+  INPUT=$top/inputs/big.txt enc "$d/${r%%:*}-stream.der" -outform DER -stream -recip "$c/${r#*:}.pem" || true
+done
+INPUT=$top/inputs/big.txt enc "$d/pwri-stream.der" -outform DER -stream -pwri_password fixture || true
+INPUT=$top/inputs/big.txt enc "$d/gcm-stream.der" -outform DER -stream -aes-128-gcm -recip "$c/RSA.pem" || true
+d=$n/smime
+CMD=smime enc "$d/default.der" -outform DER "$c/RSA.pem" || true
+CMD=smime enc "$d/aes128.der" -outform DER -aes128 "$c/RSA.pem" || true
+CMD=smime enc "$d/des3.der" -outform DER -des3 "$c/RSA.pem" || true
+CMD=smime enc "$d/two.der" -outform DER "$c/rsa2.pem" "$c/RSA.pem" || true
+CMD=smime enc "$d/default.pem" -outform PEM "$c/RSA.pem" || true
+INPUT=$top/inputs/big.txt CMD=smime enc "$d/stream.der" -outform DER -stream "$c/RSA.pem" || true
+
+# Crafted encryption messages: one field of an oracle message changed, so
+# that each decryption check has a message that fails it.
+mkdir -p "$n/crafted"
+python3 -I - "$n" <<'PY' >> manifest.tsv
+import os, sys
+top = sys.argv[1]
+
+def header(b, i):
+    i += 1
+    first = b[i]; i += 1
+    if first == 0x80:
+        return None, i
+    if first & 0x80:
+        k = first & 0x7f
+        return int.from_bytes(b[i:i + k], 'big'), i + k
+    return first, i
+
+def length(n):
+    if n < 0x80:
+        return bytes([n])
+    s = n.to_bytes((n.bit_length() + 7) // 8, 'big')
+    return bytes([0x80 | len(s)]) + s
+
+def tlv(tag, body):
+    return bytes([tag]) + length(len(body)) + body
+
+def children(b, start, end):
+    out, i = [], start
+    while i < end:
+        n, j = header(b, i)
+        out.append((i, j, j + n))
+        i = j + n
+    return out
+
+def at(b, path):
+    s, e, el = 0, len(b), None
+    for k in path:
+        el = children(b, s, e)[k]
+        s, e = el[1], el[2]
+    return el
+
+def replace(b, path, index, new):
+    el = at(b, path)
+    kid = children(b, el[1], el[2])[index]
+    out = b[:kid[0]] + new + b[kid[2]:]
+    delta = len(new) - (kid[2] - kid[0])
+    for k in range(len(path), 0, -1):
+        e = at(b, path[:k])
+        h = b[e[0]:e[0] + 1] + length(e[2] - e[1] + delta)
+        out = out[:e[0]] + h + out[e[1]:]
+        delta += len(h) - (e[1] - e[0])
+    return out
+
+def element(b, path):
+    el = at(b, path)
+    return b[el[0]:el[2]]
+
+def contents(b, path):
+    el = at(b, path)
+    return b[el[1]:el[2]]
+
+def flip(data, index, bit=0x01):
+    data = bytearray(data)
+    data[index] ^= bit
+    return bytes(data)
+
+def load(name):
+    return open(f'{top}/{name}', 'rb').read()
+
+def write(name, data, note):
+    with open(f'{top}/crafted/{name}.der', 'wb') as f:
+        f.write(data)
+    print(f'{top}/crafted/{name}.der\t{note}')
+
+ENV = (0, 1, 0)          # EnvelopedData
+RIS = ENV + (1,)         # its RecipientInfos
+ECI = ENV + (2,)         # its EncryptedContentInfo
+
+def with_content(b, eci, new):
+    """b with the [0] encryptedContent of the EncryptedContentInfo at eci
+    replaced by `new`."""
+    return replace(b, eci, 2, tlv(0x80, new))
+
+# CBC: the last ciphertext byte, and a byte of the block before the last
+# that turns the padding's last byte from 0x0c to 0x0d.
+m = load('aes-256-cbc/ktri.der')
+ct = contents(m, ECI + (2,))
+write('cbc-last-byte', with_content(m, ECI, flip(ct, len(ct) - 1)), 'enc/aes-256-cbc/ktri.der with the last ciphertext byte changed')
+write('cbc-padding', with_content(m, ECI, flip(ct, len(ct) - 17)), 'enc/aes-256-cbc/ktri.der with the padding length changed through the block before the last')
+write('cbc-no-content', replace(m, ECI, 2, b''), 'enc/aes-256-cbc/ktri.der with the encryptedContent left out')
+with open(f'{top}/crafted/cbc-no-content.bin', 'wb') as f:
+    f.write(ct)
+print(f'{top}/crafted/cbc-no-content.bin\tthe ciphertext enc/crafted/cbc-no-content.der leaves out')
+iv = element(m, ECI + (1, 1))
+write('cbc-iv-short', replace(m, ECI + (1,), 1, tlv(0x04, contents(m, ECI + (1, 1))[:8])), 'enc/aes-256-cbc/ktri.der with an 8-byte IV')
+write('cipher-unknown', replace(m, ECI + (1,), 0, tlv(0x06, bytes.fromhex('2a0304'))), 'enc/aes-256-cbc/ktri.der with the content cipher 1.2.3.4')
+# The wrapped keys of each recipient kind.
+def flip_key(name, path, index, note):
+    if not os.path.exists(f'{top}/{name}'):
+        return
+    b = load(name)
+    key = contents(b, path)
+    write(note[0], replace(b, path[:-1], path[-1], tlv(0x04, flip(key, index))), f'enc/{name} with {note[1]}')
+flip_key('aes-256-cbc/ktri.der', RIS + (0, 3), 0, ('ktri-key', 'the first byte of the encrypted key changed'))
+flip_key('aes-256-cbc/oaep.der', RIS + (0, 3), 0, ('oaep-key', 'the first byte of the encrypted key changed'))
+flip_key('aes-256-cbc/kari.der', RIS + (0, 3, 0, 1), 0, ('kari-key', 'the first byte of the wrapped key changed'))
+flip_key('aes-256-cbc/kek.der', RIS + (0, 3), 0, ('kek-key', 'the first byte of the wrapped key changed'))
+flip_key('aes-256-cbc/pwri.der', RIS + (0, 3), 0, ('pwri-key', 'the first byte of the wrapped key changed'))
+flip_key('aes-256-cbc/kem.der', RIS + (0, 1, 3), 0, ('kem-ciphertext', 'the first byte of the KEM ciphertext changed'))
+flip_key('aes-256-cbc/kem.der', RIS + (0, 1, 7), 0, ('kem-key', 'the first byte of the wrapped key changed'))
+m = load('aes-256-cbc/kari.der')
+point = contents(m, RIS + (0, 1, 0, 1))
+write('kari-point', replace(m, RIS + (0, 1, 0), 1, tlv(0x03, flip(point, 20))), 'enc/aes-256-cbc/kari.der with a byte of the ephemeral public key changed')
+# 3.5.10 writes no KEM recipient.
+if os.path.exists(f'{top}/aes-256-cbc/kem.der'):
+    m = load('aes-256-cbc/kem.der')
+    write('kem-length', replace(m, RIS + (0, 1), 5, tlv(0x02, b'\x10')), 'enc/aes-256-cbc/kem.der with a kekLength of 16 for AES-256 key wrap')
+# AES-GCM: the tag and the ciphertext, and an ICV length of 12 for a
+# 16-byte tag.
+AENV = (0, 1, 0)
+AECI = AENV + (2,)
+m = load('aes-128-gcm/ktri.der')
+mac = contents(m, AENV + (3,))
+write('gcm-tag', replace(m, AENV, 3, tlv(0x04, flip(mac, 15))), 'enc/aes-128-gcm/ktri.der with the last tag byte changed')
+ct = contents(m, AECI + (2,))
+write('gcm-ciphertext', with_content(m, AECI, flip(ct, 0)), 'enc/aes-128-gcm/ktri.der with the first ciphertext byte changed')
+write('gcm-icvlen', replace(m, AECI + (1, 1), 1, tlv(0x02, b'\x0c')), 'enc/aes-128-gcm/ktri.der with aes-ICVlen 12 for its 16-byte tag')
+write('gcm-mac4', replace(m, AENV, 3, tlv(0x04, mac[:4])), 'enc/aes-128-gcm/ktri.der with its tag cut to the first 4 bytes')
+PY
 
 # --- Crafted ------------------------------------------------------------------
 c=$top/crafted
@@ -619,9 +875,127 @@ for m in $(cd "$top" && find crafted -name '*.der' | sort); do
 done
 verify pkcs7/certs.der -noverify
 
+# --- Print ---------------------------------------------------------------------
+# The text `cms -cmsout -print` writes for every content type and recipient
+# kind: print/<message path with / as _>.txt.
+mkdir -p "$top/print"
+printed() {
+  local m=$1 form=DER name
+  case $m in *.pem) form=PEM ;; esac
+  name=$(printf '%s' "${m%.*}" | tr / _)
+  if (cd "$top" && o cms -cmsout -print -inform "$form" -in "$m" -out "print/$name.txt" 2>/dev/null); then
+    log "$top/print/$name.txt" "openssl cms -cmsout -print -inform $form -in $m"
+  else
+    rm -f "$top/print/$name.txt"
+  fi
+}
+for m in $(cd "$top" && { find enc other pkcs7 -name '*.der' -o -name '*.pem'; ls smime/*/attached.der sign/multi/*.der crafted/*.der;
+  for f in RSA RSA+PSS P-256 P-384 ED25519 ED448 ML-DSA-44 SLH-DSA-SHA2-128s; do ls "sign/$f"/*.der "sign/$f"/*.pem 2>/dev/null; done; } | sort); do
+  printed "$m"
+done
+
+# --- Decrypt runs ----------------------------------------------------------------
+# decrypt MESSAGE ARGS...: one decrypt.tsv line, arguments relative to cms/;
+# CMD=smime runs `smime -decrypt`.
+: > "$top/decrypt.tsv"
+decrypt() {
+  local m=$1; shift
+  local cmd=${CMD:-cms} form=DER err verdict result=$work/$tmp/decrypted
+  [ -f "$top/$m" ] || return 0
+  case $m in *.pem) form=PEM ;; esac
+  rm -f "$result"
+  if err=$(cd "$top" && o "$cmd" -decrypt -binary -inform "$form" -in "$m" -out "$result" "$@" 2>&1); then
+    verdict="OK	$(sha256sum < "$result" | cut -c1-64)"
+  else
+    verdict="FAIL	$(printf '%s\n' "$err" | awk -F: '/:error:/ {r = $6; out = out (out == "" ? "" : " | ") r} END {print out}')	$(printf '%s\n' "$err" | grep -v ':error:' | tail -1)"
+  fi
+  printf '%s\t%s\t%s\t%s\n' "$m" "$cmd" "$*" "$verdict" >> "$top/decrypt.tsv"
+}
+
+# pk_runs MESSAGE R W: the right key R and a wrong key W, each with and
+# without the recipient's certificate, the wrong one with -debug_decrypt,
+# and a certificate no recipient names.
+pk_runs() {
+  local m=$1 r=$2 w=$3
+  decrypt "$m" -recip "certs/$r.pem" -inkey "keys/$r.pem"
+  [ "${CMD:-cms}" = smime ] && return 0
+  decrypt "$m" -inkey "keys/$r.pem"
+  decrypt "$m" -recip "certs/$r.pem" -inkey "keys/$w.pem"
+  decrypt "$m" -inkey "keys/$w.pem"
+  decrypt "$m" -inkey "keys/$w.pem" -debug_decrypt
+  decrypt "$m" -recip certs/other.pem -inkey "keys/$r.pem"
+}
+
+# kinds MESSAGE: the recipients a message holds, by its name.
+kinds() {
+  case $(basename "$1") in
+    multi*) echo rsa ecdh kem kek16 pwri ;;
+    kari-p384*) echo p384 ;;
+    kari-p521*) echo p521 ;;
+    kari-x25519*) echo x25519 ;;
+    kari-x448*) echo x448 ;;
+    kari*) echo ecdh ;;
+    kem-512*) echo kem512 ;;
+    kem-1024*) echo kem1024 ;;
+    kem*) echo kem ;;
+    kek-192*) echo kek24 ;;
+    kek-256*) echo kek32 ;;
+    kek*) echo kek16 ;;
+    pwri*) echo pwri ;;
+    *) echo rsa ;;
+  esac
+}
+
+key_runs() {
+  local m=$1 kind key
+  for kind in $(kinds "$m"); do
+    case $kind in
+      rsa)
+        pk_runs "$m" RSA rsa2
+        if [ "${CMD:-cms}" = cms ]; then decrypt "$m" -inkey keys/ecdh.pem; fi ;;
+      ecdh) pk_runs "$m" ecdh ecdh2 ;;
+      p384 | p521) pk_runs "$m" "$kind" ecdh ;;
+      x25519 | x448) pk_runs "$m" "$kind" "$kind" ;;
+      kem) pk_runs "$m" kem kem2; decrypt "$m" -inkey keys/kem512.pem ;;
+      kem512 | kem1024) pk_runs "$m" "$kind" kem ;;
+      kek16 | kek24 | kek32)
+        key=${kind#kek}; key=kek$key; key=${!key}
+        decrypt "$m" -secretkey "$key" -secretkeyid 0102
+        decrypt "$m" -secretkey "$key"
+        decrypt "$m" -secretkey "${key%?}e" -secretkeyid 0102
+        decrypt "$m" -secretkey "${key%?}e"
+        decrypt "$m" -secretkey "$key" -secretkeyid 0103
+        decrypt "$m" -secretkey "${key}00010203" -secretkeyid 0102 ;;
+      pwri)
+        decrypt "$m" -pwri_password fixture
+        decrypt "$m" -pwri_password Fixture
+        decrypt "$m" -pwri_password Fixture -debug_decrypt ;;
+    esac
+  done
+}
+
+for m in $(cd "$top" && find enc -name '*.der' -o -name '*.pem' | sort); do
+  case $m in
+    enc/smime/*) CMD=smime key_runs "$m"; key_runs "$m" ;;
+    *) key_runs "$m" ;;
+  esac
+done
+for m in $(cd "$top" && find other -name 'enveloped-*.der' -o -name 'pkcs7-enveloped.der' | sort); do
+  case $m in
+    *kari*) pk_runs "$m" ecdh ecdh2 ;;
+    *kem*) pk_runs "$m" kem kem2 ;;
+    *kekri*) decrypt "$m" -secretkey "$kek16" -secretkeyid 01 ;;
+    *pwri*) decrypt "$m" -pwri_password fixture ;;
+    *) pk_runs "$m" RSA rsa2 ;;
+  esac
+done
+decrypt enc/crafted/cbc-no-content.der -recip certs/RSA.pem -inkey keys/RSA.pem -content enc/crafted/cbc-no-content.bin
+
 # --- Manifest -------------------------------------------------------------------
 log "$top/verdicts.tsv" "openssl cms -verify on every message, one line per run (format in scripts/cms-fixtures.sh)"
 log "$top/sign-refused.tsv" "each openssl cms -sign and smime -sign run the oracle $version refuses"
+log "$top/enc-refused.tsv" "each openssl cms -encrypt and smime -encrypt run the oracle $version refuses"
+log "$top/decrypt.tsv" "openssl cms -decrypt and smime -decrypt on every enveloped message, one line per run (format in scripts/cms-fixtures.sh)"
 
 # Swap the new files in.
 dest=$out/$top
@@ -629,4 +1003,4 @@ if [ -d "$dest" ]; then rm -r -- "$dest"; fi
 grep -v "^$top/" "$out/MANIFEST.tsv" > "$tmp/manifest.old" || true
 mv "$top" "$dest"
 cat "$tmp/manifest.old" manifest.tsv > "$out/MANIFEST.tsv"
-echo "cms fixtures: $(grep -c . manifest.tsv) files, $(grep -c . "$dest/verdicts.tsv") verify runs, $(grep -c . "$dest/sign-refused.tsv") signing refusals ($version)"
+echo "cms fixtures: $(grep -c . manifest.tsv) files, $(grep -c . "$dest/verdicts.tsv") verify runs, $(grep -c . "$dest/sign-refused.tsv") signing refusals, $(grep -c . "$dest/decrypt.tsv") decrypt runs, $(grep -c . "$dest/enc-refused.tsv") encryption refusals ($version)"
