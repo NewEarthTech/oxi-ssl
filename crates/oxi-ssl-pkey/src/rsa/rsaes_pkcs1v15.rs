@@ -127,6 +127,31 @@ impl RsaPrivateKey {
         ciphertext: &[u8],
         rng: &mut impl Rng,
     ) -> Result<Zeroizing<Vec<u8>>, Error> {
+        let (mut em, len) = self.decrypt_pkcs1v15_block(ciphertext, rng)?;
+        em.truncate(len as usize);
+        Ok(em)
+    }
+
+    /// [`RsaPrivateKey::decrypt_pkcs1v15`] without cutting the result to
+    /// the message's length, for a caller that must not let that length
+    /// show either, such as a TLS server reading an RSA-encrypted
+    /// pre-master secret, which checks the length and the first two bytes
+    /// in constant time (RFC 5246 §7.4.7.1).
+    ///
+    /// Returns the `k`-byte block with the message, real or synthetic, at
+    /// its front and zeros after it, and the message's length. The length
+    /// is as secret as the message: read the two only through constant-time
+    /// comparisons and selects. The block comes back in a buffer that is
+    /// wiped when it is dropped.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`RsaPrivateKey::decrypt_pkcs1v15`].
+    pub fn decrypt_pkcs1v15_block(
+        &self,
+        ciphertext: &[u8],
+        rng: &mut impl Rng,
+    ) -> Result<(Zeroizing<Vec<u8>>, u32), Error> {
         let public = self.public_key();
         let c = public.ciphertext(ciphertext)?;
         let k = public.size();
@@ -141,8 +166,7 @@ impl RsaPrivateKey {
         super::wiping_stack(|| {
             let mut em = self.rsadp(&c, rng)?;
             let len = implicit_rejection(self, &padded, &mut em);
-            em.truncate(len);
-            Ok(em)
+            Ok((em, len as u32))
         })
     }
 
@@ -502,6 +526,30 @@ mod tests {
             assert_eq!(second.as_ref(), Ok(&first), "{name}");
             assert!(first.len() <= k - 11, "{name}");
             assert_ne!(first.as_slice(), b"four", "{name}");
+        }
+    }
+
+    #[test]
+    fn the_block_holds_the_message_at_its_front_and_zeros_after() {
+        let key = key(512);
+        let k = key.public_key().size();
+        let good = encoded(k, k - 3 - 48, &[0x03; 48]);
+        let cases = core::iter::once(("good", good)).chain(bad_encodings(k));
+        for (name, em) in cases {
+            let ciphertext = raw(&key, &em);
+            let message = key
+                .decrypt_pkcs1v15(&ciphertext, &mut TestRng(6))
+                .unwrap_or_else(|err| panic!("{name}: {err}"));
+            let (block, len) = key
+                .decrypt_pkcs1v15_block(&ciphertext, &mut TestRng(7))
+                .unwrap_or_else(|err| panic!("{name}: {err}"));
+            assert_eq!(block.len(), k, "{name}");
+            assert_eq!(len as usize, message.len(), "{name}");
+            assert_eq!(&block[..message.len()], message.as_slice(), "{name}");
+            assert!(
+                block[message.len()..].iter().all(|&byte| byte == 0),
+                "{name}"
+            );
         }
     }
 
