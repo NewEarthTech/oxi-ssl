@@ -39,8 +39,8 @@
 //! made: the length drawn (225 to 400 bits for the named safe-prime groups
 //! by default, as OpenSSL draws) or the length of the bytes it was read
 //! from. Public-key validation handles public values only and runs in
-//! variable time; for a safe prime its subgroup test is a Jacobi symbol
-//! rather than an exponentiation by `q`.
+//! variable time; in a named safe-prime group its subgroup test is a Jacobi
+//! symbol rather than an exponentiation by `q`.
 //!
 //! # Differences from OpenSSL
 //!

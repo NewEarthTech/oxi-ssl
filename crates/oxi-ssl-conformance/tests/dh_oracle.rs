@@ -22,7 +22,7 @@ use std::process::Stdio;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use oxi_ssl::asn1::{BitString, ObjectIdentifier, Writer};
-use oxi_ssl::bignum::Uint;
+use oxi_ssl::bignum::{Uint, prime};
 use oxi_ssl::pkcs::{DecodeOptions, DhParameters, Error, Pkcs3, PrivateKey, PublicKey, X942};
 use oxi_ssl::pkey::dh::{self, Group, PublicKeyProblem};
 use oxi_ssl::rand::{self, Rng};
@@ -1103,6 +1103,90 @@ fn private_values_without_q_have_160_bits_at_least() {
     );
     let key = dh::PrivateKey::generate_with_private_bits(&params, 160, &mut rng).expect("160");
     assert_eq!(bit_length(key.to_bytes().as_bytes()), 160);
+}
+
+/// Two 300-bit primes `r` and `s` whose product `p` is 3 mod 4 with
+/// `(p - 1) / 2` divisible by 3, a `g` of order 3 (a cube root of 1 mod `r`,
+/// 1 mod `s`), and a `y` that is a quadratic non-residue mod each, so that
+/// the Jacobi symbol `(y / p)` is 1 while `y^((p - 1) / 2)` is not 1. Made
+/// with Python's `random.seed(20261205)`, `pow`, and the Chinese remainder
+/// theorem.
+const COMPOSITE_R: &str = concat!(
+    "0b1bb9054543dd8b1cc983fe6e8f9dda73bff68f8995c0f75bcab34b0accda89",
+    "0898532a47d5",
+);
+const COMPOSITE_S: &str = concat!(
+    "0a13030f98662df2f1109d8356c55daccd7dc47169931fff5a9058fc960346d7",
+    "a6782579608b",
+);
+const COMPOSITE_G: &str = concat!(
+    "543a2162f49d8ed56b488c4251371dfbbc40995d1774357dd907ced8bd84b1f2",
+    "ac9dfbd329b2baaf7623462f51917e6f74bf15557a676e1f5b641bddcc42318d",
+    "17d85281ad96eee76f8f6c",
+);
+const COMPOSITE_Y: &str = concat!(
+    "40d31f2a01aee285737502c077ba82678f486f8c721da478186c8177122f2f03",
+    "37224708e184742afca4bb8fc59e15fc5fb97d19216b8027dbf698d665f64cce",
+    "7dbccb837d44738aa88f8e",
+);
+
+/// The composite case's `(p, g, q, y)`, with `p = r s` and `q = (p - 1) /
+/// 2`, after checking that `r` and `s` are prime.
+fn composite_parameters() -> (Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>) {
+    let factor = |hex| Uint::from_be_bytes(&oxi_ssl_conformance::hex(hex).expect("hex"));
+    let (r, s) = (factor(COMPOSITE_R), factor(COMPOSITE_S));
+    for value in [&r, &s] {
+        let probable = prime::is_probable_prime(value, &mut TestRng(3)).expect("rng");
+        assert!(bool::from(probable));
+    }
+    let product = r.mul(&s);
+    let p = be(&product, product.bits_vartime().div_ceil(8));
+    let mut halved = vec![0u8; p.len()];
+    let mut carry = 0;
+    for (out, byte) in halved.iter_mut().zip(&p) {
+        *out = (byte >> 1) | carry;
+        carry = byte << 7;
+    }
+    let hex = |hex| oxi_ssl_conformance::hex(hex).expect("hex");
+    (p, hex(COMPOSITE_G), halved, hex(COMPOSITE_Y))
+}
+
+/// X9.42 parameters whose `p = 2 q + 1` is composite pass every check that
+/// loading makes, which leaves out primality, so a key's subgroup test must
+/// not lean on Euler's criterion there: `(y / p) = 1` while `y^q` is not 1.
+/// Both oracles refuse the key at agreement, and the DH module refuses it,
+/// computing `y^q`.
+#[test]
+fn a_key_on_a_composite_p_of_safe_prime_shape_is_refused_by_both() {
+    let (p, g, q, y) = composite_parameters();
+    let p_value = Uint::from_be_bytes(&p);
+    assert_eq!(Uint::from_be_bytes(&y).jacobi_vartime(&p_value), Some(1));
+    let params = dh::Params::new(&p, &g, Some(&q)).expect("loads without a primality test");
+    assert_eq!(params.group(), None);
+    let not_in_subgroup = dh::Error::InvalidPublicKey(PublicKeyProblem::NotInSubgroup);
+    assert_eq!(dh::PublicKey::new(&params, &y).err(), Some(not_in_subgroup));
+    let parameters = DhParameters::X942(X942::new(params.clone()).expect("q")).to_der();
+    let peer = spki("DHX", &parameters, &y);
+    assert_eq!(
+        PublicKey::from_der(&peer).err(),
+        Some(Error::Dh(not_in_subgroup))
+    );
+    let key = PrivateKey::Dhx(
+        X942::new(dh::PrivateKey::from_bytes(&params, &[1]).expect("x = 1")).expect("q"),
+    );
+    let key_path = scratch("composite.pem", key.to_pem().as_bytes());
+    let peer_path = scratch(
+        "composite-peer.pem",
+        oxi_ssl::pem::encode("PUBLIC KEY", &peer).as_bytes(),
+    );
+    for oracle in oracles_or_skip("a_key_on_a_composite_p_of_safe_prime_shape_is_refused_by_both") {
+        for pad in [false, true] {
+            let refused =
+                oracle_derive(&oracle, &key_path, &peer_path, pad).expect_err("y outside");
+            eprintln!("{} pad {pad}: {refused}", oracle.version);
+            assert!(refused.contains("invalid"), "{}: {refused}", oracle.version);
+        }
+    }
 }
 
 #[test]

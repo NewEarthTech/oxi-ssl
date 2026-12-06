@@ -23,8 +23,10 @@ const ATTEMPTS: usize = 64;
 ///
 /// Every key is fully validated when it is made (SP 800-56A Rev. 3,
 /// section 5.6.2.3.1): `2 <= y <= p - 2`, and `y^q = 1 mod p` when `q` is
-/// known. For a safe prime `p = 2 q + 1` the subgroup test is the Jacobi
-/// symbol `(y / p) = 1`, which Euler's criterion makes the same test.
+/// known. In a named safe-prime group, whose `p = 2 q + 1` is a known
+/// prime, the subgroup test is the Jacobi symbol `(y / p) = 1`, which
+/// Euler's criterion makes the same test; other parameters of that shape
+/// take `y^q`, since their `p` is never tested for primality.
 #[derive(Clone, PartialEq, Eq)]
 pub struct PublicKey {
     params: Params,
@@ -62,7 +64,7 @@ impl PublicKey {
             .resize(p.nlimbs())
             .map_err(|_| Error::InvalidPublicKey(PublicKeyProblem::TooLarge))?;
         if let (true, Some(q)) = (subgroup, params.order()) {
-            let member = if params.is_safe_prime() {
+            let member = if params.is_safe_prime_group() {
                 y.jacobi_vartime(p.modulus()) == Some(1)
             } else {
                 bool::from(p.pow_vartime(&p.to_residue(&y), q).ct_eq(&p.one()))
