@@ -4,7 +4,7 @@
 use alloc::vec::Vec;
 use core::cell::Cell;
 
-use oxi_ssl_asn1::{ObjectIdentifier, OctetString, Reader, Tag, Writer, ber_to_der};
+use oxi_ssl_asn1::{Integer, ObjectIdentifier, OctetString, Reader, Tag, Writer, ber_to_der};
 use zeroize::Zeroizing;
 
 use super::bag::{
@@ -117,12 +117,14 @@ impl Pfx {
     ///   macData     MacData OPTIONAL }
     /// ```
     ///
+    /// As OpenSSL reads one, any version is taken, and bytes after a PFX
+    /// of definite length are ignored.
+    ///
     /// # Errors
     ///
     /// [`Error::TooLarge`] for input or DER longer than
     /// [`Limits::max_size`], [`Error::Der`] when the input is not that
-    /// structure, [`Error::UnsupportedVersion`] for a version other than 3,
-    /// [`Error::UnsupportedContentType`] when the authSafe is not `data`
+    /// structure, [`Error::UnsupportedContentType`] when the authSafe is not `data`
     /// (public-key integrity mode signs it), and the MacData's errors:
     /// [`Error::UnsupportedMac`] for a digest or scheme oxi-ssl lacks, and
     /// [`Error::InvalidParameters`] for an iteration count of 0 or above 2^31
@@ -131,17 +133,11 @@ impl Pfx {
         if der.len() > limits.max_size {
             return Err(Error::TooLarge);
         }
-        let der = ber_to_der(der, &[], limits.max_size).map_err(too_large)?;
+        let der = ber_to_der(first_element(der), &[], limits.max_size).map_err(too_large)?;
         let mut reader = Reader::new(&der);
         let mut fields = reader.read_sequence()?;
         reader.finish()?;
-        if fields
-            .read::<u64>()
-            .map_err(|_| Error::UnsupportedVersion)?
-            != 3
-        {
-            return Err(Error::UnsupportedVersion);
-        }
+        fields.read::<Integer>()?;
         let mut content_info = fields.read_sequence()?;
         if content_info.read::<ObjectIdentifier>()? != DATA {
             return Err(Error::UnsupportedContentType);
@@ -416,6 +412,20 @@ fn encrypted_content(fields: &mut Reader<'_>) -> Result<Vec<u8>, Error> {
             found,
         })),
         None => Err(Error::Der(oxi_ssl_asn1::Error::Truncated)),
+    }
+}
+
+/// The first element of `der` when its length is definite, which is all
+/// OpenSSL reads of a file; otherwise all of `der`.
+fn first_element(der: &[u8]) -> &[u8] {
+    let mut reader = Reader::new(der);
+    match reader.read_element() {
+        Ok(element) => {
+            let contents = element.contents();
+            let end = contents.as_ptr() as usize - der.as_ptr() as usize + contents.len();
+            der.get(..end).unwrap_or(der)
+        }
+        Err(_) => der,
     }
 }
 

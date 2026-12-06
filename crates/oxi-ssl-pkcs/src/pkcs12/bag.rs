@@ -112,9 +112,10 @@ impl<'a> Attribute<'a> {
     }
 }
 
-/// The attributes of a bag, kept as the DER read and written back in the
-/// order DER gives a SET OF. A bag read without the SET has none and is
-/// written without one; a bag read with an empty SET writes it back.
+/// The attributes of a bag, kept as the DER read, in the order read, and
+/// written back in the order DER gives a SET OF, the order they are kept in
+/// once one is added. A bag read without the SET has none and is written
+/// without one; a bag read with an empty SET writes it back.
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct Attributes {
     /// The contents of the SET OF, or `None` when the bag has none.
@@ -171,7 +172,7 @@ impl Attributes {
     }
 
     /// Adds an attribute of type `oid` whose values are the DER elements
-    /// `values`, each one whole element.
+    /// `values`, each one whole element, and sorts the attributes.
     ///
     /// # Errors
     ///
@@ -194,9 +195,15 @@ impl Attributes {
                 }
             });
         });
-        self.der
-            .get_or_insert_default()
-            .extend_from_slice(&writer.into_vec());
+        let mut der = self.der.take().unwrap_or_default();
+        der.extend_from_slice(&writer.into_vec());
+        // Kept in the order DER gives a SET OF, so that attributes read
+        // back from a file equal the ones it was written from.
+        let mut sorted = Writer::new();
+        sorted.set_of(|w| raw(w, &der));
+        let sorted = sorted.into_vec();
+        let mut reader = Reader::new(&sorted);
+        self.der = Some(reader.read_element()?.contents().to_vec());
         Ok(())
     }
 

@@ -148,8 +148,6 @@ pub enum Error {
     Der(oxi_ssl_asn1::Error),
     /// A key in the file, or a key given to write, is not one oxi-ssl reads.
     Key(crate::Error),
-    /// The PFX version is not 3.
-    UnsupportedVersion,
     /// The authSafe, or one of its safes, is neither `data` nor
     /// `encryptedData`: public-key integrity and privacy modes, which sign
     /// and envelop with certificates, are not read.
@@ -201,7 +199,6 @@ impl fmt::Display for Error {
         match self {
             Self::Der(err) => write!(f, "PKCS #12 DER is not valid: {err}"),
             Self::Key(err) => write!(f, "PKCS #12 key: {err}"),
-            Self::UnsupportedVersion => f.write_str("unsupported PFX version"),
             Self::UnsupportedContentType => f.write_str("unsupported PKCS #12 content type"),
             Self::UnsupportedMac => f.write_str("unsupported PKCS #12 MAC algorithm"),
             Self::InvalidParameters => f.write_str("invalid PKCS #12 algorithm parameters"),
