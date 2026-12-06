@@ -78,7 +78,7 @@ impl TicketKey {
     ///
     /// The draw lands in a buffer wiped on return, and whether the
     /// generator worked is known before any secret is read; the name and
-    /// the key are then taken from it by [`TicketKey::from_drawn`].
+    /// the key are then taken from it by `TicketKey::from_drawn`.
     ///
     /// # Errors
     ///
