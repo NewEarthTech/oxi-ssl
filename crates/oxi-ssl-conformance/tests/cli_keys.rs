@@ -501,6 +501,8 @@ fn signature_options(algorithm: &str) -> Vec<Vec<&'static str>> {
                 "rsa_pss_saltlen:digest",
             ],
             vec!["-rawin", pss[0], pss[1], "-pkeyopt", "rsa_pss_saltlen:0"],
+            vec!["-rawin", "-pkeyopt", "rsa_padding_mode:x931"],
+            vec!["-digest", "sha512", "-pkeyopt", "rsa_padding_mode:x931"],
         ],
         "RSA-PSS" => vec![
             vec!["-rawin"],
@@ -1206,12 +1208,12 @@ fn pss_default_salts_agree_both_ways() {
 /// `fd:N` reads descriptor N from where it stands, as the oracle does:
 /// after a line the shell read from it first, and, when `-passout` names
 /// it in another spelling, after all that `-passin` read ahead, which is
-/// the whole of a short file. The same spelling reads the next line.
-/// Unix only, where the shell can hand the command a descriptor.
+/// the whole of a short file. The same spelling reads the next line, and
+/// a descriptor open for writing only is not read. Unix only, where the shell can hand the command a descriptor.
 #[cfg(unix)]
 #[test]
 fn descriptors_are_read_from_where_they_stand() {
-    let runs: [(&str, &str, &[&str]); 3] = [
+    let runs: [(&str, &str, &[&str]); 4] = [
         (
             "first\nsecret\n",
             "read -r skip <&3;",
@@ -1230,6 +1232,11 @@ fn descriptors_are_read_from_where_they_stand() {
             &[
                 "-passin", "fd:3", "-passout", "fd:3", "-aes128", "-out", "out.pem",
             ],
+        ),
+        (
+            "secret\n",
+            "exec 3>>lines.txt;",
+            &["-passin", "fd:3", "-noout"],
         ),
     ];
     for_each_oracle(

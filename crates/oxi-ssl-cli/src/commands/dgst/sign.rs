@@ -21,7 +21,7 @@ use super::{Format, Options, Style, coreutils_name, hex_pair, strerror};
 use crate::Io;
 use crate::keys::codec::KeyCodecs;
 use crate::keys::file::{Access, KeySource, create_output};
-use crate::keys::signature::{self, SignatureParams};
+use crate::keys::signature::{self, SignatureParams, rsa_signs};
 use crate::keys::split_pkeyopt;
 use crate::keys::table::{KeyType, Operation};
 use crate::opts::{self, FileFormat};
@@ -108,7 +108,7 @@ pub(super) fn run(request: &SignRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> 
         && algorithm != KeyAlgorithm::Ec;
     let digest = match request.digest {
         _ if !signs => None,
-        Some(digest) if rsa && !digest.is_xof() => Some(digest),
+        Some(digest) if rsa && rsa_signs(digest) => Some(digest),
         None if rsa => Some(params.default_digest()),
         None => None,
         Some(_) => return Err(fail(io, "Error setting context")),

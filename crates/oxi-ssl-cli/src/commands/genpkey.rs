@@ -299,13 +299,19 @@ fn encode(
 }
 
 /// Whether the oracle writes an RSA-PSS key restricted to `digest`: SHA-1
-/// and SHA-2, not SHA-3 or SHAKE.
+/// and SHA-2 but SHA-256/192. It makes a key restricted to any other, and
+/// then fails to write it.
 fn pss_writable(digest: Algorithm) -> bool {
-    !digest.is_xof()
-        && !matches!(
-            digest,
-            Algorithm::Sha3_224 | Algorithm::Sha3_256 | Algorithm::Sha3_384 | Algorithm::Sha3_512
-        )
+    matches!(
+        digest,
+        Algorithm::Sha1
+            | Algorithm::Sha224
+            | Algorithm::Sha256
+            | Algorithm::Sha384
+            | Algorithm::Sha512
+            | Algorithm::Sha512_224
+            | Algorithm::Sha512_256
+    )
 }
 
 /// An integer parameter as the oracle reads an RSA key size: an optional
@@ -563,7 +569,24 @@ fn new_key(algorithm: KeyAlgorithm, params: &KeygenParams) -> Option<PrivateKey>
 
 #[cfg(test)]
 mod tests {
+    use oxi_ssl::hash::Algorithm;
+
+    use super::pss_writable;
     use crate::commands::testing::run;
+
+    /// 4.1.1 writes an RSA-PSS key restricted to SHA-1 or SHA-2, the
+    /// truncated SHA-512s included, and no other (its key is random, so the
+    /// corpus records only the refusals).
+    #[test]
+    fn pss_restrictions_are_written_for_sha1_and_sha2_alone() {
+        use Algorithm::{Md5, Ripemd160, Sha1, Sha3_256, Sha256_192, Sha512_224, Sha512_256};
+        for digest in [Sha1, Algorithm::Sha256, Sha512_224, Sha512_256] {
+            assert!(pss_writable(digest), "{digest:?}");
+        }
+        for digest in [Md5, Ripemd160, Sha3_256, Sha256_192] {
+            assert!(!pss_writable(digest), "{digest:?}");
+        }
+    }
 
     const ML_DSA_44_SEED: &str =
         "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f";

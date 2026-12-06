@@ -10,3 +10,4 @@
 {"name": "pkeyutl-ecdsa-verify-rawin-folder", "only": "unix", "why": "Windows cannot open a folder as a file"}
 {"name": "pkeyutl-inkey-directory", "only": "unix", "why": "Windows cannot open a folder as a file"}
 {"name": "rand-rand-two-files", "only": "unix", "why": "the -rand list separator is ';' on Windows, so a.bin:b.bin names one file there"}
+{"name": "pkey-passin-fd-stdout", "only": "linux", "why": "fd:1 is the write end of the pipe stdout is recorded into, which oxi-ssl tells from /proc/self/fdinfo; Windows reads no descriptor but 0"}

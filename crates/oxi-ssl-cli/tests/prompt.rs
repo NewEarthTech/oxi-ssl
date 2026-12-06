@@ -1,9 +1,11 @@
 //! The passphrase prompt on a terminal, which the recorded corpus cannot
 //! reach: each test runs `oxi-ssl` on a pseudo-terminal it drives, types
-//! at it, and reads what the terminal shows. Echo stays off while an
-//! answer is typed, Ctrl-C cancels the prompt, and the terminal gets back
-//! the settings it had before, however the prompt ends. When `stty` cannot
-//! turn echo off, nothing is read.
+//! at it, and reads what the terminal shows. Echo is off before the prompt
+//! shows and while an answer is typed, Ctrl-C and Ctrl-Z cancel the
+//! prompt, and the terminal gets back the settings it had before, however
+//! the prompt ends, a signal that kills the command included, with no
+//! process left holding the terminal. When `stty` cannot turn echo off,
+//! nothing is read.
 //!
 //! Every wait has a deadline, after which the test kills the command and
 //! fails, so a prompt that never ends cannot hang the test.
@@ -14,6 +16,7 @@
 use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::os::fd::OwnedFd;
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -44,11 +47,12 @@ fn folder(test: &str) -> PathBuf {
 }
 
 /// The terminal settings a prompt changes, to compare before and after.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Settings {
     input: InputModes,
     local: LocalModes,
     eol: u8,
+    eol2: u8,
     intr: u8,
 }
 
@@ -59,16 +63,23 @@ impl Settings {
             input: termios.input_modes,
             local: termios.local_modes,
             eol: termios.special_codes[SpecialCodeIndex::VEOL],
+            eol2: termios.special_codes[SpecialCodeIndex::VEOL2],
             intr: termios.special_codes[SpecialCodeIndex::VINTR],
         }
     }
 }
 
-/// `oxi-ssl` running on a pseudo-terminal: its standard input, output, and
-/// error are the terminal, whose screen is collected as it is written.
+/// `oxi-ssl` running on a pseudo-terminal, in a process group of its own:
+/// its standard input, output, and error are the terminal, whose screen is
+/// collected as it is written.
 struct Session {
     master: File,
     terminal: OwnedFd,
+    /// The terminal's path, `/dev/pts/N`.
+    name: PathBuf,
+    /// The terminal's settings before the command started, which it may
+    /// change at once.
+    before: Settings,
     screen: Arc<Mutex<Vec<u8>>>,
     child: Child,
 }
@@ -78,14 +89,21 @@ impl Session {
     /// off from the start unless `echo`, and with `PATH` set to `path`
     /// when given.
     fn start(dir: &Path, args: &[&str], echo: bool, path: Option<&Path>) -> Self {
-        let master = openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY)
+        Self::spawn(dir, env!("CARGO_BIN_EXE_oxi-ssl"), args, echo, path)
+    }
+
+    /// Runs `program` as [`Session::start`] runs `oxi-ssl`.
+    fn spawn(dir: &Path, program: &str, args: &[&str], echo: bool, path: Option<&Path>) -> Self {
+        // Both ends close on exec, so that a command another test starts
+        // meanwhile does not hold this terminal.
+        let master = openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY | OpenptFlags::CLOEXEC)
             .unwrap_or_else(|err| panic!("openpt: {err}"));
         grantpt(&master).unwrap_or_else(|err| panic!("grantpt: {err}"));
         unlockpt(&master).unwrap_or_else(|err| panic!("unlockpt: {err}"));
         let name = ptsname(&master, Vec::new()).unwrap_or_else(|err| panic!("ptsname: {err}"));
         let terminal = rustix::fs::open(
             name.as_c_str(),
-            OFlags::RDWR | OFlags::NOCTTY,
+            OFlags::RDWR | OFlags::NOCTTY | OFlags::CLOEXEC,
             Mode::empty(),
         )
         .unwrap_or_else(|err| panic!("{name:?}: {err}"));
@@ -102,13 +120,21 @@ impl Session {
                     .unwrap_or_else(|err| panic!("dup: {err}")),
             )
         };
-        let mut command = Command::new(env!("CARGO_BIN_EXE_oxi-ssl"));
+        let before = Settings::of(&terminal);
+        // A shell that starts a job in the background, as a script's `&`
+        // does, has it ignore SIGINT and SIGQUIT, and an ignored signal
+        // stays ignored across exec; `env` puts every signal back to its
+        // default first.
+        let mut command = Command::new("/usr/bin/env");
         command
             .current_dir(dir)
+            .arg("--default-signal")
+            .arg(program)
             .args(args)
             .stdin(stdio())
             .stdout(stdio())
-            .stderr(stdio());
+            .stderr(stdio())
+            .process_group(0);
         if let Some(path) = path {
             command.env("PATH", path);
         }
@@ -135,9 +161,40 @@ impl Session {
         Self {
             master,
             terminal,
+            name: PathBuf::from(name.to_string_lossy().into_owned()),
+            before,
             screen,
             child,
         }
+    }
+
+    /// The other processes that hold the terminal open. A copy of this
+    /// test between the fork and the exec of a command another test starts
+    /// holds every descriptor for a moment, so copies of it are left out.
+    fn holders(&self) -> Vec<String> {
+        let me = std::process::id().to_string();
+        let test = fs::read_link("/proc/self/exe").ok();
+        let mut holders = Vec::new();
+        for process in fs::read_dir("/proc").into_iter().flatten().flatten() {
+            let pid = process.file_name().to_string_lossy().into_owned();
+            if pid == me
+                || !pid.bytes().all(|byte| byte.is_ascii_digit())
+                || fs::read_link(process.path().join("exe")).ok() == test
+            {
+                continue;
+            }
+            let fds = fs::read_dir(process.path().join("fd"))
+                .into_iter()
+                .flatten();
+            if fds
+                .flatten()
+                .any(|fd| fs::read_link(fd.path()).is_ok_and(|target| target == self.name))
+            {
+                let command = fs::read(process.path().join("cmdline")).unwrap_or_default();
+                holders.push(format!("{pid} {}", String::from_utf8_lossy(&command)));
+            }
+        }
+        holders
     }
 
     fn screen(&self) -> Vec<u8> {
@@ -162,16 +219,21 @@ impl Session {
 
     /// Waits for `prompt` on the screen, then for echo to go off.
     fn wait_for_prompt(&self, prompt: &str) {
-        self.wait(prompt, |session| {
-            session
-                .screen()
-                .windows(prompt.len())
-                .any(|window| window == prompt.as_bytes())
-        });
+        self.wait_for_text(prompt);
         self.wait("echo off", |session| {
             !Settings::of(&session.terminal)
                 .local
                 .contains(LocalModes::ECHO)
+        });
+    }
+
+    /// Waits for `text` on the screen.
+    fn wait_for_text(&self, text: &str) {
+        self.wait(text, |session| {
+            session
+                .screen()
+                .windows(text.len())
+                .any(|window| window == text.as_bytes())
         });
     }
 
@@ -181,8 +243,25 @@ impl Session {
             .unwrap_or_else(|err| panic!("typing: {err}"));
     }
 
+    /// Sends `signal` to the command's process group, or to the command
+    /// alone when `group` is false.
+    fn signal(&self, signal: &str, group: bool) {
+        let pid = self.child.id();
+        let target = if group {
+            format!("-{pid}")
+        } else {
+            pid.to_string()
+        };
+        let status = Command::new("kill")
+            .args(["-s", signal, "--", &target])
+            .status()
+            .unwrap_or_else(|err| panic!("kill: {err}"));
+        assert!(status.success(), "kill -s {signal} {target}: {status}");
+    }
+
     /// Waits for the command to end, then returns its exit code, what the
-    /// terminal showed, and the terminal's settings.
+    /// terminal showed, and the terminal's settings, and checks that no
+    /// other process holds the terminal.
     fn finish(mut self) -> (Option<i32>, String, Settings) {
         let start = Instant::now();
         let status = loop {
@@ -202,6 +281,8 @@ impl Session {
             }
         };
         let settings = Settings::of(&self.terminal);
+        let holders = self.holders();
+        assert!(holders.is_empty(), "left holding the terminal: {holders:?}");
         // What the command wrote last is on the screen once the reader has
         // drained the terminal; give it a moment.
         std::thread::sleep(Duration::from_millis(50));
@@ -223,12 +304,13 @@ impl Drop for Session {
 fn an_answer_is_typed_unseen_and_the_settings_come_back() {
     let dir = folder("typed");
     let mut session = Session::start(&dir, &["pkey", "-in", "ED25519.enc.pem"], true, None);
-    let before = Settings::of(&session.terminal);
+    let before = session.before;
     assert!(before.local.contains(LocalModes::ECHO | LocalModes::ISIG));
     session.wait_for_prompt("Enter pass phrase for ED25519.enc.pem:");
     let during = Settings::of(&session.terminal);
     assert!(!during.local.contains(LocalModes::ISIG), "{during:?}");
     assert_eq!(during.eol, 0x03, "Ctrl-C ends a line");
+    assert_eq!(during.eol2, 0x1a, "Ctrl-Z ends a line");
     session.type_keys(b"secret\n");
     let (code, screen, after) = session.finish();
     assert_eq!(code, Some(0), "{screen}");
@@ -243,7 +325,7 @@ fn both_answers_for_a_new_key_are_typed_unseen() {
     let dir = folder("twice");
     let args = ["pkey", "-in", "ED25519.pem", "-aes128", "-out", "key.pem"];
     let mut session = Session::start(&dir, &args, true, None);
-    let before = Settings::of(&session.terminal);
+    let before = session.before;
     session.wait_for_prompt("Enter pass phrase:");
     session.type_keys(b"hidden\n");
     session.wait_for_prompt("Verifying - Enter pass phrase:");
@@ -262,7 +344,7 @@ fn both_answers_for_a_new_key_are_typed_unseen() {
 fn ctrl_c_cancels_the_prompt() {
     let dir = folder("cancel");
     let mut session = Session::start(&dir, &["pkey", "-in", "ED25519.enc.pem"], true, None);
-    let before = Settings::of(&session.terminal);
+    let before = session.before;
     session.wait_for_prompt("Enter pass phrase for ED25519.enc.pem:");
     session.type_keys(b"sec\x03");
     let (code, screen, after) = session.finish();
@@ -276,13 +358,163 @@ fn ctrl_c_cancels_the_prompt() {
     assert_eq!(after, before);
 }
 
+/// Ctrl-Z cancels the prompt too, as the oracle's does, rather than
+/// suspend the command with echo off.
+#[test]
+fn ctrl_z_cancels_the_prompt() {
+    let dir = folder("suspend");
+    let mut session = Session::start(&dir, &["pkey", "-in", "ED25519.enc.pem"], true, None);
+    let before = session.before;
+    session.wait_for_prompt("Enter pass phrase for ED25519.enc.pem:");
+    session.type_keys(b"sec\x1a");
+    let (code, screen, after) = session.finish();
+    assert_eq!(code, Some(1), "{screen}");
+    assert!(screen.contains("interrupted or cancelled"), "{screen}");
+    assert_eq!(after, before);
+}
+
+/// An answer typed the moment the prompt shows is not shown: echo is off
+/// before the prompt is written.
+#[test]
+fn an_answer_typed_at_once_is_not_shown() {
+    let dir = folder("race");
+    for _ in 0..10 {
+        let mut session = Session::start(&dir, &["pkey", "-in", "ED25519.enc.pem"], true, None);
+        session.wait_for_text("Enter pass phrase for ED25519.enc.pem:");
+        session.type_keys(b"secret\n");
+        let (code, screen, _) = session.finish();
+        assert_eq!(code, Some(0), "{screen}");
+        assert!(!screen.contains("secret"), "the answer was shown: {screen}");
+    }
+}
+
+/// A command killed by `signal` at the prompt, sent to its process group
+/// or to it alone, leaves the terminal with the settings it had before,
+/// and nothing holding it.
+fn killed_at_the_prompt(test: &str, signal: &str, group: bool) {
+    let dir = folder(test);
+    let session = Session::start(&dir, &["pkey", "-in", "ED25519.enc.pem"], true, None);
+    let before = session.before;
+    session.wait_for_prompt("Enter pass phrase for ED25519.enc.pem:");
+    session.signal(signal, group);
+    let mut child = session;
+    let start = Instant::now();
+    while child.child.try_wait().ok().flatten().is_none() {
+        assert!(
+            start.elapsed() < DEADLINE,
+            "SIG{signal} did not end the command"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    child.wait(
+        "the settings back and nothing holding the terminal",
+        |session| Settings::of(&session.terminal) == before && session.holders().is_empty(),
+    );
+}
+
+#[test]
+fn sigterm_brings_the_settings_back() {
+    killed_at_the_prompt("term", "TERM", true);
+}
+
+#[test]
+fn sighup_brings_the_settings_back() {
+    killed_at_the_prompt("hup", "HUP", true);
+}
+
+#[test]
+fn sigint_brings_the_settings_back() {
+    killed_at_the_prompt("int", "INT", true);
+}
+
+#[test]
+fn sigquit_brings_the_settings_back() {
+    killed_at_the_prompt("quit", "QUIT", true);
+}
+
+/// SIGKILL, sent to the command alone, as the kernel's out-of-memory
+/// killer sends it.
+#[test]
+fn sigkill_brings_the_settings_back() {
+    killed_at_the_prompt("kill", "KILL", false);
+}
+
+/// Under a shell with job control, which takes the terminal back the moment
+/// the command dies, the guard still puts the settings back, though its
+/// process group is no longer the terminal's foreground.
+#[test]
+fn the_settings_come_back_under_job_control() {
+    let dir = folder("job-control");
+    let program = env!("CARGO_BIN_EXE_oxi-ssl");
+    let script = r#"set -m; "$0" "$@"; read -r x"#;
+    let args = [
+        "-w",
+        "-c",
+        "sh",
+        "-c",
+        script,
+        program,
+        "pkey",
+        "-in",
+        "ED25519.enc.pem",
+    ];
+    let mut session = Session::spawn(&dir, "setsid", &args, true, None);
+    let before = session.before;
+    session.wait_for_prompt("Enter pass phrase for ED25519.enc.pem:");
+    let holders = session.holders();
+    let started = format!("{program}\0pkey\0");
+    let command = holders
+        .iter()
+        .find_map(|holder| {
+            let (pid, command) = holder.split_once(' ')?;
+            command.starts_with(&started).then_some(pid)
+        })
+        .unwrap_or_else(|| panic!("no command among {holders:?}"));
+    let status = Command::new("kill")
+        .args(["-s", "TERM", command])
+        .status()
+        .unwrap_or_else(|err| panic!("kill: {err}"));
+    assert!(status.success(), "kill -s TERM {command}: {status}");
+    session.wait("the settings back", |session| {
+        Settings::of(&session.terminal) == before
+    });
+    session.type_keys(b"\n");
+    let (code, screen, _) = session.finish();
+    assert_eq!(code, Some(0), "{screen}");
+}
+
+/// With its guard killed, the command puts the settings back itself.
+#[test]
+fn the_settings_come_back_without_the_guard() {
+    let dir = folder("no-guard");
+    let mut session = Session::start(&dir, &["pkey", "-in", "ED25519.enc.pem"], true, None);
+    let before = session.before;
+    session.wait_for_prompt("Enter pass phrase for ED25519.enc.pem:");
+    let pid = session.child.id();
+    let children = fs::read_to_string(format!("/proc/{pid}/task/{pid}/children"))
+        .unwrap_or_else(|err| panic!("children of {pid}: {err}"));
+    let guard = children
+        .split_whitespace()
+        .next()
+        .unwrap_or_else(|| panic!("no guard"));
+    let status = Command::new("kill")
+        .args(["-s", "KILL", guard])
+        .status()
+        .unwrap_or_else(|err| panic!("kill: {err}"));
+    assert!(status.success(), "kill -s KILL {guard}: {status}");
+    session.type_keys(b"secret\n");
+    let (code, screen, after) = session.finish();
+    assert_eq!(code, Some(0), "{screen}");
+    assert_eq!(after, before);
+}
+
 /// End of input at the prompt fails the command and brings the settings
 /// back.
 #[test]
 fn end_of_input_brings_the_settings_back() {
     let dir = folder("eof");
     let mut session = Session::start(&dir, &["pkey", "-in", "ED25519.enc.pem"], true, None);
-    let before = Settings::of(&session.terminal);
+    let before = session.before;
     session.wait_for_prompt("Enter pass phrase for ED25519.enc.pem:");
     session.type_keys(b"\x04");
     let (code, screen, after) = session.finish();
@@ -296,7 +528,7 @@ fn end_of_input_brings_the_settings_back() {
 fn echo_that_was_off_stays_off() {
     let dir = folder("echo-off");
     let mut session = Session::start(&dir, &["pkey", "-in", "ED25519.enc.pem"], false, None);
-    let before = Settings::of(&session.terminal);
+    let before = session.before;
     assert!(!before.local.contains(LocalModes::ECHO));
     session.wait("the prompt", |session| {
         String::from_utf8_lossy(&session.screen()).contains("Enter pass phrase")
@@ -325,7 +557,7 @@ fn without_stty_nothing_is_read() {
         true,
         Some(&empty),
     );
-    let before = Settings::of(&session.terminal);
+    let before = session.before;
     let (code, screen, after) = session.finish();
     assert_eq!(code, Some(1), "{screen}");
     assert!(
