@@ -1,7 +1,13 @@
-# The content type scan of a TLS 1.3 TLSInnerPlaintext. The padding after
-# the content hides its length, so the scan must not branch on, index by,
-# or stop at the content type it finds. The plaintext's own length is
+# What a TLS 1.3 record's plaintext goes through once its record opens:
+# the length check, the content type scan, and the release of the type
+# and the content's length. The padding after the content hides its
+# length, so nothing here may branch on, index by, or stop at the content
+# type or where it sits, until release_inner makes both public: the record
+# delivers that much content under that type. release_inner is that one
+# declassification and nothing else. The plaintext's own length is
 # public: it is the record's.
 package oxi-ssl-tls
 scope oxi-ssl-tls/src/record.rs
+public release_inner
+root read_inner_plaintext:inner.0
 root inner_content_type:inner.0

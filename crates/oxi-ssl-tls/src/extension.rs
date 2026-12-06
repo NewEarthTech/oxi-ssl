@@ -65,6 +65,8 @@ pub(crate) const ALPN: u16 = 16;
 pub(crate) const ENCRYPT_THEN_MAC: u16 = 22;
 pub(crate) const EXTENDED_MASTER_SECRET: u16 = 23;
 pub(crate) const RECORD_SIZE_LIMIT: u16 = 28;
+/// TLS 1.2's `session_ticket` (RFC 5077 §3.2).
+pub(crate) const SESSION_TICKET: u16 = 35;
 pub(crate) const PRE_SHARED_KEY: u16 = 41;
 pub(crate) const EARLY_DATA: u16 = 42;
 pub(crate) const SUPPORTED_VERSIONS: u16 = 43;

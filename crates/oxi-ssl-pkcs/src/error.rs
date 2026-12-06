@@ -11,7 +11,8 @@ pub enum Error {
     Pem(oxi_ssl_pem::Error),
     /// The PEM text holds no block with the label the reader needs, such as
     /// `PRIVATE KEY`, `PUBLIC KEY`, `ENCRYPTED PRIVATE KEY`, `EC PRIVATE
-    /// KEY`, `RSA PRIVATE KEY`, or `RSA PUBLIC KEY`.
+    /// KEY`, `RSA PRIVATE KEY`, `RSA PUBLIC KEY`, `DH PARAMETERS`, or `X9.42
+    /// DH PARAMETERS`.
     MissingPemBlock,
     /// The PrivateKeyInfo version is not 0 (v1) or 1 (v2), or it is v1 and
     /// carries a public key (RFC 5958, section 2); an ECPrivateKey version
@@ -66,6 +67,10 @@ pub enum Error {
     /// not take, a private key whose parts do not fit together, or a key
     /// with more than two primes.
     Rsa(oxi_ssl_pkey::rsa::Error),
+    /// The DH module refused the key's parameters or value: `p` even, too
+    /// short or too long, `g` or `q` out of range or not fitting together,
+    /// or a public key that fails validation.
+    Dh(oxi_ssl_pkey::dh::Error),
 }
 
 impl fmt::Display for Error {
@@ -91,6 +96,7 @@ impl fmt::Display for Error {
                 f.write_str("the encrypted key asks for more PBKDF2 iterations than allowed")
             }
             Self::Rsa(err) => write!(f, "invalid RSA key: {err}"),
+            Self::Dh(err) => write!(f, "invalid DH key or parameters: {err}"),
         }
     }
 }
@@ -102,6 +108,7 @@ impl core::error::Error for Error {
             Self::Pem(err) => Some(err),
             Self::Rng(err) => Some(err),
             Self::Rsa(err) => Some(err),
+            Self::Dh(err) => Some(err),
             _ => None,
         }
     }

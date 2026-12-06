@@ -253,6 +253,10 @@ fn cfb8_decrypt_body<const N: usize>(
     inputs.zeroize();
 }
 
+/// The most bytes one CFB1 core call takes: the most whose bit count fits a
+/// `usize`, 2^29 − 1 on a 32-bit target. Longer data takes several calls.
+const CFB1_CHUNK: usize = usize::MAX / 8;
+
 /// CFB with 1-bit segments, as `openssl enc -aes-128-cfb1` and
 /// `-des-ede3-cfb1` run it: one block cipher call per bit, taking the bits
 /// of each byte from the most significant down.
@@ -272,16 +276,22 @@ impl<const N: usize, C: BlockCipher<N>> Cfb1<C, N> {
 
     /// Encrypt the next `8 * data.len()` bits of the stream in place.
     pub fn encrypt(&mut self, data: &mut [u8]) {
-        let bits = 8 * data.len();
         let Self { cipher, register } = self;
-        wiping_stack::<STACK_WORDS, _>(|| C::cfb1_encrypt(cipher, register, data, bits));
+        wiping_stack::<STACK_WORDS, _>(|| {
+            for chunk in data.chunks_mut(CFB1_CHUNK) {
+                C::cfb1_encrypt(cipher, register, chunk, 8 * chunk.len());
+            }
+        });
     }
 
     /// Decrypt the next `8 * data.len()` bits of the stream in place.
     pub fn decrypt(&mut self, data: &mut [u8]) {
-        let bits = 8 * data.len();
         let Self { cipher, register } = self;
-        wiping_stack::<STACK_WORDS, _>(|| C::cfb1_decrypt(cipher, register, data, bits));
+        wiping_stack::<STACK_WORDS, _>(|| {
+            for chunk in data.chunks_mut(CFB1_CHUNK) {
+                C::cfb1_decrypt(cipher, register, chunk, 8 * chunk.len());
+            }
+        });
     }
 
     /// Encrypt the next `bits` bits of the stream in place: the first `bits`
@@ -459,7 +469,7 @@ cores!(8; cfb64_encrypt, cfb64_decrypt, cfb8_encrypt_64, cfb8_decrypt_64, cfb1_e
 mod tests {
     use alloc::vec::Vec;
 
-    use super::{BATCH, Cfb1, Cfb8, Cfb128};
+    use super::{BATCH, CFB1_CHUNK, Cfb1, Cfb8, Cfb128};
     use crate::testing::TestRng;
     use crate::{Aes128, BLOCK_SIZE, Error};
 
@@ -645,6 +655,15 @@ mod tests {
             .unwrap();
         assert_eq!(data[0] & 0x1f, 0x1f);
         assert_eq!(data[1], 0xff);
+    }
+
+    /// A core call counts the bits of its chunk in a usize: the longest
+    /// chunk's 8 bits a byte fit, and one byte more would wrap, as 2^29 bytes
+    /// in one call did on a 32-bit target.
+    #[test]
+    fn the_longest_cfb1_chunk_counts_its_bits_in_a_usize() {
+        assert_eq!(CFB1_CHUNK.checked_mul(8), Some(usize::MAX - 7));
+        assert_eq!((CFB1_CHUNK + 1).checked_mul(8), None);
     }
 
     #[test]

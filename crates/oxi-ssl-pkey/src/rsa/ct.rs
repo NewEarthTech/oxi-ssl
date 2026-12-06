@@ -52,25 +52,49 @@ pub(super) fn write_be(x: &Uint, out: &mut [u8]) {
 /// of `em`: the message, cut to `len` bytes, when `good` says the encoding
 /// checked, and `error` when it did not.
 ///
-/// This is the one place a decryption may depend on its padding check, and
-/// on the message's length: both are what the caller is told. The branch
-/// on `good` comes after every byte has been decoded, so it shows whether
-/// the encoding checked and nothing about how it failed, which is the
-/// answer an explicit-rejection decryption gives anyway. The constant-time
-/// scan (`scripts/ct-scans/rsa.scan`) declares this function, and only it,
-/// as reading data it may branch on.
+/// A decryption may depend on its padding check, and on the message's
+/// length, here only: both are what the caller is told. The branch on `good`
+/// comes after every byte has been decoded, so it shows whether the encoding
+/// checked and nothing about how it failed, which is the answer an
+/// explicit-rejection decryption gives anyway. Not generic and kept out of
+/// line, so that the constant-time scan (`scripts/ct-scans/rsa.scan`) roots
+/// it: the branch is [`either`]'s and the cut is [`cut`]'s, the two
+/// functions the scan declares public, and nothing here may read `em`.
+#[inline(never)]
 pub(super) fn release(
     mut em: Zeroizing<Vec<u8>>,
     good: Choice,
     len: u32,
     error: Error,
 ) -> Result<Zeroizing<Vec<u8>>, Error> {
+    either(
+        good,
+        move || {
+            cut(&mut em, len);
+            Ok(em)
+        },
+        || Err(error),
+    )
+}
+
+/// `then()` when `good` is set and `otherwise()` when it is not: the one
+/// branch of a decryption on its padding check. It sees the check and
+/// nothing of the message, which the scan declares by naming it public.
+#[inline(never)]
+fn either<T>(good: Choice, then: impl FnOnce() -> T, otherwise: impl FnOnce() -> T) -> T {
     if bool::from(good) {
-        em.truncate(len as usize);
-        Ok(em)
+        then()
     } else {
-        Err(error)
+        otherwise()
     }
+}
+
+/// Cuts `em` to the message's `len` bytes. `Vec::truncate` compares `len`
+/// with the length it has, a branch on the length the caller is told, so
+/// the scan declares this public; it reads no byte of `em`.
+#[inline(never)]
+fn cut(em: &mut Vec<u8>, len: u32) {
+    em.truncate(len as usize);
 }
 
 /// Timing of the decoders by padding class, for their ignored tests.

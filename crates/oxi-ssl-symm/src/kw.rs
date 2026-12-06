@@ -409,7 +409,7 @@ fn release_length(valid: Choice, key_len: u64, work: &mut [u8]) -> Result<usize,
 mod tests {
     use alloc::vec::Vec;
 
-    use super::{AesKw, AesKwp, KW_DEFAULT_IV, KW_UNWRAP, KW_WRAP, KWP_UNWRAP, KWP_WRAP};
+    use super::{AesKw, AesKwp, KW_DEFAULT_IV, KW_UNWRAP, KW_WRAP, KWP_UNWRAP, KWP_WRAP, Lengths};
     use crate::testing::TestRng;
     use crate::{Aes128, Aes256, Error};
 
@@ -575,25 +575,30 @@ mod tests {
         }
     }
 
+    /// `lengths` takes `max` bytes and refuses a step more. Where a usize
+    /// cannot hold a step more, as on a 32-bit target, it takes the longest
+    /// whole number of steps a usize holds.
+    fn check_cap(lengths: &Lengths, max: u64) {
+        let step = lengths.step;
+        let Ok(past) = usize::try_from(max + step as u64) else {
+            assert_eq!(lengths.check(usize::MAX - usize::MAX % step), Ok(()));
+            return;
+        };
+        assert_eq!(lengths.check(past - step), Ok(()));
+        assert_eq!(
+            lengths.check(past),
+            Err(Error::InvalidInputLength { len: past })
+        );
+    }
+
     /// The caps of SP 800-38F Table 1 at their boundaries, through the length
     /// checks alone: buffers that long cannot be allocated in a test.
     #[test]
     fn length_caps_are_those_of_sp_800_38f() {
-        let refused = |len| Err(Error::InvalidInputLength { len });
-        let kw_max = 8 * ((1usize << 54) - 1);
-        assert_eq!(KW_WRAP.check(kw_max), Ok(()));
-        assert_eq!(KW_WRAP.check(kw_max + 8), refused(kw_max + 8));
-        assert_eq!(KW_UNWRAP.check(kw_max + 8), Ok(()));
-        assert_eq!(KW_UNWRAP.check(kw_max + 16), refused(kw_max + 16));
-        let kwp_max = (1usize << 32) - 1;
-        assert_eq!(KWP_WRAP.check(kwp_max), Ok(()));
-        assert_eq!(KWP_WRAP.check(kwp_max + 1), refused(kwp_max + 1));
-        let kwp_unwrap_max = 8 * ((1usize << 29) + 1);
-        assert_eq!(KWP_UNWRAP.check(kwp_unwrap_max), Ok(()));
-        assert_eq!(
-            KWP_UNWRAP.check(kwp_unwrap_max + 8),
-            refused(kwp_unwrap_max + 8)
-        );
+        check_cap(&KW_WRAP, 8 * ((1 << 54) - 1));
+        check_cap(&KW_UNWRAP, 8 * (1 << 54));
+        check_cap(&KWP_WRAP, (1 << 32) - 1);
+        check_cap(&KWP_UNWRAP, 8 * ((1 << 29) + 1));
     }
 
     #[test]

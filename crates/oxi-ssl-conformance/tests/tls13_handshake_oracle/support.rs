@@ -73,6 +73,14 @@ impl KeyLog for Lines {
             to_hex(secret)
         ));
     }
+
+    fn log_rsa(&self, encrypted_prefix: &[u8; 8], premaster: &[u8]) {
+        self.0.lock().expect("lock").push(format!(
+            "RSA {} {}",
+            to_hex(encrypted_prefix),
+            to_hex(premaster)
+        ));
+    }
 }
 
 impl Lines {

@@ -125,6 +125,9 @@ pub(crate) struct Session {
     pub(crate) extended_master_secret: bool,
     /// Whether a TLS 1.2 CBC suite runs encrypt-then-MAC (RFC 7366).
     pub(crate) encrypt_then_mac: bool,
+    /// The PSK identity of a TLS 1.2 pre-shared-key suite: the one the
+    /// client sent, or the one of the session resumed.
+    pub(crate) psk_identity: Option<Vec<u8>>,
 }
 
 /// The record version of a client's first ClientHello (§5.1). Every other
@@ -331,6 +334,14 @@ impl Context<'_> {
     pub(crate) fn log(&self, label: &str, secret: &[u8]) {
         if let Some(key_log) = self.key_log {
             key_log.log(label, &self.session.client_random, secret);
+        }
+    }
+
+    /// Logs an RSA-encrypted pre-master secret under the first eight bytes
+    /// of `encrypted`, its encryption.
+    pub(crate) fn log_rsa(&self, encrypted: &[u8], premaster: &[u8]) {
+        if let (Some(key_log), Some(prefix)) = (self.key_log, encrypted.first_chunk::<8>()) {
+            key_log.log_rsa(prefix, premaster);
         }
     }
 }
@@ -853,9 +864,18 @@ impl Connection {
         self.session.group
     }
 
-    /// Whether the handshake resumed a session with a ticket (§2.2).
+    /// Whether the handshake resumed a session: in TLS 1.3 with a ticket
+    /// (§2.2), in TLS 1.2 by session ID or ticket (RFC 5246 §7.3, RFC
+    /// 5077).
     pub fn is_resumed(&self) -> bool {
         self.session.resumed
+    }
+
+    /// The PSK identity of a TLS 1.2 connection with a pre-shared-key
+    /// suite: on a server, the one the client sent, which may name no key
+    /// the server has, as then the handshake failed; on a client, its own.
+    pub fn psk_identity(&self) -> Option<&[u8]> {
+        self.session.psk_identity.as_deref()
     }
 
     /// The scheme of this side's CertificateVerify, if it sent one.
