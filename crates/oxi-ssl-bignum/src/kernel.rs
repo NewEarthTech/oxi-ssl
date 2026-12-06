@@ -197,7 +197,12 @@ impl Column {
 /// low word out, into word `K - N` of the result from column `N` on. `K`,
 /// `N`, and `square` are constants after inlining, so every loop has a
 /// fixed trip count, unrolls, and needs no bounds check.
-#[inline(always)]
+///
+/// Builds with debug assertions leave each column a call of its own.
+/// Unoptimized, the inlined columns gave every temporary its own stack
+/// slot: 77 KiB below an RSA key generation and 64 KiB below a DH
+/// agreement, past the stack wipes that follow them.
+#[cfg_attr(not(debug_assertions), inline(always))]
 fn column<const N: usize, const K: usize>(
     square: bool,
     scan: &mut Scan<'_, N>,
