@@ -429,6 +429,19 @@ mod tests {
         out
     }
 
+    /// `value + 1`, big-endian at the same length.
+    fn plus_one(value: &[u8]) -> Vec<u8> {
+        let mut out = value.to_vec();
+        for byte in out.iter_mut().rev() {
+            let (next, over) = byte.overflowing_add(1);
+            *byte = next;
+            if !over {
+                break;
+            }
+        }
+        out
+    }
+
     #[test]
     fn private_values_must_lie_from_1_to_q_minus_1() {
         for group in [Group::Ffdhe2048, Group::Dh2048_224] {
@@ -440,6 +453,9 @@ mod tests {
                 (vec![1u8], true),
                 (minus(&q, 1), true),
                 (q.clone(), false),
+                // q + 1 gives y = g, a valid public key: only the range
+                // check refuses it.
+                (plus_one(&q), false),
                 (minus(&p, 1), false),
                 (p.clone(), false),
             ] {
