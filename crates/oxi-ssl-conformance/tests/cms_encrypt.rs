@@ -7,6 +7,7 @@
 #![forbid(unsafe_code)]
 
 use std::collections::BTreeMap;
+use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -101,25 +102,40 @@ fn same(recipient: Recipient<'_>) -> Recipient<'_> {
 }
 
 impl Spec {
-    /// The oracle's decrypt arguments for this recipient.
-    fn args(&self) -> Vec<String> {
+    /// The oracle's decrypt arguments for this recipient, its files under
+    /// `dir`.
+    fn args(&self, dir: &Path) -> Vec<OsString> {
         match self {
             Self::Holder(name, _) => vec![
                 "-recip".into(),
-                format!("certs/{name}.pem"),
+                dir.join("certs")
+                    .join(format!("{name}.pem"))
+                    .into_os_string(),
                 "-inkey".into(),
-                format!("keys/{name}.pem"),
+                dir.join("keys")
+                    .join(format!("{name}.pem"))
+                    .into_os_string(),
             ],
             Self::Kek(key) => vec![
                 "-secretkey".into(),
-                hex(key),
+                hex(key).into(),
                 "-secretkeyid".into(),
-                hex(KEK_ID),
+                hex(KEK_ID).into(),
             ],
             Self::Password => vec![
                 "-pwri_password".into(),
-                String::from_utf8(PASSWORD.to_vec()).expect("ascii"),
+                String::from_utf8(PASSWORD.to_vec()).expect("ascii").into(),
             ],
+        }
+    }
+
+    /// The recipient as `REFUSED` names it: the holder's certificate file,
+    /// or the kind.
+    fn label(&self) -> String {
+        match self {
+            Self::Holder(name, _) => format!("{name}.pem"),
+            Self::Kek(key) => format!("kek {}", hex(key)),
+            Self::Password => "password".to_owned(),
         }
     }
 }
@@ -310,11 +326,13 @@ fn holders(dir: &Path) -> Holders {
     ] {
         holders.certificates.insert(
             name.to_owned(),
-            Certificate::from_pem(&read(&dir.join(format!("certs/{name}.pem")))).expect("cert"),
+            Certificate::from_pem(&read(&dir.join("certs").join(format!("{name}.pem"))))
+                .expect("cert"),
         );
         holders.keys.insert(
             name.to_owned(),
-            PrivateKey::from_pem(&read(&dir.join(format!("keys/{name}.pem")))).expect("key"),
+            PrivateKey::from_pem(&read(&dir.join("keys").join(format!("{name}.pem"))))
+                .expect("key"),
         );
     }
     holders
@@ -386,22 +404,23 @@ fn decrypt_there(
     fs::write(&file, message.to_ber()).expect("write");
     let out = work.join("out.bin");
     let _ = fs::remove_file(&out);
+    let config = work.join("empty.cnf");
+    fs::write(&config, b"").expect("write");
     let mut command = oracle.command();
     command
-        .current_dir(dir)
         .arg(if case.pkcs7 { "smime" } else { "cms" })
         .args(["-decrypt", "-binary", "-inform", "DER", "-in"])
         .arg(&file)
         .arg("-out")
         .arg(&out)
-        .args(spec.args());
+        .args(spec.args(dir));
     if case.detached {
         let content = work.join("content.bin");
         fs::write(&content, ciphertext).expect("write");
         command.arg("-content").arg(&content);
     }
     let output = command
-        .env("OPENSSL_CONF", "/dev/null")
+        .env("OPENSSL_CONF", &config)
         .stdin(Stdio::null())
         .output()
         .expect("oracle runs");
@@ -416,7 +435,7 @@ fn decrypt_there(
 fn both_oracles_decrypt_what_oxi_ssl_encrypts() {
     let dir = cms_dir();
     let holders = holders(&dir);
-    let content = read(&dir.join("inputs/msg.txt"));
+    let content = read(&dir.join("inputs").join("msg.txt"));
     let oracles = oracles();
     if oracles.is_empty() {
         eprintln!("SKIP: no oracle to decrypt oxi-ssl's messages");
@@ -438,7 +457,7 @@ fn both_oracles_decrypt_what_oxi_ssl_encrypts() {
                     "{}.{}.{}",
                     oracle.release.0, oracle.release.1, oracle.release.2
                 );
-                let named = format!("{} {} ", case.name, spec.args().join(" "));
+                let named = format!("{} {} ", case.name, spec.label());
                 let known = REFUSED.iter().find(|(prefix, part, _, _)| {
                     version.starts_with(prefix) && named.contains(part)
                 });
@@ -451,7 +470,7 @@ fn both_oracles_decrypt_what_oxi_ssl_encrypts() {
                     (outcome, _) => failures.push(format!(
                         "{version} {} [{}]: {:?}",
                         case.name,
-                        spec.args().join(" "),
+                        spec.label(),
                         outcome.map(|out| out == content)
                     )),
                 }
@@ -493,7 +512,7 @@ fn shape(message: &ContentInfo) -> Vec<String> {
 fn the_builder_writes_the_shapes_4_1_1_writes() {
     let dir = cms_dir();
     let holders = holders(&dir);
-    let content = read(&dir.join("inputs/msg.txt"));
+    let content = read(&dir.join("inputs").join("msg.txt"));
     let kek = [
         0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e,
         0x0f,
@@ -510,7 +529,7 @@ fn the_builder_writes_the_shapes_4_1_1_writes() {
     ] {
         let content_cipher = ContentCipher::from_name(cipher).expect("cipher");
         for kind in ["ktri", "oaep", "kari", "kek", "pwri", "kem", "multi"] {
-            let path = dir.join(format!("enc/{cipher}/{kind}.der"));
+            let path = dir.join("enc").join(cipher).join(format!("{kind}.der"));
             let theirs = ContentInfo::from_ber(&read(&path)).expect("fixture");
             let password = || {
                 let recipient = Recipient::password(PASSWORD);
@@ -547,7 +566,8 @@ fn the_builder_writes_the_shapes_4_1_1_writes() {
             compared += 1;
         }
     }
-    let theirs = ContentInfo::from_ber(&read(&dir.join("enc/smime/default.der"))).expect("smime");
+    let theirs = ContentInfo::from_ber(&read(&dir.join("enc").join("smime").join("default.der")))
+        .expect("smime");
     let ours = EnvelopedDataBuilder::new(&content)
         .pkcs7()
         .recipient(Recipient::certificate(&holders.certificates["RSA"]))
@@ -606,7 +626,7 @@ fn pkcs7_refuses_what_it_cannot_carry() {
 fn attributes_ride_along_and_authenticated_ones_are_checked() {
     let dir = cms_dir();
     let holders = holders(&dir);
-    let content = read(&dir.join("inputs/msg.txt"));
+    let content = read(&dir.join("inputs").join("msg.txt"));
     let content_type = oxi_ssl::cms::Attribute::single(
         oxi_ssl::cms::oid::CONTENT_TYPE,
         vec![

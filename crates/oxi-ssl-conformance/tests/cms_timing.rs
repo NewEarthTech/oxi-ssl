@@ -80,8 +80,10 @@ fn with_encrypted_key(message: &ContentInfo, key: &[u8]) -> ContentInfo {
 fn key_transport_takes_as_long_when_the_key_is_bad() {
     let dir = cms_dir();
     let certificate =
-        Certificate::from_pem(&fs::read(dir.join("certs/RSA.pem")).expect("cert")).expect("cert");
-    let key = PrivateKey::from_pem(&fs::read(dir.join("keys/RSA.pem")).expect("key")).expect("key");
+        Certificate::from_pem(&fs::read(dir.join("certs").join("RSA.pem")).expect("cert"))
+            .expect("cert");
+    let key = PrivateKey::from_pem(&fs::read(dir.join("keys").join("RSA.pem")).expect("key"))
+        .expect("key");
     let content = vec![0x5a; CONTENT_LEN];
     let message = EnvelopedDataBuilder::new(&content)
         .recipient(Recipient::certificate(&certificate))

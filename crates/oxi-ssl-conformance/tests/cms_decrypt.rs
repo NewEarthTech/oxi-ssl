@@ -9,6 +9,7 @@
 
 #![forbid(unsafe_code)]
 
+use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -47,6 +48,13 @@ const DIFFERENCES: &[(&str, &str, &str, &str)] = &[
 
 fn cms_dir(version: &str) -> PathBuf {
     vectors_dir().join("oracle").join(version).join("cms")
+}
+
+/// The file a fixture list names under `dir`: the lists separate a name's
+/// components with `/` on every platform.
+fn under(dir: &Path, name: &str) -> PathBuf {
+    name.split('/')
+        .fold(dir.to_path_buf(), |path, part| path.join(part))
 }
 
 fn read(path: &Path) -> Vec<u8> {
@@ -105,15 +113,15 @@ fn parse_args(dir: &Path, args: &str) -> Run {
         match word {
             "-recip" => {
                 run.certificate =
-                    Some(Certificate::from_pem(&read(&dir.join(value()))).expect("certificate"));
+                    Some(Certificate::from_pem(&read(&under(dir, &value()))).expect("certificate"));
             }
             "-inkey" => {
-                run.key = Some(PrivateKey::from_pem(&read(&dir.join(value()))).expect("key"));
+                run.key = Some(PrivateKey::from_pem(&read(&under(dir, &value()))).expect("key"));
             }
             "-secretkey" => run.secret = Some(hex(&value()).expect("hex key")),
             "-secretkeyid" => run.id = Some(hex(&value()).expect("hex id")),
             "-pwri_password" => run.password = Some(value().into_bytes()),
-            "-content" => run.content = Some(read(&dir.join(value()))),
+            "-content" => run.content = Some(read(&under(dir, &value()))),
             "-debug_decrypt" => run.debug = true,
             other => panic!("unknown decrypt option {other}"),
         }
@@ -148,8 +156,8 @@ fn decryption_matches_both_oracles() {
     for version in VERSIONS {
         let dir = cms_dir(version);
         let plaintexts = [
-            sha256(&read(&dir.join("inputs/msg.txt"))),
-            sha256(&read(&dir.join("inputs/big.txt"))),
+            sha256(&read(&dir.join("inputs").join("msg.txt"))),
+            sha256(&read(&dir.join("inputs").join("big.txt"))),
         ];
         let verdicts = fs::read_to_string(dir.join("decrypt.tsv")).expect("decrypt.tsv");
         let (mut runs, mut differences, mut garbage) = (0, 0, 0);
@@ -159,7 +167,7 @@ fn decryption_matches_both_oracles() {
             let [name, _command, args, verdict, rest @ ..] = fields.as_slice() else {
                 panic!("bad decrypt line: {line}");
             };
-            let message = message(&dir.join(name));
+            let message = message(&under(&dir, name));
             let result = decrypt(&message, &parse_args(&dir, args));
             runs += 1;
             let ours = result.as_ref().map(|content| sha256(content));
@@ -336,7 +344,7 @@ fn rfc9936_example_decrypts() {
 }
 
 fn fixture(name: &str) -> (ContentInfo, Vec<u8>) {
-    let path = cms_dir("4.1.1").join(name);
+    let path = under(&cms_dir("4.1.1"), name);
     let bytes = read(&path);
     (ContentInfo::from_ber(&bytes).expect("parses"), bytes)
 }
@@ -344,8 +352,8 @@ fn fixture(name: &str) -> (ContentInfo, Vec<u8>) {
 fn holder(name: &str) -> (Certificate, PrivateKey) {
     let dir = cms_dir("4.1.1");
     (
-        Certificate::from_pem(&read(&dir.join(format!("certs/{name}.pem")))).expect("cert"),
-        PrivateKey::from_pem(&read(&dir.join(format!("keys/{name}.pem")))).expect("key"),
+        Certificate::from_pem(&read(&dir.join("certs").join(format!("{name}.pem")))).expect("cert"),
+        PrivateKey::from_pem(&read(&dir.join("keys").join(format!("{name}.pem")))).expect("key"),
     )
 }
 
@@ -381,7 +389,7 @@ fn patched(bytes: &[u8], from: &[u8], to: &[u8]) -> ContentInfo {
 #[test]
 fn a_transported_message_of_the_wrong_length_is_not_the_key() {
     let (certificate, key) = holder("RSA");
-    let content = read(&cms_dir("4.1.1").join("inputs/msg.txt"));
+    let content = read(&cms_dir("4.1.1").join("inputs").join("msg.txt"));
     let message = oxi_ssl::cms::EnvelopedDataBuilder::new(&content)
         .recipient(oxi_ssl::cms::Recipient::certificate(&certificate))
         .build(&mut Counter(100))
@@ -479,26 +487,34 @@ fn rewrite(der: &[u8], change: &impl Fn(Tag, &[u8]) -> Option<Vec<u8>>) -> Vec<u
     writer.into_vec()
 }
 
-/// What each oracle writes for `cms` with `args` on `message`, from the
-/// fixture folder of `version`: its output, or its error text.
-fn ask_oracles(name: &str, message: &[u8], args: &[&str]) -> Vec<Result<Vec<u8>, String>> {
+/// What each oracle writes for `cms` with `args` on `message`: its output,
+/// or its error text.
+fn ask_oracles(name: &str, message: &[u8], args: &[OsString]) -> Vec<Result<Vec<u8>, String>> {
+    let oracles = oracles();
+    if oracles.is_empty() {
+        eprintln!("SKIP: no oracle for {name}");
+    }
     let work = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
     fs::create_dir_all(&work).expect("work dir");
-    let (input, output) = (work.join("in.der"), work.join("out"));
+    let (input, output, config) = (
+        work.join("in.der"),
+        work.join("out"),
+        work.join("empty.cnf"),
+    );
     fs::write(&input, message).expect("write");
-    oracles()
+    fs::write(&config, b"").expect("write");
+    oracles
         .iter()
         .map(|oracle| {
             let _ = fs::remove_file(&output);
             let run = oracle
                 .command()
-                .current_dir(cms_dir("4.1.1"))
                 .args(["cms", "-binary", "-inform", "DER", "-in"])
                 .arg(&input)
                 .arg("-out")
                 .arg(&output)
                 .args(args)
-                .env("OPENSSL_CONF", "/dev/null")
+                .env("OPENSSL_CONF", &config)
                 .stdin(Stdio::null())
                 .output()
                 .expect("oracle runs");
@@ -511,6 +527,64 @@ fn ask_oracles(name: &str, message: &[u8], args: &[&str]) -> Vec<Result<Vec<u8>,
         .collect()
 }
 
+/// The fixtures' KEK recipients' key and identifier.
+const FIXTURE_KEK: &str = "000102030405060708090a0b0c0d0e0f";
+const FIXTURE_KEK_ID: &str = "0102";
+
+/// A fixture key for the tests that change a message: a certificate's
+/// holder, by its file name in certs/ and keys/, or the fixtures' KEK.
+#[derive(Clone, Copy)]
+enum Key {
+    Holder(&'static str),
+    Kek,
+}
+
+impl Key {
+    /// oxi-ssl's run with this key.
+    fn run(self) -> Run {
+        match self {
+            Self::Holder(name) => {
+                let (certificate, key) = holder(name);
+                Run {
+                    certificate: Some(certificate),
+                    key: Some(key),
+                    ..Run::default()
+                }
+            }
+            Self::Kek => Run {
+                secret: hex(FIXTURE_KEK),
+                id: hex(FIXTURE_KEK_ID),
+                ..Run::default()
+            },
+        }
+    }
+
+    /// The oracle's `cms -decrypt` arguments with this key.
+    fn decrypt_args(self) -> Vec<OsString> {
+        let dir = cms_dir("4.1.1");
+        let mut args = vec![OsString::from("-decrypt")];
+        match self {
+            Self::Holder(name) => args.extend([
+                "-recip".into(),
+                dir.join("certs")
+                    .join(format!("{name}.pem"))
+                    .into_os_string(),
+                "-inkey".into(),
+                dir.join("keys")
+                    .join(format!("{name}.pem"))
+                    .into_os_string(),
+            ]),
+            Self::Kek => args.extend([
+                "-secretkey".into(),
+                FIXTURE_KEK.into(),
+                "-secretkeyid".into(),
+                FIXTURE_KEK_ID.into(),
+            ]),
+        }
+        args
+    }
+}
+
 /// RFC 5652 section 6.2.2 and 6.2.3: a key identifier may carry a date
 /// and an OtherKeyAttribute. 4.1.1's key agreement message by key
 /// identifier and its KEK message, given both: oxi-ssl and both oracles
@@ -519,7 +593,7 @@ fn ask_oracles(name: &str, message: &[u8], args: &[&str]) -> Vec<Result<Vec<u8>,
 #[test]
 fn key_identifier_attributes_are_kept_ignored_and_printed() {
     let dir = cms_dir("4.1.1");
-    let content = read(&dir.join("inputs/msg.txt"));
+    let content = read(&dir.join("inputs").join("msg.txt"));
     // 20261206000000Z, and OtherKeyAttribute { 1.2.3.4, OCTET STRING "test" }.
     let attributes = [
         &[0x18, 0x0f][..],
@@ -536,19 +610,15 @@ fn key_identifier_attributes_are_kept_ignored_and_printed() {
             .is_ok_and(|element| element.tag() == Tag::OCTET_STRING)
             && reader.peek_tag().is_ok_and(|tag| tag.is_none())
     };
-    for (file, args, tag) in [
+    for (file, key, tag) in [
         (
             "enc/forms/kari-keyid.der",
-            "-recip certs/ecdh.pem -inkey keys/ecdh.pem",
+            Key::Holder("ecdh"),
             Tag::context_constructed(0),
         ),
-        (
-            "enc/aes-128-cbc/kek.der",
-            "-secretkey 000102030405060708090a0b0c0d0e0f -secretkeyid 0102",
-            Tag::SEQUENCE,
-        ),
+        ("enc/aes-128-cbc/kek.der", Key::Kek, Tag::SEQUENCE),
     ] {
-        let bytes = rewrite(&read(&dir.join(file)), &|element, contents| {
+        let bytes = rewrite(&read(&under(&dir, file)), &|element, contents| {
             (element == tag && one_octet_string(contents)).then(|| [contents, &attributes].concat())
         });
         let message = ContentInfo::from_ber(&bytes).expect("reads");
@@ -567,20 +637,16 @@ fn key_identifier_attributes_are_kept_ignored_and_printed() {
         let written: Vec<Vec<u8>> = infos.iter().map(RecipientInfo::to_der).collect();
         assert_eq!(written, recipient_elements(&bytes), "{file}");
         assert_eq!(
-            decrypt(&message, &parse_args(&dir, args)).as_deref(),
+            decrypt(&message, &key.run()).as_deref(),
             Ok(content.as_slice()),
             "{file}"
         );
-        let args: Vec<&str> = args.split_whitespace().collect();
-        for theirs in ask_oracles(
-            "cms_decrypt_key_attributes",
-            &bytes,
-            &[&["-decrypt"], &args[..]].concat(),
-        ) {
+        for theirs in ask_oracles("cms_decrypt_key_attributes", &bytes, &key.decrypt_args()) {
             assert_eq!(theirs.as_deref(), Ok(content.as_slice()), "{file}");
         }
         let ours = message.print().expect("prints");
-        for theirs in ask_oracles("cms_decrypt_key_attributes", &bytes, &["-cmsout", "-print"]) {
+        let print = ["-cmsout", "-print"].map(OsString::from);
+        for theirs in ask_oracles("cms_decrypt_key_attributes", &bytes, &print) {
             assert_eq!(
                 String::from_utf8_lossy(&theirs.expect("prints")),
                 String::from_utf8_lossy(&ours),
@@ -596,29 +662,23 @@ fn key_identifier_attributes_are_kept_ignored_and_printed() {
 #[test]
 fn a_key_wraps_null_parameters_are_taken_as_absent() {
     let dir = cms_dir("4.1.1");
-    let content = read(&dir.join("inputs/msg.txt"));
+    let content = read(&dir.join("inputs").join("msg.txt"));
     let aes128_wrap = [
         0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x01, 0x05,
     ];
     let bytes = rewrite(
-        &read(&dir.join("enc/aes-128-cbc/kek.der")),
+        &read(&dir.join("enc").join("aes-128-cbc").join("kek.der")),
         &|tag, contents| {
             (tag == Tag::SEQUENCE && contents == aes128_wrap)
                 .then(|| [&aes128_wrap[..], &[0x05, 0x00]].concat())
         },
     );
     let message = ContentInfo::from_ber(&bytes).expect("reads");
-    let args = "-secretkey 000102030405060708090a0b0c0d0e0f -secretkeyid 0102";
     assert_eq!(
-        decrypt(&message, &parse_args(&dir, args)).as_deref(),
+        decrypt(&message, &Key::Kek.run()).as_deref(),
         Ok(content.as_slice())
     );
-    let args: Vec<&str> = args.split_whitespace().collect();
-    for theirs in ask_oracles(
-        "cms_decrypt_null_wrap",
-        &bytes,
-        &[&["-decrypt"], &args[..]].concat(),
-    ) {
+    for theirs in ask_oracles("cms_decrypt_null_wrap", &bytes, &Key::Kek.decrypt_args()) {
         assert_eq!(theirs.as_deref(), Ok(content.as_slice()));
     }
 }
@@ -629,12 +689,12 @@ fn a_key_wraps_null_parameters_are_taken_as_absent() {
 #[test]
 fn a_gcm_icvlen_outside_12_to_16_is_refused() {
     let dir = cms_dir("4.1.1");
-    let content = read(&dir.join("inputs/msg.txt"));
+    let content = read(&dir.join("inputs").join("msg.txt"));
     let gcm = [
         0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x01, 0x06,
     ];
     let bytes = rewrite(
-        &read(&dir.join("enc/crafted/gcm-icvlen.der")),
+        &read(&dir.join("enc").join("crafted").join("gcm-icvlen.der")),
         &|tag, contents| {
             (tag == Tag::SEQUENCE && contents.starts_with(&gcm)).then(|| {
                 let mut changed = contents.to_vec();
@@ -645,17 +705,12 @@ fn a_gcm_icvlen_outside_12_to_16_is_refused() {
         },
     );
     let message = ContentInfo::from_ber(&bytes).expect("reads");
-    let args = "-recip certs/RSA.pem -inkey keys/RSA.pem";
+    let key = Key::Holder("RSA");
     assert_eq!(
-        decrypt(&message, &parse_args(&dir, args)).map_err(|error| error.reason()),
+        decrypt(&message, &key.run()).map_err(|error| error.reason()),
         Err("cipher parameter initialisation error")
     );
-    let args: Vec<&str> = args.split_whitespace().collect();
-    for theirs in ask_oracles(
-        "cms_decrypt_icvlen",
-        &bytes,
-        &[&["-decrypt"], &args[..]].concat(),
-    ) {
+    for theirs in ask_oracles("cms_decrypt_icvlen", &bytes, &key.decrypt_args()) {
         assert_eq!(theirs.as_deref(), Ok(content.as_slice()));
     }
 }

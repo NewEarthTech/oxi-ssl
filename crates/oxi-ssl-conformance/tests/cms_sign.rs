@@ -9,6 +9,7 @@
 
 #![forbid(unsafe_code)]
 
+use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -76,10 +77,12 @@ struct Keys {
 fn keys(dir: &Path, family: &str) -> Keys {
     let name = if family == "RSA+PSS" { "RSA" } else { family };
     Keys {
-        certificate: Certificate::from_pem(&read(&dir.join(format!("certs/{name}.pem"))))
+        certificate: Certificate::from_pem(&read(&dir.join("certs").join(format!("{name}.pem"))))
             .expect("certificate"),
-        key: PrivateKey::from_pem(&read(&dir.join(format!("keys/{name}.pem")))).expect("key"),
-        intermediate: Certificate::from_pem(&read(&dir.join("certs/int.pem"))).expect("int"),
+        key: PrivateKey::from_pem(&read(&dir.join("keys").join(format!("{name}.pem"))))
+            .expect("key"),
+        intermediate: Certificate::from_pem(&read(&dir.join("certs").join("int.pem")))
+            .expect("int"),
     }
 }
 
@@ -196,7 +199,7 @@ fn without_signatures(encoding: &[u8], signed: &SignedData) -> Vec<u8> {
 #[test]
 fn signing_writes_what_openssl_writes() {
     let dir = cms_dir("4.1.1");
-    let content = read(&dir.join("inputs/msg.txt"));
+    let content = read(&dir.join("inputs").join("msg.txt"));
     let (mut whole, mut masked, mut typed) = (0, 0, 0);
     for family in FAMILIES {
         if family == "RSA-PSS" {
@@ -250,9 +253,9 @@ fn signing_writes_what_openssl_writes() {
 #[test]
 fn the_other_shapes_write_what_openssl_writes() {
     let dir = cms_dir("4.1.1");
-    let content = read(&dir.join("inputs/msg.txt"));
+    let content = read(&dir.join("inputs").join("msg.txt"));
     let ed = keys(&dir, "ED25519");
-    let theirs = read(&dir.join("sign/ED25519/econtent-type.der"));
+    let theirs = read(&dir.join("sign").join("ED25519").join("econtent-type.der"));
     let time = signing_time(&theirs);
     let signer = Signer::new(&ed.certificate, &ed.key)
         .expect("signer")
@@ -267,7 +270,7 @@ fn the_other_shapes_write_what_openssl_writes() {
     assert_eq!(mine.signed_data().expect("signed").version(), 3);
 
     let p256 = keys(&dir, "P-256");
-    let theirs = read(&dir.join("sign/P-256/cades-sha512.der"));
+    let theirs = read(&dir.join("sign").join("P-256").join("cades-sha512.der"));
     let signer = Signer::new(&p256.certificate, &p256.key)
         .expect("signer")
         .signing_time(signing_time(&theirs))
@@ -280,7 +283,7 @@ fn the_other_shapes_write_what_openssl_writes() {
         .expect("signed");
     assert_eq!(mine.to_ber(), theirs, "cades-sha512");
 
-    let detached = read(&dir.join("sign/ED25519/detached.pem"));
+    let detached = read(&dir.join("sign").join("ED25519").join("detached.pem"));
     let theirs = ContentInfo::from_pem(&detached).expect("pem");
     let builder = build(
         &ed,
@@ -308,8 +311,9 @@ fn signing_time(message: &[u8]) -> DateTime {
 #[test]
 fn several_signers_write_what_openssl_writes() {
     let dir = cms_dir("4.1.1");
-    let content = read(&dir.join("inputs/msg.txt"));
-    let theirs = ContentInfo::from_ber(&read(&dir.join("sign/multi/attached.der"))).expect("multi");
+    let content = read(&dir.join("inputs").join("msg.txt"));
+    let theirs = ContentInfo::from_ber(&read(&dir.join("sign").join("multi").join("attached.der")))
+        .expect("multi");
     let signed = theirs.signed_data().expect("signed");
     let families = ["RSA", "P-256", "ED25519", "ML-DSA-44"];
     let all: Vec<Keys> = families.iter().map(|family| keys(&dir, family)).collect();
@@ -418,13 +422,15 @@ fn oracle_verify(
         ])
         .arg(&file)
         .arg("-CAfile")
-        .arg(dir.join("certs/ca.pem"))
+        .arg(dir.join("certs").join("ca.pem"))
         .arg("-out")
         .arg(&out)
-        .env("OPENSSL_CONF", "/dev/null")
+        .env("OPENSSL_CONF", empty_config(work))
         .stdin(std::process::Stdio::null());
     if detached {
-        command.arg("-content").arg(dir.join("inputs/msg.txt"));
+        command
+            .arg("-content")
+            .arg(dir.join("inputs").join("msg.txt"));
     }
     if let Some(certfile) = certfile {
         command.arg("-certfile").arg(certfile);
@@ -435,6 +441,13 @@ fn oracle_verify(
     } else {
         Some(String::from_utf8_lossy(&output.stderr).into_owned())
     }
+}
+
+/// An empty OpenSSL configuration in `work`, so no system file applies.
+fn empty_config(work: &Path) -> PathBuf {
+    let path = work.join("empty.cnf");
+    fs::write(&path, b"").expect("write");
+    path
 }
 
 fn workdir(name: &str) -> PathBuf {
@@ -468,7 +481,7 @@ fn both_oracles_verify_what_oxi_ssl_signs() {
         return;
     }
     let dir = cms_dir("4.1.1");
-    let content = read(&dir.join("inputs/msg.txt"));
+    let content = read(&dir.join("inputs").join("msg.txt"));
     let work = workdir("cms_sign_oracle");
     let mut verified = 0;
     let mut failures = Vec::new();
@@ -533,7 +546,7 @@ fn a_wrong_algorithm_protection_passes_the_oracle_and_fails_here() {
         return;
     };
     let dir = cms_dir("4.1.1");
-    let content = read(&dir.join("inputs/msg.txt"));
+    let content = read(&dir.join("inputs").join("msg.txt"));
     let work = workdir("cms_sign_protection");
     let keys = keys(&dir, "ED25519");
     let wrong = AlgorithmProtection {
@@ -555,7 +568,9 @@ fn a_wrong_algorithm_protection_passes_the_oracle_and_fails_here() {
         .expect("signed");
     let refused = oracle_verify(&oracle, &work, &dir, &message, false, &content, None);
     let mut store = oxi_ssl::x509::TrustStore::new();
-    store.add_pem(&read(&dir.join("certs/ca.pem"))).expect("ca");
+    store
+        .add_pem(&read(&dir.join("certs").join("ca.pem")))
+        .expect("ca");
     let options =
         oxi_ssl::cms::VerifyOptions::new(DateTime::new(2026, 6, 1, 0, 0, 0).expect("time"));
     let ours = message
@@ -575,7 +590,7 @@ fn a_wrong_algorithm_protection_passes_the_oracle_and_fails_here() {
 #[test]
 fn a_second_algorithm_protection_passes_the_oracles_and_fails_here() {
     let dir = cms_dir("4.1.1");
-    let content = read(&dir.join("inputs/msg.txt"));
+    let content = read(&dir.join("inputs").join("msg.txt"));
     let work = workdir("cms_sign_protection_twice");
     let keys = keys(&dir, "ED25519");
     let sign = |signer: Signer<'_>| {
@@ -592,7 +607,9 @@ fn a_second_algorithm_protection_passes_the_oracles_and_fails_here() {
             .algorithm_protection()
     };
     let mut store = oxi_ssl::x509::TrustStore::new();
-    store.add_pem(&read(&dir.join("certs/ca.pem"))).expect("ca");
+    store
+        .add_pem(&read(&dir.join("certs").join("ca.pem")))
+        .expect("ca");
     let options =
         oxi_ssl::cms::VerifyOptions::new(DateTime::new(2026, 6, 1, 0, 0, 0).expect("time"));
     let once = sign(signer());
@@ -626,18 +643,25 @@ fn a_second_algorithm_protection_passes_the_oracles_and_fails_here() {
     }
 }
 
-/// Signs `msg.txt` with `oracle`'s `cms -sign -nodetach` and `args`, whose
-/// paths are relative to `dir`.
-fn oracle_sign(oracle: &Oracle, work: &Path, dir: &Path, args: &[&str]) -> Vec<u8> {
+/// Signs `msg.txt` with `oracle`'s `cms -sign -nodetach` and `args`.
+fn oracle_sign(oracle: &Oracle, work: &Path, dir: &Path, args: &[OsString]) -> Vec<u8> {
     let out = work.join("oracle.der");
     let status = oracle
         .command()
-        .current_dir(dir)
-        .args(["cms", "-sign", "-binary", "-nodetach", "-outform", "DER"])
-        .args(["-in", "inputs/msg.txt", "-out"])
+        .args([
+            "cms",
+            "-sign",
+            "-binary",
+            "-nodetach",
+            "-outform",
+            "DER",
+            "-in",
+        ])
+        .arg(dir.join("inputs").join("msg.txt"))
+        .arg("-out")
         .arg(&out)
         .args(args)
-        .env("OPENSSL_CONF", "/dev/null")
+        .env("OPENSSL_CONF", empty_config(work))
         .stdin(std::process::Stdio::null())
         .status()
         .expect("oracle runs");
@@ -652,7 +676,7 @@ fn eddsa_keeps_its_digest_and_a_repeated_certificate_goes_once() {
         return;
     };
     let dir = cms_dir("4.1.1");
-    let content = read(&dir.join("inputs/msg.txt"));
+    let content = read(&dir.join("inputs").join("msg.txt"));
     let work = workdir("cms_sign_eddsa");
     let keys = keys(&dir, "ED25519");
     let theirs = oracle_sign(
@@ -660,16 +684,16 @@ fn eddsa_keeps_its_digest_and_a_repeated_certificate_goes_once() {
         &work,
         &dir,
         &[
-            "-signer",
-            "certs/ED25519.pem",
-            "-inkey",
-            "keys/ED25519.pem",
-            "-md",
-            "sha256",
-            "-certfile",
-            "certs/ED25519.pem",
-            "-certfile",
-            "certs/int.pem",
+            "-signer".into(),
+            dir.join("certs").join("ED25519.pem").into_os_string(),
+            "-inkey".into(),
+            dir.join("keys").join("ED25519.pem").into_os_string(),
+            "-md".into(),
+            "sha256".into(),
+            "-certfile".into(),
+            dir.join("certs").join("ED25519.pem").into_os_string(),
+            "-certfile".into(),
+            dir.join("certs").join("int.pem").into_os_string(),
         ],
     );
     let signer = Signer::new(&keys.certificate, &keys.key)

@@ -13,9 +13,14 @@ use oxi_ssl_conformance::kat::vectors_dir;
 
 const VERSIONS: [&str; 2] = ["4.1.1", "3.5.10"];
 
-/// The message a print file names: its path with `/` for `_`.
+/// The message a print file names: the components of its path under `dir`,
+/// separated by `_`.
 fn message(dir: &Path, print: &Path) -> Option<PathBuf> {
-    let path = dir.join(print.file_stem()?.to_str()?.replace('_', "/"));
+    let path = print
+        .file_stem()?
+        .to_str()?
+        .split('_')
+        .fold(dir.to_path_buf(), |path, part| path.join(part));
     path.exists().then_some(path)
 }
 

@@ -155,7 +155,15 @@ fn decrypt_every_way(message: &ContentInfo, rsa: &PrivateKey, content: &[u8]) ->
 #[test]
 fn random_changes_never_panic() {
     let rsa_key = PrivateKey::from_pem(
-        &fs::read(vectors_dir().join("oracle/4.1.1/cms/keys/RSA.pem")).expect("key"),
+        &fs::read(
+            vectors_dir()
+                .join("oracle")
+                .join("4.1.1")
+                .join("cms")
+                .join("keys")
+                .join("RSA.pem"),
+        )
+        .expect("key"),
     )
     .expect("key");
     let (mut enveloped, mut decrypted) = (0, 0);
@@ -303,9 +311,11 @@ fn many_signers(signers: usize, attributes: usize) -> Vec<u8> {
 
 /// A certs-only message carrying `count` copies of the fixtures' CA.
 fn many_certificates(count: usize) -> Vec<u8> {
-    let dir = vectors_dir().join("oracle/4.1.1/cms");
-    let ca = oxi_ssl::x509::Certificate::from_pem(&fs::read(dir.join("certs/ca.pem")).expect("ca"))
-        .expect("ca");
+    let dir = vectors_dir().join("oracle").join("4.1.1").join("cms");
+    let ca = oxi_ssl::x509::Certificate::from_pem(
+        &fs::read(dir.join("certs").join("ca.pem")).expect("ca"),
+    )
+    .expect("ca");
     let signed = tlv(
         0x30,
         &[
@@ -422,8 +432,13 @@ fn the_largest_inputs_inside_the_limits_parse_in_bounded_time() {
 
 #[test]
 fn the_costliest_signers_inside_the_limits_verify_in_bounded_time() {
-    let dir = vectors_dir().join("oracle/4.1.1/cms");
-    let base = fs::read(dir.join("sign/SLH-DSA-SHAKE-256s/attached.der")).expect("fixture");
+    let dir = vectors_dir().join("oracle").join("4.1.1").join("cms");
+    let base = fs::read(
+        dir.join("sign")
+            .join("SLH-DSA-SHAKE-256s")
+            .join("attached.der"),
+    )
+    .expect("fixture");
     let message = ContentInfo::from_ber(&base).expect("parse");
     let signed = message.signed_data().expect("signed");
     let signer = &signed.signer_infos()[0];
@@ -523,11 +538,13 @@ fn password_recipients(count: usize, iterations: u32) -> Vec<u8> {
 
 #[test]
 fn recipients_and_password_iterations_are_bounded() {
-    let dir = vectors_dir().join("oracle/4.1.1/cms");
-    let key = PrivateKey::from_pem(&fs::read(dir.join("keys/RSA.pem")).expect("key")).expect("key");
-    let one =
-        ContentInfo::from_ber(&fs::read(dir.join("enc/aes-256-cbc/ktri.der")).expect("fixture"))
-            .expect("parse");
+    let dir = vectors_dir().join("oracle").join("4.1.1").join("cms");
+    let key = PrivateKey::from_pem(&fs::read(dir.join("keys").join("RSA.pem")).expect("key"))
+        .expect("key");
+    let one = ContentInfo::from_ber(
+        &fs::read(dir.join("enc").join("aes-256-cbc").join("ktri.der")).expect("fixture"),
+    )
+    .expect("parse");
     let limits = Limits::default();
     let (inside, took) = timed(&many_recipients(&one, limits.max_signers));
     let inside = inside.expect("parses");

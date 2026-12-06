@@ -67,6 +67,13 @@ fn cms_dir(version: &str) -> PathBuf {
     vectors_dir().join("oracle").join(version).join("cms")
 }
 
+/// The file a fixture list names under `dir`: the lists separate a name's
+/// components with `/` on every platform.
+fn under(dir: &Path, name: &str) -> PathBuf {
+    name.split('/')
+        .fold(dir.to_path_buf(), |path, part| path.join(part))
+}
+
 fn read(path: &Path) -> Vec<u8> {
     fs::read(path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
 }
@@ -98,15 +105,15 @@ fn parse_args(dir: &Path, args: &str) -> Run {
         match word {
             "-CAfile" => {
                 run.store
-                    .add_pem(&read(&dir.join(value())))
+                    .add_pem(&read(&under(dir, &value())))
                     .expect("CAfile");
             }
             "-certfile" => {
                 run.certificates.extend(
-                    Certificate::from_pem_all(&read(&dir.join(value()))).expect("certfile"),
+                    Certificate::from_pem_all(&read(&under(dir, &value()))).expect("certfile"),
                 );
             }
-            "-content" => run.content = Some(read(&dir.join(value()))),
+            "-content" => run.content = Some(read(&under(dir, &value()))),
             "-attime" => run.time = value().parse().expect("attime"),
             "-purpose" => run.purpose = Some(value()),
             flag => run.flags.push(flag.to_owned()),
@@ -181,7 +188,7 @@ fn verification_matches_both_oracles() {
                 panic!("bad verdict line: {line}");
             };
             let chain = fields.next().unwrap_or_default();
-            let bytes = read(&dir.join(name));
+            let bytes = read(&under(&dir, name));
             let message = if name.ends_with(".pem") {
                 ContentInfo::from_pem(&bytes)
             } else {
