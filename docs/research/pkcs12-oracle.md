@@ -36,7 +36,7 @@ What OpenSSL 4.1.1 and 3.5.10 write and read as PKCS #12 (RFC 7292, RFC 9579 for
 
 | What | 4.1.1 | oxi-ssl | Why |
 |---|---|---|---|
-| PBES2 over DES-EDE3-CBC, Camellia, ARIA, SM4 | reads and writes | `UnsupportedEncryption` | `Pbes2Cipher` holds AES-CBC only, as for PKCS #8 keys (`key-formats.md`); adding them changes that module |
+| PBES2 over DES-EDE3-CBC, Camellia, or ARIA (the fixtures), or any other cipher but AES-CBC | reads and writes | `UnsupportedEncryption` | `Pbes2Cipher` holds AES-CBC only, as for PKCS #8 keys (`key-formats.md`); adding them changes that module |
 | `-macalg sm3` | reads and writes | `UnsupportedMac` | oxi-ssl-hash has no SM3 |
 | An iteration count above 500,000 for one derivation, or 1,000,000 over the file | reads, however long it takes: 2^31 − 1 MAC iterations were still deriving after 10 s `[both]` | `TooManyIterations`, `WorkLimit`, in microseconds | `Limits`, which a caller raises; the file sets the work |
 | More than 10,000 safes and bags, nesting past 8, 16 MiB | reads | `TooManyBags`, `NestingTooDeep`, `TooLarge` | `Limits` |
