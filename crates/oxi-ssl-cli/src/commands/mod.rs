@@ -1,5 +1,6 @@
 //! The command table and the dispatcher.
 
+mod crl;
 mod dgst;
 mod dhparam;
 mod enc;
@@ -39,6 +40,10 @@ pub struct Command {
 
 /// Every standard command, in the order `help` lists them.
 pub const STANDARD: &[Command] = &[
+    Command {
+        name: "crl",
+        run: crl::run,
+    },
     Command {
         name: "dgst",
         run: dgst::run,
