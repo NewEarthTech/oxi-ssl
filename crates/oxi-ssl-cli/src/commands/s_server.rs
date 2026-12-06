@@ -1908,6 +1908,30 @@ mod tests {
     }
 
     #[test]
+    fn ffdhe_groups_reach_the_dhe_suites() {
+        let dhe = ["-brief", "-tls1_2", "-cipher", "DHE-RSA-AES128-GCM-SHA256"];
+        let ran = session(&server("rsa_pss_rsae", &dhe), &strings(&dhe), b"");
+        assert_eq!(
+            line(&ran.client_err, "Peer Temp Key"),
+            Some("DH, 2048 bits")
+        );
+        let mut client_args = strings(&dhe);
+        client_args.extend(strings(&["-groups", "ffdhe3072"]));
+        let ran = session(&server("rsa_pss_rsae", &dhe), &client_args, b"");
+        assert_eq!(
+            line(&ran.client_err, "Peer Temp Key"),
+            Some("DH, 3072 bits")
+        );
+        let mut server_args = dhe.to_vec();
+        server_args.extend(["-groups", "ffdhe3072"]);
+        let ran = session(&server("rsa_pss_rsae", &server_args), &strings(&dhe), b"");
+        assert_eq!(
+            line(&ran.client_err, "Peer Temp Key"),
+            Some("DH, 3072 bits")
+        );
+    }
+
+    #[test]
     fn key_logs_of_both_sides_match() {
         let dir = std::env::temp_dir().join(format!("oxi-ssl-keylog-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
