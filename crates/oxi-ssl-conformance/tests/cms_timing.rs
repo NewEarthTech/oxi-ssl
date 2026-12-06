@@ -24,9 +24,11 @@ use oxi_ssl::x509::Certificate;
 use oxi_ssl_conformance::kat::vectors_dir;
 
 /// Runs per side.
-const RUNS: usize = 15;
-/// The most the fastest runs of the two sides may differ by.
-const BOUND: f64 = 1.25;
+const RUNS: usize = 21;
+/// The most the fastest runs of the two sides may differ by: a busy
+/// machine (load 27 on 16 threads) gave up to 1.22 with 15 runs, and
+/// skipping the content's decryption on a bad side gives 4 or more.
+const BOUND: f64 = 1.5;
 /// The content: 512 KiB.
 const CONTENT_LEN: usize = 512 << 10;
 

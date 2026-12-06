@@ -638,16 +638,13 @@ impl KeyWrap {
         }
     }
 
-    /// The wrap `identifier` names, with the parameters it takes, or
-    /// `None`.
+    /// The wrap `identifier` names, or `None`. None of the wraps takes
+    /// parameters: RFC 3565 section 2.3.2 leaves AES's absent and RFC 3217
+    /// section 3 gives Triple-DES's as NULL, and NULL is taken as absent
+    /// for each, as both oracles take it for a KEK recipient.
     pub(crate) fn of(identifier: &AlgorithmIdentifier) -> Option<Self> {
         let wrap = Self::from_oid(identifier.oid())?;
-        let parameters_fit = match identifier.parameters() {
-            None => true,
-            Some([0x05, 0x00]) => wrap.entry().4 == WrapMode::DesEde3,
-            Some(_) => false,
-        };
-        parameters_fit.then_some(wrap)
+        matches!(identifier.parameters(), None | Some([0x05, 0x00])).then_some(wrap)
     }
 
     /// Wraps `key` under `kek`; the Triple-DES wrap draws its IV from
@@ -1053,16 +1050,139 @@ mod tests {
         );
     }
 
+    /// A key and its checksum, or the key with byte `even` of even parity
+    /// and the checksum of that key.
+    fn cek_icv(even: Option<usize>) -> Vec<u8> {
+        let mut cek: Vec<u8> = (0..24u8).map(odd_parity).collect();
+        if let Some(at) = even {
+            cek[at] ^= 1;
+        }
+        let checksum = Sha1::digest(&cek);
+        cek.extend_from_slice(&checksum[..8]);
+        cek
+    }
+
     #[test]
     fn the_triple_des_check_needs_the_checksum_and_every_parity_bit() {
-        let mut cek_icv: Vec<u8> = (0..24u8).map(odd_parity).collect();
-        let checksum = Sha1::digest(&cek_icv);
-        cek_icv.extend_from_slice(&checksum[..8]);
-        assert!(bool::from(des_check(&cek_icv)));
-        for at in [0, 23, 24, 31] {
-            let mut changed = cek_icv.clone();
+        assert!(bool::from(des_check(&cek_icv(None))));
+        for at in [24, 31] {
+            let mut changed = cek_icv(None);
             changed[at] ^= 1;
-            assert!(!bool::from(des_check(&changed)), "byte {at}");
+            assert!(!bool::from(des_check(&changed)), "checksum byte {at}");
         }
+        for at in [0, 23] {
+            assert!(!bool::from(des_check(&cek_icv(Some(at)))), "key byte {at}");
+        }
+    }
+
+    #[test]
+    fn a_triple_des_wrap_is_40_bytes() {
+        let kek = vec![0x15; 24];
+        for len in [16, 32, 48] {
+            assert_eq!(
+                KeyWrap::DesEde3.unwrap(&kek, &vec![0x5a; len]),
+                Err(Error::KeyUnwrap),
+                "{len}"
+            );
+        }
+    }
+
+    /// Each wrap takes a key-encryption key of its own length only: AES
+    /// key wrap would otherwise pick AES-128 for a 16-byte key under
+    /// id-aes256-wrap.
+    #[test]
+    fn a_key_wrap_refuses_a_kek_of_another_length() {
+        let kek = [3; 16];
+        let wrapped = KeyWrap::Aes128
+            .wrap(&kek, &[0x15; 16], &mut Fixed(Vec::new()))
+            .expect("wraps");
+        for (wrap, ..) in WRAPS {
+            if wrap.kek_len() != kek.len() {
+                assert_eq!(
+                    wrap.unwrap(&kek, &wrapped),
+                    Err(Error::InvalidKeyLength),
+                    "{wrap:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_wrap_takes_absent_or_null_parameters_only() {
+        for (wrap, ..) in WRAPS {
+            let oid = wrap.oid();
+            assert_eq!(
+                KeyWrap::of(&AlgorithmIdentifier::new(oid.clone())),
+                Some(wrap)
+            );
+            assert_eq!(
+                KeyWrap::of(&AlgorithmIdentifier::with_parameters(
+                    oid.clone(),
+                    vec![0x05, 0x00]
+                )),
+                Some(wrap)
+            );
+            assert_eq!(
+                KeyWrap::of(&AlgorithmIdentifier::with_parameters(oid, vec![0x04, 0x00])),
+                None
+            );
+        }
+    }
+
+    #[test]
+    fn a_content_key_of_another_length_is_refused() {
+        for row in &ROWS {
+            let cipher = row.cipher;
+            let identifier = cipher.identifier(&vec![9; cipher.iv_len()]);
+            let parameters = cipher.parameters(&identifier).expect("parameters");
+            let key = vec![7; cipher.key_len() - 8];
+            assert_eq!(
+                cipher.decrypt(&key, &parameters, b"", &[0; 32], &[0; 16]),
+                Err(Error::InvalidKeyLength),
+                "{}",
+                cipher.name()
+            );
+        }
+    }
+
+    /// RFC 5084 section 3.2: a GCM nonce, and a tag of 12 to 16 bytes.
+    #[test]
+    fn gcm_parameters_need_a_nonce_and_a_tag_of_12_to_16() {
+        let gcm = ContentCipher::Aes128Gcm;
+        let parameters = |nonce: &[u8], icv: u8| {
+            let mut fields = vec![0x04, u8::try_from(nonce.len()).expect("short")];
+            fields.extend_from_slice(nonce);
+            fields.extend_from_slice(&[0x02, 0x01, icv]);
+            let mut der = vec![0x30, u8::try_from(fields.len()).expect("short")];
+            der.extend_from_slice(&fields);
+            gcm.parameters(&AlgorithmIdentifier::with_parameters(gcm.oid(), der))
+                .map(|parameters| parameters.tag_len)
+        };
+        assert_eq!(parameters(&[1; 12], 12), Ok(12));
+        assert_eq!(parameters(&[1; 12], 16), Ok(16));
+        assert_eq!(parameters(&[1; 12], 11), Err(Error::InvalidParameters));
+        assert_eq!(parameters(&[1; 12], 8), Err(Error::InvalidParameters));
+        assert_eq!(parameters(&[1; 12], 17), Err(Error::InvalidParameters));
+        assert_eq!(parameters(&[], 16), Err(Error::InvalidParameters));
+    }
+
+    /// RFC 3211 section 2.3.1: the formatted key is padded to at least two
+    /// blocks, which no content key of a supported cipher falls short of.
+    #[test]
+    fn a_short_key_is_padded_to_two_blocks() {
+        let (kek, iv) = ([4; 16], [5; 16]);
+        let wrapped = pwri_wrap(
+            ContentCipher::Aes128Cbc,
+            &kek,
+            &iv,
+            &[6; 8],
+            &mut Fixed(vec![0; 32]),
+        )
+        .expect("wraps");
+        assert_eq!(wrapped.len(), 32);
+        assert_eq!(
+            *pwri_unwrap(ContentCipher::Aes128Cbc, &kek, &iv, &wrapped, 8).expect("unwraps"),
+            [6; 8]
+        );
     }
 }

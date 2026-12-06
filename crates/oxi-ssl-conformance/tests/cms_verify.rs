@@ -194,17 +194,25 @@ fn verification_matches_both_oracles() {
             let difference = DIFFERENCES.iter().find(|(v, part, oracle, _)| {
                 *v == version && name.contains(part) && chain == *oracle
             });
+            // A message REFUSED lists must be refused whenever the
+            // attributes are checked.
+            let refused = REFUSED
+                .iter()
+                .find(|(file, _, _)| *file == name)
+                .filter(|_| {
+                    !run.flags
+                        .iter()
+                        .any(|flag| flag == "-nosigs" || flag == "-no_attr_verify")
+                });
             let agrees = match (&result, verdict) {
-                (Ok(()), "OK") => true,
+                (Ok(()), "OK") => refused.is_none(),
                 (Ok(()), _) if difference.is_some() => {
                     differences += 1;
                     true
                 }
                 (Err(error), "FAIL") => same_outcome(error, chain, version),
                 (Err(error), "OK")
-                    if REFUSED
-                        .iter()
-                        .any(|(file, reason, _)| *file == name && error.reason() == *reason) =>
+                    if refused.is_some_and(|(_, reason, _)| error.reason() == *reason) =>
                 {
                     differences += 1;
                     true

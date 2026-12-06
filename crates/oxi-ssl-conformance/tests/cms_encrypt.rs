@@ -597,3 +597,69 @@ fn pkcs7_refuses_what_it_cannot_carry() {
         Some(oxi_ssl::cms::Error::UnsupportedAlgorithm)
     );
 }
+
+/// Authenticated attributes go into the tag (RFC 5083 section 2.2), and
+/// unprotected or unauthenticated ones ride along: oxi-ssl and both
+/// oracles decrypt such messages, and a changed authenticated attribute
+/// fails the tag.
+#[test]
+fn attributes_ride_along_and_authenticated_ones_are_checked() {
+    let dir = cms_dir();
+    let holders = holders(&dir);
+    let content = read(&dir.join("inputs/msg.txt"));
+    let content_type = oxi_ssl::cms::Attribute::single(
+        oxi_ssl::cms::oid::CONTENT_TYPE,
+        vec![
+            0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x07, 0x01,
+        ],
+    );
+    let unknown = oxi_ssl::cms::Attribute::single(
+        oxi_ssl::asn1::ObjectIdentifier::from_dotted("1.2.3.4"),
+        vec![0x04, 0x03, 0x61, 0x62, 0x63],
+    );
+    let spec = Spec::Holder("RSA", same);
+    let work = workdir("cms_encrypt_attributes");
+    for (cipher, authenticated) in [
+        (ContentCipher::Aes128Gcm, true),
+        (ContentCipher::Aes256Cbc, false),
+    ] {
+        let mut builder = EnvelopedDataBuilder::new(&content)
+            .cipher(cipher)
+            .recipient(Recipient::certificate(&holders.certificates["RSA"]))
+            .unprotected_attribute(unknown.clone());
+        if authenticated {
+            builder = builder.auth_attribute(content_type.clone());
+        }
+        let message = builder.build(&mut SystemRng).expect("built");
+        assert_eq!(decrypt_here(&message, &spec, &holders, &[], false), content);
+        let case = case("attributes", cipher, vec![spec.clone()]);
+        for oracle in oracles() {
+            let out = decrypt_there(&oracle, &work, &dir, &message, &case, &spec, &[]);
+            assert_eq!(out.as_deref(), Ok(content.as_slice()), "{cipher:?}");
+        }
+        if authenticated {
+            // The content-type attribute's value, data, made signedData:
+            // the tag no longer checks.
+            let mut bytes = message.to_ber().to_vec();
+            let value = [
+                0x31, 0x0b, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x07, 0x01,
+            ];
+            let at = bytes
+                .windows(value.len())
+                .position(|window| window == value)
+                .expect("the attribute's value");
+            bytes[at + 12] = 0x02;
+            let changed = ContentInfo::from_ber(&bytes).expect("reads");
+            let key = DecryptionKey::PrivateKey {
+                key: &holders.keys["RSA"],
+                certificate: Some(&holders.certificates["RSA"]),
+            };
+            assert_eq!(
+                changed
+                    .decrypt(&key, &DecryptOptions::default(), &mut SystemRng)
+                    .err(),
+                Some(oxi_ssl::cms::Error::BadDecrypt)
+            );
+        }
+    }
+}

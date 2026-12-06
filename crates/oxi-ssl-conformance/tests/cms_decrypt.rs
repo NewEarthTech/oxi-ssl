@@ -11,6 +11,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::process::Stdio;
 
 use oxi_ssl::asn1::{Reader, Tag, Writer};
 use oxi_ssl::cms::{
@@ -21,8 +22,8 @@ use oxi_ssl::hash::{Digest, Sha256};
 use oxi_ssl::pkcs::PrivateKey;
 use oxi_ssl::rand::Rng;
 use oxi_ssl::x509::Certificate;
-use oxi_ssl_conformance::hex;
 use oxi_ssl_conformance::kat::vectors_dir;
+use oxi_ssl_conformance::{hex, oracles};
 
 const VERSIONS: [&str; 2] = ["4.1.1", "3.5.10"];
 
@@ -169,15 +170,14 @@ fn decryption_matches_both_oracles() {
                     .and_then(|reasons| reasons.split(" | ").last())
                     .unwrap_or_default()
             };
-            let difference = DIFFERENCES.iter().find(|(part, oracle, reason, _)| {
-                name.contains(part)
-                    && oracle.split('|').any(|verdict| verdict == oracle_reason)
-                    && result.as_ref().err().map(Error::reason) == Some(*reason)
+            // A run DIFFERENCES lists must give the listed refusal.
+            let difference = DIFFERENCES.iter().find(|(part, oracle, _, _)| {
+                name.contains(part) && oracle.split('|').any(|verdict| verdict == oracle_reason)
             });
             let agrees = match (*verdict, &ours) {
-                _ if difference.is_some() => {
+                _ if let Some((_, _, reason, _)) = difference => {
                     differences += 1;
-                    true
+                    result.as_ref().err().map(Error::reason) == Some(*reason)
                 }
                 // The oracle wrote the plaintext: so must oxi-ssl.
                 ("OK", Ok(hash)) if plaintexts.contains(&rest[0].to_owned()) => *hash == rest[0],
@@ -458,4 +458,204 @@ fn a_key_agreement_originator_must_be_the_recipients_kind() {
         decrypt_with(&crafted, &key, false),
         Err(Error::KeyAgreement)
     );
+}
+
+/// `der` with each element `change` gives new contents for rewritten,
+/// every element around it written again for its new length. Primitive
+/// contents, an encrypted content among them, are left whole.
+fn rewrite(der: &[u8], change: &impl Fn(Tag, &[u8]) -> Option<Vec<u8>>) -> Vec<u8> {
+    let mut reader = Reader::new(der);
+    let mut writer = Writer::new();
+    while reader.peek_tag().expect("tag").is_some() {
+        let element = reader.read_element().expect("element");
+        let (tag, contents) = (element.tag(), element.contents());
+        let contents = match change(tag, contents) {
+            Some(changed) => changed,
+            None if tag.is_constructed() => rewrite(contents, change),
+            None => contents.to_vec(),
+        };
+        writer.element(tag, &contents);
+    }
+    writer.into_vec()
+}
+
+/// What each oracle writes for `cms` with `args` on `message`, from the
+/// fixture folder of `version`: its output, or its error text.
+fn ask_oracles(name: &str, message: &[u8], args: &[&str]) -> Vec<Result<Vec<u8>, String>> {
+    let work = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
+    fs::create_dir_all(&work).expect("work dir");
+    let (input, output) = (work.join("in.der"), work.join("out"));
+    fs::write(&input, message).expect("write");
+    oracles()
+        .iter()
+        .map(|oracle| {
+            let _ = fs::remove_file(&output);
+            let run = oracle
+                .command()
+                .current_dir(cms_dir("4.1.1"))
+                .args(["cms", "-binary", "-inform", "DER", "-in"])
+                .arg(&input)
+                .arg("-out")
+                .arg(&output)
+                .args(args)
+                .env("OPENSSL_CONF", "/dev/null")
+                .stdin(Stdio::null())
+                .output()
+                .expect("oracle runs");
+            if run.status.success() {
+                Ok(fs::read(&output).unwrap_or_default())
+            } else {
+                Err(String::from_utf8_lossy(&run.stderr).into_owned())
+            }
+        })
+        .collect()
+}
+
+/// RFC 5652 section 6.2.2 and 6.2.3: a key identifier may carry a date
+/// and an OtherKeyAttribute. 4.1.1's key agreement message by key
+/// identifier and its KEK message, given both: oxi-ssl and both oracles
+/// decrypt each, oxi-ssl writes each RecipientInfo back as read, and prints
+/// each as both oracles print it.
+#[test]
+fn key_identifier_attributes_are_kept_ignored_and_printed() {
+    let dir = cms_dir("4.1.1");
+    let content = read(&dir.join("inputs/msg.txt"));
+    // 20261206000000Z, and OtherKeyAttribute { 1.2.3.4, OCTET STRING "test" }.
+    let attributes = [
+        &[0x18, 0x0f][..],
+        b"20261206000000Z",
+        &[
+            0x30, 0x0b, 0x06, 0x03, 0x2a, 0x03, 0x04, 0x04, 0x04, b't', b'e', b's', b't',
+        ],
+    ]
+    .concat();
+    let one_octet_string = |contents: &[u8]| {
+        let mut reader = Reader::new(contents);
+        reader
+            .read_element()
+            .is_ok_and(|element| element.tag() == Tag::OCTET_STRING)
+            && reader.peek_tag().is_ok_and(|tag| tag.is_none())
+    };
+    for (file, args, tag) in [
+        (
+            "enc/forms/kari-keyid.der",
+            "-recip certs/ecdh.pem -inkey keys/ecdh.pem",
+            Tag::context_constructed(0),
+        ),
+        (
+            "enc/aes-128-cbc/kek.der",
+            "-secretkey 000102030405060708090a0b0c0d0e0f -secretkeyid 0102",
+            Tag::SEQUENCE,
+        ),
+    ] {
+        let bytes = rewrite(&read(&dir.join(file)), &|element, contents| {
+            (element == tag && one_octet_string(contents)).then(|| [contents, &attributes].concat())
+        });
+        let message = ContentInfo::from_ber(&bytes).expect("reads");
+        let infos = match message.content() {
+            Content::EnvelopedData(enveloped) => enveloped.recipient_infos(),
+            _ => panic!("{file}: not EnvelopedData"),
+        };
+        let kept = match &infos[0] {
+            RecipientInfo::KeyAgreement(kari) => {
+                kari.recipient_encrypted_keys()[0].key_attributes().to_vec()
+            }
+            RecipientInfo::Kek(kekri) => kekri.key_attributes().to_vec(),
+            _ => panic!("{file}: another recipient"),
+        };
+        assert_eq!(kept, attributes, "{file}");
+        let written: Vec<Vec<u8>> = infos.iter().map(RecipientInfo::to_der).collect();
+        assert_eq!(written, recipient_elements(&bytes), "{file}");
+        assert_eq!(
+            decrypt(&message, &parse_args(&dir, args)).as_deref(),
+            Ok(content.as_slice()),
+            "{file}"
+        );
+        let args: Vec<&str> = args.split_whitespace().collect();
+        for theirs in ask_oracles(
+            "cms_decrypt_key_attributes",
+            &bytes,
+            &[&["-decrypt"], &args[..]].concat(),
+        ) {
+            assert_eq!(theirs.as_deref(), Ok(content.as_slice()), "{file}");
+        }
+        let ours = message.print().expect("prints");
+        for theirs in ask_oracles("cms_decrypt_key_attributes", &bytes, &["-cmsout", "-print"]) {
+            assert_eq!(
+                String::from_utf8_lossy(&theirs.expect("prints")),
+                String::from_utf8_lossy(&ours),
+                "{file}"
+            );
+        }
+    }
+}
+
+/// RFC 3565 section 2.3.2 leaves an AES key wrap's parameters absent; NULL
+/// parameters are taken as absent, as both oracles take them for a KEK
+/// recipient.
+#[test]
+fn a_key_wraps_null_parameters_are_taken_as_absent() {
+    let dir = cms_dir("4.1.1");
+    let content = read(&dir.join("inputs/msg.txt"));
+    let aes128_wrap = [
+        0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x01, 0x05,
+    ];
+    let bytes = rewrite(
+        &read(&dir.join("enc/aes-128-cbc/kek.der")),
+        &|tag, contents| {
+            (tag == Tag::SEQUENCE && contents == aes128_wrap)
+                .then(|| [&aes128_wrap[..], &[0x05, 0x00]].concat())
+        },
+    );
+    let message = ContentInfo::from_ber(&bytes).expect("reads");
+    let args = "-secretkey 000102030405060708090a0b0c0d0e0f -secretkeyid 0102";
+    assert_eq!(
+        decrypt(&message, &parse_args(&dir, args)).as_deref(),
+        Ok(content.as_slice())
+    );
+    let args: Vec<&str> = args.split_whitespace().collect();
+    for theirs in ask_oracles(
+        "cms_decrypt_null_wrap",
+        &bytes,
+        &[&["-decrypt"], &args[..]].concat(),
+    ) {
+        assert_eq!(theirs.as_deref(), Ok(content.as_slice()));
+    }
+}
+
+/// RFC 5084 section 3.2: aes-ICVlen is 12 to 16. 4.1.1's crafted message
+/// with aes-ICVlen 8 for its 16-byte tag: both oracles decrypt it, and
+/// oxi-ssl refuses its parameters.
+#[test]
+fn a_gcm_icvlen_outside_12_to_16_is_refused() {
+    let dir = cms_dir("4.1.1");
+    let content = read(&dir.join("inputs/msg.txt"));
+    let gcm = [
+        0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x01, 0x06,
+    ];
+    let bytes = rewrite(
+        &read(&dir.join("enc/crafted/gcm-icvlen.der")),
+        &|tag, contents| {
+            (tag == Tag::SEQUENCE && contents.starts_with(&gcm)).then(|| {
+                let mut changed = contents.to_vec();
+                let last = changed.len() - 1;
+                changed[last] = 8;
+                changed
+            })
+        },
+    );
+    let message = ContentInfo::from_ber(&bytes).expect("reads");
+    let args = "-recip certs/RSA.pem -inkey keys/RSA.pem";
+    assert_eq!(
+        decrypt(&message, &parse_args(&dir, args)).map_err(|error| error.reason()),
+        Err("cipher parameter initialisation error")
+    );
+    let args: Vec<&str> = args.split_whitespace().collect();
+    for theirs in ask_oracles(
+        "cms_decrypt_icvlen",
+        &bytes,
+        &[&["-decrypt"], &args[..]].concat(),
+    ) {
+        assert_eq!(theirs.as_deref(), Ok(content.as_slice()));
+    }
 }

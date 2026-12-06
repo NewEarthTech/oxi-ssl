@@ -481,9 +481,6 @@ fn kek(kekri: &KekRecipientInfo, key: &[u8], key_len: usize) -> Attempt {
     let Some(wrap) = KeyWrap::of(&kekri.key_encryption_algorithm) else {
         return Attempt::Failed(Error::UnsupportedAlgorithm);
     };
-    if key.len() != wrap.kek_len() {
-        return Attempt::Failed(Error::KekUnwrap);
-    }
     match wrap.unwrap(key, &kekri.encrypted_key) {
         Ok(cek) if cek.len() == key_len => Attempt::Key(cek),
         Ok(_) => Attempt::Failed(Error::InvalidKeyLength),
