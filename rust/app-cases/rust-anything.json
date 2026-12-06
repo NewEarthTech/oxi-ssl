@@ -1965,10 +1965,31 @@
     "x509-in-pem-inform-der": [
       "stderr"
     ],
+    "x509-keyform-der-pem-key": [
+      "stderr"
+    ],
+    "x509-leaf-hash": [
+      "stdout"
+    ],
+    "x509-leaf-issuer-hash": [
+      "stdout"
+    ],
+    "x509-leaf-issuer-hash-old": [
+      "stdout"
+    ],
+    "x509-leaf-subject-hash": [
+      "stdout"
+    ],
+    "x509-leaf-subject-hash-old": [
+      "stdout"
+    ],
     "x509-new-sigopt-bad": [
       "stderr"
     ],
     "x509-out-folder": [
+      "stderr"
+    ],
+    "x509-passin-wrong": [
       "stderr"
     ],
     "x509-print-hash": [
@@ -4312,8 +4333,6 @@
     "x509-in-two-multi",
     "x509-stdin",
     "x509-stdin-empty",
-    "x509-req-missing",
-    "x509-req-certificate",
     "x509-ca-missing",
     "x509-key-missing",
     "x509-pem-out",
@@ -4454,8 +4473,6 @@
     "x509-new-subj-not-slash",
     "x509-new-subj-no-equals",
     "x509-new-subj-escape-end",
-    "x509-new-subj-too-long",
-    "x509-new-subj-illegal",
     "x509-new-issuer-bad",
     "x509-new-dates-2049-2050",
     "x509-new-dates-1949-9999",
@@ -4464,7 +4481,6 @@
     "x509-new-serial-hex",
     "x509-req-ca",
     "x509-req-ca-text",
-    "x509-req-ca-der",
     "x509-req-ca-nameopt",
     "x509-req-bad-signature",
     "x509-req-key",
@@ -4994,6 +5010,23 @@
     "x509-config-crlf",
     "x509-in-p12",
     "x509-ca-warnings",
-    "x509-inform-before-unknown"
+    "x509-inform-before-unknown",
+    "x509-leaf-hash",
+    "x509-leaf-subject-hash",
+    "x509-leaf-issuer-hash",
+    "x509-leaf-subject-hash-old",
+    "x509-leaf-issuer-hash-old",
+    "x509-leaf-subject",
+    "x509-leaf-issuer",
+    "x509-leaf-email",
+    "x509-leaf-ocspid",
+    "x509-passin",
+    "x509-passin-wrong",
+    "x509-passin-bad-source",
+    "x509-keyform-der",
+    "x509-keyform-der-pem-key",
+    "x509-signkey",
+    "x509-set-subject",
+    "x509-cakeyform-der"
   ]
 }

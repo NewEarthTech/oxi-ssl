@@ -9029,6 +9029,10 @@
       "digest": "589a3b86ec4adbfee8e37991dfc8dc39e7ce8ab73d272c091f75b653dd2c1f61",
       "wild": []
     },
+    "x509-cakeyform-der": {
+      "digest": "6180c9ec6d6c1ff119f6ac2516c9e84849866f2ba3c89731d59f576af66a677d",
+      "wild": []
+    },
     "x509-caserial-without-ca": {
       "digest": "5f96af0477b105f3b7cd1567f0b96bc288a547d5dfa3e675409a5738ce804666",
       "wild": []
@@ -11313,6 +11317,50 @@
       "digest": "182c9dce81c7d96f35bcb86b7c838e46810d826e71ed0d4dfc56061c1bbe3f69",
       "wild": []
     },
+    "x509-keyform-der": {
+      "digest": "f3f88cb038df0b426a8cfd5b27593b8288c7b1a58a518aa30ceb66047e538525",
+      "wild": []
+    },
+    "x509-keyform-der-pem-key": {
+      "digest": "67c8cb25b13120405e2a19a4bfc404778d73572fd8875e98eb4e09ba9ee45527",
+      "wild": []
+    },
+    "x509-leaf-email": {
+      "digest": "b42aeb1c02c5c5f1eb0b96ce6a90659b64849672aca0147e657767c168d4710f",
+      "wild": []
+    },
+    "x509-leaf-hash": {
+      "digest": "f651989dab12fd164e5a962960810dfb857a91cce631dc9f359a7d032c4f6a86",
+      "wild": []
+    },
+    "x509-leaf-issuer": {
+      "digest": "adbe5076c01a7ef54c7cde7eea5290484b6e4bdc5ef552dd2786e63fa9c7eec1",
+      "wild": []
+    },
+    "x509-leaf-issuer-hash": {
+      "digest": "c3d6b83fd63fff8ee5e89b1ce1b436606b8676bc554b28e43291ab3c219dda34",
+      "wild": []
+    },
+    "x509-leaf-issuer-hash-old": {
+      "digest": "59844b04a8344710f98d2eb3d8c4ac126b8f725d2576bd5ab1e01e9f8a3dbd6c",
+      "wild": []
+    },
+    "x509-leaf-ocspid": {
+      "digest": "a4b0d2b8f79ca602d047d721fa7c7713cc558ebb1498ee2e4f3ebb231eb608ab",
+      "wild": []
+    },
+    "x509-leaf-subject": {
+      "digest": "a099302f0d21e64b0eef182e052813065bc41f3e27a2dcd859dceff958dcfee5",
+      "wild": []
+    },
+    "x509-leaf-subject-hash": {
+      "digest": "c1a454a4126aa7d5c2f815ad34d31451e1433b70052818c0e591e4ee94762eb1",
+      "wild": []
+    },
+    "x509-leaf-subject-hash-old": {
+      "digest": "6cc94a884dcf54ac52111e3f97fa782f970fd997531aafa540de4770741f91bb",
+      "wild": []
+    },
     "x509-modulus-ec": {
       "digest": "e0ae36943137aa3d72a10bbc9c30f200c643a46f51c48bc7c99ee6a540ebbff3",
       "wild": []
@@ -11483,6 +11531,18 @@
     },
     "x509-out-folder": {
       "digest": "932f288f9d7918011cf7806091145f10d0d71b7e46fb320cebc637735b52c9d3",
+      "wild": []
+    },
+    "x509-passin": {
+      "digest": "d5007643c1e52a07448f30a9a1d85c828ab7588fbec787257802e4e185f9c2b9",
+      "wild": []
+    },
+    "x509-passin-bad-source": {
+      "digest": "ea607c3d2d208f63eb35b324c3350a26720793669bf3ff5cd5ad5df22f884c66",
+      "wild": []
+    },
+    "x509-passin-wrong": {
+      "digest": "677fa39a3f2c66e0eafebb379aabb1032968492db2c22accfc731e46c502efc1",
       "wild": []
     },
     "x509-pem-out": {
@@ -11729,6 +11789,10 @@
       "digest": "e87a211962e6ecfec713a89093a50a51938384901c60b588153fbd517b808a30",
       "wild": []
     },
+    "x509-set-subject": {
+      "digest": "77de09122583d511099de7020d2809923d58f417d9a32403a1ad61f06276c842",
+      "wild": []
+    },
     "x509-setalias-alias": {
       "digest": "0c3cefb68f59e1c999263bea2a226eb53ba602b5665d5c1b912a84f99e3cb575",
       "wild": []
@@ -11783,6 +11847,10 @@
     },
     "x509-signing-only-subj": {
       "digest": "754a5889886d9975f010bd8b6bd0216362aa260cc418e6a774e34d3fef33fd40",
+      "wild": []
+    },
+    "x509-signkey": {
+      "digest": "23fb1b82b08d8c591abdd19fe230e24d7da317ebd57c7f70fddd3237b9f2e813",
       "wild": []
     },
     "x509-stdin": {
