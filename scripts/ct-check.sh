@@ -26,7 +26,8 @@
 # the scan that roots each callee, so a scan without strict-calls shows what
 # turning it on would take.
 #
-# With scan names as arguments (ct-check.sh rand kdfs), only those scans run.
+# With scan names as arguments (ct-check.sh rand kdfs), only those scans run;
+# `draws` and `selftest`, below, may be named as well.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-4}"
@@ -68,8 +69,14 @@ done
 # code a scan roots. It runs with the scans, or alone when named.
 draws=no
 [ "$#" -eq 0 ] && draws=yes
+# `selftest` names the scanner's self-test (scripts/ct-selftest.py), whose
+# probes each show one thing ct-taint.py must report or leave alone, on both
+# targets. It runs before the scans, or alone when named.
+selftest=no
+[ "$#" -eq 0 ] && selftest=yes
 for name in "$@"; do
   [ "$name" = draws ] && { draws=yes; continue; }
+  [ "$name" = selftest ] && { selftest=yes; continue; }
   [ -n "${packages[$name]:-}" ] || { echo "ct-check: no scan named $name"; exit 1; }
 done
 
@@ -78,7 +85,9 @@ done
 needed=" ${packages[*]} "
 if [ "$#" -gt 0 ]; then
   wanted=()
-  for name in "$@"; do [ "$name" = draws ] || wanted+=("${packages[$name]}"); done
+  for name in "$@"; do
+    [ "$name" = draws ] || [ "$name" = selftest ] || wanted+=("${packages[$name]}")
+  done
   needed=" $(cargo metadata -q --format-version 1 --no-deps | python3 -c '
 import json, sys
 meta = json.load(sys.stdin)
@@ -94,6 +103,9 @@ print(" ".join(sorted(seen)))
 fi
 
 status=0
+if [ "$selftest" = yes ]; then
+  python3 scripts/ct-selftest.py || { echo "ct-check: the scanner's self-test failed"; status=1; }
+fi
 for target in riscv64gc-unknown-linux-gnu x86_64-unknown-linux-gnu; do
   grep -qx "$target" <<<"$installed" ||
     { echo "ct-check: install the $target target with rustup"; exit 1; }

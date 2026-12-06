@@ -13,13 +13,14 @@
 # Plants the table marks with "-" are expected misses, listed with the part
 # of the library that owns them.
 #
-# It first runs the scanner's self-test (scripts/ct-selftest.py), whose
-# probes each show one thing the scanner must catch or leave alone.
+# Without scan names, ct-check.sh first runs the scanner's self-test
+# (scripts/ct-selftest.py), whose failure fails the gate as a scan error.
 #
 # With --mutants first, it then rescans the planted copy with each mutant of
 # the scanner that `ct-selftest.py --list-mutants --gate` names, each with
 # one check deleted, and fails if a mutant leaves no plant failing that
-# passed with the scanner as it is.
+# passed with the scanner as it is; these rescans name every scan, so that
+# only the plants, not the self-test, can catch a mutant.
 #
 # It rebuilds every scanned crate for both targets, so it is not part of
 # scripts/check.sh. With scan names as arguments (ct-coverage.sh rand
@@ -34,7 +35,6 @@ if [ "${1:-}" = "--mutants" ]; then
   shift
 fi
 status=0
-python3 scripts/ct-selftest.py || status=1
 work="$PWD/target/ct-coverage"
 copy="$work/tree"
 rm -rf "$copy"
@@ -51,9 +51,11 @@ python3 scripts/ct-plants.py match "$work/lines.tsv" "$work/scan.log" "$@" | tee
 failures() { grep -E '^(\S+ .*(MISSED|FLAGGED|ANCHOR)|scan error:)' "$1" | sort -u || true; }
 failures "$work/match.txt" >"$work/failures.txt"
 cp "$copy/scripts/ct-taint.py" "$work/ct-taint.py"
+named=("$@")
+[ "$#" -gt 0 ] || named=($(basename -s .scan scripts/ct-scans/*.scan))
 for name in $(python3 scripts/ct-selftest.py --list-mutants --gate); do
   python3 scripts/ct-selftest.py --mutant "$name" "$copy/scripts/ct-taint.py"
-  (cd "$copy" && ./scripts/ct-check.sh "$@") >"$work/scan-$name.log" 2>&1 || true
+  (cd "$copy" && ./scripts/ct-check.sh "${named[@]}") >"$work/scan-$name.log" 2>&1 || true
   python3 scripts/ct-plants.py match "$work/lines.tsv" "$work/scan-$name.log" "$@" \
     >"$work/match-$name.txt" || true
   caught=$(failures "$work/match-$name.txt" | comm -13 "$work/failures.txt" - |
