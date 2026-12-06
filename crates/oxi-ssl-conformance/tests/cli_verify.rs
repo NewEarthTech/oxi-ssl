@@ -1,6 +1,7 @@
 //! Differential tests of the `oxi-ssl verify` command against the
 //! `openssl` oracles: every run of the path-validation fixtures
 //! (`vectors/oracle/4.1.1/x509-path/`) and a sample of x509-limbo chains go
+//! and every revocation run of the CRL fixtures (`x509-crl/`) go
 //! through `oxi-ssl verify` and each oracle on the same files, and must
 //! give the same exit status, stdout, and stderr (the oracle's error-stack
 //! lines dropped, which oxi-ssl does not print) wherever the oracles agree
@@ -40,12 +41,7 @@ const THREADS: usize = 4;
 const LIMBO_STRIDE: usize = 20;
 
 /// Options `oxi-ssl verify` does not take, with why.
-const UNSUPPORTED: [(&str, &str); 4] = [
-    ("-x509_strict", "no strict mode in the X.509 library"),
-    ("-crl_check", "CRLs come with X.509 part 3"),
-    ("-crl_check_all", "CRLs come with X.509 part 3"),
-    ("-no_check_time", "the X.509 library always checks dates"),
-];
+const UNSUPPORTED: [(&str, &str); 1] = [("-x509_strict", "no strict mode in the X.509 library")];
 
 /// Runs where oxi-ssl prints otherwise than both oracles: the run's label
 /// (a fixture case, with `#expired` or `#policy` for a variant, or a limbo
@@ -126,6 +122,16 @@ const DIFFERENCES: &[(&str, &str, &str)] = &[
         "errors/duplicate-subject-alt-name*",
         "",
         "RFC 5280 4.2: a certificate MUST NOT include an extension twice, so the X.509 library refuses to read it and the command says it cannot decode the file; both oracles read it and find no issuer (20)",
+    ),
+    (
+        "revocation/issuer/alternate-key-unvalidated",
+        "",
+        "OpenSSL validates a CRL issuer's own path through the verify callback, so verify prints that path's errors, each error line prefixed [CRL path], before the 54; the X.509 library's report gives the CRL path's failure as the 54 alone, with no events for the CRL path",
+    ),
+    (
+        "revocation/issuer/leaf-anchor-issuer-clean",
+        "-partial_chain",
+        "with -partial_chain a target the trust store holds is a trust anchor and ends the path, so -show_chain prints it alone; both oracles build on to its issuer in the store and print both, with the same verdict",
     ),
     (
         "bettertls::nameconstraints::*",
@@ -227,6 +233,7 @@ enum Source {
     Fixture,
     Expired,
     Policy,
+    Revocation,
     Limbo,
 }
 
@@ -236,6 +243,7 @@ impl Source {
             Self::Fixture => "fixtures, as recorded, -show_chain",
             Self::Expired => "fixtures, all expired",
             Self::Policy => "fixtures, unmet -explicit_policy, -policy_print",
+            Self::Revocation => "CRL fixtures, as recorded, -show_chain",
             Self::Limbo => "x509-limbo, one case in 20",
         }
     }
@@ -249,23 +257,14 @@ struct Run {
     args: Vec<String>,
 }
 
-/// The fixture runs of `verdicts.tsv` in their three variants, the
-/// variant's options put before the targets.
-fn fixture_runs() -> Vec<Run> {
-    let root = vectors_dir().join("oracle/4.1.1/x509-path");
+/// The runs of a fixture folder's `verdicts.tsv`, once for each variant
+/// given, the variant's options put before the targets.
+fn verdict_runs(folder: &str, variants: &[(Source, &str, &[&str])]) -> Vec<Run> {
+    let root = vectors_dir().join("oracle/4.1.1").join(folder);
     let path = root.join("verdicts.tsv");
     let text = fs::read_to_string(&path).unwrap_or_else(|err| panic!("{}: {err}", path.display()));
-    let variants: [(Source, &str, &[&str]); 3] = [
-        (Source::Fixture, "", &["-show_chain"]),
-        (Source::Expired, "#expired", &["-attime", "4102444800"]),
-        (
-            Source::Policy,
-            "#policy",
-            &["-explicit_policy", "-policy", "1.2.3.999", "-policy_print"],
-        ),
-    ];
     let mut runs = Vec::new();
-    for (source, suffix, extra) in variants {
+    for &(source, suffix, extra) in variants {
         for line in text.lines() {
             let mut fields = line.split('\t');
             let (Some(case), Some(args)) = (fields.next(), fields.next()) else {
@@ -285,9 +284,30 @@ fn fixture_runs() -> Vec<Run> {
     runs
 }
 
+/// The path-validation fixture runs in their three variants, and the CRL
+/// fixture runs as recorded.
+fn fixture_runs() -> Vec<Run> {
+    let variants: [(Source, &str, &[&str]); 3] = [
+        (Source::Fixture, "", &["-show_chain"]),
+        (Source::Expired, "#expired", &["-attime", "4102444800"]),
+        (
+            Source::Policy,
+            "#policy",
+            &["-explicit_policy", "-policy", "1.2.3.999", "-policy_print"],
+        ),
+    ];
+    let mut runs = verdict_runs("x509-path", &variants);
+    runs.extend(verdict_runs(
+        "x509-crl",
+        &[(Source::Revocation, "", &["-show_chain"])],
+    ));
+    runs
+}
+
 /// Where the target files start: after the last option and its value.
 fn targets_start(args: &[String]) -> usize {
-    const VALUED: [&str; 14] = [
+    const VALUED: [&str; 15] = [
+        "-CRLfile",
         "-CAfile",
         "-trusted",
         "-CApath",

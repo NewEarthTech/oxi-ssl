@@ -1,24 +1,23 @@
 //! `verify`: check certificate chains (openssl-verify(1)).
 //!
 //! The options are read in order, and some act where they stand, as the
-//! oracle's do: `-untrusted` and `-trusted` load their files, `-CApath`
-//! must name a folder, and `-purpose`, `-policy`, `-verify_name`,
+//! oracle's do: `-untrusted`, `-trusted` and `-CRLfile` load their files,
+//! `-CApath` must name a folder, and `-purpose`, `-policy`, `-verify_name`,
 //! `-nameopt` and the identities are checked. Then `-trusted` is refused
 //! beside `-CAfile`, `-CApath` or `-CAstore`, and the trust store is
-//! loaded: `-trusted` alone, or `-CAfile`, `-CApath` and `-CAstore`, the
-//! first two falling back to their defaults unless `-no-CAfile` or
-//! `-no-CApath` says not to. Each certificate file, or stdin when none is
+//! loaded: the `-CRLfile` CRLs first, so they rank ahead of the others as
+//! OpenSSL ranks them, then `-trusted` alone, or `-CAfile`, `-CApath` and
+//! `-CAstore`, the first two falling back to their defaults unless
+//! `-no-CAfile` or `-no-CApath` says not to. Each certificate file, or stdin when none is
 //! given, is then verified by `verify_report` under
 //! [`Continuation::Verify`], which goes on past the errors `openssl
 //! verify` goes on past, and its errors are printed in the order the
 //! report gives them. The exit status is 2 when any file fails.
 //!
-//! Not here: CRLs (`-CRLfile`, `-crl_check`, `-crl_check_all`,
-//! `-crl_download`, `-extended_crl`, `-use_deltas`), which come with the
-//! X.509 library's revocation support; `-x509_strict`, `-no_check_time`,
-//! `-allow_proxy_certs`, the Suite B modes and `-vfyopt`, which the
-//! library has no setting for; `-policy` by object name; and the provider
-//! options (docs/research/cli-verify.md).
+//! Not here: `-crl_download`, which needs an HTTP client; `-x509_strict`,
+//! `-allow_proxy_certs`, the Suite B modes and `-vfyopt`, which the library
+//! has no setting for; `-policy` by object name; and the provider options
+//! (docs/research/cli-verify.md).
 
 use std::borrow::Cow;
 use std::io::{ErrorKind, Read};
@@ -27,9 +26,9 @@ use std::path::{Path, PathBuf};
 use oxi_ssl::asn1::{DateTime, Integer, ObjectIdentifier, Reader, Tag};
 use oxi_ssl::x509::name::{NameFlags, NameOptions, object_name};
 use oxi_ssl::x509::{
-    Certificate, Continuation, NameContext, Origin, PolicyQualifier, PolicySets, Purpose,
-    ReferenceIdentity, TrustStore, ValidPolicy, VerifyErrorKind, VerifyEvent, VerifyOptions,
-    VerifyReport, date_time_from_unix, verify_report,
+    CRL_PEM_LABEL, Certificate, Continuation, CrlCheck, NameContext, Origin, PolicyQualifier,
+    PolicySets, Purpose, ReferenceIdentity, TrustStore, ValidPolicy, VerifyErrorKind, VerifyEvent,
+    VerifyOptions, VerifyReport, date_time_from_unix, verify_report,
 };
 
 use super::{strerror, usage_error};
@@ -81,6 +80,11 @@ const SPEC: Spec = Spec {
             Value::InFile,
             "A file of untrusted certificates",
         ),
+        Entry::opt(
+            "CRLfile",
+            Value::InFile,
+            "File containing one or more CRL's (in PEM format) to load",
+        ),
         Entry::flag(
             "show_chain",
             "Display information about the certificate chain",
@@ -105,6 +109,8 @@ const SPEC: Spec = Spec {
         Entry::opt("verify_ip", Value::Str, "expected peer IP address"),
         Entry::flag("ignore_critical", "permit unhandled critical extensions"),
         Entry::flag("issuer_checks", "(deprecated)"),
+        Entry::flag("crl_check", "check leaf certificate revocation"),
+        Entry::flag("crl_check_all", "check full chain revocation"),
         Entry::flag("policy_check", "perform rfc5280 policy checks"),
         Entry::flag(
             "explicit_policy",
@@ -112,6 +118,8 @@ const SPEC: Spec = Spec {
         ),
         Entry::flag("inhibit_any", "set policy variable inhibit-any-policy"),
         Entry::flag("inhibit_map", "set policy variable inhibit-policy-mapping"),
+        Entry::flag("extended_crl", "enable extended CRL features"),
+        Entry::flag("use_deltas", "use delta CRLs"),
         Entry::flag("policy_print", "print policy processing diagnostics"),
         Entry::flag("check_ss_sig", "check root CA self-signatures"),
         Entry::flag("trusted_first", "search trust store first (default)"),
@@ -120,6 +128,7 @@ const SPEC: Spec = Spec {
             "accept chains anchored by intermediate trust-store CAs",
         ),
         Entry::flag("no_alt_chains", "(deprecated)"),
+        Entry::flag("no_check_time", "ignore certificate validity time"),
         Entry::Param(
             "cert",
             "Certificate(s) to verify (optional; stdin used otherwise)",
@@ -137,9 +146,12 @@ struct Trust<'a> {
     ca_store: Option<&'a [u8]>,
     no_ca_file: bool,
     no_ca_path: bool,
-    /// The certificates of every `-trusted`, loaded as each was read; when
-    /// any was given, they are the whole store.
-    trusted: Option<TrustStore>,
+    /// The contents of every `-trusted`, read and checked as each was
+    /// given; when any was given, they are the whole store.
+    trusted: Option<Vec<Vec<u8>>>,
+    /// The contents of every `-CRLfile`, read and checked as each was
+    /// given.
+    crls: Vec<Vec<u8>>,
 }
 
 /// The reference identities: the last of each kind given counts, as each
@@ -252,9 +264,10 @@ fn option<'a>(
                 .ok_or(Stop(1))?;
         }
         "trusted" => {
-            let store = request.trust.trusted.get_or_insert_with(TrustStore::new);
-            load_trusted(value, store, io)?;
+            let contents = load_trusted(value, io)?;
+            request.trust.trusted.get_or_insert_default().push(contents);
         }
+        "CRLfile" => request.trust.crls.push(load_crls(value, io)?),
         "CAfile" => request.trust.ca_file = Some(value),
         "CApath" => request.trust.ca_path = Some(value),
         "CAstore" => request.trust.ca_store = Some(value),
@@ -306,6 +319,11 @@ fn option<'a>(
         }
         "verify_ip" => request.identities.ip = Some(identity(text, ReferenceIdentity::ip)?),
         "ignore_critical" => options.ignore_critical = true,
+        "crl_check" if options.crl_check != CrlCheck::All => options.crl_check = CrlCheck::Target,
+        "crl_check_all" => options.crl_check = CrlCheck::All,
+        "use_deltas" => options.use_deltas = true,
+        "extended_crl" => options.extended_crl = true,
+        "no_check_time" => options.no_check_time = true,
         "policy_check" => request.policy_option = true,
         "explicit_policy" => {
             options.explicit_policy = true;
@@ -445,18 +463,59 @@ fn load_certificates(name: &[u8], what: &str, io: &mut Io<'_>) -> Result<Vec<Cer
     Ok(found)
 }
 
-/// Adds `-trusted`'s certificates to `store`, with their trust settings.
-fn load_trusted(name: &[u8], store: &mut TrustStore, io: &mut Io<'_>) -> Result<(), Stop> {
-    const WHAT: &str = "trusted certificates";
-    let bytes = read_file(&store_path(name), name, WHAT, io)?;
-    // A certificate the store holds already adds nothing, so whether the
-    // file holds any is asked of a store of its own.
-    if TrustStore::new().add_ca_file_contents(&bytes).unwrap_or(0) == 0 {
-        say!(io.stderr, "Could not find or decode ", WHAT, " from ", name);
+/// Reads a `-trusted` file, which must hold a certificate. Its CRLs are
+/// dropped: `-trusted` reads certificates only.
+fn load_trusted(name: &[u8], io: &mut Io<'_>) -> Result<Vec<u8>, Stop> {
+    load_into_store(name, "trusted certificates", io, |store, bytes| {
+        store.add_ca_file_contents(&without_crls(bytes))
+    })
+    .map(|bytes| without_crls(&bytes).into_owned())
+}
+
+/// PEM text without its CRL blocks, or the bytes as they are when they
+/// are not PEM or do not decode.
+fn without_crls(bytes: &[u8]) -> Cow<'_, [u8]> {
+    if !is_pem(bytes) {
+        return Cow::Borrowed(bytes);
+    }
+    match oxi_ssl::pem::decode_all(bytes) {
+        Ok(blocks) => Cow::Owned(
+            blocks
+                .iter()
+                .filter(|block| block.label() != CRL_PEM_LABEL)
+                .flat_map(|block| {
+                    oxi_ssl::pem::encode(block.label(), block.contents())
+                        .as_bytes()
+                        .to_vec()
+                })
+                .collect(),
+        ),
+        Err(_) => Cow::Borrowed(bytes),
+    }
+}
+
+/// Reads a `-CRLfile`, which must hold a CRL.
+fn load_crls(name: &[u8], io: &mut Io<'_>) -> Result<Vec<u8>, Stop> {
+    load_into_store(name, "other CRLs", io, |store, bytes| {
+        store.add_crl_file_contents(bytes)
+    })
+}
+
+/// Reads a file the store will take, checking it holds something by
+/// adding it to a store of its own, since a store that holds a
+/// certificate or CRL already adds nothing for it.
+fn load_into_store(
+    name: &[u8],
+    what: &str,
+    io: &mut Io<'_>,
+    add: impl Fn(&mut TrustStore, &[u8]) -> Result<usize, oxi_ssl::x509::Error>,
+) -> Result<Vec<u8>, Stop> {
+    let bytes = read_file(&store_path(name), name, what, io)?;
+    if add(&mut TrustStore::new(), &bytes).unwrap_or(0) == 0 {
+        say!(io.stderr, "Could not find or decode ", what, " from ", name);
         return Err(Stop(1));
     }
-    let _ = store.add_ca_file_contents(&bytes);
-    Ok(())
+    Ok(bytes)
 }
 
 /// The file `openssl verify` reads with no `-CAfile`: `SSL_CERT_FILE`, or
@@ -488,24 +547,33 @@ fn default_dirs() -> Vec<PathBuf> {
     }
 }
 
-/// The trust store: `-trusted`'s alone, or `-CAfile`, `-CApath` and
-/// `-CAstore`, the first two in their default forms unless told not to. A
-/// default that does not load adds nothing.
+/// The trust store: the `-CRLfile` CRLs, then `-trusted`'s certificates
+/// alone, or `-CAfile`, `-CApath` and `-CAstore`, the first two in their
+/// default forms unless told not to. A default that does not load adds
+/// nothing.
 fn load_store(trust: &Trust<'_>, io: &mut Io<'_>) -> Result<TrustStore, Stop> {
-    if let Some(trusted) = &trust.trusted {
-        return Ok(trusted.clone());
-    }
     let mut store = TrustStore::new();
+    for crls in &trust.crls {
+        let _ = store.add_crl_file_contents(crls);
+    }
+    if let Some(trusted) = &trust.trusted {
+        for contents in trusted {
+            let _ = store.add_ca_file_contents(contents);
+        }
+        return Ok(store);
+    }
     match trust.ca_file {
         Some(name) => {
-            let loaded = std::fs::read(opts::path(name))
-                .ok()
-                .and_then(|bytes| store.add_ca_file_contents(&bytes).ok())
-                .is_some_and(|added| added > 0);
-            if !loaded {
+            // The file loads when it holds a certificate or a CRL, which a
+            // store of its own counts.
+            let bytes = std::fs::read(opts::path(name)).unwrap_or_default();
+            let mut probe = TrustStore::new();
+            let certificates = probe.add_ca_file_contents(&bytes).unwrap_or(0);
+            if certificates + probe.crls().count() == 0 {
                 say!(io.stderr, "Error loading file ", name);
                 return Err(Stop(1));
             }
+            let _ = store.add_ca_file_contents(&bytes);
         }
         None if !trust.no_ca_file => {
             if let Some(bytes) = default_file().and_then(|path| std::fs::read(path).ok()) {
@@ -534,9 +602,7 @@ fn load_store(trust: &Trust<'_>, io: &mut Io<'_>) -> Result<TrustStore, Stop> {
                 say!(io.stderr, "Error loading store URI ", name);
                 return Err(Stop(1));
             };
-            for certificate in certificates(&bytes) {
-                store.add(certificate);
-            }
+            let _ = store.add_ca_file_contents(&bytes);
         }
     }
     Ok(store)

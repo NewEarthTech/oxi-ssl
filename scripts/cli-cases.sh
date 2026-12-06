@@ -551,6 +551,13 @@ enc_fixtures() {
 #   as the 4.1.1 folder holds them: every post-quantum family, Ed448,
 #   ECDSA, RSA, mixed, five that fail, a policy mapping, and a root
 #   without keyCertSign.
+# - crl/: revocation fixtures of scripts/x509-crl-fixtures.sh as the 4.1.1
+#   folder holds them (a revoked leaf and intermediate, CRL dates and
+#   -no_check_time, a CRL issuer without cRLSign, a critical CRL
+#   extension, a delta CRL, CRLs by reason, an indirect CRL, CRLs in
+#   -CAfile and -CApath, ML-DSA and SLH-DSA CRLs), and crl/int.crl.der,
+#   the leaf-revoked case's int.crl.pem in DER, and crl/root-and-crl.pem,
+#   its root and that CRL in one file.
 # - limbo/<case>/: x509-limbo chains from the vectors (trusted.pem,
 #   untrusted.pem when the case has intermediates, peer.pem).
 verify_fixtures() {
@@ -568,6 +575,15 @@ verify_fixtures() {
     mkdir -p "$dir/xp/$fixture"
     cp "$vectors/oracle/4.1.1/x509-path/$fixture"/*.pem "$dir/xp/$fixture/"
   done
+  for fixture in basic/good basic/leaf-revoked basic/int-revoked basic/no-crl basic/remove-from-crl \
+    time/expired time/not-yet-valid time/no-check-time issuer/no-crl-sign crit/ignore-critical \
+    delta/base-and-delta reasons/all-listed scope/indirect sources/cafile-crl sources/capath \
+    sources/crlfile-before-cafile family/ML-DSA-65 family/SLH-DSA-SHAKE-128f; do
+    mkdir -p "$dir/crl/$fixture"
+    cp -R "$vectors/oracle/4.1.1/x509-crl/revocation/$fixture/." "$dir/crl/$fixture/"
+  done
+  "$oracle" crl -in "$dir/crl/basic/leaf-revoked/int.crl.pem" -outform DER -out "$dir/crl/int.crl.der"
+  cat "$dir/crl/basic/leaf-revoked/trusted.pem" "$dir/crl/basic/leaf-revoked/int.crl.pem" >"$dir/crl/root-and-crl.pem"
   for id in cve::cve-2024-0567 rfc5280::nc::permitted-dns-mismatch rfc5280::nc::excluded-ipv4-match \
     rfc5280::validity::expired-intermediate; do
     limbo_case "$vectors/x509-limbo" "$id" "$dir/limbo/${id//::/-}"

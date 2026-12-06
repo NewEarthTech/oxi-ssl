@@ -1,0 +1,4 @@
+CN=leaf
+error 23 at 0 depth lookup: certificate revoked
+error verify/crl/time/no-check-time/leaf.pem: verification failed
+[..]

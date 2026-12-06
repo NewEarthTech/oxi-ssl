@@ -1,0 +1,4 @@
+CN=f-ML-DSA-65-leaf
+error 23 at 0 depth lookup: certificate revoked
+error verify/crl/family/ML-DSA-65/leaf.pem: verification failed
+[..]

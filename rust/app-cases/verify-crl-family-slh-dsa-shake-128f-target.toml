@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["verify", "-CAfile", "verify/crl/family/SLH-DSA-SHAKE-128f/trusted.pem", "-no-CApath", "-no-CAstore", "-untrusted", "verify/crl/family/SLH-DSA-SHAKE-128f/untrusted.pem", "-attime", "1780272000", "-crl_check", "-CRLfile", "verify/crl/family/SLH-DSA-SHAKE-128f/int.crl.pem", "-CRLfile", "verify/crl/family/SLH-DSA-SHAKE-128f/root.crl.pem", "-show_chain", "verify/crl/family/SLH-DSA-SHAKE-128f/leaf.pem"]
+status.code = 2
+fs.sandbox = true
