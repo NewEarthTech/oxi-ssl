@@ -5,6 +5,7 @@
 # file (under crates/)	function	owner	reason
 oxi-ssl-bignum/src/prime.rs	generate_rsa_prime	bignum	the Miller-Rabin bases and prime candidates are drawn in generic bodies
 oxi-ssl-bignum/src/prime.rs	is_probable_prime	bignum	the Miller-Rabin bases and prime candidates are drawn in generic bodies
+oxi-ssl-bignum/src/prime.rs	is_probable_prime_vartime	bignum	the Miller-Rabin bases are drawn in a generic body; it tests only public parameters, so no secret reaches the draw
 oxi-ssl-bignum/src/prime.rs	miller_rabin	bignum	the Miller-Rabin bases and prime candidates are drawn in generic bodies
 oxi-ssl-pkcs/src/encrypted.rs	generate	pkcs	the salts and IVs of PKCS #8 encryption and the keys of generic key loading are drawn in generic bodies
 oxi-ssl-pkcs/src/key.rs	from_der_with	pkcs	the salts and IVs of PKCS #8 encryption and the keys of generic key loading are drawn in generic bodies
