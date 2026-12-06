@@ -532,7 +532,14 @@ fn crafted_structures_meet_their_checks() {
     }];
     let der = pkcs12::write(&safes, None, Some(b"pw")).expect("writes");
     assert_eq!(read_with(&der, &unlimited), Ok(1));
+    // Refused when the scheme is read, before anything is derived.
     let over = with_integer(&der, 2049, 1 << 31);
+    let pfx = Pfx::from_der(&over, &unlimited).expect("reads");
+    let safes = pfx.safes().expect("safes");
+    assert_eq!(
+        safes[0].encryption().map(Result::err),
+        Some(Some(Error::InvalidParameters))
+    );
     assert_eq!(read_with(&over, &unlimited), Err(Error::InvalidParameters));
 
     // An authSafe that public-key integrity mode signs is refused.
