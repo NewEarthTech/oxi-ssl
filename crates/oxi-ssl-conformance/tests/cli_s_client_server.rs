@@ -13,11 +13,14 @@
 //! still differ.
 //!
 //! The matrix: every TLS 1.3 group and suite, every TLS 1.2 suite, the
-//! ML-DSA, ECDSA, Ed25519 and RSA certificates, client authentication,
-//! ALPN, SNI with `-cert2`, resumption with `-reconnect` and, against
-//! oxi-ssl's server, `-sess_out`/`-sess_in`, pre-shared keys, 0-RTT data,
-//! chains refused under `-verify_return_error`, refused handshakes, a
-//! failed connect, and a mebibyte each way through `-rev`.
+//! ML-DSA, ECDSA, Ed25519 and RSA certificates, client authentication with
+//! the CertificateRequest's lines, ALPN, SNI with `-cert2`, resumption with
+//! `-reconnect` and with session files (each binary's resumed by the
+//! other's client too, and every file read with both `sess_id`s),
+//! pre-shared keys with and without a server certificate, 0-RTT data taken,
+//! not allowed, and refused, chains refused under `-verify_return_error`,
+//! refused handshakes, a failed connect, and a mebibyte each way through
+//! `-rev`.
 //!
 //! One process pair runs at a time, each server on a loopback port of its
 //! own; a client that finds the port not yet open is started again, for
@@ -51,11 +54,16 @@ const PSK: &str = "a1b2c3d4e5f60718293a4b5c6d7e8f90";
 /// prefix ending in `*`), the role oxi-ssl plays, what differs, and the
 /// rule.
 const DIFFERENCES: &[(&str, Role, Part, &str)] = &[
-    ("client-auth/*", Role::Client, Part::Stderr, REQUESTED),
     (
         "client-auth/missing",
         Role::Client,
         Part::Code,
+        ALERT_AFTER_EOF,
+    ),
+    (
+        "client-auth/missing",
+        Role::Client,
+        Part::Stderr,
         ALERT_AFTER_EOF,
     ),
     (
@@ -72,13 +80,32 @@ const DIFFERENCES: &[(&str, Role, Part, &str)] = &[
     ),
     (UNPINNED, Role::Client, Part::Suite, SUITE_ORDER),
     (UNPINNED, Role::Server, Part::Suite, SUITE_ORDER),
-    ("full-*", Role::Client, Part::Stdout, SESSION_FIELDS),
-    ("full-*", Role::Server, Part::Stdout, SESSION_FIELDS),
+    ("full-*", Role::Client, Part::Bytes, HANDSHAKE_BYTES),
+    ("early/*", Role::Client, Part::Bytes, HANDSHAKE_BYTES),
+    ("full-*", Role::Client, Part::Page, PAGE),
+    (
+        "full-client-auth-*",
+        Role::Client,
+        Part::Stdout,
+        SHARED_REQUESTED,
+    ),
+    ("full-*", Role::Server, Part::Stdout, SERVER_SESSION),
+    (
+        "early/replayed",
+        Role::Server,
+        Part::Stderr,
+        ONE_USE_TICKETS,
+    ),
+    (
+        "early/replayed",
+        Role::Server,
+        Part::Stdout,
+        ONE_USE_TICKETS,
+    ),
+    ("psk/nocert", Role::Client, Part::Code, EXTERNAL_PSK13),
+    ("psk/nocert", Role::Client, Part::Stderr, EXTERNAL_PSK13),
+    ("psk/nocert", Role::Server, Part::Stderr, EXTERNAL_PSK13),
 ];
-
-/// `Requested Signature Algorithms:`, the server's CertificateRequest
-/// list, which the TLS library does not hand out.
-const REQUESTED: &str = "the library does not expose the CertificateRequest";
 /// A TLS 1.3 server that requires a certificate refuses the client after
 /// the client's handshake has ended; the oracle's client reads that alert
 /// before the end of stdin, and oxi-ssl's ends first (exit 0, `DONE`).
@@ -98,10 +125,33 @@ const UNPINNED: &str = "<no -cipher or -ciphersuites>";
 /// OpenSSL's relative order otherwise. Where no option pins the suite, the
 /// `Ciphersuite:` line names another suite than the oracle's.
 const SUITE_ORDER: &str = "the library prefers ChaCha20-Poly1305";
-/// The session's random fields (session ID, resumption PSK, master key,
-/// ticket, start time), which the library does not hand out, and the
-/// handshake byte counts of a different ClientHello.
-const SESSION_FIELDS: &str = "random and unexposed session fields in the full output";
+/// `SSL handshake has read N bytes and written M bytes`: counted record by
+/// record as the oracle counts, but the library's ClientHello differs from
+/// OpenSSL's (its groups, key shares, schemes and suites).
+const HANDSHAKE_BYTES: &str = "the library's ClientHello is another size";
+/// The `-www` page the server sends describes the client's ClientHello:
+/// the suites, schemes and groups the TLS library offers.
+const PAGE: &str = "the server's page describes the library's ClientHello";
+/// `Shared Requested Signature Algorithms:` is the server's request
+/// against the schemes the client signs with, which leaves out the
+/// Brainpool, SM2, DSA and SHA-224 schemes the library does not have; and
+/// the library hands out no CA names from the CertificateRequest, so the
+/// client prints `No client certificate CA names sent` where the oracle
+/// prints `Acceptable client certificate CA names` and the names.
+const SHARED_REQUESTED: &str = "the library signs with fewer schemes and hands out no CA names";
+/// The server's own session in the full output: the TLS library keeps the
+/// server's session ID and master secret inside, so the session ID prints
+/// empty and the master secret not at all.
+const SERVER_SESSION: &str = "the library keeps the server's session inside";
+/// OpenSSL's server takes a ticket once when 0-RTT is on, so a session
+/// file used a second time gets a full handshake; the library's server
+/// resumes it again and refuses only a replayed ClientHello (its strike
+/// register keeps the ClientHello's random).
+const ONE_USE_TICKETS: &str = "the library's server resumes a ticket more than once";
+/// OpenSSL negotiates TLS 1.3 with an external PSK; the TLS library has
+/// none in TLS 1.3, so its server with no certificate serves the TLS 1.2
+/// PSK suites alone, and its client offers the PSK in TLS 1.2 only.
+const EXTERNAL_PSK13: &str = "TLS 1.3 external PSKs are not in the library";
 
 /// One process pair at a time, across the tests of this file.
 static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
@@ -113,15 +163,23 @@ enum Role {
     Server,
 }
 
-/// What a comparison looks at: the `Ciphersuite:` lines of stderr are
-/// compared apart from its other lines.
+/// What a comparison looks at. The `Ciphersuite:` lines of stderr are
+/// compared apart from its other lines; the client's stdout, its random
+/// fields masked, apart from its handshake byte count, the `-www` page it
+/// received, and the tickets it printed, which the oracle prints before or
+/// after the page as they arrive; and each session file written, through
+/// `sess_id -text`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Part {
     Code,
     Suite,
     Stderr,
     Stdout,
+    Bytes,
+    Page,
+    Tickets,
     Keylog,
+    SessId,
 }
 
 /// The `oxi-ssl` binary, built on first use.
@@ -315,14 +373,28 @@ fn free_port() -> u16 {
     listener.local_addr().expect("address").port()
 }
 
-/// One client run of a case: its options, its stdin, and a file whose
+/// One client run of a case: its options, its stdin, a file whose
 /// appearance in the case's folder ends its stdin, for a client that must
-/// stay connected until it has saved its session.
+/// stay connected until it has saved its session, and whether the oracle
+/// plays this client in every run, so that a session file one binary
+/// writes is read by the other.
 #[derive(Clone, Debug)]
 struct Client {
     args: Vec<String>,
     stdin: Vec<u8>,
     hold_until: Option<&'static str>,
+    swapped: bool,
+}
+
+impl Client {
+    fn new(args: Vec<String>, hold_until: Option<&'static str>) -> Self {
+        Self {
+            args,
+            stdin: PING.to_vec(),
+            hold_until,
+            swapped: false,
+        }
+    }
 }
 
 /// One case: the server's options, and each client run against it in
@@ -348,6 +420,7 @@ impl Case {
                 args: client,
                 stdin: stdin.to_vec(),
                 hold_until: None,
+                swapped: false,
             }],
             both: true,
             listening: true,
@@ -366,6 +439,8 @@ struct Run {
     server_err: String,
     client_keylog: Vec<String>,
     server_keylog: Vec<String>,
+    /// A copy of each session file a client wrote.
+    sessions: Vec<PathBuf>,
 }
 
 /// The lines of a key log, without comments, sorted.
@@ -443,8 +518,9 @@ fn readable(bytes: &[u8]) -> String {
         .collect()
 }
 
-/// Runs `case` with `server` and `client` as the binaries.
-fn run(case: &Case, server: &Path, client: &Path, dir: &Path, tag: &str) -> Run {
+/// Runs `case` with `server` and `client` as the binaries, and `oracle`
+/// for the clients that are always the oracle's.
+fn run(case: &Case, server: &Path, client: &Path, oracle: &Path, dir: &Path, tag: &str) -> Run {
     let port = if case.listening { free_port() } else { 1 };
     let server_log = dir.join(format!(
         "{}.{tag}.server.keylog",
@@ -470,9 +546,18 @@ fn run(case: &Case, server: &Path, client: &Path, dir: &Path, tag: &str) -> Run 
     let mut result = Run::default();
     for client_run in &case.clients {
         let (args, stdin) = (&client_run.args, &client_run.stdin);
-        if let Some(file) = client_run.hold_until {
+        let sess_out = args
+            .iter()
+            .position(|arg| arg == "-sess_out")
+            .and_then(|at| args.get(at + 1));
+        for file in client_run
+            .hold_until
+            .into_iter()
+            .chain(sess_out.map(String::as_str))
+        {
             let _ = fs::remove_file(dir.join(file));
         }
+        let client = if client_run.swapped { oracle } else { client };
         let start = Instant::now();
         let (code, out, err) = loop {
             let mut command = command(client);
@@ -494,6 +579,16 @@ fn run(case: &Case, server: &Path, client: &Path, dir: &Path, tag: &str) -> Run 
         result.client_codes.push(code);
         result.client_out.extend(out);
         result.client_err.push_str(&readable(&err));
+        if let Some(file) = sess_out {
+            let copy = dir.join(format!(
+                "{}.{tag}.{}.session.pem",
+                case.name.replace('/', "_"),
+                result.client_codes.len()
+            ));
+            if fs::copy(dir.join(file), &copy).is_ok() {
+                result.sessions.push(copy);
+            }
+        }
     }
     if let Some(process) = server_process {
         let (code, out, err) = process.finish();
@@ -517,15 +612,18 @@ struct Found {
 
 /// Whether `DIFFERENCES` lists a difference.
 fn listed(case: &Case, role: Role, part: Part) -> bool {
-    DIFFERENCES.iter().any(|(name, r, p, _)| {
-        *r == role
-            && *p == part
-            && match name.strip_suffix('*') {
-                _ if *name == UNPINNED => !case.pins_suite(),
-                Some(prefix) => case.name.starts_with(prefix),
-                None => *name == case.name,
-            }
-    })
+    DIFFERENCES
+        .iter()
+        .any(|(name, r, p, _)| *r == role && *p == part && listed_by(name, case))
+}
+
+/// Whether a `DIFFERENCES` name covers `case`.
+fn listed_by(name: &str, case: &Case) -> bool {
+    match name.strip_suffix('*') {
+        _ if name == UNPINNED => !case.pins_suite(),
+        Some(prefix) => case.name.starts_with(prefix),
+        None => name == case.name,
+    }
 }
 
 impl Case {
@@ -548,6 +646,110 @@ fn split_suite(text: &str) -> (String, String) {
     (join(suite), join(rest))
 }
 
+/// The client's stdout in four parts, its random values masked (session
+/// IDs, secrets, start times, ticket dumps, ports): the
+/// `SSL handshake has read` line, the `-www` page it received, the ticket
+/// blocks, sorted, and the rest.
+///
+/// The oracle prints a ticket when it reads one, which may be before, in
+/// the middle of, or after the page, and as its two writes go out apart, a
+/// ticket's dump may even break a line of the page or the page a line of
+/// the dump. So the page starts wherever `HTTP/1.0 200 ok` does and ends
+/// at the empty line after its last line, a ticket starts at its
+/// `Post-Handshake` line and ends at `read R BLOCK`, and a ticket keeps
+/// only its fields.
+fn split_stdout(bytes: &[u8]) -> (String, String, String, String) {
+    const PAGE_START: &str = "HTTP/1.0 200 ok";
+    const TICKET_START: &str = "Post-Handshake New Session Ticket arrived:";
+    let text = String::from_utf8_lossy(bytes);
+    let (mut own, mut count, mut page) = (Vec::new(), String::new(), String::new());
+    let mut tickets = Vec::new();
+    let mut ticket: Option<String> = None;
+    let (mut in_page, mut page_ended) = (false, false);
+    for raw in text.lines() {
+        let mut pieces = vec![raw];
+        if !in_page && let Some(at) = raw.find(PAGE_START).filter(|&at| at > 0) {
+            pieces = vec![&raw[..at], &raw[at..]];
+        }
+        for piece in pieces {
+            let line = mask(piece);
+            if line == TICKET_START {
+                if !in_page && own.last().map(String::as_str) == Some("---") {
+                    own.pop();
+                }
+                ticket = Some(String::new());
+                continue;
+            }
+            if let Some(block) = ticket.as_mut() {
+                let end = line == "read R BLOCK";
+                let field = line.starts_with("    ") && line.contains(": ");
+                if end || field || !line.starts_with(' ') && line.ends_with(':') {
+                    block.push_str(&line);
+                    block.push('\n');
+                }
+                if end {
+                    tickets.extend(ticket.take());
+                }
+                continue;
+            }
+            if line.starts_with(PAGE_START) {
+                in_page = true;
+            }
+            if in_page {
+                page.push_str(&line);
+                page.push('\n');
+                if page_ended && line.is_empty() {
+                    in_page = false;
+                }
+                page_ended |= line == "</pre></BODY></HTML>";
+            } else if line.starts_with("SSL handshake has read ") {
+                count.push_str(&line);
+                count.push('\n');
+            } else {
+                own.push(line);
+            }
+        }
+    }
+    tickets.sort();
+    let own = own.iter().map(|line| format!("{line}\n")).collect();
+    (own, count, page, tickets.join("\n"))
+}
+
+/// A line with its random value masked: a session ID, a master secret or
+/// resumption PSK, a start time, a ticket dump line, a port.
+fn mask(line: &str) -> String {
+    for label in [
+        "    Session-ID: ",
+        "    Master-Key: ",
+        "    Resumption PSK: ",
+        "    Start Time: ",
+    ] {
+        if let Some(value) = line.strip_prefix(label)
+            && !value.is_empty()
+            && value.chars().all(|c| c.is_ascii_hexdigit())
+        {
+            return format!("{label}<random>");
+        }
+    }
+    let dump = line.len() > 10
+        && line.starts_with("    ")
+        && line
+            .get(4..8)
+            .is_some_and(|offset| offset.chars().all(|c| c.is_ascii_hexdigit()))
+        && line.get(8..11) == Some(" - ");
+    if dump {
+        return "    <dump>".to_string();
+    }
+    match line.find("127.0.0.1:") {
+        Some(at) => {
+            let (head, tail) = line.split_at(at + "127.0.0.1:".len());
+            let rest = tail.trim_start_matches(|c: char| c.is_ascii_digit());
+            format!("{head}<port>{rest}")
+        }
+        None => line.to_string(),
+    }
+}
+
 /// The counts a test reports: cases run and compared per pairing.
 #[derive(Default)]
 struct Tally {
@@ -555,6 +757,10 @@ struct Tally {
     compared: BTreeMap<Role, usize>,
     found: Vec<Found>,
     handshakes: BTreeMap<Role, usize>,
+    /// The cases run, for the entries of `DIFFERENCES` none of them used.
+    cases: Vec<Case>,
+    /// Session files read with both binaries' `sess_id`.
+    sessions: usize,
 }
 
 impl Tally {
@@ -589,14 +795,33 @@ impl Tally {
                     ours_err == oracle_err,
                     diff(&ours_err, &oracle_err),
                 );
+                let (ours_own, ours_count, ours_page, ours_tickets) =
+                    split_stdout(&ours.client_out);
+                let (oracle_own, oracle_count, oracle_page, oracle_tickets) =
+                    split_stdout(&reference.client_out);
                 check(
                     Part::Stdout,
-                    ours.client_out == reference.client_out,
-                    format!(
-                        "{} bytes vs {} bytes",
-                        ours.client_out.len(),
-                        reference.client_out.len()
-                    ),
+                    ours_own == oracle_own,
+                    if ours_own.len() + oracle_own.len() < 1 << 16 {
+                        diff(&ours_own, &oracle_own)
+                    } else {
+                        format!("{} bytes vs {} bytes", ours_own.len(), oracle_own.len())
+                    },
+                );
+                check(
+                    Part::Bytes,
+                    ours_count == oracle_count,
+                    diff(&ours_count, &oracle_count),
+                );
+                check(
+                    Part::Page,
+                    ours_page == oracle_page,
+                    diff(&ours_page, &oracle_page),
+                );
+                check(
+                    Part::Tickets,
+                    ours_tickets == oracle_tickets,
+                    diff(&ours_tickets, &oracle_tickets),
                 );
             }
             Role::Server => {
@@ -617,13 +842,18 @@ impl Tally {
                     ours_err == oracle_err,
                     diff(&ours_err, &oracle_err),
                 );
+                let masked = |bytes: &[u8]| -> String {
+                    String::from_utf8_lossy(bytes)
+                        .lines()
+                        .map(|line| mask(line) + "\n")
+                        .collect()
+                };
+                let (ours_out, oracle_out) =
+                    (masked(&ours.server_out), masked(&reference.server_out));
                 check(
                     Part::Stdout,
-                    ours.server_out == reference.server_out,
-                    diff(
-                        &String::from_utf8_lossy(&ours.server_out),
-                        &String::from_utf8_lossy(&reference.server_out),
-                    ),
+                    ours_out == oracle_out,
+                    diff(&ours_out, &oracle_out),
                 );
             }
         }
@@ -655,16 +885,58 @@ impl Tally {
         }
     }
 
+    /// Reads each session file `run` left with both binaries' `sess_id`,
+    /// as text and as DER, which must agree byte for byte.
+    fn sessions(&mut self, case: &Case, role: Role, run: &Run, oracle: &Path, ours: &Path) {
+        for file in &run.sessions {
+            self.sessions += 1;
+            for args in [&["-text", "-noout"][..], &["-outform", "DER"][..]] {
+                let output = |binary: &Path| {
+                    let output = command(binary)
+                        .arg("sess_id")
+                        .arg("-in")
+                        .arg(file)
+                        .args(args)
+                        .stdin(Stdio::null())
+                        .output()
+                        .expect("sess_id runs");
+                    (
+                        output.status.code(),
+                        output.stdout,
+                        readable(&output.stderr),
+                    )
+                };
+                let (theirs, mine) = (output(oracle), output(ours));
+                if theirs != mine {
+                    self.found.push(Found {
+                        case: case.clone(),
+                        role,
+                        part: Part::SessId,
+                        detail: format!(
+                            "{} {args:?}:\n{}",
+                            file.display(),
+                            diff(
+                                &String::from_utf8_lossy(&mine.1),
+                                &String::from_utf8_lossy(&theirs.1)
+                            )
+                        ),
+                    });
+                }
+            }
+        }
+    }
+
     /// Prints the report and fails on any difference not listed.
     fn report(self, test: &str, oracle: &Oracle) {
         eprintln!(
-            "{test} {}: {} runs; compared as client {}, as server {}; sessions completed as client {}, as server {}",
+            "{test} {}: {} runs; compared as client {}, as server {}; sessions completed as client {}, as server {}; session files read with sess_id {}",
             oracle.version,
             self.runs,
             self.compared.get(&Role::Client).copied().unwrap_or(0),
             self.compared.get(&Role::Server).copied().unwrap_or(0),
             self.handshakes.get(&Role::Client).copied().unwrap_or(0),
             self.handshakes.get(&Role::Server).copied().unwrap_or(0),
+            self.sessions,
         );
         // The parity target is 4.1 (ADR 0005): another oracle must give
         // the same exit codes and key logs, and its other output is
@@ -695,6 +967,15 @@ impl Tally {
                 ));
             }
         }
+        for &(name, role, part, _) in DIFFERENCES {
+            let applies = self.cases.iter().any(|case| listed_by(name, case));
+            let used = self.found.iter().any(|found| {
+                found.role == role && found.part == part && listed_by(name, &found.case)
+            });
+            if applies && !used {
+                eprintln!("  unused {role:?} {part:?}: {name}");
+            }
+        }
         assert!(
             unlisted.is_empty(),
             "{test} {}: differences not in DIFFERENCES: {unlisted:?}",
@@ -716,18 +997,31 @@ fn matrix(test: &str, cases: &[Case]) {
     let ours = oxi_ssl();
     for oracle in &found {
         let dir = scratch(test, oracle);
-        let mut tally = Tally::default();
+        let mut tally = Tally {
+            cases: cases.to_vec(),
+            ..Tally::default()
+        };
         for case in cases {
-            let reference = run(case, &oracle.path, &oracle.path, &dir, "oracle");
+            let reference = run(
+                case,
+                &oracle.path,
+                &oracle.path,
+                &oracle.path,
+                &dir,
+                "oracle",
+            );
             tally.runs += 1;
+            tally.sessions(case, Role::Client, &reference, &oracle.path, ours);
             if case.both {
-                let client = run(case, &oracle.path, ours, &dir, "client");
+                let client = run(case, &oracle.path, ours, &oracle.path, &dir, "client");
                 tally.runs += 1;
                 tally.compare(case, Role::Client, &reference, &client);
+                tally.sessions(case, Role::Client, &client, &oracle.path, ours);
             }
-            let server = run(case, ours, &oracle.path, &dir, "server");
+            let server = run(case, ours, &oracle.path, &oracle.path, &dir, "server");
             tally.runs += 1;
             tally.compare(case, Role::Server, &reference, &server);
+            tally.sessions(case, Role::Server, &server, &oracle.path, ours);
         }
         tally.report(test, oracle);
     }
@@ -898,31 +1192,51 @@ fn resumption_psk_and_early_data() {
         let mut case = Case::new(&format!("reconnect{version}"), server, client, PING);
         case.clients.truncate(1);
         cases.push(case.with_connections(6));
-        // A session file, which only the oracle's client writes.
-        let mut server = identity("ecdsa_secp256r1_sha256");
-        server.extend(strings(&["-brief", version]));
-        let mut first = trusting("ecdsa_secp256r1_sha256");
-        first.extend(strings(&["-brief", "-sess_out", "session.pem"]));
-        let mut second = trusting("ecdsa_secp256r1_sha256");
-        second.extend(strings(&["-brief", "-sess_in", "session.pem"]));
-        cases.push(Case {
-            name: format!("sess{version}"),
-            server,
-            clients: vec![
-                Client {
-                    args: first,
-                    stdin: PING.to_vec(),
-                    hold_until: Some("session.pem"),
-                },
-                Client {
-                    args: second,
-                    stdin: PING.to_vec(),
-                    hold_until: None,
-                },
-            ],
-            both: false,
-            listening: true,
-        });
+        // A session file written and then resumed by one binary, by the
+        // other, and, in TLS 1.2, by ticket and by session ID. The suite is
+        // pinned: OpenSSL's server takes a TLS 1.3 ticket only under a
+        // suite of its hash, and the clients would offer different ones.
+        let pin = if version == "-tls1_3" {
+            ["-ciphersuites", "TLS_AES_256_GCM_SHA384"]
+        } else {
+            ["-cipher", "ECDHE-ECDSA-AES256-GCM-SHA384"]
+        };
+        let mut kinds = vec![("", &[][..])];
+        if version == "-tls1_2" {
+            kinds.push(("-id", &["-no_ticket"][..]));
+        }
+        for (kind, extra) in kinds {
+            for (cross, swapped) in [
+                ("", [false, false]),
+                ("/written-by-other", [true, false]),
+                ("/read-by-other", [false, true]),
+            ] {
+                let mut server = identity("ecdsa_secp256r1_sha256");
+                server.extend(strings(&["-brief", version]));
+                let mut first = trusting("ecdsa_secp256r1_sha256");
+                first.extend(strings(&["-brief", "-sess_out", "session.pem"]));
+                first.extend(strings(extra));
+                first.extend(strings(&pin));
+                let mut second = trusting("ecdsa_secp256r1_sha256");
+                second.extend(strings(&["-brief", "-sess_in", "session.pem"]));
+                second.extend(strings(extra));
+                second.extend(strings(&pin));
+                let mut clients = vec![
+                    Client::new(first, Some("session.pem")),
+                    Client::new(second, None),
+                ];
+                for (client, swapped) in clients.iter_mut().zip(swapped) {
+                    client.swapped = swapped;
+                }
+                cases.push(Case {
+                    name: format!("sess{version}{kind}{cross}"),
+                    server,
+                    clients,
+                    both: true,
+                    listening: true,
+                });
+            }
+        }
     }
     let mut server = identity("ecdsa_secp256r1_sha256");
     server.extend(strings(&[
@@ -935,40 +1249,79 @@ fn resumption_psk_and_early_data() {
     ]));
     let client = strings(&["-brief", "-tls1_2", "-psk", PSK]);
     cases.push(Case::new("psk/tls1_2", server, client, PING));
-    // 0-RTT data, taken and refused.
+    // A server with a pre-shared key and no certificate, in TLS 1.2, and
+    // with both versions offered, where OpenSSL uses TLS 1.3's external
+    // PSK; the PSK session's file too.
+    for (name, version) in [
+        ("psk/nocert-tls1_2", &["-tls1_2"][..]),
+        ("psk/nocert", &[][..]),
+    ] {
+        let mut server = strings(&["-brief", "-nocert", "-psk", PSK, "-psk_hint", "hint"]);
+        server.extend(strings(version));
+        let mut first = strings(&["-brief", "-psk", PSK, "-sess_out", "psk-session.pem"]);
+        first.extend(strings(version));
+        let mut second = strings(&["-brief", "-psk", PSK, "-sess_in", "psk-session.pem"]);
+        second.extend(strings(version));
+        cases.push(Case {
+            name: name.to_string(),
+            server,
+            clients: vec![
+                Client::new(first, Some("psk-session.pem")),
+                Client::new(second, None),
+            ],
+            both: true,
+            listening: true,
+        });
+    }
+    // 0-RTT data: taken; not sent, as the server's tickets allow none; and
+    // refused, as the server takes a ticket once with 0-RTT on, which the
+    // third client's replay of the second's session file meets.
     fs::write(early_file(), b"early data\n").expect("early data file");
-    for (name, extra) in [("early/taken", "-early_data"), ("early/refused", "")] {
+    let early = early_file().to_str().expect("utf-8").to_string();
+    for (name, extra, replay) in [
+        ("early/taken", "-early_data", false),
+        ("early/not-allowed", "", false),
+        ("early/replayed", "-early_data", true),
+    ] {
         let mut server = identity("ecdsa_secp256r1_sha256");
         server.extend(strings(&["-brief", "-tls1_3"]));
         if !extra.is_empty() {
             server.push(extra.into());
         }
+        let pin = ["-ciphersuites", "TLS_AES_256_GCM_SHA384"];
         let mut first = trusting("ecdsa_secp256r1_sha256");
         first.extend(strings(&["-brief", "-sess_out", "early-session.pem"]));
-        let mut second = trusting("ecdsa_secp256r1_sha256");
-        second.extend(strings(&[
-            "-brief",
-            "-sess_in",
-            "early-session.pem",
-            "-early_data",
-        ]));
-        second.push(early_file().to_str().expect("utf-8").to_string());
+        first.extend(strings(&pin));
+        // The full output says whether the server took the data. The
+        // client stays until it has saved the server's new ticket, so that
+        // it prints the tickets before its stdin ends.
+        let resumed = |file: &str| {
+            let mut args = trusting("ecdsa_secp256r1_sha256");
+            args.extend(strings(&[
+                "-sess_in",
+                "early-session.pem",
+                "-early_data",
+                &early,
+            ]));
+            args.extend(strings(&["-sess_out", file]));
+            args.extend(strings(&pin));
+            args
+        };
+        let mut clients = vec![
+            Client::new(first, Some("early-session.pem")),
+            Client::new(resumed("early-session-2.pem"), Some("early-session-2.pem")),
+        ];
+        if replay {
+            clients.push(Client::new(
+                resumed("early-session-3.pem"),
+                Some("early-session-3.pem"),
+            ));
+        }
         cases.push(Case {
             name: name.to_string(),
             server,
-            clients: vec![
-                Client {
-                    args: first,
-                    stdin: PING.to_vec(),
-                    hold_until: Some("early-session.pem"),
-                },
-                Client {
-                    args: second,
-                    stdin: PING.to_vec(),
-                    hold_until: None,
-                },
-            ],
-            both: false,
+            clients,
+            both: true,
             listening: true,
         });
     }
@@ -1118,13 +1471,34 @@ fn a_mebibyte_each_way() {
 #[test]
 fn full_output() {
     let mut cases = Vec::new();
-    for version in ["-tls1_3", "-tls1_2"] {
+    for (version, pin) in [
+        ("-tls1_3", ["-ciphersuites", "TLS_AES_256_GCM_SHA384"]),
+        ("-tls1_2", ["-cipher", "ECDHE-ECDSA-AES256-GCM-SHA384"]),
+    ] {
         let mut server = identity("ecdsa_secp256r1_sha256");
         server.extend(strings(&["-www", version]));
+        server.extend(strings(&pin));
+        // The oracle's client prints a TLS 1.3 ticket and the page from two
+        // buffers, which may break each other's lines, so these servers
+        // send no tickets; the early/ cases print theirs with no page.
+        if version == "-tls1_3" {
+            server.extend(strings(&["-num_tickets", "0"]));
+        }
         let mut client = trusting("ecdsa_secp256r1_sha256");
         client.extend(strings(&["-ign_eof"]));
+        client.extend(strings(&pin));
         cases.push(Case::new(
             &format!("full{version}"),
+            server.clone(),
+            client.clone(),
+            b"GET / HTTP/1.0\r\n\r\n",
+        ));
+        // Client authentication: the CertificateRequest's lines.
+        server.extend(strings(&["-Verify", "1", "-CAfile"]));
+        server.push(fixture("self/ed25519.pem"));
+        client.extend(identity("ed25519"));
+        cases.push(Case::new(
+            &format!("full-client-auth{version}"),
             server,
             client,
             b"GET / HTTP/1.0\r\n\r\n",
