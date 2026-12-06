@@ -201,6 +201,7 @@ fn start_server(
             "-www",
         ])
         .args(["-tls1_3", "-ciphersuites", suite.name(), "-groups", group])
+        .args(["-cipher", security_level(suite)])
         .args(["-key", path_str(key), "-cert", path_str(cert)])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -241,6 +242,7 @@ fn start_client(
         .command()
         .args(["s_client", "-connect", &format!("127.0.0.1:{port}"), "-adv"])
         .args(["-tls1_3", "-ciphersuites", suite.name(), "-groups", group])
+        .args(["-cipher", security_level(suite)])
         .args(["-keylogfile", path_str(keylog)])
         .args(["-keymatexport", EXPORT_LABEL])
         .args(["-keymatexportlen", &EXPORT_LEN.to_string()])
@@ -544,6 +546,16 @@ fn check(capture: &Capture, suite: CipherSuite, group: u16, share_len: usize) ->
         .iter()
         .flat_map(|opened| opened.records.values())
         .sum()
+}
+
+/// The oracle's `-cipher` list for `suite`: security level 0 for
+/// TLS_AES_128_CCM_8_SHA256, whose 64-bit tag OpenSSL takes at no higher
+/// level (openssl-ciphers(1)).
+fn security_level(suite: CipherSuite) -> &'static str {
+    match suite {
+        CipherSuite::Aes128Ccm8Sha256 => "DEFAULT:@SECLEVEL=0",
+        _ => "DEFAULT",
+    }
 }
 
 #[test]

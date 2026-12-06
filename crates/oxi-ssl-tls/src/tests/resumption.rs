@@ -105,7 +105,7 @@ fn every_suite_and_post_quantum_group_resumes() {
                         .groups(&[group])
                         .key_shares(&[group])
                 },
-                |s| s.groups(&[group]),
+                |s| s.groups(&[group]).cipher_suites(CipherSuite::ALL),
             );
             run(&pair, 120);
             let (client, server) = run(&pair, 130);

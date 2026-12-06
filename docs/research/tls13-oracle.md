@@ -271,6 +271,19 @@ oxi-ssl writes and reads that form: `Ticket::to_der`, `to_pem`, `from_der`, and 
 
 Checks: `session_files.rs` in `tls13_handshake_oracle/` runs both ways against both oracles, TLS 1.3 and TLS 1.2 by ticket and by session ID. oxi-ssl's client writes the session of a handshake with oxi-ssl's server; `sess_id -text` reads it and prints its protocol, suite, master secret or PSK, `Verify return code: 0 (ok)`, and the extended master secret flag or `Max Early Data: 16384`; `s_client -sess_in` then resumes against the same server, with its 0-RTT data taken in TLS 1.3 (6 handshakes). The other way, `s_client -sess_out` writes a session from `s_server -www -early_data`, and oxi-ssl's client reads the file and resumes against the same server, sending its request as 0-RTT data that the server answers in TLS 1.3 (12). A known answer reads a TLS 1.2 PSK session 4.1.1 wrote field by field, as `sess_id -text` printed it; unit tests round-trip both versions and resume with what they read, 0-RTT included, and refuse a session with a certificate that failed verification, an unknown suite or group, a PSK of the wrong length, no ticket, no extended master secret, tags out of order or repeated, trailing data, or another PEM label.
 
+## AES-CCM suites
+
+`TLS_AES_128_CCM_SHA256` (0x1304) and `TLS_AES_128_CCM_8_SHA256` (0x1305), RFC 9846 Appendix B.4, are off by default in both oracles: `openssl ciphers -s -tls1_3` lists the three GCM and ChaCha20-Poly1305 suites alone, and `-ciphersuites` enables the CCM ones. `TLS_AES_128_CCM_SHA256` stays at security levels 0 to 3; `TLS_AES_128_CCM_8_SHA256`, with its 64-bit tag, only at level 0 (`-cipher DEFAULT:@SECLEVEL=0`), the same rule as the TLS 1.2 CCM_8 suites.
+
+oxi-ssl leaves them out of `DEFAULT_SUITES` and runs them when `cipher_suites` lists them, over the AES-CCM of `oxi-ssl-symm` that TLS 1.2 uses, with a 16-byte tag, or 8 for CCM_8; their hash is SHA-256. A sealer stops at 2^23 records per key and reports `KeyUpdateNeeded` from 2^20 before, as TLS 1.2's CCM suites do (RFC 9147 §4.5.3); an opener enforces no limit (§5.5).
+
+| Case | Oracles | oxi-ssl | Why |
+|---|---|---|---|
+| CCM_8 | taken only at security level 0 | taken whenever configured, never by default | there is no security level here; listing it is the choice, as for TLS 1.2's CCM_8 |
+| Records per key under AES-CCM | no limit | 2^23, then `KeyExhausted` | RFC 9147 §4.5.3's confidentiality limit for AEAD_AES_128_CCM |
+
+Checks: the group and suite matrices run both CCM suites with every group in both roles against both oracles, and `hello_retry_requests_both_roles` runs each through a HelloRetryRequest in both roles; `resumption_with_default_tickets_both_roles` resumes with each, both roles, over every hybrid group; `tls13_oracle` opens every record of oracle-to-oracle sessions under each with the logged secrets, and `tls13_key_schedule_oracle` derives their key schedules against `openssl kdf`. Unit tests check each record's tag length, refuse a flipped tag, ciphertext, or header byte and a record cut by a byte or shorter than the tag, and stop the sealer at 2^23 records.
+
 ## External pre-shared keys
 
 What `s_client -psk KEY -psk_identity ID` and `s_server -psk KEY -psk_identity ID` do in TLS 1.3, probed with `-trace` between the oracles (both versions behave alike unless marked):
