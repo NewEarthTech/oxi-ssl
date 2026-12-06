@@ -227,11 +227,16 @@ impl Purpose {
             false,
             super::names::canonical(certificate.subject()),
         );
+        // OpenSSL judges nothing when a known extension's DER does not
+        // decode; a value that decodes but breaks the profile, such as an
+        // address of the wrong length, it judges as it is.
         let undecodable = facts.malformed
-            || certificate
-                .extensions()
-                .iter()
-                .any(|extension| crate::views::check_known(extension).is_err());
+            || certificate.extensions().iter().any(|extension| {
+                matches!(
+                    crate::views::check_known(extension),
+                    Err(crate::Error::Der(_))
+                )
+            });
         if undecodable {
             return PurposeFit::Undecodable;
         }

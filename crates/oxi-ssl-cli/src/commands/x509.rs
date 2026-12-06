@@ -17,9 +17,9 @@ use oxi_ssl::pkcs::{PrivateKey, PublicKey};
 use oxi_ssl::rand::SystemRng;
 use oxi_ssl::x509::name::{NameContext, NameOptions};
 use oxi_ssl::x509::{
-    Certificate, CertificateBuilder, CertificateRequest, CertificateRequestBuilder, CopyExtensions,
-    Extension, Name, ReferenceIdentity, SerialNumber, SignatureAlgorithm, SubjectKeyIdentifier,
-    Validity, date_time_from_unix, subject_hash,
+    AttributeValue, Certificate, CertificateBuilder, CertificateRequest, CertificateRequestBuilder,
+    CopyExtensions, Extension, Name, ReferenceIdentity, SerialNumber, SignatureAlgorithm,
+    SubjectKeyIdentifier, Validity, date_time_from_unix, subject_hash,
 };
 
 use super::{strerror, usage_error};
@@ -1475,6 +1475,14 @@ fn print(
     io: &mut Io<'_>,
 ) -> Result<u8, Stop> {
     let flags = name_flags(request);
+    let needs_key = request
+        .prints
+        .iter()
+        .any(|print| matches!(print, Print::Pubkey | Print::Modulus));
+    if needs_key && certificate.public_key().is_err() && !curve_only(certificate) {
+        say!(io.stderr, "Error getting public key");
+        return Err(Stop(1));
+    }
     let mut code = 0;
     for print in &request.prints {
         match print {
@@ -1588,6 +1596,12 @@ fn print(
     Ok(code)
 }
 
+/// Whether the key is an EC key on a curve oxi-ssl does not compute on,
+/// which the oracle loads and oxi-ssl prints from its octets.
+fn curve_only(certificate: &Certificate) -> bool {
+    certtext::unsupported_curve(certificate.subject_public_key_info())
+}
+
 fn hash(digest: Digest, data: &[u8]) -> Vec<u8> {
     let mut hasher = Hasher::new(digest);
     hasher.update(data);
@@ -1638,15 +1652,18 @@ fn old_hash_line(out: &mut Vec<u8>, name: &Name) {
     );
 }
 
-/// The email addresses of the subject's emailAddress attributes, then of
-/// the subjectAltName.
+/// The email addresses of the subject's emailAddress attributes that are
+/// IA5Strings, as the oracle takes them, then of the subjectAltName.
 fn emails(certificate: &Certificate) -> Vec<Vec<u8>> {
     let email = oxi_ssl::x509::name::attribute::EMAIL_ADDRESS;
     let mut found: Vec<Vec<u8>> = certificate
         .subject()
         .attributes()
         .filter(|attribute| *attribute.oid() == email)
-        .filter_map(|attribute| attribute.value().as_str().map(|s| s.as_bytes().to_vec()))
+        .filter_map(|attribute| match attribute.value() {
+            AttributeValue::Ia5(text) => Some(text.as_bytes().to_vec()),
+            _ => None,
+        })
         .collect();
     if let Some(names) = alt_names(certificate) {
         let mut reader = Reader::new(&names);

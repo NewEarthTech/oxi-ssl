@@ -478,18 +478,18 @@ fn public_key(out: &mut Vec<u8>, certificate: &Certificate) {
                 out.push(b'\n');
             }
         }
-        None => push_str(out, "                Unable to load Public Key\n"),
+        None => push_str(out, "            Unable to load Public Key\n"),
     }
 }
 
 /// Named curves oxi-ssl does not compute on but prints keys of: the curve,
 /// its field size in bits, and its NIST name.
-const CURVES: [(&str, usize, Option<&str>); 21] = [
+/// P-256, P-384 and P-521 are not here: the key decoder takes them, so a
+/// key on one that does not decode is one OpenSSL cannot load either, such
+/// as a point off the curve.
+const CURVES: [(&str, usize, Option<&str>); 18] = [
     ("1.2.840.10045.3.1.1", 192, Some("P-192")),
     ("1.3.132.0.33", 224, Some("P-224")),
-    ("1.2.840.10045.3.1.7", 256, Some("P-256")),
-    ("1.3.132.0.34", 384, Some("P-384")),
-    ("1.3.132.0.35", 521, Some("P-521")),
     ("1.3.132.0.6", 112, None),
     ("1.3.132.0.7", 112, None),
     ("1.3.132.0.28", 128, None),
@@ -518,6 +518,12 @@ fn ec_security(bits: usize) -> usize {
         160.. => 80,
         _ => bits / 2,
     }
+}
+
+/// Whether a SubjectPublicKeyInfo holds an EC key on a named curve the key
+/// decoder does not take.
+pub fn unsupported_curve(spki: &[u8]) -> bool {
+    ec_text(spki).is_some()
 }
 
 /// The dump of an EC public key on a named curve the key decoder does not
