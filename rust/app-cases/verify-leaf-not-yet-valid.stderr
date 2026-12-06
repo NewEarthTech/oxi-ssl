@@ -1,0 +1,4 @@
+C=US, O=oxi-ssl, CN=leaf
+error 9 at 0 depth lookup: certificate is not yet valid or the system clock is incorrect
+error verify/leaf-new.pem: verification failed
+[..]

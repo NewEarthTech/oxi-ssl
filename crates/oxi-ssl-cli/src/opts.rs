@@ -39,6 +39,14 @@ pub enum Value {
     Positive,
     /// An integer that fits in 32 bits, shown as `int`.
     Int,
+    /// An integer from 0 that fits in 32 bits, shown as `nonneg`.
+    NonNegative,
+    /// An integer that fits in 64 bits, shown as `intmax`.
+    IntMax,
+    /// A folder that must exist when the option is read, shown as `dir`.
+    Dir,
+    /// A store URI, shown as `uri`.
+    Uri,
 }
 
 impl Value {
@@ -52,6 +60,10 @@ impl Value {
             Self::PemDer => "PEM|DER",
             Self::Positive => "+int",
             Self::Int => "int",
+            Self::NonNegative => "nonneg",
+            Self::IntMax => "intmax",
+            Self::Dir => "dir",
+            Self::Uri => "uri",
         }
     }
 }
@@ -275,6 +287,15 @@ pub enum ParseError {
         /// The value given.
         value: Vec<u8>,
     },
+    /// A `NonNegative` option got a negative number.
+    Negative {
+        /// The option name.
+        opt: &'static str,
+        /// The value given.
+        value: Vec<u8>,
+    },
+    /// A `Dir` option named something that is not a folder.
+    NotADirectory(Vec<u8>),
 }
 
 /// `parts` joined into one line's bytes.
@@ -354,6 +375,13 @@ impl ParseError {
                 b"\" for option -",
                 opt.as_bytes(),
             ])],
+            Self::Negative { opt, value } => vec![line(&[
+                b"Negative number \"",
+                value,
+                b"\" for option -",
+                opt.as_bytes(),
+            ])],
+            Self::NotADirectory(value) => vec![line(&[b"Not a directory: ", value])],
         }
     }
 }
@@ -609,15 +637,21 @@ fn check(opt: &Opt, value: &[u8]) -> Result<(), ParseError> {
             Err(BadFormat::Named) => bad_format(Some(None)),
             Err(BadFormat::Silent) => bad_format(None),
         },
-        Value::Int | Value::Positive => match integer(value) {
+        Value::Int | Value::Positive | Value::NonNegative => match integer(value) {
             Err(error) => Err(error),
             Ok(n) if i32::try_from(n).is_err() => Err(ParseError::OutOfRange(value.to_vec())),
             Ok(n) if opt.value == Value::Positive && n <= 0 => Err(ParseError::NonPositive {
                 opt: opt.name,
                 value: value.to_vec(),
             }),
+            Ok(n) if opt.value == Value::NonNegative && n < 0 => Err(ParseError::Negative {
+                opt: opt.name,
+                value: value.to_vec(),
+            }),
             Ok(_) => Ok(()),
         },
+        Value::IntMax => integer(value).map(|_| ()),
+        Value::Dir if !path(value).is_dir() => Err(ParseError::NotADirectory(value.to_vec())),
         _ => Ok(()),
     }
 }

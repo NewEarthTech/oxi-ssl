@@ -1,0 +1,8 @@
+C=US, O=oxi-ssl, CN=leaf
+error 10 at 0 depth lookup: certificate has expired
+error verify/leaf-old.pem: verification failed
+Could not open file or uri for loading certificate file from verify/missing.pem: No such file or directory
+Could not find or decode certificate file from verify/garbage.pem
+Could not find or decode certificate file from verify/empty.pem
+Could not find or decode certificate file from verify/capath
+[..]

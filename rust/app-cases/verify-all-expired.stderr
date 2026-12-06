@@ -1,0 +1,8 @@
+C=US, O=oxi-ssl, CN=root
+error 10 at 2 depth lookup: certificate has expired
+C=US, O=oxi-ssl, CN=int
+error 10 at 1 depth lookup: certificate has expired
+C=US, O=oxi-ssl, CN=leaf
+error 10 at 0 depth lookup: certificate has expired
+error verify/leaf-old.pem: verification failed
+[..]

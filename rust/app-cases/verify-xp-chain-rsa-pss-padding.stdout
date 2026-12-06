@@ -1,0 +1,6 @@
+verify/xp/chain/rsa-pss-padding/leaf.pem: OK
+Chain:
+depth=0: C=US, O=oxi-ssl, CN=chain-rsa-pss-padding-leaf (untrusted)
+depth=1: C=US, O=oxi-ssl, CN=chain-rsa-pss-padding-int (untrusted)
+depth=2: C=US, O=oxi-ssl, CN=chain-rsa-pss-padding-root
+[..]

@@ -1,0 +1,4 @@
+C=US, O=oxi-ssl, CN=int
+error 25 at 2 depth lookup: path length constraint exceeded
+error verify/leaf2.pem: verification failed
+[..]

@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["verify", "-CAfile", "verify/xp/time/leaf-expired/trusted.pem", "-no-CApath", "-no-CAstore", "-untrusted", "verify/xp/time/leaf-expired/untrusted.pem", "-attime", "1780272000", "-purpose", "sslserver", "-show_chain", "verify/xp/time/leaf-expired/leaf.pem"]
+status.code = 2
+fs.sandbox = true

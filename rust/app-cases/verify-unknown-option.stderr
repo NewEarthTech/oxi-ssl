@@ -1,0 +1,3 @@
+verify: Unknown option: -bogus
+verify: Use -help for summary.
+[..]

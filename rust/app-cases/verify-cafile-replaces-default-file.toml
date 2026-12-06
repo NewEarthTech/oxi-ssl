@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["verify", "-CAfile", "verify/int.pem", "-untrusted", "verify/int.pem", "-no-CApath", "-no-CAstore", "-attime", "1780272000", "verify/leaf.pem"]
+env.add.SSL_CERT_FILE = "verify/root.pem"
+status.code = 2
+fs.sandbox = true

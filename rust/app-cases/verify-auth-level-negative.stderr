@@ -1,0 +1,3 @@
+verify: Negative number "-1" for option -auth_level
+verify: Use -help for summary.
+[..]

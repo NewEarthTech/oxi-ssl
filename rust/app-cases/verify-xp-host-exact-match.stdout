@@ -1,0 +1,6 @@
+verify/xp/host/exact-match/leaf.pem: OK
+Chain:
+depth=0: C=US, O=oxi-ssl, CN=host-exact-match (untrusted)
+depth=1: C=US, O=oxi-ssl, CN=host-int (untrusted)
+depth=2: C=US, O=oxi-ssl, CN=host-root
+[..]

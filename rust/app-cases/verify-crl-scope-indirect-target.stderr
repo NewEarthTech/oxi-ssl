@@ -1,0 +1,4 @@
+CN=leaf
+error 3 at 0 depth lookup: unable to get certificate CRL
+error verify/crl/scope/indirect/leaf.pem: verification failed
+[..]

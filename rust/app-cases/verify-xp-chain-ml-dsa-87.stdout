@@ -1,0 +1,6 @@
+verify/xp/chain/ml-dsa-87/leaf.pem: OK
+Chain:
+depth=0: C=US, O=oxi-ssl, CN=chain-ml-dsa-87-leaf (untrusted)
+depth=1: C=US, O=oxi-ssl, CN=chain-ml-dsa-87-int (untrusted)
+depth=2: C=US, O=oxi-ssl, CN=chain-ml-dsa-87-root
+[..]
