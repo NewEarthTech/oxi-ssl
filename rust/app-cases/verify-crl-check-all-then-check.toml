@@ -1,4 +1,4 @@
 bin.name = "openssl"
-args = ["verify", "-CAfile", "verify/crl/basic/leaf-revoked/trusted.pem", "-untrusted", "verify/crl/basic/leaf-revoked/untrusted.pem", "-attime", "1780272000", "-crl_check_all", "-crl_check", "-CRLfile", "verify/crl/basic/leaf-revoked/int.crl.pem", "verify/crl/basic/leaf-revoked/leaf.pem"]
+args = ["verify", "-CAfile", "verify/crl/basic/int-revoked/trusted.pem", "-untrusted", "verify/crl/basic/int-revoked/untrusted.pem", "-attime", "1780272000", "-CRLfile", "verify/crl/basic/int-revoked/int.crl.pem", "-CRLfile", "verify/crl/basic/int-revoked/root.crl.pem", "-crl_check_all", "-crl_check", "verify/crl/basic/int-revoked/leaf.pem"]
 status.code = 2
 fs.sandbox = true

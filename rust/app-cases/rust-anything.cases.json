@@ -8054,11 +8054,11 @@
       "wild": []
     },
     "verify-crl-check-all-then-check": {
-      "digest": "9d251e42d4f741b5d7df6abe06b87bacf5a5ef41571fbdd70815743da3b6b7f9",
+      "digest": "4a1fd87a278b5b9ca15eb9998739ef0921752a026e0b208e82698f556adfcec0",
       "wild": []
     },
     "verify-crl-check-then-all": {
-      "digest": "7ebb2f11651ce1ba39f49f90647bf4c648fae5d6fbdc42eb69fbec60ac44f4cf",
+      "digest": "8e0ce710739c958c7b142810eb6b3c8ed124253747c4559a5d85ce838be6337c",
       "wild": []
     },
     "verify-crl-check-without-crls": {
