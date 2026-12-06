@@ -747,23 +747,22 @@ fn unknown_value(out: &mut Vec<u8>, value: &[u8], width: usize, unknown: Unknown
     }
 }
 
-/// OpenSSL's `BIO_dump_indent`: sixteen octets to a line, their offset, hex
-/// with a dash after the eighth, and the printable ones as text.
+/// OpenSSL's `BIO_dump_indent`: as many octets to a line as fit beside
+/// the indent (sixteen, less one for every four columns of indent past
+/// six), their offset, hex with a dash after the eighth, and the printable
+/// ones as text.
 fn hex_dump(out: &mut Vec<u8>, bytes: &[u8], width: usize) {
-    for (row, chunk) in bytes.chunks(16).enumerate() {
+    let per_line = 16 - (width - width.min(6)).div_ceil(4);
+    for (row, chunk) in bytes.chunks(per_line).enumerate() {
         indent(out, width);
-        push_str(out, &format!("{:04x} - ", row * 16));
-        for column in 0..16 {
+        push_str(out, &format!("{:04x} - ", row * per_line));
+        for column in 0..per_line {
             match chunk.get(column) {
                 Some(byte) => {
                     let [high, low] = hex_pair(*byte);
                     out.push(high);
                     out.push(low);
-                    out.push(if column == 7 && chunk.len() > 8 {
-                        b'-'
-                    } else {
-                        b' '
-                    });
+                    out.push(if column == 7 { b'-' } else { b' ' });
                 }
                 None => push_str(out, "   "),
             }

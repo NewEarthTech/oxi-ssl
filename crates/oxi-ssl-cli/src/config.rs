@@ -626,8 +626,8 @@ impl Loader<'_> {
                 for entry in entries.flatten() {
                     let name = entry.file_name().into_encoded_bytes();
                     let lower = name.to_ascii_lowercase();
-                    let is_dir = entry.metadata().is_ok_and(|m| m.is_dir());
-                    if is_dir || !(lower.ends_with(b".cnf") || lower.ends_with(b".conf")) {
+                    let is_file = std::fs::metadata(entry.path()).is_ok_and(|m| m.is_file());
+                    if !is_file || !(lower.ends_with(b".cnf") || lower.ends_with(b".conf")) {
                         continue;
                     }
                     let folder = Origin {
@@ -638,8 +638,10 @@ impl Loader<'_> {
                 }
                 Ok(())
             }
-            Ok(_) => self.include_file(&full, inner),
-            Err(_) => Ok(()),
+            // Only a regular file is read: a device such as /dev/zero
+            // would never end.
+            Ok(metadata) if metadata.is_file() => self.include_file(&full, inner),
+            Ok(_) | Err(_) => Ok(()),
         }
     }
 
@@ -664,4 +666,99 @@ fn argument(line: &[u8], after_name: usize) -> &[u8] {
         after_name
     };
     &line[skip_spaces(line, at)..]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Config, ConfigError, Environment, MAX_EXPANDED, MAX_INCLUDE_DEPTH, SyntaxError};
+
+    struct NoEnvironment;
+
+    impl Environment for NoEnvironment {
+        fn var(&self, _: &[u8]) -> Option<Vec<u8>> {
+            None
+        }
+    }
+
+    fn parse(text: &[u8]) -> Result<Config, ConfigError> {
+        Config::parse_with(text, &NoEnvironment)
+    }
+
+    fn kind(result: Result<Config, ConfigError>) -> Option<SyntaxError> {
+        match result {
+            Err(ConfigError::Syntax { kind, .. }) => Some(kind),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn expansion_stops_at_the_oracles_bound() {
+        let a = "x".repeat(MAX_EXPANDED - 1);
+        let fits = format!("a={a}\n[e]\nv=y$a\n");
+        let parsed = parse(fits.as_bytes());
+        let value = parsed.as_ref().ok().and_then(|c| c.value(b"e", b"v"));
+        assert_eq!(value.map(<[u8]>::len), Some(MAX_EXPANDED));
+        let over = format!("a={a}\n[e]\nv=yy$a\n");
+        assert_eq!(
+            kind(parse(over.as_bytes())),
+            Some(SyntaxError::VariableExpansionTooLong)
+        );
+    }
+
+    #[test]
+    fn a_doubling_chain_stops_at_the_bound() {
+        let mut text = String::from("a=xxxxxxxx\nb0=$a$a\n");
+        for i in 1..20 {
+            text.push_str(&format!("b{i}=$b{prev}$b{prev}\n", prev = i - 1));
+        }
+        assert_eq!(
+            kind(parse(text.as_bytes())),
+            Some(SyntaxError::VariableExpansionTooLong)
+        );
+    }
+
+    #[test]
+    fn a_self_including_file_stops_at_the_depth_bound() {
+        let dir = std::env::temp_dir().join(format!("oxi-ssl-config-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let file = dir.join("self.cnf");
+        let text = format!(".include {}\n[e]\ncount=$count+\n", file.display());
+        let written = std::fs::write(&file, format!("count=\n{text}"));
+        assert!(written.is_ok(), "{written:?}");
+        let loaded = Config::load_with(&file, &NoEnvironment);
+        let _ = std::fs::remove_dir_all(&dir);
+        let count = loaded
+            .ok()
+            .and_then(|config| config.value(b"e", b"count").map(<[u8]>::len));
+        // The top file and MAX_INCLUDE_DEPTH nested copies each add one.
+        assert_eq!(count, Some(MAX_INCLUDE_DEPTH + 1));
+    }
+
+    #[test]
+    fn values_follow_the_oracles_quoting_and_escapes() {
+        let config = parse(b"x=1\n[e]\na = \"  q  \"  \nb = a\\nb # c\nc='$x'$x\\$x\n");
+        let get = |name: &[u8]| {
+            config
+                .as_ref()
+                .ok()
+                .and_then(|c| c.value(b"e", name))
+                .map(<[u8]>::to_vec)
+        };
+        assert_eq!(get(b"a"), Some(b"  q  ".to_vec()));
+        assert_eq!(get(b"b"), Some(b"a\nb".to_vec()));
+        assert_eq!(get(b"c"), Some(b"$x1$x".to_vec()));
+    }
+
+    #[test]
+    fn a_missing_variable_and_bracket_fail() {
+        assert_eq!(
+            kind(parse(b"[e]\nv=$nope\n")),
+            Some(SyntaxError::VariableHasNoValue)
+        );
+        assert_eq!(
+            kind(parse(b"[e\nv=1\n")),
+            Some(SyntaxError::MissingCloseSquareBracket)
+        );
+        assert_eq!(kind(parse(b"v\n")), Some(SyntaxError::MissingEqualSign));
+    }
 }

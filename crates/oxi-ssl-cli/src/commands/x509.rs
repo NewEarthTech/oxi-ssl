@@ -144,6 +144,10 @@ struct Signing<'r> {
     ca: Option<&'r Certificate>,
     force_pubkey: Option<&'r PublicKey>,
     digest: Option<Digest>,
+    /// `-subj`, read before anything was loaded.
+    subject: Option<Name>,
+    /// `-set_issuer`, read with it.
+    issuer: Option<Name>,
 }
 
 /// Runs `x509`.
@@ -162,25 +166,19 @@ fn run_checked(args: &[Vec<u8>], io: &mut Io<'_>) -> Result<u8, Stop> {
     };
     let config = load_extfile(&request, io)?;
     let passphrase = passphrase(&request, io)?;
+    let subject = match request.set_subject {
+        Some(text) => Some(name_option(text, "subject", io)?),
+        None => None,
+    };
+    let issuer = match request.set_issuer {
+        Some(text) => Some(name_option(text, "issuer", io)?),
+        None => None,
+    };
     let codecs = KeyCodecs::default();
     let signing_key = match request.key {
         Some(path) => Some(load_private(
             path,
             request.keyform,
-            passphrase.as_deref(),
-            &codecs,
-            io,
-        )?),
-        None => None,
-    };
-    let ca = match request.ca {
-        Some(path) => Some(load_certificate(Some(path), None, "CA certificate", io)?.certificate),
-        None => None,
-    };
-    let ca_key = match request.ca {
-        Some(ca_path) => Some(load_private(
-            request.ca_key.unwrap_or(ca_path),
-            request.ca_keyform,
             passphrase.as_deref(),
             &codecs,
             io,
@@ -194,7 +192,7 @@ fn run_checked(args: &[Vec<u8>], io: &mut Io<'_>) -> Result<u8, Stop> {
     let mut loaded: Vec<Loaded> = Vec::new();
     let mut csr = None;
     if request.req {
-        csr = Some(load_request(request.input, request.inform, io)?);
+        csr = Some(load_request(&request, io)?);
     } else if !request.new {
         if request.multi {
             loaded = load_all(request.input, request.inform, io)?;
@@ -207,20 +205,86 @@ fn run_checked(args: &[Vec<u8>], io: &mut Io<'_>) -> Result<u8, Stop> {
             )?);
         }
     }
-    let key = signing_key.as_ref().or(ca_key.as_ref());
+    // The oracle opens the output here, so a failure from now on leaves
+    // it created and empty.
+    let mut output =
+        file::create_output(request.out, Access::Public, None, io).map_err(|_| Stop(1))?;
+    let mut out = Vec::new();
+    let code = finish(
+        &request,
+        Loading {
+            config: config.as_ref(),
+            subject,
+            issuer,
+            signing_key: signing_key.as_ref(),
+            force_pubkey: force_pubkey.as_ref(),
+            csr: csr.as_ref(),
+            loaded,
+            passphrase: passphrase.as_deref(),
+            digest,
+        },
+        &mut out,
+        io,
+    );
+    if let Err(error) = output.write_all(&out, io.stdout) {
+        return Err(Stop(output.failed("x509", &error, io.stderr)));
+    }
+    code
+}
+
+/// What was read before the output opened.
+struct Loading<'r> {
+    config: Option<&'r (Config, Vec<u8>)>,
+    subject: Option<Name>,
+    issuer: Option<Name>,
+    signing_key: Option<&'r PrivateKey>,
+    force_pubkey: Option<&'r PublicKey>,
+    csr: Option<&'r CertificateRequest>,
+    loaded: Vec<Loaded>,
+    passphrase: Option<&'r [u8]>,
+    digest: Option<Digest>,
+}
+
+/// Everything after the output opened: the CA, signing, printing, and the
+/// certificate written to `out`.
+fn finish(
+    request: &Request<'_>,
+    loading: Loading<'_>,
+    out: &mut Vec<u8>,
+    io: &mut Io<'_>,
+) -> Result<u8, Stop> {
+    let mut loaded = loading.loaded;
+    let codecs = KeyCodecs::default();
+    let ca = match request.ca {
+        Some(path) => Some(load_certificate(Some(path), None, "CA certificate", io)?.certificate),
+        None => None,
+    };
+    let ca_key = match request.ca {
+        Some(ca_path) => Some(load_private(
+            request.ca_key.unwrap_or(ca_path),
+            request.ca_keyform,
+            loading.passphrase,
+            &codecs,
+            io,
+        )?),
+        None => None,
+    };
+    let key = loading.signing_key.or(ca_key.as_ref());
     if let Some(key) = key
         && !request.x509toreq
     {
         let signing = Signing {
-            config: config.as_ref(),
-            csr: csr.as_ref(),
+            config: loading.config,
+            csr: loading.csr,
             input: loaded.first().map(|loaded| &loaded.certificate),
             key,
             ca: ca.as_ref(),
-            force_pubkey: force_pubkey.as_ref(),
-            digest,
+            force_pubkey: loading.force_pubkey,
+            digest: loading.digest,
+            subject: loading.subject,
+            issuer: loading.issuer,
         };
-        let issued = issue(&request, &signing, io)?;
+        let issued = issue(request, signing, io)?;
         let aux = loaded.first().and_then(|loaded| loaded.aux.clone());
         loaded = vec![Loaded {
             certificate: issued,
@@ -233,7 +297,6 @@ fn run_checked(args: &[Vec<u8>], io: &mut Io<'_>) -> Result<u8, Stop> {
         );
         return Err(Stop(1));
     }
-    let mut out = Vec::new();
     let mut code = 0;
     for entry in &loaded {
         let mut settings = entry
@@ -241,24 +304,24 @@ fn run_checked(args: &[Vec<u8>], io: &mut Io<'_>) -> Result<u8, Stop> {
             .as_deref()
             .and_then(TrustSettings::decode)
             .unwrap_or_default();
-        edit_trust(&request, &mut settings);
+        edit_trust(request, &mut settings);
         let aux_bytes = (request.trust_marked() || entry.aux.is_some()).then(|| settings.encode());
         code |= print(
-            &request,
+            request,
             &entry.certificate,
             aux_bytes.as_deref(),
-            digest,
-            &mut out,
+            loading.digest,
+            out,
             io,
         )?;
         if request.x509toreq {
-            let key = signing_key.as_ref().ok_or(Stop(1))?;
+            let key = loading.signing_key.ok_or(Stop(1))?;
             let csr = to_request(
-                &request,
-                config.as_ref(),
+                request,
+                loading.config,
                 &entry.certificate,
                 key,
-                digest,
+                loading.digest,
                 io,
             )?;
             if !request.noout {
@@ -280,11 +343,6 @@ fn run_checked(args: &[Vec<u8>], io: &mut Io<'_>) -> Result<u8, Stop> {
             };
             out.extend(encode(&der, label, request.outform_der));
         }
-    }
-    let mut output =
-        file::create_output(request.out, Access::Public, None, io).map_err(|_| Stop(1))?;
-    if let Err(error) = output.write_all(&out, io.stdout) {
-        return Err(Stop(output.failed("x509", &error, io.stderr)));
     }
     Ok(code)
 }
@@ -365,7 +423,19 @@ fn option<'a>(
                 }
             };
         }
-        "inform" => request.inform = format(),
+        "inform" => {
+            request.inform = format();
+            if !matches!(request.inform, Some(FileFormat::Pem | FileFormat::Der)) {
+                say!(
+                    io.stderr,
+                    "x509: Bad format \"",
+                    value,
+                    "\"; must be one of:  pem der"
+                );
+                say!(io.stderr, "x509: Use -help for summary.");
+                return Err(Stop(1));
+            }
+        }
         "key" | "signkey" => request.key = Some(value),
         "keyform" => request.keyform = format(),
         "out" => request.out = Some(value),
@@ -429,6 +499,11 @@ fn option<'a>(
         "checkemail" => request.checkemail = Some(value),
         "checkip" => request.checkip = Some(value),
         "set_serial" => {
+            if request.set_serial.is_some() {
+                say!(io.stderr, "Serial number supplied twice");
+                say!(io.stderr, "x509: Use -help for summary.");
+                return Err(Stop(1));
+            }
             if serial_value(value).is_none() {
                 say!(io.stderr, "x509: Use -help for summary.");
                 return Err(Stop(1));
@@ -436,22 +511,8 @@ fn option<'a>(
             request.set_serial = Some(value);
         }
         "next_serial" => push_print(request, Print::NextSerial),
-        "not_before" | "not_after" => {
-            if parse_time(value).is_none() {
-                let which = if name == "not_before" { "start" } else { "end" };
-                say!(
-                    io.stderr,
-                    which,
-                    " date is invalid, it should be \"today\" or have format [CC]YYMMDDHHMMSSZ"
-                );
-                return Err(Stop(1));
-            }
-            if name == "not_before" {
-                request.not_before = Some(value);
-            } else {
-                request.not_after = Some(value);
-            }
-        }
+        "not_before" => request.not_before = Some(value),
+        "not_after" => request.not_after = Some(value),
         "days" => request.days = Some(opts::integer(value).unwrap_or(0)),
         "preserve_dates" => request.preserve_dates = true,
         "set_issuer" => request.set_issuer = Some(value),
@@ -525,6 +586,7 @@ fn combinations(request: &Request<'_>, io: &mut Io<'_>) -> Result<(), Stop> {
     if request.ca.is_none() {
         for (given, option) in [
             (request.ca_key.is_some(), "CAkey"),
+            (request.ca_keyform.is_some(), "CAkeyform"),
             (request.ca_serial.is_some(), "CAserial"),
             (request.ca_create_serial, "CAcreateserial"),
         ] {
@@ -773,36 +835,71 @@ fn load_all(
     Ok(found)
 }
 
-fn load_request(
-    path: Option<&[u8]>,
-    format: Option<FileFormat>,
-    io: &mut Io<'_>,
-) -> Result<CertificateRequest, Stop> {
-    let bytes = read_input(path, "certificate request input", io)?;
+fn load_request(request: &Request<'_>, io: &mut Io<'_>) -> Result<CertificateRequest, Stop> {
+    let (path, format) = (request.input, request.inform);
+    let bytes = match path {
+        Some(name) if name != b"-" => match std::fs::read(opts::path(name)) {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                say!(
+                    io.stderr,
+                    "Can't open \"",
+                    name,
+                    "\" for reading, ",
+                    strerror(&error)
+                );
+                say!(
+                    io.stderr,
+                    "error: unable to load certificate request input from file '",
+                    name,
+                    "'"
+                );
+                return Err(Stop(1));
+            }
+        },
+        _ => read_input(None, "certificate request input", io)?,
+    };
     let pem = bytes.windows(11).any(|window| window == b"-----BEGIN ");
-    let request = if format != Some(FileFormat::Der) && pem {
+    let parsed = if format != Some(FileFormat::Der) && pem {
         CertificateRequest::from_pem(&bytes)
     } else {
         CertificateRequest::from_der(&bytes)
     };
-    if let Ok(request) = &request
-        && request.verify_self_signature().is_err()
-    {
+    let csr = parsed.map_err(|_| {
+        if format == Some(FileFormat::Der) {
+            say!(io.stderr, "Unable to load certificate request input");
+        } else {
+            let name = path.unwrap_or(b"stdin");
+            say!(
+                io.stderr,
+                "error: unable to load certificate request input from file '",
+                name,
+                "'"
+            );
+        }
+        Stop(1)
+    })?;
+    if csr.verify_self_signature().is_err() {
         say!(
             io.stderr,
             "Warning: CSR self-signature does not match the contents"
         );
-    }
-    request.map_err(|_| {
-        let name = path.unwrap_or(b"stdin");
         say!(
             io.stderr,
-            "error: unable to load certificate request input from file '",
-            name,
-            "'"
+            "Certificate request self-signature did not match the contents"
         );
-        Stop(1)
-    })
+        return Err(Stop(1));
+    }
+    let flags = name_flags(request);
+    let newline: &[u8] = if flags.is_multiline() { b"\n" } else { b"" };
+    say!(io.stderr, "Certificate request self-signature ok");
+    say!(
+        io.stderr,
+        "subject=",
+        newline,
+        csr.subject().print(flags, NameContext::Field)
+    );
+    Ok(csr)
 }
 
 fn edit_trust(request: &Request<'_>, settings: &mut TrustSettings) {
@@ -1117,29 +1214,23 @@ fn validity(
 /// or the input certificate again, with `-key` or as `-CA`.
 fn issue(
     request: &Request<'_>,
-    signing: &Signing<'_>,
+    signing: Signing<'_>,
     io: &mut Io<'_>,
 ) -> Result<Certificate, Stop> {
-    if let Some(csr) = signing.csr {
-        if csr.verify_self_signature().is_err() {
+    for (value, which) in [(request.not_before, "start"), (request.not_after, "end")] {
+        if let Some(value) = value
+            && parse_time(value).is_none()
+        {
             say!(
                 io.stderr,
-                "Certificate request self-signature did not match the contents"
+                which,
+                " date is invalid, it should be \"today\" or have format [CC]YYMMDDHHMMSSZ"
             );
             return Err(Stop(1));
         }
-        let flags = name_flags(request);
-        let newline: &[u8] = if flags.is_multiline() { b"\n" } else { b"" };
-        say!(io.stderr, "Certificate request self-signature ok");
-        say!(
-            io.stderr,
-            "subject=",
-            newline,
-            csr.subject().print(flags, NameContext::Field)
-        );
     }
-    let mut subject = match (request.set_subject, signing.csr, signing.input) {
-        (Some(text), _, _) => name_option(text, "subject", io)?,
+    let mut subject = match (signing.subject.clone(), signing.csr, signing.input) {
+        (Some(name), _, _) => name,
         (None, Some(csr), _) => csr.subject().clone(),
         (None, None, Some(input)) => input.subject().clone(),
         (None, None, None) => return Err(Stop(1)),
@@ -1159,8 +1250,8 @@ fn issue(
     if let (Some(ca), None, Some(input)) = (signing.ca, signing.csr, signing.input) {
         report_input(input, ca, name_flags(request), io);
     }
-    let issuer_name = match (request.set_issuer, signing.ca) {
-        (Some(text), _) => name_option(text, "issuer", io)?,
+    let issuer_name = match (signing.issuer.clone(), signing.ca) {
+        (Some(name), _) => name,
         (None, Some(ca)) => ca.subject().clone(),
         (None, None) => subject.clone(),
     };
@@ -1388,9 +1479,10 @@ fn print(
     for print in &request.prints {
         match print {
             Print::Text => {
+                // -dateopt changes -dates alone; -text prints RFC 822.
                 let options = TextOptions {
                     names: flags,
-                    dates: request.dates,
+                    dates: DateFormat::Rfc822,
                     certopt: request.certopt,
                     aux,
                 };
@@ -1455,7 +1547,7 @@ fn print(
             Print::IssuerHash => hash_line(out, subject_hash(certificate.issuer())),
             Print::SubjectHashOld => old_hash_line(out, certificate.subject()),
             Print::IssuerHashOld => old_hash_line(out, certificate.issuer()),
-            Print::Ext => print_ext(request, certificate, out),
+            Print::Ext => print_ext(request, certificate, out, io),
             Print::OcspId => ocsp_id(certificate, out),
             Print::OcspUri => {
                 for uri in ocsp_uris(certificate) {
@@ -1568,25 +1660,13 @@ fn emails(certificate: &Certificate) -> Vec<Vec<u8>> {
     found
 }
 
-fn trim(text: &[u8]) -> &[u8] {
-    let start = text
-        .iter()
-        .position(|b| !b.is_ascii_whitespace())
-        .unwrap_or(text.len());
-    let end = text
-        .iter()
-        .rposition(|b| !b.is_ascii_whitespace())
-        .map_or(start, |e| e + 1);
-    &text[start..end]
-}
-
 /// `-ext`: the named extensions, in the certificate's order.
-fn print_ext(request: &Request<'_>, certificate: &Certificate, out: &mut Vec<u8>) {
+fn print_ext(request: &Request<'_>, certificate: &Certificate, out: &mut Vec<u8>, io: &mut Io<'_>) {
     let names: Vec<ObjectIdentifier> = request
         .ext
         .unwrap_or_default()
         .split(|&byte| byte == b',')
-        .filter_map(|name| x509v3::object(trim(name)))
+        .filter_map(x509v3::object)
         .collect();
     let mut printed = false;
     for extension in certificate.extensions() {
@@ -1596,7 +1676,7 @@ fn print_ext(request: &Request<'_>, certificate: &Certificate, out: &mut Vec<u8>
         }
     }
     if !printed {
-        out.extend_from_slice(b"No extensions in certificate\n");
+        say!(io.stderr, "No extensions in certificate");
     }
 }
 
@@ -1759,7 +1839,14 @@ fn self_check(
         }
     }
     let mut code = 0;
-    for (check, matched) in checks.iter().zip(matches) {
+    // Verification stops at the first failure, so the checks after a
+    // failed one print nothing.
+    let shown = matches
+        .iter()
+        .position(|matched| !matched)
+        .map_or(checks.len(), |at| at + 1);
+    let shown = if rejected { checks.len() } else { shown };
+    for (check, matched) in checks.iter().zip(matches).take(shown) {
         out.extend_from_slice(check.label.as_bytes());
         out.push(b' ');
         out.extend_from_slice(check.value);
