@@ -300,6 +300,10 @@ pub struct TrustStore {
     /// The SHA-256 of each certificate's and each CRL's DER, so a store of
     /// many finds a repeat in logarithmic time.
     held: BTreeSet<[u8; 32]>,
+    /// The issuer name hashes of the hashed directory's CRL files that did
+    /// not read: no CRL is used for those issuers, since the one that did
+    /// not read might revoke.
+    unreadable_crls: BTreeSet<u32>,
 }
 
 /// The digest a store files DER under.
@@ -430,8 +434,12 @@ impl TrustStore {
     /// for CRLs whose issuer's hash is `HHHHHHHH`. For each hash and kind
     /// the numbers are tried from 0 up and the first missing one ends the
     /// run, so `H.0` and `H.2` without `H.1` give only `H.0`. Other files,
-    /// and files that do not read, are skipped. Returns how many
-    /// certificates were added.
+    /// and certificate files that do not read, are skipped. A CRL file that
+    /// does not read is never skipped: no CRL is then used for its issuer,
+    /// whose certificates' revocation checks fail with
+    /// [`VerifyErrorKind::UnableToGetCrl`](crate::VerifyErrorKind::UnableToGetCrl),
+    /// since that file's CRL might be the one that revokes. Returns how
+    /// many certificates were added.
     pub fn add_hashed_files<'f>(
         &mut self,
         files: impl IntoIterator<Item = (&'f str, &'f [u8])>,
@@ -455,9 +463,16 @@ impl TrustStore {
             }
             expected.1 = expected.1.saturating_add(1);
             if crl {
-                for list in CertificateRevocationList::from_pem_all(contents).unwrap_or_default() {
-                    if subject_hash(list.issuer()) == hash {
-                        self.add_crl(list);
+                match CertificateRevocationList::from_pem_all(contents) {
+                    Ok(lists) => {
+                        for list in lists {
+                            if subject_hash(list.issuer()) == hash {
+                                self.add_crl(list);
+                            }
+                        }
+                    }
+                    Err(_) => {
+                        self.unreadable_crls.insert(hash);
                     }
                 }
                 continue;
@@ -494,28 +509,49 @@ impl TrustStore {
     ///
     /// # Errors
     ///
-    /// The I/O error of listing the directory. A file that cannot be read is
-    /// skipped.
+    /// The I/O error of listing the directory, and
+    /// [`std::io::ErrorKind::InvalidData`] when a CRL file does not read or
+    /// cannot be opened; the rest is added all the same, and that file's
+    /// issuer gets no CRL, as [`TrustStore::add_hashed_files`] says. A
+    /// certificate file that cannot be opened is skipped.
     #[cfg(feature = "std")]
     pub fn add_ca_path(&mut self, dir: impl AsRef<std::path::Path>) -> std::io::Result<usize> {
         let mut files = Vec::new();
+        let mut unopened = Vec::new();
         for entry in std::fs::read_dir(dir)? {
             let entry = entry?;
             let Ok(name) = entry.file_name().into_string() else {
                 continue;
             };
-            if parse_hashed_name(&name).is_none() {
+            let Some((hash, crl, _)) = parse_hashed_name(&name) else {
                 continue;
-            }
-            if let Ok(contents) = std::fs::read(entry.path()) {
-                files.push((name, contents));
+            };
+            match std::fs::read(entry.path()) {
+                Ok(contents) => files.push((name, contents)),
+                Err(_) if crl => unopened.push(hash),
+                Err(_) => {}
             }
         }
-        Ok(self.add_hashed_files(
+        let unreadable = self.unreadable_crls.len();
+        let added = self.add_hashed_files(
             files
                 .iter()
                 .map(|(name, contents)| (name.as_str(), contents.as_slice())),
-        ))
+        );
+        self.unreadable_crls.extend(unopened);
+        if self.unreadable_crls.len() > unreadable {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "a CRL file of the directory does not read",
+            ));
+        }
+        Ok(added)
+    }
+
+    /// Whether a hashed directory's CRL file for the issuer `name` did not
+    /// read, so no CRL may be used for it.
+    pub(crate) fn crls_unreadable_for(&self, name: &crate::Name) -> bool {
+        !self.unreadable_crls.is_empty() && self.unreadable_crls.contains(&subject_hash(name))
     }
 
     /// How many certificates the store holds.
