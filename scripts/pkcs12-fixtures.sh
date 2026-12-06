@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: scripts/pkcs12-fixtures.sh ORACLE OUTDIR
+# Usage: scripts/pkcs12-fixtures.sh ORACLE OUTDIR [passwords]
 #        scripts/pkcs12-fixtures.sh --rfc9579 OUTDIR
 #
 # With --rfc9579, writes the six test vectors of RFC 9579, appendix A, as
@@ -21,6 +21,14 @@
 # both oracles read that oxi-ssl refuses (an SM3 MAC, PBES2 over ciphers
 # other than AES), and pkcs12/legacy/ files the oracle writes with -legacy
 # and its default provider refuses (RC2, RC4, DES, PBES1).
+#
+# pkcs12/passwords/ holds the P-256 key under 16 passwords that test how a
+# password becomes a BMPString (surrogates, overlong and five- and six-byte
+# forms, code points above U+10FFFF, bytes that are not UTF-8, a BOM,
+# U+FFFE, an emoji, Latin-1, a cut-off sequence, 3,000 bytes), each under
+# Triple DES for the key and certificates and the appendix B MAC, so every
+# derivation takes the password's BMPString. With `passwords`, only that
+# folder is written again, into a pkcs12/ folder a whole run made.
 #
 # Beside each file, <file>.nodes.pem is what `pkcs12 -nodes` prints from it
 # and <file>.info.txt what `pkcs12 -info -noout` prints, both with stderr
@@ -49,10 +57,11 @@ if [ "${1:-}" = "--rfc9579" ] && [ $# -eq 2 ]; then
   exit 0
 fi
 
-if [ $# -ne 2 ]; then
-  echo "usage: $0 ORACLE OUTDIR" >&2
+if [ $# -lt 2 ] || [ $# -gt 3 ] || { [ $# -eq 3 ] && [ "$3" != passwords ]; }; then
+  echo "usage: $0 ORACLE OUTDIR [passwords]" >&2
   exit 2
 fi
+group=${3:-all}
 oracle=$(command -v "$1")
 out=$2
 if [ ! -f "$out/MANIFEST.tsv" ]; then
@@ -80,45 +89,56 @@ run() { "$oracle" "$@" </dev/null; }
 
 hex() { printf '%s' "$1" | od -An -v -tx1 | tr -d ' \n'; }
 
-mkdir -p pkcs12/ca pkcs12/keys pkcs12/files pkcs12/unsupported pkcs12/legacy
-printf '%s' "$passphrase" > pkcs12/passphrase.txt
-log pkcs12/passphrase.txt "the passphrase of every file here but those cases.tsv gives another, without a newline"
-printf 'file\tpassword\texpect\toptions\n' > pkcs12/cases.tsv
+if [ "$group" = passwords ]; then
+  if [ ! -f "$out/pkcs12/keys/P-256/key.pem" ]; then
+    echo "$out/pkcs12 has no keys; run this script without a group first" >&2
+    exit 2
+  fi
+  cp -r "$out/pkcs12" pkcs12
+  rm -rf pkcs12/passwords
+  grep -v -P '^passwords/' pkcs12/cases.tsv > cases.tsv
+  mv cases.tsv pkcs12/cases.tsv
+else
+  mkdir -p pkcs12/ca pkcs12/keys pkcs12/files pkcs12/unsupported pkcs12/legacy
+  printf '%s' "$passphrase" > pkcs12/passphrase.txt
+  log pkcs12/passphrase.txt "the passphrase of every file here but those cases.tsv gives another, without a newline"
+  printf 'file\tpassword\texpect\toptions\n' > pkcs12/cases.tsv
 
-ca=pkcs12/ca
-run genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out $ca/root.key
-run req -x509 -new -key $ca/root.key -subj /CN=pkcs12-root -days 7300 \
-  -addext basicConstraints=critical,CA:TRUE -addext keyUsage=critical,keyCertSign,cRLSign -out $ca/root.pem
-run genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out $ca/int.key
-run x509 -new -CA $ca/root.pem -CAkey $ca/root.key -force_pubkey <(run pkey -in $ca/int.key -pubout) \
-  -subj /CN=pkcs12-intermediate -days 7300 -extfile <(printf 'basicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign,cRLSign\n') \
-  -out $ca/int.pem
-cat $ca/int.pem $ca/root.pem > $ca/chain.pem
-log $ca/root.key "openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 (a new key each run)"
-log $ca/root.pem "openssl req -x509 -new -key root.key -subj /CN=pkcs12-root -days 7300 -addext basicConstraints=critical,CA:TRUE -addext keyUsage=critical,keyCertSign,cRLSign"
-log $ca/int.key "openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 (a new key each run)"
-log $ca/int.pem "openssl x509 -new -CA root.pem -CAkey root.key -force_pubkey <int public key> -subj /CN=pkcs12-intermediate -days 7300 with a CA extension file"
-log $ca/chain.pem "cat int.pem root.pem"
+  ca=pkcs12/ca
+  run genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out $ca/root.key
+  run req -x509 -new -key $ca/root.key -subj /CN=pkcs12-root -days 7300 \
+    -addext basicConstraints=critical,CA:TRUE -addext keyUsage=critical,keyCertSign,cRLSign -out $ca/root.pem
+  run genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out $ca/int.key
+  run x509 -new -CA $ca/root.pem -CAkey $ca/root.key -force_pubkey <(run pkey -in $ca/int.key -pubout) \
+    -subj /CN=pkcs12-intermediate -days 7300 -extfile <(printf 'basicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign,cRLSign\n') \
+    -out $ca/int.pem
+  cat $ca/int.pem $ca/root.pem > $ca/chain.pem
+  log $ca/root.key "openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 (a new key each run)"
+  log $ca/root.pem "openssl req -x509 -new -key root.key -subj /CN=pkcs12-root -days 7300 -addext basicConstraints=critical,CA:TRUE -addext keyUsage=critical,keyCertSign,cRLSign"
+  log $ca/int.key "openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 (a new key each run)"
+  log $ca/int.pem "openssl x509 -new -CA root.pem -CAkey root.key -force_pubkey <int public key> -subj /CN=pkcs12-intermediate -days 7300 with a CA extension file"
+  log $ca/chain.pem "cat int.pem root.pem"
 
-names=(RSA-2048 RSA-PSS P-256 P-384 P-521 ED25519 ED448 X25519 X448 ML-KEM-512 ML-KEM-768
-  ML-KEM-1024 ML-DSA-44 ML-DSA-65 ML-DSA-87 SLH-DSA-SHA2-128s SLH-DSA-SHAKE-256f DH DHX)
-for name in "${names[@]}"; do
-  dir=pkcs12/keys/$name
-  mkdir -p "$dir"
-  case $name in
-    RSA-2048) gen=(-algorithm RSA -pkeyopt rsa_keygen_bits:2048) ;;
-    RSA-PSS) gen=(-algorithm RSA-PSS -pkeyopt rsa_keygen_bits:2048) ;;
-    P-*) gen=(-algorithm EC -pkeyopt "ec_paramgen_curve:$name") ;;
-    DH) gen=(-algorithm DH -pkeyopt group:ffdhe2048) ;;
-    DHX) gen=(-algorithm DHX -pkeyopt dh_rfc5114:2) ;;
-    *) gen=(-algorithm "$name") ;;
-  esac
-  run genpkey "${gen[@]}" -out "$dir/key.pem"
-  run x509 -new -CA $ca/int.pem -CAkey $ca/int.key -force_pubkey <(run pkey -in "$dir/key.pem" -pubout) \
-    -subj "/CN=pkcs12 $name" -days 7300 -out "$dir/cert.pem"
-  log "$dir/key.pem" "openssl genpkey ${gen[*]} (a new key each run)"
-  log "$dir/cert.pem" "openssl x509 -new -CA int.pem -CAkey int.key -force_pubkey <key.pem's public key> -subj '/CN=pkcs12 $name' -days 7300"
-done
+  names=(RSA-2048 RSA-PSS P-256 P-384 P-521 ED25519 ED448 X25519 X448 ML-KEM-512 ML-KEM-768
+    ML-KEM-1024 ML-DSA-44 ML-DSA-65 ML-DSA-87 SLH-DSA-SHA2-128s SLH-DSA-SHAKE-256f DH DHX)
+  for name in "${names[@]}"; do
+    dir=pkcs12/keys/$name
+    mkdir -p "$dir"
+    case $name in
+      RSA-2048) gen=(-algorithm RSA -pkeyopt rsa_keygen_bits:2048) ;;
+      RSA-PSS) gen=(-algorithm RSA-PSS -pkeyopt rsa_keygen_bits:2048) ;;
+      P-*) gen=(-algorithm EC -pkeyopt "ec_paramgen_curve:$name") ;;
+      DH) gen=(-algorithm DH -pkeyopt group:ffdhe2048) ;;
+      DHX) gen=(-algorithm DHX -pkeyopt dh_rfc5114:2) ;;
+      *) gen=(-algorithm "$name") ;;
+    esac
+    run genpkey "${gen[@]}" -out "$dir/key.pem"
+    run x509 -new -CA $ca/int.pem -CAkey $ca/int.key -force_pubkey <(run pkey -in "$dir/key.pem" -pubout) \
+      -subj "/CN=pkcs12 $name" -days 7300 -out "$dir/cert.pem"
+    log "$dir/key.pem" "openssl genpkey ${gen[*]} (a new key each run)"
+    log "$dir/cert.pem" "openssl x509 -new -CA int.pem -CAkey int.key -force_pubkey <key.pem's public key> -subj '/CN=pkcs12 $name' -days 7300"
+  done
+fi
 
 # case DIR FILE PASSWORD EXPECT OPTIONS...: `pkcs12 -export OPTIONS` into
 # DIR/FILE.p12 under PASSWORD, then the oracle's reading of it.
@@ -140,67 +160,89 @@ case_() {
 }
 
 pp=$passphrase
-for name in "${names[@]}"; do
-  dir=pkcs12/keys/$name
-  case_ files "$name" "$pp" ok -in "$dir/cert.pem" -inkey "$dir/key.pem" -certfile $ca/chain.pem \
-    -name "$name key" -caname "intermediate CA" -caname "root CA"
-done
-
+ca=pkcs12/ca
 key=(-in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem)
-chain=(-certfile $ca/chain.pem -name "P-256 key" -caname "intermediate CA")
-case_ files default "$pp" ok "${key[@]}"
-case_ files descert "$pp" ok "${key[@]}" -descert
-case_ files descert-chain "$pp" ok "${key[@]}" "${chain[@]}" -descert
-case_ files 3des-2des "$pp" ok "${key[@]}" -keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-2DES
-case_ files 2des-3des "$pp" ok "${key[@]}" "${chain[@]}" -keypbe PBE-SHA1-2DES -certpbe PBE-SHA1-3DES
-case_ files none "$pp" ok "${key[@]}" "${chain[@]}" -keypbe NONE -certpbe NONE
-case_ files aes128-aes192 "$pp" ok "${key[@]}" -keypbe AES-128-CBC -certpbe AES-192-CBC
-case_ files nomac "$pp" ok "${key[@]}" -nomac
-case_ files nomac-3des "$pp" ok "${key[@]}" -nomac -certpbe PBE-SHA1-3DES -keypbe PBE-SHA1-3DES
-case_ files noiter "$pp" ok "${key[@]}" -noiter
-case_ files nomaciter "$pp" ok "${key[@]}" -nomaciter
-case_ files iter-10000 "$pp" ok "${key[@]}" -iter 10000
-case_ files iter-1-3des "$pp" ok "${key[@]}" -iter 1 -descert -keypbe PBE-SHA1-3DES
-for digest in sha1 sha224 sha256 sha384 sha512 sha512-224 sha512-256 sha3-224 sha3-256 sha3-384 \
-  sha3-512 md5 ripemd160 blake2b512 blake2s256; do
-  case_ files "macalg-$digest" "$pp" ok "${key[@]}" -macalg "$digest"
-done
-for prf in sha1 sha224 sha256 sha384 sha512 sha512-224 sha512-256 sha3-224 sha3-256 sha3-384 sha3-512; do
-  case_ files "pbmac1-$prf" "$pp" ok "${key[@]}" -pbmac1_pbkdf2 -pbmac1_pbkdf2_md "$prf"
-done
-case_ files pbmac1-hmac-sha512 "$pp" ok "${key[@]}" -pbmac1_pbkdf2 -macalg sha512
-case_ files pbmac1-hmac-sha3-256 "$pp" ok "${key[@]}" -pbmac1_pbkdf2 -macalg sha3-256 -pbmac1_pbkdf2_md sha384
-case_ files pbmac1-nomaciter "$pp" ok "${key[@]}" -pbmac1_pbkdf2 -nomaciter
-case_ files macsaltlen-8 "$pp" ok "${key[@]}" -macsaltlen 8
-case_ files macsaltlen-32 "$pp" ok "${key[@]}" -macsaltlen 32
-case_ files legacy-descert "$pp" ok "${key[@]}" "${chain[@]}" -legacy -descert
-case_ files nokeys "$pp" ok "${key[@]}" "${chain[@]}" -nokeys
-case_ files nocerts "$pp" ok "${key[@]}" -name "P-256 key" -nocerts
-case_ files csp-lmk-keyex "$pp" ok "${key[@]}" -name "P-256 key" -CSP "Microsoft Enhanced Cryptographic Provider v1.0" -LMK -keyex
-case_ files keysig "$pp" ok "${key[@]}" -keysig -keypbe NONE
-case_ files jdktrust "$pp" ok "${key[@]}" "${chain[@]}" -jdktrust anyExtendedKeyUsage
-case_ files name-non-ascii "$pp" ok "${key[@]}" -name "clé ✓ ключ" -caname "intermédiaire" -certfile $ca/int.pem
-case_ files password-empty "" ok "${key[@]}" "${chain[@]}" -descert
-case_ files password-non-ascii "naïve €𝄞" ok "${key[@]}" -descert -keypbe PBE-SHA1-3DES
-case_ files password-non-ascii-aes "naïve €𝄞" ok "${key[@]}"
-case_ files password-latin1 "$(printf 'caf\xe9')" ok "${key[@]}" -descert -keypbe PBE-SHA1-3DES
-case_ files password-long "$(printf 'x%.0s' {1..200})" ok "${key[@]}" -descert
+if [ "$group" = all ]; then
+  for name in "${names[@]}"; do
+    dir=pkcs12/keys/$name
+    case_ files "$name" "$pp" ok -in "$dir/cert.pem" -inkey "$dir/key.pem" -certfile $ca/chain.pem \
+      -name "$name key" -caname "intermediate CA" -caname "root CA"
+  done
 
-case_ unsupported macalg-sm3 "$pp" unsupported-mac "${key[@]}" -macalg sm3
-case_ unsupported pbes2-des-ede3 "$pp" unsupported-encryption "${key[@]}" -certpbe DES-EDE3-CBC
-case_ unsupported pbes2-camellia-256 "$pp" unsupported-encryption "${key[@]}" -keypbe CAMELLIA-256-CBC
-case_ unsupported pbes2-aria-128 "$pp" unsupported-encryption "${key[@]}" -certpbe ARIA-128-CBC
+  chain=(-certfile $ca/chain.pem -name "P-256 key" -caname "intermediate CA")
+  case_ files default "$pp" ok "${key[@]}"
+  case_ files descert "$pp" ok "${key[@]}" -descert
+  case_ files descert-chain "$pp" ok "${key[@]}" "${chain[@]}" -descert
+  case_ files 3des-2des "$pp" ok "${key[@]}" -keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-2DES
+  case_ files 2des-3des "$pp" ok "${key[@]}" "${chain[@]}" -keypbe PBE-SHA1-2DES -certpbe PBE-SHA1-3DES
+  case_ files none "$pp" ok "${key[@]}" "${chain[@]}" -keypbe NONE -certpbe NONE
+  case_ files aes128-aes192 "$pp" ok "${key[@]}" -keypbe AES-128-CBC -certpbe AES-192-CBC
+  case_ files nomac "$pp" ok "${key[@]}" -nomac
+  case_ files nomac-3des "$pp" ok "${key[@]}" -nomac -certpbe PBE-SHA1-3DES -keypbe PBE-SHA1-3DES
+  case_ files noiter "$pp" ok "${key[@]}" -noiter
+  case_ files nomaciter "$pp" ok "${key[@]}" -nomaciter
+  case_ files iter-10000 "$pp" ok "${key[@]}" -iter 10000
+  case_ files iter-1-3des "$pp" ok "${key[@]}" -iter 1 -descert -keypbe PBE-SHA1-3DES
+  for digest in sha1 sha224 sha256 sha384 sha512 sha512-224 sha512-256 sha3-224 sha3-256 sha3-384 \
+    sha3-512 md5 ripemd160 blake2b512 blake2s256; do
+    case_ files "macalg-$digest" "$pp" ok "${key[@]}" -macalg "$digest"
+  done
+  for prf in sha1 sha224 sha256 sha384 sha512 sha512-224 sha512-256 sha3-224 sha3-256 sha3-384 sha3-512; do
+    case_ files "pbmac1-$prf" "$pp" ok "${key[@]}" -pbmac1_pbkdf2 -pbmac1_pbkdf2_md "$prf"
+  done
+  case_ files pbmac1-hmac-sha512 "$pp" ok "${key[@]}" -pbmac1_pbkdf2 -macalg sha512
+  case_ files pbmac1-hmac-sha3-256 "$pp" ok "${key[@]}" -pbmac1_pbkdf2 -macalg sha3-256 -pbmac1_pbkdf2_md sha384
+  case_ files pbmac1-nomaciter "$pp" ok "${key[@]}" -pbmac1_pbkdf2 -nomaciter
+  case_ files macsaltlen-8 "$pp" ok "${key[@]}" -macsaltlen 8
+  case_ files macsaltlen-32 "$pp" ok "${key[@]}" -macsaltlen 32
+  case_ files legacy-descert "$pp" ok "${key[@]}" "${chain[@]}" -legacy -descert
+  case_ files nokeys "$pp" ok "${key[@]}" "${chain[@]}" -nokeys
+  case_ files nocerts "$pp" ok "${key[@]}" -name "P-256 key" -nocerts
+  case_ files csp-lmk-keyex "$pp" ok "${key[@]}" -name "P-256 key" -CSP "Microsoft Enhanced Cryptographic Provider v1.0" -LMK -keyex
+  case_ files keysig "$pp" ok "${key[@]}" -keysig -keypbe NONE
+  case_ files jdktrust "$pp" ok "${key[@]}" "${chain[@]}" -jdktrust anyExtendedKeyUsage
+  case_ files name-non-ascii "$pp" ok "${key[@]}" -name "clé ✓ ключ" -caname "intermédiaire" -certfile $ca/int.pem
+  case_ files password-empty "" ok "${key[@]}" "${chain[@]}" -descert
+  case_ files password-non-ascii "naïve €𝄞" ok "${key[@]}" -descert -keypbe PBE-SHA1-3DES
+  case_ files password-non-ascii-aes "naïve €𝄞" ok "${key[@]}"
+  case_ files password-latin1 "$(printf 'caf\xe9')" ok "${key[@]}" -descert -keypbe PBE-SHA1-3DES
+  case_ files password-long "$(printf 'x%.0s' {1..200})" ok "${key[@]}" -descert
 
-for pbe in PBE-SHA1-RC2-40:RC2-40-CBC PBE-SHA1-RC2-128:RC2-CBC PBE-SHA1-RC4-128:RC4 PBE-SHA1-RC4-40:RC4-40 \
-  PBE-SHA1-DES:DES-CBC PBE-MD5-DES:DES-CBC PBE-SHA1-RC2-64:RC2-64-CBC DES-CBC:des-cbc; do
-  case_ legacy "${pbe%%:*}" "$pp" "legacy:${pbe#*:}" "${key[@]}" -legacy -certpbe "${pbe%%:*}"
+  case_ unsupported macalg-sm3 "$pp" unsupported-mac "${key[@]}" -macalg sm3
+  case_ unsupported pbes2-des-ede3 "$pp" unsupported-encryption "${key[@]}" -certpbe DES-EDE3-CBC
+  case_ unsupported pbes2-camellia-256 "$pp" unsupported-encryption "${key[@]}" -keypbe CAMELLIA-256-CBC
+  case_ unsupported pbes2-aria-128 "$pp" unsupported-encryption "${key[@]}" -certpbe ARIA-128-CBC
+
+  for pbe in PBE-SHA1-RC2-40:RC2-40-CBC PBE-SHA1-RC2-128:RC2-CBC PBE-SHA1-RC4-128:RC4 PBE-SHA1-RC4-40:RC4-40 \
+    PBE-SHA1-DES:DES-CBC PBE-MD5-DES:DES-CBC PBE-SHA1-RC2-64:RC2-64-CBC DES-CBC:des-cbc; do
+    case_ legacy "${pbe%%:*}" "$pp" "legacy:${pbe#*:}" "${key[@]}" -legacy -certpbe "${pbe%%:*}"
+  done
+  case_ legacy legacy "$pp" legacy:RC2-40-CBC "${key[@]}" -legacy
+fi
+
+# Passwords whose BMPString takes care to form, as hex.
+passwords=(
+  above:6162f49080806364 bom:efbbbf616263 c1:c1bf cont:8081 emoji:70f09f988077 f5:f5808080
+  fffe:6162efbfbe6364 five:6162f8888080806364 latin1:636166e9 mixed-widths:c3a9e282ac
+  overlong2:6162c0af6364 overlong3:6162e080af6364 six:6162fc84808080806364
+  surrogate:6162eda0806364 trunc:616263e282
+)
+mkdir -p pkcs12/passwords
+for entry in "${passwords[@]}"; do
+  password=$(printf "$(printf '%s' "${entry#*:}" | sed 's/../\\x&/g')")
+  case_ passwords "${entry%%:*}" "$password" ok "${key[@]}" -descert -keypbe PBE-SHA1-3DES
 done
-case_ legacy legacy "$pp" legacy:RC2-40-CBC "${key[@]}" -legacy
+case_ passwords long "$(printf 'p\xc3\xa4ssw\xc3\xb6rd%.0s' {1..300})" ok "${key[@]}" -descert -keypbe PBE-SHA1-3DES
 
 log pkcs12/cases.tsv "every file with its password in hex, the outcome oxi-ssl gives, and the export options"
 
 rm -rf -- "$out/pkcs12"
 mv pkcs12 "$out/pkcs12"
-grep -v -P '^pkcs12/' "$out/MANIFEST.tsv" > "$work/kept.tsv" || true
+if [ "$group" = passwords ]; then
+  stale='^pkcs12/(passwords/|cases\.tsv\t)'
+else
+  stale='^pkcs12/'
+fi
+grep -v -P "$stale" "$out/MANIFEST.tsv" > "$work/kept.tsv" || true
 cat "$work/kept.tsv" "$work/manifest.tsv" > "$out/MANIFEST.tsv"
 echo "wrote $out/pkcs12 ($(grep -c . "$out/pkcs12/cases.tsv") lines in cases.tsv)"
