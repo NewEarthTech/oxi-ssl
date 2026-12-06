@@ -5,10 +5,14 @@
 //! `:`, sixteen to a line indented four spaces, every line but the last of
 //! a component ending in `:` (docs/research/pqc-oracle.md, "Text output").
 
+use oxi_ssl::asn1::{Reader, Tag};
 use oxi_ssl::hash::Algorithm;
-use oxi_ssl::pkcs::{KeyAlgorithm, PointFormat, PrivateKey, PublicKey, RsaPssParameters};
-use oxi_ssl::pkey::ec;
+use oxi_ssl::pkcs::{
+    DhParameters, KeyAlgorithm, PointFormat, PrivateKey, PublicKey, RsaPssParameters,
+    SubjectPublicKeyInfo,
+};
 use oxi_ssl::pkey::rsa::{RsaPrivateKey, RsaPublicKey};
+use oxi_ssl::pkey::{dh, ec};
 use zeroize::Zeroizing;
 
 use crate::commands::hex_pair;
@@ -16,10 +20,14 @@ use crate::commands::hex_pair;
 /// Bytes per line of a component's hex dump.
 const PER_LINE: usize = 16;
 
-/// One part of a dump: a component, as its label and bytes, or a line of
-/// its own.
+/// One part of a dump: a component, as its label and bytes, a number as
+/// OpenSSL prints one, or a line of its own.
 enum Part<'a> {
     Bytes(&'static str, &'a [u8]),
+    /// A number, big-endian without leading zeros, after a label that
+    /// carries its own colon and padding: `label value (0xhex)` when it
+    /// fits in 64 bits, else the label alone and the bytes' lines.
+    Number(&'static str, &'a [u8]),
     Line(String),
 }
 
@@ -41,8 +49,8 @@ impl Components<'_> {
                 .parts
                 .iter()
                 .map(|part| match part {
-                    Part::Bytes(label, bytes) => {
-                        label.len() + 2 + bytes.len() * 3 + bytes.len().div_ceil(PER_LINE) * 5
+                    Part::Bytes(label, bytes) | Part::Number(label, bytes) => {
+                        label.len() + 45 + bytes.len() * 3 + bytes.len().div_ceil(PER_LINE) * 5
                     }
                     Part::Line(line) => line.len() + 1,
                 })
@@ -51,16 +59,30 @@ impl Components<'_> {
         out.push_str(&self.header);
         out.push('\n');
         for part in &self.parts {
-            let (label, bytes) = match part {
-                Part::Bytes(label, bytes) => (label, bytes),
+            let bytes = match part {
+                Part::Bytes(label, bytes) => {
+                    out.push_str(label);
+                    out.push_str(":\n");
+                    bytes
+                }
+                Part::Number(label, bytes) => {
+                    out.push_str(label);
+                    if bytes.len() <= 8 {
+                        let value = bytes
+                            .iter()
+                            .fold(0u64, |value, &byte| (value << 8) | u64::from(byte));
+                        out.push_str(&format!(" {value} ({value:#x})\n"));
+                        continue;
+                    }
+                    out.push('\n');
+                    bytes
+                }
                 Part::Line(line) => {
                     out.push_str(line);
                     out.push('\n');
                     continue;
                 }
             };
-            out.push_str(label);
-            out.push_str(":\n");
             let lines = bytes.chunks(PER_LINE).count();
             for (index, line) in bytes.chunks(PER_LINE).enumerate() {
                 out.push_str("    ");
@@ -218,6 +240,120 @@ fn ec_point(key: &ec::PublicKey, format: PointFormat) -> Vec<u8> {
     }
 }
 
+/// What a DH or DHX key's file holds besides `p`, `g`, and `q`: the X9.42
+/// `j` and validationParms, and the PKCS #3 privateValueLength.
+#[derive(Default)]
+struct DhExtras {
+    j: Option<Vec<u8>>,
+    seed: Option<Vec<u8>>,
+    counter: Option<Vec<u8>>,
+    private_value_length: Option<u32>,
+}
+
+impl DhExtras {
+    /// Reads `j` and validationParms from the DER of X9.42 DomainParameters,
+    /// `SEQUENCE { p, g, q, j OPTIONAL, SEQUENCE { seed, pgenCounter }
+    /// OPTIONAL }`; PKCS #3 parameters have neither.
+    fn read(algorithm: KeyAlgorithm, der: &[u8]) -> Self {
+        let mut extras = Self::default();
+        if algorithm != KeyAlgorithm::Dhx {
+            return extras;
+        }
+        let Ok(mut fields) = Reader::new(der).read_sequence() else {
+            return extras;
+        };
+        for _ in 0..3 {
+            let _ = fields.read_element();
+        }
+        while let Ok(element) = fields.read_element() {
+            if element.tag() == Tag::INTEGER {
+                extras.j = Some(minimal(element.contents()).to_vec());
+            } else if element.tag() == Tag::SEQUENCE {
+                let mut validation = Reader::new(element.contents());
+                if let (Ok(seed), Ok(counter)) =
+                    (validation.read_element(), validation.read_element())
+                {
+                    extras.seed = seed.contents().get(1..).map(<[u8]>::to_vec);
+                    extras.counter = Some(minimal(counter.contents()).to_vec());
+                }
+            }
+        }
+        extras
+    }
+}
+
+/// The lines of a DH or DHX key's or parameters' domain: `GROUP: name` for
+/// a named group, else `P`, `Q`, `G`, `J`, `SEED`, and `pcounter` as the
+/// file holds them; then `recommended-private-length` for a PKCS #3
+/// privateValueLength.
+fn dh_domain<'a>(
+    params: &dh::Params,
+    p: &'a [u8],
+    q: Option<&'a [u8]>,
+    g: &'a [u8],
+    extras: &'a DhExtras,
+) -> Vec<Part<'a>> {
+    let mut parts = Vec::new();
+    if let Some(group) = params.group() {
+        parts.push(Part::Line(format!("GROUP: {}", group.name())));
+    } else {
+        parts.push(Part::Number("P:   ", minimal(p)));
+        if let Some(q) = q {
+            parts.push(Part::Number("Q:   ", minimal(q)));
+        }
+        parts.push(Part::Number("G:   ", minimal(g)));
+        if let Some(j) = &extras.j {
+            parts.push(Part::Number("J:   ", j));
+        }
+        if let Some(seed) = &extras.seed {
+            parts.push(Part::Bytes("SEED", seed));
+        }
+        if let Some(counter) = &extras.counter {
+            let value = counter
+                .iter()
+                .fold(0u64, |value, &byte| (value << 8) | u64::from(byte));
+            parts.push(Part::Line(format!("pcounter: {value}")));
+        }
+    }
+    if let Some(bits) = extras.private_value_length {
+        parts.push(Part::Line(format!(
+            "recommended-private-length: {bits} bits"
+        )));
+    }
+    parts
+}
+
+/// The extras of a DH or DHX public key, read from its SubjectPublicKeyInfo.
+fn dh_key_extras(public: &PublicKey) -> DhExtras {
+    let der = public.to_der();
+    let mut extras = SubjectPublicKeyInfo::from_der(&der)
+        .ok()
+        .and_then(|spki| spki.algorithm.parameters())
+        .map(|parameters| DhExtras::read(public.algorithm(), parameters))
+        .unwrap_or_default();
+    if let PublicKey::Dh(key) = public {
+        extras.private_value_length = key.private_value_length();
+    }
+    extras
+}
+
+/// The dump of DH or DHX parameters, as `pkeyparam -text` prints it.
+pub fn dh_parameters_text(parameters: &DhParameters) -> String {
+    let params = parameters.params();
+    let mut extras = DhExtras::read(parameters.algorithm(), &parameters.to_der());
+    if let DhParameters::Pkcs3(pkcs3) = parameters {
+        extras.private_value_length = pkcs3.private_value_length();
+    }
+    let (p, q, g) = (params.p(), params.q(), params.g());
+    let text = Components {
+        header: format!("DH Parameters: ({} bit)", params.bits()),
+        parts: dh_domain(params, &p, q.as_deref(), &g, &extras),
+        trailer: String::new(),
+    }
+    .render();
+    text.as_str().to_string()
+}
+
 /// The dump of a private key, wiped when dropped.
 ///
 /// Returns `None` for a key oxi-ssl cannot print yet.
@@ -282,6 +418,25 @@ pub fn private_text(key: &PrivateKey) -> Option<Zeroizing<String>> {
             }
             .render()
         }
+        PrivateKey::Dh(_) | PrivateKey::Dhx(_) => {
+            let x = key.dh_key()?.to_bytes();
+            let public = key.public_key();
+            let y = public.dh_key()?.to_bytes();
+            let params = public.dh_key()?.params();
+            let extras = dh_key_extras(&public);
+            let (p, q, g) = (params.p(), params.q(), params.g());
+            let mut parts = vec![
+                Part::Number("private-key:", minimal(x.as_bytes())),
+                Part::Number("public-key:", minimal(&y)),
+            ];
+            parts.extend(dh_domain(params, &p, q.as_deref(), &g, &extras));
+            Components {
+                header: format!("DH Private-Key: ({} bit)", params.bits()),
+                parts,
+                trailer: String::new(),
+            }
+            .render()
+        }
         PrivateKey::Rsa(key) => rsa_private_text(key, KeyAlgorithm::Rsa, None),
         PrivateKey::RsaPss { key, parameters } => {
             rsa_private_text(key, KeyAlgorithm::RsaPss, parameters.as_ref())
@@ -315,6 +470,22 @@ pub fn public_text(key: &PublicKey) -> Option<String> {
         PublicKey::X448(key) => ("pub", &key.as_bytes()[..], header, String::new()),
         PublicKey::Ed25519(key) => ("pub", &key.as_bytes()[..], header, String::new()),
         PublicKey::Ed448(key) => ("pub", &key.as_bytes()[..], header, String::new()),
+        PublicKey::Dh(_) | PublicKey::Dhx(_) => {
+            let dh = key.dh_key()?;
+            let y = dh.to_bytes();
+            let params = dh.params();
+            let extras = dh_key_extras(key);
+            let (p, q, g) = (params.p(), params.q(), params.g());
+            let mut parts = vec![Part::Number("public-key:", minimal(&y))];
+            parts.extend(dh_domain(params, &p, q.as_deref(), &g, &extras));
+            let text = Components {
+                header: format!("DH Public-Key: ({} bit)", params.bits()),
+                parts,
+                trailer: String::new(),
+            }
+            .render();
+            return Some(text.as_str().to_string());
+        }
         PublicKey::Rsa(key) => return Some(rsa_public_text(key, KeyAlgorithm::Rsa, None)),
         PublicKey::RsaPss { key, parameters } => {
             return Some(rsa_public_text(

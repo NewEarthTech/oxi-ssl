@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["pkeyparam", "-provparam", "x"]
+status.code = 1
+fs.sandbox = true

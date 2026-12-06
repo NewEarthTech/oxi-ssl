@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["dgst", "-md5-sha1", "-verify", "keys/P-256.pub", "-signature", "keys/P-256.md5-sha1.sig", "keys/msg.txt"]
+status.code = 0
+fs.sandbox = true

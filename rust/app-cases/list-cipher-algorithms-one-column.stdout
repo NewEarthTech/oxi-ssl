@@ -1,0 +1,5 @@
+Legacy:
+  ARIA-128-ECB
+Provided:
+  { 1.2.410.200046.1.1.1, ARIA-128-ECB } @ default
+[..]

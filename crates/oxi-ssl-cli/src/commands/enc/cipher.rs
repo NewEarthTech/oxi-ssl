@@ -1,31 +1,62 @@
 //! The ciphers `enc` runs, the names the oracle takes for them, and the
 //! streaming engines that run them.
 //!
-//! Every engine takes input in pieces of any length and appends output as
-//! the oracle writes it: a block cipher every whole block as soon as it is
-//! known, holding back the last whole block of a padded decryption until
-//! [`Engine::finish`] checks its padding, and a stream cipher every byte at
-//! once. Nothing an engine holds outlives it unwiped: the AES key schedule,
-//! the CBC chaining and pending blocks, the CTR keystream, and the ChaCha20
-//! key and keystream live in the library's zeroizing homes, and the ECB
-//! pending block and the copy of the ChaCha20 key the stream keeps for its
-//! next nonce in zeroizing boxes here.
+//! AES, Camellia, and ARIA run in CBC, ECB, CTR, CFB, CFB8, CFB1, and OFB,
+//! Triple DES with three keys in all but CTR and with two in CBC, ECB, CFB,
+//! and OFB, and ChaCha20 on its own, as the oracle runs each (the modes are
+//! `oxi_ssl::symm`'s). Every engine takes input in pieces of any length and
+//! appends output as the oracle writes it: a block cipher in CBC or ECB every
+//! whole block as soon as it is known, holding back the last whole block of
+//! a padded decryption until [`Engine::finish`] checks its padding, and the
+//! other modes every byte at once. Nothing an engine holds outlives it
+//! unwiped: the key schedules, chaining blocks, shift registers, and
+//! keystreams live in the library's zeroizing homes, and the ECB pending
+//! block and the copy of the ChaCha20 key the stream keeps for its next
+//! nonce in zeroizing boxes here.
 
-use oxi_ssl::symm::{Aes, BLOCK_SIZE, CbcDecryptor, CbcEncryptor, ChaCha20, Ctr, Padding};
+use oxi_ssl::symm::{
+    Aes, Aria, BlockCipher, Camellia, CbcDecryptor, CbcEncryptor, Cfb, Cfb1, Cfb8, ChaCha20, Ctr,
+    DesEde, DesEde3, Ofb, Padding,
+};
 use zeroize::{Zeroize, Zeroizing};
 
-/// How a cipher runs.
+/// The cipher a row runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Mode {
-    /// AES in CBC mode, padded unless `-nopad`.
-    Cbc,
-    /// AES in ECB mode, padded unless `-nopad`; it takes no IV.
-    Ecb,
-    /// AES in CTR mode over the whole 16-byte IV.
-    Ctr,
+pub enum Family {
+    /// AES, 16-byte blocks.
+    Aes,
+    /// Camellia (RFC 3713), 16-byte blocks.
+    Camellia,
+    /// ARIA (RFC 5794), 16-byte blocks.
+    Aria,
+    /// Triple DES with three keys, 8-byte blocks.
+    DesEde3,
+    /// Triple DES with two keys, 8-byte blocks.
+    DesEde,
     /// ChaCha20 with a 16-byte IV: a 4-byte little-endian block counter,
     /// then the 12-byte nonce.
     ChaCha20,
+}
+
+/// How a block cipher runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    /// CBC, padded unless `-nopad`.
+    Cbc,
+    /// ECB, padded unless `-nopad`; it takes no IV.
+    Ecb,
+    /// CTR over the whole 16-byte IV.
+    Ctr,
+    /// CFB with segments of a whole block.
+    Cfb,
+    /// CFB with 8-bit segments.
+    Cfb8,
+    /// CFB with 1-bit segments.
+    Cfb1,
+    /// OFB.
+    Ofb,
+    /// A stream cipher's own: ChaCha20.
+    Stream,
 }
 
 /// A cipher `enc` runs.
@@ -40,6 +71,8 @@ pub struct Cipher {
     pub key_len: usize,
     /// The IV length in bytes; 0 for ECB.
     pub iv_len: usize,
+    /// The cipher it runs.
+    pub family: Family,
     /// How it runs.
     pub mode: Mode,
 }
@@ -59,70 +92,522 @@ pub const LISTED: &[&str] = &[
     "aes128",
     "aes192",
     "aes256",
+    "aria-128-cbc",
+    "aria-128-cfb",
+    "aria-128-cfb1",
+    "aria-128-cfb8",
+    "aria-128-ctr",
+    "aria-128-ecb",
+    "aria-128-ofb",
+    "aria-192-cbc",
+    "aria-192-cfb",
+    "aria-192-cfb1",
+    "aria-192-cfb8",
+    "aria-192-ctr",
+    "aria-192-ecb",
+    "aria-192-ofb",
+    "aria-256-cbc",
+    "aria-256-cfb",
+    "aria-256-cfb1",
+    "aria-256-cfb8",
+    "aria-256-ctr",
+    "aria-256-ecb",
+    "aria-256-ofb",
+    "aria128",
+    "aria192",
+    "aria256",
+    "camellia-128-cbc",
+    "camellia-128-cfb",
+    "camellia-128-cfb1",
+    "camellia-128-cfb8",
+    "camellia-128-ctr",
+    "camellia-128-ecb",
+    "camellia-128-ofb",
+    "camellia-192-cbc",
+    "camellia-192-cfb",
+    "camellia-192-cfb1",
+    "camellia-192-cfb8",
+    "camellia-192-ctr",
+    "camellia-192-ecb",
+    "camellia-192-ofb",
+    "camellia-256-cbc",
+    "camellia-256-cfb",
+    "camellia-256-cfb1",
+    "camellia-256-cfb8",
+    "camellia-256-ctr",
+    "camellia-256-ecb",
+    "camellia-256-ofb",
+    "camellia128",
+    "camellia192",
+    "camellia256",
     "chacha20",
+    "des-ede",
+    "des-ede-cbc",
+    "des-ede-cfb",
+    "des-ede-ecb",
+    "des-ede-ofb",
+    "des-ede3",
+    "des-ede3-cbc",
+    "des-ede3-cfb",
+    "des-ede3-cfb1",
+    "des-ede3-cfb8",
+    "des-ede3-ecb",
+    "des-ede3-ofb",
+    "des3",
 ];
 
 /// Every cipher `enc` runs.
 pub const CIPHERS: &[Cipher] = &[
-    aes(
+    block(
         "AES-128-CBC",
         &["AES-128-CBC", "AES128", "2.16.840.1.101.3.4.1.2"],
+        Family::Aes,
         16,
         Mode::Cbc,
     ),
-    aes(
+    block(
         "AES-192-CBC",
         &["AES-192-CBC", "AES192", "2.16.840.1.101.3.4.1.22"],
+        Family::Aes,
         24,
         Mode::Cbc,
     ),
-    aes(
+    block(
         "AES-256-CBC",
         &["AES-256-CBC", "AES256", "2.16.840.1.101.3.4.1.42"],
+        Family::Aes,
         32,
         Mode::Cbc,
     ),
-    aes(
+    block(
         "AES-128-ECB",
         &["AES-128-ECB", "2.16.840.1.101.3.4.1.1"],
+        Family::Aes,
         16,
         Mode::Ecb,
     ),
-    aes(
+    block(
         "AES-192-ECB",
         &["AES-192-ECB", "2.16.840.1.101.3.4.1.21"],
+        Family::Aes,
         24,
         Mode::Ecb,
     ),
-    aes(
+    block(
         "AES-256-ECB",
         &["AES-256-ECB", "2.16.840.1.101.3.4.1.41"],
+        Family::Aes,
         32,
         Mode::Ecb,
     ),
-    aes("AES-128-CTR", &["AES-128-CTR"], 16, Mode::Ctr),
-    aes("AES-192-CTR", &["AES-192-CTR"], 24, Mode::Ctr),
-    aes("AES-256-CTR", &["AES-256-CTR"], 32, Mode::Ctr),
+    block("AES-128-CTR", &["AES-128-CTR"], Family::Aes, 16, Mode::Ctr),
+    block("AES-192-CTR", &["AES-192-CTR"], Family::Aes, 24, Mode::Ctr),
+    block("AES-256-CTR", &["AES-256-CTR"], Family::Aes, 32, Mode::Ctr),
     Cipher {
         name: "ChaCha20",
         names: &["ChaCha20"],
         key_len: 32,
         iv_len: 16,
-        mode: Mode::ChaCha20,
+        family: Family::ChaCha20,
+        mode: Mode::Stream,
     },
+    block(
+        "ARIA-128-CBC",
+        &["ARIA-128-CBC", "ARIA128", "1.2.410.200046.1.1.2"],
+        Family::Aria,
+        16,
+        Mode::Cbc,
+    ),
+    block(
+        "ARIA-128-ECB",
+        &["ARIA-128-ECB", "1.2.410.200046.1.1.1"],
+        Family::Aria,
+        16,
+        Mode::Ecb,
+    ),
+    block(
+        "ARIA-128-CTR",
+        &["ARIA-128-CTR", "1.2.410.200046.1.1.5"],
+        Family::Aria,
+        16,
+        Mode::Ctr,
+    ),
+    block(
+        "ARIA-128-CFB",
+        &["ARIA-128-CFB", "1.2.410.200046.1.1.3"],
+        Family::Aria,
+        16,
+        Mode::Cfb,
+    ),
+    block(
+        "ARIA-128-CFB1",
+        &["ARIA-128-CFB1"],
+        Family::Aria,
+        16,
+        Mode::Cfb1,
+    ),
+    block(
+        "ARIA-128-CFB8",
+        &["ARIA-128-CFB8"],
+        Family::Aria,
+        16,
+        Mode::Cfb8,
+    ),
+    block(
+        "ARIA-128-OFB",
+        &["ARIA-128-OFB", "1.2.410.200046.1.1.4"],
+        Family::Aria,
+        16,
+        Mode::Ofb,
+    ),
+    block(
+        "ARIA-192-CBC",
+        &["ARIA-192-CBC", "ARIA192", "1.2.410.200046.1.1.7"],
+        Family::Aria,
+        24,
+        Mode::Cbc,
+    ),
+    block(
+        "ARIA-192-ECB",
+        &["ARIA-192-ECB", "1.2.410.200046.1.1.6"],
+        Family::Aria,
+        24,
+        Mode::Ecb,
+    ),
+    block(
+        "ARIA-192-CTR",
+        &["ARIA-192-CTR", "1.2.410.200046.1.1.10"],
+        Family::Aria,
+        24,
+        Mode::Ctr,
+    ),
+    block(
+        "ARIA-192-CFB",
+        &["ARIA-192-CFB", "1.2.410.200046.1.1.8"],
+        Family::Aria,
+        24,
+        Mode::Cfb,
+    ),
+    block(
+        "ARIA-192-CFB1",
+        &["ARIA-192-CFB1"],
+        Family::Aria,
+        24,
+        Mode::Cfb1,
+    ),
+    block(
+        "ARIA-192-CFB8",
+        &["ARIA-192-CFB8"],
+        Family::Aria,
+        24,
+        Mode::Cfb8,
+    ),
+    block(
+        "ARIA-192-OFB",
+        &["ARIA-192-OFB", "1.2.410.200046.1.1.9"],
+        Family::Aria,
+        24,
+        Mode::Ofb,
+    ),
+    block(
+        "ARIA-256-CBC",
+        &["ARIA-256-CBC", "ARIA256", "1.2.410.200046.1.1.12"],
+        Family::Aria,
+        32,
+        Mode::Cbc,
+    ),
+    block(
+        "ARIA-256-ECB",
+        &["ARIA-256-ECB", "1.2.410.200046.1.1.11"],
+        Family::Aria,
+        32,
+        Mode::Ecb,
+    ),
+    block(
+        "ARIA-256-CTR",
+        &["ARIA-256-CTR", "1.2.410.200046.1.1.15"],
+        Family::Aria,
+        32,
+        Mode::Ctr,
+    ),
+    block(
+        "ARIA-256-CFB",
+        &["ARIA-256-CFB", "1.2.410.200046.1.1.13"],
+        Family::Aria,
+        32,
+        Mode::Cfb,
+    ),
+    block(
+        "ARIA-256-CFB1",
+        &["ARIA-256-CFB1"],
+        Family::Aria,
+        32,
+        Mode::Cfb1,
+    ),
+    block(
+        "ARIA-256-CFB8",
+        &["ARIA-256-CFB8"],
+        Family::Aria,
+        32,
+        Mode::Cfb8,
+    ),
+    block(
+        "ARIA-256-OFB",
+        &["ARIA-256-OFB", "1.2.410.200046.1.1.14"],
+        Family::Aria,
+        32,
+        Mode::Ofb,
+    ),
+    block(
+        "CAMELLIA-128-CBC",
+        &[
+            "CAMELLIA-128-CBC",
+            "CAMELLIA128",
+            "1.2.392.200011.61.1.1.1.2",
+        ],
+        Family::Camellia,
+        16,
+        Mode::Cbc,
+    ),
+    block(
+        "CAMELLIA-128-ECB",
+        &["CAMELLIA-128-ECB", "0.3.4401.5.3.1.9.1"],
+        Family::Camellia,
+        16,
+        Mode::Ecb,
+    ),
+    block(
+        "CAMELLIA-128-CTR",
+        &["CAMELLIA-128-CTR", "0.3.4401.5.3.1.9.9"],
+        Family::Camellia,
+        16,
+        Mode::Ctr,
+    ),
+    block(
+        "CAMELLIA-128-CFB",
+        &["CAMELLIA-128-CFB", "0.3.4401.5.3.1.9.4"],
+        Family::Camellia,
+        16,
+        Mode::Cfb,
+    ),
+    block(
+        "CAMELLIA-128-CFB1",
+        &["CAMELLIA-128-CFB1"],
+        Family::Camellia,
+        16,
+        Mode::Cfb1,
+    ),
+    block(
+        "CAMELLIA-128-CFB8",
+        &["CAMELLIA-128-CFB8"],
+        Family::Camellia,
+        16,
+        Mode::Cfb8,
+    ),
+    block(
+        "CAMELLIA-128-OFB",
+        &["CAMELLIA-128-OFB", "0.3.4401.5.3.1.9.3"],
+        Family::Camellia,
+        16,
+        Mode::Ofb,
+    ),
+    block(
+        "CAMELLIA-192-CBC",
+        &[
+            "CAMELLIA-192-CBC",
+            "CAMELLIA192",
+            "1.2.392.200011.61.1.1.1.3",
+        ],
+        Family::Camellia,
+        24,
+        Mode::Cbc,
+    ),
+    block(
+        "CAMELLIA-192-ECB",
+        &["CAMELLIA-192-ECB", "0.3.4401.5.3.1.9.21"],
+        Family::Camellia,
+        24,
+        Mode::Ecb,
+    ),
+    block(
+        "CAMELLIA-192-CTR",
+        &["CAMELLIA-192-CTR", "0.3.4401.5.3.1.9.29"],
+        Family::Camellia,
+        24,
+        Mode::Ctr,
+    ),
+    block(
+        "CAMELLIA-192-CFB",
+        &["CAMELLIA-192-CFB", "0.3.4401.5.3.1.9.24"],
+        Family::Camellia,
+        24,
+        Mode::Cfb,
+    ),
+    block(
+        "CAMELLIA-192-CFB1",
+        &["CAMELLIA-192-CFB1"],
+        Family::Camellia,
+        24,
+        Mode::Cfb1,
+    ),
+    block(
+        "CAMELLIA-192-CFB8",
+        &["CAMELLIA-192-CFB8"],
+        Family::Camellia,
+        24,
+        Mode::Cfb8,
+    ),
+    block(
+        "CAMELLIA-192-OFB",
+        &["CAMELLIA-192-OFB", "0.3.4401.5.3.1.9.23"],
+        Family::Camellia,
+        24,
+        Mode::Ofb,
+    ),
+    block(
+        "CAMELLIA-256-CBC",
+        &[
+            "CAMELLIA-256-CBC",
+            "CAMELLIA256",
+            "1.2.392.200011.61.1.1.1.4",
+        ],
+        Family::Camellia,
+        32,
+        Mode::Cbc,
+    ),
+    block(
+        "CAMELLIA-256-ECB",
+        &["CAMELLIA-256-ECB", "0.3.4401.5.3.1.9.41"],
+        Family::Camellia,
+        32,
+        Mode::Ecb,
+    ),
+    block(
+        "CAMELLIA-256-CTR",
+        &["CAMELLIA-256-CTR", "0.3.4401.5.3.1.9.49"],
+        Family::Camellia,
+        32,
+        Mode::Ctr,
+    ),
+    block(
+        "CAMELLIA-256-CFB",
+        &["CAMELLIA-256-CFB", "0.3.4401.5.3.1.9.44"],
+        Family::Camellia,
+        32,
+        Mode::Cfb,
+    ),
+    block(
+        "CAMELLIA-256-CFB1",
+        &["CAMELLIA-256-CFB1"],
+        Family::Camellia,
+        32,
+        Mode::Cfb1,
+    ),
+    block(
+        "CAMELLIA-256-CFB8",
+        &["CAMELLIA-256-CFB8"],
+        Family::Camellia,
+        32,
+        Mode::Cfb8,
+    ),
+    block(
+        "CAMELLIA-256-OFB",
+        &["CAMELLIA-256-OFB", "0.3.4401.5.3.1.9.43"],
+        Family::Camellia,
+        32,
+        Mode::Ofb,
+    ),
+    block(
+        "DES-EDE3-CBC",
+        &["DES-EDE3-CBC", "DES3", "1.2.840.113549.3.7"],
+        Family::DesEde3,
+        24,
+        Mode::Cbc,
+    ),
+    block(
+        "DES-EDE3-ECB",
+        &["DES-EDE3", "DES-EDE3-ECB"],
+        Family::DesEde3,
+        24,
+        Mode::Ecb,
+    ),
+    block(
+        "DES-EDE3-CFB",
+        &["DES-EDE3-CFB"],
+        Family::DesEde3,
+        24,
+        Mode::Cfb,
+    ),
+    block(
+        "DES-EDE3-CFB1",
+        &["DES-EDE3-CFB1"],
+        Family::DesEde3,
+        24,
+        Mode::Cfb1,
+    ),
+    block(
+        "DES-EDE3-CFB8",
+        &["DES-EDE3-CFB8"],
+        Family::DesEde3,
+        24,
+        Mode::Cfb8,
+    ),
+    block(
+        "DES-EDE3-OFB",
+        &["DES-EDE3-OFB"],
+        Family::DesEde3,
+        24,
+        Mode::Ofb,
+    ),
+    block(
+        "DES-EDE-CBC",
+        &["DES-EDE-CBC"],
+        Family::DesEde,
+        16,
+        Mode::Cbc,
+    ),
+    block(
+        "DES-EDE-ECB",
+        &["DES-EDE", "DES-EDE-ECB", "1.3.14.3.2.17"],
+        Family::DesEde,
+        16,
+        Mode::Ecb,
+    ),
+    block(
+        "DES-EDE-CFB",
+        &["DES-EDE-CFB"],
+        Family::DesEde,
+        16,
+        Mode::Cfb,
+    ),
+    block(
+        "DES-EDE-OFB",
+        &["DES-EDE-OFB"],
+        Family::DesEde,
+        16,
+        Mode::Ofb,
+    ),
 ];
 
-const fn aes(
+/// A block cipher's row: its IV is a block, 8 bytes for Triple DES and 16
+/// for the others, except in ECB, which takes none.
+const fn block(
     name: &'static str,
     names: &'static [&'static str],
+    family: Family,
     key_len: usize,
     mode: Mode,
 ) -> Cipher {
+    let block = match family {
+        Family::DesEde3 | Family::DesEde => 8,
+        _ => 16,
+    };
     Cipher {
         name,
         names,
         key_len,
-        iv_len: if matches!(mode, Mode::Ecb) { 0 } else { 16 },
+        iv_len: if matches!(mode, Mode::Ecb) { 0 } else { block },
+        family,
         mode,
     }
 }
@@ -230,65 +715,41 @@ impl Lookup {
 pub struct BadFinal;
 
 /// A cipher running in one direction.
-pub enum Engine {
-    /// CBC encryption.
-    CbcEncrypt(CbcEncryptor<Aes>),
-    /// CBC decryption.
-    CbcDecrypt(CbcDecryptor<Aes>),
-    /// ECB encryption.
-    EcbEncrypt(Ecb),
-    /// ECB decryption.
-    EcbDecrypt(Ecb),
-    /// CTR, either way.
-    Ctr(Ctr<Aes>),
-    /// ChaCha20, either way.
-    ChaCha20(ChaChaStream),
+pub struct Engine(Box<dyn Run>);
+
+/// What every mode does with the data, whatever the cipher under it.
+trait Run {
+    /// Runs `input` through, appending what it gives to `out`.
+    fn update(&mut self, input: &[u8], out: &mut Zeroizing<Vec<u8>>);
+
+    /// Ends the run, appending the last block when the mode holds one back.
+    fn finish(self: Box<Self>, out: &mut Zeroizing<Vec<u8>>) -> Result<(), BadFinal>;
 }
 
 impl Engine {
     /// `cipher` keyed with `key` and `iv`, which are the cipher's lengths,
-    /// encrypting or decrypting, with PKCS#7 padding unless `nopad`.
-    /// `None` only for a key length AES does not take, which no cipher in
-    /// the table has.
+    /// encrypting or decrypting, with PKCS#7 padding in CBC and ECB unless
+    /// `nopad`. `None` only for a key length the cipher does not take or a
+    /// mode it does not run, which no row in the table has.
     pub fn new(cipher: &Cipher, key: &[u8], iv: &[u8], encrypt: bool, nopad: bool) -> Option<Self> {
         let padding = if nopad { Padding::None } else { Padding::Pkcs7 };
-        let block = |iv: &[u8]| {
-            let mut block = [0u8; BLOCK_SIZE];
-            block.copy_from_slice(iv.get(..BLOCK_SIZE).unwrap_or(&[0; BLOCK_SIZE]));
-            block
-        };
-        if cipher.mode == Mode::ChaCha20 {
-            return Some(Self::ChaCha20(ChaChaStream::new(key, iv)));
-        }
-        let aes = Aes::new(key).ok()?;
-        Some(match (cipher.mode, encrypt) {
-            (Mode::Cbc, true) => Self::CbcEncrypt(CbcEncryptor::new(aes, &block(iv), padding)),
-            (Mode::Cbc, false) => Self::CbcDecrypt(CbcDecryptor::new(aes, &block(iv), padding)),
-            (Mode::Ecb, true) => Self::EcbEncrypt(Ecb::new(aes, padding)),
-            (Mode::Ecb, false) => Self::EcbDecrypt(Ecb::new(aes, padding)),
-            (Mode::Ctr | Mode::ChaCha20, _) => Self::Ctr(Ctr::new(aes, &block(iv))),
-        })
+        let (mode, run) = (cipher.mode, Direction { encrypt, padding });
+        Some(Self(match cipher.family {
+            Family::Aes => run.wide(Aes::new(key).ok()?, mode, iv)?,
+            Family::Camellia => run.wide(Camellia::new(key).ok()?, mode, iv)?,
+            Family::Aria => run.wide(Aria::new(key).ok()?, mode, iv)?,
+            Family::DesEde3 => {
+                run.modes(DesEde3::new(key.try_into().ok()?), mode, &iv_block(iv))?
+            }
+            Family::DesEde => run.modes(DesEde::new(key.try_into().ok()?), mode, &iv_block(iv))?,
+            Family::ChaCha20 => Box::new(Streaming(ChaChaStream::new(key, iv), encrypt)),
+        }))
     }
 
     /// Runs `input` through the cipher, appending what it gives to `out`:
     /// at most `input.len()` bytes and two blocks more.
     pub fn update(&mut self, input: &[u8], out: &mut Zeroizing<Vec<u8>>) {
-        match self {
-            Self::CbcEncrypt(cbc) => cbc.update(input, out),
-            Self::CbcDecrypt(cbc) => cbc.update(input, out),
-            Self::EcbEncrypt(ecb) => ecb.encrypt(input, out),
-            Self::EcbDecrypt(ecb) => ecb.decrypt(input, out),
-            Self::Ctr(ctr) => {
-                let start = out.len();
-                out.extend_from_slice(input);
-                ctr.apply_keystream(out.get_mut(start..).unwrap_or_default());
-            }
-            Self::ChaCha20(chacha) => {
-                let start = out.len();
-                out.extend_from_slice(input);
-                chacha.apply(out.get_mut(start..).unwrap_or_default());
-            }
-        }
+        self.0.update(input, out);
     }
 
     /// Pads and encrypts, or checks and strips the padding of, the last
@@ -299,39 +760,177 @@ impl Engine {
     /// [`BadFinal`] when unpadded input is not a whole number of blocks, or
     /// a padded ciphertext does not end in valid padding.
     pub fn finish(self, out: &mut Zeroizing<Vec<u8>>) -> Result<(), BadFinal> {
-        match self {
-            Self::CbcEncrypt(cbc) => cbc.finish(out).map_err(|_| BadFinal),
-            Self::CbcDecrypt(cbc) => cbc.finish(out).map_err(|_| BadFinal),
-            Self::EcbEncrypt(ecb) => ecb.finish_encrypt(out),
-            Self::EcbDecrypt(ecb) => ecb.finish_decrypt(out),
-            Self::Ctr(_) | Self::ChaCha20(_) => Ok(()),
+        self.0.finish(out)
+    }
+}
+
+/// The IV as one block of `N` bytes; the caller gives exactly that many.
+fn iv_block<const N: usize>(iv: &[u8]) -> [u8; N] {
+    let mut block = [0u8; N];
+    block.copy_from_slice(iv.get(..N).unwrap_or(&[0; N]));
+    block
+}
+
+/// Which way an engine runs, and the padding CBC and ECB use.
+#[derive(Clone, Copy)]
+struct Direction {
+    encrypt: bool,
+    padding: Padding,
+}
+
+impl Direction {
+    /// A 16-byte block cipher in `mode`: CTR, or any mode the 8-byte ones
+    /// run too.
+    fn wide<C: BlockCipher + 'static>(
+        self,
+        cipher: C,
+        mode: Mode,
+        iv: &[u8],
+    ) -> Option<Box<dyn Run>> {
+        let iv = iv_block(iv);
+        if mode == Mode::Ctr {
+            return Some(Box::new(Streaming(Ctr::new(cipher, &iv), self.encrypt)));
+        }
+        self.modes(cipher, mode, &iv)
+    }
+
+    /// An `N`-byte block cipher in CBC, ECB, CFB, CFB8, CFB1, or OFB.
+    fn modes<C: BlockCipher<N> + 'static, const N: usize>(
+        self,
+        cipher: C,
+        mode: Mode,
+        iv: &[u8; N],
+    ) -> Option<Box<dyn Run>> {
+        let Self { encrypt, padding } = self;
+        Some(match (mode, encrypt) {
+            (Mode::Cbc, true) => Box::new(CbcEncryptor::new(cipher, iv, padding)),
+            (Mode::Cbc, false) => Box::new(CbcDecryptor::new(cipher, iv, padding)),
+            (Mode::Ecb, _) => Box::new(Ecb::new(cipher, padding, encrypt)),
+            (Mode::Cfb, _) => Box::new(Streaming(Cfb::new(cipher, iv), encrypt)),
+            (Mode::Cfb8, _) => Box::new(Streaming(Cfb8::new(cipher, iv), encrypt)),
+            (Mode::Cfb1, _) => Box::new(Streaming(Cfb1::new(cipher, iv), encrypt)),
+            (Mode::Ofb, _) => Box::new(Streaming(Ofb::new(cipher, iv), encrypt)),
+            (Mode::Ctr | Mode::Stream, _) => return None,
+        })
+    }
+}
+
+impl<C: BlockCipher<N>, const N: usize> Run for CbcEncryptor<C, N> {
+    fn update(&mut self, input: &[u8], out: &mut Zeroizing<Vec<u8>>) {
+        CbcEncryptor::update(self, input, out);
+    }
+
+    fn finish(self: Box<Self>, out: &mut Zeroizing<Vec<u8>>) -> Result<(), BadFinal> {
+        CbcEncryptor::finish(*self, out).map_err(|_| BadFinal)
+    }
+}
+
+impl<C: BlockCipher<N>, const N: usize> Run for CbcDecryptor<C, N> {
+    fn update(&mut self, input: &[u8], out: &mut Zeroizing<Vec<u8>>) {
+        CbcDecryptor::update(self, input, out);
+    }
+
+    fn finish(self: Box<Self>, out: &mut Zeroizing<Vec<u8>>) -> Result<(), BadFinal> {
+        CbcDecryptor::finish(*self, out).map_err(|_| BadFinal)
+    }
+}
+
+/// A mode that turns data into data of the same length in place, the same
+/// way whatever the pieces: CTR, CFB, OFB, and ChaCha20.
+trait InPlace {
+    fn apply(&mut self, data: &mut [u8], encrypt: bool);
+}
+
+impl<C: BlockCipher> InPlace for Ctr<C> {
+    fn apply(&mut self, data: &mut [u8], _: bool) {
+        self.apply_keystream(data);
+    }
+}
+
+impl<C: BlockCipher<N>, const N: usize> InPlace for Ofb<C, N> {
+    fn apply(&mut self, data: &mut [u8], _: bool) {
+        self.apply_keystream(data);
+    }
+}
+
+impl<C: BlockCipher<N>, const N: usize> InPlace for Cfb<C, N> {
+    fn apply(&mut self, data: &mut [u8], encrypt: bool) {
+        if encrypt {
+            self.encrypt(data);
+        } else {
+            self.decrypt(data);
         }
     }
 }
 
-/// AES in ECB mode, fed in pieces of any length.
+impl<C: BlockCipher<N>, const N: usize> InPlace for Cfb8<C, N> {
+    fn apply(&mut self, data: &mut [u8], encrypt: bool) {
+        if encrypt {
+            self.encrypt(data);
+        } else {
+            self.decrypt(data);
+        }
+    }
+}
+
+impl<C: BlockCipher<N>, const N: usize> InPlace for Cfb1<C, N> {
+    fn apply(&mut self, data: &mut [u8], encrypt: bool) {
+        if encrypt {
+            self.encrypt(data);
+        } else {
+            self.decrypt(data);
+        }
+    }
+}
+
+impl InPlace for ChaChaStream {
+    fn apply(&mut self, data: &mut [u8], _: bool) {
+        ChaChaStream::apply(self, data);
+    }
+}
+
+/// An in-place mode, and whether it encrypts.
+struct Streaming<S>(S, bool);
+
+impl<S: InPlace> Run for Streaming<S> {
+    fn update(&mut self, input: &[u8], out: &mut Zeroizing<Vec<u8>>) {
+        let start = out.len();
+        out.extend_from_slice(input);
+        self.0
+            .apply(out.get_mut(start..).unwrap_or_default(), self.1);
+    }
+
+    fn finish(self: Box<Self>, _: &mut Zeroizing<Vec<u8>>) -> Result<(), BadFinal> {
+        Ok(())
+    }
+}
+
+/// A block cipher in ECB mode, fed in pieces of any length.
 ///
 /// The bytes waiting for a whole block live in a zeroizing box, and every
 /// block on its way through in a zeroizing value. A padded decryption holds
-/// back the last whole ciphertext block, which is public, and checks its
-/// padding by decrypting it as a one-block CBC message under a zero IV,
+/// back the last whole ciphertext block, which is public, while the input
+/// so far ends with it, as the oracle and the library's CBC do, and checks
+/// its padding by decrypting it as a one-block CBC message under a zero IV,
 /// which is its ECB decryption, so the check is the library's constant-time
 /// one.
-pub struct Ecb {
-    aes: Aes,
+struct Ecb<C, const N: usize> {
+    cipher: C,
     padding: Padding,
-    pending: Box<Zeroizing<[u8; BLOCK_SIZE]>>,
+    encrypt: bool,
+    pending: Box<Zeroizing<[u8; N]>>,
     pending_len: usize,
     /// The last whole ciphertext block of a padded decryption.
-    held: Option<[u8; BLOCK_SIZE]>,
+    held: Option<[u8; N]>,
 }
 
-impl Ecb {
-    fn new(aes: Aes, padding: Padding) -> Self {
+impl<C: BlockCipher<N>, const N: usize> Ecb<C, N> {
+    fn new(cipher: C, padding: Padding, encrypt: bool) -> Self {
         Self {
-            aes,
+            cipher,
             padding,
-            pending: Box::new(Zeroizing::new([0; BLOCK_SIZE])),
+            encrypt,
+            pending: Box::new(Zeroizing::new([0; N])),
             pending_len: 0,
             held: None,
         }
@@ -340,14 +939,10 @@ impl Ecb {
     /// Passes each whole block `input` completes after the pending bytes to
     /// `each`, in order, in a zeroizing scratch block; the bytes after the
     /// last whole block stay pending.
-    fn whole_blocks(
-        &mut self,
-        mut input: &[u8],
-        mut each: impl FnMut(&Aes, &mut [u8; BLOCK_SIZE]),
-    ) {
-        let mut block = Zeroizing::new([0u8; BLOCK_SIZE]);
+    fn whole_blocks(&mut self, mut input: &[u8], mut each: impl FnMut(&C, &mut [u8; N])) {
+        let mut block = Zeroizing::new([0u8; N]);
         while !input.is_empty() {
-            let take = (BLOCK_SIZE - self.pending_len).min(input.len());
+            let take = (N - self.pending_len).min(input.len());
             let (head, rest) = input.split_at(take);
             self.pending
                 .get_mut(self.pending_len..self.pending_len + take)
@@ -355,18 +950,18 @@ impl Ecb {
                 .copy_from_slice(head);
             self.pending_len += take;
             input = rest;
-            if self.pending_len == BLOCK_SIZE {
+            if self.pending_len == N {
                 block.copy_from_slice(&self.pending[..]);
                 self.pending.zeroize();
                 self.pending_len = 0;
-                each(&self.aes, &mut block);
+                each(&self.cipher, &mut block);
             }
         }
     }
 
     fn encrypt(&mut self, input: &[u8], out: &mut Zeroizing<Vec<u8>>) {
-        self.whole_blocks(input, |aes, block| {
-            aes.encrypt_block(block);
+        self.whole_blocks(input, |cipher, block| {
+            cipher.encrypt_blocks(core::slice::from_mut(block));
             out.extend_from_slice(&block[..]);
         });
     }
@@ -374,7 +969,7 @@ impl Ecb {
     fn decrypt(&mut self, input: &[u8], out: &mut Zeroizing<Vec<u8>>) {
         let padded = self.padding == Padding::Pkcs7;
         let mut held = self.held.take();
-        self.whole_blocks(input, |aes, block| {
+        self.whole_blocks(input, |cipher, block| {
             if padded {
                 // Ciphertext is public, so the held copy needs no wiping.
                 match held.replace(*block) {
@@ -382,38 +977,50 @@ impl Ecb {
                     None => return,
                 }
             }
-            aes.decrypt_block(block);
+            cipher.decrypt_blocks(core::slice::from_mut(block));
             out.extend_from_slice(&block[..]);
         });
+        // As the oracle does, the last whole block is held back only while
+        // the ciphertext ends with it: bytes after it mean it is not last.
+        if self.pending_len != 0
+            && let Some(mut block) = held.take()
+        {
+            self.cipher
+                .decrypt_blocks(core::slice::from_mut(&mut block));
+            out.extend_from_slice(&block);
+            block.zeroize();
+        }
         self.held = held;
     }
+}
 
-    fn finish_encrypt(mut self, out: &mut Zeroizing<Vec<u8>>) -> Result<(), BadFinal> {
-        match self.padding {
-            Padding::None if self.pending_len == 0 => Ok(()),
-            Padding::None => Err(BadFinal),
-            Padding::Pkcs7 => {
-                let pad = BLOCK_SIZE - self.pending_len;
-                let filler = [pad as u8; BLOCK_SIZE];
+impl<C: BlockCipher<N>, const N: usize> Run for Ecb<C, N> {
+    fn update(&mut self, input: &[u8], out: &mut Zeroizing<Vec<u8>>) {
+        if self.encrypt {
+            self.encrypt(input, out);
+        } else {
+            self.decrypt(input, out);
+        }
+    }
+
+    fn finish(mut self: Box<Self>, out: &mut Zeroizing<Vec<u8>>) -> Result<(), BadFinal> {
+        match (self.encrypt, self.padding) {
+            (_, Padding::None) if self.pending_len == 0 => Ok(()),
+            (_, Padding::None) | (false, _) if self.pending_len != 0 => Err(BadFinal),
+            (true, _) => {
+                let pad = N - self.pending_len;
+                let filler = [pad as u8; N];
                 self.encrypt(filler.get(..pad).unwrap_or_default(), out);
                 Ok(())
             }
+            (false, _) => {
+                let Self { cipher, held, .. } = *self;
+                let held = held.ok_or(BadFinal)?;
+                let mut last = CbcDecryptor::new(cipher, &[0; N], Padding::Pkcs7);
+                last.update(&held, out);
+                last.finish(out).map_err(|_| BadFinal)
+            }
         }
-    }
-
-    fn finish_decrypt(self, out: &mut Zeroizing<Vec<u8>>) -> Result<(), BadFinal> {
-        if self.pending_len != 0 {
-            return Err(BadFinal);
-        }
-        if self.padding == Padding::None {
-            return Ok(());
-        }
-        let Some(held) = self.held else {
-            return Err(BadFinal);
-        };
-        let mut last = CbcDecryptor::new(&self.aes, &[0; BLOCK_SIZE], Padding::Pkcs7);
-        last.update(&held, out);
-        last.finish(out).map_err(|_| BadFinal)
     }
 }
 
@@ -478,7 +1085,9 @@ fn nonce(high: u32, tail: &[u8; 8]) -> [u8; 12] {
 
 #[cfg(test)]
 mod tests {
-    use super::{CIPHERS, Lookup, Mode};
+    use zeroize::Zeroizing;
+
+    use super::{CIPHERS, Engine, LISTED, Lookup, Mode};
 
     #[test]
     fn names_ignore_case_and_take_aliases_and_oids() {
@@ -492,10 +1101,18 @@ mod tests {
         assert_eq!(name("Aes-256-Ctr"), "AES-256-CTR");
         assert_eq!(name("2.16.840.1.101.3.4.1.41"), "AES-256-ECB");
         assert_eq!(name("CHACHA20"), "ChaCha20");
+        assert_eq!(name("des3"), "DES-EDE3-CBC");
+        assert_eq!(name("des-ede"), "DES-EDE-ECB");
+        assert_eq!(name("1.3.14.3.2.17"), "DES-EDE-ECB");
+        assert_eq!(name("Camellia128"), "CAMELLIA-128-CBC");
+        assert_eq!(name("1.2.410.200046.1.1.3"), "ARIA-128-CFB");
+        assert_eq!(name("aria-256-cfb1"), "ARIA-256-CFB1");
         assert_eq!(name("aes-128-gcm"), "AEAD");
+        assert_eq!(name("aria-128-gcm"), "AEAD");
         assert_eq!(name("chacha20-poly1305"), "AEAD");
         assert_eq!(name("aes-128-xts"), "XTS");
         assert_eq!(name("aes-128-cfb"), "unknown");
+        assert_eq!(name("des-ede-cfb8"), "unknown");
         assert_eq!(name("id-aes128-CBC"), "unknown");
     }
 
@@ -508,6 +1125,108 @@ mod tests {
                 "{}",
                 cipher.name
             );
+        }
+    }
+
+    #[test]
+    fn every_listed_name_finds_a_cipher_and_every_cipher_is_listed() {
+        for name in LISTED {
+            assert!(
+                matches!(Lookup::find(name.as_bytes()), Lookup::Cipher(_)),
+                "{name}"
+            );
+        }
+        for cipher in CIPHERS {
+            assert!(
+                LISTED.iter().any(|name| cipher
+                    .names
+                    .iter()
+                    .any(|known| known.eq_ignore_ascii_case(name))),
+                "{}",
+                cipher.name
+            );
+        }
+    }
+
+    /// Runs `data` through a new engine for `cipher` in pieces of `piece`
+    /// bytes, or whole for 0.
+    fn run(cipher: &super::Cipher, encrypt: bool, data: &[u8], piece: usize) -> Option<Vec<u8>> {
+        let key: Vec<u8> = (0..cipher.key_len).map(|i| i as u8).collect();
+        let iv: Vec<u8> = (0..cipher.iv_len).map(|i| 0xa0 + i as u8).collect();
+        let mut engine = Engine::new(cipher, &key, &iv, encrypt, false)?;
+        let mut out = Zeroizing::new(Vec::new());
+        for chunk in data.chunks(if piece == 0 { data.len().max(1) } else { piece }) {
+            engine.update(chunk, &mut out);
+        }
+        engine.finish(&mut out).ok()?;
+        Some(out.to_vec())
+    }
+
+    /// A padded ciphertext a block and a byte long decrypts its first
+    /// block, then fails, whatever the pieces, as the oracle's does.
+    #[test]
+    fn a_short_padded_ciphertext_gives_its_whole_blocks_then_fails() {
+        for cipher in CIPHERS
+            .iter()
+            .filter(|cipher| matches!(cipher.mode, Mode::Cbc | Mode::Ecb))
+        {
+            let block = if cipher.name.starts_with("DES") {
+                8
+            } else {
+                16
+            };
+            let key: Vec<u8> = (0..cipher.key_len).map(|i| i as u8).collect();
+            let iv: Vec<u8> = (0..cipher.iv_len).map(|i| 0xa0 + i as u8).collect();
+            let sealed: Vec<u8> = (0..=block).map(|i| i as u8).collect();
+            for piece in [0, 1, block] {
+                let mut engine = Engine::new(cipher, &key, &iv, false, false);
+                let mut out = Zeroizing::new(Vec::new());
+                if let Some(engine) = engine.as_mut() {
+                    for chunk in sealed.chunks(if piece == 0 { sealed.len() } else { piece }) {
+                        engine.update(chunk, &mut out);
+                    }
+                }
+                assert_eq!(out.len(), block, "{} by {piece}", cipher.name);
+                assert!(
+                    engine.is_some_and(|engine| engine.finish(&mut out).is_err()),
+                    "{}",
+                    cipher.name
+                );
+            }
+        }
+    }
+
+    /// Every cipher's engine gives the same bytes however the input is
+    /// split, and decrypts what it encrypts, padding included.
+    #[test]
+    fn every_cipher_streams_and_round_trips() {
+        let plain: Vec<u8> = (0..1000u32).map(|i| (i * 7 + 3) as u8).collect();
+        for cipher in CIPHERS {
+            let whole = run(cipher, true, &plain, 0);
+            assert!(whole.is_some(), "{}", cipher.name);
+            for piece in [1, 7, 16, 33] {
+                assert_eq!(
+                    run(cipher, true, &plain, piece),
+                    whole,
+                    "{} by {piece}",
+                    cipher.name
+                );
+            }
+            let sealed = whole.unwrap_or_default();
+            assert_ne!(
+                sealed.get(..plain.len()),
+                Some(&plain[..]),
+                "{}",
+                cipher.name
+            );
+            for piece in [0, 1, 9] {
+                assert_eq!(
+                    run(cipher, false, &sealed, piece).as_deref(),
+                    Some(&plain[..]),
+                    "{} by {piece}",
+                    cipher.name
+                );
+            }
         }
     }
 }
