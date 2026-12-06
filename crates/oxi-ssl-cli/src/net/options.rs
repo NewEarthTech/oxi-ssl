@@ -222,9 +222,14 @@ pub fn client(
         builder = builder.cipher_suites(suites);
     }
     if let Some(groups) = &settings.groups {
-        builder = builder
-            .groups(&groups.groups)
-            .key_shares(&groups.key_shares);
+        if !groups.groups.is_empty() {
+            builder = builder
+                .groups(&groups.groups)
+                .key_shares(&groups.key_shares);
+        }
+        if !groups.dhe.is_empty() {
+            builder = builder.dhe_groups(&groups.dhe);
+        }
     }
     if let Some(schemes) = &settings.sigalgs {
         builder = builder.signature_schemes(schemes);
@@ -249,7 +254,12 @@ pub fn server(
         builder = builder.cipher_suites(suites);
     }
     if let Some(groups) = &settings.groups {
-        builder = builder.groups(&groups.groups);
+        if !groups.groups.is_empty() {
+            builder = builder.groups(&groups.groups);
+        }
+        if !groups.dhe.is_empty() {
+            builder = builder.dhe_groups(&groups.dhe);
+        }
     }
     if let Some(schemes) = &settings.sigalgs {
         builder = builder.signature_schemes(schemes);

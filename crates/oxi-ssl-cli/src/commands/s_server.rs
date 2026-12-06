@@ -1038,8 +1038,13 @@ fn full_lines(connection: &Connection, offer: &Offer, settings: &Settings, io: &
             .copied()
             .filter(|&code| {
                 NamedGroup::from_code(code).is_some_and(|group| match &settings.groups {
-                    Some(list) => list.groups.contains(&group),
-                    None => group.is_supported(),
+                    Some(list) => list.groups.contains(&group) || list.dhe.contains(&group),
+                    // The TLS 1.3 groups, and the DHE suites' ffdhe2048
+                    // and ffdhe3072.
+                    None => {
+                        group.is_supported()
+                            || matches!(group, NamedGroup::Ffdhe2048 | NamedGroup::Ffdhe3072)
+                    }
                 })
             })
             .collect();
@@ -1716,9 +1721,11 @@ mod tests {
             b"",
         );
         assert_eq!(ran.client_code, 0, "{}", ran.client_err);
+        // OpenSSL's PSK list puts DHE_PSK before ECDHE_PSK, and the server
+        // takes ChaCha20-Poly1305 first.
         assert_eq!(
             line(&ran.client_err, "Ciphersuite"),
-            Some("ECDHE-PSK-CHACHA20-POLY1305")
+            Some("DHE-PSK-CHACHA20-POLY1305")
         );
         let ran = session(
             &psk_server,

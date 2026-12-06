@@ -83,15 +83,18 @@ pub fn tls13_suites(value: &[u8]) -> Option<Vec<CipherSuite>> {
         .collect::<Option<Vec<_>>>()
 }
 
-/// What a `-groups` string asks for: the groups in order, and those that
-/// get a key share in the first ClientHello.
+/// What a `-groups` string asks for: the groups in order, those that get
+/// a key share in the first ClientHello, and the FFDHE groups, which
+/// serve TLS 1.2's DHE suites.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Groups {
-    /// The groups.
+    /// The groups other than FFDHE.
     pub groups: Vec<NamedGroup>,
     /// The groups with a key share: those marked `*`, or the first when
     /// none is.
     pub key_shares: Vec<NamedGroup>,
+    /// The FFDHE groups, for the DHE suites.
+    pub dhe: Vec<NamedGroup>,
 }
 
 /// The groups a `-groups` or `-curves` string names, split at `:` and at
@@ -104,11 +107,17 @@ pub fn groups(value: &[u8]) -> Option<Groups> {
     let value = std::str::from_utf8(value).ok()?;
     let mut groups = Vec::new();
     let mut key_shares = Vec::new();
+    let mut dhe = Vec::new();
     for word in words(value, &[':', '/']) {
         let optional = word.contains('?');
         let share = word.contains('*');
         let name: String = word.chars().filter(|c| *c != '?' && *c != '*').collect();
         match group_named(&name) {
+            Some(group) if group.kind() == GroupKind::Ffdhe => {
+                if !dhe.contains(&group) {
+                    dhe.push(group);
+                }
+            }
             Some(group) if !groups.contains(&group) => {
                 groups.push(group);
                 if share {
@@ -123,7 +132,11 @@ pub fn groups(value: &[u8]) -> Option<Groups> {
     if key_shares.is_empty() {
         key_shares.extend(groups.first());
     }
-    Some(Groups { groups, key_shares })
+    Some(Groups {
+        groups,
+        key_shares,
+        dhe,
+    })
 }
 
 fn group_named(name: &str) -> Option<NamedGroup> {
@@ -140,7 +153,17 @@ fn group_named(name: &str) -> Option<NamedGroup> {
                 .copied()
                 .find(|group| group.name().eq_ignore_ascii_case(name))
         })
-        .filter(|group| group.is_supported())
+        .filter(|group| {
+            group.is_supported()
+                || matches!(
+                    group,
+                    NamedGroup::Ffdhe2048
+                        | NamedGroup::Ffdhe3072
+                        | NamedGroup::Ffdhe4096
+                        | NamedGroup::Ffdhe6144
+                        | NamedGroup::Ffdhe8192
+                )
+        })
 }
 
 /// The signature schemes a `-sigalgs` string names, split at `:`: each by
@@ -201,10 +224,15 @@ pub fn version_name(version: ProtocolVersion) -> &'static str {
 
 /// What `-brief` prints about the key exchange: `Negotiated TLS1.3
 /// group: NAME` for an ML-KEM or hybrid group, and `Peer Temp Key: ...`
-/// with the curve and its size for ECDHE.
+/// with the curve and its size for ECDHE, or `DH, 2048 bits` for an FFDHE
+/// group of TLS 1.2's DHE.
 pub fn key_exchange_line(group: NamedGroup) -> String {
     match group.kind() {
         GroupKind::Ecdhe(curve) => format!("Peer Temp Key: {}", temp_key(curve)),
+        GroupKind::Ffdhe => format!(
+            "Peer Temp Key: DH, {} bits",
+            group.name().trim_start_matches("ffdhe")
+        ),
         _ => format!("Negotiated TLS1.3 group: {}", group.name()),
     }
 }
@@ -287,6 +315,7 @@ mod tests {
             Some(Groups {
                 groups: vec![NamedGroup::X25519, NamedGroup::Secp256r1],
                 key_shares: vec![NamedGroup::Secp256r1],
+                dhe: Vec::new(),
             })
         );
         assert_eq!(
@@ -294,6 +323,10 @@ mod tests {
             Some(vec![NamedGroup::Secp384r1])
         );
         assert_eq!(groups(b"x25519:bogus"), None);
+        assert_eq!(
+            groups(b"ffdhe3072:x25519").map(|g| (g.groups, g.dhe)),
+            Some((vec![NamedGroup::X25519], vec![NamedGroup::Ffdhe3072]))
+        );
     }
 
     #[test]

@@ -138,7 +138,6 @@
 {"name": "s_client-msg", "args": ["s_client", "-msg", "-connect", "127.0.0.1:1"], "why": "the TLS library exposes no handshake messages, so -msg, -trace, -debug and -state are pending"}
 {"name": "s_server-msg", "args": ["s_server", "-msg", "-nocert"], "why": "the TLS library exposes no handshake messages, so -msg, -trace, -debug and -state are pending"}
 {"name": "s_client-srp", "args": ["s_client", "-srpuser", "user", "-connect", "127.0.0.1:1"], "why": "SRP is not implemented"}
-{"name": "s_client-dhe-cipher", "args": ["s_client", "-cipher", "DHE-RSA-AES128-GCM-SHA256", "-connect", "127.0.0.1:1"], "why": "finite-field DHE suites are not in the TLS library until DHE merges: the list names no suite oxi-ssl has"}
 {"name": "s_client-tls13-psk", "args": ["s_client", "-psk", "0102", "-tls1_3", "-connect", "127.0.0.1:1"], "why": "TLS 1.3 external pre-shared keys are not in the TLS library; -psk serves TLS 1.2's PSK suites"}
 {"name": "s_client-ccm-ciphersuites", "args": ["s_client", "-ciphersuites", "TLS_AES_128_CCM_SHA256", "-connect", "127.0.0.1:1"], "why": "the TLS 1.3 AES-CCM suites are not in the TLS library"}
 {"name": "s_server-no-ticket", "args": ["s_server", "-no_ticket", "-nocert"], "why": "TLS 1.3 stateful tickets and turning TLS 1.2 tickets off are not in the TLS library's server API"}

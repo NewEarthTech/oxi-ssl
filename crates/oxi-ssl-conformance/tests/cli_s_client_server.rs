@@ -59,17 +59,19 @@ const DIFFERENCES: &[(&str, Role, Part, &str)] = &[
         ALERT_AFTER_EOF,
     ),
     (
-        "sni-tls1_2/other.example",
+        "tls12/DHE-PSK-AES128-CCM8",
         Role::Client,
         Part::Code,
-        WARNING_ALERT,
+        SMALL_DH,
     ),
     (
-        "sni-tls1_2/other.example",
+        "tls12/DHE-PSK-AES256-CCM8",
         Role::Client,
-        Part::Stderr,
-        WARNING_ALERT,
+        Part::Code,
+        SMALL_DH,
     ),
+    (UNPINNED, Role::Client, Part::Suite, SUITE_ORDER),
+    (UNPINNED, Role::Server, Part::Suite, SUITE_ORDER),
     ("full-*", Role::Client, Part::Stdout, SESSION_FIELDS),
     ("full-*", Role::Server, Part::Stdout, SESSION_FIELDS),
     (
@@ -87,10 +89,21 @@ const REQUESTED: &str = "the library does not expose the CertificateRequest";
 /// the client's handshake has ended; the oracle's client reads that alert
 /// before the end of stdin, and oxi-ssl's ends first (exit 0, `DONE`).
 const ALERT_AFTER_EOF: &str = "stdin's end is read before the server's late alert";
-/// The oracle's server sends a warning-level unrecognized_name for a name
-/// that chose no certificate in TLS 1.2; the TLS library's client ends the
-/// handshake on it, where OpenSSL's goes on (RFC 6066 §3 leaves it open).
-const WARNING_ALERT: &str = "the library refuses a warning-level unrecognized_name";
+/// At `@SECLEVEL=0`, 3.5.10's server sends 1024-bit DH parameters for a
+/// DHE_PSK suite with an ECDSA certificate; the TLS library's client takes
+/// FFDHE and MODP groups of 2048 bits or more only (RFC 7919 §3), so it
+/// refuses the handshake where 3.5.10's client goes on. 4.1.1 sends 2048
+/// bits and agrees.
+const SMALL_DH: &str = "the library refuses DH groups under 2048 bits";
+/// The cases whose options pin no suite, which `DIFFERENCES` names by this
+/// word.
+const UNPINNED: &str = "<no -cipher or -ciphersuites>";
+/// The TLS library prefers ChaCha20-Poly1305 by default (AES-GCM without
+/// AES-NI runs 36 to 49 times slower than OpenSSL's): its client offers it
+/// first, and its TLS 1.2 server picks from its own order, ChaCha20 first,
+/// OpenSSL's relative order otherwise. Where no option pins the suite, the
+/// `Ciphersuite:` line names another suite than the oracle's.
+const SUITE_ORDER: &str = "the library prefers ChaCha20-Poly1305";
 /// The session's random fields (session ID, resumption PSK, master key,
 /// ticket, start time), which the library does not hand out, and the
 /// handshake byte counts of a different ClientHello.
@@ -110,10 +123,12 @@ enum Role {
     Server,
 }
 
-/// What a comparison looks at.
+/// What a comparison looks at: the `Ciphersuite:` lines of stderr are
+/// compared apart from its other lines.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Part {
     Code,
+    Suite,
     Stderr,
     Stdout,
     Keylog,
@@ -313,7 +328,7 @@ fn free_port() -> u16 {
 /// One client run of a case: its options, its stdin, and a file whose
 /// appearance in the case's folder ends its stdin, for a client that must
 /// stay connected until it has saved its session.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 struct Client {
     args: Vec<String>,
     stdin: Vec<u8>,
@@ -322,7 +337,7 @@ struct Client {
 
 /// One case: the server's options, and each client run against it in
 /// turn.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 struct Case {
     name: String,
     server: Vec<String>,
@@ -504,22 +519,43 @@ fn run(case: &Case, server: &Path, client: &Path, dir: &Path, tag: &str) -> Run 
 /// A difference found, for the report.
 #[derive(Debug)]
 struct Found {
-    case: String,
+    case: Case,
     role: Role,
     part: Part,
     detail: String,
 }
 
 /// Whether `DIFFERENCES` lists a difference.
-fn listed(case: &str, role: Role, part: Part) -> bool {
+fn listed(case: &Case, role: Role, part: Part) -> bool {
     DIFFERENCES.iter().any(|(name, r, p, _)| {
         *r == role
             && *p == part
             && match name.strip_suffix('*') {
-                Some(prefix) => case.starts_with(prefix),
-                None => *name == case,
+                _ if *name == UNPINNED => !case.pins_suite(),
+                Some(prefix) => case.name.starts_with(prefix),
+                None => *name == case.name,
             }
     })
+}
+
+impl Case {
+    /// Whether an option of either side pins the suite.
+    fn pins_suite(&self) -> bool {
+        let pins = |args: &[String]| {
+            args.iter()
+                .any(|arg| arg == "-cipher" || arg == "-ciphersuites")
+        };
+        pins(&self.server) || self.clients.iter().any(|client| pins(&client.args))
+    }
+}
+
+/// The `Ciphersuite:` lines of a stream, and its other lines.
+fn split_suite(text: &str) -> (String, String) {
+    let (suite, rest): (Vec<&str>, Vec<&str>) = text
+        .lines()
+        .partition(|line| line.starts_with("Ciphersuite: "));
+    let join = |lines: Vec<&str>| lines.iter().map(|line| format!("{line}\n")).collect();
+    (join(suite), join(rest))
 }
 
 /// The counts a test reports: cases run and compared per pairing.
@@ -537,7 +573,7 @@ impl Tally {
         let mut check = |part: Part, same: bool, detail: String| {
             if !same {
                 self.found.push(Found {
-                    case: case.name.clone(),
+                    case: case.clone(),
                     role,
                     part,
                     detail,
@@ -551,10 +587,17 @@ impl Tally {
                     ours.client_codes == reference.client_codes,
                     format!("{:?} vs {:?}", ours.client_codes, reference.client_codes),
                 );
+                let (ours_suite, ours_err) = split_suite(&ours.client_err);
+                let (oracle_suite, oracle_err) = split_suite(&reference.client_err);
+                check(
+                    Part::Suite,
+                    ours_suite == oracle_suite,
+                    diff(&ours_suite, &oracle_suite),
+                );
                 check(
                     Part::Stderr,
-                    ours.client_err == reference.client_err,
-                    diff(&ours.client_err, &reference.client_err),
+                    ours_err == oracle_err,
+                    diff(&ours_err, &oracle_err),
                 );
                 check(
                     Part::Stdout,
@@ -572,10 +615,17 @@ impl Tally {
                     ours.server_code == reference.server_code,
                     format!("{} vs {}", ours.server_code, reference.server_code),
                 );
+                let (ours_suite, ours_err) = split_suite(&ours.server_err);
+                let (oracle_suite, oracle_err) = split_suite(&reference.server_err);
+                check(
+                    Part::Suite,
+                    ours_suite == oracle_suite,
+                    diff(&ours_suite, &oracle_suite),
+                );
                 check(
                     Part::Stderr,
-                    ours.server_err == reference.server_err,
-                    diff(&ours.server_err, &reference.server_err),
+                    ours_err == oracle_err,
+                    diff(&ours_err, &oracle_err),
                 );
                 check(
                     Part::Stdout,
@@ -632,7 +682,7 @@ impl Tally {
         let strict = oracle.at_least(4, 1);
         let mut unlisted = Vec::new();
         for found in &self.found {
-            let printed = matches!(found.part, Part::Stderr | Part::Stdout);
+            let printed = matches!(found.part, Part::Suite | Part::Stderr | Part::Stdout);
             let known = listed(&found.case, found.role, found.part) || (printed && !strict);
             eprintln!(
                 "  {} {:?} {:?}: {}",
@@ -645,11 +695,14 @@ impl Tally {
                 },
                 found.role,
                 found.part,
-                found.case
+                found.case.name
             );
             if !known {
                 eprintln!("{}", found.detail);
-                unlisted.push(format!("{} {:?} {:?}", found.case, found.role, found.part));
+                unlisted.push(format!(
+                    "{} {:?} {:?}",
+                    found.case.name, found.role, found.part
+                ));
             }
         }
         assert!(

@@ -130,45 +130,11 @@ pub fn parse(body: &[u8]) -> Option<Offer> {
     Some(offer)
 }
 
-/// The OpenSSL names of the finite-field DHE suites, which the TLS
-/// library does not have yet and the oracle's clients offer, as `openssl
-/// ciphers -V` lists them.
-const OTHER_SUITES: [(u16, &str); 22] = [
-    (0x0033, "DHE-RSA-AES128-SHA"),
-    (0x0039, "DHE-RSA-AES256-SHA"),
-    (0x0067, "DHE-RSA-AES128-SHA256"),
-    (0x006b, "DHE-RSA-AES256-SHA256"),
-    (0x0090, "DHE-PSK-AES128-CBC-SHA"),
-    (0x0091, "DHE-PSK-AES256-CBC-SHA"),
-    (0x009e, "DHE-RSA-AES128-GCM-SHA256"),
-    (0x009f, "DHE-RSA-AES256-GCM-SHA384"),
-    (0x00aa, "DHE-PSK-AES128-GCM-SHA256"),
-    (0x00ab, "DHE-PSK-AES256-GCM-SHA384"),
-    (0x00b2, "DHE-PSK-AES128-CBC-SHA256"),
-    (0x00b3, "DHE-PSK-AES256-CBC-SHA384"),
-    (0xc09e, "DHE-RSA-AES128-CCM"),
-    (0xc09f, "DHE-RSA-AES256-CCM"),
-    (0xc0a2, "DHE-RSA-AES128-CCM8"),
-    (0xc0a3, "DHE-RSA-AES256-CCM8"),
-    (0xc0a6, "DHE-PSK-AES128-CCM"),
-    (0xc0a7, "DHE-PSK-AES256-CCM"),
-    (0xc0aa, "DHE-PSK-AES128-CCM8"),
-    (0xc0ab, "DHE-PSK-AES256-CCM8"),
-    (0xccaa, "DHE-RSA-CHACHA20-POLY1305"),
-    (0xccad, "DHE-PSK-CHACHA20-POLY1305"),
-];
-
 /// A suite's name as the oracle prints it, if it has one.
 pub fn suite_name(code: u16) -> Option<&'static str> {
     CipherSuite::from_code(code)
         .map(CipherSuite::name)
         .or_else(|| Tls12CipherSuite::from_code(code).map(Tls12CipherSuite::openssl_name))
-        .or_else(|| {
-            OTHER_SUITES
-                .iter()
-                .find(|(known, _)| *known == code)
-                .map(|(_, name)| *name)
-        })
 }
 
 /// The signature schemes of TLS 1.2 the registry does not have.
