@@ -343,6 +343,13 @@ fn same_but_signatures(mine: &ContentInfo, theirs: &ContentInfo, name: &str) {
         theirs.signed_data().expect("SignedData"),
     );
     assert_eq!(ours.version(), signed.version(), "{name}");
+    let sids = |data: &SignedData| -> Vec<_> {
+        data.signer_infos()
+            .iter()
+            .map(|info| info.sid().clone())
+            .collect()
+    };
+    assert_eq!(sids(ours), sids(signed), "{name}: signers in DER order");
     assert_eq!(
         ours.digest_algorithms(),
         signed.digest_algorithms(),
@@ -556,4 +563,70 @@ fn the_oracle_checks_cms_algorithm_protection() {
         ours.as_ref().err()
     );
     assert_eq!(refused.is_some(), ours.is_err());
+}
+
+/// Signs `msg.txt` with `oracle`'s `cms -sign -nodetach` and `args`, whose
+/// paths are relative to `dir`.
+fn oracle_sign(oracle: &Oracle, work: &Path, dir: &Path, args: &[&str]) -> Vec<u8> {
+    let out = work.join("oracle.der");
+    let status = oracle
+        .command()
+        .current_dir(dir)
+        .args(["cms", "-sign", "-binary", "-nodetach", "-outform", "DER"])
+        .args(["-in", "inputs/msg.txt", "-out"])
+        .arg(&out)
+        .args(args)
+        .env("OPENSSL_CONF", "/dev/null")
+        .stdin(std::process::Stdio::null())
+        .status()
+        .expect("oracle runs");
+    assert!(status.success(), "cms -sign {args:?}");
+    read(&out)
+}
+
+#[test]
+fn eddsa_keeps_its_digest_and_a_repeated_certificate_goes_once() {
+    let Some(oracle) = oracles().into_iter().find(|oracle| oracle.at_least(4, 1)) else {
+        eprintln!("SKIP: no 4.1 oracle");
+        return;
+    };
+    let dir = cms_dir("4.1.1");
+    let content = read(&dir.join("inputs/msg.txt"));
+    let work = workdir("cms_sign_eddsa");
+    let keys = keys(&dir, "ED25519");
+    let theirs = oracle_sign(
+        &oracle,
+        &work,
+        &dir,
+        &[
+            "-signer",
+            "certs/ED25519.pem",
+            "-inkey",
+            "keys/ED25519.pem",
+            "-md",
+            "sha256",
+            "-certfile",
+            "certs/ED25519.pem",
+            "-certfile",
+            "certs/int.pem",
+        ],
+    );
+    let signer = Signer::new(&keys.certificate, &keys.key)
+        .expect("signer")
+        .signing_time(signing_time(&theirs))
+        .digest(Digest::Sha256);
+    let mine = SignedDataBuilder::new(&content)
+        .attached()
+        .signer(signer)
+        .certificate(keys.certificate.clone())
+        .certificate(keys.intermediate.clone())
+        .sign_deterministic()
+        .expect("signed");
+    assert_eq!(mine.to_ber(), theirs);
+    let signed = mine.signed_data().expect("signed");
+    assert_eq!(signed.certificates().count(), 2);
+    assert_eq!(
+        signed.signer_infos()[0].digest_algorithm().digest(),
+        Some(Digest::Sha512)
+    );
 }
