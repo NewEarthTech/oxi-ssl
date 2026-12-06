@@ -572,10 +572,11 @@ mod tests {
                     assert_eq!(wire[..3], [content_type.code(), 3, 3]);
                     // An AEAD record is the explicit nonce, the content,
                     // and the tag: 8 bytes for the CCM_8 suites (RFC 6655
-                    // §4), 16 for the rest; ChaCha20-Poly1305 has no
-                    // explicit nonce (RFC 7905 §2).
+                    // §4), as their names say, 16 for the rest;
+                    // ChaCha20-Poly1305 has no explicit nonce (RFC 7905 §2).
+                    let ccm_tag = if suite.name().ends_with("_8") { 8 } else { 16 };
                     let overhead = match suite.record_cipher() {
-                        RecordCipher::AesCcm { tag_len, .. } => Some(8 + tag_len),
+                        RecordCipher::AesCcm { .. } => Some(8 + ccm_tag),
                         RecordCipher::AesGcm { .. } => Some(8 + 16),
                         RecordCipher::ChaCha20Poly1305 => Some(16),
                         RecordCipher::AesCbc { .. } => None,
