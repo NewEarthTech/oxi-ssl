@@ -1,0 +1,4 @@
+C=US, O=oxi-ssl, CN=leaf
+error 34 at 0 depth lookup: unhandled critical extension
+error verify/leaf-crit.pem: verification failed
+[..]

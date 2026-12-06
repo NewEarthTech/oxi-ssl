@@ -1,0 +1,3 @@
+verify: Option -show_chain does not take a value
+verify: Use -help for summary.
+[..]

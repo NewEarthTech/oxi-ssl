@@ -25,6 +25,7 @@ use zeroize::{Zeroize, ZeroizeOnDrop};
 
 use crate::curve448::edwards::{BASE, Point};
 use crate::curve448::scalar::Scalar;
+use crate::reveal::draw_secret;
 
 /// The prefix of dom4 (RFC 8032, section 5.2).
 const DOM4_PREFIX: &[u8; 8] = b"SigEd448";
@@ -130,8 +131,17 @@ impl SigningKey {
     ///
     /// Returns [`Error::Random`] when `rng` fails.
     pub fn generate(rng: &mut impl Rng) -> Result<Self, Error> {
+        Self::generate_dyn(rng)
+    }
+
+    /// [`Self::generate`] through a `dyn` generator: the library then holds
+    /// one body whatever generator the caller uses, so the constant-time
+    /// scan (`scripts/ct-scans/ed448.scan`) starts at it with the generator's
+    /// state secret and sees the seed from the draw on.
+    #[inline(never)]
+    fn generate_dyn(rng: &mut dyn Rng) -> Result<Self, Error> {
         let mut secret = Secret::boxed();
-        rng.fill_bytes(&mut secret.seed).map_err(Error::Random)?;
+        draw_secret(rng, &mut secret.seed).map_err(Error::Random)?;
         Ok(Self::expand(secret))
     }
 
@@ -215,7 +225,7 @@ impl SigningKey {
     /// zeroizes on drop, the hash it comes from is zeroized, and the stack
     /// signing used is zeroed.
     fn sign_with(&self, dom: Dom<'_>, msg: &[u8]) -> [u8; 114] {
-        crate::curve448::wiping_stack(|| {
+        crate::curve448::wiping_stack(move || {
             let mut hash = hasher(dom);
             hash.update(&self.secret.prefix);
             hash.update(msg);

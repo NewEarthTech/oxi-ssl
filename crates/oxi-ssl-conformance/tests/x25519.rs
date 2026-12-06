@@ -39,7 +39,8 @@ fn rfc7748_function_vectors() {
         .collect();
     assert_eq!(records.len(), 2);
     for record in &records {
-        let out = x25519::x25519(&array(record, "scalar"), &array(record, "u"));
+        let mut out = [0u8; LEN];
+        x25519::x25519(&array(record, "scalar"), &array(record, "u"), &mut out);
         assert_eq!(
             to_hex(&out),
             field(record, "output"),
@@ -54,7 +55,8 @@ fn iterate(record: &Record) -> [u8; LEN] {
     let mut k = array(record, "start");
     let mut u = k;
     for _ in 0..iterations {
-        let next = x25519::x25519(&k, &u);
+        let mut next = [0u8; LEN];
+        x25519::x25519(&k, &u, &mut next);
         u = k;
         k = next;
     }
@@ -140,11 +142,9 @@ fn wycheproof_vectors() {
         let public = array(record, "public");
         let shared = field(record, "shared");
         let tc = field(record, "tcId");
-        assert_eq!(
-            to_hex(&x25519::x25519(&private, &public)),
-            shared,
-            "tcId {tc}"
-        );
+        let mut out = [0u8; LEN];
+        x25519::x25519(&private, &public, &mut out);
+        assert_eq!(to_hex(&out), shared, "tcId {tc}");
         let dh = PrivateKey::from_bytes(&private)
             .diffie_hellman(&PublicKey::from_bytes(&public))
             .map(|s| to_hex(s.as_bytes()));

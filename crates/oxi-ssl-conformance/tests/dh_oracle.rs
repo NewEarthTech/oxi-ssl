@@ -22,7 +22,10 @@ use std::process::Stdio;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use oxi_ssl::asn1::{BitString, ObjectIdentifier, Writer};
-use oxi_ssl::pkcs::{DecodeOptions, DhParameters, Error, Pkcs3, PrivateKey, PublicKey, X942};
+use oxi_ssl::bignum::{Uint, prime};
+use oxi_ssl::pkcs::{
+    DecodeOptions, DhParameters, Error, KeyAlgorithm, Pkcs3, PrivateKey, PublicKey, X942,
+};
 use oxi_ssl::pkey::dh::{self, Group, PublicKeyProblem};
 use oxi_ssl::rand::{self, Rng};
 use oxi_ssl_conformance::{Oracle, oracles};
@@ -39,6 +42,18 @@ impl Rng for TestRng {
             z ^= z >> 31;
             chunk.copy_from_slice(&z.to_be_bytes()[..chunk.len()]);
         }
+        Ok(())
+    }
+}
+
+/// A generator that hands out the same bytes for every draw, so that key
+/// generation draws a chosen candidate.
+struct Fixed(Vec<u8>);
+
+impl Rng for Fixed {
+    fn fill_bytes(&mut self, dest: &mut [u8]) -> Result<(), rand::Error> {
+        assert_eq!(dest.len(), self.0.len(), "a draw of the candidate's length");
+        dest.copy_from_slice(&self.0);
         Ok(())
     }
 }
@@ -282,7 +297,8 @@ fn refused_public_keys_are_refused_by_both() {
             let key_pem = oracle_key(&oracle, "DH", group, &[]);
             let key_path = scratch("key.pem", &key_pem);
             let params = group.params();
-            let parameters = DhParameters::Pkcs3(Pkcs3::new(params.clone())).to_der();
+            let parameters =
+                DhParameters::Pkcs3(Pkcs3::new(params.clone()).expect("no q to drop")).to_der();
             let p = params.p();
             let mut cases = vec![
                 ("0", vec![0u8], PublicKeyProblem::TooSmall),
@@ -409,21 +425,116 @@ fn our_keys_pass_the_oracle_check_and_come_back_unchanged() {
     eprintln!("dh keys the oracle checks: {checked}");
 }
 
-/// Our keys' private values never exceed the default length, and reach it,
-/// as the oracle's do; a group whose q is shorter than that length, RFC
-/// 5114's 224-bit one, draws below q, which seldom leaves its top bit set.
+/// The parameters a private value is drawn for in each case below: every
+/// named group at its default length, and the FB parameters with q, which
+/// draw below q whatever the length.
+fn draw_cases() -> Vec<(String, dh::Params, usize)> {
+    let (p, g, q) = fb_parameters();
+    let mut cases: Vec<_> = Group::ALL
+        .into_iter()
+        .map(|group| {
+            (
+                group.name().to_string(),
+                group.params(),
+                group.default_private_bits(),
+            )
+        })
+        .collect();
+    let fb = dh::Params::new(&p, &g, Some(&q)).expect("FB parameters");
+    cases.push(("FB".into(), fb, bit_length(&q)));
+    cases
+}
+
+/// `M = min(2^bits, q)`, below which SP 800-56A Rev. 3, section 5.6.1.1.4,
+/// draws a private value of `bits` bits.
+fn draw_bound(params: &dh::Params, bits: usize) -> Uint {
+    let q = Uint::from_be_bytes(&params.q().expect("q"));
+    if bits >= q.bits_vartime() {
+        return q;
+    }
+    let mut bytes = vec![0u8; bits / 8 + 1];
+    bytes[0] = 1 << (bits % 8);
+    Uint::from_be_bytes(&bytes)
+}
+
+/// `value` big-endian at `len` bytes.
+fn be(value: &Uint, len: usize) -> Vec<u8> {
+    value.to_be_bytes(len).expect("fits")
+}
+
+/// The largest candidate the draw keeps, `M - 2`, gives the largest private
+/// value, `M - 1`, and the next, `M - 1`, is never kept: in every named
+/// group that value has exactly the default length, and with the FB
+/// parameters it is q - 1.
+#[test]
+fn the_largest_candidate_gives_the_largest_private_value() {
+    for (name, params, bits) in draw_cases() {
+        let bound = draw_bound(&params, bits);
+        let candidate = |less: u64| {
+            let mut c = bound.clone();
+            c.sub_assign(&Uint::from_u64(less, 1));
+            Fixed(be(&c, bits.div_ceil(8)))
+        };
+        let key = dh::PrivateKey::generate(&params, &mut candidate(2)).expect("kept");
+        let mut largest = bound.clone();
+        largest.sub_assign(&Uint::one(1));
+        assert_eq!(
+            key.to_bytes().as_bytes(),
+            be(&largest, params.size()),
+            "{name}"
+        );
+        assert_eq!(
+            dh::PrivateKey::generate(&params, &mut candidate(1)).err(),
+            Some(dh::Error::RandomnessRejected),
+            "{name}"
+        );
+    }
+}
+
+/// Of our private values, the share whose length is that of `M - 1` is
+/// close to what a uniform draw from `[1, M - 1]` gives, `(M - 2^(L - 1)) /
+/// (M - 1)` for that length `L`: about a half in every named group but
+/// `dh_2048_224`, whose q lies just above 2^223, and about a fifth with the
+/// FB parameters. A draw one bit short never reaches that length.
+#[test]
+fn private_value_lengths_follow_the_draw() {
+    let mut rng = TestRng(0x1e57_17e5);
+    for (name, params, bits) in draw_cases() {
+        let draws = if name == "FB" { 256 } else { 64 };
+        let bound = draw_bound(&params, bits);
+        let mut largest = bound.clone();
+        largest.sub_assign(&Uint::one(1));
+        let top = largest.bits_vartime();
+        let fraction = top_fraction(&bound, top);
+        let mut at_top = 0usize;
+        for _ in 0..draws {
+            let key = dh::PrivateKey::generate(&params, &mut rng).expect("generates");
+            let length = bit_length(key.to_bytes().as_bytes());
+            assert!(length <= top, "{name}: {length}");
+            at_top += usize::from(length == top);
+        }
+        let mean = draws as f64 * fraction;
+        let spread = 4.0 * (mean * (1.0 - fraction)).sqrt() + 1.0;
+        assert!(
+            (at_top as f64 - mean).abs() <= spread,
+            "{name}: {at_top} of {draws} at {top} bits, {mean:.1} expected"
+        );
+    }
+}
+
+/// `(M - 2^(top - 1)) / (M - 1)`, the share of `[1, M - 1]` whose length
+/// is `top`, the length of `M - 1`, to within a double's precision.
+fn top_fraction(bound: &Uint, top: usize) -> f64 {
+    let bytes = be(bound, (top + 1).div_ceil(8) + 1);
+    let scaled = bytes
+        .iter()
+        .fold(0f64, |acc, &byte| acc * 256.0 + f64::from(byte))
+        / 2f64.powi(top as i32);
+    (scaled - 0.5) / scaled
+}
+
 #[test]
 fn generated_lengths_match_the_oracle() {
-    let mut rng = TestRng(0x1e57_17e5);
-    for group in Group::ALL {
-        let params = group.params();
-        let mut longest = 0;
-        for _ in 0..48 {
-            let key = dh::PrivateKey::generate(&params, &mut rng).expect("generates");
-            longest = longest.max(bit_length(key.to_bytes().as_bytes()));
-        }
-        assert!(within_one_of_longest(longest, group), "{group}: {longest}");
-    }
     for oracle in oracles_or_skip("generated_lengths_match_the_oracle") {
         for group in [Group::Ffdhe2048, Group::Modp1536, Group::Dh2048_256] {
             let mut longest = 0;
@@ -431,21 +542,14 @@ fn generated_lengths_match_the_oracle() {
                 let key = read_private(&oracle_key(&oracle, "DH", group, &[]));
                 longest = longest.max(bit_length(dh_private(&key).to_bytes().as_bytes()));
             }
-            assert!(
-                within_one_of_longest(longest, group),
-                "{} {group}: {longest}",
+            assert_eq!(
+                longest,
+                group.default_private_bits(),
+                "{} {group}",
                 oracle.version
             );
         }
     }
-}
-
-/// Whether `longest` is the longest a private value in `group` can be, or
-/// one bit less.
-fn within_one_of_longest(longest: usize, group: Group) -> bool {
-    let q = group.params().q().expect("q");
-    let most = group.default_private_bits().min(bit_length(&q));
-    longest == most || longest + 1 == most
 }
 
 #[test]
@@ -502,7 +606,7 @@ fn private_lengths_are_bounded_and_written_as_the_oracle_writes_them() {
             assert!(bit_length(ours.to_bytes().as_bytes()) <= bits);
             let ours = PrivateKey::Dh(
                 Pkcs3::new(ours)
-                    .with_private_value_length(bits as u32)
+                    .and_then(|form| form.with_private_value_length(bits as u32))
                     .expect("fits"),
             );
             let path = scratch("ours.pem", ours.to_pem().as_bytes());
@@ -551,7 +655,7 @@ fn explicit_parameters_work_both_ways() {
             assert_eq!(params.group(), None);
             let parameters = match algorithm {
                 "DHX" => DhParameters::X942(X942::new(params.clone()).expect("has q")),
-                _ => DhParameters::Pkcs3(Pkcs3::new(params.clone())),
+                _ => DhParameters::Pkcs3(Pkcs3::new(params.clone()).expect("no q")),
             };
             let path = scratch("params.pem", parameters.to_pem().as_bytes());
             let rewritten = output(&oracle, &["pkeyparam", "-in", path_str(&path)]).expect("reads");
@@ -708,6 +812,12 @@ fn parameters_are_checked_on_load_where_the_oracle_checks_them_later() {
     odd_10001[1250] = 1;
     let small_prime = [0x7f; 16];
     let fb_q_plus_2 = add_small(&fb_q, 2);
+    // A named group's p and g with a q that is not its own are no named
+    // group, and that q does not divide p - 1.
+    let dh224 = Group::Dh2048_224.params();
+    let (dh224_p, dh224_g) = (dh224.p(), dh224.g());
+    let dh224_q_plus_2 = add_small(&dh224.q().expect("q"), 2);
+    let ffdhe_q_plus_2 = add_small(&ffdhe.q().expect("q"), 2);
     // 2 q is even, divides p - 1, and g^(2 q) = 1: only its parity is wrong.
     let fb_2q = add_big(&fb_q, &fb_q);
     let p_minus_1 = sub_small(&p, 1);
@@ -778,6 +888,18 @@ fn parameters_are_checked_on_load_where_the_oracle_checks_them_later() {
             "q not dividing p - 1",
             "DHX",
             parameters_der(&[&fb_p, &fb_g, &fb_q_plus_2], &[]),
+            Error::Dh(D::InvalidSubgroupOrder),
+        ),
+        (
+            "ffdhe2048 with q + 2",
+            "DHX",
+            parameters_der(&[&p, &[2], &ffdhe_q_plus_2], &[]),
+            Error::Dh(D::InvalidSubgroupOrder),
+        ),
+        (
+            "dh_2048_224 with q + 2",
+            "DHX",
+            parameters_der(&[&dh224_p, &dh224_g, &dh224_q_plus_2], &[]),
             Error::Dh(D::InvalidSubgroupOrder),
         ),
         (
@@ -934,33 +1056,246 @@ const ORDER_61: &str = concat!(
     "c1e1d3247183ee9d64612e635aeb59efd312b251958902cf58e2f9396e6674ce",
 );
 
+/// SP 800-56A Rev. 3, section 5.7.1.1, step 2 refuses `Z <= 1` and `Z =
+/// p - 1`. Parameters without q check a peer's key for its range only, so
+/// with a private value of 61 the element of order 61 gives `Z = 1`, and its
+/// negation, of order 122, gives `Z = (-1)^61 = p - 1`.
 #[test]
-fn a_shared_secret_of_one_is_refused_by_both() {
+fn degenerate_shared_secrets_are_refused_by_both() {
     let (p, g, _) = fb_parameters();
     let params = dh::Params::new(&p, &g, None).expect("FB parameters without q");
-    let y = oxi_ssl_conformance::hex(ORDER_61).expect("hex");
-    let peer = dh::PublicKey::new(&params, &y).expect("in range, and no q to test it against");
-    let key = dh::PrivateKey::from_bytes(&params, &[61]).expect("in range");
-    assert_eq!(
-        key.diffie_hellman(&peer).err(),
-        Some(dh::Error::InvalidSharedSecret)
-    );
-    assert_eq!(
-        key.diffie_hellman_unpadded(&peer).err(),
-        Some(dh::Error::InvalidSharedSecret)
-    );
-    for oracle in oracles_or_skip("a_shared_secret_of_one_is_refused_by_both") {
-        let key_path = scratch(
-            "x61.pem",
-            PrivateKey::from(dh::PrivateKey::from_bytes(&params, &[61]).expect("in range"))
-                .to_pem()
-                .as_bytes(),
+    let order_61 = oxi_ssl_conformance::hex(ORDER_61).expect("hex");
+    let mut order_122 = Uint::from_be_bytes(&p);
+    order_122.sub_assign(&Uint::from_be_bytes(&order_61));
+    let oracles = oracles_or_skip("degenerate_shared_secrets_are_refused_by_both");
+    for (name, y) in [("Z = 1", order_61), ("Z = p - 1", be(&order_122, p.len()))] {
+        let peer = dh::PublicKey::new(&params, &y).expect("in range, and no q to test it against");
+        let key = dh::PrivateKey::from_bytes(&params, &[61]).expect("in range");
+        assert_eq!(
+            key.diffie_hellman(&peer).err(),
+            Some(dh::Error::InvalidSharedSecret),
+            "{name}"
         );
-        let peer_path = scratch("y61.pem", PublicKey::from(peer.clone()).to_pem().as_bytes());
-        for pad in [false, true] {
-            let refused = oracle_derive(&oracle, &key_path, &peer_path, pad).expect_err("Z = 1");
-            assert!(refused.contains("invalid secret"), "{refused}");
+        assert_eq!(
+            key.diffie_hellman_unpadded(&peer).err(),
+            Some(dh::Error::InvalidSharedSecret),
+            "{name}"
+        );
+        let key_path = scratch("x61.pem", PrivateKey::from(key).to_pem().as_bytes());
+        let peer_path = scratch("peer.pem", PublicKey::from(peer).to_pem().as_bytes());
+        for oracle in &oracles {
+            for pad in [false, true] {
+                let refused = oracle_derive(oracle, &key_path, &peer_path, pad).expect_err(name);
+                assert!(refused.contains("invalid secret"), "{name}: {refused}");
+            }
         }
+    }
+}
+
+/// Private values for parameters without q have 160 bits at least, twice
+/// `dh_1024_160`'s 80-bit strength; OpenSSL allows down to 1 bit
+/// (docs/research/dh-oracle.md).
+#[test]
+fn private_values_without_q_have_160_bits_at_least() {
+    let (p, g, _) = fb_parameters();
+    let params = dh::Params::new(&p, &g, None).expect("FB parameters without q");
+    let mut rng = TestRng(0x0160_0160);
+    assert_eq!(
+        dh::PrivateKey::generate_with_private_bits(&params, 159, &mut rng).err(),
+        Some(dh::Error::InvalidPrivateLength)
+    );
+    let key = dh::PrivateKey::generate_with_private_bits(&params, 160, &mut rng).expect("160");
+    assert_eq!(bit_length(key.to_bytes().as_bytes()), 160);
+}
+
+/// Two 300-bit primes `r` and `s` whose product `p` is 3 mod 4 with
+/// `(p - 1) / 2` divisible by 3, a `g` of order 3 (a cube root of 1 mod `r`,
+/// 1 mod `s`), and a `y` that is a quadratic non-residue mod each, so that
+/// the Jacobi symbol `(y / p)` is 1 while `y^((p - 1) / 2)` is not 1. Made
+/// with Python's `random.seed(20261205)`, `pow`, and the Chinese remainder
+/// theorem.
+const COMPOSITE_R: &str = concat!(
+    "0b1bb9054543dd8b1cc983fe6e8f9dda73bff68f8995c0f75bcab34b0accda89",
+    "0898532a47d5",
+);
+const COMPOSITE_S: &str = concat!(
+    "0a13030f98662df2f1109d8356c55daccd7dc47169931fff5a9058fc960346d7",
+    "a6782579608b",
+);
+const COMPOSITE_G: &str = concat!(
+    "543a2162f49d8ed56b488c4251371dfbbc40995d1774357dd907ced8bd84b1f2",
+    "ac9dfbd329b2baaf7623462f51917e6f74bf15557a676e1f5b641bddcc42318d",
+    "17d85281ad96eee76f8f6c",
+);
+const COMPOSITE_Y: &str = concat!(
+    "40d31f2a01aee285737502c077ba82678f486f8c721da478186c8177122f2f03",
+    "37224708e184742afca4bb8fc59e15fc5fb97d19216b8027dbf698d665f64cce",
+    "7dbccb837d44738aa88f8e",
+);
+
+/// The composite case's `(p, g, q, y)`, with `p = r s` and `q = (p - 1) /
+/// 2`, after checking that `r` and `s` are prime.
+fn composite_parameters() -> (Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>) {
+    let factor = |hex| Uint::from_be_bytes(&oxi_ssl_conformance::hex(hex).expect("hex"));
+    let (r, s) = (factor(COMPOSITE_R), factor(COMPOSITE_S));
+    for value in [&r, &s] {
+        let probable = prime::is_probable_prime(value, &mut TestRng(3)).expect("rng");
+        assert!(bool::from(probable));
+    }
+    let product = r.mul(&s);
+    let p = be(&product, product.bits_vartime().div_ceil(8));
+    let mut halved = vec![0u8; p.len()];
+    let mut carry = 0;
+    for (out, byte) in halved.iter_mut().zip(&p) {
+        *out = (byte >> 1) | carry;
+        carry = byte << 7;
+    }
+    let hex = |hex| oxi_ssl_conformance::hex(hex).expect("hex");
+    (p, hex(COMPOSITE_G), halved, hex(COMPOSITE_Y))
+}
+
+/// X9.42 parameters whose `p = 2 q + 1` is composite pass every check that
+/// loading makes, which leaves out primality, so a key's subgroup test must
+/// not lean on Euler's criterion there: `(y / p) = 1` while `y^q` is not 1.
+/// Both oracles refuse the key at agreement, and the DH module refuses it,
+/// computing `y^q`.
+#[test]
+fn a_key_on_a_composite_p_of_safe_prime_shape_is_refused_by_both() {
+    let (p, g, q, y) = composite_parameters();
+    let p_value = Uint::from_be_bytes(&p);
+    assert_eq!(Uint::from_be_bytes(&y).jacobi_vartime(&p_value), Some(1));
+    let params = dh::Params::new(&p, &g, Some(&q)).expect("loads without a primality test");
+    assert_eq!(params.group(), None);
+    let not_in_subgroup = dh::Error::InvalidPublicKey(PublicKeyProblem::NotInSubgroup);
+    assert_eq!(dh::PublicKey::new(&params, &y).err(), Some(not_in_subgroup));
+    let parameters = DhParameters::X942(X942::new(params.clone()).expect("q")).to_der();
+    let peer = spki("DHX", &parameters, &y);
+    assert_eq!(
+        PublicKey::from_der(&peer).err(),
+        Some(Error::Dh(not_in_subgroup))
+    );
+    let key = PrivateKey::Dhx(
+        X942::new(dh::PrivateKey::from_bytes(&params, &[1]).expect("x = 1")).expect("q"),
+    );
+    let key_path = scratch("composite.pem", key.to_pem().as_bytes());
+    let peer_path = scratch(
+        "composite-peer.pem",
+        oxi_ssl::pem::encode("PUBLIC KEY", &peer).as_bytes(),
+    );
+    for oracle in oracles_or_skip("a_key_on_a_composite_p_of_safe_prime_shape_is_refused_by_both") {
+        for pad in [false, true] {
+            let refused =
+                oracle_derive(&oracle, &key_path, &peer_path, pad).expect_err("y outside");
+            eprintln!("{} pad {pad}: {refused}", oracle.version);
+            assert!(refused.contains("invalid"), "{}: {refused}", oracle.version);
+        }
+    }
+}
+
+/// [`dh::Params::check`] against `openssl pkeyparam -check`: the FB
+/// parameters pass; with `q' = 61 q`, which divides `p - 1` with `g^q' =
+/// 1` but is composite, and without q, when `p` is not a safe prime, they
+/// fail; so does the composite `p` of safe-prime shape.
+#[test]
+fn parameter_checks_agree_with_the_oracle() {
+    let (fb_p, fb_g, fb_q) = fb_parameters();
+    let times_61 = Uint::from_be_bytes(&fb_q).mul(&Uint::from_u64(61, 1));
+    let fb_q61 = be(&times_61, times_61.bits_vartime().div_ceil(8));
+    let (comp_p, comp_g, comp_q, _) = composite_parameters();
+    use dh::Error as D;
+    let cases = [
+        ("FB", Some(&fb_q), &fb_p, &fb_g, Ok(())),
+        (
+            "FB, q' = 61 q",
+            Some(&fb_q61),
+            &fb_p,
+            &fb_g,
+            Err(D::InvalidSubgroupOrder),
+        ),
+        ("FB without q", None, &fb_p, &fb_g, Err(D::InvalidModulus)),
+        (
+            "composite p",
+            Some(&comp_q),
+            &comp_p,
+            &comp_g,
+            Err(D::InvalidModulus),
+        ),
+    ];
+    let oracles = oracles_or_skip("parameter_checks_agree_with_the_oracle");
+    let mut rng = TestRng(0xc4ec_c4ec);
+    for (name, q, p, g, expected) in cases {
+        let params = dh::Params::new(p, g, q.map(Vec::as_slice)).expect("loads");
+        assert_eq!(params.check(&mut rng), expected, "{name}");
+        let parameters = match q {
+            Some(_) => DhParameters::X942(X942::new(params).expect("q")),
+            None => DhParameters::Pkcs3(Pkcs3::new(params).expect("no q")),
+        };
+        let path = scratch("check.pem", parameters.to_pem().as_bytes());
+        for oracle in &oracles {
+            let verdict = output(
+                oracle,
+                &["pkeyparam", "-in", path_str(&path), "-check", "-noout"],
+            );
+            eprintln!(
+                "{} {name}: {}",
+                oracle.version,
+                verdict.as_ref().map_or_else(Clone::clone, |_| "ok".into())
+            );
+            assert_eq!(verdict.is_ok(), expected.is_ok(), "{}", oracle.version);
+        }
+    }
+}
+
+/// A key on parameters whose q is no named group's keeps q through a key
+/// file: the conversion picks DHX, and PKCS #3 refuses the parameters.
+/// Dropping q would let a peer's key of order 61 through, and its shared
+/// secret would show the private value mod 61 (Lim and Lee, 1997). A named
+/// group's key stays DH, since a reader finds q from `p` and `g`.
+#[test]
+fn keys_on_parameters_with_an_unnamed_q_keep_it_in_their_files() {
+    let (p, g, q) = fb_parameters();
+    let params = dh::Params::new(&p, &g, Some(&q)).expect("FB parameters");
+    let order_61 = oxi_ssl_conformance::hex(ORDER_61).expect("hex");
+    let not_in_subgroup = Some(dh::Error::InvalidPublicKey(PublicKeyProblem::NotInSubgroup));
+    assert_eq!(
+        dh::PublicKey::new(&params, &order_61).err(),
+        not_in_subgroup
+    );
+    assert_eq!(
+        Pkcs3::new(params.clone()).err(),
+        Some(Error::InvalidParameters)
+    );
+    let mut rng = TestRng(0x0d5c_0d5c);
+    let key = dh::PrivateKey::generate(&params, &mut rng).expect("generates");
+    let public = PublicKey::from(key.public_key().clone());
+    let file = PrivateKey::from(key);
+    assert_eq!(
+        (file.algorithm(), public.algorithm()),
+        (KeyAlgorithm::Dhx, KeyAlgorithm::Dhx)
+    );
+    let read = PrivateKey::from_der_with(&file.to_der(), &DecodeOptions::default(), &mut rng)
+        .expect("reads");
+    let read_public = PublicKey::from_der(&public.to_der()).expect("reads");
+    for read_params in [dh_private(&read).params(), dh_public(&read_public).params()] {
+        assert_eq!(read_params, &params);
+        assert_eq!(
+            dh::PublicKey::new(read_params, &order_61).err(),
+            not_in_subgroup
+        );
+    }
+    let named = PrivateKey::from(
+        dh::PrivateKey::generate(&Group::Dh2048_224.params(), &mut rng).expect("generates"),
+    );
+    assert_eq!(named.algorithm(), KeyAlgorithm::Dh);
+    let path = scratch("fb-dhx.pem", file.to_pem().as_bytes());
+    for oracle in oracles_or_skip("keys_on_parameters_with_an_unnamed_q_keep_it_in_their_files") {
+        output(
+            &oracle,
+            &["pkey", "-in", path_str(&path), "-check", "-noout"],
+        )
+        .unwrap_or_else(|err| panic!("{} checks the key: {err}", oracle.version));
+        let rewritten = output(&oracle, &["pkey", "-in", path_str(&path)]).expect("pkey");
+        assert_eq!(rewritten, file.to_pem().as_bytes(), "{}", oracle.version);
     }
 }
 
@@ -985,7 +1320,8 @@ fn a_private_value_length_of_zero_is_dropped_as_the_oracle_drops_it() {
 
 /// A DER PKCS#8 DH key with private value `x` in `group`, as PKCS #3.
 fn pkcs8_with_x(group: Group, x: &[u8]) -> Vec<u8> {
-    let parameters = DhParameters::Pkcs3(Pkcs3::new(group.params())).to_der();
+    let parameters =
+        DhParameters::Pkcs3(Pkcs3::new(group.params()).expect("a named group")).to_der();
     let mut inner = Writer::new();
     inner.unsigned_integer(x);
     let x = inner.into_vec();
@@ -1056,7 +1392,8 @@ fn keys_outside_the_subgroup_of_a_safe_prime_group_are_refused_here_only() {
     {
         for group in [Group::Ffdhe2048, Group::Modp2048] {
             let params = group.params();
-            let parameters = DhParameters::Pkcs3(Pkcs3::new(params.clone())).to_der();
+            let parameters =
+                DhParameters::Pkcs3(Pkcs3::new(params.clone()).expect("no q to drop")).to_der();
             let y = sub_small(&params.p(), 2);
             let der = spki("DH", &parameters, &y);
             assert_eq!(

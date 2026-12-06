@@ -39,8 +39,8 @@
 //! made: the length drawn (225 to 400 bits for the named safe-prime groups
 //! by default, as OpenSSL draws) or the length of the bytes it was read
 //! from. Public-key validation handles public values only and runs in
-//! variable time; for a safe prime its subgroup test is a Jacobi symbol
-//! rather than an exponentiation by `q`.
+//! variable time; in a named safe-prime group its subgroup test is a Jacobi
+//! symbol rather than an exponentiation by `q`.
 //!
 //! # Differences from OpenSSL
 //!
@@ -59,8 +59,9 @@
 //! x86_64 from each non-generic function that holds them. The branches that
 //! remain decide what the caller sees: whether a drawn candidate is out of
 //! range (a new draw), whether a value read is out of range, and whether
-//! the shared secret is 0 or 1 (both errors). The unpadded secret's length
-//! shows its leading zero bytes, as its use in TLS 1.2 requires.
+//! the shared secret is 0, 1, or `p - 1` (all errors). The unpadded
+//! secret's length shows its leading zero bytes, as its use in TLS 1.2
+//! requires.
 //!
 //! Every operation with a private value wipes the stack it used,
 //! [`STACK_WORDS`] 64-bit words below the method's frame.
@@ -82,14 +83,17 @@ pub const MIN_MODULUS_BITS: usize = 512;
 /// longer one at key generation and agreement ("modulus too large").
 pub const MAX_MODULUS_BITS: usize = 10_000;
 
-/// The stack an operation with a private value wipes, in 64-bit words:
-/// 2112 bytes, one and a half times the deepest a release build on x86-64
-/// reaches, 1408 bytes, measured by painting the stack below the caller
-/// (key generation and loading in ffdhe8192; 1216 bytes in ffdhe2048,
-/// agreement 1088 and 896). Every number lives on the heap, so the depth
-/// barely grows with `p`. A debug build uses more, and there the wipe is
-/// partial.
-pub const STACK_WORDS: usize = 264;
+/// The stack an operation with a private value wipes, in 64-bit words: one
+/// and a half times the deepest an x86-64 build reaches with the wipe off,
+/// measured by painting the stack below the caller of each operation. With
+/// optimization that is 1472 bytes, for key generation in ffdhe8192 (1216
+/// in ffdhe2048, agreement 1152 and 960); with debug assertions, whose
+/// builds are unoptimized by default and keep every temporary in its own
+/// slot, 7808 bytes, for key generation, within 128 bytes the same from
+/// 2048 to 8192 bits. Every number lives on the heap, so the depth barely
+/// grows with `p`. A debug-assertions build with optimization on, such as
+/// this repository's test profile, wipes more than it needs.
+pub const STACK_WORDS: usize = if cfg!(debug_assertions) { 1464 } else { 276 };
 
 /// Runs `f`, which computes with a private value, then zeroes the stack it
 /// used (`crate::stack::wiping_stack`).
@@ -143,7 +147,8 @@ pub enum Error {
     /// The two keys of an agreement have different parameters (OpenSSL's
     /// "mismatching domain parameters").
     ParameterMismatch,
-    /// The shared secret is 0 or 1 (OpenSSL's "invalid secret").
+    /// The shared secret is 0, 1, or `p - 1` (SP 800-56A Rev. 3, section
+    /// 5.7.1.1; OpenSSL's "invalid secret").
     InvalidSharedSecret,
     /// The random generator gave no candidate in range after many draws,
     /// which a working generator does with negligible probability.

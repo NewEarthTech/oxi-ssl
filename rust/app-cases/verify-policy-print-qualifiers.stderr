@@ -1,0 +1,18 @@
+Require explicit Policy: False
+Authority Policies:
+  Policy: 1.2.3.4.5
+    Critical
+    CPS: https://cps.example/a
+    User Notice:
+      Organization: Org
+      Numbers: 1, 2, 3
+      Explicit Text: Explicit text
+User Policies:
+  Policy: 1.2.3.4.5
+    Critical
+    CPS: https://cps.example/a
+    User Notice:
+      Organization: Org
+      Numbers: 1, 2, 3
+      Explicit Text: Explicit text
+[..]

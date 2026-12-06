@@ -1,0 +1,12 @@
+verify/leaf-names.pem: OK
+Chain:
+depth=0: countryName               = DE
+organizationalUnitName    = a+b + organizationName          = Z\FCrich, Stra\DFe
+serialNumber              = 42 + commonName                = \U65E5\U672C "x" <y>;\\z (untrusted)
+depth=1: countryName               = US
+organizationName          = oxi-ssl
+commonName                = int (untrusted)
+depth=2: countryName               = US
+organizationName          = oxi-ssl
+commonName                = root
+[..]

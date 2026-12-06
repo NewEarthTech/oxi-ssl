@@ -16,20 +16,21 @@ use oxi_ssl_rand::Rng;
 use subtle::ConstantTimeEq;
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
+use crate::reveal::{draw_secret, reveal};
+
 /// The X25519 function of RFC 7748: multiplies the point with u-coordinate
-/// `u` by `scalar` after clamping it, and returns the resulting u-coordinate.
+/// `u` by `scalar` after clamping it, and writes the resulting u-coordinate
+/// to `out`.
 ///
 /// The top bit of `u` is ignored and u-coordinates at or above 2^255 - 19 are
 /// reduced, as RFC 7748 requires. The result is all zeros when `u` is a point
 /// of small order; [`PrivateKey::diffie_hellman`] refuses that result.
 ///
-/// The result is a plain array, and wiping it and its copies is the
-/// caller's job. [`PrivateKey`] and [`SharedSecret`] keep theirs in a heap
-/// allocation that zeroizes on drop.
-pub fn x25519(scalar: &[u8; 32], u: &[u8; 32]) -> [u8; 32] {
-    let mut out = [0u8; 32];
-    crate::curve25519::montgomery::x25519(scalar, u, &mut out);
-    out
+/// The result goes straight to `out`, so no copy of it is left behind, and
+/// wiping `out` is the caller's job. [`PrivateKey`] and [`SharedSecret`]
+/// keep theirs in a heap allocation that zeroizes on drop.
+pub fn x25519(scalar: &[u8; 32], u: &[u8; 32], out: &mut [u8; 32]) {
+    crate::curve25519::montgomery::x25519(scalar, u, out);
 }
 
 /// An X25519 private key: 32 bytes, kept as given. Clamping happens inside the
@@ -53,8 +54,17 @@ impl PrivateKey {
     ///
     /// Returns [`Error::Random`] when `rng` fails.
     pub fn generate(rng: &mut impl Rng) -> Result<Self, Error> {
+        Self::generate_dyn(rng)
+    }
+
+    /// [`Self::generate`] through a `dyn` generator: the library then holds
+    /// one body whatever generator the caller uses, so the constant-time
+    /// scan (`scripts/ct-scans/x25519.scan`) starts at it with the generator's
+    /// state secret and sees the key from the draw on.
+    #[inline(never)]
+    fn generate_dyn(rng: &mut dyn Rng) -> Result<Self, Error> {
         let mut key = Self(Box::new([0; 32]));
-        rng.fill_bytes(&mut *key.0).map_err(Error::Random)?;
+        draw_secret(rng, &mut *key.0).map_err(Error::Random)?;
         Ok(key)
     }
 
@@ -80,7 +90,7 @@ impl PrivateKey {
     pub fn diffie_hellman(&self, peer: &PublicKey) -> Result<SharedSecret, Error> {
         let mut secret = SharedSecret(Box::new([0; 32]));
         crate::curve25519::montgomery::x25519(&self.0, &peer.0, &mut secret.0);
-        if bool::from(secret.0.ct_eq(&[0; 32])) {
+        if reveal(secret.0.ct_eq(&[0; 32])) {
             return Err(Error::ZeroSharedSecret);
         }
         Ok(secret)

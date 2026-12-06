@@ -1,0 +1,4 @@
+verify/root.pem: OK
+Chain:
+depth=0: C=US, O=oxi-ssl, CN=root
+[..]

@@ -1,0 +1,6 @@
+verify/xp/chain/rsa/leaf.pem: OK
+Chain:
+depth=0: C=US, O=oxi-ssl, CN=chain-rsa-leaf (untrusted)
+depth=1: C=US, O=oxi-ssl, CN=chain-rsa-int (untrusted)
+depth=2: C=US, O=oxi-ssl, CN=chain-rsa-root
+[..]

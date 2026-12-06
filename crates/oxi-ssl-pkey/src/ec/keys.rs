@@ -12,6 +12,7 @@ use super::curves::{P256, P384, P521, Params};
 use super::point::{Affine, Projective};
 use super::secret::{SecretScalar, wiping_stack};
 use super::{Curve, Error};
+use crate::reveal::draw_secret;
 
 /// The longest field element or scalar, P-521's 66 bytes.
 pub(super) const MAX_LEN: usize = 66;
@@ -147,7 +148,9 @@ impl PrivateKey {
 
     /// [`Self::generate`] through a `dyn` generator: the library then holds
     /// key generation for each curve whatever generator the caller uses, so
-    /// the constant-time scan and the stack bound see it.
+    /// the constant-time scan (`scripts/ct-scans/ec.scan`), which starts at
+    /// it with the generator's state secret, and the stack bound see it.
+    #[inline(never)]
     fn generate_dyn(curve: Curve, rng: &mut dyn Rng) -> Result<Self, Error> {
         match curve {
             Curve::P256 => Self::new(Secret::P256, Point::P256, |d| random_scalar(rng, d)),
@@ -159,8 +162,9 @@ impl PrivateKey {
     /// Makes `d` with `make`, in place in its allocation, then `d G`, each
     /// step in [`wiping_stack`].
     ///
-    /// The steps return a unit and a point, and the `Secret` and `Point`
-    /// enums are built here, above the wiped region. An enum built inside it
+    /// The steps return a unit and whether `d G` is a point, written here,
+    /// and the `Secret` and `Point` enums are built here, above the wiped
+    /// region. An enum built inside it
     /// and copied out would carry that region's stale bytes, secrets among
     /// them, in the room its larger variants use: a P-256 point fills less
     /// of a `Point` than a P-521 one.
@@ -171,7 +175,10 @@ impl PrivateKey {
     ) -> Result<Self, Error> {
         let mut d = Box::new(SecretScalar::<C, N>::ZERO);
         wiping_stack(C::CURVE, || make(&mut d))?;
-        let public = wiping_stack(C::CURVE, || public_point(&d)).ok_or(Error::InvalidPrivateKey)?;
+        let mut public = Affine::<C, N>::ZERO;
+        if !wiping_stack(C::CURVE, || public_point(&d, &mut public)) {
+            return Err(Error::InvalidPrivateKey);
+        }
         Ok(Self {
             secret: secret(d),
             public: PublicKey {
@@ -302,7 +309,7 @@ pub(super) fn random_scalar<C: Params<N>, const N: usize>(
     let mut buf = Zeroizing::new([0u8; MAX_LEN]);
     let candidate = &mut buf[..C::CURVE.order_len()];
     for _ in 0..ATTEMPTS {
-        rng.fill_bytes(candidate).map_err(Error::Rng)?;
+        draw_secret(rng, candidate).map_err(Error::Rng)?;
         if k.assign_candidate(candidate) {
             return Ok(());
         }
@@ -320,11 +327,14 @@ fn parse<C: Params<N>, const N: usize>(
         .ok_or(Error::InvalidPrivateKey)
 }
 
-/// `k G` in affine form, wiping the projective product.
+/// `k G` in affine form into `out`, wiping the projective product, and
+/// whether it is a point other than the identity
+/// ([`Projective::affine_into`]).
 pub(super) fn public_point<C: Params<N>, const N: usize>(
     k: &SecretScalar<C, N>,
-) -> Option<Affine<C, N>> {
-    Zeroizing::new(Projective::<C, N>::mul_base(k)).affine()
+    out: &mut Affine<C, N>,
+) -> bool {
+    Zeroizing::new(Projective::<C, N>::mul_base(k)).affine_into(out)
 }
 
 /// `x(d Q)`, the shared secret. Kept out of line so that the constant-time
@@ -335,7 +345,10 @@ fn shared_x<C: Params<N>, const N: usize>(
     q: &Affine<C, N>,
 ) -> Result<SecretBuf, Error> {
     let product = Zeroizing::new(q.to_projective().mul(d));
-    let shared = Zeroizing::new(product.affine().ok_or(Error::InvalidPublicKey)?);
+    let mut shared = Zeroizing::new(Affine::<C, N>::ZERO);
+    if !product.affine_into(&mut shared) {
+        return Err(Error::InvalidPublicKey);
+    }
     let mut out = SecretBuf::zeroed(C::CURVE.field_len());
     shared.x().write_be_bytes(out.as_mut());
     Ok(out)

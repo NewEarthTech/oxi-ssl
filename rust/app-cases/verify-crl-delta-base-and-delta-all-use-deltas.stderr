@@ -1,0 +1,4 @@
+CN=leaf
+error 23 at 0 depth lookup: certificate revoked
+error verify/crl/delta/base-and-delta/leaf.pem: verification failed
+[..]

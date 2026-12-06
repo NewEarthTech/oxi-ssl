@@ -1,0 +1,4 @@
+C=US, O=oxi-ssl, CN=int
+error 10 at 1 depth lookup: certificate has expired
+error verify/leaf.pem: verification failed
+[..]

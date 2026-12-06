@@ -1,0 +1,5 @@
+verify/leaf-names.pem: OK
+Chain:
+depth=0: 2.5.4.6 = DE, 2.5.4.11 = a+b + 2.5.4.10 = Zürich, Straße, 2.5.4.5 = 42 + 2.5.4.3 = \U65E5\U672C "x" <y>;\z (untrusted)
+depth=1: 2.5.4.6 = US, 2.5.4.10 = oxi-ssl, 2.5.4.3 = int (untrusted)
+depth=2: 2.5.4.6 = US, 2.5.4.10 = oxi-ssl, 2.5.4.3 = root

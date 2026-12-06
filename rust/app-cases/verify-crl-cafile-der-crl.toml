@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["verify", "-CAfile", "verify/crl/int.crl.der", "verify/crl/basic/leaf-revoked/leaf.pem"]
+status.code = 1
+fs.sandbox = true

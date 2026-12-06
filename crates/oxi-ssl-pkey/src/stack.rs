@@ -10,9 +10,17 @@ use zeroize::Zeroize;
 /// register spills, moved-from slots, and the temporaries of the field
 /// arithmetic. They all sit in the frames `f` used, which are dead when it
 /// returns, so one wipe of that region clears them. Each caller sizes `WORDS`
-/// at about one and a half times the deepest stack its operations use in a
-/// release build on x86-64. A debug build uses more stack, so there the wipe
-/// is partial.
+/// at about one and a half times the deepest stack its operations use on
+/// x86-64, measured by painting the stack.
+///
+/// An unoptimized build keeps every temporary in its own slot and goes
+/// several times deeper. RSA, DH, and ML-DSA measure a build with debug
+/// assertions too and wipe that much there, under `cfg(debug_assertions)`.
+/// The residue harnesses of the `pqc-slice-rsa-followup` and
+/// `pqc-slice-dh-fix` rounds, kept outside the repository because they need
+/// `unsafe`, find no RSA or DH secret on the dead stack in either build.
+/// X25519, X448, Ed25519, Ed448, the NIST P-curves, and SLH-DSA size for a
+/// release build only, so in a debug build their wipe is partial.
 pub(crate) fn wiping_stack<const WORDS: usize, T>(f: impl FnOnce() -> T) -> T {
     let out = run_below(f);
     wipe_stack::<WORDS>();
