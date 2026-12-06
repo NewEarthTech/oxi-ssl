@@ -68,8 +68,38 @@ const DIFFERENCES: &[(&str, &str)] = &[
         "x509-path/review/int-eku-any/untrusted.pem#print",
         ANY_EKU_CA,
     ),
+    ("limbo/767#text", SCT_LIST),
+    ("limbo/874#text", SCT_LIST),
+    ("limbo/30310#text", SCT_LIST),
+    ("limbo/30314#text", SCT_LIST),
+    ("limbo/30317#text", SCT_LIST),
+    ("limbo/30320#text", SCT_LIST),
+    ("limbo/30321#text", SCT_LIST),
+    ("limbo/30324#text", SCT_LIST),
+    ("limbo/30326#text", SCT_LIST),
+    ("limbo/30328#text", SCT_LIST),
+    ("limbo/30331#text", SCT_LIST),
+    ("limbo/30332#text", SCT_LIST),
+    ("limbo/30334#text", SCT_LIST),
+    ("limbo/30337#text", SCT_LIST),
+    ("limbo/30338#text", SCT_LIST),
+    ("limbo/30342#text", SCT_LIST),
+    ("limbo/512#print", PROFILE_PURPOSE),
+    ("limbo/749#print", PROFILE_PURPOSE),
+    ("limbo/863#print", PROFILE_PURPOSE),
+    ("limbo/876#print", PROFILE_PURPOSE),
+    ("limbo/760#*", DUPLICATE),
+    ("limbo/872#*", EXPLICIT_EC),
+    ("limbo/873#*", EXPLICIT_EC),
+    ("limbo/881#*", DSA),
+    ("limbo/882#*", DSA),
+    ("limbo/884#*", DSA),
 ];
 
+const SCT_LIST: &str = "the text form of a CT precertificate SCT list (RFC 6962) is not implemented; oxi-ssl prints the extension's octets, as for an extension it has no printer for";
+const PROFILE_PURPOSE: &str = "the library refuses an empty extendedKeyUsage or keyUsage and a non-ASCII IA5String name, as RFC 5280 does, so -purpose reads the extension as absent or undecodable where the oracle reads it as written";
+const EXPLICIT_EC: &str = "the key decoder takes named curves only (RFC 5480 section 2.1.1: specifiedCurve MUST NOT be used), so a key with explicit parameters does not load";
+const DSA: &str = "oxi-ssl has no DSA: a DSA key does not load and a DSA signature prints as an unknown algorithm's";
 const DUPLICATE: &str = "RFC 5280 section 4.2: a certificate MUST NOT include more than one instance of an extension, and the X.509 library refuses to read one that does; the oracle reads it";
 const TRAILING: &str = "RFC 5280 section 4.1: extnValue holds the DER encoding of the value, and the library refuses a Netscape certificate type with octets after it, so -purpose judges it undecodable; the oracle ignores the octets";
 const ANY_EKU_CA: &str = "4.1.1's -purpose refuses a CA whose extendedKeyUsage lists anyExtendedKeyUsage and not the purpose's usage, which its verify accepts (openssl-verification-options(1), \"Extended Key Usage\"); oxi-ssl answers as its path validation does";

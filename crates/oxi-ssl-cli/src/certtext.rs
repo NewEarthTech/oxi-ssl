@@ -973,6 +973,9 @@ fn authority_key_identifier(bytes: &[u8]) -> Option<Shape> {
         items.push(format!("serial:{}", integer_decimal(number.contents())).into_bytes());
     }
     fields.finish().ok()?;
+    if items.is_empty() {
+        return None;
+    }
     if let Some(id) = key_id {
         let prefix = if items.len() > 1 { "keyid:" } else { "" };
         items[0] = format!("{prefix}{}", colon_hex(id.contents(), true)).into_bytes();
@@ -1090,6 +1093,9 @@ fn alt_name(name: &GeneralName<'_>) -> Option<Vec<u8>> {
     let mut text = Vec::new();
     match name.tag.number() {
         0 => return other_name(name.contents),
+        // A name holding a NUL does not print, and neither does its
+        // extension, as with the oracle.
+        1 | 2 | 6 if name.contents.contains(&0) => return None,
         1 => text.extend_from_slice(b"email:"),
         2 => text.extend_from_slice(b"DNS:"),
         3 => return Some(b"X400Name:<unsupported>".to_vec()),
@@ -1133,17 +1139,19 @@ fn constraint_name(name: &GeneralName<'_>) -> Option<Vec<u8>> {
             Some(text)
         }
         7 => {
+            // An address and its mask, halves of eight or 32 octets; any
+            // other length prints whole, with an empty mask.
             let octets = name.contents;
-            let half = octets.len() / 2;
-            let text = if octets.len() == 8 || octets.len() == 32 {
-                format!(
-                    "IP:{}/{}",
-                    ip_text(&octets[..half]),
-                    ip_text(&octets[half..])
-                )
+            let split = if octets.len() == 8 || octets.len() == 32 {
+                octets.len() / 2
             } else {
-                format!("IP Address:{}", ip_text(octets))
+                octets.len()
             };
+            let text = format!(
+                "IP:{}/{}",
+                ip_text(&octets[..split]),
+                ip_text(&octets[split..])
+            );
             Some(text.into_bytes())
         }
         _ => alt_name(name),
@@ -1153,6 +1161,7 @@ fn constraint_name(name: &GeneralName<'_>) -> Option<Vec<u8>> {
 fn name_constraints(bytes: &[u8], width: usize) -> Option<Shape> {
     let mut fields = whole_sequence(bytes)?;
     let mut out = Vec::new();
+    let mut listed = false;
     for (number, title) in [(0, "Permitted"), (1, "Excluded")] {
         let Some(mut trees) = fields
             .read_optional_constructed(Tag::context_constructed(number))
@@ -1160,23 +1169,27 @@ fn name_constraints(bytes: &[u8], width: usize) -> Option<Shape> {
         else {
             continue;
         };
-        let mut lines = Vec::new();
-        while !trees.is_empty() {
-            let mut subtree = trees.read_sequence().ok()?;
-            let base = general_name(subtree.read_element().ok()?)?;
-            lines.push(constraint_name(&base)?);
-        }
-        if !out.is_empty() {
+        // Lists present are separated by a newline even when the first is
+        // empty, which prints nothing else.
+        if listed {
             out.push(b'\n');
+        }
+        listed = true;
+        if trees.is_empty() {
+            continue;
         }
         indent(&mut out, width);
         push_str(&mut out, &format!("{title}:\n"));
-        for (index, line) in lines.iter().enumerate() {
-            if index > 0 {
+        let mut first = true;
+        while !trees.is_empty() {
+            let mut subtree = trees.read_sequence().ok()?;
+            let base = general_name(subtree.read_element().ok()?)?;
+            if !first {
                 out.push(b'\n');
             }
+            first = false;
             indent(&mut out, width + 2);
-            out.extend_from_slice(line);
+            out.extend(constraint_name(&base)?);
         }
     }
     fields.finish().ok()?;

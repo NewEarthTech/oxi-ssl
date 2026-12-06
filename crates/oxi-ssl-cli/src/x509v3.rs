@@ -14,7 +14,7 @@
 
 use oxi_ssl::asn1::{ObjectIdentifier, Tag, Writer};
 use oxi_ssl::x509::name::object_by_name;
-use oxi_ssl::x509::{AttributeTypeAndValue, Extension, Name, SubjectKeyIdentifier};
+use oxi_ssl::x509::{Extension, Name, SubjectKeyIdentifier};
 
 use crate::config::{Config, Section};
 use crate::dn;
@@ -22,8 +22,6 @@ use crate::dn;
 /// The issuer a certificate is built for.
 #[derive(Clone, Debug)]
 pub struct Issuer {
-    /// The issuer certificate's subject.
-    pub name: Name,
     /// The issuer certificate's own issuer, which `issuer` in an
     /// authorityKeyIdentifier names.
     pub issuer_name: Name,
@@ -613,31 +611,18 @@ fn general_names_of(
                 return Ok(Vec::new());
             };
             let email = oxi_ssl::x509::name::attribute::EMAIL_ADDRESS;
-            let mut found = Vec::new();
-            let mut kept = Vec::new();
-            for rdn in context.subject.rdns() {
-                let mut attributes: Vec<AttributeTypeAndValue> = Vec::new();
-                for attribute in rdn.attributes() {
-                    if *attribute.oid() == email
-                        && let Some(text) = attribute.value().as_str()
-                    {
-                        found.push(element(Tag::context(1), text.as_bytes()));
-                        if value == b"move" {
-                            continue;
-                        }
-                    }
-                    attributes.push(attribute.clone());
-                }
-                if !attributes.is_empty() {
-                    kept.push(attributes);
-                }
-            }
+            let found: Vec<Vec<u8>> = context
+                .subject
+                .attributes()
+                .filter(|attribute| *attribute.oid() == email)
+                .filter_map(|attribute| attribute.value().as_str())
+                .map(|text| element(Tag::context(1), text.as_bytes()))
+                .collect();
             // The oracle cannot take an address out of the subject it is
             // building, so `move` with an address to move fails.
             if value == b"move" && !found.is_empty() {
                 return Err(ExtError::Add);
             }
-            let _ = kept;
             Ok(found)
         }
         b"issuer" if use_ == NameUse::Issuer => {

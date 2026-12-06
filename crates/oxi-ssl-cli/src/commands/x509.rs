@@ -1281,7 +1281,6 @@ fn issue(
     }
     if let Some((config, section)) = signing.config {
         let issuer = signing.ca.map(|ca| x509v3::Issuer {
-            name: ca.subject().clone(),
             issuer_name: ca.issuer().clone(),
             serial: ca.serial_number().as_bytes().to_vec(),
             key_id: subject_key_id(ca),
@@ -1574,7 +1573,11 @@ fn print(
                     Ok(PublicKey::Rsa(key) | PublicKey::RsaPss { key, .. }) => {
                         let modulus = key.n();
                         let start = modulus.iter().position(|&b| b != 0).unwrap_or(0);
-                        out.extend(upper_hex(&modulus[start..], ""));
+                        let hex = upper_hex(&modulus[start..], "");
+                        // Hex digits without a leading zero, as BN_print
+                        // writes them.
+                        let skip = usize::from(hex.first() == Some(&b'0') && hex.len() > 1);
+                        out.extend_from_slice(&hex[skip..]);
                     }
                     _ => out.extend_from_slice(b"No modulus for this public key type"),
                 }
@@ -1668,7 +1671,7 @@ fn emails(certificate: &Certificate) -> Vec<Vec<u8>> {
     if let Some(names) = alt_names(certificate) {
         let mut reader = Reader::new(&names);
         while let Ok(element) = reader.read_element() {
-            if element.tag() == Tag::context(1) {
+            if element.tag() == Tag::context(1) && !element.contents().contains(&0) {
                 found.push(element.contents().to_vec());
             }
         }
