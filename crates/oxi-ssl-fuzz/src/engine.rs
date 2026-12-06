@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use crate::child::FLUSH_EVERY;
+use crate::cpu;
 use crate::der_tree::Tree;
 use crate::dictionary;
 use crate::mutate::{Format, Mutator};
@@ -27,8 +28,13 @@ const MINIMIZE_FOR: Duration = Duration::from_secs(60);
 pub struct Options {
     /// The target.
     pub target: &'static Target,
-    /// How long to fuzz.
-    pub duration: Duration,
+    /// How much CPU time to fuzz for: the parent's and its children's
+    /// together, as [`cpu::used`] counts it. The engine checks it between
+    /// batches, when no child is running, and the batch that crosses it
+    /// runs to the end, with any bisection or minimizing it starts, so a
+    /// run spends a little more than this, all of it in
+    /// [`Summary::cpu`].
+    pub cpu_budget: Duration,
     /// The generator's seed.
     pub seed: u64,
     /// The repository root, which seed patterns are relative to.
@@ -57,6 +63,10 @@ pub struct Summary {
     pub execs: u64,
     /// Children spawned.
     pub spawns: u64,
+    /// CPU time the parent and its children used.
+    pub cpu: Duration,
+    /// Wall time the run took.
+    pub wall: Duration,
     /// Inputs in the corpus at the end.
     pub corpus: usize,
     /// Counters hit at least once.
@@ -78,7 +88,7 @@ pub struct Crash {
     pub detail: String,
     /// The minimized input.
     pub path: PathBuf,
-    /// When it was first seen, from the start of the run.
+    /// When it was first seen, in wall time from the start of the run.
     pub found_after: Duration,
     /// Inputs run before it was first seen.
     pub found_at_exec: u64,
@@ -116,9 +126,10 @@ struct Engine<'a> {
     pending: Vec<Vec<u8>>,
     summary: Summary,
     started: Instant,
+    cpu_started: Duration,
 }
 
-/// Fuzzes `options.target` for `options.duration` in children of this
+/// Fuzzes `options.target` for `options.cpu_budget` in children of this
 /// binary, which must be built with `-C instrument-coverage`, and reports
 /// what it found.
 ///
@@ -146,7 +157,10 @@ pub fn run_with(
     let mut engine = Engine::new(options, exe, coverage)?;
     engine.load_seeds()?;
     engine.fuzz()?;
+    let cpu = engine.cpu()?;
     let mut summary = engine.summary;
+    summary.cpu = cpu;
+    summary.wall = engine.started.elapsed();
     summary.execs = engine.runner.execs;
     summary.spawns = engine.runner.spawns;
     summary.corpus = engine.corpus.len();
@@ -216,6 +230,7 @@ impl<'a> Engine<'a> {
                 ..Summary::default()
             },
             started: Instant::now(),
+            cpu_started: cpu::used()?,
         })
     }
 }
@@ -328,7 +343,7 @@ impl Engine<'_> {
     fn fuzz(&mut self) -> Result<(), String> {
         let mut size = self.options.batch.unwrap_or(MIN_BATCH);
         let mut next_log = self.options.log_every;
-        while self.started.elapsed() < self.options.duration {
+        while self.cpu()? < self.options.cpu_budget {
             let inputs = self.generate(size);
             let batch = self.runner.run(&inputs)?;
             let requeue = self.absorb_crashes(&inputs, &batch)?;
@@ -357,19 +372,24 @@ impl Engine<'_> {
                 size = fixed;
             }
             if self.started.elapsed() >= next_log {
-                self.log(size);
+                self.log(size)?;
                 next_log += self.options.log_every;
             }
         }
-        self.log(size);
-        Ok(())
+        self.log(size)
     }
 
-    fn log(&self, size: usize) {
+    /// CPU time spent since the run started.
+    fn cpu(&self) -> Result<Duration, String> {
+        Ok(cpu::used()?.saturating_sub(self.cpu_started))
+    }
+
+    fn log(&self, size: usize) -> Result<(), String> {
         let elapsed = self.started.elapsed().as_secs_f64();
         println!(
-            "t={:.0}s execs={} exec/s={:.0} corpus={} counters={}/{} crashes={} batch={size}",
+            "t={:.0}s cpu={:.0}s execs={} exec/s={:.0} corpus={} counters={}/{} crashes={} batch={size}",
             elapsed,
+            self.cpu()?.as_secs_f64(),
             self.runner.execs,
             self.runner.execs as f64 / elapsed.max(1e-9),
             self.corpus.len(),
@@ -377,6 +397,7 @@ impl Engine<'_> {
             self.seen.len(),
             self.summary.crashes.len(),
         );
+        Ok(())
     }
 
     /// Splits `inputs`, which together reached new counters, until each

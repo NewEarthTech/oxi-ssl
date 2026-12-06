@@ -84,8 +84,9 @@ jobs:
       - uses: actions/checkout@v4
       - run: cargo doc --workspace --no-deps
 
-  # Every fuzz target for a minute (CONTRIBUTING.md, Fuzzing). The toolchain
-  # is pinned because the fuzzer reads raw profile versions 10 and 11 only.
+  # Every fuzz target for a minute of CPU time (CONTRIBUTING.md, Fuzzing).
+  # The toolchain is pinned because the fuzzer reads raw profile versions 10
+  # and 11 only.
   fuzz:
     runs-on: ubuntu-latest
     env:

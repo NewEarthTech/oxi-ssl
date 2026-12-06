@@ -2,7 +2,7 @@
 //!
 //! ```text
 //! oxi-ssl-fuzz list
-//! oxi-ssl-fuzz run <target> [--seconds N] [--seed N] [--timeout-ms N]
+//! oxi-ssl-fuzz run <target> [--cpu-seconds N] [--seed N] [--timeout-ms N]
 //!                  [--memory-mb N] [--out DIR] [--crashes DIR]
 //!                  [--log-every N] [--batch N] [--blind]
 //! oxi-ssl-fuzz replay <target> <file>...
@@ -128,7 +128,7 @@ fn options(target: &'static Target) -> Result<engine::Options, String> {
         .map_err(|error| error.to_string())?;
     Ok(engine::Options {
         target,
-        duration: Duration::from_secs(60),
+        cpu_budget: Duration::from_secs(60),
         seed: 0,
         out: root.join("target/fuzz/out").join(target.name),
         crashes: engine::default_crashes(&root, target.name),
@@ -156,7 +156,7 @@ fn run(target: &'static Target, args: &[String]) -> Result<ExitCode, String> {
                 .map_err(|_| format!("{flag}: not a number: {value}"))
         };
         match flag.as_str() {
-            "--seconds" => options.duration = Duration::from_secs(number()?),
+            "--cpu-seconds" => options.cpu_budget = Duration::from_secs(number()?),
             "--seed" => options.seed = number()?,
             "--timeout-ms" => options.timeout = Duration::from_millis(number()?),
             "--memory-mb" => options.memory = number()? << 20,
@@ -169,9 +169,10 @@ fn run(target: &'static Target, args: &[String]) -> Result<ExitCode, String> {
     }
     let summary = engine::run(&options)?;
     println!(
-        "summary: target={} seconds={} execs={} spawns={} corpus={} counters={}/{} crashes={}",
+        "summary: target={} cpu_seconds={:.0} wall_seconds={:.0} execs={} spawns={} corpus={} counters={}/{} crashes={}",
         target.name,
-        options.duration.as_secs(),
+        summary.cpu.as_secs_f64(),
+        summary.wall.as_secs_f64(),
         summary.execs,
         summary.spawns,
         summary.corpus,
@@ -181,7 +182,7 @@ fn run(target: &'static Target, args: &[String]) -> Result<ExitCode, String> {
     );
     for (key, crash) in &summary.crashes {
         println!(
-            "crash: {key} ({}): {} hits, first after {:.1} s and {} executions, saved {}\n  {}",
+            "crash: {key} ({}): {} hits, first after {:.1} s of wall time and {} executions, saved {}\n  {}",
             crash.kind,
             crash.hits,
             crash.found_after.as_secs_f64(),

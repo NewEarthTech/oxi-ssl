@@ -38,7 +38,7 @@ fn every_failure_kind_is_caught_saved_and_minimized() {
     }
     let options = Options {
         target: &SELFTEST,
-        duration: Duration::from_secs(10),
+        cpu_budget: Duration::from_secs(10),
         seed: 1,
         root: dir.clone(),
         out: dir.join("out"),

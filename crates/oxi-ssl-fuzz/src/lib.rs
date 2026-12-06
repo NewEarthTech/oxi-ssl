@@ -14,6 +14,7 @@
 
 pub mod child;
 pub mod cmin;
+pub mod cpu;
 mod der_tree;
 mod dictionary;
 pub mod engine;

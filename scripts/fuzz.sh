@@ -3,9 +3,12 @@
 # debug assertions, then fuzzes (docs/adr/0010-fuzzing-in-safe-rust.md).
 #
 #   scripts/fuzz.sh list                    the targets
-#   scripts/fuzz.sh <target> <seconds> [..] one target; more options go to
-#                                           `oxi-ssl-fuzz run`
-#   scripts/fuzz.sh all <seconds>           every target, one after another
+#   scripts/fuzz.sh <target> <seconds> [..] one target for that many CPU
+#                                           seconds, the fuzzer's and its
+#                                           children's together; more
+#                                           options go to `oxi-ssl-fuzz run`
+#   scripts/fuzz.sh all <seconds>           every target, one after another,
+#                                           each for that many CPU seconds
 #   scripts/fuzz.sh coverage <target>       regions the target's corpus
 #                                           covers, through llvm-cov
 #   scripts/fuzz.sh cmin <target> [dir]     adds to the committed corpus the
@@ -40,7 +43,7 @@ case "${1:-}" in
     failed=""
     for target in $("$bin" list | cut -d' ' -f1); do
       echo "== $target"
-      "$bin" run "$target" --seconds "$2" || failed="$failed $target"
+      "$bin" run "$target" --cpu-seconds "$2" || failed="$failed $target"
     done
     [ -z "$failed" ] || { echo "crashes in:$failed"; exit 1; }
     ;;
@@ -70,6 +73,6 @@ case "${1:-}" in
     [ $# -ge 2 ] || usage
     target=$1 seconds=$2
     shift 2
-    "$bin" run "$target" --seconds "$seconds" "$@"
+    "$bin" run "$target" --cpu-seconds "$seconds" "$@"
     ;;
 esac

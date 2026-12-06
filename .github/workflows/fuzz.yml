@@ -1,7 +1,8 @@
 name: Fuzz
 
-# Each fuzz target for one hour, one target to a runner (CONTRIBUTING.md,
-# Fuzzing). Pull requests run every target for a minute in ci.yml.
+# Each fuzz target for one CPU hour, the fuzzer's and its children's CPU
+# time together, one target to a runner (CONTRIBUTING.md, Fuzzing). Pull
+# requests run every target for a CPU minute in ci.yml.
 
 on:
   schedule:
@@ -29,7 +30,9 @@ jobs:
       matrix:
         target: ${{ fromJSON(needs.targets.outputs.names) }}
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    # The budget counts CPU time, so wall time runs past the hour by the
+    # build and by whatever the runner withholds.
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install 1.100 --profile minimal
