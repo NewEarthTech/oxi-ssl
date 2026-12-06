@@ -1,0 +1,214 @@
+//! The certificate check of `s_client` and `s_server`: RFC 5280 path
+//! validation under the validation options, which reports every step as
+//! the oracles' verify callback prints it, and goes on past a failure
+//! unless `-verify_return_error` says not to.
+
+use std::sync::Mutex;
+
+use oxi_ssl::tls::{CertificateVerifier, Error, UnixTime};
+use oxi_ssl::x509::name::NameFlags;
+use oxi_ssl::x509::{
+    Certificate, Continuation, NameContext, Purpose, TrustStore, VerifyErrorKind, VerifyEvent,
+    verify_report,
+};
+
+use super::summary;
+use crate::verification::Validation;
+
+/// How much of each check is printed: everything the callback prints,
+/// only the failures (`-brief`, `-verify_quiet`), or nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Detail {
+    /// `depth=N NAME`, the error, and `verify return:1` for every step.
+    Full,
+    /// `depth=N NAME` and the error, for failures only.
+    Errors,
+}
+
+/// A failure the check found, as `Verify return code:` prints it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Failure {
+    /// The X.509 error number.
+    pub code: u32,
+    /// Its text.
+    pub text: &'static str,
+}
+
+/// What the last check printed and found.
+#[derive(Clone, Debug, Default)]
+pub struct Verdict {
+    /// The lines the callback printed, for stderr.
+    pub lines: Vec<Vec<u8>>,
+    /// The last failure, or `None` for a chain that verified.
+    pub failure: Option<Failure>,
+    /// Whether a check ran at all.
+    pub checked: bool,
+}
+
+/// The check, with what it found last.
+pub struct Checker {
+    store: TrustStore,
+    validation: Validation,
+    purpose: Purpose,
+    return_error: bool,
+    detail: Detail,
+    names: NameFlags,
+    verdict: Mutex<Verdict>,
+}
+
+impl Checker {
+    /// A check of peers' chains against `store` under `validation`, for
+    /// `purpose` unless `-purpose` or `-verify_name` set another.
+    pub fn new(
+        store: TrustStore,
+        validation: Validation,
+        purpose: Purpose,
+        return_error: bool,
+        detail: Detail,
+        names: NameFlags,
+    ) -> Self {
+        Self {
+            store,
+            validation,
+            purpose,
+            return_error,
+            detail,
+            names,
+            verdict: Mutex::new(Verdict::default()),
+        }
+    }
+
+    /// What the last check printed and found, which it no longer holds.
+    pub fn take(&self) -> Verdict {
+        self.verdict
+            .lock()
+            .map(|mut verdict| std::mem::take(&mut *verdict))
+            .unwrap_or_default()
+    }
+
+    fn subject(&self, certificate: &Certificate) -> Vec<u8> {
+        certificate
+            .subject()
+            .print(self.names, NameContext::Indented(0))
+    }
+}
+
+impl CertificateVerifier for Checker {
+    fn verify(
+        &self,
+        end_entity: &Certificate,
+        intermediates: &[Certificate],
+        _server_name: Option<&str>,
+        now: UnixTime,
+    ) -> Result<(), Error> {
+        let mut options = self
+            .validation
+            .options_at(i64::try_from(now.0).unwrap_or(i64::MAX));
+        if options.purpose.is_none() {
+            options.purpose = Some(self.purpose);
+        }
+        if options.security_level.is_none() {
+            options.security_level = Some(2);
+        }
+        let continuation = if self.return_error {
+            Continuation::Stop
+        } else {
+            Continuation::Always
+        };
+        let report = verify_report(
+            end_entity,
+            intermediates,
+            &self.store,
+            &options,
+            continuation,
+        );
+        let mut verdict = Verdict {
+            checked: true,
+            ..Verdict::default()
+        };
+        // The error of the last failure stays the check's error, so the
+        // steps after it name its date too, as the oracle's callback does.
+        let mut last: Option<VerifyErrorKind> = None;
+        for event in report.events() {
+            let certificate = report.certificate(event);
+            let subject = certificate.map(|c| self.subject(c));
+            match event {
+                VerifyEvent::Failed(error) => {
+                    if let Some(subject) = subject {
+                        verdict.lines.push(
+                            [format!("depth={} ", error.depth()).as_bytes(), &subject].concat(),
+                        );
+                    }
+                    verdict.lines.push(
+                        format!("verify error:num={}:{}", error.code(), error.text()).into_bytes(),
+                    );
+                    last = Some(error.kind());
+                    verdict.lines.extend(date_line(certificate, last));
+                    if self.detail == Detail::Full && !self.return_error {
+                        verdict.lines.push(b"verify return:1".to_vec());
+                    }
+                    verdict.failure = Some(Failure {
+                        code: error.code(),
+                        text: error.text(),
+                    });
+                }
+                VerifyEvent::Passed(depth) => {
+                    if self.detail == Detail::Full
+                        && let Some(subject) = subject
+                    {
+                        verdict
+                            .lines
+                            .push([format!("depth={depth} ").as_bytes(), &subject].concat());
+                    }
+                    verdict.lines.extend(date_line(certificate, last));
+                    if self.detail == Detail::Full {
+                        verdict.lines.push(b"verify return:1".to_vec());
+                    }
+                }
+            }
+        }
+        let refused = match report.result() {
+            Err(error) if self.return_error => Some(alert_for(error.kind())),
+            _ => None,
+        };
+        if let Ok(mut held) = self.verdict.lock() {
+            *held = verdict;
+        }
+        refused.map_or(Ok(()), Err)
+    }
+}
+
+/// The line the callback prints for a certificate while the check's
+/// error is about its validity dates: `notAfter=DATE` for an expired
+/// certificate, `notBefore=DATE` for one not yet valid.
+fn date_line(certificate: Option<&Certificate>, error: Option<VerifyErrorKind>) -> Option<Vec<u8>> {
+    let validity = certificate?.validity();
+    match error? {
+        VerifyErrorKind::CertHasExpired => {
+            Some(format!("notAfter={}", summary::time(&validity.not_after)).into_bytes())
+        }
+        VerifyErrorKind::CertNotYetValid => {
+            Some(format!("notBefore={}", summary::time(&validity.not_before)).into_bytes())
+        }
+        _ => None,
+    }
+}
+
+/// The error, and so the alert, a refused chain ends the handshake with,
+/// as `PathVerifier` sends it (docs/research/tls13-oracle.md).
+fn alert_for(kind: VerifyErrorKind) -> Error {
+    match kind {
+        VerifyErrorKind::CertHasExpired | VerifyErrorKind::CertNotYetValid => {
+            Error::CertificateExpired
+        }
+        VerifyErrorKind::UnableToGetIssuerCert
+        | VerifyErrorKind::UnableToGetIssuerCertLocally
+        | VerifyErrorKind::UnableToVerifyLeafSignature
+        | VerifyErrorKind::DepthZeroSelfSignedCert
+        | VerifyErrorKind::SelfSignedCertInChain => Error::UnknownCa,
+        VerifyErrorKind::InvalidPurpose
+        | VerifyErrorKind::UnableToDecodeIssuerPublicKey
+        | VerifyErrorKind::UnsupportedSignatureAlgorithm => Error::UnsupportedCertificate,
+        _ => Error::BadCertificate,
+    }
+}

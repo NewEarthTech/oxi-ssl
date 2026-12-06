@@ -1,0 +1,13 @@
+-----BEGIN DH PARAMETERS-----
+MEkCQQDU6uThmzF+mjD5Sk3hM3ZEnbmwdRuLhQSetNYxWptdm4wnMkjsEVyI661F
+ysX7UTAJ055sjiX5YmoJQdKRHyRfAgECAgF9
+-----END DH PARAMETERS-----
+DH Parameters: (512 bit)
+P:   
+    d4:ea:e4:e1:9b:31:7e:9a:30:f9:4a:4d:e1:33:76:44:
+    9d:b9:b0:75:1b:8b:85:04:9e:b4:d6:31:5a:9b:5d:9b:
+    8c:27:32:48:ec:11:5c:88:eb:ad:45:ca:c5:fb:51:30:
+    09:d3:9e:6c:8e:25:f9:62:6a:09:41:d2:91:1f:24:5f
+G:    2 (0x2)
+recommended-private-length: 125 bits
+[..]

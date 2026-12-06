@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["dgst", "-sha256", "-verify", "keys/RSA.pub", "-sigopt", "rsa_padding_mode:x931", "-signature", "keys/RSA.x931short.sig", "keys/x931.txt"]
+status.code = 0
+fs.sandbox = true

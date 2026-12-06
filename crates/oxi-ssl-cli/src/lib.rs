@@ -22,8 +22,10 @@ macro_rules! say {
 
 pub mod commands;
 pub mod keys;
+pub mod net;
 pub mod opts;
 pub mod stream;
+pub mod verification;
 
 use std::io::Write;
 

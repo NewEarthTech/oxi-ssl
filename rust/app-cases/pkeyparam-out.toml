@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["pkeyparam", "-in", "keys/DHX-seed.params.pem", "-text", "-out", "p.pem"]
+status.code = 0
+fs.sandbox = true

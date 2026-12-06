@@ -1,0 +1,5 @@
+enter ARIA-192-OFB encryption password:
+Verifying - enter ARIA-192-OFB encryption password:
+*** WARNING : deprecated key derivation used.
+Using -iter or -pbkdf2 would be better.
+[..]

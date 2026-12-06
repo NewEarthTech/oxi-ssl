@@ -1,4 +1,4 @@
-//! The counters that sit beside a secret state.
+//! The counters and flags that sit beside a secret state.
 
 /// The value of a counter beside a secret state: how many bytes of input a
 /// block buffer holds, or where in its rate a sponge absorbs or squeezes
@@ -13,4 +13,15 @@
 #[inline(never)]
 pub(crate) fn public_counter(counter: &usize) -> usize {
     *counter
+}
+
+/// The value of a flag beside a secret state: whether an HMAC has taken a
+/// key yet, the empty key included. Only the calls made on the state decide
+/// it, so it is public. A scan that reaches a keyed state counts the flag as
+/// secret with the key beside it; it names this function with `declassify`,
+/// as it does [`public_counter`], and takes what it returns as public. Out
+/// of line, so the scan sees the call.
+#[inline(never)]
+pub(crate) fn public_flag(flag: &bool) -> bool {
+    *flag
 }

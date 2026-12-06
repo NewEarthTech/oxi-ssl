@@ -1,0 +1,5 @@
+Legacy:
+  DES-EDE
+Provided:
+  { 1.3.14.3.2.17, DES-EDE, DES-EDE-ECB } @ default
+[..]

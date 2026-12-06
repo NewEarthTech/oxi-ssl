@@ -61,7 +61,7 @@ case "${1:-}" in
     "$tools/llvm-profdata" merge -sparse "$profiles"/replay-*.profraw -o "$profiles/merged.profdata"
     "$tools/llvm-cov" report "$bin" -instr-profile="$profiles/merged.profdata" \
       -ignore-filename-regex='(/rustc/|/\.cargo/|crates/oxi-ssl-fuzz/)' \
-      | awk 'NR <= 2 || /^crates|^TOTAL/' | grep -v ' 0.00% ' || true
+      | awk 'NR <= 2 || $1 ~ /\.rs$/ || /^TOTAL/' | grep -v ' 0.00% ' || true
     ;;
   cmin )
     [ $# -ge 2 ] && [ $# -le 3 ] || usage

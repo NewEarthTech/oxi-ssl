@@ -26,7 +26,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use oxi_ssl_conformance::Oracle;
 
-/// Every cipher `enc` runs, with its key length and whether it takes an IV.
+/// Every cipher `enc` runs, with its key length and whether it takes an IV:
+/// AES, ChaCha20, ARIA, Camellia, and Triple DES with three keys and two.
 const CIPHERS: &[(&str, usize, bool)] = &[
     ("aes-128-cbc", 16, true),
     ("aes-192-cbc", 24, true),
@@ -38,6 +39,58 @@ const CIPHERS: &[(&str, usize, bool)] = &[
     ("aes-192-ctr", 24, true),
     ("aes-256-ctr", 32, true),
     ("chacha20", 32, true),
+    ("aria-128-cbc", 16, true),
+    ("aria-128-ecb", 16, false),
+    ("aria-128-ctr", 16, true),
+    ("aria-128-cfb", 16, true),
+    ("aria-128-cfb1", 16, true),
+    ("aria-128-cfb8", 16, true),
+    ("aria-128-ofb", 16, true),
+    ("aria-192-cbc", 24, true),
+    ("aria-192-ecb", 24, false),
+    ("aria-192-ctr", 24, true),
+    ("aria-192-cfb", 24, true),
+    ("aria-192-cfb1", 24, true),
+    ("aria-192-cfb8", 24, true),
+    ("aria-192-ofb", 24, true),
+    ("aria-256-cbc", 32, true),
+    ("aria-256-ecb", 32, false),
+    ("aria-256-ctr", 32, true),
+    ("aria-256-cfb", 32, true),
+    ("aria-256-cfb1", 32, true),
+    ("aria-256-cfb8", 32, true),
+    ("aria-256-ofb", 32, true),
+    ("camellia-128-cbc", 16, true),
+    ("camellia-128-ecb", 16, false),
+    ("camellia-128-ctr", 16, true),
+    ("camellia-128-cfb", 16, true),
+    ("camellia-128-cfb1", 16, true),
+    ("camellia-128-cfb8", 16, true),
+    ("camellia-128-ofb", 16, true),
+    ("camellia-192-cbc", 24, true),
+    ("camellia-192-ecb", 24, false),
+    ("camellia-192-ctr", 24, true),
+    ("camellia-192-cfb", 24, true),
+    ("camellia-192-cfb1", 24, true),
+    ("camellia-192-cfb8", 24, true),
+    ("camellia-192-ofb", 24, true),
+    ("camellia-256-cbc", 32, true),
+    ("camellia-256-ecb", 32, false),
+    ("camellia-256-ctr", 32, true),
+    ("camellia-256-cfb", 32, true),
+    ("camellia-256-cfb1", 32, true),
+    ("camellia-256-cfb8", 32, true),
+    ("camellia-256-ofb", 32, true),
+    ("des-ede3-cbc", 24, true),
+    ("des-ede3", 24, false),
+    ("des-ede3-cfb", 24, true),
+    ("des-ede3-cfb1", 24, true),
+    ("des-ede3-cfb8", 24, true),
+    ("des-ede3-ofb", 24, true),
+    ("des-ede-cbc", 16, true),
+    ("des-ede", 16, false),
+    ("des-ede-cfb", 16, true),
+    ("des-ede-ofb", 16, true),
 ];
 
 /// The key derivations: the legacy one over the default and another
@@ -593,8 +646,10 @@ fn printing_keys_with_a_random_salt_matches_the_oracles() {
     });
 }
 
-/// Decrypting what no encryption writes: nothing, part of a block, and
-/// nothing again without padding, under every cipher.
+/// Decrypting what no encryption writes: nothing, 15 and 17 bytes, which
+/// are part of a block or a block and more, and nothing again without
+/// padding, under every cipher. The oracle writes every whole block before
+/// the bytes that fail.
 #[test]
 fn short_ciphertexts_fail_as_the_oracles_do() {
     for_each_oracle("enc short ciphertexts", |oracle| {
@@ -607,6 +662,7 @@ fn short_ciphertexts_fail_as_the_oracles_do() {
             for (plain, nopad) in [
                 ("plain0.bin", false),
                 ("plain15.bin", false),
+                ("plain17.bin", false),
                 ("plain0.bin", true),
             ] {
                 let mut args = vec![

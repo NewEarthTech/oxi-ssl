@@ -55,6 +55,9 @@ pub(crate) struct Sink<'e> {
     events: &'e mut Vec<VerifyEvent>,
     first: Option<VerifyError>,
     policies: Option<PolicySets>,
+    /// The reports on CRL issuers' paths that failed, each with the number
+    /// of events before it.
+    crl_paths: Vec<(usize, crate::VerifyReport)>,
 }
 
 impl<'e> Sink<'e> {
@@ -64,7 +67,26 @@ impl<'e> Sink<'e> {
             events,
             first: None,
             policies: None,
+            crl_paths: Vec::new(),
         }
+    }
+
+    /// The continuation, when the sink keeps reports on CRL issuers'
+    /// paths: a report's, not a search's, which stops at the first
+    /// failure.
+    pub(crate) fn crl_path_continuation(&self) -> Option<Continuation> {
+        (self.continuation != Continuation::Stop).then_some(self.continuation)
+    }
+
+    /// Keeps the report on a CRL issuer's path that failed, before the
+    /// next event.
+    pub(crate) fn crl_path(&mut self, report: crate::VerifyReport) {
+        self.crl_paths.push((self.events.len(), report));
+    }
+
+    /// The reports on CRL issuers' paths kept.
+    pub(crate) fn crl_paths(&mut self) -> Vec<(usize, crate::VerifyReport)> {
+        core::mem::take(&mut self.crl_paths)
     }
 
     /// Reports a failure, and gives it back as `Err` when validation stops
@@ -246,6 +268,7 @@ pub(crate) fn validate(
         ledger,
         store,
         intermediates,
+        anchor,
     } = complete;
     let facts: Vec<&Facts<'_>> = path.iter().filter_map(|&node| nodes.get(node)).collect();
     if facts.is_empty() || facts.len() != path.len() {
@@ -262,7 +285,7 @@ pub(crate) fn validate(
             )));
     }
     let stages = (|| {
-        match own_fields(&facts, options, ledger, top) {
+        match own_fields(&facts, options, ledger, top, anchor) {
             Ok(failures) => failures.emit(sink)?,
             Err(error) => sink.fail(error)?,
         }
@@ -271,7 +294,7 @@ pub(crate) fn validate(
             nodes,
             intermediates,
         };
-        revocations(&facts, &sources, options, hook, ledger, sink)?;
+        revocations(&facts, anchor, &sources, options, hook, ledger, sink)?;
         signatures(&facts, path, key_class, options, ledger, top, sink)?;
         name_constraints(&facts, ledger, sink)?;
         policies(&facts, options, sink)
@@ -285,14 +308,16 @@ pub(crate) fn validate(
 
 /// Stage 2: revocation, from the target up, before any signature, as
 /// both oracles check it. [`CrlCheck::All`] checks every certificate below
-/// the top of the path; [`CrlCheck::Target`] checks the target, even when
-/// it is the top, unless it is apparently self-signed (a target the store
-/// holds under `partial_chain`), as OpenSSL 4.1.1 does: it never checks a
-/// trust anchor under `-crl_check_all`, where 3.5.10 checks one that is
-/// not self-signed. The hook runs for every certificate below the top,
-/// after the CRLs.
+/// the trust anchor (`anchor` in `path`, the top but for a target the
+/// store holds under `partial_chain`, which nothing is below);
+/// [`CrlCheck::Target`] checks the target, even when it is the anchor,
+/// unless it is apparently self-signed, as OpenSSL 4.1.1 does: it never
+/// checks a trust anchor under `-crl_check_all`, where 3.5.10 checks one
+/// that is not self-signed. The hook runs for every certificate below the
+/// anchor, after the CRLs.
 fn revocations(
     path: &[&Facts<'_>],
+    anchor: usize,
     sources: &revocation::Sources<'_, '_>,
     options: &VerifyOptions,
     hook: &dyn Revocation,
@@ -311,12 +336,12 @@ fn revocations(
                             .first()
                             .is_some_and(|target| !target.apparently_self_signed()))
             }
-            CrlCheck::All => depth < n,
+            CrlCheck::All => depth < anchor,
         };
         if checked {
             revocation::check(path, depth, sources, options, ledger, sink)?;
         }
-        if depth < n
+        if depth < anchor
             && let Err(error) = hook.check(&certificates, depth, options.time)
         {
             sink.fail(error)?;
@@ -331,6 +356,7 @@ fn own_fields(
     options: &VerifyOptions,
     ledger: &mut crate::verify::builder::Ledger,
     top: Top,
+    anchor_index: usize,
 ) -> Result<Failures, VerifyError> {
     let (Some(&target), Some((&anchor, _))) = (path.first(), path.split_last()) else {
         return Ok(Failures::default());
@@ -348,11 +374,13 @@ fn own_fields(
             failures.note(VerifyErrorKind::EeKeyTooSmall, 0);
         }
     }
-    if let (Top::Anchor, Some(settings), Some(usage)) =
-        (top, anchor.trust, Purpose::trust_usage(options.purpose))
-        && settings.verdict(&usage) == Some(false)
+    if let (Top::Anchor, Some(settings), Some(usage)) = (
+        top,
+        path.get(anchor_index).and_then(|anchor| anchor.trust),
+        Purpose::trust_usage(options.purpose),
+    ) && settings.verdict(&usage) == Some(false)
     {
-        failures.note(VerifyErrorKind::CertRejected, n);
+        failures.note(VerifyErrorKind::CertRejected, anchor_index);
     }
 
     // The trust anchor.
@@ -516,7 +544,9 @@ fn signatures(
                     }
                     link(n, n, &mut events)?;
                 }
-                time(anchor, n, &mut events);
+                if !anchored_by_trust_settings(anchor, n, options) {
+                    time(anchor, n, &mut events);
+                }
                 events.push(VerifyEvent::Passed(n));
             }
         }
@@ -544,6 +574,16 @@ fn signatures(
         }
     }
     Ok(())
+}
+
+/// Whether `anchor`, the top of a path at depth `n`, is a trust anchor by
+/// its trust settings alone: a store certificate above the target that is
+/// not apparently self-signed, without `partial_chain`. Both oracles leave
+/// the validity period of such an anchor unchecked (`trust/int-trust-*`
+/// at 2100), and check it for a self-signed one and for any under
+/// `-partial_chain`.
+fn anchored_by_trust_settings(anchor: &Facts<'_>, n: usize, options: &VerifyOptions) -> bool {
+    n > 0 && anchor.trusted && !options.partial_chain && !anchor.apparently_self_signed()
 }
 
 /// Stage 4: each name, from the anchor down, against the constraints of
@@ -610,6 +650,12 @@ fn policy_graph(
     let invalid = |depth| VerifyError::new(VerifyErrorKind::InvalidPolicyExtension, depth);
     if anchor.invalid_policy {
         return Err(invalid(n));
+    }
+    // A path of the trust anchor alone holds no certificate to process
+    // (RFC 5280 section 6.1): both oracles print no explicit-policy
+    // requirement and two empty sets, whatever the options.
+    if n == 0 {
+        return Ok(());
     }
     // Section 6.1.2, initialization.
     let start = n.saturating_add(1);
@@ -702,10 +748,6 @@ fn policy_graph(
             inhibit_any_policy = inhibit_any_policy.min(skip);
         }
         sets.require_explicit = explicit_policy == 0;
-    }
-    // The target is the trust anchor itself.
-    if let Some(graph) = &graph {
-        (sets.authority, sets.user) = graph.constrained(&options.initial_policies);
     }
     Ok(())
 }

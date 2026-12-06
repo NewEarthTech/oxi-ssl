@@ -86,14 +86,15 @@ pub const MAX_MODULUS_BITS: usize = 10_000;
 /// The stack an operation with a private value wipes, in 64-bit words: one
 /// and a half times the deepest an x86-64 build reaches with the wipe off,
 /// measured by painting the stack below the caller of each operation. With
-/// optimization that is 1472 bytes, for key generation in ffdhe8192 (1216
-/// in ffdhe2048, agreement 1152 and 960); with debug assertions, whose
+/// optimization that is 1856 bytes, for key generation in ffdhe2048 (1408
+/// in ffdhe3072 and 8192, agreement 1600 and 1152), since the Montgomery
+/// kernels scan products a column at a time; with debug assertions, whose
 /// builds are unoptimized by default and keep every temporary in its own
-/// slot, 7808 bytes, for key generation, within 128 bytes the same from
-/// 2048 to 8192 bits. Every number lives on the heap, so the depth barely
+/// slot, 7744 bytes, for key generation in ffdhe3072 (7680 in ffdhe8192,
+/// 6080 in ffdhe2048). Every number lives on the heap, so the depth barely
 /// grows with `p`. A debug-assertions build with optimization on, such as
 /// this repository's test profile, wipes more than it needs.
-pub const STACK_WORDS: usize = if cfg!(debug_assertions) { 1464 } else { 276 };
+pub const STACK_WORDS: usize = if cfg!(debug_assertions) { 1464 } else { 348 };
 
 /// Runs `f`, which computes with a private value, then zeroes the stack it
 /// used (`crate::stack::wiping_stack`).

@@ -91,7 +91,23 @@ impl KeySource<'_> {
     /// generator that fails while an ML-KEM key is checked counts as a key
     /// it cannot read, as the oracle reports it.
     pub fn private_key(&self, codecs: &KeyCodecs, io: &mut Io<'_>) -> Result<PrivateKey, Reported> {
-        let bytes = self.read(io)?;
+        self.private_key_as(&self.what(), codecs, io)
+    }
+
+    /// The private key, as [`KeySource::private_key`] reads it, named
+    /// `what` in the oracle's messages, such as "client certificate
+    /// private key" for `s_client`.
+    ///
+    /// # Errors
+    ///
+    /// As for [`KeySource::private_key`].
+    pub fn private_key_as(
+        &self,
+        what: &str,
+        codecs: &KeyCodecs,
+        io: &mut Io<'_>,
+    ) -> Result<PrivateKey, Reported> {
+        let bytes = self.read_as(what, io)?;
         let mut reader = Reader {
             codecs,
             unlock: self.unlock(),
@@ -105,7 +121,7 @@ impl KeySource<'_> {
                 .or_else(|| reader.private_from_pem(&bytes)),
             Some(FileFormat::Microsoft) => None,
         };
-        key.ok_or_else(|| self.undecodable(io))
+        key.ok_or_else(|| self.undecodable_as(what, io))
     }
 
     /// The public key, from a public key file or the public half of a
@@ -158,6 +174,10 @@ impl KeySource<'_> {
     /// not open names the reason, except that a file it may not read gets
     /// none and a folder is a file that holds no key.
     fn read(&self, io: &mut Io<'_>) -> Result<Zeroizing<Vec<u8>>, Reported> {
+        self.read_as(&self.what(), io)
+    }
+
+    fn read_as(&self, what: &str, io: &mut Io<'_>) -> Result<Zeroizing<Vec<u8>>, Reported> {
         let read = match self.path {
             Some(path) => std::fs::File::open(opts::path(path)).and_then(|mut file| {
                 let meta = file.metadata()?;
@@ -179,7 +199,7 @@ impl KeySource<'_> {
                 say!(
                     io.stderr,
                     "Could not open file or uri for loading ",
-                    self.what(),
+                    what,
                     " from ",
                     self.name(),
                     reason
@@ -190,10 +210,14 @@ impl KeySource<'_> {
     }
 
     fn undecodable(&self, io: &mut Io<'_>) -> Reported {
+        self.undecodable_as(&self.what(), io)
+    }
+
+    fn undecodable_as(&self, what: &str, io: &mut Io<'_>) -> Reported {
         say!(
             io.stderr,
             "Could not find or decode ",
-            self.what(),
+            what,
             " from ",
             self.name()
         );

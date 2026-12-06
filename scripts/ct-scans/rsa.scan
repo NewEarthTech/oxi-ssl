@@ -29,7 +29,9 @@
 # scan sees the calls into it only. import (from_components) branches only
 # on whether the key it reads is valid, each outcome a refusal it returns,
 # and on how many bytes each part has, which the encoding's length shows;
-# significant strips a part's leading zero bytes, at most one in DER.
+# significant strips a part's leading zero bytes, at most one in DER, and
+# is named declassify, so that the length it returns, which every number
+# read from those bytes takes, is public.
 # A decryption's answer may depend on whether the padding checked, after
 # every byte is decoded, and on the message's length, which are what the
 # caller is told, and on nothing else. release makes the answer and is
@@ -40,12 +42,34 @@
 # function's result, so the branch and every use of the length it decides
 # must sit inside them. decrypt_pkcs1v15 calls release with a check that
 # always passes, so there the answer depends on the length alone.
+#
+# The public key's numbers live on the heap too, so the scan counts n and e
+# as secret, and the functions that read them alone are named declassify,
+# which releases what they return: from_uints, which bounds n and e and
+# returns the public key, derive's n = p q among them; check_e and
+# check_exponent, OpenSSL's refusals of an e; and uses_lambda, OpenSSL's
+# choice of totient from the key's size and e. minimal, which trims a
+# public n or e to its significant limbs, is public. The other values named
+# declassify are outcomes the specifications let show
+# (crates/oxi-ssl-pkey/src/reveal.rs): reveal, whether a key from new
+# primes has d above 2^(nlen / 2) and whether a private operation's result
+# checks against e; revealed, whether e or q has an inverse, without which
+# the key is refused; and public_flag, whether the HMAC of implicit
+# rejection has taken a key (scripts/ct-scans/hash.scan).
 package oxi-ssl-pkey
 scope oxi-ssl-pkey/src/rsa/
 public import
-public significant
 public either
 public cut
+public minimal
+declassify significant
+declassify reveal
+declassify revealed
+declassify public_flag
+declassify from_uints
+declassify check_e
+declassify check_exponent
+declassify uses_lambda
 root 13RsaPrivateKey10private_op
 root 13RsaPrivateKey15from_components:d.0
 root 13RsaPrivateKey11from_primes:p.0,q.0
