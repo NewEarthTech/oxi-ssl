@@ -168,6 +168,7 @@ dependencies = [
  "oxi-ssl-cli",
  "oxi-ssl-cms",
  "oxi-ssl-hash",
+ "oxi-ssl-ocsp",
  "oxi-ssl-pem",
  "oxi-ssl-pkcs",
  "oxi-ssl-pkey",

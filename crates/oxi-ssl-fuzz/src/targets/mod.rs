@@ -10,6 +10,7 @@ mod dh;
 mod handshake;
 mod handshake12;
 mod keys;
+mod ocsp;
 mod pem;
 mod request;
 mod revocation;
@@ -335,6 +336,25 @@ pub const TARGETS: &[Target] = &[
         memory_mb: 512,
         timeout_ms: 10_000,
         run: cms::run,
+    },
+    Target {
+        name: "ocsp",
+        about: "OCSP requests and responses from BER and DER, written back and printed; statuses, verification past the signature, and the ResponseData signed again by the fixtures' CA, whose signature must verify",
+        format: Format::Der,
+        seeds: &[
+            "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/ocsp/requests/*.der",
+            "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/ocsp/responses/*.der",
+            "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/ocsp/responses/status/*.der",
+            "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/ocsp/crafted/*.der",
+            "crates/oxi-ssl-fuzz/corpus/ocsp/*",
+        ],
+        generate: no_seeds,
+        invariant: Invariant::RoundTrip,
+        max_len: 1 << 16,
+        files: &[],
+        memory_mb: 512,
+        timeout_ms: 10_000,
+        run: ocsp::run,
     },
     Target {
         name: "request",
