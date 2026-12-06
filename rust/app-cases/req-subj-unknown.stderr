@@ -1,0 +1,3 @@
+req warning: Skipping unknown subject name attribute "cn"
+req warning: No value provided for subject name attribute "CN", skipped
+[..]

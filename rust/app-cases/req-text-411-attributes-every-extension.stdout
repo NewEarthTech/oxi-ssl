@@ -1,0 +1,43 @@
+Certificate Request:
+    Data:
+        Version: 1 (0x0)
+        Subject: CN=every
+        Subject Public Key Info:
+            Public Key Algorithm: ED25519
+                ED25519 Public-Key:
+                pub:
+                    0b:bc:34:6a:57:66:7c:38:01:20:bd:9c:7f:d7:e5:1d:
+                    2c:5f:df:ea:37:cd:2f:5b:f4:05:b2:c6:bf:6f:2d:78
+        Attributes:
+            Requested Extensions:
+                X509v3 Subject Alternative Name: 
+                    DNS:leaf.example, IP Address:192.0.2.1
+                X509v3 Key Usage: critical
+                    Digital Signature
+                X509v3 Extended Key Usage: 
+                    TLS Web Server Authentication, TLS Web Client Authentication
+                X509v3 Basic Constraints: critical
+                    CA:FALSE
+                X509v3 Subject Key Identifier: 
+                    76:B0:FC:3B:16:43:C9:0E:EB:C5:C3:80:75:DF:80:33:80:33:8F:BE
+                X509v3 Certificate Policies: 
+                    Policy: 1.2.3.4
+                X509v3 Name Constraints: 
+                    Permitted:
+                      DNS:example.com
+                1.2.3.4: critical
+                    ..
+                X509v3 CRL Distribution Points: 
+                    Full Name:
+                      URI:http://crl.example/a.crl
+
+                X509v3 Freshest CRL: 
+                    Full Name:
+                      URI:http://crl.example/d.crl
+
+    Signature Algorithm: ED25519
+    Signature Value:
+        f8:79:cc:a8:3c:f4:8e:e8:c2:d4:b1:55:26:e9:38:e2:95:92:0b:09:3f:3a:16:a2:
+        f8:ab:b6:89:01:f0:8a:a5:97:75:7d:3a:a3:f5:ee:cb:c7:1b:6d:9f:34:f6:76:f8:
+        83:53:1b:7d:76:54:9a:62:97:46:33:41:3c:16:c2:0b
+[..]

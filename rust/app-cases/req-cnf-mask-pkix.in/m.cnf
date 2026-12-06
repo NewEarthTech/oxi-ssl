@@ -1,0 +1,9 @@
+[req]
+string_mask = pkix
+prompt = no
+distinguished_name = dn
+[dn]
+CN = a*b
+O = é
+OU = €
+L = abc

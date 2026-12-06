@@ -1,0 +1,6 @@
+[req]
+distinguished_name = dn
+[dn]
+C = Country
+C_default = AU
+CN = Name

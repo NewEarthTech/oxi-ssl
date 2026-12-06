@@ -1,0 +1,32 @@
+Certificate request self-signature verify OK
+Certificate Request:
+    Data:
+        Version: 1 (0x0)
+        Subject: C=US, O=oxi-ssl, CN=P-256
+        Subject Public Key Info:
+            Public Key Algorithm: id-ecPublicKey
+                Public-Key: (256 bit field, 128 bit security level)
+                pub:
+                    04:fa:2b:6b:78:32:d9:39:5e:78:d0:91:aa:0b:83:35:
+                    59:3f:b0:e0:53:8f:fd:ef:9e:af:f2:10:ea:ad:59:c8:
+                    3f:ab:cb:c6:e5:4d:3a:ba:02:f3:e7:ab:67:44:78:97:
+                    8b:c3:6c:be:0a:29:36:aa:63:ea:86:2d:03:d2:cd:25:
+                    e5
+                ASN1 OID: prime256v1
+                NIST CURVE: P-256
+        Attributes:
+            Requested Extensions:
+                X509v3 Subject Alternative Name: 
+                    DNS:leaf.example, IP Address:192.0.2.1
+                X509v3 Key Usage: critical
+                    Digital Signature
+                X509v3 Extended Key Usage: 
+                    TLS Web Server Authentication, TLS Web Client Authentication
+                X509v3 Basic Constraints: critical
+                    CA:FALSE
+    Signature Algorithm: ecdsa-with-SHA256
+    Signature Value:
+        30:45:02:21:00:b8:07:31:29:58:c5:73:45:f9:44:55:d8:56:9d:ab:d2:44:48:b1:
+        30:e8:6a:89:91:eb:43:c9:26:87:4e:6f:99:02:20:3e:7c:56:e4:34:e8:6e:f9:16:
+        ac:1a:47:2d:cb:4a:2f:89:d9:59:f6:40:c7:bf:44:17:a8:66:83:f4:7c:ed:ff
+[..]

@@ -1,0 +1,20 @@
+Certificate Request:
+    Data:
+        Version: 1 (0x0)
+        Subject:
+            countryName               = US
+            organizationName          = oxi-ssl
+            commonName                = leaf
+            emailAddress              = leaf@x.example
+        Attributes:
+            Requested Extensions:
+                X509v3 Subject Alternative Name: 
+                    DNS:leaf.example
+                X509v3 Key Usage: critical
+                    Digital Signature
+subject=
+    countryName               = US
+    organizationName          = oxi-ssl
+    commonName                = leaf
+    emailAddress              = leaf@x.example
+[..]

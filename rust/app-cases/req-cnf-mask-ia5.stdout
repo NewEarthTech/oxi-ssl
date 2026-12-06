@@ -1,0 +1,8 @@
+Certificate Request:
+    Data:
+        Version: 1 (0x0)
+        Subject: CN=T61STRING:a*b, DC=IA5STRING:dc
+        Attributes:
+            challengePassword        :a*b
+            Requested Extensions:
+[..]

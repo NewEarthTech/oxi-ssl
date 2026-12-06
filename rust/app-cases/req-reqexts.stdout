@@ -1,0 +1,13 @@
+Certificate Request:
+    Data:
+        Version: 1 (0x0)
+        Subject: CN=a
+        Attributes:
+            Requested Extensions:
+                X509v3 Basic Constraints: 
+                    CA:FALSE
+                X509v3 Subject Alternative Name: 
+                    DNS:x.example
+                X509v3 Subject Key Identifier: 
+                    9B:85:7E:77:55:F6:6D:BA:78:72:A3:0F:69:3A:04:4E:37:3B:02:87
+[..]

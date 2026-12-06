@@ -1,0 +1,9 @@
+Certificate Request:
+    Data:
+        Version: 1 (0x0)
+        Subject: CN=a
+        Attributes:
+            Requested Extensions:
+                X509v3 Subject Alternative Name: 
+                    DNS:other.example
+[..]

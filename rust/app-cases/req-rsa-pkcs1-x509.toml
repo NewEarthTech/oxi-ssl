@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["req", "-x509", "-key", "keys/RSA.pem", "-subj", "/CN=rsa", "-sha256", "-set_serial", "5", "-not_before", "20260101000000Z", "-not_after", "20360101000000Z", "-addext", "basicConstraints=critical,CA:TRUE"]
+status.code = 0
+fs.sandbox = true

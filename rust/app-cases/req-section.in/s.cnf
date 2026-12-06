@@ -1,0 +1,5 @@
+[mine]
+prompt = no
+distinguished_name = dn
+[dn]
+CN = from mine

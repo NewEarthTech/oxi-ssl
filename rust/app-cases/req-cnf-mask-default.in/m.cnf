@@ -1,0 +1,10 @@
+[req]
+string_mask = default
+prompt = no
+distinguished_name = dn
+[dn]
+CN = a*b
+O = é
+OU = €
+L = abc
+title = 😀

@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["req", "-new", "-key", "keys/RSA.pem", "-subj", "/CN=a", "-config", "d.cnf", "-text", "-noout", "-reqopt", "no_pubkey"]
+status.code = 0
+fs.sandbox = true
+fs.base = "req-default-md.in"

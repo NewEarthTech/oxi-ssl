@@ -1,0 +1,7 @@
+Certificate:
+    Data:
+        Version: 3 (0x2)
+        Signature Algorithm: ED25519
+        Issuer: CN=d
+        Subject: CN=d
+[..]

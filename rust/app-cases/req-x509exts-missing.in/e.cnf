@@ -1,0 +1,2 @@
+[req]
+x509_extensions = nosuch

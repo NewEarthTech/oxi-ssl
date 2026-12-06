@@ -1,0 +1,4 @@
+[req]
+default_bits=1024
+encrypt_key=no
+default_keyfile=/dev/null

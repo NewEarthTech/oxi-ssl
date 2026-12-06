@@ -1,0 +1,59 @@
+Certificate request self-signature verify OK
+Certificate Request:
+    Data:
+        Version: 1 (0x0)
+        Subject: C=US, O=oxi-ssl, CN=RSA-PSS
+        Subject Public Key Info:
+            Public Key Algorithm: rsassaPss
+                Public-Key: (2048 bit)
+                Modulus:
+                    99:2f:66:c8:4c:ca:cf:34:1d:7c:31:88:28:31:81:83:
+                    a3:34:8c:8c:6b:5b:3c:90:1a:c6:d4:df:a6:89:ad:a1:
+                    ce:86:3f:ee:0a:04:89:50:d4:f1:68:4f:bf:3d:43:4c:
+                    14:77:09:27:10:ec:aa:b5:55:3f:1c:50:3a:07:6c:0a:
+                    72:3d:67:fe:d3:5a:c7:78:bf:ad:4e:16:09:70:e2:77:
+                    4f:11:76:ea:47:74:ef:66:48:21:cf:c1:04:77:af:fb:
+                    fa:30:f5:40:ab:c4:a3:f9:1e:eb:ea:58:92:d7:03:59:
+                    aa:23:9f:5f:4e:0f:e3:5a:cb:47:ae:2c:9d:c6:81:dc:
+                    59:17:55:0d:e1:a5:5f:6c:cb:37:6a:71:ab:62:3f:f0:
+                    21:da:bf:92:8c:44:fe:11:b9:36:4e:98:77:58:e5:6c:
+                    9e:c1:93:9c:60:4b:fd:e3:43:5f:92:ef:0c:3a:46:0c:
+                    44:3f:0e:1a:49:e0:c4:7b:f2:5a:fd:f2:58:d0:26:13:
+                    f0:88:f0:35:86:6b:91:91:e3:8d:9c:a6:5b:53:81:39:
+                    35:12:b5:1b:c8:06:eb:03:6d:07:27:0c:c0:ce:d7:ae:
+                    fc:6f:13:95:23:6a:8b:dd:7a:63:f4:98:ce:7d:57:fb:
+                    3f:8e:bc:80:3b:aa:18:63:c8:db:a5:54:7e:1a:d6:17
+                Exponent: 65537 (0x10001)
+                PSS parameter restrictions:
+                  Hash Algorithm: SHA2-256
+                  Mask Algorithm: MGF1 with SHA2-256
+                  Minimum Salt Length: 32
+                  Trailer Field: 0x1 (default)
+        Attributes:
+            Requested Extensions:
+                X509v3 Subject Alternative Name: 
+                    DNS:leaf.example, IP Address:192.0.2.1
+                X509v3 Key Usage: critical
+                    Digital Signature
+                X509v3 Extended Key Usage: 
+                    TLS Web Server Authentication, TLS Web Client Authentication
+                X509v3 Basic Constraints: critical
+                    CA:FALSE
+    Signature Algorithm: rsassaPss
+    Signature Value:        
+        Hash Algorithm: sha256
+        Mask Algorithm: mgf1 with sha256
+         Salt Length: 0x20
+        Trailer Field: 0x01 (default)
+        8b:e6:ba:b4:66:59:aa:7e:2d:7d:97:b7:59:23:da:f7:83:94:7a:56:c9:8a:b2:83:
+        84:62:29:f5:20:68:6f:0e:38:08:85:78:a3:35:b4:92:c1:1b:1a:00:1a:68:d1:2c:
+        50:23:95:90:de:0d:04:f3:59:63:ca:5f:d3:fc:af:62:ae:3e:99:7a:0b:00:af:99:
+        8b:19:b0:6e:31:85:d6:43:9f:c2:ab:cf:c1:04:f9:f6:37:6e:e4:9c:60:40:68:2e:
+        3c:56:81:ed:cd:e2:d7:a1:24:db:6e:f3:63:d6:af:28:1c:ab:fe:cb:ab:a9:c3:7d:
+        ee:53:72:f1:53:e3:ab:57:86:45:7b:1a:5a:24:e0:3f:74:04:c6:8f:24:e2:16:d2:
+        81:e0:e2:dd:ce:a6:af:8f:af:70:65:d2:cb:7c:60:3b:dc:06:78:d8:c7:ea:11:d6:
+        7f:02:e8:66:5e:d7:6b:74:81:da:77:0a:c4:b1:a5:8d:15:ad:fe:69:a5:18:ea:59:
+        f3:59:df:97:26:fc:0c:13:ea:e8:cb:39:38:0b:43:31:89:f3:b2:a0:12:96:c3:ba:
+        f5:f0:b8:e7:e6:e8:e5:5e:4a:39:60:45:67:bc:f3:4a:dc:bf:d0:c6:e0:26:37:0a:
+        ee:19:fa:24:c4:c5:91:20:ec:b8:01:11:ce:89:1e:73
+[..]

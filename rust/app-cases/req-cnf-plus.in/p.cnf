@@ -1,0 +1,5 @@
+[req]
+distinguished_name = dn
+[dn]
+CN = Name
++O = Org
