@@ -1,0 +1,89 @@
+file	password	expect	options
+files/RSA-2048.p12	6f78692d73736c20666978747572652070617373706872617365	ok	-in pkcs12/keys/RSA-2048/cert.pem -inkey pkcs12/keys/RSA-2048/key.pem -certfile pkcs12/ca/chain.pem -name RSA-2048 key -caname intermediate CA -caname root CA
+files/RSA-PSS.p12	6f78692d73736c20666978747572652070617373706872617365	ok	-in pkcs12/keys/RSA-PSS/cert.pem -inkey pkcs12/keys/RSA-PSS/key.pem -certfile pkcs12/ca/chain.pem -name RSA-PSS key -caname intermediate CA -caname root CA
+files/P-256.p12	6f78692d73736c20666978747572652070617373706872617365	ok	-in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -certfile pkcs12/ca/chain.pem -name P-256 key -caname intermediate CA -caname root CA
+files/P-384.p12	6f78692d73736c20666978747572652070617373706872617365	ok	-in pkcs12/keys/P-384/cert.pem -inkey pkcs12/keys/P-384/key.pem -certfile pkcs12/ca/chain.pem -name P-384 key -caname intermediate CA -caname root CA
+files/P-521.p12	6f78692d73736c20666978747572652070617373706872617365	ok	-in pkcs12/keys/P-521/cert.pem -inkey pkcs12/keys/P-521/key.pem -certfile pkcs12/ca/chain.pem -name P-521 key -caname intermediate CA -caname root CA
+files/ED25519.p12	6f78692d73736c20666978747572652070617373706872617365	ok	-in pkcs12/keys/ED25519/cert.pem -inkey pkcs12/keys/ED25519/key.pem -certfile pkcs12/ca/chain.pem -name ED25519 key -caname intermediate CA -caname root CA
+files/ED448.p12	6f78692d73736c20666978747572652070617373706872617365	ok	-in pkcs12/keys/ED448/cert.pem -inkey pkcs12/keys/ED448/key.pem -certfile pkcs12/ca/chain.pem -name ED448 key -caname intermediate CA -caname root CA
+files/X25519.p12	6f78692d73736c20666978747572652070617373706872617365	ok	-in pkcs12/keys/X25519/cert.pem -inkey pkcs12/keys/X25519/key.pem -certfile pkcs12/ca/chain.pem -name X25519 key -caname intermediate CA -caname root CA
+files/X448.p12	6f78692d73736c20666978747572652070617373706872617365	ok	-in pkcs12/keys/X448/cert.pem -inkey pkcs12/keys/X448/key.pem -certfile pkcs12/ca/chain.pem -name X448 key -caname intermediate CA -caname root CA
+files/ML-KEM-512.p12	6f78692d73736c20666978747572652070617373706872617365	ok	-in pkcs12/keys/ML-KEM-512/cert.pem -inkey pkcs12/keys/ML-KEM-512/key.pem -certfile pkcs12/ca/chain.pem -name ML-KEM-512 key -caname intermediate CA -caname root CA
+files/ML-KEM-768.p12	6f78692d73736c20666978747572652070617373706872617365	ok	-in pkcs12/keys/ML-KEM-768/cert.pem -inkey pkcs12/keys/ML-KEM-768/key.pem -certfile pkcs12/ca/chain.pem -name ML-KEM-768 key -caname intermediate CA -caname root CA
+files/ML-KEM-1024.p12	6f78692d73736c20666978747572652070617373706872617365	ok	-in pkcs12/keys/ML-KEM-1024/cert.pem -inkey pkcs12/keys/ML-KEM-1024/key.pem -certfile pkcs12/ca/chain.pem -name ML-KEM-1024 key -caname intermediate CA -caname root CA
+files/ML-DSA-44.p12	6f78692d73736c20666978747572652070617373706872617365	ok	-in pkcs12/keys/ML-DSA-44/cert.pem -inkey pkcs12/keys/ML-DSA-44/key.pem -certfile pkcs12/ca/chain.pem -name ML-DSA-44 key -caname intermediate CA -caname root CA
+files/ML-DSA-65.p12	6f78692d73736c20666978747572652070617373706872617365	ok	-in pkcs12/keys/ML-DSA-65/cert.pem -inkey pkcs12/keys/ML-DSA-65/key.pem -certfile pkcs12/ca/chain.pem -name ML-DSA-65 key -caname intermediate CA -caname root CA
+files/ML-DSA-87.p12	6f78692d73736c20666978747572652070617373706872617365	ok	-in pkcs12/keys/ML-DSA-87/cert.pem -inkey pkcs12/keys/ML-DSA-87/key.pem -certfile pkcs12/ca/chain.pem -name ML-DSA-87 key -caname intermediate CA -caname root CA
+files/SLH-DSA-SHA2-128s.p12	6f78692d73736c20666978747572652070617373706872617365	ok	-in pkcs12/keys/SLH-DSA-SHA2-128s/cert.pem -inkey pkcs12/keys/SLH-DSA-SHA2-128s/key.pem -certfile pkcs12/ca/chain.pem -name SLH-DSA-SHA2-128s key -caname intermediate CA -caname root CA
+files/SLH-DSA-SHAKE-256f.p12	6f78692d73736c20666978747572652070617373706872617365	ok	-in pkcs12/keys/SLH-DSA-SHAKE-256f/cert.pem -inkey pkcs12/keys/SLH-DSA-SHAKE-256f/key.pem -certfile pkcs12/ca/chain.pem -name SLH-DSA-SHAKE-256f key -caname intermediate CA -caname root CA
+files/DH.p12	6f78692d73736c20666978747572652070617373706872617365	ok	-in pkcs12/keys/DH/cert.pem -inkey pkcs12/keys/DH/key.pem -certfile pkcs12/ca/chain.pem -name DH key -caname intermediate CA -caname root CA
+files/DHX.p12	6f78692d73736c20666978747572652070617373706872617365	ok	-in pkcs12/keys/DHX/cert.pem -inkey pkcs12/keys/DHX/key.pem -certfile pkcs12/ca/chain.pem -name DHX key -caname intermediate CA -caname root CA
+files/default.p12	6f78692d73736c20666978747572652070617373706872617365	ok	-in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem
+files/descert.p12	6f78692d73736c20666978747572652070617373706872617365	ok	-in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -descert
+files/descert-chain.p12	6f78692d73736c20666978747572652070617373706872617365	ok	-in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -certfile pkcs12/ca/chain.pem -name P-256 key -caname intermediate CA -descert
+files/3des-2des.p12	6f78692d73736c20666978747572652070617373706872617365	ok	-in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-2DES
+files/2des-3des.p12	6f78692d73736c20666978747572652070617373706872617365	ok	-in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -certfile pkcs12/ca/chain.pem -name P-256 key -caname intermediate CA -keypbe PBE-SHA1-2DES -certpbe PBE-SHA1-3DES
+files/none.p12	6f78692d73736c20666978747572652070617373706872617365	ok	-in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -certfile pkcs12/ca/chain.pem -name P-256 key -caname intermediate CA -keypbe NONE -certpbe NONE
+files/aes128-aes192.p12	6f78692d73736c20666978747572652070617373706872617365	ok	-in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -keypbe AES-128-CBC -certpbe AES-192-CBC
+files/nomac.p12	6f78692d73736c20666978747572652070617373706872617365	ok	-in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -nomac
+files/nomac-3des.p12	6f78692d73736c20666978747572652070617373706872617365	ok	-in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -nomac -certpbe PBE-SHA1-3DES -keypbe PBE-SHA1-3DES
+files/noiter.p12	6f78692d73736c20666978747572652070617373706872617365	ok	-in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -noiter
+files/nomaciter.p12	6f78692d73736c20666978747572652070617373706872617365	ok	-in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -nomaciter
+files/iter-10000.p12	6f78692d73736c20666978747572652070617373706872617365	ok	-in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -iter 10000
+files/iter-1-3des.p12	6f78692d73736c20666978747572652070617373706872617365	ok	-in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -iter 1 -descert -keypbe PBE-SHA1-3DES
+files/macalg-sha1.p12	6f78692d73736c20666978747572652070617373706872617365	ok	-in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -macalg sha1
+files/macalg-sha224.p12	6f78692d73736c20666978747572652070617373706872617365	ok	-in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -macalg sha224
+files/macalg-sha256.p12	6f78692d73736c20666978747572652070617373706872617365	ok	-in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -macalg sha256
+files/macalg-sha384.p12	6f78692d73736c20666978747572652070617373706872617365	ok	-in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -macalg sha384
+files/macalg-sha512.p12	6f78692d73736c20666978747572652070617373706872617365	ok	-in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -macalg sha512
+files/macalg-sha512-224.p12	6f78692d73736c20666978747572652070617373706872617365	ok	-in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -macalg sha512-224
+files/macalg-sha512-256.p12	6f78692d73736c20666978747572652070617373706872617365	ok	-in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -macalg sha512-256
+files/macalg-sha3-224.p12	6f78692d73736c20666978747572652070617373706872617365	ok	-in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -macalg sha3-224
+files/macalg-sha3-256.p12	6f78692d73736c20666978747572652070617373706872617365	ok	-in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -macalg sha3-256
+files/macalg-sha3-384.p12	6f78692d73736c20666978747572652070617373706872617365	ok	-in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -macalg sha3-384
+files/macalg-sha3-512.p12	6f78692d73736c20666978747572652070617373706872617365	ok	-in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -macalg sha3-512
+files/macalg-md5.p12	6f78692d73736c20666978747572652070617373706872617365	ok	-in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -macalg md5
+files/macalg-ripemd160.p12	6f78692d73736c20666978747572652070617373706872617365	ok	-in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -macalg ripemd160
+files/macalg-blake2b512.p12	6f78692d73736c20666978747572652070617373706872617365	ok	-in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -macalg blake2b512
+files/macalg-blake2s256.p12	6f78692d73736c20666978747572652070617373706872617365	ok	-in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -macalg blake2s256
+files/pbmac1-sha1.p12	6f78692d73736c20666978747572652070617373706872617365	ok	-in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -pbmac1_pbkdf2 -pbmac1_pbkdf2_md sha1
+files/pbmac1-sha224.p12	6f78692d73736c20666978747572652070617373706872617365	ok	-in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -pbmac1_pbkdf2 -pbmac1_pbkdf2_md sha224
+files/pbmac1-sha256.p12	6f78692d73736c20666978747572652070617373706872617365	ok	-in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -pbmac1_pbkdf2 -pbmac1_pbkdf2_md sha256
+files/pbmac1-sha384.p12	6f78692d73736c20666978747572652070617373706872617365	ok	-in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -pbmac1_pbkdf2 -pbmac1_pbkdf2_md sha384
+files/pbmac1-sha512.p12	6f78692d73736c20666978747572652070617373706872617365	ok	-in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -pbmac1_pbkdf2 -pbmac1_pbkdf2_md sha512
+files/pbmac1-sha512-224.p12	6f78692d73736c20666978747572652070617373706872617365	ok	-in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -pbmac1_pbkdf2 -pbmac1_pbkdf2_md sha512-224
+files/pbmac1-sha512-256.p12	6f78692d73736c20666978747572652070617373706872617365	ok	-in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -pbmac1_pbkdf2 -pbmac1_pbkdf2_md sha512-256
+files/pbmac1-sha3-224.p12	6f78692d73736c20666978747572652070617373706872617365	ok	-in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -pbmac1_pbkdf2 -pbmac1_pbkdf2_md sha3-224
+files/pbmac1-sha3-256.p12	6f78692d73736c20666978747572652070617373706872617365	ok	-in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -pbmac1_pbkdf2 -pbmac1_pbkdf2_md sha3-256
+files/pbmac1-sha3-384.p12	6f78692d73736c20666978747572652070617373706872617365	ok	-in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -pbmac1_pbkdf2 -pbmac1_pbkdf2_md sha3-384
+files/pbmac1-sha3-512.p12	6f78692d73736c20666978747572652070617373706872617365	ok	-in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -pbmac1_pbkdf2 -pbmac1_pbkdf2_md sha3-512
+files/pbmac1-hmac-sha512.p12	6f78692d73736c20666978747572652070617373706872617365	ok	-in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -pbmac1_pbkdf2 -macalg sha512
+files/pbmac1-hmac-sha3-256.p12	6f78692d73736c20666978747572652070617373706872617365	ok	-in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -pbmac1_pbkdf2 -macalg sha3-256 -pbmac1_pbkdf2_md sha384
+files/pbmac1-nomaciter.p12	6f78692d73736c20666978747572652070617373706872617365	ok	-in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -pbmac1_pbkdf2 -nomaciter
+files/macsaltlen-8.p12	6f78692d73736c20666978747572652070617373706872617365	ok	-in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -macsaltlen 8
+files/macsaltlen-32.p12	6f78692d73736c20666978747572652070617373706872617365	ok	-in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -macsaltlen 32
+files/legacy-descert.p12	6f78692d73736c20666978747572652070617373706872617365	ok	-in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -certfile pkcs12/ca/chain.pem -name P-256 key -caname intermediate CA -legacy -descert
+files/nokeys.p12	6f78692d73736c20666978747572652070617373706872617365	ok	-in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -certfile pkcs12/ca/chain.pem -name P-256 key -caname intermediate CA -nokeys
+files/nocerts.p12	6f78692d73736c20666978747572652070617373706872617365	ok	-in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -name P-256 key -nocerts
+files/csp-lmk-keyex.p12	6f78692d73736c20666978747572652070617373706872617365	ok	-in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -name P-256 key -CSP Microsoft Enhanced Cryptographic Provider v1.0 -LMK -keyex
+files/keysig.p12	6f78692d73736c20666978747572652070617373706872617365	ok	-in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -keysig -keypbe NONE
+files/jdktrust.p12	6f78692d73736c20666978747572652070617373706872617365	ok	-in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -certfile pkcs12/ca/chain.pem -name P-256 key -caname intermediate CA -jdktrust anyExtendedKeyUsage
+files/name-non-ascii.p12	6f78692d73736c20666978747572652070617373706872617365	ok	-in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -name clé ✓ ключ -caname intermédiaire -certfile pkcs12/ca/int.pem
+files/password-empty.p12		ok	-in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -certfile pkcs12/ca/chain.pem -name P-256 key -caname intermediate CA -descert
+files/password-non-ascii.p12	6e61c3af766520e282acf09d849e	ok	-in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -descert -keypbe PBE-SHA1-3DES
+files/password-non-ascii-aes.p12	6e61c3af766520e282acf09d849e	ok	-in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem
+files/password-latin1.p12	636166e9	ok	-in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -descert -keypbe PBE-SHA1-3DES
+files/password-long.p12	7878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878	ok	-in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -descert
+unsupported/macalg-sm3.p12	6f78692d73736c20666978747572652070617373706872617365	unsupported-mac	-in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -macalg sm3
+unsupported/pbes2-des-ede3.p12	6f78692d73736c20666978747572652070617373706872617365	unsupported-encryption	-in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -certpbe DES-EDE3-CBC
+unsupported/pbes2-camellia-256.p12	6f78692d73736c20666978747572652070617373706872617365	unsupported-encryption	-in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -keypbe CAMELLIA-256-CBC
+unsupported/pbes2-aria-128.p12	6f78692d73736c20666978747572652070617373706872617365	unsupported-encryption	-in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -certpbe ARIA-128-CBC
+legacy/PBE-SHA1-RC2-40.p12	6f78692d73736c20666978747572652070617373706872617365	legacy:RC2-40-CBC	-in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -legacy -certpbe PBE-SHA1-RC2-40
+legacy/PBE-SHA1-RC2-128.p12	6f78692d73736c20666978747572652070617373706872617365	legacy:RC2-CBC	-in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -legacy -certpbe PBE-SHA1-RC2-128
+legacy/PBE-SHA1-RC4-128.p12	6f78692d73736c20666978747572652070617373706872617365	legacy:RC4	-in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -legacy -certpbe PBE-SHA1-RC4-128
+legacy/PBE-SHA1-RC4-40.p12	6f78692d73736c20666978747572652070617373706872617365	legacy:RC4-40	-in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -legacy -certpbe PBE-SHA1-RC4-40
+legacy/PBE-SHA1-DES.p12	6f78692d73736c20666978747572652070617373706872617365	legacy:DES-CBC	-in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -legacy -certpbe PBE-SHA1-DES
+legacy/PBE-MD5-DES.p12	6f78692d73736c20666978747572652070617373706872617365	legacy:DES-CBC	-in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -legacy -certpbe PBE-MD5-DES
+legacy/PBE-SHA1-RC2-64.p12	6f78692d73736c20666978747572652070617373706872617365	legacy:RC2-64-CBC	-in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -legacy -certpbe PBE-SHA1-RC2-64
+legacy/DES-CBC.p12	6f78692d73736c20666978747572652070617373706872617365	legacy:des-cbc	-in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -legacy -certpbe DES-CBC
+legacy/legacy.p12	6f78692d73736c20666978747572652070617373706872617365	legacy:RC2-40-CBC	-in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -legacy

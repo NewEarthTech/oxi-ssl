@@ -4231,3 +4231,312 @@ x509-crl/revocation/family/RSA+PSS/leaf.pem	cat of the certificates f-RSA+PSS-le
 x509-crl/revocation/family/RSA+PSS/int.crl.pem	openssl ca -gencrl -cert <f-RSA+PSS-int> -keyfile <f-RSA+PSS-int's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z -crlexts with: crlNumber=1 authorityKeyIdentifier=keyid:always; index entries: 4; issuer key .tmp/keys/RSA+PSS-353.pem: genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 (a new key each run)
 x509-crl/revocation/family/RSA+PSS/root.crl.pem	openssl ca -gencrl -cert <f-RSA+PSS-root> -keyfile <f-RSA+PSS-root's key> -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z -crlexts with: crlNumber=1 authorityKeyIdentifier=keyid:always; index entries: none; issuer key .tmp/keys/RSA+PSS-352.pem: genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 (a new key each run)
 x509-crl/verdicts.tsv	openssl verify ARGS in each revocation/ case folder, one line per run: the case folder, ARGS (the target last), the verdict (OK, the first 'error N at D depth lookup: TEXT' line, or FAIL and the first stderr line with OpenSSL's thread id replaced by <tid>), and every such error line joined by ' | '
+pkcs12/passphrase.txt	the passphrase of every file here but those cases.tsv gives another, without a newline
+pkcs12/ca/root.key	openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 (a new key each run)
+pkcs12/ca/root.pem	openssl req -x509 -new -key root.key -subj /CN=pkcs12-root -days 7300 -addext basicConstraints=critical,CA:TRUE -addext keyUsage=critical,keyCertSign,cRLSign
+pkcs12/ca/int.key	openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 (a new key each run)
+pkcs12/ca/int.pem	openssl x509 -new -CA root.pem -CAkey root.key -force_pubkey <int public key> -subj /CN=pkcs12-intermediate -days 7300 with a CA extension file
+pkcs12/ca/chain.pem	cat int.pem root.pem
+pkcs12/keys/RSA-2048/key.pem	openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 (a new key each run)
+pkcs12/keys/RSA-2048/cert.pem	openssl x509 -new -CA int.pem -CAkey int.key -force_pubkey <key.pem's public key> -subj '/CN=pkcs12 RSA-2048' -days 7300
+pkcs12/keys/RSA-PSS/key.pem	openssl genpkey -algorithm RSA-PSS -pkeyopt rsa_keygen_bits:2048 (a new key each run)
+pkcs12/keys/RSA-PSS/cert.pem	openssl x509 -new -CA int.pem -CAkey int.key -force_pubkey <key.pem's public key> -subj '/CN=pkcs12 RSA-PSS' -days 7300
+pkcs12/keys/P-256/key.pem	openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 (a new key each run)
+pkcs12/keys/P-256/cert.pem	openssl x509 -new -CA int.pem -CAkey int.key -force_pubkey <key.pem's public key> -subj '/CN=pkcs12 P-256' -days 7300
+pkcs12/keys/P-384/key.pem	openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-384 (a new key each run)
+pkcs12/keys/P-384/cert.pem	openssl x509 -new -CA int.pem -CAkey int.key -force_pubkey <key.pem's public key> -subj '/CN=pkcs12 P-384' -days 7300
+pkcs12/keys/P-521/key.pem	openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-521 (a new key each run)
+pkcs12/keys/P-521/cert.pem	openssl x509 -new -CA int.pem -CAkey int.key -force_pubkey <key.pem's public key> -subj '/CN=pkcs12 P-521' -days 7300
+pkcs12/keys/ED25519/key.pem	openssl genpkey -algorithm ED25519 (a new key each run)
+pkcs12/keys/ED25519/cert.pem	openssl x509 -new -CA int.pem -CAkey int.key -force_pubkey <key.pem's public key> -subj '/CN=pkcs12 ED25519' -days 7300
+pkcs12/keys/ED448/key.pem	openssl genpkey -algorithm ED448 (a new key each run)
+pkcs12/keys/ED448/cert.pem	openssl x509 -new -CA int.pem -CAkey int.key -force_pubkey <key.pem's public key> -subj '/CN=pkcs12 ED448' -days 7300
+pkcs12/keys/X25519/key.pem	openssl genpkey -algorithm X25519 (a new key each run)
+pkcs12/keys/X25519/cert.pem	openssl x509 -new -CA int.pem -CAkey int.key -force_pubkey <key.pem's public key> -subj '/CN=pkcs12 X25519' -days 7300
+pkcs12/keys/X448/key.pem	openssl genpkey -algorithm X448 (a new key each run)
+pkcs12/keys/X448/cert.pem	openssl x509 -new -CA int.pem -CAkey int.key -force_pubkey <key.pem's public key> -subj '/CN=pkcs12 X448' -days 7300
+pkcs12/keys/ML-KEM-512/key.pem	openssl genpkey -algorithm ML-KEM-512 (a new key each run)
+pkcs12/keys/ML-KEM-512/cert.pem	openssl x509 -new -CA int.pem -CAkey int.key -force_pubkey <key.pem's public key> -subj '/CN=pkcs12 ML-KEM-512' -days 7300
+pkcs12/keys/ML-KEM-768/key.pem	openssl genpkey -algorithm ML-KEM-768 (a new key each run)
+pkcs12/keys/ML-KEM-768/cert.pem	openssl x509 -new -CA int.pem -CAkey int.key -force_pubkey <key.pem's public key> -subj '/CN=pkcs12 ML-KEM-768' -days 7300
+pkcs12/keys/ML-KEM-1024/key.pem	openssl genpkey -algorithm ML-KEM-1024 (a new key each run)
+pkcs12/keys/ML-KEM-1024/cert.pem	openssl x509 -new -CA int.pem -CAkey int.key -force_pubkey <key.pem's public key> -subj '/CN=pkcs12 ML-KEM-1024' -days 7300
+pkcs12/keys/ML-DSA-44/key.pem	openssl genpkey -algorithm ML-DSA-44 (a new key each run)
+pkcs12/keys/ML-DSA-44/cert.pem	openssl x509 -new -CA int.pem -CAkey int.key -force_pubkey <key.pem's public key> -subj '/CN=pkcs12 ML-DSA-44' -days 7300
+pkcs12/keys/ML-DSA-65/key.pem	openssl genpkey -algorithm ML-DSA-65 (a new key each run)
+pkcs12/keys/ML-DSA-65/cert.pem	openssl x509 -new -CA int.pem -CAkey int.key -force_pubkey <key.pem's public key> -subj '/CN=pkcs12 ML-DSA-65' -days 7300
+pkcs12/keys/ML-DSA-87/key.pem	openssl genpkey -algorithm ML-DSA-87 (a new key each run)
+pkcs12/keys/ML-DSA-87/cert.pem	openssl x509 -new -CA int.pem -CAkey int.key -force_pubkey <key.pem's public key> -subj '/CN=pkcs12 ML-DSA-87' -days 7300
+pkcs12/keys/SLH-DSA-SHA2-128s/key.pem	openssl genpkey -algorithm SLH-DSA-SHA2-128s (a new key each run)
+pkcs12/keys/SLH-DSA-SHA2-128s/cert.pem	openssl x509 -new -CA int.pem -CAkey int.key -force_pubkey <key.pem's public key> -subj '/CN=pkcs12 SLH-DSA-SHA2-128s' -days 7300
+pkcs12/keys/SLH-DSA-SHAKE-256f/key.pem	openssl genpkey -algorithm SLH-DSA-SHAKE-256f (a new key each run)
+pkcs12/keys/SLH-DSA-SHAKE-256f/cert.pem	openssl x509 -new -CA int.pem -CAkey int.key -force_pubkey <key.pem's public key> -subj '/CN=pkcs12 SLH-DSA-SHAKE-256f' -days 7300
+pkcs12/keys/DH/key.pem	openssl genpkey -algorithm DH -pkeyopt group:ffdhe2048 (a new key each run)
+pkcs12/keys/DH/cert.pem	openssl x509 -new -CA int.pem -CAkey int.key -force_pubkey <key.pem's public key> -subj '/CN=pkcs12 DH' -days 7300
+pkcs12/keys/DHX/key.pem	openssl genpkey -algorithm DHX -pkeyopt dh_rfc5114:2 (a new key each run)
+pkcs12/keys/DHX/cert.pem	openssl x509 -new -CA int.pem -CAkey int.key -force_pubkey <key.pem's public key> -subj '/CN=pkcs12 DHX' -days 7300
+pkcs12/files/RSA-2048.p12	openssl pkcs12 -export -in pkcs12/keys/RSA-2048/cert.pem -inkey pkcs12/keys/RSA-2048/key.pem -certfile pkcs12/ca/chain.pem -name RSA-2048 key -caname intermediate CA -caname root CA -passout pass:<password> (new salts and IVs each run)
+pkcs12/files/RSA-2048.p12.nodes.pem	openssl pkcs12 -in RSA-2048.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/RSA-2048.p12.info.txt	openssl pkcs12 -in RSA-2048.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/RSA-PSS.p12	openssl pkcs12 -export -in pkcs12/keys/RSA-PSS/cert.pem -inkey pkcs12/keys/RSA-PSS/key.pem -certfile pkcs12/ca/chain.pem -name RSA-PSS key -caname intermediate CA -caname root CA -passout pass:<password> (new salts and IVs each run)
+pkcs12/files/RSA-PSS.p12.nodes.pem	openssl pkcs12 -in RSA-PSS.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/RSA-PSS.p12.info.txt	openssl pkcs12 -in RSA-PSS.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/P-256.p12	openssl pkcs12 -export -in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -certfile pkcs12/ca/chain.pem -name P-256 key -caname intermediate CA -caname root CA -passout pass:<password> (new salts and IVs each run)
+pkcs12/files/P-256.p12.nodes.pem	openssl pkcs12 -in P-256.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/P-256.p12.info.txt	openssl pkcs12 -in P-256.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/P-384.p12	openssl pkcs12 -export -in pkcs12/keys/P-384/cert.pem -inkey pkcs12/keys/P-384/key.pem -certfile pkcs12/ca/chain.pem -name P-384 key -caname intermediate CA -caname root CA -passout pass:<password> (new salts and IVs each run)
+pkcs12/files/P-384.p12.nodes.pem	openssl pkcs12 -in P-384.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/P-384.p12.info.txt	openssl pkcs12 -in P-384.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/P-521.p12	openssl pkcs12 -export -in pkcs12/keys/P-521/cert.pem -inkey pkcs12/keys/P-521/key.pem -certfile pkcs12/ca/chain.pem -name P-521 key -caname intermediate CA -caname root CA -passout pass:<password> (new salts and IVs each run)
+pkcs12/files/P-521.p12.nodes.pem	openssl pkcs12 -in P-521.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/P-521.p12.info.txt	openssl pkcs12 -in P-521.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/ED25519.p12	openssl pkcs12 -export -in pkcs12/keys/ED25519/cert.pem -inkey pkcs12/keys/ED25519/key.pem -certfile pkcs12/ca/chain.pem -name ED25519 key -caname intermediate CA -caname root CA -passout pass:<password> (new salts and IVs each run)
+pkcs12/files/ED25519.p12.nodes.pem	openssl pkcs12 -in ED25519.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/ED25519.p12.info.txt	openssl pkcs12 -in ED25519.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/ED448.p12	openssl pkcs12 -export -in pkcs12/keys/ED448/cert.pem -inkey pkcs12/keys/ED448/key.pem -certfile pkcs12/ca/chain.pem -name ED448 key -caname intermediate CA -caname root CA -passout pass:<password> (new salts and IVs each run)
+pkcs12/files/ED448.p12.nodes.pem	openssl pkcs12 -in ED448.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/ED448.p12.info.txt	openssl pkcs12 -in ED448.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/X25519.p12	openssl pkcs12 -export -in pkcs12/keys/X25519/cert.pem -inkey pkcs12/keys/X25519/key.pem -certfile pkcs12/ca/chain.pem -name X25519 key -caname intermediate CA -caname root CA -passout pass:<password> (new salts and IVs each run)
+pkcs12/files/X25519.p12.nodes.pem	openssl pkcs12 -in X25519.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/X25519.p12.info.txt	openssl pkcs12 -in X25519.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/X448.p12	openssl pkcs12 -export -in pkcs12/keys/X448/cert.pem -inkey pkcs12/keys/X448/key.pem -certfile pkcs12/ca/chain.pem -name X448 key -caname intermediate CA -caname root CA -passout pass:<password> (new salts and IVs each run)
+pkcs12/files/X448.p12.nodes.pem	openssl pkcs12 -in X448.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/X448.p12.info.txt	openssl pkcs12 -in X448.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/ML-KEM-512.p12	openssl pkcs12 -export -in pkcs12/keys/ML-KEM-512/cert.pem -inkey pkcs12/keys/ML-KEM-512/key.pem -certfile pkcs12/ca/chain.pem -name ML-KEM-512 key -caname intermediate CA -caname root CA -passout pass:<password> (new salts and IVs each run)
+pkcs12/files/ML-KEM-512.p12.nodes.pem	openssl pkcs12 -in ML-KEM-512.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/ML-KEM-512.p12.info.txt	openssl pkcs12 -in ML-KEM-512.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/ML-KEM-768.p12	openssl pkcs12 -export -in pkcs12/keys/ML-KEM-768/cert.pem -inkey pkcs12/keys/ML-KEM-768/key.pem -certfile pkcs12/ca/chain.pem -name ML-KEM-768 key -caname intermediate CA -caname root CA -passout pass:<password> (new salts and IVs each run)
+pkcs12/files/ML-KEM-768.p12.nodes.pem	openssl pkcs12 -in ML-KEM-768.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/ML-KEM-768.p12.info.txt	openssl pkcs12 -in ML-KEM-768.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/ML-KEM-1024.p12	openssl pkcs12 -export -in pkcs12/keys/ML-KEM-1024/cert.pem -inkey pkcs12/keys/ML-KEM-1024/key.pem -certfile pkcs12/ca/chain.pem -name ML-KEM-1024 key -caname intermediate CA -caname root CA -passout pass:<password> (new salts and IVs each run)
+pkcs12/files/ML-KEM-1024.p12.nodes.pem	openssl pkcs12 -in ML-KEM-1024.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/ML-KEM-1024.p12.info.txt	openssl pkcs12 -in ML-KEM-1024.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/ML-DSA-44.p12	openssl pkcs12 -export -in pkcs12/keys/ML-DSA-44/cert.pem -inkey pkcs12/keys/ML-DSA-44/key.pem -certfile pkcs12/ca/chain.pem -name ML-DSA-44 key -caname intermediate CA -caname root CA -passout pass:<password> (new salts and IVs each run)
+pkcs12/files/ML-DSA-44.p12.nodes.pem	openssl pkcs12 -in ML-DSA-44.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/ML-DSA-44.p12.info.txt	openssl pkcs12 -in ML-DSA-44.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/ML-DSA-65.p12	openssl pkcs12 -export -in pkcs12/keys/ML-DSA-65/cert.pem -inkey pkcs12/keys/ML-DSA-65/key.pem -certfile pkcs12/ca/chain.pem -name ML-DSA-65 key -caname intermediate CA -caname root CA -passout pass:<password> (new salts and IVs each run)
+pkcs12/files/ML-DSA-65.p12.nodes.pem	openssl pkcs12 -in ML-DSA-65.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/ML-DSA-65.p12.info.txt	openssl pkcs12 -in ML-DSA-65.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/ML-DSA-87.p12	openssl pkcs12 -export -in pkcs12/keys/ML-DSA-87/cert.pem -inkey pkcs12/keys/ML-DSA-87/key.pem -certfile pkcs12/ca/chain.pem -name ML-DSA-87 key -caname intermediate CA -caname root CA -passout pass:<password> (new salts and IVs each run)
+pkcs12/files/ML-DSA-87.p12.nodes.pem	openssl pkcs12 -in ML-DSA-87.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/ML-DSA-87.p12.info.txt	openssl pkcs12 -in ML-DSA-87.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/SLH-DSA-SHA2-128s.p12	openssl pkcs12 -export -in pkcs12/keys/SLH-DSA-SHA2-128s/cert.pem -inkey pkcs12/keys/SLH-DSA-SHA2-128s/key.pem -certfile pkcs12/ca/chain.pem -name SLH-DSA-SHA2-128s key -caname intermediate CA -caname root CA -passout pass:<password> (new salts and IVs each run)
+pkcs12/files/SLH-DSA-SHA2-128s.p12.nodes.pem	openssl pkcs12 -in SLH-DSA-SHA2-128s.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/SLH-DSA-SHA2-128s.p12.info.txt	openssl pkcs12 -in SLH-DSA-SHA2-128s.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/SLH-DSA-SHAKE-256f.p12	openssl pkcs12 -export -in pkcs12/keys/SLH-DSA-SHAKE-256f/cert.pem -inkey pkcs12/keys/SLH-DSA-SHAKE-256f/key.pem -certfile pkcs12/ca/chain.pem -name SLH-DSA-SHAKE-256f key -caname intermediate CA -caname root CA -passout pass:<password> (new salts and IVs each run)
+pkcs12/files/SLH-DSA-SHAKE-256f.p12.nodes.pem	openssl pkcs12 -in SLH-DSA-SHAKE-256f.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/SLH-DSA-SHAKE-256f.p12.info.txt	openssl pkcs12 -in SLH-DSA-SHAKE-256f.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/DH.p12	openssl pkcs12 -export -in pkcs12/keys/DH/cert.pem -inkey pkcs12/keys/DH/key.pem -certfile pkcs12/ca/chain.pem -name DH key -caname intermediate CA -caname root CA -passout pass:<password> (new salts and IVs each run)
+pkcs12/files/DH.p12.nodes.pem	openssl pkcs12 -in DH.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/DH.p12.info.txt	openssl pkcs12 -in DH.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/DHX.p12	openssl pkcs12 -export -in pkcs12/keys/DHX/cert.pem -inkey pkcs12/keys/DHX/key.pem -certfile pkcs12/ca/chain.pem -name DHX key -caname intermediate CA -caname root CA -passout pass:<password> (new salts and IVs each run)
+pkcs12/files/DHX.p12.nodes.pem	openssl pkcs12 -in DHX.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/DHX.p12.info.txt	openssl pkcs12 -in DHX.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/default.p12	openssl pkcs12 -export -in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -passout pass:<password> (new salts and IVs each run)
+pkcs12/files/default.p12.nodes.pem	openssl pkcs12 -in default.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/default.p12.info.txt	openssl pkcs12 -in default.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/descert.p12	openssl pkcs12 -export -in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -descert -passout pass:<password> (new salts and IVs each run)
+pkcs12/files/descert.p12.nodes.pem	openssl pkcs12 -in descert.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/descert.p12.info.txt	openssl pkcs12 -in descert.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/descert-chain.p12	openssl pkcs12 -export -in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -certfile pkcs12/ca/chain.pem -name P-256 key -caname intermediate CA -descert -passout pass:<password> (new salts and IVs each run)
+pkcs12/files/descert-chain.p12.nodes.pem	openssl pkcs12 -in descert-chain.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/descert-chain.p12.info.txt	openssl pkcs12 -in descert-chain.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/3des-2des.p12	openssl pkcs12 -export -in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-2DES -passout pass:<password> (new salts and IVs each run)
+pkcs12/files/3des-2des.p12.nodes.pem	openssl pkcs12 -in 3des-2des.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/3des-2des.p12.info.txt	openssl pkcs12 -in 3des-2des.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/2des-3des.p12	openssl pkcs12 -export -in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -certfile pkcs12/ca/chain.pem -name P-256 key -caname intermediate CA -keypbe PBE-SHA1-2DES -certpbe PBE-SHA1-3DES -passout pass:<password> (new salts and IVs each run)
+pkcs12/files/2des-3des.p12.nodes.pem	openssl pkcs12 -in 2des-3des.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/2des-3des.p12.info.txt	openssl pkcs12 -in 2des-3des.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/none.p12	openssl pkcs12 -export -in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -certfile pkcs12/ca/chain.pem -name P-256 key -caname intermediate CA -keypbe NONE -certpbe NONE -passout pass:<password> (new salts and IVs each run)
+pkcs12/files/none.p12.nodes.pem	openssl pkcs12 -in none.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/none.p12.info.txt	openssl pkcs12 -in none.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/aes128-aes192.p12	openssl pkcs12 -export -in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -keypbe AES-128-CBC -certpbe AES-192-CBC -passout pass:<password> (new salts and IVs each run)
+pkcs12/files/aes128-aes192.p12.nodes.pem	openssl pkcs12 -in aes128-aes192.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/aes128-aes192.p12.info.txt	openssl pkcs12 -in aes128-aes192.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/nomac.p12	openssl pkcs12 -export -in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -nomac -passout pass:<password> (new salts and IVs each run)
+pkcs12/files/nomac.p12.nodes.pem	openssl pkcs12 -in nomac.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/nomac.p12.info.txt	openssl pkcs12 -in nomac.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/nomac-3des.p12	openssl pkcs12 -export -in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -nomac -certpbe PBE-SHA1-3DES -keypbe PBE-SHA1-3DES -passout pass:<password> (new salts and IVs each run)
+pkcs12/files/nomac-3des.p12.nodes.pem	openssl pkcs12 -in nomac-3des.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/nomac-3des.p12.info.txt	openssl pkcs12 -in nomac-3des.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/noiter.p12	openssl pkcs12 -export -in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -noiter -passout pass:<password> (new salts and IVs each run)
+pkcs12/files/noiter.p12.nodes.pem	openssl pkcs12 -in noiter.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/noiter.p12.info.txt	openssl pkcs12 -in noiter.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/nomaciter.p12	openssl pkcs12 -export -in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -nomaciter -passout pass:<password> (new salts and IVs each run)
+pkcs12/files/nomaciter.p12.nodes.pem	openssl pkcs12 -in nomaciter.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/nomaciter.p12.info.txt	openssl pkcs12 -in nomaciter.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/iter-10000.p12	openssl pkcs12 -export -in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -iter 10000 -passout pass:<password> (new salts and IVs each run)
+pkcs12/files/iter-10000.p12.nodes.pem	openssl pkcs12 -in iter-10000.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/iter-10000.p12.info.txt	openssl pkcs12 -in iter-10000.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/iter-1-3des.p12	openssl pkcs12 -export -in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -iter 1 -descert -keypbe PBE-SHA1-3DES -passout pass:<password> (new salts and IVs each run)
+pkcs12/files/iter-1-3des.p12.nodes.pem	openssl pkcs12 -in iter-1-3des.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/iter-1-3des.p12.info.txt	openssl pkcs12 -in iter-1-3des.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/macalg-sha1.p12	openssl pkcs12 -export -in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -macalg sha1 -passout pass:<password> (new salts and IVs each run)
+pkcs12/files/macalg-sha1.p12.nodes.pem	openssl pkcs12 -in macalg-sha1.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/macalg-sha1.p12.info.txt	openssl pkcs12 -in macalg-sha1.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/macalg-sha224.p12	openssl pkcs12 -export -in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -macalg sha224 -passout pass:<password> (new salts and IVs each run)
+pkcs12/files/macalg-sha224.p12.nodes.pem	openssl pkcs12 -in macalg-sha224.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/macalg-sha224.p12.info.txt	openssl pkcs12 -in macalg-sha224.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/macalg-sha256.p12	openssl pkcs12 -export -in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -macalg sha256 -passout pass:<password> (new salts and IVs each run)
+pkcs12/files/macalg-sha256.p12.nodes.pem	openssl pkcs12 -in macalg-sha256.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/macalg-sha256.p12.info.txt	openssl pkcs12 -in macalg-sha256.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/macalg-sha384.p12	openssl pkcs12 -export -in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -macalg sha384 -passout pass:<password> (new salts and IVs each run)
+pkcs12/files/macalg-sha384.p12.nodes.pem	openssl pkcs12 -in macalg-sha384.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/macalg-sha384.p12.info.txt	openssl pkcs12 -in macalg-sha384.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/macalg-sha512.p12	openssl pkcs12 -export -in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -macalg sha512 -passout pass:<password> (new salts and IVs each run)
+pkcs12/files/macalg-sha512.p12.nodes.pem	openssl pkcs12 -in macalg-sha512.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/macalg-sha512.p12.info.txt	openssl pkcs12 -in macalg-sha512.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/macalg-sha512-224.p12	openssl pkcs12 -export -in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -macalg sha512-224 -passout pass:<password> (new salts and IVs each run)
+pkcs12/files/macalg-sha512-224.p12.nodes.pem	openssl pkcs12 -in macalg-sha512-224.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/macalg-sha512-224.p12.info.txt	openssl pkcs12 -in macalg-sha512-224.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/macalg-sha512-256.p12	openssl pkcs12 -export -in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -macalg sha512-256 -passout pass:<password> (new salts and IVs each run)
+pkcs12/files/macalg-sha512-256.p12.nodes.pem	openssl pkcs12 -in macalg-sha512-256.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/macalg-sha512-256.p12.info.txt	openssl pkcs12 -in macalg-sha512-256.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/macalg-sha3-224.p12	openssl pkcs12 -export -in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -macalg sha3-224 -passout pass:<password> (new salts and IVs each run)
+pkcs12/files/macalg-sha3-224.p12.nodes.pem	openssl pkcs12 -in macalg-sha3-224.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/macalg-sha3-224.p12.info.txt	openssl pkcs12 -in macalg-sha3-224.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/macalg-sha3-256.p12	openssl pkcs12 -export -in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -macalg sha3-256 -passout pass:<password> (new salts and IVs each run)
+pkcs12/files/macalg-sha3-256.p12.nodes.pem	openssl pkcs12 -in macalg-sha3-256.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/macalg-sha3-256.p12.info.txt	openssl pkcs12 -in macalg-sha3-256.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/macalg-sha3-384.p12	openssl pkcs12 -export -in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -macalg sha3-384 -passout pass:<password> (new salts and IVs each run)
+pkcs12/files/macalg-sha3-384.p12.nodes.pem	openssl pkcs12 -in macalg-sha3-384.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/macalg-sha3-384.p12.info.txt	openssl pkcs12 -in macalg-sha3-384.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/macalg-sha3-512.p12	openssl pkcs12 -export -in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -macalg sha3-512 -passout pass:<password> (new salts and IVs each run)
+pkcs12/files/macalg-sha3-512.p12.nodes.pem	openssl pkcs12 -in macalg-sha3-512.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/macalg-sha3-512.p12.info.txt	openssl pkcs12 -in macalg-sha3-512.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/macalg-md5.p12	openssl pkcs12 -export -in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -macalg md5 -passout pass:<password> (new salts and IVs each run)
+pkcs12/files/macalg-md5.p12.nodes.pem	openssl pkcs12 -in macalg-md5.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/macalg-md5.p12.info.txt	openssl pkcs12 -in macalg-md5.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/macalg-ripemd160.p12	openssl pkcs12 -export -in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -macalg ripemd160 -passout pass:<password> (new salts and IVs each run)
+pkcs12/files/macalg-ripemd160.p12.nodes.pem	openssl pkcs12 -in macalg-ripemd160.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/macalg-ripemd160.p12.info.txt	openssl pkcs12 -in macalg-ripemd160.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/macalg-blake2b512.p12	openssl pkcs12 -export -in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -macalg blake2b512 -passout pass:<password> (new salts and IVs each run)
+pkcs12/files/macalg-blake2b512.p12.nodes.pem	openssl pkcs12 -in macalg-blake2b512.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/macalg-blake2b512.p12.info.txt	openssl pkcs12 -in macalg-blake2b512.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/macalg-blake2s256.p12	openssl pkcs12 -export -in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -macalg blake2s256 -passout pass:<password> (new salts and IVs each run)
+pkcs12/files/macalg-blake2s256.p12.nodes.pem	openssl pkcs12 -in macalg-blake2s256.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/macalg-blake2s256.p12.info.txt	openssl pkcs12 -in macalg-blake2s256.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/pbmac1-sha1.p12	openssl pkcs12 -export -in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -pbmac1_pbkdf2 -pbmac1_pbkdf2_md sha1 -passout pass:<password> (new salts and IVs each run)
+pkcs12/files/pbmac1-sha1.p12.nodes.pem	openssl pkcs12 -in pbmac1-sha1.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/pbmac1-sha1.p12.info.txt	openssl pkcs12 -in pbmac1-sha1.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/pbmac1-sha224.p12	openssl pkcs12 -export -in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -pbmac1_pbkdf2 -pbmac1_pbkdf2_md sha224 -passout pass:<password> (new salts and IVs each run)
+pkcs12/files/pbmac1-sha224.p12.nodes.pem	openssl pkcs12 -in pbmac1-sha224.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/pbmac1-sha224.p12.info.txt	openssl pkcs12 -in pbmac1-sha224.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/pbmac1-sha256.p12	openssl pkcs12 -export -in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -pbmac1_pbkdf2 -pbmac1_pbkdf2_md sha256 -passout pass:<password> (new salts and IVs each run)
+pkcs12/files/pbmac1-sha256.p12.nodes.pem	openssl pkcs12 -in pbmac1-sha256.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/pbmac1-sha256.p12.info.txt	openssl pkcs12 -in pbmac1-sha256.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/pbmac1-sha384.p12	openssl pkcs12 -export -in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -pbmac1_pbkdf2 -pbmac1_pbkdf2_md sha384 -passout pass:<password> (new salts and IVs each run)
+pkcs12/files/pbmac1-sha384.p12.nodes.pem	openssl pkcs12 -in pbmac1-sha384.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/pbmac1-sha384.p12.info.txt	openssl pkcs12 -in pbmac1-sha384.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/pbmac1-sha512.p12	openssl pkcs12 -export -in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -pbmac1_pbkdf2 -pbmac1_pbkdf2_md sha512 -passout pass:<password> (new salts and IVs each run)
+pkcs12/files/pbmac1-sha512.p12.nodes.pem	openssl pkcs12 -in pbmac1-sha512.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/pbmac1-sha512.p12.info.txt	openssl pkcs12 -in pbmac1-sha512.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/pbmac1-sha512-224.p12	openssl pkcs12 -export -in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -pbmac1_pbkdf2 -pbmac1_pbkdf2_md sha512-224 -passout pass:<password> (new salts and IVs each run)
+pkcs12/files/pbmac1-sha512-224.p12.nodes.pem	openssl pkcs12 -in pbmac1-sha512-224.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/pbmac1-sha512-224.p12.info.txt	openssl pkcs12 -in pbmac1-sha512-224.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/pbmac1-sha512-256.p12	openssl pkcs12 -export -in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -pbmac1_pbkdf2 -pbmac1_pbkdf2_md sha512-256 -passout pass:<password> (new salts and IVs each run)
+pkcs12/files/pbmac1-sha512-256.p12.nodes.pem	openssl pkcs12 -in pbmac1-sha512-256.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/pbmac1-sha512-256.p12.info.txt	openssl pkcs12 -in pbmac1-sha512-256.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/pbmac1-sha3-224.p12	openssl pkcs12 -export -in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -pbmac1_pbkdf2 -pbmac1_pbkdf2_md sha3-224 -passout pass:<password> (new salts and IVs each run)
+pkcs12/files/pbmac1-sha3-224.p12.nodes.pem	openssl pkcs12 -in pbmac1-sha3-224.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/pbmac1-sha3-224.p12.info.txt	openssl pkcs12 -in pbmac1-sha3-224.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/pbmac1-sha3-256.p12	openssl pkcs12 -export -in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -pbmac1_pbkdf2 -pbmac1_pbkdf2_md sha3-256 -passout pass:<password> (new salts and IVs each run)
+pkcs12/files/pbmac1-sha3-256.p12.nodes.pem	openssl pkcs12 -in pbmac1-sha3-256.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/pbmac1-sha3-256.p12.info.txt	openssl pkcs12 -in pbmac1-sha3-256.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/pbmac1-sha3-384.p12	openssl pkcs12 -export -in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -pbmac1_pbkdf2 -pbmac1_pbkdf2_md sha3-384 -passout pass:<password> (new salts and IVs each run)
+pkcs12/files/pbmac1-sha3-384.p12.nodes.pem	openssl pkcs12 -in pbmac1-sha3-384.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/pbmac1-sha3-384.p12.info.txt	openssl pkcs12 -in pbmac1-sha3-384.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/pbmac1-sha3-512.p12	openssl pkcs12 -export -in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -pbmac1_pbkdf2 -pbmac1_pbkdf2_md sha3-512 -passout pass:<password> (new salts and IVs each run)
+pkcs12/files/pbmac1-sha3-512.p12.nodes.pem	openssl pkcs12 -in pbmac1-sha3-512.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/pbmac1-sha3-512.p12.info.txt	openssl pkcs12 -in pbmac1-sha3-512.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/pbmac1-hmac-sha512.p12	openssl pkcs12 -export -in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -pbmac1_pbkdf2 -macalg sha512 -passout pass:<password> (new salts and IVs each run)
+pkcs12/files/pbmac1-hmac-sha512.p12.nodes.pem	openssl pkcs12 -in pbmac1-hmac-sha512.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/pbmac1-hmac-sha512.p12.info.txt	openssl pkcs12 -in pbmac1-hmac-sha512.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/pbmac1-hmac-sha3-256.p12	openssl pkcs12 -export -in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -pbmac1_pbkdf2 -macalg sha3-256 -pbmac1_pbkdf2_md sha384 -passout pass:<password> (new salts and IVs each run)
+pkcs12/files/pbmac1-hmac-sha3-256.p12.nodes.pem	openssl pkcs12 -in pbmac1-hmac-sha3-256.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/pbmac1-hmac-sha3-256.p12.info.txt	openssl pkcs12 -in pbmac1-hmac-sha3-256.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/pbmac1-nomaciter.p12	openssl pkcs12 -export -in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -pbmac1_pbkdf2 -nomaciter -passout pass:<password> (new salts and IVs each run)
+pkcs12/files/pbmac1-nomaciter.p12.nodes.pem	openssl pkcs12 -in pbmac1-nomaciter.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/pbmac1-nomaciter.p12.info.txt	openssl pkcs12 -in pbmac1-nomaciter.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/macsaltlen-8.p12	openssl pkcs12 -export -in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -macsaltlen 8 -passout pass:<password> (new salts and IVs each run)
+pkcs12/files/macsaltlen-8.p12.nodes.pem	openssl pkcs12 -in macsaltlen-8.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/macsaltlen-8.p12.info.txt	openssl pkcs12 -in macsaltlen-8.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/macsaltlen-32.p12	openssl pkcs12 -export -in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -macsaltlen 32 -passout pass:<password> (new salts and IVs each run)
+pkcs12/files/macsaltlen-32.p12.nodes.pem	openssl pkcs12 -in macsaltlen-32.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/macsaltlen-32.p12.info.txt	openssl pkcs12 -in macsaltlen-32.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/legacy-descert.p12	openssl pkcs12 -export -in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -certfile pkcs12/ca/chain.pem -name P-256 key -caname intermediate CA -legacy -descert -passout pass:<password> (new salts and IVs each run)
+pkcs12/files/legacy-descert.p12.nodes.pem	openssl pkcs12 -in legacy-descert.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/legacy-descert.p12.info.txt	openssl pkcs12 -in legacy-descert.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/nokeys.p12	openssl pkcs12 -export -in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -certfile pkcs12/ca/chain.pem -name P-256 key -caname intermediate CA -nokeys -passout pass:<password> (new salts and IVs each run)
+pkcs12/files/nokeys.p12.nodes.pem	openssl pkcs12 -in nokeys.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/nokeys.p12.info.txt	openssl pkcs12 -in nokeys.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/nocerts.p12	openssl pkcs12 -export -in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -name P-256 key -nocerts -passout pass:<password> (new salts and IVs each run)
+pkcs12/files/nocerts.p12.nodes.pem	openssl pkcs12 -in nocerts.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/nocerts.p12.info.txt	openssl pkcs12 -in nocerts.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/csp-lmk-keyex.p12	openssl pkcs12 -export -in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -name P-256 key -CSP Microsoft Enhanced Cryptographic Provider v1.0 -LMK -keyex -passout pass:<password> (new salts and IVs each run)
+pkcs12/files/csp-lmk-keyex.p12.nodes.pem	openssl pkcs12 -in csp-lmk-keyex.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/csp-lmk-keyex.p12.info.txt	openssl pkcs12 -in csp-lmk-keyex.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/keysig.p12	openssl pkcs12 -export -in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -keysig -keypbe NONE -passout pass:<password> (new salts and IVs each run)
+pkcs12/files/keysig.p12.nodes.pem	openssl pkcs12 -in keysig.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/keysig.p12.info.txt	openssl pkcs12 -in keysig.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/jdktrust.p12	openssl pkcs12 -export -in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -certfile pkcs12/ca/chain.pem -name P-256 key -caname intermediate CA -jdktrust anyExtendedKeyUsage -passout pass:<password> (new salts and IVs each run)
+pkcs12/files/jdktrust.p12.nodes.pem	openssl pkcs12 -in jdktrust.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/jdktrust.p12.info.txt	openssl pkcs12 -in jdktrust.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/name-non-ascii.p12	openssl pkcs12 -export -in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -name clé ✓ ключ -caname intermédiaire -certfile pkcs12/ca/int.pem -passout pass:<password> (new salts and IVs each run)
+pkcs12/files/name-non-ascii.p12.nodes.pem	openssl pkcs12 -in name-non-ascii.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/name-non-ascii.p12.info.txt	openssl pkcs12 -in name-non-ascii.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/password-empty.p12	openssl pkcs12 -export -in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -certfile pkcs12/ca/chain.pem -name P-256 key -caname intermediate CA -descert -passout pass:<password> (new salts and IVs each run)
+pkcs12/files/password-empty.p12.nodes.pem	openssl pkcs12 -in password-empty.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/password-empty.p12.info.txt	openssl pkcs12 -in password-empty.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/password-non-ascii.p12	openssl pkcs12 -export -in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -descert -keypbe PBE-SHA1-3DES -passout pass:<password> (new salts and IVs each run)
+pkcs12/files/password-non-ascii.p12.nodes.pem	openssl pkcs12 -in password-non-ascii.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/password-non-ascii.p12.info.txt	openssl pkcs12 -in password-non-ascii.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/password-non-ascii-aes.p12	openssl pkcs12 -export -in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -passout pass:<password> (new salts and IVs each run)
+pkcs12/files/password-non-ascii-aes.p12.nodes.pem	openssl pkcs12 -in password-non-ascii-aes.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/password-non-ascii-aes.p12.info.txt	openssl pkcs12 -in password-non-ascii-aes.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/password-latin1.p12	openssl pkcs12 -export -in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -descert -keypbe PBE-SHA1-3DES -passout pass:<password> (new salts and IVs each run)
+pkcs12/files/password-latin1.p12.nodes.pem	openssl pkcs12 -in password-latin1.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/password-latin1.p12.info.txt	openssl pkcs12 -in password-latin1.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/password-long.p12	openssl pkcs12 -export -in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -descert -passout pass:<password> (new salts and IVs each run)
+pkcs12/files/password-long.p12.nodes.pem	openssl pkcs12 -in password-long.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/files/password-long.p12.info.txt	openssl pkcs12 -in password-long.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/unsupported/macalg-sm3.p12	openssl pkcs12 -export -in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -macalg sm3 -passout pass:<password> (new salts and IVs each run)
+pkcs12/unsupported/macalg-sm3.p12.nodes.pem	openssl pkcs12 -in macalg-sm3.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/unsupported/macalg-sm3.p12.info.txt	openssl pkcs12 -in macalg-sm3.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/unsupported/pbes2-des-ede3.p12	openssl pkcs12 -export -in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -certpbe DES-EDE3-CBC -passout pass:<password> (new salts and IVs each run)
+pkcs12/unsupported/pbes2-des-ede3.p12.nodes.pem	openssl pkcs12 -in pbes2-des-ede3.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/unsupported/pbes2-des-ede3.p12.info.txt	openssl pkcs12 -in pbes2-des-ede3.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/unsupported/pbes2-camellia-256.p12	openssl pkcs12 -export -in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -keypbe CAMELLIA-256-CBC -passout pass:<password> (new salts and IVs each run)
+pkcs12/unsupported/pbes2-camellia-256.p12.nodes.pem	openssl pkcs12 -in pbes2-camellia-256.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/unsupported/pbes2-camellia-256.p12.info.txt	openssl pkcs12 -in pbes2-camellia-256.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/unsupported/pbes2-aria-128.p12	openssl pkcs12 -export -in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -certpbe ARIA-128-CBC -passout pass:<password> (new salts and IVs each run)
+pkcs12/unsupported/pbes2-aria-128.p12.nodes.pem	openssl pkcs12 -in pbes2-aria-128.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/unsupported/pbes2-aria-128.p12.info.txt	openssl pkcs12 -in pbes2-aria-128.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/legacy/PBE-SHA1-RC2-40.p12	openssl pkcs12 -export -in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -legacy -certpbe PBE-SHA1-RC2-40 -passout pass:<password> (new salts and IVs each run)
+pkcs12/legacy/PBE-SHA1-RC2-40.p12.nodes.pem	openssl pkcs12 -in PBE-SHA1-RC2-40.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/legacy/PBE-SHA1-RC2-40.p12.info.txt	openssl pkcs12 -in PBE-SHA1-RC2-40.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/legacy/PBE-SHA1-RC2-128.p12	openssl pkcs12 -export -in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -legacy -certpbe PBE-SHA1-RC2-128 -passout pass:<password> (new salts and IVs each run)
+pkcs12/legacy/PBE-SHA1-RC2-128.p12.nodes.pem	openssl pkcs12 -in PBE-SHA1-RC2-128.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/legacy/PBE-SHA1-RC2-128.p12.info.txt	openssl pkcs12 -in PBE-SHA1-RC2-128.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/legacy/PBE-SHA1-RC4-128.p12	openssl pkcs12 -export -in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -legacy -certpbe PBE-SHA1-RC4-128 -passout pass:<password> (new salts and IVs each run)
+pkcs12/legacy/PBE-SHA1-RC4-128.p12.nodes.pem	openssl pkcs12 -in PBE-SHA1-RC4-128.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/legacy/PBE-SHA1-RC4-128.p12.info.txt	openssl pkcs12 -in PBE-SHA1-RC4-128.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/legacy/PBE-SHA1-RC4-40.p12	openssl pkcs12 -export -in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -legacy -certpbe PBE-SHA1-RC4-40 -passout pass:<password> (new salts and IVs each run)
+pkcs12/legacy/PBE-SHA1-RC4-40.p12.nodes.pem	openssl pkcs12 -in PBE-SHA1-RC4-40.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/legacy/PBE-SHA1-RC4-40.p12.info.txt	openssl pkcs12 -in PBE-SHA1-RC4-40.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/legacy/PBE-SHA1-DES.p12	openssl pkcs12 -export -in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -legacy -certpbe PBE-SHA1-DES -passout pass:<password> (new salts and IVs each run)
+pkcs12/legacy/PBE-SHA1-DES.p12.nodes.pem	openssl pkcs12 -in PBE-SHA1-DES.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/legacy/PBE-SHA1-DES.p12.info.txt	openssl pkcs12 -in PBE-SHA1-DES.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/legacy/PBE-MD5-DES.p12	openssl pkcs12 -export -in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -legacy -certpbe PBE-MD5-DES -passout pass:<password> (new salts and IVs each run)
+pkcs12/legacy/PBE-MD5-DES.p12.nodes.pem	openssl pkcs12 -in PBE-MD5-DES.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/legacy/PBE-MD5-DES.p12.info.txt	openssl pkcs12 -in PBE-MD5-DES.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/legacy/PBE-SHA1-RC2-64.p12	openssl pkcs12 -export -in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -legacy -certpbe PBE-SHA1-RC2-64 -passout pass:<password> (new salts and IVs each run)
+pkcs12/legacy/PBE-SHA1-RC2-64.p12.nodes.pem	openssl pkcs12 -in PBE-SHA1-RC2-64.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/legacy/PBE-SHA1-RC2-64.p12.info.txt	openssl pkcs12 -in PBE-SHA1-RC2-64.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/legacy/DES-CBC.p12	openssl pkcs12 -export -in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -legacy -certpbe DES-CBC -passout pass:<password> (new salts and IVs each run)
+pkcs12/legacy/DES-CBC.p12.nodes.pem	openssl pkcs12 -in DES-CBC.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/legacy/DES-CBC.p12.info.txt	openssl pkcs12 -in DES-CBC.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/legacy/legacy.p12	openssl pkcs12 -export -in pkcs12/keys/P-256/cert.pem -inkey pkcs12/keys/P-256/key.pem -legacy -passout pass:<password> (new salts and IVs each run)
+pkcs12/legacy/legacy.p12.nodes.pem	openssl pkcs12 -in legacy.p12 -nodes -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/legacy/legacy.p12.info.txt	openssl pkcs12 -in legacy.p12 -info -noout -passin pass:<password>, stdout and stderr, then the exit status
+pkcs12/cases.tsv	every file with its password in hex, the outcome oxi-ssl gives, and the export options

@@ -46,6 +46,7 @@ mod encrypted;
 mod error;
 mod key;
 mod ml;
+pub mod pkcs12;
 mod pkcs8;
 mod rsa_der;
 mod spki;
