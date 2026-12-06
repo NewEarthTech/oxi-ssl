@@ -1,0 +1,28 @@
+SSL-Session:
+    Protocol  : TLSv1.2
+    Cipher    : ECDHE-ECDSA-AES256-GCM-SHA384
+    Session-ID: EFD91E1306AB4F32513E8E581DA421E19283CA6156006857DB9962BDA2629FE0
+    Session-ID-ctx: 
+    Master-Key: 6FF53BC47744A06AA5CA35B523A3BCCAE9F5807689A46306627DC83DC95ED1B5643E949E995A4DAA9E8C8267BA196897
+    PSK identity: None
+    PSK identity hint: None
+    SRP username: None
+    TLS session ticket lifetime hint: 7200 (seconds)
+    TLS session ticket:
+    0000 - c9 62 c3 82 32 57 70 43-1c f6 a7 5e d8 27 4d 05   .b..2WpC...^.'M.
+    0010 - ee aa 04 d1 64 74 83 a8-e4 c4 d0 90 c5 3e 99 82   ....dt.......>..
+    0020 - 5a fc 90 20 a3 c7 ee 82-dc fe ac a7 6a e4 58 3a   Z.. ........j.X:
+    0030 - 3b 7f 67 8d 83 6f 37 1d-a6 63 32 c6 77 71 42 a3   ;.g..o7..c2.wqB.
+    0040 - b3 37 2d 9c a4 9c e3 33-75 70 ab c6 49 44 df b2   .7-....3up..ID..
+    0050 - 39 81 01 19 1a 16 fe 8d-72 a9 55 31 d8 38 6b d2   9.......r.U1.8k.
+    0060 - 7e 9d 10 3f 85 69 f7 60-a0 02 d8 6d e0 41 83 78   ~..?.i.`...m.A.x
+    0070 - db 23 71 e0 9c 9d 68 ac-69 d1 ac f8 0d b6 79 04   .#q...h.i.....y.
+    0080 - 07 15 37 0f 59 58 c8 3f-32 46 1b b7 78 24 4e 09   ..7.YX.?2F..x$N.
+    0090 - 22 27 ad 1f 54 f0 ae 1c-ac c4 4d 42 09 9f 6e 33   "'..T.....MB..n3
+    00a0 - e0 d2 37 71 79 c0 78 5e-3f 2b 7f 22 75 8f e5 ae   ..7qy.x^?+."u...
+
+    Start Time: 1796565003
+    Timeout   : 7200 (sec)
+    Verify return code: 0 (ok)
+    Extended master secret: yes
+[..]

@@ -1,0 +1,4 @@
+sess_id: Bad format "nss"; must be one of:  pem der
+sess_id: Invalid format "nss" for option -inform
+sess_id: Use -help for summary.
+[..]

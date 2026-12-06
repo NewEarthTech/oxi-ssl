@@ -1,0 +1,3 @@
+s_client: Option -allow_no_dhe_kex does not take a value
+s_client: Use -help for summary.
+[..]

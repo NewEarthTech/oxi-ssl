@@ -137,6 +137,17 @@ pub fn suite_name(code: u16) -> Option<&'static str> {
         .or_else(|| Tls12CipherSuite::from_code(code).map(Tls12CipherSuite::openssl_name))
 }
 
+/// A suite code in the client's list as `s_server -brief`'s `Client cipher
+/// list` names it: a suite's name, or the renegotiation signalling value
+/// (RFC 5746 §3.3), which OpenSSL's client sends in place of the extension
+/// at security level 0.
+pub fn offered_suite_name(code: u16) -> Option<&'static str> {
+    match code {
+        0x00ff => Some("TLS_EMPTY_RENEGOTIATION_INFO_SCSV"),
+        _ => suite_name(code),
+    }
+}
+
 /// The signature schemes of TLS 1.2 the registry does not have.
 const OTHER_SIGALGS: [(u16, &str); 7] = [
     (0x0202, "dsa_sha1"),

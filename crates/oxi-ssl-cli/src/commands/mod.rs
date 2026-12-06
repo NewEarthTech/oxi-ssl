@@ -12,6 +12,7 @@ mod rand;
 mod random;
 mod s_client;
 mod s_server;
+mod sess_id;
 mod verify;
 mod version;
 mod x509;
@@ -19,6 +20,8 @@ mod x509;
 use oxi_ssl::hash::Algorithm;
 
 use crate::Io;
+use zeroize::Zeroizing;
+
 use crate::opts::{ParseError, Spec};
 
 /// One `oxi-ssl` subcommand.
@@ -74,6 +77,10 @@ pub const STANDARD: &[Command] = &[
     Command {
         name: "s_server",
         run: s_server::run,
+    },
+    Command {
+        name: "sess_id",
+        run: sess_id::run,
     },
     Command {
         name: "verify",
@@ -205,6 +212,47 @@ pub fn hex_pair(byte: u8) -> [u8; 2] {
         _ => b'a' + nibble - 10,
     };
     [digit(byte >> 4), digit(byte & 0x0f)]
+}
+
+/// `bytes` as the oracle's `pkeyutl -hexdump` and `sess_id -text` print
+/// them, each line after `indent` spaces: sixteen to a line after a
+/// four-digit hex offset, a `-` between the eighth and ninth, and the
+/// printable ASCII characters 57 columns in, `.` for the rest. The text of
+/// a derived secret is a secret too, so it is built in one wiped buffer of
+/// the size it needs, digit by digit.
+pub fn hexdump(bytes: &[u8], indent: usize) -> Zeroizing<String> {
+    let offset = |row: usize| format!("{:04x} - ", row * 16);
+    let size = bytes
+        .chunks(16)
+        .enumerate()
+        .map(|(row, line)| indent + offset(row).len() + 16 * 3 + 2 + line.len() + 1)
+        .sum();
+    let mut out = Zeroizing::new(String::with_capacity(size));
+    for (row, line) in bytes.chunks(16).enumerate() {
+        out.extend(std::iter::repeat_n(' ', indent));
+        out.push_str(&offset(row));
+        for column in 0..16 {
+            match line.get(column) {
+                Some(&byte) => {
+                    for digit in hex_pair(byte) {
+                        out.push(char::from(digit));
+                    }
+                    out.push(if column == 7 { '-' } else { ' ' });
+                }
+                None => out.push_str("   "),
+            }
+        }
+        out.push_str("  ");
+        for &byte in line {
+            out.push(if (0x20..0x7f).contains(&byte) {
+                char::from(byte)
+            } else {
+                '.'
+            });
+        }
+        out.push('\n');
+    }
+    out
 }
 
 /// The C library's text for an I/O error, as the oracle prints it: "No such

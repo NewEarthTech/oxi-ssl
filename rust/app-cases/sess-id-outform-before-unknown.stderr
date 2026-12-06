@@ -1,0 +1,3 @@
+sess_id: Bad format "b64"; must be one of:  pem der nss
+sess_id: Use -help for summary.
+[..]

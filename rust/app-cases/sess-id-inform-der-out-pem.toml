@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["sess_id", "-inform", "D", "-in", "sessions/4.1.1-tls12-id.der", "-outform", "P"]
+status.code = 0
+fs.sandbox = true
