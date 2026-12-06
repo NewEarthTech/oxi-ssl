@@ -1,6 +1,7 @@
 //! The command table and the dispatcher.
 
 mod dgst;
+mod dhparam;
 mod enc;
 mod genpkey;
 mod help;
@@ -41,6 +42,10 @@ pub const STANDARD: &[Command] = &[
     Command {
         name: "dgst",
         run: dgst::run,
+    },
+    Command {
+        name: "dhparam",
+        run: dhparam::run,
     },
     Command {
         name: "enc",

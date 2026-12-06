@@ -61,6 +61,7 @@ mod tests {
         let (code, out, err) = run(&["help"], b"");
         let names = [
             "dgst",
+            "dhparam",
             "enc",
             "genpkey",
             "help",
