@@ -1,0 +1,46 @@
+SSL-Session:
+    Protocol  : TLSv1.2
+    Cipher    : ECDHE-ECDSA-AES256-GCM-SHA384
+    Session-ID: AAF8CDCAEAB2FAD84082D0FCE0C4519F19436A4386A7D165032832513FAEF590
+    Session-ID-ctx: 
+    Master-Key: D7C0DF0122EE818FC495718A79F213B4D8439325EA75BA43EFB936C748FE9665AA023EEDCD3E15FF7827CB1369ECF4AB
+    PSK identity: None
+    PSK identity hint: None
+    SRP username: None
+    TLS session ticket lifetime hint: 7200 (seconds)
+    TLS session ticket:
+    0000 - df 49 77 f7 22 52 c0 78-1c d2 08 62 9c 0b 65 bc   .Iw."R.x...b..e.
+    0010 - 3c 3a e5 d3 35 65 7f 5a-6c a7 30 79 89 a5 67 31   <:..5e.Zl.0y..g1
+    0020 - 50 b7 48 28 89 f5 bf 8c-a2 38 43 5b e1 b6 1e 58   P.H(.....8C[...X
+    0030 - 6a bc c7 d8 c5 23 af ff-6c a3 21 cc aa 90 29 98   j....#..l.!...).
+    0040 - f3 06 d1 3f 19 c8 2f 3c-b2 2d a5 7f 7a 97 b0 79   ...?../<.-..z..y
+    0050 - f1 a0 97 06 9a cf 11 a1-60 d6 9f fa 34 5d cd 2c   ........`...4].,
+    0060 - f5 8f 79 21 70 85 8c ee-9d 86 4c a9 b6 bf 8e 1f   ..y!p.....L.....
+    0070 - c2 34 c8 1b 6b 0d b3 1a-93 9b 2a 03 fe 2a fc a5   .4..k.....*..*..
+    0080 - d7 03 a9 da 3b e0 fb 5b-b6 55 a8 8b 47 6e 7b 10   ....;..[.U..Gn{.
+    0090 - 11 e7 b8 79 91 02 09 58-02 9b c0 eb d5 7e 89 5b   ...y...X.....~.[
+    00a0 - a6 f2 88 f8 ec f8 a8 d3-5e 7d 77 3c 87 51 58 6d   ........^}w<.QXm
+
+    Start Time: 1796564996
+    Timeout   : 7200 (sec)
+    Verify return code: 0 (ok)
+    Extended master secret: yes
+-----BEGIN SSL SESSION PARAMETERS-----
+MIIC0AIBAQICAwMEAsAsBCCq+M3K6rL62ECC0PzgxFGfGUNqQ4an0WUDKDJRP671
+kAQw18DfASLugY/ElXGKefITtNhDkyXqdbpD77k2x0j+lmWqAj7tzT4V/3gnyxNp
+7PSroQYCBGsVaASiBAICHCCjggGVMIIBkTCCATigAwIBAgICIAAwCgYIKoZIzj0E
+AwIwFDESMBAGA1UEAwwJbG9jYWxob3N0MB4XDTI2MDEwMTAwMDAwMFoXDTM2MDEw
+MTAwMDAwMFowFDESMBAGA1UEAwwJbG9jYWxob3N0MFkwEwYHKoZIzj0CAQYIKoZI
+zj0DAQcDQgAEFgr0/uNQJcSI6dZo9iicqiriX8HTbMhVXS7pauhJJosssX0YjaTn
+GOTzKu2indR2OFUIO7quLeso1SAZ9bJyfqN6MHgwDAYDVR0TAQH/BAIwADAOBgNV
+HQ8BAf8EBAMCB4AwHQYDVR0lBBYwFAYIKwYBBQUHAwEGCCsGAQUFBwMCMBoGA1Ud
+EQQTMBGCCWxvY2FsaG9zdIcEfwAAATAdBgNVHQ4EFgQUYb+2JEPw/4iXpEGj+j2U
+Hl6FY5kwCgYIKoZIzj0EAwIDRwAwRAIgGmIhBTbTcMaZ+adPfg+pbtNE28kGhgcG
+n5e9KxdD4U4CIENufxHlP69YLOgCnQVZn8F0Ws5zNVKuJtofUgwWas89pAIEAKkE
+AgIcIKqBswSBsN9Jd/ciUsB4HNIIYpwLZbw8OuXTNWV/WmynMHmJpWcxULdIKIn1
+v4yiOENb4bYeWGq8x9jFI6//bKMhzKqQKZjzBtE/GcgvPLItpX96l7B58aCXBprP
+EaFg1p/6NF3NLPWPeSFwhYzunYZMqba/jh/CNMgbaw2zGpObKgP+Kvyl1wOp2jvg
++1u2VaiLR257EBHnuHmRAglYApvA69V+iVum8oj47Pio0159dzyHUVhtrQMCAQGz
+AwIBHQ==
+-----END SSL SESSION PARAMETERS-----
+[..]

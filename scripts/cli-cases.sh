@@ -22,6 +22,10 @@
 #   on both sides, so the line before still compares exactly and oxi-ssl must
 #   print the closing line too. A replay compares the normalized text
 #   exactly; a placeholder is not a wildcard.
+# - stack-connect: s_client prints the stack of a failed connect before its
+#   `connect:errno=N`. The stack and that line's head become one
+#   placeholder on both sides, so oxi-ssl must still print the line and its
+#   number.
 # - rand: a stream made only of lines that are hex or base64 of a length the
 #   rand cases ask for becomes one placeholder. A rand case must ask for a
 #   length listed here; a body of any other length stays literal and fails
@@ -33,7 +37,8 @@
 # makes the same files. It is snapshotted into rust/app-cases/files/keys/ and
 # copied into each case's folder before the case runs. The enc cases read
 # enc/ and the verify cases verify/, made the same way (enc_fixtures and
-# verify_fixtures below).
+# verify_fixtures below), and the sess_id cases sessions/, which holds files
+# kept as the oracles wrote them (session_fixtures below).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 fixtures=
@@ -59,6 +64,7 @@ line="(?:$(IFS='|'; echo "${bodies[*]}"))"
 rand_regex="\\A(?:$line\\n)*$line\\n?(?:\\[\\.\\.\\])?\\z"
 stack_regex='(?m)(?:^[0-9A-F]+:error:[^\n]*\n)*(?:\[\.\.\])?\z'
 stack_inner_regex='\n(?:[0-9A-F]+:error:[^\n]*\n)*[a-z]+: Error loading key'
+stack_connect_regex='(?m)^(?:[0-9A-F]+:error:[^\n]*\n)*connect:errno='
 
 # The digests dgst signs with an RSA key (PKCS#1 v1.5 has a DigestInfo for
 # each) and with an EC key (every digest but an XOF).
@@ -929,6 +935,197 @@ limbo_case() {
   rm -f "$out/cert.der"
 }
 
+# session_fixtures DIR: the session files the sess_id cases read, written
+# once by each oracle's `s_client -sess_out` and kept as written, as they
+# hold random session IDs, secrets, tickets, and start times. For each
+# oracle, 4.1.1 and 3.5.10:
+# - tls13: TLS 1.3 by ticket, with an ECDSA server certificate, ALPN h2,
+#   and 0-RTT allowed (s_server -early_data -alpn h2; s_client -servername
+#   localhost -alpn h2);
+# - tls12-ticket and tls12-id: TLS 1.2 with the same certificate, by ticket
+#   and by session ID (s_client -no_ticket);
+# - psk12-ticket and psk12-id: TLS 1.2 with the pre-shared key
+#   a1b2c3d4e5f60718293a4b5c6d7e8f90 and no certificate (s_server -nocert
+#   -psk_hint hint), by ticket and by session ID;
+# - psk13: TLS 1.3 with the same key as an external PSK, which OpenSSL saves
+#   with the verify result 1 since no certificate was checked.
+# 4.1.1-tls13.der and 4.1.1-tls12-id.der are two of them in DER, written by
+# the oracle's sess_id.
+session_fixtures() {
+  local dir=$1
+  mkdir -p "$dir"
+  cat >"$dir/4.1.1-tls13.pem" <<'PEM'
+-----BEGIN SSL SESSION PARAMETERS-----
+MIICTwIBAQICAwQEAhMCBCD6L9xhbLQZtcb3R/zzygTgg2CxRo1gglBgnklQ0rsJ
+DwQwI0fMltYrnj+PIhSPVeNhmzrmvpk3g+0upyKvyX4cQVFgI5mORkRCQjlLVUXU
+8sTOoQYCBGsVaAKiBAICHCCjggGVMIIBkTCCATigAwIBAgICIAAwCgYIKoZIzj0E
+AwIwFDESMBAGA1UEAwwJbG9jYWxob3N0MB4XDTI2MDEwMTAwMDAwMFoXDTM2MDEw
+MTAwMDAwMFowFDESMBAGA1UEAwwJbG9jYWxob3N0MFkwEwYHKoZIzj0CAQYIKoZI
+zj0DAQcDQgAEFgr0/uNQJcSI6dZo9iicqiriX8HTbMhVXS7pauhJJosssX0YjaTn
+GOTzKu2indR2OFUIO7quLeso1SAZ9bJyfqN6MHgwDAYDVR0TAQH/BAIwADAOBgNV
+HQ8BAf8EBAMCB4AwHQYDVR0lBBYwFAYIKwYBBQUHAwEGCCsGAQUFBwMCMBoGA1Ud
+EQQTMBGCCWxvY2FsaG9zdIcEfwAAATAdBgNVHQ4EFgQUYb+2JEPw/4iXpEGj+j2U
+Hl6FY5kwCgYIKoZIzj0EAwIDRwAwRAIgGmIhBTbTcMaZ+adPfg+pbtNE28kGhgcG
+n5e9KxdD4U4CIENufxHlP69YLOgCnQVZn8F0Ws5zNVKuJtofUgwWas89pAIEAKkE
+AgIcIKoiBCA79yKGYygLqVU4GE6nT7ghs4KQizB2jQkppNWIlcg+Aq4HAgUAkATr
+2a8EAgJAALAEBAJoMrMEAgIR7A==
+-----END SSL SESSION PARAMETERS-----
+PEM
+  cat >"$dir/4.1.1-tls12-ticket.pem" <<'PEM'
+-----BEGIN SSL SESSION PARAMETERS-----
+MIIC0AIBAQICAwMEAsAsBCCq+M3K6rL62ECC0PzgxFGfGUNqQ4an0WUDKDJRP671
+kAQw18DfASLugY/ElXGKefITtNhDkyXqdbpD77k2x0j+lmWqAj7tzT4V/3gnyxNp
+7PSroQYCBGsVaASiBAICHCCjggGVMIIBkTCCATigAwIBAgICIAAwCgYIKoZIzj0E
+AwIwFDESMBAGA1UEAwwJbG9jYWxob3N0MB4XDTI2MDEwMTAwMDAwMFoXDTM2MDEw
+MTAwMDAwMFowFDESMBAGA1UEAwwJbG9jYWxob3N0MFkwEwYHKoZIzj0CAQYIKoZI
+zj0DAQcDQgAEFgr0/uNQJcSI6dZo9iicqiriX8HTbMhVXS7pauhJJosssX0YjaTn
+GOTzKu2indR2OFUIO7quLeso1SAZ9bJyfqN6MHgwDAYDVR0TAQH/BAIwADAOBgNV
+HQ8BAf8EBAMCB4AwHQYDVR0lBBYwFAYIKwYBBQUHAwEGCCsGAQUFBwMCMBoGA1Ud
+EQQTMBGCCWxvY2FsaG9zdIcEfwAAATAdBgNVHQ4EFgQUYb+2JEPw/4iXpEGj+j2U
+Hl6FY5kwCgYIKoZIzj0EAwIDRwAwRAIgGmIhBTbTcMaZ+adPfg+pbtNE28kGhgcG
+n5e9KxdD4U4CIENufxHlP69YLOgCnQVZn8F0Ws5zNVKuJtofUgwWas89pAIEAKkE
+AgIcIKqBswSBsN9Jd/ciUsB4HNIIYpwLZbw8OuXTNWV/WmynMHmJpWcxULdIKIn1
+v4yiOENb4bYeWGq8x9jFI6//bKMhzKqQKZjzBtE/GcgvPLItpX96l7B58aCXBprP
+EaFg1p/6NF3NLPWPeSFwhYzunYZMqba/jh/CNMgbaw2zGpObKgP+Kvyl1wOp2jvg
++1u2VaiLR257EBHnuHmRAglYApvA69V+iVum8oj47Pio0159dzyHUVhtrQMCAQGz
+AwIBHQ==
+-----END SSL SESSION PARAMETERS-----
+PEM
+  cat >"$dir/4.1.1-tls12-id.pem" <<'PEM'
+-----BEGIN SSL SESSION PARAMETERS-----
+MIICFAIBAQICAwMEAsAsBCBQY7z/FHsyB1wZpwj+fT4UyjatJKEUYDj2y6vivqpo
+0gQwBBsmXPT0jG/osqwk1pHLVe1apr0J9neTjdF2S9ECXjeQBKL5SlrEm0U7LJHi
+9m6WoQYCBGsVaAWiBAICHCCjggGVMIIBkTCCATigAwIBAgICIAAwCgYIKoZIzj0E
+AwIwFDESMBAGA1UEAwwJbG9jYWxob3N0MB4XDTI2MDEwMTAwMDAwMFoXDTM2MDEw
+MTAwMDAwMFowFDESMBAGA1UEAwwJbG9jYWxob3N0MFkwEwYHKoZIzj0CAQYIKoZI
+zj0DAQcDQgAEFgr0/uNQJcSI6dZo9iicqiriX8HTbMhVXS7pauhJJosssX0YjaTn
+GOTzKu2indR2OFUIO7quLeso1SAZ9bJyfqN6MHgwDAYDVR0TAQH/BAIwADAOBgNV
+HQ8BAf8EBAMCB4AwHQYDVR0lBBYwFAYIKwYBBQUHAwEGCCsGAQUFBwMCMBoGA1Ud
+EQQTMBGCCWxvY2FsaG9zdIcEfwAAATAdBgNVHQ4EFgQUYb+2JEPw/4iXpEGj+j2U
+Hl6FY5kwCgYIKoZIzj0EAwIDRwAwRAIgGmIhBTbTcMaZ+adPfg+pbtNE28kGhgcG
+n5e9KxdD4U4CIENufxHlP69YLOgCnQVZn8F0Ws5zNVKuJtofUgwWas89pAIEAK0D
+AgEBswMCAR0=
+-----END SSL SESSION PARAMETERS-----
+PEM
+  cat >"$dir/4.1.1-psk12-ticket.pem" <<'PEM'
+-----BEGIN SSL SESSION PARAMETERS-----
+MIIBYgIBAQICAwMEAgCrBCBC/rtTNav0KUD922YIse6L8WK4jJZV6lng6BRAmbYG
+FAQwFqTnv/W3M2BOzK5sC6iKtzg468TV93o8UKrcNXlJ0Dn9MV0Q0SX2xzKOp5ty
+BxBMoQYCBGsVaAaiBAICHCCkAgQApwYEBGhpbnSoEQQPQ2xpZW50X2lkZW50aXR5
+qQQCAhwgqoHDBIHAWPVu4ghDn6TtUNYHMNRW9e+2bCNYA/r41/c7RHkUHq6KsbmC
+aqR+4PjrT9einGOxEJXbvuj8UVgNppi9ImUeg/d0piGNIn5zajjzjR1uovvoZ5Ju
+xZ6lmZKzFOa5FVEGUIy7PHsymz2OBpUreDGjarPZcKHO5irso/quogp7eYW3s82h
+ifI7o0dAwPrSzL2c/9JcJOGB8QVAx3cw6l7GsnrXQdTMI+iUMgP5Ghbjfy8HJPpS
+wA1oF288GBouK4wyrQMCAQGzAwIBAA==
+-----END SSL SESSION PARAMETERS-----
+PEM
+  cat >"$dir/4.1.1-psk12-id.pem" <<'PEM'
+-----BEGIN SSL SESSION PARAMETERS-----
+MIGWAgEBAgIDAwQCAKsEIP7jXcOZlaUZIwId1El2zpJWyf+C1Cu3LrQPSYc6T0Q4
+BDDci+BCiz2Ciok4yJlf+/Essf81g+rBvuNLr0fn+VqKYCweHUI0Sblq0aYpod4Q
+o8ChBgIEaxVoB6IEAgIcIKQCBACnBgQEaGludKgRBA9DbGllbnRfaWRlbnRpdHmt
+AwIBAbMDAgEA
+-----END SSL SESSION PARAMETERS-----
+PEM
+  cat >"$dir/4.1.1-psk13.pem" <<'PEM'
+-----BEGIN SSL SESSION PARAMETERS-----
+MIIBQAIBAQICAwQEAhMDBCApYiolkQWMZBND/UH8XQZPXZEjQ7MQj5Gknu7csZ+A
+PwQgagRg7oUANtV4utmzkrnEbHtx2L166w2rikWtNF161V2hBgIEaxVoCaIEAgIB
+MKQCBAClAwIBAakEAgIBMKqBwwSBwK3VZqMMvkzgWw36IPY0ueJf+HpFjnZNIWwN
+D7kbSpGvk/+T7FT0KQtrSv5AKmqX0HMU02LbBz62OHf9zaFDqVWTY5YKveNssDEL
+FGyWAOHtdsi/fGQX7TejDx+YoFaq+d3KG7psg+sMfRNiekE91gpC+OX2bg54f0wM
+pd6/joV4cyrDbHzN5yb1gLy+BVDfxOXfb+3q0EhXnbREa2p/F5FpmSG4eMWYA7hd
+/wwdWkY7GfWfriloFfpHBDnWeSI7664GAgRoYHbdswQCAhHs
+-----END SSL SESSION PARAMETERS-----
+PEM
+  cat >"$dir/3.5.10-tls13.pem" <<'PEM'
+-----BEGIN SSL SESSION PARAMETERS-----
+MIICTgIBAQICAwQEAhMCBCDIRiZ+8I/tEEGYPh3rEQkfp9Rn6MTY6xEkFUEetgz4
+SQQwSMYOGN8qetUSYNfR7StGHmXIukWgmm8S3EK2TrEKyhHIPF9DGga89a3Hk6ou
+ALWWoQYCBGsVaAqiBAICHCCjggGVMIIBkTCCATigAwIBAgICIAAwCgYIKoZIzj0E
+AwIwFDESMBAGA1UEAwwJbG9jYWxob3N0MB4XDTI2MDEwMTAwMDAwMFoXDTM2MDEw
+MTAwMDAwMFowFDESMBAGA1UEAwwJbG9jYWxob3N0MFkwEwYHKoZIzj0CAQYIKoZI
+zj0DAQcDQgAEFgr0/uNQJcSI6dZo9iicqiriX8HTbMhVXS7pauhJJosssX0YjaTn
+GOTzKu2indR2OFUIO7quLeso1SAZ9bJyfqN6MHgwDAYDVR0TAQH/BAIwADAOBgNV
+HQ8BAf8EBAMCB4AwHQYDVR0lBBYwFAYIKwYBBQUHAwEGCCsGAQUFBwMCMBoGA1Ud
+EQQTMBGCCWxvY2FsaG9zdIcEfwAAATAdBgNVHQ4EFgQUYb+2JEPw/4iXpEGj+j2U
+Hl6FY5kwCgYIKoZIzj0EAwIDRwAwRAIgGmIhBTbTcMaZ+adPfg+pbtNE28kGhgcG
+n5e9KxdD4U4CIENufxHlP69YLOgCnQVZn8F0Ws5zNVKuJtofUgwWas89pAIEAKkE
+AgIcIKoiBCDexV3JYLSEm5ydGOipmoyqQtjybqPIOIJNG4PvkQtrj64GAgQnHVQm
+rwQCAkAAsAQEAmgyswQCAhHs
+-----END SSL SESSION PARAMETERS-----
+PEM
+  cat >"$dir/3.5.10-tls12-ticket.pem" <<'PEM'
+-----BEGIN SSL SESSION PARAMETERS-----
+MIIC0AIBAQICAwMEAsAsBCDv2R4TBqtPMlE+jlgdpCHhkoPKYVYAaFfbmWK9omKf
+4AQwb/U7xHdEoGqlyjW1I6O8yun1gHaJpGMGYn3IPcle0bVkPpSemVpNqp6Mgme6
+GWiXoQYCBGsVaAuiBAICHCCjggGVMIIBkTCCATigAwIBAgICIAAwCgYIKoZIzj0E
+AwIwFDESMBAGA1UEAwwJbG9jYWxob3N0MB4XDTI2MDEwMTAwMDAwMFoXDTM2MDEw
+MTAwMDAwMFowFDESMBAGA1UEAwwJbG9jYWxob3N0MFkwEwYHKoZIzj0CAQYIKoZI
+zj0DAQcDQgAEFgr0/uNQJcSI6dZo9iicqiriX8HTbMhVXS7pauhJJosssX0YjaTn
+GOTzKu2indR2OFUIO7quLeso1SAZ9bJyfqN6MHgwDAYDVR0TAQH/BAIwADAOBgNV
+HQ8BAf8EBAMCB4AwHQYDVR0lBBYwFAYIKwYBBQUHAwEGCCsGAQUFBwMCMBoGA1Ud
+EQQTMBGCCWxvY2FsaG9zdIcEfwAAATAdBgNVHQ4EFgQUYb+2JEPw/4iXpEGj+j2U
+Hl6FY5kwCgYIKoZIzj0EAwIDRwAwRAIgGmIhBTbTcMaZ+adPfg+pbtNE28kGhgcG
+n5e9KxdD4U4CIENufxHlP69YLOgCnQVZn8F0Ws5zNVKuJtofUgwWas89pAIEAKkE
+AgIcIKqBswSBsMliw4IyV3BDHPanXtgnTQXuqgTRZHSDqOTE0JDFPpmCWvyQIKPH
+7oLc/qynauRYOjt/Z42DbzcdpmMyxndxQqOzNy2cpJzjM3Vwq8ZJRN+yOYEBGRoW
+/o1yqVUx2Dhr0n6dED+FafdgoALYbeBBg3jbI3HgnJ1orGnRrPgNtnkEBxU3D1lY
+yD8yRhu3eCROCSInrR9U8K4crMRNQgmfbjPg0jdxecB4Xj8rfyJ1j+WurQMCAQGz
+AwIBHQ==
+-----END SSL SESSION PARAMETERS-----
+PEM
+  cat >"$dir/3.5.10-tls12-id.pem" <<'PEM'
+-----BEGIN SSL SESSION PARAMETERS-----
+MIICFAIBAQICAwMEAsAsBCDN/fxGv9LqxxO8itgjeFeAImLbPXNRKVrlU9Inynx9
+rwQwVxVGTNM1XIi6lM537LK9SmTlX/LH1srsBgBQj0ifg+UyJYRrmbjFombLEaUh
+4SsHoQYCBGsVaA2iBAICHCCjggGVMIIBkTCCATigAwIBAgICIAAwCgYIKoZIzj0E
+AwIwFDESMBAGA1UEAwwJbG9jYWxob3N0MB4XDTI2MDEwMTAwMDAwMFoXDTM2MDEw
+MTAwMDAwMFowFDESMBAGA1UEAwwJbG9jYWxob3N0MFkwEwYHKoZIzj0CAQYIKoZI
+zj0DAQcDQgAEFgr0/uNQJcSI6dZo9iicqiriX8HTbMhVXS7pauhJJosssX0YjaTn
+GOTzKu2indR2OFUIO7quLeso1SAZ9bJyfqN6MHgwDAYDVR0TAQH/BAIwADAOBgNV
+HQ8BAf8EBAMCB4AwHQYDVR0lBBYwFAYIKwYBBQUHAwEGCCsGAQUFBwMCMBoGA1Ud
+EQQTMBGCCWxvY2FsaG9zdIcEfwAAATAdBgNVHQ4EFgQUYb+2JEPw/4iXpEGj+j2U
+Hl6FY5kwCgYIKoZIzj0EAwIDRwAwRAIgGmIhBTbTcMaZ+adPfg+pbtNE28kGhgcG
+n5e9KxdD4U4CIENufxHlP69YLOgCnQVZn8F0Ws5zNVKuJtofUgwWas89pAIEAK0D
+AgEBswMCAR0=
+-----END SSL SESSION PARAMETERS-----
+PEM
+  cat >"$dir/3.5.10-psk12-ticket.pem" <<'PEM'
+-----BEGIN SSL SESSION PARAMETERS-----
+MIIBYgIBAQICAwMEAgCrBCB7USBHSE76EYZGly7inA/FcHwor6gUB7PiPZ5LBQej
+/gQw1Qx+NUV3bEgD8HJDrGyxDrG+cvFjGoSXiF50vDd4mOSpYoLcNs70HYXTSfwr
+oTWXoQYCBGsVaA6iBAICHCCkAgQApwYEBGhpbnSoEQQPQ2xpZW50X2lkZW50aXR5
+qQQCAhwgqoHDBIHACMhEQJfsmHr2/S9QCJK3CrDUwGhe61usx9krMPTWICc6BNLI
+XzXoyUEVNRid9Vl9QoXfC/tBoXHsw/gjgdNCxtx1b9RkiI+HBgav4gOAISo21JIc
+4WktlzLBVL80QN2iySSgBPV6OgTF624S20ki4crkM+Lj7F4Tz4dO/CBzHJjE9LIF
+5PvfgHB4lSJYMyQDrmGZqaBzRDg6xSBObvq3eUgnoreGnvRT4Ax9zY01rK93KZz2
+pggIFRAHkN20pOu5rQMCAQGzAwIBAA==
+-----END SSL SESSION PARAMETERS-----
+PEM
+  cat >"$dir/3.5.10-psk12-id.pem" <<'PEM'
+-----BEGIN SSL SESSION PARAMETERS-----
+MIGWAgEBAgIDAwQCAKsEIESzkKu5/OW175K0LjazMGCQNIkhEUi8l0Rsckgy72kU
+BDC9t51kaZk9T9PwTZv7cLkDhXdm9qKI1WRRV9sCr8zr2jdEeVI0IG8KbdfyQzID
+QGyhBgIEaxVoD6IEAgIcIKQCBACnBgQEaGludKgRBA9DbGllbnRfaWRlbnRpdHmt
+AwIBAbMDAgEA
+-----END SSL SESSION PARAMETERS-----
+PEM
+  cat >"$dir/3.5.10-psk13.pem" <<'PEM'
+-----BEGIN SSL SESSION PARAMETERS-----
+MIIBQQIBAQICAwQEAhMDBCDQXxFKOjnuNjXT/QV7nRH9HGuX5els1OOPoTgle4VL
+NwQgEnR83cwPP4xHm4LMEy6tz9AQh2QcEAF0dJy/vZ7Vl52hBgIEaxVoEaIEAgIB
+MKQCBAClAwIBAakEAgIBMKqBwwSBwEHCwKhBElDDfDZZgSbH9fPTeRPQ8OLJj4XT
+wccCWHr2y2XxcPIatZS0TcUFUaFijQcZtJa/GGRkYZLIr3M+yKdfw+xbvs7JxOpl
+b6g/IVCatVI/SUZ8ZgMJUw/8wJdOvz05JZKAv9Y/TTVvJRtNaWlN4TYkORwn83tx
+FLhnEanVC2pG+BNgjLZzbSIBgJW7Zo5E3LH5cxg2t0SEopIbnZJHGB0ruawz/mKV
+2bX/Gha5h4dUVLnGFbHyux/NUA+zna4HAgUA5J8yArMEAgIR7A==
+-----END SSL SESSION PARAMETERS-----
+PEM
+  "$oracle" sess_id -in "$dir/4.1.1-tls13.pem" -outform DER -out "$dir/4.1.1-tls13.der"
+  "$oracle" sess_id -in "$dir/4.1.1-tls12-id.pem" -outform DER -out "$dir/4.1.1-tls12-id.der"
+}
+
 # --fixtures DIR [ORACLE]: make the fixture folders in DIR and stop, for a
 # test that runs both binaries over the same files.
 if [ -n "$fixtures" ]; then
@@ -936,6 +1133,7 @@ if [ -n "$fixtures" ]; then
   key_fixtures "$fixtures/keys" </dev/null
   enc_fixtures "$fixtures/enc" </dev/null
   verify_fixtures "$fixtures/verify" </dev/null
+  session_fixtures "$fixtures/sessions"
   exit 0
 fi
 
@@ -945,6 +1143,7 @@ export OPENSSL_CONF=/dev/null
 key_fixtures "$work/keys" </dev/null
 enc_fixtures "$work/enc" </dev/null
 verify_fixtures "$work/verify" </dev/null
+session_fixtures "$work/sessions"
 "$oracle" pkeyutl -verify -inkey "$work/keys/P-256.pub" -pubin -in "$work/keys/P-256.digest" \
   -sigfile "$work/keys/P-256.sig" >/dev/null
 rust-anything app record "$work" --no-traps \
@@ -952,9 +1151,11 @@ rust-anything app record "$work" --no-traps \
   --fresh keys \
   --fresh enc \
   --fresh verify \
+  --fresh sessions \
   --normalize "rand=$rand_regex" \
   --normalize "stack=$stack_regex" \
   --normalize "stack-inner=$stack_inner_regex" \
+  --normalize "stack-connect=$stack_connect_regex" \
   -- "$oracle"
 
 find "$cases" -mindepth 1 -maxdepth 1 \

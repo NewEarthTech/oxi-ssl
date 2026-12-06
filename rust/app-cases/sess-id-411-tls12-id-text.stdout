@@ -1,0 +1,14 @@
+SSL-Session:
+    Protocol  : TLSv1.2
+    Cipher    : ECDHE-ECDSA-AES256-GCM-SHA384
+    Session-ID: 5063BCFF147B32075C19A708FE7D3E14CA36AD24A1146038F6CBABE2BEAA68D2
+    Session-ID-ctx: 
+    Master-Key: 041B265CF4F48C6FE8B2AC24D691CB55ED5AA6BD09F677938DD1764BD1025E379004A2F94A5AC49B453B2C91E2F66E96
+    PSK identity: None
+    PSK identity hint: None
+    SRP username: None
+    Start Time: 1796564997
+    Timeout   : 7200 (sec)
+    Verify return code: 0 (ok)
+    Extended master secret: yes
+[..]

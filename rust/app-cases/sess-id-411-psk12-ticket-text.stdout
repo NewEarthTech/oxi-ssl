@@ -1,0 +1,29 @@
+SSL-Session:
+    Protocol  : TLSv1.2
+    Cipher    : DHE-PSK-AES256-GCM-SHA384
+    Session-ID: 42FEBB5335ABF42940FDDB6608B1EE8BF162B88C9655EA59E0E8144099B60614
+    Session-ID-ctx: 
+    Master-Key: 16A4E7BFF5B733604ECCAE6C0BA88AB73838EBC4D5F77A3C50AADC357949D039FD315D10D125F6C7328EA79B7207104C
+    PSK identity: Client_identity
+    PSK identity hint: hint
+    SRP username: None
+    TLS session ticket lifetime hint: 7200 (seconds)
+    TLS session ticket:
+    0000 - 58 f5 6e e2 08 43 9f a4-ed 50 d6 07 30 d4 56 f5   X.n..C...P..0.V.
+    0010 - ef b6 6c 23 58 03 fa f8-d7 f7 3b 44 79 14 1e ae   ..l#X.....;Dy...
+    0020 - 8a b1 b9 82 6a a4 7e e0-f8 eb 4f d7 a2 9c 63 b1   ....j.~...O...c.
+    0030 - 10 95 db be e8 fc 51 58-0d a6 98 bd 22 65 1e 83   ......QX...."e..
+    0040 - f7 74 a6 21 8d 22 7e 73-6a 38 f3 8d 1d 6e a2 fb   .t.!."~sj8...n..
+    0050 - e8 67 92 6e c5 9e a5 99-92 b3 14 e6 b9 15 51 06   .g.n..........Q.
+    0060 - 50 8c bb 3c 7b 32 9b 3d-8e 06 95 2b 78 31 a3 6a   P..<{2.=...+x1.j
+    0070 - b3 d9 70 a1 ce e6 2a ec-a3 fa ae a2 0a 7b 79 85   ..p...*......{y.
+    0080 - b7 b3 cd a1 89 f2 3b a3-47 40 c0 fa d2 cc bd 9c   ......;.G@......
+    0090 - ff d2 5c 24 e1 81 f1 05-40 c7 77 30 ea 5e c6 b2   ..\$....@.w0.^..
+    00a0 - 7a d7 41 d4 cc 23 e8 94-32 03 f9 1a 16 e3 7f 2f   z.A..#..2....../
+    00b0 - 07 24 fa 52 c0 0d 68 17-6f 3c 18 1a 2e 2b 8c 32   .$.R..h.o<...+.2
+
+    Start Time: 1796564998
+    Timeout   : 7200 (sec)
+    Verify return code: 0 (ok)
+    Extended master secret: yes
+[..]

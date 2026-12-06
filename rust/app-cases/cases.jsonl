@@ -2948,3 +2948,129 @@
 {"name": "s_server-alpn-empty", "args": ["s_server", "-nocert", "-alpn", ""]}
 {"name": "s_server-keylogfile-unwritable", "args": ["s_server", "-nocert", "-keylogfile", "nonexistent/x"]}
 {"name": "s_server-early-data-with-rev", "args": ["s_server", "-early_data", "-rev"]}
+{"name": "s_client-sess-out", "args": ["s_client", "-sess_out", "session.pem", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-sess-in", "args": ["s_client", "-sess_in", "session.pem", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-early-data", "args": ["s_client", "-early_data", "early.txt", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-sess-in-not-a-session", "args": ["s_client", "-sess_in", "verify/root.pem", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-sess-in-tls13", "args": ["s_client", "-sess_in", "sessions/4.1.1-tls13.pem", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-sess-in-tls12-id", "args": ["s_client", "-brief", "-sess_in", "sessions/3.5.10-tls12-id.pem", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-sess-in-psk13", "args": ["s_client", "-sess_in", "sessions/4.1.1-psk13.pem", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-sess-in-der", "args": ["s_client", "-sess_in", "sessions/4.1.1-tls13.der", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-keylog-before-sess-in", "args": ["s_client", "-sess_in", "session.pem", "-keylogfile", "nonexistent/x", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-sess-in-before-servername-empty", "args": ["s_client", "-sess_in", "session.pem", "-servername", "", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-cafile-before-servername-empty", "args": ["s_client", "-servername", "", "-CAfile", "nonexistent.pem", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-keylog-before-servername-empty", "args": ["s_client", "-servername", "", "-keylogfile", "nonexistent/x", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-early-data-missing-file", "args": ["s_client", "-early_data", "early.txt", "-sess_in", "sessions/4.1.1-tls13.pem", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-sess-out-unwritable", "args": ["s_client", "-sess_out", "nonexistent/x.pem", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-sess-in-needs-value", "args": ["s_client", "-sess_in"]}
+{"name": "s_server-Verify-depth-line-required", "args": ["s_server", "-Verify", "1", "-cert", "nonexistent.pem"]}
+{"name": "s_server-verify-depth-line", "args": ["s_server", "-verify", "2", "-cert", "nonexistent.pem"]}
+{"name": "s_server-verify-depth-line-after-brief", "args": ["s_server", "-brief", "-verify", "2", "-cert", "nonexistent.pem"]}
+{"name": "s_server-verify-depth-line-before-quiet", "args": ["s_server", "-Verify", "3", "-quiet", "-cert", "nonexistent.pem"]}
+{"name": "s_server-nocert-psk-keylogfile-unwritable", "args": ["s_server", "-nocert", "-psk", "a1b2c3d4", "-keylogfile", "nonexistent/x"]}
+{"name": "sess_id-411-tls13-text", "args": ["sess_id", "-in", "sessions/4.1.1-tls13.pem", "-text", "-noout"]}
+{"name": "sess_id-411-tls13-pem", "args": ["sess_id", "-in", "sessions/4.1.1-tls13.pem"]}
+{"name": "sess_id-411-tls13-der", "args": ["sess_id", "-in", "sessions/4.1.1-tls13.pem", "-outform", "DER", "-out", "session.der"]}
+{"name": "sess_id-411-tls13-nss", "args": ["sess_id", "-in", "sessions/4.1.1-tls13.pem", "-outform", "NSS"]}
+{"name": "sess_id-411-tls13-cert", "args": ["sess_id", "-in", "sessions/4.1.1-tls13.pem", "-cert"]}
+{"name": "sess_id-411-tls13-context", "args": ["sess_id", "-in", "sessions/4.1.1-tls13.pem", "-context", "oxi-ssl", "-text"]}
+{"name": "sess_id-411-tls12-ticket-text", "args": ["sess_id", "-in", "sessions/4.1.1-tls12-ticket.pem", "-text", "-noout"]}
+{"name": "sess_id-411-tls12-ticket-pem", "args": ["sess_id", "-in", "sessions/4.1.1-tls12-ticket.pem"]}
+{"name": "sess_id-411-tls12-ticket-der", "args": ["sess_id", "-in", "sessions/4.1.1-tls12-ticket.pem", "-outform", "DER", "-out", "session.der"]}
+{"name": "sess_id-411-tls12-ticket-nss", "args": ["sess_id", "-in", "sessions/4.1.1-tls12-ticket.pem", "-outform", "NSS"]}
+{"name": "sess_id-411-tls12-ticket-cert", "args": ["sess_id", "-in", "sessions/4.1.1-tls12-ticket.pem", "-cert"]}
+{"name": "sess_id-411-tls12-ticket-context", "args": ["sess_id", "-in", "sessions/4.1.1-tls12-ticket.pem", "-context", "oxi-ssl", "-text"]}
+{"name": "sess_id-411-tls12-id-text", "args": ["sess_id", "-in", "sessions/4.1.1-tls12-id.pem", "-text", "-noout"]}
+{"name": "sess_id-411-tls12-id-pem", "args": ["sess_id", "-in", "sessions/4.1.1-tls12-id.pem"]}
+{"name": "sess_id-411-tls12-id-der", "args": ["sess_id", "-in", "sessions/4.1.1-tls12-id.pem", "-outform", "DER", "-out", "session.der"]}
+{"name": "sess_id-411-tls12-id-nss", "args": ["sess_id", "-in", "sessions/4.1.1-tls12-id.pem", "-outform", "NSS"]}
+{"name": "sess_id-411-tls12-id-cert", "args": ["sess_id", "-in", "sessions/4.1.1-tls12-id.pem", "-cert"]}
+{"name": "sess_id-411-tls12-id-context", "args": ["sess_id", "-in", "sessions/4.1.1-tls12-id.pem", "-context", "oxi-ssl", "-text"]}
+{"name": "sess_id-411-psk12-ticket-text", "args": ["sess_id", "-in", "sessions/4.1.1-psk12-ticket.pem", "-text", "-noout"]}
+{"name": "sess_id-411-psk12-ticket-pem", "args": ["sess_id", "-in", "sessions/4.1.1-psk12-ticket.pem"]}
+{"name": "sess_id-411-psk12-ticket-der", "args": ["sess_id", "-in", "sessions/4.1.1-psk12-ticket.pem", "-outform", "DER", "-out", "session.der"]}
+{"name": "sess_id-411-psk12-ticket-nss", "args": ["sess_id", "-in", "sessions/4.1.1-psk12-ticket.pem", "-outform", "NSS"]}
+{"name": "sess_id-411-psk12-ticket-cert", "args": ["sess_id", "-in", "sessions/4.1.1-psk12-ticket.pem", "-cert"]}
+{"name": "sess_id-411-psk12-ticket-context", "args": ["sess_id", "-in", "sessions/4.1.1-psk12-ticket.pem", "-context", "oxi-ssl", "-text"]}
+{"name": "sess_id-411-psk12-id-text", "args": ["sess_id", "-in", "sessions/4.1.1-psk12-id.pem", "-text", "-noout"]}
+{"name": "sess_id-411-psk12-id-pem", "args": ["sess_id", "-in", "sessions/4.1.1-psk12-id.pem"]}
+{"name": "sess_id-411-psk12-id-der", "args": ["sess_id", "-in", "sessions/4.1.1-psk12-id.pem", "-outform", "DER", "-out", "session.der"]}
+{"name": "sess_id-411-psk12-id-nss", "args": ["sess_id", "-in", "sessions/4.1.1-psk12-id.pem", "-outform", "NSS"]}
+{"name": "sess_id-411-psk12-id-cert", "args": ["sess_id", "-in", "sessions/4.1.1-psk12-id.pem", "-cert"]}
+{"name": "sess_id-411-psk12-id-context", "args": ["sess_id", "-in", "sessions/4.1.1-psk12-id.pem", "-context", "oxi-ssl", "-text"]}
+{"name": "sess_id-411-psk13-text", "args": ["sess_id", "-in", "sessions/4.1.1-psk13.pem", "-text", "-noout"]}
+{"name": "sess_id-411-psk13-pem", "args": ["sess_id", "-in", "sessions/4.1.1-psk13.pem"]}
+{"name": "sess_id-411-psk13-der", "args": ["sess_id", "-in", "sessions/4.1.1-psk13.pem", "-outform", "DER", "-out", "session.der"]}
+{"name": "sess_id-411-psk13-nss", "args": ["sess_id", "-in", "sessions/4.1.1-psk13.pem", "-outform", "NSS"]}
+{"name": "sess_id-411-psk13-cert", "args": ["sess_id", "-in", "sessions/4.1.1-psk13.pem", "-cert"]}
+{"name": "sess_id-411-psk13-context", "args": ["sess_id", "-in", "sessions/4.1.1-psk13.pem", "-context", "oxi-ssl", "-text"]}
+{"name": "sess_id-3510-tls13-text", "args": ["sess_id", "-in", "sessions/3.5.10-tls13.pem", "-text", "-noout"]}
+{"name": "sess_id-3510-tls13-pem", "args": ["sess_id", "-in", "sessions/3.5.10-tls13.pem"]}
+{"name": "sess_id-3510-tls13-der", "args": ["sess_id", "-in", "sessions/3.5.10-tls13.pem", "-outform", "DER", "-out", "session.der"]}
+{"name": "sess_id-3510-tls13-nss", "args": ["sess_id", "-in", "sessions/3.5.10-tls13.pem", "-outform", "NSS"]}
+{"name": "sess_id-3510-tls13-cert", "args": ["sess_id", "-in", "sessions/3.5.10-tls13.pem", "-cert"]}
+{"name": "sess_id-3510-tls13-context", "args": ["sess_id", "-in", "sessions/3.5.10-tls13.pem", "-context", "oxi-ssl", "-text"]}
+{"name": "sess_id-3510-tls12-ticket-text", "args": ["sess_id", "-in", "sessions/3.5.10-tls12-ticket.pem", "-text", "-noout"]}
+{"name": "sess_id-3510-tls12-ticket-pem", "args": ["sess_id", "-in", "sessions/3.5.10-tls12-ticket.pem"]}
+{"name": "sess_id-3510-tls12-ticket-der", "args": ["sess_id", "-in", "sessions/3.5.10-tls12-ticket.pem", "-outform", "DER", "-out", "session.der"]}
+{"name": "sess_id-3510-tls12-ticket-nss", "args": ["sess_id", "-in", "sessions/3.5.10-tls12-ticket.pem", "-outform", "NSS"]}
+{"name": "sess_id-3510-tls12-ticket-cert", "args": ["sess_id", "-in", "sessions/3.5.10-tls12-ticket.pem", "-cert"]}
+{"name": "sess_id-3510-tls12-ticket-context", "args": ["sess_id", "-in", "sessions/3.5.10-tls12-ticket.pem", "-context", "oxi-ssl", "-text"]}
+{"name": "sess_id-3510-tls12-id-text", "args": ["sess_id", "-in", "sessions/3.5.10-tls12-id.pem", "-text", "-noout"]}
+{"name": "sess_id-3510-tls12-id-pem", "args": ["sess_id", "-in", "sessions/3.5.10-tls12-id.pem"]}
+{"name": "sess_id-3510-tls12-id-der", "args": ["sess_id", "-in", "sessions/3.5.10-tls12-id.pem", "-outform", "DER", "-out", "session.der"]}
+{"name": "sess_id-3510-tls12-id-nss", "args": ["sess_id", "-in", "sessions/3.5.10-tls12-id.pem", "-outform", "NSS"]}
+{"name": "sess_id-3510-tls12-id-cert", "args": ["sess_id", "-in", "sessions/3.5.10-tls12-id.pem", "-cert"]}
+{"name": "sess_id-3510-tls12-id-context", "args": ["sess_id", "-in", "sessions/3.5.10-tls12-id.pem", "-context", "oxi-ssl", "-text"]}
+{"name": "sess_id-3510-psk12-ticket-text", "args": ["sess_id", "-in", "sessions/3.5.10-psk12-ticket.pem", "-text", "-noout"]}
+{"name": "sess_id-3510-psk12-ticket-pem", "args": ["sess_id", "-in", "sessions/3.5.10-psk12-ticket.pem"]}
+{"name": "sess_id-3510-psk12-ticket-der", "args": ["sess_id", "-in", "sessions/3.5.10-psk12-ticket.pem", "-outform", "DER", "-out", "session.der"]}
+{"name": "sess_id-3510-psk12-ticket-nss", "args": ["sess_id", "-in", "sessions/3.5.10-psk12-ticket.pem", "-outform", "NSS"]}
+{"name": "sess_id-3510-psk12-ticket-cert", "args": ["sess_id", "-in", "sessions/3.5.10-psk12-ticket.pem", "-cert"]}
+{"name": "sess_id-3510-psk12-ticket-context", "args": ["sess_id", "-in", "sessions/3.5.10-psk12-ticket.pem", "-context", "oxi-ssl", "-text"]}
+{"name": "sess_id-3510-psk12-id-text", "args": ["sess_id", "-in", "sessions/3.5.10-psk12-id.pem", "-text", "-noout"]}
+{"name": "sess_id-3510-psk12-id-pem", "args": ["sess_id", "-in", "sessions/3.5.10-psk12-id.pem"]}
+{"name": "sess_id-3510-psk12-id-der", "args": ["sess_id", "-in", "sessions/3.5.10-psk12-id.pem", "-outform", "DER", "-out", "session.der"]}
+{"name": "sess_id-3510-psk12-id-nss", "args": ["sess_id", "-in", "sessions/3.5.10-psk12-id.pem", "-outform", "NSS"]}
+{"name": "sess_id-3510-psk12-id-cert", "args": ["sess_id", "-in", "sessions/3.5.10-psk12-id.pem", "-cert"]}
+{"name": "sess_id-3510-psk12-id-context", "args": ["sess_id", "-in", "sessions/3.5.10-psk12-id.pem", "-context", "oxi-ssl", "-text"]}
+{"name": "sess_id-3510-psk13-text", "args": ["sess_id", "-in", "sessions/3.5.10-psk13.pem", "-text", "-noout"]}
+{"name": "sess_id-3510-psk13-pem", "args": ["sess_id", "-in", "sessions/3.5.10-psk13.pem"]}
+{"name": "sess_id-3510-psk13-der", "args": ["sess_id", "-in", "sessions/3.5.10-psk13.pem", "-outform", "DER", "-out", "session.der"]}
+{"name": "sess_id-3510-psk13-nss", "args": ["sess_id", "-in", "sessions/3.5.10-psk13.pem", "-outform", "NSS"]}
+{"name": "sess_id-3510-psk13-cert", "args": ["sess_id", "-in", "sessions/3.5.10-psk13.pem", "-cert"]}
+{"name": "sess_id-3510-psk13-context", "args": ["sess_id", "-in", "sessions/3.5.10-psk13.pem", "-context", "oxi-ssl", "-text"]}
+{"name": "sess_id-inform-der", "args": ["sess_id", "-inform", "DER", "-in", "sessions/4.1.1-tls13.der", "-text", "-noout"]}
+{"name": "sess_id-inform-der-out-pem", "args": ["sess_id", "-inform", "D", "-in", "sessions/4.1.1-tls12-id.der", "-outform", "P"]}
+{"name": "sess_id-cert-der", "args": ["sess_id", "-in", "sessions/4.1.1-tls12-id.pem", "-cert", "-outform", "DER", "-out", "cert.der"]}
+{"name": "sess_id-cert-none-text", "args": ["sess_id", "-in", "sessions/4.1.1-psk12-id.pem", "-cert", "-text", "-noout"]}
+{"name": "sess_id-cert-none-der", "args": ["sess_id", "-in", "sessions/4.1.1-psk12-id.pem", "-cert", "-outform", "DER"]}
+{"name": "sess_id-cert-noout", "args": ["sess_id", "-in", "sessions/4.1.1-tls13.pem", "-cert", "-noout"]}
+{"name": "sess_id-cert-nss", "args": ["sess_id", "-in", "sessions/4.1.1-tls13.pem", "-cert", "-outform", "NSS"]}
+{"name": "sess_id-noout", "args": ["sess_id", "-in", "sessions/4.1.1-tls13.pem", "-noout"]}
+{"name": "sess_id-text-out", "args": ["sess_id", "-in", "sessions/4.1.1-tls12-ticket.pem", "-text", "-out", "session.txt"]}
+{"name": "sess_id-text-der-out", "args": ["sess_id", "-in", "sessions/4.1.1-psk12-id.pem", "-text", "-outform", "DER", "-out", "session.bin"]}
+{"name": "sess_id-context-empty", "args": ["sess_id", "-in", "sessions/4.1.1-tls12-id.pem", "-context", "", "-text"]}
+{"name": "sess_id-context-32", "args": ["sess_id", "-in", "sessions/4.1.1-tls12-id.pem", "-context", "0123456789abcdef0123456789abcdef", "-text", "-noout"]}
+{"name": "sess_id-context-too-long", "args": ["sess_id", "-in", "sessions/4.1.1-tls12-id.pem", "-context", "0123456789abcdef0123456789abcdef!"]}
+{"name": "sess_id-context-too-long-after-missing-in", "args": ["sess_id", "-in", "sessions/missing.pem", "-context", "0123456789abcdef0123456789abcdef!"]}
+{"name": "sess_id-context-too-long-before-out", "args": ["sess_id", "-in", "sessions/4.1.1-tls12-id.pem", "-out", "no/such/dir/x", "-context", "0123456789abcdef0123456789abcdef!"]}
+{"name": "sess_id-out-unwritable", "args": ["sess_id", "-in", "sessions/4.1.1-tls12-id.pem", "-out", "no/such/dir/x"]}
+{"name": "sess_id-in-missing", "args": ["sess_id", "-in", "sessions/missing.pem"]}
+{"name": "sess_id-stdin", "args": ["sess_id", "-text", "-noout"], "stdin": "-----BEGIN SSL SESSION PARAMETERS-----\nMIIC0AIBAQICAwMEAsAsBCCq+M3K6rL62ECC0PzgxFGfGUNqQ4an0WUDKDJRP671\nkAQw18DfASLugY/ElXGKefITtNhDkyXqdbpD77k2x0j+lmWqAj7tzT4V/3gnyxNp\n7PSroQYCBGsVaASiBAICHCCjggGVMIIBkTCCATigAwIBAgICIAAwCgYIKoZIzj0E\nAwIwFDESMBAGA1UEAwwJbG9jYWxob3N0MB4XDTI2MDEwMTAwMDAwMFoXDTM2MDEw\nMTAwMDAwMFowFDESMBAGA1UEAwwJbG9jYWxob3N0MFkwEwYHKoZIzj0CAQYIKoZI\nzj0DAQcDQgAEFgr0/uNQJcSI6dZo9iicqiriX8HTbMhVXS7pauhJJosssX0YjaTn\nGOTzKu2indR2OFUIO7quLeso1SAZ9bJyfqN6MHgwDAYDVR0TAQH/BAIwADAOBgNV\nHQ8BAf8EBAMCB4AwHQYDVR0lBBYwFAYIKwYBBQUHAwEGCCsGAQUFBwMCMBoGA1Ud\nEQQTMBGCCWxvY2FsaG9zdIcEfwAAATAdBgNVHQ4EFgQUYb+2JEPw/4iXpEGj+j2U\nHl6FY5kwCgYIKoZIzj0EAwIDRwAwRAIgGmIhBTbTcMaZ+adPfg+pbtNE28kGhgcG\nn5e9KxdD4U4CIENufxHlP69YLOgCnQVZn8F0Ws5zNVKuJtofUgwWas89pAIEAKkE\nAgIcIKqBswSBsN9Jd/ciUsB4HNIIYpwLZbw8OuXTNWV/WmynMHmJpWcxULdIKIn1\nv4yiOENb4bYeWGq8x9jFI6//bKMhzKqQKZjzBtE/GcgvPLItpX96l7B58aCXBprP\nEaFg1p/6NF3NLPWPeSFwhYzunYZMqba/jh/CNMgbaw2zGpObKgP+Kvyl1wOp2jvg\n+1u2VaiLR257EBHnuHmRAglYApvA69V+iVum8oj47Pio0159dzyHUVhtrQMCAQGz\nAwIBHQ==\n-----END SSL SESSION PARAMETERS-----\n"}
+{"name": "sess_id-in-dash", "args": ["sess_id", "-in", "-", "-text", "-noout"]}
+{"name": "sess_id-in-pem-as-der", "args": ["sess_id", "-in", "sessions/4.1.1-tls13.pem", "-inform", "DER"]}
+{"name": "sess_id-in-der-as-pem", "args": ["sess_id", "-in", "sessions/4.1.1-tls13.der"]}
+{"name": "sess_id-in-certificate", "args": ["sess_id", "-in", "verify/root.pem"]}
+{"name": "sess_id-in-empty", "args": ["sess_id", "-noout"]}
+{"name": "sess_id-outform-p12", "args": ["sess_id", "-in", "sessions/4.1.1-tls13.pem", "-outform", "p12"]}
+{"name": "sess_id-outform-text", "args": ["sess_id", "-in", "sessions/4.1.1-tls13.pem", "-outform", "t"]}
+{"name": "sess_id-outform-n", "args": ["sess_id", "-in", "sessions/4.1.1-tls13.pem", "-outform", "n"]}
+{"name": "sess_id-outform-x", "args": ["sess_id", "-in", "sessions/4.1.1-tls13.pem", "-outform", "x"]}
+{"name": "sess_id-outform-before-unknown", "args": ["sess_id", "-outform", "b64", "-bogus"]}
+{"name": "sess_id-inform-nss", "args": ["sess_id", "-inform", "nss"]}
+{"name": "sess_id-inform-text", "args": ["sess_id", "-inform", "t"]}
+{"name": "sess_id-unknown-option", "args": ["sess_id", "-bogus"]}
+{"name": "sess_id-extra-parameter", "args": ["sess_id", "-in", "sessions/4.1.1-tls13.pem", "extra"]}
+{"name": "sess_id-in-needs-value", "args": ["sess_id", "-in"]}
+{"name": "sess_id-help", "args": ["sess_id", "-help"]}
