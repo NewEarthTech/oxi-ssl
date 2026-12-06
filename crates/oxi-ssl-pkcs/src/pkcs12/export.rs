@@ -24,10 +24,11 @@ pub enum KeyUsage {
 }
 
 /// How `pkcs12 -export` encrypts and protects what it writes. The default
-/// is OpenSSL 4.1's: keys and certificates under PBES2 with AES-256-CBC,
-/// HMAC-SHA-256, and 2,048 iterations, and an HMAC-SHA-256 MAC over 2,048
-/// iterations with a 16-byte salt.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// is OpenSSL 4.1's, [`ExportOptions::openssl`]: keys and certificates under
+/// PBES2 with AES-256-CBC, HMAC-SHA-256, and 2,048 iterations, and an
+/// HMAC-SHA-256 MAC over 2,048 iterations with a 16-byte salt. A part set
+/// to `None` is written in the clear or, for the MAC, left out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct ExportOptions {
     /// The key's encryption, `-keypbe`; `None` writes a keyBag in the clear
@@ -38,6 +39,12 @@ pub struct ExportOptions {
     pub cert_encryption: Option<Encryption>,
     /// The MAC; `None` writes none (`-nomac`).
     pub mac: Option<MacOptions>,
+}
+
+impl Default for ExportOptions {
+    fn default() -> Self {
+        Self::openssl()
+    }
 }
 
 impl ExportOptions {

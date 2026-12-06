@@ -6,6 +6,7 @@ use core::fmt;
 
 use oxi_ssl_asn1::{Class, Element, ObjectIdentifier, OctetString, Reader, Tag, Writer};
 use oxi_ssl_rand::Rng;
+use subtle::{Choice, ConstantTimeEq};
 use zeroize::Zeroizing;
 
 use super::Error;
@@ -295,11 +296,20 @@ impl Attributes {
     }
 }
 
-/// A keyBag: a PrivateKeyInfo, in the clear. The DER is wiped on drop.
-#[derive(Clone, PartialEq, Eq)]
+/// A keyBag: a PrivateKeyInfo, in the clear. The DER is wiped on drop, and
+/// two bags compare in constant time over their bytes.
+#[derive(Clone)]
 pub struct KeyBag {
     der: Zeroizing<Vec<u8>>,
 }
+
+impl PartialEq for KeyBag {
+    fn eq(&self, other: &Self) -> bool {
+        bool::from(self.der.as_slice().ct_eq(other.der.as_slice()))
+    }
+}
+
+impl Eq for KeyBag {}
 
 impl fmt::Debug for KeyBag {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -443,17 +453,30 @@ impl ShroudedKeyBag {
     ///
     /// The errors of [`ShroudedKeyBag::scheme`],
     /// [`Error::TooManyIterations`], and [`Error::DecryptionFailed`].
+    #[inline(never)]
     pub fn decrypt(&self, password: Option<&[u8]>, max_iterations: u32) -> Result<KeyBag, Error> {
         let info = EncryptedPrivateKeyInfo::from_der(&self.der)?;
         let scheme = EncryptionScheme::from_algorithm(&info.algorithm)?;
         let (plaintext, valid) = scheme.decrypt(info.encrypted_data, password, max_iterations)?;
-        let checked = oxi_ssl_asn1::ber_to_der(&plaintext, &[(1, Tag::BIT_STRING)], MAX_KEY_DER)
-            .ok()
-            .filter(|der| PrivateKeyInfo::from_der(der).is_ok());
-        match checked {
-            Some(der) if bool::from(valid) => Ok(KeyBag { der }),
-            _ => Err(Error::DecryptionFailed),
-        }
+        key_from_plaintext(&plaintext, valid)
+    }
+}
+
+/// The decrypted bytes of a shrouded key read as a PrivateKeyInfo whatever
+/// the padding said, then refused when the padding failed: a wrong password,
+/// bad padding, and bytes of the wrong structure give one error. The DER's
+/// tags and lengths decide how far the reading goes, as in every PKCS #8
+/// reader; the key's bytes are copied and not looked at. This is the one
+/// place the padding's verdict decides anything, and
+/// `scripts/ct-scans/pkcs12.scan` names it public.
+#[inline(never)]
+fn key_from_plaintext(plaintext: &[u8], valid: Choice) -> Result<KeyBag, Error> {
+    let checked = oxi_ssl_asn1::ber_to_der(plaintext, &[(1, Tag::BIT_STRING)], MAX_KEY_DER)
+        .ok()
+        .filter(|der| PrivateKeyInfo::from_der(der).is_ok());
+    match checked {
+        Some(der) if bool::from(valid) => Ok(KeyBag { der }),
+        _ => Err(Error::DecryptionFailed),
     }
 }
 
@@ -537,13 +560,23 @@ impl CertBag {
 ///   secretTypeId  BAG-TYPE.&id ({SecretTypes}),
 ///   secretValue   [0] EXPLICIT BAG-TYPE.&Type ({SecretTypes}{@secretTypeId}) }
 /// ```
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone)]
 pub struct SecretBag {
     /// The secret's type.
     pub secret_type: ObjectIdentifier,
     /// The DER of the element inside `[0]`.
     pub value: Zeroizing<Vec<u8>>,
 }
+
+/// Two secrets compare in constant time over their values.
+impl PartialEq for SecretBag {
+    fn eq(&self, other: &Self) -> bool {
+        self.secret_type == other.secret_type
+            && bool::from(self.value.as_slice().ct_eq(other.value.as_slice()))
+    }
+}
+
+impl Eq for SecretBag {}
 
 impl fmt::Debug for SecretBag {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -741,8 +774,48 @@ fn decode_value(bag_id: &ObjectIdentifier, element: &Element<'_>) -> Result<BagV
 
 #[cfg(test)]
 mod tests {
-    use super::Attributes;
-    use crate::pkcs12::Error as Pkcs12Error;
+    use alloc::vec;
+    use core::num::NonZeroU32;
+
+    use super::{Attributes, KeyBag, ShroudedKeyBag};
+    use crate::pkcs12::{EncryptionScheme, Error as Pkcs12Error};
+    use crate::{EncryptedPrivateKeyInfo, Pbes2Cipher, Pbes2Parameters, Pbkdf2Prf, PrivateKey};
+    use oxi_ssl_pkey::ed25519::SigningKey;
+
+    /// A shrouded key whose decrypted bytes are a whole PrivateKeyInfo but
+    /// end in padding that does not check is refused, as a wrong password
+    /// is: an Ed25519 key of 48 bytes, whose seed ends in a zero byte,
+    /// encrypted with a block more and cut back to its own three blocks.
+    #[test]
+    fn a_key_with_bad_padding_is_refused_whatever_it_holds() {
+        let mut seed = [7u8; 32];
+        seed[31] = 0;
+        let key = KeyBag::from_key(&PrivateKey::from(SigningKey::from_seed(&seed)));
+        assert_eq!((key.as_der().len(), key.as_der().last()), (48, Some(&0)));
+        let scheme = EncryptionScheme::Pbes2(Pbes2Parameters {
+            salt: vec![1; 16],
+            iterations: NonZeroU32::MIN,
+            prf: Pbkdf2Prf::HMAC_SHA256,
+            cipher: Pbes2Cipher::Aes128Cbc,
+            iv: [2; 16],
+        });
+        let mut extended = key.as_der().to_vec();
+        extended.extend_from_slice(&[0; 16]);
+        let ciphertext = scheme.encrypt(&extended, Some(b"pw")).expect("encrypts");
+        let algorithm = scheme.to_der();
+        let mut reader = oxi_ssl_asn1::Reader::new(&algorithm);
+        let info = EncryptedPrivateKeyInfo {
+            algorithm: crate::AlgorithmIdentifier::decode(&mut reader).expect("algorithm"),
+            encrypted_data: &ciphertext[..48],
+        };
+        let bag = ShroudedKeyBag::from_der(&info.to_der()).expect("a bag");
+        assert_eq!(
+            bag.decrypt(Some(b"pw"), 1).err(),
+            Some(Pkcs12Error::DecryptionFailed)
+        );
+        let whole = ShroudedKeyBag::encrypt(&key, Some(b"pw"), &scheme).expect("encrypts");
+        assert_eq!(whole.decrypt(Some(b"pw"), 1), Ok(key));
+    }
 
     /// A friendly name outside the Basic Multilingual Plane is refused, as
     /// OpenSSL refuses `-name` with one ("illegal characters"); one inside

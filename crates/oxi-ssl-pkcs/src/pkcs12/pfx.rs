@@ -5,6 +5,7 @@ use alloc::vec::Vec;
 use core::cell::Cell;
 
 use oxi_ssl_asn1::{Integer, ObjectIdentifier, OctetString, Reader, Tag, Writer, ber_to_der};
+use subtle::{Choice, ConstantTimeEq};
 use zeroize::Zeroizing;
 
 use super::bag::{
@@ -50,8 +51,9 @@ pub struct Safe<'a> {
     content: SafeContent,
 }
 
-/// What a safe holds.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// What a safe holds. A `data` safe may hold keys in the clear, so two
+/// compare in constant time over its bytes.
+#[derive(Clone, Debug)]
 #[non_exhaustive]
 pub enum SafeContent {
     /// `data`: a SafeContents in the clear, as encoded.
@@ -68,6 +70,30 @@ pub enum SafeContent {
     Other(ObjectIdentifier),
 }
 
+impl PartialEq for SafeContent {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Data(ours), Self::Data(theirs)) => {
+                bool::from(ours.as_slice().ct_eq(theirs.as_slice()))
+            }
+            (
+                Self::Encrypted {
+                    algorithm,
+                    ciphertext,
+                },
+                Self::Encrypted {
+                    algorithm: other_algorithm,
+                    ciphertext: other_ciphertext,
+                },
+            ) => algorithm == other_algorithm && ciphertext == other_ciphertext,
+            (Self::Other(ours), Self::Other(theirs)) => ours == theirs,
+            _ => false,
+        }
+    }
+}
+
+impl Eq for SafeContent {}
+
 /// The bags of one safe, decrypted, and how the safe was encrypted: what a
 /// file is read into and written from.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -79,11 +105,25 @@ pub struct SafeContents {
 }
 
 /// The password a file opens with, as [`Pfx::resolve_password`] finds it.
-#[derive(Clone, PartialEq, Eq)]
+/// Two compare in constant time over the password's bytes.
+#[derive(Clone)]
 pub struct ResolvedPassword {
     password: Option<Zeroizing<Vec<u8>>>,
     legacy: bool,
 }
+
+impl PartialEq for ResolvedPassword {
+    fn eq(&self, other: &Self) -> bool {
+        let passwords = match (&self.password, &other.password) {
+            (Some(ours), Some(theirs)) => bool::from(ours.as_slice().ct_eq(theirs.as_slice())),
+            (None, None) => true,
+            _ => false,
+        };
+        passwords && self.legacy == other.legacy
+    }
+}
+
+impl Eq for ResolvedPassword {}
 
 impl core::fmt::Debug for ResolvedPassword {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
@@ -205,20 +245,25 @@ impl Pfx {
     /// `password`; when that fails, the empty password is tried again as an
     /// absent one, and a password with bytes outside ASCII in its legacy
     /// form, each byte read as ISO 8859-1 ([`ResolvedPassword::is_legacy`]).
-    /// The form that verifies is the one to decrypt with. A file with no MAC
-    /// opens with `password` as given.
+    /// The form that verifies is the one to decrypt with.
+    ///
+    /// That order shows in the time a wrong password takes: one derivation
+    /// when it is all ASCII, two when it is empty or holds a byte outside
+    /// ASCII. So the time tells whether a wrong password was ASCII, as it
+    /// does in OpenSSL, whose retries this follows.
     ///
     /// # Errors
     ///
-    /// [`Error::MacMismatch`] when no form verifies, and the other errors
-    /// of [`Pfx::verify_mac`].
+    /// [`Error::MissingMac`] for a file with no MAC, which has no password
+    /// to find ([`Pfx::decrypt_with`] reads one), [`Error::MacMismatch`] when
+    /// no form verifies, and the other errors of [`Pfx::verify_mac`].
     pub fn resolve_password(&self, password: &[u8]) -> Result<ResolvedPassword, Error> {
         let given = || ResolvedPassword {
             password: Some(Zeroizing::new(password.to_vec())),
             legacy: false,
         };
         if self.mac.is_none() {
-            return Ok(given());
+            return Err(Error::MissingMac);
         }
         match self.verify_mac(Some(password)) {
             Err(Error::MacMismatch) => {}
@@ -345,9 +390,14 @@ impl Pfx {
     /// a key bag. Bags nested in safeContentsBags take their parent's place,
     /// in order.
     ///
+    /// A file with no MAC is refused: anyone can strip a MAC and add safes
+    /// of their own. Reading one anyway is [`Pfx::decrypt_with`], as
+    /// `-nomacver` reads, where OpenSSL warns "MAC is absent".
+    ///
     /// # Errors
     ///
-    /// The errors of [`Pfx::resolve_password`] and [`Pfx::decrypt_with`].
+    /// [`Error::MissingMac`] for a file with no MAC, and the errors of
+    /// [`Pfx::resolve_password`] and [`Pfx::decrypt_with`].
     pub fn decrypt_all(&self, password: &[u8]) -> Result<(ResolvedPassword, Vec<SafeBag>), Error> {
         let resolved = self.resolve_password(password)?;
         let bags = self.decrypt_with(resolved.password())?;
@@ -355,8 +405,9 @@ impl Pfx {
     }
 
     /// Decrypts every safe and shrouded key with `password` without
-    /// checking the MAC, as `-nomacver` reads and as `-twopass` reads after
-    /// checking the MAC with its own password ([`Pfx::verify_mac`]). Bags
+    /// checking the MAC, as `-nomacver` reads, as a file with no MAC is read,
+    /// and as `-twopass` reads after checking the MAC with its own password
+    /// ([`Pfx::verify_mac`]). Nothing here vouches for what the file holds. Bags
     /// nested in safeContentsBags take their parent's place, in order.
     ///
     /// # Errors
@@ -464,6 +515,7 @@ impl Safe<'_> {
     /// [`Error::DecryptionFailed`] for a wrong password, [`Error::Der`] for a
     /// SafeContents in the clear that is not one, and [`Error::TooManyBags`],
     /// [`Error::NestingTooDeep`], and [`Error::TooLarge`] past the limits.
+    #[inline(never)]
     pub fn contents(&self, password: Option<&[u8]>) -> Result<SafeContents, Error> {
         let pfx = self.pfx;
         let mut bags_left = pfx.bags_left.get();
@@ -471,41 +523,62 @@ impl Safe<'_> {
             bags_left: &mut bags_left,
             nesting_left: pfx.limits.max_nesting,
         };
-        let result =
-            match &self.content {
-                SafeContent::Data(data) => {
-                    let der = ber_to_der(data, &[], pfx.limits.max_size).map_err(too_large)?;
-                    decode_safe_contents(&der, &mut budget).map(|bags| SafeContents {
-                        encryption: None,
+        let result = match &self.content {
+            SafeContent::Data(data) => {
+                let der = ber_to_der(data, &[], pfx.limits.max_size).map_err(too_large)?;
+                decode_safe_contents(&der, &mut budget).map(|bags| SafeContents {
+                    encryption: None,
+                    bags,
+                })
+            }
+            SafeContent::Encrypted {
+                algorithm,
+                ciphertext,
+            } => {
+                let scheme = scheme_of(algorithm)?;
+                pfx.charge(scheme.iterations().get())?;
+                let (plaintext, valid) =
+                    scheme.decrypt(ciphertext, password, pfx.limits.max_iterations)?;
+                bags_from_plaintext(&plaintext, valid, pfx.limits.max_size, &mut budget).map(
+                    |bags| SafeContents {
+                        encryption: Some(scheme),
                         bags,
-                    })
-                }
-                SafeContent::Encrypted {
-                    algorithm,
-                    ciphertext,
-                } => {
-                    let scheme = scheme_of(algorithm)?;
-                    pfx.charge(scheme.iterations().get())?;
-                    let (plaintext, valid) =
-                        scheme.decrypt(ciphertext, password, pfx.limits.max_iterations)?;
-                    let bags = ber_to_der(&plaintext, &[], pfx.limits.max_size)
-                        .map_err(too_large)
-                        .and_then(|der| decode_safe_contents(&der, &mut budget));
-                    match bags {
-                        Ok(bags) if bool::from(valid) => Ok(SafeContents {
-                            encryption: Some(scheme),
-                            bags,
-                        }),
-                        Err(
-                            error @ (Error::TooManyBags | Error::NestingTooDeep | Error::TooLarge),
-                        ) if bool::from(valid) => Err(error),
-                        _ => Err(Error::DecryptionFailed),
-                    }
-                }
-                SafeContent::Other(_) => Err(Error::UnsupportedContentType),
-            };
+                    },
+                )
+            }
+            SafeContent::Other(_) => Err(Error::UnsupportedContentType),
+        };
         pfx.bags_left.set(bags_left);
         result
+    }
+}
+
+/// The decrypted bytes of a safe read as a SafeContents whatever the
+/// padding said, then refused when the padding failed, so that a wrong
+/// password, bad padding, and bytes of the wrong structure give one error;
+/// a limit the bags pass is told as itself when the padding checked. The
+/// DER's tags and lengths decide the reading, as for any SafeContents; the
+/// keys inside, in key bags or shrouded, are copied and not looked at. This
+/// is the one place the padding's verdict decides anything, and
+/// `scripts/ct-scans/pkcs12.scan` names it public.
+#[inline(never)]
+fn bags_from_plaintext(
+    plaintext: &[u8],
+    valid: Choice,
+    max_size: usize,
+    budget: &mut BagBudget<'_>,
+) -> Result<Vec<SafeBag>, Error> {
+    let bags = ber_to_der(plaintext, &[], max_size)
+        .map_err(too_large)
+        .and_then(|der| decode_safe_contents(&der, budget));
+    match bags {
+        Ok(bags) if bool::from(valid) => Ok(bags),
+        Err(error @ (Error::TooManyBags | Error::NestingTooDeep | Error::TooLarge))
+            if bool::from(valid) =>
+        {
+            Err(error)
+        }
+        _ => Err(Error::DecryptionFailed),
     }
 }
 
