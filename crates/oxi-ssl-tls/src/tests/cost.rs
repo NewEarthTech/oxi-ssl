@@ -137,39 +137,59 @@ fn answer_time(config: &Arc<ServerConfig>, hello: &[u8]) -> Duration {
 /// differently, and still fails long before anything quadratic.
 const BOUND: u32 = 10;
 
-/// How many interleaved runs each input gets; each keeps its fastest, so
-/// that load on the machine counts against none of them.
+/// How many interleaved runs make one round. Each input keeps its fastest
+/// time over every round, so that load on the machine counts against none
+/// of them.
 const RUNS: usize = 15;
 
-/// The fastest time a fresh server takes to answer `normal`, and each of
-/// `hostile`, in interleaved runs.
-fn fastest_times(
-    config: &Arc<ServerConfig>,
-    normal: &[u8],
-    hostile: &[(String, Vec<u8>, u32)],
-) -> (Duration, Vec<Duration>) {
+/// How many rounds a test may take to find the machine quiet. A test stops
+/// after the first round in which every hostile ClientHello is within its
+/// bound, and fails only if none of its rounds is: a busy machine slows
+/// some runs, or a stretch of a second or two, but not every run of every
+/// round, while work that grows faster than the ClientHello stays over the
+/// bound in each. A round of the quadratic parser the bound guards against
+/// takes three to seven seconds here, so a failing test takes half a
+/// minute to a minute.
+const ROUNDS: usize = 8;
+
+/// Held while a cost test times, so that the cost tests, which run in
+/// parallel threads of one process, do not slow one another.
+static TIMING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Times a fresh server answering `normal` and each of `hostile`, in
+/// interleaved runs after one untimed answer of each, round after round
+/// until every hostile ClientHello's fastest time is under its bound times
+/// the normal one's, or [`ROUNDS`] rounds have run. It prints what each
+/// cost and checks the bounds.
+fn check_bounds(config: &Arc<ServerConfig>, normal: &[u8], hostile: &[(String, Vec<u8>, u32)]) {
+    let _alone = TIMING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    answer_time(config, normal);
+    for (_, hello, _) in hostile {
+        answer_time(config, hello);
+    }
     let mut fastest_normal = Duration::MAX;
     let mut fastest = alloc::vec![Duration::MAX; hostile.len()];
-    for _ in 0..RUNS {
-        fastest_normal = fastest_normal.min(answer_time(config, normal));
-        for ((_, hello, _), best) in hostile.iter().zip(&mut fastest) {
-            *best = (*best).min(answer_time(config, hello));
+    let mut rounds = 0;
+    let within = |fastest_normal: Duration, fastest: &[Duration]| {
+        hostile
+            .iter()
+            .zip(fastest)
+            .all(|((_, _, bound), &time)| time < fastest_normal * *bound)
+    };
+    while rounds < ROUNDS && (rounds == 0 || !within(fastest_normal, &fastest)) {
+        for _ in 0..RUNS {
+            fastest_normal = fastest_normal.min(answer_time(config, normal));
+            for ((_, hello, _), best) in hostile.iter().zip(&mut fastest) {
+                *best = (*best).min(answer_time(config, hello));
+            }
         }
+        rounds += 1;
     }
-    (fastest_normal, fastest)
-}
-
-/// Checks each hostile ClientHello against its bound, a multiple of a
-/// normal ClientHello's time, and prints what it cost.
-fn check_bound(
-    normal: &[u8],
-    fastest_normal: Duration,
-    hostile: &[(String, Vec<u8>, u32)],
-    fastest: &[Duration],
-) {
-    for ((name, hello, bound), &time) in hostile.iter().zip(fastest) {
+    for ((name, hello, bound), &time) in hostile.iter().zip(&fastest) {
         std::eprintln!(
-            "{name}, {} bytes: {time:?}, {:.1} times a normal ClientHello, {} bytes: {fastest_normal:?}",
+            "{name}, {} bytes: {time:?}, {:.1} times a normal ClientHello, {} bytes: {fastest_normal:?} ({rounds} of {ROUNDS} rounds)",
             hello.len(),
             time.as_secs_f64() / fastest_normal.as_secs_f64(),
             normal.len()
@@ -177,7 +197,8 @@ fn check_bound(
         assert!(hello.len() > 60_000, "{name}");
         assert!(
             time < fastest_normal * *bound,
-            "{name}: {time:?} against {fastest_normal:?} for a normal ClientHello"
+            "{name}: {time:?} against {fastest_normal:?} for a normal ClientHello, the fastest of {} runs each",
+            rounds * RUNS
         );
     }
 }
@@ -206,8 +227,7 @@ fn a_client_hello_at_the_size_limit_costs_about_a_normal_handshake() {
             BOUND,
         ),
     ];
-    let (fastest_normal, fastest) = fastest_times(&pair.server, &normal, &hostile);
-    check_bound(&normal, fastest_normal, &hostile, &fastest);
+    check_bounds(&pair.server, &normal, &hostile);
 }
 
 #[test]
@@ -250,8 +270,7 @@ fn a_client_hello_full_of_psk_identities_costs_about_a_normal_handshake() {
             (label, hello, BOUND)
         })
         .collect();
-    let (fastest_normal, fastest) = fastest_times(&pair.server, &normal, &timed);
-    check_bound(&normal, fastest_normal, &timed, &fastest);
+    check_bounds(&pair.server, &normal, &timed);
     for ticket_len in [47usize, 200, 4000, 65_000] {
         let (label, hello, count) = hostile(ticket_len);
         assert!(hello.len() > 60_000, "{label}");
@@ -323,6 +342,5 @@ fn a_tls_1_2_client_hello_with_its_lists_at_their_longest_costs_about_a_normal_o
             BOUND,
         ),
     ];
-    let (fastest_normal, fastest) = fastest_times(&pair.server, &normal, &hostile);
-    check_bound(&normal, fastest_normal, &hostile, &fastest);
+    check_bounds(&pair.server, &normal, &hostile);
 }
