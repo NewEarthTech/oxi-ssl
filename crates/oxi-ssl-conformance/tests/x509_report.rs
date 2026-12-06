@@ -29,12 +29,11 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::{BufRead, BufReader};
-use std::net::TcpListener;
+use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -2055,19 +2054,21 @@ const PAIRS: &[Pair] = &[
     },
 ];
 
+/// How long `s_server` may take to print its ACCEPT line on a loaded
+/// machine.
+const SERVER_START: Duration = Duration::from_secs(30);
+
 /// The callback lines `s_client -verify` prints for `pair`, or why the
-/// pair did not run.
+/// pair did not run. `s_server` binds a port it picks itself, so no other
+/// socket can take the port between choosing and binding it, and the port
+/// is read from its `ACCEPT 127.0.0.1:PORT` line.
 fn s_client_lines(oracle: &Oracle, dir: &Path, pair: &Pair) -> Result<Vec<String>, String> {
-    let port = TcpListener::bind("127.0.0.1:0")
-        .and_then(|listener| listener.local_addr())
-        .map_err(|err| err.to_string())?
-        .port();
     let mut server = Command::new(&oracle.path);
     server
         .args([
             "s_server",
             "-accept",
-            &port.to_string(),
+            "127.0.0.1:0",
             "-naccept",
             "1",
             "-www",
@@ -2078,18 +2079,35 @@ fn s_client_lines(oracle: &Oracle, dir: &Path, pair: &Pair) -> Result<Vec<String
         .env("OPENSSL_CONF", "/dev/null")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null());
+        .stderr(Stdio::piped());
     if let Some(chain) = pair.chain {
         server.args(["-cert_chain", chain]);
     }
     let mut server = server.spawn().map_err(|err| err.to_string())?;
-    let ready = server.stdout.take().map(|stdout| {
-        BufReader::new(stdout)
-            .lines()
-            .map_while(Result::ok)
-            .any(|line| line.contains("ACCEPT"))
+    let (ports, port) = mpsc::channel();
+    if let Some(stdout) = server.stdout.take() {
+        thread::spawn(move || {
+            for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+                if let Some(address) = line.strip_prefix("ACCEPT ") {
+                    let _ = ports.send(
+                        address
+                            .rsplit(':')
+                            .next()
+                            .unwrap_or_default()
+                            .parse::<u16>(),
+                    );
+                }
+            }
+        });
+    }
+    let stderr = server.stderr.take().map(|mut stderr| {
+        thread::spawn(move || {
+            let mut text = String::new();
+            let _ = stderr.read_to_string(&mut text);
+            text
+        })
     });
-    let result = if ready == Some(true) {
+    let result = if let Ok(Ok(port)) = port.recv_timeout(SERVER_START) {
         let mut client = Command::new(&oracle.path);
         client
             .args([
@@ -2123,11 +2141,14 @@ fn s_client_lines(oracle: &Oracle, dir: &Path, pair: &Pair) -> Result<Vec<String
                     .collect()
             })
     } else {
-        Err("s_server did not start".into())
+        Err("s_server did not print ACCEPT 127.0.0.1:PORT".into())
     };
     let _ = server.kill();
     let _ = server.wait();
-    result
+    let stderr = stderr
+        .and_then(|reader| reader.join().ok())
+        .unwrap_or_default();
+    result.map_err(|reason| format!("{reason}; s_server stderr: {}", stderr.trim()))
 }
 
 /// The lines `s_client -verify` would print for `report`: for each event,
