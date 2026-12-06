@@ -1379,7 +1379,10 @@ mod tests {
         // load, so no other CRL stands in for one they would use.
         let mut high_tag = vec![0x9f, 0x00, 20];
         high_tag.extend(key_id);
-        for value in [hex("0500"), tlv(0x30, &high_tag), hex("3003 020105")] {
+        // Nine length octets, which both oracles read too.
+        let mut nine = vec![0x30, 0x89, 0, 0, 0, 0, 0, 0, 0, 0, 22];
+        nine.extend(&keyed);
+        for value in [hex("0500"), tlv(0x30, &high_tag), hex("3003 020105"), nine] {
             assert_eq!(read(&value), Err(Error::InvalidValue), "{value:02x?}");
         }
     }
