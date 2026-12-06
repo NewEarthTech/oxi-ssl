@@ -843,3 +843,111 @@ fn a_client_offers_no_session_past_its_lifetime() {
         "an empty session_ticket: no ticket offered"
     );
 }
+
+#[test]
+fn a_resumption_from_a_server_of_both_versions_carries_the_downgrade_sentinel() {
+    // RFC 9846 §4.1.3: a server that could negotiate TLS 1.3 marks every
+    // TLS 1.2 ServerHello, an abbreviated handshake's too.
+    for (versions, sentinel) in [(super::tls12::BOTH, true), (TLS12, false)] {
+        for tickets in [true, false] {
+            let (pair, _) = resumable12(SUITE, tickets, |s| s.protocol_versions(versions));
+            let (_, mut server, hello) = resuming_hello(&pair, 230);
+            server.receive(&hello, NOW).expect("resumes");
+            assert!(server.is_resumed(), "{versions:?} {tickets}");
+            let flight = server.take_output();
+            let tail = &flight[5 + 4 + 2 + 24..5 + 4 + 2 + 32];
+            assert_eq!(tail == b"DOWNGRD\x01", sentinel, "{versions:?} {tickets}");
+        }
+    }
+}
+
+#[test]
+fn a_resumed_session_keeps_the_client_certificate_it_was_made_with() {
+    let (certified, verifier) = super::identity(super::p256_key(240), 2);
+    let store = Arc::new(MemorySessionStore::new(4));
+    let client_store = Arc::clone(&store);
+    let pair = pair_with(
+        key_for(SUITE),
+        |c| {
+            c.protocol_versions(TLS12)
+                .tls12_cipher_suites(&[SUITE])
+                .server_name("localhost")
+                .session_store(client_store)
+                .client_certificate(certified)
+        },
+        |s| {
+            s.protocol_versions(TLS12)
+                .ticket_key(TicketKey::new([3; 16], &[4; 32]))
+                .client_auth(ClientAuth::Required(verifier))
+        },
+    );
+    let (_, server) = handshake(&pair, 241);
+    let chain = server.peer_certificates().to_vec();
+    assert_eq!(chain.len(), 1);
+    let (client, server) = handshake(&pair, 242);
+    assert!(client.is_resumed() && server.is_resumed());
+    assert_eq!(
+        server
+            .peer_certificates()
+            .iter()
+            .map(|c| c.to_der().to_vec())
+            .collect::<Vec<_>>(),
+        chain
+            .iter()
+            .map(|c| c.to_der().to_vec())
+            .collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn a_client_without_the_extended_master_secret_offers_none_of_a_shared_store() {
+    // One store, two configurations: the session the one with the
+    // extended master secret made is not offered by the one without it,
+    // whose resumption the server would refuse (RFC 7627 §5.3).
+    for tickets in [true, false] {
+        let (pair, store) = resumable12(SUITE, tickets, |s| s);
+        handshake(&pair, 250);
+        assert_eq!(store.len(), 1);
+        let client_store = Arc::clone(&store);
+        let plain = pair_with(
+            key_for(SUITE),
+            |c| {
+                c.protocol_versions(TLS12)
+                    .tls12_cipher_suites(&[SUITE])
+                    .server_name("localhost")
+                    .session_store(client_store)
+                    .tls12_session_tickets(tickets)
+                    .extended_master_secret(false)
+            },
+            |s| {
+                s.protocol_versions(TLS12)
+                    .ticket_key(TicketKey::new([3; 16], &[4; 32]))
+            },
+        );
+        let (client, server) = handshake(&plain, 251);
+        assert!(!client.is_resumed() && !server.is_resumed(), "{tickets}");
+    }
+}
+
+#[test]
+fn a_client_with_tickets_off_offers_no_ticket_session() {
+    // A store shared with a configuration that takes tickets holds a
+    // ticket session; one with tickets off neither sends it nor gives it
+    // the session ID a ticket goes with.
+    let (pair, store) = resumable12(SUITE, true, |s| s);
+    handshake(&pair, 260);
+    let held = store.take_tls12(Some("localhost")).expect("a session");
+    assert!(held.ticket.is_some());
+    store.put_tls12(Some("localhost"), held);
+    let off = sharing(&store, "localhost", SUITE, false, |s| s);
+    let (mut client, _, _) = connect(off, 261);
+    let hello = client.take_output();
+    let message = records(&hello).swap_remove(0).1;
+    let parsed = crate::message::ClientHello::decode(&message[4..]).expect("a hello");
+    assert!(parsed.session_id.is_empty(), "no session ID for a ticket");
+    let mut has_ticket = true;
+    rewrite_client_hello(&hello, |extensions| {
+        has_ticket = extensions.iter().any(|(code, _)| *code == SESSION_TICKET);
+    });
+    assert!(!has_ticket, "no session_ticket with tickets off");
+}

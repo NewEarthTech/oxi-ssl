@@ -32,6 +32,7 @@ use alloc::vec::Vec;
 use oxi_ssl_pkcs::{PrivateKey, PublicKey};
 use oxi_ssl_pkey::dh;
 use oxi_ssl_pkey::rsa::RsaPrivateKey;
+use oxi_ssl_rand::Rng;
 use oxi_ssl_x509::Certificate;
 use zeroize::{Zeroize, Zeroizing};
 
@@ -68,10 +69,6 @@ use crate::{
 /// The certificate the server signs with for one kind of suite, and the
 /// scheme.
 type Signing<'c> = (&'c CertifiedKey, SignatureScheme);
-
-/// The length of the key a server uses in place of a pre-shared key it
-/// does not have, so the handshake goes on and fails at Finished.
-const UNKNOWN_PSK_LEN: usize = 32;
 
 /// What a ClientHello offers that the server's TLS 1.2 answer is made
 /// from.
@@ -998,21 +995,41 @@ fn agree(ephemeral: dhe::Ephemeral, yc: &[u8]) -> Result<dh::SharedSecret, Error
 /// The key under the client's PSK identity, which the connection records;
 /// for an identity the server does not have, a random one, so the
 /// handshake goes on as with a wrong key and the client's Finished fails
-/// (RFC 4279 §2). The random key is drawn either way.
+/// (RFC 4279 §2).
 fn pre_shared_key(
     core: &Core,
     identity: Option<&[u8]>,
     cx: &mut Context<'_>,
 ) -> Result<Zeroizing<Vec<u8>>, Error> {
     let identity = identity.ok_or(Error::DecodeError)?;
-    let mut key = Zeroizing::new(alloc::vec![0u8; UNKNOWN_PSK_LEN]);
-    cx.rng.fill_bytes(&mut key).map_err(|_| Error::Random)?;
-    if let Some(psk) = core.config.psk_for(identity) {
+    let key = psk_or_stand_in(&core.config, identity, cx.rng)?;
+    cx.session.psk_identity = Some(identity.to_vec());
+    Ok(key)
+}
+
+/// The configured key under `identity`, or a random stand-in for an
+/// identity the server does not have, drawn either way and as long as the
+/// first configured key. The pre-master secret is then as long whether the
+/// identity exists or not, and so is the PRF's work over it: a stand-in of
+/// another length changes the blocks HMAC hashes, and with them the time
+/// the server takes to answer. Several configured keys of different
+/// lengths still show which length an identity's key has.
+///
+/// # Errors
+///
+/// [`Error::Random`] when `rng` fails.
+pub(crate) fn psk_or_stand_in(
+    config: &ServerConfig,
+    identity: &[u8],
+    rng: &mut dyn Rng,
+) -> Result<Zeroizing<Vec<u8>>, Error> {
+    let mut key = Zeroizing::new(alloc::vec![0u8; config.stand_in_psk_len()]);
+    rng.fill_bytes(&mut key).map_err(|_| Error::Random)?;
+    if let Some(psk) = config.psk_for(identity) {
         key.zeroize();
         key.clear();
         key.extend_from_slice(psk.key());
     }
-    cx.session.psk_identity = Some(identity.to_vec());
     Ok(key)
 }
 

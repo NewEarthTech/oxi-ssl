@@ -1184,6 +1184,13 @@ impl ServerConfig {
         !self.psks.is_empty()
     }
 
+    /// The length of the random key that stands in for an identity the
+    /// server does not have: its first key's (32 with none, when no PSK
+    /// suite runs anyway).
+    pub(crate) fn stand_in_psk_len(&self) -> usize {
+        self.psks.first().map_or(32, |psk| psk.key().len())
+    }
+
     /// The pre-shared key under `identity`, if the server has one.
     pub(crate) fn psk_for(&self, identity: &[u8]) -> Option<&ExternalPsk> {
         self.psks.iter().find(|psk| psk.identity() == identity)
