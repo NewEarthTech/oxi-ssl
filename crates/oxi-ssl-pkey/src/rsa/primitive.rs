@@ -212,3 +212,76 @@ pub(super) fn blinding(n: &Modulus, rng: &mut impl Rng) -> Result<(Residue, Resi
     }
     Err(Error::RandomnessRejected)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::rsa::F4;
+
+    /// A deterministic test generator (xorshift64), not for keys.
+    struct TestRng(u64);
+
+    impl Rng for TestRng {
+        fn fill_bytes(&mut self, dest: &mut [u8]) -> Result<(), oxi_ssl_rand::Error> {
+            for byte in dest {
+                self.0 ^= self.0 << 13;
+                self.0 ^= self.0 >> 7;
+                self.0 ^= self.0 << 17;
+                *byte = (self.0 >> 32) as u8;
+            }
+            Ok(())
+        }
+    }
+
+    /// Gives `zeros` all-zero draws, then [`TestRng`]'s bytes, and keeps
+    /// every draw.
+    struct Recording {
+        zeros: usize,
+        inner: TestRng,
+        draws: Vec<Vec<u8>>,
+    }
+
+    impl Rng for Recording {
+        fn fill_bytes(&mut self, dest: &mut [u8]) -> Result<(), oxi_ssl_rand::Error> {
+            if self.zeros > 0 {
+                self.zeros -= 1;
+                dest.fill(0);
+            } else {
+                self.inner.fill_bytes(dest)?;
+            }
+            self.draws.push(dest.to_vec());
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn the_blinding_value_is_the_generators_draw_modulo_n() {
+        // r must be the bytes the generator gave, read as an integer and
+        // reduced modulo n (by shift and subtract here, not the Montgomery
+        // reduction), and r_inv its inverse. A zero draw has no inverse
+        // and is drawn again, and each call takes a fresh draw, so a value
+        // that is not the draw, or not the draw kept, shows here.
+        let key = RsaPrivateKey::generate(1024, &F4, &mut TestRng(0xb11d))
+            .unwrap_or_else(|err| panic!("{err}"));
+        let n = key.public_key().modulus();
+        let mut rng = Recording {
+            zeros: 1,
+            inner: TestRng(0xb11d_0001),
+            draws: Vec::new(),
+        };
+        let mut values = Vec::new();
+        for call in 0..2 {
+            let (r, r_inv) = blinding(n, &mut rng).unwrap_or_else(|err| panic!("{err}"));
+            assert_eq!(rng.draws.len(), call + 2, "a zero draw is drawn again");
+            let drawn = rng.draws.last().unwrap_or_else(|| panic!("no draw"));
+            assert_eq!(drawn.len(), 8 * n.nlimbs() + BLINDING_EXTRA_BYTES);
+            let r_value = n.to_uint(&r);
+            assert!(r_value == Uint::from_be_bytes(drawn).rem(n.modulus()));
+            assert!(bool::from(n.mul(&r, &r_inv).ct_eq(&n.one())));
+            let product = r_value.mul(&n.to_uint(&r_inv)).rem(n.modulus());
+            assert!(product == Uint::one(1));
+            values.push(r_value);
+        }
+        assert!(values[0] != values[1]);
+    }
+}

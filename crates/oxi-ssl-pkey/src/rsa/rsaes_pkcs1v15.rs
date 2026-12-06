@@ -475,6 +475,48 @@ mod tests {
     }
 
     #[test]
+    fn the_padding_is_the_generators_next_bytes() {
+        // RSADP (RSASP1 computes the same) recovers EM from each ciphertext:
+        // its PS must be the next bytes the generator yields, each zero byte
+        // redrawn alone where it falls, so a padding that is not drawn, or
+        // not all drawn, shows here, and two encryptions of one message must
+        // differ. The seed puts a zero byte in each encryption's first draw.
+        let key = key(1024);
+        let message = b"same message";
+        let ps_len = key.public_key().size() - 3 - message.len();
+        let mut rng = TestRng(0x9ad7);
+        let mut expected = TestRng(0x9ad7);
+        let mut blinding = TestRng(10);
+        let mut ciphertexts = Vec::new();
+        for _ in 0..2 {
+            let ciphertext = key
+                .public_key()
+                .encrypt_pkcs1v15(message, &mut rng)
+                .unwrap_or_else(|err| panic!("{err}"));
+            let em = key
+                .sign_raw(&ciphertext, &mut blinding)
+                .unwrap_or_else(|err| panic!("{err}"));
+            let mut drawn = vec![0u8; ps_len];
+            expected
+                .fill_bytes(&mut drawn)
+                .unwrap_or_else(|err| panic!("{err}"));
+            assert!(drawn.contains(&0), "the seed draws no zero byte");
+            for byte in drawn.iter_mut() {
+                while *byte == 0 {
+                    expected
+                        .fill_bytes(core::slice::from_mut(byte))
+                        .unwrap_or_else(|err| panic!("{err}"));
+                }
+            }
+            assert_eq!(&em[..2], &[0x00, 0x02]);
+            assert_eq!(&em[2..2 + ps_len], drawn.as_slice());
+            assert_eq!(&em[2 + ps_len..], [&[0x00][..], message].concat());
+            ciphertexts.push(ciphertext);
+        }
+        assert_ne!(ciphertexts[0], ciphertexts[1]);
+    }
+
+    #[test]
     fn the_padding_string_must_fit_the_message() {
         let key = key(512);
         let public = key.public_key();
