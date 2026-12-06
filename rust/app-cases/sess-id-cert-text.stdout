@@ -1,0 +1,51 @@
+SSL-Session:
+    Protocol  : TLSv1.2
+    Cipher    : ECDHE-ECDSA-AES256-GCM-SHA384
+    Session-ID: 5063BCFF147B32075C19A708FE7D3E14CA36AD24A1146038F6CBABE2BEAA68D2
+    Session-ID-ctx: 
+    Master-Key: 041B265CF4F48C6FE8B2AC24D691CB55ED5AA6BD09F677938DD1764BD1025E379004A2F94A5AC49B453B2C91E2F66E96
+    PSK identity: None
+    PSK identity hint: None
+    SRP username: None
+    Start Time: 1796564997
+    Timeout   : 7200 (sec)
+    Verify return code: 0 (ok)
+    Extended master secret: yes
+Certificate:
+    Data:
+        Version: 3 (0x2)
+        Serial Number: 8192 (0x2000)
+        Signature Algorithm: ecdsa-with-SHA256
+        Issuer: CN=localhost
+        Validity
+            Not Before: Jan  1 00:00:00 2026 GMT
+            Not After : Jan  1 00:00:00 2036 GMT
+        Subject: CN=localhost
+        Subject Public Key Info:
+            Public Key Algorithm: id-ecPublicKey
+                Public-Key: (256 bit field, 128 bit security level)
+                pub:
+                    04:16:0a:f4:fe:e3:50:25:c4:88:e9:d6:68:f6:28:9c:
+                    aa:2a:e2:5f:c1:d3:6c:c8:55:5d:2e:e9:6a:e8:49:26:
+                    8b:2c:b1:7d:18:8d:a4:e7:18:e4:f3:2a:ed:a2:9d:d4:
+                    76:38:55:08:3b:ba:ae:2d:eb:28:d5:20:19:f5:b2:72:
+                    7e
+                ASN1 OID: prime256v1
+                NIST CURVE: P-256
+        X509v3 extensions:
+            X509v3 Basic Constraints: critical
+                CA:FALSE
+            X509v3 Key Usage: critical
+                Digital Signature
+            X509v3 Extended Key Usage: 
+                TLS Web Server Authentication, TLS Web Client Authentication
+            X509v3 Subject Alternative Name: 
+                DNS:localhost, IP Address:127.0.0.1
+            X509v3 Subject Key Identifier: 
+                61:BF:B6:24:43:F0:FF:88:97:A4:41:A3:FA:3D:94:1E:5E:85:63:99
+    Signature Algorithm: ecdsa-with-SHA256
+    Signature Value:
+        30:44:02:20:1a:62:21:05:36:d3:70:c6:99:f9:a7:4f:7e:0f:a9:6e:d3:44:db:c9:
+        06:86:07:06:9f:97:bd:2b:17:43:e1:4e:02:20:43:6e:7f:11:e5:3f:af:58:2c:e8:
+        02:9d:05:59:9f:c1:74:5a:ce:73:35:52:ae:26:da:1f:52:0c:16:6a:cf:3d
+[..]

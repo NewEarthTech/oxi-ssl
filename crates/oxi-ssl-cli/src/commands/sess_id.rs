@@ -5,13 +5,12 @@
 //! read; the session, read from `-in` or stdin as PEM or DER; the session
 //! ID context of `-context`; the output; then the `SSL-Session:` text with
 //! `-text`, and the session (or with `-cert` its certificate) unless
-//! `-noout`. The session form is `net/session.rs`'s.
-//!
-//! Not here: the certificate's text form, which `-cert -text` prints and
-//! which is the `x509` command's printer.
+//! `-noout`. The session form is `net/session.rs`'s; `-cert -text` prints
+//! the certificate as `x509 -text` does.
 
 use super::usage_error;
 use crate::Io;
+use crate::certtext::{self, CertOpt, DateFormat, TextOptions};
 use crate::keys::file::{Access, Input, create_output, open_input, read_secret};
 use crate::net::session::Session;
 use crate::opts::{Entry, FileFormat, ParseError, Spec, Token, Value};
@@ -159,16 +158,18 @@ fn convert(request: &Request<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
     if request.text {
         pieces.push(session.text());
         if request.cert {
-            if session.peer().is_some() {
-                say!(
-                    io.stderr,
-                    "sess_id: printing the certificate as text is not supported"
-                );
-                return Err(1);
-            }
-            pieces.push(zeroize::Zeroizing::new(
-                b"No certificate present\n".to_vec(),
-            ));
+            pieces.push(zeroize::Zeroizing::new(match session.peer() {
+                Some(peer) => certtext::certificate(
+                    peer,
+                    &TextOptions {
+                        names: oxi_ssl::x509::name::NameOptions::new().flags(),
+                        dates: DateFormat::Rfc822,
+                        certopt: CertOpt::default(),
+                        aux: None,
+                    },
+                ),
+                None => b"No certificate present\n".to_vec(),
+            }));
         }
     }
     let mut code = 0;

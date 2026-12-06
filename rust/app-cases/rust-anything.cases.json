@@ -11009,6 +11009,14 @@
       "digest": "2b2aa487e9fc9fb78b59e12d58cf2a0c5fbda2a220a217b030eeb139ac162c5a",
       "wild": []
     },
+    "sess-id-cert-text": {
+      "digest": "d56950980ba3cae1a2c99fdc85b98cd0a265c83acf9d739a404c6bcdf6e017aa",
+      "wild": []
+    },
+    "sess-id-cert-text-pem": {
+      "digest": "4d7be0ef9cba3aafe573a03602729244bb368f654320d554e0696fb573d1dd00",
+      "wild": []
+    },
     "sess-id-context-32": {
       "digest": "fbc6f31aab927ec226bbe9c1354ffd3e8e48076f7368c3b66c666cf5b6af24ca",
       "wild": []

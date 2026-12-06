@@ -3827,3 +3827,5 @@
 {"name": "x509-signkey", "args": ["x509", "-new", "-signkey", "keys/ED25519.pem", "-subj", "/CN=signkey", "-set_serial", "1", "-not_before", "20260101000000Z", "-not_after", "20360101000000Z"]}
 {"name": "x509-set-subject", "args": ["x509", "-new", "-key", "keys/ED25519.pem", "-set_subject", "/CN=set", "-set_serial", "1", "-not_before", "20260101000000Z", "-not_after", "20360101000000Z"]}
 {"name": "x509-cakeyform-der", "args": ["x509", "-req", "-in", "x509/leaf.csr", "-CA", "x509/ca.pem", "-CAkey", "keys/ED25519.der", "-CAkeyform", "DER", "-set_serial", "5", "-not_before", "20260101000000Z", "-not_after", "20360101000000Z"]}
+{"name": "sess_id-cert-text", "args": ["sess_id", "-in", "sessions/4.1.1-tls12-id.pem", "-cert", "-text", "-noout"]}
+{"name": "sess_id-cert-text-pem", "args": ["sess_id", "-in", "sessions/3.5.10-tls13.pem", "-cert", "-text"]}

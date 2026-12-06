@@ -6376,6 +6376,8 @@
     "x509-keyform-der-pem-key",
     "x509-signkey",
     "x509-set-subject",
-    "x509-cakeyform-der"
+    "x509-cakeyform-der",
+    "sess-id-cert-text",
+    "sess-id-cert-text-pem"
   ]
 }
