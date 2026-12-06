@@ -103,6 +103,11 @@ MUTANTS = (
     ('returned-pointer', False, 'pointed |= regions(args[r[1]][1])', 'pass'),
     ('escaped', False, 'return bool(fn.slots.get(key)) or key in fn.escaped', 'return bool(fn.slots.get(key))'),
     ('drop-glue', False, "if name in DROP_GLUE and f[1].startswith('/rustc/'):", 'if False:'),
+    ('declassify', False, 'released = self.m.source_name(target) in self.declassify', 'released = False'),
+    ('declassify-outside', False, 'released = bool(path) and path[-1] in self.declassify', 'released = False'),
+    ('rooted-params', False, 'scans = sorted({scan for scan, taint in roots if carriers <= taint})',
+     'scans = sorted({scan for scan, taint in roots})'),
+    ('alias', False, 'self.funcs.setdefault(alias, self.funcs[target])', 'pass'),
 )
 
 
@@ -194,6 +199,8 @@ def check(clause_list, target, mode, findings, listed, error):
             ok = not findings
         elif spec.startswith('lists '):
             ok = any(spec[len('lists '):] in callee for callee in listed)
+        elif spec.startswith('no '):
+            ok = not any(spec[len('no '):] in finding for finding in findings)
         else:
             ok = any(spec in finding for finding in findings)
         if not ok:

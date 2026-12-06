@@ -15,9 +15,9 @@
 //! `--declassify`, goes to the scanner with its VALUE. A CLAUSE may start with
 //! `plain` or `strict`, for a scan without or with `--strict-calls`, and with
 //! `riscv64` or `x86_64`; the rest of it is `clean` (no finding), `lists
-//! NAME` (a call to NAME is listed among the calls given a secret), or text
-//! that one finding must hold. Every clause whose qualifiers match a run
-//! must hold.
+//! NAME` (a call to NAME is listed among the calls given a secret), `no
+//! TEXT` (no finding holds TEXT), or text that one finding must hold. Every
+//! clause whose qualifiers match a run must hold.
 //!
 //! The scan's scope is this file. Code inlined or compiled here from the
 //! standard library, a dependency (`subtle`) or another crate
@@ -661,6 +661,79 @@ pub fn pl_freed(s: &[u8; 32], n: usize) -> u8 {
     };
     black_box(&h);
     h.k ^ 1
+}
+
+/// Whether `x` is odd, released as public by a scan that names this function
+/// with `--declassify`.
+#[inline(never)]
+pub fn released_bit(x: u8) -> bool {
+    x & 1 == 1
+}
+
+/// A branch on what a function of this crate returns, which the scan
+/// declassifies.
+///
+/// ct-selftest: s --declassify released_bit => clean
+#[inline(never)]
+pub fn pk_declassified(s: &[u8; 32]) -> u8 {
+    if released_bit(s[0]) { black_box(1) } else { 0 }
+}
+
+/// A branch on what a function of another crate returns when given a
+/// secret, which the scan declassifies; a strict scan still refuses the
+/// call, which no scan roots.
+///
+/// ct-selftest: s --declassify echo => plain clean; plain lists oxi_ssl_ct_outside::echo; strict call to oxi_ssl_ct_outside::echo
+#[inline(never)]
+pub fn pk_declassified_outside(s: &[u8; 32]) -> u8 {
+    if oxi_ssl_ct_outside::echo(s[1]) == 0xa6 {
+        black_box(2)
+    } else {
+        0
+    }
+}
+
+/// A secret given to a function of another crate that another scan roots
+/// with that parameter public: a strict scan refuses the call.
+///
+/// ct-selftest: s --rooted other:oxi_ssl_ct_outside:echo: => strict which its root holds public; plain lists oxi_ssl_ct_outside::echo
+#[inline(never)]
+pub fn pk_rooted_public(s: &[u8; 32]) -> u8 {
+    if oxi_ssl_ct_outside::echo(s[2]) == 0xb1 {
+        black_box(3)
+    } else {
+        0
+    }
+}
+
+/// A secret given to a function of another crate that another scan roots
+/// with that parameter secret: covered, so a strict scan takes the call.
+///
+/// ct-selftest: s --rooted other:oxi_ssl_ct_outside:echo:0 => strict no call to oxi_ssl_ct_outside::echo; br on a secret condition
+#[inline(never)]
+pub fn pk_rooted_secret(s: &[u8; 32]) -> u8 {
+    if oxi_ssl_ct_outside::echo(s[3]) == 0xb2 {
+        black_box(4)
+    } else {
+        0
+    }
+}
+
+/// One of two functions with the same body, which the compiler merges,
+/// keeping the other name as an alias that a root may name.
+///
+/// ct-selftest: s => br on a secret condition
+#[inline(never)]
+pub fn pk_twin_a(s: &[u8; 32]) -> u8 {
+    if s[5] == 0x3c { black_box(7) } else { 0 }
+}
+
+/// The other of the two.
+///
+/// ct-selftest: s => br on a secret condition
+#[inline(never)]
+pub fn pk_twin_b(s: &[u8; 32]) -> u8 {
+    if s[5] == 0x3c { black_box(7) } else { 0 }
 }
 
 /// An XOR fold of secrets.
