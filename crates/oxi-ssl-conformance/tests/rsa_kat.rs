@@ -1,6 +1,8 @@
 //! Known answers for RSA: NIST ACVP's FIPS 186-5 keyGen, sigGen, and sigVer
 //! sets and its signature primitive, and Project Wycheproof's PKCS#1 v1.5 and
-//! PSS verification files (vectors/rsa/, made by scripts/vectors/rsa.sh).
+//! PSS verification files (vectors/rsa/, made by scripts/vectors/rsa.sh);
+//! and NIST CAVP's FIPS 186-2 ANSI X9.31 signatures
+//! (vectors/cavp/rsa-x931-siggen.kat, made by scripts/vectors/rsa-x931.sh).
 
 #![forbid(unsafe_code)]
 
@@ -311,4 +313,57 @@ fn wycheproof_pss_verification_with_auto_detected_salt_length() {
     for file in WYCHEPROOF_PSS {
         wycheproof(file, Some(SaltLength::Auto));
     }
+}
+
+/// `n - s` at `n`'s length, for a signature `s` below `n`.
+fn complement(n: &[u8], s: &[u8]) -> Vec<u8> {
+    let mut out = vec![0u8; n.len()];
+    let mut borrow = 0i16;
+    for i in (0..n.len()).rev() {
+        let diff = i16::from(n[i]) - i16::from(s[i]) - borrow;
+        out[i] = diff.rem_euclid(256) as u8;
+        borrow = i16::from(diff < 0);
+    }
+    out
+}
+
+/// CAVP's X9.31 signatures, each the smaller of `s` and `n - s`: the key
+/// built from the record's parts signs each message to the same bytes, and
+/// the signature verifies as given and as its complement, and not over
+/// another digest.
+#[test]
+fn cavp_x931_signatures_match() {
+    let mut rng = TestRng(9);
+    let mut sent = [false; 2];
+    let count = check_all("cavp/rsa-x931-siggen.kat", |r| {
+        let hash = algorithm(r, "SHAAlg");
+        let (n, e, d) = (bytes(r, "n"), bytes(r, "e"), bytes(r, "d"));
+        let (p, q) = (bytes(r, "p"), bytes(r, "q"));
+        let expected = bytes(r, "S");
+        let mut digest = digest(hash, &bytes(r, "Msg"));
+        let key = match RsaPrivateKey::from_components(&n, &e, &d, &[&p, &q], None) {
+            Ok(key) => key,
+            Err(err) => return Some(format!("key: {err}")),
+        };
+        let public = key.public_key();
+        let ours = key.sign_x931(hash, &digest, &mut rng);
+        if ours.as_deref() != Ok(&expected) {
+            return Some(format!("{} signature: {ours:02x?}", hash.name()));
+        }
+        let raw = match public.verify_raw(&expected) {
+            Ok(raw) => raw,
+            Err(err) => return Some(format!("raw: {err}")),
+        };
+        sent[usize::from(raw.last().is_some_and(|b| b & 0x0f != 0x0c))] = true;
+        for signature in [expected.clone(), complement(&n, &expected)] {
+            if let Err(err) = public.verify_x931(hash, &digest, &signature) {
+                return Some(format!("{} verify: {err}", hash.name()));
+            }
+        }
+        digest[0] ^= 1;
+        (public.verify_x931(hash, &digest, &expected) != Err(Error::InvalidSignature))
+            .then(|| "verifies over another digest".to_string())
+    });
+    assert_eq!(count, 40);
+    assert_eq!(sent, [true, true], "the vectors send both s and n - s");
 }
