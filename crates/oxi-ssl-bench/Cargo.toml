@@ -1,6 +1,6 @@
 [package]
 name = "oxi-ssl-bench"
-description = "Criterion benchmarks for oxi-ssl (vs. system OpenSSL where present)"
+description = "Benchmark harness: instruction counts for the regression gate, and timings to set beside openssl speed"
 publish = false
 version.workspace = true
 edition.workspace = true
@@ -8,12 +8,8 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 
-[dev-dependencies]
-criterion = "0.7"
-
-[[bench]]
-name = "placeholder"
-harness = false
+[dependencies]
+oxi-ssl = { path = "../oxi-ssl" }
 
 [lints]
 workspace = true
