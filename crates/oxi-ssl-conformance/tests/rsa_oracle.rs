@@ -2,8 +2,8 @@
 //! generates rebuilt from their primes, keys this crate generates checked by
 //! `openssl rsa -check` and `openssl prime`, PKCS#1 v1.5 signatures compared
 //! byte for byte, PSS signatures verified both ways under every salt-length
-//! setting, and malformed signatures, public keys, and private keys accepted
-//! and rejected alike. Every test skips, saying so on stderr, when no oracle
+//! setting, the hashes each padding takes or refuses, and malformed
+//! signatures, public keys, and private keys accepted and rejected alike. Every test skips, saying so on stderr, when no oracle
 //! is installed.
 
 #![forbid(unsafe_code)]
@@ -37,6 +37,24 @@ const HASHES: [Algorithm; 11] = [
     Algorithm::Sha3_512,
 ];
 
+/// The legacy hashes OpenSSL signs with under PKCS#1 v1.5 and PSS: MD5 and
+/// RIPEMD-160 with their DigestInfo, and MD5-SHA1 bare.
+const LEGACY_HASHES: [Algorithm; 3] = [Algorithm::Md5, Algorithm::Ripemd160, Algorithm::Md5Sha1];
+
+/// The hashes OpenSSL signs RSA with under no padding, nor takes for PSS's
+/// MGF1, though OAEP takes the last seven.
+const REFUSED_FOR_SIGNING: [Algorithm; 9] = [
+    Algorithm::Shake128,
+    Algorithm::Shake256,
+    Algorithm::Sha256_192,
+    Algorithm::Blake2b512,
+    Algorithm::Blake2s256,
+    Algorithm::Keccak224,
+    Algorithm::Keccak256,
+    Algorithm::Keccak384,
+    Algorithm::Keccak512,
+];
+
 /// Every `rsa_pss_saltlen` setting OpenSSL accepts, as it spells them.
 const SALT_SETTINGS: [&str; 11] = [
     "digest",
@@ -62,9 +80,10 @@ struct CommittedKey {
 /// Prime pairs the 4.1.1 oracle drew with `openssl prime -generate -bits`,
 /// each pair redrawn until `n` had the size named and 65537 was invertible:
 /// modulus sizes of 8k + 1 bits, where the signature has one byte more than
-/// PSS's encoded message, and the two sizes around the shortest key that
-/// holds a PKCS#1 v1.5 SHA-256 signature (61 and 62 bytes).
-const COMMITTED_KEYS: [CommittedKey; 4] = [
+/// PSS's encoded message; the two sizes around the shortest key that holds
+/// a PKCS#1 v1.5 SHA-256 signature (61 and 62 bytes), and around those for
+/// MD5 (45), RIPEMD-160 (46), and MD5-SHA1 (47).
+const COMMITTED_KEYS: [CommittedKey; 8] = [
     CommittedKey {
         bits: 1025,
         p: concat!(
@@ -102,6 +121,26 @@ const COMMITTED_KEYS: [CommittedKey; 4] = [
         bits: 496,
         p: "d329192e336604a4f04690e3df70d51eee97e522e5457e54d0113894924f89",
         q: "c527dcad7e0084524af9a1263d29498b810db1b80617ce9f6de9fc3d7ff8b3",
+    },
+    CommittedKey {
+        bits: 352,
+        p: "c3e6f5bf7ee9184145504c87a015925ad8c09c922369",
+        q: "c36023aab0ec1700d558ddeccd275ef5f3302a2ef741",
+    },
+    CommittedKey {
+        bits: 360,
+        p: "ec081c59fac59581584ae31d7337aae2785e02ba9d283",
+        q: "de2cb9b4d137485b2251caa495f5a8fd8c8637027c523",
+    },
+    CommittedKey {
+        bits: 368,
+        p: "e1565fa5529c59455a8ee0cc8d637067e89f40232498fb",
+        q: "ddc6c9951d223ef772b7b3982681fc755071ed172b5271",
+    },
+    CommittedKey {
+        bits: 376,
+        p: "f63baad169e0ec6a9125a79b7dac65b5d0f91fba240a2db",
+        q: "e31feaac2108d7a845957e202134092857277ba19f9d6e9",
     },
 ];
 
@@ -557,7 +596,8 @@ fn pkcs1v15_signatures_match_byte_for_byte() {
         let parts = parse_private_key(&der);
         let key = from_parts(&parts).expect("oracle key");
         let path = scratch("oracle.der", &der);
-        for hash in HASHES {
+        let spki = oracle_spki(key.public_key());
+        for hash in HASHES.into_iter().chain(LEGACY_HASHES) {
             let digest = digest(hash, b"pkcs1 v1.5 parity");
             let options = sign_options(hash, None);
             let theirs = oracle_sign(&oracle, &path, &digest, &options)
@@ -574,14 +614,37 @@ fn pkcs1v15_signatures_match_byte_for_byte() {
                 key.public_key().verify_pkcs1v15(hash, &digest, &theirs),
                 Ok(())
             );
+            assert!(
+                oracle_verifies(&oracle, &spki, &digest, &ours, &options),
+                "{} {}",
+                oracle.version,
+                hash.name()
+            );
         }
-        for hash in [Algorithm::Shake128, Algorithm::Shake256] {
+        let signature = key
+            .sign_pkcs1v15(Algorithm::Sha256, &[0x61; 32], &mut rng)
+            .expect("sign");
+        for hash in REFUSED_FOR_SIGNING {
             let digest = vec![0x61; hash.output_len()];
             let options = sign_options(hash, None);
-            assert!(oracle_sign(&oracle, &path, &digest, &options).is_err());
+            let label = format!("{} {}", oracle.version, hash.name());
+            assert!(
+                oracle_sign(&oracle, &path, &digest, &options).is_err(),
+                "{label}"
+            );
+            assert!(
+                !oracle_verifies(&oracle, &spki, &digest, &signature, &options),
+                "{label}"
+            );
             assert_eq!(
                 key.sign_pkcs1v15(hash, &digest, &mut rng),
-                Err(Error::UnsupportedDigest(hash))
+                Err(Error::UnsupportedDigest(hash)),
+                "{label}"
+            );
+            assert_eq!(
+                key.public_key().verify_pkcs1v15(hash, &digest, &signature),
+                Err(Error::UnsupportedDigest(hash)),
+                "{label}"
             );
         }
     }
@@ -1317,4 +1380,150 @@ fn add(a: &[u8], b: &[u8]) -> Vec<u8> {
         carry = sum >> 8;
     }
     trim(&out).to_vec()
+}
+
+/// MGF1 (RFC 8017 B.2.1) over `seed`, `len` bytes, by its definition.
+fn mgf1(hash: Algorithm, seed: &[u8], len: usize) -> Vec<u8> {
+    let mut mask = Vec::new();
+    for counter in 0u32.. {
+        if mask.len() >= len {
+            break;
+        }
+        mask.extend(digest(hash, &[seed, &counter.to_be_bytes()].concat()));
+    }
+    mask.truncate(len);
+    mask
+}
+
+/// EMSA-PSS-ENCODE (RFC 8017 §9.1.1) with an empty salt, built here so that
+/// a signature can be made over hashes the library refuses for PSS.
+fn pss_encode(hash: Algorithm, mgf1_hash: Algorithm, digest_bytes: &[u8], bits: usize) -> Vec<u8> {
+    let em_bits = bits - 1;
+    let em_len = em_bits.div_ceil(8);
+    let h = digest(hash, &[&[0u8; 8][..], digest_bytes].concat());
+    let mut db = vec![0u8; em_len - h.len() - 1];
+    let last = db.len() - 1;
+    db[last] = 1;
+    for (byte, mask) in db.iter_mut().zip(mgf1(mgf1_hash, &h, em_len - h.len() - 1)) {
+        *byte ^= mask;
+    }
+    db[0] &= 0xff >> (8 * em_len - em_bits);
+    [db, h, vec![0xbc]].concat()
+}
+
+/// PSS over MD5, RIPEMD-160, and MD5-SHA1, as the hash, as MGF1's, or both,
+/// signs the same bytes on both sides with an empty salt and verifies both
+/// ways. The hashes OpenSSL refuses for PSS are refused on both sides, as
+/// the hash and in MGF1, signing, and verifying a signature that would be
+/// valid under them.
+#[test]
+fn pss_hashes_match_the_oracle() {
+    let mut rng = TestRng(22);
+    let key = RsaPrivateKey::generate(2048, &F4, &mut rng).expect("generate");
+    let public = key.public_key();
+    let spki = oracle_spki(public);
+    let der = rsa_private_key(&parts_of(&key));
+    let sha256 = Algorithm::Sha256;
+    for oracle in oracles_or_skip("pss_hashes_match_the_oracle") {
+        let path = scratch("pss-hashes.der", &der);
+        for legacy in LEGACY_HASHES {
+            for (hash, mgf1_hash) in [(legacy, legacy), (sha256, legacy), (legacy, sha256)] {
+                let label = format!("{} {}/{}", oracle.version, hash.name(), mgf1_hash.name());
+                let digest = digest(hash, b"pss hashes");
+                let params = PssParams::new(hash)
+                    .with_mgf1_digest(mgf1_hash)
+                    .with_salt_length(SaltLength::Exact(0));
+                let options = sign_options(hash, Some(("0", mgf1_hash)));
+                let ours = key.sign_pss(&params, &digest, &mut rng).expect("sign");
+                let theirs = oracle_sign(&oracle, &path, &digest, &options)
+                    .unwrap_or_else(|err| panic!("{label}: {err}"));
+                assert_eq!(hex(&ours), hex(&theirs), "{label}");
+                assert!(
+                    oracle_verifies(&oracle, &spki, &digest, &ours, &options),
+                    "{label}"
+                );
+                assert_eq!(public.verify_pss(&params, &digest, &theirs), Ok(()));
+            }
+        }
+        for refused in REFUSED_FOR_SIGNING {
+            for (hash, mgf1_hash) in [(refused, sha256), (sha256, refused)] {
+                let label = format!("{} {}/{}", oracle.version, hash.name(), mgf1_hash.name());
+                let digest = vec![0x61; hash.output_len()];
+                let signature = if refused.is_xof() {
+                    vec![0x01; public.size()]
+                } else {
+                    let em = pss_encode(hash, mgf1_hash, &digest, public.bits());
+                    key.sign_raw(&em, &mut rng).expect("raw signature")
+                };
+                let options = sign_options(hash, Some(("0", mgf1_hash)));
+                assert!(
+                    oracle_sign(&oracle, &path, &digest, &options).is_err(),
+                    "{label}"
+                );
+                assert!(
+                    !oracle_verifies(&oracle, &spki, &digest, &signature, &options),
+                    "{label}"
+                );
+                let params = PssParams::new(hash)
+                    .with_mgf1_digest(mgf1_hash)
+                    .with_salt_length(SaltLength::Exact(0));
+                let error = Err(Error::UnsupportedDigest(refused));
+                assert_eq!(
+                    key.sign_pss(&params, &digest, &mut rng).map(|_| ()),
+                    error,
+                    "{label}"
+                );
+                assert_eq!(
+                    public.verify_pss(&params, &digest, &signature),
+                    error,
+                    "{label}"
+                );
+            }
+        }
+    }
+}
+
+/// The two sizes around the shortest key that holds each legacy hash's
+/// PKCS#1 v1.5 signature: `T` plus 11 bytes, where `T` is MD5's 34-byte
+/// DigestInfo, RIPEMD-160's 35-byte one, or MD5-SHA1's bare 36 bytes. The
+/// shorter is refused on both sides and the longer signs the same bytes.
+#[test]
+fn legacy_hash_minimum_padding_matches_the_oracle() {
+    let mut rng = TestRng(24);
+    let cases = [
+        (Algorithm::Md5, 352, 360),
+        (Algorithm::Ripemd160, 360, 368),
+        (Algorithm::Md5Sha1, 368, 376),
+    ];
+    let signed: Vec<_> = cases
+        .iter()
+        .map(|&(hash, short, long)| {
+            let digest = digest(hash, b"minimum padding");
+            let (short, long) = (committed_key(short), committed_key(long));
+            assert_eq!(
+                short.sign_pkcs1v15(hash, &digest, &mut rng),
+                Err(Error::DigestTooBigForKey),
+                "{}",
+                hash.name()
+            );
+            let ours = long.sign_pkcs1v15(hash, &digest, &mut rng).expect("sign");
+            (hash, digest, short, long, ours)
+        })
+        .collect();
+    for oracle in oracles_or_skip("legacy_hash_minimum_padding_matches_the_oracle") {
+        for (hash, digest, short, long, ours) in &signed {
+            let label = format!("{} {}", oracle.version, hash.name());
+            let options = sign_options(*hash, None);
+            let path = scratch("short.der", &rsa_private_key(&parts_of(short)));
+            assert!(
+                oracle_sign(&oracle, &path, digest, &options).is_err(),
+                "{label}: {} bytes",
+                short.public_key().size()
+            );
+            let path = scratch("long.der", &rsa_private_key(&parts_of(long)));
+            let theirs = oracle_sign(&oracle, &path, digest, &options)
+                .unwrap_or_else(|err| panic!("{label}: {err}"));
+            assert_eq!(hex(ours), hex(&theirs), "{label}");
+        }
+    }
 }

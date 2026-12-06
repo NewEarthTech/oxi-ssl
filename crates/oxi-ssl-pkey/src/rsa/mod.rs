@@ -18,7 +18,8 @@
 //!
 //! Signatures are over a digest the caller computes: PKCS#1 v1.5
 //! ([`RsaPrivateKey::sign_pkcs1v15`]) and PSS ([`RsaPrivateKey::sign_pss`])
-//! with MGF1 and every salt-length setting OpenSSL accepts.
+//! with MGF1 and every salt-length setting OpenSSL accepts, each over the
+//! hashes OpenSSL takes for it.
 //!
 //! Encryption is RSAES-OAEP ([`RsaPublicKey::encrypt_oaep`]), with the label
 //! hash and the MGF1 hash set apart as OpenSSL allows, and RSAES-PKCS1-v1_5
@@ -188,9 +189,10 @@ pub enum Error {
     MultiPrime(usize),
     /// `e` has no inverse modulo `lcm(p - 1, q - 1)` (or `(p - 1)(q - 1)`).
     ExponentNotInvertible,
-    /// The hash cannot be used in RSA padding: OpenSSL allows neither
-    /// SHAKE128 nor SHAKE256, for a signature, for OAEP's label, or for
-    /// MGF1.
+    /// The hash cannot be used in this RSA padding, as OpenSSL allows it in
+    /// none: SHAKE128 and SHAKE256 anywhere; SHA2-256/192, BLAKE2, and
+    /// KECCAK in a PKCS#1 v1.5 or PSS signature, PSS's MGF1 included, though
+    /// OAEP takes them.
     UnsupportedDigest(Algorithm),
     /// The digest's length is not the hash's output length.
     InvalidDigestLength,
