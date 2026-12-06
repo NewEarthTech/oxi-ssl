@@ -74,8 +74,9 @@ pub struct DecryptOptions<'a> {
     /// reports are an oracle on RSA PKCS #1 v1.5.
     pub debug: bool,
     /// The most PBKDF2 iterations one decryption spends, over all the
-    /// password recipients it tries: 10,000,000 (`cms_robustness.rs` times
-    /// it). OpenSSL writes 2,048 and bounds none.
+    /// password recipients it tries: 2,000,000, about 3 s of HMAC-SHA-1
+    /// (`cms_robustness.rs` times it). OpenSSL writes 2,048 and bounds
+    /// none.
     pub max_iterations: u32,
 }
 
@@ -84,7 +85,7 @@ impl Default for DecryptOptions<'_> {
         Self {
             content: None,
             debug: false,
-            max_iterations: 10_000_000,
+            max_iterations: 2_000_000,
         }
     }
 }

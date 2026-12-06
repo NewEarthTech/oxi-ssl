@@ -468,3 +468,132 @@ fn both_oracles_decrypt_what_oxi_ssl_encrypts() {
         "{decrypted} oracle decryptions of oxi-ssl's messages, {refused} refusals REFUSED lists"
     );
 }
+
+/// A message's `cms -print` text without what each run draws afresh: hex
+/// dumps, `[HEX DUMP]` values, and the lengths of the encrypted content
+/// and keys, which follow from the drawn padding and signatures.
+fn shape(message: &ContentInfo) -> Vec<String> {
+    String::from_utf8_lossy(&message.print().expect("prints"))
+        .lines()
+        .filter(|line| {
+            let trimmed = line.trim_start();
+            !(trimmed.len() > 7 && trimmed.as_bytes()[4..7] == *b" - ")
+        })
+        .map(|line| match line.find("[HEX DUMP]:") {
+            Some(at) => line[..at].to_owned(),
+            None => line.to_owned(),
+        })
+        .collect()
+}
+
+/// Every message 4.1.1's `cms -encrypt` and `smime -encrypt` wrote for the
+/// fixtures, and the builder's options that write the same: oxi-ssl's
+/// message has the same shape, field for field.
+#[test]
+fn the_builder_writes_the_shapes_4_1_1_writes() {
+    let dir = cms_dir();
+    let holders = holders(&dir);
+    let content = read(&dir.join("inputs/msg.txt"));
+    let kek = [
+        0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e,
+        0x0f,
+    ];
+    let mut compared = 0;
+    for cipher in [
+        "aes-128-cbc",
+        "aes-192-cbc",
+        "aes-256-cbc",
+        "des-ede3-cbc",
+        "aes-128-gcm",
+        "aes-192-gcm",
+        "aes-256-gcm",
+    ] {
+        let content_cipher = ContentCipher::from_name(cipher).expect("cipher");
+        for kind in ["ktri", "oaep", "kari", "kek", "pwri", "kem", "multi"] {
+            let path = dir.join(format!("enc/{cipher}/{kind}.der"));
+            let theirs = ContentInfo::from_ber(&read(&path)).expect("fixture");
+            let password = || {
+                let recipient = Recipient::password(PASSWORD);
+                if content_cipher.is_authenticated() {
+                    recipient.kek_cipher(ContentCipher::Aes128Cbc)
+                } else {
+                    recipient
+                }
+            };
+            let mut builder = EnvelopedDataBuilder::new(&content).cipher(content_cipher);
+            let recipients: Vec<Recipient<'_>> = match kind {
+                "ktri" => vec![Recipient::certificate(&holders.certificates["RSA"])],
+                "oaep" => vec![
+                    Recipient::certificate(&holders.certificates["RSA"])
+                        .padding(KeyTransportPadding::oaep()),
+                ],
+                "kari" => vec![Recipient::certificate(&holders.certificates["ecdh"])],
+                "kek" => vec![Recipient::kek(&kek, KEK_ID)],
+                "pwri" => vec![password()],
+                "kem" => vec![Recipient::certificate(&holders.certificates["kem"])],
+                _ => vec![
+                    Recipient::certificate(&holders.certificates["RSA"]),
+                    Recipient::certificate(&holders.certificates["ecdh"]),
+                    Recipient::certificate(&holders.certificates["kem"]),
+                    Recipient::kek(&kek, KEK_ID),
+                    password(),
+                ],
+            };
+            for recipient in recipients {
+                builder = builder.recipient(recipient);
+            }
+            let ours = builder.build(&mut SystemRng).expect("built");
+            assert_eq!(shape(&ours), shape(&theirs), "{}", path.display());
+            compared += 1;
+        }
+    }
+    let theirs = ContentInfo::from_ber(&read(&dir.join("enc/smime/default.der"))).expect("smime");
+    let ours = EnvelopedDataBuilder::new(&content)
+        .pkcs7()
+        .recipient(Recipient::certificate(&holders.certificates["RSA"]))
+        .build(&mut SystemRng)
+        .expect("built");
+    assert_eq!(shape(&ours), shape(&theirs), "smime -encrypt");
+    eprintln!(
+        "{} messages of the builder have 4.1.1's shape",
+        compared + 1
+    );
+}
+
+/// PKCS #7 carries key transport recipients named by issuer and serial
+/// number only, and no authenticated cipher.
+#[test]
+fn pkcs7_refuses_what_it_cannot_carry() {
+    let holders = holders(&cms_dir());
+    let build = |recipient: Recipient<'_>, cipher| {
+        EnvelopedDataBuilder::new(b"x")
+            .pkcs7()
+            .cipher(cipher)
+            .recipient(recipient)
+            .build(&mut SystemRng)
+            .err()
+    };
+    let rsa = &holders.certificates["RSA"];
+    assert_eq!(
+        build(
+            Recipient::certificate(rsa).subject_key_identifier(),
+            ContentCipher::Aes256Cbc
+        ),
+        Some(oxi_ssl::cms::Error::UnsupportedKey)
+    );
+    assert_eq!(
+        build(
+            Recipient::certificate(&holders.certificates["ecdh"]),
+            ContentCipher::Aes256Cbc
+        ),
+        Some(oxi_ssl::cms::Error::UnsupportedKey)
+    );
+    assert_eq!(
+        build(Recipient::password(PASSWORD), ContentCipher::Aes256Cbc),
+        Some(oxi_ssl::cms::Error::UnsupportedKey)
+    );
+    assert_eq!(
+        build(Recipient::certificate(rsa), ContentCipher::Aes128Gcm),
+        Some(oxi_ssl::cms::Error::UnsupportedAlgorithm)
+    );
+}

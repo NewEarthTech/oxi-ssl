@@ -482,8 +482,15 @@ fn password_recipients(count: usize, iterations: u32) -> Vec<u8> {
         0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x01, 0x2a,
     ];
     let mut params = tlv(0x04, &[0x5a; 16]);
-    let count_bytes: Vec<u8> = iterations.to_be_bytes().to_vec();
-    params.extend(tlv(0x02, &[&[0u8][..], &count_bytes].concat()));
+    let mut integer: Vec<u8> = iterations
+        .to_be_bytes()
+        .into_iter()
+        .skip_while(|&byte| byte == 0)
+        .collect();
+    if integer.first().is_none_or(|&byte| byte & 0x80 != 0) {
+        integer.insert(0, 0);
+    }
+    params.extend(tlv(0x02, &integer));
     let mut kdf = pbkdf2.to_vec();
     kdf.extend(tlv(0x30, &params));
     let mut cipher = aes256_cbc.to_vec();
@@ -577,7 +584,7 @@ fn recipients_and_password_iterations_are_bounded() {
         start.elapsed()
     );
     let mut small = options;
-    small.max_iterations = 2_000_000;
+    small.max_iterations = 1_500_000;
     let message =
         ContentInfo::from_ber(&password_recipients(limits.max_signers, 1_000_000)).expect("parse");
     let start = Instant::now();
@@ -587,8 +594,8 @@ fn recipients_and_password_iterations_are_bounded() {
     );
     let spent = start.elapsed();
     eprintln!(
-        "{} password recipients of 1,000,000 iterations under a budget of 2,000,000: two run, refused in {spent:?}",
+        "{} password recipients of 1,000,000 iterations under a budget of 1,500,000: one runs, refused in {spent:?}",
         limits.max_signers
     );
-    assert!(spent < million * 4, "the budget bounds the work: {spent:?}");
+    assert!(spent < million * 3, "the budget bounds the work: {spent:?}");
 }
