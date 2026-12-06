@@ -1741,6 +1741,12 @@
     "s-client-cafile-not-certificates": [
       "stderr"
     ],
+    "s-client-ccm-ciphersuites": [
+      "stderr"
+    ],
+    "s-client-ccm8-ciphersuites": [
+      "stderr"
+    ],
     "s-client-cipher-bad": [
       "stderr"
     ],
@@ -1769,6 +1775,9 @@
       "stderr"
     ],
     "s-client-keylogfile-unwritable": [
+      "stderr"
+    ],
+    "s-client-no-dhe-kex": [
       "stderr"
     ],
     "s-client-policy-bad": [
@@ -1802,6 +1811,9 @@
       "stderr"
     ],
     "s-client-sess-out-unwritable": [
+      "stderr"
+    ],
+    "s-client-tls13-psk": [
       "stderr"
     ],
     "s-server-cafile-missing": [
@@ -4872,6 +4884,13 @@
     "s-server-verify-depth-line-after-brief",
     "s-server-verify-depth-line-before-quiet",
     "s-server-nocert-psk-keylogfile-unwritable",
+    "s-client-tls13-psk",
+    "s-client-ccm-ciphersuites",
+    "s-client-ccm8-ciphersuites",
+    "s-client-no-dhe-kex",
+    "s-client-allow-no-dhe-kex-takes-no-value",
+    "s-server-nocert-psk-tls13-keylogfile-unwritable",
+    "s-server-ccm-ciphersuites-keylogfile-unwritable",
     "sess-id-411-tls13-text",
     "sess-id-411-tls13-pem",
     "sess-id-411-tls13-der",

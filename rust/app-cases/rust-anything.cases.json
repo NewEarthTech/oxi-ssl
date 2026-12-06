@@ -10273,6 +10273,10 @@
       "digest": "67eda08c3b7d74ccb949f351f457174570c4aa1b48511ee7d17cb67758bf28f1",
       "wild": []
     },
+    "s-client-allow-no-dhe-kex-takes-no-value": {
+      "digest": "206f23d2b5fe23cd06c43dd4d500338ca9fa84de43f3790e96f9c2e310ab2e0c",
+      "wild": []
+    },
     "s-client-alpn-before-cafile": {
       "digest": "3d84772d6306dd2af5da7563653338d05206db721bc5043850f17bb5d0b34861",
       "wild": []
@@ -10307,6 +10311,14 @@
     },
     "s-client-capath-not-a-directory": {
       "digest": "6a6cf48cd52244a18fe6c57c6abb69157e99484de10f3ce533fbab200ef0cbe3",
+      "wild": []
+    },
+    "s-client-ccm-ciphersuites": {
+      "digest": "f1c6304614d0eb1ddb36fd6b333b8a1ef15e08ac6af0e48db1b26e4167aab206",
+      "wild": []
+    },
+    "s-client-ccm8-ciphersuites": {
+      "digest": "23445cc549fafb84be7e83d12fce0b6b6aff4cd8fc8ad1f661ab006c6e53f032",
       "wild": []
     },
     "s-client-cert-chain-missing": {
@@ -10433,6 +10445,10 @@
       "digest": "b9e170e3b69c232666c2db67ea9fe8c901758355aeaf6b7b136cafc3dd4c4156",
       "wild": []
     },
+    "s-client-no-dhe-kex": {
+      "digest": "b91982dc5eaeb95271e8dc9ed59d9ad47f0a8e4d7f46f0b13c2020ace7409dff",
+      "wild": []
+    },
     "s-client-pass-bad": {
       "digest": "7821c744d84e826656e79f239be74cc175b3be32d19ee5e2a3cadc1c956e8541",
       "wild": []
@@ -10525,6 +10541,10 @@
       "digest": "5040cf3d38a35e6b31203118cbd457f280ee26a5a4c30d1af50ca2741bacb17d",
       "wild": []
     },
+    "s-client-tls13-psk": {
+      "digest": "14c89036a818eaf4cbf7bd34c85eb5d4dce6cec5d9d7f0726fe99510fd94b474",
+      "wild": []
+    },
     "s-client-two-protocols": {
       "digest": "3b0eb153ac8076355b09e8c186afe23104868b61c00b9b46209f7ac7bab7a978",
       "wild": []
@@ -10555,6 +10575,10 @@
     },
     "s-server-capath-not-a-directory": {
       "digest": "c6d75f09a74ca9f066e7f2bf79c5ca953acbabbf285197f7b819ce65d8d60a62",
+      "wild": []
+    },
+    "s-server-ccm-ciphersuites-keylogfile-unwritable": {
+      "digest": "8924e754739d5c8fe430b2935b450f28dbf2bcd8915c4d82f9087fc2734453ec",
       "wild": []
     },
     "s-server-cert-missing": {
@@ -10615,6 +10639,10 @@
     },
     "s-server-nocert-psk-keylogfile-unwritable": {
       "digest": "e62ae51780f282e8ee003160b1e88f0a2bafeacf8afb2e291a83f2c75e9fda33",
+      "wild": []
+    },
+    "s-server-nocert-psk-tls13-keylogfile-unwritable": {
+      "digest": "eadfbff64f815b92563f251bcb1d1d63ba90c4bfc9c84adc349bdbdb17f28725",
       "wild": []
     },
     "s-server-num-tickets-bad": {

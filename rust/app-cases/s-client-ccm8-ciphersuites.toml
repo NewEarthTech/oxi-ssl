@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["s_client", "-ciphersuites", "TLS_AES_128_CCM_8_SHA256", "-cipher", "DEFAULT:@SECLEVEL=0", "-connect", "127.0.0.1:1"]
+status.code = 1
+fs.sandbox = true

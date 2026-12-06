@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["s_server", "-nocert", "-ciphersuites", "TLS_AES_128_CCM_SHA256:TLS_AES_128_CCM_8_SHA256", "-keylogfile", "nonexistent/x"]
+status.code = 1
+fs.sandbox = true

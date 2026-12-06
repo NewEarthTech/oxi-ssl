@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["s_client", "-psk", "0102", "-allow_no_dhe_kex", "-prefer_no_dhe_kex", "-connect", "127.0.0.1:1"]
+status.code = 1
+fs.sandbox = true

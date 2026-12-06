@@ -2968,6 +2968,13 @@
 {"name": "s_server-verify-depth-line-after-brief", "args": ["s_server", "-brief", "-verify", "2", "-cert", "nonexistent.pem"]}
 {"name": "s_server-verify-depth-line-before-quiet", "args": ["s_server", "-Verify", "3", "-quiet", "-cert", "nonexistent.pem"]}
 {"name": "s_server-nocert-psk-keylogfile-unwritable", "args": ["s_server", "-nocert", "-psk", "a1b2c3d4", "-keylogfile", "nonexistent/x"]}
+{"name": "s_client-tls13-psk", "args": ["s_client", "-psk", "0102", "-tls1_3", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-ccm-ciphersuites", "args": ["s_client", "-ciphersuites", "TLS_AES_128_CCM_SHA256", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-ccm8-ciphersuites", "args": ["s_client", "-ciphersuites", "TLS_AES_128_CCM_8_SHA256", "-cipher", "DEFAULT:@SECLEVEL=0", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-no-dhe-kex", "args": ["s_client", "-psk", "0102", "-allow_no_dhe_kex", "-prefer_no_dhe_kex", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-allow-no-dhe-kex-takes-no-value", "args": ["s_client", "-allow_no_dhe_kex=1", "-connect", "127.0.0.1:1"]}
+{"name": "s_server-nocert-psk-tls13-keylogfile-unwritable", "args": ["s_server", "-nocert", "-tls1_3", "-psk", "a1b2c3d4", "-allow_no_dhe_kex", "-prefer_no_dhe_kex", "-keylogfile", "nonexistent/x"]}
+{"name": "s_server-ccm-ciphersuites-keylogfile-unwritable", "args": ["s_server", "-nocert", "-ciphersuites", "TLS_AES_128_CCM_SHA256:TLS_AES_128_CCM_8_SHA256", "-keylogfile", "nonexistent/x"]}
 {"name": "sess_id-411-tls13-text", "args": ["sess_id", "-in", "sessions/4.1.1-tls13.pem", "-text", "-noout"]}
 {"name": "sess_id-411-tls13-pem", "args": ["sess_id", "-in", "sessions/4.1.1-tls13.pem"]}
 {"name": "sess_id-411-tls13-der", "args": ["sess_id", "-in", "sessions/4.1.1-tls13.pem", "-outform", "DER", "-out", "session.der"]}
