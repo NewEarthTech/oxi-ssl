@@ -8,8 +8,9 @@
 //! A logical line is read in this order: the physical line, cut at a NUL
 //! byte and stripped of trailing `\r`, is joined to the next while it ends
 //! in a backslash that is not itself escaped; a `#` outside quotes and not
-//! escaped ends it; trailing white space goes. Then it is a section
-//! header, a directive, or a `name = value` assignment.
+//! escaped ends it. Then it is a section header, a directive, or a
+//! `name = value` assignment, whose value, like a directive's argument,
+//! loses its trailing white space before its quotes and escapes are read.
 //!
 //! Every value is expanded when it is read, so expansion never recurses:
 //! its bound is the oracle's, a value that grows past 65,535 bytes through
@@ -387,7 +388,7 @@ impl Loader<'_> {
     fn read(&mut self, text: &[u8], origin: Origin) -> Result<(), ConfigError> {
         let mut lines = Lines::new(text);
         while let Some(line) = lines.next_logical() {
-            let line = trim_end(without_comment(&line));
+            let line = without_comment(&line);
             self.line(line, origin).map_err(|failure| match failure {
                 Failure::Here(kind) => ConfigError::Syntax {
                     line: lines.number,
@@ -432,15 +433,15 @@ impl Loader<'_> {
                 && (after != start + word.len() || line.get(after) == Some(&b'='))
         };
         if directive(b".include") {
-            return self.include(argument(line, after), origin);
+            return self.include(trim_end(argument(line, after)), origin);
         }
         if directive(b".pragma") {
-            return Ok(self.pragma(argument(line, after))?);
+            return Ok(self.pragma(trim_end(argument(line, after)))?);
         }
         if line.get(after) != Some(&b'=') {
             return Err(SyntaxError::MissingEqualSign.into());
         }
-        let raw = &line[skip_spaces(line, after + 1)..];
+        let raw = trim_end(&line[skip_spaces(line, after + 1)..]);
         let section = match target {
             Some(section) => self.config.index_of(section),
             None => self.current,

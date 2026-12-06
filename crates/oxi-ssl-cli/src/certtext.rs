@@ -386,7 +386,10 @@ pub fn certificate(certificate: &Certificate, options: &TextOptions<'_>) -> Vec<
         pss_lines(&mut out, algorithm, 8);
     }
     if !opt.no_issuer {
-        push_str(&mut out, "        Issuer: ");
+        push_str(&mut out, "        Issuer:");
+        if !options.names.is_multiline() {
+            out.push(b' ');
+        }
         out.extend(name_line(certificate.issuer(), options.names));
         out.push(b'\n');
     }
@@ -403,7 +406,10 @@ pub fn certificate(certificate: &Certificate, options: &TextOptions<'_>) -> Vec<
         );
     }
     if !opt.no_subject {
-        push_str(&mut out, "        Subject: ");
+        push_str(&mut out, "        Subject:");
+        if !options.names.is_multiline() {
+            out.push(b' ');
+        }
         out.extend(name_line(certificate.subject(), options.names));
         out.push(b'\n');
     }

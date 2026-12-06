@@ -120,6 +120,14 @@ struct Request<'a> {
     trust_edited: bool,
 }
 
+impl Request<'_> {
+    /// Whether an option that marks the output trusted was given:
+    /// `-addtrust`, `-addreject` or `-setalias`.
+    fn trust_marked(&self) -> bool {
+        !self.addtrust.is_empty() || !self.addreject.is_empty() || self.setalias.is_some()
+    }
+}
+
 /// A certificate as read, with the trust settings of a TRUSTED
 /// CERTIFICATE.
 struct Loaded {
@@ -234,7 +242,7 @@ fn run_checked(args: &[Vec<u8>], io: &mut Io<'_>) -> Result<u8, Stop> {
             .and_then(TrustSettings::decode)
             .unwrap_or_default();
         edit_trust(&request, &mut settings);
-        let aux_bytes = (request.trust_edited || entry.aux.is_some()).then(|| settings.encode());
+        let aux_bytes = (request.trust_marked() || entry.aux.is_some()).then(|| settings.encode());
         code |= print(
             &request,
             &entry.certificate,
@@ -264,8 +272,8 @@ fn run_checked(args: &[Vec<u8>], io: &mut Io<'_>) -> Result<u8, Stop> {
         }
         if !request.noout {
             let mut der = entry.certificate.to_der().to_vec();
-            let label = if request.trustout || request.trust_edited {
-                der.extend(settings.encode());
+            let label = if request.trustout || request.trust_marked() {
+                der.extend(aux_bytes.unwrap_or_default());
                 "TRUSTED CERTIFICATE"
             } else {
                 "CERTIFICATE"
@@ -330,12 +338,6 @@ fn push_print(request: &mut Request<'_>, print: Print) {
     request.prints.push(print);
 }
 
-fn usage_line(line: &[&[u8]], io: &mut Io<'_>) -> Stop {
-    say!(io.stderr, line.concat());
-    say!(io.stderr, "x509: Use -help for summary.");
-    Stop(1)
-}
-
 /// Acts on one option where it stands.
 fn option<'a>(
     request: &mut Request<'a>,
@@ -354,8 +356,9 @@ fn option<'a>(
         "copy_extensions" => {
             request.copy_extensions = match value {
                 b"none" => None,
-                b"copy" => Some(CopyExtensions::Copy),
-                b"copyall" => Some(CopyExtensions::CopyAll),
+                // An -extfile section wins over the request under copyall
+                // too, as with copy.
+                b"copy" | b"copyall" => Some(CopyExtensions::Copy),
                 _ => {
                     say!(io.stderr, "Invalid extension copy option: ", value);
                     return Err(Stop(1));
@@ -373,15 +376,16 @@ fn option<'a>(
             request.dates = match value {
                 b"rfc_822" => DateFormat::Rfc822,
                 b"iso_8601" => DateFormat::Iso8601,
-                _ => return Err(usage_line(&[b"x509: Invalid date format: ", value], io)),
+                _ => {
+                    say!(io.stderr, "Invalid date format: ", value);
+                    return Err(Stop(1));
+                }
             };
         }
         "certopt" => {
             if text.is_none_or(|text| request.certopt.apply(text).is_err()) {
-                return Err(usage_line(
-                    &[b"x509: Invalid -certopt argument: ", value],
-                    io,
-                ));
+                say!(io.stderr, "x509: Use -help for summary.");
+                return Err(Stop(1));
             }
         }
         "fingerprint" => push_print(request, Print::Fingerprint),
@@ -424,10 +428,30 @@ fn option<'a>(
         "checkhost" => request.checkhost = Some(value),
         "checkemail" => request.checkemail = Some(value),
         "checkip" => request.checkip = Some(value),
-        "set_serial" => request.set_serial = Some(value),
+        "set_serial" => {
+            if serial_value(value).is_none() {
+                say!(io.stderr, "x509: Use -help for summary.");
+                return Err(Stop(1));
+            }
+            request.set_serial = Some(value);
+        }
         "next_serial" => push_print(request, Print::NextSerial),
-        "not_before" => request.not_before = Some(value),
-        "not_after" => request.not_after = Some(value),
+        "not_before" | "not_after" => {
+            if parse_time(value).is_none() {
+                let which = if name == "not_before" { "start" } else { "end" };
+                say!(
+                    io.stderr,
+                    which,
+                    " date is invalid, it should be \"today\" or have format [CC]YYMMDDHHMMSSZ"
+                );
+                return Err(Stop(1));
+            }
+            if name == "not_before" {
+                request.not_before = Some(value);
+            } else {
+                request.not_after = Some(value);
+            }
+        }
         "days" => request.days = Some(opts::integer(value).unwrap_or(0)),
         "preserve_dates" => request.preserve_dates = true,
         "set_issuer" => request.set_issuer = Some(value),
@@ -458,10 +482,8 @@ fn option<'a>(
         }
         "addtrust" | "addreject" => {
             let Some(oid) = x509v3::object(value) else {
-                return Err(usage_line(
-                    &[b"x509: Invalid trust object value ", value],
-                    io,
-                ));
+                say!(io.stderr, "x509: Unknown trust object value: ", value);
+                return Err(Stop(1));
             };
             if name == "addtrust" {
                 request.addtrust.push(oid);
@@ -763,6 +785,14 @@ fn load_request(
     } else {
         CertificateRequest::from_der(&bytes)
     };
+    if let Ok(request) = &request
+        && request.verify_self_signature().is_err()
+    {
+        say!(
+            io.stderr,
+            "Warning: CSR self-signature does not match the contents"
+        );
+    }
     request.map_err(|_| {
         let name = path.unwrap_or(b"stdin");
         say!(
@@ -836,6 +866,15 @@ fn parse_time(text: &[u8]) -> Option<DateTime> {
     };
     let field = |at: usize| number(rest + at..rest + at + 2).and_then(|n| u8::try_from(n).ok());
     DateTime::new(year, field(0)?, field(2)?, field(4)?, field(6)?, field(8)?).ok()
+}
+
+/// A `-set_serial` value: decimal, or hex after `0x`, maybe negative, as
+/// its sign and magnitude.
+fn serial_value(text: &[u8]) -> Option<(bool, Vec<u8>)> {
+    match text.strip_prefix(b"-") {
+        Some(rest) => magnitude_of(rest).map(|magnitude| (true, magnitude)),
+        None => magnitude_of(text).map(|magnitude| (false, magnitude)),
+    }
 }
 
 /// A number in decimal, or in hex after `0x`, as its magnitude's octets.
@@ -1064,9 +1103,13 @@ fn validity(
         })?,
         None => {
             let days = request.days.unwrap_or(30);
-            date_time_from_unix(unix_of(&start) + days * 86_400).map_err(|_| Stop(1))?
+            date_time_from_unix(now() + days * 86_400).map_err(|_| Stop(1))?
         }
     };
+    if unix_of(&end) < unix_of(&start) {
+        say!(io.stderr, "Error: end date before start date");
+        return Err(Stop(1));
+    }
     Ok(Validity::new(start, end))
 }
 
@@ -1077,29 +1120,45 @@ fn issue(
     signing: &Signing<'_>,
     io: &mut Io<'_>,
 ) -> Result<Certificate, Stop> {
+    if let Some(csr) = signing.csr {
+        if csr.verify_self_signature().is_err() {
+            say!(
+                io.stderr,
+                "Certificate request self-signature did not match the contents"
+            );
+            return Err(Stop(1));
+        }
+        let flags = name_flags(request);
+        let newline: &[u8] = if flags.is_multiline() { b"\n" } else { b"" };
+        say!(io.stderr, "Certificate request self-signature ok");
+        say!(
+            io.stderr,
+            "subject=",
+            newline,
+            csr.subject().print(flags, NameContext::Field)
+        );
+    }
     let mut subject = match (request.set_subject, signing.csr, signing.input) {
         (Some(text), _, _) => name_option(text, "subject", io)?,
         (None, Some(csr), _) => csr.subject().clone(),
         (None, None, Some(input)) => input.subject().clone(),
         (None, None, None) => return Err(Stop(1)),
     };
-    if let Some(csr) = signing.csr
-        && csr.verify_self_signature().is_err()
-    {
-        say!(
-            io.stderr,
-            "Certificate request self-signature did not match the contents"
-        );
-        return Err(Stop(1));
-    }
-    let public = match (signing.force_pubkey, signing.csr, signing.input) {
-        (Some(key), _, _) => key.clone(),
-        (None, Some(csr), _) => csr.public_key().map_err(|_| Stop(1))?,
-        (None, None, Some(input)) if signing.ca.is_some() => {
-            input.public_key().map_err(|_| Stop(1))?
-        }
+    let public = match (signing.force_pubkey, signing.ca, signing.csr, signing.input) {
+        (Some(key), ..) => key.clone(),
+        (None, Some(_), Some(csr), _) => csr.public_key().map_err(|_| Stop(1))?,
+        (None, Some(_), None, Some(input)) => input.public_key().map_err(|_| Stop(1))?,
         _ => signing.key.public_key(),
     };
+    if signing.ca.is_none() && public != signing.key.public_key() {
+        say!(
+            io.stderr,
+            "Warning: Signature key and public key of cert do not match"
+        );
+    }
+    if let (Some(ca), None, Some(input)) = (signing.ca, signing.csr, signing.input) {
+        report_input(input, ca, name_flags(request), io);
+    }
     let issuer_name = match (request.set_issuer, signing.ca) {
         (Some(text), _) => name_option(text, "issuer", io)?,
         (None, Some(ca)) => ca.subject().clone(),
@@ -1107,11 +1166,16 @@ fn issue(
     };
     let serial = match (request.set_serial, signing.ca, signing.input) {
         (Some(text), _, _) => {
-            let Some(magnitude) = magnitude_of(text) else {
-                say!(io.stderr, "x509: Invalid serial number ", text);
+            // RFC 5280 section 4.1.2.2: a serial number is positive. The
+            // oracle writes zero and negative numbers too.
+            let serial = serial_value(text)
+                .filter(|(negative, magnitude)| !negative && !magnitude.is_empty())
+                .and_then(|(_, magnitude)| SerialNumber::from_unsigned(&magnitude).ok());
+            let Some(serial) = serial else {
+                say!(io.stderr, "x509: Serial number must be positive: ", text);
                 return Err(Stop(1));
             };
-            SerialNumber::from_unsigned(&magnitude).map_err(|_| Stop(1))?
+            serial
         }
         (None, Some(_), _) => ca_serial(request, io)?,
         (None, None, Some(input)) => input.serial_number().clone(),
@@ -1162,7 +1226,14 @@ fn issue(
     let Some((algorithm, deterministic)) =
         signature_algorithm(signing.key, signing.digest, &request.sigopts)
     else {
-        say!(io.stderr, "Error setting signing parameters");
+        let bad = request
+            .sigopts
+            .iter()
+            .find(|sigopt| signature_algorithm(signing.key, None, &[sigopt]).is_none());
+        match bad {
+            Some(sigopt) => say!(io.stderr, "parameter error \"", sigopt, "\""),
+            None => say!(io.stderr, "Error setting signing parameters"),
+        }
         return Err(Stop(1));
     };
     let signed = if deterministic {
@@ -1255,6 +1326,53 @@ fn to_request(
     signed.map_err(|_| Stop(1))
 }
 
+/// What the oracle prints before re-signing a certificate with `-CA`: the
+/// input verified against the CA alone, each failure with its subject.
+fn report_input(
+    input: &Certificate,
+    ca: &Certificate,
+    flags: oxi_ssl::x509::NameFlags,
+    io: &mut Io<'_>,
+) {
+    use oxi_ssl::x509::{Continuation, TrustStore, VerifyEvent, VerifyOptions};
+    let mut store = TrustStore::new();
+    let _ = store.add_ca_file_contents(ca.to_pem().as_bytes());
+    let Ok(time) = date_time_from_unix(now()) else {
+        return;
+    };
+    let options = VerifyOptions::new(time);
+    let report = oxi_ssl::x509::verify_report(input, &[], &store, &options, Continuation::Always);
+    for event in report.events() {
+        let VerifyEvent::Failed(error) = event else {
+            continue;
+        };
+        if let Some(certificate) = report.certificate(event) {
+            say!(
+                io.stderr,
+                "subject=",
+                certificate.subject().print(flags, NameContext::Field)
+            );
+        }
+        say!(
+            io.stderr,
+            format!(
+                "Error with certificate - error {} at depth {}",
+                error.code(),
+                error.depth()
+            )
+        );
+        say!(io.stderr, error.text());
+    }
+}
+
+/// The `-nameopt` flags, or the default.
+fn name_flags(request: &Request<'_>) -> oxi_ssl::x509::NameFlags {
+    request
+        .names
+        .as_ref()
+        .map_or_else(|| NameOptions::new().flags(), NameOptions::flags)
+}
+
 /// Prints what the printing options ask, then the self-check. Returns the
 /// exit status they set.
 fn print(
@@ -1265,10 +1383,7 @@ fn print(
     out: &mut Vec<u8>,
     io: &mut Io<'_>,
 ) -> Result<u8, Stop> {
-    let flags = request
-        .names
-        .as_ref()
-        .map_or_else(|| NameOptions::new().flags(), NameOptions::flags);
+    let flags = name_flags(request);
     let mut code = 0;
     for print in &request.prints {
         match print {

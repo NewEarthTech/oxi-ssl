@@ -632,9 +632,12 @@ fn general_names_of(
                     kept.push(attributes);
                 }
             }
-            if value == b"move" {
-                context.subject = dn::name_of(kept).ok_or(ExtError::Add)?;
+            // The oracle cannot take an address out of the subject it is
+            // building, so `move` with an address to move fails.
+            if value == b"move" && !found.is_empty() {
+                return Err(ExtError::Add);
             }
+            let _ = kept;
             Ok(found)
         }
         b"issuer" if use_ == NameUse::Issuer => {
@@ -731,29 +734,28 @@ fn ipv4(text: &str) -> Option<[u8; 4]> {
 }
 
 fn ipv6(text: &str) -> Option<Vec<u8>> {
-    let groups = |part: &str| -> Option<Vec<u8>> {
+    let groups = |part: &str, tail: bool| -> Option<Vec<u8>> {
         if part.is_empty() {
             return Some(Vec::new());
         }
         let mut out = Vec::new();
         let pieces: Vec<&str> = part.split(':').collect();
         for (index, piece) in pieces.iter().enumerate() {
-            if index + 1 == pieces.len() && piece.contains('.') {
+            if tail && index + 1 == pieces.len() && piece.contains('.') {
                 out.extend(ipv4(piece)?);
                 continue;
             }
             if piece.is_empty() || piece.len() > 4 {
                 return None;
             }
-            let value = u16::from_str_radix(piece, 16).ok()?;
-            out.extend(value.to_be_bytes());
+            out.extend(u16::from_str_radix(piece, 16).ok()?.to_be_bytes());
         }
         Some(out)
     };
     let octets = match text.find("::") {
         Some(at) => {
-            let head = groups(&text[..at])?;
-            let tail = groups(&text[at + 2..])?;
+            let head = groups(&text[..at], false)?;
+            let tail = groups(&text[at + 2..], true)?;
             if text[at + 2..].contains("::") || head.len() + tail.len() > 14 {
                 return None;
             }
@@ -762,7 +764,7 @@ fn ipv6(text: &str) -> Option<Vec<u8>> {
             out.extend(tail);
             out
         }
-        None => groups(text)?,
+        None => groups(text, true)?,
     };
     (octets.len() == 16).then_some(octets)
 }
