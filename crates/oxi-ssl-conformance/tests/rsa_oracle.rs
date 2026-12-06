@@ -2,8 +2,9 @@
 //! generates rebuilt from their primes, keys this crate generates checked by
 //! `openssl rsa -check` and `openssl prime`, PKCS#1 v1.5 signatures compared
 //! byte for byte, PSS signatures verified both ways under every salt-length
-//! setting, the hashes each padding takes or refuses, and malformed
-//! signatures, public keys, and private keys accepted and rejected alike. Every test skips, saying so on stderr, when no oracle
+//! setting, ANSI X9.31 signatures compared byte for byte, the hashes each
+//! padding takes or refuses, and malformed signatures, public keys, and
+//! private keys accepted and rejected alike. Every test skips, saying so on stderr, when no oracle
 //! is installed.
 
 #![forbid(unsafe_code)]
@@ -55,6 +56,14 @@ const REFUSED_FOR_SIGNING: [Algorithm; 9] = [
     Algorithm::Keccak512,
 ];
 
+/// The hashes OpenSSL signs X9.31 with.
+const X931_HASHES: [Algorithm; 4] = [
+    Algorithm::Sha1,
+    Algorithm::Sha256,
+    Algorithm::Sha384,
+    Algorithm::Sha512,
+];
+
 /// Every `rsa_pss_saltlen` setting OpenSSL accepts, as it spells them.
 const SALT_SETTINGS: [&str; 11] = [
     "digest",
@@ -82,8 +91,10 @@ struct CommittedKey {
 /// modulus sizes of 8k + 1 bits, where the signature has one byte more than
 /// PSS's encoded message; the two sizes around the shortest key that holds
 /// a PKCS#1 v1.5 SHA-256 signature (61 and 62 bytes), and around those for
-/// MD5 (45), RIPEMD-160 (46), and MD5-SHA1 (47).
-const COMMITTED_KEYS: [CommittedKey; 8] = [
+/// MD5 (45), RIPEMD-160 (46), and MD5-SHA1 (47); and for X9.31, the sizes
+/// with no byte, one, two, and three for the header, over SHA-1 (22 to 25
+/// bytes) and over SHA-512 (66 to 68).
+const COMMITTED_KEYS: [CommittedKey; 15] = [
     CommittedKey {
         bits: 1025,
         p: concat!(
@@ -141,6 +152,59 @@ const COMMITTED_KEYS: [CommittedKey; 8] = [
         bits: 376,
         p: "f63baad169e0ec6a9125a79b7dac65b5d0f91fba240a2db",
         q: "e31feaac2108d7a845957e202134092857277ba19f9d6e9",
+    },
+    CommittedKey {
+        bits: 176,
+        p: "faed5828ba86196a6c7ca1",
+        q: "d6c565de143ede77c71849",
+    },
+    CommittedKey {
+        bits: 184,
+        p: "cb7e2ee125fdfb0e18811e5",
+        q: "c07f0f13e1c514e63cd9db1",
+    },
+    CommittedKey {
+        bits: 192,
+        p: "d5fcaab463b15f7dc72ea979",
+        q: "c226228f55c2840da715a98f",
+    },
+    CommittedKey {
+        bits: 200,
+        p: "ef2d93c48dc4cfca4514630b5",
+        q: "e1687b0b54fb91ef3175e6311",
+    },
+    CommittedKey {
+        bits: 528,
+        p: concat!(
+            "fd7754c885bf9102b50cd2b4846a11ca641a0833b5b82e33153f0424fe7aa040",
+            "2b",
+        ),
+        q: concat!(
+            "d0b2efdae5182dcb2a94fea6f6b7e7ef788fd876fa87ae65bd0b585c0b7e78e2",
+            "83",
+        ),
+    },
+    CommittedKey {
+        bits: 536,
+        p: concat!(
+            "f5b3286d7e3ab3aea86b29b4b3060048ac64c703d630945873a49a183479cad5",
+            "51f",
+        ),
+        q: concat!(
+            "dc791e5976b234f78bf653401f3090a55e0fd8c4d5995373b7b7bf8cabbebd7d",
+            "c25",
+        ),
+    },
+    CommittedKey {
+        bits: 544,
+        p: concat!(
+            "ed3de1063475fe724e625e109100ed92b3a3c048674000e73612375f863ea4d7",
+            "d799",
+        ),
+        q: concat!(
+            "e0e7a25312579cf0374e75d0159df9fa26ad58410b35a20897cd9fad39376ddf",
+            "bb8f",
+        ),
     },
 ];
 
@@ -1382,6 +1446,12 @@ fn add(a: &[u8], b: &[u8]) -> Vec<u8> {
     trim(&out).to_vec()
 }
 
+/// `n - s` at `n`'s length, for a signature `s` below `n`.
+fn complement(n: &[u8], s: &[u8]) -> Vec<u8> {
+    let difference = sub(n, s);
+    [vec![0u8; n.len() - difference.len()], difference].concat()
+}
+
 /// MGF1 (RFC 8017 B.2.1) over `seed`, `len` bytes, by its definition.
 fn mgf1(hash: Algorithm, seed: &[u8], len: usize) -> Vec<u8> {
     let mut mask = Vec::new();
@@ -1524,6 +1594,234 @@ fn legacy_hash_minimum_padding_matches_the_oracle() {
             let theirs = oracle_sign(&oracle, &path, digest, &options)
                 .unwrap_or_else(|err| panic!("{label}: {err}"));
             assert_eq!(hex(ours), hex(&theirs), "{label}");
+        }
+    }
+}
+
+/// `pkeyutl` options for an X9.31 signature over `hash`: the digest first,
+/// which OpenSSL needs before it takes the padding.
+fn x931_options(hash: Algorithm) -> Vec<String> {
+    let mut options = sign_options(hash, None);
+    options.extend(["-pkeyopt".to_string(), "rsa_padding_mode:x931".to_string()]);
+    options
+}
+
+/// X9.31 signatures over SHA-1 and SHA-2 compare byte for byte, so both
+/// sides send the smaller of `s` and `n - s`; each side verifies the
+/// other's, and `n - s`. Every other hash is refused on both sides, signing
+/// and verifying.
+#[test]
+fn x931_signatures_match_byte_for_byte() {
+    let mut rng = TestRng(25);
+    for oracle in oracles_or_skip("x931_signatures_match_byte_for_byte") {
+        let der = run_generate(&oracle, 2048, &F4);
+        let key = from_parts(&parse_private_key(&der)).expect("oracle key");
+        let public = key.public_key();
+        let n = public.n();
+        let spki = oracle_spki(public);
+        let path = scratch("x931.der", &der);
+        let mut sent = [false; 2];
+        for hash in X931_HASHES {
+            for message in [&b"x931 parity"[..], b"again", b"and again", b"once more"] {
+                let label = format!("{} {}", oracle.version, hash.name());
+                let digest = digest(hash, message);
+                let options = x931_options(hash);
+                let theirs = oracle_sign(&oracle, &path, &digest, &options)
+                    .unwrap_or_else(|err| panic!("{label}: {err}"));
+                let ours = key.sign_x931(hash, &digest, &mut rng).expect("sign");
+                assert_eq!(hex(&ours), hex(&theirs), "{label}");
+                let raw = public.verify_raw(&ours).expect("raw");
+                sent[usize::from(raw.last().is_some_and(|b| b & 0x0f != 0x0c))] = true;
+                for signature in [ours.clone(), complement(&n, &ours)] {
+                    assert!(
+                        oracle_verifies(&oracle, &spki, &digest, &signature, &options),
+                        "{label}"
+                    );
+                    assert_eq!(public.verify_x931(hash, &digest, &signature), Ok(()));
+                }
+            }
+        }
+        assert_eq!(sent, [true, true], "both s and n - s were sent");
+        let digest = digest(Algorithm::Sha256, b"refused");
+        let signature = key
+            .sign_x931(Algorithm::Sha256, &digest, &mut rng)
+            .expect("sign");
+        for &hash in Algorithm::ALL.iter().filter(|h| !X931_HASHES.contains(h)) {
+            let label = format!("{} {}", oracle.version, hash.name());
+            let digest = vec![0x61; hash.output_len()];
+            let options = x931_options(hash);
+            assert!(
+                oracle_sign(&oracle, &path, &digest, &options).is_err(),
+                "{label}"
+            );
+            assert!(
+                !oracle_verifies(&oracle, &spki, &digest, &signature, &options),
+                "{label}"
+            );
+            assert_eq!(
+                key.sign_x931(hash, &digest, &mut rng),
+                Err(Error::UnsupportedDigest(hash)),
+                "{label}"
+            );
+            assert_eq!(
+                public.verify_x931(hash, &digest, &signature),
+                Err(Error::UnsupportedDigest(hash)),
+                "{label}"
+            );
+        }
+    }
+}
+
+/// X9.31 on keys with no byte for the header, one (`6A`), two (`6B BA`),
+/// and three (`6B BB BA`), over SHA-1 and SHA-512: both sides refuse alike
+/// or sign the same bytes, and verify alike, both refusing the `6B BA`
+/// block they sign.
+#[test]
+fn x931_short_keys_match_the_oracle() {
+    let mut rng = TestRng(26);
+    let sha1 = Algorithm::Sha1;
+    let sha512 = Algorithm::Sha512;
+    let cases = [
+        (176, sha1, None),
+        (184, sha1, Some(true)),
+        (192, sha1, Some(false)),
+        (200, sha1, Some(true)),
+        (528, sha512, None),
+        (536, sha512, Some(true)),
+        (544, sha512, Some(false)),
+    ];
+    let signed: Vec<_> = cases
+        .iter()
+        .map(|&(bits, hash, verifies)| {
+            let key = committed_key(bits);
+            let digest = digest(hash, b"short header");
+            let ours = key.sign_x931(hash, &digest, &mut rng);
+            match verifies {
+                None => assert_eq!(ours, Err(Error::DigestTooBigForKey), "{bits}"),
+                Some(verifies) => {
+                    let signature = ours.as_ref().expect("sign");
+                    let result = key.public_key().verify_x931(hash, &digest, signature);
+                    assert_eq!(result.is_ok(), verifies, "{bits}");
+                }
+            }
+            (key, hash, digest, ours)
+        })
+        .collect();
+    for oracle in oracles_or_skip("x931_short_keys_match_the_oracle") {
+        for (key, hash, digest, ours) in &signed {
+            let public = key.public_key();
+            let label = format!("{} {}-bit {}", oracle.version, public.bits(), hash.name());
+            let options = x931_options(*hash);
+            let path = scratch("x931-short.der", &rsa_private_key(&parts_of(key)));
+            let theirs = oracle_sign(&oracle, &path, digest, &options);
+            assert_eq!(theirs.is_ok(), ours.is_ok(), "{label}: {theirs:?}");
+            if let (Ok(ours), Ok(theirs)) = (ours, theirs) {
+                assert_eq!(hex(ours), hex(&theirs), "{label}");
+                let spki = oracle_spki(public);
+                assert_eq!(
+                    oracle_verifies(&oracle, &spki, digest, ours, &options),
+                    public.verify_x931(*hash, digest, ours).is_ok(),
+                    "{label}"
+                );
+            }
+        }
+    }
+}
+
+/// X9.31 blocks that break one rule each, signed with the raw private
+/// operation and sent as `s` and as `n - s`, and signatures of other
+/// lengths and values: whether the oracle accepts each must match. A
+/// signature shorter than the modulus is read as its number, unlike PKCS#1
+/// v1.5's.
+#[test]
+fn malformed_x931_blocks_match_the_oracle() {
+    let mut rng = TestRng(27);
+    let key = RsaPrivateKey::generate(2048, &F4, &mut rng).expect("generate");
+    let public = key.public_key();
+    let n = public.n();
+    let k = public.size();
+    let hash = Algorithm::Sha256;
+    let crafted = digest(hash, b"crafted");
+    let header = |len: usize| {
+        let mut header = vec![0x6b];
+        header.resize(len - 1, 0xbb);
+        header.push(0xba);
+        header
+    };
+    let block = |header: &[u8], trailer: [u8; 2]| [header, &crafted, &trailer].concat();
+    let good = header(k - 34);
+    let edit = |index: usize, value: u8| {
+        let mut out = block(&good, [0x34, 0xcc]);
+        out[index] = value;
+        out
+    };
+    let mut moved = good[..good.len() - 2].to_vec();
+    moved.push(0xba);
+    moved.extend_from_slice(&crafted);
+    moved.extend_from_slice(&[0xbb, 0x34, 0xcc]);
+    let cases: Vec<(&str, Vec<u8>)> = vec![
+        ("well formed", block(&good, [0x34, 0xcc])),
+        ("first byte 6A before a long header", edit(0, 0x6a)),
+        ("first byte 6C", edit(0, 0x6c)),
+        ("first byte 4B", edit(0, 0x4b)),
+        ("no BA", edit(k - 35, 0xbb)),
+        ("BA first, then BB", {
+            let mut out = edit(1, 0xba);
+            out[k - 35] = 0xbb;
+            out
+        }),
+        ("00 among the BB", edit(5, 0x00)),
+        ("SHA-1's trailer", block(&good, [0x33, 0xcc])),
+        ("trailer 34 DC", block(&good, [0x34, 0xdc])),
+        ("digest moved left a byte", moved),
+    ];
+    let spki = oracle_spki(public);
+    let options = x931_options(hash);
+    let signatures: Vec<(&str, Vec<u8>)> = cases
+        .iter()
+        .flat_map(|(name, block)| {
+            assert_eq!(block.len(), k, "{name}");
+            let s = key.sign_raw(block, &mut rng).expect("raw signature");
+            let other = complement(&n, &s);
+            [(*name, s), (*name, other)]
+        })
+        .collect();
+    let (short_digest, short) = (0..4096u32)
+        .find_map(|i| {
+            let digest = digest(hash, &i.to_be_bytes());
+            let signature = key.sign_x931(hash, &digest, &mut rng).ok()?;
+            (signature[0] == 0).then_some((digest, signature))
+        })
+        .expect("a signature with a leading zero byte");
+    let lengths: [(&str, Vec<u8>); 6] = [
+        ("leading zero kept", short.clone()),
+        ("leading zero dropped", short[1..].to_vec()),
+        ("zero byte added", [&[0][..], &short].concat()),
+        ("equal to n", n.clone()),
+        ("zero", vec![0; k]),
+        ("empty", Vec::new()),
+    ];
+    for oracle in oracles_or_skip("malformed_x931_blocks_match_the_oracle") {
+        for (name, signature) in &signatures {
+            let oracle_says = oracle_verifies(&oracle, &spki, &crafted, signature, &options);
+            let we_say = public.verify_x931(hash, &crafted, signature).is_ok();
+            assert_eq!(we_say, oracle_says, "{}: {name}", oracle.version);
+            assert_eq!(
+                oracle_says,
+                *name == "well formed",
+                "{}: {name}",
+                oracle.version
+            );
+        }
+        for (name, signature) in &lengths {
+            let oracle_says = oracle_verifies(&oracle, &spki, &short_digest, signature, &options);
+            let we_say = public.verify_x931(hash, &short_digest, signature);
+            assert_eq!(
+                we_say.is_ok(),
+                oracle_says,
+                "{}: {name}: {we_say:?}",
+                oracle.version
+            );
         }
     }
 }
