@@ -78,7 +78,13 @@ fn rewrite(pfx: &Pfx, password: Option<&[u8]>) -> Option<Vec<u8>> {
             let _ = cert.x509_der();
         }
     }
-    pkcs12::write(&safes, pfx.mac_data().map(|mac| &mac.parameters), password).ok()
+    // The writer runs whatever iteration count it is given; a MAC the reader
+    // would refuse to derive is left out rather than computed.
+    let mac = pfx
+        .mac_data()
+        .map(|mac| &mac.parameters)
+        .filter(|mac| mac.work().get() <= MAX_ITERATIONS);
+    pkcs12::write(&safes, mac, password).ok()
 }
 
 /// Every shrouded key decrypted and encrypted again with its own scheme,
