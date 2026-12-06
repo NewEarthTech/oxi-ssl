@@ -561,8 +561,11 @@ mod tests {
     /// The variable-time test agrees with the constant-time one on primes,
     /// on composites with and without a small factor (3825123056546413051 =
     /// 149491 * 747451 * 34233211 passes Miller-Rabin to every prime base up
-    /// to 23), on every value below 2^12, and on random odd values of one to
-    /// three limbs.
+    /// to 23; 527519713969 = 4447 * 8893 * 13339 is a Carmichael number
+    /// whose factors less 1 hold fewer factors of 2 than it does less 1, so
+    /// that every base prime to it reaches 1 before the last squaring, and
+    /// a base shows it composite only by reaching 1 without -1), on every
+    /// value below 2^12, and on random odd values of one to three limbs.
     #[test]
     fn the_variable_time_test_agrees_with_the_constant_time_one() -> Result<(), Error> {
         let vartime = |w: &Uint| is_probable_prime_vartime(w, &mut TestRng(11));
@@ -572,6 +575,7 @@ mod tests {
             Uint::from_u64(7_340_033, 1),
             Uint::from_u64(65_537, 3),
             Uint::from_u64(3_825_123_056_546_413_051, 1),
+            Uint::from_u64(527_519_713_969, 1),
             Uint::from_u64(4099 * 4111, 1),
         ];
         values.extend((0..1 << 12).map(|w| Uint::from_u64(w, 1)));
@@ -592,7 +596,7 @@ mod tests {
             assert_eq!(vartime(w)?, expected, "{:?}", w.as_limbs());
             primes += usize::from(expected);
         }
-        assert_eq!((values.len(), primes), (4702, 579));
+        assert_eq!((values.len(), primes), (4703, 579));
         Ok(())
     }
 
