@@ -510,11 +510,11 @@ fn digit(exp: &[u64], bit: usize, window: usize) -> u64 {
 /// `out.len()` limbs: every entry is read, and each is kept or dropped by
 /// a mask that is all ones for the entry `digit` names and zero for every
 /// other. The widths of RSA's primes with the table sizes of their windows
-/// get their own copies, in which the table is an array of arrays that the
-/// compiler reads a vector at a time.
+/// (4 bits, and 5 from 1280 exponent bits, which only 24 and 32 limbs
+/// reach) get their own copies, in which the table is an array of arrays
+/// that the compiler reads a vector at a time.
 fn select(out: &mut [u64], table: &[u64], digit: u64) {
     let fixed = select_fixed::<16, 16>(out, table, digit)
-        || select_fixed::<16, 32>(out, table, digit)
         || select_fixed::<24, 16>(out, table, digit)
         || select_fixed::<24, 32>(out, table, digit)
         || select_fixed::<32, 16>(out, table, digit)
@@ -543,6 +543,8 @@ fn select_fixed<const N: usize, const E: usize>(
     ) else {
         return false;
     };
+    #[cfg(test)]
+    tables::record(N, E);
     let masks = entry_masks::<E>(digit);
     out.fill(0);
     for (entry, &mask) in entries.iter().zip(&masks) {
@@ -631,6 +633,30 @@ fn double_mod(x: &mut [u64], n: &[u64]) {
     let carry = limb::shl1(x);
     let borrow = limb::borrow(x, n);
     limb::cond_sub_assign(x, n, limb::choice(carry) | !limb::choice(borrow));
+}
+
+/// The fixed-size table reads each thread makes, counted in this crate's
+/// unit tests only, so that they hold the speed choice no output shows:
+/// which copy of [`select`] a width and window reach.
+#[cfg(test)]
+mod tables {
+    use core::cell::Cell;
+
+    std::thread_local! {
+        static LAST: Cell<Option<(usize, usize)>> = const { Cell::new(None) };
+    }
+
+    pub(super) fn record(limbs: usize, entries: usize) {
+        LAST.with(|last| last.set(Some((limbs, entries))));
+    }
+
+    /// The limbs and entries of the last fixed-size copy `work` reached on
+    /// this thread, or `None` when it reached none.
+    pub(super) fn of(work: impl FnOnce()) -> Option<(usize, usize)> {
+        LAST.with(|last| last.set(None));
+        work();
+        LAST.with(Cell::get)
+    }
 }
 
 #[cfg(test)]
@@ -971,6 +997,32 @@ mod tests {
             m.pow_vartime(&r, &e);
         });
         assert_eq!((calls.squares, calls.products), (16, 1));
+    }
+
+    /// The widths of RSA's primes reach their own copies of the table
+    /// read at the windows their exponents take, and other widths and
+    /// windows the copy for any size.
+    #[test]
+    fn each_prime_width_and_window_reaches_its_own_table_read() {
+        let mut rng = Xorshift(0x0bad_cafe_f00d_0005);
+        for (limbs, window, copy) in [
+            (16, 4, Some((16, 16))),
+            (24, 4, Some((24, 16))),
+            (24, 5, Some((24, 32))),
+            (32, 4, Some((32, 16))),
+            (32, 5, Some((32, 32))),
+            (16, 5, None),
+            (17, 4, None),
+        ] {
+            let n = moduli(&mut rng, limbs).swap_remove(0);
+            let m = Modulus::new(&n).unwrap_or_else(|err| panic!("{err}"));
+            let base = m.to_residue(&rng.uint(limbs));
+            let exp = rng.uint(2);
+            let reached = tables::of(|| {
+                m.pow_window(&base, exp.as_limbs(), window, |_, _| {});
+            });
+            assert_eq!(reached, copy, "{limbs} limbs, window {window}");
+        }
     }
 
     #[test]
