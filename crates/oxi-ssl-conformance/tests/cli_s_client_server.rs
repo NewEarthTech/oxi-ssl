@@ -74,12 +74,6 @@ const DIFFERENCES: &[(&str, Role, Part, &str)] = &[
     (UNPINNED, Role::Server, Part::Suite, SUITE_ORDER),
     ("full-*", Role::Client, Part::Stdout, SESSION_FIELDS),
     ("full-*", Role::Server, Part::Stdout, SESSION_FIELDS),
-    (
-        "refused/*",
-        Role::Client,
-        Part::Keylog,
-        CLIENT_HANDSHAKE_SECRET,
-    ),
 ];
 
 /// `Requested Signature Algorithms:`, the server's CertificateRequest
@@ -108,10 +102,6 @@ const SUITE_ORDER: &str = "the library prefers ChaCha20-Poly1305";
 /// ticket, start time), which the library does not hand out, and the
 /// handshake byte counts of a different ClientHello.
 const SESSION_FIELDS: &str = "random and unexposed session fields in the full output";
-/// The library logs CLIENT_HANDSHAKE_TRAFFIC_SECRET when it derives it, at
-/// the ServerHello; OpenSSL's client logs it only once the server's
-/// Finished has verified, so a chain refused before that leaves it out.
-const CLIENT_HANDSHAKE_SECRET: &str = "the library logs the client handshake secret earlier";
 
 /// One process pair at a time, across the tests of this file.
 static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());

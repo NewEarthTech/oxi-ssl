@@ -56,7 +56,6 @@ The verify lines are the callback's: `depth=D NAME`, `verify error:num=N:TEXT`, 
 | client against a TLS 1.3 server that requires a certificate | the server's alert comes after the client's handshake; the oracle's client reads it before stdin's end (exit 1), oxi-ssl's reads stdin's end first (exit 0, `DONE`) |
 | `Ciphersuite:` where no `-cipher` or `-ciphersuites` pins the suite | the TLS library prefers ChaCha20-Poly1305 by default (AES-GCM without AES-NI is 36 to 49 times slower than OpenSSL's): its client offers it first, and its TLS 1.2 server picks from its own order, ChaCha20 first, OpenSSL's relative order otherwise |
 | DHE_PSK with CCM8 at `@SECLEVEL=0`, oxi-ssl's client against 3.5.10 | 3.5.10's server sends 1024-bit DH parameters there; the library takes FFDHE and MODP groups of 2048 bits or more only (RFC 7919 §3); 4.1.1 sends 2048 bits |
-| key log of a chain refused under `-verify_return_error` | the library logs CLIENT_HANDSHAKE_TRAFFIC_SECRET at the ServerHello, OpenSSL's client after the server's Finished |
 | stdin commands | `Q`, `k`, `K` (client); `q`, `Q`, `k`, `K`, `c`, `P` (server). Renegotiation (`R`, `r`) and the client's `C` are pending |
 
 ## Pending, with reasons
