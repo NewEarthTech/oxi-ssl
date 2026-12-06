@@ -453,13 +453,27 @@ impl ShroudedKeyBag {
     ///
     /// The errors of [`ShroudedKeyBag::scheme`],
     /// [`Error::TooManyIterations`], and [`Error::DecryptionFailed`].
-    #[inline(never)]
     pub fn decrypt(&self, password: Option<&[u8]>, max_iterations: u32) -> Result<KeyBag, Error> {
         let info = EncryptedPrivateKeyInfo::from_der(&self.der)?;
         let scheme = EncryptionScheme::from_algorithm(&info.algorithm)?;
-        let (plaintext, valid) = scheme.decrypt(info.encrypted_data, password, max_iterations)?;
-        key_from_plaintext(&plaintext, valid)
+        open_key(&info, &scheme, password, max_iterations)
     }
+}
+
+/// The key `info` holds, its algorithm being `scheme`, decrypted with
+/// `password` and read: the part of [`ShroudedKeyBag::decrypt`] that a
+/// secret reaches. Kept out of line, after the reading of the bag's bytes,
+/// so that a constant-time scan can start at it.
+#[inline(never)]
+fn open_key(
+    info: &EncryptedPrivateKeyInfo<'_>,
+    scheme: &EncryptionScheme,
+    password: Option<&[u8]>,
+    max_iterations: u32,
+) -> Result<KeyBag, Error> {
+    scheme.check(info.encrypted_data, max_iterations)?;
+    let (plaintext, valid) = scheme.decrypt(info.encrypted_data, password);
+    key_from_plaintext(plaintext, valid)
 }
 
 /// The decrypted bytes of a shrouded key read as a PrivateKeyInfo whatever
@@ -468,10 +482,11 @@ impl ShroudedKeyBag {
 /// tags and lengths decide how far the reading goes, as in every PKCS #8
 /// reader; the key's bytes are copied and not looked at. This is the one
 /// place the padding's verdict decides anything, and
-/// `scripts/ct-scans/pkcs12.scan` names it public.
+/// `scripts/ct-scans/pkcs12.scan` names it public. It takes the plaintext's
+/// buffer and wipes it on the way out.
 #[inline(never)]
-fn key_from_plaintext(plaintext: &[u8], valid: Choice) -> Result<KeyBag, Error> {
-    let checked = oxi_ssl_asn1::ber_to_der(plaintext, &[(1, Tag::BIT_STRING)], MAX_KEY_DER)
+fn key_from_plaintext(plaintext: Zeroizing<Vec<u8>>, valid: Choice) -> Result<KeyBag, Error> {
+    let checked = oxi_ssl_asn1::ber_to_der(&plaintext, &[(1, Tag::BIT_STRING)], MAX_KEY_DER)
         .ok()
         .filter(|der| PrivateKeyInfo::from_der(der).is_ok());
     match checked {

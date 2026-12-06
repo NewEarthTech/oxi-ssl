@@ -12,7 +12,9 @@
 //! loop bound, or memory index here. Each input byte gives up to two code
 //! units in two fixed slots; the slots are then compacted by an oblivious
 //! network ([`compact`]), and only the length of the result, which the key
-//! derivation's work reveals anyway, depends on the characters.
+//! derivation's work reveals anyway, depends on the characters: it is
+//! counted beside the units and taken as public in one place,
+//! [`super::release_len`].
 
 use alloc::vec;
 use alloc::vec::Vec;
@@ -63,11 +65,13 @@ fn in_range(byte: u8, low: u8, high: u8) -> Choice {
     !byte.ct_lt(&low) & !high.ct_lt(&byte)
 }
 
-/// The password's code units, UTF-16 when the bytes are strict UTF-8 and one
-/// unit per byte otherwise. Kept out of line so that a constant-time scan
-/// can start at it.
+/// Writes the password's code units into `out`, which holds one unit per
+/// byte of `password`, and returns how many there are: UTF-16 when the bytes
+/// are strict UTF-8 and one unit per byte otherwise. The units past that
+/// count are zero. Kept out of line so that a constant-time scan can start
+/// at it.
 #[inline(never)]
-fn code_units(password: &[u8]) -> Zeroizing<Vec<u16>> {
+fn code_units(password: &[u8], out: &mut [u16]) -> u64 {
     let len = password.len();
     // Three zero bytes after the end: zero is no continuation byte, so a
     // sequence cut off by the end fails like any other bad sequence.
@@ -132,46 +136,63 @@ fn code_units(password: &[u8]) -> Zeroizing<Vec<u16>> {
     valid &= remaining.ct_eq(&0);
     compact(&mut slots);
     // Every position a UTF-16 unit could take, the unit when the bytes are
-    // UTF-8 and the byte when they are not; then the cut to the length.
-    let mut out = Zeroizing::new(vec![0u16; len]);
+    // UTF-8 and the byte when they are not. Compaction left the slots past
+    // the count empty.
     for ((unit, slot), &byte) in out.iter_mut().zip(slots.iter()).zip(password) {
         *unit = u16::conditional_select(&u16::from(byte), &(*slot as u16), valid);
     }
-    cut_units(
-        &mut out,
-        u64::conditional_select(&(len as u64), &count, valid),
-    );
-    out
+    u64::conditional_select(&(len as u64), &count, valid)
 }
 
-/// Shortens `units` to `len`: the one place the encoding's length, which the
-/// characters decide and the key derivation's work shows, decides anything.
-/// It reads no unit, and `scripts/ct-scans/pkcs12.scan` names it public.
-#[inline(never)]
-fn cut_units(units: &mut Vec<u16>, len: u64) {
-    units.truncate(usize::try_from(len).unwrap_or(usize::MAX));
-}
-
-/// [`cut_units`] for the bytes of [`latin1_as_utf8`].
+/// Shortens `bytes` to `len`: the one place the legacy form's length, which
+/// the characters decide, decides anything. It reads no byte, and
+/// `scripts/ct-scans/pkcs12.scan` names it public.
 #[inline(never)]
 fn cut_bytes(bytes: &mut Vec<u8>, len: u64) {
     bytes.truncate(usize::try_from(len).unwrap_or(usize::MAX));
 }
 
-/// The BMPString form of `password`, with its two-byte zero terminator, that
-/// appendix B of RFC 7292 derives keys from. An absent password gives the
-/// empty string, without even a terminator, as OpenSSL's absent password does.
-pub(crate) fn bmp(password: Option<&[u8]>) -> Zeroizing<Vec<u8>> {
-    let Some(password) = password else {
-        return Zeroizing::new(Vec::new());
-    };
-    let units = code_units(password);
-    let mut out = Zeroizing::new(Vec::with_capacity(2 * units.len() + 2));
-    for unit in units.iter() {
-        out.extend_from_slice(&unit.to_be_bytes());
+/// The BMPString form of a password, with its two-byte zero terminator, that
+/// appendix B of RFC 7292 derives keys from, in a wiped buffer.
+pub(crate) struct Bmp {
+    bytes: Zeroizing<Vec<u8>>,
+    len: usize,
+}
+
+impl Bmp {
+    /// The form of `password`. An absent password gives the empty string,
+    /// without even a terminator, as OpenSSL's absent password does.
+    pub(crate) fn new(password: Option<&[u8]>) -> Self {
+        let Some(password) = password else {
+            return Self {
+                bytes: Zeroizing::new(Vec::new()),
+                len: 0,
+            };
+        };
+        let mut bytes = Zeroizing::new(vec![0u8; 2 * password.len() + 2]);
+        let len = bmp_into(password, &mut bytes);
+        Self { bytes, len }
     }
-    out.extend_from_slice(&[0, 0]);
-    out
+
+    /// The BMPString's bytes, its terminator included.
+    pub(crate) fn as_bytes(&self) -> &[u8] {
+        &self.bytes[..self.len]
+    }
+}
+
+/// Writes the BMPString form of `password` into `out`, which holds
+/// `2 * password.len() + 2` zero bytes, and returns how many of them it
+/// takes, its terminator included. The bytes past the units are left zero,
+/// so the terminator needs no write at a place the characters decide. Kept
+/// out of line so that a constant-time scan can start at it.
+#[inline(never)]
+fn bmp_into(password: &[u8], out: &mut [u8]) -> usize {
+    let mut units = Zeroizing::new(vec![0u16; password.len()]);
+    let count = code_units(password, &mut units);
+    for (pair, unit) in out.as_chunks_mut::<2>().0.iter_mut().zip(units.iter()) {
+        *pair = unit.to_be_bytes();
+    }
+    super::release_len(&usize::try_from(2 * count + 2).unwrap_or(usize::MAX))
 }
 
 /// The password OpenSSL tries after a MAC fails to verify, so that it reads
@@ -207,7 +228,11 @@ mod tests {
     use alloc::string::String;
     use alloc::vec::Vec;
 
-    use super::{bmp, latin1_as_utf8};
+    use super::{Bmp, latin1_as_utf8};
+
+    fn bmp(password: Option<&[u8]>) -> Vec<u8> {
+        Bmp::new(password).as_bytes().to_vec()
+    }
 
     /// What OpenSSL forms, written the plain way.
     fn expected(password: &[u8]) -> Vec<u8> {
@@ -222,13 +247,13 @@ mod tests {
 
     #[test]
     fn every_string_of_up_to_two_bytes() {
-        assert_eq!(bmp(None).as_slice(), b"");
-        assert_eq!(bmp(Some(b"")).as_slice(), [0, 0]);
+        assert_eq!(bmp(None), b"");
+        assert_eq!(bmp(Some(b"")), [0, 0]);
         for first in 0..=255u8 {
-            assert_eq!(bmp(Some(&[first])).as_slice(), expected(&[first]));
+            assert_eq!(bmp(Some(&[first])), expected(&[first]));
             for second in 0..=255u8 {
                 let password = [first, second];
-                assert_eq!(bmp(Some(&password)).as_slice(), expected(&password));
+                assert_eq!(bmp(Some(&password)), expected(&password));
             }
         }
     }
@@ -256,11 +281,7 @@ mod tests {
             b"\x80\xbf\xc0\x80",
         ];
         for password in cases {
-            assert_eq!(
-                bmp(Some(password)).as_slice(),
-                expected(password),
-                "{password:x?}"
-            );
+            assert_eq!(bmp(Some(password)), expected(password), "{password:x?}");
         }
         // A pseudorandom walk over longer strings, mostly multi-byte.
         let mut state = 0x9e37_79b9_7f4a_7c15u64;
@@ -275,7 +296,7 @@ mod tests {
                     ][state as usize % 11]
                 })
                 .collect();
-            assert_eq!(bmp(Some(&password)).as_slice(), expected(&password));
+            assert_eq!(bmp(Some(&password)), expected(&password));
         }
     }
 

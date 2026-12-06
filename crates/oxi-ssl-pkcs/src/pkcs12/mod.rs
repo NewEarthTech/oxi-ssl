@@ -104,6 +104,20 @@ pub fn derive_key(
     kdf::derive(digest, id, password, salt, iterations, out).ok_or(Error::UnsupportedMac)
 }
 
+/// A length the constant-time scan takes as public: the length of a
+/// password's BMPString, which its characters decide and the derivation's
+/// work shows anyway, and the length of a Triple DES plaintext without its
+/// padding, which the reading of its structure shows. The scan counts every
+/// value computed from a secret as secret, so `scripts/ct-scans/pkcs12.scan`
+/// names this function with `declassify`, and the callers read the length
+/// here once and pass it on as a value. Out of line, so the scan sees the
+/// call, and through `black_box`, so the compiler cannot see through it and
+/// drop the call.
+#[inline(never)]
+pub(crate) fn release_len(len: &usize) -> usize {
+    core::hint::black_box(*len)
+}
+
 /// Bounds on the work a file can make its reader do, each checked before
 /// the work is done.
 #[derive(Clone, Debug, PartialEq, Eq)]

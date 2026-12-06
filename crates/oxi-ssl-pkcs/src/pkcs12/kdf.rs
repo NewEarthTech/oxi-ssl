@@ -3,7 +3,6 @@
 
 use alloc::boxed::Box;
 use alloc::vec;
-use alloc::vec::Vec;
 
 use oxi_ssl_hash::{Algorithm, Digest};
 use zeroize::Zeroizing;
@@ -57,7 +56,7 @@ macro_rules! with_digest {
 /// The block length is the hash's input block, its rate for SHA-3, as
 /// OpenSSL takes it.
 ///
-/// `password` is the BMPString form, already terminated ([`super::password::bmp`]).
+/// `password` is the BMPString form, already terminated ([`super::password::Bmp`]).
 /// Every buffer that holds the password or a block of output is wiped on
 /// drop, the hash state and the chaining value live on the heap, and no
 /// branch, loop bound, or index depends on a secret byte.
@@ -91,7 +90,10 @@ fn blocks<D: Digest>(
     out: &mut [u8],
 ) {
     let mut chain = Box::new(Zeroizing::new(D::ZEROED_OUTPUT));
-    let mut input = salted_input(block, password, salt);
+    let salt_len = block * salt.len().div_ceil(block);
+    let password_len = block * password.len().div_ceil(block);
+    let mut input = Zeroizing::new(vec![0u8; salt_len + password_len]);
+    salted_input(password, salt, input.split_at_mut(salt_len));
     let diversifier = vec![id; block];
     let mut hash = Box::new(D::default());
     let mut blocks = out.chunks_mut(D::OUTPUT_LEN).peekable();
@@ -113,21 +115,17 @@ fn blocks<D: Digest>(
 }
 
 /// I = S || P of appendix B.2, steps 2 to 4: the salt and the password each
-/// repeated to a whole number of `block`-byte blocks, in a wiped buffer.
-/// Kept out of line so that a constant-time scan can start at it.
+/// repeated over their parts of the input, each a whole number of blocks,
+/// which the caller sizes from the public lengths. Kept out of line so that
+/// a constant-time scan can start at it.
 #[inline(never)]
-fn salted_input(block: usize, password: &[u8], salt: &[u8]) -> Zeroizing<Vec<u8>> {
-    let salt_len = block * salt.len().div_ceil(block);
-    let password_len = block * password.len().div_ceil(block);
-    let mut input = Zeroizing::new(vec![0u8; salt_len + password_len]);
-    let (salt_part, password_part) = input.split_at_mut(salt_len);
+fn salted_input(password: &[u8], salt: &[u8], (salt_part, password_part): (&mut [u8], &mut [u8])) {
     for (byte, &from) in salt_part.iter_mut().zip(salt.iter().cycle()) {
         *byte = from;
     }
     for (byte, &from) in password_part.iter_mut().zip(password.iter().cycle()) {
         *byte = from;
     }
-    input
 }
 
 /// Step 6C of appendix B.2: `block = (block + B + 1) mod 2^(8v)`, with B the
@@ -154,7 +152,7 @@ mod tests {
     use oxi_ssl_hash::Algorithm;
 
     use super::{ID_IV, ID_KEY, ID_MAC, derive};
-    use crate::pkcs12::password::bmp;
+    use crate::pkcs12::password::Bmp;
 
     fn hex(text: &str) -> alloc::vec::Vec<u8> {
         (0..text.len())
@@ -169,33 +167,34 @@ mod tests {
     /// terminator), a 24-byte key, an 8-byte IV, and a 20-byte MAC key.
     #[test]
     fn matches_the_oracle() {
-        let password = bmp(Some(b"smeg"));
+        let password = Bmp::new(Some(b"smeg"));
+        let password = password.as_bytes();
         let salt = hex("0a58cf64530d823f");
         let mut key = [0u8; 24];
-        derive(Algorithm::Sha1, ID_KEY, &password, &salt, 1, &mut key).expect("derives");
+        derive(Algorithm::Sha1, ID_KEY, password, &salt, 1, &mut key).expect("derives");
         assert_eq!(
             key.as_slice(),
             hex("8aaae6297b6cb04642ab5b077851284eb7128f1a2a7fbca3")
         );
         let mut iv = [0u8; 8];
-        derive(Algorithm::Sha1, ID_IV, &password, &salt, 1, &mut iv).expect("derives");
+        derive(Algorithm::Sha1, ID_IV, password, &salt, 1, &mut iv).expect("derives");
         assert_eq!(iv.as_slice(), hex("79993dfe048d3b76"));
         let mut mac = [0u8; 20];
-        derive(Algorithm::Sha1, ID_MAC, &password, &salt, 1, &mut mac).expect("derives");
+        derive(Algorithm::Sha1, ID_MAC, password, &salt, 1, &mut mac).expect("derives");
         assert_eq!(
             mac.as_slice(),
             hex("9ba6ef317b8cb9f4760ab2fa2e51c066f0dce645")
         );
         assert_eq!(
-            derive(Algorithm::Shake128, ID_KEY, &password, &salt, 1, &mut mac),
+            derive(Algorithm::Shake128, ID_KEY, password, &salt, 1, &mut mac),
             None
         );
         assert_eq!(
-            crate::pkcs12::derive_key(Algorithm::Sha1, ID_KEY, &password, &salt, 0, &mut mac),
+            crate::pkcs12::derive_key(Algorithm::Sha1, ID_KEY, password, &salt, 0, &mut mac),
             Err(crate::pkcs12::Error::InvalidParameters)
         );
         assert_eq!(
-            crate::pkcs12::derive_key(Algorithm::Shake256, ID_KEY, &password, &salt, 1, &mut mac),
+            crate::pkcs12::derive_key(Algorithm::Shake256, ID_KEY, password, &salt, 1, &mut mac),
             Err(crate::pkcs12::Error::UnsupportedMac)
         );
     }

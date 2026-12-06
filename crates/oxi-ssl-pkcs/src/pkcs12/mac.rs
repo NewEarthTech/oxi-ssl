@@ -6,10 +6,7 @@ use alloc::vec::Vec;
 use core::num::NonZeroU32;
 
 use oxi_ssl_asn1::{Null, ObjectIdentifier, OctetString, Reader, Tag, Writer};
-use oxi_ssl_hash::{
-    Algorithm, Blake2b512, Blake2s256, Digest, Hmac, Md5, Ripemd160, Sha1, Sha3_224, Sha3_256,
-    Sha3_384, Sha3_512, Sha224, Sha256, Sha384, Sha512, Sha512_224, Sha512_256, pbkdf2,
-};
+use oxi_ssl_hash::{Algorithm, Digest, Hmac, pbkdf2};
 use oxi_ssl_rand::Rng;
 use subtle::{Choice, ConstantTimeEq};
 use zeroize::Zeroizing;
@@ -65,21 +62,21 @@ fn digest_from_oid(oid: &ObjectIdentifier) -> Option<Algorithm> {
 macro_rules! with_mac_digest {
     ($digest:expr, $d:ident => $body:expr) => {
         match $digest {
-            Algorithm::Sha1 => with_mac_digest!(@run Sha1, $d, $body),
-            Algorithm::Sha224 => with_mac_digest!(@run Sha224, $d, $body),
-            Algorithm::Sha256 => with_mac_digest!(@run Sha256, $d, $body),
-            Algorithm::Sha384 => with_mac_digest!(@run Sha384, $d, $body),
-            Algorithm::Sha512 => with_mac_digest!(@run Sha512, $d, $body),
-            Algorithm::Sha512_224 => with_mac_digest!(@run Sha512_224, $d, $body),
-            Algorithm::Sha512_256 => with_mac_digest!(@run Sha512_256, $d, $body),
-            Algorithm::Sha3_224 => with_mac_digest!(@run Sha3_224, $d, $body),
-            Algorithm::Sha3_256 => with_mac_digest!(@run Sha3_256, $d, $body),
-            Algorithm::Sha3_384 => with_mac_digest!(@run Sha3_384, $d, $body),
-            Algorithm::Sha3_512 => with_mac_digest!(@run Sha3_512, $d, $body),
-            Algorithm::Md5 => with_mac_digest!(@run Md5, $d, $body),
-            Algorithm::Ripemd160 => with_mac_digest!(@run Ripemd160, $d, $body),
-            Algorithm::Blake2b512 => with_mac_digest!(@run Blake2b512, $d, $body),
-            Algorithm::Blake2s256 => with_mac_digest!(@run Blake2s256, $d, $body),
+            Algorithm::Sha1 => with_mac_digest!(@run oxi_ssl_hash::Sha1, $d, $body),
+            Algorithm::Sha224 => with_mac_digest!(@run oxi_ssl_hash::Sha224, $d, $body),
+            Algorithm::Sha256 => with_mac_digest!(@run oxi_ssl_hash::Sha256, $d, $body),
+            Algorithm::Sha384 => with_mac_digest!(@run oxi_ssl_hash::Sha384, $d, $body),
+            Algorithm::Sha512 => with_mac_digest!(@run oxi_ssl_hash::Sha512, $d, $body),
+            Algorithm::Sha512_224 => with_mac_digest!(@run oxi_ssl_hash::Sha512_224, $d, $body),
+            Algorithm::Sha512_256 => with_mac_digest!(@run oxi_ssl_hash::Sha512_256, $d, $body),
+            Algorithm::Sha3_224 => with_mac_digest!(@run oxi_ssl_hash::Sha3_224, $d, $body),
+            Algorithm::Sha3_256 => with_mac_digest!(@run oxi_ssl_hash::Sha3_256, $d, $body),
+            Algorithm::Sha3_384 => with_mac_digest!(@run oxi_ssl_hash::Sha3_384, $d, $body),
+            Algorithm::Sha3_512 => with_mac_digest!(@run oxi_ssl_hash::Sha3_512, $d, $body),
+            Algorithm::Md5 => with_mac_digest!(@run oxi_ssl_hash::Md5, $d, $body),
+            Algorithm::Ripemd160 => with_mac_digest!(@run oxi_ssl_hash::Ripemd160, $d, $body),
+            Algorithm::Blake2b512 => with_mac_digest!(@run oxi_ssl_hash::Blake2b512, $d, $body),
+            Algorithm::Blake2s256 => with_mac_digest!(@run oxi_ssl_hash::Blake2s256, $d, $body),
             _ => Err(Error::UnsupportedMac),
         }
     };
@@ -88,6 +85,8 @@ macro_rules! with_mac_digest {
         $body
     }};
 }
+
+pub(crate) use with_mac_digest;
 
 /// HMAC-`D` of `data` under `key`, written into `out`, which must be the
 /// digest's length.
@@ -193,12 +192,12 @@ impl MacParameters {
         let mut out = vec![0u8; self.mac_len()];
         match &self.algorithm {
             MacAlgorithm::Hmac(digest) => {
-                let password = password::bmp(password);
+                let password = password::Bmp::new(password);
                 let mut key = Zeroizing::new(vec![0u8; digest.output_len()]);
                 kdf::derive(
                     *digest,
                     ID_MAC,
-                    &password,
+                    password.as_bytes(),
                     &self.salt,
                     self.iterations.get(),
                     &mut key,

@@ -515,7 +515,6 @@ impl Safe<'_> {
     /// [`Error::DecryptionFailed`] for a wrong password, [`Error::Der`] for a
     /// SafeContents in the clear that is not one, and [`Error::TooManyBags`],
     /// [`Error::NestingTooDeep`], and [`Error::TooLarge`] past the limits.
-    #[inline(never)]
     pub fn contents(&self, password: Option<&[u8]>) -> Result<SafeContents, Error> {
         let pfx = self.pfx;
         let mut bags_left = pfx.bags_left.get();
@@ -536,9 +535,7 @@ impl Safe<'_> {
                 ciphertext,
             } => {
                 let scheme = scheme_of(algorithm)?;
-                pfx.charge(scheme.iterations().get())?;
-                let (plaintext, valid) =
-                    scheme.decrypt(ciphertext, password, pfx.limits.max_iterations)?;
+                let (plaintext, valid) = open_safe(pfx, &scheme, ciphertext, password)?;
                 bags_from_plaintext(&plaintext, valid, pfx.limits.max_size, &mut budget).map(
                     |bags| SafeContents {
                         encryption: Some(scheme),
@@ -551,6 +548,25 @@ impl Safe<'_> {
         pfx.bags_left.set(bags_left);
         result
     }
+}
+
+/// The content of an encrypted safe, `ciphertext` under `scheme`,
+/// decrypted with `password` once its iterations are charged to `pfx`'s
+/// budget: the plaintext, whole or without its padding, and whether the
+/// padding checked. The part of [`Safe::contents`] that a secret reaches,
+/// kept out of line between the reading of the file's bytes and of the
+/// plaintext so that a constant-time scan can start at it.
+#[inline(never)]
+fn open_safe(
+    pfx: &Pfx,
+    scheme: &EncryptionScheme,
+    ciphertext: &[u8],
+    password: Option<&[u8]>,
+) -> Result<(Zeroizing<Vec<u8>>, Choice), Error> {
+    pfx.charge(scheme.iterations().get())?;
+    scheme.check(ciphertext, pfx.limits.max_iterations)?;
+    let (plaintext, valid) = scheme.decrypt(ciphertext, password);
+    Ok((plaintext, valid))
 }
 
 /// The decrypted bytes of a safe read as a SafeContents whatever the
@@ -732,7 +748,8 @@ mod tests {
         extended.extend_from_slice(&[0; 16]);
         let ciphertext = scheme.encrypt(&extended, Some(b"pw")).expect("encrypts");
         let cut = ciphertext[..der.len()].to_vec();
-        let (plaintext, valid) = scheme.decrypt(&cut, Some(b"pw"), 1).expect("decrypts");
+        scheme.check(&cut, 1).expect("whole blocks");
+        let (plaintext, valid) = scheme.decrypt(&cut, Some(b"pw"));
         assert_eq!(plaintext.as_slice(), der);
         assert!(!bool::from(valid));
         let file = write(

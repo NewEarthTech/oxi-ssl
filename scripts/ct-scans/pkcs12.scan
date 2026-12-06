@@ -1,27 +1,42 @@
 # PKCS #12 (oxi_ssl_pkcs::pkcs12): the secret code a PKCS #12 file runs
-# besides the hashes, HMAC, PBKDF2, and the ciphers. The password is taken
-# to the BMPString of RFC 7292, appendix B.1, by a branch-free UTF-8
-# decoder and an oblivious compaction, and back to the legacy form OpenSSL
-# retries; appendix B's derivation repeats it into its input and adds each
-# output block to that input; the MAC is compared with what the file holds;
-# and a Triple DES plaintext's padding is checked. Every root is kept out
-# of line and not generic. The derivation's hashing runs through
-# oxi_ssl_hash::Hasher, which no scan roots yet, so it is not rooted here:
-# its loop bounds are the iteration count and the output length. The
-# lengths of the password, the salt, and the output are public, and so is
-# the length of the BMPString, which the characters decide and the
-# derivation's work shows: cut_units and cut_bytes, the public functions,
-# truncate the encoding to it without reading a byte, and nothing else uses
-# it.
+# besides the hashes, HMAC, PBKDF2, and the block ciphers, which their own
+# scans root. The password is taken to the BMPString of RFC 7292, appendix
+# B.1, by a branch-free UTF-8 decoder and an oblivious compaction, and back
+# to the legacy form OpenSSL retries; appendix B's derivation repeats it
+# into its input, hashes through the Digest impls hash.scan roots, and adds
+# each output block to that input; the MAC is computed, by appendix B or
+# PBMAC1, and compared with what the file holds; and a shrouded key or an
+# encrypted safe is decrypted, under PBES2 or a Triple DES scheme, and its
+# padding checked (open_key, open_safe). Every root is kept out of line and
+# not generic.
+#
+# Public: the lengths of the password, the salt, and the output; the length
+# of the BMPString, which the characters decide and the derivation's work
+# shows, and of a plaintext without its padding, which its reading shows,
+# each passed on once through release_len; the legacy form's length, which
+# cut_bytes cuts to without reading a byte; and the reading of a decrypted
+# key's DER, by its tags and lengths as any reader of one goes, before the
+# padding's verdict decides (key_from_plaintext). A decrypted safe is read
+# outside the roots: the scan counts the heap as secret, so no DER reader
+# can be reached from one.
 package oxi-ssl-pkcs
 scope oxi-ssl-pkcs/src/pkcs12/
 strict-calls
-public cut_units
 public cut_bytes
+public key_from_plaintext
+declassify release_len
 root 6pkcs128password10code_units:password.0
 root 6pkcs128password7compact:slots.0
+root 6pkcs128password8bmp_into:password.0
 root 6pkcs128password14latin1_as_utf8:password.0
+root 6pkcs123kdf6derive:password.0,out.0
 root 6pkcs123kdf12salted_input:password.0
 root 6pkcs123kdf12add_one_plus:block.0,chain.0
 root 6pkcs123mac10macs_equal:computed.0,stored.0
+root 13MacParameters7compute:#2
+root 19Pkcs12PbeParameters6derive:password.0
+root 19Pkcs12PbeParameters7decrypt:password.0
+root 19Pkcs12PbeParameters7encrypt:password.0,plaintext.0
 root 6pkcs126scheme12unpadded_len:plaintext.0
+root 6pkcs123bag8open_key:password.0
+root 6pkcs123pfx9open_safe:password.0

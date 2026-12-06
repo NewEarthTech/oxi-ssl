@@ -11,20 +11,30 @@ use core::num::NonZeroU32;
 
 use oxi_ssl_asn1::{ObjectIdentifier, OctetString, Reader, Writer};
 use oxi_ssl_hash::Algorithm;
+use oxi_ssl_hash::pbkdf2;
 use oxi_ssl_rand::Rng;
-use oxi_ssl_symm::{CbcDecryptor, CbcEncryptor, DesEde, DesEde3, Padding};
+use oxi_ssl_symm::{Aes128, Aes192, Aes256, DesEde3};
 use subtle::{Choice, ConditionallySelectable, ConstantTimeEq, ConstantTimeGreater};
 use zeroize::{Zeroize, Zeroizing};
 
 use super::kdf::{self, ID_IV, ID_KEY};
-use super::{Error, password};
-use crate::{AlgorithmIdentifier, EncryptOptions, EncryptedPrivateKeyInfo, Pbes2Parameters};
+use super::mac::with_mac_digest;
+use super::{Error, password, release_len};
+use crate::{
+    AlgorithmIdentifier, EncryptOptions, EncryptedPrivateKeyInfo, Pbes2Cipher, Pbes2Parameters,
+};
 
 /// `id-PBES2` (RFC 8018, appendix A.4).
 const PBES2: ObjectIdentifier = ObjectIdentifier::from_dotted("1.2.840.113549.1.5.13");
 
 /// The DES block length.
 const DES_BLOCK: usize = 8;
+
+/// The AES block length.
+const AES_BLOCK: usize = 16;
+
+/// The longest Triple DES key, three DES keys of 8 bytes.
+const MAX_KEY: usize = 24;
 
 /// The salt length OpenSSL draws for a PKCS #12 scheme.
 const PBE_SALT_LEN: usize = 8;
@@ -243,38 +253,44 @@ impl EncryptionScheme {
         writer.into_vec()
     }
 
-    /// Decrypts `ciphertext` with `password`, which an absent password
-    /// keys as OpenSSL's absent password does, and returns the plaintext
-    /// without its padding when the padding checks and whole when it does
-    /// not, with whether it checked, so the caller can read the plaintext
-    /// either way and tell the two apart only after. `max_iterations` is
-    /// checked before anything is derived.
+    /// Refuses what [`EncryptionScheme::decrypt`] cannot decrypt, before
+    /// anything is derived: more than `max_iterations` iterations, and a
+    /// ciphertext that is not a whole, nonzero number of the cipher's
+    /// blocks, which a wrong password cannot give.
+    pub(crate) fn check(&self, ciphertext: &[u8], max_iterations: u32) -> Result<(), Error> {
+        if self.iterations().get() > max_iterations {
+            return Err(Error::TooManyIterations);
+        }
+        let block = match self {
+            Self::Pbes2(_) => AES_BLOCK,
+            Self::Pkcs12Pbe(_) => DES_BLOCK,
+        };
+        if ciphertext.is_empty() || !ciphertext.len().is_multiple_of(block) {
+            return Err(Error::DecryptionFailed);
+        }
+        Ok(())
+    }
+
+    /// Decrypts `ciphertext`, which [`EncryptionScheme::check`] passed, with
+    /// `password`, which an absent password keys as OpenSSL's absent
+    /// password does, and returns the plaintext without its padding when the
+    /// padding checks and whole when it does not, with whether it checked,
+    /// so the caller can read the plaintext either way and tell the two
+    /// apart only after. Nothing here fails, so nothing a secret decides
+    /// comes back as an error.
     pub(crate) fn decrypt(
         &self,
         ciphertext: &[u8],
         password: Option<&[u8]>,
-        max_iterations: u32,
-    ) -> Result<(Zeroizing<Vec<u8>>, Choice), Error> {
-        if self.iterations().get() > max_iterations {
-            return Err(Error::TooManyIterations);
-        }
+    ) -> (Zeroizing<Vec<u8>>, Choice) {
         match self {
-            Self::Pbes2(_) => {
-                let algorithm = self.to_der();
-                let mut reader = Reader::new(&algorithm);
-                let algorithm = AlgorithmIdentifier::decode(&mut reader)?;
-                let info = EncryptedPrivateKeyInfo {
-                    algorithm,
-                    encrypted_data: ciphertext,
-                };
-                info.decrypt_at(password.unwrap_or_default(), &reader, max_iterations)
-                    .map_err(Error::from)
+            Self::Pbes2(parameters) => {
+                pbes2_decrypt(parameters, ciphertext, password.unwrap_or_default())
             }
             Self::Pkcs12Pbe(parameters) => {
-                if ciphertext.is_empty() || !ciphertext.len().is_multiple_of(DES_BLOCK) {
-                    return Err(Error::DecryptionFailed);
-                }
-                wiping_stack(|| parameters.decrypt(ciphertext, password))
+                let decrypted = parameters.decrypt(ciphertext, password);
+                wipe_stack();
+                decrypted
             }
         }
     }
@@ -297,7 +313,11 @@ impl EncryptionScheme {
                     .encrypted_data
                     .to_vec())
             }
-            Self::Pkcs12Pbe(parameters) => wiping_stack(|| parameters.encrypt(plaintext, password)),
+            Self::Pkcs12Pbe(parameters) => {
+                let encrypted = parameters.encrypt(plaintext, password);
+                wipe_stack();
+                encrypted
+            }
         }
     }
 }
@@ -310,30 +330,16 @@ fn pbes2_cipher(algorithm: &AlgorithmIdentifier<'_>) -> Option<ObjectIdentifier>
     Some(AlgorithmIdentifier::decode(&mut fields).ok()?.oid().clone())
 }
 
-/// `key` as the fixed-length array the cipher takes.
-fn key_array<const N: usize>(key: &[u8]) -> Result<&[u8; N], Error> {
-    key.try_into().map_err(|_| Error::UnsupportedEncryption)
-}
-
 /// The stack the Triple DES schemes may leave copies of their key on, in
 /// 64-bit words: the derivation's hash states and the DES key schedule's
 /// frames, which in a debug build reach past the wipes those crates run.
 const STACK_WORDS: usize = 4096;
 
-/// Runs `f`, which keys and runs Triple DES, in a frame below the caller's,
-/// then zeroes [`STACK_WORDS`] words of the stack below the caller, where the
-/// frames it used lie dead.
-fn wiping_stack<T>(f: impl FnOnce() -> T) -> T {
-    let out = run_below(f);
-    wipe_stack();
-    out
-}
-
-#[inline(never)]
-fn run_below<T>(f: impl FnOnce() -> T) -> T {
-    f()
-}
-
+/// Zeroes [`STACK_WORDS`] words of the stack below the caller, where the
+/// frames of a Triple DES scheme it called lie dead:
+/// [`Pkcs12PbeParameters::decrypt`] and [`Pkcs12PbeParameters::encrypt`]
+/// run out of line, so their frames and their callees' lie below the
+/// caller's, where this one's array lands.
 #[inline(never)]
 fn wipe_stack() {
     let mut stack = [0u64; STACK_WORDS];
@@ -342,89 +348,138 @@ fn wipe_stack() {
 
 impl Pkcs12PbeParameters {
     /// Decrypts `ciphertext`, a whole number of blocks, as
-    /// [`EncryptionScheme::decrypt`] does. Kept out of line so that a
+    /// [`EncryptionScheme::decrypt`] does: CBC over the cipher's blocks, in
+    /// a wiped buffer the ciphertext's length. Kept out of line so that a
     /// constant-time scan can start at it.
     #[inline(never)]
-    fn decrypt(
-        &self,
-        ciphertext: &[u8],
-        password: Option<&[u8]>,
-    ) -> Result<(Zeroizing<Vec<u8>>, Choice), Error> {
-        let (key, iv) = self.derive(password);
-        let mut plaintext = Zeroizing::new(Vec::with_capacity(ciphertext.len()));
-        match self.cipher {
-            Pkcs12PbeCipher::DesEde3Cbc => {
-                let cipher = DesEde3::new(key_array(&key)?);
-                CbcDecryptor::new(cipher, &iv, Padding::None).update(ciphertext, &mut plaintext);
-            }
-            Pkcs12PbeCipher::DesEdeCbc => {
-                let cipher = DesEde::new(key_array(&key)?);
-                CbcDecryptor::new(cipher, &iv, Padding::None).update(ciphertext, &mut plaintext);
-            }
-        }
-        let (unpadded, valid) = unpadded_len(&plaintext);
-        plaintext.truncate(unpadded);
-        Ok((plaintext, valid))
+    fn decrypt(&self, ciphertext: &[u8], password: Option<&[u8]>) -> (Zeroizing<Vec<u8>>, Choice) {
+        let mut key = Zeroizing::new([0u8; MAX_KEY]);
+        let mut iv = Zeroizing::new([0u8; DES_BLOCK]);
+        self.derive(password, &mut key, &mut iv);
+        let mut plaintext = Zeroizing::new(ciphertext.to_vec());
+        let blocks = plaintext.as_chunks_mut::<DES_BLOCK>().0;
+        DesEde3::new(&key).decrypt_blocks(blocks);
+        unchain(blocks, &iv, ciphertext);
+        let (unpadded, valid) = unpadded_len(&plaintext, DES_BLOCK);
+        plaintext.truncate(release_len(&unpadded));
+        (plaintext, valid)
     }
 
-    /// Encrypts `plaintext` with the padding of RFC 8018, appendix B.2.5,
-    /// built in a wiped block. Kept out of line so that a constant-time scan
-    /// can start at it.
+    /// Encrypts `plaintext` with the padding of RFC 8018, appendix B.2.5:
+    /// CBC over the cipher's blocks, in place in the buffer it returns.
+    /// Kept out of line so that a constant-time scan can start at it.
     #[inline(never)]
     fn encrypt(&self, plaintext: &[u8], password: Option<&[u8]>) -> Result<Vec<u8>, Error> {
-        let (key, iv) = self.derive(password);
-        let (whole, tail) = plaintext.as_chunks::<DES_BLOCK>();
-        let mut last = Zeroizing::new([0u8; DES_BLOCK]);
-        let pad = DES_BLOCK - tail.len();
-        for (index, byte) in last.iter_mut().enumerate() {
-            *byte = tail.get(index).copied().unwrap_or(pad as u8);
-        }
-        let mut ciphertext = Vec::with_capacity((whole.len() + 1) * DES_BLOCK);
-        match self.cipher {
-            Pkcs12PbeCipher::DesEde3Cbc => {
-                let cipher = DesEde3::new(key_array(&key)?);
-                let mut encryptor = CbcEncryptor::new(cipher, &iv, Padding::None);
-                encryptor.update(whole.as_flattened(), &mut ciphertext);
-                encryptor.update(&*last, &mut ciphertext);
+        let mut key = Zeroizing::new([0u8; MAX_KEY]);
+        let mut iv = Zeroizing::new([0u8; DES_BLOCK]);
+        self.derive(password, &mut key, &mut iv);
+        let pad = DES_BLOCK - plaintext.len() % DES_BLOCK;
+        let mut ciphertext = Vec::with_capacity(plaintext.len() + pad);
+        ciphertext.extend_from_slice(plaintext);
+        ciphertext.resize(plaintext.len() + pad, pad as u8);
+        let cipher = DesEde3::new(&key);
+        let mut chain = Zeroizing::new(*iv);
+        for block in ciphertext.as_chunks_mut::<DES_BLOCK>().0 {
+            for (byte, mask) in block.iter_mut().zip(chain.iter()) {
+                *byte ^= mask;
             }
-            Pkcs12PbeCipher::DesEdeCbc => {
-                let cipher = DesEde::new(key_array(&key)?);
-                let mut encryptor = CbcEncryptor::new(cipher, &iv, Padding::None);
-                encryptor.update(whole.as_flattened(), &mut ciphertext);
-                encryptor.update(&*last, &mut ciphertext);
-            }
+            cipher.encrypt_blocks(core::slice::from_mut(block));
+            *chain = *block;
         }
         Ok(ciphertext)
     }
 
-    /// The key and IV of appendix B, with SHA-1, from the BMPString form of
-    /// `password`. Both live in wiped buffers. Kept out of line so that a
-    /// constant-time scan can start at it.
+    /// Fills `key` and `iv` by appendix B, with SHA-1, from the BMPString
+    /// form of `password`: the three keys of Triple DES, the third a copy of
+    /// the first for the two-key scheme, which is three-key Triple DES with
+    /// that keying (SP 800-67). Kept out of line so that a constant-time scan
+    /// can start at it.
     #[inline(never)]
-    fn derive(&self, password: Option<&[u8]>) -> (Zeroizing<Vec<u8>>, [u8; DES_BLOCK]) {
-        let password = password::bmp(password);
-        let mut key = Zeroizing::new(vec![0u8; self.cipher.key_len()]);
-        let mut iv = [0u8; DES_BLOCK];
+    fn derive(&self, password: Option<&[u8]>, key: &mut [u8; MAX_KEY], iv: &mut [u8; DES_BLOCK]) {
+        let password = password::Bmp::new(password);
         let iterations = self.iterations.get();
         // SHA-1 has a fixed output, so neither derivation can fail.
         let _ = kdf::derive(
             Algorithm::Sha1,
             ID_KEY,
-            &password,
+            password.as_bytes(),
             &self.salt,
             iterations,
-            &mut key,
+            &mut key[..self.cipher.key_len()],
         );
+        if self.cipher == Pkcs12PbeCipher::DesEdeCbc {
+            key.copy_within(..DES_BLOCK, 2 * DES_BLOCK);
+        }
         let _ = kdf::derive(
             Algorithm::Sha1,
             ID_IV,
-            &password,
+            password.as_bytes(),
             &self.salt,
             iterations,
-            &mut iv,
+            iv,
         );
-        (key, iv)
     }
+}
+
+/// CBC decryption's chaining, after the blocks of `ciphertext` were each
+/// decrypted into `blocks`: each is XORed with the ciphertext block before
+/// it, the first with `iv`.
+fn unchain<const N: usize>(blocks: &mut [[u8; N]], iv: &[u8; N], ciphertext: &[u8]) {
+    let previous = core::iter::once(iv).chain(ciphertext.as_chunks::<N>().0);
+    for (block, previous) in blocks.iter_mut().zip(previous) {
+        for (byte, mask) in block.iter_mut().zip(previous) {
+            *byte ^= mask;
+        }
+    }
+}
+
+/// PBES2's decryption (RFC 8018, section 6.2.2) of `ciphertext`, a whole
+/// number of blocks, with `password`'s bytes, returned as
+/// [`EncryptionScheme::decrypt`] returns it: the key from PBKDF2, CBC over
+/// AES's blocks in a wiped buffer the ciphertext's length, and the padding
+/// checked. PKCS #8 runs the same steps; they are here so that the
+/// constant-time scan follows them from the roots that decrypt a key or a
+/// safe. Kept out of line so that it can start at them too.
+#[inline(never)]
+fn pbes2_decrypt(
+    parameters: &Pbes2Parameters,
+    ciphertext: &[u8],
+    password: &[u8],
+) -> (Zeroizing<Vec<u8>>, Choice) {
+    let mut plaintext = Zeroizing::new(ciphertext.to_vec());
+    let blocks = plaintext.as_chunks_mut::<AES_BLOCK>().0;
+    match parameters.cipher {
+        Pbes2Cipher::Aes128Cbc => {
+            Aes128::new(&pbes2_key::<16>(parameters, password)).decrypt_blocks(blocks);
+        }
+        Pbes2Cipher::Aes192Cbc => {
+            Aes192::new(&pbes2_key::<24>(parameters, password)).decrypt_blocks(blocks);
+        }
+        Pbes2Cipher::Aes256Cbc => {
+            Aes256::new(&pbes2_key::<32>(parameters, password)).decrypt_blocks(blocks);
+        }
+    }
+    unchain(blocks, &parameters.iv, ciphertext);
+    let (unpadded, valid) = unpadded_len(&plaintext, AES_BLOCK);
+    plaintext.truncate(release_len(&unpadded));
+    (plaintext, valid)
+}
+
+/// PBES2's `N`-byte key from `password`'s bytes, by PBKDF2 under the
+/// parameters, in a wiped buffer.
+fn pbes2_key<const N: usize>(parameters: &Pbes2Parameters, password: &[u8]) -> Zeroizing<[u8; N]> {
+    let mut key = Zeroizing::new([0u8; N]);
+    // PBKDF2 refuses only no iterations and keys past 2^32 - 1 blocks of its
+    // PRF, which parsed parameters never hold, and every PRF of PBES2 is a
+    // hash with a fixed output, so the derivation cannot fail.
+    let _ = with_mac_digest!(parameters.prf.digest(), D => pbkdf2::derive::<D>(
+        password,
+        &parameters.salt,
+        parameters.iterations.get(),
+        &mut *key,
+    )
+    .map_err(|_| Error::UnsupportedEncryption));
+    key
 }
 
 /// The length of a decrypted DES plaintext without its padding (1 to 8
@@ -434,13 +489,14 @@ impl Pkcs12PbeParameters {
 /// depends on its bytes. Kept out of line so that a constant-time scan can
 /// start at it.
 #[inline(never)]
-fn unpadded_len(plaintext: &[u8]) -> (usize, Choice) {
-    let Some(last) = plaintext.last_chunk::<DES_BLOCK>() else {
+fn unpadded_len(plaintext: &[u8], block: usize) -> (usize, Choice) {
+    let Some(start) = plaintext.len().checked_sub(block) else {
         return (plaintext.len(), Choice::from(0));
     };
-    let pad = last[DES_BLOCK - 1];
-    let mut valid = !pad.ct_eq(&0) & !pad.ct_gt(&(DES_BLOCK as u8));
-    for (from_end, byte) in (1..=DES_BLOCK as u8).rev().zip(last) {
+    let last = &plaintext[start..];
+    let pad = last[block - 1];
+    let mut valid = !pad.ct_eq(&0) & !pad.ct_gt(&(block as u8));
+    for (from_end, byte) in (1..=block as u8).rev().zip(last) {
         let in_padding = !from_end.ct_gt(&pad);
         valid &= !in_padding | byte.ct_eq(&pad);
     }
@@ -510,7 +566,17 @@ impl Encryption {
 mod tests {
     use core::num::NonZeroU32;
 
-    use super::{EncryptionScheme, Pkcs12PbeCipher, Pkcs12PbeParameters, unpadded_len};
+    /// [`EncryptionScheme::check`], then [`EncryptionScheme::decrypt`] under "pw".
+    fn checked(
+        scheme: &EncryptionScheme,
+        ciphertext: &[u8],
+        max_iterations: u32,
+    ) -> Result<(zeroize::Zeroizing<alloc::vec::Vec<u8>>, subtle::Choice), super::Error> {
+        scheme.check(ciphertext, max_iterations)?;
+        Ok(scheme.decrypt(ciphertext, Some(b"pw")))
+    }
+
+    use super::{DES_BLOCK, EncryptionScheme, Pkcs12PbeCipher, Pkcs12PbeParameters, unpadded_len};
 
     #[test]
     fn padding_is_valid_for_exactly_the_pkcs7_endings() {
@@ -518,18 +584,18 @@ mod tests {
             let count = usize::from(pad).clamp(1, 8);
             let mut block = [0xa5u8; 12];
             block[12 - count..].fill(pad);
-            let (len, valid) = unpadded_len(&block);
+            let (len, valid) = unpadded_len(&block, DES_BLOCK);
             let expected = (1..=8).contains(&pad).then(|| 12 - usize::from(pad));
             assert_eq!(bool::from(valid).then_some(len), expected, "pad {pad}");
             for at in 12 - count..11 {
                 let mut changed = block;
                 changed[at] ^= 1;
-                let (len, valid) = unpadded_len(&changed);
+                let (len, valid) = unpadded_len(&changed, DES_BLOCK);
                 assert!(!bool::from(valid), "pad {pad}, byte {at} changed");
                 assert_eq!(len, 12);
             }
         }
-        assert!(!bool::from(unpadded_len(&[1; 7]).1));
+        assert!(!bool::from(unpadded_len(&[1; 7], DES_BLOCK).1));
     }
 
     /// A Triple DES ciphertext that is not a whole number of blocks is
@@ -545,14 +611,14 @@ mod tests {
             let mut ciphertext = scheme
                 .encrypt(b"sixteen bytes!!!", Some(b"pw"))
                 .expect("encrypts");
-            assert!(scheme.decrypt(&ciphertext, Some(b"pw"), 10).is_ok());
+            assert!(checked(&scheme, &ciphertext, 10).is_ok());
             ciphertext.push(0);
             assert_eq!(
-                scheme.decrypt(&ciphertext, Some(b"pw"), 10).err(),
+                checked(&scheme, &ciphertext, 10).err(),
                 Some(super::Error::DecryptionFailed)
             );
             assert_eq!(
-                scheme.decrypt(&[], Some(b"pw"), 10).err(),
+                checked(&scheme, &[], 10).err(),
                 Some(super::Error::DecryptionFailed)
             );
         }
@@ -570,13 +636,11 @@ mod tests {
                 let plaintext: alloc::vec::Vec<u8> = (0..len).collect();
                 let ciphertext = scheme.encrypt(&plaintext, Some(b"pw")).expect("encrypts");
                 assert_eq!(ciphertext.len(), (len as usize / 8 + 1) * 8);
-                let (decrypted, valid) = scheme
-                    .decrypt(&ciphertext, Some(b"pw"), 10)
-                    .expect("decrypts");
+                let (decrypted, valid) = checked(&scheme, &ciphertext, 10).expect("decrypts");
                 assert!(bool::from(valid));
                 assert_eq!(decrypted.as_slice(), plaintext);
                 assert_eq!(
-                    scheme.decrypt(&ciphertext, Some(b"pw"), 2).err(),
+                    checked(&scheme, &ciphertext, 2).err(),
                     Some(super::Error::TooManyIterations)
                 );
             }
