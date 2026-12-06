@@ -112,8 +112,9 @@ pub struct Limits {
     /// The most bytes the file may take, as given and as DER. Defaults to
     /// 16 MiB.
     pub max_size: usize,
-    /// The most safes and bags the file may hold, bags nested in
-    /// safeContentsBags included. Defaults to 10,000.
+    /// The most safes and bags reading the file may give, bags nested in
+    /// safeContentsBags included. Every safe and bag read counts, so a safe
+    /// read twice counts twice. Defaults to 10,000.
     pub max_bags: usize,
     /// How deep safeContentsBags may nest. Defaults to 8.
     pub max_nesting: usize,

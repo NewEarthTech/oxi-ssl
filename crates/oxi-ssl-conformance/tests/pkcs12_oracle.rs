@@ -978,3 +978,117 @@ fn what_the_oracles_read_past_is_read_alike() {
         }
     }
 }
+
+/// `der` re-encoded as BER, as Java and Windows write PKCS #12 files: every
+/// constructed element with an indefinite length, and every OCTET STRING
+/// and `[0] IMPLICIT OCTET STRING` of more than 8 bytes cut into segments
+/// of 8. An OCTET STRING that holds one SEQUENCE is first re-encoded inside
+/// too, `octet_depth` levels deep, which a MAC over it rules out.
+fn to_ber(der: &[u8], octet_depth: usize) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut reader = oxi_ssl::asn1::Reader::new(der);
+    while !reader.is_empty() {
+        let element = reader.read_element().expect("DER");
+        let tag = element.tag();
+        let contents = element.contents();
+        let number = u8::try_from(tag.number()).expect("a low tag number");
+        let class = match tag.class() {
+            oxi_ssl::asn1::Class::Universal => 0x00,
+            oxi_ssl::asn1::Class::Application => 0x40,
+            oxi_ssl::asn1::Class::ContextSpecific => 0x80,
+            oxi_ssl::asn1::Class::Private => 0xc0,
+        };
+        let octets =
+            tag == oxi_ssl::asn1::Tag::OCTET_STRING || tag == oxi_ssl::asn1::Tag::context(0);
+        if tag.is_constructed() {
+            out.extend_from_slice(&[class | 0x20 | number, 0x80]);
+            out.extend_from_slice(&to_ber(contents, octet_depth));
+            out.extend_from_slice(&[0, 0]);
+        } else if octets && contents.len() > 8 {
+            let inner = if octet_depth > 0
+                && contents.first() == Some(&0x30)
+                && oxi_ssl::asn1::Reader::new(contents).read_sequence().is_ok()
+            {
+                to_ber(contents, octet_depth - 1)
+            } else {
+                contents.to_vec()
+            };
+            out.extend_from_slice(&[class | 0x20 | number, 0x80]);
+            for segment in inner.chunks(8) {
+                out.extend_from_slice(&[0x04, segment.len() as u8]);
+                out.extend_from_slice(segment);
+            }
+            out.extend_from_slice(&[0, 0]);
+        } else {
+            let mut writer = Writer::new();
+            writer.element(tag, contents);
+            out.extend_from_slice(&writer.into_vec());
+        }
+    }
+    out
+}
+
+#[test]
+fn ber_reads_as_its_der() {
+    let oracles = oracles_or_skip("ber_reads_as_its_der");
+    let dir = scratch("ber");
+    let (key, certificate) = fixture_key("ML-DSA-44");
+    let mut export = Export::default();
+    export.key = Some(KeyBag::from_key(&key));
+    export.certificate = Some(certificate);
+    export.ca_certificates = chain();
+    export.name = Some("BER".into());
+    let des3 = Encryption::Pkcs12Pbe {
+        cipher: Pkcs12PbeCipher::DesEde3Cbc,
+        iterations: nz(2048),
+    };
+    let mut clear = ExportOptions::openssl();
+    clear.mac = None;
+    clear.key_encryption = None;
+    clear.cert_encryption = None;
+    let mut no_mac = ExportOptions::openssl();
+    no_mac.mac = None;
+    no_mac.cert_encryption = Some(des3);
+    let cases = [
+        ("outer", ExportOptions::openssl(), 0),
+        ("in-the-clear", clear, 2),
+        ("encrypted-no-mac", no_mac, 1),
+    ];
+    for (name, options, depth) in cases {
+        let der = export
+            .to_der(Some(PASSWORD), &options, &mut SystemRng)
+            .expect("writes");
+        let ber = to_ber(&der, depth);
+        assert_ne!(ber, der, "{name}");
+        let expected = Pfx::from_der(&der, &Limits::default())
+            .and_then(|pfx| pfx.decrypt_all(PASSWORD))
+            .expect("DER reads")
+            .1;
+        let read = Pfx::from_der(&ber, &Limits::default())
+            .and_then(|pfx| pfx.decrypt_all(PASSWORD))
+            .unwrap_or_else(|err| panic!("{name}: {err:?}"))
+            .1;
+        assert_eq!(read, expected, "{name}");
+        let path = dir.join(format!("{name}.p12"));
+        fs::write(&path, &ber).expect("writes");
+        for oracle in &oracles {
+            let (ok, info, blocks) = oracle_reads(oracle, &path, Some(PASSWORD));
+            assert!(ok, "{} {name}: {info:?}", oracle.version);
+            let ders: Vec<&[u8]> = blocks.iter().map(|block| block.der.as_slice()).collect();
+            let ours: Vec<Vec<u8>> = read
+                .iter()
+                .map(|bag| match &bag.value {
+                    BagValue::Cert(cert) => cert.x509_der().expect("X.509").to_vec(),
+                    BagValue::Key(key) => key.as_der().to_vec(),
+                    other => panic!("{other:?}"),
+                })
+                .collect();
+            assert_eq!(ders, ours, "{} {name}", oracle.version);
+        }
+        eprintln!(
+            "pkcs12 BER {name}: {} bytes of BER for {} of DER read alike",
+            ber.len(),
+            der.len()
+        );
+    }
+}
