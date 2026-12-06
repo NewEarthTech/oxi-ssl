@@ -29,15 +29,16 @@ use std::time::{Duration, Instant};
 
 use oxi_ssl::tls::{
     AlertDescription, CertificateVerifier, CertifiedKey, ClientAuth, ClientConfig,
-    ClientConfigBuilder, Connection, Error, NamedGroup, PathVerifier, ProtocolVersion,
-    ServerConfig, ServerConfigBuilder, SignatureScheme, Stream, Tls12Authentication,
-    Tls12CipherSuite,
+    ClientConfigBuilder, Connection, Error, ExternalPsk, MemorySessionStore, NamedGroup,
+    PathVerifier, ProtocolVersion, ServerConfig, ServerConfigBuilder, SignatureScheme, Stream,
+    Tls12Authentication, Tls12CipherSuite, Tls12KeyExchange,
 };
 use oxi_ssl_conformance::{Oracle, oracles};
 
 use support::{
     Lines, Server, accept, brief, certificates, connect, feed, fixtures, listen, now,
-    oracle_keylog, path_str, private_key, same_keylog, scratch, start_client, start_server, store,
+    oracle_keylog, path_str, private_key, same_keylog, scratch, start_client, start_server,
+    start_server_for, store,
 };
 
 /// Handshakes completed with an oracle since the running test started.
@@ -122,13 +123,45 @@ impl Fixture {
 }
 
 /// The certificates that authenticate a suite: ECDSA P-256, Ed25519, and
-/// Ed448 for the ECDSA suites, RSA-2048 under rsaEncryption and under
-/// RSASSA-PSS for the RSA ones.
+/// Ed448 for the ECDSA suites; RSA-2048 under rsaEncryption and under
+/// RSASSA-PSS for ECDHE_RSA; rsaEncryption alone for RSA and RSA_PSK key
+/// exchange, which decrypt; and for PSK and ECDHE_PSK, which present none,
+/// the ECDSA one oxi-ssl's server must still be built with.
 fn fixtures_for(suite: Tls12CipherSuite) -> &'static [Fixture] {
-    match suite.authentication() {
-        Tls12Authentication::Ecdsa => &[ECDSA, ED25519, ED448],
-        _ => &[RSA, RSA_PSS],
+    match (suite.key_exchange(), suite.authentication()) {
+        (_, Tls12Authentication::Ecdsa) => &[ECDSA, ED25519, ED448],
+        (Tls12KeyExchange::Ecdhe, _) => &[RSA, RSA_PSS],
+        (Tls12KeyExchange::Rsa | Tls12KeyExchange::RsaPsk, _) => &[RSA],
+        _ => &[ECDSA],
     }
+}
+
+/// The pre-shared key of the PSK suites' sessions, under `s_client`'s
+/// default identity.
+const PSK_KEY: [u8; 16] = [0x5c; 16];
+const PSK_IDENTITY: &[u8] = b"Client_identity";
+
+fn psk() -> ExternalPsk {
+    ExternalPsk::new(PSK_IDENTITY, &PSK_KEY).expect("a key")
+}
+
+/// `-psk` for an oracle.
+fn psk_args() -> Vec<String> {
+    let key: String = PSK_KEY.iter().map(|byte| format!("{byte:02x}")).collect();
+    vec!["-psk".into(), key]
+}
+
+/// `-cipher` for an oracle: the suite, at security level 0 for the CCM_8
+/// suites, whose 64-bit tag OpenSSL refuses at its default level 2
+/// (openssl-ciphers(1), SSL_CTX_set_security_level(3)).
+fn cipher_arg(suite: Tls12CipherSuite) -> Vec<String> {
+    let name = suite.openssl_name();
+    let value = if name.ends_with("CCM8") {
+        format!("{name}:@SECLEVEL=0")
+    } else {
+        name.to_string()
+    };
+    vec!["-cipher".into(), value]
 }
 
 fn client_config(server: Fixture) -> ClientConfigBuilder {
@@ -277,7 +310,7 @@ fn as_client(
             "{what}: group"
         );
         assert_eq!(
-            Some(traced.scheme.as_str()),
+            Some(traced.scheme.as_str()).filter(|scheme| !scheme.is_empty()),
             connection.peer_scheme.map(SignatureScheme::name),
             "{what}: scheme"
         );
@@ -292,10 +325,17 @@ fn as_client(
             "{what}: encrypt_then_mac"
         );
     }
-    let logged = same_keylog(&lines.lines(), &oracle_keylog(&keylog), &what);
+    let (ours, our_rsa) = split_rsa(&lines.lines());
+    let (theirs, their_rsa) = split_rsa(&oracle_keylog(&keylog));
+    let logged = same_keylog(&ours, &theirs, &what);
+    check_rsa_lines(&their_rsa, false, None, &what);
+    let rsa_exchange = connection
+        .suite
+        .is_some_and(|suite| suite.key_exchange().uses_rsa_encryption());
+    check_rsa_lines(&our_rsa, rsa_exchange, Some(&output), &what);
     if connection.version == Some(ProtocolVersion::Tls12) {
         assert_eq!(logged, 1, "{what}: one CLIENT_RANDOM line");
-        assert!(lines.lines()[0].starts_with("CLIENT_RANDOM "));
+        assert!(ours[0].starts_with("CLIENT_RANDOM "));
     }
     AsClient {
         connection,
@@ -304,11 +344,60 @@ fn as_client(
     }
 }
 
+/// A key log's `CLIENT_RANDOM` lines, and its NSS `RSA` lines, which only
+/// a client writes, for RSA and RSA_PSK key exchange.
+fn split_rsa(lines: &[String]) -> (Vec<String>, Vec<String>) {
+    lines
+        .iter()
+        .cloned()
+        .partition(|line| !line.starts_with("RSA "))
+}
+
+/// Checks the client's `RSA` lines: one for a full handshake of RSA or
+/// RSA_PSK key exchange, holding a 48-byte pre-master secret that starts
+/// with the client's version, and none otherwise; and, when the server
+/// traced the ClientKeyExchange, that the line's eight bytes start the
+/// encryption it carried.
+fn check_rsa_lines(rsa: &[String], expected: bool, trace: Option<&str>, what: &str) {
+    if !expected {
+        assert!(rsa.is_empty(), "{what}: {rsa:?}");
+        return;
+    }
+    assert_eq!(rsa.len(), 1, "{what}: {rsa:?}");
+    let fields: Vec<&str> = rsa[0].split(' ').collect();
+    assert_eq!(fields.len(), 3, "{what}");
+    assert_eq!(fields[1].len(), 16, "{what}: eight bytes");
+    assert_eq!(fields[2].len(), 96, "{what}: 48 bytes");
+    assert!(
+        fields[2].starts_with("0303"),
+        "{what}: the client's version"
+    );
+    if let Some(trace) = trace {
+        let encrypted = trace
+            .lines()
+            .find_map(|line| {
+                line.trim()
+                    .strip_prefix("EncryptedPreMasterSecret (len=")
+                    .and_then(|rest| rest.split(": ").nth(1))
+            })
+            .expect("a traced ClientKeyExchange");
+        assert!(
+            encrypted.to_lowercase().starts_with(fields[1]),
+            "{what}: {encrypted} against {}",
+            fields[1]
+        );
+    }
+}
+
 /// The request a `-www` server answers.
 const REQUEST: &[u8] = b"GET / HTTP/1.0\r\n\r\n";
 
 /// Sends the request to a `-www` server and reads its page to the end.
 fn get_page(stream: &mut Stream<TcpStream>, _: &mut Server) {
+    page(stream);
+}
+
+fn page(stream: &mut Stream<TcpStream>) {
     stream.write_all(REQUEST).expect("request");
     let mut page = Vec::new();
     stream.read_to_end(&mut page).expect("page");
@@ -317,10 +406,21 @@ fn get_page(stream: &mut Stream<TcpStream>, _: &mut Server) {
     stream.close().expect("close_notify");
 }
 
-/// `s_server -www` for TLS 1.2 with `suite` and `fixture`.
+/// `s_server -www` for TLS 1.2 with `suite` and `fixture`, and the
+/// pre-shared key for a PSK suite, with no certificate for PSK and
+/// ECDHE_PSK.
 fn www12(suite: Tls12CipherSuite, fixture: Fixture) -> Vec<String> {
-    let mut args = strings(&["-tls1_2", "-www", "-cipher", suite.openssl_name()]);
-    args.extend(fixture.args());
+    let mut args = strings(&["-tls1_2", "-www"]);
+    args.extend(cipher_arg(suite));
+    let kx = suite.key_exchange();
+    if kx.uses_psk() {
+        args.extend(psk_args());
+    }
+    if matches!(kx, Tls12KeyExchange::Psk | Tls12KeyExchange::EcdhePsk) {
+        args.push("-nocert".into());
+    } else {
+        args.extend(fixture.args());
+    }
     args
 }
 
@@ -368,11 +468,19 @@ fn as_server(
     std::fs::write(dir.join(format!("{tag}.brief")), &stderr).expect("brief written");
     let printed = brief(&stderr);
     let printed = |key: &str| printed.get(key).cloned();
-    assert_eq!(
-        printed("Verification").as_deref(),
-        Some("OK"),
-        "{what}: {stderr}"
-    );
+    let certified = connection.suite.is_none_or(|suite| {
+        suite.key_exchange() != Tls12KeyExchange::Psk
+            && suite.key_exchange() != Tls12KeyExchange::EcdhePsk
+    });
+    if certified {
+        assert_eq!(
+            printed("Verification").as_deref(),
+            Some("OK"),
+            "{what}: {stderr}"
+        );
+    } else {
+        assert!(stderr.contains("No peer certificate"), "{what}: {stderr}");
+    }
     if connection.version == Some(ProtocolVersion::Tls12) {
         assert_eq!(
             printed("Protocol version").as_deref(),
@@ -396,7 +504,14 @@ fn as_server(
             "{what}: group"
         );
     }
-    let logged = same_keylog(&lines.lines(), &oracle_keylog(&keylog), &what);
+    let (ours, our_rsa) = split_rsa(&lines.lines());
+    let (theirs, their_rsa) = split_rsa(&oracle_keylog(&keylog));
+    let logged = same_keylog(&ours, &theirs, &what);
+    check_rsa_lines(&our_rsa, false, None, &what);
+    let rsa_exchange = connection
+        .suite
+        .is_some_and(|suite| suite.key_exchange().uses_rsa_encryption());
+    check_rsa_lines(&their_rsa, rsa_exchange, None, &what);
     if connection.version == Some(ProtocolVersion::Tls12) {
         assert_eq!(logged, 1, "{what}: one CLIENT_RANDOM line");
     }
@@ -461,17 +576,25 @@ fn every_suite_with_each_certificate_both_roles() {
         for &suite in Tls12CipherSuite::ALL {
             for &fixture in fixtures_for(suite) {
                 let tag = format!("{}-{}", suite.openssl_name(), fixture.0);
-                let config = client_config(fixture)
+                let uses_psk = suite.key_exchange().uses_psk();
+                let mut config = client_config(fixture)
                     .protocol_versions(BOTH)
                     .tls12_cipher_suites(&[suite]);
+                if uses_psk {
+                    config = config.psk(psk());
+                }
                 let run = as_client(oracle, &dir, &tag, www12(suite, fixture), config, get_page);
                 assert_eq!(run.connection.suite, Some(suite), "{tag}");
                 assert!(run.connection.extended_master_secret, "{tag}");
                 assert_eq!(run.connection.encrypt_then_mac, suite.is_cbc(), "{tag}");
 
                 let mut args = verifying12(fixture);
-                args.extend(["-cipher".into(), suite.openssl_name().into()]);
-                let config = server_config(fixture).tls12_cipher_suites(&[suite]);
+                args.extend(cipher_arg(suite));
+                let mut config = server_config(fixture).tls12_cipher_suites(&[suite]);
+                if uses_psk {
+                    args.extend(psk_args());
+                    config = config.psk(psk());
+                }
                 let served = as_server(
                     oracle,
                     &dir,
@@ -640,6 +763,46 @@ fn client_authentication_both_roles() {
             );
             assert!(served.connection.peer_scheme.is_some(), "{tag}");
         }
+        // RSA and RSA_PSK key exchange ask for a certificate too, as
+        // OpenSSL's server does; PSK and ECDHE_PSK do not.
+        for suite in CERTIFIED_CLIENT_SUITES {
+            let client = ECDSA_P384;
+            let tag = format!("client-auth-{}", suite.openssl_name());
+            let uses_psk = suite.key_exchange().uses_psk();
+            let mut args = www12(suite, RSA);
+            args.extend(strings(&["-Verify", "1", "-CAfile"]));
+            args.push(client.pem());
+            let mut config = client_config(RSA)
+                .protocol_versions(TLS12)
+                .tls12_cipher_suites(&[suite])
+                .client_certificate(client.certified());
+            if uses_psk {
+                config = config.psk(psk());
+            }
+            let run = as_client(oracle, &dir, &tag, args, config, get_page);
+            assert!(run.connection.local_scheme.is_some(), "{tag}");
+
+            let mut args = verifying12(RSA);
+            args.extend(cipher_arg(suite));
+            args.extend(client.args());
+            let mut config = server_config(RSA)
+                .tls12_cipher_suites(&[suite])
+                .client_auth(ClientAuth::Required(client.trusted_client()));
+            if uses_psk {
+                args.extend(psk_args());
+                config = config.psk(psk());
+            }
+            let served = as_server(
+                oracle,
+                &dir,
+                &tag,
+                args,
+                config,
+                b"ping\n".to_vec(),
+                ping_pong,
+            );
+            assert!(served.connection.peer_scheme.is_some(), "{tag}");
+        }
         // A required certificate the client does not send: handshake_failure.
         let (listener, port) = listen();
         let config = Arc::new(
@@ -661,8 +824,19 @@ fn client_authentication_both_roles() {
             oracle.version
         );
     }
-    completed(&found, 2 * clients.len(), test);
+    completed(
+        &found,
+        2 * clients.len() + 2 * CERTIFIED_CLIENT_SUITES.len(),
+        test,
+    );
 }
+
+/// The suites of RSA and RSA_PSK key exchange whose servers ask for a
+/// client certificate in `client_authentication_both_roles`.
+const CERTIFIED_CLIENT_SUITES: [Tls12CipherSuite; 2] = [
+    Tls12CipherSuite::RsaAes128GcmSha256,
+    Tls12CipherSuite::RsaPskAes256CbcSha384,
+];
 
 /// The TLS error inside an `io::Error` from [`Stream`].
 fn tls_error(error: &std::io::Error) -> Option<Error> {
@@ -1014,4 +1188,249 @@ fn renegotiation_is_refused_with_no_renegotiation_both_roles() {
         );
     }
     completed(&found, 2, test);
+}
+
+/// The suites a resumption runs in each test: one of each kind of key
+/// exchange that leaves a different session behind.
+const RESUMED_SUITES: [Tls12CipherSuite; 3] = [
+    Tls12CipherSuite::EcdheRsaAes128GcmSha256,
+    Tls12CipherSuite::RsaAes256CbcSha256,
+    Tls12CipherSuite::PskAes128GcmSha256,
+];
+
+/// oxi-ssl's client against `s_server -www` for two connections: a full
+/// handshake, then a resumption with the session it made, by ticket or,
+/// with tickets off, by session ID from the server's cache.
+fn resume12_as_client(oracle: &Oracle, dir: &Path, suite: Tls12CipherSuite, tickets: bool) {
+    let tag = format!(
+        "resume-{}-{}",
+        suite.openssl_name(),
+        if tickets { "ticket" } else { "id" }
+    );
+    let fixture = fixtures_for(suite)[0];
+    let keylog = dir.join(format!("{tag}.client.keylog"));
+    let _ = std::fs::remove_file(&keylog);
+    let mut args = www12(suite, fixture);
+    args.extend(["-keylogfile".into(), path_str(&keylog).into()]);
+    let server = start_server_for(oracle, 2, &args);
+    let store = Arc::new(MemorySessionStore::new(4));
+    let lines = Arc::new(Lines::default());
+    let mut config = client_config(fixture)
+        .protocol_versions(TLS12)
+        .tls12_cipher_suites(&[suite])
+        .tls12_session_tickets(tickets)
+        .session_store(store.clone())
+        .key_log(lines.clone());
+    if suite.key_exchange().uses_psk() {
+        config = config.psk(psk());
+    }
+    let config = Arc::new(config.build().expect("client config"));
+    let what = format!("{} {tag}", oracle.version);
+    for resumed in [false, true] {
+        let mut stream = Stream::connect(Arc::clone(&config), connect(server.port))
+            .unwrap_or_else(|err| panic!("{what}: {err}"));
+        handshake_done();
+        let connection = stream.connection();
+        assert_eq!(connection.is_resumed(), resumed, "{what}");
+        assert_eq!(connection.tls12_cipher_suite(), Some(suite), "{what}");
+        assert!(connection.extended_master_secret(), "{what}");
+        page(&mut stream);
+    }
+    let output = server.finish();
+    std::fs::write(dir.join(format!("{tag}.trace")), &output).expect("trace written");
+    assert_eq!(
+        output.matches("NewSessionTicket").count(),
+        usize::from(tickets),
+        "{what}: a ticket after the full handshake only"
+    );
+    let (ours, our_rsa) = split_rsa(&lines.lines());
+    let (theirs, their_rsa) = split_rsa(&oracle_keylog(&keylog));
+    assert_eq!(same_keylog(&ours, &theirs, &what), 2, "{what}");
+    check_rsa_lines(&their_rsa, false, None, &what);
+    let rsa_exchange = suite.key_exchange().uses_rsa_encryption();
+    check_rsa_lines(&our_rsa, rsa_exchange, Some(&output), &what);
+    let lines = ours;
+    let master = |line: &str| line.rsplit(' ').next().unwrap_or_default().to_string();
+    assert_eq!(master(&lines[0]), master(&lines[1]), "{what}: one session");
+}
+
+/// `s_client -sess_out`, then `s_client -sess_in`, against oxi-ssl's
+/// server, by ticket or, with `-no_ticket`, by session ID; then `-sess_in`
+/// with `-no_ems`, which oxi-ssl refuses with `handshake_failure`, as
+/// OpenSSL's server does (RFC 7627 §5.3).
+fn resume12_as_server(oracle: &Oracle, dir: &Path, suite: Tls12CipherSuite, tickets: bool) {
+    let tag = format!(
+        "resume-{}-{}",
+        suite.openssl_name(),
+        if tickets { "ticket" } else { "id" }
+    );
+    let fixture = fixtures_for(suite)[0];
+    let lines = Arc::new(Lines::default());
+    let mut config = server_config(fixture)
+        .protocol_versions(TLS12)
+        .tls12_cipher_suites(&[suite])
+        .key_log(lines.clone());
+    if suite.key_exchange().uses_psk() {
+        config = config.psk(psk());
+    }
+    let config = Arc::new(config.build().expect("server config"));
+    let session = dir.join(format!("{tag}.session.pem"));
+    let _ = std::fs::remove_file(&session);
+    let mut oracle_lines = Vec::new();
+    let what = format!("{} {tag} as server", oracle.version);
+    for (round, resumed) in [(0, false), (1, true), (2, false)] {
+        let refused = round == 2;
+        let (listener, port) = listen();
+        let server_config = Arc::clone(&config);
+        let server =
+            thread::spawn(
+                move || match Stream::accept(server_config, accept(&listener)) {
+                    Ok(mut stream) => {
+                        handshake_done();
+                        let resumed = stream.connection().is_resumed();
+                        ping_pong(&mut stream);
+                        Ok(resumed)
+                    }
+                    Err(err) => Err(tls_error(&err)),
+                },
+            );
+        let keylog = dir.join(format!("{tag}.{round}.server.keylog"));
+        let _ = std::fs::remove_file(&keylog);
+        let mut args = verifying12(fixture);
+        args.extend(cipher_arg(suite));
+        if suite.key_exchange().uses_psk() {
+            args.extend(psk_args());
+        }
+        if !tickets {
+            args.push("-no_ticket".into());
+        }
+        if refused {
+            args.push("-no_ems".into());
+        }
+        args.extend(["-keylogfile".into(), path_str(&keylog).into()]);
+        let flag = if round == 0 { "-sess_out" } else { "-sess_in" };
+        args.extend([flag.into(), path_str(&session).into()]);
+        let mut client = start_client(oracle, port, &args);
+        let feeder = feed(client.stdin.take().expect("stdin"), b"ping\n".to_vec());
+        let outcome = server.join().expect("server thread");
+        feeder.join().expect("feeder");
+        let (stdout, stderr) = client.finish();
+        if refused {
+            assert_eq!(
+                outcome,
+                Err(Some(Error::ExtendedMasterSecretRequired)),
+                "{what}"
+            );
+            assert!(stderr.contains("handshake failure"), "{what}: {stderr}");
+            continue;
+        }
+        assert_eq!(outcome, Ok(resumed), "{what} round {round}");
+        assert!(stdout.windows(5).any(|w| w == b"pong\n"), "{what}");
+        oracle_lines.extend(oracle_keylog(&keylog));
+    }
+    let (ours, our_rsa) = split_rsa(&lines.lines());
+    let (theirs, their_rsa) = split_rsa(&oracle_lines);
+    assert_eq!(same_keylog(&ours, &theirs, &what), 2);
+    check_rsa_lines(&our_rsa, false, None, &what);
+    let rsa_exchange = suite.key_exchange().uses_rsa_encryption();
+    check_rsa_lines(&their_rsa, rsa_exchange, None, &what);
+}
+
+#[test]
+fn resumption_by_ticket_and_by_session_id_both_roles() {
+    let test = "resumption_by_ticket_and_by_session_id_both_roles";
+    let (found, _one_at_a_time) = found_oracles(test);
+    for oracle in &found {
+        let dir = scratch(oracle, "tls12_handshake_oracle");
+        for suite in RESUMED_SUITES {
+            for tickets in [true, false] {
+                resume12_as_client(oracle, &dir, suite, tickets);
+                resume12_as_server(oracle, &dir, suite, tickets);
+            }
+        }
+    }
+    completed(&found, RESUMED_SUITES.len() * 2 * 4, test);
+}
+
+/// A PSK identity hint, sent by `s_server -psk_hint` and passed over by
+/// oxi-ssl's client, and sent by oxi-ssl's server, whose `s_client` reads
+/// it; and a client whose identity the server does not have, which
+/// oxi-ssl's server answers as a wrong key, as RFC 4279 §2 allows.
+#[test]
+fn psk_identity_hints_and_an_unknown_identity_both_roles() {
+    let test = "psk_identity_hints_and_an_unknown_identity_both_roles";
+    let (found, _one_at_a_time) = found_oracles(test);
+    let mut per_oracle = 0;
+    for oracle in &found {
+        let dir = scratch(oracle, "tls12_handshake_oracle");
+        per_oracle = 0;
+        for suite in [
+            Tls12CipherSuite::PskAes256GcmSha384,
+            Tls12CipherSuite::EcdhePskChaCha20Poly1305,
+            Tls12CipherSuite::RsaPskAes128CbcSha256,
+        ] {
+            let fixture = fixtures_for(suite)[0];
+            let tag = format!("hint-{}", suite.openssl_name());
+            let mut args = www12(suite, fixture);
+            args.extend(strings(&["-psk_hint", "a hint"]));
+            let config = client_config(fixture)
+                .protocol_versions(TLS12)
+                .tls12_cipher_suites(&[suite])
+                .psk(psk());
+            let run = as_client(oracle, &dir, &tag, args, config, get_page);
+            assert!(run.output.contains("psk_identity_hint"), "{tag}");
+            assert!(
+                run.output.contains("436C69656E745F6964656E74697479"),
+                "{tag}"
+            );
+
+            let mut args = verifying12(fixture);
+            args.extend(cipher_arg(suite));
+            args.extend(psk_args());
+            let config = server_config(fixture)
+                .tls12_cipher_suites(&[suite])
+                .psk(psk())
+                .psk_identity_hint(b"our hint");
+            let served = as_server(
+                oracle,
+                &dir,
+                &tag,
+                args,
+                config,
+                b"ping\n".to_vec(),
+                ping_pong,
+            );
+            assert_eq!(served.connection.suite, Some(suite), "{tag}");
+            assert_eq!(served.stdout, b"pong\n", "{tag}");
+            per_oracle += 2;
+        }
+
+        // An identity oxi-ssl's server does not have: the handshake goes on
+        // and the client's Finished fails to open, bad_record_mac.
+        let suite = Tls12CipherSuite::PskAes128GcmSha256;
+        let fixture = fixtures_for(suite)[0];
+        let config = Arc::new(
+            server_config(fixture)
+                .tls12_cipher_suites(&[suite])
+                .psk(ExternalPsk::new(b"someone else", &PSK_KEY).expect("a key"))
+                .build()
+                .expect("server config"),
+        );
+        let (listener, port) = listen();
+        let server = thread::spawn(move || {
+            let tcp = accept(&listener);
+            Stream::accept(config, tcp)
+                .err()
+                .and_then(|err| tls_error(&err))
+        });
+        let mut args = verifying12(fixture);
+        args.extend(cipher_arg(suite));
+        args.extend(psk_args());
+        let client = start_client(oracle, port, &args);
+        let refused = server.join().expect("server thread");
+        let (_, stderr) = client.finish();
+        assert_eq!(refused, Some(Error::BadRecordMac), "{stderr}");
+        assert!(stderr.contains("bad record mac"), "{stderr}");
+    }
+    completed(&found, per_oracle, test);
 }

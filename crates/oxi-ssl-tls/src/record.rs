@@ -456,29 +456,51 @@ impl Opener {
             .open(sequence, header, ciphertext, &Tag::from(tag))
             .map_err(|_| Error::BadRecordMac)?;
         self.protection.next = sequence.checked_add(1);
-
-        let inner: &[u8] = ciphertext;
-        if inner.len() > MAX_INNER_PLAINTEXT_LEN {
-            return Err(Error::RecordOverflow);
-        }
-        let (found, code, type_at) = inner_content_type(inner);
-        if !bool::from(found) {
-            return Err(Error::MissingContentType);
-        }
-        let type_at = usize::try_from(type_at).map_err(|_| Error::MissingContentType)?;
-        let content_type = match ContentType::from_code(code) {
-            Some(
-                content_type @ (ContentType::Handshake
-                | ContentType::Alert
-                | ContentType::ApplicationData),
-            ) => content_type,
-            Some(ContentType::ChangeCipherSpec) | None => return Err(Error::UnexpectedRecord),
-        };
-        if type_at == 0 && content_type != ContentType::ApplicationData {
-            return Err(Error::EmptyRecord);
-        }
-        Ok((content_type, type_at))
+        read_inner_plaintext(ciphertext)
     }
+}
+
+/// The checks of a `TLSInnerPlaintext` once its record has opened (§5.4):
+/// its length, which is the record's and public, then its content type and
+/// where the type sits, which [`inner_content_type`] finds without
+/// branching on a byte, and which [`release_inner`] makes the record's type
+/// and the content's length. Everything here reads the decrypted
+/// plaintext, so it takes no type parameter and is not inlined, and
+/// `scripts/ct-check.sh` scans it with the plaintext named
+/// (`scripts/ct-scans/tls-record.scan`).
+#[inline(never)]
+fn read_inner_plaintext(inner: &[u8]) -> Result<(ContentType, usize), Error> {
+    if inner.len() > MAX_INNER_PLAINTEXT_LEN {
+        return Err(Error::RecordOverflow);
+    }
+    let (found, code, type_at) = inner_content_type(inner);
+    release_inner(found, code, type_at)
+}
+
+/// The record's content type and the content's length, from what
+/// [`inner_content_type`] found. Both become public here: the record
+/// delivers its content, of that length, under that type. This is the one
+/// place that branches on them, so the scan names it public
+/// (`scripts/ct-scans/tls-record.scan`).
+#[inline(never)]
+fn release_inner(found: Choice, code: u8, type_at: u64) -> Result<(ContentType, usize), Error> {
+    if !bool::from(found) {
+        return Err(Error::MissingContentType);
+    }
+    let type_at = usize::try_from(type_at).map_err(|_| Error::MissingContentType)?;
+    // An inner change_cipher_spec, or a type TLS 1.3 does not define, is
+    // refused; the match is written here rather than through
+    // `ContentType::from_code`, so that no other function sees the type.
+    let content_type = match code {
+        21 => ContentType::Alert,
+        22 => ContentType::Handshake,
+        23 => ContentType::ApplicationData,
+        _ => return Err(Error::UnexpectedRecord),
+    };
+    if type_at == 0 && content_type != ContentType::ApplicationData {
+        return Err(Error::EmptyRecord);
+    }
+    Ok((content_type, type_at))
 }
 
 /// The content type of a `TLSInnerPlaintext` (§5.4), the last byte that is

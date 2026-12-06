@@ -1,5 +1,8 @@
-//! TLS 1.2 cipher suites: the ECDHE suites of OpenSSL 4.1.1's DEFAULT
-//! list (RFC 8422, RFC 5289, RFC 7905, RFC 5246 Appendix A.5).
+//! TLS 1.2 cipher suites: those of OpenSSL 4.1.1's DEFAULT list that do
+//! not need finite-field Diffie-Hellman or SRP, with ECDHE (RFC 8422, RFC
+//! 5289, RFC 7905), RSA (RFC 5246), and pre-shared-key (RFC 4279, RFC 5487,
+//! RFC 5489) key exchange, and the AES-CCM suites (RFC 6655, RFC 7251)
+//! that its ALL list adds.
 
 use oxi_ssl_pkcs::{PrivateKey, PublicKey};
 use oxi_ssl_pkey::ec::Curve;
@@ -7,20 +10,75 @@ use oxi_ssl_pkey::ec::Curve;
 use crate::NamedGroup;
 use crate::suite::SuiteHash;
 
-/// How a TLS 1.2 suite authenticates the server's ECDHE share: the key of
-/// the server's certificate (RFC 8422 §5.3).
+/// How a TLS 1.2 suite agrees on the pre-master secret.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Tls12KeyExchange {
+    /// ECDHE (RFC 8422): the server's share, signed by its certificate's
+    /// key.
+    Ecdhe,
+    /// RSA (RFC 5246 §7.4.7.1): the client encrypts the pre-master secret
+    /// to the key of the server's certificate. No forward secrecy.
+    Rsa,
+    /// A pre-shared key alone (RFC 4279 §2). No forward secrecy and no
+    /// certificate.
+    Psk,
+    /// ECDHE and a pre-shared key (RFC 5489): an unsigned ECDHE share, the
+    /// pre-shared key authenticating both sides.
+    EcdhePsk,
+    /// RSA and a pre-shared key (RFC 4279 §4): the server's certificate
+    /// and the pre-shared key both authenticate it.
+    RsaPsk,
+}
+
+impl Tls12KeyExchange {
+    /// Whether the suite takes a pre-shared key.
+    pub const fn uses_psk(self) -> bool {
+        matches!(self, Self::Psk | Self::EcdhePsk | Self::RsaPsk)
+    }
+
+    /// Whether the server sends a certificate.
+    pub const fn has_certificate(self) -> bool {
+        matches!(self, Self::Ecdhe | Self::Rsa | Self::RsaPsk)
+    }
+
+    /// Whether the suite runs an ECDHE exchange.
+    pub const fn uses_ecdhe(self) -> bool {
+        matches!(self, Self::Ecdhe | Self::EcdhePsk)
+    }
+
+    /// Whether the client encrypts a pre-master secret to the server's RSA
+    /// key.
+    pub const fn uses_rsa_encryption(self) -> bool {
+        matches!(self, Self::Rsa | Self::RsaPsk)
+    }
+
+    /// Whether a server may ask for a client certificate: in the suites
+    /// where the server presents one, as OpenSSL asks in RSA_PSK too, and
+    /// not in PSK and ECDHE_PSK, which authenticate the client with the key
+    /// alone (RFC 4279 §2).
+    pub(crate) const fn allows_client_certificate(self) -> bool {
+        matches!(self, Self::Ecdhe | Self::Rsa | Self::RsaPsk)
+    }
+}
+
+/// How a TLS 1.2 suite authenticates the server: the key of its
+/// certificate (RFC 8422 §5.3, RFC 5246 §7.4.2), or the pre-shared key.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Tls12Authentication {
-    /// `ECDHE_ECDSA`: an ECDSA, Ed25519, or Ed448 key.
+    /// An ECDSA, Ed25519, or Ed448 key, which signs the ECDHE share.
     Ecdsa,
-    /// `ECDHE_RSA`: an RSA key, under rsaEncryption or RSASSA-PSS.
+    /// An RSA key: under rsaEncryption or RSASSA-PSS to sign an ECDHE
+    /// share, under rsaEncryption alone to decrypt a pre-master secret.
     Rsa,
+    /// The pre-shared key, with no certificate.
+    Psk,
 }
 
 impl Tls12Authentication {
-    /// Whether a certificate's `key` authenticates suites of this kind
-    /// (RFC 8422 §5.3).
+    /// Whether a certificate's `key` signs ECDHE shares for suites of this
+    /// kind (RFC 8422 §5.3).
     pub(crate) fn takes(self, key: &PublicKey) -> bool {
         match self {
             Self::Ecdsa => matches!(
@@ -28,11 +86,11 @@ impl Tls12Authentication {
                 PublicKey::Ec { .. } | PublicKey::Ed25519(_) | PublicKey::Ed448(_)
             ),
             Self::Rsa => matches!(key, PublicKey::Rsa(_) | PublicKey::RsaPss { .. }),
+            Self::Psk => false,
         }
     }
 
-    /// The kind of suite a certificate's private `key` authenticates, if
-    /// any.
+    /// The kind of suite a certificate's private `key` signs for, if any.
     pub(crate) fn of_private(key: &PrivateKey) -> Option<Self> {
         match key {
             PrivateKey::Ec { .. } | PrivateKey::Ed25519(_) | PrivateKey::Ed448(_) => {
@@ -45,10 +103,11 @@ impl Tls12Authentication {
 
     /// The `ClientCertificateType` of a client certificate of this kind
     /// (RFC 5246 §7.4.4, RFC 8422 §5.5).
-    pub(crate) const fn certificate_type(self) -> u8 {
+    pub(crate) const fn certificate_type(self) -> Option<u8> {
         match self {
-            Self::Ecdsa => crate::tls12::message::ECDSA_SIGN,
-            Self::Rsa => crate::tls12::message::RSA_SIGN,
+            Self::Ecdsa => Some(crate::tls12::message::ECDSA_SIGN),
+            Self::Rsa => Some(crate::tls12::message::RSA_SIGN),
+            Self::Psk => None,
         }
     }
 }
@@ -93,6 +152,9 @@ pub(crate) enum RecordCipher {
     /// AES-GCM with a 4-byte implicit and an 8-byte explicit nonce (RFC
     /// 5288 §3), the key 16 or 32 bytes.
     AesGcm { key_len: usize },
+    /// AES-CCM with the nonce AES-GCM's has (RFC 6655 §3), the key 16 or
+    /// 32 bytes and the tag 16 or, for the `_8` suites, 8 (RFC 6655 §4).
+    AesCcm { key_len: usize, tag_len: usize },
     /// ChaCha20-Poly1305 with a 12-byte implicit nonce (RFC 7905 §2).
     ChaCha20Poly1305,
     /// AES-CBC with an explicit IV, and HMAC (RFC 5246 §6.2.3.2), MAC then
@@ -105,7 +167,7 @@ impl RecordCipher {
     /// key, and implicit IV (RFC 5246 §6.3).
     pub(crate) const fn key_block_lengths(self) -> (usize, usize, usize) {
         match self {
-            Self::AesGcm { key_len } => (0, key_len, 4),
+            Self::AesGcm { key_len } | Self::AesCcm { key_len, .. } => (0, key_len, 4),
             Self::ChaCha20Poly1305 => (0, 32, 12),
             Self::AesCbc { key_len, mac } => (mac.len(), key_len, 0),
         }
@@ -114,14 +176,14 @@ impl RecordCipher {
 
 macro_rules! tls12_suites {
     ($($(#[$doc:meta])* $variant:ident = $code:literal, $name:literal, $openssl:literal,
-       $auth:ident, $cipher:expr, $hash:ident;)*) => {
-        /// A TLS 1.2 cipher suite: an ECDHE key exchange, the key that
-        /// authenticates it, the record protection, and the PRF's hash.
+       $kx:ident, $auth:ident, $cipher:expr, $hash:ident;)*) => {
+        /// A TLS 1.2 cipher suite: its key exchange, how it authenticates
+        /// the server, its record protection, and its PRF's hash.
         ///
-        /// These are the ECDHE suites of OpenSSL 4.1.1's DEFAULT list, in
-        /// its order. The DHE, RSA key exchange, PSK, SRP, and CCM suites
-        /// are not implemented, so a client never offers them and a server
-        /// never picks them; the type is non-exhaustive.
+        /// These are the suites of OpenSSL 4.1.1's DEFAULT list without the
+        /// DHE and SRP ones, in its order, then the AES-CCM suites its ALL
+        /// list adds, in that list's order. The PSK suites run only with a
+        /// pre-shared key configured. The type is non-exhaustive.
         #[non_exhaustive]
         #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
         pub enum Tls12CipherSuite {
@@ -129,13 +191,24 @@ macro_rules! tls12_suites {
         }
 
         impl Tls12CipherSuite {
-            /// Every suite, in OpenSSL 4.1.1's DEFAULT order.
+            /// Every suite, those of OpenSSL 4.1.1's DEFAULT list in its
+            /// order, then the AES-CCM ones.
             pub const ALL: &'static [Self] = &[$(Self::$variant,)*];
 
             /// The IANA code point.
             pub const fn code(self) -> u16 {
                 match self {
                     $(Self::$variant => $code,)*
+                }
+            }
+
+            /// The suite with IANA code point `code`, if it is one of
+            /// these: one match, so a ClientHello's suites cost the same
+            /// each, however many suites there are.
+            pub const fn from_code(code: u16) -> Option<Self> {
+                match code {
+                    $($code => Some(Self::$variant),)*
+                    _ => None,
                 }
             }
 
@@ -155,7 +228,15 @@ macro_rules! tls12_suites {
                 }
             }
 
-            /// The key the server's certificate holds.
+            /// How the pre-master secret is agreed.
+            pub const fn key_exchange(self) -> Tls12KeyExchange {
+                match self {
+                    $(Self::$variant => Tls12KeyExchange::$kx,)*
+                }
+            }
+
+            /// How the server is authenticated: the key its certificate
+            /// holds, or the pre-shared key.
             pub const fn authentication(self) -> Tls12Authentication {
                 match self {
                     $(Self::$variant => Tls12Authentication::$auth,)*
@@ -185,42 +266,120 @@ const fn cbc(key_len: usize, mac: MacHash) -> RecordCipher {
     RecordCipher::AesCbc { key_len, mac }
 }
 
+const fn ccm(key_len: usize, tag_len: usize) -> RecordCipher {
+    RecordCipher::AesCcm { key_len, tag_len }
+}
+
 tls12_suites! {
     /// `TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384` (0xC02C, RFC 5289).
-    EcdheEcdsaAes256GcmSha384 = 0xc02c, "TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384", "ECDHE-ECDSA-AES256-GCM-SHA384", Ecdsa, AES256_GCM, Sha384;
+    EcdheEcdsaAes256GcmSha384 = 0xc02c, "TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384", "ECDHE-ECDSA-AES256-GCM-SHA384", Ecdhe, Ecdsa, AES256_GCM, Sha384;
     /// `TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384` (0xC030, RFC 5289).
-    EcdheRsaAes256GcmSha384 = 0xc030, "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384", "ECDHE-RSA-AES256-GCM-SHA384", Rsa, AES256_GCM, Sha384;
+    EcdheRsaAes256GcmSha384 = 0xc030, "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384", "ECDHE-RSA-AES256-GCM-SHA384", Ecdhe, Rsa, AES256_GCM, Sha384;
     /// `TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256` (0xCCA9, RFC 7905).
-    EcdheEcdsaChaCha20Poly1305 = 0xcca9, "TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256", "ECDHE-ECDSA-CHACHA20-POLY1305", Ecdsa, CHACHA, Sha256;
+    EcdheEcdsaChaCha20Poly1305 = 0xcca9, "TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256", "ECDHE-ECDSA-CHACHA20-POLY1305", Ecdhe, Ecdsa, CHACHA, Sha256;
     /// `TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256` (0xCCA8, RFC 7905).
-    EcdheRsaChaCha20Poly1305 = 0xcca8, "TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256", "ECDHE-RSA-CHACHA20-POLY1305", Rsa, CHACHA, Sha256;
+    EcdheRsaChaCha20Poly1305 = 0xcca8, "TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256", "ECDHE-RSA-CHACHA20-POLY1305", Ecdhe, Rsa, CHACHA, Sha256;
     /// `TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256` (0xC02B, RFC 5289).
-    EcdheEcdsaAes128GcmSha256 = 0xc02b, "TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256", "ECDHE-ECDSA-AES128-GCM-SHA256", Ecdsa, AES128_GCM, Sha256;
+    EcdheEcdsaAes128GcmSha256 = 0xc02b, "TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256", "ECDHE-ECDSA-AES128-GCM-SHA256", Ecdhe, Ecdsa, AES128_GCM, Sha256;
     /// `TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256` (0xC02F, RFC 5289).
-    EcdheRsaAes128GcmSha256 = 0xc02f, "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256", "ECDHE-RSA-AES128-GCM-SHA256", Rsa, AES128_GCM, Sha256;
+    EcdheRsaAes128GcmSha256 = 0xc02f, "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256", "ECDHE-RSA-AES128-GCM-SHA256", Ecdhe, Rsa, AES128_GCM, Sha256;
     /// `TLS_ECDHE_ECDSA_WITH_AES_256_CBC_SHA384` (0xC024, RFC 5289).
-    EcdheEcdsaAes256CbcSha384 = 0xc024, "TLS_ECDHE_ECDSA_WITH_AES_256_CBC_SHA384", "ECDHE-ECDSA-AES256-SHA384", Ecdsa, cbc(32, MacHash::Sha384), Sha384;
+    EcdheEcdsaAes256CbcSha384 = 0xc024, "TLS_ECDHE_ECDSA_WITH_AES_256_CBC_SHA384", "ECDHE-ECDSA-AES256-SHA384", Ecdhe, Ecdsa, cbc(32, MacHash::Sha384), Sha384;
     /// `TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA384` (0xC028, RFC 5289).
-    EcdheRsaAes256CbcSha384 = 0xc028, "TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA384", "ECDHE-RSA-AES256-SHA384", Rsa, cbc(32, MacHash::Sha384), Sha384;
+    EcdheRsaAes256CbcSha384 = 0xc028, "TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA384", "ECDHE-RSA-AES256-SHA384", Ecdhe, Rsa, cbc(32, MacHash::Sha384), Sha384;
     /// `TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA256` (0xC023, RFC 5289).
-    EcdheEcdsaAes128CbcSha256 = 0xc023, "TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA256", "ECDHE-ECDSA-AES128-SHA256", Ecdsa, cbc(16, MacHash::Sha256), Sha256;
+    EcdheEcdsaAes128CbcSha256 = 0xc023, "TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA256", "ECDHE-ECDSA-AES128-SHA256", Ecdhe, Ecdsa, cbc(16, MacHash::Sha256), Sha256;
     /// `TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA256` (0xC027, RFC 5289).
-    EcdheRsaAes128CbcSha256 = 0xc027, "TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA256", "ECDHE-RSA-AES128-SHA256", Rsa, cbc(16, MacHash::Sha256), Sha256;
+    EcdheRsaAes128CbcSha256 = 0xc027, "TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA256", "ECDHE-RSA-AES128-SHA256", Ecdhe, Rsa, cbc(16, MacHash::Sha256), Sha256;
     /// `TLS_ECDHE_ECDSA_WITH_AES_256_CBC_SHA` (0xC00A, RFC 8422).
-    EcdheEcdsaAes256CbcSha = 0xc00a, "TLS_ECDHE_ECDSA_WITH_AES_256_CBC_SHA", "ECDHE-ECDSA-AES256-SHA", Ecdsa, cbc(32, MacHash::Sha1), Sha256;
+    EcdheEcdsaAes256CbcSha = 0xc00a, "TLS_ECDHE_ECDSA_WITH_AES_256_CBC_SHA", "ECDHE-ECDSA-AES256-SHA", Ecdhe, Ecdsa, cbc(32, MacHash::Sha1), Sha256;
     /// `TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA` (0xC014, RFC 8422).
-    EcdheRsaAes256CbcSha = 0xc014, "TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA", "ECDHE-RSA-AES256-SHA", Rsa, cbc(32, MacHash::Sha1), Sha256;
+    EcdheRsaAes256CbcSha = 0xc014, "TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA", "ECDHE-RSA-AES256-SHA", Ecdhe, Rsa, cbc(32, MacHash::Sha1), Sha256;
     /// `TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA` (0xC009, RFC 8422).
-    EcdheEcdsaAes128CbcSha = 0xc009, "TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA", "ECDHE-ECDSA-AES128-SHA", Ecdsa, cbc(16, MacHash::Sha1), Sha256;
+    EcdheEcdsaAes128CbcSha = 0xc009, "TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA", "ECDHE-ECDSA-AES128-SHA", Ecdhe, Ecdsa, cbc(16, MacHash::Sha1), Sha256;
     /// `TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA` (0xC013, RFC 8422).
-    EcdheRsaAes128CbcSha = 0xc013, "TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA", "ECDHE-RSA-AES128-SHA", Rsa, cbc(16, MacHash::Sha1), Sha256;
+    EcdheRsaAes128CbcSha = 0xc013, "TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA", "ECDHE-RSA-AES128-SHA", Ecdhe, Rsa, cbc(16, MacHash::Sha1), Sha256;
+    /// `TLS_RSA_PSK_WITH_AES_256_GCM_SHA384` (0x00AD, RFC 5487).
+    RsaPskAes256GcmSha384 = 0x00ad, "TLS_RSA_PSK_WITH_AES_256_GCM_SHA384", "RSA-PSK-AES256-GCM-SHA384", RsaPsk, Rsa, AES256_GCM, Sha384;
+    /// `TLS_RSA_PSK_WITH_CHACHA20_POLY1305_SHA256` (0xCCAE, RFC 7905).
+    RsaPskChaCha20Poly1305 = 0xccae, "TLS_RSA_PSK_WITH_CHACHA20_POLY1305_SHA256", "RSA-PSK-CHACHA20-POLY1305", RsaPsk, Rsa, CHACHA, Sha256;
+    /// `TLS_ECDHE_PSK_WITH_CHACHA20_POLY1305_SHA256` (0xCCAC, RFC 7905).
+    EcdhePskChaCha20Poly1305 = 0xccac, "TLS_ECDHE_PSK_WITH_CHACHA20_POLY1305_SHA256", "ECDHE-PSK-CHACHA20-POLY1305", EcdhePsk, Psk, CHACHA, Sha256;
+    /// `TLS_RSA_WITH_AES_256_GCM_SHA384` (0x009D, RFC 5288).
+    RsaAes256GcmSha384 = 0x009d, "TLS_RSA_WITH_AES_256_GCM_SHA384", "AES256-GCM-SHA384", Rsa, Rsa, AES256_GCM, Sha384;
+    /// `TLS_PSK_WITH_AES_256_GCM_SHA384` (0x00A9, RFC 5487).
+    PskAes256GcmSha384 = 0x00a9, "TLS_PSK_WITH_AES_256_GCM_SHA384", "PSK-AES256-GCM-SHA384", Psk, Psk, AES256_GCM, Sha384;
+    /// `TLS_PSK_WITH_CHACHA20_POLY1305_SHA256` (0xCCAB, RFC 7905).
+    PskChaCha20Poly1305 = 0xccab, "TLS_PSK_WITH_CHACHA20_POLY1305_SHA256", "PSK-CHACHA20-POLY1305", Psk, Psk, CHACHA, Sha256;
+    /// `TLS_RSA_PSK_WITH_AES_128_GCM_SHA256` (0x00AC, RFC 5487).
+    RsaPskAes128GcmSha256 = 0x00ac, "TLS_RSA_PSK_WITH_AES_128_GCM_SHA256", "RSA-PSK-AES128-GCM-SHA256", RsaPsk, Rsa, AES128_GCM, Sha256;
+    /// `TLS_RSA_WITH_AES_128_GCM_SHA256` (0x009C, RFC 5288).
+    RsaAes128GcmSha256 = 0x009c, "TLS_RSA_WITH_AES_128_GCM_SHA256", "AES128-GCM-SHA256", Rsa, Rsa, AES128_GCM, Sha256;
+    /// `TLS_PSK_WITH_AES_128_GCM_SHA256` (0x00A8, RFC 5487).
+    PskAes128GcmSha256 = 0x00a8, "TLS_PSK_WITH_AES_128_GCM_SHA256", "PSK-AES128-GCM-SHA256", Psk, Psk, AES128_GCM, Sha256;
+    /// `TLS_RSA_WITH_AES_256_CBC_SHA256` (0x003D, RFC 5246).
+    RsaAes256CbcSha256 = 0x003d, "TLS_RSA_WITH_AES_256_CBC_SHA256", "AES256-SHA256", Rsa, Rsa, cbc(32, MacHash::Sha256), Sha256;
+    /// `TLS_RSA_WITH_AES_128_CBC_SHA256` (0x003C, RFC 5246).
+    RsaAes128CbcSha256 = 0x003c, "TLS_RSA_WITH_AES_128_CBC_SHA256", "AES128-SHA256", Rsa, Rsa, cbc(16, MacHash::Sha256), Sha256;
+    /// `TLS_ECDHE_PSK_WITH_AES_256_CBC_SHA384` (0xC038, RFC 5489).
+    EcdhePskAes256CbcSha384 = 0xc038, "TLS_ECDHE_PSK_WITH_AES_256_CBC_SHA384", "ECDHE-PSK-AES256-CBC-SHA384", EcdhePsk, Psk, cbc(32, MacHash::Sha384), Sha384;
+    /// `TLS_ECDHE_PSK_WITH_AES_256_CBC_SHA` (0xC036, RFC 5489).
+    EcdhePskAes256CbcSha = 0xc036, "TLS_ECDHE_PSK_WITH_AES_256_CBC_SHA", "ECDHE-PSK-AES256-CBC-SHA", EcdhePsk, Psk, cbc(32, MacHash::Sha1), Sha256;
+    /// `TLS_RSA_PSK_WITH_AES_256_CBC_SHA384` (0x00B7, RFC 5487).
+    RsaPskAes256CbcSha384 = 0x00b7, "TLS_RSA_PSK_WITH_AES_256_CBC_SHA384", "RSA-PSK-AES256-CBC-SHA384", RsaPsk, Rsa, cbc(32, MacHash::Sha384), Sha384;
+    /// `TLS_RSA_PSK_WITH_AES_256_CBC_SHA` (0x0095, RFC 4279).
+    RsaPskAes256CbcSha = 0x0095, "TLS_RSA_PSK_WITH_AES_256_CBC_SHA", "RSA-PSK-AES256-CBC-SHA", RsaPsk, Rsa, cbc(32, MacHash::Sha1), Sha256;
+    /// `TLS_RSA_WITH_AES_256_CBC_SHA` (0x0035, RFC 5246).
+    RsaAes256CbcSha = 0x0035, "TLS_RSA_WITH_AES_256_CBC_SHA", "AES256-SHA", Rsa, Rsa, cbc(32, MacHash::Sha1), Sha256;
+    /// `TLS_PSK_WITH_AES_256_CBC_SHA384` (0x00AF, RFC 5487).
+    PskAes256CbcSha384 = 0x00af, "TLS_PSK_WITH_AES_256_CBC_SHA384", "PSK-AES256-CBC-SHA384", Psk, Psk, cbc(32, MacHash::Sha384), Sha384;
+    /// `TLS_PSK_WITH_AES_256_CBC_SHA` (0x008D, RFC 4279).
+    PskAes256CbcSha = 0x008d, "TLS_PSK_WITH_AES_256_CBC_SHA", "PSK-AES256-CBC-SHA", Psk, Psk, cbc(32, MacHash::Sha1), Sha256;
+    /// `TLS_ECDHE_PSK_WITH_AES_128_CBC_SHA256` (0xC037, RFC 5489).
+    EcdhePskAes128CbcSha256 = 0xc037, "TLS_ECDHE_PSK_WITH_AES_128_CBC_SHA256", "ECDHE-PSK-AES128-CBC-SHA256", EcdhePsk, Psk, cbc(16, MacHash::Sha256), Sha256;
+    /// `TLS_ECDHE_PSK_WITH_AES_128_CBC_SHA` (0xC035, RFC 5489).
+    EcdhePskAes128CbcSha = 0xc035, "TLS_ECDHE_PSK_WITH_AES_128_CBC_SHA", "ECDHE-PSK-AES128-CBC-SHA", EcdhePsk, Psk, cbc(16, MacHash::Sha1), Sha256;
+    /// `TLS_RSA_PSK_WITH_AES_128_CBC_SHA256` (0x00B6, RFC 5487).
+    RsaPskAes128CbcSha256 = 0x00b6, "TLS_RSA_PSK_WITH_AES_128_CBC_SHA256", "RSA-PSK-AES128-CBC-SHA256", RsaPsk, Rsa, cbc(16, MacHash::Sha256), Sha256;
+    /// `TLS_RSA_PSK_WITH_AES_128_CBC_SHA` (0x0094, RFC 4279).
+    RsaPskAes128CbcSha = 0x0094, "TLS_RSA_PSK_WITH_AES_128_CBC_SHA", "RSA-PSK-AES128-CBC-SHA", RsaPsk, Rsa, cbc(16, MacHash::Sha1), Sha256;
+    /// `TLS_RSA_WITH_AES_128_CBC_SHA` (0x002F, RFC 5246).
+    RsaAes128CbcSha = 0x002f, "TLS_RSA_WITH_AES_128_CBC_SHA", "AES128-SHA", Rsa, Rsa, cbc(16, MacHash::Sha1), Sha256;
+    /// `TLS_PSK_WITH_AES_128_CBC_SHA256` (0x00AE, RFC 5487).
+    PskAes128CbcSha256 = 0x00ae, "TLS_PSK_WITH_AES_128_CBC_SHA256", "PSK-AES128-CBC-SHA256", Psk, Psk, cbc(16, MacHash::Sha256), Sha256;
+    /// `TLS_PSK_WITH_AES_128_CBC_SHA` (0x008C, RFC 4279).
+    PskAes128CbcSha = 0x008c, "TLS_PSK_WITH_AES_128_CBC_SHA", "PSK-AES128-CBC-SHA", Psk, Psk, cbc(16, MacHash::Sha1), Sha256;
+    /// `TLS_ECDHE_ECDSA_WITH_AES_256_CCM` (0xC0AD, RFC 7251).
+    EcdheEcdsaAes256Ccm = 0xc0ad, "TLS_ECDHE_ECDSA_WITH_AES_256_CCM", "ECDHE-ECDSA-AES256-CCM", Ecdhe, Ecdsa, ccm(32, 16), Sha256;
+    /// `TLS_ECDHE_ECDSA_WITH_AES_128_CCM` (0xC0AC, RFC 7251).
+    EcdheEcdsaAes128Ccm = 0xc0ac, "TLS_ECDHE_ECDSA_WITH_AES_128_CCM", "ECDHE-ECDSA-AES128-CCM", Ecdhe, Ecdsa, ccm(16, 16), Sha256;
+    /// `TLS_ECDHE_ECDSA_WITH_AES_256_CCM_8` (0xC0AF, RFC 7251).
+    EcdheEcdsaAes256Ccm8 = 0xc0af, "TLS_ECDHE_ECDSA_WITH_AES_256_CCM_8", "ECDHE-ECDSA-AES256-CCM8", Ecdhe, Ecdsa, ccm(32, 8), Sha256;
+    /// `TLS_ECDHE_ECDSA_WITH_AES_128_CCM_8` (0xC0AE, RFC 7251).
+    EcdheEcdsaAes128Ccm8 = 0xc0ae, "TLS_ECDHE_ECDSA_WITH_AES_128_CCM_8", "ECDHE-ECDSA-AES128-CCM8", Ecdhe, Ecdsa, ccm(16, 8), Sha256;
+    /// `TLS_RSA_WITH_AES_256_CCM` (0xC09D, RFC 6655).
+    RsaAes256Ccm = 0xc09d, "TLS_RSA_WITH_AES_256_CCM", "AES256-CCM", Rsa, Rsa, ccm(32, 16), Sha256;
+    /// `TLS_PSK_WITH_AES_256_CCM` (0xC0A5, RFC 6655).
+    PskAes256Ccm = 0xc0a5, "TLS_PSK_WITH_AES_256_CCM", "PSK-AES256-CCM", Psk, Psk, ccm(32, 16), Sha256;
+    /// `TLS_RSA_WITH_AES_128_CCM` (0xC09C, RFC 6655).
+    RsaAes128Ccm = 0xc09c, "TLS_RSA_WITH_AES_128_CCM", "AES128-CCM", Rsa, Rsa, ccm(16, 16), Sha256;
+    /// `TLS_PSK_WITH_AES_128_CCM` (0xC0A4, RFC 6655).
+    PskAes128Ccm = 0xc0a4, "TLS_PSK_WITH_AES_128_CCM", "PSK-AES128-CCM", Psk, Psk, ccm(16, 16), Sha256;
+    /// `TLS_RSA_WITH_AES_256_CCM_8` (0xC0A1, RFC 6655).
+    RsaAes256Ccm8 = 0xc0a1, "TLS_RSA_WITH_AES_256_CCM_8", "AES256-CCM8", Rsa, Rsa, ccm(32, 8), Sha256;
+    /// `TLS_RSA_WITH_AES_128_CCM_8` (0xC0A0, RFC 6655).
+    RsaAes128Ccm8 = 0xc0a0, "TLS_RSA_WITH_AES_128_CCM_8", "AES128-CCM8", Rsa, Rsa, ccm(16, 8), Sha256;
+    /// `TLS_PSK_WITH_AES_256_CCM_8` (0xC0A9, RFC 6655).
+    PskAes256Ccm8 = 0xc0a9, "TLS_PSK_WITH_AES_256_CCM_8", "PSK-AES256-CCM8", Psk, Psk, ccm(32, 8), Sha256;
+    /// `TLS_PSK_WITH_AES_128_CCM_8` (0xC0A8, RFC 6655).
+    PskAes128Ccm8 = 0xc0a8, "TLS_PSK_WITH_AES_128_CCM_8", "PSK-AES128-CCM8", Psk, Psk, ccm(16, 8), Sha256;
 }
 
 impl Tls12CipherSuite {
-    /// The suite with IANA code point `code`, if it is one of these.
-    pub fn from_code(code: u16) -> Option<Self> {
-        Self::ALL.iter().copied().find(|suite| suite.code() == code)
-    }
+    /// The suites of OpenSSL 4.1.1's DEFAULT list that this crate runs, in
+    /// its order: [`ALL`](Self::ALL) without the AES-CCM suites, which that
+    /// list leaves out. A configuration offers these unless told otherwise.
+    pub const DEFAULT: &'static [Self] = Self::ALL.split_at(39).0;
 
     /// The suite named `name`, as [`name`](Self::name) or
     /// [`openssl_name`](Self::openssl_name) spells it.
@@ -235,6 +394,18 @@ impl Tls12CipherSuite {
     /// applies (RFC 7366 §3).
     pub const fn is_cbc(self) -> bool {
         matches!(self.record_cipher(), RecordCipher::AesCbc { .. })
+    }
+
+    /// Whether a certificate's `key` serves this suite: it signs the ECDHE
+    /// share (RFC 8422 §5.3), or, for RSA key exchange, is an RSA key
+    /// under rsaEncryption, which can decrypt the pre-master secret (RFC
+    /// 5246 §7.4.2); a PSK or ECDHE_PSK suite takes no certificate.
+    pub(crate) fn takes_certificate(self, key: &PublicKey) -> bool {
+        if self.key_exchange().uses_rsa_encryption() {
+            matches!(key, PublicKey::Rsa(_))
+        } else {
+            self.authentication().takes(key)
+        }
     }
 }
 
@@ -266,41 +437,85 @@ impl ProtocolVersion {
 
 #[cfg(test)]
 mod tests {
-    use super::{MacHash, RecordCipher, Tls12Authentication, Tls12CipherSuite};
+    use super::{MacHash, RecordCipher, Tls12Authentication, Tls12CipherSuite, Tls12KeyExchange};
     use crate::suite::SuiteHash;
 
+    /// `openssl ciphers -v -tls1_2 DEFAULT` of 4.1.1 with `-psk` set, in
+    /// order, without its DHE and SRP rows, which this crate leaves
+    /// pending.
+    const OPENSSL_DEFAULT: [&str; 39] = [
+        "ECDHE-ECDSA-AES256-GCM-SHA384",
+        "ECDHE-RSA-AES256-GCM-SHA384",
+        "ECDHE-ECDSA-CHACHA20-POLY1305",
+        "ECDHE-RSA-CHACHA20-POLY1305",
+        "ECDHE-ECDSA-AES128-GCM-SHA256",
+        "ECDHE-RSA-AES128-GCM-SHA256",
+        "ECDHE-ECDSA-AES256-SHA384",
+        "ECDHE-RSA-AES256-SHA384",
+        "ECDHE-ECDSA-AES128-SHA256",
+        "ECDHE-RSA-AES128-SHA256",
+        "ECDHE-ECDSA-AES256-SHA",
+        "ECDHE-RSA-AES256-SHA",
+        "ECDHE-ECDSA-AES128-SHA",
+        "ECDHE-RSA-AES128-SHA",
+        "RSA-PSK-AES256-GCM-SHA384",
+        "RSA-PSK-CHACHA20-POLY1305",
+        "ECDHE-PSK-CHACHA20-POLY1305",
+        "AES256-GCM-SHA384",
+        "PSK-AES256-GCM-SHA384",
+        "PSK-CHACHA20-POLY1305",
+        "RSA-PSK-AES128-GCM-SHA256",
+        "AES128-GCM-SHA256",
+        "PSK-AES128-GCM-SHA256",
+        "AES256-SHA256",
+        "AES128-SHA256",
+        "ECDHE-PSK-AES256-CBC-SHA384",
+        "ECDHE-PSK-AES256-CBC-SHA",
+        "RSA-PSK-AES256-CBC-SHA384",
+        "RSA-PSK-AES256-CBC-SHA",
+        "AES256-SHA",
+        "PSK-AES256-CBC-SHA384",
+        "PSK-AES256-CBC-SHA",
+        "ECDHE-PSK-AES128-CBC-SHA256",
+        "ECDHE-PSK-AES128-CBC-SHA",
+        "RSA-PSK-AES128-CBC-SHA256",
+        "RSA-PSK-AES128-CBC-SHA",
+        "AES128-SHA",
+        "PSK-AES128-CBC-SHA256",
+        "PSK-AES128-CBC-SHA",
+    ];
+
+    /// The AES-CCM rows of `openssl ciphers -v -tls1_2 ALL`, in order,
+    /// without DHE.
+    const OPENSSL_CCM: [&str; 12] = [
+        "ECDHE-ECDSA-AES256-CCM",
+        "ECDHE-ECDSA-AES128-CCM",
+        "ECDHE-ECDSA-AES256-CCM8",
+        "ECDHE-ECDSA-AES128-CCM8",
+        "AES256-CCM",
+        "PSK-AES256-CCM",
+        "AES128-CCM",
+        "PSK-AES128-CCM",
+        "AES256-CCM8",
+        "AES128-CCM8",
+        "PSK-AES256-CCM8",
+        "PSK-AES128-CCM8",
+    ];
+
     #[test]
-    fn the_suites_are_openssl_4_1_1_defaults_ecdhe_rows_in_order() {
-        let names: Vec<&str> = Tls12CipherSuite::ALL
-            .iter()
-            .map(|suite| suite.openssl_name())
-            .collect();
+    fn the_suites_are_openssl_4_1_1s_in_its_order() {
+        let names = |suites: &[Tls12CipherSuite]| -> Vec<&str> {
+            suites.iter().map(|suite| suite.openssl_name()).collect()
+        };
+        assert_eq!(names(Tls12CipherSuite::DEFAULT), OPENSSL_DEFAULT);
         assert_eq!(
-            names,
-            [
-                "ECDHE-ECDSA-AES256-GCM-SHA384",
-                "ECDHE-RSA-AES256-GCM-SHA384",
-                "ECDHE-ECDSA-CHACHA20-POLY1305",
-                "ECDHE-RSA-CHACHA20-POLY1305",
-                "ECDHE-ECDSA-AES128-GCM-SHA256",
-                "ECDHE-RSA-AES128-GCM-SHA256",
-                "ECDHE-ECDSA-AES256-SHA384",
-                "ECDHE-RSA-AES256-SHA384",
-                "ECDHE-ECDSA-AES128-SHA256",
-                "ECDHE-RSA-AES128-SHA256",
-                "ECDHE-ECDSA-AES256-SHA",
-                "ECDHE-RSA-AES256-SHA",
-                "ECDHE-ECDSA-AES128-SHA",
-                "ECDHE-RSA-AES128-SHA",
-            ]
+            names(&Tls12CipherSuite::ALL[Tls12CipherSuite::DEFAULT.len()..]),
+            OPENSSL_CCM
         );
-        let codes: Vec<u16> = Tls12CipherSuite::ALL.iter().map(|s| s.code()).collect();
-        assert_eq!(
-            codes,
-            [
-                0xc02c, 0xc030, 0xcca9, 0xcca8, 0xc02b, 0xc02f, 0xc024, 0xc028, 0xc023, 0xc027,
-                0xc00a, 0xc014, 0xc009, 0xc013
-            ]
+        assert!(
+            Tls12CipherSuite::DEFAULT
+                .iter()
+                .all(|suite| !matches!(suite.record_cipher(), RecordCipher::AesCcm { .. }))
         );
     }
 
@@ -313,15 +528,25 @@ mod tests {
                 Tls12CipherSuite::from_name(suite.openssl_name()),
                 Some(suite)
             );
-            assert!(suite.name().contains(match suite.authentication() {
+            let kx = match suite.key_exchange() {
+                Tls12KeyExchange::Ecdhe => "TLS_ECDHE_",
+                Tls12KeyExchange::Rsa => "TLS_RSA_WITH",
+                Tls12KeyExchange::Psk => "TLS_PSK_",
+                Tls12KeyExchange::EcdhePsk => "TLS_ECDHE_PSK_",
+                Tls12KeyExchange::RsaPsk => "TLS_RSA_PSK_",
+            };
+            assert!(suite.name().starts_with(kx), "{suite}");
+            let auth = match suite.authentication() {
                 Tls12Authentication::Ecdsa => "_ECDSA_",
-                Tls12Authentication::Rsa => "_RSA_",
-            }));
+                Tls12Authentication::Rsa => "RSA_",
+                Tls12Authentication::Psk => "PSK_",
+            };
+            assert!(suite.name().contains(auth), "{suite}");
         }
-        // DHE-RSA, RSA key exchange, PSK, SRP, CCM, and the TLS 1.3 suites.
+        // DHE-RSA, DHE-PSK, SRP, ARIA, Camellia, the TLS 1.3 suites, and the
+        // signaling suites.
         for code in [
-            0x009f, 0xccaa, 0x009d, 0x002f, 0x00a9, 0xccad, 0xc0b0, 0xc021, 0xc0ac, 0x1301, 0x5600,
-            0x00ff,
+            0x009f, 0xccaa, 0x00ab, 0xc0a6, 0xc01f, 0xc051, 0xc072, 0x1301, 0x5600, 0x00ff,
         ] {
             assert_eq!(Tls12CipherSuite::from_code(code), None, "{code:#06x}");
         }
@@ -340,6 +565,8 @@ mod tests {
         assert_eq!(S::EcdheRsaAes256CbcSha.prf_hash(), SuiteHash::Sha256);
         assert_eq!(S::EcdheEcdsaAes256CbcSha384.prf_hash(), SuiteHash::Sha384);
         assert_eq!(S::EcdheEcdsaAes256GcmSha384.prf_hash(), SuiteHash::Sha384);
+        assert_eq!(S::PskAes256Ccm8.prf_hash(), SuiteHash::Sha256);
+        assert_eq!(S::RsaPskAes256CbcSha384.prf_hash(), SuiteHash::Sha384);
         assert_eq!(
             S::EcdheRsaChaCha20Poly1305
                 .record_cipher()
@@ -353,6 +580,17 @@ mod tests {
             (0, 16, 4)
         );
         assert_eq!(
+            S::RsaAes256Ccm8.record_cipher(),
+            RecordCipher::AesCcm {
+                key_len: 32,
+                tag_len: 8
+            }
+        );
+        assert_eq!(
+            S::RsaAes256Ccm8.record_cipher().key_block_lengths(),
+            (0, 32, 4)
+        );
+        assert_eq!(
             S::EcdheEcdsaAes128CbcSha256
                 .record_cipher()
                 .key_block_lengths(),
@@ -360,5 +598,24 @@ mod tests {
         );
         assert!(S::EcdheEcdsaAes128CbcSha.is_cbc());
         assert!(!S::EcdheEcdsaAes128GcmSha256.is_cbc());
+    }
+
+    #[test]
+    fn key_exchanges_say_what_they_need() {
+        use Tls12KeyExchange as Kx;
+        let rows = [
+            (Kx::Ecdhe, false, true, true, false, true),
+            (Kx::Rsa, false, true, false, true, true),
+            (Kx::Psk, true, false, false, false, false),
+            (Kx::EcdhePsk, true, false, true, false, false),
+            (Kx::RsaPsk, true, true, false, true, true),
+        ];
+        for (kx, psk, certificate, ecdhe, rsa, client_certificate) in rows {
+            assert_eq!(kx.uses_psk(), psk, "{kx:?}");
+            assert_eq!(kx.has_certificate(), certificate, "{kx:?}");
+            assert_eq!(kx.uses_ecdhe(), ecdhe, "{kx:?}");
+            assert_eq!(kx.uses_rsa_encryption(), rsa, "{kx:?}");
+            assert_eq!(kx.allows_client_certificate(), client_certificate, "{kx:?}");
+        }
     }
 }

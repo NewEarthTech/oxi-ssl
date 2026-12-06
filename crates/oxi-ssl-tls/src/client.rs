@@ -34,9 +34,9 @@ use crate::connection::{Context, EarlyData, Phase, Traffic};
 use crate::extension::{
     self, ALPN, COOKIE, EARLY_DATA, EC_POINT_FORMATS, ENCRYPT_THEN_MAC, EXTENDED_MASTER_SECRET,
     KEY_SHARE, POST_HANDSHAKE_AUTH, PRE_SHARED_KEY, PSK_DHE_KE, PSK_KE, PSK_KEY_EXCHANGE_MODES,
-    RECORD_SIZE_LIMIT, RENEGOTIATION_INFO, SERVER_NAME, SIGNATURE_ALGORITHMS, SUPPORTED_GROUPS,
-    SUPPORTED_VERSIONS, TLS13, offered_psk_binders_len, read_cookie, read_empty, read_group_list,
-    read_protocols, read_record_size_limit, read_scheme_list, read_selected_group,
+    RECORD_SIZE_LIMIT, RENEGOTIATION_INFO, SERVER_NAME, SESSION_TICKET, SIGNATURE_ALGORITHMS,
+    SUPPORTED_GROUPS, SUPPORTED_VERSIONS, TLS13, offered_psk_binders_len, read_cookie, read_empty,
+    read_group_list, read_protocols, read_record_size_limit, read_scheme_list, read_selected_group,
     read_selected_identity, read_server_share, selected_version, write_offered_psk,
     write_protocols, write_server_name, write_supported_versions_client, write_u16_list,
 };
@@ -50,7 +50,8 @@ use crate::signature::{Signer, certificate_verify_content};
 use crate::tls12;
 use crate::{
     CipherSuite, ClientConfig, EarlySecret, Error, FinishedKey, HandshakeSecret, NamedGroup,
-    ProtocolVersion, PskKind, SignatureScheme, Ticket, TrafficSecret, Transcript, UnixTime,
+    ProtocolVersion, PskKind, SignatureScheme, Ticket, Tls12Session, TrafficSecret, Transcript,
+    UnixTime,
 };
 
 /// What the ClientHello said that the server's answer is checked against.
@@ -79,9 +80,25 @@ pub(crate) fn start(config: Arc<ClientConfig>, cx: &mut Context<'_>) -> Result<S
     let mut random = [0u8; 32];
     cx.rng.fill_bytes(&mut random).map_err(|_| Error::Random)?;
     let tls13 = config.offers(ProtocolVersion::Tls13);
+    let ticket = take_ticket(&config, cx.now).filter(|_| tls13);
+    // A TLS 1.2 session goes in the session ID: its own ID, or for a
+    // ticket a fresh one the server echoes when it takes the ticket (RFC
+    // 5077 §3.4).
+    let session12 = match ticket {
+        None => take_session12(&config, cx.now),
+        Some(_) => None,
+    };
     let mut session_id = Vec::new();
-    if tls13 && config.middlebox_compatibility() {
-        session_id.resize(32, 0);
+    match &session12 {
+        Some(session) if !session.id.is_empty() => session_id.clone_from(&session.id),
+        Some(_) => session_id.resize(32, 0),
+        None if tls13 && config.middlebox_compatibility() => session_id.resize(32, 0),
+        None => {}
+    }
+    if session12
+        .as_ref()
+        .is_none_or(|session| session.id.is_empty())
+    {
         cx.rng
             .fill_bytes(&mut session_id)
             .map_err(|_| Error::Random)?;
@@ -91,7 +108,6 @@ pub(crate) fn start(config: Arc<ClientConfig>, cx: &mut Context<'_>) -> Result<S
         let (private, public) = KeyShare::generate(group, cx.rng)?;
         shares.push(Share { private, public });
     }
-    let ticket = take_ticket(&config, cx.now).filter(|_| tls13);
     let early_data = ticket
         .as_ref()
         .is_some_and(|ticket| early_data_viable(&config, ticket));
@@ -102,6 +118,7 @@ pub(crate) fn start(config: Arc<ClientConfig>, cx: &mut Context<'_>) -> Result<S
         &shares,
         None,
         ticket.as_ref().map(|ticket| (ticket, cx.now, early_data)),
+        session12.as_ref(),
     )?;
     let resumption = match ticket {
         Some(ticket) => {
@@ -129,6 +146,7 @@ pub(crate) fn start(config: Arc<ClientConfig>, cx: &mut Context<'_>) -> Result<S
         transcript,
         retry_suite: None,
         resumption,
+        session12,
     })))
 }
 
@@ -144,6 +162,27 @@ fn take_ticket(config: &ClientConfig, now: UnixTime) -> Option<Ticket> {
             .any(|suite| suite.hash() == ticket.suite.hash());
         if ticket.is_valid_at(now) && hash_offered {
             return Some(ticket);
+        }
+    }
+    None
+}
+
+/// A TLS 1.2 session from the session store that the ClientHello can
+/// offer: still valid, of a suite the client offers, and, for a ticket,
+/// with tickets on. Sessions that are not are dropped. A client without
+/// the extended master secret offers none, as every session kept has it
+/// (RFC 7627 §5.3).
+fn take_session12(config: &ClientConfig, now: UnixTime) -> Option<Tls12Session> {
+    if !config.offers(ProtocolVersion::Tls12) || !config.extended_master_secret() {
+        return None;
+    }
+    let store = config.session_store()?;
+    while let Some(session) = store.take_tls12(config.server_name()) {
+        let usable = session.is_valid_at(now)
+            && config.offers_tls12_suite(session.state.suite)
+            && (session.ticket.is_none() || config.tls12_session_tickets());
+        if usable {
+            return Some(session);
         }
     }
     None
@@ -248,7 +287,8 @@ fn is_ip_literal(name: &str) -> bool {
 /// Writes a ClientHello, and returns it with the types of its extensions.
 /// A ticket goes in `pre_shared_key`, last (§4.3.11), with a binder of
 /// zeros that [`fill_binder`] fills in, and with `early_data` when the
-/// third value says so.
+/// third value says so. A TLS 1.2 session's ticket goes in
+/// `session_ticket` (RFC 5077 §3.2).
 fn encode_client_hello(
     config: &ClientConfig,
     random: &[u8; 32],
@@ -256,6 +296,7 @@ fn encode_client_hello(
     shares: &[Share],
     cookie: Option<&[u8]>,
     resumption: Option<(&Ticket, UnixTime, bool)>,
+    session12: Option<&Tls12Session>,
 ) -> Result<(Vec<u8>, Vec<u16>), Error> {
     let mut types = Vec::new();
     let tls13 = config.offers(ProtocolVersion::Tls13);
@@ -267,7 +308,6 @@ fn encode_client_hello(
         .filter(|_| tls13);
     let tls12_suites = config
         .tls12_cipher_suites()
-        .iter()
         .map(|suite| suite.code())
         .filter(|_| tls12);
     // A client of TLS 1.2 alone offers what TLS 1.2 runs: its groups and
@@ -304,6 +344,11 @@ fn encode_client_hello(
                 write_u16_list(w, groups.map(|group| group.code()));
             });
             types.push(SUPPORTED_GROUPS);
+            if tls12 && config.tls12_session_tickets() {
+                let ticket = session12.and_then(|session| session.ticket.as_deref());
+                extension::write(w, SESSION_TICKET, |w| w.bytes(ticket.unwrap_or_default()));
+                types.push(SESSION_TICKET);
+            }
             if tls12 && config.encrypt_then_mac() {
                 extension::write(w, ENCRYPT_THEN_MAC, |_| {});
                 types.push(ENCRYPT_THEN_MAC);
@@ -431,6 +476,8 @@ pub(crate) struct WaitServerHello {
     retry_suite: Option<CipherSuite>,
     /// The ticket the last ClientHello offered.
     resumption: Option<Resumption>,
+    /// The TLS 1.2 session the ClientHello offered.
+    session12: Option<Tls12Session>,
 }
 
 impl WaitServerHello {
@@ -504,6 +551,7 @@ impl WaitServerHello {
             session_id: self.offer.session_id,
             extensions: self.offer.extensions,
             client_hello,
+            session: self.session12,
         })
     }
 
@@ -558,6 +606,7 @@ impl WaitServerHello {
             &self.shares,
             cookie,
             ticket.as_ref().map(|ticket| (ticket, cx.now, false)),
+            self.session12.as_ref(),
         )?;
         if let Some(ticket) = ticket {
             let early = fill_binder(&mut hello, &ticket, Some(&self.transcript))?;
