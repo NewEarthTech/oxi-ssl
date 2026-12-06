@@ -52,6 +52,37 @@ jobs:
           echo "OXI_SSL_ORACLES=$oracles" >> "$GITHUB_ENV"
       - run: cargo test -p oxi-ssl-conformance
 
+  # Every no_std library crate where usize is 32 bits. musl brings its own
+  # libc and rust-lld links it, so the runner needs no cross toolchain and
+  # runs the tests, doctests included, itself. Left out are the std
+  # programs and harnesses, which the 64-bit jobs run:
+  # oxi-ssl-cli, oxi-ssl-conformance, oxi-ssl-bench, oxi-ssl-fuzz, and
+  # oxi-ssl-examples.
+  i686:
+    runs-on: ubuntu-latest
+    env:
+      CARGO_TARGET_I686_UNKNOWN_LINUX_MUSL_LINKER: rust-lld
+      OXI_SSL_ORACLES: none
+      CRATES: >-
+        oxi-ssl oxi-ssl-bignum oxi-ssl-asn1 oxi-ssl-pem oxi-ssl-hash
+        oxi-ssl-symm oxi-ssl-rand oxi-ssl-pkey oxi-ssl-x509 oxi-ssl-pkcs
+        oxi-ssl-tls
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup target add i686-unknown-linux-musl
+      - name: clippy
+        run: |
+          read -ra crates <<< "$CRATES"
+          cargo clippy "${crates[@]/#/--package=}" --all-targets --target i686-unknown-linux-musl -- -D warnings
+      - name: build the tests
+        run: |
+          read -ra crates <<< "$CRATES"
+          cargo test "${crates[@]/#/--package=}" --target i686-unknown-linux-musl --no-run
+      - name: test
+        run: |
+          read -ra crates <<< "$CRATES"
+          cargo test "${crates[@]/#/--package=}" --target i686-unknown-linux-musl
+
   no-std:
     runs-on: ubuntu-latest
     steps:
