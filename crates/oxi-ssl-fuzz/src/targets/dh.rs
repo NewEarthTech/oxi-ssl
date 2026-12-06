@@ -55,21 +55,25 @@ fn written_back(read: Result<DhParameters, oxi_ssl_pkcs::Error>) -> Outcome {
     combine([der, pem])
 }
 
-/// Every named group's parameters, PKCS #3 and X9.42, DER and PEM, and
-/// PKCS #3 with a privateValueLength.
+/// Every named group's parameters, PKCS #3 where the form holds them and
+/// X9.42, DER and PEM, and PKCS #3 with a privateValueLength.
 pub(crate) fn seeds() -> Vec<Vec<u8>> {
     let mut seeds = Vec::new();
     for group in Group::ALL {
-        let pkcs3 = DhParameters::Pkcs3(Pkcs3::new(group.params()));
-        seeds.push(pkcs3.to_der());
-        seeds.push(pkcs3.to_pem().into_bytes());
+        if let Ok(pkcs3) = Pkcs3::new(group.params()) {
+            let pkcs3 = DhParameters::Pkcs3(pkcs3);
+            seeds.push(pkcs3.to_der());
+            seeds.push(pkcs3.to_pem().into_bytes());
+        }
         if let Ok(x942) = X942::new(group.params()) {
             let x942 = DhParameters::X942(x942);
             seeds.push(x942.to_der());
             seeds.push(x942.to_pem().into_bytes());
         }
     }
-    if let Ok(with_length) = Pkcs3::new(Group::Ffdhe2048.params()).with_private_value_length(224) {
+    if let Ok(with_length) =
+        Pkcs3::new(Group::Ffdhe2048.params()).and_then(|pkcs3| pkcs3.with_private_value_length(224))
+    {
         seeds.push(DhParameters::Pkcs3(with_length).to_der());
     }
     seeds
