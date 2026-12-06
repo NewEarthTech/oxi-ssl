@@ -251,7 +251,12 @@ fn requests_build_and_sign_to_the_oracles_bytes() {
         let algorithm = default_signature_algorithm(&p256_key, None).expect("algorithm");
         let built = RequestBuilder::new()
             .cert_id(id(16))
-            .sign_deterministic(&signer, &p256_key, &algorithm, &[signer.clone()])
+            .sign_deterministic(
+                &signer,
+                &p256_key,
+                &algorithm,
+                std::slice::from_ref(&signer),
+            )
             .expect("sign");
         assert_eq!(built.signed_data(), request.signed_data());
         assert_eq!(
