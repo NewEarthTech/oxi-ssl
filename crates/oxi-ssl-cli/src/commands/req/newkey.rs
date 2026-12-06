@@ -211,7 +211,7 @@ pub(super) fn write(
             None => say!(io.stdout, "Writing private key to stdout"),
         }
     }
-    let mut output = create_output(path, Access::Private, None, io).map_err(|_| Stop(1))?;
+    let mut output = create_output(path, Access::Private, Some("req"), io).map_err(|_| Stop(1))?;
     let cipher = match (encrypt, request.cipher) {
         (false, _) => None,
         (true, Some(name)) => write::cipher(name),

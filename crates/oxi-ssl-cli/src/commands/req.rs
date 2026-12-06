@@ -70,6 +70,8 @@ struct Request<'a> {
     days: Option<i64>,
     set_serial: Option<&'a [u8]>,
     copy_extensions: Option<CopyExtensions>,
+    /// Whether `-copy_extensions` was given, `none` included.
+    copy_given: bool,
     extensions: Option<&'a [u8]>,
     /// Each `-addext`, as given.
     addext: Vec<&'a [u8]>,
@@ -173,7 +175,7 @@ fn run_checked(args: &[Vec<u8>], io: &mut Io<'_>) -> Result<u8, Stop> {
             _ => Chosen::Default,
         },
     };
-    if request.input.is_some() && request.makes_request() && !request.makes_certificate() {
+    if request.input.is_some() && (request.new || request.newkey.is_some() || request.precert) {
         say!(
             io.stderr,
             "Warning: Ignoring -in option since -new or -newkey or -precert is given"
@@ -197,6 +199,12 @@ fn run_checked(args: &[Vec<u8>], io: &mut Io<'_>) -> Result<u8, Stop> {
         )?),
         None => None,
     };
+    if key.is_some() && request.newkey.is_some() {
+        say!(
+            io.stderr,
+            "Warning: Not generating key via given -newkey option since -key is given"
+        );
+    }
     if key.is_some() && !request.makes_request() {
         say!(
             io.stderr,
@@ -243,6 +251,19 @@ fn run_checked(args: &[Vec<u8>], io: &mut Io<'_>) -> Result<u8, Stop> {
     } else {
         Some(load_request(&request, io)?)
     };
+    if request.makes_certificate() && key.is_none() && request.ca.is_none() {
+        say!(
+            io.stderr,
+            "Must provide a signature key using -key or provide -CA / -CAkey"
+        );
+        return Err(Stop(1));
+    }
+    if request.makes_certificate() && request.input.is_some() && !request.copy_given {
+        say!(
+            io.stderr,
+            "Warning: No -copy_extensions given; ignoring any extensions in the request"
+        );
+    }
     let mut certificate = None;
     let mut made_order: Vec<oxi_ssl::asn1::ObjectIdentifier> = Vec::new();
     if request.makes_request() {
@@ -256,6 +277,7 @@ fn run_checked(args: &[Vec<u8>], io: &mut Io<'_>) -> Result<u8, Stop> {
                 &request,
                 &settings,
                 Issue {
+                    issuer: subject.clone(),
                     subject,
                     public: key.public_key(),
                     signer: key,
@@ -272,6 +294,9 @@ fn run_checked(args: &[Vec<u8>], io: &mut Io<'_>) -> Result<u8, Stop> {
             )?);
         }
     } else if let Some(read) = csr.as_mut() {
+        // A certificate made from the request names the request's own
+        // subject as its issuer, even when -subj replaces the subject.
+        let original = read.subject().clone();
         if let Some(text) = request.subj {
             let subject = parse_subject(text, settings.strings, io)?;
             *read = with_subject(read, &subject).ok_or(Stop(1))?;
@@ -283,26 +308,15 @@ fn run_checked(args: &[Vec<u8>], io: &mut Io<'_>) -> Result<u8, Stop> {
                     // The CA's key signs; the request's goes in.
                     &load_ca_key(&request, passin.as_deref(), &codecs, io)?
                 }
-                None => {
-                    say!(
-                        io.stderr,
-                        "Must provide a signature key using -key or provide -CA / -CAkey"
-                    );
-                    return Err(Stop(1));
-                }
+                None => return Err(Stop(1)),
             };
             let public = read.public_key().map_err(|_| Stop(1))?;
-            if request.copy_extensions.is_none() && read.requested_extensions().is_some() {
-                say!(
-                    io.stderr,
-                    "Warning: No -copy_extensions given; ignoring any extensions in the request"
-                );
-            }
             certificate = Some(issue(
                 &request,
                 &settings,
                 Issue {
                     subject: read.subject().clone(),
+                    issuer: original,
                     public,
                     signer,
                     csr: Some(read),
@@ -512,6 +526,7 @@ fn option<'a>(
             request.set_serial = Some(value);
         }
         "copy_extensions" => {
+            request.copy_given = true;
             request.copy_extensions = match value {
                 b"none" => None,
                 b"copy" | b"copyall" => Some(CopyExtensions::Copy),
@@ -752,27 +767,15 @@ fn load_ca_key(
     load_private(path, None, passin, Some(description), codecs, io)
 }
 
-/// The CA certificate of `-CA`.
+/// The CA certificate of `-CA`, which opened when its key was read.
 fn load_ca(path: &[u8], io: &mut Io<'_>) -> Result<Certificate, Stop> {
-    let bytes = match std::fs::read(opts::path(path)) {
-        Ok(bytes) => bytes,
-        Err(error) => {
-            say!(
-                io.stderr,
-                "Could not open file or uri for loading issuer certificate from ",
-                path,
-                ": ",
-                super::strerror(&error)
-            );
-            return Err(Stop(1));
-        }
-    };
+    let bytes = std::fs::read(opts::path(path)).unwrap_or_default();
     match shared::certificates_in(&bytes, None).into_iter().next() {
         Some(loaded) => Ok(loaded.certificate),
         None => {
             say!(
                 io.stderr,
-                "Could not find or decode issuer certificate from ",
+                "Could not find or decode certificate of issuer cert from -CA arg from ",
                 path
             );
             Err(Stop(1))
@@ -1035,6 +1038,8 @@ fn signing_algorithm(
 /// What a certificate is made from.
 struct Issue<'r> {
     subject: Name,
+    /// The issuer's name when there is no `-CA`.
+    issuer: Name,
     public: PublicKey,
     /// The key that signs when there is no `-CA`.
     signer: &'r PrivateKey,
@@ -1054,13 +1059,18 @@ fn issue(
     let (ca, ca_key) = match request.ca {
         Some(path) => {
             let key = load_ca_key(request, passin.as_deref(), codecs, io)?;
-            if request.key.is_some() || request.newkey.is_some() {
+            let ca = load_ca(path, io)?;
+            if ca.public_key().ok() != Some(key.public_key()) {
+                say!(io.stderr, "Issuer CA certificate and key do not match");
+                return Err(Stop(1));
+            }
+            if request.key.is_some() {
                 say!(
                     io.stderr,
                     "Warning: Not using -key or -newkey for signing since -CA option is given"
                 );
             }
-            (Some(load_ca(path, io)?), Some(key))
+            (Some(ca), Some(key))
         }
         None => (None, None),
     };
@@ -1101,7 +1111,10 @@ fn issue(
         Some(text) => shared::parse_time(text).ok_or(Stop(1))?,
         None => {
             let days = request.days.unwrap_or(30);
-            date_time_from_unix(now + days * 86_400).map_err(|_| Stop(1))?
+            date_time_from_unix(now.saturating_add(days.saturating_mul(86_400))).map_err(|_| {
+                say!(io.stderr, "Error setting notAfter certificate field");
+                Stop(1)
+            })?
         }
     };
     if shared::unix_of(&end) < shared::unix_of(&start) {
@@ -1111,7 +1124,7 @@ fn issue(
     let validity = Validity::new(start, end);
     let issuer_name = match &ca {
         Some(ca) => ca.subject().clone(),
-        None => issue.subject.clone(),
+        None => issue.issuer.clone(),
     };
     let mut context = x509v3::Context {
         subject: issue.subject.clone(),
