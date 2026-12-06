@@ -1561,7 +1561,9 @@ mod tests {
             let start = std::time::Instant::now();
             ran_clients.push(loop {
                 let ran = dispatch(&client_args, stdin);
-                if ran.2.contains("connect:errno=111") && start.elapsed().as_secs() < 30 {
+                // The refusal's number is the system's: 111 on Linux, 61
+                // on macOS, 10061 on Windows.
+                if ran.2.contains("connect:errno=") && start.elapsed().as_secs() < 30 {
                     std::thread::sleep(std::time::Duration::from_millis(50));
                     continue;
                 }
@@ -1578,6 +1580,10 @@ mod tests {
                 drop(std::net::TcpStream::connect(("127.0.0.1", port)));
             }
         }
+        assert!(
+            server_thread.is_finished(),
+            "the server did not end within 30 seconds of its clients"
+        );
         let (_, server_out, server_err) = server_thread.join().unwrap_or_default();
         (ran_clients, server_out, server_err)
     }

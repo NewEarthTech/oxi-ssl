@@ -569,7 +569,7 @@ fn run(case: &Case, server: &Path, client: &Path, oracle: &Path, dir: &Path, tag
                 .args(args);
             let hold = client_run.hold_until.map(|file| dir.join(file));
             let (code, out, err) = Process::client(&mut command, stdin.clone(), hold).finish();
-            let refused = String::from_utf8_lossy(&err).contains("connect:errno=111");
+            let refused = String::from_utf8_lossy(&err).contains("connect:errno=");
             if case.listening && refused && start.elapsed() < START {
                 thread::sleep(Duration::from_millis(100));
                 continue;
