@@ -83,3 +83,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: cargo doc --workspace --no-deps
+
+  # Every fuzz target for a minute of CPU time (CONTRIBUTING.md, Fuzzing).
+  # The toolchain is pinned because the fuzzer reads raw profile versions 10
+  # and 11 only.
+  fuzz:
+    runs-on: ubuntu-latest
+    env:
+      RUSTUP_TOOLCHAIN: "1.100"
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.100 --profile minimal
+      - run: ./scripts/fuzz.sh all 60
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-crashes
+          path: crates/oxi-ssl-fuzz/corpus/*/crashes/

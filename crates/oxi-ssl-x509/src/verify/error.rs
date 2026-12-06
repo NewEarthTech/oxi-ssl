@@ -99,6 +99,31 @@ pub enum VerifyErrorKind {
     /// The signatureAlgorithm field differs from the TBSCertificate's
     /// signature field (RFC 5280 section 4.1.1.2).
     SignatureAlgorithmInconsistency,
+    /// Revocation checking found no CRL it could use for the certificate:
+    /// none from its issuer, none whose issuer could be found, or none
+    /// covering every reason (RFC 5280 section 6.3.3 (k)).
+    UnableToGetCrl,
+    /// The CRL's signature does not verify with its issuer's key.
+    CrlSignatureFailure,
+    /// The validation time is before the CRL's thisUpdate.
+    CrlNotYetValid,
+    /// The validation time is after the CRL's nextUpdate.
+    CrlHasExpired,
+    /// The CRL lists the certificate (RFC 5280 section 6.3.3 (i)).
+    CertRevoked,
+    /// The CRL issuer's keyUsage lacks cRLSign (section 6.3.3 (f)).
+    KeyUsageNoCrlSign,
+    /// The CRL, or one of its entries, carries a critical extension oxi-ssl
+    /// does not process (section 5.2).
+    UnhandledCriticalCrlExtension,
+    /// With `extended_crl`, the CRL's issuer is off the path, and its own
+    /// path does not validate to the same trust anchor (RFC 5280 section
+    /// 6.3.3 (f)).
+    CrlPathValidationError,
+    /// The only CRL found does not cover the certificate: its issuing
+    /// distribution point limits it to other kinds of certificate or other
+    /// distribution points (section 6.3.3 (b)).
+    DifferentCrlScope,
 }
 
 impl VerifyErrorKind {
@@ -147,6 +172,15 @@ impl VerifyErrorKind {
             Self::CaKeyTooSmall => (67, "CA certificate key too weak"),
             Self::CaMdTooWeak => (68, "CA signature digest algorithm too weak"),
             Self::WorkLimitExceeded => (1, "unspecified certificate verification error"),
+            Self::UnableToGetCrl => (3, "unable to get certificate CRL"),
+            Self::CrlSignatureFailure => (8, "CRL signature failure"),
+            Self::CrlNotYetValid => (11, "CRL is not yet valid"),
+            Self::CrlHasExpired => (12, "CRL has expired"),
+            Self::CertRevoked => (23, "certificate revoked"),
+            Self::KeyUsageNoCrlSign => (35, "key usage does not include CRL signing"),
+            Self::UnhandledCriticalCrlExtension => (36, "unhandled critical CRL extension"),
+            Self::DifferentCrlScope => (44, "different CRL scope"),
+            Self::CrlPathValidationError => (54, "CRL path validation error"),
         }
     }
 
