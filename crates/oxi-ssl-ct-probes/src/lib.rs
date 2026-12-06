@@ -29,6 +29,8 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+extern crate alloc;
+
 pub mod neighbor;
 
 use core::hint::black_box;
@@ -614,6 +616,51 @@ pub fn pj_echoed(s: &[u8; 32]) -> u8 {
     } else {
         0
     }
+}
+
+/// A value whose Drop impl, written here, branches on the secret it holds.
+pub struct Wiped(pub u8);
+
+impl Drop for Wiped {
+    fn drop(&mut self) {
+        if self.0 == 0x5a {
+            black_box(1u8);
+        }
+        self.0 = 0;
+    }
+}
+
+/// A secret dropped through a Drop impl written in scope, which branches on
+/// it.
+///
+/// ct-selftest: s => br on a secret condition
+#[inline(never)]
+pub fn pl_dropped(s: &[u8; 32]) {
+    let w = Wiped(s[0]);
+    black_box(&w);
+}
+
+/// A heap buffer beside a secret byte.
+pub struct Beside {
+    /// The buffer, whose capacity is public.
+    pub v: alloc::vec::Vec<u8>,
+    /// The secret.
+    pub k: u8,
+}
+
+/// A heap buffer stored beside a secret, so that the scan counts its
+/// capacity as secret too, freed by the standard library's drop glue, which
+/// branches on the capacity: drop glue frees memory of public size.
+///
+/// ct-selftest: s => clean
+#[inline(never)]
+pub fn pl_freed(s: &[u8; 32], n: usize) -> u8 {
+    let h = Beside {
+        v: alloc::vec::Vec::with_capacity(n),
+        k: s[0],
+    };
+    black_box(&h);
+    h.k ^ 1
 }
 
 /// An XOR fold of secrets.

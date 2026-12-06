@@ -102,6 +102,7 @@ MUTANTS = (
                     ops.mark(near)"""),
     ('returned-pointer', False, 'pointed |= regions(args[r[1]][1])', 'pass'),
     ('escaped', False, 'return bool(fn.slots.get(key)) or key in fn.escaped', 'return bool(fn.slots.get(key))'),
+    ('drop-glue', False, "if name in DROP_GLUE and f[1].startswith('/rustc/'):", 'if False:'),
 )
 
 
