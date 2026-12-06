@@ -29,7 +29,7 @@ use oxi_ssl::pkcs::{KeyAlgorithm, PrivateKey, PublicKey};
 use oxi_ssl::rand::SystemRng;
 use zeroize::Zeroizing;
 
-use super::{hex_pair, usage_error};
+use super::{hexdump, usage_error};
 use crate::Io;
 use crate::keys::codec::KeyCodecs;
 use crate::keys::file::{Access, Input, KeySource, Output, create_output, open_input, read_secret};
@@ -382,7 +382,7 @@ fn operate(request: &PkeyutlRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
                 return Err(1);
             };
             let bytes = if request.hexdump {
-                let mut dump = hexdump(&shared);
+                let mut dump = hexdump(&shared, 0);
                 Zeroizing::new(std::mem::take(&mut *dump).into_bytes())
             } else {
                 shared
@@ -677,7 +677,7 @@ fn sign(
         return Err(1);
     };
     let bytes = if request.hexdump {
-        hexdump(&signature).as_bytes().to_vec()
+        hexdump(&signature, 0).as_bytes().to_vec()
     } else {
         signature
     };
@@ -737,7 +737,7 @@ fn encap(
         return Err(1);
     };
     let bytes = if request.hexdump {
-        hexdump(&ciphertext).as_bytes().to_vec()
+        hexdump(&ciphertext, 0).as_bytes().to_vec()
     } else {
         ciphertext
     };
@@ -783,45 +783,6 @@ fn decap(
     Ok(write(&mut sink, shared.as_bytes(), 0, io))
 }
 
-/// `bytes` as the oracle's `-hexdump` prints them: sixteen to a line after
-/// a four-digit hex offset, a `-` between the eighth and ninth, and the
-/// printable ASCII characters at column 57, `.` for the rest. The text of a
-/// derived secret is a secret too, so it is built in one wiped buffer of the
-/// size it needs, digit by digit.
-fn hexdump(bytes: &[u8]) -> Zeroizing<String> {
-    let offset = |row: usize| format!("{:04x} - ", row * 16);
-    let size = bytes
-        .chunks(16)
-        .enumerate()
-        .map(|(row, line)| offset(row).len() + 16 * 3 + 2 + line.len() + 1)
-        .sum();
-    let mut out = Zeroizing::new(String::with_capacity(size));
-    for (row, line) in bytes.chunks(16).enumerate() {
-        out.push_str(&offset(row));
-        for column in 0..16 {
-            match line.get(column) {
-                Some(&byte) => {
-                    for digit in hex_pair(byte) {
-                        out.push(char::from(digit));
-                    }
-                    out.push(if column == 7 { '-' } else { ' ' });
-                }
-                None => out.push_str("   "),
-            }
-        }
-        out.push_str("  ");
-        for &byte in line {
-            out.push(if (0x20..0x7f).contains(&byte) {
-                char::from(byte)
-            } else {
-                '.'
-            });
-        }
-        out.push('\n');
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::hexdump;
@@ -831,14 +792,14 @@ mod tests {
     fn hexdump_matches_the_oracle_on_a_short_last_line() {
         let mut bytes = vec![0u8; 16];
         bytes.extend_from_slice(&[0x11, 0x1b, 0x39, 0x4b]);
-        let dump = hexdump(&bytes);
+        let dump = hexdump(&bytes, 0);
         let last = dump.lines().last().unwrap_or_default();
         assert_eq!(
             last,
             "0010 - 11 1b 39 4b                                       ..9K"
         );
         assert!(dump.starts_with("0000 - 00 00 00 00 00 00 00 00-00 00"));
-        assert!(hexdump(&[0x41; 8]).starts_with("0000 - 41 41 41 41 41 41 41 41-   "));
+        assert!(hexdump(&[0x41; 8], 0).starts_with("0000 - 41 41 41 41 41 41 41 41-   "));
     }
 
     #[test]

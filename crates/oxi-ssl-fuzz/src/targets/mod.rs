@@ -12,6 +12,7 @@ mod pem;
 mod request;
 mod revocation;
 mod selftest;
+mod session;
 mod symm;
 mod tls;
 mod x509;
@@ -358,6 +359,22 @@ pub const TARGETS: &[Target] = &[
         memory_mb: 512,
         timeout_ms: 30_000,
         run: dh::run,
+    },
+    Target {
+        name: "session-file",
+        about: "s_client's and sess_id's session files, OpenSSL's session form from DER and PEM, printed and written back",
+        format: Format::Der,
+        seeds: &[
+            "rust/app-cases/files/sessions/*",
+            "crates/oxi-ssl-fuzz/corpus/session-file/*",
+        ],
+        generate: no_seeds,
+        invariant: Invariant::RoundTrip,
+        max_len: 1 << 14,
+        files: &[],
+        memory_mb: 512,
+        timeout_ms: 2_000,
+        run: session::run,
     },
     Target {
         name: "tls-records",
