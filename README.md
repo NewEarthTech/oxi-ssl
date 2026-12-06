@@ -28,4 +28,4 @@ Crate versions are our own semver (starting 0.x); the OpenSSL line each release 
 
 ## Status
 
-Pre-release, 0.1.0-alpha.1. The guarantees are enforced and the crypto is written, checked against known-answer vectors and real `openssl` binaries: ML-KEM, ML-DSA, and SLH-DSA; RSA, the NIST curves, Ed25519, and Ed448; AES and ChaCha20-Poly1305; X.509, PKCS #8, and CMS; TLS 1.3 and 1.2; and the `oxi-ssl` command line. The API will change before 0.1.0.
+Pre-release, 0.1.0-alpha.1. The guarantees are enforced and the crypto is written, checked against known-answer vectors and real `openssl` binaries: ML-KEM, ML-DSA, and SLH-DSA; RSA, the NIST curves, Ed25519, and Ed448; AES and ChaCha20-Poly1305; X.509, PKCS #8, and CMS; TLS 1.3 and 1.2; and the `oxi-ssl` command line. The API will change before 0.1.0. It is not ready for production use yet.
