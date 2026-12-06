@@ -4825,6 +4825,8 @@ ocsp/certs/other.pem	openssl x509 -new -set_subject /CN=other -set_serial 0x63 -
 ocsp/keys/other.pem	the private key of certs/other.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 5
 ocsp/certs/int-resp.pem	openssl x509 -new -set_subject /CN=int-resp -set_serial 0x64 -not_before 20260101000000Z -not_after 20360101000000Z -extensions ocsp -CA certs/int.pem
 ocsp/keys/int-resp.pem	the private key of certs/int-resp.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 5
+ocsp/certs/int-nocheck.pem	openssl x509 -new -set_subject /CN=int-nocheck -set_serial 0x65 -not_before 20260101000000Z -not_after 20360101000000Z -extensions nocheck -CA certs/int.pem
+ocsp/keys/int-nocheck.pem	the private key of certs/int-nocheck.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 5
 ocsp/certs/resp-RSA.pem	openssl x509 -new -set_subject /CN=resp-RSA -set_serial 256 -not_before 20260101000000Z -not_after 20360101000000Z -extensions ocsp -CA certs/ca.pem
 ocsp/keys/resp-RSA.pem	the private key of certs/resp-RSA.pem: genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 (a new key each run)
 ocsp/certs/resp-RSA-PSS.pem	openssl x509 -new -set_subject /CN=resp-RSA-PSS -set_serial 257 -not_before 20260101000000Z -not_after 20360101000000Z -extensions ocsp -CA certs/ca.pem
@@ -4873,6 +4875,11 @@ ocsp/certs/ca2-trusted.pem	openssl x509 -in certs/ca2.pem -addtrust OCSPSigning
 ocsp/certs/ca2-any.pem	openssl x509 -in certs/ca2.pem -addtrust anyExtendedKeyUsage
 ocsp/certs/int-chain.pem	certs/int-resp.pem then certs/int.pem
 ocsp/certs/ca-crl.pem	openssl ca -gencrl -cert certs/ca.pem -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z (no revoked certificates)
+ocsp/certs/int-crl.pem	openssl ca -gencrl -cert certs/int.pem -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z (no revoked certificates)
+ocsp/certs/ca-crl-revoked.pem	openssl ca -gencrl -cert certs/ca.pem -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z revoking certs/resp-ED25519.pem and certs/nocheck.pem
+ocsp/certs/ca-bundle.pem	certs/ca.pem certs/ca-crl.pem joined, for -CAfile
+ocsp/certs/ca-int-bundle.pem	certs/ca.pem certs/ca-crl.pem certs/int-crl.pem joined, for -CAfile
+ocsp/certs/ca-revoked-bundle.pem	certs/ca.pem certs/ca-crl-revoked.pem joined, for -CAfile
 ocsp/requests/plain.der	openssl ocsp -reqout -issuer certs/ca.pem -cert certs/leaf16.pem
 ocsp/requests/plain.txt	openssl ocsp -reqin requests/plain.der -req_text
 ocsp/requests/no-nonce.der	openssl ocsp -reqout -issuer certs/ca.pem -cert certs/leaf16.pem -no_nonce
@@ -4943,6 +4950,8 @@ ocsp/responses/signed.der	openssl ocsp -index inputs/index.txt -CA certs/ca.pem 
 ocsp/responses/signed.txt	openssl ocsp -respin responses/signed.der -resp_text -noverify
 ocsp/responses/int-resp.der	openssl ocsp -index inputs/index.txt -CA certs/int.pem -rsigner certs/int-resp.pem -rkey keys/int-resp.pem -reqin requests/int.der -rother certs/int.pem
 ocsp/responses/int-resp.txt	openssl ocsp -respin responses/int-resp.der -resp_text -noverify
+ocsp/responses/int-nocheck.der	openssl ocsp -index inputs/index.txt -CA certs/int.pem -rsigner certs/int-nocheck.pem -rkey keys/int-nocheck.pem -reqin requests/int.der -rother certs/int.pem
+ocsp/responses/int-nocheck.txt	openssl ocsp -respin responses/int-nocheck.der -resp_text -noverify
 ocsp/responses/int-resp-nocerts.der	openssl ocsp -index inputs/index.txt -CA certs/int.pem -rsigner certs/int-resp.pem -rkey keys/int-resp.pem -reqin requests/int.der -resp_no_certs
 ocsp/responses/int-resp-nocerts.txt	openssl ocsp -respin responses/int-resp-nocerts.der -resp_text -noverify
 ocsp/responses/family/RSA.der	openssl ocsp -index inputs/index.txt -CA certs/ca.pem -rsigner certs/resp-RSA.pem -rkey keys/resp-RSA.pem -reqin requests/no-nonce.der 

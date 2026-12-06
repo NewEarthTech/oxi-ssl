@@ -23,7 +23,11 @@
 #                    by ca2.pem), int-resp.pem (OCSPSigning, issued by
 #                    int.pem), ca2-trusted.pem and ca2-any.pem (ca2.pem as
 #                    a TRUSTED CERTIFICATE trusted for OCSPSigning, and for
-#                    anyExtendedKeyUsage), ca-crl.pem (ca.pem's empty CRL)
+#                    anyExtendedKeyUsage), int-nocheck.pem (OCSPSigning and
+#                    nocheck, issued by int.pem), ca-crl.pem and
+#                    int-crl.pem (empty CRLs), ca-crl-revoked.pem
+#                    (revoking resp-ED25519.pem and nocheck.pem), and the
+#                    -CAfile bundles of a root and its CRLs
 #   keys/            the private keys of ca.pem, int.pem and every
 #                    responder, test keys only
 #   requests/        `ocsp -reqout` requests: one certificate with and
@@ -237,6 +241,7 @@ cert anyeku ED25519 5 ca anyeku 0x61
 cert nocheck ED25519 5 ca nocheck 0x62
 cert other ED25519 5 ca2 ocsp 0x63
 cert int-resp ED25519 5 int ocsp 0x64
+cert int-nocheck ED25519 5 int nocheck 0x65
 
 families=(RSA RSA-PSS P-256 P-384 P-521 ED25519 ED448 ML-DSA-44 ML-DSA-65 ML-DSA-87
   SLH-DSA-SHA2-128s SLH-DSA-SHA2-128f SLH-DSA-SHA2-192s SLH-DSA-SHA2-192f SLH-DSA-SHA2-256s SLH-DSA-SHA2-256f
@@ -255,14 +260,33 @@ log "$top/certs/ca2-any.pem" "openssl x509 -in certs/ca2.pem -addtrust anyExtend
 cat "$top/certs/int-resp.pem" "$top/certs/int.pem" > "$top/certs/int-chain.pem"
 log "$top/certs/int-chain.pem" "certs/int-resp.pem then certs/int.pem"
 
-mkdir -p "$tmp/ca"
-: > "$tmp/ca/index.txt"
-echo 01 > "$tmp/ca/crlnumber"
-printf '[ca]\ndefault_ca=ca_conf\n' > "$tmp/ca.cnf"
-cat "$cnf" >> "$tmp/ca.cnf"
-o ca -config "$tmp/ca.cnf" -gencrl -keyfile "${keyof[ca]}" -cert "$top/certs/ca.pem" -crl_lastupdate "$nb" \
-  -crl_nextupdate "$na" -out "$top/certs/ca-crl.pem" 2>/dev/null
-log "$top/certs/ca-crl.pem" "openssl ca -gencrl -cert certs/ca.pem -crl_lastupdate $nb -crl_nextupdate $na (no revoked certificates)"
+# crl NAME ISSUER INDEX-LINES: certs/NAME.pem, ISSUER's CRL listing the
+# index lines given (none for an empty CRL).
+crl() {
+  local name=$1 issuer=$2 lines=$3
+  rm -rf "$tmp/ca"
+  mkdir -p "$tmp/ca"
+  printf '%b' "$lines" > "$tmp/ca/index.txt"
+  echo 01 > "$tmp/ca/crlnumber"
+  printf '[ca]\ndefault_ca=ca_conf\n' > "$tmp/ca.cnf"
+  cat "$cnf" >> "$tmp/ca.cnf"
+  o ca -config "$tmp/ca.cnf" -gencrl -keyfile "${keyof[$issuer]}" -cert "$top/certs/$issuer.pem" -crl_lastupdate "$nb" \
+    -crl_nextupdate "$na" -out "$top/certs/$name.pem" 2>/dev/null
+  log "$top/certs/$name.pem" "openssl ca -gencrl -cert certs/$issuer.pem -crl_lastupdate $nb -crl_nextupdate $na$( [ -z "$lines" ] && echo " (no revoked certificates)" || echo " revoking $4")"
+}
+crl ca-crl ca ""
+crl int-crl int ""
+crl ca-crl-revoked ca 'R\t360101000000Z\t260301000000Z,keyCompromise\t0105\tunknown\t/CN=resp-ED25519\nR\t360101000000Z\t260301000000Z,keyCompromise\t62\tunknown\t/CN=nocheck\n' "certs/resp-ED25519.pem and certs/nocheck.pem"
+bundle() {
+  local name=$1; shift
+  local parts=()
+  for part in "$@"; do parts+=("$top/certs/$part.pem"); done
+  cat "${parts[@]}" > "$top/certs/$name.pem"
+  log "$top/certs/$name.pem" "$(printf 'certs/%s.pem ' "$@")joined, for -CAfile"
+}
+bundle ca-bundle ca ca-crl
+bundle ca-int-bundle ca ca-crl int-crl
+bundle ca-revoked-bundle ca ca-crl-revoked
 
 # --- Requests -----------------------------------------------------------------
 # request NAME ARGS...: requests/NAME.der and its -req_text output.
@@ -331,6 +355,11 @@ o ocsp -index "$index" -CA "$c/int.pem" -rsigner "$c/int-resp.pem" -rkey "$top/k
 o ocsp -respin "$top/responses/int-resp.der" -resp_text -noverify > "$top/responses/int-resp.txt"
 log "$top/responses/int-resp.der" "openssl ocsp -index inputs/index.txt -CA certs/int.pem -rsigner certs/int-resp.pem -rkey keys/int-resp.pem -reqin requests/int.der -rother certs/int.pem"
 log "$top/responses/int-resp.txt" "openssl ocsp -respin responses/int-resp.der -resp_text -noverify"
+o ocsp -index "$index" -CA "$c/int.pem" -rsigner "$c/int-nocheck.pem" -rkey "$top/keys/int-nocheck.pem" \
+  -reqin "$top/requests/int.der" -respout "$top/responses/int-nocheck.der" -rother "$c/int.pem" > /dev/null
+o ocsp -respin "$top/responses/int-nocheck.der" -resp_text -noverify > "$top/responses/int-nocheck.txt"
+log "$top/responses/int-nocheck.der" "openssl ocsp -index inputs/index.txt -CA certs/int.pem -rsigner certs/int-nocheck.pem -rkey keys/int-nocheck.pem -reqin requests/int.der -rother certs/int.pem"
+log "$top/responses/int-nocheck.txt" "openssl ocsp -respin responses/int-nocheck.der -resp_text -noverify"
 o ocsp -index "$index" -CA "$c/int.pem" -rsigner "$c/int-resp.pem" -rkey "$top/keys/int-resp.pem" \
   -reqin "$top/requests/int.der" -respout "$top/responses/int-resp-nocerts.der" -resp_no_certs > /dev/null
 o ocsp -respin "$top/responses/int-resp-nocerts.der" -resp_text -noverify > "$top/responses/int-resp-nocerts.txt"
@@ -560,6 +589,17 @@ verify responses/deleg.der -CAfile certs/ca.pem -crl_check "${ids[@]}"
 verify responses/nocheck.der -CAfile certs/ca.pem -crl_check "${ids[@]}"
 verify responses/nocheck.der -CAfile certs/ca.pem -crl_check_all "${ids[@]}"
 verify responses/ca.der -CAfile certs/ca.pem -crl_check "${ids[@]}"
+verify responses/deleg.der -CAfile certs/ca-bundle.pem -crl_check "${ids[@]}"
+verify responses/deleg.der -CAfile certs/ca-revoked-bundle.pem -crl_check "${ids[@]}"
+verify responses/nocheck.der -CAfile certs/ca-revoked-bundle.pem -crl_check "${ids[@]}"
+verify responses/nocheck.der -CAfile certs/ca-revoked-bundle.pem -crl_check_all "${ids[@]}"
+iids=(-issuer certs/int.pem -cert certs/leaf-int.pem -no_nonce)
+verify responses/int-nocheck.der -CAfile certs/ca-bundle.pem -crl_check_all "${iids[@]}"
+verify responses/int-nocheck.der -CAfile certs/ca.pem -crl_check_all "${iids[@]}"
+verify responses/int-nocheck.der -CAfile certs/ca.pem -crl_check "${iids[@]}"
+verify responses/int-resp.der -CAfile certs/ca-int-bundle.pem -crl_check_all "${iids[@]}"
+verify responses/int-resp.der -CAfile certs/ca-bundle.pem -crl_check_all "${iids[@]}"
+verify responses/int-resp.der -CAfile certs/ca-bundle.pem -crl_check "${iids[@]}"
 verify crafted/bad-signature.der -CAfile certs/ca2.pem "${ids[@]}"
 verify crafted/bad-signature.der -CAfile certs/ca.pem -no_signature_verify "${ids[@]}"
 verify responses/expired.der -CAfile certs/ca.pem -issuer certs/ca.pem -serial 80 -no_nonce

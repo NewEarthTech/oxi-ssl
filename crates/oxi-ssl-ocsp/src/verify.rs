@@ -218,8 +218,9 @@ impl BasicResponse {
     /// 4.2.2.2): it is the CA that issued them, or the CA issued it with
     /// id-kp-OCSPSigning, or its root is trusted for OCSP signing.
     ///
-    /// A responder with id-pkix-ocsp-nocheck is not checked for
-    /// revocation under `crl_check` (RFC 6960 section 4.2.2.2.1).
+    /// A responder with id-pkix-ocsp-nocheck has its path validated with
+    /// no CRL checks, as both oracles validate it (RFC 6960 section
+    /// 4.2.2.2.1 exempts the responder's own certificate).
     ///
     /// # Errors
     ///
@@ -258,12 +259,7 @@ impl BasicResponse {
                 untrusted.extend(self.certificates().iter().cloned());
                 untrusted.extend(options.other_certificates.iter().cloned());
             }
-            let mut path_options = options.path.clone();
-            if has_no_check(signer) && path_options.crl_check == CrlCheck::Target {
-                path_options.crl_check = CrlCheck::Off;
-            }
-            let verified = oxi_ssl_x509::verify(signer, &untrusted, store, &path_options)
-                .map_err(Error::CertificateVerify)?;
+            let verified = verify_path(signer, &untrusted, store, &options.path)?;
             if !options.no_cert_checks {
                 self.check_authorization(signer, &verified, options)?;
             }
@@ -311,6 +307,27 @@ impl BasicResponse {
         }
         Err(Error::RootCaNotTrusted)
     }
+}
+
+/// Validates the responder's path. For a responder with
+/// id-pkix-ocsp-nocheck, both oracles check no CRL anywhere on the path,
+/// under `crl_check` and `crl_check_all` alike (docs/research/ocsp-oracle.md),
+/// where RFC 6960 section 4.2.2.2.1 exempts the responder's own
+/// certificate; oxi-ssl does as the oracles do.
+fn verify_path(
+    signer: &Certificate,
+    untrusted: &[Certificate],
+    store: &TrustStore,
+    options: &oxi_ssl_x509::VerifyOptions,
+) -> Result<VerifiedPath, Error> {
+    let result = if has_no_check(signer) {
+        let mut without = options.clone();
+        without.crl_check = CrlCheck::Off;
+        oxi_ssl_x509::verify(signer, untrusted, store, &without)
+    } else {
+        oxi_ssl_x509::verify(signer, untrusted, store, options)
+    };
+    result.map_err(Error::CertificateVerify)
 }
 
 impl<'a> Verified<'a> {
