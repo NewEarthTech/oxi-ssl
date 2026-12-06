@@ -1248,3 +1248,144 @@ fn speed_next_to_the_oracle() {
         );
     }
 }
+
+/// Runs `openssl ARGS` on a terminal that `script` gives it, answering each
+/// password prompt in turn as it appears, and returns whether it succeeded
+/// and what it printed. `-twopass` reads its passwords from the terminal
+/// only. `None` when `script` is not installed or is not util-linux's,
+/// which only Linux has.
+fn run_on_a_terminal(oracle: &Oracle, args: &[String], answers: &[&str]) -> Option<(bool, String)> {
+    use std::io::{Read, Write};
+    use std::sync::mpsc;
+    use std::time::{Duration, Instant};
+    if !cfg!(target_os = "linux") {
+        return None;
+    }
+    let command = std::iter::once(oracle.path.display().to_string())
+        .chain(args.iter().cloned())
+        .collect::<Vec<_>>()
+        .join(" ");
+    let mut child = std::process::Command::new("script")
+        .args(["-q", "-e", "-c", &command, "/dev/null"])
+        .env("OPENSSL_CONF", "/dev/null")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let mut stdout = child.stdout.take().expect("piped");
+    let (send, receive) = mpsc::channel();
+    let reader = std::thread::spawn(move || {
+        let mut chunk = [0u8; 4096];
+        while let Ok(read) = stdout.read(&mut chunk) {
+            if read == 0 || send.send(chunk[..read].to_vec()).is_err() {
+                break;
+            }
+        }
+    });
+    let mut stdin = child.stdin.take().expect("piped");
+    let mut seen = String::new();
+    let deadline = Instant::now() + Duration::from_secs(60);
+    for (index, answer) in answers.iter().enumerate() {
+        while seen.matches("Password:").count() <= index {
+            let left = deadline.saturating_duration_since(Instant::now());
+            let chunk = receive.recv_timeout(left).expect("the prompt in time");
+            seen.push_str(&String::from_utf8_lossy(&chunk));
+        }
+        stdin
+            .write_all(format!("{answer}\n").as_bytes())
+            .expect("answers");
+    }
+    drop(stdin);
+    while let Ok(chunk) = receive.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+        seen.push_str(&String::from_utf8_lossy(&chunk));
+    }
+    let status = child.wait().expect("exits");
+    let _ = reader.join();
+    Some((status.success(), seen.replace('\r', "")))
+}
+
+/// A file whose MAC and contents are under two passwords, as `-twopass`
+/// writes it, reads alike: both oracles read one oxi-ssl writes, and
+/// oxi-ssl reads one each oracle writes, checking the MAC with the one and
+/// decrypting with the other.
+#[test]
+fn two_passwords_read_alike() {
+    let oracles = oracles_or_skip("two_passwords_read_alike");
+    let dir = scratch("twopass");
+    let (mac_password, password) = ("the MAC password", "the encryption password");
+    let (key, certificate) = fixture_key("ML-KEM-768");
+    let mut export = Export::default();
+    export.key = Some(KeyBag::from_key(&key));
+    export.certificate = Some(certificate);
+    let ours = export
+        .to_der_twopass(
+            Some(mac_password.as_bytes()),
+            Some(password.as_bytes()),
+            &ExportOptions::openssl(),
+            &mut SystemRng,
+        )
+        .expect("writes");
+    let pfx = Pfx::from_der(&ours, &Limits::default()).expect("reads");
+    assert_eq!(
+        pfx.decrypt_all(password.as_bytes()).err(),
+        Some(Error::MacMismatch)
+    );
+    pfx.verify_mac(Some(mac_password.as_bytes()))
+        .expect("the MAC password");
+    assert_eq!(
+        pfx.decrypt_with(Some(password.as_bytes()))
+            .expect("decrypts")
+            .len(),
+        2
+    );
+    let path = dir.join("ours.p12");
+    fs::write(&path, &ours).expect("writes");
+    let key_dir = fixtures("4.1.1").join("keys/ML-KEM-768");
+    for oracle in &oracles {
+        let reading = [
+            "pkcs12",
+            "-in",
+            &path.display().to_string(),
+            "-twopass",
+            "-nodes",
+        ]
+        .map(String::from);
+        let Some((ok, printed)) = run_on_a_terminal(oracle, &reading, &[mac_password, password])
+        else {
+            eprintln!("SKIP two_passwords_read_alike: no script(1)");
+            return;
+        };
+        assert!(
+            ok && printed.matches("-----BEGIN").count() == 2,
+            "{}: {printed}",
+            oracle.version
+        );
+        let theirs = dir.join(format!("theirs-{}.p12", oracle.release.0));
+        let export = [
+            "pkcs12".to_string(),
+            "-export".into(),
+            "-twopass".into(),
+            "-in".into(),
+            key_dir.join("cert.pem").display().to_string(),
+            "-inkey".into(),
+            key_dir.join("key.pem").display().to_string(),
+            "-out".into(),
+            theirs.display().to_string(),
+        ];
+        let answers = [mac_password, mac_password, password, password];
+        let (ok, printed) = run_on_a_terminal(oracle, &export, &answers).expect("script");
+        assert!(ok, "{}: {printed}", oracle.version);
+        let pfx = Pfx::from_der(&read(&theirs), &Limits::default()).expect("reads");
+        pfx.verify_mac(Some(mac_password.as_bytes()))
+            .expect("the MAC password");
+        assert_eq!(
+            pfx.verify_mac(Some(password.as_bytes())),
+            Err(Error::MacMismatch)
+        );
+        let bags = pfx
+            .decrypt_with(Some(password.as_bytes()))
+            .expect("decrypts");
+        assert_eq!(bags.len(), 2, "{}", oracle.version);
+    }
+}
