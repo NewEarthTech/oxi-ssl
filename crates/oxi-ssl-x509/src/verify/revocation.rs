@@ -5,8 +5,10 @@
 //! issuer are ranked and the best one is used (docs/research/x509-oracle.md
 //! has the measurements):
 //!
-//! 1. A complete CRL is a candidate when its issuer's name is the
-//!    certificate's issuer's and its authority key identifier allows the
+//! 1. A complete CRL is a candidate when the store may use it yet (one from
+//!    a hashed directory only once a lookup has opened its file, see
+//!    [`TrustStore::add_hashed_files`]), its issuer's name is the
+//!    certificate's issuer's, and its authority key identifier allows the
 //!    certificate's issuer on the path; a certificate whose issuer the path
 //!    does not hold (the trust anchor) has none, as in both oracles, which
 //!    look for no other signer then, `-extended_crl` or not. With
@@ -16,9 +18,10 @@
 //!    is never a candidate,
 //!    whatever its value, and without `extended_crl` neither is a CRL with
 //!    onlySomeReasons, whatever reasons it lists, nor an indirect CRL.
-//! 2. Candidates rank by: no critical extension left unprocessed, then in
-//!    scope, then current at the validation time, then the later
-//!    thisUpdate, then the order added.
+//! 2. Candidates rank by: no critical extension oxi-ssl does not know (a
+//!    certificateIssuer that does not decode does not count, as both oracles
+//!    use such a CRL), then in scope, then current at the validation time,
+//!    then the later thisUpdate, then the order added.
 //! 3. With `use_deltas`, when the complete CRL or the certificate names a
 //!    freshest CRL, the first delta CRL of the same issuer, authority key
 //!    identifier and scope whose base number is at most the complete CRL's
@@ -103,14 +106,16 @@ pub(crate) fn check(
     };
     let certificate = CertificateFacts::new(facts);
     // A hashed directory's CRL file that did not read might hold the CRL
-    // that revokes, so no CRL is used for its issuer, nor, under
-    // `extended_crl`, for a certificate that names it as its cRLIssuer.
-    let unreadable = |name| sources.store.crls_unreadable_for(name);
-    if unreadable(facts.certificate.issuer())
-        || (options.extended_crl && certificate.crl_issuer_names().any(unreadable))
+    // that revokes, so no CRL is used for an issuer whose lookup opens it.
+    if sources
+        .store
+        .crls_unreadable_for(facts.certificate.issuer())
     {
         return fail(sink, VerifyErrorKind::UnableToGetCrl, depth);
     }
+    let looked_up = sources
+        .store
+        .looked_up(path.get(..=depth).unwrap_or_default());
     let all_reasons = if options.extended_crl {
         ReasonFlags::ALL
     } else {
@@ -124,6 +129,7 @@ pub(crate) fn check(
             depth,
             sources,
             options,
+            looked_up: &looked_up,
         };
         let chosen = match choose(&context, &certificate, crls, ledger, covered) {
             Ok(Some(chosen)) => chosen,
@@ -156,7 +162,7 @@ pub(crate) fn check(
             && (chosen.crl.freshest || certificate.freshest)
             && let Some(base) = &chosen.crl.number
         {
-            match find_delta(&chosen, base, crls, ledger) {
+            match find_delta(&chosen, base, crls, &looked_up, ledger) {
                 Ok(delta) => delta,
                 Err(()) => return Err(out_of_work(sink, depth)),
             }
@@ -251,6 +257,9 @@ struct Context<'c, 'p, 's, 'a> {
     depth: usize,
     sources: &'c Sources<'s, 'a>,
     options: &'c VerifyOptions,
+    /// The name hashes of the hashed-directory CRL files opened so far
+    /// ([`TrustStore::looked_up`]).
+    looked_up: &'c [u32],
 }
 
 /// Where a CRL's issuer was found.
@@ -344,19 +353,6 @@ impl<'f, 'a> CertificateFacts<'f, 'a> {
         }
     }
 
-    /// The names the certificate's distribution points give as cRLIssuer.
-    fn crl_issuer_names(&self) -> impl Iterator<Item = &crate::Name> {
-        self.points
-            .iter()
-            .flat_map(|points| &points.0)
-            .filter_map(|point| point.crl_issuer.as_ref())
-            .flatten()
-            .filter_map(|name| match name {
-                GeneralName::DirectoryName(name) => Some(name),
-                _ => None,
-            })
-    }
-
     /// Whether a distribution point of the certificate names `issuer`
     /// (canonical) as its cRLIssuer.
     fn names_crl_issuer(&self, issuer: &[u8]) -> bool {
@@ -398,7 +394,7 @@ fn choose<'c, 'a>(
         .map_err(|_| ())?;
     let mut best: Option<Ranked<'c, 'a>> = None;
     for (index, crl) in crls.iter().enumerate() {
-        if crl.kind != CrlKind::Complete {
+        if crl.kind != CrlKind::Complete || !crl.found.opened(context.looked_up) {
             continue;
         }
         let Ok(idp) = &crl.idp else {
@@ -443,7 +439,7 @@ fn choose<'c, 'a>(
             None => true,
         };
         let score = (
-            !crl.unhandled_critical || options.ignore_critical,
+            !crl.unknown_critical || options.ignore_critical,
             in_scope,
             current(crl, options).is_none(),
             matches!(issuer, CrlIssuer::Path(_)),
@@ -604,11 +600,13 @@ fn current(crl: &StoredCrl, options: &VerifyOptions) -> Option<VerifyErrorKind> 
 
 /// The first delta CRL that updates `chosen`, whose number is `base`, and
 /// its place in the store, the numbers compared as signed integers as both
-/// oracles compare them.
+/// oracles compare them, among those the hashed-directory lookups of
+/// `looked_up` have opened.
 fn find_delta<'c>(
     chosen: &Chosen<'c, '_>,
     base: &CrlInteger,
     crls: &'c [StoredCrl],
+    looked_up: &[u32],
     ledger: &mut Ledger,
 ) -> Result<Option<(usize, &'c StoredCrl)>, ()> {
     ledger
@@ -616,7 +614,8 @@ fn find_delta<'c>(
         .spend(LOOK.saturating_mul(u64::try_from(crls.len()).unwrap_or(u64::MAX)))
         .map_err(|_| ())?;
     Ok(crls.iter().enumerate().find(|(_, delta)| {
-        delta.issuer == chosen.crl.issuer
+        delta.found.opened(looked_up)
+            && delta.issuer == chosen.crl.issuer
             && delta.akid == chosen.crl.akid
             && delta.idp == chosen.crl.idp
             && match (&delta.kind, &delta.number) {

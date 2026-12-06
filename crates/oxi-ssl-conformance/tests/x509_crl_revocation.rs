@@ -74,7 +74,13 @@ const DIFFERENCES: &[(&str, &str, &str, &str)] = &[
         "*",
         "revocation/indirect/malformed",
         "-extended_crl",
-        "RFC 5280 section 5.3: a CRL with a critical entry extension that cannot be processed must not be used, so a certificateIssuer that does not decode makes the CRL unusable (36); both oracles let that entry belong to no issuer and use the CRL",
+        UNDECODABLE_CERTIFICATE_ISSUER,
+    ),
+    (
+        "*",
+        "revocation/indirect/newer-ci-undecodable",
+        "-extended_crl",
+        UNDECODABLE_CERTIFICATE_ISSUER,
     ),
     (
         "*",
@@ -144,6 +150,7 @@ const DIFFERENCES: &[(&str, &str, &str, &str)] = &[
     ),
 ];
 
+const UNDECODABLE_CERTIFICATE_ISSUER: &str = "RFC 5280 section 5.3: a CRL with a critical entry extension that cannot be processed must not be used, so a certificateIssuer that does not decode makes the CRL unusable (36), ranked where both oracles rank it so an older CRL never stands in for it; both oracles let that entry belong to no issuer and use the CRL";
 const UNREADABLE_CAPATH_CRL: &str = "a -CApath CRL file that does not read is never skipped, since the CRL it holds might revoke: its issuer gets no CRL (3); both oracles use the blocks of the file before the one that does not decode, and go on to the next file";
 const TRUST_SETTINGS_ANCHOR_3510: &str = "a trust anchor that only its trust settings make one is checked under -crl_check_all, and its issuer is not on the path, so no CRL can be used (3), as 4.1.1 says, which with -partial_chain checks no anchor; 3.5.10 checks the root's CRL with the anchor's own key (8), under -partial_chain too";
 
@@ -755,8 +762,106 @@ fn a_capath_crl_file_that_does_not_read_is_never_skipped() {
     // oxi-ssl takes the file for one that might revoke.
     assert_eq!(verdict(Some(("int", true)), false), (unreadable, no_crl));
     assert_eq!(verdict(Some(("int", false)), false), (unreadable, no_crl));
+    // Both oracles never open the files of a cRLIssuer's hash, so one
+    // that does not read hides nothing, with -extended_crl or without.
     assert_eq!(verdict(Some(("X", true)), false), (unreadable, Ok(())));
-    assert_eq!(verdict(Some(("X", true)), true), (unreadable, no_crl));
+    assert_eq!(verdict(Some(("X", true)), true), (unreadable, Ok(())));
+}
+
+/// The runs `DIFFERENCES` lists accept any answer, so the stricter one is
+/// pinned here: X's newer CRL, whose other entry's certificateIssuer does
+/// not decode, ranks where both oracles rank it and fails (36), where both
+/// revoke (23); ranked last, X's older clean CRL would pass the leaf.
+#[test]
+fn an_undecodable_certificate_issuer_never_lets_an_older_crl_stand_in() {
+    let case = "revocation/indirect/newer-ci-undecodable";
+    let checked: Vec<Run> = runs("4.1.1")
+        .into_iter()
+        .filter(|run| run.case == case)
+        .collect();
+    assert_eq!(checked.len(), 2, "-crl_check and -crl_check_all");
+    for run in checked {
+        let (errors, ok) = oxi(&case_dir("4.1.1", case), &run.args, Continuation::Verify);
+        let codes: Vec<(u32, u32)> = errors.iter().map(|error| (error.0, error.1)).collect();
+        assert_eq!(codes, [(36, 0)], "{}", run.args.join(" "));
+        assert!(!ok);
+        let theirs: Vec<(u32, u32)> = run.errors.iter().map(|error| (error.0, error.1)).collect();
+        assert_eq!(theirs, [(23, 0)]);
+    }
+}
+
+/// A CRL found both in a hashed directory's file and given directly, in
+/// either order, is used wherever either copy would be: here a revoking CRL
+/// of int filed under a hash no lookup opens.
+#[test]
+fn a_crl_both_filed_and_given_is_used_wherever_either_would_be() {
+    use oxi_ssl::asn1::DateTime;
+    use oxi_ssl::pkcs::PrivateKey;
+    use oxi_ssl::pkey::ed25519::SigningKey;
+    use oxi_ssl::x509::name::attribute;
+    use oxi_ssl::x509::{
+        Algorithm, AttributeValue, BasicConstraints, CertificateBuilder, CrlBuilder, Extension,
+        Name, RevokedCertificate, Validity, VerifyErrorKind, subject_hash,
+    };
+    let name = |text: &str| {
+        Name::from_attributes([(attribute::COMMON_NAME, AttributeValue::Utf8(text.into()))])
+    };
+    let date = |year| DateTime::new(year, 1, 1, 0, 0, 0).expect("date");
+    let key = |seed: u8| PrivateKey::from(SigningKey::from_seed(&[seed; 32]));
+    let (root_key, int_key, leaf_key) = (key(1), key(2), key(4));
+    let algorithm = Algorithm::for_key(root_key.algorithm(), None).expect("Ed25519");
+    let issue =
+        |serial: u64, issuer: &str, signer: &PrivateKey, subject: &str, key: &PrivateKey| {
+            let mut builder = CertificateBuilder::new(
+                serial.into(),
+                name(issuer),
+                Validity::new(date(2026), date(2036)),
+                name(subject),
+                &key.public_key(),
+            );
+            if subject != "leaf" {
+                builder = builder.extension(Extension::from_value(
+                    true,
+                    &BasicConstraints {
+                        ca: true,
+                        path_len_constraint: None,
+                    },
+                ));
+            }
+            builder
+                .sign_deterministic(signer, algorithm)
+                .expect("certificate")
+        };
+    let root = issue(1, "root", &root_key, "root", &root_key);
+    let int = issue(2, "root", &root_key, "int", &int_key);
+    let leaf = issue(4, "int", &int_key, "leaf", &leaf_key);
+    let revoking = CrlBuilder::new(name("int"), date(2026))
+        .next_update(date(2036))
+        .revoke(RevokedCertificate::new(4u64.into(), date(2026)))
+        .sign_deterministic(&int_key, algorithm)
+        .expect("crl");
+    let root_file = format!("{:08x}.0", subject_hash(&name("root")));
+    let (root_pem, crl_pem) = (root.to_pem(), revoking.to_pem());
+    let filed = [
+        (root_file.as_str(), root_pem.as_bytes()),
+        ("deadbeef.r0", crl_pem.as_bytes()),
+    ];
+    let verdict = |store: &TrustStore| {
+        let mut options = VerifyOptions::new(DateTime::new(2026, 6, 1, 0, 0, 0).expect("date"));
+        options.crl_check = CrlCheck::Target;
+        verify(&leaf, std::slice::from_ref(&int), store, &options)
+            .map(|_| ())
+            .map_err(|err| err.kind())
+    };
+    let mut store = TrustStore::new();
+    assert_eq!(store.add_hashed_files(filed), 1);
+    assert_eq!(verdict(&store), Err(VerifyErrorKind::UnableToGetCrl));
+    assert!(!store.add_crl(revoking.clone()));
+    assert_eq!(verdict(&store), Err(VerifyErrorKind::CertRevoked));
+    let mut store = TrustStore::new();
+    assert!(store.add_crl(revoking));
+    assert_eq!(store.add_hashed_files(filed), 1);
+    assert_eq!(verdict(&store), Err(VerifyErrorKind::CertRevoked));
 }
 
 #[test]
