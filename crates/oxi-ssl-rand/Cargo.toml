@@ -1,11 +1,16 @@
 [package]
 name = "oxi-ssl-rand"
-description = "DRBG and OS entropy seam (OpenSSL RAND parity)"
+description = "CTR_DRBG (NIST SP 800-90A) and the operating system's entropy source for oxi-ssl"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+documentation = "https://docs.rs/oxi-ssl-rand"
+keywords = ["drbg", "random", "ctr-drbg", "entropy", "oxi-ssl"]
+categories = ["cryptography", "no-std"]
+readme.workspace = true
+include.workspace = true
 
 [features]
 default = ["std"]
@@ -13,7 +18,7 @@ std = ["dep:getrandom", "oxi-ssl-symm/std"]
 
 [dependencies]
 getrandom = { workspace = true, optional = true }
-oxi-ssl-symm = { path = "../oxi-ssl-symm", default-features = false }
+oxi-ssl-symm = { path = "../oxi-ssl-symm", version = "=0.1.0-alpha.1", default-features = false }
 zeroize.workspace = true
 
 [lints]

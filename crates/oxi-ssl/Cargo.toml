@@ -1,11 +1,16 @@
 [package]
 name = "oxi-ssl"
-description = "From-spec safe-Rust rewrite of OpenSSL: facade crate re-exporting the oxi-ssl-* workspace"
+description = "A from-spec, safe-Rust rewrite of OpenSSL with post-quantum algorithms: the facade over the oxi-ssl-* crates"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+documentation = "https://docs.rs/oxi-ssl"
+keywords = ["openssl", "tls", "post-quantum", "cryptography", "x509"]
+categories = ["cryptography", "network-programming", "no-std"]
+readme.workspace = true
+include.workspace = true
 
 [features]
 default = ["std"]
@@ -24,17 +29,17 @@ std = [
 ]
 
 [dependencies]
-oxi-ssl-bignum = { path = "../oxi-ssl-bignum", default-features = false }
-oxi-ssl-asn1 = { path = "../oxi-ssl-asn1", default-features = false }
-oxi-ssl-pem = { path = "../oxi-ssl-pem", default-features = false }
-oxi-ssl-hash = { path = "../oxi-ssl-hash", default-features = false }
-oxi-ssl-symm = { path = "../oxi-ssl-symm", default-features = false }
-oxi-ssl-pkey = { path = "../oxi-ssl-pkey", default-features = false }
-oxi-ssl-x509 = { path = "../oxi-ssl-x509", default-features = false }
-oxi-ssl-pkcs = { path = "../oxi-ssl-pkcs", default-features = false }
-oxi-ssl-rand = { path = "../oxi-ssl-rand", default-features = false }
-oxi-ssl-cms = { path = "../oxi-ssl-cms", default-features = false }
-oxi-ssl-tls = { path = "../oxi-ssl-tls", optional = true }
+oxi-ssl-bignum = { path = "../oxi-ssl-bignum", version = "=0.1.0-alpha.1", default-features = false }
+oxi-ssl-asn1 = { path = "../oxi-ssl-asn1", version = "=0.1.0-alpha.1", default-features = false }
+oxi-ssl-pem = { path = "../oxi-ssl-pem", version = "=0.1.0-alpha.1", default-features = false }
+oxi-ssl-hash = { path = "../oxi-ssl-hash", version = "=0.1.0-alpha.1", default-features = false }
+oxi-ssl-symm = { path = "../oxi-ssl-symm", version = "=0.1.0-alpha.1", default-features = false }
+oxi-ssl-pkey = { path = "../oxi-ssl-pkey", version = "=0.1.0-alpha.1", default-features = false }
+oxi-ssl-x509 = { path = "../oxi-ssl-x509", version = "=0.1.0-alpha.1", default-features = false }
+oxi-ssl-pkcs = { path = "../oxi-ssl-pkcs", version = "=0.1.0-alpha.1", default-features = false }
+oxi-ssl-rand = { path = "../oxi-ssl-rand", version = "=0.1.0-alpha.1", default-features = false }
+oxi-ssl-cms = { path = "../oxi-ssl-cms", version = "=0.1.0-alpha.1", default-features = false }
+oxi-ssl-tls = { path = "../oxi-ssl-tls", version = "=0.1.0-alpha.1", optional = true }
 
 [lints]
 workspace = true

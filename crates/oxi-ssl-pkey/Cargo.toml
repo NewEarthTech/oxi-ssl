@@ -1,20 +1,25 @@
 [package]
 name = "oxi-ssl-pkey"
-description = "Public-key algorithms (RSA, EC, Ed25519/448, DH)"
+description = "Public-key algorithms for oxi-ssl: ML-KEM, ML-DSA, SLH-DSA, RSA, the NIST curves, Ed25519, Ed448, X25519, X448, and DH"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+documentation = "https://docs.rs/oxi-ssl-pkey"
+keywords = ["post-quantum", "ml-kem", "ml-dsa", "rsa", "ed25519"]
+categories = ["cryptography", "no-std"]
+readme.workspace = true
+include.workspace = true
 
 [features]
 default = ["std"]
 std = []
 
 [dependencies]
-oxi-ssl-bignum = { path = "../oxi-ssl-bignum", default-features = false }
-oxi-ssl-hash = { path = "../oxi-ssl-hash", default-features = false }
-oxi-ssl-rand = { path = "../oxi-ssl-rand", default-features = false }
+oxi-ssl-bignum = { path = "../oxi-ssl-bignum", version = "=0.1.0-alpha.1", default-features = false }
+oxi-ssl-hash = { path = "../oxi-ssl-hash", version = "=0.1.0-alpha.1", default-features = false }
+oxi-ssl-rand = { path = "../oxi-ssl-rand", version = "=0.1.0-alpha.1", default-features = false }
 subtle.workspace = true
 zeroize = { workspace = true, features = ["alloc"] }
 
