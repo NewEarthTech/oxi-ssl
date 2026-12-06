@@ -8,7 +8,8 @@
 //! - `run OP CALLS`: calls OP that many times inside [`bench_measured`],
 //!   the function the regression gate tells callgrind to count.
 //! - `time SECONDS OP...`: calls each OP for SECONDS and prints the
-//!   nanoseconds per call.
+//!   nanoseconds per call by the wall clock, the call count, and the
+//!   nanoseconds per call the thread spent on a CPU.
 //! - `tls-configs`, `tls-server CONFIG PORT`, `tls-client CONFIG PORT
 //!   SECONDS`: whole TLS handshakes over loopback TCP, to set beside
 //!   `openssl s_server` and `openssl s_time`.
@@ -54,15 +55,37 @@ fn excluded_nanos() -> u64 {
     EXCLUDED_NANOS.load(Ordering::Relaxed)
 }
 
-/// Calls `body` for `budget`, after a warm-up of a tenth of it, and returns
-/// the measured nanoseconds per call (wall time less the time spent in
-/// [`bench_excluded`]) and the number of calls.
-fn time(body: &mut dyn FnMut(), budget: Duration) -> (f64, u64) {
+/// The time this thread has spent on a CPU, in nanoseconds, from the
+/// scheduler's own account (the first field of
+/// `/proc/thread-self/schedstat`); `None` where that file does not exist.
+fn on_cpu_nanos() -> Option<u64> {
+    std::fs::read_to_string("/proc/thread-self/schedstat")
+        .ok()?
+        .split_whitespace()
+        .next()?
+        .parse()
+        .ok()
+}
+
+/// What [`time`] measured: nanoseconds per call by the wall clock and by
+/// the thread's time on a CPU, each less the share spent in
+/// [`bench_excluded`], and the number of calls.
+struct Timing {
+    wall: f64,
+    cpu: Option<f64>,
+    calls: u64,
+}
+
+/// Calls `body` for `budget` of wall time, after a warm-up of a tenth of
+/// it. The CPU figure leaves out the time the thread waited for a CPU,
+/// which on a loaded machine is most of the noise in the wall figure.
+fn time(body: &mut dyn FnMut(), budget: Duration) -> Timing {
     let warm_up = Instant::now();
     while warm_up.elapsed() < budget / 10 {
         body();
     }
     let excluded_before = excluded_nanos();
+    let cpu_before = on_cpu_nanos();
     let start = Instant::now();
     let mut calls = 0u64;
     while calls == 0 || start.elapsed() < budget {
@@ -70,8 +93,18 @@ fn time(body: &mut dyn FnMut(), budget: Duration) -> (f64, u64) {
         calls += 1;
     }
     let elapsed = start.elapsed().as_nanos() as f64;
+    let cpu = on_cpu_nanos()
+        .zip(cpu_before)
+        .map(|(after, before)| (after - before) as f64);
     let excluded = (excluded_nanos() - excluded_before) as f64;
-    ((elapsed - excluded) / calls as f64, calls)
+    // Excluded work is timed by the wall clock alone, so the CPU figure
+    // drops the same share of its total.
+    let kept = (elapsed - excluded) / elapsed;
+    Timing {
+        wall: (elapsed - excluded) / calls as f64,
+        cpu: cpu.map(|cpu| cpu * kept / calls as f64),
+        calls,
+    }
 }
 
 fn find(name: &str) -> Result<ops::Op, String> {
@@ -111,8 +144,9 @@ fn run(args: &[String]) -> Result<(), String> {
             for name in &args[2..] {
                 let op = find(name)?;
                 let mut body = (op.build)();
-                let (nanos, calls) = time(&mut *body, budget);
-                println!("{}\t{nanos:.1}\t{calls}", op.name);
+                let timing = time(&mut *body, budget);
+                let cpu = timing.cpu.map_or("-".into(), |cpu| format!("{cpu:.1}"));
+                println!("{}\t{:.1}\t{}\t{cpu}", op.name, timing.wall, timing.calls);
                 black_box(&body);
             }
             Ok(())

@@ -15,13 +15,16 @@ Usage: python3 -I scripts/perf.py COMMAND [options]
             that the gate fails on it.
   compare   Time every operation in the default build, the x86-64-v3 build,
             and `openssl speed`, interleaved, pinned to one core, the minimum
-            of --runs runs. Options: --seconds S, --runs N, --filter TEXT,
-            --core C, --openssl PATH.
+            of --runs runs, by time on a CPU (compare.tsv) and by the wall
+            clock with `openssl speed -elapsed` (compare-wall.tsv). Options:
+            --seconds S, --runs N, --filter TEXT, --core C, --openssl PATH.
   tls       Time TLS handshakes over loopback TCP: each role's CPU time per
             handshake, oxi-ssl against `openssl s_server` and `s_time`.
             Options: --seconds S, --runs N, --openssl PATH.
   cli       Time command lines of the oxi-ssl and openssl binaries.
             Options: --runs N, --openssl PATH.
+  ab        Time two harness builds against each other, A and B
+            alternating: --base PATH --new PATH, --filter TEXT, --runs N.
   table     Print the markdown table of docs/PERFORMANCE.md from the results
             of compare, tls, and cli.
 
@@ -261,13 +264,49 @@ def selftest(args):
 # ------------------------------------------------------- wall-clock timing
 
 
+COLUMNS = ("default", "native", "openssl")
+
+
+class Results:
+    """Every run's figure per operation and column, and the load average
+    beside each. Writes the minimum and the spread (largest over smallest,
+    less one) of each column."""
+
+    def __init__(self):
+        self.rows = {}
+
+    def row(self, name, size=0):
+        return self.rows.setdefault(name, {"bytes": size, "loads": [], **{c: [] for c in COLUMNS}})
+
+    def add(self, name, column, value):
+        if value is not None and value > 0:
+            self.row(name)[column].append(value)
+
+    def note_load(self, name):
+        self.row(name)["loads"].append(load())
+
+    def write(self, path):
+        OUT.mkdir(parents=True, exist_ok=True)
+        header = ["operation", "bytes"] + [f"{c}_ns" for c in COLUMNS] + [f"{c}_spread" for c in COLUMNS]
+        lines = ["\t".join(header + ["load_min", "load_max"])]
+        for name, row in self.rows.items():
+            best = [f"{min(row[c]):.1f}" if row[c] else "-" for c in COLUMNS]
+            spread = [f"{max(row[c]) / min(row[c]) - 1:.3f}" if row[c] else "-" for c in COLUMNS]
+            loads = row["loads"] or [load()]
+            lines.append("\t".join([name, str(row["bytes"])] + best + spread
+                                   + [f"{min(loads):.1f}", f"{max(loads):.1f}"]))
+        path.write_text("\n".join(lines) + "\n")
+
+
 def pinned(core, command):
     return ["taskset", "-c", str(core)] + command
 
 
-def openssl_speed(openssl, core, seconds, args):
-    """Runs `openssl speed`; returns {kind: [values]} from its -mr lines."""
-    command = pinned(core, [openssl, "speed", "-elapsed", "-seconds", str(seconds), "-mr"] + args.split())
+def openssl_speed(openssl, core, seconds, args, elapsed):
+    """Runs `openssl speed`, timing by the wall clock with `elapsed` and by
+    user CPU time without; returns {kind: [values]} from its -mr lines."""
+    timing = ["-elapsed"] if elapsed else []
+    command = pinned(core, [openssl, "speed"] + timing + ["-seconds", str(seconds), "-mr"] + args.split())
     out = subprocess.run(command, capture_output=True, text=True, stdin=subprocess.DEVNULL)
     figures = {}
     for line in out.stdout.splitlines():
@@ -278,9 +317,16 @@ def openssl_speed(openssl, core, seconds, args):
 
 
 def time_ours(harness, core, seconds, names):
+    """Nanoseconds per call of each operation, {name: {"wall": ns, "cpu":
+    ns}}: by the wall clock, as `openssl speed -elapsed` counts, and by the
+    time the thread spent on a CPU, as `openssl speed` counts without it."""
     command = pinned(core, [str(harness), "time", str(seconds)] + names)
     out = subprocess.run(command, capture_output=True, text=True, check=True)
-    return {name: float(ns) for name, ns, _ in (line.split("\t") for line in out.stdout.splitlines())}
+    figures = {}
+    for line in out.stdout.splitlines():
+        name, wall_ns, _, cpu_ns = line.split("\t")
+        figures[name] = {"wall": float(wall_ns), "cpu": float(cpu_ns) if cpu_ns != "-" else None}
+    return figures
 
 
 def wall(command, stdin=subprocess.DEVNULL):
@@ -314,45 +360,68 @@ def compare(args):
     for op in ops:
         key = op["openssl"].split("=>")[0].strip() if op["openssl"].startswith("speed") else op["name"]
         groups.setdefault(key, []).append(op)
-    best = {op["name"]: {"default": None, "native": None, "openssl": None, "loads": []} for op in ops}
-
-    def keep(name, column, value):
-        if value is not None and value > 0:
-            old = best[name][column]
-            best[name][column] = value if old is None else min(old, value)
+    # Two tables: time on a CPU, which leaves out waiting for one, and
+    # wall-clock time, as `openssl speed -elapsed` counts.
+    results = {"cpu": Results(), "wall": Results()}
+    for table in results.values():
+        for op in ops:
+            table.row(op["name"], op["bytes"])
 
     for run in range(args.runs):
         for number, (key, members) in enumerate(groups.items(), 1):
             names = [op["name"] for op in members]
-            best[names[0]]["loads"].append(load())
             for column, harness in (("default", default), ("native", native)):
-                for name, ns in time_ours(harness, args.core, args.seconds, names).items():
-                    keep(name, column, ns)
+                for name, figures in time_ours(harness, args.core, args.seconds, names).items():
+                    for clock in ("cpu", "wall"):
+                        results[clock].add(name, column, figures[clock])
             spec = members[0]["openssl"]
             if spec.startswith("speed"):
-                figures = openssl_speed(args.openssl, args.core, max(1, round(args.seconds)), key[len("speed"):])
-                for op in members:
-                    kind, field = op["openssl"].split("=>")[1].strip().split(":")
-                    values = figures.get(kind, [])
-                    if int(field) < len(values) and values[int(field)] > 0:
-                        rate = values[int(field)]
-                        keep(op["name"], "openssl", (op["bytes"] if kind == "F" else 1) / rate * 1e9)
+                for clock in ("cpu", "wall"):
+                    figures = openssl_speed(args.openssl, args.core, max(1, round(args.seconds)),
+                                            key[len("speed"):], clock == "wall")
+                    for op in members:
+                        kind, field = op["openssl"].split("=>")[1].strip().split(":")
+                        values = figures.get(kind, [])
+                        if int(field) < len(values) and values[int(field)] > 0:
+                            rate = values[int(field)]
+                            results[clock].add(op["name"], "openssl",
+                                               (op["bytes"] if kind == "F" else 1) / rate * 1e9)
             elif spec.startswith("cli"):
-                keep(names[0], "openssl", openssl_cli(args.openssl, args.core, spec, files))
+                # A command line's own time on a CPU is not taken apart from
+                # its wall time here; both tables carry the wall figure.
+                ns = openssl_cli(args.openssl, args.core, spec, files)
+                for clock in ("cpu", "wall"):
+                    results[clock].add(names[0], "openssl", ns)
             for name in names:
-                best[name]["loads"].append(load())
+                for table in results.values():
+                    table.note_load(name)
             if number % 10 == 0:
                 log(f"run {run + 1}/{args.runs}: {number}/{len(groups)} groups, load {load():.1f}")
     path = OUT / "compare.tsv"
-    with path.open("w") as out:
-        out.write("operation\tbytes\tdefault_ns\tnative_ns\topenssl_ns\tload_min\tload_max\n")
-        for op in ops:
-            row = best[op["name"]]
-            cells = [f"{row[c]:.1f}" if row[c] else "-" for c in ("default", "native", "openssl")]
-            loads = row["loads"] or [load()]
-            out.write(f"{op['name']}\t{op['bytes']}\t" + "\t".join(cells)
-                      + f"\t{min(loads):.1f}\t{max(loads):.1f}\n")
+    results["cpu"].write(path)
+    results["wall"].write(OUT / "compare-wall.tsv")
     print(f"compare: {len(ops)} operations written to {path.relative_to(ROOT)}")
+    return 0
+
+
+def ab(args):
+    """Times two harness builds against each other, alternating A and B."""
+    harnesses = {"A": pathlib.Path(args.base), "B": pathlib.Path(args.new)}
+    names = [op["name"] for op in operations(harnesses["A"]) if matches(op, args.filter)]
+    runs = {name: {"A": [], "B": []} for name in names}
+    loads = []
+    for _ in range(args.runs):
+        for side in ("A", "B"):
+            for name, figures in time_ours(harnesses[side], args.core, args.seconds, names).items():
+                runs[name][side].append(figures["cpu"] or figures["wall"])
+        loads.append(load())
+    print(f"A = {args.base}\nB = {args.new}\n{args.runs} alternating runs of {args.seconds} s per side, "
+          f"core {args.core}, time on a CPU, load {min(loads):.1f} to {max(loads):.1f}")
+    print("operation\tA min\tA median\tB min\tB median\tA/B by min\tA/B by median")
+    for name in names:
+        a, b = sorted(runs[name]["A"]), sorted(runs[name]["B"])
+        print(f"{name}\t{human(a[0])}\t{human(a[len(a) // 2])}\t{human(b[0])}\t{human(b[len(b) // 2])}"
+              f"\t{a[0] / b[0]:.2f}\t{a[len(a) // 2] / b[len(b) // 2]:.2f}")
     return 0
 
 
@@ -453,11 +522,7 @@ def tls(args):
             configs.append({"name": name, "version": version, "group": group, "cert": cert, "key": key,
                             "suite": suite})
     server_core, client_core = args.core, args.client_core
-    results = {}
-
-    def keep(name, column, value):
-        old = results.setdefault(name, {}).get(column)
-        results[name][column] = value if old is None else min(old, value)
+    results = Results()
 
     def openssl_server(config, port):
         command = [args.openssl, "s_server", "-accept", f"127.0.0.1:{port}", "-cert", config["cert"],
@@ -486,7 +551,7 @@ def tls(args):
                     stop(server)
                 handshakes = s_time_count(out)
                 if handshakes:
-                    keep(f"tls/{name}/server", column, used / handshakes * 1e9)
+                    results.add(f"tls/{name}/server", column, used / handshakes * 1e9)
             # Client role: each client against one server, openssl s_server.
             port = free_port()
             server = openssl_server(config, port)
@@ -496,26 +561,20 @@ def tls(args):
                                             str(args.seconds)], client_core, args.seconds + 60)
                     handshakes = int(out.strip() or 0)
                     if handshakes:
-                        keep(f"tls/{name}/client", column, used / handshakes * 1e9)
+                        results.add(f"tls/{name}/client", column, used / handshakes * 1e9)
                 out, used = client_cpu(s_time(args.openssl, config, port, args.seconds, True), client_core,
                                        args.seconds + 60)
                 handshakes = s_time_count(out)
                 if handshakes:
-                    keep(f"tls/{name}/client", "openssl", used / handshakes * 1e9)
+                    results.add(f"tls/{name}/client", "openssl", used / handshakes * 1e9)
             finally:
                 stop(server)
             for role in ("client", "server"):
-                results.setdefault(f"tls/{name}/{role}", {}).setdefault("loads", []).append(load())
+                results.note_load(f"tls/{name}/{role}")
             log(f"run {run + 1}/{args.runs}: {name}, load {load():.1f}")
     path = OUT / "tls.tsv"
-    OUT.mkdir(parents=True, exist_ok=True)
-    with path.open("w") as out:
-        out.write("operation\tbytes\tdefault_ns\tnative_ns\topenssl_ns\tload_min\tload_max\n")
-        for name, row in results.items():
-            cells = [f"{row[c]:.1f}" if row.get(c) else "-" for c in ("default", "native", "openssl")]
-            loads = row.get("loads") or [load()]
-            out.write(f"{name}\t0\t" + "\t".join(cells) + f"\t{min(loads):.1f}\t{max(loads):.1f}\n")
-    print(f"tls: {len(results)} rows written to {path.relative_to(ROOT)}")
+    results.write(path)
+    print(f"tls: {len(results.rows)} rows written to {path.relative_to(ROOT)}")
     return 0
 
 
@@ -544,7 +603,7 @@ COMMANDS = [
     ("pkeyutl -sign ML-DSA-65", "pkeyutl -sign -rawin -inkey {keys}/ML-DSA-65/priv.pem -in {small} -out {null}"),
     ("pkeyutl -sign SLH-DSA-SHA2-128s", "pkeyutl -sign -rawin -inkey {keys}/SLH-DSA-SHA2-128s/priv.pem -in {small} -out {null}"),
     ("dgst -sha256 -sign RSA-2048", "dgst -sha256 -sign {keys}/RSA-2048/priv.pem -out {null} {small}"),
-    ("dgst -sha256 -sign P-256", "dgst -sha256 -sign {keys}/P-256/priv.pem -out {null} {small}"),
+    ("pkeyutl -sign P-256", "pkeyutl -sign -rawin -digest sha256 -inkey {keys}/P-256/priv.pem -in {small} -out {null}"),
 ]
 
 
@@ -558,24 +617,19 @@ def cli(args):
     small = OUT / "small.bin"
     small.write_bytes(bytes(range(64)))
     files.update(small=str(small), null=os.devnull, keys=str(KEYS))
-    results = {label: {"loads": []} for label, _ in COMMANDS}
+    results = Results()
     for run in range(args.runs):
         for label, template in COMMANDS:
             arguments = template.format(**files).split()
             for column, binary in binaries.items():
-                seconds = wall(pinned(args.core, [str(binary)] + arguments))
-                old = results[label].get(column)
-                results[label][column] = seconds if old is None else min(old, seconds)
-            results[label]["loads"].append(load())
+                try:
+                    results.add(f"cli/{label}", column, wall(pinned(args.core, [str(binary)] + arguments)) * 1e9)
+                except subprocess.CalledProcessError:
+                    log(f"failed: {column} {label}")
+            results.note_load(f"cli/{label}")
         log(f"run {run + 1}/{args.runs}, load {load():.1f}")
     path = OUT / "cli.tsv"
-    with path.open("w") as out:
-        out.write("operation\tbytes\tdefault_ns\tnative_ns\topenssl_ns\tload_min\tload_max\n")
-        for label, _ in COMMANDS:
-            row = results[label]
-            cells = [f"{row[c] * 1e9:.1f}" for c in ("default", "native", "openssl")]
-            out.write(f"cli/{label}\t0\t" + "\t".join(cells)
-                      + f"\t{min(row['loads']):.1f}\t{max(row['loads']):.1f}\n")
+    results.write(path)
     print(f"cli: {len(COMMANDS)} rows written to {path.relative_to(ROOT)}")
     return 0
 
@@ -606,7 +660,7 @@ def table(args):
             rows += [line.split("\t") for line in lines]
     print("| Operation | Default | x86-64-v3 | OpenSSL 4.1.1 | Ratio | Load |")
     print("|---|---|---|---|---|---|")
-    for name, size, default, native, openssl, load_min, load_max in rows:
+    for name, size, default, native, openssl, _, _, _, load_min, load_max in rows:
         size = int(size)
 
         def cell(value):
@@ -638,10 +692,17 @@ def main():
         command.add_argument("--client-core", type=int, default=11)
         command.add_argument("--filter", action="append", default=[])
         command.add_argument("--openssl", default=os.environ.get("OPENSSL", DEFAULT_OPENSSL))
+    command = sub.add_parser("ab")
+    command.add_argument("--base", required=True)
+    command.add_argument("--new", required=True)
+    command.add_argument("--runs", type=int, default=7)
+    command.add_argument("--seconds", type=float, default=1.0)
+    command.add_argument("--core", type=int, default=13)
+    command.add_argument("--filter", action="append", default=[])
     sub.add_parser("table")
     args = parser.parse_args()
     handlers = {"gate": gate, "record": record, "selftest": selftest, "compare": compare,
-                "tls": tls, "cli": cli, "table": table}
+                "tls": tls, "cli": cli, "ab": ab, "table": table}
     return handlers[args.command](args)
 
 
