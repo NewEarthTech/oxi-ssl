@@ -1177,3 +1177,139 @@ fn issue(
         Stop(1)
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use oxi_ssl::x509::Certificate;
+
+    use crate::commands::testing::run;
+
+    const FILES: &str = "../../rust/app-cases/files";
+
+    fn file(path: &str) -> String {
+        format!("{FILES}/{path}")
+    }
+
+    fn now() -> i64 {
+        super::shared::now()
+    }
+
+    /// A self-signed certificate `req -x509` makes with `extra`.
+    fn certificate(extra: &[&str]) -> Certificate {
+        let key = file("keys/ED25519.pem");
+        let mut args = vec!["req", "-x509", "-key", &key, "-subj", "/CN=t"];
+        args.extend_from_slice(extra);
+        let (code, out, err) = run(&args, b"");
+        assert_eq!(code, 0, "{err}");
+        Certificate::from_pem(out.as_bytes()).unwrap_or_else(|error| panic!("{error:?}: {out}"))
+    }
+
+    fn unix(time: &oxi_ssl::x509::Time) -> i64 {
+        super::shared::unix_of(&time.date_time())
+    }
+
+    // The corpus cannot see the time, so the dates a certificate gets
+    // without -not_before and -not_after are checked here.
+    #[test]
+    fn days_count_from_now_and_default_to_30() {
+        for (days, extra) in [
+            (30, vec!["-set_serial", "1"]),
+            (10, vec!["-set_serial", "1", "-days", "10"]),
+            (
+                2,
+                vec![
+                    "-set_serial",
+                    "1",
+                    "-days",
+                    "2",
+                    "-not_before",
+                    "20260101000000Z",
+                ],
+            ),
+        ] {
+            let before = now();
+            let validity = *certificate(&extra).validity();
+            let after = now();
+            let end = unix(&validity.not_after);
+            assert!(
+                (before + days * 86_400..=after + days * 86_400).contains(&end),
+                "{days} days: {end}"
+            );
+            if extra.contains(&"-not_before") {
+                assert_eq!(unix(&validity.not_before), 1_767_225_600);
+            } else {
+                assert!((before..=after).contains(&unix(&validity.not_before)));
+            }
+        }
+    }
+
+    #[test]
+    fn today_is_now() {
+        let before = now();
+        let validity = *certificate(&["-set_serial", "1", "-not_before", "today"]).validity();
+        assert!((before..=now()).contains(&unix(&validity.not_before)));
+    }
+
+    // The corpus's rand normalizer cannot see a random serial either.
+    #[test]
+    fn a_serial_without_set_serial_is_random_and_positive() {
+        let first = certificate(&[]).serial_number().clone();
+        let second = certificate(&[]).serial_number().clone();
+        assert!(first.is_positive() && second.is_positive());
+        assert!(first.as_bytes().len() >= 15, "{:?}", first.as_bytes());
+        assert_ne!(first, second);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_new_key_is_written_for_its_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("oxi-ssl-req-keyout-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let key = dir.join("k.pem").display().to_string();
+        let (code, _, err) = run(
+            &[
+                "req", "-newkey", "ED25519", "-noenc", "-keyout", &key, "-subj", "/CN=k", "-noout",
+            ],
+            b"",
+        );
+        let mode = std::fs::metadata(&key).map(|meta| meta.permissions().mode() & 0o777);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!((code, mode.ok()), (0, Some(0o600)), "{err}");
+    }
+
+    #[test]
+    fn an_encrypted_new_key_opens_with_its_passphrase() {
+        let dir = std::env::temp_dir().join(format!("oxi-ssl-req-enc-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let key = dir.join("k.pem").display().to_string();
+        let (code, out, err) = run(
+            &[
+                "req",
+                "-newkey",
+                "ML-DSA-44",
+                "-passout",
+                "pass:abcd",
+                "-keyout",
+                &key,
+                "-subj",
+                "/CN=e",
+                "-pubkey",
+                "-noout",
+            ],
+            b"",
+        );
+        assert_eq!(code, 0, "{err}");
+        let text = std::fs::read_to_string(&key).unwrap_or_default();
+        let (opened, public, _) = run(
+            &["pkey", "-in", &key, "-passin", "pass:abcd", "-pubout"],
+            b"",
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(
+            text.starts_with("-----BEGIN ENCRYPTED PRIVATE KEY-----"),
+            "{text}"
+        );
+        assert_eq!((opened, public), (0, out));
+    }
+}

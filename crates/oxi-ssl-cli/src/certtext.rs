@@ -1771,10 +1771,44 @@ pub fn time_text(time: &Time, format: DateFormat) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        Form, GeneralName, Shape, distribution_points, edi_party_name, general_name_text,
+        CertOpt, Form, GeneralName, Shape, distribution_points, edi_party_name, general_name_text,
         integer_decimal, ip_text, name_constraints,
     };
     use oxi_ssl::asn1::Tag;
+
+    // As the oracle's -certopt and -reqopt read a list: words in any case,
+    // values after `:` ignored, and a list with an empty item or value
+    // taken as nothing at all.
+    #[test]
+    fn option_lists_read_as_the_oracles() {
+        fn applied(text: &str) -> Result<CertOpt, &str> {
+            let mut opt = CertOpt::default();
+            opt.apply(text).map(|()| opt)
+        }
+        let version = CertOpt {
+            no_version: true,
+            ..CertOpt::default()
+        };
+        for text in ["NO_Version", " no_version ", "no_version:x"] {
+            assert_eq!(applied(text), Ok(version), "{text}");
+        }
+        for text in [
+            "",
+            "  ",
+            ",",
+            "no_version,",
+            "no_version,,no_serial",
+            "no_version:",
+            ":x",
+        ] {
+            assert_eq!(applied(text), Ok(CertOpt::default()), "{text}");
+        }
+        assert_eq!(applied("no_version,bogus"), Err("bogus"));
+        assert_eq!(
+            applied("no_attributes").map(|opt| opt.no_attributes),
+            Ok(true)
+        );
+    }
 
     #[test]
     fn integers_print_in_decimal_at_any_size() {
