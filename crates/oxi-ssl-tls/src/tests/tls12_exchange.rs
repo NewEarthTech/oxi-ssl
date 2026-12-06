@@ -342,7 +342,6 @@ fn a_certificate_request_in_a_psk_suite_is_unexpected_message() {
     for suite in [
         Tls12CipherSuite::PskAes128GcmSha256,
         Tls12CipherSuite::EcdhePskAes128CbcSha,
-        Tls12CipherSuite::RsaPskAes128CbcSha,
     ] {
         let (mut client, flight) = first_flight(pair_for(suite, key_for(suite), true), 272);
         let done = kinds(&flight).len() - 1;
@@ -420,42 +419,55 @@ fn a_session_ticket_extension_not_asked_for_or_not_empty_is_refused() {
 }
 
 #[test]
-fn a_server_asks_for_no_client_certificate_in_a_psk_suite() {
-    // A pre-shared key authenticates the client (RFC 4279 §2): a server
-    // set to require a certificate sends no CertificateRequest in the PSK
-    // suites, and the handshake completes without one.
+fn a_server_asks_for_a_client_certificate_in_rsa_psk_only_of_the_psk_suites() {
+    // A pre-shared key alone authenticates the client in PSK and ECDHE_PSK
+    // (RFC 4279 §2): a server set to require a certificate sends no
+    // CertificateRequest there, and the handshake completes without one.
+    // RSA_PSK asks, as OpenSSL's server does, with or without a hint.
     let (_, verifier) = super::identity(p256_key(300), 4);
-    for suite in [
-        Tls12CipherSuite::PskAes128GcmSha256,
-        Tls12CipherSuite::EcdhePskAes128CbcSha,
-        Tls12CipherSuite::RsaPskAes128CbcSha,
+    for (suite, hint) in [
+        (Tls12CipherSuite::PskAes128GcmSha256, false),
+        (Tls12CipherSuite::EcdhePskAes128CbcSha, false),
+        (Tls12CipherSuite::RsaPskAes128CbcSha, false),
+        (Tls12CipherSuite::RsaPskAes128CbcSha, true),
     ] {
+        let rsa_psk = suite.key_exchange() == crate::Tls12KeyExchange::RsaPsk;
+        let client_certified = super::identity(p256_key(300), 4).0;
         let pair = pair_with(
             key_for(suite),
             |c| {
                 c.protocol_versions(TLS12)
                     .tls12_cipher_suites(&[suite])
                     .psk(test_psk())
+                    .client_certificate(client_certified)
             },
             |s| {
-                s.protocol_versions(TLS12)
+                let s = s
+                    .protocol_versions(TLS12)
                     .tls12_cipher_suites(&[suite])
                     .psk(test_psk())
                     .client_auth(crate::ClientAuth::Required(alloc::sync::Arc::clone(
                         &verifier,
-                    )))
+                    )));
+                if hint {
+                    s.psk_identity_hint(b"hint")
+                } else {
+                    s
+                }
             },
         );
         let (mut client, mut server, _) = connect(pair, 301);
         server.receive(&client.take_output(), NOW).expect("hello");
         let flight = server.take_output();
-        assert!(
-            !kinds(&flight).contains(&kind::CERTIFICATE_REQUEST),
-            "{suite:?}"
+        assert_eq!(
+            kinds(&flight).contains(&kind::CERTIFICATE_REQUEST),
+            rsa_psk,
+            "{suite:?} {hint}"
         );
         client.receive(&flight, NOW).expect("the server's flight");
         pump(&mut client, &mut server).expect("handshake");
-        assert!(server.is_connected() && server.peer_certificates().is_empty());
+        assert!(server.is_connected());
+        assert_eq!(server.peer_certificates().len(), usize::from(rsa_psk));
     }
 }
 

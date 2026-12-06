@@ -53,10 +53,12 @@ impl Tls12KeyExchange {
         matches!(self, Self::Rsa | Self::RsaPsk)
     }
 
-    /// Whether a server may ask for a client certificate: not in the PSK
-    /// suites, which authenticate the client with the key (RFC 4279 §2).
+    /// Whether a server may ask for a client certificate: in the suites
+    /// where the server presents one, as OpenSSL asks in RSA_PSK too, and
+    /// not in PSK and ECDHE_PSK, which authenticate the client with the key
+    /// alone (RFC 4279 §2).
     pub(crate) const fn allows_client_certificate(self) -> bool {
-        matches!(self, Self::Ecdhe | Self::Rsa)
+        matches!(self, Self::Ecdhe | Self::Rsa | Self::RsaPsk)
     }
 }
 
@@ -606,7 +608,7 @@ mod tests {
             (Kx::Rsa, false, true, false, true, true),
             (Kx::Psk, true, false, false, false, false),
             (Kx::EcdhePsk, true, false, true, false, false),
-            (Kx::RsaPsk, true, true, false, true, false),
+            (Kx::RsaPsk, true, true, false, true, true),
         ];
         for (kx, psk, certificate, ecdhe, rsa, client_certificate) in rows {
             assert_eq!(kx.uses_psk(), psk, "{kx:?}");

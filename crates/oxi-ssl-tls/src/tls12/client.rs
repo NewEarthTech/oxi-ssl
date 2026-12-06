@@ -7,6 +7,7 @@
 //!   WaitCertificate ─Certificate→ WaitServerKeyExchange (ECDHE, RSA_PSK), WaitRequestOrDone (RSA)
 //!   WaitServerKeyExchange ─ServerKeyExchange→ WaitRequestOrDone
 //!   WaitServerKeyExchange ─ServerHelloDone (PSK, RSA_PSK, no hint)→ WaitTicket or WaitChangeCipherSpec
+//!   WaitServerKeyExchange ─CertificateRequest (RSA_PSK, no hint)→ WaitServerHelloDone
 //!   WaitRequestOrDone ─CertificateRequest→ WaitServerHelloDone
 //!   WaitRequestOrDone, WaitServerHelloDone ─ServerHelloDone→ WaitTicket or WaitChangeCipherSpec,
 //!       after [Certificate,] ClientKeyExchange, [CertificateVerify,] ChangeCipherSpec, Finished
@@ -280,6 +281,17 @@ impl State {
             (Self::ServerKeyExchange(state), kind::SERVER_HELLO_DONE) if state.optional => {
                 let exchange = state.without_hint()?;
                 client_flight(exchange, None, body, encoded, cx)
+            }
+            (Self::ServerKeyExchange(state), kind::CERTIFICATE_REQUEST)
+                if state.optional
+                    && state
+                        .shared
+                        .suite
+                        .key_exchange()
+                        .allows_client_certificate() =>
+            {
+                let exchange = state.without_hint()?;
+                WaitRequestOrDone { exchange }.handle_request(body, encoded)
             }
             (Self::RequestOrDone(state), kind::CERTIFICATE_REQUEST)
                 if state

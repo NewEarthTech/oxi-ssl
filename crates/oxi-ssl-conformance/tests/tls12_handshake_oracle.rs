@@ -763,6 +763,46 @@ fn client_authentication_both_roles() {
             );
             assert!(served.connection.peer_scheme.is_some(), "{tag}");
         }
+        // RSA and RSA_PSK key exchange ask for a certificate too, as
+        // OpenSSL's server does; PSK and ECDHE_PSK do not.
+        for suite in CERTIFIED_CLIENT_SUITES {
+            let client = ECDSA_P384;
+            let tag = format!("client-auth-{}", suite.openssl_name());
+            let uses_psk = suite.key_exchange().uses_psk();
+            let mut args = www12(suite, RSA);
+            args.extend(strings(&["-Verify", "1", "-CAfile"]));
+            args.push(client.pem());
+            let mut config = client_config(RSA)
+                .protocol_versions(TLS12)
+                .tls12_cipher_suites(&[suite])
+                .client_certificate(client.certified());
+            if uses_psk {
+                config = config.psk(psk());
+            }
+            let run = as_client(oracle, &dir, &tag, args, config, get_page);
+            assert!(run.connection.local_scheme.is_some(), "{tag}");
+
+            let mut args = verifying12(RSA);
+            args.extend(cipher_arg(suite));
+            args.extend(client.args());
+            let mut config = server_config(RSA)
+                .tls12_cipher_suites(&[suite])
+                .client_auth(ClientAuth::Required(client.trusted_client()));
+            if uses_psk {
+                args.extend(psk_args());
+                config = config.psk(psk());
+            }
+            let served = as_server(
+                oracle,
+                &dir,
+                &tag,
+                args,
+                config,
+                b"ping\n".to_vec(),
+                ping_pong,
+            );
+            assert!(served.connection.peer_scheme.is_some(), "{tag}");
+        }
         // A required certificate the client does not send: handshake_failure.
         let (listener, port) = listen();
         let config = Arc::new(
@@ -784,8 +824,19 @@ fn client_authentication_both_roles() {
             oracle.version
         );
     }
-    completed(&found, 2 * clients.len(), test);
+    completed(
+        &found,
+        2 * clients.len() + 2 * CERTIFIED_CLIENT_SUITES.len(),
+        test,
+    );
 }
+
+/// The suites of RSA and RSA_PSK key exchange whose servers ask for a
+/// client certificate in `client_authentication_both_roles`.
+const CERTIFIED_CLIENT_SUITES: [Tls12CipherSuite; 2] = [
+    Tls12CipherSuite::RsaAes128GcmSha256,
+    Tls12CipherSuite::RsaPskAes256CbcSha384,
+];
 
 /// The TLS error inside an `io::Error` from [`Stream`].
 fn tls_error(error: &std::io::Error) -> Option<Error> {
