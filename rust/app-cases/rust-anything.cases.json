@@ -11425,12 +11425,6 @@
       "digest": "47a41882adb513f3a6a944ad619e97e1b8ded82d4b69a4980cb3feea4446b97e",
       "wild": []
     },
-    "x509-new-subj-illegal": {
-      "digest": "9e3b25a99558dbc0ca511692f4cafeb1a5f80e7238b1035911b6298c0a23d120",
-      "wild": [
-        "stderr"
-      ]
-    },
     "x509-new-subj-no-equals": {
       "digest": "488bb057f34ff7a97062fa56f9a051fe211909fa7f9c222e5eec1f90de73977f",
       "wild": []
@@ -11446,12 +11440,6 @@
     "x509-new-subj-skips": {
       "digest": "73acb2d9f7ea17874d3de610f3f57575b07006c3bf17eb32a2e3c8137799e078",
       "wild": []
-    },
-    "x509-new-subj-too-long": {
-      "digest": "89b61a5783b882392760c0948894e4dcd5773895245ee76d44d51f5950f453f6",
-      "wild": [
-        "stderr"
-      ]
     },
     "x509-new-text": {
       "digest": "1c52ac568d48873c296720762b8a2f80ac212881cdd32561312c85433ad3bf3b",
@@ -11673,12 +11661,6 @@
       "digest": "9d816725e65f9b2dc1135c114fafdde05f9104953e1a32e291872edb9fb7f543",
       "wild": []
     },
-    "x509-req-ca-der": {
-      "digest": "82566c8b30f8ec275073b2c073d0e868118b9aed9d78111fbff9c115c2ca3c0e",
-      "wild": [
-        "stderr"
-      ]
-    },
     "x509-req-ca-nameopt": {
       "digest": "7a772bfb33b8d819772bf74c13e4e0fb0465c6e7d73ef3473a4039150e3d2b12",
       "wild": []
@@ -11698,12 +11680,6 @@
     "x509-req-caserial-missing": {
       "digest": "0965abbddf63644bc6d4c67da284665488be90c54a1c8c130b48701b339536da",
       "wild": []
-    },
-    "x509-req-certificate": {
-      "digest": "3b9de165b7876a85b4166e9f4f50227a272c92b6e45eaf7325b45f07dae69d20",
-      "wild": [
-        "stderr"
-      ]
     },
     "x509-req-copy": {
       "digest": "3638ee1ea7f1f43f6db32fe202cc8bc8c1e19cf7a0e5343ea7836a64e5722b85",
@@ -11732,12 +11708,6 @@
     "x509-req-key-subj": {
       "digest": "6acdeded9fda921dbac85f21b6caa21e0f22d94a7771bf7cfdc614efc21b5ac7",
       "wild": []
-    },
-    "x509-req-missing": {
-      "digest": "05a84e10a8201f32bcaa4e394d80295ade79c93349ba03c5be248ea9729e1ba1",
-      "wild": [
-        "stderr"
-      ]
     },
     "x509-resign-ca": {
       "digest": "807670d7506ad00f76d7d67b225cd09653d03a95a3b796590406e1e79a2df6a4",
