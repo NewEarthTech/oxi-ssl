@@ -249,7 +249,11 @@ mod tests {
     #[test]
     fn lengths_up_to_two_to_the_36_bytes() {
         assert_eq!(MAX_LEN, 1 << 36);
-        let max = 1usize << 36;
+        let Ok(max) = usize::try_from(MAX_LEN) else {
+            // No length a 32-bit usize holds reaches the cap.
+            assert_eq!(check_lengths(usize::MAX, usize::MAX), Ok(()));
+            return;
+        };
         assert_eq!(check_lengths(max, max), Ok(()));
         assert_eq!(check_lengths(max + 1, 0), Err(Error::MessageTooLong));
         assert_eq!(check_lengths(0, max + 1), Err(Error::MessageTooLong));

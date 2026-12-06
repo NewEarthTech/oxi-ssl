@@ -16,7 +16,7 @@ use oxi_ssl_rand::Rng;
 use oxi_ssl_rand::SystemRng;
 use zeroize::Zeroizing;
 
-use crate::dh_der::{self, DhParameters, DhPrivate, DhPublic, Pkcs3, X942};
+use crate::dh_der::{self, DhForm, DhParameters, Pkcs3, X942};
 use crate::ec_der::{self, PointFormat};
 use crate::ml::{self, Chosen, SeededKey};
 use crate::rsa_der;
@@ -276,8 +276,8 @@ impl PrivateKey {
             let parameters = dh_parameters(algorithm, &info.algorithm, depth, options)?;
             return Ok(
                 match dh_der::decode_private_key(parameters, info.private_key, depth)? {
-                    DhPrivate::Pkcs3(key) => Self::Dh(key),
-                    DhPrivate::X942(key) => Self::Dhx(key),
+                    DhForm::Pkcs3(key) => Self::Dh(key),
+                    DhForm::X942(key) => Self::Dhx(key),
                 },
             );
         }
@@ -843,10 +843,14 @@ impl From<RsaPrivateKey> for PrivateKey {
 }
 
 /// A DH key with PKCS #3 parameters and no privateValueLength, as `genpkey
-/// -algorithm DH` writes.
+/// -algorithm DH` writes, or a DHX key with X9.42 parameters when the key's
+/// carry a `q` that is no named group's, which PKCS #3 would drop.
 impl From<dh::PrivateKey> for PrivateKey {
     fn from(key: dh::PrivateKey) -> Self {
-        Self::Dh(Pkcs3::new(key))
+        match DhForm::of(key) {
+            DhForm::Pkcs3(key) => Self::Dh(key),
+            DhForm::X942(key) => Self::Dhx(key),
+        }
     }
 }
 
@@ -975,8 +979,8 @@ impl PublicKey {
             let options = DecodeOptions::default();
             let parameters = dh_parameters(algorithm, &spki.algorithm, depth, &options)?;
             return Ok(match dh_der::decode_public_key(parameters, bytes, depth)? {
-                DhPublic::Pkcs3(key) => Self::Dh(key),
-                DhPublic::X942(key) => Self::Dhx(key),
+                DhForm::Pkcs3(key) => Self::Dh(key),
+                DhForm::X942(key) => Self::Dhx(key),
             });
         }
         let parameters = Parameters::decode(algorithm, &spki.algorithm, depth)?;
@@ -1224,10 +1228,15 @@ impl From<RsaPublicKey> for PublicKey {
     }
 }
 
-/// A DH key with PKCS #3 parameters.
+/// A DH key with PKCS #3 parameters, or a DHX key with X9.42 parameters
+/// when the key's carry a `q` that is no named group's, which PKCS #3 would
+/// drop.
 impl From<dh::PublicKey> for PublicKey {
     fn from(key: dh::PublicKey) -> Self {
-        Self::Dh(Pkcs3::new(key))
+        match DhForm::of(key) {
+            DhForm::Pkcs3(key) => Self::Dh(key),
+            DhForm::X942(key) => Self::Dhx(key),
+        }
     }
 }
 

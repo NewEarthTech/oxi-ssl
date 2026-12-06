@@ -1,0 +1,6 @@
+verify/xp/chain/ed448/leaf.pem: OK
+Chain:
+depth=0: C=US, O=oxi-ssl, CN=chain-ed448-leaf (untrusted)
+depth=1: C=US, O=oxi-ssl, CN=chain-ed448-int (untrusted)
+depth=2: C=US, O=oxi-ssl, CN=chain-ed448-root
+[..]

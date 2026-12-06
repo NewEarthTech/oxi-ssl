@@ -9,6 +9,7 @@ mod pkey;
 mod pkeyutl;
 mod rand;
 mod random;
+mod verify;
 mod version;
 
 use oxi_ssl::hash::Algorithm;
@@ -57,6 +58,10 @@ pub const STANDARD: &[Command] = &[
     Command {
         name: "rand",
         run: rand::run,
+    },
+    Command {
+        name: "verify",
+        run: verify::run,
     },
     Command {
         name: "version",

@@ -286,7 +286,7 @@ mod tests {
         let (_, out, _) = run(&["list", "-1", "-digest-commands", "-commands"], b"");
         assert!(
             out.starts_with(
-                "dgst\nenc\ngenpkey\nhelp\nlist\npkey\npkeyutl\nrand\nversion\n\nsha1\n"
+                "dgst\nenc\ngenpkey\nhelp\nlist\npkey\npkeyutl\nrand\nverify\nversion\n\nsha1\n"
             ),
             "{out}"
         );

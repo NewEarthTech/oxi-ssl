@@ -200,6 +200,20 @@ pub enum Error {
     /// none; TLS 1.2 has no `certificate_required` alert, so this sends
     /// `handshake_failure`, as OpenSSL does (RFC 5246 §7.4.6).
     NoCertificate,
+    /// A TLS 1.2 resumption without the extended master secret of the
+    /// session it resumes: a ClientHello that offers a session but not the
+    /// extension, or a ServerHello that resumes one without it (RFC 7627
+    /// §5.3). Sends `handshake_failure`, as OpenSSL does.
+    ExtendedMasterSecretRequired,
+    /// A TLS 1.2 server's finite-field group is one the client does not
+    /// take: neither an FFDHE group nor a MODP group of 2048 bits or more
+    /// (RFC 7919 §3 leaves the rest to the client's policy). Sends
+    /// `insufficient_security`, as RFC 7919 §3 says.
+    InsufficientSecurity,
+    /// A peer's finite-field public value is not in `[2, p - 2]`, or not
+    /// in the subgroup of order `q` (SP 800-56A Rev. 3, section
+    /// 5.6.2.3.1). Sends `handshake_failure`, as RFC 7919 §3 and §4 say.
+    InvalidDhPublicKey,
 }
 
 impl Error {
@@ -266,7 +280,11 @@ impl Error {
             Self::TooMuchEarlyData => AlertDescription::UnexpectedMessage,
             Self::KeyUpdateUnavailable => AlertDescription::InternalError,
             Self::InappropriateFallback => AlertDescription::InappropriateFallback,
-            Self::InsecureRenegotiation | Self::NoCertificate => AlertDescription::HandshakeFailure,
+            Self::InsecureRenegotiation
+            | Self::NoCertificate
+            | Self::ExtendedMasterSecretRequired
+            | Self::InvalidDhPublicKey => AlertDescription::HandshakeFailure,
+            Self::InsufficientSecurity => AlertDescription::InsufficientSecurity,
         }
     }
 }
@@ -338,6 +356,11 @@ impl core::fmt::Display for Error {
             Self::InappropriateFallback => "client fell back to a lower version than the server's",
             Self::InsecureRenegotiation => "secure renegotiation not offered or not empty",
             Self::NoCertificate => "client certificate required",
+            Self::ExtendedMasterSecretRequired => {
+                "resumption without the session's extended master secret"
+            }
+            Self::InsufficientSecurity => "server's DH group is not one the client takes",
+            Self::InvalidDhPublicKey => "peer's DH public value out of range or subgroup",
         })
     }
 }
@@ -419,10 +442,13 @@ mod tests {
             (Error::InappropriateFallback, A::InappropriateFallback),
             (Error::InsecureRenegotiation, A::HandshakeFailure),
             (Error::NoCertificate, A::HandshakeFailure),
+            (Error::ExtendedMasterSecretRequired, A::HandshakeFailure),
+            (Error::InsufficientSecurity, A::InsufficientSecurity),
+            (Error::InvalidDhPublicKey, A::HandshakeFailure),
         ];
         for (error, alert) in table {
             assert_eq!(error.alert(), alert, "{error:?}");
         }
-        assert_eq!(table.len(), 62, "a row per variant");
+        assert_eq!(table.len(), 65, "a row per variant");
     }
 }

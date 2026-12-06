@@ -1,0 +1,29 @@
+# The TLS 1.3 key schedule and the secrets that feed it: each stage's
+# HKDF-Extract with the shared secret named, every HKDF-Expand-Label of a
+# secret into a new one, the HMAC of Finished and binder values, the key
+# exchange's shared secret (a hybrid's two parts written into one
+# allocation, on either side), a ticket's plaintext as the PSK enters it,
+# and a new ticket key. Every secret lives in a heap allocation, which the
+# scan counts as secret wherever it is read, so only the shared secret
+# handed to next_stage needs naming. Nothing here may branch on, index
+# by, or divide a secret byte. A TLS 1.2 session's master secret enters
+# its ticket the same way, in Session12::write_body.
+#
+# What the key exchange returns from oxi-ssl-pkey is opaque here: the scan
+# sees an ECDHE public key, or the ML-KEM ciphertext beside its shared
+# secret, as secret, though both go on the wire. server_share and
+# write_public are the functions that write those public outputs, and are
+# named public for that alone; server_share also moves the ML-KEM shared
+# secret into its slot, and branches on nothing of it.
+package oxi-ssl-tls
+scope oxi-ssl-tls/src/
+public server_share
+public write_public
+root 6Secret10next_stage:0
+root 6Secret13expand_secret
+root 11FinishedKey11verify_data
+root 8KeyShare8complete
+root 5group12respond_with
+root 9TicketKey10from_drawn:drawn
+root 12SessionState10write_body
+root 9Session1210write_body

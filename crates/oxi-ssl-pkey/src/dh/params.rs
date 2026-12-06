@@ -28,9 +28,6 @@ pub struct Params {
     g: Uint,
     q: Option<Uint>,
     group: Option<Group>,
-    /// Whether `p = 2 q + 1`, so that the Jacobi symbol decides membership
-    /// of the subgroup of order `q`.
-    safe_prime: bool,
     bits: usize,
 }
 
@@ -88,7 +85,6 @@ impl Params {
         if !bool::from(Uint::one(1).ct_lt(&g) & g.ct_lt(&p_minus_1)) {
             return Err(Error::InvalidGenerator);
         }
-        let mut safe_prime = false;
         if let Some(q) = &q {
             let one = Uint::one(1);
             let in_range = bool::from(one.ct_lt(q) & q.ct_lt(&p) & q.is_odd());
@@ -99,18 +95,12 @@ impl Params {
             if !bool::from(power.ct_eq(&modulus.one())) {
                 return Err(Error::InvalidGenerator);
             }
-            let mut twice = q
-                .resize(p.nlimbs())
-                .map_err(|_| Error::InvalidSubgroupOrder)?;
-            twice.add_assign(q);
-            safe_prime = bool::from(twice.ct_eq(&p_minus_1));
         }
         Ok(Self {
             p: modulus,
             g,
             q,
             group: None,
-            safe_prime,
             bits,
         })
     }
@@ -135,7 +125,6 @@ impl Params {
             g,
             q: Some(q),
             group: Some(group),
-            safe_prime: group.is_safe_prime(),
             bits,
         }
     }
@@ -173,10 +162,17 @@ impl Params {
             .map(|q| to_bytes(q, q.bits_vartime().div_ceil(8)))
     }
 
-    /// Tests `p` and `q` for primality, 64 rounds of Miller-Rabin each, and
-    /// for parameters without `q` that `p` is a safe prime, the checks
-    /// `openssl pkeyparam -check` adds to those [`Params::new`] makes. A
-    /// named group passes without a test.
+    /// Tests `p` and `q` for primality, and for parameters without `q` that
+    /// `p` is a safe prime, the checks `openssl pkeyparam -check` adds to
+    /// those [`Params::new`] makes. A named group passes without a test.
+    ///
+    /// Every value here is public, so the test is variable time
+    /// ([`oxi_ssl_bignum::prime::is_probable_prime_vartime`]): trial division
+    /// by the odd primes below 4096, then up to 64 rounds of Miller-Rabin
+    /// with random bases, stopping at the first that shows a value
+    /// composite. A composite `p` or `q` passes with probability at most
+    /// 2^-128 each, whoever chose it; a prime runs all 64 rounds, which for
+    /// a 10000-bit `p` takes tens of seconds.
     ///
     /// # Errors
     ///
@@ -188,12 +184,12 @@ impl Params {
             return Ok(());
         }
         let mut prime = |value: &Uint| {
-            oxi_ssl_bignum::prime::is_probable_prime(value, &mut *rng)
-                .map(bool::from)
-                .map_err(|err| match err {
+            oxi_ssl_bignum::prime::is_probable_prime_vartime(value, &mut *rng).map_err(|err| {
+                match err {
                     oxi_ssl_bignum::Error::Rng(err) => Error::Rng(err),
                     _ => Error::InvalidModulus,
-                })
+                }
+            })
         };
         if !prime(self.p.modulus())? {
             return Err(Error::InvalidModulus);
@@ -223,8 +219,14 @@ impl Params {
         self.q.as_ref()
     }
 
-    pub(super) fn is_safe_prime(&self) -> bool {
-        self.safe_prime
+    /// Whether these are a named safe-prime group's parameters, whose `p`
+    /// is a known prime `2 q + 1`, so that the Jacobi symbol decides
+    /// membership of the subgroup of order `q` (Euler's criterion). Other
+    /// parameters of that shape are not taken on trust: [`Params::new`]
+    /// never tests `p` for primality, and for a composite `p` the symbol
+    /// can be 1 off the subgroup.
+    pub(super) fn is_safe_prime_group(&self) -> bool {
+        self.group.is_some_and(Group::is_safe_prime)
     }
 
     /// How a private key of `private_bits` bits, or of OpenSSL's default

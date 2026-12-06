@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["verify", "-trusted", "verify/limbo/rfc5280-nc-excluded-ipv4-match/trusted.pem", "-attime", "1780272000", "-purpose", "sslserver", "-verify_ip", "192.0.2.1", "-show_chain", "--", "verify/limbo/rfc5280-nc-excluded-ipv4-match/peer.pem"]
+status.code = 2
+fs.sandbox = true

@@ -245,11 +245,6 @@ impl<'p, S: Suite<N>, const N: usize> Secret<'p, S, N> {
         }
     }
 
-    /// PRF(PK.seed, SK.seed, ADRS), written into `out`.
-    fn prf(&self, adrs: Address, out: &mut Node<N>) {
-        self.public.suite.prf(adrs, self.sk_seed, out);
-    }
-
     /// Algorithm 7, wots_sign, appending len nodes to `sig`: chain i of
     /// the key pair at `adrs` (a WOTS_HASH address) from its secret, PRF of
     /// its WOTS_PRF address, to the position of digit i.
@@ -261,7 +256,7 @@ impl<'p, S: Suite<N>, const N: usize> Secret<'p, S, N> {
         let sk_adrs = adrs.with_kind_and_key_pair(Kind::WotsPrf);
         self.public
             .suite
-            .runs(Some(self.sk_seed), &mut sig[start..], |chain| Run {
+            .runs(Some(self.sk_seed), &mut sig[start..], move |chain| Run {
                 prf: Some(chain_address(sk_adrs, chain)),
                 adrs: chain_address(adrs, chain),
                 first: 0,
@@ -294,12 +289,12 @@ impl<'p, S: Suite<N>, const N: usize> Secret<'p, S, N> {
         let last = (1u32 << p.lg_w) - 1;
         let width = 1usize << height;
         let first = index << height;
-        let key_pair = |chains: usize| first + (chains / len) as u32;
+        let key_pair = move |chains: usize| first + (chains / len) as u32;
         let mut ends = [[0u8; N]; LEAF_GROUP * MAX_LEN];
         let ends = &mut ends[..width * len];
         let wots_adrs = adrs.with_kind(Kind::WotsHash);
         let sk_adrs = adrs.with_kind(Kind::WotsPrf);
-        self.public.suite.runs(Some(self.sk_seed), ends, |at| {
+        self.public.suite.runs(Some(self.sk_seed), ends, move |at| {
             let (mut prf, mut chain) = (sk_adrs, wots_adrs);
             prf.set_key_pair(key_pair(at));
             chain.set_key_pair(key_pair(at));
@@ -359,14 +354,6 @@ impl<'p, S: Suite<N>, const N: usize> Secret<'p, S, N> {
         }
     }
 
-    /// Algorithm 14, fors_skGen, written into `out`. `adrs` is the
-    /// FORS_TREE address of the key pair.
-    fn fors_sk_gen(&self, adrs: Address, index: u32, out: &mut Node<N>) {
-        let mut sk_adrs = adrs.with_kind_and_key_pair(Kind::ForsPrf);
-        sk_adrs.set_tree_index(index);
-        self.prf(sk_adrs, out);
-    }
-
     /// Algorithm 15, fors_node. A subtree of height at most
     /// [`LEAF_GROUP_HEIGHT`] computes its leaves together.
     fn fors_node(&self, index: u32, height: u32, adrs: Address) -> Node<N> {
@@ -391,7 +378,7 @@ impl<'p, S: Suite<N>, const N: usize> Secret<'p, S, N> {
         let sk_adrs = adrs.with_kind_and_key_pair(Kind::ForsPrf);
         self.public
             .suite
-            .runs(Some(self.sk_seed), &mut nodes[..width], |leaf| {
+            .runs(Some(self.sk_seed), &mut nodes[..width], move |leaf| {
                 let leaf = first + leaf as u32;
                 let mut prf = sk_adrs;
                 prf.set_tree_index(leaf);
@@ -415,7 +402,13 @@ impl<'p, S: Suite<N>, const N: usize> Secret<'p, S, N> {
         let mut indices = [0u32; MAX_K];
         base_2b(md, p.a, &mut indices[..k]);
         for (tree, &index) in (0u32..).zip(&indices[..k]) {
-            self.fors_sk_gen(adrs, (tree << p.a) + index, next_node(sig));
+            fors_sk_gen(
+                &self.public.suite,
+                self.sk_seed,
+                adrs,
+                (tree << p.a) + index,
+                next_node(sig),
+            );
             for height in 0..p.a {
                 let sibling = (index >> height) ^ 1;
                 sig.push(self.fors_node((tree << (p.a - height)) + sibling, height, adrs));
@@ -455,6 +448,24 @@ impl<'p, S: Suite<N>, const N: usize> Secret<'p, S, N> {
         self.ht_sign(&pk_fors, tree, leaf, &mut sig);
         sig.into_flattened()
     }
+}
+
+/// Algorithm 14, fors_skGen, written into `out`: PRF of `sk_seed` at the
+/// FORS_PRF address of the key pair of `adrs`, a FORS_TREE address, and leaf
+/// `index`. Out of line, with SK.seed a parameter and the rest public
+/// values, so that the constant-time scan (`scripts/ct-scans/slh-dsa.scan`)
+/// starts at it with SK.seed alone secret.
+#[inline(never)]
+fn fors_sk_gen<S: Suite<N>, const N: usize>(
+    suite: &S,
+    sk_seed: &Node<N>,
+    adrs: Address,
+    index: u32,
+    out: &mut Node<N>,
+) {
+    let mut sk_adrs = adrs.with_kind_and_key_pair(Kind::ForsPrf);
+    sk_adrs.set_tree_index(index);
+    suite.prf(sk_adrs, sk_seed, out);
 }
 
 /// The height of the XMSS and FORS subtrees whose leaves

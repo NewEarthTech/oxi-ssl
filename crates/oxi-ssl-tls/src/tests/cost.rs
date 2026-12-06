@@ -70,7 +70,8 @@ fn many_shares(hello: &[u8]) -> Vec<u8> {
 
 /// The ClientHello in `hello` with a `pre_shared_key` that fills the rest
 /// of its extension block: identities of `ticket_len` bytes, each starting
-/// with the server's ticket key name `name`, so the server tries to open
+/// with the server's ticket key name `name` and carrying the header of a
+/// TLS 1.3 ticket of TLS_AES_128_GCM_SHA256, so the server tries to open
 /// every one, and a 32-byte binder for each. It returns the ClientHello and
 /// how many identities it offers.
 fn many_identities(hello: &[u8], name: [u8; 16], ticket_len: usize) -> (Vec<u8>, usize) {
@@ -81,6 +82,7 @@ fn many_identities(hello: &[u8], name: [u8; 16], ticket_len: usize) -> (Vec<u8>,
         count = room / (2 + ticket_len + 4 + 1 + 32);
         let mut ticket = alloc::vec![0x5a; ticket_len];
         ticket[..16].copy_from_slice(&name);
+        ticket[28..31].copy_from_slice(&[1, 0x13, 0x01]);
         let mut w = Writer::new();
         w.vec16(|w| {
             for index in 0..count {
@@ -135,44 +137,69 @@ fn answer_time(config: &Arc<ServerConfig>, hello: &[u8]) -> Duration {
 /// differently, and still fails long before anything quadratic.
 const BOUND: u32 = 10;
 
-/// The bound for PSK identities long enough that the AES-GCM check of their
-/// bytes is most of the cost; see
-/// `a_client_hello_full_of_psk_identities_costs_about_a_normal_handshake`.
-const LONG_BOUND: u32 = 20;
-
-/// How many interleaved runs each input gets; each keeps its fastest, so
-/// that load on the machine counts against none of them.
+/// How many interleaved runs make one round. Each input keeps its fastest
+/// time over every round, so that load on the machine counts against none
+/// of them.
 const RUNS: usize = 15;
 
-/// The fastest time a fresh server takes to answer `normal`, and each of
-/// `hostile`, in interleaved runs.
-fn fastest_times(
-    config: &Arc<ServerConfig>,
-    normal: &[u8],
-    hostile: &[(String, Vec<u8>, u32)],
-) -> (Duration, Vec<Duration>) {
+/// How long a test may go on looking for a quiet machine. A test stops
+/// after the first round in which every hostile ClientHello is within its
+/// bound, and fails only when [`MIN_ROUNDS`] rounds have run, and this
+/// long, with none in bound: a busy machine slows some runs, or a stretch
+/// of seconds, but not every run of every round for this long, while work
+/// that grows faster than the ClientHello stays over the bound in each. A
+/// round of a normal and a hostile ClientHello takes milliseconds, so a
+/// loaded machine gets hundreds of rounds; a round of the quadratic parser
+/// the bound guards against takes three to seven seconds here, so it fails
+/// after its eight rounds, in half a minute to a minute.
+const PATIENCE: Duration = Duration::from_secs(20);
+
+/// The fewest rounds a test runs before it may fail.
+const MIN_ROUNDS: usize = 8;
+
+/// Held while a cost test times, so that the cost tests, which run in
+/// parallel threads of one process, do not slow one another.
+static TIMING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Times a fresh server answering `normal` and each of `hostile`, in
+/// interleaved runs after one untimed answer of each, round after round
+/// until every hostile ClientHello's fastest time is under its bound times
+/// the normal one's, or [`MIN_ROUNDS`] rounds and [`PATIENCE`] have gone
+/// by. It prints what each
+/// cost and checks the bounds.
+fn check_bounds(config: &Arc<ServerConfig>, normal: &[u8], hostile: &[(String, Vec<u8>, u32)]) {
+    let _alone = TIMING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    answer_time(config, normal);
+    for (_, hello, _) in hostile {
+        answer_time(config, hello);
+    }
     let mut fastest_normal = Duration::MAX;
     let mut fastest = alloc::vec![Duration::MAX; hostile.len()];
-    for _ in 0..RUNS {
-        fastest_normal = fastest_normal.min(answer_time(config, normal));
-        for ((_, hello, _), best) in hostile.iter().zip(&mut fastest) {
-            *best = (*best).min(answer_time(config, hello));
+    let mut rounds = 0;
+    let within = |fastest_normal: Duration, fastest: &[Duration]| {
+        hostile
+            .iter()
+            .zip(fastest)
+            .all(|((_, _, bound), &time)| time < fastest_normal * *bound)
+    };
+    let started = Instant::now();
+    while rounds == 0
+        || (!within(fastest_normal, &fastest)
+            && (rounds < MIN_ROUNDS || started.elapsed() < PATIENCE))
+    {
+        for _ in 0..RUNS {
+            fastest_normal = fastest_normal.min(answer_time(config, normal));
+            for ((_, hello, _), best) in hostile.iter().zip(&mut fastest) {
+                *best = (*best).min(answer_time(config, hello));
+            }
         }
+        rounds += 1;
     }
-    (fastest_normal, fastest)
-}
-
-/// Checks each hostile ClientHello against its bound, a multiple of a
-/// normal ClientHello's time, and prints what it cost.
-fn check_bound(
-    normal: &[u8],
-    fastest_normal: Duration,
-    hostile: &[(String, Vec<u8>, u32)],
-    fastest: &[Duration],
-) {
-    for ((name, hello, bound), &time) in hostile.iter().zip(fastest) {
+    for ((name, hello, bound), &time) in hostile.iter().zip(&fastest) {
         std::eprintln!(
-            "{name}, {} bytes: {time:?}, {:.1} times a normal ClientHello, {} bytes: {fastest_normal:?}",
+            "{name}, {} bytes: {time:?}, {:.1} times a normal ClientHello, {} bytes: {fastest_normal:?} ({rounds} rounds)",
             hello.len(),
             time.as_secs_f64() / fastest_normal.as_secs_f64(),
             normal.len()
@@ -180,7 +207,8 @@ fn check_bound(
         assert!(hello.len() > 60_000, "{name}");
         assert!(
             time < fastest_normal * *bound,
-            "{name}: {time:?} against {fastest_normal:?} for a normal ClientHello"
+            "{name}: {time:?} against {fastest_normal:?} for a normal ClientHello, the fastest of {} runs each",
+            rounds * RUNS
         );
     }
 }
@@ -209,19 +237,21 @@ fn a_client_hello_at_the_size_limit_costs_about_a_normal_handshake() {
             BOUND,
         ),
     ];
-    let (fastest_normal, fastest) = fastest_times(&pair.server, &normal, &hostile);
-    check_bound(&normal, fastest_normal, &hostile, &fastest);
+    check_bounds(&pair.server, &normal, &hostile);
 }
 
 #[test]
 fn a_client_hello_full_of_psk_identities_costs_about_a_normal_handshake() {
     // The server tries the first 8 identities
-    // (`a_server_tries_the_first_eight_identities_only` pins that), so
-    // many small identities cost about what a normal ClientHello does and
-    // take [`BOUND`]. A few long ones cost the AES-GCM check of up to 64 KB,
-    // linear in the ClientHello's length but 4 to 6 times a normal
-    // ClientHello here, the more as load grows; a slow or unoptimized build
-    // can double that share, so they take [`LONG_BOUND`].
+    // (`a_server_tries_the_first_eight_identities_only` pins that). Many
+    // small identities, of the shortest length a ticket has, cost about what a normal ClientHello does, and take
+    // [`BOUND`] on time. A few long ones cost the AES-GCM check of up to
+    // 64 KB: linear in the ClientHello's length, but a large share of the
+    // time, which load on the machine stretches more than a normal
+    // ClientHello's (24 times a normal one at a load of 29, against 4 to 6
+    // on a quiet machine). Their cost is counted instead: the server tries
+    // at most 8 tickets, and the bytes its tag checks cover are at most the
+    // ClientHello's own, each byte of it opened once at most.
     let name = [7u8; 16];
     let store = alloc::sync::Arc::new(MemorySessionStore::new(1));
     let pair = pair_with(
@@ -238,21 +268,32 @@ fn a_client_hello_full_of_psk_identities_costs_about_a_normal_handshake() {
     );
     let (mut client, _, pair) = connect(pair, 2);
     let normal = client.take_output();
-    let hostile: Vec<(String, Vec<u8>, u32)> = [
-        (44usize, BOUND),
-        (200, BOUND),
-        (4000, LONG_BOUND),
-        (65_000, LONG_BOUND),
-    ]
-    .into_iter()
-    .map(|(ticket_len, bound)| {
+    let hostile = |ticket_len: usize| {
         let (hello, count) = many_identities(&normal, name, ticket_len);
         let label = alloc::format!("{count} identities of {ticket_len} bytes");
-        (label, reframe(&hello), bound)
-    })
-    .collect();
-    let (fastest_normal, fastest) = fastest_times(&pair.server, &normal, &hostile);
-    check_bound(&normal, fastest_normal, &hostile, &fastest);
+        (label, reframe(&hello), count)
+    };
+    let timed: Vec<(String, Vec<u8>, u32)> = [47usize, 200]
+        .into_iter()
+        .map(|ticket_len| {
+            let (label, hello, _) = hostile(ticket_len);
+            (label, hello, BOUND)
+        })
+        .collect();
+    check_bounds(&pair.server, &normal, &timed);
+    for ticket_len in [47usize, 200, 4000, 65_000] {
+        let (label, hello, count) = hostile(ticket_len);
+        assert!(hello.len() > 60_000, "{label}");
+        crate::resumption::opened::take();
+        answer_time(&pair.server, &hello);
+        let (tickets, bytes) = crate::resumption::opened::take();
+        std::eprintln!(
+            "{label}, {} bytes: {tickets} tickets tried, {bytes} bytes opened",
+            hello.len()
+        );
+        assert_eq!(tickets, count.min(8), "{label}: tickets tried");
+        assert!(bytes <= hello.len(), "{label}: {bytes} bytes opened");
+    }
 }
 
 /// A TLS 1.2 ClientHello whose lists a server walks in the client's order,
@@ -311,6 +352,5 @@ fn a_tls_1_2_client_hello_with_its_lists_at_their_longest_costs_about_a_normal_o
             BOUND,
         ),
     ];
-    let (fastest_normal, fastest) = fastest_times(&pair.server, &normal, &hostile);
-    check_bound(&normal, fastest_normal, &hostile, &fastest);
+    check_bounds(&pair.server, &normal, &hostile);
 }

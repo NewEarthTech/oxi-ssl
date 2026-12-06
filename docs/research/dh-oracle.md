@@ -12,6 +12,7 @@ Every behavior below was found by running the two oracle binaries, and both rele
 
 - **DH** keys use `dhKeyAgreement` (1.2.840.113549.1.3.1) with PKCS #3's `DHParameter { prime, base, privateValueLength OPTIONAL }`; **DHX** keys use `dhpublicnumber` (1.2.840.10046.2.1) with X9.42's `DomainParameters { p, g, q, j OPTIONAL, validationParms OPTIONAL }`. `O list -public-key-algorithms` names them `DH`/`dhKeyAgreement` and `DHX`/`X9.42 DH`/`dhpublicnumber`.
 - The private key is an INTEGER in the PKCS#8 OCTET STRING, the public key an INTEGER in the SPKI BIT STRING, both in their fewest octets; PKCS#8 is version 0 without a public key. A DHX key of a named group carries the group's `q`; a DH key never does.
+- OpenSSL never writes a DH key whose parameters have a `q` that is no named group's: it makes such parameters only for DHX, and `O genpkey -genparam -algorithm DH -pkeyopt type:fips186_4` fails ("passed invalid argument"). A PKCS #3 file of them would drop `q`, and a key read back would be checked for its range only, so a peer's key of order 61 would pass and its shared secret would show the private value mod 61. oxi-ssl's conversion from a `dh` key picks DHX for such parameters and `Pkcs3::new` refuses them; a named group's key stays DH, since a reader finds `q` from `p` and `g` (`keys_on_parameters_with_an_unnamed_q_keep_it_in_their_files`).
 - Parameters files are labeled `DH PARAMETERS` (PKCS #3) and `X9.42 DH PARAMETERS`. `O pkeyparam` reads either; it has no `-inform`.
 - `j` and `validationParms` are kept as read: a file with them round-trips through `O pkeyparam`, and a key generated from it carries them into its PKCS#8 and SPKI. That holds for a named group too: ffdhe2048's X9.42 parameters with `j = 2` and a seed come back with both. A `j` that is not `(p - 1) / q` loads and fails only `O pkeyparam -check` ("check invalid j value").
 - **privateValueLength.** `-pkeyopt priv_len:N` writes it into the key's parameters, private and public; `O pkey` keeps it when it rewrites a key. A key generated from parameters that carry one does not (`O genpkey -paramfile`), and does not use it either. Values from -2^31 + 1 to 2^31 − 1 load and round-trip, −1 included; 0 loads and is dropped when written; 2^31 and −2^31 fail ("unsupported"). oxi-ssl keeps 1 to 2^31 − 1, drops 0, and refuses negative values.
@@ -27,13 +28,14 @@ Every behavior below was found by running the two oracle binaries, and both rele
 ## Shared secrets
 
 - `pad` is off by default: the secret loses its leading zero bytes (255 bytes for a 2048-bit secret below 2^2040). `pad:1` gives the length of `p`.
-- A shared secret of 1 fails with "invalid secret": shown with FB parameters without `q` (the ACVP KAS-FFC set's, a 2048-bit `p` with 61 dividing `(p - 1) / q`), a private value of 61, and a peer key of order 61.
+- A shared secret of 1 fails with "invalid secret": shown with FB parameters without `q` (the ACVP KAS-FFC set's, a 2048-bit `p` with 61 dividing `(p - 1) / q`), a private value of 61, and a peer key of order 61. So does a shared secret of `p - 1`, with the same key and the negation of that peer key, of order 122, as SP 800-56A Rev. 3 section 5.7.1.1 step 2 asks; oxi-ssl refuses both (`degenerate_shared_secrets_are_refused_by_both`). Only parameters without `q` let such a key through.
 - Keys on different parameters fail with "mismatching domain parameters", other groups and the same `p` with another `g` alike; a DH key against a DHX key of the same group fails with "Type of peer public key: DHX does not match type of private key: DH". The DH module has no key types, so a caller that reads key files compares `KeyAlgorithm`s.
 
 ## Public keys
 
 - Loading checks nothing: `O pkey -pubin` loads `y` of 0, 1, `p - 1`, `p`, `p + 1`, and negative values.
 - Derivation refuses `y <= 1` ("check pubkey too small") and `y >= p - 1` ("check pubkey too large"). When `q` is known it refuses `y` outside the subgroup of order `q` ("check pubkey invalid"): `y = 2` and `y = p - 2` in `dh_2048_224`, a DH key of it included, and in the FB X9.42 parameters.
+- With explicit X9.42 parameters OpenSSL computes `y^q` even when `p = 2 q + 1`. Shown with a composite `p` of that shape, the product of two 300-bit primes, a `g` of order 3, and a `y` whose Jacobi symbol is 1 though `y^q` is not 1: the parameters load and derivation fails with "check pubkey invalid" (`a_key_on_a_composite_p_of_safe_prime_shape_is_refused_by_both`). oxi-ssl takes the Jacobi symbol only in the named safe-prime groups, whose `p` is a known prime, since loading tests no primality.
 - **In the named safe-prime groups (ffdhe and MODP), OpenSSL checks only the range**, SP 800-56A's partial validation, and derives with a `y` outside the subgroup: a quadratic non-residue such as `p - 2` or the smallest `c` with `c^q = p - 1`, for a DH or a DHX key. `O pkey -pubcheck` passes it too. oxi-ssl validates fully in every group, as SP 800-56A Rev. 3 section 5.6.2.3.1 asks and this unit's brief requires, so it refuses these keys; `refused_public_keys_are_refused_by_both` keeps out-of-subgroup keys to the groups where both refuse. An honest peer's key, `g^x` with `g = 2`, is always in the subgroup.
 
 ## Parameters
@@ -53,7 +55,36 @@ OpenSSL loads parameters with almost no checks and refuses them later. oxi-ssl r
 | `g` not of order `q` | yes | not suitable generator | not suitable generator |
 | `j` not `(p - 1) / q` | yes | check invalid j value | ok |
 
-512 bits is the shortest `p` key generation takes and 10000 bits the longest (`MIN_MODULUS_BITS`, `MAX_MODULUS_BITS`). `DecodeOptions::max_dh_modulus_bits`, 10000 by default, refuses a longer `p` in a file before any arithmetic. `Params::check` adds the primality tests of `O pkeyparam -check`.
+512 bits is the shortest `p` key generation takes and 10000 bits the longest (`MIN_MODULUS_BITS`, `MAX_MODULUS_BITS`). `DecodeOptions::max_dh_modulus_bits`, 10000 by default, refuses a longer `p` in a file before any arithmetic. A named group's `p` and `g` with a `q` other than its own, such as `q + 2`, are no named group and are refused as any other `q` that does not divide `p - 1`.
+
+`Params::check` adds the primality tests of `O pkeyparam -check`, and agrees with it on these (`parameter_checks_agree_with_the_oracle`):
+
+| Parameters | `O pkeyparam -check` | `Params::check` |
+|---|---|---|
+| FB, X9.42 | valid | ok |
+| FB with `q' = 61 q`, which divides `p - 1` with `g^q' = 1` | check q not prime | `InvalidSubgroupOrder` |
+| FB without `q` | check p not safe prime | `InvalidModulus` |
+| a composite `p = 2 q + 1` of 599 bits | check q not prime (its first reason) | `InvalidModulus` |
+
+Every value it tests is public, so it runs `oxi_ssl_bignum::prime::is_probable_prime_vartime`: trial division by the odd primes below 4096, then up to 64 rounds of Miller-Rabin with random bases, stopping at the first that shows a value composite. A composite passes with probability at most 4^-64 = 2^-128, whoever chose it; a prime runs all 64 rounds. The constant-time `is_probable_prime`, which never stops early, stays for secret primes.
+
+Measured on 5 Dec 2026 under a load of 26 to 34, one run each, `before` being the constant-time test on `p` and then on `q` or `(p - 1) / 2`, as `Params::check` ran them until then:
+
+| Parameters | before | `Params::check` | `O pkeyparam -check`, 4.1.1 and 3.5.10 |
+|---|---|---|---|
+| 10000-bit `p` with the factors 3 and 7, no `q` | 55.3 s | 0.001 s | 0.01 s, 0.01 s |
+| `p = 2^9941 - 1`, prime, no `q` (`(p - 1) / 2` is composite) | 143.7 s | 48.5 s | 46.7 s, 50.5 s |
+| `p = 2^9941 - 1`, `q = 2^9940 - 1`, composite | 104.8 s | 71.1 s | 44.2 s, 55.9 s |
+| FB with `q' = 61 q` | 0.58 s | 0.46 s | 0.20 s, 0.17 s |
+| FB, both prime | 0.48 s | 0.63 s | 0.16 s, 0.17 s |
+| the 599-bit composite `p` | 0.027 s | 0.000 s | 0.02 s, 0.02 s |
+
+A prime `p` of 9941 bits still takes 64 exponentiations of its own length, so the second and third rows cost what OpenSSL's do; the two rows do the same work, and their gap is the load. The rows that end early end at the trial division or the first round.
+
+## Left to later units
+
+- **An exact `dhparam -check`.** OpenSSL loads parameters with almost no checks, and `O dhparam -check` then prints one reason for each failed check (three for a bad `q`) and "Error, invalid parameters generated", exit 1. oxi-ssl refuses such a file on load with one error, and `Params::check` reports the first failure only. The `dhparam` unit will add a parse that keeps `p`, `g`, `q`, `j`, and validationParms as read, and a check that lists every failed condition; keys and agreement keep the strict path.
+- **Raccoon in TLS 1.2's DHE** goes to the TLS unit. `diffie_hellman_unpadded` strips the leading zero bytes in constant time but returns the length by design, and TLS 1.2's PRF hashes the premaster secret through HMAC, whose time shows that length (Merget and others, 2020). DHE must make a fresh key pair for each handshake, never cache or reuse one, and offer no static DH; the padded form serves wherever the protocol allows it.
 
 ## Speed
 

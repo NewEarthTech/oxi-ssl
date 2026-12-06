@@ -132,11 +132,12 @@ macro_rules! blake2_core {
             /// input follows it, since the last block takes the final
             /// flag.
             pub(crate) fn update(&mut self, mut data: &[u8]) {
-                let take = ($block - self.filled).min(data.len());
-                self.block[self.filled..self.filled + take].copy_from_slice(&data[..take]);
-                self.filled += take;
+                let filled = crate::counter::public_counter(&self.filled);
+                let take = ($block - filled).min(data.len());
+                self.block[filled..filled + take].copy_from_slice(&data[..take]);
                 data = &data[take..];
                 if data.is_empty() {
+                    self.filled = filled + take;
                     return;
                 }
                 self.count = self.count.wrapping_add($block);

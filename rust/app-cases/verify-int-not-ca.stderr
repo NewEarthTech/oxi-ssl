@@ -1,0 +1,4 @@
+C=US, O=oxi-ssl, CN=int
+error 79 at 1 depth lookup: invalid CA certificate
+error verify/leaf.pem: verification failed
+[..]

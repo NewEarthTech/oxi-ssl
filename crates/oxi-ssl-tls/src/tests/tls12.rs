@@ -9,29 +9,42 @@ use alloc::vec::Vec;
 use super::{Lines, NOW, Pair, connect, ed25519_key, identity, p256_key, pair_with, pump, rsa_key};
 use crate::test_support::TestRng;
 use crate::{
-    ClientAuth, ClientConfig, Connection, Error, NamedGroup, ProtocolVersion, ServerConfig,
-    Tls12Authentication, Tls12CipherSuite,
+    ClientAuth, ClientConfig, Connection, Error, ExternalPsk, NamedGroup, ProtocolVersion,
+    ServerConfig, Tls12Authentication, Tls12CipherSuite,
 };
 
 pub(crate) const TLS12: &[ProtocolVersion] = &[ProtocolVersion::Tls12];
 pub(crate) const BOTH: &[ProtocolVersion] = &[ProtocolVersion::Tls13, ProtocolVersion::Tls12];
 
-/// A server key for `suite`: P-256 for the ECDSA suites, RSA-2048 for the
-/// RSA ones.
+/// A server key for `suite`: P-256 for the ECDSA suites and the PSK ones,
+/// which present none, RSA-2048 under rsaEncryption for the RSA ones.
 pub(crate) fn key_for(suite: Tls12CipherSuite) -> oxi_ssl_pkcs::PrivateKey {
     match suite.authentication() {
-        Tls12Authentication::Ecdsa => p256_key(40),
-        _ => rsa_key(2048),
+        Tls12Authentication::Rsa => rsa_key(2048),
+        _ => p256_key(40),
     }
 }
 
+/// The pre-shared key the PSK suites' tests share.
+pub(crate) fn test_psk() -> ExternalPsk {
+    ExternalPsk::new(b"Client_identity", &[0x5c; 16]).expect("a key")
+}
+
 /// A client of `client` versions and a server of TLS 1.2 alone, both
-/// offering only `suite`.
+/// offering only `suite`, and both holding [`test_psk`].
 pub(crate) fn pair12(suite: Tls12CipherSuite, client: &[ProtocolVersion]) -> Pair {
     pair_with(
         key_for(suite),
-        |c| c.protocol_versions(client).tls12_cipher_suites(&[suite]),
-        |s| s.protocol_versions(TLS12).tls12_cipher_suites(&[suite]),
+        |c| {
+            c.protocol_versions(client)
+                .tls12_cipher_suites(&[suite])
+                .psk(test_psk())
+        },
+        |s| {
+            s.protocol_versions(TLS12)
+                .tls12_cipher_suites(&[suite])
+                .psk(test_psk())
+        },
     )
 }
 
@@ -379,27 +392,39 @@ fn a_certificate_of_the_wrong_kind_for_the_suite_is_never_chosen() {
 }
 
 #[test]
-fn the_server_follows_the_clients_preference_as_openssl_does() {
-    let preferred = [
-        Tls12CipherSuite::EcdheEcdsaAes128CbcSha,
-        Tls12CipherSuite::EcdheEcdsaAes256GcmSha384,
-    ];
-    let pair = pair_with(
-        p256_key(54),
-        |c| {
-            c.protocol_versions(TLS12)
-                .tls12_cipher_suites(&preferred)
-                .groups(&[
-                    NamedGroup::Secp384r1,
-                    NamedGroup::X25519,
-                    NamedGroup::Secp256r1,
-                ])
-        },
-        |s| s,
-    );
-    let (client, _, _) = handshake(pair);
-    assert_eq!(client.tls12_cipher_suite(), Some(preferred[0]));
-    assert_eq!(client.group(), Some(NamedGroup::Secp384r1));
+fn the_server_picks_the_suite_in_its_order_and_the_group_in_the_clients() {
+    // Where OpenSSL's server follows the client's order: by default the
+    // server's puts ChaCha20-Poly1305 first, and a configuration may set
+    // another.
+    let cbc = Tls12CipherSuite::EcdheEcdsaAes128CbcSha;
+    let gcm = Tls12CipherSuite::EcdheEcdsaAes256GcmSha384;
+    let chacha = Tls12CipherSuite::EcdheEcdsaChaCha20Poly1305;
+    for (offered, server, chosen) in [
+        (&[cbc, gcm][..], None, gcm),
+        (&[gcm, cbc, chacha][..], None, chacha),
+        (&[gcm, chacha][..], Some(&[gcm, cbc, chacha][..]), gcm),
+        (&[chacha, gcm, cbc][..], Some(&[cbc, gcm][..]), cbc),
+    ] {
+        let pair = pair_with(
+            p256_key(54),
+            |c| {
+                c.protocol_versions(TLS12)
+                    .tls12_cipher_suites(offered)
+                    .groups(&[
+                        NamedGroup::Secp384r1,
+                        NamedGroup::X25519,
+                        NamedGroup::Secp256r1,
+                    ])
+            },
+            |s| match server {
+                Some(suites) => s.tls12_cipher_suites(suites),
+                None => s,
+            },
+        );
+        let (client, _, _) = handshake(pair);
+        assert_eq!(client.tls12_cipher_suite(), Some(chosen), "{offered:?}");
+        assert_eq!(client.group(), Some(NamedGroup::Secp384r1));
+    }
 }
 
 #[test]

@@ -24,6 +24,7 @@ use super::point::{Affine, Projective};
 use super::residue::Modulus;
 use super::secret::{SecretScalar, wiping_stack};
 use super::{Curve, Error, rfc6979};
+use crate::reveal::reveal;
 
 /// An ECDSA signature `(r, s)` with both values in `[1, n - 1]`, held
 /// big-endian at the curve's order length.
@@ -97,13 +98,18 @@ impl Signature {
         &self.s[..self.curve.order_len()]
     }
 
-    fn from_parts<C: Params<N>, const N: usize>(r: &Scalar<C, N>, s: &Scalar<C, N>) -> Self {
-        let len = C::CURVE.order_len();
-        let mut signature = Self {
-            curve: C::CURVE,
+    /// All zeros on `curve`, for [`sign_with`] to write a signature into.
+    pub(super) fn empty(curve: Curve) -> Self {
+        Self {
+            curve,
             r: [0; MAX_LEN],
             s: [0; MAX_LEN],
-        };
+        }
+    }
+
+    fn from_parts<C: Params<N>, const N: usize>(r: &Scalar<C, N>, s: &Scalar<C, N>) -> Self {
+        let len = C::CURVE.order_len();
+        let mut signature = Self::empty(C::CURVE);
         r.write_be_bytes(&mut signature.r[..len]);
         s.write_be_bytes(&mut signature.s[..len]);
         signature
@@ -148,12 +154,19 @@ impl PrivateKey {
 
     /// [`Self::sign_digest`] through a `dyn` generator, as
     /// `PrivateKey::generate` is.
+    #[inline(never)]
     fn sign_digest_dyn(&self, digest: &[u8], rng: &mut dyn Rng) -> Result<Signature, Error> {
-        wiping_stack(self.curve(), || match &self.secret {
-            Secret::P256(d) => sign_random::<P256, 4>(d, digest, rng),
-            Secret::P384(d) => sign_random::<P384, 6>(d, digest, rng),
-            Secret::P521(d) => sign_random::<P521, 9>(d, digest, rng),
-        })
+        match &self.secret {
+            Secret::P256(d) => {
+                wiping_stack(Curve::P256, move || sign_random::<P256, 4>(d, digest, rng))
+            }
+            Secret::P384(d) => {
+                wiping_stack(Curve::P384, move || sign_random::<P384, 6>(d, digest, rng))
+            }
+            Secret::P521(d) => {
+                wiping_stack(Curve::P521, move || sign_random::<P521, 9>(d, digest, rng))
+            }
+        }
     }
 
     /// Signs `digest` with the caller's nonce `k`, big-endian at the order's
@@ -167,11 +180,17 @@ impl PrivateKey {
     /// [`Error::InvalidNonce`] when `k` has the wrong length, is outside
     /// `[1, n - 1]`, or gives `r = 0` or `s = 0`.
     pub fn sign_digest_with_nonce(&self, digest: &[u8], k: &[u8]) -> Result<Signature, Error> {
-        wiping_stack(self.curve(), || match &self.secret {
-            Secret::P256(d) => sign_with_nonce::<P256, 4>(d, digest, k),
-            Secret::P384(d) => sign_with_nonce::<P384, 6>(d, digest, k),
-            Secret::P521(d) => sign_with_nonce::<P521, 9>(d, digest, k),
-        })
+        match &self.secret {
+            Secret::P256(d) => wiping_stack(Curve::P256, move || {
+                sign_with_nonce::<P256, 4>(d, digest, k)
+            }),
+            Secret::P384(d) => wiping_stack(Curve::P384, move || {
+                sign_with_nonce::<P384, 6>(d, digest, k)
+            }),
+            Secret::P521(d) => wiping_stack(Curve::P521, move || {
+                sign_with_nonce::<P521, 9>(d, digest, k)
+            }),
+        }
     }
 
     /// Signs `digest` with the deterministic nonce of RFC 6979 (FIPS 186-5,
@@ -188,11 +207,17 @@ impl PrivateKey {
         digest: &[u8],
         hash: Algorithm,
     ) -> Result<Signature, Error> {
-        wiping_stack(self.curve(), || match &self.secret {
-            Secret::P256(d) => rfc6979::sign::<P256, 4>(d, digest, hash),
-            Secret::P384(d) => rfc6979::sign::<P384, 6>(d, digest, hash),
-            Secret::P521(d) => rfc6979::sign::<P521, 9>(d, digest, hash),
-        })
+        match &self.secret {
+            Secret::P256(d) => wiping_stack(Curve::P256, move || {
+                rfc6979::sign::<P256, 4>(d, digest, hash)
+            }),
+            Secret::P384(d) => wiping_stack(Curve::P384, move || {
+                rfc6979::sign::<P384, 6>(d, digest, hash)
+            }),
+            Secret::P521(d) => wiping_stack(Curve::P521, move || {
+                rfc6979::sign::<P521, 9>(d, digest, hash)
+            }),
+        }
     }
 }
 
@@ -244,21 +269,31 @@ pub(super) fn digest_scalar<C: Params<N>, const N: usize>(digest: &[u8]) -> Scal
     Scalar::<C, N>::from_be_bytes_reduced(truncated)
 }
 
-/// `r = x(k G) mod n` and `s = k^-1 (e + r d) mod n`, or None when either is
-/// zero. The secret intermediates `k^-1`, `r d`, and `e + r d` wipe
-/// themselves.
+/// `r = x(k G) mod n` and `s = k^-1 (e + r d) mod n` into `signature`, and
+/// whether both are nonzero, the outcome that shows
+/// ([`reveal`]): when one is zero, `signature` is left as it
+/// was and the caller tries another nonce. The secret intermediates `k^-1`,
+/// `r d`, and `e + r d` wipe themselves.
 pub(super) fn sign_with<C: Params<N>, const N: usize>(
     d: &SecretScalar<C, N>,
     e: &Scalar<C, N>,
     k: &SecretScalar<C, N>,
-) -> Option<Signature> {
-    let r = x_mod_n(&public_point(k)?);
+    signature: &mut Signature,
+) -> bool {
+    let mut point = Affine::<C, N>::ZERO;
+    if !public_point(k, &mut point) {
+        return false;
+    }
+    let r = x_mod_n(&point);
     let k_inverse = k.invert();
     let r_d = d.mul(&r);
     let e_plus_r_d = r_d.add(e);
     let s = k_inverse.mul(e_plus_r_d.expose());
-    let degenerate = r.is_zero() | s.expose().is_zero();
-    (!bool::from(degenerate)).then(|| Signature::from_parts::<C, N>(&r, s.expose()))
+    if reveal(r.is_zero() | s.expose().is_zero()) {
+        return false;
+    }
+    *signature = Signature::from_parts::<C, N>(&r, s.expose());
+    true
 }
 
 fn x_mod_n<C: Params<N>, const N: usize>(point: &Affine<C, N>) -> Scalar<C, N> {
@@ -274,10 +309,11 @@ fn sign_random<C: Params<N>, const N: usize>(
     rng: &mut dyn Rng,
 ) -> Result<Signature, Error> {
     let e = digest_scalar::<C, N>(digest);
+    let mut signature = Signature::empty(C::CURVE);
     for _ in 0..ATTEMPTS {
         let mut k = SecretScalar::<C, N>::ZERO;
         random_scalar(rng, &mut k)?;
-        if let Some(signature) = sign_with::<C, N>(d, &e, &k) {
+        if sign_with::<C, N>(d, &e, &k, &mut signature) {
             return Ok(signature);
         }
     }
@@ -289,8 +325,14 @@ fn sign_with_nonce<C: Params<N>, const N: usize>(
     digest: &[u8],
     k: &[u8],
 ) -> Result<Signature, Error> {
-    let k = SecretScalar::<C, N>::from_be_bytes(k).ok_or(Error::InvalidNonce)?;
-    sign_with::<C, N>(d, &digest_scalar::<C, N>(digest), &k).ok_or(Error::InvalidNonce)
+    let mut nonce = SecretScalar::<C, N>::ZERO;
+    let mut signature = Signature::empty(C::CURVE);
+    if nonce.assign_be_bytes(k)
+        && sign_with::<C, N>(d, &digest_scalar::<C, N>(digest), &nonce, &mut signature)
+    {
+        return Ok(signature);
+    }
+    Err(Error::InvalidNonce)
 }
 
 fn verify<C: Params<N>, const N: usize>(

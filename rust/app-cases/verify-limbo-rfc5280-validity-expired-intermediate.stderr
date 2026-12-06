@@ -1,0 +1,4 @@
+OU=306050482094297117285310162251246748111379020352, CN=x509-limbo-intermediate-pathlen-None
+error 10 at 1 depth lookup: certificate has expired
+error verify/limbo/rfc5280-validity-expired-intermediate/peer.pem: verification failed
+[..]

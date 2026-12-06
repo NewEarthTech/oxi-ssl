@@ -31,7 +31,9 @@
 # The key cases read keys/, a folder of keys, ciphertexts, and signatures the
 # oracle makes here from fixed seeds (key_fixtures below), so every recording
 # makes the same files. It is snapshotted into rust/app-cases/files/keys/ and
-# copied into each case's folder before the case runs.
+# copied into each case's folder before the case runs. The enc cases read
+# enc/ and the verify cases verify/, made the same way (enc_fixtures and
+# verify_fixtures below).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 fixtures=
@@ -520,12 +522,191 @@ enc_fixtures() {
   cd - >/dev/null
 }
 
+# verify_fixtures DIR: the files the verify cases read. Every key comes from
+# fixed bytes and every certificate from fixed fields and a deterministic
+# signature, so recording again makes the same files.
+# - root, int, leaf: an Ed25519 chain valid 2026-01-01 to 2036-01-01, the
+#   leaf with the DNS name leaf.example; *-old valid 2020 to 2021, *-new
+#   2030 to 2036. The variants of one role share its key.
+# - int-noca (CA:FALSE), int-noku (keyUsage digitalSignature only), int-pl0
+#   (pathlen 0) with int2 and leaf2 under it, int-nc (permitted DNS
+#   allowed.example) with leaf-nc, int-anypol (anyPolicy).
+# - leaf-crit and leaf-crit-old (an unknown critical extension),
+#   leaf-client (extendedKeyUsage clientAuth), leaf-pol and leaf-pol2
+#   (policies 1.2.3.4.5, and 1.2.3.4.6), leaf-q (critical policies with a
+#   CPS and a user notice), leaf-uq (a user notice with one number and a
+#   BMPString text, and a qualifier of an unknown type), leaf-named-policy
+#   (a policy OpenSSL has a name for), leaf-ids (an email address and an IP address
+#   too), leaf-names (a subject with multi-valued RDNs, UTF-8, and RFC 2253
+#   specials), leaf-weak (an RSA-1024 key, kept as made once).
+# - leaf-badsig: a leaf signed by another key under int's name, with no
+#   authority key identifier; self: a self-signed end-entity certificate.
+# - chain.pem (int, then root), pl0.pem (int-pl0, then int2), the DER forms
+#   root.der, int.der and leaf.der, keyleaf.pem (leaf's key, then leaf),
+#   pubkey.pem (leaf's public key, no certificate),
+#   two.pem (leaf, then leaf-old), root-trust.pem and root-reject.pem (root
+#   trusted for and rejected for serverAuth), capath/ (root under its
+#   subject hash), garbage.pem and empty.pem.
+# - xp/: chains of the x509-path fixtures (scripts/x509-path-fixtures.sh)
+#   as the 4.1.1 folder holds them: every post-quantum family, Ed448,
+#   ECDSA, RSA, mixed, five that fail, a policy mapping, and a root
+#   without keyCertSign.
+# - crl/: revocation fixtures of scripts/x509-crl-fixtures.sh as the 4.1.1
+#   folder holds them (a revoked leaf and intermediate, CRL dates and
+#   -no_check_time, a CRL issuer without cRLSign, a critical CRL
+#   extension, a delta CRL, CRLs by reason, an indirect CRL, CRLs in
+#   -CAfile and -CApath, ML-DSA and SLH-DSA CRLs), and crl/int.crl.der,
+#   the leaf-revoked case's int.crl.pem in DER, and crl/root-and-crl.pem,
+#   its root and that CRL in one file.
+# - limbo/<case>/: x509-limbo chains from the vectors (trusted.pem,
+#   untrusted.pem when the case has intermediates, peer.pem).
+verify_fixtures() {
+  local dir=$1 vectors=crates/oxi-ssl-conformance/vectors fixture id seed=16 role
+  local NB=20260101000000Z NA=20360101000000Z OB=20200101000000Z OA=20210101000000Z
+  local CA='basicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign,cRLSign\nsubjectKeyIdentifier=hash'
+  local CAI="$CA\nauthorityKeyIdentifier=keyid"
+  local EE='basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\nsubjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid\nsubjectAltName=DNS:leaf.example'
+  local EEN='basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\nsubjectAltName=DNS:leaf.example'
+  mkdir -p "$dir"
+  for fixture in chain/ml-dsa-44 chain/ml-dsa-65 chain/ml-dsa-87 chain/slh-dsa-sha2-128f \
+    chain/slh-dsa-shake-128f chain/ed448 chain/ecdsa-p384 chain/rsa chain/rsa-pss-padding chain/mixed \
+    time/leaf-expired issuer/root-untrusted issuer/wrong-key host/exact-match \
+    nc/dns-domain-excluded-int-sub policy/mapping ca/root-ku-no-certsign; do
+    mkdir -p "$dir/xp/$fixture"
+    cp "$vectors/oracle/4.1.1/x509-path/$fixture"/*.pem "$dir/xp/$fixture/"
+  done
+  for fixture in basic/good basic/leaf-revoked basic/int-revoked basic/no-crl basic/remove-from-crl \
+    time/expired time/not-yet-valid time/no-check-time issuer/no-crl-sign crit/ignore-critical \
+    delta/base-and-delta reasons/all-listed scope/indirect sources/cafile-crl sources/capath \
+    sources/crlfile-before-cafile family/ML-DSA-65 family/SLH-DSA-SHAKE-128f; do
+    mkdir -p "$dir/crl/$fixture"
+    cp -R "$vectors/oracle/4.1.1/x509-crl/revocation/$fixture/." "$dir/crl/$fixture/"
+  done
+  "$oracle" crl -in "$dir/crl/basic/leaf-revoked/int.crl.pem" -outform DER -out "$dir/crl/int.crl.der"
+  cat "$dir/crl/basic/leaf-revoked/trusted.pem" "$dir/crl/basic/leaf-revoked/int.crl.pem" >"$dir/crl/root-and-crl.pem"
+  for id in cve::cve-2024-0567 rfc5280::nc::permitted-dns-mismatch rfc5280::nc::excluded-ipv4-match \
+    rfc5280::validity::expired-intermediate; do
+    limbo_case "$vectors/x509-limbo" "$id" "$dir/limbo/${id//::/-}"
+  done
+  cd "$dir"
+  for role in root int leaf int2 self other; do
+    unhex "302e020100300506032b657004220420$(hexseq 32 $seed)" "$role.der"
+    "$oracle" pkey -inform DER -in "$role.der" -out "$role.key"
+    seed=$((seed + 32))
+  done
+  rm -- *.der
+  cat >weak.key <<'PEM'
+-----BEGIN PRIVATE KEY-----
+MIICdgIBADANBgkqhkiG9w0BAQEFAASCAmAwggJcAgEAAoGBAMX4Nj0e7g2b9BhS
+J4mP1tdy9ZC7eM495TZNl1e4IdBfdtFElK+IYnKPINsc2MyRc9R7o0h5Op7XDRh/
+CbRYJ+gOvYsfGy104oIYseVxldiuSEW1+VTqwLsk6cPx9msS1f32xhsuahMRu6xr
+NI1xVi9GfXhoYPkBEosHJpQarKr/AgMBAAECgYAME65LYD2peuATM7/RtoKmtg6g
++67M9h2riGQ5J7R4X7qB3assYiePUYfxlfrrz9u/FKPLYgnfcsMLwYQ4CkC03bOn
+46SHBJd0WrEwkzE3j2wqN9lnMcoxW2YO1NUU7omSFdYClXgZ1A2B38bykm7lxq6J
+lYWHucK9r6xSRO2bsQJBAP7WyNeySJ8zuiMDH+yAMfJnH1FZk1MunPrlDspN1swu
+vy/a7A2TVVxCq9NPaj/C6eKbCyGyh3mAndLWfqj7n1UCQQDG3xnrbt7fQd24oBdU
+DKN9yTmaDQ5apspvuQHO6mtR5Akn/DCSAOtKMpJgQz3/qg2UyOzS999TawfQrbPH
+gJkDAkEAzYCE67PAbml3M97EMqJaJMDV93MFo/GV85kdaTSF/5e+4ydmbbgfAMxe
+5YNICezzUKJ4wo7GQsvd+XSxJTHsFQJAaNwiUp13LskQG9Vt94difWSo1q2jr/Da
+NOacKXo5dEiE+2xiP9n0Nn9L5y4Nds03tAftt5+zRczdpg6xCLSp+QJAWjrCJPaw
+IvUqBWlaSM8/xAi6obiQ5ha3WcO16K3JS8PxA3URSOu0xorEr90XPFqMgG7CVwQP
+0+TEgNxHNlsijg==
+-----END PRIVATE KEY-----
+PEM
+  issue root root '/C=US/O=oxi-ssl/CN=root' self - "$CA" $NB $NA
+  issue int int '/C=US/O=oxi-ssl/CN=int' root root "$CAI" $NB $NA
+  issue leaf leaf '/C=US/O=oxi-ssl/CN=leaf' int int "$EE" $NB $NA
+  issue root-old root '/C=US/O=oxi-ssl/CN=root' self - "$CA" $OB $OA
+  issue int-old int '/C=US/O=oxi-ssl/CN=int' root root "$CAI" $OB $OA
+  issue leaf-old leaf '/C=US/O=oxi-ssl/CN=leaf' int int "$EE" $OB $OA
+  issue int-new int '/C=US/O=oxi-ssl/CN=int' root root "$CAI" 20300101000000Z $NA
+  issue leaf-new leaf '/C=US/O=oxi-ssl/CN=leaf' int int "$EE" 20300101000000Z $NA
+  issue int-noca int '/C=US/O=oxi-ssl/CN=int' root root \
+    'basicConstraints=critical,CA:FALSE\nkeyUsage=critical,keyCertSign\nsubjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid' $NB $NA
+  issue int-noku int '/C=US/O=oxi-ssl/CN=int' root root \
+    'basicConstraints=critical,CA:TRUE\nkeyUsage=critical,digitalSignature\nsubjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid' $NB $NA
+  issue int-pl0 int '/C=US/O=oxi-ssl/CN=int' root root "$CAI\nbasicConstraints=critical,CA:TRUE,pathlen:0" $NB $NA
+  issue int2 int2 '/C=US/O=oxi-ssl/CN=int2' int-pl0 int "$CAI" $NB $NA
+  issue leaf2 leaf '/C=US/O=oxi-ssl/CN=leaf' int2 int2 "$EE" $NB $NA
+  issue int-nc int '/C=US/O=oxi-ssl/CN=int' root root "$CAI\nnameConstraints=critical,permitted;DNS:allowed.example" $NB $NA
+  issue leaf-nc leaf '/C=US/O=oxi-ssl/CN=leaf' int-nc int "$EE" $NB $NA
+  issue int-anypol int '/C=US/O=oxi-ssl/CN=int' root root "$CAI\ncertificatePolicies=2.5.29.32.0" $NB $NA
+  issue leaf-crit leaf '/C=US/O=oxi-ssl/CN=leaf' int int "$EE\n1.2.3.4=critical,DER:0500" $NB $NA
+  issue leaf-crit-old leaf '/C=US/O=oxi-ssl/CN=leaf' int int "$EE\n1.2.3.4=critical,DER:0500" $OB $OA
+  issue leaf-client leaf '/C=US/O=oxi-ssl/CN=leaf' int int "$EE\nextendedKeyUsage=clientAuth" $NB $NA
+  issue leaf-pol leaf '/C=US/O=oxi-ssl/CN=leaf' int int "$EE\ncertificatePolicies=1.2.3.4.5" $NB $NA
+  issue leaf-pol2 leaf '/C=US/O=oxi-ssl/CN=leaf' int int "$EE\ncertificatePolicies=1.2.3.4.5,1.2.3.4.6" $NB $NA
+  issue leaf-q leaf '/C=US/O=oxi-ssl/CN=leaf' int int "$EE\ncertificatePolicies=critical,@pol\n[pol]\npolicyIdentifier=1.2.3.4.5\nCPS.1=https://cps.example/a\nuserNotice.1=@notice\n[notice]\nexplicitText=\"Explicit text\"\norganization=\"Org\"\nnoticeNumbers=1,2,3" $NB $NA
+  issue leaf-uq leaf '/C=US/O=oxi-ssl/CN=leaf' int int \
+    "$EE\ncertificatePolicies=DER:3035303306042a030405302b301e06082b060105050702023012300a0c034f726730030201071e0400680069300906042a0304090c0178" $NB $NA
+  issue leaf-named-policy leaf '/C=US/O=oxi-ssl/CN=leaf' int int "$EE\ncertificatePolicies=1.3.6.1.4.1.311.21.10" $NB $NA
+  issue leaf-ids leaf '/C=US/O=oxi-ssl/CN=leaf' int int "$EE,email:user@leaf.example,IP:10.0.0.1" $NB $NA
+  issue leaf-names leaf '/C=DE/O=Zürich, Straße+OU=a\+b/CN=日本 "x" <y>;\\z+serialNumber=42' int int "$EE" $NB $NA
+  issue leaf-weak weak '/C=US/O=oxi-ssl/CN=leaf' int int "$EE" $NB $NA
+  issue int-evil other '/C=US/O=oxi-ssl/CN=int' self - "$CA" $NB $NA
+  issue leaf-badsig leaf '/C=US/O=oxi-ssl/CN=leaf' int-evil other "$EEN" $NB $NA
+  issue self self '/C=US/O=oxi-ssl/CN=self' self - "$EEN" $NB $NA
+  cat leaf.key leaf.pem >keyleaf.pem
+  "$oracle" pkey -in leaf.key -pubout -out pubkey.pem
+  rm -- *.key int-evil.pem
+  cat int.pem root.pem >chain.pem
+  cat int-pl0.pem int2.pem >pl0.pem
+  cat leaf.pem leaf-old.pem >two.pem
+  for role in root int leaf; do
+    "$oracle" x509 -in "$role.pem" -outform DER -out "$role.der"
+  done
+  "$oracle" x509 -in root.pem -trustout -addtrust serverAuth -out root-trust.pem
+  "$oracle" x509 -in root.pem -trustout -addreject serverAuth -out root-reject.pem
+  mkdir capath
+  cp root.pem "capath/$("$oracle" x509 -in root.pem -noout -subject_hash).0"
+  printf 'garbage\n' >garbage.pem
+  : >empty.pem
+  cd - >/dev/null
+}
+
+# issue NAME KEY SUBJECT ISSUER SIGNER EXTENSIONS NOT_BEFORE NOT_AFTER: the
+# certificate NAME.pem for KEY.key, with the extensions given as config
+# lines (`\n` between them), serial 1 when ISSUER is `self` and it signs
+# itself, else serial 2, issued by ISSUER.pem and signed with SIGNER.key.
+issue() {
+  local name=$1 key=$2 subject=$3 issuer=$4 signer=$5 extensions=$6 not_before=$7 not_after=$8
+  printf '[e]\n%b\n' "$extensions" >"$name.ext"
+  if [ "$issuer" = self ]; then
+    "$oracle" req -new -x509 -utf8 -multivalue-rdn -key "$key.key" -subj "$subject" -set_serial 1 \
+      -not_before "$not_before" -not_after "$not_after" -config "$name.ext" -extensions e -out "$name.pem"
+  else
+    "$oracle" req -new -utf8 -multivalue-rdn -key "$key.key" -subj "$subject" -config /dev/null -out "$name.csr"
+    "$oracle" x509 -req -in "$name.csr" -CA "$issuer.pem" -CAkey "$signer.key" -set_serial 2 \
+      -not_before "$not_before" -not_after "$not_after" -extfile "$name.ext" -extensions e -out "$name.pem" 2>/dev/null
+    rm "$name.csr"
+  fi
+  rm "$name.ext"
+}
+
+# limbo_case VECTORS ID DIR: the x509-limbo case ID as PEM files in DIR:
+# trusted.pem, untrusted.pem when it has intermediates, and peer.pem.
+limbo_case() {
+  local vectors=$1 id=$2 out=$3 field index
+  mkdir -p "$out"
+  for field in trusted untrusted peer; do
+    for index in $(awk -v id="$id" -v field="$field" '
+        $1 == "id" { here = ($3 == id) }
+        here && $1 == field { gsub(",", " ", $3); print $3; exit }' "$vectors/cases.kat"); do
+      unhex "$(awk -v want="$index" '$1 == "index" { here = ($3 == want) }
+        here && $1 == "der" { print $3; exit }' "$vectors/certs.kat")" "$out/cert.der"
+      "$oracle" x509 -inform DER -in "$out/cert.der" >>"$out/$field.pem"
+    done
+  done
+  rm -f "$out/cert.der"
+}
+
 # --fixtures DIR [ORACLE]: make the fixture folders in DIR and stop, for a
 # test that runs both binaries over the same files.
 if [ -n "$fixtures" ]; then
   export OPENSSL_CONF=/dev/null
   key_fixtures "$fixtures/keys" </dev/null
   enc_fixtures "$fixtures/enc" </dev/null
+  verify_fixtures "$fixtures/verify" </dev/null
   exit 0
 fi
 
@@ -534,12 +715,14 @@ trap 'rm -rf "$work"' EXIT
 export OPENSSL_CONF=/dev/null
 key_fixtures "$work/keys" </dev/null
 enc_fixtures "$work/enc" </dev/null
+verify_fixtures "$work/verify" </dev/null
 "$oracle" pkeyutl -verify -inkey "$work/keys/P-256.pub" -pubin -in "$work/keys/P-256.digest" \
   -sigfile "$work/keys/P-256.sig" >/dev/null
 rust-anything app record "$work" --no-traps \
   --inputs "$PWD/$cases/cases.jsonl" \
   --fresh keys \
   --fresh enc \
+  --fresh verify \
   --normalize "rand=$rand_regex" \
   --normalize "stack=$stack_regex" \
   --normalize "stack-inner=$stack_inner_regex" \

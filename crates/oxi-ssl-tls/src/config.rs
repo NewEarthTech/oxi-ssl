@@ -8,13 +8,15 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::fmt;
 
+use zeroize::Zeroize;
+
 use oxi_ssl_pkcs::PrivateKey;
 use oxi_ssl_x509::{
     Certificate, Purpose, ReferenceIdentity, TrustStore, VerifyErrorKind, VerifyOptions,
     date_time_from_unix,
 };
 
-use crate::resumption::{MAX_TICKET_LIFETIME, TicketKeys};
+use crate::resumption::{MAX_TICKET_LIFETIME, SessionCache, TicketKeys};
 use crate::{
     AntiReplay, CipherSuite, Error, NamedGroup, ProtocolVersion, SessionStore, SignatureScheme,
     TicketKey, Tls12CipherSuite,
@@ -282,6 +284,61 @@ fn verify_error(kind: VerifyErrorKind) -> Error {
     }
 }
 
+/// A pre-shared key provisioned outside TLS, for the TLS 1.2 PSK, ECDHE_PSK,
+/// and RSA_PSK suites (RFC 4279, RFC 5489): an identity, which the client
+/// sends in the clear, and a key, as `s_client -psk_identity ID -psk KEY`
+/// and `s_server -psk KEY` give them (openssl-s_client(1)).
+///
+/// The key lives in a heap allocation of exactly its length, wiped when
+/// the value is dropped.
+pub struct ExternalPsk {
+    identity: Vec<u8>,
+    key: Box<[u8]>,
+}
+
+impl ExternalPsk {
+    /// The pre-shared key `key`, under `identity`. The caller wipes its
+    /// copy of `key`.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::InvalidConfig`] for an identity over 65,535 bytes, or a key
+    /// that is empty or over 65,535 bytes: the pre-master secret and the
+    /// ClientKeyExchange give each a two-byte length.
+    pub fn new(identity: &[u8], key: &[u8]) -> Result<Self, Error> {
+        if identity.len() > 0xffff || key.is_empty() || key.len() > 0xffff {
+            return Err(Error::InvalidConfig);
+        }
+        Ok(Self {
+            identity: identity.to_vec(),
+            key: key.to_vec().into_boxed_slice(),
+        })
+    }
+
+    /// The identity.
+    pub fn identity(&self) -> &[u8] {
+        &self.identity
+    }
+
+    pub(crate) fn key(&self) -> &[u8] {
+        &self.key
+    }
+}
+
+impl Drop for ExternalPsk {
+    fn drop(&mut self) {
+        self.key.zeroize();
+    }
+}
+
+impl fmt::Debug for ExternalPsk {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ExternalPsk")
+            .field("identity", &self.identity)
+            .finish_non_exhaustive()
+    }
+}
+
 /// Receives the secrets of each connection, as `SSL_CTX_set_keylog_callback`
 /// does, so a tool such as Wireshark can open recorded traffic.
 ///
@@ -297,15 +354,28 @@ pub trait KeyLog: Send + Sync {
     /// Records one secret of the connection whose ClientHello carried
     /// `client_random`.
     fn log(&self, label: &str, client_random: &[u8; 32], secret: &[u8]);
+
+    /// Records the pre-master secret a TLS 1.2 client encrypted to the
+    /// server's RSA key, under the first eight bytes of its encryption: the
+    /// NSS key log format's `RSA` line, which OpenSSL's client writes for
+    /// RSA and RSA_PSK key exchange besides `CLIENT_RANDOM`. A server writes
+    /// none, as OpenSSL's does not. This default records nothing.
+    fn log_rsa(&self, encrypted_prefix: &[u8; 8], premaster: &[u8]) {
+        let _ = (encrypted_prefix, premaster);
+    }
 }
 
 /// The versions offered by default, as OpenSSL 4.1.1 offers them.
 const DEFAULT_VERSIONS: [ProtocolVersion; 2] = [ProtocolVersion::Tls13, ProtocolVersion::Tls12];
 
-/// The suites in the order OpenSSL offers them by default.
-const DEFAULT_SUITES: [CipherSuite; 3] = [
-    CipherSuite::Aes256GcmSha384,
+/// The suites OpenSSL offers by default, ChaCha20-Poly1305 first where
+/// OpenSSL puts AES-256-GCM: this crate has no AES-NI, which would need
+/// `unsafe`, so its AES-256-GCM protects 16 KiB records 36 to 49 times
+/// slower than OpenSSL's, and ChaCha20-Poly1305 gives up nothing in
+/// security (ADR 0011).
+pub(crate) const DEFAULT_SUITES: [CipherSuite; 3] = [
     CipherSuite::ChaCha20Poly1305Sha256,
+    CipherSuite::Aes256GcmSha384,
     CipherSuite::Aes128GcmSha256,
 ];
 
@@ -321,6 +391,10 @@ const DEFAULT_GROUPS: [NamedGroup; 8] = [
 ];
 
 const DEFAULT_KEY_SHARES: [NamedGroup; 2] = [NamedGroup::X25519MlKem768, NamedGroup::X25519];
+
+/// The FFDHE groups of TLS 1.2's DHE suites, those OpenSSL 4.1.1 offers
+/// and takes by default.
+const DEFAULT_DHE_GROUPS: [NamedGroup; 2] = [NamedGroup::Ffdhe2048, NamedGroup::Ffdhe3072];
 
 /// Every supported scheme, post-quantum first, in the order the oracle's
 /// client lists them: the TLS 1.3 CertificateVerify schemes, and the
@@ -366,6 +440,8 @@ struct Common {
     encrypt_then_mac: bool,
     cipher_suites: Vec<CipherSuite>,
     groups: Vec<NamedGroup>,
+    /// The FFDHE groups of TLS 1.2's DHE and DHE_PSK suites (RFC 7919).
+    dhe_groups: Vec<NamedGroup>,
     signature_schemes: Vec<SignatureScheme>,
     alpn_protocols: Vec<Vec<u8>>,
     key_log: Option<Arc<dyn KeyLog>>,
@@ -377,11 +453,12 @@ impl Default for Common {
     fn default() -> Self {
         Self {
             versions: DEFAULT_VERSIONS.to_vec(),
-            tls12_cipher_suites: Tls12CipherSuite::ALL.to_vec(),
+            tls12_cipher_suites: Tls12CipherSuite::DEFAULT.to_vec(),
             extended_master_secret: true,
             encrypt_then_mac: true,
             cipher_suites: DEFAULT_SUITES.to_vec(),
             groups: DEFAULT_GROUPS.to_vec(),
+            dhe_groups: DEFAULT_DHE_GROUPS.to_vec(),
             signature_schemes: DEFAULT_SCHEMES.to_vec(),
             alpn_protocols: Vec::new(),
             key_log: None,
@@ -403,7 +480,12 @@ impl Common {
         let suites_ok = !self.cipher_suites.is_empty() && !has_duplicates(&self.cipher_suites);
         let groups_ok = !self.groups.is_empty()
             && !has_duplicates(&self.groups)
-            && self.groups.iter().all(|group| group.is_supported());
+            && self.groups.iter().all(|group| group.is_supported())
+            && !has_duplicates(&self.dhe_groups)
+            && self
+                .dhe_groups
+                .iter()
+                .all(|group| crate::tls12::dhe::ffdhe(*group).is_some());
         let schemes_ok = !self.signature_schemes.is_empty()
             && !has_duplicates(&self.signature_schemes)
             && self
@@ -472,6 +554,8 @@ pub struct ClientConfig {
     session_store: Option<Arc<dyn SessionStore>>,
     early_data: bool,
     post_handshake_auth: bool,
+    psk: Option<Arc<ExternalPsk>>,
+    tls12_session_tickets: bool,
 }
 
 impl ClientConfig {
@@ -495,6 +579,8 @@ impl ClientConfig {
                 session_store: None,
                 early_data: false,
                 post_handshake_auth: false,
+                psk: None,
+                tls12_session_tickets: true,
             },
         }
     }
@@ -503,8 +589,21 @@ impl ClientConfig {
         self.common.offers(version)
     }
 
-    pub(crate) fn tls12_cipher_suites(&self) -> &[Tls12CipherSuite] {
-        &self.common.tls12_cipher_suites
+    /// The TLS 1.2 suites the client offers: those configured, without
+    /// the pre-shared-key ones when it has no pre-shared key, and without
+    /// the DHE ones when it has no FFDHE group.
+    pub(crate) fn tls12_cipher_suites(&self) -> impl Iterator<Item = Tls12CipherSuite> + '_ {
+        self.common
+            .tls12_cipher_suites
+            .iter()
+            .copied()
+            .filter(|suite| self.psk.is_some() || !suite.key_exchange().uses_psk())
+            .filter(|suite| !self.common.dhe_groups.is_empty() || !suite.key_exchange().uses_dhe())
+    }
+
+    /// Whether the client offers `suite`.
+    pub(crate) fn offers_tls12_suite(&self, suite: Tls12CipherSuite) -> bool {
+        self.tls12_cipher_suites().any(|offered| offered == suite)
     }
 
     pub(crate) fn extended_master_secret(&self) -> bool {
@@ -515,12 +614,34 @@ impl ClientConfig {
         self.common.encrypt_then_mac
     }
 
+    pub(crate) fn psk(&self) -> Option<&ExternalPsk> {
+        self.psk.as_deref()
+    }
+
+    /// Whether the client asks for and resumes with TLS 1.2 session
+    /// tickets: it has a session store and the setting is on.
+    pub(crate) fn tls12_session_tickets(&self) -> bool {
+        self.tls12_session_tickets && self.session_store.is_some()
+    }
+
     pub(crate) fn cipher_suites(&self) -> &[CipherSuite] {
         &self.common.cipher_suites
     }
 
     pub(crate) fn groups(&self) -> &[NamedGroup] {
         &self.common.groups
+    }
+
+    /// The FFDHE groups the ClientHello lists (RFC 7919 §3): those set,
+    /// when the client offers TLS 1.2 alone and a DHE suite. A client that
+    /// offers TLS 1.3 too leaves them out, as its TLS 1.3 runs no FFDHE
+    /// group, and a TLS 1.3 server may pick any group listed.
+    pub(crate) fn offered_dhe_groups(&self) -> Option<&[NamedGroup]> {
+        let dhe = !self.offers(ProtocolVersion::Tls13)
+            && self
+                .tls12_cipher_suites()
+                .any(|suite| suite.key_exchange().uses_dhe());
+        dhe.then_some(&self.common.dhe_groups[..])
     }
 
     pub(crate) fn key_shares(&self) -> &[NamedGroup] {
@@ -587,6 +708,8 @@ impl fmt::Debug for ClientConfig {
             .field("session_store", &self.session_store.is_some())
             .field("early_data", &self.early_data)
             .field("post_handshake_auth", &self.post_handshake_auth)
+            .field("psk", &self.psk)
+            .field("tls12_session_tickets", &self.tls12_session_tickets)
             .finish_non_exhaustive()
     }
 }
@@ -607,8 +730,9 @@ impl ClientConfigBuilder {
         self
     }
 
-    /// The TLS 1.2 cipher suites, in preference order: every
-    /// [`Tls12CipherSuite`] in OpenSSL 4.1.1's DEFAULT order unless set.
+    /// The TLS 1.2 cipher suites to offer, in preference order:
+    /// [`Tls12CipherSuite::DEFAULT`] unless set, OpenSSL 4.1.1's DEFAULT
+    /// list with the ChaCha20-Poly1305 suites first.
     pub fn tls12_cipher_suites(mut self, suites: &[Tls12CipherSuite]) -> Self {
         self.config.common.tls12_cipher_suites = suites.to_vec();
         self
@@ -630,7 +754,9 @@ impl ClientConfigBuilder {
         self
     }
 
-    /// The TLS 1.3 cipher suites to offer, in preference order.
+    /// The TLS 1.3 cipher suites to offer, in preference order:
+    /// ChaCha20-Poly1305, AES-256-GCM, and AES-128-GCM unless set, OpenSSL
+    /// 4.1.1's three with ChaCha20-Poly1305 first.
     pub fn cipher_suites(mut self, suites: &[CipherSuite]) -> Self {
         self.config.common.cipher_suites = suites.to_vec();
         self
@@ -639,6 +765,21 @@ impl ClientConfigBuilder {
     /// The groups to offer in `supported_groups`, in preference order.
     pub fn groups(mut self, groups: &[NamedGroup]) -> Self {
         self.config.common.groups = groups.to_vec();
+        self
+    }
+
+    /// The FFDHE groups (RFC 7919) of TLS 1.2's DHE and DHE_PSK suites, in
+    /// preference order: by default ffdhe2048 and ffdhe3072, as OpenSSL
+    /// offers. A ClientHello of TLS 1.2 alone that offers a DHE suite lists
+    /// them in `supported_groups` after the groups above; one that offers
+    /// TLS 1.3 too leaves them out, as TLS 1.3 here runs no FFDHE group.
+    /// From a server, the client takes these and the MODP groups of RFC
+    /// 3526 of 2048 bits or more, which a server that does not know RFC
+    /// 7919 picks, and no other group. An empty list offers no DHE suite;
+    /// any other group than the five FFDHE ones fails
+    /// [`build`](Self::build).
+    pub fn dhe_groups(mut self, groups: &[NamedGroup]) -> Self {
+        self.config.common.dhe_groups = groups.to_vec();
         self
     }
 
@@ -746,6 +887,24 @@ impl ClientConfigBuilder {
         self
     }
 
+    /// The pre-shared key for the TLS 1.2 PSK, ECDHE_PSK, and RSA_PSK
+    /// suites, which the client offers only with one (RFC 4279). The
+    /// server's identity hint, if it sends one, is passed over, as
+    /// `s_client -psk` does.
+    pub fn psk(mut self, psk: ExternalPsk) -> Self {
+        self.config.psk = Some(Arc::new(psk));
+        self
+    }
+
+    /// Whether to ask a TLS 1.2 server for a session ticket and resume with
+    /// it (RFC 5077), when the client has a session store; on unless set.
+    /// Off, the client resumes by session ID alone, as `s_client
+    /// -no_ticket` does. TLS 1.3 resumes with tickets whatever this says.
+    pub fn tls12_session_tickets(mut self, on: bool) -> Self {
+        self.config.tls12_session_tickets = on;
+        self
+    }
+
     /// The configuration.
     ///
     /// # Errors
@@ -822,6 +981,9 @@ pub(crate) struct CertificateChoice<'c> {
 const DEFAULT_TICKETS: usize = 2;
 /// A ticket's lifetime by default, in seconds: OpenSSL's two hours.
 const DEFAULT_TICKET_LIFETIME: u32 = 7200;
+/// How many TLS 1.2 sessions a server keeps to resume by session ID by
+/// default.
+const DEFAULT_SESSION_CACHE: usize = 1024;
 /// How many ClientHellos the default [`StrikeRegister`](crate::StrikeRegister)
 /// records.
 #[cfg(feature = "std")]
@@ -845,6 +1007,9 @@ pub struct ServerConfig {
     ticket_keys: Option<TicketKeys>,
     max_early_data: u32,
     anti_replay: Option<Arc<dyn AntiReplay>>,
+    psks: Arc<[ExternalPsk]>,
+    psk_identity_hint: Option<Vec<u8>>,
+    session_cache: Option<Arc<dyn SessionCache>>,
 }
 
 impl ServerConfig {
@@ -869,12 +1034,17 @@ impl ServerConfig {
                 ticket_keys: None,
                 max_early_data: 0,
                 anti_replay: None,
+                psks: Arc::new([]),
+                psk_identity_hint: None,
+                session_cache: None,
             },
             certificates: Certificates {
                 default: certificates,
                 by_name: Vec::new(),
             },
             ticket_key: None,
+            psks: Vec::new(),
+            session_cache_size: DEFAULT_SESSION_CACHE,
         }
     }
 
@@ -913,6 +1083,10 @@ impl ServerConfig {
 
     pub(crate) fn groups(&self) -> &[NamedGroup] {
         &self.common.groups
+    }
+
+    pub(crate) fn dhe_groups(&self) -> &[NamedGroup] {
+        &self.common.dhe_groups
     }
 
     pub(crate) fn signature_schemes(&self) -> &[SignatureScheme] {
@@ -1011,6 +1185,32 @@ impl ServerConfig {
     pub(crate) fn anti_replay(&self) -> Option<&dyn AntiReplay> {
         self.anti_replay.as_deref()
     }
+
+    /// Whether the server takes the pre-shared-key suites: it has a key.
+    pub(crate) fn has_psk(&self) -> bool {
+        !self.psks.is_empty()
+    }
+
+    /// The length of the random key that stands in for an identity the
+    /// server does not have: its first key's (32 with none, when no PSK
+    /// suite runs anyway).
+    pub(crate) fn stand_in_psk_len(&self) -> usize {
+        self.psks.first().map_or(32, |psk| psk.key().len())
+    }
+
+    /// The pre-shared key under `identity`, if the server has one.
+    pub(crate) fn psk_for(&self, identity: &[u8]) -> Option<&ExternalPsk> {
+        self.psks.iter().find(|psk| psk.identity() == identity)
+    }
+
+    pub(crate) fn psk_identity_hint(&self) -> Option<&[u8]> {
+        self.psk_identity_hint.as_deref()
+    }
+
+    /// The cache of TLS 1.2 sessions the server resumes by session ID.
+    pub(crate) fn session_cache(&self) -> Option<&dyn SessionCache> {
+        self.session_cache.as_deref()
+    }
 }
 
 impl fmt::Debug for ServerConfig {
@@ -1026,6 +1226,9 @@ impl fmt::Debug for ServerConfig {
             .field("ticket_keys", &self.ticket_keys)
             .field("max_early_data", &self.max_early_data)
             .field("anti_replay", &self.anti_replay.is_some())
+            .field("psks", &self.psks)
+            .field("psk_identity_hint", &self.psk_identity_hint)
+            .field("session_cache", &self.session_cache.is_some())
             .finish()
     }
 }
@@ -1036,6 +1239,8 @@ pub struct ServerConfigBuilder {
     config: ServerConfig,
     certificates: Certificates,
     ticket_key: Option<TicketKey>,
+    psks: Vec<ExternalPsk>,
+    session_cache_size: usize,
 }
 
 impl ServerConfigBuilder {
@@ -1048,8 +1253,12 @@ impl ServerConfigBuilder {
         self
     }
 
-    /// The TLS 1.2 cipher suites, in preference order: every
-    /// [`Tls12CipherSuite`] in OpenSSL 4.1.1's DEFAULT order unless set.
+    /// The TLS 1.2 cipher suites to accept, in preference order:
+    /// [`Tls12CipherSuite::DEFAULT`] unless set, OpenSSL 4.1.1's DEFAULT
+    /// list with the ChaCha20-Poly1305 suites first. The server picks the
+    /// first of these that the client offers and the server can run, where
+    /// OpenSSL's follows the client's order unless told otherwise
+    /// (SSL_CTX_set_options(3), `SSL_OP_CIPHER_SERVER_PREFERENCE`).
     pub fn tls12_cipher_suites(mut self, suites: &[Tls12CipherSuite]) -> Self {
         self.config.common.tls12_cipher_suites = suites.to_vec();
         self
@@ -1071,7 +1280,10 @@ impl ServerConfigBuilder {
         self
     }
 
-    /// The TLS 1.3 cipher suites to accept, in preference order.
+    /// The TLS 1.3 cipher suites to accept, in preference order:
+    /// ChaCha20-Poly1305, AES-256-GCM, and AES-128-GCM unless set. The
+    /// server picks the first of these that the client offers, where
+    /// OpenSSL's follows the client's order unless told otherwise.
     pub fn cipher_suites(mut self, suites: &[CipherSuite]) -> Self {
         self.config.common.cipher_suites = suites.to_vec();
         self
@@ -1083,6 +1295,18 @@ impl ServerConfigBuilder {
     /// HelloRetryRequest.
     pub fn groups(mut self, groups: &[NamedGroup]) -> Self {
         self.config.common.groups = groups.to_vec();
+        self
+    }
+
+    /// The FFDHE groups (RFC 7919) of TLS 1.2's DHE and DHE_PSK suites, in
+    /// preference order: by default ffdhe2048 and ffdhe3072, as OpenSSL
+    /// takes. A client that lists FFDHE groups gets the first of its own
+    /// that is here, or no DHE suite when none is (RFC 7919 §4); a client
+    /// that lists none gets the first here. An empty list takes no DHE
+    /// suite; any other group than the five FFDHE ones fails
+    /// [`build`](Self::build).
+    pub fn dhe_groups(mut self, groups: &[NamedGroup]) -> Self {
+        self.config.common.dhe_groups = groups.to_vec();
         self
     }
 
@@ -1214,6 +1438,38 @@ impl ServerConfigBuilder {
         self
     }
 
+    /// A pre-shared key the server takes in the TLS 1.2 PSK, ECDHE_PSK, and
+    /// RSA_PSK suites (RFC 4279), which it chooses only with one; each call
+    /// adds one, under its own identity. A client that names an identity
+    /// the server does not have goes on as if its key were wrong, and its
+    /// Finished fails (RFC 4279 §2), so whether an identity exists does not
+    /// show. `s_server -psk KEY` takes any identity, warning when it is not
+    /// `-psk_identity`'s; give that identity here.
+    pub fn psk(mut self, psk: ExternalPsk) -> Self {
+        self.psks.push(psk);
+        self
+    }
+
+    /// The PSK identity hint the server sends in a pre-shared-key suite's
+    /// ServerKeyExchange (RFC 4279 §2), as `s_server -psk_hint` does; none
+    /// unless set, and then PSK and RSA_PSK send no ServerKeyExchange.
+    pub fn psk_identity_hint(mut self, hint: &[u8]) -> Self {
+        self.config.psk_identity_hint = Some(hint.to_vec());
+        self
+    }
+
+    /// How many TLS 1.2 sessions the server keeps to resume by session ID
+    /// (RFC 5246 §7.4.1.2), for clients that do not take tickets: at most
+    /// this many, each about 200 bytes and the client's certificate chain,
+    /// the oldest pushed out when a new one comes, each dropped once its
+    /// ticket lifetime has passed. 1,024 unless set; 0 keeps none. Only a
+    /// session with the extended master secret is kept (RFC 7627 §5.3).
+    /// Without the `std` feature the server keeps none.
+    pub fn session_cache_size(mut self, sessions: usize) -> Self {
+        self.session_cache_size = sessions;
+        self
+    }
+
     /// The configuration.
     ///
     /// # Errors
@@ -1229,8 +1485,25 @@ impl ServerConfigBuilder {
             mut config,
             certificates,
             ticket_key,
+            psks,
+            session_cache_size,
         } = self;
         config.common.check()?;
+        let psks_ok = psks.iter().enumerate().all(|(index, psk)| {
+            !psks[..index]
+                .iter()
+                .any(|other| other.identity() == psk.identity())
+        });
+        if !psks_ok
+            || config
+                .psk_identity_hint
+                .as_ref()
+                .is_some_and(|hint| hint.len() > 0xffff)
+        {
+            return Err(Error::InvalidConfig);
+        }
+        config.psks = psks.into();
+        config.session_cache = default_session_cache(session_cache_size);
         let names_ok = certificates
             .by_name
             .iter()
@@ -1273,6 +1546,18 @@ fn default_ticket_key(num_tickets: usize) -> Result<Option<TicketKey>, Error> {
 #[cfg(not(feature = "std"))]
 fn default_ticket_key(_num_tickets: usize) -> Result<Option<TicketKey>, Error> {
     Ok(None)
+}
+
+#[cfg(feature = "std")]
+fn default_session_cache(sessions: usize) -> Option<Arc<dyn SessionCache>> {
+    (sessions > 0).then(|| {
+        Arc::new(crate::resumption::MemorySessionCache::new(sessions)) as Arc<dyn SessionCache>
+    })
+}
+
+#[cfg(not(feature = "std"))]
+fn default_session_cache(_sessions: usize) -> Option<Arc<dyn SessionCache>> {
+    None
 }
 
 #[cfg(feature = "std")]

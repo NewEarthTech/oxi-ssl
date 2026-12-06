@@ -13,7 +13,7 @@ use crate::{
     TrafficSecret,
 };
 
-const SUITE: CipherSuite = CipherSuite::Aes256GcmSha384;
+const SUITE: CipherSuite = crate::tests::DEFAULT_SUITE;
 
 /// `parts` sealed one record each under `secret`, from sequence number
 /// `first` on.

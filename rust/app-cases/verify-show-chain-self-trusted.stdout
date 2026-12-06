@@ -1,0 +1,4 @@
+verify/self.pem: OK
+Chain:
+depth=0: C=US, O=oxi-ssl, CN=self
+[..]

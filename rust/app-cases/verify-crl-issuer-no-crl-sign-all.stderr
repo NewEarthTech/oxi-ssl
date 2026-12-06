@@ -1,0 +1,4 @@
+CN=leaf2
+error 35 at 0 depth lookup: key usage does not include CRL signing
+error verify/crl/issuer/no-crl-sign/leaf.pem: verification failed
+[..]

@@ -1,50 +1,67 @@
-//! The server's TLS 1.2 handshake (RFC 5246 §7.3, RFC 8422) as a state
-//! machine whose states are types, entered when the server picks TLS 1.2
-//! for a ClientHello.
+//! The server's TLS 1.2 handshake (RFC 5246 §7.3) as a state machine whose
+//! states are types, entered when the server picks TLS 1.2 for a
+//! ClientHello.
 //!
 //! ```text
-//! ClientHello → ServerHello, Certificate, ServerKeyExchange, [CertificateRequest,] ServerHelloDone
+//! ClientHello (full) → ServerHello, [Certificate,] [ServerKeyExchange,] [CertificateRequest,] ServerHelloDone
 //!   WaitClientCertificate ─Certificate→ WaitClientKeyExchange
 //!   WaitClientKeyExchange ─ClientKeyExchange→ WaitClientCertificateVerify (client certificate)
 //!   WaitClientKeyExchange ─ClientKeyExchange→ WaitChangeCipherSpec
 //!   WaitClientCertificateVerify ─CertificateVerify→ WaitChangeCipherSpec
 //!   WaitChangeCipherSpec ─ChangeCipherSpec→ WaitFinished
-//!   WaitFinished ─Finished→ connected, after ChangeCipherSpec, Finished
+//!   WaitFinished ─Finished→ connected, after [NewSessionTicket,] ChangeCipherSpec, Finished
+//! ClientHello (resumed) → ServerHello, ChangeCipherSpec, Finished
+//!   WaitChangeCipherSpec ─ChangeCipherSpec→ WaitFinished ─Finished→ connected
 //! ```
 //!
-//! The server follows the client's preferences for the suite, the group,
-//! and the signature scheme, as OpenSSL does unless told otherwise
-//! (SSL_CTX_set_options(3), `SSL_OP_SERVER_PREFERENCE`), and takes only
-//! what its configuration allows. It caches no session: its ServerHello
-//! carries an empty session id and it sends no ticket.
+//! The server picks the suite in its own order of preference, which puts
+//! ChaCha20-Poly1305 first by default, where OpenSSL's follows the
+//! client's order unless told otherwise (SSL_CTX_set_options(3),
+//! `SSL_OP_CIPHER_SERVER_PREFERENCE`). It follows the client's preferences
+//! for the group and the signature scheme, as OpenSSL does, and takes only
+//! what its configuration allows. It resumes a session from a ticket it
+//! sealed (RFC 5077) or from its session cache (RFC 5246 §7.4.1.2), and
+//! only a session with the extended master secret (RFC 7627 §5.3); after a
+//! full handshake with the extended master secret it issues a ticket to a
+//! client that asks for one, and otherwise keeps the session under a new
+//! session ID.
 
 use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
-use oxi_ssl_pkcs::PublicKey;
+use oxi_ssl_pkcs::{PrivateKey, PublicKey};
+use oxi_ssl_pkey::dh;
+use oxi_ssl_pkey::rsa::RsaPrivateKey;
+use oxi_ssl_rand::Rng;
 use oxi_ssl_x509::Certificate;
+use zeroize::{Zeroize, Zeroizing};
 
 use crate::codec::{CodeSet, U16List, Writer};
 use crate::config::{CertifiedKey, ClientAuth};
 use crate::connection::{Context, Phase};
 use crate::extension::{
     self, ALPN, EC_POINT_FORMATS, ENCRYPT_THEN_MAC, EXTENDED_MASTER_SECRET, Extensions,
-    RENEGOTIATION_INFO, SERVER_NAME, SIGNATURE_ALGORITHMS, SUPPORTED_GROUPS, read_empty,
-    read_group_list, read_protocols, read_scheme_list, read_server_name, write_protocols,
+    RENEGOTIATION_INFO, SERVER_NAME, SESSION_TICKET, SIGNATURE_ALGORITHMS, SUPPORTED_GROUPS,
+    read_empty, read_group_list, read_protocols, read_scheme_list, read_server_name,
+    write_protocols,
 };
 use crate::group::KeyShare;
 use crate::message::{CertificateVerify, ClientHello, encode, encode_finished, kind};
+use crate::resumption::{SESSION_ID_LEN, Session12};
 use crate::tls12::client::{is_tls12_group, keys_for, master_secret_of};
+use crate::tls12::dhe;
+use crate::tls12::key_exchange::{Premaster, decrypt_premaster, psk_premaster};
 use crate::tls12::message::{
-    ECDSA_SIGN, RSA_SIGN, decode_certificate, decode_client_key_exchange, encode_certificate,
-    encode_certificate_request, encode_ecdh_params, encode_server_hello_done,
-    encode_server_key_exchange, offers_uncompressed, read_renegotiation_info,
+    ClientKeyExchange, DhParams, ECDSA_SIGN, NewSessionTicket12, PskServerKeyExchange, RSA_SIGN,
+    decode_certificate, encode_certificate, encode_certificate_request, encode_ecdh_params,
+    encode_server_hello_done, encode_server_key_exchange, offers_uncompressed,
+    read_renegotiation_info,
 };
 use crate::tls12::prf::{FinishedLabel, MasterSecret};
 use crate::tls12::record::{Opener12, Sealer12};
-use crate::tls12::suite::{Tls12Authentication, curve_group};
+use crate::tls12::suite::{Tls12Authentication, Tls12KeyExchange, curve_group};
 use crate::tls12::{DOWNGRADE_TLS12, EMPTY_RENEGOTIATION_INFO_SCSV, Traffic12};
 use crate::{
     CertificateVerifier, Error, NamedGroup, ProtocolVersion, ServerConfig, SignatureScheme,
@@ -55,131 +72,403 @@ use crate::{
 /// scheme.
 type Signing<'c> = (&'c CertifiedKey, SignatureScheme);
 
-/// Answers a ClientHello the server takes in TLS 1.2 with ServerHello,
-/// Certificate, ServerKeyExchange, a CertificateRequest when it asks for
-/// a client certificate, and ServerHelloDone.
+/// What a ClientHello offers that the server's TLS 1.2 answer is made
+/// from.
+struct ClientOffer<'h> {
+    /// The client's suites, to find a session's suite among them.
+    suites: CodeSet,
+    /// Whether the client sent an empty `renegotiation_info` or the
+    /// signaling suite (RFC 5746 §3.6).
+    secure_renegotiation: bool,
+    groups: Option<U16List<'h>>,
+    point_formats: bool,
+    schemes: U16List<'h>,
+    server_name: Option<String>,
+    /// Whether the client offered the extended master secret, and whether
+    /// the server answers it.
+    offered_ems: bool,
+    extended_master_secret: bool,
+    /// Whether the client offered encrypt-then-MAC and the server answers
+    /// it.
+    encrypt_then_mac: bool,
+    /// The client's `session_ticket` extension, when the server takes
+    /// tickets: empty to ask for one, or the ticket.
+    ticket: Option<&'h [u8]>,
+}
+
+impl<'h> ClientOffer<'h> {
+    fn read(config: &ServerConfig, hello: &ClientHello<'h>) -> Result<Self, Error> {
+        if !hello.compression_methods.contains(&0) {
+            return Err(Error::InvalidLegacyField);
+        }
+        let empty = Extensions::default();
+        let extensions = hello.extensions.as_ref().unwrap_or(&empty);
+        let suites: CodeSet = hello.cipher_suites.iter().collect();
+
+        // Secure renegotiation (RFC 5746 §3.6): the extension, empty, or
+        // the signaling suite.
+        let renegotiation = extensions
+            .get(RENEGOTIATION_INFO)
+            .map(read_renegotiation_info)
+            .transpose()?;
+        if renegotiation.is_some_and(|connection| !connection.is_empty()) {
+            return Err(Error::InsecureRenegotiation);
+        }
+        let secure_renegotiation =
+            renegotiation.is_some() || suites.contains(EMPTY_RENEGOTIATION_INFO_SCSV);
+        let groups = extensions
+            .get(SUPPORTED_GROUPS)
+            .map(read_group_list)
+            .transpose()?;
+        let point_formats = extensions.get(EC_POINT_FORMATS);
+        if let Some(data) = point_formats
+            && !offers_uncompressed(data)?
+            && groups.is_some()
+        {
+            return Err(Error::IllegalParameter);
+        }
+        // Without signature_algorithms a client takes only SHA-1 (RFC 5246
+        // §7.4.1.4.1), which security level 2 refuses.
+        let schemes = extensions
+            .get(SIGNATURE_ALGORITHMS)
+            .map(read_scheme_list)
+            .transpose()?
+            .unwrap_or_default();
+        let server_name = extensions
+            .get(SERVER_NAME)
+            .map(read_server_name)
+            .transpose()?
+            .flatten()
+            .map(|name| {
+                core::str::from_utf8(name)
+                    .map(String::from)
+                    .map_err(|_| Error::IllegalParameter)
+            })
+            .transpose()?;
+        let offered_ems = match extensions.get(EXTENDED_MASTER_SECRET) {
+            Some(data) => read_empty(data).map(|()| true)?,
+            None => false,
+        };
+        let encrypt_then_mac = match extensions.get(ENCRYPT_THEN_MAC) {
+            Some(data) => read_empty(data).map(|()| config.encrypt_then_mac())?,
+            None => false,
+        };
+        let ticket = extensions
+            .get(SESSION_TICKET)
+            .filter(|_| config.ticket_openers().is_some());
+        Ok(Self {
+            suites,
+            secure_renegotiation,
+            groups,
+            point_formats: point_formats.is_some(),
+            schemes,
+            server_name,
+            offered_ems,
+            extended_master_secret: offered_ems && config.extended_master_secret(),
+            encrypt_then_mac,
+            ticket,
+        })
+    }
+}
+
+/// Answers a ClientHello the server takes in TLS 1.2: an abbreviated
+/// handshake for a session it can resume, and a full one otherwise.
 pub(crate) fn respond(
     config: Arc<ServerConfig>,
     hello: &ClientHello<'_>,
     encoded: &[u8],
     cx: &mut Context<'_>,
 ) -> Result<Phase, Error> {
-    if !hello.compression_methods.contains(&0) {
-        return Err(Error::InvalidLegacyField);
-    }
+    let offer = ClientOffer::read(&config, hello)?;
     let empty = Extensions::default();
-    let extensions = hello.extensions.as_ref().unwrap_or(&empty);
-    let suites: CodeSet = hello.cipher_suites.iter().collect();
-
-    // Secure renegotiation (RFC 5746 §3.6): the extension, empty, or the
-    // signaling suite.
-    let renegotiation = extensions
-        .get(RENEGOTIATION_INFO)
-        .map(read_renegotiation_info)
-        .transpose()?;
-    if renegotiation.is_some_and(|connection| !connection.is_empty()) {
-        return Err(Error::InsecureRenegotiation);
+    let alpn = choose_alpn(&config, hello.extensions.as_ref().unwrap_or(&empty))?;
+    match find_session(&config, hello, &offer, cx)? {
+        Some(session) => resume(config, hello, encoded, &offer, alpn, session, cx),
+        None => full_handshake(config, hello, encoded, &offer, alpn, cx),
     }
-    let secure_renegotiation =
-        renegotiation.is_some() || suites.contains(EMPTY_RENEGOTIATION_INFO_SCSV);
+}
 
-    let groups = extensions
-        .get(SUPPORTED_GROUPS)
-        .map(read_group_list)
-        .transpose()?;
-    let point_formats = extensions.get(EC_POINT_FORMATS);
-    if let Some(data) = point_formats
-        && !offers_uncompressed(data)?
-        && groups.is_some()
-    {
-        return Err(Error::IllegalParameter);
+/// The session the ClientHello offers, from its ticket or else from the
+/// session cache by its session ID, if the server can resume it: still
+/// valid, its suite one the client offers and the server allows, the same
+/// server name (RFC 6066 §3), and the client's certificate in it when the
+/// server requires one.
+///
+/// # Errors
+///
+/// [`Error::ExtendedMasterSecretRequired`] for a ClientHello that offers
+/// such a session without the extended master secret, which every session
+/// here has (RFC 7627 §5.3), as OpenSSL refuses it.
+fn find_session(
+    config: &ServerConfig,
+    hello: &ClientHello<'_>,
+    offer: &ClientOffer<'_>,
+    cx: &Context<'_>,
+) -> Result<Option<Session12>, Error> {
+    let from_ticket = offer
+        .ticket
+        .filter(|ticket| !ticket.is_empty())
+        .and_then(|ticket| Session12::open(config.ticket_openers()?, ticket));
+    let found = match from_ticket {
+        Some(session) => Some(session),
+        None if !hello.session_id.is_empty() => config
+            .session_cache()
+            .and_then(|cache| cache.get(hello.session_id, cx.now)),
+        None => None,
+    };
+    let Some(session) = found else {
+        return Ok(None);
+    };
+    let same_name = match (&session.server_name, &offer.server_name) {
+        (Some(kept), Some(sent)) => kept.eq_ignore_ascii_case(sent),
+        (kept, sent) => kept.is_none() && sent.is_none(),
+    };
+    let requires_client = matches!(config.client_auth(), ClientAuth::Required(_));
+    let usable = session.is_valid_at(cx.now)
+        && offer.suites.contains(session.suite.code())
+        && config.tls12_cipher_suites().contains(&session.suite)
+        && same_name
+        && (!requires_client || !session.peer_chain.is_empty());
+    if !usable {
+        return Ok(None);
     }
-    // Without signature_algorithms a client takes only SHA-1 (RFC 5246
-    // §7.4.1.4.1), which security level 2 refuses.
-    let schemes = extensions
-        .get(SIGNATURE_ALGORITHMS)
-        .map(read_scheme_list)
-        .transpose()?
-        .unwrap_or_default();
-    let server_name = extensions
-        .get(SERVER_NAME)
-        .map(read_server_name)
-        .transpose()?
-        .flatten()
-        .map(|name| {
-            core::str::from_utf8(name)
-                .map(String::from)
-                .map_err(|_| Error::IllegalParameter)
-        })
-        .transpose()?;
-    let alpn = choose_alpn(&config, extensions)?;
-    let extended_master_secret = match extensions.get(EXTENDED_MASTER_SECRET) {
-        Some(data) => read_empty(data).map(|()| config.extended_master_secret())?,
-        None => false,
-    };
-    let etm_offered = match extensions.get(ENCRYPT_THEN_MAC) {
-        Some(data) => read_empty(data).map(|()| config.encrypt_then_mac())?,
-        None => false,
-    };
+    if !offer.offered_ems {
+        return Err(Error::ExtendedMasterSecretRequired);
+    }
+    Ok(offer.extended_master_secret.then_some(session))
+}
 
+/// A fresh `ServerHello.random`, which ends with the downgrade sentinel
+/// when the server could have negotiated TLS 1.3 (RFC 9846 §4.2.3).
+fn server_random(config: &ServerConfig, cx: &mut Context<'_>) -> Result<[u8; 32], Error> {
+    let mut random = [0u8; 32];
+    cx.rng.fill_bytes(&mut random).map_err(|_| Error::Random)?;
+    if config.offers(ProtocolVersion::Tls13) {
+        random[24..].copy_from_slice(&DOWNGRADE_TLS12);
+    }
+    Ok(random)
+}
+
+/// The abbreviated handshake (RFC 5246 §7.3): ServerHello echoing the
+/// client's session ID, then `change_cipher_spec` and Finished under keys
+/// from the session's master secret and the new randoms.
+fn resume(
+    config: Arc<ServerConfig>,
+    hello: &ClientHello<'_>,
+    encoded: &[u8],
+    offer: &ClientOffer<'_>,
+    alpn: Option<&[u8]>,
+    session: Session12,
+    cx: &mut Context<'_>,
+) -> Result<Phase, Error> {
+    let suite = session.suite;
+    let encrypt_then_mac = offer.encrypt_then_mac && suite.is_cbc();
+    let server_random = server_random(&config, cx)?;
+    // No server_name (RFC 6066 §3), no point formats, and no ticket: the
+    // session is kept as it is.
+    let mut answered: Vec<(u16, Vec<u8>)> = Vec::new();
+    if offer.secure_renegotiation {
+        answered.push((RENEGOTIATION_INFO, alloc::vec![0]));
+    }
+    if encrypt_then_mac {
+        answered.push((ENCRYPT_THEN_MAC, Vec::new()));
+    }
+    answered.push((EXTENDED_MASTER_SECRET, Vec::new()));
+    if let Some(protocol) = alpn {
+        answered.push((ALPN, alpn_extension(protocol)?));
+    }
+    let server_hello = encode_server_hello(&server_random, hello.session_id, suite, &answered)?;
+    let mut core = Core {
+        config,
+        suite,
+        client_random: hello.random,
+        server_random,
+        messages: encoded.to_vec(),
+        extended_master_secret: true,
+        encrypt_then_mac,
+        client_version: hello.legacy_version,
+        server_name: offer.server_name.clone(),
+        issue: Issue::None,
+    };
+    core.send(&server_hello, cx)?;
+    let Session12 {
+        master,
+        server_name,
+        psk_identity,
+        peer_chain,
+        ..
+    } = session;
+    cx.session.client_random = hello.random;
+    cx.log("CLIENT_RANDOM", master.as_bytes());
+    let (sealer, opener) = core.keys(&master, cx)?;
+    cx.out.change_cipher_spec12(sealer)?;
+    let verify_data = master.verify_data(FinishedLabel::Server, core.hash().as_bytes())?;
+    let finished = encode_finished(&verify_data)?;
+    cx.out.handshake(&finished);
+    core.messages.extend_from_slice(&finished);
+
+    let record = &mut *cx.session;
+    record.version = Some(ProtocolVersion::Tls12);
+    record.tls12_suite = Some(suite);
+    record.resumed = true;
+    record.alpn = alpn.map(<[u8]>::to_vec);
+    record.server_name = server_name;
+    record.psk_identity = psk_identity;
+    record.peer_certificates = peer_chain;
+    record.extended_master_secret = true;
+    record.encrypt_then_mac = encrypt_then_mac;
+    Ok(server_phase(WaitChangeCipherSpec {
+        core,
+        master,
+        opener,
+        reply: None,
+    }))
+}
+
+/// How the server meets a suite's key exchange, as it chose it.
+enum Plan<'c> {
+    /// Sign the ECDHE share in `group` with this certificate and scheme.
+    Ecdhe(Signing<'c>, NamedGroup),
+    /// Decrypt with the RSA key of the candidate certificate at this
+    /// index.
+    Rsa(usize),
+    Psk,
+    EcdhePsk(NamedGroup),
+    RsaPsk(usize),
+    /// Sign the DH parameters of `group` and a new public value with this
+    /// certificate and scheme.
+    Dhe(Signing<'c>, dh::Group),
+    DhePsk(dh::Group),
+}
+
+/// The full handshake: ServerHello, the server's certificate unless the
+/// suite is PSK, ECDHE_PSK, or DHE_PSK, its ServerKeyExchange as the key
+/// exchange needs one, a CertificateRequest when it asks for a client
+/// certificate, and ServerHelloDone.
+fn full_handshake(
+    config: Arc<ServerConfig>,
+    hello: &ClientHello<'_>,
+    encoded: &[u8],
+    offer: &ClientOffer<'_>,
+    alpn: Option<&[u8]>,
+    cx: &mut Context<'_>,
+) -> Result<Phase, Error> {
     // The client's first group the server takes; with no list, the
     // server's first (RFC 8422 §4).
-    let group = match groups {
+    let group = match offer.groups {
         Some(list) => list
             .iter()
             .filter_map(NamedGroup::from_code)
             .find(|group| is_tls12_group(*group) && config.groups().contains(group)),
         None => config.groups().iter().copied().find(|g| is_tls12_group(*g)),
+    };
+    // The group of a DHE suite (RFC 7919 §4): for a client that lists
+    // FFDHE groups, its first that the server takes, and none, so no DHE
+    // suite, when the server takes none of them; for one that lists none,
+    // the server's first.
+    let dhe_group = match offer.groups {
+        Some(list) if list.iter().any(dhe::is_ffdhe_code) => list
+            .iter()
+            .filter_map(NamedGroup::from_code)
+            .find(|group| config.dhe_groups().contains(group)),
+        _ => config.dhe_groups().first().copied(),
     }
-    .ok_or(Error::NoCommonGroup)?;
-    let client_groups: Option<CodeSet> = groups.map(|list| list.iter().collect());
-    let chosen = config.certificates_for(server_name.as_deref())?;
+    .and_then(dhe::ffdhe);
+    let client_groups: Option<CodeSet> = offer.groups.map(|list| list.iter().collect());
+    let chosen = config.certificates_for(offer.server_name.as_deref())?;
     let signing = |kind: Tls12Authentication| {
         signing_for(
             &config,
             chosen.candidates,
             kind,
             client_groups.as_ref(),
-            schemes,
+            offer.schemes,
         )
     };
     let usable = [
         signing(Tls12Authentication::Ecdsa),
         signing(Tls12Authentication::Rsa),
     ];
-    let (suite, (certified, scheme)) = hello
-        .cipher_suites
+    // RSA key exchange decrypts with a key under rsaEncryption (RFC 5246
+    // §7.4.2); an RSASSA-PSS key only signs.
+    let decrypting = chosen
+        .candidates
         .iter()
-        .filter_map(Tls12CipherSuite::from_code)
-        .filter(|suite| config.tls12_cipher_suites().contains(suite))
+        .position(|certified| matches!(certified.key(), PrivateKey::Rsa(_)));
+    let has_psk = config.has_psk();
+    // Whether a suite the server could otherwise run wanted a group, so a
+    // ClientHello with no group in common is told so.
+    let mut wanted_group = false;
+    // The server's order, which puts ChaCha20-Poly1305 first by default,
+    // not the client's (ServerConfigBuilder::tls12_cipher_suites).
+    let (suite, plan) = config
+        .tls12_cipher_suites()
+        .iter()
+        .copied()
+        .filter(|suite| offer.suites.contains(suite.code()))
         .find_map(|suite| {
-            let index = match suite.authentication() {
-                Tls12Authentication::Ecdsa => 0,
-                Tls12Authentication::Rsa => 1,
+            let kx = suite.key_exchange();
+            let signing = match suite.authentication() {
+                Tls12Authentication::Ecdsa => usable[0],
+                _ => usable[1],
             };
-            usable[index].map(|signing| (suite, signing))
+            let ready = match kx {
+                Tls12KeyExchange::Ecdhe | Tls12KeyExchange::Dhe => signing.is_some(),
+                _ => !kx.uses_psk() || has_psk,
+            };
+            if ready
+                && ((kx.uses_ecdhe() && group.is_none()) || (kx.uses_dhe() && dhe_group.is_none()))
+            {
+                wanted_group = true;
+            }
+            let plan = match kx {
+                Tls12KeyExchange::Ecdhe => Plan::Ecdhe(signing?, group?),
+                Tls12KeyExchange::Rsa => Plan::Rsa(decrypting?),
+                Tls12KeyExchange::Psk => has_psk.then_some(Plan::Psk)?,
+                Tls12KeyExchange::EcdhePsk => Plan::EcdhePsk(group.filter(|_| has_psk)?),
+                Tls12KeyExchange::RsaPsk => Plan::RsaPsk(decrypting.filter(|_| has_psk)?),
+                Tls12KeyExchange::Dhe => Plan::Dhe(signing?, dhe_group?),
+                Tls12KeyExchange::DhePsk => Plan::DhePsk(dhe_group.filter(|_| has_psk)?),
+            };
+            Some((suite, plan))
         })
-        .ok_or(Error::NoCommonCipherSuite)?;
-    let encrypt_then_mac = etm_offered && suite.is_cbc();
+        .ok_or(if wanted_group {
+            Error::NoCommonGroup
+        } else {
+            Error::NoCommonCipherSuite
+        })?;
+    let kx = suite.key_exchange();
+    let encrypt_then_mac = offer.encrypt_then_mac && suite.is_cbc();
+    let extended_master_secret = offer.extended_master_secret;
+    // A session goes on only with the extended master secret (RFC 7627
+    // §5.3): in a ticket for a client that asks for one, and under a new
+    // session ID otherwise.
+    let issue = if !extended_master_secret {
+        Issue::None
+    } else if offer.ticket.is_some() && config.ticket_keys().is_some() {
+        Issue::Ticket
+    } else if config.session_cache().is_some() {
+        let mut id = [0u8; SESSION_ID_LEN];
+        cx.rng.fill_bytes(&mut id).map_err(|_| Error::Random)?;
+        Issue::Cache(id)
+    } else {
+        Issue::None
+    };
 
-    // A server that could have negotiated TLS 1.3 says so in the last
-    // eight bytes of its random (RFC 9846 §4.2.3).
-    let mut server_random = [0u8; 32];
-    cx.rng
-        .fill_bytes(&mut server_random)
-        .map_err(|_| Error::Random)?;
-    if config.offers(ProtocolVersion::Tls13) {
-        server_random[24..].copy_from_slice(&DOWNGRADE_TLS12);
-    }
+    let server_random = server_random(&config, cx)?;
+    let ecc = kx.uses_ecdhe() || suite.authentication() == Tls12Authentication::Ecdsa;
     let mut answered: Vec<(u16, Vec<u8>)> = Vec::new();
     if chosen.by_name {
         answered.push((SERVER_NAME, Vec::new()));
     }
-    if secure_renegotiation {
+    if offer.secure_renegotiation {
         answered.push((RENEGOTIATION_INFO, alloc::vec![0]));
     }
-    if point_formats.is_some() {
+    if offer.point_formats && ecc {
         answered.push((EC_POINT_FORMATS, alloc::vec![1, 0]));
+    }
+    if issue == Issue::Ticket {
+        answered.push((SESSION_TICKET, Vec::new()));
     }
     if encrypt_then_mac {
         answered.push((ENCRYPT_THEN_MAC, Vec::new()));
@@ -188,35 +477,118 @@ pub(crate) fn respond(
         answered.push((EXTENDED_MASTER_SECRET, Vec::new()));
     }
     if let Some(protocol) = alpn {
-        let mut writer = Writer::new();
-        write_protocols(&mut writer, [protocol]);
-        answered.push((ALPN, writer.finish()?));
+        answered.push((ALPN, alpn_extension(protocol)?));
     }
-    let server_hello = encode_server_hello(&server_random, suite, &answered)?;
+    let session_id = match &issue {
+        Issue::Cache(id) => &id[..],
+        _ => &[],
+    };
+    let server_hello = encode_server_hello(&server_random, session_id, suite, &answered)?;
 
     let mut core = Core {
+        config: Arc::clone(&config),
         suite,
         client_random: hello.random,
         server_random,
         messages: encoded.to_vec(),
         extended_master_secret,
         encrypt_then_mac,
+        client_version: hello.legacy_version,
+        server_name: offer.server_name.clone(),
+        issue,
     };
     core.send(&server_hello, cx)?;
-    let certificate = encode_certificate(certified.chain().iter().map(Certificate::to_der))?;
-    core.send(&certificate, cx)?;
-    let (share, public) = KeyShare::generate(group, cx.rng)?;
-    let params = encode_ecdh_params(group.code(), &public)?;
-    let mut signed = Vec::with_capacity(64 + params.len());
-    signed.extend_from_slice(&core.client_random);
-    signed.extend_from_slice(&core.server_random);
-    signed.extend_from_slice(&params);
-    let signature = scheme.sign_tls12(certified.key(), &signed, cx.rng)?;
-    core.send(
-        &encode_server_key_exchange(&params, scheme.code(), &signature)?,
-        cx,
-    )?;
+    let certified = match plan {
+        Plan::Ecdhe((certified, _), _) | Plan::Dhe((certified, _), _) => Some(certified),
+        Plan::Rsa(index) | Plan::RsaPsk(index) => chosen.candidates.get(index),
+        Plan::Psk | Plan::EcdhePsk(_) | Plan::DhePsk(_) => None,
+    };
+    if let Some(certified) = certified {
+        let certificate = encode_certificate(certified.chain().iter().map(Certificate::to_der))?;
+        core.send(&certificate, cx)?;
+    }
+    let hint = config.psk_identity_hint();
+    let (exchange, scheme, group) = match plan {
+        Plan::Ecdhe((certified, scheme), group) => {
+            let (share, public) = KeyShare::generate(group, cx.rng)?;
+            let params = encode_ecdh_params(group.code(), &public)?;
+            let mut signed = Vec::with_capacity(64 + params.len());
+            signed.extend_from_slice(&core.client_random);
+            signed.extend_from_slice(&core.server_random);
+            signed.extend_from_slice(&params);
+            let signature = scheme.sign_tls12(certified.key(), &signed, cx.rng)?;
+            core.send(
+                &encode_server_key_exchange(&params, scheme.code(), &signature)?,
+                cx,
+            )?;
+            (ServerKx::Ecdhe(share), Some(scheme), Some(group))
+        }
+        Plan::EcdhePsk(group) => {
+            let (share, public) = KeyShare::generate(group, cx.rng)?;
+            let message = PskServerKeyExchange {
+                hint: hint.unwrap_or_default(),
+                ecdhe: Some((group.code(), &public)),
+                dhe: None,
+            };
+            core.send(&message.encode()?, cx)?;
+            (ServerKx::EcdhePsk(share), None, Some(group))
+        }
+        // A key pair made for this handshake alone (RFC 7919 §5.2's short
+        // exponent, as OpenSSL draws it), which the ClientKeyExchange
+        // consumes.
+        Plan::Dhe((certified, scheme), group) => {
+            let (ephemeral, public) = dhe::Ephemeral::generate(group, cx.rng)?;
+            let params = DhParams {
+                p: group.p(),
+                g: group.g(),
+                ys: &public,
+            }
+            .encode()?;
+            let mut signed = Vec::with_capacity(64 + params.len());
+            signed.extend_from_slice(&core.client_random);
+            signed.extend_from_slice(&core.server_random);
+            signed.extend_from_slice(&params);
+            let signature = scheme.sign_tls12(certified.key(), &signed, cx.rng)?;
+            core.send(
+                &encode_server_key_exchange(&params, scheme.code(), &signature)?,
+                cx,
+            )?;
+            (ServerKx::Dhe(ephemeral), Some(scheme), dhe::named(group))
+        }
+        Plan::DhePsk(group) => {
+            let (ephemeral, public) = dhe::Ephemeral::generate(group, cx.rng)?;
+            let message = PskServerKeyExchange {
+                hint: hint.unwrap_or_default(),
+                ecdhe: None,
+                dhe: Some(DhParams {
+                    p: group.p(),
+                    g: group.g(),
+                    ys: &public,
+                }),
+            };
+            core.send(&message.encode()?, cx)?;
+            (ServerKx::DhePsk(ephemeral), None, dhe::named(group))
+        }
+        Plan::Rsa(index) => (ServerKx::Rsa(index), None, None),
+        Plan::Psk | Plan::RsaPsk(_) => {
+            if let Some(hint) = hint {
+                let message = PskServerKeyExchange {
+                    hint,
+                    ecdhe: None,
+                    dhe: None,
+                };
+                core.send(&message.encode()?, cx)?;
+            }
+            match plan {
+                Plan::RsaPsk(index) => (ServerKx::RsaPsk(index), None, None),
+                _ => (ServerKx::Psk, None, None),
+            }
+        }
+    };
+    // A pre-shared key authenticates the client in the PSK suites (RFC
+    // 4279 §2), which take no client certificate.
     let verifier = match config.client_auth() {
+        _ if !kx.allows_client_certificate() => None,
         ClientAuth::None => None,
         ClientAuth::Optional(verifier) => Some((Arc::clone(verifier), false)),
         ClientAuth::Required(verifier) => Some((Arc::clone(verifier), true)),
@@ -240,17 +612,17 @@ pub(crate) fn respond(
     session.client_random = hello.random;
     session.version = Some(ProtocolVersion::Tls12);
     session.tls12_suite = Some(suite);
-    session.group = Some(group);
-    session.origin_group = Some(group);
-    session.local_scheme = Some(scheme);
+    session.group = group;
+    session.origin_group = group;
+    session.local_scheme = scheme;
     session.alpn = alpn.map(<[u8]>::to_vec);
-    session.server_name = server_name;
+    session.server_name.clone_from(&offer.server_name);
     session.extended_master_secret = extended_master_secret;
     session.encrypt_then_mac = encrypt_then_mac;
 
     let exchange = WaitClientKeyExchange {
         core,
-        share,
+        exchange,
         client: None,
     };
     Ok(match verifier {
@@ -285,6 +657,13 @@ fn choose_alpn<'h>(
         .ok_or(Error::NoApplicationProtocol)
 }
 
+/// The ALPN extension's data, naming `protocol`.
+fn alpn_extension(protocol: &[u8]) -> Result<Vec<u8>, Error> {
+    let mut writer = Writer::new();
+    write_protocols(&mut writer, [protocol]);
+    writer.finish()
+}
+
 /// The first certificate among `candidates` that authenticates suites of
 /// `kind`, whose curve, for an ECDSA key, is one the client listed (RFC
 /// 8422 §5.3), and whose key signs with a scheme the client offered and
@@ -314,18 +693,19 @@ fn signing_for<'c>(
     })
 }
 
-/// A TLS 1.2 ServerHello: version 0x0303, an empty session id, the suite,
-/// no compression, and `extensions`, with no extension block when there
-/// are none (RFC 5246 §7.4.1.4).
+/// A TLS 1.2 ServerHello: version 0x0303, `session_id`, the suite, no
+/// compression, and `extensions`, with no extension block when there are
+/// none (RFC 5246 §7.4.1.4).
 fn encode_server_hello(
     random: &[u8; 32],
+    session_id: &[u8],
     suite: Tls12CipherSuite,
     extensions: &[(u16, Vec<u8>)],
 ) -> Result<Vec<u8>, Error> {
     encode(kind::SERVER_HELLO, |w| {
         w.u16(ProtocolVersion::Tls12.code());
         w.bytes(random);
-        w.vec8(|_| {});
+        w.vec8(|w| w.bytes(session_id));
         w.u16(suite.code());
         w.u8(0);
         if !extensions.is_empty() {
@@ -378,14 +758,14 @@ impl State {
                 let WaitChangeCipherSpec {
                     core,
                     master,
-                    sealer,
                     opener,
+                    reply,
                 } = *state;
                 cx.read_key12 = Some(opener);
                 Ok(server_phase(WaitFinished {
                     core,
                     master,
-                    sealer,
+                    reply,
                 }))
             }
             _ => Err(Error::UnexpectedMessage),
@@ -397,8 +777,21 @@ fn server_phase(state: impl Into<State>) -> Phase {
     Phase::Server12(state.into())
 }
 
-/// What every state after the server's flight carries.
+/// What becomes of the session after the handshake.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Issue {
+    /// Nothing: no extended master secret, or nowhere to keep it.
+    None,
+    /// A ticket, in a NewSessionTicket before the server's
+    /// `change_cipher_spec` (RFC 5077 §3.3).
+    Ticket,
+    /// The session cache, under the ID the ServerHello sent.
+    Cache([u8; SESSION_ID_LEN]),
+}
+
+/// What every state after the server's first flight carries.
 pub(crate) struct Core {
+    config: Arc<ServerConfig>,
     suite: Tls12CipherSuite,
     client_random: [u8; 32],
     server_random: [u8; 32],
@@ -406,6 +799,12 @@ pub(crate) struct Core {
     messages: Vec<u8>,
     extended_master_secret: bool,
     encrypt_then_mac: bool,
+    /// The ClientHello's `client_version`, which an RSA pre-master secret
+    /// starts with (RFC 5246 §7.4.7.1).
+    client_version: u16,
+    /// The client's `server_name`, which chose the certificates.
+    server_name: Option<String>,
+    issue: Issue,
 }
 
 impl Core {
@@ -418,6 +817,33 @@ impl Core {
         cx.out.plaintext_handshake(message)?;
         self.messages.extend_from_slice(message);
         Ok(())
+    }
+
+    /// The server's sealer and the client's opener under `master`.
+    fn keys(
+        &self,
+        master: &MasterSecret,
+        cx: &mut Context<'_>,
+    ) -> Result<(Sealer12, Opener12), Error> {
+        keys_for(
+            self.suite,
+            self.encrypt_then_mac,
+            master,
+            &self.client_random,
+            &self.server_random,
+            false,
+            cx,
+        )
+    }
+
+    /// The RSA key of the candidate certificate at `index`, which the
+    /// ServerHello's certificate came from.
+    fn rsa_key(&self, index: usize) -> Result<&RsaPrivateKey, Error> {
+        let chosen = self.config.certificates_for(self.server_name.as_deref())?;
+        match chosen.candidates.get(index).map(CertifiedKey::key) {
+            Some(PrivateKey::Rsa(key)) => Ok(key),
+            _ => Err(Error::InvalidConfig),
+        }
     }
 }
 
@@ -471,55 +897,144 @@ impl WaitClientCertificate {
     }
 }
 
+/// The server's half of the key exchange, waiting for the client's.
+enum ServerKx {
+    Ecdhe(KeyShare),
+    /// The index of the candidate certificate whose RSA key decrypts.
+    Rsa(usize),
+    Psk,
+    EcdhePsk(KeyShare),
+    RsaPsk(usize),
+    /// The key pair made for this handshake, which the client's value
+    /// consumes.
+    Dhe(dhe::Ephemeral),
+    DhePsk(dhe::Ephemeral),
+}
+
 pub(crate) struct WaitClientKeyExchange {
     core: Core,
-    share: KeyShare,
+    exchange: ServerKx,
     client: Option<ClientIdentity>,
 }
 
 impl WaitClientKeyExchange {
-    /// The client's ECDHE share completes the key exchange: the master
-    /// secret, extended over the transcript so far when both sides offered
-    /// it, and both directions' record keys.
+    /// The client's half completes the key exchange: the pre-master secret
+    /// its kind gives, the master secret, extended over the transcript so
+    /// far when both sides offered it, and both directions' record keys.
     fn handle(self, body: &[u8], encoded: &[u8], cx: &mut Context<'_>) -> Result<Phase, Error> {
         let Self {
             mut core,
-            share,
+            exchange,
             client,
         } = self;
-        let public = decode_client_key_exchange(body)?;
-        let pre_master_secret = share.complete(public)?;
+        let message = ClientKeyExchange::decode(core.suite.key_exchange(), body)?;
+        let premaster = match exchange {
+            ServerKx::Ecdhe(share) => Premaster::Shared(share.complete(message.exchange)?),
+            ServerKx::Rsa(index) => Premaster::Rsa(decrypt_premaster(
+                core.rsa_key(index)?,
+                message.exchange,
+                core.client_version,
+                cx.rng,
+            )?),
+            ServerKx::Psk => {
+                let psk = pre_shared_key(&core, message.psk_identity, cx)?;
+                let zeros = Zeroizing::new(alloc::vec![0u8; psk.len()]);
+                Premaster::Psk(psk_premaster(&zeros, &psk)?)
+            }
+            ServerKx::EcdhePsk(share) => {
+                let psk = pre_shared_key(&core, message.psk_identity, cx)?;
+                let shared = share.complete(message.exchange)?;
+                Premaster::Psk(psk_premaster(shared.as_bytes(), &psk)?)
+            }
+            ServerKx::RsaPsk(index) => {
+                let psk = pre_shared_key(&core, message.psk_identity, cx)?;
+                let rsa = decrypt_premaster(
+                    core.rsa_key(index)?,
+                    message.exchange,
+                    core.client_version,
+                    cx.rng,
+                )?;
+                Premaster::Psk(psk_premaster(rsa.as_bytes(), &psk)?)
+            }
+            ServerKx::Dhe(ephemeral) => Premaster::Dh(agree(ephemeral, message.exchange)?),
+            ServerKx::DhePsk(ephemeral) => {
+                let psk = pre_shared_key(&core, message.psk_identity, cx)?;
+                let z = agree(ephemeral, message.exchange)?;
+                Premaster::Psk(psk_premaster(z.as_bytes(), &psk)?)
+            }
+        };
         core.messages.extend_from_slice(encoded);
         let master = master_secret_of(
             core.suite,
             core.extended_master_secret,
-            pre_master_secret.as_bytes(),
+            premaster.as_bytes(),
             &core.messages,
             &core.client_random,
             &core.server_random,
-        );
-        drop(pre_master_secret);
-        cx.log("CLIENT_RANDOM", master.as_bytes());
-        let (sealer, opener) = keys_for(
-            core.suite,
-            core.encrypt_then_mac,
-            &master,
-            &core.client_random,
-            &core.server_random,
-            false,
-            cx,
         )?;
+        drop(premaster);
+        cx.log("CLIENT_RANDOM", master.as_bytes());
+        let (sealer, opener) = core.keys(&master, cx)?;
         let next = WaitChangeCipherSpec {
             core,
             master,
-            sealer,
             opener,
+            reply: Some(sealer),
         };
         Ok(match client {
             Some(client) => server_phase(WaitClientCertificateVerify { next, client }),
             None => server_phase(next),
         })
     }
+}
+
+/// `Z` of the server's key pair, which it consumes, with the client's
+/// value `yc`, checked in full first (RFC 7919 §4).
+fn agree(ephemeral: dhe::Ephemeral, yc: &[u8]) -> Result<dh::SharedSecret, Error> {
+    let group = ephemeral.group().ok_or(Error::KeyExchange)?;
+    let peer = dhe::peer_key(group, yc)?;
+    ephemeral.agree(&peer)
+}
+
+/// The key under the client's PSK identity, which the connection records;
+/// for an identity the server does not have, a random one, so the
+/// handshake goes on as with a wrong key and the client's Finished fails
+/// (RFC 4279 §2).
+fn pre_shared_key(
+    core: &Core,
+    identity: Option<&[u8]>,
+    cx: &mut Context<'_>,
+) -> Result<Zeroizing<Vec<u8>>, Error> {
+    let identity = identity.ok_or(Error::DecodeError)?;
+    let key = psk_or_stand_in(&core.config, identity, cx.rng)?;
+    cx.session.psk_identity = Some(identity.to_vec());
+    Ok(key)
+}
+
+/// The configured key under `identity`, or a random stand-in for an
+/// identity the server does not have, drawn either way and as long as the
+/// first configured key. The pre-master secret is then as long whether the
+/// identity exists or not, and so is the PRF's work over it: a stand-in of
+/// another length changes the blocks HMAC hashes, and with them the time
+/// the server takes to answer. Several configured keys of different
+/// lengths still show which length an identity's key has.
+///
+/// # Errors
+///
+/// [`Error::Random`] when `rng` fails.
+pub(crate) fn psk_or_stand_in(
+    config: &ServerConfig,
+    identity: &[u8],
+    rng: &mut dyn Rng,
+) -> Result<Zeroizing<Vec<u8>>, Error> {
+    let mut key = Zeroizing::new(alloc::vec![0u8; config.stand_in_psk_len()]);
+    rng.fill_bytes(&mut key).map_err(|_| Error::Random)?;
+    if let Some(psk) = config.psk_for(identity) {
+        key.zeroize();
+        key.clear();
+        key.extend_from_slice(psk.key());
+    }
+    Ok(key)
 }
 
 pub(crate) struct WaitClientCertificateVerify {
@@ -546,35 +1061,87 @@ impl WaitClientCertificateVerify {
 pub(crate) struct WaitChangeCipherSpec {
     core: Core,
     master: MasterSecret,
-    sealer: Sealer12,
     opener: Opener12,
+    /// The server's sealer, for the reply to the client's Finished after a
+    /// full handshake; `None` after an abbreviated one, whose reply came
+    /// first.
+    reply: Option<Sealer12>,
 }
 
 pub(crate) struct WaitFinished {
     core: Core,
     master: MasterSecret,
-    sealer: Sealer12,
+    reply: Option<Sealer12>,
 }
 
 impl WaitFinished {
-    /// The client's Finished, then the server's `change_cipher_spec` and
+    /// The client's Finished; after a full handshake, then the session's
+    /// ticket or cache entry, and the server's `change_cipher_spec` and
     /// Finished.
     fn handle(self, body: &[u8], encoded: &[u8], cx: &mut Context<'_>) -> Result<Phase, Error> {
         let Self {
             mut core,
             master,
-            sealer,
+            reply,
         } = self;
         master.check_finished(FinishedLabel::Client, core.hash().as_bytes(), body)?;
-        core.messages.extend_from_slice(encoded);
-        cx.out.change_cipher_spec12(sealer)?;
-        let verify_data = master.verify_data(FinishedLabel::Server, core.hash().as_bytes());
-        cx.out.handshake(&encode_finished(&verify_data)?);
+        if let Some(sealer) = reply {
+            core.messages.extend_from_slice(encoded);
+            keep_session(&mut core, &master, cx)?;
+            cx.out.change_cipher_spec12(sealer)?;
+            let verify_data = master.verify_data(FinishedLabel::Server, core.hash().as_bytes())?;
+            cx.out.handshake(&encode_finished(&verify_data)?);
+        }
         Ok(Phase::Connected12(Box::new(Traffic12 {
             master,
             client_random: core.client_random,
             server_random: core.server_random,
         })))
+    }
+}
+
+/// Keeps the session the full handshake made, as its ServerHello said: in
+/// a ticket sent now, before the server's `change_cipher_spec` (RFC 5077
+/// §3.3), or in the session cache. A ticket that cannot be sealed, as for
+/// a client chain too long for one, goes as an empty ticket, which RFC
+/// 5077 §3.3 allows.
+fn keep_session(core: &mut Core, master: &MasterSecret, cx: &mut Context<'_>) -> Result<(), Error> {
+    if core.issue == Issue::None {
+        return Ok(());
+    }
+    let session = Session12 {
+        suite: core.suite,
+        master: master.duplicate(),
+        issued: cx.now,
+        lifetime: core.config.ticket_lifetime(),
+        server_name: cx.session.server_name.clone(),
+        psk_identity: cx.session.psk_identity.clone(),
+        peer_chain: cx.session.peer_certificates.clone(),
+    };
+    match core.issue {
+        Issue::Ticket => {
+            let ticket = match core.config.ticket_keys() {
+                Some(keys) => match session.seal(keys, cx.rng) {
+                    Ok(ticket) => ticket,
+                    Err(Error::InvalidConfig) => Vec::new(),
+                    Err(error) => return Err(error),
+                },
+                None => Vec::new(),
+            };
+            let message = NewSessionTicket12 {
+                lifetime_hint: session.lifetime,
+                ticket: &ticket,
+            }
+            .encode()?;
+            core.send(&message, cx)
+        }
+        Issue::Cache(id) => {
+            if let Some(cache) = core.config.session_cache() {
+                cache.put(id, session);
+            }
+            Ok(())
+        }
+        Issue::None => Ok(()),
     }
 }
 

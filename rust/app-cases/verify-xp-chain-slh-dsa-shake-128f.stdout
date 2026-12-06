@@ -1,0 +1,6 @@
+verify/xp/chain/slh-dsa-shake-128f/leaf.pem: OK
+Chain:
+depth=0: C=US, O=oxi-ssl, CN=chain-slh-dsa-shake-128f-leaf (untrusted)
+depth=1: C=US, O=oxi-ssl, CN=chain-slh-dsa-shake-128f-int (untrusted)
+depth=2: C=US, O=oxi-ssl, CN=chain-slh-dsa-shake-128f-root
+[..]

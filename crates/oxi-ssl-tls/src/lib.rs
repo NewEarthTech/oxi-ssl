@@ -27,10 +27,16 @@
 //!   sign and verify CertificateVerify, and PKCS #1 v1.5 stays in
 //!   certificates.
 //! - [`CipherSuite`]: the three TLS 1.3 suites with their hashes, AEADs,
-//!   code points, and names; [`Tls12CipherSuite`]: the 14 ECDHE suites of
-//!   OpenSSL's DEFAULT list, with AES-GCM, ChaCha20-Poly1305, and AES-CBC
-//!   with HMAC, whose MAC-then-encrypt records are checked in constant time
-//!   (Lucky Thirteen), and encrypt-then-MAC (RFC 7366).
+//!   code points, and names; [`Tls12CipherSuite`]: the suites of OpenSSL's
+//!   DEFAULT list but SRP, with ECDHE, DHE, RSA ([`Tls12KeyExchange`]), and
+//!   pre-shared-key ([`ExternalPsk`]) key exchange, and the AES-CCM suites.
+//!   By default both versions offer ChaCha20-Poly1305 first and a server
+//!   prefers it when the client offers it, since AES-GCM without AES-NI is
+//!   slow; records are AES-GCM, AES-CCM, ChaCha20-Poly1305, or
+//!   AES-CBC with HMAC, whose MAC-then-encrypt records are checked in
+//!   constant time (Lucky Thirteen), and encrypt-then-MAC (RFC 7366). An
+//!   RSA-encrypted pre-master secret is read without a Bleichenbacher
+//!   oracle (RFC 5246 §7.4.7.1).
 //! - The key schedule of §7 as type states. [`EarlySecret`] becomes
 //!   [`HandshakeSecret`] and then [`MainSecret`], and each stage derives
 //!   the traffic, exporter, resumption, and binder secrets §7.1 gives it.
@@ -48,7 +54,11 @@
 //!
 //! - Resumption (§2.2): a server seals each session ticket under a
 //!   [`TicketKey`] and keeps no state for it; a client keeps tickets in a
-//!   [`SessionStore`] and offers one with its binder. 0-RTT data (§2.3)
+//!   [`SessionStore`] and offers one with its binder. TLS 1.2 resumes by
+//!   session ticket (RFC 5077), under the same key, or by session ID from
+//!   a bounded cache, and a client keeps a [`Tls12Session`] in the same
+//!   store; only sessions with the extended master secret resume (RFC
+//!   7627). 0-RTT data (§2.3)
 //!   goes in with [`Connection::send_early_data`]; a server that takes it
 //!   refuses a replayed ClientHello through an [`AntiReplay`] record.
 //! - Post-handshake client authentication (§4.7.2), certificate choice by
@@ -113,8 +123,8 @@ mod transcript;
 
 pub use alert::{Alert, AlertDescription, AlertLevel};
 pub use config::{
-    CertificateVerifier, CertifiedKey, ClientAuth, ClientConfig, ClientConfigBuilder, KeyLog,
-    PathVerifier, ServerConfig, ServerConfigBuilder, UnixTime,
+    CertificateVerifier, CertifiedKey, ClientAuth, ClientConfig, ClientConfigBuilder, ExternalPsk,
+    KeyLog, PathVerifier, ServerConfig, ServerConfigBuilder, UnixTime,
 };
 pub use connection::{Connection, EarlyData};
 pub use deframer::{Deframer, MessageReader, Received, RecordReader};
@@ -129,14 +139,14 @@ pub use record::{
     ContentType, HEADER_LEN, LEGACY_VERSION, MAX_CIPHERTEXT_LEN, MAX_INNER_PLAINTEXT_LEN,
     MAX_PLAINTEXT_LEN, Opener, Plaintext, Record, SealStatus, Sealer, write_plaintext,
 };
-pub use resumption::{AntiReplay, SessionStore, Ticket, TicketKey};
+pub use resumption::{AntiReplay, SessionStore, Ticket, TicketKey, Tls12Session};
 #[cfg(feature = "std")]
 pub use resumption::{MemorySessionStore, StrikeRegister};
 pub use signature::{SchemeKey, SchemeUse, SignatureScheme};
 #[cfg(feature = "std")]
 pub use stream::Stream;
 pub use suite::{AeadAlgorithm, CipherSuite};
-pub use tls12::suite::{ProtocolVersion, Tls12Authentication, Tls12CipherSuite};
+pub use tls12::suite::{ProtocolVersion, Tls12Authentication, Tls12CipherSuite, Tls12KeyExchange};
 pub use transcript::{Transcript, TranscriptHash};
 
 #[cfg(test)]

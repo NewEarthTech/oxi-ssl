@@ -48,6 +48,8 @@ use zeroize::Zeroizing;
 use kpke::Rank;
 use poly::{ENCODED12_LEN, Poly};
 
+use crate::reveal::{draw_secret, reveal};
+
 mod kpke;
 mod poly;
 
@@ -314,8 +316,17 @@ impl EncapsulationKey {
     ///
     /// [`Error::Rng`] when the generator fails.
     pub fn encapsulate(&self, rng: &mut impl Rng) -> Result<(Vec<u8>, SharedSecret), Error> {
+        self.encapsulate_dyn(rng)
+    }
+
+    /// [`Self::encapsulate`] through a `dyn` generator: the library then
+    /// holds one body whatever generator the caller uses, so the
+    /// constant-time scan (`scripts/ct-scans/ml-kem.scan`) starts at it with
+    /// the generator's state secret and sees m from the draw on.
+    #[inline(never)]
+    fn encapsulate_dyn(&self, rng: &mut dyn Rng) -> Result<(Vec<u8>, SharedSecret), Error> {
         let mut m = Box::new(Zeroizing::new([0u8; 32]));
-        rng.fill_bytes(&mut **m).map_err(Error::Rng)?;
+        draw_secret(rng, &mut **m).map_err(Error::Rng)?;
         Ok(self.encapsulate_internal(&m))
     }
 
@@ -369,8 +380,15 @@ impl DecapsulationKey {
     ///
     /// [`Error::Rng`] when the generator fails.
     pub fn generate(set: ParameterSet, rng: &mut impl Rng) -> Result<Self, Error> {
+        Self::generate_dyn(set, rng)
+    }
+
+    /// [`Self::generate`] through a `dyn` generator, as
+    /// [`EncapsulationKey::encapsulate`] is.
+    #[inline(never)]
+    fn generate_dyn(set: ParameterSet, rng: &mut dyn Rng) -> Result<Self, Error> {
         let mut seed = Box::new(Zeroizing::new([0u8; SEED_LEN]));
-        rng.fill_bytes(&mut **seed).map_err(Error::Rng)?;
+        draw_secret(rng, &mut **seed).map_err(Error::Rng)?;
         Ok(Self::from_heap_seed(set, seed))
     }
 
@@ -422,15 +440,7 @@ impl DecapsulationKey {
         if ek.h != *h {
             return Err(Error::KeyHash);
         }
-        let mut s_hat = Poly::zeros(set.rank());
-        for (s, bytes) in s_hat.iter_mut().zip(s_bytes.as_chunks::<ENCODED12_LEN>().0) {
-            s.decode12(bytes);
-        }
-        let mut reencoded = Zeroizing::new(Vec::with_capacity(s_bytes.len()));
-        kpke::encode12_into(&s_hat, &mut reencoded);
-        if !bool::from(reencoded.ct_eq(s_bytes)) {
-            return Err(Error::KeyModulus);
-        }
+        let s_hat = decode_s_hat(set.rank(), s_bytes).ok_or(Error::KeyModulus)?;
         Ok(Self {
             ek,
             s_hat,
@@ -496,6 +506,23 @@ impl DecapsulationKey {
         }
         Ok(secret)
     }
+}
+
+/// The `rank` polynomials of ŝ from their encoding `s_bytes`, or None when a
+/// coefficient is at or above q: ŝ re-encoded is compared with `s_bytes` in
+/// constant time, and only that outcome shows ([`reveal`]). Kept
+/// out of line, so that the constant-time scan
+/// (`scripts/ct-scans/ml-kem.scan`) starts at it with `s_bytes` secret; the
+/// rest of an expanded key is public.
+#[inline(never)]
+fn decode_s_hat(rank: usize, s_bytes: &[u8]) -> Option<Box<[Poly]>> {
+    let mut s_hat = Poly::zeros(rank);
+    for (s, bytes) in s_hat.iter_mut().zip(s_bytes.as_chunks::<ENCODED12_LEN>().0) {
+        s.decode12(bytes);
+    }
+    let mut reencoded = Zeroizing::new(Vec::with_capacity(s_bytes.len()));
+    kpke::encode12_into(&s_hat, &mut reencoded);
+    reveal(reencoded.ct_eq(s_bytes)).then_some(s_hat)
 }
 
 /// A copy of 32 secret bytes in a zeroed heap allocation of its own.

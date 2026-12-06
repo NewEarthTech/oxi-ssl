@@ -5,6 +5,7 @@
 # ticket key. tags_match compares with subtle; open_sealed turns the
 # cipher's tag check, which oxi-ssl-symm scans, into a Choice without a
 # branch. Both are kept out of line so that these roots match functions.
+# What an opened ticket's plaintext goes through is tls-ticket.scan's.
 package oxi-ssl-tls
 scope oxi-ssl-tls/src/
 root 12key_schedule10tags_match:computed.0

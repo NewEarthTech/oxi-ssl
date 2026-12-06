@@ -1,0 +1,6 @@
+verify/leaf-names.pem: OK
+Chain:
+depth=0: C=DE, OU=a\+b+O=Z\xC3\xBCrich, Stra\xC3\x9Fe/serialNumber=42+CN=\xE6\x97\xA5\xE6\x9C\xAC "x" <y>;\z (untrusted)
+depth=1: C=US, O=oxi-ssl, CN=int (untrusted)
+depth=2: C=US, O=oxi-ssl, CN=root
+[..]

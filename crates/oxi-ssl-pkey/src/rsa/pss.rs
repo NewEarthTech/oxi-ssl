@@ -8,6 +8,7 @@ use oxi_ssl_rand::Rng;
 use subtle::ConstantTimeEq;
 
 use super::mgf1::mgf1_xor;
+use super::pkcs1v15::digest_info_prefix;
 use super::{Error, RsaPrivateKey, RsaPublicKey};
 
 /// How long the PSS salt is, in OpenSSL's terms (its `rsa_pss_saltlen`).
@@ -81,11 +82,13 @@ impl PssParams {
         }
     }
 
-    /// Refuses SHAKE, which OpenSSL allows neither as the hash nor in MGF1,
-    /// and a digest of the wrong length.
+    /// Refuses a hash OpenSSL takes neither as PSS's hash nor in its MGF1,
+    /// signing or verifying, which are those it does not sign with under
+    /// PKCS#1 v1.5 either (SHAKE, SHA2-256/192, BLAKE2, and KECCAK; see
+    /// [`digest_info_prefix`]), and a digest of the wrong length.
     fn check(&self, digest: &[u8]) -> Result<(), Error> {
         for algorithm in [self.digest, self.mgf1_digest] {
-            if algorithm.is_xof() {
+            if digest_info_prefix(algorithm).is_none() {
                 return Err(Error::UnsupportedDigest(algorithm));
             }
         }
@@ -137,10 +140,12 @@ impl RsaPrivateKey {
     ///
     /// # Errors
     ///
-    /// [`Error::UnsupportedDigest`] for SHAKE, [`Error::InvalidDigestLength`]
-    /// when `digest` is not the hash's length, [`Error::DigestTooBigForKey`]
-    /// when the key is shorter than the hash plus the salt plus 2 bytes, and
-    /// the errors of [`RsaPrivateKey::sign_raw`].
+    /// [`Error::UnsupportedDigest`] for a hash OpenSSL does not take for
+    /// PSS or its MGF1 (SHAKE, SHA2-256/192, BLAKE2, and KECCAK),
+    /// [`Error::InvalidDigestLength`] when `digest` is not the hash's length,
+    /// [`Error::DigestTooBigForKey`] when the key is shorter than the hash
+    /// plus the salt plus 2 bytes, and the errors of
+    /// [`RsaPrivateKey::sign_raw`].
     pub fn sign_pss_with_salt(
         &self,
         params: &PssParams,
@@ -162,8 +167,8 @@ impl RsaPublicKey {
     /// # Errors
     ///
     /// [`Error::InvalidSignature`] when it does not verify,
-    /// [`Error::UnsupportedDigest`] for SHAKE, [`Error::InvalidDigestLength`]
-    /// when `digest` is not the hash's length, and the errors of
+    /// [`Error::UnsupportedDigest`] and [`Error::InvalidDigestLength`] as
+    /// [`RsaPrivateKey::sign_pss_with_salt`] gives them, and the errors of
     /// [`RsaPublicKey::verify_raw`].
     pub fn verify_pss(
         &self,
@@ -352,6 +357,50 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn the_hashes_openssl_refuses_are_refused_in_either_place() {
+        // OpenSSL takes none of these for PSS or its MGF1, signing or
+        // verifying; MD5, RIPEMD-160, and MD5-SHA1 it takes in both.
+        let key = key(1024);
+        let mut rng = TestRng(6);
+        let refused = [
+            Algorithm::Shake128,
+            Algorithm::Shake256,
+            Algorithm::Sha256_192,
+            Algorithm::Blake2b512,
+            Algorithm::Blake2s256,
+            Algorithm::Keccak224,
+            Algorithm::Keccak256,
+            Algorithm::Keccak384,
+            Algorithm::Keccak512,
+        ];
+        let signature = vec![0x01; key.public_key().size()];
+        for algorithm in refused {
+            let digest = vec![0x5a; algorithm.output_len()];
+            let sha256 = [0x5a; 32];
+            for (params, digest) in [
+                (PssParams::new(algorithm), &digest[..]),
+                (
+                    PssParams::new(Algorithm::Sha256).with_mgf1_digest(algorithm),
+                    &sha256[..],
+                ),
+            ] {
+                let error = Error::UnsupportedDigest(algorithm);
+                assert_eq!(key.sign_pss(&params, digest, &mut rng), Err(error));
+                assert_eq!(
+                    key.public_key().verify_pss(&params, digest, &signature),
+                    Err(error)
+                );
+            }
+        }
+        for algorithm in [Algorithm::Md5, Algorithm::Ripemd160, Algorithm::Md5Sha1] {
+            let params = PssParams::new(algorithm);
+            assert!(verifies(&key, &params, SaltLength::Digest), "{algorithm:?}");
+            let mixed = PssParams::new(Algorithm::Sha256).with_mgf1_digest(algorithm);
+            assert!(verifies(&key, &mixed, SaltLength::Digest), "{algorithm:?}");
         }
     }
 

@@ -1,0 +1,5 @@
+verify/leaf-names.pem: OK
+Chain:
+depth=0: C=PRINTABLESTRING:DE; OU=UTF8STRING:a+b + O=UTF8STRING:Zürich, Straße; serialNumber=PRINTABLESTRING:42 + CN=UTF8STRING:\U65E5\U672C "x" <y>;\z (untrusted)
+depth=1: C=PRINTABLESTRING:US; O=UTF8STRING:oxi-ssl; CN=UTF8STRING:int (untrusted)
+depth=2: C=PRINTABLESTRING:US; O=UTF8STRING:oxi-ssl; CN=UTF8STRING:root
