@@ -53,7 +53,7 @@ const SPEC: Spec = Spec {
     entries: &ENTRIES,
 };
 
-const HEAD: [Entry; 73] = [
+const HEAD: [Entry; 75] = [
     Entry::Section("General options"),
     Entry::flag("help", "Display this summary"),
     Entry::Section("Network options"),
@@ -249,10 +249,18 @@ const HEAD: [Entry; 73] = [
     Entry::flag("no_middlebox", "Disable TLSv1.3 middlebox compat mode"),
     Entry::flag("no_etm", "Disable Encrypt-then-Mac extension"),
     Entry::flag("no_ems", "Disable Extended master secret extension"),
+    Entry::flag(
+        "allow_no_dhe_kex",
+        "In TLSv1.3 allow non-(ec)dhe based key exchange on resumption",
+    ),
+    Entry::flag(
+        "prefer_no_dhe_kex",
+        "In TLSv1.3 prefer non-(ec)dhe over (ec)dhe-based key exchange on resumption",
+    ),
     Entry::Section("Validation options"),
 ];
 
-const ENTRIES: [Entry; 98] = join(&[&HEAD, &VALIDATION]);
+const ENTRIES: [Entry; 100] = join(&[&HEAD, &VALIDATION]);
 
 /// How much the command prints.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -901,7 +909,7 @@ fn brief_lines(
         say!(
             io.stderr,
             "Client cipher list: ",
-            hello::names(&offer.suites, hello::suite_name)
+            hello::names(&offer.suites, hello::offered_suite_name)
         );
     }
     let suite = connection
@@ -968,10 +976,12 @@ fn brief_lines(
             hello::names(groups, hello::group_name)
         );
     }
-    if version == ProtocolVersion::Tls13
-        && let Some(group) = connection.group()
-    {
-        say!(io.stderr, "Peer Temp Key: ", temp_key(group));
+    if version == ProtocolVersion::Tls13 {
+        match connection.group() {
+            Some(group) => say!(io.stderr, "Peer Temp Key: ", temp_key(group)),
+            // A key exchange by the pre-shared key alone has no group.
+            None => say!(io.stderr, "Negotiated TLS1.3 group NID: 0"),
+        }
     }
 }
 
@@ -2204,6 +2214,13 @@ mod tests {
             b"",
         );
         assert_eq!(ran.client_code, 0, "{}", ran.client_err);
+        assert_eq!(line(&ran.client_err, "Protocol version"), Some("TLSv1.3"));
+        let ran = session(
+            &strings(&["-brief", "-nocert", "-psk", psk]),
+            &strings(&["-brief", "-tls1_2", "-psk", psk]),
+            b"",
+        );
+        assert_eq!(ran.client_code, 0, "{}", ran.client_err);
         assert_eq!(line(&ran.client_err, "Protocol version"), Some("TLSv1.2"));
         assert!(
             line(&ran.client_err, "Ciphersuite").is_some_and(|suite| suite.contains("PSK")),
@@ -2217,5 +2234,57 @@ mod tests {
         );
         assert_eq!(ran.client_code, 1);
         assert!(ran.server_err.contains("ERROR\n"), "{}", ran.server_err);
+    }
+
+    #[test]
+    fn tls13_psk_key_exchange_options_reach_the_handshake() {
+        let psk = "a1b2c3d4e5f60718293a4b5c6d7e8f90";
+        let group = |server: &[&str], client: &[&str]| {
+            let mut server_args = strings(&["-brief", "-nocert", "-tls1_3", "-psk", psk]);
+            server_args.extend(strings(server));
+            let mut client_args = strings(&["-brief", "-psk", psk]);
+            client_args.extend(strings(client));
+            let ran = session(&server_args, &client_args, b"");
+            assert_eq!(ran.client_code, 0, "{}", ran.client_err);
+            let client = ran
+                .client_err
+                .lines()
+                .find(|line| line.starts_with("Negotiated TLS1.3 group"))
+                .map(String::from);
+            let server = ran
+                .server_err
+                .lines()
+                .find(|line| {
+                    line.starts_with("Negotiated TLS1.3 group") || line.starts_with("Peer Temp Key")
+                })
+                .map(String::from);
+            (client, server)
+        };
+        let both = ["-allow_no_dhe_kex", "-prefer_no_dhe_kex"];
+        let none = (
+            Some("Negotiated TLS1.3 group NID: 0".to_string()),
+            Some("Negotiated TLS1.3 group NID: 0".to_string()),
+        );
+        assert_eq!(group(&both, &["-allow_no_dhe_kex"]), none);
+        // The server must prefer it, and the client allow it.
+        assert_ne!(group(&["-allow_no_dhe_kex"], &["-allow_no_dhe_kex"]), none);
+        assert_ne!(group(&both, &[]), none);
+    }
+
+    #[test]
+    fn ccm_suites_are_named_in_tls13() {
+        for suite in ["TLS_AES_128_CCM_SHA256", "TLS_AES_128_CCM_8_SHA256"] {
+            let ran = session(
+                &server(EC, &["-brief", "-tls1_3", "-ciphersuites", suite]),
+                &client(EC, &["-ciphersuites", suite]),
+                b"",
+            );
+            assert_eq!(
+                line(&ran.client_err, "Ciphersuite"),
+                Some(suite),
+                "{}",
+                ran.client_err
+            );
+        }
     }
 }

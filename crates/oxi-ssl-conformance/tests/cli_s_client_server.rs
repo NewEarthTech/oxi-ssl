@@ -102,9 +102,6 @@ const DIFFERENCES: &[(&str, Role, Part, &str)] = &[
         Part::Stdout,
         ONE_USE_TICKETS,
     ),
-    ("psk/nocert", Role::Client, Part::Code, EXTERNAL_PSK13),
-    ("psk/nocert", Role::Client, Part::Stderr, EXTERNAL_PSK13),
-    ("psk/nocert", Role::Server, Part::Stderr, EXTERNAL_PSK13),
 ];
 /// A TLS 1.3 server that requires a certificate refuses the client after
 /// the client's handshake has ended; the oracle's client reads that alert
@@ -148,10 +145,6 @@ const SERVER_SESSION: &str = "the library keeps the server's session inside";
 /// resumes it again and refuses only a replayed ClientHello (its strike
 /// register keeps the ClientHello's random).
 const ONE_USE_TICKETS: &str = "the library's server resumes a ticket more than once";
-/// OpenSSL negotiates TLS 1.3 with an external PSK; the TLS library has
-/// none in TLS 1.3, so its server with no certificate serves the TLS 1.2
-/// PSK suites alone, and its client offers the PSK in TLS 1.2 only.
-const EXTERNAL_PSK13: &str = "TLS 1.3 external PSKs are not in the library";
 
 /// One process pair at a time, across the tests of this file.
 static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
@@ -1056,11 +1049,20 @@ fn every_tls13_group_and_suite() {
         "TLS_AES_128_GCM_SHA256",
         "TLS_AES_256_GCM_SHA384",
         "TLS_CHACHA20_POLY1305_SHA256",
+        "TLS_AES_128_CCM_SHA256",
+        "TLS_AES_128_CCM_8_SHA256",
     ] {
         let mut server = identity("mldsa65");
         server.extend(strings(&["-brief", "-tls1_3", "-ciphersuites", suite]));
         let mut client = trusting("mldsa65");
         client.extend(strings(&["-brief", "-ciphersuites", suite]));
+        // OpenSSL takes CCM_8 at security level 0 alone, where its
+        // default TLS 1.2 list holds suites the library has no name for.
+        if suite.ends_with("CCM_8_SHA256") {
+            let level0 = ["-cipher", "ECDHE-ECDSA-AES128-GCM-SHA256:@SECLEVEL=0"];
+            server.extend(strings(&level0));
+            client.extend(strings(&level0));
+        }
         cases.push(Case::new(&format!("suite/{suite}"), server, client, PING));
     }
     matrix("every_tls13_group_and_suite", &cases);
@@ -1250,8 +1252,8 @@ fn resumption_psk_and_early_data() {
     let client = strings(&["-brief", "-tls1_2", "-psk", PSK]);
     cases.push(Case::new("psk/tls1_2", server, client, PING));
     // A server with a pre-shared key and no certificate, in TLS 1.2, and
-    // with both versions offered, where OpenSSL uses TLS 1.3's external
-    // PSK; the PSK session's file too.
+    // with both versions offered, which TLS 1.3's external PSK serves; the
+    // PSK session's file too.
     for (name, version) in [
         ("psk/nocert-tls1_2", &["-tls1_2"][..]),
         ("psk/nocert", &[][..]),
@@ -1272,6 +1274,50 @@ fn resumption_psk_and_early_data() {
             both: true,
             listening: true,
         });
+    }
+    // TLS 1.3's external PSK beside a certificate: taken under a SHA-256
+    // suite, and passed over for a full handshake under a SHA-384 one, as
+    // the server picks the suite first; the suite is pinned, as the
+    // clients would offer different ones first. Then an unknown identity,
+    // which a server with a certificate meets with a full handshake, and
+    // the key alone with no key exchange (psk_ke), which the server takes
+    // only when it prefers it and both allow it.
+    for (name, suite) in [
+        ("psk/tls1_3", "TLS_AES_128_GCM_SHA256"),
+        ("psk/tls1_3-sha384", "TLS_AES_256_GCM_SHA384"),
+    ] {
+        let mut server = identity("ecdsa_secp256r1_sha256");
+        server.extend(strings(&["-brief", "-tls1_3", "-psk", PSK]));
+        let mut client = trusting("ecdsa_secp256r1_sha256");
+        client.extend(strings(&["-brief", "-psk", PSK, "-ciphersuites", suite]));
+        cases.push(Case::new(name, server.clone(), client.clone(), PING));
+        if name == "psk/tls1_3" {
+            client.extend(strings(&["-psk_identity", "someone"]));
+            cases.push(Case::new("psk/tls1_3-unknown", server, client, PING));
+        }
+    }
+    for (name, server_kex, client_kex) in [
+        (
+            "psk/no-dhe",
+            &["-allow_no_dhe_kex", "-prefer_no_dhe_kex"][..],
+            &["-allow_no_dhe_kex"][..],
+        ),
+        (
+            "psk/no-dhe-not-preferred",
+            &["-allow_no_dhe_kex"][..],
+            &["-allow_no_dhe_kex"][..],
+        ),
+        (
+            "psk/no-dhe-not-allowed",
+            &["-allow_no_dhe_kex", "-prefer_no_dhe_kex"][..],
+            &[][..],
+        ),
+    ] {
+        let mut server = strings(&["-brief", "-nocert", "-tls1_3", "-psk", PSK]);
+        server.extend(strings(server_kex));
+        let mut client = strings(&["-brief", "-psk", PSK]);
+        client.extend(strings(client_kex));
+        cases.push(Case::new(name, server, client, PING));
     }
     // 0-RTT data: taken; not sent, as the server's tickets allow none; and
     // refused, as the server takes a ticket once with 0-RTT on, which the

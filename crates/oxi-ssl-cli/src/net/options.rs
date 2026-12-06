@@ -81,6 +81,12 @@ pub struct Tls<'a> {
     pub no_etm: bool,
     /// `-no_ems`.
     pub no_ems: bool,
+    /// `-allow_no_dhe_kex`: TLS 1.3 key exchange by the pre-shared key
+    /// alone, `psk_ke`.
+    pub allow_no_dhe_kex: bool,
+    /// `-prefer_no_dhe_kex`: a server's preference for `psk_ke` when both
+    /// sides allow it.
+    pub prefer_no_dhe_kex: bool,
 }
 
 /// What the list options set; `None` leaves the library's default.
@@ -121,6 +127,8 @@ impl<'a> Tls<'a> {
             "no_middlebox" => self.no_middlebox = true,
             "no_etm" => self.no_etm = true,
             "no_ems" => self.no_ems = true,
+            "allow_no_dhe_kex" => self.allow_no_dhe_kex = true,
+            "prefer_no_dhe_kex" => self.prefer_no_dhe_kex = true,
             // SSLv3 is never spoken.
             "no_ssl3" => {}
             _ => return false,
@@ -234,10 +242,12 @@ pub fn client(
     if let Some(schemes) = &settings.sigalgs {
         builder = builder.signature_schemes(schemes);
     }
+    // `-prefer_no_dhe_kex` changes nothing on a client: the server picks.
     builder
         .middlebox_compatibility(!tls.no_middlebox)
         .encrypt_then_mac(!tls.no_etm)
         .extended_master_secret(!tls.no_ems)
+        .psk_ke(tls.allow_no_dhe_kex)
 }
 
 /// Sets what `settings` gives on a server.
@@ -267,6 +277,8 @@ pub fn server(
     builder
         .encrypt_then_mac(!tls.no_etm)
         .extended_master_secret(!tls.no_ems)
+        .psk_ke(tls.allow_no_dhe_kex)
+        .prefer_psk_ke(tls.prefer_no_dhe_kex)
 }
 
 #[cfg(test)]

@@ -58,7 +58,7 @@ const SPEC: Spec = Spec {
     entries: &ENTRIES,
 };
 
-const HEAD: [Entry; 65] = [
+const HEAD: [Entry; 67] = [
     Entry::Section("General options"),
     Entry::flag("help", "Display this summary"),
     Entry::Section("Network options"),
@@ -210,6 +210,14 @@ const HEAD: [Entry; 65] = [
     Entry::flag("no_middlebox", "Disable TLSv1.3 middlebox compat mode"),
     Entry::flag("no_etm", "Disable Encrypt-then-Mac extension"),
     Entry::flag("no_ems", "Disable Extended master secret extension"),
+    Entry::flag(
+        "allow_no_dhe_kex",
+        "In TLSv1.3 allow non-(ec)dhe based key exchange on resumption",
+    ),
+    Entry::flag(
+        "prefer_no_dhe_kex",
+        "In TLSv1.3 prefer non-(ec)dhe over (ec)dhe-based key exchange on resumption",
+    ),
     Entry::Section("Validation options"),
 ];
 
@@ -228,7 +236,7 @@ const TAIL: [Entry; 5] = [
     Entry::Param("host:port", "Where to connect; same as -connect option"),
 ];
 
-const ENTRIES: [Entry; 95] = join(&[&HEAD, &VALIDATION, &TAIL]);
+const ENTRIES: [Entry; 97] = join(&[&HEAD, &VALIDATION, &TAIL]);
 
 /// How much the command prints.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -872,8 +880,13 @@ fn brief_summary(
             "Supported Elliptic Curve Point Formats: uncompressed"
         );
     }
-    if let Some(group) = connection.group() {
-        say!(io.stderr, names::key_exchange_line(group));
+    match connection.group() {
+        Some(group) => say!(io.stderr, names::key_exchange_line(group)),
+        // A TLS 1.3 key exchange by the pre-shared key alone has no group.
+        None if version == ProtocolVersion::Tls13 => {
+            say!(io.stderr, "Negotiated TLS1.3 group NID: 0");
+        }
+        None => {}
     }
 }
 
@@ -964,7 +977,7 @@ fn full_summary(
         }
         match connection.group() {
             Some(group) => say!(io.stdout, names::key_exchange_line(group)),
-            None if version == ProtocolVersion::Tls13 && !connected => {
+            None if version == ProtocolVersion::Tls13 => {
                 say!(io.stdout, "Negotiated TLS1.3 group NID: 0");
             }
             None => {}
