@@ -354,6 +354,15 @@ pub trait KeyLog: Send + Sync {
     /// Records one secret of the connection whose ClientHello carried
     /// `client_random`.
     fn log(&self, label: &str, client_random: &[u8; 32], secret: &[u8]);
+
+    /// Records the pre-master secret a TLS 1.2 client encrypted to the
+    /// server's RSA key, under the first eight bytes of its encryption: the
+    /// NSS key log format's `RSA` line, which OpenSSL's client writes for
+    /// RSA and RSA_PSK key exchange besides `CLIENT_RANDOM`. A server writes
+    /// none, as OpenSSL's does not. This default records nothing.
+    fn log_rsa(&self, encrypted_prefix: &[u8; 8], premaster: &[u8]) {
+        let _ = (encrypted_prefix, premaster);
+    }
 }
 
 /// The versions offered by default, as OpenSSL 4.1.1 offers them.

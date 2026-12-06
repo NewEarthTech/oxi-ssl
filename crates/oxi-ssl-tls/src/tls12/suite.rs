@@ -38,18 +38,18 @@ impl Tls12KeyExchange {
     }
 
     /// Whether the server sends a certificate.
-    pub(crate) const fn has_certificate(self) -> bool {
+    pub const fn has_certificate(self) -> bool {
         matches!(self, Self::Ecdhe | Self::Rsa | Self::RsaPsk)
     }
 
     /// Whether the suite runs an ECDHE exchange.
-    pub(crate) const fn uses_ecdhe(self) -> bool {
+    pub const fn uses_ecdhe(self) -> bool {
         matches!(self, Self::Ecdhe | Self::EcdhePsk)
     }
 
     /// Whether the client encrypts a pre-master secret to the server's RSA
     /// key.
-    pub(crate) const fn uses_rsa_encryption(self) -> bool {
+    pub const fn uses_rsa_encryption(self) -> bool {
         matches!(self, Self::Rsa | Self::RsaPsk)
     }
 

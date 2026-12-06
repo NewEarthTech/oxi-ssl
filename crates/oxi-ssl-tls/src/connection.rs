@@ -336,6 +336,14 @@ impl Context<'_> {
             key_log.log(label, &self.session.client_random, secret);
         }
     }
+
+    /// Logs an RSA-encrypted pre-master secret under the first eight bytes
+    /// of `encrypted`, its encryption.
+    pub(crate) fn log_rsa(&self, encrypted: &[u8], premaster: &[u8]) {
+        if let (Some(key_log), Some(prefix)) = (self.key_log, encrypted.first_chunk::<8>()) {
+            key_log.log_rsa(prefix, premaster);
+        }
+    }
 }
 
 /// The secrets a connection keeps after its handshake.

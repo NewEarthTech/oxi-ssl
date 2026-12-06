@@ -598,6 +598,7 @@ fn client_flight(
         }
         ServerShare::Rsa(key) => {
             let (encrypted, secret) = encrypt_premaster(&key, LEGACY_HELLO_VERSION, cx.rng)?;
+            cx.log_rsa(&encrypted, secret.as_bytes());
             (encrypted, Premaster::Rsa(secret))
         }
         ServerShare::Psk => {
@@ -612,6 +613,7 @@ fn client_flight(
         }
         ServerShare::RsaPsk(key) => {
             let (encrypted, secret) = encrypt_premaster(&key, LEGACY_HELLO_VERSION, cx.rng)?;
+            cx.log_rsa(&encrypted, secret.as_bytes());
             let premaster = psk_premaster(secret.as_bytes(), shared.psk()?.key())?;
             (encrypted, Premaster::Psk(premaster))
         }
