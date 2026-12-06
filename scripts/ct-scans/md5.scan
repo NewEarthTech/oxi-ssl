@@ -3,4 +3,5 @@
 # index by its chaining value or its block.
 package oxi-ssl-hash
 scope oxi-ssl-hash/src/md5.rs
+strict-calls
 root 3md58compress:h,block

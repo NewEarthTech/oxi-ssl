@@ -65,7 +65,9 @@ impl Digest for Sha1 {
 }
 
 /// The message schedule `w` is wiped when it goes out of scope, so no word
-/// of the block stays behind on the stack.
+/// of the block stays behind on the stack. Out of line, so the constant-time
+/// scan (scripts/ct-scans/hash-cores.scan) roots it.
+#[inline(never)]
 fn compress(h: &mut [u32; 5], block: &[u8; 64]) {
     let mut w = Zeroizing::new([0u32; 80]);
     for (word, bytes) in w.iter_mut().zip(block.as_chunks::<4>().0) {

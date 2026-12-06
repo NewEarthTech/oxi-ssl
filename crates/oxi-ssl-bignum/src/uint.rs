@@ -111,11 +111,7 @@ impl Uint {
         {
             head.fill(0);
         }
-        if bool::from(overflow.ct_eq(&0)) {
-            Ok(())
-        } else {
-            Err(Error::TooLarge)
-        }
+        fit_outcome(overflow.ct_eq(&0))
     }
 
     /// The number of limbs.
@@ -313,6 +309,19 @@ impl Uint {
             (_, borrow) = limb::sbb(self.limb(i), rhs.limb(i), borrow);
         }
         borrow
+    }
+}
+
+/// Whether a value fit the bytes it was written to, as I2OSP reports it: the
+/// one outcome of [`Uint::write_be_bytes`] that depends on the value. Out of
+/// line, so the constant-time scan (scripts/ct-scans/rsa-bignum.scan) can
+/// name it public and still scan the rest of the export.
+#[inline(never)]
+fn fit_outcome(fits: Choice) -> Result<(), Error> {
+    if bool::from(fits) {
+        Ok(())
+    } else {
+        Err(Error::TooLarge)
     }
 }
 

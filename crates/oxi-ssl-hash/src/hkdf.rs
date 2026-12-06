@@ -86,7 +86,9 @@ pub fn extract<D: Digest>(salt: &[u8], ikm: &[u8], prk: &mut D::Output) {
     wiping_stack::<STACK_WORDS, _>(|| hmac_extract::<D>(salt, ikm, prk));
 }
 
-/// [`extract`] without the stack wipe.
+/// [`extract`] without the stack wipe. Out of line, so the constant-time
+/// scan (scripts/ct-scans/kdfs.scan) roots it for each hash.
+#[inline(never)]
 fn hmac_extract<D: Digest>(salt: &[u8], ikm: &[u8], prk: &mut D::Output) {
     let mut mac = Hmac::<D>::default();
     mac.rekey(salt);
@@ -109,7 +111,10 @@ pub fn expand<D: Digest>(prk: &[u8], info: &[u8], okm: &mut [u8]) -> Result<(), 
     Ok(())
 }
 
-/// [`expand`] without the stack wipe, for an `okm` within the limit.
+/// [`expand`] without the stack wipe, for an `okm` within the limit. Out of
+/// line, so the constant-time scan (scripts/ct-scans/kdfs.scan) roots it
+/// for each hash.
+#[inline(never)]
 fn hmac_expand<D: Digest>(prk: &[u8], info: &[u8], okm: &mut [u8]) {
     let mut mac = Hmac::<D>::default();
     mac.rekey(prk);

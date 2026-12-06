@@ -5,7 +5,7 @@
 //! table lookup, branch, or loop bound depends on the key or the data. The
 //! multi-block methods fill all four lanes; the one-block methods use one.
 
-mod bitslice;
+pub(crate) mod bitslice;
 
 use alloc::boxed::Box;
 use core::fmt;

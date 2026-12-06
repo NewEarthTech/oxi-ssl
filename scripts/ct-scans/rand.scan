@@ -1,0 +1,16 @@
+# CTR_DRBG with AES-256 and the derivation function (NIST SP 800-90A Rev. 1,
+# sections 10.2.1 and 10.3.2). The generic CtrDrbg<E> has no instance in the
+# library's IR, so its working state, the AES-256 key and V, is handled only
+# by non-generic bodies that take them as parameters, and this scan roots
+# those with the key and V named: seed (Block_Cipher_df, then Update, for
+# instantiation and reseeding), generate, update, and block_cipher_df, whose
+# input parts sit behind pointers it loads, which the scan counts as secret,
+# while their lengths are public. Calls into oxi-ssl-symm (AES-256's key
+# expansion and block encryption) are scanned there, by symm-cores.scan.
+package oxi-ssl-rand
+scope oxi-ssl-rand/src/
+strict-calls
+root 8ctr_drbg4seed:key,v
+root 8ctr_drbg8generate:key,v
+root 8ctr_drbg6update:key,v,provided_data
+root 8ctr_drbg15block_cipher_df

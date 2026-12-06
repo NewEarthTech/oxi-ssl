@@ -3,12 +3,14 @@
 use alloc::vec;
 use alloc::vec::Vec;
 
+use oxi_ssl_bignum::{Residue, Uint};
 use oxi_ssl_hash::{Algorithm, Hasher};
 use oxi_ssl_rand::Rng;
 use subtle::{Choice, ConditionallySelectable, ConstantTimeEq};
 use zeroize::Zeroizing;
 
 use super::mgf1::mgf1_xor;
+use super::primitive::blinding;
 use super::{Error, RsaPrivateKey, RsaPublicKey, ct};
 
 /// The parameters of RSAES-OAEP: the label's hash, MGF1's hash, and the
@@ -144,25 +146,52 @@ impl RsaPublicKey {
             return Err(Error::InvalidRandomInput);
         }
         super::wiping_stack(|| {
-            // EM = 00 || seed || lHash || PS || 01 || M, unmasked; the
-            // capacity is exactly k, so the buffer never moves.
-            let mut em = Zeroizing::new(Vec::with_capacity(self.size()));
-            em.push(0);
-            em.extend_from_slice(seed);
-            em.extend_from_slice(&lhash);
-            em.resize(1 + 2 * lhash.len() + ps_len, 0);
-            em.push(1);
-            em.extend_from_slice(message);
-            let (head, db) = em
-                .split_at_mut_checked(1 + lhash.len())
-                .ok_or(Error::MessageTooLong)?;
-            let masked_seed = head.get_mut(1..).ok_or(Error::MessageTooLong)?;
-            // maskedDB = DB xor MGF(seed), then maskedSeed = seed xor
-            // MGF(maskedDB).
-            mgf1_xor(params.mgf1_digest, masked_seed, db)?;
-            mgf1_xor(params.mgf1_digest, db, masked_seed)?;
-            self.rsaep(&em)
+            self.encrypt_oaep_checked(params.mgf1_digest, &lhash, ps_len, message, seed)
         })
+    }
+
+    /// RSAES-OAEP-ENCRYPT of `message` with `seed` once both have checked,
+    /// for the label hash `lhash` and `ps_len` bytes of PS. Not generic and
+    /// kept out of line, so that the constant-time scan
+    /// (`scripts/ct-scans/rsa.scan`) roots it with the message and the seed
+    /// named secret.
+    #[inline(never)]
+    fn encrypt_oaep_checked(
+        &self,
+        mgf1: Algorithm,
+        lhash: &[u8],
+        ps_len: usize,
+        message: &[u8],
+        seed: &[u8],
+    ) -> Result<Vec<u8>, Error> {
+        // EM = 00 || maskedSeed || maskedDB, built in place in one buffer of
+        // k bytes, at offsets that depend on the lengths only.
+        let h_len = lhash.len();
+        let mut em = Zeroizing::new(vec![0u8; self.size()]);
+        let (head, db) = em
+            .split_at_mut_checked(1 + h_len)
+            .ok_or(Error::MessageTooLong)?;
+        let masked_seed = head.get_mut(1..).ok_or(Error::MessageTooLong)?;
+        // DB = lHash || PS || 01 || M; PS is already zeros.
+        let (lhash_slot, rest) = db
+            .split_at_mut_checked(h_len)
+            .ok_or(Error::MessageTooLong)?;
+        lhash_slot.copy_from_slice(lhash);
+        let (one, m) = rest
+            .get_mut(ps_len..)
+            .and_then(<[u8]>::split_first_mut)
+            .ok_or(Error::MessageTooLong)?;
+        if m.len() != message.len() || masked_seed.len() != seed.len() {
+            return Err(Error::MessageTooLong);
+        }
+        *one = 1;
+        m.copy_from_slice(message);
+        masked_seed.copy_from_slice(seed);
+        // maskedDB = DB xor MGF(seed), then maskedSeed = seed xor
+        // MGF(maskedDB).
+        mgf1_xor(mgf1, masked_seed, db)?;
+        mgf1_xor(mgf1, db, masked_seed)?;
+        self.rsaep(&em)
     }
 }
 
@@ -199,15 +228,29 @@ impl RsaPrivateKey {
             return Err(Error::OaepDecoding);
         }
         super::wiping_stack(|| {
-            let mut em = self.rsadp(&c, rng)?;
-            let (good, len) = decode(&mut em, &lhash, params.mgf1_digest);
-            if bool::from(good) {
-                em.truncate(len as usize);
-                Ok(em)
-            } else {
-                Err(Error::OaepDecoding)
-            }
+            let (r, r_inv) = blinding(public.modulus(), rng)?;
+            self.decrypt_oaep_blinded(&c, &r, &r_inv, &lhash, params.mgf1_digest)
         })
+    }
+
+    /// [`RsaPrivateKey::decrypt_oaep`] after the blinding draw: RSADP of
+    /// `c` blinded by `r`, the decoding, and the answer. Not generic and
+    /// kept out of line, so that the constant-time scan
+    /// (`scripts/ct-scans/rsa.scan`) roots it and sees every step from the
+    /// private operation to the one branch, in [`ct::release`], on whether
+    /// the encoding checked.
+    #[inline(never)]
+    fn decrypt_oaep_blinded(
+        &self,
+        c: &Uint,
+        r: &Residue,
+        r_inv: &Residue,
+        lhash: &[u8],
+        mgf1: Algorithm,
+    ) -> Result<Zeroizing<Vec<u8>>, Error> {
+        let mut em = self.rsadp(c, r, r_inv)?;
+        let (good, len) = decode(&mut em, lhash, mgf1);
+        ct::release(em, good, len, Error::OaepDecoding)
     }
 }
 
@@ -534,6 +577,42 @@ mod tests {
     }
 
     #[test]
+    fn the_seed_is_the_generators_next_bytes() {
+        // RSADP (RSASP1 computes the same) and the MGF1 unmask recover the
+        // seed from each ciphertext: it must be the next bytes the generator
+        // yields, so a seed that is not drawn, or drawn short, shows here,
+        // and two encryptions of one message must differ.
+        let key = key(1024);
+        let params = OaepParams::new(Algorithm::Sha256);
+        let h_len = 32;
+        let mut rng = TestRng(0x5eed);
+        let mut expected = TestRng(0x5eed);
+        let mut blinding = TestRng(10);
+        let mut seen = Vec::new();
+        for _ in 0..2 {
+            let ciphertext = key
+                .public_key()
+                .encrypt_oaep(&params, b"same message", &mut rng)
+                .unwrap_or_else(|err| panic!("{err}"));
+            let em = key
+                .sign_raw(&ciphertext, &mut blinding)
+                .unwrap_or_else(|err| panic!("{err}"));
+            let (masked_seed, masked_db) = em[1..].split_at(h_len);
+            let mut seed = masked_seed.to_vec();
+            mgf1_xor(params.mgf1_digest, masked_db, &mut seed)
+                .unwrap_or_else(|err| panic!("{err}"));
+            let mut drawn = vec![0u8; h_len];
+            expected
+                .fill_bytes(&mut drawn)
+                .unwrap_or_else(|err| panic!("{err}"));
+            assert_eq!(seed, drawn);
+            seen.push((ciphertext, seed));
+        }
+        assert_ne!(seen[0].0, seen[1].0);
+        assert_ne!(seen[0].1, seen[1].1);
+    }
+
+    #[test]
     fn decode_reports_the_message_length_at_every_position() {
         // A 512-bit key holds up to 64 - 42 = 22 bytes under SHA-1.
         let key = key(512);
@@ -548,10 +627,10 @@ mod tests {
         }
     }
 
-    /// The decoder alone, without the RSA operation, timed by padding class.
-    /// Ignored in the normal run; run it with `taskset -c 3 cargo test
-    /// --release -p oxi-ssl-pkey --lib oaep::tests::decoding -- --ignored
-    /// --nocapture`.
+    /// The decoder alone, without the RSA operation, timed by padding class
+    /// as `ct::timing` describes. Ignored in the normal run; run it with
+    /// `taskset -c 3 cargo test --release -p oxi-ssl-pkey --lib
+    /// oaep::tests::decoding -- --ignored --nocapture`.
     #[test]
     #[ignore = "timing measurement; run alone on a pinned core"]
     fn decoding_time_does_not_depend_on_the_padding() {
@@ -559,8 +638,9 @@ mod tests {
         let params = OaepParams::new(Algorithm::Sha256);
         let lhash = params.label_hash().unwrap_or_else(|err| panic!("{err}"));
         let mut rng = TestRng(11);
-        let cases: [(&str, Edit); 7] = [
+        let cases: [(&str, Edit); 8] = [
             ("valid, 32-byte message", |_, _| {}),
+            ("valid, drawn again", |_, _| {}),
             ("Y is 1", |_, y| *y = 1),
             ("lHash' differs in its last byte", |db, _| db[31] ^= 1),
             ("no 01 separator", |db, _| {
@@ -594,19 +674,15 @@ mod tests {
                 (*name, inputs)
             })
             .collect();
-        let mut buf = vec![0u8; k];
-        let ts = ct::timing::measure(
+        let results = ct::timing::measure(
             "OAEP decode (unmasking and padding check), SHA-256, RSA-2048",
             &classes,
-            0,
-            20000,
-            |em| {
-                buf.copy_from_slice(em);
-                core::hint::black_box(decode(&mut buf, &lhash, Algorithm::Sha256));
+            (0, 1),
+            100_000,
+            |em, _| {
+                core::hint::black_box(decode(em, &lhash, Algorithm::Sha256));
             },
         );
-        for t in ts {
-            assert!(t.abs() < 4.5, "|t| = {t}");
-        }
+        ct::timing::assert_flat(&results, 0..classes.len());
     }
 }

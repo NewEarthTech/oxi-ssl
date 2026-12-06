@@ -1,0 +1,4503 @@
+# source: https://csrc.nist.gov/CSRC/media/Projects/Cryptographic-Algorithm-Validation-Program/documents/des/KAT_TDES.zip (sha256 19d8841f84ae3415350b069a4768bd416c05a0533ee43e905ab099adb8ccb374)
+# source: https://csrc.nist.gov/CSRC/media/Projects/Cryptographic-Algorithm-Validation-Program/documents/des/tdesmmt.zip (sha256 04db93728ebf994330b0ba4555d397f8f03c29fd8547d9d586219fabe00e8c78)
+# TDES CFB1: the TMOVS KATs and the MMT2/MMT3 tests
+
+test = TCFB1vartext
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 8000000000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1vartext
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 4000000000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1vartext
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 2000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1vartext
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 1000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1vartext
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0800000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1vartext
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0400000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1vartext
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0200000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1vartext
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0100000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1vartext
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0080000000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1vartext
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0040000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1vartext
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0020000000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1vartext
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0010000000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1vartext
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0008000000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1vartext
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0004000000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1vartext
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0002000000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1vartext
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0001000000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1vartext
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000800000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1vartext
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000400000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1vartext
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000200000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1vartext
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000100000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1vartext
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000080000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1vartext
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000040000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1vartext
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000020000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1vartext
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000010000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1vartext
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000008000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1vartext
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000004000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1vartext
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000002000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1vartext
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000001000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1vartext
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000800000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1vartext
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000400000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1vartext
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000200000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1vartext
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000100000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1vartext
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000080000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1vartext
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000040000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1vartext
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000020000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1vartext
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000010000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1vartext
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000008000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1vartext
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000004000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1vartext
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000002000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1vartext
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000001000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1vartext
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000800000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1vartext
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000400000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1vartext
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000200000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1vartext
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000100000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1vartext
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000080000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1vartext
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000040000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1vartext
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000020000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1vartext
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000010000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1vartext
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000008000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1vartext
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000004000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1vartext
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000002000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1vartext
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000001000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1vartext
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000000800
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1vartext
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000000400
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1vartext
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000000200
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1vartext
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000000100
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1vartext
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000000080
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1vartext
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000000040
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1vartext
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000000020
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1vartext
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000000010
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1vartext
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000000008
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1vartext
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000000004
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1vartext
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000000002
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1vartext
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000000001
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1vartext
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 8000000000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1vartext
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 4000000000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1vartext
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 2000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1vartext
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 1000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1vartext
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0800000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1vartext
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0400000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1vartext
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0200000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1vartext
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0100000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1vartext
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0080000000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1vartext
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0040000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1vartext
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0020000000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1vartext
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0010000000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1vartext
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0008000000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1vartext
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0004000000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1vartext
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0002000000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1vartext
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0001000000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1vartext
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000800000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1vartext
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000400000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1vartext
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000200000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1vartext
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000100000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1vartext
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000080000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1vartext
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000040000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1vartext
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000020000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1vartext
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000010000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1vartext
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000008000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1vartext
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000004000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1vartext
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000002000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1vartext
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000001000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1vartext
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000800000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1vartext
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000400000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1vartext
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000200000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1vartext
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000100000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1vartext
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000080000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1vartext
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000040000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1vartext
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000020000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1vartext
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000010000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1vartext
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000008000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1vartext
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000004000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1vartext
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000002000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1vartext
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000001000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1vartext
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000800000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1vartext
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000400000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1vartext
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000200000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1vartext
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000100000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1vartext
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000080000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1vartext
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000040000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1vartext
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000020000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1vartext
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000010000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1vartext
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000008000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1vartext
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000004000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1vartext
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000002000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1vartext
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000001000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1vartext
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000000800
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1vartext
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000000400
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1vartext
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000000200
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1vartext
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000000100
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1vartext
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000000080
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1vartext
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000000040
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1vartext
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000000020
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1vartext
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000000010
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1vartext
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000000008
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1vartext
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000000004
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1vartext
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000000002
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1vartext
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000000001
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1invperm
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 8000000000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1invperm
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 4000000000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1invperm
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 2000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1invperm
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 1000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1invperm
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0800000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1invperm
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0400000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1invperm
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0200000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1invperm
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0100000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1invperm
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0080000000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1invperm
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0040000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1invperm
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0020000000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1invperm
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0010000000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1invperm
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0008000000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1invperm
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0004000000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1invperm
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0002000000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1invperm
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0001000000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1invperm
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000800000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1invperm
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000400000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1invperm
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000200000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1invperm
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000100000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1invperm
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000080000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1invperm
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000040000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1invperm
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000020000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1invperm
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000010000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1invperm
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000008000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1invperm
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000004000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1invperm
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000002000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1invperm
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000001000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1invperm
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000800000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1invperm
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000400000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1invperm
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000200000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1invperm
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000100000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1invperm
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000080000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1invperm
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000040000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1invperm
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000020000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1invperm
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000010000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1invperm
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000008000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1invperm
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000004000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1invperm
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000002000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1invperm
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000001000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1invperm
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000800000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1invperm
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000400000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1invperm
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000200000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1invperm
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000100000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1invperm
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000080000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1invperm
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000040000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1invperm
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000020000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1invperm
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000010000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1invperm
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000008000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1invperm
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000004000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1invperm
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000002000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1invperm
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000001000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1invperm
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000000800
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1invperm
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000000400
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1invperm
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000000200
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1invperm
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000000100
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1invperm
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000000080
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1invperm
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000000040
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1invperm
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000000020
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1invperm
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000000010
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1invperm
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000000008
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1invperm
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000000004
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1invperm
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000000002
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1invperm
+direction = encrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000000001
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1invperm
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 8000000000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1invperm
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 4000000000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1invperm
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 2000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1invperm
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 1000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1invperm
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0800000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1invperm
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0400000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1invperm
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0200000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1invperm
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0100000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1invperm
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0080000000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1invperm
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0040000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1invperm
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0020000000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1invperm
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0010000000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1invperm
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0008000000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1invperm
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0004000000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1invperm
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0002000000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1invperm
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0001000000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1invperm
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000800000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1invperm
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000400000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1invperm
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000200000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1invperm
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000100000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1invperm
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000080000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1invperm
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000040000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1invperm
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000020000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1invperm
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000010000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1invperm
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000008000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1invperm
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000004000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1invperm
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000002000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1invperm
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000001000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1invperm
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000800000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1invperm
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000400000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1invperm
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000200000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1invperm
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000100000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1invperm
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000080000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1invperm
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000040000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1invperm
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000020000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1invperm
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000010000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1invperm
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000008000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1invperm
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000004000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1invperm
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000002000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1invperm
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000001000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1invperm
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000800000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1invperm
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000400000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1invperm
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000200000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1invperm
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000100000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1invperm
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000080000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1invperm
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000040000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1invperm
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000020000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1invperm
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000010000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1invperm
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000008000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1invperm
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000004000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1invperm
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000002000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1invperm
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000001000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1invperm
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000000800
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1invperm
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000000400
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1invperm
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000000200
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1invperm
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000000100
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1invperm
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000000080
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1invperm
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000000040
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1invperm
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000000020
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1invperm
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000000010
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1invperm
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000000008
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1invperm
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000000004
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1invperm
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000000002
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1invperm
+direction = decrypt
+key1 = 0101010101010101
+key2 = 0101010101010101
+key3 = 0101010101010101
+iv = 0000000000000001
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1varkey
+direction = encrypt
+key1 = 8001010101010101
+key2 = 8001010101010101
+key3 = 8001010101010101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1varkey
+direction = encrypt
+key1 = 4001010101010101
+key2 = 4001010101010101
+key3 = 4001010101010101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1varkey
+direction = encrypt
+key1 = 2001010101010101
+key2 = 2001010101010101
+key3 = 2001010101010101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1varkey
+direction = encrypt
+key1 = 1001010101010101
+key2 = 1001010101010101
+key3 = 1001010101010101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1varkey
+direction = encrypt
+key1 = 0801010101010101
+key2 = 0801010101010101
+key3 = 0801010101010101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1varkey
+direction = encrypt
+key1 = 0401010101010101
+key2 = 0401010101010101
+key3 = 0401010101010101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1varkey
+direction = encrypt
+key1 = 0201010101010101
+key2 = 0201010101010101
+key3 = 0201010101010101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1varkey
+direction = encrypt
+key1 = 0180010101010101
+key2 = 0180010101010101
+key3 = 0180010101010101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1varkey
+direction = encrypt
+key1 = 0140010101010101
+key2 = 0140010101010101
+key3 = 0140010101010101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1varkey
+direction = encrypt
+key1 = 0120010101010101
+key2 = 0120010101010101
+key3 = 0120010101010101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1varkey
+direction = encrypt
+key1 = 0110010101010101
+key2 = 0110010101010101
+key3 = 0110010101010101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1varkey
+direction = encrypt
+key1 = 0108010101010101
+key2 = 0108010101010101
+key3 = 0108010101010101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1varkey
+direction = encrypt
+key1 = 0104010101010101
+key2 = 0104010101010101
+key3 = 0104010101010101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1varkey
+direction = encrypt
+key1 = 0102010101010101
+key2 = 0102010101010101
+key3 = 0102010101010101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1varkey
+direction = encrypt
+key1 = 0101800101010101
+key2 = 0101800101010101
+key3 = 0101800101010101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1varkey
+direction = encrypt
+key1 = 0101400101010101
+key2 = 0101400101010101
+key3 = 0101400101010101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1varkey
+direction = encrypt
+key1 = 0101200101010101
+key2 = 0101200101010101
+key3 = 0101200101010101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1varkey
+direction = encrypt
+key1 = 0101100101010101
+key2 = 0101100101010101
+key3 = 0101100101010101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1varkey
+direction = encrypt
+key1 = 0101080101010101
+key2 = 0101080101010101
+key3 = 0101080101010101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1varkey
+direction = encrypt
+key1 = 0101040101010101
+key2 = 0101040101010101
+key3 = 0101040101010101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1varkey
+direction = encrypt
+key1 = 0101020101010101
+key2 = 0101020101010101
+key3 = 0101020101010101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1varkey
+direction = encrypt
+key1 = 0101018001010101
+key2 = 0101018001010101
+key3 = 0101018001010101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1varkey
+direction = encrypt
+key1 = 0101014001010101
+key2 = 0101014001010101
+key3 = 0101014001010101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1varkey
+direction = encrypt
+key1 = 0101012001010101
+key2 = 0101012001010101
+key3 = 0101012001010101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1varkey
+direction = encrypt
+key1 = 0101011001010101
+key2 = 0101011001010101
+key3 = 0101011001010101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1varkey
+direction = encrypt
+key1 = 0101010801010101
+key2 = 0101010801010101
+key3 = 0101010801010101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1varkey
+direction = encrypt
+key1 = 0101010401010101
+key2 = 0101010401010101
+key3 = 0101010401010101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1varkey
+direction = encrypt
+key1 = 0101010201010101
+key2 = 0101010201010101
+key3 = 0101010201010101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1varkey
+direction = encrypt
+key1 = 0101010180010101
+key2 = 0101010180010101
+key3 = 0101010180010101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1varkey
+direction = encrypt
+key1 = 0101010140010101
+key2 = 0101010140010101
+key3 = 0101010140010101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1varkey
+direction = encrypt
+key1 = 0101010120010101
+key2 = 0101010120010101
+key3 = 0101010120010101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1varkey
+direction = encrypt
+key1 = 0101010110010101
+key2 = 0101010110010101
+key3 = 0101010110010101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1varkey
+direction = encrypt
+key1 = 0101010108010101
+key2 = 0101010108010101
+key3 = 0101010108010101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1varkey
+direction = encrypt
+key1 = 0101010104010101
+key2 = 0101010104010101
+key3 = 0101010104010101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1varkey
+direction = encrypt
+key1 = 0101010102010101
+key2 = 0101010102010101
+key3 = 0101010102010101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1varkey
+direction = encrypt
+key1 = 0101010101800101
+key2 = 0101010101800101
+key3 = 0101010101800101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1varkey
+direction = encrypt
+key1 = 0101010101400101
+key2 = 0101010101400101
+key3 = 0101010101400101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1varkey
+direction = encrypt
+key1 = 0101010101200101
+key2 = 0101010101200101
+key3 = 0101010101200101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1varkey
+direction = encrypt
+key1 = 0101010101100101
+key2 = 0101010101100101
+key3 = 0101010101100101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1varkey
+direction = encrypt
+key1 = 0101010101080101
+key2 = 0101010101080101
+key3 = 0101010101080101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1varkey
+direction = encrypt
+key1 = 0101010101040101
+key2 = 0101010101040101
+key3 = 0101010101040101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1varkey
+direction = encrypt
+key1 = 0101010101020101
+key2 = 0101010101020101
+key3 = 0101010101020101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1varkey
+direction = encrypt
+key1 = 0101010101018001
+key2 = 0101010101018001
+key3 = 0101010101018001
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1varkey
+direction = encrypt
+key1 = 0101010101014001
+key2 = 0101010101014001
+key3 = 0101010101014001
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1varkey
+direction = encrypt
+key1 = 0101010101012001
+key2 = 0101010101012001
+key3 = 0101010101012001
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1varkey
+direction = encrypt
+key1 = 0101010101011001
+key2 = 0101010101011001
+key3 = 0101010101011001
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1varkey
+direction = encrypt
+key1 = 0101010101010801
+key2 = 0101010101010801
+key3 = 0101010101010801
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1varkey
+direction = encrypt
+key1 = 0101010101010401
+key2 = 0101010101010401
+key3 = 0101010101010401
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1varkey
+direction = encrypt
+key1 = 0101010101010201
+key2 = 0101010101010201
+key3 = 0101010101010201
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1varkey
+direction = encrypt
+key1 = 0101010101010180
+key2 = 0101010101010180
+key3 = 0101010101010180
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1varkey
+direction = encrypt
+key1 = 0101010101010140
+key2 = 0101010101010140
+key3 = 0101010101010140
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1varkey
+direction = encrypt
+key1 = 0101010101010120
+key2 = 0101010101010120
+key3 = 0101010101010120
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1varkey
+direction = encrypt
+key1 = 0101010101010110
+key2 = 0101010101010110
+key3 = 0101010101010110
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1varkey
+direction = encrypt
+key1 = 0101010101010108
+key2 = 0101010101010108
+key3 = 0101010101010108
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1varkey
+direction = encrypt
+key1 = 0101010101010104
+key2 = 0101010101010104
+key3 = 0101010101010104
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1varkey
+direction = encrypt
+key1 = 0101010101010102
+key2 = 0101010101010102
+key3 = 0101010101010102
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1varkey
+direction = decrypt
+key1 = 8001010101010101
+key2 = 8001010101010101
+key3 = 8001010101010101
+iv = 0000000000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1varkey
+direction = decrypt
+key1 = 4001010101010101
+key2 = 4001010101010101
+key3 = 4001010101010101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1varkey
+direction = decrypt
+key1 = 2001010101010101
+key2 = 2001010101010101
+key3 = 2001010101010101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1varkey
+direction = decrypt
+key1 = 1001010101010101
+key2 = 1001010101010101
+key3 = 1001010101010101
+iv = 0000000000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1varkey
+direction = decrypt
+key1 = 0801010101010101
+key2 = 0801010101010101
+key3 = 0801010101010101
+iv = 0000000000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1varkey
+direction = decrypt
+key1 = 0401010101010101
+key2 = 0401010101010101
+key3 = 0401010101010101
+iv = 0000000000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1varkey
+direction = decrypt
+key1 = 0201010101010101
+key2 = 0201010101010101
+key3 = 0201010101010101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1varkey
+direction = decrypt
+key1 = 0180010101010101
+key2 = 0180010101010101
+key3 = 0180010101010101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1varkey
+direction = decrypt
+key1 = 0140010101010101
+key2 = 0140010101010101
+key3 = 0140010101010101
+iv = 0000000000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1varkey
+direction = decrypt
+key1 = 0120010101010101
+key2 = 0120010101010101
+key3 = 0120010101010101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1varkey
+direction = decrypt
+key1 = 0110010101010101
+key2 = 0110010101010101
+key3 = 0110010101010101
+iv = 0000000000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1varkey
+direction = decrypt
+key1 = 0108010101010101
+key2 = 0108010101010101
+key3 = 0108010101010101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1varkey
+direction = decrypt
+key1 = 0104010101010101
+key2 = 0104010101010101
+key3 = 0104010101010101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1varkey
+direction = decrypt
+key1 = 0102010101010101
+key2 = 0102010101010101
+key3 = 0102010101010101
+iv = 0000000000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1varkey
+direction = decrypt
+key1 = 0101800101010101
+key2 = 0101800101010101
+key3 = 0101800101010101
+iv = 0000000000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1varkey
+direction = decrypt
+key1 = 0101400101010101
+key2 = 0101400101010101
+key3 = 0101400101010101
+iv = 0000000000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1varkey
+direction = decrypt
+key1 = 0101200101010101
+key2 = 0101200101010101
+key3 = 0101200101010101
+iv = 0000000000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1varkey
+direction = decrypt
+key1 = 0101100101010101
+key2 = 0101100101010101
+key3 = 0101100101010101
+iv = 0000000000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1varkey
+direction = decrypt
+key1 = 0101080101010101
+key2 = 0101080101010101
+key3 = 0101080101010101
+iv = 0000000000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1varkey
+direction = decrypt
+key1 = 0101040101010101
+key2 = 0101040101010101
+key3 = 0101040101010101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1varkey
+direction = decrypt
+key1 = 0101020101010101
+key2 = 0101020101010101
+key3 = 0101020101010101
+iv = 0000000000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1varkey
+direction = decrypt
+key1 = 0101018001010101
+key2 = 0101018001010101
+key3 = 0101018001010101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1varkey
+direction = decrypt
+key1 = 0101014001010101
+key2 = 0101014001010101
+key3 = 0101014001010101
+iv = 0000000000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1varkey
+direction = decrypt
+key1 = 0101012001010101
+key2 = 0101012001010101
+key3 = 0101012001010101
+iv = 0000000000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1varkey
+direction = decrypt
+key1 = 0101011001010101
+key2 = 0101011001010101
+key3 = 0101011001010101
+iv = 0000000000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1varkey
+direction = decrypt
+key1 = 0101010801010101
+key2 = 0101010801010101
+key3 = 0101010801010101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1varkey
+direction = decrypt
+key1 = 0101010401010101
+key2 = 0101010401010101
+key3 = 0101010401010101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1varkey
+direction = decrypt
+key1 = 0101010201010101
+key2 = 0101010201010101
+key3 = 0101010201010101
+iv = 0000000000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1varkey
+direction = decrypt
+key1 = 0101010180010101
+key2 = 0101010180010101
+key3 = 0101010180010101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1varkey
+direction = decrypt
+key1 = 0101010140010101
+key2 = 0101010140010101
+key3 = 0101010140010101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1varkey
+direction = decrypt
+key1 = 0101010120010101
+key2 = 0101010120010101
+key3 = 0101010120010101
+iv = 0000000000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1varkey
+direction = decrypt
+key1 = 0101010110010101
+key2 = 0101010110010101
+key3 = 0101010110010101
+iv = 0000000000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1varkey
+direction = decrypt
+key1 = 0101010108010101
+key2 = 0101010108010101
+key3 = 0101010108010101
+iv = 0000000000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1varkey
+direction = decrypt
+key1 = 0101010104010101
+key2 = 0101010104010101
+key3 = 0101010104010101
+iv = 0000000000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1varkey
+direction = decrypt
+key1 = 0101010102010101
+key2 = 0101010102010101
+key3 = 0101010102010101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1varkey
+direction = decrypt
+key1 = 0101010101800101
+key2 = 0101010101800101
+key3 = 0101010101800101
+iv = 0000000000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1varkey
+direction = decrypt
+key1 = 0101010101400101
+key2 = 0101010101400101
+key3 = 0101010101400101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1varkey
+direction = decrypt
+key1 = 0101010101200101
+key2 = 0101010101200101
+key3 = 0101010101200101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1varkey
+direction = decrypt
+key1 = 0101010101100101
+key2 = 0101010101100101
+key3 = 0101010101100101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1varkey
+direction = decrypt
+key1 = 0101010101080101
+key2 = 0101010101080101
+key3 = 0101010101080101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1varkey
+direction = decrypt
+key1 = 0101010101040101
+key2 = 0101010101040101
+key3 = 0101010101040101
+iv = 0000000000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1varkey
+direction = decrypt
+key1 = 0101010101020101
+key2 = 0101010101020101
+key3 = 0101010101020101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1varkey
+direction = decrypt
+key1 = 0101010101018001
+key2 = 0101010101018001
+key3 = 0101010101018001
+iv = 0000000000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1varkey
+direction = decrypt
+key1 = 0101010101014001
+key2 = 0101010101014001
+key3 = 0101010101014001
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1varkey
+direction = decrypt
+key1 = 0101010101012001
+key2 = 0101010101012001
+key3 = 0101010101012001
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1varkey
+direction = decrypt
+key1 = 0101010101011001
+key2 = 0101010101011001
+key3 = 0101010101011001
+iv = 0000000000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1varkey
+direction = decrypt
+key1 = 0101010101010801
+key2 = 0101010101010801
+key3 = 0101010101010801
+iv = 0000000000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1varkey
+direction = decrypt
+key1 = 0101010101010401
+key2 = 0101010101010401
+key3 = 0101010101010401
+iv = 0000000000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1varkey
+direction = decrypt
+key1 = 0101010101010201
+key2 = 0101010101010201
+key3 = 0101010101010201
+iv = 0000000000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1varkey
+direction = decrypt
+key1 = 0101010101010180
+key2 = 0101010101010180
+key3 = 0101010101010180
+iv = 0000000000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1varkey
+direction = decrypt
+key1 = 0101010101010140
+key2 = 0101010101010140
+key3 = 0101010101010140
+iv = 0000000000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1varkey
+direction = decrypt
+key1 = 0101010101010120
+key2 = 0101010101010120
+key3 = 0101010101010120
+iv = 0000000000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1varkey
+direction = decrypt
+key1 = 0101010101010110
+key2 = 0101010101010110
+key3 = 0101010101010110
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1varkey
+direction = decrypt
+key1 = 0101010101010108
+key2 = 0101010101010108
+key3 = 0101010101010108
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1varkey
+direction = decrypt
+key1 = 0101010101010104
+key2 = 0101010101010104
+key3 = 0101010101010104
+iv = 0000000000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1varkey
+direction = decrypt
+key1 = 0101010101010102
+key2 = 0101010101010102
+key3 = 0101010101010102
+iv = 0000000000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1permop
+direction = encrypt
+key1 = 1046913489980131
+key2 = 1046913489980131
+key3 = 1046913489980131
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1permop
+direction = encrypt
+key1 = 1007103489988020
+key2 = 1007103489988020
+key3 = 1007103489988020
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1permop
+direction = encrypt
+key1 = 10071034c8980120
+key2 = 10071034c8980120
+key3 = 10071034c8980120
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1permop
+direction = encrypt
+key1 = 1046103489988020
+key2 = 1046103489988020
+key3 = 1046103489988020
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1permop
+direction = encrypt
+key1 = 1086911519190101
+key2 = 1086911519190101
+key3 = 1086911519190101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1permop
+direction = encrypt
+key1 = 1086911519580101
+key2 = 1086911519580101
+key3 = 1086911519580101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1permop
+direction = encrypt
+key1 = 5107b01519580101
+key2 = 5107b01519580101
+key3 = 5107b01519580101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1permop
+direction = encrypt
+key1 = 1007b01519190101
+key2 = 1007b01519190101
+key3 = 1007b01519190101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1permop
+direction = encrypt
+key1 = 3107915498080101
+key2 = 3107915498080101
+key3 = 3107915498080101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1permop
+direction = encrypt
+key1 = 3107919498080101
+key2 = 3107919498080101
+key3 = 3107919498080101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1permop
+direction = encrypt
+key1 = 10079115b9080140
+key2 = 10079115b9080140
+key3 = 10079115b9080140
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1permop
+direction = encrypt
+key1 = 3107911598080140
+key2 = 3107911598080140
+key3 = 3107911598080140
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1permop
+direction = encrypt
+key1 = 1007d01589980101
+key2 = 1007d01589980101
+key3 = 1007d01589980101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1permop
+direction = encrypt
+key1 = 9107911589980101
+key2 = 9107911589980101
+key3 = 9107911589980101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1permop
+direction = encrypt
+key1 = 9107d01589190101
+key2 = 9107d01589190101
+key3 = 9107d01589190101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1permop
+direction = encrypt
+key1 = 1007d01598980120
+key2 = 1007d01598980120
+key3 = 1007d01598980120
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1permop
+direction = encrypt
+key1 = 1007940498190101
+key2 = 1007940498190101
+key3 = 1007940498190101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1permop
+direction = encrypt
+key1 = 0107910491190401
+key2 = 0107910491190401
+key3 = 0107910491190401
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1permop
+direction = encrypt
+key1 = 0107910491190101
+key2 = 0107910491190101
+key3 = 0107910491190101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1permop
+direction = encrypt
+key1 = 0107940491190401
+key2 = 0107940491190401
+key3 = 0107940491190401
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1permop
+direction = encrypt
+key1 = 19079210981a0101
+key2 = 19079210981a0101
+key3 = 19079210981a0101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1permop
+direction = encrypt
+key1 = 1007911998190801
+key2 = 1007911998190801
+key3 = 1007911998190801
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1permop
+direction = encrypt
+key1 = 10079119981a0801
+key2 = 10079119981a0801
+key3 = 10079119981a0801
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1permop
+direction = encrypt
+key1 = 1007921098190101
+key2 = 1007921098190101
+key3 = 1007921098190101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1permop
+direction = encrypt
+key1 = 100791159819010b
+key2 = 100791159819010b
+key3 = 100791159819010b
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1permop
+direction = encrypt
+key1 = 1004801598190101
+key2 = 1004801598190101
+key3 = 1004801598190101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1permop
+direction = encrypt
+key1 = 1004801598190102
+key2 = 1004801598190102
+key3 = 1004801598190102
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1permop
+direction = encrypt
+key1 = 1004801598190108
+key2 = 1004801598190108
+key3 = 1004801598190108
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1permop
+direction = encrypt
+key1 = 1002911598100104
+key2 = 1002911598100104
+key3 = 1002911598100104
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1permop
+direction = encrypt
+key1 = 1002911598190104
+key2 = 1002911598190104
+key3 = 1002911598190104
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1permop
+direction = encrypt
+key1 = 1002911598100201
+key2 = 1002911598100201
+key3 = 1002911598100201
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1permop
+direction = encrypt
+key1 = 1002911698100101
+key2 = 1002911698100101
+key3 = 1002911698100101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1permop
+direction = decrypt
+key1 = 1046913489980131
+key2 = 1046913489980131
+key3 = 1046913489980131
+iv = 0000000000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1permop
+direction = decrypt
+key1 = 1007103489988020
+key2 = 1007103489988020
+key3 = 1007103489988020
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1permop
+direction = decrypt
+key1 = 10071034c8980120
+key2 = 10071034c8980120
+key3 = 10071034c8980120
+iv = 0000000000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1permop
+direction = decrypt
+key1 = 1046103489988020
+key2 = 1046103489988020
+key3 = 1046103489988020
+iv = 0000000000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1permop
+direction = decrypt
+key1 = 1086911519190101
+key2 = 1086911519190101
+key3 = 1086911519190101
+iv = 0000000000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1permop
+direction = decrypt
+key1 = 1086911519580101
+key2 = 1086911519580101
+key3 = 1086911519580101
+iv = 0000000000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1permop
+direction = decrypt
+key1 = 5107b01519580101
+key2 = 5107b01519580101
+key3 = 5107b01519580101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1permop
+direction = decrypt
+key1 = 1007b01519190101
+key2 = 1007b01519190101
+key3 = 1007b01519190101
+iv = 0000000000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1permop
+direction = decrypt
+key1 = 3107915498080101
+key2 = 3107915498080101
+key3 = 3107915498080101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1permop
+direction = decrypt
+key1 = 3107919498080101
+key2 = 3107919498080101
+key3 = 3107919498080101
+iv = 0000000000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1permop
+direction = decrypt
+key1 = 10079115b9080140
+key2 = 10079115b9080140
+key3 = 10079115b9080140
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1permop
+direction = decrypt
+key1 = 3107911598080140
+key2 = 3107911598080140
+key3 = 3107911598080140
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1permop
+direction = decrypt
+key1 = 1007d01589980101
+key2 = 1007d01589980101
+key3 = 1007d01589980101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1permop
+direction = decrypt
+key1 = 9107911589980101
+key2 = 9107911589980101
+key3 = 9107911589980101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1permop
+direction = decrypt
+key1 = 9107d01589190101
+key2 = 9107d01589190101
+key3 = 9107d01589190101
+iv = 0000000000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1permop
+direction = decrypt
+key1 = 1007d01598980120
+key2 = 1007d01598980120
+key3 = 1007d01598980120
+iv = 0000000000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1permop
+direction = decrypt
+key1 = 1007940498190101
+key2 = 1007940498190101
+key3 = 1007940498190101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1permop
+direction = decrypt
+key1 = 0107910491190401
+key2 = 0107910491190401
+key3 = 0107910491190401
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1permop
+direction = decrypt
+key1 = 0107910491190101
+key2 = 0107910491190101
+key3 = 0107910491190101
+iv = 0000000000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1permop
+direction = decrypt
+key1 = 0107940491190401
+key2 = 0107940491190401
+key3 = 0107940491190401
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1permop
+direction = decrypt
+key1 = 19079210981a0101
+key2 = 19079210981a0101
+key3 = 19079210981a0101
+iv = 0000000000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1permop
+direction = decrypt
+key1 = 1007911998190801
+key2 = 1007911998190801
+key3 = 1007911998190801
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1permop
+direction = decrypt
+key1 = 10079119981a0801
+key2 = 10079119981a0801
+key3 = 10079119981a0801
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1permop
+direction = decrypt
+key1 = 1007921098190101
+key2 = 1007921098190101
+key3 = 1007921098190101
+iv = 0000000000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1permop
+direction = decrypt
+key1 = 100791159819010b
+key2 = 100791159819010b
+key3 = 100791159819010b
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1permop
+direction = decrypt
+key1 = 1004801598190101
+key2 = 1004801598190101
+key3 = 1004801598190101
+iv = 0000000000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1permop
+direction = decrypt
+key1 = 1004801598190102
+key2 = 1004801598190102
+key3 = 1004801598190102
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1permop
+direction = decrypt
+key1 = 1004801598190108
+key2 = 1004801598190108
+key3 = 1004801598190108
+iv = 0000000000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1permop
+direction = decrypt
+key1 = 1002911598100104
+key2 = 1002911598100104
+key3 = 1002911598100104
+iv = 0000000000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1permop
+direction = decrypt
+key1 = 1002911598190104
+key2 = 1002911598190104
+key3 = 1002911598190104
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1permop
+direction = decrypt
+key1 = 1002911598100201
+key2 = 1002911598100201
+key3 = 1002911598100201
+iv = 0000000000000000
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1permop
+direction = decrypt
+key1 = 1002911698100101
+key2 = 1002911698100101
+key3 = 1002911698100101
+iv = 0000000000000000
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1subtab
+direction = encrypt
+key1 = 7ca110454a1a6e57
+key2 = 7ca110454a1a6e57
+key3 = 7ca110454a1a6e57
+iv = 01a1d6d039776742
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1subtab
+direction = encrypt
+key1 = 0131d9619dc1376e
+key2 = 0131d9619dc1376e
+key3 = 0131d9619dc1376e
+iv = 5cd54ca83def57da
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1subtab
+direction = encrypt
+key1 = 07a1133e4a0b2686
+key2 = 07a1133e4a0b2686
+key3 = 07a1133e4a0b2686
+iv = 0248d43806f67172
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1subtab
+direction = encrypt
+key1 = 3849674c2602319e
+key2 = 3849674c2602319e
+key3 = 3849674c2602319e
+iv = 51454b582ddf440a
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1subtab
+direction = encrypt
+key1 = 04b915ba43feb5b6
+key2 = 04b915ba43feb5b6
+key3 = 04b915ba43feb5b6
+iv = 42fd443059577fa2
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1subtab
+direction = encrypt
+key1 = 0113b970fd34f2ce
+key2 = 0113b970fd34f2ce
+key3 = 0113b970fd34f2ce
+iv = 059b5e0851cf143a
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1subtab
+direction = encrypt
+key1 = 0170f175468fb5e6
+key2 = 0170f175468fb5e6
+key3 = 0170f175468fb5e6
+iv = 0756d8e0774761d2
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1subtab
+direction = encrypt
+key1 = 43297fad38e373fe
+key2 = 43297fad38e373fe
+key3 = 43297fad38e373fe
+iv = 762514b829bf486a
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1subtab
+direction = encrypt
+key1 = 07a7137045da2a16
+key2 = 07a7137045da2a16
+key3 = 07a7137045da2a16
+iv = 3bdd119049372802
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1subtab
+direction = encrypt
+key1 = 04689104c2fd3b2f
+key2 = 04689104c2fd3b2f
+key3 = 04689104c2fd3b2f
+iv = 26955f6835af609a
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1subtab
+direction = encrypt
+key1 = 37d06bb516cb7546
+key2 = 37d06bb516cb7546
+key3 = 37d06bb516cb7546
+iv = 164d5e404f275232
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1subtab
+direction = encrypt
+key1 = 1f08260d1ac2465e
+key2 = 1f08260d1ac2465e
+key3 = 1f08260d1ac2465e
+iv = 6b056e18759f5cca
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1subtab
+direction = encrypt
+key1 = 584023641aba6176
+key2 = 584023641aba6176
+key3 = 584023641aba6176
+iv = 004bd6ef09176062
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1subtab
+direction = encrypt
+key1 = 025816164629b007
+key2 = 025816164629b007
+key3 = 025816164629b007
+iv = 480d39006ee762f2
+pt_bits = 0
+ct_bits = 1
+
+test = TCFB1subtab
+direction = encrypt
+key1 = 49793ebc79b3258f
+key2 = 49793ebc79b3258f
+key3 = 49793ebc79b3258f
+iv = 437540c8698f3cfa
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1subtab
+direction = encrypt
+key1 = 4fb05e1515ab73a7
+key2 = 4fb05e1515ab73a7
+key3 = 4fb05e1515ab73a7
+iv = 072d43a077075292
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1subtab
+direction = encrypt
+key1 = 49e95d6d4ca229bf
+key2 = 49e95d6d4ca229bf
+key3 = 49e95d6d4ca229bf
+iv = 02fe55778117f12a
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1subtab
+direction = encrypt
+key1 = 018310dc409b26d6
+key2 = 018310dc409b26d6
+key3 = 018310dc409b26d6
+iv = 1d9d5c5018f728c2
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1subtab
+direction = encrypt
+key1 = 1c587f1c13924fef
+key2 = 1c587f1c13924fef
+key3 = 1c587f1c13924fef
+iv = 305532286d6f295a
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1subtab
+direction = decrypt
+key1 = 7ca110454a1a6e57
+key2 = 7ca110454a1a6e57
+key3 = 7ca110454a1a6e57
+iv = 01a1d6d039776742
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1subtab
+direction = decrypt
+key1 = 0131d9619dc1376e
+key2 = 0131d9619dc1376e
+key3 = 0131d9619dc1376e
+iv = 5cd54ca83def57da
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1subtab
+direction = decrypt
+key1 = 07a1133e4a0b2686
+key2 = 07a1133e4a0b2686
+key3 = 07a1133e4a0b2686
+iv = 0248d43806f67172
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1subtab
+direction = decrypt
+key1 = 3849674c2602319e
+key2 = 3849674c2602319e
+key3 = 3849674c2602319e
+iv = 51454b582ddf440a
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1subtab
+direction = decrypt
+key1 = 04b915ba43feb5b6
+key2 = 04b915ba43feb5b6
+key3 = 04b915ba43feb5b6
+iv = 42fd443059577fa2
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1subtab
+direction = decrypt
+key1 = 0113b970fd34f2ce
+key2 = 0113b970fd34f2ce
+key3 = 0113b970fd34f2ce
+iv = 059b5e0851cf143a
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1subtab
+direction = decrypt
+key1 = 0170f175468fb5e6
+key2 = 0170f175468fb5e6
+key3 = 0170f175468fb5e6
+iv = 0756d8e0774761d2
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1subtab
+direction = decrypt
+key1 = 43297fad38e373fe
+key2 = 43297fad38e373fe
+key3 = 43297fad38e373fe
+iv = 762514b829bf486a
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1subtab
+direction = decrypt
+key1 = 07a7137045da2a16
+key2 = 07a7137045da2a16
+key3 = 07a7137045da2a16
+iv = 3bdd119049372802
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1subtab
+direction = decrypt
+key1 = 04689104c2fd3b2f
+key2 = 04689104c2fd3b2f
+key3 = 04689104c2fd3b2f
+iv = 26955f6835af609a
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1subtab
+direction = decrypt
+key1 = 37d06bb516cb7546
+key2 = 37d06bb516cb7546
+key3 = 37d06bb516cb7546
+iv = 164d5e404f275232
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1subtab
+direction = decrypt
+key1 = 1f08260d1ac2465e
+key2 = 1f08260d1ac2465e
+key3 = 1f08260d1ac2465e
+iv = 6b056e18759f5cca
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1subtab
+direction = decrypt
+key1 = 584023641aba6176
+key2 = 584023641aba6176
+key3 = 584023641aba6176
+iv = 004bd6ef09176062
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1subtab
+direction = decrypt
+key1 = 025816164629b007
+key2 = 025816164629b007
+key3 = 025816164629b007
+iv = 480d39006ee762f2
+pt_bits = 1
+ct_bits = 0
+
+test = TCFB1subtab
+direction = decrypt
+key1 = 49793ebc79b3258f
+key2 = 49793ebc79b3258f
+key3 = 49793ebc79b3258f
+iv = 437540c8698f3cfa
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1subtab
+direction = decrypt
+key1 = 4fb05e1515ab73a7
+key2 = 4fb05e1515ab73a7
+key3 = 4fb05e1515ab73a7
+iv = 072d43a077075292
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1subtab
+direction = decrypt
+key1 = 49e95d6d4ca229bf
+key2 = 49e95d6d4ca229bf
+key3 = 49e95d6d4ca229bf
+iv = 02fe55778117f12a
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1subtab
+direction = decrypt
+key1 = 018310dc409b26d6
+key2 = 018310dc409b26d6
+key3 = 018310dc409b26d6
+iv = 1d9d5c5018f728c2
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1subtab
+direction = decrypt
+key1 = 1c587f1c13924fef
+key2 = 1c587f1c13924fef
+key3 = 1c587f1c13924fef
+iv = 305532286d6f295a
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1MMT2
+direction = decrypt
+key1 = 58a71f3b51018fc2
+key2 = 43d9a8758f3420b5
+key3 = 58a71f3b51018fc2
+iv = eb18b69c1ac05b15
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1MMT2
+direction = decrypt
+key1 = 15ad0e5d43915dc2
+key2 = fe73763e98dccbc2
+key3 = 15ad0e5d43915dc2
+iv = 3add70f59a3c0f1d
+pt_bits = 00
+ct_bits = 00
+
+test = TCFB1MMT2
+direction = decrypt
+key1 = 8583d61af140d6b0
+key2 = cdef5b54a22aad8f
+key3 = 8583d61af140d6b0
+iv = 7afd8dbff5a29ae7
+pt_bits = 100
+ct_bits = 111
+
+test = TCFB1MMT2
+direction = decrypt
+key1 = e61a38548694f1fd
+key2 = 8cef251c518cc70b
+key3 = e61a38548694f1fd
+iv = b612751d1ce52ba8
+pt_bits = 0011
+ct_bits = 0111
+
+test = TCFB1MMT2
+direction = decrypt
+key1 = c2642a9132fdf7a8
+key2 = 70f4da0752a7f464
+key3 = c2642a9132fdf7a8
+iv = 9ded75a5281ac27f
+pt_bits = 11000
+ct_bits = 11100
+
+test = TCFB1MMT2
+direction = decrypt
+key1 = d59873ad1f1f07bc
+key2 = 3db3ba8ccbab373b
+key3 = d59873ad1f1f07bc
+iv = 0daee3a913d20e9c
+pt_bits = 010100
+ct_bits = 001111
+
+test = TCFB1MMT2
+direction = decrypt
+key1 = 89c20d019d91c792
+key2 = 8a5d7f7cc7cb01cd
+key3 = 89c20d019d91c792
+iv = 1faee87358880c39
+pt_bits = 1010001
+ct_bits = 1110011
+
+test = TCFB1MMT2
+direction = decrypt
+key1 = adc2624cdc298045
+key2 = 2c0b389152575280
+key3 = adc2624cdc298045
+iv = 00167d7f48309f0a
+pt_bits = 10101101
+ct_bits = 00001011
+
+test = TCFB1MMT2
+direction = decrypt
+key1 = 04cbad5e676eabea
+key2 = 9b04c86dd31a8a58
+key3 = 04cbad5e676eabea
+iv = 9877101548d7e111
+pt_bits = 110100110
+ct_bits = 010111000
+
+test = TCFB1MMT2
+direction = decrypt
+key1 = 98b5da6486d30b85
+key2 = 8f62d55e0d4c2392
+key3 = 98b5da6486d30b85
+iv = 8645c7f48208909e
+pt_bits = 1100001101
+ct_bits = 1001110011
+
+test = TCFB1MMT3
+direction = encrypt
+key1 = f879ec2667cb5dd9
+key2 = 01326d0268efa749
+key3 = fbb95efddfbc8923
+iv = 5634681233a25003
+pt_bits = 0
+ct_bits = 0
+
+test = TCFB1MMT3
+direction = encrypt
+key1 = 70fbba89679b8c4a
+key2 = 7c2019f2d5c45ecd
+key3 = 752f6e5db6a786c8
+iv = 18b7528f613ed9df
+pt_bits = 01
+ct_bits = 11
+
+test = TCFB1MMT3
+direction = encrypt
+key1 = 5b6b0e19bf76890e
+key2 = fbf72a46430b7037
+key3 = fdc4e6fb764c9e1f
+iv = 17cf9f77854f02df
+pt_bits = 110
+ct_bits = 010
+
+test = TCFB1MMT3
+direction = encrypt
+key1 = bf3276c2bc9e3d8a
+key2 = 6d5e8ce56b9d6eb0
+key3 = 8920ad404c86b5c1
+iv = 3d58bbe71661284a
+pt_bits = 1001
+ct_bits = 0100
+
+test = TCFB1MMT3
+direction = encrypt
+key1 = 02ae02a8c1923d8f
+key2 = 15e345dc49166b68
+key3 = d6e0c704ab02cbea
+iv = 71e466c1bc9ac271
+pt_bits = 11011
+ct_bits = 01100
+
+test = TCFB1MMT3
+direction = encrypt
+key1 = f183543d94d5e920
+key2 = 1f0202b09440a10b
+key3 = f449e6b5fdf8c1ab
+iv = 4ec528dd978f2419
+pt_bits = 101001
+ct_bits = 111101
+
+test = TCFB1MMT3
+direction = encrypt
+key1 = 07c2cedc527a1307
+key2 = bfd0e349f734d06d
+key3 = 2fe56894d501341a
+iv = 6079f3e5d9d0e469
+pt_bits = 1100101
+ct_bits = 0111001
+
+test = TCFB1MMT3
+direction = encrypt
+key1 = 02cdec457fb56292
+key2 = 048ce30e26758079
+key3 = 5d73a2e31a3d627c
+iv = cb162269c1e4e9bb
+pt_bits = 01110101
+ct_bits = 01010001
+
+test = TCFB1MMT3
+direction = encrypt
+key1 = 2f5b19cdda670ee3
+key2 = fba7f876578f97e0
+key3 = 1f61aebf0b6e51ab
+iv = b9c3f1b5f24ef401
+pt_bits = 100111011
+ct_bits = 111010001
+
+test = TCFB1MMT3
+direction = encrypt
+key1 = 371f6d6407f27026
+key2 = 5ee075a2c20b291f
+key3 = bc15d3f2795eb064
+iv = ec0068b4f6af3115
+pt_bits = 1000111010
+ct_bits = 1101110010
+
+test = TCFB1MMT3
+direction = decrypt
+key1 = f1370eba80836b20
+key2 = 2c5b647fb6e58cfd
+key3 = 6eba40d943670189
+iv = 506642c9920a5cab
+pt_bits = 1
+ct_bits = 1
+
+test = TCFB1MMT3
+direction = decrypt
+key1 = 3ba298d997082338
+key2 = e02a3d204fae7949
+key3 = 19a4f1ef3dabcbd6
+iv = 21b197d53fc06d88
+pt_bits = 10
+ct_bits = 10
+
+test = TCFB1MMT3
+direction = decrypt
+key1 = 193bc8b0f226c7ab
+key2 = ad1a23049e7c922f
+key3 = 6ec8ba0b16bc5413
+iv = 027db970b88a48df
+pt_bits = 000
+ct_bits = 101
+
+test = TCFB1MMT3
+direction = decrypt
+key1 = e5e35b496d6b9e20
+key2 = 011391316e0445b5
+key3 = 199483892c8c38ba
+iv = 801aedc3bf018b2c
+pt_bits = 1010
+ct_bits = 1100
+
+test = TCFB1MMT3
+direction = decrypt
+key1 = 79984aeffe5b513b
+key2 = b33d6879ba193ef1
+key3 = fed01c61d0c158cb
+iv = 5b98661c8bb6402f
+pt_bits = 10000
+ct_bits = 10000
+
+test = TCFB1MMT3
+direction = decrypt
+key1 = b68085cbb6a7ea51
+key2 = 3b3731ae5d922307
+key3 = 6808080de6dfd30e
+iv = 15ecd3c71fefa5fd
+pt_bits = 001111
+ct_bits = 000011
+
+test = TCFB1MMT3
+direction = decrypt
+key1 = e06bfda8a21f20ab
+key2 = e3b5fd5e3d8f04c8
+key3 = 6710e98ffbd36bf4
+iv = f51c83eb462c8879
+pt_bits = 1110111
+ct_bits = 0010100
+
+test = TCFB1MMT3
+direction = decrypt
+key1 = 8532a4462a16bcfb
+key2 = 588a379d92dc68bc
+key3 = 51310b43b0d60da4
+iv = 658bcbe62ff37d53
+pt_bits = 10000000
+ct_bits = 10101010
+
+test = TCFB1MMT3
+direction = decrypt
+key1 = d09df45eae465b45
+key2 = 0e91ae5879326d7f
+key3 = ec61020e45083d0b
+iv = 49810c84c053385a
+pt_bits = 011101111
+ct_bits = 111010000
+
+test = TCFB1MMT3
+direction = decrypt
+key1 = 151f1619c45bb975
+key2 = b937f291ec2aaed9
+key3 = 3b76e9524f64e92f
+iv = 2e547e1d1b02533d
+pt_bits = 1000011000
+ct_bits = 0101010110

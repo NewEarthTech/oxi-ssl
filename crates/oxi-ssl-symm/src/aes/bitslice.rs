@@ -42,7 +42,7 @@
 use zeroize::Zeroize;
 
 /// Four AES states in bitsliced form (see the module docs for the layout).
-pub(super) type State = [u64; 8];
+pub(crate) type State = [u64; 8];
 
 /// Number of blocks a [`State`] holds.
 pub(super) const LANES: usize = 4;
@@ -91,7 +91,7 @@ fn swap_move(q: &mut State, a: usize, b: usize, mask: u64, shift: u32) {
 /// Transpose each 8x8 bit matrix formed by byte `m` of the eight words, so
 /// that bit `i` of byte `m` of word `j` trades places with bit `j` of byte `m`
 /// of word `i`. The transpose is its own inverse.
-fn transpose(q: &mut State) {
+pub(crate) fn transpose(q: &mut State) {
     for (a, b) in [(0, 1), (2, 3), (4, 5), (6, 7)] {
         swap_move(q, a, b, 0x5555_5555_5555_5555, 1);
     }
@@ -210,7 +210,7 @@ fn inv_mix_columns(q: &mut State) {
 }
 
 /// SubBytes on all 64 bytes: the Boyar–Peralta forward S-box circuit.
-pub(super) fn sub_bytes(q: &mut State) {
+pub(crate) fn sub_bytes(q: &mut State) {
     let [u7, u6, u5, u4, u3, u2, u1, u0] = *q;
 
     let y14 = u3 ^ u5;
@@ -334,7 +334,7 @@ pub(super) fn sub_bytes(q: &mut State) {
 }
 
 /// InvSubBytes on all 64 bytes: the Boyar–Peralta inverse S-box circuit.
-fn inv_sub_bytes(q: &mut State) {
+pub(crate) fn inv_sub_bytes(q: &mut State) {
     let [u7, u6, u5, u4, u3, u2, u1, u0] = *q;
 
     let y0 = u0 ^ u3;
@@ -464,6 +464,39 @@ fn inv_sub_bytes(q: &mut State) {
     let s4 = x18 ^ x19;
 
     *q = [s7, s6, s5, s4, s3, s2, s1, s0];
+}
+
+/// Apply an affine map over GF(2) to every byte: bit `i` of each output byte
+/// is the parity of `rows[i]` AND the input byte, then XOR `constant`.
+/// Camellia's and ARIA's S-boxes are [`sub_bytes`] or [`inv_sub_bytes`]
+/// between such maps. `rows` and `constant` are public constants, so the
+/// bit tests compile away.
+#[inline(always)]
+pub(crate) fn affine(q: &State, rows: &[u8; 8], constant: u8) -> State {
+    core::array::from_fn(|i| {
+        let mut plane = 0;
+        for (j, word) in q.iter().enumerate() {
+            if (rows[i] >> j) & 1 == 1 {
+                plane ^= word;
+            }
+        }
+        if (constant >> i) & 1 == 1 {
+            !plane
+        } else {
+            plane
+        }
+    })
+}
+
+/// The byte an affine map from [`affine`] takes `x` to, for constants.
+pub(crate) const fn affine_byte(rows: &[u8; 8], constant: u8, x: u8) -> u8 {
+    let mut out = 0;
+    let mut i = 0;
+    while i < 8 {
+        out |= (((rows[i] & x).count_ones() & 1) as u8) << i;
+        i += 1;
+    }
+    out ^ constant
 }
 
 #[cfg(test)]

@@ -1,4 +1,4 @@
-# The AES modes beyond ECB, CBC, CTR, and GCM: CFB1, CFB8, CFB128, OFB,
+# The AES modes beyond ECB and GCM: CBC, CTR, CFB1, CFB8, CFB128, OFB,
 # CBC with ciphertext stealing, key wrap with and without padding, CMAC,
 # SIV, CCM, OCB, XTS, and GCM-SIV.
 #
@@ -13,14 +13,25 @@
 # the plumbing between them and the cores is scanned. Nonces, IVs, tweaks,
 # lengths, and the direction flags are public.
 #
-# release_if, release_length, and refuse_equal branch on the result of a
-# constant-time check (a tag, a key wrap's integrity check, length, and
-# padding, equal XTS key halves), which the operation reveals by failing.
+# CBC decryption and CTR decrypt or generate from public input, so their
+# cores name the cipher (`cipher.0`) or the keystream buffer as secret: the
+# block cipher's output is then secret too. CBC's held-back last block and
+# its padding check are named.
+#
+# release_if, release_length, refuse_equal, and release_unpadded branch on
+# the result of a constant-time check (a tag, a key wrap's integrity check,
+# length, and padding, CBC's padding, equal XTS key halves), which the
+# operation reveals by failing.
 package oxi-ssl-symm
 scope oxi-ssl-symm/src/
 public release_if
+public release_unpadded
 public release_length
 public refuse_equal
+root 3cbc18cbc_encrypt_blocks:blocks.0
+root 3cbc18cbc_decrypt_blocks:cipher.0,held
+root 3cbc14padding_length:block.0
+root 3ctr9ctr_apply:keystream,data.0
 root 3cfb14cfb128_encrypt:register,data.0
 root 3cfb14cfb128_decrypt:register,data.0
 root 3cfb12cfb8_encrypt:register,data.0

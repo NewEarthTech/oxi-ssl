@@ -1,4 +1,4 @@
-//! OFB mode (NIST SP 800-38A §6.4).
+//! OFB mode (NIST SP 800-38A §6.4) over 16-byte and 8-byte block ciphers.
 
 use alloc::boxed::Box;
 
@@ -12,9 +12,9 @@ use crate::{BLOCK_SIZE, BlockCipher};
 /// measured with the wipe off).
 const STACK_WORDS: usize = 114;
 
-/// OFB mode as `openssl enc -aes-128-ofb` runs it: the keystream is
-/// E_K(IV), E_K(E_K(IV)), and so on, and encryption and decryption both XOR
-/// it into the data.
+/// OFB mode as `openssl enc -aes-128-ofb` and `-des-ede3-ofb` run it: the
+/// keystream is E_K(IV), E_K(E_K(IV)), and so on, and encryption and
+/// decryption both XOR it into the data. `N` is the cipher's block size.
 ///
 /// Each keystream block is the input to the next, so the stream runs one
 /// block cipher call at a time. Calls may split the data anywhere. The
@@ -30,23 +30,23 @@ const STACK_WORDS: usize = 114;
 /// assert_eq!(&data, b"attack at dawn");
 /// # Ok::<(), oxi_ssl_symm::Error>(())
 /// ```
-pub struct Ofb<C> {
+pub struct Ofb<C, const N: usize = BLOCK_SIZE> {
     cipher: C,
     /// The current keystream block, or the IV before the first; its bytes
     /// `used..` are not used yet.
-    keystream: Box<[u8; BLOCK_SIZE]>,
+    keystream: Box<[u8; N]>,
     used: usize,
 }
 
-impl<C: BlockCipher> Ofb<C> {
+impl<const N: usize, C: BlockCipher<N>> Ofb<C, N> {
     /// Start the keystream at `iv`.
-    pub fn new(cipher: C, iv: &[u8; BLOCK_SIZE]) -> Self {
-        let mut keystream = Box::new([0; BLOCK_SIZE]);
+    pub fn new(cipher: C, iv: &[u8; N]) -> Self {
+        let mut keystream = Box::new([0; N]);
         keystream.copy_from_slice(iv);
         Self {
             cipher,
             keystream,
-            used: BLOCK_SIZE,
+            used: N,
         }
     }
 
@@ -58,11 +58,11 @@ impl<C: BlockCipher> Ofb<C> {
             used,
         } = self;
         let at = *used;
-        *used = wiping_stack::<STACK_WORDS, _>(|| ofb_apply(cipher, keystream, at, data));
+        *used = wiping_stack::<STACK_WORDS, _>(|| C::ofb_apply(cipher, keystream, at, data));
     }
 }
 
-impl<C> Drop for Ofb<C> {
+impl<C, const N: usize> Drop for Ofb<C, N> {
     fn drop(&mut self) {
         self.keystream.zeroize();
     }
@@ -70,20 +70,20 @@ impl<C> Drop for Ofb<C> {
 
 /// XOR the keystream from `keystream` and `used` (see [`Ofb`]) into `data`;
 /// returns the new `used`.
-#[inline(never)]
-fn ofb_apply(
-    cipher: &dyn BlockCipher,
-    keystream: &mut [u8; BLOCK_SIZE],
+#[inline(always)]
+fn apply<const N: usize>(
+    cipher: &dyn BlockCipher<N>,
+    keystream: &mut [u8; N],
     used: usize,
     data: &mut [u8],
 ) -> usize {
-    let take = (BLOCK_SIZE - used).min(data.len());
+    let take = (N - used).min(data.len());
     let (head, rest) = data.split_at_mut(take);
     for (byte, key) in head.iter_mut().zip(&keystream[used..]) {
         *byte ^= key;
     }
     let mut at = used + take;
-    for chunk in rest.chunks_mut(BLOCK_SIZE) {
+    for chunk in rest.chunks_mut(N) {
         cipher.encrypt_blocks(core::slice::from_mut(keystream));
         for (byte, key) in chunk.iter_mut().zip(keystream.iter()) {
             *byte ^= key;
@@ -91,6 +91,28 @@ fn ofb_apply(
         at = chunk.len();
     }
     at
+}
+
+/// [`apply`] for 16-byte blocks.
+#[inline(never)]
+pub(crate) fn ofb_apply(
+    cipher: &dyn BlockCipher,
+    keystream: &mut [u8; BLOCK_SIZE],
+    used: usize,
+    data: &mut [u8],
+) -> usize {
+    apply(cipher, keystream, used, data)
+}
+
+/// [`apply`] for 8-byte blocks.
+#[inline(never)]
+pub(crate) fn ofb_apply_64(
+    cipher: &dyn BlockCipher<8>,
+    keystream: &mut [u8; 8],
+    used: usize,
+    data: &mut [u8],
+) -> usize {
+    apply(cipher, keystream, used, data)
 }
 
 #[cfg(test)]

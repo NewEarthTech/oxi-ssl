@@ -12,11 +12,13 @@
 use alloc::vec;
 use alloc::vec::Vec;
 
+use oxi_ssl_bignum::{Residue, Uint};
 use oxi_ssl_hash::{Digest, Hmac, Sha256};
 use oxi_ssl_rand::Rng;
 use subtle::{Choice, ConditionallySelectable, ConstantTimeEq, ConstantTimeGreater};
 use zeroize::Zeroizing;
 
+use super::primitive::blinding;
 use super::{Error, RsaPrivateKey, RsaPublicKey, ct};
 
 /// The shortest modulus, in bytes, that holds the padding: `00 02`, eight
@@ -85,15 +87,32 @@ impl RsaPublicKey {
         if padding.len() != ps_len || padding.contains(&0) {
             return Err(Error::InvalidRandomInput);
         }
-        super::wiping_stack(|| {
-            // EM = 00 || 02 || PS || 00 || M, in a buffer of exactly k bytes.
-            let mut em = Zeroizing::new(Vec::with_capacity(self.size()));
-            em.extend_from_slice(&[0x00, 0x02]);
-            em.extend_from_slice(padding);
-            em.push(0x00);
-            em.extend_from_slice(message);
-            self.rsaep(&em)
-        })
+        super::wiping_stack(|| self.encrypt_pkcs1v15_checked(message, padding))
+    }
+
+    /// RSAES-PKCS1-V1_5-ENCRYPT of `message` with the padding string
+    /// `padding` once both have checked. Not generic and kept out of line,
+    /// so that the constant-time scan (`scripts/ct-scans/rsa.scan`) roots it
+    /// with the message and the padding named secret.
+    #[inline(never)]
+    fn encrypt_pkcs1v15_checked(&self, message: &[u8], padding: &[u8]) -> Result<Vec<u8>, Error> {
+        // EM = 00 || 02 || PS || 00 || M, in a buffer of exactly k bytes, at
+        // offsets that depend on the lengths only.
+        let mut em = Zeroizing::new(vec![0u8; self.size()]);
+        let (ps, m) = em
+            .get_mut(2..)
+            .and_then(|rest| rest.split_at_mut_checked(padding.len()))
+            .ok_or(Error::MessageTooLong)?;
+        ps.copy_from_slice(padding);
+        let m = m
+            .get_mut(1..)
+            .filter(|m| m.len() == message.len())
+            .ok_or(Error::MessageTooLong)?;
+        m.copy_from_slice(message);
+        if let Some(second) = em.get_mut(1) {
+            *second = 0x02;
+        }
+        self.rsaep(&em)
     }
 }
 
@@ -127,9 +146,8 @@ impl RsaPrivateKey {
         ciphertext: &[u8],
         rng: &mut impl Rng,
     ) -> Result<Zeroizing<Vec<u8>>, Error> {
-        let (mut em, len) = self.decrypt_pkcs1v15_block(ciphertext, rng)?;
-        em.truncate(len as usize);
-        Ok(em)
+        let (em, len) = self.decrypt_pkcs1v15_block(ciphertext, rng)?;
+        ct::release(em, Choice::from(1), len, Error::PkcsDecoding)
     }
 
     /// [`RsaPrivateKey::decrypt_pkcs1v15`] without cutting the result to
@@ -164,10 +182,29 @@ impl RsaPrivateKey {
             *slot = *byte;
         }
         super::wiping_stack(|| {
-            let mut em = self.rsadp(&c, rng)?;
-            let len = implicit_rejection(self, &padded, &mut em);
-            Ok((em, len as u32))
+            let (r, r_inv) = blinding(public.modulus(), rng)?;
+            self.decrypt_pkcs1v15_blinded(&c, &r, &r_inv, &padded)
         })
+    }
+
+    /// [`RsaPrivateKey::decrypt_pkcs1v15_block`] after the blinding draw:
+    /// RSADP of `c` blinded by `r`, then [`implicit_rejection`] with
+    /// `padded`, the ciphertext left-padded to `k` bytes; the block and the
+    /// message's length. Not generic and kept out of line, so that the
+    /// constant-time scan (`scripts/ct-scans/rsa.scan`) roots it and sees
+    /// every step from the private operation to the message, which has no
+    /// branch on the padding or the length at all.
+    #[inline(never)]
+    fn decrypt_pkcs1v15_blinded(
+        &self,
+        c: &Uint,
+        r: &Residue,
+        r_inv: &Residue,
+        padded: &[u8],
+    ) -> Result<(Zeroizing<Vec<u8>>, u32), Error> {
+        let mut em = self.rsadp(c, r, r_inv)?;
+        let len = implicit_rejection(self, padded, &mut em);
+        Ok((em, len))
     }
 
     /// RSAES-PKCS1-V1_5-DECRYPT without implicit rejection (OpenSSL's
@@ -194,15 +231,27 @@ impl RsaPrivateKey {
             return Err(Error::PkcsDecoding);
         }
         super::wiping_stack(|| {
-            let mut em = self.rsadp(&c, rng)?;
-            let (good, len) = decode(&mut em);
-            if bool::from(good) {
-                em.truncate(len as usize);
-                Ok(em)
-            } else {
-                Err(Error::PkcsDecoding)
-            }
+            let (r, r_inv) = blinding(public.modulus(), rng)?;
+            self.decrypt_pkcs1v15_explicit_rejection_blinded(&c, &r, &r_inv)
         })
+    }
+
+    /// [`RsaPrivateKey::decrypt_pkcs1v15_explicit_rejection`] after the
+    /// blinding draw: RSADP of `c` blinded by `r`, the decoding, and the
+    /// answer. Not generic and kept out of line, so that the constant-time
+    /// scan (`scripts/ct-scans/rsa.scan`) roots it and sees every step from
+    /// the private operation to the one branch, in [`ct::release`], on
+    /// whether the padding checked.
+    #[inline(never)]
+    fn decrypt_pkcs1v15_explicit_rejection_blinded(
+        &self,
+        c: &Uint,
+        r: &Residue,
+        r_inv: &Residue,
+    ) -> Result<Zeroizing<Vec<u8>>, Error> {
+        let mut em = self.rsadp(c, r, r_inv)?;
+        let (good, len) = decode(&mut em);
+        ct::release(em, good, len, Error::PkcsDecoding)
     }
 }
 
@@ -247,7 +296,7 @@ fn decode(em: &mut [u8]) -> (Choice, u32) {
 /// between the two, so the time and the memory read depend on the lengths
 /// only. Kept out of line so that the constant-time scan can root it.
 #[inline(never)]
-fn implicit_rejection(key: &RsaPrivateKey, c: &[u8], em: &mut [u8]) -> usize {
+fn implicit_rejection(key: &RsaPrivateKey, c: &[u8], em: &mut [u8]) -> u32 {
     let k = em.len();
     let mut kdk = Zeroizing::new([0u8; 32]);
     key_derivation_key(key, c, &mut kdk);
@@ -262,7 +311,7 @@ fn implicit_rejection(key: &RsaPrivateKey, c: &[u8], em: &mut [u8]) -> usize {
     for (byte, replacement) in em.iter_mut().zip(synthetic.iter()) {
         byte.conditional_assign(replacement, !good);
     }
-    u32::conditional_select(&synthetic_len, &len, good) as usize
+    u32::conditional_select(&synthetic_len, &len, good)
 }
 
 /// The key derivation key (draft section 7.2, step 3.1): `HMAC-SHA-256(
@@ -429,13 +478,9 @@ mod tests {
         let key = key(512);
         let ciphertext = key.public_key().encrypt_pkcs1v15(b"m", &mut Zeros(0));
         let ciphertext = ciphertext.unwrap_or_else(|err| panic!("{err}"));
+        // RSASP1 is RSADP: the encoded message back.
         let em = key
-            .rsadp(
-                &key.public_key()
-                    .ciphertext(&ciphertext)
-                    .unwrap_or_else(|err| panic!("{err}")),
-                &mut TestRng(2),
-            )
+            .sign_raw(&ciphertext, &mut TestRng(2))
             .unwrap_or_else(|err| panic!("{err}"));
         assert_eq!(&em[..2], &[0x00, 0x02]);
         assert!(em[2..em.len() - 2].iter().all(|&byte| byte != 0));
@@ -686,6 +731,11 @@ mod tests {
         assert_eq!(synthetic_length(&lengths, 8), 1);
         lengths[254..256].copy_from_slice(&[0x00, 0x18]);
         assert_eq!(synthetic_length(&lengths, 8), 8);
+        // k = 13, max 2: two bits, the bit length of 3, so the mask is 3 and
+        // 0x0006 is cut to 2, which fits. Three bits, the bit length of
+        // k - 9 = 4, would leave it 6 and take the 1 before it.
+        lengths[254..256].copy_from_slice(&[0x00, 0x06]);
+        assert_eq!(synthetic_length(&lengths, 2), 2);
     }
 
     #[test]
@@ -744,9 +794,11 @@ mod tests {
     }
 
     /// The decoders alone, without the RSA operation, timed by padding
-    /// class. Ignored in the normal run; run it with `taskset -c 3 cargo
-    /// test --release -p oxi-ssl-pkey --lib rsaes_pkcs1v15::tests::decoding
-    /// -- --ignored --nocapture`.
+    /// class as `ct::timing` describes; input `i` of every class goes with
+    /// the same ciphertext, which feeds the key derivation. Ignored in the
+    /// normal run; run it with `taskset -c 3 cargo test --release -p
+    /// oxi-ssl-pkey --lib rsaes_pkcs1v15::tests::decoding -- --ignored
+    /// --nocapture`.
     #[test]
     #[ignore = "timing measurement; run alone on a pinned core"]
     fn decoding_time_does_not_depend_on_the_padding() {
@@ -754,8 +806,11 @@ mod tests {
         let k = key.public_key().size();
         let mut rng = TestRng(10);
         type Make = fn(usize, &mut TestRng) -> Vec<u8>;
-        let makers: [(&str, Make); 9] = [
+        let makers: [(&str, Make); 12] = [
             ("valid, 32-byte message", |k, rng| {
+                random_encoded(k, k - 35, rng)
+            }),
+            ("valid, drawn again", |k, rng| {
                 random_encoded(k, k - 35, rng)
             }),
             ("valid, empty message", |k, rng| {
@@ -791,46 +846,49 @@ mod tests {
                     .unwrap_or_else(|err| panic!("{err}"));
                 em
             }),
+            ("small m: 64 leading zero bytes", |k, rng| {
+                let mut em = vec![0u8; k];
+                rng.fill_bytes(&mut em[64..])
+                    .unwrap_or_else(|err| panic!("{err}"));
+                em
+            }),
+            ("small m: k - 8 leading zero bytes", |k, rng| {
+                let mut em = vec![0u8; k];
+                rng.fill_bytes(&mut em[k - 8..])
+                    .unwrap_or_else(|err| panic!("{err}"));
+                em
+            }),
         ];
-        // Each input is (ciphertext, EM); the ciphertext only feeds the key
-        // derivation, so a random one serves.
-        type Input = (Vec<u8>, Vec<u8>);
-        let classes: Vec<(&str, Vec<Input>)> = makers
-            .iter()
-            .map(|(name, make)| {
-                let inputs = (0..16)
-                    .map(|_| {
-                        let mut c = vec![0u8; k];
-                        rng.fill_bytes(&mut c).unwrap_or_else(|err| panic!("{err}"));
-                        (c, make(k, &mut rng))
-                    })
-                    .collect();
-                (*name, inputs)
+        let ciphertexts: Vec<Vec<u8>> = (0..16)
+            .map(|_| {
+                let mut c = vec![0u8; k];
+                rng.fill_bytes(&mut c).unwrap_or_else(|err| panic!("{err}"));
+                c
             })
             .collect();
-        let mut buf = vec![0u8; k];
+        let classes: Vec<(&str, Vec<Vec<u8>>)> = makers
+            .iter()
+            .map(|(name, make)| (*name, (0..16).map(|_| make(k, &mut rng)).collect()))
+            .collect();
         let implicit = ct::timing::measure(
             "implicit_rejection (decoding, key derivation, and choice), RSA-2048",
             &classes,
-            0,
-            20000,
-            |(c, em)| {
-                buf.copy_from_slice(em);
-                core::hint::black_box(implicit_rejection(&key, c, &mut buf));
+            (0, 1),
+            100_000,
+            |em, i| {
+                core::hint::black_box(implicit_rejection(&key, &ciphertexts[i], em));
             },
         );
+        ct::timing::assert_flat(&implicit, 0..classes.len());
         let explicit = ct::timing::measure(
             "decode (PKCS#1 v1.5 padding check), RSA-2048",
             &classes,
-            0,
-            20000,
-            |(_, em)| {
-                buf.copy_from_slice(em);
-                core::hint::black_box(decode(&mut buf));
+            (0, 1),
+            100_000,
+            |em, _| {
+                core::hint::black_box(decode(em));
             },
         );
-        for t in implicit.iter().chain(&explicit) {
-            assert!(t.abs() < 4.5, "|t| = {t}");
-        }
+        ct::timing::assert_flat(&explicit, 0..classes.len());
     }
 }
