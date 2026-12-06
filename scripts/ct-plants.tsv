@@ -107,14 +107,40 @@ K2	-	pkcs	oxi-ssl-pkcs/src/encrypted.rs	after	1	.update(ciphertext, &mut plainte
 K3	-	pkcs	oxi-ssl-pkcs/src/ec_der.rs	after	1	out.extend_from_slice(tail);	tail.first().copied().unwrap_or(0)
 K4	-	pkcs	oxi-ssl-pkcs/src/rsa_der.rs	after	1	let [n, e, d, p, q, dp, dq, qinv] = parts;	d.first().copied().unwrap_or(0)
 K5	-	pkcs	oxi-ssl-pkcs/src/ml.rs	before	1	if bool::from(sent.ct_eq(&received)) {	received.as_bytes()[0]
-T1	-	tls	oxi-ssl-tls/src/key_schedule.rs	after	1	let ikm = ikm.unwrap_or(&zeros[..self.suite.hash_len()]);	ikm.first().copied().unwrap_or(0)
-T2	-	tls	oxi-ssl-tls/src/key_schedule.rs	after	1	self.expand_label(label, context, next.as_mut_bytes())?;	next.as_bytes()[0]
-T4	-	tls	oxi-ssl-tls/src/record.rs	after	1	fn read_inner_plaintext(inner: &[u8]) -> Result<(ContentType, usize), Error> {	inner.first().copied().unwrap_or(0)
-T5	-	tls	oxi-ssl-tls/src/resumption.rs	before	1	Self::decode(CipherSuite::from_code(code)?, &body)	body.first().copied().unwrap_or(0)
-T6	-	tls	oxi-ssl-tls/src/resumption.rs	after	1	secret.copy_from_slice(psk);	psk[0]
-T7	-	tls	oxi-ssl-tls/src/group.rs	after	1	.copy_from_slice(kem_secret.as_bytes());	secret.as_bytes()[0]	in: complete
-T8	-	tls	oxi-ssl-tls/src/resumption.rs	after	1	let filled = rng.fill_bytes(&mut drawn);	drawn[NAME_LEN]
-T9	-	tls	oxi-ssl-tls/src/key_schedule.rs	after	1	mac.finalize_into(&mut tag);	tag.as_ref()[0]
+PK1	pkcs12	pkcs	oxi-ssl-pkcs/src/pkcs12/password.rs	after	1	let start = remaining.ct_eq(&0);	b0
+PK2	pkcs12	pkcs	oxi-ssl-pkcs/src/pkcs12/password.rs	after	1	let here = slots[at];	here as u8
+PK3	pkcs12	pkcs	oxi-ssl-pkcs/src/pkcs12/password.rs	after	1	let high = !byte.ct_lt(&0x80);	byte
+PK4	pkcs12	pkcs	oxi-ssl-pkcs/src/pkcs12/kdf.rs	after	2	*byte = from;	*byte	hits: 2
+PK5	pkcs12	pkcs	oxi-ssl-pkcs/src/pkcs12/kdf.rs	after	1	let sum = u16::from(*byte) + u16::from(addend) + carry;	sum as u8
+PK6	pkcs12	pkcs	oxi-ssl-pkcs/src/pkcs12/mac.rs	before	1	computed.ct_eq(stored)	computed.first().copied().unwrap_or(0)
+PK7	pkcs12	pkcs	oxi-ssl-pkcs/src/pkcs12/scheme.rs	after	1	let pad = last[block - 1];	pad
+PK8	pkcs12	pkcs	oxi-ssl-pkcs/src/pkcs12/kdf.rs	after	1	hash.finalize_into(&mut chain);	(**chain).as_ref().first().copied().unwrap_or(0)	hits: 2
+PK9	pkcs12	pkcs	oxi-ssl-pkcs/src/pkcs12/password.rs	after	1	.zip(units.iter()) {	*unit as u8
+PK10	pkcs12	pkcs	oxi-ssl-pkcs/src/pkcs12/scheme.rs	after	1	let (unpadded, valid) = unpadded_len(&plaintext, DES_BLOCK);	plaintext.first().copied().unwrap_or(0)
+PK11	pkcs12	pkcs	oxi-ssl-pkcs/src/pkcs12/scheme.rs	after	1	let (unpadded, valid) = unpadded_len(&plaintext, AES_BLOCK);	plaintext.first().copied().unwrap_or(0)
+PK12	pkcs12	pkcs	oxi-ssl-pkcs/src/pkcs12/mac.rs	after	1	.ok_or(Error::UnsupportedMac)?;	key.first().copied().unwrap_or(0)	hits: 2
+PK13	pkcs12	pkcs	oxi-ssl-pkcs/src/pkcs12/bag.rs	after	1	let (plaintext, valid) = scheme.decrypt(info.encrypted_data, password);	plaintext.first().copied().unwrap_or(0)
+PK14	pkcs12	pkcs	oxi-ssl-pkcs/src/pkcs12/pfx.rs	after	1	let (plaintext, valid) = scheme.decrypt(ciphertext, password);	plaintext.first().copied().unwrap_or(0)
+T1	tls-key-schedule	tls	oxi-ssl-tls/src/key_schedule.rs	after	1	let ikm = ikm.unwrap_or(&zeros[..self.suite.hash_len()]);	ikm.first().copied().unwrap_or(0)
+T2	tls-key-schedule	tls	oxi-ssl-tls/src/key_schedule.rs	after	1	self.expand_label(label, context, next.as_mut_bytes())?;	next.as_bytes()[0]
+T4	tls-record	tls	oxi-ssl-tls/src/record.rs	after	1	fn read_inner_plaintext(inner: &[u8]) -> Result<(ContentType, usize), Error> {	inner.first().copied().unwrap_or(0)
+T5	tls-ticket	tls	oxi-ssl-tls/src/resumption.rs	after	1	let suite = CipherSuite::from_code(code)?;	body.first().copied().unwrap_or(0)
+T6	tls-key-schedule	tls	oxi-ssl-tls/src/resumption.rs	after	1	secret.copy_from_slice(psk);	psk[0]
+T7	tls-key-schedule	tls	oxi-ssl-tls/src/group.rs	after	1	.copy_from_slice(kem_secret.as_bytes());	secret.as_bytes()[0]	in: complete
+T8	tls-key-schedule	tls	oxi-ssl-tls/src/resumption.rs	after	1	let (name, key) = drawn.split_at(NAME_LEN);	key[0]
+T9	tls-key-schedule	tls	oxi-ssl-tls/src/key_schedule.rs	after	1	mac.finalize_into(&mut tag);	tag.as_ref()[0]
+V1	tls-tls12	tls	oxi-ssl-tls/src/tls12/prf.rs	after	1	joined.extend_from_slice(label);	secret.first().copied().unwrap_or(0)
+V2	tls-tls12	tls	oxi-ssl-tls/src/tls12/prf.rs	after	1	let len = 2 * (mac + key + iv);	self.as_bytes()[0]
+V3	tls-tls12	tls	oxi-ssl-tls/src/tls12/key_exchange.rs	after	1	let length = *core::hint::black_box(length);	length
+V4	tls-tls12	tls	oxi-ssl-tls/src/tls12/key_exchange.rs	after	1	good &= block[0].ct_eq(&high) & block[1].ct_eq(&low);	block[2]
+V5	tls-tls12	tls	oxi-ssl-tls/src/tls12/key_exchange.rs	after	1	good &= block[0].ct_eq(&high) & block[1].ct_eq(&low);	random[0]
+V6	tls-tls12	tls	oxi-ssl-tls/src/tls12/key_exchange.rs	after	1	let psk_len = u16::try_from(psk.len()).map_err(|_| Error::InvalidConfig)?;	psk.first().copied().unwrap_or(0)
+V7	tls-tls12	tls	oxi-ssl-tls/src/tls12/key_exchange.rs	after	1	let psk_len = u16::try_from(psk.len()).map_err(|_| Error::InvalidConfig)?;	other_secret.first().copied().unwrap_or(0)
+V8	tls-key-schedule	tls	oxi-ssl-tls/src/resumption.rs	after	1	secret.copy_from_slice(master);	master[0]
+V9	tls-ticket	tls	oxi-ssl-tls/src/resumption.rs	after	1	let master = MasterSecret::from_slice(suite, master)?;	master.as_bytes()[0]
+V10	tls-tls12	tls	oxi-ssl-tls/src/tls12/key_exchange.rs	after	1	if block.len() >= RSA_PREMASTER_LEN {	random[0]
+V11	tls-tls12	tls	oxi-ssl-tls/src/tls12/key_exchange.rs	after	1	if block.len() >= RSA_PREMASTER_LEN {	*length
+V12	tls-tls12	tls	oxi-ssl-tls/src/tls12/key_exchange.rs	after	1	if block.len() >= RSA_PREMASTER_LEN {	block[0]
 C1	tls-resumption	tls	oxi-ssl-tls/src/key_schedule.rs	rawbefore	1	computed.ct_eq(received)	core::hint::black_box(computed == received);
 C2	clean	pkcs	oxi-ssl-pkcs/src/encrypted.rs	rawafter	1	let pad = last[BLOCK_SIZE - 1];	core::hint::black_box(*last == [0x5au8; BLOCK_SIZE]);
 C3	tls-resumption	tls	oxi-ssl-tls/src/key_schedule.rs	rawbefore	1	computed.ct_eq(received)	if computed == received { core::hint::black_box(()); }
@@ -125,5 +151,10 @@ H17	hash	hash	oxi-ssl-hash/src/block.rs	after	1	let filled = public_counter(&sel
 H18	hash	hash	oxi-ssl-hash/src/keccak.rs	after	1	let offset = public_counter(&self.offset);	data.first().copied().unwrap_or(0)	in: absorb
 H19	hash	hash	oxi-ssl-hash/src/keccak.rs	after	1	let mut offset = public_counter(&self.offset);	self.state[0] as u8
 H20	hash	hash	oxi-ssl-hash/src/blake2.rs	after	1	let filled = crate::counter::public_counter(&self.filled);	data.first().copied().unwrap_or(0)
+H21	hash	hash	oxi-ssl-hash/src/algorithm.rs	after	1	pub fn update(&mut self, data: &[u8]) {	data.first().copied().unwrap_or(0)
+H22	hash	hash	oxi-ssl-hash/src/algorithm.rs	after	1	state.finalize_into(output_mut::<D>(out)?);	out.first().copied().unwrap_or(0)
+H23	hash	hash	oxi-ssl-hash/src/algorithm.rs	after	1	pub fn finalize_xof_into(&mut self, out: &mut [u8]) -> Result<(), Error> {	out.first().copied().unwrap_or(0)
+H24	hash	hash	oxi-ssl-hash/src/pbkdf2.rs	after	1	mac.absorb(&index.to_be_bytes());	password.first().copied().unwrap_or(0)
+HM1	hmac-pkey	hash	oxi-ssl-hash/src/hmac.rs	after	1	pub(crate) fn absorb(&mut self, data: &[u8]) {	data.first().copied().unwrap_or(0)
 C5	clean	hash	oxi-ssl-hash/src/block.rs	rawafter	1	let filled = public_counter(&self.filled);	if filled == 0x5a { core::hint::black_box(()); }	in: update
 D1	draws	pkey	oxi-ssl-pkey/src/ed25519.rs	rawafter	1	const DOM2_PREFIX: &[u8; 32] = b"SigEd25519 no Ed25519 collisions";	pub fn planted_draw(rng: &mut impl Rng) -> u8 { let mut byte = [0u8; 1]; let _ = rng.fill_bytes(&mut byte); byte[0] }
