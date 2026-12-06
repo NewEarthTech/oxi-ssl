@@ -14,7 +14,6 @@
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::PathBuf;
-use std::sync::OnceLock;
 
 use oxi_ssl::hash::{
     Algorithm, Blake2b512, Blake2s256, Digest, Hasher, Hmac, Keccak224, Keccak256, Keccak384,
@@ -50,16 +49,17 @@ fn pseudo_random_bytes(seed: u64, len: usize) -> Vec<u8> {
 
 /// The test messages, each written to a file in `dir` named by its length.
 /// The oracle runs in `dir` and gets the short names, which keeps its
-/// command line within the Windows limit.
+/// command line within the Windows limit. Each test writes its own folder,
+/// named for the test and this process, and removes it when done, so runs
+/// that share a target folder never read each other's half-written files.
 struct Messages {
     dir: PathBuf,
     names: Vec<String>,
     bodies: Vec<Vec<u8>>,
 }
 
-fn messages() -> &'static Messages {
-    static MESSAGES: OnceLock<Messages> = OnceLock::new();
-    MESSAGES.get_or_init(|| {
+impl Messages {
+    fn write(test: &str) -> Self {
         let mut lengths: BTreeSet<usize> = (0..=SHORT_MESSAGES).collect();
         for &algorithm in Algorithm::ALL {
             let block = algorithm.block_len();
@@ -68,7 +68,9 @@ fn messages() -> &'static Messages {
             }
         }
         lengths.retain(|&len| len <= LONGEST_MESSAGE);
-        let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("digest_oracle");
+        let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+            .join(format!("digest_oracle-{test}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap_or_else(|err| panic!("{}: {err}", dir.display()));
         let mut names = Vec::new();
         let mut bodies = Vec::new();
@@ -80,8 +82,14 @@ fn messages() -> &'static Messages {
             names.push(name);
             bodies.push(body);
         }
-        Messages { dir, names, bodies }
-    })
+        Self { dir, names, bodies }
+    }
+}
+
+impl Drop for Messages {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.dir);
+    }
 }
 
 /// The algorithms `openssl list -digest-algorithms` names, read from its
@@ -113,8 +121,13 @@ fn listed(oracle: &Oracle) -> Vec<Algorithm> {
 
 /// Runs `openssl dgst -<name> <options> -binary` over every message and
 /// splits its output into one `out_len`-byte digest per message.
-fn oracle_digests(oracle: &Oracle, name: &str, options: &[String], out_len: usize) -> Vec<Vec<u8>> {
-    let messages = messages();
+fn oracle_digests(
+    messages: &Messages,
+    oracle: &Oracle,
+    name: &str,
+    options: &[String],
+    out_len: usize,
+) -> Vec<Vec<u8>> {
     let output = oracle
         .command()
         .current_dir(&messages.dir)
@@ -143,12 +156,13 @@ fn oracle_digests(oracle: &Oracle, name: &str, options: &[String], out_len: usiz
 /// Compares the oracle's output for each message with `ours`, and returns
 /// how many messages it compared.
 fn compare(
+    messages: &Messages,
     oracle: &Oracle,
     what: &str,
     expected: &[Vec<u8>],
     ours: impl Fn(&[u8]) -> Vec<u8>,
 ) -> usize {
-    let bodies = &messages().bodies;
+    let bodies = &messages.bodies;
     assert_eq!(expected.len(), bodies.len());
     for (body, theirs) in bodies.iter().zip(expected) {
         assert_eq!(
@@ -162,19 +176,20 @@ fn compare(
     expected.len()
 }
 
-/// Runs `check` against every oracle for each algorithm `wanted` picks that
-/// the oracle lists, and skips the others on stderr. Each oracle must make
-/// at least one comparison.
+/// Runs `check` over the test's messages against every oracle for each
+/// algorithm `wanted` picks that the oracle lists, and skips the others on
+/// stderr. Each oracle must make at least one comparison.
 fn for_each_listed(
     test: &str,
     wanted: impl Fn(Algorithm) -> bool,
-    check: impl Fn(&Oracle, Algorithm) -> usize,
+    check: impl Fn(&Messages, &Oracle, Algorithm) -> usize,
 ) {
     let oracles = oxi_ssl_conformance::oracles();
     if oracles.is_empty() {
         eprintln!("SKIP: {test}: no `openssl` oracle; set OXI_SSL_ORACLES or put openssl on PATH");
         return;
     }
+    let messages = Messages::write(test);
     for oracle in &oracles {
         let listed = listed(oracle);
         let mut compared = 0;
@@ -183,7 +198,7 @@ fn for_each_listed(
             .filter(|&&algorithm| wanted(algorithm))
         {
             if listed.contains(&algorithm) {
-                compared += check(oracle, algorithm);
+                compared += check(&messages, oracle, algorithm);
             } else {
                 eprintln!(
                     "SKIP: {test}: {} does not list {}",
@@ -258,10 +273,10 @@ fn digests_match_the_oracles() {
     for_each_listed(
         "digests",
         |algorithm| !algorithm.is_xof(),
-        |oracle, algorithm| {
+        |messages, oracle, algorithm| {
             let name = algorithm.name();
-            let expected = oracle_digests(oracle, name, &[], algorithm.output_len());
-            compare(oracle, name, &expected, |message| {
+            let expected = oracle_digests(messages, oracle, name, &[], algorithm.output_len());
+            compare(messages, oracle, name, &expected, |message| {
                 digest(algorithm, message)
             })
         },
@@ -270,15 +285,15 @@ fn digests_match_the_oracles() {
 
 #[test]
 fn shake_matches_the_oracles_at_several_output_lengths() {
-    for_each_listed("shake", Algorithm::is_xof, |oracle, algorithm| {
+    for_each_listed("shake", Algorithm::is_xof, |messages, oracle, algorithm| {
         let name = algorithm.name();
         XOF_LENGTHS
             .into_iter()
             .map(|len| {
                 let options = ["-xoflen".to_string(), len.to_string()];
-                let expected = oracle_digests(oracle, name, &options, len);
+                let expected = oracle_digests(messages, oracle, name, &options, len);
                 let what = format!("{name} -xoflen {len}");
-                compare(oracle, &what, &expected, |message| {
+                compare(messages, oracle, &what, &expected, |message| {
                     xof(algorithm, message, len)
                 })
             })
@@ -293,7 +308,7 @@ fn hmac_matches_the_oracles_for_keys_around_the_block() {
     for_each_listed(
         "hmac",
         |algorithm| !algorithm.is_xof(),
-        |oracle, algorithm| {
+        |messages, oracle, algorithm| {
             let name = algorithm.name();
             let block = algorithm.block_len();
             [1, 20, block - 1, block, block + 1, 2 * block + 5]
@@ -306,9 +321,10 @@ fn hmac_matches_the_oracles_for_keys_around_the_block() {
                         "-macopt".to_string(),
                         format!("hexkey:{}", to_hex(&key)),
                     ];
-                    let expected = oracle_digests(oracle, name, &options, algorithm.output_len());
+                    let expected =
+                        oracle_digests(messages, oracle, name, &options, algorithm.output_len());
                     let what = format!("HMAC-{name}, {key_len}-byte key");
-                    compare(oracle, &what, &expected, |message| {
+                    compare(messages, oracle, &what, &expected, |message| {
                         hmac(algorithm, &key, message)
                     })
                 })
