@@ -1,0 +1,5 @@
+[e]
+nameConstraints=@nc
+[nc]
+permitted;DNS.1=a
+excluded;DNS.1=b

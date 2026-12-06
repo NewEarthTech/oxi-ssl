@@ -1,0 +1,39 @@
+Certificate:
+    Data:
+        Version: 3 (0x2)
+        Serial Number: 30 (0x1e)
+        Signature Algorithm: ED448
+        Issuer: C=US, O=oxi-ssl, CN=chain-ed448-int
+        Validity
+            Not Before: Jan  1 00:00:00 2026 GMT
+            Not After : Jan  1 00:00:00 2036 GMT
+        Subject: C=US, O=oxi-ssl, CN=chain-ed448-leaf
+        Subject Public Key Info:
+            Public Key Algorithm: ED448
+                ED448 Public-Key:
+                pub:
+                    77:ad:00:a1:20:42:d2:cc:61:77:bb:bc:28:2d:a9:41:
+                    56:23:0d:83:73:c2:89:fb:84:af:08:bd:53:c0:7c:13:
+                    0b:a3:d9:16:a7:57:0a:5c:30:ba:4f:16:17:e8:96:1a:
+                    54:25:e2:99:a2:d5:48:66:80
+        X509v3 extensions:
+            X509v3 Basic Constraints: 
+                CA:FALSE
+            X509v3 Key Usage: critical
+                Digital Signature
+            X509v3 Extended Key Usage: 
+                TLS Web Server Authentication, TLS Web Client Authentication
+            X509v3 Subject Alternative Name: 
+                DNS:leaf.example, IP Address:127.0.0.1
+            X509v3 Subject Key Identifier: 
+                D2:D0:8A:04:C6:BA:D4:36:CD:F0:FA:F2:BB:CC:F2:AF:20:8B:06:F5
+            X509v3 Authority Key Identifier: 
+                ED:2D:B1:F4:72:E9:72:F8:F2:D4:88:E2:AA:8E:E0:C1:1F:C0:13:C5
+    Signature Algorithm: ED448
+    Signature Value:
+        df:4d:00:07:92:51:12:8b:de:f3:54:9e:2b:5e:b2:37:52:9e:49:d9:26:dc:11:57:
+        5a:30:4e:68:46:ad:54:e8:5f:cc:57:65:12:30:7a:c8:63:8c:d4:c5:d6:41:72:70:
+        0d:39:c9:4a:93:56:89:e1:00:f2:ab:3b:2b:b2:6d:c3:ce:c0:64:37:9d:12:db:60:
+        30:fe:60:cb:86:6f:5a:f6:c9:28:20:3e:97:52:c0:63:54:25:35:6e:ec:df:a2:60:
+        ed:6b:e3:a7:04:3d:5e:9f:78:91:a7:70:f0:59:0d:88:2c:00
+[..]

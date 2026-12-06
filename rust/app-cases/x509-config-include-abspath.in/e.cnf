@@ -1,0 +1,2 @@
+.pragma abspath:true
+.include x509/inc/a.cnf

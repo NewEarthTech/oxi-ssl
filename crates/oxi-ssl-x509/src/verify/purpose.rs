@@ -6,7 +6,7 @@
 use oxi_ssl_asn1::ObjectIdentifier;
 
 use crate::verify::Facts;
-use crate::{ExtendedKeyUsage, KeyUsage};
+use crate::{Certificate, ExtendedKeyUsage, KeyUsage};
 
 /// The intended use of the target certificate.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -218,6 +218,63 @@ impl Purpose {
         netscape_ok && eku_allows(self.row().eku.as_ref(), eku, self, true)
     }
 
+    /// How `certificate` alone suits this purpose, as an end entity or,
+    /// with `as_ca`, as a CA, by the checks path validation applies, rated
+    /// as OpenSSL's `X509_check_purpose` rates it for `x509 -purpose`.
+    pub fn check(self, certificate: &Certificate, as_ca: bool) -> PurposeFit {
+        let facts = Facts::new(
+            certificate,
+            false,
+            super::names::canonical(certificate.subject()),
+        );
+        // OpenSSL judges nothing when a known extension's DER does not
+        // decode; a value that decodes but breaks the profile, such as an
+        // address of the wrong length, it judges as it is.
+        let undecodable = facts.malformed
+            || certificate.extensions().iter().any(|extension| {
+                matches!(
+                    crate::views::check_known(extension),
+                    Err(crate::Error::Der(_))
+                )
+            });
+        if undecodable {
+            return PurposeFit::Undecodable;
+        }
+        if as_ca {
+            if self == Self::Any {
+                return PurposeFit::Yes;
+            }
+            // OpenSSL takes a version 1 certificate for a CA only when it
+            // signs itself, and answers a plain yes for the TLS purposes
+            // whatever made the certificate a CA.
+            let mark = match facts.ca_mark() {
+                Some(CaMark::Version1) if !facts.apparently_self_signed() => None,
+                mark => mark,
+            };
+            let tls = matches!(self, Self::SslClient | Self::SslServer | Self::NsSslServer);
+            return match (self.ca_allows(&facts), mark) {
+                (true, Some(CaMark::BasicConstraints)) => PurposeFit::Yes,
+                (true, Some(_)) if tls => PurposeFit::Yes,
+                (true, Some(CaMark::Version1)) => PurposeFit::PossibleCa(PossibleCa::Version1),
+                (true, Some(CaMark::KeyCertSign)) => {
+                    PurposeFit::PossibleCa(PossibleCa::KeyCertSign)
+                }
+                (true, Some(CaMark::Netscape)) => PurposeFit::PossibleCa(PossibleCa::Netscape),
+                _ => PurposeFit::No,
+            };
+        }
+        if !self.leaf_allows(&facts) {
+            return PurposeFit::No;
+        }
+        let smime_bit_missing = facts
+            .netscape_cert_type
+            .is_some_and(|bits| bits & NS_SMIME == 0);
+        if matches!(self, Self::SmimeSign | Self::SmimeEncrypt) && smime_bit_missing {
+            return PurposeFit::SmimeAsSslClient;
+        }
+        PurposeFit::Yes
+    }
+
     /// The usage a trust anchor's trust settings are read for: the
     /// extended key usage the purpose stands for, anyExtendedKeyUsage with
     /// no purpose or `any`, and none for `crlsign` and `ocsphelper`, whose
@@ -231,6 +288,52 @@ impl Purpose {
             Some(Self::TimestampSign) => Some(ExtendedKeyUsage::TIME_STAMPING),
             Some(Self::CodeSign) => Some(ExtendedKeyUsage::CODE_SIGNING),
             Some(Self::CrlSign | Self::OcspHelper) => None,
+        }
+    }
+}
+
+/// How a certificate suits a purpose ([`Purpose::check`]), with the
+/// number `x509 -purpose` prints after `WARNING code=` for the answers
+/// that are not a plain yes or no ([`PurposeFit::code`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PurposeFit {
+    /// It does not (0).
+    No,
+    /// It does (1).
+    Yes,
+    /// An S/MIME end entity whose Netscape certificate type names an SSL
+    /// client and not S/MIME, which openssl-verification-options(1)
+    /// tolerates with a warning (2).
+    SmimeAsSslClient,
+    /// A CA by a mark other than basicConstraints.
+    PossibleCa(PossibleCa),
+    /// An extension does not decode, so nothing can be judged; OpenSSL
+    /// answers yes with a warning (-1).
+    Undecodable,
+}
+
+/// What makes a certificate without basicConstraints a CA.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PossibleCa {
+    /// A version 1 certificate (3).
+    Version1,
+    /// A keyUsage with keyCertSign (4).
+    KeyCertSign,
+    /// A Netscape certificate type with a CA bit (5).
+    Netscape,
+}
+
+impl PurposeFit {
+    /// The value OpenSSL's `X509_check_purpose` returns for this answer.
+    pub fn code(self) -> i32 {
+        match self {
+            Self::No => 0,
+            Self::Yes => 1,
+            Self::SmimeAsSslClient => 2,
+            Self::PossibleCa(PossibleCa::Version1) => 3,
+            Self::PossibleCa(PossibleCa::KeyCertSign) => 4,
+            Self::PossibleCa(PossibleCa::Netscape) => 5,
+            Self::Undecodable => -1,
         }
     }
 }
@@ -304,7 +407,70 @@ const NS_OBJECT_CA: u8 = 0x01;
 
 #[cfg(test)]
 mod tests {
-    use super::{Purpose, TABLE};
+    use oxi_ssl_asn1::DateTime;
+    use oxi_ssl_pkcs::PrivateKey;
+    use oxi_ssl_pkey::ed25519::SigningKey;
+
+    use super::{PossibleCa, Purpose, PurposeFit, TABLE};
+    use crate::name::attribute;
+    use crate::{
+        Algorithm, AttributeValue, BasicConstraints, Certificate, CertificateBuilder, Extension,
+        KeyUsage, Name, SerialNumber, Validity,
+    };
+
+    /// A certificate signed by a fixed Ed25519 key with `extensions`.
+    fn certificate(extensions: &[Extension]) -> Certificate {
+        let key = PrivateKey::from(SigningKey::from_seed(&[7; 32]));
+        let name =
+            Name::from_attributes([(attribute::COMMON_NAME, AttributeValue::Utf8("c".into()))]);
+        let date = |year| DateTime::new(year, 1, 1, 0, 0, 0).expect("date");
+        let validity = Validity::new(date(2026), date(2036));
+        let mut builder = CertificateBuilder::new(
+            SerialNumber::from(1),
+            name.clone(),
+            validity,
+            name,
+            &key.public_key(),
+        );
+        for extension in extensions {
+            builder = builder.extension(extension.clone());
+        }
+        let algorithm = Algorithm::for_key(key.algorithm(), None).expect("Ed25519");
+        builder.sign_deterministic(&key, algorithm).expect("signs")
+    }
+
+    fn key_usage(bits: u16) -> Extension {
+        Extension::from_value(true, &KeyUsage::new(bits).expect("key usage"))
+    }
+
+    #[test]
+    fn a_ca_suits_as_a_ca_and_a_leaf_as_a_leaf() {
+        let ca = certificate(&[
+            Extension::from_value(
+                true,
+                &BasicConstraints {
+                    ca: true,
+                    path_len_constraint: None,
+                },
+            ),
+            key_usage(KeyUsage::KEY_CERT_SIGN),
+        ]);
+        let leaf = certificate(&[key_usage(KeyUsage::DIGITAL_SIGNATURE)]);
+        assert_eq!(Purpose::SslServer.check(&ca, true), PurposeFit::Yes);
+        assert_eq!(Purpose::SslServer.check(&ca, false), PurposeFit::No);
+        assert_eq!(Purpose::SslServer.check(&leaf, true), PurposeFit::No);
+        assert_eq!(Purpose::SslServer.check(&leaf, false), PurposeFit::Yes);
+    }
+
+    #[test]
+    fn a_key_usage_alone_makes_a_possible_ca_with_a_warning() {
+        let possible = certificate(&[key_usage(KeyUsage::KEY_CERT_SIGN)]);
+        let fit = Purpose::CodeSign.check(&possible, true);
+        assert_eq!(fit, PurposeFit::PossibleCa(PossibleCa::KeyCertSign));
+        assert_eq!(fit.code(), 4);
+        assert_eq!(Purpose::SslServer.check(&possible, true), PurposeFit::Yes);
+        assert_eq!(Purpose::Any.check(&possible, true), PurposeFit::Yes);
+    }
 
     #[test]
     fn purpose_rows_follow_declaration_order() {

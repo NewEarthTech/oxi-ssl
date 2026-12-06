@@ -1,0 +1,4 @@
+[default]
+x=1
+[e]
+nsComment=$x

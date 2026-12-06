@@ -1,0 +1,4 @@
+[e]
+crlDistributionPoints=crldp1,URI:z
+[crldp1]
+fullname=URI:x

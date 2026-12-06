@@ -1,0 +1,10 @@
+[e]
+crlDistributionPoints=crldp1
+[crldp1]
+fullname=URI:http://example.com/myca.crl
+CRLissuer=dirName:is
+reasons=keyCompromise, CACompromise
+[is]
+C=UK
+O=Org
+CN=Some

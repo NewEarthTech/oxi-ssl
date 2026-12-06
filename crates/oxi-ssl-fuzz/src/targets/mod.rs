@@ -2,6 +2,7 @@
 
 mod ber;
 mod cli;
+mod config;
 mod crl;
 mod der;
 mod dh;
@@ -277,6 +278,23 @@ pub const TARGETS: &[Target] = &[
         memory_mb: 512,
         timeout_ms: 10_000,
         run: cli::verify,
+    },
+    Target {
+        name: "config",
+        about: "configuration files: sections, quoting, escapes, expansion, .include and .pragma, every section built as extensions",
+        format: Format::Pem,
+        seeds: &[
+            "rust/app-cases/x509-config-*.in/e.cnf",
+            "rust/app-cases/x509-ext-*.in/e.cnf",
+            "rust/app-cases/files/x509/ca.cnf",
+        ],
+        generate: no_seeds,
+        invariant: Invariant::NoPanic,
+        max_len: 1 << 16,
+        files: &[("rust/app-cases/files/x509", "*.cnf")],
+        memory_mb: 512,
+        timeout_ms: 10_000,
+        run: config::run,
     },
     Target {
         name: "certificate",

@@ -1,0 +1,7 @@
+[e]
+crlDistributionPoints=cr
+[cr]
+fullname=URI:x
+relativename=rn
+[rn]
+CN=y

@@ -1,0 +1,5 @@
+p=dollarid:true
+.pragma $p
+a=1
+[e]
+nsComment=x$a

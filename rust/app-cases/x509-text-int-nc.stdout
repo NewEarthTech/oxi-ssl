@@ -1,0 +1,34 @@
+Certificate:
+    Data:
+        Version: 3 (0x2)
+        Serial Number: 2 (0x2)
+        Signature Algorithm: ED25519
+        Issuer: C=US, O=oxi-ssl, CN=root
+        Validity
+            Not Before: Jan  1 00:00:00 2026 GMT
+            Not After : Jan  1 00:00:00 2036 GMT
+        Subject: C=US, O=oxi-ssl, CN=int
+        Subject Public Key Info:
+            Public Key Algorithm: ED25519
+                ED25519 Public-Key:
+                pub:
+                    8b:b0:4e:1c:1b:83:dd:df:31:1f:5b:cd:df:7c:50:ed:
+                    e3:c0:80:2f:47:ec:79:6e:2a:13:1c:f4:12:98:d9:f3
+        X509v3 extensions:
+            X509v3 Basic Constraints: critical
+                CA:TRUE
+            X509v3 Key Usage: critical
+                Certificate Sign, CRL Sign
+            X509v3 Subject Key Identifier: 
+                DB:9C:D2:81:78:13:08:0F:E3:00:6F:21:71:8F:EC:B1:9A:92:C4:6F
+            X509v3 Authority Key Identifier: 
+                90:7B:3F:2C:DA:F3:3D:47:9A:34:B5:FE:AA:92:64:AA:B5:F5:85:2C
+            X509v3 Name Constraints: critical
+                Permitted:
+                  DNS:allowed.example
+    Signature Algorithm: ED25519
+    Signature Value:
+        2a:76:7f:d2:9e:77:77:f2:34:39:3d:47:52:9d:ac:f8:d3:65:e3:58:1f:03:8a:bc:
+        52:4e:2e:aa:1e:0e:e6:9b:79:8c:c5:5f:f1:8a:15:1a:99:d2:af:ba:16:fb:d6:4c:
+        21:ed:f7:0f:15:be:7a:13:f5:b6:fd:77:65:57:9e:00
+[..]

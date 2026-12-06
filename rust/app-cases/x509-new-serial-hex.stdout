@@ -1,0 +1,24 @@
+serial=7FFFFFFFFFFFFFFFFFFF
+Certificate:
+    Data:
+        Version: 3 (0x2)
+        Serial Number:
+            7f:ff:ff:ff:ff:ff:ff:ff:ff:ff
+        Signature Algorithm: ED25519
+        Issuer: CN=s
+        Validity
+            Not Before: Jan  1 00:00:00 2026 GMT
+            Not After : Jan  1 00:00:00 2036 GMT
+        Subject: CN=s
+        Subject Public Key Info:
+            Public Key Algorithm: ED25519
+                ED25519 Public-Key:
+                pub:
+                    dd:e3:bc:ce:c7:f3:a6:6a:11:15:f4:5d:72:0f:4d:c1:
+                    35:c3:ae:7c:4e:22:dc:a3:8f:db:1e:fd:6a:49:5f:f8
+    Signature Algorithm: ED25519
+    Signature Value:
+        69:f0:1a:29:b6:af:3c:b6:e1:09:e7:75:a4:ed:4e:4d:03:66:b6:b8:2f:4f:a0:17:
+        a9:13:93:0c:f3:72:16:54:20:ed:09:ba:de:22:7a:e7:82:95:d6:f7:d0:1a:ad:f4:
+        27:d6:3c:76:7f:a8:11:bf:58:7c:28:bf:4b:c6:ee:0d
+[..]

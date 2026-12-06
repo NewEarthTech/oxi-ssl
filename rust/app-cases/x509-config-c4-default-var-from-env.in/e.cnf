@@ -1,0 +1,3 @@
+x=$ENV::HOME
+[e]
+nsComment=$x

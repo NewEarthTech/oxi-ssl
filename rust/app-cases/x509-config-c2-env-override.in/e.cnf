@@ -1,0 +1,4 @@
+[ENV]
+HOME=/override
+[e]
+nsComment=$ENV::HOME

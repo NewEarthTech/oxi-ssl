@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["x509", "-new", "-key", "keys/ED25519.pem", "-subj", "/CN=new", "-set_serial", "1", "-not_before", "20260101000000Z", "-not_after", "20360101000000Z", "-extfile", "e.cnf", "-outform", "DER", "-out", "c.der", "-extensions", "e"]
+status.code = 0
+fs.sandbox = true
+fs.base = "x509-ext-e2-c013.in"

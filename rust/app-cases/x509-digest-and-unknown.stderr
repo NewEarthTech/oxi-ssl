@@ -1,0 +1,3 @@
+x509: Multiple digest or unknown options: -sha1 and -bogus
+x509: Use -help for summary.
+[..]
