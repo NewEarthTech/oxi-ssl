@@ -292,15 +292,24 @@ craft() {
   xxd -r -p "$tmp/craft.hex" > "$tmp/craft.tbs.der"
   o pkeyutl -sign -rawin -inkey "${keyof[$issuer]}" -in "$tmp/craft.tbs.der" -out "$tmp/craft.sig"
   python3 -I "$tmp/craft.py" --assemble "$tmp/craft.tbs.der" "$tmp/craft.sig" "$spec" > "$tmp/craft.der"
-  o crl -inform DER -in "$tmp/craft.der" -out "$outf" || { echo "craft $outf: $spec" >&2; exit 1; }
-  crlnote[$outf]="DER from scripts/x509-crl-fixtures.sh's craft.py, spec $spec, signed with openssl pkeyutl -sign -rawin$(keynote "issuer key" "${keyof[$issuer]}"); PEM from openssl crl"
+  python3 -I -c 'import base64, sys
+der = open(sys.argv[1], "rb").read()
+text = base64.encodebytes(der).replace(b"\n", b"")
+lines = [text[i:i + 64] for i in range(0, len(text), 64)]
+sys.stdout.buffer.write(b"-----BEGIN X509 CRL-----\n" + b"\n".join(lines) + b"\n-----END X509 CRL-----\n")' "$tmp/craft.der" > "$outf"
+  o crl -in "$outf" -noout || { echo "craft $outf: $spec" >&2; exit 1; }
+  crlnote[$outf]="DER or BER from scripts/x509-crl-fixtures.sh's craft.py, spec $spec, signed with openssl pkeyutl -sign -rawin$(keynote "issuer key" "${keyof[$issuer]}"); PEM written by the script, the bytes as built"
 }
 
 cat > "$tmp/craft.py" <<'EOF'
 """Builds a TBSCertList, or with --assemble the CertificateList, from a spec:
 a dict with this, next (None to leave out), version (None for v1), entries
 [(serial, date, [(oid hex, critical, value hex)] or None)], empty_list, exts
-[(oid hex, critical, value hex)] or None, and badsig."""
+[(oid hex, critical, value hex)] or None, and badsig. BER the oracles read:
+vlong writes the version 1 with a long-form length (02 82 00 01 01),
+indefinite gives the TBSCertList and the CertificateList indefinite
+lengths, and outer_alg and inner_alg (hex) replace the signatureAlgorithm
+of the CertificateList and of the TBSCertList."""
 import ast
 import base64
 import sys
@@ -352,7 +361,12 @@ if sys.argv[1] == "--assemble":
     spec = ast.literal_eval(sys.argv[4])
     if spec.get("badsig"):
         sig = sig[:-1] + bytes([sig[-1] ^ 1])
-    sys.stdout.buffer.write(tlv(0x30, tbs + ALG + tlv(3, b"\0" + sig)))
+    alg = bytes.fromhex(spec["outer_alg"]) if spec.get("outer_alg") else ALG
+    body = tbs + alg + tlv(3, b"\0" + sig)
+    if spec.get("indefinite"):
+        sys.stdout.buffer.write(b"\x30\x80" + body + b"\0\0")
+    else:
+        sys.stdout.buffer.write(tlv(0x30, body))
     sys.exit(0)
 cert_pem, _, spec = sys.argv[1:4]
 spec = ast.literal_eval(spec)
@@ -363,9 +377,11 @@ if tbs[0][0] == 0xA0:
     tbs = tbs[1:]
 subject = tbs[4]
 out = b""
-if spec.get("version") is not None:
+if spec.get("vlong"):
+    out += bytes.fromhex("0282000101")
+elif spec.get("version") is not None:
     out += integer(spec["version"])
-out += ALG + subject + time(spec["this"])
+out += (bytes.fromhex(spec["inner_alg"]) if spec.get("inner_alg") else ALG) + subject + time(spec["this"])
 if spec.get("next"):
     out += time(spec["next"])
 entries = spec.get("entries") or []
@@ -379,7 +395,7 @@ if entries or spec.get("empty_list"):
     out += tlv(0x30, listed)
 if spec.get("exts") is not None:
     out += tlv(0xA0, tlv(0x30, b"".join(ext(*e) for e in spec["exts"])))
-print(tlv(0x30, out).hex())
+print((b"\x30\x80" + out + b"\0\0" if spec.get("indefinite") else tlv(0x30, out)).hex())
 EOF
 
 # --- Fixture CRLs for reading ---------------------------------------------------
@@ -1052,6 +1068,99 @@ done
 mkcase sources/cafile-undecodable-crl root int leaf
 printf -- '-----BEGIN X509 CRL-----\nMAMCAQU=\n-----END X509 CRL-----\n' >> "$top/revocation/sources/cafile-undecodable-crl/trusted.pem"
 run1 sources/cafile-undecodable-crl
+# Second review: BER CRLs in a hashed directory and as -CRLfile, a CRL file
+# that does not read, trust-settings anchors under -crl_check_all, the
+# first path both oracles keep, and signed CRL numbers of mixed lengths.
+# capdir CASE CRL...: CASE/capath holding the root, the root's CRL, and the
+# CRLs given as int's .r0, .r1, ... (a "-" leaves a gap).
+capdir() {
+  local d=$top/revocation/$1 i=0 f; shift
+  local rh ih
+  rh=$(o x509 -subject_hash -noout -in "$tmp/certs/root.pem")
+  ih=$(o x509 -subject_hash -noout -in "$tmp/certs/int.pem")
+  mkdir -p "$d/capath"
+  cp "$tmp/certs/root.pem" "$d/capath/$rh.0"
+  log "$d/capath/$rh.0" "the certificate root, named by its subject hash"
+  cp "$tmp/root.pem" "$d/capath/$rh.r0"
+  log "$d/capath/$rh.r0" "${crlnote[$tmp/root.pem]}"
+  for f; do
+    if [ "$f" != - ]; then
+      cp "$f" "$d/capath/$ih.r$i"
+      log "$d/capath/$ih.r$i" "${crlnote[$f]:-a PEM block holding the DER 30 03 02 01 05, which is no CRL}"
+    fi
+    i=$((i + 1))
+  done
+}
+rc r-clean1 int $T1 "" "('$N',False,'020101')"
+rc r-rev2 int $T3 "(4,'$T3',None)" "('$N',False,'020102')"
+rc r-rev1 int $T1 "(4,'$T3',None)" "('$N',False,'020101')"
+craft "$tmp/r-vlong-rev2.pem" int "{'vlong':True,'this':'$T3','next':'$NA','entries':[(4,'$T3',None)],'exts':[('$N',False,'020102')]}"
+craft "$tmp/r-vlong-clean2.pem" int "{'vlong':True,'this':'$T3','next':'$NA','entries':[],'exts':[('$N',False,'020102')]}"
+craft "$tmp/r-indef-rev2.pem" int "{'version':1,'indefinite':True,'this':'$T3','next':'$NA','entries':[(4,'$T3',None)],'exts':[('$N',False,'020102')]}"
+craft "$tmp/r-null-rev2.pem" int "{'version':1,'outer_alg':'300706032b65700500','this':'$T3','next':'$NA','entries':[(4,'$T3',None)],'exts':[('$N',False,'020102')]}"
+craft "$tmp/r-inull-rev2.pem" int "{'version':1,'inner_alg':'300706032b65700500','this':'$T3','next':'$NA','entries':[(4,'$T3',None)],'exts':[('$N',False,'020102')]}"
+craft "$tmp/r-bnull-clean2.pem" int "{'version':1,'inner_alg':'300706032b65700500','outer_alg':'300706032b65700500','this':'$T3','next':'$NA','entries':[],'exts':[('$N',False,'020102')]}"
+printf -- '-----BEGIN X509 CRL-----\nMAMCAQU=\n-----END X509 CRL-----\n' > "$tmp/r-garbage.pem"
+cat "$tmp/r-rev2.pem" "$tmp/r-garbage.pem" > "$tmp/r-rev2-garbage.pem"
+crlnote[$tmp/r-rev2-garbage.pem]="cat of ${crlnote[$tmp/r-rev2.pem]}; then a PEM block holding the DER 30 03 02 01 05, which is no CRL"
+for c in "der-clean-then-vlong-revoking r-clean1 r-vlong-rev2" "vlong-revoking-only r-vlong-rev2" \
+  "der-clean-then-indefinite-revoking r-clean1 r-indef-rev2" "indefinite-revoking-only r-indef-rev2" \
+  "vlong-clean-newer-der-revoking-older r-rev1 r-vlong-clean2" "der-clean-then-null-params-revoking r-clean1 r-null-rev2" \
+  "der-clean-then-inner-null-params-revoking r-clean1 r-inull-rev2" "der-clean-then-null-params-both-clean r-clean1 r-bnull-clean2" \
+  "revoking-then-undecodable-block-in-one-file r-rev2-garbage" "clean-then-undecodable r-clean1 r-garbage" \
+  "undecodable-then-revoking r-garbage r-rev2"; do
+  read -r name files <<< "$c"
+  mkcase "capath/$name" "" int leaf
+  args=()
+  for f in $files; do args+=("$tmp/$f.pem"); done
+  capdir "capath/$name" "${args[@]}"
+  cp "$tmp/root.pem" "$top/revocation/capath/$name/root.crl.pem"
+  log "$top/revocation/capath/$name/root.crl.pem" "${crlnote[$tmp/root.pem]}"
+  v "capath/$name" -crl_check
+done
+mkcase sources/crlfile-ber root int leaf a="$tmp/r-vlong-rev2.pem" b="$tmp/r-indef-rev2.pem"
+v sources/crlfile-ber -crl_check $(crls a)
+v sources/crlfile-ber -crl_check $(crls b)
+# int trusted for serverAuth by its trust settings, not self-signed: the
+# path ends there, and under -crl_check_all both oracles check it.
+o x509 -in "$tmp/certs/int.pem" -addtrust serverAuth -trustout -out "$tmp/int-trust.pem"
+for c in int-anchor-int-revoked-by-root int-anchor-plus-root-stored-int-revoked; do
+  d=$top/revocation/trust/$c
+  mkcase "trust/$c" "" "" leaf a="$tmp/int.pem"
+  sed -n '/^-----BEGIN/,$p' "$tmp/int-trust.pem" > "$d/trusted.pem"
+  if [ "$c" = int-anchor-plus-root-stored-int-revoked ]; then cat "$tmp/certs/root.pem" >> "$d/trusted.pem"; fi
+  log "$d/trusted.pem" "openssl x509 -in <int> -addtrust serverAuth -trustout, from its -----BEGIN line on$([ "$c" = int-anchor-plus-root-stored-int-revoked ] && echo ', then the certificate root')"
+  cp "$tmp/root-rev.pem" "$d/root.crl.pem"
+  log "$d/root.crl.pem" "${crlnote[$tmp/root-rev.pem]}"
+  v "trust/$c" -crl_check -purpose sslserver $(crls a)
+  run1 "trust/$c" -crl_check_all -purpose sslserver -partial_chain $(crls a root)
+done
+# One int key certified by two roots; root A has revoked its certificate,
+# listed first: both oracles build through it and stop at 23.
+cert root-a ED25519:120 - root serial=1 subj=/CN=rootA
+cert root-b ED25519:121 - root serial=1 subj=/CN=rootB
+cert int-a ED25519:20 root-a ca serial=11 subj=/CN=int
+cert int-b ED25519:20 root-b ca serial=12 subj=/CN=int
+gencrl "$tmp/root-a-rev.pem" root-a "B"
+gencrl "$tmp/root-b.pem" root-b ""
+mkcase path/revoked-first "root-a root-b" "int-a int-b" leaf a="$tmp/int.pem" b="$tmp/root-a-rev.pem" c="$tmp/root-b.pem"
+run1 path/revoked-first -crl_check_all $(crls a b c)
+run1 path/revoked-first -crl_check $(crls a b c)
+mkcase path/revoked-second "root-a root-b" "int-b int-a" leaf a="$tmp/int.pem" b="$tmp/root-a-rev.pem" c="$tmp/root-b.pem"
+run1 path/revoked-second -crl_check_all $(crls a b c)
+# A stored leaf under -partial_chain with a namesake copying int's key
+# identifier listed before the real int: both oracles take the namesake.
+mkcase anchor/key-id-copy-and-real leaf "int-copy int" leaf a="$tmp/r-copy.pem" b="$tmp/int-rev.pem"
+v anchor/key-id-copy-and-real -crl_check -partial_chain $(crls a b)
+run1 anchor/key-id-copy-and-real -partial_chain
+mkcase anchor/real-and-key-id-copy leaf "int int-copy" leaf a="$tmp/r-copy.pem" b="$tmp/int-rev.pem"
+v anchor/real-and-key-id-copy -crl_check -partial_chain $(crls a b)
+sgn r-sgn-mixed-negative-lengths 0201ff 0202ff7f 020100
+sgn r-sgn-mixed-negative-lengths-above 0202ff7f 0201ff 020100
+for c in mixed-negative-lengths mixed-negative-lengths-above; do
+  mkcase "delta/signed-$c" root int leaf a="$tmp/r-sgn-$c-complete.pem" b="$tmp/r-sgn-$c-delta.pem"
+  v "delta/signed-$c" -crl_check -use_deltas $(crls a b)
+done
 # family: a revoked leaf under every signing family's CRL
 fseed=300
 for f in ML-DSA-44 ML-DSA-65 ML-DSA-87 SLH-DSA-SHA2-128f SLH-DSA-SHAKE-128f ED25519 ED448 P-256 P-384 P-521 RSA RSA-PSS RSA+PSS; do
