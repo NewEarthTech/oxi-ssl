@@ -1899,3 +1899,80 @@ fn identity_matches(certificate: &Certificate, identity: ReferenceIdentity) -> b
         ))
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::commands::testing::run;
+
+    const FILES: &str = "../../rust/app-cases/files";
+
+    fn file(path: &str) -> String {
+        format!("{FILES}/{path}")
+    }
+
+    #[test]
+    fn ca_create_serial_writes_the_serial_it_used() {
+        let dir = std::env::temp_dir().join(format!("oxi-ssl-x509-serial-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let serial = dir.join("ca.srl");
+        let _ = std::fs::remove_file(&serial);
+        let serial_name = serial.display().to_string();
+        let (code, out, err) = run(
+            &[
+                "x509",
+                "-req",
+                "-in",
+                &file("x509/leaf.csr"),
+                "-CA",
+                &file("x509/ca.pem"),
+                "-CAkey",
+                &file("keys/ED25519.pem"),
+                "-CAserial",
+                &serial_name,
+                "-CAcreateserial",
+                "-noout",
+                "-serial",
+            ],
+            b"",
+        );
+        let written = std::fs::read_to_string(&serial).unwrap_or_default();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(code, 0, "{err}");
+        assert_eq!(out, format!("serial={}", written), "{err}");
+        assert!(written.len() > 30, "{written}");
+    }
+
+    #[test]
+    fn days_count_from_now() {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|elapsed| elapsed.as_secs() as i64)
+            .unwrap_or(0);
+        let (code, out, err) = run(
+            &[
+                "x509",
+                "-new",
+                "-key",
+                &file("keys/ED25519.pem"),
+                "-subj",
+                "/CN=days",
+                "-days",
+                "10",
+                "-noout",
+                "-enddate",
+            ],
+            b"",
+        );
+        assert_eq!(code, 0, "{err}");
+        let expected: Vec<String> = (0..3)
+            .filter_map(|late| oxi_ssl::x509::date_time_from_unix(now + 10 * 86_400 + late).ok())
+            .map(|time| {
+                format!(
+                    "notAfter={}\n",
+                    crate::certtext::date(&time, crate::certtext::DateFormat::Rfc822)
+                )
+            })
+            .collect();
+        assert!(expected.contains(&out), "{out} not in {expected:?}");
+    }
+}
