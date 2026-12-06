@@ -17,11 +17,24 @@
 #                            DirectoryString type for the password
 #   *.csr.der                each PEM file's DER, from `openssl req
 #                            -outform DER`
+#   tools/*.csr.der          requests other tools write that the oracles
+#                            read, verify and issue from: Go's crypto/x509
+#                            with a challengePassword in its deprecated
+#                            Attributes field, which it writes as SEQUENCE
+#                            { SEQUENCE { type, PrintableString } }, for an
+#                            Ed25519, P-256, RSA and each ML-DSA key
+#                            (go-<key>-attrs), and Python cryptography with
+#                            an IA5String challengePassword (py-cp-ia5)
 #
 # Keys are the fixed-seed recipes of scripts/x509-path-fixtures.sh and every
 # signature is deterministic but RSASSA-PSS's, so every request but the RSA
 # ones regenerates byte for byte and both oracle versions write the same
-# bytes. Private keys stay in the temporary directory.
+# bytes. Private keys stay in the temporary directory. The tools/ requests
+# need a Go with crypto/mldsa (Go 1.27 wrote these) and a Python 3 with
+# cryptography (set X509_CSR_PYTHON when `python3` lacks it); their Ed25519
+# keys come from fixed seeds, the others' keys or signatures from the
+# tools' randomness, so the P-256, RSA and ML-DSA ones differ from run to
+# run.
 #
 # A rerun removes x509-csr/ and the x509-csr/ manifest lines of the last run
 # first.
@@ -53,6 +66,12 @@ mkdir -p "$tmp/keys" "$top"
 
 log() { printf '%s\t%s\n' "$1" "$2" >> "$work/manifest.tsv"; }
 o() { "$oracle" "$@" </dev/null; }
+
+python=${X509_CSR_PYTHON:-python3}
+if ! command -v go > /dev/null || ! "$python" -I -c 'import cryptography' 2> /dev/null; then
+  echo "the tools/ requests need go and a python3 with cryptography (X509_CSR_PYTHON)" >&2
+  exit 2
+fi
 
 hexseq() {
   local i s=""
@@ -179,6 +198,91 @@ req "$a/every-extension.csr.pem" ED25519:100 -subj /CN=every "${ext[@]}" \
   -addext "subjectKeyIdentifier=hash" -addext "certificatePolicies=1.2.3.4" \
   -addext "nameConstraints=permitted;DNS:example.com" -addext "1.2.3.4=critical,DER:0500" \
   -addext "crlDistributionPoints=URI:http://crl.example/a.crl" -addext "freshestCRL=URI:http://crl.example/d.crl"
+
+# Requests from other tools, each passed by the oracle's `req -verify`; the
+# conformance tests issue from them with `x509 -req`.
+t=$top/tools
+mkdir -p "$t" "$tmp/go"
+cat > "$tmp/go/main.go" <<'GO'
+// Requests from Go's crypto/x509 with a challengePassword in the deprecated
+// Attributes field. Usage: go run . OUTDIR
+package main
+
+import (
+	"bytes"
+	"crypto"
+	"crypto/ecdsa"
+	"crypto/ed25519"
+	"crypto/elliptic"
+	"crypto/mldsa"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/asn1"
+	"os"
+	"path/filepath"
+)
+
+func main() {
+	seed := bytes.Repeat([]byte{7}, 32)
+	ec, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	rsaKey, _ := rsa.GenerateKey(rand.Reader, 2048)
+	keys := map[string]crypto.Signer{"ed25519": ed25519.NewKeyFromSeed(seed), "p256": ec, "rsa": rsaKey}
+	for name, params := range map[string]mldsa.Parameters{"mldsa44": mldsa.MLDSA44(), "mldsa65": mldsa.MLDSA65(), "mldsa87": mldsa.MLDSA87()} {
+		key, err := mldsa.NewPrivateKey(params, seed)
+		if err != nil {
+			panic(err)
+		}
+		keys[name] = key
+	}
+	password := asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 9, 7}
+	for name, key := range keys {
+		der, err := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{
+			Subject:  pkix.Name{CommonName: "go", Organization: []string{"Org"}},
+			DNSNames: []string{"go.example"},
+			Attributes: []pkix.AttributeTypeAndValueSET{{Type: password,
+				Value: [][]pkix.AttributeTypeAndValue{{{Type: password, Value: "secret"}}}}},
+		}, key)
+		if err != nil {
+			panic(err)
+		}
+		if err := os.WriteFile(filepath.Join(os.Args[1], "go-"+name+"-attrs.csr.der"), der, 0o644); err != nil {
+			panic(err)
+		}
+	}
+}
+GO
+printf 'module csrs\n\ngo 1.26\n' > "$tmp/go/go.mod"
+cp "$tmp/go/main.go" "$t/go-main.go.txt"
+log "$t/go-main.go.txt" "the Go program that writes tools/go-*-attrs.csr.der, written by the script and run with go run ($(go version))"
+(cd "$tmp/go" && go run . "$work/$t")
+cat > "$tmp/py.py" <<'PY'
+"""A request from Python cryptography with an IA5String challengePassword."""
+import sys
+
+from cryptography import x509
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ed25519
+from cryptography.x509.oid import AttributeOID, NameOID
+
+key = ed25519.Ed25519PrivateKey.from_private_bytes(bytes([7]) * 32)
+name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "py"), x509.NameAttribute(NameOID.ORGANIZATION_NAME, "Org")])
+request = (x509.CertificateSigningRequestBuilder().subject_name(name)
+           .add_attribute(AttributeOID.CHALLENGE_PASSWORD, b"secret", _tag=x509.name._ASN1Type.IA5String)
+           .sign(key, None))
+open(sys.argv[1], "wb").write(request.public_bytes(serialization.Encoding.DER))
+PY
+cp "$tmp/py.py" "$t/py-cp-ia5.py.txt"
+log "$t/py-cp-ia5.py.txt" "the Python program that writes tools/py-cp-ia5.csr.der, written by the script and run with cryptography $("$python" -I -c 'import cryptography; print(cryptography.__version__)')"
+"$python" -I "$tmp/py.py" "$t/py-cp-ia5.csr.der"
+for f in "$t"/*.csr.der; do
+  o req -inform DER -in "$f" -verify -noout > /dev/null 2>&1 || { echo "$f: req -verify refused it" >&2; exit 1; }
+  case $f in
+    */go-*) log "$f" "go run $t/go-main.go.txt; key and signature from Go's crypto/rand but Ed25519's (seed 32 bytes of 7) and ML-DSA's (seed 32 bytes of 7, signature hedged)" ;;
+    *) log "$f" "python3 $t/py-cp-ia5.py.txt (Ed25519 seed 32 bytes of 7)" ;;
+  esac
+done
 
 # Swap the new files in for the last run's, then the manifest lines.
 if [ -d "$out/$top" ]; then rm -r -- "${out:?}/$top"; fi
