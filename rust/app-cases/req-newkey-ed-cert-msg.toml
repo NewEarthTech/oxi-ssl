@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["req", "-newkey", "ed25519:x509/ca.pem", "-subj", "/CN=a", "-noenc", "-keyout", "/dev/null", "-out", "/dev/null", "-verbose"]
+env.add.OPENSSL_CONF = "/dev/null"
+status.code = 0
+fs.sandbox = true

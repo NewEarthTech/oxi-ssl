@@ -1,0 +1,6 @@
+bin.name = "openssl"
+args = ["req", "-newkey", "ec:ecp.pem", "-subj", "/CN=a", "-noenc", "-keyout", "/dev/null", "-out", "/dev/null", "-verbose"]
+env.add.OPENSSL_CONF = "/dev/null"
+status.code = 0
+fs.sandbox = true
+fs.base = "req-newkey-ec-param-msg.in"

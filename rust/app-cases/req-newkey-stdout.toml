@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["req", "-newkey", "ML-DSA-44", "-pkeyopt", "hexseed:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "-sigopt", "deterministic:1", "-noenc", "-subj", "/CN=m", "-verbose"]
+env.add.OPENSSL_CONF = "/dev/null"
+status.code = 0
+fs.sandbox = true

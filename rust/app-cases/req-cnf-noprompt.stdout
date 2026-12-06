@@ -1,0 +1,20 @@
+Certificate Request:
+    Data:
+        Version: 1 (0x0)
+        Subject: C=US, O=oxi, CN=attr test
+        Subject Public Key Info:
+            Public Key Algorithm: ED25519
+                ED25519 Public-Key:
+                pub:
+                    dd:e3:bc:ce:c7:f3:a6:6a:11:15:f4:5d:72:0f:4d:c1:
+                    35:c3:ae:7c:4e:22:dc:a3:8f:db:1e:fd:6a:49:5f:f8
+        Attributes:
+            challengePassword        :secret123
+            unstructuredName         :an unstructured name
+            Requested Extensions:
+    Signature Algorithm: ED25519
+    Signature Value:
+        8b:4a:0f:0c:81:81:47:3a:a2:72:cc:39:92:59:92:8d:a7:31:43:c4:60:3f:97:11:
+        2e:41:9f:d8:a8:ef:59:84:b7:47:c3:db:56:65:00:fd:a1:d8:df:4b:8c:3f:4d:ea:
+        71:86:b0:af:5c:6a:df:78:d6:0e:e9:3a:d7:e0:2c:0b
+[..]

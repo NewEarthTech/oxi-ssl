@@ -1,0 +1,6 @@
+[req]
+distinguished_name = dn
+[dn]
+CN = Name
+CN_default = abcdef
+CN_max = 3

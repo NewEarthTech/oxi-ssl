@@ -1,0 +1,39 @@
+Certificate request self-signature verify OK
+Certificate Request:
+    Data:
+        Version: 1 (0x0)
+        Subject: C=US, O=oxi-ssl, CN=P-521
+        Subject Public Key Info:
+            Public Key Algorithm: id-ecPublicKey
+                Public-Key: (521 bit field, 256 bit security level)
+                pub:
+                    04:01:6c:62:dc:75:1a:76:0a:48:99:37:79:cf:a6:a4:
+                    6b:3a:43:07:9f:14:be:03:84:ed:61:b6:74:61:14:c1:
+                    94:88:c7:60:e7:8f:0b:61:ed:fb:1f:8f:d1:33:2d:34:
+                    3c:42:9f:1c:b9:c8:6b:21:db:07:3c:de:06:03:9d:c6:
+                    cf:5c:51:00:24:58:d4:d6:3b:7f:62:87:79:95:98:c6:
+                    c1:74:c7:89:76:53:ff:e0:79:80:2f:36:3a:4c:4c:ac:
+                    c1:f9:14:9c:bc:fb:40:c5:46:d6:72:05:25:a3:1a:79:
+                    c6:10:aa:5f:ba:25:60:6b:23:b5:b5:ab:20:33:bc:bd:
+                    38:6d:48:51:81
+                ASN1 OID: secp521r1
+                NIST CURVE: P-521
+        Attributes:
+            Requested Extensions:
+                X509v3 Subject Alternative Name: 
+                    DNS:leaf.example, IP Address:192.0.2.1
+                X509v3 Key Usage: critical
+                    Digital Signature
+                X509v3 Extended Key Usage: 
+                    TLS Web Server Authentication, TLS Web Client Authentication
+                X509v3 Basic Constraints: critical
+                    CA:FALSE
+    Signature Algorithm: ecdsa-with-SHA512
+    Signature Value:
+        30:81:88:02:42:00:e7:dc:48:6b:6b:b9:e4:36:5c:02:b4:d3:52:f1:5d:0e:0f:fb:
+        a9:ce:0c:c7:9a:f9:cd:3d:56:fb:01:e0:cd:94:b5:66:d7:28:57:31:98:f5:92:3e:
+        4b:46:f1:9c:46:b8:01:7d:fc:11:57:f2:e6:5b:a2:36:99:27:bb:33:2e:e1:19:02:
+        42:01:93:3d:84:f0:1a:da:dc:d7:bf:d0:ba:26:8d:fb:c2:46:91:25:07:79:71:18:
+        b8:3e:4f:b9:ec:3f:f9:91:2c:b6:25:32:4a:90:c4:00:6f:10:7f:23:84:af:af:5d:
+        b9:c1:ac:b4:ee:9f:2b:a6:19:42:39:97:d2:b8:6c:35:9b:80:0c
+[..]

@@ -1,0 +1,852 @@
+//! Differential tests of the `oxi-ssl req` command against the `openssl`
+//! oracles.
+//!
+//! - Every `req` case of the recorded corpus (`rust/app-cases/req-*`:
+//!   options and their refusals, prompts, configuration sections, string
+//!   masks, new keys, certificates, and the text form of both oracles'
+//!   requests of every key family), and the pending `req` lines the
+//!   corpus cannot normalize, run through `oxi-ssl` and each oracle live.
+//! - `-text`, `-verify` and the printing options go through every request
+//!   fixture of `x509-csr/` from both oracles, PEM and DER.
+//! - Round trips: requests and certificates `oxi-ssl` makes from a key of
+//!   every family are read and verified by each oracle (`req -verify`,
+//!   `x509 -text`, `verify`), and the oracle's by `oxi-ssl`; where the
+//!   signature is deterministic both make the same bytes. Keys `-newkey`
+//!   makes at random, encrypted or not, are read by the other side.
+//!
+//! A run compares the exit status, stdout, stderr without the oracle's
+//! error-stack lines, and every file the run wrote. Against a 4.1 oracle,
+//! the parity target, every run must agree but those [`DIFFERENCES`]
+//! lists with the rule behind oxi-ssl's answer; against any other the
+//! agreement is counted and printed under `--nocapture`.
+
+#![forbid(unsafe_code)]
+
+use std::collections::BTreeMap;
+use std::ffi::OsStr;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Mutex, OnceLock};
+use std::thread;
+
+use oxi_ssl_conformance::kat::vectors_dir;
+use oxi_ssl_conformance::{Oracle, oracles};
+
+const THREADS: usize = 4;
+
+/// Runs that differ from 4.1.1 by design, by label (a trailing `*`
+/// matches a prefix), with the rule behind oxi-ssl's answer.
+const DIFFERENCES: &[(&str, &str)] = &[
+    ("pending-req-x509v1*", X509_V1),
+    ("pending-req-serial-*", SERIAL),
+    ("pending-req-subj-empty-x509", EMPTY_ISSUER),
+    ("pending-req-cipher-des3", CIPHERS),
+    ("pending-req-provider-bogus", PROVIDERS),
+    ("pending-req-challenge-ia5", CHALLENGE),
+    ("pending-req-x509-precert-der", POISON),
+    ("pending-req-precert-text", POISON),
+    ("pending-req-vfyopt", VFYOPT),
+    ("pending-req-writerand", RANDFILE),
+    ("pending-req-newkey-dsa", DSA),
+];
+
+const X509_V1: &str = "the X.509 library writes version 3 certificates only";
+const SERIAL: &str = "RFC 5280 section 4.1.2.2: a serial number is positive, and the library refuses to sign a zero or negative one";
+const EMPTY_ISSUER: &str = "RFC 5280 section 4.1.2.4: the issuer is not empty, and the library refuses to sign a certificate whose issuer is";
+const CIPHERS: &str = "key-file ciphers other than AES-CBC are not implemented";
+const PROVIDERS: &str = "oxi-ssl has no providers to fail to load";
+const CHALLENGE: &str = "RFC 2985 section 5.4.1: challengePassword is a DirectoryString, so oxi-ssl writes a TeletexString where the oracle writes an IA5String";
+const POISON: &str = "RFC 6962 section 3.1: the poison's extnValue is the DER of NULL, which the oracle leaves empty";
+const VFYOPT: &str = "the library verifies a request's signature with no parameters to set";
+const RANDFILE: &str = "oxi-ssl keeps no random state file";
+const DSA: &str = "oxi-ssl has no DSA";
+
+fn oxi_ssl() -> &'static Path {
+    static BINARY: OnceLock<PathBuf> = OnceLock::new();
+    BINARY.get_or_init(|| {
+        let target = Path::new(env!("CARGO_TARGET_TMPDIR"))
+            .parent()
+            .unwrap_or_else(|| panic!("{}: no target folder", env!("CARGO_TARGET_TMPDIR")));
+        let exe = std::env::current_exe().unwrap_or_else(|err| panic!("current_exe: {err}"));
+        let dir = exe
+            .ancestors()
+            .find(|dir| dir.parent() == Some(target))
+            .unwrap_or_else(|| panic!("{} is not under {}", exe.display(), target.display()));
+        let profile = match dir.file_name().and_then(OsStr::to_str) {
+            Some("debug") | None => "test",
+            Some(other) => other,
+        };
+        let status = Command::new(env!("CARGO"))
+            .args(["build", "--quiet", "--profile", profile])
+            .args(["-p", "oxi-ssl-cli", "--bin", "oxi-ssl"])
+            .status()
+            .unwrap_or_else(|err| panic!("cargo build: {err}"));
+        assert!(status.success(), "cargo build -p oxi-ssl-cli failed");
+        let binary = dir.join(format!("oxi-ssl{}", std::env::consts::EXE_SUFFIX));
+        assert!(binary.is_file(), "{} was not built", binary.display());
+        binary
+    })
+}
+
+fn corpus() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rust/app-cases")
+}
+
+/// What one run printed and wrote.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Printed {
+    status: Option<i32>,
+    stdout: Vec<u8>,
+    stderr: Vec<u8>,
+    files: BTreeMap<String, Vec<u8>>,
+}
+
+impl Printed {
+    fn show(&self) -> String {
+        format!(
+            "exit {:?} | out: {} | err: {} | files: {:?}",
+            self.status,
+            String::from_utf8_lossy(&self.stdout).replace('\n', "|"),
+            String::from_utf8_lossy(&self.stderr).replace('\n', "|"),
+            self.files.keys().collect::<Vec<_>>()
+        )
+    }
+}
+
+/// Where an error-stack line (`<hex>:error:`) starts in `line`, if
+/// anywhere: at its start, or after the text of a message the oracle did
+/// not end with a newline.
+fn stack_start(line: &[u8]) -> Option<usize> {
+    let end = line.windows(7).position(|window| window == b":error:")?;
+    let start = line[..end]
+        .iter()
+        .rposition(|byte| !byte.is_ascii_hexdigit())
+        .map_or(0, |last| last + 1);
+    (end - start >= 8).then_some(start)
+}
+
+/// `bytes` without the oracle's error-stack lines; a line whose stack
+/// starts after a message keeps the message and its newline.
+fn without_stack(bytes: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for line in bytes.split_inclusive(|&byte| byte == b'\n') {
+        match stack_start(line) {
+            Some(0) => {}
+            Some(start) => {
+                out.extend_from_slice(&line[..start]);
+                out.push(b'\n');
+            }
+            None => out.extend_from_slice(line),
+        }
+    }
+    out
+}
+
+/// One command line, its files and its stdin.
+#[derive(Clone)]
+struct Run {
+    label: String,
+    args: Vec<String>,
+    stdin: Vec<u8>,
+    files: Vec<(String, Vec<u8>)>,
+}
+
+static SERIAL_DIR: AtomicUsize = AtomicUsize::new(0);
+
+/// A fresh folder holding the corpus fixtures `keys/` and `x509/`, and
+/// `files`.
+fn folder(files: &[(String, Vec<u8>)]) -> PathBuf {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join("cli_req")
+        .join(SERIAL_DIR.fetch_add(1, Ordering::Relaxed).to_string());
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap_or_else(|err| panic!("{}: {err}", dir.display()));
+    for fixture in ["keys", "x509", "verify"] {
+        copy_tree(&corpus().join("files").join(fixture), &dir.join(fixture));
+    }
+    for (name, contents) in files {
+        let path = dir.join(name);
+        if let Some(parent) = path.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        fs::write(&path, contents).unwrap_or_else(|err| panic!("{}: {err}", path.display()));
+    }
+    dir
+}
+
+fn copy_tree(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap_or_else(|err| panic!("{}: {err}", to.display()));
+    for entry in fs::read_dir(from).unwrap_or_else(|err| panic!("{}: {err}", from.display())) {
+        let entry = entry.unwrap_or_else(|err| panic!("{}: {err}", from.display()));
+        let path = entry.path();
+        let target = to.join(entry.file_name());
+        if path.is_dir() {
+            copy_tree(&path, &target);
+        } else {
+            fs::copy(&path, &target).unwrap_or_else(|err| panic!("{}: {err}", path.display()));
+        }
+    }
+}
+
+/// Runs `binary ARGS` in `dir` with `stdin`, returning what it printed and
+/// the files it made there.
+fn run_in(binary: &Path, dir: &Path, args: &[String], stdin: &[u8]) -> Printed {
+    let before: Vec<_> = fs::read_dir(dir)
+        .map(|entries| entries.flatten().map(|entry| entry.file_name()).collect())
+        .unwrap_or_default();
+    let mut child = Command::new(binary)
+        .args(args)
+        .current_dir(dir)
+        .env("OPENSSL_CONF", "/dev/null")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap_or_else(|err| panic!("{}: {err}", binary.display()));
+    if let Some(mut input) = child.stdin.take() {
+        let _ = std::io::Write::write_all(&mut input, stdin);
+    }
+    let output = child
+        .wait_with_output()
+        .unwrap_or_else(|err| panic!("{}: {err}", binary.display()));
+    let mut files = BTreeMap::new();
+    for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
+        if !before.contains(&entry.file_name()) && entry.path().is_file() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            files.insert(name, fs::read(entry.path()).unwrap_or_default());
+        }
+    }
+    Printed {
+        status: output.status.code(),
+        stdout: without_stack(&output.stdout),
+        stderr: without_stack(&output.stderr),
+        files,
+    }
+}
+
+fn run(binary: &Path, run: &Run) -> Printed {
+    let dir = folder(&run.files);
+    let printed = run_in(binary, &dir, &run.args, &run.stdin);
+    let _ = fs::remove_dir_all(&dir);
+    printed
+}
+
+/// Runs `jobs` on [`THREADS`] threads and gives their results in order.
+fn parallel<T: Send>(jobs: usize, work: impl Fn(usize) -> T + Sync) -> Vec<T> {
+    let next = AtomicUsize::new(0);
+    let results = Mutex::new(Vec::with_capacity(jobs));
+    thread::scope(|scope| {
+        for _ in 0..THREADS {
+            scope.spawn(|| {
+                loop {
+                    let job = next.fetch_add(1, Ordering::Relaxed);
+                    if job >= jobs {
+                        break;
+                    }
+                    let result = work(job);
+                    results.lock().expect("lock").push((job, result));
+                }
+            });
+        }
+    });
+    let mut results = results.into_inner().expect("lock");
+    results.sort_by_key(|(job, _)| *job);
+    results.into_iter().map(|(_, result)| result).collect()
+}
+
+fn release(oracle: &Oracle) -> String {
+    let (major, minor, patch) = oracle.release;
+    format!("{major}.{minor}.{patch}")
+}
+
+fn explained(label: &str) -> Option<&'static str> {
+    DIFFERENCES
+        .iter()
+        .find(|(pattern, _)| match pattern.strip_suffix('*') {
+            Some(prefix) => label.starts_with(prefix),
+            None => label == *pattern,
+        })
+        .map(|(_, rule)| *rule)
+}
+
+/// Runs every run through oxi-ssl and each oracle, prints the agreement
+/// per oracle, and fails on a 4.1 disagreement no difference explains or
+/// a difference that no longer differs.
+fn compare(what: &str, runs: &[Run]) {
+    let oracles = oracles();
+    if oracles.is_empty() {
+        eprintln!("SKIP {what}: no oracle (set OXI_SSL_ORACLES)");
+        return;
+    }
+    let ours = parallel(runs.len(), |job| run(oxi_ssl(), &runs[job]));
+    let mut failures = Vec::new();
+    for oracle in &oracles {
+        let theirs = parallel(runs.len(), |job| run(&oracle.path, &runs[job]));
+        let target = oracle.at_least(4, 1);
+        let (mut agree, mut listed) = (0, 0);
+        for ((run, ours), theirs) in runs.iter().zip(&ours).zip(&theirs) {
+            let rule = explained(&run.label);
+            if ours == theirs {
+                agree += 1;
+                if target && rule.is_some() {
+                    failures.push(format!("{}: listed as a difference but agrees", run.label));
+                }
+                continue;
+            }
+            if !target {
+                continue;
+            }
+            match rule {
+                Some(rule) => {
+                    listed += 1;
+                    println!("difference {}: {rule}", run.label);
+                }
+                None => failures.push(format!(
+                    "{} ({}):\n  oxi-ssl {}\n  {} {}",
+                    run.label,
+                    run.args.join(" "),
+                    ours.show(),
+                    release(oracle),
+                    theirs.show()
+                )),
+            }
+        }
+        println!(
+            "{what}: {agree} of {} agree with {}{}",
+            runs.len(),
+            release(oracle),
+            if target {
+                format!(", {listed} listed differences")
+            } else {
+                String::new()
+            }
+        );
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// The strings of a TOML array of basic strings, as the corpus writes
+/// `args = [...]`.
+fn toml_strings(text: &str) -> Vec<String> {
+    let mut strings = Vec::new();
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        if c != '"' {
+            continue;
+        }
+        let mut value = String::new();
+        while let Some(c) = chars.next() {
+            match c {
+                '"' => break,
+                '\\' => match chars.next() {
+                    Some('n') => value.push('\n'),
+                    Some('t') => value.push('\t'),
+                    Some('r') => value.push('\r'),
+                    Some('u') => {
+                        let hex: String = chars.by_ref().take(4).collect();
+                        let code = u32::from_str_radix(&hex, 16).unwrap_or(0xfffd);
+                        value.push(char::from_u32(code).unwrap_or('\u{fffd}'));
+                    }
+                    Some('U') => {
+                        let hex: String = chars.by_ref().take(8).collect();
+                        let code = u32::from_str_radix(&hex, 16).unwrap_or(0xfffd);
+                        value.push(char::from_u32(code).unwrap_or('\u{fffd}'));
+                    }
+                    Some(other) => value.push(other),
+                    None => break,
+                },
+                _ => value.push(c),
+            }
+        }
+        strings.push(value);
+    }
+    strings
+}
+
+/// The files of a case's `.in` folder, by their path under it.
+fn case_files(dir: &Path, prefix: &str, out: &mut Vec<(String, Vec<u8>)>) {
+    for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
+        let name = format!("{prefix}{}", entry.file_name().to_string_lossy());
+        if entry.path().is_dir() {
+            case_files(&entry.path(), &format!("{name}/"), out);
+        } else {
+            out.push((name, fs::read(entry.path()).unwrap_or_default()));
+        }
+    }
+}
+
+/// Every `req` case of the corpus that runs on this platform.
+fn corpus_runs() -> Vec<Run> {
+    let platforms = fs::read_to_string(corpus().join("platforms.jsonl")).unwrap_or_default();
+    let mut names: Vec<PathBuf> = fs::read_dir(corpus())
+        .unwrap_or_else(|err| panic!("{}: {err}", corpus().display()))
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.extension() == Some(OsStr::new("toml"))
+                && path
+                    .file_name()
+                    .and_then(OsStr::to_str)
+                    .is_some_and(|name| name.starts_with("req-"))
+        })
+        .collect();
+    names.sort();
+    let mut runs = Vec::new();
+    for toml in names {
+        let stem = toml.with_extension("");
+        let label = stem
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        if !cfg!(unix) && platforms.contains(&format!("\"name\": \"{label}\"")) {
+            continue;
+        }
+        let text =
+            fs::read_to_string(&toml).unwrap_or_else(|err| panic!("{}: {err}", toml.display()));
+        let args_line = text
+            .lines()
+            .find(|line| line.starts_with("args = "))
+            .unwrap_or_else(|| panic!("{}: no args", toml.display()));
+        let args = toml_strings(args_line);
+        let stdin = fs::read(stem.with_extension("stdin")).unwrap_or_default();
+        let mut files = Vec::new();
+        case_files(&stem.with_extension("in"), "", &mut files);
+        runs.push(Run {
+            label,
+            args,
+            stdin,
+            files,
+        });
+    }
+    runs
+}
+
+/// The value of `"key": "..."` in one JSON line of the corpus, unescaped.
+fn json_string(line: &str, key: &str) -> Option<String> {
+    let start = line.find(&format!("\"{key}\": \""))? + key.len() + 5;
+    let mut value = String::new();
+    let mut chars = line[start..].chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '"' => return Some(value),
+            '\\' => match chars.next()? {
+                'n' => value.push('\n'),
+                't' => value.push('\t'),
+                'u' => {
+                    let hex: String = chars.by_ref().take(4).collect();
+                    value.push(char::from_u32(u32::from_str_radix(&hex, 16).ok()?)?);
+                }
+                other => value.push(other),
+            },
+            _ => value.push(c),
+        }
+    }
+    None
+}
+
+/// The strings of `"key": [...]` in one JSON line, unescaped.
+fn json_strings(line: &str, key: &str) -> Vec<String> {
+    let Some(start) = line.find(&format!("\"{key}\": [")) else {
+        return Vec::new();
+    };
+    let rest = &line[start + key.len() + 4..];
+    let end = rest.find(']').unwrap_or(rest.len());
+    toml_strings(&rest[..end])
+}
+
+/// The `req` lines of `pending.jsonl`, which the corpus does not hold:
+/// those whose output the normalizers cannot take apart, and those the
+/// differences list. Their `files` are plain text with no `"` inside.
+fn pending_runs() -> Vec<Run> {
+    let text = fs::read_to_string(corpus().join("pending.jsonl")).unwrap_or_default();
+    let mut runs = Vec::new();
+    for line in text.lines() {
+        let Some(name) = json_string(line, "name") else {
+            continue;
+        };
+        if !name.starts_with("req-") {
+            continue;
+        }
+        let mut files = Vec::new();
+        if let Some(start) = line.find("\"files\": {") {
+            let body = &line[start + 10..];
+            let body = &body[..body.find('}').unwrap_or(body.len())];
+            let strings = toml_strings(body);
+            for pair in strings.chunks(2) {
+                if let [name, contents] = pair {
+                    files.push((name.clone(), contents.clone().into_bytes()));
+                }
+            }
+        }
+        runs.push(Run {
+            label: format!("pending-{name}"),
+            args: json_strings(line, "args"),
+            stdin: json_string(line, "stdin").unwrap_or_default().into_bytes(),
+            files,
+        });
+    }
+    runs
+}
+
+#[test]
+fn every_req_corpus_case_matches_the_oracles() {
+    let runs = corpus_runs();
+    assert!(runs.len() > 250, "{} req cases", runs.len());
+    compare("req corpus cases", &runs);
+}
+
+#[test]
+fn pending_req_lines_differ_only_as_listed() {
+    let runs = pending_runs();
+    assert!(runs.len() >= 15, "{} pending req lines", runs.len());
+    compare("req pending lines", &runs);
+}
+
+/// Every request file of `x509-csr/`, from both oracles.
+fn request_files() -> Vec<(String, PathBuf)> {
+    let root = vectors_dir().join("oracle");
+    let mut found = Vec::new();
+    for release in ["4.1.1", "3.5.10"] {
+        walk(&root.join(release).join("x509-csr"), &mut |path| {
+            let name = path.to_string_lossy();
+            if name.ends_with(".csr.pem") || name.ends_with(".csr.der") {
+                let label = path
+                    .strip_prefix(&root)
+                    .map(|p| p.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                found.push((label, path.to_path_buf()));
+            }
+        });
+    }
+    found
+}
+
+fn walk(dir: &Path, visit: &mut dyn FnMut(&Path)) {
+    let mut entries: Vec<PathBuf> = fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .collect();
+    entries.sort();
+    for path in entries {
+        if path.is_dir() {
+            walk(&path, visit);
+        } else {
+            visit(&path);
+        }
+    }
+}
+
+fn strings(args: &[&str]) -> Vec<String> {
+    args.iter().map(|arg| (*arg).to_string()).collect()
+}
+
+#[test]
+fn every_request_fixture_prints_alike() {
+    let mut runs = Vec::new();
+    for (label, path) in request_files() {
+        let contents = fs::read(&path).unwrap_or_else(|err| panic!("{}: {err}", path.display()));
+        let der = label.ends_with(".der");
+        let name = if der { "r.der" } else { "r.pem" };
+        let form: &[&str] = if der { &["-inform", "DER"] } else { &[] };
+        let mut text = strings(&["req", "-in", name]);
+        text.extend(strings(form));
+        text.extend(strings(&["-text", "-noout", "-verify"]));
+        let mut prints = strings(&["req", "-in", name]);
+        prints.extend(strings(form));
+        prints.extend(strings(&[
+            "-subject", "-pubkey", "-modulus", "-nameopt", "RFC2253", "-outform", "DER", "-out",
+            "o.der",
+        ]));
+        for (kind, args) in [("text", text), ("prints", prints)] {
+            runs.push(Run {
+                label: format!("{label} {kind}"),
+                args,
+                stdin: Vec::new(),
+                files: vec![(name.to_string(), contents.clone())],
+            });
+        }
+    }
+    assert!(runs.len() >= 400, "{} fixture runs", runs.len());
+    compare("request fixtures", &runs);
+}
+
+/// A key family: its key file in `keys/`, and the `-sigopt` that makes its
+/// signatures deterministic, `None` when they are random whatever is set.
+const FAMILIES: &[(&str, Option<&str>)] = &[
+    ("ED25519", Some("")),
+    ("ED448", Some("")),
+    ("ML-DSA-44", Some("deterministic:1")),
+    ("ML-DSA-65", Some("deterministic:1")),
+    ("ML-DSA-87", Some("deterministic:1")),
+    ("SLH-DSA-SHA2-128s", Some("deterministic:1")),
+    ("SLH-DSA-SHAKE-192f", Some("deterministic:1")),
+    ("SLH-DSA-SHA2-256f", Some("deterministic:1")),
+    ("P-256", Some("nonce-type:1")),
+    ("P-384", Some("nonce-type:1")),
+    ("P-521", Some("nonce-type:1")),
+    ("RSA", Some("")),
+    ("RSA-PSS", None),
+];
+
+const EXTENSIONS: &str = "[req]\nx509_extensions = v3\nreq_extensions = asked\n\
+    [v3]\nbasicConstraints = critical, CA:TRUE\nkeyUsage = critical, keyCertSign, digitalSignature\n\
+    subjectKeyIdentifier = hash\nauthorityKeyIdentifier = keyid:always\n\
+    [asked]\nsubjectAltName = DNS:asked.example, IP:192.0.2.7\nextendedKeyUsage = serverAuth\n\
+    [leaf]\nbasicConstraints = CA:FALSE\nsubjectKeyIdentifier = hash\n\
+    authorityKeyIdentifier = keyid, issuer\nsubjectAltName = DNS:leaf.example\n";
+
+/// The arguments that sign with `family`'s key deterministically, when it
+/// can.
+fn sign_args(sigopt: Option<&str>) -> Vec<String> {
+    match sigopt {
+        Some(opt) if !opt.is_empty() => strings(&["-sigopt", opt]),
+        _ => Vec::new(),
+    }
+}
+
+/// What a check by the other side found wrong, if anything.
+fn expect(
+    what: &str,
+    printed: &Printed,
+    ok: impl Fn(&Printed) -> bool,
+    failures: &mut Vec<String>,
+) {
+    if !ok(printed) {
+        failures.push(format!("{what}: {}", printed.show()));
+    }
+}
+
+/// Makes a request, a self-signed certificate and a CA-signed certificate
+/// of every family with `maker`, in `dir`, and checks each with `checker`.
+/// Returns the files made, by name.
+fn make_and_check(
+    maker: &Path,
+    checker: &Path,
+    who: &str,
+    failures: &mut Vec<String>,
+) -> BTreeMap<String, Vec<u8>> {
+    let dir = folder(&[("e.cnf".to_string(), EXTENSIONS.as_bytes().to_vec())]);
+    let mut made = BTreeMap::new();
+    let dates = [
+        "-set_serial",
+        "10",
+        "-not_before",
+        "20260101000000Z",
+        "-not_after",
+        "20360101000000Z",
+    ];
+    for (family, sigopt) in FAMILIES {
+        let key = format!("keys/{family}.pem");
+        let mut request = strings(&["req", "-new", "-key", &key, "-config", "e.cnf"]);
+        request.extend(strings(&["-subj", &format!("/C=US/O=oxi-ssl/CN={family}")]));
+        request.extend(sign_args(*sigopt));
+        request.extend(strings(&["-out", &format!("{family}.csr")]));
+        let mut root = strings(&["req", "-x509", "-key", &key, "-config", "e.cnf"]);
+        root.extend(strings(&["-subj", &format!("/CN={family} root")]));
+        root.extend(strings(&dates));
+        root.extend(sign_args(*sigopt));
+        root.extend(strings(&["-out", &format!("{family}.root.pem")]));
+        let mut leaf = strings(&["req", "-new", "-key", "keys/ED448.pem", "-config", "e.cnf"]);
+        leaf.extend(strings(&["-subj", &format!("/CN={family} leaf")]));
+        leaf.extend(strings(&[
+            "-CA",
+            &format!("{family}.root.pem"),
+            "-CAkey",
+            &key,
+        ]));
+        leaf.extend(strings(&["-extensions", "leaf"]));
+        leaf.extend(strings(&dates));
+        leaf.extend(sign_args(*sigopt));
+        leaf.extend(strings(&["-out", &format!("{family}.leaf.pem")]));
+        for args in [request, root, leaf] {
+            let printed = run_in(maker, &dir, &args, b"");
+            expect(
+                &format!("{who} {}", args.join(" ")),
+                &printed,
+                |p| p.status == Some(0),
+                failures,
+            );
+            made.extend(printed.files);
+        }
+        let csr = format!("{family}.csr");
+        expect(
+            &format!("{who}'s {csr} read by the other"),
+            &run_in(
+                checker,
+                &dir,
+                &strings(&["req", "-in", &csr, "-verify", "-noout"]),
+                b"",
+            ),
+            |p| {
+                p.status == Some(0) && p.stdout == b"Certificate request self-signature verify OK\n"
+            },
+            failures,
+        );
+        let root = format!("{family}.root.pem");
+        let leaf = format!("{family}.leaf.pem");
+        expect(
+            &format!("{who}'s {root} printed by the other"),
+            &run_in(
+                checker,
+                &dir,
+                &strings(&["x509", "-in", &root, "-noout", "-text"]),
+                b"",
+            ),
+            |p| p.status == Some(0) && p.stderr.is_empty(),
+            failures,
+        );
+        let verify = strings(&[
+            "verify",
+            "-attime",
+            "1800000000",
+            "-CAfile",
+            &root,
+            &root,
+            &leaf,
+        ]);
+        expect(
+            &format!("{who}'s {root} and {leaf} verified by the other"),
+            &run_in(checker, &dir, &verify, b""),
+            |p| p.status == Some(0) && p.stdout == format!("{root}: OK\n{leaf}: OK\n").into_bytes(),
+            failures,
+        );
+    }
+    let _ = fs::remove_dir_all(&dir);
+    made
+}
+
+/// Requests and certificates go both ways between oxi-ssl and each
+/// oracle, and match byte for byte where the signature is deterministic.
+#[test]
+fn requests_and_certificates_round_trip() {
+    let oracles = oracles();
+    if oracles.is_empty() {
+        eprintln!("SKIP req round trips: no oracle (set OXI_SSL_ORACLES)");
+        return;
+    }
+    let mut failures = Vec::new();
+    for oracle in &oracles {
+        let name = release(oracle);
+        let ours = make_and_check(oxi_ssl(), &oracle.path, "oxi-ssl", &mut failures);
+        let theirs = make_and_check(&oracle.path, oxi_ssl(), &name, &mut failures);
+        let mut same = 0;
+        let mut compared = 0;
+        for (file, bytes) in &ours {
+            let family = file.split('.').next().unwrap_or_default();
+            let deterministic = FAMILIES
+                .iter()
+                .any(|(name, sigopt)| *name == family && sigopt.is_some());
+            if !deterministic {
+                continue;
+            }
+            compared += 1;
+            if theirs.get(file) == Some(bytes) {
+                same += 1;
+            } else if oracle.at_least(4, 1) {
+                failures.push(format!("{file}: oxi-ssl's bytes differ from {name}'s"));
+            }
+        }
+        println!(
+            "req round trips with {name}: {} files each way, {same} of {compared} deterministic files byte for byte",
+            ours.len()
+        );
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// Keys `-newkey` makes at random, and the requests signed with them, are
+/// read by the other side: plain, and encrypted under `-passout`.
+#[test]
+fn new_keys_round_trip() {
+    let oracles = oracles();
+    if oracles.is_empty() {
+        eprintln!("SKIP req new keys: no oracle (set OXI_SSL_ORACLES)");
+        return;
+    }
+    let algorithms = [
+        "rsa:2048",
+        "RSA-PSS",
+        "ED25519",
+        "ED448",
+        "ML-DSA-65",
+        "SLH-DSA-SHA2-128f",
+    ];
+    let ec = "ec:x509/p256.pem";
+    let mut failures = Vec::new();
+    let mut count = 0;
+    for oracle in &oracles {
+        for (maker, checker) in [
+            (oxi_ssl(), oracle.path.as_path()),
+            (oracle.path.as_path(), oxi_ssl()),
+        ] {
+            let dir = folder(&[]);
+            for (index, algorithm) in algorithms.iter().chain([&ec]).enumerate() {
+                for encrypted in [false, true] {
+                    let key = format!("k{index}{encrypted}.pem");
+                    let csr = format!("r{index}{encrypted}.pem");
+                    let mut args = strings(&["req", "-newkey", algorithm, "-quiet"]);
+                    args.extend(strings(&[
+                        "-subj",
+                        "/CN=new key",
+                        "-keyout",
+                        &key,
+                        "-out",
+                        &csr,
+                    ]));
+                    if encrypted {
+                        args.extend(strings(&["-passout", "pass:secret pass"]));
+                    } else {
+                        args.push("-noenc".to_string());
+                    }
+                    let made = run_in(maker, &dir, &args, b"");
+                    expect(
+                        &format!("{} {}", maker.display(), args.join(" ")),
+                        &made,
+                        |p| p.status == Some(0) && p.stderr == b"-----\n",
+                        &mut failures,
+                    );
+                    expect(
+                        &format!("{csr} of {algorithm} verified"),
+                        &run_in(
+                            checker,
+                            &dir,
+                            &strings(&["req", "-in", &csr, "-verify", "-noout"]),
+                            b"",
+                        ),
+                        |p| p.status == Some(0),
+                        &mut failures,
+                    );
+                    let pkey = strings(&[
+                        "pkey",
+                        "-in",
+                        &key,
+                        "-passin",
+                        "pass:secret pass",
+                        "-pubout",
+                    ]);
+                    let public = run_in(checker, &dir, &pkey, b"");
+                    let csr_key = run_in(
+                        checker,
+                        &dir,
+                        &strings(&["req", "-in", &csr, "-pubkey", "-noout"]),
+                        b"",
+                    );
+                    expect(
+                        &format!("{key} of {algorithm} read"),
+                        &public,
+                        |p| p.status == Some(0) && p.stdout == csr_key.stdout,
+                        &mut failures,
+                    );
+                    count += 1;
+                }
+            }
+            let _ = fs::remove_dir_all(&dir);
+        }
+    }
+    println!("req new keys: {count} keys made and read across");
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}

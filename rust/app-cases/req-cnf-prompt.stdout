@@ -1,0 +1,19 @@
+Certificate Request:
+    Data:
+        Version: 1 (0x0)
+        Subject: C=AU, O=Internet Widgits Pty Ltd, CN=hello
+        Subject Public Key Info:
+            Public Key Algorithm: ED25519
+                ED25519 Public-Key:
+                pub:
+                    dd:e3:bc:ce:c7:f3:a6:6a:11:15:f4:5d:72:0f:4d:c1:
+                    35:c3:ae:7c:4e:22:dc:a3:8f:db:1e:fd:6a:49:5f:f8
+        Attributes:
+            challengePassword        :secretpw
+            Requested Extensions:
+    Signature Algorithm: ED25519
+    Signature Value:
+        c3:f3:82:35:06:85:46:d9:f5:8e:79:d6:64:f6:4a:88:d9:b1:e8:aa:f7:30:ec:b7:
+        08:b0:cf:a9:d9:61:32:e5:7e:86:74:a5:92:30:c6:21:34:8b:19:90:c3:97:ca:79:
+        91:b0:7e:6f:58:e0:4b:6c:c6:78:5f:dc:d8:2e:e8:0c
+[..]

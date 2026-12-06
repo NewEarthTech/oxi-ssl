@@ -1,0 +1,31 @@
+Certificate request self-signature verify OK
+Certificate Request:
+    Data:
+        Version: 1 (0x0)
+        Subject: C=US, O=oxi-ssl, CN=ED448
+        Subject Public Key Info:
+            Public Key Algorithm: ED448
+                ED448 Public-Key:
+                pub:
+                    27:f4:fb:a8:91:52:1a:a1:ce:2c:0d:1e:ff:42:52:b9:
+                    45:7e:fc:a1:93:a6:70:66:e6:31:65:1b:50:da:5c:de:
+                    39:97:d8:77:6b:e9:2c:40:d9:70:9e:47:b4:8e:de:31:
+                    ce:75:62:d1:0d:0a:c5:fb:80
+        Attributes:
+            Requested Extensions:
+                X509v3 Subject Alternative Name: 
+                    DNS:leaf.example, IP Address:192.0.2.1
+                X509v3 Key Usage: critical
+                    Digital Signature
+                X509v3 Extended Key Usage: 
+                    TLS Web Server Authentication, TLS Web Client Authentication
+                X509v3 Basic Constraints: critical
+                    CA:FALSE
+    Signature Algorithm: ED448
+    Signature Value:
+        ca:02:6a:78:fc:fb:b2:bb:3d:04:78:25:ac:c6:4e:1c:49:e8:78:6d:df:61:f6:b6:
+        22:b7:0d:94:03:a6:e4:16:51:9d:bb:1e:7c:f5:16:ef:10:63:65:0c:c8:49:46:47:
+        b0:1e:32:e1:3b:80:0d:41:00:6a:41:a1:e9:97:73:95:3d:65:e8:c5:75:aa:45:a8:
+        98:50:93:62:70:8f:fe:ad:13:3f:25:0b:41:fa:25:d9:76:78:9f:d2:64:29:fb:93:
+        f3:53:cd:f0:35:24:57:2d:63:2f:4a:33:35:1c:da:1d:17:00
+[..]

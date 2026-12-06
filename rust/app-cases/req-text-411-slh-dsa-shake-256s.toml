@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["req", "-in", "r.pem", "-text", "-noout", "-verify"]
+status.code = 0
+fs.sandbox = true
+fs.base = "req-text-411-slh-dsa-shake-256s.in"

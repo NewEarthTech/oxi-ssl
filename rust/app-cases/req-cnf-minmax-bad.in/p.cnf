@@ -1,0 +1,6 @@
+[req]
+distinguished_name = dn
+[dn]
+CN = Name
+CN_min = x
+CN_max = abc

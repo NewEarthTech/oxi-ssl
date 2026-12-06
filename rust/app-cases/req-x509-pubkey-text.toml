@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["req", "-new", "-key", "keys/ML-DSA-44.pem", "-subj", "/CN=pq", "-x509", "-sigopt", "deterministic:1", "-set_serial", "3", "-not_before", "20260101000000Z", "-not_after", "20360101000000Z", "-pubkey", "-text", "-subject"]
+status.code = 0
+fs.sandbox = true

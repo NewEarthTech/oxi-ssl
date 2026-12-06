@@ -1,0 +1,9 @@
+Certificate Request:
+    Data:
+        Version: 1 (0x0)
+        Subject: DC=org, DC=OpenSSL, CN=John Doe + UID=123456, O=a/b
+        Attributes:
+            (none)
+            Requested Extensions:
+subject=DC=org, DC=OpenSSL, CN=John Doe + UID=123456, O=a/b
+[..]
