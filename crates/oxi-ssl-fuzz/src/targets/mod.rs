@@ -2,6 +2,7 @@
 
 mod ber;
 mod cli;
+mod cms;
 mod der;
 mod handshake;
 mod keys;
@@ -251,6 +252,26 @@ pub const TARGETS: &[Target] = &[
         memory_mb: 512,
         timeout_ms: 10_000,
         run: x509::run,
+    },
+    Target {
+        name: "cms",
+        about: "CMS and PKCS #7 messages from BER and PEM, written back; their DER rewrite read again; every signer's attributes and signatures checked",
+        format: Format::Der,
+        seeds: &[
+            "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/cms/sign/*/*.der",
+            "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/cms/smime/*/*.der",
+            "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/cms/pkcs7/*.der",
+            "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/cms/other/*.der",
+            "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/cms/crafted/*.der",
+            "crates/oxi-ssl-fuzz/corpus/cms/*",
+        ],
+        generate: no_seeds,
+        invariant: Invariant::RoundTrip,
+        max_len: 1 << 17,
+        files: &[],
+        memory_mb: 512,
+        timeout_ms: 10_000,
+        run: cms::run,
     },
     Target {
         name: "tls-records",
