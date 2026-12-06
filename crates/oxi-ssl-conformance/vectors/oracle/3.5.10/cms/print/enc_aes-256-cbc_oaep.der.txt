@@ -1,0 +1,50 @@
+CMS_ContentInfo: 
+  contentType: pkcs7-envelopedData (1.2.840.113549.1.7.3)
+  d.envelopedData: 
+    version: 0
+    originatorInfo: <ABSENT>
+    recipientInfos:
+      d.ktri: 
+        version: 0
+        d.issuerAndSerialNumber: 
+          issuer:           CN=int
+          serialNumber: 16
+        keyEncryptionAlgorithm: 
+          algorithm: rsaesOaep (1.2.840.113549.1.1.7)
+          parameter: SEQUENCE:
+    0:d=0  hl=2 l=   0 cons: SEQUENCE          
+        encryptedKey: 
+          0000 - 2f 4f d7 58 c9 8d dc 6e-2b f3 86 98 b9 c5 fd   /O.X...n+......
+          000f - 89 09 1e aa 55 77 20 22-e4 17 8c 27 8f e9 c6   ....Uw "...'...
+          001e - 33 39 4e 50 29 0a 9c 5e-f9 2d c2 42 2b da 6b   39NP)..^.-.B+.k
+          002d - 14 d2 ae df 3c a4 5b 7b-27 57 e4 ae 2d 78 9d   ....<.[{'W..-x.
+          003c - 8a 09 52 e5 32 8b 3f f9-a4 ff 98 d1 73 35 f1   ..R.2.?.....s5.
+          004b - b2 ea 00 30 9c 32 13 93-cc f3 4e b1 46 4d 25   ...0.2....N.FM%
+          005a - b3 b3 e8 da d5 aa 59 ae-99 25 be b7 6f 98 a4   ......Y..%..o..
+          0069 - 83 b4 96 bf 2e 60 f9 07-e6 38 58 fc 4f 3b e1   .....`...8X.O;.
+          0078 - d6 b2 5e 1c 70 30 11 bc-4d da e6 3f dd f3 4b   ..^.p0..M..?..K
+          0087 - 68 2f 73 2c 51 67 38 b5-3e 54 1d 63 f9 d5 76   h/s,Qg8.>T.c..v
+          0096 - 53 16 13 99 37 c0 5e 02-37 5b 85 e0 1b 51 e7   S...7.^.7[...Q.
+          00a5 - a1 83 8a f2 ec e8 75 91-9e 62 43 bf d9 dd d6   ......u..bC....
+          00b4 - 74 3a a5 48 94 e1 7b 08-aa cd 16 21 d3 36 84   t:.H..{....!.6.
+          00c3 - cc 7c f0 1e 8f 2a 07 a3-76 f3 0f 31 93 c1 4d   .|...*..v..1..M
+          00d2 - c8 04 e2 5f 5a 34 5c 09-7a 13 eb 54 8e 82 e7   ..._Z4\.z..T...
+          00e1 - 8e 55 50 5c e0 68 32 61-c7 9b c7 f2 7a 4c d3   .UP\.h2a....zL.
+          00f0 - 08 57 ae 71 4b 4b 23 24-e8 89 31 33 d2 a9 d5   .W.qKK#$..13...
+          00ff - 22                                             "
+    encryptedContentInfo: 
+      contentType: pkcs7-data (1.2.840.113549.1.7.1)
+      contentEncryptionAlgorithm: 
+        algorithm: aes-256-cbc (2.16.840.1.101.3.4.1.42)
+        parameter: OCTET STRING:
+          0000 - 3f 69 90 82 00 88 9f 31-0d 1c 6c 8d b4 5a cf   ?i.....1..l..Z.
+          000f - 92                                             .
+      encryptedContent: 
+        0000 - 64 32 54 60 2b b4 53 d1-bb 65 a7 b5 39 03 0b   d2T`+.S..e..9..
+        000f - 16 e7 74 4e 51 92 2e e6-95 ce a4 e0 5e eb 40   ..tNQ.......^.@
+        001e - bf 52 77 1d 25 5d 99 b6-f3 b9 f1 ea 3d 9c 13   .Rw.%]......=..
+        002d - e4 7f bb 70 a7 d2 9b 2f-e6 7e 61 49 85 ac 5e   ...p.../.~aI..^
+        003c - 4e d9 e4 7f fb cb 0d 54-cf e2 f3 47 6f 41 e2   N......T...GoA.
+        004b - e0 52 4f 27 28                                 .RO'(
+    unprotectedAttrs:
+      <ABSENT>

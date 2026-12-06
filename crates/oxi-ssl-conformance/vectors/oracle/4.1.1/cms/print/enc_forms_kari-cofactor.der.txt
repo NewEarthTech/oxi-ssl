@@ -1,0 +1,48 @@
+CMS_ContentInfo: 
+  contentType: pkcs7-envelopedData (1.2.840.113549.1.7.3)
+  d.envelopedData: 
+    version: 2
+    originatorInfo: <ABSENT>
+    recipientInfos:
+      d.kari: 
+        version: 3
+        d.originatorKey: 
+          algorithm: 
+            algorithm: id-ecPublicKey (1.2.840.10045.2.1)
+            parameter: <ABSENT>
+          publicKey:  (0 unused bits)
+            0000 - 04 cc a3 e1 ba 89 5a 05-33 12 04 f2 d2 97   ......Z.3.....
+            000e - bc f7 ae 07 b3 78 ad 29-1a 27 39 39 d6 40   .....x.).'99.@
+            001c - 82 13 ab 41 f4 42 28 b5-59 50 80 0c 9e 54   ...A.B(.YP...T
+            002a - 55 93 ff 67 fd cc 6a 12-84 16 f0 a3 5e aa   U..g..j.....^.
+            0038 - cc 49 9d 57 d8 cb 0b 97-9a                  .I.W.....
+        ukm: <ABSENT>
+        keyEncryptionAlgorithm: 
+          algorithm: dhSinglePass-cofactorDH-sha1kdf-scheme (1.3.133.16.840.63.0.3)
+          parameter: SEQUENCE:
+    0:d=0  hl=2 l=  11 cons: SEQUENCE          
+    2:d=1  hl=2 l=   9 prim:  OBJECT            :id-aes256-wrap
+        recipientEncryptedKeys:
+            d.issuerAndSerialNumber: 
+              issuer:               CN=int
+              serialNumber: 220
+            encryptedKey: 
+              0000 - ea 5a c5 27 f6 72 46 0c-b9 24 69 d5 ca 02   .Z.'.rF..$i...
+              000e - bf 98 c4 da f6 28 87 4d-9e ee e9 be 06 f2   .....(.M......
+              001c - 58 8d 93 05 fc fd 31 74-90 bf a9 17         X.....1t....
+    encryptedContentInfo: 
+      contentType: pkcs7-data (1.2.840.113549.1.7.1)
+      contentEncryptionAlgorithm: 
+        algorithm: aes-256-cbc (2.16.840.1.101.3.4.1.42)
+        parameter: OCTET STRING:
+          0000 - 2c 14 2e a4 77 eb 3b 7b-69 ef fa 6f 0a 0e 56   ,...w.;{i..o..V
+          000f - e7                                             .
+      encryptedContent: 
+        0000 - 53 df d7 a5 2a b0 4f de-80 be 72 fa 93 f4 7c   S...*.O...r...|
+        000f - 41 00 e6 c5 a8 39 49 ad-fb 4c e0 a2 ac 22 d3   A....9I..L...".
+        001e - 08 7c d0 7a 0e 82 1a 4f-ef 82 d0 0b 5c 3d c9   .|.z...O....\=.
+        002d - fa 19 56 c4 d4 a6 7a 11-47 c3 91 b4 13 b2 bb   ..V...z.G......
+        003c - 22 c2 28 7f 72 37 40 3c-21 5c d7 ff 7e 3f b1   ".(.r7@<!\..~?.
+        004b - 30 fb 1b df b5                                 0....
+    unprotectedAttrs:
+      <ABSENT>

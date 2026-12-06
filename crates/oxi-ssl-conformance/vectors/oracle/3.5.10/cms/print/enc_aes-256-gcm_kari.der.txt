@@ -1,0 +1,52 @@
+CMS_ContentInfo: 
+  contentType: id-smime-ct-authEnvelopedData (1.2.840.113549.1.9.16.1.23)
+  d.authEnvelopedData: 
+    version: 0
+    originatorInfo: <ABSENT>
+    recipientInfos:
+      d.kari: 
+        version: 3
+        d.originatorKey: 
+          algorithm: 
+            algorithm: id-ecPublicKey (1.2.840.10045.2.1)
+            parameter: <ABSENT>
+          publicKey:  (0 unused bits)
+            0000 - 04 14 7b 53 ca d0 37 3c-bf 8d d6 18 c3 9e   ..{S..7<......
+            000e - 00 8e e3 e1 dc 83 7c 0a-ec d7 33 11 6d 78   ......|...3.mx
+            001c - ab 6b 6a 4d 45 65 1d 2e-d3 b6 42 3f f9 6c   .kjMEe....B?.l
+            002a - 90 92 fa 28 8b 4b 25 39-27 f4 56 c6 8a 70   ...(.K%9'.V..p
+            0038 - 13 0b d0 8f 21 6b f7 97-0d                  ....!k...
+        ukm: <ABSENT>
+        keyEncryptionAlgorithm: 
+          algorithm: dhSinglePass-stdDH-sha1kdf-scheme (1.3.133.16.840.63.0.2)
+          parameter: SEQUENCE:
+    0:d=0  hl=2 l=  11 cons: SEQUENCE          
+    2:d=1  hl=2 l=   9 prim:  OBJECT            :id-aes256-wrap
+        recipientEncryptedKeys:
+            d.issuerAndSerialNumber: 
+              issuer:               CN=int
+              serialNumber: 220
+            encryptedKey: 
+              0000 - 75 f0 c7 a0 dc e2 cc fd-d9 9c e3 21 12 f8   u..........!..
+              000e - 9a b6 86 d6 65 c8 a7 b2-54 ab da 55 8e 45   ....e...T..U.E
+              001c - a4 a7 e4 57 b6 98 61 d3-34 79 49 d6         ...W..a.4yI.
+    authEncryptedContentInfo: 
+      contentType: pkcs7-data (1.2.840.113549.1.7.1)
+      contentEncryptionAlgorithm: 
+        algorithm: aes-256-gcm (2.16.840.1.101.3.4.1.46)
+        parameter: SEQUENCE:
+    0:d=0  hl=2 l=  17 cons: SEQUENCE          
+    2:d=1  hl=2 l=  12 prim:  OCTET STRING      [HEX DUMP]:DB8144DC0BB94D81A5961550
+   16:d=1  hl=2 l=   1 prim:  INTEGER           :10
+      encryptedContent: 
+        0000 - e5 9e 43 87 cc 71 40 bf-bf 93 c9 d7 b2 4d 7a   ..C..q@......Mz
+        000f - a7 c6 4d bf 31 20 32 6b-d2 1e 8f 25 99 e5 b8   ..M.1 2k...%...
+        001e - e3 ec 2c 0c 36 30 ea ca-36 e8 3a d0 cf 9f e3   ..,.60..6.:....
+        002d - 71 1a dc ff d5 c5 df dc-b3 1f 18 8a 63 91 0c   q...........c..
+        003c - 96 ff 97 0a b6 3f d5 16-                       .....?..
+    authAttrs:
+      <ABSENT>
+    mac: 
+      0000 - 4a 8e 90 78 57 e7 dc 97-43 2e 93 3a 85 33 9c e6   J..xW...C..:.3..
+    unauthAttrs:
+      <ABSENT>

@@ -6,10 +6,12 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use oxi_ssl_asn1::{Class, ObjectIdentifier, Tag, Writer};
+use oxi_ssl_rand::Rng;
+use zeroize::Zeroizing;
 
 use crate::ber::BerReader;
-use crate::enveloped::{DigestedData, EncryptedData, EnvelopedData};
-use crate::{Error, Limits, SignedData, oid};
+use crate::enveloped::{AuthEnvelopedData, DigestedData, EncryptedData, EnvelopedData};
+use crate::{DecryptOptions, DecryptionKey, Error, Limits, SignedData, oid};
 
 /// The PEM label `openssl cms -outform PEM` writes.
 pub const CMS_PEM_LABEL: &str = "CMS";
@@ -24,8 +26,10 @@ pub enum Content {
     Data(Vec<u8>),
     /// `id-signedData`.
     SignedData(Box<SignedData>),
-    /// `id-envelopedData`, read as structure.
+    /// `id-envelopedData`.
     EnvelopedData(Box<EnvelopedData>),
+    /// `id-ct-authEnvelopedData` (RFC 5083).
+    AuthEnvelopedData(Box<AuthEnvelopedData>),
     /// `id-digestedData`.
     DigestedData(Box<DigestedData>),
     /// `id-encryptedData`, read as structure.
@@ -167,6 +171,7 @@ impl ContentInfo {
             Content::Data(_) => oid::DATA,
             Content::SignedData(_) => oid::SIGNED_DATA,
             Content::EnvelopedData(_) => oid::ENVELOPED_DATA,
+            Content::AuthEnvelopedData(_) => oid::AUTH_ENVELOPED_DATA,
             Content::DigestedData(_) => oid::DIGESTED_DATA,
             Content::EncryptedData(_) => oid::ENCRYPTED_DATA,
             Content::Other { content_type, .. } => content_type.clone(),
@@ -183,6 +188,27 @@ impl ContentInfo {
         match &self.content {
             Content::SignedData(signed) => Some(signed),
             _ => None,
+        }
+    }
+
+    /// Decrypts an EnvelopedData or AuthEnvelopedData message with `key`,
+    /// as `openssl cms -decrypt` does: [`EnvelopedData::decrypt`] and
+    /// [`AuthEnvelopedData::decrypt`].
+    ///
+    /// # Errors
+    ///
+    /// [`Error::NotEnveloped`] for another content type, and the errors of
+    /// [`EnvelopedData::decrypt`].
+    pub fn decrypt(
+        &self,
+        key: &DecryptionKey<'_>,
+        options: &DecryptOptions<'_>,
+        rng: &mut dyn Rng,
+    ) -> Result<Zeroizing<Vec<u8>>, Error> {
+        match &self.content {
+            Content::EnvelopedData(enveloped) => enveloped.decrypt(key, options, rng),
+            Content::AuthEnvelopedData(enveloped) => enveloped.decrypt(key, options, rng),
+            _ => Err(Error::NotEnveloped),
         }
     }
 
@@ -233,6 +259,9 @@ fn decode_content(
         }
         t if *t == oid::ENVELOPED_DATA => {
             Content::EnvelopedData(Box::new(EnvelopedData::decode(inner, limits)?))
+        }
+        t if *t == oid::AUTH_ENVELOPED_DATA => {
+            Content::AuthEnvelopedData(Box::new(AuthEnvelopedData::decode(inner, limits)?))
         }
         t if *t == oid::DIGESTED_DATA => {
             Content::DigestedData(Box::new(DigestedData::decode(inner, limits)?))

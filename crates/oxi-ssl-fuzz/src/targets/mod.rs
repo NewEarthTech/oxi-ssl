@@ -318,9 +318,10 @@ pub const TARGETS: &[Target] = &[
     },
     Target {
         name: "cms",
-        about: "CMS and PKCS #7 messages from BER and PEM, written back; their DER rewrite read again; every signer's attributes and signatures checked",
+        about: "CMS and PKCS #7 messages from BER and PEM, written back; their DER rewrite read again and printed; every signer's attributes and signatures checked; every enveloped message decrypted with a KEK, a password, and an ML-KEM, an X25519 and a P-256 key",
         format: Format::Der,
         seeds: &[
+            "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/cms/enc/*/*.der",
             "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/cms/sign/*/*.der",
             "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/cms/smime/*/*.der",
             "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/cms/pkcs7/*.der",

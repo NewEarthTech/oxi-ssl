@@ -1,0 +1,35 @@
+CMS_ContentInfo: 
+  contentType: pkcs7-envelopedData (1.2.840.113549.1.7.3)
+  d.envelopedData: 
+    version: 2
+    originatorInfo: <ABSENT>
+    recipientInfos:
+      d.kekri: 
+        version: 4
+        kekid: 
+          keyIdentifier: 
+            0000 - 01 02                                       ..
+          date: <ABSENT>
+          other: <ABSENT>
+        keyEncryptionAlgorithm: 
+          algorithm: id-aes128-wrap (2.16.840.1.101.3.4.1.5)
+          parameter: <ABSENT>
+        encryptedKey: 
+          0000 - c6 5a 83 96 f4 fb 71 8d-4c 1d cd 3a 2f 70 cf   .Z....q.L..:/p.
+          000f - 91 b5 ba 33 6f 8e 20 0c-e7                     ...3o. ..
+    encryptedContentInfo: 
+      contentType: pkcs7-data (1.2.840.113549.1.7.1)
+      contentEncryptionAlgorithm: 
+        algorithm: aes-128-cbc (2.16.840.1.101.3.4.1.2)
+        parameter: OCTET STRING:
+          0000 - 91 9f 0f 2a 8c 9f be d4-55 ab c7 9a f6 00 37   ...*....U.....7
+          000f - fd                                             .
+      encryptedContent: 
+        0000 - b3 2d 01 93 5a 91 2e 8d-28 17 28 bb b7 2d 10   .-..Z...(.(..-.
+        000f - 52 1a c0 ac 63 8b 39 80-f7 38 f6 eb f4 ed 3a   R...c.9..8....:
+        001e - 55 08 a9 d2 4a 07 a4 c0-2a e0 93 9f d3 16 26   U...J...*.....&
+        002d - 8e 53 59 20 af 7a 1e b0-bd 13 42 b5 ff f2 85   .SY .z....B....
+        003c - 09 48 85 c0 26 79 0f 4a-24 bb 36 ca 5e b8 f4   .H..&y.J$.6.^..
+        004b - 53 ba ab ef 5c                                 S...\
+    unprotectedAttrs:
+      <ABSENT>

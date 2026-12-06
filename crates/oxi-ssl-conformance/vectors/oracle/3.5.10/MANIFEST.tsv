@@ -4896,8 +4896,28 @@ cms/certs/SLH-DSA-SHAKE-256f.pem	openssl x509 -new -set_subject /CN=SLH-DSA-SHAK
 cms/keys/SLH-DSA-SHAKE-256f.pem	the private key of certs/SLH-DSA-SHAKE-256f.pem: genpkey -algorithm SLH-DSA-SHAKE-256f -pkeyopt hexseed:<96 bytes counting up from 111>
 cms/certs/tls.pem	openssl x509 -new -set_subject /CN=tls -set_serial 200 -not_before 20260101000000Z -not_after 20360101000000Z -extensions leaf-tls -CA certs/int.pem; key: PKCS#8 from asn1parse -genconf, prime256v1 private key 00 then 31 bytes counting up from 200
 cms/keys/tls.pem	the private key of certs/tls.pem: PKCS#8 from asn1parse -genconf, prime256v1 private key 00 then 31 bytes counting up from 200
-cms/certs/kem.pem	openssl x509 -new -set_subject /CN=kem -set_serial 210 -not_before 20260101000000Z -not_after 20360101000000Z -extensions leaf-ka -CA certs/int.pem; key: genpkey -algorithm ML-KEM-768 -pkeyopt hexseed:<64 bytes counting up from 210>
+cms/certs/kem.pem	openssl x509 -new -set_subject /CN=kem -set_serial 210 -not_before 20260101000000Z -not_after 20360101000000Z -extensions leaf-kem -CA certs/int.pem; key: genpkey -algorithm ML-KEM-768 -pkeyopt hexseed:<64 bytes counting up from 210>
 cms/certs/ecdh.pem	openssl x509 -new -set_subject /CN=ecdh -set_serial 220 -not_before 20260101000000Z -not_after 20360101000000Z -extensions leaf-ka -CA certs/int.pem; key: PKCS#8 from asn1parse -genconf, prime256v1 private key 00 then 31 bytes counting up from 220
+cms/certs/rsa2.pem	openssl x509 -new -set_subject /CN=rsa2 -set_serial 221 -not_before 20260101000000Z -not_after 20360101000000Z -extensions leaf-rsa -CA certs/int.pem; key: genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 (a new key each run)
+cms/certs/ecdh2.pem	openssl x509 -new -set_subject /CN=ecdh2 -set_serial 222 -not_before 20260101000000Z -not_after 20360101000000Z -extensions leaf-ka -CA certs/int.pem; key: PKCS#8 from asn1parse -genconf, prime256v1 private key 00 then 31 bytes counting up from 222
+cms/certs/p384.pem	openssl x509 -new -set_subject /CN=p384 -set_serial 223 -not_before 20260101000000Z -not_after 20360101000000Z -extensions leaf-ka -CA certs/int.pem; key: PKCS#8 from asn1parse -genconf, secp384r1 private key 00 then 47 bytes counting up from 223
+cms/certs/p521.pem	openssl x509 -new -set_subject /CN=p521 -set_serial 224 -not_before 20260101000000Z -not_after 20360101000000Z -extensions leaf-ka -CA certs/int.pem; key: PKCS#8 from asn1parse -genconf, secp521r1 private key 00 then 65 bytes counting up from 224
+cms/certs/x25519.pem	openssl x509 -new -set_subject /CN=x25519 -set_serial 225 -not_before 20260101000000Z -not_after 20360101000000Z -extensions leaf-ka -CA certs/int.pem; key: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 225
+cms/certs/x448.pem	openssl x509 -new -set_subject /CN=x448 -set_serial 226 -not_before 20260101000000Z -not_after 20360101000000Z -extensions leaf-ka -CA certs/int.pem; key: PKCS#8 from asn1parse -genconf, private key 56 bytes counting up from 226
+cms/certs/kem512.pem	openssl x509 -new -set_subject /CN=kem512 -set_serial 227 -not_before 20260101000000Z -not_after 20360101000000Z -extensions leaf-kem -CA certs/int.pem; key: genpkey -algorithm ML-KEM-512 -pkeyopt hexseed:<64 bytes counting up from 227>
+cms/certs/kem1024.pem	openssl x509 -new -set_subject /CN=kem1024 -set_serial 228 -not_before 20260101000000Z -not_after 20360101000000Z -extensions leaf-kem -CA certs/int.pem; key: genpkey -algorithm ML-KEM-1024 -pkeyopt hexseed:<64 bytes counting up from 228>
+cms/certs/kem2.pem	openssl x509 -new -set_subject /CN=kem2 -set_serial 229 -not_before 20260101000000Z -not_after 20360101000000Z -extensions leaf-kem -CA certs/int.pem; key: genpkey -algorithm ML-KEM-768 -pkeyopt hexseed:<64 bytes counting up from 229>
+cms/keys/kem.pem	the private key of certs/kem.pem: genpkey -algorithm ML-KEM-768 -pkeyopt hexseed:<64 bytes counting up from 210>
+cms/keys/ecdh.pem	the private key of certs/ecdh.pem: PKCS#8 from asn1parse -genconf, prime256v1 private key 00 then 31 bytes counting up from 220
+cms/keys/rsa2.pem	the private key of certs/rsa2.pem: genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 (a new key each run)
+cms/keys/ecdh2.pem	the private key of certs/ecdh2.pem: PKCS#8 from asn1parse -genconf, prime256v1 private key 00 then 31 bytes counting up from 222
+cms/keys/p384.pem	the private key of certs/p384.pem: PKCS#8 from asn1parse -genconf, secp384r1 private key 00 then 47 bytes counting up from 223
+cms/keys/p521.pem	the private key of certs/p521.pem: PKCS#8 from asn1parse -genconf, secp521r1 private key 00 then 65 bytes counting up from 224
+cms/keys/x25519.pem	the private key of certs/x25519.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 225
+cms/keys/x448.pem	the private key of certs/x448.pem: PKCS#8 from asn1parse -genconf, private key 56 bytes counting up from 226
+cms/keys/kem512.pem	the private key of certs/kem512.pem: genpkey -algorithm ML-KEM-512 -pkeyopt hexseed:<64 bytes counting up from 227>
+cms/keys/kem1024.pem	the private key of certs/kem1024.pem: genpkey -algorithm ML-KEM-1024 -pkeyopt hexseed:<64 bytes counting up from 228>
+cms/keys/kem2.pem	the private key of certs/kem2.pem: genpkey -algorithm ML-KEM-768 -pkeyopt hexseed:<64 bytes counting up from 229>
 cms/certs/crl.pem	openssl ca -gencrl -cert certs/int.pem -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z (no revoked certificates)
 cms/sign/RSA/detached.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -signer certs/RSA.pem -inkey keys/RSA.pem -certfile certs/int.pem
 cms/sign/RSA/attached.der	openssl cms -sign -binary -in inputs/msg.txt -outform DER -nodetach -signer certs/RSA.pem -inkey keys/RSA.pem -certfile certs/int.pem
@@ -5069,6 +5089,84 @@ cms/other/enveloped-kekri.der	openssl cms -encrypt -binary -in inputs/msg.txt -s
 cms/other/enveloped-pwri.der	openssl cms -encrypt -binary -in inputs/msg.txt -pwri_password fixture -outform DER
 cms/other/enveloped-stream.der	openssl cms -encrypt -binary -stream -in inputs/big.txt -recip certs/RSA.pem -outform DER
 cms/other/pkcs7-enveloped.der	openssl smime -encrypt -binary -in inputs/msg.txt -outform DER certs/RSA.pem
+cms/enc/aes-128-cbc/ktri.der	openssl cms -encrypt -binary -in inputs/msg.txt -outform DER -aes-128-cbc -recip certs/RSA.pem
+cms/enc/aes-128-cbc/oaep.der	openssl cms -encrypt -binary -in inputs/msg.txt -outform DER -aes-128-cbc -recip certs/RSA.pem -keyopt rsa_padding_mode:oaep
+cms/enc/aes-128-cbc/kari.der	openssl cms -encrypt -binary -in inputs/msg.txt -outform DER -aes-128-cbc -recip certs/ecdh.pem
+cms/enc/aes-128-cbc/kek.der	openssl cms -encrypt -binary -in inputs/msg.txt -outform DER -aes-128-cbc -secretkey 000102030405060708090a0b0c0d0e0f -secretkeyid 0102
+cms/enc/aes-128-cbc/pwri.der	openssl cms -encrypt -binary -in inputs/msg.txt -outform DER -aes-128-cbc -pwri_password fixture
+cms/enc/aes-192-cbc/ktri.der	openssl cms -encrypt -binary -in inputs/msg.txt -outform DER -aes-192-cbc -recip certs/RSA.pem
+cms/enc/aes-192-cbc/oaep.der	openssl cms -encrypt -binary -in inputs/msg.txt -outform DER -aes-192-cbc -recip certs/RSA.pem -keyopt rsa_padding_mode:oaep
+cms/enc/aes-192-cbc/kari.der	openssl cms -encrypt -binary -in inputs/msg.txt -outform DER -aes-192-cbc -recip certs/ecdh.pem
+cms/enc/aes-192-cbc/kek.der	openssl cms -encrypt -binary -in inputs/msg.txt -outform DER -aes-192-cbc -secretkey 000102030405060708090a0b0c0d0e0f -secretkeyid 0102
+cms/enc/aes-192-cbc/pwri.der	openssl cms -encrypt -binary -in inputs/msg.txt -outform DER -aes-192-cbc -pwri_password fixture
+cms/enc/aes-256-cbc/ktri.der	openssl cms -encrypt -binary -in inputs/msg.txt -outform DER -aes-256-cbc -recip certs/RSA.pem
+cms/enc/aes-256-cbc/oaep.der	openssl cms -encrypt -binary -in inputs/msg.txt -outform DER -aes-256-cbc -recip certs/RSA.pem -keyopt rsa_padding_mode:oaep
+cms/enc/aes-256-cbc/kari.der	openssl cms -encrypt -binary -in inputs/msg.txt -outform DER -aes-256-cbc -recip certs/ecdh.pem
+cms/enc/aes-256-cbc/kek.der	openssl cms -encrypt -binary -in inputs/msg.txt -outform DER -aes-256-cbc -secretkey 000102030405060708090a0b0c0d0e0f -secretkeyid 0102
+cms/enc/aes-256-cbc/pwri.der	openssl cms -encrypt -binary -in inputs/msg.txt -outform DER -aes-256-cbc -pwri_password fixture
+cms/enc/des-ede3-cbc/ktri.der	openssl cms -encrypt -binary -in inputs/msg.txt -outform DER -des-ede3-cbc -recip certs/RSA.pem
+cms/enc/des-ede3-cbc/oaep.der	openssl cms -encrypt -binary -in inputs/msg.txt -outform DER -des-ede3-cbc -recip certs/RSA.pem -keyopt rsa_padding_mode:oaep
+cms/enc/des-ede3-cbc/kari.der	openssl cms -encrypt -binary -in inputs/msg.txt -outform DER -des-ede3-cbc -recip certs/ecdh.pem
+cms/enc/des-ede3-cbc/kek.der	openssl cms -encrypt -binary -in inputs/msg.txt -outform DER -des-ede3-cbc -secretkey 000102030405060708090a0b0c0d0e0f -secretkeyid 0102
+cms/enc/des-ede3-cbc/pwri.der	openssl cms -encrypt -binary -in inputs/msg.txt -outform DER -des-ede3-cbc -pwri_password fixture
+cms/enc/aes-128-gcm/ktri.der	openssl cms -encrypt -binary -in inputs/msg.txt -outform DER -aes-128-gcm -recip certs/RSA.pem
+cms/enc/aes-128-gcm/oaep.der	openssl cms -encrypt -binary -in inputs/msg.txt -outform DER -aes-128-gcm -recip certs/RSA.pem -keyopt rsa_padding_mode:oaep
+cms/enc/aes-128-gcm/kari.der	openssl cms -encrypt -binary -in inputs/msg.txt -outform DER -aes-128-gcm -recip certs/ecdh.pem
+cms/enc/aes-128-gcm/kek.der	openssl cms -encrypt -binary -in inputs/msg.txt -outform DER -aes-128-gcm -secretkey 000102030405060708090a0b0c0d0e0f -secretkeyid 0102
+cms/enc/aes-192-gcm/ktri.der	openssl cms -encrypt -binary -in inputs/msg.txt -outform DER -aes-192-gcm -recip certs/RSA.pem
+cms/enc/aes-192-gcm/oaep.der	openssl cms -encrypt -binary -in inputs/msg.txt -outform DER -aes-192-gcm -recip certs/RSA.pem -keyopt rsa_padding_mode:oaep
+cms/enc/aes-192-gcm/kari.der	openssl cms -encrypt -binary -in inputs/msg.txt -outform DER -aes-192-gcm -recip certs/ecdh.pem
+cms/enc/aes-192-gcm/kek.der	openssl cms -encrypt -binary -in inputs/msg.txt -outform DER -aes-192-gcm -secretkey 000102030405060708090a0b0c0d0e0f -secretkeyid 0102
+cms/enc/aes-256-gcm/ktri.der	openssl cms -encrypt -binary -in inputs/msg.txt -outform DER -aes-256-gcm -recip certs/RSA.pem
+cms/enc/aes-256-gcm/oaep.der	openssl cms -encrypt -binary -in inputs/msg.txt -outform DER -aes-256-gcm -recip certs/RSA.pem -keyopt rsa_padding_mode:oaep
+cms/enc/aes-256-gcm/kari.der	openssl cms -encrypt -binary -in inputs/msg.txt -outform DER -aes-256-gcm -recip certs/ecdh.pem
+cms/enc/aes-256-gcm/kek.der	openssl cms -encrypt -binary -in inputs/msg.txt -outform DER -aes-256-gcm -secretkey 000102030405060708090a0b0c0d0e0f -secretkeyid 0102
+cms/enc/forms/ktri-keyid.der	openssl cms -encrypt -binary -in inputs/msg.txt -outform DER -keyid -recip certs/RSA.pem
+cms/enc/forms/oaep-params.der	openssl cms -encrypt -binary -in inputs/msg.txt -outform DER -recip certs/RSA.pem -keyopt rsa_padding_mode:oaep -keyopt rsa_oaep_md:sha256 -keyopt rsa_mgf1_md:sha384 -keyopt rsa_oaep_label:0102030405
+cms/enc/forms/oaep-keyid.der	openssl cms -encrypt -binary -in inputs/msg.txt -outform DER -keyid -recip certs/RSA.pem -keyopt rsa_padding_mode:oaep -keyopt rsa_oaep_md:sha512
+cms/enc/forms/ktri-two.der	openssl cms -encrypt -binary -in inputs/msg.txt -outform DER -recip certs/rsa2.pem -recip certs/RSA.pem
+cms/enc/forms/oaep-two.der	openssl cms -encrypt -binary -in inputs/msg.txt -outform DER -recip certs/rsa2.pem -keyopt rsa_padding_mode:oaep -recip certs/RSA.pem -keyopt rsa_padding_mode:oaep
+cms/enc/forms/kari-keyid.der	openssl cms -encrypt -binary -in inputs/msg.txt -outform DER -keyid -recip certs/ecdh.pem
+cms/enc/forms/kari-p384.der	openssl cms -encrypt -binary -in inputs/msg.txt -outform DER -recip certs/p384.pem
+cms/enc/forms/kari-p521.der	openssl cms -encrypt -binary -in inputs/msg.txt -outform DER -recip certs/p521.pem
+cms/enc/forms/kari-sha224.der	openssl cms -encrypt -binary -in inputs/msg.txt -outform DER -recip certs/ecdh.pem -keyopt ecdh_kdf_md:sha224
+cms/enc/forms/kari-sha256.der	openssl cms -encrypt -binary -in inputs/msg.txt -outform DER -recip certs/ecdh.pem -keyopt ecdh_kdf_md:sha256
+cms/enc/forms/kari-sha384.der	openssl cms -encrypt -binary -in inputs/msg.txt -outform DER -recip certs/ecdh.pem -keyopt ecdh_kdf_md:sha384
+cms/enc/forms/kari-sha512.der	openssl cms -encrypt -binary -in inputs/msg.txt -outform DER -recip certs/ecdh.pem -keyopt ecdh_kdf_md:sha512
+cms/enc/forms/kari-cofactor.der	openssl cms -encrypt -binary -in inputs/msg.txt -outform DER -recip certs/ecdh.pem -keyopt ecdh_cofactor_mode:1
+cms/enc/forms/kari-aes128-wrap.der	openssl cms -encrypt -binary -in inputs/msg.txt -outform DER -recip certs/ecdh.pem -aes128-wrap
+cms/enc/forms/kari-aes192-wrap.der	openssl cms -encrypt -binary -in inputs/msg.txt -outform DER -recip certs/ecdh.pem -aes192-wrap
+cms/enc/forms/kari-wrap-pad.der	openssl cms -encrypt -binary -in inputs/msg.txt -outform DER -recip certs/ecdh.pem -wrap id-aes256-wrap-pad
+cms/enc/forms/kari-two.der	openssl cms -encrypt -binary -in inputs/msg.txt -outform DER -recip certs/ecdh2.pem -recip certs/ecdh.pem
+cms/enc/forms/kek-192.der	openssl cms -encrypt -binary -in inputs/msg.txt -outform DER -secretkey 000102030405060708090a0b0c0d0e0f1011121314151617 -secretkeyid 0102
+cms/enc/forms/kek-256.der	openssl cms -encrypt -binary -in inputs/msg.txt -outform DER -secretkey 000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f -secretkeyid 0102
+cms/enc/forms/ktri-stream.der	openssl cms -encrypt -binary -in inputs/big.txt -outform DER -stream -recip certs/RSA.pem
+cms/enc/forms/kari-stream.der	openssl cms -encrypt -binary -in inputs/big.txt -outform DER -stream -recip certs/ecdh.pem
+cms/enc/forms/pwri-stream.der	openssl cms -encrypt -binary -in inputs/big.txt -outform DER -stream -pwri_password fixture
+cms/enc/forms/gcm-stream.der	openssl cms -encrypt -binary -in inputs/big.txt -outform DER -stream -aes-128-gcm -recip certs/RSA.pem
+cms/enc/smime/default.der	openssl smime -encrypt -binary -in inputs/msg.txt -outform DER certs/RSA.pem
+cms/enc/smime/aes128.der	openssl smime -encrypt -binary -in inputs/msg.txt -outform DER -aes128 certs/RSA.pem
+cms/enc/smime/des3.der	openssl smime -encrypt -binary -in inputs/msg.txt -outform DER -des3 certs/RSA.pem
+cms/enc/smime/two.der	openssl smime -encrypt -binary -in inputs/msg.txt -outform DER certs/rsa2.pem certs/RSA.pem
+cms/enc/smime/default.pem	openssl smime -encrypt -binary -in inputs/msg.txt -outform PEM certs/RSA.pem
+cms/enc/smime/stream.der	openssl smime -encrypt -binary -in inputs/big.txt -outform DER -stream certs/RSA.pem
+cms/enc/crafted/cbc-last-byte.der	enc/aes-256-cbc/ktri.der with the last ciphertext byte changed
+cms/enc/crafted/cbc-padding.der	enc/aes-256-cbc/ktri.der with the padding length changed through the block before the last
+cms/enc/crafted/cbc-no-content.der	enc/aes-256-cbc/ktri.der with the encryptedContent left out
+cms/enc/crafted/cbc-no-content.bin	the ciphertext enc/crafted/cbc-no-content.der leaves out
+cms/enc/crafted/cbc-iv-short.der	enc/aes-256-cbc/ktri.der with an 8-byte IV
+cms/enc/crafted/cipher-unknown.der	enc/aes-256-cbc/ktri.der with the content cipher 1.2.3.4
+cms/enc/crafted/ktri-key.der	enc/aes-256-cbc/ktri.der with the first byte of the encrypted key changed
+cms/enc/crafted/oaep-key.der	enc/aes-256-cbc/oaep.der with the first byte of the encrypted key changed
+cms/enc/crafted/kari-key.der	enc/aes-256-cbc/kari.der with the first byte of the wrapped key changed
+cms/enc/crafted/kek-key.der	enc/aes-256-cbc/kek.der with the first byte of the wrapped key changed
+cms/enc/crafted/pwri-key.der	enc/aes-256-cbc/pwri.der with the first byte of the wrapped key changed
+cms/enc/crafted/kari-point.der	enc/aes-256-cbc/kari.der with a byte of the ephemeral public key changed
+cms/enc/crafted/ktri-issuer-case.der	enc/aes-256-cbc/ktri.der with the recipient's issuer CN=int written as the PrintableString INT
+cms/enc/crafted/gcm-tag.der	enc/aes-128-gcm/ktri.der with the last tag byte changed
+cms/enc/crafted/gcm-ciphertext.der	enc/aes-128-gcm/ktri.der with the first ciphertext byte changed
+cms/enc/crafted/gcm-icvlen.der	enc/aes-128-gcm/ktri.der with aes-ICVlen 12 for its 16-byte tag
+cms/enc/crafted/gcm-mac4.der	enc/aes-128-gcm/ktri.der with its tag cut to the first 4 bytes
 cms/crafted/no-message-digest.der	sign/ED25519/attached.der with no messageDigest attribute, signed again with openssl pkeyutl -sign -rawin
 cms/crafted/no-content-type.der	sign/ED25519/attached.der with no contentType attribute, signed again with openssl pkeyutl -sign -rawin
 cms/crafted/message-digest-short.der	sign/ED25519/attached.der with a 32-byte messageDigest, signed again with openssl pkeyutl -sign -rawin
@@ -5085,8 +5183,211 @@ cms/crafted/countersignature-unsigned.der	sign/ED25519/attached.der with an empt
 cms/crafted/unknown-twice.der	sign/ED25519/attached.der with an unknown attribute twice, signed again with openssl pkeyutl -sign -rawin
 cms/crafted/attributes-unsorted.der	sign/ED25519/attached.der with the signed attributes sent in reverse DER order, signed in DER order, signed again with openssl pkeyutl -sign -rawin
 cms/crafted/attributes-indefinite.der	sign/ED25519/attached.der with the signed attributes sent with an indefinite length, signed again with openssl pkeyutl -sign -rawin
+cms/crafted/algorithm-protection.der	sign/ED25519/attached.der with a CMS algorithm protection attribute naming the signer's algorithms, signed again with openssl pkeyutl -sign -rawin
+cms/crafted/algorithm-protection-null.der	sign/ED25519/attached.der with a CMS algorithm protection attribute naming the signer's digest with NULL parameters, signed again with openssl pkeyutl -sign -rawin
+cms/crafted/algorithm-protection-digest.der	sign/ED25519/attached.der with a CMS algorithm protection attribute naming SHA-256, not SHA-512, signed again with openssl pkeyutl -sign -rawin
+cms/crafted/algorithm-protection-signature.der	sign/ED25519/attached.der with a CMS algorithm protection attribute naming Ed448, not Ed25519, signed again with openssl pkeyutl -sign -rawin
+cms/crafted/algorithm-protection-mac.der	sign/ED25519/attached.der with a CMS algorithm protection attribute naming a MAC algorithm, not the signature algorithm, signed again with openssl pkeyutl -sign -rawin
+cms/crafted/algorithm-protection-two-values.der	sign/ED25519/attached.der with a CMS algorithm protection attribute with two values, signed again with openssl pkeyutl -sign -rawin
+cms/crafted/algorithm-protection-unsigned.der	sign/ED25519/attached.der with a CMS algorithm protection attribute among unsigned attributes, signed again with openssl pkeyutl -sign -rawin
 cms/crafted/cades-wrong-hash.der	sign/ED25519/cades.der with the first byte of the signingCertificateV2 certificate hash changed, signed again with openssl pkeyutl -sign -rawin
+cms/crafted/sid-issuer-case.der	sign/ED25519/attached.der with the signer's issuer CN=int written as the PrintableString INT
 cms/crafted/bad-signature.der	sign/ED25519/attached.der with the last signature byte changed
 cms/crafted/bad-content.der	sign/ED25519/attached.der with one byte of the eContent changed
+cms/print/crafted_algorithm-protection-digest.der.txt	openssl cms -cmsout -print -inform DER -in crafted/algorithm-protection-digest.der
+cms/print/crafted_algorithm-protection-mac.der.txt	openssl cms -cmsout -print -inform DER -in crafted/algorithm-protection-mac.der
+cms/print/crafted_algorithm-protection-null.der.txt	openssl cms -cmsout -print -inform DER -in crafted/algorithm-protection-null.der
+cms/print/crafted_algorithm-protection-signature.der.txt	openssl cms -cmsout -print -inform DER -in crafted/algorithm-protection-signature.der
+cms/print/crafted_algorithm-protection-two-values.der.txt	openssl cms -cmsout -print -inform DER -in crafted/algorithm-protection-two-values.der
+cms/print/crafted_algorithm-protection-unsigned.der.txt	openssl cms -cmsout -print -inform DER -in crafted/algorithm-protection-unsigned.der
+cms/print/crafted_algorithm-protection.der.txt	openssl cms -cmsout -print -inform DER -in crafted/algorithm-protection.der
+cms/print/crafted_attributes-indefinite.der.txt	openssl cms -cmsout -print -inform DER -in crafted/attributes-indefinite.der
+cms/print/crafted_attributes-unsorted.der.txt	openssl cms -cmsout -print -inform DER -in crafted/attributes-unsorted.der
+cms/print/crafted_bad-content.der.txt	openssl cms -cmsout -print -inform DER -in crafted/bad-content.der
+cms/print/crafted_bad-signature.der.txt	openssl cms -cmsout -print -inform DER -in crafted/bad-signature.der
+cms/print/crafted_cades-wrong-hash.der.txt	openssl cms -cmsout -print -inform DER -in crafted/cades-wrong-hash.der
+cms/print/crafted_content-type-other.der.txt	openssl cms -cmsout -print -inform DER -in crafted/content-type-other.der
+cms/print/crafted_content-type-unsigned.der.txt	openssl cms -cmsout -print -inform DER -in crafted/content-type-unsigned.der
+cms/print/crafted_countersignature-signed.der.txt	openssl cms -cmsout -print -inform DER -in crafted/countersignature-signed.der
+cms/print/crafted_countersignature-unsigned.der.txt	openssl cms -cmsout -print -inform DER -in crafted/countersignature-unsigned.der
+cms/print/crafted_message-digest-short.der.txt	openssl cms -cmsout -print -inform DER -in crafted/message-digest-short.der
+cms/print/crafted_message-digest-twice.der.txt	openssl cms -cmsout -print -inform DER -in crafted/message-digest-twice.der
+cms/print/crafted_message-digest-two-values.der.txt	openssl cms -cmsout -print -inform DER -in crafted/message-digest-two-values.der
+cms/print/crafted_message-digest-utf8.der.txt	openssl cms -cmsout -print -inform DER -in crafted/message-digest-utf8.der
+cms/print/crafted_no-content-type.der.txt	openssl cms -cmsout -print -inform DER -in crafted/no-content-type.der
+cms/print/crafted_no-message-digest.der.txt	openssl cms -cmsout -print -inform DER -in crafted/no-message-digest.der
+cms/print/crafted_sid-issuer-case.der.txt	openssl cms -cmsout -print -inform DER -in crafted/sid-issuer-case.der
+cms/print/crafted_signing-time-generalized.der.txt	openssl cms -cmsout -print -inform DER -in crafted/signing-time-generalized.der
+cms/print/crafted_signing-time-twice.der.txt	openssl cms -cmsout -print -inform DER -in crafted/signing-time-twice.der
+cms/print/crafted_signing-time-two-values.der.txt	openssl cms -cmsout -print -inform DER -in crafted/signing-time-two-values.der
+cms/print/crafted_unknown-twice.der.txt	openssl cms -cmsout -print -inform DER -in crafted/unknown-twice.der
+cms/print/enc_aes-128-cbc_kari.der.txt	openssl cms -cmsout -print -inform DER -in enc/aes-128-cbc/kari.der
+cms/print/enc_aes-128-cbc_kek.der.txt	openssl cms -cmsout -print -inform DER -in enc/aes-128-cbc/kek.der
+cms/print/enc_aes-128-cbc_ktri.der.txt	openssl cms -cmsout -print -inform DER -in enc/aes-128-cbc/ktri.der
+cms/print/enc_aes-128-cbc_oaep.der.txt	openssl cms -cmsout -print -inform DER -in enc/aes-128-cbc/oaep.der
+cms/print/enc_aes-128-cbc_pwri.der.txt	openssl cms -cmsout -print -inform DER -in enc/aes-128-cbc/pwri.der
+cms/print/enc_aes-128-gcm_kari.der.txt	openssl cms -cmsout -print -inform DER -in enc/aes-128-gcm/kari.der
+cms/print/enc_aes-128-gcm_kek.der.txt	openssl cms -cmsout -print -inform DER -in enc/aes-128-gcm/kek.der
+cms/print/enc_aes-128-gcm_ktri.der.txt	openssl cms -cmsout -print -inform DER -in enc/aes-128-gcm/ktri.der
+cms/print/enc_aes-128-gcm_oaep.der.txt	openssl cms -cmsout -print -inform DER -in enc/aes-128-gcm/oaep.der
+cms/print/enc_aes-192-cbc_kari.der.txt	openssl cms -cmsout -print -inform DER -in enc/aes-192-cbc/kari.der
+cms/print/enc_aes-192-cbc_kek.der.txt	openssl cms -cmsout -print -inform DER -in enc/aes-192-cbc/kek.der
+cms/print/enc_aes-192-cbc_ktri.der.txt	openssl cms -cmsout -print -inform DER -in enc/aes-192-cbc/ktri.der
+cms/print/enc_aes-192-cbc_oaep.der.txt	openssl cms -cmsout -print -inform DER -in enc/aes-192-cbc/oaep.der
+cms/print/enc_aes-192-cbc_pwri.der.txt	openssl cms -cmsout -print -inform DER -in enc/aes-192-cbc/pwri.der
+cms/print/enc_aes-192-gcm_kari.der.txt	openssl cms -cmsout -print -inform DER -in enc/aes-192-gcm/kari.der
+cms/print/enc_aes-192-gcm_kek.der.txt	openssl cms -cmsout -print -inform DER -in enc/aes-192-gcm/kek.der
+cms/print/enc_aes-192-gcm_ktri.der.txt	openssl cms -cmsout -print -inform DER -in enc/aes-192-gcm/ktri.der
+cms/print/enc_aes-192-gcm_oaep.der.txt	openssl cms -cmsout -print -inform DER -in enc/aes-192-gcm/oaep.der
+cms/print/enc_aes-256-cbc_kari.der.txt	openssl cms -cmsout -print -inform DER -in enc/aes-256-cbc/kari.der
+cms/print/enc_aes-256-cbc_kek.der.txt	openssl cms -cmsout -print -inform DER -in enc/aes-256-cbc/kek.der
+cms/print/enc_aes-256-cbc_ktri.der.txt	openssl cms -cmsout -print -inform DER -in enc/aes-256-cbc/ktri.der
+cms/print/enc_aes-256-cbc_oaep.der.txt	openssl cms -cmsout -print -inform DER -in enc/aes-256-cbc/oaep.der
+cms/print/enc_aes-256-cbc_pwri.der.txt	openssl cms -cmsout -print -inform DER -in enc/aes-256-cbc/pwri.der
+cms/print/enc_aes-256-gcm_kari.der.txt	openssl cms -cmsout -print -inform DER -in enc/aes-256-gcm/kari.der
+cms/print/enc_aes-256-gcm_kek.der.txt	openssl cms -cmsout -print -inform DER -in enc/aes-256-gcm/kek.der
+cms/print/enc_aes-256-gcm_ktri.der.txt	openssl cms -cmsout -print -inform DER -in enc/aes-256-gcm/ktri.der
+cms/print/enc_aes-256-gcm_oaep.der.txt	openssl cms -cmsout -print -inform DER -in enc/aes-256-gcm/oaep.der
+cms/print/enc_crafted_cbc-iv-short.der.txt	openssl cms -cmsout -print -inform DER -in enc/crafted/cbc-iv-short.der
+cms/print/enc_crafted_cbc-last-byte.der.txt	openssl cms -cmsout -print -inform DER -in enc/crafted/cbc-last-byte.der
+cms/print/enc_crafted_cbc-no-content.der.txt	openssl cms -cmsout -print -inform DER -in enc/crafted/cbc-no-content.der
+cms/print/enc_crafted_cbc-padding.der.txt	openssl cms -cmsout -print -inform DER -in enc/crafted/cbc-padding.der
+cms/print/enc_crafted_cipher-unknown.der.txt	openssl cms -cmsout -print -inform DER -in enc/crafted/cipher-unknown.der
+cms/print/enc_crafted_gcm-ciphertext.der.txt	openssl cms -cmsout -print -inform DER -in enc/crafted/gcm-ciphertext.der
+cms/print/enc_crafted_gcm-icvlen.der.txt	openssl cms -cmsout -print -inform DER -in enc/crafted/gcm-icvlen.der
+cms/print/enc_crafted_gcm-mac4.der.txt	openssl cms -cmsout -print -inform DER -in enc/crafted/gcm-mac4.der
+cms/print/enc_crafted_gcm-tag.der.txt	openssl cms -cmsout -print -inform DER -in enc/crafted/gcm-tag.der
+cms/print/enc_crafted_kari-key.der.txt	openssl cms -cmsout -print -inform DER -in enc/crafted/kari-key.der
+cms/print/enc_crafted_kari-point.der.txt	openssl cms -cmsout -print -inform DER -in enc/crafted/kari-point.der
+cms/print/enc_crafted_kek-key.der.txt	openssl cms -cmsout -print -inform DER -in enc/crafted/kek-key.der
+cms/print/enc_crafted_ktri-issuer-case.der.txt	openssl cms -cmsout -print -inform DER -in enc/crafted/ktri-issuer-case.der
+cms/print/enc_crafted_ktri-key.der.txt	openssl cms -cmsout -print -inform DER -in enc/crafted/ktri-key.der
+cms/print/enc_crafted_oaep-key.der.txt	openssl cms -cmsout -print -inform DER -in enc/crafted/oaep-key.der
+cms/print/enc_crafted_pwri-key.der.txt	openssl cms -cmsout -print -inform DER -in enc/crafted/pwri-key.der
+cms/print/enc_des-ede3-cbc_kari.der.txt	openssl cms -cmsout -print -inform DER -in enc/des-ede3-cbc/kari.der
+cms/print/enc_des-ede3-cbc_kek.der.txt	openssl cms -cmsout -print -inform DER -in enc/des-ede3-cbc/kek.der
+cms/print/enc_des-ede3-cbc_ktri.der.txt	openssl cms -cmsout -print -inform DER -in enc/des-ede3-cbc/ktri.der
+cms/print/enc_des-ede3-cbc_oaep.der.txt	openssl cms -cmsout -print -inform DER -in enc/des-ede3-cbc/oaep.der
+cms/print/enc_des-ede3-cbc_pwri.der.txt	openssl cms -cmsout -print -inform DER -in enc/des-ede3-cbc/pwri.der
+cms/print/enc_forms_gcm-stream.der.txt	openssl cms -cmsout -print -inform DER -in enc/forms/gcm-stream.der
+cms/print/enc_forms_kari-aes128-wrap.der.txt	openssl cms -cmsout -print -inform DER -in enc/forms/kari-aes128-wrap.der
+cms/print/enc_forms_kari-aes192-wrap.der.txt	openssl cms -cmsout -print -inform DER -in enc/forms/kari-aes192-wrap.der
+cms/print/enc_forms_kari-cofactor.der.txt	openssl cms -cmsout -print -inform DER -in enc/forms/kari-cofactor.der
+cms/print/enc_forms_kari-keyid.der.txt	openssl cms -cmsout -print -inform DER -in enc/forms/kari-keyid.der
+cms/print/enc_forms_kari-p384.der.txt	openssl cms -cmsout -print -inform DER -in enc/forms/kari-p384.der
+cms/print/enc_forms_kari-p521.der.txt	openssl cms -cmsout -print -inform DER -in enc/forms/kari-p521.der
+cms/print/enc_forms_kari-sha224.der.txt	openssl cms -cmsout -print -inform DER -in enc/forms/kari-sha224.der
+cms/print/enc_forms_kari-sha256.der.txt	openssl cms -cmsout -print -inform DER -in enc/forms/kari-sha256.der
+cms/print/enc_forms_kari-sha384.der.txt	openssl cms -cmsout -print -inform DER -in enc/forms/kari-sha384.der
+cms/print/enc_forms_kari-sha512.der.txt	openssl cms -cmsout -print -inform DER -in enc/forms/kari-sha512.der
+cms/print/enc_forms_kari-stream.der.txt	openssl cms -cmsout -print -inform DER -in enc/forms/kari-stream.der
+cms/print/enc_forms_kari-two.der.txt	openssl cms -cmsout -print -inform DER -in enc/forms/kari-two.der
+cms/print/enc_forms_kari-wrap-pad.der.txt	openssl cms -cmsout -print -inform DER -in enc/forms/kari-wrap-pad.der
+cms/print/enc_forms_kek-192.der.txt	openssl cms -cmsout -print -inform DER -in enc/forms/kek-192.der
+cms/print/enc_forms_kek-256.der.txt	openssl cms -cmsout -print -inform DER -in enc/forms/kek-256.der
+cms/print/enc_forms_ktri-keyid.der.txt	openssl cms -cmsout -print -inform DER -in enc/forms/ktri-keyid.der
+cms/print/enc_forms_ktri-stream.der.txt	openssl cms -cmsout -print -inform DER -in enc/forms/ktri-stream.der
+cms/print/enc_forms_ktri-two.der.txt	openssl cms -cmsout -print -inform DER -in enc/forms/ktri-two.der
+cms/print/enc_forms_oaep-keyid.der.txt	openssl cms -cmsout -print -inform DER -in enc/forms/oaep-keyid.der
+cms/print/enc_forms_oaep-params.der.txt	openssl cms -cmsout -print -inform DER -in enc/forms/oaep-params.der
+cms/print/enc_forms_oaep-two.der.txt	openssl cms -cmsout -print -inform DER -in enc/forms/oaep-two.der
+cms/print/enc_forms_pwri-stream.der.txt	openssl cms -cmsout -print -inform DER -in enc/forms/pwri-stream.der
+cms/print/enc_smime_aes128.der.txt	openssl cms -cmsout -print -inform DER -in enc/smime/aes128.der
+cms/print/enc_smime_default.der.txt	openssl cms -cmsout -print -inform DER -in enc/smime/default.der
+cms/print/enc_smime_default.pem.txt	openssl cms -cmsout -print -inform PEM -in enc/smime/default.pem
+cms/print/enc_smime_des3.der.txt	openssl cms -cmsout -print -inform DER -in enc/smime/des3.der
+cms/print/enc_smime_stream.der.txt	openssl cms -cmsout -print -inform DER -in enc/smime/stream.der
+cms/print/enc_smime_two.der.txt	openssl cms -cmsout -print -inform DER -in enc/smime/two.der
+cms/print/other_data.der.txt	openssl cms -cmsout -print -inform DER -in other/data.der
+cms/print/other_digested-sha512.der.txt	openssl cms -cmsout -print -inform DER -in other/digested-sha512.der
+cms/print/other_digested.der.txt	openssl cms -cmsout -print -inform DER -in other/digested.der
+cms/print/other_encrypted.der.txt	openssl cms -cmsout -print -inform DER -in other/encrypted.der
+cms/print/other_enveloped-kari.der.txt	openssl cms -cmsout -print -inform DER -in other/enveloped-kari.der
+cms/print/other_enveloped-kekri.der.txt	openssl cms -cmsout -print -inform DER -in other/enveloped-kekri.der
+cms/print/other_enveloped-ktri-keyid.der.txt	openssl cms -cmsout -print -inform DER -in other/enveloped-ktri-keyid.der
+cms/print/other_enveloped-ktri.der.txt	openssl cms -cmsout -print -inform DER -in other/enveloped-ktri.der
+cms/print/other_enveloped-pwri.der.txt	openssl cms -cmsout -print -inform DER -in other/enveloped-pwri.der
+cms/print/other_enveloped-stream.der.txt	openssl cms -cmsout -print -inform DER -in other/enveloped-stream.der
+cms/print/other_pkcs7-enveloped.der.txt	openssl cms -cmsout -print -inform DER -in other/pkcs7-enveloped.der
+cms/print/pkcs7_certs-crl.der.txt	openssl cms -cmsout -print -inform DER -in pkcs7/certs-crl.der
+cms/print/pkcs7_certs.der.txt	openssl cms -cmsout -print -inform DER -in pkcs7/certs.der
+cms/print/pkcs7_certs3.der.txt	openssl cms -cmsout -print -inform DER -in pkcs7/certs3.der
+cms/print/pkcs7_certs3.pem.txt	openssl cms -cmsout -print -inform PEM -in pkcs7/certs3.pem
+cms/print/pkcs7_crl.der.txt	openssl cms -cmsout -print -inform DER -in pkcs7/crl.der
+cms/print/pkcs7_empty.der.txt	openssl cms -cmsout -print -inform DER -in pkcs7/empty.der
+cms/print/pkcs7_smime-rsa.pem.txt	openssl cms -cmsout -print -inform PEM -in pkcs7/smime-rsa.pem
+cms/print/pkcs7_stream-cmsout.der.txt	openssl cms -cmsout -print -inform DER -in pkcs7/stream-cmsout.der
+cms/print/sign_ED25519_attached.der.txt	openssl cms -cmsout -print -inform DER -in sign/ED25519/attached.der
+cms/print/sign_ED25519_cades.der.txt	openssl cms -cmsout -print -inform DER -in sign/ED25519/cades.der
+cms/print/sign_ED25519_detached.der.txt	openssl cms -cmsout -print -inform DER -in sign/ED25519/detached.der
+cms/print/sign_ED25519_detached.pem.txt	openssl cms -cmsout -print -inform PEM -in sign/ED25519/detached.pem
+cms/print/sign_ED25519_econtent-type.der.txt	openssl cms -cmsout -print -inform DER -in sign/ED25519/econtent-type.der
+cms/print/sign_ED25519_keyid.der.txt	openssl cms -cmsout -print -inform DER -in sign/ED25519/keyid.der
+cms/print/sign_ED25519_nocerts.der.txt	openssl cms -cmsout -print -inform DER -in sign/ED25519/nocerts.der
+cms/print/sign_ED25519_plain.der.txt	openssl cms -cmsout -print -inform DER -in sign/ED25519/plain.der
+cms/print/sign_ED25519_stream.der.txt	openssl cms -cmsout -print -inform DER -in sign/ED25519/stream.der
+cms/print/sign_ED448_attached.der.txt	openssl cms -cmsout -print -inform DER -in sign/ED448/attached.der
+cms/print/sign_ED448_detached.der.txt	openssl cms -cmsout -print -inform DER -in sign/ED448/detached.der
+cms/print/sign_ED448_nocerts.der.txt	openssl cms -cmsout -print -inform DER -in sign/ED448/nocerts.der
+cms/print/sign_ED448_plain.der.txt	openssl cms -cmsout -print -inform DER -in sign/ED448/plain.der
+cms/print/sign_ML-DSA-44_attached.der.txt	openssl cms -cmsout -print -inform DER -in sign/ML-DSA-44/attached.der
+cms/print/sign_ML-DSA-44_detached.der.txt	openssl cms -cmsout -print -inform DER -in sign/ML-DSA-44/detached.der
+cms/print/sign_ML-DSA-44_detached.pem.txt	openssl cms -cmsout -print -inform PEM -in sign/ML-DSA-44/detached.pem
+cms/print/sign_ML-DSA-44_keyid.der.txt	openssl cms -cmsout -print -inform DER -in sign/ML-DSA-44/keyid.der
+cms/print/sign_ML-DSA-44_nocerts.der.txt	openssl cms -cmsout -print -inform DER -in sign/ML-DSA-44/nocerts.der
+cms/print/sign_ML-DSA-44_plain.der.txt	openssl cms -cmsout -print -inform DER -in sign/ML-DSA-44/plain.der
+cms/print/sign_ML-DSA-44_sha384.der.txt	openssl cms -cmsout -print -inform DER -in sign/ML-DSA-44/sha384.der
+cms/print/sign_ML-DSA-44_stream.der.txt	openssl cms -cmsout -print -inform DER -in sign/ML-DSA-44/stream.der
+cms/print/sign_P-256_attached.der.txt	openssl cms -cmsout -print -inform DER -in sign/P-256/attached.der
+cms/print/sign_P-256_cades-sha512.der.txt	openssl cms -cmsout -print -inform DER -in sign/P-256/cades-sha512.der
+cms/print/sign_P-256_cades.der.txt	openssl cms -cmsout -print -inform DER -in sign/P-256/cades.der
+cms/print/sign_P-256_detached-noattr.der.txt	openssl cms -cmsout -print -inform DER -in sign/P-256/detached-noattr.der
+cms/print/sign_P-256_detached.der.txt	openssl cms -cmsout -print -inform DER -in sign/P-256/detached.der
+cms/print/sign_P-256_detached.pem.txt	openssl cms -cmsout -print -inform PEM -in sign/P-256/detached.pem
+cms/print/sign_P-256_keyid.der.txt	openssl cms -cmsout -print -inform DER -in sign/P-256/keyid.der
+cms/print/sign_P-256_noattr.der.txt	openssl cms -cmsout -print -inform DER -in sign/P-256/noattr.der
+cms/print/sign_P-256_nocerts.der.txt	openssl cms -cmsout -print -inform DER -in sign/P-256/nocerts.der
+cms/print/sign_P-256_plain.der.txt	openssl cms -cmsout -print -inform DER -in sign/P-256/plain.der
+cms/print/sign_P-256_sha384.der.txt	openssl cms -cmsout -print -inform DER -in sign/P-256/sha384.der
+cms/print/sign_P-256_stream.der.txt	openssl cms -cmsout -print -inform DER -in sign/P-256/stream.der
+cms/print/sign_P-256_tls.der.txt	openssl cms -cmsout -print -inform DER -in sign/P-256/tls.der
+cms/print/sign_P-384_attached.der.txt	openssl cms -cmsout -print -inform DER -in sign/P-384/attached.der
+cms/print/sign_P-384_detached.der.txt	openssl cms -cmsout -print -inform DER -in sign/P-384/detached.der
+cms/print/sign_P-384_noattr.der.txt	openssl cms -cmsout -print -inform DER -in sign/P-384/noattr.der
+cms/print/sign_P-384_nocerts.der.txt	openssl cms -cmsout -print -inform DER -in sign/P-384/nocerts.der
+cms/print/sign_P-384_plain.der.txt	openssl cms -cmsout -print -inform DER -in sign/P-384/plain.der
+cms/print/sign_RSA+PSS_attached.der.txt	openssl cms -cmsout -print -inform DER -in sign/RSA+PSS/attached.der
+cms/print/sign_RSA+PSS_detached.der.txt	openssl cms -cmsout -print -inform DER -in sign/RSA+PSS/detached.der
+cms/print/sign_RSA+PSS_noattr.der.txt	openssl cms -cmsout -print -inform DER -in sign/RSA+PSS/noattr.der
+cms/print/sign_RSA+PSS_nocerts.der.txt	openssl cms -cmsout -print -inform DER -in sign/RSA+PSS/nocerts.der
+cms/print/sign_RSA+PSS_plain.der.txt	openssl cms -cmsout -print -inform DER -in sign/RSA+PSS/plain.der
+cms/print/sign_RSA_attached.der.txt	openssl cms -cmsout -print -inform DER -in sign/RSA/attached.der
+cms/print/sign_RSA_cades.der.txt	openssl cms -cmsout -print -inform DER -in sign/RSA/cades.der
+cms/print/sign_RSA_detached-noattr.der.txt	openssl cms -cmsout -print -inform DER -in sign/RSA/detached-noattr.der
+cms/print/sign_RSA_detached.der.txt	openssl cms -cmsout -print -inform DER -in sign/RSA/detached.der
+cms/print/sign_RSA_detached.pem.txt	openssl cms -cmsout -print -inform PEM -in sign/RSA/detached.pem
+cms/print/sign_RSA_keyid.der.txt	openssl cms -cmsout -print -inform DER -in sign/RSA/keyid.der
+cms/print/sign_RSA_noattr.der.txt	openssl cms -cmsout -print -inform DER -in sign/RSA/noattr.der
+cms/print/sign_RSA_nocerts.der.txt	openssl cms -cmsout -print -inform DER -in sign/RSA/nocerts.der
+cms/print/sign_RSA_plain.der.txt	openssl cms -cmsout -print -inform DER -in sign/RSA/plain.der
+cms/print/sign_RSA_sha384.der.txt	openssl cms -cmsout -print -inform DER -in sign/RSA/sha384.der
+cms/print/sign_RSA_stream.der.txt	openssl cms -cmsout -print -inform DER -in sign/RSA/stream.der
+cms/print/sign_SLH-DSA-SHA2-128s_attached.der.txt	openssl cms -cmsout -print -inform DER -in sign/SLH-DSA-SHA2-128s/attached.der
+cms/print/sign_SLH-DSA-SHA2-128s_cades.der.txt	openssl cms -cmsout -print -inform DER -in sign/SLH-DSA-SHA2-128s/cades.der
+cms/print/sign_SLH-DSA-SHA2-128s_detached.der.txt	openssl cms -cmsout -print -inform DER -in sign/SLH-DSA-SHA2-128s/detached.der
+cms/print/sign_SLH-DSA-SHA2-128s_detached.pem.txt	openssl cms -cmsout -print -inform PEM -in sign/SLH-DSA-SHA2-128s/detached.pem
+cms/print/sign_SLH-DSA-SHA2-128s_keyid.der.txt	openssl cms -cmsout -print -inform DER -in sign/SLH-DSA-SHA2-128s/keyid.der
+cms/print/sign_SLH-DSA-SHA2-128s_nocerts.der.txt	openssl cms -cmsout -print -inform DER -in sign/SLH-DSA-SHA2-128s/nocerts.der
+cms/print/sign_SLH-DSA-SHA2-128s_plain.der.txt	openssl cms -cmsout -print -inform DER -in sign/SLH-DSA-SHA2-128s/plain.der
+cms/print/sign_SLH-DSA-SHA2-128s_sha384.der.txt	openssl cms -cmsout -print -inform DER -in sign/SLH-DSA-SHA2-128s/sha384.der
+cms/print/sign_SLH-DSA-SHA2-128s_stream.der.txt	openssl cms -cmsout -print -inform DER -in sign/SLH-DSA-SHA2-128s/stream.der
+cms/print/sign_multi_attached.der.txt	openssl cms -cmsout -print -inform DER -in sign/multi/attached.der
+cms/print/sign_multi_detached.der.txt	openssl cms -cmsout -print -inform DER -in sign/multi/detached.der
+cms/print/smime_P-256_attached.der.txt	openssl cms -cmsout -print -inform DER -in smime/P-256/attached.der
+cms/print/smime_P-384_attached.der.txt	openssl cms -cmsout -print -inform DER -in smime/P-384/attached.der
+cms/print/smime_P-521_attached.der.txt	openssl cms -cmsout -print -inform DER -in smime/P-521/attached.der
+cms/print/smime_RSA_attached.der.txt	openssl cms -cmsout -print -inform DER -in smime/RSA/attached.der
 cms/verdicts.tsv	openssl cms -verify on every message, one line per run (format in scripts/cms-fixtures.sh)
 cms/sign-refused.tsv	each openssl cms -sign and smime -sign run the oracle 3.5.10 refuses
+cms/enc-refused.tsv	each openssl cms -encrypt and smime -encrypt run the oracle 3.5.10 refuses
+cms/decrypt.tsv	openssl cms -decrypt and smime -decrypt on every enveloped message, one line per run (format in scripts/cms-fixtures.sh)

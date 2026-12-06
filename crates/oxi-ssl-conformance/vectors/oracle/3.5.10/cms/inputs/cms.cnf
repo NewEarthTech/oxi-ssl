@@ -27,6 +27,12 @@ keyUsage=critical,digitalSignature
 extendedKeyUsage=serverAuth
 subjectKeyIdentifier=hash
 authorityKeyIdentifier=keyid:always
+[leaf-kem]
+basicConstraints=CA:FALSE
+keyUsage=critical,keyEncipherment
+extendedKeyUsage=emailProtection
+subjectKeyIdentifier=hash
+authorityKeyIdentifier=keyid:always
 [leaf-ka]
 basicConstraints=CA:FALSE
 keyUsage=critical,digitalSignature,keyAgreement
