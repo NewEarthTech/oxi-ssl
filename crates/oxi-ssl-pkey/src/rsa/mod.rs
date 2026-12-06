@@ -17,8 +17,10 @@
 //! 1997).
 //!
 //! Signatures are over a digest the caller computes: PKCS#1 v1.5
-//! ([`RsaPrivateKey::sign_pkcs1v15`]) and PSS ([`RsaPrivateKey::sign_pss`])
-//! with MGF1 and every salt-length setting OpenSSL accepts.
+//! ([`RsaPrivateKey::sign_pkcs1v15`]), PSS ([`RsaPrivateKey::sign_pss`])
+//! with MGF1 and every salt-length setting OpenSSL accepts, and ANSI X9.31
+//! ([`RsaPrivateKey::sign_x931`]), each over the hashes OpenSSL takes for
+//! it.
 //!
 //! Encryption is RSAES-OAEP ([`RsaPublicKey::encrypt_oaep`]), with the label
 //! hash and the MGF1 hash set apart as OpenSSL allows, and RSAES-PKCS1-v1_5
@@ -79,11 +81,13 @@ mod primitive;
 mod pss;
 mod rsaes_pkcs1v15;
 mod sve;
+mod x931;
 
 pub use key::{RsaPrivateKey, RsaPublicKey};
 pub use oaep::OaepParams;
 pub use pkcs1v15::digest_info_prefix;
 pub use pss::{PssParams, SaltLength};
+pub use x931::x931_hash_id;
 
 use oxi_ssl_hash::Algorithm;
 
@@ -106,10 +110,15 @@ pub const MAX_LARGE_KEY_EXPONENT_BITS: usize = 64;
 pub const F4: [u8; 3] = [0x01, 0x00, 0x01];
 
 /// The stack an operation on a private key may use, in 64-bit words: one
-/// and a half times the deepest a release build on x86-64 reaches (2.9 KiB,
-/// for key generation, within 8 bytes the same at 2048 and 4096 bits, since
-/// every number lives on the heap).
-const STACK_WORDS: usize = 552;
+/// and a half times the deepest an x86-64 build reaches with the wipe off,
+/// measured from the caller of every operation on a private key. With
+/// optimization that is 3.75 KiB, for key generation; with debug assertions,
+/// whose builds are unoptimized by default and keep every temporary in its
+/// own slot, 37.3 KiB, for PKCS#1 v1.5 decryption with implicit rejection.
+/// Both are the same at 2048 and 4096 bits, since every number lives on the
+/// heap. A debug-assertions build with optimization on, such as this
+/// repository's test profile, wipes more than it needs.
+const STACK_WORDS: usize = if cfg!(debug_assertions) { 7168 } else { 720 };
 
 /// Runs `f`, which computes with a private key, then zeroes the stack it
 /// used (`crate::stack::wiping_stack`).
@@ -188,15 +197,18 @@ pub enum Error {
     MultiPrime(usize),
     /// `e` has no inverse modulo `lcm(p - 1, q - 1)` (or `(p - 1)(q - 1)`).
     ExponentNotInvertible,
-    /// The hash cannot be used in RSA padding: OpenSSL allows neither
-    /// SHAKE128 nor SHAKE256, for a signature, for OAEP's label, or for
-    /// MGF1.
+    /// The hash cannot be used in this RSA padding, as OpenSSL allows it in
+    /// none: SHAKE128 and SHAKE256 anywhere; SHA2-256/192, BLAKE2, and
+    /// KECCAK in a PKCS#1 v1.5 or PSS signature, PSS's MGF1 included, though
+    /// OAEP takes them; and any hash but SHA-1, SHA-256, SHA-384, and
+    /// SHA-512 in an ANSI X9.31 signature.
     UnsupportedDigest(Algorithm),
     /// The digest's length is not the hash's output length.
     InvalidDigestLength,
     /// The encoded message does not fit the key: for PKCS#1 v1.5 the
-    /// DigestInfo needs 11 more bytes than it has, and for PSS the hash and
-    /// salt need 2 more bytes than it has.
+    /// DigestInfo needs 11 more bytes than it has, for PSS the hash and
+    /// salt need 2 more bytes than it has, and for ANSI X9.31 the digest
+    /// needs 3 more.
     DigestTooBigForKey,
     /// A raw private operation's input is not below the modulus.
     MessageOutOfRange,
@@ -232,7 +244,8 @@ pub enum Error {
     /// than 11 bytes, with or without implicit rejection (OpenSSL's "pkcs
     /// decoding error").
     PkcsDecoding,
-    /// A signature's length is not the modulus length.
+    /// A signature's length is not the modulus length, or for ANSI X9.31,
+    /// which reads a shorter one as the number it spells, is longer.
     SignatureLength,
     /// A signature, read as an integer, is not below the modulus.
     SignatureOutOfRange,

@@ -1,23 +1,37 @@
-# ML-DSA key generation, key loading and signing. The functions named public
-# branch only where FIPS 204 or the Dilithium specification lets the outcome
-# show (crates/oxi-ssl-pkey/src/ml_dsa/mod.rs, "Side channels"):
-# rej_ntt_poly samples A from the public rho; rej_bounded_poly accepts
-# half-bytes of ExpandS output independently of the values it keeps;
-# sample_in_ball works on the challenge hash; sign_mu branches on which norm
-# check rejected a candidate and counts the attempts; from_expanded branches
-# on whether the key it reads is valid; hint_bit_pack encodes the hint of an
-# accepted, published signature. store_encoding drops an empty Vec, whose
-# capacity the scan cannot tell from a secret because it loads it from the
-# heap.
+# ML-DSA key generation, key loading and signing in every mode: from_seed,
+# from_expanded with the encoded key, generate_dyn, sign_dyn and
+# sign_prehash_dyn past the generic generate, sign and sign_prehash with
+# the generator named, sign_internal and sign_mu with rnd, and the
+# deterministic variants with the key alone. The key's secrets live behind
+# heap pointers, which the scan counts as secret wherever they are read.
+#
+# The functions named public branch only where FIPS 204 or the Dilithium
+# specification lets the outcome show (crates/oxi-ssl-pkey/src/ml_dsa/
+# mod.rs, "Side channels"): rej_ntt_poly samples A from the public rho;
+# rej_bounded_poly accepts half-bytes of ExpandS output independently of
+# the values it keeps; sample_in_ball works on the challenge hash;
+# hint_bit_pack encodes the hint of an accepted, published signature.
+# store_encoding drops an empty Vec, whose capacity the scan cannot tell
+# from a secret because it loads it from the heap. The functions named
+# declassify release outcomes: reveal which condition of Algorithm 7
+# rejected a signing candidate and whether a key read from its expanded
+# encoding is valid, and draw_secret whether the generator succeeded.
 package oxi-ssl-pkey
 scope oxi-ssl-pkey/src/ml_dsa/
+strict-calls
 public rej_ntt_poly
 public rej_bounded_poly
 public sample_in_ball
-public sign_mu
-public from_expanded
 public hint_bit_pack
 public store_encoding
+declassify reveal
+declassify draw_secret
 root 6ml_dsaNtB5_10SigningKey9from_seed:seed
 root 6ml_dsaNtB5_10SigningKey13from_expanded:bytes.0
+root 6ml_dsaNtB5_10SigningKey12generate_dyn:rng.0
+root 6ml_dsaNtB5_10SigningKey8sign_dyn:rng.0
+root 6ml_dsaNtB5_10SigningKey16sign_prehash_dyn:rng.0
+root 6ml_dsaNtB5_10SigningKey13sign_internal:rnd
+root 6ml_dsaNtB5_10SigningKey18sign_deterministic
+root 6ml_dsaNtB5_10SigningKey26sign_prehash_deterministic
 root 6ml_dsaNtB5_10SigningKey7sign_mu:rnd

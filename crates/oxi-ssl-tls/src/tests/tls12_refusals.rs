@@ -64,7 +64,8 @@ impl Keys {
     fn sealer(&self, client: bool) -> Sealer12 {
         let block = self
             .master
-            .key_block(self.suite, &self.client_random, &self.server_random);
+            .key_block(self.suite, &self.client_random, &self.server_random)
+            .expect("key block");
         Sealer12::new(
             self.suite,
             block.direction(client),
@@ -77,7 +78,8 @@ impl Keys {
     fn opener(&self, client: bool) -> Opener12 {
         let block = self
             .master
-            .key_block(self.suite, &self.client_random, &self.server_random);
+            .key_block(self.suite, &self.client_random, &self.server_random)
+            .expect("key block");
         Opener12::new(self.suite, block.direction(client), self.encrypt_then_mac).expect("opener")
     }
 }
@@ -766,7 +768,8 @@ fn cbc_record(
     };
     let block = keys
         .master
-        .key_block(keys.suite, &keys.client_random, &keys.server_random);
+        .key_block(keys.suite, &keys.client_random, &keys.server_random)
+        .expect("key block");
     let direction = block.direction(true);
     let mut header = [0u8; 13];
     header[..8].copy_from_slice(&sequence.to_be_bytes());
@@ -897,7 +900,8 @@ fn raw_gcm_record(keys: &Keys, sequence: u64, content_type: u8, content: &[u8]) 
     use oxi_ssl_symm::Aead;
     let block = keys
         .master
-        .key_block(GCM, &keys.client_random, &keys.server_random);
+        .key_block(GCM, &keys.client_random, &keys.server_random)
+        .expect("key block");
     let direction = block.direction(true);
     let aead = oxi_ssl_symm::Aes128Gcm::new(direction.key.try_into().expect("16 bytes"));
     let mut content = content.to_vec();
@@ -963,7 +967,8 @@ fn a_cbc_record_that_is_not_whole_blocks_is_refused_whatever_it_holds() {
     };
     let block = keys
         .master
-        .key_block(CBC, &keys.client_random, &keys.server_random);
+        .key_block(CBC, &keys.client_random, &keys.server_random)
+        .expect("key block");
     let direction = block.direction(true);
     let content = [0x42u8; 32];
     let mut header = [0u8; 13];
@@ -1000,7 +1005,8 @@ fn an_encrypt_then_mac_record_with_bad_padding_under_a_good_mac_is_refused() {
     };
     let block = keys
         .master
-        .key_block(CBC, &keys.client_random, &keys.server_random);
+        .key_block(CBC, &keys.client_random, &keys.server_random)
+        .expect("key block");
     let direction = block.direction(true);
     // Content and padding of three bytes, one of them wrong.
     let mut plain = alloc::vec![0x42u8; 29];

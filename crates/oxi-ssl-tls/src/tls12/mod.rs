@@ -1,16 +1,18 @@
-//! TLS 1.2 (RFC 5246) with ECDHE key exchange (RFC 8422): the suites, the
-//! PRF, record protection, the messages TLS 1.3 does not share, and both
-//! state machines. A [`Connection`](crate::Connection) runs it when the
-//! server picks TLS 1.2; the record layer, the configuration, the
-//! certificate verifier, and the key log are the ones TLS 1.3 uses.
+//! TLS 1.2 (RFC 5246): the suites, with ECDHE (RFC 8422), RSA, and
+//! pre-shared-key (RFC 4279, RFC 5489) key exchange; the PRF; record
+//! protection; the messages TLS 1.3 does not share; session resumption by
+//! session ID and by ticket (RFC 5077); and both state machines. A
+//! [`Connection`](crate::Connection) runs it when the server picks TLS
+//! 1.2; the record layer, the configuration, the certificate verifier, the
+//! ticket keys, and the key log are the ones TLS 1.3 uses.
 //!
-//! Session resumption, renegotiation, and the DHE, RSA key exchange, PSK,
-//! SRP, and CCM suites are not here: a client offers none of them, a
-//! server takes none, and either side answers a renegotiation with a
-//! `no_renegotiation` warning.
+//! Renegotiation and the DHE and SRP suites are not here: a client offers
+//! none of those suites, a server takes none, and either side answers a
+//! renegotiation with a `no_renegotiation` warning.
 
 pub(crate) mod cbc;
 pub(crate) mod client;
+pub(crate) mod key_exchange;
 pub(crate) mod message;
 pub(crate) mod prf;
 pub(crate) mod record;

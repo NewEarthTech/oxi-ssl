@@ -1,0 +1,25 @@
+# SLH-DSA's entry points that take or make a private key, on all twelve
+# parameter sets: generate_dyn, sign_dyn and sign_prehash_dyn, past the
+# generic generate, sign and sign_prehash, draw the seeds and addrnd with
+# the generator named; from_seeds and from_bytes take the key's parts; the
+# deterministic and internal signing functions and to_bytes work on the key
+# behind its heap pointer, which the scan counts as secret wherever it is
+# read. The scope is mod.rs, the code between these and the tree walk: the
+# walk and the seams below it are scanned from their own roots, with only
+# the secrets named, by slh-dsa.scan. reveal releases whether a key read in
+# holds the PK.root its seeds give, which the caller is told; draw_secret
+# whether the generator succeeded.
+package oxi-ssl-pkey
+scope oxi-ssl-pkey/src/slh_dsa/mod.rs
+strict-calls
+declassify reveal
+declassify draw_secret
+root 7slh_dsaNtB5_10SigningKey12generate_dyn:rng.0
+root 7slh_dsaNtB5_10SigningKey8sign_dyn:rng.0
+root 7slh_dsaNtB5_10SigningKey16sign_prehash_dyn:rng.0
+root 7slh_dsaNtB5_10SigningKey10from_seeds:sk_seed.0,sk_prf.0
+root 7slh_dsaNtB5_10SigningKey10from_bytes:bytes.0
+root 7slh_dsaNtB5_10SigningKey13sign_internal
+root 7slh_dsaNtB5_10SigningKey18sign_deterministic
+root 7slh_dsaNtB5_10SigningKey26sign_prehash_deterministic
+root 7slh_dsaNtB5_10SigningKey8to_bytes

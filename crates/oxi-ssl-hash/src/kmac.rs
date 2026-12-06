@@ -350,7 +350,7 @@ mod tests {
     /// a block at a time.
     fn reference_kmac128(key: &[u8], custom: &[u8], message: &[u8], len: usize) -> Vec<u8> {
         fn left(x: usize) -> Vec<u8> {
-            let bytes = x.to_be_bytes();
+            let bytes = (x as u64).to_be_bytes();
             let skip = bytes.iter().take_while(|&&b| b == 0).count().min(7);
             let mut out = alloc::vec![(8 - skip) as u8];
             out.extend_from_slice(&bytes[skip..]);
@@ -373,7 +373,7 @@ mod tests {
         let mut input = bytepad(names);
         input.extend(bytepad(keyed));
         input.extend_from_slice(message);
-        let encoded = (8 * len).to_be_bytes();
+        let encoded = (8 * len as u64).to_be_bytes();
         let skip = encoded.iter().take_while(|&&b| b == 0).count().min(7);
         input.extend_from_slice(&encoded[skip..]);
         input.push((8 - skip) as u8);

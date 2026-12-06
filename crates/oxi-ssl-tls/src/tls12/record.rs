@@ -12,7 +12,10 @@ use alloc::vec::Vec;
 use core::fmt;
 use core::ops::Range;
 
-use oxi_ssl_symm::{Aead, Aes, Aes128, Aes128Gcm, Aes256Gcm, BLOCK_SIZE, ChaCha20Poly1305, Tag};
+use oxi_ssl_symm::{
+    Aead, Aes, Aes128, Aes128Ccm, Aes128Gcm, Aes256Ccm, Aes256Gcm, BLOCK_SIZE, ChaCha20Poly1305,
+    Tag,
+};
 use subtle::ConstantTimeEq;
 use zeroize::Zeroize;
 
@@ -34,6 +37,11 @@ const EXPLICIT_NONCE_LEN: usize = 8;
 /// a sender has to close the connection.
 const AES_GCM_RECORD_LIMIT: u64 = 23_726_566;
 
+/// The records AES-CCM may protect under one key: 2^23, the
+/// confidentiality limit RFC 9147 §4.5.3 sets for AEAD_AES_128_CCM, which
+/// bounds the 8-byte-tag form's encryption too.
+const AES_CCM_RECORD_LIMIT: u64 = 1 << 23;
+
 /// One direction's cipher and keys.
 enum Protection {
     Aes128Gcm {
@@ -43,6 +51,16 @@ enum Protection {
     Aes256Gcm {
         aead: Aes256Gcm,
         salt: Box<[u8; 4]>,
+    },
+    Aes128Ccm {
+        aead: Aes128Ccm,
+        salt: Box<[u8; 4]>,
+        tag_len: usize,
+    },
+    Aes256Ccm {
+        aead: Aes256Ccm,
+        salt: Box<[u8; 4]>,
+        tag_len: usize,
     },
     ChaCha20Poly1305 {
         aead: ChaCha20Poly1305,
@@ -61,7 +79,10 @@ struct Cbc {
 impl Drop for Protection {
     fn drop(&mut self) {
         match self {
-            Self::Aes128Gcm { salt, .. } | Self::Aes256Gcm { salt, .. } => salt.zeroize(),
+            Self::Aes128Gcm { salt, .. }
+            | Self::Aes256Gcm { salt, .. }
+            | Self::Aes128Ccm { salt, .. }
+            | Self::Aes256Ccm { salt, .. } => salt.zeroize(),
             Self::ChaCha20Poly1305 { iv, .. } => iv.zeroize(),
             Self::Cbc(_) => {}
         }
@@ -90,6 +111,19 @@ impl Protection {
                 aead: Aes256Gcm::new(sized(keys.key)?),
                 salt: boxed(keys.iv)?,
             },
+            RecordCipher::AesCcm {
+                key_len: 16,
+                tag_len,
+            } => Self::Aes128Ccm {
+                aead: Aes128Ccm::new(sized(keys.key)?),
+                salt: boxed(keys.iv)?,
+                tag_len,
+            },
+            RecordCipher::AesCcm { tag_len, .. } => Self::Aes256Ccm {
+                aead: Aes256Ccm::new(sized(keys.key)?),
+                salt: boxed(keys.iv)?,
+                tag_len,
+            },
             RecordCipher::ChaCha20Poly1305 => Self::ChaCha20Poly1305 {
                 aead: ChaCha20Poly1305::new(sized(keys.key)?),
                 iv: boxed(keys.iv)?,
@@ -102,12 +136,24 @@ impl Protection {
         })
     }
 
+    /// The length of an AEAD record's tag: 16 bytes, or 8 for the `_8`
+    /// AES-CCM suites (RFC 6655 §4).
+    fn tag_len(&self) -> usize {
+        match self {
+            Self::Aes128Ccm { tag_len, .. } | Self::Aes256Ccm { tag_len, .. } => *tag_len,
+            _ => TAG_LEN,
+        }
+    }
+
     /// The nonce of an AEAD record: the salt and the explicit nonce for
-    /// AES-GCM, the IV XORed with the sequence number for
-    /// ChaCha20-Poly1305 (RFC 7905 §2).
+    /// AES-GCM and AES-CCM (RFC 5288 §3, RFC 6655 §3), the IV XORed with
+    /// the sequence number for ChaCha20-Poly1305 (RFC 7905 §2).
     fn nonce(&self, sequence: u64, explicit: &[u8; EXPLICIT_NONCE_LEN], nonce: &mut [u8; 12]) {
         match self {
-            Self::Aes128Gcm { salt, .. } | Self::Aes256Gcm { salt, .. } => {
+            Self::Aes128Gcm { salt, .. }
+            | Self::Aes256Gcm { salt, .. }
+            | Self::Aes128Ccm { salt, .. }
+            | Self::Aes256Ccm { salt, .. } => {
                 nonce[..4].copy_from_slice(&salt[..]);
                 nonce[4..].copy_from_slice(explicit);
             }
@@ -121,28 +167,62 @@ impl Protection {
         }
     }
 
-    fn seal_aead(&self, nonce: &[u8], aad: &[u8], buffer: &mut [u8]) -> Option<Tag> {
-        match self {
-            Self::Aes128Gcm { aead, .. } => aead.seal_in_place_detached(nonce, aad, buffer).ok(),
-            Self::Aes256Gcm { aead, .. } => aead.seal_in_place_detached(nonce, aad, buffer).ok(),
-            Self::ChaCha20Poly1305 { aead, .. } => {
-                aead.seal_in_place_detached(nonce, aad, buffer).ok()
+    /// Seals `buffer` in place and writes its tag, [`Protection::tag_len`]
+    /// bytes, into `tag`; false for CBC, which is not an AEAD.
+    fn seal_aead(&self, nonce: &[u8], aad: &[u8], buffer: &mut [u8], tag: &mut [u8]) -> bool {
+        let full = match self {
+            Self::Aes128Gcm { aead, .. } => aead.seal_in_place_detached(nonce, aad, buffer),
+            Self::Aes256Gcm { aead, .. } => aead.seal_in_place_detached(nonce, aad, buffer),
+            Self::ChaCha20Poly1305 { aead, .. } => aead.seal_in_place_detached(nonce, aad, buffer),
+            Self::Aes128Ccm { aead, .. } => {
+                return aead
+                    .encrypt_in_place_detached(nonce, aad, buffer, tag)
+                    .is_ok();
             }
-            Self::Cbc(_) => None,
-        }
-    }
-
-    fn open_aead(&self, nonce: &[u8], aad: &[u8], buffer: &mut [u8], tag: &Tag) -> bool {
-        let opened = match self {
-            Self::Aes128Gcm { aead, .. } => aead.open_in_place_detached(nonce, aad, buffer, tag),
-            Self::Aes256Gcm { aead, .. } => aead.open_in_place_detached(nonce, aad, buffer, tag),
-            Self::ChaCha20Poly1305 { aead, .. } => {
-                aead.open_in_place_detached(nonce, aad, buffer, tag)
+            Self::Aes256Ccm { aead, .. } => {
+                return aead
+                    .encrypt_in_place_detached(nonce, aad, buffer, tag)
+                    .is_ok();
             }
             Self::Cbc(_) => return false,
         };
-        opened.is_ok()
+        let Ok(full) = full else {
+            return false;
+        };
+        tag.copy_from_slice(full.as_bytes());
+        true
     }
+
+    /// Opens `buffer` in place against `tag`, [`Protection::tag_len`]
+    /// bytes; false when it does not open, and for CBC.
+    fn open_aead(&self, nonce: &[u8], aad: &[u8], buffer: &mut [u8], tag: &[u8]) -> bool {
+        match self {
+            Self::Aes128Gcm { aead, .. } => full_tag(tag).is_some_and(|tag| {
+                aead.open_in_place_detached(nonce, aad, buffer, &tag)
+                    .is_ok()
+            }),
+            Self::Aes256Gcm { aead, .. } => full_tag(tag).is_some_and(|tag| {
+                aead.open_in_place_detached(nonce, aad, buffer, &tag)
+                    .is_ok()
+            }),
+            Self::ChaCha20Poly1305 { aead, .. } => full_tag(tag).is_some_and(|tag| {
+                aead.open_in_place_detached(nonce, aad, buffer, &tag)
+                    .is_ok()
+            }),
+            Self::Aes128Ccm { aead, .. } => aead
+                .decrypt_in_place_detached(nonce, aad, buffer, tag)
+                .is_ok(),
+            Self::Aes256Ccm { aead, .. } => aead
+                .decrypt_in_place_detached(nonce, aad, buffer, tag)
+                .is_ok(),
+            Self::Cbc(_) => false,
+        }
+    }
+}
+
+/// A 16-byte tag from the wire.
+fn full_tag(tag: &[u8]) -> Option<Tag> {
+    <[u8; TAG_LEN]>::try_from(tag).ok().map(Tag::from)
 }
 
 /// A key of `N` bytes, borrowed where it lies.
@@ -263,7 +343,7 @@ impl Cbc {
 pub(crate) struct Sealer12 {
     protection: Protection,
     next: Option<u64>,
-    /// The record limit of AES-GCM, or `None`.
+    /// The record limit of AES-GCM or AES-CCM, or `None`.
     limit: Option<u64>,
     /// For CBC: the key that makes each record's IV, an AES-128 key drawn
     /// at random, which encrypts the sequence number. The IVs are distinct
@@ -280,8 +360,11 @@ impl Sealer12 {
         iv_seed: &[u8; 16],
     ) -> Result<Self, Error> {
         let protection = Protection::new(suite, keys, encrypt_then_mac)?;
-        let limit = matches!(suite.record_cipher(), RecordCipher::AesGcm { .. })
-            .then_some(AES_GCM_RECORD_LIMIT);
+        let limit = match suite.record_cipher() {
+            RecordCipher::AesGcm { .. } => Some(AES_GCM_RECORD_LIMIT),
+            RecordCipher::AesCcm { .. } => Some(AES_CCM_RECORD_LIMIT),
+            _ => None,
+        };
         let iv_key = suite.is_cbc().then(|| Aes128::new(iv_seed));
         Ok(Self {
             protection,
@@ -340,10 +423,12 @@ impl Sealer12 {
                 let mut nonce = [0u8; 12];
                 protection.nonce(sequence, &explicit, &mut nonce);
                 let aad = mac_header(sequence, content_type.code(), content.len());
-                let tag = protection.seal_aead(&nonce, &aad, &mut out[at..]);
+                let mut tag = [0u8; TAG_LEN];
+                let tag = &mut tag[..protection.tag_len()];
+                let sealed = protection.seal_aead(&nonce, &aad, &mut out[at..], tag);
                 nonce.zeroize();
-                tag.map(|tag| out.extend_from_slice(tag.as_bytes()))
-                    .is_some()
+                out.extend_from_slice(tag);
+                sealed
             }
         };
         if !sealed {
@@ -414,7 +499,7 @@ impl Opener12 {
                 };
                 let len = fragment
                     .len()
-                    .checked_sub(explicit_len + TAG_LEN)
+                    .checked_sub(explicit_len + protection.tag_len())
                     .ok_or(Error::BadRecordMac)?;
                 let mut explicit = [0u8; EXPLICIT_NONCE_LEN];
                 explicit[..explicit_len].copy_from_slice(&fragment[..explicit_len]);
@@ -422,7 +507,7 @@ impl Opener12 {
                 protection.nonce(sequence, &explicit, &mut nonce);
                 let aad = mac_header(sequence, content_type.code(), len);
                 let (body, tag) = fragment[explicit_len..].split_at_mut(len);
-                let opened = protection.open_aead(&nonce, &aad, body, &Tag::from(public(tag)?));
+                let opened = protection.open_aead(&nonce, &aad, body, tag);
                 nonce.zeroize();
                 if !opened {
                     return Err(Error::BadRecordMac);
@@ -453,13 +538,15 @@ impl fmt::Debug for Opener12 {
 mod tests {
     use alloc::vec::Vec;
 
-    use super::{AES_GCM_RECORD_LIMIT, Opener12, Sealer12};
+    use super::{AES_CCM_RECORD_LIMIT, AES_GCM_RECORD_LIMIT, Opener12, Sealer12};
     use crate::tls12::prf::MasterSecret;
     use crate::{ContentType, Error, Tls12CipherSuite};
 
     fn sealer_and_opener(suite: Tls12CipherSuite, etm: bool) -> (Sealer12, Opener12) {
         let master = MasterSecret::from_bytes(suite, &[0x21; 48]);
-        let block = master.key_block(suite, &[1; 32], &[2; 32]);
+        let block = master
+            .key_block(suite, &[1; 32], &[2; 32])
+            .expect("key block");
         (
             Sealer12::new(suite, block.direction(true), etm, &[3; 16]).expect("sealer"),
             Opener12::new(suite, block.direction(true), etm).expect("opener"),
@@ -524,6 +611,18 @@ mod tests {
             Err(Error::KeyExhausted)
         );
         assert_eq!(out.len(), before, "nothing written");
+        for suite in [
+            Tls12CipherSuite::EcdheEcdsaAes128Ccm,
+            Tls12CipherSuite::EcdheEcdsaAes256Ccm8,
+        ] {
+            let (mut sealer, _) = sealer_and_opener(suite, false);
+            sealer.next = Some(AES_CCM_RECORD_LIMIT);
+            assert_eq!(
+                sealer.seal(ContentType::ApplicationData, b"over", &mut out),
+                Err(Error::KeyExhausted),
+                "{suite:?}"
+            );
+        }
         let (mut sealer, _) =
             sealer_and_opener(Tls12CipherSuite::EcdheEcdsaChaCha20Poly1305, false);
         sealer.next = Some(AES_GCM_RECORD_LIMIT + 5);
