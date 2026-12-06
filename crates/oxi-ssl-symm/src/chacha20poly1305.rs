@@ -146,8 +146,12 @@ mod tests {
     /// stops at the same point (see the ChaCha20 tests).
     #[test]
     fn plaintext_limit_is_two_to_the_38_minus_64_bytes() {
-        let max = usize::try_from(MAX_PLAINTEXT_LEN).unwrap();
         assert_eq!(MAX_PLAINTEXT_LEN, (1 << 38) - 64);
+        let Ok(max) = usize::try_from(MAX_PLAINTEXT_LEN) else {
+            // No length a 32-bit usize holds reaches the cap.
+            assert_eq!(check_length(usize::MAX), Ok(()));
+            return;
+        };
         assert_eq!(check_length(max), Ok(()));
         assert_eq!(check_length(max + 1), Err(Error::MessageTooLong));
     }
