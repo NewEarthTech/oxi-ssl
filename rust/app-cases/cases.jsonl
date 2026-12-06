@@ -2411,3 +2411,305 @@
 {"name": "pkeyutl-ec-verify-digest", "args": ["pkeyutl", "-verify", "-pubin", "-inkey", "keys/P-256.pub", "-in", "keys/msg.sha256", "-pkeyopt", "digest:sha256", "-pkeyopt", "nonce-type:1", "-sigfile", "keys/P-256.msg.sig"]}
 {"name": "pkeyutl-ec-verify-digest-wrong-length", "args": ["pkeyutl", "-verify", "-pubin", "-inkey", "keys/P-256.pub", "-in", "keys/msg.sha256", "-pkeyopt", "digest:sha384", "-sigfile", "keys/P-256.msg.sig"]}
 {"name": "pkeyutl-ec-nonce-type-refused", "args": ["pkeyutl", "-sign", "-inkey", "keys/P-256.pem", "-in", "keys/msg.sha256", "-pkeyopt", "nonce-type:x"]}
+{"name": "enc-tier3-aria-128-cbc", "args": ["enc", "-aria-128-cbc", "-K", "00", "-iv", "00", "-in", "enc/text.txt"]}
+{"name": "enc-tier3-camellia-256-ctr", "args": ["enc", "-camellia-256-ctr", "-K", "00", "-iv", "00", "-in", "enc/text.txt"]}
+{"name": "enc-tier3-des-ede3-cbc", "args": ["enc", "-des-ede3-cbc", "-K", "00", "-iv", "00", "-in", "enc/text.txt"]}
+{"name": "enc-tier3-des3", "args": ["enc", "-des3", "-K", "00", "-iv", "00", "-in", "enc/text.txt"]}
+{"name": "enc-aria-128-cbc-raw-a", "args": ["enc", "-aria-128-cbc", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-aria-128-cbc-raw-d", "args": ["enc", "-d", "-aria-128-cbc", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a"], "stdin": "S7PcMWRKJTTWE9eRKAiwwcXqCho+JKv9g0W9uIIWaADba0l+DpzbEHxOQHTi6vgJ\n"}
+{"name": "enc-aria-128-cbc-legacy-S", "args": ["enc", "-aria-128-cbc", "-k", "secret", "-S", "0102030405060708", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-aria-128-cbc-pbkdf2-P", "args": ["enc", "-aria-128-cbc", "-pbkdf2", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-aria-128-ecb-raw-a", "args": ["enc", "-aria-128-ecb", "-K", "000102030405060708090a0b0c0d0e0f", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-aria-128-ecb-raw-d", "args": ["enc", "-d", "-aria-128-ecb", "-K", "000102030405060708090a0b0c0d0e0f", "-a"], "stdin": "JQsl/esG7QOJlCv0OxSajskNARwslVYrXWwFw4TimDVKUKIF5gNXBBHVrEmacE9V\n"}
+{"name": "enc-aria-128-ecb-legacy-S", "args": ["enc", "-aria-128-ecb", "-k", "secret", "-S", "0102030405060708", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-aria-128-ecb-pbkdf2-P", "args": ["enc", "-aria-128-ecb", "-pbkdf2", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-aria-128-ctr-raw-a", "args": ["enc", "-aria-128-ctr", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-aria-128-ctr-raw-d", "args": ["enc", "-d", "-aria-128-ctr", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a"], "stdin": "BdyquXaurJOuXU3/rH/32j9svxzf0zmQG+5j5Ep6rfrN9SW6vkY5oZGq1AvPZFU=\n"}
+{"name": "enc-aria-128-ctr-legacy-S", "args": ["enc", "-aria-128-ctr", "-k", "secret", "-S", "0102030405060708", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-aria-128-ctr-pbkdf2-P", "args": ["enc", "-aria-128-ctr", "-pbkdf2", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-aria-128-cfb-raw-a", "args": ["enc", "-aria-128-cfb", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-aria-128-cfb-raw-d", "args": ["enc", "-d", "-aria-128-cfb", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a"], "stdin": "BdyquXaurJOuXU3/rH/32vjnFDy+dl4QLfMuHT6PU55G5lWg6D7WmAt2Ikv2jG8=\n"}
+{"name": "enc-aria-128-cfb-legacy-S", "args": ["enc", "-aria-128-cfb", "-k", "secret", "-S", "0102030405060708", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-aria-128-cfb-pbkdf2-P", "args": ["enc", "-aria-128-cfb", "-pbkdf2", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-aria-128-cfb1-raw-a", "args": ["enc", "-aria-128-cfb1", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-aria-128-cfb1-raw-d", "args": ["enc", "-d", "-aria-128-cfb1", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a"], "stdin": "JwTUndEVYnm7t4TKJctdxQMCtHfL37Yg5lvnw0tRbvo6ETwRDi1sMTjrPaqlXzI=\n"}
+{"name": "enc-aria-128-cfb1-legacy-S", "args": ["enc", "-aria-128-cfb1", "-k", "secret", "-S", "0102030405060708", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-aria-128-cfb1-pbkdf2-P", "args": ["enc", "-aria-128-cfb1", "-pbkdf2", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-aria-128-cfb8-raw-a", "args": ["enc", "-aria-128-cfb8", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-aria-128-cfb8-raw-d", "args": ["enc", "-d", "-aria-128-cfb8", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a"], "stdin": "BSLMoMroIx8DuktgIMHEdaYzGuHEYQrzvfTNKUlwWf25evgj1ruSfaCYzRG7s3A=\n"}
+{"name": "enc-aria-128-cfb8-legacy-S", "args": ["enc", "-aria-128-cfb8", "-k", "secret", "-S", "0102030405060708", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-aria-128-cfb8-pbkdf2-P", "args": ["enc", "-aria-128-cfb8", "-pbkdf2", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-aria-128-ofb-raw-a", "args": ["enc", "-aria-128-ofb", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-aria-128-ofb-raw-d", "args": ["enc", "-d", "-aria-128-ofb", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a"], "stdin": "BdyquXaurJOuXU3/rH/32sO3b1GAHMK69NuZMAY2TA0qUKsZvxKedy4wnNy33Oc=\n"}
+{"name": "enc-aria-128-ofb-legacy-S", "args": ["enc", "-aria-128-ofb", "-k", "secret", "-S", "0102030405060708", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-aria-128-ofb-pbkdf2-P", "args": ["enc", "-aria-128-ofb", "-pbkdf2", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-aria-192-cbc-raw-a", "args": ["enc", "-aria-192-cbc", "-K", "000102030405060708090a0b0c0d0e0f1011121314151617", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-aria-192-cbc-raw-d", "args": ["enc", "-d", "-aria-192-cbc", "-K", "000102030405060708090a0b0c0d0e0f1011121314151617", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a"], "stdin": "9rDWjJ+VLtfbkEibnMYddM4B0dd9mqs2omZNi8oESDLTKrFKpWtD2+LWRdNZO2SH\n"}
+{"name": "enc-aria-192-cbc-legacy-S", "args": ["enc", "-aria-192-cbc", "-k", "secret", "-S", "0102030405060708", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-aria-192-cbc-pbkdf2-P", "args": ["enc", "-aria-192-cbc", "-pbkdf2", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-aria-192-ecb-raw-a", "args": ["enc", "-aria-192-ecb", "-K", "000102030405060708090a0b0c0d0e0f1011121314151617", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-aria-192-ecb-raw-d", "args": ["enc", "-d", "-aria-192-ecb", "-K", "000102030405060708090a0b0c0d0e0f1011121314151617", "-a"], "stdin": "U/K0ZK0deLwByiYTfE7+RqenEGapeWXDZQrX4XFvJUjYl9covdeIRXUTckrMaiLJ\n"}
+{"name": "enc-aria-192-ecb-legacy-S", "args": ["enc", "-aria-192-ecb", "-k", "secret", "-S", "0102030405060708", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-aria-192-ecb-pbkdf2-P", "args": ["enc", "-aria-192-ecb", "-pbkdf2", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-aria-192-ctr-raw-a", "args": ["enc", "-aria-192-ctr", "-K", "000102030405060708090a0b0c0d0e0f1011121314151617", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-aria-192-ctr-raw-d", "args": ["enc", "-d", "-aria-192-ctr", "-K", "000102030405060708090a0b0c0d0e0f1011121314151617", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a"], "stdin": "qScyvFv4xnkb6nREdVNAH3fY8TeeEL84uFni2xhnIuhiqLMg2/jg00V5QUg7Yag=\n"}
+{"name": "enc-aria-192-ctr-legacy-S", "args": ["enc", "-aria-192-ctr", "-k", "secret", "-S", "0102030405060708", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-aria-192-ctr-pbkdf2-P", "args": ["enc", "-aria-192-ctr", "-pbkdf2", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-aria-192-cfb-raw-a", "args": ["enc", "-aria-192-cfb", "-K", "000102030405060708090a0b0c0d0e0f1011121314151617", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-aria-192-cfb-raw-d", "args": ["enc", "-d", "-aria-192-cfb", "-K", "000102030405060708090a0b0c0d0e0f1011121314151617", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a"], "stdin": "qScyvFv4xnkb6nREdVNAH2+a5uh+r4kcEqyNtVdtgLFfyOyfYMhcQnUxl4KQsfY=\n"}
+{"name": "enc-aria-192-cfb-legacy-S", "args": ["enc", "-aria-192-cfb", "-k", "secret", "-S", "0102030405060708", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-aria-192-cfb-pbkdf2-P", "args": ["enc", "-aria-192-cfb", "-pbkdf2", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-aria-192-cfb1-raw-a", "args": ["enc", "-aria-192-cfb1", "-K", "000102030405060708090a0b0c0d0e0f1011121314151617", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-aria-192-cfb1-raw-d", "args": ["enc", "-d", "-aria-192-cfb1", "-K", "000102030405060708090a0b0c0d0e0f1011121314151617", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a"], "stdin": "uvYX1hKXCn574EZmqciVx7cCca/nwGbCwTdeSrlhFvuutlSo1SrK8G7NBRbFX0Q=\n"}
+{"name": "enc-aria-192-cfb1-legacy-S", "args": ["enc", "-aria-192-cfb1", "-k", "secret", "-S", "0102030405060708", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-aria-192-cfb1-pbkdf2-P", "args": ["enc", "-aria-192-cfb1", "-pbkdf2", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-aria-192-cfb8-raw-a", "args": ["enc", "-aria-192-cfb8", "-K", "000102030405060708090a0b0c0d0e0f1011121314151617", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-aria-192-cfb8-raw-d", "args": ["enc", "-d", "-aria-192-cfb8", "-K", "000102030405060708090a0b0c0d0e0f1011121314151617", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a"], "stdin": "qRc1nsS4AFoxVY9WJOQGDKNfvI9cbIT2nE/bujSlUUjYuLFGBrNqGANoequaMAQ=\n"}
+{"name": "enc-aria-192-cfb8-legacy-S", "args": ["enc", "-aria-192-cfb8", "-k", "secret", "-S", "0102030405060708", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-aria-192-cfb8-pbkdf2-P", "args": ["enc", "-aria-192-cfb8", "-pbkdf2", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-aria-192-ofb-raw-a", "args": ["enc", "-aria-192-ofb", "-K", "000102030405060708090a0b0c0d0e0f1011121314151617", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-aria-192-ofb-raw-d", "args": ["enc", "-d", "-aria-192-ofb", "-K", "000102030405060708090a0b0c0d0e0f1011121314151617", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a"], "stdin": "qScyvFv4xnkb6nREdVNAH8nIWoVGLaWbJRCHyJEgujsthvwyrIC1IvljtRaqcy4=\n"}
+{"name": "enc-aria-192-ofb-legacy-S", "args": ["enc", "-aria-192-ofb", "-k", "secret", "-S", "0102030405060708", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-aria-192-ofb-pbkdf2-P", "args": ["enc", "-aria-192-ofb", "-pbkdf2", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-aria-256-cbc-raw-a", "args": ["enc", "-aria-256-cbc", "-K", "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-aria-256-cbc-raw-d", "args": ["enc", "-d", "-aria-256-cbc", "-K", "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a"], "stdin": "HEq/Wapu+vMbF8/09tdOk5y1l3SSZlpygG5rpJXgI8sP3wsRjjm9mznUHL7pC5Od\n"}
+{"name": "enc-aria-256-cbc-legacy-S", "args": ["enc", "-aria-256-cbc", "-k", "secret", "-S", "0102030405060708", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-aria-256-cbc-pbkdf2-P", "args": ["enc", "-aria-256-cbc", "-pbkdf2", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-aria-256-ecb-raw-a", "args": ["enc", "-aria-256-ecb", "-K", "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-aria-256-ecb-raw-d", "args": ["enc", "-d", "-aria-256-ecb", "-K", "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "-a"], "stdin": "0TRFrf4I5vPEmrY1WWQD7PASHgSJOtIEkCKt1pUIfF/2afUljo0RgrYTCjmDh9HI\n"}
+{"name": "enc-aria-256-ecb-legacy-S", "args": ["enc", "-aria-256-ecb", "-k", "secret", "-S", "0102030405060708", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-aria-256-ecb-pbkdf2-P", "args": ["enc", "-aria-256-ecb", "-pbkdf2", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-aria-256-ctr-raw-a", "args": ["enc", "-aria-256-ctr", "-K", "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-aria-256-ctr-raw-d", "args": ["enc", "-d", "-aria-256-ctr", "-K", "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a"], "stdin": "5htygFwJaI2QfKniIhXQi4x4wFtEYSSO+iBBOt3rvvbRfPBuUoAF9G0JUGJWurc=\n"}
+{"name": "enc-aria-256-ctr-legacy-S", "args": ["enc", "-aria-256-ctr", "-k", "secret", "-S", "0102030405060708", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-aria-256-ctr-pbkdf2-P", "args": ["enc", "-aria-256-ctr", "-pbkdf2", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-aria-256-cfb-raw-a", "args": ["enc", "-aria-256-cfb", "-K", "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-aria-256-cfb-raw-d", "args": ["enc", "-d", "-aria-256-cfb", "-K", "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a"], "stdin": "5htygFwJaI2QfKniIhXQiw0cHwe7aq36nYau/nYhiuJhd2kyREp5T9ZBAGOEdH8=\n"}
+{"name": "enc-aria-256-cfb-legacy-S", "args": ["enc", "-aria-256-cfb", "-k", "secret", "-S", "0102030405060708", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-aria-256-cfb-pbkdf2-P", "args": ["enc", "-aria-256-cfb", "-pbkdf2", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-aria-256-cfb1-raw-a", "args": ["enc", "-aria-256-cfb1", "-K", "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-aria-256-cfb1-raw-d", "args": ["enc", "-d", "-aria-256-cfb1", "-K", "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a"], "stdin": "zVq25WXssGzgkWx8EvjzsbfDZxLLFnd9Wy8bWwBbuhnUN8OWC7ITnqWHue0Y4gs=\n"}
+{"name": "enc-aria-256-cfb1-legacy-S", "args": ["enc", "-aria-256-cfb1", "-k", "secret", "-S", "0102030405060708", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-aria-256-cfb1-pbkdf2-P", "args": ["enc", "-aria-256-cfb1", "-pbkdf2", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-aria-256-cfb8-raw-a", "args": ["enc", "-aria-256-cfb8", "-K", "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-aria-256-cfb8-raw-d", "args": ["enc", "-d", "-aria-256-cfb8", "-K", "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a"], "stdin": "5pC9nLiYMZCKDIijjkpD09KRbx2T6r8Rkl5pe96O4nICoDapg1EHm9FSUxZ1hOQ=\n"}
+{"name": "enc-aria-256-cfb8-legacy-S", "args": ["enc", "-aria-256-cfb8", "-k", "secret", "-S", "0102030405060708", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-aria-256-cfb8-pbkdf2-P", "args": ["enc", "-aria-256-cfb8", "-pbkdf2", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-aria-256-ofb-raw-a", "args": ["enc", "-aria-256-ofb", "-K", "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-aria-256-ofb-raw-d", "args": ["enc", "-d", "-aria-256-ofb", "-K", "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a"], "stdin": "5htygFwJaI2QfKniIhXQi9bOAVGLd//J8NbKKI9nt20jIVBVE4ulzpQqGHKKbIM=\n"}
+{"name": "enc-aria-256-ofb-legacy-S", "args": ["enc", "-aria-256-ofb", "-k", "secret", "-S", "0102030405060708", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-aria-256-ofb-pbkdf2-P", "args": ["enc", "-aria-256-ofb", "-pbkdf2", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-camellia-128-cbc-raw-a", "args": ["enc", "-camellia-128-cbc", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-camellia-128-cbc-raw-d", "args": ["enc", "-d", "-camellia-128-cbc", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a"], "stdin": "C5S696eI+WPRvwPiZVwgPgV9QXm7Q/+9NOwcCe2q3POBnRM+P7YngfzTmaXFX/hN\n"}
+{"name": "enc-camellia-128-cbc-legacy-S", "args": ["enc", "-camellia-128-cbc", "-k", "secret", "-S", "0102030405060708", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-camellia-128-cbc-pbkdf2-P", "args": ["enc", "-camellia-128-cbc", "-pbkdf2", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-camellia-128-ecb-raw-a", "args": ["enc", "-camellia-128-ecb", "-K", "000102030405060708090a0b0c0d0e0f", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-camellia-128-ecb-raw-d", "args": ["enc", "-d", "-camellia-128-ecb", "-K", "000102030405060708090a0b0c0d0e0f", "-a"], "stdin": "jnHiWBGknTyO61GpghX52H5G8Kl3LbaaRcJAtyRslykLe+g9zvDEtcbajcv4muVb\n"}
+{"name": "enc-camellia-128-ecb-legacy-S", "args": ["enc", "-camellia-128-ecb", "-k", "secret", "-S", "0102030405060708", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-camellia-128-ecb-pbkdf2-P", "args": ["enc", "-camellia-128-ecb", "-pbkdf2", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-camellia-128-ctr-raw-a", "args": ["enc", "-camellia-128-ctr", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-camellia-128-ctr-raw-d", "args": ["enc", "-d", "-camellia-128-ctr", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a"], "stdin": "87Nwzb06LA7MZoPlE6gV7IS/73od58qskY4KVx0J8Nmm97x/e1PGmyBV1cXCKSk=\n"}
+{"name": "enc-camellia-128-ctr-legacy-S", "args": ["enc", "-camellia-128-ctr", "-k", "secret", "-S", "0102030405060708", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-camellia-128-ctr-pbkdf2-P", "args": ["enc", "-camellia-128-ctr", "-pbkdf2", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-camellia-128-cfb-raw-a", "args": ["enc", "-camellia-128-cfb", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-camellia-128-cfb-raw-d", "args": ["enc", "-d", "-camellia-128-cfb", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a"], "stdin": "87Nwzb06LA7MZoPlE6gV7CygFRt0LZPOOblaKcPGWQ1WG/thWqe0dNk/pFG/rZQ=\n"}
+{"name": "enc-camellia-128-cfb-legacy-S", "args": ["enc", "-camellia-128-cfb", "-k", "secret", "-S", "0102030405060708", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-camellia-128-cfb-pbkdf2-P", "args": ["enc", "-camellia-128-cfb", "-pbkdf2", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-camellia-128-cfb1-raw-a", "args": ["enc", "-camellia-128-cfb1", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-camellia-128-cfb1-raw-d", "args": ["enc", "-d", "-camellia-128-cfb1", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a"], "stdin": "mWd/dYwVpme5RpH0K+NkslYUBwNALq+Wqcpv5FnROaV3zsErd+kPG+xkENQWcds=\n"}
+{"name": "enc-camellia-128-cfb1-legacy-S", "args": ["enc", "-camellia-128-cfb1", "-k", "secret", "-S", "0102030405060708", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-camellia-128-cfb1-pbkdf2-P", "args": ["enc", "-camellia-128-cfb1", "-pbkdf2", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-camellia-128-cfb8-raw-a", "args": ["enc", "-camellia-128-cfb8", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-camellia-128-cfb8-raw-d", "args": ["enc", "-d", "-camellia-128-cfb8", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a"], "stdin": "8+rG4M8ONSZFIVeBVGQGpO/VC0UAZDmuMlwIn5sVyd1Ojy9GUo6Phr3MGq4GHpo=\n"}
+{"name": "enc-camellia-128-cfb8-legacy-S", "args": ["enc", "-camellia-128-cfb8", "-k", "secret", "-S", "0102030405060708", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-camellia-128-cfb8-pbkdf2-P", "args": ["enc", "-camellia-128-cfb8", "-pbkdf2", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-camellia-128-ofb-raw-a", "args": ["enc", "-camellia-128-ofb", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-camellia-128-ofb-raw-d", "args": ["enc", "-d", "-camellia-128-ofb", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a"], "stdin": "87Nwzb06LA7MZoPlE6gV7Lsw2wMyGqKXxlMTcPiRtc4hJ01xk21bf5QlFia9byc=\n"}
+{"name": "enc-camellia-128-ofb-legacy-S", "args": ["enc", "-camellia-128-ofb", "-k", "secret", "-S", "0102030405060708", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-camellia-128-ofb-pbkdf2-P", "args": ["enc", "-camellia-128-ofb", "-pbkdf2", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-camellia-192-cbc-raw-a", "args": ["enc", "-camellia-192-cbc", "-K", "000102030405060708090a0b0c0d0e0f1011121314151617", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-camellia-192-cbc-raw-d", "args": ["enc", "-d", "-camellia-192-cbc", "-K", "000102030405060708090a0b0c0d0e0f1011121314151617", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a"], "stdin": "tu17hMsOZNO5g1E9UQxPn/nd/38Jf2UUwodxdHWNDCE09hZhbTVbARLvcPPTzRdW\n"}
+{"name": "enc-camellia-192-cbc-legacy-S", "args": ["enc", "-camellia-192-cbc", "-k", "secret", "-S", "0102030405060708", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-camellia-192-cbc-pbkdf2-P", "args": ["enc", "-camellia-192-cbc", "-pbkdf2", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-camellia-192-ecb-raw-a", "args": ["enc", "-camellia-192-ecb", "-K", "000102030405060708090a0b0c0d0e0f1011121314151617", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-camellia-192-ecb-raw-d", "args": ["enc", "-d", "-camellia-192-ecb", "-K", "000102030405060708090a0b0c0d0e0f1011121314151617", "-a"], "stdin": "3caZv/UxS3rMhPSUU6ADY7eSMkKxEUWU1Xqekz3nwsHapYqmgJRi27zrGuGNGTOa\n"}
+{"name": "enc-camellia-192-ecb-legacy-S", "args": ["enc", "-camellia-192-ecb", "-k", "secret", "-S", "0102030405060708", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-camellia-192-ecb-pbkdf2-P", "args": ["enc", "-camellia-192-ecb", "-pbkdf2", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-camellia-192-ctr-raw-a", "args": ["enc", "-camellia-192-ctr", "-K", "000102030405060708090a0b0c0d0e0f1011121314151617", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-camellia-192-ctr-raw-d", "args": ["enc", "-d", "-camellia-192-ctr", "-K", "000102030405060708090a0b0c0d0e0f1011121314151617", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a"], "stdin": "g/ITkCH37MR8NeCP0osdOEt0viNGPPQxHF79ZsIElKky4DtLWAwKlr3/mmBtx0A=\n"}
+{"name": "enc-camellia-192-ctr-legacy-S", "args": ["enc", "-camellia-192-ctr", "-k", "secret", "-S", "0102030405060708", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-camellia-192-ctr-pbkdf2-P", "args": ["enc", "-camellia-192-ctr", "-pbkdf2", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-camellia-192-cfb-raw-a", "args": ["enc", "-camellia-192-cfb", "-K", "000102030405060708090a0b0c0d0e0f1011121314151617", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-camellia-192-cfb-raw-d", "args": ["enc", "-d", "-camellia-192-cfb", "-K", "000102030405060708090a0b0c0d0e0f1011121314151617", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a"], "stdin": "g/ITkCH37MR8NeCP0osdOAWKHoel9DFgfdw2pxJMm+yk7U+dfuMLy3iPcA4uVRQ=\n"}
+{"name": "enc-camellia-192-cfb-legacy-S", "args": ["enc", "-camellia-192-cfb", "-k", "secret", "-S", "0102030405060708", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-camellia-192-cfb-pbkdf2-P", "args": ["enc", "-camellia-192-cfb", "-pbkdf2", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-camellia-192-cfb1-raw-a", "args": ["enc", "-camellia-192-cfb1", "-K", "000102030405060708090a0b0c0d0e0f1011121314151617", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-camellia-192-cfb1-raw-d", "args": ["enc", "-d", "-camellia-192-cfb1", "-K", "000102030405060708090a0b0c0d0e0f1011121314151617", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a"], "stdin": "ruVGHSFdqW3JWppAhwiTQUCDPQpePqw/CXGi9mLx6nMUL+Md+w67o1YaWW6GADU=\n"}
+{"name": "enc-camellia-192-cfb1-legacy-S", "args": ["enc", "-camellia-192-cfb1", "-k", "secret", "-S", "0102030405060708", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-camellia-192-cfb1-pbkdf2-P", "args": ["enc", "-camellia-192-cfb1", "-pbkdf2", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-camellia-192-cfb8-raw-a", "args": ["enc", "-camellia-192-cfb8", "-K", "000102030405060708090a0b0c0d0e0f1011121314151617", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-camellia-192-cfb8-raw-d", "args": ["enc", "-d", "-camellia-192-cfb8", "-K", "000102030405060708090a0b0c0d0e0f1011121314151617", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a"], "stdin": "gz6Z6FPv5jzpxcQzCxYuSz0Cm7Lkdx+OzDcq4D7bzKFX1dmfKokNgsXPNCUA78k=\n"}
+{"name": "enc-camellia-192-cfb8-legacy-S", "args": ["enc", "-camellia-192-cfb8", "-k", "secret", "-S", "0102030405060708", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-camellia-192-cfb8-pbkdf2-P", "args": ["enc", "-camellia-192-cfb8", "-pbkdf2", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-camellia-192-ofb-raw-a", "args": ["enc", "-camellia-192-ofb", "-K", "000102030405060708090a0b0c0d0e0f1011121314151617", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-camellia-192-ofb-raw-d", "args": ["enc", "-d", "-camellia-192-ofb", "-K", "000102030405060708090a0b0c0d0e0f1011121314151617", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a"], "stdin": "g/ITkCH37MR8NeCP0osdOFlv4QUBGInwSCY97aLD2Dqc6yDhMk8a1fbUvUsXawk=\n"}
+{"name": "enc-camellia-192-ofb-legacy-S", "args": ["enc", "-camellia-192-ofb", "-k", "secret", "-S", "0102030405060708", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-camellia-192-ofb-pbkdf2-P", "args": ["enc", "-camellia-192-ofb", "-pbkdf2", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-camellia-256-cbc-raw-a", "args": ["enc", "-camellia-256-cbc", "-K", "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-camellia-256-cbc-raw-d", "args": ["enc", "-d", "-camellia-256-cbc", "-K", "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a"], "stdin": "gfnTwqgSiDb27YysBsAuKh07O+/VSDzvTIlnUsXOmntDk6mbq8Ih7etF8c897mzB\n"}
+{"name": "enc-camellia-256-cbc-legacy-S", "args": ["enc", "-camellia-256-cbc", "-k", "secret", "-S", "0102030405060708", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-camellia-256-cbc-pbkdf2-P", "args": ["enc", "-camellia-256-cbc", "-pbkdf2", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-camellia-256-ecb-raw-a", "args": ["enc", "-camellia-256-ecb", "-K", "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-camellia-256-ecb-raw-d", "args": ["enc", "-d", "-camellia-256-ecb", "-K", "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "-a"], "stdin": "BWvPphX6i+xXVnELnK/sC47dkMADSu3obFHtP8ozKgHEZdJesBBbfKVsaEN8E7jb\n"}
+{"name": "enc-camellia-256-ecb-legacy-S", "args": ["enc", "-camellia-256-ecb", "-k", "secret", "-S", "0102030405060708", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-camellia-256-ecb-pbkdf2-P", "args": ["enc", "-camellia-256-ecb", "-pbkdf2", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-camellia-256-ctr-raw-a", "args": ["enc", "-camellia-256-ctr", "-K", "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-camellia-256-ctr-raw-d", "args": ["enc", "-d", "-camellia-256-ctr", "-K", "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a"], "stdin": "ng3VIucNvjpVkk/ek9MJ+0Kk9CazpB29ayw7ghRaQaunUxkx+yBkwyXBg+U/yAw=\n"}
+{"name": "enc-camellia-256-ctr-legacy-S", "args": ["enc", "-camellia-256-ctr", "-k", "secret", "-S", "0102030405060708", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-camellia-256-ctr-pbkdf2-P", "args": ["enc", "-camellia-256-ctr", "-pbkdf2", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-camellia-256-cfb-raw-a", "args": ["enc", "-camellia-256-cfb", "-K", "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-camellia-256-cfb-raw-d", "args": ["enc", "-d", "-camellia-256-cfb", "-K", "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a"], "stdin": "ng3VIucNvjpVkk/ek9MJ+64IYVU6xFudq3Uw7swdjtX6LNxBoP9KM06sHJ/2XCc=\n"}
+{"name": "enc-camellia-256-cfb-legacy-S", "args": ["enc", "-camellia-256-cfb", "-k", "secret", "-S", "0102030405060708", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-camellia-256-cfb-pbkdf2-P", "args": ["enc", "-camellia-256-cfb", "-pbkdf2", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-camellia-256-cfb1-raw-a", "args": ["enc", "-camellia-256-cfb1", "-K", "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-camellia-256-cfb1-raw-d", "args": ["enc", "-d", "-camellia-256-cfb1", "-K", "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a"], "stdin": "oi/1fyyR0AycfAIzTjrk0TfGe0KdQBRgfsP4dQWrp4cmEaQttgYglhiv2fte+TM=\n"}
+{"name": "enc-camellia-256-cfb1-legacy-S", "args": ["enc", "-camellia-256-cfb1", "-k", "secret", "-S", "0102030405060708", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-camellia-256-cfb1-pbkdf2-P", "args": ["enc", "-camellia-256-cfb1", "-pbkdf2", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-camellia-256-cfb8-raw-a", "args": ["enc", "-camellia-256-cfb8", "-K", "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-camellia-256-cfb8-raw-d", "args": ["enc", "-d", "-camellia-256-cfb8", "-K", "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a"], "stdin": "nvafyKREcQtXy+fARjPv99q1VOxswFPEVvVBBxTR8B7f2eadUBOtZ5nDH9+dAOE=\n"}
+{"name": "enc-camellia-256-cfb8-legacy-S", "args": ["enc", "-camellia-256-cfb8", "-k", "secret", "-S", "0102030405060708", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-camellia-256-cfb8-pbkdf2-P", "args": ["enc", "-camellia-256-cfb8", "-pbkdf2", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-camellia-256-ofb-raw-a", "args": ["enc", "-camellia-256-ofb", "-K", "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-camellia-256-ofb-raw-d", "args": ["enc", "-d", "-camellia-256-ofb", "-K", "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a"], "stdin": "ng3VIucNvjpVkk/ek9MJ+4NOG88/blZluk6UHE5qgPcKZ9ZlhB4thlV20dMPO+k=\n"}
+{"name": "enc-camellia-256-ofb-legacy-S", "args": ["enc", "-camellia-256-ofb", "-k", "secret", "-S", "0102030405060708", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-camellia-256-ofb-pbkdf2-P", "args": ["enc", "-camellia-256-ofb", "-pbkdf2", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-des-ede3-cbc-raw-a", "args": ["enc", "-des-ede3-cbc", "-K", "000102030405060708090a0b0c0d0e0f1011121314151617", "-iv", "a0a1a2a3a4a5a6a7", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-des-ede3-cbc-raw-d", "args": ["enc", "-d", "-des-ede3-cbc", "-K", "000102030405060708090a0b0c0d0e0f1011121314151617", "-iv", "a0a1a2a3a4a5a6a7", "-a"], "stdin": "PTSo9dkrj9BIx4ojFAflxxDnmhLtVuqNCJr87BS60Rmq5eiiKPHLoihwwM5R47gk\n"}
+{"name": "enc-des-ede3-cbc-legacy-S", "args": ["enc", "-des-ede3-cbc", "-k", "secret", "-S", "0102030405060708", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-des-ede3-cbc-pbkdf2-P", "args": ["enc", "-des-ede3-cbc", "-pbkdf2", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-des-ede3-raw-a", "args": ["enc", "-des-ede3", "-K", "000102030405060708090a0b0c0d0e0f1011121314151617", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-des-ede3-raw-d", "args": ["enc", "-d", "-des-ede3", "-K", "000102030405060708090a0b0c0d0e0f1011121314151617", "-a"], "stdin": "DQ/KXjyS2NC+lbNrseaERQcimhCAog5ClrS34UBgsF75P1eJtoGigsvngE6tNN9u\n"}
+{"name": "enc-des-ede3-legacy-S", "args": ["enc", "-des-ede3", "-k", "secret", "-S", "0102030405060708", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-des-ede3-pbkdf2-P", "args": ["enc", "-des-ede3", "-pbkdf2", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-des-ede3-cfb-raw-a", "args": ["enc", "-des-ede3-cfb", "-K", "000102030405060708090a0b0c0d0e0f1011121314151617", "-iv", "a0a1a2a3a4a5a6a7", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-des-ede3-cfb-raw-d", "args": ["enc", "-d", "-des-ede3-cfb", "-K", "000102030405060708090a0b0c0d0e0f1011121314151617", "-iv", "a0a1a2a3a4a5a6a7", "-a"], "stdin": "v0a1PRprXWRuidL5JlI1qtyAXrtMk7YspHqQMKPD3MIGlA5nhGBNet55kxmysAg=\n"}
+{"name": "enc-des-ede3-cfb-legacy-S", "args": ["enc", "-des-ede3-cfb", "-k", "secret", "-S", "0102030405060708", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-des-ede3-cfb-pbkdf2-P", "args": ["enc", "-des-ede3-cfb", "-pbkdf2", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-des-ede3-cfb1-raw-a", "args": ["enc", "-des-ede3-cfb1", "-K", "000102030405060708090a0b0c0d0e0f1011121314151617", "-iv", "a0a1a2a3a4a5a6a7", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-des-ede3-cfb1-raw-d", "args": ["enc", "-d", "-des-ede3-cfb1", "-K", "000102030405060708090a0b0c0d0e0f1011121314151617", "-iv", "a0a1a2a3a4a5a6a7", "-a"], "stdin": "xlxwhygRKKWhKzZR3ttWCS8U+pyIyItLCVUzfgi4ALy2xB/GGnIlseTws+j433w=\n"}
+{"name": "enc-des-ede3-cfb1-legacy-S", "args": ["enc", "-des-ede3-cfb1", "-k", "secret", "-S", "0102030405060708", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-des-ede3-cfb1-pbkdf2-P", "args": ["enc", "-des-ede3-cfb1", "-pbkdf2", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-des-ede3-cfb8-raw-a", "args": ["enc", "-des-ede3-cfb8", "-K", "000102030405060708090a0b0c0d0e0f1011121314151617", "-iv", "a0a1a2a3a4a5a6a7", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-des-ede3-cfb8-raw-d", "args": ["enc", "-d", "-des-ede3-cfb8", "-K", "000102030405060708090a0b0c0d0e0f1011121314151617", "-iv", "a0a1a2a3a4a5a6a7", "-a"], "stdin": "v9Ay8pHSm3pnzAP/QA3Clabyc8mXkiD/5l3evcz+yI6wbpVqKfTj5GN+vLn0P7E=\n"}
+{"name": "enc-des-ede3-cfb8-legacy-S", "args": ["enc", "-des-ede3-cfb8", "-k", "secret", "-S", "0102030405060708", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-des-ede3-cfb8-pbkdf2-P", "args": ["enc", "-des-ede3-cfb8", "-pbkdf2", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-des-ede3-ofb-raw-a", "args": ["enc", "-des-ede3-ofb", "-K", "000102030405060708090a0b0c0d0e0f1011121314151617", "-iv", "a0a1a2a3a4a5a6a7", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-des-ede3-ofb-raw-d", "args": ["enc", "-d", "-des-ede3-ofb", "-K", "000102030405060708090a0b0c0d0e0f1011121314151617", "-iv", "a0a1a2a3a4a5a6a7", "-a"], "stdin": "v0a1PRprXWTxryvzF95ivam5Udpc1nu/Koux75AvCRSQ3zZ0L/f9OSZaIiBTYNE=\n"}
+{"name": "enc-des-ede3-ofb-legacy-S", "args": ["enc", "-des-ede3-ofb", "-k", "secret", "-S", "0102030405060708", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-des-ede3-ofb-pbkdf2-P", "args": ["enc", "-des-ede3-ofb", "-pbkdf2", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-des-ede-cbc-raw-a", "args": ["enc", "-des-ede-cbc", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-des-ede-cbc-raw-d", "args": ["enc", "-d", "-des-ede-cbc", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7", "-a"], "stdin": "6kN8GFf5eA6fyzPRt7MadPUheYXuHN50ikH1/lxdBOaZc2PD1OrgCWEQY2RGgvYp\n"}
+{"name": "enc-des-ede-cbc-legacy-S", "args": ["enc", "-des-ede-cbc", "-k", "secret", "-S", "0102030405060708", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-des-ede-cbc-pbkdf2-P", "args": ["enc", "-des-ede-cbc", "-pbkdf2", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-des-ede-raw-a", "args": ["enc", "-des-ede", "-K", "000102030405060708090a0b0c0d0e0f", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-des-ede-raw-d", "args": ["enc", "-d", "-des-ede", "-K", "000102030405060708090a0b0c0d0e0f", "-a"], "stdin": "8jgwCDvMyCe3sFjoEAli6jg1awFxH0wjeYG2+AaD3bs32Fp96r+Vjoc4kc6HWF09\n"}
+{"name": "enc-des-ede-legacy-S", "args": ["enc", "-des-ede", "-k", "secret", "-S", "0102030405060708", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-des-ede-pbkdf2-P", "args": ["enc", "-des-ede", "-pbkdf2", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-des-ede-cfb-raw-a", "args": ["enc", "-des-ede-cfb", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-des-ede-cfb-raw-d", "args": ["enc", "-d", "-des-ede-cfb", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7", "-a"], "stdin": "VkN2BHSS0eQo2//7iv9SoxfqTfJOkRmTq5UYGIx6N15jkL+vGIcpvBzDLKAwxiE=\n"}
+{"name": "enc-des-ede-cfb-legacy-S", "args": ["enc", "-des-ede-cfb", "-k", "secret", "-S", "0102030405060708", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-des-ede-cfb-pbkdf2-P", "args": ["enc", "-des-ede-cfb", "-pbkdf2", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-des-ede-ofb-raw-a", "args": ["enc", "-des-ede-ofb", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-des-ede-ofb-raw-d", "args": ["enc", "-d", "-des-ede-ofb", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7", "-a"], "stdin": "VkN2BHSS0eTKG6v9fHRBQSwY7nrtQz96RNB6NRaaQCqktLZ4MjcnTB5aRzTyAsk=\n"}
+{"name": "enc-des-ede-ofb-legacy-S", "args": ["enc", "-des-ede-ofb", "-k", "secret", "-S", "0102030405060708", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-des-ede-ofb-pbkdf2-P", "args": ["enc", "-des-ede-ofb", "-pbkdf2", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-name-aria128", "args": ["enc", "-ARIA128", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-name-1-2-410-200046-1-1-2", "args": ["enc", "-1.2.410.200046.1.1.2", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-name-1-2-410-200046-1-1-1", "args": ["enc", "-1.2.410.200046.1.1.1", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-name-1-2-410-200046-1-1-5", "args": ["enc", "-1.2.410.200046.1.1.5", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-name-1-2-410-200046-1-1-3", "args": ["enc", "-1.2.410.200046.1.1.3", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-name-1-2-410-200046-1-1-4", "args": ["enc", "-1.2.410.200046.1.1.4", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-name-aria192", "args": ["enc", "-ARIA192", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-name-1-2-410-200046-1-1-7", "args": ["enc", "-1.2.410.200046.1.1.7", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-name-1-2-410-200046-1-1-6", "args": ["enc", "-1.2.410.200046.1.1.6", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-name-1-2-410-200046-1-1-10", "args": ["enc", "-1.2.410.200046.1.1.10", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-name-1-2-410-200046-1-1-8", "args": ["enc", "-1.2.410.200046.1.1.8", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-name-1-2-410-200046-1-1-9", "args": ["enc", "-1.2.410.200046.1.1.9", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-name-aria256", "args": ["enc", "-ARIA256", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-name-1-2-410-200046-1-1-12", "args": ["enc", "-1.2.410.200046.1.1.12", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-name-1-2-410-200046-1-1-11", "args": ["enc", "-1.2.410.200046.1.1.11", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-name-1-2-410-200046-1-1-15", "args": ["enc", "-1.2.410.200046.1.1.15", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-name-1-2-410-200046-1-1-13", "args": ["enc", "-1.2.410.200046.1.1.13", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-name-1-2-410-200046-1-1-14", "args": ["enc", "-1.2.410.200046.1.1.14", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-name-camellia128", "args": ["enc", "-CAMELLIA128", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-name-1-2-392-200011-61-1-1-1-2", "args": ["enc", "-1.2.392.200011.61.1.1.1.2", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-name-0-3-4401-5-3-1-9-1", "args": ["enc", "-0.3.4401.5.3.1.9.1", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-name-0-3-4401-5-3-1-9-9", "args": ["enc", "-0.3.4401.5.3.1.9.9", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-name-0-3-4401-5-3-1-9-4", "args": ["enc", "-0.3.4401.5.3.1.9.4", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-name-0-3-4401-5-3-1-9-3", "args": ["enc", "-0.3.4401.5.3.1.9.3", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-name-camellia192", "args": ["enc", "-CAMELLIA192", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-name-1-2-392-200011-61-1-1-1-3", "args": ["enc", "-1.2.392.200011.61.1.1.1.3", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-name-0-3-4401-5-3-1-9-21", "args": ["enc", "-0.3.4401.5.3.1.9.21", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-name-0-3-4401-5-3-1-9-29", "args": ["enc", "-0.3.4401.5.3.1.9.29", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-name-0-3-4401-5-3-1-9-24", "args": ["enc", "-0.3.4401.5.3.1.9.24", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-name-0-3-4401-5-3-1-9-23", "args": ["enc", "-0.3.4401.5.3.1.9.23", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-name-camellia256", "args": ["enc", "-CAMELLIA256", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-name-1-2-392-200011-61-1-1-1-4", "args": ["enc", "-1.2.392.200011.61.1.1.1.4", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-name-0-3-4401-5-3-1-9-41", "args": ["enc", "-0.3.4401.5.3.1.9.41", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-name-0-3-4401-5-3-1-9-49", "args": ["enc", "-0.3.4401.5.3.1.9.49", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-name-0-3-4401-5-3-1-9-44", "args": ["enc", "-0.3.4401.5.3.1.9.44", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-name-0-3-4401-5-3-1-9-43", "args": ["enc", "-0.3.4401.5.3.1.9.43", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-name-des3", "args": ["enc", "-DES3", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-name-1-2-840-113549-3-7", "args": ["enc", "-1.2.840.113549.3.7", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-name-des-ede3-ecb", "args": ["enc", "-DES-EDE3-ECB", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-name-des-ede-ecb", "args": ["enc", "-DES-EDE-ECB", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-name-1-3-14-3-2-17", "args": ["enc", "-1.3.14.3.2.17", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-cmd-des3-P", "args": ["des3", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-cmd-des-ede-P", "args": ["des-ede", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-cmd-aria-128-cfb1-P", "args": ["aria-128-cfb1", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-cmd-camellia-256-ecb-P", "args": ["camellia-256-ecb", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-cmd-des-ede3-cfb8-P", "args": ["des-ede3-cfb8", "-k", "secret", "-S", "0102030405060708", "-P"]}
+{"name": "enc-prompt-des-ede", "args": ["enc", "-des-ede", "-nosalt", "-in", "enc/text.txt", "-a"], "stdin": "pw\npw\n"}
+{"name": "enc-prompt-des-ede3", "args": ["enc", "-des-ede3", "-nosalt", "-in", "enc/text.txt", "-a"], "stdin": "pw\npw\n"}
+{"name": "enc-prompt-des3", "args": ["enc", "-des3", "-nosalt", "-in", "enc/text.txt", "-a"], "stdin": "pw\npw\n"}
+{"name": "enc-prompt-camellia128", "args": ["enc", "-camellia128", "-nosalt", "-in", "enc/text.txt", "-a"], "stdin": "pw\npw\n"}
+{"name": "enc-prompt-aria-192-ofb", "args": ["enc", "-aria-192-ofb", "-nosalt", "-in", "enc/text.txt", "-a"], "stdin": "pw\npw\n"}
+{"name": "enc-prompt-1-3-14-3-2-17", "args": ["enc", "-1.3.14.3.2.17", "-nosalt", "-in", "enc/text.txt", "-a"], "stdin": "pw\npw\n"}
+{"name": "enc-des-ede3-cbc-nopad-16", "args": ["enc", "-des-ede3-cbc", "-K", "000102030405060708090a0b0c0d0e0f1011121314151617", "-iv", "a0a1a2a3a4a5a6a7", "-nopad", "-a", "-in", "enc/16.bin"]}
+{"name": "enc-des-ede3-cbc-nopad-17", "args": ["enc", "-des-ede3-cbc", "-K", "000102030405060708090a0b0c0d0e0f1011121314151617", "-iv", "a0a1a2a3a4a5a6a7", "-nopad", "-in", "enc/17.bin", "-out", "out.bin"]}
+{"name": "enc-des-ede3-ecb-empty", "args": ["enc", "-des-ede3", "-K", "000102030405060708090a0b0c0d0e0f1011121314151617", "-a", "-in", "enc/empty.bin"]}
+{"name": "enc-des-ede3-cbc-iv-too-long", "args": ["enc", "-des3", "-K", "000102030405060708090a0b0c0d0e0f1011121314151617", "-iv", "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-des-ede3-cbc-key-too-short", "args": ["enc", "-des3", "-K", "0011", "-iv", "00", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-des-ede3-cbc-no-iv", "args": ["enc", "-des3", "-K", "000102030405060708090a0b0c0d0e0f1011121314151617", "-in", "enc/text.txt"]}
+{"name": "enc-des-ede3-ecb-iv-unused", "args": ["enc", "-des-ede3", "-K", "000102030405060708090a0b0c0d0e0f1011121314151617", "-iv", "00", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-des-ede3-cbc-bad-decrypt", "args": ["enc", "-d", "-des3", "-K", "000102030405060708090a0b0c0d0e0f1011121314151617", "-iv", "a0a1a2a3a4a5a6a7", "-in", "enc/16.bin", "-out", "out.bin"]}
+{"name": "enc-des-ede3-cbc-short-decrypt", "args": ["enc", "-d", "-des3", "-K", "000102030405060708090a0b0c0d0e0f1011121314151617", "-iv", "a0a1a2a3a4a5a6a7", "-in", "enc/17.bin", "-out", "out.bin"]}
+{"name": "enc-des-ede-cfb-nopad-ignored", "args": ["enc", "-des-ede-cfb", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7", "-nopad", "-a", "-in", "enc/17.bin"]}
+{"name": "enc-aria-128-ofb-bytes", "args": ["enc", "-aria-128-ofb", "-K", "00", "-iv", "00", "-a", "-in", "enc/bytes.bin"]}
+{"name": "enc-camellia-192-cfb1-bytes", "args": ["enc", "-camellia-192-cfb1", "-K", "01", "-iv", "02", "-a", "-in", "enc/bytes.bin"]}
+{"name": "enc-des-ede3-cfb1-bytes", "args": ["enc", "-des-ede3-cfb1", "-K", "03", "-iv", "04", "-a", "-in", "enc/bytes.bin"]}
+{"name": "enc-aria-256-ctr-big", "args": ["enc", "-aria-256-ctr", "-K", "05", "-iv", "ffffffffffffffffffffffffffffffff", "-a", "-in", "enc/big.bin", "-out", "out.b64"]}
+{"name": "enc-camellia-128-cbc-big", "args": ["enc", "-camellia-128-cbc", "-K", "06", "-iv", "07", "-in", "enc/big.bin", "-out", "out.bin"]}
+{"name": "enc-des-ede3-ofb-big", "args": ["enc", "-des-ede3-ofb", "-K", "08", "-iv", "09", "-in", "enc/big.bin", "-out", "out.bin"]}
+{"name": "enc-des-ede-cbc-legacy-sha1-p", "args": ["enc", "-des-ede-cbc", "-k", "secret", "-S", "0102030405060708", "-md", "sha1", "-p", "-a", "-in", "enc/text.txt"]}
+{"name": "enc-aria-128-ccm-aead", "args": ["enc", "-aria-128-ccm", "-K", "00", "-in", "enc/text.txt"]}
+{"name": "enc-des-ede-cfb8-unknown", "args": ["enc", "-des-ede-cfb8", "-K", "00", "-in", "enc/text.txt"]}
+{"name": "enc-des-ede3-ctr-unknown", "args": ["enc", "-des-ede3-ctr", "-K", "00", "-in", "enc/text.txt"]}
+{"name": "list-cipher-algorithms-camellia-128-cbc", "args": ["list", "-cipher-algorithms", "-select", "camellia-128-cbc"]}
+{"name": "list-cipher-algorithms-camellia128", "args": ["list", "-cipher-algorithms", "-select", "CAMELLIA128"]}
+{"name": "list-cipher-algorithms-des-ede3", "args": ["list", "-cipher-algorithms", "-select", "des-ede3"]}
+{"name": "list-cipher-algorithms-des-ede3-ecb", "args": ["list", "-cipher-algorithms", "-select", "des-ede3-ecb"]}
+{"name": "list-cipher-algorithms-des3", "args": ["list", "-cipher-algorithms", "-select", "DES3"]}
+{"name": "list-cipher-algorithms-1-2-410-200046-1-1-3", "args": ["list", "-cipher-algorithms", "-select", "1.2.410.200046.1.1.3"]}
+{"name": "list-cipher-algorithms-aria-256-cfb8", "args": ["list", "-cipher-algorithms", "-select", "aria-256-cfb8"]}
+{"name": "list-cipher-algorithms-aes-128-cbc", "args": ["list", "-cipher-algorithms", "-select", "aes-128-cbc"]}
+{"name": "list-cipher-algorithms-aes128", "args": ["list", "-cipher-algorithms", "-select", "aes128"]}
+{"name": "list-cipher-algorithms-chacha20", "args": ["list", "-cipher-algorithms", "-select", "chacha20"]}
+{"name": "list-cipher-algorithms-des-ede", "args": ["list", "-cipher-algorithms", "-select", "des-ede"]}
+{"name": "list-cipher-algorithms-bogus", "args": ["list", "-cipher-algorithms", "-select", "bogus"]}
+{"name": "list-cipher-algorithms-one-column", "args": ["list", "-1", "-cipher-algorithms", "-select", "aria-128-ecb"]}
+{"name": "list-cipher-and-digest-algorithms", "args": ["list", "-cipher-algorithms", "-kem-algorithms", "-select", "des-ede-cbc"]}
+{"name": "enc-d-aes-128-ecb-block-and-a-byte", "args": ["enc", "-d", "-aes-128-ecb", "-K", "000102030405060708090a0b0c0d0e0f", "-in", "enc/17.bin", "-out", "out.bin"]}
+{"name": "enc-d-des-ede3-ecb-block-and-bytes", "args": ["enc", "-d", "-des-ede3", "-K", "000102030405060708090a0b0c0d0e0f1011121314151617", "-in", "enc/17.bin", "-out", "out.bin"]}
+{"name": "enc-d-camellia-256-ecb-block-and-a-byte", "args": ["enc", "-d", "-camellia-256-ecb", "-K", "000102030405060708090a0b0c0d0e0f10111213141516171819", "-in", "enc/17.bin", "-out", "out.bin"]}
+{"name": "enc-d-des-ede-cbc-block-and-bytes", "args": ["enc", "-d", "-des-ede-cbc", "-K", "000102030405060708090a0b0c0d0e0f", "-iv", "a0a1a2a3a4a5a6a7", "-in", "enc/17.bin", "-out", "out.bin"]}

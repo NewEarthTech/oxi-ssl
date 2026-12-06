@@ -86,11 +86,7 @@
 {"name": "enc-tier3-aes-256-ofb", "args": ["enc", "-aes-256-ofb", "-K", "00", "-iv", "00", "-in", "enc/text.txt"], "why": "tier 3"}
 {"name": "enc-tier3-aes-128-cfb8", "args": ["enc", "-aes-128-cfb8", "-K", "00", "-iv", "00", "-in", "enc/text.txt"], "why": "tier 3"}
 {"name": "enc-tier3-aes-192-cfb1", "args": ["enc", "-aes-192-cfb1", "-K", "00", "-iv", "00", "-in", "enc/text.txt"], "why": "tier 3"}
-{"name": "enc-tier3-aria-128-cbc", "args": ["enc", "-aria-128-cbc", "-K", "00", "-iv", "00", "-in", "enc/text.txt"], "why": "tier 3"}
-{"name": "enc-tier3-camellia-256-ctr", "args": ["enc", "-camellia-256-ctr", "-K", "00", "-iv", "00", "-in", "enc/text.txt"], "why": "tier 3"}
 {"name": "enc-tier3-sm4-cbc", "args": ["enc", "-sm4-cbc", "-K", "00", "-iv", "00", "-in", "enc/text.txt"], "why": "tier 3"}
-{"name": "enc-tier3-des-ede3-cbc", "args": ["enc", "-des-ede3-cbc", "-K", "00", "-iv", "00", "-in", "enc/text.txt"], "why": "tier 3"}
-{"name": "enc-tier3-des3", "args": ["enc", "-des3", "-K", "00", "-iv", "00", "-in", "enc/text.txt"], "why": "tier 3"}
 {"name": "enc-tier3-aes128-wrap", "args": ["enc", "-aes128-wrap", "-K", "00", "-iv", "00", "-in", "enc/text.txt"], "why": "tier 3"}
 {"name": "enc-tier3-aes256-wrap-pad", "args": ["enc", "-aes256-wrap-pad", "-K", "00", "-iv", "00", "-in", "enc/text.txt"], "why": "tier 3"}
 {"name": "enc-tier3-aes-128-cbc-cts", "args": ["enc", "-aes-128-cbc-cts", "-K", "00", "-iv", "00", "-in", "enc/text.txt"], "why": "tier 3"}
@@ -125,3 +121,6 @@
 {"name": "verify-provparam", "args": ["verify", "-provparam", "x=y", "-CAfile", "verify/root.pem", "-untrusted", "verify/int.pem", "-attime", "1780272000", "verify/leaf.pem"], "why": "the provider options are not implemented"}
 {"name": "verify-propquery", "args": ["verify", "-propquery", "fips=no", "-CAfile", "verify/root.pem", "-untrusted", "verify/int.pem", "-attime", "1780272000", "verify/leaf.pem"], "why": "the provider options are not implemented"}
 {"name": "verify-partial-chain-target-in-store", "args": ["verify", "-CAfile", "verify/chain.pem", "-partial_chain", "-attime", "1780272000", "-show_chain", "verify/int.pem"], "why": "with -partial_chain the X.509 library ends the path at a target the store holds, where OpenSSL builds on to the self-signed root, so -show_chain prints one certificate (docs/research/cli-verify.md)"}
+{"name": "list-cipher-algorithms", "args": ["list", "-cipher-algorithms"], "why": "lists algorithms or commands oxi-ssl does not implement"}
+{"name": "enc-tier3-des3-wrap", "args": ["enc", "-des3-wrap", "-K", "00", "-in", "enc/text.txt"], "why": "tier 3"}
+{"name": "enc-nopad-base64-bad-encrypt", "args": ["enc", "-des-ede3-cbc", "-K", "000102030405060708090a0b0c0d0e0f1011121314151617", "-iv", "a0a1a2a3a4a5a6a7", "-nopad", "-a", "-in", "enc/17.bin", "-out", "out.b64"], "why": "with -a, the oracle's base64 encoder holds the blocks before a bad final block and is never flushed, so it writes none of them; oxi-ssl writes them in base64 (docs/research/cli-enc.md)"}

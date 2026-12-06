@@ -512,6 +512,87 @@
     "enc-aes-256-ecb-raw-nopad-17": [
       "stderr"
     ],
+    "enc-aria-128-cbc-legacy-s": [
+      "stdout"
+    ],
+    "enc-aria-128-cbc-raw-a": [
+      "stdout"
+    ],
+    "enc-aria-128-ecb-legacy-s": [
+      "stdout"
+    ],
+    "enc-aria-128-ecb-raw-a": [
+      "stdout"
+    ],
+    "enc-aria-128-ofb-bytes": [
+      "stdout"
+    ],
+    "enc-aria-192-cbc-legacy-s": [
+      "stdout"
+    ],
+    "enc-aria-192-cbc-raw-a": [
+      "stdout"
+    ],
+    "enc-aria-192-ecb-legacy-s": [
+      "stdout"
+    ],
+    "enc-aria-192-ecb-raw-a": [
+      "stdout"
+    ],
+    "enc-aria-256-cbc-legacy-s": [
+      "stdout"
+    ],
+    "enc-aria-256-cbc-raw-a": [
+      "stdout"
+    ],
+    "enc-aria-256-ctr-big": [
+      "file out.b64"
+    ],
+    "enc-aria-256-ecb-legacy-s": [
+      "stdout"
+    ],
+    "enc-aria-256-ecb-raw-a": [
+      "stdout"
+    ],
+    "enc-camellia-128-cbc-legacy-s": [
+      "stdout"
+    ],
+    "enc-camellia-128-cbc-raw-a": [
+      "stdout"
+    ],
+    "enc-camellia-128-ecb-legacy-s": [
+      "stdout"
+    ],
+    "enc-camellia-128-ecb-raw-a": [
+      "stdout"
+    ],
+    "enc-camellia-192-cbc-legacy-s": [
+      "stdout"
+    ],
+    "enc-camellia-192-cbc-raw-a": [
+      "stdout"
+    ],
+    "enc-camellia-192-cfb1-bytes": [
+      "stdout"
+    ],
+    "enc-camellia-192-ecb-legacy-s": [
+      "stdout"
+    ],
+    "enc-camellia-192-ecb-raw-a": [
+      "stdout"
+    ],
+    "enc-camellia-256-cbc-legacy-s": [
+      "stdout"
+    ],
+    "enc-camellia-256-cbc-raw-a": [
+      "stdout"
+    ],
+    "enc-camellia-256-ecb-legacy-s": [
+      "stdout"
+    ],
+    "enc-camellia-256-ecb-raw-a": [
+      "stdout"
+    ],
     "enc-cmd-2-16-840-1-101-3-4-1-2-k-00010203-iv": [
       "stderr"
     ],
@@ -542,7 +623,22 @@
     "enc-cmd-chacha20-k-00010203-iv": [
       "stderr"
     ],
+    "enc-cmd-des-ede3-cfb8-p": [
+      "stderr"
+    ],
+    "enc-d-aes-128-ecb-block-and-a-byte": [
+      "stderr"
+    ],
     "enc-d-badpad": [
+      "stderr"
+    ],
+    "enc-d-camellia-256-ecb-block-and-a-byte": [
+      "stderr"
+    ],
+    "enc-d-des-ede-cbc-block-and-bytes": [
+      "stderr"
+    ],
+    "enc-d-des-ede3-ecb-block-and-bytes": [
       "stderr"
     ],
     "enc-d-empty-key": [
@@ -559,6 +655,60 @@
     ],
     "enc-d-partial-nopad": [
       "stderr"
+    ],
+    "enc-des-ede-cbc-legacy-s": [
+      "stdout"
+    ],
+    "enc-des-ede-cbc-raw-a": [
+      "stdout"
+    ],
+    "enc-des-ede-cfb8-unknown": [
+      "stderr"
+    ],
+    "enc-des-ede-legacy-s": [
+      "stdout"
+    ],
+    "enc-des-ede-raw-a": [
+      "stdout"
+    ],
+    "enc-des-ede3-cbc-bad-decrypt": [
+      "stderr"
+    ],
+    "enc-des-ede3-cbc-iv-too-long": [
+      "stdout"
+    ],
+    "enc-des-ede3-cbc-key-too-short": [
+      "stdout"
+    ],
+    "enc-des-ede3-cbc-legacy-s": [
+      "stdout"
+    ],
+    "enc-des-ede3-cbc-nopad-16": [
+      "stdout"
+    ],
+    "enc-des-ede3-cbc-nopad-17": [
+      "stderr"
+    ],
+    "enc-des-ede3-cbc-raw-a": [
+      "stdout"
+    ],
+    "enc-des-ede3-cbc-short-decrypt": [
+      "stderr"
+    ],
+    "enc-des-ede3-cfb1-bytes": [
+      "stdout"
+    ],
+    "enc-des-ede3-ctr-unknown": [
+      "stderr"
+    ],
+    "enc-des-ede3-ecb-iv-unused": [
+      "stdout"
+    ],
+    "enc-des-ede3-legacy-s": [
+      "stdout"
+    ],
+    "enc-des-ede3-raw-a": [
+      "stdout"
     ],
     "enc-in-folder": [
       "stderr"
@@ -589,6 +739,21 @@
     ],
     "enc-out-nodir": [
       "stderr"
+    ],
+    "enc-prompt-1-3-14-3-2-17": [
+      "stdout"
+    ],
+    "enc-prompt-camellia128": [
+      "stdout"
+    ],
+    "enc-prompt-des-ede": [
+      "stdout"
+    ],
+    "enc-prompt-des-ede3": [
+      "stdout"
+    ],
+    "enc-prompt-des3": [
+      "stdout"
     ],
     "enc-prompt-nul-lines-read-on": [
       "stderr"
@@ -3925,6 +4090,308 @@
     "pkeyutl-ec-blake2-digest",
     "pkeyutl-ec-verify-digest",
     "pkeyutl-ec-verify-digest-wrong-length",
-    "pkeyutl-ec-nonce-type-refused"
+    "pkeyutl-ec-nonce-type-refused",
+    "enc-tier3-aria-128-cbc",
+    "enc-tier3-camellia-256-ctr",
+    "enc-tier3-des-ede3-cbc",
+    "enc-tier3-des3",
+    "enc-aria-128-cbc-raw-a",
+    "enc-aria-128-cbc-raw-d",
+    "enc-aria-128-cbc-legacy-s",
+    "enc-aria-128-cbc-pbkdf2-p",
+    "enc-aria-128-ecb-raw-a",
+    "enc-aria-128-ecb-raw-d",
+    "enc-aria-128-ecb-legacy-s",
+    "enc-aria-128-ecb-pbkdf2-p",
+    "enc-aria-128-ctr-raw-a",
+    "enc-aria-128-ctr-raw-d",
+    "enc-aria-128-ctr-legacy-s",
+    "enc-aria-128-ctr-pbkdf2-p",
+    "enc-aria-128-cfb-raw-a",
+    "enc-aria-128-cfb-raw-d",
+    "enc-aria-128-cfb-legacy-s",
+    "enc-aria-128-cfb-pbkdf2-p",
+    "enc-aria-128-cfb1-raw-a",
+    "enc-aria-128-cfb1-raw-d",
+    "enc-aria-128-cfb1-legacy-s",
+    "enc-aria-128-cfb1-pbkdf2-p",
+    "enc-aria-128-cfb8-raw-a",
+    "enc-aria-128-cfb8-raw-d",
+    "enc-aria-128-cfb8-legacy-s",
+    "enc-aria-128-cfb8-pbkdf2-p",
+    "enc-aria-128-ofb-raw-a",
+    "enc-aria-128-ofb-raw-d",
+    "enc-aria-128-ofb-legacy-s",
+    "enc-aria-128-ofb-pbkdf2-p",
+    "enc-aria-192-cbc-raw-a",
+    "enc-aria-192-cbc-raw-d",
+    "enc-aria-192-cbc-legacy-s",
+    "enc-aria-192-cbc-pbkdf2-p",
+    "enc-aria-192-ecb-raw-a",
+    "enc-aria-192-ecb-raw-d",
+    "enc-aria-192-ecb-legacy-s",
+    "enc-aria-192-ecb-pbkdf2-p",
+    "enc-aria-192-ctr-raw-a",
+    "enc-aria-192-ctr-raw-d",
+    "enc-aria-192-ctr-legacy-s",
+    "enc-aria-192-ctr-pbkdf2-p",
+    "enc-aria-192-cfb-raw-a",
+    "enc-aria-192-cfb-raw-d",
+    "enc-aria-192-cfb-legacy-s",
+    "enc-aria-192-cfb-pbkdf2-p",
+    "enc-aria-192-cfb1-raw-a",
+    "enc-aria-192-cfb1-raw-d",
+    "enc-aria-192-cfb1-legacy-s",
+    "enc-aria-192-cfb1-pbkdf2-p",
+    "enc-aria-192-cfb8-raw-a",
+    "enc-aria-192-cfb8-raw-d",
+    "enc-aria-192-cfb8-legacy-s",
+    "enc-aria-192-cfb8-pbkdf2-p",
+    "enc-aria-192-ofb-raw-a",
+    "enc-aria-192-ofb-raw-d",
+    "enc-aria-192-ofb-legacy-s",
+    "enc-aria-192-ofb-pbkdf2-p",
+    "enc-aria-256-cbc-raw-a",
+    "enc-aria-256-cbc-raw-d",
+    "enc-aria-256-cbc-legacy-s",
+    "enc-aria-256-cbc-pbkdf2-p",
+    "enc-aria-256-ecb-raw-a",
+    "enc-aria-256-ecb-raw-d",
+    "enc-aria-256-ecb-legacy-s",
+    "enc-aria-256-ecb-pbkdf2-p",
+    "enc-aria-256-ctr-raw-a",
+    "enc-aria-256-ctr-raw-d",
+    "enc-aria-256-ctr-legacy-s",
+    "enc-aria-256-ctr-pbkdf2-p",
+    "enc-aria-256-cfb-raw-a",
+    "enc-aria-256-cfb-raw-d",
+    "enc-aria-256-cfb-legacy-s",
+    "enc-aria-256-cfb-pbkdf2-p",
+    "enc-aria-256-cfb1-raw-a",
+    "enc-aria-256-cfb1-raw-d",
+    "enc-aria-256-cfb1-legacy-s",
+    "enc-aria-256-cfb1-pbkdf2-p",
+    "enc-aria-256-cfb8-raw-a",
+    "enc-aria-256-cfb8-raw-d",
+    "enc-aria-256-cfb8-legacy-s",
+    "enc-aria-256-cfb8-pbkdf2-p",
+    "enc-aria-256-ofb-raw-a",
+    "enc-aria-256-ofb-raw-d",
+    "enc-aria-256-ofb-legacy-s",
+    "enc-aria-256-ofb-pbkdf2-p",
+    "enc-camellia-128-cbc-raw-a",
+    "enc-camellia-128-cbc-raw-d",
+    "enc-camellia-128-cbc-legacy-s",
+    "enc-camellia-128-cbc-pbkdf2-p",
+    "enc-camellia-128-ecb-raw-a",
+    "enc-camellia-128-ecb-raw-d",
+    "enc-camellia-128-ecb-legacy-s",
+    "enc-camellia-128-ecb-pbkdf2-p",
+    "enc-camellia-128-ctr-raw-a",
+    "enc-camellia-128-ctr-raw-d",
+    "enc-camellia-128-ctr-legacy-s",
+    "enc-camellia-128-ctr-pbkdf2-p",
+    "enc-camellia-128-cfb-raw-a",
+    "enc-camellia-128-cfb-raw-d",
+    "enc-camellia-128-cfb-legacy-s",
+    "enc-camellia-128-cfb-pbkdf2-p",
+    "enc-camellia-128-cfb1-raw-a",
+    "enc-camellia-128-cfb1-raw-d",
+    "enc-camellia-128-cfb1-legacy-s",
+    "enc-camellia-128-cfb1-pbkdf2-p",
+    "enc-camellia-128-cfb8-raw-a",
+    "enc-camellia-128-cfb8-raw-d",
+    "enc-camellia-128-cfb8-legacy-s",
+    "enc-camellia-128-cfb8-pbkdf2-p",
+    "enc-camellia-128-ofb-raw-a",
+    "enc-camellia-128-ofb-raw-d",
+    "enc-camellia-128-ofb-legacy-s",
+    "enc-camellia-128-ofb-pbkdf2-p",
+    "enc-camellia-192-cbc-raw-a",
+    "enc-camellia-192-cbc-raw-d",
+    "enc-camellia-192-cbc-legacy-s",
+    "enc-camellia-192-cbc-pbkdf2-p",
+    "enc-camellia-192-ecb-raw-a",
+    "enc-camellia-192-ecb-raw-d",
+    "enc-camellia-192-ecb-legacy-s",
+    "enc-camellia-192-ecb-pbkdf2-p",
+    "enc-camellia-192-ctr-raw-a",
+    "enc-camellia-192-ctr-raw-d",
+    "enc-camellia-192-ctr-legacy-s",
+    "enc-camellia-192-ctr-pbkdf2-p",
+    "enc-camellia-192-cfb-raw-a",
+    "enc-camellia-192-cfb-raw-d",
+    "enc-camellia-192-cfb-legacy-s",
+    "enc-camellia-192-cfb-pbkdf2-p",
+    "enc-camellia-192-cfb1-raw-a",
+    "enc-camellia-192-cfb1-raw-d",
+    "enc-camellia-192-cfb1-legacy-s",
+    "enc-camellia-192-cfb1-pbkdf2-p",
+    "enc-camellia-192-cfb8-raw-a",
+    "enc-camellia-192-cfb8-raw-d",
+    "enc-camellia-192-cfb8-legacy-s",
+    "enc-camellia-192-cfb8-pbkdf2-p",
+    "enc-camellia-192-ofb-raw-a",
+    "enc-camellia-192-ofb-raw-d",
+    "enc-camellia-192-ofb-legacy-s",
+    "enc-camellia-192-ofb-pbkdf2-p",
+    "enc-camellia-256-cbc-raw-a",
+    "enc-camellia-256-cbc-raw-d",
+    "enc-camellia-256-cbc-legacy-s",
+    "enc-camellia-256-cbc-pbkdf2-p",
+    "enc-camellia-256-ecb-raw-a",
+    "enc-camellia-256-ecb-raw-d",
+    "enc-camellia-256-ecb-legacy-s",
+    "enc-camellia-256-ecb-pbkdf2-p",
+    "enc-camellia-256-ctr-raw-a",
+    "enc-camellia-256-ctr-raw-d",
+    "enc-camellia-256-ctr-legacy-s",
+    "enc-camellia-256-ctr-pbkdf2-p",
+    "enc-camellia-256-cfb-raw-a",
+    "enc-camellia-256-cfb-raw-d",
+    "enc-camellia-256-cfb-legacy-s",
+    "enc-camellia-256-cfb-pbkdf2-p",
+    "enc-camellia-256-cfb1-raw-a",
+    "enc-camellia-256-cfb1-raw-d",
+    "enc-camellia-256-cfb1-legacy-s",
+    "enc-camellia-256-cfb1-pbkdf2-p",
+    "enc-camellia-256-cfb8-raw-a",
+    "enc-camellia-256-cfb8-raw-d",
+    "enc-camellia-256-cfb8-legacy-s",
+    "enc-camellia-256-cfb8-pbkdf2-p",
+    "enc-camellia-256-ofb-raw-a",
+    "enc-camellia-256-ofb-raw-d",
+    "enc-camellia-256-ofb-legacy-s",
+    "enc-camellia-256-ofb-pbkdf2-p",
+    "enc-des-ede3-cbc-raw-a",
+    "enc-des-ede3-cbc-raw-d",
+    "enc-des-ede3-cbc-legacy-s",
+    "enc-des-ede3-cbc-pbkdf2-p",
+    "enc-des-ede3-raw-a",
+    "enc-des-ede3-raw-d",
+    "enc-des-ede3-legacy-s",
+    "enc-des-ede3-pbkdf2-p",
+    "enc-des-ede3-cfb-raw-a",
+    "enc-des-ede3-cfb-raw-d",
+    "enc-des-ede3-cfb-legacy-s",
+    "enc-des-ede3-cfb-pbkdf2-p",
+    "enc-des-ede3-cfb1-raw-a",
+    "enc-des-ede3-cfb1-raw-d",
+    "enc-des-ede3-cfb1-legacy-s",
+    "enc-des-ede3-cfb1-pbkdf2-p",
+    "enc-des-ede3-cfb8-raw-a",
+    "enc-des-ede3-cfb8-raw-d",
+    "enc-des-ede3-cfb8-legacy-s",
+    "enc-des-ede3-cfb8-pbkdf2-p",
+    "enc-des-ede3-ofb-raw-a",
+    "enc-des-ede3-ofb-raw-d",
+    "enc-des-ede3-ofb-legacy-s",
+    "enc-des-ede3-ofb-pbkdf2-p",
+    "enc-des-ede-cbc-raw-a",
+    "enc-des-ede-cbc-raw-d",
+    "enc-des-ede-cbc-legacy-s",
+    "enc-des-ede-cbc-pbkdf2-p",
+    "enc-des-ede-raw-a",
+    "enc-des-ede-raw-d",
+    "enc-des-ede-legacy-s",
+    "enc-des-ede-pbkdf2-p",
+    "enc-des-ede-cfb-raw-a",
+    "enc-des-ede-cfb-raw-d",
+    "enc-des-ede-cfb-legacy-s",
+    "enc-des-ede-cfb-pbkdf2-p",
+    "enc-des-ede-ofb-raw-a",
+    "enc-des-ede-ofb-raw-d",
+    "enc-des-ede-ofb-legacy-s",
+    "enc-des-ede-ofb-pbkdf2-p",
+    "enc-name-aria128",
+    "enc-name-1-2-410-200046-1-1-2",
+    "enc-name-1-2-410-200046-1-1-1",
+    "enc-name-1-2-410-200046-1-1-5",
+    "enc-name-1-2-410-200046-1-1-3",
+    "enc-name-1-2-410-200046-1-1-4",
+    "enc-name-aria192",
+    "enc-name-1-2-410-200046-1-1-7",
+    "enc-name-1-2-410-200046-1-1-6",
+    "enc-name-1-2-410-200046-1-1-10",
+    "enc-name-1-2-410-200046-1-1-8",
+    "enc-name-1-2-410-200046-1-1-9",
+    "enc-name-aria256",
+    "enc-name-1-2-410-200046-1-1-12",
+    "enc-name-1-2-410-200046-1-1-11",
+    "enc-name-1-2-410-200046-1-1-15",
+    "enc-name-1-2-410-200046-1-1-13",
+    "enc-name-1-2-410-200046-1-1-14",
+    "enc-name-camellia128",
+    "enc-name-1-2-392-200011-61-1-1-1-2",
+    "enc-name-0-3-4401-5-3-1-9-1",
+    "enc-name-0-3-4401-5-3-1-9-9",
+    "enc-name-0-3-4401-5-3-1-9-4",
+    "enc-name-0-3-4401-5-3-1-9-3",
+    "enc-name-camellia192",
+    "enc-name-1-2-392-200011-61-1-1-1-3",
+    "enc-name-0-3-4401-5-3-1-9-21",
+    "enc-name-0-3-4401-5-3-1-9-29",
+    "enc-name-0-3-4401-5-3-1-9-24",
+    "enc-name-0-3-4401-5-3-1-9-23",
+    "enc-name-camellia256",
+    "enc-name-1-2-392-200011-61-1-1-1-4",
+    "enc-name-0-3-4401-5-3-1-9-41",
+    "enc-name-0-3-4401-5-3-1-9-49",
+    "enc-name-0-3-4401-5-3-1-9-44",
+    "enc-name-0-3-4401-5-3-1-9-43",
+    "enc-name-des3",
+    "enc-name-1-2-840-113549-3-7",
+    "enc-name-des-ede3-ecb",
+    "enc-name-des-ede-ecb",
+    "enc-name-1-3-14-3-2-17",
+    "enc-cmd-des3-p",
+    "enc-cmd-des-ede-p",
+    "enc-cmd-aria-128-cfb1-p",
+    "enc-cmd-camellia-256-ecb-p",
+    "enc-cmd-des-ede3-cfb8-p",
+    "enc-prompt-des-ede",
+    "enc-prompt-des-ede3",
+    "enc-prompt-des3",
+    "enc-prompt-camellia128",
+    "enc-prompt-aria-192-ofb",
+    "enc-prompt-1-3-14-3-2-17",
+    "enc-des-ede3-cbc-nopad-16",
+    "enc-des-ede3-cbc-nopad-17",
+    "enc-des-ede3-ecb-empty",
+    "enc-des-ede3-cbc-iv-too-long",
+    "enc-des-ede3-cbc-key-too-short",
+    "enc-des-ede3-cbc-no-iv",
+    "enc-des-ede3-ecb-iv-unused",
+    "enc-des-ede3-cbc-bad-decrypt",
+    "enc-des-ede3-cbc-short-decrypt",
+    "enc-des-ede-cfb-nopad-ignored",
+    "enc-aria-128-ofb-bytes",
+    "enc-camellia-192-cfb1-bytes",
+    "enc-des-ede3-cfb1-bytes",
+    "enc-aria-256-ctr-big",
+    "enc-camellia-128-cbc-big",
+    "enc-des-ede3-ofb-big",
+    "enc-des-ede-cbc-legacy-sha1-p",
+    "enc-aria-128-ccm-aead",
+    "enc-des-ede-cfb8-unknown",
+    "enc-des-ede3-ctr-unknown",
+    "list-cipher-algorithms-camellia-128-cbc",
+    "list-cipher-algorithms-camellia128",
+    "list-cipher-algorithms-des-ede3",
+    "list-cipher-algorithms-des-ede3-ecb",
+    "list-cipher-algorithms-des3",
+    "list-cipher-algorithms-1-2-410-200046-1-1-3",
+    "list-cipher-algorithms-aria-256-cfb8",
+    "list-cipher-algorithms-aes-128-cbc",
+    "list-cipher-algorithms-aes128",
+    "list-cipher-algorithms-chacha20",
+    "list-cipher-algorithms-des-ede",
+    "list-cipher-algorithms-bogus",
+    "list-cipher-algorithms-one-column",
+    "list-cipher-and-digest-algorithms",
+    "enc-d-aes-128-ecb-block-and-a-byte",
+    "enc-d-des-ede3-ecb-block-and-bytes",
+    "enc-d-camellia-256-ecb-block-and-a-byte",
+    "enc-d-des-ede-cbc-block-and-bytes"
   ]
 }

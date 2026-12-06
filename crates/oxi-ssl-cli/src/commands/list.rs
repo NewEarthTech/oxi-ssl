@@ -1,10 +1,11 @@
 //! `list`: the commands and digests oxi-ssl provides (openssl-list(1)).
 //!
 //! Only the listings of what is built so far: the standard commands, the
-//! digest commands, the digest algorithms, and the key, signature, and KEM
-//! algorithms the key commands take. The oracle lists what its default
-//! provider holds, so its listings name algorithms oxi-ssl does not
-//! implement; these name only the ones it does, in the oracle's layout.
+//! digest commands, the digest and cipher algorithms, and the key,
+//! signature, and KEM algorithms the key commands take. The oracle lists
+//! what its default provider holds, so its listings name algorithms oxi-ssl
+//! does not implement; these name only the ones it does, in the oracle's
+//! layout.
 
 use super::{DIGEST_COMMANDS, STANDARD, columns, usage_error};
 use crate::Io;
@@ -30,6 +31,7 @@ const SPEC: Spec = Spec {
             "List of message digest commands (deprecated)",
         ),
         Entry::flag("digest-algorithms", "List of message digest algorithms"),
+        Entry::flag("cipher-algorithms", "List of symmetric cipher algorithms"),
         Entry::flag("public-key-algorithms", "List of public key algorithms"),
         Entry::flag("signature-algorithms", "List of signature algorithms"),
         Entry::flag(
@@ -104,6 +106,154 @@ const PROVIDED: &[(Algorithm, &str)] = &[
     (Algorithm::Keccak512, "KECCAK-512"),
 ];
 
+/// The `-cipher-algorithms` legacy entries for the ciphers `enc` runs, in
+/// the oracle's order: each cipher's name, and each alias as
+/// `alias => NAME`.
+const LEGACY_CIPHERS: &[&str] = &[
+    "AES-128-CBC",
+    "AES-128-CTR",
+    "AES-128-ECB",
+    "AES-192-CBC",
+    "AES-192-CTR",
+    "AES-192-ECB",
+    "AES-256-CBC",
+    "AES-256-CTR",
+    "AES-256-ECB",
+    "aes128 => AES-128-CBC",
+    "aes192 => AES-192-CBC",
+    "aes256 => AES-256-CBC",
+    "ARIA-128-CBC",
+    "ARIA-128-CFB",
+    "ARIA-128-CFB1",
+    "ARIA-128-CFB8",
+    "ARIA-128-CTR",
+    "ARIA-128-ECB",
+    "ARIA-128-OFB",
+    "ARIA-192-CBC",
+    "ARIA-192-CFB",
+    "ARIA-192-CFB1",
+    "ARIA-192-CFB8",
+    "ARIA-192-CTR",
+    "ARIA-192-ECB",
+    "ARIA-192-OFB",
+    "ARIA-256-CBC",
+    "ARIA-256-CFB",
+    "ARIA-256-CFB1",
+    "ARIA-256-CFB8",
+    "ARIA-256-CTR",
+    "ARIA-256-ECB",
+    "ARIA-256-OFB",
+    "aria128 => ARIA-128-CBC",
+    "aria192 => ARIA-192-CBC",
+    "aria256 => ARIA-256-CBC",
+    "CAMELLIA-128-CBC",
+    "CAMELLIA-128-CFB",
+    "CAMELLIA-128-CFB1",
+    "CAMELLIA-128-CFB8",
+    "CAMELLIA-128-CTR",
+    "CAMELLIA-128-ECB",
+    "CAMELLIA-128-OFB",
+    "CAMELLIA-192-CBC",
+    "CAMELLIA-192-CFB",
+    "CAMELLIA-192-CFB1",
+    "CAMELLIA-192-CFB8",
+    "CAMELLIA-192-CTR",
+    "CAMELLIA-192-ECB",
+    "CAMELLIA-192-OFB",
+    "CAMELLIA-256-CBC",
+    "CAMELLIA-256-CFB",
+    "CAMELLIA-256-CFB1",
+    "CAMELLIA-256-CFB8",
+    "CAMELLIA-256-CTR",
+    "CAMELLIA-256-ECB",
+    "CAMELLIA-256-OFB",
+    "camellia128 => CAMELLIA-128-CBC",
+    "camellia192 => CAMELLIA-192-CBC",
+    "camellia256 => CAMELLIA-256-CBC",
+    "ChaCha20",
+    "DES-EDE",
+    "DES-EDE-CBC",
+    "DES-EDE-CFB",
+    "des-ede-ecb => DES-EDE",
+    "DES-EDE-OFB",
+    "DES-EDE3",
+    "DES-EDE3-CBC",
+    "DES-EDE3-CFB",
+    "DES-EDE3-CFB1",
+    "DES-EDE3-CFB8",
+    "des-ede3-ecb => DES-EDE3",
+    "DES-EDE3-OFB",
+    "des3 => DES-EDE3-CBC",
+];
+
+/// The `-cipher-algorithms` provided entries for the ciphers `enc` runs, in
+/// the oracle's order: each cipher's object identifier, if it has one, then
+/// its names, as the oracle prints them.
+const PROVIDED_CIPHERS: &[&str] = &[
+    "1.2.410.200046.1.1.12, ARIA-256-CBC, ARIA256",
+    "2.16.840.1.101.3.4.1.22, AES-192-CBC, AES192",
+    "1.2.410.200046.1.1.1, ARIA-128-ECB",
+    "DES-EDE3-CFB",
+    "2.16.840.1.101.3.4.1.2, AES-128-CBC, AES128",
+    "1.2.392.200011.61.1.1.1.2, CAMELLIA-128-CBC, CAMELLIA128",
+    "1.2.392.200011.61.1.1.1.4, CAMELLIA-256-CBC, CAMELLIA256",
+    "2.16.840.1.101.3.4.1.42, AES-256-CBC, AES256",
+    "2.16.840.1.101.3.4.1.41, AES-256-ECB",
+    "0.3.4401.5.3.1.9.49, CAMELLIA-256-CTR",
+    "1.2.410.200046.1.1.2, ARIA-128-CBC, ARIA128",
+    "0.3.4401.5.3.1.9.41, CAMELLIA-256-ECB",
+    "0.3.4401.5.3.1.9.4, CAMELLIA-128-CFB",
+    "1.2.410.200046.1.1.14, ARIA-256-OFB",
+    "0.3.4401.5.3.1.9.9, CAMELLIA-128-CTR",
+    "1.2.410.200046.1.1.7, ARIA-192-CBC, ARIA192",
+    "1.2.410.200046.1.1.15, ARIA-256-CTR",
+    "1.2.410.200046.1.1.3, ARIA-128-CFB",
+    "1.2.410.200046.1.1.6, ARIA-192-ECB",
+    "0.3.4401.5.3.1.9.29, CAMELLIA-192-CTR",
+    "0.3.4401.5.3.1.9.43, CAMELLIA-256-OFB",
+    "1.3.14.3.2.17, DES-EDE, DES-EDE-ECB",
+    "1.2.410.200046.1.1.11, ARIA-256-ECB",
+    "0.3.4401.5.3.1.9.3, CAMELLIA-128-OFB",
+    "0.3.4401.5.3.1.9.1, CAMELLIA-128-ECB",
+    "1.2.840.113549.3.7, DES-EDE3-CBC, DES3",
+    "0.3.4401.5.3.1.9.44, CAMELLIA-256-CFB",
+    "1.2.410.200046.1.1.10, ARIA-192-CTR",
+    "0.3.4401.5.3.1.9.23, CAMELLIA-192-OFB",
+    "0.3.4401.5.3.1.9.24, CAMELLIA-192-CFB",
+    "1.2.410.200046.1.1.9, ARIA-192-OFB",
+    "1.2.410.200046.1.1.13, ARIA-256-CFB",
+    "2.16.840.1.101.3.4.1.1, AES-128-ECB",
+    "1.2.410.200046.1.1.8, ARIA-192-CFB",
+    "1.2.410.200046.1.1.4, ARIA-128-OFB",
+    "1.2.392.200011.61.1.1.1.3, CAMELLIA-192-CBC, CAMELLIA192",
+    "0.3.4401.5.3.1.9.21, CAMELLIA-192-ECB",
+    "1.2.410.200046.1.1.5, ARIA-128-CTR",
+    "2.16.840.1.101.3.4.1.21, AES-192-ECB",
+    "AES-256-CTR",
+    "AES-192-CTR",
+    "AES-128-CTR",
+    "ARIA-256-CFB1",
+    "ARIA-192-CFB1",
+    "ARIA-128-CFB1",
+    "ARIA-256-CFB8",
+    "ARIA-192-CFB8",
+    "ARIA-128-CFB8",
+    "CAMELLIA-256-CFB1",
+    "CAMELLIA-192-CFB1",
+    "CAMELLIA-128-CFB1",
+    "CAMELLIA-256-CFB8",
+    "CAMELLIA-192-CFB8",
+    "CAMELLIA-128-CFB8",
+    "DES-EDE3, DES-EDE3-ECB",
+    "DES-EDE3-OFB",
+    "DES-EDE3-CFB8",
+    "DES-EDE3-CFB1",
+    "DES-EDE-CBC",
+    "DES-EDE-OFB",
+    "DES-EDE-CFB",
+    "ChaCha20",
+];
+
 /// Runs `list`.
 pub fn run(args: &[Vec<u8>], io: &mut Io<'_>) -> u8 {
     let parsed = match SPEC.parse(args) {
@@ -130,6 +280,9 @@ pub fn run(args: &[Vec<u8>], io: &mut Io<'_>) -> u8 {
     let select = select.as_deref();
     if parsed.flag("digest-algorithms") {
         sections.push(digest_algorithms(select));
+    }
+    if parsed.flag("cipher-algorithms") {
+        sections.push(cipher_algorithms(select));
     }
     if parsed.flag("signature-algorithms") {
         sections.push(or_none(signature_algorithms(select)));
@@ -159,6 +312,30 @@ fn digest_algorithms(select: Option<&str>) -> String {
                 out.push_str(&format!("  {{ {names} }} @ default\n"));
             } else {
                 out.push_str(&format!("  {names} @ default\n"));
+            }
+        }
+    }
+    out
+}
+
+/// The `Legacy:` and `Provided:` sections of the ciphers `enc` runs. A
+/// selection keeps a legacy entry it names by the entry's own name, never
+/// an alias, and a provided entry it names by any of its names or its
+/// identifier, without regard to case.
+fn cipher_algorithms(select: Option<&str>) -> String {
+    let mut out = String::from("Legacy:\n");
+    for entry in LEGACY_CIPHERS {
+        if select.is_none_or(|name| name.eq_ignore_ascii_case(entry)) {
+            out.push_str(&format!("  {entry}\n"));
+        }
+    }
+    out.push_str("Provided:\n");
+    for ids in PROVIDED_CIPHERS {
+        if select.is_none_or(|name| ids.split(", ").any(|id| id.eq_ignore_ascii_case(name))) {
+            if ids.contains(", ") {
+                out.push_str(&format!("  {{ {ids} }} @ default\n"));
+            } else {
+                out.push_str(&format!("  {ids} @ default\n"));
             }
         }
     }
@@ -234,7 +411,7 @@ fn key_managers(select: Option<&str>) -> String {
 mod tests {
     use oxi_ssl::hash::Algorithm;
 
-    use super::PROVIDED;
+    use super::{LEGACY_CIPHERS, PROVIDED, PROVIDED_CIPHERS};
     use crate::commands::testing::run;
 
     #[test]
@@ -357,6 +534,45 @@ mod tests {
                 "  ECDSA @ default"
             ]
         );
+    }
+
+    /// Each cipher `enc` runs has one provided entry, which names it, and
+    /// each name in the legacy entries finds a cipher `enc` runs.
+    #[test]
+    fn cipher_entries_name_the_ciphers_enc_runs() {
+        use crate::commands::enc::cipher::{CIPHERS, Lookup};
+        for cipher in CIPHERS {
+            let entries = PROVIDED_CIPHERS
+                .iter()
+                .filter(|ids| ids.split(", ").any(|id| cipher.names.contains(&id)))
+                .count();
+            assert_eq!(entries, 1, "{}", cipher.name);
+        }
+        assert_eq!(PROVIDED_CIPHERS.len(), CIPHERS.len());
+        for name in PROVIDED_CIPHERS
+            .iter()
+            .flat_map(|ids| ids.split(", "))
+            .chain(LEGACY_CIPHERS.iter().flat_map(|entry| entry.split(" => ")))
+        {
+            assert!(
+                matches!(Lookup::find(name.as_bytes()), Lookup::Cipher(_)),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn cipher_selection_keeps_legacy_names_but_not_aliases() {
+        let section = |select: &str| run(&["list", "-cipher-algorithms", "-select", select], b"").1;
+        assert_eq!(
+            section("des-ede3"),
+            "Legacy:\n  DES-EDE3\nProvided:\n  { DES-EDE3, DES-EDE3-ECB } @ default\n"
+        );
+        assert_eq!(
+            section("des3"),
+            "Legacy:\nProvided:\n  { 1.2.840.113549.3.7, DES-EDE3-CBC, DES3 } @ default\n"
+        );
+        assert_eq!(section("bogus"), "Legacy:\nProvided:\n");
     }
 
     #[test]
