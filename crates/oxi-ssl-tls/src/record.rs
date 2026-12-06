@@ -1067,7 +1067,11 @@ mod tests {
                 // block is nonzero.
                 let mut lone = vec![0u8; len];
                 lone[type_at] = 0x17;
-                assert_eq!(block_scan(&lone), Some((0x17, type_at as u64)), "{len} {type_at}");
+                assert_eq!(
+                    block_scan(&lone),
+                    Some((0x17, type_at as u64)),
+                    "{len} {type_at}"
+                );
             }
         }
     }

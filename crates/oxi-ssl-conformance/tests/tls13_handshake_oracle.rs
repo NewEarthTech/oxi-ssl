@@ -23,6 +23,8 @@
 
 #![forbid(unsafe_code)]
 
+#[path = "tls13_handshake_oracle/psk.rs"]
+mod psk;
 #[path = "tls13_handshake_oracle/schemes.rs"]
 mod schemes;
 #[path = "tls13_handshake_oracle/session_files.rs"]
