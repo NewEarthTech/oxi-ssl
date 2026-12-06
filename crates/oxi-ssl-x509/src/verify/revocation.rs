@@ -19,10 +19,10 @@
 //!    thisUpdate, then the order added.
 //! 3. With `use_deltas`, when the complete CRL or the certificate names a
 //!    freshest CRL, the first delta CRL of the same issuer, authority key
-//!    identifier and scope whose base number decodes and is at most the
-//!    complete CRL's number and whose own number is above it updates the
-//!    complete CRL. A complete CRL whose cRLNumber does not decode cannot be
-//!    matched with its deltas, so it is no candidate then.
+//!    identifier and scope whose base number is at most the complete CRL's
+//!    number and whose own number is above it updates the complete CRL,
+//!    the numbers compared as signed integers, negative ones included, as
+//!    both oracles compare them.
 //!
 //! The chosen CRL is then checked, each failure reported in this order: no
 //! candidate (3); the issuer's keyUsage without cRLSign (35); out of scope
@@ -41,7 +41,7 @@ use oxi_ssl_asn1::DateTime;
 use crate::verify::builder::Ledger;
 use crate::verify::error::{VerifyError, VerifyErrorKind};
 use crate::verify::names::canonical;
-use crate::verify::store::{CrlKind, StoredCrl};
+use crate::verify::store::{CrlInteger, CrlKind, StoredCrl};
 use crate::verify::validate::Sink;
 use crate::verify::{Facts, TrustStore, VerifyOptions, akid_allows};
 use crate::{
@@ -149,7 +149,7 @@ pub(crate) fn check(
         }
         let delta = if options.use_deltas
             && (chosen.crl.freshest || certificate.freshest)
-            && let Ok(Some(base)) = &chosen.crl.number
+            && let Some(base) = &chosen.crl.number
         {
             match find_delta(&chosen, base, crls, ledger) {
                 Ok(delta) => delta,
@@ -415,9 +415,6 @@ fn choose<'c, 'a>(
         if reasons & !covered == 0 {
             continue;
         }
-        if options.use_deltas && (crl.freshest || certificate.freshest) && crl.number.is_err() {
-            continue;
-        }
         let direct = crl.issuer == certificate.facts.issuer;
         if !direct && !(indirect && certificate.names_crl_issuer(&crl.issuer)) {
             continue;
@@ -625,11 +622,11 @@ fn current(crl: &StoredCrl, options: &VerifyOptions) -> Option<VerifyErrorKind> 
 }
 
 /// The first delta CRL that updates `chosen`, whose number is `base`, and
-/// its place in the store. A delta whose base number does not decode never
-/// does.
+/// its place in the store, the numbers compared as signed integers as both
+/// oracles compare them.
 fn find_delta<'c>(
     chosen: &Chosen<'c, '_>,
-    base: &crate::CrlNumber,
+    base: &CrlInteger,
     crls: &'c [StoredCrl],
     ledger: &mut Ledger,
 ) -> Result<Option<(usize, &'c StoredCrl)>, ()> {
@@ -642,7 +639,7 @@ fn find_delta<'c>(
             && delta.akid == chosen.crl.akid
             && delta.idp == chosen.crl.idp
             && match (&delta.kind, &delta.number) {
-                (CrlKind::Delta(Some(delta_base)), Ok(Some(number))) => {
+                (CrlKind::Delta(Some(delta_base)), Some(number)) => {
                     delta_base <= base && number > base
                 }
                 _ => false,

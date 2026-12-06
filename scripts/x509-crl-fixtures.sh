@@ -916,8 +916,8 @@ done
 # CRL's number is negative (02 01 C8 is 200 written without its leading
 # zero), deltas with another AKID or IDP or the same number, IDPs that break
 # the profile, indirect CRLs' certificateIssuer, CRLs signed off the path by
-# a CA that only shares the issuer's name, and a -CAfile CRL block oxi-ssl
-# does not read (an explicit version 0).
+# a CA that only shares the issuer's name, -CAfile CRL blocks whose version
+# field RFC 5280 does not allow, and one that does not decode.
 skid() { o x509 -in "$tmp/certs/$1.pem" -noout -ext subjectKeyIdentifier | tail -1 | tr -d ' :\n'; }
 # gns ITEM...: GeneralNames DER in hex; ITEM is dir:CN for a directoryName
 # CN=CN (UTF8String) or uri:TEXT.
@@ -980,6 +980,17 @@ rc r-copy-akid int-copy $T3 "" "('$N',False,'020101'),('$A',False,'$(akid int)')
 rc r-int-akid int $T1 "(4,'$T3',None)" "('$N',False,'020101'),('$A',False,'$(akid int)')"
 rc r-intb-akid int-b $T3 "" "('$N',False,'020109'),('$A',False,'$(akid int-b)')"
 craft "$tmp/r-v0.pem" int "{'version':0,'this':'$T1','next':'$NA','entries':[(4,'$T3',None)],'exts':None}"
+craft "$tmp/r-v2.pem" int "{'version':2,'this':'$T1','next':'$NA','entries':[(4,'$T3',None)],'exts':[('$N',False,'020101')]}"
+craft "$tmp/r-v1-ext.pem" int "{'version':None,'this':'$T1','next':'$NA','entries':[(4,'$T3',None)],'exts':[('$N',False,'020101')]}"
+# Signed CRL numbers: a complete CRL putting the leaf on hold and a delta
+# releasing it, numbers in hex DER: 200 is 020200c8, 0201c8 is -56.
+sgn() { rc "$1-complete" int $T1 "(4,'$T3',[('$R',False,'0a0106')])" "('$N',False,'$2'),('$F',False,'$FV')"; rc "$1-delta" int $T2 "(4,'$T3',[('$R',False,'0a0108')])" "('$N',False,'$4'),('$D',True,'$3')"; }
+sgn r-sgn-base-c8 020200c8 0201c8 020200c9
+sgn r-sgn-base-ff 020200c8 0201ff 020200c9
+sgn r-sgn-base-8000 020200c8 02028000 020200c9
+sgn r-sgn-negative-applies 0201c8 02019c 0201ce
+sgn r-sgn-negative-base-above 0201c8 0201ce 0201d8
+sgn r-sgn-negative-number 020200c8 020200c8 0201c9
 mkcase delta/negative-base-alone root int leaf a="$tmp/r-delta-neg.pem"
 v delta/negative-base-alone -crl_check $(crls a)
 mkcase delta/negative-base-after-base root int leaf a="$tmp/r-base200.pem" b="$tmp/r-delta-neg.pem"
@@ -996,6 +1007,10 @@ mkcase delta/negative-complete-number root int leaf a="$tmp/r-neg-complete.pem" 
 v delta/negative-complete-number -crl_check -use_deltas $(crls a b)
 mkcase delta/negative-complete-number-proper-delta root int leaf a="$tmp/r-neg-complete.pem" b="$tmp/r-neg-delta-proper.pem"
 v delta/negative-complete-number-proper-delta -crl_check -use_deltas $(crls a b)
+for c in base-c8 base-ff base-8000 negative-applies negative-base-above negative-number; do
+  mkcase "delta/signed-$c" root int leaf a="$tmp/r-sgn-$c-complete.pem" b="$tmp/r-sgn-$c-delta.pem"
+  v "delta/signed-$c" -crl_check -use_deltas $(crls a b)
+done
 for c in two-flags empty; do
   mkcase "scope/idp-$c" root int leaf a="$tmp/r-idp-$c.pem"
   v "scope/idp-$c" -crl_check $(crls a)
@@ -1021,9 +1036,22 @@ v anchor/name-collision-both -crl_check -partial_chain $(crls a b)
 mkcase issuer/namesake-akid-signs-clean root "int int-namesake" leaf a="$tmp/int-rev.pem" b="$tmp/r-namesake-akid.pem"
 v issuer/namesake-akid-signs-clean -crl_check $(crls a b)
 v issuer/namesake-akid-signs-clean -crl_check -extended_crl $(crls a b)
-mkcase sources/cafile-unreadable-crl root int leaf
-cat "$tmp/r-v0.pem" >> "$top/revocation/sources/cafile-unreadable-crl/trusted.pem"
-run1 sources/cafile-unreadable-crl
+mkcase sources/cafile-version-0-crl root int leaf
+cat "$tmp/r-v0.pem" >> "$top/revocation/sources/cafile-version-0-crl/trusted.pem"
+run1 sources/cafile-version-0-crl
+v sources/cafile-version-0-crl -crl_check
+# A CRL the oracles read listed before a clean one of the same issuer and
+# thisUpdate: the first is used, so skipping it would hide the revocation.
+for c in v0 v2 v1-ext; do
+  d=sources/cafile-crl-$c-then-clean
+  mkcase "$d" "" int leaf
+  cat "$tmp/r-$c.pem" "$tmp/certs/root.pem" "$tmp/int.pem" > "$top/revocation/$d/trusted.pem"
+  log "$top/revocation/$d/trusted.pem" "cat of ${crlnote[$tmp/r-$c.pem]}; the certificate root; ${crlnote[$tmp/int.pem]}"
+  run1 "$d" -crl_check
+done
+mkcase sources/cafile-undecodable-crl root int leaf
+printf -- '-----BEGIN X509 CRL-----\nMAMCAQU=\n-----END X509 CRL-----\n' >> "$top/revocation/sources/cafile-undecodable-crl/trusted.pem"
+run1 sources/cafile-undecodable-crl
 # family: a revoked leaf under every signing family's CRL
 fseed=300
 for f in ML-DSA-44 ML-DSA-65 ML-DSA-87 SLH-DSA-SHA2-128f SLH-DSA-SHAKE-128f ED25519 ED448 P-256 P-384 P-521 RSA RSA-PSS RSA+PSS; do

@@ -72,18 +72,6 @@ const DIFFERENCES: &[(&str, &str, &str, &str)] = &[
     ),
     (
         "*",
-        "revocation/delta/negative-complete-number",
-        "-use_deltas",
-        "RFC 5280 section 5.2.3: a CRL number is an INTEGER (0..MAX), so a complete CRL whose number is negative cannot be matched with its deltas and is not used when deltas are (3), and a delta whose base is negative is never applied; both oracles compare the numbers as signed integers and apply the delta, which revokes (23)",
-    ),
-    (
-        "*",
-        "revocation/delta/negative-complete-number-proper-delta",
-        "-use_deltas",
-        "RFC 5280 section 5.2.3, as above: the complete CRL's negative number cannot be matched with a delta, so the CRL is not used when deltas are (3); both oracles compare it as a signed integer, find the delta's base above it, and use the complete CRL alone",
-    ),
-    (
-        "*",
         "revocation/indirect/malformed",
         "-extended_crl",
         "RFC 5280 section 5.3: a CRL with a critical entry extension that cannot be processed must not be used, so a certificateIssuer that does not decode makes the CRL unusable (36); both oracles let that entry belong to no issuer and use the CRL",
@@ -193,11 +181,13 @@ fn certificates(path: &Path) -> Vec<Certificate> {
 }
 
 /// What one run verifies, from `openssl verify` arguments run in the case
-/// folder `dir`: the target, the intermediates, the store and the options.
+/// folder `dir`: the target, the intermediates, the store and the options;
+/// `None` when the `-CAfile` does not load, as both oracles refuse one
+/// holding a CRL block that does not decode.
 fn inputs(
     dir: &Path,
     args: &[String],
-) -> (Certificate, Vec<Certificate>, TrustStore, VerifyOptions) {
+) -> Option<(Certificate, Vec<Certificate>, TrustStore, VerifyOptions)> {
     let mut store = TrustStore::new();
     let mut intermediates = Vec::new();
     let mut options = VerifyOptions::new(date_time_from_unix(0).expect("epoch"));
@@ -242,19 +232,23 @@ fn inputs(
     }
     for (option, value) in stores {
         if option == "-CAfile" {
-            store.add_ca_file(dir.join(&value)).expect("CA file");
+            store.add_ca_file(dir.join(&value)).ok()?;
         } else {
             store.add_ca_path(dir.join(&value)).expect("CA path");
         }
     }
     let target = certificates(&target.expect("target")).remove(0);
-    (target, intermediates, store, options)
+    Some((target, intermediates, store, options))
 }
 
 /// oxi-ssl's errors on one run, in the case folder `dir`, under
-/// `continuation`, and whether `verify` accepts.
+/// `continuation`, and whether `verify` accepts: no errors and no
+/// acceptance when the store does not load, as the oracles' load failure
+/// is recorded.
 fn oxi(dir: &Path, args: &[String], continuation: Continuation) -> (Vec<ErrorLine>, bool) {
-    let (target, intermediates, store, options) = inputs(dir, args);
+    let Some((target, intermediates, store, options)) = inputs(dir, args) else {
+        return (Vec::new(), false);
+    };
     let report = verify_report(&target, &intermediates, &store, &options, continuation);
     let errors = report
         .events()
@@ -381,6 +375,9 @@ fn revocation_agrees_with_both_oracles() {
 fn verify_is_the_first_reported_failure() {
     for run in runs("4.1.1") {
         let dir = case_dir("4.1.1", &run.case);
+        if inputs(&dir, &run.args).is_none() {
+            continue;
+        }
         let (stop, ok) = oxi(&dir, &run.args, Continuation::Stop);
         let (all, _) = oxi(&dir, &run.args, Continuation::Always);
         assert!(stop.len() <= 1, "{}: {stop:?}", run.case);
@@ -447,7 +444,8 @@ fn a_crl_issuer_s_failed_path_reports_its_own_errors() {
                         theirs.push((std::mem::take(&mut pending), error));
                     }
                 }
-                let (target, intermediates, store, options) = inputs(&dir, &args);
+                let (target, intermediates, store, options) =
+                    inputs(&dir, &args).expect("the store loads");
                 let report = verify_report(
                     &target,
                     &intermediates,

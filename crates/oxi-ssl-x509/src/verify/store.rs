@@ -4,14 +4,15 @@
 
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::vec::Vec;
+use core::cmp::Ordering;
 
-use oxi_ssl_asn1::{ObjectIdentifier, Reader, Tag};
+use oxi_ssl_asn1::{Integer, ObjectIdentifier, Reader, Tag};
 use oxi_ssl_hash::{Digest, Sha256};
 
 use crate::verify::names::{canonical, subject_hash};
 use crate::{
-    AuthorityKeyIdentifier, CRL_PEM_LABEL, Certificate, CertificateRevocationList, CrlNumber,
-    DeltaCrlIndicator, Error, ExtensionValue, GeneralName, IssuingDistributionPoint,
+    AuthorityKeyIdentifier, Certificate, CertificateRevocationList, CrlNumber, DeltaCrlIndicator,
+    Error, ExtensionValue, GeneralName, IssuingDistributionPoint,
 };
 
 /// A CRL in the store, with what revocation checking reads from it decoded
@@ -21,9 +22,8 @@ pub(crate) struct StoredCrl {
     pub(crate) crl: CertificateRevocationList,
     /// The issuer's canonical name.
     pub(crate) issuer: Vec<u8>,
-    /// The cRLNumber; `Err` when it is there but breaks RFC 5280's profile
-    /// (a negative number), so no delta can be matched to it.
-    pub(crate) number: Result<Option<CrlNumber>, ()>,
+    /// The cRLNumber, as the INTEGER it is.
+    pub(crate) number: Option<CrlInteger>,
     pub(crate) kind: CrlKind,
     /// The issuing distribution point; `Err` when it breaks RFC 5280's
     /// profile, which makes the CRL unusable.
@@ -46,9 +46,55 @@ pub(crate) struct StoredCrl {
 pub(crate) enum CrlKind {
     Complete,
     /// A CRL carrying a deltaCRLIndicator, whatever its value, with the
-    /// base CRL number it gives; `None` when the indicator does not decode,
+    /// base CRL number it gives; `None` when the indicator is no INTEGER,
     /// so the delta is never applied.
-    Delta(Option<CrlNumber>),
+    Delta(Option<CrlInteger>),
+}
+
+/// A cRLNumber or a deltaCRLIndicator's base number as the INTEGER it is,
+/// its minimal two's-complement octets, negative or not. RFC 5280 section
+/// 5.2.3 makes CRL numbers INTEGER (0..MAX), but both oracles compare them
+/// as signed integers, so a CA that writes 200 as the single octet C8
+/// still has its delta matched to its complete CRL, and a delta numbered
+/// -55 does not update CRL 200 (docs/research/x509-oracle.md).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct CrlInteger(Vec<u8>);
+
+impl CrlInteger {
+    /// The INTEGER of `crl`'s extension `oid`, or `None` without one or
+    /// when its value is no INTEGER.
+    fn of(crl: &CertificateRevocationList, oid: &ObjectIdentifier) -> Option<Self> {
+        let extension = crl.extensions().get(oid)?;
+        let mut reader = Reader::new(extension.value());
+        let integer: Integer<'_> = reader.read().ok()?;
+        reader.finish().ok()?;
+        Some(Self(integer.as_bytes().to_vec()))
+    }
+
+    fn negative(&self) -> bool {
+        self.0.first().is_some_and(|&top| top >= 0x80)
+    }
+}
+
+impl PartialOrd for CrlInteger {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for CrlInteger {
+    /// Numeric order: of two minimal encodings of the same sign, the
+    /// longer is the larger when they are positive and the smaller when
+    /// they are negative, and two of the same length order as their octets.
+    fn cmp(&self, other: &Self) -> Ordering {
+        match (self.negative(), other.negative()) {
+            (true, false) => Ordering::Less,
+            (false, true) => Ordering::Greater,
+            (false, false) => self.0.len().cmp(&other.0.len()),
+            (true, true) => other.0.len().cmp(&self.0.len()),
+        }
+        .then_with(|| self.0.cmp(&other.0))
+    }
 }
 
 /// The issuers of an indirect CRL's entries, worked out once when the CRL
@@ -132,12 +178,7 @@ impl StoredCrl {
         let issuer = canonical(crl.issuer());
         let idp = crl.issuing_distribution_point().map_err(|_| ());
         let kind = if crl.extensions().get(&DeltaCrlIndicator::OID).is_some() {
-            CrlKind::Delta(
-                crl.delta_crl_indicator()
-                    .ok()
-                    .flatten()
-                    .map(|delta| delta.0),
-            )
+            CrlKind::Delta(CrlInteger::of(&crl, &DeltaCrlIndicator::OID))
         } else {
             CrlKind::Complete
         };
@@ -151,7 +192,7 @@ impl StoredCrl {
             (None, true)
         };
         Self {
-            number: crl.crl_number().map_err(|_| ()),
+            number: CrlInteger::of(&crl, &CrlNumber::OID),
             kind,
             idp,
             akid: crl.authority_key_identifier().ok().flatten(),
@@ -297,21 +338,18 @@ impl TrustStore {
     /// Adds every certificate of PEM text, as `-CAfile` reads a bundle,
     /// with the trust settings of each `TRUSTED CERTIFICATE` block, and
     /// every `X509 CRL` block, which `-CAfile` reads too. A CRL block that
-    /// does not read as a CRL is skipped, as [`TrustStore::add_hashed_files`]
-    /// skips one, so it never keeps the certificates from loading. Returns
-    /// how many certificates were added.
+    /// does not read keeps the whole text from loading, as both oracles
+    /// refuse a `-CAfile` holding one: skipping it could hide a revocation
+    /// it lists.
     ///
     /// # Errors
     ///
-    /// The errors of [`Certificate::from_pem_all`], and [`Error::Der`] for
+    /// The errors of [`Certificate::from_pem_all`] and
+    /// [`CertificateRevocationList::from_pem_all`], and [`Error::Der`] for
     /// trust settings that do not decode; nothing is added then.
     pub fn add_pem(&mut self, text: &[u8]) -> Result<usize, Error> {
         let blocks = trusted_blocks(text)?;
-        let crls: Vec<CertificateRevocationList> = oxi_ssl_pem::decode_all(text)?
-            .iter()
-            .filter(|block| block.label() == CRL_PEM_LABEL)
-            .filter_map(|block| CertificateRevocationList::from_der(block.contents()).ok())
-            .collect();
+        let crls = CertificateRevocationList::from_pem_all(text)?;
         crls.into_iter().for_each(|crl| {
             self.add_crl(crl);
         });
