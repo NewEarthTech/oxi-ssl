@@ -1185,3 +1185,66 @@ fn pbmac1_key_lengths_match_the_oracles() {
         }
     }
 }
+
+/// The time to read and to write 4.1.1's default file (three derivations of
+/// 2,048 iterations each), next to `openssl pkcs12` reading it and to
+/// `openssl version`, which is the process's own start-up; the minimum of
+/// 20 runs each (`pkcs12_oracle -- --ignored --nocapture`, on an idle core).
+#[test]
+#[ignore = "a measurement"]
+fn speed_next_to_the_oracle() {
+    use std::time::{Duration, Instant};
+    let dir = fixtures("4.1.1");
+    let path = dir.join("files/default.p12");
+    let der = read(&path);
+    let password = read(&dir.join("passphrase.txt"));
+    let fastest = |f: &mut dyn FnMut()| {
+        (0..20)
+            .map(|_| {
+                let start = Instant::now();
+                f();
+                start.elapsed()
+            })
+            .min()
+            .unwrap_or(Duration::MAX)
+    };
+    let read_time = fastest(&mut || {
+        let pfx = Pfx::from_der(&der, &Limits::default()).expect("reads");
+        std::hint::black_box(pfx.decrypt_all(&password).expect("decrypts"));
+    });
+    let (key, certificate) = fixture_key("P-256");
+    let mut export = Export::default();
+    export.key = Some(KeyBag::from_key(&key));
+    export.certificate = Some(certificate);
+    let write_time = fastest(&mut || {
+        std::hint::black_box(
+            export
+                .to_der(Some(&password), &ExportOptions::openssl(), &mut SystemRng)
+                .expect("writes"),
+        );
+    });
+    eprintln!("oxi-ssl: read {read_time:?}, write {write_time:?}");
+    for oracle in oracles_or_skip("speed_next_to_the_oracle") {
+        let pkcs12 = fastest(&mut || {
+            let out = run(
+                &oracle,
+                &[
+                    "pkcs12".into(),
+                    "-in".into(),
+                    path.clone().into(),
+                    "-noout".into(),
+                    "-passin".into(),
+                    pass_arg(Some(&password)),
+                ],
+            );
+            assert!(out.status.success());
+        });
+        let version = fastest(&mut || {
+            run(&oracle, &["version".into()]);
+        });
+        eprintln!(
+            "{}: pkcs12 -noout {pkcs12:?}, version {version:?}",
+            oracle.version
+        );
+    }
+}

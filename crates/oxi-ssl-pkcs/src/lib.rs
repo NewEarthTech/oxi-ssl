@@ -30,6 +30,9 @@
 //! written by default as OpenSSL 4.1 writes them: HMAC-SHA-256, 2,048
 //! iterations, a 16-byte salt, and AES-256-CBC ([`EncryptOptions`]).
 //!
+//! [`pkcs12`] reads and writes PKCS #12 files, a key with its certificates
+//! under a password, as OpenSSL 4.1 does.
+//!
 //! Part of the oxi-ssl workspace. Core crates are `no_std` + `alloc`;
 //! the default `std` feature enables std-only conveniences.
 
