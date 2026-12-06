@@ -29,8 +29,11 @@ pub enum Error {
     /// A message lacks an extension the handshake needs (§9.2), such as a
     /// ClientHello without `signature_algorithms`.
     MissingExtension,
-    /// The peer does not offer TLS 1.3, the only version here (§4.3.1): a
-    /// hello without `supported_versions`, or one whose list lacks TLS 1.3.
+    /// The peers share no version (§4.3.1): a ClientHello that offers
+    /// neither TLS 1.3 nor TLS 1.2 where the server takes it, or a
+    /// ServerHello for a version the client did not offer, such as TLS 1.2
+    /// to a client of TLS 1.3 only or one that sent 0-RTT data (RFC 9846
+    /// Appendix D.3).
     NoCommonVersion,
     /// A legacy field holds a value TLS 1.3 forbids:
     /// `legacy_compression_methods` other than the single null method, a
@@ -183,6 +186,20 @@ pub enum Error {
     /// configuration has no post-handshake verifier, or an earlier request
     /// is still unanswered.
     PostHandshakeAuthUnavailable,
+    /// A KeyUpdate was asked of a TLS 1.2 connection, which has none.
+    KeyUpdateUnavailable,
+    /// A client offered `TLS_FALLBACK_SCSV` with a highest version below
+    /// the server's (RFC 7507 §3).
+    InappropriateFallback,
+    /// A TLS 1.2 ServerHello lacks `renegotiation_info`, or a hello carries
+    /// one that is not empty in an initial handshake (RFC 5746 §3.4,
+    /// §3.6). OpenSSL's client refuses a server without secure
+    /// renegotiation by default (SSL_CTX_set_options(3)).
+    InsecureRenegotiation,
+    /// A TLS 1.2 server requires a client certificate and the client sent
+    /// none; TLS 1.2 has no `certificate_required` alert, so this sends
+    /// `handshake_failure`, as OpenSSL does (RFC 5246 §7.4.6).
+    NoCertificate,
 }
 
 impl Error {
@@ -247,6 +264,9 @@ impl Error {
             | Self::PostHandshakeAuthUnavailable => AlertDescription::InternalError,
             Self::UnrecognizedName => AlertDescription::UnrecognizedName,
             Self::TooMuchEarlyData => AlertDescription::UnexpectedMessage,
+            Self::KeyUpdateUnavailable => AlertDescription::InternalError,
+            Self::InappropriateFallback => AlertDescription::InappropriateFallback,
+            Self::InsecureRenegotiation | Self::NoCertificate => AlertDescription::HandshakeFailure,
         }
     }
 }
@@ -260,7 +280,7 @@ impl core::fmt::Display for Error {
             Self::MisplacedExtension => "extension not allowed in this message",
             Self::UnsolicitedExtension => "server sent an extension the client did not offer",
             Self::MissingExtension => "required extension missing",
-            Self::NoCommonVersion => "peer does not offer TLS 1.3",
+            Self::NoCommonVersion => "no common TLS version",
             Self::InvalidLegacyField => "legacy field holds a value TLS 1.3 forbids",
             Self::Downgrade => "ServerHello.random carries a downgrade sentinel",
             Self::UnofferedCipherSuite => "server chose a cipher suite the client did not offer",
@@ -314,6 +334,10 @@ impl core::fmt::Display for Error {
             Self::TooMuchEarlyData => "more 0-RTT data than the server takes",
             Self::EarlyDataUnavailable => "0-RTT data cannot be sent",
             Self::PostHandshakeAuthUnavailable => "post-handshake authentication not available",
+            Self::KeyUpdateUnavailable => "TLS 1.2 has no KeyUpdate",
+            Self::InappropriateFallback => "client fell back to a lower version than the server's",
+            Self::InsecureRenegotiation => "secure renegotiation not offered or not empty",
+            Self::NoCertificate => "client certificate required",
         })
     }
 }
@@ -391,10 +415,14 @@ mod tests {
             (Error::TooMuchEarlyData, A::UnexpectedMessage),
             (Error::EarlyDataUnavailable, A::InternalError),
             (Error::PostHandshakeAuthUnavailable, A::InternalError),
+            (Error::KeyUpdateUnavailable, A::InternalError),
+            (Error::InappropriateFallback, A::InappropriateFallback),
+            (Error::InsecureRenegotiation, A::HandshakeFailure),
+            (Error::NoCertificate, A::HandshakeFailure),
         ];
         for (error, alert) in table {
             assert_eq!(error.alert(), alert, "{error:?}");
         }
-        assert_eq!(table.len(), 58, "a row per variant");
+        assert_eq!(table.len(), 62, "a row per variant");
     }
 }

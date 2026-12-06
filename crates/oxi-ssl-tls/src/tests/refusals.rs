@@ -638,12 +638,32 @@ fn a_downgrade_sentinel_is_illegal_parameter() {
             (Error::Downgrade, AlertDescription::IllegalParameter)
         );
     }
-    let refused = client_refuses(single_group(NamedGroup::X25519), |flight, _| {
+    // A client of TLS 1.3 alone takes no ServerHello without
+    // supported_versions; one that offers TLS 1.2 too reads it as TLS 1.2,
+    // whose echo of the client's session id would resume a session the
+    // client never offered.
+    let tls13_only = pair_with(
+        ml_dsa_key(30),
+        |c| {
+            c.groups(&[NamedGroup::X25519])
+                .key_shares(&[NamedGroup::X25519])
+                .protocol_versions(&[crate::ProtocolVersion::Tls13])
+        },
+        |s| s.groups(&[NamedGroup::X25519]),
+    );
+    let refused = client_refuses(tls13_only, |flight, _| {
         rewrite_server_hello(flight, |hello| hello.extensions.clear())
     });
     assert_eq!(
         refused,
         (Error::NoCommonVersion, AlertDescription::ProtocolVersion)
+    );
+    let refused = client_refuses(single_group(NamedGroup::X25519), |flight, _| {
+        rewrite_server_hello(flight, |hello| hello.extensions.clear())
+    });
+    assert_eq!(
+        refused,
+        (Error::IllegalParameter, AlertDescription::IllegalParameter)
     );
 }
 
@@ -721,7 +741,18 @@ fn a_flipped_client_finished_byte_is_decrypt_error() {
 
 #[test]
 fn a_client_hello_without_tls_1_3_is_protocol_version() {
-    let refused = server_refuses(single_group(NamedGroup::X25519), |extensions| {
+    let tls13_only = pair_with(
+        ml_dsa_key(30),
+        |c| {
+            c.groups(&[NamedGroup::X25519])
+                .key_shares(&[NamedGroup::X25519])
+        },
+        |s| {
+            s.groups(&[NamedGroup::X25519])
+                .protocol_versions(&[crate::ProtocolVersion::Tls13])
+        },
+    );
+    let refused = server_refuses(tls13_only, |extensions| {
         let at = find(extensions, extension::SUPPORTED_VERSIONS);
         extensions[at].1 = alloc::vec![2, 3, 3];
     });

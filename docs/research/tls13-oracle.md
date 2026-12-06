@@ -111,10 +111,10 @@ What oxi-ssl answers each broken message with, from `crates/oxi-ssl-tls/src/test
 | Known extension in the wrong message (key_share in EncryptedExtensions) | client | `MisplacedExtension` | illegal_parameter |
 | Server extension not offered (ALPN in EncryptedExtensions, pre_shared_key in ServerHello) | client | `UnsolicitedExtension` | unsupported_extension |
 | ServerHello.random ending in either downgrade sentinel, no supported_versions | client | `Downgrade` | illegal_parameter |
-| ServerHello without supported_versions and no sentinel | client | `NoCommonVersion` | protocol_version |
+| ServerHello without supported_versions and no sentinel, to a client of TLS 1.3 alone (a client that offers TLS 1.2 too reads it as TLS 1.2: `tls12-oracle.md`) | client | `NoCommonVersion` | protocol_version |
 | Second HelloRetryRequest | client | `UnexpectedMessage` | unexpected_message |
 | HelloRetryRequest naming a group already shared | client | `HelloRetryUnchanged` | illegal_parameter |
-| ClientHello without TLS 1.3 in supported_versions | server | `NoCommonVersion` | protocol_version |
+| ClientHello without TLS 1.3 in supported_versions, to a server of TLS 1.3 alone (a server that takes TLS 1.2 answers it in TLS 1.2) | server | `NoCommonVersion` | protocol_version |
 | ClientHello compression methods other than null | server | `InvalidLegacyField` | illegal_parameter |
 | ClientHello without signature_algorithms | server | `MissingExtension` | missing_extension |
 | No group in common | server | `NoCommonGroup` | handshake_failure |
@@ -241,6 +241,10 @@ Robustness, timing, secrets:
 - A hostile ClientHello whose `pre_shared_key` fills the extension block (`cost.rs`, fastest of seven, load 20): 788 identities of 44 bytes, each naming the server's ticket key, 0.54 to 0.72 ms; 273 of 200 bytes, 0.62 to 0.72 ms; 16 of 4,000 bytes, 1.41 to 1.57 ms; one of 65,000 bytes, 1.78 ms; a normal ClientHello 0.33 to 0.45 ms. The server tries 8 identities, which a test pins without timing; the long ones cost the AES-GCM check of their bytes, 16 to 21 ns a byte over a normal ClientHello, linear in its length. Unoptimized, the ratios are the same (1.2 to 4.9 times). After a shared macOS runner measured 3.1 times for 16,383 extensions, the cost tests keep the fastest of 15 interleaved runs and bound each hostile ClientHello at 10 times a normal one (20 for the long identities), far under the 150 times of the quadratic parser they guard against.
 - Residue (outside the repository, it needs `unsafe`): after a full handshake that issues tickets, a resumption with 0-RTT data, and dropping both connections, both configurations, and the session store, none of 91 needle groups is found on the dead stack or in freed heap: both resumption secrets, every ticket PSK, the resumed early secret, binder key and binder Finished key, the early traffic and early exporter secrets with their keys, every other logged secret, the X25519 scalars and shared secrets, and the ticket key; the control finds a copied early traffic secret (stack 1, heap 4).
 - Constant time: `scripts/ct-scans/tls-resumption.scan` roots the binder and Finished comparison (`tags_match`) and the ticket open (`open_sealed`): 0 findings on riscv64 and x86_64; a version of each that branches on its secret gets one.
+
+## Since TLS 1.2
+
+A `Connection` negotiates TLS 1.2 too since tier 3's TLS 1.2 part 1 (`tls12-oracle.md`). With the default configuration a client's ClientHello offers both versions, as the oracles' does: `supported_versions` lists 1.3 then 1.2, the TLS 1.2 suites follow the TLS 1.3 ones, and `renegotiation_info`, `ec_point_formats`, `encrypt_then_mac`, and `extended_master_secret` join the extensions, which a TLS 1.3 server passes over. `signature_algorithms` lists `rsa_pkcs1_sha256`, `_sha384`, and `_sha512` after the RSASSA-PSS schemes, as the oracles' does; in TLS 1.3 they stand for certificate signatures only, and a CertificateVerify in one is still `illegal_parameter`. A configuration of TLS 1.3 alone (`protocol_versions`) sends the ClientHello of part 3. Every test above ran again with these defaults on both oracles.
 
 ## Not verified here
 

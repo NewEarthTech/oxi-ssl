@@ -4,10 +4,13 @@
 //! [`Connection::send`] and out through [`Connection::read`].
 //!
 //! The handshake itself is the client's or the server's state machine
-//! (`client` and `server`), whose states are types. This module owns what
-//! both roles share: the record layer on each side, the transcript of
-//! received messages, key changes, alerts, 0-RTT data, and, after the
-//! handshake, KeyUpdate, NewSessionTicket, post-handshake authentication,
+//! (`client` and `server` for TLS 1.3, `tls12::client` and `tls12::server`
+//! for TLS 1.2, which the TLS 1.3 ones hand over to when TLS 1.2 is
+//! negotiated), whose states are types. This module owns what both roles
+//! share: the record layer on each side, the transcript of received
+//! messages, key changes, TLS 1.2's `change_cipher_spec`, alerts, 0-RTT
+//! data, and, after the handshake, KeyUpdate, NewSessionTicket,
+//! post-handshake authentication, the refusal of TLS 1.2 renegotiation,
 //! close_notify, and the exporters.
 
 use alloc::boxed::Box;
@@ -34,12 +37,15 @@ use crate::message::{
 use crate::record::LEGACY_VERSION;
 use crate::resumption::{MAX_TICKET_LIFETIME, Ticket};
 use crate::signature::{Signer, certificate_verify_content};
+use crate::tls12::record::{Opener12, Sealer12};
+use crate::tls12::{self, Traffic12};
 use crate::{
-    Alert, AlertDescription, CipherSuite, ClientConfig, ContentType, Error, ExporterSecret, KeyLog,
-    MAX_PLAINTEXT_LEN, NamedGroup, Opener, ResumptionSecret, SealStatus, Sealer, ServerConfig,
-    SignatureScheme, TrafficKeys, TrafficSecret, Transcript, UnixTime, client, server,
-    write_plaintext,
+    Alert, AlertDescription, AlertLevel, CipherSuite, ClientConfig, ContentType, Error,
+    ExporterSecret, KeyLog, MAX_PLAINTEXT_LEN, NamedGroup, Opener, ResumptionSecret, SealStatus,
+    Sealer, ServerConfig, SignatureScheme, TrafficKeys, TrafficSecret, Transcript, UnixTime,
+    client, server, write_plaintext,
 };
+use crate::{ProtocolVersion, Tls12CipherSuite};
 
 /// The longest handshake message accepted: room for a Certificate holding
 /// a chain of SLH-DSA-SHA2-256f certificates, at about 50 KB each.
@@ -50,6 +56,10 @@ const MAX_HANDSHAKE_MESSAGE_LEN: usize = 1 << 18;
 /// (SSL_read_early_data(3)), or the server's own `max_early_data` and that
 /// overhead when that is larger.
 pub(crate) const EARLY_DATA_SKIP: usize = (1 << 14) + 256 + 5;
+
+/// The most TLS 1.2 warning alerts passed over in a row, as OpenSSL
+/// counts them (inferred from its behavior: five).
+const MAX_WARNINGS: u8 = 5;
 
 /// The last write epoch a sender may reach (§4.7.3): 2^48 − 1. Application
 /// data starts at epoch 3.
@@ -106,18 +116,49 @@ pub(crate) struct Session {
     /// The group of the full handshake this session goes back to: the
     /// one it ran, or the one of the session it resumed.
     pub(crate) origin_group: Option<NamedGroup>,
+    /// The version, once the server has chosen it.
+    pub(crate) version: Option<ProtocolVersion>,
+    /// The TLS 1.2 suite, once the server has chosen it.
+    pub(crate) tls12_suite: Option<Tls12CipherSuite>,
+    /// Whether a TLS 1.2 handshake uses the extended master secret (RFC
+    /// 7627).
+    pub(crate) extended_master_secret: bool,
+    /// Whether a TLS 1.2 CBC suite runs encrypt-then-MAC (RFC 7366).
+    pub(crate) encrypt_then_mac: bool,
 }
 
 /// The record version of a client's first ClientHello (§5.1). Every other
 /// record carries [`LEGACY_VERSION`].
 const FIRST_CLIENT_HELLO_VERSION: u16 = 0x0301;
 
+/// The sealer of a [`RecordWriter`]: TLS 1.3's or TLS 1.2's.
+enum WriteSealer {
+    Tls13(Sealer),
+    Tls12(Sealer12),
+}
+
+impl WriteSealer {
+    fn seal(
+        &mut self,
+        content_type: ContentType,
+        content: &[u8],
+        out: &mut Vec<u8>,
+    ) -> Result<SealStatus, Error> {
+        match self {
+            Self::Tls13(sealer) => sealer.seal(content_type, content, 0, out),
+            Self::Tls12(sealer) => sealer
+                .seal(content_type, content, out)
+                .map(|()| SealStatus::Sealed),
+        }
+    }
+}
+
 /// The write side of the record layer: handshake messages wait in
 /// `pending` until the key they go under changes or the flight ends, then
 /// are sealed into records of at most 2^14 bytes.
 #[derive(Default)]
 pub(crate) struct RecordWriter {
-    sealer: Option<Sealer>,
+    sealer: Option<WriteSealer>,
     pending: Vec<u8>,
     out: Vec<u8>,
     change_cipher_spec_sent: bool,
@@ -143,6 +184,25 @@ impl RecordWriter {
         for fragment in message.chunks(MAX_PLAINTEXT_LEN) {
             write_plaintext(ContentType::Handshake, version, fragment, &mut self.out)?;
         }
+        Ok(())
+    }
+
+    /// Writes TLS 1.2's `change_cipher_spec` (RFC 5246 §7.1) in the clear,
+    /// after what is queued, and protects every record from now on with
+    /// `sealer`.
+    pub(crate) fn change_cipher_spec12(&mut self, sealer: Sealer12) -> Result<(), Error> {
+        self.flush()?;
+        if self.change_cipher_spec_sent || self.sealer.is_some() {
+            return Err(Error::InvalidRecord);
+        }
+        self.change_cipher_spec_sent = true;
+        write_plaintext(
+            ContentType::ChangeCipherSpec,
+            LEGACY_VERSION,
+            &[1],
+            &mut self.out,
+        )?;
+        self.sealer = Some(WriteSealer::Tls12(sealer));
         Ok(())
     }
 
@@ -196,7 +256,7 @@ impl RecordWriter {
         let sealer = self.sealer.as_mut().ok_or(Error::InvalidRecord)?;
         let sealed = pending.chunks(max_content).try_for_each(|fragment| {
             sealer
-                .seal(ContentType::Handshake, fragment, 0, &mut self.out)
+                .seal(ContentType::Handshake, fragment, &mut self.out)
                 .map(drop)
         });
         pending.zeroize();
@@ -207,20 +267,20 @@ impl RecordWriter {
     /// from now on with the keys of `secret`.
     pub(crate) fn set_keys(&mut self, secret: &TrafficSecret) -> Result<(), Error> {
         self.flush()?;
-        self.sealer = Some(Sealer::new(secret.traffic_keys()?));
+        self.sealer = Some(WriteSealer::Tls13(Sealer::new(secret.traffic_keys()?)));
         Ok(())
     }
 
     pub(crate) fn application_data(&mut self, data: &[u8]) -> Result<SealStatus, Error> {
         let sealer = self.sealer.as_mut().ok_or(Error::HandshakeIncomplete)?;
-        sealer.seal(ContentType::ApplicationData, data, 0, &mut self.out)
+        sealer.seal(ContentType::ApplicationData, data, &mut self.out)
     }
 
     /// Writes an alert, protected once a write key is in place.
-    fn alert(&mut self, alert: Alert) -> Result<(), Error> {
+    pub(crate) fn alert(&mut self, alert: Alert) -> Result<(), Error> {
         match &mut self.sealer {
             Some(sealer) => sealer
-                .seal(ContentType::Alert, &alert.encode(), 0, &mut self.out)
+                .seal(ContentType::Alert, &alert.encode(), &mut self.out)
                 .map(drop),
             None => write_plaintext(
                 ContentType::Alert,
@@ -248,6 +308,9 @@ pub(crate) struct Context<'a> {
     pub(crate) read_limit: Option<usize>,
     /// How a server drops 0-RTT records it refused.
     pub(crate) early_skip: EarlySkip,
+    /// The TLS 1.2 opener the peer's records come under from now on, set
+    /// at its `change_cipher_spec`.
+    pub(crate) read_key12: Option<Opener12>,
 }
 
 /// How a server drops the 0-RTT records it refused (§4.3.10).
@@ -315,6 +378,9 @@ pub(crate) enum Phase {
     Client(client::State),
     Server(server::State),
     Connected(Box<Traffic>),
+    Client12(tls12::client::State),
+    Server12(tls12::server::State),
+    Connected12(Box<Traffic12>),
     Failed(Error),
 }
 
@@ -329,7 +395,21 @@ impl Phase {
         match self {
             Self::Client(state) => state.handle(msg_type, body, encoded, cx),
             Self::Server(state) => state.handle(msg_type, body, encoded, cx),
-            Self::Connected(_) | Self::Failed(_) => Err(Error::UnexpectedMessage),
+            Self::Client12(state) => state.handle(msg_type, body, encoded, cx),
+            Self::Server12(state) => state.handle(msg_type, body, encoded, cx),
+            Self::Connected(_) | Self::Connected12(_) | Self::Failed(_) => {
+                Err(Error::UnexpectedMessage)
+            }
+        }
+    }
+
+    /// A TLS 1.2 `change_cipher_spec`: only a state that waits for one
+    /// takes it.
+    fn change_cipher_spec(self, cx: &mut Context<'_>) -> Result<Self, Error> {
+        match self {
+            Self::Client12(state) => state.change_cipher_spec(cx),
+            Self::Server12(state) => state.change_cipher_spec(cx),
+            _ => Err(Error::UnexpectedMessage),
         }
     }
 }
@@ -364,7 +444,8 @@ impl Role {
     }
 }
 
-/// One TLS 1.3 connection, client or server, with no I/O of its own.
+/// One TLS 1.3 or TLS 1.2 connection, client or server, with no I/O of
+/// its own.
 ///
 /// Drive it in a loop: hand it what the transport received with
 /// [`receive`](Connection::receive), send what
@@ -407,6 +488,9 @@ pub struct Connection {
     /// Whether this side sent a KeyUpdate with `update_requested` that the
     /// peer has not answered yet.
     awaiting_key_update: bool,
+    /// The TLS 1.2 warning alerts passed over since the last record of
+    /// another type.
+    warnings: u8,
     write_epoch: u64,
     /// A server's unanswered CertificateRequest after the handshake.
     pending_auth: Option<Box<PendingAuth>>,
@@ -428,6 +512,7 @@ impl Connection {
             peer_closed: false,
             local_closed: false,
             awaiting_key_update: false,
+            warnings: 0,
             write_epoch: 3,
             pending_auth: None,
         }
@@ -458,6 +543,7 @@ impl Connection {
             read_key: None,
             read_limit: None,
             early_skip: EarlySkip::None,
+            read_key12: None,
         };
         let state = client::start(Arc::clone(&config), &mut cx)?;
         let mut connection = Self::new(Role::Client(config), rng, Phase::Client(state));
@@ -527,12 +613,15 @@ impl Connection {
 
     /// Whether the handshake is still going: neither finished nor failed.
     pub fn is_handshaking(&self) -> bool {
-        matches!(self.phase, Phase::Client(_) | Phase::Server(_))
+        matches!(
+            self.phase,
+            Phase::Client(_) | Phase::Server(_) | Phase::Client12(_) | Phase::Server12(_)
+        )
     }
 
     /// Whether the handshake finished and the connection has not failed.
     pub fn is_connected(&self) -> bool {
-        matches!(self.phase, Phase::Connected(_))
+        matches!(self.phase, Phase::Connected(_) | Phase::Connected12(_))
     }
 
     /// The error that ended the connection, if one did.
@@ -631,9 +720,14 @@ impl Connection {
     /// # Errors
     ///
     /// As for [`send`](Connection::send), and [`Error::KeyExhausted`] past
-    /// the 2^48 − 1 epochs §4.7.3 allows.
+    /// the 2^48 − 1 epochs §4.7.3 allows. [`Error::KeyUpdateUnavailable`]
+    /// on a TLS 1.2 connection, which has no KeyUpdate; the connection
+    /// goes on.
     pub fn update_keys(&mut self, request_peer: bool) -> Result<(), Error> {
         self.check_writable()?;
+        if matches!(self.phase, Phase::Connected12(_)) {
+            return Err(Error::KeyUpdateUnavailable);
+        }
         let request = if request_peer && !self.awaiting_key_update {
             self.awaiting_key_update = true;
             KeyUpdateRequest::Requested
@@ -666,7 +760,7 @@ impl Connection {
         };
         let offered = self.session.post_handshake_auth && self.pending_auth.is_none();
         let Phase::Connected(traffic) = &self.phase else {
-            return Err(Error::HandshakeIncomplete);
+            return Err(Error::PostHandshakeAuthUnavailable);
         };
         let transcript = match (config.post_handshake_auth(), &traffic.transcript) {
             (ClientAuth::None, _) | (_, None) => None,
@@ -724,9 +818,33 @@ impl Connection {
         self.peer_closed
     }
 
-    /// The cipher suite, once the server has chosen it.
+    /// The TLS 1.3 cipher suite, once the server has chosen it; `None` in
+    /// a TLS 1.2 connection, whose suite
+    /// [`tls12_cipher_suite`](Connection::tls12_cipher_suite) gives.
     pub fn cipher_suite(&self) -> Option<CipherSuite> {
         self.session.suite
+    }
+
+    /// The version, once the server has chosen it.
+    pub fn protocol_version(&self) -> Option<ProtocolVersion> {
+        self.session.version
+    }
+
+    /// The TLS 1.2 cipher suite, once the server has chosen it.
+    pub fn tls12_cipher_suite(&self) -> Option<Tls12CipherSuite> {
+        self.session.tls12_suite
+    }
+
+    /// Whether a TLS 1.2 connection uses the extended master secret, once
+    /// both sides have offered it (RFC 7627).
+    pub fn extended_master_secret(&self) -> bool {
+        self.session.extended_master_secret
+    }
+
+    /// Whether a TLS 1.2 connection with a CBC suite runs
+    /// encrypt-then-MAC, once both sides have offered it (RFC 7366).
+    pub fn encrypt_then_mac(&self) -> bool {
+        self.session.encrypt_then_mac
     }
 
     /// The key exchange group, once the server has chosen it; `None` for a
@@ -774,12 +892,16 @@ impl Connection {
     }
 
     /// TLS-Exporter (§7.5): fills `out` with keying material for `label`
-    /// and `context`.
+    /// and `context`. In TLS 1.2 it is RFC 5705's, with `context` in the
+    /// seed even when empty, as `SSL_export_keying_material` derives it
+    /// with `use_context` set.
     ///
     /// # Errors
     ///
     /// [`Error::HandshakeIncomplete`] before the handshake finishes, and
-    /// the errors of [`ExporterSecret::export`].
+    /// the errors of [`ExporterSecret::export`]; in TLS 1.2,
+    /// [`Error::InvalidLabel`] for a label RFC 5705 reserves or a context
+    /// over 65,535 bytes.
     pub fn export_keying_material(
         &self,
         label: &[u8],
@@ -788,6 +910,7 @@ impl Connection {
     ) -> Result<(), Error> {
         match &self.phase {
             Phase::Connected(traffic) => traffic.exporter.export(label, context, out),
+            Phase::Connected12(traffic) => traffic.export(label, context, out),
             _ => Err(Error::HandshakeIncomplete),
         }
     }
@@ -826,9 +949,13 @@ impl Connection {
     fn check_writable(&self) -> Result<(), Error> {
         match self.phase {
             Phase::Failed(error) => Err(error),
-            Phase::Client(_) | Phase::Server(_) => Err(Error::HandshakeIncomplete),
-            Phase::Connected(_) if self.local_closed => Err(Error::ConnectionClosed),
-            Phase::Connected(_) => Ok(()),
+            Phase::Client(_) | Phase::Server(_) | Phase::Client12(_) | Phase::Server12(_) => {
+                Err(Error::HandshakeIncomplete)
+            }
+            Phase::Connected(_) | Phase::Connected12(_) if self.local_closed => {
+                Err(Error::ConnectionClosed)
+            }
+            Phase::Connected(_) | Phase::Connected12(_) => Ok(()),
         }
     }
 
@@ -859,14 +986,27 @@ impl Connection {
                     // message leaves the reader's buffer first.
                     let encoded = message.encoded.to_vec();
                     let (msg_type, body) = (encoded[0], &encoded[4..]);
-                    if matches!(self.phase, Phase::Connected(_)) {
-                        self.post_handshake(msg_type, body, &encoded, now)?;
-                    } else {
-                        self.handshake(msg_type, body, &encoded, now)?;
+                    match self.phase {
+                        Phase::Connected(_) => {
+                            self.post_handshake(msg_type, body, &encoded, now)?
+                        }
+                        Phase::Connected12(_) => self.post_handshake12(msg_type, body)?,
+                        _ => {
+                            self.step(now, |phase, cx| phase.handle(msg_type, body, &encoded, cx))?
+                        }
                     }
                 }
-                Received::Alert(alert) => self.on_alert(alert)?,
+                Received::ChangeCipherSpec => {
+                    self.step(now, |phase, cx| phase.change_cipher_spec(cx))?;
+                }
+                Received::Alert(alert) => {
+                    self.on_alert(alert)?;
+                    continue;
+                }
                 Received::ApplicationData(data) => match self.phase {
+                    Phase::Connected12(_) => {
+                        append_wiping(&mut self.received, &mut self.received_start, data);
+                    }
                     Phase::Connected(_) => {
                         // A client's answer to a CertificateRequest comes
                         // whole, with nothing between its messages
@@ -894,29 +1034,47 @@ impl Connection {
                     _ => return Err(Error::UnexpectedMessage),
                 },
             }
+            self.warnings = 0;
         }
         self.writer.flush()
     }
 
     fn on_alert(&mut self, alert: Alert) -> Result<(), Error> {
+        let tls12 = matches!(
+            self.phase,
+            Phase::Client12(_) | Phase::Server12(_) | Phase::Connected12(_)
+        );
         match alert.description {
             AlertDescription::CloseNotify if self.is_connected() => {
                 self.peer_closed = true;
                 Ok(())
             }
             AlertDescription::UserCanceled => Ok(()),
+            // TLS 1.2 goes on after a warning (RFC 5246 §7.2), such as the
+            // unrecognized_name some servers send; a run of them is refused,
+            // so a peer cannot keep the connection busy with them.
+            description
+                if tls12
+                    && alert.level == AlertLevel::Warning
+                    && description != AlertDescription::CloseNotify =>
+            {
+                self.warnings += 1;
+                if self.warnings > MAX_WARNINGS {
+                    return Err(Error::UnexpectedMessage);
+                }
+                Ok(())
+            }
             description => Err(Error::PeerAlert(description)),
         }
     }
 
-    /// Hands one handshake message to the state machine, then installs the
-    /// read key it chose.
-    fn handshake(
+    /// Hands one handshake message or a TLS 1.2 `change_cipher_spec` to the
+    /// state machine through `step`, then installs the read key it chose
+    /// and sets the reader for the state it reached.
+    fn step(
         &mut self,
-        msg_type: u8,
-        body: &[u8],
-        encoded: &[u8],
         now: UnixTime,
+        step: impl FnOnce(Phase, &mut Context<'_>) -> Result<Phase, Error>,
     ) -> Result<(), Error> {
         let phase = core::mem::replace(&mut self.phase, Phase::Failed(Error::UnexpectedMessage));
         let mut cx = Context {
@@ -928,14 +1086,19 @@ impl Connection {
             read_key: None,
             read_limit: None,
             early_skip: EarlySkip::None,
+            read_key12: None,
         };
-        let next = phase.handle(msg_type, body, encoded, &mut cx)?;
+        let next = step(phase, &mut cx)?;
         let read_key = cx.read_key.take();
+        let read_key12 = cx.read_key12.take();
         let read_limit = cx.read_limit;
         let early_skip = cx.early_skip;
         self.phase = next;
         if let Some(keys) = read_key {
             self.reader.set_opener(Opener::new(keys))?;
+        }
+        if let Some(opener) = read_key12 {
+            self.reader.set_opener12(opener)?;
         }
         if let Some(limit) = read_limit {
             self.reader.set_record_limit(limit);
@@ -954,9 +1117,39 @@ impl Connection {
                 }
                 self.reader.allow_change_cipher_spec(true);
             }
+            Phase::Client12(_) | Phase::Server12(_) => {
+                self.reader.allow_change_cipher_spec(false);
+                self.reader.deliver_change_cipher_spec(true);
+            }
+            Phase::Connected12(_) => self.reader.deliver_change_cipher_spec(false),
             _ => {}
         }
         Ok(())
+    }
+
+    /// A handshake message after a TLS 1.2 handshake: a client answers a
+    /// HelloRequest, and a server a ClientHello, with a `no_renegotiation`
+    /// warning and goes on, as OpenSSL does by default (RFC 5246 §7.4.1.1,
+    /// §7.4.1.2; SSL_CTX_set_options(3)). Nothing else may come.
+    fn post_handshake12(&mut self, msg_type: u8, body: &[u8]) -> Result<(), Error> {
+        let refused = match (&self.role, msg_type) {
+            (Role::Client(_), kind::HELLO_REQUEST) => {
+                if !body.is_empty() {
+                    return Err(Error::DecodeError);
+                }
+                true
+            }
+            (Role::Server(_), kind::CLIENT_HELLO) => true,
+            _ => false,
+        };
+        if !refused {
+            return Err(Error::UnexpectedMessage);
+        }
+        if self.local_closed {
+            return Ok(());
+        }
+        self.writer
+            .alert(Alert::warning(AlertDescription::NoRenegotiation))
     }
 
     /// A handshake message after the handshake: a KeyUpdate; for a client,
