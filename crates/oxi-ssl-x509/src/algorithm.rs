@@ -638,6 +638,29 @@ impl SignatureAlgorithm {
         Ok(algorithm)
     }
 
+    /// [`SignatureAlgorithm::decode_whole`], but a registry algorithm whose
+    /// parameters break its rule, such as Ed25519 with NULL parameters,
+    /// reads as [`SignatureAlgorithm::Unknown`], so a CRL so written loads,
+    /// as both oracles load it, and a signature under it never verifies.
+    /// Both oracles fail such a CRL's signature (8) when the identifiers in
+    /// and outside its TBSCertList differ, and when they match verify an
+    /// Ed25519 signature whatever its parameters; oxi-ssl fails it then
+    /// too, the stricter answer.
+    pub(crate) fn decode_whole_lenient(reader: Reader<'_>) -> Result<Self, Error> {
+        match Self::decode_whole(reader.clone()) {
+            Err(Error::InvalidAlgorithmParameters) => {
+                let mut reader = reader;
+                let identifier = AlgorithmIdentifier::decode(&mut reader).map_err(der_error)?;
+                reader.finish()?;
+                Ok(Self::Unknown {
+                    oid: identifier.oid().clone(),
+                    parameters: identifier.parameters().map(<[u8]>::to_vec),
+                })
+            }
+            result => result,
+        }
+    }
+
     /// Writes the AlgorithmIdentifier: parameters absent or NULL as the
     /// registry row says, the PSS parameters, or an unknown identifier's
     /// parameters as read.
