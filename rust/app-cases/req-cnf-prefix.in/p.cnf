@@ -1,0 +1,5 @@
+[req]
+distinguished_name = dn
+[dn]
+1.CN = Name
+x.y.CN = Name2

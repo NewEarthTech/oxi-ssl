@@ -1,0 +1,10 @@
+[req]
+string_mask = MASK:0x804
+prompt = no
+distinguished_name = dn
+attributes = at
+[dn]
+CN = abc
+O = €
+[at]
+challengePassword = a*b

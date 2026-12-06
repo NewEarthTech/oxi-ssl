@@ -130,8 +130,8 @@ impl Request<'_> {
 
 /// A certificate as read, with the trust settings of a TRUSTED
 /// CERTIFICATE.
-struct Loaded {
-    certificate: Certificate,
+pub(super) struct Loaded {
+    pub(super) certificate: Certificate,
     aux: Option<Vec<u8>>,
 }
 
@@ -762,7 +762,7 @@ fn first_element(body: &[u8]) -> Option<(&[u8], &[u8])> {
 
 /// Every certificate in `bytes`, with its trust settings: the PEM blocks
 /// of the three certificate labels, or one DER certificate.
-fn certificates_in(bytes: &[u8], format: Option<FileFormat>) -> Vec<Loaded> {
+pub(super) fn certificates_in(bytes: &[u8], format: Option<FileFormat>) -> Vec<Loaded> {
     let pem = bytes.windows(11).any(|window| window == b"-----BEGIN ");
     let mut found = Vec::new();
     if format != Some(FileFormat::Der) && pem {
@@ -925,7 +925,7 @@ fn edit_trust(request: &Request<'_>, settings: &mut TrustSettings) {
 }
 
 /// The seconds since 1970 now.
-fn now() -> i64 {
+pub(super) fn now() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .ok()
@@ -935,7 +935,7 @@ fn now() -> i64 {
 
 /// A `-not_before` or `-not_after` value: `today`, `YYMMDDHHMMSSZ` or
 /// `YYYYMMDDHHMMSSZ`.
-fn parse_time(text: &[u8]) -> Option<DateTime> {
+pub(super) fn parse_time(text: &[u8]) -> Option<DateTime> {
     if text == b"today" {
         return date_time_from_unix(now()).ok();
     }
@@ -967,7 +967,7 @@ fn parse_time(text: &[u8]) -> Option<DateTime> {
 
 /// A `-set_serial` value: decimal, or hex after `0x`, maybe negative, as
 /// its sign and magnitude.
-fn serial_value(text: &[u8]) -> Option<(bool, Vec<u8>)> {
+pub(super) fn serial_value(text: &[u8]) -> Option<(bool, Vec<u8>)> {
     match text.strip_prefix(b"-") {
         Some(rest) => magnitude_of(rest).map(|magnitude| (true, magnitude)),
         None => magnitude_of(text).map(|magnitude| (false, magnitude)),
@@ -1093,7 +1093,7 @@ fn increment(magnitude: &mut Vec<u8>) {
 
 /// The signature algorithm `key` signs with under `digest` and the
 /// `-sigopt` values, and whether it signs deterministically.
-fn signature_algorithm(
+pub(super) fn signature_algorithm(
     key: &PrivateKey,
     digest: Option<Digest>,
     sigopts: &[&[u8]],
@@ -1134,7 +1134,7 @@ fn signature_algorithm(
     Some((row.into(), deterministic))
 }
 
-fn subject_key_id(certificate: &Certificate) -> Option<Vec<u8>> {
+pub(super) fn subject_key_id(certificate: &Certificate) -> Option<Vec<u8>> {
     certificate
         .extensions()
         .find::<SubjectKeyIdentifier>()
@@ -1143,7 +1143,7 @@ fn subject_key_id(certificate: &Certificate) -> Option<Vec<u8>> {
         .map(|id| id.0)
 }
 
-fn alt_names(certificate: &Certificate) -> Option<Vec<u8>> {
+pub(super) fn alt_names(certificate: &Certificate) -> Option<Vec<u8>> {
     let extension = certificate
         .extensions()
         .iter()
@@ -1345,7 +1345,7 @@ fn issue(
     Ok(certificate)
 }
 
-fn unix_of(time: &DateTime) -> i64 {
+pub(super) fn unix_of(time: &DateTime) -> i64 {
     let days = days_from_civil(
         i64::from(time.year()),
         i64::from(time.month()),

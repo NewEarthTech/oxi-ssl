@@ -1,0 +1,6 @@
+[req]
+req_extensions = ext
+[ext]
+basicConstraints = CA:FALSE
+[other]
+subjectAltName = DNS:other.example

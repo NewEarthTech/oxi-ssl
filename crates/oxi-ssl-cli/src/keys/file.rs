@@ -44,7 +44,8 @@ pub struct KeySource<'a> {
     /// read PEM or DER.
     pub format: Option<FileFormat>,
     /// What the messages say the key is: `None` gives "private key from
-    /// FILE", and `Some("key")` gives "private key of key from FILE".
+    /// FILE", `Some("key")` gives "private key of key from FILE", and a
+    /// description holding "private key" is said as it is.
     pub description: Option<&'static str>,
     /// The `-passin` passphrase that decrypts an encrypted key. Without
     /// one, an encrypted key is decrypted with the answer to a prompt.
@@ -165,6 +166,9 @@ impl KeySource<'_> {
 
     fn what(&self) -> String {
         match self.description {
+            // A description that names the private key itself, as `req`
+            // names a CA's: "issuer private key from -CA arg".
+            Some(description) if description.contains("private key") => description.to_string(),
             Some(description) => format!("private key of {description}"),
             None => "private key".to_string(),
         }

@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["req", "-new", "-key", "keys/ML-DSA-87.pem", "-subj", "/CN=pq leaf", "-CA", "x509/mldsa.pem", "-CAkey", "keys/ML-DSA-65.pem", "-sigopt", "deterministic:1", "-set_serial", "4", "-not_before", "20260101000000Z", "-not_after", "20360101000000Z", "-addext", "subjectAltName=DNS:pq.example"]
+status.code = 0
+fs.sandbox = true

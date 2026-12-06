@@ -1,0 +1,28 @@
+Certificate Request:
+    Data:
+        Version: 1 (0x0)
+        Subject: CN=attr
+        Subject Public Key Info:
+            Public Key Algorithm: ED25519
+                ED25519 Public-Key:
+                pub:
+                    0b:bc:34:6a:57:66:7c:38:01:20:bd:9c:7f:d7:e5:1d:
+                    2c:5f:df:ea:37:cd:2f:5b:f4:05:b2:c6:bf:6f:2d:78
+        Attributes:
+            challengePassword        :correct horse
+            unstructuredName         :Example Unit 7
+            Requested Extensions:
+                X509v3 Subject Alternative Name: 
+                    DNS:leaf.example, IP Address:192.0.2.1
+                X509v3 Key Usage: critical
+                    Digital Signature
+                X509v3 Extended Key Usage: 
+                    TLS Web Server Authentication, TLS Web Client Authentication
+                X509v3 Basic Constraints: critical
+                    CA:FALSE
+    Signature Algorithm: ED25519
+    Signature Value:
+        13:07:c9:c8:7e:5a:a5:e9:7f:94:28:72:d6:e0:a6:1d:38:22:c1:65:fa:71:b1:b5:
+        34:1b:c5:66:b3:a2:e0:93:57:ad:4a:66:8b:6a:0c:b5:a0:2a:6a:e1:92:28:8e:2e:
+        39:59:02:40:8a:80:2f:49:e7:b1:a8:8d:f3:5b:0b:0f
+[..]

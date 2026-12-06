@@ -1,0 +1,27 @@
+Certificate request self-signature verify OK
+Certificate Request:
+    Data:
+        Version: 1 (0x0)
+        Subject: C=US, O=oxi-ssl, CN=ED25519
+        Subject Public Key Info:
+            Public Key Algorithm: ED25519
+                ED25519 Public-Key:
+                pub:
+                    cd:14:b3:7f:95:6e:95:31:94:ff:7f:b7:3b:3d:81:dc:
+                    c5:61:d6:1a:75:38:09:4b:7c:3e:1a:64:3e:e5:f3:aa
+        Attributes:
+            Requested Extensions:
+                X509v3 Subject Alternative Name: 
+                    DNS:leaf.example, IP Address:192.0.2.1
+                X509v3 Key Usage: critical
+                    Digital Signature
+                X509v3 Extended Key Usage: 
+                    TLS Web Server Authentication, TLS Web Client Authentication
+                X509v3 Basic Constraints: critical
+                    CA:FALSE
+    Signature Algorithm: ED25519
+    Signature Value:
+        0b:3b:c7:2b:d6:6b:f5:fb:9b:bc:a1:8d:6d:24:89:a8:f4:00:ad:57:b6:ac:c3:1a:
+        b5:fa:5f:d7:91:4d:9a:e3:b2:12:59:ad:d4:a6:3f:8a:ba:f7:fd:0d:da:af:13:e0:
+        91:35:8b:82:ec:b8:ed:7a:fa:25:27:7a:83:f3:19:08
+[..]

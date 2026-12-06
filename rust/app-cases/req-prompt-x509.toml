@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["req", "-x509", "-key", "keys/ED25519.pem", "-config", "p.cnf", "-noout", "-subject", "-set_serial", "1"]
+status.code = 0
+fs.sandbox = true
+fs.base = "req-prompt-x509.in"

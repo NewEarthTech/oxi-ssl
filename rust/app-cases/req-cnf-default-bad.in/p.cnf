@@ -1,0 +1,7 @@
+[req]
+distinguished_name = dn
+[dn]
+CN = Common Name
+CN_default = defaultcn
+C = Country
+C_default = USA

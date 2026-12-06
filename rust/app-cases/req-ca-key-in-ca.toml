@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["req", "-new", "-key", "keys/ED448.pem", "-subj", "/CN=sub", "-CA", "cakey.pem", "-set_serial", "1", "-not_before", "20260101000000Z", "-not_after", "20270101000000Z", "-noout", "-text"]
+status.code = 1
+fs.sandbox = true
+fs.base = "req-ca-key-in-ca.in"

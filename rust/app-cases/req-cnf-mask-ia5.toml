@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["req", "-new", "-key", "keys/ED25519.pem", "-config", "m.cnf", "-text", "-noout", "-reqopt", "no_pubkey,no_sigdump", "-nameopt", "show_type"]
+status.code = 0
+fs.sandbox = true
+fs.base = "req-cnf-mask-ia5.in"

@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["req", "-new", "-utf8", "-key", "keys/ED25519.pem", "-config", "p.cnf", "-noout", "-subject", "-nameopt", "show_type,esc_msb"]
+status.code = 0
+fs.sandbox = true
+fs.base = "req-prompt-utf8.in"

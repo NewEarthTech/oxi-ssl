@@ -288,6 +288,7 @@ pub const TARGETS: &[Target] = &[
         seeds: &[
             "rust/app-cases/x509-config-*.in/e.cnf",
             "rust/app-cases/x509-ext-*.in/e.cnf",
+            "rust/app-cases/req-*.in/*.cnf",
             "rust/app-cases/files/x509/ca.cnf",
         ],
         generate: no_seeds,

@@ -1,0 +1,29 @@
+Certificate:
+    Data:
+        Version: 3 (0x2)
+        Serial Number: 1 (0x1)
+        Signature Algorithm: ED25519
+        Issuer: C=US, O=oxi-ssl, CN=leaf, emailAddress=leaf@x.example
+        Validity
+            Not Before: Jan  1 00:00:00 2026 GMT
+            Not After : Jan  1 00:00:00 2027 GMT
+        Subject: C=US, O=oxi-ssl, CN=leaf, emailAddress=leaf@x.example
+        Subject Public Key Info:
+            Public Key Algorithm: ED448
+                ED448 Public-Key:
+                pub:
+                    fa:45:48:dc:a0:07:ca:5d:1a:a3:a7:07:fa:6f:f2:5d:
+                    2b:89:f1:12:d0:9e:f9:b9:24:7f:80:00:0a:6a:a4:4b:
+                    b3:8e:3e:18:b6:c1:17:df:43:4a:00:3d:d9:aa:09:02:
+                    b9:13:a4:6e:c2:f4:62:5e:80
+        X509v3 extensions:
+            X509v3 Key Usage: critical
+                Digital Signature
+            X509v3 Subject Alternative Name: 
+                DNS:override
+    Signature Algorithm: ED25519
+    Signature Value:
+        a6:2d:b6:28:ad:68:fb:fc:9b:44:45:7b:8b:a6:e8:c8:94:44:d1:d5:2d:d8:81:1b:
+        08:a1:2d:0e:ad:40:7e:04:05:07:25:c6:68:a9:34:b5:42:05:e3:55:9b:9a:ad:57:
+        9b:c3:a3:4b:cd:75:59:2c:a6:8a:cf:fa:41:44:9d:0d
+[..]

@@ -45,3 +45,18 @@
 {"name": "genpkey-dh-rfc5114-2", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
 {"name": "genpkey-dh-rfc5114-3", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
 {"name": "genpkey-dhx-rfc5114-then-group", "only": "unix", "why": "the key goes to /dev/null, which Windows does not have"}
+{"name": "req-newkey-ec-param-msg", "only": "unix", "why": "it writes to /dev/null"}
+{"name": "req-newkey-param-ec-msg", "only": "unix", "why": "it writes to /dev/null"}
+{"name": "req-newkey-ec-cert-msg", "only": "unix", "why": "it writes to /dev/null"}
+{"name": "req-newkey-ed-cert-msg", "only": "unix", "why": "it writes to /dev/null"}
+{"name": "req-newkey-ec-curve-msg", "only": "unix", "why": "it writes to /dev/null"}
+{"name": "req-newkey-ed-bits-msg", "only": "unix", "why": "it writes to /dev/null"}
+{"name": "req-newkey-rsa-quiet-msg", "only": "unix", "why": "it writes to /dev/null"}
+{"name": "req-newkey-slh-msg", "only": "unix", "why": "it writes to /dev/null"}
+{"name": "req-newkey-x25519-msg", "only": "unix", "why": "it writes to /dev/null"}
+{"name": "req-newkey-mlkem-msg", "only": "unix", "why": "it writes to /dev/null"}
+{"name": "req-default-bits-msg", "only": "unix", "why": "it writes to /dev/null"}
+{"name": "req-x509-newkey-msg", "only": "unix", "why": "it writes to /dev/null"}
+{"name": "req-ca-newkey-msg", "only": "unix", "why": "it writes to /dev/null"}
+{"name": "req-keyout-dir", "only": "unix", "why": "Windows cannot open a folder as a file"}
+{"name": "req-out-dir", "only": "unix", "why": "Windows cannot open a folder as a file"}

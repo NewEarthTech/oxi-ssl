@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["req", "-newkey", "ML-KEM-768", "-subj", "/CN=a", "-noenc", "-keyout", "/dev/null", "-out", "/dev/null"]
+status.code = 1
+fs.sandbox = true

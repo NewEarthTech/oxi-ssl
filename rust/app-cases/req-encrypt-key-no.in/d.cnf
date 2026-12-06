@@ -1,0 +1,3 @@
+[req]
+encrypt_key = no
+default_keyfile = dk.pem
