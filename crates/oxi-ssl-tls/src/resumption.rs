@@ -23,7 +23,7 @@ use oxi_ssl_x509::Certificate;
 use subtle::Choice;
 use zeroize::{Zeroize, Zeroizing};
 
-use crate::codec::Reader;
+use crate::codec::{Reader, Writer};
 use crate::{CipherSuite, Error, NamedGroup, ResumptionPsk, UnixTime};
 
 /// The longest a ticket may be used, from its issue (§4.7.1): seven days.
@@ -37,11 +37,16 @@ pub(crate) const TICKET_AGE_TOLERANCE: u64 = 10;
 const NAME_LEN: usize = 16;
 const NONCE_LEN: usize = 12;
 const TAG_LEN: usize = 16;
+/// The ticket's kind and its suite's code point, which travel in the clear
+/// after the nonce and are authenticated with the key's name: the version
+/// and suite of the session are no secret, as the resumed ServerHello names
+/// them in the clear too.
+const HEADER_LEN: usize = 3;
 /// What a sealed ticket adds to its plaintext: the key's name, the nonce,
-/// and the tag.
-const SEAL_OVERHEAD: usize = NAME_LEN + NONCE_LEN + TAG_LEN;
-/// The version of the plaintext layout below.
-const FORMAT: u8 = 1;
+/// the header, and the tag.
+const SEAL_OVERHEAD: usize = NAME_LEN + NONCE_LEN + HEADER_LEN + TAG_LEN;
+/// The kind of a TLS 1.3 ticket, the version of its plaintext layout.
+const TLS13_TICKET: u8 = 1;
 
 /// A key that seals and opens a server's session tickets: an AES-256-GCM
 /// key and a 16-byte name that each ticket carries in the clear, so the
@@ -67,14 +72,24 @@ impl TicketKey {
 
     /// A key and name drawn from `rng`.
     ///
+    /// The draw lands in a buffer on the stack that is wiped once the key
+    /// is in its heap home, so whether the generator worked is known
+    /// before any secret is; the key is then expanded from the heap. It is
+    /// not inlined, so `scripts/ct-check.sh` scans it as a root
+    /// (`scripts/ct-scans/tls-key-schedule.scan`).
+    ///
     /// # Errors
     ///
     /// [`Error::Random`] when `rng` fails.
+    #[inline(never)]
     pub fn generate(rng: &mut dyn Rng) -> Result<Self, Error> {
-        let mut name = [0u8; NAME_LEN];
-        rng.fill_bytes(&mut name).map_err(|_| Error::Random)?;
+        let mut drawn = [0u8; NAME_LEN + 32];
+        let filled = rng.fill_bytes(&mut drawn);
         let mut key = Box::new([0u8; 32]);
-        let filled = rng.fill_bytes(&mut key[..]);
+        key.copy_from_slice(&drawn[NAME_LEN..]);
+        drawn[NAME_LEN..].zeroize();
+        let mut name = [0u8; NAME_LEN];
+        name.copy_from_slice(&drawn[..NAME_LEN]);
         let made = filled.map(|()| Self::new(name, &key));
         key.zeroize();
         made.map_err(|_| Error::Random)
@@ -125,6 +140,113 @@ impl TicketKeys {
             .map(|key| &**key)
             .find(|key| key.name[..] == *name)
     }
+
+    /// A ticket: the current key's name, a nonce from `rng`, `header` in
+    /// the clear, and the plaintext `write_body` writes, `body_len` bytes,
+    /// sealed with AES-256-GCM, the name and header as additional data.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Random`] when `rng` fails, and [`Error::InvalidConfig`]
+    /// when the ticket would be over 65,535 bytes, which only a long
+    /// client certificate chain makes happen; the server then sends no
+    /// ticket.
+    pub(crate) fn seal(
+        &self,
+        header: [u8; HEADER_LEN],
+        body_len: usize,
+        rng: &mut dyn Rng,
+        write_body: impl FnOnce(&mut [u8]),
+    ) -> Result<Vec<u8>, Error> {
+        let total = SEAL_OVERHEAD + body_len;
+        if total > 0xffff {
+            return Err(Error::InvalidConfig);
+        }
+        let key = &self.current;
+        let mut nonce = [0u8; NONCE_LEN];
+        rng.fill_bytes(&mut nonce).map_err(|_| Error::Random)?;
+        // The capacity is exactly what is written, so no secret byte is
+        // left behind in a freed allocation.
+        let mut out = Vec::with_capacity(total);
+        out.extend_from_slice(&key.name);
+        out.extend_from_slice(&nonce);
+        out.extend_from_slice(&header);
+        out.resize(total - TAG_LEN, 0);
+        let (head, plaintext) = out.split_at_mut(NAME_LEN + NONCE_LEN + HEADER_LEN);
+        write_body(plaintext);
+        let aad = additional_data(head);
+        let Ok(tag) = key.aead.seal_in_place_detached(&nonce, &aad, plaintext) else {
+            out.zeroize();
+            return Err(Error::InvalidConfig);
+        };
+        out.extend_from_slice(tag.as_bytes());
+        Ok(out)
+    }
+
+    /// Opens a ticket sealed under one of these keys whose header is of
+    /// `kind`: the suite code point of its header and its plaintext, or
+    /// `None` for a ticket of another kind, one no key of the server
+    /// sealed, or one that fails its tag. A ticket the server cannot open
+    /// is passed over (§4.3.11).
+    fn open(&self, kind: u8, ticket: &[u8]) -> Option<(u16, Zeroizing<Vec<u8>>)> {
+        if ticket.len() < SEAL_OVERHEAD {
+            return None;
+        }
+        let (name, rest) = ticket.split_at(NAME_LEN);
+        let (nonce, rest) = rest.split_at(NONCE_LEN);
+        let (header, rest) = rest.split_at(HEADER_LEN);
+        if header[0] != kind {
+            return None;
+        }
+        let key = self.find(name)?;
+        let (sealed, tag) = rest.split_at(rest.len() - TAG_LEN);
+        let tag = Tag::from(<[u8; TAG_LEN]>::try_from(tag).ok()?);
+        let mut aad = [0u8; NAME_LEN + NONCE_LEN + HEADER_LEN];
+        aad[..NAME_LEN].copy_from_slice(name);
+        aad[NAME_LEN + NONCE_LEN..].copy_from_slice(header);
+        let aad = additional_data(&aad);
+        let mut body = Zeroizing::new(Vec::with_capacity(sealed.len()));
+        body.extend_from_slice(sealed);
+        #[cfg(test)]
+        opened::count(sealed.len());
+        if !bool::from(open_sealed(&key.aead, nonce, &aad, &mut body, &tag)) {
+            return None;
+        }
+        Some((u16::from_be_bytes([header[1], header[2]]), body))
+    }
+}
+
+/// How many tickets this thread has tried to open under a key of its
+/// server, and how many bytes the tag checks covered: the work a hostile
+/// ClientHello costs, counted rather than timed (`tests/cost.rs`).
+#[cfg(test)]
+pub(crate) mod opened {
+    use core::cell::Cell;
+
+    std::thread_local! {
+        static WORK: Cell<(usize, usize)> = const { Cell::new((0, 0)) };
+    }
+
+    pub(crate) fn count(bytes: usize) {
+        WORK.with(|work| {
+            let (tickets, total) = work.get();
+            work.set((tickets + 1, total + bytes));
+        });
+    }
+
+    /// The tickets tried and the bytes opened since the last call.
+    pub(crate) fn take() -> (usize, usize) {
+        WORK.with(|work| work.replace((0, 0)))
+    }
+}
+
+/// The additional data of a ticket whose first bytes are `head`: the key's
+/// name and the header, without the nonce between them.
+fn additional_data(head: &[u8]) -> [u8; NAME_LEN + HEADER_LEN] {
+    let mut aad = [0u8; NAME_LEN + HEADER_LEN];
+    aad[..NAME_LEN].copy_from_slice(&head[..NAME_LEN]);
+    aad[NAME_LEN..].copy_from_slice(&head[NAME_LEN + NONCE_LEN..NAME_LEN + NONCE_LEN + HEADER_LEN]);
+    aad
 }
 
 /// What a server's ticket holds: the ticket's PSK and what the session
@@ -146,38 +268,15 @@ pub(crate) struct SessionState {
     pub(crate) client_chain: Vec<Certificate>,
 }
 
-/// Appends to a buffer whose capacity was reserved for exactly what is
-/// written, so no secret byte is left behind in a freed allocation.
-struct Exact<'a>(&'a mut Vec<u8>);
-
-impl Exact<'_> {
-    fn bytes(&mut self, bytes: &[u8]) {
-        self.0.extend_from_slice(bytes);
-    }
-
-    fn u24(&mut self, value: usize) {
-        self.bytes(&(value as u32).to_be_bytes()[1..]);
-    }
-}
+/// The fixed fields after the PSK: when the ticket was issued, its
+/// lifetime, its `ticket_age_add`, and its 0-RTT allowance.
+const FIXED_LEN: usize = 8 + 4 + 4 + 4;
 
 impl SessionState {
-    fn plaintext_len(&self, chain: &[&[u8]]) -> usize {
-        1 + 2
-            + 1
-            + self.psk.as_bytes().len()
-            + 8
-            + 4
-            + 4
-            + 4
-            + 2
-            + 1
-            + self.alpn.as_ref().map_or(0, Vec::len)
-            + 3
-            + chain.iter().map(|der| 3 + der.len()).sum::<usize>()
-    }
-
-    /// The ticket: the key's name, a nonce from `rng`, and this state
-    /// sealed under `keys`' current key with the name as additional data.
+    /// The ticket: this state sealed under `keys`' current key. Its
+    /// plaintext is the PSK, the fixed fields, and the session's public
+    /// parameters, which [`SessionState::public_parameters`] encodes
+    /// before any secret is touched.
     ///
     /// # Errors
     ///
@@ -186,79 +285,99 @@ impl SessionState {
     /// client certificate chain makes happen; the server then sends no
     /// ticket.
     pub(crate) fn seal(&self, keys: &TicketKeys, rng: &mut dyn Rng) -> Result<Vec<u8>, Error> {
-        let chain: Vec<&[u8]> = self.client_chain.iter().map(Certificate::to_der).collect();
-        let body = self.plaintext_len(&chain);
-        let total = SEAL_OVERHEAD + body;
-        if total > 0xffff {
-            return Err(Error::InvalidConfig);
-        }
-        let key = &keys.current;
-        let mut nonce = [0u8; NONCE_LEN];
-        rng.fill_bytes(&mut nonce).map_err(|_| Error::Random)?;
-        let mut out = Vec::with_capacity(total);
-        let mut w = Exact(&mut out);
-        w.bytes(&key.name);
-        w.bytes(&nonce);
-        w.bytes(&[FORMAT]);
-        w.bytes(&self.suite.code().to_be_bytes());
-        w.bytes(&[self.psk.as_bytes().len() as u8]);
-        w.bytes(self.psk.as_bytes());
-        w.bytes(&self.issued.0.to_be_bytes());
-        w.bytes(&self.lifetime.to_be_bytes());
-        w.bytes(&self.age_add.to_be_bytes());
-        w.bytes(&self.max_early_data.to_be_bytes());
-        w.bytes(&self.group.map_or(0, NamedGroup::code).to_be_bytes());
-        let alpn = self.alpn.as_deref().unwrap_or_default();
-        w.bytes(&[alpn.len() as u8]);
-        w.bytes(alpn);
-        w.u24(chain.iter().map(|der| 3 + der.len()).sum());
-        for der in &chain {
-            w.u24(der.len());
-            w.bytes(der);
-        }
-        let (head, plaintext) = out.split_at_mut(NAME_LEN + NONCE_LEN);
-        let Ok(tag) = key
-            .aead
-            .seal_in_place_detached(&nonce, &head[..NAME_LEN], plaintext)
-        else {
-            out.zeroize();
-            return Err(Error::InvalidConfig);
-        };
-        out.extend_from_slice(tag.as_bytes());
-        Ok(out)
+        let parameters = self.public_parameters()?;
+        let [high, low] = self.suite.code().to_be_bytes();
+        let body_len = self.psk.as_bytes().len() + FIXED_LEN + parameters.len();
+        keys.seal([TLS13_TICKET, high, low], body_len, rng, |out| {
+            self.write_body(&parameters, out);
+        })
     }
 
-    /// Opens a ticket sealed under one of `keys`, or `None` for a ticket no
-    /// key of the server sealed or one that fails its tag: a ticket the
-    /// server cannot open is passed over (§4.3.11).
+    /// The group, the ALPN protocol, and the client's chain, as the ticket
+    /// carries them.
+    fn public_parameters(&self) -> Result<Vec<u8>, Error> {
+        let mut w = Writer::new();
+        w.u16(self.group.map_or(0, NamedGroup::code));
+        w.vec8(|w| w.bytes(self.alpn.as_deref().unwrap_or_default()));
+        w.vec24(|w| {
+            for certificate in &self.client_chain {
+                w.vec24(|w| w.bytes(certificate.to_der()));
+            }
+        });
+        w.finish().map_err(|_| Error::InvalidConfig)
+    }
+
+    /// Writes the ticket's plaintext into `out`, which is exactly its
+    /// length: the PSK, the fixed fields, and `parameters`. This is where
+    /// the PSK enters the ticket, so it is not inlined, and
+    /// `scripts/ct-check.sh` scans it as a root
+    /// (`scripts/ct-scans/tls-key-schedule.scan`).
+    #[inline(never)]
+    fn write_body(&self, parameters: &[u8], out: &mut [u8]) {
+        let psk = self.psk.as_bytes();
+        if out.len() != psk.len() + FIXED_LEN + parameters.len() {
+            return;
+        }
+        let (secret, rest) = out.split_at_mut(psk.len());
+        secret.copy_from_slice(psk);
+        let (fixed, rest) = rest.split_at_mut(FIXED_LEN);
+        fixed[..8].copy_from_slice(&self.issued.0.to_be_bytes());
+        fixed[8..12].copy_from_slice(&self.lifetime.to_be_bytes());
+        fixed[12..16].copy_from_slice(&self.age_add.to_be_bytes());
+        fixed[16..].copy_from_slice(&self.max_early_data.to_be_bytes());
+        rest.copy_from_slice(parameters);
+    }
+
+    /// Opens a TLS 1.3 ticket sealed under one of `keys`, or `None` for a
+    /// ticket of another kind, one no key of the server sealed, or one that
+    /// fails its tag: a ticket the server cannot open is passed over
+    /// (§4.3.11).
     pub(crate) fn open(keys: &TicketKeys, ticket: &[u8]) -> Option<Self> {
-        if ticket.len() < SEAL_OVERHEAD {
-            return None;
-        }
-        let (name, rest) = ticket.split_at(NAME_LEN);
-        let key = keys.find(name)?;
-        let (nonce, rest) = rest.split_at(NONCE_LEN);
-        let (sealed, tag) = rest.split_at(rest.len() - TAG_LEN);
-        let tag = Tag::from(<[u8; TAG_LEN]>::try_from(tag).ok()?);
-        let mut body = Zeroizing::new(Vec::with_capacity(sealed.len()));
-        body.extend_from_slice(sealed);
-        if !bool::from(open_sealed(&key.aead, nonce, name, &mut body, &tag)) {
-            return None;
-        }
-        Self::decode(&body)
+        let (code, body) = keys.open(TLS13_TICKET, ticket)?;
+        Self::decode(CipherSuite::from_code(code)?, &body)
     }
 
-    fn decode(body: &[u8]) -> Option<Self> {
-        let mut reader = Reader::new(body);
-        if reader.u8().ok()? != FORMAT {
+    /// The state in an opened ticket's plaintext `body`, for `suite`: the
+    /// PSK, whose length the suite gives, at the front, the fixed fields
+    /// after it, and the public parameters, which
+    /// [`SessionState::assemble`] reads. Only lengths that `suite` and
+    /// `body.len()` give decide anything here, so it is not inlined, and
+    /// `scripts/ct-check.sh` scans it as a root with `body` named
+    /// (`scripts/ct-scans/tls-ticket.scan`).
+    #[inline(never)]
+    fn decode(suite: CipherSuite, body: &[u8]) -> Option<Self> {
+        let psk_len = suite.hash_len();
+        if body.len() < psk_len + FIXED_LEN {
             return None;
         }
-        let suite = CipherSuite::from_code(reader.u16().ok()?)?;
-        let psk = ResumptionPsk::from_bytes(suite, reader.vec8(0, 0xff).ok()?).ok()?;
-        let issued = UnixTime(u64::from_be_bytes(*reader.array::<8>().ok()?));
-        let lifetime = reader.u32().ok()?;
-        let age_add = reader.u32().ok()?;
-        let max_early_data = reader.u32().ok()?;
+        let (psk, rest) = body.split_at(psk_len);
+        let psk = ResumptionPsk::from_bytes(suite, psk).ok()?;
+        let (fixed, parameters) = rest.split_at(FIXED_LEN);
+        let (issued, fixed) = fixed.split_at(8);
+        let (lifetime, fixed) = fixed.split_at(4);
+        let (age_add, max_early_data) = fixed.split_at(4);
+        let fixed = Fixed {
+            issued: UnixTime(u64::from_be_bytes(issued.try_into().ok()?)),
+            lifetime: u32::from_be_bytes(lifetime.try_into().ok()?),
+            age_add: u32::from_be_bytes(age_add.try_into().ok()?),
+            max_early_data: u32::from_be_bytes(max_early_data.try_into().ok()?),
+        };
+        Self::assemble(suite, psk, fixed, parameters)
+    }
+
+    /// The state from its PSK, its fixed fields, and its encoded public
+    /// parameters, which this reads: the group, the ALPN protocol, and the
+    /// client's chain. They are what the session agreed in the open, so
+    /// the scan names this function public; the PSK only moves through it
+    /// (`scripts/ct-scans/tls-ticket.scan`).
+    #[inline(never)]
+    fn assemble(
+        suite: CipherSuite,
+        psk: ResumptionPsk,
+        fixed: Fixed,
+        parameters: &[u8],
+    ) -> Option<Self> {
+        let mut reader = Reader::new(parameters);
         let group = match reader.u16().ok()? {
             0 => None,
             code => Some(NamedGroup::from_code(code)?),
@@ -270,18 +389,31 @@ impl SessionState {
         while !chain.is_empty() {
             client_chain.push(Certificate::from_der(chain.vec24(1, 0xff_ffff).ok()?).ok()?);
         }
+        let alpn = if alpn.is_empty() {
+            None
+        } else {
+            Some(alpn.to_vec())
+        };
         Some(Self {
             suite,
             psk,
-            issued,
-            lifetime,
-            age_add,
-            max_early_data,
+            issued: fixed.issued,
+            lifetime: fixed.lifetime,
+            age_add: fixed.age_add,
+            max_early_data: fixed.max_early_data,
             group,
-            alpn: (!alpn.is_empty()).then(|| alpn.to_vec()),
+            alpn,
             client_chain,
         })
     }
+}
+
+/// The fixed fields of a TLS 1.3 ticket's plaintext.
+struct Fixed {
+    issued: UnixTime,
+    lifetime: u32,
+    age_add: u32,
+    max_early_data: u32,
 }
 
 /// Opens `body` in place under `aead` and reports whether the tag
@@ -290,8 +422,8 @@ impl SessionState {
 /// is not inlined, so `scripts/ct-check.sh` scans it
 /// (`scripts/ct-scans/tls-resumption.scan`).
 #[inline(never)]
-fn open_sealed(aead: &Aes256Gcm, nonce: &[u8], name: &[u8], body: &mut [u8], tag: &Tag) -> Choice {
-    let opened = aead.open_in_place_detached(nonce, name, body, tag);
+fn open_sealed(aead: &Aes256Gcm, nonce: &[u8], aad: &[u8], body: &mut [u8], tag: &Tag) -> Choice {
+    let opened = aead.open_in_place_detached(nonce, aad, body, tag);
     Choice::from(u8::from(opened.is_ok()))
 }
 

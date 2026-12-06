@@ -410,7 +410,7 @@ fn client_flight(
     let (public, pre_master_secret) = group::respond(group, &server_share, cx.rng)?;
     let message = encode_client_key_exchange(&public)?;
     shared.send_plaintext(&message, cx)?;
-    let master = master_secret(&shared, pre_master_secret.as_bytes());
+    let master = master_secret(&shared, pre_master_secret.as_bytes())?;
     drop(pre_master_secret);
     if let Some((certified, scheme)) = certified {
         let signature = scheme.sign_tls12(certified.key(), &shared.messages, cx.rng)?;
@@ -421,7 +421,7 @@ fn client_flight(
     cx.log("CLIENT_RANDOM", master.as_bytes());
     let (sealer, opener) = record_keys(&shared, &master, true, cx)?;
     cx.out.change_cipher_spec12(sealer)?;
-    let verify_data = master.verify_data(FinishedLabel::Client, shared.hash().as_bytes());
+    let verify_data = master.verify_data(FinishedLabel::Client, shared.hash().as_bytes())?;
     let finished = encode_finished(&verify_data)?;
     cx.out.handshake(&finished);
     shared.messages.extend_from_slice(&finished);
@@ -435,7 +435,10 @@ fn client_flight(
 /// The master secret of `shared`'s handshake, extended over the
 /// transcript through ClientKeyExchange when both sides offered it (RFC
 /// 7627 §4).
-pub(crate) fn master_secret(shared_handshake: &Shared, pre_master_secret: &[u8]) -> MasterSecret {
+pub(crate) fn master_secret(
+    shared_handshake: &Shared,
+    pre_master_secret: &[u8],
+) -> Result<MasterSecret, Error> {
     master_secret_of(
         shared_handshake.suite,
         shared_handshake.extended_master_secret,
@@ -455,7 +458,7 @@ pub(crate) fn master_secret_of(
     messages: &[u8],
     client_random: &[u8; 32],
     server_random: &[u8; 32],
-) -> MasterSecret {
+) -> Result<MasterSecret, Error> {
     if extended {
         let session_hash = TranscriptHash::of(suite.prf_hash(), messages);
         MasterSecret::derive_extended(suite, pre_master_secret, session_hash.as_bytes())
@@ -494,7 +497,7 @@ pub(crate) fn keys_for(
     client: bool,
     cx: &mut Context<'_>,
 ) -> Result<(Sealer12, Opener12), Error> {
-    let block = master.key_block(suite, client_random, server_random);
+    let block = master.key_block(suite, client_random, server_random)?;
     let mut seed = [0u8; 16];
     cx.rng.fill_bytes(&mut seed).map_err(|_| Error::Random)?;
     let sealer = Sealer12::new(suite, block.direction(client), encrypt_then_mac, &seed);

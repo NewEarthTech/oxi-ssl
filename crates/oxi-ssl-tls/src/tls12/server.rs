@@ -497,7 +497,7 @@ impl WaitClientKeyExchange {
             &core.messages,
             &core.client_random,
             &core.server_random,
-        );
+        )?;
         drop(pre_master_secret);
         cx.log("CLIENT_RANDOM", master.as_bytes());
         let (sealer, opener) = keys_for(
@@ -568,7 +568,7 @@ impl WaitFinished {
         master.check_finished(FinishedLabel::Client, core.hash().as_bytes(), body)?;
         core.messages.extend_from_slice(encoded);
         cx.out.change_cipher_spec12(sealer)?;
-        let verify_data = master.verify_data(FinishedLabel::Server, core.hash().as_bytes());
+        let verify_data = master.verify_data(FinishedLabel::Server, core.hash().as_bytes())?;
         cx.out.handshake(&encode_finished(&verify_data)?);
         Ok(Phase::Connected12(Box::new(Traffic12 {
             master,

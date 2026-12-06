@@ -13,7 +13,7 @@ use core::fmt;
 
 use oxi_ssl_pkey::{ec, ml_kem, x448, x25519};
 use oxi_ssl_rand::Rng;
-use zeroize::Zeroize;
+use zeroize::{Zeroize, Zeroizing};
 
 use crate::Error;
 
@@ -464,7 +464,9 @@ impl KeyShare {
     }
 
     /// Completes the exchange with the server's share, consuming the
-    /// private half.
+    /// private half. It combines a hybrid's two secrets, so it is not
+    /// inlined, and `scripts/ct-check.sh` scans it as a root
+    /// (`scripts/ct-scans/tls-key-schedule.scan`).
     ///
     /// # Errors
     ///
@@ -473,6 +475,7 @@ impl KeyShare {
     /// §7.4.2, or its ML-KEM ciphertext has the wrong length (RFC 10024
     /// §4.2), and [`Error::KeyExchange`] when decapsulation fails for any
     /// other reason.
+    #[inline(never)]
     pub(crate) fn complete(self, server_share: &[u8]) -> Result<SharedSecret, Error> {
         if server_share.len() != self.group.server_share_len() {
             return Err(Error::InvalidKeyShare);
@@ -500,6 +503,10 @@ impl KeyShare {
 /// The server's side of the exchange: answers the client's share for
 /// `group` with its own and the shared secret.
 ///
+/// The randomness is drawn here, the ECDHE key and ML-KEM's message `m`
+/// (FIPS 203 Algorithm 20), so that whether the generator worked is known
+/// before any secret exists; [`respond_with`] does the rest.
+///
 /// # Errors
 ///
 /// [`Error::InvalidKeyShare`] when the client's share is not the group's
@@ -516,10 +523,7 @@ pub(crate) fn respond(
     if client_share.len() != group.client_share_len() {
         return Err(Error::InvalidKeyShare);
     }
-    let (ecdhe_share, kem_share) = layout.split(client_share);
-    let (ecdhe_at, kem_at) = layout.secret_offsets();
-    let mut secret = SharedSecret::zeroed(group.shared_secret_len());
-
+    let (_, kem_share) = layout.split(client_share);
     let encapsulation_key = layout
         .kem
         .map(|set| ml_kem::EncapsulationKey::from_bytes(set, kem_share))
@@ -529,37 +533,80 @@ pub(crate) fn respond(
         .ecdhe
         .map(|ecdhe| EcdhePrivate::generate(ecdhe, rng))
         .transpose()?;
-    if let (Some(private), Some(kind)) = (&ecdhe, layout.ecdhe) {
+    let mut m = Zeroizing::new([0u8; 32]);
+    if encapsulation_key.is_some() {
+        rng.fill_bytes(&mut *m).map_err(|_| Error::Random)?;
+    }
+    respond_with(
+        group,
+        &layout,
+        client_share,
+        ecdhe.as_ref(),
+        encapsulation_key.as_ref(),
+        &m,
+    )
+}
+
+/// [`respond`] with the server's ECDHE key and ML-KEM message drawn and
+/// the client's ML-KEM key read: the shared secret, its ECDHE and ML-KEM
+/// parts written into their places, and the server's share. It combines a
+/// hybrid's two secrets, so it is not inlined, and `scripts/ct-check.sh`
+/// scans it as a root (`scripts/ct-scans/tls-key-schedule.scan`).
+#[inline(never)]
+fn respond_with(
+    group: NamedGroup,
+    layout: &Layout,
+    client_share: &[u8],
+    ecdhe: Option<&EcdhePrivate>,
+    encapsulation_key: Option<&ml_kem::EncapsulationKey>,
+    m: &[u8; 32],
+) -> Result<(Vec<u8>, SharedSecret), Error> {
+    let (ecdhe_share, _) = layout.split(client_share);
+    let (ecdhe_at, kem_at) = layout.secret_offsets();
+    let mut secret = SharedSecret::zeroed(group.shared_secret_len());
+    if let (Some(private), Some(kind)) = (ecdhe, layout.ecdhe) {
         private.agree(ecdhe_share, secret.slot(ecdhe_at, kind.secret_len()))?;
     }
-    let mut rng = rng;
-    let ciphertext = encapsulation_key
-        .map(|key| key.encapsulate(&mut rng))
-        .transpose()
-        .map_err(|_| Error::Random)?
-        .map(|(ciphertext, kem_secret)| {
-            secret
-                .slot(kem_at, ml_kem::SHARED_SECRET_LEN)
-                .copy_from_slice(kem_secret.as_bytes());
-            ciphertext
-        });
-
-    let mut public = Vec::with_capacity(group.server_share_len());
-    let write_ecdhe = |public: &mut Vec<u8>| {
-        if let Some(ecdhe) = &ecdhe {
-            ecdhe.write_public(public);
-        }
-    };
-    if !layout.kem_first {
-        write_ecdhe(&mut public);
-    }
-    if let Some(ciphertext) = &ciphertext {
-        public.extend_from_slice(ciphertext);
-    }
-    if layout.kem_first {
-        write_ecdhe(&mut public);
-    }
+    let kem = encapsulation_key.map(|key| (key, m, secret.slot(kem_at, ml_kem::SHARED_SECRET_LEN)));
+    let public = server_share(layout.kem_first, ecdhe, kem, group.server_share_len());
     Ok((public, secret))
+}
+
+/// The server's share, `len` bytes: its ECDHE public key and, for a group
+/// with ML-KEM, the ciphertext of the encapsulation of `m` to the client's
+/// key, in the group's order (RFC 10024 §3). The encapsulation's shared
+/// secret goes into `kem`'s slot.
+///
+/// Both halves of the share are public, but what oxi-ssl-pkey returns is
+/// opaque to the constant-time scan, which sees the ciphertext as secret as
+/// the shared secret beside it. This is the one place that handles what
+/// the encapsulation returns and that writes the share, so the scan names
+/// it public (`scripts/ct-scans/tls-key-schedule.scan`); the shared secret
+/// only moves into its slot here.
+#[inline(never)]
+fn server_share(
+    kem_first: bool,
+    ecdhe: Option<&EcdhePrivate>,
+    kem: Option<(&ml_kem::EncapsulationKey, &[u8; 32], &mut [u8])>,
+    len: usize,
+) -> Vec<u8> {
+    let mut public = Vec::with_capacity(len);
+    let mut ciphertext = Vec::new();
+    if let Some((key, m, slot)) = kem {
+        let (encapsulated, kem_secret) = key.encapsulate_internal(m);
+        slot.copy_from_slice(kem_secret.as_bytes());
+        ciphertext = encapsulated;
+    }
+    if kem_first {
+        public.extend_from_slice(&ciphertext);
+    }
+    if let Some(ecdhe) = ecdhe {
+        ecdhe.write_public(&mut public);
+    }
+    if !kem_first {
+        public.extend_from_slice(&ciphertext);
+    }
+    public
 }
 
 #[cfg(test)]

@@ -9,9 +9,9 @@
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 
-use oxi_ssl_hash::{Digest, Hmac};
+use oxi_ssl_hash::tls1_prf;
 use subtle::Choice;
-use zeroize::{Zeroize, Zeroizing};
+use zeroize::Zeroize;
 
 use crate::Error;
 use crate::key_schedule::tags_match;
@@ -31,33 +31,32 @@ pub(crate) const VERIFY_DATA_LEN: usize = 12;
 const MAX_KEY_BLOCK_LEN: usize = 2 * (48 + 32 + 16);
 
 /// `PRF(secret, label, seed)` with `P_<hash>` (RFC 5246 §5), the seed
-/// given in parts, writing `out.len()` bytes.
-pub(crate) fn prf(hash: SuiteHash, secret: &[u8], label: &[u8], seed: &[&[u8]], out: &mut [u8]) {
-    with_suite_hash!(hash, D => p_hash::<D>(secret, label, seed, out));
-}
-
-fn p_hash<D: Digest>(secret: &[u8], label: &[u8], seed: &[&[u8]], out: &mut [u8]) {
-    let mut mac = Hmac::<D>::default();
-    mac.set_key(secret);
-    // A(1) = HMAC(secret, A(0)), A(0) = label + seed.
-    let mut a = Zeroizing::new(D::ZEROED_OUTPUT);
-    mac.update(label);
+/// given in parts, writing `out.len()` bytes: OpenSSL's TLS1-PRF as
+/// [`oxi_ssl_hash::tls1_prf`] computes it, over the label and the seed's
+/// parts joined. The label and the seed are public; the secret is not, so
+/// this is not inlined, and `scripts/ct-check.sh` scans it as a root with
+/// the secret named (`scripts/ct-scans/tls-tls12.scan`).
+///
+/// # Errors
+///
+/// [`Error::InvalidLabel`] for an empty label and seed, which none of the
+/// derivations here has.
+#[inline(never)]
+pub(crate) fn prf(
+    hash: SuiteHash,
+    secret: &[u8],
+    label: &[u8],
+    seed: &[&[u8]],
+    out: &mut [u8],
+) -> Result<(), Error> {
+    let mut joined =
+        Vec::with_capacity(label.len() + seed.iter().map(|part| part.len()).sum::<usize>());
+    joined.extend_from_slice(label);
     for part in seed {
-        mac.update(part);
+        joined.extend_from_slice(part);
     }
-    mac.finalize_into(&mut a);
-    let mut block = Zeroizing::new(D::ZEROED_OUTPUT);
-    for chunk in out.chunks_mut(D::OUTPUT_LEN) {
-        mac.update((*a).as_ref());
-        mac.update(label);
-        for part in seed {
-            mac.update(part);
-        }
-        mac.finalize_into(&mut block);
-        chunk.copy_from_slice(&(*block).as_ref()[..chunk.len()]);
-        mac.update((*a).as_ref());
-        mac.finalize_into(&mut a);
-    }
+    with_suite_hash!(hash, D => tls1_prf::derive::<D>(secret, &joined, out))
+        .map_err(|_| Error::InvalidLabel)
 }
 
 /// The master secret of one session (RFC 5246 §8.1, RFC 7627 §4).
@@ -74,7 +73,7 @@ impl MasterSecret {
         pre_master_secret: &[u8],
         client_random: &[u8; 32],
         server_random: &[u8; 32],
-    ) -> Self {
+    ) -> Result<Self, Error> {
         let mut secret = Self::zeroed(suite);
         prf(
             secret.hash,
@@ -82,8 +81,8 @@ impl MasterSecret {
             b"master secret",
             &[client_random, server_random],
             &mut secret.bytes[..],
-        );
-        secret
+        )?;
+        Ok(secret)
     }
 
     /// The extended master secret, `PRF(pre_master_secret, "extended
@@ -92,7 +91,7 @@ impl MasterSecret {
         suite: Tls12CipherSuite,
         pre_master_secret: &[u8],
         session_hash: &[u8],
-    ) -> Self {
+    ) -> Result<Self, Error> {
         let mut secret = Self::zeroed(suite);
         prf(
             secret.hash,
@@ -100,8 +99,8 @@ impl MasterSecret {
             b"extended master secret",
             &[session_hash],
             &mut secret.bytes[..],
-        );
-        secret
+        )?;
+        Ok(secret)
     }
 
     /// A master secret as a key log gave it, for tests that reseal a
@@ -126,13 +125,15 @@ impl MasterSecret {
 
     /// The key block (RFC 5246 §6.3): `PRF(master_secret, "key
     /// expansion", server_random + client_random)`, as long as `suite`
-    /// needs.
+    /// needs. It is not inlined, so `scripts/ct-check.sh` scans it as a
+    /// root (`scripts/ct-scans/tls-tls12.scan`).
+    #[inline(never)]
     pub(crate) fn key_block(
         &self,
         suite: Tls12CipherSuite,
         client_random: &[u8; 32],
         server_random: &[u8; 32],
-    ) -> KeyBlock {
+    ) -> Result<KeyBlock, Error> {
         let lengths = suite.record_cipher().key_block_lengths();
         let (mac, key, iv) = lengths;
         let len = 2 * (mac + key + iv);
@@ -146,8 +147,8 @@ impl MasterSecret {
             b"key expansion",
             &[server_random, client_random],
             &mut block.bytes[..len],
-        );
-        block
+        )?;
+        Ok(block)
     }
 
     /// Finished's `verify_data` over `transcript_hash`, the hash of every
@@ -156,7 +157,7 @@ impl MasterSecret {
         &self,
         label: FinishedLabel,
         transcript_hash: &[u8],
-    ) -> [u8; VERIFY_DATA_LEN] {
+    ) -> Result<[u8; VERIFY_DATA_LEN], Error> {
         let mut out = [0u8; VERIFY_DATA_LEN];
         prf(
             self.hash,
@@ -164,8 +165,8 @@ impl MasterSecret {
             label.as_bytes(),
             &[transcript_hash],
             &mut out,
-        );
-        out
+        )?;
+        Ok(out)
     }
 
     /// Checks a received Finished body against the one computed, in
@@ -180,7 +181,7 @@ impl MasterSecret {
         transcript_hash: &[u8],
         received: &[u8],
     ) -> Result<(), Error> {
-        let mut expected = self.verify_data(label, transcript_hash);
+        let mut expected = self.verify_data(label, transcript_hash)?;
         let matched: Choice = tags_match(&expected, received);
         expected.zeroize();
         if bool::from(matched) {
@@ -221,8 +222,7 @@ impl MasterSecret {
         let len = len.to_be_bytes();
         seed.push(&len);
         seed.push(context);
-        prf(self.hash, self.as_bytes(), label, &seed, out);
-        Ok(())
+        prf(self.hash, self.as_bytes(), label, &seed, out)
     }
 }
 
@@ -322,7 +322,8 @@ mod tests {
             b"test label",
             &[&seed],
             &mut out,
-        );
+        )
+        .expect("derives");
         let expected = hex(
             "e3 f2 29 ba 72 7b e1 7b 8d 12 26 20 55 7c d4 53 c2 aa b2 1d 07 c3 d4 95 32 9b 52 d4 \
              e6 1e db 5a 6b 30 17 91 e9 0d 35 c9 c9 a4 6b 4e 14 ba f9 af 0f a0 22 f7 07 7d ef 17 \
@@ -344,7 +345,8 @@ mod tests {
             b"test label",
             &[&seed],
             &mut out,
-        );
+        )
+        .expect("derives");
         let expected = hex(
             "7b 0c 18 e9 ce d4 10 ed 18 04 f2 cf a3 4a 33 6a 1c 14 df fb 49 00 bb 5f d7 94 21 07 \
              e8 1c 83 cd e9 ca 0f aa 60 be 9f e3 4f 82 b1 23 3c 91 46 a0 e5 34 cb 40 0f ed 27 00 \
@@ -366,22 +368,26 @@ mod tests {
             b"label",
             &[b"abcdef"],
             &mut whole,
-        );
+        )
+        .expect("derives");
         prf(
             SuiteHash::Sha256,
             b"key",
             b"label",
             &[b"ab", b"", b"cdef"],
             &mut parts,
-        );
+        )
+        .expect("derives");
         assert_eq!(whole, parts);
     }
 
     #[test]
     fn the_key_block_splits_client_then_server_for_each_field() {
         let suite = Tls12CipherSuite::EcdheRsaAes128CbcSha;
-        let master = MasterSecret::derive(suite, &[1; 32], &[2; 32], &[3; 32]);
-        let block = master.key_block(suite, &[2; 32], &[3; 32]);
+        let master = MasterSecret::derive(suite, &[1; 32], &[2; 32], &[3; 32]).expect("derives");
+        let block = master
+            .key_block(suite, &[2; 32], &[3; 32])
+            .expect("derives");
         let mut raw = [0u8; 2 * (20 + 16)];
         prf(
             SuiteHash::Sha256,
@@ -389,7 +395,8 @@ mod tests {
             b"key expansion",
             &[&[3; 32], &[2; 32]],
             &mut raw,
-        );
+        )
+        .expect("derives");
         let client = block.direction(true);
         let server = block.direction(false);
         assert_eq!(client.mac_key, &raw[..20]);
@@ -402,10 +409,12 @@ mod tests {
     #[test]
     fn extended_and_standard_master_secrets_differ_and_finished_checks() {
         let suite = Tls12CipherSuite::EcdheEcdsaAes256GcmSha384;
-        let standard = MasterSecret::derive(suite, &[9; 48], &[1; 32], &[2; 32]);
-        let extended = MasterSecret::derive_extended(suite, &[9; 48], &[7; 48]);
+        let standard = MasterSecret::derive(suite, &[9; 48], &[1; 32], &[2; 32]).expect("derives");
+        let extended = MasterSecret::derive_extended(suite, &[9; 48], &[7; 48]).expect("derives");
         assert_ne!(standard.as_bytes(), extended.as_bytes());
-        let data = extended.verify_data(FinishedLabel::Client, &[5; 48]);
+        let data = extended
+            .verify_data(FinishedLabel::Client, &[5; 48])
+            .expect("derives");
         assert_eq!(
             extended.check_finished(FinishedLabel::Client, &[5; 48], &data),
             Ok(())
@@ -423,7 +432,7 @@ mod tests {
     #[test]
     fn export_refuses_reserved_labels() {
         let suite = Tls12CipherSuite::EcdheEcdsaAes128GcmSha256;
-        let master = MasterSecret::derive(suite, &[9; 32], &[1; 32], &[2; 32]);
+        let master = MasterSecret::derive(suite, &[9; 32], &[1; 32], &[2; 32]).expect("derives");
         let mut out = [0u8; 16];
         assert_eq!(
             master.export(b"key expansion", &[], &[1; 32], &[2; 32], &mut out),

@@ -160,11 +160,19 @@ impl Secret {
         secret
     }
 
+    /// HKDF-Expand-Label under this secret, through the suite's own
+    /// instance of HKDF-Expand, so the constant-time scan follows the
+    /// secret into it (`scripts/ct-scans/tls-key-schedule.scan`).
     fn expand_label(&self, label: &[u8], context: &[u8], out: &mut [u8]) -> Result<(), Error> {
-        hkdf_expand_label(self.suite.hash(), self.as_bytes(), label, context, out)
+        let info = HkdfLabel::new(out.len(), label, context)?;
+        let prk = self.as_bytes();
+        with_suite_hash!(self.suite.suite_hash(), D => hkdf::expand::<D>(prk, info.as_bytes(), out))
+            .map_err(|_| Error::OutputTooLong)
     }
 
     /// HKDF-Expand-Label(self, label, context, Hash.length), in a new home.
+    /// It is not inlined, so `scripts/ct-check.sh` scans it as a root.
+    #[inline(never)]
     fn expand_secret(&self, label: &[u8], context: &[u8]) -> Result<Self, Error> {
         let mut next = Self::zeroed(self.suite);
         self.expand_label(label, context, next.as_mut_bytes())?;
@@ -185,7 +193,10 @@ impl Secret {
         self.derive(label, &TranscriptHash::of(self.suite.suite_hash(), &[]))
     }
 
-    /// The salt of the next stage: Derive-Secret(self, "derived", "").
+    /// The next stage: HKDF-Extract(Derive-Secret(self, "derived", ""),
+    /// ikm). It is not inlined, so `scripts/ct-check.sh` scans it as a
+    /// root, with `ikm`, the shared secret, named.
+    #[inline(never)]
     fn next_stage(&self, ikm: Option<&[u8]>) -> Result<Self, Error> {
         let derived = self.derive_empty(b"derived")?;
         let zeros = [0u8; MAX_HASH_LEN];
@@ -592,10 +603,13 @@ impl FinishedKey {
     /// `verify_data = HMAC(finished_key, transcript)` (§4.5.3), the content
     /// of a Finished message or a PSK binder.
     ///
+    /// It is not inlined, so `scripts/ct-check.sh` scans it as a root.
+    ///
     /// # Errors
     ///
     /// [`Error::WrongHash`] if `transcript` is not a hash of the suite's
     /// hash function.
+    #[inline(never)]
     pub fn verify_data(&self, transcript: &TranscriptHash) -> Result<VerifyData, Error> {
         let hash = self.check(transcript)?;
         let mut bytes = [0u8; MAX_HASH_LEN];

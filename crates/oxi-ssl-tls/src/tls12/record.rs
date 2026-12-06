@@ -459,7 +459,9 @@ mod tests {
 
     fn sealer_and_opener(suite: Tls12CipherSuite, etm: bool) -> (Sealer12, Opener12) {
         let master = MasterSecret::from_bytes(suite, &[0x21; 48]);
-        let block = master.key_block(suite, &[1; 32], &[2; 32]);
+        let block = master
+            .key_block(suite, &[1; 32], &[2; 32])
+            .expect("key block");
         (
             Sealer12::new(suite, block.direction(true), etm, &[3; 16]).expect("sealer"),
             Opener12::new(suite, block.direction(true), etm).expect("opener"),

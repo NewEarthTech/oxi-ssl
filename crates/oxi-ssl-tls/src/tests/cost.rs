@@ -70,7 +70,8 @@ fn many_shares(hello: &[u8]) -> Vec<u8> {
 
 /// The ClientHello in `hello` with a `pre_shared_key` that fills the rest
 /// of its extension block: identities of `ticket_len` bytes, each starting
-/// with the server's ticket key name `name`, so the server tries to open
+/// with the server's ticket key name `name` and carrying the header of a
+/// TLS 1.3 ticket of TLS_AES_128_GCM_SHA256, so the server tries to open
 /// every one, and a 32-byte binder for each. It returns the ClientHello and
 /// how many identities it offers.
 fn many_identities(hello: &[u8], name: [u8; 16], ticket_len: usize) -> (Vec<u8>, usize) {
@@ -81,6 +82,7 @@ fn many_identities(hello: &[u8], name: [u8; 16], ticket_len: usize) -> (Vec<u8>,
         count = room / (2 + ticket_len + 4 + 1 + 32);
         let mut ticket = alloc::vec![0x5a; ticket_len];
         ticket[..16].copy_from_slice(&name);
+        ticket[28..31].copy_from_slice(&[1, 0x13, 0x01]);
         let mut w = Writer::new();
         w.vec16(|w| {
             for index in 0..count {
@@ -134,11 +136,6 @@ fn answer_time(config: &Arc<ServerConfig>, hello: &[u8]) -> Duration {
 /// such a runner's noise and for a build that weighs hashing and signing
 /// differently, and still fails long before anything quadratic.
 const BOUND: u32 = 10;
-
-/// The bound for PSK identities long enough that the AES-GCM check of their
-/// bytes is most of the cost; see
-/// `a_client_hello_full_of_psk_identities_costs_about_a_normal_handshake`.
-const LONG_BOUND: u32 = 20;
 
 /// How many interleaved runs each input gets; each keeps its fastest, so
 /// that load on the machine counts against none of them.
@@ -216,12 +213,15 @@ fn a_client_hello_at_the_size_limit_costs_about_a_normal_handshake() {
 #[test]
 fn a_client_hello_full_of_psk_identities_costs_about_a_normal_handshake() {
     // The server tries the first 8 identities
-    // (`a_server_tries_the_first_eight_identities_only` pins that), so
-    // many small identities cost about what a normal ClientHello does and
-    // take [`BOUND`]. A few long ones cost the AES-GCM check of up to 64 KB,
-    // linear in the ClientHello's length but 4 to 6 times a normal
-    // ClientHello here, the more as load grows; a slow or unoptimized build
-    // can double that share, so they take [`LONG_BOUND`].
+    // (`a_server_tries_the_first_eight_identities_only` pins that). Many
+    // small identities, of the shortest length a ticket has, cost about what a normal ClientHello does, and take
+    // [`BOUND`] on time. A few long ones cost the AES-GCM check of up to
+    // 64 KB: linear in the ClientHello's length, but a large share of the
+    // time, which load on the machine stretches more than a normal
+    // ClientHello's (24 times a normal one at a load of 29, against 4 to 6
+    // on a quiet machine). Their cost is counted instead: the server tries
+    // at most 8 tickets, and the bytes its tag checks cover are at most the
+    // ClientHello's own, each byte of it opened once at most.
     let name = [7u8; 16];
     let store = alloc::sync::Arc::new(MemorySessionStore::new(1));
     let pair = pair_with(
@@ -238,21 +238,33 @@ fn a_client_hello_full_of_psk_identities_costs_about_a_normal_handshake() {
     );
     let (mut client, _, pair) = connect(pair, 2);
     let normal = client.take_output();
-    let hostile: Vec<(String, Vec<u8>, u32)> = [
-        (44usize, BOUND),
-        (200, BOUND),
-        (4000, LONG_BOUND),
-        (65_000, LONG_BOUND),
-    ]
-    .into_iter()
-    .map(|(ticket_len, bound)| {
+    let hostile = |ticket_len: usize| {
         let (hello, count) = many_identities(&normal, name, ticket_len);
         let label = alloc::format!("{count} identities of {ticket_len} bytes");
-        (label, reframe(&hello), bound)
-    })
-    .collect();
-    let (fastest_normal, fastest) = fastest_times(&pair.server, &normal, &hostile);
-    check_bound(&normal, fastest_normal, &hostile, &fastest);
+        (label, reframe(&hello), count)
+    };
+    let timed: Vec<(String, Vec<u8>, u32)> = [47usize, 200]
+        .into_iter()
+        .map(|ticket_len| {
+            let (label, hello, _) = hostile(ticket_len);
+            (label, hello, BOUND)
+        })
+        .collect();
+    let (fastest_normal, fastest) = fastest_times(&pair.server, &normal, &timed);
+    check_bound(&normal, fastest_normal, &timed, &fastest);
+    for ticket_len in [47usize, 200, 4000, 65_000] {
+        let (label, hello, count) = hostile(ticket_len);
+        assert!(hello.len() > 60_000, "{label}");
+        crate::resumption::opened::take();
+        answer_time(&pair.server, &hello);
+        let (tickets, bytes) = crate::resumption::opened::take();
+        std::eprintln!(
+            "{label}, {} bytes: {tickets} tickets tried, {bytes} bytes opened",
+            hello.len()
+        );
+        assert_eq!(tickets, count.min(8), "{label}: tickets tried");
+        assert!(bytes <= hello.len(), "{label}: {bytes} bytes opened");
+    }
 }
 
 /// A TLS 1.2 ClientHello whose lists a server walks in the client's order,

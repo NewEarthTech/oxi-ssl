@@ -1,0 +1,13 @@
+# What a session ticket's plaintext goes through once it opens under the
+# server's ticket key: decode takes the PSK or master secret out of it and
+# reads the fixed fields at offsets the suite gives, and assemble reads
+# the session's public parameters (its group, ALPN protocol, client chain
+# and server name), which the handshake that made the session agreed in
+# the open. assemble is named public for that alone; the secret only
+# moves through it. The scope is this file: assemble reads the public
+# parameters with the codec's Reader, whose code the scan would otherwise
+# report as reading the plaintext, and nothing in decode calls it.
+package oxi-ssl-tls
+scope oxi-ssl-tls/src/resumption.rs
+public assemble
+root 12SessionState6decode:body.0

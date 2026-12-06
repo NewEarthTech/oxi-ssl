@@ -53,7 +53,10 @@ impl Setup {
         let RecordCipher::AesCbc { mac, .. } = self.suite.record_cipher() else {
             unreachable!("a CBC suite")
         };
-        let block = self.master.key_block(self.suite, &[1; 32], &[2; 32]);
+        let block = self
+            .master
+            .key_block(self.suite, &[1; 32], &[2; 32])
+            .expect("key block");
         let keys = block.direction(true);
         let mac_len = mac.len();
         let (padding, plain_len) = match class {
@@ -84,7 +87,10 @@ impl Setup {
     }
 
     fn opener(&self) -> Opener12 {
-        let block = self.master.key_block(self.suite, &[1; 32], &[2; 32]);
+        let block = self
+            .master
+            .key_block(self.suite, &[1; 32], &[2; 32])
+            .expect("key block");
         Opener12::new(self.suite, block.direction(true), false).expect("opener")
     }
 }
@@ -261,7 +267,9 @@ fn tls12_record_throughput() {
         (Tls12CipherSuite::EcdheRsaAes256CbcSha384, false),
     ] {
         let master = MasterSecret::from_bytes(suite, &[0x44; 48]);
-        let block = master.key_block(suite, &[1; 32], &[2; 32]);
+        let block = master
+            .key_block(suite, &[1; 32], &[2; 32])
+            .expect("key block");
         let mut sealer = Sealer12::new(suite, block.direction(true), etm, &[5; 16]).expect("s");
         let mut records = Vec::new();
         for _ in 0..64 {
