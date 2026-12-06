@@ -1,0 +1,33 @@
+# The per-check plants of the constant-time coverage gate
+# (scripts/ct-coverage.sh): one plant for each check of scripts/ct-taint.py,
+# each the shape of a probe the scanner's self-test catches
+# (crates/oxi-ssl-ct-probes), so that a scanner that loses a check fails the
+# gate. They sit in hmac_extract (crates/oxi-ssl-hash/src/hkdf.rs), which
+# the strict kdfs scan roots with ikm secret, and each is caught only when
+# its finding names the check in its `check:` column. CT3 chooses between
+# two values the compiler need not load, which it would otherwise move into
+# the arms of a branch. CT9 and CT10 call a function they define, which
+# tests that a secret reaches a callee's parameter and comes back as its
+# result. CT11 and CT12 are constant-time: a select through subtle and an
+# XOR fold.
+#
+# The columns are those of scripts/ct-plants.tsv. After them, a row may
+# carry optional columns, each `KEY: VALUE`: `in: NAME`, the function that
+# holds the anchor, where the occurrence is counted; `hits: N`, how many
+# lines of the file hold the anchor; `check: TEXT`, what the finding at the
+# plant must say. An anchor must match one line unless the row has `in:` or
+# `hits:`.
+#
+# id	scan	owner	file	mode	occurrence	anchor	expr	options
+CT1	kdfs	scanner	oxi-ssl-hash/src/hkdf.rs	rawafter	1	mac.absorb(ikm);	core::hint::black_box(core::hint::black_box(&[0u8; 256])[usize::from(ikm.first().copied().unwrap_or(0))]);	check: load from a secret address
+CT2	kdfs	scanner	oxi-ssl-hash/src/hkdf.rs	rawafter	1	mac.absorb(ikm);	core::hint::black_box(&mut [0u8; 256])[usize::from(ikm.first().copied().unwrap_or(0))] = 1;	check: store to a secret address
+CT3	kdfs	scanner	oxi-ssl-hash/src/hkdf.rs	rawafter	1	mac.absorb(ikm);	{ let x = core::hint::black_box(ikm.first().copied().unwrap_or(0)); core::hint::black_box(if x & 1 == 1 { salt.len() } else { ikm.len() }); }	check: select on a secret condition
+CT4	kdfs	scanner	oxi-ssl-hash/src/hkdf.rs	rawafter	1	mac.absorb(ikm);	core::hint::black_box(match ikm.first().copied().unwrap_or(0) & 7 { 0 => core::hint::black_box(11u8), 1 => core::hint::black_box(23u8), 2 => core::hint::black_box(5u8), 3 => core::hint::black_box(99u8), 5 => core::hint::black_box(1u8), _ => 0 });	check: switch on a secret condition
+CT5	kdfs	scanner	oxi-ssl-hash/src/hkdf.rs	rawafter	1	mac.absorb(ikm);	{ let n = usize::from(ikm.first().copied().unwrap_or(0) & 15); let mut d = [0u8; 16]; d[..n].copy_from_slice(&core::hint::black_box([7u8; 16])[..n]); core::hint::black_box(d); }	check: memcpy with a secret address or length
+CT6	kdfs	scanner	oxi-ssl-hash/src/hkdf.rs	rawafter	1	mac.absorb(ikm);	{ let n = usize::from(ikm.first().copied().unwrap_or(0) & 15); let mut d = core::hint::black_box([7u8; 16]); d[..n].fill(0); core::hint::black_box(d); }	check: memset with a secret address or length
+CT7	kdfs	scanner	oxi-ssl-hash/src/hkdf.rs	rawafter	1	mac.absorb(ikm);	core::hint::black_box(core::hint::black_box(1000u32) % (u32::from(ikm.first().copied().unwrap_or(0)) | 1));	check: division by or of a secret
+CT8	kdfs	scanner	oxi-ssl-hash/src/hkdf.rs	rawafter	1	mac.absorb(ikm);	core::hint::black_box(ikm.first().copied().unwrap_or(0).max(core::hint::black_box(7u8)));	check: llvm.umax of a secret
+CT9	kdfs	scanner	oxi-ssl-hash/src/hkdf.rs	rawafter	1	mac.absorb(ikm);	{ #[inline(never)] fn plant_branch(x: u8) -> u8 { if x == 0x6b { core::hint::black_box(41) } else { 0 } } core::hint::black_box(plant_branch(ikm.first().copied().unwrap_or(0))); }	check: br on a secret condition
+CT10	kdfs	scanner	oxi-ssl-hash/src/hkdf.rs	rawafter	1	mac.absorb(ikm);	{ #[inline(never)] fn plant_first(x: &[u8]) -> u8 { x.first().copied().unwrap_or(0) } if plant_first(ikm) == 0x5a { core::hint::black_box(()); } }	check: br on a secret condition
+CT11	clean	scanner	oxi-ssl-hash/src/hkdf.rs	rawafter	1	mac.absorb(ikm);	core::hint::black_box(<u64 as subtle::ConditionallySelectable>::conditional_select(&core::hint::black_box(1u64), &core::hint::black_box(2u64), subtle::ConstantTimeEq::ct_eq(&ikm.first().copied().unwrap_or(0), &0x5a)));
+CT12	clean	scanner	oxi-ssl-hash/src/hkdf.rs	rawafter	1	mac.absorb(ikm);	core::hint::black_box(ikm.iter().fold(0u8, |a, b| a ^ b));
