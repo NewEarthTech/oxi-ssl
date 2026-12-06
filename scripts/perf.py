@@ -651,26 +651,72 @@ def throughput(size, ns):
     return f"{size / ns * 1e9 / 1e6:,.0f} MB/s"
 
 
+# What limits each family where OpenSSL is faster, as docs/PERFORMANCE.md
+# names it: the first pattern that matches an operation wins.
+LIMITS = [
+    (r"^tls-record/ChaCha.*/receive", "ChaCha20, scan"),
+    (r"^tls-record/AES.*/receive", "AES-NI, scan"),
+    (r"^(digest/(SHA1|SHA2-224|SHA2-256|SHA2-256-192|MD5-SHA1)/|mac/HMAC-(SHA1|SHA2-256)/"
+     r"|kdf/(PBKDF2|HKDF|SSKDF|X963KDF|X942KDF|TLS1-PRF|KBKDF|SSHKDF)|sig/SLH-DSA-SHA2)", "SHA-NI"),
+    (r"^(digest/SHA2-(384|512)|mac/HMAC-SHA2-(384|512)/)", "SHA-512"),
+    (r"^(aead/AES|cipher/AES|mac/CMAC|tls-record/AES)", "AES-NI"),
+    (r"^(aead/ChaCha|tls-record/ChaCha|mac/POLY1305)", "ChaCha20"),
+    (r"^(sig/RSA|pkey/RSA|pkey/DH|tls/.*RSA.*/server)", "bignum"),
+    (r"(ECDSA-P-256|ECDH-P-256)", "P-256"),
+    (r"X25519/", "X25519"),
+    (r"(Ed448|X448)", "curve448"),
+    (r"RIPEMD", "RIPEMD-160"),
+    (r"(SHA3|SHAKE|KECCAK|KMAC|SLH-DSA-SHAKE)", "Keccak"),
+    (r"^cli/(dgst -sha256, 64 MiB|pkeyutl -sign SLH)", "SHA-NI"),
+    (r"^cli/enc -aes", "AES-NI"),
+    (r"^cli/enc -chacha20", "ChaCha20"),
+    (r"^cli/genpkey RSA", "bignum"),
+]
+
+# Rows a person or a service feels directly (ADR 0011); the rest are parts
+# of them, such as the 64-byte digests inside a handshake.
+FELT = r"^(tls/|tls-record/|sig/|pkey/|kem/|cipher/|aead/.*/(1024|16384)$|digest/.*/16384$|mac/.*/16384$|kdf/(PBKDF2|SCRYPT|ARGON2ID/m65536)|cli/)"
+
+
+def noticeable(name, default, openssl):
+    """Whether a person or a service would notice the gap (ADR 0011)."""
+    if openssl is None or default is None:
+        return "-"
+    if not re.search(FELT, name):
+        return "part"
+    ratio = default / openssl
+    if name.startswith("cli/"):
+        return "yes" if ratio > 1.5 and default - openssl >= 0.1e9 else "no"
+    return "yes" if ratio > 1.5 else "no"
+
+
 def table(args):
+    """Prints the per-operation table: the minimum of the runs in each
+    column, OpenSSL's time over ours as `x`, whether the gap is felt, and
+    what limits it."""
     rows = []
     for name in ("compare.tsv", "tls.tsv", "cli.tsv"):
         path = OUT / name
         if path.exists():
-            lines = path.read_text().splitlines()[1:]
-            rows += [line.split("\t") for line in lines]
-    print("| Operation | Default | x86-64-v3 | OpenSSL 4.1.1 | Ratio | Load |")
-    print("|---|---|---|---|---|---|")
+            rows += [line.split("\t") for line in path.read_text().splitlines()[1:]]
+    print("| Operation | Default | x86-64-v3 | OpenSSL 4.1.1 | Ours / OpenSSL | Noticeable | Limit | Load |")
+    print("|---|---|---|---|---|---|---|---|")
     for name, size, default, native, openssl, _, _, _, load_min, load_max in rows:
         size = int(size)
+        values = [None if value == "-" else float(value) for value in (default, native, openssl)]
 
-        def cell(value):
-            if value == "-":
+        def cell(ns):
+            if ns is None:
                 return "-"
-            ns = float(value)
             return throughput(size, ns) if size else human(ns)
 
-        ratio = f"{float(default) / float(openssl):.2f}" if "-" not in (default, openssl) else "-"
-        print(f"| {name} | {cell(default)} | {cell(native)} | {cell(openssl)} | {ratio} | {load_min}–{load_max} |")
+        ratio = f"{values[0] / values[2]:.2f}" if values[0] and values[2] else "-"
+        felt = noticeable(name, values[0], values[2])
+        limit = next((label for pattern, label in LIMITS if re.search(pattern, name)), "")
+        if values[0] and values[2] and values[0] <= values[2] * 1.1:
+            limit = ""
+        print(f"| {name} | {cell(values[0])} | {cell(values[1])} | {cell(values[2])} | {ratio} | {felt} "
+              f"| {limit} | {load_min}–{load_max} |")
     return 0
 
 
