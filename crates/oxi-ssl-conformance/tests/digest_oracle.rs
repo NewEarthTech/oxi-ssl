@@ -268,6 +268,32 @@ fn hmac(algorithm: Algorithm, key: &[u8], message: &[u8]) -> Vec<u8> {
     }
 }
 
+/// Each test's messages live in a folder named for the test and this
+/// process, which goes when the test is done with it, so a run never reads
+/// another's files.
+#[test]
+fn each_test_writes_and_removes_a_folder_of_its_own() {
+    let first = Messages::write("probe-first");
+    let second = Messages::write("probe-second");
+    assert_ne!(first.dir, second.dir);
+    let name = first
+        .dir
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned());
+    assert!(
+        name.as_deref()
+            .is_some_and(|name| name.ends_with(&format!("-{}", std::process::id()))),
+        "{}",
+        first.dir.display()
+    );
+    let written = fs::read(first.dir.join("300")).unwrap_or_default();
+    assert_eq!(written, first.bodies[300]);
+    let dir = first.dir.clone();
+    drop(first);
+    assert!(!dir.exists(), "{} is left behind", dir.display());
+    assert!(second.dir.exists());
+}
+
 #[test]
 fn digests_match_the_oracles() {
     for_each_listed(
