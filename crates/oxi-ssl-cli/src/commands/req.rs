@@ -1182,10 +1182,18 @@ mod tests {
 
     use crate::commands::testing::run;
 
-    const FILES: &str = "../../rust/app-cases/files";
-
-    fn file(path: &str) -> String {
-        format!("{FILES}/{path}")
+    /// A corpus fixture, `folder` and `name` under rust/app-cases/files.
+    fn file(folder: &str, name: &str) -> String {
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("..")
+            .join("rust")
+            .join("app-cases")
+            .join("files")
+            .join(folder)
+            .join(name)
+            .display()
+            .to_string()
     }
 
     fn now() -> i64 {
@@ -1194,7 +1202,7 @@ mod tests {
 
     /// A self-signed certificate `req -x509` makes with `extra`.
     fn certificate(extra: &[&str]) -> Certificate {
-        let key = file("keys/ED25519.pem");
+        let key = file("keys", "ED25519.pem");
         let mut args = vec!["req", "-x509", "-key", &key, "-subj", "/CN=t"];
         args.extend_from_slice(extra);
         let (code, out, err) = run(&args, b"");
@@ -1252,8 +1260,8 @@ mod tests {
     // holds them only as pending lines, which cli_req.rs runs live.
     #[test]
     fn an_input_format_changes_the_load_message() {
-        let der = file("x509/leaf.csr.der");
-        let key = file("keys/RSA.pem");
+        let der = file("x509", "leaf.csr.der");
+        let key = file("keys", "RSA.pem");
         assert_eq!(
             run(&["req", "-in", &der, "-inform", "PEM", "-noout"], b""),
             (1, String::new(), "Unable to load X509 request\n".into())
@@ -1272,7 +1280,7 @@ mod tests {
     fn ignored_options_are_warned_of_after_the_key_is_written() {
         let dir = scratch("ignored");
         let key = dir.join("k.pem").display().to_string();
-        let csr = file("x509/leaf.csr");
+        let csr = file("x509", "leaf.csr");
         let printed = run(
             &[
                 "req", "-in", &csr, "-newkey", "ED25519", "-noenc", "-keyout", &key, "-subj",
@@ -1301,7 +1309,7 @@ mod tests {
             &config,
             "[req]\nprompt=no\ndistinguished_name=dn\nattributes=at\n[dn]\nCN=a\n[at]\nchallengePassword=\n",
         );
-        let key = file("keys/ED25519.pem");
+        let key = file("keys", "ED25519.pem");
         let config = config.display().to_string();
         let printed = run(
             &["req", "-new", "-key", &key, "-config", &config, "-noout"],
@@ -1390,7 +1398,7 @@ mod tests {
             &config,
             "[req]\nprompt=no\ndistinguished_name=dn\n[dn]\nCN=a\ntitle=\n",
         );
-        let key = file("keys/ED25519.pem");
+        let key = file("keys", "ED25519.pem");
         let config = config.display().to_string();
         let printed = run(
             &[
@@ -1445,7 +1453,7 @@ mod tests {
     // empty; the oracle prints the DER of NULL RFC 6962 gives it as NULL.
     #[test]
     fn the_poison_prints_null() {
-        let key = file("keys/ED25519.pem");
+        let key = file("keys", "ED25519.pem");
         let (code, out, err) = run(
             &[
                 "req",

@@ -1,4 +1,4 @@
-Using configuration from /dev/null
+Using configuration from empty.cnf
 Generating ed25519 key with 256 bits
 -----
 [..]

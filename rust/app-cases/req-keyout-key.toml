@@ -1,5 +1,6 @@
 bin.name = "openssl"
 args = ["req", "-new", "-key", "keys/ED25519.pem", "-noenc", "-keyout", "k2.pem", "-subj", "/CN=a", "-out", "r.pem", "-verbose"]
-env.add.OPENSSL_CONF = "/dev/null"
+env.add.OPENSSL_CONF = "empty.cnf"
 status.code = 0
 fs.sandbox = true
+fs.base = "req-keyout-key.in"

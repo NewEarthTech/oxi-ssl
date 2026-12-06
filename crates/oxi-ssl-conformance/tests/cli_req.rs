@@ -25,11 +25,13 @@
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::fs;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Output, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::thread;
+use std::time::{Duration, Instant};
 
 use oxi_ssl_conformance::kat::vectors_dir;
 use oxi_ssl_conformance::{Oracle, oracles};
@@ -91,7 +93,11 @@ fn oxi_ssl() -> &'static Path {
 }
 
 fn corpus() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rust/app-cases")
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("..")
+        .join("rust")
+        .join("app-cases")
 }
 
 /// What one run printed and wrote.
@@ -151,18 +157,26 @@ struct Run {
     args: Vec<String>,
     stdin: Vec<u8>,
     files: Vec<(String, Vec<u8>)>,
+    /// Variables the case sets, as the corpus's `env.add.NAME`.
+    env: Vec<(String, String)>,
 }
 
 static SERIAL_DIR: AtomicUsize = AtomicUsize::new(0);
 
-/// A fresh folder holding the corpus fixtures `keys/` and `x509/`, and
-/// `files`.
+/// The empty configuration file every run reads unless its case names
+/// another, as the corpus is recorded with no configuration: a name in the
+/// run's folder, which every platform opens.
+const NO_CONFIG: &str = ".empty.cnf";
+
+/// A fresh folder holding the corpus fixtures `keys/`, `x509/` and
+/// `verify/`, the empty configuration file, and `files`.
 fn folder(files: &[(String, Vec<u8>)]) -> PathBuf {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
         .join("cli_req")
         .join(SERIAL_DIR.fetch_add(1, Ordering::Relaxed).to_string());
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap_or_else(|err| panic!("{}: {err}", dir.display()));
+    fs::write(dir.join(NO_CONFIG), b"").unwrap_or_else(|err| panic!("{}: {err}", dir.display()));
     for fixture in ["keys", "x509", "verify"] {
         copy_tree(&corpus().join("files").join(fixture), &dir.join(fixture));
     }
@@ -192,25 +206,27 @@ fn copy_tree(from: &Path, to: &Path) {
 
 /// Runs `binary ARGS` in `dir` with `stdin`, returning what it printed and
 /// the files it made there.
-fn run_in(binary: &Path, dir: &Path, args: &[String], stdin: &[u8]) -> Printed {
+fn run_in(
+    binary: &Path,
+    dir: &Path,
+    args: &[String],
+    stdin: &[u8],
+    env: &[(String, String)],
+) -> Printed {
     let before: Vec<_> = fs::read_dir(dir)
         .map(|entries| entries.flatten().map(|entry| entry.file_name()).collect())
         .unwrap_or_default();
-    let mut child = Command::new(binary)
+    let child = Command::new(binary)
         .args(args)
         .current_dir(dir)
-        .env("OPENSSL_CONF", "/dev/null")
+        .env("OPENSSL_CONF", NO_CONFIG)
+        .envs(env.iter().map(|(name, value)| (name, value)))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .unwrap_or_else(|err| panic!("{}: {err}", binary.display()));
-    if let Some(mut input) = child.stdin.take() {
-        let _ = std::io::Write::write_all(&mut input, stdin);
-    }
-    let output = child
-        .wait_with_output()
-        .unwrap_or_else(|err| panic!("{}: {err}", binary.display()));
+    let output = finish(child, stdin, binary, args);
     let mut files = BTreeMap::new();
     for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
         if !before.contains(&entry.file_name()) && entry.path().is_file() {
@@ -226,9 +242,68 @@ fn run_in(binary: &Path, dir: &Path, args: &[String], stdin: &[u8]) -> Printed {
     }
 }
 
+/// How long one run may take: SLH-DSA's slowest sets sign in seconds.
+const DEADLINE: Duration = Duration::from_secs(120);
+
+/// What the child printed, with `stdin` written to it and its output read
+/// on threads of their own, so that a full pipe holds nothing up; a child
+/// still running at the deadline is killed and the test fails.
+fn finish(mut child: Child, stdin: &[u8], binary: &Path, args: &[String]) -> Output {
+    let input = child.stdin.take();
+    let stdin = stdin.to_vec();
+    let writer = thread::spawn(move || {
+        if let Some(mut input) = input {
+            let _ = input.write_all(&stdin);
+        }
+    });
+    let drain = |stream: Option<Box<dyn Read + Send>>| {
+        thread::spawn(move || {
+            let mut bytes = Vec::new();
+            if let Some(mut stream) = stream {
+                let _ = stream.read_to_end(&mut bytes);
+            }
+            bytes
+        })
+    };
+    let stdout = drain(
+        child
+            .stdout
+            .take()
+            .map(|s| Box::new(s) as Box<dyn Read + Send>),
+    );
+    let stderr = drain(
+        child
+            .stderr
+            .take()
+            .map(|s| Box::new(s) as Box<dyn Read + Send>),
+    );
+    let started = Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if started.elapsed() < DEADLINE => thread::sleep(Duration::from_millis(5)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                panic!(
+                    "{} {} ran past {DEADLINE:?}",
+                    binary.display(),
+                    args.join(" ")
+                );
+            }
+        }
+    };
+    let _ = writer.join();
+    Output {
+        status,
+        stdout: stdout.join().unwrap_or_default(),
+        stderr: stderr.join().unwrap_or_default(),
+    }
+}
+
 fn run(binary: &Path, run: &Run) -> Printed {
     let dir = folder(&run.files);
-    let printed = run_in(binary, &dir, &run.args, &run.stdin);
+    let printed = run_in(binary, &dir, &run.args, &run.stdin, &run.env);
     let _ = fs::remove_dir_all(&dir);
     printed
 }
@@ -413,11 +488,20 @@ fn corpus_runs() -> Vec<Run> {
         let stdin = fs::read(stem.with_extension("stdin")).unwrap_or_default();
         let mut files = Vec::new();
         case_files(&stem.with_extension("in"), "", &mut files);
+        let env = text
+            .lines()
+            .filter_map(|line| line.strip_prefix("env.add."))
+            .filter_map(|line| {
+                let (name, value) = line.split_once(" = ")?;
+                Some((name.to_string(), toml_strings(value).pop()?))
+            })
+            .collect();
         runs.push(Run {
             label,
             args,
             stdin,
             files,
+            env,
         });
     }
     runs
@@ -485,6 +569,7 @@ fn pending_runs() -> Vec<Run> {
             args: json_strings(line, "args"),
             stdin: json_string(line, "stdin").unwrap_or_default().into_bytes(),
             files,
+            env: Vec::new(),
         });
     }
     runs
@@ -567,6 +652,7 @@ fn every_request_fixture_prints_alike() {
                 args,
                 stdin: Vec::new(),
                 files: vec![(name.to_string(), contents.clone())],
+                env: Vec::new(),
             });
         }
     }
@@ -663,7 +749,7 @@ fn make_and_check(
         leaf.extend(sign_args(*sigopt));
         leaf.extend(strings(&["-out", &format!("{family}.leaf.pem")]));
         for args in [request, root, leaf] {
-            let printed = run_in(maker, &dir, &args, b"");
+            let printed = run_in(maker, &dir, &args, b"", &[]);
             expect(
                 &format!("{who} {}", args.join(" ")),
                 &printed,
@@ -680,6 +766,7 @@ fn make_and_check(
                 &dir,
                 &strings(&["req", "-in", &csr, "-verify", "-noout"]),
                 b"",
+                &[],
             ),
             |p| {
                 p.status == Some(0) && p.stdout == b"Certificate request self-signature verify OK\n"
@@ -695,6 +782,7 @@ fn make_and_check(
                 &dir,
                 &strings(&["x509", "-in", &root, "-noout", "-text"]),
                 b"",
+                &[],
             ),
             |p| p.status == Some(0) && p.stderr.is_empty(),
             failures,
@@ -710,7 +798,7 @@ fn make_and_check(
         ]);
         expect(
             &format!("{who}'s {root} and {leaf} verified by the other"),
-            &run_in(checker, &dir, &verify, b""),
+            &run_in(checker, &dir, &verify, b"", &[]),
             |p| p.status == Some(0) && p.stdout == format!("{root}: OK\n{leaf}: OK\n").into_bytes(),
             failures,
         );
@@ -802,7 +890,7 @@ fn new_keys_round_trip() {
                     } else {
                         args.push("-noenc".to_string());
                     }
-                    let made = run_in(maker, &dir, &args, b"");
+                    let made = run_in(maker, &dir, &args, b"", &[]);
                     expect(
                         &format!("{} {}", maker.display(), args.join(" ")),
                         &made,
@@ -816,6 +904,7 @@ fn new_keys_round_trip() {
                             &dir,
                             &strings(&["req", "-in", &csr, "-verify", "-noout"]),
                             b"",
+                            &[],
                         ),
                         |p| p.status == Some(0),
                         &mut failures,
@@ -828,12 +917,13 @@ fn new_keys_round_trip() {
                         "pass:secret pass",
                         "-pubout",
                     ]);
-                    let public = run_in(checker, &dir, &pkey, b"");
+                    let public = run_in(checker, &dir, &pkey, b"", &[]);
                     let csr_key = run_in(
                         checker,
                         &dir,
                         &strings(&["req", "-in", &csr, "-pubkey", "-noout"]),
                         b"",
+                        &[],
                     );
                     expect(
                         &format!("{key} of {algorithm} read"),

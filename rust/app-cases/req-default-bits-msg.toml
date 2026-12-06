@@ -1,6 +1,6 @@
 bin.name = "openssl"
 args = ["req", "-new", "-subj", "/CN=a", "-config", "d.cnf", "-out", "/dev/null", "-verbose", "-quiet"]
-env.add.OPENSSL_CONF = "/dev/null"
+env.add.OPENSSL_CONF = "empty.cnf"
 status.code = 0
 fs.sandbox = true
 fs.base = "req-default-bits-msg.in"
