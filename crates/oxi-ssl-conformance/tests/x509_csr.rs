@@ -17,6 +17,10 @@
 //!   built both ways.
 //! - `certificates_from_requests_match_the_oracle`: a certificate issued
 //!   from a request with `-copy_extensions copy`, built both ways.
+//! - `requests_from_other_tools_read_verify_and_issue_as_the_oracle_does`:
+//!   the Go and Python requests of `x509-csr/tools/`, whose
+//!   challengePassword PKCS #9 does not type that way, read, verify and
+//!   give the certificate `x509 -req` gives.
 //! - `truncations_and_changes_never_panic`.
 
 #![forbid(unsafe_code)]
@@ -25,7 +29,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Output;
 
-use oxi_ssl::asn1::DateTime;
+use oxi_ssl::asn1::{DateTime, ObjectIdentifier};
 use oxi_ssl::hash::Algorithm as Digest;
 use oxi_ssl::pkcs::PrivateKey;
 use oxi_ssl::rand::SystemRng;
@@ -118,6 +122,7 @@ fn fixture_requests_read_write_back_and_verify() {
                     4
                 }
                 n if n.starts_with("every-extension.") => 10,
+                n if n.starts_with("go-") => 1,
                 _ => 0,
             };
             assert_eq!(extensions, expected, "{}", path.display());
@@ -536,6 +541,164 @@ fn attributes_match_the_oracle() {
     }
 }
 
+/// The CA the issuing tests sign with: ML-DSA-65, self-signed.
+struct Issuer {
+    signer: Signer,
+    key: PrivateKey,
+    certificate: Certificate,
+    validity: Validity,
+}
+
+impl Issuer {
+    fn new() -> Self {
+        let signer = Signer {
+            set: "ML-DSA-65",
+            digest: None,
+            pss: false,
+        };
+        let key = signer.key();
+        let validity = Validity::new(
+            DateTime::new(2026, 1, 1, 0, 0, 0).expect("date"),
+            DateTime::new(2036, 1, 1, 0, 0, 0).expect("date"),
+        );
+        let certificate = CertificateBuilder::new(
+            1.into(),
+            name("ca"),
+            validity,
+            name("ca"),
+            &key.public_key(),
+        )
+        .extension(Extension::from_value(
+            true,
+            &BasicConstraints {
+                ca: true,
+                path_len_constraint: None,
+            },
+        ))
+        .sign_deterministic(&key, signer.algorithm())
+        .expect("ca");
+        Self {
+            signer,
+            key,
+            certificate,
+            validity,
+        }
+    }
+
+    /// What oxi-ssl issues from `request`, serial 2, with `extra`
+    /// configured before copying the request's extensions by `copy`.
+    fn ours(
+        &self,
+        request: &CertificateRequest,
+        copy: Option<CopyExtensions>,
+        extra: Option<&Extension>,
+    ) -> Certificate {
+        let mut builder =
+            CertificateBuilder::from_request(2.into(), name("ca"), self.validity, request)
+                .expect("request");
+        if let Some(extra) = extra {
+            builder = builder.extension(extra.clone());
+        }
+        if let Some(mode) = copy {
+            builder = builder.copy_request_extensions(request, mode);
+        }
+        builder
+            .sign_deterministic(&self.key, self.signer.algorithm())
+            .expect("sign")
+    }
+
+    /// What `oracle`'s `x509 -req` issues from `request` in `dir`, with
+    /// `-copy_extensions copy` when `copy`, and the keyUsage section
+    /// `keyEncipherment` when `extra`.
+    fn theirs(
+        &self,
+        oracle: &Oracle,
+        dir: &Path,
+        request: &CertificateRequest,
+        copy: bool,
+        extra: bool,
+    ) -> Certificate {
+        fs::write(dir.join("ca.pem"), self.certificate.to_pem()).expect("ca");
+        fs::write(dir.join("req.der"), request.to_der()).expect("req");
+        fs::write(
+            dir.join("ext.cnf"),
+            "[e]\nkeyUsage=critical,keyEncipherment\n",
+        )
+        .expect("ext");
+        let key = key_path(self.signer.set);
+        let mut args = vec![
+            "x509",
+            "-req",
+            "-inform",
+            "DER",
+            "-in",
+            "req.der",
+            "-CA",
+            "ca.pem",
+            "-CAkey",
+            key.to_str().expect("path"),
+            "-set_serial",
+            "2",
+            "-not_before",
+            "20260101000000Z",
+            "-not_after",
+            "20360101000000Z",
+            "-sigopt",
+            "deterministic:1",
+            "-outform",
+            "DER",
+            "-out",
+            "oracle.der",
+        ];
+        if copy {
+            args.extend(["-copy_extensions", "copy"]);
+        }
+        if extra {
+            args.extend(["-extfile", "ext.cnf", "-extensions", "e"]);
+        }
+        let output = run(oracle, dir, &args);
+        assert!(
+            output.status.success(),
+            "{}: {}",
+            dir.display(),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        Certificate::from_der(&read(&dir.join("oracle.der"))).expect("oracle certificate")
+    }
+}
+
+/// `ours` is what `theirs` is: the same subject, key and extensions but
+/// the key identifiers 3.5.10 adds of its own, and the same bytes when
+/// the oracle added none.
+fn assert_issued_alike(ours: &Certificate, theirs: &Certificate, label: &str) {
+    assert_eq!(theirs.subject(), ours.subject(), "{label}");
+    assert_eq!(
+        theirs.subject_public_key_info(),
+        ours.subject_public_key_info(),
+        "{label}"
+    );
+    let names = |certificate: &Certificate| {
+        certificate
+            .extensions()
+            .iter()
+            .map(|e| e.oid().clone())
+            .collect::<Vec<_>>()
+    };
+    let mut theirs_names = names(theirs);
+    theirs_names.retain(|oid| {
+        *oid != oxi_ssl::x509::SubjectKeyIdentifier::OID
+            && *oid != oxi_ssl::x509::AuthorityKeyIdentifier::OID
+    });
+    assert_eq!(
+        names(ours),
+        theirs_names,
+        "{label}: extensions beyond the key identifiers"
+    );
+    if theirs.extensions().len() == ours.extensions().len() {
+        assert_eq!(ours.to_der(), theirs.to_der(), "{label}");
+    }
+}
+
 #[test]
 fn certificates_from_requests_match_the_oracle() {
     let all = oracles();
@@ -543,37 +706,12 @@ fn certificates_from_requests_match_the_oracle() {
         eprintln!("SKIP certificates_from_requests_match_the_oracle: no oracle");
         return;
     }
-    let ca_signer = Signer {
-        set: "ML-DSA-65",
-        digest: None,
-        pss: false,
-    };
+    let issuer = Issuer::new();
     let requester = Signer {
         set: "ED25519",
         digest: None,
         pss: false,
     };
-    let ca_key = ca_signer.key();
-    let validity = Validity::new(
-        DateTime::new(2026, 1, 1, 0, 0, 0).expect("date"),
-        DateTime::new(2036, 1, 1, 0, 0, 0).expect("date"),
-    );
-    let ca = CertificateBuilder::new(
-        1.into(),
-        name("ca"),
-        validity,
-        name("ca"),
-        &ca_key.public_key(),
-    )
-    .extension(Extension::from_value(
-        true,
-        &BasicConstraints {
-            ca: true,
-            path_len_constraint: None,
-        },
-    ))
-    .sign_deterministic(&ca_key, ca_signer.algorithm())
-    .expect("ca");
     let request = requester.sign(
         &CertificateRequestBuilder::new(name("leaf"))
             .extensions(requested())
@@ -588,91 +726,12 @@ fn certificates_from_requests_match_the_oracle() {
         (Some(CopyExtensions::Copy), false),
         (Some(CopyExtensions::Copy), true),
     ] {
-        let mut builder =
-            CertificateBuilder::from_request(2.into(), name("ca"), validity, &request)
-                .expect("request");
-        if extra {
-            builder = builder.extension(configured.clone());
-        }
-        if let Some(mode) = copy {
-            builder = builder.copy_request_extensions(&request, mode);
-        }
-        let ours: Certificate = builder
-            .sign_deterministic(&ca_key, ca_signer.algorithm())
-            .expect("sign");
+        let ours = issuer.ours(&request, copy, extra.then_some(&configured));
         for oracle in &all {
             let dir = scratch(oracle, "issue", &format!("{copy:?}-{extra}"));
-            fs::write(dir.join("ca.pem"), ca.to_pem()).expect("ca");
-            fs::write(dir.join("req.pem"), request.to_pem()).expect("req");
-            fs::write(
-                dir.join("ext.cnf"),
-                "[e]\nkeyUsage=critical,keyEncipherment\n",
-            )
-            .expect("ext");
-            let key = key_path(ca_signer.set);
-            let mut args = vec![
-                "x509",
-                "-req",
-                "-in",
-                "req.pem",
-                "-CA",
-                "ca.pem",
-                "-CAkey",
-                key.to_str().expect("path"),
-                "-set_serial",
-                "2",
-                "-not_before",
-                "20260101000000Z",
-                "-not_after",
-                "20360101000000Z",
-                "-sigopt",
-                "deterministic:1",
-                "-outform",
-                "DER",
-                "-out",
-                "oracle.der",
-            ];
-            if copy.is_some() {
-                args.extend(["-copy_extensions", "copy"]);
-            }
-            if extra {
-                args.extend(["-extfile", "ext.cnf", "-extensions", "e"]);
-            }
-            let output = run(oracle, &dir, &args);
-            assert!(
-                output.status.success(),
-                "{}",
-                String::from_utf8_lossy(&output.stderr)
-            );
-            let theirs =
-                Certificate::from_der(&read(&dir.join("oracle.der"))).expect("oracle certificate");
+            let theirs = issuer.theirs(oracle, &dir, &request, copy.is_some(), extra);
             let label = format!("{} {copy:?} {extra}", oracle.path.display());
-            assert_eq!(theirs.subject(), ours.subject(), "{label}");
-            assert_eq!(
-                theirs.subject_public_key_info(),
-                ours.subject_public_key_info(),
-                "{label}"
-            );
-            let names = |certificate: &Certificate| {
-                certificate
-                    .extensions()
-                    .iter()
-                    .map(|e| e.oid().clone())
-                    .collect::<Vec<_>>()
-            };
-            let ours_names = names(&ours);
-            let mut theirs_names = names(&theirs);
-            theirs_names.retain(|oid| {
-                *oid != oxi_ssl::x509::SubjectKeyIdentifier::OID
-                    && *oid != oxi_ssl::x509::AuthorityKeyIdentifier::OID
-            });
-            assert_eq!(
-                ours_names, theirs_names,
-                "{label}: extensions beyond the key identifiers"
-            );
-            if theirs.extensions().len() == ours.extensions().len() {
-                assert_eq!(ours.to_der(), theirs.to_der(), "{label}");
-            }
+            assert_issued_alike(&ours, &theirs, &label);
         }
     }
     let mut forged = request.to_der().to_vec();
@@ -680,13 +739,97 @@ fn certificates_from_requests_match_the_oracle() {
     forged[last] ^= 1;
     let forged = CertificateRequest::from_der(&forged).expect("DER");
     assert_eq!(
-        CertificateBuilder::from_request(3.into(), name("ca"), validity, &forged).map(|_| ()),
+        CertificateBuilder::from_request(3.into(), name("ca"), issuer.validity, &forged)
+            .map(|_| ()),
         Err(Error::InvalidSignature)
     );
 }
 
-/// Deterministic changes: every truncation, and for each position a few
-/// byte values, of every fixture request.
+/// The requests of `scripts/x509-csr-fixtures.sh`'s `tools/`, which the
+/// review found oxi-ssl refused while both oracles' `req -verify` and
+/// `x509 -req` take them: Go's challengePassword in its deprecated
+/// Attributes field, a SEQUENCE, for each key type, and Python
+/// cryptography's IA5String one. Each reads with the password as
+/// [`RequestAttribute::Other`], verifies, and gives the certificate each
+/// oracle's `x509 -req -copy_extensions copy` gives.
+#[test]
+fn requests_from_other_tools_read_verify_and_issue_as_the_oracle_does() {
+    let password = &RequestAttribute::CHALLENGE_PASSWORD;
+    let issuer = Issuer::new();
+    let all = oracles();
+    if all.is_empty() {
+        eprintln!(
+            "SKIP requests_from_other_tools_read_verify_and_issue_as_the_oracle_does: no oracle; reading only"
+        );
+    }
+    for version in VERSIONS {
+        let dir = csr_root(version).join("tools");
+        let mut files: Vec<PathBuf> = fs::read_dir(&dir)
+            .unwrap_or_else(|err| panic!("{}: {err}", dir.display()))
+            .map(|entry| entry.expect("entry").path())
+            .filter(|path| path.to_string_lossy().ends_with(".csr.der"))
+            .collect();
+        files.sort();
+        let names: Vec<String> = files
+            .iter()
+            .filter_map(|path| path.file_name()?.to_str().map(String::from))
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "go-ed25519-attrs.csr.der",
+                "go-mldsa44-attrs.csr.der",
+                "go-mldsa65-attrs.csr.der",
+                "go-mldsa87-attrs.csr.der",
+                "go-p256-attrs.csr.der",
+                "go-rsa-attrs.csr.der",
+                "py-cp-ia5.csr.der"
+            ],
+            "{version}"
+        );
+        for (path, file) in files.iter().zip(&names) {
+            let request = load(path);
+            assert_eq!(request.to_der(), read(path), "{file}");
+            assert_eq!(request.verify_self_signature(), Ok(()), "{file}");
+            assert_eq!(request.challenge_password(), None, "{file}");
+            let kinds: Vec<(&ObjectIdentifier, bool)> = request
+                .attributes()
+                .iter()
+                .map(|attribute| {
+                    (
+                        attribute.oid(),
+                        matches!(attribute, RequestAttribute::Other { .. }),
+                    )
+                })
+                .collect();
+            let extensions = request.requested_extensions().map_or(0, |e| e.len());
+            if file.starts_with("go-") {
+                assert_eq!(
+                    kinds,
+                    [
+                        (password, true),
+                        (&RequestAttribute::EXTENSION_REQUEST, false)
+                    ],
+                    "{file}"
+                );
+                assert_eq!(extensions, 1, "{file}: the subjectAltName");
+            } else {
+                assert_eq!(kinds, [(password, true)], "{file}");
+            }
+            let ours = issuer.ours(&request, Some(CopyExtensions::Copy), None);
+            for oracle in &all {
+                let scratch = scratch(oracle, "tools", &format!("{version}-{file}"));
+                let theirs = issuer.theirs(oracle, &scratch, &request, true, false);
+                assert_issued_alike(
+                    &ours,
+                    &theirs,
+                    &format!("{version} {file} {}", oracle.path.display()),
+                );
+            }
+        }
+    }
+}
+
 #[test]
 fn truncations_and_changes_never_panic() {
     let mut inputs = 0usize;

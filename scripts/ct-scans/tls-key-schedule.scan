@@ -24,6 +24,6 @@ root 6Secret13expand_secret
 root 11FinishedKey11verify_data
 root 8KeyShare8complete
 root 5group12respond_with
-root 9TicketKey8generate
+root 9TicketKey10from_drawn:drawn
 root 12SessionState10write_body
 root 9Session1210write_body

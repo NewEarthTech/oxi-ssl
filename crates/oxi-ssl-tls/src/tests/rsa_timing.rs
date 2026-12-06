@@ -1,64 +1,56 @@
-//! Bleichenbacher's attack on the RSA pre-master secret (RFC 5246
-//! §7.4.7.1): the time a server takes to read a ClientKeyExchange must not
-//! depend on whether the decrypted padding checked, on the decrypted
-//! length, or on the version in it. Ignored by default; run it on one
-//! core:
+//! Bleichenbacher's and Marvin's attacks on the RSA pre-master secret
+//! (RFC 5246 §7.4.7.1): the time a server takes to read a ClientKeyExchange
+//! must not depend on whether the decrypted padding checked, on the
+//! decrypted length, or on the version in it. Ignored by default; run it on
+//! one core:
 //!
 //! ```text
-//! taskset -c 3 cargo test -p oxi-ssl-tls --lib rsa_timing -- --ignored --nocapture
+//! RSA_TIMING_ROUNDS=30000 taskset -c 3 cargo test -p oxi-ssl-tls --lib rsa_timing -- --ignored --nocapture
 //! ```
 //!
-//! Every ciphertext is as long as the modulus and below it. The classes are
-//! a well-formed pre-master secret with the right version, the same with
-//! an older version, messages of 47 and 49 bytes, encodings whose first or
-//! second byte is wrong, one without the zero separator, one whose padding
-//! string is seven bytes, and a random number; each round reads one of every
-//! class in a shuffled order. The report gives Welch's t of each class
-//! against the well-formed one and of the well-formed against the rest
-//! pooled, with the difference of the means, as dudect does for each crop
-//! of the samples: the fastest 10%, 50%, and 90% of each class, since a
-//! loaded machine stretches some readings far past the rest. The positive
-//! control is the well-formed class plus 64 SHA-256 compressions, about 20
-//! microseconds here, which must show.
+//! The private operation runs in time that depends on the key alone, and
+//! is blinded; its 1.3 ms would bury a difference of Marvin's size, tens of
+//! nanoseconds. So this times the stage after it, where the version is
+//! checked and the secret chosen: [`take_premaster`], which takes the
+//! decrypted block or the random bytes. `oxi-ssl-pkey` times the stage
+//! before it, implicit rejection, the same way
+//! (`rsaes_pkcs1v15::tests::decoding_time_does_not_depend_on_the_padding`).
+//! Each class's block comes from the real decryption, once, before the
+//! timing, and is copied into one buffer before each sample, so that the
+//! classes differ in their data alone; each sample is 32 calls on it.
+//!
+//! The classes are a well-formed pre-master secret with the right version,
+//! another drawn, an older version, either version byte wrong (02 03 and
+//! 00 03), messages of 47 and 49 bytes and an empty one, a wrong first or
+//! second byte, no separator, a padding string of seven bytes, and a random
+//! number; and two controls, the well-formed one plus one SHA-256
+//! compression and plus four. Each round runs one sample of every class in
+//! a shuffled order. Each class is compared round by round with the
+//! well-formed one: the median of the paired differences with a bootstrap
+//! confidence interval, and the sign test's z. The controls must show; no
+//! other class may, at |z| = 5, which a class with no difference exceeds
+//! with probability about 10^-6.
 
+use alloc::boxed::Box;
 use alloc::vec::Vec;
 use std::time::Instant;
 
 use oxi_ssl_hash::{Digest, Sha256};
 use oxi_ssl_pkcs::PrivateKey;
-use oxi_ssl_pkey::rsa::RsaPrivateKey;
+use zeroize::Zeroizing;
 
 use super::rsa_key;
 use crate::test_support::TestRng;
-use crate::tls12::key_exchange::decrypt_premaster;
+use crate::tls12::key_exchange::{RSA_PREMASTER_LEN, take_premaster};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Class {
-    WellFormed,
-    OlderVersion,
-    Short,
-    Long,
-    FirstByte,
-    SecondByte,
-    NoSeparator,
-    ShortPadding,
-    Random,
-    /// The well-formed ciphertext, and 64 SHA-256 compressions more.
-    Control,
-}
+/// The sign test's |z| at which a class differs.
+const Z_LIMIT: f64 = 5.0;
 
-const CLASSES: [Class; 10] = [
-    Class::WellFormed,
-    Class::OlderVersion,
-    Class::Short,
-    Class::Long,
-    Class::FirstByte,
-    Class::SecondByte,
-    Class::NoSeparator,
-    Class::ShortPadding,
-    Class::Random,
-    Class::Control,
-];
+/// Calls of the stage in one sample.
+const CALLS: usize = 32;
+
+/// Bootstrap resamples for the median's interval.
+const RESAMPLES: usize = 200;
 
 /// `00 02 PS 00 M` for a `k`-byte key, PS nonzero.
 fn encoded(k: usize, message: &[u8]) -> Vec<u8> {
@@ -69,170 +61,177 @@ fn encoded(k: usize, message: &[u8]) -> Vec<u8> {
     em
 }
 
-fn ciphertext(key: &RsaPrivateKey, class: Class) -> Vec<u8> {
-    let k = key.public_key().size();
+/// The classes: a name, the encoded message, and the SHA-256 compressions
+/// a control adds to each sample.
+fn classes(k: usize) -> Vec<(&'static str, Vec<u8>, usize)> {
     let mut premaster = alloc::vec![3u8, 3];
-    premaster.resize(48, 0x11);
-    let em = match class {
-        Class::WellFormed | Class::Control => encoded(k, &premaster),
-        Class::OlderVersion => {
-            let mut older = premaster.clone();
-            older[1] = 2;
-            encoded(k, &older)
-        }
-        Class::Short => encoded(k, &premaster[..47]),
-        Class::Long => encoded(k, &[&premaster[..], &[0x22]].concat()),
-        Class::FirstByte => {
-            let mut em = encoded(k, &premaster);
-            em[0] = 1;
-            em
-        }
-        Class::SecondByte => {
-            let mut em = encoded(k, &premaster);
-            em[1] = 3;
-            em
-        }
-        Class::NoSeparator => {
-            let mut em = encoded(k, &premaster);
-            em[k - 49] = 0x5a;
-            em
-        }
-        Class::ShortPadding => {
-            // Seven bytes of padding, then the separator and a long message.
-            let mut em = alloc::vec![0x00, 0x02, 1, 2, 3, 4, 5, 6, 7, 0x00];
-            em.resize(k, 0x33);
-            em
-        }
-        Class::Random => {
-            let mut em = alloc::vec![0x00u8; k];
-            for (index, byte) in em.iter_mut().enumerate().skip(1) {
-                *byte = (index * 37 % 251) as u8;
-            }
-            em
-        }
+    premaster.resize(RSA_PREMASTER_LEN, 0x11);
+    let mut drawn = premaster.clone();
+    drawn[2..].fill(0x77);
+    let version = |high: u8, low: u8| {
+        let mut message = premaster.clone();
+        message[..2].copy_from_slice(&[high, low]);
+        encoded(k, &message)
     };
-    key.public_key().verify_raw(&em).expect("below the modulus")
+    let mut first_byte = encoded(k, &premaster);
+    first_byte[0] = 1;
+    let mut second_byte = encoded(k, &premaster);
+    second_byte[1] = 1;
+    let mut no_separator = encoded(k, &premaster);
+    no_separator[k - RSA_PREMASTER_LEN - 1] = 0x5a;
+    let mut short_padding = alloc::vec![0x00, 0x02, 1, 2, 3, 4, 5, 6, 7, 0x00];
+    short_padding.resize(k, 0x33);
+    let random: Vec<u8> = (0..k)
+        .map(|index| {
+            if index == 0 {
+                0
+            } else {
+                (index * 37 % 251) as u8
+            }
+        })
+        .collect();
+    alloc::vec![
+        ("well-formed", encoded(k, &premaster), 0),
+        ("well-formed, drawn again", encoded(k, &drawn), 0),
+        ("version 03 02", version(3, 2), 0),
+        ("version 02 03", version(2, 3), 0),
+        ("version 00 03", version(0, 3), 0),
+        ("47 bytes", encoded(k, &premaster[..47]), 0),
+        (
+            "49 bytes",
+            encoded(k, &[&premaster[..], &[0x22]].concat()),
+            0
+        ),
+        ("empty message", encoded(k, &[]), 0),
+        ("first byte 01", first_byte, 0),
+        ("second byte 01", second_byte, 0),
+        ("no separator", no_separator, 0),
+        ("padding of 7 bytes", short_padding, 0),
+        ("random number", random, 0),
+        ("control, +1 compression", encoded(k, &premaster), 1),
+        ("control, +4 compressions", encoded(k, &premaster), 4),
+    ]
 }
 
-#[derive(Clone, Copy, Default)]
-struct Stats {
-    n: f64,
-    mean: f64,
-    m2: f64,
+/// xorshift64, for the order and the resamples.
+struct Shuffle(u64);
+
+impl Shuffle {
+    fn below(&mut self, bound: usize) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 % bound as u64) as usize
+    }
 }
 
-impl Stats {
-    fn add(&mut self, x: f64) {
-        self.n += 1.0;
-        let delta = x - self.mean;
-        self.mean += delta / self.n;
-        self.m2 += delta * (x - self.mean);
-    }
+fn median(values: &mut [f64]) -> f64 {
+    values.sort_by(f64::total_cmp);
+    values[values.len() / 2]
+}
 
-    fn merge(&self, other: &Self) -> Self {
-        let n = self.n + other.n;
-        let delta = other.mean - self.mean;
-        Self {
-            n,
-            mean: self.mean + delta * other.n / n,
-            m2: self.m2 + other.m2 + delta * delta * self.n * other.n / n,
-        }
-    }
-
-    fn variance(&self) -> f64 {
-        self.m2 / (self.n - 1.0)
-    }
-
-    fn t(&self, other: &Self) -> f64 {
-        (self.mean - other.mean) / self.error(other)
-    }
-
-    fn error(&self, other: &Self) -> f64 {
-        (self.variance() / self.n + other.variance() / other.n).sqrt()
-    }
+/// A class against the baseline, round by round: the median difference,
+/// its 95% bootstrap interval, and the sign test's z.
+fn compare(class: &[f64], baseline: &[f64], shuffle: &mut Shuffle) -> (f64, (f64, f64), f64) {
+    let differences: Vec<f64> = class.iter().zip(baseline).map(|(a, b)| a - b).collect();
+    let shift = median(&mut differences.clone());
+    let above = differences.iter().filter(|d| **d > 0.0).count() as f64;
+    let ties = differences.iter().filter(|d| **d == 0.0).count() as f64;
+    let n = differences.len() as f64 - ties;
+    let z = (above - n / 2.0) / (n / 4.0).sqrt();
+    let mut medians: Vec<f64> = (0..RESAMPLES)
+        .map(|_| {
+            let mut resample: Vec<f64> = (0..differences.len())
+                .map(|_| differences[shuffle.below(differences.len())])
+                .collect();
+            median(&mut resample)
+        })
+        .collect();
+    medians.sort_by(f64::total_cmp);
+    let low = medians[RESAMPLES * 25 / 1000];
+    let high = medians[RESAMPLES * 975 / 1000];
+    (shift, (low, high), z)
 }
 
 #[test]
 #[ignore = "a timing measurement: run it alone, pinned to one core"]
-fn rsa_timing_does_not_depend_on_the_padding_the_length_or_the_version() {
+fn rsa_premaster_choice_time_does_not_depend_on_the_padding_the_length_or_the_version() {
     let rounds: usize = std::env::var("RSA_TIMING_ROUNDS")
         .ok()
         .and_then(|value| value.parse().ok())
-        .unwrap_or(400);
+        .unwrap_or(2000);
     let PrivateKey::Rsa(key) = rsa_key(2048) else {
         unreachable!("an rsaEncryption key")
     };
-    let ciphertexts: Vec<Vec<u8>> = CLASSES.iter().map(|&c| ciphertext(&key, c)).collect();
-    let mut samples: Vec<Vec<f64>> = alloc::vec![Vec::with_capacity(rounds); CLASSES.len()];
-    let mut order: Vec<usize> = (0..CLASSES.len()).collect();
-    let mut shuffle = TestRng::new(91);
+    let k = key.public_key().size();
+    let classes = classes(k);
+    // Each class's decrypted block and length, from the real decryption
+    // with implicit rejection, read once.
     let mut blinding = TestRng::new(92);
+    let decrypted: Vec<(Zeroizing<Vec<u8>>, u32)> = classes
+        .iter()
+        .map(|(_, em, _)| {
+            let ciphertext = key.public_key().verify_raw(em).expect("below the modulus");
+            key.decrypt_pkcs1v15_block(&ciphertext, &mut blinding)
+                .expect("decrypts")
+        })
+        .collect();
+    let random = [0x99u8; RSA_PREMASTER_LEN];
+    // One buffer each for the block and its length, which every sample's
+    // input is copied into before the timer starts, so that no class
+    // differs from another in where its data lives.
+    let mut buffer = Zeroizing::new(alloc::vec![0u8; k]);
+    let mut buffer_length = Box::new(0u32);
+    let mut samples: Vec<Vec<f64>> = alloc::vec![Vec::with_capacity(rounds); classes.len()];
+    let mut order: Vec<usize> = (0..classes.len()).collect();
+    let mut shuffle = Shuffle(0x5eed);
     let mut extra = Sha256::default();
+    let mut out = [0u8; RSA_PREMASTER_LEN];
     for _ in 0..rounds {
         for i in (1..order.len()).rev() {
-            let mut byte = [0u8; 4];
-            oxi_ssl_rand::Rng::fill_bytes(&mut shuffle, &mut byte).expect("random");
-            let j = (u32::from_le_bytes(byte) as usize) % (i + 1);
-            order.swap(i, j);
+            order.swap(i, shuffle.below(i + 1));
         }
         for &index in &order {
+            let (block, length) = &decrypted[index];
+            buffer.copy_from_slice(block);
+            *buffer_length = *length;
+            let compressions = classes[index].2;
             let start = Instant::now();
-            let premaster = decrypt_premaster(&key, &ciphertexts[index], 0x0303, &mut blinding)
-                .expect("read without an error");
-            if CLASSES[index] == Class::Control {
-                extra.update(&[0u8; 4096]);
+            for _ in 0..CALLS {
+                take_premaster(
+                    core::hint::black_box(&buffer),
+                    core::hint::black_box(&buffer_length),
+                    &random,
+                    0x0303,
+                    &mut out,
+                );
+                core::hint::black_box(&out);
             }
-            let took = start.elapsed().as_nanos() as f64;
-            let kept = premaster.as_bytes()[..2] == [3, 3]
-                && premaster.as_bytes()[2..].iter().all(|&byte| byte == 0x11);
-            assert_eq!(
-                kept,
-                matches!(CLASSES[index], Class::WellFormed | Class::Control),
-                "{:?}",
-                CLASSES[index]
-            );
-            samples[index].push(took);
+            for _ in 0..compressions {
+                extra.update(&[0u8; 64]);
+            }
+            core::hint::black_box(&extra);
+            samples[index].push(start.elapsed().as_nanos() as f64);
         }
     }
-    for percent in [10usize, 50, 90] {
-        let stats: Vec<Stats> = samples
-            .iter()
-            .map(|class| {
-                let mut class = class.clone();
-                class.sort_by(f64::total_cmp);
-                class.truncate(class.len() * percent / 100);
-                let mut stats = Stats::default();
-                class.iter().for_each(|&x| stats.add(x));
-                stats
-            })
-            .collect();
-        let well_formed = stats[0];
-        let rejected = stats[2..CLASSES.len() - 1]
-            .iter()
-            .fold(stats[1], |acc, s| acc.merge(s));
+    let baseline = samples[0].clone();
+    std::eprintln!(
+        "take_premaster, RSA-2048, {rounds} rounds of {CALLS} calls: well-formed median {:.0} ns",
+        median(&mut baseline.clone())
+    );
+    let mut stats = Shuffle(0x0b5);
+    let mut worst = 0.0f64;
+    for (index, (name, _, compressions)) in classes.iter().enumerate().skip(1) {
+        let (shift, (low, high), z) = compare(&samples[index], &baseline, &mut stats);
         std::eprintln!(
-            "RSA-2048 pre-master secret, {rounds} rounds, fastest {percent}%: mean {:.0} ns, sd {:.0} ns",
-            well_formed.mean,
-            well_formed.variance().sqrt()
+            "  {name:26} median difference {shift:+6.0} ns, 95% [{low:+.0}, {high:+.0}], sign test z {z:+.2}"
         );
-        std::eprintln!(
-            "  well-formed against every rejected class pooled: t = {:.2} ({:+.0} +- {:.0} ns)",
-            well_formed.t(&rejected),
-            well_formed.mean - rejected.mean,
-            well_formed.error(&rejected)
-        );
-        let mut worst = 0.0f64;
-        for (class, s) in CLASSES.iter().zip(&stats).skip(1) {
-            let t = s.t(&well_formed);
-            std::eprintln!(
-                "  {class:?} against well-formed: t = {t:.2} ({:+.0} +- {:.0} ns)",
-                s.mean - well_formed.mean,
-                s.error(&well_formed)
-            );
-            if *class != Class::Control {
-                worst = worst.max(t.abs());
-            }
+        if *compressions == 0 {
+            worst = worst.max(z.abs());
+            assert!(z.abs() < Z_LIMIT, "{name}: z {z}");
+        } else {
+            assert!(z > Z_LIMIT, "{name}, the control, went unseen: z {z}");
         }
-        std::eprintln!("  largest |t| of a rejected class: {worst:.2}");
     }
+    std::eprintln!("  largest |z| of a real class: {worst:.2}");
 }

@@ -10,7 +10,7 @@ use crate::extension::RECORD_SIZE_LIMIT;
 use crate::message::kind;
 use crate::{CipherSuite, ClientConfig, ContentType, Error, Sealer, ServerConfig, TrafficSecret};
 
-const SUITE: CipherSuite = CipherSuite::Aes256GcmSha384;
+const SUITE: CipherSuite = crate::tests::DEFAULT_SUITE;
 const TAG: usize = 16;
 
 /// Runs a handshake and an exchange of 20,000 bytes each way, and returns

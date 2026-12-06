@@ -7,6 +7,10 @@
 # moves through it. The scope is this file: assemble reads the public
 # parameters with the codec's Reader, whose code the scan would otherwise
 # report as reading the plaintext, and nothing in decode calls it.
+#
+# TicketKeys::open_ticket opens a ticket and hands the plaintext straight
+# to decode, its last step: no other code holds the plaintext, so a branch
+# on it can only be written where these roots see it.
 package oxi-ssl-tls
 scope oxi-ssl-tls/src/resumption.rs
 public assemble

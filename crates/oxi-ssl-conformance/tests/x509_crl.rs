@@ -15,7 +15,10 @@
 //!   changed, which oxi-ssl refuses too.
 //! - `every_extension_prints_in_the_oracle`: a CRL with every CRL and entry
 //!   extension oxi-ssl writes, printed by `crl -text`.
-//! - `a_million_entries_parse_and_search_in_linear_time`: timed.
+//! - `a_million_entries_parse_and_search_in_linear_time`: the two sizes
+//!   timed in interleaved rounds, the fastest of each compared;
+//!   `a_million_entries_parse_within_seconds` holds the million to an
+//!   absolute bound under `--ignored`.
 
 #![forbid(unsafe_code)]
 
@@ -748,44 +751,58 @@ fn big_crl(count: u64) -> (CertificateRevocationList, f64) {
     (crl, start.elapsed().as_secs_f64())
 }
 
-#[test]
-fn a_million_entries_parse_and_search_in_linear_time() {
-    let mut rows = Vec::new();
-    for count in [250_000u64, 1_000_000] {
+/// The fastest parse and search, in seconds, of a 250,000-entry and a
+/// million-entry CRL, measured in five interleaved rounds so load on the
+/// machine falls on both sizes alike.
+fn parse_and_search_times() -> [(u64, f64, f64); 2] {
+    let sizes = [250_000u64, 1_000_000];
+    let crls = sizes.map(|count| {
         let (crl, build) = big_crl(count);
         let der = crl.to_der().to_vec();
         // Kept for timing `openssl crl -inform DER -noout` on the same CRL.
         let kept = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("x509_crl/{count}.der"));
         fs::create_dir_all(kept.parent().expect("parent")).expect("dir");
         fs::write(&kept, &der).expect("write");
-        let mut parse = f64::MAX;
-        let mut search = f64::MAX;
-        let mut read = None;
-        let (mut last, mut missing) = (None, None);
-        for _ in 0..3 {
-            let start = Instant::now();
-            let crl = CertificateRevocationList::from_der(&der).expect("reads");
-            parse = parse.min(start.elapsed().as_secs_f64());
-            let start = Instant::now();
-            last = crl.find(&SerialNumber::from(count));
-            missing = crl.find(&SerialNumber::from(count + 1));
-            search = search.min(start.elapsed().as_secs_f64() / 2.0);
-            read = Some(crl);
-        }
-        let read = read.expect("read");
-        assert!(last.is_some() && missing.is_none());
-        assert_eq!(read.revoked_count(), usize::try_from(count).expect("count"));
         eprintln!(
-            "{count} entries, {} bytes: build and sign {build:.3} s, parse {parse:.3} s, one search {search:.3} s (fastest of 3)",
+            "{count} entries, {} bytes: build and sign {build:.3} s",
             der.len()
         );
-        rows.push((count, parse, search));
+        der
+    });
+    let mut best = sizes.map(|count| (count, f64::MAX, f64::MAX));
+    for _ in 0..5 {
+        for ((count, parse, search), der) in best.iter_mut().zip(&crls) {
+            let start = Instant::now();
+            let crl = CertificateRevocationList::from_der(der).expect("reads");
+            *parse = parse.min(start.elapsed().as_secs_f64());
+            let start = Instant::now();
+            let last = crl.find(&SerialNumber::from(*count));
+            let missing = crl.find(&SerialNumber::from(*count + 1));
+            *search = search.min(start.elapsed().as_secs_f64() / 2.0);
+            assert!(last.is_some() && missing.is_none());
+            assert_eq!(crl.revoked_count(), usize::try_from(*count).expect("count"));
+        }
     }
-    let (small, big) = (rows[0], rows[1]);
+    for (count, parse, search) in best {
+        eprintln!("{count} entries: parse {parse:.3} s, one search {search:.3} s (fastest of 5)");
+    }
+    best
+}
+
+#[test]
+fn a_million_entries_parse_and_search_in_linear_time() {
+    let [small, big] = parse_and_search_times();
     // Four times the entries: linear work takes about four times as long;
     // quadratic work would take sixteen.
     assert!(big.1 < small.1 * 8.0 + 0.05, "parse {small:?} -> {big:?}");
     assert!(big.2 < small.2 * 8.0 + 0.05, "search {small:?} -> {big:?}");
+}
+
+/// A wall-clock bound, so it runs only when asked.
+#[test]
+#[ignore = "an absolute time bound; run with --ignored on a quiet machine"]
+fn a_million_entries_parse_within_seconds() {
+    let [_, big] = parse_and_search_times();
     assert!(big.1 < 10.0, "a million entries parse in {} s", big.1);
 }
 

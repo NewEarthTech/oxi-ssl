@@ -33,11 +33,18 @@ pub use views::{
 pub const CRL_PEM_LABEL: &str = "X509 CRL";
 
 /// The version of a CRL (RFC 5280 section 5.1.2.1).
+///
+/// RFC 5280 leaves the version field out of a v1 CRL, puts 1 in a v2 one,
+/// and allows extensions in v2 only; the builder writes CRLs that way.
+/// Both oracles read the field without judging it and use the CRL all the
+/// same, whatever number it holds and whatever version carries extensions,
+/// so the reader does too: a CRL it refused would be skipped where the
+/// oracles use it, which could hide a revocation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum CrlVersion {
-    /// v1: the version field is absent, and nothing carries extensions.
+    /// v1: the version field is absent, or written out as 0.
     V1,
-    /// v2: the version field holds 1; extensions are allowed.
+    /// v2: the version field holds 1, or any other number but 0.
     V2,
 }
 
@@ -207,12 +214,10 @@ impl CertificateRevocationList {
     /// [`Error::Der`] when the DER breaks X.690 or RFC 5280's structure,
     /// the issuingDistributionPoint, cRLNumber or deltaCRLIndicator
     /// included, as both oracles refuse to load such a CRL;
-    /// [`Error::UnsupportedVersion`] for a version field other than v2,
-    /// written out v1 included; [`Error::FieldNotInVersion`] for CRL or
-    /// entry extensions in a v1 CRL; [`Error::InvalidValue`] for a
-    /// certificateIssuer entry in a CRL that is not indirect (RFC 5280
-    /// section 5.3.3), which both oracles refuse to load; and the errors
-    /// of [`Extensions`].
+    /// [`Error::InvalidValue`] for a certificateIssuer entry in a CRL that
+    /// is not indirect (RFC 5280 section 5.3.3), which both oracles refuse
+    /// to load; and the errors of [`Extensions`]. The version field is read
+    /// as [`CrlVersion`] says, whatever it holds.
     pub fn from_der(der: &[u8]) -> Result<Self, Error> {
         let mut whole = Reader::new(der);
         whole.read_element()?;
@@ -251,9 +256,9 @@ impl CertificateRevocationList {
     fn parse(der: Vec<u8>) -> Result<Self, Error> {
         let (envelope, mut fields) = Envelope::parse(&der)?;
         let version = match fields.peek_tag()? {
-            Some(Tag::INTEGER) => match fields.read::<u64>()? {
-                1 => CrlVersion::V2,
-                _ => return Err(Error::UnsupportedVersion),
+            Some(Tag::INTEGER) => match fields.read::<Integer<'_>>()?.as_bytes() {
+                [0] => CrlVersion::V1,
+                _ => CrlVersion::V2,
             },
             _ => CrlVersion::V1,
         };
@@ -268,7 +273,6 @@ impl CertificateRevocationList {
         };
         let mut revoked = 0..0;
         let mut revoked_count = 0;
-        let mut entry_extensions = false;
         let mut unhandled_critical_entry = false;
         let mut certificate_issuer = false;
         if fields.peek_tag()? == Some(Tag::SEQUENCE) {
@@ -279,7 +283,6 @@ impl CertificateRevocationList {
                 fields.read::<Integer<'_>>()?;
                 Time::decode(&mut fields)?;
                 if !fields.is_empty() {
-                    entry_extensions = true;
                     Extensions::visit(&mut fields, |oid, critical| {
                         let issuer = *oid == CertificateIssuer::OID;
                         certificate_issuer |= issuer;
@@ -303,9 +306,6 @@ impl CertificateRevocationList {
             None => None,
         };
         fields.finish()?;
-        if version == CrlVersion::V1 && (extensions.is_some() || entry_extensions) {
-            return Err(Error::FieldNotInVersion);
-        }
         let extensions = extensions.unwrap_or_default();
         der_structure::<IssuingDistributionPoint>(&extensions)?;
         der_structure::<CrlNumber>(&extensions)?;
@@ -533,6 +533,13 @@ pub(crate) struct EntryRef<'c> {
 }
 
 impl EntryRef<'_> {
+    /// Whether the entry carries extensions: whether anything follows its
+    /// serial number and revocation date.
+    pub(crate) fn has_extensions(&self) -> bool {
+        let mut fields = Reader::new(self.contents);
+        fields.read_element().is_ok() && fields.read_element().is_ok() && !fields.is_empty()
+    }
+
     /// The whole entry, decoded.
     pub(crate) fn decode(&self) -> Option<RevokedCertificate> {
         let mut writer = Writer::new();
@@ -872,24 +879,18 @@ mod tests {
     }
 
     #[test]
-    fn version_rules_follow_rfc_5280() {
+    fn every_version_field_reads_as_both_oracles_read_it() {
         let v2 = sign(
             &CrlBuilder::new(name("ca"), date(2026, 6))
                 .extension(Extension::from_value(false, &CrlNumber::from(3))),
         )
         .expect("sign");
         let tbs = v2.tbs_der().to_vec();
-        // Rewrite the version INTEGER 1 to 0 and to 2.
-        for (value, expected) in [
-            (0u8, Error::UnsupportedVersion),
-            (2, Error::UnsupportedVersion),
-        ] {
-            let mut changed = tbs.clone();
-            let at = changed
-                .windows(3)
-                .position(|window| window == [0x02, 0x01, 0x01])
-                .expect("version");
-            changed[at + 2] = value;
+        let at = tbs
+            .windows(3)
+            .position(|window| window == [0x02, 0x01, 0x01])
+            .expect("version");
+        let signed = |tbs: &[u8]| {
             let key = key();
             let algorithm = Algorithm::for_key(key.algorithm(), None)
                 .expect("alg")
@@ -897,40 +898,37 @@ mod tests {
             let signature = crate::sign::sign(
                 &algorithm,
                 &key,
-                &changed,
+                tbs,
                 crate::sign::Randomness::Deterministic,
             )
             .expect("sign");
-            let der = crate::signed::assemble(&changed, &algorithm, &signature).expect("der");
-            assert_eq!(
-                CertificateRevocationList::from_der(&der).map(|_| ()),
-                Err(expected)
-            );
+            crate::signed::assemble(tbs, &algorithm, &signature).expect("der")
+        };
+        // The version INTEGER 1 written as 0, 2, -1 and 0x0100; each CRL
+        // carries a cRLNumber, which RFC 5280 allows in v2 only.
+        for (version, expected) in [
+            (&[0x02, 0x01, 0x00][..], CrlVersion::V1),
+            (&[0x02, 0x01, 0x02], CrlVersion::V2),
+            (&[0x02, 0x01, 0xff], CrlVersion::V2),
+            (&[0x02, 0x02, 0x01, 0x00], CrlVersion::V2),
+        ] {
+            let mut changed = tbs.clone();
+            changed.splice(at..at + 3, version.iter().copied());
+            changed[1] = u8::try_from(changed.len() - 2).expect("short");
+            let der = signed(&changed);
+            let read = CertificateRevocationList::from_der(&der).expect("reads");
+            assert_eq!(read.version(), expected, "{version:02x?}");
+            assert_eq!(read.to_der(), der, "written back as read");
+            assert_eq!(read.crl_number(), Ok(Some(CrlNumber::from(3))));
+            assert_eq!(read.verify_signature(&key().public_key()), Ok(()));
         }
         // The same TBSCertList without its version is v1 with extensions.
         let mut v1 = tbs.clone();
-        let at = v1
-            .windows(3)
-            .position(|w| w == [0x02, 0x01, 0x01])
-            .expect("version");
         v1.drain(at..at + 3);
         v1[1] -= 3;
-        let key = key();
-        let algorithm = Algorithm::for_key(key.algorithm(), None)
-            .expect("alg")
-            .into();
-        let signature = crate::sign::sign(
-            &algorithm,
-            &key,
-            &v1,
-            crate::sign::Randomness::Deterministic,
-        )
-        .expect("sign");
-        let der = crate::signed::assemble(&v1, &algorithm, &signature).expect("der");
-        assert_eq!(
-            CertificateRevocationList::from_der(&der).map(|_| ()),
-            Err(Error::FieldNotInVersion)
-        );
+        let read = CertificateRevocationList::from_der(&signed(&v1)).expect("reads");
+        assert_eq!(read.version(), CrlVersion::V1);
+        assert_eq!(read.crl_number(), Ok(Some(CrlNumber::from(3))));
     }
 
     #[test]

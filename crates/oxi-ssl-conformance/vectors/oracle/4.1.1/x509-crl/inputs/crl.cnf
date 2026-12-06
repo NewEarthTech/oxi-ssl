@@ -51,3 +51,15 @@ keyUsage=critical,keyCertSign,cRLSign
 subjectKeyIdentifier=hash
 authorityKeyIdentifier=keyid:always
 nameConstraints=critical,permitted;DNS:other.example
+[leaf-x]
+basicConstraints=CA:FALSE
+keyUsage=critical,digitalSignature
+extendedKeyUsage=serverAuth
+subjectAltName=DNS:leaf.example
+authorityKeyIdentifier=keyid:always
+crlDistributionPoints=dp-x
+[dp-x]
+fullname=URI:http://crl.example/x.crl
+CRLissuer=dirName:dir-x
+[dir-x]
+CN=X
