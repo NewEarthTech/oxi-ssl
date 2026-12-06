@@ -208,9 +208,14 @@ fn a_malformed_rsa_premaster_fails_only_at_the_clients_finished() {
             "{name}"
         );
     }
-    // A ciphertext not as long as the modulus is visibly malformed.
+    // A ciphertext not as long as the modulus, 255 bytes or 257, is
+    // visibly malformed.
     assert_eq!(
         server_answers_premaster(230, |encrypted| encrypted[1..].to_vec()),
+        Error::DecodeError
+    );
+    assert_eq!(
+        server_answers_premaster(231, |encrypted| [encrypted, &[0]].concat()),
         Error::DecodeError
     );
 }
@@ -635,5 +640,110 @@ fn a_psk_server_without_a_hint_sends_no_server_key_exchange() {
     ] {
         let (_, flight) = first_flight(pair_for(suite, key_for(suite), true), 340);
         assert_eq!(kinds(&flight), expected, "{suite:?}");
+    }
+}
+
+#[test]
+fn an_unknown_identity_with_a_zero_key_fails_at_finished() {
+    // The random key that stands in for an identity the server does not
+    // have is what keeps a client that guesses a zero key out: without
+    // the draw, such a client would connect.
+    let suite = Tls12CipherSuite::PskAes128GcmSha256;
+    for len in [16, 32] {
+        let zero = ExternalPsk::new(b"stranger", &alloc::vec![0; len]).expect("a key");
+        let pair = pair_with(
+            key_for(suite),
+            |c| {
+                c.protocol_versions(TLS12)
+                    .tls12_cipher_suites(&[suite])
+                    .psk(zero)
+            },
+            |s| {
+                s.protocol_versions(TLS12)
+                    .tls12_cipher_suites(&[suite])
+                    .psk(test_psk())
+            },
+        );
+        let (mut client, mut server, _) = connect(pair, 350);
+        assert_eq!(
+            pump(&mut client, &mut server),
+            Err(Error::BadRecordMac),
+            "{len}"
+        );
+        assert!(!server.is_connected());
+    }
+}
+
+#[test]
+fn an_unknown_identity_gets_a_stand_in_as_long_as_a_known_key() {
+    // The pre-master secret, and with it the PRF's work, is as long
+    // whether the identity exists or not.
+    use crate::tls12::key_exchange::psk_premaster;
+    use crate::tls12::server::psk_or_stand_in;
+    for key_len in [16, 32, 48] {
+        let config = crate::ServerConfig::builder(alloc::vec![super::identity(p256_key(351), 4).0])
+            .psk(ExternalPsk::new(b"Client_identity", &alloc::vec![0x5c; key_len]).expect("a key"))
+            .build()
+            .expect("server config");
+        let mut rng = crate::test_support::TestRng::new(352);
+        let known = psk_or_stand_in(&config, b"Client_identity", &mut rng).expect("a key");
+        let unknown = psk_or_stand_in(&config, b"stranger", &mut rng).expect("a key");
+        assert_eq!(known.len(), key_len);
+        assert_eq!(unknown.len(), key_len);
+        assert_ne!(unknown[..], [0; 48][..key_len], "drawn, not zeros");
+        let premaster = |key: &[u8]| {
+            psk_premaster(&alloc::vec![0; key.len()], key)
+                .expect("fits")
+                .len()
+        };
+        assert_eq!(premaster(&known), premaster(&unknown), "{key_len}");
+    }
+}
+
+#[test]
+fn a_client_of_tls_1_2_sends_the_ecc_extensions_only_with_an_ecc_suite() {
+    // RFC 8422 §4: a client that proposes no ECC suite sends neither
+    // supported_groups nor ec_point_formats; RFC 7919 §3 brings
+    // supported_groups back, with the FFDHE groups alone, for DHE.
+    use crate::extension::{EC_POINT_FORMATS, SUPPORTED_GROUPS};
+    for (suites, groups, formats) in [
+        (&[Tls12CipherSuite::PskAes128GcmSha256][..], None, false),
+        (&[Tls12CipherSuite::RsaAes128GcmSha256][..], None, false),
+        (
+            &[Tls12CipherSuite::DheRsaAes128GcmSha256][..],
+            Some(alloc::vec![0x0100u16, 0x0101]),
+            false,
+        ),
+        (
+            &[Tls12CipherSuite::EcdhePskChaCha20Poly1305][..],
+            Some(alloc::vec![0x001d, 0x0017, 0x001e, 0x0018, 0x0019]),
+            true,
+        ),
+    ] {
+        let pair = pair_with(
+            key_for(suites[0]),
+            |c| {
+                c.protocol_versions(TLS12)
+                    .tls12_cipher_suites(suites)
+                    .psk(test_psk())
+            },
+            |s| s,
+        );
+        let (mut client, _, _) = connect(pair, 360);
+        let hello = client.take_output();
+        let mut seen = (None, false);
+        super::refusals::rewrite_client_hello(&hello, |extensions| {
+            seen.0 = extensions
+                .iter()
+                .find(|(code, _)| *code == SUPPORTED_GROUPS)
+                .map(|(_, data)| {
+                    data[2..]
+                        .chunks(2)
+                        .map(|pair| u16::from_be_bytes([pair[0], pair[1]]))
+                        .collect::<Vec<u16>>()
+                });
+            seen.1 = extensions.iter().any(|(code, _)| *code == EC_POINT_FORMATS);
+        });
+        assert_eq!(seen, (groups, formats), "{suites:?}");
     }
 }

@@ -13,7 +13,7 @@ use crate::{
     TrafficSecret,
 };
 
-const SUITE: CipherSuite = CipherSuite::Aes256GcmSha384;
+const SUITE: CipherSuite = crate::tests::DEFAULT_SUITE;
 
 /// A pair whose client offers post-handshake authentication with an
 /// ML-DSA-44 certificate (or none) and whose server checks it, `required`

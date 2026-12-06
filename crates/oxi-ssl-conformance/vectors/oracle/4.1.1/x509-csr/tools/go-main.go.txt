@@ -1,0 +1,48 @@
+// Requests from Go's crypto/x509 with a challengePassword in the deprecated
+// Attributes field. Usage: go run . OUTDIR
+package main
+
+import (
+	"bytes"
+	"crypto"
+	"crypto/ecdsa"
+	"crypto/ed25519"
+	"crypto/elliptic"
+	"crypto/mldsa"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/asn1"
+	"os"
+	"path/filepath"
+)
+
+func main() {
+	seed := bytes.Repeat([]byte{7}, 32)
+	ec, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	rsaKey, _ := rsa.GenerateKey(rand.Reader, 2048)
+	keys := map[string]crypto.Signer{"ed25519": ed25519.NewKeyFromSeed(seed), "p256": ec, "rsa": rsaKey}
+	for name, params := range map[string]mldsa.Parameters{"mldsa44": mldsa.MLDSA44(), "mldsa65": mldsa.MLDSA65(), "mldsa87": mldsa.MLDSA87()} {
+		key, err := mldsa.NewPrivateKey(params, seed)
+		if err != nil {
+			panic(err)
+		}
+		keys[name] = key
+	}
+	password := asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 9, 7}
+	for name, key := range keys {
+		der, err := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{
+			Subject:  pkix.Name{CommonName: "go", Organization: []string{"Org"}},
+			DNSNames: []string{"go.example"},
+			Attributes: []pkix.AttributeTypeAndValueSET{{Type: password,
+				Value: [][]pkix.AttributeTypeAndValue{{{Type: password, Value: "secret"}}}}},
+		}, key)
+		if err != nil {
+			panic(err)
+		}
+		if err := os.WriteFile(filepath.Join(os.Args[1], "go-"+name+"-attrs.csr.der"), der, 0o644); err != nil {
+			panic(err)
+		}
+	}
+}

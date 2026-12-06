@@ -142,15 +142,20 @@ const BOUND: u32 = 10;
 /// of them.
 const RUNS: usize = 15;
 
-/// How many rounds a test may take to find the machine quiet. A test stops
+/// How long a test may go on looking for a quiet machine. A test stops
 /// after the first round in which every hostile ClientHello is within its
-/// bound, and fails only if none of its rounds is: a busy machine slows
-/// some runs, or a stretch of a second or two, but not every run of every
-/// round, while work that grows faster than the ClientHello stays over the
-/// bound in each. A round of the quadratic parser the bound guards against
-/// takes three to seven seconds here, so a failing test takes half a
-/// minute to a minute.
-const ROUNDS: usize = 8;
+/// bound, and fails only when [`MIN_ROUNDS`] rounds have run, and this
+/// long, with none in bound: a busy machine slows some runs, or a stretch
+/// of seconds, but not every run of every round for this long, while work
+/// that grows faster than the ClientHello stays over the bound in each. A
+/// round of a normal and a hostile ClientHello takes milliseconds, so a
+/// loaded machine gets hundreds of rounds; a round of the quadratic parser
+/// the bound guards against takes three to seven seconds here, so it fails
+/// after its eight rounds, in half a minute to a minute.
+const PATIENCE: Duration = Duration::from_secs(20);
+
+/// The fewest rounds a test runs before it may fail.
+const MIN_ROUNDS: usize = 8;
 
 /// Held while a cost test times, so that the cost tests, which run in
 /// parallel threads of one process, do not slow one another.
@@ -159,7 +164,8 @@ static TIMING: std::sync::Mutex<()> = std::sync::Mutex::new(());
 /// Times a fresh server answering `normal` and each of `hostile`, in
 /// interleaved runs after one untimed answer of each, round after round
 /// until every hostile ClientHello's fastest time is under its bound times
-/// the normal one's, or [`ROUNDS`] rounds have run. It prints what each
+/// the normal one's, or [`MIN_ROUNDS`] rounds and [`PATIENCE`] have gone
+/// by. It prints what each
 /// cost and checks the bounds.
 fn check_bounds(config: &Arc<ServerConfig>, normal: &[u8], hostile: &[(String, Vec<u8>, u32)]) {
     let _alone = TIMING
@@ -178,7 +184,11 @@ fn check_bounds(config: &Arc<ServerConfig>, normal: &[u8], hostile: &[(String, V
             .zip(fastest)
             .all(|((_, _, bound), &time)| time < fastest_normal * *bound)
     };
-    while rounds < ROUNDS && (rounds == 0 || !within(fastest_normal, &fastest)) {
+    let started = Instant::now();
+    while rounds == 0
+        || (!within(fastest_normal, &fastest)
+            && (rounds < MIN_ROUNDS || started.elapsed() < PATIENCE))
+    {
         for _ in 0..RUNS {
             fastest_normal = fastest_normal.min(answer_time(config, normal));
             for ((_, hello, _), best) in hostile.iter().zip(&mut fastest) {
@@ -189,7 +199,7 @@ fn check_bounds(config: &Arc<ServerConfig>, normal: &[u8], hostile: &[(String, V
     }
     for ((name, hello, bound), &time) in hostile.iter().zip(&fastest) {
         std::eprintln!(
-            "{name}, {} bytes: {time:?}, {:.1} times a normal ClientHello, {} bytes: {fastest_normal:?} ({rounds} of {ROUNDS} rounds)",
+            "{name}, {} bytes: {time:?}, {:.1} times a normal ClientHello, {} bytes: {fastest_normal:?} ({rounds} rounds)",
             hello.len(),
             time.as_secs_f64() / fastest_normal.as_secs_f64(),
             normal.len()

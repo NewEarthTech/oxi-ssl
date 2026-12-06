@@ -169,18 +169,22 @@ impl Revocation for NoRevocation {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct VerifiedPath {
     certificates: Vec<Certificate>,
+    anchor: usize,
     policies: Vec<ObjectIdentifier>,
 }
 
 impl VerifiedPath {
-    /// The path, the target first and the trust anchor last.
+    /// The path, the target first: up to the trust anchor, or, under
+    /// [`VerifyOptions::partial_chain`] with a target the store holds,
+    /// from that target, the trust anchor, as far as its issuers go.
     pub fn certificates(&self) -> &[Certificate] {
         &self.certificates
     }
 
-    /// The trust anchor the path ends in.
+    /// The trust anchor: the path's last certificate, or under
+    /// [`VerifyOptions::partial_chain`] the target the store holds.
     pub fn anchor(&self) -> Option<&Certificate> {
-        self.certificates.last()
+        self.certificates.get(self.anchor)
     }
 
     /// The user_constrained_policy_set (RFC 9618 section 5.5): the policies
@@ -284,11 +288,53 @@ pub fn verify_report_with(
     let mut builder = builder::Builder::new(target, intermediates, store, options);
     let search = Search::run(&mut builder, options, revocation);
     let result = search.result(&builder);
-    let (path, events, policies) = search.replay(&mut builder, options, revocation, continuation);
+    let replayed = search.replay(&mut builder, options, revocation, continuation);
     VerifyReport {
-        chain: builder.chain(&path),
-        events,
-        policies,
+        chain: builder.chain(&replayed.path).0,
+        events: replayed.events,
+        crl_paths: replayed.crl_paths,
+        policies: replayed.policies,
+        result,
+    }
+}
+
+/// The options a CRL issuer's own path is validated with: `options` with
+/// revocation checking only under [`CrlCheck::All`], and without
+/// `extended_crl`, a purpose or reference identities.
+fn crl_path_options(options: &VerifyOptions) -> VerifyOptions {
+    let mut nested = options.clone();
+    if nested.crl_check != CrlCheck::All {
+        nested.crl_check = CrlCheck::Off;
+    }
+    nested.extended_crl = false;
+    nested.purpose = None;
+    nested.identities.clear();
+    nested
+}
+
+/// The report on a CRL issuer's own path, validated as
+/// [`crl_issuer_path`] validates it, under `continuation` and within
+/// `budget`: the work left, which the report does not charge, so a report
+/// reaches the failures the verification it is part of found.
+pub(crate) fn crl_issuer_report(
+    issuer: &Certificate,
+    intermediates: &[Certificate],
+    store: &TrustStore,
+    options: &VerifyOptions,
+    continuation: Continuation,
+    budget: u64,
+) -> VerifyReport {
+    let nested = crl_path_options(options);
+    let mut builder = builder::Builder::new(issuer, intermediates, store, &nested);
+    builder.ledger.budget = work::Budget::with_limit(budget);
+    let search = Search::run(&mut builder, &nested, &NoRevocation);
+    let result = search.result(&builder);
+    let replayed = search.replay(&mut builder, &nested, &NoRevocation, continuation);
+    VerifyReport {
+        chain: builder.chain(&replayed.path).0,
+        events: replayed.events,
+        crl_paths: replayed.crl_paths,
+        policies: replayed.policies,
         result,
     }
 }
@@ -307,13 +353,7 @@ pub(crate) fn crl_issuer_path(
     options: &VerifyOptions,
     budget: u64,
 ) -> (Option<Vec<u8>>, u64) {
-    let mut nested = options.clone();
-    if nested.crl_check != CrlCheck::All {
-        nested.crl_check = CrlCheck::Off;
-    }
-    nested.extended_crl = false;
-    nested.purpose = None;
-    nested.identities.clear();
+    let nested = crl_path_options(options);
     let mut builder = builder::Builder::new(issuer, intermediates, store, &nested);
     builder.ledger.budget = work::Budget::with_limit(budget);
     let search = Search::run(&mut builder, &nested, &NoRevocation);
@@ -403,12 +443,10 @@ impl Search {
     /// path's failure; or why the first branch stopped short.
     fn result(&self, builder: &builder::Builder<'_>) -> Result<VerifiedPath, VerifyError> {
         if let Some((path, sets, _)) = &self.verified {
+            let (chain, anchor) = builder.chain(path);
             return Ok(VerifiedPath {
-                certificates: builder
-                    .chain(path)
-                    .into_iter()
-                    .map(|entry| entry.certificate)
-                    .collect(),
+                certificates: chain.into_iter().map(|entry| entry.certificate).collect(),
+                anchor,
                 policies: sets.user.iter().map(|valid| valid.policy.clone()).collect(),
             });
         }
@@ -441,14 +479,20 @@ impl Search {
         options: &VerifyOptions,
         revocation: &dyn Revocation,
         continuation: Continuation,
-    ) -> (Vec<usize>, Vec<VerifyEvent>, Option<PolicySets>) {
+    ) -> Replayed {
+        let replayed = |path, events, policies| Replayed {
+            path,
+            events,
+            crl_paths: Vec::new(),
+            policies,
+        };
         if let Some((path, sets, events)) = self.verified {
-            return (path, events, Some(sets));
+            return replayed(path, events, Some(sets));
         }
         if self.exhausted {
             return match self.limit {
-                Some(attempt) => (attempt.path, attempt.events, None),
-                None => (
+                Some(attempt) => replayed(attempt.path, attempt.events, None),
+                None => replayed(
                     vec![0],
                     vec![VerifyEvent::Failed(VerifyError::new(
                         VerifyErrorKind::WorkLimitExceeded,
@@ -460,7 +504,7 @@ impl Search {
         }
         let (path, budget, top, first) = match (self.first_failure, self.dead_end) {
             (Some(attempt), _) if continuation == Continuation::Stop => {
-                return (attempt.path, attempt.events, None);
+                return replayed(attempt.path, attempt.events, None);
             }
             (Some(attempt), _) => (attempt.path, attempt.budget, validate::Top::Anchor, None),
             (None, Some(dead_end)) => {
@@ -473,7 +517,7 @@ impl Search {
             }
             (None, None) => {
                 let error = VerifyError::new(VerifyErrorKind::UnableToGetIssuerCertLocally, 0);
-                return (vec![0], vec![VerifyEvent::Failed(error)], None);
+                return replayed(vec![0], vec![VerifyEvent::Failed(error)], None);
             }
         };
         let mut events = Vec::new();
@@ -481,13 +525,28 @@ impl Search {
         if let Some(error) = first
             && sink.fail(error).is_err()
         {
-            return (path, events, None);
+            return replayed(path, events, None);
         }
         builder.ledger.budget = work::Budget::with_limit(budget);
         validate::validate(builder.path(&path), options, revocation, top, &mut sink).ok();
         let policies = sink.policies();
-        (path, events, policies)
+        let crl_paths = sink.crl_paths();
+        Replayed {
+            path,
+            events,
+            crl_paths,
+            policies,
+        }
     }
+}
+
+/// What [`Search::replay`] gives a report: the path, its events, the
+/// reports on CRL issuers' paths that failed, and the policy sets.
+struct Replayed {
+    path: Vec<usize>,
+    events: Vec<VerifyEvent>,
+    crl_paths: Vec<(usize, VerifyReport)>,
+    policies: Option<PolicySets>,
 }
 
 /// The extensions oxi-ssl processes when they are critical. Others marked
