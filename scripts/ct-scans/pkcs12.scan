@@ -1,0 +1,27 @@
+# PKCS #12 (oxi_ssl_pkcs::pkcs12): the secret code a PKCS #12 file runs
+# besides the hashes, HMAC, PBKDF2, and the ciphers. The password is taken
+# to the BMPString of RFC 7292, appendix B.1, by a branch-free UTF-8
+# decoder and an oblivious compaction, and back to the legacy form OpenSSL
+# retries; appendix B's derivation repeats it into its input and adds each
+# output block to that input; the MAC is compared with what the file holds;
+# and a Triple DES plaintext's padding is checked. Every root is kept out
+# of line and not generic. The derivation's hashing runs through
+# oxi_ssl_hash::Hasher, which no scan roots yet, so it is not rooted here:
+# its loop bounds are the iteration count and the output length. The
+# lengths of the password, the salt, and the output are public, and so is
+# the length of the BMPString, which the characters decide and the
+# derivation's work shows: cut_units and cut_bytes, the public functions,
+# truncate the encoding to it without reading a byte, and nothing else uses
+# it.
+package oxi-ssl-pkcs
+scope oxi-ssl-pkcs/src/pkcs12/
+strict-calls
+public cut_units
+public cut_bytes
+root 6pkcs128password10code_units:password.0
+root 6pkcs128password7compact:slots.0
+root 6pkcs128password14latin1_as_utf8:password.0
+root 6pkcs123kdf12salted_input:password.0
+root 6pkcs123kdf12add_one_plus:block.0,chain.0
+root 6pkcs123mac10macs_equal:computed.0,stored.0
+root 6pkcs126scheme12unpadded_len:plaintext.0

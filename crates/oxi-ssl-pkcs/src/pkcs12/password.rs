@@ -131,13 +131,31 @@ fn code_units(password: &[u8]) -> Zeroizing<Vec<u16>> {
     }
     valid &= remaining.ct_eq(&0);
     compact(&mut slots);
-    let units = u64::conditional_select(&(len as u64), &count, valid) as usize;
-    let mut out = Zeroizing::new(Vec::with_capacity(units));
-    for (slot, &byte) in slots.iter().zip(password).take(units) {
-        let unit = u16::conditional_select(&u16::from(byte), &(*slot as u16), valid);
-        out.push(unit);
+    // Every position a UTF-16 unit could take, the unit when the bytes are
+    // UTF-8 and the byte when they are not; then the cut to the length.
+    let mut out = Zeroizing::new(vec![0u16; len]);
+    for ((unit, slot), &byte) in out.iter_mut().zip(slots.iter()).zip(password) {
+        *unit = u16::conditional_select(&u16::from(byte), &(*slot as u16), valid);
     }
+    cut_units(
+        &mut out,
+        u64::conditional_select(&(len as u64), &count, valid),
+    );
     out
+}
+
+/// Shortens `units` to `len`: the one place the encoding's length, which the
+/// characters decide and the key derivation's work shows, decides anything.
+/// It reads no unit, and `scripts/ct-scans/pkcs12.scan` names it public.
+#[inline(never)]
+fn cut_units(units: &mut Vec<u16>, len: u64) {
+    units.truncate(usize::try_from(len).unwrap_or(usize::MAX));
+}
+
+/// [`cut_units`] for the bytes of [`latin1_as_utf8`].
+#[inline(never)]
+fn cut_bytes(bytes: &mut Vec<u8>, len: u64) {
+    bytes.truncate(usize::try_from(len).unwrap_or(usize::MAX));
 }
 
 /// The BMPString form of `password`, with its two-byte zero terminator, that
@@ -159,7 +177,9 @@ pub(crate) fn bmp(password: Option<&[u8]>) -> Zeroizing<Vec<u8>> {
 /// The password OpenSSL tries after a MAC fails to verify, so that it reads
 /// files from versions before 1.1.0, which took the password's bytes as ISO
 /// 8859-1: each byte read as a Latin-1 character and written as UTF-8. For
-/// a password that is all ASCII it is the password itself.
+/// a password that is all ASCII it is the password itself. Kept out of line
+/// so that a constant-time scan can start at it.
+#[inline(never)]
 pub(crate) fn latin1_as_utf8(password: &[u8]) -> Zeroizing<Vec<u8>> {
     let len = password.len();
     let mut slots = Zeroizing::new(vec![0u64; 2 * len]);
@@ -174,10 +194,11 @@ pub(crate) fn latin1_as_utf8(password: &[u8]) -> Zeroizing<Vec<u8>> {
         count += u64::from(high.unwrap_u8());
     }
     compact(&mut slots);
-    let mut out = Zeroizing::new(Vec::with_capacity(count as usize));
-    for slot in slots.iter().take(count as usize) {
-        out.push(*slot as u8);
+    let mut out = Zeroizing::new(vec![0u8; 2 * len]);
+    for (byte, slot) in out.iter_mut().zip(slots.iter()) {
+        *byte = *slot as u8;
     }
+    cut_bytes(&mut out, count);
     out
 }
 

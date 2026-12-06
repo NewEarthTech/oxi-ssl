@@ -24,7 +24,8 @@ pub(crate) const ID_MAC: u8 = 3;
 /// `password` is the BMPString form, already terminated ([`super::password::bmp`]).
 /// Every buffer that holds the password or a block of output is wiped on
 /// drop, the hash state lives on the heap, and no branch, loop bound, or
-/// index depends on a secret byte.
+/// index depends on a secret byte: the hash's result is not looked at,
+/// since its length is the hash's own.
 ///
 /// Returns `None` for an extendable-output hash, which has no fixed output.
 pub(crate) fn derive(
@@ -40,26 +41,17 @@ pub(crate) fn derive(
     }
     let block = digest.block_len();
     let mut chain = Zeroizing::new(vec![0u8; digest.output_len()]);
-    let salt_len = block * salt.len().div_ceil(block);
-    let password_len = block * password.len().div_ceil(block);
-    let mut input = Zeroizing::new(vec![0u8; salt_len + password_len]);
-    let (salt_part, password_part) = input.split_at_mut(salt_len);
-    for (byte, &from) in salt_part.iter_mut().zip(salt.iter().cycle()) {
-        *byte = from;
-    }
-    for (byte, &from) in password_part.iter_mut().zip(password.iter().cycle()) {
-        *byte = from;
-    }
+    let mut input = salted_input(block, password, salt);
     let diversifier = vec![id; block];
     let mut hasher = Box::new(Hasher::new(digest));
     let mut blocks = out.chunks_mut(chain.len()).peekable();
     while let Some(out_block) = blocks.next() {
         hasher.update(&diversifier);
         hasher.update(&input);
-        hasher.finalize_into(&mut chain).ok()?;
+        let _ = hasher.finalize_into(&mut chain);
         for _ in 1..iterations {
             hasher.update(&chain);
-            hasher.finalize_into(&mut chain).ok()?;
+            let _ = hasher.finalize_into(&mut chain);
         }
         out_block.copy_from_slice(&chain[..out_block.len()]);
         if blocks.peek().is_some() {
@@ -71,9 +63,29 @@ pub(crate) fn derive(
     Some(())
 }
 
+/// I = S || P of appendix B.2, steps 2 to 4: the salt and the password each
+/// repeated to a whole number of `block`-byte blocks, in a wiped buffer.
+/// Kept out of line so that a constant-time scan can start at it.
+#[inline(never)]
+fn salted_input(block: usize, password: &[u8], salt: &[u8]) -> Zeroizing<Vec<u8>> {
+    let salt_len = block * salt.len().div_ceil(block);
+    let password_len = block * password.len().div_ceil(block);
+    let mut input = Zeroizing::new(vec![0u8; salt_len + password_len]);
+    let (salt_part, password_part) = input.split_at_mut(salt_len);
+    for (byte, &from) in salt_part.iter_mut().zip(salt.iter().cycle()) {
+        *byte = from;
+    }
+    for (byte, &from) in password_part.iter_mut().zip(password.iter().cycle()) {
+        *byte = from;
+    }
+    input
+}
+
 /// Step 6C of appendix B.2: `block = (block + B + 1) mod 2^(8v)`, with B the
 /// hash output repeated to the block's length, both read big-endian. The
-/// carry runs through every byte whatever the values.
+/// carry runs through every byte whatever the values. Kept out of line so
+/// that a constant-time scan can start at it.
+#[inline(never)]
 fn add_one_plus(block: &mut [u8], chain: &[u8]) {
     let mut carry = 1u16;
     let repeated = chain.iter().cycle().take(block.len());
