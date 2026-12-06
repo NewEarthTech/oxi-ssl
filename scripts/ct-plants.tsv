@@ -13,8 +13,15 @@
 # file (under crates/), mode, occurrence, anchor: the plant goes before or
 #   after the occurrence-th line holding the anchor; "raw" modes insert
 #   the statement as written, the others `if (EXPR) == 0x5a { black_box }`.
+#   An anchor must match one line of the file, unless the row says which it
+#   means in an optional column.
+# options (optional, each `KEY: VALUE`): `in: NAME`, the one function of
+#   the file whose body holds the anchor, where the occurrence is counted;
+#   `hits: N`, how many lines of the file hold the anchor, so that one more
+#   is an error; `check: TEXT`, what the finding at the plant must say
+#   (scripts/ct-plants-checks.tsv, one plant per check of ct-taint.py).
 #
-# id	scan	owner	file	mode	occurrence	anchor	expr
+# id	scan	owner	file	mode	occurrence	anchor	expr	options
 R1	rand	rand	oxi-ssl-rand/src/ctr_drbg.rs	after	1	block_cipher_df(parts, &mut seed_material)?;	seed_material[0]
 R2	rand	rand	oxi-ssl-rand/src/ctr_drbg.rs	after	1	update(key, v, &seed_material);	seed_material[1]
 R3	rand	rand	oxi-ssl-rand/src/ctr_drbg.rs	after	1	chunk.copy_from_slice(&used.as_flattened()[..chunk.len()]);	used[0][0]
@@ -59,12 +66,12 @@ P45	ml-dsa	pkey	oxi-ssl-pkey/src/ml_dsa/internal.rs	after	1	let cs2 = inverse_nt
 P50	slh-dsa	pkey	oxi-ssl-pkey/src/slh_dsa/scheme.rs	after	1	suite.prf(sk_adrs, sk_seed, out);	out[0]
 P51	slh-dsa	pkey	oxi-ssl-pkey/src/slh_dsa/suite.rs	after	1	self.one_block(adrs, words(sk_seed), &mut state);	state[0][0] as u8
 P52	slh-dsa	pkey	oxi-ssl-pkey/src/slh_dsa/suite.rs	after	1	mac.finalize_into(&mut tag);	(**tag).as_ref()[0]
-P53	slh-dsa-keys	pkey	oxi-ssl-pkey/src/slh_dsa/mod.rs	after	1	let addrnd = self.draw(rng, &mut addrnd)?;	self.bytes[0]
+P53	slh-dsa-keys	pkey	oxi-ssl-pkey/src/slh_dsa/mod.rs	after	1	let addrnd = self.draw(rng, &mut addrnd)?;	self.bytes[0]	in: sign_dyn
 RSA1	rsa	pkey/rsa	oxi-ssl-pkey/src/rsa/oaep.rs	after	1	let mut em = self.rsadp(c, r, r_inv)?;	em[0]
 RSA2	-	pkey/rsa	oxi-ssl-pkey/src/rsa/primitive.rs	after	1	let r = n.to_residue(&Uint::from_be_bytes(&bytes));	bytes[0]
 RSA3	rsa	pkey/rsa	oxi-ssl-pkey/src/rsa/rsaes_pkcs1v15.rs	after	1	let len = implicit_rejection(self, padded, &mut em);	em[0]
 RSA4	rsa	pkey/rsa	oxi-ssl-pkey/src/rsa/ct.rs	after	1	) -> Result<Zeroizing<Vec<u8>>, Error> {	em[0]
-RSA5	rsa	pkey/rsa	oxi-ssl-pkey/src/rsa/rsaes_pkcs1v15.rs	after	2	let mut em = self.rsadp(c, r, r_inv)?;	em[0]
+RSA5	rsa	pkey/rsa	oxi-ssl-pkey/src/rsa/rsaes_pkcs1v15.rs	after	1	let mut em = self.rsadp(c, r, r_inv)?;	em[0]	in: decrypt_pkcs1v15_explicit_rejection_blinded
 B1	rsa-bignum	bignum	oxi-ssl-bignum/src/gcd.rs	after	1	let mut inverse = Uint::zero(m.nlimbs());	self.as_limbs()[0] as u8
 B2	rsa-bignum	bignum	oxi-ssl-bignum/src/uint.rs	after	1	pub fn write_be_bytes(&self, out: &mut [u8]) -> Result<(), Error> {	self.as_limbs()[0] as u8
 B3	rsa-bignum	bignum	oxi-ssl-bignum/src/monty.rs	after	1	let window = window_for(64 * exp.nlimbs());	exp.as_limbs()[0] as u8
@@ -74,8 +81,8 @@ H1	kdfs	hash	oxi-ssl-hash/src/hkdf.rs	after	1	mac.rekey(salt);	ikm.first().copie
 H2	kdfs	hash	oxi-ssl-hash/src/hkdf.rs	after	1	mac.rekey(prk);	prk.first().copied().unwrap_or(0)
 H3	kdfs	hash	oxi-ssl-hash/src/pbkdf2.rs	after	1	mac.rekey(password);	password.first().copied().unwrap_or(0)
 H4	kdfs	hash	oxi-ssl-hash/src/bytes_to_key.rs	after	1	let mut state = D::default();	password.first().copied().unwrap_or(0)
-H5	kmac-hmac	hash	oxi-ssl-hash/src/hmac.rs	after	1	let states = &mut *self.states;	key.first().copied().unwrap_or(0)
-H6	kmac-hmac	hash	oxi-ssl-hash/src/hmac.rs	after	1	states.running.finalize_into(out);	out.as_ref()[0]
+H5	kmac-hmac	hash	oxi-ssl-hash/src/hmac.rs	after	1	let states = &mut *self.states;	key.first().copied().unwrap_or(0)	in: rekey
+H6	kmac-hmac	hash	oxi-ssl-hash/src/hmac.rs	after	1	states.running.finalize_into(out);	out.as_ref()[0]	in: finish_into
 H7	kmac-hmac	hash	oxi-ssl-hash/src/hmac.rs	after	1	*state = D::default();	key.first().copied().unwrap_or(0)
 H8	hash-cores	hash	oxi-ssl-hash/src/sha2.rs	after	1	fn compress256(h: &mut [[u32; 1]; 8], block: &[u8; 64]) {	block[0]
 H9	hash-cores	hash	oxi-ssl-hash/src/sha2.rs	after	1	fn rounds512(h: &mut [u64; 8], w: &mut [u64; 16]) {	w[0] as u8
@@ -89,9 +96,9 @@ S1	symm-aes-modes	symm	oxi-ssl-symm/src/cbc.rs	after	1	cipher.decrypt_blocks(&mu
 S2	-	symm	oxi-ssl-symm/src/cbc.rs	after	1	let (valid, pad) = padding_length(&*self.held);	self.held[15]
 S3	symm-aes-modes	symm	oxi-ssl-symm/src/cbc.rs	after	1	let len = block.len() as u8;	pad
 S5	symm-aes-modes	symm	oxi-ssl-symm/src/ctr.rs	after	1	cipher.encrypt_blocks(blocks);	blocks[0][0]
-S6	symm-cores	symm	oxi-ssl-symm/src/aes.rs	after	1	expand_key(key, &mut words[..4 * N]);	words[0][0]
+S6	symm-cores	symm	oxi-ssl-symm/src/aes.rs	after	1	expand_key(key, &mut words[..4 * N]);	words[0][0]	hits: 2
 A1	symm-ciphers	symm	oxi-ssl-symm/src/gcm.rs	after	1	self.cipher.encrypt_blocks(&mut blocks[..count]);	blocks[1][0]
-A2	symm-ciphers	symm	oxi-ssl-symm/src/ccm.rs	after	1	check_lengths(nonce.len(), tag.len(), buffer.len())?;	buffer.first().copied().unwrap_or(0)
+A2	symm-ciphers	symm	oxi-ssl-symm/src/ccm.rs	after	1	check_lengths(nonce.len(), tag.len(), buffer.len())?;	buffer.first().copied().unwrap_or(0)	in: encrypt_in_place_detached
 K1	-	pkcs	oxi-ssl-pkcs/src/encrypted.rs	before	1	Aes::new(&key).map_err(|_| Error::UnsupportedEncryption)	key[0]
 K2	-	pkcs	oxi-ssl-pkcs/src/encrypted.rs	after	1	.update(ciphertext, &mut plaintext);	plaintext.first().copied().unwrap_or(0)
 K3	-	pkcs	oxi-ssl-pkcs/src/ec_der.rs	after	1	out.extend_from_slice(tail);	tail.first().copied().unwrap_or(0)
@@ -102,7 +109,7 @@ T2	-	tls	oxi-ssl-tls/src/key_schedule.rs	after	1	self.expand_label(label, contex
 T4	-	tls	oxi-ssl-tls/src/record.rs	after	1	fn read_inner_plaintext(inner: &[u8]) -> Result<(ContentType, usize), Error> {	inner.first().copied().unwrap_or(0)
 T5	-	tls	oxi-ssl-tls/src/resumption.rs	before	1	Self::decode(CipherSuite::from_code(code)?, &body)	body.first().copied().unwrap_or(0)
 T6	-	tls	oxi-ssl-tls/src/resumption.rs	after	1	secret.copy_from_slice(psk);	psk[0]
-T7	-	tls	oxi-ssl-tls/src/group.rs	after	1	.copy_from_slice(kem_secret.as_bytes());	secret.as_bytes()[0]
+T7	-	tls	oxi-ssl-tls/src/group.rs	after	1	.copy_from_slice(kem_secret.as_bytes());	secret.as_bytes()[0]	in: complete
 T8	-	tls	oxi-ssl-tls/src/resumption.rs	after	1	let filled = rng.fill_bytes(&mut drawn);	drawn[NAME_LEN]
 T9	-	tls	oxi-ssl-tls/src/key_schedule.rs	after	1	mac.finalize_into(&mut tag);	tag.as_ref()[0]
 C1	tls-resumption	tls	oxi-ssl-tls/src/key_schedule.rs	rawbefore	1	computed.ct_eq(received)	core::hint::black_box(computed == received);
@@ -110,10 +117,10 @@ C2	clean	pkcs	oxi-ssl-pkcs/src/encrypted.rs	rawafter	1	let pad = last[BLOCK_SIZE
 C3	tls-resumption	tls	oxi-ssl-tls/src/key_schedule.rs	rawbefore	1	computed.ct_eq(received)	if computed == received { core::hint::black_box(()); }
 C4	kdfs	hash	oxi-ssl-hash/src/hkdf.rs	rawafter	1	mac.absorb(ikm);	core::hint::black_box(ikm == salt);
 X1	rand	rand	oxi-ssl-rand/src/ctr_drbg.rs	rawafter	1	key.encrypt_blocks(&mut temp);	key.encrypt_block(&mut temp[0]);
-H16	hash	hash	oxi-ssl-hash/src/block.rs	after	1	let filled = public_counter(&self.filled);	data.first().copied().unwrap_or(0)
-H17	hash	hash	oxi-ssl-hash/src/block.rs	after	2	let filled = public_counter(&self.filled);	self.block[0]
-H18	hash	hash	oxi-ssl-hash/src/keccak.rs	after	1	let offset = public_counter(&self.offset);	data.first().copied().unwrap_or(0)
+H16	hash	hash	oxi-ssl-hash/src/block.rs	after	1	let filled = public_counter(&self.filled);	data.first().copied().unwrap_or(0)	in: update
+H17	hash	hash	oxi-ssl-hash/src/block.rs	after	1	let filled = public_counter(&self.filled);	self.block[0]	in: finish
+H18	hash	hash	oxi-ssl-hash/src/keccak.rs	after	1	let offset = public_counter(&self.offset);	data.first().copied().unwrap_or(0)	in: absorb
 H19	hash	hash	oxi-ssl-hash/src/keccak.rs	after	1	let mut offset = public_counter(&self.offset);	self.state[0] as u8
 H20	hash	hash	oxi-ssl-hash/src/blake2.rs	after	1	let filled = crate::counter::public_counter(&self.filled);	data.first().copied().unwrap_or(0)
-C5	clean	hash	oxi-ssl-hash/src/block.rs	rawafter	1	let filled = public_counter(&self.filled);	if filled == 0x5a { core::hint::black_box(()); }
+C5	clean	hash	oxi-ssl-hash/src/block.rs	rawafter	1	let filled = public_counter(&self.filled);	if filled == 0x5a { core::hint::black_box(()); }	in: update
 D1	draws	pkey	oxi-ssl-pkey/src/ed25519.rs	rawafter	1	const DOM2_PREFIX: &[u8; 32] = b"SigEd25519 no Ed25519 collisions";	pub fn planted_draw(rng: &mut impl Rng) -> u8 { let mut byte = [0u8; 1]; let _ = rng.fill_bytes(&mut byte); byte[0] }

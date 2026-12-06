@@ -11,12 +11,8 @@
 # result. CT11 and CT12 are constant-time: a select through subtle and an
 # XOR fold.
 #
-# The columns are those of scripts/ct-plants.tsv. After them, a row may
-# carry optional columns, each `KEY: VALUE`: `in: NAME`, the function that
-# holds the anchor, where the occurrence is counted; `hits: N`, how many
-# lines of the file hold the anchor; `check: TEXT`, what the finding at the
-# plant must say. An anchor must match one line unless the row has `in:` or
-# `hits:`.
+# The columns, the optional ones included, are those of
+# scripts/ct-plants.tsv.
 #
 # id	scan	owner	file	mode	occurrence	anchor	expr	options
 CT1	kdfs	scanner	oxi-ssl-hash/src/hkdf.rs	rawafter	1	mac.absorb(ikm);	core::hint::black_box(core::hint::black_box(&[0u8; 256])[usize::from(ikm.first().copied().unwrap_or(0))]);	check: load from a secret address
