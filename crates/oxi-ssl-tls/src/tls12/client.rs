@@ -63,8 +63,10 @@ use crate::{
     Tls12CipherSuite, TranscriptHash,
 };
 
-/// How long a client keeps a session the server gave no lifetime for:
-/// OpenSSL's default session timeout, two hours (SSL_CTX_set_timeout(3)).
+/// How long a client keeps a session the server gave no lifetime for: two
+/// hours, the timeout both oracles give a TLS 1.2 session (`s_client`
+/// prints `Timeout : 7200 (sec)`, and `s_server`'s tickets carry the same
+/// lifetime hint).
 const DEFAULT_SESSION_LIFETIME: u32 = 7200;
 
 /// What the ClientHello offered, which a TLS 1.2 ServerHello is checked

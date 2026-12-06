@@ -12,10 +12,12 @@
 //! order, so drift in the machine falls on all classes alike. The report
 //! gives Welch's t between padding 0 and 255, between right and wrong MACs
 //! (with the difference of the means and its standard error), and the
-//! largest |t| of any class against all the others, for HMAC-SHA-1,
-//! SHA-256, and SHA-384. Records one block longer are the control: one
-//! more AES block and a quarter of a compression, about the size of the
-//! difference Lucky Thirteen times, must show.
+//! largest |t| of any class against all the others, for AES-128 with
+//! HMAC-SHA-1 and HMAC-SHA-256, AES-256 with HMAC-SHA-384, and AES-256 with
+//! HMAC-SHA-256, the pairing RSA key exchange added. Records one block
+//! longer are the control: one more AES block and a quarter of a
+//! compression, about the size of the difference Lucky Thirteen times,
+//! must show.
 
 use alloc::vec::Vec;
 use std::time::Instant;
@@ -183,6 +185,7 @@ fn cbc_timing_does_not_depend_on_the_padding_or_the_mac() {
         Tls12CipherSuite::EcdheRsaAes128CbcSha,
         Tls12CipherSuite::EcdheRsaAes128CbcSha256,
         Tls12CipherSuite::EcdheRsaAes256CbcSha384,
+        Tls12CipherSuite::RsaAes256CbcSha256,
     ] {
         let setup = Setup {
             suite,
@@ -246,8 +249,9 @@ fn cbc_timing_does_not_depend_on_the_padding_or_the_mac() {
 
 /// Single-core TLS 1.2 record throughput at 16 KiB records, sealing and
 /// opening, for every suite and record cipher, to set beside `openssl speed
-/// -elapsed -evp aes-128-gcm`, `-evp chacha20-poly1305`, `-evp aes-128-cbc`
-/// and `-hmac sha256` (their 16384-byte column). Ignored by default:
+/// -elapsed -evp aes-128-gcm`, `-evp chacha20-poly1305`, `-evp aes-128-cbc`,
+/// `-evp aes-128-ccm` and `-hmac sha256` (their 16384-byte column). Ignored
+/// by default:
 ///
 /// ```text
 /// taskset -c 3 cargo test -p oxi-ssl-tls --lib tls12_record_throughput -- --ignored --nocapture
@@ -265,6 +269,9 @@ fn tls12_record_throughput() {
         (Tls12CipherSuite::EcdheRsaAes128CbcSha, true),
         (Tls12CipherSuite::EcdheRsaAes128CbcSha256, false),
         (Tls12CipherSuite::EcdheRsaAes256CbcSha384, false),
+        (Tls12CipherSuite::RsaAes128Ccm, false),
+        (Tls12CipherSuite::RsaAes256Ccm, false),
+        (Tls12CipherSuite::RsaAes128Ccm8, false),
     ] {
         let master = MasterSecret::from_bytes(suite, &[0x44; 48]);
         let block = master

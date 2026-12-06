@@ -15,8 +15,10 @@
 //! string is seven bytes, and a random number; each round reads one of every
 //! class in a shuffled order. The report gives Welch's t of each class
 //! against the well-formed one and of the well-formed against the rest
-//! pooled, with the difference of the means. The positive control is the
-//! well-formed class plus eight SHA-256 compressions, about 2.5
+//! pooled, with the difference of the means, as dudect does for each crop
+//! of the samples: the fastest 10%, 50%, and 90% of each class, since a
+//! loaded machine stretches some readings far past the rest. The positive
+//! control is the well-formed class plus 64 SHA-256 compressions, about 20
 //! microseconds here, which must show.
 
 use alloc::vec::Vec;
@@ -41,7 +43,7 @@ enum Class {
     NoSeparator,
     ShortPadding,
     Random,
-    /// The well-formed ciphertext, and eight SHA-256 compressions more.
+    /// The well-formed ciphertext, and 64 SHA-256 compressions more.
     Control,
 }
 
@@ -178,7 +180,7 @@ fn rsa_timing_does_not_depend_on_the_padding_the_length_or_the_version() {
             let premaster = decrypt_premaster(&key, &ciphertexts[index], 0x0303, &mut blinding)
                 .expect("read without an error");
             if CLASSES[index] == Class::Control {
-                extra.update(&[0u8; 512]);
+                extra.update(&[0u8; 4096]);
             }
             let took = start.elapsed().as_nanos() as f64;
             let kept = premaster.as_bytes()[..2] == [3, 3]
@@ -192,43 +194,45 @@ fn rsa_timing_does_not_depend_on_the_padding_the_length_or_the_version() {
             samples[index].push(took);
         }
     }
-    let stats: Vec<Stats> = samples
-        .into_iter()
-        .map(|mut class| {
-            class.sort_by(f64::total_cmp);
-            class.truncate(class.len() * 9 / 10);
-            let mut stats = Stats::default();
-            class.iter().for_each(|&x| stats.add(x));
-            stats
-        })
-        .collect();
-    let well_formed = stats[0];
-    let rejected = stats[1..CLASSES.len() - 1]
-        .iter()
-        .skip(1)
-        .fold(stats[1], |acc, s| acc.merge(s));
-    std::eprintln!(
-        "RSA-2048 pre-master secret, {rounds} rounds: mean {:.0} ns, sd {:.0} ns",
-        well_formed.mean,
-        well_formed.variance().sqrt()
-    );
-    std::eprintln!(
-        "  well-formed against every rejected class pooled: t = {:.2} ({:+.0} +- {:.0} ns)",
-        well_formed.t(&rejected),
-        well_formed.mean - rejected.mean,
-        well_formed.error(&rejected)
-    );
-    let mut worst = 0.0f64;
-    for (class, s) in CLASSES.iter().zip(&stats).skip(1) {
-        let t = s.t(&well_formed);
+    for percent in [10usize, 50, 90] {
+        let stats: Vec<Stats> = samples
+            .iter()
+            .map(|class| {
+                let mut class = class.clone();
+                class.sort_by(f64::total_cmp);
+                class.truncate(class.len() * percent / 100);
+                let mut stats = Stats::default();
+                class.iter().for_each(|&x| stats.add(x));
+                stats
+            })
+            .collect();
+        let well_formed = stats[0];
+        let rejected = stats[2..CLASSES.len() - 1]
+            .iter()
+            .fold(stats[1], |acc, s| acc.merge(s));
         std::eprintln!(
-            "  {class:?} against well-formed: t = {t:.2} ({:+.0} +- {:.0} ns)",
-            s.mean - well_formed.mean,
-            s.error(&well_formed)
+            "RSA-2048 pre-master secret, {rounds} rounds, fastest {percent}%: mean {:.0} ns, sd {:.0} ns",
+            well_formed.mean,
+            well_formed.variance().sqrt()
         );
-        if *class != Class::Control {
-            worst = worst.max(t.abs());
+        std::eprintln!(
+            "  well-formed against every rejected class pooled: t = {:.2} ({:+.0} +- {:.0} ns)",
+            well_formed.t(&rejected),
+            well_formed.mean - rejected.mean,
+            well_formed.error(&rejected)
+        );
+        let mut worst = 0.0f64;
+        for (class, s) in CLASSES.iter().zip(&stats).skip(1) {
+            let t = s.t(&well_formed);
+            std::eprintln!(
+                "  {class:?} against well-formed: t = {t:.2} ({:+.0} +- {:.0} ns)",
+                s.mean - well_formed.mean,
+                s.error(&well_formed)
+            );
+            if *class != Class::Control {
+                worst = worst.max(t.abs());
+            }
         }
+        std::eprintln!("  largest |t| of a rejected class: {worst:.2}");
     }
-    std::eprintln!("  largest |t| of a rejected class: {worst:.2}");
 }
