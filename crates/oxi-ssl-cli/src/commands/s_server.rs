@@ -413,8 +413,20 @@ fn option<'a>(
         "pass" => request.pass = Some(value),
         "nocert" => request.nocert = true,
         "servername" => request.servername = Some(value),
-        "verify" => request.verify = Some((number(), false)),
-        "Verify" => request.verify = Some((number(), true)),
+        "verify" | "Verify" => {
+            let required = name == "Verify";
+            request.verify = Some((number(), required));
+            // Said as the option is read, unless -brief or -quiet came
+            // before it.
+            if !request.brief && !request.quiet {
+                let must = if required {
+                    ", must return a certificate"
+                } else {
+                    ""
+                };
+                say!(io.stderr, format!("verify depth is {}{must}", number()));
+            }
+        }
         "nameopt" => {
             std::str::from_utf8(value)
                 .ok()
@@ -666,13 +678,18 @@ fn prepare(request: &Request<'_>, io: &mut Io<'_>) -> Result<Setup, Stop> {
     if request.stateless {
         builder = builder.hello_retry_cookie(true);
     }
-    let config = if settings.versions.is_empty() {
-        None
-    } else {
-        Some(Arc::new(builder.build().map_err(|_| {
+    // With no certificate, the library serves the TLS 1.2 PSK suites
+    // alone; a server that has no pre-shared key either, or only TLS 1.3,
+    // listens and fails each handshake, as the oracle's without a suite it
+    // can use.
+    let config = match builder.build() {
+        _ if settings.versions.is_empty() => None,
+        Ok(config) => Some(Arc::new(config)),
+        Err(_) if request.nocert => None,
+        Err(_) => {
             say!(io.stderr, "Error setting up the TLS server");
-            Stop(1)
-        })?))
+            return Err(Stop(1));
+        }
     };
     Ok(Setup {
         config,
@@ -830,18 +847,13 @@ fn connection(
         Output::Full => full_lines(&connection, &offer, &setup.settings, io),
         Output::Quiet => {}
     }
-    early_data(&mut connection, io);
+    let early = early_data(&mut connection);
     if request.www {
-        return www(
-            request,
-            &mut connection,
-            link,
-            &offer,
-            verdict.as_ref(),
-            counters,
-            io,
-        );
+        // The 0-RTT data starts the request, which the page answers.
+        let page = status_page(request, &connection, &offer, verdict.as_ref(), counters);
+        return www(request, &mut connection, link, &page, early, io);
     }
+    let _ = io.stdout.write_all(&early);
     exchange(request, &mut connection, link, io)
 }
 
@@ -854,16 +866,18 @@ fn closed_with_error(output: Output, io: &mut Io<'_>) {
     }
 }
 
-/// The 0-RTT data the client sent, on stdout, as the oracle prints it.
-fn early_data(connection: &mut Connection, io: &mut Io<'_>) {
+/// The 0-RTT data the client sent, which the oracle prints on stdout.
+fn early_data(connection: &mut Connection) -> Vec<u8> {
+    let mut early = Vec::new();
     let mut buffer = vec![0u8; input::CHUNK];
     loop {
         let read = connection.read_early_data(&mut buffer);
         if read == 0 {
             break;
         }
-        let _ = io.stdout.write_all(buffer.get(..read).unwrap_or_default());
+        early.extend_from_slice(buffer.get(..read).unwrap_or_default());
     }
+    early
 }
 
 /// `-brief`'s lines about the connection, on stderr.
@@ -1231,18 +1245,17 @@ fn finish_quietly(output: Output, io: &mut Io<'_>, ended: Ended) -> Ended {
     ended
 }
 
-/// `-www`: reads the request and answers `GET /` with a status page.
+/// `-www`: reads the request, after what `received` holds, and answers
+/// `GET /` with the status `page`.
 fn www(
     request: &Request<'_>,
     connection: &mut Connection,
     link: &mut Link<'_>,
-    offer: &Offer,
-    verdict: Option<&Verdict>,
-    counters: &Counters,
+    page: &[u8],
+    mut received: Vec<u8>,
     io: &mut Io<'_>,
 ) -> Ended {
     let output = request.output();
-    let mut received = Vec::new();
     let mut buffer = vec![0u8; input::CHUNK];
     while !received.windows(2).any(|w| w == b"\n\n")
         && !received.windows(4).any(|w| w == b"\r\n\r\n")
@@ -1266,8 +1279,7 @@ fn www(
         }
     }
     if received.starts_with(b"GET ") {
-        let page = status_page(request, connection, offer, verdict, counters);
-        let _ = connection.send(&page);
+        let _ = connection.send(page);
     }
     let _ = connection.close();
     let _ = link.flush(connection);
@@ -1506,6 +1518,25 @@ mod tests {
     }
 
     fn session_at(server: &[String], host: &str, client: &[String], stdin: &[u8]) -> Session {
+        let (mut clients, server_out, server_err) =
+            sessions_at(server, host, &[(client.to_vec(), stdin.to_vec())]);
+        let (client_code, client_out, client_err) = clients.pop().unwrap_or_default();
+        Session {
+            client_code,
+            client_out,
+            client_err,
+            server_out,
+            server_err,
+        }
+    }
+
+    /// One server for each of `clients` in turn, each with its stdin; what
+    /// each client printed, then the server's stdout and stderr.
+    fn sessions_at(
+        server: &[String],
+        host: &str,
+        clients: &[(Vec<String>, Vec<u8>)],
+    ) -> (Vec<(u8, String, String)>, String, String) {
         let port = std::net::TcpListener::bind("127.0.0.1:0")
             .and_then(|listener| listener.local_addr())
             .map(|address| address.port())
@@ -1515,33 +1546,30 @@ mod tests {
             "-accept".into(),
             format!("127.0.0.1:{port}"),
             "-naccept".into(),
-            "1".into(),
+            clients.len().to_string(),
         ];
         server_args.extend_from_slice(server);
         let server_thread = std::thread::spawn(move || dispatch(&server_args, b""));
-        let mut client_args = vec![
-            "s_client".to_string(),
-            "-connect".into(),
-            format!("{host}:{port}"),
-        ];
-        client_args.extend_from_slice(client);
-        let start = std::time::Instant::now();
-        let (client_code, client_out, client_err) = loop {
-            let ran = dispatch(&client_args, stdin);
-            if ran.2.contains("connect:errno=111") && start.elapsed().as_secs() < 30 {
-                std::thread::sleep(std::time::Duration::from_millis(50));
-                continue;
-            }
-            break ran;
-        };
-        let (_, server_out, server_err) = server_thread.join().unwrap_or_default();
-        Session {
-            client_code,
-            client_out,
-            client_err,
-            server_out,
-            server_err,
+        let mut ran_clients = Vec::new();
+        for (client, stdin) in clients {
+            let mut client_args = vec![
+                "s_client".to_string(),
+                "-connect".into(),
+                format!("{host}:{port}"),
+            ];
+            client_args.extend_from_slice(client);
+            let start = std::time::Instant::now();
+            ran_clients.push(loop {
+                let ran = dispatch(&client_args, stdin);
+                if ran.2.contains("connect:errno=111") && start.elapsed().as_secs() < 30 {
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                    continue;
+                }
+                break ran;
+            });
         }
+        let (_, server_out, server_err) = server_thread.join().unwrap_or_default();
+        (ran_clients, server_out, server_err)
     }
 
     fn strings(args: &[&str]) -> Vec<String> {
@@ -1989,5 +2017,189 @@ mod tests {
             ran.client_out
         );
         assert!(ran.server_out.contains("ACCEPT\n"));
+    }
+
+    /// A scratch folder for one test.
+    fn scratch(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("oxi-ssl-{name}-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        dir
+    }
+
+    #[test]
+    fn session_files_resume_in_tls12() {
+        let dir = scratch("sessions12");
+        let file = dir.join("session.pem");
+        let path = file.to_str().unwrap_or_default();
+        let (clients, _, _) = sessions_at(
+            &server(EC, &["-brief", "-tls1_2"]),
+            "127.0.0.1",
+            &[
+                (client(EC, &["-sess_out", path]), b"".to_vec()),
+                (
+                    strings(&[
+                        "-CAfile",
+                        &fixture(&format!("self/{EC}.pem")),
+                        "-sess_in",
+                        path,
+                    ]),
+                    b"".to_vec(),
+                ),
+            ],
+        );
+        let [(first_code, _, first_err), (code, out, err)] = clients.as_slice() else {
+            panic!("two clients");
+        };
+        assert_eq!(*first_code, 0, "{first_err}");
+        // The first handshake was full, the second resumed the saved
+        // session, and printed it.
+        assert!(first_err.contains("Hash used: SHA256\n"), "{first_err}");
+        assert_eq!(*code, 0, "{err}");
+        assert!(out.contains("Reused, TLSv1.2, Cipher is "), "{out}");
+        assert!(
+            out.contains("\nSSL-Session:\n    Protocol  : TLSv1.2\n"),
+            "{out}"
+        );
+        assert!(out.contains("\n    Extended master secret: yes\n"), "{out}");
+        assert!(out.contains("\n    Master-Key: "), "{out}");
+        let saved = std::fs::read(&file).unwrap_or_default();
+        let text = crate::net::session::Session::from_pem(&saved, 0).map(|session| session.text());
+        assert!(
+            text.is_some_and(|text| text.starts_with(b"SSL-Session:\n    Protocol  : TLSv1.2\n")),
+            "{}",
+            String::from_utf8_lossy(&saved)
+        );
+        let (code, _, err) = dispatch(
+            &strings(&[
+                "s_client",
+                "-sess_in",
+                dir.join("none.pem").to_str().unwrap_or_default(),
+            ]),
+            b"",
+        );
+        assert_eq!((code, err.ends_with("none.pem\n")), (1, true), "{err}");
+        assert!(err.starts_with("Can't open session file "), "{err}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn early_data_rides_a_saved_tls13_session() {
+        let dir = scratch("early");
+        let file = dir.join("session.pem");
+        let path = file.to_str().unwrap_or_default();
+        let early = dir.join("early.txt");
+        let _ = std::fs::write(&early, b"GET / HTTP/1.0\r\n\r\n");
+        let get = b"GET / HTTP/1.0\r\n\r\n".to_vec();
+        let trust = || strings(&["-CAfile", &fixture(&format!("self/{EC}.pem")), "-ign_eof"]);
+        let mut first = trust();
+        first.extend(strings(&["-sess_out", path]));
+        let mut second = trust();
+        second.extend(strings(&[
+            "-sess_in",
+            path,
+            "-early_data",
+            early.to_str().unwrap_or_default(),
+        ]));
+        // The second client's stdin ends a request, so that a server that
+        // does not take the 0-RTT data as the request closes rather than
+        // waits.
+        let (clients, _, _) = sessions_at(
+            &server(EC, &["-www", "-tls1_3", "-early_data"]),
+            "127.0.0.1",
+            &[(first, get), (second, b"\r\n\r\n".to_vec())],
+        );
+        let [(_, first_out, _), (code, out, err)] = clients.as_slice() else {
+            panic!("two clients");
+        };
+        assert!(
+            first_out.contains("---\nPost-Handshake New Session Ticket arrived:\nSSL-Session:\n"),
+            "{first_out}"
+        );
+        assert!(
+            first_out.contains("    Max Early Data: 16384\n---\nread R BLOCK\n"),
+            "{first_out}"
+        );
+        // The page answers the 0-RTT request: the client sent nothing else.
+        assert_eq!(*code, 0, "{err}");
+        assert!(out.contains("Reused, TLSv1.3, Cipher is "), "{out}");
+        assert!(out.contains("\nEarly data was accepted\n"), "{out}");
+        assert!(out.contains("HTTP/1.0 200 ok\r\n"), "{out}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_certificate_request_reaches_the_client_lines() {
+        let verify = ["-Verify", "1", "-CAfile", &fixture("self/ed25519.pem")];
+        let mut tls12 = vec!["-tls1_2"];
+        tls12.extend(verify);
+        let ed25519 = [
+            "-cert",
+            &fixture("self/ed25519.pem"),
+            "-key",
+            &fixture("self/ed25519.key"),
+        ];
+        let ran = session(
+            &server(EC, &tls12),
+            &client(EC, &["-sigalgs", "ed25519:ecdsa_secp256r1_sha256"])
+                .into_iter()
+                .chain(strings(&ed25519))
+                .collect::<Vec<_>>(),
+            b"",
+        );
+        let requested = line(&ran.client_err, "Requested Signature Algorithms").unwrap_or_default();
+        assert!(
+            requested.starts_with("ecdsa_secp256r1_sha256:"),
+            "{}",
+            ran.client_err
+        );
+        let mut full = strings(&["-CAfile", &fixture(&format!("self/{EC}.pem"))]);
+        full.extend(strings(&ed25519));
+        full.extend(strings(&["-sigalgs", "ed25519:ecdsa_secp256r1_sha256"]));
+        let ran = session(&server(EC, &tls12), &full, b"");
+        assert_eq!(
+            line(&ran.client_out, "Client Certificate Types"),
+            Some("RSA sign, ECDSA sign"),
+            "{}",
+            ran.client_out
+        );
+        // The schemes asked for that -sigalgs leaves the client, in the
+        // server's order.
+        let shared: Vec<&str> = requested
+            .split(':')
+            .filter(|name| ["ed25519", "ecdsa_secp256r1_sha256"].contains(name))
+            .collect();
+        assert_eq!(shared.len(), 2, "{requested}");
+        assert_eq!(
+            line(&ran.client_out, "Shared Requested Signature Algorithms"),
+            Some(shared.join(":").as_str())
+        );
+        assert_eq!(
+            line(&ran.client_out, "Requested Signature Algorithms"),
+            Some(requested)
+        );
+    }
+
+    #[test]
+    fn a_server_with_no_certificate_serves_its_psk() {
+        let psk = "a1b2c3d4e5f60718293a4b5c6d7e8f90";
+        let ran = session(
+            &strings(&["-brief", "-nocert", "-psk", psk]),
+            &strings(&["-brief", "-psk", psk]),
+            b"",
+        );
+        assert_eq!(ran.client_code, 0, "{}", ran.client_err);
+        assert_eq!(line(&ran.client_err, "Protocol version"), Some("TLSv1.2"));
+        assert!(
+            line(&ran.client_err, "Ciphersuite").is_some_and(|suite| suite.contains("PSK")),
+            "{}",
+            ran.client_err
+        );
+        let ran = session(
+            &strings(&["-brief", "-nocert"]),
+            &strings(&["-brief", "-psk", psk]),
+            b"",
+        );
+        assert_eq!(ran.client_code, 1);
+        assert!(ran.server_err.contains("ERROR\n"), "{}", ran.server_err);
     }
 }
