@@ -355,6 +355,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxi-ssl-ct-outside"
+version = "0.1.0"
+
+[[package]]
+name = "oxi-ssl-ct-probes"
+version = "0.1.0"
+dependencies = [
+ "oxi-ssl-ct-outside",
+ "subtle",
+]
+
+[[package]]
 name = "oxi-ssl-examples"
 version = "0.1.0"
 dependencies = [

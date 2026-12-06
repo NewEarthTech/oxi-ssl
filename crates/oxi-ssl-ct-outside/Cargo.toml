@@ -1,0 +1,12 @@
+[package]
+name = "oxi-ssl-ct-outside"
+description = "Code outside the crate that the constant-time scanner's self-test scans (crates/oxi-ssl-ct-probes)"
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
