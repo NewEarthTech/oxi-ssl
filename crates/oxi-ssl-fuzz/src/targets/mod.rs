@@ -176,7 +176,7 @@ pub const TARGETS: &[Target] = &[
     },
     Target {
         name: "tls-server",
-        about: "a TLS 1.3 server fed client flights: ClientHellos, sealed client flights, 0-RTT data on a resumption, and sealed post-handshake records",
+        about: "a TLS 1.3 server fed client flights: ClientHellos, sealed client flights, 0-RTT data on a resumption, and sealed post-handshake records; s_server's ClientHello reader reads the ClientHellos too",
         format: Format::Tls,
         seeds: &["crates/oxi-ssl-fuzz/corpus/tls-server/*"],
         generate: handshake::server_seeds,

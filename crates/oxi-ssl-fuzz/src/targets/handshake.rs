@@ -389,9 +389,28 @@ pub(crate) fn server_role(input: &[u8]) -> Outcome {
         _ => {
             let mut server = server(peers, 1);
             feed(&mut server, rest, chunk);
+            cli_hello(rest);
         }
     }
     Outcome::Accepted
+}
+
+/// The ClientHello reader of `oxi-ssl s_server`, which lists what a
+/// client offered, fed the same records, and the bytes as a ClientHello
+/// body.
+fn cli_hello(records: &[u8]) {
+    let mut capture = oxi_ssl_cli::net::hello::Capture::default();
+    let mut rest = records;
+    while let Some(header) = rest.get(..5) {
+        let len = 5 + usize::from(u16::from_be_bytes([header[3], header[4]]));
+        let Some(record) = rest.get(..len) else {
+            break;
+        };
+        capture.record(record);
+        rest = rest.get(len..).unwrap_or_default();
+    }
+    let _ = capture.offer();
+    let _ = oxi_ssl_cli::net::hello::parse(records);
 }
 
 /// Seals `items` as the server's encrypted handshake flight, its resumed
