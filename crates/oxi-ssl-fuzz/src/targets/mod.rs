@@ -2,10 +2,14 @@
 
 mod ber;
 mod cli;
+mod crl;
 mod der;
+mod dh;
 mod handshake;
 mod keys;
 mod pem;
+mod request;
+mod revocation;
 mod selftest;
 mod symm;
 mod tls;
@@ -251,6 +255,69 @@ pub const TARGETS: &[Target] = &[
         memory_mb: 512,
         timeout_ms: 10_000,
         run: x509::run,
+    },
+    Target {
+        name: "request",
+        about: "CertificateRequest from DER and PEM with every attribute and extension view, its self-signature, and the request built again",
+        format: Format::Der,
+        seeds: &[
+            "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/x509-csr/*/*.csr.der",
+            "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/x509-csr/*/*.csr.pem",
+            "crates/oxi-ssl-conformance/vectors/oracle-der/csr.*",
+            "crates/oxi-ssl-fuzz/corpus/request/*",
+        ],
+        generate: no_seeds,
+        invariant: Invariant::RoundTrip,
+        max_len: 1 << 17,
+        files: &[],
+        memory_mb: 512,
+        timeout_ms: 10_000,
+        run: request::run,
+    },
+    Target {
+        name: "crl",
+        about: "CertificateRevocationList from DER and PEM with every entry and extension view, find, the signature, and the CRL built again",
+        format: Format::Der,
+        seeds: &[
+            "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/x509-crl/crl/*/*.crl.der",
+            "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/x509-crl/crl/*/*.crl.pem",
+            "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/x509-crl/revocation/*/*/*.crl.pem",
+            "crates/oxi-ssl-conformance/vectors/oracle-der/crl.*",
+            "crates/oxi-ssl-fuzz/corpus/crl/*",
+        ],
+        generate: no_seeds,
+        invariant: Invariant::RoundTrip,
+        max_len: 1 << 17,
+        files: &[],
+        memory_mb: 512,
+        timeout_ms: 10_000,
+        run: crl::run,
+    },
+    Target {
+        name: "revocation",
+        about: "verify with CRL checks on the 4.1.1 revocation fixtures' chain, over fuzzed CRLs signed with its keys",
+        format: Format::Der,
+        seeds: &["crates/oxi-ssl-fuzz/corpus/revocation/*"],
+        generate: revocation::seeds,
+        invariant: Invariant::NoPanic,
+        max_len: 1 << 16,
+        files: &[],
+        memory_mb: 512,
+        timeout_ms: 10_000,
+        run: revocation::run,
+    },
+    Target {
+        name: "dh-params",
+        about: "DhParameters, PKCS #3 and X9.42, from DER and PEM, written back",
+        format: Format::Der,
+        seeds: &["crates/oxi-ssl-fuzz/corpus/dh-params/*"],
+        generate: dh::seeds,
+        invariant: Invariant::RoundTrip,
+        max_len: 1 << 14,
+        files: &[],
+        memory_mb: 512,
+        timeout_ms: 30_000,
+        run: dh::run,
     },
     Target {
         name: "tls-records",
