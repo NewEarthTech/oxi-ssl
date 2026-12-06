@@ -79,6 +79,13 @@ impl<R: Read> Held<R> {
         }
     }
 
+    /// Every held byte, which the stream no longer holds, without reading
+    /// more.
+    pub fn take_held(&mut self) -> Zeroizing<Vec<u8>> {
+        let rest = self.held.len() - self.at.min(self.held.len());
+        self.take(rest)
+    }
+
     /// Drops every held byte, as a buffered reader that is thrown away
     /// drops what it read ahead.
     pub fn discard(&mut self) {
@@ -140,33 +147,50 @@ impl<R: Read> Read for Held<R> {
 }
 
 /// Standard input as a command reads it: the stream, after whatever a
-/// passphrase read took past its line, and whether it is a terminal, where
-/// a passphrase prompt turns echo off.
+/// passphrase read took past its line, whether it is a terminal, where a
+/// passphrase prompt turns echo off, and whether it is the process's own,
+/// which a networked command reads from a thread of its own while the
+/// connection runs.
 pub struct Stdin<'a> {
     held: Held<&'a mut dyn Read>,
     terminal: bool,
+    process: bool,
 }
 
 impl<'a> Stdin<'a> {
-    /// `stream`, which is not a terminal.
+    /// `stream`, which is not a terminal or the process's stdin.
     pub fn new(stream: &'a mut dyn Read) -> Self {
         Self {
             held: Held::new(stream),
             terminal: false,
+            process: false,
         }
     }
 
-    /// `stream`, the process's standard input, which is a terminal.
-    pub fn terminal(stream: &'a mut dyn Read) -> Self {
+    /// `stream`, the process's standard input, a terminal or not.
+    pub fn process(stream: &'a mut dyn Read, terminal: bool) -> Self {
         Self {
             held: Held::new(stream),
-            terminal: true,
+            terminal,
+            process: true,
         }
     }
 
     /// Whether standard input is a terminal.
     pub fn is_terminal(&self) -> bool {
         self.terminal
+    }
+
+    /// Whether this is the process's standard input, which another reader
+    /// of the same descriptor may read after the bytes held here.
+    pub fn is_process(&self) -> bool {
+        self.process
+    }
+
+    /// The bytes a line read took past its line, which are read before the
+    /// stream; see [`Held::take_held`].
+    pub fn take_held(&mut self) -> Zeroizing<Vec<u8>> {
+        self.held.take_held()
     }
 
     /// The next line; see [`Held::read_line`].

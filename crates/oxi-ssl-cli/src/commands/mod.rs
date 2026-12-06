@@ -9,6 +9,8 @@ mod pkey;
 mod pkeyutl;
 mod rand;
 mod random;
+mod s_client;
+mod s_server;
 mod verify;
 mod version;
 
@@ -58,6 +60,14 @@ pub const STANDARD: &[Command] = &[
     Command {
         name: "rand",
         run: rand::run,
+    },
+    Command {
+        name: "s_client",
+        run: s_client::run,
+    },
+    Command {
+        name: "s_server",
+        run: s_server::run,
     },
     Command {
         name: "verify",
