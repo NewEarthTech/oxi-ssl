@@ -19,12 +19,15 @@
 # reported as an error, or r or s is zero; whether a candidate key or nonce
 # was rejected, which FIPS 186-5 and RFC 6979 answer with a new one, at
 # odds below 2^-32; and whether a key or nonce read in is in [1, n - 1],
-# which is reported. draw_secret releases whether the generator succeeded.
+# which is reported. draw_secret releases whether the generator succeeded,
+# and public_flag whether RFC 6979's HMAC has taken a key, which only the
+# calls made on it decide (scripts/ct-scans/hash.scan).
 package oxi-ssl-pkey
 scope oxi-ssl-pkey/src/ec/
 strict-calls
 declassify reveal
 declassify draw_secret
+declassify public_flag
 root 4keysNtB5_10PrivateKey10from_bytes:bytes.0
 root 4keysNtB5_10PrivateKey12generate_dyn:rng.0
 root 4keysNtB5_10PrivateKey14diffie_hellman

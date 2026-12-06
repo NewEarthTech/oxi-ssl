@@ -1,7 +1,9 @@
 # Finite-field Diffie-Hellman: key generation, key loading and export, and
 # agreement, at the non-generic functions that hold the private value x and
-# the shared secret Z. assign_candidate turns the random bytes drawn for x
-# into x (the generic generate draws them through a dyn generator first);
+# the shared secret Z. generate_dyn draws x, past the generic generate and
+# generate_with_private_bits, with the generator named: draw_secret hands
+# it the candidate's buffer and the generator fills it, and assign_candidate
+# turns the random bytes into x, rooted on its own as well;
 # parse_private reads x from its bytes; public_value computes g^x and
 # shared_secret y^x, writing Z out; PrivateKey::to_bytes writes x out,
 # which sits behind the key's heap pointer and so needs no parameter named;
@@ -15,9 +17,16 @@
 # branches left to the callers are on the outcomes they report: whether a
 # candidate is kept (a new draw), whether a value read is in range, and
 # whether Z is above 1 (crates/oxi-ssl-pkey/src/dh/mod.rs, "Side
-# channels").
+# channels"). reveal, named declassify, releases the first, and
+# draw_secret whether the generator succeeded. validated, named declassify
+# too, checks the public value y = g^x of a key it makes, which the key
+# shows, and returns it or a refusal.
 package oxi-ssl-pkey
 scope oxi-ssl-pkey/src/dh/
+declassify reveal
+declassify draw_secret
+declassify validated
+root 2dh3keyNtB5_10PrivateKey12generate_dyn:rng.0
 root 2dh3key16assign_candidate:c.0
 root 2dh3key13parse_private:bytes.0
 root 2dh3key12public_value

@@ -15,7 +15,9 @@
 # from a secret because it loads it from the heap. The functions named
 # declassify release outcomes: reveal which condition of Algorithm 7
 # rejected a signing candidate and whether a key read from its expanded
-# encoding is valid, and draw_secret whether the generator succeeded.
+# encoding is valid, draw_secret whether the generator succeeded, and
+# public_counter where a SHAKE sponge absorbs or squeezes next, which only
+# the lengths of its inputs and outputs decide (scripts/ct-scans/hash.scan).
 package oxi-ssl-pkey
 scope oxi-ssl-pkey/src/ml_dsa/
 strict-calls
@@ -26,6 +28,7 @@ public hint_bit_pack
 public store_encoding
 declassify reveal
 declassify draw_secret
+declassify public_counter
 root 6ml_dsaNtB5_10SigningKey9from_seed:seed
 root 6ml_dsaNtB5_10SigningKey13from_expanded:bytes.0
 root 6ml_dsaNtB5_10SigningKey12generate_dyn:rng.0

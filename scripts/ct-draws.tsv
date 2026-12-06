@@ -14,8 +14,6 @@ oxi-ssl-pkcs/src/key.rs	from_pem_with	pkcs	the salts and IVs of PKCS #8 encrypti
 oxi-ssl-pkcs/src/key.rs	from_pkcs8_with	pkcs	the salts and IVs of PKCS #8 encryption and the keys of generic key loading are drawn in generic bodies
 oxi-ssl-pkcs/src/key.rs	to_encrypted_der	pkcs	the salts and IVs of PKCS #8 encryption and the keys of generic key loading are drawn in generic bodies
 oxi-ssl-pkcs/src/key.rs	to_encrypted_pem	pkcs	the salts and IVs of PKCS #8 encryption and the keys of generic key loading are drawn in generic bodies
-oxi-ssl-pkey/src/dh/key.rs	generate	pkey/dh	generate_dyn is not rooted with the generator secret
-oxi-ssl-pkey/src/dh/key.rs	generate_with_private_bits	pkey/dh	generate_dyn is not rooted with the generator secret
 oxi-ssl-pkey/src/dh/params.rs	check	pkey/dh	the primality test of a parameter check draws in a generic body
 oxi-ssl-pkey/src/rsa/key.rs	check	pkey/rsa	RSA key generation, signing and decryption draw in generic bodies
 oxi-ssl-pkey/src/rsa/key.rs	generate	pkey/rsa	RSA key generation, signing and decryption draw in generic bodies
