@@ -133,6 +133,12 @@ pub enum KeyAlgorithm {
     /// RSA keys restricted to RSASSA-PSS signatures, `id-RSASSA-PSS`
     /// (RFC 4055, section 3.1).
     RsaPss,
+    /// Finite-field Diffie-Hellman keys under `dhKeyAgreement`, with PKCS #3
+    /// parameters.
+    Dh,
+    /// Finite-field Diffie-Hellman keys under `dhpublicnumber`, with X9.42
+    /// parameters (RFC 3279, section 2.3.3).
+    Dhx,
 }
 
 /// The algorithms with no parameter set, in registry order.
@@ -146,6 +152,9 @@ const CLASSICAL: [KeyAlgorithm; 5] = [
 
 /// RSA and RSA-PSS.
 const RSA_FAMILY: [KeyAlgorithm; 2] = [KeyAlgorithm::Rsa, KeyAlgorithm::RsaPss];
+
+/// DH and DHX.
+const DH_FAMILY: [KeyAlgorithm; 2] = [KeyAlgorithm::Dh, KeyAlgorithm::Dhx];
 
 /// The object identifier of each ML-KEM set, in the order of
 /// [`ml_kem::ParameterSet::ALL`] (RFC 9935, section 3). The array length
@@ -211,9 +220,14 @@ struct Row {
 }
 
 impl KeyAlgorithm {
-    /// Every key algorithm: the five with no parameter set, every set of
-    /// ML-KEM, ML-DSA, and SLH-DSA in the order their modules list them,
-    /// then RSA and RSA-PSS.
+    /// Every key algorithm but DH and DHX: the five with no parameter set,
+    /// every set of ML-KEM, ML-DSA, and SLH-DSA in the order their modules
+    /// list them, then RSA and RSA-PSS.
+    ///
+    /// DH and DHX keys and parameters are read and written, and
+    /// [`KeyAlgorithm::from_oid`] and [`KeyAlgorithm::from_name`] find them,
+    /// but this list leaves them out until the command-line tool, whose
+    /// tests require a row for every algorithm listed here, has theirs.
     pub fn all() -> impl Iterator<Item = Self> + Clone {
         CLASSICAL
             .into_iter()
@@ -263,6 +277,16 @@ impl KeyAlgorithm {
                 "RSA-PSS",
                 &["RSASSA-PSS", "rsassaPss"],
                 const { ObjectIdentifier::from_dotted("1.2.840.113549.1.1.10") },
+            ),
+            Self::Dh => (
+                "DH",
+                &["dhKeyAgreement"],
+                const { ObjectIdentifier::from_dotted("1.2.840.113549.1.3.1") },
+            ),
+            Self::Dhx => (
+                "DHX",
+                &["X9.42 DH", "dhpublicnumber"],
+                const { ObjectIdentifier::from_dotted("1.2.840.10046.2.1") },
             ),
             Self::MlKem(set) => (
                 set.name(),
@@ -319,13 +343,17 @@ impl KeyAlgorithm {
             return Some(Self::SlhDsa(set));
         }
         let oid = name.parse::<ObjectIdentifier>().ok();
-        CLASSICAL.into_iter().chain(RSA_FAMILY).find(|algorithm| {
-            let row = algorithm.row();
-            oid == Some(row.oid)
-                || core::iter::once(row.name)
-                    .chain(row.aliases.iter().copied())
-                    .any(|known| known.eq_ignore_ascii_case(name))
-        })
+        CLASSICAL
+            .into_iter()
+            .chain(RSA_FAMILY)
+            .chain(DH_FAMILY)
+            .find(|algorithm| {
+                let row = algorithm.row();
+                oid == Some(row.oid)
+                    || core::iter::once(row.name)
+                        .chain(row.aliases.iter().copied())
+                        .any(|known| known.eq_ignore_ascii_case(name))
+            })
     }
 
     /// Looks up an algorithm by the object identifier of its keys.
@@ -333,9 +361,9 @@ impl KeyAlgorithm {
         Self::registered().find(|algorithm| algorithm.oid() == *oid)
     }
 
-    /// Every registry row.
+    /// Every registry row: [`KeyAlgorithm::all`], then DH and DHX.
     fn registered() -> impl Iterator<Item = Self> {
-        Self::all()
+        Self::all().chain(DH_FAMILY)
     }
 }
 
@@ -369,7 +397,7 @@ mod tests {
                 names.len(),
                 oids.len()
             ),
-            (25, 25, 25, 25)
+            (25, 27, 27, 27)
         );
     }
 
@@ -433,6 +461,11 @@ mod tests {
             ("1.2.840.113549.1.1.1", KeyAlgorithm::Rsa),
             ("rsassa-pss", KeyAlgorithm::RsaPss),
             ("rsassaPss", KeyAlgorithm::RsaPss),
+            ("dhKeyAgreement", KeyAlgorithm::Dh),
+            ("1.2.840.113549.1.3.1", KeyAlgorithm::Dh),
+            ("x9.42 dh", KeyAlgorithm::Dhx),
+            ("dhpublicnumber", KeyAlgorithm::Dhx),
+            ("1.2.840.10046.2.1", KeyAlgorithm::Dhx),
         ];
         for (name, algorithm) in cases {
             assert_eq!(KeyAlgorithm::from_name(name), Some(algorithm), "{name}");

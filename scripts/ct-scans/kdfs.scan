@@ -1,13 +1,24 @@
-# SSKDF, the X9.63 and X9.42 KDFs, KBKDF with HMAC, and SSHKDF over their
-# secrets and into the derived keys, rooted at the bodies their stack wipes
-# run, which take the lengths and parameters as parameters (the bodies are
-# kept out of line for that). The scope takes the five files (sskdf.rs,
-# x963kdf.rs, x942kdf.rs, kbkdf.rs, sshkdf.rs, and hkdf.rs with them): which
-# of them hold code that touches a secret after inlining depends on the
-# hash and the target, and the compression functions have scans of their
-# own.
+# SSKDF, the X9.63 and X9.42 KDFs, KBKDF with HMAC, SSHKDF, HKDF, PBKDF2,
+# and EVP_BytesToKey over their secrets and into the derived keys, rooted at
+# the bodies their stack wipes run, which take the lengths and parameters as
+# parameters (the bodies are kept out of line for that). HKDF is rooted for
+# SHA-256 and SHA-384, the hashes of TLS 1.3, with the salt named too: TLS
+# 1.3 extracts with a derived secret as the salt. PBKDF2 is rooted for
+# SHA-1 and SHA-256, the PRFs of PKCS #5 keys, and EVP_BytesToKey for MD5,
+# which legacy PEM encryption uses, and SHA-256, `openssl enc`'s default.
+# The scope is the eight files: which of them hold code that touches a
+# secret after inlining depends on the hash and the target, and HMAC and
+# the compression functions have scans of their own.
 package oxi-ssl-hash
-scope kdf.rs
+scope oxi-ssl-hash/src/sskdf.rs
+scope oxi-ssl-hash/src/x963kdf.rs
+scope oxi-ssl-hash/src/x942kdf.rs
+scope oxi-ssl-hash/src/kbkdf.rs
+scope oxi-ssl-hash/src/sshkdf.rs
+scope oxi-ssl-hash/src/hkdf.rs
+scope oxi-ssl-hash/src/pbkdf2.rs
+scope oxi-ssl-hash/src/bytes_to_key.rs
+strict-calls
 root 5sskdf11hash_blocksNtNtB4_4sha26Sha256E:secret.0,out.0
 root 5sskdf11hmac_blocksNtNtB4_4sha26Sha256E:secret.0,out.0
 root 5sskdf11kmac_blocksKja8_E:secret.0,out.0
@@ -19,3 +30,11 @@ root 5kbkdf11hmac_blocksNtNtB4_4sha26Sha512E:key.0,out.0
 root 5kbkdf11hmac_blocksNtNtB4_3md53Md5E:key.0,out.0
 root 6sshkdf6deriveNtNtB4_4sha26Sha256E0E
 root 6sshkdf6deriveNtNtB4_4sha26Sha512E0E
+root 4hkdf12hmac_extractNtNtB4_4sha26Sha256E:salt.0,ikm.0,prk
+root 4hkdf12hmac_extractNtNtB4_4sha26Sha384E:salt.0,ikm.0,prk
+root 4hkdf11hmac_expandNtNtB4_4sha26Sha256E:prk.0,okm.0
+root 4hkdf11hmac_expandNtNtB4_4sha26Sha384E:prk.0,okm.0
+root 6pbkdf26blocksNtNtB4_4sha14Sha1E:password.0,key.0
+root 6pbkdf26blocksNtNtB4_4sha26Sha256E:password.0,key.0
+root 12bytes_to_key6blocksNtNtB4_3md53Md5E:password.0,out.0
+root 12bytes_to_key6blocksNtNtB4_4sha26Sha256E:password.0,out.0

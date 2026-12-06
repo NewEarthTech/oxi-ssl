@@ -130,7 +130,9 @@ impl<D: Digest> Hmac<D> {
     }
 
     /// [`Hmac::set_key`] without the stack wipe, for callers in this crate
-    /// that run under their own.
+    /// that run under their own. Out of line, so the constant-time scan
+    /// (scripts/ct-scans/kmac-hmac.scan) roots it for each hash.
+    #[inline(never)]
     pub(crate) fn rekey(&mut self, key: &[u8]) {
         let states = &mut *self.states;
         let mut hashed = Zeroizing::new(D::ZEROED_OUTPUT);
@@ -161,7 +163,10 @@ impl<D: Digest> Hmac<D> {
         self.states.running.update(data);
     }
 
-    /// [`Hmac::finalize_into`] without the stack wipe.
+    /// [`Hmac::finalize_into`] without the stack wipe. Out of line, so the
+    /// constant-time scan (scripts/ct-scans/kmac-hmac.scan) roots it for
+    /// each hash.
+    #[inline(never)]
     pub(crate) fn finish_into(&mut self, out: &mut D::Output) {
         self.key_if_default();
         let states = &mut *self.states;

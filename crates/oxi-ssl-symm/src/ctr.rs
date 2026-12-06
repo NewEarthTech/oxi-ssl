@@ -48,30 +48,52 @@ impl<C: BlockCipher> Ctr<C> {
     }
 
     /// XOR the next `data.len()` bytes of keystream into `data`.
-    pub fn apply_keystream(&mut self, mut data: &mut [u8]) {
-        loop {
-            let used = self.available.min(data.len());
-            let start = BATCH * BLOCK_SIZE - self.available;
-            let keystream = &self.keystream.as_flattened()[start..start + used];
-            for (byte, key) in data[..used].iter_mut().zip(keystream) {
-                *byte ^= key;
-            }
-            self.available -= used;
-            data = &mut data[used..];
-            if data.is_empty() {
-                return;
-            }
-            // Generate only the blocks this call needs, at the end of the
-            // buffer, so `available` counts back from the end.
-            let count = data.len().div_ceil(BLOCK_SIZE).min(BATCH);
-            let blocks = &mut self.keystream[BATCH - count..];
-            for block in blocks.iter_mut() {
-                *block = self.counter.to_be_bytes();
-                self.counter = self.counter.wrapping_add(1);
-            }
-            self.cipher.encrypt_blocks(blocks);
-            self.available = count * BLOCK_SIZE;
+    pub fn apply_keystream(&mut self, data: &mut [u8]) {
+        let Self {
+            cipher,
+            counter,
+            keystream,
+            available,
+        } = self;
+        ctr_apply(cipher, counter, keystream, available, data);
+    }
+}
+
+/// XOR the keystream into `data` from the state of a [`Ctr`]: the next
+/// `counter`, and the last `available` bytes of `keystream` not used yet.
+/// Out of line and non-generic, so it is in the library's code whatever
+/// cipher a caller picks.
+#[inline(never)]
+fn ctr_apply(
+    cipher: &dyn BlockCipher,
+    counter: &mut u128,
+    keystream: &mut [[u8; BLOCK_SIZE]; BATCH],
+    available: &mut usize,
+    data: &mut [u8],
+) {
+    let mut done = 0;
+    loop {
+        let used = (*available).min(data.len() - done);
+        let start = BATCH * BLOCK_SIZE - *available;
+        let stream = &keystream.as_flattened()[start..start + used];
+        for (byte, key) in data[done..done + used].iter_mut().zip(stream) {
+            *byte ^= key;
         }
+        *available -= used;
+        done += used;
+        if done == data.len() {
+            return;
+        }
+        // Generate only the blocks this call needs, at the end of the
+        // buffer, so `available` counts back from the end.
+        let count = (data.len() - done).div_ceil(BLOCK_SIZE).min(BATCH);
+        let blocks = &mut keystream[BATCH - count..];
+        for block in blocks.iter_mut() {
+            *block = counter.to_be_bytes();
+            *counter = counter.wrapping_add(1);
+        }
+        cipher.encrypt_blocks(blocks);
+        *available = count * BLOCK_SIZE;
     }
 }
 

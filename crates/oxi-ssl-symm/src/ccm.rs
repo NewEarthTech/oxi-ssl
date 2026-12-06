@@ -8,7 +8,7 @@ use zeroize::Zeroize;
 use crate::aead::{Aead, TAG_SIZE, Tag, release_if};
 use crate::ctr::{increment_be, xor_counter_keystream};
 use crate::stack::wiping_stack;
-use crate::{Aes128, Aes192, Aes256, BLOCK_SIZE, BlockCipher, Error};
+use crate::{Aes128, Aes192, Aes256, Aria128, Aria192, Aria256, BLOCK_SIZE, BlockCipher, Error};
 
 /// The nonce lengths SP 800-38C allows, 7 to 13 bytes; the length field of
 /// the message then takes the other 8 to 2 bytes of a block, after the flags.
@@ -23,7 +23,8 @@ const AEAD_NONCE_LEN: usize = 12;
 /// measured with the wipe off).
 const STACK_WORDS: usize = 231;
 
-/// CCM over a block cipher `C` (NIST SP 800-38C).
+/// CCM over a 128-bit block cipher `C` (NIST SP 800-38C): AES, or ARIA as
+/// OpenSSL's `ARIA-128-CCM` and its kin run it.
 ///
 /// [`AesCcm::encrypt_in_place_detached`] and
 /// [`AesCcm::decrypt_in_place_detached`] take every nonce length (7 to 13
@@ -61,6 +62,12 @@ pub type Aes128Ccm = AesCcm<Aes128>;
 pub type Aes192Ccm = AesCcm<Aes192>;
 /// AES-CCM with a 32-byte key.
 pub type Aes256Ccm = AesCcm<Aes256>;
+/// ARIA-CCM with a 16-byte key.
+pub type Aria128Ccm = AesCcm<Aria128>;
+/// ARIA-CCM with a 24-byte key.
+pub type Aria192Ccm = AesCcm<Aria192>;
+/// ARIA-CCM with a 32-byte key.
+pub type Aria256Ccm = AesCcm<Aria256>;
 
 impl<C: BlockCipher> AesCcm<C> {
     /// CCM over an expanded key, such as an [`crate::Aes`] chosen at run time.
@@ -271,7 +278,7 @@ fn ccm_decrypt(
     release_if(valid, buffer)
 }
 
-macro_rules! aes_ccm {
+macro_rules! ccm_over {
     ($cipher:ty, $key_len:literal) => {
         impl AesCcm<$cipher> {
             #[doc = concat!("Expand a ", $key_len, "-byte key.")]
@@ -311,9 +318,12 @@ macro_rules! aes_ccm {
     };
 }
 
-aes_ccm!(Aes128, 16);
-aes_ccm!(Aes192, 24);
-aes_ccm!(Aes256, 32);
+ccm_over!(Aes128, 16);
+ccm_over!(Aes192, 24);
+ccm_over!(Aes256, 32);
+ccm_over!(Aria128, 16);
+ccm_over!(Aria192, 24);
+ccm_over!(Aria256, 32);
 
 fn check_nonce(nonce: &[u8]) -> Result<(), Error> {
     if nonce.len() != AEAD_NONCE_LEN {

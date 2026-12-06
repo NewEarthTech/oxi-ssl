@@ -1,4 +1,5 @@
-//! CFB mode (NIST SP 800-38A §6.3) with 1-, 8-, and 128-bit segments.
+//! CFB mode (NIST SP 800-38A §6.3) with 1-bit, 8-bit, and full-block
+//! segments, over 16-byte and 8-byte block ciphers.
 //!
 //! Each mode is a stream: calls may split the data anywhere, and the output
 //! does not depend on where. Encryption feeds each ciphertext segment back
@@ -9,6 +10,11 @@
 //! The shift register of each mode lives in one heap allocation, zeroized on
 //! drop. Every call runs under a stack wipe, which clears the keystream
 //! blocks the call left on the stack.
+//!
+//! Each mode's work is a generic body over the block size `N`, compiled
+//! into one non-generic core per block size (`cfb128_encrypt` and
+//! `cfb64_encrypt`, `cfb8_encrypt` and `cfb8_encrypt_64`, and so on), which
+//! [`BlockCipher`]'s sealed supertrait picks from the cipher's block size.
 
 use alloc::boxed::Box;
 
@@ -25,6 +31,18 @@ const BATCH: usize = 16;
 /// measured with the wipe off).
 const STACK_WORDS: usize = 183;
 
+/// CFB with full-block segments over an `N`-byte block cipher: CFB128 for
+/// AES, Camellia, and ARIA ([`Cfb128`]), CFB64 for Triple DES ([`Cfb64`]).
+pub struct Cfb<C, const N: usize> {
+    cipher: C,
+    /// With `used` = N, the previous ciphertext block (the IV at first),
+    /// which the next byte encrypts into a keystream block. Otherwise bytes
+    /// `..used` are the current block's ciphertext and bytes `used..` the
+    /// rest of its keystream.
+    register: Box<[u8; N]>,
+    used: usize,
+}
+
 /// CFB with 128-bit segments, as `openssl enc -aes-128-cfb` runs it.
 ///
 /// ```
@@ -36,25 +54,21 @@ const STACK_WORDS: usize = 183;
 /// assert_eq!(&data, b"attack at dawn");
 /// # Ok::<(), oxi_ssl_symm::Error>(())
 /// ```
-pub struct Cfb128<C> {
-    cipher: C,
-    /// With `used` = 16, the previous ciphertext block (the IV at first),
-    /// which the next byte encrypts into a keystream block. Otherwise bytes
-    /// `..used` are the current block's ciphertext and bytes `used..` the
-    /// rest of its keystream.
-    register: Box<[u8; BLOCK_SIZE]>,
-    used: usize,
-}
+pub type Cfb128<C> = Cfb<C, BLOCK_SIZE>;
 
-impl<C: BlockCipher> Cfb128<C> {
+/// CFB with 64-bit segments over a 64-bit block cipher, as
+/// `openssl enc -des-ede3-cfb` runs it.
+pub type Cfb64<C> = Cfb<C, 8>;
+
+impl<const N: usize, C: BlockCipher<N>> Cfb<C, N> {
     /// Start a stream under `cipher` with `iv`.
-    pub fn new(cipher: C, iv: &[u8; BLOCK_SIZE]) -> Self {
-        let mut register = Box::new([0; BLOCK_SIZE]);
+    pub fn new(cipher: C, iv: &[u8; N]) -> Self {
+        let mut register = Box::new([0; N]);
         register.copy_from_slice(iv);
         Self {
             cipher,
             register,
-            used: BLOCK_SIZE,
+            used: N,
         }
     }
 
@@ -66,7 +80,7 @@ impl<C: BlockCipher> Cfb128<C> {
             used,
         } = self;
         let at = *used;
-        *used = wiping_stack::<STACK_WORDS, _>(|| cfb128_encrypt(cipher, register, at, data));
+        *used = wiping_stack::<STACK_WORDS, _>(|| C::cfb_encrypt(cipher, register, at, data));
     }
 
     /// Decrypt the next `data.len()` bytes of the stream in place.
@@ -77,11 +91,11 @@ impl<C: BlockCipher> Cfb128<C> {
             used,
         } = self;
         let at = *used;
-        *used = wiping_stack::<STACK_WORDS, _>(|| cfb128_decrypt(cipher, register, at, data));
+        *used = wiping_stack::<STACK_WORDS, _>(|| C::cfb_decrypt(cipher, register, at, data));
     }
 }
 
-impl<C> Drop for Cfb128<C> {
+impl<C, const N: usize> Drop for Cfb<C, N> {
     fn drop(&mut self) {
         self.register.zeroize();
     }
@@ -89,13 +103,14 @@ impl<C> Drop for Cfb128<C> {
 
 /// XOR the unused keystream bytes of `register` from `used` into `data`, and
 /// leave the ciphertext in their place. Returns how many bytes it took.
-fn finish_block(
-    register: &mut [u8; BLOCK_SIZE],
+#[inline(always)]
+fn finish_block<const N: usize>(
+    register: &mut [u8; N],
     used: usize,
     data: &mut [u8],
     decrypt: bool,
 ) -> usize {
-    let take = (BLOCK_SIZE - used).min(data.len());
+    let take = (N - used).min(data.len());
     for (byte, key) in data[..take]
         .iter_mut()
         .zip(&mut register[used..used + take])
@@ -107,12 +122,12 @@ fn finish_block(
     take
 }
 
-/// CFB128 encryption of `data` in place from the state `register` and
-/// `used` (see [`Cfb128`]); returns the new `used`.
-#[inline(never)]
-fn cfb128_encrypt(
-    cipher: &dyn BlockCipher,
-    register: &mut [u8; BLOCK_SIZE],
+/// Full-block CFB encryption of `data` in place from the state `register`
+/// and `used` (see [`Cfb`]); returns the new `used`.
+#[inline(always)]
+fn cfb_encrypt<const N: usize>(
+    cipher: &dyn BlockCipher<N>,
+    register: &mut [u8; N],
     used: usize,
     data: &mut [u8],
 ) -> usize {
@@ -121,25 +136,25 @@ fn cfb128_encrypt(
     let mut rest = &mut data[take..];
     while !rest.is_empty() {
         cipher.encrypt_blocks(core::slice::from_mut(register));
-        let (block, tail) = rest.split_at_mut(rest.len().min(BLOCK_SIZE));
+        let (block, tail) = rest.split_at_mut(rest.len().min(N));
         used = finish_block(register, 0, block, false);
         rest = tail;
     }
     used
 }
 
-/// CFB128 decryption of `data` in place; see [`cfb128_encrypt`].
-#[inline(never)]
-fn cfb128_decrypt(
-    cipher: &dyn BlockCipher,
-    register: &mut [u8; BLOCK_SIZE],
+/// Full-block CFB decryption of `data` in place; see [`cfb_encrypt`].
+#[inline(always)]
+fn cfb_decrypt<const N: usize>(
+    cipher: &dyn BlockCipher<N>,
+    register: &mut [u8; N],
     used: usize,
     data: &mut [u8],
 ) -> usize {
     let take = finish_block(register, used, data, true);
     let mut used = used + take;
-    let (blocks, rest) = data[take..].as_chunks_mut::<BLOCK_SIZE>();
-    let mut keystream = [[0u8; BLOCK_SIZE]; BATCH];
+    let (blocks, rest) = data[take..].as_chunks_mut::<N>();
+    let mut keystream = [[0u8; N]; BATCH];
     for batch in blocks.chunks_mut(BATCH) {
         // The cipher inputs are the ciphertext blocks before each block.
         let count = batch.len();
@@ -161,18 +176,18 @@ fn cfb128_decrypt(
     used
 }
 
-/// CFB with 8-bit segments, as `openssl enc -aes-128-cfb8` runs it: one
-/// block cipher call per byte.
-pub struct Cfb8<C> {
+/// CFB with 8-bit segments, as `openssl enc -aes-128-cfb8` and
+/// `-des-ede3-cfb8` run it: one block cipher call per byte.
+pub struct Cfb8<C, const N: usize = BLOCK_SIZE> {
     cipher: C,
-    /// The last 16 bytes of ciphertext, the IV at first.
-    register: Box<[u8; BLOCK_SIZE]>,
+    /// The last N bytes of ciphertext, the IV at first.
+    register: Box<[u8; N]>,
 }
 
-impl<C: BlockCipher> Cfb8<C> {
+impl<const N: usize, C: BlockCipher<N>> Cfb8<C, N> {
     /// Start a stream under `cipher` with `iv`.
-    pub fn new(cipher: C, iv: &[u8; BLOCK_SIZE]) -> Self {
-        let mut register = Box::new([0; BLOCK_SIZE]);
+    pub fn new(cipher: C, iv: &[u8; N]) -> Self {
+        let mut register = Box::new([0; N]);
         register.copy_from_slice(iv);
         Self { cipher, register }
     }
@@ -180,48 +195,56 @@ impl<C: BlockCipher> Cfb8<C> {
     /// Encrypt the next `data.len()` bytes of the stream in place.
     pub fn encrypt(&mut self, data: &mut [u8]) {
         let Self { cipher, register } = self;
-        wiping_stack::<STACK_WORDS, _>(|| cfb8_encrypt(cipher, register, data));
+        wiping_stack::<STACK_WORDS, _>(|| C::cfb8_encrypt(cipher, register, data));
     }
 
     /// Decrypt the next `data.len()` bytes of the stream in place.
     pub fn decrypt(&mut self, data: &mut [u8]) {
         let Self { cipher, register } = self;
-        wiping_stack::<STACK_WORDS, _>(|| cfb8_decrypt(cipher, register, data));
+        wiping_stack::<STACK_WORDS, _>(|| C::cfb8_decrypt(cipher, register, data));
     }
 }
 
-impl<C> Drop for Cfb8<C> {
+impl<C, const N: usize> Drop for Cfb8<C, N> {
     fn drop(&mut self) {
         self.register.zeroize();
     }
 }
 
-#[inline(never)]
-fn cfb8_encrypt(cipher: &dyn BlockCipher, register: &mut [u8; BLOCK_SIZE], data: &mut [u8]) {
-    let mut keystream = [0u8; BLOCK_SIZE];
+#[inline(always)]
+fn cfb8_encrypt_body<const N: usize>(
+    cipher: &dyn BlockCipher<N>,
+    register: &mut [u8; N],
+    data: &mut [u8],
+) {
+    let mut keystream = [0u8; N];
     for byte in data {
         keystream = *register;
         cipher.encrypt_blocks(core::slice::from_mut(&mut keystream));
         *byte ^= keystream[0];
         register.copy_within(1.., 0);
-        register[BLOCK_SIZE - 1] = *byte;
+        register[N - 1] = *byte;
     }
     keystream.zeroize();
 }
 
-#[inline(never)]
-fn cfb8_decrypt(cipher: &dyn BlockCipher, register: &mut [u8; BLOCK_SIZE], data: &mut [u8]) {
-    let mut inputs = [[0u8; BLOCK_SIZE]; BATCH];
+#[inline(always)]
+fn cfb8_decrypt_body<const N: usize>(
+    cipher: &dyn BlockCipher<N>,
+    register: &mut [u8; N],
+    data: &mut [u8],
+) {
+    let mut inputs = [[0u8; N]; BATCH];
     let mut window = [0u8; BLOCK_SIZE + BATCH];
     for chunk in data.chunks_mut(BATCH) {
-        // The input for byte i is the 16 bytes of IV and ciphertext before it.
+        // The input for byte i is the N bytes of IV and ciphertext before it.
         let count = chunk.len();
-        window[..BLOCK_SIZE].copy_from_slice(register);
-        window[BLOCK_SIZE..BLOCK_SIZE + count].copy_from_slice(chunk);
+        window[..N].copy_from_slice(register);
+        window[N..N + count].copy_from_slice(chunk);
         for (i, input) in inputs[..count].iter_mut().enumerate() {
-            input.copy_from_slice(&window[i..i + BLOCK_SIZE]);
+            input.copy_from_slice(&window[i..i + N]);
         }
-        register.copy_from_slice(&window[count..count + BLOCK_SIZE]);
+        register.copy_from_slice(&window[count..count + N]);
         cipher.encrypt_blocks(&mut inputs[..count]);
         for (byte, keystream) in chunk.iter_mut().zip(&inputs) {
             *byte ^= keystream[0];
@@ -230,19 +253,19 @@ fn cfb8_decrypt(cipher: &dyn BlockCipher, register: &mut [u8; BLOCK_SIZE], data:
     inputs.zeroize();
 }
 
-/// CFB with 1-bit segments, as `openssl enc -aes-128-cfb1` runs it: one
-/// block cipher call per bit, taking the bits of each byte from the most
-/// significant down.
-pub struct Cfb1<C> {
+/// CFB with 1-bit segments, as `openssl enc -aes-128-cfb1` and
+/// `-des-ede3-cfb1` run it: one block cipher call per bit, taking the bits
+/// of each byte from the most significant down.
+pub struct Cfb1<C, const N: usize = BLOCK_SIZE> {
     cipher: C,
-    /// The last 128 bits of ciphertext, the IV at first.
-    register: Box<[u8; BLOCK_SIZE]>,
+    /// The last 8N bits of ciphertext, the IV at first.
+    register: Box<[u8; N]>,
 }
 
-impl<C: BlockCipher> Cfb1<C> {
+impl<const N: usize, C: BlockCipher<N>> Cfb1<C, N> {
     /// Start a stream under `cipher` with `iv`.
-    pub fn new(cipher: C, iv: &[u8; BLOCK_SIZE]) -> Self {
-        let mut register = Box::new([0; BLOCK_SIZE]);
+    pub fn new(cipher: C, iv: &[u8; N]) -> Self {
+        let mut register = Box::new([0; N]);
         register.copy_from_slice(iv);
         Self { cipher, register }
     }
@@ -251,14 +274,14 @@ impl<C: BlockCipher> Cfb1<C> {
     pub fn encrypt(&mut self, data: &mut [u8]) {
         let bits = 8 * data.len();
         let Self { cipher, register } = self;
-        wiping_stack::<STACK_WORDS, _>(|| cfb1_encrypt(cipher, register, data, bits));
+        wiping_stack::<STACK_WORDS, _>(|| C::cfb1_encrypt(cipher, register, data, bits));
     }
 
     /// Decrypt the next `8 * data.len()` bits of the stream in place.
     pub fn decrypt(&mut self, data: &mut [u8]) {
         let bits = 8 * data.len();
         let Self { cipher, register } = self;
-        wiping_stack::<STACK_WORDS, _>(|| cfb1_decrypt(cipher, register, data, bits));
+        wiping_stack::<STACK_WORDS, _>(|| C::cfb1_decrypt(cipher, register, data, bits));
     }
 
     /// Encrypt the next `bits` bits of the stream in place: the first `bits`
@@ -272,7 +295,7 @@ impl<C: BlockCipher> Cfb1<C> {
     pub fn encrypt_bits(&mut self, data: &mut [u8], bits: usize) -> Result<(), Error> {
         check_bits(data, bits)?;
         let Self { cipher, register } = self;
-        wiping_stack::<STACK_WORDS, _>(|| cfb1_encrypt(cipher, register, data, bits));
+        wiping_stack::<STACK_WORDS, _>(|| C::cfb1_encrypt(cipher, register, data, bits));
         Ok(())
     }
 
@@ -286,12 +309,12 @@ impl<C: BlockCipher> Cfb1<C> {
     pub fn decrypt_bits(&mut self, data: &mut [u8], bits: usize) -> Result<(), Error> {
         check_bits(data, bits)?;
         let Self { cipher, register } = self;
-        wiping_stack::<STACK_WORDS, _>(|| cfb1_decrypt(cipher, register, data, bits));
+        wiping_stack::<STACK_WORDS, _>(|| C::cfb1_decrypt(cipher, register, data, bits));
         Ok(())
     }
 }
 
-impl<C> Drop for Cfb1<C> {
+impl<C, const N: usize> Drop for Cfb1<C, N> {
     fn drop(&mut self) {
         self.register.zeroize();
     }
@@ -310,14 +333,14 @@ const fn bit_position(i: usize) -> (usize, u32) {
     (i / 8, 7 - (i % 8) as u32)
 }
 
-#[inline(never)]
-fn cfb1_encrypt(
-    cipher: &dyn BlockCipher,
-    register: &mut [u8; BLOCK_SIZE],
+#[inline(always)]
+fn cfb1_encrypt_body<const N: usize>(
+    cipher: &dyn BlockCipher<N>,
+    register: &mut [u8; N],
     data: &mut [u8],
     bits: usize,
 ) {
-    let mut keystream = [0u8; BLOCK_SIZE];
+    let mut keystream = [0u8; N];
     for i in 0..bits {
         let (byte, shift) = bit_position(i);
         keystream.copy_from_slice(register);
@@ -328,17 +351,17 @@ fn cfb1_encrypt(
     keystream.zeroize();
 }
 
-#[inline(never)]
-fn cfb1_decrypt(
-    cipher: &dyn BlockCipher,
-    register: &mut [u8; BLOCK_SIZE],
+#[inline(always)]
+fn cfb1_decrypt_body<const N: usize>(
+    cipher: &dyn BlockCipher<N>,
+    register: &mut [u8; N],
     data: &mut [u8],
     bits: usize,
 ) {
-    let mut inputs = [[0u8; BLOCK_SIZE]; BATCH];
+    let mut inputs = [[0u8; N]; BATCH];
     let mut start = 0;
     while start < bits {
-        // The input for each bit is the 128 bits of IV and ciphertext before it.
+        // The input for each bit is the 8N bits of IV and ciphertext before it.
         let count = (bits - start).min(BATCH);
         for (i, input) in (start..).zip(&mut inputs[..count]) {
             input.copy_from_slice(register);
@@ -356,12 +379,81 @@ fn cfb1_decrypt(
 }
 
 /// Shift `register` left by one bit and put `bit` in the lowest place.
-fn shift_in(register: &mut [u8; BLOCK_SIZE], bit: u8) {
-    for i in 0..BLOCK_SIZE - 1 {
+fn shift_in<const N: usize>(register: &mut [u8; N], bit: u8) {
+    for i in 0..N - 1 {
         register[i] = (register[i] << 1) | (register[i + 1] >> 7);
     }
-    register[BLOCK_SIZE - 1] = (register[BLOCK_SIZE - 1] << 1) | bit;
+    register[N - 1] = (register[N - 1] << 1) | bit;
 }
+
+/// The non-generic cores, one per mode, direction, and block size.
+macro_rules! cores {
+    ($n:expr; $cfb_encrypt:ident, $cfb_decrypt:ident, $cfb8_encrypt:ident,
+     $cfb8_decrypt:ident, $cfb1_encrypt:ident, $cfb1_decrypt:ident) => {
+        #[inline(never)]
+        pub(crate) fn $cfb_encrypt(
+            cipher: &dyn BlockCipher<{ $n }>,
+            register: &mut [u8; $n],
+            used: usize,
+            data: &mut [u8],
+        ) -> usize {
+            cfb_encrypt(cipher, register, used, data)
+        }
+
+        #[inline(never)]
+        pub(crate) fn $cfb_decrypt(
+            cipher: &dyn BlockCipher<{ $n }>,
+            register: &mut [u8; $n],
+            used: usize,
+            data: &mut [u8],
+        ) -> usize {
+            cfb_decrypt(cipher, register, used, data)
+        }
+
+        #[inline(never)]
+        pub(crate) fn $cfb8_encrypt(
+            cipher: &dyn BlockCipher<{ $n }>,
+            register: &mut [u8; $n],
+            data: &mut [u8],
+        ) {
+            cfb8_encrypt_body(cipher, register, data);
+        }
+
+        #[inline(never)]
+        pub(crate) fn $cfb8_decrypt(
+            cipher: &dyn BlockCipher<{ $n }>,
+            register: &mut [u8; $n],
+            data: &mut [u8],
+        ) {
+            cfb8_decrypt_body(cipher, register, data);
+        }
+
+        #[inline(never)]
+        pub(crate) fn $cfb1_encrypt(
+            cipher: &dyn BlockCipher<{ $n }>,
+            register: &mut [u8; $n],
+            data: &mut [u8],
+            bits: usize,
+        ) {
+            cfb1_encrypt_body(cipher, register, data, bits);
+        }
+
+        #[inline(never)]
+        pub(crate) fn $cfb1_decrypt(
+            cipher: &dyn BlockCipher<{ $n }>,
+            register: &mut [u8; $n],
+            data: &mut [u8],
+            bits: usize,
+        ) {
+            cfb1_decrypt_body(cipher, register, data, bits);
+        }
+    };
+}
+
+cores!(BLOCK_SIZE; cfb128_encrypt, cfb128_decrypt, cfb8_encrypt, cfb8_decrypt, cfb1_encrypt,
+    cfb1_decrypt);
+cores!(8; cfb64_encrypt, cfb64_decrypt, cfb8_encrypt_64, cfb8_decrypt_64, cfb1_encrypt_64,
+    cfb1_decrypt_64);
 
 #[cfg(test)]
 mod tests {

@@ -7,6 +7,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use oxi_ssl_asn1::{BitString, Null, OctetString, Reader, Tag, Writer, ber_to_der};
+use oxi_ssl_pkey::dh;
 use oxi_ssl_pkey::ec::{self, Curve};
 use oxi_ssl_pkey::rsa::{RsaPrivateKey, RsaPublicKey};
 use oxi_ssl_pkey::{ed448, ed25519, ml_dsa, ml_kem, slh_dsa, x448, x25519};
@@ -15,6 +16,7 @@ use oxi_ssl_rand::Rng;
 use oxi_ssl_rand::SystemRng;
 use zeroize::Zeroizing;
 
+use crate::dh_der::{self, DhParameters, DhPrivate, DhPublic, Pkcs3, X942};
 use crate::ec_der::{self, PointFormat};
 use crate::ml::{self, Chosen, SeededKey};
 use crate::rsa_der;
@@ -136,6 +138,12 @@ pub enum PrivateKey {
         /// identifier carries no parameters.
         parameters: Option<RsaPssParameters>,
     },
+    /// A finite-field Diffie-Hellman key under `dhKeyAgreement`, with
+    /// PKCS #3 parameters.
+    Dh(Pkcs3<dh::PrivateKey>),
+    /// A finite-field Diffie-Hellman key under `dhpublicnumber`, with X9.42
+    /// parameters.
+    Dhx(X942<dh::PrivateKey>),
 }
 
 impl PrivateKey {
@@ -152,6 +160,18 @@ impl PrivateKey {
             Self::SlhDsa(key) => KeyAlgorithm::SlhDsa(key.parameter_set()),
             Self::Rsa(_) => KeyAlgorithm::Rsa,
             Self::RsaPss { .. } => KeyAlgorithm::RsaPss,
+            Self::Dh(_) => KeyAlgorithm::Dh,
+            Self::Dhx(_) => KeyAlgorithm::Dhx,
+        }
+    }
+
+    /// The DH key, of a DH or DHX private key, to agree a secret with, and
+    /// `None` for every other key.
+    pub fn dh_key(&self) -> Option<&dh::PrivateKey> {
+        match self {
+            Self::Dh(key) => Some(key.get()),
+            Self::Dhx(key) => Some(key.get()),
+            _ => None,
         }
     }
 
@@ -187,6 +207,8 @@ impl PrivateKey {
                 key: key.public_key().clone(),
                 parameters: *parameters,
             },
+            Self::Dh(key) => PublicKey::Dh(dh_der::public_of_pkcs3(key)),
+            Self::Dhx(key) => PublicKey::Dhx(dh_der::public_of_x942(key)),
         }
     }
 
@@ -250,6 +272,15 @@ impl PrivateKey {
     ) -> Result<Self, Error> {
         let algorithm =
             KeyAlgorithm::from_oid(info.algorithm.oid()).ok_or(Error::UnknownAlgorithm)?;
+        if matches!(algorithm, KeyAlgorithm::Dh | KeyAlgorithm::Dhx) {
+            let parameters = dh_parameters(algorithm, &info.algorithm, depth, options)?;
+            return Ok(
+                match dh_der::decode_private_key(parameters, info.private_key, depth)? {
+                    DhPrivate::Pkcs3(key) => Self::Dh(key),
+                    DhPrivate::X942(key) => Self::Dhx(key),
+                },
+            );
+        }
         let parameters = Parameters::decode(algorithm, &info.algorithm, depth)?;
         let private_key = info.private_key;
         let key = match (algorithm, parameters) {
@@ -296,7 +327,10 @@ impl PrivateKey {
                 key: rsa_private_key(private_key, depth)?,
                 parameters,
             },
-            (KeyAlgorithm::Ec | KeyAlgorithm::RsaPss, _) => return Err(Error::InvalidParameters),
+            // DH and DHX keys were read above, with their parameters.
+            (KeyAlgorithm::Ec | KeyAlgorithm::RsaPss | KeyAlgorithm::Dh | KeyAlgorithm::Dhx, _) => {
+                return Err(Error::InvalidParameters);
+            }
         };
         Ok(key)
     }
@@ -395,7 +429,15 @@ impl PrivateKey {
     fn write(&self, writer: &mut Writer, chosen: Option<&Chosen<'_>>) {
         writer.sequence(|w| {
             w.write(&0u64);
-            write_algorithm(w, self.algorithm(), self.parameters());
+            match self {
+                Self::Dh(key) => write_dh_algorithm(w, KeyAlgorithm::Dh, |w| {
+                    dh_der::encode_pkcs3_parameters(w, key);
+                }),
+                Self::Dhx(key) => write_dh_algorithm(w, KeyAlgorithm::Dhx, |w| {
+                    dh_der::encode_x942_parameters(w, key);
+                }),
+                _ => write_algorithm(w, self.algorithm(), self.parameters()),
+            }
             // The privateKey OCTET STRING holds the algorithm's own form,
             // written straight into it so no other buffer holds the key.
             match self {
@@ -416,6 +458,8 @@ impl PrivateKey {
                 Self::Rsa(key) | Self::RsaPss { key, .. } => {
                     w.constructed(Tag::OCTET_STRING, |w| rsa_der::encode_private_key(w, key));
                 }
+                Self::Dh(key) => dh_der::encode_private_key(w, key.get()),
+                Self::Dhx(key) => dh_der::encode_private_key(w, key.get()),
             }
         });
     }
@@ -798,6 +842,14 @@ impl From<RsaPrivateKey> for PrivateKey {
     }
 }
 
+/// A DH key with PKCS #3 parameters and no privateValueLength, as `genpkey
+/// -algorithm DH` writes.
+impl From<dh::PrivateKey> for PrivateKey {
+    fn from(key: dh::PrivateKey) -> Self {
+        Self::Dh(Pkcs3::new(key))
+    }
+}
+
 /// A public key of any algorithm oxi-ssl reads from a key file.
 ///
 /// It reads and writes SubjectPublicKeyInfo (RFC 5280, section 4.1.2.7) the
@@ -837,6 +889,12 @@ pub enum PublicKey {
         /// identifier carries no parameters.
         parameters: Option<RsaPssParameters>,
     },
+    /// A finite-field Diffie-Hellman key under `dhKeyAgreement`, with
+    /// PKCS #3 parameters.
+    Dh(Pkcs3<dh::PublicKey>),
+    /// A finite-field Diffie-Hellman key under `dhpublicnumber`, with X9.42
+    /// parameters.
+    Dhx(X942<dh::PublicKey>),
 }
 
 impl PartialEq for PublicKey {
@@ -872,6 +930,18 @@ impl PublicKey {
             Self::SlhDsa(key) => KeyAlgorithm::SlhDsa(key.parameter_set()),
             Self::Rsa(_) => KeyAlgorithm::Rsa,
             Self::RsaPss { .. } => KeyAlgorithm::RsaPss,
+            Self::Dh(_) => KeyAlgorithm::Dh,
+            Self::Dhx(_) => KeyAlgorithm::Dhx,
+        }
+    }
+
+    /// The DH key, of a DH or DHX public key, to agree a secret with, and
+    /// `None` for every other key.
+    pub fn dh_key(&self) -> Option<&dh::PublicKey> {
+        match self {
+            Self::Dh(key) => Some(key.get()),
+            Self::Dhx(key) => Some(key.get()),
+            _ => None,
         }
     }
 
@@ -901,6 +971,14 @@ impl PublicKey {
             return Err(Error::InvalidPublicKey);
         }
         let bytes = bits.as_bytes();
+        if matches!(algorithm, KeyAlgorithm::Dh | KeyAlgorithm::Dhx) {
+            let options = DecodeOptions::default();
+            let parameters = dh_parameters(algorithm, &spki.algorithm, depth, &options)?;
+            return Ok(match dh_der::decode_public_key(parameters, bytes, depth)? {
+                DhPublic::Pkcs3(key) => Self::Dh(key),
+                DhPublic::X942(key) => Self::Dhx(key),
+            });
+        }
         let parameters = Parameters::decode(algorithm, &spki.algorithm, depth)?;
         let key = match (algorithm, parameters) {
             (KeyAlgorithm::X25519, _) => {
@@ -933,7 +1011,10 @@ impl PublicKey {
                 key: rsa_public_key(bytes, depth)?,
                 parameters,
             },
-            (KeyAlgorithm::Ec | KeyAlgorithm::RsaPss, _) => return Err(Error::InvalidParameters),
+            // DH and DHX keys were read above, with their parameters.
+            (KeyAlgorithm::Ec | KeyAlgorithm::RsaPss | KeyAlgorithm::Dh | KeyAlgorithm::Dhx, _) => {
+                return Err(Error::InvalidParameters);
+            }
         };
         Ok(key)
     }
@@ -970,7 +1051,15 @@ impl PublicKey {
     pub fn encode(&self, writer: &mut Writer) {
         let bytes = self.key_bytes();
         writer.sequence(|w| {
-            write_algorithm(w, self.algorithm(), self.parameters());
+            match self {
+                Self::Dh(key) => write_dh_algorithm(w, KeyAlgorithm::Dh, |w| {
+                    dh_der::encode_pkcs3_parameters(w, key);
+                }),
+                Self::Dhx(key) => write_dh_algorithm(w, KeyAlgorithm::Dhx, |w| {
+                    dh_der::encode_x942_parameters(w, key);
+                }),
+                _ => write_algorithm(w, self.algorithm(), self.parameters()),
+            }
             if let Ok(bits) = BitString::new(0, &bytes) {
                 w.write(&bits);
             }
@@ -993,6 +1082,8 @@ impl PublicKey {
                 rsa_der::encode_public_key(&mut writer, key);
                 Cow::Owned(writer.into_vec())
             }
+            Self::Dh(key) => Cow::Owned(dh_der::public_key_bytes(key.get())),
+            Self::Dhx(key) => Cow::Owned(dh_der::public_key_bytes(key.get())),
         }
     }
 
@@ -1133,6 +1224,13 @@ impl From<RsaPublicKey> for PublicKey {
     }
 }
 
+/// A DH key with PKCS #3 parameters.
+impl From<dh::PublicKey> for PublicKey {
+    fn from(key: dh::PublicKey) -> Self {
+        Self::Dh(Pkcs3::new(key))
+    }
+}
+
 /// Writes the algorithm identifier of a key: the algorithm's identifier,
 /// then its parameters (RFC 8410, section 3; RFC 5480, section 2.1.1;
 /// RFC 3279, section 2.3.1; RFC 4055, section 3.1).
@@ -1141,6 +1239,34 @@ fn write_algorithm(writer: &mut Writer, algorithm: KeyAlgorithm, parameters: Par
         w.write(&algorithm.oid());
         parameters.encode(w);
     });
+}
+
+/// Writes the algorithm identifier of a DH or DHX key, whose parameters
+/// `parameters` writes.
+fn write_dh_algorithm(
+    writer: &mut Writer,
+    algorithm: KeyAlgorithm,
+    parameters: impl FnOnce(&mut Writer),
+) {
+    writer.sequence(|w| {
+        w.write(&algorithm.oid());
+        parameters(w);
+    });
+}
+
+/// The DH or DHX parameters of a key's algorithm identifier, which it must
+/// carry, read one level below `depth`.
+fn dh_parameters(
+    algorithm: KeyAlgorithm,
+    identifier: &AlgorithmIdentifier<'_>,
+    depth: &Reader<'_>,
+    options: &DecodeOptions,
+) -> Result<DhParameters, Error> {
+    let der = identifier.parameters().ok_or(Error::InvalidParameters)?;
+    let mut reader = depth.encapsulated(der)?;
+    let parameters = dh_der::decode(algorithm, &mut reader, options)?;
+    reader.finish()?;
+    Ok(parameters)
 }
 
 /// The private key of an RFC 8410 curve: `CurvePrivateKey ::= OCTET STRING`
@@ -1182,7 +1308,7 @@ fn public_bytes<const N: usize>(bytes: &[u8]) -> Result<&[u8; N], Error> {
 
 /// The first block of `text` labeled `label` that decodes, read as OpenSSL
 /// reads a key file.
-fn pem_block(text: &[u8], label: &str) -> Result<oxi_ssl_pem::Pem, Error> {
+pub(crate) fn pem_block(text: &[u8], label: &str) -> Result<oxi_ssl_pem::Pem, Error> {
     oxi_ssl_pem::decode_labeled(text, label).map_err(|err| match err {
         oxi_ssl_pem::Error::NoBlock => Error::MissingPemBlock,
         err => Error::Pem(err),

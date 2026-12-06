@@ -39,6 +39,33 @@ for path in sys.stdin.read().splitlines():
 found=$(find crates examples -name build.rs) || true
 [ -z "$found" ] || { echo "build.rs is banned:"; echo "$found"; fail=1; }
 
+# 2b. Every tracked path checks out on Linux, macOS, and Windows: UTF-8, no
+#     Windows device name (CON, PRN, AUX, NUL, COM0-9, LPT0-9, with or without
+#     an extension), no character Windows refuses, no name ending in a dot or
+#     a space, and no two paths that differ only in case.
+found=$(git ls-files -z | python3 -c '
+import re, sys
+device = re.compile(r"^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(\..*)?$", re.I)
+refused = re.compile(r"[<>:\"|?*\\\x00-\x1f]")
+seen = {}
+for raw in sys.stdin.buffer.read().split(b"\0"):
+    if not raw:
+        continue
+    try:
+        path = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        print(f"not UTF-8: {raw!r}")
+        continue
+    for part in path.split("/"):
+        if device.match(part) or refused.search(part) or part.endswith((".", " ")):
+            print(f"{path}: {part!r} cannot be checked out on Windows")
+            break
+    folded = path.casefold()
+    if folded in seen:
+        print(f"{path} and {seen[folded]} differ only in case")
+    seen[folded] = path')
+[ -z "$found" ] || { echo "paths that do not check out everywhere:"; echo "$found"; fail=1; }
+
 # 3. Runtime dependency allowlist (ADR 0003). Additions require a new ADR
 #    and an entry here. Pre-approved by ADR 0003/0004: getrandom, subtle, zeroize.
 allowed="getrandom subtle zeroize"
