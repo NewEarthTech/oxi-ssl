@@ -1335,6 +1335,48 @@
       "stdout",
       "stderr"
     ],
+    "s-client-cafile-before-keylog": [
+      "stderr"
+    ],
+    "s-client-cafile-missing": [
+      "stderr"
+    ],
+    "s-client-cafile-not-certificates": [
+      "stderr"
+    ],
+    "s-client-cipher-bad": [
+      "stderr"
+    ],
+    "s-client-cipher-before-alpn": [
+      "stderr"
+    ],
+    "s-client-cipher-before-groups": [
+      "stderr"
+    ],
+    "s-client-cipher-empty": [
+      "stderr"
+    ],
+    "s-client-ciphersuites-bad": [
+      "stderr"
+    ],
+    "s-client-keylogfile-unwritable": [
+      "stderr"
+    ],
+    "s-client-policy-bad": [
+      "stderr"
+    ],
+    "s-client-servername-empty": [
+      "stderr"
+    ],
+    "s-server-cafile-missing": [
+      "stderr"
+    ],
+    "s-server-cipher-bad": [
+      "stderr"
+    ],
+    "s-server-ciphersuites-bad": [
+      "stderr"
+    ],
     "verify-bad-signature": [
       "stderr"
     ],
@@ -3647,6 +3689,86 @@
     "verify-limbo-cve-cve-2024-0567",
     "verify-limbo-rfc5280-nc-permitted-dns-mismatch",
     "verify-limbo-rfc5280-nc-excluded-ipv4-match",
-    "verify-limbo-rfc5280-validity-expired-intermediate"
+    "verify-limbo-rfc5280-validity-expired-intermediate",
+    "s-client-unknown-option",
+    "s-client-extra-parameter",
+    "s-client-port-zero",
+    "s-client-port-not-a-number",
+    "s-client-connect-needs-value",
+    "s-client-verify-zero",
+    "s-client-verify-depth-negative",
+    "s-client-attime-bad",
+    "s-client-purpose-bad",
+    "s-client-policy-bad",
+    "s-client-verify-name-bad",
+    "s-client-capath-not-a-directory",
+    "s-client-keyform-bad",
+    "s-client-certform-bad",
+    "s-client-nameopt-bad",
+    "s-client-brief-takes-no-value",
+    "s-client-two-protocols",
+    "s-client-protocol-and-no",
+    "s-client-servername-and-noservername",
+    "s-client-protocols-before-servername",
+    "s-client-psk-not-hex",
+    "s-client-psk-before-cipher",
+    "s-client-pass-bad",
+    "s-client-cert-missing",
+    "s-client-key-missing",
+    "s-client-key-not-a-key",
+    "s-client-cert-not-a-certificate",
+    "s-client-cert-missing-with-key",
+    "s-client-key-before-cipher",
+    "s-client-cert-chain-missing",
+    "s-client-cert-chain-not-certificates",
+    "s-client-crl-missing",
+    "s-client-crl-not-a-crl",
+    "s-client-crl-before-cipher",
+    "s-client-cipher-bad",
+    "s-client-cipher-empty",
+    "s-client-ciphersuites-bad",
+    "s-client-groups-bad",
+    "s-client-curves-bad",
+    "s-client-sigalgs-bad",
+    "s-client-sigalgs-empty",
+    "s-client-min-protocol-bad",
+    "s-client-max-protocol-bad",
+    "s-client-groups-before-cipher",
+    "s-client-cipher-before-groups",
+    "s-client-alpn-empty",
+    "s-client-cipher-before-alpn",
+    "s-client-alpn-before-cafile",
+    "s-client-servername-empty",
+    "s-client-cafile-missing",
+    "s-client-cafile-not-certificates",
+    "s-client-cafile-before-keylog",
+    "s-client-keylogfile-unwritable",
+    "s-server-unknown-option",
+    "s-server-extra-parameter",
+    "s-server-port-zero",
+    "s-server-naccept-zero",
+    "s-server-verify-zero",
+    "s-server-verify-negative",
+    "s-server-max-early-data-negative",
+    "s-server-num-tickets-bad",
+    "s-server-purpose-bad",
+    "s-server-capath-not-a-directory",
+    "s-server-two-protocols",
+    "s-server-psk-not-hex",
+    "s-server-pass-bad",
+    "s-server-default-cert-missing",
+    "s-server-cert-missing",
+    "s-server-key-missing",
+    "s-server-key-not-a-key",
+    "s-server-cert-not-a-certificate",
+    "s-server-crl-missing",
+    "s-server-cipher-bad",
+    "s-server-groups-bad",
+    "s-server-sigalgs-bad",
+    "s-server-ciphersuites-bad",
+    "s-server-cafile-missing",
+    "s-server-alpn-empty",
+    "s-server-keylogfile-unwritable",
+    "s-server-early-data-with-rev"
   ]
 }

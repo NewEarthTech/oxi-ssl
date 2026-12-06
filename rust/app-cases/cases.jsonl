@@ -2247,3 +2247,83 @@
 {"name": "verify-limbo-rfc5280-nc-permitted-dns-mismatch", "args": ["verify", "-trusted", "verify/limbo/rfc5280-nc-permitted-dns-mismatch/trusted.pem", "-attime", "1780272000", "-purpose", "sslserver", "-verify_hostname", "example.com", "-show_chain", "--", "verify/limbo/rfc5280-nc-permitted-dns-mismatch/peer.pem"]}
 {"name": "verify-limbo-rfc5280-nc-excluded-ipv4-match", "args": ["verify", "-trusted", "verify/limbo/rfc5280-nc-excluded-ipv4-match/trusted.pem", "-attime", "1780272000", "-purpose", "sslserver", "-verify_ip", "192.0.2.1", "-show_chain", "--", "verify/limbo/rfc5280-nc-excluded-ipv4-match/peer.pem"]}
 {"name": "verify-limbo-rfc5280-validity-expired-intermediate", "args": ["verify", "-trusted", "verify/limbo/rfc5280-validity-expired-intermediate/trusted.pem", "-untrusted", "verify/limbo/rfc5280-validity-expired-intermediate/untrusted.pem", "-attime", "1640995200", "-purpose", "sslserver", "-verify_hostname", "example.com", "-show_chain", "--", "verify/limbo/rfc5280-validity-expired-intermediate/peer.pem"]}
+{"name": "s_client-unknown-option", "args": ["s_client", "-bogus"]}
+{"name": "s_client-extra-parameter", "args": ["s_client", "a:1", "b"]}
+{"name": "s_client-port-zero", "args": ["s_client", "-port", "0"]}
+{"name": "s_client-port-not-a-number", "args": ["s_client", "-port", "x"]}
+{"name": "s_client-connect-needs-value", "args": ["s_client", "-connect"]}
+{"name": "s_client-verify-zero", "args": ["s_client", "-verify", "0"]}
+{"name": "s_client-verify-depth-negative", "args": ["s_client", "-verify_depth", "-1"]}
+{"name": "s_client-attime-bad", "args": ["s_client", "-attime", "08"]}
+{"name": "s_client-purpose-bad", "args": ["s_client", "-purpose", "bogus", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-policy-bad", "args": ["s_client", "-policy", "x", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-verify-name-bad", "args": ["s_client", "-verify_name", "bogus", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-capath-not-a-directory", "args": ["s_client", "-CApath", "nonexistent", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-keyform-bad", "args": ["s_client", "-keyform", "XYZ", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-certform-bad", "args": ["s_client", "-certform", "pkcs12", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-nameopt-bad", "args": ["s_client", "-nameopt", "bogus", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-brief-takes-no-value", "args": ["s_client", "-brief=1"]}
+{"name": "s_client-two-protocols", "args": ["s_client", "-tls1_2", "-tls1_3", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-protocol-and-no", "args": ["s_client", "-tls1_3", "-no_tls1_3", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-servername-and-noservername", "args": ["s_client", "-servername", "a", "-noservername", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-protocols-before-servername", "args": ["s_client", "-servername", "a", "-noservername", "-tls1_2", "-tls1_3", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-psk-not-hex", "args": ["s_client", "-psk", "zz", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-psk-before-cipher", "args": ["s_client", "-psk", "zz", "-cipher", "BOGUS", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-pass-bad", "args": ["s_client", "-pass", "bogus", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-cert-missing", "args": ["s_client", "-cert", "nonexistent.pem", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-key-missing", "args": ["s_client", "-key", "nonexistent.pem", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-key-not-a-key", "args": ["s_client", "-key", "verify/garbage.pem", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-cert-not-a-certificate", "args": ["s_client", "-cert", "keys/msg.txt", "-key", "keys/ED25519.pem", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-cert-missing-with-key", "args": ["s_client", "-cert", "nonexistent.pem", "-key", "keys/ED25519.pem", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-key-before-cipher", "args": ["s_client", "-key", "nonexistent.pem", "-cipher", "BOGUS", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-cert-chain-missing", "args": ["s_client", "-cert_chain", "nonexistent.pem", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-cert-chain-not-certificates", "args": ["s_client", "-cert_chain", "keys/msg.txt", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-crl-missing", "args": ["s_client", "-CRL", "nonexistent.pem", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-crl-not-a-crl", "args": ["s_client", "-CRL", "verify/leaf.pem", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-crl-before-cipher", "args": ["s_client", "-CRL", "nonexistent.pem", "-cipher", "BOGUS", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-cipher-bad", "args": ["s_client", "-cipher", "BOGUS", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-cipher-empty", "args": ["s_client", "-cipher", "", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-ciphersuites-bad", "args": ["s_client", "-ciphersuites", "bogus", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-groups-bad", "args": ["s_client", "-groups", "x25519:bogus", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-curves-bad", "args": ["s_client", "-curves", "bogus", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-sigalgs-bad", "args": ["s_client", "-sigalgs", "bogus", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-sigalgs-empty", "args": ["s_client", "-sigalgs", "", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-min-protocol-bad", "args": ["s_client", "-min_protocol", "bogus", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-max-protocol-bad", "args": ["s_client", "-max_protocol", "TLSv9", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-groups-before-cipher", "args": ["s_client", "-groups", "bogus", "-cipher", "BOGUS", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-cipher-before-groups", "args": ["s_client", "-cipher", "BOGUS", "-groups", "bogus", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-alpn-empty", "args": ["s_client", "-alpn", "", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-cipher-before-alpn", "args": ["s_client", "-alpn", "", "-cipher", "BOGUS", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-alpn-before-cafile", "args": ["s_client", "-alpn", "", "-CAfile", "nonexistent.pem", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-servername-empty", "args": ["s_client", "-servername", "", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-cafile-missing", "args": ["s_client", "-CAfile", "nonexistent.pem", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-cafile-not-certificates", "args": ["s_client", "-CAfile", "keys/msg.txt", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-cafile-before-keylog", "args": ["s_client", "-CAfile", "nonexistent.pem", "-keylogfile", "nonexistent/x", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-keylogfile-unwritable", "args": ["s_client", "-keylogfile", "nonexistent/x", "-connect", "127.0.0.1:1"]}
+{"name": "s_server-unknown-option", "args": ["s_server", "-bogus"]}
+{"name": "s_server-extra-parameter", "args": ["s_server", "x"]}
+{"name": "s_server-port-zero", "args": ["s_server", "-port", "0"]}
+{"name": "s_server-naccept-zero", "args": ["s_server", "-naccept", "0"]}
+{"name": "s_server-verify-zero", "args": ["s_server", "-verify", "0"]}
+{"name": "s_server-Verify-negative", "args": ["s_server", "-Verify", "-1"]}
+{"name": "s_server-max-early-data-negative", "args": ["s_server", "-max_early_data", "-1"]}
+{"name": "s_server-num-tickets-bad", "args": ["s_server", "-num_tickets", "x"]}
+{"name": "s_server-purpose-bad", "args": ["s_server", "-purpose", "bogus"]}
+{"name": "s_server-capath-not-a-directory", "args": ["s_server", "-CApath", "nonexistent"]}
+{"name": "s_server-two-protocols", "args": ["s_server", "-tls1_2", "-tls1_3"]}
+{"name": "s_server-psk-not-hex", "args": ["s_server", "-nocert", "-psk", "zz"]}
+{"name": "s_server-pass-bad", "args": ["s_server", "-pass", "bogus"]}
+{"name": "s_server-default-cert-missing", "args": ["s_server"]}
+{"name": "s_server-cert-missing", "args": ["s_server", "-cert", "nonexistent.pem"]}
+{"name": "s_server-key-missing", "args": ["s_server", "-key", "nonexistent.pem"]}
+{"name": "s_server-key-not-a-key", "args": ["s_server", "-key", "verify/garbage.pem"]}
+{"name": "s_server-cert-not-a-certificate", "args": ["s_server", "-cert", "keys/msg.txt", "-key", "keys/ED25519.pem"]}
+{"name": "s_server-crl-missing", "args": ["s_server", "-nocert", "-CRL", "nonexistent.pem"]}
+{"name": "s_server-cipher-bad", "args": ["s_server", "-nocert", "-cipher", "BOGUS"]}
+{"name": "s_server-groups-bad", "args": ["s_server", "-nocert", "-groups", "bogus"]}
+{"name": "s_server-sigalgs-bad", "args": ["s_server", "-nocert", "-sigalgs", "bogus"]}
+{"name": "s_server-ciphersuites-bad", "args": ["s_server", "-nocert", "-ciphersuites", "bogus"]}
+{"name": "s_server-cafile-missing", "args": ["s_server", "-nocert", "-CAfile", "nonexistent.pem"]}
+{"name": "s_server-alpn-empty", "args": ["s_server", "-nocert", "-alpn", ""]}
+{"name": "s_server-keylogfile-unwritable", "args": ["s_server", "-nocert", "-keylogfile", "nonexistent/x"]}
+{"name": "s_server-early-data-with-rev", "args": ["s_server", "-early_data", "-rev"]}

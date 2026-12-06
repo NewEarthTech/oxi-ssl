@@ -1,0 +1,2 @@
+Call to SSL_CONF_cmd(-min_protocol, bogus) failed
+[..]
