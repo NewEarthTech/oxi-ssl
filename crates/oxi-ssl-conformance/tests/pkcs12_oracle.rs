@@ -1092,3 +1092,96 @@ fn ber_reads_as_its_der() {
         );
     }
 }
+
+/// A file written under the legacy form of a password outside ASCII, its
+/// bytes read as ISO 8859-1 (what OpenSSL before 1.1.0 wrote), opens with
+/// the password itself: oxi-ssl resolves to the legacy form, and both
+/// oracles warn "using broken algorithm" and read it.
+#[test]
+fn the_legacy_password_form_opens_alike() {
+    let oracles = oracles_or_skip("the_legacy_password_form_opens_alike");
+    let dir = scratch("legacy-password");
+    let password = "naïve €𝄞".as_bytes();
+    let legacy: Vec<u8> = password
+        .iter()
+        .map(|&byte| char::from(byte))
+        .collect::<String>()
+        .into_bytes();
+    let (key, certificate) = fixture_key("X25519");
+    let mut export = Export::default();
+    export.key = Some(KeyBag::from_key(&key));
+    export.certificate = Some(certificate);
+    let des3 = Encryption::Pkcs12Pbe {
+        cipher: Pkcs12PbeCipher::DesEde3Cbc,
+        iterations: nz(2048),
+    };
+    for (name, encryption) in [("aes", Encryption::default()), ("3des", des3)] {
+        let mut options = ExportOptions::openssl();
+        options.key_encryption = Some(encryption);
+        options.cert_encryption = Some(encryption);
+        let der = export
+            .to_der(Some(&legacy), &options, &mut SystemRng)
+            .expect("writes");
+        let pfx = Pfx::from_der(&der, &Limits::default()).expect("reads");
+        let (resolved, bags) = pfx.decrypt_all(password).expect("opens");
+        assert!(resolved.is_legacy(), "{name}");
+        assert_eq!(resolved.password(), Some(&legacy[..]), "{name}");
+        assert_eq!(bags.len(), 2, "{name}");
+        let path = dir.join(format!("{name}.p12"));
+        fs::write(&path, &der).expect("writes");
+        for oracle in &oracles {
+            let (ok, info, blocks) = oracle_reads(oracle, &path, Some(password));
+            assert!(
+                ok && blocks.len() == 2,
+                "{} {name}: {info:?}",
+                oracle.version
+            );
+            assert!(
+                info.iter()
+                    .any(|line| line == "Warning: using broken algorithm"),
+                "{info:?}"
+            );
+        }
+    }
+}
+
+/// PBMAC1 with a key length OpenSSL 4.1 refuses, below 20 or above 64
+/// bytes, is refused by oxi-ssl too; 20 and 64 read in both.
+#[test]
+fn pbmac1_key_lengths_match_the_oracles() {
+    use oxi_ssl::pkcs::pkcs12::{MacParameters, Pbmac1Parameters};
+    let oracles = oracles_or_skip("pbmac1_key_lengths_match_the_oracles");
+    let dir = scratch("pbmac1-key-length");
+    let (key, _) = fixture_key("ED25519");
+    let safes = [SafeContents {
+        encryption: None,
+        bags: vec![SafeBag::new(BagValue::Key(KeyBag::from_key(&key)))],
+    }];
+    for key_len in [16, 19, 20, 64, 65] {
+        let mac = MacParameters {
+            algorithm: MacAlgorithm::Pbmac1(Pbmac1Parameters {
+                salt: vec![7; 16],
+                iterations: nz(2048),
+                key_len,
+                prf: Pbkdf2Prf::HMAC_SHA256,
+                hmac: Pbkdf2Prf::HMAC_SHA256,
+            }),
+            salt: vec![7; 16],
+            iterations: nz(2048),
+        };
+        let der = pkcs12::write(&safes, Some(&mac), Some(PASSWORD)).expect("writes");
+        let ours = Pfx::from_der(&der, &Limits::default())
+            .and_then(|pfx| pfx.decrypt_all(PASSWORD).map(|_| ()));
+        let readable = (20..=64).contains(&key_len);
+        assert_eq!(ours.is_ok(), readable, "{key_len}: {ours:?}");
+        if !readable {
+            assert_eq!(ours, Err(Error::InvalidParameters), "{key_len}");
+        }
+        let path = dir.join(format!("{key_len}.p12"));
+        fs::write(&path, &der).expect("writes");
+        for oracle in &oracles {
+            let (ok, info, _) = oracle_reads(oracle, &path, Some(PASSWORD));
+            assert_eq!(ok, readable, "{} {key_len}: {info:?}", oracle.version);
+        }
+    }
+}

@@ -15,10 +15,10 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use oxi_ssl::pkcs::DecodeOptions;
 use oxi_ssl::pkcs::pkcs12::{
     self, BagValue, Error, Limits, Pfx, SafeBag, SafeContents, ShroudedKeyBag,
 };
+use oxi_ssl::pkcs::{DecodeOptions, PrivateKey};
 use oxi_ssl::rand::SystemRng;
 use oxi_ssl::x509::Certificate;
 use oxi_ssl_conformance::hex;
@@ -277,5 +277,126 @@ fn every_fixture_writes_back_byte_for_byte() {
         }
         eprintln!("pkcs12 fixtures {version}: {count} written back byte for byte");
         assert!(count >= 70);
+    }
+}
+
+/// RFC 9579, appendix A: the three files that must read do, under the
+/// password "1234", and the three that must not are refused, by their MAC
+/// (a changed iteration count, a changed salt) and by PBMAC1 parameters
+/// without a key length.
+#[test]
+fn rfc_9579_vectors() {
+    let dir = vectors_dir().join("rfc9579");
+    for n in 1..=6 {
+        let der = read(&dir.join(format!("A.{n}.p12")));
+        let result = Pfx::from_der(&der, &Limits::default())
+            .and_then(|pfx| pfx.decrypt_all(b"1234").map(|(_, bags)| bags.len()));
+        match n {
+            1..=3 => assert_eq!(result, Ok(2), "A.{n}"),
+            4 | 5 => assert_eq!(result, Err(Error::MacMismatch), "A.{n}"),
+            _ => assert_eq!(result, Err(Error::InvalidParameters), "A.{n}"),
+        }
+    }
+}
+
+/// What `Export` writes with `ExportOptions::openssl()` has the parameters
+/// 4.1.1's `pkcs12 -export` gives its files: an HMAC-SHA-256 MAC over 2,048
+/// iterations with a 16-byte salt, and PBES2 with AES-256-CBC, HMAC-SHA-256,
+/// 2,048 iterations, and a 16-byte salt for certificates and key alike;
+/// `-descert` draws an 8-byte salt, and `-pbmac1_pbkdf2` a 16-byte salt for
+/// a 32-byte HMAC-SHA-256 key that the MacData repeats.
+#[test]
+fn export_defaults_are_4_1_1s() {
+    use oxi_ssl::pkcs::Pbkdf2Prf;
+    use oxi_ssl::pkcs::pkcs12::{
+        Encryption, EncryptionScheme, Export, ExportOptions, KeyBag, MacAlgorithm, MacOptions,
+        Pkcs12PbeCipher,
+    };
+
+    /// The MAC parameters and every scheme of a file, salts and IVs
+    /// replaced by their lengths.
+    fn shape(der: &[u8], password: &[u8]) -> (String, Vec<String>) {
+        let pfx = Pfx::from_der(der, &Limits::default()).expect("reads");
+        let mac = pfx.mac_data().expect("a MAC");
+        let mac_shape = match &mac.parameters.algorithm {
+            MacAlgorithm::Hmac(digest) => format!(
+                "HMAC {digest:?} {} salt {}",
+                mac.parameters.iterations,
+                mac.parameters.salt.len()
+            ),
+            MacAlgorithm::Pbmac1(parameters) => format!(
+                "PBMAC1 {} {} key {} salt {} {} macdata salt {} {}",
+                parameters.prf,
+                parameters.hmac,
+                parameters.key_len,
+                parameters.salt.len(),
+                parameters.iterations,
+                parameters.salt == mac.parameters.salt,
+                parameters.iterations == mac.parameters.iterations
+            ),
+            other => format!("{other:?}"),
+        };
+        let mut schemes = Vec::new();
+        let scheme_shape = |scheme: EncryptionScheme| match scheme {
+            EncryptionScheme::Pbes2(p) => {
+                format!(
+                    "PBES2 {} {} {} salt {}",
+                    p.cipher,
+                    p.prf,
+                    p.iterations,
+                    p.salt.len()
+                )
+            }
+            EncryptionScheme::Pkcs12Pbe(p) => {
+                format!("{} {} salt {}", p.cipher, p.iterations, p.salt.len())
+            }
+            other => format!("{other:?}"),
+        };
+        for safe in pfx.safes().expect("safes") {
+            if let Some(scheme) = safe.encryption() {
+                schemes.push(scheme_shape(scheme.expect("a scheme")));
+            }
+            for bag in safe.contents(Some(password)).expect("decrypts").bags {
+                if let BagValue::ShroudedKey(key) = bag.value {
+                    schemes.push(scheme_shape(key.scheme().expect("a scheme")));
+                }
+            }
+        }
+        (mac_shape, schemes)
+    }
+
+    let dir = root("4.1.1");
+    let password = read(&dir.join("passphrase.txt"));
+    let key = PrivateKey::from_pem(&read(&dir.join("keys/P-256/key.pem"))).expect("key");
+    let certificate = oxi_ssl::pem::decode(&read(&dir.join("keys/P-256/cert.pem")))
+        .expect("PEM")
+        .contents()
+        .to_vec();
+    let mut export = Export::default();
+    export.key = Some(KeyBag::from_key(&key));
+    export.certificate = Some(certificate);
+    let defaults = ExportOptions::openssl();
+    let mut descert = defaults;
+    descert.cert_encryption = Some(Encryption::Pkcs12Pbe {
+        cipher: Pkcs12PbeCipher::DesEde3Cbc,
+        iterations: std::num::NonZeroU32::new(2048).expect("nonzero"),
+    });
+    let mut pbmac1 = defaults;
+    pbmac1.mac = Some(MacOptions::Pbmac1 {
+        prf: Pbkdf2Prf::HMAC_SHA256,
+        hmac: Pbkdf2Prf::HMAC_SHA256,
+        iterations: std::num::NonZeroU32::new(2048).expect("nonzero"),
+        salt_len: 16,
+    });
+    for (file, options) in [
+        ("default", defaults),
+        ("descert", descert),
+        ("pbmac1-sha256", pbmac1),
+    ] {
+        let ours = export
+            .to_der(Some(&password), &options, &mut SystemRng)
+            .expect("writes");
+        let theirs = read(&dir.join(format!("files/{file}.p12")));
+        assert_eq!(shape(&ours, &password), shape(&theirs, &password), "{file}");
     }
 }

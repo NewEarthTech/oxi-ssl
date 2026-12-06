@@ -1,5 +1,10 @@
 #!/usr/bin/env bash
 # Usage: scripts/pkcs12-fixtures.sh ORACLE OUTDIR
+#        scripts/pkcs12-fixtures.sh --rfc9579 OUTDIR
+#
+# With --rfc9579, writes the six test vectors of RFC 9579, appendix A, as
+# OUTDIR/A.1.p12 to A.6.p12, from the RFC's text at the RFC Editor (the
+# password of each is "1234"; A.1 to A.3 must read, A.4 to A.6 must not).
 #
 # Adds pkcs12/ to an oracle fixture folder that scripts/oracle-fixtures.sh
 # made (crates/oxi-ssl-conformance/vectors/oracle/<version>), and its lines
@@ -28,6 +33,21 @@
 # random, so every run writes new files. A rerun removes the last run's
 # files and manifest lines first.
 set -euo pipefail
+
+if [ "${1:-}" = "--rfc9579" ] && [ $# -eq 2 ]; then
+  mkdir -p "$2"
+  text=$(curl -fsS https://www.rfc-editor.org/rfc/rfc9579.txt)
+  for n in 1 2 3 4 5 6; do
+    # The base64 lines of section A.n: indented, one word each, up to the
+    # next section.
+    printf '%s\n' "$text" | awk -v n="$n" '
+      $0 ~ "^A\\." n "\\.  " { on = 1; next }
+      on && /^(A\.[0-9]\.  |Appendix B\.)/ { on = 0 }
+      on && /^   [A-Za-z0-9+\/=]+$/ { gsub(/ /, ""); print }' | base64 -d > "$2/A.$n.p12"
+  done
+  echo "wrote $2/A.1.p12 to A.6.p12"
+  exit 0
+fi
 
 if [ $# -ne 2 ]; then
   echo "usage: $0 ORACLE OUTDIR" >&2
