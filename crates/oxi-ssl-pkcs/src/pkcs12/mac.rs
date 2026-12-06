@@ -278,7 +278,9 @@ fn hmac_from(algorithm: &AlgorithmIdentifier<'_>) -> Result<Pbkdf2Prf, Error> {
     if !matches!(algorithm.parameters(), None | Some([0x05, 0x00])) {
         return Err(Error::InvalidParameters);
     }
-    Pbkdf2Prf::from_name(&algorithm.oid().to_string()).ok_or(Error::UnsupportedMac)
+    Pbkdf2Prf::all()
+        .find(|prf| prf.oid() == *algorithm.oid())
+        .ok_or(Error::UnsupportedMac)
 }
 
 impl MacData {

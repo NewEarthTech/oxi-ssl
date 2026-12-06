@@ -3,6 +3,7 @@
 
 use alloc::boxed::Box;
 use alloc::vec;
+use alloc::vec::Vec;
 
 use oxi_ssl_hash::{Algorithm, Hasher};
 use zeroize::Zeroizing;
