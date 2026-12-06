@@ -535,13 +535,15 @@ enc_fixtures() {
 #   leaf-client (extendedKeyUsage clientAuth), leaf-pol and leaf-pol2
 #   (policies 1.2.3.4.5, and 1.2.3.4.6), leaf-q (critical policies with a
 #   CPS and a user notice), leaf-uq (a user notice with one number and a
-#   BMPString text, and a qualifier of an unknown type), leaf-ids (an email address and an IP address
+#   BMPString text, and a qualifier of an unknown type), leaf-named-policy
+#   (a policy OpenSSL has a name for), leaf-ids (an email address and an IP address
 #   too), leaf-names (a subject with multi-valued RDNs, UTF-8, and RFC 2253
 #   specials), leaf-weak (an RSA-1024 key, kept as made once).
 # - leaf-badsig: a leaf signed by another key under int's name, with no
 #   authority key identifier; self: a self-signed end-entity certificate.
 # - chain.pem (int, then root), pl0.pem (int-pl0, then int2), the DER forms
 #   root.der, int.der and leaf.der, keyleaf.pem (leaf's key, then leaf),
+#   pubkey.pem (leaf's public key, no certificate),
 #   two.pem (leaf, then leaf-old), root-trust.pem and root-reject.pem (root
 #   trusted for and rejected for serverAuth), capath/ (root under its
 #   subject hash), garbage.pem and empty.pem.
@@ -621,6 +623,7 @@ PEM
   issue leaf-q leaf '/C=US/O=oxi-ssl/CN=leaf' int int "$EE\ncertificatePolicies=critical,@pol\n[pol]\npolicyIdentifier=1.2.3.4.5\nCPS.1=https://cps.example/a\nuserNotice.1=@notice\n[notice]\nexplicitText=\"Explicit text\"\norganization=\"Org\"\nnoticeNumbers=1,2,3" $NB $NA
   issue leaf-uq leaf '/C=US/O=oxi-ssl/CN=leaf' int int \
     "$EE\ncertificatePolicies=DER:3035303306042a030405302b301e06082b060105050702023012300a0c034f726730030201071e0400680069300906042a0304090c0178" $NB $NA
+  issue leaf-named-policy leaf '/C=US/O=oxi-ssl/CN=leaf' int int "$EE\ncertificatePolicies=1.3.6.1.4.1.311.21.10" $NB $NA
   issue leaf-ids leaf '/C=US/O=oxi-ssl/CN=leaf' int int "$EE,email:user@leaf.example,IP:10.0.0.1" $NB $NA
   issue leaf-names leaf '/C=DE/O=Zürich, Straße+OU=a\+b/CN=日本 "x" <y>;\\z+serialNumber=42' int int "$EE" $NB $NA
   issue leaf-weak weak '/C=US/O=oxi-ssl/CN=leaf' int int "$EE" $NB $NA
@@ -628,6 +631,7 @@ PEM
   issue leaf-badsig leaf '/C=US/O=oxi-ssl/CN=leaf' int-evil other "$EEN" $NB $NA
   issue self self '/C=US/O=oxi-ssl/CN=self' self - "$EEN" $NB $NA
   cat leaf.key leaf.pem >keyleaf.pem
+  "$oracle" pkey -in leaf.key -pubout -out pubkey.pem
   rm -- *.key int-evil.pem
   cat int.pem root.pem >chain.pem
   cat int-pl0.pem int2.pem >pl0.pem

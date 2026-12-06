@@ -1356,6 +1356,9 @@
     "verify-cafile-uri-is-a-name": [
       "stderr"
     ],
+    "verify-cafile-without-certificate": [
+      "stderr"
+    ],
     "verify-castore-missing": [
       "stderr"
     ],
@@ -1368,7 +1371,16 @@
     "verify-policy-print-after-stop": [
       "stderr"
     ],
+    "verify-target-without-certificate": [
+      "stderr"
+    ],
+    "verify-trusted-without-certificate": [
+      "stderr"
+    ],
     "verify-untrusted-folder": [
+      "stderr"
+    ],
+    "verify-untrusted-without-certificate": [
       "stderr"
     ],
     "verify-xp-issuer-wrong-key": [
@@ -3432,6 +3444,7 @@
     "verify-policy-print-after-stop",
     "verify-policy-refused",
     "verify-policy-print-unknown-qualifier",
+    "verify-policy-print-named-policy",
     "verify-policy-inhibit-any",
     "verify-policy-any-policy-int",
     "verify-policy-mapping",
@@ -3483,6 +3496,11 @@
     "verify-untrusted-before-unknown-option",
     "verify-untrusted-before-cafile",
     "verify-untrusted-twice",
+    "verify-cafile-without-certificate",
+    "verify-castore-without-certificate",
+    "verify-trusted-without-certificate",
+    "verify-untrusted-without-certificate",
+    "verify-target-without-certificate",
     "verify-cafile-missing",
     "verify-cafile-garbage",
     "verify-cafile-empty",

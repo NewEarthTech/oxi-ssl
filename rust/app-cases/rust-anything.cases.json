@@ -7925,6 +7925,10 @@
       "digest": "439398d462c55e9fd3a29c56a1137bead3a6c8d3447b63b871f74e02b4404d74",
       "wild": []
     },
+    "verify-cafile-without-certificate": {
+      "digest": "36a5dac940e18ea78384323e1822f5d42446cc63a751984baf986239cc8cbb0d",
+      "wild": []
+    },
     "verify-capath": {
       "digest": "543be17d4041582137e3efb2968a4c65075498c1eb4ac77abbdfed8d72cf1782",
       "wild": []
@@ -7971,6 +7975,10 @@
     },
     "verify-castore-missing": {
       "digest": "6d3772bc1e0b89c88991ba5bb9dd50d69dd87b3ce947e529cd25e3f86a329e69",
+      "wild": []
+    },
+    "verify-castore-without-certificate": {
+      "digest": "cd6553d3258baa54043b141351c16d9f1687d97a7c973c9fb2f2efce49de5025",
       "wild": []
     },
     "verify-check-ss-sig": {
@@ -8389,6 +8397,10 @@
       "digest": "d5c5b028bd141a86286f0a0e70bb9ae864930014b7db75d3e3a554a10a9c3447",
       "wild": []
     },
+    "verify-policy-print-named-policy": {
+      "digest": "13d5e618a7e9f62386bcd226ff89728ced62d1161664bd861294b44a64541b3a",
+      "wild": []
+    },
     "verify-policy-print-only-without-errors": {
       "digest": "ab38cab0e5b0cc99aa2e7b96a0c7bd66bc4d1fe211d67ed6a74f84d790dcccaf",
       "wild": []
@@ -8501,6 +8513,10 @@
       "digest": "40d7a77fb4b7aa9ef73c7f55c00e0a1decda36e21f71010bc94c45be1dfbfca6",
       "wild": []
     },
+    "verify-target-without-certificate": {
+      "digest": "b37b034afcbe7f885e1a72672951995692251e2c0b93ce05b92300ca586929c3",
+      "wild": []
+    },
     "verify-trust-settings": {
       "digest": "ce7838a8ac7b5dcf897a577a7c86a2206ac0db1d1b4533636efef572326a2391",
       "wild": []
@@ -8557,6 +8573,10 @@
       "digest": "85e8a0db244c93b06da1aed25185b877fb760960a1094e86703466dc8935dd54",
       "wild": []
     },
+    "verify-trusted-without-certificate": {
+      "digest": "c13e41abc1cd883d1407b61bfcad0e2dd4775d33a892a634fa4a642939c6fca7",
+      "wild": []
+    },
     "verify-two-files": {
       "digest": "50139c37290f51c7e47c3e7bc2ef8b44cbbecdd929d45ca561c0d1e316b6d26d",
       "wild": []
@@ -8603,6 +8623,10 @@
     },
     "verify-untrusted-twice": {
       "digest": "794a8c442f6dad47ed595409a3ab824ccc6be33e307d33327255e977ab1d8df9",
+      "wild": []
+    },
+    "verify-untrusted-without-certificate": {
+      "digest": "133aa271cf70694e988e10192ae0118144844e174488c397fbdf2099f61d29f4",
       "wild": []
     },
     "verify-value-after-equals": {
