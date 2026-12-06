@@ -534,12 +534,22 @@ mod tests {
             Ok(with_params)
         );
         // An empty prime, generator, or public value does not parse.
-        for at in [10, 10 + 2 + 256, 10 + 2 + 256 + 2 + 1] {
-            let mut empty = encoded[4..].to_vec();
-            empty[at - 4..at - 2].copy_from_slice(&[0, 0]);
-            assert!(
-                PskServerKeyExchange::decode(Tls12KeyExchange::DhePsk, &empty).is_err(),
-                "{at}"
+        for (p, g, ys) in [
+            (&[][..], &[2][..], &[7][..]),
+            (&[0xff; 4][..], &[][..], &[7][..]),
+            (&[0xff; 4][..], &[2][..], &[][..]),
+        ] {
+            let empty = PskServerKeyExchange {
+                hint: b"",
+                ecdhe: None,
+                dhe: Some(DhParams { p, g, ys }),
+            }
+            .encode()
+            .expect("encodes");
+            assert_eq!(
+                PskServerKeyExchange::decode(Tls12KeyExchange::DhePsk, &empty[4..]).err(),
+                Some(Error::DecodeError),
+                "{p:?} {g:?} {ys:?}"
             );
         }
         let mut signed = dh.encode().expect("encodes");
