@@ -82,3 +82,22 @@
 {"name": "req-dev-zero-newkey-param", "only": "unix", "why": "it reads /dev/zero"}
 {"name": "req-dev-zero-config", "only": "unix", "why": "it reads /dev/zero"}
 {"name": "req-prompt-crlf", "only": "unix", "why": "Windows reads stdin as text, where CRLF ends a line as LF does"}
+{"name": "passwd-in-folder", "only": "unix", "why": "Windows cannot open a folder as a file"}
+{"name": "prime-in-folder", "only": "unix", "why": "Windows cannot open a folder as a file"}
+{"name": "rehash-verbose", "only": "unix", "why": "Windows has no symbolic links for rehash to make, so oxi-ssl refuses there"}
+{"name": "rehash-quiet", "only": "unix", "why": "Windows has no symbolic links for rehash to make, so oxi-ssl refuses there"}
+{"name": "rehash-old", "only": "unix", "why": "Windows has no symbolic links for rehash to make, so oxi-ssl refuses there"}
+{"name": "rehash-compat", "only": "unix", "why": "Windows has no symbolic links for rehash to make, so oxi-ssl refuses there"}
+{"name": "rehash-old-compat", "only": "unix", "why": "Windows has no symbolic links for rehash to make, so oxi-ssl refuses there"}
+{"name": "rehash-n", "only": "unix", "why": "Windows has no symbolic links for rehash to make, so oxi-ssl refuses there"}
+{"name": "rehash-duplicates", "only": "unix", "why": "Windows has no symbolic links for rehash to make, so oxi-ssl refuses there"}
+{"name": "rehash-compat-duplicates", "only": "unix", "why": "Windows has no symbolic links for rehash to make, so oxi-ssl refuses there"}
+{"name": "rehash-skipped-files", "only": "unix", "why": "Windows has no symbolic links for rehash to make, so oxi-ssl refuses there"}
+{"name": "rehash-many", "only": "unix", "why": "Windows has no symbolic links for rehash to make, so oxi-ssl refuses there"}
+{"name": "rehash-missing", "only": "unix", "why": "Windows has no symbolic links for rehash to make, so oxi-ssl refuses there"}
+{"name": "rehash-file-argument", "only": "unix", "why": "Windows has no symbolic links for rehash to make, so oxi-ssl refuses there"}
+{"name": "rehash-twice", "only": "unix", "why": "Windows has no symbolic links for rehash to make, so oxi-ssl refuses there"}
+{"name": "rehash-ssl-cert-dir", "only": "unix", "why": "Windows has no symbolic links for rehash to make, so oxi-ssl refuses there"}
+{"name": "rehash-ssl-cert-dir-empty", "only": "unix", "why": "Windows has no symbolic links for rehash to make, so oxi-ssl refuses there"}
+{"name": "rehash-ssl-cert-dir-ignored", "only": "unix", "why": "Windows has no symbolic links for rehash to make, so oxi-ssl refuses there"}
+{"name": "rehash-dashdash", "only": "unix", "why": "Windows has no symbolic links for rehash to make, so oxi-ssl refuses there"}

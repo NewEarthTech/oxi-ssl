@@ -92,6 +92,10 @@ cli	sess_id options	crates/oxi-ssl-cli/src/commands/sess_id.rs	sess_id::parse	co
 cli	rand count	crates/oxi-ssl-cli/src/commands/rand.rs	parse_count	command lines
 cli	verify inputs (CA files, CA paths, CRLs, purposes)	crates/oxi-ssl-cli/src/verification.rs	verification::	command lines, files
 cli	MIME (S/MIME messages)	crates/oxi-ssl-cli/src/mime.rs	mime::read	files, standard input
+cli	asn1parse BER headers and printer	crates/oxi-ssl-cli/src/commands/asn1parse/ber.rs	asn1parse::ber::print	files, standard input
+cli	asn1parse -strparse values	crates/oxi-ssl-cli/src/commands/asn1parse/ber.rs	asn1parse::ber::dig	files, standard input
+cli	passwd salts and SHA-crypt rounds	crates/oxi-ssl-cli/src/commands/passwd/crypt.rs	ShaSalt>::parse	command lines
+cli	passwd password lines	crates/oxi-ssl-cli/src/commands/passwd.rs	Lines>::next_password	files, standard input
 names	digest names	crates/oxi-ssl-hash/src/algorithm.rs	Algorithm>::from_name	command lines
 names	MAC and KDF names	crates/oxi-ssl-hash/src/registry.rs	from_name	command lines
 names	PBES2 cipher and PRF names	crates/oxi-ssl-pkcs/src/encrypted.rs	from_name	command lines

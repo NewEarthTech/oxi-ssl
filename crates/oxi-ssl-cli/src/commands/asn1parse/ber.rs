@@ -132,13 +132,13 @@ pub fn element(data: &[u8]) -> Option<&[u8]> {
     data.get(..header.header_len + len)
 }
 
-/// The name `asn1parse` prints for a tag. A tag outside the universal
-/// class ends in a space, which shows when the name fills its column.
+/// The name `asn1parse` prints for a tag. A private tag's name ends in a
+/// space, which shows when the name fills its column.
 pub fn tag_name(header: &Header) -> String {
     let number = header.number;
     match header.class {
-        Class::Context => format!("cont [ {number} ] "),
-        Class::Application => format!("appl [ {number} ] "),
+        Class::Context => format!("cont [ {number} ]"),
+        Class::Application => format!("appl [ {number} ]"),
         Class::Private => format!("priv [ {number} ] "),
         Class::Universal => {
             universal_name(number).map_or_else(|| format!("<ASN1 {number}>"), str::to_string)

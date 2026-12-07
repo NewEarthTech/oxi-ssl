@@ -1,0 +1,4 @@
+asn1parse: Bad format "nss"; must be one of:  pem der b64
+asn1parse: Invalid format "nss" for option -inform
+asn1parse: Use -help for summary.
+[..]

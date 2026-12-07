@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["asn1parse", "-genconf", "g.cnf"]
+status.code = 1
+fs.sandbox = true
+fs.base = "asn1parse-genconf-empty-asn1.in"

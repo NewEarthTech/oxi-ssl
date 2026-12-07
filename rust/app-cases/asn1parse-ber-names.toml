@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["asn1parse", "-in", "b.pem", "-i", "-dump"]
+status.code = 1
+fs.sandbox = true
+fs.base = "asn1parse-ber-names.in"

@@ -576,7 +576,103 @@ fn parse_dotted(text: &[u8]) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::{OidTable, parse_dotted};
-    use crate::commands::asn1parse::ber::Names;
+    use crate::commands::asn1parse::ber::{self, Dump, Names};
+
+    /// What the 4.1.1 oracle printed for each input, given as DER with
+    /// these options: `asn1parse -inform DER -in FILE OPTIONS`, its exit
+    /// code, and its stdout.
+    #[rustfmt::skip]
+    const GOLDEN: &[(&str, &[&str], u8, &str)] = &[
+        ("0101ff", &[], 0, "    0:d=0  hl=2 l=   1 prim: BOOLEAN           :255\n"),
+        ("01020000", &[], 0, "    0:d=0  hl=2 l=   2 prim: BOOLEAN           :BAD BOOLEAN:0:[0000]\n"),
+        ("0100", &["-dump"], 0, "    0:d=0  hl=2 l=   0 prim: BOOLEAN           :BAD BOOLEAN:[]\n"),
+        ("0202ff7f", &[], 0, "    0:d=0  hl=2 l=   2 prim: INTEGER           :-81\n"),
+        ("02020080", &[], 0, "    0:d=0  hl=2 l=   2 prim: INTEGER           :80\n"),
+        ("020100", &[], 0, "    0:d=0  hl=2 l=   1 prim: INTEGER           :00\n"),
+        ("0200", &[], 0, "    0:d=0  hl=2 l=   0 prim: INTEGER           :BAD INTEGER:[]\n"),
+        ("020400010203", &[], 0, "    0:d=0  hl=2 l=   4 prim: INTEGER           :BAD INTEGER:[00010203]\n"),
+        ("0a02ff80", &[], 0, "    0:d=0  hl=2 l=   2 prim: ENUMERATED        :BAD ENUMERATED:[FF80]\n"),
+        ("0a0105", &[], 0, "    0:d=0  hl=2 l=   1 prim: ENUMERATED        :05\n"),
+        ("0500", &["-dump"], 0, "    0:d=0  hl=2 l=   0 prim: NULL              \n"),
+        ("050101", &["-dump"], 0, "    0:d=0  hl=2 l=   1 prim: NULL              \n      0000 - 01                                                .\n"),
+        ("06032a0304", &[], 0, "    0:d=0  hl=2 l=   3 prim: OBJECT            :1.2.3.4\n"),
+        ("0603550403", &[], 0, "    0:d=0  hl=2 l=   3 prim: OBJECT            :commonName\n"),
+        ("0603808001", &[], 0, "    0:d=0  hl=2 l=   3 prim: OBJECT            :BAD OBJECT:[808001]\n"),
+        ("06022a80", &[], 0, "    0:d=0  hl=2 l=   2 prim: OBJECT            :BAD OBJECT:[2A80]\n"),
+        ("0c03414243", &["-dump"], 0, "    0:d=0  hl=2 l=   3 prim: UTF8STRING        :ABC\n"),
+        ("1603612062", &[], 0, "    0:d=0  hl=2 l=   3 prim: IA5STRING         :a b\n"),
+        ("170450515253", &[], 0, "    0:d=0  hl=2 l=   4 prim: UTCTIME           :PQRS\n"),
+        ("1e0400410042", &["-dump"], 0, "    0:d=0  hl=2 l=   4 prim: BMPSTRING         \n"),
+        ("1c0400410042", &["-dump"], 0, "    0:d=0  hl=2 l=   4 prim: UNIVERSALSTRING   \n      0000 - 00 41 00 42                                       .A.B\n"),
+        ("04020a0d", &[], 0, "    0:d=0  hl=2 l=   2 prim: OCTET STRING      :\n\r\n"),
+        ("0402a1a2", &[], 0, "    0:d=0  hl=2 l=   2 prim: OCTET STRING      [HEX DUMP]:A1A2\n"),
+        ("0402a1a2", &["-dump"], 0, "    0:d=0  hl=2 l=   2 prim: OCTET STRING      \n      0000 - a1 a2                                             ..\n"),
+        ("0402a1a2", &["-dlimit", "1"], 0, "    0:d=0  hl=2 l=   2 prim: OCTET STRING      \n      0000 - a1                                                .\n"),
+        ("0400", &["-dump"], 0, "    0:d=0  hl=2 l=   0 prim: OCTET STRING      \n"),
+        ("04017f", &[], 0, "    0:d=0  hl=2 l=   1 prim: OCTET STRING      [HEX DUMP]:7F\n"),
+        ("040120", &[], 0, "    0:d=0  hl=2 l=   1 prim: OCTET STRING      : \n"),
+        ("03020780", &["-dump"], 0, "    0:d=0  hl=2 l=   2 prim: BIT STRING        \n      0000 - 07 80                                             ..\n"),
+        ("0300", &["-dump"], 0, "    0:d=0  hl=2 l=   0 prim: BIT STRING        \n"),
+        ("09024142", &["-dump"], 0, "    0:d=0  hl=2 l=   2 prim: REAL              \n      0000 - 41 42                                             AB\n"),
+        ("10024142", &["-dump"], 0, "    0:d=0  hl=2 l=   2 prim: SEQUENCE          \n      0000 - 41 42                                             AB\n"),
+        ("00024142020101", &["-dump"], 0, "    0:d=0  hl=2 l=   2 prim: EOC               \n      0000 - 41 42                                             AB\n"),
+        ("8103414243", &["-dump"], 0, "    0:d=0  hl=2 l=   3 prim: cont [ 1 ]        \n"),
+        ("1f2203414243", &["-dump"], 0, "    0:d=0  hl=3 l=   3 prim: <ASN1 34>         \n      0000 - 41 42 43                                          ABC\n"),
+        ("bf220302010a", &["-i"], 0, "    0:d=0  hl=3 l=   3 cons: cont [ 34 ]       \n    3:d=1  hl=2 l=   1 prim:  INTEGER           :0A\n"),
+        ("5f8101024142", &[], 0, "    0:d=0  hl=4 l=   2 prim: appl [ 129 ]      \n"),
+        ("df1f0141", &[], 0, "    0:d=0  hl=3 l=   1 prim: priv [ 31 ]       \n"),
+        ("ff8ff0808000", &[], 1, "Error in encoding\n"),
+        ("1f8080010100", &[], 0, "    0:d=0  hl=5 l=   1 prim: BOOLEAN           :0\n"),
+        ("3006020101020102", &["-i"], 0, "    0:d=0  hl=2 l=   6 cons: SEQUENCE          \n    2:d=1  hl=2 l=   1 prim:  INTEGER           :01\n    5:d=1  hl=2 l=   1 prim:  INTEGER           :02\n"),
+        ("30800201010000", &["-i"], 0, "    0:d=0  hl=2 l=inf  cons: SEQUENCE          \n    2:d=1  hl=2 l=   1 prim:  INTEGER           :01\n    5:d=1  hl=2 l=   0 prim:  EOC               \n"),
+        ("3080020101", &[], 0, "    0:d=0  hl=2 l=inf  cons: SEQUENCE          \n    2:d=1  hl=2 l=   1 prim: INTEGER           :01\n"),
+        ("30803080020101000000", &["-i"], 1, "    0:d=0  hl=2 l=inf  cons: SEQUENCE          \n    2:d=1  hl=2 l=inf  cons:  SEQUENCE          \n    4:d=2  hl=2 l=   1 prim:   INTEGER           :01\n    7:d=2  hl=2 l=   0 prim:   EOC               \nError in encoding\n"),
+        ("30050201010201", &[], 1, "    0:d=0  hl=2 l=   5 cons: SEQUENCE          \n    2:d=1  hl=2 l=   1 prim: INTEGER           :01\nError in encoding\n"),
+        ("3005020101", &[], 1, "Error in encoding\n"),
+        ("300400000201", &[], 1, "    0:d=0  hl=2 l=   4 cons: SEQUENCE          \n    2:d=1  hl=2 l=   0 prim: EOC               \nError in encoding\n"),
+        ("0000020101", &[], 0, "    0:d=0  hl=2 l=   0 prim: EOC               \n"),
+        ("3080000002010100", &[], 1, "    0:d=0  hl=2 l=inf  cons: SEQUENCE          \n    2:d=1  hl=2 l=   0 prim: EOC               \n    4:d=0  hl=2 l=   1 prim: INTEGER           :01\nError in encoding\n"),
+        ("24800401610401620000", &["-i"], 0, "    0:d=0  hl=2 l=inf  cons: OCTET STRING      \n    2:d=1  hl=2 l=   1 prim:  OCTET STRING      :a\n    5:d=1  hl=2 l=   1 prim:  OCTET STRING      :b\n    8:d=1  hl=2 l=   0 prim:  EOC               \n"),
+        ("04800000", &[], 1, "Error in encoding\n"),
+        ("048100", &[], 0, "    0:d=0  hl=3 l=   0 prim: OCTET STRING      \n"),
+        ("04890000000000000000000100", &[], 0, "    0:d=0  hl=11 l=   0 prim: OCTET STRING      \n   11:d=0  hl=2 l=   0 prim: BOOLEAN           :BAD BOOLEAN:[]\n"),
+        ("0488800000000000000000", &[], 1, "Error in encoding\n"),
+        ("1fffffffffff7f00", &[], 1, "Error in encoding\n"),
+        ("30", &[], 1, "Error in encoding\n"),
+        ("2c0441424344", &[], 1, "    0:d=0  hl=2 l=   4 cons: UTF8STRING        \nError in encoding\n"),
+        ("0428a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1", &["-dump"], 0, "    0:d=0  hl=2 l=  40 prim: OCTET STRING      \n      0000 - a1 a1 a1 a1 a1 a1 a1 a1-a1 a1 a1 a1 a1 a1 a1 a1   ................\n      0010 - a1 a1 a1 a1 a1 a1 a1 a1-a1 a1 a1 a1 a1 a1 a1 a1   ................\n      0020 - a1 a1 a1 a1 a1 a1 a1 a1-                          ........\n"),
+        ("0428a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1", &["-dlimit", "20"], 0, "    0:d=0  hl=2 l=  40 prim: OCTET STRING      \n      0000 - a1 a1 a1 a1 a1 a1 a1 a1-a1 a1 a1 a1 a1 a1 a1 a1   ................\n      0010 - a1 a1 a1 a1                                       ....\n"),
+        ("30250423a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1", &["-i", "-dump"], 0, "    0:d=0  hl=2 l=  37 cons: SEQUENCE          \n    2:d=1  hl=2 l=  35 prim:  OCTET STRING      \n      0000 - a1 a1 a1 a1 a1 a1 a1 a1-a1 a1 a1 a1 a1 a1 a1 a1   ................\n      0010 - a1 a1 a1 a1 a1 a1 a1 a1-a1 a1 a1 a1 a1 a1 a1 a1   ................\n      0020 - a1 a1 a1                                          ...\n"),
+        ("06142a81808080808080808080808080808080808000", &[], 0, "    0:d=0  hl=2 l=  20 prim: OBJECT            :1.2.85070591730234615865843651857942052864\n"),
+        ("308030803080308030803080308030803080308030803080308030803080308030803080308030803080308030803080308030803080308030803080308030803080308030803080308030803080308030803080308030803080308030803080308030803080308030803080308030803080308030803080308030803080308030803080308030803080308030803080308030803080308030803080308030803080308030803080308030803080308030803080308030803080308030803080308030803080308030803080308030803080308030803080308030803080308030803080308030803080308030803080308030803080308030803080308030803080000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000", &[], 1, "    0:d=0  hl=2 l=inf  cons: SEQUENCE          \n    2:d=1  hl=2 l=inf  cons: SEQUENCE          \n    4:d=2  hl=2 l=inf  cons: SEQUENCE          \n    6:d=3  hl=2 l=inf  cons: SEQUENCE          \n    8:d=4  hl=2 l=inf  cons: SEQUENCE          \n   10:d=5  hl=2 l=inf  cons: SEQUENCE          \n   12:d=6  hl=2 l=inf  cons: SEQUENCE          \n   14:d=7  hl=2 l=inf  cons: SEQUENCE          \n   16:d=8  hl=2 l=inf  cons: SEQUENCE          \n   18:d=9  hl=2 l=inf  cons: SEQUENCE          \n   20:d=10 hl=2 l=inf  cons: SEQUENCE          \n   22:d=11 hl=2 l=inf  cons: SEQUENCE          \n   24:d=12 hl=2 l=inf  cons: SEQUENCE          \n   26:d=13 hl=2 l=inf  cons: SEQUENCE          \n   28:d=14 hl=2 l=inf  cons: SEQUENCE          \n   30:d=15 hl=2 l=inf  cons: SEQUENCE          \n   32:d=16 hl=2 l=inf  cons: SEQUENCE          \n   34:d=17 hl=2 l=inf  cons: SEQUENCE          \n   36:d=18 hl=2 l=inf  cons: SEQUENCE          \n   38:d=19 hl=2 l=inf  cons: SEQUENCE          \n   40:d=20 hl=2 l=inf  cons: SEQUENCE          \n   42:d=21 hl=2 l=inf  cons: SEQUENCE          \n   44:d=22 hl=2 l=inf  cons: SEQUENCE          \n   46:d=23 hl=2 l=inf  cons: SEQUENCE          \n   48:d=24 hl=2 l=inf  cons: SEQUENCE          \n   50:d=25 hl=2 l=inf  cons: SEQUENCE          \n   52:d=26 hl=2 l=inf  cons: SEQUENCE          \n   54:d=27 hl=2 l=inf  cons: SEQUENCE          \n   56:d=28 hl=2 l=inf  cons: SEQUENCE          \n   58:d=29 hl=2 l=inf  cons: SEQUENCE          \n   60:d=30 hl=2 l=inf  cons: SEQUENCE          \n   62:d=31 hl=2 l=inf  cons: SEQUENCE          \n   64:d=32 hl=2 l=inf  cons: SEQUENCE          \n   66:d=33 hl=2 l=inf  cons: SEQUENCE          \n   68:d=34 hl=2 l=inf  cons: SEQUENCE          \n   70:d=35 hl=2 l=inf  cons: SEQUENCE          \n   72:d=36 hl=2 l=inf  cons: SEQUENCE          \n   74:d=37 hl=2 l=inf  cons: SEQUENCE          \n   76:d=38 hl=2 l=inf  cons: SEQUENCE          \n   78:d=39 hl=2 l=inf  cons: SEQUENCE          \n   80:d=40 hl=2 l=inf  cons: SEQUENCE          \n   82:d=41 hl=2 l=inf  cons: SEQUENCE          \n   84:d=42 hl=2 l=inf  cons: SEQUENCE          \n   86:d=43 hl=2 l=inf  cons: SEQUENCE          \n   88:d=44 hl=2 l=inf  cons: SEQUENCE          \n   90:d=45 hl=2 l=inf  cons: SEQUENCE          \n   92:d=46 hl=2 l=inf  cons: SEQUENCE          \n   94:d=47 hl=2 l=inf  cons: SEQUENCE          \n   96:d=48 hl=2 l=inf  cons: SEQUENCE          \n   98:d=49 hl=2 l=inf  cons: SEQUENCE          \n  100:d=50 hl=2 l=inf  cons: SEQUENCE          \n  102:d=51 hl=2 l=inf  cons: SEQUENCE          \n  104:d=52 hl=2 l=inf  cons: SEQUENCE          \n  106:d=53 hl=2 l=inf  cons: SEQUENCE          \n  108:d=54 hl=2 l=inf  cons: SEQUENCE          \n  110:d=55 hl=2 l=inf  cons: SEQUENCE          \n  112:d=56 hl=2 l=inf  cons: SEQUENCE          \n  114:d=57 hl=2 l=inf  cons: SEQUENCE          \n  116:d=58 hl=2 l=inf  cons: SEQUENCE          \n  118:d=59 hl=2 l=inf  cons: SEQUENCE          \n  120:d=60 hl=2 l=inf  cons: SEQUENCE          \n  122:d=61 hl=2 l=inf  cons: SEQUENCE          \n  124:d=62 hl=2 l=inf  cons: SEQUENCE          \n  126:d=63 hl=2 l=inf  cons: SEQUENCE          \n  128:d=64 hl=2 l=inf  cons: SEQUENCE          \n  130:d=65 hl=2 l=inf  cons: SEQUENCE          \n  132:d=66 hl=2 l=inf  cons: SEQUENCE          \n  134:d=67 hl=2 l=inf  cons: SEQUENCE          \n  136:d=68 hl=2 l=inf  cons: SEQUENCE          \n  138:d=69 hl=2 l=inf  cons: SEQUENCE          \n  140:d=70 hl=2 l=inf  cons: SEQUENCE          \n  142:d=71 hl=2 l=inf  cons: SEQUENCE          \n  144:d=72 hl=2 l=inf  cons: SEQUENCE          \n  146:d=73 hl=2 l=inf  cons: SEQUENCE          \n  148:d=74 hl=2 l=inf  cons: SEQUENCE          \n  150:d=75 hl=2 l=inf  cons: SEQUENCE          \n  152:d=76 hl=2 l=inf  cons: SEQUENCE          \n  154:d=77 hl=2 l=inf  cons: SEQUENCE          \n  156:d=78 hl=2 l=inf  cons: SEQUENCE          \n  158:d=79 hl=2 l=inf  cons: SEQUENCE          \n  160:d=80 hl=2 l=inf  cons: SEQUENCE          \n  162:d=81 hl=2 l=inf  cons: SEQUENCE          \n  164:d=82 hl=2 l=inf  cons: SEQUENCE          \n  166:d=83 hl=2 l=inf  cons: SEQUENCE          \n  168:d=84 hl=2 l=inf  cons: SEQUENCE          \n  170:d=85 hl=2 l=inf  cons: SEQUENCE          \n  172:d=86 hl=2 l=inf  cons: SEQUENCE          \n  174:d=87 hl=2 l=inf  cons: SEQUENCE          \n  176:d=88 hl=2 l=inf  cons: SEQUENCE          \n  178:d=89 hl=2 l=inf  cons: SEQUENCE          \n  180:d=90 hl=2 l=inf  cons: SEQUENCE          \n  182:d=91 hl=2 l=inf  cons: SEQUENCE          \n  184:d=92 hl=2 l=inf  cons: SEQUENCE          \n  186:d=93 hl=2 l=inf  cons: SEQUENCE          \n  188:d=94 hl=2 l=inf  cons: SEQUENCE          \n  190:d=95 hl=2 l=inf  cons: SEQUENCE          \n  192:d=96 hl=2 l=inf  cons: SEQUENCE          \n  194:d=97 hl=2 l=inf  cons: SEQUENCE          \n  196:d=98 hl=2 l=inf  cons: SEQUENCE          \n  198:d=99 hl=2 l=inf  cons: SEQUENCE          \n  200:d=100 hl=2 l=inf  cons: SEQUENCE          \n  202:d=101 hl=2 l=inf  cons: SEQUENCE          \n  204:d=102 hl=2 l=inf  cons: SEQUENCE          \n  206:d=103 hl=2 l=inf  cons: SEQUENCE          \n  208:d=104 hl=2 l=inf  cons: SEQUENCE          \n  210:d=105 hl=2 l=inf  cons: SEQUENCE          \n  212:d=106 hl=2 l=inf  cons: SEQUENCE          \n  214:d=107 hl=2 l=inf  cons: SEQUENCE          \n  216:d=108 hl=2 l=inf  cons: SEQUENCE          \n  218:d=109 hl=2 l=inf  cons: SEQUENCE          \n  220:d=110 hl=2 l=inf  cons: SEQUENCE          \n  222:d=111 hl=2 l=inf  cons: SEQUENCE          \n  224:d=112 hl=2 l=inf  cons: SEQUENCE          \n  226:d=113 hl=2 l=inf  cons: SEQUENCE          \n  228:d=114 hl=2 l=inf  cons: SEQUENCE          \n  230:d=115 hl=2 l=inf  cons: SEQUENCE          \n  232:d=116 hl=2 l=inf  cons: SEQUENCE          \n  234:d=117 hl=2 l=inf  cons: SEQUENCE          \n  236:d=118 hl=2 l=inf  cons: SEQUENCE          \n  238:d=119 hl=2 l=inf  cons: SEQUENCE          \n  240:d=120 hl=2 l=inf  cons: SEQUENCE          \n  242:d=121 hl=2 l=inf  cons: SEQUENCE          \n  244:d=122 hl=2 l=inf  cons: SEQUENCE          \n  246:d=123 hl=2 l=inf  cons: SEQUENCE          \n  248:d=124 hl=2 l=inf  cons: SEQUENCE          \n  250:d=125 hl=2 l=inf  cons: SEQUENCE          \n  252:d=126 hl=2 l=inf  cons: SEQUENCE          \n  254:d=127 hl=2 l=inf  cons: SEQUENCE          \n  256:d=128 hl=2 l=inf  cons: SEQUENCE          \nBAD RECURSION DEPTH\n"),
+    ];
+
+    #[test]
+    fn every_type_prints_as_the_oracle_printed_it() {
+        for &(hex, options, code, expected) in GOLDEN {
+            let der: Vec<u8> = (0..hex.len() / 2)
+                .filter_map(|at| u8::from_str_radix(hex.get(2 * at..2 * at + 2)?, 16).ok())
+                .collect();
+            let dump = match options {
+                [.., "-dump"] | ["-dump", ..] => Dump::All,
+                ["-dlimit", limit] => Dump::First(limit.parse().unwrap_or(0)),
+                _ => Dump::Off,
+            };
+            let mut out = Vec::new();
+            let ok = ber::print(
+                &der,
+                options.contains(&"-i"),
+                dump,
+                &OidTable::default(),
+                &mut out,
+            );
+            assert_eq!(
+                (u8::from(!ok), String::from_utf8_lossy(&out).into_owned()),
+                (code, expected.to_string()),
+                "{hex} {options:?}"
+            );
+        }
+    }
 
     #[test]
     fn dotted_text_is_read_as_openssl_reads_it() {

@@ -70,9 +70,9 @@ impl Scheme {
 
 /// The hash of `password` under `scheme` and `salt`, as `passwd` prints
 /// it: the magic string, the salt as kept, `$`, and the hash in the crypt
-/// base64 alphabet. `None` for a salt SHA-crypt refuses: an empty one, or
-/// a `rounds=` prefix whose count does not end at a `$` or leaves no salt
-/// after it.
+/// base64 alphabet. `None` where the oracle's SHA-crypt fails: for an
+/// empty password, an empty salt, or a `rounds=` prefix whose count does
+/// not end at a `$` or leaves no salt after it.
 pub fn crypt(scheme: Scheme, password: &[u8], salt: &[u8]) -> Option<Vec<u8>> {
     match scheme {
         Scheme::Md5 | Scheme::Apr1 | Scheme::AixMd5 => {
@@ -83,6 +83,9 @@ pub fn crypt(scheme: Scheme, password: &[u8], salt: &[u8]) -> Option<Vec<u8>> {
             Some(out)
         }
         Scheme::Sha256 | Scheme::Sha512 => {
+            if password.is_empty() {
+                return None;
+            }
             let salt = ShaSalt::parse(salt, scheme.salt_len())?;
             let mut out = scheme.magic().to_vec();
             if let Some(rounds) = salt.named {
@@ -641,7 +644,7 @@ mod tests {
     }
 
     #[test]
-    fn sha_salts_the_oracle_refuses() {
+    fn sha_salts_and_passwords_the_oracle_refuses() {
         for salt in [
             "",
             "rounds=abc$x",
@@ -663,6 +666,8 @@ mod tests {
                 "{salt}"
             );
         }
+        assert_eq!(crypt(Scheme::Sha256, b"", b"abc"), None);
+        assert_eq!(crypt(Scheme::Sha512, b"", b"abc"), None);
     }
 
     #[test]

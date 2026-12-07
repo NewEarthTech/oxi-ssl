@@ -94,7 +94,7 @@ pub fn run(args: &[Vec<u8>], io: &mut Io<'_>) -> u8 {
         return match generate(bits, parsed.flag("safe"), &mut SystemRng) {
             Ok(Some(prime)) => {
                 let text = if hex {
-                    upper_hex(&prime)
+                    byte_hex(&prime)
                 } else {
                     prime.to_decimal_vartime()
                 };
@@ -201,6 +201,17 @@ fn upper_hex(value: &Uint) -> String {
         "0".to_string()
     } else {
         trimmed.to_string()
+    }
+}
+
+/// The value in upper-case hex, two digits a byte with no leading zero
+/// byte, as the oracle prints a prime it generated.
+fn byte_hex(value: &Uint) -> String {
+    let digits = upper_hex(value);
+    if digits.len() % 2 == 1 {
+        format!("0{digits}")
+    } else {
+        digits
     }
 }
 
@@ -455,5 +466,7 @@ mod tests {
             (308, Some(&3), Some(&2039))
         );
         assert_eq!(upper_hex(&Uint::zero(2)), "0");
+        assert_eq!(super::byte_hex(&Uint::from_u64(13, 1)), "0D");
+        assert_eq!(super::byte_hex(&Uint::from_u64(0xe9b9, 1)), "E9B9");
     }
 }
