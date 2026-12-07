@@ -1,0 +1,102 @@
+OCSP Response Data:
+    OCSP Response Status: successful (0x0)
+    Response Type: Basic OCSP Response
+    Version: 1 (0x0)
+    Responder Id: CN = resp-RSA-PSS
+    Produced At: Dec  7 01:02:47 2026 GMT
+    Responses:
+    Certificate ID:
+      Hash Algorithm: sha1
+      Issuer Name Hash: 11048CD20CB3592307D019FD0889562B62D36492
+      Issuer Key Hash: 4E1CF1BB1520CD0D9A99EE1F4AE7521647DD6A53
+      Serial Number: 10
+    Cert Status: good
+    This Update: Dec  7 01:02:47 2026 GMT
+
+    Signature Algorithm: rsassaPss
+    Signature Value:        
+        Hash Algorithm: sha256
+        Mask Algorithm: mgf1 with sha256
+         Salt Length: 0x20
+        Trailer Field: 0x01 (default)
+        60:0d:a0:e7:68:99:29:c1:f7:c9:3c:7f:6d:de:63:be:08:9b:
+        be:85:09:a8:8f:29:30:d0:cc:6e:be:68:e7:4e:35:6e:9b:22:
+        58:4c:19:c7:73:c4:68:54:33:3d:5c:c7:ed:da:77:10:0a:6e:
+        b8:db:de:15:eb:8e:fb:0f:b3:1d:a3:f8:95:d7:33:0d:3b:85:
+        ea:e0:bb:ff:dd:6e:63:72:dd:02:b7:34:78:2c:90:c4:66:e0:
+        e8:92:c4:84:7a:60:c7:91:04:8c:9b:e3:a7:ec:c9:38:1e:d1:
+        ee:e9:7c:84:5f:40:2c:28:da:42:11:95:01:3b:fb:a5:92:15:
+        58:0e:86:49:22:3b:d2:d5:fe:1c:47:b5:65:aa:3a:2f:71:4f:
+        5f:af:fa:30:2b:b2:18:f2:d1:a5:fd:59:c7:d2:6d:53:4d:13:
+        80:81:55:09:b3:d7:d0:d9:8c:f3:7f:0d:36:95:43:d5:8f:92:
+        18:92:04:a2:15:bd:b4:32:91:a2:73:ca:50:c6:70:80:6a:8b:
+        f7:e7:da:81:cf:5d:57:7b:17:f1:8a:ed:26:c7:2c:d8:83:c7:
+        46:ea:5d:db:26:43:62:ab:52:d7:bc:58:f3:f1:92:46:34:e4:
+        03:5c:24:0f:7a:14:47:f5:34:c0:c2:d6:08:af:42:f0:8a:ec:
+        ae:5d:bc:e1
+Certificate:
+    Data:
+        Version: 3 (0x2)
+        Serial Number: 257 (0x101)
+        Signature Algorithm: ED25519
+        Issuer: CN=ca
+        Validity
+            Not Before: Jan  1 00:00:00 2026 GMT
+            Not After : Jan  1 00:00:00 2036 GMT
+        Subject: CN=resp-RSA-PSS
+        Subject Public Key Info:
+            Public Key Algorithm: rsassaPss
+                Public-Key: (2048 bit)
+                Modulus:
+                    00:99:f3:6c:e8:0c:d6:5d:c6:a4:1c:d1:f3:a1:17:
+                    c6:65:6e:ce:24:35:37:19:82:25:22:b1:c6:5c:c2:
+                    79:3e:db:52:06:c9:e1:3a:09:61:d6:0e:20:69:45:
+                    0a:c7:f9:75:3c:30:c2:7a:6c:d5:31:43:c8:f0:57:
+                    9c:a5:02:65:b7:59:9f:aa:90:86:77:9f:65:80:dd:
+                    f6:22:96:ef:a3:33:14:dd:9b:c1:51:d9:53:18:c0:
+                    db:e2:b8:ab:e6:84:71:d0:ad:43:f1:7e:7f:a5:7c:
+                    83:39:49:07:22:77:5d:d2:7f:d1:0b:d3:cd:33:0e:
+                    2b:53:ea:5e:f6:23:cb:9f:7a:e2:8b:39:f4:ca:c6:
+                    63:67:c4:74:1a:65:4c:37:ec:29:12:38:6f:de:3b:
+                    0c:95:eb:7f:5b:49:4f:0d:59:ba:4b:9d:db:70:5c:
+                    11:62:2c:d7:cf:58:11:cd:ec:0e:a2:63:fb:61:fc:
+                    bf:40:0e:c7:67:f7:5b:f3:11:2d:1d:17:55:35:14:
+                    15:a5:16:0b:3b:0a:a7:6a:44:84:b0:2f:b2:3a:5e:
+                    4a:e6:b6:9a:41:ed:f2:08:02:94:e7:28:82:d5:ae:
+                    4e:d9:d6:61:bf:73:3f:ae:45:1d:ac:fd:28:a9:04:
+                    93:fb:ed:38:2e:06:ac:31:33:36:38:d1:6b:59:dc:
+                    ed:ff
+                Exponent: 65537 (0x10001)
+                No PSS parameter restrictions
+        X509v3 extensions:
+            X509v3 Basic Constraints: 
+                CA:FALSE
+            X509v3 Key Usage: critical
+                Digital Signature
+            X509v3 Extended Key Usage: 
+                OCSP Signing
+            X509v3 Subject Key Identifier: 
+                66:33:DB:D5:59:4F:C0:B2:07:78:65:A1:91:73:B4:98:AD:3C:08:F1
+            X509v3 Authority Key Identifier: 
+                4E:1C:F1:BB:15:20:CD:0D:9A:99:EE:1F:4A:E7:52:16:47:DD:6A:53
+    Signature Algorithm: ED25519
+    Signature Value:
+        52:6f:47:66:0d:0f:a2:24:c8:8d:f8:b9:f1:29:0a:5c:48:33:
+        83:1e:2c:c0:af:fe:54:73:e8:b6:7b:cf:34:67:6d:65:b3:06:
+        31:03:ca:29:7b:b5:e6:ed:00:eb:f0:f4:6f:d4:c6:c5:77:1d:
+        70:53:5e:72:6e:40:a4:eb:9b:0f
+-----BEGIN CERTIFICATE-----
+MIICPjCCAfCgAwIBAgICAQEwBQYDK2VwMA0xCzAJBgNVBAMMAmNhMB4XDTI2MDEw
+MTAwMDAwMFoXDTM2MDEwMTAwMDAwMFowFzEVMBMGA1UEAwwMcmVzcC1SU0EtUFNT
+MIIBIDALBgkqhkiG9w0BAQoDggEPADCCAQoCggEBAJnzbOgM1l3GpBzR86EXxmVu
+ziQ1NxmCJSKxxlzCeT7bUgbJ4ToJYdYOIGlFCsf5dTwwwnps1TFDyPBXnKUCZbdZ
+n6qQhnefZYDd9iKW76MzFN2bwVHZUxjA2+K4q+aEcdCtQ/F+f6V8gzlJByJ3XdJ/
+0QvTzTMOK1PqXvYjy5964os59MrGY2fEdBplTDfsKRI4b947DJXrf1tJTw1Zukud
+23BcEWIs189YEc3sDqJj+2H8v0AOx2f3W/MRLR0XVTUUFaUWCzsKp2pEhLAvsjpe
+Sua2mkHt8ggClOcogtWuTtnWYb9zP65FHaz9KKkEk/vtOC4GrDEzNjjRa1nc7f8C
+AwEAAaNyMHAwCQYDVR0TBAIwADAOBgNVHQ8BAf8EBAMCB4AwEwYDVR0lBAwwCgYI
+KwYBBQUHAwkwHQYDVR0OBBYEFGYz29VZT8CyB3hloZFztJitPAjxMB8GA1UdIwQY
+MBaAFE4c8bsVIM0NmpnuH0rnUhZH3WpTMAUGAytlcANBAFJvR2YND6IkyI34ufEp
+ClxIM4MeLMCv/lRz6LZ7zzRnbWWzBjEDyil7tebtAOvw9G/UxsV3HXBTXnJuQKTr
+mw8=
+-----END CERTIFICATE-----

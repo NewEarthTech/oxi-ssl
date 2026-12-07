@@ -1,0 +1,79 @@
+OCSP Response Data:
+    OCSP Response Status: successful (0x0)
+    Response Type: Basic OCSP Response
+    Version: 1 (0x0)
+    Responder Id: CN = resp-P-521
+    Produced At: Dec  7 01:02:47 2026 GMT
+    Responses:
+    Certificate ID:
+      Hash Algorithm: sha1
+      Issuer Name Hash: 11048CD20CB3592307D019FD0889562B62D36492
+      Issuer Key Hash: 4E1CF1BB1520CD0D9A99EE1F4AE7521647DD6A53
+      Serial Number: 10
+    Cert Status: good
+    This Update: Dec  7 01:02:47 2026 GMT
+
+    Signature Algorithm: ecdsa-with-SHA256
+    Signature Value:
+        30:81:87:02:41:4c:c6:7e:d9:52:6a:b9:70:e5:1c:77:60:9f:
+        54:c0:f0:e0:af:b7:14:7c:7d:63:63:08:af:de:bb:d4:c3:bf:
+        99:d8:d6:e3:82:cc:1f:f0:a8:aa:cb:c6:1f:14:22:c1:14:7d:
+        fc:3f:26:a6:cb:25:44:f6:98:59:df:90:f8:6f:aa:e9:02:42:
+        01:a8:67:58:e4:40:32:e9:96:f7:e0:9b:3f:04:c0:7d:d8:02:
+        2c:8d:56:d7:ee:2f:82:b2:f9:95:44:7d:8c:23:df:77:8b:23:
+        7e:4f:23:a3:6c:21:ab:15:1c:98:02:5c:18:4a:7c:0c:ab:17:
+        ce:a5:59:82:17:03:6b:13:d9:01:53:bd
+Certificate:
+    Data:
+        Version: 3 (0x2)
+        Serial Number: 260 (0x104)
+        Signature Algorithm: ED25519
+        Issuer: CN=ca
+        Validity
+            Not Before: Jan  1 00:00:00 2026 GMT
+            Not After : Jan  1 00:00:00 2036 GMT
+        Subject: CN=resp-P-521
+        Subject Public Key Info:
+            Public Key Algorithm: id-ecPublicKey
+                Public-Key: (521 bit)
+                pub:
+                    04:01:f3:c0:8b:ba:ff:c4:9d:84:06:84:e6:a4:43:
+                    b7:c0:37:d8:96:34:00:ba:bc:1e:26:79:1c:1f:06:
+                    37:1c:e6:ca:52:52:6c:b6:e6:97:32:fd:70:50:6c:
+                    f1:2f:00:be:c7:56:e8:82:9d:0e:e9:60:b9:d2:49:
+                    61:6d:b5:58:12:dd:50:01:30:28:bb:e2:10:40:d0:
+                    ae:dd:9c:37:8e:1c:dc:21:f5:18:bb:67:9b:f5:89:
+                    6f:72:92:5c:48:ff:39:76:63:52:ca:2f:d7:62:02:
+                    86:29:61:1e:96:2a:52:e4:42:ef:9e:be:a2:4e:64:
+                    47:25:8c:e2:a3:74:07:ad:26:1f:44:11:01
+                ASN1 OID: secp521r1
+                NIST CURVE: P-521
+        X509v3 extensions:
+            X509v3 Basic Constraints: 
+                CA:FALSE
+            X509v3 Key Usage: critical
+                Digital Signature
+            X509v3 Extended Key Usage: 
+                OCSP Signing
+            X509v3 Subject Key Identifier: 
+                00:00:BF:C3:7E:FA:9B:70:E8:35:5B:13:D0:BE:FC:59:E2:B6:E4:C3
+            X509v3 Authority Key Identifier: 
+                4E:1C:F1:BB:15:20:CD:0D:9A:99:EE:1F:4A:E7:52:16:47:DD:6A:53
+    Signature Algorithm: ED25519
+    Signature Value:
+        b3:27:45:63:c0:0d:45:bb:a2:34:1c:cd:17:22:cf:c3:ab:9f:
+        be:1a:61:39:8f:fd:c4:51:bb:2c:94:99:66:f8:74:ca:f1:9c:
+        d4:f9:2f:f3:b5:fa:a5:41:41:ca:78:5d:36:f2:0a:9e:45:f6:
+        b6:40:fa:d5:e2:3e:34:78:a0:0f
+-----BEGIN CERTIFICATE-----
+MIIBtjCCAWigAwIBAgICAQQwBQYDK2VwMA0xCzAJBgNVBAMMAmNhMB4XDTI2MDEw
+MTAwMDAwMFoXDTM2MDEwMTAwMDAwMFowFTETMBEGA1UEAwwKcmVzcC1QLTUyMTCB
+mzAQBgcqhkjOPQIBBgUrgQQAIwOBhgAEAfPAi7r/xJ2EBoTmpEO3wDfYljQAurwe
+JnkcHwY3HObKUlJstuaXMv1wUGzxLwC+x1bogp0O6WC50klhbbVYEt1QATAou+IQ
+QNCu3Zw3jhzcIfUYu2eb9YlvcpJcSP85dmNSyi/XYgKGKWEelipS5ELvnr6iTmRH
+JYzio3QHrSYfRBEBo3IwcDAJBgNVHRMEAjAAMA4GA1UdDwEB/wQEAwIHgDATBgNV
+HSUEDDAKBggrBgEFBQcDCTAdBgNVHQ4EFgQUAAC/w376m3DoNVsT0L78WeK25MMw
+HwYDVR0jBBgwFoAUThzxuxUgzQ2ame4fSudSFkfdalMwBQYDK2VwA0EAsydFY8AN
+RbuiNBzNFyLPw6ufvhphOY/9xFG7LJSZZvh0yvGc1Pkv87X6pUFBynhdNvIKnkX2
+tkD61eI+NHigDw==
+-----END CERTIFICATE-----

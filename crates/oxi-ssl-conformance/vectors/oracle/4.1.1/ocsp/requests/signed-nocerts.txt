@@ -1,0 +1,14 @@
+OCSP Request Data:
+    Version: 1 (0x0)
+    Requestor Name: DirName:CN = leaf17
+    Requestor List:
+        Certificate ID:
+          Hash Algorithm: sha1
+          Issuer Name Hash: 11048CD20CB3592307D019FD0889562B62D36492
+          Issuer Key Hash: 4E1CF1BB1520CD0D9A99EE1F4AE7521647DD6A53
+          Serial Number: 10
+    Signature Algorithm: ED25519
+    Signature Value:
+        f9:2d:87:fd:67:a7:b7:1d:2f:0e:17:71:9e:54:ba:7f:d3:1a:b3:cf:76:c9:c3:0e:
+        1c:60:e7:51:a5:81:52:0d:c1:dd:11:71:42:3f:f4:a7:05:e5:a6:60:c7:c3:f3:26:
+        44:a7:61:2c:2a:ad:7f:ee:5c:c6:90:dd:bc:7b:90:08
