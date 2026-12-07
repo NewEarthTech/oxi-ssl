@@ -50,8 +50,8 @@ impl ChaCha20Poly1305 {
     /// encrypts each piece in place as it comes
     /// ([`ChaCha20Poly1305Sealer::update`]) and gives the tag at the end
     /// ([`ChaCha20Poly1305Sealer::finish`]). However the plaintext is split,
-    /// the pieces encrypt to the ciphertext, and the tag is the one,
-    /// [`Aead::seal_in_place_detached`] gives for the whole.
+    /// the ciphertext and tag are those [`Aead::seal_in_place_detached`] gives
+    /// for the whole.
     ///
     /// There is no opening in pieces: [`Aead::open_in_place_detached`]
     /// checks the tag before it releases any plaintext, which an opening

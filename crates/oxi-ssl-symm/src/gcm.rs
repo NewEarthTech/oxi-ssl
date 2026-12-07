@@ -129,8 +129,8 @@ impl<C: BlockCipher> AesGcm<C> {
     /// [`GcmSealer`] under this key, `iv` and `aad`, which encrypts each
     /// piece in place as it comes ([`GcmSealer::update`]) and gives the tag
     /// at the end ([`GcmSealer::finish`]). However the plaintext is split,
-    /// the pieces encrypt to the ciphertext, and the tag is the one,
-    /// [`AesGcm::encrypt_in_place_detached`] gives for the whole.
+    /// the ciphertext and tag are those [`AesGcm::encrypt_in_place_detached`]
+    /// gives for the whole.
     ///
     /// There is no decryption in pieces: [`AesGcm::decrypt_in_place_detached`]
     /// checks the tag before it releases any plaintext, which a decryption
