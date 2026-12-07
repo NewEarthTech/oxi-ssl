@@ -89,8 +89,12 @@ impl<'e> Link<'e> {
     }
 
     /// The stdin events this link has not handed out, for the next one.
-    pub fn into_pending(self) -> VecDeque<Event> {
+    /// The socket is shut, and its events taken until its reader ends: a
+    /// reader waiting on a full channel would keep the scope that joins
+    /// it from ending.
+    pub fn into_pending(mut self) -> VecDeque<Event> {
         let _ = self.socket.shutdown(Shutdown::Both);
+        while self.wait_net().is_some() {}
         self.pending
     }
 
@@ -242,7 +246,49 @@ fn record_len(bytes: &[u8]) -> Option<usize> {
 
 #[cfg(test)]
 mod tests {
-    use super::record_len;
+    use std::collections::VecDeque;
+    use std::io::Write;
+    use std::net::{TcpListener, TcpStream};
+    use std::time::Duration;
+
+    use super::super::input;
+    use super::{Link, record_len};
+
+    /// A peer that sends and never reads stalls once the channel and the
+    /// sockets' buffers are full, and the link still ends.
+    #[test]
+    fn a_full_channel_stops_reading_the_socket() {
+        let (done, ended) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let listener = TcpListener::bind("127.0.0.1:0").expect("binds");
+            let address = listener.local_addr().expect("address");
+            let mut peer = TcpStream::connect(address).expect("connects");
+            let (socket, _) = listener.accept().expect("accepts");
+            let reader = socket.try_clone().expect("clones");
+            let (events, received) = input::channel();
+            let sent = std::thread::scope(|scope| {
+                input::pump_socket(scope, 1, reader, events.clone());
+                peer.set_write_timeout(Some(Duration::from_secs(2)))
+                    .expect("timeout");
+                let chunk = vec![b'x'; 1 << 16];
+                let mut sent = 0usize;
+                while sent < 128 << 20 {
+                    match peer.write(&chunk) {
+                        Ok(written) => sent += written,
+                        Err(_) => break,
+                    }
+                }
+                Link::new(1, socket, &received, VecDeque::new()).into_pending();
+                sent
+            });
+            let _ = done.send(sent);
+        });
+        let sent = ended
+            .recv_timeout(Duration::from_secs(60))
+            .expect("the link ends within 60 seconds");
+        // The channel holds some 70 KiB, the sockets' buffers a few MiB.
+        assert!(sent < 64 << 20, "{sent} bytes went in");
+    }
 
     #[test]
     fn records_are_whole_once_their_length_has_arrived() {

@@ -20,7 +20,6 @@
 
 use std::collections::VecDeque;
 use std::sync::Arc;
-use std::sync::mpsc;
 
 use oxi_ssl::rand::SystemRng;
 use oxi_ssl::tls::{
@@ -43,7 +42,7 @@ use crate::net::keylog::KeyLogFile;
 use crate::net::link::{self, Link};
 use crate::net::names;
 use crate::net::options::{self, Settings, Tls};
-use crate::net::session::{Arrivals, Session};
+use crate::net::session::{self, Arrivals, Session};
 use crate::net::summary;
 use crate::net::verifier::{Checker, Detail, Verdict};
 use crate::opts::{Entry, FileFormat, ParseError, Spec, Token, Value};
@@ -625,8 +624,8 @@ fn prepare(request: &Request<'_>, io: &mut Io<'_>) -> Result<Setup, Stop> {
 /// open session file NAME` otherwise.
 fn read_session(name: &[u8], io: &mut Io<'_>) -> Result<zeroize::Zeroizing<Vec<u8>>, Stop> {
     let bytes = std::fs::File::open(crate::opts::path(name))
-        .and_then(|mut file| read_secret(&mut file, 0))
         .ok()
+        .and_then(session::read)
         .filter(|bytes| Session::from_pem(bytes, 0).is_some());
     bytes.ok_or_else(|| {
         say!(io.stderr, "Can't open session file ", name);
@@ -684,7 +683,7 @@ enum Ended {
 }
 
 fn session(request: &Request<'_>, setup: &Setup, io: &mut Io<'_>) -> u8 {
-    let (events, received) = mpsc::channel();
+    let (events, received) = input::channel();
     let mut pumping = false;
     let mut pending = VecDeque::new();
     let connections = if request.reconnect { 6 } else { 1 };
@@ -702,7 +701,7 @@ fn session(request: &Request<'_>, setup: &Setup, io: &mut Io<'_>) -> u8 {
         // Stdin is read from a descriptor of its own, opened once the
         // first socket has the descriptor the oracle's gets.
         if !pumping {
-            input::pump_stdin(io, &events);
+            pending = input::pump_stdin(io, &events);
             pumping = true;
         }
         if request.output() == Output::Full {

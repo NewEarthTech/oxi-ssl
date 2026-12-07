@@ -98,7 +98,18 @@ pub fn connect(target: &HostPort) -> Result<TcpStream, ConnectError> {
     Err(last)
 }
 
-/// A listener on `target`: every address when the host is empty.
+/// Every address, where `s_server` listens with no host: IPv6's, which
+/// takes IPv4 clients too where the system makes it dual-stack, as Linux
+/// and macOS do by default. Windows makes it IPv6 alone, which would refuse
+/// `127.0.0.1`, so there it is IPv4's.
+#[cfg(not(windows))]
+const ANY: &str = "::";
+#[cfg(windows)]
+const ANY: &str = "0.0.0.0";
+
+/// A listener on `target`: on every address when the host is empty, IPv6's
+/// or IPv4's as the system takes clients of both, else IPv4's when that
+/// does not bind.
 ///
 /// # Errors
 ///
@@ -109,14 +120,29 @@ pub fn listen(target: &HostPort) -> std::io::Result<TcpListener> {
         .parse()
         .map_err(|_| std::io::Error::from(std::io::ErrorKind::InvalidInput))?;
     if target.host.is_empty() || target.host == "*" {
-        return TcpListener::bind(("::", port)).or_else(|_| TcpListener::bind(("0.0.0.0", port)));
+        return TcpListener::bind((ANY, port)).or_else(|_| TcpListener::bind(("0.0.0.0", port)));
     }
     TcpListener::bind((target.host.as_str(), port))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::HostPort;
+    use super::{HostPort, listen};
+
+    #[test]
+    fn the_default_listener_takes_ipv4_clients() {
+        let listener = listen(&HostPort {
+            host: String::new(),
+            port: "0".to_string(),
+        })
+        .expect("listens");
+        let port = listener.local_addr().expect("address").port();
+        let client = std::net::TcpStream::connect_timeout(
+            &std::net::SocketAddr::from(([127, 0, 0, 1], port)),
+            std::time::Duration::from_secs(30),
+        );
+        assert!(client.is_ok(), "{client:?}");
+    }
 
     fn parsed(value: &str) -> Option<(String, String)> {
         HostPort::parse(value.as_bytes()).map(|hp| (hp.host, hp.port))
