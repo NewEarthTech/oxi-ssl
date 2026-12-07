@@ -71,8 +71,7 @@ impl Index {
     /// [`IndexError`] when it does not load.
     pub fn parse(bytes: &[u8]) -> Result<Self, IndexError> {
         let mut rows = Vec::new();
-        let mut lines = bytes.split_inclusive(|&byte| byte == b'\n');
-        while let Some(line) = lines.next() {
+        for line in bytes.split_inclusive(|&byte| byte == b'\n') {
             let Some(line) = line.strip_suffix(b"\n") else {
                 break;
             };
