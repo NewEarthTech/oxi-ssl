@@ -9417,12 +9417,20 @@
       "digest": "0f5d4d417aac549994d30a44c539e418e04d9e7a54ba2b6d7bc5a6a7ffc7ab39",
       "wild": []
     },
+    "kdf-ikev2kdf-long-nonce": {
+      "digest": "de0697db961dcfd60dd0d56bffd57168fab5326618dc5b0415eccc5d28262d3e",
+      "wild": []
+    },
     "kdf-ikev2kdf-mode-3": {
       "digest": "034512b2457625e7b963359dd4578d2cb347a393ac6b892ae172efcc46ff27b8",
       "wild": []
     },
     "kdf-ikev2kdf-no-nonce": {
       "digest": "9dd3e5495cc55675a7e4da05d5e76e8971b9a2933a4011d487bc935d510558e3",
+      "wild": []
+    },
+    "kdf-ikev2kdf-nonce-256": {
+      "digest": "e0a410dd700138c631602f8b19fc6fb81f5216a9a318a47d7f4de1624e3fc235",
       "wild": []
     },
     "kdf-ikev2kdf-rekey": {
@@ -9663,6 +9671,10 @@
     },
     "kdf-krb5kdf-camellia-ecb": {
       "digest": "35bda656c0de5f528b84fbdf066f54d42ab71b8520c4c4dd100da4a8a397e4ae",
+      "wild": []
+    },
+    "kdf-krb5kdf-ctr-long-constant": {
+      "digest": "4a5147a6f8295a3392e3c9b08487692679bdd30c615ae5d59a92416629be7678",
       "wild": []
     },
     "kdf-krb5kdf-des-ede": {
@@ -10103,6 +10115,10 @@
     },
     "kdf-srtpkdf-kdr-max": {
       "digest": "14c9d577304c9841cc7cfc1f140872aad39a702c91e1ee5d5c2b27853e868468",
+      "wild": []
+    },
+    "kdf-srtpkdf-kdr-past-max": {
+      "digest": "2d5498aea95ff3e6394cf773d5f22b893adc0ebf81edd59682f6400edb541ab2",
       "wild": []
     },
     "kdf-srtpkdf-key-length": {
