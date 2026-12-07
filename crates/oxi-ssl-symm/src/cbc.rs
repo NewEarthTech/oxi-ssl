@@ -22,8 +22,10 @@ use zeroize::Zeroize;
 
 use crate::{BLOCK_SIZE, BlockCipher, Error};
 
-/// Whole blocks decrypted per call to the block cipher.
-pub(crate) const BATCH: usize = 16;
+/// Whole blocks decrypted per call to the block cipher: 64, the blocks
+/// Triple DES's bitsliced code decrypts in one pass, and 16 passes of
+/// AES's four lanes. The ciphertext kept aside per batch is 1 KiB at most.
+pub(crate) const BATCH: usize = 64;
 
 /// How CBC pads the last block.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -274,9 +276,10 @@ fn decrypt_body<const N: usize>(
         let count = batch.len();
         kept[..count].copy_from_slice(batch);
         cipher.decrypt_blocks(batch);
-        for (block, previous) in batch.iter_mut().zip(core::iter::once(&*chain).chain(&kept)) {
-            for (byte, chained) in block.iter_mut().zip(previous) {
-                *byte ^= chained;
+        if let Some((first, rest)) = batch.split_first_mut() {
+            xor_block(first, chain);
+            for (block, previous) in rest.iter_mut().zip(&kept) {
+                xor_block(block, previous);
             }
         }
         *chain = kept[count - 1];
@@ -294,11 +297,19 @@ fn encrypt_body<const N: usize>(
     blocks: &mut [[u8; N]],
 ) {
     for block in blocks {
-        for (byte, chained) in block.iter_mut().zip(chain.iter()) {
-            *byte ^= chained;
-        }
-        cipher.encrypt_blocks(core::slice::from_mut(block));
-        *chain = *block;
+        xor_block(chain, block);
+        cipher.encrypt_blocks(core::slice::from_mut(chain));
+        *block = *chain;
+    }
+}
+
+/// `block` ⊕= `with`, 64 bits at a time: both block sizes are whole
+/// words.
+#[inline(always)]
+fn xor_block<const N: usize>(block: &mut [u8; N], with: &[u8; N]) {
+    let (words, _) = block.as_chunks_mut::<8>();
+    for (word, other) in words.iter_mut().zip(with.as_chunks::<8>().0) {
+        *word = (u64::from_ne_bytes(*word) ^ u64::from_ne_bytes(*other)).to_ne_bytes();
     }
 }
 
@@ -328,8 +339,10 @@ macro_rules! cores {
             encrypt_body(cipher, chain, blocks);
         }
 
-        /// Encrypt `blocks` of plaintext and append the ciphertext: the
-        /// plaintext is copied onto the end of `output` and encrypted there.
+        /// Encrypt `blocks` of plaintext and append the ciphertext: each
+        /// [`BATCH`] of plaintext is copied onto the end of `output` and
+        /// encrypted there, so the copy is a short one and the batch is
+        /// still in cache when the cipher runs over it.
         #[inline(never)]
         pub(crate) fn $encrypt_update(
             cipher: &dyn BlockCipher<{ $n }>,
@@ -337,18 +350,20 @@ macro_rules! cores {
             blocks: &[[u8; $n]],
             output: &mut Vec<u8>,
         ) {
-            let start = output.len();
-            output.extend_from_slice(blocks.as_flattened());
-            let (appended, _) = output[start..].as_chunks_mut::<{ $n }>();
-            $encrypt(cipher, chain, appended);
+            for batch in blocks.chunks(BATCH) {
+                let start = output.len();
+                output.extend_from_slice(batch.as_flattened());
+                let (appended, _) = output[start..].as_chunks_mut::<{ $n }>();
+                $encrypt(cipher, chain, appended);
+            }
         }
 
         /// Decrypt whole `ciphertext` blocks and append the plaintext: a
         /// block held back before is no longer the last, so it goes to
-        /// `output` first; then the ciphertext is copied onto the end of
-        /// `output` and decrypted there, and with `pkcs7` the last block
-        /// moves into `held` for the padding check, its place in `output`
-        /// wiped.
+        /// `output` first; then each [`BATCH`] of ciphertext is copied onto
+        /// the end of `output` and decrypted there, and with `pkcs7` the
+        /// last block moves into `held` for the padding check, its place in
+        /// `output` wiped.
         #[inline(never)]
         pub(crate) fn $decrypt_update(
             cipher: &dyn BlockCipher<{ $n }>,
@@ -365,11 +380,13 @@ macro_rules! cores {
             if *holding {
                 output.extend_from_slice(held);
             }
-            let start = output.len();
-            output.extend_from_slice(ciphertext.as_flattened());
-            let (appended, _) = output[start..].as_chunks_mut::<{ $n }>();
-            $decrypt(cipher, chain, appended);
-            if let (true, Some(last)) = (pkcs7, appended.last_mut()) {
+            for batch in ciphertext.chunks(BATCH) {
+                let start = output.len();
+                output.extend_from_slice(batch.as_flattened());
+                let (appended, _) = output[start..].as_chunks_mut::<{ $n }>();
+                $decrypt(cipher, chain, appended);
+            }
+            if let (true, Some(last)) = (pkcs7, output.last_chunk_mut::<{ $n }>()) {
                 held.copy_from_slice(last);
                 last.zeroize();
                 output.truncate(output.len() - $n);
@@ -693,7 +710,8 @@ mod tests {
         }
     }
 
-    /// Ciphertexts of 17 to 40 blocks decrypt in more than one batch of
+    /// Ciphertexts of one batch and a block to two batches and three
+    /// blocks decrypt in more than one batch of
     /// [`BATCH`] blocks; the chain must carry from each batch to the next.
     #[test]
     fn decryption_chains_across_batches() {
@@ -701,7 +719,7 @@ mod tests {
         let cipher = Aes128::new(&[7; 16]);
         let iv = [3; 16];
         for padding in [Padding::Pkcs7, Padding::None] {
-            for blocks in BATCH + 1..=40 {
+            for blocks in BATCH + 1..=2 * BATCH + 3 {
                 let len = match padding {
                     Padding::Pkcs7 => 16 * blocks - 5,
                     Padding::None => 16 * blocks,
