@@ -1,0 +1,8 @@
+OCSP Request Data:
+    Version: 1 (0x0)
+    Requestor List:
+        Certificate ID:
+          Hash Algorithm: sha1
+          Issuer Name Hash: 379D605165BF4DC1106FAF96C581C604F2935F19
+          Issuer Key Hash: 9F66D91926567CE96B3971EF578C5DDC75AD3FBB
+          Serial Number: 10

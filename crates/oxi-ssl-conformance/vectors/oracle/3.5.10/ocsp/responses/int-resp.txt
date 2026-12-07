@@ -1,0 +1,105 @@
+OCSP Response Data:
+    OCSP Response Status: successful (0x0)
+    Response Type: Basic OCSP Response
+    Version: 1 (0x0)
+    Responder Id: CN = int-resp
+    Produced At: Dec  7 01:02:47 2026 GMT
+    Responses:
+    Certificate ID:
+      Hash Algorithm: sha1
+      Issuer Name Hash: 379D605165BF4DC1106FAF96C581C604F2935F19
+      Issuer Key Hash: 9F66D91926567CE96B3971EF578C5DDC75AD3FBB
+      Serial Number: 10
+    Cert Status: good
+    This Update: Dec  7 01:02:47 2026 GMT
+
+    Signature Algorithm: ED25519
+    Signature Value:
+        cb:cf:f9:cb:a0:2f:40:16:33:df:6c:5e:8b:ea:75:6d:9c:d5:
+        8e:ff:d0:a6:73:f5:6f:65:49:c8:c8:e7:b6:e6:77:d2:03:67:
+        9f:ba:5f:c4:ee:37:4f:43:bc:6a:94:86:a9:c3:82:55:79:d1:
+        69:29:67:94:47:57:cc:14:e7:03
+Certificate:
+    Data:
+        Version: 3 (0x2)
+        Serial Number: 100 (0x64)
+        Signature Algorithm: ED25519
+        Issuer: CN=int
+        Validity
+            Not Before: Jan  1 00:00:00 2026 GMT
+            Not After : Jan  1 00:00:00 2036 GMT
+        Subject: CN=int-resp
+        Subject Public Key Info:
+            Public Key Algorithm: ED25519
+                ED25519 Public-Key:
+                pub:
+                    c9:9e:2b:37:de:93:00:2d:f6:83:26:a7:85:49:3c:
+                    d4:aa:48:7d:1a:45:fa:21:17:aa:10:50:48:92:3b:
+                    f7:81
+        X509v3 extensions:
+            X509v3 Basic Constraints: 
+                CA:FALSE
+            X509v3 Key Usage: critical
+                Digital Signature
+            X509v3 Extended Key Usage: 
+                OCSP Signing
+            X509v3 Subject Key Identifier: 
+                F4:01:A7:B5:0B:A2:52:7F:5A:F6:5E:08:3D:22:BE:87:71:04:42:D0
+            X509v3 Authority Key Identifier: 
+                9F:66:D9:19:26:56:7C:E9:6B:39:71:EF:57:8C:5D:DC:75:AD:3F:BB
+    Signature Algorithm: ED25519
+    Signature Value:
+        90:54:24:ae:5c:62:42:ec:08:58:4e:ff:40:2f:1d:42:f6:c3:
+        a9:c4:ed:e9:22:26:d1:0d:d1:0d:2a:87:5a:90:64:d7:41:79:
+        85:df:04:85:93:a1:4e:76:54:3e:59:89:88:b6:ea:24:28:68:
+        8e:5e:a7:ed:d7:b8:2c:dd:8e:0a
+-----BEGIN CERTIFICATE-----
+MIIBQTCB9KADAgECAgFkMAUGAytlcDAOMQwwCgYDVQQDDANpbnQwHhcNMjYwMTAx
+MDAwMDAwWhcNMzYwMTAxMDAwMDAwWjATMREwDwYDVQQDDAhpbnQtcmVzcDAqMAUG
+AytlcAMhAMmeKzfekwAt9oMmp4VJPNSqSH0aRfohF6oQUEiSO/eBo3IwcDAJBgNV
+HRMEAjAAMA4GA1UdDwEB/wQEAwIHgDATBgNVHSUEDDAKBggrBgEFBQcDCTAdBgNV
+HQ4EFgQU9AGntQuiUn9a9l4IPSK+h3EEQtAwHwYDVR0jBBgwFoAUn2bZGSZWfOlr
+OXHvV4xd3HWtP7swBQYDK2VwA0EAkFQkrlxiQuwIWE7/QC8dQvbDqcTt6SIm0Q3R
+DSqHWpBk10F5hd8EhZOhTnZUPlmJiLbqJChojl6n7de4LN2OCg==
+-----END CERTIFICATE-----
+Certificate:
+    Data:
+        Version: 3 (0x2)
+        Serial Number: 3 (0x3)
+        Signature Algorithm: ED25519
+        Issuer: CN=ca
+        Validity
+            Not Before: Jan  1 00:00:00 2026 GMT
+            Not After : Jan  1 00:00:00 2036 GMT
+        Subject: CN=int
+        Subject Public Key Info:
+            Public Key Algorithm: ED25519
+                ED25519 Public-Key:
+                pub:
+                    48:1e:de:77:2d:a1:57:85:c9:e5:9a:08:62:01:b8:
+                    c3:f9:c3:07:12:9e:3f:c6:d7:f3:4a:a4:df:ed:58:
+                    14:e5
+        X509v3 extensions:
+            X509v3 Basic Constraints: critical
+                CA:TRUE
+            X509v3 Key Usage: critical
+                Certificate Sign, CRL Sign
+            X509v3 Subject Key Identifier: 
+                9F:66:D9:19:26:56:7C:E9:6B:39:71:EF:57:8C:5D:DC:75:AD:3F:BB
+            X509v3 Authority Key Identifier: 
+                4E:1C:F1:BB:15:20:CD:0D:9A:99:EE:1F:4A:E7:52:16:47:DD:6A:53
+    Signature Algorithm: ED25519
+    Signature Value:
+        a0:43:5b:42:d1:31:4e:3d:fd:a2:3b:1b:3d:2d:8c:8f:be:ea:
+        bc:c0:33:00:f3:25:be:4a:4a:a8:93:3e:be:00:dc:67:89:b1:
+        8c:5f:50:b4:fd:26:b9:bc:cc:69:35:3b:71:da:1e:ad:a8:2d:
+        d3:cf:e7:9e:62:55:b9:b4:6b:00
+-----BEGIN CERTIFICATE-----
+MIIBLDCB36ADAgECAgEDMAUGAytlcDANMQswCQYDVQQDDAJjYTAeFw0yNjAxMDEw
+MDAwMDBaFw0zNjAxMDEwMDAwMDBaMA4xDDAKBgNVBAMMA2ludDAqMAUGAytlcAMh
+AEge3nctoVeFyeWaCGIBuMP5wwcSnj/G1/NKpN/tWBTlo2MwYTAPBgNVHRMBAf8E
+BTADAQH/MA4GA1UdDwEB/wQEAwIBBjAdBgNVHQ4EFgQUn2bZGSZWfOlrOXHvV4xd
+3HWtP7swHwYDVR0jBBgwFoAUThzxuxUgzQ2ame4fSudSFkfdalMwBQYDK2VwA0EA
+oENbQtExTj39ojsbPS2Mj77qvMAzAPMlvkpKqJM+vgDcZ4mxjF9QtP0mubzMaTU7
+cdoeragt08/nnmJVubRrAA==
+-----END CERTIFICATE-----

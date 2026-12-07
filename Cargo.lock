@@ -76,6 +76,7 @@ dependencies = [
  "oxi-ssl-bignum",
  "oxi-ssl-cms",
  "oxi-ssl-hash",
+ "oxi-ssl-ocsp",
  "oxi-ssl-pem",
  "oxi-ssl-pkcs",
  "oxi-ssl-pkey",
@@ -179,6 +180,7 @@ dependencies = [
  "oxi-ssl-cli",
  "oxi-ssl-cms",
  "oxi-ssl-hash",
+ "oxi-ssl-ocsp",
  "oxi-ssl-pem",
  "oxi-ssl-pkcs",
  "oxi-ssl-pkey",
@@ -194,6 +196,19 @@ version = "0.1.0-alpha.1"
 dependencies = [
  "subtle",
  "zeroize",
+]
+
+[[package]]
+name = "oxi-ssl-ocsp"
+version = "0.1.0-alpha.1"
+dependencies = [
+ "oxi-ssl-asn1",
+ "oxi-ssl-hash",
+ "oxi-ssl-pem",
+ "oxi-ssl-pkcs",
+ "oxi-ssl-pkey",
+ "oxi-ssl-rand",
+ "oxi-ssl-x509",
 ]
 
 [[package]]

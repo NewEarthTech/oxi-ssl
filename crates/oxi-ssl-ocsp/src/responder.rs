@@ -1,0 +1,314 @@
+//! Building and signing responses, and answering a request from a status
+//! source the way `openssl ocsp -index` does.
+
+use alloc::vec::Vec;
+
+use oxi_ssl_asn1::{DateTime, GeneralizedTime, Writer};
+use oxi_ssl_hash::Algorithm as Digest;
+use oxi_ssl_pkcs::PrivateKey;
+use oxi_ssl_rand::Rng;
+use oxi_ssl_x509::{Certificate, Extension, SignatureAlgorithm};
+
+use crate::response::{encode_responder_id, encode_single};
+use crate::signature;
+use crate::{
+    BasicResponse, CertStatus, Error, OcspRequest, OcspResponse, ResponderId, SingleResponse,
+    default_signature_algorithm, ext, time,
+};
+use oxi_ssl_x509::Randomness;
+
+/// Builds a BasicOCSPResponse and signs it.
+///
+/// Fields are written in RFC 6960's order and as `openssl ocsp` writes
+/// them: version left out (v1), the SingleResponses in the order added,
+/// the response extensions after them, and the certificates after the
+/// signature. Nothing here reads a clock: producedAt, thisUpdate, and
+/// nextUpdate are the caller's.
+#[derive(Clone, Debug)]
+pub struct BasicResponseBuilder {
+    responder_id: ResponderId,
+    produced_at: DateTime,
+    responses: Vec<SingleResponse>,
+    extensions: Vec<Extension>,
+    certificates: Vec<Certificate>,
+}
+
+impl BasicResponseBuilder {
+    /// A response from `responder_id`, produced at `produced_at`, that
+    /// answers for nothing yet.
+    pub fn new(responder_id: ResponderId, produced_at: DateTime) -> Self {
+        Self {
+            responder_id,
+            produced_at,
+            responses: Vec::new(),
+            extensions: Vec::new(),
+            certificates: Vec::new(),
+        }
+    }
+
+    /// Answers for one more certificate.
+    #[must_use]
+    pub fn response(mut self, single: SingleResponse) -> Self {
+        self.responses.push(single);
+        self
+    }
+
+    /// Adds a response extension, such as the request's nonce.
+    #[must_use]
+    pub fn extension(mut self, extension: Extension) -> Self {
+        self.extensions.push(extension);
+        self
+    }
+
+    /// Carries one more certificate, after those added before: the
+    /// responder's own first, as `openssl ocsp` writes it, then
+    /// `-rother`'s.
+    #[must_use]
+    pub fn certificate(mut self, certificate: Certificate) -> Self {
+        self.certificates.push(certificate);
+        self
+    }
+
+    /// The ResponseData's DER.
+    pub fn tbs_der(&self) -> Vec<u8> {
+        let mut writer = Writer::new();
+        writer.sequence(|w| {
+            encode_responder_id(&self.responder_id, w);
+            w.write(&GeneralizedTime::new(self.produced_at));
+            w.sequence(|w| {
+                self.responses
+                    .iter()
+                    .for_each(|single| encode_single(single, w))
+            });
+            ext::encode(w, 1, &self.extensions);
+        });
+        writer.into_vec()
+    }
+
+    /// Signs with `key` under `algorithm` and fresh randomness from `rng`.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::KeyMismatch`] for a key that does not fit `algorithm`,
+    /// [`Error::UnsupportedAlgorithm`], and [`Error::Signing`] when the
+    /// algorithm or `rng` fails.
+    pub fn sign(
+        &self,
+        key: &PrivateKey,
+        algorithm: &SignatureAlgorithm,
+        rng: &mut dyn Rng,
+    ) -> Result<BasicResponse, Error> {
+        self.sign_with(key, algorithm, Randomness::Drawn(rng))
+    }
+
+    /// Signs with the deterministic variants: RFC 6979 ECDSA, and ML-DSA
+    /// and SLH-DSA without fresh randomness, as `-rsigopt nonce-type:1`
+    /// and `-rsigopt deterministic:1` sign. Ed25519 and Ed448 are
+    /// deterministic anyway.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`BasicResponseBuilder::sign`], and
+    /// [`Error::UnsupportedKey`] for RSA, whose signing is blinded.
+    pub fn sign_deterministic(
+        &self,
+        key: &PrivateKey,
+        algorithm: &SignatureAlgorithm,
+    ) -> Result<BasicResponse, Error> {
+        self.sign_with(key, algorithm, Randomness::Deterministic)
+    }
+
+    fn sign_with(
+        &self,
+        key: &PrivateKey,
+        algorithm: &SignatureAlgorithm,
+        randomness: Randomness<'_>,
+    ) -> Result<BasicResponse, Error> {
+        let tbs = self.tbs_der();
+        let value = signature::sign(algorithm, key, &tbs, randomness)?;
+        BasicResponse::assemble(&tbs, algorithm, &value, &self.certificates)
+    }
+}
+
+/// Where a responder looks a certificate up: the part of `openssl ocsp
+/// -index` that reads the index file.
+pub trait StatusSource {
+    /// What `ca` says of the certificate it issued with serial number
+    /// `serial` (the INTEGER's contents octets): a status and its
+    /// singleExtensions, or `None` to leave the certificate out of the
+    /// response, as `-index` leaves out an entry marked expired.
+    fn status(&self, ca: &Certificate, serial: &[u8]) -> Option<(CertStatus, Vec<Extension>)>;
+}
+
+/// Answers requests as `openssl ocsp -index -CA -rsigner -rkey` does.
+///
+/// For each CertID it finds the CA among `cas` whose name and key hash to
+/// the CertID's hashes and asks the [`StatusSource`]; a CertID no CA
+/// matches is `unknown`. The response copies the request's nonce, names
+/// the responder by subject (or by key hash), carries the responder's
+/// certificate, and uses one time for producedAt and every thisUpdate.
+#[derive(Clone, Debug)]
+pub struct Responder<'a> {
+    cas: &'a [Certificate],
+    signer: &'a Certificate,
+    key: &'a PrivateKey,
+    algorithm: SignatureAlgorithm,
+    by_key: bool,
+    certificates: Vec<Certificate>,
+    cert_id_digest: Option<Digest>,
+    next_update: Option<u64>,
+}
+
+impl<'a> Responder<'a> {
+    /// A responder for `cas` that signs as `signer` with `key`, under the
+    /// algorithm 4.1.1 picks for the key ([`default_signature_algorithm`]).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::KeyMismatch`] when `key` is not the signer's, and the
+    /// errors of [`default_signature_algorithm`].
+    pub fn new(
+        cas: &'a [Certificate],
+        signer: &'a Certificate,
+        key: &'a PrivateKey,
+    ) -> Result<Self, Error> {
+        if signer.public_key()? != key.public_key() {
+            return Err(Error::KeyMismatch);
+        }
+        Ok(Self {
+            cas,
+            signer,
+            key,
+            algorithm: default_signature_algorithm(key, None)?,
+            by_key: false,
+            certificates: alloc::vec![signer.clone()],
+            cert_id_digest: None,
+            next_update: None,
+        })
+    }
+
+    /// Signs under `algorithm` (`-rmd`, `-rsigopt`).
+    #[must_use]
+    pub fn algorithm(mut self, algorithm: SignatureAlgorithm) -> Self {
+        self.algorithm = algorithm;
+        self
+    }
+
+    /// Names the responder by key hash (`-resp_key_id`).
+    #[must_use]
+    pub fn by_key(mut self) -> Self {
+        self.by_key = true;
+        self
+    }
+
+    /// Carries `certificates` in place of the responder's own: empty for
+    /// `-resp_no_certs`, the responder's and `-rother`'s otherwise.
+    #[must_use]
+    pub fn certificates(mut self, certificates: Vec<Certificate>) -> Self {
+        self.certificates = certificates;
+        self
+    }
+
+    /// Answers with CertIDs hashed under `digest` (`-rcid`) rather than
+    /// the request's.
+    #[must_use]
+    pub fn cert_id_digest(mut self, digest: Digest) -> Self {
+        self.cert_id_digest = Some(digest);
+        self
+    }
+
+    /// Sets nextUpdate `seconds` after the time of the response (`-nmin`,
+    /// `-ndays`).
+    #[must_use]
+    pub fn next_update_after(mut self, seconds: u64) -> Self {
+        self.next_update = Some(seconds);
+        self
+    }
+
+    /// The response to `request` at time `now`, signed with fresh
+    /// randomness from `rng`.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`BasicResponseBuilder::sign`].
+    pub fn respond(
+        &self,
+        request: &OcspRequest,
+        source: &dyn StatusSource,
+        now: DateTime,
+        rng: &mut dyn Rng,
+    ) -> Result<OcspResponse, Error> {
+        let builder = self.builder(request, source, now)?;
+        Ok(OcspResponse::successful(builder.sign(
+            self.key,
+            &self.algorithm,
+            rng,
+        )?))
+    }
+
+    /// [`Responder::respond`] signed with the deterministic variants.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`BasicResponseBuilder::sign_deterministic`].
+    pub fn respond_deterministic(
+        &self,
+        request: &OcspRequest,
+        source: &dyn StatusSource,
+        now: DateTime,
+    ) -> Result<OcspResponse, Error> {
+        let builder = self.builder(request, source, now)?;
+        Ok(OcspResponse::successful(
+            builder.sign_deterministic(self.key, &self.algorithm)?,
+        ))
+    }
+
+    fn builder(
+        &self,
+        request: &OcspRequest,
+        source: &dyn StatusSource,
+        now: DateTime,
+    ) -> Result<BasicResponseBuilder, Error> {
+        let next_update = self
+            .next_update
+            .map(|seconds| time::add_seconds(now, seconds))
+            .transpose()?;
+        let mut builder =
+            BasicResponseBuilder::new(ResponderId::of(self.signer, self.by_key)?, now);
+        for id in request.cert_ids() {
+            let ca = self
+                .cas
+                .iter()
+                .find(|ca| id.is_issued_by(ca).unwrap_or(false));
+            let (cert_id, answer) = match ca {
+                Some(ca) => {
+                    let Some(answer) = source.status(ca, id.serial_number()) else {
+                        continue;
+                    };
+                    let cert_id = match self.cert_id_digest {
+                        Some(digest) => id.rehash(digest, ca)?,
+                        None => id.clone(),
+                    };
+                    (cert_id, answer)
+                }
+                None => (id.clone(), (CertStatus::Unknown, Vec::new())),
+            };
+            let (status, extensions) = answer;
+            let mut single = SingleResponse::new(cert_id, status, now);
+            if let Some(next_update) = next_update {
+                single = single.with_next_update(next_update);
+            }
+            for extension in extensions {
+                single = single.with_extension(extension);
+            }
+            builder = builder.response(single);
+        }
+        if let Some(nonce) = request.nonce_extension() {
+            builder = builder.extension(nonce.clone());
+        }
+        for certificate in &self.certificates {
+            builder = builder.certificate(certificate.clone());
+        }
+        Ok(builder)
+    }
+}
