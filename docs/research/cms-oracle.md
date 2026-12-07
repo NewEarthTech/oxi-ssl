@@ -30,11 +30,12 @@ With the same key, certificate, content, options and signing time (read back fro
 
 ## What `cms -verify` checks
 
-Order `[both]`: the content must be present, the message's or `-content`'s, and `-content` replaces content the message carries; every signer's certificate must be found, among `-certfile`'s first and then, unless `-nointern`, the message's; each signer's path is validated for the `smimesign` purpose unless `-noverify`, with the message's and `-certfile`'s certificates as intermediates; with `-cades`, each signer's signingCertificate(V2) must name its certificate; then, unless `-nosigs`, each signer's attributes are checked and their signature verified (skipped by `-no_attr_verify`), and after that the content is checked against each signer (skipped by `-no_content_verify`). The first failure ends the run.
+Order `[both]`: the content must be present, the message's or `-content`'s, and `-content` replaces content the message carries; the message must have a SignerInfo, whatever checks are turned off; every signer's certificate must be found, among `-certfile`'s first and then, unless `-nointern`, the message's; each signer's path is validated for the `smimesign` purpose unless `-noverify`, with the message's and `-certfile`'s certificates as intermediates; with `-cades`, each signer's signingCertificate(V2) must name its certificate; then, unless `-nosigs`, each signer's attributes are checked and their signature verified (skipped by `-no_attr_verify`), and after that the content is checked against each signer (skipped by `-no_content_verify`). The first failure ends the run.
 
 | Failure | Reasons the oracle prints, last first | `oxi_ssl_cms::Error` |
 | --- | --- | --- |
 | no content, even with `-nosigs` | no content | `NoContent` |
+| no SignerInfo, even with `-noverify -nosigs` (`crafted/no-signers.der`) | no signers; `smime`: no signatures on data | `NoSigners` |
 | a signer's certificate is in neither place | signer certificate not found | `SignerCertificateNotFound` |
 | path validation fails | certificate verify error, "Verify error: " and `openssl verify`'s text | `CertificateVerify` with the `VerifyError` |
 | `-cades` and no signing-certificate attribute | missing signing certificate attribute | `MissingSigningCertificate` |

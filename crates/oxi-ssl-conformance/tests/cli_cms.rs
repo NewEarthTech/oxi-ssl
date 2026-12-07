@@ -312,6 +312,72 @@ fn verdicts_replay_through_the_command() {
     }
 }
 
+/// A SignedData no one signed: `cms -verify` and `smime -verify` refuse it
+/// in DER and in S/MIME, whatever checks are turned off, with exit 4 and
+/// the reason each oracle gives, and write no content.
+#[test]
+fn a_message_no_one_signed_is_refused_as_the_oracles_refuse_it() {
+    let binary = oxi_ssl();
+    let dir = cms_dir("4.1.1");
+    let work = scratch("no-signers");
+    fs::write(work.join("no.cnf"), b"").expect("no.cnf");
+    let message = under(&dir, "crafted/no-signers.der");
+    let mime = work.join("no-signers.eml");
+    let mut args = words(&[&["cms", "-cmsout", "-inform", "DER", "-outform", "SMIME"]]);
+    args.extend([
+        OsStr::new("-in"),
+        message.as_os_str(),
+        OsStr::new("-out"),
+        mime.as_os_str(),
+    ]);
+    let converted = run(binary, &args, &work, b"");
+    assert_eq!(converted.status, Some(0), "{}", converted.stderr);
+    let ca = under(&dir, "certs/ca.pem");
+    let mut programs: Vec<(String, PathBuf)> = vec![("oxi-ssl".into(), binary.to_path_buf())];
+    programs.extend(
+        oracles()
+            .into_iter()
+            .map(|oracle| (oracle.version.clone(), oracle.path)),
+    );
+    for (command, why) in [("cms", "no signers"), ("smime", "no signatures on data")] {
+        for (form, input) in [("DER", &message), ("SMIME", &mime)] {
+            for checks in [
+                &[
+                    "-CAfile",
+                    ca.to_str().expect("UTF-8 path"),
+                    "-attime",
+                    "1780272000",
+                ][..],
+                &["-noverify", "-nosigs"][..],
+            ] {
+                for (name, program) in &programs {
+                    let out = work.join("content");
+                    let _ = fs::remove_file(&out);
+                    let args: Vec<&OsStr> = [command, "-verify", "-inform", form, "-in"]
+                        .into_iter()
+                        .map(OsStr::new)
+                        .chain([input.as_os_str(), OsStr::new("-out"), out.as_os_str()])
+                        .chain(checks.iter().map(OsStr::new))
+                        .collect();
+                    let ran = run(program, &args, &work, b"");
+                    let what = format!("{name} {command} -inform {form} {checks:?}");
+                    assert_eq!(ran.status, Some(4), "{what}: {}", ran.stderr);
+                    assert_eq!(
+                        reasons(&ran.stderr).last().map(String::as_str),
+                        Some(why),
+                        "{what}: {}",
+                        ran.stderr
+                    );
+                    assert!(
+                        fs::read(&out).unwrap_or_default().is_empty(),
+                        "{what} wrote content"
+                    );
+                }
+            }
+        }
+    }
+}
+
 /// The SHA-256 of the content every fixture message holds.
 const CONTENT_SHA256: &str = "7a6c13188ec69161494d0b1c7ed4537b5184b4e112f3d8c29ad3e5fe5559bac9";
 

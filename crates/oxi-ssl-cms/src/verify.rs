@@ -85,7 +85,8 @@ impl<'a> Verified<'a> {
 
 impl SignedData {
     /// Verifies the message against `store` as `openssl cms -verify` 4.1.1
-    /// does, in its order: the content must be present; every signer's
+    /// does, in its order: the content must be present; the message must
+    /// have a signer, whatever checks `options` turn off; every signer's
     /// certificate must be found, first among `options.certificates`, then
     /// among the message's own; each signer's path is validated; each
     /// signer's attributes are checked and their signature verified; then
@@ -94,7 +95,8 @@ impl SignedData {
     /// # Errors
     ///
     /// The first failure, with the signer it concerns:
-    /// [`Error::NoContent`], [`Error::SignerCertificateNotFound`],
+    /// [`Error::NoContent`], [`Error::NoSigners`],
+    /// [`Error::SignerCertificateNotFound`],
     /// [`Error::CertificateVerify`], [`Error::AttributeError`],
     /// [`Error::SignatureFailure`], [`Error::UnsupportedPadding`],
     /// [`Error::ContentVerify`], and [`Error::UnsupportedAlgorithm`] for a
@@ -108,6 +110,9 @@ impl SignedData {
             .content
             .or(self.encapsulated_content().content())
             .ok_or(Error::NoContent)?;
+        if self.signer_infos().is_empty() {
+            return Err(Error::NoSigners);
+        }
         let signers = self
             .signer_infos()
             .iter()
@@ -321,5 +326,49 @@ fn check_content(
                 Err(other) => Err(Failure::Other(other)),
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use oxi_ssl_asn1::DateTime;
+    use oxi_ssl_x509::TrustStore;
+
+    use crate::{Error, SignedDataBuilder, VerifyOptions};
+
+    #[test]
+    fn a_message_no_one_signed_never_verifies() {
+        let message = SignedDataBuilder::new(b"hello\n")
+            .attached()
+            .sign_deterministic()
+            .expect("a message with no signers");
+        let signed = message.signed_data().expect("SignedData");
+        assert!(signed.signer_infos().is_empty());
+        let store = TrustStore::new();
+        let mut options = VerifyOptions::new(DateTime::new(2027, 1, 1, 0, 0, 0).expect("time"));
+        assert_eq!(
+            signed.verify(&store, &options).err(),
+            Some(Error::NoSigners)
+        );
+        options.no_verify = true;
+        options.no_signatures = true;
+        assert_eq!(
+            signed.verify(&store, &options).err(),
+            Some(Error::NoSigners)
+        );
+        assert_eq!(Error::NoSigners.reason(), "no signers");
+    }
+
+    #[test]
+    fn missing_content_is_reported_before_missing_signers() {
+        let message = SignedDataBuilder::new(b"hello\n")
+            .sign_deterministic()
+            .expect("a detached message with no signers");
+        let signed = message.signed_data().expect("SignedData");
+        let options = VerifyOptions::new(DateTime::new(2027, 1, 1, 0, 0, 0).expect("time"));
+        assert_eq!(
+            signed.verify(&TrustStore::new(), &options).err(),
+            Some(Error::NoContent)
+        );
     }
 }

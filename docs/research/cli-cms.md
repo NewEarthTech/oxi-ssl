@@ -64,8 +64,8 @@ Text: what is signed or encrypted is read in S/MIME's canonical form unless `-bi
 
 | Comparison | Oracle | Runs | Agree | Differ by rule | Oracle limits |
 | --- | --- | ---: | ---: | ---: | ---: |
-| recorded `cms -verify` verdicts through the binary | 4.1.1 | 1,458 | 1,401 | 57 | |
-| | 3.5.10 | 1,314 | 1,308 | 6 | |
+| recorded `cms -verify` verdicts through the binary | 4.1.1 | 1,461 | 1,404 | 57 | |
+| | 3.5.10 | 1,317 | 1,311 | 6 | |
 | recorded `cms`/`smime -decrypt` runs through the binary | 4.1.1 | 893 | 889 | 4 | |
 | | 3.5.10 | 522 | 518 | 4 | |
 | oxi-ssl signs (`cms` and `smime`, 15 families, 6 forms), oracle verifies | 4.1.1 | 105 | 101 | | 4 |
