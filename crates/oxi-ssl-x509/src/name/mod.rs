@@ -97,8 +97,22 @@ impl AttributeValue {
         }
     }
 
+    /// Reads a value of a type both oracles read in a name: every
+    /// universal type but BOOLEAN, INTEGER, OCTET STRING, NULL, OBJECT
+    /// IDENTIFIER, ENUMERATED, SET, VideotexString, UTCTime,
+    /// GeneralizedTime, GraphicString, VisibleString, GeneralString and the
+    /// numbers past 30, primitive or constructed alike. They refuse a
+    /// certificate, CRL or request whose name holds one of those, or a tag
+    /// of another class, under a known attribute type or an unknown one
+    /// (`docs/research/x509-oracle.md`, "Names under `-nameopt`").
     pub(crate) fn decode(reader: &mut Reader<'_>) -> Result<Self, Error> {
         let element = reader.read_element()?;
+        let tag = element.tag();
+        if tag.class() != oxi_ssl_asn1::Class::Universal
+            || !matches!(tag.number(), 3 | 7..=9 | 11..=16 | 18..=20 | 22 | 28..=30)
+        {
+            return Err(Error::InvalidValue);
+        }
         let contents = element.contents();
         let text = || core::str::from_utf8(contents).map_err(|_| invalid_string());
         let value = match element.tag() {
@@ -384,7 +398,6 @@ mod tests {
             AttributeValue::Printable("A b'()+,-./:=?".into()),
             AttributeValue::Ia5("a@b".into()),
             AttributeValue::Numeric("0 9".into()),
-            AttributeValue::Visible("~!".into()),
             AttributeValue::Teletex(vec![0xe9, 0x41]),
             AttributeValue::Bmp("Ωa".into()),
             AttributeValue::Universal("𝄞".into()),
@@ -431,12 +444,6 @@ mod tests {
             "NumericString"
         );
         assert!(Name::from_der(&common_name_of(0x12, b"0 9")).is_ok());
-        assert_eq!(
-            Name::from_der(&common_name_of(0x1a, &[0x7f])),
-            refused,
-            "VisibleString"
-        );
-        assert!(Name::from_der(&common_name_of(0x1a, b"~ ")).is_ok());
         let surrogate = [0x00, 0x00, 0xd8, 0x00];
         assert_eq!(Name::from_der(&common_name_of(0x1c, &surrogate)), refused);
         let past_unicode = [0x00, 0x11, 0x00, 0x00];
@@ -445,6 +452,65 @@ mod tests {
             refused
         );
         assert_eq!(Name::from_der(&common_name_of(0x1c, &[0, 0, 0])), refused);
+    }
+
+    #[test]
+    fn values_of_the_types_the_oracles_refuse_are_refused() {
+        let refused = [
+            (0x01, &[0xff][..]),
+            (0x02, &[0x01]),
+            (0x04, b"ab"),
+            (0x04, b""),
+            (0x05, b""),
+            (0x06, &[0x2a, 0x03]),
+            (0x0a, &[0x01]),
+            (0x31, &[0x05, 0x00]),
+            (0x15, b"ab"),
+            (0x17, b"260101000000Z"),
+            (0x18, b"20260101000000Z"),
+            (0x19, b"ab"),
+            (0x1a, b"ab"),
+            (0x1b, b"ab"),
+            (0x80, b"ab"),
+            (0x40, b"ab"),
+            (0xc0, b"ab"),
+            (0xa0, &[0x0c, 0x00]),
+        ];
+        for (tag, contents) in refused {
+            assert_eq!(
+                Name::from_der(&common_name_of(tag, contents)),
+                Err(Error::InvalidValue),
+                "{tag:#04x}"
+            );
+        }
+        let read = [
+            (0x03, &[0x00, 0x61][..]),
+            (0x07, b"ab"),
+            (0x09, b""),
+            (0x0c, b"ab"),
+            (0x0d, &[0x03]),
+            (0x0e, b"2026"),
+            (0x12, b"12"),
+            (0x13, b"ab"),
+            (0x14, b"ab"),
+            (0x16, b"ab"),
+            (0x1c, &[0, 0, 0, 0x61]),
+            (0x1e, &[0, 0x61]),
+            (0x28, &[0x02, 0x01, 0x01]),
+            (0x2b, &[0x02, 0x01, 0x01]),
+            (0x30, &[0x05, 0x00]),
+        ];
+        for (tag, contents) in read {
+            assert!(
+                Name::from_der(&common_name_of(tag, contents)).is_ok(),
+                "{tag:#04x}"
+            );
+        }
+        let high = [
+            0x30, 0x0d, 0x31, 0x0b, 0x30, 0x09, 0x06, 0x03, 0x55, 0x04, 0x03, 0x1f, 0x1f, 0x00,
+            0x00,
+        ];
+        assert_eq!(Name::from_der(&high), Err(Error::InvalidValue));
     }
 
     #[test]
