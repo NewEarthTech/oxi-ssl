@@ -475,6 +475,12 @@ mod tests {
             (0x40, b"ab"),
             (0xc0, b"ab"),
             (0xa0, &[0x0c, 0x00]),
+            // Other classes under the numbers of types that are read.
+            (0x83, &[0x00, 0x61]),
+            (0x8c, b"ab"),
+            (0x4c, b"ab"),
+            (0xd6, b"ab"),
+            (0xb0, &[0x05, 0x00]),
         ];
         for (tag, contents) in refused {
             assert_eq!(

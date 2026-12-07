@@ -889,8 +889,9 @@ fn tlv(tag: &[u8], contents: &[u8]) -> Vec<u8> {
 }
 
 /// One attribute value of each universal type, in DER, with contents
-/// valid for the type, then forms of other classes and numbers: the label
-/// and the element. UNIVERSAL 8, 11, 16, 17 and 29 are constructed (X.690
+/// valid for the type, then forms of other classes and numbers, some of
+/// them the numbers of universal types that are read: the label and the
+/// element. UNIVERSAL 8, 11, 16, 17 and 29 are constructed (X.690
 /// 8.18 to 8.21); the rest are primitive.
 fn value_types() -> Vec<(&'static str, Vec<u8>)> {
     let integer = tlv(&[0x02], &[0x01]);
@@ -933,6 +934,10 @@ fn value_types() -> Vec<(&'static str, Vec<u8>)> {
         ("[0] constructed", tlv(&[0xa0], &tlv(&[0x0c], b"ab"))),
         ("[APPLICATION 0]", tlv(&[0x40], b"ab")),
         ("[PRIVATE 0]", tlv(&[0xc0], b"ab")),
+        ("[12]", tlv(&[0x8c], b"ab")),
+        ("[16] constructed", tlv(&[0xb0], &tlv(&[0x05], b""))),
+        ("[APPLICATION 19]", tlv(&[0x53], b"ab")),
+        ("[PRIVATE 30]", tlv(&[0xde], &[0, b'a'])),
     ]
 }
 
