@@ -71,7 +71,7 @@ Differences:
 
 | Comparison | Runs | 4.1.1 | 3.5.10 |
 |---|---|---|---|
-| corpus cases of the five commands, live | 737 | 737 | 641 |
+| corpus cases of the five commands, live | 790 | 790 | 685 |
 | pending lines, live | 38 | 38 listed | 2 |
 | `mac` and `kdf` over random keys, inputs and parameters | 183 | 183 | 183 |
 | `ciphers` lists, 68 strings under 7 `-s` and protocol settings | 476 | 476 under the rules | 462 |
