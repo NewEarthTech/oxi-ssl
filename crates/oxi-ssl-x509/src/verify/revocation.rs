@@ -24,7 +24,10 @@
 //! 2. Candidates rank by: no critical extension oxi-ssl does not know (a
 //!    certificateIssuer that does not decode does not count, as both oracles
 //!    use such a CRL), then in scope, then current at the validation time,
-//!    then the later thisUpdate, then the order added.
+//!    then the later thisUpdate, then the order the store holds them in:
+//!    the order added for those given to check against and for a
+//!    `-CAfile`'s, then those of the hashed directory's files in the order
+//!    the files were opened ([`Lookups`](crate::Lookups)).
 //! 3. With `use_deltas`, when the complete CRL or the certificate names a
 //!    freshest CRL, the first delta CRL of the same issuer, authority key
 //!    identifier and scope whose base number is at most the complete CRL's
@@ -49,8 +52,9 @@ use oxi_ssl_asn1::DateTime;
 use crate::verify::builder::Ledger;
 use crate::verify::error::{VerifyError, VerifyErrorKind};
 use crate::verify::names::canonical;
-use crate::verify::store::{CrlInteger, CrlKind, StoredCrl};
+use crate::verify::store::{CrlInteger, CrlKind, Lookups, StoredCrl};
 use crate::verify::validate::Sink;
+use crate::verify::work::Budget;
 use crate::verify::{Facts, TrustStore, VerifyOptions, akid_allows};
 use crate::{
     Certificate, CrlDistributionPoints, CrlReason, CrlScope, DistributionPointName, ExtensionValue,
@@ -94,9 +98,11 @@ fn out_of_work(sink: &mut Sink<'_>, depth: usize) -> VerifyError {
 }
 
 /// Checks revocation for the certificate at `depth` of `path` (target
-/// first), reporting each failure to `sink`. `looked_up` holds the name
-/// hashes whose hashed-directory CRL files the checks of the path so far
-/// have opened, and gains this check's. Gives `Err` when validation stops.
+/// first), reporting each failure to `sink`. The files of the hashed
+/// directory this check opens are recorded in the ledger's [`Lookups`],
+/// where the checks before it, of this verification, a CRL issuer's path,
+/// or an earlier verification, recorded theirs. Gives `Err` when
+/// validation stops.
 pub(crate) fn check(
     path: &[&Facts<'_>],
     depth: usize,
@@ -104,7 +110,6 @@ pub(crate) fn check(
     options: &VerifyOptions,
     ledger: &mut Ledger,
     sink: &mut Sink<'_>,
-    looked_up: &mut Vec<u32>,
 ) -> Result<(), VerifyError> {
     let Some(&facts) = path.get(depth) else {
         return Ok(());
@@ -124,7 +129,7 @@ pub(crate) fn check(
             sources,
             options,
         };
-        let chosen = match select(&context, &certificate, crls, ledger, covered, looked_up) {
+        let chosen = match select(&context, &certificate, crls, ledger, covered) {
             Ok(Some(chosen)) => chosen,
             Ok(None) => return fail(sink, VerifyErrorKind::UnableToGetCrl, depth),
             Err(()) => return Err(out_of_work(sink, depth)),
@@ -155,7 +160,7 @@ pub(crate) fn check(
             && (chosen.crl.freshest || certificate.freshest)
             && let Some(base) = &chosen.crl.number
         {
-            match find_delta(&chosen, base, crls, looked_up, ledger) {
+            match find_delta(&chosen, base, crls, ledger) {
                 Ok(delta) => delta,
                 Err(()) => return Err(out_of_work(sink, depth)),
             }
@@ -276,12 +281,14 @@ impl<'a> CrlIssuer<'a> {
 
 /// The certificate named `name` (canonical) whose key `akid` allows, on
 /// the path above `depth`, or else among the certificates met and the
-/// store's.
+/// store's that it holds once `lookups` has opened the files it records,
+/// in the store's order.
 fn find_issuer<'a>(
     context: &Context<'_, '_, '_, 'a>,
     name: &[u8],
     akid: Option<&crate::AuthorityKeyIdentifier>,
-    ledger: &mut Ledger,
+    budget: &mut Budget,
+    lookups: &Lookups,
 ) -> Result<Option<(Option<usize>, Facts<'a>)>, ()> {
     let allows = |candidate: &Facts<'_>| {
         candidate.subject == name && akid.is_none_or(|akid| akid_allows(akid, candidate))
@@ -290,9 +297,8 @@ fn find_issuer<'a>(
         .path
         .len()
         .saturating_add(context.sources.nodes.len())
-        .saturating_add(context.sources.store.len());
-    ledger
-        .budget
+        .saturating_add(context.sources.store.anchors().len());
+    budget
         .spend(LOOK.saturating_mul(u64::try_from(count).unwrap_or(u64::MAX)))
         .map_err(|_| ())?;
     if let Some((depth, facts)) = context
@@ -313,12 +319,18 @@ fn find_issuer<'a>(
         .iter()
         .filter(|node| allows(node))
         .map(|node| Facts::new(node.certificate, node.trusted, node.subject.clone()));
-    let stored = context
-        .sources
-        .store
+    let store = context.sources.store;
+    let named: Vec<usize> = store
         .anchors()
         .iter()
-        .filter(|anchor| anchor.subject == name)
+        .enumerate()
+        .filter(|(_, anchor)| anchor.subject == name)
+        .map(|(index, _)| index)
+        .collect();
+    let stored = store
+        .available(&named, lookups)
+        .into_iter()
+        .filter_map(|index| store.anchors().get(index))
         .map(|anchor| Facts::new(&anchor.certificate, true, anchor.subject.clone()))
         .filter(|candidate| allows(candidate));
     Ok(met.chain(stored).next().map(|candidate| (None, candidate)))
@@ -376,20 +388,25 @@ struct Chosen<'c, 'a> {
 /// `covered`, found as both oracles find it: the best of the CRLs given to
 /// check against when it is in scope, and otherwise, the store searched for
 /// the issuer's CRLs (which opens the hashed-directory files of its name
-/// hash, adding it to `looked_up`), the better of that and the store's
-/// best. `None` when there is none, or when the store is searched and one
-/// of those files did not read, since it might hold the CRL that revokes.
+/// hash, recorded in the ledger's [`Lookups`]), the better of that and the
+/// store's best. `None` when there is none, or when the store is searched
+/// and one of those files did not read, since it might hold the CRL that
+/// revokes.
 fn select<'c, 'a>(
     context: &Context<'_, '_, '_, 'a>,
     certificate: &CertificateFacts<'_, '_>,
     crls: &'c [StoredCrl],
     ledger: &mut Ledger,
     covered: u16,
-    looked_up: &mut Vec<u32>,
 ) -> Result<Option<Chosen<'c, 'a>>, ()> {
-    let listed = choose(context, certificate, crls, ledger, covered, &|crl| {
-        crl.found.listed
-    })?;
+    let listed = choose(
+        context,
+        certificate,
+        crls,
+        (&mut ledger.budget, &ledger.lookups),
+        covered,
+        &|crl| crl.found.listed.then_some(0),
+    )?;
     if listed.as_ref().is_some_and(|ranked| ranked.chosen.in_scope) {
         return Ok(listed.map(|ranked| ranked.chosen));
     }
@@ -397,16 +414,20 @@ fn select<'c, 'a>(
     if context.sources.store.crls_unreadable_for(issuer) {
         return Ok(None);
     }
-    if let Some(hash) = context.sources.store.lookup_hash(issuer)
-        && !looked_up.contains(&hash)
-    {
-        looked_up.push(hash);
+    if let Some(hash) = context.sources.store.lookup_hash(issuer) {
+        ledger.lookups.open_crls(hash);
     }
-    let stored = choose(context, certificate, crls, ledger, covered, &|crl| {
-        crl.found.in_store(looked_up)
-    })?;
+    let lookups = &ledger.lookups;
+    let stored = choose(
+        context,
+        certificate,
+        crls,
+        (&mut ledger.budget, lookups),
+        covered,
+        &|crl| crl.found.store_order(lookups),
+    )?;
     let best = match (listed, stored) {
-        (Some(listed), Some(stored)) if !stored.beats(&listed) => Some(listed),
+        (Some(listed), Some(stored)) if !stored.ranks_above(&listed) => Some(listed),
         (listed, None) => listed,
         (_, Some(mut stored)) => {
             stored.chosen.listed = false;
@@ -417,25 +438,30 @@ fn select<'c, 'a>(
 }
 
 /// The best candidate CRL that covers a reason outside `covered`, among
-/// those `searched` takes, or `None`.
+/// those `searched` takes, or `None`, paid from `budget`. `searched` gives
+/// where a CRL it takes stands in its place, which settles a tie, and
+/// `lookups` which of the store's certificates a CRL issuer off the path
+/// may be.
 fn choose<'c, 'a>(
     context: &Context<'_, '_, '_, 'a>,
     certificate: &CertificateFacts<'_, '_>,
     crls: &'c [StoredCrl],
-    ledger: &mut Ledger,
+    (budget, lookups): (&mut Budget, &Lookups),
     covered: u16,
-    searched: &dyn Fn(&StoredCrl) -> bool,
+    searched: &dyn Fn(&StoredCrl) -> Option<usize>,
 ) -> Result<Option<Ranked<'c, 'a>>, ()> {
     let options = context.options;
-    ledger
-        .budget
+    budget
         .spend(LOOK.saturating_mul(u64::try_from(crls.len()).unwrap_or(u64::MAX)))
         .map_err(|_| ())?;
     let mut best: Option<Ranked<'c, 'a>> = None;
     for (index, crl) in crls.iter().enumerate() {
-        if crl.kind != CrlKind::Complete || !searched(crl) {
+        if crl.kind != CrlKind::Complete {
             continue;
         }
+        let Some(place) = searched(crl) else {
+            continue;
+        };
         let Ok(idp) = &crl.idp else {
             continue;
         };
@@ -465,7 +491,7 @@ fn choose<'c, 'a>(
             }
             None if direct => continue,
             _ if options.extended_crl => {
-                match find_issuer(context, &crl.issuer, crl.akid.as_ref(), ledger)? {
+                match find_issuer(context, &crl.issuer, crl.akid.as_ref(), budget, lookups)? {
                     Some((Some(depth), _)) => CrlIssuer::Path(depth),
                     Some((None, facts)) => CrlIssuer::Other(alloc::boxed::Box::new(facts)),
                     None => continue,
@@ -474,7 +500,7 @@ fn choose<'c, 'a>(
             _ => continue,
         };
         let in_scope = match idp {
-            Some(idp) => in_scope(idp, certificate, &crl.crl, &crl.issuer, ledger)?,
+            Some(idp) => in_scope(idp, certificate, &crl.crl, &crl.issuer, budget)?,
             None => true,
         };
         let score = (
@@ -486,6 +512,7 @@ fn choose<'c, 'a>(
         let ranked = Ranked {
             score,
             this_update: crl.crl.this_update().date_time(),
+            order: (place, index),
             chosen: Chosen {
                 index,
                 listed: true,
@@ -503,16 +530,29 @@ fn choose<'c, 'a>(
 }
 
 /// A candidate and what ranks it: no unprocessed critical extension, in
-/// scope, current, issuer on the path, then the later thisUpdate.
+/// scope, current, issuer on the path, then the later thisUpdate, then the
+/// order its place holds it in.
 struct Ranked<'c, 'a> {
     score: (bool, bool, bool, bool),
     this_update: DateTime,
+    /// Where it stands in its place, then its place in the store.
+    order: (usize, usize),
     chosen: Chosen<'c, 'a>,
 }
 
 impl Ranked<'_, '_> {
-    /// Whether it ranks above `other`, which was found first.
+    /// Whether it ranks above `other`, a candidate of the same place.
     fn beats(&self, other: &Self) -> bool {
+        self.ranks_above(other)
+            || (self.score == other.score
+                && self.this_update == other.this_update
+                && self.order < other.order)
+    }
+
+    /// Whether it ranks above `other` before order counts: the store's
+    /// best against the best of those given to check against, which win a
+    /// tie.
+    fn ranks_above(&self, other: &Self) -> bool {
         self.score > other.score
             || (self.score == other.score && self.this_update > other.this_update)
     }
@@ -531,7 +571,7 @@ fn in_scope(
     certificate: &CertificateFacts<'_, '_>,
     crl: &crate::CertificateRevocationList,
     crl_issuer: &[u8],
-    ledger: &mut Ledger,
+    budget: &mut Budget,
 ) -> Result<bool, ()> {
     let kind = match idp.scope {
         CrlScope::All => true,
@@ -572,10 +612,7 @@ fn in_scope(
         })
         .fold(0, usize::saturating_add);
     let pairs = u64::try_from(theirs.saturating_mul(idp_names.len())).unwrap_or(u64::MAX);
-    ledger
-        .budget
-        .spend(LOOK.saturating_mul(pairs))
-        .map_err(|_| ())?;
+    budget.spend(LOOK.saturating_mul(pairs)).map_err(|_| ())?;
     Ok(points.0.iter().filter(|point| serves(point)).any(|point| {
         let names = match (&point.distribution_point, &point.crl_issuer) {
             (Some(name), issuer) => {
@@ -646,32 +683,39 @@ fn current(crl: &StoredCrl, options: &VerifyOptions) -> Option<VerifyErrorKind> 
 /// The first delta CRL that updates `chosen`, whose number is `base`, and
 /// its place in the store, the numbers compared as signed integers as both
 /// oracles compare them, from where `chosen` came from: the CRLs given to
-/// check against, or the store with the hashed-directory files `looked_up`
-/// has opened.
+/// check against, in the order added, or the store, in its order once the
+/// ledger's [`Lookups`] has opened the files it records.
 fn find_delta<'c>(
     chosen: &Chosen<'c, '_>,
     base: &CrlInteger,
     crls: &'c [StoredCrl],
-    looked_up: &[u32],
     ledger: &mut Ledger,
 ) -> Result<Option<(usize, &'c StoredCrl)>, ()> {
     ledger
         .budget
         .spend(LOOK.saturating_mul(u64::try_from(crls.len()).unwrap_or(u64::MAX)))
         .map_err(|_| ())?;
-    Ok(crls.iter().enumerate().find(|(_, delta)| {
-        (if chosen.listed {
-            delta.found.listed
-        } else {
-            delta.found.in_store(looked_up)
-        }) && delta.issuer == chosen.crl.issuer
-            && delta.akid == chosen.crl.akid
-            && delta.idp == chosen.crl.idp
-            && match (&delta.kind, &delta.number) {
-                (CrlKind::Delta(Some(delta_base)), Some(number)) => {
-                    delta_base <= base && number > base
-                }
-                _ => false,
-            }
-    }))
+    let lookups = &ledger.lookups;
+    Ok(crls
+        .iter()
+        .enumerate()
+        .filter_map(|(index, delta)| {
+            let place = if chosen.listed {
+                delta.found.listed.then_some(0)
+            } else {
+                delta.found.store_order(lookups)
+            }?;
+            let updates = delta.issuer == chosen.crl.issuer
+                && delta.akid == chosen.crl.akid
+                && delta.idp == chosen.crl.idp
+                && match (&delta.kind, &delta.number) {
+                    (CrlKind::Delta(Some(delta_base)), Some(number)) => {
+                        delta_base <= base && number > base
+                    }
+                    _ => false,
+                };
+            updates.then_some(((place, index), (index, delta)))
+        })
+        .min_by_key(|(order, _)| *order)
+        .map(|(_, found)| found))
 }

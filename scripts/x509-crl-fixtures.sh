@@ -314,6 +314,8 @@ indefinite gives the TBSCertList and the CertificateList indefinite
 lengths, and outer_alg and inner_alg (hex) replace the signatureAlgorithm
 of the CertificateList and of the TBSCertList. raw_exts (hex) are whole
 Extension elements put after exts, so an extnValue can be in segments;
+issuer (hex) is the issuer Name as written, in place of the certificate's
+subject;
 sig_segments writes the signatureValue as a constructed BIT STRING: "one"
 segment, "two" segments of 32 octets each with its unused-bits octet, or
 "raw", two whose second lacks that octet. unchecked builds a CRL the oracle
@@ -389,7 +391,7 @@ body = base64.b64decode("".join(l for l in cert.splitlines() if not l.startswith
 tbs = elements(contents(elements(contents(body))[0]))
 if tbs[0][0] == 0xA0:
     tbs = tbs[1:]
-subject = tbs[4]
+subject = bytes.fromhex(spec["issuer"]) if spec.get("issuer") else tbs[4]
 out = b""
 if spec.get("vlong"):
     out += bytes.fromhex("0282000101")
@@ -527,17 +529,20 @@ mkcase() {
   fi
 }
 
-# run1 DIR [ARG...]: run verify in revocation/DIR on leaf.pem, appending
-# the verdict.
+# run1 DIR [ARG...]: run verify in revocation/DIR on leaf.pem, or on the
+# targets TARGETS lists in order, in one command, appending the verdict:
+# OK when every target is OK.
 run1() {
-  local dir=revocation/$1 d=$top/revocation/$1 args=() rc=0 verdict errs first; shift
+  local dir=revocation/$1 d=$top/revocation/$1 args=() rc=0 verdict errs first targets t ok=1; shift
+  read -ra targets <<< "${TARGETS:-leaf.pem}"
   if [ -d "$d/capath" ]; then args+=(-CApath capath -no-CAfile -no-CAstore); else args+=(-CAfile trusted.pem -no-CApath -no-CAstore); fi
   if [ -f "$d/untrusted.pem" ]; then args+=(-untrusted untrusted.pem); fi
   case " $* " in *" -attime "*) ;; *) args+=(-attime "$at") ;; esac
-  args+=("$@" leaf.pem)
+  args+=("$@" "${targets[@]}")
   (cd "$d" && "$oracle" verify "${args[@]}" </dev/null) > "$work/$tmp/out" 2> "$work/$tmp/err" || rc=$?
   errs=$(cat "$tmp/err" "$tmp/out" | grep -E '^error [0-9]+ at [0-9]+ depth lookup: ' || true)
-  if [ "$rc" -eq 0 ] && grep -qx 'leaf.pem: OK' "$tmp/out"; then
+  for t in "${targets[@]}"; do grep -qx "$t: OK" "$tmp/out" || ok=""; done
+  if [ "$rc" -eq 0 ] && [ -n "$ok" ]; then
     verdict=OK
   elif [ -n "$errs" ]; then
     verdict=${errs%%$'\n'*}
@@ -1209,17 +1214,21 @@ done
 # target up, never for a cRLIssuer, then keep every CRL it holds; and they
 # open H.N and H.rN only for N written without leading zeros.
 # capfiles CASE NAME=FILE[+FILE...]...: CASE/capath holding each NAME, a
-# leading R, I or X standing for the subject hash of root, int or X, made
-# of the files given, joined.
+# leading R, I or X standing for the subject hash of root, int or X, and a
+# leading @CERT. for that of the certificate CERT, made of the files given,
+# joined.
 capfiles() {
-  local d=$top/revocation/$1 spec name src note rh ih xh parts; shift
+  local d=$top/revocation/$1 spec name src note rh ih xh parts c; shift
   rh=$(o x509 -subject_hash -noout -in "$tmp/certs/root.pem")
   ih=$(o x509 -subject_hash -noout -in "$tmp/certs/int.pem")
   xh=$(o x509 -subject_hash -noout -in "$tmp/certs/x.pem")
   mkdir -p "$d/capath"
   for spec; do
     name=${spec%%=*}
-    case $name in R*) name=$rh${name#R} ;; I*) name=$ih${name#I} ;; X*) name=$xh${name#X} ;; esac
+    case $name in
+      @*) c=${name#@}; name=$(o x509 -subject_hash -noout -in "$tmp/certs/${c%%.*}.pem").${c#*.} ;;
+      R*) name=$rh${name#R} ;; I*) name=$ih${name#I} ;; X*) name=$xh${name#X} ;;
+    esac
     : > "$d/capath/$name"; note=""
     IFS=+ read -ra parts <<< "${spec#*=}"
     for src in "${parts[@]}"; do
@@ -1353,6 +1362,187 @@ print((bytes([0x30, len(body)]) + body).hex())' "$n")
   log "$top/revocation/$d/trusted.pem" "cat of the certificate root; ${crlnote[$tmp/int.pem]}; then ${crlnote[$tmp/r-nested-$n.pem]}, its extension 1.2.3.4.5 holding NULL in $n constructed OCTET STRINGs"
   run1 "$d" -crl_check
 done
+# Constructed strings of any string type count toward the nesting both
+# oracles load: a BMPString CN=int, or an ObjectDescriptor in an attribute
+# 1.2.3.4 beside CN=int, as the issuer's name, its segments OCTET STRINGs
+# nested to six or seven constructed strings in all, in -CAfile beside
+# int's CRL.
+for kind in bmp objdesc; do
+  for n in 6 7; do
+    issuer=$(python3 -I -c '
+import sys
+kind, n = sys.argv[1], int(sys.argv[2])
+def t(tag, body):
+    return bytes([tag]) + (bytes([len(body)]) if len(body) < 128 else bytes([0x81, len(body)])) + body
+value = t(0x04, "int".encode("utf-16-be") if kind == "bmp" else b"od")
+for _ in range(n - 1):
+    value = t(0x24, value)
+value = t(0x3E if kind == "bmp" else 0x27, value)
+cn = bytes.fromhex("0603550403") + (value if kind == "bmp" else t(0x0C, b"int"))
+name = t(0x31, t(0x30, cn))
+if kind == "objdesc":
+    name += t(0x31, t(0x30, bytes.fromhex("06032a0304") + value))
+print(t(0x30, name).hex())' "$kind" "$n")
+    spec="{'version':1,'this':'$T1','next':'$NA','entries':[],'exts':[('$N',False,'020101')],'issuer':'$issuer'"
+    if [ "$n" = 7 ]; then spec+=",'unchecked':True"; fi
+    craft "$tmp/r-$kind-nested-$n.pem" int "$spec}"
+    d=sources/cafile-crl-$kind-nested-$n
+    mkcase "$d" "" int leaf
+    cat "$tmp/certs/root.pem" "$tmp/int.pem" "$tmp/r-$kind-nested-$n.pem" > "$top/revocation/$d/trusted.pem"
+    log "$top/revocation/$d/trusted.pem" "cat of the certificate root; ${crlnote[$tmp/int.pem]}; then ${crlnote[$tmp/r-$kind-nested-$n.pem]}, its issuer's $kind value $n constructed strings deep"
+    run1 "$d" -crl_check
+  done
+done
+# BER inside the issuingDistributionPoint, cRLNumber and deltaCRLIndicator
+# values, which both oracles read from the value's first element, whatever
+# follows it: a flag written 01, long-form lengths with or without leading
+# zeros, nine length octets, an indefinite SEQUENCE, onlySomeReasons
+# constructed, and octets after the element, each in a CRL from int that
+# is clean and in one that revokes the leaf.
+for c in "idp-user-01 3003810101" "idp-user-trailing 30038101ff05" "idp-length-zeros 308200038101ff" \
+  "idp-nine-length-octets 3089000000000000000003 8101ff" "idp-ca-01 3003820101" "idp-ca-long-form 300482810 1ff" \
+  "idp-indefinite 30808201ff0000" "idp-sequence-long-form 3081038201ff" "idp-reasons-long-form 30058381020640" \
+  "idp-reasons-constructed 3006a30403020640" "idp-attribute-01 3003850101" "idp-indirect-01 3003840101"; do
+  read -r name value <<< "$c"
+  value=${value// /}
+  for revoked in clean revoking; do
+    entries=""
+    if [ $revoked = revoking ]; then entries="(4,'$T3',None)"; fi
+    rc "r-$name-$revoked" int $T1 "$entries" "('$N',False,'020101'),('$P',True,'$value')"
+    mkcase "sources/$name-$revoked" root int leaf a="$tmp/r-$name-$revoked.pem"
+    run1 "sources/$name-$revoked" -crl_check $(crls a)
+  done
+done
+for c in "number-long-form 02810105" "number-length-zeros 0282000105" "number-trailing 0201050500" \
+  "number-trailing-cut 02010505" "number-nine-length-octets 02890000000000000000 0105"; do
+  read -r name value <<< "$c"
+  value=${value// /}
+  for revoked in clean revoking; do
+    entries=""
+    if [ $revoked = revoking ]; then entries="(4,'$T3',None)"; fi
+    rc "r-$name-$revoked" int $T1 "$entries" "('$N',False,'$value')"
+    mkcase "sources/$name-$revoked" root int leaf a="$tmp/r-$name-$revoked.pem"
+    run1 "sources/$name-$revoked" -crl_check $(crls a)
+  done
+done
+# A delta whose deltaCRLIndicator (base 1) is BER, revoking the leaf beside
+# a clean complete CRL, or releasing it beside one that revokes it.
+for c in "long-form 02810101" "trailing 0201010500"; do
+  read -r name value <<< "$c"
+  rc "r-d2-$name" int $T2 "(4,'$T3',None)" "('$N',False,'020102'),('$D',True,'$value')"
+  rc "r-d2-remove-$name" int $T2 "(4,'$T3',[('$R',False,'0a0108')])" "('$N',False,'020102'),('$D',True,'$value')"
+  dcase "indicator-$name-revokes" leaf a="$tmp/base1f.pem" b="$tmp/r-d2-$name.pem"
+  run1 "delta/indicator-$name-revokes" -crl_check -use_deltas $(crls a b)
+  dcase "indicator-$name-releases" leaf a="$tmp/base1f-rev.pem" b="$tmp/r-d2-remove-$name.pem"
+  run1 "delta/indicator-$name-releases" -crl_check -use_deltas $(crls a b)
+done
+# Every certificate of a file a lookup opens stays in the store: root filed
+# only in int's certificate file, after int or before it.
+for c in "in-int $tmp/certs/int.pem+$RC" "before-int $RC+$tmp/certs/int.pem"; do
+  read -r name files <<< "$c"
+  mkcase "capath-hash/misfiled-root-$name" "" "" leaf
+  capfiles "capath-hash/misfiled-root-$name" I.0="$files" I.r0="$tmp/int.pem" R.r0="$tmp/root.pem"
+  run1 "capath-hash/misfiled-root-$name"
+  run1 "capath-hash/misfiled-root-$name" -crl_check_all
+done
+# Of two CRLs that rank the same, both oracles use the one in the file
+# opened first: root's CRLs of 20260201, one clean and one revoking int, in
+# int's file, which the leaf's check opens, and in root's own, whose hash
+# is the lower.
+for c in "clean $tmp/root-newer-clean.pem $tmp/root-newer-rev.pem" "revoking $tmp/root-newer-rev.pem $tmp/root-newer-clean.pem"; do
+  read -r name in_int in_root <<< "$c"
+  mkcase "capath-hash/tie-int-file-$name" "" int leaf
+  capfiles "capath-hash/tie-int-file-$name" R.0="$RC" I.r0="$tmp/int.pem+$in_int" R.r0="$in_root"
+  run1 "capath-hash/tie-int-file-$name" -crl_check_all
+done
+# A CRL issuer's own path shares the store with the path it serves: X, the
+# leaf's cRLIssuer, is issued by XI, whose CRL file X's path opens under
+# -crl_check_all; when that file holds root's newer CRL revoking int, int
+# is revoked, root's own file holding an older clean one.
+cert xi ED25519:118 root ca serial=31 subj=/CN=XI
+cert x-xi ED25519:119 xi ca serial=32 subj=/CN=X
+gencrl "$tmp/xi.pem" xi ""
+rc r-xxi-clean x-xi $T1 "" "('$N',False,'020101'),('$P',True,'30038401ff')"
+for c in "xi-file-holds-root-newer-revoking $tmp/xi.pem+$tmp/root-newer-rev.pem $tmp/root.pem" \
+  "xi-file-clean $tmp/xi.pem $tmp/root.pem" "root-file-holds-root-newer-revoking $tmp/xi.pem $tmp/root.pem+$tmp/root-newer-rev.pem"; do
+  read -r name xi_file root_file <<< "$c"
+  mkcase "capath-hash/$name" "" "int x-xi xi" leaf-x a="$tmp/r-xxi-clean.pem"
+  capfiles "capath-hash/$name" R.0="$RC" @xi.r0="$xi_file" R.r0="$root_file"
+  run1 "capath-hash/$name" -crl_check_all -extended_crl $(crls a)
+done
+# One command, two targets: both oracles keep one store for the command,
+# so a file the first target's checks opened counts for the second's:
+# root's newer CRL revoking intB filed in intA's CRL file, or an intB of
+# intB's key that root revokes filed in intA's certificate file, before
+# intB's own file holds a clean one. In the other order neither file is
+# open in time. A first target with an unhandled critical extension (34),
+# which verify goes on past, opens the files all the same.
+cert mt-int-a ED25519:130 root ca serial=11 subj=/CN=intA
+cert mt-int-b ED25519:131 root ca serial=12 subj=/CN=intB
+cert mt-int-b13 ED25519:131 root ca serial=13 subj=/CN=intB
+cert mt-leaf-a ED25519:30 mt-int-a leaf serial=4 subj=/CN=leafA
+cert mt-leaf-b ED25519:30 mt-int-b leaf serial=4 subj=/CN=leafB
+cert mt-leaf-a-crit ED25519:30 mt-int-a leaf-crit serial=4 subj=/CN=leafA
+gencrl "$tmp/mt-int-a.pem" mt-int-a ""
+gencrl "$tmp/mt-int-b.pem" mt-int-b ""
+gencrl "$tmp/root-rev-c-newer.pem" root "C" 20260201000000Z "$na"
+gencrl "$tmp/root-rev-d.pem" root "D"
+for c in "crl-carried mt-leaf-a $tmp/certs/mt-int-a.pem $tmp/mt-int-a.pem+$tmp/root-rev-c-newer.pem $tmp/root.pem" \
+  "crl-carried-after-34 mt-leaf-a-crit $tmp/certs/mt-int-a.pem $tmp/mt-int-a.pem+$tmp/root-rev-c-newer.pem $tmp/root.pem" \
+  "cert-carried mt-leaf-a $tmp/certs/mt-int-a.pem+$tmp/certs/mt-int-b13.pem $tmp/mt-int-a.pem $tmp/root-rev-d.pem"; do
+  read -r name leaf_a a_certs a_crls root_crls <<< "$c"
+  d=$top/revocation/capath-hash/$name
+  mkdir -p "$d"
+  catcerts "$d/leafA.pem" "$leaf_a"
+  catcerts "$d/leafB.pem" mt-leaf-b
+  capfiles "capath-hash/$name" R.0="$RC" @mt-int-a.0="$a_certs" @mt-int-b.0="$tmp/certs/mt-int-b.pem" \
+    @mt-int-a.r0="$a_crls" @mt-int-b.r0="$tmp/mt-int-b.pem" R.r0="$root_crls"
+  TARGETS="leafA.pem leafB.pem" run1 "capath-hash/$name" -crl_check_all
+  TARGETS="leafB.pem leafA.pem" run1 "capath-hash/$name" -crl_check_all
+done
+# An indirect CRL whose issuer X, under another root XR, is only in
+# -CApath, under -extended_crl: both oracles find no CRL to use (3).
+cert xr ED25519:140 - root serial=1 subj=/CN=XR
+cert x-xr ED25519:141 xr ca serial=33 subj=/CN=X
+rc r-xxr-clean x-xr $T1 "" "('$N',False,'020101'),('$P',True,'30038401ff')"
+mkcase capath-hash/crl-issuer-only-in-capath "" int leaf-x a="$tmp/r-xxr-clean.pem"
+capfiles capath-hash/crl-issuer-only-in-capath R.0="$RC" @x-xr.0="$tmp/certs/x-xr.pem" @xr.0="$tmp/certs/xr.pem"
+run1 capath-hash/crl-issuer-only-in-capath -crl_check -extended_crl $(crls a)
+# A path reported again starts from the files open when it was first
+# validated: int A, listed first and carrying an unknown critical
+# extension (34, which verify goes on past), fails before revocation, so
+# the search goes on to int B, of the same key and expired, under rootB,
+# whose CRL file holds rootA's newer CRL revoking int A; reported again,
+# int A's check does not see that file, which both oracles never open.
+printf '[ca-crit]\nbasicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign,cRLSign\nsubjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid:always\n1.2.3.4=critical,DER:0500\n' > "$tmp/ca-crit.cnf"
+cp "$tmp/ca-crit.cnf" "$top/inputs/ca-crit.cnf"
+log "$top/inputs/ca-crit.cnf" "the extension section of rp-int-a, a CA with an unknown critical extension, written by the script"
+cert rp-root-a ED25519:150 - root serial=1 subj=/CN=rpRootA
+cert rp-root-b ED25519:151 - root serial=1 subj=/CN=rpRootB
+cert rp-int-a ED25519:152 rp-root-a ca-crit serial=11 subj=/CN=rpInt cnf="$tmp/ca-crit.cnf"
+cert rp-int-b ED25519:152 rp-root-b ca serial=12 subj=/CN=rpInt nb=20250101000000Z na=20260201000000Z
+cert rp-leaf ED25519:30 rp-int-a leaf serial=4
+gencrl "$tmp/rp-int.pem" rp-int-a ""
+gencrl "$tmp/rp-root-a.pem" rp-root-a ""
+gencrl "$tmp/rp-root-a-newer-rev.pem" rp-root-a "B" 20260201000000Z "$na"
+gencrl "$tmp/rp-root-b.pem" rp-root-b ""
+mkcase capath-hash/replay-from-its-start "" "rp-int-a rp-int-b" rp-leaf
+capfiles capath-hash/replay-from-its-start @rp-root-a.0="$tmp/certs/rp-root-a.pem" @rp-root-b.0="$tmp/certs/rp-root-b.pem" \
+  @rp-int-a.r0="$tmp/rp-int.pem" @rp-root-a.r0="$tmp/rp-root-a.pem" @rp-root-b.r0="$tmp/rp-root-b.pem+$tmp/rp-root-a-newer-rev.pem"
+run1 capath-hash/replay-from-its-start -crl_check_all
+# -CAstore naming a file: int there, root in -CApath, which a lookup of
+# int's issuer opens.
+mkcase capath-hash/castore-int-capath-root "" "" leaf
+capfiles capath-hash/castore-int-capath-root R.0="$RC"
+cp "$tmp/certs/int.pem" "$top/revocation/capath-hash/castore-int-capath-root/store.pem"
+log "$top/revocation/capath-hash/castore-int-capath-root/store.pem" "the certificate int"
+run1 capath-hash/castore-int-capath-root -CAstore store.pem
+# crl -verify looks up the CRL's issuer under its own name hash: X filed
+# there, or only in int's file (`crl -verify` runs in cli_verify.rs).
+mkcase capath-hash/crl-verify-x "" "" leaf-x a="$tmp/r-x-older-clean.pem"
+capfiles capath-hash/crl-verify-x X.0="$tmp/certs/x.pem"
+mkcase capath-hash/crl-verify-x-misfiled "" "" leaf-x a="$tmp/r-x-older-clean.pem"
+capfiles capath-hash/crl-verify-x-misfiled I.0="$tmp/certs/int.pem+$tmp/certs/x.pem"
 # The first path's revocation failure ends the search, whatever the code:
 # int's key is certified by rootA, listed first, and by rootB, and rootA's
 # side fails with 3, 8, 11, 12, 35, 36, 44 or 54 where rootB's would pass.

@@ -90,12 +90,15 @@ pub use request::{
 };
 pub use sign::{CertificateBuilder, CopyExtensions, Randomness};
 pub use time::{Time, Validity};
+#[cfg(feature = "std")]
+pub use verify::HashedDirectory;
 pub use verify::{
-    ChainCertificate, Continuation, CrlCheck, DEFAULT_MAX_DEPTH, IpAddress, NoRevocation, Origin,
-    PolicySets, PossibleCa, Purpose, PurposeFit, ReferenceIdentity, Revocation, TrustSettings,
-    TrustStore, ValidPolicy, VerifiedPath, VerifyError, VerifyErrorKind, VerifyEvent,
-    VerifyOptions, VerifyReport, date_time_from_unix, subject_hash, unix_from_date_time, verify,
-    verify_report, verify_report_with, verify_with,
+    ChainCertificate, Continuation, CrlCheck, DEFAULT_MAX_DEPTH, IpAddress, Lookups, NoRevocation,
+    Origin, PolicySets, PossibleCa, Purpose, PurposeFit, ReferenceIdentity, Revocation,
+    TrustSettings, TrustStore, ValidPolicy, VerifiedPath, VerifyError, VerifyErrorKind,
+    VerifyEvent, VerifyOptions, VerifyReport, date_time_from_unix, subject_hash,
+    unix_from_date_time, verify, verify_report, verify_report_with, verify_report_with_lookups,
+    verify_with,
 };
 pub use views::{
     AccessDescription, AuthorityInfoAccess, AuthorityKeyIdentifier, BasicConstraints,

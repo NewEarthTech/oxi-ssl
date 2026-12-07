@@ -59,45 +59,125 @@ const DIFFERENCES: &[(&str, &str)] = &[
     ("pending-ciphers-default*", CHACHA_FIRST),
     ("pending-ciphers-s-all", SECURITY_LEVELS),
     ("pending-ciphers-suiteb128", SUITE_B),
+];
+
+/// The CRL fixtures whose extension values are BER, with the printing run
+/// (`crl-text` or `crl-prints`) that prints them otherwise than 4.1.1, in
+/// both oracles' fixture folders: each differs by [`BER`].
+const BER_FIXTURES: &[(&str, &str)] = &[
+    ("text", "revocation/delta/freshest-ber/a.crl.pem"),
+    ("text", "revocation/indirect/newer-ci-longlen/b.crl.pem"),
+    ("text", "revocation/sources/akid-indefinite/a.crl.pem"),
+    ("text", "revocation/sources/akid-longlen/a.crl.pem"),
+    ("text", "revocation/sources/akid-segmented-key-id/a.crl.pem"),
     (
-        "crl-text-4.1.1/x509-crl/revocation/delta/freshest-ber/a.crl.pem",
-        BER,
+        "text",
+        "revocation/delta/indicator-long-form-releases/b.crl.pem",
     ),
     (
-        "crl-text-4.1.1/x509-crl/revocation/indirect/newer-ci-longlen/b.crl.pem",
-        BER,
+        "text",
+        "revocation/delta/indicator-long-form-revokes/b.crl.pem",
     ),
     (
-        "crl-text-4.1.1/x509-crl/revocation/sources/akid-indefinite/a.crl.pem",
-        BER,
+        "text",
+        "revocation/sources/idp-ca-long-form-clean/a.crl.pem",
     ),
     (
-        "crl-text-4.1.1/x509-crl/revocation/sources/akid-longlen/a.crl.pem",
-        BER,
+        "text",
+        "revocation/sources/idp-ca-long-form-revoking/a.crl.pem",
+    ),
+    ("text", "revocation/sources/idp-indefinite-clean/a.crl.pem"),
+    (
+        "text",
+        "revocation/sources/idp-indefinite-revoking/a.crl.pem",
     ),
     (
-        "crl-text-4.1.1/x509-crl/revocation/sources/akid-segmented-key-id/a.crl.pem",
-        BER,
+        "text",
+        "revocation/sources/idp-length-zeros-clean/a.crl.pem",
     ),
     (
-        "crl-text-3.5.10/x509-crl/revocation/delta/freshest-ber/a.crl.pem",
-        BER,
+        "text",
+        "revocation/sources/idp-length-zeros-revoking/a.crl.pem",
     ),
     (
-        "crl-text-3.5.10/x509-crl/revocation/indirect/newer-ci-longlen/b.crl.pem",
-        BER,
+        "text",
+        "revocation/sources/idp-nine-length-octets-clean/a.crl.pem",
     ),
     (
-        "crl-text-3.5.10/x509-crl/revocation/sources/akid-indefinite/a.crl.pem",
-        BER,
+        "text",
+        "revocation/sources/idp-nine-length-octets-revoking/a.crl.pem",
     ),
     (
-        "crl-text-3.5.10/x509-crl/revocation/sources/akid-longlen/a.crl.pem",
-        BER,
+        "text",
+        "revocation/sources/idp-reasons-constructed-clean/a.crl.pem",
     ),
     (
-        "crl-text-3.5.10/x509-crl/revocation/sources/akid-segmented-key-id/a.crl.pem",
-        BER,
+        "text",
+        "revocation/sources/idp-reasons-constructed-revoking/a.crl.pem",
+    ),
+    (
+        "text",
+        "revocation/sources/idp-reasons-long-form-clean/a.crl.pem",
+    ),
+    (
+        "text",
+        "revocation/sources/idp-reasons-long-form-revoking/a.crl.pem",
+    ),
+    (
+        "text",
+        "revocation/sources/idp-sequence-long-form-clean/a.crl.pem",
+    ),
+    (
+        "text",
+        "revocation/sources/idp-sequence-long-form-revoking/a.crl.pem",
+    ),
+    (
+        "text",
+        "revocation/sources/number-length-zeros-clean/a.crl.pem",
+    ),
+    (
+        "text",
+        "revocation/sources/number-length-zeros-revoking/a.crl.pem",
+    ),
+    (
+        "text",
+        "revocation/sources/number-long-form-clean/a.crl.pem",
+    ),
+    (
+        "text",
+        "revocation/sources/number-long-form-revoking/a.crl.pem",
+    ),
+    (
+        "text",
+        "revocation/sources/number-nine-length-octets-clean/a.crl.pem",
+    ),
+    (
+        "text",
+        "revocation/sources/number-nine-length-octets-revoking/a.crl.pem",
+    ),
+    (
+        "prints",
+        "revocation/sources/number-length-zeros-clean/a.crl.pem",
+    ),
+    (
+        "prints",
+        "revocation/sources/number-length-zeros-revoking/a.crl.pem",
+    ),
+    (
+        "prints",
+        "revocation/sources/number-long-form-clean/a.crl.pem",
+    ),
+    (
+        "prints",
+        "revocation/sources/number-long-form-revoking/a.crl.pem",
+    ),
+    (
+        "prints",
+        "revocation/sources/number-nine-length-octets-clean/a.crl.pem",
+    ),
+    (
+        "prints",
+        "revocation/sources/number-nine-length-octets-revoking/a.crl.pem",
     ),
 ];
 
@@ -390,6 +470,14 @@ fn release(oracle: &Oracle) -> String {
 }
 
 fn explained(label: &str) -> Option<&'static str> {
+    let ber = label
+        .strip_prefix("crl-")
+        .and_then(|rest| rest.split_once('-'))
+        .and_then(|(kind, rest)| Some((kind, rest.split_once("/x509-crl/")?.1)))
+        .is_some_and(|fixture| BER_FIXTURES.contains(&fixture));
+    if ber {
+        return Some(BER);
+    }
     DIFFERENCES
         .iter()
         .find(|(pattern, _)| match pattern.strip_suffix('*') {

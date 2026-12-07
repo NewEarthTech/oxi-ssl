@@ -14,7 +14,11 @@
 //!    ranking goes;
 //! 3. those valid at the validation time first, in the order given: the
 //!    store's order, then the intermediates', as both oracles take the
-//!    first valid one;
+//!    first valid one. A lookup in the store opens the hashed directory's
+//!    certificate files of the name's hash, and the store's order is the
+//!    certificates given to it, then those of the files opened, in the
+//!    order opened ([`Lookups`]), so a certificate misfiled in a file an
+//!    earlier lookup opened comes before one the lookup finds in its own;
 //! 4. of those not valid, the later notAfter first, then the order given.
 //!
 //! A path never holds two certificates with the same subject and key, so a
@@ -44,7 +48,7 @@ use oxi_ssl_pkcs::{KeyAlgorithm, PublicKey, SubjectPublicKeyInfo};
 
 use crate::verify::error::{VerifyError, VerifyErrorKind};
 use crate::verify::work::{Budget, COMPARISON, Exhausted, decode_cost, signature_cost};
-use crate::verify::{Facts, Purpose, TrustStore, VerifyOptions};
+use crate::verify::{Facts, Lookups, Purpose, TrustStore, VerifyOptions};
 use crate::{Certificate, Error};
 
 /// The most certificates the search expands.
@@ -81,17 +85,22 @@ pub(crate) struct DeadEnd {
 }
 
 /// What one verification learns as it goes: each signature verdict, by
-/// certificate and issuer key, and the work left.
+/// certificate and issuer key, the work left, and the hashed directory's
+/// files opened.
 pub(crate) struct Ledger {
     pub(crate) budget: Budget,
+    /// The hashed directory's files the verification, and those before it
+    /// that it goes on from, have opened.
+    pub(crate) lookups: Lookups,
     links: BTreeMap<(usize, usize), Result<(), Error>>,
     costs: BTreeMap<usize, u64>,
     /// Each CRL signature verdict, by the CRL's place in the store and the
     /// issuer's SubjectPublicKeyInfo.
     crl_links: BTreeMap<(usize, Vec<u8>), Result<(), Error>>,
     /// Whether a CRL issuer off the path validates to the trust anchor, by
-    /// the issuer's and the anchor's DER.
-    crl_paths: BTreeMap<(Vec<u8>, Vec<u8>), bool>,
+    /// the issuer's and the anchor's DER, with the record of files opened
+    /// that its search ended with.
+    crl_paths: BTreeMap<(Vec<u8>, Vec<u8>), (bool, Lookups)>,
     /// The report on a CRL issuer's own path that failed, by the issuer's
     /// DER, made once for every certificate whose CRL it signs.
     crl_reports: BTreeMap<Vec<u8>, crate::VerifyReport>,
@@ -104,6 +113,7 @@ impl Ledger {
     fn new() -> Self {
         Self {
             budget: Budget::new(),
+            lookups: Lookups::new(),
             links: BTreeMap::new(),
             costs: BTreeMap::new(),
             crl_links: BTreeMap::new(),
@@ -222,6 +232,7 @@ impl Ledger {
             options,
             continuation,
             self.budget.left().min(self.reports_left),
+            self.lookups.clone(),
         );
         self.reports_left = self.reports_left.saturating_sub(spent);
         self.crl_reports
@@ -231,7 +242,9 @@ impl Ledger {
 
     /// Whether the CRL issuer `issuer`, off the path, has a path of its own
     /// to `anchor` ([`crate::verify::crl_issuer_path`]); once per issuer and
-    /// anchor, and paid from this budget.
+    /// anchor, paid from this budget, and recording the files its search
+    /// opens, again when the verdict is known, as a path validated again
+    /// from the files open when it began must open them as it did.
     pub(crate) fn crl_path(
         &mut self,
         issuer: &Certificate,
@@ -243,20 +256,23 @@ impl Ledger {
             return Ok(false);
         };
         let key = (issuer.to_der().to_vec(), anchor.to_der().to_vec());
-        if let Some(&verdict) = self.crl_paths.get(&key) {
-            return Ok(verdict);
+        if let Some((verdict, opened)) = self.crl_paths.get(&key) {
+            self.lookups.merge(opened);
+            return Ok(*verdict);
         }
         let left = self.budget.left();
-        let (reached, spent) = crate::verify::crl_issuer_path(
+        let (reached, spent, lookups) = crate::verify::crl_issuer_path(
             issuer,
             sources.intermediates,
             sources.store,
             options,
             left,
+            core::mem::take(&mut self.lookups),
         );
+        self.lookups = lookups.clone();
         self.budget.spend(spent).map_err(|_| ())?;
         let verdict = reached.is_some_and(|reached| reached == anchor.to_der());
-        self.crl_paths.insert(key, verdict);
+        self.crl_paths.insert(key, (verdict, lookups));
         Ok(verdict)
     }
 
@@ -351,6 +367,7 @@ impl<'a> Builder<'a> {
         let in_store: BTreeSet<&[u8]> = store
             .anchors()
             .iter()
+            .filter(|anchor| anchor.placed.by_name())
             .map(|anchor| anchor.certificate.to_der())
             .collect();
         let mut store_subjects: BTreeMap<&'a [u8], Vec<usize>> = BTreeMap::new();
@@ -368,7 +385,7 @@ impl<'a> Builder<'a> {
             store_subjects,
             store,
             intermediates,
-            store_nodes: vec![None; store.len()],
+            store_nodes: vec![None; store.anchors().len()],
             options,
             trust_usage: Purpose::trust_usage(options.purpose),
             ledger: Ledger::new(),
@@ -379,7 +396,9 @@ impl<'a> Builder<'a> {
         facts.trust = store
             .anchors()
             .iter()
-            .find(|anchor| anchor.certificate.to_der() == target.to_der())
+            .find(|anchor| {
+                anchor.placed.by_name() && anchor.certificate.to_der() == target.to_der()
+            })
             .and_then(|anchor| anchor.trust.as_ref());
         builder.push(facts);
         let mut seen: BTreeSet<&[u8]> = BTreeSet::new();
@@ -458,11 +477,15 @@ impl<'a> Builder<'a> {
             return Ok(Vec::new());
         };
         let mut found = Vec::new();
-        let in_store = self
-            .store_subjects
-            .get(issuer_name.as_slice())
-            .cloned()
-            .unwrap_or_default();
+        if let Some(hash) = self.store.certificate_lookup_hash(&issuer_name) {
+            self.ledger.lookups.open_certificates(hash);
+        }
+        let in_store = self.store.available(
+            self.store_subjects
+                .get(issuer_name.as_slice())
+                .map_or(&[][..], Vec::as_slice),
+            &self.ledger.lookups,
+        );
         for index in in_store {
             if let Some(node) = self.store_node(index) {
                 found.push(node);

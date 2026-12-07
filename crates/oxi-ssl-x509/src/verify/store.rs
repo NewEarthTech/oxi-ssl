@@ -6,7 +6,7 @@ use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::vec::Vec;
 use core::cmp::Ordering;
 
-use oxi_ssl_asn1::{Integer, ObjectIdentifier, Reader, Tag};
+use oxi_ssl_asn1::{ObjectIdentifier, Reader, Tag};
 use oxi_ssl_hash::{Digest, Sha256};
 
 use crate::verify::names::{canonical, subject_hash};
@@ -50,6 +50,76 @@ pub(crate) struct StoredCrl {
     pub(crate) found: Found,
 }
 
+/// The hashed directory's files that the verifications against one
+/// [`TrustStore`] have opened, in the order they opened them. Both oracles
+/// keep one store for all of a command's verifications, and a CRL issuer's
+/// own path, and open a hashed directory's files only when a lookup needs
+/// them: a certificate file `H.N` at the first lookup of an issuer whose
+/// name hashes to H, and a CRL file `H.rN` at the first search of the
+/// store for the CRLs of such an issuer. What those files hold stays in
+/// the store from then on, whatever its subject or issuer, so a later
+/// lookup, of this verification or the next, finds it
+/// (docs/research/x509-oracle.md). [`verify_report_with_lookups`](crate::verify_report_with_lookups)
+/// carries one record from verification to verification; the other
+/// verification functions start each from an empty one.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Lookups {
+    certificates: Opened,
+    crls: Opened,
+}
+
+/// Name hashes, each with its place in the order they were opened.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Opened {
+    order: Vec<u32>,
+    places: BTreeMap<u32, usize>,
+}
+
+impl Opened {
+    fn open(&mut self, hash: u32) {
+        if let alloc::collections::btree_map::Entry::Vacant(slot) = self.places.entry(hash) {
+            slot.insert(self.order.len());
+            self.order.push(hash);
+        }
+    }
+
+    fn place(&self, hash: u32) -> Option<usize> {
+        self.places.get(&hash).copied()
+    }
+}
+
+impl Lookups {
+    /// A record of nothing opened yet.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Takes in that the certificate files of `hash` are open.
+    pub(crate) fn open_certificates(&mut self, hash: u32) {
+        self.certificates.open(hash);
+    }
+
+    /// Takes in that the CRL files of `hash` are open.
+    pub(crate) fn open_crls(&mut self, hash: u32) {
+        self.crls.open(hash);
+    }
+
+    /// Takes in what `other`, a record that started as this one or as one
+    /// before it, opened since, after what this one opened.
+    pub(crate) fn merge(&mut self, other: &Self) {
+        other
+            .certificates
+            .order
+            .iter()
+            .for_each(|&hash| self.certificates.open(hash));
+        other
+            .crls
+            .order
+            .iter()
+            .for_each(|&hash| self.crls.open(hash));
+    }
+}
+
 /// Where the store found a CRL, which says when revocation checking may use
 /// it. Both oracles look in two places: first among the CRLs given to check
 /// against (`-CRLfile`), and in the store (a `-CAfile`'s CRLs, and the
@@ -69,19 +139,33 @@ pub(crate) struct Found {
     filed: BTreeSet<u32>,
 }
 
-/// Where a CRL was added from.
+/// Where a CRL or a certificate was added from.
 #[derive(Clone, Copy)]
 enum Place {
+    /// Given to check against.
     Listed,
+    /// Given to the store.
     Stored,
+    /// In the hashed directory's files of this name hash.
     Filed(u32),
 }
 
 impl Found {
-    /// Whether the store holds the CRL once lookups of these name hashes
-    /// have opened their files.
-    pub(crate) fn in_store(&self, looked_up: &[u32]) -> bool {
-        self.stored || looked_up.iter().any(|hash| self.filed.contains(hash))
+    /// Where the CRL stands among the store's once `lookups` has opened
+    /// the files it records: 0 for a `-CAfile`'s, else one more than the
+    /// place of the first opened file that holds it, so of two that rank
+    /// the same, the one in the store first, or in the file opened first,
+    /// is used, as in both oracles; `None` while the store does not hold
+    /// it.
+    pub(crate) fn store_order(&self, lookups: &Lookups) -> Option<usize> {
+        if self.stored {
+            return Some(0);
+        }
+        self.filed
+            .iter()
+            .filter_map(|&hash| lookups.crls.place(hash))
+            .min()
+            .map(|place| place.saturating_add(1))
     }
 
     /// Takes in that the CRL was also added from `place`.
@@ -91,6 +175,61 @@ impl Found {
             Place::Stored => self.stored = true,
             Place::Filed(hash) => {
                 self.filed.insert(hash);
+            }
+        }
+    }
+}
+
+/// Where the store found a certificate, which says when path building may
+/// use it: always when it was given to the store or filed under its own
+/// subject's name hash, where a lookup of its name finds it; and when it
+/// is misfiled, only once a lookup has opened a file holding it, as both
+/// oracles keep every certificate a file they open holds.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Placed {
+    /// Given to the store: [`TrustStore::add`], a `-CAfile` or `-trusted`.
+    stored: bool,
+    /// The name hash of its subject, when a file of that hash holds it.
+    named: Option<u32>,
+    /// The name hashes of the hashed directory's files that hold it.
+    filed: BTreeSet<u32>,
+}
+
+impl Placed {
+    /// Whether a lookup of its name finds it, whatever has been opened.
+    pub(crate) fn by_name(&self) -> bool {
+        self.stored || self.named.is_some()
+    }
+
+    /// Where the certificate stands among the store's certificates of its
+    /// name once `lookups` has opened the files it records, lowest first:
+    /// one given to the store, then one by the place of the first opened
+    /// file that holds it, one filed under its own hash whose file no
+    /// lookup has opened last; `None` while the store does not hold it.
+    pub(crate) fn order(&self, lookups: &Lookups) -> Option<usize> {
+        if self.stored {
+            return Some(0);
+        }
+        let opened = self
+            .filed
+            .iter()
+            .filter_map(|&hash| lookups.certificates.place(hash))
+            .min();
+        match (opened, self.named) {
+            (Some(place), _) => Some(place.saturating_add(1)),
+            (None, Some(_)) => Some(usize::MAX),
+            (None, None) => None,
+        }
+    }
+
+    fn add(&mut self, place: Place, subject_hash: impl FnOnce() -> u32) {
+        match place {
+            Place::Listed | Place::Stored => self.stored = true,
+            Place::Filed(hash) => {
+                self.filed.insert(hash);
+                if self.named.is_none() && subject_hash() == hash {
+                    self.named = Some(hash);
+                }
             }
         }
     }
@@ -116,14 +255,11 @@ pub(crate) enum CrlKind {
 pub(crate) struct CrlInteger(Vec<u8>);
 
 impl CrlInteger {
-    /// The INTEGER of `crl`'s extension `oid`, or `None` without one or
-    /// when its value is no INTEGER.
+    /// The INTEGER of `crl`'s extension `oid` as both oracles read it, the
+    /// first BER element of its value, or `None` without one or when that
+    /// is no INTEGER.
     fn of(crl: &CertificateRevocationList, oid: &ObjectIdentifier) -> Option<Self> {
-        let extension = crl.extensions().get(oid)?;
-        let mut reader = Reader::new(extension.value());
-        let integer: Integer<'_> = reader.read().ok()?;
-        reader.finish().ok()?;
-        Some(Self(integer.as_bytes().to_vec()))
+        crl.integer_as_read(oid).map(Self)
     }
 
     fn negative(&self) -> bool {
@@ -234,7 +370,7 @@ impl EntryIssuers {
 impl StoredCrl {
     fn new(crl: CertificateRevocationList) -> Self {
         let issuer = canonical(crl.issuer());
-        let idp = crl.issuing_distribution_point().map_err(|_| ());
+        let idp = crl.issuing_distribution_point_as_read();
         let kind = if crl.extensions().get(&DeltaCrlIndicator::OID).is_some() {
             CrlKind::Delta(CrlInteger::of(&crl, &DeltaCrlIndicator::OID))
         } else {
@@ -274,6 +410,8 @@ pub(crate) struct Anchor {
     pub(crate) certificate: Certificate,
     pub(crate) subject: Vec<u8>,
     pub(crate) trust: Option<TrustSettings>,
+    /// Where the store found it, which says when it may be used.
+    pub(crate) placed: Placed,
 }
 
 /// The trust settings a `TRUSTED CERTIFICATE` block carries after its
@@ -371,20 +509,33 @@ impl TrustSettings {
 /// ```
 #[derive(Clone, Debug, Default)]
 pub struct TrustStore {
+    /// Every certificate, misfiled ones included, in the order added.
     anchors: Vec<Anchor>,
     crls: Vec<StoredCrl>,
-    /// The SHA-256 of each certificate's DER, so a store of many finds a
-    /// repeat in logarithmic time.
-    held: BTreeSet<[u8; 32]>,
+    /// The SHA-256 of each certificate's DER, with its place in `anchors`,
+    /// so a store of many finds a repeat in logarithmic time.
+    held: BTreeMap<[u8; 32], usize>,
+    /// How many certificates a lookup of their names finds: those
+    /// [`TrustStore::certificates`] gives.
+    named: usize,
     /// The SHA-256 of each CRL's DER, with its place in `crls`.
     crl_places: BTreeMap<[u8; 32], usize>,
     /// Whether a CRL came from a hashed directory only.
     filed_crls: bool,
+    /// Whether a certificate came from a hashed directory.
+    filed_certificates: bool,
+    /// For each name hash, the places in `anchors` and in `crls` of what
+    /// the hashed directory's files of that hash held, in the order read.
+    filed: BTreeMap<u32, (Vec<usize>, Vec<usize>)>,
     /// The issuer name hashes of the hashed directory's CRL files that did
     /// not read: no CRL is used for those issuers, since the one that did
     /// not read might revoke.
     unreadable_crls: BTreeSet<u32>,
 }
+
+/// One of a name hash's files in a hashed directory: whether it holds
+/// CRLs, its number, and its contents.
+type HashedFile<'f> = (bool, u32, &'f [u8]);
 
 /// The digest a store files DER under.
 fn held_digest(der: &[u8]) -> [u8; 32] {
@@ -403,20 +554,52 @@ impl TrustStore {
     /// Adds a certificate. A certificate already in the store, byte for
     /// byte, is not added twice. Returns whether it was added.
     pub fn add(&mut self, certificate: Certificate) -> bool {
-        self.add_trusted(certificate, None)
+        self.add_placed(certificate, None, Place::Stored)
     }
 
-    fn add_trusted(&mut self, certificate: Certificate, trust: Option<TrustSettings>) -> bool {
-        if !self.held.insert(held_digest(certificate.to_der())) {
+    /// Adds a certificate found in `place`, and returns whether a lookup
+    /// of its name finds it now and did not before. A certificate already
+    /// in the store, byte for byte, is not added twice: it keeps the trust
+    /// settings it came with first, and is from then on found wherever
+    /// either copy would be.
+    fn add_placed(
+        &mut self,
+        certificate: Certificate,
+        trust: Option<TrustSettings>,
+        place: Place,
+    ) -> bool {
+        let digest = held_digest(certificate.to_der());
+        let index = match self.held.get(&digest) {
+            Some(&index) => index,
+            None => {
+                let index = self.anchors.len();
+                self.held.insert(digest, index);
+                self.anchors.push(Anchor {
+                    subject: canonical(certificate.subject()),
+                    certificate,
+                    trust,
+                    placed: Placed::default(),
+                });
+                index
+            }
+        };
+        let Some(anchor) = self.anchors.get_mut(index) else {
             return false;
+        };
+        let before = anchor.placed.by_name();
+        if let Place::Filed(hash) = place {
+            self.filed_certificates = true;
+            if !anchor.placed.filed.contains(&hash) {
+                self.filed.entry(hash).or_default().0.push(index);
+            }
         }
-        let subject = canonical(certificate.subject());
-        self.anchors.push(Anchor {
-            certificate,
-            subject,
-            trust,
-        });
-        true
+        let certificate = &anchor.certificate;
+        anchor
+            .placed
+            .add(place, || subject_hash(certificate.subject()));
+        let found = !before && anchor.placed.by_name();
+        self.named += usize::from(found);
+        found
     }
 
     /// Adds every certificate of PEM text, as `-CAfile` reads a bundle,
@@ -440,7 +623,9 @@ impl TrustStore {
         });
         Ok(blocks
             .into_iter()
-            .map(|(certificate, trust)| usize::from(self.add_trusted(certificate, trust)))
+            .map(|(certificate, trust)| {
+                usize::from(self.add_placed(certificate, trust, Place::Stored))
+            })
             .sum())
     }
 
@@ -462,20 +647,25 @@ impl TrustStore {
     /// copy would be.
     fn add_found(&mut self, crl: CertificateRevocationList, place: Place) -> bool {
         let digest = held_digest(crl.to_der());
-        self.filed_crls |= matches!(place, Place::Filed(_));
-        if let Some(stored) = self
-            .crl_places
-            .get(&digest)
-            .and_then(|&place| self.crls.get_mut(place))
-        {
-            stored.found.add(place);
+        let (index, new) = match self.crl_places.get(&digest) {
+            Some(&index) => (index, false),
+            None => {
+                self.crl_places.insert(digest, self.crls.len());
+                self.crls.push(StoredCrl::new(crl));
+                (self.crls.len() - 1, true)
+            }
+        };
+        let Some(stored) = self.crls.get_mut(index) else {
             return false;
+        };
+        if let Place::Filed(hash) = place {
+            self.filed_crls = true;
+            if !stored.found.filed.contains(&hash) {
+                self.filed.entry(hash).or_default().1.push(index);
+            }
         }
-        let mut stored = StoredCrl::new(crl);
         stored.found.add(place);
-        self.crl_places.insert(digest, self.crls.len());
-        self.crls.push(stored);
-        true
+        new
     }
 
     /// Reads a `-CRLfile`: PEM text holding CRLs, or one DER CRL. Returns
@@ -518,6 +708,14 @@ impl TrustStore {
         self.filed_crls.then(|| subject_hash(issuer))
     }
 
+    /// The name hash a lookup of the certificates named `name` (canonical)
+    /// opens the hashed directory's files of, or `None` when no
+    /// certificate came from such a file.
+    pub(crate) fn certificate_lookup_hash(&self, name: &[u8]) -> Option<u32> {
+        self.filed_certificates
+            .then(|| crate::verify::names::canonical_hash(name))
+    }
+
     /// Reads a `-CAfile`: PEM text holding certificates, or one DER
     /// certificate. Returns how many were added.
     ///
@@ -537,43 +735,58 @@ impl TrustStore {
     /// as `(file name, contents)` pairs, the way `-CApath` finds them: a
     /// file named `HHHHHHHH.D` (eight lowercase hexadecimal digits, a dot,
     /// and a decimal number without leading zeros, as `openssl rehash`
-    /// names links) is read as PEM, and of its certificates those whose
-    /// [`subject_hash`] is `HHHHHHHH` are added; a file named `HHHHHHHH.rD`
-    /// is read the same way for CRLs. For each hash and kind the numbers are
-    /// tried from 0 up and the first missing one ends the run, so `H.0` and
-    /// `H.2` without `H.1` give only `H.0`. Other files, and certificate
-    /// files that do not read, are skipped.
+    /// names links) is read as PEM for certificates, and a file named
+    /// `HHHHHHHH.rD` for CRLs. For each hash and kind the numbers are tried
+    /// from 0 up and the first missing one ends the run, so `H.0` and `H.2`
+    /// without `H.1` give only `H.0`. Other files, and certificate files
+    /// that do not read, are skipped.
     ///
-    /// Every CRL of a CRL file is kept, whatever its issuer, but it is used
-    /// only once the file would be opened: when the store is searched for
-    /// the CRLs of a certificate whose issuer has the hash `HHHHHHHH`, or of
-    /// one checked below it, as both oracles open those files only when
-    /// they look in the store for such an issuer's CRLs (the CRLs
-    /// [`TrustStore::add_crl`] gives having none in scope), from the target
-    /// up, and never for a distribution point's cRLIssuer. A CRL file that
-    /// does not read is never skipped: when the store is searched for an
-    /// issuer with its hash, no CRL is used, and the certificate's
-    /// revocation check fails with
+    /// Every certificate and CRL of a file is kept, whatever its subject or
+    /// issuer, as both oracles keep what a file they open holds. A
+    /// certificate whose subject's name hash is `HHHHHHHH` is found by a
+    /// lookup of its name; one filed under another hash only once a lookup
+    /// of a name with that hash has opened its file, as
+    /// [`Lookups`] records. A CRL is used only once its file would be
+    /// opened: when the store is searched for the CRLs of a certificate
+    /// whose issuer has the hash `HHHHHHHH`, or of one checked below it, as
+    /// both oracles open those files only when they look in the store for
+    /// such an issuer's CRLs (the CRLs [`TrustStore::add_crl`] gives having
+    /// none in scope), from the target up, and never for a distribution
+    /// point's cRLIssuer. A CRL file that does not read is never skipped:
+    /// when the store is searched for an issuer with its hash, no CRL is
+    /// used, and the certificate's revocation check fails with
     /// [`VerifyErrorKind::UnableToGetCrl`](crate::VerifyErrorKind::UnableToGetCrl),
     /// since that file's CRL might be the one that revokes. Returns how
-    /// many certificates were added.
+    /// many certificates a lookup of their names now finds that it did not
+    /// before.
     pub fn add_hashed_files<'f>(
         &mut self,
         files: impl IntoIterator<Item = (&'f str, &'f [u8])>,
     ) -> usize {
-        let mut named: Vec<(u32, bool, u32, &[u8])> = files
+        let mut by_hash: BTreeMap<u32, Vec<HashedFile<'_>>> = BTreeMap::new();
+        for (name, contents) in files {
+            if let Some((hash, crl, number)) = parse_hashed_name(name) {
+                by_hash
+                    .entry(hash)
+                    .or_default()
+                    .push((crl, number, contents));
+            }
+        }
+        by_hash
             .into_iter()
-            .filter_map(|(name, contents)| {
-                let (hash, crl, number) = parse_hashed_name(name)?;
-                Some((hash, crl, number, contents))
-            })
-            .collect();
-        named.sort_by_key(|&(hash, crl, number, _)| (crl, hash, number));
+            .map(|(hash, files)| self.add_hash_files(hash, files))
+            .sum()
+    }
+
+    /// Adds the files of one name hash as [`TrustStore::add_hashed_files`]
+    /// reads them.
+    fn add_hash_files(&mut self, hash: u32, mut files: Vec<HashedFile<'_>>) -> usize {
+        files.sort_by_key(|&(crl, number, _)| (crl, number));
         let mut added = 0;
-        let mut expected = (None, 0u32);
-        for (hash, crl, number, contents) in named {
-            if expected.0 != Some((hash, crl)) {
-                expected = (Some((hash, crl)), 0);
+        let mut expected = (false, 0u32);
+        for (crl, number, contents) in files {
+            if expected.0 != crl {
+                expected = (crl, 0);
             }
             if number != expected.1 {
                 continue;
@@ -596,14 +809,32 @@ impl TrustStore {
                 continue;
             };
             for (certificate, trust) in blocks {
-                if subject_hash(certificate.subject()) == hash
-                    && self.add_trusted(certificate, trust)
-                {
-                    added += 1;
-                }
+                added += usize::from(self.add_placed(certificate, trust, Place::Filed(hash)));
             }
         }
         added
+    }
+
+    /// The certificates the hashed directory's files of `hash` held, whose
+    /// subjects have other hashes included, in the order read.
+    pub fn filed_certificates(&self, hash: u32) -> impl Iterator<Item = &Certificate> {
+        self.filed
+            .get(&hash)
+            .into_iter()
+            .flat_map(|(anchors, _)| anchors)
+            .filter_map(|&index| self.anchors.get(index))
+            .map(|anchor| &anchor.certificate)
+    }
+
+    /// The CRLs the hashed directory's files of `hash` held, whatever their
+    /// issuers, in the order read.
+    pub fn filed_crls(&self, hash: u32) -> impl Iterator<Item = &CertificateRevocationList> {
+        self.filed
+            .get(&hash)
+            .into_iter()
+            .flat_map(|(_, crls)| crls)
+            .filter_map(|&index| self.crls.get(index))
+            .map(|stored| &stored.crl)
     }
 
     /// Reads a `-CAfile` from disk.
@@ -631,58 +862,55 @@ impl TrustStore {
     /// certificate file that cannot be opened is skipped.
     #[cfg(feature = "std")]
     pub fn add_ca_path(&mut self, dir: impl AsRef<std::path::Path>) -> std::io::Result<usize> {
-        self.add_ca_path_files(dir.as_ref(), |_| true)
+        let directory = HashedDirectory::list(dir)?;
+        let mut added = 0;
+        let mut unreadable = None;
+        for hash in directory.hashes() {
+            match self.add_hashed_directory(&directory, hash) {
+                Ok(count) => added += count,
+                Err(error) => unreadable = Some(error),
+            }
+        }
+        unreadable.map_or(Ok(added), Err)
     }
 
-    /// Reads the files of a `-CApath` directory whose names carry one of
-    /// `hashes`, as [`TrustStore::add_ca_path`] reads them all: both
-    /// oracles open a hashed directory's files only for the name hashes
-    /// they look up, so a file of another hash, readable or not, changes
-    /// nothing.
+    /// Reads the files of `directory` named for `hash`, as
+    /// [`TrustStore::add_ca_path`] reads every hash's: a caller that looks
+    /// up hashes one at a time reads each one's files once, and a file of a
+    /// hash never looked up, readable or not, changes nothing, as in both
+    /// oracles. Returns how many certificates a lookup of their names now
+    /// finds that it did not before.
     ///
     /// # Errors
     ///
-    /// As for [`TrustStore::add_ca_path`], for the files of `hashes`.
+    /// [`std::io::ErrorKind::InvalidData`] when a CRL file of `hash` does
+    /// not read or cannot be opened; the rest is added all the same.
     #[cfg(feature = "std")]
-    pub fn add_ca_path_hashes(
+    pub fn add_hashed_directory(
         &mut self,
-        dir: impl AsRef<std::path::Path>,
-        hashes: &BTreeSet<u32>,
+        directory: &HashedDirectory,
+        hash: u32,
     ) -> std::io::Result<usize> {
-        self.add_ca_path_files(dir.as_ref(), |hash| hashes.contains(&hash))
-    }
-
-    #[cfg(feature = "std")]
-    fn add_ca_path_files(
-        &mut self,
-        dir: &std::path::Path,
-        wanted: impl Fn(u32) -> bool,
-    ) -> std::io::Result<usize> {
-        let mut files = Vec::new();
-        let mut unopened = Vec::new();
-        for entry in std::fs::read_dir(dir)? {
-            let entry = entry?;
-            let Ok(name) = entry.file_name().into_string() else {
-                continue;
-            };
-            let Some((hash, crl, _)) = parse_hashed_name(&name).filter(|&(hash, ..)| wanted(hash))
-            else {
-                continue;
-            };
-            match std::fs::read(entry.path()) {
-                Ok(contents) => files.push((name, contents)),
-                Err(_) if crl => unopened.push(hash),
+        let mut read = Vec::new();
+        let mut unopened = false;
+        for (crl, number, name) in directory.files.get(&hash).into_iter().flatten() {
+            match std::fs::read(directory.dir.join(name)) {
+                Ok(contents) => read.push((*crl, *number, contents)),
+                Err(_) if *crl => unopened = true,
                 Err(_) => {}
             }
         }
-        let unreadable = self.unreadable_crls.len();
-        let added = self.add_hashed_files(
-            files
-                .iter()
-                .map(|(name, contents)| (name.as_str(), contents.as_slice())),
+        let was_unreadable = self.unreadable_crls.contains(&hash);
+        let added = self.add_hash_files(
+            hash,
+            read.iter()
+                .map(|(crl, number, contents)| (*crl, *number, contents.as_slice()))
+                .collect(),
         );
-        self.unreadable_crls.extend(unopened);
-        if self.unreadable_crls.len() > unreadable {
+        if unopened {
+            self.unreadable_crls.insert(hash);
+        }
+        if !was_unreadable && self.unreadable_crls.contains(&hash) {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::InvalidData,
                 "a CRL file of the directory does not read",
@@ -697,28 +925,100 @@ impl TrustStore {
         !self.unreadable_crls.is_empty() && self.unreadable_crls.contains(&subject_hash(name))
     }
 
-    /// How many certificates the store holds.
+    /// How many certificates a lookup of their names finds: those given to
+    /// the store and those filed under their own subjects' name hashes.
     pub fn len(&self) -> usize {
-        self.anchors.len()
+        self.named
     }
 
-    /// Whether the store is empty.
+    /// Whether the store holds no certificate a lookup of its name finds.
     pub fn is_empty(&self) -> bool {
-        self.anchors.is_empty()
+        self.named == 0
     }
 
-    /// The certificates, in the order added.
+    /// The certificates a lookup of their names finds, in the order added:
+    /// a certificate a hashed directory holds under another name hash is
+    /// left out, as both oracles find it only once a lookup has opened its
+    /// file ([`TrustStore::add_hashed_files`]).
     pub fn certificates(&self) -> impl Iterator<Item = &Certificate> {
-        self.anchors.iter().map(|anchor| &anchor.certificate)
+        self.anchors
+            .iter()
+            .filter(|anchor| anchor.placed.by_name())
+            .map(|anchor| &anchor.certificate)
     }
 
-    /// Whether the store holds this certificate, byte for byte.
+    /// Whether the store holds this certificate, byte for byte, where a
+    /// lookup of its name finds it.
     pub fn contains(&self, certificate: &Certificate) -> bool {
-        self.held.contains(&held_digest(certificate.to_der()))
+        self.held
+            .get(&held_digest(certificate.to_der()))
+            .and_then(|&index| self.anchors.get(index))
+            .is_some_and(|anchor| anchor.placed.by_name())
     }
 
+    /// Every certificate, misfiled ones included, in the order added.
     pub(crate) fn anchors(&self) -> &[Anchor] {
         &self.anchors
+    }
+
+    /// Of the certificates at `named`, places in [`TrustStore::anchors`],
+    /// those the store holds once `lookups` has opened the files it
+    /// records, in the order a lookup takes them ([`Placed::order`]).
+    pub(crate) fn available(&self, named: &[usize], lookups: &Lookups) -> Vec<usize> {
+        let mut found: Vec<(usize, usize)> = named
+            .iter()
+            .filter_map(|&index| {
+                let order = self.anchors.get(index)?.placed.order(lookups)?;
+                Some((order, index))
+            })
+            .collect();
+        found.sort_unstable();
+        found.into_iter().map(|(_, index)| index).collect()
+    }
+}
+
+/// A hashed directory (`-CApath`) listed once: the names of its files that
+/// [`TrustStore::add_hashed_files`] reads, by name hash, so a store can
+/// read the files of one hash at a time, as lookups need them, without
+/// listing the directory again.
+#[cfg(feature = "std")]
+#[derive(Clone, Debug, Default)]
+pub struct HashedDirectory {
+    dir: std::path::PathBuf,
+    /// For each name hash, its files: whether CRLs, the number, the name.
+    files: BTreeMap<u32, Vec<(bool, u32, alloc::string::String)>>,
+}
+
+#[cfg(feature = "std")]
+impl HashedDirectory {
+    /// Lists `dir`.
+    ///
+    /// # Errors
+    ///
+    /// The I/O error of listing it.
+    pub fn list(dir: impl AsRef<std::path::Path>) -> std::io::Result<Self> {
+        let mut listed = Self {
+            dir: dir.as_ref().to_path_buf(),
+            files: BTreeMap::new(),
+        };
+        for entry in std::fs::read_dir(dir)? {
+            let Ok(name) = entry?.file_name().into_string() else {
+                continue;
+            };
+            if let Some((hash, crl, number)) = parse_hashed_name(&name) {
+                listed
+                    .files
+                    .entry(hash)
+                    .or_default()
+                    .push((crl, number, name));
+            }
+        }
+        Ok(listed)
+    }
+
+    /// The name hashes it holds files of, in order.
+    pub fn hashes(&self) -> impl Iterator<Item = u32> + '_ {
+        self.files.keys().copied()
     }
 }
 

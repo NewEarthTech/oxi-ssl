@@ -330,7 +330,6 @@ fn revocations(
 ) -> Result<(), VerifyError> {
     let n = path.len().saturating_sub(1);
     let certificates: Vec<&Certificate> = path.iter().map(|facts| facts.certificate).collect();
-    let mut looked_up = Vec::new();
     for depth in 0..=n {
         let checked = match options.crl_check {
             CrlCheck::Off => false,
@@ -350,7 +349,7 @@ fn revocations(
             }
         };
         if checked {
-            revocation::check(path, depth, sources, options, ledger, sink, &mut looked_up)?;
+            revocation::check(path, depth, sources, options, ledger, sink)?;
         }
         if depth < anchor
             && let Err(error) = hook.check(&certificates, depth, options.time)

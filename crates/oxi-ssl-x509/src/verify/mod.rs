@@ -49,7 +49,9 @@ pub use report::{
     ChainCertificate, Continuation, Origin, PolicySets, ValidPolicy, VerifyEvent, VerifyReport,
 };
 pub use revocation::CrlCheck;
-pub use store::{TrustSettings, TrustStore};
+#[cfg(feature = "std")]
+pub use store::HashedDirectory;
+pub use store::{Lookups, TrustSettings, TrustStore};
 pub use time::{date_time_from_unix, unix_from_date_time};
 
 /// `openssl verify`'s default limit on intermediates.
@@ -288,10 +290,55 @@ pub fn verify_report_with(
     revocation: &dyn Revocation,
     continuation: Continuation,
 ) -> VerifyReport {
+    let mut lookups = Lookups::new();
+    verify_report_with_lookups(
+        target,
+        intermediates,
+        store,
+        options,
+        revocation,
+        continuation,
+        &mut lookups,
+    )
+}
+
+/// [`verify_report_with`] after the verifications `lookups` records, which
+/// it goes on recording: the hashed directory's files those opened are
+/// open from the start, so what they hold is found from the start, as both
+/// oracles find it when one command verifies several certificates against
+/// one store (`openssl verify A B`). A CRL issuer's own path, checked under
+/// `extended_crl`, records into the same, so what its checks opened counts
+/// for the rest of the verification.
+///
+/// ```
+/// use oxi_ssl_asn1::DateTime;
+/// use oxi_ssl_x509::{Certificate, Continuation, Lookups, NoRevocation, TrustStore, VerifyOptions, verify_report_with_lookups};
+/// # fn chains() -> (Vec<Certificate>, TrustStore) { unimplemented!() }
+/// # let _ = |(targets, store): (Vec<Certificate>, TrustStore)| {
+/// let options = VerifyOptions::new(DateTime::new(2040, 1, 1, 0, 0, 0)?);
+/// let mut lookups = Lookups::new();
+/// for target in &targets {
+///     let report = verify_report_with_lookups(target, &[], &store, &options, &NoRevocation, Continuation::Verify, &mut lookups);
+///     println!("{}", report.result().is_ok());
+/// }
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// # };
+/// ```
+pub fn verify_report_with_lookups(
+    target: &Certificate,
+    intermediates: &[Certificate],
+    store: &TrustStore,
+    options: &VerifyOptions,
+    revocation: &dyn Revocation,
+    continuation: Continuation,
+    lookups: &mut Lookups,
+) -> VerifyReport {
     let mut builder = builder::Builder::new(target, intermediates, store, options);
+    builder.ledger.lookups = core::mem::take(lookups);
     let search = Search::run(&mut builder, options, revocation);
     let result = search.result(&builder);
     let replayed = search.replay(&mut builder, options, revocation, continuation);
+    *lookups = core::mem::take(&mut builder.ledger.lookups);
     VerifyReport {
         chain: builder.chain(&replayed.path).0,
         events: replayed.events,
@@ -317,10 +364,11 @@ fn crl_path_options(options: &VerifyOptions) -> VerifyOptions {
 
 /// The report on a CRL issuer's own path, validated as
 /// [`crl_issuer_path`] validates it, under `continuation` and within
-/// `budget`, and the work its search spent. The verification charges
-/// reports to an allowance of their own, so a report reaches the failures
-/// the verification found, and the verdict and its events do not depend
-/// on whether reports are made.
+/// `budget`, after the verification's `lookups`, and the work its search
+/// spent. The verification charges reports to an allowance of their own,
+/// and what a report opens is not recorded, so a report reaches the
+/// failures the verification found, and the verdict and its events do not
+/// depend on whether reports are made.
 pub(crate) fn crl_issuer_report(
     issuer: &Certificate,
     intermediates: &[Certificate],
@@ -328,10 +376,12 @@ pub(crate) fn crl_issuer_report(
     options: &VerifyOptions,
     continuation: Continuation,
     budget: u64,
+    lookups: Lookups,
 ) -> (VerifyReport, u64) {
     let nested = crl_path_options(options);
     let mut builder = builder::Builder::new(issuer, intermediates, store, &nested);
     builder.ledger.budget = work::Budget::with_limit(budget);
+    builder.ledger.lookups = lookups;
     let search = Search::run(&mut builder, &nested, &NoRevocation);
     let spent = budget.saturating_sub(builder.ledger.budget.left());
     let result = search.result(&builder);
@@ -347,10 +397,13 @@ pub(crate) fn crl_issuer_report(
 }
 
 /// The trust anchor a CRL issuer's own path reaches, validated as `verify`
-/// validates with `options`, within `budget`, and the work it spent. Under
-/// [`CrlCheck::All`] every certificate of the CRL path has its revocation
-/// checked, as both oracles check it under `-crl_check_all`, and under
-/// [`CrlCheck::Target`] none, as under `-crl_check`; never with
+/// validates with `options`, within `budget`, the work it spent, and
+/// `lookups`, the verification's record of the files opened, with what
+/// this path's search opened after it: both oracles keep one store, so a
+/// file a CRL path's checks open counts for the rest of the verification.
+/// Under [`CrlCheck::All`] every certificate of the CRL path has its
+/// revocation checked, as both oracles check it under `-crl_check_all`,
+/// and under [`CrlCheck::Target`] none, as under `-crl_check`; never with
 /// `extended_crl`, so a CRL path never needs another; and without a
 /// purpose or reference identities.
 pub(crate) fn crl_issuer_path(
@@ -359,25 +412,29 @@ pub(crate) fn crl_issuer_path(
     store: &TrustStore,
     options: &VerifyOptions,
     budget: u64,
-) -> (Option<Vec<u8>>, u64) {
+    lookups: Lookups,
+) -> (Option<Vec<u8>>, u64, Lookups) {
     let nested = crl_path_options(options);
     let mut builder = builder::Builder::new(issuer, intermediates, store, &nested);
     builder.ledger.budget = work::Budget::with_limit(budget);
+    builder.ledger.lookups = lookups;
     let search = Search::run(&mut builder, &nested, &NoRevocation);
     let spent = budget.saturating_sub(builder.ledger.budget.left());
     let reached = search
         .result(&builder)
         .ok()
         .and_then(|path| path.anchor().map(|anchor| anchor.to_der().to_vec()));
-    (reached, spent)
+    (reached, spent, core::mem::take(&mut builder.ledger.lookups))
 }
 
 /// One complete path validated during the search: its failure, the path,
-/// the work left when its validation began, and its events.
+/// the work left and the files opened when its validation began, and its
+/// events.
 struct Attempt {
     error: VerifyError,
     path: Vec<usize>,
     budget: u64,
+    lookups: Lookups,
     events: Vec<VerifyEvent>,
 }
 
@@ -406,6 +463,7 @@ impl Search {
         let dead_end = builder.search(&mut |complete| {
             let path = complete.path.to_vec();
             let budget = complete.ledger.budget.left();
+            let lookups = complete.ledger.lookups.clone();
             let mut events = Vec::new();
             let mut sink = validate::Sink::new(Continuation::Stop, &mut events);
             match validate::validate(
@@ -424,6 +482,7 @@ impl Search {
                         error,
                         path: path.clone(),
                         budget,
+                        lookups: lookups.clone(),
                         events: events.clone(),
                     };
                     if error.kind() == VerifyErrorKind::WorkLimitExceeded {
@@ -476,10 +535,12 @@ impl Search {
 
     /// The path [`Search::result`] reports on, with its events under
     /// `continuation` and its policy sets. The first failing path is
-    /// validated again from the work it began with, its signature verdicts
-    /// already known, so it reaches the same first failure; a branch that
-    /// stopped short is validated as far as it went, after its failure,
-    /// when `continuation` goes on past that.
+    /// validated again from the work it began with and the files then
+    /// open, its signature verdicts already known, so it reaches the same
+    /// first failure, and what it opens going on past that is recorded
+    /// after what the search opened; a branch that stopped short is
+    /// validated as far as it went, after its failure, when `continuation`
+    /// goes on past that.
     fn replay(
         self,
         builder: &mut builder::Builder<'_>,
@@ -509,11 +570,15 @@ impl Search {
                 ),
             };
         }
+        let searched = builder.ledger.lookups.clone();
         let (path, budget, top, first) = match (self.first_failure, self.dead_end) {
             (Some(attempt), _) if continuation == Continuation::Stop => {
                 return replayed(attempt.path, attempt.events, None);
             }
-            (Some(attempt), _) => (attempt.path, attempt.budget, validate::Top::Anchor, None),
+            (Some(attempt), _) => {
+                builder.ledger.lookups = attempt.lookups;
+                (attempt.path, attempt.budget, validate::Top::Anchor, None)
+            }
             (None, Some(dead_end)) => {
                 let top = match dead_end.error.kind() {
                     VerifyErrorKind::DepthZeroSelfSignedCert
@@ -536,6 +601,8 @@ impl Search {
         }
         builder.ledger.budget = work::Budget::with_limit(budget);
         validate::validate(builder.path(&path), options, revocation, top, &mut sink).ok();
+        let replayed_lookups = core::mem::replace(&mut builder.ledger.lookups, searched);
+        builder.ledger.lookups.merge(&replayed_lookups);
         let policies = sink.policies();
         let crl_paths = sink.crl_paths();
         Replayed {
@@ -884,7 +951,7 @@ mod tests {
 
     use super::work::Budget;
     use super::{
-        NoRevocation, Purpose, Search, TrustStore, VerifyErrorKind, VerifyOptions, builder,
+        Lookups, NoRevocation, Purpose, Search, TrustStore, VerifyErrorKind, VerifyOptions, builder,
     };
     use crate::name::attribute;
     use crate::{
@@ -919,6 +986,53 @@ mod tests {
             Algorithm::for_key(signer.algorithm(), None).expect("alg"),
         )
         .expect("sign")
+    }
+
+    /// Both oracles keep every certificate of a hashed directory's file a
+    /// lookup opens: root, filed only in int's file, is found once a lookup
+    /// of int opened it, not by a lookup of its own name before that, and
+    /// a record carried from one verification to the next keeps it open.
+    #[test]
+    fn a_misfiled_certificate_is_found_once_its_file_is_open() {
+        let keys: [PrivateKey; 4] =
+            [1, 2, 3, 4].map(|seed| PrivateKey::from(SigningKey::from_seed(&[seed; 32])));
+        let root = issue("root", &keys[0], "root", &keys[0]);
+        let int = issue("root", &keys[0], "int", &keys[1]);
+        let leaf = issue("int", &keys[1], "leaf", &keys[2]);
+        let lone = issue("root", &keys[0], "lone", &keys[3]);
+        let hash = crate::subject_hash(int.subject());
+        let name = alloc::format!("{hash:08x}.0");
+        let file = [int.to_pem(), root.to_pem()].concat();
+        let mut store = TrustStore::new();
+        assert_eq!(
+            store.add_hashed_files([(name.as_str(), file.as_bytes())]),
+            1
+        );
+        assert!(store.contains(&int) && !store.contains(&root));
+        assert_eq!(store.certificates().collect::<alloc::vec::Vec<_>>(), [&int]);
+        assert_eq!(
+            store
+                .filed_certificates(hash)
+                .collect::<alloc::vec::Vec<_>>(),
+            [&int, &root]
+        );
+        let options = VerifyOptions::new(DateTime::new(2027, 1, 1, 0, 0, 0).expect("date"));
+        assert!(super::verify(&leaf, &[], &store, &options).is_ok());
+        let alone = super::verify(&lone, &[], &store, &options).expect_err("root unopened");
+        assert_eq!(alone.kind(), VerifyErrorKind::UnableToGetIssuerCertLocally);
+        let mut lookups = Lookups::new();
+        for (target, verifies) in [(&lone, false), (&leaf, true), (&lone, true)] {
+            let report = super::verify_report_with_lookups(
+                target,
+                &[],
+                &store,
+                &options,
+                &NoRevocation,
+                super::Continuation::Verify,
+                &mut lookups,
+            );
+            assert_eq!(report.result().is_ok(), verifies);
+        }
     }
 
     /// RFC 5280 section 6.1.5 (b): the target's own requireExplicitPolicy
