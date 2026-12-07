@@ -1666,7 +1666,7 @@
     "kdf-pbkdf2-iter-0": [
       "stderr"
     ],
-    "kdf-pbkdf2-iter-1-4369": [
+    "kdf-pbkdf2-iter-1-4377": [
       "stderr"
     ],
     "kdf-pbkdf2-no-pass": [
@@ -1687,7 +1687,7 @@
     "kdf-pbkdf2-pkcs5-0-short-salt": [
       "stderr"
     ],
-    "kdf-pbkdf2-pkcs5-1-4377": [
+    "kdf-pbkdf2-pkcs5-1-4385": [
       "stderr"
     ],
     "kdf-pbkdf2-shake": [
@@ -1786,7 +1786,7 @@
     "kdf-sshkdf-no-xcghash": [
       "stderr"
     ],
-    "kdf-sshkdf-type-a-4444": [
+    "kdf-sshkdf-type-a-4452": [
       "stderr"
     ],
     "kdf-sshkdf-type-g": [
@@ -2146,7 +2146,7 @@
     "mac-kmac-no-key": [
       "stderr"
     ],
-    "mac-kmac-size-1-4213": [
+    "mac-kmac-size-1-4221": [
       "stderr"
     ],
     "mac-kmac-xof-0": [
@@ -3026,7 +3026,19 @@
       "stdout",
       "stderr"
     ],
+    "req-addext-asn1-bool-vt": [
+      "stderr"
+    ],
     "req-addext-bad": [
+      "stderr"
+    ],
+    "req-addext-bool-cr": [
+      "stderr"
+    ],
+    "req-addext-bool-int-space": [
+      "stderr"
+    ],
+    "req-addext-bool-word": [
       "stderr"
     ],
     "req-ca-key-in-ca": [
@@ -3059,10 +3071,40 @@
     "req-config-bad": [
       "stderr"
     ],
+    "req-config-bom-include": [
+      "stderr"
+    ],
+    "req-config-bom-twice": [
+      "stderr"
+    ],
+    "req-config-include-line": [
+      "stderr"
+    ],
+    "req-config-include-line-after": [
+      "stderr"
+    ],
+    "req-config-include-line-nested": [
+      "stderr"
+    ],
+    "req-config-long-line-nul": [
+      "stderr"
+    ],
     "req-config-missing": [
       "stderr"
     ],
+    "req-config-nul-line-count": [
+      "stderr"
+    ],
+    "req-copy-warning-ca-mismatch": [
+      "stderr"
+    ],
     "req-default-md-bad": [
+      "stderr"
+    ],
+    "req-dev-zero-newkey-ec": [
+      "stderr"
+    ],
+    "req-dev-zero-newkey-param": [
       "stderr"
     ],
     "req-digest-shake": [
@@ -3072,6 +3114,39 @@
       "stderr"
     ],
     "req-enc-key-wrong": [
+      "stderr"
+    ],
+    "req-encrypt-key-default-no": [
+      "stderr"
+    ],
+    "req-encrypt-key-no-rsa-yes": [
+      "stderr"
+    ],
+    "req-encrypt-rsa-default-yes": [
+      "stderr"
+    ],
+    "req-encrypt-rsa-empty": [
+      "stderr"
+    ],
+    "req-encrypt-rsa-upper": [
+      "stderr"
+    ],
+    "req-encrypt-rsa-yes-key-no": [
+      "stderr"
+    ],
+    "req-ext-add-msg-request-addext": [
+      "stderr"
+    ],
+    "req-ext-add-msg-request-section": [
+      "stderr"
+    ],
+    "req-ext-add-msg-x509-addext": [
+      "stderr"
+    ],
+    "req-ext-add-msg-x509-section": [
+      "stderr"
+    ],
+    "req-ext-add-msg-x509-section-aki": [
       "stderr"
     ],
     "req-in-key-verify": [
@@ -3084,6 +3159,9 @@
       "stderr"
     ],
     "req-keyout-prompt-short": [
+      "stderr"
+    ],
+    "req-mask-low-bits": [
       "stderr"
     ],
     "req-mlkem": [
@@ -3119,6 +3197,9 @@
     "req-newkey-x25519-msg": [
       "stderr"
     ],
+    "req-other-key-aki-issuer-always": [
+      "stderr"
+    ],
     "req-out-baddir-x509": [
       "stderr"
     ],
@@ -3138,6 +3219,108 @@
       "stderr"
     ],
     "req-sigopt-bad": [
+      "stderr"
+    ],
+    "req-sigopt-context-ed25519": [
+      "stderr"
+    ],
+    "req-sigopt-deterministic-ed25519": [
+      "stderr"
+    ],
+    "req-sigopt-deterministic-p256": [
+      "stderr"
+    ],
+    "req-sigopt-deterministic-rsa": [
+      "stderr"
+    ],
+    "req-sigopt-digest-other-p256": [
+      "stderr"
+    ],
+    "req-sigopt-entropy-short": [
+      "stderr"
+    ],
+    "req-sigopt-mgf1-bogus": [
+      "stderr"
+    ],
+    "req-sigopt-mgf1-rsa-pkcs1": [
+      "stderr"
+    ],
+    "req-sigopt-mu-mldsa": [
+      "stderr"
+    ],
+    "req-sigopt-nonce-type-mldsa": [
+      "stderr"
+    ],
+    "req-sigopt-nonce-type-rsa": [
+      "stderr"
+    ],
+    "req-sigopt-none-rsa": [
+      "stderr"
+    ],
+    "req-sigopt-pkcs1-after-pss-saltlen": [
+      "stderr"
+    ],
+    "req-sigopt-pkcs1-rsa-pss": [
+      "stderr"
+    ],
+    "req-sigopt-pss-ed25519": [
+      "stderr"
+    ],
+    "req-sigopt-pss-p256": [
+      "stderr"
+    ],
+    "req-sigopt-pss-rsa-pss-md-sha256-0": [
+      "stderr"
+    ],
+    "req-sigopt-pss-rsa-pss-md-sha256-auto": [
+      "stderr"
+    ],
+    "req-sigopt-pss-rsa-pss-md-sha256-automdigestmax": [
+      "stderr"
+    ],
+    "req-sigopt-pss-rsa-pss-md-sha256-m2": [
+      "stderr"
+    ],
+    "req-sigopt-pss-rsa-pss-mgf1-sha384-auto": [
+      "stderr"
+    ],
+    "req-sigopt-pss-rsa-pss-mgf1-sha384-automdigestmax": [
+      "stderr"
+    ],
+    "req-sigopt-pss-rsa-pss-mgf1-sha384-m2": [
+      "stderr"
+    ],
+    "req-sigopt-pss-rsa-pss-sha256-0": [
+      "stderr"
+    ],
+    "req-sigopt-pss-rsa-pss-sha256-auto": [
+      "stderr"
+    ],
+    "req-sigopt-pss-rsa-pss-sha256-automdigestmax": [
+      "stderr"
+    ],
+    "req-sigopt-pss-rsa-pss-sha256-m2": [
+      "stderr"
+    ],
+    "req-sigopt-saltlen-abc-rsa-pss": [
+      "stderr"
+    ],
+    "req-sigopt-saltlen-auto-restricted": [
+      "stderr"
+    ],
+    "req-sigopt-saltlen-before-pss": [
+      "stderr"
+    ],
+    "req-sigopt-saltlen-mldsa": [
+      "stderr"
+    ],
+    "req-sigopt-saltlen-rsa-pkcs1": [
+      "stderr"
+    ],
+    "req-sigopt-saltlen-small-restricted": [
+      "stderr"
+    ],
+    "req-sigopt-x931-rsa": [
       "stderr"
     ],
     "req-verify-bad": [
@@ -3527,10 +3710,34 @@
     "x509-config-include-abspath": [
       "stderr"
     ],
+    "x509-config-include-folder-in-folder": [
+      "stderr"
+    ],
     "x509-config-include-missing": [
       "stderr"
     ],
     "x509-config-include-self": [
+      "stderr"
+    ],
+    "x509-config-section-escape-at-end": [
+      "stderr"
+    ],
+    "x509-config-ws-ff-before-equals": [
+      "stderr"
+    ],
+    "x509-config-ws-ff-before-name": [
+      "stderr"
+    ],
+    "x509-config-ws-ff-section": [
+      "stderr"
+    ],
+    "x509-config-ws-vt-before-equals": [
+      "stderr"
+    ],
+    "x509-config-ws-vt-before-name": [
+      "stderr"
+    ],
+    "x509-config-ws-vt-section": [
       "stderr"
     ],
     "x509-ext-e1-c006": [
@@ -3933,6 +4140,9 @@
       "stderr"
     ],
     "x509-ext-oid-userid-lower": [
+      "stderr"
+    ],
+    "x509-force-pubkey-aki-issuer-always": [
       "stderr"
     ],
     "x509-in-key": [
@@ -8232,7 +8442,7 @@
     "mac-kmac-size-8192",
     "mac-kmac-size-8193",
     "mac-kmac-size-abc",
-    "mac-kmac-size-1-4213",
+    "mac-kmac-size-1-4221",
     "mac-kmac-size-space16",
     "mac-kmac-size-0x",
     "mac-kmac-hexsize",
@@ -8388,7 +8598,7 @@
     "kdf-pbkdf2-iter-2x",
     "kdf-pbkdf2-iter-0x2",
     "kdf-pbkdf2-iter-0x",
-    "kdf-pbkdf2-iter-1-4369",
+    "kdf-pbkdf2-iter-1-4377",
     "kdf-pbkdf2-iter-plus2",
     "kdf-pbkdf2-iter-space2",
     "kdf-pbkdf2-iter-empty",
@@ -8396,7 +8606,7 @@
     "kdf-pbkdf2-pkcs5-0",
     "kdf-pbkdf2-pkcs5-1",
     "kdf-pbkdf2-pkcs5-2",
-    "kdf-pbkdf2-pkcs5-1-4377",
+    "kdf-pbkdf2-pkcs5-1-4385",
     "kdf-pbkdf2-pkcs5-0x1",
     "kdf-pbkdf2-pkcs5-0-ok",
     "kdf-pbkdf2-pkcs5-0-short-key",
@@ -8463,7 +8673,7 @@
     "kdf-sshkdf-type-f",
     "kdf-sshkdf-type-g",
     "kdf-sshkdf-type-ab",
-    "kdf-sshkdf-type-a-4444",
+    "kdf-sshkdf-type-a-4452",
     "kdf-sshkdf-type-empty",
     "kdf-sshkdf-no-type",
     "kdf-sshkdf-no-xcghash",
@@ -8805,9 +9015,9 @@
     "ciphers-v",
     "ciphers-stdname",
     "ciphers-v-v",
-    "ciphers-v-v-4786",
+    "ciphers-v-v-4794",
     "ciphers-v-tls13",
-    "ciphers-v-tls13-4788",
+    "ciphers-v-tls13-4796",
     "ciphers-tls13-list",
     "ciphers-tls13-lower",
     "ciphers-tls13-dup",
@@ -9790,6 +10000,223 @@
     "kdf-srtpkdf-properties-cipher",
     "kdf-srtpkdf-srtcp-salt",
     "kdf-srtpkdf-srtcp-auth",
-    "kdf-srtpkdf-aria-ctr"
+    "kdf-srtpkdf-aria-ctr",
+    "req-encrypt-rsa-yes-key-no",
+    "req-encrypt-rsa-no-key-yes",
+    "req-encrypt-key-no-rsa-yes",
+    "req-encrypt-rsa-default-yes",
+    "req-encrypt-rsa-default-no",
+    "req-encrypt-key-default-no",
+    "req-encrypt-key-default-yes",
+    "req-encrypt-rsa-upper",
+    "req-encrypt-rsa-empty",
+    "req-encrypt-rsa-no",
+    "req-encrypt-key-default-only",
+    "req-addext-ski-none",
+    "req-addext-aki-keyid",
+    "req-addext-aki-keyid-always",
+    "req-addext-aki-none",
+    "req-addext-ski-none-keeps-aki",
+    "req-addext-ski-der-after-aki",
+    "req-addext-aki-keyid-drops-issuer",
+    "req-addext-aki-none-drops-der",
+    "req-addext-ski-none-then-aki",
+    "req-addext-aki-then-ski-none",
+    "req-addext-ski-none-request",
+    "req-ext-none-after-der",
+    "req-ext-none-before-der",
+    "req-copy-ski-none",
+    "req-copy-bc-false",
+    "req-copy-ski-hash",
+    "req-copy-aki-keyid",
+    "req-copyall-ski-none",
+    "req-other-key-aki-keyid",
+    "req-other-key-aki-keyid-always",
+    "req-other-key-aki-issuer",
+    "req-other-key-aki-issuer-always",
+    "req-other-key-aki-keyid-issuer",
+    "req-other-key-aki-keyid-nonss",
+    "req-other-key-aki-ski-keyid",
+    "x509-ext-none-after-der",
+    "x509-ext-aki-none-after-der",
+    "x509-ext-aki-keyid-none-after-der",
+    "x509-req-copy-ski-none",
+    "x509-req-copy-aki-keyid",
+    "x509-req-copy-aki-none",
+    "x509-req-copyall-ski-none",
+    "x509-force-pubkey-aki-keyid",
+    "x509-force-pubkey-aki-issuer",
+    "x509-force-pubkey-aki-issuer-always",
+    "req-addext-bool-space",
+    "req-addext-bool-tab",
+    "req-addext-bool-vt",
+    "req-addext-bool-ff",
+    "req-addext-bool-yes-spaces",
+    "req-addext-bool-cr",
+    "req-addext-bool-word",
+    "req-addext-bool-int-space",
+    "req-addext-asn1-bool-vt",
+    "req-sigopt-pss-ed25519",
+    "req-sigopt-saltlen-mldsa",
+    "req-sigopt-saltlen-rsa-pkcs1",
+    "req-sigopt-mgf1-rsa-pkcs1",
+    "req-sigopt-saltlen-before-pss",
+    "req-sigopt-pkcs1-after-pss-saltlen",
+    "req-sigopt-deterministic-ed25519",
+    "req-sigopt-deterministic-p256",
+    "req-sigopt-pss-p256",
+    "req-sigopt-deterministic-rsa",
+    "req-sigopt-nonce-type-rsa",
+    "req-sigopt-none-rsa",
+    "req-sigopt-x931-rsa",
+    "req-sigopt-pkcs1-rsa-pss",
+    "req-sigopt-saltlen-abc-rsa-pss",
+    "req-sigopt-saltlen-small-restricted",
+    "req-sigopt-saltlen-auto-restricted",
+    "req-sigopt-mgf1-bogus",
+    "req-sigopt-nonce-type-abc",
+    "req-sigopt-digest-other-p256",
+    "req-sigopt-deterministic-abc",
+    "req-sigopt-deterministic-empty",
+    "req-sigopt-nonce-type-mldsa",
+    "req-sigopt-context-ed25519",
+    "req-sigopt-mu-mldsa",
+    "req-sigopt-no-value",
+    "req-sigopt-entropy-short",
+    "req-sigopt-ok-mldsa-hex-one",
+    "req-sigopt-ok-mldsa-octal-one",
+    "req-sigopt-ok-slhdsa-two",
+    "req-sigopt-ok-p256-nonce-01",
+    "req-sigopt-ok-p256-digest-same",
+    "req-sigopt-ok-rsa-bogus-mode",
+    "req-sigopt-ok-rsa-upper-pss",
+    "req-sigopt-ok-ed25519-instance",
+    "req-sigopt-ok-ed25519-context-empty",
+    "req-sigopt-ok-mldsa-encoding-on",
+    "req-sigopt-pss-rsa-default",
+    "req-sigopt-pss-rsa-digest",
+    "req-sigopt-pss-rsa-max",
+    "req-sigopt-pss-rsa-auto",
+    "req-sigopt-pss-rsa-m2",
+    "req-sigopt-pss-rsa-m3",
+    "req-sigopt-pss-rsa-automdigestmax",
+    "req-sigopt-pss-rsa-0",
+    "req-sigopt-pss-rsa-pss-default",
+    "req-sigopt-pss-rsa-pss-digest",
+    "req-sigopt-pss-rsa-pss-max",
+    "req-sigopt-pss-rsa-pss-auto",
+    "req-sigopt-pss-rsa-pss-m2",
+    "req-sigopt-pss-rsa-pss-m3",
+    "req-sigopt-pss-rsa-pss-automdigestmax",
+    "req-sigopt-pss-rsa-pss-0",
+    "req-sigopt-pss-rsa-pss-sha256-default",
+    "req-sigopt-pss-rsa-pss-sha256-digest",
+    "req-sigopt-pss-rsa-pss-sha256-max",
+    "req-sigopt-pss-rsa-pss-sha256-auto",
+    "req-sigopt-pss-rsa-pss-sha256-m2",
+    "req-sigopt-pss-rsa-pss-sha256-m3",
+    "req-sigopt-pss-rsa-pss-sha256-automdigestmax",
+    "req-sigopt-pss-rsa-pss-sha256-0",
+    "req-sigopt-pss-rsa-pss-mgf1-sha384-default",
+    "req-sigopt-pss-rsa-pss-mgf1-sha384-digest",
+    "req-sigopt-pss-rsa-pss-mgf1-sha384-max",
+    "req-sigopt-pss-rsa-pss-mgf1-sha384-auto",
+    "req-sigopt-pss-rsa-pss-mgf1-sha384-m2",
+    "req-sigopt-pss-rsa-pss-mgf1-sha384-m3",
+    "req-sigopt-pss-rsa-pss-mgf1-sha384-automdigestmax",
+    "req-sigopt-pss-rsa-pss-mgf1-sha384-0",
+    "req-sigopt-pss-rsa-pss-md-sha256-default",
+    "req-sigopt-pss-rsa-pss-md-sha256-digest",
+    "req-sigopt-pss-rsa-pss-md-sha256-max",
+    "req-sigopt-pss-rsa-pss-md-sha256-auto",
+    "req-sigopt-pss-rsa-pss-md-sha256-m2",
+    "req-sigopt-pss-rsa-pss-md-sha256-m3",
+    "req-sigopt-pss-rsa-pss-md-sha256-automdigestmax",
+    "req-sigopt-pss-rsa-pss-md-sha256-0",
+    "req-ext-add-msg-x509-addext",
+    "req-ext-add-msg-request-addext",
+    "req-ext-add-msg-x509-section",
+    "req-ext-add-msg-request-section",
+    "req-ext-add-msg-x509-section-aki",
+    "req-keyout-same-out",
+    "req-keyout-same-out-x509",
+    "req-keyout-dot-same-out",
+    "req-keyfile-same-out",
+    "req-default-keyfile-same-out",
+    "req-config-bom",
+    "req-config-bom-twice",
+    "req-config-bom-only",
+    "req-config-bom-include",
+    "x509-config-bom",
+    "req-dev-zero-newkey-ec",
+    "req-dev-zero-newkey-param",
+    "req-dev-zero-config",
+    "req-cnf-quote-hash",
+    "req-prompt-min-negative",
+    "req-prompt-min-plus3",
+    "req-prompt-min-4294967297",
+    "req-prompt-min-2147483648",
+    "req-prompt-min-99999999999999999999",
+    "req-prompt-min-3x",
+    "req-prompt-max-minus5",
+    "req-prompt-max-plus3",
+    "req-prompt-max-4294967297",
+    "req-prompt-max-minus1",
+    "req-prompt-max-2147483648",
+    "x509-config-include-folder-in-folder",
+    "x509-config-include-env-over-includedir",
+    "x509-config-nul-last-line",
+    "x509-config-nul-joins",
+    "x509-config-nul-line-start-ends",
+    "x509-config-nul-empty-piece",
+    "x509-config-nul-continuation",
+    "x509-config-nul-backslash-x",
+    "x509-config-long-backslash",
+    "x509-config-long-piece-cr",
+    "x509-config-long-nul-at-piece",
+    "x509-config-long-line",
+    "req-config-nul-line-count",
+    "req-config-long-line-nul",
+    "req-config-include-line",
+    "req-config-include-line-after",
+    "req-config-include-line-nested",
+    "req-copy-warning-after-ca",
+    "req-copy-warning-bad-ca-key",
+    "req-copy-warning-ca-mismatch",
+    "req-copy-warning-bad-date",
+    "req-csr-unverifiable",
+    "req-mask-minus-one",
+    "req-mask-big",
+    "req-mask-huge",
+    "req-mask-space",
+    "req-mask-plus-hex",
+    "req-mask-minus-hex",
+    "req-mask-low-bits",
+    "req-mask-octal-bad",
+    "req-mask-empty",
+    "req-mask-hex-empty",
+    "req-mask-double-minus",
+    "req-challenge-printable-default",
+    "req-challenge-printable-utf8only",
+    "req-challenge-printable-pkix",
+    "req-challenge-printable-nombstr",
+    "req-challenge-utf8only-at",
+    "x509-config-section-escaped-backslash",
+    "x509-config-section-escaped-space",
+    "x509-config-section-escaped-bracket",
+    "x509-config-section-escaped-hash",
+    "x509-config-section-escaped-tab",
+    "x509-config-section-escaped-dollar",
+    "x509-config-section-escape-at-end",
+    "x509-config-ws-ff-before-name",
+    "x509-config-ws-ff-before-equals",
+    "x509-config-ws-ff-value-start",
+    "x509-config-ws-ff-value-end",
+    "x509-config-ws-ff-section",
+    "x509-config-ws-vt-before-name",
+    "x509-config-ws-vt-before-equals",
+    "x509-config-ws-vt-value-start",
+    "x509-config-ws-vt-value-end",
+    "x509-config-ws-vt-section"
   ]
 }

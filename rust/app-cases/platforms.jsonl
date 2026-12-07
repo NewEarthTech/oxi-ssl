@@ -78,3 +78,7 @@
 {"name": "pkcs12-read-folder", "only": "unix", "why": "Windows cannot open a folder as a file"}
 {"name": "x509-extfile-folder", "only": "unix", "why": "Windows cannot open a folder as a file"}
 {"name": "x509-out-folder", "only": "unix", "why": "Windows cannot open a folder as a file"}
+{"name": "req-dev-zero-newkey-ec", "only": "unix", "why": "it reads /dev/zero"}
+{"name": "req-dev-zero-newkey-param", "only": "unix", "why": "it reads /dev/zero"}
+{"name": "req-dev-zero-config", "only": "unix", "why": "it reads /dev/zero"}
+{"name": "req-prompt-crlf", "only": "unix", "why": "Windows reads stdin as text, where CRLF ends a line as LF does"}

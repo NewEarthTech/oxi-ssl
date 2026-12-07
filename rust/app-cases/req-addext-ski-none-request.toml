@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["req", "-new", "-key", "keys/ED25519.pem", "-subj", "/CN=t", "-config", "c.cnf", "-addext", "subjectKeyIdentifier=none", "-outform", "DER", "-out", "r.der"]
+status.code = 0
+fs.sandbox = true
+fs.base = "req-addext-ski-none-request.in"

@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["req", "-new", "-key", "keys/ED25519.pem", "-config", "c.cnf", "-outform", "DER", "-out", "r.der"]
+status.code = 1
+fs.sandbox = true
+fs.base = "req-mask-low-bits.in"

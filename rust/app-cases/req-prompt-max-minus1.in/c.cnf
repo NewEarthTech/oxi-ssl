@@ -1,0 +1,5 @@
+[req]
+distinguished_name = dn
+[dn]
+CN = Common Name
+CN_max = -1

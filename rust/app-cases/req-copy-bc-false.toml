@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["req", "-x509", "-in", "s.csr", "-copy_extensions", "copy", "-key", "keys/ED448.pem", "-set_serial", "1", "-not_before", "20260101000000Z", "-not_after", "20270101000000Z", "-config", "c.cnf", "-outform", "DER", "-out", "c.der"]
+status.code = 0
+fs.sandbox = true
+fs.base = "req-copy-bc-false.in"

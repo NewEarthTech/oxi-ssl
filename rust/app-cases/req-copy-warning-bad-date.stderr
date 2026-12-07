@@ -1,0 +1,3 @@
+Warning: Not placing -key in cert or request since request is used
+start date is invalid, it should be "today" or have format [CC]YYMMDDHHMMSSZ
+[..]

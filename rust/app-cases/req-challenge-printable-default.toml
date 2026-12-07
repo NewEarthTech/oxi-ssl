@@ -1,0 +1,6 @@
+bin.name = "openssl"
+args = ["req", "-new", "-key", "keys/ED25519.pem", "-config", "m.cnf", "-outform", "DER"]
+status.code = 0
+fs.sandbox = true
+fs.base = "req-challenge-printable-default.in"
+binary = true

@@ -1,0 +1,9 @@
+[req]
+string_mask = utf8only
+prompt = no
+distinguished_name = dn
+attributes = at
+[dn]
+CN = a
+[at]
+challengePassword = a@b

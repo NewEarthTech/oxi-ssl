@@ -1,0 +1,3 @@
+encrypt_rsa_key = no
+[req]
+encrypt_key = yes

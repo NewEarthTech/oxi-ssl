@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["req", "-x509", "-key", "keys/ED25519.pem", "-subj", "/CN=t", "-set_serial", "1", "-not_before", "20260101000000Z", "-not_after", "20270101000000Z", "-config", "c.cnf", "-outform", "DER", "-out", "c.der", "-addext", "subjectKeyIdentifier=DER:04020102"]
+status.code = 0
+fs.sandbox = true
+fs.base = "req-addext-ski-der-after-aki.in"

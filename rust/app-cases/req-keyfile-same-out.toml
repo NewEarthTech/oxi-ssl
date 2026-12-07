@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["req", "-new", "-key", "keys/ED25519.pem", "-keyout", "same.pem", "-out", "same.pem", "-subj", "/CN=a", "-config", "c.cnf"]
+status.code = 0
+fs.sandbox = true
+fs.base = "req-keyfile-same-out.in"

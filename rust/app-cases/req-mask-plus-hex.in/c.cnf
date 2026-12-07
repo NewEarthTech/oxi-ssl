@@ -1,0 +1,7 @@
+[req]
+string_mask = MASK:+0x2002
+prompt = no
+distinguished_name = dn
+[dn]
+CN = a b
+O = a@b

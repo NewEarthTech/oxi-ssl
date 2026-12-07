@@ -1,0 +1,6 @@
+[req]
+x509_extensions = e
+req_extensions = e
+[e]
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid:always
