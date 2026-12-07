@@ -7,6 +7,7 @@ use core::ops::Range;
 
 use zeroize::Zeroize;
 
+use crate::message_log::{Direction, MessageKind, MessageLog};
 use crate::record::{HEADER_LEN, MAX_CIPHERTEXT_LEN, MAX_INNER_PLAINTEXT_LEN, MAX_PLAINTEXT_LEN};
 use crate::suite::TAG_LEN;
 use crate::tls12::record::{MAX_CIPHERTEXT_LEN as MAX_CIPHERTEXT_LEN_12, Opener12};
@@ -304,7 +305,7 @@ impl RecordReader {
     /// and the handshake is over; and [`Error::EmptyRecord`] for a plaintext
     /// handshake or alert record with no content.
     pub fn next_plaintext(&mut self) -> Result<Option<Plaintext<'_>>, Error> {
-        let Some((content_type, content)) = self.next_content()? else {
+        let Some((content_type, content)) = self.next_content(None)? else {
             return Ok(None);
         };
         Ok(Some(Plaintext {
@@ -316,7 +317,18 @@ impl RecordReader {
     /// The next record's content type and where its content sits in the
     /// deframer's buffer. Nothing stays borrowed, so a loop may read the
     /// next record after a dropped one.
-    fn next_content(&mut self) -> Result<Option<(ContentType, Range<usize>)>, Error> {
+    ///
+    /// With `log`, each record framed is logged as the message callback
+    /// reports it: its header; then the inner content type of a protected
+    /// TLS 1.3 record that opens, and of an alert in the clear read while
+    /// records are protected, as both oracles report one; and a dropped
+    /// compatibility `change_cipher_spec`. A record dropped unopened (0-RTT
+    /// data refused) and a TLS 1.2 `change_cipher_spec` log their header
+    /// alone, as the oracles report them.
+    fn next_content(
+        &mut self,
+        mut log: Option<&mut MessageLog>,
+    ) -> Result<Option<(ContentType, Range<usize>)>, Error> {
         loop {
             // An application_data record in the clear is TLSPlaintext, up to
             // 2^14 bytes; both oracles answer a longer one at its header
@@ -330,6 +342,9 @@ impl RecordReader {
             let Some(framed) = self.deframer.next_framed(limit, other_limit)? else {
                 return Ok(None);
             };
+            if let Some(log) = log.as_deref_mut() {
+                log.header(Direction::Received, &framed.header);
+            }
             if framed.content_type == ContentType::ChangeCipherSpec {
                 if self.message_pending {
                     return Err(Error::IncompleteHandshakeMessage);
@@ -345,6 +360,9 @@ impl RecordReader {
                     && self.change_cipher_specs_dropped < MAX_CHANGE_CIPHER_SPECS
                 {
                     self.change_cipher_specs_dropped += 1;
+                    if let Some(log) = log.as_deref_mut() {
+                        log.message(Direction::Received, MessageKind::ChangeCipherSpec, &[1]);
+                    }
                     continue;
                 }
                 return Err(Error::InvalidChangeCipherSpec);
@@ -381,6 +399,9 @@ impl RecordReader {
                 }
                 self.trial_skip = 0;
                 let (content_type, len) = opened?;
+                if let Some(log) = log.as_deref_mut() {
+                    log.inner_type(Direction::Received, content_type.code());
+                }
                 let limit = self.max_inner.unwrap_or(MAX_INNER_PLAINTEXT_LEN);
                 if fragment.len().saturating_sub(TAG_LEN) > limit {
                     return Err(Error::RecordOverflow);
@@ -394,6 +415,9 @@ impl RecordReader {
             }
             if fragment.is_empty() {
                 return Err(Error::EmptyRecord);
+            }
+            if let (Some(log), true) = (log.as_deref_mut(), self.opener.is_some()) {
+                log.inner_type(Direction::Received, framed.content_type.code());
             }
             return Ok(Some((framed.content_type, fragment)));
         }
@@ -520,12 +544,22 @@ impl MessageReader {
     /// [`Error::IncompleteHandshakeMessage`] for a record of another type
     /// while part of a handshake message has been read.
     pub fn next_received(&mut self) -> Result<Option<Received<'_>>, Error> {
+        self.next_received_logged(None)
+    }
+
+    /// [`next_received`](MessageReader::next_received), logging each
+    /// record it reads to `log` as [`RecordReader::next_content`] does.
+    pub(crate) fn next_received_logged(
+        &mut self,
+        mut log: Option<&mut MessageLog>,
+    ) -> Result<Option<Received<'_>>, Error> {
         loop {
             if self.messages.has_message()? {
                 return Ok(self.messages.next_message()?.map(Received::Handshake));
             }
             self.records.message_pending = !self.messages.is_on_boundary();
-            let Some((content_type, content)) = self.records.next_content()? else {
+            let Some((content_type, content)) = self.records.next_content(log.as_deref_mut())?
+            else {
                 return Ok(None);
             };
             // The content is borrowed only on the paths that return it, so the

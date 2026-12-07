@@ -16089,6 +16089,26 @@
       "digest": "45a43c9c150b7a591acdc55f90ce106f9b2a7c04daeb740156c6d920dd4ec4ab",
       "wild": []
     },
+    "s-client-msgfile-before-protocols": {
+      "digest": "d10b45a9f2687a7375eb3e3e58af4074fde0a0f13c51d3d79d6a562f794cda90",
+      "wild": []
+    },
+    "s-client-msgfile-before-purpose": {
+      "digest": "1d0d6b8a38555a83c95a31aa84ae5dbc62d1f06b3264f33626507ddd4b53e891",
+      "wild": []
+    },
+    "s-client-msgfile-created-before-protocols": {
+      "digest": "f86a40d72cdf1fd5f7f4ed08a5215355d7197cc6829201324ddc7ca34cd0ea62",
+      "wild": []
+    },
+    "s-client-msgfile-needs-value": {
+      "digest": "c6bcdc615fbc959bca69159c1920302a27fb7c70bff2b4a9bce22d7380ecf52a",
+      "wild": []
+    },
+    "s-client-msgfile-unwritable": {
+      "digest": "e04e1512030520242cb1323e2af394912c1586f3237c31a6ec2831c5d306b48d",
+      "wild": []
+    },
     "s-client-nameopt-bad": {
       "digest": "b9e170e3b69c232666c2db67ea9fe8c901758355aeaf6b7b136cafc3dd4c4156",
       "wild": []
@@ -16131,6 +16151,10 @@
     },
     "s-client-purpose-bad": {
       "digest": "a10cbe9e7d3ac506c18d965abeecf7da56a8b7c6d74f6067927ca969454efb2e",
+      "wild": []
+    },
+    "s-client-purpose-before-msgfile": {
+      "digest": "14aa8343b4ce4e8d8bd707c95f1d9c0f428d016d47bfcb09ab83221496477231",
       "wild": []
     },
     "s-client-servername-and-noservername": {
@@ -16279,6 +16303,14 @@
     },
     "s-server-max-early-data-negative": {
       "digest": "4335965c00d75fcd02745c13eeed96764a355a09875a3a204f666de9bcc081a7",
+      "wild": []
+    },
+    "s-server-msgfile-before-keylogfile": {
+      "digest": "c6a2dc3238371ab41e1474c15535f10dcfe04e14a2826a2d568f2dc9c8f91cfa",
+      "wild": []
+    },
+    "s-server-msgfile-unwritable": {
+      "digest": "7e6a0c30059a9c0a45f942d6d3a572e960ea6993e980ccbb443c33b1733f20b3",
       "wild": []
     },
     "s-server-naccept-zero": {

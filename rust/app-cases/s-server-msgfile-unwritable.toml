@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["s_server", "-nocert", "-msgfile", "."]
+status.code = 1
+fs.sandbox = true
