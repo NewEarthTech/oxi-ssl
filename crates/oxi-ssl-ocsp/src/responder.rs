@@ -7,13 +7,16 @@ use oxi_ssl_asn1::{DateTime, GeneralizedTime, Writer};
 use oxi_ssl_hash::Algorithm as Digest;
 use oxi_ssl_pkcs::PrivateKey;
 use oxi_ssl_rand::Rng;
-use oxi_ssl_x509::{Certificate, Extension, SignatureAlgorithm};
+use oxi_ssl_x509::{
+    Certificate, Extension, SerialNumber, SignatureAlgorithm, date_time_from_unix,
+    unix_from_date_time,
+};
 
 use crate::response::{encode_responder_id, encode_single};
 use crate::signature;
 use crate::{
     BasicResponse, CertStatus, Error, OcspRequest, OcspResponse, ResponderId, SingleResponse,
-    default_signature_algorithm, ext, time,
+    default_signature_algorithm, ext,
 };
 use oxi_ssl_x509::Randomness;
 
@@ -134,10 +137,14 @@ impl BasicResponseBuilder {
 /// -index` that reads the index file.
 pub trait StatusSource {
     /// What `ca` says of the certificate it issued with serial number
-    /// `serial` (the INTEGER's contents octets): a status and its
+    /// `serial`: a status and its
     /// singleExtensions, or `None` to leave the certificate out of the
     /// response, as `-index` leaves out an entry marked expired.
-    fn status(&self, ca: &Certificate, serial: &[u8]) -> Option<(CertStatus, Vec<Extension>)>;
+    fn status(
+        &self,
+        ca: &Certificate,
+        serial: &SerialNumber,
+    ) -> Option<(CertStatus, Vec<Extension>)>;
 }
 
 /// Answers requests as `openssl ocsp -index -CA -rsigner -rkey` does.
@@ -157,6 +164,7 @@ pub struct Responder<'a> {
     certificates: Vec<Certificate>,
     cert_id_digest: Option<Digest>,
     next_update: Option<u64>,
+    bad_signature: bool,
 }
 
 impl<'a> Responder<'a> {
@@ -184,6 +192,7 @@ impl<'a> Responder<'a> {
             certificates: alloc::vec![signer.clone()],
             cert_id_digest: None,
             next_update: None,
+            bad_signature: false,
         })
     }
 
@@ -225,6 +234,15 @@ impl<'a> Responder<'a> {
         self
     }
 
+    /// Flips the lowest bit of the signature's last octet after signing,
+    /// as `-badsig` does, so the response no longer verifies: for testing
+    /// a client.
+    #[must_use]
+    pub fn bad_signature(mut self) -> Self {
+        self.bad_signature = true;
+        self
+    }
+
     /// The response to `request` at time `now`, signed with fresh
     /// randomness from `rng`.
     ///
@@ -239,11 +257,8 @@ impl<'a> Responder<'a> {
         rng: &mut dyn Rng,
     ) -> Result<OcspResponse, Error> {
         let builder = self.builder(request, source, now)?;
-        Ok(OcspResponse::successful(builder.sign(
-            self.key,
-            &self.algorithm,
-            rng,
-        )?))
+        let basic = builder.sign(self.key, &self.algorithm, rng)?;
+        Ok(OcspResponse::successful(self.finish(basic)?))
     }
 
     /// [`Responder::respond`] signed with the deterministic variants.
@@ -258,9 +273,25 @@ impl<'a> Responder<'a> {
         now: DateTime,
     ) -> Result<OcspResponse, Error> {
         let builder = self.builder(request, source, now)?;
-        Ok(OcspResponse::successful(
-            builder.sign_deterministic(self.key, &self.algorithm)?,
-        ))
+        let basic = builder.sign_deterministic(self.key, &self.algorithm)?;
+        Ok(OcspResponse::successful(self.finish(basic)?))
+    }
+
+    /// The signed response, its signature corrupted for `-badsig`.
+    fn finish(&self, basic: BasicResponse) -> Result<BasicResponse, Error> {
+        if !self.bad_signature {
+            return Ok(basic);
+        }
+        let mut value = basic.signature().to_vec();
+        if let Some(last) = value.last_mut() {
+            *last ^= 1;
+        }
+        BasicResponse::assemble(
+            basic.signed_data(),
+            basic.signature_algorithm(),
+            &value,
+            basic.certificates(),
+        )
     }
 
     fn builder(
@@ -271,7 +302,7 @@ impl<'a> Responder<'a> {
     ) -> Result<BasicResponseBuilder, Error> {
         let next_update = self
             .next_update
-            .map(|seconds| time::add_seconds(now, seconds))
+            .map(|seconds| later(now, seconds))
             .transpose()?;
         let mut builder =
             BasicResponseBuilder::new(ResponderId::of(self.signer, self.by_key)?, now);
@@ -311,4 +342,13 @@ impl<'a> Responder<'a> {
         }
         Ok(builder)
     }
+}
+
+/// `time` plus `seconds`.
+fn later(time: DateTime, seconds: u64) -> Result<DateTime, Error> {
+    let seconds = i64::try_from(seconds).map_err(|_| Error::InvalidValue)?;
+    let later = unix_from_date_time(time)
+        .checked_add(seconds)
+        .ok_or(Error::InvalidValue)?;
+    Ok(date_time_from_unix(later)?)
 }

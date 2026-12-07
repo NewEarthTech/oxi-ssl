@@ -49,8 +49,8 @@ pub use report::{
     ChainCertificate, Continuation, Origin, PolicySets, ValidPolicy, VerifyEvent, VerifyReport,
 };
 pub use revocation::CrlCheck;
-pub use store::TrustStore;
-pub use time::date_time_from_unix;
+pub use store::{TrustSettings, TrustStore};
+pub use time::{date_time_from_unix, unix_from_date_time};
 
 /// `openssl verify`'s default limit on intermediates.
 pub const DEFAULT_MAX_DEPTH: usize = 100;
@@ -609,7 +609,7 @@ pub(crate) struct Facts<'a> {
     pub(crate) issuer: Vec<u8>,
     pub(crate) trusted: bool,
     /// The trust settings it came with into the store.
-    pub(crate) trust: Option<&'a store::TrustSettings>,
+    pub(crate) trust: Option<&'a TrustSettings>,
     pub(crate) basic_constraints: Option<BasicConstraints>,
     pub(crate) key_usage: Option<KeyUsage>,
     pub(crate) key_usage_critical: bool,

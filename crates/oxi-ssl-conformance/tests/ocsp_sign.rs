@@ -19,7 +19,7 @@ use oxi_ssl::ocsp::{
 };
 use oxi_ssl::pkcs::PrivateKey;
 use oxi_ssl::rand::SystemRng;
-use oxi_ssl::x509::{Certificate, CrlReason, Extension};
+use oxi_ssl::x509::{Certificate, CrlReason, Extension, SerialNumber};
 use oxi_ssl_conformance::kat::vectors_dir;
 use oxi_ssl_conformance::oracles;
 
@@ -128,8 +128,12 @@ impl Index {
 }
 
 impl StatusSource for Index {
-    fn status(&self, _ca: &Certificate, serial: &[u8]) -> Option<(CertStatus, Vec<Extension>)> {
-        let magnitude = match serial {
+    fn status(
+        &self,
+        _ca: &Certificate,
+        serial: &SerialNumber,
+    ) -> Option<(CertStatus, Vec<Extension>)> {
+        let magnitude = match serial.as_bytes() {
             [0, rest @ ..] if !rest.is_empty() => rest,
             all => all,
         };
@@ -345,7 +349,7 @@ fn responses_equal_the_oracles_wherever_signing_is_deterministic() {
             .expect("respond");
         let ours = ours.basic().expect("basic");
         for (mine, theirs) in ours.responses().iter().zip(rcid.responses()) {
-            assert_eq!(theirs.cert_id().serial_number(), [0]);
+            assert_eq!(theirs.cert_id().serial_number().as_bytes(), [0]);
             assert_eq!(
                 mine.cert_id().issuer_name_hash(),
                 theirs.cert_id().issuer_name_hash()
@@ -354,7 +358,7 @@ fn responses_equal_the_oracles_wherever_signing_is_deterministic() {
                 mine.cert_id().issuer_key_hash(),
                 theirs.cert_id().issuer_key_hash()
             );
-            assert_ne!(mine.cert_id().serial_number(), [0]);
+            assert_ne!(mine.cert_id().serial_number().as_bytes(), [0]);
         }
     }
     eprintln!("{equal} responses equal to the oracles' bytes");

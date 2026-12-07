@@ -3,12 +3,14 @@
 
 use alloc::vec::Vec;
 
-use oxi_ssl_asn1::{DateTime, ObjectIdentifier, Reader};
-use oxi_ssl_x509::{Certificate, CrlCheck, ExtendedKeyUsage, Purpose, TrustStore, VerifiedPath};
+use oxi_ssl_asn1::DateTime;
+use oxi_ssl_x509::{
+    Certificate, CrlCheck, ExtendedKeyUsage, Purpose, TrustStore, VerifiedPath,
+    unix_from_date_time,
+};
 
 use crate::{
     BasicResponse, CertId, CertStatus, Error, OcspRequest, RevocationReason, SingleResponse, oid,
-    time,
 };
 
 /// How a response is verified: the options of `openssl ocsp` that bear on
@@ -168,9 +170,9 @@ impl SingleResponse {
     /// [`Error::StatusNotYetValid`], [`Error::StatusTooOld`],
     /// [`Error::StatusExpired`], or [`Error::NextUpdateBeforeThisUpdate`].
     pub fn check_validity(&self, check: &StatusCheck) -> Result<(), Error> {
-        let now = i128::from(time::unix(check.time));
+        let now = i128::from(unix_from_date_time(check.time));
         let period = i128::from(check.validity_period);
-        let this_update = i128::from(time::unix(self.this_update()));
+        let this_update = i128::from(unix_from_date_time(self.this_update()));
         if this_update > now + period {
             return Err(Error::StatusNotYetValid);
         }
@@ -180,7 +182,7 @@ impl SingleResponse {
             return Err(Error::StatusTooOld);
         }
         if let Some(next_update) = self.next_update() {
-            let next_update = i128::from(time::unix(next_update));
+            let next_update = i128::from(unix_from_date_time(next_update));
             if next_update < now - period {
                 return Err(Error::StatusExpired);
             }
@@ -371,44 +373,23 @@ impl<'a> Verified<'a> {
 /// The certificates of PEM text whose `TRUSTED CERTIFICATE` trust
 /// settings trust them for OCSP signing and do not reject it, as `x509
 /// -addtrust OCSPSigning` writes them: the anchors
-/// [`VerifyOptions::ocsp_signing_anchors`] takes. Other blocks are
-/// skipped; anyExtendedKeyUsage does not count, as in both oracles.
+/// [`VerifyOptions::ocsp_signing_anchors`] takes, read with
+/// [`Certificate::from_pem_all_trusted`]. Other blocks are skipped;
+/// anyExtendedKeyUsage does not count, as in both oracles.
 ///
 /// # Errors
 ///
-/// [`Error::Pem`] when the text does not decode, and the certificate's
-/// errors for a trusted block whose certificate does not read.
+/// The errors of [`Certificate::from_pem_all_trusted`], as
+/// [`Error::X509`] or [`Error::Der`].
 pub fn ocsp_signing_anchors(text: &[u8]) -> Result<Vec<Certificate>, Error> {
-    let mut anchors = Vec::new();
-    for block in oxi_ssl_pem::decode_all(text)? {
-        if block.label() != "TRUSTED CERTIFICATE" {
-            continue;
-        }
-        let mut reader = Reader::new(block.contents());
-        let certificate = reader.read_element()?;
-        let certificate = Certificate::from_der(&crate::cert_id::encode_element(&certificate))?;
-        if reader.is_empty() {
-            continue;
-        }
-        let mut aux = reader.read_sequence()?;
-        let mut trusted = Vec::new();
-        let mut rejected = Vec::new();
-        if aux.peek_tag()? == Some(oxi_ssl_asn1::Tag::SEQUENCE) {
-            let mut list = aux.read_sequence()?;
-            while !list.is_empty() {
-                trusted.push(list.read::<ObjectIdentifier>()?);
-            }
-        }
-        if let Some(mut list) =
-            aux.read_optional_constructed(oxi_ssl_asn1::Tag::context_constructed(0))?
-        {
-            while !list.is_empty() {
-                rejected.push(list.read::<ObjectIdentifier>()?);
-            }
-        }
-        if trusted.contains(&oid::OCSP_SIGNING) && !rejected.contains(&oid::OCSP_SIGNING) {
-            anchors.push(certificate);
-        }
-    }
-    Ok(anchors)
+    Ok(Certificate::from_pem_all_trusted(text)?
+        .into_iter()
+        .filter(|(_, settings)| {
+            settings.as_ref().is_some_and(|settings| {
+                settings.trusted().contains(&oid::OCSP_SIGNING)
+                    && !settings.rejected().contains(&oid::OCSP_SIGNING)
+            })
+        })
+        .map(|(certificate, _)| certificate)
+        .collect())
 }

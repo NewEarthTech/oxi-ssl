@@ -283,16 +283,22 @@ pub(crate) struct Anchor {
 /// holding object identifiers), then an alias and other fields oxi-ssl does
 /// not read. The layout comes from `openssl asn1parse` of the oracle's
 /// output (docs/research/x509-oracle.md).
+/// [`Certificate::from_pem_all_trusted`] reads them with their
+/// certificates.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct TrustSettings {
-    pub(crate) trust: Vec<ObjectIdentifier>,
-    pub(crate) reject: Vec<ObjectIdentifier>,
+pub struct TrustSettings {
+    trust: Vec<ObjectIdentifier>,
+    reject: Vec<ObjectIdentifier>,
 }
 
 impl TrustSettings {
     /// The settings in `der`, or `None` when it lists no trusted or
     /// rejected use (an alias alone is not a trust setting).
-    fn from_der(der: &[u8]) -> Result<Option<Self>, Error> {
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Der`] when `der` is not one such SEQUENCE.
+    pub fn from_der(der: &[u8]) -> Result<Option<Self>, Error> {
         if der.is_empty() {
             return Ok(None);
         }
@@ -313,12 +319,22 @@ impl TrustSettings {
         Ok((!settings.trust.is_empty() || !settings.reject.is_empty()).then_some(settings))
     }
 
-    /// What the settings say for `usage`: rejected when they reject it or
-    /// anyExtendedKeyUsage, trusted when they trust it or
-    /// anyExtendedKeyUsage, rejected when they trust other uses only, and
-    /// silent otherwise (openssl-verification-options(1), "Trust
-    /// Anchors").
-    pub(crate) fn verdict(&self, usage: &ObjectIdentifier) -> Option<bool> {
+    /// The uses the certificate is trusted for, as listed.
+    pub fn trusted(&self) -> &[ObjectIdentifier] {
+        &self.trust
+    }
+
+    /// The uses the certificate is rejected for, as listed.
+    pub fn rejected(&self) -> &[ObjectIdentifier] {
+        &self.reject
+    }
+
+    /// What the settings say for `usage`, as a chain's trust anchor reads
+    /// them: rejected when they reject it or anyExtendedKeyUsage, trusted
+    /// when they trust it or anyExtendedKeyUsage, rejected when they trust
+    /// other uses only, and silent otherwise (openssl-verification-options(1),
+    /// "Trust Anchors").
+    pub fn verdict(&self, usage: &ObjectIdentifier) -> Option<bool> {
         let names = |list: &[ObjectIdentifier]| {
             list.iter()
                 .any(|oid| oid == usage || *oid == crate::ExtendedKeyUsage::ANY)
@@ -417,7 +433,7 @@ impl TrustStore {
     /// [`CertificateRevocationList::from_pem_all`], and [`Error::Der`] for
     /// trust settings that do not decode; nothing is added then.
     pub fn add_pem(&mut self, text: &[u8]) -> Result<usize, Error> {
-        let blocks = trusted_blocks(text)?;
+        let blocks = Certificate::from_pem_all_trusted(text)?;
         let crls = CertificateRevocationList::from_pem_all(text)?;
         crls.into_iter().for_each(|crl| {
             self.add_found(crl, Place::Stored);
@@ -576,7 +592,7 @@ impl TrustStore {
                 }
                 continue;
             }
-            let Ok(blocks) = trusted_blocks(contents) else {
+            let Ok(blocks) = Certificate::from_pem_all_trusted(contents) else {
                 continue;
             };
             for (certificate, trust) in blocks {
@@ -706,13 +722,6 @@ impl TrustStore {
     }
 }
 
-/// Every certificate block of PEM text with its trust settings.
-fn trusted_blocks(text: &[u8]) -> Result<Vec<(Certificate, Option<TrustSettings>)>, Error> {
-    Certificate::from_pem_all_trusted(text)?
-        .into_iter()
-        .map(|(certificate, settings)| Ok((certificate, TrustSettings::from_der(&settings)?)))
-        .collect()
-}
 
 /// `HHHHHHHH.D` or `HHHHHHHH.rD`: the hash, whether it names CRLs, and the
 /// number, written as both oracles write the names they open: the decimal
@@ -779,8 +788,8 @@ mod tests {
         let settings = TrustSettings::from_der(&der)
             .expect("reads")
             .expect("settings");
-        assert_eq!(settings.trust, [ExtendedKeyUsage::SERVER_AUTH]);
-        assert_eq!(settings.reject, [ExtendedKeyUsage::CLIENT_AUTH]);
+        assert_eq!(settings.trusted(), [ExtendedKeyUsage::SERVER_AUTH]);
+        assert_eq!(settings.rejected(), [ExtendedKeyUsage::CLIENT_AUTH]);
         assert_eq!(settings.verdict(&ExtendedKeyUsage::SERVER_AUTH), Some(true));
         assert_eq!(
             settings.verdict(&ExtendedKeyUsage::CLIENT_AUTH),

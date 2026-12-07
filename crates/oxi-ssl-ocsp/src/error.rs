@@ -154,6 +154,7 @@ impl From<oxi_ssl_x509::Error> for Error {
     fn from(error: oxi_ssl_x509::Error) -> Self {
         match error {
             oxi_ssl_x509::Error::Der(error) => Self::Der(error),
+            oxi_ssl_x509::Error::TooManyExtensions => Self::TooManyExtensions,
             error => Self::X509(error),
         }
     }

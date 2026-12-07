@@ -51,7 +51,6 @@ mod request;
 mod responder;
 mod response;
 mod signature;
-mod time;
 mod verify;
 
 pub use cert_id::{CertId, key_hash};
