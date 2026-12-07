@@ -54,7 +54,7 @@ pub use attribute::{AlgorithmProtection, Attribute, Attributes, EssCertId, Signi
 pub use cipher::{ContentCipher, KeyWrap};
 pub use content_info::{CMS_PEM_LABEL, Content, ContentInfo, PKCS7_PEM_LABEL};
 pub use decrypt::{DecryptOptions, DecryptionKey};
-pub use encrypt::{EnvelopedDataBuilder, Recipient};
+pub use encrypt::{EnvelopedDataBuilder, EnvelopedDataStream, Recipient};
 pub use enveloped::{
     AuthEnvelopedData, DigestedData, EncryptedContentInfo, EncryptedData, EnvelopedData,
     OriginatorInfo,
@@ -66,7 +66,7 @@ pub use recipient::{
     KekRecipientInfo, KemRecipientInfo, KeyAgreeRecipientInfo, KeyTransRecipientInfo, Originator,
     PasswordRecipientInfo, RecipientEncryptedKey, RecipientInfo,
 };
-pub use sign::{SignedDataBuilder, Signer};
+pub use sign::{SignedDataBuilder, SignedDataStream, Signer};
 pub use signed_data::{
     CertificateChoice, CertificateIdentifier, EncapsulatedContentInfo, RevocationInfoChoice,
     SignedData, SignerInfo,

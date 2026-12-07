@@ -265,6 +265,13 @@ enc/crafted/oaep-key.der	cms	-inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypt
 enc/crafted/oaep-key.der	cms	-inkey keys/rsa2.pem -debug_decrypt	FAIL	oaep decoding error | EVP lib	Error decrypting CMS using private key
 enc/crafted/oaep-key.der	cms	-recip certs/other.pem -inkey keys/RSA.pem	FAIL		Error decrypting CMS using private key
 enc/crafted/oaep-key.der	cms	-inkey keys/ecdh.pem	FAIL	no matching recipient	Error decrypting CMS using private key
+enc/crafted/oaep-short-key.der	cms	-recip certs/RSA.pem -inkey keys/RSA.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/crafted/oaep-short-key.der	cms	-inkey keys/RSA.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/crafted/oaep-short-key.der	cms	-recip certs/RSA.pem -inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/crafted/oaep-short-key.der	cms	-inkey keys/rsa2.pem	FAIL	bad decrypt	Error decrypting CMS structure
+enc/crafted/oaep-short-key.der	cms	-inkey keys/rsa2.pem -debug_decrypt	FAIL	data too large for modulus | failed to decrypt | EVP lib	Error decrypting CMS using private key
+enc/crafted/oaep-short-key.der	cms	-recip certs/other.pem -inkey keys/RSA.pem	FAIL		Error decrypting CMS using private key
+enc/crafted/oaep-short-key.der	cms	-inkey keys/ecdh.pem	FAIL	no matching recipient	Error decrypting CMS using private key
 enc/crafted/pwri-key.der	cms	-pwri_password fixture	FAIL	unwrap failure	Error decrypting CMS using password
 enc/crafted/pwri-key.der	cms	-pwri_password Fixture	FAIL	unwrap failure	Error decrypting CMS using password
 enc/crafted/pwri-key.der	cms	-pwri_password Fixture -debug_decrypt	FAIL	unwrap failure	Error decrypting CMS using password

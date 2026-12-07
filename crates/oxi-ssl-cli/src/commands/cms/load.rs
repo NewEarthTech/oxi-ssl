@@ -4,7 +4,7 @@
 
 use std::io::Read as _;
 
-use oxi_ssl::cms::ContentInfo;
+use oxi_ssl::cms::{ContentInfo, Limits};
 use oxi_ssl::pkcs::PrivateKey;
 use oxi_ssl::x509::Certificate;
 
@@ -56,6 +56,38 @@ pub fn certificates(file: &[u8], what: &str, io: &mut Io<'_>) -> Result<Vec<Cert
     }
     Ok(found)
 }
+
+/// Every certificate `-certfile` gives, as the oracle reads that file:
+/// each PEM block on its own, a block that does not decode skipped, and
+/// the file refused only when no certificate decodes.
+pub fn extra_certificates(file: &[u8], io: &mut Io<'_>) -> Result<Vec<Certificate>, Loaded> {
+    let what = "extra certificates";
+    let bytes = read_file(&opts::path(file), file, what, io).map_err(|_| Loaded)?;
+    let found = if is_pem(&bytes) {
+        let starts: Vec<usize> = bytes
+            .windows(BEGIN.len())
+            .enumerate()
+            .filter(|(_, window)| *window == BEGIN)
+            .map(|(at, _)| at)
+            .collect();
+        starts
+            .iter()
+            .zip(starts.iter().skip(1).chain([&bytes.len()]))
+            .filter_map(|(&start, &end)| Certificate::from_pem_all(&bytes[start..end]).ok())
+            .flatten()
+            .collect()
+    } else {
+        certificates_in(&bytes)
+    };
+    if found.is_empty() {
+        say!(io.stderr, "Could not find or decode ", what, " from ", file);
+        return Err(Loaded);
+    }
+    Ok(found)
+}
+
+/// Where a PEM block starts.
+const BEGIN: &[u8] = b"-----BEGIN ";
 
 /// The first certificate in `file`, named `what` in the messages.
 pub fn certificate(file: &[u8], what: &str, io: &mut Io<'_>) -> Result<Certificate, Loaded> {
@@ -125,6 +157,58 @@ pub fn read_input(path: Option<&[u8]>, io: &mut Io<'_>) -> Result<Vec<u8>, Stop>
     }
 }
 
+/// The input, open for reading in pieces, and what the first read gave.
+pub struct Input<'r> {
+    /// The file, or `None` for stdin, which stays in [`Io`].
+    pub file: Option<std::fs::File>,
+    /// What the first read gave: a read that fails at once, as reading a
+    /// folder does, fails here with the message [`read_input`] gives.
+    pub first: Vec<u8>,
+    /// The name the input was given, for the message a later failure
+    /// gives.
+    pub name: &'r [u8],
+}
+
+/// How many bytes a read of the input asks for.
+pub const READ: usize = 1 << 16;
+
+/// Opens `-in`, or stdin, to read in pieces.
+pub fn open_input<'r>(path: Option<&'r [u8]>, io: &mut Io<'_>) -> Result<Input<'r>, Stop> {
+    let failed = |io: &mut Io<'_>, name: &[u8], error: &std::io::Error| {
+        say!(
+            io.stderr,
+            "Can't open \"",
+            name,
+            "\" for reading, ",
+            strerror(error)
+        );
+        Stop(2)
+    };
+    let (mut file, name): (Option<std::fs::File>, &[u8]) = match path {
+        None | Some(b"-") => (None, b"stdin"),
+        Some(name) => match std::fs::File::open(opts::path(name)) {
+            Ok(file) => (Some(file), name),
+            Err(error) => return Err(failed(io, name, &error)),
+        },
+    };
+    let mut first = vec![0; READ];
+    let length = loop {
+        let read = match file.as_mut() {
+            Some(file) => file.read(&mut first),
+            None => io.stdin.read(&mut first),
+        };
+        match read {
+            Ok(length) => break length,
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+            // read_input takes what stdin gave before an error too.
+            Err(_) if file.is_none() => break 0,
+            Err(error) => return Err(failed(io, name, &error)),
+        }
+    };
+    first.truncate(length);
+    Ok(Input { file, first, name })
+}
+
 /// `-content`'s bytes.
 pub fn content_file(file: &[u8], io: &mut Io<'_>) -> Result<Vec<u8>, Stop> {
     std::fs::read(opts::path(file)).map_err(|_| {
@@ -134,15 +218,16 @@ pub fn content_file(file: &[u8], io: &mut Io<'_>) -> Result<Vec<u8>, Stop> {
 }
 
 /// The message the first element of `bytes` holds: the oracle reads one
-/// element and ignores what follows it.
-pub fn first_message(bytes: &[u8]) -> Result<ContentInfo, oxi_ssl::cms::Error> {
-    match ContentInfo::from_ber(bytes) {
-        Ok(message) => Ok(message),
-        Err(error) => match element_length(bytes) {
-            Some(length) if length < bytes.len() => ContentInfo::from_ber(&bytes[..length]),
-            _ => Err(error),
-        },
+/// element and ignores what follows it. The input is in memory already, so
+/// its length is the only bound on it; the library's bounds on nesting and
+/// on counts stay.
+pub fn first_message(mut bytes: Vec<u8>) -> Result<ContentInfo, oxi_ssl::cms::Error> {
+    let limits = Limits::default().with_max_len(bytes.len());
+    match element_length(&bytes) {
+        Some(length) if length < bytes.len() => bytes.truncate(length),
+        _ => {}
     }
+    ContentInfo::from_vec_with(bytes, &limits)
 }
 
 /// The length of the first BER element of `bytes`, definite or not.
@@ -224,5 +309,20 @@ pub fn config(flavor: Flavor, file: &[u8], io: &mut Io<'_>) -> Result<(), Stop> 
             );
             Err(Stop(1))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use oxi_ssl::cms::{Content, ContentInfo, Limits};
+
+    use super::first_message;
+
+    #[test]
+    fn a_message_past_the_library_default_length_reads() {
+        let length = Limits::default().max_len + 1;
+        let message = ContentInfo::data(&vec![0x5a; length]);
+        let read = first_message(message.to_ber().to_vec()).expect("a message longer than 64 MiB");
+        assert!(matches!(read.content(), Content::Data(content) if content.len() == length));
     }
 }

@@ -42,4 +42,5 @@ oxi-ssl-cms/src/content_info.rs	decrypt	cms	the random key and RSA blinding it d
 oxi-ssl-cms/src/enveloped.rs	decrypt	cms	the random key and RSA blinding it draws reach select_key (cms.scan) and pkey's roots; rooting the whole decryption with the generator secret makes every heap read in it secret
 oxi-ssl-cms/src/encrypt.rs	build	cms	the content-encryption key, IVs, salts, padding, and ephemeral keys it draws reach symm's, hash's, and pkey's roots; rooting the whole builder with the generator secret makes every heap read in it secret
 oxi-ssl-cms/src/encrypt.rs	build_detached	cms	as build
+oxi-ssl-cms/src/encrypt.rs	stream	cms	as build, which it makes the key, IV, and recipients for
 oxi-ssl-cms/src/sign.rs	sign	cms	the signing randomness it draws reaches pkey's signers through x509; rooting the whole builder with the generator secret makes every heap read in it secret

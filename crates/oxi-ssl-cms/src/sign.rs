@@ -6,7 +6,7 @@ use alloc::boxed::Box;
 use alloc::vec::Vec;
 
 use oxi_ssl_asn1::{DateTime, ObjectIdentifier, Writer};
-use oxi_ssl_hash::Algorithm as Digest;
+use oxi_ssl_hash::{Algorithm as Digest, Hasher};
 use oxi_ssl_pkcs::{KeyAlgorithm, PrivateKey};
 use oxi_ssl_rand::Rng;
 use oxi_ssl_x509::{Certificate, CertificateRevocationList};
@@ -157,29 +157,36 @@ impl<'a> Signer<'a> {
             .ok_or(Error::UnsupportedAlgorithm)
     }
 
-    /// The SignerInfo over `content` of type `content_type`.
+    /// The digest algorithm identifier the signer writes: with NULL
+    /// parameters in PKCS #7.
+    fn digest_algorithm(&self, pkcs7: bool) -> Result<AlgorithmIdentifier, Error> {
+        let digest = self.chosen_digest()?;
+        let identifier =
+            AlgorithmIdentifier::for_digest(digest).ok_or(Error::UnsupportedAlgorithm)?;
+        Ok(if pkcs7 {
+            AlgorithmIdentifier::with_parameters(identifier.oid().clone(), alloc::vec![0x05, 0x00])
+        } else {
+            identifier
+        })
+    }
+
+    /// The SignerInfo over the content `source` gives, of type
+    /// `content_type`.
     fn sign(
         &self,
         content_type: &ObjectIdentifier,
-        content: &[u8],
+        source: Source<'_>,
         pkcs7: bool,
         randomness: Randomness<'_>,
     ) -> Result<SignerInfo, Error> {
         let digest = self.chosen_digest()?;
-        let mut digest_algorithm =
-            AlgorithmIdentifier::for_digest(digest).ok_or(Error::UnsupportedAlgorithm)?;
-        if pkcs7 {
-            digest_algorithm = AlgorithmIdentifier::with_parameters(
-                digest_algorithm.oid().clone(),
-                alloc::vec![0x05, 0x00],
-            );
-        }
+        let digest_algorithm = self.digest_algorithm(pkcs7)?;
         let signature_algorithm = algorithm::signature_algorithm(self.key, digest, self.padding)?;
         let sid = CertificateIdentifier::for_certificate(self.certificate, self.by_key_id)?;
         let signed = if self.attributes {
             Some(self.signed_attributes(
                 content_type,
-                content,
+                &source.digest(digest)?,
                 digest,
                 &digest_algorithm,
                 &signature_algorithm,
@@ -187,12 +194,16 @@ impl<'a> Signer<'a> {
         } else {
             None
         };
+        let der;
         let message = match &signed {
-            Some(attributes) => attributes.to_der(),
-            None => content.to_vec(),
+            Some(attributes) => {
+                der = attributes.to_der();
+                der.as_slice()
+            }
+            None => source.content()?,
         };
         let signature =
-            algorithm::sign(self.key, &signature_algorithm, digest, &message, randomness)?;
+            algorithm::sign(self.key, &signature_algorithm, digest, message, randomness)?;
         let unsigned = (!self.unsigned.is_empty()).then(|| Attributes::new(self.unsigned.clone()));
         Ok(SignerInfo::new(
             sid,
@@ -207,7 +218,7 @@ impl<'a> Signer<'a> {
     fn signed_attributes(
         &self,
         content_type: &ObjectIdentifier,
-        content: &[u8],
+        message_digest: &[u8],
         digest: Digest,
         digest_algorithm: &AlgorithmIdentifier,
         signature_algorithm: &AlgorithmIdentifier,
@@ -231,7 +242,7 @@ impl<'a> Signer<'a> {
         }
         attributes.push(Attribute::single(
             oid::MESSAGE_DIGEST,
-            attribute::message_digest_value(&algorithm::digest(digest, content)),
+            attribute::message_digest_value(message_digest),
         ));
         if self.signing_certificate {
             let (oid, value) = SigningCertificate::value_for(self.certificate, digest)?;
@@ -252,6 +263,40 @@ impl<'a> Signer<'a> {
             attributes.push(extra.clone());
         }
         Ok(attributes)
+    }
+}
+
+/// The content a signer signs: the content itself, or, for content that
+/// came in pieces, its digests and, when a signer signs without attributes,
+/// the pieces kept.
+#[derive(Clone, Copy)]
+enum Source<'c> {
+    Content(&'c [u8]),
+    Streamed {
+        digests: &'c [(Digest, Vec<u8>)],
+        content: Option<&'c [u8]>,
+    },
+}
+
+impl Source<'_> {
+    /// The content's digest under `digest`.
+    fn digest(self, digest: Digest) -> Result<Vec<u8>, Error> {
+        match self {
+            Self::Content(content) => Ok(algorithm::digest(digest, content)),
+            Self::Streamed { digests, .. } => digests
+                .iter()
+                .find(|(algorithm, _)| *algorithm == digest)
+                .map(|(_, value)| value.clone())
+                .ok_or(Error::UnsupportedAlgorithm),
+        }
+    }
+
+    /// The content itself, which a signature without attributes covers.
+    fn content(&self) -> Result<&[u8], Error> {
+        match self {
+            Self::Content(content) => Ok(content),
+            Self::Streamed { content, .. } => content.ok_or(Error::NoContent),
+        }
     }
 }
 
@@ -291,7 +336,7 @@ impl<'a> Signer<'a> {
 /// assert_eq!(signed.verify(&store, &options)?.content(), b"hello\n");
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct SignedDataBuilder<'a> {
     content_type: ObjectIdentifier,
     content: &'a [u8],
@@ -301,6 +346,22 @@ pub struct SignedDataBuilder<'a> {
     crls: Vec<CertificateRevocationList>,
     signer_certificates: bool,
     pkcs7: bool,
+}
+
+/// The content is left out, as a builder that encrypts leaves it out.
+impl core::fmt::Debug for SignedDataBuilder<'_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("SignedDataBuilder")
+            .field("content_type", &self.content_type)
+            .field("content", &crate::decrypt::Redacted)
+            .field("detached", &self.detached)
+            .field("signers", &self.signers)
+            .field("certificates", &self.certificates)
+            .field("crls", &self.crls)
+            .field("signer_certificates", &self.signer_certificates)
+            .field("pkcs7", &self.pkcs7)
+            .finish()
+    }
 }
 
 impl<'a> SignedDataBuilder<'a> {
@@ -380,16 +441,8 @@ impl<'a> SignedDataBuilder<'a> {
     /// cannot sign under its algorithm, and [`Error::Signing`] when `rng`
     /// fails.
     pub fn sign(&self, rng: &mut dyn Rng) -> Result<ContentInfo, Error> {
-        let mut signer_infos = Vec::with_capacity(self.signers.len());
-        for signer in &self.signers {
-            signer_infos.push(signer.sign(
-                &self.content_type,
-                self.content,
-                self.pkcs7,
-                Randomness::Drawn(&mut *rng),
-            )?);
-        }
-        self.assemble(signer_infos)
+        let signer_infos = self.signer_infos(Source::Content(self.content), Some(rng))?;
+        self.assemble(signer_infos, (!self.detached).then_some(self.content))
     }
 
     /// Signs deterministically: ML-DSA's and SLH-DSA's deterministic
@@ -401,22 +454,96 @@ impl<'a> SignedDataBuilder<'a> {
     /// generator's, and [`Error::UnsupportedKey`] for an RSA signer, whose
     /// private operation needs a generator for blinding.
     pub fn sign_deterministic(&self) -> Result<ContentInfo, Error> {
-        let signer_infos = self
-            .signers
-            .iter()
-            .map(|signer| {
-                signer.sign(
-                    &self.content_type,
-                    self.content,
-                    self.pkcs7,
-                    Randomness::Deterministic,
-                )
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        self.assemble(signer_infos)
+        let signer_infos = self.signer_infos(Source::Content(self.content), None)?;
+        self.assemble(signer_infos, (!self.detached).then_some(self.content))
     }
 
-    fn assemble(&self, signer_infos: Vec<SignerInfo>) -> Result<ContentInfo, Error> {
+    /// Starts signing content that comes in pieces, as `openssl cms -sign
+    /// -stream` reads it: [`SignedDataStream::update`] digests each piece
+    /// as it arrives, so the content is never held whole, and the message
+    /// is made without it, for the caller to write the content into. The
+    /// builder's own content and [`SignedDataBuilder::attached`] are not
+    /// used.
+    ///
+    /// ```
+    /// use oxi_ssl_asn1::DateTime;
+    /// use oxi_ssl_cms::{SignedDataBuilder, Signer, VerifyOptions};
+    /// use oxi_ssl_pkcs::PrivateKey;
+    /// use oxi_ssl_pkey::ed25519::SigningKey;
+    /// use oxi_ssl_x509::{
+    ///     Algorithm, AttributeValue, CertificateBuilder, Name, SerialNumber, TrustStore, Validity,
+    ///     name::attribute,
+    /// };
+    ///
+    /// let key = PrivateKey::from(SigningKey::from_seed(&[7; 32]));
+    /// let name = Name::from_attributes([(attribute::COMMON_NAME, AttributeValue::Utf8("signer".into()))]);
+    /// let validity = Validity::new(DateTime::new(2026, 1, 1, 0, 0, 0)?, DateTime::new(2036, 1, 1, 0, 0, 0)?);
+    /// let serial = SerialNumber::from_unsigned(&[1])?;
+    /// let certificate = CertificateBuilder::new(serial, name.clone(), validity, name, &key.public_key())
+    ///     .sign_deterministic(&key, Algorithm::for_key(key.algorithm(), None).expect("Ed25519"))?;
+    ///
+    /// let builder = SignedDataBuilder::new(&[]).signer(Signer::new(&certificate, &key)?);
+    /// let mut stream = builder.stream()?;
+    /// stream.update(b"hello, ");
+    /// stream.update(b"world\n");
+    /// let message = stream.sign_deterministic()?;
+    ///
+    /// let mut store = TrustStore::new();
+    /// store.add(certificate);
+    /// let mut options = VerifyOptions::new(DateTime::new(2027, 1, 1, 0, 0, 0)?);
+    /// options.content = Some(b"hello, world\n");
+    /// let signed = message.signed_data().expect("SignedData");
+    /// assert!(signed.verify(&store, &options).is_ok());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`Error::UnsupportedAlgorithm`] for a digest or key CMS does not
+    /// sign with here, and [`Error::NoSubjectKeyIdentifier`] for a `-keyid`
+    /// signer whose certificate has none: what would stop a signer is
+    /// found before the content comes.
+    pub fn stream(&self) -> Result<SignedDataStream<'_, 'a>, Error> {
+        let mut digests: Vec<(Digest, Hasher)> = Vec::new();
+        for signer in &self.signers {
+            let digest = signer.chosen_digest()?;
+            // What can stop a signer is found now, before any content goes
+            // past: its identifier and its signature algorithm.
+            CertificateIdentifier::for_certificate(signer.certificate, signer.by_key_id)?;
+            algorithm::signature_algorithm(signer.key, digest, signer.padding)?;
+            if !digests.iter().any(|(algorithm, _)| *algorithm == digest) {
+                digests.push((digest, Hasher::new(digest)));
+            }
+        }
+        let whole = self.signers.iter().any(|signer| !signer.attributes);
+        Ok(SignedDataStream {
+            builder: self,
+            digests,
+            content: whole.then(Vec::new),
+        })
+    }
+
+    /// Each signer's SignerInfo over the content `source` gives, drawing
+    /// from `rng`, or deterministically without one.
+    fn signer_infos(
+        &self,
+        source: Source<'_>,
+        mut rng: Option<&mut dyn Rng>,
+    ) -> Result<Vec<SignerInfo>, Error> {
+        let mut signer_infos = Vec::with_capacity(self.signers.len());
+        for signer in &self.signers {
+            let randomness = match rng.as_mut() {
+                Some(rng) => Randomness::Drawn(&mut **rng),
+                None => Randomness::Deterministic,
+            };
+            signer_infos.push(signer.sign(&self.content_type, source, self.pkcs7, randomness)?);
+        }
+        Ok(signer_infos)
+    }
+
+    /// The certificates the message carries: the signers', unless
+    /// `-nocerts`, then the others, each once.
+    fn carried_certificates(&self) -> Vec<Certificate> {
         let mut certificates: Vec<Certificate> = Vec::new();
         let signer_certificates = self
             .signers
@@ -428,19 +555,130 @@ impl<'a> SignedDataBuilder<'a> {
                 certificates.push(certificate.clone());
             }
         }
+        certificates
+    }
+
+    /// The message of `signer_infos`, carrying `content` if any.
+    fn assemble(
+        &self,
+        signer_infos: Vec<SignerInfo>,
+        content: Option<&[u8]>,
+    ) -> Result<ContentInfo, Error> {
         let digest_algorithms = signer_infos
             .iter()
             .map(|signer| signer.digest_algorithm().clone())
             .collect();
-        let content = (!self.detached).then(|| self.content.to_vec());
         let signed = SignedData::assemble(
             digest_algorithms,
-            EncapsulatedContentInfo::new(self.content_type.clone(), content),
-            choices(certificates),
+            EncapsulatedContentInfo::new(self.content_type.clone(), content.map(<[u8]>::to_vec)),
+            choices(self.carried_certificates()),
             crl_choices(self.crls.clone()),
             signer_infos,
+            false,
         );
         finish(&signed)
+    }
+}
+
+/// A [`SignedDataBuilder`]'s signature over content that comes in pieces
+/// ([`SignedDataBuilder::stream`]).
+///
+/// A signer without attributes signs the content itself rather than a
+/// digest of it (RFC 5652 section 5.4), so with one among the signers the
+/// pieces are kept until it signs.
+pub struct SignedDataStream<'b, 'a> {
+    builder: &'b SignedDataBuilder<'a>,
+    digests: Vec<(Digest, Hasher)>,
+    content: Option<Vec<u8>>,
+}
+
+impl SignedDataStream<'_, '_> {
+    /// Digests the next piece of the content.
+    pub fn update(&mut self, piece: &[u8]) {
+        for (_, hasher) in &mut self.digests {
+            hasher.update(piece);
+        }
+        if let Some(content) = &mut self.content {
+            content.extend_from_slice(piece);
+        }
+    }
+
+    /// The message as it is before anyone signs: no content and no
+    /// SignerInfo, but the version and digest algorithms the signers give
+    /// it, so everything the signed message holds before its content. A
+    /// writer that streams the content writes that part from this message.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::UnsupportedAlgorithm`] for a digest CMS does not sign with
+    /// here.
+    pub fn unsigned(&self) -> Result<ContentInfo, Error> {
+        let builder = self.builder;
+        let digest_algorithms = builder
+            .signers
+            .iter()
+            .map(|signer| signer.digest_algorithm(builder.pkcs7))
+            .collect::<Result<Vec<_>, _>>()?;
+        let signed = SignedData::assemble(
+            digest_algorithms,
+            EncapsulatedContentInfo::new(builder.content_type.clone(), None),
+            choices(builder.carried_certificates()),
+            crl_choices(builder.crls.clone()),
+            Vec::new(),
+            builder.signers.iter().any(|signer| signer.by_key_id),
+        );
+        finish(&signed)
+    }
+
+    /// Signs the content the pieces made, drawing from `rng`, and writes
+    /// the message without it.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`SignedDataBuilder::sign`].
+    pub fn sign(self, rng: &mut dyn Rng) -> Result<ContentInfo, Error> {
+        self.sign_with(Some(rng))
+    }
+
+    /// Signs deterministically, as [`SignedDataBuilder::sign_deterministic`]
+    /// does, and writes the message without the content.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`SignedDataBuilder::sign_deterministic`].
+    pub fn sign_deterministic(self) -> Result<ContentInfo, Error> {
+        self.sign_with(None)
+    }
+
+    fn sign_with(self, rng: Option<&mut dyn Rng>) -> Result<ContentInfo, Error> {
+        let digests: Vec<(Digest, Vec<u8>)> = self
+            .digests
+            .into_iter()
+            .map(|(algorithm, mut hasher)| (algorithm, algorithm::finish(algorithm, &mut hasher)))
+            .collect();
+        let source = Source::Streamed {
+            digests: &digests,
+            content: self.content.as_deref(),
+        };
+        let signer_infos = self.builder.signer_infos(source, rng)?;
+        self.builder.assemble(signer_infos, None)
+    }
+}
+
+impl core::fmt::Debug for SignedDataStream<'_, '_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("SignedDataStream")
+            .field("builder", self.builder)
+            .field(
+                "digests",
+                &self
+                    .digests
+                    .iter()
+                    .map(|(digest, _)| *digest)
+                    .collect::<Vec<_>>(),
+            )
+            .field("content", &self.content.as_ref().map(Vec::len))
+            .finish()
     }
 }
 
@@ -493,7 +731,92 @@ impl ContentInfo {
             choices(certificates.to_vec()),
             crl_choices(crls.to_vec()),
             Vec::new(),
+            false,
         );
         finish(&signed)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use oxi_ssl_asn1::DateTime;
+    use oxi_ssl_pkcs::PrivateKey;
+    use oxi_ssl_pkey::ed25519::SigningKey;
+    use oxi_ssl_x509::{
+        Algorithm, AttributeValue, Certificate, CertificateBuilder, Name, SerialNumber, TrustStore,
+        Validity, name::attribute,
+    };
+
+    use crate::{SignedDataBuilder, Signer, VerifyOptions};
+
+    fn signer_parts() -> (Certificate, PrivateKey) {
+        let key = PrivateKey::from(SigningKey::from_seed(&[7; 32]));
+        let name = Name::from_attributes([(
+            attribute::COMMON_NAME,
+            AttributeValue::Utf8("signer".into()),
+        )]);
+        let validity = Validity::new(
+            DateTime::new(2026, 1, 1, 0, 0, 0).expect("time"),
+            DateTime::new(2036, 1, 1, 0, 0, 0).expect("time"),
+        );
+        let serial = SerialNumber::from_unsigned(&[1]).expect("serial");
+        let certificate =
+            CertificateBuilder::new(serial, name.clone(), validity, name, &key.public_key())
+                .sign_deterministic(
+                    &key,
+                    Algorithm::for_key(key.algorithm(), None).expect("Ed25519"),
+                )
+                .expect("certificate");
+        (certificate, key)
+    }
+
+    #[test]
+    fn content_signed_in_pieces_is_the_content_signed_whole() {
+        let (certificate, key) = signer_parts();
+        let content: Vec<u8> = (0..10_000u32).map(|at| (at * 31) as u8).collect();
+        let time = DateTime::new(2026, 12, 6, 12, 0, 0).expect("time");
+        let with_attributes = Signer::new(&certificate, &key)
+            .expect("signer")
+            .signing_time(time);
+        let without = Signer::new(&certificate, &key)
+            .expect("signer")
+            .no_attributes();
+        let by_key_id =
+            SignedDataBuilder::new(&content).signer(without.clone().subject_key_identifier());
+        assert_eq!(
+            by_key_id.stream().err(),
+            Some(crate::Error::NoSubjectKeyIdentifier),
+            "found before the content comes"
+        );
+        for signers in [
+            vec![with_attributes.clone()],
+            vec![without.clone()],
+            vec![with_attributes, without],
+        ] {
+            let builder = signers
+                .iter()
+                .fold(SignedDataBuilder::new(&content), |builder, signer| {
+                    builder.signer(signer.clone())
+                });
+            let whole = builder.sign_deterministic().expect("signs whole");
+            let mut stream = builder.stream().expect("starts");
+            let unsigned = stream.unsigned().expect("the message before signing");
+            for piece in content.chunks(4093) {
+                stream.update(piece);
+            }
+            let streamed = stream.sign_deterministic().expect("signs");
+            assert_eq!(streamed.to_ber(), whole.to_ber());
+            let (unsigned, whole) = (
+                unsigned.signed_data().expect("SignedData"),
+                whole.signed_data().expect("SignedData"),
+            );
+            assert_eq!(unsigned.version(), whole.version());
+            assert_eq!(unsigned.digest_algorithms(), whole.digest_algorithms());
+            let mut store = TrustStore::new();
+            store.add(certificate.clone());
+            let mut options = VerifyOptions::new(DateTime::new(2027, 1, 1, 0, 0, 0).expect("time"));
+            options.content = Some(&content);
+            assert!(whole.verify(&store, &options).is_ok());
+        }
     }
 }

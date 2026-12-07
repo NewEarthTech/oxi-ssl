@@ -17,8 +17,8 @@ use oxi_ssl_asn1::{ObjectIdentifier, Tag, Writer};
 use oxi_ssl_hash::{Digest, Sha1};
 use oxi_ssl_rand::Rng;
 use oxi_ssl_symm::{
-    Aead, Aes, Aes128, Aes192, Aes256, AesCcm, AesGcm, AesKw, AesKwp, ChaCha20Poly1305, DesEde3,
-    Padding, cbc_decrypt, cbc_encrypt,
+    Aead, Aes, Aes128, Aes192, Aes256, AesCcm, AesGcm, AesKw, AesKwp, CbcEncryptor,
+    ChaCha20Poly1305, DesEde3, Padding, cbc_decrypt, cbc_encrypt,
 };
 use subtle::{Choice, ConstantTimeEq, ConstantTimeGreater};
 use zeroize::{Zeroize, Zeroizing};
@@ -362,6 +362,36 @@ impl ContentCipher {
         }
     }
 
+    /// An encryptor of content that comes in pieces, under `key` and
+    /// `parameters`, with `aad` for an authenticated cipher.
+    pub(crate) fn encryptor(
+        self,
+        key: &[u8],
+        parameters: &Parameters,
+        aad: &[u8],
+    ) -> Result<Encryptor, Error> {
+        let iv = parameters.iv.as_slice();
+        Ok(match self.row().mode {
+            Mode::Cbc(16) => {
+                let iv: &[u8; 16] = iv.try_into().map_err(|_| Error::InvalidParameters)?;
+                let cipher = Aes::new(key).map_err(|_| Error::InvalidKeyLength)?;
+                Encryptor::Aes(CbcEncryptor::new(cipher, iv, Padding::Pkcs7))
+            }
+            Mode::Cbc(_) => {
+                let iv: &[u8; 8] = iv.try_into().map_err(|_| Error::InvalidParameters)?;
+                let cipher = DesEde3::new(key.try_into().map_err(|_| Error::InvalidKeyLength)?);
+                Encryptor::Des(CbcEncryptor::new(cipher, iv, Padding::Pkcs7))
+            }
+            _ => Encryptor::Whole {
+                cipher: self,
+                key: Zeroizing::new(key.to_vec()),
+                parameters: parameters.clone(),
+                aad: aad.to_vec(),
+                plaintext: Zeroizing::new(Vec::new()),
+            },
+        })
+    }
+
     /// Decrypts `ciphertext` under `key` and `parameters`, checking `tag`
     /// over `aad` for an authenticated cipher. The padding and the tag are
     /// checked in constant time in oxi-ssl-symm; a failure of either is
@@ -396,6 +426,68 @@ impl ContentCipher {
         match self.row().mode {
             Mode::Cbc(block) => Some(block),
             _ => None,
+        }
+    }
+}
+
+/// A content cipher encrypting content that comes in pieces: CBC as the
+/// pieces come, and an authenticated cipher, which oxi-ssl-symm seals in
+/// one call, over the pieces kept until the end.
+pub(crate) enum Encryptor {
+    Aes(CbcEncryptor<Aes>),
+    Des(CbcEncryptor<DesEde3, 8>),
+    Whole {
+        cipher: ContentCipher,
+        key: Zeroizing<Vec<u8>>,
+        parameters: Parameters,
+        aad: Vec<u8>,
+        plaintext: Zeroizing<Vec<u8>>,
+    },
+}
+
+impl Encryptor {
+    /// Encrypts the next piece, appending the ciphertext it completes.
+    pub(crate) fn update(&mut self, plaintext: &[u8], ciphertext: &mut Vec<u8>) {
+        match self {
+            Self::Aes(cbc) => cbc.update(plaintext, ciphertext),
+            Self::Des(cbc) => cbc.update(plaintext, ciphertext),
+            Self::Whole {
+                plaintext: kept, ..
+            } => kept.extend_from_slice(plaintext),
+        }
+    }
+
+    /// Appends the rest of the ciphertext and returns the tag, which is
+    /// empty for CBC.
+    pub(crate) fn finish(self, ciphertext: &mut Vec<u8>) -> Result<Vec<u8>, Error> {
+        match self {
+            Self::Aes(cbc) => cbc.finish(ciphertext).map_err(Error::Symm)?,
+            Self::Des(cbc) => cbc.finish(ciphertext).map_err(Error::Symm)?,
+            Self::Whole {
+                cipher,
+                key,
+                parameters,
+                aad,
+                plaintext,
+            } => {
+                let (sealed, tag) = cipher.encrypt(&key, &parameters, &aad, &plaintext)?;
+                ciphertext.extend_from_slice(&sealed);
+                return Ok(tag);
+            }
+        }
+        Ok(Vec::new())
+    }
+}
+
+impl core::fmt::Debug for Encryptor {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Aes(_) => f.write_str("Encryptor::Aes(..)"),
+            Self::Des(_) => f.write_str("Encryptor::Des(..)"),
+            Self::Whole { cipher, .. } => f
+                .debug_struct("Encryptor::Whole")
+                .field("cipher", cipher)
+                .finish_non_exhaustive(),
         }
     }
 }
@@ -437,7 +529,11 @@ fn cbc_open(key: &[u8], iv: &[u8], ciphertext: &[u8]) -> Result<Vec<u8>, oxi_ssl
     let (valid, pad) = padding_of(&plain[plain.len() - 1]);
     let len =
         release_padding(valid, pad, ciphertext.len()).ok_or(oxi_ssl_symm::Error::InvalidPadding)?;
-    Ok(plain.as_flattened()[..len].to_vec())
+    // The content is the blocks' bytes without the padding, given back
+    // where they were decrypted rather than copied.
+    let mut content = core::mem::take(&mut *plain).into_flattened();
+    content.truncate(len);
+    Ok(content)
 }
 
 /// Whether `block` ends in PKCS #7 padding, and the padding's length: its

@@ -44,7 +44,8 @@
 #   enc/smime/       `openssl smime -encrypt` (PKCS #7) messages
 #   enc/crafted/     messages the Python below edits from enc/: changed
 #                    ciphertext, tags, wrapped keys and KEM ciphertexts,
-#                    parameters, and the ciphertext left out
+#                    parameters, an OAEP key of the wrong length, and the
+#                    ciphertext left out
 #   print/           the text `cms -cmsout -print` writes for messages of
 #                    every content type and recipient kind, named after
 #                    each message's path with / as _
@@ -58,8 +59,9 @@
 #                    sign/ED25519/attached.der and signs again with
 #                    `pkeyutl -rawin`: attributes against RFC 5652 section
 #                    11, a changed signature, changed content, attributes
-#                    sent in BER and unsorted, and the SignerInfos left
-#                    empty
+#                    sent in BER and unsorted, a signing-certificate
+#                    attribute that names the signer second, and the
+#                    SignerInfos left empty
 #   sign-refused.tsv each signing run the oracle refuses: the file it would
 #                    have written, the arguments, and the first error reason
 #   verdicts.tsv     one line per `openssl cms -verify` run, tab-separated:
@@ -536,9 +538,9 @@ INPUT=$top/inputs/big.txt CMD=smime enc "$d/stream.der" -outform DER -stream "$c
 # Crafted encryption messages: one field of an oracle message changed, so
 # that each decryption check has a message that fails it.
 mkdir -p "$n/crafted"
-python3 -I - "$n" <<'PY' >> manifest.tsv
-import os, sys
-top = sys.argv[1]
+python3 -I - "$n" "$oracle" "$top/certs/RSA.pem" <<'PY' >> manifest.tsv
+import os, subprocess, sys
+top, oracle, rsa = sys.argv[1:]
 
 def header(b, i):
     i += 1
@@ -643,6 +645,12 @@ flip_key('aes-256-cbc/kek.der', RIS + (0, 3), 0, ('kek-key', 'the first byte of 
 flip_key('aes-256-cbc/pwri.der', RIS + (0, 3), 0, ('pwri-key', 'the first byte of the wrapped key changed'))
 flip_key('aes-256-cbc/kem.der', RIS + (0, 1, 3), 0, ('kem-ciphertext', 'the first byte of the KEM ciphertext changed'))
 flip_key('aes-256-cbc/kem.der', RIS + (0, 1, 7), 0, ('kem-key', 'the first byte of the wrapped key changed'))
+# An OAEP recipient whose key decrypts to 15 bytes, not the 32 AES-256
+# takes: the countermeasure's random key must hide the length.
+m = load('aes-256-cbc/oaep.der')
+short = subprocess.run([oracle, 'pkeyutl', '-encrypt', '-certin', '-inkey', rsa, '-pkeyopt', 'rsa_padding_mode:oaep'],
+                       input=bytes(range(15)), capture_output=True, check=True).stdout
+write('oaep-short-key', replace(m, RIS + (0,), 3, tlv(0x04, short)), 'enc/aes-256-cbc/oaep.der with a 15-byte key encrypted in place of the content key')
 m = load('aes-256-cbc/kari.der')
 point = contents(m, RIS + (0, 1, 0, 1))
 write('kari-point', replace(m, RIS + (0, 1, 0), 1, tlv(0x03, flip(point, 20))), 'enc/aes-256-cbc/kari.der with a byte of the ephemeral public key changed')
@@ -810,6 +818,21 @@ def wrong_hash(a):
 resign('cades-wrong-hash', [wrong_hash(a) for a in cades_attrs], start=cades_base, source='cades',
        note='the first byte of the signingCertificateV2 certificate hash changed')
 
+def second_id(a):
+    """The signingCertificateV2 attribute with an ESSCertIDv2 of another
+    certificate before the signer's: only the first counts (RFC 5035
+    section 5.4)."""
+    if not has(a, SC):
+        return a
+    first = at(a, (0, 1, 0, 0, 0))
+    signer = a[first[0]:first[2]]
+    i = signer.index(bytes.fromhex('0440')) + 2
+    other = signer[:i] + bytes([signer[i] ^ 0x01]) + signer[i + 1:]
+    return replace(a, (0, 1, 0), 0, tlv(0x30, other + signer))
+
+resign('cades-second', [second_id(a) for a in cades_attrs], start=cades_base, source='cades',
+       note='a signingCertificateV2 naming another certificate before the signer\'s')
+
 def flip(name, index, note):
     b = bytearray(base)
     b[index] ^= 0x01
@@ -878,6 +901,7 @@ verify sign/ED25519/attached.der -CAfile certs/ca.pem -attime $at -no_attr_verif
 verify sign/ED25519/attached.der -CAfile certs/ca.pem -attime $at -no_content_verify -content inputs/bad.txt
 verify sign/ED25519/cades.der -CAfile certs/ca.pem -attime $at -cades
 verify crafted/cades-wrong-hash.der -CAfile certs/ca.pem -attime $at -cades
+verify crafted/cades-second.der -CAfile certs/ca.pem -attime $at -cades
 verify sign/ED25519/attached.der -CAfile certs/ca.pem -attime $at -cades
 verify sign/P-256/cades-sha512.der -CAfile certs/ca.pem -attime $at -cades
 verify sign/ED25519/detached.der -CAfile certs/ca.pem -attime $at

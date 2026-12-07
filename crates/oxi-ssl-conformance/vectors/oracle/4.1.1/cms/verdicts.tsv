@@ -1367,6 +1367,7 @@ sign/ED25519/attached.der	-CAfile certs/ca.pem -attime 1780272000 -no_attr_verif
 sign/ED25519/attached.der	-CAfile certs/ca.pem -attime 1780272000 -no_content_verify -content inputs/bad.txt	OK
 sign/ED25519/cades.der	-CAfile certs/ca.pem -attime 1780272000 -cades	OK
 crafted/cades-wrong-hash.der	-CAfile certs/ca.pem -attime 1780272000 -cades	FAIL	ess cert id not found
+crafted/cades-second.der	-CAfile certs/ca.pem -attime 1780272000 -cades	FAIL	ess cert id not found
 sign/ED25519/attached.der	-CAfile certs/ca.pem -attime 1780272000 -cades	FAIL	missing signing certificate attribute
 sign/P-256/cades-sha512.der	-CAfile certs/ca.pem -attime 1780272000 -cades	FAIL	certificate verify error: Verify error: unable to get local issuer certificate
 sign/ED25519/detached.der	-CAfile certs/ca.pem -attime 1780272000	FAIL	no content
@@ -1407,6 +1408,9 @@ crafted/bad-content.der	-noverify -nosigs	OK
 crafted/bad-signature.der	-CAfile certs/ca.pem -attime 1780272000	FAIL	provider signature failure: ED25519 digest_verify: | EVP lib | verification failure
 crafted/bad-signature.der	-noverify -no_attr_verify	OK
 crafted/bad-signature.der	-noverify -nosigs	OK
+crafted/cades-second.der	-CAfile certs/ca.pem -attime 1780272000	OK
+crafted/cades-second.der	-noverify -no_attr_verify	OK
+crafted/cades-second.der	-noverify -nosigs	OK
 crafted/cades-wrong-hash.der	-CAfile certs/ca.pem -attime 1780272000	OK
 crafted/cades-wrong-hash.der	-noverify -no_attr_verify	OK
 crafted/cades-wrong-hash.der	-noverify -nosigs	OK

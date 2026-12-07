@@ -33,15 +33,17 @@
 //! options the X.509 library has no setting for.
 
 mod load;
+mod sink;
 mod spec;
 mod stream;
 mod symmetric;
+mod write;
 
 use oxi_ssl::asn1::{DateTime, ObjectIdentifier};
 use oxi_ssl::cms::{
-    AgreementKdf, Content, ContentCipher, ContentFailure, ContentInfo, DecryptOptions,
-    DecryptionKey, DigestedData, EnvelopedDataBuilder, Error as CmsError, KeyTransportPadding,
-    KeyWrap, Recipient, SignedDataBuilder, Signer, VerifyOptions,
+    AgreementKdf, CertificateIdentifier, Content, ContentCipher, ContentFailure, ContentInfo,
+    DecryptOptions, DecryptionKey, DigestedData, EnvelopedDataBuilder, Error as CmsError,
+    KeyTransportPadding, KeyWrap, Recipient, SignedDataBuilder, Signer, VerifyOptions,
 };
 use oxi_ssl::hash::Algorithm as Digest;
 use oxi_ssl::pkcs::{KeyAlgorithm, PrivateKey};
@@ -247,7 +249,7 @@ enum ContentCipherChoice {
 /// The message the first element of `bytes` holds, as the commands read a
 /// DER file: what follows it is ignored.
 pub(super) fn message(bytes: &[u8]) -> Option<ContentInfo> {
-    load::first_message(bytes).ok()
+    load::first_message(bytes.to_vec()).ok()
 }
 
 /// Runs `cms`.
@@ -778,7 +780,7 @@ fn execute(request: &Request<'_>, io: &mut Io<'_>) -> Result<(), Stop> {
     for file in &request.certfiles {
         inputs
             .extra
-            .extend(load::certificates(file, "extra certificates", io).map_err(|_| Stop(2))?);
+            .extend(load::extra_certificates(file, io).map_err(|_| Stop(2))?);
     }
     if operation == Operation::Decrypt {
         if let Some(file) = request.recip_file {
@@ -832,20 +834,6 @@ fn unsupported(request: &Request<'_>, operation: Operation, io: &mut Io<'_>) -> 
     }
 }
 
-/// The content to sign or encrypt: the input as read, in canonical form
-/// unless `-binary`, with the `text/plain` header first under `-text`.
-fn content(request: &Request<'_>, raw: &[u8]) -> Vec<u8> {
-    if request.binary {
-        return raw.to_vec();
-    }
-    let mut content = Vec::new();
-    if request.text {
-        content.extend_from_slice(mime::TEXT_HEADER);
-    }
-    content.extend_from_slice(&mime::canonical(raw, request.asciicrlf));
-    content
-}
-
 /// The envelope headers the command line gave.
 fn envelope<'a>(request: &Request<'a>) -> Envelope<'a> {
     Envelope {
@@ -872,41 +860,19 @@ fn smime_type(message: &ContentInfo) -> Option<&'static str> {
     }
 }
 
-/// The bytes of `message` as written: DER, or with `stream` OpenSSL's
-/// indefinite-length form.
-fn encoding(message: &ContentInfo, stream: bool) -> Result<Vec<u8>, CmsError> {
-    let der = message.to_der()?;
-    Ok(if stream {
-        stream::indefinite(&der)
-    } else {
-        der
-    })
-}
-
-/// Writes `message` in the output format.
+/// Writes `message`, read or made, in the output format: DER again, or
+/// with `stream` OpenSSL's indefinite-length form.
 fn write_message(
     request: &Request<'_>,
     message: &ContentInfo,
     stream: bool,
     io: &mut Io<'_>,
 ) -> Result<(), Stop> {
-    let bytes = encoding(message, stream).map_err(|error| {
+    let der = message.to_der().map_err(|error| {
         cms_reason(io, &error);
         Stop(3)
     })?;
-    let out = match request.outform {
-        MailFormat::Der => bytes,
-        MailFormat::Pem => oxi_ssl::pem::encode(request.flavor.label(), &bytes)
-            .as_bytes()
-            .to_vec(),
-        MailFormat::Smime => mime::write_part(
-            &envelope(request),
-            request.flavor.types(),
-            smime_type(message),
-            &bytes,
-        ),
-    };
-    emit(request, &out, io)
+    write::write_der(request, &der, smime_type(message), stream, io)
 }
 
 /// Opens the output and writes `bytes` to it.
@@ -993,7 +959,12 @@ fn signing_time() -> Result<DateTime, Stop> {
 
 fn sign(request: &Request<'_>, inputs: &Inputs, io: &mut Io<'_>) -> Result<(), Stop> {
     let flavor = request.flavor;
-    let raw = load::read_input(request.input, io)?;
+    // The input is opened, or read whole, first, as the oracle does.
+    let (raw, input) = if request.stream {
+        (Vec::new(), Some(load::open_input(request.input, io)?))
+    } else {
+        (load::read_input(request.input, io)?, None)
+    };
     let mut loaded: Vec<(Certificate, PrivateKey, SignerOptions, &[u8])> = Vec::new();
     for files in &request.signers {
         let certificate_file = files.certificate.unwrap_or_default();
@@ -1021,6 +992,17 @@ fn sign(request: &Request<'_>, inputs: &Inputs, io: &mut Io<'_>) -> Result<(), S
             reason(io, "PKCS7", "signing not supported for this key type", "");
             return Err(Stop(3));
         }
+        if request.keyid
+            && let Err(error) = CertificateIdentifier::for_certificate(&certificate, true)
+        {
+            say!(
+                io.stderr,
+                "Error adding SignerInfo with key from ",
+                key_file
+            );
+            cms_reason(io, &error);
+            return Err(Stop(3));
+        }
         let options = match signer_options(&files.keyopts) {
             Ok(options) => options,
             Err(keyopt) => {
@@ -1035,10 +1017,9 @@ fn sign(request: &Request<'_>, inputs: &Inputs, io: &mut Io<'_>) -> Result<(), S
         };
         loaded.push((certificate, key, options, key_file));
     }
-    let content = content(request, &raw);
     let attached = request.nodetach || (request.stream && request.outform != MailFormat::Smime);
     let time = signing_time()?;
-    let mut builder = SignedDataBuilder::new(&content);
+    let mut builder = SignedDataBuilder::new(&[]);
     if flavor == Flavor::Smime {
         builder = builder.pkcs7();
     }
@@ -1087,29 +1068,97 @@ fn sign(request: &Request<'_>, inputs: &Inputs, io: &mut Io<'_>) -> Result<(), S
         deterministic &= fixed;
         builder = builder.signer(signer);
     }
-    let signed = if deterministic {
-        builder.sign_deterministic()
-    } else {
-        builder.sign(&mut SystemRng)
+    let mut stream = builder
+        .stream()
+        .map_err(|error| write::creation_failed(&error, io))?;
+    let multipart = request.outform == MailFormat::Smime && !attached;
+    let Some(input) = input else {
+        let content = write::content(request, &raw);
+        stream.update(&content);
+        let message = signed(stream, deterministic, io)?;
+        return if multipart {
+            write_multipart(request, &micalg(&message), io, |out, io| {
+                out.raw(request, &content, io.stdout, io.stderr)?;
+                Ok(message)
+            })
+        } else if attached {
+            write::write_framed(request, &message, &content, io)
+        } else {
+            write::write_der(request, message.to_ber(), smime_type(&message), false, io)
+        };
     };
-    let message = signed.map_err(|error| {
-        say!(io.stderr, "Error creating CMS structure");
-        cms_reason(io, &error);
-        Stop(3)
-    })?;
-    if request.outform == MailFormat::Smime && !attached {
-        let der = message.to_der().map_err(|_| Stop(3))?;
-        let text = mime::write_signed(
-            &envelope(request),
-            flavor.types(),
-            &micalg(&message),
-            &boundary()?,
-            &content,
-            &der,
-        );
-        return emit(request, &text, io);
+    let unsigned = stream
+        .unsigned()
+        .map_err(|error| write::creation_failed(&error, io))?;
+    if multipart {
+        return write_multipart(request, &micalg(&unsigned), io, |out, io| {
+            let stdout = &mut *io.stdout;
+            write::content_pieces(request, input, &mut io.stdin, io.stderr, |piece, stderr| {
+                stream.update(piece);
+                out.raw(request, piece, stdout, stderr)
+            })?;
+            signed(stream, deterministic, io)
+        });
     }
-    write_message(request, &message, request.stream, io)
+    let before = stream::streamed(unsigned.to_ber()).ok_or(Stop(3))?;
+    let kind = if loaded.is_empty() {
+        "certs-only"
+    } else {
+        "signed-data"
+    };
+    let mut out = write::MessageOut::open(request, Some(kind), io.stdout, io.stderr)?;
+    out.write(request, &before.head, io.stdout, io.stderr)?;
+    let stdout = &mut *io.stdout;
+    write::content_pieces(request, input, &mut io.stdin, io.stderr, |piece, stderr| {
+        stream.update(piece);
+        write::segment(&mut out, request, piece, stdout, stderr)
+    })?;
+    let message = signed(stream, deterministic, io)?;
+    let after = stream::streamed(message.to_ber()).ok_or(Stop(3))?;
+    if after.head != before.head {
+        say!(io.stderr, "Error creating CMS structure");
+        return Err(Stop(3));
+    }
+    out.write(request, &after.tail, io.stdout, io.stderr)?;
+    out.close(request, io.stdout, io.stderr)
+}
+
+/// The signers' signature over the content that went past, deterministic
+/// when the keys allow, and the message without the content.
+fn signed(
+    stream: oxi_ssl::cms::SignedDataStream<'_, '_>,
+    deterministic: bool,
+    io: &mut Io<'_>,
+) -> Result<ContentInfo, Stop> {
+    let signed = if deterministic {
+        stream.sign_deterministic()
+    } else {
+        stream.sign(&mut SystemRng)
+    };
+    signed.map_err(|error| write::creation_failed(&error, io))
+}
+
+/// Writes a `multipart/signed` message: its headers, the content `sign`
+/// writes and the detached signature it makes, and the rest.
+fn write_multipart(
+    request: &Request<'_>,
+    micalg: &str,
+    io: &mut Io<'_>,
+    sign: impl FnOnce(&mut write::MessageOut<'_>, &mut Io<'_>) -> Result<ContentInfo, Stop>,
+) -> Result<(), Stop> {
+    let [head, middle, end] = mime::signed_parts(
+        &envelope(request),
+        request.flavor.types(),
+        micalg,
+        &boundary()?,
+    );
+    let mut out = write::MessageOut::text(request, io.stderr)?;
+    out.raw(request, &head, io.stdout, io.stderr)?;
+    let message = sign(&mut out, io)?;
+    out.raw(request, &middle, io.stdout, io.stderr)?;
+    out.base64(request, message.to_ber(), io.stdout, io.stderr)?;
+    out.raw(request, &end, io.stdout, io.stderr)?;
+    out.close(request, io.stdout, io.stderr)
 }
 
 /// The padding a recipient's `-keyopt`s ask for, and its KDF.
@@ -1175,7 +1224,12 @@ fn kem_digest(name: &[u8]) -> Option<Digest> {
 
 fn encrypt(request: &Request<'_>, inputs: &Inputs, io: &mut Io<'_>) -> Result<(), Stop> {
     let flavor = request.flavor;
-    let raw = load::read_input(request.input, io)?;
+    // The input is opened, or read whole, first, as the oracle does.
+    let (raw, input) = if request.stream {
+        (Vec::new(), Some(load::open_input(request.input, io)?))
+    } else {
+        (load::read_input(request.input, io)?, None)
+    };
     let cipher = match request.cipher {
         None => ContentCipher::Aes256Cbc,
         Some(ContentCipherChoice::Cms(cipher)) => cipher,
@@ -1189,8 +1243,7 @@ fn encrypt(request: &Request<'_>, inputs: &Inputs, io: &mut Io<'_>) -> Result<()
             return Err(Stop(3));
         }
     };
-    let content = content(request, &raw);
-    let mut builder = EnvelopedDataBuilder::new(&content).cipher(cipher);
+    let mut builder = EnvelopedDataBuilder::new(&[]).cipher(cipher);
     if flavor == Flavor::Smime {
         builder = builder.pkcs7();
     }
@@ -1291,18 +1344,56 @@ fn encrypt(request: &Request<'_>, inputs: &Inputs, io: &mut Io<'_>) -> Result<()
         }
         builder = builder.recipient(recipient);
     }
-    let message = builder.build(&mut SystemRng).map_err(|error| {
-        say!(io.stderr, "Error creating CMS structure");
-        cms_reason(io, &error);
-        Stop(3)
+    let mut stream = builder
+        .stream(&mut SystemRng)
+        .map_err(|error| write::creation_failed(&error, io))?;
+    let Some(input) = input else {
+        let content = write::content(request, &raw);
+        let mut ciphertext = Vec::with_capacity(content.len().saturating_add(32));
+        stream.update(&content, &mut ciphertext);
+        drop(content);
+        drop(raw);
+        let message = stream
+            .finish(&mut ciphertext)
+            .map_err(|error| write::creation_failed(&error, io))?;
+        return write::write_framed(request, &message, &ciphertext, io);
+    };
+    let before = stream
+        .message()
+        .map_err(|error| write::creation_failed(&error, io))?;
+    let frame = stream::streamed(before.to_ber()).ok_or(Stop(3))?;
+    let mut out = write::MessageOut::open(request, smime_type(&before), io.stdout, io.stderr)?;
+    out.write(request, &frame.head, io.stdout, io.stderr)?;
+    let mut ciphertext = Vec::with_capacity(write::SEGMENT + 32);
+    let stdout = &mut *io.stdout;
+    write::content_pieces(request, input, &mut io.stdin, io.stderr, |piece, stderr| {
+        ciphertext.clear();
+        stream.update(piece, &mut ciphertext);
+        if ciphertext.is_empty() {
+            return Ok(());
+        }
+        write::segment(&mut out, request, &ciphertext, stdout, stderr)
     })?;
-    write_message(request, &message, request.stream, io)
+    ciphertext.clear();
+    let message = stream
+        .finish(&mut ciphertext)
+        .map_err(|error| write::creation_failed(&error, io))?;
+    for piece in ciphertext.chunks(write::SEGMENT) {
+        write::segment(&mut out, request, piece, io.stdout, io.stderr)?;
+    }
+    let after = stream::streamed(message.to_ber()).ok_or(Stop(3))?;
+    if after.head != frame.head {
+        say!(io.stderr, "Error creating CMS structure");
+        return Err(Stop(3));
+    }
+    out.write(request, &after.tail, io.stdout, io.stderr)?;
+    out.close(request, io.stdout, io.stderr)
 }
 
 /// `-data_create`, `-digest_create` and `-EncryptedData_encrypt`.
 fn create(request: &Request<'_>, operation: Operation, io: &mut Io<'_>) -> Result<(), Stop> {
     let raw = load::read_input(request.input, io)?;
-    let content = content(request, &raw);
+    let content = write::content(request, &raw);
     let content_type = request
         .econtent_type
         .clone()
@@ -1322,12 +1413,15 @@ fn create(request: &Request<'_>, operation: Operation, io: &mut Io<'_>) -> Resul
             &content,
         ),
     };
-    let message = created.map_err(|error| {
-        say!(io.stderr, "Error creating CMS structure");
-        cms_reason(io, &error);
-        Stop(3)
-    })?;
-    write_message(request, &message, request.stream, io)
+    let message = created.map_err(|error| write::creation_failed(&error, io))?;
+    // A message made here is DER already.
+    write::write_der(
+        request,
+        message.to_ber(),
+        smime_type(&message),
+        request.stream,
+        io,
+    )
 }
 
 /// Reads the input message, as `-inform` says, and the content that comes
@@ -1348,6 +1442,7 @@ fn read_message(
         }
         Stop(2)
     };
+    // The text goes once it is decoded, before the message is parsed.
     let (bytes, content) = match request.inform {
         MailFormat::Der => (raw, None),
         MailFormat::Pem => {
@@ -1357,17 +1452,22 @@ fn read_message(
                         || block.label() == oxi_ssl::cms::PKCS7_PEM_LABEL
                 })
             });
+            drop(raw);
             match block {
                 Some(block) => (block.contents().to_vec(), None),
                 None => return Err(fail(io, "")),
             }
         }
-        MailFormat::Smime => match mime::read(&raw) {
-            Ok(read) => (read.message, read.content),
-            Err(error) => return Err(fail(io, error.reason())),
-        },
+        MailFormat::Smime => {
+            let read = mime::read(&raw);
+            drop(raw);
+            match read {
+                Ok(read) => (read.message, read.content),
+                Err(error) => return Err(fail(io, error.reason())),
+            }
+        }
     };
-    let message = load::first_message(&bytes).map_err(|_| fail(io, "not enough data"))?;
+    let message = load::first_message(bytes).map_err(|_| fail(io, "not enough data"))?;
     Ok((message, content))
 }
 
@@ -1411,7 +1511,14 @@ fn read_message_and(
     }
     match operation {
         Operation::Verify => verify(request, &message, detached.as_deref(), inputs, io),
-        Operation::Decrypt => decrypt(request, &message, detached.as_deref(), inputs, io),
+        // Only the content is needed to decrypt, so the input goes first.
+        Operation::Decrypt => decrypt(
+            request,
+            &message.into_content(),
+            detached.as_deref(),
+            inputs,
+            io,
+        ),
         Operation::DigestVerify => {
             let Content::DigestedData(digested) = message.content() else {
                 say!(io.stderr, "Verification failure");
@@ -1538,11 +1645,11 @@ fn verify(
     };
     let ascii = signed.encapsulated_content().content_type()
         == &ObjectIdentifier::from_dotted("1.2.840.113549.1.9.16.1.27");
-    let canonical = detached.map(|content| {
+    let canonical: Option<std::borrow::Cow<'_, [u8]>> = detached.map(|content| {
         if request.binary {
-            content.to_vec()
+            std::borrow::Cow::Borrowed(content)
         } else {
-            mime::canonical(content, ascii)
+            std::borrow::Cow::Owned(mime::canonical(content, ascii))
         }
     });
     let mut options = VerifyOptions::new(
@@ -1645,7 +1752,7 @@ fn recipient_failure(error: &CmsError) -> bool {
 
 fn decrypt(
     request: &Request<'_>,
-    message: &ContentInfo,
+    message: &Content,
     detached: Option<&[u8]>,
     inputs: &Inputs,
     io: &mut Io<'_>,

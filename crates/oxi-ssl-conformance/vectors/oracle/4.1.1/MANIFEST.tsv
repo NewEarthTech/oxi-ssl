@@ -5564,6 +5564,7 @@ cms/enc/crafted/kek-key.der	enc/aes-256-cbc/kek.der with the first byte of the w
 cms/enc/crafted/pwri-key.der	enc/aes-256-cbc/pwri.der with the first byte of the wrapped key changed
 cms/enc/crafted/kem-ciphertext.der	enc/aes-256-cbc/kem.der with the first byte of the KEM ciphertext changed
 cms/enc/crafted/kem-key.der	enc/aes-256-cbc/kem.der with the first byte of the wrapped key changed
+cms/enc/crafted/oaep-short-key.der	enc/aes-256-cbc/oaep.der with a 15-byte key encrypted in place of the content key
 cms/enc/crafted/kari-point.der	enc/aes-256-cbc/kari.der with a byte of the ephemeral public key changed
 cms/enc/crafted/kem-length.der	enc/aes-256-cbc/kem.der with a kekLength of 16 for AES-256 key wrap
 cms/enc/crafted/ktri-issuer-case.der	enc/aes-256-cbc/ktri.der with the recipient's issuer CN=int written as the PrintableString INT
@@ -5595,6 +5596,7 @@ cms/crafted/algorithm-protection-mac.der	sign/ED25519/attached.der with a CMS al
 cms/crafted/algorithm-protection-two-values.der	sign/ED25519/attached.der with a CMS algorithm protection attribute with two values, signed again with openssl pkeyutl -sign -rawin
 cms/crafted/algorithm-protection-unsigned.der	sign/ED25519/attached.der with a CMS algorithm protection attribute among unsigned attributes, signed again with openssl pkeyutl -sign -rawin
 cms/crafted/cades-wrong-hash.der	sign/ED25519/cades.der with the first byte of the signingCertificateV2 certificate hash changed, signed again with openssl pkeyutl -sign -rawin
+cms/crafted/cades-second.der	sign/ED25519/cades.der with a signingCertificateV2 naming another certificate before the signer's, signed again with openssl pkeyutl -sign -rawin
 cms/crafted/sid-issuer-case.der	sign/ED25519/attached.der with the signer's issuer CN=int written as the PrintableString INT
 cms/crafted/no-signers.der	sign/ED25519/attached.der with its SignerInfos left empty
 cms/crafted/bad-signature.der	sign/ED25519/attached.der with the last signature byte changed
@@ -5610,6 +5612,7 @@ cms/print/crafted_attributes-indefinite.der.txt	openssl cms -cmsout -print -info
 cms/print/crafted_attributes-unsorted.der.txt	openssl cms -cmsout -print -inform DER -in crafted/attributes-unsorted.der
 cms/print/crafted_bad-content.der.txt	openssl cms -cmsout -print -inform DER -in crafted/bad-content.der
 cms/print/crafted_bad-signature.der.txt	openssl cms -cmsout -print -inform DER -in crafted/bad-signature.der
+cms/print/crafted_cades-second.der.txt	openssl cms -cmsout -print -inform DER -in crafted/cades-second.der
 cms/print/crafted_cades-wrong-hash.der.txt	openssl cms -cmsout -print -inform DER -in crafted/cades-wrong-hash.der
 cms/print/crafted_content-type-other.der.txt	openssl cms -cmsout -print -inform DER -in crafted/content-type-other.der
 cms/print/crafted_content-type-unsigned.der.txt	openssl cms -cmsout -print -inform DER -in crafted/content-type-unsigned.der
@@ -5687,6 +5690,7 @@ cms/print/enc_crafted_kem-length.der.txt	openssl cms -cmsout -print -inform DER 
 cms/print/enc_crafted_ktri-issuer-case.der.txt	openssl cms -cmsout -print -inform DER -in enc/crafted/ktri-issuer-case.der
 cms/print/enc_crafted_ktri-key.der.txt	openssl cms -cmsout -print -inform DER -in enc/crafted/ktri-key.der
 cms/print/enc_crafted_oaep-key.der.txt	openssl cms -cmsout -print -inform DER -in enc/crafted/oaep-key.der
+cms/print/enc_crafted_oaep-short-key.der.txt	openssl cms -cmsout -print -inform DER -in enc/crafted/oaep-short-key.der
 cms/print/enc_crafted_pwri-key.der.txt	openssl cms -cmsout -print -inform DER -in enc/crafted/pwri-key.der
 cms/print/enc_des-ede3-cbc_kari.der.txt	openssl cms -cmsout -print -inform DER -in enc/des-ede3-cbc/kari.der
 cms/print/enc_des-ede3-cbc_kek.der.txt	openssl cms -cmsout -print -inform DER -in enc/des-ede3-cbc/kek.der

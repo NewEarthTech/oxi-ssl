@@ -43,6 +43,27 @@ pub enum Content {
     },
 }
 
+impl Content {
+    /// Decrypts EnvelopedData or AuthEnvelopedData content with `key`, as
+    /// [`ContentInfo::decrypt`] does.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`ContentInfo::decrypt`].
+    pub fn decrypt(
+        &self,
+        key: &DecryptionKey<'_>,
+        options: &DecryptOptions<'_>,
+        rng: &mut dyn Rng,
+    ) -> Result<Zeroizing<Vec<u8>>, Error> {
+        match self {
+            Self::EnvelopedData(enveloped) => enveloped.decrypt(key, options, rng),
+            Self::AuthEnvelopedData(enveloped) => enveloped.decrypt(key, options, rng),
+            _ => Err(Error::NotEnveloped),
+        }
+    }
+}
+
 /// A CMS or PKCS #7 message.
 ///
 /// It keeps the bytes it was read from, or that it was built as, and
@@ -95,6 +116,31 @@ impl ContentInfo {
         if ber.len() > limits.max_len {
             return Err(Error::TooLarge);
         }
+        Ok(Self {
+            content: Self::decode(ber, limits)?,
+            encoding: ber.to_vec(),
+        })
+    }
+
+    /// Parses one message under `limits`, as
+    /// [`ContentInfo::from_ber_with`] does, keeping `ber` as the bytes it
+    /// was read from rather than a copy of them.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`ContentInfo::from_ber_with`].
+    pub fn from_vec_with(ber: Vec<u8>, limits: &Limits) -> Result<Self, Error> {
+        if ber.len() > limits.max_len {
+            return Err(Error::TooLarge);
+        }
+        Ok(Self {
+            content: Self::decode(&ber, limits)?,
+            encoding: ber,
+        })
+    }
+
+    /// The content of the one message `ber` holds.
+    fn decode(ber: &[u8], limits: &Limits) -> Result<Content, Error> {
         let mut top = BerReader::new(ber, limits.max_depth);
         let mut fields = top.sequence()?;
         top.finish()?;
@@ -112,10 +158,7 @@ impl ContentInfo {
             },
         };
         fields.finish()?;
-        Ok(Self {
-            encoding: ber.to_vec(),
-            content,
-        })
+        Ok(content)
     }
 
     /// Parses the first PEM block labeled `CMS` or `PKCS7`.
@@ -183,6 +226,12 @@ impl ContentInfo {
         &self.content
     }
 
+    /// The content, the bytes it was read from let go: for a caller that
+    /// needs no more than the content of a large message.
+    pub fn into_content(self) -> Content {
+        self.content
+    }
+
     /// The SignedData, when that is the content.
     pub fn signed_data(&self) -> Option<&SignedData> {
         match &self.content {
@@ -205,11 +254,7 @@ impl ContentInfo {
         options: &DecryptOptions<'_>,
         rng: &mut dyn Rng,
     ) -> Result<Zeroizing<Vec<u8>>, Error> {
-        match &self.content {
-            Content::EnvelopedData(enveloped) => enveloped.decrypt(key, options, rng),
-            Content::AuthEnvelopedData(enveloped) => enveloped.decrypt(key, options, rng),
-            _ => Err(Error::NotEnveloped),
-        }
+        self.content.decrypt(key, options, rng)
     }
 
     /// A `data` message holding `content` (`openssl cms -data_create`).
@@ -224,11 +269,7 @@ impl ContentInfo {
 
     /// Reads back a message this crate wrote.
     pub(crate) fn from_built(der: Vec<u8>) -> Result<Self, Error> {
-        let parsed = Self::from_ber_with(&der, &Limits::unbounded())?;
-        Ok(Self {
-            encoding: der,
-            content: parsed.content,
-        })
+        Self::from_vec_with(der, &Limits::unbounded())
     }
 
     /// The message of type `content_type` around the DER of its content.

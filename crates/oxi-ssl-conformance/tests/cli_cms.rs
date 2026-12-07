@@ -19,6 +19,10 @@
 //! - The key wrap a key agreement or KEM recipient is given: each oracle
 //!   prints the one `-aes128-wrap`, `-aes192-wrap` or `-aes256-wrap` asked
 //!   for.
+//! - A message no one signed, refused by `cms` and `smime` as each oracle
+//!   refuses it.
+//! - S/MIME headers and base64 the oracles read in ways a simple reader
+//!   would not: `oxi-ssl` and each oracle give each the same exit code.
 //!
 //! Under `--nocapture` the test prints the agreement table per oracle.
 //! The binary is built as in cli_dgst.rs: `CARGO_BIN_EXE_oxi-ssl` exists
@@ -374,6 +378,294 @@ fn a_message_no_one_signed_is_refused_as_the_oracles_refuse_it() {
                     );
                 }
             }
+        }
+    }
+}
+
+/// `bytes` in base64, 64 symbols a line.
+fn base64_lines(bytes: &[u8]) -> Vec<u8> {
+    const SYMBOLS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut text = Vec::new();
+    for chunk in bytes.chunks(3) {
+        let word = chunk.iter().enumerate().fold(0u32, |word, (at, &byte)| {
+            word | u32::from(byte) << (16 - 8 * at)
+        });
+        for index in 0..4 {
+            text.push(if index <= chunk.len() {
+                SYMBOLS[((word >> (18 - 6 * index)) & 63) as usize]
+            } else {
+                b'='
+            });
+        }
+    }
+    let mut out = Vec::new();
+    for line in text.chunks(64) {
+        out.extend_from_slice(line);
+        out.push(b'\n');
+    }
+    out
+}
+
+/// S/MIME messages whose headers or base64 the oracles read in ways a
+/// simple reader would not, each written around a fixture message: the
+/// review's f2, f3 and f9, and the rules found around them (folded
+/// headers carry parameters, never the value; only an empty line ends the
+/// headers; an empty value is no type; the first `Content-Type` counts; a
+/// `;` before a parameter's `=` is part of its name; base64 by
+/// EVP_DecodeUpdate(3)'s rules).
+fn mime_cases(dir: &Path) -> Vec<(&'static str, Vec<u8>)> {
+    let attached = fs::read(under(dir, "sign/RSA/attached.der")).expect("attached.der");
+    let detached = fs::read(under(dir, "sign/RSA/detached.der")).expect("detached.der");
+    let body = base64_lines(&attached);
+    let opaque = |name: &'static str, headers: &[u8], tail: &[u8]| {
+        let mut text = headers.to_vec();
+        text.extend_from_slice(&body[..body.len() - 1]);
+        text.extend_from_slice(tail);
+        (name, text)
+    };
+    let ct = b"Content-Type: application/pkcs7-mime\n\n";
+    let mut cases = vec![
+        opaque("f2: the value on a folded line", b"MIME-Version: 1.0\nContent-Type:\n application/pkcs7-mime; name=\"smime.p7m\"\n\n", b"\n"),
+        opaque("f3: a folded line after the value", b"MIME-Version: 1.0\nContent-Type: application/pkcs7-mime\n x\n\n", b"\n"),
+        opaque("f9: garbage after the base64", ct, b"\n=garbage\n"),
+        opaque("parameters on folded lines", b"Content-Type: application/pkcs7-mime;\n\tsmime-type=signed-data;\n\tname=\"smime.p7m\"\n\n", b"\n"),
+        opaque("a value cut by a fold", b"Content-Type: application/pkcs7-\n mime\n\n", b"\n"),
+        opaque("a parameter folded without a semicolon", b"Content-Type: application/pkcs7-mime\n x=y\n\n", b"\n"),
+        opaque("a tab fold", b"Content-Type: application/pkcs7-mime\n\tx\n\n", b"\n"),
+        opaque("text after the value", b"Content-Type: application/pkcs7-mime x\n\n", b"\n"),
+        opaque("a quoted value", b"Content-Type: \"application/pkcs7-mime\"; name=x\n\n", b"\n"),
+        opaque("a comment", b"Content-Type: application/pkcs7-mime (comment); name=smime.p7m\n\n", b"\n"),
+        opaque("an empty value", b"Content-Type: \n\n", b"\n"),
+        opaque("an empty value before a semicolon", b"Content-Type: ;application/pkcs7-mime\n\n", b"\n"),
+        opaque("an empty first Content-Type", b"Content-Type: \nContent-Type: application/pkcs7-mime\n\n", b"\n"),
+        opaque("text/plain first", b"Content-Type: text/plain\nContent-Type: application/pkcs7-mime\n\n", b"\n"),
+        opaque("a line of white space ends no headers", b"Content-Type: application/pkcs7-mime\n \n", b"\n"),
+        opaque("a line of a tab ends no headers", b"Content-Type: application/pkcs7-mime\n\t\n", b"\n"),
+        opaque("a CR line ends them", b"Content-Type: application/pkcs7-mime\n\r\n", b"\n"),
+        opaque("a folded line of white space, then the end", b"X: y\n \nContent-Type: application/pkcs7-mime\n\n", b"\n"),
+        opaque("a line without a colon", b"Content-Type: application/pkcs7-mime\nno colon here\n\n", b"\n"),
+        opaque("a name without a colon, folded", b"Content-Type\n application/pkcs7-mime\n\n", b"\n"),
+        opaque("white space before the first header", b" Content-Type: application/pkcs7-mime\n\n", b"\n"),
+        opaque("a soft end", ct, b"\n-trailer\n"),
+        opaque("padding alone", ct, b"\n==\n"),
+        opaque("an odd group", ct, b"\nZZ\n"),
+        opaque("a vertical tab", ct, b"\x0b\n"),
+        opaque("a dot", ct, b"\n.\n"),
+        opaque("padding inside a group", ct, b"\nab=c\n"),
+        opaque("blank lines in the base64", ct, b"\n\n\n"),
+    ];
+    let mut text = b"Content-Type: application/pkcs7-mime\n\n".to_vec();
+    text.extend_from_slice(&body[..66]);
+    text.push(b'-');
+    text.extend_from_slice(&body[66..]);
+    cases.push(("a dash inside a group", text));
+    let signature = base64_lines(&detached);
+    let multipart = |name: &'static str, kind: &[u8]| {
+        let mut text = b"MIME-Version: 1.0\n".to_vec();
+        text.extend_from_slice(kind);
+        text.extend_from_slice(b"\n\nThis is an S/MIME signed message\n\n------B\nA message signed for the CMS fixtures.\n\n------B\nContent-Type: application/pkcs7-signature; name=\"smime.p7s\"\nContent-Transfer-Encoding: base64\n\n");
+        text.extend_from_slice(&signature);
+        text.extend_from_slice(b"\n------B--\n\n");
+        (name, text)
+    };
+    cases.extend([
+        multipart("a boundary", b"Content-Type: multipart/signed; protocol=\"application/pkcs7-signature\"; boundary=\"----B\""),
+        multipart("a boundary on a folded line", b"Content-Type: multipart/signed;\n boundary=\"----B\""),
+        multipart("a boundary folded without a semicolon", b"Content-Type: multipart/signed\n boundary=\"----B\""),
+        multipart("a semicolon starting a fold", b"Content-Type: multipart/signed\n ; boundary=\"----B\""),
+        multipart("a semicolon before a name", b"Content-Type: multipart/signed; ;boundary=\"----B\""),
+        multipart("an unquoted boundary", b"Content-Type: multipart/signed; boundary=----B"),
+        multipart("spaces around the equals sign", b"Content-Type: multipart/signed; BOUNDARY = \"----B\""),
+        multipart("the first of two boundaries", b"Content-Type: multipart/signed; boundary=\"zzz\"\n boundary=\"----B\""),
+        multipart("a name cut by a fold", b"Content-Type: multipart/signed; boundary\n =\"----B\""),
+        multipart("a quote left open", b"Content-Type: multipart/signed; boundary=\"----B\n \""),
+        multipart("a semicolon in a quoted parameter", b"Content-Type: multipart/signed; x=\"a;b\"; boundary=\"----B\""),
+    ]);
+    cases
+}
+
+/// Every case of [`mime_cases`] read by `oxi-ssl cms -verify` and by each
+/// oracle: the exit codes must agree.
+#[test]
+fn mime_messages_read_as_the_oracles_read_them() {
+    let binary = oxi_ssl();
+    let dir = cms_dir("4.1.1");
+    let work = scratch("mime");
+    fs::write(work.join("no.cnf"), b"").expect("no.cnf");
+    let oracles = oracles();
+    let mut differ = Vec::new();
+    for (index, (name, text)) in mime_cases(&dir).into_iter().enumerate() {
+        let file = work.join(format!("case-{index}.eml"));
+        fs::write(&file, &text).expect("case");
+        let args = [
+            OsStr::new("cms"),
+            OsStr::new("-verify"),
+            OsStr::new("-noverify"),
+            OsStr::new("-nosigs"),
+            OsStr::new("-in"),
+            file.as_os_str(),
+            OsStr::new("-out"),
+            OsStr::new("-"),
+        ];
+        let ours = run(binary, &args, &work, b"").status;
+        for oracle in &oracles {
+            let theirs = run(&oracle.path, &args, &work, b"").status;
+            if theirs != ours {
+                differ.push(format!(
+                    "{name}: {} {theirs:?}, oxi-ssl {ours:?}",
+                    oracle.version
+                ));
+            }
+        }
+    }
+    assert!(differ.is_empty(), "{}", differ.join("\n"));
+}
+
+/// Certificate files with a block that does not decode: `crl2pkcs7`
+/// refuses them and `cms -verify` and `-sign` skip the block, each as both
+/// oracles do; `crl2pkcs7` writes what they write where it reads the file.
+#[test]
+fn certificate_files_with_a_bad_block_load_as_the_oracles_load_them() {
+    let binary = oxi_ssl();
+    let dir = cms_dir("4.1.1");
+    let work = scratch("bad-blocks");
+    fs::write(work.join("no.cnf"), b"").expect("no.cnf");
+    let good = fs::read(under(&dir, "certs/RSA.pem")).expect("RSA.pem");
+    let other = fs::read(under(&dir, "certs/other.pem")).expect("other.pem");
+    let bad = b"-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n";
+    let files: [(&str, Vec<u8>); 7] = [
+        ("good", good.clone()),
+        ("good-bad", [&good[..], bad].concat()),
+        ("bad-good", [&bad[..], &good].concat()),
+        ("other-bad-good", [&other[..], bad, &good].concat()),
+        (
+            "unended",
+            [&good[..], b"-----BEGIN CERTIFICATE-----\nAAAA\n"].concat(),
+        ),
+        ("bad", bad.to_vec()),
+        ("text", b"no certificate here\n".to_vec()),
+    ];
+    let message = under(&dir, "sign/RSA/nocerts.der");
+    let content = under(&dir, "inputs/msg.txt");
+    let key = under(&dir, "keys/RSA.pem");
+    let signer = under(&dir, "certs/RSA.pem");
+    let oracles = oracles();
+    let mut differ = Vec::new();
+    for (name, bytes) in &files {
+        let file = work.join(format!("{name}.pem"));
+        fs::write(&file, bytes).expect("certificate file");
+        let runs: [Vec<&OsStr>; 3] = [
+            vec![
+                "crl2pkcs7".as_ref(),
+                "-nocrl".as_ref(),
+                "-outform".as_ref(),
+                "DER".as_ref(),
+                "-certfile".as_ref(),
+                file.as_os_str(),
+            ],
+            vec![
+                "cms".as_ref(),
+                "-verify".as_ref(),
+                "-noverify".as_ref(),
+                "-inform".as_ref(),
+                "DER".as_ref(),
+                "-in".as_ref(),
+                message.as_os_str(),
+                "-certfile".as_ref(),
+                file.as_os_str(),
+            ],
+            vec![
+                "cms".as_ref(),
+                "-sign".as_ref(),
+                "-in".as_ref(),
+                content.as_os_str(),
+                "-signer".as_ref(),
+                signer.as_os_str(),
+                "-inkey".as_ref(),
+                key.as_os_str(),
+                "-certfile".as_ref(),
+                file.as_os_str(),
+            ],
+        ];
+        for args in &runs {
+            let ours = run(binary, args, &work, b"");
+            for oracle in &oracles {
+                let theirs = run(&oracle.path, args, &work, b"");
+                let what = format!("{name}: {:?} {}", args[0], oracle.version);
+                if theirs.status != ours.status {
+                    differ.push(format!(
+                        "{what}: oracle {:?}, oxi-ssl {:?} {}",
+                        theirs.status, ours.status, ours.stderr
+                    ));
+                } else if args[0] == "crl2pkcs7" && ours.stdout != theirs.stdout {
+                    differ.push(format!("{what}: another message"));
+                }
+            }
+            if args[0] == "crl2pkcs7" && matches!(*name, "good-bad" | "bad-good" | "unended") {
+                assert_eq!(ours.status, Some(1), "{name}");
+                assert!(ours.stderr.contains("error loading certificates"), "{name}");
+            }
+        }
+    }
+    assert!(differ.is_empty(), "{}", differ.join("\n"));
+}
+
+/// `-keyid` with a signer certificate that has no subject key identifier:
+/// exit 3, and 4.1.1's first line, which names the key file.
+#[test]
+fn a_keyid_signer_without_a_key_identifier_is_named_as_the_oracle_names_it() {
+    let binary = oxi_ssl();
+    let work = scratch("keyid");
+    fs::write(work.join("no.cnf"), b"").expect("no.cnf");
+    let made = |args: &[&str]| {
+        let args: Vec<&OsStr> = args.iter().map(OsStr::new).collect();
+        let ran = run(binary, &args, &work, b"");
+        assert_eq!(ran.status, Some(0), "{args:?}: {}", ran.stderr);
+    };
+    made(&["genpkey", "-algorithm", "ED25519", "-out", "key.pem"]);
+    made(&[
+        "req",
+        "-x509",
+        "-new",
+        "-key",
+        "key.pem",
+        "-subj",
+        "/CN=no key id",
+        "-days",
+        "30",
+        "-addext",
+        "subjectKeyIdentifier=none",
+        "-addext",
+        "authorityKeyIdentifier=none",
+        "-out",
+        "cert.pem",
+    ]);
+    fs::write(work.join("msg.txt"), b"hello\n").expect("msg.txt");
+    let args: Vec<&OsStr> = [
+        "cms", "-sign", "-keyid", "-in", "msg.txt", "-signer", "cert.pem", "-inkey", "key.pem",
+    ]
+    .into_iter()
+    .map(OsStr::new)
+    .collect();
+    let ours = run(binary, &args, &work, b"");
+    assert_eq!(ours.status, Some(3), "{}", ours.stderr);
+    assert_eq!(
+        ours.stderr.lines().next(),
+        Some("Error adding SignerInfo with key from key.pem")
+    );
+    assert_eq!(reasons(&ours.stderr), ["certificate has no keyid"]);
+    for oracle in oracles() {
+        let theirs = run(&oracle.path, &args, &work, b"");
+        assert_eq!(
+            theirs.status,
+            Some(3),
+            "{}: {}",
+            oracle.version,
+            theirs.stderr
+        );
+        assert!(reasons(&theirs.stderr).ends_with(&["certificate has no keyid".to_string()]));
+        if oracle.at_least(4, 0) {
+            assert_eq!(theirs.stderr.lines().next(), ours.stderr.lines().next());
         }
     }
 }

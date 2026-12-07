@@ -195,6 +195,12 @@ fn digest_of(oid: &ObjectIdentifier) -> Option<Digest> {
 pub(crate) fn digest(algorithm: Digest, data: &[u8]) -> Vec<u8> {
     let mut hasher = Hasher::new(algorithm);
     hasher.update(data);
+    finish(algorithm, &mut hasher)
+}
+
+/// The digest `hasher`, of `algorithm`, has taken in, as [`digest`] gives
+/// it.
+pub(crate) fn finish(algorithm: Digest, hasher: &mut Hasher) -> Vec<u8> {
     let mut out = alloc::vec![0; algorithm.output_len()];
     let done = if algorithm.is_xof() {
         hasher.finalize_xof_into(&mut out)

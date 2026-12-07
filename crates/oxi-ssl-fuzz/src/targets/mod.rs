@@ -10,6 +10,7 @@ mod dh;
 mod handshake;
 mod handshake12;
 mod keys;
+mod mime;
 mod ocsp;
 mod pem;
 mod pkcs12;
@@ -339,6 +340,19 @@ pub const TARGETS: &[Target] = &[
         memory_mb: 512,
         timeout_ms: 10_000,
         run: cms::run,
+    },
+    Target {
+        name: "mime",
+        about: "S/MIME as cms and smime read it: headers, folded parameters, multipart/signed parts and base64, written back as a part and as multipart/signed and read again; canonical text whole and in pieces",
+        format: Format::Pem,
+        seeds: &["crates/oxi-ssl-fuzz/corpus/mime/*"],
+        generate: no_seeds,
+        invariant: Invariant::RoundTrip,
+        max_len: 1 << 16,
+        files: &[],
+        memory_mb: 512,
+        timeout_ms: 10_000,
+        run: mime::run,
     },
     Target {
         name: "ocsp",
