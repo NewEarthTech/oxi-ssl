@@ -8,13 +8,14 @@
 //! the command that read them.
 
 use std::borrow::Cow;
+use std::collections::BTreeSet;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use oxi_ssl::asn1::{DateTime, ObjectIdentifier};
 use oxi_ssl::x509::{
-    CRL_PEM_LABEL, Certificate, CrlCheck, Purpose, ReferenceIdentity, TrustStore, VerifyOptions,
-    date_time_from_unix,
+    CRL_PEM_LABEL, Certificate, CrlCheck, Name, Purpose, ReferenceIdentity, TrustStore,
+    VerifyOptions, date_time_from_unix, subject_hash,
 };
 
 use crate::Io;
@@ -528,26 +529,37 @@ fn default_dirs() -> Vec<PathBuf> {
 }
 
 impl<'a> Trust<'a> {
-    /// The trust store: the CRLs, then `-trusted`'s certificates alone, or
-    /// `-CAfile`, `-CApath` and `-CAstore`, the first two in their default
-    /// forms unless told not to. A default that does not load adds
-    /// nothing.
+    /// The trust store with every file of its folders: what a TLS peer's
+    /// chain, not known when the store loads, may need.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Trust::open`].
+    pub fn load(&self) -> Result<TrustStore, StoreError<'a>> {
+        self.open().map(|sources| sources.store_for(None))
+    }
+
+    /// The trust store's sources: the CRLs, then `-trusted`'s certificates
+    /// alone, or `-CAfile`, `-CApath` and `-CAstore`, the first two in their
+    /// default forms unless told not to. The files are read now, the
+    /// folders' when [`Sources::store_for`] knows which it needs. A default
+    /// that does not load adds nothing.
     ///
     /// # Errors
     ///
     /// [`StoreError`] for a `-CAfile` that holds neither a certificate nor
     /// a CRL and a `-CAstore` file that does not open; the caller says so
     /// in its command's words.
-    pub fn load(&self) -> Result<TrustStore, StoreError<'a>> {
-        let mut store = TrustStore::new();
+    pub fn open(&self) -> Result<Sources, StoreError<'a>> {
+        let mut held = TrustStore::new();
         for crls in &self.crls {
-            let _ = store.add_crl_file_contents(crls);
+            let _ = held.add_crl_file_contents(crls);
         }
         if let Some(trusted) = &self.trusted {
             for contents in trusted {
-                let _ = store.add_ca_file_contents(contents);
+                let _ = held.add_ca_file_contents(contents);
             }
-            return Ok(store);
+            return Ok(Sources::new(held, Vec::new(), None));
         }
         match self.ca_file {
             Some(name) => {
@@ -559,48 +571,262 @@ impl<'a> Trust<'a> {
                 if certificates + probe.crls().count() == 0 {
                     return Err(StoreError::CaFile(name));
                 }
-                let _ = store.add_ca_file_contents(&bytes);
+                let _ = held.add_ca_file_contents(&bytes);
             }
             None if !self.no_ca_file => {
                 if let Some(bytes) = default_file().and_then(|path| std::fs::read(path).ok()) {
-                    let _ = store.add_ca_file_contents(&bytes);
+                    let _ = held.add_ca_file_contents(&bytes);
                 }
             }
             None => {}
         }
-        match self.ca_path {
-            Some(name) => {
-                let _ = store.add_ca_path(opts::path(name));
-            }
-            None if !self.no_ca_path => {
-                for dir in default_dirs() {
-                    let _ = store.add_ca_path(dir);
-                }
-            }
-            None => {}
-        }
+        let mut folders = match self.ca_path {
+            Some(name) => vec![opts::path(name).into_owned()],
+            None if !self.no_ca_path => default_dirs(),
+            None => Vec::new(),
+        };
+        let mut store_file = None;
         if let Some(name) = self.ca_store {
             let path = store_path(name);
             if path.is_dir() {
-                let _ = store.add_ca_path(&path);
+                folders.push(path.into_owned());
             } else {
                 let Ok(bytes) = std::fs::read(&path) else {
                     return Err(StoreError::CaStore(name));
                 };
-                let _ = store.add_ca_file_contents(&bytes);
+                store_file = Some(bytes);
             }
         }
-        Ok(store)
+        Ok(Sources::new(held, folders, store_file))
+    }
+}
+
+/// Where a trust store comes from: the files read, and the hashed folders
+/// (`-CApath`, a `-CAstore` folder), whose files are read only for the
+/// name hashes a verification can look up, as both oracles open them.
+pub struct Sources {
+    /// The CRLs and `-trusted` or `-CAfile`.
+    held: TrustStore,
+    folders: Vec<PathBuf>,
+    /// A `-CAstore` file, added after the folders.
+    store_file: Option<Vec<u8>>,
+    /// The subject and issuer name hashes of every certificate held or in
+    /// the `-CAstore` file.
+    certificates: Vec<(u32, u32)>,
+    /// The issuer name hashes of every CRL held or in the `-CAstore` file.
+    crl_issuers: Vec<u32>,
+}
+
+impl Sources {
+    fn new(held: TrustStore, folders: Vec<PathBuf>, store_file: Option<Vec<u8>>) -> Self {
+        let mut named = held.clone();
+        if let Some(bytes) = &store_file {
+            let _ = named.add_ca_file_contents(bytes);
+        }
+        Self {
+            certificates: named
+                .certificates()
+                .map(|certificate| {
+                    (
+                        subject_hash(certificate.subject()),
+                        subject_hash(certificate.issuer()),
+                    )
+                })
+                .collect(),
+            crl_issuers: named.crls().map(|crl| subject_hash(crl.issuer())).collect(),
+            held,
+            folders,
+            store_file,
+        }
+    }
+
+    /// The trust store for a verification of certificates and CRLs with
+    /// the names `looked_up` gives: their folders' files of every name hash
+    /// the verification can look up, which are those names, every CRL's
+    /// issuer, and the issuer of every certificate those hashes find, to
+    /// the top of every chain. Every file of the folders with `None`.
+    pub fn store_for(&self, looked_up: Option<&[&Name]>) -> TrustStore {
+        let mut store = self.held.clone();
+        let hashes = looked_up.map(|names| self.hashes_for(names));
+        for folder in &self.folders {
+            let _ = match &hashes {
+                Some(hashes) => store.add_ca_path_hashes(folder, hashes),
+                None => store.add_ca_path(folder),
+            };
+        }
+        if let Some(bytes) = &self.store_file {
+            let _ = store.add_ca_file_contents(bytes);
+        }
+        store
+    }
+
+    /// The name hashes a verification starting from `names` can look up.
+    fn hashes_for(&self, names: &[&Name]) -> BTreeSet<u32> {
+        let mut hashes: BTreeSet<u32> = names
+            .iter()
+            .map(|name| subject_hash(name))
+            .chain(self.crl_issuers.iter().copied())
+            .collect();
+        let mut new = hashes.clone();
+        while !new.is_empty() {
+            let mut found = TrustStore::new();
+            for folder in &self.folders {
+                let _ = found.add_ca_path_hashes(folder, &new);
+            }
+            let held = self
+                .certificates
+                .iter()
+                .filter(|(subject, _)| new.contains(subject))
+                .map(|&(_, issuer)| issuer);
+            let filed = found
+                .certificates()
+                .map(|certificate| subject_hash(certificate.issuer()))
+                .chain(found.crls().map(|crl| subject_hash(crl.issuer())));
+            new = held
+                .chain(filed)
+                .filter(|&hash| hashes.insert(hash))
+                .collect();
+        }
+        hashes
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{VALIDATION, join, named_purpose, store_path, time_at};
+    use super::{Trust, VALIDATION, join, named_purpose, store_path, time_at};
     use crate::opts::Entry;
     use oxi_ssl::asn1::DateTime;
-    use oxi_ssl::x509::Purpose;
-    use std::path::Path;
+    use oxi_ssl::pkcs::PrivateKey;
+    use oxi_ssl::pkey::ed25519::SigningKey;
+    use oxi_ssl::x509::name::attribute::COMMON_NAME;
+    use oxi_ssl::x509::{
+        Algorithm, AttributeValue, Certificate, CertificateBuilder, CrlBuilder, Name, Purpose,
+        TrustStore, Validity, subject_hash,
+    };
+    use std::path::{Path, PathBuf};
+
+    fn name(text: &str) -> Name {
+        Name::from_attributes([(COMMON_NAME, AttributeValue::Utf8(text.into()))])
+    }
+
+    fn key(seed: u8) -> PrivateKey {
+        PrivateKey::from(SigningKey::from_seed(&[seed; 32]))
+    }
+
+    fn sign(key: &PrivateKey) -> Algorithm {
+        Algorithm::for_key(key.algorithm(), None).expect("Ed25519")
+    }
+
+    /// A certificate for `subject` under key `seed`, signed by `issuer`'s.
+    fn certificate(subject: &str, seed: u8, issuer: &str, issuer_seed: u8) -> Certificate {
+        let validity = Validity::new(
+            DateTime::new(2026, 1, 1, 0, 0, 0).expect("date"),
+            DateTime::new(2036, 1, 1, 0, 0, 0).expect("date"),
+        );
+        let issuer_key = key(issuer_seed);
+        CertificateBuilder::new(
+            u64::from(seed).into(),
+            name(issuer),
+            validity,
+            name(subject),
+            &key(seed).public_key(),
+        )
+        .sign_deterministic(&issuer_key, sign(&issuer_key))
+        .expect("sign")
+    }
+
+    /// A folder of its own for `test`, emptied.
+    fn folder(test: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("oxi-ssl-{test}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("folder");
+        dir
+    }
+
+    /// Files `contents` in `dir` under the hash of `name`, as `rehash`
+    /// would: `H.0` for certificates, `H.r0` for CRLs.
+    fn file(dir: &Path, name: &Name, crl: bool, contents: &[u8]) {
+        let kind = if crl { "r" } else { "" };
+        let path = dir.join(format!("{:08x}.{kind}0", subject_hash(name)));
+        std::fs::write(path, contents).expect("written");
+    }
+
+    fn ders(store: &TrustStore) -> Vec<&[u8]> {
+        let mut ders: Vec<&[u8]> = store.certificates().map(Certificate::to_der).collect();
+        ders.sort_unstable();
+        ders
+    }
+
+    fn sorted(certificates: &[&Certificate]) -> Vec<Vec<u8>> {
+        let mut ders: Vec<Vec<u8>> = certificates.iter().map(|c| c.to_der().to_vec()).collect();
+        ders.sort_unstable();
+        ders
+    }
+
+    #[test]
+    fn a_folder_opens_only_the_hashes_a_chain_can_look_up() {
+        let root = certificate("root", 1, "root", 1);
+        let middle = certificate("middle", 2, "root", 1);
+        let leaf = certificate("leaf", 3, "middle", 2);
+        let other = certificate("other", 4, "other", 4);
+        let dir = folder("capath-lookups");
+        for stored in [&root, &middle, &other] {
+            file(&dir, stored.subject(), false, stored.to_pem().as_bytes());
+        }
+        file(&dir, &name("broken"), false, b"not a certificate");
+        file(&dir, &name("broken"), true, b"not a CRL");
+        let path = dir.to_string_lossy().into_owned();
+        let trust = Trust {
+            ca_path: Some(path.as_bytes()),
+            no_ca_file: true,
+            ..Trust::default()
+        };
+        let sources = trust.open().expect("opens");
+        let chain = sources.store_for(Some(&[leaf.subject(), leaf.issuer()]));
+        let every = sources.store_for(None);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(ders(&chain), sorted(&[&root, &middle]));
+        assert_eq!(ders(&every), sorted(&[&root, &middle, &other]));
+    }
+
+    #[test]
+    fn a_folder_opens_the_issuers_of_held_certificates_and_crls() {
+        let root = certificate("root", 1, "root", 1);
+        let middle = certificate("middle", 2, "root", 1);
+        let leaf = certificate("leaf", 3, "middle", 2);
+        let signer = certificate("signer", 5, "signer", 5);
+        let filer = certificate("filer", 6, "filer", 6);
+        let other = certificate("other", 4, "other", 4);
+        let dir = folder("capath-held");
+        for stored in [&root, &signer, &filer, &other] {
+            file(&dir, stored.subject(), false, stored.to_pem().as_bytes());
+        }
+        let crl = |issuer: &str, seed: u8| {
+            CrlBuilder::new(
+                name(issuer),
+                DateTime::new(2026, 1, 1, 0, 0, 0).expect("date"),
+            )
+            .sign_deterministic(&key(seed), sign(&key(seed)))
+            .expect("CRL")
+            .to_pem()
+        };
+        // A CRL file of the middle's hash, signed by another issuer.
+        file(&dir, middle.subject(), true, crl("filer", 6).as_bytes());
+        let ca_file = dir.join("ca.pem");
+        std::fs::write(&ca_file, middle.to_pem()).expect("written");
+        let ca_file = ca_file.to_string_lossy().into_owned();
+        let path = dir.to_string_lossy().into_owned();
+        let trust = Trust {
+            ca_file: Some(ca_file.as_bytes()),
+            ca_path: Some(path.as_bytes()),
+            crls: vec![crl("signer", 5).into_bytes()],
+            ..Trust::default()
+        };
+        let sources = trust.open().expect("opens");
+        let store = sources.store_for(Some(&[leaf.subject(), leaf.issuer()]));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(ders(&store), sorted(&[&middle, &root, &signer, &filer]));
+    }
 
     #[test]
     fn file_uris_name_their_paths() {

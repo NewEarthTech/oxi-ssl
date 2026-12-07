@@ -615,6 +615,33 @@ impl TrustStore {
     /// certificate file that cannot be opened is skipped.
     #[cfg(feature = "std")]
     pub fn add_ca_path(&mut self, dir: impl AsRef<std::path::Path>) -> std::io::Result<usize> {
+        self.add_ca_path_files(dir.as_ref(), |_| true)
+    }
+
+    /// Reads the files of a `-CApath` directory whose names carry one of
+    /// `hashes`, as [`TrustStore::add_ca_path`] reads them all: both
+    /// oracles open a hashed directory's files only for the name hashes
+    /// they look up, so a file of another hash, readable or not, changes
+    /// nothing.
+    ///
+    /// # Errors
+    ///
+    /// As for [`TrustStore::add_ca_path`], for the files of `hashes`.
+    #[cfg(feature = "std")]
+    pub fn add_ca_path_hashes(
+        &mut self,
+        dir: impl AsRef<std::path::Path>,
+        hashes: &BTreeSet<u32>,
+    ) -> std::io::Result<usize> {
+        self.add_ca_path_files(dir.as_ref(), |hash| hashes.contains(&hash))
+    }
+
+    #[cfg(feature = "std")]
+    fn add_ca_path_files(
+        &mut self,
+        dir: &std::path::Path,
+        wanted: impl Fn(u32) -> bool,
+    ) -> std::io::Result<usize> {
         let mut files = Vec::new();
         let mut unopened = Vec::new();
         for entry in std::fs::read_dir(dir)? {
@@ -622,7 +649,8 @@ impl TrustStore {
             let Ok(name) = entry.file_name().into_string() else {
                 continue;
             };
-            let Some((hash, crl, _)) = parse_hashed_name(&name) else {
+            let Some((hash, crl, _)) = parse_hashed_name(&name).filter(|&(hash, ..)| wanted(hash))
+            else {
                 continue;
             };
             match std::fs::read(entry.path()) {

@@ -408,8 +408,8 @@ fn encoded(crl: &CertificateRevocationList) -> Vec<u8> {
 /// Checks the CRL's signature with the key of its issuer's certificate
 /// in the trust store, saying `verify OK` or why not.
 fn verify(crl: &CertificateRevocationList, trust: &Trust<'_>, io: &mut Io<'_>) -> Result<(), u8> {
-    let store = match trust.load() {
-        Ok(store) => store,
+    let store = match trust.open() {
+        Ok(sources) => sources.store_for(Some(&[crl.issuer()])),
         Err(StoreError::CaFile(name)) => {
             say!(io.stderr, "Error loading file ", name);
             return Err(1);

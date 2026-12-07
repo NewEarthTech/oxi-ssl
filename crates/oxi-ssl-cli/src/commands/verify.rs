@@ -24,16 +24,16 @@ use std::io::Read;
 use oxi_ssl::asn1::{Integer, ObjectIdentifier, Reader, Tag};
 use oxi_ssl::x509::name::{NameFlags, NameOptions, object_name};
 use oxi_ssl::x509::{
-    Certificate, Continuation, NameContext, Origin, PolicyQualifier, PolicySets, TrustStore,
-    ValidPolicy, VerifyErrorKind, VerifyEvent, VerifyOptions, VerifyReport, verify_report,
+    Certificate, Continuation, Name, NameContext, Origin, PolicyQualifier, PolicySets, ValidPolicy,
+    VerifyErrorKind, VerifyEvent, VerifyOptions, VerifyReport, verify_report,
 };
 
 use super::usage_error;
 use crate::Io;
 use crate::opts::{Entry, ParseError, Spec, Token, Value};
 use crate::verification::{
-    self, Stop, StoreError, Trust, VALIDATION, Validation, is_pem, join, load_certificates,
-    load_crls, load_trusted, read_file, store_path,
+    self, Sources, Stop, StoreError, Trust, VALIDATION, Validation, is_pem, join,
+    load_certificates, load_crls, load_trusted, read_file, store_path,
 };
 
 const SPEC: Spec = Spec {
@@ -119,8 +119,8 @@ pub fn run(args: &[Vec<u8>], io: &mut Io<'_>) -> u8 {
         Ok(request) => request,
         Err(Stop(code)) => return code,
     };
-    let store = match request.trust.load() {
-        Ok(store) => store,
+    let sources = match request.trust.open() {
+        Ok(sources) => sources,
         Err(error) => {
             match error {
                 StoreError::CaFile(name) => say!(io.stderr, "Error loading file ", name),
@@ -132,10 +132,10 @@ pub fn run(args: &[Vec<u8>], io: &mut Io<'_>) -> u8 {
     let options = request.validation.options_at(verification::now());
     let mut failed = false;
     if request.targets.is_empty() {
-        failed |= !check(None, &request, &store, &options, io);
+        failed |= !check(None, &request, &sources, &options, io);
     }
     for target in &request.targets {
-        failed |= !check(Some(target), &request, &store, &options, io);
+        failed |= !check(Some(target), &request, &sources, &options, io);
     }
     if failed { 2 } else { 0 }
 }
@@ -214,7 +214,7 @@ fn option<'a>(
 fn check(
     target: Option<&[u8]>,
     request: &Request<'_>,
-    store: &TrustStore,
+    sources: &Sources,
     options: &VerifyOptions,
     io: &mut Io<'_>,
 ) -> bool {
@@ -222,10 +222,14 @@ fn check(
         return false;
     };
     let name = target.unwrap_or(b"stdin");
+    let names: Vec<&Name> = std::iter::once(&certificate)
+        .chain(&request.untrusted)
+        .flat_map(|certificate| [certificate.subject(), certificate.issuer()])
+        .collect();
     let report = verify_report(
         &certificate,
         &request.untrusted,
-        store,
+        &sources.store_for(Some(&names)),
         options,
         Continuation::Verify,
     );
