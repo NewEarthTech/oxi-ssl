@@ -591,6 +591,19 @@ fn a_silent_client_is_dropped_at_its_deadline() {
     assert_eq!(server.finish().0, 0);
 }
 
+/// Without `-multi` too, silent clients hold up only their own readers,
+/// well before the 30-second deadline drops them.
+#[test]
+fn silent_clients_hold_up_only_their_readers() {
+    let server = Server::start(&["-nrequest", "1"]);
+    let _silent: Vec<TcpStream> = (0..4).map(|_| server.connect()).collect();
+    let started = std::time::Instant::now();
+    let reply = server.exchange(&post(&request()));
+    assert_eq!(carried(&reply).status(), ResponseStatus::Successful);
+    assert!(started.elapsed() < Duration::from_secs(20));
+    assert_eq!(server.finish().0, 0);
+}
+
 /// With `-multi`, a silent client holds up only its own reader.
 #[test]
 fn multi_answers_past_a_silent_client() {

@@ -77,11 +77,24 @@ The response both oracles take: a status line `HTTP/1.x 200`, reason optional; h
 Both oracles read requests one at a time with no deadline: a client that connects and sends nothing, or half a request, holds the server for ever, and a client that sent nothing and closed its sending side held 4.1.1's server past the next client in a probe. oxi-ssl's server:
 
 - reads each request under a deadline, `-timeout` or 30 seconds, and drops a client that has not sent a whole request by then without an answer and without counting it;
-- reads requests on threads of their own, one or `-multi`'s count up to 64, so a slow client holds up only its own reader; the answers are made and printed one at a time, as the oracles print them;
+- reads requests on threads of their own, eight or `-multi`'s count up to 64, so a slow client holds up only its own reader; the answers are made and printed one at a time, as the oracles print them;
 - keeps at most one request per reader in memory, of at most 1 MiB (`MAX_REQUEST`): lines are capped at 2,047 bytes, headers are dropped as they are read, a DER length past the cap is refused before anything is read into it, and a reader hands its request over a channel that holds none;
 - passes over an error accepting a connection after a 20 ms pause, and prints a line when the bind fails.
 
-HOSTILE_TABLE
+Measured on 2026-12-07 on the 16-thread development machine under other load, release build, each scenario against a fresh `-index -port 0 -ignore_err` server under `/usr/bin/time`, one good request sent after it (`hostile.py`, kept with the unit's scratch files). Peak is the server's maximum resident set, CPU its user and system time over the scenario:
+
+| Scenario | oxi-ssl | 4.1.1 | 3.5.10 |
+| --- | --- | --- | --- |
+| 32 MiB with no line end | refused at 2,047 bytes; 6 MiB, 0.00 s | 8 MiB, 0.00 s | 7 MiB, 0.00 s |
+| 300,000 header lines (4 MiB), then a request | answered; 7 MiB, 0.01 s | 7 MiB, 0.01 s | 7 MiB, 0.02 s |
+| a request claiming 1 GiB, 32 MiB of it sent | refused at its header; 6 MiB, 0.00 s | read all 32 MiB: 93 MiB, 0.18 s | 93 MiB, 0.18 s |
+| 200 clients at once, each a good request | 200 answered; 6 MiB, 0.01 s | 200; 8 MiB, 0.04 s | 200; 7 MiB, 0.05 s |
+| 10 clients dripping half a request for 5 s | the good one answered at 4.5 s, when they close; 6 MiB | 4.5 s; 7 MiB | 4.5 s; 7 MiB |
+| 10 silent clients held open, a good one given 15 s | not answered (8 readers held to the 30 s deadline), answered once they leave; 6 MiB, 0.00 s CPU | not answered, nor after they leave; 15.00 s CPU in 15.5 s, a core spun | the same as 4.1.1 |
+| the same with `-timeout 1` | answered at 0.5 s | no effect | no effect |
+| the same with `-multi 16` | answered at 0.002 s | — | — |
+
+Every good request after a scenario was answered by oxi-ssl; the oracles' were too except after the silent clients, which left them spinning.
 
 ## Differences
 

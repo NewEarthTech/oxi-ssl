@@ -12,10 +12,12 @@
 //! Under `-multi` neither ends it: the oracles' children end that way and
 //! their parent starts others, so it runs until stopped.
 //!
-//! Requests are read by threads of their own (one, or `-multi`'s count, up
-//! to [`MOST_READERS`]), each request under a deadline (`-timeout`, or
-//! [`REQUEST_TIME`]), so a client that sends slowly or not at all holds up
-//! only its own reader, and is dropped without an answer at the deadline.
+//! Requests are read by threads of their own ([`READERS`], or `-multi`'s
+//! count up to [`MOST_READERS`]), each request under a deadline
+//! (`-timeout`, or [`REQUEST_TIME`]), so a client that sends slowly or not
+//! at all holds up only its own reader, and is dropped without an answer
+//! at the deadline. Both oracles read one request at a time with no
+//! deadline, and spin a CPU while a client is silent.
 //! A reader hands a whole request to the responder through a channel that
 //! holds none, so at most one request per reader is in memory, each of at
 //! most [`MAX_REQUEST`](crate::http::MAX_REQUEST) bytes. Where the oracles
@@ -40,6 +42,9 @@ use crate::keys::file::Output;
 use crate::opts;
 use crate::verification::Stop;
 
+/// The reader threads a server starts without `-multi`: enough that a few
+/// silent clients do not hold up the rest until their deadlines.
+pub const READERS: u64 = 8;
 /// The most reader threads `-multi` starts.
 pub const MOST_READERS: u64 = 64;
 
@@ -118,7 +123,7 @@ fn start_readers(
 ) -> Option<Receiver<(TcpStream, Received)>> {
     listener.set_nonblocking(true).ok()?;
     let (sender, receiver) = sync_channel(0);
-    let count = settings.multi.unwrap_or(1).clamp(1, MOST_READERS);
+    let count = settings.multi.unwrap_or(READERS).clamp(1, MOST_READERS);
     for _ in 0..count {
         let listener = listener.try_clone().ok()?;
         let sender = sender.clone();
