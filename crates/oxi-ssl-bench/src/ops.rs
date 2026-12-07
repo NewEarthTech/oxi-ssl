@@ -632,7 +632,7 @@ fn containers(ops: &mut Vec<Op>) {
                 iterations: core::num::NonZeroU32::MIN,
                 prf: Pbkdf2Prf::HMAC_SHA256,
                 cipher: Pbes2Cipher::Aes256Cbc,
-                iv: [0x24; 16],
+                iv: vec![0x24; 16],
             };
             let der =
                 EncryptedPrivateKeyInfo::encrypt(plain, b"bench", &parameters).expect("encrypts");

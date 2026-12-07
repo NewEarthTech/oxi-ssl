@@ -156,7 +156,7 @@ fn no_panic_over_truncations_and_changes() {
         iterations: one(),
         prf: Pbkdf2Prf::HMAC_SHA256,
         cipher: Pbes2Cipher::Aes128Cbc,
-        iv: [2; 16],
+        iv: vec![2; 16],
     });
     let light_mac = MacParameters {
         algorithm: MacAlgorithm::Hmac(Algorithm::Sha256),

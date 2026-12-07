@@ -122,7 +122,7 @@ fn pbes2(cipher: Pbes2Cipher, prf: Pbkdf2Prf) -> EncryptionScheme {
         iterations: one(),
         prf,
         cipher,
-        iv: [0xa5; 16],
+        iv: vec![0xa5; 16],
     })
 }
 

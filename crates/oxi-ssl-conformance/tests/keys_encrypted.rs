@@ -2,12 +2,12 @@
 //! wrote (`scripts/key-fixtures.sh encrypted`).
 //!
 //! Every key the oracle encrypted with `pkcs8 -topk8` or `genpkey
-//! -aes-256-cbc`, under every AES-CBC cipher and every PBKDF2 PRF, decrypts
-//! to the oracle's own PrivateKeyInfo for the key (`plain.der`) byte for
-//! byte, reads as that key, and writes back byte for byte when encrypted
-//! again with the same salt, IV, and iteration count. The keys under
-//! schemes oxi-ssl does not read are refused with
-//! `Error::UnsupportedEncryption`.
+//! -aes-256-cbc`, under every AES-CBC cipher and every PBKDF2 PRF, and under
+//! Triple DES and every Camellia and ARIA cipher in CBC mode, decrypts to the
+//! oracle's own PrivateKeyInfo for the key (`plain.der`) byte for byte,
+//! reads as that key, and writes back byte for byte when encrypted again
+//! with the same salt, IV, and iteration count. The keys under schemes
+//! oxi-ssl does not read are refused with `Error::UnsupportedEncryption`.
 //!
 //! A key asking for more PBKDF2 iterations than `DecodeOptions::max_iterations`
 //! is refused before anything is derived, and none is written above
@@ -118,7 +118,7 @@ fn encrypted_key_files_decrypt_to_the_oracle_plaintext() {
                 let der = der_of(&path);
                 let info = EncryptedPrivateKeyInfo::from_der(&der)
                     .unwrap_or_else(|err| panic!("{}: {err}", path.display()));
-                let parameters = info.parameters().expect("PBES2 with AES-CBC");
+                let parameters = info.parameters().expect("PBES2 over a CBC cipher");
                 assert_eq!(
                     (parameters.cipher, parameters.prf),
                     named_scheme(&path),
@@ -143,22 +143,16 @@ fn encrypted_key_files_decrypt_to_the_oracle_plaintext() {
             }
         }
         // Ten keys under three ciphers, 30 more PRFs for ED25519, ED25519
-        // at 1 and 10,000 iterations and as DER, and genpkey's ML-DSA-65.
-        assert_eq!(files, 10 * 3 + 30 + 3 + 1, "{version}");
+        // at 1 and 10,000 iterations and as DER, and under the seven CBC
+        // ciphers other than AES, and genpkey's ML-DSA-65.
+        assert_eq!(files, 10 * 3 + 30 + 3 + 7 + 1, "{version}");
         eprintln!("{version}: {files} encrypted key files decrypt and write back");
     }
 }
 
 #[test]
 fn schemes_oxi_ssl_lacks_are_refused() {
-    let names = [
-        "aes-128-ofb",
-        "camellia-256-cbc",
-        "des-ede3-cbc",
-        "hmacWithMD5",
-        "pbe-sha1-3des",
-        "scrypt",
-    ];
+    let names = ["aes-128-ofb", "hmacWithMD5", "pbe-sha1-3des", "scrypt"];
     for version in VERSIONS {
         let pass = passphrase(version);
         let dir = root(version).join("refused");
@@ -188,7 +182,7 @@ fn parameters(prf: Pbkdf2Prf, iterations: u32) -> Pbes2Parameters {
         iterations: NonZeroU32::new(iterations).expect("nonzero"),
         prf,
         cipher: Pbes2Cipher::Aes256Cbc,
-        iv: [6; 16],
+        iv: vec![6; 16],
     }
 }
 

@@ -1,7 +1,7 @@
 //! Encrypted private keys: EncryptedPrivateKeyInfo (RFC 5958, section 3)
-//! under PBES2 (RFC 8018, section 6.2) with PBKDF2 (section 5.2) and
-//! AES-CBC, as `openssl pkcs8 -topk8 -v2` and `genpkey -<cipher>` write
-//! them.
+//! under PBES2 (RFC 8018, section 6.2) with PBKDF2 (section 5.2) and AES,
+//! Triple DES, Camellia, or ARIA in CBC mode, as `openssl pkcs8 -topk8 -v2`
+//! and `genpkey -<cipher>` write them.
 
 use alloc::vec;
 use alloc::vec::Vec;
@@ -11,8 +11,11 @@ use core::num::NonZeroU32;
 use oxi_ssl_asn1::{Null, ObjectIdentifier, OctetString, Reader, Tag, Writer};
 use oxi_ssl_hash::{Algorithm, pbkdf2};
 use oxi_ssl_rand::Rng;
-use oxi_ssl_symm::{Aes, BLOCK_SIZE, CbcDecryptor, CbcEncryptor, Padding};
-use subtle::{Choice, ConditionallySelectable, ConstantTimeEq, ConstantTimeGreater};
+use oxi_ssl_symm::{
+    Aes128, Aes192, Aes256, Aria128, Aria192, Aria256, BlockCipher, Camellia128, Camellia192,
+    Camellia256, DesEde3, cbc_decrypt_in_place, cbc_encrypt_in_place, pkcs7_unpadded_len,
+};
+use subtle::Choice;
 use zeroize::Zeroizing;
 
 use crate::{AlgorithmIdentifier, Error};
@@ -40,15 +43,18 @@ const MAX_ITERATIONS: u32 = (1 << 31) - 1;
 /// Ryzen 7 6800H (`keys_encrypted.rs`, `pbkdf2_at_the_default_limit`).
 pub(crate) const DEFAULT_MAX_ITERATIONS: u32 = 500_000;
 
-/// A cipher PBES2 encrypts a key with: AES in CBC mode with the padding of
-/// RFC 8018, appendix B.2.5 (the PKCS#7 padding).
+/// A cipher PBES2 encrypts a key with, in CBC mode with the padding of RFC
+/// 8018, appendix B.2.5 (the PKCS#7 padding): AES, Triple DES, Camellia, or
+/// ARIA, the CBC ciphers of OpenSSL 4.1's default provider.
 ///
 /// ```
 /// use oxi_ssl_pkcs::Pbes2Cipher;
 ///
 /// assert_eq!(Pbes2Cipher::from_name("aes256"), Some(Pbes2Cipher::Aes256Cbc));
+/// assert_eq!(Pbes2Cipher::from_name("des3"), Some(Pbes2Cipher::DesEde3Cbc));
 /// assert_eq!(Pbes2Cipher::Aes128Cbc.name(), "AES-128-CBC");
-/// assert_eq!(Pbes2Cipher::Aes192Cbc.key_len(), 24);
+/// assert_eq!(Pbes2Cipher::Camellia192Cbc.key_len(), 24);
+/// assert_eq!(Pbes2Cipher::DesEde3Cbc.block_len(), 8);
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
@@ -59,6 +65,21 @@ pub enum Pbes2Cipher {
     Aes192Cbc,
     /// AES-256 in CBC mode, `aes256-CBC`, OpenSSL's default.
     Aes256Cbc,
+    /// Three-key Triple DES in CBC mode, `des-EDE3-CBC` (RFC 8018, appendix
+    /// B.2.2), with an 8-byte IV.
+    DesEde3Cbc,
+    /// Camellia-128 in CBC mode, `camellia128-cbc` (RFC 3657).
+    Camellia128Cbc,
+    /// Camellia-192 in CBC mode, `camellia192-cbc` (RFC 3657).
+    Camellia192Cbc,
+    /// Camellia-256 in CBC mode, `camellia256-cbc` (RFC 3657).
+    Camellia256Cbc,
+    /// ARIA-128 in CBC mode, `aria128-cbc` (RFC 5794).
+    Aria128Cbc,
+    /// ARIA-192 in CBC mode, `aria192-cbc` (RFC 5794).
+    Aria192Cbc,
+    /// ARIA-256 in CBC mode, `aria256-cbc` (RFC 5794).
+    Aria256Cbc,
 }
 
 /// One row of the cipher registry.
@@ -67,14 +88,28 @@ struct CipherRow {
     aliases: &'static [&'static str],
     oid: ObjectIdentifier,
     key_len: usize,
+    block_len: usize,
 }
 
 impl Pbes2Cipher {
-    /// The three ciphers.
-    pub const ALL: [Self; 3] = [Self::Aes128Cbc, Self::Aes192Cbc, Self::Aes256Cbc];
+    /// Every cipher, AES first.
+    pub const ALL: [Self; 10] = [
+        Self::Aes128Cbc,
+        Self::Aes192Cbc,
+        Self::Aes256Cbc,
+        Self::DesEde3Cbc,
+        Self::Camellia128Cbc,
+        Self::Camellia192Cbc,
+        Self::Camellia256Cbc,
+        Self::Aria128Cbc,
+        Self::Aria192Cbc,
+        Self::Aria256Cbc,
+    ];
 
-    /// The registry: OpenSSL's name, the aliases `-v2` accepts, and the
-    /// NIST identifier (RFC 3565, section 4.1).
+    /// The registry: OpenSSL's name, the aliases `-v2` accepts besides the
+    /// name, the identifier (RFC 3565 section 4.1 for AES, RFC 8018
+    /// appendix B.2.2 for Triple DES, RFC 3657 section 2.1 for Camellia,
+    /// and RFC 5794 for ARIA), and the key and block lengths.
     fn row(self) -> CipherRow {
         let (name, aliases, oid, key_len): (_, &[&str], _, _) = match self {
             Self::Aes128Cbc => (
@@ -95,18 +130,68 @@ impl Pbes2Cipher {
                 const { ObjectIdentifier::from_dotted("2.16.840.1.101.3.4.1.42") },
                 32,
             ),
+            Self::DesEde3Cbc => (
+                "DES-EDE3-CBC",
+                &["des3"],
+                const { ObjectIdentifier::from_dotted("1.2.840.113549.3.7") },
+                24,
+            ),
+            Self::Camellia128Cbc => (
+                "CAMELLIA-128-CBC",
+                &["camellia128"],
+                const { ObjectIdentifier::from_dotted("1.2.392.200011.61.1.1.1.2") },
+                16,
+            ),
+            Self::Camellia192Cbc => (
+                "CAMELLIA-192-CBC",
+                &["camellia192"],
+                const { ObjectIdentifier::from_dotted("1.2.392.200011.61.1.1.1.3") },
+                24,
+            ),
+            Self::Camellia256Cbc => (
+                "CAMELLIA-256-CBC",
+                &["camellia256"],
+                const { ObjectIdentifier::from_dotted("1.2.392.200011.61.1.1.1.4") },
+                32,
+            ),
+            Self::Aria128Cbc => (
+                "ARIA-128-CBC",
+                &["aria128"],
+                const { ObjectIdentifier::from_dotted("1.2.410.200046.1.1.2") },
+                16,
+            ),
+            Self::Aria192Cbc => (
+                "ARIA-192-CBC",
+                &["aria192"],
+                const { ObjectIdentifier::from_dotted("1.2.410.200046.1.1.7") },
+                24,
+            ),
+            Self::Aria256Cbc => (
+                "ARIA-256-CBC",
+                &["aria256"],
+                const { ObjectIdentifier::from_dotted("1.2.410.200046.1.1.12") },
+                32,
+            ),
         };
+        let block_len = if self == Self::DesEde3Cbc { 8 } else { 16 };
         CipherRow {
             name,
             aliases,
             oid,
             key_len,
+            block_len,
         }
     }
 
     /// OpenSSL's name, such as `AES-256-CBC`.
     pub fn name(self) -> &'static str {
         self.row().name
+    }
+
+    /// The aliases OpenSSL takes for the cipher besides its name, such as
+    /// `aes256` or `des3`.
+    pub fn aliases(self) -> &'static [&'static str] {
+        self.row().aliases
     }
 
     /// The object identifier of the encryption scheme.
@@ -117,6 +202,12 @@ impl Pbes2Cipher {
     /// The key length in bytes.
     pub fn key_len(self) -> usize {
         self.row().key_len
+    }
+
+    /// The block length in bytes, which is the IV's: 8 for Triple DES and
+    /// 16 for the others.
+    pub fn block_len(self) -> usize {
+        self.row().block_len
     }
 
     /// The cipher a name `openssl pkcs8 -v2` accepts for it names, in any
@@ -360,20 +451,20 @@ pub struct Pbes2Parameters {
     pub prf: Pbkdf2Prf,
     /// The cipher.
     pub cipher: Pbes2Cipher,
-    /// The CBC initialization vector.
-    pub iv: [u8; BLOCK_SIZE],
+    /// The CBC initialization vector, one block of the cipher.
+    pub iv: Vec<u8>,
 }
 
 impl Pbes2Parameters {
-    /// Parameters for `options` with a 16-byte salt and an IV drawn from
-    /// `rng`, salt first.
+    /// Parameters for `options` with a 16-byte salt and an IV of the
+    /// cipher's block drawn from `rng`, salt first.
     ///
     /// # Errors
     ///
     /// [`Error::Rng`] when `rng` fails.
     pub fn generate(options: &EncryptOptions, rng: &mut impl Rng) -> Result<Self, Error> {
         let mut salt = vec![0; SALT_LEN];
-        let mut iv = [0; BLOCK_SIZE];
+        let mut iv = vec![0; options.cipher.block_len()];
         rng.fill_bytes(&mut salt).map_err(Error::Rng)?;
         rng.fill_bytes(&mut iv).map_err(Error::Rng)?;
         Ok(Self {
@@ -452,9 +543,11 @@ impl Pbes2Parameters {
         kdf_fields.finish()?;
 
         let mut outer = depth.encapsulated(scheme.parameters().ok_or(Error::InvalidParameters)?)?;
-        let iv = outer.read::<OctetString>()?.as_bytes();
+        let iv = outer.read::<OctetString>()?.as_bytes().to_vec();
         outer.finish()?;
-        let iv = iv.try_into().map_err(|_| Error::InvalidParameters)?;
+        if iv.len() != cipher.block_len() {
+            return Err(Error::InvalidParameters);
+        }
         Ok(Self {
             salt,
             iterations,
@@ -492,44 +585,215 @@ impl Pbes2Parameters {
         });
     }
 
-    /// The cipher keyed from `passphrase`: the one place PBKDF2 runs. The
-    /// derived key lives in a wiped buffer of its exact length and is
-    /// copied only into the cipher's key schedule.
-    fn keyed_cipher(&self, passphrase: &[u8]) -> Result<Aes, Error> {
-        let mut key = Zeroizing::new(vec![0; self.cipher.key_len()]);
-        pbkdf2::derive_dyn(
-            self.prf.digest(),
+    /// Refuses what [`Pbes2Parameters::decrypt`] cannot decrypt, before
+    /// anything is derived: more than `max_iterations` iterations, an IV
+    /// that is not one block of the cipher, which hand-built parameters can
+    /// hold, and a ciphertext that is not a whole, nonzero number of the
+    /// cipher's blocks, which a wrong passphrase cannot give.
+    pub(crate) fn check(&self, ciphertext: &[u8], max_iterations: u32) -> Result<(), Error> {
+        if self.iterations.get() > max_iterations {
+            return Err(Error::TooManyIterations);
+        }
+        let block = self.cipher.block_len();
+        if self.iv.len() != block {
+            return Err(Error::InvalidParameters);
+        }
+        if ciphertext.is_empty() || !ciphertext.len().is_multiple_of(block) {
+            return Err(Error::DecryptionFailed);
+        }
+        Ok(())
+    }
+
+    /// PBES2's decryption (RFC 8018, section 6.2.2) of `ciphertext`, which
+    /// [`Pbes2Parameters::check`] passed, with `passphrase`: the key from
+    /// PBKDF2, CBC over the cipher's blocks in a wiped buffer the
+    /// ciphertext's length, and the padding checked. Returns the plaintext
+    /// without its padding when the padding checks and whole when it does
+    /// not, with whether it checked, so the caller can read the plaintext
+    /// either way and tell the two apart only after. Nothing here fails, so
+    /// nothing a secret decides comes back as an error, and the length
+    /// leaves through [`release_len`]. Not generic and kept out of line, so
+    /// that the constant-time scans start at it: `pkcs8.scan`, and
+    /// `pkcs12.scan` through the PKCS #12 roots that call it.
+    #[inline(never)]
+    pub(crate) fn decrypt(
+        &self,
+        ciphertext: &[u8],
+        passphrase: &[u8],
+    ) -> (Zeroizing<Vec<u8>>, Choice) {
+        let mut plaintext = Zeroizing::new(ciphertext.to_vec());
+        self.cbc(passphrase, &mut plaintext, Direction::Decrypt);
+        let (unpadded, valid) = pkcs7_unpadded_len(&plaintext, self.cipher.block_len());
+        plaintext.truncate(release_len(&unpadded));
+        (plaintext, valid)
+    }
+
+    /// PBES2's encryption (RFC 8018, section 6.2.1) of `plaintext` with
+    /// `passphrase`: the padding of appendix B.2.5, then CBC in place in the
+    /// buffer the ciphertext is returned in, whose capacity is set once, so
+    /// the plaintext copied into it is encrypted where it lies and leaves no
+    /// copy behind.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::InvalidParameters`] for an iteration count above 2^31 − 1,
+    /// which no reader takes, or an IV that is not one block of the cipher,
+    /// before anything is derived.
+    pub(crate) fn encrypt(&self, plaintext: &[u8], passphrase: &[u8]) -> Result<Vec<u8>, Error> {
+        let block = self.cipher.block_len();
+        if self.iterations.get() > MAX_ITERATIONS || self.iv.len() != block {
+            return Err(Error::InvalidParameters);
+        }
+        let pad = block - plaintext.len() % block;
+        let mut ciphertext = Vec::with_capacity(plaintext.len() + pad);
+        ciphertext.extend_from_slice(plaintext);
+        ciphertext.resize(plaintext.len() + pad, pad as u8);
+        self.seal(passphrase, &mut ciphertext);
+        Ok(ciphertext)
+    }
+
+    /// The CBC encryption of [`Pbes2Parameters::encrypt`], on the padded
+    /// plaintext in `buffer`. Not generic and kept out of line, so that the
+    /// constant-time scan starts at it.
+    #[inline(never)]
+    fn seal(&self, passphrase: &[u8], buffer: &mut [u8]) {
+        self.cbc(passphrase, buffer, Direction::Encrypt);
+    }
+
+    /// CBC under the cipher keyed from `passphrase`, over `buffer` in place:
+    /// the one place PBKDF2 runs. Each derived key lives in a wiped buffer
+    /// of its exact length and is copied only into the cipher's key
+    /// schedule, and the CBC itself is oxi-ssl-symm's core.
+    fn cbc(&self, passphrase: &[u8], buffer: &mut [u8], direction: Direction) {
+        let iv = &self.iv;
+        match self.cipher {
+            Pbes2Cipher::Aes128Cbc => {
+                let cipher = Aes128::new(&self.key(passphrase));
+                run(&cipher, iv, buffer, direction);
+            }
+            Pbes2Cipher::Aes192Cbc => {
+                let cipher = Aes192::new(&self.key(passphrase));
+                run(&cipher, iv, buffer, direction);
+            }
+            Pbes2Cipher::Aes256Cbc => {
+                let cipher = Aes256::new(&self.key(passphrase));
+                run(&cipher, iv, buffer, direction);
+            }
+            Pbes2Cipher::DesEde3Cbc => {
+                let cipher = DesEde3::new(&self.key(passphrase));
+                run(&cipher, iv, buffer, direction);
+            }
+            Pbes2Cipher::Camellia128Cbc => {
+                let cipher = Camellia128::new(&self.key(passphrase));
+                run(&cipher, iv, buffer, direction);
+            }
+            Pbes2Cipher::Camellia192Cbc => {
+                let cipher = Camellia192::new(&self.key(passphrase));
+                run(&cipher, iv, buffer, direction);
+            }
+            Pbes2Cipher::Camellia256Cbc => {
+                let cipher = Camellia256::new(&self.key(passphrase));
+                run(&cipher, iv, buffer, direction);
+            }
+            Pbes2Cipher::Aria128Cbc => {
+                let cipher = Aria128::new(&self.key(passphrase));
+                run(&cipher, iv, buffer, direction);
+            }
+            Pbes2Cipher::Aria192Cbc => {
+                let cipher = Aria192::new(&self.key(passphrase));
+                run(&cipher, iv, buffer, direction);
+            }
+            Pbes2Cipher::Aria256Cbc => {
+                let cipher = Aria256::new(&self.key(passphrase));
+                run(&cipher, iv, buffer, direction);
+            }
+        }
+    }
+
+    /// PBES2's `N`-byte key from `passphrase`, by PBKDF2 under the
+    /// parameters, in a wiped buffer. Each PRF's hash runs as the generic
+    /// PBKDF2 that `scripts/ct-scans/hash.scan` roots.
+    fn key<const N: usize>(&self, passphrase: &[u8]) -> Zeroizing<[u8; N]> {
+        let mut key = Zeroizing::new([0u8; N]);
+        // PBKDF2 refuses only no iterations and keys past 2^32 - 1 blocks of
+        // its PRF, which parsed parameters never hold, and every PRF is a
+        // hash with a fixed output, so the derivation cannot fail.
+        let _ = with_prf_digest!(self.prf.digest(), D => pbkdf2::derive::<D>(
             passphrase,
             &self.salt,
             self.iterations.get(),
-            &mut key,
-        )
-        .map_err(|_| Error::UnsupportedEncryption)?;
-        Aes::new(&key).map_err(|_| Error::UnsupportedEncryption)
+            &mut *key,
+        ));
+        key
     }
 }
 
-/// The length of `plaintext` without its padding (RFC 8018, appendix
-/// B.2.5: 1 to 16 bytes, each holding the count), and whether the last block
-/// ends in valid padding. When it does not, the length is the whole
-/// plaintext's, so whatever reads the plaintext next runs either way. Every
-/// byte of the last block is examined whatever the padding holds, and no
-/// branch, index, or division depends on its bytes (CONTRIBUTING.md, rule 1).
-/// Kept out of line so that the constant-time scan
-/// (`scripts/ct-scans/pkcs-padding.scan`) can start at it.
-#[inline(never)]
-fn unpadded_len(plaintext: &[u8]) -> (usize, Choice) {
-    let Some(last) = plaintext.last_chunk::<BLOCK_SIZE>() else {
-        return (plaintext.len(), Choice::from(0));
+/// Which way CBC runs.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Direction {
+    Encrypt,
+    Decrypt,
+}
+
+/// CBC over `cipher`'s `N`-byte blocks in `buffer`, in place, from `iv`.
+/// [`Pbes2Parameters::check`] and [`Pbes2Parameters::encrypt`] have made
+/// the IV one block and the buffer whole blocks; anything else leaves the
+/// buffer as it is.
+fn run<const N: usize, C: BlockCipher<N>>(
+    cipher: &C,
+    iv: &[u8],
+    buffer: &mut [u8],
+    direction: Direction,
+) {
+    let (Ok(mut chain), (blocks, [])) = (<[u8; N]>::try_from(iv), buffer.as_chunks_mut::<N>())
+    else {
+        return;
     };
-    let pad = last[BLOCK_SIZE - 1];
-    let mut valid = !pad.ct_eq(&0) & !pad.ct_gt(&(BLOCK_SIZE as u8));
-    for (from_end, byte) in (1..=BLOCK_SIZE as u8).rev().zip(last) {
-        let in_padding = !from_end.ct_gt(&pad);
-        valid &= !in_padding | byte.ct_eq(&pad);
+    match direction {
+        Direction::Decrypt => cbc_decrypt_in_place(cipher, &mut chain, blocks),
+        Direction::Encrypt => cbc_encrypt_in_place(cipher, &mut chain, blocks),
     }
-    let removed = u8::conditional_select(&0, &pad, valid);
-    (plaintext.len() - usize::from(removed), valid)
+}
+
+/// Runs `$body` with `$d` the [`Digest`](oxi_ssl_hash::Digest) type of a
+/// PBKDF2 PRF's hash, giving `Some` of what it gives, or `None` for a hash
+/// no PRF runs over, which a [`Pbkdf2Prf`] never holds.
+macro_rules! with_prf_digest {
+    ($digest:expr, $d:ident => $body:expr) => {
+        match $digest {
+            Algorithm::Sha1 => with_prf_digest!(@run oxi_ssl_hash::Sha1, $d, $body),
+            Algorithm::Sha224 => with_prf_digest!(@run oxi_ssl_hash::Sha224, $d, $body),
+            Algorithm::Sha256 => with_prf_digest!(@run oxi_ssl_hash::Sha256, $d, $body),
+            Algorithm::Sha384 => with_prf_digest!(@run oxi_ssl_hash::Sha384, $d, $body),
+            Algorithm::Sha512 => with_prf_digest!(@run oxi_ssl_hash::Sha512, $d, $body),
+            Algorithm::Sha512_224 => with_prf_digest!(@run oxi_ssl_hash::Sha512_224, $d, $body),
+            Algorithm::Sha512_256 => with_prf_digest!(@run oxi_ssl_hash::Sha512_256, $d, $body),
+            Algorithm::Sha3_224 => with_prf_digest!(@run oxi_ssl_hash::Sha3_224, $d, $body),
+            Algorithm::Sha3_256 => with_prf_digest!(@run oxi_ssl_hash::Sha3_256, $d, $body),
+            Algorithm::Sha3_384 => with_prf_digest!(@run oxi_ssl_hash::Sha3_384, $d, $body),
+            Algorithm::Sha3_512 => with_prf_digest!(@run oxi_ssl_hash::Sha3_512, $d, $body),
+            _ => None,
+        }
+    };
+    (@run $digest:ty, $d:ident, $body:expr) => {{
+        type $d = $digest;
+        Some($body)
+    }};
+}
+use with_prf_digest;
+
+/// A length the constant-time scans take as public: a plaintext's without
+/// its padding, which the reading of its structure shows, from PBES2 and
+/// the PKCS #12 Triple DES schemes; and a password's BMPString's, which its
+/// characters decide and the derivation's work shows anyway. The scans
+/// count every value computed from a secret as secret, so
+/// `scripts/ct-scans/pkcs8.scan` and `pkcs12.scan` name this function with
+/// `declassify`, and the callers read the length here once and pass it on
+/// as a value. Out of line, so the scans see the call, and through
+/// `black_box`, so the compiler cannot see through it and drop the call.
+#[inline(never)]
+pub(crate) fn release_len(len: &usize) -> usize {
+    core::hint::black_box(*len)
 }
 
 /// An EncryptedPrivateKeyInfo, borrowed from the input:
@@ -598,10 +862,11 @@ impl<'a> EncryptedPrivateKeyInfo<'a> {
     /// [`Error::UnsupportedEncryption`] for a scheme other than PBES2, a key
     /// derivation function other than PBKDF2, a salt from another source, a
     /// PRF other than HMAC with SHA-1, SHA-2 or SHA-3, or a cipher other
-    /// than AES-CBC; [`Error::InvalidParameters`] for missing parameters, an
-    /// iteration count of 0 or above 2^31 − 1, a keyLength that is not the
-    /// cipher's, PRF parameters other than NULL, or an IV that is not 16
-    /// bytes; and [`Error::Der`] for parameters that are not DER.
+    /// than AES, Triple DES, Camellia or ARIA in CBC mode;
+    /// [`Error::InvalidParameters`] for missing parameters, an iteration
+    /// count of 0 or above 2^31 − 1, a keyLength that is not the cipher's,
+    /// PRF parameters other than NULL, or an IV that is not one block of the
+    /// cipher; and [`Error::Der`] for parameters that are not DER.
     pub fn parameters(&self) -> Result<Pbes2Parameters, Error> {
         Pbes2Parameters::from_algorithm(&self.algorithm)
     }
@@ -636,7 +901,9 @@ impl<'a> EncryptedPrivateKeyInfo<'a> {
     /// level below `depth`, refusing more than `max_iterations` iterations,
     /// and leaving the padding's verdict to the caller: the plaintext comes
     /// back without its padding when the padding checks and whole when it
-    /// does not, with whether it checked.
+    /// does not, with whether it checked. Everything that can fail is
+    /// checked first, before anything is derived; the decryption itself,
+    /// [`Pbes2Parameters::decrypt`], cannot fail.
     pub(crate) fn decrypt_at(
         &self,
         passphrase: &[u8],
@@ -644,24 +911,8 @@ impl<'a> EncryptedPrivateKeyInfo<'a> {
         max_iterations: u32,
     ) -> Result<(Zeroizing<Vec<u8>>, Choice), Error> {
         let parameters = Pbes2Parameters::decode(&self.algorithm, depth)?;
-        if parameters.iterations.get() > max_iterations {
-            return Err(Error::TooManyIterations);
-        }
-        let ciphertext = self.encrypted_data;
-        if ciphertext.is_empty() || !ciphertext.len().is_multiple_of(BLOCK_SIZE) {
-            return Err(Error::DecryptionFailed);
-        }
-        let cipher = parameters.keyed_cipher(passphrase)?;
-        // The decryptor runs without padding, so it holds no plaintext of
-        // its own: every block goes straight into `plaintext`, whose
-        // capacity is the ciphertext's length, and the padding is checked
-        // there.
-        let mut plaintext = Zeroizing::new(Vec::with_capacity(ciphertext.len()));
-        CbcDecryptor::new(&cipher, &parameters.iv, Padding::None)
-            .update(ciphertext, &mut plaintext);
-        let (unpadded, padding_valid) = unpadded_len(&plaintext);
-        plaintext.truncate(unpadded);
-        Ok((plaintext, padding_valid))
+        parameters.check(self.encrypted_data, max_iterations)?;
+        Ok(parameters.decrypt(self.encrypted_data, passphrase))
     }
 
     /// The DER of an EncryptedPrivateKeyInfo holding `private_key_info`
@@ -671,31 +922,14 @@ impl<'a> EncryptedPrivateKeyInfo<'a> {
     /// # Errors
     ///
     /// [`Error::InvalidParameters`] for an iteration count above 2^31 − 1,
-    /// which no reader takes, before anything is derived.
-    /// [`Error::UnsupportedEncryption`] stands for a key derivation the hash
-    /// crate refuses, which no [`Pbes2Parameters`] value gives.
+    /// which no reader takes, or an IV that is not one block of the cipher,
+    /// before anything is derived.
     pub fn encrypt(
         private_key_info: &[u8],
         passphrase: &[u8],
         parameters: &Pbes2Parameters,
     ) -> Result<Vec<u8>, Error> {
-        if parameters.iterations.get() > MAX_ITERATIONS {
-            return Err(Error::InvalidParameters);
-        }
-        let cipher = parameters.keyed_cipher(passphrase)?;
-        // The encryptor runs without padding and takes only whole blocks, so
-        // it never holds plaintext of its own; the padded last block is
-        // built here, in a wiped buffer.
-        let (whole, tail) = private_key_info.as_chunks::<BLOCK_SIZE>();
-        let mut last = Zeroizing::new([0u8; BLOCK_SIZE]);
-        let pad = BLOCK_SIZE - tail.len();
-        for (index, byte) in last.iter_mut().enumerate() {
-            *byte = tail.get(index).copied().unwrap_or(pad as u8);
-        }
-        let mut ciphertext = Vec::with_capacity((whole.len() + 1) * BLOCK_SIZE);
-        let mut encryptor = CbcEncryptor::new(&cipher, &parameters.iv, Padding::None);
-        encryptor.update(whole.as_flattened(), &mut ciphertext);
-        encryptor.update(&*last, &mut ciphertext);
+        let ciphertext = parameters.encrypt(private_key_info, passphrase)?;
         let mut writer = Writer::new();
         writer.sequence(|w| {
             parameters.encode(w);
@@ -735,7 +969,7 @@ mod tests {
             iterations: NonZeroU32::new(3).expect("nonzero"),
             prf,
             cipher,
-            iv: [2; 16],
+            iv: vec![2; cipher.block_len()],
         }
     }
 
@@ -766,7 +1000,19 @@ mod tests {
                 Pbes2Cipher::from_name(&cipher.oid().to_string()),
                 Some(cipher)
             );
+            for alias in cipher.aliases() {
+                assert_eq!(Pbes2Cipher::from_name(alias), Some(cipher), "{alias}");
+            }
         }
+        assert_eq!(
+            Pbes2Cipher::from_name("CAMELLIA256"),
+            Some(Pbes2Cipher::Camellia256Cbc)
+        );
+        assert_eq!(
+            Pbes2Cipher::from_name("aria-192-cbc"),
+            Some(Pbes2Cipher::Aria192Cbc)
+        );
+        assert_eq!(Pbes2Cipher::from_name("des-ede3"), None);
         for prf in Pbkdf2Prf::all() {
             assert_eq!(Pbkdf2Prf::from_name(prf.name()), Some(prf));
             assert_eq!(Pbkdf2Prf::from_name(&prf.oid().to_string()), Some(prf));
@@ -776,48 +1022,86 @@ mod tests {
         assert_eq!(Pbkdf2Prf::new(Algorithm::Shake256), None);
     }
 
-    /// The length `unpadded_len` gives, or `None` when it finds the
-    /// padding invalid, in which case the length must be the whole input's.
-    fn unpadded(plaintext: &[u8]) -> Option<usize> {
-        let (len, valid) = super::unpadded_len(plaintext);
-        if bool::from(valid) {
-            Some(len)
-        } else {
-            assert_eq!(len, plaintext.len(), "invalid padding keeps the length");
-            None
-        }
-    }
-
-    #[test]
-    fn padding_is_valid_for_exactly_the_pkcs7_endings() {
-        for pad in 0..=255u8 {
-            let count = usize::from(pad).clamp(1, 16);
-            let mut block = [0xa5u8; 20];
-            block[20 - count..].fill(pad);
-            let expected = (1..=16).contains(&pad).then(|| 20 - usize::from(pad));
-            assert_eq!(unpadded(&block), expected, "pad {pad}");
-            // Every padding byte but the last, which holds the count, is
-            // changed in turn.
-            for at in 20 - count..19 {
-                let mut changed = block;
-                changed[at] ^= 1;
-                assert_eq!(unpadded(&changed), None, "pad {pad}, byte {at} changed");
-            }
-        }
-        assert_eq!(unpadded(&[1; 15]), None);
-    }
-
+    /// Every cipher writes a ciphertext of whole blocks one block longer at
+    /// most, and reads back every plaintext length.
     #[test]
     fn every_length_round_trips() {
-        let parameters = parameters(Pbes2Cipher::Aes128Cbc, Pbkdf2Prf::HMAC_SHA1);
-        for len in 0..50 {
-            let plaintext: Vec<u8> = (0..len).map(|i| i as u8).collect();
-            let der =
-                EncryptedPrivateKeyInfo::encrypt(&plaintext, b"p", &parameters).expect("encrypts");
-            let info = EncryptedPrivateKeyInfo::from_der(&der).expect("parses");
-            assert_eq!(info.encrypted_data.len(), (len / 16 + 1) * 16);
-            assert_eq!(info.decrypt(b"p").expect("decrypts").as_slice(), plaintext);
+        for cipher in Pbes2Cipher::ALL {
+            let parameters = parameters(cipher, Pbkdf2Prf::HMAC_SHA1);
+            let block = cipher.block_len();
+            for len in 0..40 {
+                let plaintext: Vec<u8> = (0..len).map(|i| i as u8).collect();
+                let der = EncryptedPrivateKeyInfo::encrypt(&plaintext, b"p", &parameters)
+                    .expect("encrypts");
+                let info = EncryptedPrivateKeyInfo::from_der(&der).expect("parses");
+                assert_eq!(info.encrypted_data.len(), (len / block + 1) * block);
+                assert_eq!(info.decrypt(b"p").expect("decrypts").as_slice(), plaintext);
+            }
         }
+    }
+
+    /// The decryption gives the plaintext without its padding and a true
+    /// verdict exactly for the PKCS#7 endings, and the whole plaintext and a
+    /// false verdict for every other: each last byte from 0 to 255, and
+    /// each padding byte but the last changed in turn, sealed raw so the
+    /// padding is whatever the test puts there, over 16-byte and 8-byte
+    /// blocks.
+    #[test]
+    fn the_padding_alone_decides_the_verdict() {
+        for cipher in [Pbes2Cipher::Aria192Cbc, Pbes2Cipher::DesEde3Cbc] {
+            let parameters = parameters(cipher, Pbkdf2Prf::HMAC_SHA256);
+            let block = cipher.block_len();
+            let opened = |plaintext: &[u8]| {
+                let mut ciphertext = plaintext.to_vec();
+                parameters.seal(b"pass", &mut ciphertext);
+                assert_eq!(parameters.check(&ciphertext, 3), Ok(()));
+                let (plaintext, valid) = parameters.decrypt(&ciphertext, b"pass");
+                (plaintext.to_vec(), bool::from(valid))
+            };
+            for pad in 0..=255u8 {
+                let count = usize::from(pad).clamp(1, block);
+                let mut plaintext = vec![0xa5u8; 2 * block];
+                plaintext[2 * block - count..].fill(pad);
+                if (1..=block).contains(&usize::from(pad)) {
+                    let unpadded = plaintext[..2 * block - usize::from(pad)].to_vec();
+                    assert_eq!(
+                        opened(&plaintext),
+                        (unpadded, true),
+                        "{} {pad}",
+                        cipher.name()
+                    );
+                    for at in 2 * block - count..2 * block - 1 {
+                        let mut changed = plaintext.clone();
+                        changed[at] ^= 1;
+                        assert_eq!(opened(&changed), (changed, false), "{pad}, byte {at}");
+                    }
+                } else {
+                    assert_eq!(opened(&plaintext), (plaintext, false), "{pad}");
+                }
+            }
+        }
+    }
+
+    /// What the decryption cannot take is refused before anything is
+    /// derived: too many iterations, an IV that is not one block of the
+    /// cipher, and a ciphertext that is empty or not whole blocks.
+    #[test]
+    fn check_refuses_what_decrypt_cannot_take() {
+        let des = parameters(Pbes2Cipher::DesEde3Cbc, Pbkdf2Prf::HMAC_SHA1);
+        assert_eq!(des.check(&[0; 8], 3), Ok(()));
+        assert_eq!(des.check(&[0; 8], 2), Err(Error::TooManyIterations));
+        assert_eq!(des.check(&[], 3), Err(Error::DecryptionFailed));
+        assert_eq!(des.check(&[0; 12], 3), Err(Error::DecryptionFailed));
+        let mut long_iv = des.clone();
+        long_iv.iv = vec![2; 16];
+        assert_eq!(long_iv.check(&[0; 16], 3), Err(Error::InvalidParameters));
+        assert_eq!(
+            EncryptedPrivateKeyInfo::encrypt(&[1; 5], b"p", &long_iv),
+            Err(Error::InvalidParameters)
+        );
+        let aes = parameters(Pbes2Cipher::Aes128Cbc, Pbkdf2Prf::HMAC_SHA1);
+        assert_eq!(aes.check(&[0; 16], 3), Ok(()));
+        assert_eq!(aes.check(&[0; 8], 3), Err(Error::DecryptionFailed));
     }
 
     #[test]

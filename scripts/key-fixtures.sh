@@ -33,10 +33,12 @@
 #            AES-CBC cipher and HMAC-SHA-256 for X25519, X448, ED25519, ED448,
 #            P-256, P-384, P-521, ML-KEM-768, ML-DSA-65, and
 #            SLH-DSA-SHA2-128s; with every cipher and every PRF, at 1 and
-#            10,000 iterations, and as DER for ED25519; and as `genpkey
-#            -aes-256-cbc` writes it for ML-DSA-65, whose key comes from the
-#            seed 00 01 .. 1f so that both files hold it. encrypted-keys/refused/
-#            gets the ED25519 key under schemes oxi-ssl does not read.
+#            10,000 iterations, and as DER for ED25519, and with Triple DES
+#            and each Camellia and ARIA cipher in CBC mode and HMAC-SHA-256;
+#            and as `genpkey -aes-256-cbc` writes it for ML-DSA-65, whose
+#            key comes from the seed 00 01 .. 1f so that both files hold it.
+#            encrypted-keys/refused/ gets the ED25519 key under schemes
+#            oxi-ssl does not read.
 # legacy     keys/LEGACY-ENCRYPTED/ gets a 2048-bit RSA key and a P-256 key
 #            from `genpkey`, and each encrypted in the traditional PEM form,
 #            with `Proc-Type` and `DEK-Info` headers, under the passphrase of
@@ -188,6 +190,8 @@ rsa() {
 encrypted() {
   local names=(X25519 X448 ED25519 ED448 P-256 P-384 P-521 ML-KEM-768 ML-DSA-65 SLH-DSA-SHA2-128s)
   local ciphers=(aes-128-cbc aes-192-cbc aes-256-cbc)
+  local other_ciphers=(des-ede3-cbc camellia-128-cbc camellia-192-cbc camellia-256-cbc aria-128-cbc
+    aria-192-cbc aria-256-cbc)
   local prfs=(hmacWithSHA1 hmacWithSHA224 hmacWithSHA256 hmacWithSHA384 hmacWithSHA512
     hmacWithSHA512-224 hmacWithSHA512-256 hmac-sha3-224 hmac-sha3-256 hmac-sha3-384 hmac-sha3-512)
   local salted=" (a new salt and IV each run)" pass="pass:$passphrase" name dir gen cipher prf note
@@ -229,6 +233,10 @@ encrypted() {
     -passout "$pass" -out "$dir/iter-10000.pem"
   made "$dir/default.der" "$salted" pkcs8 -topk8 -in "$dir/plain.pem" -passout "$pass" \
     -outform DER -out "$dir/default.der"
+  for cipher in "${other_ciphers[@]}"; do
+    made "$dir/$cipher-hmacWithSHA256.pem" "$salted" pkcs8 -topk8 -in "$dir/plain.pem" \
+      -v2 "$cipher" -v2prf hmacWithSHA256 -passout "$pass" -out "$dir/$cipher-hmacWithSHA256.pem"
+  done
   dir=encrypted-keys/ML-DSA-65
   made "$dir/genpkey.pem" "$salted" genpkey -algorithm ML-DSA-65 -pkeyopt "hexseed:$ml_dsa_seed" \
     -aes-256-cbc -pass "$pass" -out "$dir/genpkey.pem"
@@ -238,14 +246,10 @@ encrypted() {
   local source=encrypted-keys/ED25519/plain.pem
   made "$dir/scrypt.pem" "$salted" pkcs8 -topk8 -in "$source" -scrypt -passout "$pass" \
     -out "$dir/scrypt.pem"
-  made "$dir/des-ede3-cbc.pem" "$salted" pkcs8 -topk8 -in "$source" -v2 des3 -passout "$pass" \
-    -out "$dir/des-ede3-cbc.pem"
   made "$dir/pbe-sha1-3des.pem" "$salted" pkcs8 -topk8 -in "$source" -v1 PBE-SHA1-3DES \
     -passout "$pass" -out "$dir/pbe-sha1-3des.pem"
   made "$dir/aes-128-ofb.pem" "$salted" pkcs8 -topk8 -in "$source" -v2 aes-128-ofb \
     -passout "$pass" -out "$dir/aes-128-ofb.pem"
-  made "$dir/camellia-256-cbc.pem" "$salted" pkcs8 -topk8 -in "$source" -v2 camellia-256-cbc \
-    -passout "$pass" -out "$dir/camellia-256-cbc.pem"
   made "$dir/hmacWithMD5.pem" "$salted" pkcs8 -topk8 -in "$source" -v2prf hmacWithMD5 \
     -passout "$pass" -out "$dir/hmacWithMD5.pem"
 }

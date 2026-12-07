@@ -1655,7 +1655,7 @@ fn encrypted() -> Vec<Case> {
             iterations: NonZeroU32::new(iterations).expect("nonzero"),
             prf,
             cipher,
-            iv,
+            iv: iv.to_vec(),
         };
     let parameters = |prf: Pbkdf2Prf, salt: &[u8]| scheme(Pbes2Cipher::Aes256Cbc, prf, salt, 2048);
     let sha256 = parameters(Pbkdf2Prf::HMAC_SHA256, &salt);
@@ -2548,7 +2548,7 @@ fn crafted_slow_files_are_refused_quickly() {
         iterations: NonZeroU32::MIN,
         prf: Pbkdf2Prf::HMAC_SHA256,
         cipher: Pbes2Cipher::Aes256Cbc,
-        iv: [4; 16],
+        iv: vec![4; 16],
     };
     let mut files: Vec<(String, Vec<u8>, Error)> = Vec::new();
     for name in ["PKCS#1, p and q of 64 KB", "PKCS#1, p = 2^800000 + 1"] {
@@ -3183,7 +3183,9 @@ fn encrypted_keys_round_trip_through_every_oracle() {
             let name = format!("ED25519-scheme-{index}");
             checked += check_encrypted(oracle, &name, &ed25519, &options(index));
         }
-        assert_eq!(checked, (27 + 5 + 33) * 5, "{}", oracle.version);
+        // Every key, the five RSA keys, and ED25519 under each of the
+        // 10 ciphers and 11 PRFs.
+        assert_eq!(checked, (27 + 5 + 10 * 11) * 5, "{}", oracle.version);
         eprintln!(
             "{}: {checked} comparisons over keys encrypted by each side",
             oracle.version
