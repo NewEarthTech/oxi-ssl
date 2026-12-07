@@ -53,6 +53,10 @@ pub struct Verdict {
     pub failure: Option<Failure>,
     /// Whether a check ran at all.
     pub checked: bool,
+    /// The chain the peer sent, end-entity first, when the check refused
+    /// it and so ended the handshake at the Certificate: the oracle's
+    /// summary still prints it.
+    pub refused_chain: Vec<Certificate>,
 }
 
 /// The check, with what it found last.
@@ -177,6 +181,7 @@ impl CertificateVerifier for Checker {
                 );
                 verdict.failure = Some(OCSP_FAILED);
                 if self.return_error {
+                    verdict.refused_chain = presented(end_entity, intermediates);
                     if let Ok(mut held) = self.verdict.lock() {
                         *held = verdict;
                     }
@@ -232,11 +237,22 @@ impl CertificateVerifier for Checker {
             Err(error) if self.return_error => Some(alert_for(error.kind())),
             _ => None,
         };
+        if refused.is_some() {
+            verdict.refused_chain = presented(end_entity, intermediates);
+        }
         if let Ok(mut held) = self.verdict.lock() {
             *held = verdict;
         }
         refused.map_or(Ok(()), Err)
     }
+}
+
+/// The chain as the peer sent it, end-entity first.
+fn presented(end_entity: &Certificate, intermediates: &[Certificate]) -> Vec<Certificate> {
+    core::iter::once(end_entity)
+        .chain(intermediates)
+        .cloned()
+        .collect()
 }
 
 /// The line the callback prints for a certificate while the check's

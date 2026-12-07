@@ -3192,16 +3192,13 @@ fn ocsp_stapling_checks() {
             staple_client(version, &["-ocsp_check_leaf"]),
             PING,
         ));
-        // Brief: the full summary of a handshake the client ends at the
-        // Certificate is not this unit's (docs/research/cli-s-client-server.md).
+        // The full summary of a handshake the client ends at the
+        // Certificate: the chain it refused and, in TLS 1.2, no suite.
         for name in ["good", "revoked"] {
             cases.push(Case::new(
                 &format!("staple-check/{name}-return-error{version}"),
                 staple_server(version, &file(&format!("{name}.der"))),
-                staple_client(
-                    version,
-                    &["-ocsp_check_leaf", "-verify_return_error", "-brief"],
-                ),
+                staple_client(version, &["-ocsp_check_leaf", "-verify_return_error"]),
                 PING,
             ));
         }

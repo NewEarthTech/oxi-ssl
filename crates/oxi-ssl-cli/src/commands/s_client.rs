@@ -1048,6 +1048,15 @@ fn full_summary(
                 say!(io.stdout, "---");
             }
             _ => {
+                // A chain the check refused is printed, though the
+                // handshake ended at it and the session has no peer.
+                if !verdict.refused_chain.is_empty() {
+                    say!(io.stdout, "Certificate chain");
+                    for line in summary::chain(&verdict.refused_chain, flags, request.showcerts) {
+                        say!(io.stdout, line);
+                    }
+                    say!(io.stdout, "---");
+                }
                 say!(io.stdout, "no peer certificate available");
                 say!(io.stdout, "---");
             }
@@ -1090,17 +1099,22 @@ fn full_summary(
     } else {
         "New"
     };
-    let version_name = if connected || connection.protocol_version().is_some() {
+    // A TLS 1.2 handshake that ended at the server's Certificate has no
+    // suite in use yet, so the oracle names neither it nor its version.
+    let refused12 = version == ProtocolVersion::Tls12 && !verdict.refused_chain.is_empty();
+    let version_name = if (connected || connection.protocol_version().is_some()) && !refused12 {
         names::version_name(version)
     } else {
         "(NONE)"
     };
+    let suite = if refused12 {
+        "(NONE)"
+    } else {
+        suite_name(connection)
+    };
     say!(
         io.stdout,
-        format!(
-            "{new}, {version_name}, Cipher is {}",
-            suite_name(connection)
-        )
+        format!("{new}, {version_name}, Cipher is {suite}")
     );
     say!(io.stdout, "Protocol: ", names::version_name(version));
     if connected
@@ -1125,7 +1139,37 @@ fn full_summary(
     }
     let code = verdict.failure.map_or(0, |failure| failure.code);
     let text = verdict.failure.map_or("ok", |failure| failure.text);
-    if let (ProtocolVersion::Tls12, true, Some(session)) = (version, connected, &summary.session) {
+    if refused12 {
+        // The session the handshake started, which holds no suite, key
+        // or verify result yet.
+        for line in [
+            "SSL-Session:",
+            "    Protocol  : TLSv1.2",
+            "    Cipher    : 0000",
+            "    Session-ID: ",
+            "    Session-ID-ctx: ",
+            "    Master-Key: ",
+            "    PSK identity: None",
+            "    PSK identity hint: None",
+            "    SRP username: None",
+        ] {
+            say!(io.stdout, line);
+        }
+        say!(
+            io.stdout,
+            format!("    Start Time: {}", crate::verification::now())
+        );
+        say!(io.stdout, "    Timeout   : 7200 (sec)");
+        say!(io.stdout, "    Verify return code: 0 (ok)");
+        let ems = if connection.extended_master_secret() {
+            "yes"
+        } else {
+            "no"
+        };
+        say!(io.stdout, "    Extended master secret: ", ems);
+    } else if let (ProtocolVersion::Tls12, true, Some(session)) =
+        (version, connected, &summary.session)
+    {
         let _ = io.stdout.write_all(&session.text());
     } else if version == ProtocolVersion::Tls12 && connected {
         say!(io.stdout, "SSL-Session:");
