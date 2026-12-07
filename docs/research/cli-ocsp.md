@@ -49,6 +49,9 @@ Content-Length: N
 
 The response both oracles take: a status line `HTTP/1.x 200`, reason optional; header names in any case, among which `Content-Type` must name `application/ocsp-response` (any case, parameters allowed); a header line of 20,000 bytes is refused; a `Content-Length`, if any, must equal the DER element's length; then one DER element with a definite length of at most 102,400 bytes in all, what follows it ignored. A redirect, a 404, a missing type, a short body, or anything else is `Error querying OCSP responder`, exit 1, and so is a refused connection. `-timeout` bounds connecting, which is retried until then while refused, and the whole exchange. `-ignore_err` does not retry.
 
+
+`s_server -status` asks its responder through this client (`net/status.rs`): one POST of a request holding the certificate's SHA-1 CertID alone, with no nonce and no headers but `Host`, under `-status_timeout` (for ever without it, as in both oracles), the response taken by the rules above and then stapled unread; any failure prints the same `Error querying OCSP responder` (docs/research/cli-s-client-server.md, "OCSP stapling").
+
 ## HTTP, the server
 
 - It listens on `0.0.0.0` only, `-port 0` on a port the system picks, and prints `ACCEPT 0.0.0.0:PORT PID=N` on stdout, then `ocsp: waiting for OCSP client connections...` on stderr. A number past 65,535 is taken modulo 65,536. A port in use: `ocsp: error setting accept on port P`, exit 1.

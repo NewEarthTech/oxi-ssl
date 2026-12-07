@@ -36,10 +36,11 @@ use crate::extension::{
     self, ALPN, COOKIE, EARLY_DATA, EC_POINT_FORMATS, ENCRYPT_THEN_MAC, EXTENDED_MASTER_SECRET,
     KEY_SHARE, POST_HANDSHAKE_AUTH, PRE_SHARED_KEY, PSK_DHE_KE, PSK_KE, PSK_KEY_EXCHANGE_MODES,
     RECORD_SIZE_LIMIT, RENEGOTIATION_INFO, SERVER_NAME, SESSION_TICKET, SIGNATURE_ALGORITHMS,
-    SUPPORTED_GROUPS, SUPPORTED_VERSIONS, TLS13, offered_psk_binders_len, read_cookie, read_empty,
-    read_group_list, read_protocols, read_record_size_limit, read_scheme_list, read_selected_group,
-    read_selected_identity, read_server_share, selected_version, write_offered_psks,
-    write_protocols, write_server_name, write_supported_versions_client, write_u16_list,
+    STATUS_REQUEST, SUPPORTED_GROUPS, SUPPORTED_VERSIONS, TLS13, offered_psk_binders_len,
+    read_certificate_status, read_cookie, read_empty, read_group_list, read_protocols,
+    read_record_size_limit, read_scheme_list, read_selected_group, read_selected_identity,
+    read_server_share, selected_version, write_offered_psks, write_protocols, write_server_name,
+    write_supported_versions_client, write_u16_list,
 };
 use crate::group::KeyShare;
 use crate::message::{
@@ -466,6 +467,10 @@ fn encode_client_hello(
                 let ticket = session12.and_then(|session| session.ticket.as_deref());
                 extension::write(w, SESSION_TICKET, |w| w.bytes(ticket.unwrap_or_default()));
                 types.push(SESSION_TICKET);
+            }
+            if config.status_request() {
+                extension::write_status_request(w);
+                types.push(STATUS_REQUEST);
             }
             if tls12 && config.encrypt_then_mac() {
                 extension::write(w, ENCRYPT_THEN_MAC, |_| {});
@@ -1043,11 +1048,21 @@ fn certificate(
         return Err(Error::IllegalParameter);
     }
     let mut chain = Vec::with_capacity(message.entries.len());
+    let mut ocsp = Vec::with_capacity(message.entries.len());
     for entry in &message.entries {
         entry
             .extensions
             .check_offered(&shared.offer.extensions, &[])?;
+        let status = entry
+            .extensions
+            .get(STATUS_REQUEST)
+            .map(read_certificate_status)
+            .transpose()?;
+        ocsp.push(status.map(<[u8]>::to_vec));
         chain.push(Certificate::from_der(entry.cert_data).map_err(|_| Error::BadCertificate)?);
+    }
+    if ocsp.iter().all(Option::is_none) {
+        ocsp.clear();
     }
     // A server always sends a certificate (§4.4.2.4).
     let Some((end_entity, intermediates)) = chain.split_first() else {
@@ -1059,9 +1074,11 @@ fn certificate(
     shared.config.verifier().verify(
         end_entity,
         intermediates,
+        &ocsp,
         shared.config.server_name(),
         cx.now,
     )?;
+    cx.session.ocsp_responses = ocsp;
     shared.transcript.add(encoded);
     Ok(client_phase(WaitCertificateVerify {
         shared,
@@ -1160,7 +1177,7 @@ impl WaitFinished {
                     .map(|scheme| (certified, scheme))
             });
             let chain = certified.map_or(&[][..], |(certified, _)| certified.chain());
-            let message = encode_certificate(&[], chain.iter().map(Certificate::to_der))?;
+            let message = encode_certificate(&[], chain.iter().map(Certificate::to_der), &[])?;
             cx.out.handshake(&message);
             transcript.add(&message);
             if let Some((certified, scheme)) = certified {

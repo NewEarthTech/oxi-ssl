@@ -5,6 +5,9 @@
 use alloc::vec::Vec;
 
 use crate::codec::{Reader, U16List, Writer};
+use crate::extension::{
+    MAX_CERTIFICATE_STATUS_LEN, read_certificate_status, write_certificate_status,
+};
 use crate::message::{encode, kind};
 use crate::{Error, Tls12KeyExchange};
 
@@ -37,6 +40,29 @@ pub(crate) fn encode_certificate<'c>(
                 w.vec24(|w| w.bytes(der));
             }
         });
+    })
+}
+
+/// A CertificateStatus (RFC 6066 §8): the OCSP response that follows the
+/// server's Certificate.
+///
+/// # Errors
+///
+/// [`Error::HandshakeMessageTooLarge`] for a body over 16 KiB, which both
+/// oracles' clients refuse with `illegal_parameter`
+/// ([`MAX_CERTIFICATE_STATUS_LEN`]), and [`Error::DecodeError`] for one
+/// that does not parse.
+pub(crate) fn decode_certificate_status(body: &[u8]) -> Result<&[u8], Error> {
+    if body.len() > MAX_CERTIFICATE_STATUS_LEN {
+        return Err(Error::HandshakeMessageTooLarge);
+    }
+    read_certificate_status(body)
+}
+
+/// Writes a CertificateStatus holding `response`.
+pub(crate) fn encode_certificate_status(response: &[u8]) -> Result<Vec<u8>, Error> {
+    encode(kind::CERTIFICATE_STATUS, |w| {
+        write_certificate_status(w, response);
     })
 }
 
@@ -373,8 +399,9 @@ mod tests {
     use super::{
         CertificateRequest12, ClientKeyExchange, DhParams, DheServerKeyExchange,
         NewSessionTicket12, PskServerKeyExchange, ServerKeyExchange, decode_certificate,
-        encode_certificate, encode_certificate_request, encode_ecdh_params,
-        encode_server_key_exchange, offers_uncompressed, read_renegotiation_info,
+        decode_certificate_status, encode_certificate, encode_certificate_request,
+        encode_certificate_status, encode_ecdh_params, encode_server_key_exchange,
+        offers_uncompressed, read_renegotiation_info,
     };
     use crate::{Error, Tls12KeyExchange};
 
@@ -570,5 +597,26 @@ mod tests {
         assert_eq!(encoded[..4], [4, 0, 0, 106]);
         assert_eq!(NewSessionTicket12::decode(&encoded[4..]), Ok(ticket));
         assert!(NewSessionTicket12::decode(&[0, 0, 0]).is_err());
+    }
+
+    #[test]
+    fn a_certificate_status_round_trips_up_to_16_kib() {
+        use crate::test_support::{TRY_LATER, ocsp_response};
+        let message = encode_certificate_status(TRY_LATER).expect("encodes");
+        assert_eq!(message, [22, 0, 0, 9, 1, 0, 0, 5, 0x30, 3, 10, 1, 3]);
+        assert_eq!(decode_certificate_status(&message[4..]), Ok(TRY_LATER));
+        // The largest body both oracles take, and one byte more.
+        let largest = encode_certificate_status(&ocsp_response((1 << 14) - 4)).expect("encodes");
+        assert_eq!(largest.len() - 4, 1 << 14);
+        assert!(decode_certificate_status(&largest[4..]).is_ok());
+        let over = encode_certificate_status(&ocsp_response((1 << 14) - 3)).expect("encodes");
+        assert_eq!(
+            decode_certificate_status(&over[4..]),
+            Err(Error::HandshakeMessageTooLarge)
+        );
+        assert_eq!(
+            decode_certificate_status(&[1, 0, 0, 0]),
+            Err(Error::DecodeError)
+        );
     }
 }

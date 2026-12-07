@@ -323,7 +323,7 @@ pub fn print_response(response: &OcspResponse) -> Vec<u8> {
         }
         Some(ResponseBytes::Other { response_type, .. }) => {
             out.push_str(&format!(
-                "    Response Type: {}\n    (unknown response type)\n",
+                "    Response Type: {} (unknown response type)\n",
                 long_name(response_type)
             ));
         }

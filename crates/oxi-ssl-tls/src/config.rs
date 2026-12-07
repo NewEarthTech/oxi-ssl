@@ -141,18 +141,94 @@ pub trait CertificateVerifier: Send + Sync {
     /// Checks `end_entity` and the `intermediates` that followed it, in
     /// the order the peer sent them.
     ///
+    /// `ocsp_responses` holds the OCSP responses that came with the chain,
+    /// unread: when a TLS 1.3 server stapled any to the client that asked
+    /// for them ([`ClientConfigBuilder::status_request`]), one entry per
+    /// certificate, end-entity first, `Some` where that certificate's
+    /// entry carried one (RFC 9846 §4.4.2.1). It is empty otherwise, and
+    /// always in TLS 1.2, whose CertificateStatus follows the Certificate
+    /// (RFC 6066 §8): OpenSSL checks a TLS 1.2 chain before that message
+    /// too, and
+    /// [`Connection::ocsp_responses`](crate::Connection::ocsp_responses)
+    /// holds the response once it has come.
+    ///
     /// # Errors
     ///
     /// The error the handshake ends with: [`Error::BadCertificate`],
-    /// [`Error::UnknownCa`], or [`Error::UnsupportedCertificate`] for the
-    /// alerts of the same names.
+    /// [`Error::UnknownCa`], [`Error::UnsupportedCertificate`], or
+    /// [`Error::CertificateUnknown`] for the alerts of the same names.
     fn verify(
         &self,
         end_entity: &Certificate,
         intermediates: &[Certificate],
+        ocsp_responses: &[Option<Vec<u8>>],
         server_name: Option<&str>,
         now: UnixTime,
     ) -> Result<(), Error>;
+}
+
+/// Whether the OCSP response `response` may be stapled to `chain[index]`,
+/// as OpenSSL 4.1.1 matches a response to a certificate: a successful
+/// response must name it, in a SingleResponse with its serial number and
+/// the hash of its issuer's name under that SingleResponse's own hash
+/// (the issuer's key is not compared, as the server may not hold its
+/// issuer's certificate); one that is not successful names no certificate
+/// and goes with the end-entity certificate alone. A response that does
+/// not parse fits nowhere.
+pub fn ocsp_response_fits(response: &[u8], chain: &[Certificate], index: usize) -> bool {
+    use oxi_ssl_ocsp::{OcspResponse, ResponseStatus};
+    let Some(certificate) = chain.get(index) else {
+        return false;
+    };
+    let Ok(parsed) = OcspResponse::from_der(response) else {
+        return false;
+    };
+    if parsed.status() != ResponseStatus::Successful {
+        return index == 0;
+    }
+    let Ok(basic) = parsed.basic() else {
+        return false;
+    };
+    let issuer = certificate.issuer().to_der();
+    basic.responses().iter().any(|single| {
+        let id = single.cert_id();
+        id.serial_number() == certificate.serial_number()
+            && id.digest().is_some_and(|digest| {
+                let mut hasher = oxi_ssl_hash::Hasher::new(digest);
+                hasher.update(&issuer);
+                let mut hash = alloc::vec![0; digest.output_len()];
+                hasher.finalize_into(&mut hash).is_ok() && hash == id.issuer_name_hash()
+            })
+    })
+}
+
+/// Gives a server the OCSP responses to staple to its certificates (RFC
+/// 6066 §8), for a client that asks for them with `status_request`, as
+/// OpenSSL's certificate status callback does
+/// (SSL_CTX_set_tlsext_status_cb(3)).
+///
+/// The server calls it once per full handshake, with the chain it chose
+/// and the version it runs, and staples what it returns: in TLS 1.3 the
+/// response at index `i` goes in the `status_request` of `chain[i]`'s
+/// CertificateEntry (RFC 9846 §4.4.2.1), and in TLS 1.2 the end-entity
+/// certificate's alone goes in a CertificateStatus after the Certificate,
+/// announced in the ServerHello only when there is one. A response that
+/// does not fit its certificate ([`ocsp_response_fits`]) is left out, as
+/// OpenSSL's server leaves it out. A resumption sends no certificate and
+/// staples nothing.
+pub trait OcspStapler: Send + Sync {
+    /// The DER of an OCSPResponse for each certificate of `chain`,
+    /// end-entity first, `None` (or a shorter list) for those it has none
+    /// for, in a handshake of `version`.
+    ///
+    /// A TLS 1.3 response must fit its extension: one over 65,527 bytes
+    /// fails the handshake with `internal_error`, as OpenSSL's server fails
+    /// it.
+    fn ocsp_responses(
+        &self,
+        chain: &[Certificate],
+        version: ProtocolVersion,
+    ) -> Vec<Option<Vec<u8>>>;
 }
 
 /// Checks a peer's certificate chain with RFC 5280 path validation
@@ -237,11 +313,14 @@ impl PathVerifier {
     }
 }
 
+/// A [`PathVerifier`] checks no revocation, so it passes over stapled
+/// OCSP responses.
 impl CertificateVerifier for PathVerifier {
     fn verify(
         &self,
         end_entity: &Certificate,
         intermediates: &[Certificate],
+        _ocsp_responses: &[Option<Vec<u8>>],
         server_name: Option<&str>,
         now: UnixTime,
     ) -> Result<(), Error> {
@@ -576,6 +655,7 @@ pub struct ClientConfig {
     post_handshake_auth: bool,
     psk: Option<Arc<ExternalPsk>>,
     tls12_session_tickets: bool,
+    status_request: bool,
 }
 
 impl ClientConfig {
@@ -601,12 +681,17 @@ impl ClientConfig {
                 post_handshake_auth: false,
                 psk: None,
                 tls12_session_tickets: true,
+                status_request: false,
             },
         }
     }
 
     pub(crate) fn offers(&self, version: ProtocolVersion) -> bool {
         self.common.offers(version)
+    }
+
+    pub(crate) fn status_request(&self) -> bool {
+        self.status_request
     }
 
     /// The TLS 1.2 suites the client offers: those configured, without
@@ -751,6 +836,7 @@ impl fmt::Debug for ClientConfig {
             .field("post_handshake_auth", &self.post_handshake_auth)
             .field("psk", &self.psk)
             .field("tls12_session_tickets", &self.tls12_session_tickets)
+            .field("status_request", &self.status_request)
             .finish_non_exhaustive()
     }
 }
@@ -962,6 +1048,20 @@ impl ClientConfigBuilder {
         self
     }
 
+    /// Whether to ask the server for the OCSP response of its certificate
+    /// (`status_request`, RFC 6066 §8), as `s_client -status` does; off
+    /// unless set. The response the server staples reaches the verifier in
+    /// TLS 1.3 and
+    /// [`Connection::ocsp_responses`](crate::Connection::ocsp_responses)
+    /// in both versions. A TLS 1.2 CertificateStatus over 16 KiB ends the
+    /// handshake with `illegal_parameter`, as both oracles end it, and a
+    /// stapled response the client did not ask for with
+    /// `unsupported_extension` (TLS 1.3) or `unexpected_message` (TLS 1.2).
+    pub fn status_request(mut self, on: bool) -> Self {
+        self.config.status_request = on;
+        self
+    }
+
     /// The configuration.
     ///
     /// # Errors
@@ -1068,6 +1168,7 @@ pub struct ServerConfig {
     psk_identity_hint: Option<Vec<u8>>,
     session_cache: Option<Arc<dyn SessionCache>>,
     prefer_psk_ke: bool,
+    ocsp_stapler: Option<Arc<dyn OcspStapler>>,
 }
 
 impl ServerConfig {
@@ -1103,6 +1204,7 @@ impl ServerConfig {
                 psk_identity_hint: None,
                 session_cache: None,
                 prefer_psk_ke: false,
+                ocsp_stapler: None,
             },
             certificates: Certificates {
                 default: certificates,
@@ -1293,6 +1395,29 @@ impl ServerConfig {
     pub(crate) fn session_cache(&self) -> Option<&dyn SessionCache> {
         self.session_cache.as_deref()
     }
+
+    /// The OCSP responses to staple to `chain` for a client that asked:
+    /// the stapler's, each that fits its certificate; none without a
+    /// stapler.
+    pub(crate) fn ocsp_responses(
+        &self,
+        chain: &[Certificate],
+        version: ProtocolVersion,
+    ) -> Vec<Option<Vec<u8>>> {
+        let Some(stapler) = &self.ocsp_stapler else {
+            return Vec::new();
+        };
+        let mut responses = stapler.ocsp_responses(chain, version);
+        for (index, response) in responses.iter_mut().enumerate() {
+            if response
+                .as_deref()
+                .is_some_and(|der| !ocsp_response_fits(der, chain, index))
+            {
+                *response = None;
+            }
+        }
+        responses
+    }
 }
 
 impl fmt::Debug for ServerConfig {
@@ -1311,6 +1436,7 @@ impl fmt::Debug for ServerConfig {
             .field("psks", &self.psks)
             .field("psk_identity_hint", &self.psk_identity_hint)
             .field("session_cache", &self.session_cache.is_some())
+            .field("ocsp_stapler", &self.ocsp_stapler.is_some())
             .finish()
     }
 }
@@ -1443,6 +1569,15 @@ impl ServerConfigBuilder {
     /// as `s_server -stateless` does.
     pub fn hello_retry_cookie(mut self, on: bool) -> Self {
         self.config.hello_retry_cookie = on;
+        self
+    }
+
+    /// Where the OCSP responses to staple come from, for clients that ask
+    /// with `status_request` (RFC 6066 §8), as `s_server -status` and
+    /// `-status_file` give them; none unless set, and the server then
+    /// staples nothing.
+    pub fn ocsp_stapler(mut self, stapler: Arc<dyn OcspStapler>) -> Self {
+        self.config.ocsp_stapler = Some(stapler);
         self
     }
 

@@ -245,6 +245,12 @@ impl Session {
         self.peer.as_ref()
     }
 
+    /// Sets the result of the check of the peer's chain, as the client's
+    /// verify callback left it: 0, or the X.509 error number.
+    pub fn set_verify_result(&mut self, code: u64) {
+        self.verify_result = code;
+    }
+
     /// Sets the session ID context, as `sess_id -context` does; `false`
     /// when it is longer than 32 bytes.
     pub fn set_context(&mut self, context: &[u8]) -> bool {
@@ -496,8 +502,12 @@ const VERIFY_ERRORS: [VerifyErrorKind; 44] = [
 
 /// The text of a verify result, as OpenSSL's verify errors name it.
 fn verify_text(code: u64) -> &'static str {
-    if code == 0 {
-        return "ok";
+    match code {
+        0 => return "ok",
+        // The stapled-status check of `-ocsp_check_leaf`, which is no
+        // path validation error.
+        74 => return "OCSP verification failed",
+        _ => {}
     }
     VERIFY_ERRORS
         .iter()

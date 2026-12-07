@@ -1,7 +1,10 @@
 //! The certificate check of `s_client` and `s_server`: RFC 5280 path
 //! validation under the validation options, which reports every step as
 //! the oracles' verify callback prints it, and goes on past a failure
-//! unless `-verify_return_error` says not to.
+//! unless `-verify_return_error` says not to. Under `-ocsp_check_leaf`
+//! or `-ocsp_check_all` it first requires a good stapled OCSP status for
+//! each certificate those name, as 4.1.1 does, reporting each one missing
+//! as error 74 before the path's own steps.
 
 use std::sync::Mutex;
 
@@ -12,8 +15,15 @@ use oxi_ssl::x509::{
     verify_report,
 };
 
+use super::status::{self, Required};
 use super::summary;
 use crate::verification::Validation;
+
+/// OpenSSL's error for a certificate without a good OCSP status.
+const OCSP_FAILED: Failure = Failure {
+    code: 74,
+    text: "OCSP verification failed",
+};
 
 /// How much of each check is printed: everything the callback prints,
 /// only the failures (`-brief`, `-verify_quiet`), or nothing.
@@ -53,6 +63,7 @@ pub struct Checker {
     return_error: bool,
     detail: Detail,
     names: NameFlags,
+    ocsp: Option<Required>,
     verdict: Mutex<Verdict>,
 }
 
@@ -74,8 +85,16 @@ impl Checker {
             return_error,
             detail,
             names,
+            ocsp: None,
             verdict: Mutex::new(Verdict::default()),
         }
+    }
+
+    /// This check, requiring a good stapled OCSP status for the
+    /// certificates `required` names.
+    pub fn ocsp_check(mut self, required: Option<Required>) -> Self {
+        self.ocsp = required;
+        self
     }
 
     /// What the last check printed and found, which it no longer holds.
@@ -98,6 +117,7 @@ impl CertificateVerifier for Checker {
         &self,
         end_entity: &Certificate,
         intermediates: &[Certificate],
+        ocsp_responses: &[Option<Vec<u8>>],
         _server_name: Option<&str>,
         now: UnixTime,
     ) -> Result<(), Error> {
@@ -126,6 +146,47 @@ impl CertificateVerifier for Checker {
             checked: true,
             ..Verdict::default()
         };
+        if let Some(required) = self.ocsp {
+            let path: Vec<Certificate> = report
+                .chain()
+                .iter()
+                .map(|link| link.certificate().clone())
+                .collect();
+            // Every certificate but the trust anchor, or the end-entity's.
+            let checked = match required {
+                Required::Leaf => 1,
+                Required::All => path.len().saturating_sub(1).max(1),
+            };
+            for depth in 0..checked {
+                let stapled = ocsp_responses.get(depth).and_then(Option::as_deref);
+                if status::good_status(&path, depth, stapled, &self.store, options.time) {
+                    continue;
+                }
+                if let Some(certificate) = path.get(depth) {
+                    verdict.lines.push(
+                        [
+                            format!("depth={depth} ").as_bytes(),
+                            &self.subject(certificate),
+                        ]
+                        .concat(),
+                    );
+                }
+                verdict.lines.push(
+                    format!("verify error:num={}:{}", OCSP_FAILED.code, OCSP_FAILED.text)
+                        .into_bytes(),
+                );
+                verdict.failure = Some(OCSP_FAILED);
+                if self.return_error {
+                    if let Ok(mut held) = self.verdict.lock() {
+                        *held = verdict;
+                    }
+                    return Err(Error::CertificateUnknown);
+                }
+                if self.detail == Detail::Full {
+                    verdict.lines.push(b"verify return:1".to_vec());
+                }
+            }
+        }
         // The error of the last failure stays the check's error, so the
         // steps after it name its date too, as the oracle's callback does.
         let mut last: Option<VerifyErrorKind> = None;

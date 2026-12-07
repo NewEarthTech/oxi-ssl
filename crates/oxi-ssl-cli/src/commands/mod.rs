@@ -12,7 +12,7 @@ mod help;
 mod kdf;
 mod list;
 mod mac;
-mod ocsp;
+pub(crate) mod ocsp;
 mod params;
 mod pkcs12;
 mod pkcs7;

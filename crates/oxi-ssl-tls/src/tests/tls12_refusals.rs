@@ -24,7 +24,7 @@ use crate::{
     Tls12CipherSuite,
 };
 
-const GCM: Tls12CipherSuite = Tls12CipherSuite::EcdheEcdsaAes128GcmSha256;
+pub(crate) const GCM: Tls12CipherSuite = Tls12CipherSuite::EcdheEcdsaAes128GcmSha256;
 const CBC: Tls12CipherSuite = Tls12CipherSuite::EcdheEcdsaAes128CbcSha256;
 
 fn unhex(text: &str) -> Vec<u8> {
@@ -113,7 +113,7 @@ fn run(client: &mut Connection, server: &mut Connection) -> Flights {
 
 /// The last alert in `bytes`, in the clear or opened by `opener` after
 /// `skip` earlier records it protected.
-fn alert(bytes: &[u8], opener: Option<&mut Opener12>) -> (AlertLevel, AlertDescription) {
+pub(crate) fn alert(bytes: &[u8], opener: Option<&mut Opener12>) -> (AlertLevel, AlertDescription) {
     let (content_type, mut fragment) = records(bytes).pop().expect("an alert record");
     assert_eq!(content_type, 21, "an alert");
     let content = match opener {
@@ -133,7 +133,10 @@ fn alert(bytes: &[u8], opener: Option<&mut Opener12>) -> (AlertLevel, AlertDescr
 
 /// Sends a rewritten first server flight to a fresh client, and returns
 /// the client's error and alert.
-fn client_refuses(pair: Pair, change: impl FnOnce(&[u8]) -> Vec<u8>) -> (Error, AlertDescription) {
+pub(crate) fn client_refuses(
+    pair: Pair,
+    change: impl FnOnce(&[u8]) -> Vec<u8>,
+) -> (Error, AlertDescription) {
     let (mut client, mut server, _) = connect(pair, 90);
     server.receive(&client.take_output(), NOW).expect("hello");
     let flight = change(&server.take_output());
@@ -142,7 +145,11 @@ fn client_refuses(pair: Pair, change: impl FnOnce(&[u8]) -> Vec<u8>) -> (Error, 
 }
 
 /// Rewrites the message of the record at `index` of `flight`.
-fn rewrite_record(flight: &[u8], index: usize, change: impl FnOnce(&mut Vec<u8>)) -> Vec<u8> {
+pub(crate) fn rewrite_record(
+    flight: &[u8],
+    index: usize,
+    change: impl FnOnce(&mut Vec<u8>),
+) -> Vec<u8> {
     let mut all = records(flight);
     change(&mut all[index].1);
     all.iter()
@@ -150,7 +157,7 @@ fn rewrite_record(flight: &[u8], index: usize, change: impl FnOnce(&mut Vec<u8>)
         .collect()
 }
 
-fn drop_record(flight: &[u8], index: usize) -> Vec<u8> {
+pub(crate) fn drop_record(flight: &[u8], index: usize) -> Vec<u8> {
     let mut out = Vec::new();
     for (at, (content_type, fragment)) in records(flight).into_iter().enumerate() {
         if at != index {
@@ -160,7 +167,7 @@ fn drop_record(flight: &[u8], index: usize) -> Vec<u8> {
     out
 }
 
-fn insert_record(flight: &[u8], index: usize, inserted: &[u8]) -> Vec<u8> {
+pub(crate) fn insert_record(flight: &[u8], index: usize, inserted: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
     for (at, (content_type, fragment)) in records(flight).into_iter().enumerate() {
         if at == index {
@@ -171,7 +178,7 @@ fn insert_record(flight: &[u8], index: usize, inserted: &[u8]) -> Vec<u8> {
     out
 }
 
-fn pair_of(suite: Tls12CipherSuite) -> Pair {
+pub(crate) fn pair_of(suite: Tls12CipherSuite) -> Pair {
     pair_with(
         key_for(suite),
         |c| c.protocol_versions(TLS12).tls12_cipher_suites(&[suite]),

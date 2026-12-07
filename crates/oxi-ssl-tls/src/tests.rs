@@ -15,6 +15,7 @@ mod resumption;
 mod rsa_timing;
 mod server_name;
 mod signatures;
+mod stapling;
 mod tls12;
 mod tls12_dhe;
 mod tls12_exchange;
@@ -165,6 +166,7 @@ impl CertificateVerifier for TrustExactly {
         &self,
         end_entity: &Certificate,
         _intermediates: &[Certificate],
+        _ocsp_responses: &[Option<Vec<u8>>],
         _server_name: Option<&str>,
         _now: UnixTime,
     ) -> Result<(), Error> {

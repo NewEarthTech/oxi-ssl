@@ -85,6 +85,13 @@ pub enum Error {
     UnknownCa,
     /// A certificate of the peer's chain has expired or is not yet valid.
     CertificateExpired,
+    /// A certificate failed a check no other error names, such as its
+    /// revocation status, which OpenSSL's client ends with
+    /// `certificate_unknown`.
+    CertificateUnknown,
+    /// A stapled OCSP response does not parse as an OCSPResponse (RFC 6066
+    /// §8).
+    BadCertificateStatusResponse,
     /// The server asked for a client certificate, requires one, and the
     /// client sent none (§4.5.1).
     CertificateRequired,
@@ -257,6 +264,8 @@ impl Error {
             Self::UnsupportedCertificate => AlertDescription::UnsupportedCertificate,
             Self::UnknownCa => AlertDescription::UnknownCa,
             Self::CertificateExpired => AlertDescription::CertificateExpired,
+            Self::CertificateUnknown => AlertDescription::CertificateUnknown,
+            Self::BadCertificateStatusResponse => AlertDescription::BadCertificateStatusResponse,
             Self::CertificateRequired => AlertDescription::CertificateRequired,
             Self::BadSignature => AlertDescription::DecryptError,
             Self::PeerAlert(description) => description,
@@ -331,6 +340,8 @@ impl core::fmt::Display for Error {
             Self::UnsupportedCertificate => "certificate key not supported",
             Self::UnknownCa => "certificate chain reaches no trust anchor",
             Self::CertificateExpired => "certificate expired or not yet valid",
+            Self::CertificateUnknown => "certificate failed a check, such as its status",
+            Self::BadCertificateStatusResponse => "stapled OCSP response does not parse",
             Self::CertificateRequired => "client certificate required",
             Self::BadSignature => "CertificateVerify signature does not verify",
             Self::PeerAlert(_) => "peer sent an alert",
@@ -421,6 +432,11 @@ mod tests {
             (Error::UnsupportedCertificate, A::UnsupportedCertificate),
             (Error::UnknownCa, A::UnknownCa),
             (Error::CertificateExpired, A::CertificateExpired),
+            (Error::CertificateUnknown, A::CertificateUnknown),
+            (
+                Error::BadCertificateStatusResponse,
+                A::BadCertificateStatusResponse,
+            ),
             (Error::CertificateRequired, A::CertificateRequired),
             (Error::BadSignature, A::DecryptError),
             (Error::PeerAlert(A::BadRecordMac), A::BadRecordMac),
@@ -468,6 +484,6 @@ mod tests {
         for (error, alert) in table {
             assert_eq!(error.alert(), alert, "{error:?}");
         }
-        assert_eq!(table.len(), 67, "a row per variant");
+        assert_eq!(table.len(), 69, "a row per variant");
     }
 }

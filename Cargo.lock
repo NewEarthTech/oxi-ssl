@@ -269,6 +269,7 @@ version = "0.1.0-alpha.2"
 dependencies = [
  "oxi-ssl-asn1",
  "oxi-ssl-hash",
+ "oxi-ssl-ocsp",
  "oxi-ssl-pem",
  "oxi-ssl-pkcs",
  "oxi-ssl-pkey",

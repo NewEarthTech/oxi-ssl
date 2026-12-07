@@ -45,6 +45,7 @@ use crate::net::link::{self, Link};
 use crate::net::msg::{self, MsgLog, MsgOptions};
 use crate::net::names;
 use crate::net::options::{self, Settings, Tls};
+use crate::net::status::{Source, Stapler};
 use crate::net::summary;
 use crate::net::verifier::{Checker, Detail, Verdict};
 use crate::opts::{Entry, FileFormat, ParseError, Spec, Token, Value};
@@ -59,7 +60,7 @@ const SPEC: Spec = Spec {
     entries: &ENTRIES,
 };
 
-const HEAD: [Entry; 77] = [
+const HEAD: [Entry; 84] = [
     Entry::Section("General options"),
     Entry::flag("help", "Display this summary"),
     Entry::Section("Network options"),
@@ -167,6 +168,30 @@ const HEAD: [Entry; 77] = [
     Entry::flag("verify_quiet", "No verify output except verify errors"),
     Entry::flag("ign_eof", "Ignore input EOF (default when -quiet)"),
     Entry::flag("no_ign_eof", "Do not ignore input EOF"),
+    Entry::Section("OCSP options"),
+    Entry::flag(
+        "status",
+        "Provide certificate status response if requested, for server cert only",
+    ),
+    Entry::flag(
+        "status_all",
+        "Provide certificate status response(s) if requested, for the whole chain",
+    ),
+    Entry::flag(
+        "status_verbose",
+        "Print more output in certificate status callback",
+    ),
+    Entry::opt(
+        "status_timeout",
+        Value::NonNegative,
+        "Status request responder timeout",
+    ),
+    Entry::opt("status_url", Value::Str, "Status request fallback URL"),
+    Entry::opt(
+        "status_file",
+        Value::InFile,
+        "File containing DER encoded OCSP Response (can be specified multiple times)",
+    ),
     Entry::Section("Debug options"),
     Entry::flag(
         "brief",
@@ -272,7 +297,7 @@ const HEAD: [Entry; 77] = [
     Entry::Section("Validation options"),
 ];
 
-const ENTRIES: [Entry; 102] = join(&[&HEAD, &VALIDATION]);
+const ENTRIES: [Entry; 109] = join(&[&HEAD, &VALIDATION]);
 
 /// How much the command prints.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -316,7 +341,20 @@ struct Request<'a> {
     num_tickets: Option<i64>,
     no_anti_replay: bool,
     stateless: bool,
+    /// `-status` and the options that turn it on.
+    status: StatusOptions<'a>,
     args: &'a [Vec<u8>],
+}
+
+/// The OCSP stapling options: any of them turns stapling on.
+#[derive(Default)]
+struct StatusOptions<'a> {
+    on: bool,
+    all: bool,
+    verbose: bool,
+    timeout: Option<i64>,
+    url: Option<crate::http::Url>,
+    files: Vec<&'a [u8]>,
 }
 
 impl Request<'_> {
@@ -407,6 +445,7 @@ fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<Request<'a>, Stop> 
         num_tickets: None,
         no_anti_replay: false,
         stateless: false,
+        status: StatusOptions::default(),
         args,
     };
     let usage =
@@ -507,6 +546,30 @@ fn option<'a>(
         "no_anti_replay" => request.no_anti_replay = true,
         "anti_replay" => request.no_anti_replay = false,
         "stateless" => request.stateless = true,
+        "status" => request.status.on = true,
+        "status_all" => {
+            request.status.on = true;
+            request.status.all = true;
+        }
+        "status_verbose" => {
+            request.status.on = true;
+            request.status.verbose = true;
+        }
+        "status_timeout" => {
+            request.status.on = true;
+            request.status.timeout = Some(number());
+        }
+        "status_url" => {
+            request.status.on = true;
+            request.status.url = Some(crate::http::Url::parse(value).ok_or_else(|| {
+                say!(io.stderr, "Error parsing -status_url argument");
+                Stop(1)
+            })?);
+        }
+        "status_file" => {
+            request.status.on = true;
+            request.status.files.push(value);
+        }
         // `-certform` and `-CRLform` change nothing: both read PEM or DER.
         _ => {}
     }
@@ -522,6 +585,8 @@ struct Setup {
     own_schemes: Vec<SignatureScheme>,
     /// `-msg`'s callback.
     msg: Option<Arc<MsgLog>>,
+    /// `-status`'s stapler.
+    stapler: Option<Arc<Stapler>>,
 }
 
 /// An anti-replay record that takes every ClientHello, for
@@ -669,6 +734,32 @@ fn prepare(
     if request.output() == Output::Full {
         say!(io.stdout, "Using default temp DH parameters");
     }
+    let stapler = request.status.on.then(|| {
+        let source = if request.status.files.is_empty() {
+            Source::Responder {
+                fallback: request.status.url.clone(),
+                timeout: request
+                    .status
+                    .timeout
+                    .map(|seconds| Duration::from_secs(u64::try_from(seconds).unwrap_or(0))),
+            }
+        } else {
+            Source::Files(
+                request
+                    .status
+                    .files
+                    .iter()
+                    .map(|name| name.to_vec())
+                    .collect(),
+            )
+        };
+        Arc::new(Stapler::new(
+            source,
+            request.status.all,
+            request.status.verbose,
+            &store,
+        ))
+    });
     let keylog = match request.tls.keylog {
         Some(name) => Some(Arc::new(
             KeyLogFile::open(&crate::opts::path(name)).map_err(|_| {
@@ -745,6 +836,9 @@ fn prepare(
     if request.stateless {
         builder = builder.hello_retry_cookie(true);
     }
+    if let Some(stapler) = &stapler {
+        builder = builder.ocsp_stapler(stapler.clone());
+    }
     // With no certificate, the library serves the TLS 1.2 PSK suites
     // alone; a server that has no pre-shared key either, or only TLS 1.3,
     // listens and fails each handshake, as the oracle's without a suite it
@@ -764,6 +858,7 @@ fn prepare(
         settings,
         own_schemes,
         msg,
+        stapler,
     })
 }
 
@@ -886,23 +981,32 @@ fn connection(
     let result = link.handshake(&mut connection);
     let log = setup.msg.as_deref();
     msg::drain(log, io.stdout);
+    for line in setup
+        .stapler
+        .iter()
+        .flat_map(|stapler| stapler.take_lines())
+    {
+        say!(io.stderr, line);
+    }
     let verdict = setup.checker.as_ref().map(|checker| checker.take());
     for line in verdict.iter().flat_map(|verdict| &verdict.lines) {
         say!(io.stderr, line);
+    }
+    // The cache is looked up as the ClientHello is read, whether the
+    // handshake goes on or not, and only for a session it offers.
+    let offer = link.offer().unwrap_or_default();
+    if connection.protocol_version() == Some(ProtocolVersion::Tls12) {
+        if connection.is_resumed() {
+            counters.hits += 1;
+        } else if offer.offers_session {
+            counters.misses += 1;
+        }
     }
     if result.is_err() {
         closed_with_error(output, io);
         return Ended::Next;
     }
     counters.finished += 1;
-    if connection.protocol_version() == Some(ProtocolVersion::Tls12) {
-        if connection.is_resumed() {
-            counters.hits += 1;
-        } else {
-            counters.misses += 1;
-        }
-    }
-    let offer = link.offer().unwrap_or_default();
     // The echo and the page say when a connection starts and ends.
     let framed = request.rev || request.www;
     if framed && output == Output::Brief {
@@ -1910,6 +2014,7 @@ mod tests {
             &self,
             _end_entity: &Certificate,
             _intermediates: &[Certificate],
+            _ocsp_responses: &[Option<Vec<u8>>],
             _server_name: Option<&str>,
             _now: UnixTime,
         ) -> Result<(), oxi_ssl::tls::Error> {
@@ -3067,5 +3172,374 @@ mod tests {
             );
             assert_eq!(line(&ran.client_err, "Ciphersuite"), Some(suite), "{ran}");
         }
+    }
+
+    /// A file of OCSP part 1's fixtures: an Ed25519 CA, `ca`, and the
+    /// leaves it issued, `leaf16` (serial 0x10) and `leaf17` (0x11), with
+    /// `ca`'s responses: `ca-no-nonce.der` (0x10 good, no nextUpdate, with
+    /// `ca`'s certificate) and `ca.der` (0x10 good, 0x11 revoked).
+    fn ocsp_fixture(relative: &str) -> String {
+        format!(
+            "{}/../oxi-ssl-conformance/vectors/oracle/4.1.1/ocsp/{relative}",
+            env!("CARGO_MANIFEST_DIR")
+        )
+    }
+
+    /// A stapling server of `leaf` and the client options that trust its
+    /// CA.
+    fn stapling(leaf: &str, version: &str, extra: &[&str]) -> (Vec<String>, Vec<String>) {
+        let mut server = vec![
+            "-cert".to_string(),
+            ocsp_fixture(&format!("certs/{leaf}.pem")),
+            "-key".into(),
+            ocsp_fixture(&format!("keys/{leaf}.pem")),
+            version.into(),
+        ];
+        server.extend(strings(extra));
+        let client = vec!["-CAfile".to_string(), ocsp_fixture("certs/ca.pem")];
+        (server, client)
+    }
+
+    const RULE: &str = "======================================";
+
+    #[test]
+    fn the_client_prints_what_the_server_stapled_in_each_version() {
+        let response = ocsp_fixture("responses/ca-no-nonce.der");
+        for (version, head, none) in [
+            (
+                "-tls1_3",
+                "OCSP responses: number of responses: 1",
+                "OCSP responses: no responses sent",
+            ),
+            (
+                "-tls1_2",
+                "OCSP response: ",
+                "OCSP response: no OCSP response received",
+            ),
+        ] {
+            let (server, mut client) = stapling("leaf16", version, &["-status_file", &response]);
+            client.push("-status".into());
+            let ran = session(&server, &client, b"");
+            let block: Vec<&str> = ran
+                .client_out
+                .lines()
+                .skip_while(|line| !line.starts_with("OCSP response"))
+                .take_while(|line| *line != "---")
+                .collect();
+            assert_eq!(block.first(), Some(&head), "{ran}");
+            assert_eq!(block.get(1), Some(&RULE), "{ran}");
+            assert!(block.contains(&"    Cert Status: good"), "{ran}");
+            assert!(block.contains(&"-----END CERTIFICATE-----"), "{ran}");
+            assert_eq!(block[block.len() - 2..], ["", RULE], "{ran}");
+            // A server with nothing to staple, and a client that does not
+            // ask, which the server staples nothing for.
+            let (server, mut client) = stapling("leaf16", version, &[]);
+            client.push("-status".into());
+            let ran = session(&server, &client, b"");
+            assert!(ran.client_out.lines().any(|line| line == none), "{ran}");
+            let (server, client) = stapling("leaf16", version, &["-status_file", &response]);
+            let ran = session(&server, &client, b"");
+            assert!(!ran.client_out.contains("OCSP response"), "{ran}");
+            // -brief prints no block.
+            let (server, mut client) = stapling("leaf16", version, &["-status_file", &response]);
+            client.extend(strings(&["-status", "-brief"]));
+            let ran = session(&server, &client, b"");
+            assert!(!ran.client_out.contains("OCSP response"), "{ran}");
+        }
+        // A response for another certificate (serial 0x10 under `int`) is
+        // stapled to none; the one that names leaf16 is, in either order.
+        let other = ocsp_fixture("responses/int-resp.der");
+        for (files, stapled) in [
+            (vec![other.as_str()], false),
+            (vec![other.as_str(), response.as_str()], true),
+        ] {
+            let mut extra = Vec::new();
+            for file in &files {
+                extra.extend(["-status_file", file]);
+            }
+            let (server, mut client) = stapling("leaf16", "-tls1_3", &extra);
+            client.push("-status".into());
+            let ran = session(&server, &client, b"");
+            let line = if stapled {
+                "OCSP responses: number of responses: 1"
+            } else {
+                "OCSP responses: no responses sent"
+            };
+            assert!(ran.client_out.lines().any(|l| l == line), "{ran}");
+        }
+    }
+
+    #[test]
+    fn a_tls12_cache_miss_needs_an_offered_session() {
+        // A client of TLS 1.2 alone offers no session ID, which the oracle
+        // counts as no lookup; one of both offers a session ID.
+        for (client_version, misses) in [("-tls1_2", 0), ("-no_ssl3", 1)] {
+            let mut server = identity("ed25519");
+            server.push("-tls1_2".into());
+            let mut client = vec!["-CAfile".to_string(), fixture("self/ed25519.pem")];
+            client.push(client_version.into());
+            let ran = session(&server, &client, b"");
+            let line = format!("{misses:4} session cache misses");
+            assert!(ran.server_out.lines().any(|l| l == line), "{ran}");
+        }
+    }
+
+    #[test]
+    fn status_file_failures_and_verbose_lines_go_to_stderr() {
+        let response = ocsp_fixture("responses/ca-no-nonce.der");
+        let missing = ocsp_fixture("responses/missing.der");
+        let garbage = ocsp_fixture("inputs/index.txt");
+        for (extra, lines) in [
+            (
+                vec!["-status_file", missing.as_str()],
+                vec![
+                    format!("Can't open \"{missing}\" for reading, No such file or directory"),
+                    format!("cert_status: Cannot open OCSP response file {missing}"),
+                ],
+            ),
+            (
+                vec!["-status_file", garbage.as_str()],
+                vec![format!(
+                    "cert_status: Error reading OCSP response from file {garbage}"
+                )],
+            ),
+            (
+                vec!["-status_file", response.as_str(), "-status_verbose"],
+                vec![
+                    "cert_status: callback called".to_string(),
+                    "cert_status: ocsp response sent:".into(),
+                    "cert_status: number of responses: 1".into(),
+                    "OCSP Response Data:".into(),
+                ],
+            ),
+            (
+                vec!["-status_file", missing.as_str(), "-status_verbose"],
+                vec![
+                    "cert_status: callback called".to_string(),
+                    format!("cert_status: Cannot open OCSP response file {missing}"),
+                    "cert_status: ocsp response sent:".into(),
+                    "cert_status: number of responses: -1".into(),
+                ],
+            ),
+        ] {
+            let (server, mut client) = stapling("leaf16", "-tls1_3", &extra);
+            client.push("-status".into());
+            let ran = session(&server, &client, b"");
+            let printed: Vec<&str> = ran
+                .server_err
+                .lines()
+                .filter(|line| lines.iter().any(|expected| expected == line))
+                .collect();
+            assert_eq!(printed, lines, "{ran}");
+            let stapled = !extra.contains(&missing.as_str()) && !extra.contains(&garbage.as_str());
+            assert_eq!(
+                ran.client_out.contains("number of responses: 1"),
+                stapled,
+                "{ran}"
+            );
+        }
+    }
+
+    /// An HTTP responder on a loopback port that answers each POST with
+    /// `response`, or, with none, keeps each connection and answers
+    /// nothing, for `connections` connections.
+    fn responder(response: Option<Vec<u8>>, connections: usize) -> u16 {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("binds");
+        let port = listener.local_addr().expect("address").port();
+        std::thread::spawn(move || {
+            let mut held = Vec::new();
+            for _ in 0..connections {
+                let Ok((mut stream, _)) = listener.accept() else {
+                    return;
+                };
+                let Some(response) = &response else {
+                    held.push(stream);
+                    continue;
+                };
+                let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
+                let mut head = Vec::new();
+                let mut byte = [0u8; 1];
+                while !head.ends_with(b"\r\n\r\n") && stream.read(&mut byte).is_ok_and(|n| n == 1) {
+                    head.push(byte[0]);
+                }
+                let length = String::from_utf8_lossy(&head)
+                    .lines()
+                    .find_map(|line| line.strip_prefix("Content-Length: "))
+                    .and_then(|value| value.trim().parse::<usize>().ok())
+                    .unwrap_or(0);
+                let mut body = vec![0; length];
+                let _ = stream.read_exact(&mut body);
+                let answer = format!(
+                    "HTTP/1.0 200 OK\r\nContent-Type: application/ocsp-response\r\nContent-Length: {}\r\n\r\n",
+                    response.len()
+                );
+                let _ = stream.write_all(answer.as_bytes());
+                let _ = stream.write_all(response);
+            }
+            // Long past -status_timeout, so a server that ignored it would
+            // wait this long.
+            std::thread::sleep(Duration::from_secs(20));
+            drop(held);
+        });
+        port
+    }
+
+    #[test]
+    fn status_asks_the_responder_for_each_handshake() {
+        let response =
+            std::fs::read(ocsp_fixture("responses/ca-no-nonce.der")).expect("a response");
+        let ca = ocsp_fixture("certs/ca.pem");
+        let answering = format!("http://127.0.0.1:{}/ocsp", responder(Some(response), 1));
+        let silent = format!("http://127.0.0.1:{}/", responder(None, 1));
+        for (extra, lines, stapled) in [
+            (
+                vec!["-status_verbose", "-status_url", &answering, "-CAfile", &ca],
+                vec![
+                    "cert_status: callback called",
+                    "cert_status: ocsp response sent:",
+                    "cert_status: number of responses: 1",
+                ],
+                true,
+            ),
+            (
+                vec![
+                    "-status",
+                    "-status_url",
+                    "http://127.0.0.1:1/",
+                    "-CAfile",
+                    &ca,
+                ],
+                vec![
+                    "Error querying OCSP responder",
+                    "cert_status: error querying responder",
+                ],
+                false,
+            ),
+            (
+                vec!["-status_verbose", "-CAfile", &ca],
+                vec![
+                    "cert_status: callback called",
+                    "cert_status: no AIA and no default responder URL",
+                    "cert_status: ocsp response sent:",
+                    "cert_status: number of responses: 1",
+                    "cert_status: no ocsp response for certificate with index 0",
+                ],
+                false,
+            ),
+            (
+                vec!["-status", "-status_url", "http://127.0.0.1:1/"],
+                vec!["cert_status: Can't retrieve issuer certificate."],
+                false,
+            ),
+            (
+                vec![
+                    "-status",
+                    "-status_url",
+                    &silent,
+                    "-status_timeout",
+                    "1",
+                    "-CAfile",
+                    &ca,
+                ],
+                vec![
+                    "Error querying OCSP responder",
+                    "cert_status: error querying responder",
+                ],
+                false,
+            ),
+        ] {
+            let (server, mut client) = stapling("leaf16", "-tls1_2", &extra);
+            client.push("-status".into());
+            let started = Instant::now();
+            let ran = session(&server, &client, b"");
+            assert!(started.elapsed() < Duration::from_secs(10), "{ran}");
+            assert_eq!(
+                ran.server_err
+                    .lines()
+                    .filter(|line| line.contains("cert_status") || line.contains("querying"))
+                    .collect::<Vec<_>>(),
+                lines,
+                "{ran}"
+            );
+            assert_eq!(
+                ran.client_out.lines().any(|line| line == "OCSP response: "),
+                stapled,
+                "{ran}"
+            );
+        }
+        let (code, _, err) = run(&["s_server", "-status_url", "ftp://x/"], b"");
+        assert_eq!(
+            (code, err.as_str()),
+            (1, "Error parsing -status_url argument\n")
+        );
+    }
+
+    #[test]
+    fn ocsp_check_leaf_requires_a_good_verified_status() {
+        let good = ocsp_fixture("responses/ca-no-nonce.der");
+        let revoked = ocsp_fixture("responses/ca.der");
+        let failed = "verify error:num=74:OCSP verification failed";
+        for (leaf, version, response, ok) in [
+            ("leaf16", "-tls1_3", Some(&good), true),
+            ("leaf17", "-tls1_3", Some(&revoked), false),
+            ("leaf17", "-tls1_3", Some(&good), false),
+            ("leaf16", "-tls1_3", None, false),
+            // TLS 1.2's chain is checked before its CertificateStatus.
+            ("leaf16", "-tls1_2", Some(&good), false),
+        ] {
+            let extra: Vec<&str> = match response {
+                Some(file) => vec!["-status_file", file.as_str()],
+                None => Vec::new(),
+            };
+            let (server, mut client) = stapling(leaf, version, &extra);
+            client.push("-ocsp_check_leaf".into());
+            let ran = session(&server, &client, b"");
+            let lines: Vec<&str> = ran.client_err.lines().collect();
+            if ok {
+                assert!(!lines.contains(&failed), "{ran}");
+                assert!(
+                    ran.client_out.contains("Verify return code: 0 (ok)"),
+                    "{ran}"
+                );
+            } else {
+                // The status check comes before the path's own steps.
+                let first = lines
+                    .iter()
+                    .position(|line| line.starts_with("depth="))
+                    .unwrap_or(lines.len());
+                let leaf_line = format!("depth=0 CN={leaf}");
+                assert_eq!(
+                    lines.get(first..first + 3),
+                    Some(&[leaf_line.as_str(), failed, "verify return:1"][..]),
+                    "{ran}"
+                );
+                // TLS 1.3 prints the code in the summary, TLS 1.2 in the
+                // session it made.
+                let code = match version {
+                    "-tls1_2" => "    Verify return code: 74 (OCSP verification failed)",
+                    _ => "Verify return code: 74 (OCSP verification failed)",
+                };
+                assert!(ran.client_out.lines().any(|line| line == code), "{ran}");
+            }
+            assert_eq!(ran.client_code, 0, "{ran}");
+        }
+        // -ocsp_check_all checks every certificate below the anchor: here
+        // leaf16 alone, under `ca`.
+        let (server, mut client) = stapling("leaf16", "-tls1_3", &["-status_file", &good]);
+        client.push("-ocsp_check_all".into());
+        let ran = session(&server, &client, b"");
+        assert!(!ran.client_err.contains(failed), "{ran}");
+        // Under -verify_return_error the failure ends the handshake with
+        // certificate_unknown, as the oracle's client ends it.
+        let (server, mut client) =
+            stapling("leaf17", "-tls1_3", &["-status_file", &revoked, "-msg"]);
+        client.extend(strings(&["-ocsp_check_leaf", "-verify_return_error"]));
+        let ran = session(&server, &client, b"");
+        assert_eq!(ran.client_code, 1, "{ran}");
+        assert!(ran.client_err.contains(failed), "{ran}");
+        assert!(
+            ran.server_out.contains("fatal certificate_unknown"),
+            "{ran}"
+        );
     }
 }

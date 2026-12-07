@@ -1,0 +1,3 @@
+s_client: Option -status does not take a value
+s_client: Use -help for summary.
+[..]

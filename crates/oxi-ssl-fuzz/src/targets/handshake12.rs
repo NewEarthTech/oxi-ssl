@@ -24,6 +24,9 @@
 //! 4. the same on a resumption by session ID, with a client that takes no
 //!    ticket and a server that keeps its sessions, made for the run.
 //!
+//! The client asks for OCSP stapling and the server staples a response, so
+//! a full handshake's seeds carry `status_request` and a CertificateStatus.
+//!
 //! An item is a kind, a 16-bit length, and that many bytes, and becomes
 //! one record: kind 20 a change_cipher_spec, 21 an alert, 23 application
 //! data, 0 a Finished whose verify_data the harness computes over the
@@ -216,6 +219,7 @@ impl CertificateVerifier for AcceptAll {
         &self,
         _end_entity: &Certificate,
         _intermediates: &[Certificate],
+        _ocsp_responses: &[Option<Vec<u8>>],
         _server_name: Option<&str>,
         _now: UnixTime,
     ) -> Result<(), Error> {
@@ -294,6 +298,7 @@ fn server_config(
         .client_auth(ClientAuth::Optional(verifier))
         .ticket_key(TicketKey::new([7; 16], &[9; 32]))
         .session_cache_size(sessions)
+        .ocsp_stapler(Arc::new(super::handshake::Staple))
         .key_log(Arc::new(Secrets))
         .build()
         .ok()
@@ -328,6 +333,7 @@ fn build() -> Option<Peers> {
                 )
                 .session_store(Arc::new(Sessions))
                 .tls12_session_tickets(tickets)
+                .status_request(true)
                 .key_log(Arc::new(Secrets))
                 .build()
                 .ok()

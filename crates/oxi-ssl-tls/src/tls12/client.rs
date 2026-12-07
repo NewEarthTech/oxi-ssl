@@ -5,6 +5,8 @@
 //! ```text
 //! ServerHello (full) → WaitCertificate, or WaitServerKeyExchange for PSK and ECDHE_PSK
 //!   WaitCertificate ─Certificate→ WaitServerKeyExchange (ECDHE, RSA_PSK), WaitRequestOrDone (RSA)
+//!   either of those ─CertificateStatus→ itself, once, right after the Certificate, when the
+//!       ServerHello announced it (RFC 6066 §8)
 //!   WaitServerKeyExchange ─ServerKeyExchange→ WaitRequestOrDone
 //!   WaitServerKeyExchange ─ServerHelloDone (PSK, RSA_PSK, no hint)→ WaitTicket or WaitChangeCipherSpec
 //!   WaitServerKeyExchange ─CertificateRequest (RSA_PSK, no hint)→ WaitServerHelloDone
@@ -40,7 +42,7 @@ use zeroize::{Zeroize, Zeroizing};
 use crate::connection::{Context, Phase};
 use crate::extension::{
     ALPN, EC_POINT_FORMATS, ENCRYPT_THEN_MAC, EXTENDED_MASTER_SECRET, RECORD_SIZE_LIMIT,
-    RENEGOTIATION_INFO, SERVER_NAME, SESSION_TICKET, read_empty, read_protocols,
+    RENEGOTIATION_INFO, SERVER_NAME, SESSION_TICKET, STATUS_REQUEST, read_empty, read_protocols,
     read_record_size_limit,
 };
 use crate::group;
@@ -54,8 +56,8 @@ use crate::tls12::dhe;
 use crate::tls12::key_exchange::{Premaster, encrypt_premaster, psk_premaster};
 use crate::tls12::message::{
     CertificateRequest12, ClientKeyExchange, DhParams, DheServerKeyExchange, NewSessionTicket12,
-    PskServerKeyExchange, ServerKeyExchange, decode_certificate, encode_certificate,
-    offers_uncompressed, read_renegotiation_info,
+    PskServerKeyExchange, ServerKeyExchange, decode_certificate, decode_certificate_status,
+    encode_certificate, offers_uncompressed, read_renegotiation_info,
 };
 use crate::tls12::prf::{FinishedLabel, MasterSecret};
 use crate::tls12::record::{Opener12, Sealer12};
@@ -170,6 +172,11 @@ pub(crate) fn server_hello(
         Some(data) => read_empty(data).map(|()| true)?,
         None => false,
     };
+    // A CertificateStatus may follow the Certificate (RFC 6066 §8).
+    let status_announced = match extensions.get(STATUS_REQUEST) {
+        Some(data) => read_empty(data).map(|()| true)?,
+        None => false,
+    };
     if let Some(data) = extensions.get(ALPN) {
         let names = read_protocols(data)?;
         let [name] = names[..] else {
@@ -213,6 +220,7 @@ pub(crate) fn server_hello(
         extended_master_secret,
         encrypt_then_mac,
         ticket_coming,
+        status_announced,
         session_id: hello.session_id_echo.to_vec(),
         new_ticket: None,
     };
@@ -279,6 +287,21 @@ impl State {
         match (self, msg_type) {
             (state, kind::HELLO_REQUEST) if body.is_empty() => Ok(Phase::Client12(state)),
             (Self::Certificate(state), kind::CERTIFICATE) => state.handle(body, encoded, cx),
+            (Self::ServerKeyExchange(mut state), kind::CERTIFICATE_STATUS)
+                if state.shared.status_announced =>
+            {
+                state.shared.certificate_status(body, encoded, cx)?;
+                Ok(Phase::Client12(Self::ServerKeyExchange(state)))
+            }
+            (Self::RequestOrDone(mut state), kind::CERTIFICATE_STATUS)
+                if state.exchange.shared.status_announced =>
+            {
+                state
+                    .exchange
+                    .shared
+                    .certificate_status(body, encoded, cx)?;
+                Ok(Phase::Client12(Self::RequestOrDone(state)))
+            }
             (Self::ServerKeyExchange(state), kind::SERVER_KEY_EXCHANGE) => {
                 state.handle(body, encoded, cx)
             }
@@ -359,6 +382,9 @@ pub(crate) struct Shared {
     encrypt_then_mac: bool,
     /// Whether the ServerHello announced a NewSessionTicket.
     ticket_coming: bool,
+    /// Whether a CertificateStatus may still come: the ServerHello
+    /// announced it, and nothing but the Certificate has come since.
+    status_announced: bool,
     /// The ServerHello's session ID.
     session_id: Vec<u8>,
     /// The ticket a NewSessionTicket brought, and its lifetime.
@@ -380,6 +406,25 @@ impl Shared {
     /// The pre-shared key of a PSK suite.
     fn psk(&self) -> Result<&crate::ExternalPsk, Error> {
         self.config.psk().ok_or(Error::UnofferedCipherSuite)
+    }
+
+    /// Takes the CertificateStatus: the end-entity certificate's OCSP
+    /// response, kept for the caller unread. No second one may come.
+    fn certificate_status(
+        &mut self,
+        body: &[u8],
+        encoded: &[u8],
+        cx: &mut Context<'_>,
+    ) -> Result<(), Error> {
+        let response = decode_certificate_status(body)?;
+        let mut ocsp = alloc::vec![None; cx.session.peer_certificates.len()];
+        if let Some(first) = ocsp.first_mut() {
+            *first = Some(response.to_vec());
+        }
+        cx.session.ocsp_responses = ocsp;
+        self.messages.extend_from_slice(encoded);
+        self.status_announced = false;
+        Ok(())
     }
 }
 
@@ -407,9 +452,11 @@ impl WaitCertificate {
             return Err(Error::UnsupportedCertificate);
         }
         let config = &self.shared.config;
+        // The CertificateStatus comes after this message, so the chain is
+        // checked without it, as OpenSSL checks it.
         config
             .verifier()
-            .verify(end_entity, intermediates, config.server_name(), cx.now)?;
+            .verify(end_entity, intermediates, &[], config.server_name(), cx.now)?;
         self.shared.messages.extend_from_slice(encoded);
         cx.session.peer_certificates = chain.into();
         Ok(match (self.shared.suite.key_exchange(), key) {
@@ -447,6 +494,7 @@ impl WaitServerKeyExchange {
     /// 4279 §3); for PSK and RSA_PSK the hint alone. The hint is passed
     /// over.
     fn handle(mut self, body: &[u8], encoded: &[u8], cx: &mut Context<'_>) -> Result<Phase, Error> {
+        self.shared.status_announced = false;
         let kx = self.shared.suite.key_exchange();
         let server = match kx {
             Tls12KeyExchange::Ecdhe => {

@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["s_server", "-status_url", "ftp://x/", "-cert", "nonexistent.pem"]
+status.code = 1
+fs.sandbox = true

@@ -6108,3 +6108,15 @@
 {"name": "x509-config-ws-vt-value-end", "args": ["x509", "-new", "-key", "keys/ED25519.pem", "-subj", "/CN=new", "-set_serial", "1", "-not_before", "20260101000000Z", "-not_after", "20360101000000Z", "-extfile", "e.cnf", "-outform", "DER", "-out", "c.der", "-extensions", "e"], "files": {"e.cnf": "[e]\nnsComment = a\u000b\n"}}
 {"name": "x509-config-ws-vt-section", "args": ["x509", "-new", "-key", "keys/ED25519.pem", "-subj", "/CN=new", "-set_serial", "1", "-not_before", "20260101000000Z", "-not_after", "20360101000000Z", "-extfile", "e.cnf", "-outform", "DER", "-out", "c.der", "-extensions", "e"], "files": {"e.cnf": "[\u000be]\nnsComment = a\n"}}
 {"name": "req-sigopt-restricted-other-digest", "args": ["req", "-new", "-key", "keys/RSA-PSS-SHA256.pem", "-subj", "/CN=a", "-sha384", "-noout"]}
+{"name": "s_client-status", "args": ["s_client", "-status", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-ocsp-check-leaf", "args": ["s_client", "-ocsp_check_leaf", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-ocsp-check-all", "args": ["s_client", "-ocsp_check_all", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-status-takes-no-value", "args": ["s_client", "-status=1"]}
+{"name": "s_server-status-url-bad-scheme", "args": ["s_server", "-status_url", "ftp://x/"]}
+{"name": "s_server-status-url-bad-port", "args": ["s_server", "-status_url", "http://h:99999/"]}
+{"name": "s_server-status-url-before-a-missing-certificate", "args": ["s_server", "-status_url", "ftp://x/", "-cert", "nonexistent.pem"]}
+{"name": "s_server-status-url-needs-value", "args": ["s_server", "-status_url"]}
+{"name": "s_server-status-file-needs-value", "args": ["s_server", "-status_file"]}
+{"name": "s_server-status-timeout-negative", "args": ["s_server", "-status_timeout", "-1"]}
+{"name": "s_server-status-timeout-not-a-number", "args": ["s_server", "-status_timeout", "x"]}
+{"name": "s_server-status-verbose-takes-no-value", "args": ["s_server", "-status_verbose=1"]}

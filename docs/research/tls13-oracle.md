@@ -132,6 +132,8 @@ What oxi-ssl answers each broken message with, from `crates/oxi-ssl-tls/src/test
 | Certificate with a context (server's, client's) | client, server | `IllegalParameter` | illegal_parameter |
 | Server Certificate with no entries | client | `DecodeError` | decode_error |
 | Certificate entry extension the client did not offer (status_request) | client | `UnsolicitedExtension` | unsupported_extension |
+| Certificate entry `status_request` of a type other than OCSP, or with no response | client | `DecodeError` | decode_error |
+| A stapled response too long for its extension (over 65,527 bytes) | server | `InvalidConfig` | internal_error, as 4.1.1's server fails it (`tls_construct_stoc_status_request`) |
 | CertificateRequest with a context | client | `IllegalParameter` | illegal_parameter |
 | CertificateVerify in a scheme the key makes but the receiver did not offer (rsa_pss_rsae_sha384 when only rsa_pss_rsae_sha256 was) | client, server | `UnofferedSignatureScheme` | illegal_parameter |
 | pre_shared_key not the last extension | server | `IllegalParameter` | illegal_parameter |

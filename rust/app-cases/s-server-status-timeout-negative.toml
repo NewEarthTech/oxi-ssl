@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["s_server", "-status_timeout", "-1"]
+status.code = 1
+fs.sandbox = true

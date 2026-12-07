@@ -1093,7 +1093,7 @@ fn request_text(request: &OcspRequest) -> Vec<u8> {
 }
 
 /// `-resp_text`.
-fn response_text(response: &OcspResponse) -> Vec<u8> {
+pub(crate) fn response_text(response: &OcspResponse) -> Vec<u8> {
     let mut out = print_response(response);
     if let Ok(basic) = response.basic() {
         for certificate in basic.certificates() {

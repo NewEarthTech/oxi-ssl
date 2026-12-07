@@ -158,6 +158,27 @@ const DIFFERENCES: &[Difference] = &[
     differs(UNPINNED, Role::Client, Part::Suite, None, SUITE_ORDER),
     differs(UNPINNED, Role::Server, Part::Suite, None, SUITE_ORDER),
     differs("full-*", Role::Client, Part::Bytes, None, HANDSHAKE_BYTES),
+    differs("staple*", Role::Client, Part::Bytes, None, HANDSHAKE_BYTES),
+    differs(
+        "staple*",
+        Role::Server,
+        Part::Stdout,
+        Some(&[
+            Mask::Block("-----BEGIN SSL SESSION PARAMETERS-----", &["-----END "]),
+            Mask::Line("-----END SSL SESSION PARAMETERS-----"),
+        ]),
+        SERVER_SESSION,
+    ),
+    differs(
+        "staple*",
+        Role::Server,
+        Part::Stdout,
+        Some(&[
+            Mask::Line("Shared Signature Algorithms:"),
+            Mask::Line("Shared groups:"),
+        ]),
+        SHARED_LISTS,
+    ),
     differs("early/*", Role::Client, Part::Bytes, None, HANDSHAKE_BYTES),
     differs(
         "not-tls/*",
@@ -1588,6 +1609,12 @@ impl Tally {
 
 /// Runs every case against every oracle in both pairings.
 fn matrix(test: &str, cases: &[Case]) {
+    matrix_since(test, cases, None);
+}
+
+/// [`matrix`], against the oracles of release `since` and later alone,
+/// for options older ones do not have.
+fn matrix_since(test: &str, cases: &[Case], since: Option<(u32, u32)>) {
     let _guard = ONE_AT_A_TIME
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -1598,6 +1625,15 @@ fn matrix(test: &str, cases: &[Case]) {
     }
     let ours = oxi_ssl();
     for oracle in &found {
+        if let Some((major, minor)) = since
+            && !oracle.at_least(major, minor)
+        {
+            eprintln!(
+                "SKIP {test} {}: the options are those of {major}.{minor} and later",
+                oracle.version
+            );
+            continue;
+        }
         let dir = scratch(test, oracle);
         let mut tally = Tally {
             cases: cases.to_vec(),
@@ -1749,6 +1785,45 @@ fn msg_lines() {
         "msg/12-client-auth",
         server,
         vec![Client::new(args, Some("session.pem"))],
+    ));
+    // A stapled response, for OCSP part 1's leaf16 (Ed25519, which the
+    // pinned suites take): in the TLS 1.3 Certificate's entry, and in a
+    // TLS 1.2 CertificateStatus after the Certificate.
+    let stapling = |mut server: Vec<String>| {
+        server.splice(0..4, staple_server("", &[]).into_iter().take(4));
+        server.push("-status_file".into());
+        server.push(
+            ocsp_fixture("responses/ca-no-nonce.der")
+                .to_str()
+                .expect("utf-8")
+                .into(),
+        );
+        server
+    };
+    let stapled_client = |extra: &[&str]| {
+        let mut args = vec![
+            "-CAfile".to_string(),
+            ocsp_fixture("certs/ca.pem").to_str().expect("utf-8").into(),
+            "-verify_return_error".into(),
+            "-brief".into(),
+            "-msg".into(),
+            "-status".into(),
+        ];
+        args.extend(strings(extra));
+        args
+    };
+    cases.push(msg_case(
+        "msg/13-stapled",
+        stapling(with(tls13(), &["-num_tickets", "0"])),
+        vec![Client::new(stapled_client(&[]), None)],
+    ));
+    cases.push(msg_case(
+        "msg/12-stapled",
+        stapling(tls12()),
+        vec![Client::new(
+            stapled_client(&["-sess_out", "session.pem"]),
+            Some("session.pem"),
+        )],
     ));
     matrix("msg_lines", &cases);
 }
@@ -2491,4 +2566,989 @@ fn full_output() {
         ));
     }
     matrix("full_output", &cases);
+}
+
+// --- OCSP stapling --------------------------------------------------------
+
+/// A file of OCSP part 1's fixtures (`scripts/ocsp-fixtures.sh`): an
+/// Ed25519 CA, `ca`, its leaves and intermediate, and a second CA, `ca2`.
+fn ocsp_fixture(relative: &str) -> PathBuf {
+    kat::vectors_dir().join("oracle/4.1.1/ocsp").join(relative)
+}
+
+fn read_fixture(relative: &str) -> Vec<u8> {
+    let path = ocsp_fixture(relative);
+    fs::read(&path).unwrap_or_else(|err| panic!("{}: {err}", path.display()))
+}
+
+fn certificate(relative: &str) -> oxi_ssl::x509::Certificate {
+    oxi_ssl::x509::Certificate::from_pem(&read_fixture(relative)).expect("a certificate")
+}
+
+fn private_key(relative: &str) -> oxi_ssl::pkcs::PrivateKey {
+    oxi_ssl::pkcs::PrivateKey::from_pem(&read_fixture(relative)).expect("a key")
+}
+
+/// What the stapling cases staple and serve, made fresh in `dir` for each
+/// run of the test, so every response is current: signed by the fixtures'
+/// keys, dated around `now`, and the same bytes in all three runs of a
+/// case.
+struct StapleFiles {
+    dir: PathBuf,
+}
+
+impl StapleFiles {
+    fn path(&self, name: &str) -> String {
+        self.dir
+            .join(name)
+            .to_str()
+            .expect("utf-8 path")
+            .to_string()
+    }
+
+    fn make(dir: &Path) -> Self {
+        use oxi_ssl::asn1::DateTime;
+        use oxi_ssl::hash::Algorithm as Digest;
+        use oxi_ssl::ocsp::{
+            BasicResponseBuilder, CertId, CertStatus, OcspResponse, ResponderId, RevocationReason,
+            SingleResponse, default_signature_algorithm,
+        };
+        use oxi_ssl::x509::{
+            AccessDescription, Algorithm, AuthorityInfoAccess, CertificateBuilder, Extension,
+            GeneralName, SerialNumber, Validity, date_time_from_unix,
+        };
+        fs::create_dir_all(dir).unwrap_or_else(|err| panic!("{}: {err}", dir.display()));
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("after 1970")
+            .as_secs();
+        let at = |offset: i64| {
+            date_time_from_unix(i64::try_from(now).expect("fits") + offset).expect("a time")
+        };
+        let day = 86_400;
+        let ca = certificate("certs/ca.pem");
+        let ca_key = private_key("keys/ca.pem");
+        let int = certificate("certs/int.pem");
+        let int_key = private_key("keys/int.pem");
+        let write = |name: &str, bytes: &[u8]| {
+            fs::write(dir.join(name), bytes).unwrap_or_else(|err| panic!("{name}: {err}"));
+        };
+        let respond = |signer: &oxi_ssl::x509::Certificate,
+                       key: &oxi_ssl::pkcs::PrivateKey,
+                       subject: &oxi_ssl::x509::Certificate,
+                       issuer: &oxi_ssl::x509::Certificate,
+                       status: CertStatus,
+                       window: (i64, i64),
+                       with_certificate: bool| {
+            let id = CertId::for_certificate(Digest::Sha1, subject, issuer).expect("id");
+            let single =
+                SingleResponse::new(id, status, at(window.0)).with_next_update(at(window.1));
+            let mut builder =
+                BasicResponseBuilder::new(ResponderId::of(signer, false).expect("id"), at(-3600))
+                    .response(single);
+            if with_certificate {
+                builder = builder.certificate(signer.clone());
+            }
+            let algorithm = default_signature_algorithm(key, None).expect("algorithm");
+            OcspResponse::successful(builder.sign_deterministic(key, &algorithm).expect("signs"))
+                .into_der()
+        };
+        let leaf = certificate("certs/leaf16.pem");
+        let window = (-3600, 7 * day);
+        let revoked = CertStatus::Revoked {
+            time: DateTime::new(2026, 3, 1, 0, 0, 0).expect("a time"),
+            reason: Some(RevocationReason::from_code(1)),
+        };
+        for (name, status, window, with_certificate) in [
+            ("good.der", CertStatus::Good, window, true),
+            ("plain.der", CertStatus::Good, window, false),
+            ("revoked.der", revoked, window, false),
+            ("unknown.der", CertStatus::Unknown, window, false),
+            ("expired.der", CertStatus::Good, (-30 * day, -day), false),
+        ] {
+            write(
+                name,
+                &respond(&ca, &ca_key, &leaf, &ca, status, window, with_certificate),
+            );
+        }
+        // Signed by a CA that did not issue the leaf.
+        let ca2 = certificate("certs/ca2.pem");
+        write(
+            "wrongkey.der",
+            &respond(
+                &ca2,
+                &private_key("keys/ca2.pem"),
+                &leaf,
+                &ca,
+                CertStatus::Good,
+                window,
+                true,
+            ),
+        );
+        let leaf_int = certificate("certs/leaf-int.pem");
+        write(
+            "leaf-int.der",
+            &respond(
+                &int,
+                &int_key,
+                &leaf_int,
+                &int,
+                CertStatus::Good,
+                window,
+                false,
+            ),
+        );
+        write(
+            "int.der",
+            &respond(&ca, &ca_key, &int, &ca, CertStatus::Good, window, false),
+        );
+        // OCSPResponse { responseStatus tryLater }, and bytes that are none.
+        write("trylater.der", &[0x30, 0x03, 0x0a, 0x01, 0x03]);
+        write("garbage.der", b"garbage!");
+        // A leaf whose authority information access names a responder
+        // that listens nowhere.
+        let key = oxi_ssl::pkcs::PrivateKey::from(oxi_ssl::pkey::ed25519::SigningKey::from_seed(
+            &[0x51; 32],
+        ));
+        // And one whose URL no HTTP client takes.
+        for (file, uri, serial) in [
+            ("aia.pem", "http://127.0.0.1:1/", 0x61),
+            ("aia-ftp.pem", "ftp://127.0.0.1/x", 0x62),
+        ] {
+            let aia = AuthorityInfoAccess(vec![AccessDescription {
+                method: AuthorityInfoAccess::OCSP,
+                location: GeneralName::Uri(uri.into()),
+            }]);
+            let validity = Validity::new(
+                DateTime::new(2026, 1, 1, 0, 0, 0).expect("a time"),
+                DateTime::new(2036, 1, 1, 0, 0, 0).expect("a time"),
+            );
+            let name = oxi_ssl::x509::Name::from_attributes([(
+                oxi_ssl::x509::name::attribute::COMMON_NAME,
+                oxi_ssl::x509::AttributeValue::Utf8("leaf-aia".into()),
+            )]);
+            let with_aia = CertificateBuilder::new(
+                SerialNumber::from(serial),
+                ca.subject().clone(),
+                validity,
+                name,
+                &key.public_key(),
+            )
+            .extension(Extension::from_value(false, &aia))
+            .sign_deterministic(
+                &ca_key,
+                Algorithm::for_key(ca_key.algorithm(), None).expect("an algorithm"),
+            )
+            .expect("signs");
+            write(file, with_aia.to_pem().as_bytes());
+        }
+        write("aia.key", key.to_pem().as_bytes());
+        Self {
+            dir: dir.to_path_buf(),
+        }
+    }
+}
+
+/// An HTTP responder for the `-status` cases that answers every request
+/// with one response, or, `silent`, reads nothing and answers nothing,
+/// keeping each connection open, until dropped. It keeps the requests'
+/// bodies.
+struct Responder {
+    port: u16,
+    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    requests: std::sync::Arc<Mutex<Vec<Vec<u8>>>>,
+    thread: Option<thread::JoinHandle<()>>,
+}
+
+impl Responder {
+    fn start(response: Option<Vec<u8>>) -> Self {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let listener = TcpListener::bind("127.0.0.1:0").expect("binds");
+        let port = listener.local_addr().expect("an address").port();
+        listener.set_nonblocking(true).expect("nonblocking");
+        let stop = std::sync::Arc::new(AtomicBool::new(false));
+        let requests = std::sync::Arc::new(Mutex::new(Vec::new()));
+        let (stopping, kept) = (stop.clone(), requests.clone());
+        let thread = thread::spawn(move || {
+            let mut held = Vec::new();
+            while !stopping.load(Ordering::Relaxed) {
+                let Ok((mut stream, _)) = listener.accept() else {
+                    thread::sleep(Duration::from_millis(5));
+                    continue;
+                };
+                let Some(response) = &response else {
+                    held.push(stream);
+                    continue;
+                };
+                let _ = stream.set_nonblocking(false);
+                let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
+                if let Some(body) = read_post(&mut stream) {
+                    kept.lock().expect("lock").push(body);
+                }
+                let head = format!(
+                    "HTTP/1.0 200 OK\r\nContent-Type: application/ocsp-response\r\nContent-Length: {}\r\n\r\n",
+                    response.len()
+                );
+                let _ = stream.write_all(head.as_bytes());
+                let _ = stream.write_all(response);
+            }
+        });
+        Self {
+            port,
+            stop,
+            requests,
+            thread: Some(thread),
+        }
+    }
+
+    fn url(&self) -> String {
+        format!("http://127.0.0.1:{}/ocsp", self.port)
+    }
+
+    fn requests(&self) -> Vec<Vec<u8>> {
+        self.requests.lock().expect("lock").clone()
+    }
+}
+
+impl Drop for Responder {
+    fn drop(&mut self) {
+        self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+/// The body of one HTTP POST, by its `Content-Length`.
+fn read_post(stream: &mut TcpStream) -> Option<Vec<u8>> {
+    let mut head = Vec::new();
+    let mut byte = [0u8; 1];
+    while !head.ends_with(b"\r\n\r\n") {
+        if head.len() > 8192 || stream.read(&mut byte).ok()? == 0 {
+            return None;
+        }
+        head.push(byte[0]);
+    }
+    let head = String::from_utf8_lossy(&head).to_ascii_lowercase();
+    let length: usize = head
+        .lines()
+        .find_map(|line| line.strip_prefix("content-length:"))?
+        .trim()
+        .parse()
+        .ok()?;
+    let mut body = vec![0; length.min(1 << 20)];
+    stream.read_exact(&mut body).ok()?;
+    Some(body)
+}
+
+/// The suite each version's stapling cases pin, as `full_output` pins
+/// it, for an Ed25519 certificate.
+fn staple_pin(version: &str) -> [&'static str; 2] {
+    if version == "-tls1_3" {
+        ["-ciphersuites", "TLS_AES_256_GCM_SHA384"]
+    } else {
+        ["-cipher", "ECDHE-ECDSA-AES256-GCM-SHA384"]
+    }
+}
+
+/// The server options of the stapling cases: OCSP part 1's `leaf16`,
+/// which `ca` issued. A TLS 1.3 server sends no tickets, which the
+/// oracle's client may or may not stay to read.
+fn staple_server(version: &str, more: &[String]) -> Vec<String> {
+    let mut server = vec![
+        "-cert".into(),
+        ocsp_fixture("certs/leaf16.pem")
+            .to_str()
+            .expect("utf-8")
+            .into(),
+        "-key".into(),
+        ocsp_fixture("keys/leaf16.pem")
+            .to_str()
+            .expect("utf-8")
+            .into(),
+    ];
+    server.extend(staple_version(version));
+    server.extend_from_slice(more);
+    server
+}
+
+/// The version and suite options of a stapling server.
+fn staple_version(version: &str) -> Vec<String> {
+    let mut options = strings(&[version]);
+    options.extend(strings(&staple_pin(version)));
+    if version == "-tls1_3" {
+        options.extend(strings(&["-num_tickets", "0"]));
+    }
+    options
+}
+
+/// The client options of the stapling cases: full output, trusting `ca`.
+/// The server sets the version: a client of both offers a session ID,
+/// which a TLS 1.2 server counts as a cache miss, as both binaries count
+/// one.
+fn staple_client(version: &str, more: &[&str]) -> Vec<String> {
+    let mut client = vec![
+        "-CAfile".into(),
+        ocsp_fixture("certs/ca.pem").to_str().expect("utf-8").into(),
+    ];
+    client.extend(strings(&staple_pin(version)));
+    client.extend(strings(more));
+    client
+}
+
+#[test]
+fn ocsp_stapling() {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!(
+        "cli_s_client_server/stapling-{}",
+        std::process::id()
+    ));
+    let files = StapleFiles::make(&dir);
+    let file = |name: &str| vec!["-status_file".to_string(), files.path(name)];
+    let good = fs::read(files.path("good.der")).expect("good.der");
+    let responder = Responder::start(Some(good));
+    let silent = Responder::start(None);
+    let mut cases = Vec::new();
+    for version in ["-tls1_3", "-tls1_2"] {
+        // What the client prints of each response, stapled from a file.
+        for name in [
+            "good", "plain", "revoked", "unknown", "expired", "wrongkey", "trylater",
+        ] {
+            cases.push(Case::new(
+                &format!("staple/{name}{version}"),
+                staple_server(version, &file(&format!("{name}.der"))),
+                staple_client(version, &["-status"]),
+                PING,
+            ));
+        }
+        // A response for another certificate (leaf-int, of the same serial
+        // number under another issuer), which neither server staples.
+        cases.push(Case::new(
+            &format!("staple/other-certificate{version}"),
+            staple_server(version, &file("leaf-int.der")),
+            staple_client(version, &["-status"]),
+            PING,
+        ));
+        // None stapled, one not asked for, and no output under -brief.
+        cases.push(Case::new(
+            &format!("staple/absent{version}"),
+            staple_server(version, &[]),
+            staple_client(version, &["-status"]),
+            PING,
+        ));
+        cases.push(Case::new(
+            &format!("staple/unasked{version}"),
+            staple_server(version, &file("good.der")),
+            staple_client(version, &[]),
+            PING,
+        ));
+        cases.push(Case::new(
+            &format!("staple/brief{version}"),
+            staple_server(version, &file("good.der")),
+            staple_client(version, &["-status", "-brief"]),
+            PING,
+        ));
+        // -status_file that does not open or holds no response, and what
+        // -status_verbose prints.
+        for (name, options) in [
+            ("missing", file("missing.der")),
+            ("garbage", file("garbage.der")),
+            (
+                "verbose",
+                [file("good.der"), strings(&["-status_verbose"])].concat(),
+            ),
+            (
+                "verbose-missing",
+                [file("missing.der"), strings(&["-status_verbose"])].concat(),
+            ),
+        ] {
+            cases.push(Case::new(
+                &format!("staple/{name}{version}"),
+                staple_server(version, &options),
+                staple_client(version, &["-status"]),
+                PING,
+            ));
+        }
+        // -status: asked of the responder for each handshake.
+        let ca = ocsp_fixture("certs/ca.pem")
+            .to_str()
+            .expect("utf-8")
+            .to_string();
+        let url = responder.url();
+        let silent_url = silent.url();
+        for (name, options) in [
+            (
+                "fetch",
+                vec!["-status_verbose", "-status_url", &url, "-CAfile", &ca],
+            ),
+            (
+                "fetch-quiet",
+                vec!["-status", "-status_url", &url, "-CAfile", &ca],
+            ),
+            (
+                "fetch-no-issuer",
+                vec!["-status_verbose", "-status_url", &url],
+            ),
+            ("fetch-no-url", vec!["-status_verbose", "-CAfile", &ca]),
+            (
+                "fetch-refused",
+                vec![
+                    "-status_verbose",
+                    "-status_url",
+                    "http://127.0.0.1:1/",
+                    "-CAfile",
+                    &ca,
+                ],
+            ),
+            (
+                "fetch-timeout",
+                vec![
+                    "-status_verbose",
+                    "-status_url",
+                    &silent_url,
+                    "-status_timeout",
+                    "1",
+                    "-CAfile",
+                    &ca,
+                ],
+            ),
+        ] {
+            cases.push(Case::new(
+                &format!("staple/{name}{version}"),
+                staple_server(version, &strings(&options)),
+                staple_client(version, &["-status"]),
+                PING,
+            ));
+        }
+        for (name, certificate) in [("fetch-aia", "aia.pem"), ("fetch-aia-ftp", "aia-ftp.pem")] {
+            let mut aia = vec![
+                "-cert".to_string(),
+                files.path(certificate),
+                "-key".into(),
+                files.path("aia.key"),
+            ];
+            aia.extend(staple_version(version));
+            aia.extend(strings(&["-status_verbose", "-CAfile", &ca]));
+            cases.push(Case::new(
+                &format!("staple/{name}{version}"),
+                aia,
+                staple_client(version, &["-status"]),
+                PING,
+            ));
+        }
+    }
+    matrix("ocsp_stapling", &cases);
+    // Each server asked for leaf16's status by its SHA-1 CertID alone,
+    // with no nonce and no extension, so the requests are the same bytes.
+    let requests = responder.requests();
+    assert!(!requests.is_empty(), "no request reached the responder");
+    assert!(
+        requests.iter().all(|request| *request == requests[0]),
+        "the servers' requests differ"
+    );
+}
+
+/// The options 4.1.1 has and 3.5.10 lacks: the client's `-ocsp_check_leaf`
+/// and `-ocsp_check_all`, which require a verified good status before the
+/// path's own steps, and the server's `-status_all`, which staples a
+/// response to each certificate of a TLS 1.3 chain.
+#[test]
+fn ocsp_stapling_checks() {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!(
+        "cli_s_client_server/stapling-checks-{}",
+        std::process::id()
+    ));
+    let files = StapleFiles::make(&dir);
+    let file = |name: &str| vec!["-status_file".to_string(), files.path(name)];
+    let mut cases = Vec::new();
+    for version in ["-tls1_3", "-tls1_2"] {
+        for name in [
+            "good", "plain", "revoked", "unknown", "expired", "wrongkey", "trylater",
+        ] {
+            cases.push(Case::new(
+                &format!("staple-check/{name}{version}"),
+                staple_server(version, &file(&format!("{name}.der"))),
+                staple_client(version, &["-ocsp_check_leaf"]),
+                PING,
+            ));
+        }
+        cases.push(Case::new(
+            &format!("staple-check/absent{version}"),
+            staple_server(version, &[]),
+            staple_client(version, &["-ocsp_check_leaf"]),
+            PING,
+        ));
+        // Brief: the full summary of a handshake the client ends at the
+        // Certificate is not this unit's (docs/research/cli-s-client-server.md).
+        for name in ["good", "revoked"] {
+            cases.push(Case::new(
+                &format!("staple-check/{name}-return-error{version}"),
+                staple_server(version, &file(&format!("{name}.der"))),
+                staple_client(
+                    version,
+                    &["-ocsp_check_leaf", "-verify_return_error", "-brief"],
+                ),
+                PING,
+            ));
+        }
+        // A chain under `int`: the leaf's response from `int`, `int`'s from
+        // `ca`.
+        let chain = |more: &[String]| {
+            let mut server = vec![
+                "-cert".to_string(),
+                ocsp_fixture("certs/leaf-int.pem")
+                    .to_str()
+                    .expect("utf-8")
+                    .into(),
+                "-key".into(),
+                ocsp_fixture("keys/leaf-int.pem")
+                    .to_str()
+                    .expect("utf-8")
+                    .into(),
+                "-cert_chain".into(),
+                ocsp_fixture("certs/int.pem")
+                    .to_str()
+                    .expect("utf-8")
+                    .into(),
+            ];
+            server.extend(staple_version(version));
+            server.extend_from_slice(more);
+            server
+        };
+        let both = [
+            strings(&["-status_all"]),
+            file("leaf-int.der"),
+            file("int.der"),
+        ]
+        .concat();
+        let reversed = [
+            strings(&["-status_all"]),
+            file("int.der"),
+            file("leaf-int.der"),
+        ]
+        .concat();
+        let leaf_second = [file("int.der"), file("leaf-int.der")].concat();
+        for (name, server, client) in [
+            ("all-reversed", reversed, "-status"),
+            ("leaf-second", leaf_second, "-status"),
+            ("all-both", both.clone(), "-ocsp_check_all"),
+            ("all-leaf", file("leaf-int.der"), "-ocsp_check_all"),
+            ("all-none", Vec::new(), "-ocsp_check_all"),
+            ("leaf-of-chain", file("leaf-int.der"), "-ocsp_check_leaf"),
+            ("all-printed", both.clone(), "-status"),
+            (
+                "all-verbose",
+                [both.clone(), strings(&["-status_verbose"])].concat(),
+                "-status",
+            ),
+        ] {
+            cases.push(Case::new(
+                &format!("staple-check/{name}{version}"),
+                chain(&server),
+                staple_client(version, &[client]),
+                PING,
+            ));
+        }
+    }
+    matrix_since("ocsp_stapling_checks", &cases, Some((3, 6)));
+}
+
+/// Staples the same bytes to every certificate, read or not.
+struct RawStaple(Vec<u8>);
+
+impl oxi_ssl::tls::OcspStapler for RawStaple {
+    fn ocsp_responses(
+        &self,
+        chain: &[oxi_ssl::x509::Certificate],
+        _version: oxi_ssl::tls::ProtocolVersion,
+    ) -> Vec<Option<Vec<u8>>> {
+        vec![Some(self.0.clone()); chain.len()]
+    }
+}
+
+/// A TLS server of the library on `listener` that staples `staple` and
+/// serves one connection, as far as its peer takes it, under a deadline.
+fn library_server(
+    listener: TcpListener,
+    version: oxi_ssl::tls::ProtocolVersion,
+    staple: Vec<u8>,
+) -> thread::JoinHandle<()> {
+    use oxi_ssl::tls::{CertifiedKey, Connection, ServerConfig, UnixTime};
+    let certified = CertifiedKey::new(
+        vec![certificate("certs/leaf16.pem")],
+        private_key("keys/leaf16.pem"),
+    )
+    .expect("a certified key");
+    let config = ServerConfig::builder(vec![certified])
+        .protocol_versions(&[version])
+        .num_tickets(0)
+        .ocsp_stapler(std::sync::Arc::new(RawStaple(staple)))
+        .build()
+        .expect("a server");
+    let config = std::sync::Arc::new(config);
+    thread::spawn(move || {
+        let Ok((mut socket, _)) = listener.accept() else {
+            return;
+        };
+        let _ = socket.set_read_timeout(Some(Duration::from_secs(10)));
+        let mut connection = Connection::server(config, Box::new(oxi_ssl::rand::SystemRng));
+        let start = Instant::now();
+        let mut buffer = vec![0u8; 1 << 16];
+        while start.elapsed() < DEADLINE {
+            let output = connection.take_output();
+            if !output.is_empty() && socket.write_all(&output).is_err() {
+                return;
+            }
+            if connection.error().is_some() {
+                return;
+            }
+            let read = match socket.read(&mut buffer) {
+                Ok(0) | Err(_) => return,
+                Ok(read) => read,
+            };
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |since| since.as_secs());
+            if connection.receive(&buffer[..read], UnixTime(now)).is_err() {
+                let _ = socket.write_all(&connection.take_output());
+                return;
+            }
+        }
+    })
+}
+
+/// A proxy that keeps every byte the client sends; `asking`, adds an OCSP
+/// `status_request` to the ClientHello it passes on, so that the server
+/// staples a response the client did not ask for; and with `status`,
+/// replaces the response of the server's TLS 1.2 CertificateStatus, which
+/// a server of the library or OpenSSL sends only when it parses.
+fn proxy(
+    listener: TcpListener,
+    server: u16,
+    asking: bool,
+    status: Option<Vec<u8>>,
+) -> thread::JoinHandle<Vec<u8>> {
+    thread::spawn(move || {
+        let Ok((mut client, _)) = listener.accept() else {
+            return Vec::new();
+        };
+        let Ok(mut server) = TcpStream::connect(("127.0.0.1", server)) else {
+            return Vec::new();
+        };
+        let _ = client.set_read_timeout(Some(Duration::from_secs(10)));
+        let _ = server.set_read_timeout(Some(Duration::from_millis(200)));
+        let mut sent = Vec::new();
+        let mut header = [0u8; 5];
+        if client.read_exact(&mut header).is_err() {
+            return sent;
+        }
+        let mut body = vec![0u8; usize::from(u16::from_be_bytes([header[3], header[4]]))];
+        if client.read_exact(&mut body).is_err() {
+            return sent;
+        }
+        let hello = if asking {
+            with_status_request(&body)
+        } else {
+            body
+        };
+        let mut record = header[..3].to_vec();
+        record.extend(u16::try_from(hello.len()).expect("fits").to_be_bytes());
+        record.extend(&hello);
+        let _ = server.write_all(&record);
+        let _ = client.set_read_timeout(Some(Duration::from_millis(200)));
+        let start = Instant::now();
+        let mut buffer = vec![0u8; 1 << 16];
+        let (mut client_open, mut server_open) = (true, true);
+        // The server's bytes, held record by record while a
+        // CertificateStatus may still come.
+        let mut held: Option<Vec<u8>> = status.is_some().then(Vec::new);
+        while (client_open || server_open) && start.elapsed() < Duration::from_secs(20) {
+            match server.read(&mut buffer) {
+                Ok(0) => server_open = false,
+                Ok(read) => match held.as_mut() {
+                    Some(pending) => {
+                        pending.extend_from_slice(&buffer[..read]);
+                        let (out, done) =
+                            replace_status(pending, status.as_deref().unwrap_or_default());
+                        let _ = client.write_all(&out);
+                        if done {
+                            let rest = std::mem::take(pending);
+                            let _ = client.write_all(&rest);
+                            held = None;
+                        }
+                    }
+                    None => {
+                        let _ = client.write_all(&buffer[..read]);
+                    }
+                },
+                Err(_) => {}
+            }
+            match client.read(&mut buffer) {
+                Ok(0) => client_open = false,
+                Ok(read) => {
+                    sent.extend_from_slice(&buffer[..read]);
+                    let _ = server.write_all(&buffer[..read]);
+                }
+                Err(_) => {}
+            }
+        }
+        sent
+    })
+}
+
+/// Takes each whole record off the front of `pending` and gives it back,
+/// a CertificateStatus record rewritten to carry `response`; and whether
+/// that record has gone by.
+fn replace_status(pending: &mut Vec<u8>, response: &[u8]) -> (Vec<u8>, bool) {
+    let mut out = Vec::new();
+    while pending.len() >= 5 {
+        let length = usize::from(u16::from_be_bytes([pending[3], pending[4]]));
+        if pending.len() < 5 + length {
+            break;
+        }
+        let record: Vec<u8> = pending.drain(..5 + length).collect();
+        if record[0] == 22 && record.get(5) == Some(&22) {
+            let mut body = vec![1];
+            body.extend(&u32::try_from(response.len()).expect("fits").to_be_bytes()[1..]);
+            body.extend_from_slice(response);
+            let mut message = vec![22];
+            message.extend(&u32::try_from(body.len()).expect("fits").to_be_bytes()[1..]);
+            message.extend(body);
+            // In records of at most 2^14 bytes, as a server writes them.
+            for piece in message.chunks(1 << 14) {
+                out.extend(&record[..3]);
+                out.extend(u16::try_from(piece.len()).expect("fits").to_be_bytes());
+                out.extend(piece);
+            }
+            return (out, true);
+        }
+        out.extend(record);
+    }
+    (out, false)
+}
+
+/// A ClientHello message with `status_request` (OCSP, empty) added to its
+/// extensions, its lengths fixed.
+fn with_status_request(message: &[u8]) -> Vec<u8> {
+    let at = |offset: usize| usize::from(message[offset]);
+    let mut cursor = 4 + 2 + 32;
+    cursor += 1 + at(cursor);
+    cursor += 2 + (at(cursor) << 8 | at(cursor + 1));
+    cursor += 1 + at(cursor);
+    let extensions_at = cursor;
+    let length = at(cursor) << 8 | at(cursor + 1);
+    let added: [u8; 9] = [0, 5, 0, 5, 1, 0, 0, 0, 0];
+    let mut out = message.to_vec();
+    out.splice(
+        extensions_at + 2 + length..extensions_at + 2 + length,
+        added,
+    );
+    let length = u16::try_from(length + added.len()).expect("fits");
+    out[extensions_at..extensions_at + 2].copy_from_slice(&length.to_be_bytes());
+    let body = u32::try_from(out.len() - 4).expect("fits").to_be_bytes();
+    out[1..4].copy_from_slice(&body[1..]);
+    out
+}
+
+/// The description of the last alert record in `bytes`, sent in the clear.
+fn last_alert(bytes: &[u8]) -> Option<u8> {
+    let mut found = None;
+    let mut rest = bytes;
+    while rest.len() >= 5 {
+        let length = usize::from(u16::from_be_bytes([rest[3], rest[4]]));
+        let Some(fragment) = rest.get(5..5 + length) else {
+            break;
+        };
+        if rest[0] == 21 && fragment.len() == 2 {
+            found = Some(fragment[1]);
+        }
+        rest = &rest[5 + length..];
+    }
+    found
+}
+
+/// What one client printed and sent against a hostile server.
+#[derive(Debug, PartialEq, Eq)]
+struct HostileRun {
+    code: i32,
+    /// The OCSP block of stdout, masked as the matrix masks stdout.
+    block: String,
+    /// The alert the client sent in the clear, if any.
+    alert: Option<u8>,
+    /// Stderr's last line, for the report alone.
+    last_error: String,
+}
+
+/// Runs `client` with `args` against a library server that staples
+/// `staple` in `version`, behind the asking proxy when `unasked`.
+fn hostile_run(
+    client: &Path,
+    version: oxi_ssl::tls::ProtocolVersion,
+    staple: &[u8],
+    args: &[&str],
+    unasked: bool,
+    rewrite: Option<&[u8]>,
+) -> HostileRun {
+    let server = TcpListener::bind("127.0.0.1:0").expect("binds");
+    let server_port = server.local_addr().expect("an address").port();
+    let serving = library_server(server, version, staple.to_vec());
+    let listener = TcpListener::bind("127.0.0.1:0").expect("binds");
+    let port = listener.local_addr().expect("an address").port();
+    let proxy = proxy(listener, server_port, unasked, rewrite.map(<[u8]>::to_vec));
+    let mut command = command(client);
+    command
+        .args(["s_client", "-connect", &format!("127.0.0.1:{port}")])
+        .args(["-CAfile"])
+        .arg(ocsp_fixture("certs/ca.pem"))
+        .args(args);
+    let (code, out, err) = Process::client(&mut command, PING.to_vec(), None).finish();
+    let sent = proxy.join().unwrap_or_default();
+    let _ = serving.join();
+    let text = String::from_utf8_lossy(&out);
+    let block = text
+        .lines()
+        .skip_while(|line| !line.starts_with("OCSP response"))
+        .take_while(|line| *line != "---")
+        .map(|line| mask(line) + "\n")
+        .collect();
+    let last_error = String::from_utf8_lossy(&err)
+        .lines()
+        .rfind(|line| !line.is_empty())
+        .unwrap_or_default()
+        .to_string();
+    HostileRun {
+        code,
+        block,
+        alert: last_alert(&sent),
+        last_error,
+    }
+}
+
+/// Hostile staples, oxi-ssl's client against each oracle's, served by the
+/// library through a proxy: a TLS 1.2 CertificateStatus whose bytes are no
+/// OCSP response, at both oracles' 16 KiB limit and one byte past it (the
+/// proxy rewrites them in, as no server of either sends them); a TLS 1.3
+/// response of 60,000 bytes; a TLS 1.2 response the client did not ask
+/// for; and two controls through the proxy. In TLS 1.3 the alerts are not
+/// compared: the library's client protects them.
+#[test]
+fn hostile_staples() {
+    use oxi_ssl::tls::ProtocolVersion::{Tls12, Tls13};
+    let found = oracles();
+    if found.is_empty() {
+        eprintln!("SKIP hostile_staples: no `openssl` oracle");
+        return;
+    }
+    let _guard = ONE_AT_A_TIME
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let ours = oxi_ssl();
+    let good = {
+        let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!(
+            "cli_s_client_server/hostile-{}",
+            std::process::id()
+        ));
+        let files = StapleFiles::make(&dir);
+        fs::read(files.path("good.der")).expect("good.der")
+    };
+    let try_later: &[u8] = &[0x30, 0x03, 0x0a, 0x01, 0x03];
+    let limit = vec![0x30; (1 << 14) - 4];
+    let past = vec![0x30; (1 << 14) - 3];
+    // A response the server staples: tryLater, padded with responseBytes
+    // of an unknown type to 60,000 bytes.
+    let large = {
+        let mut padding = vec![0x06, 0x03, 0x2a, 0x03, 0x04, 0x04, 0x82];
+        let fill = 60_000 - 25;
+        padding.extend(u16::try_from(fill).expect("fits").to_be_bytes());
+        padding.extend(vec![0x55; fill]);
+        let mut bytes = vec![0x30, 0x82];
+        bytes.extend(u16::try_from(padding.len()).expect("fits").to_be_bytes());
+        bytes.extend(padding);
+        let mut explicit = vec![0xa0, 0x82];
+        explicit.extend(u16::try_from(bytes.len()).expect("fits").to_be_bytes());
+        explicit.extend(bytes);
+        let mut fields = vec![0x0a, 0x01, 0x03];
+        fields.extend(explicit);
+        let mut response = vec![0x30, 0x82];
+        response.extend(u16::try_from(fields.len()).expect("fits").to_be_bytes());
+        response.extend(fields);
+        response
+    };
+    type Hostile<'a> = (
+        &'a str,
+        oxi_ssl::tls::ProtocolVersion,
+        &'a [u8],
+        &'a [&'a str],
+        bool,
+        Option<&'a [u8]>,
+    );
+    let cases: [Hostile<'_>; 7] = [
+        (
+            "garbage-tls1_2",
+            Tls12,
+            try_later,
+            &["-status"],
+            false,
+            Some(b"garbage!"),
+        ),
+        (
+            "limit-tls1_2",
+            Tls12,
+            try_later,
+            &["-status"],
+            false,
+            Some(&limit),
+        ),
+        (
+            "past-limit-tls1_2",
+            Tls12,
+            try_later,
+            &["-status"],
+            false,
+            Some(&past),
+        ),
+        ("large-tls1_3", Tls13, &large, &["-status"], false, None),
+        ("unasked-tls1_2", Tls12, &good, &[], true, None),
+        (
+            "asked-through-proxy-tls1_2",
+            Tls12,
+            &good,
+            &["-status"],
+            true,
+            None,
+        ),
+        (
+            "good-through-proxy-tls1_2",
+            Tls12,
+            &good,
+            &["-status"],
+            false,
+            None,
+        ),
+    ];
+    let mut differ = Vec::new();
+    for oracle in &found {
+        let strict = oracle.at_least(4, 1);
+        for (name, version, staple, args, unasked, rewrite) in &cases {
+            let reference = hostile_run(&oracle.path, *version, staple, args, *unasked, *rewrite);
+            let run = hostile_run(ours, *version, staple, args, *unasked, *rewrite);
+            eprintln!(
+                "hostile_staples {} {name}: oracle exit {} alert {:?}, oxi-ssl exit {} alert {:?}",
+                oracle.version, reference.code, reference.alert, run.code, run.alert
+            );
+            // The library's client protects an alert after the ServerHello
+            // in TLS 1.3, where the oracle's sends it in the clear, so the
+            // alert is compared in TLS 1.2 alone.
+            let alerts = *version == Tls13 || run.alert == reference.alert;
+            let same =
+                run.code == reference.code && alerts && (!strict || run.block == reference.block);
+            if !same {
+                eprintln!(
+                    "  oracle: {}\n{}  oxi-ssl: {}\n{}",
+                    reference.last_error, reference.block, run.last_error, run.block
+                );
+                differ.push(format!("{} {name}", oracle.version));
+            }
+        }
+    }
+    assert!(differ.is_empty(), "hostile staples differ: {differ:?}");
 }
