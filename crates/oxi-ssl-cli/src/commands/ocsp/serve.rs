@@ -4,20 +4,26 @@
 //! It listens on every IPv4 address, prints `ACCEPT 0.0.0.0:PORT PID=N`,
 //! and answers one request at a time, printing each request's first line
 //! and its answer's on stderr, as the oracles do. A malformed request gets
-//! a 400 status line and a malformedRequest response, then ends the server
-//! with exit 1 unless `-ignore_err` says to go on; `-nrequest` ends it with
-//! exit 0 after that many requests. When it stops after a response that
-//! was not successful and some request was read whole, it prints the
-//! status as a client would ("Responder Error"), as both oracles do.
-//! Under `-multi` neither ends it: the oracles' children end that way and
-//! their parent starts others, so it runs until stopped.
+//! a 400 status line and a malformedRequest response. After each response
+//! that is not successful, once some request has been read whole, it
+//! prints the status as a client would ("Responder Error"), and it ends
+//! the server with exit 1 unless `-ignore_err` says to go on;
+//! `-nrequest` ends it with exit 0 after that many requests, as both
+//! oracles do. Under `-multi` neither ends it: the oracles' children end
+//! that way and their parent starts others, so it runs until stopped.
 //!
-//! Requests are read by threads of their own ([`READERS`], or `-multi`'s
-//! count up to [`MOST_READERS`]), each request under a deadline
-//! (`-timeout`, or [`REQUEST_TIME`]), so a client that sends slowly or not
-//! at all holds up only its own reader, and is dropped without an answer
-//! at the deadline. Both oracles read one request at a time with no
-//! deadline, and spin a CPU while a client is silent.
+//! One thread accepts connections, and each gets a reader thread of its
+//! own, at most [`READERS`] at once (or `-multi`'s count, up to
+//! [`MOST_READERS`]); while that many are reading, further connections wait
+//! in the listen queue. A client must send its first byte within
+//! [`FIRST_BYTE`] (or `-timeout`, when shorter) and its whole request
+//! within `-timeout` (or [`REQUEST_TIME`]), or it is dropped without an
+//! answer. So a socket that sends nothing holds a reader for [`FIRST_BYTE`]
+//! at most, and it takes as many clients as there are readers, each
+//! sending slowly for the whole deadline, to hold the server up until the
+//! deadline. Both
+//! oracles read one request at a time with no deadline, so one silent
+//! client stops them, and they spin a CPU meanwhile.
 //! A reader hands a whole request to the responder through a channel that
 //! holds none, so at most one request per reader is in memory, each of at
 //! most [`MAX_REQUEST`](crate::http::MAX_REQUEST) bytes. Where the oracles
@@ -42,14 +48,18 @@ use crate::keys::file::Output;
 use crate::opts;
 use crate::verification::Stop;
 
-/// The reader threads a server starts without `-multi`: enough that a few
-/// silent clients do not hold up the rest until their deadlines.
-pub const READERS: u64 = 8;
-/// The most reader threads `-multi` starts.
-pub const MOST_READERS: u64 = 64;
+/// The requests a server reads at once without `-multi`.
+pub const READERS: usize = 32;
+/// The most requests `-multi` has a server read at once.
+pub const MOST_READERS: usize = 64;
+/// How long a client may stay silent after connecting.
+pub const FIRST_BYTE: Duration = Duration::from_secs(2);
+/// How often the accepting thread looks for a connection while none waits,
+/// and for a free reader while none is.
+const POLL: Duration = Duration::from_millis(10);
 
-/// Runs the server until a malformed request or `-nrequest` ends it, and
-/// returns the exit code.
+/// Runs the server until a response that is not successful or `-nrequest`
+/// ends it, and returns the exit code.
 pub fn serve(
     settings: &Settings<'_>,
     files: ResponderFiles,
@@ -96,7 +106,12 @@ fn serve_on(
         .timeout
         .map_or(REQUEST_TIME, |seconds| Duration::from_secs(seconds.max(1)));
     let stop = Arc::new(AtomicBool::new(false));
-    let receiver = match start_readers(listener, settings, time, &stop) {
+    let readers = settings.multi.map_or(READERS, |count| {
+        usize::try_from(count)
+            .unwrap_or(MOST_READERS)
+            .clamp(1, MOST_READERS)
+    });
+    let receiver = match start_accepting(listener, readers, time, &stop) {
         Some(receiver) => receiver,
         None => {
             say!(
@@ -112,53 +127,78 @@ fn serve_on(
     code
 }
 
-/// Starts the reader threads, each on its own handle of the listener, and
-/// returns the end requests arrive at; `None` when the listener cannot be
-/// shared.
-fn start_readers(
+/// Starts the thread that accepts connections on a handle of the listener,
+/// and returns the end requests arrive at; `None` when the listener cannot
+/// be shared.
+fn start_accepting(
     listener: &TcpListener,
-    settings: &Settings<'_>,
+    readers: usize,
     time: Duration,
     stop: &Arc<AtomicBool>,
 ) -> Option<Receiver<(TcpStream, Received)>> {
     listener.set_nonblocking(true).ok()?;
+    let listener = listener.try_clone().ok()?;
     let (sender, receiver) = sync_channel(0);
-    let count = settings.multi.unwrap_or(READERS).clamp(1, MOST_READERS);
-    for _ in 0..count {
-        let listener = listener.try_clone().ok()?;
-        let sender = sender.clone();
-        let stop = Arc::clone(stop);
-        std::thread::spawn(move || read_loop(&listener, &sender, time, &stop));
-    }
+    let stop = Arc::clone(stop);
+    std::thread::Builder::new()
+        .spawn(move || accept_loop(&listener, &sender, readers, time, &stop))
+        .ok()?;
     Some(receiver)
 }
 
-/// Accepts connections and reads one request from each under its deadline,
-/// until the server stops. A connection that brings no request is closed;
-/// an error accepting one is passed over, as accept(2) asks for the errors
-/// it can return for a connection already gone.
-fn read_loop(
+/// Accepts connections while fewer than `readers` are being read, and
+/// reads each on a thread of its own, until the server stops. An error
+/// accepting one is passed over, as accept(2) asks for the errors it can
+/// return for a connection already gone.
+fn accept_loop(
     listener: &TcpListener,
     sender: &SyncSender<(TcpStream, Received)>,
+    readers: usize,
     time: Duration,
     stop: &AtomicBool,
 ) {
+    let (finished, done) = sync_channel::<()>(readers);
+    let mut reading = 0;
     while !stop.load(Ordering::Relaxed) {
-        match listener.accept() {
-            Ok((mut stream, _)) => {
-                if stream.set_nonblocking(false).is_err() {
-                    continue;
-                }
-                let received = read_request(&mut stream, Instant::now() + time);
-                if received == Received::Nothing {
-                    continue;
-                }
-                if sender.send((stream, received)).is_err() {
-                    return;
-                }
-            }
-            Err(_) => std::thread::sleep(Duration::from_millis(20)),
+        while done.try_recv().is_ok() {
+            reading -= 1;
         }
+        if reading == readers {
+            if done.recv_timeout(POLL).is_ok() {
+                reading -= 1;
+            }
+            continue;
+        }
+        let Ok((stream, _)) = listener.accept() else {
+            std::thread::sleep(POLL);
+            continue;
+        };
+        let sender = sender.clone();
+        let finished = finished.clone();
+        let started = std::thread::Builder::new().spawn(move || {
+            read_one(stream, &sender, time);
+            let _ = finished.send(());
+        });
+        if started.is_ok() {
+            reading += 1;
+        }
+    }
+}
+
+/// Reads one request from `stream` and hands it to the responder; a client
+/// that sends nothing within [`FIRST_BYTE`], or no whole request within
+/// `time`, is closed without one.
+fn read_one(mut stream: TcpStream, sender: &SyncSender<(TcpStream, Received)>, time: Duration) {
+    let deadline = Instant::now() + time;
+    let waits = stream.set_nonblocking(false).is_ok()
+        && stream.set_read_timeout(Some(FIRST_BYTE.min(time))).is_ok()
+        && stream.peek(&mut [0]).is_ok_and(|read| read > 0);
+    if !waits {
+        return;
+    }
+    let received = read_request(&mut stream, deadline);
+    if received != Received::Nothing {
+        let _ = sender.send((stream, received));
     }
 }
 
@@ -176,7 +216,7 @@ fn respond(
     let mut count = 0u64;
     let mut index_time = modified(files);
     for (mut stream, received) in receiver {
-        let (status, malformed) = match received {
+        let status = match received {
             Received::Request { first_line, der } => {
                 say!(io.stderr, "ocsp: received request, 1st line: ", first_line);
                 match OcspRequest::from_der(&der) {
@@ -190,14 +230,14 @@ fn respond(
                             }
                         }
                         match answer(settings, files, &request, &mut stream, time, out, io) {
-                            Ok(status) => (status, false),
+                            Ok(status) => status,
                             Err(Stop(code)) => return code,
                         }
                     }
                     Err(_) => {
                         say!(io.stderr, "ocsp: error parsing DER-encoded request content");
                         refuse(&mut stream, "HTTP/1.0 400 Bad Request", time, io);
-                        (ResponseStatus::MalformedRequest, true)
+                        ResponseStatus::MalformedRequest
                     }
                 }
             }
@@ -213,28 +253,25 @@ fn respond(
                     say!(io.stderr, "ocsp: ", line);
                 }
                 refuse(&mut stream, status, time, io);
-                (ResponseStatus::MalformedRequest, true)
+                ResponseStatus::MalformedRequest
             }
             Received::Nothing => continue,
         };
         count += 1;
+        let failed = status != ResponseStatus::Successful;
+        if failed && read_whole {
+            let _ = emit(out, &responder_error(status), io);
+        }
         // Under `-multi` each oracle child ends after `-nrequest` requests
-        // or a malformed one, and its parent starts another, so the server
+        // or a failed one, and its parent starts another, so the server
         // runs until it is stopped.
-        let ended = if settings.multi.is_some() {
-            None
-        } else if malformed && !settings.ignore_err {
-            Some(1)
-        } else if settings.nrequest.is_some_and(|most| count >= most) {
-            Some(0)
-        } else {
-            None
-        };
-        if let Some(code) = ended {
-            if status != ResponseStatus::Successful && read_whole {
-                let _ = emit(out, &responder_error(status), io);
+        if settings.multi.is_none() {
+            if failed && !settings.ignore_err {
+                return 1;
             }
-            return code;
+            if settings.nrequest.is_some_and(|most| count >= most) {
+                return 0;
+            }
         }
     }
     0
@@ -299,4 +336,33 @@ fn modified(files: &ResponderFiles) -> Option<SystemTime> {
     std::fs::metadata(opts::path(&files.index_file))
         .and_then(|metadata| metadata.modified())
         .ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::net::{TcpListener, TcpStream};
+    use std::sync::mpsc;
+    use std::time::{Duration, Instant};
+
+    /// A client that never reads its response holds the responder only
+    /// until the write's deadline, however large the response: 64 MiB is
+    /// past what any system's socket buffers take.
+    #[test]
+    fn a_response_nobody_reads_is_dropped_at_its_deadline() {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("binds");
+        let address = listener.local_addr().expect("address");
+        let client = TcpStream::connect(address).expect("connects");
+        let (mut server, _) = listener.accept().expect("accepts");
+        let (sender, sent) = mpsc::channel();
+        std::thread::spawn(move || {
+            let started = Instant::now();
+            super::send(&mut server, &vec![0; 64 << 20], Duration::from_secs(1));
+            let _ = sender.send(started.elapsed());
+        });
+        let took = sent
+            .recv_timeout(Duration::from_secs(60))
+            .expect("the write gives up at its deadline");
+        drop(client);
+        assert!(took < Duration::from_secs(30), "{took:?}");
+    }
 }

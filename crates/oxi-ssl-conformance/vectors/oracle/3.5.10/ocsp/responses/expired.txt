@@ -3,14 +3,14 @@ OCSP Response Data:
     Response Type: Basic OCSP Response
     Version: 1 (0x0)
     Responder Id: CN = ca
-    Produced At: Dec  7 01:02:47 2026 GMT
+    Produced At: Dec  7 19:16:05 2026 GMT
     Responses:
     Signature Algorithm: ED25519
     Signature Value:
-        32:56:68:d6:92:4d:53:22:2d:38:19:02:6d:55:94:b1:80:ae:
-        49:5e:a6:ba:ef:e7:d0:1b:69:8f:eb:53:19:55:33:fe:2c:b2:
-        49:62:e3:26:dd:dc:15:6c:d9:f2:4b:5f:20:e8:73:74:16:b0:
-        81:be:6b:27:bf:7c:4d:00:54:0a
+        28:a8:26:34:6c:00:4f:c5:3e:be:03:ec:58:44:9c:a5:5e:d7:
+        0c:19:94:93:12:58:b3:17:a9:71:cf:df:70:e9:69:d7:dd:d9:
+        7b:20:35:33:f2:df:d9:54:79:ff:e2:62:bc:3e:6d:9d:6f:b8:
+        6b:3b:80:03:48:af:04:e4:33:0b
 Certificate:
     Data:
         Version: 3 (0x2)

@@ -1,0 +1,59 @@
+OCSP Response Data:
+    OCSP Response Status: successful (0x0)
+    Response Type: Basic OCSP Response
+    Version: 1 (0x0)
+    Responder Id: CN = int
+    Produced At: Dec  7 19:15:51 2026 GMT
+    Responses:
+    Certificate ID:
+      Hash Algorithm: sha1
+      Issuer Name Hash: 379D605165BF4DC1106FAF96C581C604F2935F19
+      Issuer Key Hash: 9F66D91926567CE96B3971EF578C5DDC75AD3FBB
+      Serial Number: 10
+    Cert Status: good
+    This Update: Dec  7 19:15:51 2026 GMT
+
+    Signature Algorithm: ED25519
+    Signature Value:
+        3b:45:48:d5:c3:0b:89:82:ce:74:05:df:93:96:09:3e:43:2c:57:15:00:5f:d4:a9:
+        ef:cd:1d:3c:b0:11:8a:e7:17:2d:2f:48:cb:33:41:d1:97:27:0d:c1:5f:a4:81:ed:
+        c5:32:1c:c0:51:91:a8:13:63:3f:59:6a:e8:7f:9a:0a
+Certificate:
+    Data:
+        Version: 3 (0x2)
+        Serial Number: 103 (0x67)
+        Signature Algorithm: ED25519
+        Issuer: CN=ca
+        Validity
+            Not Before: Jan  1 00:00:00 2026 GMT
+            Not After : Jan  1 00:00:00 2036 GMT
+        Subject: CN=int
+        Subject Public Key Info:
+            Public Key Algorithm: ED25519
+                ED25519 Public-Key:
+                pub:
+                    aa:a3:fe:d4:b0:f1:4b:a2:74:fa:a5:83:7c:78:ae:c0:
+                    ee:9f:9a:b5:ca:66:b9:7b:42:01:b8:75:f6:a8:96:ca
+        X509v3 extensions:
+            X509v3 Basic Constraints: critical
+                CA:TRUE
+            X509v3 Key Usage: critical
+                Certificate Sign, CRL Sign
+            X509v3 Subject Key Identifier: 
+                00:66:DC:73:8B:5E:39:08:40:75:BA:28:6D:D7:39:BD:68:51:71:50
+            X509v3 Authority Key Identifier: 
+                4E:1C:F1:BB:15:20:CD:0D:9A:99:EE:1F:4A:E7:52:16:47:DD:6A:53
+    Signature Algorithm: ED25519
+    Signature Value:
+        ee:9a:45:ee:6b:5b:0d:6a:fd:d7:55:c9:aa:42:e5:8f:81:a8:01:76:c7:d2:b6:7c:
+        a3:59:f3:76:11:2a:02:fb:43:77:2f:bc:06:56:be:77:f2:f5:6e:62:8d:71:bc:f4:
+        7e:5e:87:ef:76:97:9c:3b:02:e1:1f:5a:dc:e0:39:09
+-----BEGIN CERTIFICATE-----
+MIIBLDCB36ADAgECAgFnMAUGAytlcDANMQswCQYDVQQDDAJjYTAeFw0yNjAxMDEw
+MDAwMDBaFw0zNjAxMDEwMDAwMDBaMA4xDDAKBgNVBAMMA2ludDAqMAUGAytlcAMh
+AKqj/tSw8UuidPqlg3x4rsDun5q1yma5e0IBuHX2qJbKo2MwYTAPBgNVHRMBAf8E
+BTADAQH/MA4GA1UdDwEB/wQEAwIBBjAdBgNVHQ4EFgQUAGbcc4teOQhAdboobdc5
+vWhRcVAwHwYDVR0jBBgwFoAUThzxuxUgzQ2ame4fSudSFkfdalMwBQYDK2VwA0EA
+7ppF7mtbDWr911XJqkLlj4GoAXbH0rZ8o1nzdhEqAvtDdy+8Bla+d/L1bmKNcbz0
+fl6H73aXnDsC4R9a3OA5CQ==
+-----END CERTIFICATE-----

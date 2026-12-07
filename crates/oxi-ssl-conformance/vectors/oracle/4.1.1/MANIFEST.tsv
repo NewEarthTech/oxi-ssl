@@ -6142,6 +6142,7 @@ cms/enc-refused.tsv	each openssl cms -encrypt and smime -encrypt run the oracle 
 cms/decrypt.tsv	openssl cms -decrypt and smime -decrypt on every enveloped message, one line per run (format in scripts/cms-fixtures.sh)
 ocsp/inputs/ocsp.cnf	extension sections and the openssl ca section for certs/ca-crl.pem, written by the script
 ocsp/inputs/index.txt	an openssl ca index, written by the script (see the header of scripts/ocsp-fixtures.sh)
+ocsp/inputs/index-edges.txt	an openssl ca index of revocations at its edges, written by the script (see the header of scripts/ocsp-fixtures.sh)
 ocsp/certs/ca.pem	openssl x509 -new -set_subject /CN=ca -set_serial 1 -not_before 20260101000000Z -not_after 20360101000000Z -extensions root (self-signed)
 ocsp/keys/ca.pem	the private key of certs/ca.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 1
 ocsp/certs/ca2.pem	openssl x509 -new -set_subject /CN=ca2 -set_serial 2 -not_before 20260101000000Z -not_after 20360101000000Z -extensions root (self-signed)
@@ -6170,6 +6171,10 @@ ocsp/certs/int-nocheck.pem	openssl x509 -new -set_subject /CN=int-nocheck -set_s
 ocsp/keys/int-nocheck.pem	the private key of certs/int-nocheck.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 5
 ocsp/certs/twin.pem	openssl x509 -new -set_subject /CN=twin -set_serial 0x66 -not_before 20260101000000Z -not_after 20360101000000Z -extensions leaf -CA certs/ca.pem
 ocsp/keys/twin.pem	the private key of certs/twin.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 1
+ocsp/certs/int-twin.pem	openssl x509 -new -set_subject /CN=int -set_serial 0x67 -not_before 20260101000000Z -not_after 20360101000000Z -extensions ca -CA certs/ca.pem
+ocsp/keys/int-twin.pem	the private key of certs/int-twin.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 6
+ocsp/certs/int-twin-deleg.pem	openssl x509 -new -set_subject /CN=int-twin-deleg -set_serial 0x68 -not_before 20260101000000Z -not_after 20360101000000Z -extensions ocsp -CA certs/int-twin.pem
+ocsp/keys/int-twin-deleg.pem	the private key of certs/int-twin-deleg.pem: PKCS#8 from asn1parse -genconf, private key 32 bytes counting up from 5
 ocsp/certs/resp-RSA.pem	openssl x509 -new -set_subject /CN=resp-RSA -set_serial 256 -not_before 20260101000000Z -not_after 20360101000000Z -extensions ocsp -CA certs/ca.pem
 ocsp/keys/resp-RSA.pem	the private key of certs/resp-RSA.pem: genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 (a new key each run)
 ocsp/certs/resp-RSA-PSS.pem	openssl x509 -new -set_subject /CN=resp-RSA-PSS -set_serial 257 -not_before 20260101000000Z -not_after 20360101000000Z -extensions ocsp -CA certs/ca.pem
@@ -6216,6 +6221,7 @@ ocsp/certs/resp-SLH-DSA-SHAKE-256f.pem	openssl x509 -new -set_subject /CN=resp-S
 ocsp/keys/resp-SLH-DSA-SHAKE-256f.pem	the private key of certs/resp-SLH-DSA-SHAKE-256f.pem: genpkey -algorithm SLH-DSA-SHAKE-256f -pkeyopt hexseed:<96 bytes counting up from 93>
 ocsp/certs/ca2-trusted.pem	openssl x509 -in certs/ca2.pem -addtrust OCSPSigning
 ocsp/certs/ca2-any.pem	openssl x509 -in certs/ca2.pem -addtrust anyExtendedKeyUsage
+ocsp/certs/ca2-rejected.pem	openssl x509 -in certs/ca2.pem -addtrust OCSPSigning -addreject OCSPSigning
 ocsp/certs/int-chain.pem	certs/int-resp.pem then certs/int.pem
 ocsp/certs/ca-crl.pem	openssl ca -gencrl -cert certs/ca.pem -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z (no revoked certificates)
 ocsp/certs/int-crl.pem	openssl ca -gencrl -cert certs/int.pem -crl_lastupdate 20260101000000Z -crl_nextupdate 20360101000000Z (no revoked certificates)
@@ -6237,6 +6243,14 @@ ocsp/requests/sha256.der	openssl ocsp -reqout -sha256 -issuer certs/ca.pem -cert
 ocsp/requests/sha256.txt	openssl ocsp -reqin requests/sha256.der -req_text
 ocsp/requests/sha512.der	openssl ocsp -reqout -sha512 -issuer certs/ca.pem -cert certs/leaf16.pem
 ocsp/requests/sha512.txt	openssl ocsp -reqin requests/sha512.der -req_text
+ocsp/requests/md5.der	openssl ocsp -reqout -md5 -issuer certs/ca.pem -cert certs/leaf16.pem -no_nonce
+ocsp/requests/md5.txt	openssl ocsp -reqin requests/md5.der -req_text
+ocsp/requests/ripemd160.der	openssl ocsp -reqout -ripemd160 -issuer certs/ca.pem -cert certs/leaf16.pem -no_nonce
+ocsp/requests/ripemd160.txt	openssl ocsp -reqin requests/ripemd160.der -req_text
+ocsp/requests/blake2b512.der	openssl ocsp -reqout -blake2b512 -issuer certs/ca.pem -cert certs/leaf16.pem -no_nonce
+ocsp/requests/blake2b512.txt	openssl ocsp -reqin requests/blake2b512.der -req_text
+ocsp/requests/blake2s256.der	openssl ocsp -reqout -blake2s256 -issuer certs/ca.pem -cert certs/leaf16.pem -no_nonce
+ocsp/requests/blake2s256.txt	openssl ocsp -reqin requests/blake2s256.der -req_text
 ocsp/requests/mixed.der	openssl ocsp -reqout -issuer certs/ca.pem -cert certs/leaf16.pem -issuer certs/int.pem -cert certs/leaf-int.pem -no_nonce
 ocsp/requests/mixed.txt	openssl ocsp -reqin requests/mixed.der -req_text
 ocsp/requests/int.der	openssl ocsp -reqout -issuer certs/int.pem -cert certs/leaf-int.pem -no_nonce
@@ -6251,6 +6265,14 @@ ocsp/requests/signed-other.der	openssl ocsp -reqout -issuer certs/ca.pem -cert c
 ocsp/requests/signed-other.txt	openssl ocsp -reqin requests/signed-other.der -req_text
 ocsp/requests/signed-p256.der	openssl ocsp -reqout -issuer certs/ca.pem -cert certs/leaf16.pem -signer certs/resp-P-256.pem -signkey keys/resp-P-256.pem -no_nonce
 ocsp/requests/signed-p256.txt	openssl ocsp -reqin requests/signed-p256.der -req_text
+ocsp/requests/unknown-hash.der	requests/no-nonce.der (leaf16) with its CertID labeled with the hash 1.2.3.4, written by the script
+ocsp/requests/sha1-unknown-hash.der	requests/no-nonce.der (leaf16) with a second CertID labeled with the hash 1.2.3.4, written by the script
+ocsp/requests/empty.der	requests/no-nonce.der (leaf16) with an empty request list, written by the script
+ocsp/requests/empty-nonce.der	requests/no-nonce.der (leaf16) with a nonce extension whose value is empty, written by the script
+ocsp/requests/unknown-hash.txt	openssl ocsp -reqin requests/unknown-hash.der -req_text
+ocsp/requests/sha1-unknown-hash.txt	openssl ocsp -reqin requests/sha1-unknown-hash.der -req_text
+ocsp/requests/empty.txt	openssl ocsp -reqin requests/empty.der -req_text
+ocsp/requests/empty-nonce.txt	openssl ocsp -reqin requests/empty-nonce.der -req_text
 ocsp/responses/ca.der	openssl ocsp -index inputs/index.txt -CA certs/ca.pem -rsigner certs/ca.pem -rkey keys/ca.pem -reqin requests/three.der 
 ocsp/responses/ca.txt	openssl ocsp -respin responses/ca.der -resp_text -noverify
 ocsp/responses/ca-key.der	openssl ocsp -index inputs/index.txt -CA certs/ca.pem -rsigner certs/ca.pem -rkey keys/ca.pem -reqin requests/three.der -resp_key_id
@@ -6297,6 +6319,10 @@ ocsp/responses/int-resp.der	openssl ocsp -index inputs/index.txt -CA certs/int.p
 ocsp/responses/int-resp.txt	openssl ocsp -respin responses/int-resp.der -resp_text -noverify
 ocsp/responses/int-nocheck.der	openssl ocsp -index inputs/index.txt -CA certs/int.pem -rsigner certs/int-nocheck.pem -rkey keys/int-nocheck.pem -reqin requests/int.der -rother certs/int.pem
 ocsp/responses/int-nocheck.txt	openssl ocsp -respin responses/int-nocheck.der -resp_text -noverify
+ocsp/responses/int-twin.der	openssl ocsp -index inputs/index.txt -CA certs/int.pem -rsigner certs/int-twin.pem -rkey keys/int-twin.pem -reqin requests/int.der 
+ocsp/responses/int-twin.txt	openssl ocsp -respin responses/int-twin.der -resp_text -noverify
+ocsp/responses/int-twin-deleg.der	openssl ocsp -index inputs/index.txt -CA certs/int.pem -rsigner certs/int-twin-deleg.pem -rkey keys/int-twin-deleg.pem -reqin requests/int.der -rother certs/int-twin.pem
+ocsp/responses/int-twin-deleg.txt	openssl ocsp -respin responses/int-twin-deleg.der -resp_text -noverify
 ocsp/responses/int-resp-nocerts.der	openssl ocsp -index inputs/index.txt -CA certs/int.pem -rsigner certs/int-resp.pem -rkey keys/int-resp.pem -reqin requests/int.der -resp_no_certs
 ocsp/responses/int-resp-nocerts.txt	openssl ocsp -respin responses/int-resp-nocerts.der -resp_text -noverify
 ocsp/responses/family/RSA.der	openssl ocsp -index inputs/index.txt -CA certs/ca.pem -rsigner certs/resp-RSA.pem -rkey keys/resp-RSA.pem -reqin requests/no-nonce.der 
@@ -6368,6 +6394,12 @@ ocsp/crafted/version-v2.der	responses/ca.der (leaf16 good, leaf17 revoked, leaf1
 ocsp/crafted/empty-extensions.der	responses/ca.der (leaf16 good, leaf17 revoked, leaf18 unknown) with an empty response extension list, signed again with openssl pkeyutl -sign -rawin
 ocsp/crafted/nonce-twice.der	responses/ca.der (leaf16 good, leaf17 revoked, leaf18 unknown) with two nonce extensions, signed again with openssl pkeyutl -sign -rawin
 ocsp/crafted/single-extension.der	responses/ca.der (leaf16 good, leaf17 revoked, leaf18 unknown) with an invalidity date singleExtension on leaf16, signed again with openssl pkeyutl -sign -rawin
+ocsp/crafted/duplicate-good-revoked.der	responses/ca.der (leaf16 good, leaf17 revoked, leaf18 unknown) with leaf16 answered good, then revoked, signed again with openssl pkeyutl -sign -rawin
+ocsp/crafted/duplicate-revoked-good.der	responses/ca.der (leaf16 good, leaf17 revoked, leaf18 unknown) with leaf16 answered revoked, then good, signed again with openssl pkeyutl -sign -rawin
+ocsp/crafted/responder-name-other-form.der	responses/ca.der (leaf16 good, leaf17 revoked, leaf18 unknown) with the responder named CN=CA in a PrintableString, where ca.pem is CN=ca in a UTF8String, signed again with openssl pkeyutl -sign -rawin
+ocsp/crafted/padded-serial.der	responses/ca.der (leaf16 good, leaf17 revoked, leaf18 unknown) with leaf16's serial number written with a padding octet, so the basic response does not read, signed again with openssl pkeyutl -sign -rawin
+ocsp/crafted/basic-not-der.der	a successful OCSPResponse whose basic response bytes are an INTEGER in a SEQUENCE
+ocsp/crafted/other-type.der	a successful OCSPResponse of the response type 1.2.3.4
 ocsp/crafted/bad-signature.der	responses/ca.der (leaf16 good, leaf17 revoked, leaf18 unknown) with the last signature byte changed, signed again with openssl pkeyutl -sign -rawin
 ocsp/crafted/bad-tbs.der	responses/ca.der (leaf16 good, leaf17 revoked, leaf18 unknown) with leaf16 answered as leaf17, the signature over the original, signed again with openssl pkeyutl -sign -rawin
 ocsp/crafted/ber-outer-signed-der.der	responses/ca.der (leaf16 good, leaf17 revoked, leaf18 unknown) with tbsResponseData in a five-octet length, signed over its DER, signed again with openssl pkeyutl -sign -rawin
@@ -6385,6 +6417,7 @@ ocsp/crafted/ber-segments.der	responses/ca.der with every outer length indefinit
 ocsp/crafted/backwards.txt	openssl ocsp -respin crafted/backwards.der -resp_text -noverify
 ocsp/crafted/bad-signature.txt	openssl ocsp -respin crafted/bad-signature.der -resp_text -noverify
 ocsp/crafted/bad-tbs.txt	openssl ocsp -respin crafted/bad-tbs.der -resp_text -noverify
+ocsp/crafted/basic-not-der.txt	openssl ocsp -respin crafted/basic-not-der.der -resp_text -noverify
 ocsp/crafted/ber-indefinite-signed-ber.txt	openssl ocsp -respin crafted/ber-indefinite-signed-ber.der -resp_text -noverify
 ocsp/crafted/ber-indefinite-signed-der.txt	openssl ocsp -respin crafted/ber-indefinite-signed-der.der -resp_text -noverify
 ocsp/crafted/ber-name-signed-ber.txt	openssl ocsp -respin crafted/ber-name-signed-ber.der -resp_text -noverify
@@ -6398,11 +6431,16 @@ ocsp/crafted/critical-01-signed-ber.txt	openssl ocsp -respin crafted/critical-01
 ocsp/crafted/critical-01-signed-der.txt	openssl ocsp -respin crafted/critical-01-signed-der.der -resp_text -noverify
 ocsp/crafted/critical-false-signed-ber.txt	openssl ocsp -respin crafted/critical-false-signed-ber.der -resp_text -noverify
 ocsp/crafted/critical-false-signed-der.txt	openssl ocsp -respin crafted/critical-false-signed-der.der -resp_text -noverify
+ocsp/crafted/duplicate-good-revoked.txt	openssl ocsp -respin crafted/duplicate-good-revoked.der -resp_text -noverify
+ocsp/crafted/duplicate-revoked-good.txt	openssl ocsp -respin crafted/duplicate-revoked-good.der -resp_text -noverify
 ocsp/crafted/empty-extensions.txt	openssl ocsp -respin crafted/empty-extensions.der -resp_text -noverify
 ocsp/crafted/future.txt	openssl ocsp -respin crafted/future.der -resp_text -noverify
 ocsp/crafted/long.txt	openssl ocsp -respin crafted/long.der -resp_text -noverify
 ocsp/crafted/nonce-twice.txt	openssl ocsp -respin crafted/nonce-twice.der -resp_text -noverify
 ocsp/crafted/old.txt	openssl ocsp -respin crafted/old.der -resp_text -noverify
+ocsp/crafted/other-type.txt	openssl ocsp -respin crafted/other-type.der -resp_text -noverify
+ocsp/crafted/padded-serial.txt	openssl ocsp -respin crafted/padded-serial.der -resp_text -noverify
+ocsp/crafted/responder-name-other-form.txt	openssl ocsp -respin crafted/responder-name-other-form.der -resp_text -noverify
 ocsp/crafted/revoked-reason-7.txt	openssl ocsp -respin crafted/revoked-reason-7.der -resp_text -noverify
 ocsp/crafted/signature-unused-bits.txt	openssl ocsp -respin crafted/signature-unused-bits.der -resp_text -noverify
 ocsp/crafted/single-extension.txt	openssl ocsp -respin crafted/single-extension.der -resp_text -noverify

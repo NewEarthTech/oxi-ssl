@@ -113,9 +113,21 @@ fn extension_value(out: &mut String, extension: &Extension, indent: usize) {
     let value = extension.value();
     if *extension.oid() == oid::NONCE {
         out.push_str(&pad);
+        if value.is_empty() {
+            out.push('0');
+        }
         upper_hex(out, value);
         out.push('\n');
         return;
+    }
+    if *extension.oid() == oid::HOLD_INSTRUCTION {
+        let mut reader = Reader::new(value);
+        if let Ok(code) = reader.read::<ObjectIdentifier>()
+            && reader.finish().is_ok()
+        {
+            out.push_str(&format!("{pad}{}\n", long_name(&code)));
+            return;
+        }
     }
     if *extension.oid() == oid::INVALIDITY_DATE || *extension.oid() == oid::ARCHIVE_CUTOFF {
         let mut reader = Reader::new(value);
@@ -320,6 +332,10 @@ pub fn print_response(response: &OcspResponse) -> Vec<u8> {
         Some(ResponseBytes::Basic(body)) => {
             out.push_str("    Response Type: Basic OCSP Response\n");
             basic(&mut out, body);
+        }
+        // Both oracles end the line only once the basic response reads.
+        Some(ResponseBytes::UnreadableBasic { .. }) => {
+            out.push_str("    Response Type: Basic OCSP Response");
         }
         Some(ResponseBytes::Other { response_type, .. }) => {
             out.push_str(&format!(

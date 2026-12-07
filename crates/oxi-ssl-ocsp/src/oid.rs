@@ -29,8 +29,10 @@ pub const INVALIDITY_DATE: ObjectIdentifier = ObjectIdentifier::from_dotted("2.5
 /// ocsp -index` adds to a certificate on hold.
 pub const HOLD_INSTRUCTION: ObjectIdentifier = ObjectIdentifier::from_dotted("2.5.29.23");
 
-/// The digests a CertID names, by object identifier.
-const DIGESTS: [(Digest, ObjectIdentifier, &str); 11] = [
+/// The digests a CertID names, by object identifier: those both oracles
+/// hash a CertID with that oxi-ssl computes too. Both oracles also take
+/// SM3, which oxi-ssl lacks; neither takes SHAKE or MD4.
+const DIGESTS: [(Digest, ObjectIdentifier, &str); 15] = [
     (
         Digest::Sha1,
         ObjectIdentifier::from_dotted("1.3.14.3.2.26"),
@@ -85,6 +87,26 @@ const DIGESTS: [(Digest, ObjectIdentifier, &str); 11] = [
         Digest::Sha3_512,
         ObjectIdentifier::from_dotted("2.16.840.1.101.3.4.2.10"),
         "sha3-512",
+    ),
+    (
+        Digest::Md5,
+        ObjectIdentifier::from_dotted("1.2.840.113549.2.5"),
+        "md5",
+    ),
+    (
+        Digest::Ripemd160,
+        ObjectIdentifier::from_dotted("1.3.36.3.2.1"),
+        "ripemd160",
+    ),
+    (
+        Digest::Blake2b512,
+        ObjectIdentifier::from_dotted("1.3.6.1.4.1.1722.12.2.1.16"),
+        "blake2b512",
+    ),
+    (
+        Digest::Blake2s256,
+        ObjectIdentifier::from_dotted("1.3.6.1.4.1.1722.12.2.2.8"),
+        "blake2s256",
     ),
 ];
 

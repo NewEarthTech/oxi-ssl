@@ -399,9 +399,15 @@ fn run_inner(
         let Some(request) = &request else {
             return Ok(0);
         };
-        match post.send(request.to_der()) {
-            Ok(der) => read_response(&der, io)?,
-            Err(_) => {
+        // Both oracles read the response as part of the exchange, so one
+        // that is no OCSPResponse is an error querying the responder.
+        match post
+            .send(request.to_der())
+            .ok()
+            .and_then(|der| OcspResponse::from_der(&der).ok())
+        {
+            Some(response) => response,
+            None => {
                 say!(io.stderr, "Error querying OCSP responder");
                 return Err(Stop(1));
             }

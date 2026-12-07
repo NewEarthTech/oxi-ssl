@@ -18,7 +18,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use oxi_ssl::hash::Algorithm as Digest;
 use oxi_ssl::ocsp::{
     BasicResponse, CertId, CertStatus, Error, NonceCheck, OcspRequest, OcspResponse,
-    RevocationReason, Status, StatusCheck, VerifyOptions, check_nonce, ocsp_signing_anchors,
+    RevocationReason, SingleResponse, Status, StatusCheck, VerifyOptions, check_nonce,
+    ocsp_signing_anchors,
 };
 use oxi_ssl::x509::{
     Certificate, CrlCheck, CrlReason, Purpose, SerialNumber, TrustStore, date_time_from_unix,
@@ -300,7 +301,13 @@ fn replay(version: &str, dir: &Path, line: &str, now: i64, tally: &mut Tally) {
     let basic = match response.basic() {
         Ok(basic) => basic,
         Err(error) => {
-            if !stderr.iter().any(|l| l.contains(error.reason())) || error.reason().is_empty() {
+            // A basic response that does not read ends the oracle's error
+            // stack in ASN1_item_unpack's "decode error".
+            let reason = match error {
+                Error::Der(_) | Error::X509(_) | Error::InvalidValue => "decode error",
+                other => other.reason(),
+            };
+            if !stderr.iter().any(|l| l.contains(reason)) || reason.is_empty() {
                 fail(
                     tally,
                     format!("oxi-ssl refuses ({error}), oracle {stderr:?}"),
@@ -439,5 +446,61 @@ fn verification_and_status_match_both_oracles() {
         );
         total += tally.runs;
     }
-    assert!(total >= 2 * 2 * 254);
+    assert!(total >= 2 * 2 * 271);
+}
+
+/// The time `seconds` from `now`.
+fn at(now: i64, seconds: i64) -> oxi_ssl::asn1::DateTime {
+    date_time_from_unix(now + seconds).expect("time")
+}
+
+/// The edges of a status's window fall where 4.1.1 puts them, measured by
+/// running it within the second each edge names
+/// (docs/research/ocsp-oracle.md): thisUpdate may be the validity period
+/// ahead and no more, nextUpdate the period behind and no more, and with
+/// `-status_age` thisUpdate that old and no older.
+#[test]
+fn status_windows_end_where_4_1_1_ends_them() {
+    let now = 1_800_000_000;
+    let ca =
+        Certificate::from_pem(&read(&ocsp_dir("4.1.1").join("certs").join("ca.pem"))).expect("ca");
+    let id = CertId::new(Digest::Sha1, &ca, &SerialNumber::from(16u64)).expect("id");
+    let single = |this: i64, next: Option<i64>| {
+        let single = SingleResponse::new(id.clone(), CertStatus::Good, at(now, this));
+        match next {
+            Some(next) => single.with_next_update(at(now, next)),
+            None => single,
+        }
+    };
+    let mut check = StatusCheck::new(at(now, 0));
+    assert_eq!(single(300, None).check_validity(&check), Ok(()));
+    assert_eq!(
+        single(301, None).check_validity(&check),
+        Err(Error::StatusNotYetValid)
+    );
+    assert_eq!(single(-3600, Some(-300)).check_validity(&check), Ok(()));
+    assert_eq!(
+        single(-3600, Some(-301)).check_validity(&check),
+        Err(Error::StatusExpired)
+    );
+    check.max_age = Some(100);
+    assert_eq!(single(-100, None).check_validity(&check), Ok(()));
+    assert_eq!(
+        single(-101, None).check_validity(&check),
+        Err(Error::StatusTooOld)
+    );
+}
+
+/// A root whose trust settings reject OCSPSigning is no anchor for it,
+/// even when they trust it too, as both oracles judge it.
+#[test]
+fn a_root_that_rejects_ocsp_signing_authorizes_no_responder() {
+    for version in VERSIONS {
+        let certs = ocsp_dir(version).join("certs");
+        let anchors = |name: &str| {
+            ocsp_signing_anchors(&read(&certs.join(format!("{name}.pem")))).expect("trust")
+        };
+        assert_eq!(anchors("ca2-trusted").len(), 1);
+        assert!(anchors("ca2-rejected").is_empty());
+    }
 }

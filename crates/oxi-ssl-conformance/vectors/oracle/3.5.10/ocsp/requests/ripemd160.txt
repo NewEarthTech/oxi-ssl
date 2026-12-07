@@ -1,0 +1,8 @@
+OCSP Request Data:
+    Version: 1 (0x0)
+    Requestor List:
+        Certificate ID:
+          Hash Algorithm: ripemd160
+          Issuer Name Hash: 8E06E2B0859AC10346595E1706B4CAC1AE2D4573
+          Issuer Key Hash: C4494467411CC28C6EB4DEF5C88A08709ADB0780
+          Serial Number: 10

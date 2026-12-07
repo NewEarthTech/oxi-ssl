@@ -654,6 +654,16 @@ pub(crate) fn read_certificates(
 pub enum ResponseBytes {
     /// id-pkix-ocsp-basic.
     Basic(Box<BasicResponse>),
+    /// id-pkix-ocsp-basic whose BasicOCSPResponse does not read. Both
+    /// oracles read the OCSPResponse around it all the same: they write it
+    /// back, print its status and type, and fail only where they need the
+    /// basic response ("Error parsing response").
+    UnreadableBasic {
+        /// The response OCTET STRING's contents.
+        response: Vec<u8>,
+        /// Why the BasicOCSPResponse does not read.
+        error: Error,
+    },
     /// Another response type, kept as read.
     Other {
         /// responseType.
@@ -697,14 +707,16 @@ impl OcspResponse {
         Self::from_der_with(bytes, &Limits::default())
     }
 
-    /// Reads an OCSPResponse from BER or DER within `limits`: its
-    /// BasicOCSPResponse too, when it carries one.
+    /// Reads an OCSPResponse from BER or DER within `limits`, and the
+    /// BasicOCSPResponse it carries. A BasicOCSPResponse that does not read
+    /// leaves [`ResponseBytes::UnreadableBasic`], whose error
+    /// [`OcspResponse::basic`] gives, as both oracles read the basic
+    /// response only when they use it.
     ///
     /// # Errors
     ///
-    /// [`Error::TooLarge`] past `limits.max_len`, [`Error::Der`] for input
-    /// that is not one OCSPResponse, and the errors of
-    /// [`BasicResponse::from_der_with`].
+    /// [`Error::TooLarge`] past `limits.max_len`, and [`Error::Der`] for
+    /// input that is not one OCSPResponse.
     pub fn from_der_with(bytes: &[u8], limits: &Limits) -> Result<Self, Error> {
         if bytes.len() > limits.max_len {
             return Err(Error::TooLarge);
@@ -736,10 +748,13 @@ impl OcspResponse {
                 let response: OctetString<'_> = bytes.read()?;
                 bytes.finish()?;
                 Some(if response_type == oid::BASIC_RESPONSE {
-                    ResponseBytes::Basic(Box::new(BasicResponse::from_der_with(
-                        response.as_bytes(),
-                        limits,
-                    )?))
+                    match BasicResponse::from_der_with(response.as_bytes(), limits) {
+                        Ok(basic) => ResponseBytes::Basic(Box::new(basic)),
+                        Err(error) => ResponseBytes::UnreadableBasic {
+                            response: response.as_bytes().to_vec(),
+                            error,
+                        },
+                    }
                 } else {
                     ResponseBytes::Other {
                         response_type,
@@ -821,14 +836,16 @@ impl OcspResponse {
     /// # Errors
     ///
     /// [`Error::NotSuccessful`] for another status, [`Error::NoResponseData`]
-    /// for a successful response without bytes, and
-    /// [`Error::NotBasicResponse`] for another response type.
+    /// for a successful response without bytes,
+    /// [`Error::NotBasicResponse`] for another response type, and the error
+    /// of a BasicOCSPResponse that does not read.
     pub fn basic(&self) -> Result<&BasicResponse, Error> {
         if self.status != ResponseStatus::Successful {
             return Err(Error::NotSuccessful(self.status));
         }
         match &self.body {
             Some(ResponseBytes::Basic(basic)) => Ok(basic),
+            Some(ResponseBytes::UnreadableBasic { error, .. }) => Err(*error),
             Some(ResponseBytes::Other { .. }) => Err(Error::NotBasicResponse),
             None => Err(Error::NoResponseData),
         }
