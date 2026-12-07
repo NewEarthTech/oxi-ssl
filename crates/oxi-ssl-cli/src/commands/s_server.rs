@@ -2070,6 +2070,15 @@ mod tests {
             "{ran}"
         );
         let server = without_dumps(&ran.server_out);
+        let hello = server
+            .iter()
+            .position(|line| line.ends_with("], ServerHello"))
+            .expect("the ServerHello's line");
+        let summary = server
+            .iter()
+            .position(|line| line.starts_with("CIPHER is "))
+            .expect("the summary");
+        assert!(hello < summary, "{ran}");
         let ping = server
             .iter()
             .position(|line| *line == "ping")
@@ -2095,6 +2104,29 @@ mod tests {
                 "CONNECTION CLOSED",
             ],
             "{ran}"
+        );
+    }
+
+    #[test]
+    fn a_record_s_lines_come_before_its_data() {
+        let running = Server::start(&server(EC, &["-brief"]), 1, &[b"abc\n", b"q\n"]);
+        let (code, out, _) = client_at(
+            "127.0.0.1",
+            running.port,
+            &client(EC, &["-ign_eof", "-msg"]),
+            b"",
+        );
+        let _ = running.finish();
+        assert_eq!(code, 0, "{out}");
+        let lines = without_dumps(&out);
+        let data = lines.iter().position(|line| *line == "abc").expect("abc");
+        assert_eq!(
+            lines[data - 2..data],
+            [
+                "<<< TLS 1.2, RecordHeader [length 0005]",
+                "<<< TLS 1.3, InnerContent [length 0001]"
+            ],
+            "{out}"
         );
     }
 

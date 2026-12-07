@@ -301,6 +301,12 @@ mod tests {
             Some(6),
             "over 2^14 + 2048"
         );
+        let mut heartbeat = vec![24, 3, 3, 0, 9];
+        assert_eq!(
+            take_record(&mut heartbeat).map(|r| r.len()),
+            Some(5),
+            "type 24"
+        );
         let mut longest = vec![23, 3, 3, 0x48, 0x00, 0];
         assert_eq!(take_record(&mut longest), None, "2^14 + 2048 waits");
     }

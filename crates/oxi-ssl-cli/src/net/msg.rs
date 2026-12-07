@@ -380,7 +380,29 @@ mod tests {
             ]
         );
         assert_eq!(super::alert_name(120), "???");
-        assert_eq!(super::handshake_name(99), "???");
+        let named: Vec<(u8, &str)> = (0..=255u8)
+            .map(|code| (code, super::handshake_name(code)))
+            .filter(|(_, name)| *name != "???")
+            .collect();
+        assert_eq!(
+            named,
+            [
+                (0, "HelloRequest"),
+                (1, "ClientHello"),
+                (2, "ServerHello"),
+                (4, "NewSessionTicket"),
+                (5, "EndOfEarlyData"),
+                (8, "EncryptedExtensions"),
+                (11, "Certificate"),
+                (12, "ServerKeyExchange"),
+                (13, "CertificateRequest"),
+                (14, "ServerHelloDone"),
+                (15, "CertificateVerify"),
+                (16, "ClientKeyExchange"),
+                (20, "Finished"),
+                (24, "KeyUpdate"),
+            ]
+        );
         assert_eq!(super::alert_level(0), "???");
     }
 
