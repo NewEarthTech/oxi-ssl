@@ -397,7 +397,11 @@ fn every_handshake_shape_mirrors_on_the_other_side() {
         (
             "TLS 1.3, stapled",
             |c| c.status_request(true),
-            |s| s.ocsp_stapler(super::stapling::Fixed::new(&[Some(b"\x30\x00")])),
+            |s| {
+                s.ocsp_stapler(super::stapling::Fixed::new(&[Some(
+                    crate::test_support::TRY_LATER,
+                )]))
+            },
         ),
         (
             "TLS 1.2, stapled",
@@ -405,7 +409,11 @@ fn every_handshake_shape_mirrors_on_the_other_side() {
                 c.protocol_versions(&[ProtocolVersion::Tls12])
                     .status_request(true)
             },
-            |s| s.ocsp_stapler(super::stapling::Fixed::new(&[Some(b"\x30\x00")])),
+            |s| {
+                s.ocsp_stapler(super::stapling::Fixed::new(&[Some(
+                    crate::test_support::TRY_LATER,
+                )]))
+            },
         ),
     ];
     for (index, (case, client, server)) in cases.into_iter().enumerate() {
@@ -427,7 +435,11 @@ fn a_tls12_certificate_status_is_reported_between_the_certificate_and_the_key_ex
             c.protocol_versions(&[ProtocolVersion::Tls12])
                 .status_request(true)
         },
-        |s| s.ocsp_stapler(super::stapling::Fixed::new(&[Some(b"\x30\x00")])),
+        |s| {
+            s.ocsp_stapler(super::stapling::Fixed::new(&[Some(
+                crate::test_support::TRY_LATER,
+            )]))
+        },
     );
     let (mut client, mut server, _) = connect(pair_with(p256_key(63), c, s), 630);
     let mut wire = Wire::default();
@@ -460,7 +472,7 @@ fn a_tls12_certificate_status_is_reported_between_the_certificate_and_the_key_ex
         .into_iter()
         .find(|report| report.kind == MessageKind::Handshake && report.bytes[0] == 22)
         .expect("the CertificateStatus");
-    assert_eq!(status.bytes, [22, 0, 0, 6, 1, 0, 0, 2, 0x30, 0]);
+    assert_eq!(status.bytes, [22, 0, 0, 9, 1, 0, 0, 5, 0x30, 3, 10, 1, 3]);
 }
 
 #[test]

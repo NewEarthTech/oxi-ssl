@@ -489,6 +489,9 @@ struct Setup {
     sessions: Arc<Arrivals>,
     /// `-msg`'s callback.
     msg: Option<Arc<MsgLog>>,
+    /// The verify result of the last connection's chain, which the
+    /// sessions it gives carry, as the oracle's do.
+    verify_result: std::sync::atomic::AtomicU64,
 }
 
 /// Writes out the `-msg` lines waiting for stdout, before anything the
@@ -687,6 +690,7 @@ fn prepare(
         sni,
         sessions,
         msg,
+        verify_result: std::sync::atomic::AtomicU64::new(0),
     })
 }
 
@@ -709,9 +713,14 @@ fn arrived(request: &Request<'_>, setup: &Setup, io: &mut Io<'_>) -> Vec<Session
     let now = u64::try_from(crate::verification::now()).unwrap_or(0);
     let mut sessions = Vec::new();
     for der in setup.sessions.take_arrived() {
-        let Some(session) = Session::from_der(&der, now) else {
+        let Some(mut session) = Session::from_der(&der, now) else {
             continue;
         };
+        session.set_verify_result(
+            setup
+                .verify_result
+                .load(std::sync::atomic::Ordering::Relaxed),
+        );
         if let Some(name) = request.sess_out
             && write_session(name, &session).is_err()
         {
@@ -849,6 +858,10 @@ fn connection(
     let result = link.handshake(&mut connection);
     drain(setup, io);
     let verdict = setup.checker.take();
+    setup.verify_result.store(
+        verdict.failure.map_or(0, |failure| u64::from(failure.code)),
+        std::sync::atomic::Ordering::Relaxed,
+    );
     if connection.protocol_version().is_some() && setup.sni.is_none() {
         say!(io.stderr, "Can't use SSL_get_servername");
     }

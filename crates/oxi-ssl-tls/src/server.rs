@@ -513,7 +513,7 @@ impl WaitClientHello {
         }
         if let Some((certified, scheme, _)) = certificate {
             let ocsp = match choice.status_request {
-                true => config.ocsp_responses(certified.chain()),
+                true => config.ocsp_responses(certified.chain(), ProtocolVersion::Tls13),
                 false => Vec::new(),
             };
             send_certificate(cx, &mut transcript, certified, &ocsp, scheme)?;

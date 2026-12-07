@@ -992,19 +992,21 @@ fn connection(
     for line in verdict.iter().flat_map(|verdict| &verdict.lines) {
         say!(io.stderr, line);
     }
+    // The cache is looked up as the ClientHello is read, whether the
+    // handshake goes on or not, and only for a session it offers.
+    let offer = link.offer().unwrap_or_default();
+    if connection.protocol_version() == Some(ProtocolVersion::Tls12) {
+        if connection.is_resumed() {
+            counters.hits += 1;
+        } else if offer.offers_session {
+            counters.misses += 1;
+        }
+    }
     if result.is_err() {
         closed_with_error(output, io);
         return Ended::Next;
     }
     counters.finished += 1;
-    if connection.protocol_version() == Some(ProtocolVersion::Tls12) {
-        if connection.is_resumed() {
-            counters.hits += 1;
-        } else {
-            counters.misses += 1;
-        }
-    }
-    let offer = link.offer().unwrap_or_default();
     // The echo and the page say when a connection starts and ends.
     let framed = request.rev || request.www;
     if framed && output == Output::Brief {

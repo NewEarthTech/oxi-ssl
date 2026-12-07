@@ -601,14 +601,15 @@ mod tests {
 
     #[test]
     fn a_certificate_status_round_trips_up_to_16_kib() {
-        let message = encode_certificate_status(&[0x30, 0]).expect("encodes");
-        assert_eq!(message, [22, 0, 0, 6, 1, 0, 0, 2, 0x30, 0]);
-        assert_eq!(decode_certificate_status(&message[4..]), Ok(&[0x30, 0][..]));
+        use crate::test_support::{TRY_LATER, ocsp_response};
+        let message = encode_certificate_status(TRY_LATER).expect("encodes");
+        assert_eq!(message, [22, 0, 0, 9, 1, 0, 0, 5, 0x30, 3, 10, 1, 3]);
+        assert_eq!(decode_certificate_status(&message[4..]), Ok(TRY_LATER));
         // The largest body both oracles take, and one byte more.
-        let largest = encode_certificate_status(&[7; (1 << 14) - 4]).expect("encodes");
+        let largest = encode_certificate_status(&ocsp_response((1 << 14) - 4)).expect("encodes");
         assert_eq!(largest.len() - 4, 1 << 14);
         assert!(decode_certificate_status(&largest[4..]).is_ok());
-        let over = encode_certificate_status(&[7; (1 << 14) - 3]).expect("encodes");
+        let over = encode_certificate_status(&ocsp_response((1 << 14) - 3)).expect("encodes");
         assert_eq!(
             decode_certificate_status(&over[4..]),
             Err(Error::HandshakeMessageTooLarge)

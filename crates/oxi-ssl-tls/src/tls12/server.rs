@@ -472,7 +472,7 @@ fn full_handshake(
     // announces only when there is one, as OpenSSL's server does.
     let stapled = match certified {
         Some(certified) if offer.status_request => config
-            .ocsp_responses(certified.chain())
+            .ocsp_responses(certified.chain(), ProtocolVersion::Tls12)
             .into_iter()
             .next()
             .flatten(),

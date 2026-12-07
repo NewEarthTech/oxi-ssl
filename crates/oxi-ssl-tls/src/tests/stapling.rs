@@ -32,6 +32,8 @@ use crate::{
 pub(crate) struct Fixed {
     responses: Vec<Option<Vec<u8>>>,
     calls: Mutex<usize>,
+    /// The version of each call.
+    versions: Mutex<Vec<ProtocolVersion>>,
 }
 
 impl Fixed {
@@ -39,6 +41,7 @@ impl Fixed {
         Arc::new(Self {
             responses: responses.iter().map(|r| r.map(<[u8]>::to_vec)).collect(),
             calls: Mutex::new(0),
+            versions: Mutex::new(Vec::new()),
         })
     }
 
@@ -48,8 +51,15 @@ impl Fixed {
 }
 
 impl OcspStapler for Fixed {
-    fn ocsp_responses(&self, _chain: &[Certificate]) -> Vec<Option<Vec<u8>>> {
+    fn ocsp_responses(
+        &self,
+        _chain: &[Certificate],
+        version: ProtocolVersion,
+    ) -> Vec<Option<Vec<u8>>> {
         *self.calls.lock().expect("lock") += 1;
+        if let Ok(mut versions) = self.versions.lock() {
+            versions.push(version);
+        }
         self.responses.clone()
     }
 }
@@ -76,8 +86,8 @@ impl CertificateVerifier for Keeps {
     }
 }
 
-const LEAF: &[u8] = b"\x30\x03leaf";
-const SECOND: &[u8] = b"\x30\x03next";
+const LEAF: &[u8] = crate::test_support::TRY_LATER;
+const SECOND: &[u8] = crate::test_support::INTERNAL_ERROR;
 
 /// A server with a chain of two certificates and `stapler`, and a client
 /// of `versions` that asks for OCSP responses when `asks` says so.
@@ -168,6 +178,10 @@ fn a_tls13_client_that_asks_gets_each_entry_s_response_in_its_verifier_and_conne
         assert_eq!(client.ocsp_responses(), &expected[..], "{responses:?}");
         assert_eq!(setup.seen(), Some(expected));
         assert_eq!(stapler.calls(), 1);
+        assert_eq!(
+            *stapler.versions.lock().expect("lock"),
+            [ProtocolVersion::Tls13]
+        );
         assert!(server.ocsp_responses().is_empty());
     }
 }
@@ -219,6 +233,10 @@ fn a_tls12_server_announces_and_staples_the_end_entity_s_response_after_its_cert
         assert_eq!(setup.seen(), Some(Vec::new()));
         assert_eq!(client.ocsp_responses(), &[Some(LEAF.to_vec()), None][..]);
         assert_eq!(stapler.calls(), 1);
+        assert_eq!(
+            *stapler.versions.lock().expect("lock"),
+            [ProtocolVersion::Tls12]
+        );
     }
     // Nothing to staple: no announcement and no CertificateStatus.
     let setup = staple(TLS12, true, Some(Fixed::new(&[None, Some(SECOND)])), GCM);
@@ -373,12 +391,12 @@ fn a_tls12_announcement_must_be_asked_for_and_empty() {
 
 #[test]
 fn a_tls12_status_over_16_kib_is_illegal_parameter_and_one_of_16_kib_is_taken() {
-    let largest = alloc::vec![0x30; (1 << 14) - 4];
+    let largest = crate::test_support::ocsp_response((1 << 14) - 4);
     let setup = pair12(Some(&largest));
     let (mut client, mut server, _) = connect(setup, 73);
     pump(&mut client, &mut server).expect("handshake");
     assert_eq!(client.ocsp_responses(), &[Some(largest)][..]);
-    let over = alloc::vec![0x30; (1 << 14) - 3];
+    let over = crate::test_support::ocsp_response((1 << 14) - 3);
     let refused = tls12_refusals::client_refuses(pair12(Some(&over)), |flight| flight.to_vec());
     assert_eq!(
         refused,
@@ -436,7 +454,7 @@ fn a_status_of_another_type_or_with_no_response_is_decode_error() {
 
 #[test]
 fn a_tls13_response_too_long_for_its_extension_fails_the_server_with_internal_error() {
-    let fits = alloc::vec![0x30; 0xffff - 8];
+    let fits = crate::test_support::ocsp_response(0xffff - 8);
     let stapler = Fixed::new(&[Some(&fits)]);
     let pair = pair_with(
         ed25519_key(75),
@@ -447,7 +465,7 @@ fn a_tls13_response_too_long_for_its_extension_fails_the_server_with_internal_er
     pump(&mut client, &mut server).expect("handshake");
     assert_eq!(client.ocsp_responses(), &[Some(fits)][..]);
 
-    let over = alloc::vec![0x30; 0xffff - 7];
+    let over = crate::test_support::ocsp_response(0xffff - 7);
     let stapler = Fixed::new(&[Some(&over)]);
     let pair = pair_with(
         ed25519_key(75),
@@ -496,4 +514,25 @@ fn a_malformed_request_is_decode_error_and_another_type_is_not_answered() {
     server.receive(&hello, NOW).expect("taken");
     assert!(server.take_output().len() > 100);
     assert_eq!(stapler.calls(), 0);
+}
+
+#[test]
+fn a_stapled_response_that_does_not_parse_is_bad_certificate_status_response() {
+    // As both oracles' clients refuse it, in TLS 1.3 before the chain is
+    // checked.
+    for versions in [TLS13, TLS12] {
+        for bytes in [&b"garbage!"[..], &[0x30, 0], &[0x30, 0x03, 0x0a, 0x01]] {
+            let setup = staple(versions, true, Some(Fixed::new(&[Some(bytes)])), GCM);
+            let (mut client, mut server) = setup.connect(80);
+            let error = pump(&mut client, &mut server).expect_err("refused");
+            assert_eq!(error, Error::BadCertificateStatusResponse, "{versions:?}");
+            assert_eq!(
+                error.alert(),
+                AlertDescription::BadCertificateStatusResponse
+            );
+            // In TLS 1.2 the chain is checked at the Certificate, before.
+            let checked = (versions == TLS12).then(Vec::new);
+            assert_eq!(setup.seen(), checked, "{versions:?}");
+        }
+    }
 }

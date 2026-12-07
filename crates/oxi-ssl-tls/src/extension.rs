@@ -627,8 +627,15 @@ pub(crate) fn read_status_request(data: &[u8]) -> Result<bool, Error> {
 
 /// Reads a `CertificateStatus` (RFC 6066 §8): the body of TLS 1.2's
 /// message and of TLS 1.3's `status_request` in a CertificateEntry (RFC
-/// 9846 §4.4.2.1). It holds an OCSP response's DER, which this crate hands
-/// to its caller unread.
+/// 9846 §4.4.2.1). It holds an OCSPResponse, which must parse, as both
+/// oracles' clients require; this crate checks nothing else of it and
+/// hands its DER to the caller.
+///
+/// # Errors
+///
+/// [`Error::DecodeError`] for a status type other than OCSP or bytes
+/// after the response, and [`Error::BadCertificateStatusResponse`] for a
+/// response that is no OCSPResponse.
 pub(crate) fn read_certificate_status(data: &[u8]) -> Result<&[u8], Error> {
     let mut reader = Reader::new(data);
     if reader.u8()? != STATUS_TYPE_OCSP {
@@ -636,6 +643,8 @@ pub(crate) fn read_certificate_status(data: &[u8]) -> Result<&[u8], Error> {
     }
     let response = reader.vec24(1, 0xff_ffff)?;
     reader.finish()?;
+    oxi_ssl_ocsp::OcspResponse::from_der(response)
+        .map_err(|_| Error::BadCertificateStatusResponse)?;
     Ok(response)
 }
 
@@ -747,10 +756,10 @@ mod tests {
         ] {
             assert_eq!(read_status_request(bad), Err(Error::DecodeError), "{bad:?}");
         }
-        assert_eq!(
-            read_certificate_status(&[1, 0, 0, 2, 0x30, 0]),
-            Ok(&[0x30, 0][..])
-        );
+        let try_later = crate::test_support::TRY_LATER;
+        let mut status = alloc::vec![1, 0, 0, 5];
+        status.extend_from_slice(try_later);
+        assert_eq!(read_certificate_status(&status), Ok(try_later));
         for bad in [
             &[2, 0, 0, 2, 0x30, 0][..],
             &[1, 0, 0, 0],
@@ -763,5 +772,10 @@ mod tests {
                 "{bad:?}"
             );
         }
+        // Bytes that are no OCSPResponse, as both oracles' clients refuse.
+        assert_eq!(
+            read_certificate_status(&[1, 0, 0, 2, 0x30, 0]),
+            Err(Error::BadCertificateStatusResponse)
+        );
     }
 }

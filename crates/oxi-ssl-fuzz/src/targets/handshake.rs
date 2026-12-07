@@ -20,6 +20,10 @@
 //! 5. on the same resumption, the rest as records where those belong,
 //!    unsealed.
 //!
+//! The client asks for OCSP stapling and the server staples a response to
+//! its certificate, so every seed carries `status_request` and a stapled
+//! CertificateEntry.
+//!
 //! Sealed input is a list of items, each a content type, a 16-bit length,
 //! and that many bytes; each becomes one record. Both peers draw from fixed
 //! generators, keep their tickets and secrets in the harness, and seal
@@ -34,8 +38,9 @@ use oxi_ssl_pkcs::PrivateKey;
 use oxi_ssl_pkey::ed25519;
 use oxi_ssl_tls::{
     AntiReplay, CertificateVerifier, CertifiedKey, CipherSuite, ClientAuth, ClientConfig,
-    Connection, ContentType, Deframer, Error, KeyLog, NamedGroup, Opener, Sealer, ServerConfig,
-    SessionStore, Ticket, TicketKey, TrafficSecret, UnixTime,
+    Connection, ContentType, Deframer, Error, KeyLog, NamedGroup, OcspStapler, Opener,
+    ProtocolVersion, Sealer, ServerConfig, SessionStore, Ticket, TicketKey, TrafficSecret,
+    UnixTime,
 };
 use oxi_ssl_x509::{Algorithm, AttributeValue, Certificate, CertificateBuilder, Name, Validity};
 
@@ -83,6 +88,20 @@ struct FirstUse;
 impl AntiReplay for FirstUse {
     fn first_use(&self, _client_random: &[u8; 32], _expires: UnixTime, _now: UnixTime) -> bool {
         true
+    }
+}
+
+/// Staples an OCSPResponse { responseStatus tryLater } to every
+/// certificate, as a server under `s_server -status_all` would.
+pub(super) struct Staple;
+
+impl OcspStapler for Staple {
+    fn ocsp_responses(
+        &self,
+        chain: &[Certificate],
+        _version: ProtocolVersion,
+    ) -> Vec<Option<Vec<u8>>> {
+        vec![Some(vec![0x30, 0x03, 0x0a, 0x01, 0x03]); chain.len()]
     }
 }
 
@@ -147,6 +166,7 @@ fn build() -> Option<Peers> {
         .client_certificate(identity(2)?)
         .session_store(Arc::new(Tickets))
         .early_data(true)
+        .status_request(true)
         .key_log(Arc::new(Secrets))
         .build()
         .ok()?;
@@ -156,6 +176,7 @@ fn build() -> Option<Peers> {
         .ticket_key(TicketKey::new([7; 16], &[9; 32]))
         .max_early_data(1 << 14)
         .anti_replay(Arc::new(FirstUse))
+        .ocsp_stapler(Arc::new(Staple))
         .key_log(Arc::new(Secrets))
         .build()
         .ok()?;

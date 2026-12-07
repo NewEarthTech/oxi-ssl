@@ -53,51 +53,12 @@ pub fn client_block(version: Option<ProtocolVersion>, responses: &[Option<Vec<u8
     out
 }
 
-/// One stapled response as text: `ocsp -resp_text`'s, or, for bytes that
-/// are no OCSP response, OpenSSL's `response parse error` line and the
-/// bytes in hex.
+/// One stapled response as `ocsp -resp_text` prints it. The TLS library
+/// takes only responses that parse, as both oracles' clients do.
 fn stapled_text(der: &[u8]) -> Vec<u8> {
-    match OcspResponse::from_der(der) {
-        Ok(response) => response_text(&response),
-        Err(_) => {
-            let mut out = b"response parse error\n".to_vec();
-            out.extend(hex_dump(der));
-            out
-        }
-    }
-}
-
-/// Bytes as OpenSSL's `BIO_dump_indent` prints them, four spaces in:
-/// offset, sixteen bytes in hex with a dash after the eighth, and the
-/// bytes as text, dots for those not printable.
-fn hex_dump(bytes: &[u8]) -> Vec<u8> {
-    let mut out = String::new();
-    for (row, chunk) in bytes.chunks(16).enumerate() {
-        out.push_str(&format!("    {:04x} - ", row * 16));
-        for column in 0..16 {
-            match chunk.get(column) {
-                Some(byte) => {
-                    let separator = if column == 7 && chunk.len() > 8 {
-                        '-'
-                    } else {
-                        ' '
-                    };
-                    out.push_str(&format!("{byte:02x}{separator}"));
-                }
-                None => out.push_str("   "),
-            }
-        }
-        out.push_str("  ");
-        for &byte in chunk {
-            out.push(if (b' '..=b'~').contains(&byte) {
-                char::from(byte)
-            } else {
-                '.'
-            });
-        }
-        out.push('\n');
-    }
-    out.into_bytes()
+    OcspResponse::from_der(der)
+        .map(|response| response_text(&response))
+        .unwrap_or_default()
 }
 
 /// Which certificates `-ocsp_check_leaf` and `-ocsp_check_all` require a
@@ -221,20 +182,27 @@ impl Stapler {
     /// mode every file's, or none at all when one does not read, which
     /// 4.1.1 counts as -1 responses; otherwise one per certificate it asks
     /// about, the end-entity's alone unless `-status_all`.
-    fn responses(&self, chain: &[Certificate]) -> Option<Vec<Option<Vec<u8>>>> {
+    fn responses(
+        &self,
+        chain: &[Certificate],
+        version: ProtocolVersion,
+    ) -> Option<Vec<Option<Vec<u8>>>> {
+        // TLS 1.2 staples the end-entity certificate's alone.
+        let count = match (self.all, version) {
+            (true, ProtocolVersion::Tls13) => chain.len(),
+            _ => 1,
+        };
         match &self.source {
             Source::Files(files) => files
                 .iter()
+                .take(count)
                 .map(|name| self.read_file(name).map(Some))
                 .collect(),
-            Source::Responder { fallback, timeout } => {
-                let count = if self.all { chain.len() } else { 1 };
-                Some(
-                    (0..count)
-                        .map(|index| self.ask_responder(chain, index, fallback.as_ref(), *timeout))
-                        .collect(),
-                )
-            }
+            Source::Responder { fallback, timeout } => Some(
+                (0..count)
+                    .map(|index| self.ask_responder(chain, index, fallback.as_ref(), *timeout))
+                    .collect(),
+            ),
         }
     }
 
@@ -346,11 +314,15 @@ impl Stapler {
 }
 
 impl OcspStapler for Stapler {
-    fn ocsp_responses(&self, chain: &[Certificate]) -> Vec<Option<Vec<u8>>> {
+    fn ocsp_responses(
+        &self,
+        chain: &[Certificate],
+        version: ProtocolVersion,
+    ) -> Vec<Option<Vec<u8>>> {
         if self.verbose {
             self.say("cert_status: callback called");
         }
-        let responses = self.responses(chain);
+        let responses = self.responses(chain, version);
         if self.verbose {
             self.say("cert_status: ocsp response sent:");
             let count = responses.as_ref().map_or(-1, |responses| {
@@ -376,12 +348,7 @@ impl OcspStapler for Stapler {
                 }
             }
         }
-        let mut responses = responses.unwrap_or_default();
-        // Without -status_all, the end-entity certificate's alone.
-        if !self.all {
-            responses.truncate(1);
-        }
-        responses
+        responses.unwrap_or_default()
     }
 }
 
@@ -406,8 +373,10 @@ fn responder_url(certificate: &Certificate) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{client_block, hex_dump};
+    use super::client_block;
     use oxi_ssl::tls::ProtocolVersion;
+
+    const TRY_LATER: [u8; 5] = [0x30, 0x03, 0x0a, 0x01, 0x03];
 
     #[test]
     fn the_block_names_the_count_in_tls13_and_says_when_nothing_came() {
@@ -421,28 +390,17 @@ mod tests {
             client_block(tls12, &[None]),
             b"OCSP response: no OCSP response received\n"
         );
-        let unparsed = [Some(b"ab".to_vec())];
         let text = "======================================\n\
-                    response parse error\n    0000 - 61 62                                             ab\n\
+                    OCSP Response Data:\n    OCSP Response Status: trylater (0x3)\n\
                     \n======================================\n";
         assert_eq!(
-            String::from_utf8(client_block(tls12, &unparsed)).expect("text"),
+            String::from_utf8(client_block(tls12, &[Some(TRY_LATER.to_vec())])).expect("text"),
             format!("OCSP response: \n{text}")
         );
-        let two = [Some(b"ab".to_vec()), None, Some(b"ab".to_vec())];
+        let two = [Some(TRY_LATER.to_vec()), None, Some(TRY_LATER.to_vec())];
         assert_eq!(
             String::from_utf8(client_block(tls13, &two)).expect("text"),
             format!("OCSP responses: number of responses: 2\n{text}\n{text}")
-        );
-    }
-
-    #[test]
-    fn a_dump_marks_the_middle_and_shows_text() {
-        let bytes: Vec<u8> = (0x5e..0x6f).collect();
-        assert_eq!(
-            String::from_utf8(hex_dump(&bytes)).expect("text"),
-            "    0000 - 5e 5f 60 61 62 63 64 65-66 67 68 69 6a 6b 6c 6d   ^_`abcdefghijklm\n\
-             \x20   0010 - 6e                                                n\n"
         );
     }
 }

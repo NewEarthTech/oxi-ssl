@@ -17,6 +17,7 @@ default = ["std"]
 std = [
     "oxi-ssl-asn1/std",
     "oxi-ssl-hash/std",
+    "oxi-ssl-ocsp/std",
     "oxi-ssl-pkcs/std",
     "oxi-ssl-pem/std",
     "oxi-ssl-pkey/std",
@@ -28,6 +29,7 @@ std = [
 [dependencies]
 oxi-ssl-asn1 = { path = "../oxi-ssl-asn1", version = "=0.1.0-alpha.1", default-features = false }
 oxi-ssl-hash = { path = "../oxi-ssl-hash", version = "=0.1.0-alpha.1", default-features = false }
+oxi-ssl-ocsp = { path = "../oxi-ssl-ocsp", version = "=0.1.0-alpha.1", default-features = false }
 oxi-ssl-pkcs = { path = "../oxi-ssl-pkcs", version = "=0.1.0-alpha.1", default-features = false }
 oxi-ssl-pkey = { path = "../oxi-ssl-pkey", version = "=0.1.0-alpha.1", default-features = false }
 oxi-ssl-pem = { path = "../oxi-ssl-pem", version = "=0.1.0-alpha.1", default-features = false }

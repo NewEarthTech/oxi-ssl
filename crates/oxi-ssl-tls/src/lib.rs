@@ -159,6 +159,46 @@ pub use transcript::{Transcript, TranscriptHash};
 
 #[cfg(test)]
 pub(crate) mod test_support {
+    /// `OCSPResponse { responseStatus tryLater }`: the shortest response
+    /// that parses.
+    pub(crate) const TRY_LATER: &[u8] = &[0x30, 0x03, 0x0a, 0x01, 0x03];
+
+    /// `OCSPResponse { responseStatus internalError }`.
+    pub(crate) const INTERNAL_ERROR: &[u8] = &[0x30, 0x03, 0x0a, 0x01, 0x02];
+
+    /// A DER OCSPResponse of exactly `len` bytes: successful, its
+    /// responseBytes of an unknown type, padded with an OCTET STRING.
+    pub(crate) fn ocsp_response(len: usize) -> alloc::vec::Vec<u8> {
+        fn header(tag: u8, content: &[u8]) -> alloc::vec::Vec<u8> {
+            let mut out = alloc::vec![tag];
+            let length = content.len();
+            let octets = length.to_be_bytes();
+            let significant: alloc::vec::Vec<u8> =
+                octets.iter().copied().skip_while(|&b| b == 0).collect();
+            if length < 0x80 {
+                out.push(octets[octets.len() - 1]);
+            } else {
+                out.push(0x80 | u8::try_from(significant.len()).expect("short"));
+                out.extend_from_slice(&significant);
+            }
+            out.extend_from_slice(content);
+            out
+        }
+        let make = |padding: usize| {
+            let mut inner = alloc::vec![0x06, 0x03, 0x2a, 0x03, 0x04];
+            inner.extend(header(0x04, &alloc::vec![0x55; padding]));
+            let bytes = header(0xa0, &header(0x30, &inner));
+            let mut fields = alloc::vec![0x0a, 0x01, 0x00];
+            fields.extend(bytes);
+            header(0x30, &fields)
+        };
+        (0..len)
+            .rev()
+            .map(make)
+            .find(|response| response.len() == len)
+            .expect("a padding gives that length")
+    }
+
     /// A deterministic generator for tests: SHA-256 of a counter.
     pub(crate) struct TestRng(u64);
 

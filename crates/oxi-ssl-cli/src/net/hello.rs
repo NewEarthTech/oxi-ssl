@@ -22,6 +22,9 @@ pub struct Offer {
     pub groups: Option<Vec<u16>>,
     /// `ec_point_formats`, if sent.
     pub point_formats: Option<Vec<u8>>,
+    /// Whether it offered a session to resume: a session ID or a
+    /// `session_ticket` that is not empty.
+    pub offers_session: bool,
 }
 
 /// Collects the first handshake message from the records a server reads.
@@ -107,11 +110,12 @@ fn codes(list: &[u8]) -> Vec<u16> {
 pub fn parse(body: &[u8]) -> Option<Offer> {
     let mut hello = Bytes(body);
     hello.take(2 + 32)?;
-    hello.vec8()?;
+    let session_id = hello.vec8()?;
     let suites = codes(hello.vec16()?);
     hello.vec8()?;
     let mut offer = Offer {
         suites,
+        offers_session: !session_id.is_empty(),
         ..Offer::default()
     };
     let Some(extensions) = hello.vec16() else {
@@ -124,6 +128,7 @@ pub fn parse(body: &[u8]) -> Option<Offer> {
             10 => offer.groups = data.vec16().map(codes),
             11 => offer.point_formats = data.vec8().map(<[u8]>::to_vec),
             13 => offer.sigalgs = data.vec16().map(codes),
+            35 => offer.offers_session |= !data.0.is_empty(),
             _ => {}
         }
     }

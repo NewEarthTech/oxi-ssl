@@ -172,22 +172,26 @@ pub trait CertificateVerifier: Send + Sync {
 /// OpenSSL's certificate status callback does
 /// (SSL_CTX_set_tlsext_status_cb(3)).
 ///
-/// The server calls it once per full handshake, with the chain it chose,
-/// and staples what it returns unread: in TLS 1.3 the response at index
-/// `i` goes in the `status_request` of `chain[i]`'s CertificateEntry (RFC
-/// 9846 §4.4.2.1), and in TLS 1.2 the end-entity certificate's goes in a
-/// CertificateStatus after the Certificate, announced in the ServerHello
-/// only when there is one. A resumption sends no certificate and staples
-/// nothing.
+/// The server calls it once per full handshake, with the chain it chose
+/// and the version it runs, and staples what it returns unread: in TLS 1.3
+/// the response at index `i` goes in the `status_request` of `chain[i]`'s
+/// CertificateEntry (RFC 9846 §4.4.2.1), and in TLS 1.2 the end-entity
+/// certificate's alone goes in a CertificateStatus after the Certificate,
+/// announced in the ServerHello only when there is one. A resumption sends
+/// no certificate and staples nothing.
 pub trait OcspStapler: Send + Sync {
     /// The DER of an OCSPResponse for each certificate of `chain`,
     /// end-entity first, `None` (or a shorter list) for those it has none
-    /// for.
+    /// for, in a handshake of `version`.
     ///
     /// A TLS 1.3 response must fit its extension: one over 65,527 bytes
     /// fails the handshake with `internal_error`, as OpenSSL's server fails
     /// it.
-    fn ocsp_responses(&self, chain: &[Certificate]) -> Vec<Option<Vec<u8>>>;
+    fn ocsp_responses(
+        &self,
+        chain: &[Certificate],
+        version: ProtocolVersion,
+    ) -> Vec<Option<Vec<u8>>>;
 }
 
 /// Checks a peer's certificate chain with RFC 5280 path validation
@@ -1357,10 +1361,14 @@ impl ServerConfig {
 
     /// The OCSP responses to staple to `chain` for a client that asked:
     /// none without a stapler.
-    pub(crate) fn ocsp_responses(&self, chain: &[Certificate]) -> Vec<Option<Vec<u8>>> {
+    pub(crate) fn ocsp_responses(
+        &self,
+        chain: &[Certificate],
+        version: ProtocolVersion,
+    ) -> Vec<Option<Vec<u8>>> {
         self.ocsp_stapler
             .as_ref()
-            .map(|stapler| stapler.ocsp_responses(chain))
+            .map(|stapler| stapler.ocsp_responses(chain, version))
             .unwrap_or_default()
     }
 }
