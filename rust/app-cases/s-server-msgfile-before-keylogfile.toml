@@ -1,4 +1,4 @@
 bin.name = "openssl"
-args = ["s_server", "-msgfile", "nonexistent/x", "-keylogfile", "nonexistent/y", "-nocert"]
+args = ["s_server", "-msgfile", ".", "-keylogfile", ".", "-nocert"]
 status.code = 1
 fs.sandbox = true

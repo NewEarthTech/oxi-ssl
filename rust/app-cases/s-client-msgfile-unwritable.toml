@@ -1,4 +1,4 @@
 bin.name = "openssl"
-args = ["s_client", "-msgfile", "nonexistent/x", "-connect", "127.0.0.1:1"]
+args = ["s_client", "-msgfile", ".", "-connect", "127.0.0.1:1"]
 status.code = 1
 fs.sandbox = true
