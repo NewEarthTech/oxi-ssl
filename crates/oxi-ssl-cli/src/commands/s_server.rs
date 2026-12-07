@@ -3340,7 +3340,9 @@ mod tests {
                 let _ = stream.write_all(answer.as_bytes());
                 let _ = stream.write_all(response);
             }
-            std::thread::sleep(Duration::from_secs(5));
+            // Long past -status_timeout, so a server that ignored it would
+            // wait this long.
+            std::thread::sleep(Duration::from_secs(20));
             drop(held);
         });
         port
@@ -3414,7 +3416,7 @@ mod tests {
             client.push("-status".into());
             let started = Instant::now();
             let ran = session(&server, &client, b"");
-            assert!(started.elapsed() < Duration::from_secs(30), "{ran}");
+            assert!(started.elapsed() < Duration::from_secs(10), "{ran}");
             assert_eq!(
                 ran.server_err
                     .lines()
@@ -3477,9 +3479,20 @@ mod tests {
                 );
                 assert!(
                     ran.client_out
-                        .contains("Verify return code: 74 (OCSP verification failed)"),
+                        .lines()
+                        .any(|line| line == "Verify return code: 74 (OCSP verification failed)"),
                     "{ran}"
                 );
+                // A TLS 1.2 session carries the result too.
+                if version == "-tls1_2" {
+                    assert!(
+                        ran.client_out
+                            .lines()
+                            .any(|line| line
+                                == "    Verify return code: 74 (OCSP verification failed)"),
+                        "{ran}"
+                    );
+                }
             }
             assert_eq!(ran.client_code, 0, "{ran}");
         }

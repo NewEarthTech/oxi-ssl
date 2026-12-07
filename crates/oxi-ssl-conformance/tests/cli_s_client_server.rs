@@ -1786,6 +1786,45 @@ fn msg_lines() {
         server,
         vec![Client::new(args, Some("session.pem"))],
     ));
+    // A stapled response, for OCSP part 1's leaf16 (Ed25519, which the
+    // pinned suites take): in the TLS 1.3 Certificate's entry, and in a
+    // TLS 1.2 CertificateStatus after the Certificate.
+    let stapling = |mut server: Vec<String>| {
+        server.splice(0..4, staple_server("", &[]).into_iter().take(4));
+        server.push("-status_file".into());
+        server.push(
+            ocsp_fixture("responses/ca-no-nonce.der")
+                .to_str()
+                .expect("utf-8")
+                .into(),
+        );
+        server
+    };
+    let stapled_client = |extra: &[&str]| {
+        let mut args = vec![
+            "-CAfile".to_string(),
+            ocsp_fixture("certs/ca.pem").to_str().expect("utf-8").into(),
+            "-verify_return_error".into(),
+            "-brief".into(),
+            "-msg".into(),
+            "-status".into(),
+        ];
+        args.extend(strings(extra));
+        args
+    };
+    cases.push(msg_case(
+        "msg/13-stapled",
+        stapling(with(tls13(), &["-num_tickets", "0"])),
+        vec![Client::new(stapled_client(&[]), None)],
+    ));
+    cases.push(msg_case(
+        "msg/12-stapled",
+        stapling(tls12()),
+        vec![Client::new(
+            stapled_client(&["-sess_out", "session.pem"]),
+            Some("session.pem"),
+        )],
+    ));
     matrix("msg_lines", &cases);
 }
 
@@ -2875,6 +2914,14 @@ fn ocsp_stapling() {
                 PING,
             ));
         }
+        // A response for another certificate (leaf-int, of the same serial
+        // number under another issuer), which neither server staples.
+        cases.push(Case::new(
+            &format!("staple/other-certificate{version}"),
+            staple_server(version, &file("leaf-int.der")),
+            staple_client(version, &["-status"]),
+            PING,
+        ));
         // None stapled, one not asked for, and no output under -brief.
         cases.push(Case::new(
             &format!("staple/absent{version}"),
@@ -3065,7 +3112,16 @@ fn ocsp_stapling_checks() {
             file("int.der"),
         ]
         .concat();
+        let reversed = [
+            strings(&["-status_all"]),
+            file("int.der"),
+            file("leaf-int.der"),
+        ]
+        .concat();
+        let leaf_second = [file("int.der"), file("leaf-int.der")].concat();
         for (name, server, client) in [
+            ("all-reversed", reversed, "-status"),
+            ("leaf-second", leaf_second, "-status"),
             ("all-both", both.clone(), "-ocsp_check_all"),
             ("all-leaf", file("leaf-int.der"), "-ocsp_check_all"),
             ("all-none", Vec::new(), "-ocsp_check_all"),
@@ -3152,10 +3208,17 @@ fn library_server(
     })
 }
 
-/// A proxy that keeps every byte the client sends, and, `asking`, adds an
-/// OCSP `status_request` to the ClientHello it passes on, so that the
-/// server staples a response the client did not ask for.
-fn proxy(listener: TcpListener, server: u16, asking: bool) -> thread::JoinHandle<Vec<u8>> {
+/// A proxy that keeps every byte the client sends; `asking`, adds an OCSP
+/// `status_request` to the ClientHello it passes on, so that the server
+/// staples a response the client did not ask for; and with `status`,
+/// replaces the response of the server's TLS 1.2 CertificateStatus, which
+/// a server of the library or OpenSSL sends only when it parses.
+fn proxy(
+    listener: TcpListener,
+    server: u16,
+    asking: bool,
+    status: Option<Vec<u8>>,
+) -> thread::JoinHandle<Vec<u8>> {
     thread::spawn(move || {
         let Ok((mut client, _)) = listener.accept() else {
             return Vec::new();
@@ -3187,12 +3250,28 @@ fn proxy(listener: TcpListener, server: u16, asking: bool) -> thread::JoinHandle
         let start = Instant::now();
         let mut buffer = vec![0u8; 1 << 16];
         let (mut client_open, mut server_open) = (true, true);
+        // The server's bytes, held record by record while a
+        // CertificateStatus may still come.
+        let mut held: Option<Vec<u8>> = status.is_some().then(Vec::new);
         while (client_open || server_open) && start.elapsed() < Duration::from_secs(20) {
             match server.read(&mut buffer) {
                 Ok(0) => server_open = false,
-                Ok(read) => {
-                    let _ = client.write_all(&buffer[..read]);
-                }
+                Ok(read) => match held.as_mut() {
+                    Some(pending) => {
+                        pending.extend_from_slice(&buffer[..read]);
+                        let (out, done) =
+                            replace_status(pending, status.as_deref().unwrap_or_default());
+                        let _ = client.write_all(&out);
+                        if done {
+                            let rest = std::mem::take(pending);
+                            let _ = client.write_all(&rest);
+                            held = None;
+                        }
+                    }
+                    None => {
+                        let _ = client.write_all(&buffer[..read]);
+                    }
+                },
                 Err(_) => {}
             }
             match client.read(&mut buffer) {
@@ -3206,6 +3285,37 @@ fn proxy(listener: TcpListener, server: u16, asking: bool) -> thread::JoinHandle
         }
         sent
     })
+}
+
+/// Takes each whole record off the front of `pending` and gives it back,
+/// a CertificateStatus record rewritten to carry `response`; and whether
+/// that record has gone by.
+fn replace_status(pending: &mut Vec<u8>, response: &[u8]) -> (Vec<u8>, bool) {
+    let mut out = Vec::new();
+    while pending.len() >= 5 {
+        let length = usize::from(u16::from_be_bytes([pending[3], pending[4]]));
+        if pending.len() < 5 + length {
+            break;
+        }
+        let record: Vec<u8> = pending.drain(..5 + length).collect();
+        if record[0] == 22 && record.get(5) == Some(&22) {
+            let mut body = vec![1];
+            body.extend(&u32::try_from(response.len()).expect("fits").to_be_bytes()[1..]);
+            body.extend_from_slice(response);
+            let mut message = vec![22];
+            message.extend(&u32::try_from(body.len()).expect("fits").to_be_bytes()[1..]);
+            message.extend(body);
+            // In records of at most 2^14 bytes, as a server writes them.
+            for piece in message.chunks(1 << 14) {
+                out.extend(&record[..3]);
+                out.extend(u16::try_from(piece.len()).expect("fits").to_be_bytes());
+                out.extend(piece);
+            }
+            return (out, true);
+        }
+        out.extend(record);
+    }
+    (out, false)
 }
 
 /// A ClientHello message with `status_request` (OCSP, empty) added to its
@@ -3268,13 +3378,14 @@ fn hostile_run(
     staple: &[u8],
     args: &[&str],
     unasked: bool,
+    rewrite: Option<&[u8]>,
 ) -> HostileRun {
     let server = TcpListener::bind("127.0.0.1:0").expect("binds");
     let server_port = server.local_addr().expect("an address").port();
     let serving = library_server(server, version, staple.to_vec());
     let listener = TcpListener::bind("127.0.0.1:0").expect("binds");
     let port = listener.local_addr().expect("an address").port();
-    let proxy = proxy(listener, server_port, unasked);
+    let proxy = proxy(listener, server_port, unasked, rewrite.map(<[u8]>::to_vec));
     let mut command = command(client);
     command
         .args(["s_client", "-connect", &format!("127.0.0.1:{port}")])
@@ -3304,10 +3415,13 @@ fn hostile_run(
     }
 }
 
-/// Stapled bytes that are no OCSP response, a TLS 1.2 CertificateStatus at
-/// both oracles' limit and one byte past it, a TLS 1.3 response near its
-/// extension's limit, and a TLS 1.2 response the client did not ask for:
-/// oxi-ssl's client against each oracle's, served by the library.
+/// Hostile staples, oxi-ssl's client against each oracle's, served by the
+/// library through a proxy: a TLS 1.2 CertificateStatus whose bytes are no
+/// OCSP response, at both oracles' 16 KiB limit and one byte past it (the
+/// proxy rewrites them in, as no server of either sends them); a TLS 1.3
+/// response of 60,000 bytes; a TLS 1.2 response the client did not ask
+/// for; and two controls through the proxy. In TLS 1.3 the alerts are not
+/// compared: the library's client protects them.
 #[test]
 fn hostile_staples() {
     use oxi_ssl::tls::ProtocolVersion::{Tls12, Tls13};
@@ -3328,30 +3442,87 @@ fn hostile_staples() {
         let files = StapleFiles::make(&dir);
         fs::read(files.path("good.der")).expect("good.der")
     };
+    let try_later: &[u8] = &[0x30, 0x03, 0x0a, 0x01, 0x03];
     let limit = vec![0x30; (1 << 14) - 4];
     let past = vec![0x30; (1 << 14) - 3];
-    let large = vec![0x30; 60_000];
-    let cases: [(&str, _, &[u8], &[&str], bool); 7] = [
-        ("garbage-tls1_3", Tls13, b"garbage!", &["-status"], false),
-        ("garbage-tls1_2", Tls12, b"garbage!", &["-status"], false),
-        ("limit-tls1_2", Tls12, &limit, &["-status"], false),
-        ("past-limit-tls1_2", Tls12, &past, &["-status"], false),
-        ("large-tls1_3", Tls13, &large, &["-status"], false),
-        ("unasked-tls1_2", Tls12, &good, &[], true),
+    // A response the server staples: tryLater, padded with responseBytes
+    // of an unknown type to 60,000 bytes.
+    let large = {
+        let mut padding = vec![0x06, 0x03, 0x2a, 0x03, 0x04, 0x04, 0x82];
+        let fill = 60_000 - 25;
+        padding.extend(u16::try_from(fill).expect("fits").to_be_bytes());
+        padding.extend(vec![0x55; fill]);
+        let mut bytes = vec![0x30, 0x82];
+        bytes.extend(u16::try_from(padding.len()).expect("fits").to_be_bytes());
+        bytes.extend(padding);
+        let mut explicit = vec![0xa0, 0x82];
+        explicit.extend(u16::try_from(bytes.len()).expect("fits").to_be_bytes());
+        explicit.extend(bytes);
+        let mut fields = vec![0x0a, 0x01, 0x03];
+        fields.extend(explicit);
+        let mut response = vec![0x30, 0x82];
+        response.extend(u16::try_from(fields.len()).expect("fits").to_be_bytes());
+        response.extend(fields);
+        response
+    };
+    type Hostile<'a> = (
+        &'a str,
+        oxi_ssl::tls::ProtocolVersion,
+        &'a [u8],
+        &'a [&'a str],
+        bool,
+        Option<&'a [u8]>,
+    );
+    let cases: [Hostile<'_>; 7] = [
+        (
+            "garbage-tls1_2",
+            Tls12,
+            try_later,
+            &["-status"],
+            false,
+            Some(b"garbage!"),
+        ),
+        (
+            "limit-tls1_2",
+            Tls12,
+            try_later,
+            &["-status"],
+            false,
+            Some(&limit),
+        ),
+        (
+            "past-limit-tls1_2",
+            Tls12,
+            try_later,
+            &["-status"],
+            false,
+            Some(&past),
+        ),
+        ("large-tls1_3", Tls13, &large, &["-status"], false, None),
+        ("unasked-tls1_2", Tls12, &good, &[], true, None),
         (
             "asked-through-proxy-tls1_2",
             Tls12,
             &good,
             &["-status"],
             true,
+            None,
+        ),
+        (
+            "good-through-proxy-tls1_2",
+            Tls12,
+            &good,
+            &["-status"],
+            false,
+            None,
         ),
     ];
     let mut differ = Vec::new();
     for oracle in &found {
         let strict = oracle.at_least(4, 1);
-        for (name, version, staple, args, unasked) in &cases {
-            let reference = hostile_run(&oracle.path, *version, staple, args, *unasked);
-            let run = hostile_run(ours, *version, staple, args, *unasked);
+        for (name, version, staple, args, unasked, rewrite) in &cases {
+            let reference = hostile_run(&oracle.path, *version, staple, args, *unasked, *rewrite);
+            let run = hostile_run(ours, *version, staple, args, *unasked, *rewrite);
             eprintln!(
                 "hostile_staples {} {name}: oracle exit {} alert {:?}, oxi-ssl exit {} alert {:?}",
                 oracle.version, reference.code, reference.alert, run.code, run.alert

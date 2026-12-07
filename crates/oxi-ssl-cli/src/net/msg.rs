@@ -145,6 +145,7 @@ fn handshake_name(message_type: u8) -> &'static str {
         15 => "CertificateVerify",
         16 => "ClientKeyExchange",
         20 => "Finished",
+        22 => "CertificateStatus",
         24 => "KeyUpdate",
         _ => "???",
     }

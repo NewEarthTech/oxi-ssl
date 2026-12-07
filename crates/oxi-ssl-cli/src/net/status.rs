@@ -13,7 +13,7 @@ use oxi_ssl::hash::Algorithm as Digest;
 use oxi_ssl::ocsp::{
     CertId, OcspResponse, RequestBuilder, ResponseStatus, Status, StatusCheck, VerifyOptions,
 };
-use oxi_ssl::tls::{OcspStapler, ProtocolVersion};
+use oxi_ssl::tls::{OcspStapler, ProtocolVersion, ocsp_response_fits};
 use oxi_ssl::x509::{AuthorityInfoAccess, Certificate, GeneralName, TrustStore};
 
 use crate::commands::ocsp::response_text;
@@ -178,24 +178,25 @@ impl Stapler {
         }
     }
 
-    /// The responses for `chain`, saying why one is missing: in file
-    /// mode every file's, or none at all when one does not read, which
-    /// 4.1.1 counts as -1 responses; otherwise one per certificate it asks
-    /// about, the end-entity's alone unless `-status_all`.
-    fn responses(
+    /// The responses gathered for `chain`, saying why one is missing: in
+    /// file mode every file's in TLS 1.3 and the first's in TLS 1.2, in
+    /// their order, or none at all when one does not read, which 4.1.1
+    /// counts as -1 responses; otherwise one per certificate `count`
+    /// covers, asked of its responder.
+    fn gather(
         &self,
         chain: &[Certificate],
+        count: usize,
         version: ProtocolVersion,
     ) -> Option<Vec<Option<Vec<u8>>>> {
-        // TLS 1.2 staples the end-entity certificate's alone.
-        let count = match (self.all, version) {
-            (true, ProtocolVersion::Tls13) => chain.len(),
-            _ => 1,
+        let files_read = match version {
+            ProtocolVersion::Tls12 => 1,
+            _ => usize::MAX,
         };
         match &self.source {
             Source::Files(files) => files
                 .iter()
-                .take(count)
+                .take(files_read)
                 .map(|name| self.read_file(name).map(Some))
                 .collect(),
             Source::Responder { fallback, timeout } => Some(
@@ -322,7 +323,13 @@ impl OcspStapler for Stapler {
         if self.verbose {
             self.say("cert_status: callback called");
         }
-        let responses = self.responses(chain, version);
+        // The certificates a response may go with: the end-entity's alone
+        // unless -status_all, and in TLS 1.2 always.
+        let count = match (self.all, version) {
+            (true, ProtocolVersion::Tls13) => chain.len(),
+            _ => 1,
+        };
+        let responses = self.gather(chain, count, version);
         if self.verbose {
             self.say("cert_status: ocsp response sent:");
             let count = responses.as_ref().map_or(-1, |responses| {
@@ -348,7 +355,21 @@ impl OcspStapler for Stapler {
                 }
             }
         }
-        responses.unwrap_or_default()
+        let responses = responses.unwrap_or_default();
+        match self.source {
+            // Each certificate takes the first file's response that fits
+            // it, as 4.1.1 matches them, whatever the files' order.
+            Source::Files(_) => (0..count)
+                .map(|index| {
+                    responses
+                        .iter()
+                        .flatten()
+                        .find(|der| ocsp_response_fits(der, chain, index))
+                        .cloned()
+                })
+                .collect(),
+            Source::Responder { .. } => responses,
+        }
     }
 }
 

@@ -167,18 +167,55 @@ pub trait CertificateVerifier: Send + Sync {
     ) -> Result<(), Error>;
 }
 
+/// Whether the OCSP response `response` may be stapled to `chain[index]`,
+/// as OpenSSL 4.1.1 matches a response to a certificate: a successful
+/// response must name it, in a SingleResponse with its serial number and
+/// the hash of its issuer's name under that SingleResponse's own hash
+/// (the issuer's key is not compared, as the server may not hold its
+/// issuer's certificate); one that is not successful names no certificate
+/// and goes with the end-entity certificate alone. A response that does
+/// not parse fits nowhere.
+pub fn ocsp_response_fits(response: &[u8], chain: &[Certificate], index: usize) -> bool {
+    use oxi_ssl_ocsp::{OcspResponse, ResponseStatus};
+    let Some(certificate) = chain.get(index) else {
+        return false;
+    };
+    let Ok(parsed) = OcspResponse::from_der(response) else {
+        return false;
+    };
+    if parsed.status() != ResponseStatus::Successful {
+        return index == 0;
+    }
+    let Ok(basic) = parsed.basic() else {
+        return false;
+    };
+    let issuer = certificate.issuer().to_der();
+    basic.responses().iter().any(|single| {
+        let id = single.cert_id();
+        id.serial_number() == certificate.serial_number()
+            && id.digest().is_some_and(|digest| {
+                let mut hasher = oxi_ssl_hash::Hasher::new(digest);
+                hasher.update(&issuer);
+                let mut hash = alloc::vec![0; digest.output_len()];
+                hasher.finalize_into(&mut hash).is_ok() && hash == id.issuer_name_hash()
+            })
+    })
+}
+
 /// Gives a server the OCSP responses to staple to its certificates (RFC
 /// 6066 §8), for a client that asks for them with `status_request`, as
 /// OpenSSL's certificate status callback does
 /// (SSL_CTX_set_tlsext_status_cb(3)).
 ///
 /// The server calls it once per full handshake, with the chain it chose
-/// and the version it runs, and staples what it returns unread: in TLS 1.3
-/// the response at index `i` goes in the `status_request` of `chain[i]`'s
+/// and the version it runs, and staples what it returns: in TLS 1.3 the
+/// response at index `i` goes in the `status_request` of `chain[i]`'s
 /// CertificateEntry (RFC 9846 §4.4.2.1), and in TLS 1.2 the end-entity
 /// certificate's alone goes in a CertificateStatus after the Certificate,
-/// announced in the ServerHello only when there is one. A resumption sends
-/// no certificate and staples nothing.
+/// announced in the ServerHello only when there is one. A response that
+/// does not fit its certificate ([`ocsp_response_fits`]) is left out, as
+/// OpenSSL's server leaves it out. A resumption sends no certificate and
+/// staples nothing.
 pub trait OcspStapler: Send + Sync {
     /// The DER of an OCSPResponse for each certificate of `chain`,
     /// end-entity first, `None` (or a shorter list) for those it has none
@@ -1360,16 +1397,26 @@ impl ServerConfig {
     }
 
     /// The OCSP responses to staple to `chain` for a client that asked:
-    /// none without a stapler.
+    /// the stapler's, each that fits its certificate; none without a
+    /// stapler.
     pub(crate) fn ocsp_responses(
         &self,
         chain: &[Certificate],
         version: ProtocolVersion,
     ) -> Vec<Option<Vec<u8>>> {
-        self.ocsp_stapler
-            .as_ref()
-            .map(|stapler| stapler.ocsp_responses(chain, version))
-            .unwrap_or_default()
+        let Some(stapler) = &self.ocsp_stapler else {
+            return Vec::new();
+        };
+        let mut responses = stapler.ocsp_responses(chain, version);
+        for (index, response) in responses.iter_mut().enumerate() {
+            if response
+                .as_deref()
+                .is_some_and(|der| !ocsp_response_fits(der, chain, index))
+            {
+                *response = None;
+            }
+        }
+        responses
     }
 }
 

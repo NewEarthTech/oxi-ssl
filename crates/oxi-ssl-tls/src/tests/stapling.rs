@@ -87,7 +87,32 @@ impl CertificateVerifier for Keeps {
 }
 
 const LEAF: &[u8] = crate::test_support::TRY_LATER;
-const SECOND: &[u8] = crate::test_support::INTERNAL_ERROR;
+
+/// The second certificate of [`staple`]'s chain.
+fn second_certificate() -> Certificate {
+    self_signed(&ed25519_key(70), 2)
+}
+
+/// A successful response that names `certificate`, self-issued, under
+/// `serial` (its own when `None`).
+fn naming(certificate: &Certificate, serial: Option<u64>) -> Vec<u8> {
+    use oxi_ssl_ocsp::{
+        BasicResponseBuilder, CertId, CertStatus, OcspResponse, ResponderId, SingleResponse,
+        default_signature_algorithm,
+    };
+    let serial = serial.map_or_else(
+        || certificate.serial_number().clone(),
+        oxi_ssl_x509::SerialNumber::from,
+    );
+    let id = CertId::new(oxi_ssl_hash::Algorithm::Sha1, certificate, &serial).expect("id");
+    let time = oxi_ssl_asn1::DateTime::new(2026, 6, 1, 0, 0, 0).expect("time");
+    let key = ed25519_key(71);
+    let builder = BasicResponseBuilder::new(ResponderId::ByKey(alloc::vec![7; 20]), time)
+        .response(SingleResponse::new(id, CertStatus::Good, time));
+    let algorithm = default_signature_algorithm(&key, None).expect("algorithm");
+    OcspResponse::successful(builder.sign_deterministic(&key, &algorithm).expect("signs"))
+        .into_der()
+}
 
 /// A server with a chain of two certificates and `stapler`, and a client
 /// of `versions` that asks for OCSP responses when `asks` says so.
@@ -105,7 +130,7 @@ fn staple(
 ) -> Staple {
     let key = key_for(suite);
     let leaf = self_signed(&key, 1);
-    let second = self_signed(&ed25519_key(70), 2);
+    let second = second_certificate();
     let certified = CertifiedKey::new(alloc::vec![leaf.clone(), second], key).expect("pair");
     let verifier = Arc::new(Keeps {
         trust: TrustExactly(leaf),
@@ -165,9 +190,10 @@ fn owned(responses: &[Option<&[u8]>]) -> Vec<Option<Vec<u8>>> {
 
 #[test]
 fn a_tls13_client_that_asks_gets_each_entry_s_response_in_its_verifier_and_connection() {
+    let second = naming(&second_certificate(), None);
     for responses in [
-        &[Some(LEAF), Some(SECOND)][..],
-        &[None, Some(SECOND)],
+        &[Some(LEAF), Some(second.as_slice())][..],
+        &[None, Some(second.as_slice())],
         &[Some(LEAF)],
     ] {
         let stapler = Fixed::new(responses);
@@ -211,8 +237,9 @@ fn a_server_with_no_response_staples_nothing() {
 
 #[test]
 fn a_tls12_server_announces_and_staples_the_end_entity_s_response_after_its_certificate() {
+    let second = naming(&second_certificate(), None);
     for suite in [GCM, RSA] {
-        let stapler = Fixed::new(&[Some(LEAF), Some(SECOND)]);
+        let stapler = Fixed::new(&[Some(LEAF), Some(&second)]);
         let setup = staple(TLS12, true, Some(stapler.clone()), suite);
         let (mut client, mut server) = setup.connect(4);
         server.receive(&client.take_output(), NOW).expect("hello");
@@ -239,7 +266,7 @@ fn a_tls12_server_announces_and_staples_the_end_entity_s_response_after_its_cert
         );
     }
     // Nothing to staple: no announcement and no CertificateStatus.
-    let setup = staple(TLS12, true, Some(Fixed::new(&[None, Some(SECOND)])), GCM);
+    let setup = staple(TLS12, true, Some(Fixed::new(&[None, Some(&second)])), GCM);
     let (mut client, mut server) = setup.connect(5);
     server.receive(&client.take_output(), NOW).expect("hello");
     let flight = server.take_output();
@@ -519,20 +546,79 @@ fn a_malformed_request_is_decode_error_and_another_type_is_not_answered() {
 #[test]
 fn a_stapled_response_that_does_not_parse_is_bad_certificate_status_response() {
     // As both oracles' clients refuse it, in TLS 1.3 before the chain is
-    // checked.
-    for versions in [TLS13, TLS12] {
-        for bytes in [&b"garbage!"[..], &[0x30, 0], &[0x30, 0x03, 0x0a, 0x01]] {
-            let setup = staple(versions, true, Some(Fixed::new(&[Some(bytes)])), GCM);
-            let (mut client, mut server) = setup.connect(80);
-            let error = pump(&mut client, &mut server).expect_err("refused");
-            assert_eq!(error, Error::BadCertificateStatusResponse, "{versions:?}");
-            assert_eq!(
-                error.alert(),
-                AlertDescription::BadCertificateStatusResponse
-            );
-            // In TLS 1.2 the chain is checked at the Certificate, before.
-            let checked = (versions == TLS12).then(Vec::new);
-            assert_eq!(setup.seen(), checked, "{versions:?}");
-        }
+    // checked. A server of this crate staples no such response, so these
+    // flights are rewritten.
+    let bad = (
+        Error::BadCertificateStatusResponse,
+        AlertDescription::BadCertificateStatusResponse,
+    );
+    for bytes in [&b"garbage!"[..], &[0x30, 0], &[0x30, 0x03, 0x0a, 0x01]] {
+        let refused = tls12_refusals::client_refuses(pair12(Some(LEAF)), |flight| {
+            rewrite_record(flight, 2, |message| {
+                *message = encode_certificate_status(bytes).expect("encodes");
+            })
+        });
+        assert_eq!(refused, bad, "{bytes:?}");
+        let pair = pair_with(
+            ed25519_key(74),
+            |c| {
+                c.status_request(true)
+                    .groups(&[NamedGroup::X25519])
+                    .key_shares(&[NamedGroup::X25519])
+            },
+            |s| s.groups(&[NamedGroup::X25519]),
+        );
+        let refused = server_flight_refused(pair, |messages| {
+            let certificate =
+                crate::message::CertificateMessage::decode(&messages[1][4..]).expect("decodes");
+            let der = certificate.entries[0].cert_data.to_vec();
+            let mut w = Writer::new();
+            w.vec8(|_| {});
+            w.vec24(|w| {
+                w.vec24(|w| w.bytes(&der));
+                w.vec16(|w| {
+                    extension::write(w, STATUS_REQUEST, |w| {
+                        crate::extension::write_certificate_status(w, bytes);
+                    });
+                });
+            });
+            messages[1] = message(kind::CERTIFICATE, &w.finish().expect("encodes"));
+        });
+        assert_eq!(refused, bad, "{bytes:?}");
     }
+}
+
+#[test]
+fn a_response_is_stapled_only_to_the_certificate_it_names() {
+    // As OpenSSL's server staples it: a successful response must name its
+    // certificate by serial number and issuer name; one that is not
+    // successful goes with the end-entity certificate alone.
+    let second = second_certificate();
+    let names_second = naming(&second, None);
+    let other_serial = naming(&second, Some(99));
+    for (responses, stapled) in [
+        (vec![Some(names_second.clone()), None], vec![]),
+        (vec![None, Some(other_serial.clone())], vec![]),
+        (
+            vec![Some(LEAF.to_vec()), Some(LEAF.to_vec())],
+            vec![Some(LEAF.to_vec()), None],
+        ),
+        (
+            vec![Some(b"garbage".to_vec()), Some(names_second.clone())],
+            vec![None, Some(names_second.clone())],
+        ),
+    ] {
+        let borrowed: Vec<Option<&[u8]>> = responses.iter().map(Option::as_deref).collect();
+        let setup = staple(TLS13, true, Some(Fixed::new(&borrowed)), GCM);
+        let (client, _) = setup.handshake(81);
+        assert_eq!(client.ocsp_responses(), &stapled[..], "{responses:?}");
+    }
+    // In TLS 1.2, the end-entity certificate's must name it too.
+    let setup = staple(TLS12, true, Some(Fixed::new(&[Some(&names_second)])), GCM);
+    let (client, _) = setup.handshake(82);
+    assert!(client.ocsp_responses().is_empty());
+    let chain = [second];
+    assert!(crate::ocsp_response_fits(&names_second, &chain, 0));
+    assert!(!crate::ocsp_response_fits(&other_serial, &chain, 0));
+    assert!(!crate::ocsp_response_fits(&names_second, &chain, 1));
 }
