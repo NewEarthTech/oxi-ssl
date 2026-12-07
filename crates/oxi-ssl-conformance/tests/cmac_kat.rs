@@ -1,10 +1,12 @@
-//! Known-answer tests for AES-CMAC: the NIST ACVP CMAC-AES set (the first 4
+//! Known-answer tests for CMAC: the NIST ACVP CMAC-AES set (the first 4
 //! tests of each group, generation and verification, with 64-, 88-, and
-//! 128-bit tags), Wycheproof's aes_cmac file, and the examples of RFC 4493.
+//! 128-bit tags), Wycheproof's aes_cmac file, the examples of RFC 4493,
+//! and the NIST ACVP CMAC-TDES set (2 tests of each group, both keying
+//! options, 32- to 64-bit tags).
 
 #![forbid(unsafe_code)]
 
-use oxi_ssl::symm::{Aes, Cmac};
+use oxi_ssl::symm::{Aes, Cmac, Cmac64, DesEde3};
 use oxi_ssl_conformance::kat::{self, Record};
 
 fn field(record: &Record, name: &str) -> Vec<u8> {
@@ -101,4 +103,42 @@ fn rfc_4493_examples() {
         assert_eq!(tag.to_vec(), field(record, "mac"), "line {}", record.line);
     }
     assert_eq!(records.len(), 4);
+}
+
+/// CMAC over Triple DES with three keys (keying option 1) and with the
+/// third key the first (option 2), the 8-byte tag cut to the tag length.
+#[test]
+fn acvp_cmac_tdes() {
+    let records = kat::load("acvp/cmac-tdes.kat").unwrap_or_else(|err| panic!("{err}"));
+    let (mut generated, mut verified, mut refused) = (0, 0, 0);
+    for record in &records {
+        let at = format!("line {}: tcId {:?}", record.line, record.get("tcId"));
+        let mac_len =
+            usize::try_from(record.number("macLen").expect("macLen") / 8).expect("length");
+        let key: [u8; 24] = field(record, "key").try_into().expect("a 24-byte key");
+        let message = record.bytes("message").unwrap_or_default();
+        let mut mac = Cmac64::new(DesEde3::new(&key));
+        let (a, b) = message.split_at(message.len() / 3);
+        mac.update(a);
+        mac.update(b);
+        let mut tag = [0; 8];
+        mac.finalize_into(&mut tag);
+        let matches = tag[..mac_len] == field(record, "mac")[..];
+        match (record.get("direction"), record.get("testPassed")) {
+            (Some("gen"), None) => {
+                assert!(matches, "{at}");
+                generated += 1;
+            }
+            (Some("ver"), Some("true")) => {
+                assert!(matches, "{at}");
+                verified += 1;
+            }
+            (Some("ver"), Some("false")) => {
+                assert!(!matches, "{at}");
+                refused += 1;
+            }
+            other => panic!("{at}: {other:?}"),
+        }
+    }
+    assert_eq!((generated, verified, refused), (18, 29, 7));
 }
