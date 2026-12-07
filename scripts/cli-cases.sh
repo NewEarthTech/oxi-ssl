@@ -23,9 +23,10 @@
 #   print the closing line too. A replay compares the normalized text
 #   exactly; a placeholder is not a wildcard.
 # - stack-connect: s_client prints the stack of a failed connect before its
-#   `connect:errno=N`. The stack and that line's head become one
-#   placeholder on both sides, so oxi-ssl must still print the line and its
-#   number.
+#   `connect:errno=N`. The stack, that line's head, and its number become
+#   one placeholder on both sides, so oxi-ssl must still print the line.
+#   The number is the operating system's (a refused connect is 111 on
+#   Linux, 61 on macOS, and 10061 on Windows), so it is not compared.
 # - boundary: the random boundary of a multipart/signed message cms and
 #   smime write, `----` and 32 hex digits, becomes a placeholder.
 # - rand: a stream made only of lines that are hex or base64 of a length the
@@ -67,7 +68,7 @@ line="(?:$(IFS='|'; echo "${bodies[*]}"))"
 rand_regex="\\A(?:$line\\n)*$line\\n?(?:\\[\\.\\.\\])?\\z"
 stack_regex='(?m)(?:^[0-9A-F]+:error:[^\n]*\n)*(?:\[\.\.\])?\z'
 stack_inner_regex='\n(?:[0-9A-F]+:error:[^\n]*\n)*[a-z]+: Error loading key'
-stack_connect_regex='(?m)^(?:[0-9A-F]+:error:[^\n]*\n)*connect:errno='
+stack_connect_regex='(?m)^(?:[0-9A-F]+:error:[^\n]*\n)*connect:errno=[0-9]+'
 boundary_regex='----[0-9A-F]{32}'
 
 # The digests dgst signs with an RSA key (PKCS#1 v1.5 has a DigestInfo for
