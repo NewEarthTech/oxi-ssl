@@ -1,12 +1,13 @@
 //! The key-based key derivation functions of NIST SP 800-108 Rev. 1, as
-//! OpenSSL's KBKDF computes them with HMAC and KMAC.
+//! OpenSSL's KBKDF computes them with HMAC, CMAC, and KMAC.
 //!
-//! With HMAC as the PRF, keyed with the key-derivation key `KI`:
+//! With HMAC or CMAC as the PRF, keyed with the key-derivation key `KI`:
 //! - counter mode (section 4.1): `K(i) = PRF(KI, [i]_r || Label || 0x00 ||
 //!   Context || [L]_32)`;
 //! - feedback mode (section 4.2): `K(i) = PRF(KI, K(i - 1) || [i]_r ||
 //!   Label || 0x00 || Context || [L]_32)`, with `K(0)` the IV, which is
-//!   empty or as long as the hash's output.
+//!   empty or as long as the PRF's output: the hash's for HMAC, the
+//!   cipher's block for CMAC.
 //!
 //! `[i]_r` is the block counter from 1 in `r` = 8, 16, 24, or 32 bits,
 //! `[L]_32` the output length in bits, and OpenSSL can leave out `[L]_32`
@@ -21,7 +22,8 @@
 //! Every derivation runs under a stack wipe, and each block of output lives
 //! in zeroizing storage.
 
-use zeroize::Zeroizing;
+use oxi_ssl_symm::{BLOCK_SIZE, BlockCipher, Cmac, Cmac64};
+use zeroize::{Zeroize, Zeroizing};
 
 use crate::hkdf::with_digest;
 use crate::kmac::Kmac;
@@ -81,6 +83,12 @@ fn check(key: &[u8], params: &Params<'_>, out_len: usize, hash_len: usize) -> Re
     if key.is_empty() {
         return Err(Error::InvalidKeyLength);
     }
+    check_params(params, out_len, hash_len)
+}
+
+/// The checks of every PRF's parameters, for a PRF with `hash_len`-byte
+/// output blocks.
+fn check_params(params: &Params<'_>, out_len: usize, hash_len: usize) -> Result<(), Error> {
     if !matches!(params.counter_bits, 8 | 16 | 24 | 32) {
         return Err(Error::InvalidParameter);
     }
@@ -120,12 +128,77 @@ pub fn derive_hmac<D: Digest>(
 /// parameters as parameters.
 #[inline(never)]
 fn hmac_blocks<D: Digest>(key: &[u8], params: &Params<'_>, out: &mut [u8]) {
-    let length_bits = (out.len() as u32).wrapping_mul(8).to_be_bytes();
-    let counter_bytes = params.counter_bits as usize / 8;
     let mut mac = Hmac::<D>::default();
     mac.rekey(key);
-    let mut block = Zeroizing::new(D::ZEROED_OUTPUT);
-    for (counter, chunk) in (1..=u32::MAX).zip(out.chunks_mut(D::OUTPUT_LEN)) {
+    prf_blocks(&mut mac, params, out);
+}
+
+/// A PRF the counter and feedback modes run over: HMAC or CMAC, keyed.
+trait Prf {
+    /// One output block, `[0; len]` when made.
+    type Block: AsRef<[u8]> + Zeroize;
+
+    fn zeroed() -> Self::Block;
+    fn absorb(&mut self, data: &[u8]);
+    fn finish(&mut self, block: &mut Self::Block);
+}
+
+impl<D: Digest> Prf for Hmac<D> {
+    type Block = D::Output;
+
+    fn zeroed() -> D::Output {
+        D::ZEROED_OUTPUT
+    }
+
+    fn absorb(&mut self, data: &[u8]) {
+        Hmac::absorb(self, data);
+    }
+
+    fn finish(&mut self, block: &mut D::Output) {
+        self.finish_into(block);
+    }
+}
+
+impl Prf for Cmac<&dyn BlockCipher> {
+    type Block = [u8; BLOCK_SIZE];
+
+    fn zeroed() -> Self::Block {
+        [0; BLOCK_SIZE]
+    }
+
+    fn absorb(&mut self, data: &[u8]) {
+        self.update(data);
+    }
+
+    fn finish(&mut self, block: &mut Self::Block) {
+        self.finalize_into(block);
+    }
+}
+
+impl Prf for Cmac64<&dyn BlockCipher<8>> {
+    type Block = [u8; 8];
+
+    fn zeroed() -> Self::Block {
+        [0; 8]
+    }
+
+    fn absorb(&mut self, data: &[u8]) {
+        self.update(data);
+    }
+
+    fn finish(&mut self, block: &mut Self::Block) {
+        self.finalize_into(block);
+    }
+}
+
+/// SP 800-108's counter or feedback mode over the keyed PRF `mac`.
+#[inline(always)]
+fn prf_blocks<M: Prf>(mac: &mut M, params: &Params<'_>, out: &mut [u8]) {
+    let length_bits = (out.len() as u32).wrapping_mul(8).to_be_bytes();
+    let counter_bytes = params.counter_bits as usize / 8;
+    let mut block = Zeroizing::new(M::zeroed());
+    let block_len = (*block).as_ref().len();
+    for (counter, chunk) in (1..=u32::MAX).zip(out.chunks_mut(block_len)) {
         if params.mode == Mode::Feedback {
             if counter == 1 {
                 mac.absorb(params.iv);
@@ -142,9 +215,56 @@ fn hmac_blocks<D: Digest>(key: &[u8], params: &Params<'_>, out: &mut [u8]) {
         if params.use_l {
             mac.absorb(&length_bits);
         }
-        mac.finish_into(&mut block);
+        mac.finish(&mut block);
         chunk.copy_from_slice(&(*block).as_ref()[..chunk.len()]);
     }
+}
+
+/// KBKDF with CMAC over the 16-byte block cipher `cipher`, already keyed
+/// with the key-derivation key, into `out`.
+///
+/// # Errors
+///
+/// [`Error::InvalidParameter`] if the counter is not 8, 16, 24, or 32 bits,
+/// or a feedback-mode IV is neither empty nor a block long; and
+/// [`Error::OutputTooLong`] if `out` needs more than 2^r − 1 blocks or 2^32
+/// − 1 bits. `out` is then unchanged.
+pub fn derive_cmac(
+    cipher: &dyn BlockCipher,
+    params: &Params<'_>,
+    out: &mut [u8],
+) -> Result<(), Error> {
+    check_params(params, out.len(), BLOCK_SIZE)?;
+    wiping_stack::<KDF_STACK_WORDS, _>(|| cmac_blocks(cipher, params, out));
+    Ok(())
+}
+
+/// [`derive_cmac`] over an 8-byte block cipher, Triple DES.
+///
+/// # Errors
+///
+/// As for [`derive_cmac`], with 8-byte blocks.
+pub fn derive_cmac_64(
+    cipher: &dyn BlockCipher<8>,
+    params: &Params<'_>,
+    out: &mut [u8],
+) -> Result<(), Error> {
+    check_params(params, out.len(), 8)?;
+    wiping_stack::<KDF_STACK_WORDS, _>(|| cmac_blocks_64(cipher, params, out));
+    Ok(())
+}
+
+/// The blocks of [`derive_cmac`]. Out of line and not generic, so the
+/// constant-time scan (scripts/ct-scans/kdfs.scan) roots it.
+#[inline(never)]
+fn cmac_blocks(cipher: &dyn BlockCipher, params: &Params<'_>, out: &mut [u8]) {
+    prf_blocks(&mut Cmac::new(cipher), params, out);
+}
+
+/// The blocks of [`derive_cmac_64`], rooted as [`cmac_blocks`] is.
+#[inline(never)]
+fn cmac_blocks_64(cipher: &dyn BlockCipher<8>, params: &Params<'_>, out: &mut [u8]) {
+    prf_blocks(&mut Cmac64::new(cipher), params, out);
 }
 
 /// [`derive_hmac`] with the hash chosen at run time.

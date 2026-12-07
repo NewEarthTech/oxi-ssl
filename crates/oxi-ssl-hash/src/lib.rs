@@ -3,7 +3,9 @@
 //! HMAC (FIPS 198-1), KMAC (NIST SP 800-185), the BLAKE2 MACs, and SipHash;
 //! and the key derivation functions OpenSSL's default provider offers:
 //! HKDF, PBKDF2, scrypt, Argon2, SSKDF, the X9.63 and X9.42 KDFs, the TLS
-//! 1.0 to 1.2 PRF, KBKDF, SSHKDF, and `EVP_BytesToKey`.
+//! 1.0 to 1.2 PRF, TLS 1.3's derivations, KBKDF over HMAC, CMAC, and KMAC,
+//! SSHKDF, the IKEv2, SNMP, SRTP, and Kerberos 5 KDFs, HMAC_DRBG, and
+//! `EVP_BytesToKey`. PKCS #12's KDF is `oxi_ssl_pkcs::pkcs12::derive_key`.
 //!
 //! Each hash function is a type that implements [`Digest`], or [`Xof`] for
 //! SHAKE, so callers that know their algorithm at compile time get a
@@ -53,9 +55,12 @@ pub mod bytes_to_key;
 mod counter;
 pub mod hkdf;
 mod hmac;
+pub mod hmac_drbg;
+pub mod ikev2kdf;
 pub mod kbkdf;
 mod keccak;
 pub mod kmac;
+pub mod krb5kdf;
 mod md5;
 pub mod pbkdf2;
 mod registry;
@@ -66,9 +71,12 @@ mod sha2;
 pub mod sha256;
 mod sha3;
 mod siphash;
+pub mod snmpkdf;
+pub mod srtpkdf;
 pub mod sshkdf;
 pub mod sskdf;
 mod stack;
+pub mod tls13_kdf;
 pub mod tls1_prf;
 pub mod x942kdf;
 pub mod x963kdf;
