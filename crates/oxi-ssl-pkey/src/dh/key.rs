@@ -487,6 +487,41 @@ mod tests {
     /// In a safe-prime group a quadratic non-residue, such as `p - 2` when
     /// `p = 7 mod 8`, lies outside the subgroup of order `q`, and 2, the
     /// generator, inside it.
+    /// xorshift64, for draws in tests only.
+    struct TestRng(u64);
+
+    impl Rng for TestRng {
+        fn fill_bytes(&mut self, dest: &mut [u8]) -> Result<(), oxi_ssl_rand::Error> {
+            for byte in dest {
+                self.0 ^= self.0 << 13;
+                self.0 ^= self.0 >> 7;
+                self.0 ^= self.0 << 17;
+                *byte = (self.0 >> 24) as u8;
+            }
+            Ok(())
+        }
+    }
+
+    /// A generated key's public value is `g` to its whole private value,
+    /// the top bit of the length it was drawn with included, which about
+    /// half the draws set.
+    #[test]
+    fn a_generated_public_value_is_g_to_the_whole_private_value() {
+        let mut rng = TestRng(0x00d1_ffe1_4e11_0001);
+        for group in [Group::Ffdhe2048, Group::Modp1536] {
+            let params = group.params();
+            let p = params.modulus();
+            let g = p.to_residue(params.generator());
+            for _ in 0..8 {
+                let key =
+                    PrivateKey::generate(&params, &mut rng).unwrap_or_else(|err| panic!("{err}"));
+                let x = Uint::from_be_bytes(key.to_bytes().as_bytes());
+                let y = p.to_uint(&p.pow_vartime(&g, &x));
+                assert!(y == key.public_key().y, "{group}");
+            }
+        }
+    }
+
     #[test]
     fn safe_prime_groups_refuse_keys_outside_the_subgroup() {
         for group in [Group::Ffdhe2048, Group::Modp1536, Group::Ffdhe8192] {
