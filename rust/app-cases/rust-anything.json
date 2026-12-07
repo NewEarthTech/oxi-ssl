@@ -570,6 +570,9 @@
     "dhparam-bad-notsafe-check": [
       "stderr"
     ],
+    "dhparam-bits-1": [
+      "stderr"
+    ],
     "dhparam-bits-10001": [
       "stderr"
     ],
@@ -1527,6 +1530,9 @@
     "mac-cmac-chacha20": [
       "stderr"
     ],
+    "mac-cmac-long-key": [
+      "stderr"
+    ],
     "mac-cmac-nope": [
       "stderr"
     ],
@@ -1540,6 +1546,9 @@
       "stderr"
     ],
     "mac-gmac-iv-no-cipher": [
+      "stderr"
+    ],
+    "mac-gmac-long-key": [
       "stderr"
     ],
     "mac-gmac-no-key": [
@@ -8211,6 +8220,58 @@
     "ciphers-unknown-option",
     "ciphers-convert-no-value",
     "ciphers-provider-default",
-    "ciphers-provider-unknown"
+    "ciphers-provider-unknown",
+    "mac-hmac-sha256-binary",
+    "mac-hmac-sha512-256-binary",
+    "mac-hmac-sha3-256-binary",
+    "mac-hmac-blake2s256-binary",
+    "mac-hmac-keccak-256-binary",
+    "mac-hmac-sha256-lower-binary",
+    "mac-hmac-hexkey-binary",
+    "mac-hmac-hexkey-upper-binary",
+    "mac-hmac-empty-key-binary",
+    "mac-hmac-long-key-binary",
+    "mac-hmac-lower-name-binary",
+    "mac-hmac-in-binary",
+    "mac-hmac-in-dash-binary",
+    "mac-hmac-empty-input-binary",
+    "mac-keyfile-binary",
+    "mac-keyenv-binary",
+    "mac-keyenvhex-binary",
+    "mac-keystdin-binary",
+    "mac-keystdin-nul-binary",
+    "mac-keystdin-in-binary",
+    "mac-kmac-kmac128-binary",
+    "mac-kmac-kmac-128-binary",
+    "mac-kmac-hexcustom-binary",
+    "mac-kmac-max-custom-binary",
+    "mac-kmac-xof-2-binary",
+    "mac-kmac-xof-0-binary",
+    "mac-kmac-key-4-binary",
+    "mac-kmac-key-512-binary",
+    "mac-blake2-blake2smac-binary",
+    "mac-blake2s-size-1-binary",
+    "mac-blake2b-size-32-binary",
+    "mac-blake2s-size-32-binary",
+    "mac-provider-default-binary",
+    "mac-provider-path-binary",
+    "mac-provparam-binary",
+    "mac-propquery-default-binary",
+    "crl-print-hash-bare",
+    "crl-print-hash-old-bare",
+    "mac-order-digest-cipher",
+    "mac-order-cipher-digest",
+    "mac-order-digest-macopt",
+    "mac-order-macopt-digest",
+    "kdf-order-digest-cipher-mac",
+    "kdf-order-mac-digest",
+    "kdf-order-kdfopt-digest",
+    "kdf-order-digest-kdfopt",
+    "mac-cmac-long-key",
+    "mac-gmac-long-key",
+    "dhparam-bits-1",
+    "crl-print-hash-twice",
+    "crl-dateopt-rfc-822-upper",
+    "crl-text-idp-empty"
   ]
 }

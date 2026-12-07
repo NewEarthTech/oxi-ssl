@@ -333,6 +333,7 @@ mod tests {
         for args in [
             &["dhparam", "-quiet", "1024"][..],
             &["dhparam", "-quiet", "-5"],
+            &["dhparam", "-quiet", "-3", "2048"],
         ] {
             assert_eq!(
                 run(args, b""),

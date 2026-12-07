@@ -3,8 +3,8 @@
 //!
 //! As the oracle orders it: the key sources among the `-macopt`s are read
 //! (see `params::key_sources`); the MAC is looked up by name; every
-//! `-macopt`, then `-cipher`, then `-digest`, is read as one of the MAC's
-//! parameters; the parameters are set, where a repeated name, an unknown
+//! `-macopt`, `-cipher` and `-digest` is read, in the order given, as one
+//! of the MAC's parameters; the parameters are set, where a repeated name, an unknown
 //! digest or cipher, or a key of the wrong length fails as `MAC parameter
 //! error`; the input and the output open; the MAC starts, which fails
 //! without a key; and the input is read to its end. The MAC prints in
@@ -87,9 +87,7 @@ const SEE_ALSO: &str = "See 'PARAMETER NAMES' in the EVP_MAC_ docs";
 #[derive(Debug, Default)]
 struct MacRequest<'a> {
     name: &'a [u8],
-    macopts: Vec<&'a [u8]>,
-    cipher: Option<&'a [u8]>,
-    digest: Option<&'a [u8]>,
+    options: params::Options<'a>,
     input: Option<&'a [u8]>,
     out: Option<&'a [u8]>,
     binary: bool,
@@ -199,9 +197,9 @@ fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<MacRequest<'a>, u8>
         };
         let value = value.unwrap_or_default();
         match opt {
-            "macopt" => request.macopts.push(value),
-            "cipher" => request.cipher = Some(value),
-            "digest" => request.digest = Some(value),
+            "macopt" => request.options.text(value),
+            "cipher" => request.options.named("cipher", value),
+            "digest" => request.options.named("digest", value),
             "in" => request.input = Some(value),
             "out" => request.out = Some(value),
             "binary" => request.binary = true,
@@ -234,33 +232,14 @@ fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<MacRequest<'a>, u8>
     Ok(request)
 }
 
-/// The parameter texts a command line gives: the options, then each
-/// option such as `-cipher` given as a parameter of its name.
-pub(super) fn texts(
-    options: &[Zeroizing<Vec<u8>>],
-    extra: &[(&str, Option<&[u8]>)],
-) -> Vec<Zeroizing<Vec<u8>>> {
-    let mut texts: Vec<Zeroizing<Vec<u8>>> = options.to_vec();
-    for &(name, value) in extra {
-        if let Some(value) = value {
-            texts.push(Zeroizing::new([name.as_bytes(), b":", value].concat()));
-        }
-    }
-    texts
-}
-
 fn compute(request: &MacRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
-    let options = params::key_sources(&request.macopts, &mut io.stdin).map_err(|line| {
+    let texts = request.options.texts(true, &mut io.stdin).map_err(|line| {
         say!(io.stderr, line);
         1u8
     })?;
     let Some(kind) = MacKind::find(request.name).filter(|_| request.providers.fetch()) else {
         return Err(refuse(&[b"Invalid MAC name ", request.name].concat(), io));
     };
-    let texts = texts(
-        &options,
-        &[("cipher", request.cipher), ("digest", request.digest)],
-    );
     let mut given = Vec::with_capacity(texts.len());
     for text in &texts {
         match params::from_text(text, kind.settable()) {

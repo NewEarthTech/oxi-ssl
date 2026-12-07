@@ -166,6 +166,68 @@ pub fn decode_hex(text: &[u8]) -> Option<Zeroizing<Vec<u8>>> {
     Some(out)
 }
 
+/// The parameter options of a command line, in order: each `-macopt` or
+/// `-kdfopt` as given, and `-cipher`, `-digest` and `-mac` as `name:value`
+/// where their first occurrence stands, with their last value, as the
+/// oracle lists them.
+#[derive(Debug, Default)]
+pub struct Options<'a> {
+    entries: Vec<Option<&'a [u8]>>,
+    named: Vec<(&'static str, &'a [u8])>,
+}
+
+impl<'a> Options<'a> {
+    /// A `-macopt` or `-kdfopt`.
+    pub fn text(&mut self, text: &'a [u8]) {
+        self.entries.push(Some(text));
+    }
+
+    /// An option that sets the parameter `name`.
+    pub fn named(&mut self, name: &'static str, value: &'a [u8]) {
+        match self.named.iter_mut().find(|(known, _)| *known == name) {
+            Some(entry) => entry.1 = value,
+            None => {
+                self.named.push((name, value));
+                self.entries.push(None);
+            }
+        }
+    }
+
+    /// The parameter texts in order, the key sources among the options
+    /// turned first when `sources` is set (see [`key_sources`]).
+    ///
+    /// # Errors
+    ///
+    /// The line that says why a key source gave no key.
+    pub fn texts(
+        &self,
+        sources: bool,
+        stdin: &mut Stdin<'_>,
+    ) -> Result<Vec<Zeroizing<Vec<u8>>>, Vec<u8>> {
+        let given: Vec<&[u8]> = self.entries.iter().filter_map(|entry| *entry).collect();
+        let mut turned = if sources {
+            key_sources(&given, stdin)?
+        } else {
+            given
+                .iter()
+                .map(|text| Zeroizing::new(text.to_vec()))
+                .collect()
+        }
+        .into_iter();
+        let mut named = self.named.iter();
+        Ok(self
+            .entries
+            .iter()
+            .filter_map(|entry| match entry {
+                Some(_) => turned.next(),
+                None => named
+                    .next()
+                    .map(|(name, value)| Zeroizing::new([name.as_bytes(), b":", value].concat())),
+            })
+            .collect())
+    }
+}
+
 /// The parameters `options` give, in order, after the key sources:
 /// `keyfile:`, `keyenv:`, `keyenvhex:` and `keystdin` become `hexkey:` or
 /// `key:` (openssl-mac(1)). The oracle turns them all before it reads any

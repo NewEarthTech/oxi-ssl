@@ -395,9 +395,7 @@ impl CipherList {
                 op @ (b'!' | b'-' | b'+') => (op, &word[1..]),
                 _ => (0, word),
             };
-            let Some(selected) = select(name) else {
-                continue;
-            };
+            let selected = select(name);
             match op {
                 b'!' => self.list.retain(|(index, _)| !selected[*index]),
                 b'-' => self.delete(&selected),
@@ -465,9 +463,8 @@ impl CipherList {
 
 /// The rows a cipher string's word names, by index into [`ROWS`]: the
 /// suites every `+`-joined part names, each an alias or a suite by its
-/// OpenSSL or standard name, in any case. `None` when a part names
-/// nothing, which passes the word over.
-fn select(word: &str) -> Option<Vec<bool>> {
+/// OpenSSL or standard name, in any case.
+fn select(word: &str) -> Vec<bool> {
     let mut selected = vec![true; ROWS.len()];
     for part in word.split('+') {
         let named = ROWS.iter().position(|row| {
@@ -479,12 +476,12 @@ fn select(word: &str) -> Option<Vec<bool>> {
         for (index, row) in ROWS.iter().enumerate() {
             let matches = match named {
                 Some(named) => named == index,
-                None => alias(part, row)?,
+                None => alias(part, row),
             };
             selected[index] &= matches;
         }
     }
-    Some(selected)
+    selected
 }
 
 #[cfg(test)]
@@ -521,6 +518,11 @@ mod tests {
         );
         assert_eq!(names("AES256-SHA:DEFAULT"), ["AES256-SHA"]);
         assert_eq!(names("kRSA+BOGUS:AES128-SHA"), ["AES128-SHA"]);
+        assert_eq!(
+            names("AES128-SHA:AES256-SHA:AES128-SHA"),
+            ["AES128-SHA", "AES256-SHA"]
+        );
+        assert_eq!(names("DEFAULT:AESCCM").len(), 53);
         assert!(CipherList::evaluate("kRSA:@SECLEVEL=x").is_none());
         assert!(CipherList::evaluate("kRSA:@BOGUS").is_none());
     }
@@ -533,6 +535,28 @@ mod tests {
         assert_eq!(
             names("kRSA+SHA256:@STRENGTH"),
             ["AES256-SHA256", "AES128-SHA256"]
+        );
+    }
+
+    #[test]
+    fn strength_puts_the_short_tags_last_and_deleting_moves_to_the_front() {
+        assert_eq!(
+            names("kRSA+AESCCM:@STRENGTH"),
+            ["AES256-CCM", "AES128-CCM", "AES256-CCM8", "AES128-CCM8"]
+        );
+        // A suite taken out goes to the front of the list, so adding a
+        // group puts it before the rest of the group.
+        assert_eq!(
+            names("AES256-SHA:-AES256-SHA:kRSA+CBC"),
+            ["AES256-SHA", "AES256-SHA256", "AES128-SHA256", "AES128-SHA"]
+        );
+    }
+
+    #[test]
+    fn the_default_tls13_suites_put_chacha_first() {
+        assert_eq!(
+            run(&["ciphers", "-s", "-tls1_3"], b"").1,
+            "TLS_CHACHA20_POLY1305_SHA256:TLS_AES_256_GCM_SHA384:TLS_AES_128_GCM_SHA256\n"
         );
     }
 

@@ -455,18 +455,18 @@ pub fn describe(version: &str, kx: &str, au: &str, enc: &str, mac: &str) -> Stri
     format!("{version:<7} Kx={kx:<8} Au={au:<5} Enc={enc:<22} Mac={mac:<4}")
 }
 
-/// Whether a cipher string's alias selects `row`, or `None` for a word
-/// that is no alias. Aliases ignore case. Those for algorithms oxi-ssl
-/// does not have (ARIA, Camellia, DSS, anonymous and SRP suites, NULL
-/// encryption, GOST and the old ciphers) select nothing. The Suite B
-/// aliases, which also set a Suite B mode oxi-ssl does not have, are no
-/// aliases here.
-pub fn alias(word: &str, row: &Row) -> Option<bool> {
+/// Whether a cipher string's alias selects `row`. Aliases ignore case.
+/// Those for algorithms oxi-ssl does not have (ARIA, Camellia, DSS,
+/// anonymous and SRP suites, NULL encryption, GOST and the old ciphers),
+/// the Suite B aliases, which also set a Suite B mode oxi-ssl does not
+/// have, and any word that is no alias select nothing, which in a cipher
+/// string is the same as the oracle passing an unknown word over.
+pub fn alias(word: &str, row: &Row) -> bool {
     let word = word.to_ascii_uppercase();
     let psk = matches!(row.kx, Psk | EcdhePsk | DhePsk | RsaPsk);
     let ccm8 = matches!(row.enc, Aes128Ccm8 | Aes256Ccm8);
     let ccm = matches!(row.enc, Aes128Ccm | Aes256Ccm) || ccm8;
-    Some(match word.as_str() {
+    match word.as_str() {
         "ALL" => true,
         "COMPLEMENTOFDEFAULT" => ccm,
         "HIGH" => !ccm8,
@@ -495,20 +495,62 @@ pub fn alias(word: &str, row: &Row) -> Option<bool> {
         "KDHEPSK" => row.kx == DhePsk,
         "KRSAPSK" => row.kx == RsaPsk,
         "CBC" => matches!(row.enc, Aes128 | Aes256),
-        "COMPLEMENTOFALL" | "ENULL" | "NULL" | "ANULL" | "LOW" | "ADH" | "AECDH" | "ADSS"
-        | "DSS" | "ARIA128" | "ARIA256" | "ARIA" | "ARIAGCM" | "CAMELLIA128" | "CAMELLIA256"
-        | "CAMELLIA" | "3DES" | "DES" | "RC4" | "RC2" | "IDEA" | "SEED" | "MD5" | "AGOST"
-        | "AGOST01" | "AGOST12" | "KGOST" | "KGOST18" | "GOST94" | "GOST12" | "GOST89MAC"
-        | "GOST89MAC12" | "GOST89" | "KSRP" | "SRP" | "ASRP" => false,
-        _ => return None,
-    })
+        _ => false,
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use oxi_ssl::tls::Tls12CipherSuite;
 
-    use super::ROWS;
+    use super::{ROWS, alias};
+
+    /// How many of oxi-ssl's suites each alias selects in 4.1.1 (`openssl
+    /// ciphers -v ALIAS`, the suites oxi-ssl runs counted).
+    #[test]
+    fn aliases_select_what_the_oracle_selects() {
+        let counts = [
+            ("ALL", 73),
+            ("HIGH", 63),
+            ("MEDIUM", 10),
+            ("COMPLEMENTOFDEFAULT", 20),
+            ("SHA1", 16),
+            ("SHA", 16),
+            ("SHA256", 10),
+            ("SHA384", 6),
+            ("TLSv1.2", 49),
+            ("TLSv1.0", 14),
+            ("AES", 66),
+            ("AES128", 33),
+            ("AES256", 33),
+            ("AESGCM", 14),
+            ("AESCCM", 20),
+            ("AESCCM8", 10),
+            ("CHACHA20", 7),
+            ("CBC", 32),
+            ("DH", 11),
+            ("DHE", 11),
+            ("kDHE", 11),
+            ("ECDH", 18),
+            ("ECDHE", 18),
+            ("RSA", 10),
+            ("kRSA", 10),
+            ("aRSA", 35),
+            ("aECDSA", 11),
+            ("PSK", 34),
+            ("aPSK", 27),
+            ("kPSK", 11),
+            ("kECDHEPSK", 5),
+            ("kDHEPSK", 11),
+            ("kRSAPSK", 7),
+            ("ARIA", 0),
+            ("SUITEB128", 0),
+        ];
+        for (word, count) in counts {
+            let found = ROWS.iter().filter(|row| alias(word, row)).count();
+            assert_eq!(found, count, "{word}");
+        }
+    }
 
     #[test]
     fn every_library_suite_has_one_row() {

@@ -2022,10 +2022,26 @@ pub fn time_text(time: &Time, format: DateFormat) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        CertOpt, Form, GeneralName, Shape, distribution_points, edi_party_name, general_name_text,
-        integer_decimal, ip_text, name_constraints,
+        CertOpt, Form, GeneralName, Shape, crl_number, distribution_points, edi_party_name,
+        general_name_text, integer_decimal, integer_hex, ip_text, name_constraints,
     };
     use oxi_ssl::asn1::Tag;
+
+    // As the oracle prints a CRL number: in decimal up to 128 bits, in hex
+    // past them; and an entry's serial number in hex, `00` for zero.
+    #[test]
+    fn crl_numbers_and_serials_print_as_the_oracles() {
+        let mut wide = vec![0x7f];
+        wide.extend([0xff; 15]);
+        assert_eq!(crl_number(&wide), "170141183460469231731687303715884105727");
+        let mut wider = vec![0x01];
+        wider.extend([0; 16]);
+        assert_eq!(crl_number(&wider), "0x0100000000000000000000000000000000");
+        assert_eq!(crl_number(&[0x04]), "4");
+        assert_eq!(integer_hex(&[0]), b"00");
+        assert_eq!(integer_hex(&[0x01, 0x00]), b"0100");
+        assert_eq!(integer_hex(&[0xff]), b"-01");
+    }
 
     // As the oracle's -certopt and -reqopt read a list: words in any case,
     // values after `:` ignored, and a list with an empty item or value

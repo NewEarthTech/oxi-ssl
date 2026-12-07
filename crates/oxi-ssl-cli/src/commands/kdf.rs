@@ -1,11 +1,12 @@
 //! `kdf`: derive a key with a key derivation function (openssl-kdf(1)).
 //!
-//! As the oracle orders it: the KDF is looked up by name; every `-kdfopt`, then `-cipher`, `-digest` and `-mac`, is read as
-//! one of the KDF's parameters (`params`); the parameters are set,
-//! where a repeated name, an unknown digest, MAC or mode, or a value out of
-//! the KDF's range fails as `KDF parameter error`; the output opens;
-//! `-keylen` is required; and the key is derived, which fails as `EVP_KDF_derive failed` when an
-//! input is missing or the derivation refuses its inputs. The key prints
+//! As the oracle orders it: the KDF is looked up by name; every `-kdfopt`,
+//! `-cipher`, `-digest` and `-mac` is read, in the order given, as one of
+//! the KDF's parameters (`params`); the parameters are set, where a
+//! repeated name, an unknown digest, MAC or mode, or a value out of the
+//! KDF's range fails as `KDF parameter error`; the output opens; `-keylen`
+//! is required; and the key is derived, which fails as `EVP_KDF_derive
+//! failed` when an input is missing or the derivation refuses its inputs. The key prints
 //! as uppercase hex pairs joined by colons, then a blank line, or as bytes
 //! with `-binary`.
 //!
@@ -87,10 +88,7 @@ const SPEC: Spec = Spec {
 #[derive(Debug, Default)]
 struct KdfRequest<'a> {
     name: &'a [u8],
-    kdfopts: Vec<&'a [u8]>,
-    cipher: Option<&'a [u8]>,
-    digest: Option<&'a [u8]>,
-    mac: Option<&'a [u8]>,
+    options: params::Options<'a>,
     keylen: Option<usize>,
     out: Option<&'a [u8]>,
     binary: bool,
@@ -284,10 +282,10 @@ fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<KdfRequest<'a>, u8>
         };
         let value = value.unwrap_or_default();
         match opt {
-            "kdfopt" => request.kdfopts.push(value),
-            "cipher" => request.cipher = Some(value),
-            "digest" => request.digest = Some(value),
-            "mac" => request.mac = Some(value),
+            "kdfopt" => request.options.text(value),
+            "cipher" => request.options.named("cipher", value),
+            "digest" => request.options.named("digest", value),
+            "mac" => request.options.named("mac", value),
             "keylen" => {
                 // The table checked that it is a positive 32-bit number.
                 let keylen = integer(value).map_err(|error| fail(&error, io))?;
@@ -320,19 +318,10 @@ fn derive(request: &KdfRequest<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
         say!(io.stderr, "kdf: Use -help for summary.");
         return Err(1);
     };
-    let options: Vec<Zeroizing<Vec<u8>>> = request
-        .kdfopts
-        .iter()
-        .map(|option| Zeroizing::new(option.to_vec()))
-        .collect();
-    let texts = super::mac::texts(
-        &options,
-        &[
-            ("cipher", request.cipher),
-            ("digest", request.digest),
-            ("mac", request.mac),
-        ],
-    );
+    let texts = request
+        .options
+        .texts(false, &mut io.stdin)
+        .map_err(|_| 1u8)?;
     let mut given = Vec::with_capacity(texts.len());
     for text in &texts {
         match params::from_text(text, kind.settable()) {
@@ -564,10 +553,9 @@ impl Setup {
                 let info = octets("info").unwrap_or_default();
                 match given.text("mode").map_or(Some(HkdfMode::Both), hkdf_mode)? {
                     HkdfMode::Both => hkdf::derive_dyn(digest, salt, key, info, out).ok(),
-                    HkdfMode::Extract => {
-                        (out.len() == digest.output_len()).then_some(())?;
-                        hkdf::extract_dyn(digest, salt, key, out).ok()
-                    }
+                    // The pseudorandom key is the digest's length; the
+                    // library refuses any other.
+                    HkdfMode::Extract => hkdf::extract_dyn(digest, salt, key, out).ok(),
                     HkdfMode::Expand => hkdf::expand_dyn(digest, key, info, out).ok(),
                 }
             }
@@ -598,8 +586,11 @@ impl Setup {
                     r: u32::try_from(number("r", u64::from(defaults.r))?).ok()?,
                     p: u32::try_from(number("p", u64::from(defaults.p))?).ok()?,
                 };
-                let mut limits = scrypt::Limits::default();
-                limits.max_memory = number("maxmem_bytes", limits.max_memory)?;
+                let oracle_limits = scrypt::Limits::default();
+                let limits = scrypt::Limits {
+                    max_memory: number("maxmem_bytes", oracle_limits.max_memory)?,
+                    ..oracle_limits
+                };
                 scrypt::derive(pass, salt, &params, &limits, out).ok()
             }
             KdfKind::Lib(Kdf::Sskdf) => {
