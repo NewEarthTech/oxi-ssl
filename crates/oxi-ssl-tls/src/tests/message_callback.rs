@@ -368,7 +368,7 @@ impl Observed {
 fn every_handshake_shape_mirrors_on_the_other_side() {
     type Build = fn(ClientConfigBuilder) -> ClientConfigBuilder;
     type BuildServer = fn(ServerConfigBuilder) -> ServerConfigBuilder;
-    let cases: [(&str, Build, BuildServer); 6] = [
+    let cases: [(&str, Build, BuildServer); 8] = [
         ("TLS 1.3", |c| c, |s| s),
         (
             "HelloRetryRequest",
@@ -394,6 +394,19 @@ fn every_handshake_shape_mirrors_on_the_other_side() {
             |c| c.record_size_limit(64),
             |s| s.record_size_limit(64),
         ),
+        (
+            "TLS 1.3, stapled",
+            |c| c.status_request(true),
+            |s| s.ocsp_stapler(super::stapling::Fixed::new(&[Some(b"\x30\x00")])),
+        ),
+        (
+            "TLS 1.2, stapled",
+            |c| {
+                c.protocol_versions(&[ProtocolVersion::Tls12])
+                    .status_request(true)
+            },
+            |s| s.ocsp_stapler(super::stapling::Fixed::new(&[Some(b"\x30\x00")])),
+        ),
     ];
     for (index, (case, client, server)) in cases.into_iter().enumerate() {
         let (seen, c, s) = observed(client, server);
@@ -403,6 +416,51 @@ fn every_handshake_shape_mirrors_on_the_other_side() {
         converse(&mut client, &mut server, &mut wire);
         check_mirror(&seen, &wire, case);
     }
+}
+
+#[test]
+fn a_tls12_certificate_status_is_reported_between_the_certificate_and_the_key_exchange() {
+    // Each message in a record of its own, as both oracles' servers send
+    // them and print them (docs/research/cli-s-client-server.md).
+    let (seen, c, s) = observed(
+        |c| {
+            c.protocol_versions(&[ProtocolVersion::Tls12])
+                .status_request(true)
+        },
+        |s| s.ocsp_stapler(super::stapling::Fixed::new(&[Some(b"\x30\x00")])),
+    );
+    let (mut client, mut server, _) = connect(pair_with(p256_key(63), c, s), 630);
+    let mut wire = Wire::default();
+    converse(&mut client, &mut server, &mut wire);
+    let received: Vec<String> = seen
+        .client
+        .lines()
+        .into_iter()
+        .filter(|line| line.starts_with('<'))
+        .take(10)
+        .collect();
+    assert_eq!(
+        received,
+        [
+            "< 0303 header 22",
+            "< 0303 handshake 2",
+            "< 0303 header 22",
+            "< 0303 handshake 11",
+            "< 0303 header 22",
+            "< 0303 handshake 22",
+            "< 0303 header 22",
+            "< 0303 handshake 12",
+            "< 0303 header 22",
+            "< 0303 handshake 14",
+        ]
+    );
+    let status = seen
+        .client
+        .of(Direction::Received)
+        .into_iter()
+        .find(|report| report.kind == MessageKind::Handshake && report.bytes[0] == 22)
+        .expect("the CertificateStatus");
+    assert_eq!(status.bytes, [22, 0, 0, 6, 1, 0, 0, 2, 0x30, 0]);
 }
 
 #[test]

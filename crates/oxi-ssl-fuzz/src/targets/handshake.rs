@@ -94,6 +94,7 @@ impl CertificateVerifier for AcceptAll {
         &self,
         _end_entity: &Certificate,
         _intermediates: &[Certificate],
+        _ocsp_responses: &[Option<Vec<u8>>],
         _server_name: Option<&str>,
         _now: UnixTime,
     ) -> Result<(), Error> {

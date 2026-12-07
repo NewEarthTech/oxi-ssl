@@ -43,9 +43,9 @@ use crate::config::{CertifiedKey, ClientAuth};
 use crate::connection::{Context, Phase};
 use crate::extension::{
     self, ALPN, EC_POINT_FORMATS, ENCRYPT_THEN_MAC, EXTENDED_MASTER_SECRET, Extensions,
-    RENEGOTIATION_INFO, SERVER_NAME, SESSION_TICKET, SIGNATURE_ALGORITHMS, SUPPORTED_GROUPS,
-    read_empty, read_group_list, read_protocols, read_scheme_list, read_server_name,
-    write_protocols,
+    RENEGOTIATION_INFO, SERVER_NAME, SESSION_TICKET, SIGNATURE_ALGORITHMS, STATUS_REQUEST,
+    SUPPORTED_GROUPS, read_empty, read_group_list, read_protocols, read_scheme_list,
+    read_server_name, read_status_request, write_protocols,
 };
 use crate::group::KeyShare;
 use crate::message::{CertificateVerify, ClientHello, encode, encode_finished, kind};
@@ -55,8 +55,8 @@ use crate::tls12::dhe;
 use crate::tls12::key_exchange::{Premaster, decrypt_premaster, psk_premaster};
 use crate::tls12::message::{
     ClientKeyExchange, DhParams, ECDSA_SIGN, NewSessionTicket12, PskServerKeyExchange, RSA_SIGN,
-    decode_certificate, encode_certificate, encode_certificate_request, encode_ecdh_params,
-    encode_server_hello_done, encode_server_key_exchange, offers_uncompressed,
+    decode_certificate, encode_certificate, encode_certificate_request, encode_certificate_status,
+    encode_ecdh_params, encode_server_hello_done, encode_server_key_exchange, offers_uncompressed,
     read_renegotiation_info,
 };
 use crate::tls12::prf::{FinishedLabel, MasterSecret};
@@ -94,6 +94,8 @@ struct ClientOffer<'h> {
     /// The client's `session_ticket` extension, when the server takes
     /// tickets: empty to ask for one, or the ticket.
     ticket: Option<&'h [u8]>,
+    /// Whether the client asks for an OCSP response (RFC 6066 §8).
+    status_request: bool,
 }
 
 impl<'h> ClientOffer<'h> {
@@ -156,6 +158,11 @@ impl<'h> ClientOffer<'h> {
         let ticket = extensions
             .get(SESSION_TICKET)
             .filter(|_| config.ticket_openers().is_some());
+        let status_request = extensions
+            .get(STATUS_REQUEST)
+            .map(read_status_request)
+            .transpose()?
+            .unwrap_or(false);
         Ok(Self {
             suites,
             secure_renegotiation,
@@ -167,6 +174,7 @@ impl<'h> ClientOffer<'h> {
             extended_master_secret: offered_ems && config.extended_master_secret(),
             encrypt_then_mac,
             ticket,
+            status_request,
         })
     }
 }
@@ -455,6 +463,22 @@ fn full_handshake(
         Issue::None
     };
 
+    let certified = match plan {
+        Plan::Ecdhe((certified, _), _) | Plan::Dhe((certified, _), _) => Some(certified),
+        Plan::Rsa(index) | Plan::RsaPsk(index) => chosen.candidates.get(index),
+        Plan::Psk | Plan::EcdhePsk(_) | Plan::DhePsk(_) => None,
+    };
+    // The end-entity certificate's OCSP response, which the ServerHello
+    // announces only when there is one, as OpenSSL's server does.
+    let stapled = match certified {
+        Some(certified) if offer.status_request => config
+            .ocsp_responses(certified.chain())
+            .into_iter()
+            .next()
+            .flatten(),
+        _ => None,
+    };
+
     let server_random = server_random(&config, cx)?;
     let ecc = kx.uses_ecdhe() || suite.authentication() == Tls12Authentication::Ecdsa;
     let mut answered: Vec<(u16, Vec<u8>)> = Vec::new();
@@ -469,6 +493,9 @@ fn full_handshake(
     }
     if issue == Issue::Ticket {
         answered.push((SESSION_TICKET, Vec::new()));
+    }
+    if stapled.is_some() {
+        answered.push((STATUS_REQUEST, Vec::new()));
     }
     if encrypt_then_mac {
         answered.push((ENCRYPT_THEN_MAC, Vec::new()));
@@ -498,14 +525,12 @@ fn full_handshake(
         issue,
     };
     core.send(&server_hello, cx)?;
-    let certified = match plan {
-        Plan::Ecdhe((certified, _), _) | Plan::Dhe((certified, _), _) => Some(certified),
-        Plan::Rsa(index) | Plan::RsaPsk(index) => chosen.candidates.get(index),
-        Plan::Psk | Plan::EcdhePsk(_) | Plan::DhePsk(_) => None,
-    };
     if let Some(certified) = certified {
         let certificate = encode_certificate(certified.chain().iter().map(Certificate::to_der))?;
         core.send(&certificate, cx)?;
+    }
+    if let Some(response) = &stapled {
+        core.send(&encode_certificate_status(response)?, cx)?;
     }
     let hint = config.psk_identity_hint();
     let (exchange, scheme, group) = match plan {
@@ -886,7 +911,7 @@ impl WaitClientCertificate {
             return Err(Error::UnsupportedCertificate);
         }
         self.verifier
-            .verify(end_entity, intermediates, None, cx.now)?;
+            .verify(end_entity, intermediates, &[], None, cx.now)?;
         self.exchange.core.messages.extend_from_slice(encoded);
         self.exchange.client = Some(ClientIdentity {
             chain,

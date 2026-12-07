@@ -27,6 +27,8 @@ pub(crate) mod kind {
     pub(crate) const CERTIFICATE_REQUEST: u8 = 13;
     /// TLS 1.2's ServerHelloDone (RFC 5246 §7.4.5).
     pub(crate) const SERVER_HELLO_DONE: u8 = 14;
+    /// TLS 1.2's CertificateStatus (RFC 6066 §8).
+    pub(crate) const CERTIFICATE_STATUS: u8 = 22;
     pub(crate) const CERTIFICATE_VERIFY: u8 = 15;
     /// TLS 1.2's ClientKeyExchange (RFC 5246 §7.4.7).
     pub(crate) const CLIENT_KEY_EXCHANGE: u8 = 16;
@@ -245,17 +247,30 @@ impl<'a> CertificateMessage<'a> {
 }
 
 /// Writes a Certificate message with `context`, empty but in
-/// post-handshake authentication, and no extensions on any entry.
+/// post-handshake authentication. The entry of the certificate at index
+/// `i` carries `status_request` with `ocsp[i]`'s OCSP response when there
+/// is one (§4.4.2.1), and every other entry no extension.
+///
+/// # Errors
+///
+/// [`Error::InvalidConfig`] for a response that does not fit an extension.
 pub(crate) fn encode_certificate<'c>(
     context: &[u8],
     chain: impl IntoIterator<Item = &'c [u8]>,
+    ocsp: &[Option<Vec<u8>>],
 ) -> Result<Vec<u8>, Error> {
     encode(kind::CERTIFICATE, |w| {
         w.vec8(|w| w.bytes(context));
         w.vec24(|w| {
-            for der in chain {
+            for (index, der) in chain.into_iter().enumerate() {
                 w.vec24(|w| w.bytes(der));
-                w.vec16(|_| {});
+                w.vec16(|w| {
+                    if let Some(Some(response)) = ocsp.get(index) {
+                        crate::extension::write(w, crate::extension::STATUS_REQUEST, |w| {
+                            crate::extension::write_certificate_status(w, response);
+                        });
+                    }
+                });
             }
         });
     })
@@ -438,14 +453,41 @@ mod tests {
 
     #[test]
     fn certificates_round_trip_and_an_empty_entry_is_refused() {
-        let message = encode_certificate(&[], [&b"one"[..], b"two"]).expect("encodes");
+        let message = encode_certificate(&[], [&b"one"[..], b"two"], &[]).expect("encodes");
         let decoded = CertificateMessage::decode(&message[4..]).expect("decodes");
         let entries: Vec<&[u8]> = decoded.entries.iter().map(|e| e.cert_data).collect();
         assert_eq!(entries, [&b"one"[..], b"two"]);
+        assert!(
+            decoded
+                .entries
+                .iter()
+                .all(|e| e.extensions.last().is_none())
+        );
         let empty_entry = [0, 0, 0, 5, 0, 0, 0, 0, 0];
         assert_eq!(
             CertificateMessage::decode(&empty_entry).err(),
             Some(Error::DecodeError)
+        );
+    }
+
+    #[test]
+    fn an_entry_staples_its_own_response_and_one_too_long_does_not_encode() {
+        let ocsp = [None, Some(alloc::vec![0x30, 3, 1, 2, 3])];
+        let message = encode_certificate(&[], [&b"one"[..], b"two"], &ocsp).expect("encodes");
+        let decoded = CertificateMessage::decode(&message[4..]).expect("decodes");
+        assert_eq!(decoded.entries[0].extensions.get(5), None);
+        assert_eq!(
+            decoded.entries[1].extensions.get(5),
+            Some(&[1, 0, 0, 5, 0x30, 3, 1, 2, 3][..])
+        );
+        // The largest response an entry's extension block holds, and one
+        // byte more.
+        let fits = [Some(alloc::vec![0; 0xffff - 8])];
+        assert!(encode_certificate(&[], [&b"one"[..]], &fits).is_ok());
+        let over = [Some(alloc::vec![0; 0xffff - 7])];
+        assert_eq!(
+            encode_certificate(&[], [&b"one"[..]], &over).err(),
+            Some(Error::InvalidConfig)
         );
     }
 

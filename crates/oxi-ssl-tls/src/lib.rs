@@ -62,7 +62,11 @@
 //!   goes in with [`Connection::send_early_data`]; a server that takes it
 //!   refuses a replayed ClientHello through an [`AntiReplay`] record.
 //! - Post-handshake client authentication (§4.7.2), certificate choice by
-//!   `server_name` (RFC 6066), and `record_size_limit` (RFC 8449).
+//!   `server_name` (RFC 6066), `record_size_limit` (RFC 8449), and OCSP
+//!   stapling (RFC 6066 §8): a client asks with `status_request` and
+//!   hands the responses to its verifier and its caller unread, and a
+//!   server staples what its [`OcspStapler`] gives it, in TLS 1.3's
+//!   CertificateEntry or TLS 1.2's CertificateStatus.
 //!
 //! # Examples
 //!
@@ -126,7 +130,7 @@ mod transcript;
 pub use alert::{Alert, AlertDescription, AlertLevel};
 pub use config::{
     CertificateVerifier, CertifiedKey, ClientAuth, ClientConfig, ClientConfigBuilder, ExternalPsk,
-    KeyLog, PathVerifier, ServerConfig, ServerConfigBuilder, UnixTime,
+    KeyLog, OcspStapler, PathVerifier, ServerConfig, ServerConfigBuilder, UnixTime,
 };
 pub use connection::{Connection, EarlyData};
 pub use deframer::{Deframer, MessageReader, Received, RecordReader};

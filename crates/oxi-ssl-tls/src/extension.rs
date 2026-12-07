@@ -58,6 +58,8 @@ const NST: u8 = 64;
 const TLS12_ONLY: u8 = CH;
 
 pub(crate) const SERVER_NAME: u16 = 0;
+/// `status_request` (RFC 6066 §8).
+pub(crate) const STATUS_REQUEST: u16 = 5;
 pub(crate) const SUPPORTED_GROUPS: u16 = 10;
 pub(crate) const EC_POINT_FORMATS: u16 = 11;
 pub(crate) const SIGNATURE_ALGORITHMS: u16 = 13;
@@ -586,10 +588,68 @@ pub(crate) fn write_server_name(writer: &mut Writer, host: &[u8]) {
     });
 }
 
+/// `ocsp(1)`, the `CertificateStatusType` of RFC 6066 §8.
+const STATUS_TYPE_OCSP: u8 = 1;
+
+/// The longest TLS 1.2 CertificateStatus body a client takes: 16 KiB, at
+/// which both oracles' clients refuse the message as too large
+/// (docs/research/tls12-oracle.md). In TLS 1.3 the response travels in an
+/// extension, which its two-byte length bounds.
+pub(crate) const MAX_CERTIFICATE_STATUS_LEN: usize = 1 << 14;
+
+/// Writes a ClientHello's `status_request` as OpenSSL's client sends it:
+/// OCSP, with no responder IDs and no request extensions (RFC 6066 §8).
+pub(crate) fn write_status_request(writer: &mut Writer) {
+    write(writer, STATUS_REQUEST, |w| {
+        w.u8(STATUS_TYPE_OCSP);
+        w.vec16(|_| {});
+        w.vec16(|_| {});
+    });
+}
+
+/// Reads a ClientHello's `status_request` (RFC 6066 §8): whether it asks
+/// for an OCSP response. Each `ResponderID` and the request extensions
+/// must parse; a status type other than OCSP is not refused, only not
+/// answered.
+pub(crate) fn read_status_request(data: &[u8]) -> Result<bool, Error> {
+    let mut reader = Reader::new(data);
+    if reader.u8()? != STATUS_TYPE_OCSP {
+        return Ok(false);
+    }
+    let mut responders = Reader::new(reader.vec16(0, 0xffff)?);
+    while !responders.is_empty() {
+        responders.vec16(1, 0xffff)?;
+    }
+    reader.vec16(0, 0xffff)?;
+    reader.finish()?;
+    Ok(true)
+}
+
+/// Reads a `CertificateStatus` (RFC 6066 §8): the body of TLS 1.2's
+/// message and of TLS 1.3's `status_request` in a CertificateEntry (RFC
+/// 9846 §4.4.2.1). It holds an OCSP response's DER, which this crate hands
+/// to its caller unread.
+pub(crate) fn read_certificate_status(data: &[u8]) -> Result<&[u8], Error> {
+    let mut reader = Reader::new(data);
+    if reader.u8()? != STATUS_TYPE_OCSP {
+        return Err(Error::DecodeError);
+    }
+    let response = reader.vec24(1, 0xff_ffff)?;
+    reader.finish()?;
+    Ok(response)
+}
+
+/// Writes a `CertificateStatus` holding `response`.
+pub(crate) fn write_certificate_status(writer: &mut Writer, response: &[u8]) {
+    writer.u8(STATUS_TYPE_OCSP);
+    writer.vec24(|w| w.bytes(response));
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
-        Carrier, Extensions, REGISTRY, read_client_shares, read_protocols, read_server_name,
+        Carrier, Extensions, REGISTRY, read_certificate_status, read_client_shares, read_protocols,
+        read_server_name, read_status_request,
     };
     use crate::Error;
 
@@ -668,5 +728,40 @@ mod tests {
         assert_eq!(read_protocols(&[0, 1, 0]).err(), Some(Error::DecodeError));
         let sni = [0, 6, 0, 0, 3, b'a', b'.', b'b'];
         assert_eq!(read_server_name(&sni), Ok(Some(&b"a.b"[..])));
+    }
+
+    #[test]
+    fn status_requests_and_certificate_statuses_read_strictly() {
+        assert_eq!(read_status_request(&[1, 0, 0, 0, 0]), Ok(true));
+        // One ResponderID of two bytes, and one byte of extensions.
+        assert_eq!(
+            read_status_request(&[1, 0, 4, 0, 2, 7, 7, 0, 1, 9]),
+            Ok(true)
+        );
+        assert_eq!(read_status_request(&[2, 0, 0]), Ok(false));
+        for bad in [
+            &[1, 0, 0, 0][..],
+            &[1, 0, 2, 0, 0, 0, 0],
+            &[1, 0, 0, 0, 0, 0],
+            &[],
+        ] {
+            assert_eq!(read_status_request(bad), Err(Error::DecodeError), "{bad:?}");
+        }
+        assert_eq!(
+            read_certificate_status(&[1, 0, 0, 2, 0x30, 0]),
+            Ok(&[0x30, 0][..])
+        );
+        for bad in [
+            &[2, 0, 0, 2, 0x30, 0][..],
+            &[1, 0, 0, 0],
+            &[1, 0, 0, 3, 0x30, 0],
+            &[1, 0, 0, 1, 0x30, 0],
+        ] {
+            assert_eq!(
+                read_certificate_status(bad),
+                Err(Error::DecodeError),
+                "{bad:?}"
+            );
+        }
     }
 }

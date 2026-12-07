@@ -97,6 +97,10 @@ pub(crate) struct Session {
     /// The peer's chain, end-entity first, shared with every ticket and
     /// TLS 1.2 session made from this connection.
     pub(crate) peer_certificates: Arc<[Certificate]>,
+    /// On a client that asked, the OCSP responses the server stapled: one
+    /// entry per certificate of a TLS 1.3 chain, the end-entity's alone in
+    /// TLS 1.2.
+    pub(crate) ocsp_responses: Vec<Option<Vec<u8>>>,
     pub(crate) alpn: Option<Vec<u8>>,
     pub(crate) server_name: Option<String>,
     pub(crate) hello_retried: bool,
@@ -1032,6 +1036,19 @@ impl Connection {
         &self.session.peer_certificates
     }
 
+    /// On a client that asked for them
+    /// ([`ClientConfigBuilder::status_request`](crate::ClientConfigBuilder::status_request)),
+    /// the DER of the OCSP responses the server stapled, unread: one entry
+    /// per certificate of [`peer_certificates`](Self::peer_certificates),
+    /// end-entity first, `Some` where a response came. In TLS 1.3 any
+    /// certificate's entry may carry one (RFC 9846 §4.4.2.1); in TLS 1.2
+    /// only the end-entity certificate has one, from the CertificateStatus
+    /// (RFC 6066 §8). Empty when the server stapled nothing, and after a
+    /// resumption.
+    pub fn ocsp_responses(&self) -> &[Option<Vec<u8>>] {
+        &self.session.ocsp_responses
+    }
+
     /// The ALPN protocol the server selected, if any.
     pub fn alpn_protocol(&self) -> Option<&[u8]> {
         self.session.alpn.as_deref()
@@ -1478,7 +1495,8 @@ impl Connection {
                 .map(|scheme| (certified, scheme))
         });
         let chain = certified.map_or(&[][..], |(certified, _)| certified.chain());
-        let message = encode_certificate(request.context, chain.iter().map(Certificate::to_der))?;
+        let message =
+            encode_certificate(request.context, chain.iter().map(Certificate::to_der), &[])?;
         self.writer.handshake(&message);
         transcript.add(&message);
         if let Some((certified, scheme)) = certified {
@@ -1548,7 +1566,7 @@ impl Connection {
                         let key = end_entity
                             .public_key()
                             .map_err(|_| Error::UnsupportedCertificate)?;
-                        verifier.verify(end_entity, intermediates, None, now)?;
+                        verifier.verify(end_entity, intermediates, &[], None, now)?;
                         AuthStage::CertificateVerify {
                             chain,
                             key: Box::new(key),

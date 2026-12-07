@@ -930,13 +930,13 @@ fn early_data_without_a_pre_shared_key_is_passed_over() {
 }
 
 /// `msg_type` with `body` as a whole handshake message.
-fn message(msg_type: u8, body: &[u8]) -> Vec<u8> {
+pub(crate) fn message(msg_type: u8, body: &[u8]) -> Vec<u8> {
     crate::message::encode(msg_type, |w| w.bytes(body)).expect("encodes")
 }
 
 /// Rewrites the server's encrypted flight with `change`, for a client of
 /// `pair`.
-fn server_flight_refused(
+pub(crate) fn server_flight_refused(
     pair: Pair,
     change: impl FnOnce(&mut Vec<Vec<u8>>),
 ) -> (Error, AlertDescription) {
@@ -1017,7 +1017,7 @@ fn a_server_certificate_with_a_context_no_entries_or_unoffered_extensions_is_ref
     );
     let empty = server_flight_refused(single_group(NamedGroup::X25519), |messages| {
         messages[1] =
-            crate::message::encode_certificate(&[], core::iter::empty()).expect("encodes");
+            crate::message::encode_certificate(&[], core::iter::empty(), &[]).expect("encodes");
     });
     assert_eq!(empty, (Error::DecodeError, AlertDescription::DecodeError));
     // status_request may sit in a Certificate entry, but the client did not

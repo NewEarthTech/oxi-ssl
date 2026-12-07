@@ -44,10 +44,10 @@ use crate::connection::{
 use crate::extension::{
     self, ALPN, COOKIE, EARLY_DATA, Extensions, KEY_SHARE, KeyShareEntry, OfferedPsks,
     POST_HANDSHAKE_AUTH, PRE_SHARED_KEY, PSK_KEY_EXCHANGE_MODES, PskModes, RECORD_SIZE_LIMIT,
-    SERVER_NAME, SIGNATURE_ALGORITHMS, SUPPORTED_GROUPS, SUPPORTED_VERSIONS, TLS12, TLS13,
-    offers_tls13, read_client_shares, read_cookie, read_empty, read_group_list, read_offered_psks,
-    read_protocols, read_psk_modes, read_record_size_limit, read_scheme_list, read_server_name,
-    read_supported_versions, write_protocols,
+    SERVER_NAME, SIGNATURE_ALGORITHMS, STATUS_REQUEST, SUPPORTED_GROUPS, SUPPORTED_VERSIONS, TLS12,
+    TLS13, offers_tls13, read_client_shares, read_cookie, read_empty, read_group_list,
+    read_offered_psks, read_protocols, read_psk_modes, read_record_size_limit, read_scheme_list,
+    read_server_name, read_status_request, read_supported_versions, write_protocols,
 };
 use crate::group;
 use crate::message::{
@@ -146,6 +146,8 @@ struct Choice<'h> {
     post_handshake_auth: bool,
     /// The client's `record_size_limit`.
     record_size_limit: Option<u16>,
+    /// Whether the client asks for OCSP responses (RFC 6066 §8).
+    status_request: bool,
 }
 
 /// The pre-shared key the server took from a ClientHello's offer.
@@ -510,7 +512,11 @@ impl WaitClientHello {
             send(cx, &mut transcript, &request);
         }
         if let Some((certified, scheme, _)) = certificate {
-            send_certificate(cx, &mut transcript, certified, scheme)?;
+            let ocsp = match choice.status_request {
+                true => config.ocsp_responses(certified.chain()),
+                false => Vec::new(),
+            };
+            send_certificate(cx, &mut transcript, certified, &ocsp, scheme)?;
         }
         let verify_data = server_finished.verify_data(&transcript.hash()?)?;
         send(
@@ -652,14 +658,16 @@ fn send(cx: &mut Context<'_>, transcript: &mut Transcript, message: &[u8]) {
     transcript.add(message);
 }
 
-/// Sends the server's Certificate and CertificateVerify.
+/// Sends the server's Certificate, with the OCSP responses `ocsp` staples
+/// to its entries, and its CertificateVerify.
 fn send_certificate(
     cx: &mut Context<'_>,
     transcript: &mut Transcript,
     certified: &CertifiedKey,
+    ocsp: &[Option<Vec<u8>>],
     scheme: SignatureScheme,
 ) -> Result<(), Error> {
-    let message = encode_certificate(&[], certified.chain().iter().map(Certificate::to_der))?;
+    let message = encode_certificate(&[], certified.chain().iter().map(Certificate::to_der), ocsp)?;
     send(cx, transcript, &message);
     let content = certificate_verify_content(Signer::Server, transcript.hash()?.as_bytes());
     let signature = scheme.sign(certified.key(), &content, cx.rng)?;
@@ -902,6 +910,11 @@ fn choose<'h>(
         .get(RECORD_SIZE_LIMIT)
         .map(read_record_size_limit)
         .transpose()?;
+    let status_request = extensions
+        .get(STATUS_REQUEST)
+        .map(read_status_request)
+        .transpose()?
+        .unwrap_or(false);
     Ok(Choice {
         suite,
         group,
@@ -913,6 +926,7 @@ fn choose<'h>(
         early_data: early_data.is_some(),
         post_handshake_auth: post_handshake_auth.is_some(),
         record_size_limit,
+        status_request,
     })
 }
 
@@ -1057,7 +1071,7 @@ impl WaitClientCertificate {
             .public_key()
             .map_err(|_| Error::UnsupportedCertificate)?;
         self.verifier
-            .verify(end_entity, intermediates, None, cx.now)?;
+            .verify(end_entity, intermediates, &[], None, cx.now)?;
         self.finish.transcript.add(encoded);
         Ok(server_phase(WaitClientCertificateVerify {
             finish: self.finish,
