@@ -11389,6 +11389,422 @@
       "digest": "53f9c9da49ce5cfe348916646d8e834a47bc79095c238808cdbd226edd6c659e",
       "wild": []
     },
+    "ocsp-build-cert-digests": {
+      "digest": "6d9c98f4b940c1ac780f9ca65101d5550f60686c12e859f69833aade0618102e",
+      "wild": []
+    },
+    "ocsp-build-resign-reqin": {
+      "digest": "78cbced47c4298136306d4e1549cd25109b23b1613041eefdc199401ef168486",
+      "wild": []
+    },
+    "ocsp-build-serial": {
+      "digest": "93459f9cc91093b7eb4d9642f2b2b36a781475163523e5e5ea610fab58a4b701",
+      "wild": []
+    },
+    "ocsp-build-signed": {
+      "digest": "ca5daf6597a6665839bc41a9af12a530534fd50d847fe10de24ba880d7ad74bd",
+      "wild": []
+    },
+    "ocsp-build-signed-no-certs": {
+      "digest": "eaaec3c97fd163c3529f895652436f7a42b7825f376c520e3e838c714a9c2023",
+      "wild": []
+    },
+    "ocsp-build-signed-other": {
+      "digest": "2fb2dae71617aea510957c3402fa6ade935cde15b6d2043bb283ffa6ba5380ac",
+      "wild": []
+    },
+    "ocsp-build-two-issuers": {
+      "digest": "0c753670cfb3c040e0b7b290655f85da946323b02f80a6f8fe810a38fbb03d9f",
+      "wild": []
+    },
+    "ocsp-index-bad-date": {
+      "digest": "9de8810c215ed2183716b225ffd1bb47b944e9ffac5e4fae718f307028476c39",
+      "wild": []
+    },
+    "ocsp-index-bad-line": {
+      "digest": "153ada6c4026145c55d0f00969fb9ca95a061d02919968235bedb5f26e0691c8",
+      "wild": []
+    },
+    "ocsp-index-blank-line": {
+      "digest": "0d0206b8a25f532d6d1e40be9d96ce8664a15478f3c1a4c50ac02b5a470277c0",
+      "wild": []
+    },
+    "ocsp-index-ca-missing": {
+      "digest": "7edf7c87f449469af0f49867d8ee497e3c195e912f120a52952748e53ca28603",
+      "wild": []
+    },
+    "ocsp-index-name-twice": {
+      "digest": "54f7dfa4e0dde8d99b05fbd461c2bc3493b56e1d6169865c022753e064a329ee",
+      "wild": []
+    },
+    "ocsp-index-no-ca": {
+      "digest": "b98bf0b53ac5d78467ef0cc5d622d210b550bdc6e0d754fa0822fd2e5e7098bb",
+      "wild": []
+    },
+    "ocsp-index-no-request": {
+      "digest": "1958e21259a8ae412f96f7545891424c5f68c8e507942f465b8b4b54da883050",
+      "wild": []
+    },
+    "ocsp-index-no-rkey": {
+      "digest": "879cc8d3b6e467d365d32eebda5d4b3940cdee4c5a14af90ab8a2fe245cf81b0",
+      "wild": []
+    },
+    "ocsp-index-rkey-missing": {
+      "digest": "f93ea6bb920b18a8bd5e356b1cf495778e0fcfddde9c58a4d5dbadfb79789063",
+      "wild": []
+    },
+    "ocsp-index-rmd-eddsa": {
+      "digest": "83144c67a98181c6e718e9867f6bcd580b6cd58d52929404db05b4922c6ccef4",
+      "wild": []
+    },
+    "ocsp-index-rother-missing": {
+      "digest": "4f9bbcc92a2a6aa0798053bfadbdf04bfee56a8b12270f02a1554d48c586872f",
+      "wild": []
+    },
+    "ocsp-index-rsigner-missing": {
+      "digest": "79a5f37fdfd559f6d1c298931a7a35b747dcf8a41873d340aec5489d7de11fb2",
+      "wild": []
+    },
+    "ocsp-index-rsigopt-bogus": {
+      "digest": "52ad9f27a65b4231f558e0805248df4ad16037fa60b5e9c661ae3a89394a745c",
+      "wild": []
+    },
+    "ocsp-index-rsigopt-eddsa": {
+      "digest": "8fbf931cc584c7c346d07e69e8f051b5ef9e0dde22c5a1512d30a65f81815886",
+      "wild": []
+    },
+    "ocsp-index-twice": {
+      "digest": "e23125ca884ea1d88e41d72d49c4796a9ed42f844588322c6b1dc3a28c15fafb",
+      "wild": []
+    },
+    "ocsp-index-wrong-key": {
+      "digest": "b9675c54380554e36de3840e0b84c3d16df1eb50f98cb2a12ef7f5387fddc1ce",
+      "wild": []
+    },
+    "ocsp-refuse-cafile-missing": {
+      "digest": "e188d7bcefd47d2cc5cc96cd3ac27e535cb7b7b3fa2d8212673b8ac0b342843b",
+      "wild": []
+    },
+    "ocsp-refuse-cert-before-issuer": {
+      "digest": "901de5cf94efc948322c720329e523a0aeb175374cbb1b31f88a14825950975c",
+      "wild": []
+    },
+    "ocsp-refuse-cert-missing": {
+      "digest": "4de4a7cbbdd20b743f9de2a75a6a3ca5147e85342b7a2953484f60d125037993",
+      "wild": []
+    },
+    "ocsp-refuse-extra": {
+      "digest": "64600232d4773d2fcf382b565b495096e1056f682de7a151cc0ded7939d7cd5c",
+      "wild": []
+    },
+    "ocsp-refuse-flag-value": {
+      "digest": "02ebac5ee40810ded52c2b8e1bc7a95ac9f61fdb5e99b58006da685912be6eb2",
+      "wild": []
+    },
+    "ocsp-refuse-header": {
+      "digest": "1a6f052178e0d606d987aaa8e13e4656b26a725fb24607a13808b9eeed0150a1",
+      "wild": []
+    },
+    "ocsp-refuse-host-alone": {
+      "digest": "f8f7755e24fbe244fa2aa5f78413cffb0f5f1ebd1664be1154b3be138cf8d608",
+      "wild": []
+    },
+    "ocsp-refuse-issuer-key": {
+      "digest": "c572efe72d5b364e0ba604c622cc603d69a088902247b6fa399752b13f768c5f",
+      "wild": []
+    },
+    "ocsp-refuse-issuer-missing": {
+      "digest": "8b6e82eabe49dd73d38fe17afcfb075759c21951a906e438b43340bb3d004d39",
+      "wild": []
+    },
+    "ocsp-refuse-issuer-only": {
+      "digest": "c178636b437a59e231fb6130a35fa1584f6af29e3d87962b749c7f30adea6367",
+      "wild": []
+    },
+    "ocsp-refuse-no-work": {
+      "digest": "9475f36511863f08c80a9863ecb74fae7c6327da2c0d22db0fcce5d8a96a8d98",
+      "wild": []
+    },
+    "ocsp-refuse-port-alone": {
+      "digest": "6e6907f2fb5b09acfa5104f4ac0b26792328e4fbf2d214d508151518736690d8",
+      "wild": []
+    },
+    "ocsp-refuse-rcid": {
+      "digest": "d31fc767f2f61748651ac463a1306d3c47273d7bd2b4406e8588bb362caa29e4",
+      "wild": []
+    },
+    "ocsp-refuse-reqin-garbage": {
+      "digest": "17090394928b0fefa175871fac740e73e3334ef8a2bf84053262d3d17e7d0109",
+      "wild": []
+    },
+    "ocsp-refuse-reqin-missing": {
+      "digest": "2fe6ee87d8e3dcda8431c3fde81a84a81addd2904439006830b494b777ba927b",
+      "wild": []
+    },
+    "ocsp-refuse-respin-garbage": {
+      "digest": "05587bef7aad36f4d7b64248e49e3e728c5136157bcb4647089d20506b893a5c",
+      "wild": []
+    },
+    "ocsp-refuse-respin-missing": {
+      "digest": "cedd5bd8b9e01402215b0e12054f7f08b12c73d7b65481c8212d966deb51ace6",
+      "wild": []
+    },
+    "ocsp-refuse-rmd": {
+      "digest": "3f14d49cf423dde2daffb57835d90425077cb02583b1f5f57b5e5fc7116da99b",
+      "wild": []
+    },
+    "ocsp-refuse-serial-abc": {
+      "digest": "eba3f487942d23eb01fd96e96708e31dbdb3d7bc7e308ff053437339284fbdf3",
+      "wild": []
+    },
+    "ocsp-refuse-serial-before-issuer": {
+      "digest": "e29d4cb2b6a5ae870e898b162afe815e9f23a072cd296e0923ed728a65e1dda4",
+      "wild": []
+    },
+    "ocsp-refuse-serial-empty": {
+      "digest": "f274357e516bf73ed967230dfb95093c62b2de5e161b3a52bb87c149803eb632",
+      "wild": []
+    },
+    "ocsp-refuse-shake": {
+      "digest": "cb054cad3f8496eb2d5f9da8fdf59581aba01faeebe78db0ec981f7e1ed954e8",
+      "wild": []
+    },
+    "ocsp-refuse-signer-missing": {
+      "digest": "26d6f177eea1ab4f8b5a7e753db5a1e57b1bfb718fc7d6f474f4a654ba93f948",
+      "wild": []
+    },
+    "ocsp-refuse-signer-no-key": {
+      "digest": "888cd9fb401753dcde49412f1916cb43f18e6cd3c62440a5edba3b683bec07e3",
+      "wild": []
+    },
+    "ocsp-refuse-signer-wrong-key": {
+      "digest": "1c415df970e99664e19c52b2ca65e912abe8dc9282da55602ecb511df9724859",
+      "wild": []
+    },
+    "ocsp-refuse-status-age": {
+      "digest": "96644e1396362f42222d0683645b8f96a6ae346eec4dd8911a5f6a5d61a11815",
+      "wild": []
+    },
+    "ocsp-refuse-status-age-range": {
+      "digest": "58e257e11add38a9ad87dd8c113d17bf1871407b00332e4508483e2240f4312c",
+      "wild": []
+    },
+    "ocsp-refuse-timeout": {
+      "digest": "d675c9e3e99825fe5f64e9ea7e8e7e28f2f762bcdbdad1ea5243c34c9f0167a9",
+      "wild": []
+    },
+    "ocsp-refuse-unknown": {
+      "digest": "9878d11246929d0009e928e34f740eaa77cc1f0282c6da767b17f7aeea42430d",
+      "wild": []
+    },
+    "ocsp-refuse-url-alone": {
+      "digest": "3597bb193ebe7d40593bb1835693d009a7bd4744c1a2180b53dbdfbd53ba3985",
+      "wild": []
+    },
+    "ocsp-refuse-url-case": {
+      "digest": "1ea45b5082c2a3b3ac38d1f67b470a15851955ced973f1508e47cde1bf1f18c8",
+      "wild": []
+    },
+    "ocsp-refuse-url-port": {
+      "digest": "a87dea38a8be1b8b55265900ec6d4ec4e5ff00636f990a6665aa3a9ea31f2d6e",
+      "wild": []
+    },
+    "ocsp-refuse-url-scheme": {
+      "digest": "7e231e306f6ae4bb6d8ddc577891757f3792ae12212ed2004eb9155f0496a6ff",
+      "wild": []
+    },
+    "ocsp-refuse-vafile-missing": {
+      "digest": "b1b1e3c91771055bd92c0da8e31512629a0aa2e2fe20b950692a22930abae19c",
+      "wild": []
+    },
+    "ocsp-refuse-validity-period": {
+      "digest": "7e6f3932a40a74c78775900be2e20eea9416de4ffb51cd01a79334c70218269d",
+      "wild": []
+    },
+    "ocsp-reqout-copy": {
+      "digest": "bf5a688521b4274f1e2866925b5fdc5734fa01b9219775a6f2fd32c47efecbf3",
+      "wild": []
+    },
+    "ocsp-respout-copy": {
+      "digest": "f3997b05b90b5ab110c0e4bca3b636615760243e2b985cc8afa136f9965d634c",
+      "wild": []
+    },
+    "ocsp-text-both": {
+      "digest": "0dabe108068bf4936d0ce06ebca2bb7afe7bdb02d35718e41bd1c859bc3180e8",
+      "wild": []
+    },
+    "ocsp-text-request-sha512": {
+      "digest": "38db75099ec5a99b2409100265d5e6ad9e1f0045893658cbdccb5a08eccc45ed",
+      "wild": []
+    },
+    "ocsp-text-request-signed": {
+      "digest": "69b193d5b34e43e849407582628ff4ba5b4070bd2500879ba279d7915105644d",
+      "wild": []
+    },
+    "ocsp-text-request-signed-other": {
+      "digest": "ae3ef350e1a81921fdb0930318a05df1dc6fb9dcced0bd41d973854e68074f25",
+      "wild": []
+    },
+    "ocsp-text-response": {
+      "digest": "4ac98fdc1eda98439a199816a756ebf0dd8afe8d5875c13e34533ce991c3fa39",
+      "wild": []
+    },
+    "ocsp-text-response-all": {
+      "digest": "91b7ece2d331841d6c9aab1a7ce9f53a66907cddcb691a8e90bd3fd854cb02c9",
+      "wild": []
+    },
+    "ocsp-verify-all": {
+      "digest": "a4c1393b2a8338e7e91eb901c727a80054b2cdc74c9bfc72ade58af2f0983bfb",
+      "wild": []
+    },
+    "ocsp-verify-anyeku": {
+      "digest": "f08953faded96af99000f216885a823f3fd8ab0f75ff091be4bcbc1cc26673e5",
+      "wild": []
+    },
+    "ocsp-verify-bad-signature": {
+      "digest": "99da439837f88e2681a46bf78a3f7988f714ab6a9cc4bfe8ed78f41f0ce394ed",
+      "wild": []
+    },
+    "ocsp-verify-bad-signature-no-signature-verify": {
+      "digest": "c5d8e8a66d975eddf4e7ec0ecf0392956fdcf2ed65419b2e751ad2ab987673b3",
+      "wild": []
+    },
+    "ocsp-verify-ca": {
+      "digest": "5c39b1df3e87b4acb5844e2cb5110da81308266174896437474fc6583f5061a7",
+      "wild": []
+    },
+    "ocsp-verify-ca-attime": {
+      "digest": "25bed907e9471ebe46d32788ac43e67fa91678216ae902692432959da9e3cfbd",
+      "wild": []
+    },
+    "ocsp-verify-ca-no-intern": {
+      "digest": "b95902ab4d68dd016f612623972334f6327f4addb7fea2ccf5a58a77cc4ae021",
+      "wild": []
+    },
+    "ocsp-verify-ca-nonce-missing": {
+      "digest": "dc05548412bb8cdcef88173da6a43640d353523b7990b52af7d1d6675007bbf0",
+      "wild": []
+    },
+    "ocsp-verify-ca-noverify": {
+      "digest": "06a717391bf04e941dfc9f0461d7978245b6341da356896d044ed3363c7132db",
+      "wild": []
+    },
+    "ocsp-verify-ca-other-root": {
+      "digest": "a02a9febf78f35bb104be6bec1f3e886cd0709c3e00a4d0099f7e755d98d7acc",
+      "wild": []
+    },
+    "ocsp-verify-certid-no-params": {
+      "digest": "0c81b08d55381cbad0092738ae84bdca8f5b723813a53c488e969c47577a50f8",
+      "wild": []
+    },
+    "ocsp-verify-critical-false": {
+      "digest": "ba6cb24d15d643fdbbec1489e371f1304d90c65ee4e31358789ff2eebf967baa",
+      "wild": []
+    },
+    "ocsp-verify-deleg": {
+      "digest": "f82c15445cbd0308fb8b27e32df304b9c8299e3964c51f737380c2fc0cf302fa",
+      "wild": []
+    },
+    "ocsp-verify-deleg-key": {
+      "digest": "44af939e786bdeb00f80d2902f6b10c848959f097dd05f490facc2445db67b49",
+      "wild": []
+    },
+    "ocsp-verify-deleg-nocerts": {
+      "digest": "4fc5ab273755f837cd64cfd56f3b71055be7aa8b9eb59cb7b6b64a0d5bf83b7e",
+      "wild": []
+    },
+    "ocsp-verify-deleg-nocerts-vafile": {
+      "digest": "98c872de92efd2e8752725a0d27abcab3501515a17fc0d2c548ab24e8efff0ae",
+      "wild": []
+    },
+    "ocsp-verify-deleg-nocerts-verify-other": {
+      "digest": "5f775dfe839871dfbcfd8555b284fc273af7833e9095edeaa51fc175fa36cba7",
+      "wild": []
+    },
+    "ocsp-verify-family-ed25519": {
+      "digest": "9fb2d1de1b8a3d27843d61bcece693705209ebb18a645e734af682df822a52c2",
+      "wild": []
+    },
+    "ocsp-verify-family-ml-dsa-44": {
+      "digest": "d82c4c140dfea64870aa9d3909de711602c8eb63ac07f5fd5aefba7f1649c4e1",
+      "wild": []
+    },
+    "ocsp-verify-ndays": {
+      "digest": "ffe875f334b4252b6a4099b61194dbf0c83b67e27ba61177bd7ae35b06a2fbbd",
+      "wild": []
+    },
+    "ocsp-verify-no-cert-verify": {
+      "digest": "013453d9931346b1fee4fb6005471bd640fd7651016e47092aa9f513208f3639",
+      "wild": []
+    },
+    "ocsp-verify-nocheck": {
+      "digest": "ffdfe5d18572e10b1de37dbd16560ccade748d18e27e7e505989ac0cff603da5",
+      "wild": []
+    },
+    "ocsp-verify-noeku": {
+      "digest": "98d838cf5c1b0d0cbf77b282edd33da119d20860f92d4192948f21e910b8e9d8",
+      "wild": []
+    },
+    "ocsp-verify-noeku-no-cert-checks": {
+      "digest": "196906102b117c1647d806a6f87f9ccea0197d65f1d0adacc5eef2315a1669fc",
+      "wild": []
+    },
+    "ocsp-verify-nonce-mismatch": {
+      "digest": "6e6f3aca05e7bae7790c490872fa1f3498acc0287587af859843f62ba655087a",
+      "wild": []
+    },
+    "ocsp-verify-nonce-warning": {
+      "digest": "a70e3aff64d420dc89a203b505a84a63649154e49a0964e3eea78f63a7073149",
+      "wild": []
+    },
+    "ocsp-verify-other": {
+      "digest": "471241ecd9cca720ac4725deb33c00e2e5111e1856d5db03e6b1745d79512f7c",
+      "wild": []
+    },
+    "ocsp-verify-other-trusted": {
+      "digest": "8d6902f46b0e171de4f638bfd001f8b853a0d6eee600aa0e613330e33f6ccd52",
+      "wild": []
+    },
+    "ocsp-verify-out": {
+      "digest": "f59bb53b55ddbb5556cce963a4fb530c5fd9986db5cdd935130eeed02f36df3c",
+      "wild": []
+    },
+    "ocsp-verify-purpose": {
+      "digest": "b4fa14afa66b5a0b827e4d36cfd541519bd5352fe33c8c90c8552a32d50899c7",
+      "wild": []
+    },
+    "ocsp-verify-rcid256": {
+      "digest": "ba16340b9b33b37c535f9eab7322603d7997cc4d83c1a85d50f4bc244d57f2fb",
+      "wild": []
+    },
+    "ocsp-verify-reason-7": {
+      "digest": "b35c82e94a17f385f46863d53312ec36bc467937e2d6ba4d40a5cba9dbfbe500",
+      "wild": []
+    },
+    "ocsp-verify-sha256": {
+      "digest": "c6edee1fb1956d9a6fe4c3d8a8ecf5e42c3d4eda6294be408fe38f6d488454bb",
+      "wild": []
+    },
+    "ocsp-verify-status-00": {
+      "digest": "65ad358ab61f721aa9d01690990d4eba807486dc25c2d80e1bccde1625e79a1c",
+      "wild": []
+    },
+    "ocsp-verify-status-01": {
+      "digest": "fad66394c6f5e858dd6546c20320a30ab3f3c028a9749e7df983c65743f7fb47",
+      "wild": []
+    },
+    "ocsp-verify-status-01-ignore-err": {
+      "digest": "c8218904519376867d1b4735e46ac7ee4c39e6fc8123acea1fa993146b4a8001",
+      "wild": []
+    },
+    "ocsp-verify-status-04": {
+      "digest": "2773acde8fb0ca515ebf448a694bbfc6636f8ba2f04508e81b07924db3274791",
+      "wild": []
+    },
+    "ocsp-verify-trust-other": {
+      "digest": "b50dd79ea0c97f3a792f5ad0b85ac88b5edbc54181d9177d51bcc881f4800a21",
+      "wild": []
+    },
     "pkcs7-cms-label": {
       "digest": "9dd90dfc3139d6d1c554624972992a1f980ddb07ed67223cb6205b1584230467",
       "wild": []

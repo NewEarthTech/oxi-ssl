@@ -1,0 +1,4 @@
+ocsp/certs/leaf16.pem: ERROR: No Status found.
+ocsp/certs/leaf17.pem: ERROR: No Status found.
+ocsp/certs/leaf18.pem: ERROR: No Status found.
+[..]

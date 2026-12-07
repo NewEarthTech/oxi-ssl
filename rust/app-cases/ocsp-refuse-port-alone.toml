@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["ocsp", "-port", "1"]
+status.code = 1
+fs.sandbox = true

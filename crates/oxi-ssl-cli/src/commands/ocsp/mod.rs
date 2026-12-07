@@ -918,7 +918,7 @@ impl ResponderFiles {
     /// Reads the index again when its file changed, for `-multi`.
     fn reload(&mut self) {
         if let Ok(bytes) = std::fs::read(opts::path(&self.index_file))
-            && let Some(index) = Index::parse(&bytes)
+            && let Ok(index) = Index::parse(&bytes)
         {
             self.index = index;
         }
@@ -974,20 +974,23 @@ impl Settings<'_> {
     }
 }
 
-/// An `-index` file, or the oracle's message.
+/// An `-index` file, or the oracle's messages.
 fn load_index(file: &[u8], io: &mut Io<'_>) -> Result<Index, Stop> {
-    std::fs::read(opts::path(file))
-        .ok()
-        .and_then(|bytes| Index::parse(&bytes))
-        .ok_or_else(|| {
-            say!(
-                io.stderr,
-                "Problem with index file: ",
-                file,
-                " (could not load/parse file)"
-            );
-            Stop(1)
-        })
+    let parsed = std::fs::read(opts::path(file))
+        .map_err(|_| None)
+        .and_then(|bytes| Index::parse(&bytes).map_err(|error| error.line()));
+    parsed.map_err(|line| {
+        if let Some(line) = line {
+            say!(io.stderr, line);
+        }
+        say!(
+            io.stderr,
+            "Problem with index file: ",
+            file,
+            " (could not load/parse file)"
+        );
+        Stop(1)
+    })
 }
 
 /// The first certificate of `file`, named `what` in the messages.

@@ -5286,3 +5286,107 @@
 {"name": "cms-encrypt-recip-before-encrypt", "args": ["cms", "-recip", "cms/certs/RSA.pem", "-encrypt", "-in", "cms/msg.txt"]}
 {"name": "cms-verify-retcode-signer-not-found", "args": ["cms", "-verify", "-inform", "DER", "-in", "cms/sign/ED25519/nocerts.der", "-CAfile", "cms/certs/ca.pem", "-verify_retcode"]}
 {"name": "cms-verify-retcode-not-signed", "args": ["cms", "-verify", "-inform", "DER", "-in", "cms/other/data.der", "-CAfile", "cms/certs/ca.pem", "-verify_retcode"]}
+{"name": "ocsp-verify-ca", "args": ["ocsp", "-respin", "ocsp/responses/ca.der", "-CAfile", "ocsp/certs/ca.pem", "-issuer", "ocsp/certs/ca.pem", "-cert", "ocsp/certs/leaf16.pem", "-cert", "ocsp/certs/leaf17.pem", "-cert", "ocsp/certs/leaf18.pem", "-no_nonce"]}
+{"name": "ocsp-verify-ca-other-root", "args": ["ocsp", "-respin", "ocsp/responses/ca.der", "-CAfile", "ocsp/certs/ca2.pem", "-issuer", "ocsp/certs/ca.pem", "-cert", "ocsp/certs/leaf16.pem", "-cert", "ocsp/certs/leaf17.pem", "-cert", "ocsp/certs/leaf18.pem", "-no_nonce"]}
+{"name": "ocsp-verify-ca-noverify", "args": ["ocsp", "-respin", "ocsp/responses/ca.der", "-noverify", "-issuer", "ocsp/certs/ca.pem", "-cert", "ocsp/certs/leaf16.pem", "-cert", "ocsp/certs/leaf17.pem", "-cert", "ocsp/certs/leaf18.pem", "-no_nonce"]}
+{"name": "ocsp-verify-ca-attime", "args": ["ocsp", "-respin", "ocsp/responses/ca.der", "-CAfile", "ocsp/certs/ca.pem", "-issuer", "ocsp/certs/ca.pem", "-cert", "ocsp/certs/leaf16.pem", "-cert", "ocsp/certs/leaf17.pem", "-cert", "ocsp/certs/leaf18.pem", "-no_nonce", "-attime", "1735689600"]}
+{"name": "ocsp-verify-ca-no-intern", "args": ["ocsp", "-respin", "ocsp/responses/ca.der", "-CAfile", "ocsp/certs/ca.pem", "-issuer", "ocsp/certs/ca.pem", "-cert", "ocsp/certs/leaf16.pem", "-cert", "ocsp/certs/leaf17.pem", "-cert", "ocsp/certs/leaf18.pem", "-no_nonce", "-no_intern"]}
+{"name": "ocsp-verify-ca-nonce-missing", "args": ["ocsp", "-respin", "ocsp/responses/ca-nonce.der", "-CAfile", "ocsp/certs/ca.pem", "-issuer", "ocsp/certs/ca.pem", "-cert", "ocsp/certs/leaf16.pem", "-cert", "ocsp/certs/leaf17.pem", "-cert", "ocsp/certs/leaf18.pem", "-no_nonce"]}
+{"name": "ocsp-verify-ndays", "args": ["ocsp", "-respin", "ocsp/responses/ndays.der", "-CAfile", "ocsp/certs/ca.pem", "-issuer", "ocsp/certs/ca.pem", "-cert", "ocsp/certs/leaf16.pem", "-cert", "ocsp/certs/leaf17.pem", "-cert", "ocsp/certs/leaf18.pem", "-no_nonce"]}
+{"name": "ocsp-verify-all", "args": ["ocsp", "-respin", "ocsp/responses/all.der", "-CAfile", "ocsp/certs/ca.pem", "-issuer", "ocsp/certs/ca.pem", "-serial", "16", "-serial", "17", "-serial", "32", "-serial", "33", "-serial", "34", "-serial", "35", "-serial", "36", "-serial", "37", "-serial", "38", "-serial", "39", "-serial", "40", "-serial", "41", "-serial", "42", "-serial", "43", "-serial", "44", "-serial", "45", "-serial", "80", "-no_nonce"]}
+{"name": "ocsp-verify-deleg", "args": ["ocsp", "-respin", "ocsp/responses/deleg.der", "-CAfile", "ocsp/certs/ca.pem", "-issuer", "ocsp/certs/ca.pem", "-cert", "ocsp/certs/leaf16.pem", "-cert", "ocsp/certs/leaf17.pem", "-cert", "ocsp/certs/leaf18.pem", "-no_nonce"]}
+{"name": "ocsp-verify-deleg-key", "args": ["ocsp", "-respin", "ocsp/responses/deleg-key.der", "-CAfile", "ocsp/certs/ca.pem", "-issuer", "ocsp/certs/ca.pem", "-cert", "ocsp/certs/leaf16.pem", "-cert", "ocsp/certs/leaf17.pem", "-cert", "ocsp/certs/leaf18.pem", "-no_nonce"]}
+{"name": "ocsp-verify-deleg-nocerts", "args": ["ocsp", "-respin", "ocsp/responses/deleg-nocerts.der", "-CAfile", "ocsp/certs/ca.pem", "-issuer", "ocsp/certs/ca.pem", "-cert", "ocsp/certs/leaf16.pem", "-cert", "ocsp/certs/leaf17.pem", "-cert", "ocsp/certs/leaf18.pem", "-no_nonce"]}
+{"name": "ocsp-verify-deleg-nocerts-verify-other", "args": ["ocsp", "-respin", "ocsp/responses/deleg-nocerts.der", "-CAfile", "ocsp/certs/ca.pem", "-issuer", "ocsp/certs/ca.pem", "-cert", "ocsp/certs/leaf16.pem", "-cert", "ocsp/certs/leaf17.pem", "-cert", "ocsp/certs/leaf18.pem", "-no_nonce", "-verify_other", "ocsp/certs/resp-ED25519.pem"]}
+{"name": "ocsp-verify-deleg-nocerts-vafile", "args": ["ocsp", "-respin", "ocsp/responses/deleg-nocerts.der", "-CAfile", "ocsp/certs/ca.pem", "-issuer", "ocsp/certs/ca.pem", "-cert", "ocsp/certs/leaf16.pem", "-cert", "ocsp/certs/leaf17.pem", "-cert", "ocsp/certs/leaf18.pem", "-no_nonce", "-VAfile", "ocsp/certs/resp-ED25519.pem"]}
+{"name": "ocsp-verify-noeku", "args": ["ocsp", "-respin", "ocsp/responses/noeku.der", "-CAfile", "ocsp/certs/ca.pem", "-issuer", "ocsp/certs/ca.pem", "-cert", "ocsp/certs/leaf16.pem", "-cert", "ocsp/certs/leaf17.pem", "-cert", "ocsp/certs/leaf18.pem", "-no_nonce"]}
+{"name": "ocsp-verify-noeku-no-cert-checks", "args": ["ocsp", "-respin", "ocsp/responses/noeku.der", "-CAfile", "ocsp/certs/ca.pem", "-issuer", "ocsp/certs/ca.pem", "-cert", "ocsp/certs/leaf16.pem", "-cert", "ocsp/certs/leaf17.pem", "-cert", "ocsp/certs/leaf18.pem", "-no_nonce", "-no_cert_checks"]}
+{"name": "ocsp-verify-anyeku", "args": ["ocsp", "-respin", "ocsp/responses/anyeku.der", "-CAfile", "ocsp/certs/ca.pem", "-issuer", "ocsp/certs/ca.pem", "-cert", "ocsp/certs/leaf16.pem", "-cert", "ocsp/certs/leaf17.pem", "-cert", "ocsp/certs/leaf18.pem", "-no_nonce"]}
+{"name": "ocsp-verify-nocheck", "args": ["ocsp", "-respin", "ocsp/responses/nocheck.der", "-CAfile", "ocsp/certs/ca.pem", "-issuer", "ocsp/certs/ca.pem", "-cert", "ocsp/certs/leaf16.pem", "-cert", "ocsp/certs/leaf17.pem", "-cert", "ocsp/certs/leaf18.pem", "-no_nonce"]}
+{"name": "ocsp-verify-other", "args": ["ocsp", "-respin", "ocsp/responses/other.der", "-CAfile", "ocsp/certs/ca.pem", "-issuer", "ocsp/certs/ca.pem", "-cert", "ocsp/certs/leaf16.pem", "-cert", "ocsp/certs/leaf17.pem", "-cert", "ocsp/certs/leaf18.pem", "-no_nonce"]}
+{"name": "ocsp-verify-other-trusted", "args": ["ocsp", "-respin", "ocsp/responses/other.der", "-CAfile", "ocsp/certs/ca-bundle.pem", "-issuer", "ocsp/certs/ca.pem", "-cert", "ocsp/certs/leaf16.pem", "-cert", "ocsp/certs/leaf17.pem", "-cert", "ocsp/certs/leaf18.pem", "-no_nonce"]}
+{"name": "ocsp-verify-rcid256", "args": ["ocsp", "-respin", "ocsp/responses/rcid256.der", "-CAfile", "ocsp/certs/ca.pem", "-issuer", "ocsp/certs/ca.pem", "-cert", "ocsp/certs/leaf16.pem", "-cert", "ocsp/certs/leaf17.pem", "-cert", "ocsp/certs/leaf18.pem", "-no_nonce"]}
+{"name": "ocsp-verify-sha256", "args": ["ocsp", "-respin", "ocsp/responses/sha256.der", "-CAfile", "ocsp/certs/ca.pem", "-sha256", "-issuer", "ocsp/certs/ca.pem", "-cert", "ocsp/certs/leaf16.pem", "-cert", "ocsp/certs/leaf17.pem", "-cert", "ocsp/certs/leaf18.pem", "-no_nonce"]}
+{"name": "ocsp-verify-family-ed25519", "args": ["ocsp", "-respin", "ocsp/responses/family/ED25519.der", "-CAfile", "ocsp/certs/ca.pem", "-issuer", "ocsp/certs/ca.pem", "-cert", "ocsp/certs/leaf16.pem", "-cert", "ocsp/certs/leaf17.pem", "-cert", "ocsp/certs/leaf18.pem", "-no_nonce"]}
+{"name": "ocsp-verify-family-ml-dsa-44", "args": ["ocsp", "-respin", "ocsp/responses/family/ML-DSA-44.der", "-CAfile", "ocsp/certs/ca.pem", "-issuer", "ocsp/certs/ca.pem", "-cert", "ocsp/certs/leaf16.pem", "-cert", "ocsp/certs/leaf17.pem", "-cert", "ocsp/certs/leaf18.pem", "-no_nonce"]}
+{"name": "ocsp-verify-bad-signature", "args": ["ocsp", "-respin", "ocsp/responses/../crafted/bad-signature.der", "-CAfile", "ocsp/certs/ca.pem", "-issuer", "ocsp/certs/ca.pem", "-cert", "ocsp/certs/leaf16.pem", "-cert", "ocsp/certs/leaf17.pem", "-cert", "ocsp/certs/leaf18.pem", "-no_nonce"]}
+{"name": "ocsp-verify-bad-signature-no-signature-verify", "args": ["ocsp", "-respin", "ocsp/responses/../crafted/bad-signature.der", "-CAfile", "ocsp/certs/ca.pem", "-issuer", "ocsp/certs/ca.pem", "-cert", "ocsp/certs/leaf16.pem", "-cert", "ocsp/certs/leaf17.pem", "-cert", "ocsp/certs/leaf18.pem", "-no_nonce", "-no_signature_verify"]}
+{"name": "ocsp-verify-reason-7", "args": ["ocsp", "-respin", "ocsp/responses/../crafted/revoked-reason-7.der", "-CAfile", "ocsp/certs/ca.pem", "-issuer", "ocsp/certs/ca.pem", "-cert", "ocsp/certs/leaf16.pem", "-cert", "ocsp/certs/leaf17.pem", "-cert", "ocsp/certs/leaf18.pem", "-no_nonce"]}
+{"name": "ocsp-verify-certid-no-params", "args": ["ocsp", "-respin", "ocsp/responses/../crafted/certid-no-params.der", "-CAfile", "ocsp/certs/ca.pem", "-issuer", "ocsp/certs/ca.pem", "-cert", "ocsp/certs/leaf16.pem", "-cert", "ocsp/certs/leaf17.pem", "-cert", "ocsp/certs/leaf18.pem", "-no_nonce"]}
+{"name": "ocsp-verify-critical-false", "args": ["ocsp", "-respin", "ocsp/responses/../crafted/critical-false-signed-der.der", "-CAfile", "ocsp/certs/ca.pem", "-issuer", "ocsp/certs/ca.pem", "-cert", "ocsp/certs/leaf16.pem", "-cert", "ocsp/certs/leaf17.pem", "-cert", "ocsp/certs/leaf18.pem", "-no_nonce"]}
+{"name": "ocsp-verify-purpose", "args": ["ocsp", "-respin", "ocsp/responses/ca.der", "-CAfile", "ocsp/certs/ca.pem", "-issuer", "ocsp/certs/ca.pem", "-cert", "ocsp/certs/leaf16.pem", "-cert", "ocsp/certs/leaf17.pem", "-cert", "ocsp/certs/leaf18.pem", "-no_nonce", "-purpose", "sslserver"]}
+{"name": "ocsp-verify-no-cert-verify", "args": ["ocsp", "-respin", "ocsp/responses/ca.der", "-CAfile", "ocsp/certs/ca2.pem", "-issuer", "ocsp/certs/ca.pem", "-cert", "ocsp/certs/leaf16.pem", "-cert", "ocsp/certs/leaf17.pem", "-cert", "ocsp/certs/leaf18.pem", "-no_nonce", "-no_cert_verify"]}
+{"name": "ocsp-verify-trust-other", "args": ["ocsp", "-respin", "ocsp/responses/deleg.der", "-CAfile", "ocsp/certs/ca2.pem", "-issuer", "ocsp/certs/ca.pem", "-cert", "ocsp/certs/leaf16.pem", "-cert", "ocsp/certs/leaf17.pem", "-cert", "ocsp/certs/leaf18.pem", "-no_nonce", "-verify_other", "ocsp/certs/resp-ED25519.pem", "-trust_other"]}
+{"name": "ocsp-verify-nonce-mismatch", "args": ["ocsp", "-reqin", "ocsp/requests/plain.der", "-respin", "ocsp/responses/ca.der", "-CAfile", "ocsp/certs/ca.pem"]}
+{"name": "ocsp-verify-nonce-warning", "args": ["ocsp", "-reqin", "ocsp/requests/plain.der", "-respin", "ocsp/responses/ca-no-nonce.der", "-CAfile", "ocsp/certs/ca.pem", "-issuer", "ocsp/certs/ca.pem", "-cert", "ocsp/certs/leaf16.pem"]}
+{"name": "ocsp-verify-status-01", "args": ["ocsp", "-respin", "ocsp/responses/status/01.der", "-CAfile", "ocsp/certs/ca.pem"]}
+{"name": "ocsp-verify-status-04", "args": ["ocsp", "-respin", "ocsp/responses/status/04.der", "-noverify"]}
+{"name": "ocsp-verify-status-00", "args": ["ocsp", "-respin", "ocsp/responses/status/00.der", "-resp_text", "-noverify"]}
+{"name": "ocsp-verify-status-01-ignore-err", "args": ["ocsp", "-respin", "ocsp/responses/status/01.der", "-ignore_err", "-noverify"]}
+{"name": "ocsp-verify-out", "args": ["ocsp", "-respin", "ocsp/responses/ca.der", "-CAfile", "ocsp/certs/ca.pem", "-issuer", "ocsp/certs/ca.pem", "-cert", "ocsp/certs/leaf16.pem", "-cert", "ocsp/certs/leaf17.pem", "-cert", "ocsp/certs/leaf18.pem", "-no_nonce", "-out", "o.txt"]}
+{"name": "ocsp-text-response", "args": ["ocsp", "-respin", "ocsp/responses/ca.der", "-resp_text", "-noverify"]}
+{"name": "ocsp-text-response-all", "args": ["ocsp", "-respin", "ocsp/responses/all.der", "-resp_text", "-noverify"]}
+{"name": "ocsp-text-both", "args": ["ocsp", "-respin", "ocsp/responses/deleg.der", "-reqin", "ocsp/requests/signed.der", "-text", "-noverify"]}
+{"name": "ocsp-text-request-signed", "args": ["ocsp", "-reqin", "ocsp/requests/signed.der", "-req_text"]}
+{"name": "ocsp-text-request-signed-other", "args": ["ocsp", "-reqin", "ocsp/requests/signed-other.der", "-req_text"]}
+{"name": "ocsp-text-request-sha512", "args": ["ocsp", "-reqin", "ocsp/requests/sha512.der", "-req_text"]}
+{"name": "ocsp-respout-copy", "args": ["ocsp", "-respin", "ocsp/responses/ca.der", "-noverify", "-respout", "r.der"]}
+{"name": "ocsp-reqout-copy", "args": ["ocsp", "-reqin", "ocsp/requests/three.der", "-reqout", "q.der"]}
+{"name": "ocsp-build-serial", "args": ["ocsp", "-issuer", "ocsp/certs/ca.pem", "-serial", "16", "-serial", "0x2C", "-serial", "-5", "-no_nonce", "-req_text", "-reqout", "q.der"]}
+{"name": "ocsp-build-cert-digests", "args": ["ocsp", "-issuer", "ocsp/certs/ca.pem", "-sha256", "-cert", "ocsp/certs/leaf16.pem", "-sha512", "-serial", "18", "-sha3-256", "-serial", "19", "-no_nonce", "-req_text"]}
+{"name": "ocsp-build-two-issuers", "args": ["ocsp", "-issuer", "ocsp/certs/ca.pem", "-serial", "16", "-issuer", "ocsp/certs/ca2.pem", "-serial", "17", "-no_nonce", "-reqout", "q.der"]}
+{"name": "ocsp-build-signed", "args": ["ocsp", "-issuer", "ocsp/certs/ca.pem", "-serial", "16", "-no_nonce", "-signer", "ocsp/certs/resp-ED25519.pem", "-signkey", "ocsp/keys/resp-ED25519.pem", "-req_text", "-reqout", "q.der"]}
+{"name": "ocsp-build-signed-other", "args": ["ocsp", "-issuer", "ocsp/certs/ca.pem", "-serial", "16", "-no_nonce", "-signer", "ocsp/certs/resp-ED25519.pem", "-signkey", "ocsp/keys/resp-ED25519.pem", "-sign_other", "ocsp/certs/int.pem", "-reqout", "q.der"]}
+{"name": "ocsp-build-signed-no-certs", "args": ["ocsp", "-issuer", "ocsp/certs/ca.pem", "-serial", "16", "-no_nonce", "-signer", "ocsp/certs/resp-ED25519.pem", "-signkey", "ocsp/keys/resp-ED25519.pem", "-no_certs", "-reqout", "q.der"]}
+{"name": "ocsp-build-resign-reqin", "args": ["ocsp", "-reqin", "ocsp/requests/no-nonce.der", "-signer", "ocsp/certs/resp-ED25519.pem", "-signkey", "ocsp/keys/resp-ED25519.pem", "-reqout", "q.der"]}
+{"name": "ocsp-refuse-no-work", "args": ["ocsp"]}
+{"name": "ocsp-refuse-issuer-only", "args": ["ocsp", "-issuer", "ocsp/certs/ca.pem"]}
+{"name": "ocsp-refuse-cert-before-issuer", "args": ["ocsp", "-cert", "ocsp/certs/leaf16.pem"]}
+{"name": "ocsp-refuse-serial-before-issuer", "args": ["ocsp", "-serial", "16"]}
+{"name": "ocsp-refuse-serial-abc", "args": ["ocsp", "-issuer", "ocsp/certs/ca.pem", "-serial", "abc"]}
+{"name": "ocsp-refuse-serial-empty", "args": ["ocsp", "-issuer", "ocsp/certs/ca.pem", "-serial"]}
+{"name": "ocsp-refuse-issuer-key", "args": ["ocsp", "-issuer", "ocsp/keys/ca.pem"]}
+{"name": "ocsp-refuse-issuer-missing", "args": ["ocsp", "-issuer", "nosuch.pem"]}
+{"name": "ocsp-refuse-cert-missing", "args": ["ocsp", "-issuer", "ocsp/certs/ca.pem", "-cert", "nosuch.pem"]}
+{"name": "ocsp-refuse-shake", "args": ["ocsp", "-issuer", "ocsp/certs/ca.pem", "-shake256", "-serial", "16", "-no_nonce"]}
+{"name": "ocsp-refuse-unknown", "args": ["ocsp", "-issuer", "ocsp/certs/ca.pem", "-nosuch", "-serial", "1"]}
+{"name": "ocsp-refuse-signer-missing", "args": ["ocsp", "-issuer", "ocsp/certs/ca.pem", "-serial", "16", "-no_nonce", "-signer", "nosuch.pem"]}
+{"name": "ocsp-refuse-signer-no-key", "args": ["ocsp", "-issuer", "ocsp/certs/ca.pem", "-serial", "16", "-no_nonce", "-signer", "ocsp/certs/resp-RSA.pem"]}
+{"name": "ocsp-refuse-signer-wrong-key", "args": ["ocsp", "-issuer", "ocsp/certs/ca.pem", "-serial", "16", "-no_nonce", "-signer", "ocsp/certs/resp-RSA.pem", "-signkey", "ocsp/keys/resp-P-256.pem"]}
+{"name": "ocsp-refuse-reqin-missing", "args": ["ocsp", "-reqin", "nosuch.der"]}
+{"name": "ocsp-refuse-reqin-garbage", "args": ["ocsp", "-reqin", "ocsp/certs/ca.pem"]}
+{"name": "ocsp-refuse-respin-missing", "args": ["ocsp", "-respin", "nosuch.der"]}
+{"name": "ocsp-refuse-respin-garbage", "args": ["ocsp", "-respin", "ocsp/certs/ca.pem"]}
+{"name": "ocsp-refuse-cafile-missing", "args": ["ocsp", "-respin", "ocsp/responses/ca.der", "-CAfile", "nosuch.pem"]}
+{"name": "ocsp-refuse-vafile-missing", "args": ["ocsp", "-respin", "ocsp/responses/ca.der", "-VAfile", "nosuch.pem"]}
+{"name": "ocsp-refuse-url-scheme", "args": ["ocsp", "-url", "ftp://x/"]}
+{"name": "ocsp-refuse-url-case", "args": ["ocsp", "-url", "HTTP://x/"]}
+{"name": "ocsp-refuse-url-port", "args": ["ocsp", "-url", "http://x:70000/"]}
+{"name": "ocsp-refuse-url-alone", "args": ["ocsp", "-url", "http://127.0.0.1:1/"]}
+{"name": "ocsp-refuse-host-alone", "args": ["ocsp", "-host", "127.0.0.1:1"]}
+{"name": "ocsp-refuse-port-alone", "args": ["ocsp", "-port", "1"]}
+{"name": "ocsp-refuse-header", "args": ["ocsp", "-issuer", "ocsp/certs/ca.pem", "-serial", "16", "-header", "foo", "-url", "http://127.0.0.1:1/"]}
+{"name": "ocsp-refuse-validity-period", "args": ["ocsp", "-validity_period", "abc", "-respin", "ocsp/responses/ca.der", "-noverify"]}
+{"name": "ocsp-refuse-status-age", "args": ["ocsp", "-status_age", "0", "-respin", "ocsp/responses/ca.der", "-noverify"]}
+{"name": "ocsp-refuse-status-age-range", "args": ["ocsp", "-status_age", "2147483648", "-respin", "ocsp/responses/ca.der", "-noverify"]}
+{"name": "ocsp-refuse-timeout", "args": ["ocsp", "-timeout", "0", "-respin", "ocsp/responses/ca.der", "-noverify"]}
+{"name": "ocsp-refuse-rcid", "args": ["ocsp", "-rcid", "nosuch", "-respin", "ocsp/responses/ca.der", "-noverify"]}
+{"name": "ocsp-refuse-rmd", "args": ["ocsp", "-rmd", "nosuch", "-respin", "ocsp/responses/ca.der", "-noverify"]}
+{"name": "ocsp-refuse-extra", "args": ["ocsp", "-respin", "ocsp/responses/ca.der", "-noverify", "extra"]}
+{"name": "ocsp-refuse-flag-value", "args": ["ocsp", "-noverify=1", "-respin", "ocsp/responses/ca.der"]}
+{"name": "ocsp-index-no-ca", "args": ["ocsp", "-index", "ocsp/index.txt", "-rsigner", "ocsp/certs/ca.pem", "-rkey", "ocsp/keys/ca.pem", "-issuer", "ocsp/certs/ca.pem", "-serial", "16", "-no_nonce"]}
+{"name": "ocsp-index-ca-missing", "args": ["ocsp", "-index", "ocsp/index.txt", "-CA", "nosuch.pem", "-rsigner", "ocsp/certs/ca.pem", "-rkey", "ocsp/keys/ca.pem", "-issuer", "ocsp/certs/ca.pem", "-serial", "16", "-no_nonce"]}
+{"name": "ocsp-index-rsigner-missing", "args": ["ocsp", "-index", "ocsp/index.txt", "-CA", "ocsp/certs/ca.pem", "-rsigner", "nosuch.pem", "-rkey", "ocsp/keys/ca.pem", "-issuer", "ocsp/certs/ca.pem", "-serial", "16", "-no_nonce"]}
+{"name": "ocsp-index-rother-missing", "args": ["ocsp", "-index", "ocsp/index.txt", "-CA", "ocsp/certs/ca.pem", "-rsigner", "ocsp/certs/ca.pem", "-rkey", "ocsp/keys/ca.pem", "-issuer", "ocsp/certs/ca.pem", "-serial", "16", "-no_nonce", "-rother", "nosuch.pem"]}
+{"name": "ocsp-index-rkey-missing", "args": ["ocsp", "-index", "ocsp/index.txt", "-CA", "ocsp/certs/ca.pem", "-rsigner", "ocsp/certs/ca.pem", "-rkey", "nosuch.pem", "-issuer", "ocsp/certs/ca.pem", "-serial", "16", "-no_nonce"]}
+{"name": "ocsp-index-no-rkey", "args": ["ocsp", "-index", "ocsp/index.txt", "-CA", "ocsp/certs/ca.pem", "-rsigner", "ocsp/certs/ca.pem", "-issuer", "ocsp/certs/ca.pem", "-serial", "16", "-no_nonce"]}
+{"name": "ocsp-index-no-request", "args": ["ocsp", "-index", "ocsp/index.txt", "-CA", "ocsp/certs/ca.pem", "-rsigner", "ocsp/certs/ca.pem", "-rkey", "ocsp/keys/ca.pem"]}
+{"name": "ocsp-index-wrong-key", "args": ["ocsp", "-index", "ocsp/index.txt", "-CA", "ocsp/certs/ca.pem", "-rsigner", "ocsp/certs/ca.pem", "-rkey", "ocsp/keys/resp-RSA.pem", "-issuer", "ocsp/certs/ca.pem", "-serial", "16", "-no_nonce"]}
+{"name": "ocsp-index-rmd-eddsa", "args": ["ocsp", "-index", "ocsp/index.txt", "-CA", "ocsp/certs/ca.pem", "-rsigner", "ocsp/certs/ca.pem", "-rkey", "ocsp/keys/ca.pem", "-issuer", "ocsp/certs/ca.pem", "-serial", "16", "-no_nonce", "-rmd", "sha256", "-resp_text"]}
+{"name": "ocsp-index-rsigopt-eddsa", "args": ["ocsp", "-index", "ocsp/index.txt", "-CA", "ocsp/certs/ca.pem", "-rsigner", "ocsp/certs/ca.pem", "-rkey", "ocsp/keys/ca.pem", "-issuer", "ocsp/certs/ca.pem", "-serial", "16", "-no_nonce", "-rsigopt", "nonce-type:1", "-resp_text"]}
+{"name": "ocsp-index-rsigopt-bogus", "args": ["ocsp", "-index", "ocsp/index.txt", "-CA", "ocsp/certs/ca.pem", "-rsigner", "ocsp/certs/resp-P-256.pem", "-rkey", "ocsp/keys/resp-P-256.pem", "-issuer", "ocsp/certs/ca.pem", "-serial", "16", "-no_nonce", "-rsigopt", "bogus:1"]}
+{"name": "ocsp-index-bad-date", "args": ["ocsp", "-index", "bad.txt", "-CA", "ocsp/certs/ca.pem", "-rsigner", "ocsp/certs/ca.pem", "-rkey", "ocsp/keys/ca.pem", "-issuer", "ocsp/certs/ca.pem", "-serial", "16", "-no_nonce", "-resp_text"], "files": {"bad.txt": "R\t360101000000Z\t20260301000000Z\t10\tunknown\t/CN=a\n"}}
+{"name": "ocsp-index-bad-line", "args": ["ocsp", "-index", "bad.txt", "-CA", "ocsp/certs/ca.pem", "-rsigner", "ocsp/certs/ca.pem", "-rkey", "ocsp/keys/ca.pem", "-issuer", "ocsp/certs/ca.pem", "-serial", "16", "-no_nonce"], "files": {"bad.txt": "V\t360101000000Z\t\t10\tunknown\n"}}
+{"name": "ocsp-index-twice", "args": ["ocsp", "-index", "bad.txt", "-CA", "ocsp/certs/ca.pem", "-rsigner", "ocsp/certs/ca.pem", "-rkey", "ocsp/keys/ca.pem", "-issuer", "ocsp/certs/ca.pem", "-serial", "16", "-no_nonce"], "files": {"bad.txt": "V\t360101000000Z\t\t10\tunknown\t/CN=a\nV\t360101000000Z\t\t0010\tunknown\t/CN=b\n"}}
+{"name": "ocsp-index-name-twice", "args": ["ocsp", "-index", "bad.txt", "-CA", "ocsp/certs/ca.pem", "-rsigner", "ocsp/certs/ca.pem", "-rkey", "ocsp/keys/ca.pem", "-issuer", "ocsp/certs/ca.pem", "-serial", "16", "-no_nonce"], "files": {"bad.txt": "# x\nV\t360101000000Z\t\t10\tunknown\t/CN=a\nE\t360101000000Z\t\t11\tunknown\t/CN=a\nV\t360101000000Z\t\t12\tunknown\t/CN=a\n"}}
+{"name": "ocsp-index-blank-line", "args": ["ocsp", "-index", "bad.txt", "-CA", "ocsp/certs/ca.pem", "-rsigner", "ocsp/certs/ca.pem", "-rkey", "ocsp/keys/ca.pem", "-issuer", "ocsp/certs/ca.pem", "-serial", "16", "-no_nonce"], "files": {"bad.txt": "\nV\t360101000000Z\t\t10\tunknown\t/CN=a\n"}}

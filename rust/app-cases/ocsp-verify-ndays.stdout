@@ -1,0 +1,12 @@
+ocsp/certs/leaf16.pem: good
+	This Update: Dec  7 01:02:23 2026 GMT
+	Next Update: Dec  4 01:02:23 2036 GMT
+ocsp/certs/leaf17.pem: revoked
+	This Update: Dec  7 01:02:23 2026 GMT
+	Next Update: Dec  4 01:02:23 2036 GMT
+	Reason: keyCompromise
+	Revocation Time: Mar  1 00:00:00 2026 GMT
+ocsp/certs/leaf18.pem: unknown
+	This Update: Dec  7 01:02:23 2026 GMT
+	Next Update: Dec  4 01:02:23 2036 GMT
+[..]

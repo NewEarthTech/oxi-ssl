@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["ocsp", "-reqin", "ocsp/requests/signed-other.der", "-req_text"]
+status.code = 0
+fs.sandbox = true

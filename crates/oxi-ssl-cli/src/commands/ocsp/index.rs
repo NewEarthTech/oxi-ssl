@@ -14,7 +14,7 @@
 //! ask for, except the very text the oracle writes for a negative number.
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use oxi_ssl::asn1::{DateTime, GeneralizedTime, ObjectIdentifier, Writer};
 use oxi_ssl::ocsp::{CertStatus, RevocationReason, StatusSource, oid};
@@ -37,11 +37,40 @@ pub struct Index {
     entries: BTreeMap<Vec<u8>, Status>,
 }
 
+/// Why an index file did not load.
+#[derive(Debug, PartialEq, Eq)]
+pub enum IndexError {
+    /// A line without six fields.
+    Unreadable,
+    /// Two lines with one serial number, or two valid lines with one
+    /// subject: which index, and the two lines' numbers from 0, comments
+    /// not counted.
+    Clash(&'static str, usize, usize),
+}
+
+impl IndexError {
+    /// The line the oracle prints before `Problem with index file`, if any:
+    /// `Error creating serial number index:(2,FIRST,SECOND)` or `Error
+    /// creating name index:(...)`.
+    pub fn line(&self) -> Option<String> {
+        match self {
+            Self::Unreadable => None,
+            Self::Clash(index, first, second) => {
+                Some(format!("Error creating {index} index:(2,{first},{second})"))
+            }
+        }
+    }
+}
+
 impl Index {
-    /// The index in `bytes`, or `None` when it does not load.
-    pub fn parse(bytes: &[u8]) -> Option<Self> {
-        let mut entries = BTreeMap::new();
-        let mut subjects = BTreeSet::new();
+    /// The index in `bytes`: every line read first, then the serial
+    /// numbers checked for a clash, then the valid lines' subjects.
+    ///
+    /// # Errors
+    ///
+    /// [`IndexError`] when it does not load.
+    pub fn parse(bytes: &[u8]) -> Result<Self, IndexError> {
+        let mut rows = Vec::new();
         let mut lines = bytes.split_inclusive(|&byte| byte == b'\n');
         while let Some(line) = lines.next() {
             let Some(line) = line.strip_suffix(b"\n") else {
@@ -52,21 +81,34 @@ impl Index {
             }
             let fields: Vec<&[u8]> = line.split(|&byte| byte == b'\t').collect();
             let [status, _expiry, revocation, serial, _file, subject] = fields[..] else {
-                return None;
+                return Err(IndexError::Unreadable);
             };
             let status = match status.first() {
                 Some(b'V') => Status::Valid,
                 Some(b'R') => Status::Revoked(revocation.to_vec()),
                 _ => Status::Other,
             };
-            if status == Status::Valid && !subjects.insert(subject.to_vec()) {
-                return None;
-            }
-            if entries.insert(serial_key(serial), status).is_some() {
-                return None;
+            rows.push((serial_key(serial), subject, status));
+        }
+        let mut seen = BTreeMap::new();
+        for (row, (key, _, _)) in rows.iter().enumerate() {
+            if let Some(first) = seen.insert(key, row) {
+                return Err(IndexError::Clash("serial number", first, row));
             }
         }
-        Some(Self { entries })
+        let mut subjects = BTreeMap::new();
+        for (row, (_, subject, status)) in rows.iter().enumerate() {
+            if *status == Status::Valid
+                && let Some(first) = subjects.insert(*subject, row)
+            {
+                return Err(IndexError::Clash("name", first, row));
+            }
+        }
+        let entries = rows
+            .into_iter()
+            .map(|(key, _, status)| (key, status))
+            .collect();
+        Ok(Self { entries })
     }
 }
 
@@ -342,12 +384,21 @@ mod tests {
     #[test]
     fn a_file_loads_only_when_each_line_is_whole_and_unique() {
         let line = |serial: &str, subject: &str| format!("V\t36Z\t\t{serial}\tunknown\t{subject}\n");
-        let parse = |text: String| Index::parse(text.as_bytes()).is_some();
+        let parse = |text: String| Index::parse(text.as_bytes()).is_ok();
         assert!(parse(line("10", "/CN=a") + &line("11", "/CN=b")));
         assert!(parse(String::new()));
         assert!(parse("# note\n".to_string() + &line("10", "a")));
         assert!(!parse(line("10", "a") + &line("0010", "b")));
         assert!(!parse(line("10", "a") + &line("11", "a")));
+        let clash = |text: String| Index::parse(text.as_bytes()).err().and_then(|e| e.line());
+        assert_eq!(
+            clash(line("11", "a") + &line("12", "b") + "# note\n" + &line("13", "c") + &line("12", "d")),
+            Some("Error creating serial number index:(2,1,3)".to_string())
+        );
+        assert_eq!(
+            clash(line("10", "a") + &line("11", "b") + &line("12", "c") + &line("13", "b")),
+            Some("Error creating name index:(2,1,3)".to_string())
+        );
         assert!(parse(line("10", "a") + "E\t36Z\t\t11\tunknown\ta\n"));
         assert!(!parse("\n".to_string() + &line("10", "a")));
         assert!(!parse("V\t36Z\t\t10\tunknown\n".to_string()));
