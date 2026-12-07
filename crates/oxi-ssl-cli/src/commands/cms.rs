@@ -375,7 +375,6 @@ fn parse<'a>(flavor: Flavor, args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<Req
     };
     let mut parser = flavor.spec().parser(args);
     let mut unlisted: Option<&[u8]> = None;
-    let mut cert_param = false;
     for token in parser.by_ref() {
         let (name, value) = match token {
             Ok(Token::Opt(opt, value)) if !opt.name.is_empty() => (opt.name, value),
@@ -389,13 +388,12 @@ fn parse<'a>(flavor: Flavor, args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<Req
             }
             Err(error) => return Err(usage(flavor, &error, io)),
         };
+        // -cert... takes a value and ends the options.
         if name == "cert..." {
-            cert_param = true;
             break;
         }
         option(&mut request, name, value.unwrap_or_default(), io)?;
     }
-    let _ = cert_param;
     request.params = parser.params();
     finish_parse(&mut request, io)?;
     Ok(request)
@@ -730,7 +728,6 @@ fn finish_parse(request: &mut Request<'_>, io: &mut Io<'_>) -> Result<(), Stop> 
         && request.params.is_empty()
         && request.secret_key.is_none()
         && request.pwri_password.is_none()
-        && request.recip_file.is_none()
     {
         return Err(usage_line(
             flavor,
@@ -1318,7 +1315,12 @@ fn create(request: &Request<'_>, operation: Operation, io: &mut Io<'_>) -> Resul
             &content,
             request.digest.unwrap_or(Digest::Sha1),
         ),
-        _ => symmetric::encrypt(request, content_type, &content),
+        _ => symmetric::encrypt(
+            request.cipher,
+            request.secret_key.as_deref().map(Vec::as_slice),
+            content_type,
+            &content,
+        ),
     };
     let message = created.map_err(|error| {
         say!(io.stderr, "Error creating CMS structure");
@@ -1425,11 +1427,15 @@ fn read_message_and(
             write_content(request, content, io)
         }
         Operation::EncryptedDataDecrypt => {
-            let content =
-                symmetric::decrypt(request, &message, detached.as_deref()).map_err(|why| {
-                    reason(io, "CMS", why, "");
-                    Stop(4)
-                })?;
+            let content = symmetric::decrypt(
+                request.secret_key.as_deref().map(Vec::as_slice),
+                &message,
+                detached.as_deref(),
+            )
+            .map_err(|why| {
+                reason(io, "CMS", why, "");
+                Stop(4)
+            })?;
             write_content(request, &content, io)
         }
         Operation::DataOut => {
@@ -1693,24 +1699,77 @@ fn decrypt(
 
 #[cfg(test)]
 mod tests {
-    use super::stream::indefinite;
-    use crate::mime;
+    use oxi_ssl::cms::KeyTransportPadding;
+    use oxi_ssl::hash::Algorithm as Digest;
+
+    use super::{kem_digest, recipient_options, signer_options};
 
     #[test]
     fn help_lists_every_option_as_the_oracle_does() {
         let help = super::spec::CMS.help();
         assert!(help.starts_with("Usage: cms [options] [cert...]\n -help "));
         assert!(help.contains(" -cert... parm              Recipient certs"));
-        assert!(
-            help.contains(
-                "including when signing\n                            or to use as preferred"
-            ) || help.contains("to include when signing\n                            or to use")
-        );
+        assert!(help.contains(
+            "to include when signing\n                            or to use as preferred"
+        ));
+        let smime = super::spec::SMIME.help();
+        assert!(smime.contains("Parameters:\n cert                  Recipient certs"));
     }
 
     #[test]
-    fn signed_content_is_canonical_text() {
-        assert_eq!(mime::canonical(b"a\nb\n", false), b"a\r\nb\r\n");
-        assert_eq!(indefinite(&[0x04, 0x00]), vec![0x04, 0x00]);
+    fn recipient_keyopts_choose_oaep_and_the_kdf() {
+        let options = recipient_options(&[b"rsa_padding_mode:oaep", b"rsa_oaep_md:sha256"]);
+        assert_eq!(
+            options.ok().and_then(|options| options.padding),
+            Some(KeyTransportPadding::Oaep {
+                digest: Digest::Sha256,
+                mgf1_digest: Digest::Sha256,
+                label: Vec::new(),
+            })
+        );
+        let options = recipient_options(&[
+            b"rsa_padding_mode:oaep",
+            b"rsa_mgf1_md:sha384",
+            b"rsa_oaep_label:0102",
+        ]);
+        assert_eq!(
+            options.ok().and_then(|options| options.padding),
+            Some(KeyTransportPadding::Oaep {
+                digest: Digest::Sha1,
+                mgf1_digest: Digest::Sha384,
+                label: vec![1, 2],
+            })
+        );
+        let options = recipient_options(&[b"ecdh_kdf_md:sha384"]);
+        assert_eq!(
+            options
+                .ok()
+                .map(|options| (options.padding, options.agreement)),
+            Some((None, Some(Digest::Sha384)))
+        );
+        assert!(recipient_options(&[b"rsa_oaep_md:bogus"]).is_err());
+    }
+
+    #[test]
+    fn signer_keyopts_choose_pss_and_the_nonce() {
+        let options = signer_options(&[b"rsa_padding_mode:pss", b"nonce-type:1"]);
+        assert_eq!(
+            options
+                .ok()
+                .map(|options| (options.pss, options.deterministic)),
+            Some((true, true))
+        );
+        assert!(signer_options(&[b"rsa_padding_mode:oaep"]).is_err());
+    }
+
+    #[test]
+    fn kem_kdfs_are_named_as_the_oracle_names_them() {
+        assert_eq!(kem_digest(b"HKDF-SHA384"), Some(Digest::Sha384));
+        assert_eq!(kem_digest(b"hkdf-sha512"), Some(Digest::Sha512));
+        assert_eq!(
+            kem_digest(b"1.2.840.113549.1.9.16.3.28"),
+            Some(Digest::Sha256)
+        );
+        assert_eq!(kem_digest(b"HKDF-SHA1"), None);
     }
 }

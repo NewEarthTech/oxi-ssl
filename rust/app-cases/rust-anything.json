@@ -19,6 +19,9 @@
     "cmd-sha256-unknown-option": [
       "stderr"
     ],
+    "cms-cert-param-cmsout": [
+      "stderr"
+    ],
     "cms-cmsout-certsout-unwritable": [
       "stderr"
     ],
@@ -2111,6 +2114,9 @@
     "sess-id-out-unwritable": [
       "stderr"
     ],
+    "smime-decrypt-wrong-key-debug": [
+      "stderr"
+    ],
     "smime-encrypt-ec-refused": [
       "stderr"
     ],
@@ -2120,10 +2126,19 @@
     "smime-sign-mldsa-refused": [
       "stderr"
     ],
+    "smime-sign-nocerts-refused-ed448": [
+      "stderr"
+    ],
+    "smime-verify-content-override": [
+      "stderr"
+    ],
     "smime-verify-nocerts": [
       "stderr"
     ],
     "smime-verify-nocerts-certfile": [
+      "stderr"
+    ],
+    "smime-verify-nointern": [
       "stderr"
     ],
     "smime-verify-untrusted": [
@@ -6746,6 +6761,12 @@
     "cms-sign-rsa-sha512-micalg",
     "cms-sign-rsa-keyopt-pkcs1",
     "cms-sign-rsa-keyopt-bad",
+    "smime-sign-rsa-opaque",
+    "smime-sign-rsa-detached",
+    "smime-sign-rsa-der",
+    "smime-sign-rsa-pem",
+    "cms-cert-param-ends-options",
+    "cms-cert-param-cmsout",
     "cms-sign-p256-nonce",
     "cms-sign-p384-nonce-micalg",
     "cms-sign-two-signers",
@@ -6970,6 +6991,15 @@
     "smime-verify-p256",
     "smime-pk7out",
     "smime-pk7out-der",
+    "smime-pk7out-outform-der",
+    "smime-pk7out-multipart",
+    "smime-verify-crlfeol",
+    "smime-verify-content-override",
+    "smime-verify-nointern",
+    "smime-verify-nosigs",
+    "smime-sign-nocerts-refused-ed448",
+    "smime-encrypt-recip-missing",
+    "smime-decrypt-wrong-key-debug",
     "smime-decrypt",
     "smime-decrypt-recip",
     "smime-decrypt-der",
@@ -7053,6 +7083,7 @@
     "cms-data-create-stream-big",
     "cms-digest-create-stream-big",
     "cms-sign-long-line",
+    "cms-encrypt-recip-before-encrypt",
     "cms-verify-retcode-signer-not-found",
     "cms-verify-retcode-not-signed"
   ]

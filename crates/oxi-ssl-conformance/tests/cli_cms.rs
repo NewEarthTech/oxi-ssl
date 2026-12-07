@@ -16,6 +16,9 @@
 //!   make or read at all is counted as its limit, never as a failure.
 //! - The streaming form of an encrypted message: `oxi-ssl` cuts its
 //!   ciphertext into the segments 4.1.1 does.
+//! - The key wrap a key agreement or KEM recipient is given: each oracle
+//!   prints the one `-aes128-wrap`, `-aes192-wrap` or `-aes256-wrap` asked
+//!   for.
 //!
 //! Under `--nocapture` the test prints the agreement table per oracle.
 //! The binary is built as in cli_dgst.rs: `CARGO_BIN_EXE_oxi-ssl` exists
@@ -124,10 +127,21 @@ struct Ran {
     stderr: String,
 }
 
-/// Runs `program` with `args` in `dir`, with `stdin`.
+/// Runs `program` with `args` in `dir`, with `stdin`. An argument that
+/// names a fixture by its relative path, its components separated by `/`,
+/// is joined from them.
 fn run(program: &Path, args: &[&OsStr], dir: &Path, stdin: &[u8]) -> Ran {
+    let args: Vec<std::ffi::OsString> = args
+        .iter()
+        .map(|arg| match arg.to_str() {
+            Some(text) if text.contains('/') && !text.starts_with(['-', '/']) => {
+                under(dir, text).into_os_string()
+            }
+            _ => arg.to_os_string(),
+        })
+        .collect();
     let mut child = Command::new(program)
-        .args(args)
+        .args(&args)
         .current_dir(dir)
         .env("OPENSSL_CONF", dir.join("no.cnf"))
         .env("LC_ALL", "C")
@@ -1244,4 +1258,144 @@ fn streamed_ciphertext_is_cut_as_the_oracle_cuts_it() {
         }
     }
     assert!(checked > 0, "the oracle streamed nothing");
+}
+
+/// X25519 and X448 key agreement (RFC 8418), and AES-CCM and
+/// ChaCha20-Poly1305 content (RFC 5084, RFC 8103), which neither oracle
+/// writes or reads: what `oxi-ssl` encrypts to them, it decrypts.
+#[test]
+fn recipients_the_oracles_lack_round_trip_through_oxi_ssl() {
+    let binary = oxi_ssl();
+    let dir = fixture_folder("oxi-only");
+    let expected = mime_canonical(&fs::read(dir.join("content.txt")).expect("content"));
+    let mut failed = Vec::new();
+    let mut runs = 0;
+    for name in ["x25519", "x448", "ecdh", "kem"] {
+        let cert = format!("certs/{name}.pem");
+        let key = format!("keys/{name}.pem");
+        for cipher in [
+            "-aes-128-cbc",
+            "-aes-256-gcm",
+            "-aes-128-ccm",
+            "-chacha20-poly1305",
+        ] {
+            for form in ["SMIME", "DER"] {
+                let out = format!("{name}{cipher}.{form}");
+                let made = run(
+                    binary,
+                    &words(&[&[
+                        "cms",
+                        "-encrypt",
+                        "-in",
+                        "content.txt",
+                        cipher,
+                        "-recip",
+                        &cert,
+                        "-outform",
+                        form,
+                        "-out",
+                        &out,
+                    ]]),
+                    &dir,
+                    b"",
+                );
+                let read = run(
+                    binary,
+                    &words(&[&[
+                        "cms", "-decrypt", "-inform", form, "-in", &out, "-inkey", &key,
+                    ]]),
+                    &dir,
+                    b"",
+                );
+                runs += 1;
+                if made.status != Some(0) || read.status != Some(0) || read.stdout != expected {
+                    failed.push(format!(
+                        "{name} {cipher} {form}: {} {}",
+                        made.stderr, read.stderr
+                    ));
+                }
+            }
+        }
+    }
+    eprintln!("oxi-ssl alone: {runs} runs, {} pass", runs - failed.len());
+    assert!(failed.is_empty(), "{failed:?}");
+}
+
+/// `-aes128-wrap`, `-aes192-wrap` and `-aes256-wrap` choose the key wrap of
+/// a key agreement or KEM recipient: the oracle's print names the wrap
+/// asked for and no other, and the oracle decrypts the message.
+#[test]
+fn key_wraps_are_the_ones_asked_for() {
+    let oracles = oracles();
+    if oracles.is_empty() {
+        eprintln!("SKIP cli_cms key wraps: no oracle");
+        return;
+    }
+    let binary = oxi_ssl();
+    let wraps = ["aes128", "aes192", "aes256"];
+    for oracle in &oracles {
+        let dir = fixture_folder(&format!("wrap-{}", oracle.release.0));
+        let expected = mime_canonical(&fs::read(dir.join("content.txt")).expect("content"));
+        let recipients: &[&str] = if oracle.at_least(3, 6) {
+            &["ecdh", "kem"]
+        } else {
+            &["ecdh"]
+        };
+        let mut failed = Vec::new();
+        for name in recipients {
+            let cert = format!("certs/{name}.pem");
+            let key = format!("keys/{name}.pem");
+            for wrap in wraps {
+                let flag = format!("-{wrap}-wrap");
+                let out = format!("{name}-{wrap}.der");
+                let made = run(
+                    binary,
+                    &words(&[&[
+                        "cms",
+                        "-encrypt",
+                        "-in",
+                        "content.txt",
+                        &flag,
+                        "-recip",
+                        &cert,
+                        "-outform",
+                        "DER",
+                        "-out",
+                        &out,
+                    ]]),
+                    &dir,
+                    b"",
+                );
+                let printed = run(
+                    &oracle.path,
+                    &words(&[&["cms", "-cmsout", "-print", "-inform", "DER", "-in", &out]]),
+                    &dir,
+                    b"",
+                );
+                let read = run(
+                    &oracle.path,
+                    &words(&[&[
+                        "cms", "-decrypt", "-inform", "DER", "-in", &out, "-inkey", &key,
+                    ]]),
+                    &dir,
+                    b"",
+                );
+                let text = String::from_utf8_lossy(&printed.stdout);
+                let named: Vec<&str> = wraps
+                    .into_iter()
+                    .filter(|other| text.contains(&format!("id-{other}-wrap")))
+                    .collect();
+                if made.status != Some(0) || named != [wrap] || read.stdout != expected {
+                    failed.push(format!("{name} {flag}: {named:?} {}", read.stderr));
+                }
+            }
+        }
+        eprintln!(
+            "{}: key wraps: {} runs, {} pass",
+            oracle.version,
+            recipients.len() * wraps.len(),
+            recipients.len() * wraps.len() - failed.len()
+        );
+        assert!(failed.is_empty(), "{}: {failed:?}", oracle.version);
+    }
 }

@@ -105,6 +105,14 @@
       "digest": "be8d028b4894521ad1b11b4a2aea77f13f61b5753bd533dbbaf11013c2b09c70",
       "wild": []
     },
+    "cms-cert-param-cmsout": {
+      "digest": "3fa3875e3846d95d8cbfc44e9b1cf9811b9f2c03e4788ae20085be576f82602b",
+      "wild": []
+    },
+    "cms-cert-param-ends-options": {
+      "digest": "d45b58c9d6581292eaa76535709af5ecc47fab427c4fd09be72258a32bbcf52f",
+      "wild": []
+    },
     "cms-cmsout-certs": {
       "digest": "7c8276f0744069a01bab1691cd1865793f8f601318a7e2a2e5184f64303135aa",
       "wild": []
@@ -603,6 +611,10 @@
     },
     "cms-encrypt-param-not-a-cert": {
       "digest": "781fc1a841d57ee34589f8b4d85f27b3b7509a78aadaab5747a6e4809a28cc6a",
+      "wild": []
+    },
+    "cms-encrypt-recip-before-encrypt": {
+      "digest": "514f814491290b3a2e9d1854f695879242d505e03766c58b59eef47516240a0b",
       "wild": []
     },
     "cms-encrypt-recip-missing": {
@@ -12617,12 +12629,20 @@
       "digest": "8f8b1c663a1547efee714ee18a0cf5ebc7c4b19989770a420a26b855c512b55a",
       "wild": []
     },
+    "smime-decrypt-wrong-key-debug": {
+      "digest": "11aa12dd58d6eb9aac42a817af30285348a4f60aafe3764dfaca3d93b1103195",
+      "wild": []
+    },
     "smime-encrypt-ec-refused": {
       "digest": "570958daddd77f9424b7c540b0faa33d15aed83a9df5a5784ef96438175b3e3f",
       "wild": []
     },
     "smime-encrypt-no-recipient": {
       "digest": "26c08b1e86ad51ed3b2044f725b93d30b02cc5faa32c0ec9e904e67683b4f559",
+      "wild": []
+    },
+    "smime-encrypt-recip-missing": {
+      "digest": "a377796d1b40d515149f421dccd05c08b3195272037c63294692f4c6bbef4cd5",
       "wild": []
     },
     "smime-help": {
@@ -12645,6 +12665,14 @@
       "digest": "2fa968a0f470d39162a2c6a5c2cd9a30524b5ee86f6ac59e86ddbc37c31c22cb",
       "wild": []
     },
+    "smime-pk7out-multipart": {
+      "digest": "ad4024ed13e6a020e7b9892e4969fa0157108791052d1ac18292f371944b0aa5",
+      "wild": []
+    },
+    "smime-pk7out-outform-der": {
+      "digest": "a73e0d16c56e2f474926d615bf8ec53ec17b3abe408ec6470cca900eb7c7f8ec",
+      "wild": []
+    },
     "smime-sign-ed25519-refused": {
       "digest": "5bd2d6454c5efe051c5223b1aa74eaad98df0635a8918cdddbe2bf0261693f48",
       "wild": []
@@ -12659,6 +12687,26 @@
     },
     "smime-sign-no-signer": {
       "digest": "3ac8219317e81d55dcb3b804f55415c83683cc597bd880e358b43d4a35909f8c",
+      "wild": []
+    },
+    "smime-sign-nocerts-refused-ed448": {
+      "digest": "1eb81a484fbe2ba854040cbdf3bc66361e5bfb5939e729b6c8bc02e0155b6816",
+      "wild": []
+    },
+    "smime-sign-rsa-der": {
+      "digest": "9deb461c9df590b2a447454bbb3124550d5687fdd448d32efb6d90f0c5b20904",
+      "wild": []
+    },
+    "smime-sign-rsa-detached": {
+      "digest": "67cc234c3ecc3415d702bef92a5aa47de9f57cbd9b703043ff7b0aed5f095961",
+      "wild": []
+    },
+    "smime-sign-rsa-opaque": {
+      "digest": "a8d9a9487f8e3d9c0d60040f0afdcfdbb76212d8355e03670f861d7e57ae146b",
+      "wild": []
+    },
+    "smime-sign-rsa-pem": {
+      "digest": "3986f1ef44b8a7d6b5392272ef161df03f34e8f5156333cf1e51bd6a4ad9c851",
       "wild": []
     },
     "smime-two-ciphers": {
@@ -12677,6 +12725,14 @@
       "digest": "62baac78a52aa52ed61a3bd2d5969ad6c58fdfafbc3518450c2a07f015e3331e",
       "wild": []
     },
+    "smime-verify-content-override": {
+      "digest": "46662e62981cbe4139835ae3c3e39236353479f822d164c7b8b6791135be2290",
+      "wild": []
+    },
+    "smime-verify-crlfeol": {
+      "digest": "b3f2145689ba56f5d03228d8e99b7ac5029c5522849ccba90dbb61897adbc2fa",
+      "wild": []
+    },
     "smime-verify-der": {
       "digest": "38a01779f69108d89dff732865212889c72c1af5d0063eccc3fa7f8a002ea791",
       "wild": []
@@ -12691,6 +12747,14 @@
     },
     "smime-verify-nocerts-certfile": {
       "digest": "8b6703f414dc3f2d2228d908249d19e1233beaee22362dafd0e121b68270245c",
+      "wild": []
+    },
+    "smime-verify-nointern": {
+      "digest": "4b2441ac100a3d5f6337b00418afcc8fb5b30b950760d1ad01384864f3849bc3",
+      "wild": []
+    },
+    "smime-verify-nosigs": {
+      "digest": "fa36ae9da86b713d82f376f0246e9d533ee8472baa79e5741c35469fea8a3ed4",
       "wild": []
     },
     "smime-verify-noverify": {
