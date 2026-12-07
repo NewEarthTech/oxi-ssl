@@ -129,7 +129,7 @@ The oracles' `-multi` runs until stopped: each child ends after its `-nrequest` 
 
 ## Mutations
 
-51 one-line mutants of the new code (`mutants.py`, kept with the unit's scratch files), each run against the CLI's unit tests (the x509 ones against x509's) after the unchanged tree passed. All 51 are killed; a first run left four alive, and the tests gained what kills them.
+50 one-line mutants of the new code (`mutants.py`, kept with the unit's scratch files), each run against the CLI's unit tests (the x509 ones against x509's) after the unchanged tree passed. All 50 are killed; a first run left four alive, and the tests gained what kills them.
 
 | Area | Mutants | Killed by |
 | --- | --- | --- |
