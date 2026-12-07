@@ -46,6 +46,20 @@ The certificate that matches the key is the key's own: both get `-name` and a `l
 
 The round trips cover all 19 key types at the defaults, and P-256 and ML-DSA-44 under each of 24 command lines: `-legacy` (alone, with `-descert`, with `-nomac`), `-keypbe NONE -certpbe NONE`, `-nomac`, `-pbmac1_pbkdf2` (and over SHA-512 with `-macalg sha384`), `-macalg` SHA-512, SHA3-256 and SHA-1, `-iter 4096`, `-noiter -nomaciter`, `-macsaltlen 8`, `-descert`, the Triple DES schemes, AES-128 and AES-192, `-chain`, `-name` and `-caname`, `-CSP`, `-LMK`, `-keyex`, `-keysig`, `-jdktrust` and `-twopass`. The limits are `-legacy` alone, whose RC2-40 certificates oxi-ssl neither writes nor reads. 32 lines of `pending.jsonl` are the places oxi-ssl differs, below.
 
+## Mutations
+
+80 one-line mutants of the command, each run against `cargo test -p oxi-ssl-cli --test corpus` in a copy of the tree whose corpus holds the 346 pkcs12 cases (the others cannot reach this code), then, when it survived, the module's unit tests and `cli_pkcs12.rs` with both oracles. All 80 are killed.
+
+| Group | Mutants | Killed by |
+| --- | --- | --- |
+| each option the command reads | 27 | corpus 25; `cli_pkcs12.rs` 2 (`-legacy`, `-noiter`, whose effects are random) |
+| the command line's rules: PBE names, warnings, `-rand`, `-twopass`, `-password` | 10 | corpus |
+| reading: decoding, prompts, the MAC and its warnings, the password form, the walk, each bag kind, the exit | 17 | corpus |
+| printing: attribute values, the MAC and scheme lines | 10 | corpus 9; unit test 1 (a BIT STRING's unused bits) |
+| writing: load order, the key's certificate, the chain, `-certfile`, `-jdktrust`, prompts, the MAC and scheme defaults, `-legacy` | 16 | corpus 8; `cli_pkcs12.rs` 7; unit test 1 |
+
+The first run left two survivors: the legacy password form deciding the decryption (now `pkcs12-legacy-password`, which found the oracle's `Warning: using broken algorithm`), and a friendly name that is not UTF-8 (a unit test, since an argument that is not UTF-8 cannot be a case).
+
 ## Speed
 
 `cli_pkcs12.rs`'s ignored `export_and_parse_speed`, on the release build, with a load average of 34 to 42: the least of 20 interleaved runs of exporting a P-256 key with its two-certificate chain at the defaults, of parsing that file with `-noenc`, and of `version` alone, which is process start-up.
