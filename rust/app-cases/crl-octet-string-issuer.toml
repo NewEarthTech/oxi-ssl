@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["crl", "-in", "c.pem", "-noout", "-issuer"]
+status.code = 1
+fs.sandbox = true
+fs.base = "crl-octet-string-issuer.in"

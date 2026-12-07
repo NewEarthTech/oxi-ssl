@@ -2,7 +2,7 @@
   "schema": "rust-anything/app-cases@1",
   "name": "openssl",
   "run": [
-    "openssl"
+    "/home/linuxbrew/.linuxbrew/Cellar/openssl@4/4.1.1/bin/openssl"
   ],
   "normalizers": {
     "boundary": "----[0-9A-F]{32}",
@@ -302,6 +302,9 @@
       "stderr"
     ],
     "crl-in-key": [
+      "stderr"
+    ],
+    "crl-octet-string-issuer": [
       "stderr"
     ],
     "crl-out-dir": [
@@ -1666,7 +1669,7 @@
     "kdf-pbkdf2-iter-0": [
       "stderr"
     ],
-    "kdf-pbkdf2-iter-1-4377": [
+    "kdf-pbkdf2-iter-1-4404": [
       "stderr"
     ],
     "kdf-pbkdf2-no-pass": [
@@ -1687,7 +1690,7 @@
     "kdf-pbkdf2-pkcs5-0-short-salt": [
       "stderr"
     ],
-    "kdf-pbkdf2-pkcs5-1-4385": [
+    "kdf-pbkdf2-pkcs5-1-4412": [
       "stderr"
     ],
     "kdf-pbkdf2-shake": [
@@ -1786,7 +1789,7 @@
     "kdf-sshkdf-no-xcghash": [
       "stderr"
     ],
-    "kdf-sshkdf-type-a-4452": [
+    "kdf-sshkdf-type-a-4479": [
       "stderr"
     ],
     "kdf-sshkdf-type-g": [
@@ -2146,7 +2149,7 @@
     "mac-kmac-no-key": [
       "stderr"
     ],
-    "mac-kmac-size-1-4221": [
+    "mac-kmac-size-1-4248": [
       "stderr"
     ],
     "mac-kmac-xof-0": [
@@ -2495,6 +2498,9 @@
       "stderr"
     ],
     "pkey-passin-empty": [
+      "stderr"
+    ],
+    "pkey-passin-fd0-nul-first": [
       "stderr"
     ],
     "pkey-passin-file-blank-first-line": [
@@ -3599,6 +3605,9 @@
     "verify-cafile-before-castore": [
       "stderr"
     ],
+    "verify-cafile-crl-octet-string-issuer": [
+      "stderr"
+    ],
     "verify-cafile-empty": [
       "stderr"
     ],
@@ -4227,6 +4236,30 @@
       "stderr"
     ],
     "x509-ext-e2-c128": [
+      "stderr"
+    ],
+    "x509-ext-list-cr-before-comma": [
+      "stderr"
+    ],
+    "x509-ext-list-cr-eku": [
+      "stderr"
+    ],
+    "x509-ext-list-cr-in-name": [
+      "stderr"
+    ],
+    "x509-ext-list-cr-policies": [
+      "stderr"
+    ],
+    "x509-ext-list-cr-starts-item": [
+      "stderr"
+    ],
+    "x509-ext-list-pathlen-one-digit-space": [
+      "stderr"
+    ],
+    "x509-ext-list-policies-value": [
+      "stderr"
+    ],
+    "x509-ext-list-tlsfeature-one-digit-space": [
       "stderr"
     ],
     "x509-ext-oid-cn-lower": [
@@ -5311,6 +5344,10 @@
     "pkey-passin-file-crlf",
     "pkey-passin-file-blank-first-line",
     "pkey-passin-file-no-newline",
+    "pkey-passin-file-nul-first",
+    "pkey-passin-file-nul-first-then-line",
+    "pkey-passin-file-nul-first-long",
+    "pkey-passin-file-dev-zero",
     "pkey-passin-fd0",
     "pkey-passin-fd-hex-zero",
     "pkey-passin-fd-not-a-number",
@@ -5319,6 +5356,8 @@
     "pkey-passin-fd-out-of-range",
     "pkey-passin-stdin",
     "pkey-passin-stdin-empty",
+    "pkey-passin-stdin-nul-first",
+    "pkey-passin-fd0-nul-first",
     "pkey-passin-stdin-then-key",
     "pkey-passin-missing-colon",
     "pkey-passin-colon-too-late",
@@ -5329,6 +5368,8 @@
     "pkey-passin-empty",
     "pkey-passin-passout-same-file",
     "pkey-passin-passout-same-file-one-line",
+    "pkey-passin-passout-same-file-nul-second",
+    "pkey-passin-passout-stdin-nul-second",
     "pkey-passin-passout-other-file-name",
     "pkey-passin-passout-same-stdin",
     "pkey-passin-passout-same-stdin-one-line",
@@ -6433,6 +6474,8 @@
     "verify-cafile-missing",
     "verify-cafile-garbage",
     "verify-cafile-empty",
+    "verify-cafile-crl-octet-string-issuer",
+    "crl-octet-string-issuer",
     "verify-cafile-der",
     "verify-cafile-chain",
     "verify-cafile-last-wins",
@@ -8115,6 +8158,23 @@
     "x509-ext-e2-c131",
     "x509-ext-e2-c132",
     "x509-ext-e2-c133",
+    "x509-ext-list-cr-before-comma",
+    "x509-ext-list-cr-starts-item",
+    "x509-ext-list-cr-in-value",
+    "x509-ext-list-cr-after-colon",
+    "x509-ext-list-cr-in-name",
+    "x509-ext-list-cr-ends-last",
+    "x509-ext-list-cr-eku",
+    "x509-ext-list-cr-policies",
+    "x509-ext-list-cr-policies-leading",
+    "x509-ext-list-value-trailing-space",
+    "x509-ext-list-value-one-byte-trailing-space",
+    "x509-ext-list-value-quoted-trailing-space",
+    "x509-ext-list-pathlen-one-digit-space",
+    "x509-ext-list-pathlen-two-digits-space",
+    "x509-ext-list-policy-constraint-two-digits-space",
+    "x509-ext-list-tlsfeature-one-digit-space",
+    "x509-ext-list-policies-value",
     "x509-ext-ord-a",
     "x509-ext-ord-b",
     "x509-ext-ord-c",
@@ -8542,7 +8602,7 @@
     "mac-kmac-size-8192",
     "mac-kmac-size-8193",
     "mac-kmac-size-abc",
-    "mac-kmac-size-1-4221",
+    "mac-kmac-size-1-4248",
     "mac-kmac-size-space16",
     "mac-kmac-size-0x",
     "mac-kmac-hexsize",
@@ -8698,7 +8758,7 @@
     "kdf-pbkdf2-iter-2x",
     "kdf-pbkdf2-iter-0x2",
     "kdf-pbkdf2-iter-0x",
-    "kdf-pbkdf2-iter-1-4377",
+    "kdf-pbkdf2-iter-1-4404",
     "kdf-pbkdf2-iter-plus2",
     "kdf-pbkdf2-iter-space2",
     "kdf-pbkdf2-iter-empty",
@@ -8706,7 +8766,7 @@
     "kdf-pbkdf2-pkcs5-0",
     "kdf-pbkdf2-pkcs5-1",
     "kdf-pbkdf2-pkcs5-2",
-    "kdf-pbkdf2-pkcs5-1-4385",
+    "kdf-pbkdf2-pkcs5-1-4412",
     "kdf-pbkdf2-pkcs5-0x1",
     "kdf-pbkdf2-pkcs5-0-ok",
     "kdf-pbkdf2-pkcs5-0-short-key",
@@ -8773,7 +8833,7 @@
     "kdf-sshkdf-type-f",
     "kdf-sshkdf-type-g",
     "kdf-sshkdf-type-ab",
-    "kdf-sshkdf-type-a-4452",
+    "kdf-sshkdf-type-a-4479",
     "kdf-sshkdf-type-empty",
     "kdf-sshkdf-no-type",
     "kdf-sshkdf-no-xcghash",
@@ -9115,9 +9175,9 @@
     "ciphers-v",
     "ciphers-stdname",
     "ciphers-v-v",
-    "ciphers-v-v-4794",
+    "ciphers-v-v-4821",
     "ciphers-v-tls13",
-    "ciphers-v-tls13-4796",
+    "ciphers-v-tls13-4823",
     "ciphers-tls13-list",
     "ciphers-tls13-lower",
     "ciphers-tls13-dup",
