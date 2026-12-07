@@ -570,12 +570,11 @@ impl<'a> Settings<'a> {
     fn private_key(&self, file: &[u8], what: &str, io: &mut Io<'_>) -> Result<PrivateKey, Stop> {
         let passphrases = pass::fetch("ocsp", self.passin, None, pass::PASSWORD_FAILURE, io)
             .map_err(|Reported| Stop(1))?;
-        let passphrase = passphrases.input.map(|p| p.as_slice().to_vec());
         let source = KeySource {
             path: Some(file),
             format: None,
             description: None,
-            passphrase: passphrase.as_deref(),
+            passphrase: passphrases.input.as_deref().map(Vec::as_slice),
         };
         source
             .private_key_as(what, &KeyCodecs::default(), io)

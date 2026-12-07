@@ -180,7 +180,7 @@ fn run_checked(args: &[Vec<u8>], io: &mut Io<'_>) -> Result<u8, Stop> {
         Some(path) => Some(load_private(
             path,
             request.keyform,
-            passphrase.as_deref(),
+            passphrase.as_deref().map(Vec::as_slice),
             &codecs,
             io,
         )?),
@@ -221,7 +221,7 @@ fn run_checked(args: &[Vec<u8>], io: &mut Io<'_>) -> Result<u8, Stop> {
             force_pubkey: force_pubkey.as_ref(),
             csr: csr.as_ref(),
             loaded,
-            passphrase: passphrase.as_deref(),
+            passphrase: passphrase.as_deref().map(Vec::as_slice),
             digest,
         },
         &mut out,
@@ -675,10 +675,10 @@ fn load_extfile(request: &Request<'_>, io: &mut Io<'_>) -> Result<Option<(Config
     Ok(Some((config, section)))
 }
 
-fn passphrase(request: &Request<'_>, io: &mut Io<'_>) -> Result<Option<Vec<u8>>, Stop> {
+fn passphrase(request: &Request<'_>, io: &mut Io<'_>) -> Result<Option<pass::Passphrase>, Stop> {
     let passphrases = pass::fetch("x509", request.passin, None, "Error getting password", io)
         .map_err(|_| Stop(1))?;
-    Ok(passphrases.input.map(|p| p.as_slice().to_vec()))
+    Ok(passphrases.input)
 }
 
 fn load_private(
