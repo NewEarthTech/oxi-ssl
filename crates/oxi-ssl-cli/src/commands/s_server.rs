@@ -2670,14 +2670,12 @@ mod tests {
         // secret.
         #[cfg(unix)]
         assert_eq!(mode(&file), Some(0o600));
-        let (code, _, err) = dispatch(
-            &strings(&[
-                "s_client",
-                "-sess_in",
-                dir.join("none.pem").to_str().unwrap_or_default(),
-            ]),
-            b"",
-        );
+        let missing = strings(&[
+            "s_client",
+            "-sess_in",
+            dir.join("none.pem").to_str().unwrap_or_default(),
+        ]);
+        let (code, _, err) = within("the client", move || dispatch(&missing, b""));
         assert_eq!((code, err.ends_with("none.pem\n")), (1, true), "{err}");
         assert!(err.starts_with("Can't open session file "), "{err}");
         let _ = std::fs::remove_dir_all(&dir);
