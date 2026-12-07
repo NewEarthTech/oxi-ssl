@@ -72,6 +72,13 @@
 //! the nonce last, and so has its own methods. The same GCM and CCM types run
 //! over ARIA as [`Aria128Gcm`] and [`Aria128Ccm`] and their kin.
 //!
+//! [`AesGcm::sealer`] and [`ChaCha20Poly1305::sealer`] encrypt a plaintext
+//! that comes in pieces, each in place as it comes, to the ciphertext and
+//! tag one call over the whole would give. CCM has no such form: its first
+//! block holds the plaintext's length. Nor does opening, under any AEAD
+//! here: it checks the tag before it releases any plaintext, so it takes the
+//! whole ciphertext.
+//!
 //! ```
 //! use oxi_ssl_symm::{Aead, ChaCha20Poly1305};
 //!
