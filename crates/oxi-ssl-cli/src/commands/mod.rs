@@ -13,6 +13,7 @@ mod kdf;
 mod list;
 mod mac;
 mod params;
+mod pkcs12;
 mod pkcs7;
 mod pkey;
 mod pkeyparam;
@@ -92,6 +93,10 @@ pub const STANDARD: &[Command] = &[
     Command {
         name: "mac",
         run: mac::run,
+    },
+    Command {
+        name: "pkcs12",
+        run: pkcs12::run,
     },
     Command {
         name: "pkcs7",

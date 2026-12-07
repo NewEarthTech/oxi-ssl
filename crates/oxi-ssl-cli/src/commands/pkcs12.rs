@@ -1,0 +1,590 @@
+//! `pkcs12`: print what a PKCS #12 file holds, or write one from a key and
+//! its certificates with `-export` (openssl-pkcs12(1)).
+//!
+//! The command line is read whole into a [`Request`], acting on `-keypbe`
+//! and `-certpbe` as they are read and on a cipher option once all are, as
+//! the oracle does. Then, in the oracle's order: a warning for each option
+//! the mode ignores, the `-twopass` checks, the passphrases, and the work
+//! of the mode, in `import` or `export`. Both write their output readable
+//! by its owner only, whatever it holds.
+//!
+//! Not here (`docs/research/cli-pkcs12.md`): the legacy provider's RC2,
+//! RC4 and DES schemes, which `-legacy` writes certificates with; PBES2 and
+//! output encryption over ciphers other than AES-CBC; certificate files
+//! that are themselves PKCS #12, which the oracle opens with `-passcerts`;
+//! and the provider options other than `-provider default`, `-propquery`
+//! and `-provparam`.
+
+mod export;
+mod import;
+mod text;
+
+use oxi_ssl::pkcs::Pbes2Cipher;
+use oxi_ssl::pkcs::pkcs12::{KeyUsage, Pkcs12PbeCipher};
+
+use super::params::Providers;
+use super::random::{self, RandomState};
+use super::usage_error;
+use crate::Io;
+use crate::keys::codec::KeyCodecs;
+use crate::keys::pass::{self, Passphrase};
+use crate::keys::write;
+use crate::opts::{Entry, ParseError, Spec, Token, Value};
+use crate::verification::Trust;
+
+const SPEC: Spec = Spec {
+    command: "pkcs12",
+    usage: "[options]",
+    entries: &[
+        Entry::Section("General options"),
+        Entry::flag("help", "Display this summary"),
+        Entry::opt("in", Value::InFile, "Input file"),
+        Entry::opt("out", Value::OutFile, "Output file"),
+        Entry::opt("passin", Value::Str, "Input file pass phrase source"),
+        Entry::opt("passout", Value::Str, "Output file pass phrase source"),
+        Entry::opt(
+            "password",
+            Value::Str,
+            "Set PKCS#12 import/export password source",
+        ),
+        Entry::flag("twopass", "Separate MAC, encryption passwords"),
+        Entry::flag("nokeys", "Don't output private keys"),
+        Entry::flag("nocerts", "Don't output certificates"),
+        Entry::flag("noout", "Don't output anything, just verify PKCS#12 input"),
+        Entry::flag(
+            "legacy",
+            "Use legacy encryption: 3DES_CBC for keys, RC2_CBC for certs",
+        ),
+        Entry::Section("Provider options"),
+        Entry::opt(
+            "provider-path",
+            Value::Str,
+            "Provider load path (must be before 'provider' argument if required)",
+        ),
+        Entry::opt(
+            "provider",
+            Value::Str,
+            "Provider to load (can be specified multiple times)",
+        ),
+        Entry::opt(
+            "provparam",
+            Value::Str,
+            "Set a provider key-value parameter",
+        ),
+        Entry::opt(
+            "propquery",
+            Value::Str,
+            "Property query used when fetching algorithms",
+        ),
+        Entry::Section("Random state options"),
+        random::RAND,
+        random::WRITERAND,
+        Entry::Section("PKCS#12 import (parsing PKCS#12) options"),
+        Entry::flag("info", "Print info about PKCS#12 structure"),
+        Entry::flag("nomacver", "Don't verify integrity MAC"),
+        Entry::flag("clcerts", "Only output client certificates"),
+        Entry::flag("cacerts", "Only output CA certificates"),
+        Entry::flag("", "Any supported cipher for output encryption"),
+        Entry::flag("noenc", "Don't encrypt private keys"),
+        Entry::flag("nodes", "Don't encrypt private keys; deprecated"),
+        Entry::Section("PKCS#12 output (export) options"),
+        Entry::flag("export", "Create PKCS12 file"),
+        Entry::opt(
+            "inkey",
+            Value::Str,
+            "Private key, else read from -in input file",
+        ),
+        Entry::opt(
+            "certfile",
+            Value::InFile,
+            "Extra certificates for PKCS12 output",
+        ),
+        Entry::opt(
+            "passcerts",
+            Value::Str,
+            "Certificate file pass phrase source",
+        ),
+        Entry::flag("chain", "Build and add certificate chain for EE cert,"),
+        Entry::Note("which is the 1st cert from -in matching the private key (if given)"),
+        Entry::opt(
+            "untrusted",
+            Value::InFile,
+            "Untrusted certificates for chain building",
+        ),
+        Entry::opt(
+            "CAfile",
+            Value::InFile,
+            "File in PEM format with trusted CA certs",
+        ),
+        Entry::opt(
+            "CApath",
+            Value::Dir,
+            "Dir with trusted CA cert files in PEM format",
+        ),
+        Entry::opt("CAstore", Value::Uri, "URI of store with trusted CA certs"),
+        Entry::flag("no-CAfile", "Do not load the default certificates file"),
+        Entry::flag(
+            "no-CApath",
+            "Do not load certificates from the default certificates directory",
+        ),
+        Entry::flag(
+            "no-CAstore",
+            "Do not load certificates from the default certificates store",
+        ),
+        Entry::opt("name", Value::Str, "Use name as friendly name"),
+        Entry::opt(
+            "caname",
+            Value::Str,
+            "Use name as CA friendly name (can be repeated)",
+        ),
+        Entry::opt("CSP", Value::Str, "Microsoft CSP name"),
+        Entry::flag("LMK", "Add local machine keyset attribute to private key"),
+        Entry::flag("keyex", "Set key type to MS key exchange"),
+        Entry::flag("keysig", "Set key type to MS key signature"),
+        Entry::opt(
+            "keypbe",
+            Value::Str,
+            "Private key PBE algorithm (default AES-256 CBC)",
+        ),
+        Entry::opt(
+            "certpbe",
+            Value::Str,
+            "Certificate PBE algorithm (default PBES2 with PBKDF2 and AES-256 CBC)",
+        ),
+        Entry::flag(
+            "descert",
+            "Encrypt output with 3DES (default PBES2 with PBKDF2 and AES-256 CBC)",
+        ),
+        Entry::opt(
+            "macalg",
+            Value::Str,
+            "Digest algorithm to use in MAC (default SHA256)",
+        ),
+        Entry::flag("pbmac1_pbkdf2", "Use PBMAC1 with PBKDF2 instead of MAC"),
+        Entry::opt(
+            "pbmac1_pbkdf2_md",
+            Value::Str,
+            "Digest to use for PBMAC1 KDF (default SHA256)",
+        ),
+        Entry::opt(
+            "iter",
+            Value::Positive,
+            "Specify the iteration count for encryption and MAC",
+        ),
+        Entry::flag("noiter", "Don't use encryption iteration"),
+        Entry::flag("nomaciter", "Don't use MAC iteration)"),
+        Entry::flag("maciter", "Unused, kept for backwards compatibility"),
+        Entry::opt(
+            "macsaltlen",
+            Value::Positive,
+            "Specify the salt len for MAC",
+        ),
+        Entry::flag("nomac", "Don't generate MAC"),
+        Entry::opt(
+            "jdktrust",
+            Value::Str,
+            "Mark certificate in PKCS#12 store as trusted for JDK compatibility",
+        ),
+    ],
+};
+
+/// The iteration count of the encryption and the MAC when no option sets
+/// it, and the MAC salt length.
+const DEFAULT_ITERATIONS: u32 = 2048;
+const DEFAULT_SALT_LEN: u32 = 16;
+
+/// How `-keypbe` or `-certpbe` asks for a part to be encrypted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Pbe {
+    /// `NONE`: written in the clear.
+    Clear,
+    /// A PKCS #12 scheme over Triple DES.
+    Pkcs12(Pkcs12PbeCipher),
+    /// PBES2 with PBKDF2 and this cipher.
+    Pbes2(Pbes2Cipher),
+}
+
+impl Pbe {
+    /// The scheme a `-keypbe` or `-certpbe` value names, as the oracle
+    /// looks it up: `NONE`, or a short name, long name or dotted object
+    /// identifier, with case significant. Of the schemes and ciphers the
+    /// oracle takes, oxi-ssl writes the PKCS #12 ones over Triple DES and
+    /// PBES2 over AES-CBC; every other name is unknown here.
+    fn parse(value: &[u8]) -> Option<Self> {
+        if value == b"NONE" {
+            return Some(Self::Clear);
+        }
+        let text = std::str::from_utf8(value).ok()?;
+        let oid = oxi_ssl::x509::name::object_by_name(text).or_else(|| text.parse().ok())?;
+        if let Some(cipher) = Pkcs12PbeCipher::ALL
+            .into_iter()
+            .find(|cipher| cipher.oid() == oid)
+        {
+            return Some(Self::Pkcs12(cipher));
+        }
+        Pbes2Cipher::ALL
+            .into_iter()
+            .find(|cipher| cipher.oid() == oid)
+            .map(Self::Pbes2)
+    }
+}
+
+/// The MAC's iteration count as the options leave it: `-iter` sets it,
+/// `-nomaciter` makes it 1, and `-nomac` drops the MAC; the last one wins.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MacIterations {
+    Count(u32),
+    NoMac,
+}
+
+/// A `pkcs12` command line, read before any work is done.
+#[derive(Default)]
+struct Request<'a> {
+    input: Option<&'a [u8]>,
+    out: Option<&'a [u8]>,
+    passin: Option<&'a [u8]>,
+    passout: Option<&'a [u8]>,
+    password: Option<&'a [u8]>,
+    twopass: bool,
+    nokeys: bool,
+    nocerts: bool,
+    noout: bool,
+    legacy: bool,
+    codecs: KeyCodecs,
+    providers: Providers,
+    random: RandomState,
+    // Reading.
+    info: bool,
+    nomacver: bool,
+    clcerts: bool,
+    cacerts: bool,
+    noenc: bool,
+    /// The one option the table does not list, which names the cipher
+    /// keys are written with.
+    cipher_name: Option<&'a [u8]>,
+    cipher: Option<Pbes2Cipher>,
+    // Writing.
+    export: bool,
+    inkey: Option<&'a [u8]>,
+    certfile: Option<&'a [u8]>,
+    passcerts: Option<&'a [u8]>,
+    chain: bool,
+    untrusted: Option<&'a [u8]>,
+    trust: Trust<'a>,
+    /// The trust options given, for the warnings without `-export`.
+    trust_given: Vec<&'static str>,
+    name: Option<&'a [u8]>,
+    canames: Vec<&'a [u8]>,
+    csp: Option<&'a [u8]>,
+    lmk: bool,
+    key_usage: Option<KeyUsage>,
+    keypbe: Option<Pbe>,
+    certpbe: Option<Pbe>,
+    macalg: Option<&'a [u8]>,
+    pbmac1: bool,
+    pbmac1_md: Option<&'a [u8]>,
+    /// Whether `-iter` or `-noiter` was given, and the encryption's count.
+    iter_given: bool,
+    iterations: Option<u32>,
+    mac_iterations: Option<MacIterations>,
+    macsaltlen: Option<u32>,
+    jdktrust: Option<&'a [u8]>,
+}
+
+impl Request<'_> {
+    fn iterations(&self) -> u32 {
+        self.iterations.unwrap_or(DEFAULT_ITERATIONS)
+    }
+
+    fn mac_iterations(&self) -> MacIterations {
+        self.mac_iterations
+            .unwrap_or(MacIterations::Count(DEFAULT_ITERATIONS))
+    }
+
+    fn macsaltlen(&self) -> u32 {
+        self.macsaltlen.unwrap_or(DEFAULT_SALT_LEN)
+    }
+}
+
+/// The passphrases the options gave: the PKCS #12 file's, the key's and,
+/// writing, the certificate files'.
+struct Passwords {
+    /// Reading, the file's; writing, the input key's.
+    input: Option<Passphrase>,
+    /// Reading, what keys are written under; writing, the file's.
+    output: Option<Passphrase>,
+}
+
+/// Runs `pkcs12`.
+pub fn run(args: &[Vec<u8>], io: &mut Io<'_>) -> u8 {
+    let request = match parse(args, io) {
+        Ok(request) => request,
+        Err(code) => return code,
+    };
+    let code = start(&request, io).unwrap_or_else(|code| code);
+    request.random.finish(code, io)
+}
+
+fn fail(error: &ParseError, io: &mut Io<'_>) -> u8 {
+    usage_error(SPEC.command, &SPEC, error, io)
+}
+
+fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<Request<'a>, u8> {
+    let mut request = Request::default();
+    let mut parser = SPEC.parser(args);
+    for token in parser.by_ref() {
+        let (opt, value) = match token {
+            Ok(Token::Opt(opt, value)) => (opt.name, value),
+            Ok(Token::Unlisted(name)) => match request.cipher_name.take() {
+                None => {
+                    request.cipher_name = Some(name);
+                    continue;
+                }
+                Some(first) => {
+                    let error = ParseError::MultipleCiphers(first.to_vec(), name.to_vec());
+                    return Err(fail(&error, io));
+                }
+            },
+            Err(error) => return Err(fail(&error, io)),
+        };
+        let value = value.unwrap_or_default();
+        if request.random.take(opt, Some(value)) {
+            continue;
+        }
+        if request.trust.option(opt, value) {
+            request.trust_given.push(opt);
+            continue;
+        }
+        match opt {
+            "in" => request.input = Some(value),
+            "out" => request.out = Some(value),
+            "passin" => request.passin = Some(value),
+            "passout" => request.passout = Some(value),
+            "password" => request.password = Some(value),
+            "twopass" => request.twopass = true,
+            "nokeys" => request.nokeys = true,
+            "nocerts" => request.nocerts = true,
+            "noout" => request.noout = true,
+            "legacy" => request.legacy = true,
+            "provider" => request.providers.load(SPEC.command, value, io)?,
+            "propquery" => request.providers.query(value),
+            "provparam" => {
+                if let Err(line) = request.codecs.provparam(value) {
+                    say!(io.stderr, "pkcs12: ", line);
+                    return Err(1);
+                }
+            }
+            "info" => request.info = true,
+            "nomacver" => request.nomacver = true,
+            "clcerts" => request.clcerts = true,
+            "cacerts" => request.cacerts = true,
+            "noenc" | "nodes" => request.noenc = true,
+            "export" => request.export = true,
+            "inkey" => request.inkey = Some(value),
+            "certfile" => request.certfile = Some(value),
+            "passcerts" => request.passcerts = Some(value),
+            "chain" => request.chain = true,
+            "untrusted" => request.untrusted = Some(value),
+            "name" => request.name = Some(value),
+            "caname" => request.canames.push(value),
+            "CSP" => request.csp = Some(value),
+            "LMK" => request.lmk = true,
+            "keyex" => request.key_usage = Some(KeyUsage::Exchange),
+            "keysig" => request.key_usage = Some(KeyUsage::Signature),
+            "keypbe" | "certpbe" => {
+                let Some(pbe) = Pbe::parse(value) else {
+                    say!(io.stderr, "Unknown PBE algorithm ", value);
+                    return Err(fail(&ParseError::Incomplete, io));
+                };
+                if opt == "keypbe" {
+                    request.keypbe = Some(pbe);
+                } else {
+                    request.certpbe = Some(pbe);
+                }
+            }
+            "descert" => request.certpbe = Some(Pbe::Pkcs12(Pkcs12PbeCipher::DesEde3Cbc)),
+            "macalg" => request.macalg = Some(value),
+            "pbmac1_pbkdf2" => request.pbmac1 = true,
+            "pbmac1_pbkdf2_md" => request.pbmac1_md = Some(value),
+            "iter" => {
+                let count = count(value);
+                request.iter_given = true;
+                request.iterations = Some(count);
+                request.mac_iterations = Some(MacIterations::Count(count));
+            }
+            "noiter" => {
+                request.iter_given = true;
+                request.iterations = Some(1);
+            }
+            "nomaciter" => request.mac_iterations = Some(MacIterations::Count(1)),
+            // -nomac also writes certificates in the clear, as -certpbe
+            // NONE does where it stands, even when a later -iter or
+            // -nomaciter brings the MAC back.
+            "nomac" => {
+                request.certpbe = Some(Pbe::Clear);
+                request.mac_iterations = Some(MacIterations::NoMac);
+            }
+            "macsaltlen" => request.macsaltlen = Some(count(value)),
+            "jdktrust" => request.jdktrust = Some(value),
+            // -maciter is kept for scripts and does nothing; -provider-path
+            // names where providers load from, and oxi-ssl loads none.
+            _ => {}
+        }
+    }
+    if let Some(param) = parser.params().into_iter().next() {
+        let error = match request.cipher_name.take() {
+            Some(cipher) => ParseError::ExtraUnknown(cipher.to_vec(), param.to_vec()),
+            None => ParseError::Extra(param.to_vec()),
+        };
+        return Err(fail(&error, io));
+    }
+    if let Some(name) = request.cipher_name {
+        let Some(cipher) = write::cipher(name) else {
+            return Err(fail(&ParseError::UnknownCipher(name.to_vec()), io));
+        };
+        request.cipher = Some(cipher);
+    }
+    Ok(request)
+}
+
+/// A positive integer option's value, which the option table checked.
+fn count(value: &[u8]) -> u32 {
+    crate::opts::integer(value)
+        .ok()
+        .and_then(|n| u32::try_from(n).ok())
+        .unwrap_or(1)
+}
+
+/// The warnings, checks and passphrases both modes start with, then the
+/// mode's work.
+fn start(request: &Request<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
+    warn_ignored(request, io);
+    if request.twopass {
+        let (given, options) = if request.export {
+            (request.passout, "-passout or -password")
+        } else {
+            (request.passin, "-passin or -password")
+        };
+        if given.is_some() || request.password.is_some() {
+            say!(io.stderr, "Option -twopass cannot be used with ", options);
+            return Err(1);
+        }
+    }
+    let (passin, passout) = if request.export {
+        (request.passin, request.password.or(request.passout))
+    } else {
+        (request.password.or(request.passin), request.passout)
+    };
+    let fetched =
+        pass::fetch(SPEC.command, passin, passout, pass::PASSWORDS_FAILURE, io).map_err(|_| 1u8)?;
+    let passwords = Passwords {
+        input: fetched.input,
+        output: fetched.output,
+    };
+    request.random.load(io)?;
+    if request.export {
+        let passcerts = pass::fetch(
+            SPEC.command,
+            request.passcerts,
+            None,
+            "Error getting certificate file password",
+            io,
+        )
+        .map_err(|_| 1u8)?;
+        drop(passcerts);
+        Ok(export::run(request, passwords, io))
+    } else {
+        Ok(import::run(request, passwords, io))
+    }
+}
+
+/// Warns of each option the mode ignores, in the oracle's order.
+fn warn_ignored(request: &Request<'_>, io: &mut Io<'_>) {
+    if request.export {
+        for (given, name) in [
+            (request.info, "-info"),
+            (request.nomacver, "-nomacver"),
+            (request.clcerts, "-clcerts"),
+            (request.cacerts, "-cacerts"),
+        ] {
+            if given {
+                say!(io.stderr, "Warning: ", name, " option ignored with -export");
+            }
+        }
+        if let Some(name) = request.cipher_name {
+            say!(
+                io.stderr,
+                "Warning: output encryption option -",
+                name,
+                " ignored with -export"
+            );
+        }
+        return;
+    }
+    let mut ignored: Vec<&str> = Vec::new();
+    for (given, name) in [
+        (request.inkey.is_some(), "-inkey"),
+        (request.certfile.is_some(), "-certfile"),
+        (request.passcerts.is_some(), "-passcerts"),
+        (request.chain, "-chain"),
+        (request.untrusted.is_some(), "-untrusted"),
+    ] {
+        if given {
+            ignored.push(name);
+        }
+    }
+    for name in [
+        "CAfile",
+        "CApath",
+        "CAstore",
+        "no-CAfile",
+        "no-CApath",
+        "no-CAstore",
+    ] {
+        if request.trust_given.contains(&name) {
+            ignored.push(match name {
+                "CAfile" => "-CAfile",
+                "CApath" => "-CApath",
+                "CAstore" => "-CAstore",
+                "no-CAfile" => "-no-CAfile",
+                "no-CApath" => "-no-CApath",
+                _ => "-no-CAstore",
+            });
+        }
+    }
+    let mac = request.mac_iterations();
+    for (given, name) in [
+        (request.name.is_some(), "-name"),
+        (!request.canames.is_empty(), "-caname"),
+        (request.csp.is_some(), "-CSP"),
+        (request.lmk, "-LMK"),
+        (request.key_usage == Some(KeyUsage::Exchange), "-keyex"),
+        (request.key_usage == Some(KeyUsage::Signature), "-keysig"),
+        (request.keypbe.is_some(), "-keypbe"),
+        (
+            matches!(request.certpbe, Some(Pbe::Pkcs12(_) | Pbe::Pbes2(_))),
+            "-certpbe and -descert",
+        ),
+        (request.macalg.is_some(), "-macalg"),
+        (request.iter_given, "-iter and -noiter"),
+        (mac == MacIterations::Count(1), "-nomaciter"),
+        // A -certpbe or -descert after -nomac silences its warning.
+        (
+            mac == MacIterations::NoMac && request.certpbe == Some(Pbe::Clear),
+            "-nomac",
+        ),
+        (request.macsaltlen() != DEFAULT_SALT_LEN, "-macsaltlen"),
+    ] {
+        if given {
+            ignored.push(name);
+        }
+    }
+    for name in ignored {
+        say!(
+            io.stderr,
+            "Warning: ",
+            name,
+            " option ignored without -export"
+        );
+    }
+}
