@@ -397,10 +397,12 @@ impl Sieve {
     /// and be larger than every small prime.
     ///
     /// Each prime's sum of products is reduced by one Barrett step, which
-    /// leaves it in `[0, 2 s)`, so the prime divides `w` exactly when what
-    /// is left is 0 or `s`. The two tests are borrows out of a subtraction
-    /// of 1, gathered in one word, which makes one [`Choice`] for every
-    /// prime at once.
+    /// leaves it in `[0, 2 s)`. A multiple `k s` of the prime, the sum being
+    /// positive for any `w` above zero, is always left at `s`: the
+    /// multiplier is below `2^64 / s`, so the quotient estimate is `k - 1`.
+    /// The test is the borrow out of `(left ^ s) - 1`, gathered with the
+    /// others in one word, which makes one [`Choice`] for every prime at
+    /// once.
     fn has_small_factor(&self, w: &Uint) -> Choice {
         let mut halves = Zeroizing::new(vec![0u32; self.halves]);
         let (pairs, _) = halves.as_chunks_mut::<2>();
@@ -423,7 +425,7 @@ impl Sieve {
                 .fold(0u64, |acc, (&p, &h)| acc + u64::from(p) * u64::from(h));
             let prime = u64::from(prime);
             let left = barrett(sum, prime, multiplier);
-            divides |= limb::sbb(left, 1, 0).1 | limb::sbb(left ^ prime, 1, 0).1;
+            divides |= limb::sbb(left ^ prime, 1, 0).1;
         }
         limb::choice(divides)
     }
@@ -553,8 +555,7 @@ mod tests {
 
     /// The sieve agrees with division by every small prime, for random
     /// candidates and for a multiple of each prime, at the widths of RSA's
-    /// primes, with the Barrett step left both at the remainder and above
-    /// it.
+    /// primes, and the Barrett step leaves each multiple at its prime.
     #[test]
     fn the_sieve_finds_a_small_factor_exactly_when_one_divides() {
         let mut state = 0x5eed_5eed_5eed_5eedu64;
@@ -564,7 +565,6 @@ mod tests {
             state ^= state << 17;
             state
         };
-        let mut above = 0;
         for limbs in [16, 24, 32] {
             let sieve = Sieve::new(limbs);
             let check = |w: &Uint| {
@@ -598,12 +598,13 @@ mod tests {
                             .fold(0u64, |acc, (&p, h)| acc + u64::from(p) * u64::from(h))
                     })
                     .unwrap_or(0);
-                above += usize::from(
-                    barrett(sum, u64::from(s), u64::MAX / u64::from(s)) == u64::from(s),
+                assert_eq!(
+                    barrett(sum, u64::from(s), u64::MAX / u64::from(s)),
+                    u64::from(s),
+                    "a multiple of {s} is left at {s}"
                 );
             }
         }
-        assert!(above > 0, "no multiple left the Barrett step at s");
     }
 
     #[test]
