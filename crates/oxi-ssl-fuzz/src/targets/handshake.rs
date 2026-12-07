@@ -5,7 +5,8 @@
 //! connection under test reads:
 //!
 //! 0. the rest as records, from its first flight on: the client's
-//!    ClientHello for a server, the server's whole reply for a client;
+//!    ClientHello for a server, the server's whole reply for a client,
+//!    a HelloRetryRequest among the client's seeds;
 //! 1. after a real first exchange, the rest sealed as its peer's encrypted
 //!    handshake flight: the server's EncryptedExtensions through Finished
 //!    for a client, the client's Certificate, CertificateVerify, and
@@ -325,6 +326,48 @@ fn resumption(peers: &Peers) -> Option<Resumption> {
     })
 }
 
+/// Servers that answer the client of mode 0 with a HelloRetryRequest: one
+/// that takes only P-256, so the client's X25519 share does not serve, and
+/// one that starts every handshake with a cookie, as `s_server
+/// -stateless` does.
+fn retry_servers() -> Option<[Connection; 2]> {
+    let p256 = ServerConfig::builder(vec![identity(1)?])
+        .groups(&[NamedGroup::Secp256r1])
+        .key_log(Arc::new(Secrets))
+        .build()
+        .ok()?;
+    let cookie = ServerConfig::builder(vec![identity(1)?])
+        .hello_retry_cookie(true)
+        .key_log(Arc::new(Secrets))
+        .build()
+        .ok()?;
+    Some([p256, cookie].map(|config| Connection::server(Arc::new(config), rng(1))))
+}
+
+/// Each HelloRetryRequest the client of mode 0 draws, alone and followed
+/// by the server's reply to the second ClientHello.
+fn retry_flights(peers: &Peers) -> Vec<Vec<u8>> {
+    let mut flights = Vec::new();
+    for mut server in retry_servers().into_iter().flatten() {
+        let Some(mut client) = client(peers, 2) else {
+            continue;
+        };
+        if server.receive(&client.take_output(), NOW).is_err() {
+            continue;
+        }
+        let retry = server.take_output();
+        if client.receive(&retry, NOW).is_err()
+            || server.receive(&client.take_output(), NOW).is_err()
+        {
+            continue;
+        }
+        let reply = server.take_output();
+        flights.push(retry.clone());
+        flights.push([retry, reply].concat());
+    }
+    flights
+}
+
 fn split_control(input: &[u8]) -> Option<(usize, u8, &[u8])> {
     let (&control, rest) = input.split_first()?;
     Some((usize::from(control >> 3) + 1, control & 7, rest))
@@ -556,6 +599,13 @@ fn seeds(role_is_server: bool) -> Vec<Vec<u8>> {
         seed(2, 31, AFTER_HANDSHAKE),
         seed(3, 31, &raw),
     ];
+    if !role_is_server {
+        seeds.extend(
+            retry_flights(peers)
+                .iter()
+                .map(|flight| seed(0, 31, flight)),
+        );
+    }
     if let Some(Resumption {
         mut server,
         hello,
@@ -594,8 +644,25 @@ pub(crate) fn client_seeds() -> Vec<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::{
-        Exchange, NOW, Resumption, exchange, open, peers, resumption, seal, secret, split_protected,
+        Exchange, NOW, Resumption, client, exchange, open, peers, resumption, retry_flights, seal,
+        secret, split_protected,
     };
+
+    #[test]
+    fn the_retry_seeds_take_the_client_past_a_hello_retry_request() {
+        let peers = peers().expect("peers");
+        let flights = retry_flights(peers);
+        assert_eq!(flights.len(), 4, "a HelloRetryRequest from each server");
+        for flight in flights {
+            let mut client = client(peers, 2).expect("client");
+            let _ = client.take_output();
+            client
+                .receive(&flight, NOW)
+                .expect("the client reads the flight");
+            assert!(client.hello_retried());
+            assert!(!client.take_output().is_empty(), "no second ClientHello");
+        }
+    }
 
     #[test]
     fn a_resealed_client_flight_completes_the_server_handshake() {

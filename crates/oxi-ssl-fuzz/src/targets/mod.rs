@@ -199,7 +199,7 @@ pub const TARGETS: &[Target] = &[
     },
     Target {
         name: "tls-client",
-        about: "a TLS 1.3 client fed server flights: ServerHellos, sealed server flights, resumed flights, and sealed post-handshake records",
+        about: "a TLS 1.3 client fed server flights: ServerHellos, HelloRetryRequests, sealed server flights, resumed flights, and sealed post-handshake records",
         format: Format::Tls,
         seeds: &["crates/oxi-ssl-fuzz/corpus/tls-client/*"],
         generate: handshake::client_seeds,
@@ -212,7 +212,7 @@ pub const TARGETS: &[Target] = &[
     },
     Target {
         name: "tls12-server",
-        about: "a TLS 1.2 server fed client flights in 10 suites: ClientHellos, second flights, sealed post-handshake records, and resumptions by ticket and session ID",
+        about: "a TLS 1.2 server fed client flights in 12 suites: ClientHellos, second flights, sealed post-handshake records, and resumptions by ticket and session ID",
         format: Format::Tls,
         seeds: &["crates/oxi-ssl-fuzz/corpus/tls12-server/*"],
         generate: handshake12::server_seeds,
@@ -225,7 +225,7 @@ pub const TARGETS: &[Target] = &[
     },
     Target {
         name: "tls12-client",
-        about: "a TLS 1.2 client fed server flights in 10 suites: first and last flights, sealed post-handshake records, and resumed flights by ticket and session ID",
+        about: "a TLS 1.2 client fed server flights in 12 suites: first and last flights, sealed post-handshake records, and resumed flights by ticket and session ID",
         format: Format::Tls,
         seeds: &["crates/oxi-ssl-fuzz/corpus/tls12-client/*"],
         generate: handshake12::client_seeds,
