@@ -184,6 +184,8 @@ T3K7	kdfs	hash	oxi-ssl-hash/src/hmac_drbg.rs	after	1	update::<D>(state, seed);	(
 T3K8	kdfs	hash	oxi-ssl-hash/src/hmac_drbg.rs	after	1	chunk.copy_from_slice(&(*state.v).as_ref()[..chunk.len()]);	chunk[0]
 T3K9	kdf-ciphers	hash	oxi-ssl-hash/src/kbkdf.rs	after	1	prf_blocks(&mut Cmac::new(cipher), params, out);	out.first().copied().unwrap_or(0)
 T3K10	kdf-ciphers	hash	oxi-ssl-hash/src/kbkdf.rs	after	1	prf_blocks(&mut Cmac64::new(cipher), params, out);	out.first().copied().unwrap_or(0)
+T3K11	kdf-ciphers	hash	oxi-ssl-hash/src/krb5kdf.rs	after	1	last |= (byte & 1) << (index + 1);	last
+T3K12	kdf-ciphers	hash	oxi-ssl-hash/src/krb5kdf.rs	after	1	folded ^= folded >> 1;	folded
 T3C1	symm-ciphers	symm	oxi-ssl-symm/src/cmac.rs	after	1	subkeys(cipher, keys, double_be_64);	keys.k1[0]
 T3C2	symm-ciphers	symm	oxi-ssl-symm/src/cmac.rs	before	2	update(cipher, running, pending_len, data)	data.first().copied().unwrap_or(0)	hits: 2
 T3C3	symm-ciphers	symm	oxi-ssl-symm/src/cmac.rs	before	2	finish(cipher, keys, running, pending_len, tag);	running.chain[0]	hits: 2
