@@ -6,7 +6,7 @@
 //! (docs/research/cli-x509.md, "The configuration file").
 //!
 //! A logical line is read as the oracle reads it, in pieces of at most
-//! [`PIECE`] bytes that each end after a newline. A piece is cut at its
+//! 510 bytes that each end after a newline. A piece is cut at its
 //! first NUL byte, and an empty piece ends the file unless a line is under
 //! way. A piece that ends in a newline or carriage return, which are
 //! stripped, or an empty one ends a line; any other joins the next piece to
