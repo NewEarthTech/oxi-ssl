@@ -50,7 +50,10 @@ pub fn derive<D: Digest>(
     key: &mut [u8],
 ) -> Result<(), Error> {
     check(key.len() as u64, D::OUTPUT_LEN, iterations)?;
-    wiping_stack::<STACK_WORDS, _>(|| blocks::<D>(password, salt, iterations, key));
+    // The closure holds the iteration count, not its address, beside the
+    // slices, so the constant-time scan of a caller's PKCS #12 derivation
+    // (scripts/ct-scans/hash.scan) reads it as public.
+    wiping_stack::<STACK_WORDS, _>(move || blocks::<D>(password, salt, iterations, key));
     Ok(())
 }
 
