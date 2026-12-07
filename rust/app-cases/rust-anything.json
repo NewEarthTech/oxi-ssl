@@ -3302,6 +3302,12 @@
     "s-client-no-dhe-kex": [
       "stderr"
     ],
+    "s-client-ocsp-check-all": [
+      "stderr"
+    ],
+    "s-client-ocsp-check-leaf": [
+      "stderr"
+    ],
     "s-client-policy-bad": [
       "stderr"
     ],
@@ -3333,6 +3339,9 @@
       "stderr"
     ],
     "s-client-sess-out-unwritable": [
+      "stderr"
+    ],
+    "s-client-status": [
       "stderr"
     ],
     "s-client-tls13-psk": [
@@ -9985,6 +9994,18 @@
     "ocsp-index-bad-line",
     "ocsp-index-twice",
     "ocsp-index-name-twice",
-    "ocsp-index-blank-line"
+    "ocsp-index-blank-line",
+    "s-client-status",
+    "s-client-ocsp-check-leaf",
+    "s-client-ocsp-check-all",
+    "s-client-status-takes-no-value",
+    "s-server-status-url-bad-scheme",
+    "s-server-status-url-bad-port",
+    "s-server-status-url-before-a-missing-certificate",
+    "s-server-status-url-needs-value",
+    "s-server-status-file-needs-value",
+    "s-server-status-timeout-negative",
+    "s-server-status-timeout-not-a-number",
+    "s-server-status-verbose-takes-no-value"
   ]
 }

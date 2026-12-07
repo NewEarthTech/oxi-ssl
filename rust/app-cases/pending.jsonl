@@ -306,7 +306,7 @@
 {"name": "s_client-option-noct", "args": ["s_client", "-noct", "-connect", "127.0.0.1:1"], "why": "Certificate Transparency (SCTs) is not implemented"}
 {"name": "s_client-option-ctlogfile", "args": ["s_client", "-ctlogfile", "nonexistent.pem", "-connect", "127.0.0.1:1"], "why": "Certificate Transparency (SCTs) is not implemented"}
 {"name": "s_client-option-bind", "args": ["s_client", "-bind", "x", "-connect", "127.0.0.1:1"], "why": "the network options beyond -connect and -accept (local address, address family, Unix sockets, proxies, STARTTLS) are not implemented"}
-{"name": "s_client-option-proxy", "args": ["s_client", "-proxy", "x", "-connect", "127.0.0.1:1"], "why": "OCSP stapling and OCSP checks are not implemented in the TLS commands"}
+{"name": "s_client-option-proxy", "args": ["s_client", "-proxy", "x", "-connect", "127.0.0.1:1"], "why": "the network options beyond -connect and -accept (local address, address family, Unix sockets, proxies, STARTTLS) are not implemented"}
 {"name": "s_client-option-proxy_user", "args": ["s_client", "-proxy_user", "x", "-connect", "127.0.0.1:1"], "why": "the network options beyond -connect and -accept (local address, address family, Unix sockets, proxies, STARTTLS) are not implemented"}
 {"name": "s_client-option-proxy_pass", "args": ["s_client", "-proxy_pass", "x", "-connect", "127.0.0.1:1"], "why": "the network options beyond -connect and -accept (local address, address family, Unix sockets, proxies, STARTTLS) are not implemented"}
 {"name": "s_client-option-unix", "args": ["s_client", "-unix", "x", "-connect", "127.0.0.1:1"], "why": "the network options beyond -connect and -accept (local address, address family, Unix sockets, proxies, STARTTLS) are not implemented"}
@@ -330,9 +330,6 @@
 {"name": "s_client-option-starttls", "args": ["s_client", "-starttls", "x", "-connect", "127.0.0.1:1"], "why": "the network options beyond -connect and -accept (local address, address family, Unix sockets, proxies, STARTTLS) are not implemented"}
 {"name": "s_client-option-xmpphost", "args": ["s_client", "-xmpphost", "x", "-connect", "127.0.0.1:1"], "why": "the network options beyond -connect and -accept (local address, address family, Unix sockets, proxies, STARTTLS) are not implemented"}
 {"name": "s_client-option-prexit", "args": ["s_client", "-prexit", "-connect", "127.0.0.1:1"], "why": "not implemented yet"}
-{"name": "s_client-option-status", "args": ["s_client", "-status", "-connect", "127.0.0.1:1"], "why": "OCSP stapling and OCSP checks are not implemented in the TLS commands"}
-{"name": "s_client-option-ocsp_check_leaf", "args": ["s_client", "-ocsp_check_leaf", "-connect", "127.0.0.1:1"], "why": "OCSP stapling and OCSP checks are not implemented in the TLS commands"}
-{"name": "s_client-option-ocsp_check_all", "args": ["s_client", "-ocsp_check_all", "-connect", "127.0.0.1:1"], "why": "OCSP stapling and OCSP checks are not implemented in the TLS commands"}
 {"name": "s_client-option-debug", "args": ["s_client", "-debug", "-connect", "127.0.0.1:1"], "why": "-debug dumps every read and write of the socket, which is not implemented"}
 {"name": "s_client-option-nbio_test", "args": ["s_client", "-nbio_test", "-connect", "127.0.0.1:1"], "why": "non-blocking and asynchronous I/O are not implemented: the commands read their socket on a thread of their own"}
 {"name": "s_client-option-state", "args": ["s_client", "-state", "-connect", "127.0.0.1:1"], "why": "-state prints OpenSSL's handshake state names, which the TLS library's state machines do not have"}
@@ -446,14 +443,8 @@
 {"name": "s_server-option-expected-rpks", "args": ["s_server", "-expected-rpks", "nonexistent.pem", "-nocert"], "why": "raw public keys (RFC 7250) are not implemented"}
 {"name": "s_server-option-no_cache", "args": ["s_server", "-no_cache", "-nocert"], "why": "the server's session cache options are not implemented"}
 {"name": "s_server-option-ext_cache", "args": ["s_server", "-ext_cache", "-nocert"], "why": "the server's session cache options are not implemented"}
-{"name": "s_server-option-status", "args": ["s_server", "-status", "-nocert"], "why": "OCSP stapling and OCSP checks are not implemented in the TLS commands"}
-{"name": "s_server-option-status_all", "args": ["s_server", "-status_all", "-nocert"], "why": "OCSP stapling and OCSP checks are not implemented in the TLS commands"}
-{"name": "s_server-option-status_verbose", "args": ["s_server", "-status_verbose", "-nocert"], "why": "OCSP stapling and OCSP checks are not implemented in the TLS commands"}
-{"name": "s_server-option-status_timeout", "args": ["s_server", "-status_timeout", "1", "-nocert"], "why": "OCSP stapling and OCSP checks are not implemented in the TLS commands"}
-{"name": "s_server-option-status_url", "args": ["s_server", "-status_url", "x", "-nocert"], "why": "OCSP stapling and OCSP checks are not implemented in the TLS commands"}
-{"name": "s_server-option-proxy", "args": ["s_server", "-proxy", "x", "-nocert"], "why": "OCSP stapling and OCSP checks are not implemented in the TLS commands"}
-{"name": "s_server-option-no_proxy", "args": ["s_server", "-no_proxy", "x", "-nocert"], "why": "OCSP stapling and OCSP checks are not implemented in the TLS commands"}
-{"name": "s_server-option-status_file", "args": ["s_server", "-status_file", "nonexistent.pem", "-nocert"], "why": "OCSP stapling and OCSP checks are not implemented in the TLS commands"}
+{"name": "s_server-option-proxy", "args": ["s_server", "-proxy", "x", "-nocert"], "why": "the stapler asks the OCSP responder directly: no HTTP proxy is wired, as -url https:// is not"}
+{"name": "s_server-option-no_proxy", "args": ["s_server", "-no_proxy", "x", "-nocert"], "why": "the stapler asks the OCSP responder directly: no HTTP proxy is wired, as -url https:// is not"}
 {"name": "s_server-option-security_debug", "args": ["s_server", "-security_debug", "-nocert"], "why": "the TLS library has no security levels or security callback to report"}
 {"name": "s_server-option-security_debug_verbose", "args": ["s_server", "-security_debug_verbose", "-nocert"], "why": "the TLS library has no security levels or security callback to report"}
 {"name": "s_server-option-debug", "args": ["s_server", "-debug", "-nocert"], "why": "-debug dumps every read and write of the socket, which is not implemented"}

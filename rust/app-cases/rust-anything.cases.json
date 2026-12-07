@@ -18465,6 +18465,14 @@
       "digest": "c4ad3a36b327a7d196e9339be0d26edb2459ef9ad7c9c48c4e4256bf86a557e6",
       "wild": []
     },
+    "s-client-ocsp-check-all": {
+      "digest": "f12be55885ef0020c457304402f7506e1d178d1d2c4c4206afb796cbcbf39628",
+      "wild": []
+    },
+    "s-client-ocsp-check-leaf": {
+      "digest": "6503d6b3789637f3dce571d434d39dbce0e56f2cc3a3109c99a56b08b576b075",
+      "wild": []
+    },
     "s-client-pass-bad": {
       "digest": "7821c744d84e826656e79f239be74cc175b3be32d19ee5e2a3cadc1c956e8541",
       "wild": []
@@ -18559,6 +18567,14 @@
     },
     "s-client-sigalgs-empty": {
       "digest": "5040cf3d38a35e6b31203118cbd457f280ee26a5a4c30d1af50ca2741bacb17d",
+      "wild": []
+    },
+    "s-client-status": {
+      "digest": "1282b54f70f04dc3c47de2d981f905d7a4031515a128f12aee7b982415bdf3cc",
+      "wild": []
+    },
+    "s-client-status-takes-no-value": {
+      "digest": "f14a3cdc572ca3782af6a1703a8efd8c443a7d8eccd384dcc782835e7c5336f2",
       "wild": []
     },
     "s-client-tls13-psk": {
@@ -18695,6 +18711,38 @@
     },
     "s-server-sigalgs-bad": {
       "digest": "3fca26429140df9fbd7093a3c3f31d809434e5faafbc4596b2c38ba854586080",
+      "wild": []
+    },
+    "s-server-status-file-needs-value": {
+      "digest": "9b151aa4905136a9271bf8b179be877c31c13e5a5f05b006d2185c25e013cff3",
+      "wild": []
+    },
+    "s-server-status-timeout-negative": {
+      "digest": "966a037b40161a768fcde134abbd7e9262bd61cfaee918dfff084ee802c9e1f4",
+      "wild": []
+    },
+    "s-server-status-timeout-not-a-number": {
+      "digest": "7aff4ba7154c3cc334d2c4e5dbb40769c9ffec6a8ab5d59eb5f5202eec06b93d",
+      "wild": []
+    },
+    "s-server-status-url-bad-port": {
+      "digest": "c3815f909a7da89623d2583f5c3a879d4a0e8b7caf875dbe36487fa2c59eb57a",
+      "wild": []
+    },
+    "s-server-status-url-bad-scheme": {
+      "digest": "009cc617031e276689e3ca87af7c55147c013835689351cc3d728608471a99cf",
+      "wild": []
+    },
+    "s-server-status-url-before-a-missing-certificate": {
+      "digest": "ca449d79867e2479894f75af4e668ab4c5c0722712d0ffdeaa61929088b18682",
+      "wild": []
+    },
+    "s-server-status-url-needs-value": {
+      "digest": "f1938fc19e9350b7deecf1ca29478b9f0bb599369954d036a12db11dfc4a1c28",
+      "wild": []
+    },
+    "s-server-status-verbose-takes-no-value": {
+      "digest": "631829c9172eb24294fb6672bc052a157b59769946551adbdcbbba1f885a00de",
       "wild": []
     },
     "s-server-two-protocols": {

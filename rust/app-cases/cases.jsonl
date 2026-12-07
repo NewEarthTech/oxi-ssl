@@ -5881,3 +5881,15 @@
 {"name": "ocsp-index-twice", "args": ["ocsp", "-index", "bad.txt", "-CA", "ocsp/certs/ca.pem", "-rsigner", "ocsp/certs/ca.pem", "-rkey", "ocsp/keys/ca.pem", "-issuer", "ocsp/certs/ca.pem", "-serial", "16", "-no_nonce"], "files": {"bad.txt": "V\t360101000000Z\t\t10\tunknown\t/CN=a\nV\t360101000000Z\t\t0010\tunknown\t/CN=b\n"}}
 {"name": "ocsp-index-name-twice", "args": ["ocsp", "-index", "bad.txt", "-CA", "ocsp/certs/ca.pem", "-rsigner", "ocsp/certs/ca.pem", "-rkey", "ocsp/keys/ca.pem", "-issuer", "ocsp/certs/ca.pem", "-serial", "16", "-no_nonce"], "files": {"bad.txt": "# x\nV\t360101000000Z\t\t10\tunknown\t/CN=a\nE\t360101000000Z\t\t11\tunknown\t/CN=a\nV\t360101000000Z\t\t12\tunknown\t/CN=a\n"}}
 {"name": "ocsp-index-blank-line", "args": ["ocsp", "-index", "bad.txt", "-CA", "ocsp/certs/ca.pem", "-rsigner", "ocsp/certs/ca.pem", "-rkey", "ocsp/keys/ca.pem", "-issuer", "ocsp/certs/ca.pem", "-serial", "16", "-no_nonce"], "files": {"bad.txt": "\nV\t360101000000Z\t\t10\tunknown\t/CN=a\n"}}
+{"name": "s_client-status", "args": ["s_client", "-status", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-ocsp-check-leaf", "args": ["s_client", "-ocsp_check_leaf", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-ocsp-check-all", "args": ["s_client", "-ocsp_check_all", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-status-takes-no-value", "args": ["s_client", "-status=1"]}
+{"name": "s_server-status-url-bad-scheme", "args": ["s_server", "-status_url", "ftp://x/"]}
+{"name": "s_server-status-url-bad-port", "args": ["s_server", "-status_url", "http://h:99999/"]}
+{"name": "s_server-status-url-before-a-missing-certificate", "args": ["s_server", "-status_url", "ftp://x/", "-cert", "nonexistent.pem"]}
+{"name": "s_server-status-url-needs-value", "args": ["s_server", "-status_url"]}
+{"name": "s_server-status-file-needs-value", "args": ["s_server", "-status_file"]}
+{"name": "s_server-status-timeout-negative", "args": ["s_server", "-status_timeout", "-1"]}
+{"name": "s_server-status-timeout-not-a-number", "args": ["s_server", "-status_timeout", "x"]}
+{"name": "s_server-status-verbose-takes-no-value", "args": ["s_server", "-status_verbose=1"]}
