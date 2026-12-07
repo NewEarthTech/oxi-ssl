@@ -5754,6 +5754,10 @@
 {"name": "kdf-kbkdf-cmac-ecb-no-key", "args": ["kdf", "-keylen", "16", "-kdfopt", "mac:CMAC", "-kdfopt", "cipher:AES-128-ECB", "KBKDF"]}
 {"name": "kdf-kbkdf-cmac-no-cipher", "args": ["kdf", "-keylen", "16", "-kdfopt", "mac:CMAC", "-kdfopt", "hexkey:000102030405060708090a0b0c0d0e0f", "KBKDF"]}
 {"name": "kdf-kbkdf-cmac-no-key", "args": ["kdf", "-keylen", "16", "-kdfopt", "mac:CMAC", "-kdfopt", "cipher:AES-128-CBC", "KBKDF"]}
+{"name": "kdf-kbkdf-cmac-empty-key", "args": ["kdf", "-keylen", "20", "-kdfopt", "mac:CMAC", "-kdfopt", "cipher:AES-128-CBC", "-kdfopt", "hexkey:", "KBKDF"]}
+{"name": "kdf-kbkdf-cmac-des3-empty-key", "args": ["kdf", "-keylen", "20", "-kdfopt", "mac:CMAC", "-kdfopt", "cipher:DES-EDE3-CBC", "-kdfopt", "hexkey:", "KBKDF"]}
+{"name": "kdf-kbkdf-hmac-empty-key", "args": ["kdf", "-keylen", "20", "-kdfopt", "mac:HMAC", "-kdfopt", "hexkey:", "KBKDF"]}
+{"name": "kdf-kbkdf-kmac-empty-key", "args": ["kdf", "-keylen", "20", "-kdfopt", "mac:KMAC128", "-kdfopt", "hexkey:", "KBKDF"]}
 {"name": "kdf-kbkdf-cmac-key-length", "args": ["kdf", "-keylen", "16", "-kdfopt", "mac:CMAC", "-kdfopt", "cipher:AES-128-CBC", "-kdfopt", "hexkey:000102030405060708090a0b0c0d0e", "KBKDF"]}
 {"name": "kdf-kbkdf-hmac-use-l-minus-1", "args": ["kdf", "-keylen", "8", "-kdfopt", "mac:HMAC", "-kdfopt", "digest:SHA256", "-kdfopt", "key:k", "-kdfopt", "use-l:-1", "KBKDF"]}
 {"name": "kdf-scrypt-p-16", "args": ["kdf", "-keylen", "16", "-kdfopt", "pass:p", "-kdfopt", "salt:s", "-kdfopt", "n:16384", "-kdfopt", "r:8", "-kdfopt", "p:16", "SCRYPT"]}

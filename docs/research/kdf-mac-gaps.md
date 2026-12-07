@@ -38,7 +38,7 @@ The cipher is AES-128-CTR, AES-192-CTR or AES-256-CTR, by any of its names; anot
 
 ## KRB5KDF
 
-RFC 3961 section 5.1's DR: the constant, 1 to a block of bytes, n-folded to a block, encrypted, and each output block encrypted again from the cipher's initial state, so CBC and ECB agree. The key must be the cipher's length and so must the output, except that DES-EDE3-CBC takes 21 bytes, which give DR, and 24, which give RFC 3961 section 6.3.1's random-to-key of its first 21 (DK); DES-EDE3-ECB's 24 bytes are DR (`kdf-krb5kdf-des3-*`). An unknown cipher fails as it is set. The oracle also runs other modes, such as CTR, which RFC 3961 does not define; oxi-ssl refuses them as it derives (`pending.jsonl`, `kdf-krb5kdf-ctr`).
+RFC 3961 section 5.1's DR: the constant, 1 to a block of bytes, n-folded to a block, encrypted, and each output block encrypted again from the cipher's initial state, so CBC and ECB agree. The key must be the cipher's length and so must the output, except that DES-EDE3-CBC takes 21 bytes, which give DR, and 24, which give RFC 3961 section 6.3.1's random-to-key of its first 21 (DK); DES-EDE3-ECB's 24 bytes are DR (`kdf-krb5kdf-des3-*`). An unknown cipher fails as it is set. The oracle also derives over ChaCha20 and over modes RFC 3961 does not define: CFB, CFB1, CFB8, OFB, CTR, GCM, CBC with ciphertext stealing, and AES key wrap with padding, where a stream mode's block is a byte and so takes a 1-byte constant; CCM, OCB, key wrap without padding and XTS fail as it derives. oxi-ssl refuses them all: as it derives over a cipher its `enc` runs (CTR, ChaCha20, and Triple DES, ARIA and Camellia in CFB and OFB), and as it is set over one `enc` does not run (AES in CFB and OFB, GCM, CCM, OCB, CBC-CTS, key wrap and XTS), as any cipher it does not know fails (`pending.jsonl`, `kdf-krb5kdf-*`, one line for each mode the oracle derives over).
 
 ## HMAC-DRBG-KDF
 
@@ -46,7 +46,7 @@ SP 800-90A's HMAC_DRBG instantiated with `entropy || nonce` and no personalizati
 
 ## KBKDF over CMAC and `mac CMAC`
 
-With `mac:CMAC`, the cipher is a CBC cipher: AES, ARIA, Camellia, or Triple DES with three keys or two. Another mode, an unknown name, a key of the wrong length, and a key with no cipher fail as they are set. The PRF's output, and so a feedback-mode IV, is the cipher's block. DES-EDE-CBC with keys K1 and K2 derives what DES-EDE3-CBC does with K1, K2, K1. `mac -cipher DES-EDE3-CBC` and `DES-EDE-CBC` give an 8-byte tag (SP 800-38B with R64).
+With `mac:CMAC`, the cipher is a CBC cipher: AES, ARIA, Camellia, or Triple DES with three keys or two. Another mode, an unknown name, a key of the wrong length, and a key with no cipher fail as they are set. An empty key counts as none, with CMAC as with HMAC and KMAC, and fails as the key derives (`kdf-kbkdf-cmac-empty-key`). The PRF's output, and so a feedback-mode IV, is the cipher's block. DES-EDE-CBC with keys K1 and K2 derives what DES-EDE3-CBC does with K1, K2, K1. `mac -cipher DES-EDE3-CBC` and `DES-EDE-CBC` give an 8-byte tag (SP 800-38B with R64).
 
 ## scrypt
 
