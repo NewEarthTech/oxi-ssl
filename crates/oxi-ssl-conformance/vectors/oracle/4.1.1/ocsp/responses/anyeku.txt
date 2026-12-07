@@ -3,7 +3,7 @@ OCSP Response Data:
     Response Type: Basic OCSP Response
     Version: 1 (0x0)
     Responder Id: CN = anyeku
-    Produced At: Dec  6 23:55:21 2026 GMT
+    Produced At: Dec  7 01:02:22 2026 GMT
     Responses:
     Certificate ID:
       Hash Algorithm: sha1
@@ -11,7 +11,7 @@ OCSP Response Data:
       Issuer Key Hash: 4E1CF1BB1520CD0D9A99EE1F4AE7521647DD6A53
       Serial Number: 10
     Cert Status: good
-    This Update: Dec  6 23:55:21 2026 GMT
+    This Update: Dec  7 01:02:22 2026 GMT
 
     Certificate ID:
       Hash Algorithm: sha1
@@ -21,7 +21,7 @@ OCSP Response Data:
     Cert Status: revoked
     Revocation Time: Mar  1 00:00:00 2026 GMT
     Revocation Reason: keyCompromise (0x1)
-    This Update: Dec  6 23:55:21 2026 GMT
+    This Update: Dec  7 01:02:22 2026 GMT
 
     Certificate ID:
       Hash Algorithm: sha1
@@ -29,16 +29,16 @@ OCSP Response Data:
       Issuer Key Hash: 4E1CF1BB1520CD0D9A99EE1F4AE7521647DD6A53
       Serial Number: 12
     Cert Status: unknown
-    This Update: Dec  6 23:55:21 2026 GMT
+    This Update: Dec  7 01:02:22 2026 GMT
 
     Response Extensions:
         OCSP Nonce: 
-            04103810B78626A3AC9DBB256B5AF4688598
+            04101B642D44E5ACEBF0BF9B001A19CF45BA
     Signature Algorithm: ED25519
     Signature Value:
-        f7:87:43:a0:7f:a2:30:6d:ca:57:46:30:ac:2a:27:40:0b:45:0d:d1:53:fb:10:fd:
-        24:87:fc:a9:5a:49:d1:f7:b7:d9:78:69:cc:84:f1:ab:00:f9:55:51:c8:82:e9:87:
-        94:42:25:a6:7f:4b:77:00:86:dc:85:7d:70:25:fd:0a
+        b9:89:b7:8e:85:19:6f:57:f1:7f:fa:54:37:6e:e9:b7:aa:13:79:5c:03:da:af:11:
+        9c:33:1f:0d:a3:c6:91:45:b5:12:49:7d:63:97:5d:be:66:e3:66:81:eb:fa:02:38:
+        8c:69:88:5a:86:69:10:5f:f3:1f:e3:de:5f:58:f1:09
 Certificate:
     Data:
         Version: 3 (0x2)

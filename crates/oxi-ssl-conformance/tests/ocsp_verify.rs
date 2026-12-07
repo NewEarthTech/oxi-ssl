@@ -128,8 +128,8 @@ impl Run {
         self.flags.iter().any(|f| f == flag)
     }
 
-    fn options<'a>(&'a self, others: &'a [Certificate]) -> VerifyOptions<'a> {
-        let time = date_time_from_unix(self.attime.unwrap_or_else(now)).expect("time");
+    fn options<'a>(&'a self, others: &'a [Certificate], now: i64) -> VerifyOptions<'a> {
+        let time = date_time_from_unix(self.attime.unwrap_or(now)).expect("time");
         let mut options = VerifyOptions::new(time);
         options.other_certificates = others;
         options.ocsp_signing_anchors = &self.anchors;
@@ -269,7 +269,7 @@ struct Tally {
     failures: Vec<String>,
 }
 
-fn replay(version: &str, dir: &Path, line: &str, tally: &mut Tally) {
+fn replay(version: &str, dir: &Path, line: &str, now: i64, tally: &mut Tally) {
     let fields: Vec<&str> = line.split('\t').collect();
     let [file, args, _code, stdout, stderr] = fields[..] else {
         panic!("verdict line {line}");
@@ -328,16 +328,16 @@ fn replay(version: &str, dir: &Path, line: &str, tally: &mut Tally) {
         }
     }
     let check = {
-        let mut check = StatusCheck::new(date_time_from_unix(now()).expect("now"));
+        let mut check = StatusCheck::new(date_time_from_unix(now).expect("now"));
         check.validity_period = run.validity_period;
         check.max_age = run.status_age;
         check
     };
     if !noverify {
-        let first = basic.verify(&run.store, &run.options(&run.others));
+        let first = basic.verify(&run.store, &run.options(&run.others, now));
         let second = match &first {
             Err(_) if !run.issuers.is_empty() => {
-                Some(basic.verify(&run.store, &run.options(&run.issuers)))
+                Some(basic.verify(&run.store, &run.options(&run.issuers, now)))
             }
             _ => None,
         };
@@ -412,8 +412,12 @@ fn verification_and_status_match_both_oracles() {
         let dir = ocsp_dir(version);
         let verdicts = fs::read_to_string(dir.join("verdicts.tsv")).expect("verdicts");
         let mut tally = Tally::default();
-        for line in verdicts.lines() {
-            replay(version, &dir, line, &mut tally);
+        // Each run replayed now and 400 days on: no verdict may hang on
+        // when the fixtures were made (the time windows are fixed dates).
+        for later in [0, 400 * 86_400] {
+            for line in verdicts.lines() {
+                replay(version, &dir, line, now() + later, &mut tally);
+            }
         }
         eprintln!(
             "{version}: {} runs, {} verified, {} refused, {} false accepts, {} disagreements",
@@ -435,5 +439,5 @@ fn verification_and_status_match_both_oracles() {
         );
         total += tally.runs;
     }
-    assert!(total >= 2 * 230);
+    assert!(total >= 2 * 2 * 254);
 }

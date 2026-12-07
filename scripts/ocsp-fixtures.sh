@@ -585,11 +585,12 @@ done
 for r in $(cd "$top" && find responses/status -name '*.der' | sort); do
   verify "$r" -CAfile certs/ca.pem "${ids[@]}"
 done
-# The status window.
+# The status window, for leaf16 alone: the other SingleResponses carry
+# the time of the run, which -status_age would judge differently later.
 for r in crafted/stale.der crafted/future.der crafted/old.der crafted/backwards.der crafted/long.der; do
-  verify "$r" -CAfile certs/ca.pem "${ids[@]}" -validity_period 4000000000
-  verify "$r" -CAfile certs/ca.pem "${ids[@]}" -status_age 3600
-  verify "$r" -CAfile certs/ca.pem "${ids[@]}" -status_age 2000000000
+  verify "$r" -CAfile certs/ca.pem -issuer certs/ca.pem -serial 16 -no_nonce -validity_period 4000000000
+  verify "$r" -CAfile certs/ca.pem -issuer certs/ca.pem -serial 16 -no_nonce -status_age 3600
+  verify "$r" -CAfile certs/ca.pem -issuer certs/ca.pem -serial 16 -no_nonce -status_age 2000000000
 done
 # The responder's lookup, path, and authority.
 d=responses/deleg.der
