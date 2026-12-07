@@ -1,0 +1,3 @@
+Warning: -chain option ignored with -nocerts
+Could not open file or uri for loading untrusted certificates from nosuch2: No such file or directory
+[..]

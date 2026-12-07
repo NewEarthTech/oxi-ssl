@@ -1,0 +1,5 @@
+MAC: sha1, Iteration 2048
+MAC length: 20, salt length: 16
+PKCS7 Encrypted data: pbeWithSHA1AndRC2-CBC, Iteration 2048
+Error outputting keys and certificates
+[..]

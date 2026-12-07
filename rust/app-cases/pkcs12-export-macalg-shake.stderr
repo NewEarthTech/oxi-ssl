@@ -1,0 +1,3 @@
+Error creating PKCS12 MAC; no PKCS12KDF support?
+Use -nomac or -pbmac1_pbkdf2 if PKCS12KDF support not available
+[..]

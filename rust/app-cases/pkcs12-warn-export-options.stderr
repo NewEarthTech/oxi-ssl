@@ -1,0 +1,22 @@
+Warning: -inkey option ignored without -export
+Warning: -certfile option ignored without -export
+Warning: -passcerts option ignored without -export
+Warning: -chain option ignored without -export
+Warning: -untrusted option ignored without -export
+Warning: -CAfile option ignored without -export
+Warning: -CApath option ignored without -export
+Warning: -CAstore option ignored without -export
+Warning: -no-CAfile option ignored without -export
+Warning: -no-CApath option ignored without -export
+Warning: -no-CAstore option ignored without -export
+Warning: -name option ignored without -export
+Warning: -caname option ignored without -export
+Warning: -CSP option ignored without -export
+Warning: -LMK option ignored without -export
+Warning: -keysig option ignored without -export
+Warning: -keypbe option ignored without -export
+Warning: -macalg option ignored without -export
+Warning: -iter and -noiter option ignored without -export
+Warning: -nomac option ignored without -export
+Warning: -macsaltlen option ignored without -export
+[..]

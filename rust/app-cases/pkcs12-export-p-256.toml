@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["pkcs12", "-export", "-in", "pkcs12/keys/P-256/cert.pem", "-inkey", "pkcs12/keys/P-256/key.pem", "-certfile", "pkcs12/ca/chain.pem", "-name", "P-256 key", "-caname", "intermediate CA", "-caname", "root CA", "-nomac", "-keypbe", "NONE", "-certpbe", "NONE", "-passout", "pass:x", "-out", "out.p12"]
+status.code = 0
+fs.sandbox = true

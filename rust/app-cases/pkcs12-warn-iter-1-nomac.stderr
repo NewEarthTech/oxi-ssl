@@ -1,0 +1,3 @@
+Warning: -iter and -noiter option ignored without -export
+Warning: -nomac option ignored without -export
+[..]

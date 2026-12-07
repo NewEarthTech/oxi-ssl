@@ -1,0 +1,3 @@
+Warning: -CAfile option ignored without -export
+Warning: -no-CApath option ignored without -export
+[..]

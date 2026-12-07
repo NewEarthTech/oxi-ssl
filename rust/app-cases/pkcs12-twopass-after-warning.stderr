@@ -1,0 +1,3 @@
+Warning: -name option ignored without -export
+Option -twopass cannot be used with -passin or -password
+[..]

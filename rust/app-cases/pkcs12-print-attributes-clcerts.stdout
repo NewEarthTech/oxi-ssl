@@ -1,0 +1,39 @@
+Bag Attributes
+    1.2.3.4.12: <No Values>
+    1.2.3.4.10: <Unsupported tag 5>
+    1.2.3.4.9: <Unsupported tag 1>
+    1.2.3.4.6: <Unsupported tag 2>
+    1.2.3.4.15: 10 
+    1.2.3.4.11: <Unsupported tag 16>
+    1.2.3.4.14: A0 B1 
+    1.2.3.4.16: A0 00 
+    1.2.3.4.17: a
+    1.2.3.4.5: hello
+    localKeyID: 
+    1.2.3.4.7: A
+    1.2.3.4.18: a
+    1.2.3.4.8: <Unsupported tag 22>
+    1.2.3.4.13: undefined (1.9.9.9)
+TLS Web Server Authentication (1.3.6.1.5.5.7.3.1)
+    friendlyName: ab
+cd
+    1.2.3.4.19: 
+<Unsupported tag 20>
+<Unsupported tag 24>
+
+<Unsupported tag 40>
+<Unsupported tag -3>
+<Unsupported tag -3>
+<Unsupported tag -3>
+subject=CN=pkcs12 P-256
+issuer=CN=pkcs12-intermediate
+-----BEGIN CERTIFICATE-----
+MIIBNDCB26ADAgECAhR06HlU04RKMg5Uugf7gQkYuwkFAjAKBggqhkjOPQQDAjAe
+MRwwGgYDVQQDDBNwa2NzMTItaW50ZXJtZWRpYXRlMB4XDTI2MTIwNjA3NDQ0N1oX
+DTQ2MTIwMTA3NDQ0N1owFzEVMBMGA1UEAwwMcGtjczEyIFAtMjU2MFkwEwYHKoZI
+zj0CAQYIKoZIzj0DAQcDQgAErNl6rBuOWGdjPe+suvFkLFgX8q7t8ZjaeFPaUxkn
+jBu/E+BR7HuOHNNPOpxqvsOkEfK5nE/vaDKvarUkPoBa1DAKBggqhkjOPQQDAgNI
+ADBFAiEA6L0Cxz0D5VAvTeZRi6qC8T8eiVjSP2JIK2JODVFeTlACIC2+/+/C/RUR
+8SFr5Zt+yX+bMbxYF7qh2avIQFbdFFvE
+-----END CERTIFICATE-----
+[..]

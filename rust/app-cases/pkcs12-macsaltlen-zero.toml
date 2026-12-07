@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["pkcs12", "-macsaltlen", "0"]
+status.code = 1
+fs.sandbox = true

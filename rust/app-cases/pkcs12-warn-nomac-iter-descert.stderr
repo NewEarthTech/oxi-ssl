@@ -1,0 +1,3 @@
+Warning: -certpbe and -descert option ignored without -export
+Warning: -iter and -noiter option ignored without -export
+[..]

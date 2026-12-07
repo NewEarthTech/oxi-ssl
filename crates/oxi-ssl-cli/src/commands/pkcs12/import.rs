@@ -8,7 +8,7 @@
 //! way leaves what came before the failure, as the oracle's does.
 
 use oxi_ssl::pkcs::pkcs12::{
-    BagValue, Error, KeyBag, LOCAL_KEY_ID, Limits, Pfx, SafeBag, SafeContent,
+    BagValue, Error, KeyBag, LOCAL_KEY_ID, Limits, MacAlgorithm, Pfx, SafeBag, SafeContent,
 };
 use oxi_ssl::pkcs::{KeyAlgorithm, Pbes2Cipher};
 use oxi_ssl::rand::SystemRng;
@@ -88,7 +88,8 @@ pub(super) fn run(request: &Request<'_>, passwords: Passwords, io: &mut Io<'_>) 
 }
 
 /// The file's bytes, from `-in` or stdin, in a buffer wiped on drop: a
-/// file of keys in the clear is a secret.
+/// file of keys in the clear is a secret. A file that opens but does not
+/// read, such as a folder on Unix, gets only the oracle's error stack.
 fn read_input(path: Option<&[u8]>, io: &mut Io<'_>) -> Result<Zeroizing<Vec<u8>>, Failed> {
     let read = match open_input(path, io).map_err(|_| Failed)? {
         Input::Stdin { .. } => read_secret(&mut io.stdin, 0),
@@ -97,16 +98,7 @@ fn read_input(path: Option<&[u8]>, io: &mut Io<'_>) -> Result<Zeroizing<Vec<u8>>
             read_secret(&mut file, usize::try_from(len).unwrap_or(0))
         }
     };
-    read.map_err(|error| {
-        say!(
-            io.stderr,
-            "Can't read \"",
-            path.unwrap_or(b"stdin"),
-            "\", ",
-            crate::commands::strerror(&error)
-        );
-        Failed
-    })
+    read.map_err(|_| Failed)
 }
 
 /// The MAC's password and the encryption's: the one given for both, or,
@@ -149,6 +141,19 @@ fn check_mac(
     };
     if request.info {
         say!(io.stderr, text::mac(mac).trim_end());
+    }
+    // A property query that leaves no algorithm to fetch leaves no
+    // appendix B derivation for an HMAC MAC.
+    if !request.providers.fetch() && matches!(mac.parameters.algorithm, MacAlgorithm::Hmac(_)) {
+        say!(
+            io.stderr,
+            "Error verifying PKCS12 MAC; no PKCS12KDF support."
+        );
+        say!(
+            io.stderr,
+            "Use -nomacver if MAC verification is not required."
+        );
+        return Err(Failed);
     }
     match pfx.resolve_password(mac_password) {
         Ok(_) if request.twopass => Ok(Some(password)),
@@ -202,6 +207,10 @@ impl Walk<'_, '_> {
                 ),
                 _ => {}
             }
+            // Without a cipher to fetch, nothing encrypted opens.
+            if safe.encryption().is_some() && !self.request.providers.fetch() {
+                return Err(Failed);
+            }
             let contents = safe.contents(self.password).map_err(|_| Failed)?;
             self.bags(&contents.bags, io)?;
         }
@@ -231,6 +240,9 @@ impl Walk<'_, '_> {
                 );
                 if self.keys() {
                     self.attributes(bag);
+                    if !self.request.providers.fetch() {
+                        return Err(Failed);
+                    }
                     let key = self
                         .pfx
                         .decrypt_key(shrouded, self.password)

@@ -1,7 +1,7 @@
 //! Writing a PKCS #12 file, as `pkcs12 -export` does, in the oracle's
-//! order: the untrusted certificates, the key, the certificates of `-in`
-//! and the one that matches the key, the chain, the extra certificates,
-//! the password, the MAC digest, the safes, the MAC, and last the output.
+//! order: the key, the certificates of `-in` and the one that matches the
+//! key, the untrusted certificates, the chain, the extra certificates, the
+//! password, the MAC digest, the safes, the MAC, and last the output.
 //!
 //! The certificate that matches the key is the key's own, tied to it by a
 //! `localKeyID`; every other certificate follows it, those of `-in` first,
@@ -18,6 +18,7 @@ use oxi_ssl::pkcs::{EncryptOptions, Pbkdf2Prf, PrivateKey};
 use oxi_ssl::rand::SystemRng;
 use oxi_ssl::x509::{Certificate, verify};
 use std::num::NonZeroU32;
+use zeroize::Zeroizing;
 
 use super::{MacIterations, Passwords, Pbe, Request, SPEC, fail};
 use crate::Io;
@@ -61,10 +62,6 @@ fn export(request: &Request<'_>, passwords: Passwords, io: &mut Io<'_>) -> Resul
         );
         return Err(Failed(1));
     }
-    let untrusted = match request.untrusted {
-        Some(name) => load(name, "untrusted certificates", io)?,
-        None => Vec::new(),
-    };
     let key = if nokeys {
         None
     } else {
@@ -100,6 +97,10 @@ fn export(request: &Request<'_>, passwords: Passwords, io: &mut Io<'_>) -> Resul
             }
         }
     }
+    let untrusted = match request.untrusted {
+        Some(name) => load(name, "untrusted certificates", io)?,
+        None => Vec::new(),
+    };
     let built = match own.as_ref().or(others.first()) {
         Some(target) if request.chain && !request.nocerts => {
             chain(request, target, &untrusted, io)?
@@ -173,7 +174,10 @@ fn export(request: &Request<'_>, passwords: Passwords, io: &mut Io<'_>) -> Resul
             return Err(Failed(1));
         }
     };
+    // The file holds the key in the clear under -keypbe NONE, so it is
+    // wiped once written.
     let der = write_twopass(&safes, mac.as_ref(), Some(&mac_password), Some(&password))
+        .map(Zeroizing::new)
         .map_err(|_| mac_failed(io))?;
     let mut output = create_output(request.out, Access::Private, Some(SPEC.command), io)
         .map_err(|_| Failed(1))?;

@@ -438,6 +438,8 @@ fn parse<'a>(args: &'a [Vec<u8>], io: &mut Io<'_>) -> Result<Request<'a>, u8> {
         };
         return Err(fail(&error, io));
     }
+    // The -rand files load before the cipher is looked up.
+    request.random.load(io)?;
     if let Some(name) = request.cipher_name {
         let Some(cipher) = write::cipher(name) else {
             return Err(fail(&ParseError::UnknownCipher(name.to_vec()), io));
@@ -481,9 +483,10 @@ fn start(request: &Request<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
         input: fetched.input,
         output: fetched.output,
     };
-    request.random.load(io)?;
     if request.export {
-        let passcerts = pass::fetch(
+        // The certificate files' passphrase opens PKCS #12 certificate
+        // files, which oxi-ssl does not read; it is checked all the same.
+        pass::fetch(
             SPEC.command,
             request.passcerts,
             None,
@@ -491,7 +494,6 @@ fn start(request: &Request<'_>, io: &mut Io<'_>) -> Result<u8, u8> {
             io,
         )
         .map_err(|_| 1u8)?;
-        drop(passcerts);
         Ok(export::run(request, passwords, io))
     } else {
         Ok(import::run(request, passwords, io))
@@ -521,16 +523,16 @@ fn warn_ignored(request: &Request<'_>, io: &mut Io<'_>) {
         }
         return;
     }
-    let mut ignored: Vec<&str> = Vec::new();
+    let mut ignored: Vec<String> = Vec::new();
     for (given, name) in [
-        (request.inkey.is_some(), "-inkey"),
-        (request.certfile.is_some(), "-certfile"),
-        (request.passcerts.is_some(), "-passcerts"),
-        (request.chain, "-chain"),
-        (request.untrusted.is_some(), "-untrusted"),
+        (request.inkey.is_some(), "inkey"),
+        (request.certfile.is_some(), "certfile"),
+        (request.passcerts.is_some(), "passcerts"),
+        (request.chain, "chain"),
+        (request.untrusted.is_some(), "untrusted"),
     ] {
         if given {
-            ignored.push(name);
+            ignored.push(format!("-{name}"));
         }
     }
     for name in [
@@ -542,14 +544,7 @@ fn warn_ignored(request: &Request<'_>, io: &mut Io<'_>) {
         "no-CAstore",
     ] {
         if request.trust_given.contains(&name) {
-            ignored.push(match name {
-                "CAfile" => "-CAfile",
-                "CApath" => "-CApath",
-                "CAstore" => "-CAstore",
-                "no-CAfile" => "-no-CAfile",
-                "no-CApath" => "-no-CApath",
-                _ => "-no-CAstore",
-            });
+            ignored.push(format!("-{name}"));
         }
     }
     let mac = request.mac_iterations();
@@ -576,7 +571,7 @@ fn warn_ignored(request: &Request<'_>, io: &mut Io<'_>) {
         (request.macsaltlen() != DEFAULT_SALT_LEN, "-macsaltlen"),
     ] {
         if given {
-            ignored.push(name);
+            ignored.push(name.to_string());
         }
     }
     for name in ignored {
@@ -585,6 +580,110 @@ fn warn_ignored(request: &Request<'_>, io: &mut Io<'_>) {
             "Warning: ",
             name,
             " option ignored without -export"
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::{Path, PathBuf};
+
+    use super::Pbe;
+    use crate::commands::testing::run;
+    use oxi_ssl::pkcs::Pbes2Cipher;
+    use oxi_ssl::pkcs::pkcs12::Pkcs12PbeCipher;
+
+    /// A file of the PKCS #12 oracle fixtures.
+    fn fixture(parts: &[&str]) -> String {
+        let base = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("oxi-ssl-conformance")
+            .join("vectors")
+            .join("oracle")
+            .join("4.1.1")
+            .join("pkcs12");
+        parts
+            .iter()
+            .fold(base, |path, part| path.join(part))
+            .display()
+            .to_string()
+    }
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("oxi-ssl-pkcs12-{name}-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        dir
+    }
+
+    #[test]
+    fn pbe_names_are_looked_up_with_their_case() {
+        assert_eq!(Pbe::parse(b"NONE"), Some(Pbe::Clear));
+        assert_eq!(Pbe::parse(b"none"), None);
+        assert_eq!(
+            Pbe::parse(b"PBE-SHA1-2DES"),
+            Some(Pbe::Pkcs12(Pkcs12PbeCipher::DesEdeCbc))
+        );
+        assert_eq!(
+            Pbe::parse(b"pbeWithSHA1And3-KeyTripleDES-CBC"),
+            Some(Pbe::Pkcs12(Pkcs12PbeCipher::DesEde3Cbc))
+        );
+        assert_eq!(
+            Pbe::parse(b"aes-192-cbc"),
+            Some(Pbe::Pbes2(Pbes2Cipher::Aes192Cbc))
+        );
+        assert_eq!(
+            Pbe::parse(b"2.16.840.1.101.3.4.1.42"),
+            Some(Pbe::Pbes2(Pbes2Cipher::Aes256Cbc))
+        );
+        for unknown in [
+            "aes256",
+            "Aes-128-cbc",
+            "pbe-sha1-3des",
+            "sha256",
+            "PBE-SHA1-RC2-40",
+        ] {
+            assert_eq!(Pbe::parse(unknown.as_bytes()), None, "{unknown}");
+        }
+    }
+
+    /// Both modes write their output for its owner only: a file of keys,
+    /// and a PKCS #12 file, whose keys may be in the clear.
+    #[cfg(unix)]
+    #[test]
+    fn outputs_are_written_for_their_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = scratch("modes");
+        let p12 = dir.join("out.p12").display().to_string();
+        let pem = dir.join("out.pem").display().to_string();
+        let cert = fixture(&["keys", "P-256", "cert.pem"]);
+        let key = fixture(&["keys", "P-256", "key.pem"]);
+        let exported = run(
+            &[
+                "pkcs12", "-export", "-in", &cert, "-inkey", &key, "-nomac", "-keypbe", "NONE",
+                "-certpbe", "NONE", "-passout", "pass:x", "-out", &p12,
+            ],
+            b"",
+        );
+        let read = run(
+            &[
+                "pkcs12", "-in", &p12, "-passin", "pass:x", "-nokeys", "-out", &pem,
+            ],
+            b"",
+        );
+        let mode = |path: &str| {
+            std::fs::metadata(path)
+                .map(|meta| meta.permissions().mode() & 0o777)
+                .ok()
+        };
+        let modes = (mode(&p12), mode(&pem));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(
+            (exported.0, read.0, modes),
+            (0, 0, (Some(0o600), Some(0o600))),
+            "{}{}",
+            exported.2,
+            read.2
         );
     }
 }

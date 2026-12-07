@@ -1107,6 +1107,292 @@ cms_fixtures() {
   cd - >/dev/null
 }
 
+# pkcs12_fixtures DIR: the files the pkcs12 cases read.
+# - ca/, keys/, files/, passwords/, legacy/, unsupported/: the certificates,
+#   keys and PKCS #12 files of vectors/oracle/4.1.1/pkcs12/, which
+#   scripts/pkcs12-fixtures.sh made once with the oracle (their passphrase
+#   is `oxi-ssl fixture passphrase`, and cases.tsv there names each file's
+#   options and password); rfc9579/: RFC 9579's appendix A files.
+# - twopass.p12 (the MAC under mac1, the rest under enc1), keyonly.p12
+#   (certificates in the clear, the key shrouded under `right`) and
+#   enckey.pem (P-256's key encrypted under kpw): written once by the
+#   oracle and kept as written, as their salts are random.
+# - attrs.p12 and bags.p12: files without a MAC or encryption, built with
+#   the oracle's asn1parse -genconf: a certificate carrying values of every
+#   kind as attributes, and secret, nested, CRL, non-X.509 and unknown bags.
+# - export inputs: mixed.pem (int, leaf, root), keyin.pem (int, key, leaf),
+#   ee-other.pem (leaf, an Ed25519 certificate, root), ee-twice.pem,
+#   twokeys.pem (P-256's and Ed25519's keys, then the leaf), cert.der and
+#   key.der (the P-256 leaf and key in DER);
+#   pem.p12 (a file in base64 between PEM lines), trunc.p12 (its first 500
+#   bytes) and empty.p12.
+pkcs12_fixtures() {
+  local dir=$1 src=crates/oxi-ssl-conformance/vectors/oracle/4.1.1/pkcs12 sub cert head
+  mkdir -p "$dir/rfc9579" "$dir/ca"
+  cp -R "$src/keys" "$dir/"
+  cp "$src/ca/"*.pem "$dir/ca/"
+  for sub in files passwords legacy unsupported; do
+    mkdir -p "$dir/$sub"
+    cp "$src/$sub/"*.p12 "$dir/$sub/"
+  done
+  cp crates/oxi-ssl-conformance/vectors/rfc9579/*.p12 "$dir/rfc9579/"
+  "$oracle" base64 -d -out "$dir/twopass.p12" <<'B64'
+MIIEJwIBAzCCA9UGCSqGSIb3DQEHAaCCA8YEggPCMIIDvjCCAkoGCSqGSIb3DQEH
+BqCCAjswggI3AgEAMIICMAYJKoZIhvcNAQcBMF8GCSqGSIb3DQEFDTBSMDEGCSqG
+SIb3DQEFDDAkBBCyT6UAFGs+gK2gxCoa6kPBAgIIADAMBggqhkiG9w0CCQUAMB0G
+CWCGSAFlAwQBKgQQS8LMPCE575Q4oCSL5RxuFICCAcC+TPBt7hupaM681U5BHHs6
+dI2rIkRZQTtrZEDD+yES7+ROwnmWRyDri1hW/Fj1qP/HvVgHsZBUsE9K/KRHrItl
+Bm3cyi+MgKtXOVpzZMxjTU44PgnL7pJ7VuO+9f8WwNZhbLOrURc16rJsjk8d2hD/
+cADcFU7gbLCD0v/PphXT0cR7Z0Fg9rUEyM7ZYV3JnhKoEfUaluHAbgkNbqn/KZLy
+I2Cir34eYaeW1I2Wc7nZnZXQQVO/2/DTyEIO4/h/Ue8cFVG/Z5EuExnDDJJj9LNp
+6V77ujKX3WZHlneJ8QycOVki3fdapEtYJvr5l5pLIQ5U8O9tVW7kv49CeJeaDeTX
+BiWuRXQKTrDp4/ckx6WFlSNN7KKMNUri/u6MsQJDKndnAU4dz3DyfN55gw7bsNfe
+1OYNzq0yXigxDD1X1WfNLl6s1MAb+jXoxY/AfW9nL53w5JhpmsStybWMvaAC5ZOp
+/66bwIutlXwHCjh/czv5mbUtuGwWUQY5dVGAmw5jFVS6jDLIe5URxvJMyqilrNTN
+uhvK0cENUaXd/0MnsD0MhCojdGl6sjmx3GgpnSWYUCi+oXWYF1P8pHqKQiFyoMLe
+MIIBbAYJKoZIhvcNAQcBoIIBXQSCAVkwggFVMIIBUQYLKoZIhvcNAQwKAQKggfcw
+gfQwXwYJKoZIhvcNAQUNMFIwMQYJKoZIhvcNAQUMMCQEEL8e6wMlFU7cP8cULcrn
+O/kCAggAMAwGCCqGSIb3DQIJBQAwHQYJYIZIAWUDBAEqBBCdIo/BfLOunI2erDEc
+9U7ZBIGQGUeBt45XyT2otvdEVMERxV4AgSda88Og/5wN+t9cClwltsSmSgvGUQLq
+b9TL0WOUNzizVXH6kr7wQuNzRgjWb/Bt0WhEuN0wCtq6Q/KDBBvNJsjI8cdZU5B+
+cYf5SUusQjx+bKYeidHXtYTDUt+ZvGBtlmQf1a1Mza2imFqas3ztU0QIj0B36yIM
+l2VCuIKsMUgwIQYJKoZIhvcNAQkUMRQeEgBQAC0AMgA1ADYAIABrAGUAeTAjBgkq
+hkiG9w0BCRUxFgQU4JV5uFN4PDVYp9LBDYzRv/6dxCEwSTAxMA0GCWCGSAFlAwQC
+AQUABCApTWzv0MZpapBlb68H4zmC0ve1fxGZLbz12ndlem6TTQQQrmZSAA4wpepb
+uf3m1hZ6uwICCAA=
+B64
+  "$oracle" base64 -d -out "$dir/keyonly.p12" <<'B64'
+MIIDXQIBAzCCAwsGCSqGSIb3DQEHAaCCAvwEggL4MIIC9DCCAaMGCSqGSIb3DQEH
+AaCCAZQEggGQMIIBjDCCAYgGCyqGSIb3DQEMCgEDoIIBUDCCAUwGCiqGSIb3DQEJ
+FgGgggE8BIIBODCCATQwgdugAwIBAgIUdOh5VNOESjIOVLoH+4EJGLsJBQIwCgYI
+KoZIzj0EAwIwHjEcMBoGA1UEAwwTcGtjczEyLWludGVybWVkaWF0ZTAeFw0yNjEy
+MDYwNzQ0NDdaFw00NjEyMDEwNzQ0NDdaMBcxFTATBgNVBAMMDHBrY3MxMiBQLTI1
+NjBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABKzZeqwbjlhnYz3vrLrxZCxYF/Ku
+7fGY2nhT2lMZJ4wbvxPgUex7jhzTTzqcar7DpBHyuZxP72gyr2q1JD6AWtQwCgYI
+KoZIzj0EAwIDSAAwRQIhAOi9Asc9A+VQL03mUYuqgvE/HolY0j9iSCtiTg1RXk5Q
+AiAtvv/vwv0VEfEha+Wbfsl/mzG8WBe6odmryEBW3RRbxDElMCMGCSqGSIb3DQEJ
+FTEWBBTglXm4U3g8NVin0sENjNG//p3EITCCAUkGCSqGSIb3DQEHAaCCAToEggE2
+MIIBMjCCAS4GCyqGSIb3DQEMCgECoIH3MIH0MF8GCSqGSIb3DQEFDTBSMDEGCSqG
+SIb3DQEFDDAkBBBhv04Ha5vvGk/E/u/lkBuzAgIIADAMBggqhkiG9w0CCQUAMB0G
+CWCGSAFlAwQBKgQQJw9FqKpppEesM1AcKZJGCwSBkA4XqezngvYy9YtCQ/vIngSk
+NWplM+ktkUXTPvcGwUgAFMwST8MfJBhuzpsjILfJCQCyogk0TFCGsI8gWRV1LoxM
+L4DwFUFIna3XW3c+JU9ZEbgQPGQW43TuziUpIxukHDPGofBWh3OPyPPsuyvsuzT3
+fV3UOeJlZlSU3biXvwrAyHEyMs1Mtli4lVC9O1paejElMCMGCSqGSIb3DQEJFTEW
+BBTglXm4U3g8NVin0sENjNG//p3EITBJMDEwDQYJYIZIAWUDBAIBBQAEIB4ZPihL
+EbYQU4pYX9yd/aEF1dYBio6meHhFzw6HoO5iBBDwdyijoQ1SKo5YDWXo5ZSVAgII
+AA==
+B64
+  cat >"$dir/enckey.pem" <<'PEM'
+-----BEGIN ENCRYPTED PRIVATE KEY-----
+MIH0MF8GCSqGSIb3DQEFDTBSMDEGCSqGSIb3DQEFDDAkBBAMxtLXzUlSr+DOKy2Y
+UPzFAgIIADAMBggqhkiG9w0CCQUAMB0GCWCGSAFlAwQBKgQQrnojQVI5YHEjVAyI
+s3ZfTwSBkC1pbmNijYN6nWsh5J4W8SJDW9Dpn2cWTwEd7f1zDGOalyl7ZLpOx8/F
+Qn78MLrgdK5XEFH59Pt2z6odycQqms4wxNeINnRDZVAd9oP254x6prDxkRz0gkLi
+kKcVg0MhOvlfJ41WLrI+Xe9UABlpV2cK1dko+ainPWsrZV3E/s/EzZGIRIMQJFz0
+3sNkp9e9Wg==
+-----END ENCRYPTED PRIVATE KEY-----
+PEM
+  cert=$("$oracle" x509 -in "$dir/keys/P-256/cert.pem" -outform DER | od -An -tx1 -v | tr -d ' \n')
+  # A PFX with no MAC around one data safe holding the bags of [bags].
+  head="asn1 = SEQUENCE:pfx
+[pfx]
+version = INTEGER:3
+authsafe = SEQUENCE:authsafe_ci
+[authsafe_ci]
+type = OID:pkcs7-data
+content = EXPLICIT:0,OCTWRAP,SEQUENCE:authsafe
+[authsafe]
+safe1 = SEQUENCE:safe1_ci
+[safe1_ci]
+type = OID:pkcs7-data
+content = EXPLICIT:0,OCTWRAP,SEQUENCE:bags
+[cert1]
+type = OID:1.2.840.113549.1.9.22.1
+value = EXPLICIT:0,FORMAT:HEX,OCTETSTRING:$cert"
+  "$oracle" asn1parse -noout -out "$dir/attrs.p12" -genconf /dev/stdin <<EOF2
+$head
+[bags]
+b1 = SEQUENCE:certbag1
+[certbag1]
+id = OID:1.2.840.113549.1.12.10.1.3
+value = EXPLICIT:0,SEQUENCE:cert1
+attrs = SET:attrs1
+[attrs1]
+a1 = SEQUENCE:a1
+a2 = SEQUENCE:a2
+a3 = SEQUENCE:a3
+a4 = SEQUENCE:a4
+a5 = SEQUENCE:a5
+a6 = SEQUENCE:a6
+a7 = SEQUENCE:a7
+a8 = SEQUENCE:a8
+a9 = SEQUENCE:a9
+a10 = SEQUENCE:a10
+a11 = SEQUENCE:a11
+a12 = SEQUENCE:a12
+a13 = SEQUENCE:a13
+a14 = SEQUENCE:a14
+a15 = SEQUENCE:a15
+a16 = SEQUENCE:a16
+a17 = SEQUENCE:a17
+[a1]
+oid = OID:1.2.3.4.5
+vals = SET:v1
+[v1]
+v = UTF8:hello
+[a2]
+oid = OID:friendlyName
+vals = SET:v2
+[v2]
+v1 = BMPSTRING:ab
+v2 = BMPSTRING:cd
+[a3]
+oid = OID:localKeyID
+vals = SET:v3
+[v3]
+v = OCTETSTRING:
+[a4]
+oid = OID:1.2.3.4.6
+vals = SET:v4
+[v4]
+v = INTEGER:300
+[a5]
+oid = OID:1.2.3.4.7
+vals = SET:v5
+[v5]
+v = IMPLICIT:30U,FORMAT:HEX,OCTETSTRING:004101000042
+[a6]
+oid = OID:1.2.3.4.8
+vals = SET:v6
+[v6]
+v = IA5STRING:ia5 text
+[a7]
+oid = OID:1.2.3.4.9
+vals = SET:v7
+[v7]
+v = BOOLEAN:TRUE
+[a8]
+oid = OID:1.2.3.4.10
+vals = SET:v8
+[v8]
+v = NULL
+[a9]
+oid = OID:1.2.3.4.11
+vals = SET:v9
+[v9]
+v = SEQUENCE:inner
+[inner]
+x = INTEGER:1
+[a10]
+oid = OID:1.2.3.4.12
+vals = SET:v10
+[v10]
+[a11]
+oid = OID:1.2.3.4.13
+vals = SET:v11
+[v11]
+v1 = OID:serverAuth
+v2 = OID:1.9.9.9
+[a12]
+oid = OID:1.2.3.4.14
+vals = SET:v12
+[v12]
+v = FORMAT:HEX,BITSTRING:A0B1
+[a13]
+oid = OID:1.2.3.4.15
+vals = SET:v13
+[v13]
+v = IMPLICIT:3U,FORMAT:HEX,OCTETSTRING:041F
+[a14]
+oid = OID:1.2.3.4.16
+vals = SET:v14
+[v14]
+v = IMPLICIT:3U,FORMAT:HEX,OCTETSTRING:00A000
+[a15]
+oid = OID:1.2.3.4.17
+vals = SET:v15
+[v15]
+v = IMPLICIT:12U,FORMAT:HEX,OCTETSTRING:610062
+[a16]
+oid = OID:1.2.3.4.18
+vals = SET:v16
+[v16]
+v = IMPLICIT:30U,FORMAT:HEX,OCTETSTRING:006100000062
+[a17]
+oid = OID:1.2.3.4.19
+vals = SET:v17
+[v17]
+v1 = IMPLICIT:0,INTEGER:5
+v2 = IMPLICIT:5A,INTEGER:6
+v3 = EXPLICIT:1,INTEGER:7
+v4 = IMPLICIT:40U,INTEGER:7
+v5 = UTF8:
+v6 = BMPSTRING:
+v7 = T61STRING:t61
+v8 = GENERALIZEDTIME:20250101000000Z
+EOF2
+  "$oracle" asn1parse -noout -out "$dir/bags.p12" -genconf /dev/stdin <<EOF2
+$head
+[bags]
+b1 = SEQUENCE:secretbag
+b2 = SEQUENCE:unknownbag
+b3 = SEQUENCE:nested
+b4 = SEQUENCE:crlbag
+b5 = SEQUENCE:sdsibag
+[secretbag]
+id = OID:1.2.840.113549.1.12.10.1.5
+value = EXPLICIT:0,SEQUENCE:secret
+[secret]
+type = OID:1.2.3.4
+value = EXPLICIT:0,OCTETSTRING:shh
+[unknownbag]
+id = OID:1.2.3.4.99
+value = EXPLICIT:0,INTEGER:5
+[nested]
+id = OID:1.2.840.113549.1.12.10.1.6
+value = EXPLICIT:0,SEQUENCE:nestedbags
+attrs = SET:nestattrs
+[nestattrs]
+a = SEQUENCE:fnattr
+[fnattr]
+oid = OID:friendlyName
+vals = SET:fnv
+[fnv]
+v = BMPSTRING:nest
+[nestedbags]
+c = SEQUENCE:certbag
+[certbag]
+id = OID:1.2.840.113549.1.12.10.1.3
+value = EXPLICIT:0,SEQUENCE:cert1
+[crlbag]
+id = OID:1.2.840.113549.1.12.10.1.4
+value = EXPLICIT:0,SEQUENCE:crl
+[crl]
+type = OID:1.2.840.113549.1.9.23.1
+value = EXPLICIT:0,OCTETSTRING:notacrl
+[sdsibag]
+id = OID:1.2.840.113549.1.12.10.1.3
+value = EXPLICIT:0,SEQUENCE:sdsi
+[sdsi]
+type = OID:1.2.840.113549.1.9.22.2
+value = EXPLICIT:0,IA5STRING:c2RzaQ==
+EOF2
+  cat "$dir/ca/int.pem" "$dir/keys/P-256/cert.pem" "$dir/ca/root.pem" >"$dir/mixed.pem"
+  cat "$dir/ca/int.pem" "$dir/keys/P-256/key.pem" "$dir/keys/P-256/cert.pem" >"$dir/keyin.pem"
+  cat "$dir/keys/P-256/cert.pem" "$dir/keys/ED25519/cert.pem" "$dir/ca/root.pem" >"$dir/ee-other.pem"
+  cat "$dir/keys/P-256/cert.pem" "$dir/keys/P-256/cert.pem" >"$dir/ee-twice.pem"
+  cat "$dir/keys/P-256/key.pem" "$dir/keys/ED25519/key.pem" "$dir/keys/P-256/cert.pem" >"$dir/twokeys.pem"
+  "$oracle" x509 -in "$dir/keys/P-256/cert.pem" -outform DER -out "$dir/cert.der"
+  "$oracle" pkey -in "$dir/keys/P-256/key.pem" -outform DER -out "$dir/key.der"
+  {
+    echo "-----BEGIN PKCS12-----"
+    "$oracle" base64 -in "$dir/files/P-256.p12"
+    echo "-----END PKCS12-----"
+  } >"$dir/pem.p12"
+  head -c 500 "$dir/files/P-256.p12" >"$dir/trunc.p12"
+  : >"$dir/empty.p12"
+}
+
 # session_fixtures DIR: the session files the sess_id cases read, written
 # once by each oracle's `s_client -sess_out` and kept as written, as they
 # hold random session IDs, secrets, tickets, and start times. For each
@@ -1308,6 +1594,7 @@ if [ -n "$fixtures" ]; then
   x509_fixtures "$fixtures/x509" "$fixtures/keys" </dev/null
   session_fixtures "$fixtures/sessions"
   cms_fixtures "$fixtures/cms" </dev/null
+  pkcs12_fixtures "$fixtures/pkcs12" </dev/null
   exit 0
 fi
 
@@ -1320,6 +1607,7 @@ verify_fixtures "$work/verify" </dev/null
 x509_fixtures "$work/x509" "$work/keys" </dev/null
 session_fixtures "$work/sessions"
 cms_fixtures "$work/cms" </dev/null
+pkcs12_fixtures "$work/pkcs12" </dev/null
 "$oracle" pkeyutl -verify -inkey "$work/keys/P-256.pub" -pubin -in "$work/keys/P-256.digest" \
   -sigfile "$work/keys/P-256.sig" >/dev/null
 rust-anything app record "$work" --no-traps \
@@ -1330,6 +1618,7 @@ rust-anything app record "$work" --no-traps \
   --fresh x509 \
   --fresh sessions \
   --fresh cms \
+  --fresh pkcs12 \
   --normalize "rand=$rand_regex" \
   --normalize "stack=$stack_regex" \
   --normalize "stack-inner=$stack_inner_regex" \
