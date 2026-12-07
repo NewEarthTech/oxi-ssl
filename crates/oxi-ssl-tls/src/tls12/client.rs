@@ -172,7 +172,8 @@ pub(crate) fn server_hello(
         Some(data) => read_empty(data).map(|()| true)?,
         None => false,
     };
-    // A CertificateStatus may follow the Certificate (RFC 6066 §8).
+    // A CertificateStatus may follow the Certificate (RFC 6066 §8), so a
+    // suite without one has none.
     let status_announced = match extensions.get(STATUS_REQUEST) {
         Some(data) => read_empty(data).map(|()| true)?,
         None => false,
@@ -220,7 +221,7 @@ pub(crate) fn server_hello(
         extended_master_secret,
         encrypt_then_mac,
         ticket_coming,
-        status_announced,
+        status_expected: false,
         session_id: hello.session_id_echo.to_vec(),
         new_ticket: None,
     };
@@ -229,7 +230,10 @@ pub(crate) fn server_hello(
     }
     let kx = suite.key_exchange();
     Ok(if kx.has_certificate() {
-        client_phase(WaitCertificate { shared })
+        client_phase(WaitCertificate {
+            shared,
+            status_announced,
+        })
     } else {
         client_phase(WaitServerKeyExchange {
             shared,
@@ -288,13 +292,13 @@ impl State {
             (state, kind::HELLO_REQUEST) if body.is_empty() => Ok(Phase::Client12(state)),
             (Self::Certificate(state), kind::CERTIFICATE) => state.handle(body, encoded, cx),
             (Self::ServerKeyExchange(mut state), kind::CERTIFICATE_STATUS)
-                if state.shared.status_announced =>
+                if state.shared.status_expected =>
             {
                 state.shared.certificate_status(body, encoded, cx)?;
                 Ok(Phase::Client12(Self::ServerKeyExchange(state)))
             }
             (Self::RequestOrDone(mut state), kind::CERTIFICATE_STATUS)
-                if state.exchange.shared.status_announced =>
+                if state.exchange.shared.status_expected =>
             {
                 state
                     .exchange
@@ -382,9 +386,9 @@ pub(crate) struct Shared {
     encrypt_then_mac: bool,
     /// Whether the ServerHello announced a NewSessionTicket.
     ticket_coming: bool,
-    /// Whether a CertificateStatus may still come: the ServerHello
-    /// announced it, and nothing but the Certificate has come since.
-    status_announced: bool,
+    /// Whether a CertificateStatus may come now: the ServerHello announced
+    /// it, the Certificate came, and nothing has come since.
+    status_expected: bool,
     /// The ServerHello's session ID.
     session_id: Vec<u8>,
     /// The ticket a NewSessionTicket brought, and its lifetime.
@@ -423,13 +427,15 @@ impl Shared {
         }
         cx.session.ocsp_responses = ocsp;
         self.messages.extend_from_slice(encoded);
-        self.status_announced = false;
+        self.status_expected = false;
         Ok(())
     }
 }
 
 pub(crate) struct WaitCertificate {
     shared: Shared,
+    /// Whether the ServerHello announced a CertificateStatus.
+    status_announced: bool,
 }
 
 impl WaitCertificate {
@@ -458,6 +464,7 @@ impl WaitCertificate {
             .verifier()
             .verify(end_entity, intermediates, &[], config.server_name(), cx.now)?;
         self.shared.messages.extend_from_slice(encoded);
+        self.shared.status_expected = self.status_announced;
         cx.session.peer_certificates = chain.into();
         Ok(match (self.shared.suite.key_exchange(), key) {
             (Tls12KeyExchange::Rsa, PublicKey::Rsa(key)) => client_phase(WaitRequestOrDone {
@@ -494,7 +501,7 @@ impl WaitServerKeyExchange {
     /// 4279 §3); for PSK and RSA_PSK the hint alone. The hint is passed
     /// over.
     fn handle(mut self, body: &[u8], encoded: &[u8], cx: &mut Context<'_>) -> Result<Phase, Error> {
-        self.shared.status_announced = false;
+        self.shared.status_expected = false;
         let kx = self.shared.suite.key_exchange();
         let server = match kx {
             Tls12KeyExchange::Ecdhe => {
