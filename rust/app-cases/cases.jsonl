@@ -5777,3 +5777,12 @@
 {"name": "kdf-srtpkdf-srtcp-salt", "args": ["kdf", "-keylen", "14", "-kdfopt", "cipher:AES-128-CTR", "-kdfopt", "hexkey:E1F97A0D3E018BE0D64FA32C06DE4139", "-kdfopt", "hexsalt:0EC675AD498AFEEBB6960B3AABE6", "-kdfopt", "label:5", "SRTPKDF"]}
 {"name": "kdf-srtpkdf-srtcp-auth", "args": ["kdf", "-keylen", "20", "-kdfopt", "cipher:AES-128-CTR", "-kdfopt", "hexkey:E1F97A0D3E018BE0D64FA32C06DE4139", "-kdfopt", "hexsalt:0EC675AD498AFEEBB6960B3AABE6", "-kdfopt", "label:4", "-kdfopt", "hexindex:0102030405", "-kdfopt", "kdr:4", "SRTPKDF"]}
 {"name": "kdf-srtpkdf-aria-ctr", "args": ["kdf", "-keylen", "16", "-kdfopt", "cipher:ARIA-128-CTR", "-kdfopt", "hexkey:E1F97A0D3E018BE0D64FA32C06DE4139", "-kdfopt", "hexsalt:0EC675AD498AFEEBB6960B3AABE6", "SRTPKDF"]}
+{"name": "pkey-cipher-camellia", "args": ["pkey", "-in", "keys/ED25519.pem", "-camellia-256-cbc", "-passout", "pass:x", "-noout"]}
+{"name": "pkey-encrypted-des3-in", "args": ["pkey", "-in", "des3.pem", "-passin", "pass:secret"], "files": {"des3.pem": "-----BEGIN ENCRYPTED PRIVATE KEY-----\nMIGSMFYGCSqGSIb3DQEFDTBJMDEGCSqGSIb3DQEFDDAkBBCd1z+iem32pSC11NRl\nhE3GAgIIADAMBggqhkiG9w0CCQUAMBQGCCqGSIb3DQMHBAjk7ocpVTOXhAQ4p2L7\n0hogpL+UUwwj+awflPfNEmt+hh3XE3/94u8JOSzu78CYO17Rgme5W6YSvRqgVhcQ\njJz0psE=\n-----END ENCRYPTED PRIVATE KEY-----\n"}}
+{"name": "pkcs12-read-pbes2-des-ede3", "args": ["pkcs12", "-in", "pkcs12/files/pbes2-des-ede3.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-pbes2-camellia-128", "args": ["pkcs12", "-in", "pkcs12/files/pbes2-camellia-128.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-pbes2-camellia-192", "args": ["pkcs12", "-in", "pkcs12/files/pbes2-camellia-192.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-pbes2-camellia-256", "args": ["pkcs12", "-in", "pkcs12/files/pbes2-camellia-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-pbes2-aria-128", "args": ["pkcs12", "-in", "pkcs12/files/pbes2-aria-128.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-pbes2-aria-192", "args": ["pkcs12", "-in", "pkcs12/files/pbes2-aria-192.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}
+{"name": "pkcs12-read-pbes2-aria-256", "args": ["pkcs12", "-in", "pkcs12/files/pbes2-aria-256.p12", "-passin", "pass:oxi-ssl fixture passphrase", "-noenc", "-info"]}

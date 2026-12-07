@@ -1,0 +1,5 @@
+bin.name = "openssl"
+args = ["pkey", "-in", "des3.pem", "-passin", "pass:secret"]
+status.code = 0
+fs.sandbox = true
+fs.base = "pkey-encrypted-des3-in.in"

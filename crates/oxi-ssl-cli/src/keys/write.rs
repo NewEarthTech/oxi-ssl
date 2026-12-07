@@ -3,9 +3,10 @@
 //! passphrase when a cipher was named.
 //!
 //! Encryption is PBES2 with the oracle's defaults, HMAC-SHA-256, 2,048
-//! PBKDF2 iterations, and a fresh 16-byte salt and IV, under AES-CBC: the
-//! only ciphers `oxi-ssl-pkcs` encrypts with. The plaintext key stays in
-//! the wiped buffer it was encoded into.
+//! PBKDF2 iterations, a fresh 16-byte salt and an IV of the cipher's block,
+//! under AES, Triple DES, Camellia, or ARIA in CBC mode: the ciphers
+//! `oxi-ssl-pkcs` encrypts with. The plaintext key stays in the wiped
+//! buffer it was encoded into.
 
 use oxi_ssl::asn1::ObjectIdentifier;
 use oxi_ssl::pkcs::{EncryptOptions, EncryptedPrivateKeyInfo, Pbes2Cipher, Pbes2Parameters};
@@ -18,18 +19,22 @@ use super::codec::KeyCodecs;
 const ENCRYPTED_PRIVATE_KEY_LABEL: &str = "ENCRYPTED PRIVATE KEY";
 
 /// The cipher an unlisted option of `genpkey` or `pkey` names, of those
-/// oxi-ssl encrypts with: AES-CBC, as the oracle names it, `aes-128-cbc`
-/// or `aes128` in any letter case, or by its dotted object identifier.
-/// Every other name the oracle takes there is refused (docs/research/
-/// cli-keys.md, "Encrypted keys").
+/// oxi-ssl encrypts with, as the oracle names them, in any letter case: AES,
+/// Triple DES, Camellia, and ARIA in CBC mode by their names
+/// (`aes-128-cbc`, `des-ede3-cbc`, `camellia-128-cbc`, `aria-128-cbc`) or
+/// their short ones (`aes128`, `des3`, `camellia128`, `aria128`), or by
+/// their dotted object identifiers. Every other name the oracle takes there
+/// is refused (docs/research/cli-keys.md, "Encrypted keys").
 pub fn cipher(name: &[u8]) -> Option<Pbes2Cipher> {
     let text = std::str::from_utf8(name).ok()?;
     let oid = text.parse::<ObjectIdentifier>().ok();
     Pbes2Cipher::ALL.into_iter().find(|cipher| {
-        let bits = cipher.key_len() * 8;
         oid.as_ref() == Some(&cipher.oid())
             || text.eq_ignore_ascii_case(cipher.name())
-            || text.eq_ignore_ascii_case(&format!("aes{bits}"))
+            || cipher
+                .aliases()
+                .first()
+                .is_some_and(|short| text.eq_ignore_ascii_case(short))
     })
 }
 
@@ -114,7 +119,7 @@ mod tests {
     use super::cipher;
 
     #[test]
-    fn ciphers_are_named_as_the_oracle_names_aes_cbc() {
+    fn ciphers_are_named_as_the_oracle_names_them() {
         let named = |name: &str| cipher(name.as_bytes());
         assert_eq!(named("aes-256-cbc"), Some(Pbes2Cipher::Aes256Cbc));
         assert_eq!(named("AES256"), Some(Pbes2Cipher::Aes256Cbc));
@@ -124,12 +129,24 @@ mod tests {
             named("2.16.840.1.101.3.4.1.22"),
             Some(Pbes2Cipher::Aes192Cbc)
         );
+        assert_eq!(named("des3"), Some(Pbes2Cipher::DesEde3Cbc));
+        assert_eq!(named("DES-EDE3-CBC"), Some(Pbes2Cipher::DesEde3Cbc));
+        assert_eq!(named("CAMELLIA256"), Some(Pbes2Cipher::Camellia256Cbc));
+        assert_eq!(named("camellia-128-cbc"), Some(Pbes2Cipher::Camellia128Cbc));
+        assert_eq!(named("aria128"), Some(Pbes2Cipher::Aria128Cbc));
+        assert_eq!(named("aria-256-cbc"), Some(Pbes2Cipher::Aria256Cbc));
+        assert_eq!(
+            named("1.2.392.200011.61.1.1.1.2"),
+            Some(Pbes2Cipher::Camellia128Cbc)
+        );
         for refused in [
             "id-aes256-CBC",
             "aes-128",
             "aes_128_cbc",
             "aes-256-ecb",
-            "des3",
+            "des-ede3",
+            "des",
+            "camellia-128-ecb",
         ] {
             assert_eq!(named(refused), None, "{refused}");
         }

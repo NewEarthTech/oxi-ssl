@@ -82,12 +82,11 @@ Each has a line in `rust/app-cases/pending.jsonl` with its reason, except where 
 | an attribute SET out of DER order | printed in DER order | printed in the file's order | the library reads a safe's BER through `ber_to_der`, which sorts each SET OF (X.690 11.6); asn1parse -genconf sorts too, so no fixture holds one |
 | an attribute value malformed for its type (an odd-length BMPString, an empty BIT STRING) | printed | the safe fails, `Error outputting keys and certificates` | the library keeps attribute values as read; seen by hand, not in the corpus |
 | the SM3 MAC | refused when the file is read, even with `-nomacver` | read | oxi-ssl-hash has no SM3 |
-| PBES2 over Triple DES, Camellia or ARIA | the info line, then `Error outputting keys and certificates` | read | the library's PBES2 decrypts AES-CBC only |
 | RC2, RC4, DES and PBES1, with `-legacy` | `Error outputting keys and certificates`, as 4.1.1 without `-legacy` | read | the legacy provider's ciphers are not implemented |
 | RFC 9579 A.6, a PBMAC1 key length of 0 | refused with no `-info` lines | the MAC lines, then the error stack | `Pfx::from_der` refuses the MacData before anything prints |
 | `-export -legacy` | `pkcs12: -legacy encrypts certificates with RC2-40-CBC, ...`, exit 1 | certificates under RC2-40 | as above; `-legacy -descert` and `-legacy -nomac` work |
-| `-keypbe`, `-certpbe` other than `NONE`, the Triple DES schemes and AES-CBC | `Unknown PBE algorithm X` | written | the library writes no other scheme |
-| an output cipher other than AES-CBC (`-des3`, `-camellia256`, `-aes-256-gcm`) | `Unknown option or cipher` | keys written under it | `keys::write::cipher`, as in `pkey` |
+| `-keypbe`, `-certpbe` other than `NONE`, the Triple DES schemes, and AES, Triple DES, Camellia, and ARIA in CBC mode | `Unknown PBE algorithm X` | written | the library writes no other scheme |
+| an output cipher other than AES, Triple DES, Camellia, and ARIA in CBC mode (`-aes-256-gcm`, `-sm4-cbc`) | `Unknown option or cipher` | keys written under it | `keys::write::cipher`, as in `pkey` |
 | `-macalg sm3`; PBMAC1 over HMAC-MD5, RIPEMD-160 or BLAKE2 | unknown digest; `Error creating PBMAC1` | written | no SM3; the PBKDF2 PRFs are SHA-1, SHA-2 and SHA-3 |
 | a `-certfile` that is PKCS #12, opened with `-passcerts` | `Could not find or decode extra certificates` | its certificates, with their friendly names | PEM and DER certificates only |
 | `-provider legacy` | cannot load | loads | no legacy provider |
