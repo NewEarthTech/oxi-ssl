@@ -457,12 +457,17 @@ impl SignedData {
 
     /// The SignedData of a message built here: the digest algorithms and
     /// signers in DER order, and the version RFC 5652 section 5.1 gives it.
+    /// A SignedData of these fields, its digest algorithms sorted and
+    /// without repeats and its version the lowest RFC 5652 section 5.1
+    /// allows; `key_id_signers` counts as a SignerInfo of version 3, for a
+    /// message whose signers have yet to sign.
     pub(crate) fn assemble(
         mut digest_algorithms: Vec<AlgorithmIdentifier>,
         encapsulated: EncapsulatedContentInfo,
         certificates: Option<Vec<CertificateChoice>>,
         crls: Option<Vec<RevocationInfoChoice>>,
         signer_infos: Vec<SignerInfo>,
+        key_id_signers: bool,
     ) -> Self {
         digest_algorithms.sort_by_key(AlgorithmIdentifier::to_der);
         digest_algorithms.dedup();
@@ -478,6 +483,7 @@ impl SignedData {
         } else if certs.clone().any(|c| other(c, 2)) {
             4
         } else if certs.clone().any(|c| other(c, 1))
+            || key_id_signers
             || signer_infos.iter().any(|s| s.version == 3)
             || encapsulated.content_type != oid::DATA
         {

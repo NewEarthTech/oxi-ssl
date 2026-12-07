@@ -66,25 +66,84 @@ fn strip(piece: &[u8], ascii: bool) -> (&[u8], bool) {
 /// spaces go from each line and blank lines from the end.
 pub fn canonical(text: &[u8], ascii: bool) -> Vec<u8> {
     let mut out = Vec::with_capacity(text.len() + text.len() / 16);
-    let mut blank_lines = 0;
-    for piece in pieces(text) {
-        let (body, eol) = strip(piece, ascii);
-        if ascii && eol && body.is_empty() {
-            blank_lines += 1;
-            continue;
+    let mut canonical = Canonical::new(ascii);
+    canonical.push(text, &mut out);
+    canonical.finish(&mut out);
+    out
+}
+
+/// [`canonical`] over text that comes in pieces: the oracle's pieces are
+/// cut where a line ends or its buffer fills, whatever the pieces read.
+#[derive(Debug)]
+pub struct Canonical {
+    ascii: bool,
+    /// The start of a piece that has not ended yet.
+    partial: Vec<u8>,
+    /// Blank lines held back under `ascii`, which the end of the text drops.
+    blank_lines: usize,
+}
+
+impl Canonical {
+    /// Canonical text, with `-asciicrlf`'s rules when `ascii`.
+    pub fn new(ascii: bool) -> Self {
+        Self {
+            ascii,
+            partial: Vec::new(),
+            blank_lines: 0,
         }
-        if ascii {
-            for _ in 0..blank_lines {
+    }
+
+    /// Appends to `out` the canonical form of every piece `text` ends.
+    pub fn push(&mut self, mut text: &[u8], out: &mut Vec<u8>) {
+        while !text.is_empty() {
+            let room = PIECE - self.partial.len();
+            let window = &text[..text.len().min(room)];
+            let end = match window.iter().position(|&byte| byte == b'\n') {
+                Some(newline) => newline + 1,
+                None if window.len() == room => room,
+                None => {
+                    self.partial.extend_from_slice(window);
+                    return;
+                }
+            };
+            if self.partial.is_empty() {
+                self.piece(&text[..end], out);
+            } else {
+                let mut piece = core::mem::take(&mut self.partial);
+                piece.extend_from_slice(&text[..end]);
+                self.piece(&piece, out);
+                piece.clear();
+                self.partial = piece;
+            }
+            text = &text[end..];
+        }
+    }
+
+    /// Appends the last piece, which ends with the text.
+    pub fn finish(mut self, out: &mut Vec<u8>) {
+        if !self.partial.is_empty() {
+            let piece = core::mem::take(&mut self.partial);
+            self.piece(&piece, out);
+        }
+    }
+
+    fn piece(&mut self, piece: &[u8], out: &mut Vec<u8>) {
+        let (body, eol) = strip(piece, self.ascii);
+        if self.ascii && eol && body.is_empty() {
+            self.blank_lines += 1;
+            return;
+        }
+        if self.ascii {
+            for _ in 0..self.blank_lines {
                 out.extend_from_slice(b"\r\n");
             }
-            blank_lines = 0;
+            self.blank_lines = 0;
         }
         out.extend_from_slice(body);
         if eol {
             out.extend_from_slice(b"\r\n");
         }
     }
-    out
 }
 
 /// The header `-text` puts before text it signs or encrypts.
@@ -431,15 +490,10 @@ pub fn base64_lines(der: &[u8]) -> Vec<u8> {
     out
 }
 
-/// One `pkcs7-mime` part holding `der`, as `-outform SMIME` writes every
-/// message but a detached signature. `smime_type` is the parameter's
-/// value, if any.
-pub fn write_part(
-    envelope: &Envelope<'_>,
-    types: Types,
-    smime_type: Option<&str>,
-    der: &[u8],
-) -> Vec<u8> {
+/// What comes before the base64 of a `pkcs7-mime` part, as `-outform
+/// SMIME` writes every message but a detached signature. `smime_type` is
+/// the parameter's value, if any.
+pub fn part_head(envelope: &Envelope<'_>, types: Types, smime_type: Option<&str>) -> Vec<u8> {
     let mut out = Vec::new();
     envelope.start(&mut out);
     envelope.line(
@@ -454,14 +508,72 @@ pub fn write_part(
     envelope.line(&mut out, &[kind.as_bytes()]);
     envelope.line(&mut out, &[b"Content-Transfer-Encoding: base64"]);
     envelope.line(&mut out, &[]);
-    out.extend_from_slice(&base64_lines(der));
+    out
+}
+
+/// What comes after the base64 of a part.
+pub fn part_tail(envelope: &Envelope<'_>) -> Vec<u8> {
+    let mut out = Vec::new();
     envelope.line(&mut out, &[]);
     out
 }
 
+/// One `pkcs7-mime` part holding `der`.
+pub fn write_part(
+    envelope: &Envelope<'_>,
+    types: Types,
+    smime_type: Option<&str>,
+    der: &[u8],
+) -> Vec<u8> {
+    let mut out = part_head(envelope, types, smime_type);
+    out.extend_from_slice(&base64_lines(der));
+    out.extend_from_slice(&part_tail(envelope));
+    out
+}
+
+/// A `multipart/signed` message's three pieces of text around the content
+/// as signed and the base64 of the detached signature: the headers and
+/// the first boundary, the content's end, the second boundary and the
+/// signature's headers, and the signature's end and the last boundary.
+/// `micalg` names the digests.
+pub fn signed_parts(
+    envelope: &Envelope<'_>,
+    types: Types,
+    micalg: &str,
+    boundary: &str,
+) -> [Vec<u8>; 3] {
+    let prefix = types.prefix();
+    let dashes = format!("------{boundary}");
+    let mut head = Vec::new();
+    envelope.start(&mut head);
+    let kind = format!(
+        "Content-Type: multipart/signed; protocol=\"{prefix}signature\"; micalg=\"{micalg}\"; boundary=\"----{boundary}\""
+    );
+    envelope.line(&mut head, &[kind.as_bytes()]);
+    envelope.line(&mut head, &[]);
+    envelope.line(&mut head, &[b"This is an S/MIME signed message"]);
+    envelope.line(&mut head, &[]);
+    envelope.line(&mut head, &[dashes.as_bytes()]);
+    let mut middle = Vec::new();
+    envelope.line(&mut middle, &[]);
+    envelope.line(&mut middle, &[dashes.as_bytes()]);
+    let kind = format!("Content-Type: {prefix}signature; name=\"smime.p7s\"");
+    envelope.line(&mut middle, &[kind.as_bytes()]);
+    envelope.line(&mut middle, &[b"Content-Transfer-Encoding: base64"]);
+    envelope.line(
+        &mut middle,
+        &[b"Content-Disposition: attachment; filename=\"smime.p7s\""],
+    );
+    envelope.line(&mut middle, &[]);
+    let mut end = Vec::new();
+    envelope.line(&mut end, &[]);
+    envelope.line(&mut end, &[dashes.as_bytes(), b"--"]);
+    envelope.line(&mut end, &[]);
+    [head, middle, end]
+}
+
 /// A `multipart/signed` message: `content` as signed, then the detached
-/// signature `der`, between lines of `boundary`. `micalg` names the
-/// digests.
+/// signature `der`, between lines of `boundary`.
 pub fn write_signed(
     envelope: &Envelope<'_>,
     types: Types,
@@ -470,33 +582,12 @@ pub fn write_signed(
     content: &[u8],
     der: &[u8],
 ) -> Vec<u8> {
-    let mut out = Vec::new();
-    let prefix = types.prefix();
-    let dashes = format!("------{boundary}");
-    envelope.start(&mut out);
-    let kind = format!(
-        "Content-Type: multipart/signed; protocol=\"{prefix}signature\"; micalg=\"{micalg}\"; boundary=\"----{boundary}\""
-    );
-    envelope.line(&mut out, &[kind.as_bytes()]);
-    envelope.line(&mut out, &[]);
-    envelope.line(&mut out, &[b"This is an S/MIME signed message"]);
-    envelope.line(&mut out, &[]);
-    envelope.line(&mut out, &[dashes.as_bytes()]);
+    let [head, middle, end] = signed_parts(envelope, types, micalg, boundary);
+    let mut out = head;
     out.extend_from_slice(content);
-    envelope.line(&mut out, &[]);
-    envelope.line(&mut out, &[dashes.as_bytes()]);
-    let kind = format!("Content-Type: {prefix}signature; name=\"smime.p7s\"");
-    envelope.line(&mut out, &[kind.as_bytes()]);
-    envelope.line(&mut out, &[b"Content-Transfer-Encoding: base64"]);
-    envelope.line(
-        &mut out,
-        &[b"Content-Disposition: attachment; filename=\"smime.p7s\""],
-    );
-    envelope.line(&mut out, &[]);
+    out.extend_from_slice(&middle);
     out.extend_from_slice(&base64_lines(der));
-    envelope.line(&mut out, &[]);
-    envelope.line(&mut out, &[dashes.as_bytes(), b"--"]);
-    envelope.line(&mut out, &[]);
+    out.extend_from_slice(&end);
     out
 }
 
@@ -514,6 +605,50 @@ mod tests {
         );
         assert_eq!(canonical(b"a\r", false), b"a");
         assert_eq!(canonical(b"x\r \n", false), b"x\r \r\n");
+    }
+
+    #[test]
+    fn canonical_text_in_pieces_is_the_whole_text_canonical() {
+        let mut text = Vec::new();
+        for line in 0..60u32 {
+            let length = (line * 97) % 2600;
+            text.extend((0..length).map(|at| b"ab \r"[(at % 4) as usize]));
+            text.extend_from_slice(if line % 3 == 0 { b"\r\n" } else { b"\n" });
+            if line % 7 == 0 {
+                text.extend_from_slice(b"  \n\n");
+            }
+        }
+        text.extend_from_slice(b"tail \r");
+        for ascii in [false, true] {
+            // The oracle's pieces, one at a time, as `canonical` read them
+            // before it took text in pieces.
+            let mut whole = Vec::new();
+            let mut blank_lines = 0;
+            for piece in super::pieces(&text) {
+                let (body, eol) = super::strip(piece, ascii);
+                if ascii && eol && body.is_empty() {
+                    blank_lines += 1;
+                    continue;
+                }
+                for _ in 0..std::mem::take(&mut blank_lines) {
+                    whole.extend_from_slice(b"\r\n");
+                }
+                whole.extend_from_slice(body);
+                if eol {
+                    whole.extend_from_slice(b"\r\n");
+                }
+            }
+            assert_eq!(canonical(&text, ascii), whole);
+            for size in [1, 2, 1022, 1023, 1024, 4096, 65536] {
+                let mut out = Vec::new();
+                let mut pieces = super::Canonical::new(ascii);
+                for piece in text.chunks(size) {
+                    pieces.push(piece, &mut out);
+                }
+                pieces.finish(&mut out);
+                assert_eq!(out, whole, "pieces of {size}, ascii {ascii}");
+            }
+        }
     }
 
     #[test]

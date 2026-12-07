@@ -95,6 +95,31 @@ impl ContentInfo {
         if ber.len() > limits.max_len {
             return Err(Error::TooLarge);
         }
+        Ok(Self {
+            content: Self::decode(ber, limits)?,
+            encoding: ber.to_vec(),
+        })
+    }
+
+    /// Parses one message under `limits`, as
+    /// [`ContentInfo::from_ber_with`] does, keeping `ber` as the bytes it
+    /// was read from rather than a copy of them.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`ContentInfo::from_ber_with`].
+    pub fn from_vec_with(ber: Vec<u8>, limits: &Limits) -> Result<Self, Error> {
+        if ber.len() > limits.max_len {
+            return Err(Error::TooLarge);
+        }
+        Ok(Self {
+            content: Self::decode(&ber, limits)?,
+            encoding: ber,
+        })
+    }
+
+    /// The content of the one message `ber` holds.
+    fn decode(ber: &[u8], limits: &Limits) -> Result<Content, Error> {
         let mut top = BerReader::new(ber, limits.max_depth);
         let mut fields = top.sequence()?;
         top.finish()?;
@@ -112,10 +137,7 @@ impl ContentInfo {
             },
         };
         fields.finish()?;
-        Ok(Self {
-            encoding: ber.to_vec(),
-            content,
-        })
+        Ok(content)
     }
 
     /// Parses the first PEM block labeled `CMS` or `PKCS7`.
@@ -224,11 +246,7 @@ impl ContentInfo {
 
     /// Reads back a message this crate wrote.
     pub(crate) fn from_built(der: Vec<u8>) -> Result<Self, Error> {
-        let parsed = Self::from_ber_with(&der, &Limits::unbounded())?;
-        Ok(Self {
-            encoding: der,
-            content: parsed.content,
-        })
+        Self::from_vec_with(der, &Limits::unbounded())
     }
 
     /// The message of type `content_type` around the DER of its content.

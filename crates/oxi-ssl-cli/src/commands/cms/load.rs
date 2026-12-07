@@ -125,6 +125,58 @@ pub fn read_input(path: Option<&[u8]>, io: &mut Io<'_>) -> Result<Vec<u8>, Stop>
     }
 }
 
+/// The input, open for reading in pieces, and what the first read gave.
+pub struct Input<'r> {
+    /// The file, or `None` for stdin, which stays in [`Io`].
+    pub file: Option<std::fs::File>,
+    /// What the first read gave: a read that fails at once, as reading a
+    /// folder does, fails here with the message [`read_input`] gives.
+    pub first: Vec<u8>,
+    /// The name the input was given, for the message a later failure
+    /// gives.
+    pub name: &'r [u8],
+}
+
+/// How many bytes a read of the input asks for.
+pub const READ: usize = 1 << 16;
+
+/// Opens `-in`, or stdin, to read in pieces.
+pub fn open_input<'r>(path: Option<&'r [u8]>, io: &mut Io<'_>) -> Result<Input<'r>, Stop> {
+    let failed = |io: &mut Io<'_>, name: &[u8], error: &std::io::Error| {
+        say!(
+            io.stderr,
+            "Can't open \"",
+            name,
+            "\" for reading, ",
+            strerror(error)
+        );
+        Stop(2)
+    };
+    let (mut file, name): (Option<std::fs::File>, &[u8]) = match path {
+        None | Some(b"-") => (None, b"stdin"),
+        Some(name) => match std::fs::File::open(opts::path(name)) {
+            Ok(file) => (Some(file), name),
+            Err(error) => return Err(failed(io, name, &error)),
+        },
+    };
+    let mut first = vec![0; READ];
+    let length = loop {
+        let read = match file.as_mut() {
+            Some(file) => file.read(&mut first),
+            None => io.stdin.read(&mut first),
+        };
+        match read {
+            Ok(length) => break length,
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+            // read_input takes what stdin gave before an error too.
+            Err(_) if file.is_none() => break 0,
+            Err(error) => return Err(failed(io, name, &error)),
+        }
+    };
+    first.truncate(length);
+    Ok(Input { file, first, name })
+}
+
 /// `-content`'s bytes.
 pub fn content_file(file: &[u8], io: &mut Io<'_>) -> Result<Vec<u8>, Stop> {
     std::fs::read(opts::path(file)).map_err(|_| {
@@ -137,17 +189,13 @@ pub fn content_file(file: &[u8], io: &mut Io<'_>) -> Result<Vec<u8>, Stop> {
 /// element and ignores what follows it. The input is in memory already, so
 /// its length is the only bound on it; the library's bounds on nesting and
 /// on counts stay.
-pub fn first_message(bytes: &[u8]) -> Result<ContentInfo, oxi_ssl::cms::Error> {
+pub fn first_message(mut bytes: Vec<u8>) -> Result<ContentInfo, oxi_ssl::cms::Error> {
     let limits = Limits::default().with_max_len(bytes.len());
-    match ContentInfo::from_ber_with(bytes, &limits) {
-        Ok(message) => Ok(message),
-        Err(error) => match element_length(bytes) {
-            Some(length) if length < bytes.len() => {
-                ContentInfo::from_ber_with(&bytes[..length], &limits)
-            }
-            _ => Err(error),
-        },
+    match element_length(&bytes) {
+        Some(length) if length < bytes.len() => bytes.truncate(length),
+        _ => {}
     }
+    ContentInfo::from_vec_with(bytes, &limits)
 }
 
 /// The length of the first BER element of `bytes`, definite or not.
@@ -242,7 +290,7 @@ mod tests {
     fn a_message_past_the_library_default_length_reads() {
         let length = Limits::default().max_len + 1;
         let message = ContentInfo::data(&vec![0x5a; length]);
-        let read = first_message(message.to_ber()).expect("a message longer than 64 MiB");
+        let read = first_message(message.to_ber().to_vec()).expect("a message longer than 64 MiB");
         assert!(matches!(read.content(), Content::Data(content) if content.len() == length));
     }
 }

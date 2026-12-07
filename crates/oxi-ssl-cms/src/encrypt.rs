@@ -293,6 +293,52 @@ impl<'a> EnvelopedDataBuilder<'a> {
     ///
     /// Those of [`EnvelopedDataBuilder::build`].
     pub fn build_detached(self, rng: &mut dyn Rng) -> Result<(ContentInfo, Vec<u8>), Error> {
+        let (content, detached) = (self.content, self.detached);
+        let mut stream = self.stream(rng)?;
+        let mut ciphertext = Vec::with_capacity(content.len().saturating_add(16));
+        stream.update(content, &mut ciphertext);
+        let (prepared, mac) = stream.seal(&mut ciphertext)?;
+        let message = prepared.message((!detached).then(|| ciphertext.clone()), mac)?;
+        Ok((message, ciphertext))
+    }
+
+    /// Starts encrypting content that comes in pieces, as `openssl cms
+    /// -encrypt -stream` reads it: draws the content-encryption key and the
+    /// IV, makes each recipient's RecipientInfo, and gives the
+    /// [`EnvelopedDataStream`] that encrypts each piece as it arrives and
+    /// makes the message without its ciphertext, for the caller to write
+    /// the ciphertext into. The builder's own content and
+    /// [`EnvelopedDataBuilder::detached`] are not used. CBC encrypts as the
+    /// pieces come; an authenticated cipher keeps them and seals them at
+    /// the end.
+    ///
+    /// ```
+    /// use oxi_ssl_cms::{ContentInfo, DecryptOptions, DecryptionKey, EnvelopedDataBuilder, Recipient};
+    /// use oxi_ssl_rand::SystemRng;
+    ///
+    /// let key = [7u8; 32];
+    /// let builder = EnvelopedDataBuilder::new(&[]).recipient(Recipient::kek(&key, b"id"));
+    /// let mut stream = builder.stream(&mut SystemRng)?;
+    /// let mut ciphertext = Vec::new();
+    /// stream.update(b"hello, ", &mut ciphertext);
+    /// stream.update(b"world", &mut ciphertext);
+    /// let message = stream.finish(&mut ciphertext)?;
+    ///
+    /// let mut options = DecryptOptions::default();
+    /// options.content = Some(&ciphertext);
+    /// let content = message.decrypt(
+    ///     &DecryptionKey::Secret { key: &key, id: None },
+    ///     &options,
+    ///     &mut SystemRng,
+    /// )?;
+    /// assert_eq!(*content, b"hello, world");
+    /// # Ok::<(), oxi_ssl_cms::Error>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Those of [`EnvelopedDataBuilder::build`].
+    pub fn stream(self, rng: &mut dyn Rng) -> Result<EnvelopedDataStream, Error> {
         if self.recipients.is_empty() {
             return Err(Error::NoMatchingRecipient);
         }
@@ -311,46 +357,129 @@ impl<'a> EnvelopedDataBuilder<'a> {
             .as_ref()
             .map(Attributes::to_der)
             .unwrap_or_default();
-        let (ciphertext, mac) = self.cipher.encrypt(&cek, &parameters, &aad, self.content)?;
+        let encryptor = self.cipher.encryptor(&cek, &parameters, &aad)?;
         let recipient_infos = self
             .recipients
             .iter()
             .map(|recipient| recipient_info(recipient, self.cipher, &cek, self.pkcs7, rng))
             .collect::<Result<Vec<_>, _>>()?;
+        Ok(EnvelopedDataStream {
+            prepared: Prepared {
+                content_type: self.content_type,
+                identifier,
+                authenticated,
+                tag_len: parameters.tag_len,
+                recipient_infos,
+                auth_attributes,
+                unprotected_attributes: self.unprotected_attributes,
+            },
+            encryptor,
+        })
+    }
+}
+
+/// Everything an EnvelopedData or AuthEnvelopedData holds but its
+/// ciphertext and tag.
+#[derive(Clone, Debug)]
+struct Prepared {
+    content_type: ObjectIdentifier,
+    identifier: AlgorithmIdentifier,
+    authenticated: bool,
+    tag_len: usize,
+    recipient_infos: Vec<RecipientInfo>,
+    auth_attributes: Option<Attributes>,
+    unprotected_attributes: Option<Attributes>,
+}
+
+impl Prepared {
+    /// The message, carrying `ciphertext` if given, with the tag `mac` of
+    /// an authenticated cipher.
+    fn message(&self, ciphertext: Option<Vec<u8>>, mac: Vec<u8>) -> Result<ContentInfo, Error> {
         let encrypted_content_info = EncryptedContentInfo::new(
-            self.content_type,
-            identifier,
-            (!self.detached).then(|| ciphertext.clone()),
+            self.content_type.clone(),
+            self.identifier.clone(),
+            ciphertext,
         );
         let mut writer = Writer::new();
-        let content_type = if authenticated {
+        let content_type = if self.authenticated {
             AuthEnvelopedData {
                 version: 0,
                 originator_info: None,
-                recipient_infos,
+                recipient_infos: self.recipient_infos.clone(),
                 auth_encrypted_content_info: encrypted_content_info,
-                auth_attributes,
+                auth_attributes: self.auth_attributes.clone(),
                 mac,
-                unauth_attributes: self.unprotected_attributes,
+                unauth_attributes: self.unprotected_attributes.clone(),
             }
             .encode(&mut writer);
             oid::AUTH_ENVELOPED_DATA
         } else {
-            let version = version(&recipient_infos, self.unprotected_attributes.is_some());
+            let version = version(&self.recipient_infos, self.unprotected_attributes.is_some());
             EnvelopedData {
                 version,
                 originator_info: None,
-                recipient_infos,
+                recipient_infos: self.recipient_infos.clone(),
                 encrypted_content_info,
-                unprotected_attributes: self.unprotected_attributes,
+                unprotected_attributes: self.unprotected_attributes.clone(),
             }
             .encode(&mut writer);
             oid::ENVELOPED_DATA
         };
-        Ok((
-            ContentInfo::wrap(&content_type, &writer.into_vec())?,
-            ciphertext,
-        ))
+        ContentInfo::wrap(&content_type, &writer.into_vec())
+    }
+}
+
+/// An [`EnvelopedDataBuilder`]'s encryption of content that comes in
+/// pieces ([`EnvelopedDataBuilder::stream`]).
+#[derive(Debug)]
+pub struct EnvelopedDataStream {
+    prepared: Prepared,
+    encryptor: crate::cipher::Encryptor,
+}
+
+impl EnvelopedDataStream {
+    /// Encrypts the next piece of the content, appending to `ciphertext`
+    /// the ciphertext it completes: for CBC every whole block, for an
+    /// authenticated cipher nothing until [`EnvelopedDataStream::finish`].
+    pub fn update(&mut self, plaintext: &[u8], ciphertext: &mut Vec<u8>) {
+        self.encryptor.update(plaintext, ciphertext);
+    }
+
+    /// The message as it is before the content is encrypted, without its
+    /// ciphertext, and with an authenticated cipher's tag all zeros: so
+    /// everything the finished message holds before its ciphertext. A
+    /// writer that streams the ciphertext writes that part from this
+    /// message.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Der`] only if the message cannot be written, which a
+    /// message this crate builds never makes happen.
+    pub fn message(&self) -> Result<ContentInfo, Error> {
+        let mac = if self.prepared.authenticated {
+            vec![0; self.prepared.tag_len]
+        } else {
+            Vec::new()
+        };
+        self.prepared.message(None, mac)
+    }
+
+    /// Appends the rest of the ciphertext, the padded last block of CBC or
+    /// the whole ciphertext of an authenticated cipher, and writes the
+    /// message without its ciphertext.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Symm`] when the cipher refuses the content.
+    pub fn finish(self, ciphertext: &mut Vec<u8>) -> Result<ContentInfo, Error> {
+        let (prepared, mac) = self.seal(ciphertext)?;
+        prepared.message(None, mac)
+    }
+
+    /// Appends the rest of the ciphertext and returns the tag.
+    fn seal(self, ciphertext: &mut Vec<u8>) -> Result<(Prepared, Vec<u8>), Error> {
+        let mac = self.encryptor.finish(ciphertext)?;
+        Ok((self.prepared, mac))
     }
 }
 
@@ -593,4 +722,64 @@ fn agreement(
             }],
         },
     )))
+}
+
+#[cfg(test)]
+mod tests {
+    use oxi_ssl_rand::Rng;
+
+    use crate::{ContentCipher, EnvelopedDataBuilder, Recipient};
+
+    /// Counts up from where it starts, so two runs draw the same key and IV.
+    struct Counter(u8);
+
+    impl Rng for Counter {
+        fn fill_bytes(&mut self, dest: &mut [u8]) -> Result<(), oxi_ssl_rand::Error> {
+            for byte in dest {
+                *byte = self.0;
+                self.0 = self.0.wrapping_add(1);
+            }
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn content_encrypted_in_pieces_is_the_content_encrypted_whole() {
+        let content: Vec<u8> = (0..10_000u32).map(|at| (at * 31) as u8).collect();
+        for cipher in [
+            ContentCipher::Aes256Cbc,
+            ContentCipher::DesEde3Cbc,
+            ContentCipher::Aes128Gcm,
+            ContentCipher::ChaCha20Poly1305,
+        ] {
+            let builder = || {
+                EnvelopedDataBuilder::new(&content)
+                    .cipher(cipher)
+                    .recipient(Recipient::kek(&[7; 32], b"id"))
+            };
+            let (whole, ciphertext) = builder()
+                .detached()
+                .build_detached(&mut Counter(0))
+                .expect("encrypts whole");
+            let mut stream = builder().stream(&mut Counter(0)).expect("starts");
+            let before = stream.message().expect("the message so far");
+            let mut pieces = Vec::new();
+            for piece in content.chunks(4093) {
+                stream.update(piece, &mut pieces);
+            }
+            if matches!(cipher, ContentCipher::Aes256Cbc | ContentCipher::DesEde3Cbc) {
+                assert!(
+                    pieces.len() >= content.len() - 16,
+                    "{cipher:?} encrypts as it goes"
+                );
+            }
+            let after = stream.finish(&mut pieces).expect("finishes");
+            assert_eq!(pieces, ciphertext, "{cipher:?}");
+            assert_eq!(after.to_ber(), whole.to_ber(), "{cipher:?}");
+            assert_eq!(before.to_ber().len(), after.to_ber().len(), "{cipher:?}");
+            if !cipher.is_authenticated() {
+                assert_eq!(before.to_ber(), after.to_ber(), "{cipher:?}");
+            }
+        }
+    }
 }
