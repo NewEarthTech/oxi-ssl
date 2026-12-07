@@ -716,7 +716,7 @@ mod tests {
 
     use super::{Pfx, Safe, SafeContent, SafeContents, write};
     use crate::pkcs12::bag::{BagValue, OtherBag, SafeBag, encode_safe_contents};
-    use crate::pkcs12::{EncryptionScheme, Error, Limits};
+    use crate::pkcs12::{EncryptionScheme, Error, Limits, MacAlgorithm, MacParameters};
     use crate::{Pbes2Cipher, Pbes2Parameters, Pbkdf2Prf};
 
     /// A safe whose decrypted bytes are a whole SafeContents but end in
@@ -776,5 +776,40 @@ mod tests {
             safe.contents(Some(b"pw")).err(),
             Some(Error::DecryptionFailed)
         );
+    }
+
+    /// A wrong password costs one MAC derivation when it is all ASCII and
+    /// two when it holds a byte outside ASCII, whose legacy form is tried
+    /// too, as [`Pfx::resolve_password`] says: under a budget of two
+    /// derivations, the right password still opens the file after a wrong
+    /// ASCII one, and no longer does after a wrong one outside ASCII.
+    #[test]
+    fn a_wrong_ascii_password_derives_once() {
+        let mac = MacParameters {
+            algorithm: MacAlgorithm::Hmac(oxi_ssl_hash::Algorithm::Sha256),
+            salt: vec![3; 16],
+            iterations: NonZeroU32::new(10).expect("nonzero"),
+        };
+        let safes = [SafeContents {
+            encryption: None,
+            bags: vec![],
+        }];
+        let file = write(&safes, Some(&mac), Some(b"pw")).expect("writes");
+        let limits = Limits {
+            max_total_iterations: 2 * 10,
+            ..Limits::default()
+        };
+        let pfx = Pfx::from_der(&file, &limits).expect("reads");
+        assert_eq!(
+            pfx.resolve_password(b"wrong").err(),
+            Some(Error::MacMismatch)
+        );
+        assert!(pfx.resolve_password(b"pw").is_ok());
+        let pfx = Pfx::from_der(&file, &limits).expect("reads");
+        assert_eq!(
+            pfx.resolve_password("wr\u{f6}ng".as_bytes()).err(),
+            Some(Error::MacMismatch)
+        );
+        assert_eq!(pfx.resolve_password(b"pw").err(), Some(Error::WorkLimit));
     }
 }
