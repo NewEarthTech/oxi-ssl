@@ -45,6 +45,14 @@ for set in SHA2-128s SHAKE-128s; do
   acvp SLH-DSA-sigGen-FIPS205 "SLH-DSA-sigGen-FIPS205.$set" --limit 2 --cover hashAlg --group "parameterSet=SLH-DSA-$set"
   acvp SLH-DSA-sigVer-FIPS205 "SLH-DSA-sigVer-FIPS205.$set" --limit 1 --per reason --cover hashAlg --group "parameterSet=SLH-DSA-$set"
 done
+# The ten other FIPS 205 sets: every sigVer modification of the external
+# pure group, whose verify wraps the internal one. The interfaces and the
+# pre-hash wrapper do not depend on the set, and the two files above check
+# them all for each hash family.
+for set in SHA2-128f SHA2-192s SHA2-192f SHA2-256s SHA2-256f SHAKE-128f SHAKE-192s SHAKE-192f SHAKE-256s SHAKE-256f; do
+  acvp SLH-DSA-sigVer-FIPS205 "SLH-DSA-sigVer-FIPS205.$set" --limit 1 --per reason \
+    --group "parameterSet=SLH-DSA-$set" --group signatureInterface=external --group preHash=pure
+done
 acvp SLH-DSA-sigGen-FIPS205-tr1 SLH-DSA-sigGen-FIPS205-tr1.internal --limit 1 \
   --group signatureInterface=internal --group deterministic=true
 for set in SHA2-128-24 SHAKE-128-24; do
