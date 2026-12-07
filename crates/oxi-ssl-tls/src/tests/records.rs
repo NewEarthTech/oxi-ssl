@@ -1,12 +1,14 @@
 //! Records and post-handshake messages where the connection allows them or
 //! not: application data before the handshake ends, `change_cipher_spec`
-//! after it, `close_notify` during it, a NewSessionTicket sent to a
-//! server, a KeyUpdate split by application data, and the answer to a
-//! KeyUpdate that asks for one.
+//! after it, `close_notify` during it, an alert in the clear after the
+//! ServerHello, a NewSessionTicket sent to a server, a KeyUpdate split by
+//! application data, and the answer to a KeyUpdate that asks for one.
 
 use alloc::vec::Vec;
 
-use super::refusals::{alert, record, rewrite_flight, server_handshake_secret, single_group};
+use super::refusals::{
+    alert, client_refuses, record, records, rewrite_flight, server_handshake_secret, single_group,
+};
 use super::{NOW, Pair, connect, ml_dsa_key, pair_with, pump};
 use crate::{
     AlertDescription, CipherSuite, Connection, ContentType, Error, NamedGroup, Sealer,
@@ -199,4 +201,63 @@ fn application_data_inside_a_handshake_message_is_refused() {
         client.receive(&split, NOW),
         Err(Error::IncompleteHandshakeMessage)
     );
+}
+
+#[test]
+fn a_clear_alert_after_the_server_hello_is_unexpected_message() {
+    // Both oracles' clients answer an alert in the clear after the
+    // ServerHello, of either level, with unexpected_message: once the
+    // handshake is encrypted the only record type is application_data
+    // (RFC 9846 §5, §5.2).
+    for alert in [[2, 40], [1, 0], [1, 90]] {
+        let refused = client_refuses(single_group(NamedGroup::X25519), |flight, _| {
+            let (content_type, server_hello) = records(flight).remove(0);
+            assert_eq!(content_type, 22, "the ServerHello leads the flight");
+            [record(22, &server_hello), record(21, &alert)].concat()
+        });
+        assert_eq!(
+            refused,
+            (Error::UnexpectedRecord, AlertDescription::UnexpectedMessage),
+            "{alert:?}"
+        );
+    }
+}
+
+#[test]
+fn a_server_reads_a_clear_alert_after_its_flight() {
+    // A client that refuses the server's flight before it has keys of its
+    // own sends its alert in the clear, as both oracles' clients do.
+    let (mut client, mut server, _) = connect(single_group(NamedGroup::X25519), 165);
+    server
+        .receive(&client.take_output(), NOW)
+        .expect("server answers");
+    let _ = server.take_output();
+    assert_eq!(
+        server.receive(&record(21, &[2, 48]), NOW),
+        Err(Error::PeerAlert(AlertDescription::UnknownCa))
+    );
+}
+
+#[test]
+fn the_server_s_extensions_count_as_read_at_encrypted_extensions() {
+    // `s_client` says `Can't use SSL_get_servername` once they are, as the
+    // oracle's servername callback does: not between the ServerHello and
+    // the EncryptedExtensions of TLS 1.3.
+    let (mut client, mut server, _) = connect(single_group(NamedGroup::X25519), 166);
+    server
+        .receive(&client.take_output(), NOW)
+        .expect("server answers");
+    let flight = server.take_output();
+    let mut records = records(&flight).into_iter();
+    let (_, server_hello) = records.next().expect("a ServerHello");
+    assert!(!client.server_extensions_read());
+    client
+        .receive(&record(22, &server_hello), NOW)
+        .expect("ServerHello");
+    assert!(!client.server_extensions_read());
+    let rest: Vec<u8> = records
+        .flat_map(|(content_type, fragment)| record(content_type, &fragment))
+        .collect();
+    client.receive(&rest, NOW).expect("the rest of the flight");
+    assert!(client.server_extensions_read());
 }

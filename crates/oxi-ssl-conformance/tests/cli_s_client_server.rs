@@ -195,6 +195,20 @@ const DIFFERENCES: &[Difference] = &[
         ALERT_VERSION,
     ),
     differs(
+        "not-tls/clear-alert-after-server-hello-to-client",
+        Role::Client,
+        Part::Answer,
+        Some(&[Mask::Line("sent [")]),
+        PROTECTED_ALERT,
+    ),
+    differs(
+        "not-tls/record-version-0301-after-client-hello-to-server",
+        Role::Server,
+        Part::Answer,
+        None,
+        RECORD_VERSION,
+    ),
+    differs(
         "full-*",
         Role::Client,
         Part::Page,
@@ -371,6 +385,11 @@ const HANDSHAKE_BYTES: &str = "the library's ClientHello is another size";
 /// record but the first ClientHello under 0x0303 (RFC 9846 §5.1), and the
 /// oracle's client writes it under 0x0301, as its ClientHello.
 const ALERT_VERSION: &str = "the library's records after the ClientHello carry 0x0303";
+/// A record after the ClientHello whose legacy_record_version is 0x0301:
+/// the TLS library ignores the field, as RFC 9846 §5.1 says to ("MUST be
+/// ignored for all purposes"), and goes on, where both oracles' servers
+/// refuse the record and close the connection.
+const RECORD_VERSION: &str = "the library ignores legacy_record_version after the ClientHello";
 /// The `-www` page the server sends describes the client's ClientHello:
 /// the suites, schemes and groups the TLS library offers.
 const PAGE: &str = "the server's page describes the library's ClientHello";
@@ -2304,8 +2323,13 @@ const OVERSIZED_HEADER: &[u8] = &[
 /// header by a peer that does not speak TLS, and each binary's `s_client`
 /// sent them in answer to its ClientHello: both refuse at once, after the
 /// five bytes of a header, with the oracle's output, alert, and handshake
-/// byte count. The peer waits [`NOT_TLS_WAIT`] for the side to close, so a
-/// side that waits for a record that never ends shows in `Part::Answer`.
+/// byte count. Then a peer that speaks only the start of TLS 1.3: a
+/// client's ServerHello followed by an alert in the clear, which both
+/// oracles' clients answer with unexpected_message, and a server's
+/// ClientHello followed by a `change_cipher_spec` under record version
+/// 0x0301, which both oracles' servers refuse ([`RECORD_VERSION`]). The
+/// peer waits [`NOT_TLS_WAIT`] for the side to close, so a side that waits
+/// for a record that never ends shows in `Part::Answer`.
 #[test]
 fn a_peer_that_does_not_speak_tls() {
     let _guard = ONE_AT_A_TIME
@@ -2323,19 +2347,33 @@ fn a_peer_that_does_not_speak_tls() {
     let suite = strings(&["-ciphersuites", "TLS_AES_128_GCM_SHA256"]);
     let mut server = identity("ecdsa_secp256r1_sha256");
     server.extend(suite.clone());
+    let mut client = suite.clone();
+    client.extend(strings(&["-groups", "x25519"]));
+    let both = [Role::Client, Role::Server];
+    let peers: [(&str, &[Role], Respond); 4] = [
+        ("http-request", &both, |_| HTTP_REQUEST.to_vec()),
+        ("oversized-header", &both, |_| OVERSIZED_HEADER.to_vec()),
+        (
+            "clear-alert-after-server-hello",
+            &[Role::Client],
+            server_hello_then_clear_alert,
+        ),
+        (
+            "record-version-0301-after-client-hello",
+            &[Role::Server],
+            |_| [client_hello(), vec![20, 3, 1, 0, 1, 1]].concat(),
+        ),
+    ];
     let mut cases = Vec::new();
-    for (name, bytes) in [
-        ("http-request", HTTP_REQUEST),
-        ("oversized-header", OVERSIZED_HEADER),
-    ] {
-        for role in [Role::Client, Role::Server] {
+    for (name, roles, respond) in peers {
+        for &role in roles {
             let case = Case::new(
                 &format!("not-tls/{name}-to-{role:?}").to_lowercase(),
                 server.clone(),
-                suite.clone(),
+                client.clone(),
                 PING,
             );
-            cases.push((case, role, bytes));
+            cases.push((case, role, respond));
         }
     }
     for oracle in &found {
@@ -2344,9 +2382,9 @@ fn a_peer_that_does_not_speak_tls() {
             cases: cases.iter().map(|(case, ..)| case.clone()).collect(),
             ..Tally::default()
         };
-        for (case, role, bytes) in &cases {
-            let reference = not_tls(case, *role, &oracle.path, bytes, &dir);
-            let run = not_tls(case, *role, ours, bytes, &dir);
+        for (case, role, respond) in &cases {
+            let reference = not_tls(case, *role, &oracle.path, *respond, &dir);
+            let run = not_tls(case, *role, ours, *respond, &dir);
             tally.runs += 2;
             tally.compare(case, *role, oracle, &reference, &run);
             let pairing = Pairing {
@@ -2360,10 +2398,82 @@ fn a_peer_that_does_not_speak_tls() {
     }
 }
 
+/// What a peer sends, given the first record the side under test sent:
+/// a client's ClientHello, or nothing for a server.
+type Respond = fn(&[u8]) -> Vec<u8>;
+
+/// A ClientHello of TLS 1.3 alone that a server of the pinned suite and an
+/// ECDSA P-256 certificate answers: TLS_AES_128_GCM_SHA256, X25519 with
+/// the base point as its share, and a 32-byte session ID.
+fn client_hello() -> Vec<u8> {
+    let mut extensions = vec![
+        0x00, 0x2b, 0x00, 0x03, 0x02, 0x03, 0x04, // supported_versions
+        0x00, 0x0a, 0x00, 0x04, 0x00, 0x02, 0x00, 0x1d, // supported_groups
+        0x00, 0x0d, 0x00, 0x06, 0x00, 0x04, 0x04, 0x03, 0x08, 0x07, // signature_algorithms
+        0x00, 0x33, 0x00, 0x26, 0x00, 0x24, 0x00, 0x1d, 0x00, 0x20, 9, // key_share
+    ];
+    extensions.extend([0; 31]);
+    let mut body = vec![3, 3];
+    body.extend([0; 32]);
+    body.push(32);
+    body.extend(0..32);
+    body.extend([0x00, 0x02, 0x13, 0x01, 0x01, 0x00]);
+    body.extend(
+        u16::try_from(extensions.len())
+            .expect("short")
+            .to_be_bytes(),
+    );
+    body.extend(extensions);
+    handshake_record(1, &body)
+}
+
+/// A plaintext handshake record under 0x0301 holding one message.
+fn handshake_record(msg_type: u8, body: &[u8]) -> Vec<u8> {
+    let len = u32::try_from(body.len()).expect("short").to_be_bytes();
+    let mut message = vec![msg_type, len[1], len[2], len[3]];
+    message.extend_from_slice(body);
+    let mut record = vec![22, 3, 1];
+    record.extend(u16::try_from(message.len()).expect("short").to_be_bytes());
+    record.extend(message);
+    record
+}
+
+/// A ServerHello answering the ClientHello `hello` (the client's first
+/// record) with TLS 1.3, TLS_AES_128_GCM_SHA256 and X25519, the base point
+/// as the server's share and the client's session ID echoed, then a fatal
+/// handshake_failure alert in the clear, under 0x0303.
+fn server_hello_then_clear_alert(hello: &[u8]) -> Vec<u8> {
+    // The record header, the message header, the version and the random.
+    let session_id = hello
+        .get(43..)
+        .and_then(|rest| rest.get(1..=usize::from(*rest.first()?)))
+        .unwrap_or_default();
+    let mut extensions = vec![
+        0x00, 0x2b, 0x00, 0x02, 0x03, 0x04, // supported_versions
+        0x00, 0x33, 0x00, 0x24, 0x00, 0x1d, 0x00, 0x20, 9, // key_share
+    ];
+    extensions.extend([0; 31]);
+    let mut body = vec![3, 3];
+    body.extend(1..=32);
+    body.push(u8::try_from(session_id.len()).expect("short"));
+    body.extend_from_slice(session_id);
+    body.extend([0x13, 0x01, 0x00]);
+    body.extend(
+        u16::try_from(extensions.len())
+            .expect("short")
+            .to_be_bytes(),
+    );
+    body.extend(extensions);
+    let mut flight = handshake_record(2, &body);
+    flight[2] = 3;
+    flight.extend([21, 3, 3, 0, 2, 2, 40]);
+    flight
+}
+
 /// One run of `binary` in `role` against a peer that does not speak TLS,
-/// which sends `bytes` (after the client's first record, when `binary` is
-/// the client) and reads what comes back.
-fn not_tls(case: &Case, role: Role, binary: &Path, bytes: &[u8], dir: &Path) -> Run {
+/// which sends what `respond` makes (of the client's first record, when
+/// `binary` is the client) and reads what comes back.
+fn not_tls(case: &Case, role: Role, binary: &Path, respond: Respond, dir: &Path) -> Run {
     let mut result = Run::default();
     match role {
         Role::Server => {
@@ -2385,7 +2495,7 @@ fn not_tls(case: &Case, role: Role, binary: &Path, bytes: &[u8], dir: &Path) -> 
             };
             result.answer = stream.map_or_else(
                 || "no connection\n".to_string(),
-                |stream| answer(stream, bytes, false),
+                |stream| answer(stream, respond, false),
             );
             let (code, out, err) = process.finish();
             result.server_code = code;
@@ -2395,7 +2505,6 @@ fn not_tls(case: &Case, role: Role, binary: &Path, bytes: &[u8], dir: &Path) -> 
         Role::Client => {
             let listener = TcpListener::bind("127.0.0.1:0").expect("listens");
             let port = listener.local_addr().expect("address").port();
-            let owned = bytes.to_vec();
             let peer = thread::spawn(move || {
                 listener.set_nonblocking(true).expect("non-blocking");
                 let start = Instant::now();
@@ -2403,7 +2512,7 @@ fn not_tls(case: &Case, role: Role, binary: &Path, bytes: &[u8], dir: &Path) -> 
                     match listener.accept() {
                         Ok((stream, _)) => {
                             stream.set_nonblocking(false).expect("blocking");
-                            break answer(stream, &owned, true);
+                            break answer(stream, respond, true);
                         }
                         Err(_) if start.elapsed() < START => {
                             thread::sleep(Duration::from_millis(20));
@@ -2439,10 +2548,12 @@ fn not_tls(case: &Case, role: Role, binary: &Path, bytes: &[u8], dir: &Path) -> 
     result
 }
 
-/// What the side at the other end of `stream` does with `bytes`, which
-/// follow its first record when `after_record`: the bytes it sends back,
-/// in hex, and whether it closes the connection within [`NOT_TLS_WAIT`].
-fn answer(mut stream: TcpStream, bytes: &[u8], after_record: bool) -> String {
+/// What the side at the other end of `stream` does with what `respond`
+/// makes, which follows its first record when `after_record`: the bytes it
+/// sends back, in hex, and whether it closes the connection within
+/// [`NOT_TLS_WAIT`]. A server's answer to a ClientHello holds its random
+/// flight, so only whether it closed is kept.
+fn answer(mut stream: TcpStream, respond: Respond, after_record: bool) -> String {
     let _ = stream.set_read_timeout(Some(Duration::from_millis(100)));
     let start = Instant::now();
     let mut buf = [0u8; 1 << 16];
@@ -2459,7 +2570,8 @@ fn answer(mut stream: TcpStream, bytes: &[u8], after_record: bool) -> String {
             Err(_) => {}
         }
     }
-    let _ = stream.write_all(bytes);
+    let bytes = respond(&first);
+    let _ = stream.write_all(&bytes);
     let start = Instant::now();
     let mut sent = Vec::new();
     let ended = loop {
@@ -2479,6 +2591,9 @@ fn answer(mut stream: TcpStream, bytes: &[u8], after_record: bool) -> String {
             Err(_) => break "closed the connection",
         }
     };
+    if !after_record && bytes.first() == Some(&22) {
+        return format!("{ended}\n");
+    }
     let hex: String = sent.iter().map(|byte| format!("{byte:02x}")).collect();
     format!("sent [{hex}]\n{ended}\n")
 }

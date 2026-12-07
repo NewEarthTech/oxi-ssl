@@ -985,6 +985,7 @@ impl WaitEncryptedExtensions {
             }
         }
         self.shared.transcript.add(encoded);
+        cx.session.encrypted_extensions_read = true;
         if self.shared.resumed {
             Ok(client_phase(WaitFinished {
                 shared: self.shared,

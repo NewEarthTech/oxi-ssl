@@ -180,10 +180,15 @@ impl fmt::Debug for Deframer {
 /// at its header with `record_overflow` if it claims over 2^14 bytes as
 /// both oracles do; after it, only protected records, so a
 /// record in the clear is `unexpected_message`, as both oracles answer it,
-/// with one exception: an alert in the clear while the handshake is in
-/// progress, which a peer that fails before it has keys sends (both
-/// oracles do, and read one as the peer's alert). Application data never
-/// arrives in the clear.
+/// with one exception on a reader that
+/// [`allow_clear_alerts`](RecordReader::allow_clear_alerts) turned on: an
+/// alert in the clear while the handshake is in progress, which a client
+/// that fails before its second flight sends (both oracles' clients do, and
+/// both oracles' servers read one as the client's alert). A client reads
+/// none: both oracles' clients answer an alert in the clear after the
+/// ServerHello with `unexpected_message`, as the record type an encrypted
+/// handshake allows is application_data (RFC 9846 §5, §5.2). Application
+/// data never arrives in the clear.
 ///
 /// While [`allow_change_cipher_spec`](RecordReader::allow_change_cipher_spec)
 /// is on, from the first ClientHello until the peer's Finished, a
@@ -204,6 +209,9 @@ pub struct RecordReader {
     deframer: Deframer,
     opener: Option<RecordOpener>,
     change_cipher_spec: bool,
+    /// Whether an alert in the clear is read while `change_cipher_spec` is
+    /// on, once records are protected: a server's reader.
+    clear_alerts: bool,
     /// Whether a `change_cipher_spec` record is a TLS 1.2 handshake
     /// event: returned to the caller rather than dropped or refused.
     deliver_change_cipher_spec: bool,
@@ -267,10 +275,20 @@ impl RecordReader {
     }
 
     /// Whether the handshake is in progress: a compatibility
-    /// `change_cipher_spec` record is dropped and an alert in the clear is
-    /// read. On from the first ClientHello until the peer's Finished.
+    /// `change_cipher_spec` record is dropped, and, under
+    /// [`allow_clear_alerts`](RecordReader::allow_clear_alerts), an alert
+    /// in the clear is read. On from the first ClientHello until the peer's
+    /// Finished.
     pub fn allow_change_cipher_spec(&mut self, allowed: bool) {
         self.change_cipher_spec = allowed;
+    }
+
+    /// Whether an alert in the clear is read once records are protected,
+    /// while the handshake is in progress: on for a server, whose client
+    /// may refuse its flight before the client has keys of its own; off
+    /// for a client.
+    pub fn allow_clear_alerts(&mut self, allowed: bool) {
+        self.clear_alerts = allowed;
     }
 
     /// Drops protected records that arrive before record protection
@@ -412,8 +430,9 @@ impl RecordReader {
                 }
                 return Ok(Some((content_type, fragment.start..fragment.start + len)));
             }
-            let clear_alert_allowed =
-                framed.content_type == ContentType::Alert && self.change_cipher_spec;
+            let clear_alert_allowed = framed.content_type == ContentType::Alert
+                && self.change_cipher_spec
+                && self.clear_alerts;
             if self.opener.is_some() && !clear_alert_allowed {
                 return Err(Error::UnexpectedRecord);
             }
@@ -504,6 +523,11 @@ impl MessageReader {
     /// See [`RecordReader::allow_change_cipher_spec`].
     pub fn allow_change_cipher_spec(&mut self, allowed: bool) {
         self.records.allow_change_cipher_spec(allowed);
+    }
+
+    /// See [`RecordReader::allow_clear_alerts`].
+    pub fn allow_clear_alerts(&mut self, allowed: bool) {
+        self.records.allow_clear_alerts(allowed);
     }
 
     /// Opens every record from now on as TLS 1.2 protects it.
@@ -924,10 +948,20 @@ mod tests {
     }
 
     #[test]
-    fn a_clear_alert_is_read_during_the_handshake_only() {
+    fn a_clear_alert_is_read_by_a_server_during_the_handshake_only() {
         let mut reader = RecordReader::new();
         reader.set_opener(Opener::new(keys()));
         reader.allow_change_cipher_spec(true);
+        reader.push(&[21, 3, 3, 0, 2, 2, 40]);
+        assert_eq!(
+            reader.next_plaintext().err(),
+            Some(Error::UnexpectedRecord),
+            "a client's reader"
+        );
+        let mut reader = RecordReader::new();
+        reader.set_opener(Opener::new(keys()));
+        reader.allow_change_cipher_spec(true);
+        reader.allow_clear_alerts(true);
         reader.push(&[21, 3, 3, 0, 2, 2, 40]);
         let alert = reader.next_plaintext().expect("read").expect("an alert");
         assert_eq!(
@@ -940,6 +974,7 @@ mod tests {
         let mut reader = RecordReader::new();
         reader.set_opener(Opener::new(keys()));
         reader.allow_change_cipher_spec(true);
+        reader.allow_clear_alerts(true);
         reader.push(&[22, 3, 3, 0, 4, 1, 0, 0, 0]);
         assert_eq!(reader.next_plaintext().err(), Some(Error::UnexpectedRecord));
     }

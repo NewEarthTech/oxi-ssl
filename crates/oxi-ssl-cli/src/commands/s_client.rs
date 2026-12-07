@@ -862,7 +862,7 @@ fn connection(
         verdict.failure.map_or(0, |failure| u64::from(failure.code)),
         std::sync::atomic::Ordering::Relaxed,
     );
-    if connection.protocol_version().is_some() && setup.sni.is_none() {
+    if connection.server_extensions_read() && setup.sni.is_none() {
         say!(io.stderr, "Can't use SSL_get_servername");
     }
     for line in &verdict.lines {

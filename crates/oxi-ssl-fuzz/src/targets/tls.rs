@@ -54,6 +54,7 @@ fn keys() -> Option<TrafficKeys> {
 fn read(stream: &[u8], chunk: usize, change_cipher_spec: bool, opener: Option<Opener>) -> Outcome {
     let mut reader = RecordReader::new();
     reader.allow_change_cipher_spec(change_cipher_spec);
+    reader.allow_clear_alerts(change_cipher_spec);
     if let Some(opener) = opener {
         reader.set_opener(opener);
     }

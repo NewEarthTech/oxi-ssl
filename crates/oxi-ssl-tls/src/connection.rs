@@ -103,6 +103,9 @@ pub(crate) struct Session {
     pub(crate) ocsp_responses: Vec<Option<Vec<u8>>>,
     pub(crate) alpn: Option<Vec<u8>>,
     pub(crate) server_name: Option<String>,
+    /// On a client of TLS 1.3, whether it has read the server's
+    /// EncryptedExtensions.
+    pub(crate) encrypted_extensions_read: bool,
     pub(crate) hello_retried: bool,
     /// Whether the handshake resumed a session with a ticket's PSK.
     pub(crate) resumed: bool,
@@ -689,7 +692,9 @@ impl Connection {
     /// A server connection waiting for a ClientHello.
     pub fn server(config: Arc<ServerConfig>, rng: BoxedRng) -> Self {
         let phase = Phase::Server(server::start(Arc::clone(&config)));
-        Self::new(Role::Server(config), rng, phase)
+        let mut connection = Self::new(Role::Server(config), rng, phase);
+        connection.reader.allow_clear_alerts(true);
+        connection
     }
 
     /// Takes bytes the peer sent, any number at a time, and handles every
@@ -1058,6 +1063,18 @@ impl Connection {
     /// client, the name it sent.
     pub fn server_name(&self) -> Option<&str> {
         self.session.server_name.as_deref()
+    }
+
+    /// On a client, whether it has read the server's answer to its
+    /// extensions: the ServerHello in TLS 1.2, the EncryptedExtensions in
+    /// TLS 1.3. `s_client` says `Can't use SSL_get_servername` from then
+    /// on when it sent no name, as the oracle's servername callback does.
+    pub fn server_extensions_read(&self) -> bool {
+        match self.session.version {
+            Some(ProtocolVersion::Tls12) => true,
+            Some(ProtocolVersion::Tls13) => self.session.encrypted_extensions_read,
+            None => false,
+        }
     }
 
     /// Whether the server answered the first ClientHello with a
