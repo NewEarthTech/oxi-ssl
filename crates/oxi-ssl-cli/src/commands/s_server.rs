@@ -2004,6 +2004,123 @@ mod tests {
 
     const EC: &str = "ecdsa_secp256r1_sha256";
 
+    /// The lines of `text` without `-msg`'s dumps.
+    fn without_dumps(text: &str) -> Vec<&str> {
+        text.lines()
+            .filter(|line| {
+                !(line.len() > 4
+                    && line.starts_with("    ")
+                    && line[4..]
+                        .split(' ')
+                        .all(|byte| byte.len() == 2 && byte.bytes().all(|b| b.is_ascii_hexdigit())))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn msg_lines_come_where_the_oracle_prints_them() {
+        // Full output on both sides, as 4.1.1 prints it: the client's
+        // handshake lines between CONNECTED and the summary, its data's
+        // after; the server's lines of each record before its data, and its
+        // close_notify between `shutting down SSL` and `CONNECTION CLOSED`.
+        let mut full_client = strings(&["-msg", "-verify_return_error", "-CAfile"]);
+        full_client.push(fixture(&format!("self/{EC}.pem")));
+        let ran = session(
+            &server(EC, &["-msg", "-tls1_3", "-num_tickets", "0"]),
+            &full_client,
+            b"ping\n",
+        );
+        assert_eq!(ran.client_code, 0, "{ran}");
+        let client = without_dumps(&ran.client_out);
+        assert!(client[0].starts_with("CONNECTED("), "{ran}");
+        assert_eq!(
+            client[1], ">>> TLS 1.0, RecordHeader [length 0005]",
+            "{ran}"
+        );
+        assert!(
+            client[2].starts_with(">>> TLS 1.3, Handshake [length ")
+                && client[2].ends_with("], ClientHello"),
+            "{ran}"
+        );
+        let summary = client
+            .iter()
+            .position(|line| *line == "---")
+            .expect("summary");
+        assert!(
+            client[summary - 1].starts_with(">>> TLS 1.3, Handshake [length 0024], Finished"),
+            "{ran}"
+        );
+        assert!(
+            client[..summary]
+                .iter()
+                .skip(1)
+                .all(|line| line.starts_with(">>> ") || line.starts_with("<<< ")),
+            "{ran}"
+        );
+        let data = client
+            .iter()
+            .rposition(|line| *line == "---")
+            .expect("the summary's end");
+        assert_eq!(
+            client[data + 1..data + 3],
+            [
+                ">>> TLS 1.2, RecordHeader [length 0005]",
+                ">>> TLS 1.2, InnerContent [length 0001]"
+            ],
+            "{ran}"
+        );
+        let server = without_dumps(&ran.server_out);
+        let ping = server
+            .iter()
+            .position(|line| *line == "ping")
+            .expect("ping");
+        let closed = server
+            .iter()
+            .position(|line| *line == "CONNECTION CLOSED")
+            .expect("closed");
+        assert_eq!(
+            server[ping - 2..=closed],
+            [
+                "<<< TLS 1.2, RecordHeader [length 0005]",
+                "<<< TLS 1.3, InnerContent [length 0001]",
+                "ping",
+                "<<< TLS 1.2, RecordHeader [length 0005]",
+                "<<< TLS 1.3, InnerContent [length 0001]",
+                "<<< TLS 1.3, Alert [length 0002], warning close_notify",
+                "DONE",
+                "shutting down SSL",
+                ">>> TLS 1.2, RecordHeader [length 0005]",
+                ">>> TLS 1.2, InnerContent [length 0001]",
+                ">>> TLS 1.3, Alert [length 0002], warning close_notify",
+                "CONNECTION CLOSED",
+            ],
+            "{ran}"
+        );
+    }
+
+    #[test]
+    fn msgfile_takes_the_lines_off_stdout() {
+        let dir = scratch("msgfile");
+        let (client_file, server_file) = (dir.join("client.txt"), dir.join("server.txt"));
+        let path = |file: &std::path::Path| file.to_str().unwrap_or_default().to_string();
+        let mut server_args = server(EC, &["-brief", "-msg", "-msgfile"]);
+        server_args.push(path(&server_file));
+        let mut client_args = client(EC, &["-msg", "-msgfile"]);
+        client_args.push(path(&client_file));
+        let ran = session(&server_args, &client_args, b"ping\n");
+        assert_eq!(ran.client_code, 0, "{ran}");
+        assert_eq!(ran.server_out, "ping\n", "{ran}");
+        assert_eq!(ran.client_out, "", "{ran}");
+        let client = std::fs::read_to_string(&client_file).expect("client lines");
+        let server = std::fs::read_to_string(&server_file).expect("server lines");
+        assert!(client.starts_with(">>> TLS 1.0, RecordHeader [length 0005]\n    16 03 01 "));
+        assert!(server.starts_with("<<< TLS 1.0, RecordHeader [length 0005]\n    16 03 01 "));
+        assert!(
+            server.ends_with("warning close_notify\n    01 00\n"),
+            "{server}"
+        );
+    }
+
     #[test]
     fn a_brief_session_in_process() {
         let ran = session(&server(EC, &["-brief"]), &client(EC, &[]), b"ping\n");

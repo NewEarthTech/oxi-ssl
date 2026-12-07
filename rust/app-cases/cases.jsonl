@@ -2975,6 +2975,14 @@
 {"name": "s_client-allow-no-dhe-kex-takes-no-value", "args": ["s_client", "-allow_no_dhe_kex=1", "-connect", "127.0.0.1:1"]}
 {"name": "s_server-nocert-psk-tls13-keylogfile-unwritable", "args": ["s_server", "-nocert", "-tls1_3", "-psk", "a1b2c3d4", "-allow_no_dhe_kex", "-prefer_no_dhe_kex", "-keylogfile", "nonexistent/x"]}
 {"name": "s_server-ccm-ciphersuites-keylogfile-unwritable", "args": ["s_server", "-nocert", "-ciphersuites", "TLS_AES_128_CCM_SHA256:TLS_AES_128_CCM_8_SHA256", "-keylogfile", "nonexistent/x"]}
+{"name": "s_client-msgfile-unwritable", "args": ["s_client", "-msgfile", "nonexistent/x", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-msgfile-before-purpose", "args": ["s_client", "-msgfile", "nonexistent/x", "-purpose", "bogus", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-purpose-before-msgfile", "args": ["s_client", "-purpose", "bogus", "-msgfile", "nonexistent/x", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-msgfile-before-protocols", "args": ["s_client", "-msgfile", "nonexistent/x", "-tls1_2", "-tls1_3", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-msgfile-created-before-protocols", "args": ["s_client", "-msg", "-msgfile", "msg.txt", "-tls1_2", "-tls1_3", "-connect", "127.0.0.1:1"]}
+{"name": "s_client-msgfile-needs-value", "args": ["s_client", "-msgfile"]}
+{"name": "s_server-msgfile-unwritable", "args": ["s_server", "-nocert", "-msgfile", "nonexistent/x"]}
+{"name": "s_server-msgfile-before-keylogfile", "args": ["s_server", "-msgfile", "nonexistent/x", "-keylogfile", "nonexistent/y", "-nocert"]}
 {"name": "sess_id-411-tls13-text", "args": ["sess_id", "-in", "sessions/4.1.1-tls13.pem", "-text", "-noout"]}
 {"name": "sess_id-411-tls13-pem", "args": ["sess_id", "-in", "sessions/4.1.1-tls13.pem"]}
 {"name": "sess_id-411-tls13-der", "args": ["sess_id", "-in", "sessions/4.1.1-tls13.pem", "-outform", "DER", "-out", "session.der"]}

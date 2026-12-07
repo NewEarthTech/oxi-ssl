@@ -15,6 +15,9 @@ use super::input::Event;
 
 /// The record header: type, version, and length (RFC 9846 §5.1).
 const HEADER: usize = 5;
+/// The longest record fragment in any version: TLS 1.2's ciphertext, 2^14 +
+/// 2048 bytes (RFC 5246 §6.2.3).
+const MAX_RECORD: usize = (1 << 14) + 2048;
 
 /// The system clock as the connection takes it.
 pub fn now() -> UnixTime {
@@ -175,9 +178,13 @@ impl<'e> Link<'e> {
     /// the handshake's last included: after the handshake the commands hand
     /// the connection one record at a time, as the oracle reads them, and
     /// print what each gave before the next.
+    ///
+    /// Bytes whose header starts no record (a type TLS does not define, or
+    /// a length over 2^14 + 2048) are handed over at once, so the
+    /// connection refuses them at their header, as the oracle does, rather
+    /// than waiting for a record that never ends.
     pub fn next_record(&mut self) -> Option<Vec<u8>> {
-        let len = record_len(&self.partial)?;
-        Some(self.partial.drain(..len).collect())
+        take_record(&mut self.partial)
     }
 
     /// The next bytes from the socket, keeping stdin events for later;
@@ -245,6 +252,18 @@ impl<'e> Link<'e> {
     }
 }
 
+/// The whole record at the start of `buffered`, taken out of it, or all of
+/// it when its header starts no record; see [`Link::next_record`].
+fn take_record(buffered: &mut Vec<u8>) -> Option<Vec<u8>> {
+    let header = buffered.get(..HEADER)?;
+    let claimed = usize::from(u16::from_be_bytes([header[3], header[4]]));
+    if !(20..=23).contains(&header[0]) || claimed > MAX_RECORD {
+        return Some(std::mem::take(buffered));
+    }
+    let len = record_len(buffered)?;
+    Some(buffered.drain(..len).collect())
+}
+
 /// The length of the whole record at the start of `bytes`, header
 /// included, once all of it has arrived.
 fn record_len(bytes: &[u8]) -> Option<usize> {
@@ -261,7 +280,30 @@ mod tests {
     use std::time::Duration;
 
     use super::super::input;
-    use super::{Link, record_len};
+    use super::{Link, record_len, take_record};
+
+    #[test]
+    fn records_are_taken_one_at_a_time_and_bytes_that_start_none_at_once() {
+        let mut buffered = vec![23, 3, 3, 0, 1, 7, 21, 3, 3, 0, 2, 1];
+        assert_eq!(take_record(&mut buffered), Some(vec![23, 3, 3, 0, 1, 7]));
+        assert_eq!(take_record(&mut buffered), None, "half a record waits");
+        buffered.push(0);
+        assert_eq!(take_record(&mut buffered), Some(vec![21, 3, 3, 0, 2, 1, 0]));
+        assert_eq!(take_record(&mut buffered), None);
+        let mut text = b"Lets print some clear text\n".to_vec();
+        assert_eq!(
+            take_record(&mut text),
+            Some(b"Lets print some clear text\n".to_vec())
+        );
+        let mut long = vec![23, 3, 3, 0x48, 0x01, 0];
+        assert_eq!(
+            take_record(&mut long).map(|r| r.len()),
+            Some(6),
+            "over 2^14 + 2048"
+        );
+        let mut longest = vec![23, 3, 3, 0x48, 0x00, 0];
+        assert_eq!(take_record(&mut longest), None, "2^14 + 2048 waits");
+    }
 
     /// A peer that sends and never reads stalls once the channel and the
     /// sockets' buffers are full, and the link still ends.

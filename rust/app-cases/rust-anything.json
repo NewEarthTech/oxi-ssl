@@ -1903,6 +1903,15 @@
     "s-client-keylogfile-unwritable": [
       "stderr"
     ],
+    "s-client-msgfile-before-protocols": [
+      "stderr"
+    ],
+    "s-client-msgfile-before-purpose": [
+      "stderr"
+    ],
+    "s-client-msgfile-unwritable": [
+      "stderr"
+    ],
     "s-client-no-dhe-kex": [
       "stderr"
     ],
@@ -5651,6 +5660,14 @@
     "s-client-allow-no-dhe-kex-takes-no-value",
     "s-server-nocert-psk-tls13-keylogfile-unwritable",
     "s-server-ccm-ciphersuites-keylogfile-unwritable",
+    "s-client-msgfile-unwritable",
+    "s-client-msgfile-before-purpose",
+    "s-client-purpose-before-msgfile",
+    "s-client-msgfile-before-protocols",
+    "s-client-msgfile-created-before-protocols",
+    "s-client-msgfile-needs-value",
+    "s-server-msgfile-unwritable",
+    "s-server-msgfile-before-keylogfile",
     "sess-id-411-tls13-text",
     "sess-id-411-tls13-pem",
     "sess-id-411-tls13-der",

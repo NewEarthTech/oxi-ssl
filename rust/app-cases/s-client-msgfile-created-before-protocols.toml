@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["s_client", "-msg", "-msgfile", "msg.txt", "-tls1_2", "-tls1_3", "-connect", "127.0.0.1:1"]
+status.code = 1
+fs.sandbox = true
