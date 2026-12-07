@@ -3064,6 +3064,30 @@ impl StapleFiles {
             "int.der",
             &respond(&ca, &ca_key, &int, &ca, CertStatus::Good, window, false),
         );
+        // Good statuses signed by certificates that chain to `ca` but may
+        // not sign them: for leaf16, the leaf itself, `noeku`, which `ca`
+        // issued without id-kp-OCSPSigning, and `int`, which did not issue
+        // leaf16; for `int`, `int-resp`, which `int` delegated, not `ca`.
+        for (name, signer, subject, issuer) in [
+            ("leaf-self-signed.der", "leaf16", &leaf, &ca),
+            ("noeku.der", "noeku", &leaf, &ca),
+            ("int-signed.der", "int", &leaf, &ca),
+            ("int-by-int-resp.der", "int-resp", &int, &ca),
+            ("leaf-int-by-int-resp.der", "int-resp", &leaf_int, &int),
+        ] {
+            write(
+                name,
+                &respond(
+                    &certificate(&format!("certs/{signer}.pem")),
+                    &private_key(&format!("keys/{signer}.pem")),
+                    subject,
+                    issuer,
+                    CertStatus::Good,
+                    window,
+                    true,
+                ),
+            );
+        }
         // OCSPResponse { responseStatus tryLater }, and bytes that are none.
         write("trylater.der", &[0x30, 0x03, 0x0a, 0x01, 0x03]);
         write("garbage.der", b"garbage!");
@@ -3442,6 +3466,19 @@ fn ocsp_stapling_checks() {
             staple_client(version, &["-ocsp_check_leaf"]),
             PING,
         ));
+        // Good statuses whose signer chains to `ca` but is not leaf16's
+        // responder, so only the responder's authorization refuses them.
+        // TLS 1.2's check fails before any status comes.
+        if version == "-tls1_3" {
+            for name in ["leaf-self-signed", "noeku", "int-signed"] {
+                cases.push(Case::new(
+                    &format!("staple-check/{name}{version}"),
+                    staple_server(version, &file(&format!("{name}.der"))),
+                    staple_client(version, &["-ocsp_check_leaf"]),
+                    PING,
+                ));
+            }
+        }
         // The full summary of a handshake the client ends at the
         // Certificate: the chain it refused and, in TLS 1.2, no suite.
         for name in ["good", "revoked"] {
@@ -3489,6 +3526,22 @@ fn ocsp_stapling_checks() {
         ]
         .concat();
         let leaf_second = [file("int.der"), file("leaf-int.der")].concat();
+        // `int`'s status signed by `int-resp`, a responder `int` delegated:
+        // only `ca` or its own responder may sign it.
+        let delegated_by_int = [
+            strings(&["-status_all"]),
+            file("leaf-int-by-int-resp.der"),
+            file("int-by-int-resp.der"),
+        ]
+        .concat();
+        if version == "-tls1_3" {
+            cases.push(Case::new(
+                &format!("staple-check/all-int-by-int-resp{version}"),
+                chain(&delegated_by_int),
+                staple_client(version, &["-ocsp_check_all"]),
+                PING,
+            ));
+        }
         for (name, server, client) in [
             ("all-reversed", reversed, "-status"),
             ("leaf-second", leaf_second, "-status"),
