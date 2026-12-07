@@ -5,9 +5,9 @@ Black-box behavior of `openssl ocsp` 4.1.1 and 3.5.10 that openssl-ocsp(1) does 
 Where it is checked:
 
 - `rust/app-cases/`, the `ocsp-*` cases: every output that holds no time, recorded from 4.1.1, and `pending.jsonl`'s `ocsp-*` lines for what oxi-ssl leaves out.
-- `crates/oxi-ssl-conformance/tests/cli_ocsp.rs`: every verdict of part 1's `verdicts.tsv` and 90 more command lines run by both binaries, the responder's dates masked; six live scenarios in both pairings against each oracle; hostile clients against oxi-ssl's server.
+- `crates/oxi-ssl-conformance/tests/cli_ocsp.rs`: every verdict of part 1's `verdicts.tsv` and 108 more command lines run by both binaries, the responder's dates masked but for revocation times; eight live scenarios in both pairings against each oracle; hostile clients against oxi-ssl's server.
 - `crates/oxi-ssl-cli/src/commands/ocsp/tests.rs` and `src/http.rs`: the same rules in process, the server on a listener the test binds.
-- The `ocsp-responder` fuzz target: what the server reads from a client.
+- The fuzz targets `ocsp-responder` (what the server reads from a client), `http-response` (what the client reads from a responder) and `ocsp-index` (the index file and each line's revocation field).
 
 ## The order of the steps
 
@@ -24,9 +24,9 @@ Where it is checked:
 4. A responder (`-index`) loads `-rsigner` (`responder certificate`, then `Error loading responder certificate`), `-rother` (`responder other certificates`), `-rkey` or the `-rsigner` file (`responder private key`), `-CA` (`CA certificates`; without one, `No filename or uri specified for loading` and ` CA certificates` on two lines), then the index (`Problem with index file: F (could not load/parse file)`).
 5. A client's `-signer` loads (`signer certificate`, then `Error loading signer certificate`), `-sign_other` (`signer certificates`), and `-signkey` or the `-signer` file (`signer private key`).
 6. With `-port`, or `-url` and `-index`, the command serves (below). Otherwise one request: built from the CertIDs, with a fresh 16-byte nonce unless `-no_nonce`; or `-reqin`'s (`Can't open "F" for reading, REASON`, `Error reading OCSP request`), a nonce added only with `-nonce`. CertIDs win over `-reqin`. `-signer` signs it, `-reqin`'s too, under the key's default algorithm (`Error signing OCSP request` for a key not the signer's). `-req_text` prints it, `-reqout` writes it.
-7. The response: answered by the index, posted to `-url` or `-host` (which win over `-respin`), or read with `-respin` (`Error reading OCSP response`). With none, exit 0. `-respout` writes it.
+7. The response: answered by the index, posted to `-url` or `-host` (which win over `-respin`), or read with `-respin` (`Error reading OCSP response`). A reply to `-url` or `-host` that is no OCSPResponse is `Error querying OCSP responder`, since both oracles read the response as part of the exchange. Either way only the OCSPResponse is read here, not the BasicOCSPResponse inside it. With none, exit 0. `-respout` writes it.
 8. A response whose status is not successful: `Responder Error: NAME (CODE)` on stdout (`(UNKNOWN)` for codes RFC 6960 does not name), exit 1, after `Error parsing response` on stderr under `-ignore_err`. `-resp_text` prints a successful one; a responder stops here, exit 0.
-9. A successful status without a BasicOCSPResponse: `Error parsing response`, exit 1.
+9. A successful status without a BasicOCSPResponse, with one of another type, or with one that does not read: `Error parsing response`, exit 1. By then `-respout` has written the response and `-resp_text` has printed its status and type, the type's line left without its line end when the basic response does not read (`crafted/basic-not-der.der`, `crafted/padded-serial.der`).
 10. The trust store loads (`Error loading file F` for a `-CAfile` that holds nothing, even with `-noverify`), then `-verify_other` or `-VAfile` (`validator certificates`).
 11. Unless `-noverify`: the nonce (`Nonce Verify error` and exit 1 for different nonces; `WARNING: no nonce in response` when only the request has one), then verification and the second try with the `-issuer` certificates (`ocsp-oracle.md`, "Verification"): `Response verify OK`, or `Response Verify Failure` and exit 1. All of it on stderr.
 12. One status per CertID on stdout or `-out`, named by its `-cert` file or `-serial` text: `NAME: good`, `revoked` or `unknown`, `WARNING: Status times invalid.` on its own line before the word when the window check fails (the reason only in the error stack), then `\tThis Update: DATE`, `\tNext Update: DATE`, and for a revoked one `\tReason: NAME` and `\tRevocation Time: DATE`. A CertID the response lacks prints `NAME: ERROR: No Status found.` and makes the exit 1.
@@ -47,7 +47,7 @@ Content-Length: N
 
 `HOST` is `-url`'s host alone, an IPv6 address in brackets, or `-host`'s value as given, port and all. A `-header Host=X` replaces it. `-path` (default `/`) goes with `-host`. Through a proxy (`-proxy`, else `http_proxy` or `HTTP_PROXY`) the request line names the responder in full, `POST http://HOST:PORT/PATH`; `-no_proxy` (else `no_proxy` or `NO_PROXY`), a list split at commas and white space, names hosts that go direct. A proxy's scheme, user information and path are dropped, its port 80 by default.
 
-The response both oracles take: a status line `HTTP/1.x 200`, reason optional; header names in any case, among which `Content-Type` must name `application/ocsp-response` (any case, parameters allowed); a header line of 20,000 bytes is refused; a `Content-Length`, if any, must equal the DER element's length; then one DER element with a definite length of at most 102,400 bytes in all, what follows it ignored. A redirect, a 404, a missing type, a short body, or anything else is `Error querying OCSP responder`, exit 1, and so is a refused connection. `-timeout` bounds connecting, which is retried until then while refused, and the whole exchange. `-ignore_err` does not retry.
+The response both oracles take: a status line `HTTP/1.x 200`, reason optional; header names in any case; a line, status line or header, of at most 8,190 bytes, its line end included (8,191 is refused, found by bisection on both); every `Content-Type` must name `application/ocsp-response` (any case, parameters allowed) and one must be there, so two right ones pass and a wrong one before or after a right one fails; every `Content-Length` must equal the DER element's length; then one DER element with a definite length of at most 102,400 bytes in all, what follows it ignored. A redirect, a 404, a missing type, a short body, a stream that ends in the headers, or anything else is `Error querying OCSP responder`, exit 1, and so is a refused connection. `-timeout` bounds connecting, which is retried until then while refused, and the whole exchange. Without `-timeout` a responder that never answers holds the client for ever, in both oracles and in oxi-ssl alike. `-ignore_err` does not retry.
 
 
 `s_server -status` asks its responder through this client (`net/status.rs`): one POST of a request holding the certificate's SHA-1 CertID alone, with no nonce and no headers but `Host`, under `-status_timeout` (for ever without it, as in both oracles), the response taken by the rules above and then stapled unread; any failure prints the same `Error querying OCSP responder` (docs/research/cli-s-client-server.md, "OCSP stapling").
@@ -56,13 +56,13 @@ The response both oracles take: a status line `HTTP/1.x 200`, reason optional; h
 
 - It listens on `0.0.0.0` only, `-port 0` on a port the system picks, and prints `ACCEPT 0.0.0.0:PORT PID=N` on stdout, then `ocsp: waiting for OCSP client connections...` on stderr. A number past 65,535 is taken modulo 65,536. A port in use: `ocsp: error setting accept on port P`, exit 1.
 - For each request, on stderr: `ocsp: received request, 1st line: LINE`, any reason, then `ocsp: sending response, 1st line: HTTP/1.0 200 OK`. With `-req_text`, `-resp_text`, `-reqout` and `-respout` each request and response is printed or written, the files written over.
-- A line, its end included, holds at most 2,047 bytes; a longer first line is `cannot parse HTTP header: missing end of line`, a longer header line `error parsing HTTP header: missing end of line`. Header lines may end in `\n` alone and may be as many as the client likes (600,000 were read).
-- `POST`: the path and `Content-Length` are ignored; the body is one DER element, read by its own length, so a short `Content-Length` and trailing bytes do not matter, and an indefinite length or a body that is not an OCSPRequest is `error parsing DER-encoded request content`.
-- `GET /B`: B is the base64 of the DER, `%`-escapes (either case) decoded (RFC 6960 appendix A.1); a bad escape is `invalid GET request -- bad URL encoding: B`, a path with more segments decodes to garbage, and a line without ` HTTP/` is `invalid GET -- bad HTTP/version string: ` followed by a line `ocsp: ` alone. `GET /` alone is answered `HTTP/1.0 200 OK` and counts as malformed.
+- A line, its end included, holds at most 2,047 bytes; a longer first line is `cannot parse HTTP header: missing end of line`, a longer header line or one the stream ends inside `error parsing HTTP header: missing end of line`, and a stream that ends where a header line would start `error reading HTTP header`. Header lines may end in `\n` alone and may be as many as the client likes (600,000 were read).
+- `POST`: the path and `Content-Length` are ignored; the body is one BER element, a definite length read by itself and an indefinite one, nested or not, read up to its end-of-contents octets, so a short `Content-Length` and trailing bytes do not matter. A body that ends inside the element or is not an OCSPRequest is `error parsing DER-encoded request content`. oxi-ssl reads indefinite lengths nested at most 32 deep, as deep as its library reads them.
+- `GET /B`: B is base64, `%`-escapes (either case) decoded (RFC 6960 appendix A.1), and the request is the first BER element of what it decodes to, bytes after it ignored; a bad escape is `invalid GET request -- bad URL encoding: B`, a path with more segments decodes to garbage, and a line without ` HTTP/` is `invalid GET -- bad HTTP/version string: ` followed by a line `ocsp: ` alone. `GET /` alone is answered `HTTP/1.0 200 OK` and counts as malformed.
 - Any other method, `post` in lower case included: `HTTP request does not begin with GET or POST: LINE`.
-- A malformed request gets `STATUS\r\n\r\n\r\n` (`HTTP/1.0 400 Bad Request`, or 200 for `GET /`) and then a whole HTTP response carrying the 5-byte malformedRequest OCSP response. Without `-ignore_err` the server then ends with exit 1; with it, it goes on.
-- `-nrequest N` ends it with exit 0 after N requests, malformed ones counted. Under `-multi` neither ends it (below). When the server ends after a response that was not successful and some request had been read whole before, it prints `Responder Error: NAME (CODE)` on stdout, as a client would; after a malformed first request it prints nothing.
-- An index line whose revocation date does not read answers the whole request `internalError`, and a `-rmd` the key cannot take (any digest with EdDSA, ML-DSA or SLH-DSA, SHAKE with ECDSA) or an `-rsigopt` its algorithm does not take (`parameter error "X"` with each answer) answers every request so. A `-rkey` that is not the signer's ends the command with exit 1 and only the error stack. `-badsig` flips the lowest bit of the signature's last octet.
+- A malformed request gets `STATUS\r\n\r\n\r\n` (`HTTP/1.0 400 Bad Request`, or 200 for `GET /`) and then a whole HTTP response carrying the 5-byte malformedRequest OCSP response.
+- After every response that is not successful, malformed or answered, the server prints `Responder Error: NAME (CODE)` on stdout as a client would, once some request has been read whole (so not after a malformed first request), and then ends with exit 1 unless `-ignore_err` says to go on. `-nrequest N` ends it with exit 0 after N requests, malformed ones counted. Under `-multi` neither ends it (below).
+- An index line whose revocation date does not read answers the whole request `internalError`, and so does a CertID under a hash the oracle cannot compute, SHAKE and MD4 among them, wherever it stands in the request; a request with no CertID is answered `malformedRequest`. A CertID under MD5, RIPEMD-160, BLAKE2b-512, BLAKE2s-256 or SM3 is answered like a SHA one, and `-md5`, `-ripemd160`, `-blake2b512`, `-blake2s256` and `-sm3` build such CertIDs. A `-rmd` the key cannot take (any digest with EdDSA, ML-DSA or SLH-DSA, SHAKE with ECDSA) or an `-rsigopt` its algorithm does not take (`parameter error "X"` with each answer) answers every request `internalError`. A `-rkey` that is not the signer's ends the command with exit 1 and only the error stack. `-badsig` flips the lowest bit of the signature's last octet.
 
 ## The index file
 
@@ -71,7 +71,7 @@ The response both oracles take: a status line `HTTP/1.x 200`, reason optional; h
 - A line ends in `\n`; a last line without one is not read. `\r` before it stays in the subject. A line starting with `#` is a comment; a blank line, ` #` and any line of another field count keep the file from loading.
 - The status is the first letter: `V` good, `R` revoked, anything else (`E` among them) leaves the certificate out of the response. The expiry is not read.
 - A serial number written in upper-case hex digits is read as its value, so `0010`, `010` and `10` are one number and an empty field is 0; anything else, lower-case hex included, is kept as text and only a request for a negative number written the oracle's way (`-10`) can find it. Two lines with one number, whatever their status, or two `V` lines with one subject, keep the file from loading.
-- The revocation field is `TIME[,REASON[,MORE]]`. TIME must be a UTCTime `YYMMDDHHMMSSZ` that names a real date (50 to 99 in the 1900s); anything else, a GeneralizedTime or a space included, prints `invalid revocation date TIME` and answers `internalError`. REASON, in any case: `unspecified`, `keyCompromise`, `CACompromise`, `affiliationChanged`, `superseded`, `cessationOfOperation`, `certificateHold` and `removeFromCRL` give that reason (a third field after them is ignored); `holdInstruction,OID` gives certificateHold and a holdInstructionCode singleExtension (OID a short or long name or dotted digits; `invalid object identifier X` and no reason otherwise; no reason without it); `keyTime,TIME` and `CAkeyTime,TIME` give keyCompromise and cACompromise with an invalidityDate, TIME a GeneralizedTime (`invalid compromised time X` and no reason otherwise; no reason without it). Any other word, `privilegeWithdrawn`, `AACompromise` and the empty one included, prints `invalid reason code X` and gives no reason. The notes go to stderr, once per answer.
+- The revocation field is `TIME[,REASON[,MORE]]`. TIME must be a UTCTime that names a real date (50 to 99 in the 1900s): `YYMMDDHHMMSSZ`, or the time in a zone `+hhmm` or `-hhmm` from UTC in place of the `Z`, with or without its seconds, which the answer gives in UTC (`250101000000+0100` is Dec 31 23:00:00 2024, `491231230000-0200` Jan 1 01:00:00 2050). A zone holds at most 12 hours and 59 minutes either way. Anything else, `YYMMDDHHMMZ` without seconds, a GeneralizedTime, a fraction, a two-digit zone, a zone after `Z` or a space included, prints `invalid revocation date TIME` and answers `internalError` (35 forms run through both, `idxprobe.sh` with the unit's scratch files). REASON, in any case: `unspecified`, `keyCompromise`, `CACompromise`, `affiliationChanged`, `superseded`, `cessationOfOperation`, `certificateHold` and `removeFromCRL` give that reason (a third field after them is ignored); `holdInstruction,OID` gives certificateHold and a holdInstructionCode singleExtension (OID a short or long name or dotted digits; `invalid object identifier X` and no reason otherwise; `missing hold instruction` and no reason without it), which `-resp_text` prints by the OID's long name or its digits (`Hold Instruction Reject`, `1.2.3.4`); `keyTime,TIME` and `CAkeyTime,TIME` give keyCompromise and cACompromise with an invalidityDate, TIME a GeneralizedTime (`invalid compromised time X` and no reason otherwise; `missing compromised time` and no reason without it). Any other word, `privilegeWithdrawn`, `AACompromise` and the empty one included, prints `invalid reason code X` and gives no reason. The notes go to stderr, once per answer.
 - `-multi` children read the file again when it changes; oxi-ssl's server does too under `-multi`.
 - Two lines with one serial number print `Error creating serial number index:(2,FIRST,SECOND)` before the refusal, the two lines' numbers counted from 0 without comments; two valid lines with one subject print `Error creating name index:(...)`. A file that does not open prints the error stack first, which no case can record.
 
@@ -79,10 +79,10 @@ The response both oracles take: a status line `HTTP/1.x 200`, reason optional; h
 
 Both oracles read requests one at a time with no deadline: a client that connects and sends nothing, or half a request, holds the server for ever, and a client that sent nothing and closed its sending side held 4.1.1's server past the next client in a probe. oxi-ssl's server:
 
-- reads each request under a deadline, `-timeout` or 30 seconds, and drops a client that has not sent a whole request by then without an answer and without counting it;
-- reads requests on threads of their own, eight or `-multi`'s count up to 64, so a slow client holds up only its own reader; the answers are made and printed one at a time, as the oracles print them;
-- keeps at most one request per reader in memory, of at most 1 MiB (`MAX_REQUEST`): lines are capped at 2,047 bytes, headers are dropped as they are read, a DER length past the cap is refused before anything is read into it, and a reader hands its request over a channel that holds none;
-- passes over an error accepting a connection after a 20 ms pause, and prints a line when the bind fails.
+- accepts connections on one thread and reads each on a thread of its own, at most 32 at once, or `-multi`'s count up to 64 (`READERS`, `MOST_READERS`); past that, connections wait in the listen queue; the answers are made and printed one at a time, as the oracles print them;
+- drops a client that sends nothing within two seconds of connecting (`FIRST_BYTE`, or `-timeout` when shorter), and one that has not sent a whole request within `-timeout` or 30 seconds, without an answer and without counting it; so a socket that sends nothing holds a reader for two seconds, and only as many clients as there are readers, each sending a little at a time for the whole deadline, hold the server until the deadline;
+- keeps at most one request per reader in memory, of at most 1 MiB (`MAX_REQUEST`): lines are capped at 2,047 bytes, headers are dropped as they are read, a length past the cap is refused before anything is read into it, indefinite lengths nest at most 32 deep, and a reader hands its request over a channel that holds none;
+- passes over an error accepting a connection after a 10 ms pause, and prints a line when the bind fails.
 
 Measured on 2026-12-07 on the 16-thread development machine under other load, release build, each scenario against a fresh `-index -port 0 -ignore_err` server under `/usr/bin/time`, one good request sent after it (`hostile.py`, kept with the unit's scratch files). Peak is the server's maximum resident set, CPU its user and system time over the scenario:
 
@@ -99,14 +99,30 @@ Measured on 2026-12-07 on the 16-thread development machine under other load, re
 
 Every good request after a scenario was answered by oxi-ssl; the oracles' were too except after the silent clients, which left them spinning.
 
+The reading model changed on 2026-12-07 (one accepting thread, a reader per connection, the first-byte deadline). Measured that day under a load average of 22 on the 16 threads, release builds, a fresh `-index -port -ignore_err` server per row: K clients connect and send nothing (idle) or one byte (drip) and stay, then the time a good request takes, cut off at 40 s (`idle.py`, kept with the unit's scratch files). "Before" is the eight fixed readers of the previous build.
+
+| K | idle: before | idle: after | drip: before | drip: after |
+| --- | --- | --- | --- | --- |
+| 0 | 0.01 s | 0.00 s | 0.01 s | 0.00 s |
+| 8 | 30.31 s | 0.01 s | 30.45 s | 0.01 s |
+| 16 | none in 40 s | 0.01 s | none in 40 s | 0.01 s |
+| 32 | none in 40 s | 2.06 s | none in 40 s | 30.39 s |
+| 40 | none in 40 s | 2.04 s | none in 40 s | 30.05 s |
+| 64 | none in 40 s | 4.07 s | none in 40 s | none in 40 s |
+| 128 | none in 40 s | 8.15 s | none in 40 s | none in 40 s |
+
+Both oracles answer K = 0 at once and nothing in 40 s from K = 1, idle or drip. What is left: clients that each keep a request open, as many as there are readers, hold the server until the deadline, and a fresh batch every deadline keeps it held; only waiting on many sockets at once would close that, and std has no call for it (poll and epoll need `unsafe` or a dependency).
+
 ## Differences
 
 | Case | Oracles | oxi-ssl | Rule |
 | --- | --- | --- | --- |
 | `-rcid` CertIDs | serial number 0 in each | the request's serial number | RFC 6960 section 4.1.1: serialNumber is the certificate's (`ocsp-oracle.md`) |
 | a request read but never finished, or a silent connection | waits for ever | dropped at the deadline, not counted | a server facing any client must not stop for one |
+| a connection that sends nothing for two seconds | waits for ever | dropped, not counted | a client sends its request as it connects, so a silent socket only holds a reader from the rest |
 | `-timeout` on the server | no effect seen | the request deadline | the man page says it limits the wait for a request |
-| `-multi N` | N processes, a line on stderr as each ends | N reader threads, no such lines | std has no fork; threads give the same concurrency |
+| `-multi N` | N processes, a line on stderr as each ends | N requests read at once, at most 64, on threads; no such lines | std has no fork; threads give the same concurrency, and the cap bounds threads and memory |
+| a CertID under SM3 | answered and built like SHA's | `-index` answers `internalError`, `-sm3` is an unknown digest | `oxi-ssl-hash` has no SM3 |
 | a request of more than 1 MiB or 1,024 CertIDs | answered (1,259,888 bytes, 20,000 CertIDs: a 1.6 MB answer) | malformed | the library's `Limits`: memory per request stays bounded |
 | `-url https://` | TLS to the responder | `Error querying OCSP responder` | TLS in this command waits for the TLS unit (pending) |
 | `-validity_period 18446744073709551615` | `Can't parse` line, then goes on | no line | the largest `ulong` is a number (pending) |
@@ -115,7 +131,7 @@ Every good request after a scenario was answered by oxi-ssl; the oracles' were t
 
 ## Interop
 
-Offline, `cli_ocsp.rs` runs 344 command lines through each oracle and oxi-ssl: part 1's 254 verdicts and 90 lines of printing, building, signing, refusals and the index responder. 343 of 344 match 4.1.1 and 343 of 344 match 3.5.10 in exit code, stdout and stderr (the error stack dropped, a responder's dates and every signature dump masked, 3.5.10 in its own wording); the one left is `-rcid`, below. The 104 `ocsp-*` corpus cases replay at 100%.
+Offline, `cli_ocsp.rs` runs 379 command lines through each oracle and oxi-ssl: the fixtures' 271 verdicts and 108 lines of printing, building, signing, refusals and the index responder. 378 of 379 match 4.1.1 and 378 of 379 match 3.5.10 in exit code, stdout and stderr (the error stack dropped, a responder's dates and every signature dump masked, 3.5.10 in its own wording); the one left is `-rcid`, below. The 104 `ocsp-*` corpus cases replay at 100%.
 
 Live, over loopback, each scenario run with the oracle on both sides, then each side swapped for oxi-ssl; clients' output with dates masked, and for servers ending by `-nrequest` their stderr and exit code, must match:
 
@@ -127,6 +143,8 @@ Live, over loopback, each scenario run with the oracle on both sides, then each 
 | delegated signer (Ed25519 with OCSPSigning) | alike | alike | alike | alike |
 | `-multi 2`, three clients by `-url` and `-host` with `-path` | alike | alike | alike | alike |
 | `-nrequest 3`, `-ndays 1`, `-header`, a SHA-256 CertID | alike | alike | alike | alike |
+| `-ignore_err -nrequest 3`: an unknown hash, an empty request, a good one | alike | alike | alike | alike |
+| no `-nrequest`: a request with an unknown hash ends the server | alike | alike | alike | alike |
 
 The oracles' `-multi` runs until stopped: each child ends after its `-nrequest` requests or a malformed one, and the parent starts another (`ocsp: child process: PID, exit status: N` on stderr), so a `-multi` server is stopped with its process group and only its clients are compared.
 
@@ -143,3 +161,15 @@ The oracles' `-multi` runs until stopped: each child ends after its `-nrequest` 
 | `ulong`, `-badsig`'s bit (OCSP crate), x509's `decode_list` duplicates and limit | 4 | `opts`, command and `extension` tests |
 
 The four first left alive: the line limit (the test used the constant), the method check (`PUT` failed later for another reason), a body that is DER but no request, and the 1950 pivot; each now has a test with the oracle's literal values.
+
+The review's fix round (2026-12-07) ran 38 more (`mut/mutants.py`, kept with the unit's scratch files): the 11 its mutation log left alive, on today's code, and 27 of this round's fixes. Each ran against the OCSP crate's tests, the CLI's `ocsp` and `http` tests and the five OCSP conformance tests with both oracles, the likeliest first, stopping at the first failure. 37 are killed. The one left lets a `GET` request's element run past `MAX_REQUEST`, which the 2,047-byte line already bounds (its base64 decodes to 1,535 bytes at most), so it is equivalent. A first run left two of the fixes' mutants alive, a 13-hour zone and a time without seconds before `Z`; `utc_times_in_a_zone_move_to_utc` now kills them.
+
+| Mutants | Killed by |
+| --- | --- |
+| the twin's key hash, the last matching SingleResponse, the responder's name compared raw, the rejected OCSPSigning trust, each window edge one second out | the new fixtures' verdicts (`int-twin`, `duplicate-*`, `responder-name-other-form`, `ca2-rejected`) and `status_windows_end_where_4_1_1_ends_them` |
+| `-multi` unclamped, readers not counted, no first-byte deadline, the response write without a deadline | `multi_reads_at_most_the_most_readers_at_once`, `idle_clients_hold_the_server_only_until_their_first_bytes_are_due`, `a_response_nobody_reads_is_dropped_at_its_deadline` |
+| the client's header loop going on at the end, its line limit, each `Content-Type` and `Content-Length`, a reply that is no response | `http::tests` and `a_reply_that_is_no_response_is_an_error_querying_the_responder` |
+| BER bodies, the depth bound, the `GET` element, the header-end message | `http::tests` |
+| the basic response read eagerly, its error, its type line, the hold instruction and empty nonce printers, the MD5 row | the offline lines, the fixtures' texts and the command tests |
+| an unknown hash answered unknown, an empty request answered, a failed answer that prints nothing or does not end the server | the offline lines, the live scenarios and `an_answer_that_is_not_successful_ends_the_server` |
+| the zone's bounds, sign and direction, `Z` after ten digits, the two missing-value notes | `utc_times_in_a_zone_move_to_utc` and `index_lines_that_do_not_read_are_reported` |
