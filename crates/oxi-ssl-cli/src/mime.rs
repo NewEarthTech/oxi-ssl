@@ -167,72 +167,118 @@ impl Header {
     }
 }
 
-/// A value without the quotes around it.
+/// A value without the white space and quotes around it.
 fn unquote(value: &str) -> String {
     let value = value.trim();
     let value = value.strip_prefix('"').unwrap_or(value);
     value.strip_suffix('"').unwrap_or(value).to_string()
 }
 
-/// Splits `text` at the semicolons outside quotes.
-fn fields(text: &str) -> Vec<&str> {
+/// The parameters in `text`, as the oracle reads them from what follows a
+/// header's value and from each line that continues the header: `name=value`
+/// pairs, each value ended by a `;` outside quotes, a quoted value taken
+/// without its quotes, white space around names and values dropped. A name
+/// runs to its `=`, so a `;` before one is part of the name, and a name
+/// without `=`, or a quote left open, at the end of the line gives nothing.
+fn params(text: &str) -> Vec<(String, String)> {
+    enum State {
+        Name,
+        Value,
+        Quoted,
+    }
     let mut out = Vec::new();
-    let mut quoted = false;
-    let mut start = 0;
-    for (at, character) in text.char_indices() {
-        match character {
-            '"' => quoted = !quoted,
-            ';' if !quoted => {
-                out.push(&text[start..at]);
-                start = at + 1;
-            }
-            _ => {}
+    let (mut name, mut value) = (String::new(), String::new());
+    let mut state = State::Name;
+    let mut push = |name: &mut String, value: &mut String| {
+        out.push((name.trim().to_ascii_lowercase(), value.trim().to_string()));
+        name.clear();
+        value.clear();
+    };
+    for character in text.chars() {
+        match state {
+            State::Name if character == '=' => state = State::Value,
+            State::Name => name.push(character),
+            State::Value => match character {
+                '"' => state = State::Quoted,
+                ';' => {
+                    push(&mut name, &mut value);
+                    state = State::Name;
+                }
+                _ => value.push(character),
+            },
+            State::Quoted if character == '"' => state = State::Value,
+            State::Quoted => value.push(character),
         }
     }
-    out.push(&text[start..]);
+    if let State::Value = state {
+        push(&mut name, &mut value);
+    }
     out
 }
 
+/// A header line: its name before the `:`, its value up to the first `;`
+/// outside quotes, and the parameters after it.
 fn header(line: &str) -> Option<Header> {
     let (name, rest) = line.split_once(':')?;
-    let mut parts = fields(rest).into_iter();
-    let value = unquote(parts.next().unwrap_or_default());
-    let params = parts
-        .filter_map(|part| {
-            let (name, value) = part.split_once('=')?;
-            Some((name.trim().to_ascii_lowercase(), unquote(value)))
+    let mut quoted = false;
+    let end = rest
+        .char_indices()
+        .find(|&(_, character)| {
+            if character == '"' {
+                quoted = !quoted;
+            }
+            character == ';' && !quoted
         })
-        .collect();
+        .map_or(rest.len(), |(at, _)| at);
+    let params = rest.get(end + 1..).map(params).unwrap_or_default();
     Some(Header {
         name: name.trim().to_ascii_lowercase(),
-        value,
+        value: unquote(&rest[..end]),
         params,
     })
 }
 
 /// The headers at the start of `text` and the offset of the body after the
-/// blank line that ends them, or the end of `text` when no line does.
+/// empty line that ends them, or the end of `text` when no line does. A
+/// line that starts with white space continues the header before it with
+/// more parameters, never with more of its value; a line of white space
+/// alone is such a line, not the end of the headers. A line without a `:`
+/// is no header.
 fn headers(text: &[u8]) -> (Vec<Header>, usize) {
-    let mut lines: Vec<String> = Vec::new();
+    let mut headers: Vec<Header> = Vec::new();
+    let mut continues = false;
     let mut offset = 0;
     for piece in pieces(text) {
         offset += piece.len();
         let (line, _) = strip(piece, false);
-        if line.iter().all(u8::is_ascii_whitespace) {
+        if line.is_empty() {
             break;
         }
         let line = String::from_utf8_lossy(line);
-        match lines.last_mut() {
-            Some(last) if line.starts_with([' ', '\t']) => last.push_str(&line),
-            _ => lines.push(line.into_owned()),
+        if continues && line.starts_with([' ', '\t']) {
+            if let Some(last) = headers.last_mut() {
+                last.params.extend(params(&line));
+            }
+            continue;
+        }
+        match header(&line) {
+            Some(header) => {
+                headers.push(header);
+                continues = true;
+            }
+            None => continues = false,
         }
     }
-    let parsed = lines.iter().filter_map(|line| header(line)).collect();
-    (parsed, offset)
+    (headers, offset)
 }
 
+/// The first `Content-Type` header, unless its value is empty, which the
+/// oracle takes as no type at all.
 fn content_type(headers: &[Header]) -> Option<&Header> {
-    headers.iter().find(|header| header.name == "content-type")
+    headers
+        .iter()
+        .find(|header| header.name == "content-type")
+        .filter(|header| !header.value.is_empty())
 }
 
 /// Why a MIME message did not read, in the oracle's words.
@@ -250,6 +296,8 @@ pub enum ReadError {
     InvalidType,
     /// The signature part's type is not a signature's.
     InvalidSignatureType,
+    /// The base64 does not decode.
+    Base64,
 }
 
 impl ReadError {
@@ -262,6 +310,7 @@ impl ReadError {
             Self::NoSignatureType => "no sig content type",
             Self::InvalidType => "invalid mime type",
             Self::InvalidSignatureType => "sig invalid mime type",
+            Self::Base64 => "decode error",
         }
     }
 }
@@ -324,30 +373,46 @@ fn parts(body: &[u8], boundary: &[u8]) -> Vec<Vec<u8>> {
     parts
 }
 
-/// Base64 as the oracle's decoder takes it: white space anywhere, and the
-/// first byte that is no base64 symbol ends it.
-fn base64(text: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(text.len() * 3 / 4);
-    let mut accumulator = 0u32;
-    let mut bits = 0;
+/// Base64 as the oracle's decoder takes it (EVP_DecodeUpdate(3)): spaces,
+/// tabs, CRs and LFs anywhere; a `-` where a group of four would start ends
+/// it, as a PEM end line does; `=` only to pad the last group, after which
+/// nothing but white space or that `-` may come. Any other byte, padding
+/// anywhere else, or a last group left short, and nothing decodes.
+fn base64(text: &[u8]) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(text.len() / 4 * 3);
+    let mut group = [0u8; 4];
+    let mut count = 0;
+    let mut padding = 0;
+    let mut ended = false;
     for &byte in text {
         let value = match byte {
+            b' ' | b'\t' | b'\r' | b'\n' => continue,
+            b'-' if count == 0 => return Some(out),
+            _ if ended => return None,
+            b'=' if count >= 2 => {
+                padding += 1;
+                0
+            }
+            _ if padding > 0 => return None,
             b'A'..=b'Z' => byte - b'A',
             b'a'..=b'z' => byte - b'a' + 26,
             b'0'..=b'9' => byte - b'0' + 52,
             b'+' => 62,
             b'/' => 63,
-            b' ' | b'\t' | b'\r' | b'\n' => continue,
-            _ => break,
+            _ => return None,
         };
-        accumulator = (accumulator << 6) | u32::from(value);
-        bits += 6;
-        if bits >= 8 {
-            bits -= 8;
-            out.push((accumulator >> bits) as u8);
+        group[count] = value;
+        count += 1;
+        if count == 4 {
+            let word = group
+                .iter()
+                .fold(0u32, |word, &value| (word << 6) | u32::from(value));
+            out.extend_from_slice(&word.to_be_bytes()[1..4 - padding]);
+            count = 0;
+            ended = padding > 0;
         }
     }
-    out
+    (count == 0).then_some(out)
 }
 
 /// Reads an S/MIME message.
@@ -369,7 +434,7 @@ pub fn read(text: &[u8]) -> Result<Read, ReadError> {
             return Err(ReadError::InvalidSignatureType);
         }
         return Ok(Read {
-            message: base64(&signature[signature_body..]),
+            message: base64(&signature[signature_body..]).ok_or(ReadError::Base64)?,
             content: Some(content),
         });
     }
@@ -377,7 +442,7 @@ pub fn read(text: &[u8]) -> Result<Read, ReadError> {
         return Err(ReadError::InvalidType);
     }
     Ok(Read {
-        message: base64(&text[body..]),
+        message: base64(&text[body..]).ok_or(ReadError::Base64)?,
         content: None,
     })
 }
@@ -709,9 +774,75 @@ mod tests {
     }
 
     #[test]
-    fn base64_skips_white_space_and_stops_at_other_bytes() {
-        assert_eq!(base64(b" AQID\n BA==\n"), vec![1, 2, 3, 4]);
-        assert_eq!(base64(b"AQID-BA=="), vec![1, 2, 3]);
+    fn base64_skips_white_space_and_fails_on_other_bytes() {
+        assert_eq!(base64(b" AQID\n BA==\n"), Some(vec![1, 2, 3, 4]));
+        assert_eq!(base64(b"AQID\r\n\tBAU=\n"), Some(vec![1, 2, 3, 4, 5]));
+        assert_eq!(base64(b"AQID-BA=="), Some(vec![1, 2, 3]));
+        assert_eq!(base64(b"AQID\n-----END\n"), Some(vec![1, 2, 3]));
+        assert_eq!(base64(b"BA==\n-x"), Some(vec![4]));
+        for bad in [
+            &b"AQID\n=garbage\n"[..],
+            b"AQID==",
+            b"AQIDZZ",
+            b"AQ-ID",
+            b"AQID.",
+            b"AQ\x0bID",
+            b"ab=c",
+            b"A===",
+            b"BA==BA==",
+            b"BA==\ngarbage",
+        ] {
+            assert_eq!(base64(bad), None, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn folded_lines_carry_parameters_and_never_the_value() {
+        let (headers, _) = super::headers(
+            b"Content-Type: multipart/signed\n boundary=\"b\"\n\tmicalg = sha-256 ;x=\"a;b\"\n\n",
+        );
+        let kind = super::content_type(&headers).expect("a type");
+        assert_eq!(kind.value, "multipart/signed");
+        assert_eq!(kind.param("boundary"), Some("b"));
+        assert_eq!(kind.param("micalg"), Some("sha-256"));
+        assert_eq!(kind.param("x"), Some("a;b"));
+        let (headers, _) = super::headers(b"Content-Type: application/pkcs7-mime\n x\n\n");
+        assert_eq!(
+            super::content_type(&headers).map(|kind| kind.value.as_str()),
+            Some("application/pkcs7-mime")
+        );
+        for folded in [
+            &b"Content-Type:\n application/pkcs7-mime\n\n"[..],
+            b"Content-Type: ;application/pkcs7-mime\n\n",
+            b"Content-Type: \nContent-Type: application/pkcs7-mime\n\n",
+        ] {
+            assert!(
+                super::content_type(&super::headers(folded).0).is_none(),
+                "{folded:?}"
+            );
+        }
+        for unnamed in [
+            &b"Content-Type: multipart/signed\n ; boundary=b\n\n"[..],
+            b"Content-Type: multipart/signed; ;boundary=b\n\n",
+            b"Content-Type: multipart/signed; boundary\n =b\n\n",
+            b"Content-Type: multipart/signed; boundary=\"b\n \"\n\n",
+        ] {
+            let (headers, _) = super::headers(unnamed);
+            assert_eq!(
+                super::content_type(&headers).and_then(|kind| kind.param("boundary")),
+                None,
+                "{unnamed:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn only_an_empty_line_ends_the_headers() {
+        assert_eq!(super::headers(b"A: b\n \nC: d\n\nbody").1, 13);
+        assert_eq!(super::headers(b"A: b\n\t\n").1, 7);
+        assert_eq!(super::headers(b"A: b\r\n\r\nbody").1, 8);
+        let (headers, _) = super::headers(b"X: y\n \nContent-Type: text/plain\n\n");
+        assert!(super::content_type(&headers).is_some());
     }
 
     #[test]
