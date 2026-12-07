@@ -11,8 +11,9 @@ use oxi_ssl_x509::{Certificate, Extension, GeneralName, SignatureAlgorithm};
 use crate::ber;
 use crate::cert_id::{CertId, write_raw};
 use crate::response::read_certificates;
-use crate::signature::{self, Randomness};
+use crate::signature;
 use crate::{Error, Limits, ext, oid};
+use oxi_ssl_x509::Randomness;
 
 /// One certificate a request asks about: its CertID and any
 /// singleRequestExtensions.

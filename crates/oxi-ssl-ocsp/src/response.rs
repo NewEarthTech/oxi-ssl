@@ -99,11 +99,12 @@ impl ResponderId {
         }
     }
 
-    /// Whether `certificate` is the one this ID names: its subject equals
-    /// the name, or its key hashes to the key hash.
+    /// Whether `certificate` is the one this ID names: its subject matches
+    /// the name as `X509_NAME_cmp` matches names ([`Name::canonical`]), or
+    /// its key hashes to the key hash.
     pub fn names(&self, certificate: &Certificate) -> bool {
         match self {
-            Self::ByName(name) => certificate.subject() == name,
+            Self::ByName(name) => certificate.subject().canonical() == name.canonical(),
             Self::ByKey(hash) => {
                 crate::cert_id::key_hash(certificate).is_ok_and(|own| own == *hash)
             }

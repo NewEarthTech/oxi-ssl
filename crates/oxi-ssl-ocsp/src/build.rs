@@ -10,11 +10,12 @@ use oxi_ssl_rand::Rng;
 use oxi_ssl_x509::{Certificate, Extension, SignatureAlgorithm};
 
 use crate::response::{encode_responder_id, encode_single};
-use crate::signature::{self, Randomness};
+use crate::signature;
 use crate::{
     BasicResponse, CertStatus, Error, OcspRequest, OcspResponse, ResponderId, SingleResponse,
     default_signature_algorithm, ext, time,
 };
+use oxi_ssl_x509::Randomness;
 
 /// Builds a BasicOCSPResponse and signs it.
 ///
