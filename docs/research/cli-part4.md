@@ -64,3 +64,22 @@ Differences:
 - DH_GENERATE: the oracle generates a new random safe prime of `numbits` bits. oxi-ssl's DH library generates no parameters, so `dhparam` gives the named safe-prime group of that size with the generator 2 (RFC 7919's from 2048 to 8192 bits, RFC 3526's for 1536), which RFC 7919 section 1 recommends over parameters made for one use, and refuses any other size or generator as the oracle refuses a size it cannot generate.
 - DH_LOAD: the DH library refuses at load parameters the oracle loads and only `-check` calls invalid (`docs/research/dh-oracle.md`).
 - DSA: no DSA, so `-dsaparam` reads and generates nothing.
+
+## Agreement
+
+`crates/oxi-ssl-conformance/tests/cli_tier3.rs`, against 4.1.1, where every run agrees or is listed with its rule, and 3.5.10, counted:
+
+| Comparison | Runs | 4.1.1 | 3.5.10 |
+|---|---|---|---|
+| corpus cases of the five commands, live | 737 | 737 | 641 |
+| pending lines, live | 38 | 38 listed | 2 |
+| `mac` and `kdf` over random keys, inputs and parameters | 183 | 183 | 183 |
+| `ciphers` lists, 68 strings under 7 `-s` and protocol settings | 476 | 476 under the rules | 462 |
+| `crl` `-text`, printing options and PEM over every CRL fixture of both oracles | 3,744 | 3,734 and 10 listed (BER) | 2,496 |
+| CRLs written by one side in PEM and DER and read by the other, and the delta CRL | 562 | all | all |
+| DH parameters written by one side in PEM and DER and read and checked by the other | 44 | all | all |
+
+
+## Mutations
+
+149 one-line mutants over `params.rs` (21), `mac.rs` (24), `kdf.rs` (29), `dhparam.rs` (14), `crl.rs` (20), the CRL printer in `certtext.rs` (14), `ciphers.rs` (19) and `ciphers/table.rs` (8), each applied alone, `cargo test -p oxi-ssl-cli` run on the corpus and the new modules' unit tests. 122 were killed on the first pass, and one did not compile and was killed once rewritten. Of the other 26, 23 are killed by the cases and unit tests added for what the corpus did not see: a 32-byte MAC prints as 64 hex digits, which the corpus's `rand` normalizer takes for a base64 line, so those cases have `-binary` twins; the order of `-cipher`, `-digest` and `-macopt` (which found that the oracle keeps them in the order given); CMAC and GMAC keys too long; KMAC's `xof:0`; `kdf` opening its output before it asks for `-keylen`; a one-bit `dhparam` size and the generator 3; a repeated `-hash`; `-dateopt RFC_822`; CRL numbers between 64 and 128 bits; a zero serial; the empty IDP; the default TLS 1.3 order; `DEFAULT`'s `!`; deleting and adding suites again; `@STRENGTH` with CCM8; and every alias's selection, counted against the oracle. Two mutated code that went: a length check `hkdf::extract_dyn` makes itself, and the difference between an unknown alias and one that selects nothing, which the oracle passes over alike. One is equivalent: over oxi-ssl's suites, CBC and not AEAD select the same rows.
