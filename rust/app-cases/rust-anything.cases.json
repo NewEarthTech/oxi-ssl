@@ -17170,7 +17170,7 @@
       "wild": []
     },
     "req-config-long-line-nul": {
-      "digest": "e09a1dc3d51959623840a05e556004e53e636c17decc68f480ac3ef1a27c3c68",
+      "digest": "3ec86d1b8e402041a9a6be894ce65393faeb72c4f4ba5bf6b909729767516b30",
       "wild": []
     },
     "req-config-missing": {
@@ -18058,163 +18058,167 @@
       "wild": []
     },
     "req-sigopt-pss-rsa-0": {
-      "digest": "79a27207caa64673ae4fa8175d164a8f63c4529a366f0e4ec7717899fc0f87f0",
+      "digest": "188b6f7ba7d4b524170edb592197ef66568585d2d1de238b91d68e5586051ba1",
       "wild": []
     },
     "req-sigopt-pss-rsa-auto": {
-      "digest": "39ad0d8a89af5ebead648c708370eac1603038c5df51a02b6e8535dd2a0d3e56",
+      "digest": "87fa75490c01140c80b385f1dcc36969cf435a9602f0c1667c2017e876c8a21f",
       "wild": []
     },
     "req-sigopt-pss-rsa-automdigestmax": {
-      "digest": "8fa39b642fb94aa24a237cf11553b762c7928a6df4672483903ff30a6502eb02",
+      "digest": "a51923ee3d0282aeac70d90567db79da4e96997d07f4a19aa25a7b601d41e664",
       "wild": []
     },
     "req-sigopt-pss-rsa-default": {
-      "digest": "1f5a90f05400014b4dee3a3d3eae18d425fbd79a9083214652e1bc208502cb1b",
+      "digest": "7b7df559d1433aa2f1aba898d9cdebf575347359e5bbd6c4b51ac25e7f3fb3e3",
       "wild": []
     },
     "req-sigopt-pss-rsa-digest": {
-      "digest": "7d7ece6eb66b1f414d391985a3427fc334e854ad10b254e120fe1c82e5507161",
+      "digest": "6a317f66b43d7788e944a151d1b62d26c20a36ff88ce72e7fec62ada267b771c",
       "wild": []
     },
     "req-sigopt-pss-rsa-m2": {
-      "digest": "796ab29a06675a388afc49631353adf46110649184e7ff1704c0357aa7305261",
+      "digest": "4a455ca368706efeb8d2be91e5bd20d49f67f4bdd80d868c7bb71fe3f80555ba",
       "wild": []
     },
     "req-sigopt-pss-rsa-m3": {
-      "digest": "33459776cb7cd0d3b53d7c628940b8582372dd98509250c0aaaa93b64944903c",
+      "digest": "2c5c0b34ecca7e0d0a77120c680cb72deec8c92bdb673608a92490c1d0bb197a",
       "wild": []
     },
     "req-sigopt-pss-rsa-max": {
-      "digest": "9c4c426c9e767b7314e496e8f92da25f9ccffff8cb069c23d92f9d2a99ba83de",
+      "digest": "dca0c00420f69ab0148cf71edc2da8f836b0cdf577fb4282e83e14dbc41324dd",
       "wild": []
     },
     "req-sigopt-pss-rsa-pss-0": {
-      "digest": "98c79b7d2d124b1fe1de5dc50f1d474323cd5800e77abad67a23df4a936e322d",
+      "digest": "f4b07b5d3d875ded842fc73945a94753315e00344d541561bd2b4658077d1a72",
       "wild": []
     },
     "req-sigopt-pss-rsa-pss-auto": {
-      "digest": "618d100f602998a9025e9c5d51f32624ecaa5ba2fb480b4cfcd21e12b9912267",
+      "digest": "25ab1333bb6cd9adc96622a2b3cdd7fb65db05d8e0b2b8e01b666e8fd4955b4d",
       "wild": []
     },
     "req-sigopt-pss-rsa-pss-automdigestmax": {
-      "digest": "6c042d0ff815dd8e7464fc366653044504db631bc070ee4cc5fb616489b1d55f",
+      "digest": "2db69d4d8e2011571237309fea91886a58b49b991c2cd5424be7ba866a455277",
       "wild": []
     },
     "req-sigopt-pss-rsa-pss-default": {
-      "digest": "9250a21875adc7196be95801847114b02a913aca9d337d5cb325957c6274cb26",
+      "digest": "80226fa48073b8b3d4677ee5a76ade4c2ac50963b95b52a54715d3281f1c32e1",
       "wild": []
     },
     "req-sigopt-pss-rsa-pss-digest": {
-      "digest": "35159a8f9dbc11b6be83acfd214d3fd5bdf444e3454d80f8c69ff9dec65bf50e",
+      "digest": "8ae9fe2f05667b2a42ec52d3cdede931ff4306591f38e1470782f0e37a265680",
       "wild": []
     },
     "req-sigopt-pss-rsa-pss-m2": {
-      "digest": "f48015add4bec8e76be2752373aa4569140472e333468550c5be6d3293687abd",
+      "digest": "5defe8563320f6d7545339fb85b621273e2899354f18991f93355db369ed18bd",
       "wild": []
     },
     "req-sigopt-pss-rsa-pss-m3": {
-      "digest": "b42b87e2f55676bd3cf12062ddb269af69b9f07ca038caafb2db05efc030367e",
+      "digest": "6355df75dc23a5627d497436415878f35404a6e49e31dafe3cd0817142f34345",
       "wild": []
     },
     "req-sigopt-pss-rsa-pss-max": {
-      "digest": "c3e11ed75038762cfc8b483ab705afe26bc5f6b1e4e92c8be19c6a8a8c90d12b",
+      "digest": "8d0d6e2e595a60295e333a5e0a5aacff19a37db7c48920d3d3b7f9fb81f5fdd6",
       "wild": []
     },
     "req-sigopt-pss-rsa-pss-md-sha256-0": {
-      "digest": "9f7961f3077004ff99decee278b59dcf4d206e8f222da73556f2836b1407d6c2",
+      "digest": "8fd6c8dc33eca639ff1ffab290cbdbe6c9ea602c776eb260c9ca658383bb46bc",
       "wild": []
     },
     "req-sigopt-pss-rsa-pss-md-sha256-auto": {
-      "digest": "da93a12f34ccc63ee188383d4e88d49fa01dca2a00d160a5b2134f66829a63bb",
+      "digest": "b408ee22ee2a89bca09801f409fd160117034ebd91f7fbdee62a9c7da77d5791",
       "wild": []
     },
     "req-sigopt-pss-rsa-pss-md-sha256-automdigestmax": {
-      "digest": "4875b632dbbe4246b97e1b81368447214e629003c5afd1647fa344af9e39cc4a",
+      "digest": "18653c8d37fc61e5de885fabaa77f65808c5c878372f038f2f71400c1e4707bb",
       "wild": []
     },
     "req-sigopt-pss-rsa-pss-md-sha256-default": {
-      "digest": "3e39a143527187b85e71344709af7d8fff185c97951392f4471c662b6a2e0dde",
+      "digest": "e0cfb347831cf0650768408da30bad9931995416c8caf0ddf76894c743272e5b",
       "wild": []
     },
     "req-sigopt-pss-rsa-pss-md-sha256-digest": {
-      "digest": "c12bd8782bdf7c7e807aef153826637908eff30359b7e39c66b88938cb4520ef",
+      "digest": "78b13429e132e2fcaf2ada8db1b69bca7cab9bb1444029971ba11fe1949fdb3f",
       "wild": []
     },
     "req-sigopt-pss-rsa-pss-md-sha256-m2": {
-      "digest": "f4876e53d99e5f147cf002bcd291b5c6618f23ec91a66c3d188fa1402d24e605",
+      "digest": "36a7dc213b4222fa61d1b03411f463459e316a25d5714385f5dfc055a3072154",
       "wild": []
     },
     "req-sigopt-pss-rsa-pss-md-sha256-m3": {
-      "digest": "bb339bb6f980d3cfba65bc899de73e2996ac69577295028994724c4767b28417",
+      "digest": "7db7553e27a21833f3501573f0c2cd1bf5fbe4081b00eceb969d34940d337b2c",
       "wild": []
     },
     "req-sigopt-pss-rsa-pss-md-sha256-max": {
-      "digest": "a26abbcde7a5e29ea8293894df1e18d9051607b9b1d82720104ae56d3d0ab34d",
+      "digest": "0a7b675892b4e4c20aff6c1a72ff2b39380c77ea207d7872951e5a8238b3a745",
       "wild": []
     },
     "req-sigopt-pss-rsa-pss-mgf1-sha384-0": {
-      "digest": "be6f00d8228321e70926c48cf54d83d7aaa98b863b18c54e8ac90404b74616eb",
+      "digest": "fd05219b61178503454a9f7036eeffeadbab036ccfbf48f916512eb24f027f90",
       "wild": []
     },
     "req-sigopt-pss-rsa-pss-mgf1-sha384-auto": {
-      "digest": "9b31491494d558338432636ea54d2051e5c4f4fe4ab32e4a580c6771d5a104d0",
+      "digest": "c18ac191480ea7bc93817fe45e8223daeb5f5191ec86dcd7378e1ecc2269ae46",
       "wild": []
     },
     "req-sigopt-pss-rsa-pss-mgf1-sha384-automdigestmax": {
-      "digest": "a4d2dc712c27c92dee62c539d6cf9d7a028d11c06d0b7a881db7cbf1890cf85e",
+      "digest": "e381d8139d53ebb50ced1b29280e88f337ff4b939fac580182cdfbe3e849ce95",
       "wild": []
     },
     "req-sigopt-pss-rsa-pss-mgf1-sha384-default": {
-      "digest": "7d84b73852355981d3e6abf1adc8017086d3c923c0687485b85bf2c227c4cc2c",
+      "digest": "4c879f3eacf12a7b9981abcffe026cf44b61db208b090e0ceaddb6768f55949e",
       "wild": []
     },
     "req-sigopt-pss-rsa-pss-mgf1-sha384-digest": {
-      "digest": "e7de76e62cce289e43295497cabb96b409505de7a83af7fdfa3e3169693f5954",
+      "digest": "f23c4511f576cc899c3c31da275b0f93a1ca8fdc3ecedda876e84a5aa198b8f9",
       "wild": []
     },
     "req-sigopt-pss-rsa-pss-mgf1-sha384-m2": {
-      "digest": "59b58730392a78ec5b92a63d61b97c5f77779e9b9673709933ef3dd6c504b414",
+      "digest": "6b19e863f545de835ecf00f8eb52920d0660a102da0f289cda3e1526a2dc4151",
       "wild": []
     },
     "req-sigopt-pss-rsa-pss-mgf1-sha384-m3": {
-      "digest": "a504b0de0679a99c567117498125af1ebc732442eae9ee6dee58cbc9aa3df2b5",
+      "digest": "a78877fc05f742a58e2c73c4bf009395dba8f32593a47630d47dd14845f0bdd8",
       "wild": []
     },
     "req-sigopt-pss-rsa-pss-mgf1-sha384-max": {
-      "digest": "2d9df87b122bda35997a209a05d0afe5df1096093a1cec074f7f448b92f1c966",
+      "digest": "44b864b1936308b1ae2af573c6c2737db6b6bc7965ac6c3f1e78ce54231e2f5d",
       "wild": []
     },
     "req-sigopt-pss-rsa-pss-sha256-0": {
-      "digest": "086ef2327a57b5e7f3cb39803ca3bb75586e52ad064c9c3c1b94d91c2baa495e",
+      "digest": "e9f9638f3f5a4a94b2b84cb8edcc354f2717e53a28ef6f5e9407bad07b028018",
       "wild": []
     },
     "req-sigopt-pss-rsa-pss-sha256-auto": {
-      "digest": "19fb5a2ed55293d9834e3e1fb43b1c5f4ae2cb9dd7f394e5ef0097b61bdb207c",
+      "digest": "ab887b60c9d2b89d9fcb81494fb1af92c82d2dbf5039292329e99cd83a0dcdcd",
       "wild": []
     },
     "req-sigopt-pss-rsa-pss-sha256-automdigestmax": {
-      "digest": "a75ab8f7934243853a3c71a9df1d21811b011f85cfd6a902a82a4ad116b5de59",
+      "digest": "c4d07c9f18c0134a411d0e3fc0af36a41e7c1c8a51a5a1fefa64c1ce82289e7c",
       "wild": []
     },
     "req-sigopt-pss-rsa-pss-sha256-default": {
-      "digest": "69ad2dd9087282d25564032d29a851d6066878ed8f6e14e7a298e9fe56928edd",
+      "digest": "6780d0bcd0c7e7be5619b4fd771c265d4f75733a7426d4b25773bf5eb8276dcc",
       "wild": []
     },
     "req-sigopt-pss-rsa-pss-sha256-digest": {
-      "digest": "7a6eeac9208d294d033b2a8209ba2db7eb119ef0d137bf0e5ef507d9158b8bf5",
+      "digest": "123099f0c17764f5fcf6f74b64c34410a4ce49f549f2803441820610b2c8e591",
       "wild": []
     },
     "req-sigopt-pss-rsa-pss-sha256-m2": {
-      "digest": "7542fae359bcc3eef1ca6411a9574722de8a55ded83037f6c245c9233f63f793",
+      "digest": "7ebbc8a15b0870ed6578a4b70ee367bd3600c55b65602f1b643ffbd3e7736daa",
       "wild": []
     },
     "req-sigopt-pss-rsa-pss-sha256-m3": {
-      "digest": "2ca48526998a9c334dd71f79a23b6cc745d7722dc4ad058048faff7de9c32f52",
+      "digest": "c771631887eeabda3842533128de1704c6b9529e92c151480cd99130cc873008",
       "wild": []
     },
     "req-sigopt-pss-rsa-pss-sha256-max": {
-      "digest": "5fc8e89f5f2ea740a0861e1d682618cbea344b75f2eb0d12ed3f35fec14941a2",
+      "digest": "17ea7f16ae514dfea4a27fcaa55fc4175f34c7109065362fd1fe636bf7a704c7",
+      "wild": []
+    },
+    "req-sigopt-restricted-other-digest": {
+      "digest": "0ac5b5e3dad91d34bb4ef48bdf83386d33bf37c49a7ddba358789c3160e45b7d",
       "wild": []
     },
     "req-sigopt-rsa-pss": {
@@ -21614,7 +21618,7 @@
       "wild": []
     },
     "x509-config-include-folder-in-folder": {
-      "digest": "93f7e08ba536d79fe587fa41b6a000237479b39bd2be8f2e8ab80b0c3c62d55a",
+      "digest": "f1ef3ec82e087fd247906d8c6ac45ba8e26d51d26b1adf7aca49707743cc2513",
       "wild": []
     },
     "x509-config-include-includedir": {

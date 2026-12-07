@@ -3086,9 +3086,6 @@
     "req-config-include-line-nested": [
       "stderr"
     ],
-    "req-config-long-line-nul": [
-      "stderr"
-    ],
     "req-config-missing": [
       "stderr"
     ],
@@ -3300,6 +3297,9 @@
       "stderr"
     ],
     "req-sigopt-pss-rsa-pss-sha256-m2": [
+      "stderr"
+    ],
+    "req-sigopt-restricted-other-digest": [
       "stderr"
     ],
     "req-sigopt-saltlen-abc-rsa-pss": [
@@ -10217,6 +10217,7 @@
     "x509-config-ws-vt-before-equals",
     "x509-config-ws-vt-value-start",
     "x509-config-ws-vt-value-end",
-    "x509-config-ws-vt-section"
+    "x509-config-ws-vt-section",
+    "req-sigopt-restricted-other-digest"
   ]
 }

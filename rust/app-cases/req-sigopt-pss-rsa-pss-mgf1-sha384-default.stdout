@@ -1,2 +1,6 @@
-            Requested Extensions:
+        Signature Algorithm: rsassaPss        
+        Hash Algorithm: sha256
+        Mask Algorithm: mgf1 with sha384
+         Salt Length: 0x00
+        Trailer Field: 0x01 (default)
 [..]

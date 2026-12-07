@@ -1354,10 +1354,8 @@ fn issue(
                 say!(io.stderr, "parameter error \"", sigopt, "\"");
                 return Err(Stop(1));
             }
-            Err(Unsigned::Silent) => {
-                say!(io.stderr, "Error setting signing parameters");
-                return Err(Stop(1));
-            }
+            // The oracle prints only its error stack.
+            Err(Unsigned::Silent) => return Err(Stop(1)),
         };
     let signed = if deterministic {
         builder.sign_deterministic(signing.key, algorithm)

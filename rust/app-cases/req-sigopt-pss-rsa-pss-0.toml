@@ -1,4 +1,4 @@
 bin.name = "openssl"
-args = ["req", "-new", "-key", "keys/RSA-PSS.pem", "-subj", "/CN=a", "-noout", "-text", "-reqopt", "no_pubkey,no_sigdump,no_header,no_version,no_subject,no_attributes", "-sigopt", "rsa_pss_saltlen:0"]
+args = ["req", "-x509", "-key", "keys/RSA-PSS.pem", "-subj", "/CN=a", "-set_serial", "1", "-not_before", "20260101000000Z", "-not_after", "20270101000000Z", "-noout", "-text", "-reqopt", "no_pubkey,no_sigdump,no_header,no_version,no_subject,no_issuer,no_validity,no_extensions,no_serial", "-sigopt", "rsa_pss_saltlen:0"]
 status.code = 0
 fs.sandbox = true

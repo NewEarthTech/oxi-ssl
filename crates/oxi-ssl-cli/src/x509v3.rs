@@ -1439,8 +1439,8 @@ mod tests {
     }
 
     /// A section whose `ASN1:` value nests `levels` sections, each naming
-    /// the next twice, over a leaf of `leaf` octets: 2^levels leaves.
-    fn fan_out(levels: usize, leaf: usize) -> Config {
+    /// the next twice, over the leaf `leaf`: 2^levels leaves.
+    fn fan_out(levels: usize, leaf: &str) -> Config {
         let mut text = String::from("[e]\n1.2.3.4 = ASN1:SEQUENCE:s0\n");
         for level in 0..levels {
             let next = level + 1;
@@ -1448,23 +1448,29 @@ mod tests {
                 "[s{level}]\na = SEQUENCE:s{next}\nb = SEQUENCE:s{next}\n"
             ));
         }
-        text.push_str(&format!(
-            "[s{levels}]\nx = FORMAT:HEX,OCTETSTRING:{}\n",
-            "ab".repeat(leaf)
-        ));
+        text.push_str(&format!("[s{levels}]\nx = {leaf}\n"));
         Config::parse_with(text.as_bytes(), &NoEnvironment).unwrap_or_default()
     }
 
     #[test]
     fn generated_values_stop_at_the_work_bound() {
         let built = |config: &Config| build(config, b"e", Build::Check, Vec::new());
+        let octets = |len: usize| format!("FORMAT:HEX,OCTETSTRING:{}", "ab".repeat(len));
         // 32 leaves of 1,000 octets fit; 2,048 of them, two mebibytes, do not.
-        let small = built(&fan_out(5, 1000));
+        let small = built(&fan_out(5, &octets(1000)));
         assert_eq!(small.as_ref().map(Vec::len), Ok(1));
         const { assert!(MAX_GENERATED < 2048 * 1000) };
-        assert_eq!(built(&fan_out(11, 1000)).err(), Some(ExtError::Check));
+        assert_eq!(
+            built(&fan_out(11, &octets(1000))).err(),
+            Some(ExtError::Check)
+        );
+        // A leaf of 32 bytes of text that makes a kilobyte: the output,
+        // not the text read, runs out the bound.
+        let bits = "FORMAT:BITLIST,BITSTRING:8000";
+        assert_eq!(built(&fan_out(4, bits)).as_ref().map(Vec::len), Ok(1));
+        assert_eq!(built(&fan_out(11, bits)).err(), Some(ExtError::Check));
         // Thirty levels would be 2^30 leaves; the bound ends it at once.
-        assert_eq!(built(&fan_out(30, 1)).err(), Some(ExtError::Check));
+        assert_eq!(built(&fan_out(30, "NULL")).err(), Some(ExtError::Check));
     }
 
     #[test]

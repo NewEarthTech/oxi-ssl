@@ -1601,6 +1601,65 @@ mod tests {
         assert_eq!(out, expected);
     }
 
+    // The oracle signs with these, so they are pending lines, whose
+    // messages the corpus does not hold: each refusal names its option.
+    #[test]
+    fn a_sigopt_no_certificate_algorithm_names_is_refused_by_name() {
+        for (key, sigopts, named) in [
+            (
+                "ML-DSA-44.pem",
+                &["deterministic:1", "context-string:abc"][..],
+                "context-string:abc",
+            ),
+            (
+                "ED448.pem",
+                &["context-string:abc"][..],
+                "context-string:abc",
+            ),
+            (
+                "ED25519.pem",
+                &["instance:Ed25519ph"][..],
+                "instance:Ed25519ph",
+            ),
+            (
+                "SLH-DSA-SHA2-128f.pem",
+                &["message-encoding:0", "deterministic:1"][..],
+                "message-encoding:0",
+            ),
+        ] {
+            let key = file("keys", key);
+            let mut args = vec!["req", "-new", "-key", &key, "-subj", "/CN=a", "-noout"];
+            for sigopt in sigopts {
+                args.extend(["-sigopt", sigopt]);
+            }
+            let (code, out, err) = run(&args, b"");
+            assert_eq!(
+                (code, out, err),
+                (1, String::new(), format!("parameter error \"{named}\"\n")),
+                "{sigopts:?}"
+            );
+        }
+        // A later option that asks for a listed signature again clears it.
+        let key = file("keys", "ED448.pem");
+        let (code, _, err) = run(
+            &[
+                "req",
+                "-new",
+                "-key",
+                &key,
+                "-subj",
+                "/CN=a",
+                "-noout",
+                "-sigopt",
+                "context-string:abc",
+                "-sigopt",
+                "context-string:",
+            ],
+            b"",
+        );
+        assert_eq!(code, 0, "{err}");
+    }
+
     #[test]
     fn today_is_now() {
         let before = now();

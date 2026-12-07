@@ -1,3 +1,4 @@
-[e]
+[v]
 .include d
-nsComment = $c
+[e]
+nsComment = $v::c
