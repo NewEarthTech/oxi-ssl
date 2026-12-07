@@ -1,11 +1,16 @@
 [package]
 name = "oxi-ssl-hash"
-description = "Message digests (SHA-2, SHA-3, legacy digests)"
+description = "Message digests, MACs, and key derivation functions for oxi-ssl: SHA-2, SHA-3, HMAC, HKDF, Argon2, and more"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+documentation = "https://docs.rs/oxi-ssl-hash"
+keywords = ["sha2", "sha3", "hmac", "hkdf", "digest"]
+categories = ["cryptography", "no-std"]
+readme.workspace = true
+include.workspace = true
 
 [dependencies]
 subtle.workspace = true

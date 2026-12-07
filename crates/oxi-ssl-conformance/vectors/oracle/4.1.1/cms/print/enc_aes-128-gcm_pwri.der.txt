@@ -1,0 +1,44 @@
+CMS_ContentInfo: 
+  contentType: id-smime-ct-authEnvelopedData (1.2.840.113549.1.9.16.1.23)
+  d.authEnvelopedData: 
+    version: 0
+    originatorInfo: <ABSENT>
+    recipientInfos:
+      d.pwri: 
+        version: 0
+        keyDerivationAlgorithm: 
+          algorithm: PBKDF2 (1.2.840.113549.1.5.12)
+          parameter: SEQUENCE:
+    0:d=0  hl=2 l=  22 cons: SEQUENCE          
+    2:d=1  hl=2 l=  16 prim:  OCTET STRING      [HEX DUMP]:67489C9BCE9FC6CB04793A152A48011D
+   20:d=1  hl=2 l=   2 prim:  INTEGER           :0800
+        keyEncryptionAlgorithm: 
+          algorithm: id-alg-PWRI-KEK (1.2.840.113549.1.9.16.3.9)
+          parameter: SEQUENCE:
+    0:d=0  hl=2 l=  29 cons: SEQUENCE          
+    2:d=1  hl=2 l=   9 prim:  OBJECT            :aes-128-cbc
+   13:d=1  hl=2 l=  16 prim:  OCTET STRING      [HEX DUMP]:41B4A335D56C63B2439DEB7FB4183089
+        encryptedKey: 
+          0000 - 22 90 4b 8f 73 ed 18 65-c8 89 1c e7 cc f0 0f   ".K.s..e.......
+          000f - df 2d ba 12 95 34 fa 6f-56 8c ed fb a7 3f 25   .-...4.oV....?%
+          001e - 82 44                                          .D
+    authEncryptedContentInfo: 
+      contentType: pkcs7-data (1.2.840.113549.1.7.1)
+      contentEncryptionAlgorithm: 
+        algorithm: aes-128-gcm (2.16.840.1.101.3.4.1.6)
+        parameter: SEQUENCE:
+    0:d=0  hl=2 l=  17 cons: SEQUENCE          
+    2:d=1  hl=2 l=  12 prim:  OCTET STRING      [HEX DUMP]:D88D1F42B2EBD76EC2B894F3
+   16:d=1  hl=2 l=   1 prim:  INTEGER           :10
+      encryptedContent: 
+        0000 - b5 f9 35 05 e2 68 ec 8f-b2 74 66 01 09 17 b3   ..5..h...tf....
+        000f - 7a 4a 9d 47 a1 4f 1c ac-d1 cf bf f5 5b b6 94   zJ.G.O......[..
+        001e - 5a cb 38 d0 bc 4e 29 d3-61 11 3d 3f a7 ca 2f   Z.8..N).a.=?../
+        002d - 1f 50 f6 65 db 03 0c 8e-02 76 90 19 ea a2 77   .P.e.....v....w
+        003c - 60 f9 44 c4 f6 9a 0c 63-                       `.D....c
+    authAttrs:
+      <ABSENT>
+    mac: 
+      0000 - 79 a6 97 ec a2 45 10 07-1c ce 8f 16 8e 00 c2 db   y....E..........
+    unauthAttrs:
+      <ABSENT>

@@ -333,6 +333,73 @@ enum State {
     Keccak512(Keccak512),
 }
 
+/// A [`Hasher`]'s state, borrowed, by the variant [`public_variant`] reads
+/// out of it.
+enum Variant<'a> {
+    Sha1(&'a mut Sha1),
+    Sha224(&'a mut Sha224),
+    Sha256(&'a mut Sha256),
+    Sha384(&'a mut Sha384),
+    Sha512(&'a mut Sha512),
+    Sha512_224(&'a mut Sha512_224),
+    Sha512_256(&'a mut Sha512_256),
+    Sha3_224(&'a mut Sha3_224),
+    Sha3_256(&'a mut Sha3_256),
+    Sha3_384(&'a mut Sha3_384),
+    Sha3_512(&'a mut Sha3_512),
+    Shake128(&'a mut Shake128),
+    Shake256(&'a mut Shake256),
+    Md5(&'a mut Md5),
+    Md5Sha1(&'a mut Md5Sha1),
+    Ripemd160(&'a mut Ripemd160),
+    Sha256_192(&'a mut Sha256_192),
+    Blake2b512(&'a mut Blake2b512),
+    Blake2s256(&'a mut Blake2s256),
+    Keccak224(&'a mut Keccak224),
+    Keccak256(&'a mut Keccak256),
+    Keccak384(&'a mut Keccak384),
+    Keccak512(&'a mut Keccak512),
+}
+
+/// The variant of `state`, which names the algorithm the caller chose when
+/// it made the state, so public, with a reference to the state inside it.
+///
+/// The constant-time scan of the hash entry points
+/// (`scripts/ct-scans/hash.scan`) counts all of a state as secret once a
+/// secret goes into it, the tag that names its variant included, so it
+/// cannot tell that tag from the rest. It names this function with
+/// `declassify` and takes what it returns as public, so [`Hasher`]'s entry
+/// points read the tag here once and match on what this returns. Out of
+/// line, so the scan sees the call.
+#[inline(never)]
+fn public_variant(state: &mut State) -> Variant<'_> {
+    match state {
+        State::Sha1(state) => Variant::Sha1(state),
+        State::Sha224(state) => Variant::Sha224(state),
+        State::Sha256(state) => Variant::Sha256(state),
+        State::Sha384(state) => Variant::Sha384(state),
+        State::Sha512(state) => Variant::Sha512(state),
+        State::Sha512_224(state) => Variant::Sha512_224(state),
+        State::Sha512_256(state) => Variant::Sha512_256(state),
+        State::Sha3_224(state) => Variant::Sha3_224(state),
+        State::Sha3_256(state) => Variant::Sha3_256(state),
+        State::Sha3_384(state) => Variant::Sha3_384(state),
+        State::Sha3_512(state) => Variant::Sha3_512(state),
+        State::Shake128(state) => Variant::Shake128(state),
+        State::Shake256(state) => Variant::Shake256(state),
+        State::Md5(state) => Variant::Md5(state),
+        State::Md5Sha1(state) => Variant::Md5Sha1(state),
+        State::Ripemd160(state) => Variant::Ripemd160(state),
+        State::Sha256_192(state) => Variant::Sha256_192(state),
+        State::Blake2b512(state) => Variant::Blake2b512(state),
+        State::Blake2s256(state) => Variant::Blake2s256(state),
+        State::Keccak224(state) => Variant::Keccak224(state),
+        State::Keccak256(state) => Variant::Keccak256(state),
+        State::Keccak384(state) => Variant::Keccak384(state),
+        State::Keccak512(state) => Variant::Keccak512(state),
+    }
+}
+
 impl Hasher {
     /// A fresh state for `algorithm`.
     pub fn new(algorithm: Algorithm) -> Self {
@@ -395,30 +462,30 @@ impl Hasher {
 
     /// Feeds message bytes.
     pub fn update(&mut self, data: &[u8]) {
-        match &mut self.state {
-            State::Sha1(state) => state.update(data),
-            State::Sha224(state) => state.update(data),
-            State::Sha256(state) => state.update(data),
-            State::Sha384(state) => state.update(data),
-            State::Sha512(state) => state.update(data),
-            State::Sha512_224(state) => state.update(data),
-            State::Sha512_256(state) => state.update(data),
-            State::Sha3_224(state) => state.update(data),
-            State::Sha3_256(state) => state.update(data),
-            State::Sha3_384(state) => state.update(data),
-            State::Sha3_512(state) => state.update(data),
-            State::Shake128(state) => state.update(data),
-            State::Shake256(state) => state.update(data),
-            State::Md5(state) => state.update(data),
-            State::Md5Sha1(state) => state.update(data),
-            State::Ripemd160(state) => state.update(data),
-            State::Sha256_192(state) => state.update(data),
-            State::Blake2b512(state) => state.update(data),
-            State::Blake2s256(state) => state.update(data),
-            State::Keccak224(state) => state.update(data),
-            State::Keccak256(state) => state.update(data),
-            State::Keccak384(state) => state.update(data),
-            State::Keccak512(state) => state.update(data),
+        match public_variant(&mut self.state) {
+            Variant::Sha1(state) => state.update(data),
+            Variant::Sha224(state) => state.update(data),
+            Variant::Sha256(state) => state.update(data),
+            Variant::Sha384(state) => state.update(data),
+            Variant::Sha512(state) => state.update(data),
+            Variant::Sha512_224(state) => state.update(data),
+            Variant::Sha512_256(state) => state.update(data),
+            Variant::Sha3_224(state) => state.update(data),
+            Variant::Sha3_256(state) => state.update(data),
+            Variant::Sha3_384(state) => state.update(data),
+            Variant::Sha3_512(state) => state.update(data),
+            Variant::Shake128(state) => state.update(data),
+            Variant::Shake256(state) => state.update(data),
+            Variant::Md5(state) => state.update(data),
+            Variant::Md5Sha1(state) => state.update(data),
+            Variant::Ripemd160(state) => state.update(data),
+            Variant::Sha256_192(state) => state.update(data),
+            Variant::Blake2b512(state) => state.update(data),
+            Variant::Blake2s256(state) => state.update(data),
+            Variant::Keccak224(state) => state.update(data),
+            Variant::Keccak256(state) => state.update(data),
+            Variant::Keccak384(state) => state.update(data),
+            Variant::Keccak512(state) => state.update(data),
         }
     }
 
@@ -438,29 +505,29 @@ impl Hasher {
             state.finalize_into(output_mut::<D>(out)?);
             Ok(())
         }
-        match &mut self.state {
-            State::Sha1(state) => fixed(state, out),
-            State::Sha224(state) => fixed(state, out),
-            State::Sha256(state) => fixed(state, out),
-            State::Sha384(state) => fixed(state, out),
-            State::Sha512(state) => fixed(state, out),
-            State::Sha512_224(state) => fixed(state, out),
-            State::Sha512_256(state) => fixed(state, out),
-            State::Sha3_224(state) => fixed(state, out),
-            State::Sha3_256(state) => fixed(state, out),
-            State::Sha3_384(state) => fixed(state, out),
-            State::Sha3_512(state) => fixed(state, out),
-            State::Md5(state) => fixed(state, out),
-            State::Md5Sha1(state) => fixed(state, out),
-            State::Ripemd160(state) => fixed(state, out),
-            State::Sha256_192(state) => fixed(state, out),
-            State::Blake2b512(state) => fixed(state, out),
-            State::Blake2s256(state) => fixed(state, out),
-            State::Keccak224(state) => fixed(state, out),
-            State::Keccak256(state) => fixed(state, out),
-            State::Keccak384(state) => fixed(state, out),
-            State::Keccak512(state) => fixed(state, out),
-            State::Shake128(_) | State::Shake256(_) => Err(Error::NotFixedLength),
+        match public_variant(&mut self.state) {
+            Variant::Sha1(state) => fixed(state, out),
+            Variant::Sha224(state) => fixed(state, out),
+            Variant::Sha256(state) => fixed(state, out),
+            Variant::Sha384(state) => fixed(state, out),
+            Variant::Sha512(state) => fixed(state, out),
+            Variant::Sha512_224(state) => fixed(state, out),
+            Variant::Sha512_256(state) => fixed(state, out),
+            Variant::Sha3_224(state) => fixed(state, out),
+            Variant::Sha3_256(state) => fixed(state, out),
+            Variant::Sha3_384(state) => fixed(state, out),
+            Variant::Sha3_512(state) => fixed(state, out),
+            Variant::Md5(state) => fixed(state, out),
+            Variant::Md5Sha1(state) => fixed(state, out),
+            Variant::Ripemd160(state) => fixed(state, out),
+            Variant::Sha256_192(state) => fixed(state, out),
+            Variant::Blake2b512(state) => fixed(state, out),
+            Variant::Blake2s256(state) => fixed(state, out),
+            Variant::Keccak224(state) => fixed(state, out),
+            Variant::Keccak256(state) => fixed(state, out),
+            Variant::Keccak384(state) => fixed(state, out),
+            Variant::Keccak512(state) => fixed(state, out),
+            Variant::Shake128(_) | Variant::Shake256(_) => Err(Error::NotFixedLength),
         }
     }
 
@@ -472,9 +539,9 @@ impl Hasher {
     /// [`Error::NotXof`] when the algorithm has a fixed output length. The
     /// state and `out` are then unchanged.
     pub fn finalize_xof_into(&mut self, out: &mut [u8]) -> Result<(), Error> {
-        match &mut self.state {
-            State::Shake128(state) => state.reader().read(out),
-            State::Shake256(state) => state.reader().read(out),
+        match public_variant(&mut self.state) {
+            Variant::Shake128(state) => state.reader().read(out),
+            Variant::Shake256(state) => state.reader().read(out),
             _ => return Err(Error::NotXof),
         }
         Ok(())

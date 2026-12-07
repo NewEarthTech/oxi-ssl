@@ -1,0 +1,44 @@
+CMS_ContentInfo: 
+  contentType: id-smime-ct-authEnvelopedData (1.2.840.113549.1.9.16.1.23)
+  d.authEnvelopedData: 
+    version: 0
+    originatorInfo: <ABSENT>
+    recipientInfos:
+      d.pwri: 
+        version: 0
+        keyDerivationAlgorithm: 
+          algorithm: PBKDF2 (1.2.840.113549.1.5.12)
+          parameter: SEQUENCE:
+    0:d=0  hl=2 l=  22 cons: SEQUENCE          
+    2:d=1  hl=2 l=  16 prim:  OCTET STRING      [HEX DUMP]:6D89CA01F3C82F6A193ABF6C477DBD54
+   20:d=1  hl=2 l=   2 prim:  INTEGER           :0800
+        keyEncryptionAlgorithm: 
+          algorithm: id-alg-PWRI-KEK (1.2.840.113549.1.9.16.3.9)
+          parameter: SEQUENCE:
+    0:d=0  hl=2 l=  29 cons: SEQUENCE          
+    2:d=1  hl=2 l=   9 prim:  OBJECT            :aes-128-cbc
+   13:d=1  hl=2 l=  16 prim:  OCTET STRING      [HEX DUMP]:25CDBF79D3A1D55C4E0C1183CCCE4184
+        encryptedKey: 
+          0000 - 51 29 55 c9 c1 1e a6 23-a7 7b 96 7a cd f5 76   Q)U....#.{.z..v
+          000f - 2d c1 96 c8 c1 d6 2c 75-02 4f 55 c8 67 0b 08   -.....,u.OU.g..
+          001e - 47 33                                          G3
+    authEncryptedContentInfo: 
+      contentType: pkcs7-data (1.2.840.113549.1.7.1)
+      contentEncryptionAlgorithm: 
+        algorithm: aes-192-gcm (2.16.840.1.101.3.4.1.26)
+        parameter: SEQUENCE:
+    0:d=0  hl=2 l=  17 cons: SEQUENCE          
+    2:d=1  hl=2 l=  12 prim:  OCTET STRING      [HEX DUMP]:4B9255411F264DEF4C4E8863
+   16:d=1  hl=2 l=   1 prim:  INTEGER           :10
+      encryptedContent: 
+        0000 - f1 55 ac 4d f3 21 41 d0-d5 07 7d 34 c2 b1 63   .U.M.!A...}4..c
+        000f - f6 cd ff b4 ae 26 2c 31-23 de a5 3e a8 b3 34   .....&,1#..>..4
+        001e - 8b c6 90 3e d9 62 50 8e-3f d9 8c e1 73 76 65   ...>.bP.?...sve
+        002d - c7 07 d9 08 d0 71 89 9f-a3 c6 3c 90 5b f7 74   .....q....<.[.t
+        003c - 5c 54 03 e1 38 5a 62 d4-                       \T..8Zb.
+    authAttrs:
+      <ABSENT>
+    mac: 
+      0000 - c1 40 1f 5c a3 89 57 21-a1 00 fd eb 5b 7d 1e 63   .@.\..W!....[}.c
+    unauthAttrs:
+      <ABSENT>

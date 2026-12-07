@@ -34,25 +34,38 @@ extern crate alloc;
 mod algorithm;
 mod attribute;
 mod ber;
+mod cipher;
 mod content_info;
+mod decrypt;
+mod encrypt;
 mod enveloped;
 mod error;
+mod kek;
 mod limits;
 pub mod oid;
 mod print;
+mod recipient;
 mod sign;
 mod signed_data;
 mod verify;
 
 pub use algorithm::{AlgorithmIdentifier, RsaPadding, default_digest};
 pub use attribute::{AlgorithmProtection, Attribute, Attributes, EssCertId, SigningCertificate};
+pub use cipher::{ContentCipher, KeyWrap};
 pub use content_info::{CMS_PEM_LABEL, Content, ContentInfo, PKCS7_PEM_LABEL};
+pub use decrypt::{DecryptOptions, DecryptionKey};
+pub use encrypt::{EnvelopedDataBuilder, Recipient};
 pub use enveloped::{
-    DigestedData, EncryptedContentInfo, EncryptedData, EnvelopedData, KeyTransRecipientInfo,
-    OriginatorInfo, RecipientInfo,
+    AuthEnvelopedData, DigestedData, EncryptedContentInfo, EncryptedData, EnvelopedData,
+    OriginatorInfo,
 };
 pub use error::{ContentFailure, Error};
+pub use kek::{AgreementKdf, KeyTransportPadding};
 pub use limits::Limits;
+pub use recipient::{
+    KekRecipientInfo, KemRecipientInfo, KeyAgreeRecipientInfo, KeyTransRecipientInfo, Originator,
+    PasswordRecipientInfo, RecipientEncryptedKey, RecipientInfo,
+};
 pub use sign::{SignedDataBuilder, Signer};
 pub use signed_data::{
     CertificateChoice, CertificateIdentifier, EncapsulatedContentInfo, RevocationInfoChoice,

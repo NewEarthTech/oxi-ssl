@@ -1,0 +1,3 @@
+Warning: Ignoring -in option since -new or -newkey or -precert is given
+Warning: No -copy_extensions given; ignoring any extensions in the request
+[..]

@@ -1,0 +1,6 @@
+[req]
+x509_extensions = v3
+[v3]
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid:always, issuer:always
+issuerAltName = issuer:copy

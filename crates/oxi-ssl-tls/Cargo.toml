@@ -1,11 +1,16 @@
 [package]
 name = "oxi-ssl-tls"
-description = "TLS/DTLS protocol implementation (libssl parity)"
+description = "TLS 1.3 and TLS 1.2 for oxi-ssl, with post-quantum ML-KEM key exchange and a sans-I/O core"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+documentation = "https://docs.rs/oxi-ssl-tls"
+keywords = ["tls", "tls13", "sans-io", "post-quantum", "oxi-ssl"]
+categories = ["cryptography", "network-programming", "no-std"]
+readme.workspace = true
+include.workspace = true
 
 [features]
 default = ["std"]
@@ -21,19 +26,19 @@ std = [
 ]
 
 [dependencies]
-oxi-ssl-asn1 = { path = "../oxi-ssl-asn1", default-features = false }
-oxi-ssl-hash = { path = "../oxi-ssl-hash", default-features = false }
-oxi-ssl-pkcs = { path = "../oxi-ssl-pkcs", default-features = false }
-oxi-ssl-pkey = { path = "../oxi-ssl-pkey", default-features = false }
-oxi-ssl-pem = { path = "../oxi-ssl-pem", default-features = false }
-oxi-ssl-rand = { path = "../oxi-ssl-rand", default-features = false }
-oxi-ssl-symm = { path = "../oxi-ssl-symm", default-features = false }
-oxi-ssl-x509 = { path = "../oxi-ssl-x509", default-features = false }
+oxi-ssl-asn1 = { path = "../oxi-ssl-asn1", version = "=0.1.0-alpha.1", default-features = false }
+oxi-ssl-hash = { path = "../oxi-ssl-hash", version = "=0.1.0-alpha.1", default-features = false }
+oxi-ssl-pkcs = { path = "../oxi-ssl-pkcs", version = "=0.1.0-alpha.1", default-features = false }
+oxi-ssl-pkey = { path = "../oxi-ssl-pkey", version = "=0.1.0-alpha.1", default-features = false }
+oxi-ssl-pem = { path = "../oxi-ssl-pem", version = "=0.1.0-alpha.1", default-features = false }
+oxi-ssl-rand = { path = "../oxi-ssl-rand", version = "=0.1.0-alpha.1", default-features = false }
+oxi-ssl-symm = { path = "../oxi-ssl-symm", version = "=0.1.0-alpha.1", default-features = false }
+oxi-ssl-x509 = { path = "../oxi-ssl-x509", version = "=0.1.0-alpha.1", default-features = false }
 subtle.workspace = true
 zeroize = { workspace = true, features = ["alloc"] }
 
 [dev-dependencies]
-oxi-ssl-asn1 = { path = "../oxi-ssl-asn1" }
+oxi-ssl-asn1 = { path = "../oxi-ssl-asn1", version = "=0.1.0-alpha.1" }
 
 [lints]
 workspace = true

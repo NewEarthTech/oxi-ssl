@@ -1,0 +1,62 @@
+CMS_ContentInfo: 
+  contentType: pkcs7-envelopedData (1.2.840.113549.1.7.3)
+  d.envelopedData: 
+    version: 0
+    originatorInfo: <ABSENT>
+    recipientInfos:
+      d.ktri: 
+        version: 0
+        d.issuerAndSerialNumber: 
+          issuer:           CN=int
+          serialNumber: 16
+        keyEncryptionAlgorithm: 
+          algorithm: rsaesOaep (1.2.840.113549.1.1.7)
+          parameter: SEQUENCE:
+    0:d=0  hl=2 l=  65 cons: SEQUENCE          
+    2:d=1  hl=2 l=  13 cons:  cont [ 0 ]        
+    4:d=2  hl=2 l=  11 cons:   SEQUENCE          
+    6:d=3  hl=2 l=   9 prim:    OBJECT            :sha256
+   17:d=1  hl=2 l=  26 cons:  cont [ 1 ]        
+   19:d=2  hl=2 l=  24 cons:   SEQUENCE          
+   21:d=3  hl=2 l=   9 prim:    OBJECT            :mgf1
+   32:d=3  hl=2 l=  11 cons:    SEQUENCE          
+   34:d=4  hl=2 l=   9 prim:     OBJECT            :sha384
+   45:d=1  hl=2 l=  20 cons:  cont [ 2 ]        
+   47:d=2  hl=2 l=  18 cons:   SEQUENCE          
+   49:d=3  hl=2 l=   9 prim:    OBJECT            :pSpecified
+   60:d=3  hl=2 l=   5 prim:    OCTET STRING      [HEX DUMP]:0102030405
+        encryptedKey: 
+          0000 - 62 c7 c9 8c 98 59 30 d9-83 f5 ea a5 b6 a8 5f   b....Y0......._
+          000f - a3 06 39 a0 9a 23 0b 3e-ad e3 76 61 52 6b 9e   ..9..#.>..vaRk.
+          001e - ce 0a cb f6 19 82 87 e5-65 b4 e7 3e 06 56 39   ........e..>.V9
+          002d - 02 ce 93 45 9c 35 a1 97-b0 ae 94 fe 9f 84 17   ...E.5.........
+          003c - 6f f8 6e b5 9a b9 0b c0-0a e5 99 67 97 f1 39   o.n........g..9
+          004b - e0 6e 99 24 9e cb 40 a9-b4 5f 02 ad 15 b2 d3   .n.$..@.._.....
+          005a - e5 4e 33 b5 a2 d1 2a a5-f0 7f 04 1b 9e 69 77   .N3...*......iw
+          0069 - 77 5b 0b 2e 9f 63 98 42-cb 29 89 e3 0c 8d bf   w[...c.B.).....
+          0078 - 49 de 25 d5 48 53 68 59-9c 96 7b b6 7c 7c 8b   I.%.HShY..{.||.
+          0087 - 95 b9 52 2c 6d a2 77 fd-f8 04 f0 0a 68 0a a9   ..R,m.w.....h..
+          0096 - 3e 98 d9 6f 1f 91 6a 9b-6d 98 3f 9e 62 ce 72   >..o..j.m.?.b.r
+          00a5 - 66 6d 8a 54 cf 13 34 f1-b1 74 3a 75 f2 61 bb   fm.T..4..t:u.a.
+          00b4 - e3 da ea d4 e6 f7 e4 a1-7a c8 1a e0 3d 60 12   ........z...=`.
+          00c3 - 7c eb 77 5b 00 51 f0 88-62 84 5d bc 5e 4c 73   |.w[.Q..b.].^Ls
+          00d2 - ce a7 cf 58 e3 8d 33 e1-f8 ae 91 1b a8 f0 17   ...X..3........
+          00e1 - ff c6 1e 24 28 d7 ab 12-5b d5 41 f8 7d 9b aa   ...$(...[.A.}..
+          00f0 - 51 89 e1 5b 31 78 1d 51-60 bd d8 97 5c e5 f5   Q..[1x.Q`...\..
+          00ff - 55                                             U
+    encryptedContentInfo: 
+      contentType: pkcs7-data (1.2.840.113549.1.7.1)
+      contentEncryptionAlgorithm: 
+        algorithm: aes-256-cbc (2.16.840.1.101.3.4.1.42)
+        parameter: OCTET STRING:
+          0000 - 11 ec 19 de 33 27 61 40-62 84 30 50 9a 03 9f   ....3'a@b.0P...
+          000f - 7a                                             z
+      encryptedContent: 
+        0000 - ad bb 4f 4c 1a 4a c4 78-bc a8 be 48 cd 70 fe   ..OL.J.x...H.p.
+        000f - 43 b6 a6 ec 26 55 cf 39-30 91 52 cd 24 1a d2   C...&U.90.R.$..
+        001e - 97 15 da 23 3b 7e 7e 7c-e7 8d cc db 68 7c 77   ...#;~~|....h|w
+        002d - ad 71 a0 73 80 54 68 65-c7 c4 c5 c4 e4 8e 6c   .q.s.The......l
+        003c - 66 b6 17 d9 91 31 01 f4-4a b5 48 d4 b3 85 1a   f....1..J.H....
+        004b - 02 d1 72 f5 c7                                 ..r..
+    unprotectedAttrs:
+      <ABSENT>

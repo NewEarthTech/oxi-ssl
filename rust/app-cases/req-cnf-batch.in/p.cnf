@@ -1,0 +1,8 @@
+[req]
+distinguished_name = dn
+[dn]
+C = Country
+C_default = AU
+CN = Name
+CN_value = fixed
+O = Org

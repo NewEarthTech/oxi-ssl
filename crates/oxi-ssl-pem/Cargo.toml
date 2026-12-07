@@ -1,11 +1,16 @@
 [package]
 name = "oxi-ssl-pem"
-description = "PEM encoding and decoding"
+description = "PEM (RFC 7468) encoding and decoding for oxi-ssl, read the way OpenSSL reads it"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+documentation = "https://docs.rs/oxi-ssl-pem"
+keywords = ["pem", "rfc7468", "base64", "oxi-ssl"]
+categories = ["cryptography", "encoding", "parser-implementations", "no-std"]
+readme.workspace = true
+include.workspace = true
 
 [features]
 default = ["std"]

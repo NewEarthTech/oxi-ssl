@@ -1,0 +1,6 @@
+[req]
+string_mask = nombstr
+prompt = no
+distinguished_name = dn
+[dn]
+CN = €

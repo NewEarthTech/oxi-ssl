@@ -1,0 +1,75 @@
+CMS_ContentInfo: 
+  contentType: pkcs7-envelopedData (1.2.840.113549.1.7.3)
+  d.envelopedData: 
+    version: 2
+    originatorInfo: <ABSENT>
+    recipientInfos:
+      d.kari: 
+        version: 3
+        d.originatorKey: 
+          algorithm: 
+            algorithm: id-ecPublicKey (1.2.840.10045.2.1)
+            parameter: <ABSENT>
+          publicKey:  (0 unused bits)
+            0000 - 04 93 9f 24 14 8b 92 94-4a 36 b1 35 92 18   ...$....J6.5..
+            000e - 80 7e ef f2 7a 6f e1 ac-3a 53 a4 d6 d0 a1   .~..zo..:S....
+            001c - 28 ff 74 68 a4 ac ff f7-0d 67 a1 69 cb ff   (.th.....g.i..
+            002a - 78 32 bb f6 2c 22 7c d8-52 6f b8 90 dc f3   x2..,"|.Ro....
+            0038 - 15 ea ab 55 1a ae 22 3f-ca                  ...U.."?.
+        ukm: <ABSENT>
+        keyEncryptionAlgorithm: 
+          algorithm: dhSinglePass-stdDH-sha1kdf-scheme (1.3.133.16.840.63.0.2)
+          parameter: SEQUENCE:
+    0:d=0  hl=2 l=  11 cons: SEQUENCE          
+    2:d=1  hl=2 l=   9 prim:  OBJECT            :id-aes256-wrap
+        recipientEncryptedKeys:
+            d.issuerAndSerialNumber: 
+              issuer:               CN=int
+              serialNumber: 222
+            encryptedKey: 
+              0000 - 16 53 0c 9d f5 62 26 c6-d5 c3 16 55 c9 53   .S...b&....U.S
+              000e - 39 02 a5 ec dd b4 2f 8c-5e 77 e8 02 8c b7   9...../.^w....
+              001c - 15 3f 0f 1e 4e 78 f2 ea-1c 0d f5 15         .?..Nx......
+
+      d.kari: 
+        version: 3
+        d.originatorKey: 
+          algorithm: 
+            algorithm: id-ecPublicKey (1.2.840.10045.2.1)
+            parameter: <ABSENT>
+          publicKey:  (0 unused bits)
+            0000 - 04 ad 3b f0 26 df af c6-aa 87 17 84 bb c2   ..;.&.........
+            000e - 5e ca b7 a6 ec d3 3d 24-60 5b 4a 46 e9 4c   ^.....=$`[JF.L
+            001c - 73 fe 9f 7f c5 75 67 46-12 9d b2 8d 51 54   s....ugF....QT
+            002a - a6 9b c8 36 98 e4 79 9b-ce d2 4f e0 bb bd   ...6..y...O...
+            0038 - 4a 89 0d b4 d5 9f ed 6e-6f                  J......no
+        ukm: <ABSENT>
+        keyEncryptionAlgorithm: 
+          algorithm: dhSinglePass-stdDH-sha1kdf-scheme (1.3.133.16.840.63.0.2)
+          parameter: SEQUENCE:
+    0:d=0  hl=2 l=  11 cons: SEQUENCE          
+    2:d=1  hl=2 l=   9 prim:  OBJECT            :id-aes256-wrap
+        recipientEncryptedKeys:
+            d.issuerAndSerialNumber: 
+              issuer:               CN=int
+              serialNumber: 220
+            encryptedKey: 
+              0000 - ef 0c b4 cf 70 83 47 7e-3d 99 6c 11 04 19   ....p.G~=.l...
+              000e - f1 c9 ea f1 84 87 07 a3-28 71 6f 2c 8f 6a   ........(qo,.j
+              001c - ca cd 89 13 26 6c 03 6b-b2 49 da 80         ....&l.k.I..
+    encryptedContentInfo: 
+      contentType: pkcs7-data (1.2.840.113549.1.7.1)
+      contentEncryptionAlgorithm: 
+        algorithm: aes-256-cbc (2.16.840.1.101.3.4.1.42)
+        parameter: OCTET STRING:
+          0000 - eb ef a6 f3 46 c4 f9 78-f6 a7 71 5f 21 d6 89   ....F..x..q_!..
+          000f - 5c                                             \
+      encryptedContent: 
+        0000 - 62 d6 8f 21 f1 50 92 f6-58 d6 6f 7c 9c 45 bd   b..!.P..X.o|.E.
+        000f - 99 8f 3c c4 c2 bc 92 8a-81 3e 12 b3 8c e3 37   ..<......>....7
+        001e - 10 5f 7b de 09 ef 89 17-69 cc 81 2a a5 91 4a   ._{.....i..*..J
+        002d - 3e 9f 13 fe 7c 67 93 18-0a e8 6d 0c ee 91 c5   >...|g....m....
+        003c - 85 66 34 d5 57 a3 73 48-12 c5 75 48 0c 3b 28   .f4.W.sH..uH.;(
+        004b - 8e fa 97 4c 6f                                 ...Lo
+    unprotectedAttrs:
+      <ABSENT>

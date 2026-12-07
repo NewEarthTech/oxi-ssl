@@ -1,18 +1,23 @@
 [package]
 name = "oxi-ssl-cli"
-description = "openssl-compatible command-line tool"
+description = "oxi-ssl, an openssl(1)-compatible command-line tool in safe Rust"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+documentation = "https://docs.rs/oxi-ssl-cli"
+keywords = ["openssl", "cli", "tls", "x509", "post-quantum"]
+categories = ["command-line-utilities", "cryptography"]
+readme.workspace = true
+include.workspace = true
 
 [[bin]]
 name = "oxi-ssl"
 path = "src/main.rs"
 
 [dependencies]
-oxi-ssl = { path = "../oxi-ssl" }
+oxi-ssl = { path = "../oxi-ssl", version = "=0.1.0-alpha.1" }
 subtle.workspace = true
 zeroize = { workspace = true, features = ["alloc"] }
 

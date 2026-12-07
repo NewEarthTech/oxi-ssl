@@ -1,0 +1,49 @@
+CMS_ContentInfo: 
+  contentType: pkcs7-envelopedData (1.2.840.113549.1.7.3)
+  d.envelopedData: 
+    version: 2
+    originatorInfo: <ABSENT>
+    recipientInfos:
+      d.ktri: 
+        version: 2
+        d.subjectKeyIdentifier: 
+          0000 - 4d 26 4e 99 7b bd 91 47-65 76 8c 44 5c 0d cf   M&N.{..Gev.D\..
+          000f - af da 66 a2 f6                                 ..f..
+        keyEncryptionAlgorithm: 
+          algorithm: rsaEncryption (1.2.840.113549.1.1.1)
+          parameter: NULL
+        encryptedKey: 
+          0000 - 0a 99 25 d1 f7 09 a7 8d-bd 7b bc 46 06 14 fd   ..%......{.F...
+          000f - 41 61 07 17 f8 e9 f8 f5-cb 53 d9 0c 6d b1 7d   Aa.......S..m.}
+          001e - d9 96 d9 6b 70 ca fb 06-7a 71 51 17 6d db 14   ...kp...zqQ.m..
+          002d - 62 a7 50 8e a4 cc e7 3d-43 0b 1c 8e 67 00 c5   b.P....=C...g..
+          003c - a0 6e b1 e1 c8 9c 3e 13-4a 65 50 cb bb f5 ea   .n....>.JeP....
+          004b - 5d 66 5c 2f 15 2b 27 6f-9b 40 68 31 2f 5e 32   ]f\/.+'o.@h1/^2
+          005a - 57 57 82 b7 75 10 1e 37-4d 67 e1 b2 b4 0d 99   WW..u..7Mg.....
+          0069 - cf 0a 21 b1 40 be bc 80-ee d5 d9 85 4c 07 ad   ..!.@.......L..
+          0078 - 22 c5 9d d5 f4 8b a8 c4-e2 26 a6 4e af c8 e7   "........&.N...
+          0087 - bc b8 3e 26 0d 60 16 7a-4f 11 33 d6 c0 e3 d7   ..>&.`.zO.3....
+          0096 - 18 c8 21 b3 ab 82 71 bf-36 80 94 9b 3c ed 52   ..!...q.6...<.R
+          00a5 - 74 8a 17 12 60 37 bd 70-19 89 45 34 1e 51 6d   t...`7.p..E4.Qm
+          00b4 - cd a9 34 73 e0 f1 4b 00-df 9c 51 ce 04 62 a0   ..4s..K...Q..b.
+          00c3 - f8 d8 96 0f 4b ba 0d 95-99 be ff f8 eb a0 f7   ....K..........
+          00d2 - 22 b4 5c 34 bd ee aa 4c-f4 e7 c6 57 22 d4 3d   ".\4...L...W".=
+          00e1 - 91 32 cf 15 c5 dd 61 28-ce 76 d6 f8 dd 25 88   .2....a(.v...%.
+          00f0 - 2a e4 ef 15 13 1a a9 1c-38 15 16 8a 14 15 c0   *.......8......
+          00ff - 2b                                             +
+    encryptedContentInfo: 
+      contentType: pkcs7-data (1.2.840.113549.1.7.1)
+      contentEncryptionAlgorithm: 
+        algorithm: aes-256-cbc (2.16.840.1.101.3.4.1.42)
+        parameter: OCTET STRING:
+          0000 - 80 e8 d7 55 33 1d 60 90-b0 df f0 85 41 f0 0a   ...U3.`.....A..
+          000f - 93                                             .
+      encryptedContent: 
+        0000 - 2e 08 0b dd e4 56 c1 a1-b6 74 66 98 71 15 96   .....V...tf.q..
+        000f - bc 95 83 5c 6a fa 74 54-6e 30 22 d7 de a0 0d   ...\j.tTn0"....
+        001e - c0 f4 80 3f 33 c9 aa 1e-92 cc f1 47 6e 6e ba   ...?3......Gnn.
+        002d - 11 7b 64 19 48 f9 e8 3d-83 9b 8e 5f e8 dd 85   .{d.H..=..._...
+        003c - a7 c8 31 1c ab f8 29 7c-89 e2 27 c3 f2 39 6e   ..1...)|..'..9n
+        004b - c1 9a c1 95 9c                                 .....
+    unprotectedAttrs:
+      <ABSENT>

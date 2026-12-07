@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["req", "-addext", "a=1", "-addext", " a =2"]
+status.code = 1
+fs.sandbox = true

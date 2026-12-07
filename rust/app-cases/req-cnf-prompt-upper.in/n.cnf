@@ -1,0 +1,5 @@
+[req]
+prompt=NO
+distinguished_name=dn
+[dn]
+CN=a

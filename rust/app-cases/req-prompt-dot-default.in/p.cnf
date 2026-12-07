@@ -1,0 +1,6 @@
+[req]
+distinguished_name = dn
+[dn]
+O = Org
+O_default = dflt
+CN = Name

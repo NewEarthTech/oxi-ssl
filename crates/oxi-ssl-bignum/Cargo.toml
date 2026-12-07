@@ -1,18 +1,23 @@
 [package]
 name = "oxi-ssl-bignum"
-description = "Arbitrary-precision integer arithmetic (OpenSSL BN parity)"
+description = "Constant-time arbitrary-precision integers and prime generation for oxi-ssl"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+documentation = "https://docs.rs/oxi-ssl-bignum"
+keywords = ["bignum", "constant-time", "montgomery", "prime", "oxi-ssl"]
+categories = ["cryptography", "mathematics", "no-std"]
+readme.workspace = true
+include.workspace = true
 
 [features]
 default = ["std"]
 std = []
 
 [dependencies]
-oxi-ssl-rand = { path = "../oxi-ssl-rand", default-features = false }
+oxi-ssl-rand = { path = "../oxi-ssl-rand", version = "=0.1.0-alpha.1", default-features = false }
 subtle.workspace = true
 zeroize = { workspace = true, features = ["alloc"] }
 

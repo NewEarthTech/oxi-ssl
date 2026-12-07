@@ -1,0 +1,9 @@
+[req]
+req_extensions = ext
+x509_extensions = v3
+[ext]
+basicConstraints = CA:FALSE
+[v3]
+basicConstraints = critical, CA:TRUE
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid:always, issuer

@@ -1,0 +1,90 @@
+CMS_ContentInfo: 
+  contentType: pkcs7-signedData (1.2.840.113549.1.7.2)
+  d.signedData: 
+    version: 1
+    digestAlgorithms:
+        algorithm: sha256 (2.16.840.1.101.3.4.2.1)
+        parameter: <ABSENT>
+    encapContentInfo: 
+      eContentType: pkcs7-data (1.2.840.113549.1.7.1)
+      eContent: 
+        0000 - 43 6f 6e 74 65 6e 74 2d-54 79 70 65 3a 20 74   Content-Type: t
+        000f - 65 78 74 2f 70 6c 61 69-6e 0d 0a 0d 0a 41 20   ext/plain....A 
+        001e - 6d 65 73 73 61 67 65 20-73 69 67 6e 65 64 20   message signed 
+        002d - 66 6f 72 20 74 68 65 20-43 4d 53 20 66 69 78   for the CMS fix
+        003c - 74 75 72 65 73 2e 0d 0a-                       tures...
+    certificates:
+      <ABSENT>
+    crls:
+      <ABSENT>
+    signerInfos:
+        version: 1
+        d.issuerAndSerialNumber: 
+          issuer:           CN=int
+          serialNumber: 16
+        digestAlgorithm: 
+          algorithm: sha256 (2.16.840.1.101.3.4.2.1)
+          parameter: <ABSENT>
+        signedAttrs:
+            object: contentType (1.2.840.113549.1.9.3)
+            set:
+              OBJECT:pkcs7-data (1.2.840.113549.1.7.1)
+
+            object: signingTime (1.2.840.113549.1.9.5)
+            set:
+              UTCTIME:Dec  6 18:53:46 2026 GMT
+
+            object: messageDigest (1.2.840.113549.1.9.4)
+            set:
+              OCTET STRING:
+                0000 - 7a 6c 13 18 8e c6 91 61-49 4d 0b 1c 7e   zl.....aIM..~
+                000d - d4 53 7b 51 84 b4 e1 12-f3 d8 c2 9a d3   .S{Q.........
+                001a - e5 fe 55 59 ba c9                        ..UY..
+
+            object: S/MIME Capabilities (1.2.840.113549.1.9.15)
+            set:
+              SEQUENCE:
+    0:d=0  hl=2 l= 106 cons: SEQUENCE          
+    2:d=1  hl=2 l=  11 cons:  SEQUENCE          
+    4:d=2  hl=2 l=   9 prim:   OBJECT            :aes-256-cbc
+   15:d=1  hl=2 l=  11 cons:  SEQUENCE          
+   17:d=2  hl=2 l=   9 prim:   OBJECT            :aes-192-cbc
+   28:d=1  hl=2 l=  11 cons:  SEQUENCE          
+   30:d=2  hl=2 l=   9 prim:   OBJECT            :aes-128-cbc
+   41:d=1  hl=2 l=  10 cons:  SEQUENCE          
+   43:d=2  hl=2 l=   8 prim:   OBJECT            :des-ede3-cbc
+   53:d=1  hl=2 l=  14 cons:  SEQUENCE          
+   55:d=2  hl=2 l=   8 prim:   OBJECT            :rc2-cbc
+   65:d=2  hl=2 l=   2 prim:   INTEGER           :80
+   69:d=1  hl=2 l=  13 cons:  SEQUENCE          
+   71:d=2  hl=2 l=   8 prim:   OBJECT            :rc2-cbc
+   81:d=2  hl=2 l=   1 prim:   INTEGER           :40
+   84:d=1  hl=2 l=   7 cons:  SEQUENCE          
+   86:d=2  hl=2 l=   5 prim:   OBJECT            :des-cbc
+   93:d=1  hl=2 l=  13 cons:  SEQUENCE          
+   95:d=2  hl=2 l=   8 prim:   OBJECT            :rc2-cbc
+  105:d=2  hl=2 l=   1 prim:   INTEGER           :28
+        signatureAlgorithm: 
+          algorithm: rsaEncryption (1.2.840.113549.1.1.1)
+          parameter: NULL
+        signature: 
+          0000 - 91 0d 92 fa 25 df af de-18 74 93 3f 14 2d 65   ....%....t.?.-e
+          000f - 92 69 46 9e 10 58 36 c3-ff a7 b6 79 04 fe cb   .iF..X6....y...
+          001e - 80 4f 07 67 c6 8b bb 44-a1 c9 50 4f 76 4c e1   .O.g...D..POvL.
+          002d - d0 9d 45 1f 41 aa 62 9f-fd 59 20 be 62 57 53   ..E.A.b..Y .bWS
+          003c - 6b 6d 1b 02 33 88 d5 37-3b 60 22 31 30 68 b9   km..3..7;`"10h.
+          004b - 56 eb 69 7f 64 45 17 49-a4 b2 17 9a f6 51 46   V.i.dE.I.....QF
+          005a - 0e 05 8a ec 71 ef 93 97-f2 bc 46 39 cc 7b 09   ....q.....F9.{.
+          0069 - d2 cf 28 9e 70 05 7b fd-d5 09 8e 9c 68 bc 6a   ..(.p.{.....h.j
+          0078 - 40 e7 fa 29 70 f0 24 1c-26 ca 01 61 c2 b7 aa   @..)p.$.&..a...
+          0087 - de 72 74 aa 25 5d 97 60-29 27 e6 31 44 0e dd   .rt.%].`)'.1D..
+          0096 - f5 00 80 2b b1 3f 88 5c-cc e2 e9 8a ee f4 0e   ...+.?.\.......
+          00a5 - f6 34 45 6c 1d 70 42 ee-90 6c e9 00 94 a8 f6   .4El.pB..l.....
+          00b4 - 13 14 6c 41 20 d0 05 b0-28 69 d5 37 f8 a4 76   ..lA ...(i.7..v
+          00c3 - 54 42 0a 33 3f ee a0 ef-fe 0a cc 33 ca 16 4f   TB.3?......3..O
+          00d2 - 73 ae e5 89 2c 73 18 16-84 9a e0 91 17 9d ad   s...,s.........
+          00e1 - 54 ce c6 d3 d6 74 b8 be-b7 b0 df ee a0 61 92   T....t.......a.
+          00f0 - 63 28 b1 0d 57 c0 27 c1-98 3b a0 52 21 b9 80   c(..W.'..;.R!..
+          00ff - 5b                                             [
+        unsignedAttrs:
+          <ABSENT>

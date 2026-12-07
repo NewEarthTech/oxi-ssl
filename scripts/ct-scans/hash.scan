@@ -12,25 +12,40 @@
 #
 # Each state keeps a public counter beside its secret words: the bytes a
 # block buffer holds, or where a sponge absorbs or squeezes next. With the
-# state secret the scan cannot tell the counter from the rest, so each
-# entry point reads its counter once through public_counter, which only
-# the lengths of the inputs decide, and the scan takes what it returns as
+# state secret the scan cannot tell the counter from the rest, so each entry
+# point reads its counter once through public_counter, which only the
+# lengths of the inputs decide, and the scan takes what it returns as
 # public. The compression functions and Keccak-f have scans of their own
-# (hash-cores.scan), which this one reaches too. public_counter is rooted
-# as well, with the state it reads from secret: the sponge's reader is
-# generic, so other crates hold their own copy of it, which calls
-# public_counter out of their module. HMAC keeps a public flag beside its
-# keyed states, whether it has taken a key yet, which only the calls made
-# on it decide; key_if_default reads it once through public_flag, which is
-# named declassify and rooted the same way, since HMAC's update and
-# finalize_into are generic and run in the callers' crates.
+# (hash-cores.scan), which this one reaches too. public_counter is rooted as
+# well, with the state it reads from secret: the sponge's reader is generic,
+# so other crates hold their own copy of it, which calls public_counter out
+# of their module. HMAC keeps a public flag beside its keyed states, whether
+# it has taken a key yet, which only the calls made on it decide;
+# key_if_default reads it once through public_flag, which is named
+# declassify and rooted the same way, since HMAC's update and finalize_into
+# are generic and run in the callers' crates. Hasher, which picks the
+# algorithm at run time, has its update, finalize_into and finalize_xof_into
+# rooted with the state and the message or the output; each reads the tag
+# that names its state's algorithm once, through public_variant, named
+# declassify: the caller chose the algorithm when it made the state.
+# PBKDF2's derive runs its blocks under the stack wipe, through run_below,
+# which this crate compiles for every digest derive_dyn takes; the 15 that
+# PKCS #12's PBES2 and PBMAC1 take are rooted with the closure as &#0: it
+# holds the addresses of the password, the salt and the key beside their
+# lengths and the iteration count, which are public. HMAC's set_key, update
+# and finalize_into reach run_below the same way, but other crates compile
+# those, and hmac-pkey.scan roots them where oxi-ssl-pkey does.
 package oxi-ssl-hash
 scope oxi-ssl-hash/src/
 strict-calls
 declassify public_counter
 declassify public_flag
+declassify public_variant
 root 7counter14public_counter:#0
 root 7counter11public_flag:#0
+root 9algorithmNtB5_6Hasher6update:#0,#1
+root 9algorithmNtB5_6Hasher13finalize_into:#0,#1
+root 9algorithmNtB5_6Hasher17finalize_xof_into:#0,#1
 root 4sha1NtB5_4Sha1NtB7_6Digest6update:#0,#1
 root 4sha2NtB5_6Sha224NtB7_6Digest6update:#0,#1
 root 4sha2NtB5_6Sha256NtB7_6Digest6update:#0,#1
@@ -78,6 +93,21 @@ root 4sha3NtB5_8Shake128NtB7_3Xof6reader:#0
 root 4sha3NtB5_8Shake256NtB7_3Xof6update:#0,#1
 root 4sha3NtB5_8Shake256NtB7_3Xof6reader:#0
 root 4sha2NtB5_6Sha256NtNtCs*_4core7default7Default7default:#0
+root 5stack9run_belowuNCINvNtB4_6pbkdf26deriveNtNtB4_4sha14Sha1E0EB4_:&#0
+root 5stack9run_belowuNCINvNtB4_6pbkdf26deriveNtNtB4_4sha26Sha224E0EB4_:&#0
+root 5stack9run_belowuNCINvNtB4_6pbkdf26deriveNtNtB4_4sha26Sha256E0EB4_:&#0
+root 5stack9run_belowuNCINvNtB4_6pbkdf26deriveNtNtB4_4sha26Sha384E0EB4_:&#0
+root 5stack9run_belowuNCINvNtB4_6pbkdf26deriveNtNtB4_4sha26Sha512E0EB4_:&#0
+root 5stack9run_belowuNCINvNtB4_6pbkdf26deriveNtNtB4_4sha210Sha512_224E0EB4_:&#0
+root 5stack9run_belowuNCINvNtB4_6pbkdf26deriveNtNtB4_4sha210Sha512_256E0EB4_:&#0
+root 5stack9run_belowuNCINvNtB4_6pbkdf26deriveNtNtB4_3md53Md5E0EB4_:&#0
+root 5stack9run_belowuNCINvNtB4_6pbkdf26deriveNtNtB4_9ripemd1609Ripemd160E0EB4_:&#0
+root 5stack9run_belowuNCINvNtB4_6pbkdf26deriveNtNtB4_6blake210Blake2b512E0EB4_:&#0
+root 5stack9run_belowuNCINvNtB4_6pbkdf26deriveNtNtB4_6blake210Blake2s256E0EB4_:&#0
+root 5stack9run_belowuNCINvNtB4_6pbkdf26deriveNtNtB4_4sha38Sha3_224E0EB4_:&#0
+root 5stack9run_belowuNCINvNtB4_6pbkdf26deriveNtNtB4_4sha38Sha3_256E0EB4_:&#0
+root 5stack9run_belowuNCINvNtB4_6pbkdf26deriveNtNtB4_4sha38Sha3_384E0EB4_:&#0
+root 5stack9run_belowuNCINvNtB4_6pbkdf26deriveNtNtB4_4sha38Sha3_512E0EB4_:&#0
 root 4hmacINtB5_4HmacNtNtB7_4sha14Sha1E5rekey:#0,#1
 root 4hmacINtB5_4HmacNtNtB7_4sha26Sha224E5rekey:#0,#1
 root 4hmacINtB5_4HmacNtNtB7_4sha26Sha256E5rekey:#0,#1

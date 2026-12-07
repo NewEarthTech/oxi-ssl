@@ -1,11 +1,16 @@
 [package]
 name = "oxi-ssl-asn1"
-description = "ASN.1 DER/BER encoding and decoding"
+description = "ASN.1 DER reader and writer, with BER-to-DER conversion, for oxi-ssl"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+documentation = "https://docs.rs/oxi-ssl-asn1"
+keywords = ["asn1", "der", "ber", "x690", "oxi-ssl"]
+categories = ["cryptography", "encoding", "parser-implementations", "no-std"]
+readme.workspace = true
+include.workspace = true
 
 [features]
 default = ["std"]

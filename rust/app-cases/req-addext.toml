@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["req", "-new", "-key", "keys/ED25519.pem", "-subj", "/CN=a", "-addext", "subjectAltName=DNS:a.example", "-addext", "keyUsage=critical,digitalSignature", "-text", "-noout"]
+status.code = 0
+fs.sandbox = true

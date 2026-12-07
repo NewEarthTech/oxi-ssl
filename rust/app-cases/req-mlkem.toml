@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["req", "-new", "-key", "keys/ML-KEM-512.pem", "-subj", "/CN=x"]
+status.code = 1
+fs.sandbox = true

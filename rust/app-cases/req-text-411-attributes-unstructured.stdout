@@ -1,0 +1,19 @@
+Certificate Request:
+    Data:
+        Version: 1 (0x0)
+        Subject: CN=attr
+        Subject Public Key Info:
+            Public Key Algorithm: ED25519
+                ED25519 Public-Key:
+                pub:
+                    0b:bc:34:6a:57:66:7c:38:01:20:bd:9c:7f:d7:e5:1d:
+                    2c:5f:df:ea:37:cd:2f:5b:f4:05:b2:c6:bf:6f:2d:78
+        Attributes:
+            unstructuredName         :Example Unit 7
+            Requested Extensions:
+    Signature Algorithm: ED25519
+    Signature Value:
+        13:37:00:a5:92:5f:82:25:fb:fc:ac:d6:28:f6:4f:90:e2:d3:56:0a:97:66:47:d3:
+        35:d5:bc:a7:6d:c9:f0:54:57:ef:e1:03:09:4f:1a:0c:be:fd:3c:b6:19:5a:04:20:
+        be:95:a5:0d:55:bf:c2:cb:90:84:ea:2c:62:81:7c:05
+[..]

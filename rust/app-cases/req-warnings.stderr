@@ -1,0 +1,5 @@
+Warning: Ignoring -days without -x509; not generating a certificate
+Warning: Ignoring -not_before without -x509; not generating a certificate
+Warning: Ignoring -not_after without -x509; not generating a certificate
+Warning: Ignoring -CAkey option since no -CA option is given
+[..]

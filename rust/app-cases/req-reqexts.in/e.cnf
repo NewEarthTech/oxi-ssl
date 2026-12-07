@@ -1,0 +1,9 @@
+[req]
+req_extensions = ext
+x509_extensions = v3
+[ext]
+basicConstraints = CA:FALSE
+subjectAltName = DNS:x.example
+subjectKeyIdentifier = hash
+[v3]
+basicConstraints = critical, CA:TRUE

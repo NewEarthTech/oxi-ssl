@@ -116,7 +116,7 @@ impl Envelope {
         if self.unused_bits != 0 {
             return Err(Error::InvalidSignature);
         }
-        crate::sign::verify(&self.algorithm, key, body, self.signature(der))
+        self.algorithm.verify(key, body, self.signature(der))
     }
 }
 

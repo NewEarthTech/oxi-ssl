@@ -12,6 +12,7 @@ mod handshake12;
 mod keys;
 mod ocsp;
 mod pem;
+mod pkcs12;
 mod request;
 mod revocation;
 mod selftest;
@@ -289,6 +290,7 @@ pub const TARGETS: &[Target] = &[
         seeds: &[
             "rust/app-cases/x509-config-*.in/e.cnf",
             "rust/app-cases/x509-ext-*.in/e.cnf",
+            "rust/app-cases/req-*.in/*.cnf",
             "rust/app-cases/files/x509/ca.cnf",
         ],
         generate: no_seeds,
@@ -319,9 +321,10 @@ pub const TARGETS: &[Target] = &[
     },
     Target {
         name: "cms",
-        about: "CMS and PKCS #7 messages from BER and PEM, written back; their DER rewrite read again; every signer's attributes and signatures checked",
+        about: "CMS and PKCS #7 messages from BER and PEM, written back; their DER rewrite read again and printed; every signer's attributes and signatures checked; every enveloped message decrypted with a KEK, a password, and an ML-KEM, an X25519 and a P-256 key",
         format: Format::Der,
         seeds: &[
+            "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/cms/enc/*/*.der",
             "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/cms/sign/*/*.der",
             "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/cms/smime/*/*.der",
             "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/cms/pkcs7/*.der",
@@ -447,6 +450,24 @@ pub const TARGETS: &[Target] = &[
         memory_mb: 512,
         timeout_ms: 2_000,
         run: tls::run,
+    },
+    Target {
+        name: "pkcs12",
+        about: "PKCS #12 files read, the MAC checked, every safe and shrouded key decrypted under a 64-iteration cap, and written back",
+        format: Format::Der,
+        seeds: &[
+            "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/pkcs12/files/*.p12",
+            "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/pkcs12/legacy/*.p12",
+            "crates/oxi-ssl-conformance/vectors/oracle/4.1.1/pkcs12/unsupported/*.p12",
+            "crates/oxi-ssl-fuzz/corpus/pkcs12/*",
+        ],
+        generate: pkcs12::seeds,
+        invariant: Invariant::RoundTrip,
+        max_len: 1 << 16,
+        files: &[],
+        memory_mb: 512,
+        timeout_ms: 10_000,
+        run: pkcs12::run,
     },
 ];
 

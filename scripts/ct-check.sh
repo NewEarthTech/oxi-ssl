@@ -13,7 +13,9 @@
 #                             an outcome its specification lets show
 #   root SYMBOL[:PARAM,...]   where the scan starts, and its secret parameters,
 #                             each named as in the IR or as #N, the N-th
-#                             parameter counted from 0
+#                             parameter counted from 0; &PARAM, a pointer to
+#                             memory that holds pointers to secrets and no
+#                             secret of its own
 #   strict-calls              a secret given to a function the module does
 #                             not define is a finding, unless that function
 #                             is a root of its own crate's scan that holds

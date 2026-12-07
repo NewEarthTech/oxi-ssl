@@ -12,7 +12,7 @@ use oxi_ssl_hash::{Digest, Sha256};
 use crate::verify::names::{canonical, subject_hash};
 use crate::{
     AuthorityKeyIdentifier, Certificate, CertificateRevocationList, CrlNumber, DeltaCrlIndicator,
-    Error, ExtensionValue, GeneralName, IssuingDistributionPoint,
+    Error, ExtensionValue, FreshestCrl, GeneralName, IssuingDistributionPoint,
 };
 
 /// A CRL in the store, with what revocation checking reads from it decoded
@@ -28,17 +28,72 @@ pub(crate) struct StoredCrl {
     /// The issuing distribution point; `Err` when it breaks RFC 5280's
     /// profile, which makes the CRL unusable.
     pub(crate) idp: Result<Option<IssuingDistributionPoint>, ()>,
-    /// The authority key identifier; one that does not decode counts as
-    /// absent, as in both oracles.
+    /// The authority key identifier, read as both oracles read it
+    /// ([`CertificateRevocationList::authority_key_identifier_as_read`]).
     pub(crate) akid: Option<AuthorityKeyIdentifier>,
-    /// Whether the CRL names where its delta CRLs are.
+    /// Whether the CRL carries a freshestCRL extension, whatever its value:
+    /// both oracles look for a delta CRL then, even when the value is not
+    /// DER or no CRLDistributionPoints at all.
     pub(crate) freshest: bool,
-    /// A critical CRL or entry extension oxi-ssl does not process, or a
-    /// certificateIssuer that does not decode (RFC 5280 section 5.3).
+    /// A critical CRL or entry extension oxi-ssl does not process, which
+    /// ranks the CRL below the others, as in both oracles.
+    pub(crate) unknown_critical: bool,
+    /// [`StoredCrl::unknown_critical`], or a certificateIssuer that does not
+    /// decode, which both oracles take for an entry of no issuer: either
+    /// makes the CRL unusable (RFC 5280 section 5.3), but the second does
+    /// not change its rank, so a CRL from before it never stands in for it.
     pub(crate) unhandled_critical: bool,
     /// For an indirect CRL, which issuers its entries belong to; `None`
     /// for a CRL whose entries are all its issuer's.
     pub(crate) entry_issuers: Option<EntryIssuers>,
+    /// Where the store found it, which says when it may be used.
+    pub(crate) found: Found,
+}
+
+/// Where the store found a CRL, which says when revocation checking may use
+/// it. Both oracles look in two places: first among the CRLs given to check
+/// against (`-CRLfile`), and in the store (a `-CAfile`'s CRLs, and the
+/// hashed directory's files they open) only when none of those is a
+/// candidate in scope; a delta CRL comes from the place its complete CRL
+/// came from (docs/research/x509-oracle.md).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Found {
+    /// Given to check against: [`TrustStore::add_crl`] or a `-CRLfile`.
+    pub(crate) listed: bool,
+    /// In the store from a `-CAfile`.
+    stored: bool,
+    /// In the store from the hashed directory's CRL files of these name
+    /// hashes, once a lookup has opened one: both oracles open `H.rN` only
+    /// when they look in the store for the CRLs of an issuer whose name
+    /// hashes to H, then keep every CRL it holds, whatever its issuer.
+    filed: BTreeSet<u32>,
+}
+
+/// Where a CRL was added from.
+#[derive(Clone, Copy)]
+enum Place {
+    Listed,
+    Stored,
+    Filed(u32),
+}
+
+impl Found {
+    /// Whether the store holds the CRL once lookups of these name hashes
+    /// have opened their files.
+    pub(crate) fn in_store(&self, looked_up: &[u32]) -> bool {
+        self.stored || looked_up.iter().any(|hash| self.filed.contains(hash))
+    }
+
+    /// Takes in that the CRL was also added from `place`.
+    fn add(&mut self, place: Place) {
+        match place {
+            Place::Listed => self.listed = true,
+            Place::Stored => self.stored = true,
+            Place::Filed(hash) => {
+                self.filed.insert(hash);
+            }
+        }
+    }
 }
 
 /// Whether a CRL is complete or a delta.
@@ -137,10 +192,13 @@ impl EntryIssuers {
             if !entry.has_extensions() {
                 continue;
             }
-            let names = match entry.decode().map(|entry| entry.certificate_issuer()) {
+            let names = match entry
+                .decode()
+                .map(|entry| entry.certificate_issuer_as_read())
+            {
                 Some(Ok(None)) => continue,
                 Some(Ok(Some(names))) => names.0,
-                Some(Err(_)) | None => {
+                Some(Err(())) | None => {
                     decoded = false;
                     Vec::new()
                 }
@@ -191,18 +249,20 @@ impl StoredCrl {
         } else {
             (None, true)
         };
+        let unknown_critical =
+            crl.has_unhandled_critical_extension() || crl.has_unhandled_critical_entry_extension();
         Self {
             number: CrlInteger::of(&crl, &CrlNumber::OID),
             kind,
             idp,
-            akid: crl.authority_key_identifier().ok().flatten(),
-            freshest: crl.freshest_crl().is_ok_and(|freshest| freshest.is_some()),
-            unhandled_critical: crl.has_unhandled_critical_extension()
-                || crl.has_unhandled_critical_entry_extension()
-                || !issuers_decoded,
+            akid: crl.authority_key_identifier_as_read(),
+            freshest: crl.extensions().get(&FreshestCrl::OID).is_some(),
+            unknown_critical,
+            unhandled_critical: unknown_critical || !issuers_decoded,
             entry_issuers,
             issuer,
             crl,
+            found: Found::default(),
         }
     }
 }
@@ -297,9 +357,13 @@ impl TrustSettings {
 pub struct TrustStore {
     anchors: Vec<Anchor>,
     crls: Vec<StoredCrl>,
-    /// The SHA-256 of each certificate's and each CRL's DER, so a store of
-    /// many finds a repeat in logarithmic time.
+    /// The SHA-256 of each certificate's DER, so a store of many finds a
+    /// repeat in logarithmic time.
     held: BTreeSet<[u8; 32]>,
+    /// The SHA-256 of each CRL's DER, with its place in `crls`.
+    crl_places: BTreeMap<[u8; 32], usize>,
+    /// Whether a CRL came from a hashed directory only.
+    filed_crls: bool,
     /// The issuer name hashes of the hashed directory's CRL files that did
     /// not read: no CRL is used for those issuers, since the one that did
     /// not read might revoke.
@@ -341,7 +405,8 @@ impl TrustStore {
 
     /// Adds every certificate of PEM text, as `-CAfile` reads a bundle,
     /// with the trust settings of each `TRUSTED CERTIFICATE` block, and
-    /// every `X509 CRL` block, which `-CAfile` reads too. A CRL block that
+    /// every `X509 CRL` block, which `-CAfile` reads too, to the store's own
+    /// CRLs ([`TrustStore::add_crl`] says when they are searched). A CRL block that
     /// does not read keeps the whole text from loading, as both oracles
     /// refuse a `-CAfile` holding one: skipping it could hide a revocation
     /// it lists.
@@ -355,7 +420,7 @@ impl TrustStore {
         let blocks = trusted_blocks(text)?;
         let crls = CertificateRevocationList::from_pem_all(text)?;
         crls.into_iter().for_each(|crl| {
-            self.add_crl(crl);
+            self.add_found(crl, Place::Stored);
         });
         Ok(blocks
             .into_iter()
@@ -363,17 +428,37 @@ impl TrustStore {
             .sum())
     }
 
-    /// Adds a CRL for revocation checking. A CRL already in the store, byte
-    /// for byte, is not added twice. Returns whether it was added.
+    /// Adds a CRL to check against, as `-CRLfile` gives one. A CRL already
+    /// in the store, byte for byte, is not added twice. Returns whether it
+    /// was added.
     ///
-    /// CRLs are searched in the order added, and of two that rank the same
-    /// the first added is used, so to rank them as `openssl verify` does,
-    /// add the `-CRLfile` CRLs before reading `-CAfile` and `-CApath`.
+    /// For each certificate checked, the CRLs added here are searched first,
+    /// in the order added, and of two that rank the same the first added is
+    /// used; the CRLs [`TrustStore::add_pem`] and
+    /// [`TrustStore::add_hashed_files`] read are searched beside them only
+    /// when none of these is a candidate in scope, as `openssl verify` does.
     pub fn add_crl(&mut self, crl: CertificateRevocationList) -> bool {
-        if !self.held.insert(held_digest(crl.to_der())) {
+        self.add_found(crl, Place::Listed)
+    }
+
+    /// Adds a CRL found in `place`. A CRL already in the store, byte for
+    /// byte, is not added twice, and is from then on used wherever either
+    /// copy would be.
+    fn add_found(&mut self, crl: CertificateRevocationList, place: Place) -> bool {
+        let digest = held_digest(crl.to_der());
+        self.filed_crls |= matches!(place, Place::Filed(_));
+        if let Some(stored) = self
+            .crl_places
+            .get(&digest)
+            .and_then(|&place| self.crls.get_mut(place))
+        {
+            stored.found.add(place);
             return false;
         }
-        self.crls.push(StoredCrl::new(crl));
+        let mut stored = StoredCrl::new(crl);
+        stored.found.add(place);
+        self.crl_places.insert(digest, self.crls.len());
+        self.crls.push(stored);
         true
     }
 
@@ -410,6 +495,13 @@ impl TrustStore {
         &self.crls
     }
 
+    /// The name hash a lookup of `issuer`'s CRLs in the store opens the
+    /// hashed directory's files of, or `None` when no CRL came from such a
+    /// file.
+    pub(crate) fn lookup_hash(&self, issuer: &crate::Name) -> Option<u32> {
+        self.filed_crls.then(|| subject_hash(issuer))
+    }
+
     /// Reads a `-CAfile`: PEM text holding certificates, or one DER
     /// certificate. Returns how many were added.
     ///
@@ -428,15 +520,24 @@ impl TrustStore {
     /// Adds the certificates and CRLs of a hashed directory's files, given
     /// as `(file name, contents)` pairs, the way `-CApath` finds them: a
     /// file named `HHHHHHHH.D` (eight lowercase hexadecimal digits, a dot,
-    /// and a decimal number, as `openssl rehash` names links) is read as
-    /// PEM, and of its certificates those whose [`subject_hash`] is
-    /// `HHHHHHHH` are added; a file named `HHHHHHHH.rD` is read the same way
-    /// for CRLs whose issuer's hash is `HHHHHHHH`. For each hash and kind
-    /// the numbers are tried from 0 up and the first missing one ends the
-    /// run, so `H.0` and `H.2` without `H.1` give only `H.0`. Other files,
-    /// and certificate files that do not read, are skipped. A CRL file that
-    /// does not read is never skipped: no CRL is then used for its issuer,
-    /// whose certificates' revocation checks fail with
+    /// and a decimal number without leading zeros, as `openssl rehash`
+    /// names links) is read as PEM, and of its certificates those whose
+    /// [`subject_hash`] is `HHHHHHHH` are added; a file named `HHHHHHHH.rD`
+    /// is read the same way for CRLs. For each hash and kind the numbers are
+    /// tried from 0 up and the first missing one ends the run, so `H.0` and
+    /// `H.2` without `H.1` give only `H.0`. Other files, and certificate
+    /// files that do not read, are skipped.
+    ///
+    /// Every CRL of a CRL file is kept, whatever its issuer, but it is used
+    /// only once the file would be opened: when the store is searched for
+    /// the CRLs of a certificate whose issuer has the hash `HHHHHHHH`, or of
+    /// one checked below it, as both oracles open those files only when
+    /// they look in the store for such an issuer's CRLs (the CRLs
+    /// [`TrustStore::add_crl`] gives having none in scope), from the target
+    /// up, and never for a distribution point's cRLIssuer. A CRL file that
+    /// does not read is never skipped: when the store is searched for an
+    /// issuer with its hash, no CRL is used, and the certificate's
+    /// revocation check fails with
     /// [`VerifyErrorKind::UnableToGetCrl`](crate::VerifyErrorKind::UnableToGetCrl),
     /// since that file's CRL might be the one that revokes. Returns how
     /// many certificates were added.
@@ -466,9 +567,7 @@ impl TrustStore {
                 match CertificateRevocationList::from_pem_all(contents) {
                     Ok(lists) => {
                         for list in lists {
-                            if subject_hash(list.issuer()) == hash {
-                                self.add_crl(list);
-                            }
+                            self.add_found(list, Place::Filed(hash));
                         }
                     }
                     Err(_) => {
@@ -588,7 +687,8 @@ fn trusted_blocks(text: &[u8]) -> Result<Vec<(Certificate, Option<TrustSettings>
 }
 
 /// `HHHHHHHH.D` or `HHHHHHHH.rD`: the hash, whether it names CRLs, and the
-/// number.
+/// number, written as both oracles write the names they open: the decimal
+/// number without leading zeros, so `H.00` and `H.r01` are no such file.
 fn parse_hashed_name(name: &str) -> Option<(u32, bool, u32)> {
     let (hash, number) = name.split_once('.')?;
     let (crl, number) = match number.strip_prefix('r') {
@@ -599,7 +699,10 @@ fn parse_hashed_name(name: &str) -> Option<(u32, bool, u32)> {
     if hash.len() != 8 || !hash.bytes().all(lower_hex) {
         return None;
     }
-    if number.is_empty() || !number.bytes().all(|c| c.is_ascii_digit()) {
+    if number.is_empty()
+        || !number.bytes().all(|c| c.is_ascii_digit())
+        || (number.len() > 1 && number.starts_with('0'))
+    {
         return None;
     }
     Some((
@@ -679,6 +782,14 @@ mod tests {
             parse_hashed_name("0f5dc4f3.r0"),
             Some((0x0f5d_c4f3, true, 0))
         );
+        assert_eq!(
+            parse_hashed_name("0f5dc4f3.r10"),
+            Some((0x0f5d_c4f3, true, 10))
+        );
+        assert_eq!(parse_hashed_name("0f5dc4f3.00"), None);
+        assert_eq!(parse_hashed_name("0f5dc4f3.01"), None);
+        assert_eq!(parse_hashed_name("0f5dc4f3.r00"), None);
+        assert_eq!(parse_hashed_name("0f5dc4f3.r01"), None);
         assert_eq!(parse_hashed_name("0f5dc4f3.r"), None);
         assert_eq!(parse_hashed_name("0f5dc4f3.rr0"), None);
         assert_eq!(parse_hashed_name("0f5dc4f.0"), None);

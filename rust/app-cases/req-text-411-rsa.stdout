@@ -1,0 +1,50 @@
+Certificate request self-signature verify OK
+Certificate Request:
+    Data:
+        Version: 1 (0x0)
+        Subject: C=US, O=oxi-ssl, CN=RSA
+        Subject Public Key Info:
+            Public Key Algorithm: rsaEncryption
+                Public-Key: (2048 bit)
+                Modulus:
+                    ba:d3:30:f8:f2:40:7b:e4:2e:3d:62:db:61:27:5d:b2:
+                    9e:dd:09:74:03:4d:f3:db:fd:f2:cc:ad:0a:7d:5e:3e:
+                    78:3e:b4:ea:f9:97:c7:b1:a4:61:b2:21:88:2d:14:dc:
+                    b2:f0:4e:41:fd:b9:88:8f:fa:e1:34:17:ea:93:3f:3f:
+                    9a:b1:ce:7d:09:d8:c2:37:59:30:8d:3e:04:59:14:aa:
+                    96:5b:97:23:c8:4b:0c:8e:f9:9f:77:e7:13:65:2e:89:
+                    3f:b3:43:1e:0a:d4:f0:38:26:ab:a8:f3:8b:a5:4a:3c:
+                    a8:6f:28:ae:9c:a8:46:da:d4:44:34:5c:2a:80:0d:23:
+                    99:09:d1:e8:f5:a0:0d:92:3a:c8:e4:b7:23:ff:a6:2d:
+                    cd:5f:b6:62:3d:21:a7:b0:51:2d:ec:6d:ca:df:45:52:
+                    e2:f2:53:b4:d2:3b:41:7e:b9:ff:ce:ec:71:83:e4:a7:
+                    3f:b1:cb:5b:36:a2:62:a7:96:d3:00:f7:95:a7:cd:01:
+                    a3:13:83:ad:a3:36:fb:db:92:6e:ff:d2:99:18:47:2e:
+                    5d:58:0a:f7:d7:5f:4b:12:fe:92:a2:f8:c3:b5:23:30:
+                    55:a3:38:c7:6a:c7:56:7b:3e:66:c6:f7:8d:df:38:7c:
+                    83:0b:88:fd:bd:78:5a:aa:30:d1:ad:32:af:fc:4f:3d
+                Exponent: 65537 (0x10001)
+        Attributes:
+            Requested Extensions:
+                X509v3 Subject Alternative Name: 
+                    DNS:leaf.example, IP Address:192.0.2.1
+                X509v3 Key Usage: critical
+                    Digital Signature
+                X509v3 Extended Key Usage: 
+                    TLS Web Server Authentication, TLS Web Client Authentication
+                X509v3 Basic Constraints: critical
+                    CA:FALSE
+    Signature Algorithm: sha256WithRSAEncryption
+    Signature Value:
+        99:64:3a:3c:b3:41:af:aa:66:0a:a5:46:8c:49:07:0b:29:50:53:49:7e:e3:7d:58:
+        b4:d2:a1:4b:33:c6:4b:d7:d4:86:ca:2d:0a:50:12:4d:cc:05:11:88:96:74:5e:2b:
+        22:ec:11:38:12:98:6b:4d:a2:7d:0c:9e:96:af:90:e4:1c:7d:ac:c8:e4:1d:7f:9a:
+        6d:c1:e5:5c:28:cf:a0:9e:23:48:73:30:7a:e4:5f:c6:9b:74:75:c4:2c:ab:de:64:
+        b0:0b:93:f7:cc:7e:ff:7b:d6:df:8e:03:80:67:14:6d:11:f1:8a:ac:ef:17:6e:38:
+        41:17:c5:eb:05:ed:80:86:96:4b:13:c1:c1:e8:90:7f:84:16:f0:41:1a:33:8e:2d:
+        ed:49:ed:40:70:b6:1f:a7:d2:6d:ec:d4:9f:39:96:a0:7e:f1:4b:f3:76:fa:11:d6:
+        2d:2b:be:9c:b5:23:75:54:23:45:ea:27:aa:3a:78:bc:81:91:ee:d8:ca:8c:b2:74:
+        96:30:0a:a4:3f:79:78:31:d4:6e:37:91:35:67:0a:61:b0:df:0d:61:df:90:d5:2f:
+        01:0b:37:d3:dc:1c:ae:46:0f:1b:7a:8d:8c:5d:8d:7c:0a:e4:e2:f8:3b:ab:a6:46:
+        e5:d4:aa:95:a3:73:fc:a9:44:93:7b:d7:1b:8b:f8:78
+[..]

@@ -1,0 +1,39 @@
+CMS_ContentInfo: 
+  contentType: id-smime-ct-authEnvelopedData (1.2.840.113549.1.9.16.1.23)
+  d.authEnvelopedData: 
+    version: 0
+    originatorInfo: <ABSENT>
+    recipientInfos:
+      d.kekri: 
+        version: 4
+        kekid: 
+          keyIdentifier: 
+            0000 - 01 02                                       ..
+          date: <ABSENT>
+          other: <ABSENT>
+        keyEncryptionAlgorithm: 
+          algorithm: id-aes128-wrap (2.16.840.1.101.3.4.1.5)
+          parameter: <ABSENT>
+        encryptedKey: 
+          0000 - 01 22 21 f5 5f ac b7 c2-c2 13 ff b0 e2 6d d6   ."!._........m.
+          000f - cd 7a 53 6c eb 14 78 fc-d2                     .zSl..x..
+    authEncryptedContentInfo: 
+      contentType: pkcs7-data (1.2.840.113549.1.7.1)
+      contentEncryptionAlgorithm: 
+        algorithm: aes-128-gcm (2.16.840.1.101.3.4.1.6)
+        parameter: SEQUENCE:
+    0:d=0  hl=2 l=  17 cons: SEQUENCE          
+    2:d=1  hl=2 l=  12 prim:  OCTET STRING      [HEX DUMP]:C14FFF82C8F096E6F5568D79
+   16:d=1  hl=2 l=   1 prim:  INTEGER           :10
+      encryptedContent: 
+        0000 - a0 cc 01 bc 05 6d bf 7a-d6 1c 97 5c 49 1c 2c   .....m.z...\I.,
+        000f - be e7 c1 3b e7 10 88 de-34 f7 1e c7 23 f1 2c   ...;....4...#.,
+        001e - 05 9b 26 27 74 d6 64 fd-5e 7f a5 06 87 c7 2b   ..&'t.d.^.....+
+        002d - 16 40 b2 ec bf e6 33 6d-d1 45 1d 4c a5 a9 3d   .@....3m.E.L..=
+        003c - d0 d4 a8 b6 5f ea 43 05-                       ...._.C.
+    authAttrs:
+      <ABSENT>
+    mac: 
+      0000 - bc 2c f6 f9 85 2b 80 08-61 3c 9d c1 24 17 09 9b   .,...+..a<..$...
+    unauthAttrs:
+      <ABSENT>

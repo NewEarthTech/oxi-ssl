@@ -1,0 +1,30 @@
+Certificate Request:
+    Data:
+        Version: 1 (0x0)
+        Subject: CN=s
+        Subject Public Key Info:
+            Public Key Algorithm: rsassaPss
+                Public-Key: (2048 bit)
+                Modulus:
+                    a7:4b:91:cc:5a:1b:5f:cb:b2:dd:f7:17:b3:11:95:59:
+                    39:bb:01:4d:76:11:90:93:3b:8e:9e:e4:e9:80:e7:b6:
+                    84:6f:6b:c2:68:94:50:6e:c8:56:97:94:a2:e6:03:28:
+                    a2:15:80:73:e8:25:f7:de:1e:d8:44:64:d5:59:fd:3d:
+                    ab:d4:d3:c9:b6:8d:3c:77:ed:22:85:66:b1:71:80:7b:
+                    7f:81:1c:eb:52:62:ca:96:8e:ee:58:75:51:02:07:1e:
+                    26:78:6a:f1:54:e4:18:ba:ea:b2:cf:12:53:29:b0:7a:
+                    1e:41:2c:5e:34:0f:5d:df:89:e5:bf:e2:0f:83:66:9f:
+                    90:55:29:d8:dd:6f:a6:d2:6b:49:eb:59:4c:d6:8f:c4:
+                    fb:e1:04:c7:bb:a7:fe:44:24:5f:c8:92:14:29:18:1f:
+                    1d:f9:cb:24:ea:3e:cb:7d:dc:45:b9:d0:1c:c7:d1:0b:
+                    da:07:01:0d:01:34:ea:fd:1c:56:ea:57:b5:8e:cf:97:
+                    d6:eb:49:94:6d:29:03:1d:c1:79:91:33:42:5b:de:d2:
+                    48:d4:4c:64:20:7e:45:0a:18:39:19:9b:88:27:43:7a:
+                    7d:fb:21:83:e7:26:b0:2a:93:7d:c5:10:5a:e8:63:64:
+                    e3:d4:29:b7:4d:63:ea:d0:ed:08:a4:d2:25:d1:5a:cd
+                Exponent: 65537 (0x10001)
+                No PSS parameter restrictions
+        Attributes:
+            (none)
+            Requested Extensions:
+[..]

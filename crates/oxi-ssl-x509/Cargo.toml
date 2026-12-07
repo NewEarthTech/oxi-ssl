@@ -1,23 +1,28 @@
 [package]
 name = "oxi-ssl-x509"
-description = "X.509 certificates, CRLs, and verification"
+description = "X.509 certificates, CRLs, and certificate requests for oxi-ssl: parse, write, sign, and verify"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+documentation = "https://docs.rs/oxi-ssl-x509"
+keywords = ["x509", "certificate", "pki", "crl", "oxi-ssl"]
+categories = ["cryptography", "authentication", "parser-implementations", "no-std"]
+readme.workspace = true
+include.workspace = true
 
 [features]
 default = ["std"]
 std = []
 
 [dependencies]
-oxi-ssl-asn1 = { path = "../oxi-ssl-asn1", default-features = false }
-oxi-ssl-hash = { path = "../oxi-ssl-hash", default-features = false }
-oxi-ssl-pem = { path = "../oxi-ssl-pem", default-features = false }
-oxi-ssl-pkcs = { path = "../oxi-ssl-pkcs", default-features = false }
-oxi-ssl-pkey = { path = "../oxi-ssl-pkey", default-features = false }
-oxi-ssl-rand = { path = "../oxi-ssl-rand", default-features = false }
+oxi-ssl-asn1 = { path = "../oxi-ssl-asn1", version = "=0.1.0-alpha.1", default-features = false }
+oxi-ssl-hash = { path = "../oxi-ssl-hash", version = "=0.1.0-alpha.1", default-features = false }
+oxi-ssl-pem = { path = "../oxi-ssl-pem", version = "=0.1.0-alpha.1", default-features = false }
+oxi-ssl-pkcs = { path = "../oxi-ssl-pkcs", version = "=0.1.0-alpha.1", default-features = false }
+oxi-ssl-pkey = { path = "../oxi-ssl-pkey", version = "=0.1.0-alpha.1", default-features = false }
+oxi-ssl-rand = { path = "../oxi-ssl-rand", version = "=0.1.0-alpha.1", default-features = false }
 
 [lints]
 workspace = true

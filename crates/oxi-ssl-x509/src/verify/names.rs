@@ -20,6 +20,15 @@ use oxi_ssl_hash::{Digest, Sha1};
 
 use crate::{AttributeValue, Name};
 
+impl Name {
+    /// The name's canonical encoding (module docs): two names match, as
+    /// path validation and `X509_NAME_cmp` compare them, when their
+    /// canonical encodings are equal.
+    pub fn canonical(&self) -> Vec<u8> {
+        canonical(self)
+    }
+}
+
 /// The canonical encoding of `name`: two names match when their canonical
 /// encodings are equal.
 pub(crate) fn canonical(name: &Name) -> Vec<u8> {

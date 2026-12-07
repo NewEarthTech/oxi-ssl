@@ -1,0 +1,8 @@
+[req]
+prompt=no
+distinguished_name=dn
+attributes=at
+[dn]
+CN=a
+[at]
+bogus=1
