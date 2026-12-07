@@ -556,7 +556,10 @@ impl PrivateKey {
     /// decrypted bytes that are not a PrivateKeyInfo, and a key inside that
     /// [`PrivateKey::from_pkcs8_with`] refuses. A tampered ciphertext so
     /// shows neither by the error nor by the time taken whether its padding
-    /// checked: the key inside is read either way.
+    /// checked: the key inside is read either way. PBES2 carries no
+    /// integrity check, though: the DER reader stops at the first byte that
+    /// does not parse, so whoever can alter a ciphertext and time its
+    /// reading learns how far the decrypted bytes parse.
     pub fn from_encrypted_der_with(
         der: &[u8],
         passphrase: &[u8],
