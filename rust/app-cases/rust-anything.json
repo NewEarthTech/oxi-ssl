@@ -865,6 +865,12 @@
     "dhparam-gen-3-no-group": [
       "stderr"
     ],
+    "dhparam-generate-10001": [
+      "stderr"
+    ],
+    "dhparam-generate-511": [
+      "stderr"
+    ],
     "dhparam-in-missing": [
       "stderr"
     ],
@@ -1525,7 +1531,73 @@
     "kdf-hkdf-shake128": [
       "stderr"
     ],
+    "kdf-hmac-drbg-kdf-no-digest": [
+      "stderr"
+    ],
+    "kdf-hmac-drbg-kdf-xof": [
+      "stderr"
+    ],
+    "kdf-ikev2kdf-dkm-child-2049": [
+      "stderr"
+    ],
+    "kdf-ikev2kdf-dkm-child-short": [
+      "stderr"
+    ],
+    "kdf-ikev2kdf-dkm-empty-spis": [
+      "stderr"
+    ],
+    "kdf-ikev2kdf-dkm-ike-sa-one-spi": [
+      "stderr"
+    ],
+    "kdf-ikev2kdf-dkm-ike-sa-secret": [
+      "stderr"
+    ],
+    "kdf-ikev2kdf-dkm-ike-sa-seed-length": [
+      "stderr"
+    ],
+    "kdf-ikev2kdf-dkm-no-key": [
+      "stderr"
+    ],
+    "kdf-ikev2kdf-gen-keylen": [
+      "stderr"
+    ],
+    "kdf-ikev2kdf-gen-long-secret": [
+      "stderr"
+    ],
+    "kdf-ikev2kdf-gen-short-secret": [
+      "stderr"
+    ],
+    "kdf-ikev2kdf-mode-3": [
+      "stderr"
+    ],
+    "kdf-ikev2kdf-no-nonce": [
+      "stderr"
+    ],
+    "kdf-ikev2kdf-rekey-key-33": [
+      "stderr"
+    ],
+    "kdf-ikev2kdf-rekey-key-length": [
+      "stderr"
+    ],
+    "kdf-ikev2kdf-rekey-no-secret": [
+      "stderr"
+    ],
+    "kdf-ikev2kdf-short-nonce": [
+      "stderr"
+    ],
     "kdf-kbkdf-bogus-mac": [
+      "stderr"
+    ],
+    "kdf-kbkdf-cmac-ecb": [
+      "stderr"
+    ],
+    "kdf-kbkdf-cmac-ecb-no-key": [
+      "stderr"
+    ],
+    "kdf-kbkdf-cmac-feedback-iv-length": [
+      "stderr"
+    ],
+    "kdf-kbkdf-cmac-key-length": [
       "stderr"
     ],
     "kdf-kbkdf-counter-seed": [
@@ -1550,6 +1622,30 @@
       "stderr"
     ],
     "kdf-kbkdf-siphash": [
+      "stderr"
+    ],
+    "kdf-krb5kdf-bogus-cipher": [
+      "stderr"
+    ],
+    "kdf-krb5kdf-des3-22": [
+      "stderr"
+    ],
+    "kdf-krb5kdf-des3-ecb-21": [
+      "stderr"
+    ],
+    "kdf-krb5kdf-empty-constant": [
+      "stderr"
+    ],
+    "kdf-krb5kdf-key-length": [
+      "stderr"
+    ],
+    "kdf-krb5kdf-keylen": [
+      "stderr"
+    ],
+    "kdf-krb5kdf-long-constant": [
+      "stderr"
+    ],
+    "kdf-krb5kdf-no-constant": [
       "stderr"
     ],
     "kdf-no-keylen-bogus": [
@@ -1597,6 +1693,24 @@
     "kdf-pbkdf2-shake": [
       "stderr"
     ],
+    "kdf-pkcs12kdf-id-too-wide": [
+      "stderr"
+    ],
+    "kdf-pkcs12kdf-no-digest": [
+      "stderr"
+    ],
+    "kdf-pkcs12kdf-no-pass": [
+      "stderr"
+    ],
+    "kdf-pkcs12kdf-no-salt": [
+      "stderr"
+    ],
+    "kdf-pkcs12kdf-repeat-id": [
+      "stderr"
+    ],
+    "kdf-pkcs12kdf-xof": [
+      "stderr"
+    ],
     "kdf-propquery-fips": [
       "stderr"
     ],
@@ -1619,6 +1733,42 @@
       "stderr"
     ],
     "kdf-scrypt-r-big": [
+      "stderr"
+    ],
+    "kdf-snmpkdf-keylen": [
+      "stderr"
+    ],
+    "kdf-snmpkdf-no-eid": [
+      "stderr"
+    ],
+    "kdf-snmpkdf-short-pass": [
+      "stderr"
+    ],
+    "kdf-srtpkdf-aria-ctr": [
+      "stderr"
+    ],
+    "kdf-srtpkdf-cbc": [
+      "stderr"
+    ],
+    "kdf-srtpkdf-kdr-3": [
+      "stderr"
+    ],
+    "kdf-srtpkdf-key-length": [
+      "stderr"
+    ],
+    "kdf-srtpkdf-label-8": [
+      "stderr"
+    ],
+    "kdf-srtpkdf-no-cipher": [
+      "stderr"
+    ],
+    "kdf-srtpkdf-properties-cipher": [
+      "stderr"
+    ],
+    "kdf-srtpkdf-short-index": [
+      "stderr"
+    ],
+    "kdf-srtpkdf-short-salt": [
       "stderr"
     ],
     "kdf-sshkdf-no-digest": [
@@ -1685,6 +1835,27 @@
       "stderr"
     ],
     "kdf-tls1-prf-shake256": [
+      "stderr"
+    ],
+    "kdf-tls13-kdf-both-mode": [
+      "stderr"
+    ],
+    "kdf-tls13-kdf-extract-short": [
+      "stderr"
+    ],
+    "kdf-tls13-kdf-no-digest": [
+      "stderr"
+    ],
+    "kdf-tls13-kdf-no-mode": [
+      "stderr"
+    ],
+    "kdf-tls13-kdf-no-params": [
+      "stderr"
+    ],
+    "kdf-tls13-kdf-repeat-label": [
+      "stderr"
+    ],
+    "kdf-tls13-kdf-xof": [
       "stderr"
     ],
     "kdf-unknown-name": [
@@ -1784,6 +1955,12 @@
       "stderr"
     ],
     "mac-cmac-chacha20": [
+      "stderr"
+    ],
+    "mac-cmac-des-ede3-ecb": [
+      "stderr"
+    ],
+    "mac-cmac-des-ede3-key-length": [
       "stderr"
     ],
     "mac-cmac-long-key": [
@@ -2018,6 +2195,135 @@
       "stderr"
     ],
     "mac-unknown-name": [
+      "stderr"
+    ],
+    "pkcs12-export-caname-outside-bmp": [
+      "stderr"
+    ],
+    "pkcs12-export-certfile-not-certificates": [
+      "stderr"
+    ],
+    "pkcs12-export-chain-before-certfile": [
+      "stderr"
+    ],
+    "pkcs12-export-chain-cafile-missing": [
+      "stderr"
+    ],
+    "pkcs12-export-in-not-certificates": [
+      "stderr"
+    ],
+    "pkcs12-export-inkey-encrypted-no-answer": [
+      "stderr"
+    ],
+    "pkcs12-export-inkey-encrypted-wrong": [
+      "stderr"
+    ],
+    "pkcs12-export-jdktrust-unknown": [
+      "stderr"
+    ],
+    "pkcs12-export-macalg-shake": [
+      "stderr"
+    ],
+    "pkcs12-export-macalg-unknown-after-prompt": [
+      "stderr"
+    ],
+    "pkcs12-export-name-outside-bmp": [
+      "stderr"
+    ],
+    "pkcs12-export-pbmac1-md-unknown": [
+      "stderr"
+    ],
+    "pkcs12-export-untrusted-not-certificates": [
+      "stderr"
+    ],
+    "pkcs12-key-pem-prompt-after-import": [
+      "stderr"
+    ],
+    "pkcs12-key-pem-prompt-mismatch": [
+      "stderr"
+    ],
+    "pkcs12-key-pem-prompt-no-answer": [
+      "stderr"
+    ],
+    "pkcs12-key-pem-prompt-short": [
+      "stderr"
+    ],
+    "pkcs12-key-wrong-password": [
+      "stderr"
+    ],
+    "pkcs12-legacy-password-nomacver": [
+      "stderr"
+    ],
+    "pkcs12-propquery-other-nomacver": [
+      "stderr"
+    ],
+    "pkcs12-provider-bogus": [
+      "stderr"
+    ],
+    "pkcs12-rand-before-cipher": [
+      "stderr"
+    ],
+    "pkcs12-rand-before-warnings": [
+      "stderr"
+    ],
+    "pkcs12-rand-missing": [
+      "stderr"
+    ],
+    "pkcs12-read-folder": [
+      "stderr"
+    ],
+    "pkcs12-read-legacy-des-cbc": [
+      "stderr"
+    ],
+    "pkcs12-read-legacy-legacy": [
+      "stderr"
+    ],
+    "pkcs12-read-legacy-pbe-md5-des": [
+      "stderr"
+    ],
+    "pkcs12-read-legacy-pbe-sha1-des": [
+      "stderr"
+    ],
+    "pkcs12-read-legacy-pbe-sha1-rc2-128": [
+      "stderr"
+    ],
+    "pkcs12-read-legacy-pbe-sha1-rc2-40": [
+      "stderr"
+    ],
+    "pkcs12-read-legacy-pbe-sha1-rc2-64": [
+      "stderr"
+    ],
+    "pkcs12-read-legacy-pbe-sha1-rc4-128": [
+      "stderr"
+    ],
+    "pkcs12-read-legacy-pbe-sha1-rc4-40": [
+      "stderr"
+    ],
+    "pkcs12-read-missing": [
+      "stderr"
+    ],
+    "pkcs12-read-missing-before-rand": [
+      "stderr"
+    ],
+    "pkcs12-read-not-pkcs12": [
+      "stderr"
+    ],
+    "pkcs12-read-not-pkcs12-no-prompt": [
+      "stderr"
+    ],
+    "pkcs12-read-pem": [
+      "stderr"
+    ],
+    "pkcs12-read-truncated": [
+      "stderr"
+    ],
+    "pkcs12-twopass-mac-password": [
+      "stderr"
+    ],
+    "pkcs12-wrong-password-nomacver": [
+      "stderr"
+    ],
+    "pkcs12-wrong-password-nomacver-info": [
       "stderr"
     ],
     "pkcs7-cms-label": [
@@ -3693,312 +3999,6 @@
       "stderr"
     ],
     "x509-x509toreq-extfile": [
-      "stderr"
-    ],
-    "pkcs12-rand-before-cipher": [
-      "stderr"
-    ],
-    "pkcs12-key-pem-prompt-after-import": [
-      "stderr"
-    ],
-    "pkcs12-read-legacy-pbe-sha1-rc4-40": [
-      "stderr"
-    ],
-    "pkcs12-export-chain-cafile-missing": [
-      "stderr"
-    ],
-    "pkcs12-key-pem-prompt-no-answer": [
-      "stderr"
-    ],
-    "pkcs12-export-caname-outside-bmp": [
-      "stderr"
-    ],
-    "pkcs12-export-certfile-not-certificates": [
-      "stderr"
-    ],
-    "pkcs12-read-legacy-des-cbc": [
-      "stderr"
-    ],
-    "pkcs12-key-pem-prompt-short": [
-      "stderr"
-    ],
-    "pkcs12-read-legacy-pbe-sha1-rc4-128": [
-      "stderr"
-    ],
-    "pkcs12-export-chain-before-certfile": [
-      "stderr"
-    ],
-    "pkcs12-export-macalg-unknown-after-prompt": [
-      "stderr"
-    ],
-    "pkcs12-export-untrusted-not-certificates": [
-      "stderr"
-    ],
-    "pkcs12-read-legacy-legacy": [
-      "stderr"
-    ],
-    "pkcs12-read-truncated": [
-      "stderr"
-    ],
-    "pkcs12-rand-before-warnings": [
-      "stderr"
-    ],
-    "pkcs12-provider-bogus": [
-      "stderr"
-    ],
-    "pkcs12-read-legacy-pbe-md5-des": [
-      "stderr"
-    ],
-    "pkcs12-legacy-password-nomacver": [
-      "stderr"
-    ],
-    "pkcs12-read-not-pkcs12": [
-      "stderr"
-    ],
-    "pkcs12-rand-missing": [
-      "stderr"
-    ],
-    "pkcs12-export-jdktrust-unknown": [
-      "stderr"
-    ],
-    "pkcs12-twopass-mac-password": [
-      "stderr"
-    ],
-    "pkcs12-read-legacy-pbe-sha1-rc2-40": [
-      "stderr"
-    ],
-    "pkcs12-export-inkey-encrypted-wrong": [
-      "stderr"
-    ],
-    "pkcs12-wrong-password-nomacver": [
-      "stderr"
-    ],
-    "pkcs12-read-legacy-pbe-sha1-des": [
-      "stderr"
-    ],
-    "pkcs12-export-pbmac1-md-unknown": [
-      "stderr"
-    ],
-    "pkcs12-export-inkey-encrypted-no-answer": [
-      "stderr"
-    ],
-    "pkcs12-key-wrong-password": [
-      "stderr"
-    ],
-    "pkcs12-read-legacy-pbe-sha1-rc2-64": [
-      "stderr"
-    ],
-    "pkcs12-read-legacy-pbe-sha1-rc2-128": [
-      "stderr"
-    ],
-    "pkcs12-export-macalg-shake": [
-      "stderr"
-    ],
-    "pkcs12-export-name-outside-bmp": [
-      "stderr"
-    ],
-    "pkcs12-read-not-pkcs12-no-prompt": [
-      "stderr"
-    ],
-    "pkcs12-read-missing-before-rand": [
-      "stderr"
-    ],
-    "pkcs12-wrong-password-nomacver-info": [
-      "stderr"
-    ],
-    "pkcs12-propquery-other-nomacver": [
-      "stderr"
-    ],
-    "pkcs12-read-missing": [
-      "stderr"
-    ],
-    "pkcs12-key-pem-prompt-mismatch": [
-      "stderr"
-    ],
-    "pkcs12-export-in-not-certificates": [
-      "stderr"
-    ],
-    "pkcs12-read-folder": [
-      "stderr"
-    ],
-    "pkcs12-read-pem": [
-      "stderr"
-    ],
-    "kdf-ikev2kdf-dkm-child-short": [
-      "stderr"
-    ],
-    "kdf-srtpkdf-properties-cipher": [
-      "stderr"
-    ],
-    "kdf-tls13-kdf-no-digest": [
-      "stderr"
-    ],
-    "kdf-pkcs12kdf-repeat-id": [
-      "stderr"
-    ],
-    "kdf-kbkdf-cmac-feedback-iv-length": [
-      "stderr"
-    ],
-    "kdf-kbkdf-cmac-key-length": [
-      "stderr"
-    ],
-    "kdf-krb5kdf-long-constant": [
-      "stderr"
-    ],
-    "kdf-pkcs12kdf-no-pass": [
-      "stderr"
-    ],
-    "kdf-ikev2kdf-dkm-no-key": [
-      "stderr"
-    ],
-    "kdf-srtpkdf-cbc": [
-      "stderr"
-    ],
-    "kdf-hmac-drbg-kdf-no-digest": [
-      "stderr"
-    ],
-    "kdf-pkcs12kdf-id-too-wide": [
-      "stderr"
-    ],
-    "kdf-srtpkdf-label-8": [
-      "stderr"
-    ],
-    "kdf-pkcs12kdf-no-digest": [
-      "stderr"
-    ],
-    "kdf-krb5kdf-bogus-cipher": [
-      "stderr"
-    ],
-    "kdf-srtpkdf-short-index": [
-      "stderr"
-    ],
-    "kdf-ikev2kdf-mode-3": [
-      "stderr"
-    ],
-    "kdf-ikev2kdf-short-nonce": [
-      "stderr"
-    ],
-    "dhparam-generate-10001": [
-      "stderr"
-    ],
-    "kdf-tls13-kdf-no-mode": [
-      "stderr"
-    ],
-    "kdf-ikev2kdf-rekey-key-33": [
-      "stderr"
-    ],
-    "kdf-krb5kdf-keylen": [
-      "stderr"
-    ],
-    "kdf-ikev2kdf-rekey-no-secret": [
-      "stderr"
-    ],
-    "kdf-krb5kdf-des3-ecb-21": [
-      "stderr"
-    ],
-    "mac-cmac-des-ede3-key-length": [
-      "stderr"
-    ],
-    "kdf-snmpkdf-no-eid": [
-      "stderr"
-    ],
-    "kdf-snmpkdf-keylen": [
-      "stderr"
-    ],
-    "kdf-kbkdf-cmac-ecb": [
-      "stderr"
-    ],
-    "kdf-ikev2kdf-dkm-empty-spis": [
-      "stderr"
-    ],
-    "kdf-krb5kdf-no-constant": [
-      "stderr"
-    ],
-    "kdf-srtpkdf-kdr-3": [
-      "stderr"
-    ],
-    "kdf-ikev2kdf-gen-short-secret": [
-      "stderr"
-    ],
-    "kdf-krb5kdf-key-length": [
-      "stderr"
-    ],
-    "kdf-srtpkdf-key-length": [
-      "stderr"
-    ],
-    "kdf-kbkdf-cmac-ecb-no-key": [
-      "stderr"
-    ],
-    "kdf-krb5kdf-empty-constant": [
-      "stderr"
-    ],
-    "kdf-ikev2kdf-gen-keylen": [
-      "stderr"
-    ],
-    "kdf-tls13-kdf-both-mode": [
-      "stderr"
-    ],
-    "kdf-tls13-kdf-extract-short": [
-      "stderr"
-    ],
-    "kdf-ikev2kdf-gen-long-secret": [
-      "stderr"
-    ],
-    "kdf-ikev2kdf-dkm-ike-sa-seed-length": [
-      "stderr"
-    ],
-    "kdf-ikev2kdf-dkm-child-2049": [
-      "stderr"
-    ],
-    "dhparam-generate-511": [
-      "stderr"
-    ],
-    "kdf-snmpkdf-short-pass": [
-      "stderr"
-    ],
-    "kdf-ikev2kdf-no-nonce": [
-      "stderr"
-    ],
-    "kdf-hmac-drbg-kdf-xof": [
-      "stderr"
-    ],
-    "kdf-srtpkdf-aria-ctr": [
-      "stderr"
-    ],
-    "kdf-pkcs12kdf-xof": [
-      "stderr"
-    ],
-    "mac-cmac-des-ede3-ecb": [
-      "stderr"
-    ],
-    "kdf-srtpkdf-short-salt": [
-      "stderr"
-    ],
-    "kdf-ikev2kdf-dkm-ike-sa-secret": [
-      "stderr"
-    ],
-    "kdf-krb5kdf-des3-22": [
-      "stderr"
-    ],
-    "kdf-ikev2kdf-rekey-key-length": [
-      "stderr"
-    ],
-    "kdf-srtpkdf-no-cipher": [
-      "stderr"
-    ],
-    "kdf-ikev2kdf-dkm-ike-sa-one-spi": [
-      "stderr"
-    ],
-    "kdf-tls13-kdf-no-params": [
-      "stderr"
-    ],
-    "kdf-tls13-kdf-xof": [
-      "stderr"
-    ],
-    "kdf-tls13-kdf-repeat-label": [
-      "stderr"
-    ],
-    "kdf-pkcs12kdf-no-salt": [
       "stderr"
     ]
   },
