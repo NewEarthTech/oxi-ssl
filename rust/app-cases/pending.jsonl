@@ -261,3 +261,224 @@
 {"name": "cms-sign-keyopt-stream", "args": ["cms", "-sign", "-signer", "cms/certs/P-256.pem", "-inkey", "cms/keys/P-256.pem", "-keyopt", "nonce-type:1", "-in", "cms/msg.txt", "-no_signing_time", "-stream", "-outform", "DER"], "why": "4.1.1 fails -stream after any -keyopt (illegal zero content); oxi-ssl streams"}
 {"name": "cms-sign-stream-empty", "args": ["cms", "-sign", "-signer", "cms/certs/ED25519.pem", "-inkey", "cms/keys/ED25519.pem", "-no_signing_time", "-stream", "-outform", "DER", "-in", "e.txt"], "why": "4.1.1 fails -stream on empty input (Error writing CMS output, exit 6); oxi-ssl writes an empty content", "files": {"e.txt": ""}}
 {"name": "cms-writerand", "args": ["cms", "-cmsout", "-in", "cms/opaque.eml", "-noout", "-writerand", "seed.bin"], "why": "-writerand writes random bytes, which no recording can hold"}
+{"name": "s_client-option-ssl_config", "args": ["s_client", "-ssl_config", "x", "-connect", "127.0.0.1:1"], "why": "oxi-ssl reads no OpenSSL configuration file"}
+{"name": "s_client-option-ct", "args": ["s_client", "-ct", "-connect", "127.0.0.1:1"], "why": "Certificate Transparency (SCTs) is not implemented"}
+{"name": "s_client-option-noct", "args": ["s_client", "-noct", "-connect", "127.0.0.1:1"], "why": "Certificate Transparency (SCTs) is not implemented"}
+{"name": "s_client-option-ctlogfile", "args": ["s_client", "-ctlogfile", "nonexistent.pem", "-connect", "127.0.0.1:1"], "why": "Certificate Transparency (SCTs) is not implemented"}
+{"name": "s_client-option-bind", "args": ["s_client", "-bind", "x", "-connect", "127.0.0.1:1"], "why": "the network options beyond -connect and -accept (local address, address family, Unix sockets, proxies, STARTTLS) are not implemented"}
+{"name": "s_client-option-proxy", "args": ["s_client", "-proxy", "x", "-connect", "127.0.0.1:1"], "why": "OCSP stapling and OCSP checks are not implemented in the TLS commands"}
+{"name": "s_client-option-proxy_user", "args": ["s_client", "-proxy_user", "x", "-connect", "127.0.0.1:1"], "why": "the network options beyond -connect and -accept (local address, address family, Unix sockets, proxies, STARTTLS) are not implemented"}
+{"name": "s_client-option-proxy_pass", "args": ["s_client", "-proxy_pass", "x", "-connect", "127.0.0.1:1"], "why": "the network options beyond -connect and -accept (local address, address family, Unix sockets, proxies, STARTTLS) are not implemented"}
+{"name": "s_client-option-unix", "args": ["s_client", "-unix", "x", "-connect", "127.0.0.1:1"], "why": "the network options beyond -connect and -accept (local address, address family, Unix sockets, proxies, STARTTLS) are not implemented"}
+{"name": "s_client-option-4", "args": ["s_client", "-4", "-connect", "127.0.0.1:1"], "why": "the network options beyond -connect and -accept (local address, address family, Unix sockets, proxies, STARTTLS) are not implemented"}
+{"name": "s_client-option-6", "args": ["s_client", "-6", "-connect", "127.0.0.1:1"], "why": "the network options beyond -connect and -accept (local address, address family, Unix sockets, proxies, STARTTLS) are not implemented"}
+{"name": "s_client-option-maxfraglen", "args": ["s_client", "-maxfraglen", "512", "-connect", "127.0.0.1:1"], "why": "max_fragment_length, record padding, pipelining and buffer sizes are not settings of the TLS library"}
+{"name": "s_client-option-max_send_frag", "args": ["s_client", "-max_send_frag", "512", "-connect", "127.0.0.1:1"], "why": "max_fragment_length, record padding, pipelining and buffer sizes are not settings of the TLS library"}
+{"name": "s_client-option-split_send_frag", "args": ["s_client", "-split_send_frag", "512", "-connect", "127.0.0.1:1"], "why": "max_fragment_length, record padding, pipelining and buffer sizes are not settings of the TLS library"}
+{"name": "s_client-option-max_pipelines", "args": ["s_client", "-max_pipelines", "512", "-connect", "127.0.0.1:1"], "why": "max_fragment_length, record padding, pipelining and buffer sizes are not settings of the TLS library"}
+{"name": "s_client-option-read_buf", "args": ["s_client", "-read_buf", "512", "-connect", "127.0.0.1:1"], "why": "max_fragment_length, record padding, pipelining and buffer sizes are not settings of the TLS library"}
+{"name": "s_client-option-fallback_scsv", "args": ["s_client", "-fallback_scsv", "-connect", "127.0.0.1:1"], "why": "the client sends no fallback SCSV and no GREASE values"}
+{"name": "s_client-option-grease", "args": ["s_client", "-grease", "-connect", "127.0.0.1:1"], "why": "the client sends no fallback SCSV and no GREASE values"}
+{"name": "s_client-option-build_chain", "args": ["s_client", "-build_chain", "-connect", "127.0.0.1:1"], "why": "the separate chain-building and verification stores, and CA names in requests, are not implemented"}
+{"name": "s_client-option-requestCAfile", "args": ["s_client", "-requestCAfile", "nonexistent.pem", "-connect", "127.0.0.1:1"], "why": "the separate chain-building and verification stores, and CA names in requests, are not implemented"}
+{"name": "s_client-option-expected-rpks", "args": ["s_client", "-expected-rpks", "nonexistent.pem", "-connect", "127.0.0.1:1"], "why": "raw public keys (RFC 7250) are not implemented"}
+{"name": "s_client-option-dane_tlsa_domain", "args": ["s_client", "-dane_tlsa_domain", "x", "-connect", "127.0.0.1:1"], "why": "DANE is not implemented"}
+{"name": "s_client-option-dane_tlsa_rrdata", "args": ["s_client", "-dane_tlsa_rrdata", "x", "-connect", "127.0.0.1:1"], "why": "DANE is not implemented"}
+{"name": "s_client-option-dane_ee_no_namechecks", "args": ["s_client", "-dane_ee_no_namechecks", "-connect", "127.0.0.1:1"], "why": "DANE is not implemented"}
+{"name": "s_client-option-psk_session", "args": ["s_client", "-psk_session", "nonexistent.pem", "-connect", "127.0.0.1:1"], "why": "a PSK given as a session file is not implemented; -psk is done"}
+{"name": "s_client-option-name", "args": ["s_client", "-name", "x", "-connect", "127.0.0.1:1"], "why": "the network options beyond -connect and -accept (local address, address family, Unix sockets, proxies, STARTTLS) are not implemented"}
+{"name": "s_client-option-starttls", "args": ["s_client", "-starttls", "x", "-connect", "127.0.0.1:1"], "why": "the network options beyond -connect and -accept (local address, address family, Unix sockets, proxies, STARTTLS) are not implemented"}
+{"name": "s_client-option-xmpphost", "args": ["s_client", "-xmpphost", "x", "-connect", "127.0.0.1:1"], "why": "the network options beyond -connect and -accept (local address, address family, Unix sockets, proxies, STARTTLS) are not implemented"}
+{"name": "s_client-option-prexit", "args": ["s_client", "-prexit", "-connect", "127.0.0.1:1"], "why": "not implemented yet"}
+{"name": "s_client-option-status", "args": ["s_client", "-status", "-connect", "127.0.0.1:1"], "why": "OCSP stapling and OCSP checks are not implemented in the TLS commands"}
+{"name": "s_client-option-ocsp_check_leaf", "args": ["s_client", "-ocsp_check_leaf", "-connect", "127.0.0.1:1"], "why": "OCSP stapling and OCSP checks are not implemented in the TLS commands"}
+{"name": "s_client-option-ocsp_check_all", "args": ["s_client", "-ocsp_check_all", "-connect", "127.0.0.1:1"], "why": "OCSP stapling and OCSP checks are not implemented in the TLS commands"}
+{"name": "s_client-option-debug", "args": ["s_client", "-debug", "-connect", "127.0.0.1:1"], "why": "-debug dumps every read and write of the socket, which is not implemented"}
+{"name": "s_client-option-nbio_test", "args": ["s_client", "-nbio_test", "-connect", "127.0.0.1:1"], "why": "non-blocking and asynchronous I/O are not implemented: the commands read their socket on a thread of their own"}
+{"name": "s_client-option-state", "args": ["s_client", "-state", "-connect", "127.0.0.1:1"], "why": "-state prints OpenSSL's handshake state names, which the TLS library's state machines do not have"}
+{"name": "s_client-option-keymatexport", "args": ["s_client", "-keymatexport", "x", "-connect", "127.0.0.1:1"], "why": "keying material export is not wired into the commands yet"}
+{"name": "s_client-option-keymatexportlen", "args": ["s_client", "-keymatexportlen", "512", "-connect", "127.0.0.1:1"], "why": "keying material export is not wired into the commands yet"}
+{"name": "s_client-option-security_debug", "args": ["s_client", "-security_debug", "-connect", "127.0.0.1:1"], "why": "the TLS library has no security levels or security callback to report"}
+{"name": "s_client-option-security_debug_verbose", "args": ["s_client", "-security_debug_verbose", "-connect", "127.0.0.1:1"], "why": "the TLS library has no security levels or security callback to report"}
+{"name": "s_client-option-trace", "args": ["s_client", "-trace", "-connect", "127.0.0.1:1"], "why": "-trace prints every message and extension decoded in OpenSSL's words, and oxi-ssl has no such decoder yet; -msg is done"}
+{"name": "s_client-option-adv", "args": ["s_client", "-adv", "-connect", "127.0.0.1:1"], "why": "not implemented yet"}
+{"name": "s_client-option-tlsextdebug", "args": ["s_client", "-tlsextdebug", "-connect", "127.0.0.1:1"], "why": "-tlsextdebug prints each extension in OpenSSL's words, which is not implemented"}
+{"name": "s_client-option-ignore_unexpected_eof", "args": ["s_client", "-ignore_unexpected_eof", "-connect", "127.0.0.1:1"], "why": "not implemented yet"}
+{"name": "s_client-option-serverinfo", "args": ["s_client", "-serverinfo", "x", "-connect", "127.0.0.1:1"], "why": "extra certificates and keys (-xcert, -dcert) and serverinfo extensions are not implemented"}
+{"name": "s_client-option-async", "args": ["s_client", "-async", "-connect", "127.0.0.1:1"], "why": "non-blocking and asynchronous I/O are not implemented: the commands read their socket on a thread of their own"}
+{"name": "s_client-option-nbio", "args": ["s_client", "-nbio", "-connect", "127.0.0.1:1"], "why": "non-blocking and asynchronous I/O are not implemented: the commands read their socket on a thread of their own"}
+{"name": "s_client-option-dtls", "args": ["s_client", "-dtls", "-connect", "127.0.0.1:1"], "why": "DTLS, QUIC and DTLS-SRTP are not implemented: the TLS library runs TLS over a stream"}
+{"name": "s_client-option-quic", "args": ["s_client", "-quic", "-connect", "127.0.0.1:1"], "why": "DTLS, QUIC and DTLS-SRTP are not implemented: the TLS library runs TLS over a stream"}
+{"name": "s_client-option-timeout", "args": ["s_client", "-timeout", "-connect", "127.0.0.1:1"], "why": "DTLS, QUIC and DTLS-SRTP are not implemented: the TLS library runs TLS over a stream"}
+{"name": "s_client-option-mtu", "args": ["s_client", "-mtu", "512", "-connect", "127.0.0.1:1"], "why": "DTLS, QUIC and DTLS-SRTP are not implemented: the TLS library runs TLS over a stream"}
+{"name": "s_client-option-dtls1", "args": ["s_client", "-dtls1", "-connect", "127.0.0.1:1"], "why": "DTLS, QUIC and DTLS-SRTP are not implemented: the TLS library runs TLS over a stream"}
+{"name": "s_client-option-dtls1_2", "args": ["s_client", "-dtls1_2", "-connect", "127.0.0.1:1"], "why": "DTLS, QUIC and DTLS-SRTP are not implemented: the TLS library runs TLS over a stream"}
+{"name": "s_client-option-dtls1_3", "args": ["s_client", "-dtls1_3", "-connect", "127.0.0.1:1"], "why": "DTLS, QUIC and DTLS-SRTP are not implemented: the TLS library runs TLS over a stream"}
+{"name": "s_client-option-nextprotoneg", "args": ["s_client", "-nextprotoneg", "x", "-connect", "127.0.0.1:1"], "why": "NPN is not implemented; -alpn is done"}
+{"name": "s_client-option-enable_server_rpk", "args": ["s_client", "-enable_server_rpk", "-connect", "127.0.0.1:1"], "why": "raw public keys (RFC 7250) are not implemented"}
+{"name": "s_client-option-enable_client_rpk", "args": ["s_client", "-enable_client_rpk", "-connect", "127.0.0.1:1"], "why": "raw public keys (RFC 7250) are not implemented"}
+{"name": "s_client-option-use_srtp", "args": ["s_client", "-use_srtp", "x", "-connect", "127.0.0.1:1"], "why": "DTLS, QUIC and DTLS-SRTP are not implemented: the TLS library runs TLS over a stream"}
+{"name": "s_client-option-ech_config_list", "args": ["s_client", "-ech_config_list", "x", "-connect", "127.0.0.1:1"], "why": "Encrypted ClientHello is not implemented"}
+{"name": "s_client-option-ech_outer_alpn", "args": ["s_client", "-ech_outer_alpn", "x", "-connect", "127.0.0.1:1"], "why": "Encrypted ClientHello is not implemented"}
+{"name": "s_client-option-ech_outer_sni", "args": ["s_client", "-ech_outer_sni", "x", "-connect", "127.0.0.1:1"], "why": "Encrypted ClientHello is not implemented"}
+{"name": "s_client-option-ech_no_outer_sni", "args": ["s_client", "-ech_no_outer_sni", "-connect", "127.0.0.1:1"], "why": "Encrypted ClientHello is not implemented"}
+{"name": "s_client-option-ech_select", "args": ["s_client", "-ech_select", "1", "-connect", "127.0.0.1:1"], "why": "Encrypted ClientHello is not implemented"}
+{"name": "s_client-option-ech_grease", "args": ["s_client", "-ech_grease", "-connect", "127.0.0.1:1"], "why": "Encrypted ClientHello is not implemented"}
+{"name": "s_client-option-ech_grease_suite", "args": ["s_client", "-ech_grease_suite", "x", "-connect", "127.0.0.1:1"], "why": "Encrypted ClientHello is not implemented"}
+{"name": "s_client-option-ech_grease_type", "args": ["s_client", "-ech_grease_type", "1", "-connect", "127.0.0.1:1"], "why": "Encrypted ClientHello is not implemented"}
+{"name": "s_client-option-ech_ignore_cid", "args": ["s_client", "-ech_ignore_cid", "-connect", "127.0.0.1:1"], "why": "Encrypted ClientHello is not implemented"}
+{"name": "s_client-option-srppass", "args": ["s_client", "-srppass", "x", "-connect", "127.0.0.1:1"], "why": "SRP is not implemented"}
+{"name": "s_client-option-srp_lateuser", "args": ["s_client", "-srp_lateuser", "-connect", "127.0.0.1:1"], "why": "SRP is not implemented"}
+{"name": "s_client-option-srp_moregroups", "args": ["s_client", "-srp_moregroups", "-connect", "127.0.0.1:1"], "why": "SRP is not implemented"}
+{"name": "s_client-option-srp_strength", "args": ["s_client", "-srp_strength", "512", "-connect", "127.0.0.1:1"], "why": "SRP is not implemented"}
+{"name": "s_client-option-rand", "args": ["s_client", "-rand", "x", "-connect", "127.0.0.1:1"], "why": "-rand and -writerand are not implemented in the TLS commands"}
+{"name": "s_client-option-writerand", "args": ["s_client", "-writerand", "out.bin", "-connect", "127.0.0.1:1"], "why": "-rand and -writerand are not implemented in the TLS commands"}
+{"name": "s_client-option-bugs", "args": ["s_client", "-bugs", "-connect", "127.0.0.1:1"], "why": "the TLS library has no setting for these SSL_CONF options"}
+{"name": "s_client-option-no_comp", "args": ["s_client", "-no_comp", "-connect", "127.0.0.1:1"], "why": "TLS compression and certificate compression (RFC 8879) are not implemented"}
+{"name": "s_client-option-comp", "args": ["s_client", "-comp", "-connect", "127.0.0.1:1"], "why": "TLS compression and certificate compression (RFC 8879) are not implemented"}
+{"name": "s_client-option-no_tx_cert_comp", "args": ["s_client", "-no_tx_cert_comp", "-connect", "127.0.0.1:1"], "why": "TLS compression and certificate compression (RFC 8879) are not implemented"}
+{"name": "s_client-option-no_rx_cert_comp", "args": ["s_client", "-no_rx_cert_comp", "-connect", "127.0.0.1:1"], "why": "TLS compression and certificate compression (RFC 8879) are not implemented"}
+{"name": "s_client-option-serverpref", "args": ["s_client", "-serverpref", "-connect", "127.0.0.1:1"], "why": "the TLS library has no setting for these SSL_CONF options"}
+{"name": "s_client-option-legacy_renegotiation", "args": ["s_client", "-legacy_renegotiation", "-connect", "127.0.0.1:1"], "why": "renegotiation is refused by the TLS library, which has no settings for it"}
+{"name": "s_client-option-client_renegotiation", "args": ["s_client", "-client_renegotiation", "-connect", "127.0.0.1:1"], "why": "renegotiation is refused by the TLS library, which has no settings for it"}
+{"name": "s_client-option-no_renegotiation", "args": ["s_client", "-no_renegotiation", "-connect", "127.0.0.1:1"], "why": "renegotiation is refused by the TLS library, which has no settings for it"}
+{"name": "s_client-option-legacy_server_connect", "args": ["s_client", "-legacy_server_connect", "-connect", "127.0.0.1:1"], "why": "renegotiation is refused by the TLS library, which has no settings for it"}
+{"name": "s_client-option-no_resumption_on_reneg", "args": ["s_client", "-no_resumption_on_reneg", "-connect", "127.0.0.1:1"], "why": "renegotiation is refused by the TLS library, which has no settings for it"}
+{"name": "s_client-option-no_legacy_server_connect", "args": ["s_client", "-no_legacy_server_connect", "-connect", "127.0.0.1:1"], "why": "renegotiation is refused by the TLS library, which has no settings for it"}
+{"name": "s_client-option-prioritize_chacha", "args": ["s_client", "-prioritize_chacha", "-connect", "127.0.0.1:1"], "why": "the TLS library has no setting for these SSL_CONF options"}
+{"name": "s_client-option-strict", "args": ["s_client", "-strict", "-connect", "127.0.0.1:1"], "why": "the TLS library has no setting for these SSL_CONF options"}
+{"name": "s_client-option-client_sigalgs", "args": ["s_client", "-client_sigalgs", "x", "-connect", "127.0.0.1:1"], "why": "the TLS library has no setting for these SSL_CONF options"}
+{"name": "s_client-option-named_curve", "args": ["s_client", "-named_curve", "x", "-connect", "127.0.0.1:1"], "why": "the TLS library has no setting for these SSL_CONF options"}
+{"name": "s_client-option-record_padding", "args": ["s_client", "-record_padding", "x", "-connect", "127.0.0.1:1"], "why": "max_fragment_length, record padding, pipelining and buffer sizes are not settings of the TLS library"}
+{"name": "s_client-option-debug_broken_protocol", "args": ["s_client", "-debug_broken_protocol", "-connect", "127.0.0.1:1"], "why": "the TLS library has no setting for these SSL_CONF options"}
+{"name": "s_client-option-x509_strict", "args": ["s_client", "-x509_strict", "-connect", "127.0.0.1:1"], "why": "not implemented, as in verify (docs/research/cli-verify.md)"}
+{"name": "s_client-option-suiteB_128_only", "args": ["s_client", "-suiteB_128_only", "-connect", "127.0.0.1:1"], "why": "not implemented, as in verify (docs/research/cli-verify.md)"}
+{"name": "s_client-option-suiteB_128", "args": ["s_client", "-suiteB_128", "-connect", "127.0.0.1:1"], "why": "not implemented, as in verify (docs/research/cli-verify.md)"}
+{"name": "s_client-option-suiteB_192", "args": ["s_client", "-suiteB_192", "-connect", "127.0.0.1:1"], "why": "not implemented, as in verify (docs/research/cli-verify.md)"}
+{"name": "s_client-option-allow_proxy_certs", "args": ["s_client", "-allow_proxy_certs", "-connect", "127.0.0.1:1"], "why": "not implemented, as in verify (docs/research/cli-verify.md)"}
+{"name": "s_client-option-crl_download", "args": ["s_client", "-crl_download", "-connect", "127.0.0.1:1"], "why": "not implemented, as in verify (docs/research/cli-verify.md)"}
+{"name": "s_client-option-chainCAfile", "args": ["s_client", "-chainCAfile", "nonexistent.pem", "-connect", "127.0.0.1:1"], "why": "the separate chain-building and verification stores, and CA names in requests, are not implemented"}
+{"name": "s_client-option-chainCApath", "args": ["s_client", "-chainCApath", ".", "-connect", "127.0.0.1:1"], "why": "the separate chain-building and verification stores, and CA names in requests, are not implemented"}
+{"name": "s_client-option-chainCAstore", "args": ["s_client", "-chainCAstore", "file:nonexistent", "-connect", "127.0.0.1:1"], "why": "the separate chain-building and verification stores, and CA names in requests, are not implemented"}
+{"name": "s_client-option-verifyCAfile", "args": ["s_client", "-verifyCAfile", "nonexistent.pem", "-connect", "127.0.0.1:1"], "why": "the separate chain-building and verification stores, and CA names in requests, are not implemented"}
+{"name": "s_client-option-verifyCApath", "args": ["s_client", "-verifyCApath", ".", "-connect", "127.0.0.1:1"], "why": "the separate chain-building and verification stores, and CA names in requests, are not implemented"}
+{"name": "s_client-option-verifyCAstore", "args": ["s_client", "-verifyCAstore", "file:nonexistent", "-connect", "127.0.0.1:1"], "why": "the separate chain-building and verification stores, and CA names in requests, are not implemented"}
+{"name": "s_client-option-xkey", "args": ["s_client", "-xkey", "nonexistent.pem", "-connect", "127.0.0.1:1"], "why": "extra certificates and keys (-xcert, -dcert) and serverinfo extensions are not implemented"}
+{"name": "s_client-option-xcert", "args": ["s_client", "-xcert", "nonexistent.pem", "-connect", "127.0.0.1:1"], "why": "extra certificates and keys (-xcert, -dcert) and serverinfo extensions are not implemented"}
+{"name": "s_client-option-xchain", "args": ["s_client", "-xchain", "nonexistent.pem", "-connect", "127.0.0.1:1"], "why": "extra certificates and keys (-xcert, -dcert) and serverinfo extensions are not implemented"}
+{"name": "s_client-option-xchain_build", "args": ["s_client", "-xchain_build", "-connect", "127.0.0.1:1"], "why": "extra certificates and keys (-xcert, -dcert) and serverinfo extensions are not implemented"}
+{"name": "s_client-option-xcertform", "args": ["s_client", "-xcertform", "PEM", "-connect", "127.0.0.1:1"], "why": "extra certificates and keys (-xcert, -dcert) and serverinfo extensions are not implemented"}
+{"name": "s_client-option-xkeyform", "args": ["s_client", "-xkeyform", "PEM", "-connect", "127.0.0.1:1"], "why": "extra certificates and keys (-xcert, -dcert) and serverinfo extensions are not implemented"}
+{"name": "s_client-option-provider-path", "args": ["s_client", "-provider-path", "x", "-connect", "127.0.0.1:1"], "why": "the provider options are not implemented"}
+{"name": "s_client-option-provider", "args": ["s_client", "-provider", "x", "-connect", "127.0.0.1:1"], "why": "the provider options are not implemented"}
+{"name": "s_client-option-provparam", "args": ["s_client", "-provparam", "x", "-connect", "127.0.0.1:1"], "why": "the provider options are not implemented"}
+{"name": "s_client-option-propquery", "args": ["s_client", "-propquery", "x", "-connect", "127.0.0.1:1"], "why": "the provider options are not implemented"}
+{"name": "s_server-option-ssl_config", "args": ["s_server", "-ssl_config", "x", "-nocert"], "why": "oxi-ssl reads no OpenSSL configuration file"}
+{"name": "s_server-option-trace", "args": ["s_server", "-trace", "-nocert"], "why": "-trace prints every message and extension decoded in OpenSSL's words, and oxi-ssl has no such decoder yet; -msg is done"}
+{"name": "s_server-option-unix", "args": ["s_server", "-unix", "x", "-nocert"], "why": "the network options beyond -connect and -accept (local address, address family, Unix sockets, proxies, STARTTLS) are not implemented"}
+{"name": "s_server-option-unlink", "args": ["s_server", "-unlink", "-nocert"], "why": "the network options beyond -connect and -accept (local address, address family, Unix sockets, proxies, STARTTLS) are not implemented"}
+{"name": "s_server-option-4", "args": ["s_server", "-4", "-nocert"], "why": "the network options beyond -connect and -accept (local address, address family, Unix sockets, proxies, STARTTLS) are not implemented"}
+{"name": "s_server-option-6", "args": ["s_server", "-6", "-nocert"], "why": "the network options beyond -connect and -accept (local address, address family, Unix sockets, proxies, STARTTLS) are not implemented"}
+{"name": "s_server-option-context", "args": ["s_server", "-context", "x", "-nocert"], "why": "the server's session cache options are not implemented"}
+{"name": "s_server-option-build_chain", "args": ["s_server", "-build_chain", "-nocert"], "why": "the separate chain-building and verification stores, and CA names in requests, are not implemented"}
+{"name": "s_server-option-serverinfo", "args": ["s_server", "-serverinfo", "x", "-nocert"], "why": "extra certificates and keys (-xcert, -dcert) and serverinfo extensions are not implemented"}
+{"name": "s_server-option-dcert", "args": ["s_server", "-dcert", "nonexistent.pem", "-nocert"], "why": "extra certificates and keys (-xcert, -dcert) and serverinfo extensions are not implemented"}
+{"name": "s_server-option-dcertform", "args": ["s_server", "-dcertform", "PEM", "-nocert"], "why": "extra certificates and keys (-xcert, -dcert) and serverinfo extensions are not implemented"}
+{"name": "s_server-option-dcert_chain", "args": ["s_server", "-dcert_chain", "nonexistent.pem", "-nocert"], "why": "extra certificates and keys (-xcert, -dcert) and serverinfo extensions are not implemented"}
+{"name": "s_server-option-dkey", "args": ["s_server", "-dkey", "nonexistent.pem", "-nocert"], "why": "extra certificates and keys (-xcert, -dcert) and serverinfo extensions are not implemented"}
+{"name": "s_server-option-dkeyform", "args": ["s_server", "-dkeyform", "PEM", "-nocert"], "why": "extra certificates and keys (-xcert, -dcert) and serverinfo extensions are not implemented"}
+{"name": "s_server-option-dpass", "args": ["s_server", "-dpass", "x", "-nocert"], "why": "extra certificates and keys (-xcert, -dcert) and serverinfo extensions are not implemented"}
+{"name": "s_server-option-dhparam", "args": ["s_server", "-dhparam", "nonexistent.pem", "-nocert"], "why": "the TLS library runs DHE in the RFC 7919 groups only and reads no DH parameter file"}
+{"name": "s_server-option-nbio_test", "args": ["s_server", "-nbio_test", "-nocert"], "why": "non-blocking and asynchronous I/O are not implemented: the commands read their socket on a thread of their own"}
+{"name": "s_server-option-no_resume_ephemeral", "args": ["s_server", "-no_resume_ephemeral", "-nocert"], "why": "the TLS library has no setting for these SSL_CONF options"}
+{"name": "s_server-option-ignore_unexpected_eof", "args": ["s_server", "-ignore_unexpected_eof", "-nocert"], "why": "not implemented yet"}
+{"name": "s_server-option-tlsextdebug", "args": ["s_server", "-tlsextdebug", "-nocert"], "why": "-tlsextdebug prints each extension in OpenSSL's words, which is not implemented"}
+{"name": "s_server-option-id_prefix", "args": ["s_server", "-id_prefix", "x", "-nocert"], "why": "the server's session cache options are not implemented"}
+{"name": "s_server-option-keymatexport", "args": ["s_server", "-keymatexport", "x", "-nocert"], "why": "keying material export is not wired into the commands yet"}
+{"name": "s_server-option-keymatexportlen", "args": ["s_server", "-keymatexportlen", "512", "-nocert"], "why": "keying material export is not wired into the commands yet"}
+{"name": "s_server-option-crl_download", "args": ["s_server", "-crl_download", "-nocert"], "why": "not implemented, as in verify (docs/research/cli-verify.md)"}
+{"name": "s_server-option-chainCAfile", "args": ["s_server", "-chainCAfile", "nonexistent.pem", "-nocert"], "why": "the separate chain-building and verification stores, and CA names in requests, are not implemented"}
+{"name": "s_server-option-chainCApath", "args": ["s_server", "-chainCApath", ".", "-nocert"], "why": "the separate chain-building and verification stores, and CA names in requests, are not implemented"}
+{"name": "s_server-option-chainCAstore", "args": ["s_server", "-chainCAstore", "file:nonexistent", "-nocert"], "why": "the separate chain-building and verification stores, and CA names in requests, are not implemented"}
+{"name": "s_server-option-verifyCAfile", "args": ["s_server", "-verifyCAfile", "nonexistent.pem", "-nocert"], "why": "the separate chain-building and verification stores, and CA names in requests, are not implemented"}
+{"name": "s_server-option-verifyCApath", "args": ["s_server", "-verifyCApath", ".", "-nocert"], "why": "the separate chain-building and verification stores, and CA names in requests, are not implemented"}
+{"name": "s_server-option-verifyCAstore", "args": ["s_server", "-verifyCAstore", "file:nonexistent", "-nocert"], "why": "the separate chain-building and verification stores, and CA names in requests, are not implemented"}
+{"name": "s_server-option-expected-rpks", "args": ["s_server", "-expected-rpks", "nonexistent.pem", "-nocert"], "why": "raw public keys (RFC 7250) are not implemented"}
+{"name": "s_server-option-no_cache", "args": ["s_server", "-no_cache", "-nocert"], "why": "the server's session cache options are not implemented"}
+{"name": "s_server-option-ext_cache", "args": ["s_server", "-ext_cache", "-nocert"], "why": "the server's session cache options are not implemented"}
+{"name": "s_server-option-status", "args": ["s_server", "-status", "-nocert"], "why": "OCSP stapling and OCSP checks are not implemented in the TLS commands"}
+{"name": "s_server-option-status_all", "args": ["s_server", "-status_all", "-nocert"], "why": "OCSP stapling and OCSP checks are not implemented in the TLS commands"}
+{"name": "s_server-option-status_verbose", "args": ["s_server", "-status_verbose", "-nocert"], "why": "OCSP stapling and OCSP checks are not implemented in the TLS commands"}
+{"name": "s_server-option-status_timeout", "args": ["s_server", "-status_timeout", "1", "-nocert"], "why": "OCSP stapling and OCSP checks are not implemented in the TLS commands"}
+{"name": "s_server-option-status_url", "args": ["s_server", "-status_url", "x", "-nocert"], "why": "OCSP stapling and OCSP checks are not implemented in the TLS commands"}
+{"name": "s_server-option-proxy", "args": ["s_server", "-proxy", "x", "-nocert"], "why": "OCSP stapling and OCSP checks are not implemented in the TLS commands"}
+{"name": "s_server-option-no_proxy", "args": ["s_server", "-no_proxy", "x", "-nocert"], "why": "OCSP stapling and OCSP checks are not implemented in the TLS commands"}
+{"name": "s_server-option-status_file", "args": ["s_server", "-status_file", "nonexistent.pem", "-nocert"], "why": "OCSP stapling and OCSP checks are not implemented in the TLS commands"}
+{"name": "s_server-option-security_debug", "args": ["s_server", "-security_debug", "-nocert"], "why": "the TLS library has no security levels or security callback to report"}
+{"name": "s_server-option-security_debug_verbose", "args": ["s_server", "-security_debug_verbose", "-nocert"], "why": "the TLS library has no security levels or security callback to report"}
+{"name": "s_server-option-debug", "args": ["s_server", "-debug", "-nocert"], "why": "-debug dumps every read and write of the socket, which is not implemented"}
+{"name": "s_server-option-state", "args": ["s_server", "-state", "-nocert"], "why": "-state prints OpenSSL's handshake state names, which the TLS library's state machines do not have"}
+{"name": "s_server-option-async", "args": ["s_server", "-async", "-nocert"], "why": "non-blocking and asynchronous I/O are not implemented: the commands read their socket on a thread of their own"}
+{"name": "s_server-option-max_pipelines", "args": ["s_server", "-max_pipelines", "512", "-nocert"], "why": "max_fragment_length, record padding, pipelining and buffer sizes are not settings of the TLS library"}
+{"name": "s_server-option-nbio", "args": ["s_server", "-nbio", "-nocert"], "why": "non-blocking and asynchronous I/O are not implemented: the commands read their socket on a thread of their own"}
+{"name": "s_server-option-timeout", "args": ["s_server", "-timeout", "-nocert"], "why": "DTLS, QUIC and DTLS-SRTP are not implemented: the TLS library runs TLS over a stream"}
+{"name": "s_server-option-mtu", "args": ["s_server", "-mtu", "512", "-nocert"], "why": "DTLS, QUIC and DTLS-SRTP are not implemented: the TLS library runs TLS over a stream"}
+{"name": "s_server-option-read_buf", "args": ["s_server", "-read_buf", "512", "-nocert"], "why": "max_fragment_length, record padding, pipelining and buffer sizes are not settings of the TLS library"}
+{"name": "s_server-option-split_send_frag", "args": ["s_server", "-split_send_frag", "512", "-nocert"], "why": "max_fragment_length, record padding, pipelining and buffer sizes are not settings of the TLS library"}
+{"name": "s_server-option-max_send_frag", "args": ["s_server", "-max_send_frag", "512", "-nocert"], "why": "max_fragment_length, record padding, pipelining and buffer sizes are not settings of the TLS library"}
+{"name": "s_server-option-psk_session", "args": ["s_server", "-psk_session", "nonexistent.pem", "-nocert"], "why": "a PSK given as a session file is not implemented; -psk is done"}
+{"name": "s_server-option-srpvfile", "args": ["s_server", "-srpvfile", "nonexistent.pem", "-nocert"], "why": "SRP is not implemented"}
+{"name": "s_server-option-srpuserseed", "args": ["s_server", "-srpuserseed", "x", "-nocert"], "why": "SRP is not implemented"}
+{"name": "s_server-option-recv_max_early_data", "args": ["s_server", "-recv_max_early_data", "1", "-nocert"], "why": "the TLS library's server takes one 0-RTT limit, -max_early_data"}
+{"name": "s_server-option-http_server_binmode", "args": ["s_server", "-http_server_binmode", "-nocert"], "why": "with -WWW and -HTTP, which are pending"}
+{"name": "s_server-option-no_ca_names", "args": ["s_server", "-no_ca_names", "-nocert"], "why": "the TLS library has no setting for these SSL_CONF options"}
+{"name": "s_server-option-dtls", "args": ["s_server", "-dtls", "-nocert"], "why": "DTLS, QUIC and DTLS-SRTP are not implemented: the TLS library runs TLS over a stream"}
+{"name": "s_server-option-listen", "args": ["s_server", "-listen", "-nocert"], "why": "DTLS, QUIC and DTLS-SRTP are not implemented: the TLS library runs TLS over a stream"}
+{"name": "s_server-option-dtls1", "args": ["s_server", "-dtls1", "-nocert"], "why": "DTLS, QUIC and DTLS-SRTP are not implemented: the TLS library runs TLS over a stream"}
+{"name": "s_server-option-dtls1_2", "args": ["s_server", "-dtls1_2", "-nocert"], "why": "DTLS, QUIC and DTLS-SRTP are not implemented: the TLS library runs TLS over a stream"}
+{"name": "s_server-option-dtls1_3", "args": ["s_server", "-dtls1_3", "-nocert"], "why": "DTLS, QUIC and DTLS-SRTP are not implemented: the TLS library runs TLS over a stream"}
+{"name": "s_server-option-use_srtp", "args": ["s_server", "-use_srtp", "x", "-nocert"], "why": "DTLS, QUIC and DTLS-SRTP are not implemented: the TLS library runs TLS over a stream"}
+{"name": "s_server-option-no_dhe", "args": ["s_server", "-no_dhe", "-nocert"], "why": "the TLS library has no setting for these SSL_CONF options"}
+{"name": "s_server-option-nextprotoneg", "args": ["s_server", "-nextprotoneg", "x", "-nocert"], "why": "NPN is not implemented; -alpn is done"}
+{"name": "s_server-option-ech_key", "args": ["s_server", "-ech_key", "x", "-nocert"], "why": "Encrypted ClientHello is not implemented"}
+{"name": "s_server-option-ech_dir", "args": ["s_server", "-ech_dir", "x", "-nocert"], "why": "Encrypted ClientHello is not implemented"}
+{"name": "s_server-option-ech_noretry_dir", "args": ["s_server", "-ech_noretry_dir", "x", "-nocert"], "why": "Encrypted ClientHello is not implemented"}
+{"name": "s_server-option-ech_trialdecrypt", "args": ["s_server", "-ech_trialdecrypt", "-nocert"], "why": "Encrypted ClientHello is not implemented"}
+{"name": "s_server-option-ech_greaseretries", "args": ["s_server", "-ech_greaseretries", "-nocert"], "why": "Encrypted ClientHello is not implemented"}
+{"name": "s_server-option-enable_server_rpk", "args": ["s_server", "-enable_server_rpk", "-nocert"], "why": "raw public keys (RFC 7250) are not implemented"}
+{"name": "s_server-option-enable_client_rpk", "args": ["s_server", "-enable_client_rpk", "-nocert"], "why": "raw public keys (RFC 7250) are not implemented"}
+{"name": "s_server-option-rand", "args": ["s_server", "-rand", "x", "-nocert"], "why": "-rand and -writerand are not implemented in the TLS commands"}
+{"name": "s_server-option-writerand", "args": ["s_server", "-writerand", "out.bin", "-nocert"], "why": "-rand and -writerand are not implemented in the TLS commands"}
+{"name": "s_server-option-bugs", "args": ["s_server", "-bugs", "-nocert"], "why": "the TLS library has no setting for these SSL_CONF options"}
+{"name": "s_server-option-no_comp", "args": ["s_server", "-no_comp", "-nocert"], "why": "TLS compression and certificate compression (RFC 8879) are not implemented"}
+{"name": "s_server-option-comp", "args": ["s_server", "-comp", "-nocert"], "why": "TLS compression and certificate compression (RFC 8879) are not implemented"}
+{"name": "s_server-option-no_tx_cert_comp", "args": ["s_server", "-no_tx_cert_comp", "-nocert"], "why": "TLS compression and certificate compression (RFC 8879) are not implemented"}
+{"name": "s_server-option-no_rx_cert_comp", "args": ["s_server", "-no_rx_cert_comp", "-nocert"], "why": "TLS compression and certificate compression (RFC 8879) are not implemented"}
+{"name": "s_server-option-serverpref", "args": ["s_server", "-serverpref", "-nocert"], "why": "the TLS library has no setting for these SSL_CONF options"}
+{"name": "s_server-option-legacy_renegotiation", "args": ["s_server", "-legacy_renegotiation", "-nocert"], "why": "renegotiation is refused by the TLS library, which has no settings for it"}
+{"name": "s_server-option-client_renegotiation", "args": ["s_server", "-client_renegotiation", "-nocert"], "why": "renegotiation is refused by the TLS library, which has no settings for it"}
+{"name": "s_server-option-no_renegotiation", "args": ["s_server", "-no_renegotiation", "-nocert"], "why": "renegotiation is refused by the TLS library, which has no settings for it"}
+{"name": "s_server-option-legacy_server_connect", "args": ["s_server", "-legacy_server_connect", "-nocert"], "why": "renegotiation is refused by the TLS library, which has no settings for it"}
+{"name": "s_server-option-no_resumption_on_reneg", "args": ["s_server", "-no_resumption_on_reneg", "-nocert"], "why": "renegotiation is refused by the TLS library, which has no settings for it"}
+{"name": "s_server-option-no_legacy_server_connect", "args": ["s_server", "-no_legacy_server_connect", "-nocert"], "why": "renegotiation is refused by the TLS library, which has no settings for it"}
+{"name": "s_server-option-prioritize_chacha", "args": ["s_server", "-prioritize_chacha", "-nocert"], "why": "the TLS library has no setting for these SSL_CONF options"}
+{"name": "s_server-option-strict", "args": ["s_server", "-strict", "-nocert"], "why": "the TLS library has no setting for these SSL_CONF options"}
+{"name": "s_server-option-client_sigalgs", "args": ["s_server", "-client_sigalgs", "x", "-nocert"], "why": "the TLS library has no setting for these SSL_CONF options"}
+{"name": "s_server-option-named_curve", "args": ["s_server", "-named_curve", "x", "-nocert"], "why": "the TLS library has no setting for these SSL_CONF options"}
+{"name": "s_server-option-record_padding", "args": ["s_server", "-record_padding", "x", "-nocert"], "why": "max_fragment_length, record padding, pipelining and buffer sizes are not settings of the TLS library"}
+{"name": "s_server-option-debug_broken_protocol", "args": ["s_server", "-debug_broken_protocol", "-nocert"], "why": "the TLS library has no setting for these SSL_CONF options"}
+{"name": "s_server-option-x509_strict", "args": ["s_server", "-x509_strict", "-nocert"], "why": "not implemented, as in verify (docs/research/cli-verify.md)"}
+{"name": "s_server-option-suiteB_128_only", "args": ["s_server", "-suiteB_128_only", "-nocert"], "why": "not implemented, as in verify (docs/research/cli-verify.md)"}
+{"name": "s_server-option-suiteB_128", "args": ["s_server", "-suiteB_128", "-nocert"], "why": "not implemented, as in verify (docs/research/cli-verify.md)"}
+{"name": "s_server-option-suiteB_192", "args": ["s_server", "-suiteB_192", "-nocert"], "why": "not implemented, as in verify (docs/research/cli-verify.md)"}
+{"name": "s_server-option-allow_proxy_certs", "args": ["s_server", "-allow_proxy_certs", "-nocert"], "why": "not implemented, as in verify (docs/research/cli-verify.md)"}
+{"name": "s_server-option-xkey", "args": ["s_server", "-xkey", "nonexistent.pem", "-nocert"], "why": "extra certificates and keys (-xcert, -dcert) and serverinfo extensions are not implemented"}
+{"name": "s_server-option-xcert", "args": ["s_server", "-xcert", "nonexistent.pem", "-nocert"], "why": "extra certificates and keys (-xcert, -dcert) and serverinfo extensions are not implemented"}
+{"name": "s_server-option-xchain", "args": ["s_server", "-xchain", "nonexistent.pem", "-nocert"], "why": "extra certificates and keys (-xcert, -dcert) and serverinfo extensions are not implemented"}
+{"name": "s_server-option-xchain_build", "args": ["s_server", "-xchain_build", "-nocert"], "why": "extra certificates and keys (-xcert, -dcert) and serverinfo extensions are not implemented"}
+{"name": "s_server-option-xcertform", "args": ["s_server", "-xcertform", "PEM", "-nocert"], "why": "extra certificates and keys (-xcert, -dcert) and serverinfo extensions are not implemented"}
+{"name": "s_server-option-xkeyform", "args": ["s_server", "-xkeyform", "PEM", "-nocert"], "why": "extra certificates and keys (-xcert, -dcert) and serverinfo extensions are not implemented"}
+{"name": "s_server-option-provider-path", "args": ["s_server", "-provider-path", "x", "-nocert"], "why": "the provider options are not implemented"}
+{"name": "s_server-option-provider", "args": ["s_server", "-provider", "x", "-nocert"], "why": "the provider options are not implemented"}
+{"name": "s_server-option-provparam", "args": ["s_server", "-provparam", "x", "-nocert"], "why": "the provider options are not implemented"}
+{"name": "s_server-option-propquery", "args": ["s_server", "-propquery", "x", "-nocert"], "why": "the provider options are not implemented"}
