@@ -4,12 +4,14 @@
 //! `-crl_check` runs of the path-validation fixtures.
 //!
 //! Each run's options are mapped onto [`VerifyOptions`], its `-CRLfile`
-//! CRLs added to the store before `-CAfile` and `-CApath` are read (the
-//! order `openssl verify` ranks them in), and [`verify_report`] under
-//! [`Continuation::Verify`] gives every error `openssl verify` prints, in
-//! order. The whole sequence of `(error, depth)` must match each oracle's,
-//! and every error text 4.1.1's, but for the runs `DIFFERENCES` lists with
-//! the rule behind oxi-ssl's answer.
+//! CRLs added to the store before `-CAfile`, `-CAstore` and `-CApath` are
+//! read (the order `openssl verify` ranks them in), and
+//! [`verify_report_with_lookups`] under [`Continuation::Verify`] gives
+//! every error `openssl verify` prints, in order, for each target in turn,
+//! all of them against one store and one record of the files opened, as
+//! one command verifies them. The whole sequence of `(error, depth)` must
+//! match each oracle's, and every error text 4.1.1's, but for the runs
+//! `DIFFERENCES` lists with the rule behind oxi-ssl's answer.
 
 #![forbid(unsafe_code)]
 
@@ -18,8 +20,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use oxi_ssl::x509::{
-    Certificate, Continuation, CrlCheck, Purpose, ReferenceIdentity, TrustStore, VerifyEvent,
-    VerifyOptions, date_time_from_unix, verify, verify_report,
+    Certificate, Continuation, CrlCheck, Lookups, NoRevocation, Purpose, ReferenceIdentity,
+    TrustStore, VerifyEvent, VerifyOptions, date_time_from_unix, verify, verify_report,
+    verify_report_with_lookups,
 };
 use oxi_ssl_conformance::kat::vectors_dir;
 
@@ -233,23 +236,28 @@ fn certificates(path: &Path) -> Vec<Certificate> {
 }
 
 /// What one run verifies, from `openssl verify` arguments run in the case
-/// folder `dir`: the target, the intermediates, the store and the options;
-/// `None` when the `-CAfile` does not load, as both oracles refuse one
-/// holding a CRL block that does not decode.
+/// folder `dir`: the targets, in order, the intermediates, the store and
+/// the options; `None` when the `-CAfile` does not load, as both oracles
+/// refuse one holding a CRL block that does not decode.
 fn inputs(
     dir: &Path,
     args: &[String],
-) -> Option<(Certificate, Vec<Certificate>, TrustStore, VerifyOptions)> {
+) -> Option<(
+    Vec<Certificate>,
+    Vec<Certificate>,
+    TrustStore,
+    VerifyOptions,
+)> {
     let mut store = TrustStore::new();
     let mut intermediates = Vec::new();
     let mut options = VerifyOptions::new(date_time_from_unix(0).expect("epoch"));
-    let mut target = None;
+    let mut targets = Vec::new();
     let mut stores = Vec::new();
     let mut iter = args.iter();
     while let Some(arg) = iter.next() {
         let mut value = || iter.next().cloned().unwrap_or_default();
         match arg.as_str() {
-            "-CAfile" | "-CApath" => stores.push((arg.clone(), value())),
+            "-CAfile" | "-CAstore" | "-CApath" => stores.push((arg.clone(), value())),
             "-CRLfile" => {
                 let path = dir.join(value());
                 let bytes = fs::read(&path).expect("CRL file");
@@ -278,12 +286,13 @@ fn inputs(
             "-ignore_critical" => options.ignore_critical = true,
             "-explicit_policy" => options.explicit_policy = true,
             "-policy_check" | "-no-CApath" | "-no-CAstore" | "-no-CAfile" => {}
-            file if !file.starts_with('-') => target = Some(dir.join(file)),
+            file if !file.starts_with('-') => targets.push(dir.join(file)),
             other => panic!("option {other} has no mapping"),
         }
     }
+    stores.sort_by_key(|(option, _)| option == "-CApath");
     for (option, value) in stores {
-        if option == "-CAfile" {
+        if option == "-CAfile" || option == "-CAstore" {
             store.add_ca_file(dir.join(&value)).ok()?;
         } else {
             // A CRL file that does not read leaves its issuer with no CRL;
@@ -291,32 +300,53 @@ fn inputs(
             let _ = store.add_ca_path(dir.join(&value));
         }
     }
-    let target = certificates(&target.expect("target")).remove(0);
-    Some((target, intermediates, store, options))
+    let targets = targets
+        .iter()
+        .map(|target| certificates(target).remove(0))
+        .collect();
+    Some((targets, intermediates, store, options))
 }
 
 /// oxi-ssl's errors on one run, in the case folder `dir`, under
-/// `continuation`, and whether `verify` accepts: no errors and no
-/// acceptance when the store does not load, as the oracles' load failure
-/// is recorded.
+/// `continuation`, every target's in turn, and whether `verify` accepts
+/// them all: no errors and no acceptance when the store does not load, as
+/// the oracles' load failure is recorded. One target's verdict is also
+/// checked against [`verify`]'s.
 fn oxi(dir: &Path, args: &[String], continuation: Continuation) -> (Vec<ErrorLine>, bool) {
-    let Some((target, intermediates, store, options)) = inputs(dir, args) else {
+    let Some((targets, intermediates, store, options)) = inputs(dir, args) else {
         return (Vec::new(), false);
     };
-    let report = verify_report(&target, &intermediates, &store, &options, continuation);
-    let errors = report
-        .events()
-        .iter()
-        .filter_map(|event| match event {
+    let mut lookups = Lookups::new();
+    let mut errors = Vec::new();
+    let mut ok = true;
+    for target in &targets {
+        let report = verify_report_with_lookups(
+            target,
+            &intermediates,
+            &store,
+            &options,
+            &NoRevocation,
+            continuation,
+            &mut lookups,
+        );
+        errors.extend(report.events().iter().filter_map(|event| match event {
             VerifyEvent::Failed(error) => Some((
                 error.code(),
                 u32::try_from(error.depth()).expect("depth"),
                 error.text().to_string(),
             )),
             VerifyEvent::Passed(_) => None,
-        })
-        .collect();
-    let ok = verify(&target, &intermediates, &store, &options).is_ok();
+        }));
+        ok &= report.result().is_ok();
+    }
+    if let [target] = targets.as_slice() {
+        assert_eq!(
+            verify(target, &intermediates, &store, &options).is_ok(),
+            ok,
+            "{}: verify and verify_report_with_lookups disagree",
+            dir.display()
+        );
+    }
     (errors, ok)
 }
 
@@ -498,10 +528,10 @@ fn a_crl_issuer_s_failed_path_reports_its_own_errors() {
                         theirs.push((std::mem::take(&mut pending), error));
                     }
                 }
-                let (target, intermediates, store, options) =
+                let (targets, intermediates, store, options) =
                     inputs(&dir, &args).expect("the store loads");
                 let report = verify_report(
-                    &target,
+                    &targets[0],
                     &intermediates,
                     &store,
                     &options,

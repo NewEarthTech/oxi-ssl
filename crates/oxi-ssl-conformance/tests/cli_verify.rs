@@ -234,8 +234,14 @@ fn is_stack_line(line: &str) -> bool {
 /// Runs `verify ARGS` in `dir` with stdin empty, as the oracles run with
 /// no configuration file.
 fn verify(binary: &Path, dir: &Path, args: &[String]) -> Printed {
+    run(binary, "verify", dir, args)
+}
+
+/// Runs `COMMAND ARGS` in `dir` with stdin empty, as the oracles run with
+/// no configuration file.
+fn run(binary: &Path, command: &str, dir: &Path, args: &[String]) -> Printed {
     let output = Command::new(binary)
-        .arg("verify")
+        .arg(command)
         .args(args)
         .current_dir(dir)
         .env("OPENSSL_CONF", "/dev/null")
@@ -718,4 +724,41 @@ fn verify_prints_as_the_oracles_do() {
         unexplained.len()
     );
     assert!(stale.is_empty(), "entries that no longer differ: {stale:?}");
+}
+
+/// `crl -verify` looks the CRL's issuer up in `-CApath` as both oracles
+/// do, under its own name hash: X filed there verifies the CRL, and X
+/// filed only in int's file is not found, the lookup opening X's hash
+/// alone (`x509-crl/revocation/capath-hash/crl-verify-x*`).
+#[test]
+fn crl_verify_looks_the_issuer_up_as_the_oracles_do() {
+    let oracles = oracles();
+    if oracles.is_empty() {
+        eprintln!("SKIP cli_verify crl -verify: no oracle in OXI_SSL_ORACLES");
+        return;
+    }
+    let binary = oxi_ssl();
+    let args: Vec<String> = [
+        "-in",
+        "a.crl.pem",
+        "-noout",
+        "-verify",
+        "-CApath",
+        "capath",
+        "-no-CAfile",
+        "-no-CAstore",
+    ]
+    .map(String::from)
+    .to_vec();
+    for (case, verified) in [("crl-verify-x", true), ("crl-verify-x-misfiled", false)] {
+        let dir = vectors_dir()
+            .join("oracle/4.1.1/x509-crl/revocation/capath-hash")
+            .join(case);
+        let ours = run(binary, "crl", &dir, &args);
+        assert_eq!(ours.status == Some(0), verified, "{case}: {}", ours.show());
+        for oracle in &oracles {
+            let theirs = run(&oracle.path, "crl", &dir, &args);
+            assert_eq!(ours, theirs, "{case}: {}", release(oracle));
+        }
+    }
 }
