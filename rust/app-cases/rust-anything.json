@@ -355,6 +355,15 @@
     "dgst-abbreviated-option": [
       "stderr"
     ],
+    "dgst-as-ml-dsa-mu": [
+      "stderr"
+    ],
+    "dgst-cshake128-hmac": [
+      "stderr"
+    ],
+    "dgst-cshake128-sign-ec": [
+      "stderr"
+    ],
     "dgst-double-dash-ends-options": [
       "stderr"
     ],
@@ -494,6 +503,30 @@
       "stderr"
     ],
     "dgst-macopt-needs-value": [
+      "stderr"
+    ],
+    "dgst-ml-dsa-mu": [
+      "stderr"
+    ],
+    "dgst-ml-dsa-mu-empty": [
+      "stderr"
+    ],
+    "dgst-ml-dsa-mu-files": [
+      "stderr"
+    ],
+    "dgst-ml-dsa-mu-hmac": [
+      "stderr"
+    ],
+    "dgst-ml-dsa-mu-sign-ml-dsa": [
+      "stderr"
+    ],
+    "dgst-ml-dsa-mu-xoflen": [
+      "stderr"
+    ],
+    "dgst-null-sign-ec": [
+      "stderr"
+    ],
+    "dgst-null-xoflen": [
       "stderr"
     ],
     "dgst-options-stop-at-first-file": [
@@ -6725,6 +6758,30 @@
     "dgst-sign-slh-dsa-shake-256f",
     "dgst-verify-slh-dsa-shake-256f",
     "dgst-verify-ed448",
+    "dgst-null",
+    "dgst-null-file",
+    "dgst-null-coreutils",
+    "dgst-null-hmac",
+    "dgst-null-xoflen",
+    "dgst-null-sign-ec",
+    "dgst-cshake128",
+    "dgst-cshake128-as-cshake128",
+    "dgst-cshake256",
+    "dgst-cshake256-xoflen-5",
+    "dgst-cshake128-hmac",
+    "dgst-cshake128-sign-ec",
+    "dgst-keccak-kmac-128",
+    "dgst-keccak-kmac-128-as-cshake-keccak-128",
+    "dgst-keccak-kmac256-xoflen-7-colons",
+    "dgst-ml-dsa-mu",
+    "dgst-ml-dsa-mu-empty",
+    "dgst-ml-dsa-mu-files",
+    "dgst-ml-dsa-mu-hmac",
+    "dgst-ml-dsa-mu-xoflen",
+    "dgst-ml-dsa-mu-sign-ml-dsa",
+    "dgst-as-null",
+    "dgst-as-cshake-256",
+    "dgst-as-ml-dsa-mu",
     "pkeyutl-ec-nonce-type-without-digest",
     "pkeyutl-ec-digest-nonce-type",
     "pkeyutl-ec-digest-wrong-length",
@@ -7192,6 +7249,45 @@
     "list-public-key-algorithms-select-dhpublicnumber",
     "list-kem-algorithms-select-dh",
     "list-signature-algorithms-select-dh",
+    "list-mac-algorithms",
+    "list-mac-algorithms-select-kmac128",
+    "list-mac-algorithms-select-gmac-oid",
+    "list-mac-algorithms-select-bogus",
+    "list-kdf-algorithms",
+    "list-kdf-algorithms-select-x942kdf",
+    "list-kdf-algorithms-select-id-scrypt",
+    "list-kdf-algorithms-select-hkdf-sha384",
+    "list-kdf-and-mac-select-cmac",
+    "list-key-exchange-x25519",
+    "list-key-exchange-dh-alias",
+    "list-key-exchange-ecdh",
+    "list-key-exchange-bogus",
+    "list-kem-algorithms-rsa",
+    "list-kem-x25519mlkem768",
+    "list-kem-secp256r1mlkem768",
+    "list-kem-secp384r1mlkem1024",
+    "list-signature-rsa-sha256",
+    "list-signature-sha512-224-with-rsa",
+    "list-signature-rsa-sha3-512",
+    "list-signature-ripemd160-with-rsa",
+    "list-signature-ed25519ph",
+    "list-signature-ed25519ctx",
+    "list-signature-ed448ph",
+    "list-signature-ecdsa-with-sha384",
+    "list-signature-ecdsa-sha3-256",
+    "list-cipher-aes-128-gcm",
+    "list-cipher-id-aes128-ccm",
+    "list-cipher-id-aes256-wrap-pad",
+    "list-cipher-aes128-wrap-inv",
+    "list-cipher-aes-128-xts",
+    "list-cipher-aes-128-ofb",
+    "list-cipher-aes-256-cfb1",
+    "list-cipher-aes-128-siv",
+    "list-cipher-aes-256-gcm-siv",
+    "list-cipher-aria-192-ccm",
+    "list-cipher-camellia-128-cbc-cts",
+    "list-cipher-chacha20-poly1305",
+    "list-tls1-2-alone",
     "s-client-unknown-option",
     "s-client-extra-parameter",
     "s-client-port-zero",

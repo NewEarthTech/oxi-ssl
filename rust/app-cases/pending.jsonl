@@ -31,6 +31,12 @@
 {"name": "list-signature-algorithms", "args": ["list", "-signature-algorithms"], "why": "lists algorithms or commands oxi-ssl does not implement"}
 {"name": "list-kem-algorithms", "args": ["list", "-kem-algorithms"], "why": "lists algorithms or commands oxi-ssl does not implement"}
 {"name": "list-kem-x25519", "args": ["list", "-kem-algorithms", "-select", "X25519"], "why": "the oracle lists DHKEM for X25519, X448, and EC, which oxi-ssl does not implement"}
+{"name": "list-kem-x448", "args": ["list", "-kem-algorithms", "-select", "X448"], "why": "the oracle lists DHKEM for X25519, X448, and EC, which oxi-ssl does not implement"}
+{"name": "list-key-exchange-algorithms", "args": ["list", "-key-exchange-algorithms"], "why": "the oracle also lists TLS1-PRF, HKDF and SCRYPT as key exchanges; oxi-ssl runs them as KDFs (kdf), not through pkeyutl -derive"}
+{"name": "list-tls-groups", "args": ["list", "-tls-groups"], "why": "the oracle also lists the brainpool and SM2 groups, which oxi-ssl does not implement, and the FFDHE groups, which oxi-ssl's TLS 1.3 does not run yet"}
+{"name": "list-all-tls-groups", "args": ["list", "-all-tls-groups"], "why": "the oracle also lists the brainpool and SM2 groups, which oxi-ssl does not implement, and the FFDHE groups, which oxi-ssl's TLS 1.3 does not run yet"}
+{"name": "list-all-tls-groups-tls1-3", "args": ["list", "-all-tls-groups", "-tls1_3"], "why": "the oracle also lists the brainpool and SM2 groups, which oxi-ssl does not implement, and the FFDHE groups, which oxi-ssl's TLS 1.3 does not run yet"}
+{"name": "list-tls-groups-tls1-2", "args": ["list", "-tls-groups", "-tls1_2"], "why": "the oracle also lists the brainpool curves for TLS 1.2, which oxi-ssl does not implement"}
 {"name": "list-commands-and-digest-commands", "args": ["list", "-commands", "-digest-commands"], "why": "lists algorithms or commands oxi-ssl does not implement"}
 {"name": "genpkey-paramfile", "args": ["genpkey", "-genparam", "-algorithm", "EC", "-pkeyopt", "group:P-256"], "why": "parameter generation is not implemented"}
 {"name": "genpkey-ec-explicit", "args": ["genpkey", "-algorithm", "EC", "-pkeyopt", "group:P-256", "-pkeyopt", "ec_param_enc:explicit"], "why": "explicit curve parameters are not implemented"}
@@ -73,7 +79,6 @@
 {"name": "genpkey-rsa-primes-3", "args": ["genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_primes:3"], "why": "oxi-ssl makes and reads two-prime RSA keys only"}
 {"name": "pkeyutl-rsa-encrypt", "args": ["pkeyutl", "-encrypt", "-pubin", "-inkey", "keys/RSA.pub", "-in", "keys/msg.txt"], "why": "-encrypt and -decrypt are not implemented: RSA encryption (OAEP and PKCS#1 v1.5) is not in the library yet"}
 {"name": "pkeyutl-rsa-encap", "args": ["pkeyutl", "-encap", "-pubin", "-inkey", "keys/RSA.pub", "-secret", "ss.bin"], "why": "RSA encapsulation (RSASVE) is not implemented"}
-{"name": "list-kem-algorithms-rsa", "args": ["list", "-kem-algorithms", "-select", "RSA"], "why": "the oracle lists RSA as a KEM for RSASVE, which oxi-ssl does not implement"}
 {"name": "pkeyutl-pkeyopt-passin", "args": ["pkeyutl", "-sign", "-inkey", "keys/ED25519.pem", "-in", "keys/msg.txt", "-pkeyopt_passin", "x:pass:y"], "why": "the option is not implemented"}
 {"name": "pkeyutl-rsa-verifyrecover", "args": ["pkeyutl", "-verifyrecover", "-pubin", "-inkey", "keys/RSA.pub", "-in", "keys/RSA.sig"], "why": "the option is not implemented"}
 {"name": "enc-help", "args": ["enc", "-help"], "why": "the option table lists options oxi-ssl does not implement yet"}

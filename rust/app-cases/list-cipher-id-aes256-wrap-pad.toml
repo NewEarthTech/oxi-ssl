@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["list", "-cipher-algorithms", "-select", "id-aes256-wrap-pad"]
+status.code = 0
+fs.sandbox = true

@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["list", "-mac-algorithms", "-kdf-algorithms", "-select", "CMAC"]
+status.code = 0
+fs.sandbox = true
