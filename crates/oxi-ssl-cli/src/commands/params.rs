@@ -11,8 +11,10 @@
 //!   before it is an error;
 //! - a number: decimal digits, or hex digits after `0x` or `0X` or after a
 //!   `hex` name, read up to the first other character, as the oracle reads
-//!   `16x` as 16. A sign, a space first, or no digit at all is an error,
-//!   and so is a number too wide for the parameter.
+//!   `16x` as 16. A space first, `+`, or no digit at all is an error, and
+//!   so is a number too wide for the parameter; `-` is an error for an
+//!   unsigned parameter, and a signed one reads -1 as 0, as the oracle
+//!   does.
 //!
 //! A name the algorithm does not list gives `Parameter unknown 'TEXT'`; a
 //! value that does not read gives `Parameter error 'TEXT'`, both with the
@@ -123,7 +125,9 @@ pub fn from_text(text: &[u8], settable: &[Settable]) -> Result<Param, TextError>
             if !(-half..half).contains(&value) {
                 return Err(TextError::Malformed);
             }
-            Value::Number(value)
+            // The oracle reads -1, however it is written, as 0: `use-l:-1`
+            // turns [L] off and `xof:-1` asks for no XOF.
+            Value::Number(if value == -1 { 0 } else { value })
         }
     };
     Ok(Param { name, value })
@@ -462,6 +466,11 @@ impl Given {
     pub fn has(&self, name: &str) -> bool {
         self.get(name).is_some()
     }
+
+    /// Whether no parameter was given, so the algorithm sets none.
+    pub fn is_empty(&self) -> bool {
+        self.params.is_empty()
+    }
 }
 
 #[cfg(test)]
@@ -504,6 +513,16 @@ mod tests {
         assert_eq!(read("use-l:2147483648"), Err(TextError::Malformed));
         assert_eq!(read("use-l:-2147483648"), Ok(Value::Number(-2_147_483_648)));
         assert_eq!(read("use-l:--1"), Err(TextError::Malformed));
+        for minus_one in [
+            "use-l:-1",
+            "use-l:-0x1",
+            "hexuse-l:-1",
+            "use-l:-01",
+            "use-l:-1x",
+        ] {
+            assert_eq!(read(minus_one), Ok(Value::Number(0)), "{minus_one}");
+        }
+        assert_eq!(read("use-l:-2"), Ok(Value::Number(-2)));
     }
 
     #[test]

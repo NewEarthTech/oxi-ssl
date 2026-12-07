@@ -12,9 +12,11 @@
 //!
 //! GMAC with no IV draws a random one, as the oracle does.
 //!
-//! Not here: CMAC over Triple DES, whose 8-byte block the CMAC of
-//! oxi-ssl-symm does not take, and the provider options other than
-//! `-provider default`, `-provider-path` and `-provparam`.
+//! CMAC runs over the CBC ciphers `enc` knows: AES, ARIA and Camellia, and
+//! Triple DES with three keys or two, over its 8-byte blocks.
+//!
+//! Not here: the provider options other than `-provider default`,
+//! `-provider-path` and `-provparam`.
 
 use std::io::Read;
 
@@ -25,7 +27,9 @@ use oxi_ssl::hash::{
     SipHash,
 };
 use oxi_ssl::rand::{Rng, SystemRng};
-use oxi_ssl::symm::{Aes, AesGcm, Aria, BlockCipher, Camellia, Cmac, Poly1305};
+use oxi_ssl::symm::{
+    Aes, AesGcm, Aria, BlockCipher, Camellia, Cmac, Cmac64, DesEde, DesEde3, Poly1305,
+};
 use zeroize::Zeroizing;
 
 use super::enc::cipher::{Family, Lookup, Mode};
@@ -357,8 +361,7 @@ impl Cipher {
     fn cbc(name: &[u8]) -> Option<Self> {
         match Lookup::find(name) {
             Lookup::Cipher(cipher)
-                if cipher.mode == Mode::Cbc
-                    && matches!(cipher.family, Family::Aes | Family::Aria | Family::Camellia) =>
+                if cipher.mode == Mode::Cbc && cipher.family != Family::ChaCha20 =>
             {
                 Some(Self {
                     family: cipher.family,
@@ -391,6 +394,15 @@ impl Cipher {
         GCM.iter()
             .find(|(known, _, _)| known.as_bytes().eq_ignore_ascii_case(name))
             .map(|&(_, family, key_len)| Self { family, key_len })
+    }
+
+    /// CMAC under `key`, which must be the cipher's length.
+    fn cmac(self, key: &[u8]) -> Option<Box<dyn Running>> {
+        match self.family {
+            Family::DesEde3 => Some(Box::new(Cmac64::new(DesEde3::new(key.try_into().ok()?)))),
+            Family::DesEde => Some(Box::new(Cmac64::new(DesEde::new(key.try_into().ok()?)))),
+            _ => Some(self.expand(key)?.cmac()),
+        }
     }
 
     /// The expanded key, for a key of the cipher's length.
@@ -583,7 +595,7 @@ impl Setup {
         let size = usize::try_from(self.size).ok()?;
         Some(match self.start.as_ref()? {
             Start::Hmac(algorithm, key) => hmac(*algorithm, key)?,
-            Start::Cmac(cipher, key) => cipher.expand(key)?.cmac(),
+            Start::Cmac(cipher, key) => cipher.cmac(key)?,
             Start::Gmac(cipher, key, iv) => {
                 let iv = match iv {
                     Some(iv) => iv.clone(),
@@ -680,6 +692,18 @@ impl<C: BlockCipher> Running for Cmac<C> {
 
     fn finish(&mut self) -> Zeroizing<Vec<u8>> {
         let mut tag = [0u8; 16];
+        self.finalize_into(&mut tag);
+        Zeroizing::new(tag.to_vec())
+    }
+}
+
+impl<C: BlockCipher<8>> Running for Cmac64<C> {
+    fn update(&mut self, data: &[u8]) {
+        Cmac64::update(self, data);
+    }
+
+    fn finish(&mut self) -> Zeroizing<Vec<u8>> {
+        let mut tag = [0u8; 8];
         self.finalize_into(&mut tag);
         Zeroizing::new(tag.to_vec())
     }

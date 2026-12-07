@@ -12,8 +12,8 @@
 
 use oxi_ssl::hash::hmac_drbg::HmacDrbg;
 use oxi_ssl::hash::{
-    Algorithm, Digest, Sha1, Sha224, Sha256, Sha384, Sha512, Sha512_224, Sha512_256, Sha3_224,
-    Sha3_256, Sha3_384, Sha3_512, ikev2kdf, kbkdf, snmpkdf, srtpkdf, sshkdf, sskdf, tls1_prf,
+    Algorithm, Digest, Sha1, Sha3_224, Sha3_256, Sha3_384, Sha3_512, Sha224, Sha256, Sha384,
+    Sha512, Sha512_224, Sha512_256, ikev2kdf, kbkdf, snmpkdf, srtpkdf, sshkdf, sskdf, tls1_prf,
     tls13_kdf, x942kdf, x963kdf,
 };
 use oxi_ssl::symm::{Aes, DesEde3};
@@ -374,19 +374,50 @@ fn tls13_kdf_matches_acvp() {
         let master = secret(&[], &handshake);
         let derive = |from: &[u8], label: &str, context: &[u8]| {
             let mut out = vec![0u8; len];
-            tls13_kdf::expand_dyn(algorithm, from, b"tls13 ", label.as_bytes(), context, &mut out)
-                .expect("valid");
+            tls13_kdf::expand_dyn(
+                algorithm,
+                from,
+                b"tls13 ",
+                label.as_bytes(),
+                context,
+                &mut out,
+            )
+            .expect("valid");
             to_hex(&out)
         };
         for (name, got) in [
-            ("clientEarlyTrafficSecret", derive(&early, "c e traffic", &hello)),
-            ("earlyExporterMasterSecret", derive(&early, "e exp master", &hello)),
-            ("clientHandshakeTrafficSecret", derive(&handshake, "c hs traffic", &hellos)),
-            ("serverHandshakeTrafficSecret", derive(&handshake, "s hs traffic", &hellos)),
-            ("clientApplicationTrafficSecret", derive(&master, "c ap traffic", &server_finished)),
-            ("serverApplicationTrafficSecret", derive(&master, "s ap traffic", &server_finished)),
-            ("exporterMasterSecret", derive(&master, "exp master", &server_finished)),
-            ("resumptionMasterSecret", derive(&master, "res master", &client_finished)),
+            (
+                "clientEarlyTrafficSecret",
+                derive(&early, "c e traffic", &hello),
+            ),
+            (
+                "earlyExporterMasterSecret",
+                derive(&early, "e exp master", &hello),
+            ),
+            (
+                "clientHandshakeTrafficSecret",
+                derive(&handshake, "c hs traffic", &hellos),
+            ),
+            (
+                "serverHandshakeTrafficSecret",
+                derive(&handshake, "s hs traffic", &hellos),
+            ),
+            (
+                "clientApplicationTrafficSecret",
+                derive(&master, "c ap traffic", &server_finished),
+            ),
+            (
+                "serverApplicationTrafficSecret",
+                derive(&master, "s ap traffic", &server_finished),
+            ),
+            (
+                "exporterMasterSecret",
+                derive(&master, "exp master", &server_finished),
+            ),
+            (
+                "resumptionMasterSecret",
+                derive(&master, "res master", &client_finished),
+            ),
         ] {
             assert_eq!(got, to_hex(&bytes(file, record, name)), "{at}: {name}");
         }
@@ -406,24 +437,49 @@ fn ikev2kdf_matches_acvp() {
         let at = format!("{file}:{}", record.line);
         let algorithm = hash(record.get("hashAlg").unwrap_or_default());
         let field = |key| bytes(file, record, key);
-        let (ni, nr, gir, gir_new) = (field("nInit"), field("nResp"), field("gir"), field("girNew"));
+        let (ni, nr, gir, gir_new) = (
+            field("nInit"),
+            field("nResp"),
+            field("gir"),
+            field("girNew"),
+        );
         let (spi_i, spi_r) = (field("spiInit"), field("spiResp"));
         let mut skeyseed = vec![0u8; algorithm.output_len()];
         ikev2kdf::skeyseed_dyn(algorithm, &gir, &ni, &nr, &mut skeyseed).expect("valid");
-        assert_eq!(to_hex(&skeyseed), to_hex(&field("sKeySeed")), "{at}: SKEYSEED");
+        assert_eq!(
+            to_hex(&skeyseed),
+            to_hex(&field("sKeySeed")),
+            "{at}: SKEYSEED"
+        );
         let mut dkm = vec![0u8; number(file, record, "derivedKeyingMaterialLength") / 8];
         ikev2kdf::prf_plus_dyn(algorithm, &skeyseed, &[&ni, &nr, &spi_i, &spi_r], &mut dkm)
             .expect("valid");
-        assert_eq!(to_hex(&dkm), to_hex(&field("derivedKeyingMaterial")), "{at}: DKM");
+        assert_eq!(
+            to_hex(&dkm),
+            to_hex(&field("derivedKeyingMaterial")),
+            "{at}: DKM"
+        );
         let sk_d = &dkm[..algorithm.output_len()];
         let mut child = vec![0u8; number(file, record, "derivedKeyingMaterialChildLength") / 8];
         ikev2kdf::prf_plus_dyn(algorithm, sk_d, &[&ni, &nr], &mut child).expect("valid");
-        assert_eq!(to_hex(&child), to_hex(&field("derivedKeyingMaterialChild")), "{at}: child");
+        assert_eq!(
+            to_hex(&child),
+            to_hex(&field("derivedKeyingMaterialChild")),
+            "{at}: child"
+        );
         ikev2kdf::prf_plus_dyn(algorithm, sk_d, &[&gir_new, &ni, &nr], &mut child).expect("valid");
-        assert_eq!(to_hex(&child), to_hex(&field("derivedKeyingMaterialDh")), "{at}: child DH");
+        assert_eq!(
+            to_hex(&child),
+            to_hex(&field("derivedKeyingMaterialDh")),
+            "{at}: child DH"
+        );
         ikev2kdf::rekey_skeyseed_dyn(algorithm, sk_d, &gir_new, &ni, &nr, &mut skeyseed)
             .expect("valid");
-        assert_eq!(to_hex(&skeyseed), to_hex(&field("sKeySeedReKey")), "{at}: rekey");
+        assert_eq!(
+            to_hex(&skeyseed),
+            to_hex(&field("sKeySeedReKey")),
+            "{at}: rekey"
+        );
     }
     eprintln!("IKEV2KDF ACVP: {} records", records.len());
     assert_eq!(records.len(), 6);
@@ -438,9 +494,18 @@ fn snmpkdf_matches_acvp() {
         let at = format!("{file}:{}", record.line);
         let password = record.get("password").unwrap_or_default().as_bytes();
         let mut key = [0u8; 20];
-        snmpkdf::derive_dyn(Algorithm::Sha1, password, &bytes(file, record, "engineId"), &mut key)
-            .expect("valid");
-        assert_eq!(to_hex(&key), to_hex(&bytes(file, record, "sharedKey")), "{at}");
+        snmpkdf::derive_dyn(
+            Algorithm::Sha1,
+            password,
+            &bytes(file, record, "engineId"),
+            &mut key,
+        )
+        .expect("valid");
+        assert_eq!(
+            to_hex(&key),
+            to_hex(&bytes(file, record, "sharedKey")),
+            "{at}"
+        );
     }
     eprintln!("SNMPKDF ACVP: {} records", records.len());
     assert_eq!(records.len(), 32);
@@ -458,9 +523,9 @@ fn srtpkdf_matches_acvp() {
         let field = |key| bytes(file, record, key);
         let key = field("masterKey");
         let salt: [u8; 14] = field("masterSalt").try_into().expect("a 14-byte salt");
-        let rate = record
-            .bytes("kdr")
-            .map_or(0, |kdr| kdr.iter().fold(0u64, |acc, &b| acc << 8 | u64::from(b)));
+        let rate = record.bytes("kdr").map_or(0, |kdr| {
+            kdr.iter().fold(0u64, |acc, &b| acc << 8 | u64::from(b))
+        });
         let r = |index: &[u8]| {
             let index = index.iter().fold(0u64, |acc, &b| acc << 8 | u64::from(b));
             let r = if rate == 0 { 0 } else { index / rate };
@@ -512,7 +577,11 @@ fn hmac_drbg_matches_acvp() {
                 _ => {}
             }
         }
-        assert_eq!(to_hex(&out), to_hex(&bytes(file, record, "returnedBits")), "{at}");
+        assert_eq!(
+            to_hex(&out),
+            to_hex(&bytes(file, record, "returnedBits")),
+            "{at}"
+        );
     }
     let file = "acvp/hmacDRBG-1.0.kat";
     let records = load(file);

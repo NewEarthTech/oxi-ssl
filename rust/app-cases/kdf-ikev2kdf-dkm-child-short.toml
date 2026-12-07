@@ -1,0 +1,4 @@
+bin.name = "openssl"
+args = ["kdf", "-keylen", "31", "-kdfopt", "digest:SHA256", "-kdfopt", "key:kk", "-kdfopt", "ni:01234567", "-kdfopt", "nr:89abcdef", "-kdfopt", "mode:1", "IKEV2KDF"]
+status.code = 1
+fs.sandbox = true

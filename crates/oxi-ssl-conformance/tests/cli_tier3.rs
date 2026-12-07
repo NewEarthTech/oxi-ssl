@@ -13,7 +13,8 @@
 //!   `x509-crl/` from both oracles; round trips of PEM and DER and delta
 //!   CRLs, each side reading and verifying the other's.
 //! - `dhparam`: every parameter form each side writes, read and checked by
-//!   the other.
+//!   the other; safe primes each side generates, of each generator,
+//!   checked by both and printed alike but for `p`.
 //!
 //! A run compares the exit status, stdout, stderr without the oracle's
 //! error-stack lines, and every file the run wrote. Against a 4.1 oracle,
@@ -46,14 +47,13 @@ const DIFFERENCES: &[(&str, &str)] = &[
     ("pending-kdf-hkdf-sm3", SM3),
     ("pending-mac-hmac-digest-twice", DOUBLE_FREE),
     ("pending-mac-provider-legacy", PROVIDERS),
-    ("pending-mac-cmac-des-ede3", CMAC_DES),
     ("pending-kdf-kbkdf-r-8-long", KBKDF_BLOCKS),
-    ("pending-kdf-kbkdf-cmac", KBKDF_CMAC),
-    ("pending-kdf-lacks-*", KDF_LACKING),
+    ("pending-kdf-kbkdf-cmac-r-8-long", KBKDF_BLOCKS),
+    ("pending-kdf-krb5kdf-ctr", KRB5_MODES),
     ("pending-kdf-propquery", PROPERTIES),
     ("pending-dhparam-bad-*", DH_LOAD),
-    ("pending-dhparam-bits-1024", DH_GENERATE),
-    ("pending-dhparam-generate-*", DH_GENERATE),
+    ("pending-dhparam-bits-1024", DH_PROGRESS),
+    ("pending-dhparam-generate-1536", DH_RANDOM),
     ("pending-dhparam-dsaparam-generate", DSA),
     ("pending-ciphers-list-*", SUITES),
     ("pending-ciphers-V*", SUITES),
@@ -106,15 +106,13 @@ const DIFFERENCES: &[(&str, &str)] = &[
 const SM3: &str = "oxi-ssl has no SM3";
 const DOUBLE_FREE: &str = "the oracle aborts on a repeated -digest (free(): double free detected); oxi-ssl takes the last";
 const PROVIDERS: &str = "provider options other than default and base are not implemented";
-const CMAC_DES: &str = "oxi-ssl-symm's CMAC takes 16-byte blocks only, not Triple DES's 8";
 const KBKDF_BLOCKS: &str =
     "NIST SP 800-108 Rev. 1 section 4 allows at most 2^r - 1 blocks; the oracle derives more";
-const KBKDF_CMAC: &str = "oxi-ssl-hash's KBKDF runs over HMAC and KMAC, not CMAC";
-const KDF_LACKING: &str =
-    "oxi-ssl-hash has no TLS13-KDF, PKCS12KDF, SNMPKDF, KRB5KDF or HMAC-DRBG-KDF";
+const KRB5_MODES: &str = "oxi-ssl's KRB5KDF runs over CBC and ECB, as RFC 3961 defines it; the oracle also runs other modes";
 const PROPERTIES: &str = "the properties parameter is not matched against providers";
 const DH_LOAD: &str = "the DH library refuses at load parameters the oracle loads and only -check calls invalid (docs/research/dh-oracle.md)";
-const DH_GENERATE: &str = "the DH library generates no parameters: dhparam gives the named safe-prime group of a size, where the oracle generates a random safe prime";
+const DH_PROGRESS: &str = "the oracle prints random progress characters as it generates a safe prime; oxi-ssl prints none";
+const DH_RANDOM: &str = "generated parameters are random: dh_generation_agrees checks their form, primality and private length";
 const DSA: &str = "oxi-ssl has no DSA";
 const SUITES: &str = "oxi-ssl lists only the suites its TLS library runs: no ARIA, Camellia, DSS, anonymous, SRP or NULL suites";
 const CHACHA_FIRST: &str = "ChaCha20-Poly1305 comes first of the default TLS 1.3 suites, as the TLS library prefers it (ADR 0011)";
@@ -707,6 +705,8 @@ fn macs_and_kdfs_match_on_random_inputs() {
         (&["-cipher", "AES-256-CBC", "CMAC"], 32),
         (&["-cipher", "ARIA-192-CBC", "CMAC"], 24),
         (&["-cipher", "CAMELLIA-128-CBC", "CMAC"], 16),
+        (&["-cipher", "DES-EDE3-CBC", "CMAC"], 24),
+        (&["-cipher", "DES-EDE-CBC", "CMAC"], 16),
         (&["-macopt", "size:48", "KMAC128"], 40),
         (&["-macopt", "xof:1", "-macopt", "size:100", "KMAC256"], 4),
         (
@@ -820,9 +820,136 @@ fn macs_and_kdfs_match_on_random_inputs() {
             &[("pass", 10), ("salt", 16), ("secret", 8), ("ad", 5)],
         ),
         ("ARGON2D", &["version:16"], &[("pass", 10), ("salt", 8)]),
+        (
+            "TLS13-KDF",
+            &["digest:SHA256", "mode:EXPAND_ONLY", "prefix:tls13 "],
+            &[("key", 32), ("label", 9), ("data", 32)],
+        ),
+        (
+            "PKCS12KDF",
+            &["digest:SHA256", "iter:3", "id:2"],
+            &[("pass", 10), ("salt", 8)],
+        ),
+        (
+            "IKEV2KDF",
+            &["digest:SHA384", "mode:1"],
+            &[("key", 48), ("secret", 100), ("ni", 16), ("nr", 32)],
+        ),
+        (
+            "IKEV2KDF",
+            &["digest:SHA256", "mode:1"],
+            &[("seed", 32), ("ni", 8), ("nr", 8), ("spii", 8), ("spir", 8)],
+        ),
+        (
+            "HMAC-DRBG-KDF",
+            &["digest:SHA512"],
+            &[("entropy", 32), ("nonce", 16)],
+        ),
+        (
+            "KBKDF",
+            &["mac:CMAC", "cipher:AES-128-CBC", "mode:FEEDBACK"],
+            &[("key", 16), ("salt", 5), ("info", 6), ("seed", 16)],
+        ),
+        (
+            "KBKDF",
+            &["mac:CMAC", "cipher:DES-EDE3-CBC", "r:16"],
+            &[("key", 24), ("salt", 3), ("info", 4)],
+        ),
     ];
-    for (index, (name, fixed, random)) in kdfs.iter().enumerate() {
-        for keylen in [1usize, 16, 33, 64, 257] {
+    // KDFs whose output has one length, or a few.
+    let exact: &[(KdfRun, &[usize])] = &[
+        (
+            (
+                "TLS13-KDF",
+                &[
+                    "digest:SHA384",
+                    "mode:EXTRACT_ONLY",
+                    "prefix:tls13 ",
+                    "label:derived",
+                ],
+                &[("key", 48), ("salt", 48)],
+            ),
+            &[48, 32],
+        ),
+        (
+            (
+                "IKEV2KDF",
+                &["digest:SHA256"],
+                &[("secret", 60), ("ni", 8), ("nr", 12)],
+            ),
+            &[32, 31],
+        ),
+        (
+            (
+                "IKEV2KDF",
+                &["digest:SHA1", "mode:2"],
+                &[("key", 20), ("secret", 100), ("ni", 9), ("nr", 9)],
+            ),
+            &[20],
+        ),
+        (
+            ("SNMPKDF", &["digest:SHA256"], &[("pass", 12), ("eid", 9)]),
+            &[32, 20],
+        ),
+        (
+            (
+                "KRB5KDF",
+                &["cipher:AES-256-CBC"],
+                &[("key", 32), ("constant", 5)],
+            ),
+            &[32, 16],
+        ),
+        (
+            (
+                "KRB5KDF",
+                &["cipher:DES-EDE3-CBC"],
+                &[("key", 24), ("constant", 5)],
+            ),
+            &[24, 21, 16],
+        ),
+        (
+            (
+                "KRB5KDF",
+                &["cipher:CAMELLIA-128-ECB"],
+                &[("key", 16), ("constant", 16)],
+            ),
+            &[16],
+        ),
+        // SRTP keys the length their label names, and one byte short. A
+        // longer output's tail is the oracle's buffer as it found it.
+        (
+            (
+                "SRTPKDF",
+                &["cipher:AES-192-CTR", "label:1", "kdr:65536"],
+                &[("key", 24), ("salt", 14), ("index", 6)],
+            ),
+            &[20, 19],
+        ),
+        (
+            (
+                "SRTPKDF",
+                &["cipher:AES-128-CTR", "label:5", "kdr:2"],
+                &[("key", 16), ("salt", 16), ("index", 4)],
+            ),
+            &[14, 13],
+        ),
+        // N r p just past 2^24 blocks of work, within the default memory.
+        (
+            (
+                "SCRYPT",
+                &["n:16384", "r:1", "p:1025"],
+                &[("pass", 8), ("salt", 8)],
+            ),
+            &[16],
+        ),
+    ];
+    let kdfs: Vec<(KdfRun, &[usize])> = kdfs
+        .iter()
+        .map(|&run| (run, &[1usize, 16, 33, 64, 257][..]))
+        .chain(exact.iter().copied())
+        .collect();
+    for (index, ((name, fixed, random), keylens)) in kdfs.iter().enumerate() {
+        for &keylen in keylens.iter() {
             let mut argv = strings(&["kdf", "-keylen", &keylen.to_string()]);
             for option in fixed.iter() {
                 argv.extend(strings(&["-kdfopt", option]));
@@ -1254,9 +1381,9 @@ fn crls_round_trip() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
-/// Each side writes every DH parameter file of the key fixtures, and every
-/// named group `dhparam` gives, in PEM and DER, and the other reads them,
-/// checks them and prints them as the oracle prints the original.
+/// Each side writes every DH parameter file of the key fixtures, and
+/// parameters `dhparam` generates, in PEM and DER, and the other reads
+/// them, checks them and prints them as the oracle prints the original.
 #[test]
 fn dh_parameters_round_trip() {
     let oracles = oracles();
@@ -1275,15 +1402,15 @@ fn dh_parameters_round_trip() {
             (name, fs::read(&path).unwrap_or_default())
         })
         .collect();
-    for bits in ["1536", "2048", "3072", "4096", "6144", "8192"] {
+    for (bits, generator) in [("512", "-2"), ("1024", "-5")] {
         let made = output_of(
             oxi_ssl(),
-            &["dhparam", "-quiet", "-out", "g.pem", bits],
+            &["dhparam", "-quiet", generator, "-out", "g.pem", bits],
             &[],
         );
         let pem = made.files.get("g.pem").cloned().unwrap_or_default();
         assert!(!pem.is_empty(), "dhparam {bits}: {}", made.show());
-        sources.push((format!("named-{bits}"), pem));
+        sources.push((format!("generated-{bits}{generator}"), pem));
     }
     let mut failures = Vec::new();
     for oracle in &oracles {
@@ -1346,5 +1473,97 @@ fn dh_parameters_round_trip() {
             release(oracle)
         );
     }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// The text form of checked DH parameters without the lines of `p`'s
+/// digits, which differ between any two generated primes.
+fn without_prime(text: &[u8]) -> String {
+    String::from_utf8_lossy(text)
+        .lines()
+        .filter(|line| {
+            let digits = line.trim_start();
+            line.len() - digits.len() < 8
+                || !digits
+                    .bytes()
+                    .all(|byte| byte.is_ascii_hexdigit() || byte == b':')
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Safe-prime parameters each side generates, for each generator and a
+/// few lengths: the other side and each oracle load and check them (`-check`
+/// tests that `p` and `(p - 1) / 2` are prime and that the generator suits
+/// `p`), and their text forms agree but for `p`, the private length
+/// OpenSSL records included. The time each side takes is printed.
+#[test]
+fn dh_generation_agrees() {
+    let oracles = oracles();
+    if oracles.is_empty() {
+        eprintln!("SKIP dhparam generation: no oracle (set OXI_SSL_ORACLES)");
+        return;
+    }
+    let check = ["dhparam", "-in", "p.pem", "-check", "-text", "-noout"];
+    let mut failures = Vec::new();
+    let mut checked = 0;
+    for (bits, generator) in [
+        ("512", "-2"),
+        ("512", "-3"),
+        ("512", "-5"),
+        ("600", "-2"),
+        ("1024", "-2"),
+        ("1024", "-5"),
+    ] {
+        let generate = ["dhparam", "-quiet", generator, "-out", "p.pem", bits];
+        let mut made = Vec::new();
+        for binary in std::iter::once(oxi_ssl()).chain(oracles.iter().map(|o| o.path.as_path())) {
+            let start = Instant::now();
+            let output = output_of(binary, &generate, &[]);
+            let took = start.elapsed();
+            let Some(pem) = output.files.get("p.pem").filter(|pem| !pem.is_empty()) else {
+                failures.push(format!(
+                    "{} {bits} {generator}: {}",
+                    binary.display(),
+                    output.show()
+                ));
+                continue;
+            };
+            eprintln!(
+                "dhparam {bits} {generator}: {} took {:.2} s",
+                binary.display(),
+                took.as_secs_f64()
+            );
+            made.push((binary, pem.clone()));
+        }
+        let mut forms = Vec::new();
+        for (writer, pem) in &made {
+            let files = vec![("p.pem".to_string(), pem.clone())];
+            for reader in std::iter::once(oxi_ssl()).chain(oracles.iter().map(|o| o.path.as_path()))
+            {
+                let read = output_of(reader, &check, &files);
+                checked += 1;
+                if read.status != Some(0) || read.stderr != b"DH parameters appear to be ok.\n" {
+                    failures.push(format!(
+                        "{bits} {generator} from {} checked by {}: {}",
+                        writer.display(),
+                        reader.display(),
+                        read.show()
+                    ));
+                }
+                forms.push((writer.display().to_string(), without_prime(&read.stdout)));
+            }
+        }
+        if let Some((_, first)) = forms.first() {
+            for (writer, form) in &forms {
+                if form != first {
+                    failures.push(format!(
+                        "{bits} {generator}: the text of {writer}'s parameters differs:\n{form}\nfrom\n{first}"
+                    ));
+                }
+            }
+        }
+    }
+    println!("dhparam generation: {checked} checks");
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
