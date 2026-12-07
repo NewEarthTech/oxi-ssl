@@ -58,7 +58,8 @@
 #                    sign/ED25519/attached.der and signs again with
 #                    `pkeyutl -rawin`: attributes against RFC 5652 section
 #                    11, a changed signature, changed content, attributes
-#                    sent in BER and unsorted
+#                    sent in BER and unsorted, and the SignerInfos left
+#                    empty
 #   sign-refused.tsv each signing run the oracle refuses: the file it would
 #                    have written, the arguments, and the first error reason
 #   verdicts.tsv     one line per `openssl cms -verify` run, tab-separated:
@@ -822,6 +823,9 @@ recased = base[sid[0]:sid[2]].replace(bytes.fromhex('0c03696e74'), bytes.fromhex
 with open(f'{outdir}/sid-issuer-case.der', 'wb') as f:
     f.write(replace(base, SIGNER, 1, recased))
 print(f'{outdir}/sid-issuer-case.der\tsign/ED25519/attached.der with the signer\'s issuer CN=int written as the PrintableString INT')
+with open(f'{outdir}/no-signers.der', 'wb') as f:
+    f.write(replace(base, SIGNER[:3], 4, tlv(0x31, b'')))
+print(f'{outdir}/no-signers.der\tsign/ED25519/attached.der with its SignerInfos left empty')
 
 flip('bad-signature', len(base) - 1, 'the last signature byte changed')
 flip('bad-content', base.index(content) + 40, 'one byte of the eContent changed')

@@ -1517,7 +1517,12 @@ fn verify(
     let mut output = open_output(request, io)?;
     let failed = |io: &mut Io<'_>, error: &CmsError| {
         say!(io.stderr, verification, " failure");
-        cms_reason(io, error);
+        match (flavor, error) {
+            (Flavor::Smime, CmsError::NoSigners) => {
+                reason(io, "PKCS7", "no signatures on data", "");
+            }
+            _ => cms_reason(io, error),
+        }
         // -verify_retcode: 32, plus the path validation error's number.
         let code = match error {
             _ if !request.verify_retcode => 4,

@@ -51,6 +51,8 @@ pub enum Error {
     InvalidSignature,
     /// Neither the message nor the caller holds the signed content.
     NoContent,
+    /// The SignedData has no SignerInfo, so no one signed it.
+    NoSigners,
     /// No certificate matches a signer's identifier.
     SignerCertificateNotFound {
         /// The signer.
@@ -175,6 +177,7 @@ impl Error {
             Self::Signing => "signing failure",
             Self::InvalidSignature | Self::SignatureFailure { .. } => "verification failure",
             Self::NoContent => "no content",
+            Self::NoSigners => "no signers",
             Self::SignerCertificateNotFound { .. } => "signer certificate not found",
             Self::CertificateVerify { .. } => "certificate verify error",
             Self::AttributeError { .. } => "attribute error",

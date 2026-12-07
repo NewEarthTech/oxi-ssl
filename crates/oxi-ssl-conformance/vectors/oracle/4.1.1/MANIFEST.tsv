@@ -5596,6 +5596,7 @@ cms/crafted/algorithm-protection-two-values.der	sign/ED25519/attached.der with a
 cms/crafted/algorithm-protection-unsigned.der	sign/ED25519/attached.der with a CMS algorithm protection attribute among unsigned attributes, signed again with openssl pkeyutl -sign -rawin
 cms/crafted/cades-wrong-hash.der	sign/ED25519/cades.der with the first byte of the signingCertificateV2 certificate hash changed, signed again with openssl pkeyutl -sign -rawin
 cms/crafted/sid-issuer-case.der	sign/ED25519/attached.der with the signer's issuer CN=int written as the PrintableString INT
+cms/crafted/no-signers.der	sign/ED25519/attached.der with its SignerInfos left empty
 cms/crafted/bad-signature.der	sign/ED25519/attached.der with the last signature byte changed
 cms/crafted/bad-content.der	sign/ED25519/attached.der with one byte of the eContent changed
 cms/print/crafted_algorithm-protection-digest.der.txt	openssl cms -cmsout -print -inform DER -in crafted/algorithm-protection-digest.der
@@ -5620,6 +5621,7 @@ cms/print/crafted_message-digest-two-values.der.txt	openssl cms -cmsout -print -
 cms/print/crafted_message-digest-utf8.der.txt	openssl cms -cmsout -print -inform DER -in crafted/message-digest-utf8.der
 cms/print/crafted_no-content-type.der.txt	openssl cms -cmsout -print -inform DER -in crafted/no-content-type.der
 cms/print/crafted_no-message-digest.der.txt	openssl cms -cmsout -print -inform DER -in crafted/no-message-digest.der
+cms/print/crafted_no-signers.der.txt	openssl cms -cmsout -print -inform DER -in crafted/no-signers.der
 cms/print/crafted_sid-issuer-case.der.txt	openssl cms -cmsout -print -inform DER -in crafted/sid-issuer-case.der
 cms/print/crafted_signing-time-generalized.der.txt	openssl cms -cmsout -print -inform DER -in crafted/signing-time-generalized.der
 cms/print/crafted_signing-time-twice.der.txt	openssl cms -cmsout -print -inform DER -in crafted/signing-time-twice.der
