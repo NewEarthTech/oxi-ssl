@@ -123,7 +123,9 @@ fn lists(arg: &[u8]) -> Outcome {
             .join(":");
         match names::tls12_suites(text.as_bytes()) {
             Some(again) if again == suites => Outcome::Accepted,
-            _ => Outcome::Mismatch(format!("-cipher {text} reads as another list")),
+            _ => Outcome::Mismatch(
+                "-cipher: a list written as its names reads as another list".into(),
+            ),
         }
     });
     let tls13 = names::tls13_suites(arg).map_or(Outcome::Rejected, |suites| {
@@ -134,7 +136,9 @@ fn lists(arg: &[u8]) -> Outcome {
             .join(":");
         match names::tls13_suites(text.as_bytes()) {
             Some(again) if again == suites => Outcome::Accepted,
-            _ => Outcome::Mismatch(format!("-ciphersuites {text} reads as another list")),
+            _ => Outcome::Mismatch(
+                "-ciphersuites: a list written as its names reads as another list".into(),
+            ),
         }
     });
     let sigalgs = names::sigalgs(arg).map_or(Outcome::Rejected, |schemes| {
@@ -145,7 +149,9 @@ fn lists(arg: &[u8]) -> Outcome {
             .join(":");
         match names::sigalgs(text.as_bytes()) {
             Some(again) if again == schemes => Outcome::Accepted,
-            _ => Outcome::Mismatch(format!("-sigalgs {text} reads as another list")),
+            _ => Outcome::Mismatch(
+                "-sigalgs: a list written as its names reads as another list".into(),
+            ),
         }
     });
     combine([tls12, tls13, sigalgs])
@@ -196,7 +202,7 @@ fn object_identifier(text: &str) -> Outcome {
     let printed = oid.to_string();
     match ObjectIdentifier::from_str(&printed) {
         Ok(again) if again == oid => Outcome::Accepted,
-        _ => Outcome::Mismatch(format!("{text} prints as {printed}, which reads otherwise")),
+        _ => Outcome::Mismatch("an identifier prints as text that reads otherwise".into()),
     }
 }
 
@@ -208,9 +214,13 @@ fn number(text: &str) -> Outcome {
     combine([10, 16].map(|radix| {
         let digits = !text.is_empty() && text.chars().all(|c| c.is_digit(radix));
         match Uint::from_str_radix_vartime(text, radix) {
-            Err(_) if digits => Outcome::Mismatch(format!("radix {radix} refuses {text}")),
+            Err(_) if digits => {
+                Outcome::Mismatch(format!("radix {radix} refuses a run of its digits"))
+            }
             Err(_) => Outcome::Rejected,
-            Ok(_) if !digits => Outcome::Mismatch(format!("radix {radix} takes {text}")),
+            Ok(_) if !digits => {
+                Outcome::Mismatch(format!("radix {radix} takes text that is not its digits"))
+            }
             Ok(value) => {
                 let decimal = value.to_decimal_vartime();
                 let expected = match u128::from_str_radix(text, radix) {
@@ -222,7 +232,7 @@ fn number(text: &str) -> Outcome {
                 if decimal == expected {
                     Outcome::Accepted
                 } else {
-                    Outcome::Mismatch(format!("radix {radix} reads {text} as {decimal}"))
+                    Outcome::Mismatch(format!("radix {radix} reads digits as another value"))
                 }
             }
         }
@@ -250,7 +260,7 @@ fn ip_address(text: &str) -> Outcome {
             if IpAddress::parse(&printed) == Some(address) {
                 Outcome::Accepted
             } else {
-                Outcome::Mismatch(format!("{text} reads as {printed}, which reads otherwise"))
+                Outcome::Mismatch("an IPv4 address prints as text that reads otherwise".into())
             }
         }
     }
@@ -269,7 +279,10 @@ fn named<T: PartialEq>(
     if from_name(name(&value)) == Some(value) {
         Outcome::Accepted
     } else {
-        Outcome::Mismatch(format!("{text} names a value whose name reads otherwise"))
+        Outcome::Mismatch(format!(
+            "{} reads a value whose name reads otherwise",
+            core::any::type_name::<T>()
+        ))
     }
 }
 
